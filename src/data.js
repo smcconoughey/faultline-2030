@@ -48,7 +48,7 @@ export const F = {
     builder: 'm_dozer', hauler: 'm_truck',
     trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_tos', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20', 'm_hive'], wolfbay: ['m_wolf'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay'],
-    armyW: { m_conscript: 3, m_kornet: 2, m_hacker: .4, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_tos: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
+    armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_tos: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'depot', 'factory', 'turret', 'aa', 'wolfbay'],
       ['power', 'depot', 'factory', 'barracks', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'factory', 'power', 'depot', 'airfield', 'turret', 'wolfbay'],
@@ -114,7 +114,7 @@ u('c_altius', 'coalition', 'Altius', 'Autonomous hunter', 'Tube-launched drone t
 
 /* ---- Iron Meridian ---- */
 u('m_dozer', 'meridian', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 360, speed: 7, cost: 500, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('m_truck', 'meridian', 'Ural', 'Supply truck', 'Six-wheel hauler. Big loads, slow turnaround.', { hp: 340, speed: 10.5, cost: 500, time: 8, role: 'hauler', cap: 75, r: 1.7, mk: 'truck', mo: { type: 'supply' }, tags: ['veh'] });
+u('m_truck', 'meridian', 'Ural', 'Supply truck', 'Six-wheel hauler. Big loads, slow turnaround.', { hp: 340, speed: 11, cost: 500, time: 8, role: 'hauler', cap: 100, r: 1.7, mk: 'truck', mo: { type: 'supply' }, tags: ['veh'] });
 u('m_conscript', 'meridian', 'Conscript', 'Rifle infantry', 'Cheap and plentiful. Can capture oil derricks.', { hp: 100, speed: 5.5, cost: 130, time: 4, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'conscript' }, tags: ['inf'], w: W('bullet', 10, 16, .38, { proj: 'tracer' }) });
 u('m_kornet', 'meridian', 'HJ-12 Team', 'Anti-tank infantry', 'Fire-and-forget Red Arrow missiles. Also engages aircraft.', { hp: 110, speed: 5, cost: 270, time: 6, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'conscript', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 62, 22, 2.7, { aa: true, proj: 'missile' }) });
 u('m_btr', 'meridian', 'BTR', 'Armored personnel carrier', 'Eight wheels and a heavy machine gun. Fast flanker that spots hidden units.', { det: 18, hp: 400, speed: 13.5, cost: 500, time: 8, r: 1.6, mk: 'ifv', mo: { type: 'btr' }, tags: ['veh', 'ifv'], w: W('autocannon', 15, 19, .26, { aa: true, proj: 'tracer' }) });
