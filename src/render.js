@@ -4,8 +4,9 @@ import { layerStack, meanOf, pbrMaps } from './textures.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { CS, F, COLORS } from './data.js';
-import { makeMat, assemble, fowU } from './kit.js';
+import { makeMat, assemble, fowU, leafDepthMat } from './kit.js';
 import { unitModel } from './models_units.js';
 import { bldModel } from './models_bld.js';
 import { treeGeo, rockGeo, civModel, pileModel, chuteModel, planeModel } from './models_world.js';
@@ -39,7 +40,11 @@ export function createRenderer(host, quality = 'high') {
     const ms = q === 'high' ? 4096 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     if (q === 'high' && !composer) {
       composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-      composer.addPass(new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .3, .5, .95)); composer.addPass(new OutputPass());
+      composer.addPass(new RenderPass(scene, camera));
+      const ao = new GTAOPass(scene, camera, 4, 4); ao.blendIntensity = .9;
+      ao.updateGtaoMaterial({ radius: 2.4, distanceExponent: 1.3, thickness: 1.2, scale: 1.25, samples: 12 }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      ao.overrideVisibility = function () { const c = this._visibilityCache; scene.traverse(o => { c.set(o, o.visible); const m = o.material; if (o.isPoints || o.isLine || o.isSprite || o.userData.noAO || (m && (m.transparent || m.depthWrite === false))) o.visible = false; }); };
+      composer.addPass(ao); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .3, .5, .95)); composer.addPass(new OutputPass());
     }
     scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (R) { R.quality = q; resize(); }
   }
@@ -58,13 +63,14 @@ export function createRenderer(host, quality = 'high') {
 
   const gy = (x, z) => Math.max(M.getH(x, z), 0);
   const vis = (x, z) => !G || R.spectate || G.seesAt(myTeam, x, z);
-  const matFor = (p, f) => { const k = p + '_' + f; let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, team: pl ? COLORS[pl.color].hex : 0xa0a0a0 }); mats.set(k, m); } return m; };
+  const matFor = (p, f) => { const k = p + '_' + f; let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, team: pl ? COLORS[pl.color].hex : 0xa0a0a0, dust: R.dust, dusty: R.dusty }); mats.set(k, m); } return m; };
 
   /* ---------- world ---------- */
   function buildWorld() {
     if (world) { scene.remove(world); world.traverse(o => { if (o.isMesh && o.userData.own) { o.geometry.dispose(); } }); }
     world = new THREE.Group(); scene.add(world);
     const bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, sea = !!M.def.sea, edgeH = sea ? -4 : 1.5;
+    R.dust = meanOf(bio.tex.base).multiplyScalar(1.15).getHex(); R.dusty = bio.ice ? .35 : .5; mats.clear();
     scene.background = new THREE.Color(bio.fog); scene.fog = new THREE.Fog(bio.fog, 160, 620);
     hemi.color.setHex(bio.hemi[0]); hemi.groundColor.setHex(bio.hemi[1]); hemi.intensity = bio.ambI; sun.color.setHex(bio.sun); sun.intensity = bio.sunI;
     const es = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer); es.background = new THREE.Color(bio.sky[0]);
@@ -86,7 +92,7 @@ export function createRenderer(host, quality = 'high') {
     const stack = layerStack(renderer, lids, R.quality === 'low' ? 512 : 1024);
     const tints = lids.map((id, k) => { const m = meanOf(id), c = rgb(lcol[k]); return new THREE.Vector3(clamp(c.r / m.r, .25, 4), clamp(c.g / m.g, .25, 4), clamp(c.b / m.b, .25, 4)); });
     const tu = { tSplat: { value: splat }, tNoise: { value: NOISE }, tA: { value: stack.a }, tN: { value: stack.n }, uTint: { value: tints }, uSc: { value: [1 / 13, 1 / 12, 1 / 16, 1 / 11, 1 / 9, 1 / 10] } };
-    stack.ready.then(() => { tu.tA.value = stack.a; tu.tN.value = stack.n; }, () => { });
+    R.texReady = false; stack.ready.then(() => { tu.tA.value = stack.a; tu.tN.value = stack.n; R.texReady = true; }, () => { R.texReady = true; });
     const terrMat = sk => {
       const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: .35 });
       if (R.quality === 'high') m.defines = { TERR_HQ: 1 };
@@ -109,8 +115,8 @@ gPx=dFdx(vTW);gPy=dFdy(vTW);vec2 p=vTW.xz;float mac=smoothstep(.3,.7,n1)*.55;
 vec3 wn=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz);
 vec3 col,nr,a2,r2;lay(0,p,gPx.xz,gPy.xz,mac,col,nr);vec3 pert=vec3(nr.x-.5,0.,nr.y-.5);float rg=nr.z;
 float wg=smoothstep(.44,.78,n1*.45+n2*.4+n3*.15)*(1.-sp.r)*(1.-sp.g)*.85;
-if(wg>.004){lay(3,p,gPx.xz,gPy.xz,mac,a2,r2);float w=hb(wg,dot(a2,vec3(.6))+n3*.3);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5),w);rg=mix(rg,r2.z,w);}
-if(sp.r>.004){lay(1,p,gPx.xz,gPy.xz,mac,a2,r2);float w=hb(sp.r,n3*.6+n2*.4);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5),w);rg=mix(rg,r2.z,w);}
+if(wg>.004){lay(3,p,gPx.xz,gPy.xz,mac,a2,r2);float w=hb(wg,dot(a2,vec3(.6))+n3*.45-.05);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5),w);rg=mix(rg,r2.z,w);}
+if(sp.r>.004){lay(1,p,gPx.xz,gPy.xz,mac,a2,r2);float er=sp.r*(1.-sp.r)*4.;float w=hb(clamp(sp.r+((n2-.5)*.7+(n1-.5)*.35)*er,0.,1.),dot(a2,vec3(.5))-dot(col,vec3(.5))+.5+(n3-.5)*.6);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5),w);rg=mix(rg,r2.z,w);}
 if(sp.g>.004){vec3 bw=pow(abs(wn),vec3(5.));bw/=bw.x+bw.y+bw.z;vec3 ax,nx,az,nz,ay,ny;
  lay(2,vTW.zy,gPx.zy,gPy.zy,mac,ax,nx);lay(2,vTW.xy,gPx.xy,gPy.xy,mac,az,nz);lay(2,p,gPx.xz,gPy.xz,mac,ay,ny);
  a2=ax*bw.x+ay*bw.y+az*bw.z;vec3 pr=vec3(0.,nx.y-.5,nx.x-.5)*bw.x+vec3(ny.x-.5,0.,ny.y-.5)*bw.y+vec3(nz.x-.5,nz.y-.5,0.)*bw.z;
@@ -128,7 +134,7 @@ diffuseColor.rgb=col;`)
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(tNrm,0.)).xyz);')
           .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat fw=texture2D(fowTex,suv).r;gl_FragColor.rgb*=mix(.04,1.,fw*fw*.4+fw*.6);');
       };
-      m.customProgramCacheKey = () => 'terr2' + sk + R.quality; return m;
+      m.customProgramCacheKey = () => 'terr3' + sk + R.quality; return m;
     };
     const terr = new THREE.Mesh(tg, terrMat(0)); terr.receiveShadow = true; terr.userData.own = true; world.add(terr); R.terrain = terr;
     const sg = [], O = HALF * 4, I = HALF - .05;
@@ -163,14 +169,14 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
 
     /* trees, rocks */
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
-    const treeMat = makeMat({ wind: true }), by = {};
+    const treeMat = makeMat({ wind: true }), leafDepth = leafDepthMat(), by = {};
     for (const t of M.trees) (by[t.type] = by[t.type] || []).push(t);
     for (const type in by) {
-      const list = by[type], im = new THREE.InstancedMesh(treeGeo(type), treeMat, list.length); im.castShadow = true; im.receiveShadow = true;
+      const list = by[type], im = new THREE.InstancedMesh(treeGeo(type), treeMat, list.length); im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = leafDepth; im.userData.noAO = true;
       list.forEach((t, i) => { e.set(0, t.rot, 0); q.setFromEuler(e); m4.compose(v3.set(t.x, t.y - .1, t.z), q, s3.set(t.s, t.s * (.9 + (i % 5) * .05), t.s)); im.setMatrixAt(i, m4); });
       world.add(im);
     }
-    const rockMat = makeMat({ tint: new THREE.Color(bio.rock[0] / 255, bio.rock[1] / 255, bio.rock[2] / 255).getHex() });
+    const rockMat = makeMat({ tint: new THREE.Color(bio.rock[0] / 255, bio.rock[1] / 255, bio.rock[2] / 255).getHex(), dusty: 0, tri: { ...pbrMaps(renderer, bio.tex.rock), scale: .42, amt: 1 } });
     for (let v = 0; v < 3; v++) {
       const list = M.rocks.filter((r, i) => i % 3 === v); if (!list.length) continue;
       const im = new THREE.InstancedMesh(rockGeo(v), rockMat, list.length); im.castShadow = true; im.receiveShadow = true;
@@ -178,7 +184,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       world.add(im);
     }
     /* towns */
-    const civMat = makeMat({});
+    const civMat = makeMat({ tri: { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .3, amt: .6 } });
     for (const c of M.civ) { const g = assemble(civModel(bio.civ, c.type, c.w, c.d, c.seed, !!bio.ice), civMat); g.position.set(c.x, c.y - .15, c.z); g.rotation.y = -c.rot; world.add(g); const f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(c.w - .6, 3, c.d - .6); f.position.y = -1.4; g.add(f); }
     /* supply piles */
     pileViews.length = 0;

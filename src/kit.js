@@ -148,21 +148,52 @@ float vn3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fb3(vec3 p){return vn3(p)*.6+vn3(p*2.1+3.)*.28+vn3(p*4.3+7.)*.12;}`;
 
+/* Foliage atlas, 2×2 tiles: broadleaf clump, conifer bough, palm frond, sparse small leaves. Drawn once, near-neutral so vertex colour sets the species tint. */
+let _leaf;
+export function leafTex() {
+  if (_leaf) return _leaf;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const g = cv.getContext('2d'); let sd = 7;
+  const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647, shade = (lo = 52) => `hsl(${70 + R() * 45},${14 + R() * 14}%,${lo + R() * (96 - lo)}%)`;
+  const lf = (x, y, a, l, w, lo) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = shade(lo); g.beginPath(); g.moveTo(-l, 0); g.quadraticCurveTo(0, -w, l, 0); g.quadraticCurveTo(0, w, -l, 0); g.fill(); g.strokeStyle = 'rgba(40,50,30,.3)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-l, 0); g.lineTo(l, 0); g.stroke(); g.restore(); };
+  for (let i = 0; i < 330; i++) { const a = R() * 6.283, d = Math.pow(R(), .62) * 104; lf(128 + Math.cos(a) * d, 128 + Math.sin(a) * d * .94, R() * 6.283, 13 + R() * 9, 7 + R() * 4, i < 130 ? 34 : 54); }
+  const twig = (x0, y0, a, L, k) => { const n = Math.floor(L / 3); for (let i = 0; i < n; i++) { const t = i / n, x = x0 + Math.cos(a) * L * t, y = y0 + Math.sin(a) * L * t; for (const s of [-1, 1]) { const na = a + s * (.7 + R() * .35), nl = (8 + R() * 6) * (1 - t * .4) * k; g.strokeStyle = shade(44); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(na) * nl, y + Math.sin(na) * nl); g.stroke(); } } };
+  g.lineWidth = 2.6; g.lineCap = 'round'; twig(262, 128, 0, 236, 1.25);
+  for (let i = 0; i < 10; i++) { const t = .05 + i * .09, L = (1 - t) * 96 + 12; for (const s of [-1, 1]) twig(262 + 236 * t, 128, s * (.6 + R() * .22), L, .95); }
+  for (let i = 0; i < 80; i++) { const t = i / 80, x = 8 + t * 240, L = 112 * Math.sin(Math.PI * (t * .86 + .1)), an = 1.2 - t * .55; for (const s of [-1, 1]) { g.fillStyle = shade(50); g.beginPath(); g.moveTo(x - 2.2, 384); g.lineTo(x + 2.2, 384); g.lineTo(x + Math.cos(an) * L, 384 + s * Math.sin(an) * L); g.fill(); } }
+  g.strokeStyle = 'hsl(80,20%,62%)'; g.lineWidth = 4; g.beginPath(); g.moveTo(4, 384); g.lineTo(250, 384); g.stroke();
+  g.strokeStyle = 'rgb(120,104,84)'; g.lineWidth = 1.6; for (let i = 0; i < 9; i++) { const a = i * .7 + R(); g.beginPath(); g.moveTo(384, 384); g.quadraticCurveTo(384 + Math.cos(a + .4) * 50, 384 + Math.sin(a + .4) * 50, 384 + Math.cos(a) * 104, 384 + Math.sin(a) * 104); g.stroke(); }
+  for (let i = 0; i < 210; i++) { const a = R() * 6.283, d = (.1 + .9 * Math.sqrt(R())) * 106; lf(384 + Math.cos(a) * d, 384 + Math.sin(a) * d, R() * 6.283, 9 + R() * 5, 6 + R() * 3, i < 70 ? 40 : 58); }
+  _leaf = new THREE.CanvasTexture(cv); _leaf.colorSpace = THREE.SRGBColorSpace; _leaf.anisotropy = 4; _leaf.needsUpdate = true; return _leaf;
+}
+/* shadow-pass material that cuts leaf cards out the same way */
+export function leafDepthMat() {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = s => {
+    s.uniforms.tLeaf = { value: leafTex() };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat;varying vec4 vMat;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat=aMat;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tLeaf;varying vec4 vMat;').replace('#include <alphatest_fragment>', 'if(vMat.z>.5&&texture2D(tLeaf,vMat.xy).a<.3)discard;\n#include <alphatest_fragment>');
+  };
+  m.customProgramCacheKey = () => 'leafdepth'; return m;
+}
+
 export const fowU = { fowTex: { value: null }, uFowS: { value: 1 / 512 }, uTime: { value: 0 } };
 
 /* One PBR material for every model: vertex colours carry albedo, aMat carries team / camo / metal / emissive masks. */
-export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5 } = {}) {
+export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5, tri = null } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .1, side });
   const u = m.userData.u = {
     uA: { value: new THREE.Color(paint[0]) }, uB: { value: new THREE.Color(paint[1]) }, uC: { value: new THREE.Color(paint[2]) }, uTeam: { value: new THREE.Color(team) },
     uCamoS: { value: camoS }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
   };
+  if (wind) u.tLeaf = { value: leafTex() };
+  /* tri: photo texture projected along the three object axes, { a, n, mean, on, scale, amt } */
+  if (tri) Object.assign(u, { tTriA: { value: tri.a }, tTriN: { value: tri.n }, uTriOn: tri.on, uTriS: { value: tri.scale || .3 }, uTriAmt: { value: tri.amt ?? 1 }, uTriK: { value: new THREE.Vector3(1 / Math.max(.05, tri.mean.r), 1 / Math.max(.05, tri.mean.g), 1 / Math.max(.05, tri.mean.b)) } });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u, fowU);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec2 vFow;uniform float uFowS;uniform float uTime;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;uniform float uFowS;uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vMat=aMat;vRough=aRough;vObj=position;
+vMat=aMat;vRough=aRough;vObj=position;vON=normal;
 ${wind ? 'float sw=aMat.w*(sin(uTime*1.7+position.x*3.+instanceMatrix[3].x*.7)+sin(uTime*2.3+instanceMatrix[3].z*.9)*.6);transformed.x+=sw*.12;transformed.z+=sw*.08;' : ''}
 vec4 fwp=vec4(transformed,1.0);
 #ifdef USE_INSTANCING
@@ -170,29 +201,36 @@ fwp=instanceMatrix*fwp;
 #endif
 fwp=modelMatrix*fwp;vFow=fwp.xz*uFowS+0.5;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec2 vFow;float gWr,gDu;' + NOISE)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;float gWr,gDu,gTm;vec3 gTn;' + (wind ? 'uniform sampler2D tLeaf;' : '') + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;uniform mat3 normalMatrix;' : '') + NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${build ? 'if(vObj.y>uBuild)discard;' : ''}
 float cn=fb3(vObj*uCamoS+11.);
 vec3 camo=mix(uA,uB,smoothstep(.44,.5,cn));camo=mix(camo,uC,smoothstep(.6,.66,fb3(vObj*uCamoS*1.6+31.)));
 vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
+${wind ? 'bool card=vMat.z>.5;if(card){vec4 lf=texture2D(tLeaf,vMat.xy);if(lf.a<.3)discard;diffuseColor.rgb*=lf.rgb;tn=vec3(1.);}' : ''}
 float wr=vn3(vObj*7.)*.5+vn3(vObj*23.)*.5;gWr=wr;
 float soft=1.-max(vMat.z,vMat.w);
 float streak=vn3(vec3(vObj.x*9.,vObj.y*1.3,vObj.z*9.));
 vec3 base=diffuseColor.rgb*tn*uTint*(.84+.3*wr)*(1.-.22*soft*smoothstep(.55,.9,streak)*vMat.y);
+${tri ? `{vec3 tp=vObj*uTriS,bw=pow(abs(normalize(vON)),vec3(4.));bw/=bw.x+bw.y+bw.z;
+vec3 tc=texture2D(tTriA,tp.zy).rgb*bw.x+texture2D(tTriA,tp.xz).rgb*bw.y+texture2D(tTriA,tp.xy).rgb*bw.z;
+vec4 nx=texture2D(tTriN,tp.zy),ny=texture2D(tTriN,tp.xz),nzz=texture2D(tTriN,tp.xy);
+gTm=uTriOn*uTriAmt*(1.-vMat.x)*(1.-vMat.z)*step(vMat.w,.01);base*=mix(vec3(1.),tc*uTriK,gTm);
+gTn=vec3(bw.x*vec3(0.,nx.y*2.-1.,nx.x*2.-1.)+bw.y*vec3(ny.x*2.-1.,0.,ny.y*2.-1.)+bw.z*vec3(nzz.x*2.-1.,nzz.y*2.-1.,0.));}` : ''}
 vec3 wnrm=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz);
 float du=uDusty*soft*clamp(smoothstep(1.5,.1,vObj.y)*.75+max(wnrm.y,0.)*.35,0.,1.)*smoothstep(.25,.75,fb3(vObj*2.3+5.));gDu=du;
+${wind ? 'if(!card&&vMat.w<.001)base*=.7+.55*vn3(vec3(vObj.x*16.,vObj.y*1.6,vObj.z*16.));' : ''}
 diffuseColor.rgb=mix(base,uDust*(.8+.3*wr),du*.7);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(vRough+(gWr-.5)*.22,.95,gDu*.8),.04,1.);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {float bat=clamp(1.-length(fwidth(vObj))*22.,0.,1.);float bh=(vn3(vObj*14.)*.65+vn3(vObj*33.)*.35)*bat;vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float hx=dFdx(bh),hy=dFdy(bh);
 vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float det=dot(dpx,r1);vec3 gr=sign(det)*(hx*r1+hy*r2);
-normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01));}`)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=vMat.z;')
+normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01));}${tri ? 'normal=normalize(normal+normalMatrix*gTn*gTm*.8);' : ''}`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=' + (wind ? '0.' : 'vMat.z') + ';')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*${wind ? '0.' : 'vMat.w'}*3.5+vec3(1.,.85,.6)*uFlash;`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.12,1.,texture2D(fowTex,vFow).r);');
   };
-  m.customProgramCacheKey = () => 'fl2' + (wind ? 'w' : '') + (build ? 'b' : '') + side;
+  m.customProgramCacheKey = () => 'fl3' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
   return m;
 }
 

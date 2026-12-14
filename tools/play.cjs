@@ -13,6 +13,8 @@ const { open } = require('./pw.cjs'); const { execSync } = require('child_proces
     const t = performance.now(); window.__start({ map, players, credits: 8000, fog: true, seed: 7, local: 0, spectate: who !== 'human' }, q); return performance.now() - t;
   }, [map, q, who]);
   console.log('start ms', r.toFixed(0));
+  await pg.waitForFunction('window.__R && window.__R.texReady', null, { timeout: 60000 }).catch(() => console.log('textures not loaded'));
+  await pg.waitForTimeout(1500);
   let i = 0;
   for (const s of secs.split(',')) {
     const [t, cam] = s.split('@');

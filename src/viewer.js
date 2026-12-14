@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U, B, F, COLORS } from './data.js';
 import { unitModel } from './models_units.js';
 import { bldModel } from './models_bld.js';
+import { civModel, pileModel, treeGeo, rockGeo, chuteModel, planeModel } from './models_world.js';
 import { makeMat, assemble, fowU } from './kit.js';
 
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.appendChild(r.domElement);
@@ -17,11 +18,16 @@ es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8), new THREE.MeshBasicMa
 
 document.querySelectorAll('.scr,#hud,#load').forEach(e => { e.style.display = 'none'; });
 const which = (location.hash.slice(1) || 'units').split(',');
-const list = Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] || d.f === which[1] || which[1].split('+').includes(d.id) || (!d.f && which[1] === 'coalition'));
+const CIV = ['house', 'house2', 'shop', 'apt', 'warehouse', 'tower', 'station', 'silo', 'ruin'], TREE = ['oak', 'pine', 'snowpine', 'birch', 'palm', 'scrub', 'dead', 'jungle'];
+const wm = makeMat({}), tm = makeMat({ wind: true });
+const extra = which[0] === 'civ' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : CIV).flatMap(t => (t === 'pile' ? [{ id: 'pile', kind: 'x', mk: () => assemble(pileModel(), wm) }] : [0, 1].map(v => { const big = ['apt', 'warehouse', 'station', 'ruin'].includes(t); return { id: t + v, kind: 'x', mk: () => assemble(civModel(which[6] || 'town', t, big ? 12 : 8, big ? 10 : 7, v + (which[7] ? 2 : 0), false), wm) }; })))
+  : which[0] === 'trees' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : TREE).map(t => ({ id: t, kind: 'x', mk: () => { const g = new THREE.Group(), m = new THREE.InstancedMesh(/^rock/.test(t) ? rockGeo(+t.slice(4)) : treeGeo(t), /^rock/.test(t) ? wm : tm, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; g.add(m); g.userData = { parts: {}, meta: {} }; return g; } }))
+  : which[0] === 'misc' ? [{ id: 'chute', kind: 'x', mk: () => assemble(chuteModel(), wm) }, { id: 'bomber', kind: 'x', mk: () => assemble(planeModel('bomber'), wm) }, { id: 'cargo', kind: 'x', mk: () => assemble(planeModel('cargo'), wm) }] : null;
+const list = extra || Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] || d.f === which[1] || which[1].split('+').includes(d.id) || (!d.f && which[1] === 'coalition'));
 const cols = Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] : 10;
 list.forEach((d, i) => {
   const f = F[d.f] || F.coalition, mat = makeMat({ paint: f.paint, team: COLORS[Math.max(0, Object.keys(F).indexOf(d.f))].hex });
-  const g = assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = .6;
+  const g = d.kind === 'x' ? d.mk() : assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = .6;
   const p = g.userData.parts, el = g.userData.meta.elev; if (el && p.barrel) p.barrel.rotation.x = -el;
   if (p.cargo && which[3] !== 'cargo') p.cargo.visible = false;
   let t = 0; g.traverse(o => { if (o.geometry) t += o.geometry.attributes.position.count / 3; }); (window.__tris ||= {})[d.id] = t;

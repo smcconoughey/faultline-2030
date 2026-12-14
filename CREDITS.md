@@ -65,3 +65,7 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | p_scudstrike | [Scud Launcher.jpg](https://commons.wikimedia.org/wiki/File:Scud_Launcher.jpg) | Public domain | https://www.defense.gov/Photos/Photo-Gallery?igphoto=2001237313 |
 | p_reserve | [2008 Moscow May Parade Rehearsal - T-90 tanks.JPG](https://commons.wikimedia.org/wiki/File:2008_Moscow_May_Parade_Rehearsal_-_T-90_tanks.JPG) | CC BY 3.0 | Репетиция парада |
 | p_convoy | [UA TDF practicing AA defence 02.jpg](https://commons.wikimedia.org/wiki/File:UA_TDF_practicing_AA_defence_02.jpg) | CC BY 4.0 | https://www.facebook.com/TerritorialDefenseForces/posts/pfbid034mpGrnaJgJfJwTmCwRLjr3gQg3g |
+
+## Ground and surface textures
+
+Terrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.

@@ -38,5 +38,6 @@ const mapCache = new Map();
 export function pbrMaps(renderer, id) {
   let m = mapCache.get(id); if (m) return m;
   const L = new THREE.TextureLoader(), set = (t, srgb) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  m = { a: set(L.load(srcOf(id + '_a')), true), n: set(L.load(srcOf(id + '_n')), false), mean: meanOf(id) }; mapCache.set(id, m); return m;
+  let got = 0; const ok = () => { if (++got === 2) m.on.value = 1; };
+  m = { on: { value: 0 }, mean: meanOf(id) }; m.a = set(L.load(srcOf(id + '_a'), ok), true); m.n = set(L.load(srcOf(id + '_n'), ok), false); mapCache.set(id, m); return m;
 }
