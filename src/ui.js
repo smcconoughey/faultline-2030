@@ -76,6 +76,12 @@ export function createUI(R, app) {
   const show = id => { for (const s of document.querySelectorAll('.scr')) s.style.display = s.id === id ? 'flex' : 'none'; };
   $('#bskirm').onclick = () => { initAudio(); sfx('click'); if (!S.slots.length) defaultSlots(); renderSetup(); show('setup'); };
   $('#bquick').onclick = () => { initAudio(); const two = MAPS.filter(m => m.players <= 4); S.map = two[Math.floor(Math.random() * two.length)].id; defaultSlots(); launch(); };
+  $('#bcred').onclick = () => {
+    const l = $('#credl');
+    if (!l.firstChild) for (const [t, pg, lic, cr] of window.__CREDITS || []) { const d = document.createElement('div'), a = document.createElement('a'); a.href = pg; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t; d.append(a, ` · ${lic} · ${cr}`); l.append(d); }
+    show('cred');
+  };
+  $('#bcback').onclick = () => show('menu');
   $('#bhelp').onclick = () => show('help'); $('#bhback').onclick = () => show(G ? 'pause' : 'menu'); $('#bback').onclick = () => show('menu');
   $('#ocash').onchange = e => { S.credits = +e.target.value; }; $('#ofog').onchange = e => { S.fog = +e.target.value; };
   $('#bstart').onclick = launch;

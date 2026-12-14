@@ -44,4 +44,5 @@ with open(os.path.join(root, 'CREDITS.md'), 'w') as f:
             'Re-check before any public release.\n\n| Portrait | File on Commons | License | Credit |\n|---|---|---|---|\n')
     for slot, title, page, lic, credit in rows:
         f.write(f'| {slot} | [{esc(title)}]({page}) | {esc(lic)} | {esc(credit)} |\n')
+json.dump([[t, pg, lic, cr] for _, t, pg, lic, cr in rows], open(os.path.join(root, 'art', 'credits.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
 print(len(rows), 'portraits written')

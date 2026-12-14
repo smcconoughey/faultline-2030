@@ -48,7 +48,7 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 #gdesc{margin-top:10px;padding:10px 12px;background:var(--pan);border:1px solid var(--line);color:var(--dim);min-height:64px}#gdesc b{color:var(--tx)}
 #opts{display:flex;gap:16px;margin-top:10px;align-items:center}#opts label{color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase;display:flex;flex-direction:column;gap:3px;min-width:140px}
 #sbtn{display:flex;gap:12px;margin-top:16px}#sbtn .big{margin:0;width:220px}
-#pause,#end,#help{background:#05080bd9}.box{background:var(--pan);border:1px solid var(--acc);padding:24px 30px;min-width:340px;max-width:860px;text-align:center}.box table{border-collapse:collapse;margin:12px auto;text-align:left}.box td,.box th{padding:4px 12px;border-bottom:1px solid var(--line)}.box th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+#pause,#end,#help,#cred{background:#05080bd9}#cred .box{text-align:left}#credl{max-height:46vh;overflow:auto;font-size:12px;line-height:1.5;color:var(--dim);border:1px solid var(--line);padding:8px 12px;margin:10px 0}#credl a{color:var(--acc)}.box{background:var(--pan);border:1px solid var(--acc);padding:24px 30px;min-width:340px;max-width:860px;text-align:center}.box table{border-collapse:collapse;margin:12px auto;text-align:left}.box td,.box th{padding:4px 12px;border-bottom:1px solid var(--line)}.box th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
 #help .box{text-align:left;line-height:1.6}#help kbd{background:#05080b;border:1px solid var(--line);border-radius:3px;padding:1px 6px;font:12px ui-monospace,monospace;color:var(--gold)}
 #load{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#06090d;z-index:30;font-size:16px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim)}
 </style></head><body>
@@ -62,7 +62,7 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
     <div id="cmdw"><div id="cmd"></div><div id="pows"></div></div>
   </div>
 </div>
-<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; modern warfare skirmish</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bhelp">How to play</button></div>
+<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; modern warfare skirmish</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bhelp">How to play</button><button class="big" id="bcred">Photo credits</button></div>
 <div class="scr" id="setup"><h2>Skirmish setup</h2>
   <div id="srow"><div id="maps"></div><div id="mprev"><canvas id="mcan" width="330" height="330"></canvas><div id="mdesc"></div></div>
   <div id="slots"><table><thead><tr><th></th><th>Player</th><th>Faction</th><th>General</th><th>Team</th><th></th></tr></thead><tbody id="stb"></tbody></table><div id="gdesc"></div>
@@ -76,10 +76,11 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 <kbd>Arrow keys</kbd> or screen edge to scroll · <kbd>wheel</kbd> zoom · <kbd>[</kbd> <kbd>]</kbd> rotate · <kbd>H</kbd> headquarters · <kbd>Space</kbd> last alert · <kbd>Esc</kbd> cancel / menu.</p>
 <p><b>Factions.</b> The Coalition fields expensive precision hardware and the best air force. Iron Meridian wins with massed armor and artillery. The Ashfall Network is cheap and fast, needs no power, and swarms with technicals and drones.</p>
 <button class="big" id="bhback">Back</button></div></div>
+<div class="scr" id="cred"><div class="box"><h2>Photo credits</h2><p>Portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Unit names are those of the real vehicles; this game is not affiliated with or endorsed by any manufacturer or armed force.</p><div id="credl"></div><button class="big" id="bcback">Back</button></div></div>
 <div class="scr" id="pause"><div class="box"><h2>Paused</h2><button class="big go" id="bresume">Resume</button><button class="big" id="brestart">Restart</button><button class="big" id="bquit">Quit to menu</button>
 <div id="popts" style="margin-top:14px;display:flex;gap:16px;justify-content:center;color:var(--dim)"><label>Volume <input type="range" id="ovol" min="0" max="100" value="50"></label><label>Speed <select id="ospd" style="width:auto"><option value="1">Normal</option><option value="1.5">Fast</option><option value="2">Faster</option></select></label></div></div></div>
 <div class="scr" id="end"><div class="box"><h2 id="etitle"></h2><div id="estats"></div><button class="big go" id="eagain">Play again</button><button class="big" id="ewatch">Keep watching</button><button class="big" id="equit">Main menu</button></div></div>
 <div id="load">Deploying…</div>
-<script>window.__ART=/*__ART__*/null;</script>
+<script>window.__ART=/*__ART__*/null;window.__CREDITS=/*__CREDITS__*/null;</script>
 <script type="module">/*__BUNDLE__*/</script>
 </body></html>

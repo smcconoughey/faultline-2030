@@ -10,6 +10,7 @@ export async function bundle(entry = 'src/main.js', out = 'index.html', minify =
     const m = {}; for (const f of readdirSync(root + 'art')) if (f.endsWith('.jpg')) m[f.slice(0, -4)] = 'data:image/jpeg;base64,' + readFileSync(root + 'art/' + f).toString('base64');
     html = html.replace('/*__ART__*/null', () => JSON.stringify(m));
   }
+  html = html.replace('/*__CREDITS__*/null', () => readFileSync(root + 'art/credits.json', 'utf8').replace(/</g, '\\u003c'));
   writeFileSync(root + out, html);
   return js.length;
 }
