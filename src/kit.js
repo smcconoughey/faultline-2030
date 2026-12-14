@@ -8,6 +8,7 @@ import { surfMaps, SURF, SURF_SCALE } from './surfaces.js';
 /* colours registered here get a painted surface sheet wherever a model uses them */
 const SREG = new Map();
 export const surf = (hexes, name) => { for (const h of [].concat(hexes)) SREG.set(h, SURF[name]); };
+export const surfLike = (to, from) => { if (SREG.has(from) && !SREG.has(to)) SREG.set(to, SREG.get(from)); };
 
 /* surface tokens: [hex, team, camo, metal, emissive, rough] */
 const TOK = {

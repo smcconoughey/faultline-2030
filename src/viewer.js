@@ -19,7 +19,7 @@ const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 sc.add(new THREE.HemisphereLight(0xd4e6ff, 0x6a5a40, 1.1));
 const sun = new THREE.DirectionalLight(0xfff0d2, 2.8); sun.position.set(30, 50, 20); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .03; sc.add(sun);
-const gt = new THREE.CanvasTexture(surfCanvas('tarmac')); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(50, 50); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
+const gt = new THREE.CanvasTexture(surfCanvas('concrete')); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(30, 30); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
 const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xc9bb9c, map: gt, roughness: .95 })); fl.receiveShadow = true; sc.add(fl);
 sc.environment = skyEnv(r, { sun: sun.position });
 
