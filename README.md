@@ -1,17 +1,57 @@
 # Faultline 2030
 
-Original 3D browser RTS skirmish prototype. Everything is in `index.html` (three.js loads from a CDN, photos are embedded).
+An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots or other players on ten maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
 
-## Run
-Open `index.html` in a browser, or serve the folder: `python3 -m http.server` then visit http://localhost:8000
+## Play
+**Online:** the `Deploy to GitHub Pages` workflow publishes the game on every push to `main`. One-time setup: Settings → Pages → Source: GitHub Actions. The site is then at `https://<owner>.github.io/faultline-2030/`.
+
+**Locally:** serve the folder and open http://localhost:8000:
+
+```
+python3 -m http.server 8000
+```
+
+or `npx http-server -p 8000`. Opening `index.html` straight from disk also works, but browsers block local textures that way, so terrain and models fall back to flat colours. three.js loads from a CDN, so the first load needs a connection.
+
+- **Skirmish** lets you pick the map, each slot's faction, general, team, colour and bot difficulty, plus starting cash, fog of war and graphics quality.
+- **Quick Battle** drops you into a random small map.
+- **Multiplayer** is peer to peer with no server. The host creates an invite code per guest, each guest sends back a reply code, and the host then sets up the match (remote players, bots and teams in any mix, up to the map's player count). Everyone should use the same browser engine; a checksum warns if games drift apart. A bot takes over for anyone who disconnects.
+- **How to Play** lists the controls. Short version: left-drag selects, right-click orders, `A` attack-moves, `Q W E R T Y` / `Z X C V B N` are the command grid, `F1`–`F6` fire powers, `Ctrl+1..9` sets control groups.
+
+## What is in it
+- **Factions**, each with its own rules and three generals:
+  - *Atlantic Coalition*: networked precision. Scouts and drones mark targets so artillery and aircraft hit harder, the airfield comes straight after power, vehicles take field kits (active protection, scout mast, repair), Firebases upgrade to C-RAM, TOW or counter-battery radar, and a Supply Drop Zone brings cargo flights.
+  - *Iron Meridian*: industrial mass. Ground units fight harder in formation and near a Command Track, the power grid can be overcharged for faster production at a risk, and you pick Heavy Industry (cheaper, faster builds) or a Cyber Operations Hub (income and EMP specialists).
+  - *Ashfall Network*: hidden and cheap. No power grid, tunnels that link the map, buildings that repair themselves, wrecks that turn into veterancy upgrades, roadside charges, decoys and a Black Market.
+- **Field repair**: units that have not been hit for 8 seconds slowly repair near their own headquarters, vehicle building or supply depot.
+- **Opening forks**: the tech chain is not linear. Several buildings accept any one of two or three prerequisites, so each faction has more than one opening.
+- **Researched powers**: each general has three powers and each faction three more (Tomahawk Salvo, Growler Jamming, Supply Airlift; Dongfeng Strike, Conscription Drive, Cyber Heist; Mortar Rain, Scrap Run, Decoy Field). Every power is researched once at a specific building, so strikes arrive only after the base can support them. A general's second and third powers also need command rank, earned in combat.
+- **Commitments**: one doctrine choice per faction commits you to a style.
+- **Electronic warfare and point defense**: jammers shorten enemy sight and ground drones, C-RAM and lasers shoot down rockets and drones, stealth units need detectors.
+- **Autonomous units**: Fury wingmen, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take a zone and a standing order (Escort, Raid, Hunt, Swarm) instead of direct control. They cost more than crewed units and draw on a bandwidth cap that comes from command buildings, so killing the building idles the robots. They avoid defenses they have seen, chase decoys and stall inside a Jammer Van's field. Meridian buildings can run as a Dark Factory that queues its own units; the Coalition can buy a Logistics AI for its supply chain.
+- **Maps**: Dust Devil and Frostline (2 players), Tripoint (3), Crossroads, Kessler Atoll and Whiteout Pass (4), Starfall Basin (5), Six Winds (6), Iron Circuit and Twin Fronts (8). Whiteout Pass and Twin Fronts default to teams.
+- **Economy**: haulers carry supplies from piles to a depot or the headquarters; rifle infantry capture oil derricks for a steady trickle.
+- **Bots**: easy, medium, hard and brutal. They pick one of three openings, build a base, defend it, capture derricks, use powers, commitments, upgrades and autonomous units, and attack in waves that get bigger and more expensive as the game goes on. They favour tech units more as time passes, pull a beaten wave back to regroup, and send badly damaged vehicles home to repair.
 
 ## Layout
-- `index.html`: the whole game
-- `art/`: portrait photos at 240x180 (also embedded in the page)
-- `CREDITS.md`: photo sources
+- `index.html`: the built game (generated, do not edit by hand)
+- `src/`: the source, as ES modules
+  - `sim.js`: deterministic 30 Hz simulation with no rendering code. Every player input goes through `G.cmd(player, command)`, which is what multiplayer replays on every computer.
+  - `net.js`: WebRTC data-channel sessions with hand-swapped invite codes; the lockstep turn loop is in `main.js`
+  - `ai.js`: bot opponents
+  - `data.js`: factions, generals, units, buildings, powers, difficulty
+  - `maps.js`: map definitions and terrain generation
+  - `render.js`, `fx.js`, `kit.js`, `models_*.js`: renderer, particles and procedural models
+  - `ui.js`, `audio.js`, `main.js`, `index.tpl.html`: menus, HUD, sound, main loop, page template
+- `art/`: portrait photos (400x300), loaded by the HUD; a rendered cameo is used when one is missing
+- `CREDITS.md`: photo sources and licenses
+- `tools/`: build and test scripts (see `tools/README.md`)
 
-## Git
+## Build
+```bash
+npm install
 ```
-git init && git add . && git commit -m "Faultline 2030 prototype"
-git remote add origin git@github.com:smcconoughey/faultline-2030.git && git push -u origin main
+```bash
+npm run build
 ```
+`npm run build:single` also embeds the portraits, giving one self-contained file.

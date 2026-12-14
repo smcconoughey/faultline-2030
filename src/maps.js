@@ -1,0 +1,419 @@
+import { CS } from './data.js';
+import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, rot2, mkRng } from './util.js';
+
+export const BIOMES = {
+  desert: {
+    name: 'Desert', amp: 3.2, base: [201, 170, 120], alt: [176, 138, 92], rock: [142, 104, 76], road: [72, 70, 68], pad: [150, 140, 124],
+    shallow: [70, 150, 150], deep: [22, 78, 100], sky: [0xbfd3e0, 0xe8d6b0], fog: 0xdccdb0, sun: 0xfff0d0, sunI: 3.1, hemi: [0xd9e6ff, 0x8a6a45], ambI: .95,
+    trees: [['palm', 3], ['scrub', 5], ['dead', 1]], scatter: .0025, civ: 'adobe', grass: [150, 140, 84], tex: { base: 'dense_sand', alt: 'dry_ground_01', rock: 'cliff_side', grass: 'withered_grass' },
+  },
+  temperate: {
+    name: 'Temperate', amp: 3.4, base: [96, 124, 62], alt: [122, 112, 74], rock: [112, 108, 100], road: [64, 64, 66], pad: [128, 124, 114],
+    shallow: [58, 120, 128], deep: [20, 60, 84], sky: [0x9fc0e0, 0xd8e4ea], fog: 0xc4d3da, sun: 0xfff2dc, sunI: 2.9, hemi: [0xd4e6ff, 0x51452f], ambI: 1.0,
+    trees: [['oak', 5], ['pine', 3], ['birch', 1]], scatter: .004, civ: 'town', grass: [86, 130, 58], tex: { base: 'leafy_grass', alt: 'dirt', rock: 'rock_face_03', grass: 'forrest_ground_01' },
+  },
+  winter: {
+    name: 'Winter', amp: 3.0, base: [226, 232, 238], alt: [168, 174, 178], rock: [104, 108, 116], road: [78, 80, 84], pad: [176, 180, 184],
+    shallow: [150, 190, 204], deep: [60, 104, 130], sky: [0xb8c8d8, 0xe6edf2], fog: 0xd6e0e8, sun: 0xfff4ea, sunI: 2.6, hemi: [0xe4f0ff, 0x6a7280], ambI: 1.15,
+    trees: [['snowpine', 6], ['dead', 1]], scatter: .0035, civ: 'town', grass: [200, 208, 214], ice: true, tex: { base: 'snow_02', alt: 'dry_ground_01', rock: 'rock_face_03', grass: 'snow_02' },
+  },
+  tropical: {
+    name: 'Tropical', amp: 2.6, base: [88, 138, 66], alt: [224, 204, 150], rock: [120, 112, 98], road: [96, 88, 76], pad: [170, 156, 128],
+    shallow: [64, 196, 190], deep: [14, 92, 140], sky: [0x86c2ee, 0xdcefe8], fog: 0xbfe0e6, sun: 0xfff6dc, sunI: 3.2, hemi: [0xd0ecff, 0x5a6a3a], ambI: 1.0,
+    trees: [['palm', 6], ['jungle', 4]], scatter: .006, civ: 'resort', grass: [80, 150, 70], tex: { base: 'leafy_grass', alt: 'dense_sand', rock: 'rock_face_03', grass: 'forrest_ground_01' },
+  },
+  steppe: {
+    name: 'Steppe', amp: 2.8, base: [168, 158, 86], alt: [136, 122, 76], rock: [120, 110, 96], road: [70, 68, 66], pad: [146, 138, 118],
+    shallow: [72, 126, 138], deep: [26, 66, 92], sky: [0xa8c4de, 0xf0dcb8], fog: 0xdcd2b4, sun: 0xffe8c4, sunI: 3.0, hemi: [0xdce8ff, 0x6b5a34], ambI: .95,
+    trees: [['birch', 3], ['oak', 2], ['scrub', 3]], scatter: .002, civ: 'town', grass: [176, 170, 90], tex: { base: 'withered_grass', alt: 'dirt', rock: 'rock_face_03', grass: 'leafy_grass' },
+  },
+};
+
+/* Feature lists are written for one sector and rotated `sym` times around the centre; `center` features are placed once. */
+export const MAPS = [
+  {
+    id: 'dustdevil', name: 'Dust Devil', players: 2, N: 160, biome: 'desert', sym: 2, seed: 11,
+    desc: 'Two bases at opposite ends of a canyon pass. Mesas split the middle into three lanes.',
+    sector: {
+      starts: [[-108, -108]],
+      mesas: [[-34, 30, 24, 15, 9], [-126, 14, 12, 30, 8], [16, -128, 34, 11, 8], [-150, -150, 16, 16, 10], [-78, -22, 10, 8, 7]],
+      lakes: [[-64, 88, 15, 10]],
+      roads: [{ pts: [[-108, -108], [-70, -74], [-30, -30], [0, 0]], w: 7 }, { pts: [[-108, -108], [-128, -50], [-112, 40], [-64, 112], [20, 128], [108, 108]], w: 5 }],
+      forests: [[-64, 88, 30, .5], [-20, -84, 18, .3]],
+      towns: [[-104, 62, 20, 7]],
+      piles: [[-136, -96], [-96, -136], [-120, 96], [-22, -52]],
+      derricks: [[-86, 44], [-146, -12]],
+    },
+    center: { towns: [[0, 0, 24, 9]], derricks: [[0, 0]] },
+  },
+  {
+    id: 'frostline', name: 'Frostline', players: 2, N: 176, biome: 'winter', sym: 2, seed: 23,
+    desc: 'A frozen river cuts the map in half. Three bridges are the only way across.',
+    sector: {
+      starts: [[0, -128]],
+      mesas: [[-56, -40, 16, 10, 7], [-150, -100, 16, 30, 9], [-158, 30, 12, 18, 8], [60, -62, 12, 9, 6]],
+      roads: [{ pts: [[0, -128], [-56, -108], [-100, -64], [-104, 0], [-100, 64], [-56, 108], [0, 128]], w: 6 }, { pts: [[0, -128], [0, -60], [0, 0]], w: 7 }],
+      forests: [[-128, -40, 26, .6], [44, -110, 22, .5], [-40, -74, 16, .45], [100, -30, 20, .5]],
+      towns: [[-82, -26, 16, 6], [30, -36, 14, 5]],
+      piles: [[-34, -148], [34, -148], [-128, -72], [18, -24]],
+      derricks: [[-118, -22], [56, -24]],
+    },
+    center: { rivers: [{ pts: [[-190, -26], [-130, 4], [-70, -10], [0, 0], [70, 10], [130, -4], [190, 26]], w: 20 }] },
+  },
+  {
+    id: 'crossroads', name: 'Crossroads', players: 4, N: 208, biome: 'temperate', sym: 4, seed: 31,
+    desc: 'Four corners, one town. Every road leads through the market square in the middle.',
+    sector: {
+      starts: [[-150, -150]],
+      mesas: [[-82, -84, 15, 15, 8], [-188, -40, 12, 22, 8]],
+      lakes: [[0, -156, 22, 30], [-52, -26, 12, 9]],
+      roads: [{ pts: [[-150, -150], [-118, -100], [-62, -62], [-24, -24], [0, 0]], w: 7 }, { pts: [[-150, -150], [-100, -150], [-46, -124], [-40, -96], [0, -92], [40, -96]], w: 5 }],
+      forests: [[-116, -28, 26, .6], [-28, -128, 16, .55], [-170, -92, 16, .5], [-60, -150, 14, .5]],
+      towns: [[-104, -124, 13, 4]],
+      piles: [[-180, -136], [-136, -180], [-146, -72], [-26, -58]],
+      derricks: [[-78, -132], [0, -116]],
+    },
+    center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
+  },
+  {
+    id: 'atoll', name: 'Kessler Atoll', players: 4, N: 208, biome: 'tropical', sym: 4, seed: 47, sea: 176,
+    desc: 'A ring of jungle around a turquoise lagoon. Sandbars lead to the islet at its heart.',
+    sector: {
+      starts: [[-108, -108]],
+      lakes: [[0, -186, 34, 44], [-34, -34, 26, 26], [0, -62, 22, 16]],
+      mesas: [[-64, -150, 12, 9, 7], [-150, -64, 9, 12, 7]],
+      roads: [{ pts: [[-108, -108], [-70, -70], [-46, -46], [0, 0]], w: 6, bridge: 1 }, { pts: [[-108, -108], [-60, -128], [0, -122], [60, -128], [108, -108]], w: 5, bridge: 1 }],
+      forests: [[-140, -30, 22, .6], [-30, -140, 22, .6], [-84, -40, 10, .55], [-160, -120, 14, .5]],
+      towns: [[-12, -112, 12, 4]],
+      piles: [[-140, -100], [-100, -140], [-28, -98], [-74, -22]],
+      derricks: [[0, -100], [-128, -8]],
+    },
+    center: { hills: [[0, 0, 26, 26, 3]], derricks: [[0, 0]], towns: [[0, 0, 14, 4]] },
+  },
+  {
+    id: 'tripoint', name: 'Tripoint', players: 3, N: 208, biome: 'temperate', sym: 3, seed: 37,
+    desc: 'Three bases on a ring road around a crossroads village. Ridges screen each neighbour until the last stretch.',
+    sector: {
+      starts: [[0, -150]],
+      mesas: [[96, -52, 13, 24, 9], [-42, -76, 11, 8, 7], [-64, -192, 24, 8, 8]],
+      lakes: [[-86, -124, 13, 9]],
+      roads: [{ pts: [[0, -150], [-18, -104], [-8, -50], [0, 0]], w: 7 }, { pts: [[0, -150], [60, -136], [124, -96], [152, -30], [150, 30], [130, 75]], w: 5 }],
+      forests: [[-86, -124, 26, .5], [44, -100, 14, .45], [150, -150, 20, .5]],
+      towns: [[40, -56, 13, 5]],
+      piles: [[-30, -178], [30, -178], [-52, -112], [16, -74]],
+      derricks: [[74, -156], [-24, -40]],
+    },
+    center: { towns: [[0, 0, 24, 10]], derricks: [[0, 0]] },
+  },
+  {
+    id: 'whiteout', name: 'Whiteout Pass', players: 4, N: 208, biome: 'winter', sym: 2, seed: 43, teams: [1, 1, 2, 2],
+    desc: 'Two allied bases a side and a mountain wall between them. Two passes and the long way round. Built for 2 v 2.',
+    sector: {
+      starts: [[-150, -70], [-150, 70]],
+      mesas: [[-198, 0, 8, 28, 8], [-84, 0, 9, 15, 7], [-120, -184, 30, 8, 8]],
+      lakes: [[-104, -140, 15, 9]],
+      roads: [
+        { pts: [[-150, -70], [-84, -56], [0, -50]], w: 7 }, { pts: [[-150, 70], [-84, 56], [0, 50]], w: 7 },
+        { pts: [[-150, -70], [-162, 0], [-150, 70]], w: 5 }, { pts: [[-150, 70], [-110, 130], [-50, 170], [0, 178], [50, 170]], w: 5 },
+      ],
+      forests: [[-104, -140, 26, .5], [-60, 118, 18, .5], [-190, -140, 14, .5], [-30, 0, 12, .45]],
+      towns: [[-44, -104, 12, 4]],
+      piles: [[-182, -92], [-178, -44], [-182, 92], [-178, 44], [-112, -22], [-112, 22]],
+      derricks: [[-128, 0], [-32, -26], [-32, 80]],
+    },
+    center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]] },
+  },
+  {
+    id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59,
+    desc: 'Five armies ring a ruined oil city. Mesas wall off each neighbour, so every path bends toward the centre.',
+    sector: {
+      starts: [[0, -176]],
+      mesas: [[0, -90, 12, 20, 10], [80, -126, 22, 12, 11], [44, -176, 9, 20, 8], [-22, -224, 26, 9, 9], [26, -52, 8, 7, 6]],
+      lakes: [[104, -168, 19, 13]],
+      roads: [
+        { pts: [[0, -176], [-30, -138], [-34, -92], [-18, -50], [0, -18], [0, 0]], w: 7 },
+        { pts: [[0, -176], [34, -142], [58, -84], [74, -22], [94, 22]], w: 5 },
+        { pts: [[0, -176], [56, -206], [112, -196], [150, -150], [167, -54]], w: 5 },
+      ],
+      forests: [[104, -168, 32, .55], [-60, -200, 16, .3], [40, -110, 10, .3]],
+      towns: [[62, -70, 15, 6], [130, -182, 13, 4]],
+      piles: [[-30, -204], [34, -204], [72, -98], [-14, -66], [142, -168]],
+      derricks: [[58, -52], [118, -150]],
+    },
+    center: { towns: [[0, 0, 42, 22]], derricks: [[-14, 8], [14, 8], [0, -16]], hills: [[0, 0, 60, 60, -1.4]] },
+  },
+  {
+    id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67,
+    desc: 'Six camps on the open steppe. A ring road joins the neighbours and six spokes meet at the depot town.',
+    sector: {
+      starts: [[0, -190]],
+      mesas: [[86, -132, 9, 22, 9], [38, -72, 9, 10, 7]],
+      lakes: [[-62, -132, 12, 14]],
+      roads: [{ pts: [[0, -190], [0, -120], [0, -50], [0, 0]], w: 7 }, { pts: [[0, -190], [60, -186], [122, -150], [164.5, -95]], w: 5 }],
+      forests: [[-62, -132, 22, .45], [60, -214, 16, .45], [28, -104, 10, .4]],
+      towns: [[-28, -92, 10, 3]],
+      piles: [[-28, -214], [28, -214], [32, -152], [16, -86]],
+      derricks: [[46, -138], [-16, -62]],
+    },
+    center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
+  },
+  {
+    id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,
+    desc: 'Eight bases on a ring road around an industrial city. Lakes and ridges fence every neighbour.',
+    sector: {
+      starts: [[0, -206]],
+      mesas: [[78, -188, 9, 22, 9], [36, -104, 9, 12, 7]],
+      lakes: [[62, -150, 10, 15]],
+      roads: [{ pts: [[0, -206], [0, -160], [0, -134], [0, -60], [0, 0]], w: 7 }, { pts: [[0, -134], [51, -124], [95, -95]], w: 6 }],
+      forests: [[-40, -170, 14, .55], [44, -226, 14, .5], [24, -80, 10, .5], [62, -150, 20, .4]],
+      towns: [[20, -134, 10, 3]],
+      piles: [[-26, -230], [26, -230], [-30, -150], [0, -84]],
+      derricks: [[40, -164], [-18, -100]],
+    },
+    center: { towns: [[0, 0, 46, 26]], derricks: [[0, 0]] },
+  },
+  {
+    id: 'twinfronts', name: 'Twin Fronts', players: 8, N: 256, biome: 'steppe', sym: 2, seed: 83, teams: [1, 1, 1, 1, 2, 2, 2, 2],
+    desc: 'Four bases a side, a wide river between them and four bridges to fight over. Built for 4 v 4.',
+    sector: {
+      starts: [[-196, -186], [-204, -64], [-204, 64], [-196, 186]],
+      mesas: [[-110, -126, 12, 20, 8], [-110, 0, 10, 22, 9], [-110, 126, 12, 20, 8], [-150, -244, 40, 8, 8], [-244, 0, 8, 30, 8], [-56, -60, 9, 8, 6], [-56, 66, 9, 8, 6]],
+      lakes: [[-150, -124, 11, 8], [-150, 124, 11, 8]],
+      roads: [
+        { pts: [[-196, -186], [-140, -186], [-70, -180], [0, -176], [70, -180]], w: 6 }, { pts: [[-204, -64], [-150, -62], [-80, -60], [0, -58], [80, -60]], w: 6 },
+        { pts: [[-204, 64], [-150, 62], [-80, 60], [0, 58], [80, 60]], w: 6 }, { pts: [[-196, 186], [-140, 186], [-70, 180], [0, 176], [70, 180]], w: 6 },
+        { pts: [[-150, -186], [-152, -62], [-152, 62], [-150, 186]], w: 5 }, { pts: [[-62, -180], [-64, -60], [-64, 60], [-62, 180]], w: 5 },
+      ],
+      forests: [[-100, -230, 16, .5], [-100, 230, 16, .5], [-180, -124, 12, .5], [-180, 124, 12, .5], [-30, -120, 14, .45], [-30, 120, 14, .45], [-30, 0, 12, .4]],
+      towns: [[-82, -150, 12, 4], [-82, 150, 12, 4], [-84, -26, 12, 4], [-84, 26, 12, 4]],
+      piles: [[-226, -206], [-170, -216], [-232, -84], [-232, -40], [-232, 84], [-232, 40], [-226, 206], [-170, 216], [-128, -62], [-128, 62], [-40, -150], [-40, 150], [-40, -30], [-40, 30]],
+      derricks: [[-96, -184], [-96, 184], [-100, -62], [-100, 62], [-24, -176], [-24, 176], [-24, -58], [-24, 58]],
+    },
+    center: { rivers: [{ pts: [[8, -270], [-6, -180], [6, -120], [-4, -58], [0, 0], [4, 58], [-6, 120], [6, 180], [-8, 270]], w: 22 }] },
+  },
+];
+MAPS.sort((a, b) => a.players - b.players);
+export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
+
+function expand(def) {
+  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [] };
+  const s = def.sector || {}, c = def.center || {};
+  for (let k = 0; k < def.sym; k++) {
+    const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
+    for (const p of s.starts || []) o.starts.push(R(p));
+    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks'])
+      for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
+    for (const key of ['roads', 'rivers']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
+  }
+  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['roads', 'rivers']) for (const r of c[key] || []) o[key].push(r);
+  return o;
+}
+
+/* Ellipse features are stored [x, z, rx, rz, h?, sectorAngle]; rx/rz are in the sector's own frame. */
+function ellD(x, z, f, hasH) {
+  const a = f[hasH ? 5 : 4] || 0, dx = x - f[0], dz = z - f[1];
+  if (!a) return Math.hypot(dx / f[2], dz / f[3]);
+  const c = Math.cos(-a), s = Math.sin(-a);
+  return Math.hypot((dx * c - dz * s) / f[2], (dx * s + dz * c) / f[3]);
+}
+
+export function buildMap(def) {
+  const N = def.N, HALF = N * CS / 2, V = N + 1, bio = BIOMES[def.biome], X = expand(def), rng = mkRng(def.seed * 7919 + 13);
+  const HT = new Float32Array(V * V), fRoad = new Float32Array(V * V), fRock = new Float32Array(V * V), fPad = new Float32Array(V * V);
+  const blk = new Uint8Array(N * N);
+  const sec = TAU / def.sym, so = def.seed * 17.3;
+  const kal = (x, z, f) => {
+    const r = Math.hypot(x, z); let a = Math.atan2(z, x); a = ((a % sec) + sec) % sec; if (a > sec / 2) a = sec - a;
+    return fbm(r * Math.cos(a) * f + so, r * Math.sin(a) * f + so * .7, 4);
+  };
+  const roadSegs = [];
+  for (const r of X.roads) for (let i = 0; i < r.pts.length - 1; i++) roadSegs.push([r.pts[i][0], r.pts[i][1], r.pts[i + 1][0], r.pts[i + 1][1], r.w / 2]);
+  const roadDist = (x, z) => {
+    let m = 1e9;
+    for (const s of roadSegs) {
+      const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz, t = l2 ? clamp(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0, 1) : 0;
+      const d = Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) - s[4]; if (d < m) m = d;
+    }
+    return m;
+  };
+  const waterLevel = 0;
+
+  for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+    const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
+    const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
+    let h = 2 + (n1 - .5) * bio.amp * 2 + (n2 - .5) * 1.1, rock = 0;
+    for (const f of X.hills) { const d = ellD(x, z, f, true); if (d < 1) h += f[4] * (1 - d * d) * (1 - d * d); }
+    const base = Math.max(h, 1.15);
+    for (const f of X.mesas) {
+      const d = ellD(x, z, f, true) + wob * .34;
+      if (d < 1.3) { const k = 1 - sstep(.78, 1.16, d); h = lerp(h, base + f[4] * (.86 + n2 * .3) + (vnoise(x * .3, z * .3) - .5) * 1.2, k); rock = Math.max(rock, sstep(1.3, 1.0, d)); }
+    }
+    for (const f of X.lakes) { const d = ellD(x, z, f, false) + wob * .3; if (d < 1.5) h = lerp(-3, h, sstep(.72, 1.4, d)); }
+    for (const r of X.rivers) { const d = polyDist(x, z, r.pts) / (r.w / 2) + wob * .35; if (d < 1.9) h = lerp(-2.6, h, sstep(.7, 1.8, d)); }
+    if (def.sea) { const r = Math.hypot(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
+    const rd = roadSegs.length ? roadDist(x, z) : 99;
+    fRoad[i] = rd;
+    if (rd < 9) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
+    let pad = 0;
+    for (const s of X.starts) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 46) { const k = 1 - sstep(30, 46, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
+    for (const s of X.piles) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
+    for (const s of X.derricks) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const t of X.towns) { const d = Math.hypot(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
+    HT[i] = h; fRock[i] = rock; fPad[i] = pad;
+  }
+
+  const getH = (x, z) => {
+    const fx = clamp((x + HALF) / CS, 0, N - .001), fz = clamp((z + HALF) / CS, 0, N - .001), ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, i = iz * V + ix;
+    return lerp(lerp(HT[i], HT[i + 1], u), lerp(HT[i + V], HT[i + V + 1], u), v);
+  };
+  const fieldAt = (F, x, z) => {
+    const fx = clamp((x + HALF) / CS, 0, N - .001), fz = clamp((z + HALF) / CS, 0, N - .001), ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, i = iz * V + ix;
+    return lerp(lerp(F[i], F[i + 1], u), lerp(F[i + V], F[i + V + 1], u), v);
+  };
+  const cwx = c => (c + .5) * CS - HALF, cellC = v => clamp(Math.floor((v + HALF) / CS), 0, N - 1), cellOf = (x, z) => cellC(z) * N + cellC(x);
+
+  const slope = new Float32Array(N * N);
+  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+    const i = cz * N + cx, a = HT[cz * V + cx], b = HT[cz * V + cx + 1], c = HT[(cz + 1) * V + cx], d = HT[(cz + 1) * V + cx + 1];
+    const mn = Math.min(a, b, c, d), mx = Math.max(a, b, c, d); slope[i] = mx - mn;
+    if (cx < 3 || cz < 3 || cx > N - 4 || cz > N - 4) blk[i] = 2;
+    else if ((a + b + c + d) / 4 < waterLevel + .42) blk[i] = 1;
+    else if (mx - mn > 1.55) blk[i] = 2;
+  }
+  for (const f of X.mesas) {
+    const R = Math.max(f[2], f[3]) + 4;
+    for (let z = f[1] - R; z <= f[1] + R; z += CS) for (let x = f[0] - R; x <= f[0] + R; x += CS) {
+      if (Math.abs(x) > HALF - 2 || Math.abs(z) > HALF - 2) continue;
+      const i = cellOf(x, z); if (fieldAt(fRock, x, z) > .55 && fieldAt(fRoad, x, z) > 4) blk[i] = 2;
+    }
+  }
+
+  const M = { def, bio, N, HALF, V, FN: N >> 1, HT, blk, slope, getH, cwx, cellC, cellOf, waterLevel, X, starts: X.starts.map(s => ({ x: s[0], z: s[1] })), fRoad, fRock, fPad, fieldAt };
+  M.piles = X.piles.map(p => ({ x: p[0], z: p[1], amt: 16000 }));
+  M.derricks = X.derricks.map(p => ({ x: p[0], z: p[1] }));
+
+  const clearOf = (x, z, r) => {
+    for (const s of X.starts) if (Math.hypot(x - s[0], z - s[1]) < r + 36) return false;
+    for (const s of X.piles) if (Math.hypot(x - s[0], z - s[1]) < r + 9) return false;
+    for (const s of X.derricks) if (Math.hypot(x - s[0], z - s[1]) < r + 7) return false;
+    return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
+  };
+  const markRect = (x, z, w, d, rot, val, test) => {
+    const R = Math.hypot(w, d) / 2 + CS, c = Math.cos(-rot), s = Math.sin(-rot), cells = [];
+    for (let pz = z - R; pz <= z + R; pz += CS) for (let px = x - R; px <= x + R; px += CS) {
+      const cx = cellC(px), cz = cellC(pz), wx = cwx(cx) - x, wz = cwx(cz) - z, lx = wx * c - wz * s, lz = wx * s + wz * c;
+      if (Math.abs(lx) <= w / 2 + .4 && Math.abs(lz) <= d / 2 + .4) cells.push(cz * N + cx);
+    }
+    if (test) return cells.every(i => !blk[i]);
+    for (const i of cells) blk[i] = val;
+    return true;
+  };
+
+  /* civilian buildings */
+  M.civ = [];
+  const CIV = { house: [6, 6], house2: [6, 8], shop: [8, 6], apt: [8, 10], warehouse: [10, 14], tower: [4, 4], station: [10, 8], silo: [4, 4], ruin: [8, 8] };
+  const townList = (def.sector && def.sector.towns || []).map(t => [t, true]).concat((def.center && def.center.towns || []).map(t => [t, false]));
+  for (const [t, isSector] of townList) {
+    const [tx, tz, tr, count] = t, big = tr > 30, placed = [];
+    const base = rng.int(0, 3) * TAU / 4 + (big ? 0 : rng.range(-.3, .3));
+    const fits = (x, z, w, d, r2) => clearOf(x, z, 6) && fieldAt(fRoad, x, z) >= Math.max(w, d) / 2 + 1.5 && getH(x, z) >= 1.2 && markRect(x, z, w + 2, d + 2, r2, 0, true);
+    for (let tries = 0, n = 0; tries < count * 80 && n < count; tries++) {
+      const type = big ? rng.pick(['apt', 'apt', 'shop', 'warehouse', 'house2', 'station', 'tower', 'ruin', 'apt']) : rng.pick(['house', 'house', 'house2', 'shop', 'silo', 'tower']);
+      const [w, d] = CIV[type], g = big ? 12 : 9;
+      const lx = Math.round(rng.range(-tr, tr) / g) * g, lz = Math.round(rng.range(-tr, tr) / g) * g;
+      if (Math.hypot(lx, lz) > tr) continue;
+      const [ox, oz] = rot2(lx, lz, base), rot = base + rng.int(0, 3) * TAU / 4;
+      if (placed.some(p => Math.hypot(p[0] - ox, p[1] - oz) < (big ? 11 : 9)) || ((type === 'tower' || type === 'silo' || type === 'ruin') && placed.filter(p => p[3] === type).length >= (big ? 2 : 1)) || !fits(tx + ox, tz + oz, w, d, rot)) continue;
+      placed.push([ox, oz, rot, type, w, d]); n++;
+    }
+    const reps = isSector ? def.sym : 1;
+    for (let k = 0; k < reps; k++) {
+      const a = k * TAU / def.sym, [cx0, cz0] = rot2(tx, tz, a);
+      for (const [ox, oz, rot, type, w, d] of placed) {
+        const [rx, rz] = rot2(ox, oz, a), x = cx0 + rx, z = cz0 + rz, r2 = rot + a;
+        if (!clearOf(x, z, 6) || fieldAt(fRoad, x, z) < Math.max(w, d) / 2 + 1.5 || getH(x, z) < 1.2) continue;
+        if (!markRect(x, z, w + 2, d + 2, r2, 0, true)) continue;
+        markRect(x, z, w, d, r2, 4);
+        M.civ.push({ x, z, rot: r2, type, w, d, seed: rng.int(0, 9999), y: getH(x, z) });
+      }
+    }
+  }
+
+  /* trees: generated per sector then rotated so every start sees the same forest */
+  M.trees = [];
+  const treeTypes = bio.trees, tw = treeTypes.reduce((s, t) => s + t[1], 0);
+  const pickTree = nearWater => { if (nearWater && treeTypes.some(t => t[0] === 'palm') && rng() < .7) return 'palm'; let r = rng() * tw; for (const t of treeTypes) { r -= t[1]; if (r <= 0) return t[0]; } return treeTypes[0][0]; };
+  const tryTree = (x, z, type, block) => {
+    if (!clearOf(x, z, 2)) return;
+    const i = cellOf(x, z); if (blk[i]) return;
+    const h = getH(x, z); if (h < .9 || fieldAt(fRoad, x, z) < 2.5 || fieldAt(fPad, x, z) > .3 || slope[i] > 1.1) return;
+    if (block) blk[i] = 3;
+    M.trees.push({ x, z, y: h, type: type || pickTree(h < 1.7), s: rng.range(.8, 1.3), rot: rng() * TAU });
+  };
+  const forestList = (def.sector && def.sector.forests || []).map(f => [f, true]).concat((def.center && def.center.forests || []).map(f => [f, false]));
+  for (const [f, isSector] of forestList) {
+    const [fx, fz, fr, dens] = f, pts = [];
+    for (let z = -fr; z <= fr; z += CS) for (let x = -fr; x <= fr; x += CS) {
+      const d = Math.hypot(x, z) / fr; if (d > 1) continue;
+      if (rng() < dens * (1.1 - d * d * .8) && vnoise((fx + x) * .09, (fz + z) * .09) > .32) pts.push([fx + x + rng.range(-.6, .6), fz + z + rng.range(-.6, .6)]);
+    }
+    for (let k = 0; k < (isSector ? def.sym : 1); k++) { const a = k * TAU / def.sym; for (const p of pts) { const [x, z] = rot2(p[0], p[1], a); tryTree(x, z, null, true); } }
+  }
+  const nScatter = Math.round(N * N * CS * CS * bio.scatter / def.sym);
+  for (let i = 0; i < nScatter; i++) {
+    const x0 = rng.range(-HALF + 10, HALF - 10), z0 = rng.range(-HALF + 10, HALF - 10);
+    for (let k = 0; k < def.sym; k++) { const [x, z] = rot2(x0, z0, k * TAU / def.sym); if (Math.abs(x) < HALF - 10 && Math.abs(z) < HALF - 10) tryTree(x, z, null, true); }
+  }
+
+  /* boulders along mesa feet and a few strays */
+  M.rocks = [];
+  for (let i = 0; i < N * 3; i++) {
+    const x = rng.range(-HALF + 8, HALF - 8), z = rng.range(-HALF + 8, HALF - 8), rk = fieldAt(fRock, x, z), c = cellOf(x, z);
+    if (blk[c] === 1 || blk[c] === 4 || getH(x, z) < .6) continue;
+    if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
+  }
+
+  M.roads = X.roads;
+  M.buildSplat = () => buildSplat(M);
+  M.miniColors = () => miniColors(M);
+  return M;
+}
+
+/* RGBA weights: R alt ground, G rock, B road, A pad. Base layer is whatever is left. */
+function buildSplat(M) {
+  const { N, HALF, fRoad, fRock, fPad, fieldAt, getH, bio } = M, SP = N * 2, data = new Uint8Array(SP * SP * 4);
+  for (let pz = 0; pz < SP; pz++) for (let px = 0; px < SP; px++) {
+    const x = (px + .5) / SP * HALF * 2 - HALF, z = (pz + .5) / SP * HALF * 2 - HALF, i = (pz * SP + px) * 4;
+    const h = getH(x, z), n = fbm(x * .035 + 3, z * .035 + 7, 3), nf = vnoise(x * .9, z * .9);
+    const dh = Math.abs(getH(x + 1, z) - getH(x - 1, z)) + Math.abs(getH(x, z + 1) - getH(x, z - 1));
+    let rock = clamp(Math.max(fieldAt(fRock, x, z) * 1.5 - .1, (dh - .9) * 1.4) + (nf - .5) * .25, 0, 1);
+    const rd = fieldAt(fRoad, x, z) + (nf - .5) * .7;
+    const rd0 = fieldAt(fRoad, x, z), road = 1 - sstep(-1.2, 1.2, rd0), roadT = clamp(.5 - rd0 / 4, 0, 1), shoulder = (1 - sstep(.5, 3.2, rd)) * .55;
+    const pad = clamp(fieldAt(fPad, x, z) * 1.25 + (nf - .5) * .3, 0, 1) * (1 - road);
+    let alt = clamp(sstep(.48, .64, n) * .85 + shoulder + (1 - sstep(.5, 1.5 + nf * .5, h)), 0, 1);
+    if (bio.ice && h < .5) alt = 0;
+    rock *= (1 - road) * (1 - pad * .8); alt *= (1 - road) * (1 - rock) * (1 - pad);
+    data[i] = alt * 255; data[i + 1] = rock * 255; data[i + 2] = roadT * 255; data[i + 3] = pad * 255;
+  }
+  return { data, SP };
+}
+
+function miniColors(M) {
+  const { N, bio, getH, cwx, blk, fieldAt, fRoad, fRock, fPad } = M, out = new Uint8ClampedArray(N * N * 4);
+  const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+    const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
+    let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
+    c = mix(c, bio.rock, clamp(fieldAt(fRock, x, z) * 1.5, 0, 1));
+    c = mix(c, bio.pad, clamp(fieldAt(fPad, x, z), 0, 1));
+    c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));
+    if (h < .4) c = mix(bio.shallow, bio.deep, sstep(.3, -2, h));
+    if (bio.ice && h < .4) c = [196, 216, 228];
+    const sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
+    if (blk[cz * N + cx] === 3) c = mix(c, [40, 70, 36], .6);
+    if (blk[cz * N + cx] === 4) c = [150, 144, 132];
+    out[i] = c[0] * sh; out[i + 1] = c[1] * sh; out[i + 2] = c[2] * sh; out[i + 3] = 255;
+  }
+  return out;
+}

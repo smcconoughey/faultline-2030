@@ -1,0 +1,49 @@
+# Crop the chosen candidate for each slot to art/<slot>.jpg and rewrite CREDITS.md.
+# PICKS: slot -> (candidate index, focus x 0..1, focus y 0..1, zoom >= 1[, source slot in tools/raw])
+import json, os, sys
+from PIL import Image
+
+W, H = 400, 300
+PICKS = {
+    'c_dozer': (1, .5, .5, 1, 'c_dozer2'), 'c_chinook': (3, .5, .5, 1.25), 'c_ranger': (0, .74, .36, 1.4, 'c_ranger2'), 'c_javelin': (4, .55, .5, 1),
+    'c_humvee': (2, .4, .5, 1.1), 'c_avenger': (4, .5, .5, 1), 'c_bradley': (1, .55, .6, 1.3), 'c_abrams': (0, .6, .55, 1.15),
+    'c_paladin': (0, .4, .6, 1.2), 'c_himars': (0, .4, .5, 1), 'c_apache': (4, .5, .5, 1), 'c_raptor': (4, .5, .5, 1), 'c_reaper': (1, .45, .5, 1),
+    'm_dozer': (2, .55, .55, 1.3), 'm_truck': (1, .45, .55, 1.1, 'm_truck2'), 'm_conscript': (0, .4, .4, 1), 'm_kornet': (3, .5, .5, 1.2),
+    'm_btr': (0, .5, .6, 1.1), 'm_tunguska': (0, .45, .55, 1), 'm_t90': (0, .5, .75, 1.7), 'm_msta': (4, .5, .5, 1),
+    'm_armata': (0, .5, .55, 1), 'm_smerch': (2, .45, .55, 1.1), 'm_hind': (1, .5, .5, 1.15), 'm_flanker': (0, .5, .5, 1.3),
+    'a_pickup': (3, .5, .5, 1.05, 'a_pickup2'), 'a_worker': (3, .62, .6, 1.25, 'b_barracks'), 'a_militia': (1, .5, .4, 1), 'a_rpg': (0, .45, .5, 1.2), 'a_technical': (1, .5, .5, 1),
+    'a_flak': (0, .5, .45, 1), 'a_t55': (1, .5, .55, 1.1), 'a_grad': (0, .5, .5, 1), 'a_scud': (3, .5, .5, 1), 'a_fpv': (0, .55, .5, 1), 'a_shahed': (4, .3, .45, 1.1, 'a_shahed4'),
+    'b_hq': (2, .5, .45, 1.2), 'b_power': (4, .45, .4, 1.3), 'b_factory': (2, .5, .5, 1), 'b_airfield': (1, .45, .55, 1.15), 'b_tech': (1, .5, .5, 1.1),
+    'b_turret': (0, .5, .5, 1), 'b_depot': (1, .55, .5, 1, 'b_depot4'), 'b_barracks': (1, .5, .5, 1, 'b_barracks4'), 'b_aa': (4, .55, .45, 1), 'b_derrick': (2, .45, .45, 1.15),
+    'p_recon': (2, .5, .5, 1), 'p_strike': (0, .45, .55, 1.15), 'p_carpet': (1, .5, .5, 1), 'p_airdrop': (1, .55, .5, 1), 'p_dronestrike': (3, .5, .5, 1),
+    'p_repair': (2, .5, .5, 1), 'p_barrage': (3, .5, .5, 1), 'p_firestorm': (0, .5, .55, 1.1),
+    'p_gunships': (1, .5, .4, 1.2), 'p_ambush': (3, .5, .5, 1), 'p_blackout': (2, .5, .5, 1), 'p_swarm': (2, .5, .5, 1.6), 'p_scudstrike': (0, .55, .45, 1), 'p_reserve': (0, .45, .6, 1.2, 'p_reserve4'), 'p_convoy': (3, .55, .5, 1.15, 'a_technical'),
+}
+
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+meta = json.load(open(os.path.join(root, 'tools', 'meta.json')))
+rows = []
+for slot, (n, fx, fy, zoom, *alt) in PICKS.items():
+    fn = f'{alt[0] if alt else slot}_{n}.jpg'; src = os.path.join(root, 'tools', 'raw', fn)
+    if not os.path.exists(src) or fn not in meta:
+        print('missing', fn); continue
+    im = Image.open(src).convert('RGB'); iw, ih = im.size
+    cw = min(iw, ih * W / H) / zoom; ch = cw * H / W
+    x0 = min(max(fx * iw - cw / 2, 0), iw - cw); y0 = min(max(fy * ih - ch / 2, 0), ih - ch)
+    im.crop((round(x0), round(y0), round(x0 + cw), round(y0 + ch))).resize((W, H), Image.LANCZOS).save(os.path.join(root, 'art', slot + '.jpg'), quality=84, optimize=True)
+    m = meta[fn]; rows.append((slot, m['title'].replace('File:', ''), m['page'], m['lic'], m['credit']))
+
+keep = {s + '.jpg' for s in PICKS}
+for f in os.listdir(os.path.join(root, 'art')):
+    if f.endswith('.jpg') and f not in keep: os.remove(os.path.join(root, 'art', f))
+
+esc = lambda s: s.replace('|', '/')
+with open(os.path.join(root, 'CREDITS.md'), 'w') as f:
+    f.write('# Photo credits\n\nUnit, building and power portraits are cropped from photographs on Wikimedia Commons. '
+            'Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. '
+            'Re-check before any public release.\n\n| Portrait | File on Commons | License | Credit |\n|---|---|---|---|\n')
+    for slot, title, page, lic, credit in rows:
+        f.write(f'| {slot} | [{esc(title)}]({page}) | {esc(lic)} | {esc(credit)} |\n')
+    f.write('\n## Ground and surface textures\n\nTerrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.\n')
+json.dump([[t, pg, lic, cr] for _, t, pg, lic, cr in rows], open(os.path.join(root, 'art', 'credits.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
+print(len(rows), 'portraits written')

@@ -1,76 +1,154 @@
 import json,urllib.error,urllib.request,urllib.parse,re,os,sys,time
-UA={'User-Agent':'FaultlinePrototype/0.2 (personal hobby project; contact via Wikimedia user talk)'}
+UA={'User-Agent':'photo-fetch-script/1.0'}
+os.makedirs('raw',exist_ok=True)
 S={
-'c_builder':['armored bulldozer Army engineer D7','M9 Armored Combat Earthmover'],
-'c_hauler':['cargo drone resupply Marine TRV-150','unmanned aerial resupply quadcopter Army'],
-'c_rifle':['infantry squad patrol silhouette sunset Army','soldiers patrol dusk silhouette'],
-'c_at':['FGM-148 Javelin launch','Javelin missile fired live fire'],
-'c_scout':['Robotic Combat Vehicle Army','unmanned ground vehicle Ripsaw','Squad Multipurpose Equipment Transport robot'],
-'c_tank':['M1A2 Abrams firing','M1 Abrams main gun fire'],
-'c_arty':['HIMARS fires rocket','M142 HIMARS launch'],
-'c_drone':['XQ-58A Valkyrie','collaborative combat aircraft YFQ-42','MQ-9 Reaper flight'],
-'m_builder':['D9 bulldozer military','bulldozer Army engineers berm'],
-'m_hauler':['HEMTT cargo truck convoy','military cargo truck convoy desert'],
-'m_rifle':['soldiers formation march rifles parade','infantry platoon advance field exercise'],
-'m_at':['TOW missile launch','Carl Gustaf recoilless rifle fire'],
-'m_ifv':['M2 Bradley firing','BMP-2 infantry fighting vehicle'],
-'m_tank':['T-72 tank exercise','T-72 main battle tank'],
-'m_heavy':['M1A2 SEPv3 Abrams','T-90 tank'],
-'m_arty':['M109 Paladin firing','M109A6 howitzer fire'],
-'a_builder':['shovels sandbags filling','pickaxe shovel tools digging trench'],
-'a_hauler':['Toyota Hilux pickup desert','pickup truck cargo desert road'],
-'a_rifle':['AK-47 rifles captured weapons cache','AKM rifle display'],
-'a_at':['RPG-7 launcher display','RPG-7 rocket propelled grenade launcher'],
-'a_tech':['technical pickup machine gun','pickup truck mounted heavy machine gun DShK'],
-'a_tank':['T-55 tank','T-54 tank desert'],
-'a_rocket':['BM-21 Grad firing','Type 63 multiple rocket launcher'],
-'a_fpv':['FPV drone','first-person view drone munition soldier'],
-'b_hq':['tactical operations center Army command post','command post tent antennas'],
-'b_power':['military generators power plant deployed','solar panels military base','tactical generator Army'],
+'c_dozer':['M9 Armored Combat Earthmover','D7 bulldozer Army engineers'],
+'c_chinook':['CH-47 Chinook sling load','CH-47F Chinook flight'],
+'c_ranger':['75th Ranger Regiment soldiers','Army Rangers patrol rifle'],
+'c_javelin':['FGM-148 Javelin launch','Javelin missile fired soldier'],
+'c_humvee':['HMMWV M2 machine gun gunner','Humvee convoy desert'],
+'c_avenger':['AN/TWQ-1 Avenger','Avenger air defense system Stinger'],
+'c_bradley':['M2 Bradley firing','M2A3 Bradley fighting vehicle'],
+'c_abrams':['M1A2 Abrams firing','M1 Abrams tank desert'],
+'c_paladin':['M109A6 Paladin firing','M109 Paladin howitzer'],
+'c_himars':['M142 HIMARS launch','HIMARS fires rocket'],
+'c_apache':['AH-64 Apache flight','AH-64D Apache Longbow'],
+'c_raptor':['F-22 Raptor flight','F-22 Raptor banking'],
+'c_reaper':['MQ-9 Reaper flight','MQ-9 Reaper Hellfire'],
+'m_dozer':['IMR-2 combat engineering vehicle','BAT-2 engineering vehicle','military bulldozer armored D9'],
+'m_truck':['Ural-4320 truck','Ural-4320 military'],
+'m_conscript':['Russian soldiers exercise rifles','Russian motor rifle troops','Russian paratroopers'],
+'m_kornet':['9M133 Kornet','Kornet anti-tank missile launcher'],
+'m_btr':['BTR-80 armored personnel carrier','BTR-82A'],
+'m_tunguska':['2K22 Tunguska','Tunguska anti-aircraft'],
+'m_t90':['T-90 tank','T-90A main battle tank'],
+'m_msta':['2S19 Msta','Msta-S self-propelled howitzer'],
+'m_armata':['T-14 Armata','Armata tank parade'],
+'m_smerch':['BM-30 Smerch','Smerch multiple rocket launcher'],
+'m_hind':['Mi-24 Hind flight','Mi-24 helicopter gunship'],
+'m_flanker':['Su-27 Flanker flight','Su-30 fighter flight','Sukhoi Su-27'],
+'a_worker':['laborers digging shovels Afghanistan','workers build wall mud brick'],
+'a_pickup':['Toyota Hilux pickup desert','pickup truck cargo desert road'],
+'a_militia':['militia fighters AK-47','Afghan Local Police AK-47','fighters rifles pickup'],
+'a_rpg':['RPG-7 fire','RPG-7 rocket propelled grenade launcher soldier'],
+'a_technical':['technical pickup machine gun','pickup truck mounted DShK'],
+'a_flak':['ZU-23-2 truck','ZU-23-2 anti-aircraft gun'],
+'a_t55':['T-55 tank','T-54 tank desert'],
+'a_grad':['BM-21 Grad firing','BM-21 Grad launcher'],
+'a_scud':['Scud missile launcher','MAZ-543 Scud','R-17 Elbrus'],
+'a_fpv':['FPV drone munition','first-person view drone soldier'],
+'a_shahed':['Shahed 136','Shahed-136 drone','Geran-2 drone'],
+'b_hq':['tactical operations center command post','command post antennas forward operating base','military headquarters building'],
+'b_power':['military generators power plant deployed','power plant cooling towers','tactical generator Army'],
 'b_depot':['supply pallets cargo yard military','shipping containers forward operating base supply'],
-'b_barracks':['barracks tents forward operating base','military barracks building exterior'],
-'b_factory':['motor pool maintenance bay tank','vehicle maintenance facility Army depot'],
+'b_barracks':['barracks forward operating base','military barracks building exterior'],
+'b_factory':['tank maintenance facility depot','Anniston Army Depot tank','vehicle maintenance bay Abrams'],
+'b_airfield':['hardened aircraft shelter','air base flight line fighters','airfield control tower military'],
 'b_tech':['radome radar station','satellite dish ground station Air Force'],
-'b_turret':['Phalanx C-RAM firing','Centurion C-RAM'],
-'b_turret_c':['autonomous surveillance tower CBP','sentry tower surveillance border'],
-'p_recon':['reconnaissance satellite','KH-9 Hexagon satellite','satellite in orbit Earth NASA'],
-'p_strike':['F-47 rendering','B-21 Raider','F-22 Raptor flight'],
-'p_orbital':['Falcon 9 launch NASA','rocket booster landing','Starship launch NASA'],
+'b_turret':['Phalanx C-RAM firing','Centurion C-RAM','bunker pillbox gun'],
+'b_aa':['MIM-104 Patriot launcher','Patriot missile launch','S-400 launcher'],
+'b_derrick':['oil pumpjack desert','oil derrick'],
+'p_recon':['reconnaissance satellite orbit','KH-9 Hexagon satellite'],
+'p_strike':['F-22 Raptor JDAM release','F-22 dropping bomb','F-22 Raptor formation'],
+'p_carpet':['B-52 dropping bombs','B-52 Stratofortress bombs release'],
+'p_airdrop':['C-17 airdrop heavy equipment','C-17 Globemaster airdrop'],
+'p_dronestrike':['MQ-9 Reaper armed','Hellfire missile launch'],
 'p_repair':['mechanics repair tank engine field','soldiers replace tank track'],
 'p_barrage':['artillery night fire','howitzer night firing'],
-'p_reserve':['tank column convoy','tanks line formation exercise'],
+'p_firestorm':['TOS-1 Buratino','thermobaric explosion','fuel air explosive test'],
+'p_reserve':['tank column convoy','T-72 tanks column'],
+'p_gunships':['Mi-24 helicopters formation','Mi-24 Hind pair'],
 'p_ambush':['tunnel entrance soldiers','cave entrance Afghanistan soldiers'],
 'p_blackout':['cyber operations center','power lines transmission towers night'],
 'p_swarm':['drone swarm','small unmanned aircraft swarm launch'],
+'p_scudstrike':['Scud missile launch','ballistic missile launch night'],
+'p_convoy':['technicals convoy pickup trucks fighters','pickup trucks convoy desert armed'],
+'c_ranger2':['US Army infantry soldier M4 carbine patrol','soldiers M4 rifle live fire exercise','infantry squad patrol Afghanistan'],
+'c_dozer2':['D7 bulldozer Army','Caterpillar D9 armored bulldozer','Army bulldozer engineers construction'],
+'m_truck2':['Ural-4320','KamAZ military truck','Ural truck army'],
+'a_pickup2':['Toyota Land Cruiser pickup','Toyota Hilux','pickup truck loaded cargo'],
+'a_worker2':['Afghan workers construction','laborers shovel road construction','bricklayer wall Afghanistan'],
+'b_depot2':['shipping containers stacked yard','military supply depot pallets forklift','container yard port stacks'],
+'b_barracks2':['Army barracks building','military camp tents rows','forward operating base tents aerial'],
+'p_reserve2':['T-72 tanks column exercise','tank column road march','armored column tanks exercise field'],
+'p_convoy2':['technical vehicles convoy','pickup trucks convoy fighters','armed pickup trucks column'],
+'a_shahed2':['Shahed-136','HESA Shahed 136','Geran-2','loitering munition delta wing'],
+'a_pickup3':['Afghan National Police pickup truck','Toyota pickup Afghanistan road','pickup truck supplies Iraq','Ford Ranger Afghan police'],
+'a_worker3':['Afghan laborers work road','local workers build school Afghanistan','Iraqi workers construction site','workers pour concrete Afghanistan'],
+'b_depot3':['supply yard containers Bagram','containers Camp Leatherneck','container yard Army logistics','pallets supplies warehouse Army depot'],
+'b_barracks3':['barracks Fort Bragg','tents Camp Bastion','barracks building soldiers Army post','tent city air base'],
+'p_reserve3':['T-72 tanks exercise','tanks column training Russian Army','T-80 tanks road'],
+'a_shahed3':['Shahed 136 display','Iranian UAV display Defense Intelligence Agency','Shahed-131','one-way attack drone display'],
+'p_convoy3':['technical pickup machine gun fighters','pickup trucks fighters Libya','Toyota technical DShK','pickup trucks rebels column'],
+'a_shahed4':['cat:Shahed 136','cat:HESA Shahed 136','cat:Geran-2','cat:Shahed 131'],
+'p_convoy4':['cat:Technicals','cat:Technicals (vehicles)','cat:Technicals in Libya','cat:Technicals in Syria','cat:Technicals in Somalia'],
+'p_reserve4':['cat:T-72B3','cat:T-90A','cat:T-72 tanks in Russian service','cat:T-90 tanks in Russian service','cat:T-72 in Russian service'],
+'b_depot4':['cat:Shipping containers','cat:Intermodal containers','cat:Container terminals','cat:Military logistics of the United States'],
+'b_barracks4':['cat:Military tents','cat:Barracks in the United States','cat:Tents of the United States Army','cat:Quonset huts','cat:Camp Bastion'],
+'c_engineer':['combat engineers mine detector','Army engineers breach obstacle','sappers route clearance mine detector'],
+'c_guardian':['DE M-SHORAD Stryker','Directed Energy Maneuver Short-Range Air Defense','M-SHORAD Stryker'],
+'c_jammer':['Tactical Electronic Warfare System Stryker','Terrestrial Layer System Stryker','electronic warfare Stryker antenna mast'],
+'c_valor':['Bell V-280 Valor flight','V-280 Valor'],
+'c_gunship':['AC-130J Ghostrider flight','AC-130 gunship firing','AC-130J Ghostrider'],
+'c_cargo':['C-17 Globemaster III airdrop','C-17 container delivery system airdrop','C-17 Globemaster III flight'],
+'m_hacker':['cyber operators computers exercise','cyber protection team soldiers computers','cyber warfare operators keyboard'],
+'m_command':['ZBD-04 infantry fighting vehicle','ZBD-04A','cat:ZBD-04'],
+'m_brem':['BREM-1 armoured recovery vehicle','BREM-1','cat:BREM-1'],
+'m_tos':['TOS-1A Solntsepyok','TOS-1A firing','cat:TOS-1A'],
+'m_wingloong':['Wing Loong II','Wing Loong II UAV','cat:CAIG Wing Loong II'],
+'m_j20':['Chengdu J-20 flight','Chengdu J-20','cat:Chengdu J-20'],
+'m_flanker_j16':['Shenyang J-16','J-16 fighter flight','cat:Shenyang J-16','Shenyang J-11 flight'],
+'a_mortar':['82 mm mortar crew fire','mortar team fighters firing','Afghan National Army 82mm mortar'],
+'a_saboteur':['satchel charge','demolition charge C4 blocks','masked fighter silhouette'],
+'a_quad':['military all-terrain vehicle quad bike','soldiers ATV quad patrol','special forces quad bike'],
+'a_breacher':['improvised armoured truck','improvised armored vehicle truck steel plates','cat:Improvised armoured fighting vehicles'],
+'a_van':['electronic jamming van','van roof antennas','radio monitoring van antennas'],
+'b_dropzone':['container delivery system bundles drop zone','airdrop bundles parachutes land drop zone','CDS bundles parachutes'],
+'b_relay':['tactical satellite dish soldiers','military communications tower antenna','Satellite Transportable Terminal'],
+'b_fb_cram':['Centurion C-RAM','C-RAM land-based Phalanx','cat:Centurion C-RAM'],
+'b_fb_tow':['TOW missile launcher tripod position','BGM-71 TOW tripod fire','TOW missile fired tripod'],
+'b_fb_radar':['AN/TPQ-53 radar','AN/TPQ-36 Firefinder radar','cat:AN/TPQ-53'],
+'b_heavy':['tank factory assembly hall','Lima Army Tank Plant','Uralvagonzavod assembly'],
+'b_cyber':['data center server hall','server room racks aisle','operations center screens wall'],
+'b_pillbox':['concrete pillbox','pillbox bunker','cat:Pillboxes'],
+'b_tunnel':['tunnel entrance military','Cu Chi tunnel entrance','smuggling tunnel entrance'],
+'b_market':['ammunition crates stacked','weapons market stall rifles','bazaar stalls Afghanistan'],
+'b_ied':['improvised explosive device training aid','counter-IED training roadside','IED training lane simulated'],
 }
 def api(q):
-    u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode({'action':'query','format':'json','generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap','prop':'imageinfo','iiprop':'size|extmetadata|mime|url','iiurlwidth':480,'iiextmetadatafilter':'LicenseShortName|License|Artist|Credit'})
-    for a in range(4):
-        try:return json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30))
+    g={'generator':'categorymembers','gcmtitle':'Category:'+q[4:],'gcmtype':'file','gcmlimit':60} if q.startswith('cat:') else {'generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap'}
+    u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode({'action':'query','format':'json',**g,'prop':'imageinfo','iiprop':'size|extmetadata|mime|url','iiurlwidth':480,'iiextmetadatafilter':'LicenseShortName|License|Artist|Credit'})
+    for a in range(14):
+        try:
+            j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30))
+            if 'error' not in j:return j
+            print('APIERR',j['error'].get('code'),flush=True);time.sleep(30+10*a)
         except urllib.error.HTTPError as e:
             if e.code!=429:raise
-            time.sleep(25*(a+1))
+            time.sleep(int(e.headers.get('retry-after') or 20)+8+4*a)
     raise Exception('429')
 strip=lambda s:re.sub(r'\s+',' ',re.sub(r'<[^>]+>','',s or '')).strip()
 meta={}
 M0=json.load(open('meta.json')) if os.path.exists('meta.json') else {}
 only=sys.argv[1:] 
 for slot,qs in S.items():
+    if only and slot not in only: continue
     if len([f for f in M0 if f.startswith(slot+'_')])>=2: continue
     got=[];seen=set()
     for q in qs:
         try:j=api(q)
         except Exception as e:print('ERR',slot,e);continue
-        for p in sorted(j.get('query',{}).get('pages',{}).values(),key=lambda p:p['index']):
+        for p in sorted(j.get('query',{}).get('pages',{}).values(),key=lambda p:p.get('index',0)):
             i=p.get('imageinfo',[{}])[0];em=i.get('extmetadata',{})
             lic=em.get('LicenseShortName',{}).get('value','')
-            if not re.search(r'public domain|^PD|CC0',lic,re.I):continue
+            if not re.search(r'public domain|^PD|CC0|^CC BY [0-9.]+$',lic,re.I):continue
+            pd=bool(re.search(r'public domain|^PD|CC0',lic,re.I))
             if i.get('mime')!='image/jpeg' or i.get('width',0)<900 or i['width']<i['height']:continue
             if p['title'] in seen:continue
             seen.add(p['title']);got.append((p['title'],lic,em.get('License',{}).get('value',''),strip(em.get('Credit',{}).get('value') or em.get('Artist',{}).get('value'))[:90],i['thumburl'],i['descriptionurl']))
-            if len(got)>=4:break
-        if len(got)>=4:break
-        time.sleep(3)
+            if len(got)>=5:break
+        if len(got)>=5:break
+        time.sleep(10)
     for n,g in enumerate(got):
         fn=f'{slot}_{n}.jpg'
         try:
