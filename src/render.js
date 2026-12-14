@@ -9,9 +9,9 @@ import { CS, F, COLORS } from './data.js';
 import { makeMat, assemble, fowU, leafDepthMat } from './kit.js';
 import { unitModel } from './models_units.js';
 import { bldModel } from './models_bld.js';
-import { treeGeo, rockGeo, civModel, pileModel, chuteModel, planeModel } from './models_world.js';
+import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, chuteModel, planeModel } from './models_world.js';
 import { createFx } from './fx.js';
-import { TAU, HP, lerp, clamp, sstep, angDiff } from './util.js';
+import { TAU, HP, lerp, clamp, sstep, angDiff, mkRng } from './util.js';
 import { sfx } from './audio.js';
 
 const rgb = a => new THREE.Color(a[0] / 255, a[1] / 255, a[2] / 255).convertSRGBToLinear();
@@ -63,7 +63,7 @@ export function createRenderer(host, quality = 'high') {
 
   const gy = (x, z) => Math.max(M.getH(x, z), 0);
   const vis = (x, z) => !G || R.spectate || G.seesAt(myTeam, x, z);
-  const matFor = (p, f) => { const k = p + '_' + f; let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, team: pl ? COLORS[pl.color].hex : 0xa0a0a0, dust: R.dust, dusty: R.dusty }); mats.set(k, m); } return m; };
+  const matFor = (p, f, bld) => { const k = p + '_' + f + (bld ? 'b' : ''); let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, team: pl ? COLORS[pl.color].hex : 0xa0a0a0, dust: R.dust, dusty: R.dusty, tri: bld ? { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .22, amt: .5 } : null }); mats.set(k, m); } return m; };
 
   /* ---------- world ---------- */
   function buildWorld() {
@@ -176,6 +176,22 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       list.forEach((t, i) => { e.set(0, t.rot, 0); q.setFromEuler(e); m4.compose(v3.set(t.x, t.y - .1, t.z), q, s3.set(t.s, t.s * (.9 + (i % 5) * .05), t.s)); im.setMatrixAt(i, m4); });
       world.add(im);
     }
+    /* ground clutter in clumps, kept off roads, pads, rock and water */
+    if (R.quality !== 'low') {
+      const CL = { desert: [['dry', 0xa89a68, .3]], temperate: [['grass', 0x7aa84a, .65], ['weed', 0x86b050, .35]], winter: [['dry', 0x9a9a8a, .25]], tropical: [['grass', 0x5aa844, .55], ['fern', 0x4a9a40, .45]], steppe: [['grass', 0xb4aa60, .6], ['dry', 0xa09060, .4]] }[M.def.biome] || [['grass', 0x7aa84a, 1]];
+      const cr = mkRng((M.def.seed || 1) * 7 + 3), SP = sp.SP, dens = CL.reduce((a, c) => a + c[2], 0), lists = CL.map(() => []);
+      const at = (x, z) => { const px = clamp(Math.floor((x + HALF) / (HALF * 2) * SP), 0, SP - 1), pz = clamp(Math.floor((z + HALF) / (HALF * 2) * SP), 0, SP - 1), i = (pz * SP + px) * 4; return sp.data[i] < 150 && sp.data[i + 1] < 50 && sp.data[i + 2] < 60 && sp.data[i + 3] < 40; };
+      for (let c = 0, nc = Math.round(HALF * HALF * .05 * dens * (R.quality === 'high' ? 1.5 : 1)); c < nc; c++) {
+        const cx = cr.range(-HALF + 6, HALF - 6), cz = cr.range(-HALF + 6, HALF - 6); if (!at(cx, cz)) continue;
+        let k = 0, pick = cr() * dens; while (k < CL.length - 1 && (pick -= CL[k][2]) > 0) k++;
+        for (let j = 0, nj = 4 + Math.floor(cr() * 7); j < nj; j++) { const x = cx + cr.range(-3.2, 3.2), z = cz + cr.range(-3.2, 3.2), y = M.getH(x, z); if (y > .45 && at(x, z)) lists[k].push(x, y, z, cr.range(.9, 1.9), cr() * TAU); }
+      }
+      CL.forEach((c, k) => {
+        const L = lists[k], n = L.length / 5; if (!n) return; const im = new THREE.InstancedMesh(clutterGeo(c[0], c[1]), treeMat, n); im.receiveShadow = true; im.userData.noAO = true;
+        for (let i = 0; i < n; i++) { e.set(0, L[i * 5 + 4], 0); q.setFromEuler(e); const sc = L[i * 5 + 3]; m4.compose(v3.set(L[i * 5], L[i * 5 + 1] - .04, L[i * 5 + 2]), q, s3.set(sc, sc, sc)); im.setMatrixAt(i, m4); }
+        world.add(im);
+      });
+    }
     const rockMat = makeMat({ tint: new THREE.Color(bio.rock[0] / 255, bio.rock[1] / 255, bio.rock[2] / 255).getHex(), dusty: 0, tri: { ...pbrMaps(renderer, bio.tex.rock), scale: .42, amt: 1 } });
     for (let v = 0; v < 3; v++) {
       const list = M.rocks.filter((r, i) => i % 3 === v); if (!list.length) continue;
@@ -207,7 +223,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   /* ---------- entity views ---------- */
   const setMat = (g, m) => g.traverse(o => { if (o.isMesh && o.material !== foundMat) o.material = m; });
   function makeView(e) {
-    const def = e.def, bld = e.kind === 'bld', g = assemble(bld ? bldModel(def) : unitModel(def), matFor(e.p, def.f));
+    const def = e.def, bld = e.kind === 'bld', g = assemble(bld ? bldModel(def) : unitModel(def), matFor(e.p, def.f, bld));
     const v = { e, g, parts: g.userData.parts, meta: g.userData.meta || {}, bld, pitch: 0, roll: 0, fireT: -9, mz: 0, el: 0, anim: Math.random() * 10, p: e.p, done: bld ? e.done : true, gy: gy(e.x, e.z), disc: false, sx: -1e4, sy: 0, sr: 0 };
     if (bld) {
       const s = def.size * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, s - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f);
@@ -229,8 +245,8 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   function sync(v, e, a, dt) {
     const g = v.g, P = v.parts, m = v.meta, t = R.time;
     if (v.bld) {
-      if (!v.done) { if (e.done) { v.done = true; setMat(g, matFor(e.p, e.def.f)); if (v.bm) { v.bm.dispose(); v.bm = null; } } else v.bm.userData.u.uBuild.value = (e.bp * 1.05) * v.mh + .25; }
-      if (v.p !== e.p) { v.p = e.p; setMat(g, matFor(e.p, e.def.f)); }
+      if (!v.done) { if (e.done) { v.done = true; setMat(g, matFor(e.p, e.def.f, true)); if (v.bm) { v.bm.dispose(); v.bm = null; } } else v.bm.userData.u.uBuild.value = (e.bp * 1.05) * v.mh + .25; }
+      if (v.p !== e.p) { v.p = e.p; setMat(g, matFor(e.p, e.def.f, e.kind === 'bld')); }
       const see = R.spectate || e.team === myTeam || G.sees(myTeam, e); if (see) v.disc = true; g.visible = v.disc;
       if (!g.visible) return;
       if (P.turret) { P.turret.rotation.y = lerpAng(e.ptrot, e.trot, a); if (P.barrel) { const rc = Math.max(0, 1 - (G.t - e.fireT) * 5) * (m.recoil || 0); P.barrel.position.z = (P.barrel.userData.pivot[2] - P.turret.userData.pivot[2]) - rc; v.el = lerp(v.el, e.tgt ? (m.elev || .08) : (m.elev ? m.elev * .5 : 0), dt * 4); P.barrel.rotation.x = -v.el; } }

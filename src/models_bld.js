@@ -1,212 +1,204 @@
-import { MB } from './kit.js';
+import { MB, S as K } from './kit.js';
 import { F, CS } from './data.js';
 import { HP, PI, TAU } from './util.js';
 
-const CONC = 0x9a9890, CONC2 = 0x7f7d76, ASPH = 0x3c3d40, RUST = 0x7a4a30, TIN = 0x8f989c, MUD = 0xb89c6e, MUD2 = 0xa0855c, TARP = 0x4f7386, SAND = 0xb9a67c, CRATE = 0x8f7038, RED = 0xa83226;
-const lamp = c => [c, 0, 0, 0, 1.5, .3];
+const CONC = 0x9a9890, CONC2 = 0x7f7d76, ASPH = 0x3c3d40, RUST = 0x7a4a30, TIN = 0x8f989c, MUD = 0xb89c6e, MUD2 = 0xa0855c, TARP = 0x4f7386, SAND = 0xb9a67c, CRATE = 0x8f7038, RED = 0xa83226, YEL = 0xd9c040, WHT = 0xe8e2c0;
+const TANW = 0xb9a682, TAND = 0x978660, FAB = 0xa69a78, HES = 0xa89c80, DIRT = 0x86704e, ROOF = 0x56564f, OLV = 0x4d5a44, MCON = 0x8d9186, MCON2 = 0x6f756a, BRICK = 0x84503c, MROOF = 0x4c5a4a, CIND = 0x9b968c, WOOD = 0x6a5038, BAG = 0xa8946c, BAG2 = 0x97835c, GALV = 0x8d9296;
+const lamp = c => [c, 0, 0, 0, 1.5, .3], GL = [0x1c3a4c, 0, 0, .9, 0, .08], LIT = [0xbfe4ff, 0, 0, 0, .45, .2], WARM = [0xffdf9a, 0, 0, 0, .45, .3], G = .1;
 
-const slab = (b, S, col = CONC) => { b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, col, { rough: .95 }); };
-function hesco(b, x, z, len, ry = 0, h = 1.1) { const n = Math.max(1, Math.round(len / 1.2)); for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 1.2; b.rbox(1.12, h, 1.0, x + Math.cos(ry) * o, .1 + h / 2, z - Math.sin(ry) * o, SAND, { ry, r: .12, rough: .95 }); } }
-function sandbags(b, x, z, R, a0 = 0, a1 = TAU, rows = 3) { for (let r = 0; r < rows; r++) { const n = Math.round(R * (a1 - a0) / .62); for (let i = 0; i < n; i++) { const a = a0 + (i + (r % 2) * .5) * (a1 - a0) / n; b.rbox(.62, .26, .36, x + Math.sin(a) * R, .22 + r * .24, z + Math.cos(a) * R, r % 2 ? 0xa8946c : 0x9c8860, { ry: a, r: .1, rough: 1 }); } } }
-function container(b, x, y, z, col, ry = 0, L = 3.6) { b.rbox(1.5, 1.5, L, x, y + .75, z, col, { ry, r: .04, rough: .6, metal: .3 }); for (let i = -3; i <= 3; i++) b.box(1.54, 1.3, .05, x + Math.sin(ry) * i * L / 8, y + .75, z + Math.cos(ry) * i * L / 8, col, { ry, rough: .7 }); }
-function mast(b, x, y, z, h, guy = true) { b.cyl(.06, h, x, y + h / 2, z, 'm', { seg: 5 }); for (let i = 1; i <= 3; i++) b.box(.5 - i * .1, .03, .03, x, y + h * (.5 + i * .14), z, 'm'); b.box(.1, .1, .1, x, y + h, z, lamp(0xff3020)); }
-function dish(b, x, y, z, r, part, ry = 0) { if (part) b.part(part, [x, y, z]); b.cyl(.12 * r, .5 * r, x, y + .25 * r, z, 'd', { seg: 6 }); b.sph(r, x, y + r * .9, z, 'w', { half: 1, sy: .45, rx: PI - .9, ry, seg: 12 }); b.cyl(.03 * r, r * .8, x + Math.sin(ry) * r * .3, y + r * 1.25, z + Math.cos(ry) * r * .3, 'm', { rx: .9, ry, seg: 4 }); if (part) b.part('body'); }
-function door(b, x, y, z, w, h, ry = 0, col = 'd') { b.box(w, h, .12, x, y + h / 2, z, col, { ry }); for (let i = 1; i < 5; i++) b.box(w, .04, .14, x, y + i * h / 5, z, 'k', { ry }); }
-function windows(b, x, y, z, w, n, ry = 0, lit = false) { for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * w / n; b.box(w / n * .6, .5, .06, x + Math.cos(ry) * o, y, z - Math.sin(ry) * o, lit ? [0x9fd8ff, 0, 0, 0, .5, .2] : 'g', { ry }); } }
-function flag(b, x, y, z, h = 4) { b.cyl(.05, h, x, y + h / 2, z, 's', { seg: 5 }); b.box(1.3, .8, .04, x + .68, y + h - .45, z, 't'); }
-function stack(b, x, y, z, r, h, col = CONC2) { b.cyl(r, h, x, y + h / 2, z, col, { rt: .8, seg: 10, rough: .9 }); b.cyl(r * .86, .16, x, y + h, z, 'k', { seg: 10 }); b.cyl(r * .84, .3, x, y + h * .8, z, RED, { seg: 10 }); }
-function tin(b, w, d, x, y, z, col = TIN, rx = 0) { b.box(w, .08, d, x, y, z, col, { rx, rough: .5, metal: .6 }); for (let i = 0; i < Math.floor(w / .5); i++) b.box(.06, .1, d, x - w / 2 + .25 + i * .5, y + .02, z, col, { rx, rough: .5, metal: .6 }); }
-function tires(b, x, z, n = 3) { for (let i = 0; i < n; i++) b.torus(.34, .15, x + (i % 2) * .1, .16 + i * .3, z, 'k', { rx: HP, seg: 10 }); }
-function crates(b, x, z, n = 4, ry = 0) { for (let i = 0; i < n; i++) b.rbox(.9, .7 + (i % 2) * .3, .9, x + Math.cos(ry) * (i - (n - 1) / 2) * 1.0, .45 + (i % 2) * .15, z - Math.sin(ry) * (i - (n - 1) / 2) * 1.0, i % 2 ? CRATE : 0xa58848, { r: .04, ry }); }
+/* builder with nested placement: at(x, y, z, ry | [rx, ry, rz], fn) builds fn's geometry in a local frame */
+class BB extends MB {
+  _add(geo, col, x, y, z, sx, sy, sz, o) {
+    const l = this.parts.get(this.cur), n = l.length; super._add(geo, col, x, y, z, sx, sy, sz, o);
+    if (this.xf && this.xf.length) { const g = l[n], pv = this.info[this.cur].pivot; g.translate(pv[0], pv[1], pv[2]); for (let i = this.xf.length - 1; i >= 0; i--) { const t = this.xf[i]; if (t[5]) g.rotateZ(t[5]); if (t[4]) g.rotateX(t[4]); if (t[3]) g.rotateY(t[3]); g.translate(t[0], t[1], t[2]); } g.translate(-pv[0], -pv[1], -pv[2]); }
+    return this;
+  }
+  at(x, y, z, r, fn) { (this.xf ||= []).push(typeof r === 'number' ? [x, y, z, r, 0, 0] : [x, y, z, r[1] || 0, r[0] || 0, r[2] || 0]); fn(); this.xf.pop(); return this; }
+}
+const P = (b, x, z, ry, fn) => b.at(x, G, z, ry, fn);
+const tpl = {}, T = (k, fn) => tpl[k] || (tpl[k] = (m => (fn(m), m.parts.get('body')[0]))(new MB()));
 
-const ROLE = {
-  hq(b, S, f) {
-    if (f === 'coalition') {
-      b.rbox(S * .62, 3.2, S * .5, -S * .08, 1.7, -S * .08, 'p', { r: .15 }); b.box(S * .66, .3, S * .54, -S * .08, 3.4, -S * .08, 'd'); b.rbox(S * .34, 2.4, S * .3, -S * .16, 4.7, -S * .12, 'p', { r: .12 });
-      b.box(S * .36, .22, S * .32, -S * .16, 5.95, -S * .12, 'd'); windows(b, -S * .16, 5.0, S * .031, S * .3, 5, 0, true); windows(b, -S * .08, 2.4, S * .172, S * .56, 8, 0, true);
-      door(b, -S * .08, .1, S * .175, 1.8, 1.9); b.box(2.6, .14, 1.4, -S * .08, 2.25, S * .23, 'd'); b.box(S * .62, .4, .1, -S * .08, 3.0, S * .175, 't');
-      b.sph(1.5, S * .26, 2.2, -S * .2, 'w', { seg: 14, rough: .3 }); b.cyl(1.0, 1.4, S * .26, .8, -S * .2, CONC2, { seg: 10 });
-      dish(b, -S * .3, 6.05, -S * .2, 1.3, 'radar'); mast(b, -S * .02, 6.0, -S * .22, 4.5); flag(b, S * .36, .1, S * .32, 6);
-      b.rbox(S * .26, 1.5, S * .3, S * .28, .85, S * .12, 'p', { r: .1 }); tin(b, S * .28, S * .32, S * .28, 1.66, S * .12, 'd');
-      hesco(b, -S * .42, 0, S * .7, HP); hesco(b, 0, -S * .43, S * .8, 0); hesco(b, S * .43, -S * .1, S * .5, HP); container(b, S * .3, .1, -S * .0, 0x4d5a44, HP);
-      b.meta.h = 7;
-    } else if (f === 'meridian') {
-      b.ext([[-S * .3, 0], [S * .24, 0], [S * .24, 3.6], [S * .16, 4.2], [-S * .22, 4.2], [-S * .3, 3.6]], S * .74, 0, .1, 0, CONC, { bevel: .15, rough: .92 });
-      b.rbox(S * .4, 3.4, S * .3, 0, 5.9, -S * .06, CONC, { r: .12, rough: .92 }); b.box(S * .44, .3, S * .34, 0, 7.7, -S * .06, 'd'); b.box(S * .76, .5, .14, 0, 3.7, S * .245, 't');
-      for (let i = -3; i <= 3; i++) { b.box(.5, 3.0, .5, i * S * .1, 1.6, S * .25, CONC2); b.box(.7, .6, .08, i * S * .1 + S * .05, 2.6, S * .244, [0xffe2a0, 0, 0, 0, .4, .3]); }
-      windows(b, 0, 6.2, S * .092, S * .36, 6, 0, true); windows(b, 0, 5.2, S * .092, S * .36, 6, 0, true); door(b, 0, .1, S * .247, 2.2, 2.4, 0, 'k');
-      b.cyl(.2, 3.6, 0, 9.6, -S * .06, 'm', { seg: 6 }); b.sph(.34, 0, 11.5, -S * .06, lamp(0xff2a1a), { seg: 8 }); b.extUp([[0, .9], [.26, .3], [.9, .3], [.4, -.1], [.6, -.8], [0, -.4], [-.6, -.8], [-.4, -.1], [-.9, .3], [-.26, .3]], .12, 0, 4.9, S * .1, 't', { rx: HP, bevel: .02 });
-      b.sym(s => { b.rbox(S * .16, 2.2, S * .5, s * S * .4, 1.2, -S * .04, CONC2, { r: .1 }); b.box(S * .17, .2, S * .52, s * S * .4, 2.4, -S * .04, 'd'); dish(b, s * S * .4, 2.5, -S * .2, .9); });
-      flag(b, -S * .42, .1, S * .38, 6.5); b.meta.h = 9;
-    } else {
-      b.rbox(S * .56, 3.0, S * .46, -S * .06, 1.6, -S * .08, MUD, { r: .22, rough: 1 }); b.rbox(S * .3, 2.2, S * .28, -S * .16, 4.1, -S * .14, MUD2, { r: .2, rough: 1 }); b.sph(S * .1, S * .08, 3.1, -S * .1, MUD, { half: 1, seg: 10, rough: 1 });
-      for (let i = -2; i <= 2; i++) b.box(.5, .9, .08, -S * .06 + i * S * .1, 2.1, S * .152, 'k'); door(b, -S * .06, .1, S * .153, 1.4, 1.8, 0, 0x5a4030);
-      tin(b, S * .3, S * .3, S * .24, 2.3, S * .22, RUST, .12); b.sym(s => b.cyl(.07, 2.3, S * .24 + s * S * .13, 1.15, S * .34, 0x6a5038, { seg: 5 })); b.box(S * .28, .04, S * .24, -S * .16, 5.24, -S * .14, TARP, { rx: .08 });
-      mast(b, -S * .28, 5.2, -S * .22, 4); dish(b, -S * .06, 5.2, -S * .08, .8); flag(b, S * .38, .1, S * .36, 5.5); b.box(S * .5, .5, .08, -S * .06, 2.95, S * .155, 't');
-      sandbags(b, S * .24, S * .22, S * .18, -1.2, 1.2); tires(b, -S * .4, S * .3, 4); tires(b, -S * .34, S * .36, 3); crates(b, S * .3, -S * .26, 4); b.box(S * .2, 1.6, .2, -S * .4, .9, -S * .1, MUD2, { rough: 1 }); b.box(.2, 1.6, S * .4, -S * .46, .9, S * .0, MUD2, { rough: 1 });
-      b.meta.h = 6.5;
-    }
-  },
-  power(b, S, f) {
-    if (f === 'coalition') {
-      b.rbox(S * .5, 1.9, S * .4, -S * .16, 1.05, S * .12, 'p', { r: .1 }); b.box(S * .52, .2, S * .42, -S * .16, 2.1, S * .12, 'd'); door(b, -S * .16, .1, S * .322, 1.2, 1.6);
-      b.cyl(S * .16, 2.4, S * .22, 1.3, -S * .16, 'w', { seg: 14, rough: .35 }); b.sph(S * .16, S * .22, 2.5, -S * .16, 'w', { half: 1, seg: 14, rough: .35 }); b.cyl(S * .165, .2, S * .22, 2.0, -S * .16, 't', { seg: 14 });
-      b.cyl(S * .1, .3, S * .22, 4.0, -S * .16, lamp(0x38cfff), { seg: 10 }); b.torus(S * .12, .08, S * .22, 4.0, -S * .16, 'm', { rx: HP });
-      for (let i = 0; i < 3; i++) { b.rbox(1.0, 1.2, 1.6, -S * .3 + i * 1.5, .7, -S * .24, 0x5d6a4a, { r: .06 }); b.box(.8, .1, 1.2, -S * .3 + i * 1.5, 1.36, -S * .24, 'k'); b.cyl(.1, .6, -S * .3 + i * 1.5, 1.6, -S * .3, 'm', { seg: 5 }); }
-      for (let i = 0; i < 3; i++) b.box(S * .16, .06, 1.1, S * .26, 1.2, S * .12 + (i - 1) * 1.3, [0x1c2c50, 0, 0, .7, 0, .15], { rx: -.5 });
-      b.cyl(.05, 2.4, -S * .38, 1.3, S * .36, 'm', { seg: 4 }); b.box(.3, .2, .2, -S * .38, 2.5, S * .36, lamp(0x7fe7ff)); b.meta.h = 4.5;
-    } else {
-      b.rbox(S * .56, 2.6, S * .42, -S * .14, 1.4, S * .16, CONC, { r: .1, rough: .92 }); b.box(S * .6, .24, S * .46, -S * .14, 2.8, S * .16, 'd'); windows(b, -S * .14, 1.9, S * .372, S * .5, 6, 0, true); door(b, -S * .3, .1, S * .374, 1.2, 1.6, 0, 'k');
-      b.sym(s => { b.cyl(S * .15, 4.2, S * .22 * s - S * .02, 2.2, -S * .2, CONC, { rt: .62, seg: 14, rough: .95 }); b.cyl(S * .092, .1, S * .22 * s - S * .02, 4.3, -S * .2, 'k', { seg: 14 }); b.cyl(S * .11, .3, S * .22 * s - S * .02, 3.4, -S * .2, 't', { seg: 14 }); });
-      stack(b, S * .34, .1, S * .24, .5, 6); b.box(S * .2, 1.4, S * .2, S * .3, .8, S * .0, 0x5d6a4a); for (let i = 0; i < 4; i++) b.cyl(.06, .8, S * .24 + (i % 2) * S * .1, 1.9, -S * .04 + Math.floor(i / 2) * S * .08, 0xc8c0b0, { seg: 5 });
-      b.box(S * .56, .3, .1, -S * .14, 2.4, S * .374, 't'); b.meta.h = 6.5; b.meta.smoke = [[S * .2, 4.5, -S * .2], [-S * .24, 4.5, -S * .2]];
-    }
-  },
-  depot(b, S, f) {
-    if (f === 'coalition') {
-      b.ext([[-S * .44, 0], [-S * .44, 2.2], [-S * .34, 2.9], [-S * .04, 2.9], [S * .06, 2.2], [S * .06, 0]], S * .5, -S * .2, .1, 0, 'p', { bevel: .1 }); for (let i = 0; i < 2; i++) door(b, -S * .2, .1, S * .062 - .0, S * .36, 1.9, 0);
-      b.box(S * .52, .3, .1, -S * .2, 2.4, S * .064, 't'); b.cyl(S * .2, .08, S * .22, .14, S * .22, ASPH, { seg: 20 }); b.torus(S * .16, .05, S * .22, .19, S * .22, 0xe8e2c0, { rx: HP, seg: 20 }); b.box(.2, .02, S * .2, S * .22, .19, S * .22, 0xe8e2c0); b.box(S * .16, .02, .2, S * .22, .19, S * .22, 0xe8e2c0);
-      container(b, S * .26, .1, -S * .3, 0x4d5a44, 0); container(b, S * .26, 1.6, -S * .28, 0x8a5a2a, .1); container(b, S * .08, .1, -S * .3, 0x3a5a7a, 0); crates(b, -S * .1, S * .28, 5); hesco(b, 0, -S * .45, S * .9); hesco(b, S * .45, -S * .1, S * .5, HP);
-      b.cyl(.05, 2.6, S * .42, 1.4, S * .42, 'm', { seg: 4 }); b.box(.3, .5, .05, S * .42, 2.5, S * .42, 0xff8a20); b.meta.h = 4;
-    } else if (f === 'meridian') {
-      b.ext([[-S * .42, 0], [-S * .42, 2.6], [-S * .2, 3.5], [S * .02, 2.6], [S * .02, 0]], S * .56, -S * .16, .1, 0, CONC, { bevel: .1, rough: .92 }); tin(b, S * .58, S * .26, -S * .16, 3.25, -S * .31, 'd', -.4); tin(b, S * .58, S * .26, -S * .16, 3.25, -S * .09, 'd', .4);
-      door(b, -S * .26, .1, S * .022, S * .2, 2.2, 0, 'k'); door(b, -S * .04, .1, S * .022, S * .2, 2.2, 0, 'k'); b.box(S * .56, .3, .1, -S * .16, 2.75, S * .024, 't');
-      b.box(S * .26, .16, S * .7, S * .3, .18, 0, CONC2); for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) b.rbox(1.2, 1.1, 1.2, S * .22 + j * 1.5, .8 + ((i + j) % 2) * .0, -S * .26 + i * 1.5, (i + j) % 2 ? CRATE : 0x5d6a4a, { r: .04 });
-      b.box(.3, 4.2, .3, S * .08, 2.2, S * .34, 'd'); b.box(S * .34, .3, .3, S * .22, 4.2, S * .34, 'd'); b.cyl(.03, 1.5, S * .34, 3.4, S * .34, 'k', { seg: 4 }); b.box(.5, .3, .5, S * .34, 2.6, S * .34, 'm'); b.meta.h = 4.6;
-    } else {
-      for (let i = 0; i < 3; i++) { const x = (i - 1) * S * .3; b.sym(s => b.cyl(.07, 2.2 + (i % 2) * .3, x + s * S * .12, 1.2, -S * .22, 0x6a5038, { seg: 5 })); b.sym(s => b.cyl(.07, 1.9, x + s * S * .12, 1.05, S * .02, 0x6a5038, { seg: 5 })); tin(b, S * .28, S * .3, x, 2.25, -S * .1, i === 1 ? TARP : RUST, .14); crates(b, x, -S * .12, 3); }
-      b.box(S * .9, .5, .08, 0, 2.5, S * .04, 't', { rx: .2 }); tires(b, S * .4, S * .3, 4); tires(b, S * .3, S * .36, 2); for (let i = 0; i < 5; i++) b.cyl(.3, .9, -S * .4 + i * .7, .55, S * .3, i % 2 ? 0x3a5a7a : RUST, { seg: 10, metal: .5 });
-      b.rbox(2.2, .8, 4.0, S * .1, .5, S * .28, 0x9aa0a0, { r: .2, ry: HP, rough: .7 }); b.box(S * .3, 1.4, .2, -S * .32, .8, -S * .42, MUD2, { rough: 1 }); b.meta.h = 3.4;
-    }
-  },
-  barracks(b, S, f) {
-    if (f === 'coalition') {
-      b.rbox(S * .74, 2.0, S * .44, 0, 1.1, -S * .08, 'p', { r: .1 }); b.ext([[-S * .31, 2.1], [-S * .08, 2.9], [S * .15, 2.1]], S * .78, 0, 0, 0, 'd', { bevel: .06 });
-      windows(b, 0, 1.4, S * .142, S * .66, 6, 0, true); door(b, 0, .1, S * .143, 1.2, 1.7); b.box(1.8, .1, 1.0, 0, 2.0, S * .2, 'd'); b.box(S * .74, .3, .08, 0, 2.3, S * .144, 't');
-      for (let i = 0; i < 3; i++) { const x = (i - 1) * S * .24; b.ext([[S * .2, 0], [S * .2, .9], [S * .3, 1.5], [S * .4, .9], [S * .4, 0]], S * .2, x, .1, 0, 0x6b6f58, { bevel: .08, rough: 1 }); }
-      flag(b, S * .42, .1, -S * .4, 5); hesco(b, -S * .44, 0, S * .7, HP); hesco(b, 0, -S * .44, S * .8); b.meta.h = 3.6;
-    } else if (f === 'meridian') {
-      b.rbox(S * .8, 2.8, S * .46, 0, 1.5, -S * .1, CONC, { r: .1, rough: .92 }); b.box(S * .84, .26, S * .5, 0, 3.0, -S * .1, 'd'); for (const y of [1.2, 2.2]) windows(b, 0, y, S * .132, S * .72, 8, 0, y > 2);
-      door(b, 0, .1, S * .134, 1.6, 1.9, 0, 'k'); b.box(S * .8, .34, .1, 0, 2.75, S * .134, 't'); b.sym(s => b.box(.5, 3.2, .5, s * S * .4, 1.7, S * .14, CONC2));
-      b.box(S * .7, .1, S * .3, 0, .16, S * .3, CONC2); for (let i = 0; i < 4; i++) b.box(.1, 1.0, .1, -S * .3 + i * S * .2, .7, S * .44, 'd'); b.box(S * .64, .08, .08, 0, 1.2, S * .44, 'd'); flag(b, -S * .42, .1, S * .4, 5.5); b.meta.h = 4;
-    } else {
-      b.rbox(S * .5, 2.2, S * .4, -S * .14, 1.2, -S * .12, MUD, { r: .2, rough: 1 }); b.box(S * .52, .16, S * .42, -S * .14, 2.38, -S * .12, MUD2, { rough: 1 }); door(b, -S * .14, .1, S * .082, 1.1, 1.6, 0, 0x5a4030); b.box(.5, .5, .06, -S * .3, 1.5, S * .082, 'k');
-      tin(b, S * .3, S * .36, S * .26, 1.9, -S * .1, RUST, 0); b.sym(s => b.cyl(.06, 1.9, S * .26 + s * S * .13, .95, S * .06, 0x6a5038, { seg: 5 })); b.box(S * .4, .4, .06, -S * .14, 2.0, S * .086, 't');
-      sandbags(b, 0, S * .3, S * .2, -1.3, 1.3); tires(b, S * .4, S * .34, 3); crates(b, S * .26, -S * .14, 2); b.cyl(.3, .9, -S * .42, .55, S * .2, RUST, { seg: 10 }); flag(b, -S * .4, .1, -S * .36, 4.5); b.box(.5, 1.5, .5, S * .0, .2, -S * .42, 0x2a2420); b.meta.h = 3.2;
-    }
-  },
-  factory(b, S, f) {
-    const W = S * .78, D = S * .62;
-    if (f === 'coalition') {
-      b.ext([[-D / 2, 0], [-D / 2, 3.2], [-D * .3, 4.3], [D * .3, 4.3], [D / 2, 3.2], [D / 2, 0]], W, 0, .1, -S * .1, 'p', { bevel: .12 }); door(b, 0, .1, D / 2 - S * .1 + .02, W * .56, 3.0, 0, 0x30343a);
-      for (let i = -3; i <= 3; i++) b.box(.12, .1, D * .98, i * W / 7, 4.42, -S * .1, 'd'); b.box(W, .4, .1, 0, 3.5, D / 2 - S * .1 + .03, 't'); b.sym(s => { b.box(.5, 3.4, .5, s * W * .32, 1.8, D / 2 - S * .1 + .1, 'd'); b.box(.3, .2, .3, s * W * .32, 3.6, D / 2 - S * .1 + .3, lamp(0xffd070)); });
-      b.rbox(S * .16, 2.0, S * .3, -S * .44 + S * .02, 1.1, S * .2, 'p', { r: .08 }); windows(b, -S * .42, 1.5, S * .352, S * .12, 2, 0, true);
-      b.box(.3, 5.4, .3, S * .42, 2.8, S * .3, 0xc9a646); b.box(S * .34, .3, .3, S * .27, 5.4, S * .3, 0xc9a646); b.cyl(.03, 2.4, S * .14, 4.1, S * .3, 'k', { seg: 4 }); b.box(.4, .3, .4, S * .14, 2.8, S * .3, 'm');
-      container(b, -S * .36, .1, -S * .3, 0x4d5a44, 0); crates(b, S * .4, -S * .1, 3, HP); hesco(b, 0, -S * .46, S * .9); b.box(W * .6, .06, S * .2, 0, .14, S * .36, ASPH); b.meta.h = 5.2;
-    } else if (f === 'meridian') {
-      b.rbox(W, 3.6, D, 0, 1.9, -S * .1, CONC, { r: .12, rough: .92 }); for (let i = 0; i < 4; i++) b.ext([[-D / 2 + i * D / 4, 3.7], [-D / 2 + i * D / 4, 4.8], [-D / 2 + (i + 1) * D / 4, 3.7]], W, 0, 0, -S * .1, i % 2 ? 'd' : CONC2, { bevel: .04 });
-      door(b, -W * .2, .1, D / 2 - S * .1 + .02, W * .32, 3.0, 0, 'k'); door(b, W * .2, .1, D / 2 - S * .1 + .02, W * .32, 3.0, 0, 'k'); b.box(W, .5, .12, 0, 3.4, D / 2 - S * .1 + .03, 't');
-      stack(b, -S * .36, .1, -S * .34, .55, 8); stack(b, -S * .24, .1, -S * .36, .45, 6.5); b.sym(s => b.box(.6, 4.0, .6, s * W / 2, 2.1, D / 2 - S * .1, CONC2));
-      b.box(S * .6, .16, S * .22, 0, .18, S * .36, CONC2); b.sym(s => b.box(.24, .1, S * .22, s * 1.1, .28, S * .36, 'm')); crates(b, S * .4, S * .36, 2, HP); b.meta.h = 7; b.meta.smoke = [[-S * .36, 8.3, -S * .34]];
-    } else {
-      b.sym(s => { b.box(.3, 3.0, D, s * W / 2, 1.6, -S * .08, MUD2, { rough: 1 }); for (let i = 0; i < 3; i++) b.cyl(.08, 3.3, s * W * .3, 1.7, -S * .3 + i * D * .4, 0x6a5038, { seg: 5 }); });
-      b.box(W, 3.0, .3, 0, 1.6, -S * .08 - D / 2, MUD2, { rough: 1 }); tin(b, W * 1.04, D * .52, 0, 3.5, -S * .08 - D * .24, RUST, -.16); tin(b, W * 1.04, D * .52, 0, 3.5, -S * .08 + D * .24, TIN, .16); b.box(W * .4, .04, D * .3, W * .2, 3.64, -S * .0, TARP, { rx: .16 });
-      b.box(W, .5, .1, 0, 3.0, D / 2 - S * .08, 't'); b.box(1.6, .3, 2.4, -W * .2, .8, -S * .2, 0x7c8a8a, { rough: .6, metal: .4 }); b.box(1.2, .6, 1.0, -W * .2, 1.25, -S * .26, 0x7c8a8a); b.sym(s => b.box(.3, .7, .3, -W * .2 + s * .7, .4, -S * .12, CONC2));
-      tires(b, W * .3, -S * .26, 5); tires(b, W * .38, -S * .2, 4); tires(b, W * .22, -S * .32, 3); crates(b, S * .42, S * .34, 3, HP); b.cyl(.34, 1.0, -S * .44, .6, S * .36, RUST, { seg: 10 }); b.cyl(.34, 1.0, -S * .38, .6, S * .4, 0x3a5a7a, { seg: 10 });
-      b.box(.2, 4.6, .2, W * .44, 2.4, -S * .36, 0x6a5038); b.box(2.4, .2, .2, W * .34, 4.6, -S * .36, 0x6a5038); b.cyl(.02, 1.4, W * .24, 3.9, -S * .36, 'k', { seg: 4 }); b.meta.h = 5;
-    }
-  },
-  airfield(b, S, f) {
-    const mer = f === 'meridian', pc = mer ? CONC : 'p';
-    b.box(S * .34, .12, S * .98, -S * .3, .16, 0, ASPH, { rough: .85 }); for (let i = 0; i < 7; i++) b.box(.22, .02, S * .07, -S * .3, .23, -S * .42 + i * S * .14, 0xe8e2c0);
-    b.sym(s => b.box(.14, .02, S * .96, -S * .3 + s * S * .15, .23, 0, 0xe8e2c0)); for (let i = 0; i < 5; i++) b.box(S * .04, .02, S * .05, -S * .4 + i * S * .05, .23, -S * .44, 0xe8e2c0);
-    b.box(S * .46, .1, S * .98, S * .1, .15, 0, CONC2, { rough: .9 }); b.meta.slots = [];
-    for (let i = 0; i < 4; i++) { const z = -S * .36 + i * S * .24, x = S * .06; b.box(S * .2, .02, .12, x, .21, z - S * .1, YEL); b.box(.5, .02, .5, x, .21, z, YEL); b.meta.slots.push([x, z, -HP]); }
-    b.ext([[-S * .44, 0], [-S * .44, 2.6], [-S * .36, 3.5], [-S * .2, 3.5], [-S * .12, 2.6], [-S * .12, 0]], S * .2, S * .36, .1, 0, pc, { bevel: .1 }); door(b, S * .258, .1, -S * .28, S * .26, 2.3, HP, 'k');
-    b.rbox(S * .1, 5.4, S * .1, S * .38, 2.8, S * .2, mer ? CONC : 'p', { r: .08 }); b.rbox(S * .16, 1.2, S * .16, S * .38, 6.0, S * .2, 'd', { r: .1 }); for (let k = 0; k < 4; k++) b.box(S * .13, .7, .04, S * .38 + Math.sin(k * HP) * S * .081, 6.05, S * .2 + Math.cos(k * HP) * S * .081, [0x9fd8ff, 0, 0, .6, .5, .1], { ry: k * HP });
-    b.box(S * .18, .16, S * .18, S * .38, 6.7, S * .2, 't'); dish(b, S * .38, 6.8, S * .2, .9, 'radar'); mast(b, S * .44, 6.7, S * .26, 2.5);
-    for (let i = 0; i < 5; i++) { b.cyl(.05, .5, -S * .47, .4, -S * .4 + i * S * .2, 'm', { seg: 4 }); b.box(.14, .1, .14, -S * .47, .7, -S * .4 + i * S * .2, lamp(0x60a0ff)); b.box(.14, .1, .14, -S * .13, .34, -S * .4 + i * S * .2, lamp(0xffb040)); }
-    b.cyl(.5, 2.2, S * .4, 1.2, S * .42, 'w', { rz: HP, seg: 10, ry: HP }); b.box(S * .2, .3, .1, S * .36, 2.9, -S * .178, 't');
-    b.part('sock', [S * .44, 3.2, -S * .44]); b.cyl(.18, 1.0, S * .44, 3.2, -S * .44 + .5, 0xff7a20, { rx: HP, rt: .5, seg: 8 }); b.part('body'); b.cyl(.04, 3.2, S * .44, 1.6, -S * .44, 'm', { seg: 4 });
-    b.meta.h = 7; b.meta.flat = true;
-  },
-  tech(b, S, f) {
-    if (f === 'coalition') {
-      b.rbox(S * .7, 2.4, S * .56, 0, 1.3, 0, 'p', { r: .12 }); b.box(S * .74, .24, S * .6, 0, 2.6, 0, 'd'); windows(b, 0, 1.7, S * .282, S * .6, 6, 0, true); door(b, 0, .1, S * .284, 1.4, 1.7); b.box(S * .7, .3, .08, 0, 2.3, S * .284, 't');
-      b.sph(S * .2, -S * .14, 3.4, -S * .06, 'w', { seg: 16, rough: .3 }); b.cyl(S * .14, .9, -S * .14, 3.0, -S * .06, CONC2, { seg: 10 }); b.sph(S * .1, S * .2, 3.1, S * .1, 'w', { seg: 12, rough: .3 }); b.cyl(S * .07, .5, S * .2, 2.9, S * .1, CONC2, { seg: 8 });
-      dish(b, S * .22, 2.7, -S * .16, 1.2, 'radar'); mast(b, -S * .3, 2.7, S * .2, 4); for (let i = 0; i < 3; i++) b.box(.6, .5, .6, S * .28, 2.95, -S * .0 + i * .0 - .8 + i * .8, 'm'); b.meta.h = 5.5;
-    } else if (f === 'meridian') {
-      b.rbox(S * .66, 3.2, S * .56, 0, 1.7, 0, CONC, { r: .12, rough: .92 }); b.box(S * .7, .26, S * .6, 0, 3.4, 0, 'd'); for (const y of [1.2, 2.3]) windows(b, 0, y, S * .282, S * .58, 6, 0, true); door(b, 0, .1, S * .284, 1.6, 1.8, 0, 'k'); b.box(S * .66, .36, .1, 0, 3.1, S * .284, 't');
-      b.part('radar', [0, 3.5, -S * .04]); b.cyl(.3, 1.6, 0, 4.3, -S * .04, 'd', { seg: 8 }); b.rbox(S * .56, 1.6, .16, 0, 5.6, -S * .04, 'd', { r: .05 }); for (let i = -3; i <= 3; i++) b.box(.06, 1.5, .22, i * S * .075, 5.6, -S * .04, 'm'); b.part('body');
-      stack(b, S * .3, 3.4, -S * .22, .3, 2.2); mast(b, -S * .28, 3.4, S * .2, 4.5); b.meta.h = 7;
-    } else {
-      b.rbox(S * .56, 2.0, S * .44, -S * .08, 1.1, -S * .1, MUD, { r: .2, rough: 1 }); tin(b, S * .6, S * .5, -S * .08, 2.3, -S * .1, TIN, .08); door(b, -S * .08, .1, S * .122, 1.6, 1.7, 0, 0x30343a); b.box(S * .5, .34, .06, -S * .08, 1.95, S * .126, 't');
-      b.box(S * .3, .1, S * .5, S * .32, .9, 0, 0x6a5038); b.sym(s => b.box(.1, .9, .1, S * .32 + s * S * .12, .45, S * .2, 0x6a5038)); b.sym(s => b.box(.1, .9, .1, S * .32 + s * S * .12, .45, -S * .2, 0x6a5038));
-      for (let i = 0; i < 3; i++) { const z = -S * .16 + i * S * .16; b.box(.3, .1, .5, S * .32, 1.02, z, 'k'); b.box(.9, .03, .06, S * .32, 1.06, z, 'k', { ry: .78 }); b.box(.9, .03, .06, S * .32, 1.06, z, 'k', { ry: -.78 }); }
-      mast(b, -S * .3, 2.3, -S * .26, 5); dish(b, -S * .02, 2.35, -S * .18, .9, 'radar'); b.box(S * .3, .04, S * .3, S * .32, 2.2, 0, TARP, { rx: .1 }); b.sym(s => b.cyl(.05, 2.2, S * .32 + s * S * .14, 1.1, S * .14, 0x6a5038, { seg: 4 })); b.sym(s => b.cyl(.05, 2.3, S * .32 + s * S * .14, 1.15, -S * .14, 0x6a5038, { seg: 4 }));
-      crates(b, -S * .36, S * .34, 3); tires(b, S * .1, S * .4, 2); b.meta.h = 4.5;
-    }
-  },
-  turret(b, S, f) {
-    if (f === 'coalition') {
-      /* C-RAM style: radome over a rotary cannon on a trailer base */
-      b.rbox(S * .7, .6, S * .8, 0, .4, 0, 'd', { r: .08 }); hesco(b, -S * .42, 0, S * .8, HP, .8); hesco(b, S * .42, 0, S * .8, HP, .8);
-      b.part('turret', [0, .7, 0]); b.cyl(.6, .5, 0, .95, 0, 'p', { seg: 12 }); b.sym(s => b.box(.2, 1.4, .8, s * .62, 1.7, 0, 'p'));
-      b.part('barrel', [0, 1.9, 0], 'turret'); b.cyl(.42, 1.5, 0, 2.5, -.1, 'w', { seg: 12, rough: .35 }); b.sph(.42, 0, 3.25, -.1, 'w', { half: 1, seg: 12, rough: .35 }); b.rbox(.6, .6, 1.0, 0, 1.75, .1, 'p', { r: .1 });
-      for (let k = 0; k < 6; k++) b.cyl(.035, 1.5, Math.sin(k * 1.047) * .1, 1.75 + Math.cos(k * 1.047) * .1, 1.3, 'm', { rx: HP, seg: 5 }); b.cyl(.15, .12, 0, 1.75, 2.0, 'm', { rx: HP, seg: 8 }); b.box(.44, .1, .06, 0, 2.9, .33, 't');
-      b.meta.muzzle = [0, 1.75, 2.1]; b.meta.recoil = .04; b.meta.h = 3.6;
-    } else if (f === 'meridian') {
-      b.cyl(S * .44, 1.4, 0, .7, 0, CONC, { rt: .8, seg: 8, rough: .95 }); b.cyl(S * .3, .3, 0, 1.5, 0, CONC2, { seg: 8 });
-      b.part('turret', [0, 1.6, 0]); b.sph(1.1, 0, 1.6, 0, 'p', { half: 1, sy: .62, sz: 1.1, seg: 12 }); b.cyl(1.05, .14, 0, 1.62, 0, 'p', { seg: 12 }); b.box(.9, .05, .6, 0, 2.3, -.5, 't'); b.cyl(.26, .16, .4, 2.26, -.1, 'd', { seg: 8 });
-      for (let i = 0; i < 5; i++) { const a = -.7 + i * .35; b.box(.34, .24, .18, Math.sin(a) * 1.08, 1.95, Math.cos(a) * 1.2, 'd', { ry: a, rx: -.5 }); }
-      b.part('barrel', [0, 1.98, .9], 'turret'); b.cyl(.1, 3.0, 0, 1.98, 2.4, 'm', { rx: HP, seg: 8 }); b.cyl(.15, .9, 0, 1.98, 1.7, 'p', { rx: HP, seg: 8 }); b.cyl(.13, .2, 0, 1.98, 3.85, 'm', { rx: HP, seg: 8 });
-      b.meta.muzzle = [0, 1.98, 3.95]; b.meta.recoil = .3; b.meta.h = 3;
-    } else {
-      sandbags(b, 0, 0, S * .42, 0, TAU, 4); b.box(S * .5, .16, S * .5, 0, .12, 0, 0x6a5038);
-      b.part('turret', [0, .2, 0]); b.cyl(.4, .14, 0, .3, 0, 'd', { seg: 8 }); b.box(.5, .6, .5, 0, .7, -.1, 'd'); b.box(.3, .5, .05, -.5, .9, -.3, 'k'); b.box(.4, .6, .26, 0, 1.3, -.7, 0x5a5040); b.sph(.17, 0, 1.75, -.7, 0xc9a27e, { seg: 8 }); b.box(.36, .12, .36, 0, 1.86, -.7, 't');
-      b.part('barrel', [0, .9, 0], 'turret'); b.sym(s => { b.cyl(.04, 2.0, s * .18, .9, 1.1, 'm', { rx: HP, seg: 6 }); b.cyl(.075, .16, s * .18, .9, 2.05, 'k', { rx: HP, rt: 1.5, seg: 6 }); b.box(.22, .26, .3, s * .44, .86, 0, 0x4a5a3a); });
-      b.meta.muzzle = [.18, .9, 2.15]; b.meta.muzzle2 = [-.18, .9, 2.15]; b.meta.recoil = .08; b.meta.h = 2.4;
-    }
-  },
-  aa(b, S, f) {
-    if (f === 'coalition') {
-      /* Patriot: four-canister box launcher raised on a trailer */
-      b.rbox(S * .5, .5, S * .9, 0, .5, 0, 'p', { r: .06 }); b.sym(s => { b.cyl(.4, .3, s * S * .28, .4, -S * .25, 'k', { rz: HP, seg: 10 }); b.cyl(.4, .3, s * S * .28, .4, S * .05, 'k', { rz: HP, seg: 10 }); b.box(.16, .7, .16, s * S * .36, .35, S * .36, 'd'); });
-      b.rbox(.9, .8, .9, 0, 1.15, S * .28, 'd', { r: .06 }); b.box(.5, .3, .04, 0, 1.3, S * .28 + .46, lamp(0x7fe7ff));
-      b.part('turret', [0, .8, -S * .1]); b.cyl(.6, .2, 0, .9, -S * .1, 'd', { seg: 10 }); b.sym(s => b.box(.14, 1.0, .5, s * .86, 1.3, -S * .1, 'd'));
-      b.part('barrel', [0, 1.6, -S * .18], 'turret'); b.rbox(1.9, 1.5, 3.4, 0, 1.9, -S * .02, 'p', { r: .05 }); for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { b.box(.8, .62, .06, -.46 + j * .92, 1.56 + i * .7, -S * .02 + 1.72, 'd'); b.box(.6, .44, .04, -.46 + j * .92, 1.56 + i * .7, -S * .02 + 1.75, 'k'); } b.box(1.94, .1, .5, 0, 2.67, -S * .02, 't');
-      b.meta.muzzle = [.46, 2.2, 2]; b.meta.muzzle2 = [-.46, 2.2, 2]; b.meta.elev = .62; b.meta.recoil = 0; b.meta.h = 4;
-    } else if (f === 'meridian') {
-      /* S-400 style: four vertical-launch tubes on an erected frame */
-      b.rbox(S * .56, .7, S * .92, 0, .55, 0, 'p', { r: .08 }); b.sym(s => { for (let i = 0; i < 3; i++) b.cyl(.42, .3, s * S * .3, .42, -S * .3 + i * S * .3, 'k', { rz: HP, seg: 10 }); });
-      b.rbox(S * .5, .9, 1.0, 0, 1.35, S * .34, 'p', { r: .08 }); b.box(S * .4, .3, .04, 0, 1.5, S * .34 + .52, 'g');
-      b.part('turret', [0, .9, -S * .1]); b.cyl(.7, .2, 0, 1.0, -S * .1, 'd', { seg: 10 });
-      b.part('barrel', [0, 1.1, -S * .3], 'turret'); b.box(1.5, .16, 3.2, 0, 1.1, -S * .0 - .2, 'd'); for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { b.cyl(.3, 3.3, -.34 + j * .68, 1.5 + i * .64, -.2, 0x4d5a3c, { rx: HP, seg: 10 }); b.cyl(.31, .12, -.34 + j * .68, 1.5 + i * .64, 1.42, 't', { rx: HP, seg: 10 }); }
-      b.meta.muzzle = [.34, 1.8, 1.5]; b.meta.muzzle2 = [-.34, 1.8, 1.5]; b.meta.elev = 1.5; b.meta.recoil = 0; b.meta.h = 4.4;
-    } else {
-      sandbags(b, 0, 0, S * .44, 0, TAU, 3); b.box(S * .56, .16, S * .56, 0, .12, 0, 0x6a5038); tires(b, S * .34, -S * .34, 3);
-      b.part('turret', [0, .2, 0]); b.cyl(.5, .16, 0, .3, 0, 'd', { seg: 8 }); b.box(.6, .7, .6, 0, .75, -.1, 'd'); b.sym(s => b.box(.3, .08, .3, s * .56, .4, -.5, 'k')); b.box(.5, .04, .4, 0, 1.12, -.1, 't');
-      b.part('barrel', [0, 1.0, 0], 'turret'); for (const s of [-1, 1]) for (const dy of [-.12, .12]) { b.cyl(.04, 2.3, s * .22, 1.0 + dy, 1.2, 'm', { rx: HP, seg: 6 }); b.cyl(.07, .14, s * .22, 1.0 + dy, 2.32, 'k', { rx: HP, rt: 1.5, seg: 6 }); }
-      b.sym(s => b.box(.22, .4, .34, s * .5, 1.0, 0, 0x4a5a3a)); b.meta.muzzle = [.22, 1.0, 2.4]; b.meta.muzzle2 = [-.22, 1.0, 2.4]; b.meta.elev = .5; b.meta.recoil = .08; b.meta.h = 2.6;
-    }
-  },
-  derrick(b, S) {
-    b.box(S * 1.2, .3, S * 1.2, 0, .1, 0, CONC2, { rough: .95 }); b.box(1.6, .5, 3.2, 0, .5, 0, 0x4a4d50, { metal: .5 });
-    b.sym(s => { b.box(.14, 3.0, .14, s * .4, 1.9, -.2, 0x8a3a2a, { rx: .12 * 1, metal: .4 }); b.box(.14, 3.0, .14, s * .4, 1.9, .2, 0x8a3a2a, { rx: -.12, metal: .4 }); });
-    b.rbox(.9, .9, 1.2, 0, 1.2, -1.2, 0x5d6a4a, { r: .1 }); b.cyl(.7, .2, .55, 1.2, -1.2, 'k', { rz: HP, seg: 12 });
-    b.part('beam', [0, 3.4, 0]); b.box(.3, .36, 4.2, 0, 3.4, 0, 0xc9a646, { metal: .4 }); b.ext([[1.8, 2.5], [2.5, 3.0], [2.6, 3.6], [2.2, 4.1], [1.8, 3.6]], .5, 0, 0, 0, 0xc9a646, { metal: .4 }); b.box(.5, .7, .8, 0, 3.2, -1.9, 0x4a4d50);
-    b.part('body'); b.cyl(.04, 2.6, 0, 1.7, 2.35, 'm', { seg: 4 }); b.cyl(.2, .5, 0, .6, 2.35, 'm', { seg: 8 });
-    b.cyl(1.1, 1.8, S * .44, 1.1, -S * .34, 0xb8bcc0, { seg: 14, metal: .6, rough: .4 }); b.cyl(1.12, .2, S * .44, 1.7, -S * .34, 't', { seg: 14 }); b.box(.1, .1, 1.6, S * .2, .4, -S * .3, 'm', { ry: 1.2 });
-    flag(b, -S * .5, .2, S * .5, 4); b.meta.h = 4.6;
+/* ---------- primitives ---------- */
+const dir = (a, c) => { const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2], L = Math.hypot(dx, dy, dz); return [L, (a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2, Math.acos(dy / L), Math.atan2(dx, dz)]; };
+const rod = (b, a, c, r = .03, col = 'm', seg = 4) => { const d = dir(a, c); b.cyl(r, d[0], d[1], d[2], d[3], col, { rx: d[4], ry: d[5], seg }); };
+const bar = (b, a, c, w, t, col = 'm') => { const d = dir(a, c); b.box(w, d[0], t, d[1], d[2], d[3], col, { rx: d[4], ry: d[5] }); };
+const rb = (b, w, h, d, x, y, z, col, r = .06, o = {}) => b.loft([{ at: -d / 2, pts: K.rr(w, h, r, 0, 0, 2) }, { at: d / 2, pts: K.rr(w, h, r, 0, 0, 2) }], x, y, z, col, { crease: .6, ...o });
+const arc = (w, h, n = 12, e = 1, a0 = 0, a1 = PI) => { const p = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; p.push([Math.cos(a) * w / 2, Math.sin(a) ** e * h]); } return p; };
+/* corrugated sheet, ribs along local z */
+function corr(b, w, d, x, y, z, col, o = {}) {
+  const n = Math.max(2, Math.round(w / (o.p || .32))) * 2, a = o.a ?? .05, t = [], u = [];
+  for (let i = 0; i <= n; i++) { const q = -w / 2 + i * w / n; t.push([q, (i % 2) * a]); u.push([q, (i % 2) * a - .05]); }
+  const pts = t.concat(u.reverse()); b.loft([{ at: -d / 2, pts }, { at: d / 2, pts }], x, y, z, col, { rough: .6, metal: .4, crease: .2, ...o });
+}
+/* gabled hall: ridge along x, w = length, d = span */
+function hall(b, w, d, he, rise, wall, roof, o = {}) {
+  b.ext([[-d / 2, 0], [d / 2, 0], [d / 2, he], [0, he + rise], [-d / 2, he]], w, 0, 0, 0, wall, { bevel: 0, rough: o.rough ?? .85 });
+  const ov = o.ov ?? .25, ang = Math.atan2(rise, d / 2), sl = Math.hypot(d / 2, rise) + ov;
+  for (const s of [-1, 1]) corr(b, w + ov * 2, sl, 0, he + rise + .06 - Math.sin(ang) * sl / 2, s * Math.cos(ang) * sl / 2, roof, { rx: s * ang, p: o.p });
+  b.box(w + ov * 2 + .04, .08, .34, 0, he + rise + .1, 0, o.cap ?? 'd');
+}
+/* point on the +z (s=1) or -z roof slope of a hall, q metres down from the ridge */
+const onRoof = (d, he, rise, q, s = 1) => { const a = Math.atan2(rise, d / 2); return [he + rise + .1 - Math.sin(a) * q, s * Math.cos(a) * q, s * a]; };
+/* barrel vault along z */
+function vault(b, w, h, len, col, o = {}) {
+  const n = o.n || 12, e = o.e || 1; b.loft([{ at: -len / 2, pts: arc(w, h, n, e) }, { at: len / 2, pts: arc(w, h, n, e) }], 0, 0, 0, col, { crease: .9, rough: .8, ...o });
+  for (let i = 0; i < (o.ribs || 0); i++) { const z = -len / 2 + (i + .5) * len / o.ribs; b.loft([{ at: z - .05, pts: arc(w + .1, h + .05, n, e) }, { at: z + .05, pts: arc(w + .1, h + .05, n, e) }], 0, 0, 0, o.ribCol || 'd', { crease: .9 }); }
+}
+/* band lying on a vault between arc angles a0..a1 */
+function vpanel(b, w, h, len, z, col = 't', a0 = 0, a1 = PI, e = 1, lift = .07) { const p = arc(w + lift * 2, h + lift, 10, e, a0, a1).concat(arc(w, h, 10, e, a0, a1).reverse()); b.loft([{ at: z - len / 2, pts: p }, { at: z + len / 2, pts: p }], 0, 0, 0, col, { crease: .9 }); }
+/* thick open arch, tunnel along x */
+function shell(b, w, h, t, len, col, o = {}) { b.ext(arc(w, h, o.n || 14).concat(arc(w - t * 2, h - t, o.n || 14).reverse()), len, 0, 0, 0, col, { bevel: 0, crease: .9, ...o }); }
+function block(b, w, h, d, x, y, z, col, o = {}) {
+  b.box(w, h, d, x, y + h / 2, z, col, { rough: o.rough ?? .85 }); const p = o.par ?? .3, t = o.pt ?? .18, pc = o.parCol ?? col;
+  if (p) for (const s of [-1, 1]) { b.box(w + .06, p, t, x, y + h + p / 2, z + s * (d / 2 - t / 2 + .03), pc); b.box(t, p, d - t * 2 + .06, x + s * (w / 2 - t / 2 + .03), y + h + p / 2, z, pc); }
+  b.box(w - t * 2, .05, d - t * 2, x, y + h + .025, z, o.roof ?? ROOF, { rough: .95 });
+}
+/* facade parts: wall plane at local z = 0 facing +z */
+function wins(b, len, n, y = 1.4, o = {}) { const w = o.w ?? Math.min(.8, len / n * .6), h = o.h ?? .6; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * len / n, lit = o.lit === 1 || (o.lit === 2 && (i * 5 + n) % 3 > 0); b.box(w + .12, h + .12, .06, x, y, .02, o.frame ?? 'd'); b.box(w, h, .05, x, y, .04, lit ? (o.warm ? WARM : LIT) : GL); if (o.sill) b.box(w + .2, .06, .14, x, y - h / 2 - .08, .05, o.sill); } }
+function mdoor(b, w = .9, h = 1.8, col = 'd') { b.box(w + .16, h + .08, .08, 0, h / 2 + .04, .02, 'm'); b.box(w, h, .06, 0, h / 2, .05, col); b.box(.05, .12, .04, w * .32, h * .5, .09, 's'); }
+function roll(b, w, h, o = {}) {
+  const op = o.open || 0, fc = o.frame ?? 'd'; b.box(w + .5, .3, .22, 0, h + .15, .08, fc); for (const s of [-1, 1]) b.box(.25, h, .22, s * (w / 2 + .125), h / 2, .08, fc);
+  if (op) b.box(w, h * op, .06, 0, h * op / 2, .01, 'k'); const ph = h * (1 - op), n = Math.round(ph / .22);
+  if (n) { b.box(w, ph, .08, 0, h - ph / 2, .03, o.col ?? 0x8b8f8c, { metal: .5, rough: .5 }); for (let i = 0; i < n; i++) b.box(w, .04, .1, 0, h - (i + .5) * ph / n, .04, 'm'); }
+  if (o.haz) for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.box(.26, .2, .23, s * (w / 2 + .125), .1 + i * .2, .085, i % 2 ? 'k' : YEL);
+}
+function ac(b, w = 1) { b.box(w, .6, .7, 0, .38, 0, 0xb4b7b5, { metal: .4, rough: .5 }); b.box(w * .9, .08, .6, 0, .04, 0, 'm'); b.cyl(.27, .03, 0, .685, 0, 'm', { seg: 8 }); b.cyl(.23, .04, 0, .69, 0, 'k', { seg: 8 }); b.box(w * .8, .36, .02, 0, .4, .36, 'm'); }
+function vent(b, r = .18, h = .45) { b.cyl(r * .6, h, 0, h / 2, 0, 's', { seg: 6 }); b.cyl(r, .1, 0, h + .02, 0, 's', { seg: 8, rt: .4 }); }
+function ladder(b, h, w = .36) { for (const s of [-1, 1]) rod(b, [s * w / 2, 0, .08], [s * w / 2, h, .08], .02, 'm', 3); for (let y = .25; y < h; y += .3) b.box(w, .03, .03, 0, y, .08, 'm'); }
+/* stairs climbing along +x from the origin */
+function stairs(b, run, h, w = .8, col = 'm', hr = 1) {
+  const n = Math.ceil(h / .24); for (let i = 0; i < n; i++) b.box(run / n + .02, .05, w, (i + .5) * run / n, (i + 1) * h / n, 0, col);
+  for (const s of [-1, 1]) { bar(b, [0, 0, s * w / 2], [run, h, s * w / 2], .04, .14, col); if (hr) { rod(b, [0, .85, s * w / 2], [run, h + .85, s * w / 2], .02, col, 3); rod(b, [0, 0, s * w / 2], [0, .85, s * w / 2], .02, col, 3); rod(b, [run, h, s * w / 2], [run, h + .85, s * w / 2], .02, col, 3); } }
+}
+function rail(b, pts, h = .85, col = 'm') { for (let i = 0; i < pts.length; i++) { const p = pts[i]; rod(b, p, [p[0], p[1] + h, p[2]], .02, col, 3); if (i) { const q = pts[i - 1]; for (const k of [1, .5]) rod(b, [q[0], q[1] + h * k, q[2]], [p[0], p[1] + h * k, p[2]], .016, col, 3); } } }
+function lattice(b, h, w0 = .7, w1 = .3, n = 7, col = 'm') {
+  const c = [[1, 1], [1, -1], [-1, -1], [-1, 1]], W = t => (w0 + (w1 - w0) * t) / 2; c.forEach(q => rod(b, [q[0] * W(0), 0, q[1] * W(0)], [q[0] * W(1), h, q[1] * W(1)], .035, col, 4));
+  for (let i = 0; i < n; i++) { const y0 = h * i / n, y1 = h * (i + 1) / n, a = W(i / n), e = W((i + 1) / n); for (let k = 0; k < 4; k++) { const p = c[k], q = c[(k + 1) % 4], f = (i + k) % 2, u = f ? q : p, v = f ? p : q; rod(b, [p[0] * e, y1, p[1] * e], [q[0] * e, y1, q[1] * e], .018, col, 3); rod(b, [u[0] * a, y0, u[1] * a], [v[0] * e, y1, v[1] * e], .016, col, 3); } }
+}
+function guys(b, h, R, n = 3, a0 = .5, y0 = 0) { for (let k = 0; k < n; k++) { const a = a0 + k * TAU / n, x = Math.sin(a) * R, z = Math.cos(a) * R; rod(b, [0, h, 0], [x, y0, z], .012, 'k', 3); b.box(.2, .12, .2, x, y0 + .06, z, CONC2); } }
+function whip(b, x, y, z, h = 1.6) { b.cyl(.035, .2, x, y + .1, z, 'k', { seg: 5 }); b.cyl(.012, h, x, y + .2 + h / 2, z, 'k', { seg: 3 }); }
+function comms(b, h, w0 = .8, o = {}) {
+  lattice(b, h, w0, .28, Math.round(h / .75)); b.box(.4, .06, .4, 0, h, 0, 'm'); b.cyl(.015, 1.4, 0, h + .7, 0, 'k', { seg: 3 }); b.box(.09, .09, .09, 0, h + 1.42, 0, lamp(0xff3020));
+  for (const s of [-1, 1]) { b.box(1, .04, .04, 0, h - .3, s * .16, 'm'); b.cyl(.03, .9, s * .5, h + .05, s * .16, 'w', { seg: 4 }); }
+  if (!o.bare) { b.cyl(.3, .16, .26, h * .78, .14, 'w', { rx: HP, seg: 10 }); b.cyl(.24, .14, -.24, h * .62, -.1, 'w', { rz: HP, seg: 10 }); b.box(.12, .7, .2, -.2, h * .86, .16, 'w'); }
+  if (o.guy) guys(b, h * .9, o.guy, 3, o.ga ?? .5);
+}
+function radome(b, r, base = 0, col = 'w') {
+  const p = []; for (let i = 0; i <= 9; i++) { const a = -.85 + (HP + .85) * i / 9; p.push([Math.max(.001, Math.cos(a) * r), Math.sin(a) * r]); } const y = base + r * .75;
+  if (base) { b.cyl(r * .7, base, 0, base / 2, 0, CONC, { seg: 12 }); b.cyl(r * .74, .08, 0, base, 0, 'm', { seg: 12 }); } b.lathe(p, 0, y, 0, col, { axis: 'y', seg: 20, rough: .35, crease: 1 });
+  for (const a of [-.3, .3, .9]) b.torus(Math.cos(a) * r + .003, .012, 0, y + Math.sin(a) * r, 0, 0xb4b8bc, { rx: HP, seg: 18 }); for (let k = 0; k < 3; k++) b.torus(r + .003, .012, 0, y, 0, 0xb4b8bc, { ry: k * PI / 3 + .3, seg: 18 });
+}
+/* dish antenna on a pedestal, boresight +z raised by el */
+function dish(b, r, el = .7, col = 'w') {
+  b.cyl(r * .16, r * .9, 0, r * .45, 0, 'd', { seg: 6, rt: .7 }); b.box(r * .46, r * .3, r * .34, 0, r * .98, 0, 'm');
+  b.at(0, r * 1.05, 0, [-el, 0, 0], () => {
+    const d = r * .26, pr = [[.001, -.04]]; for (let i = 1; i <= 5; i++) pr.push([r * i / 5, d * (i / 5) ** 2 - .04]); for (let i = 5; i >= 0; i--) pr.push([Math.max(.001, r * i / 5), d * (i / 5) ** 2]);
+    b.lathe(pr, 0, 0, r * .16, col, { seg: 14, rough: .4 }); for (let k = 0; k < 3; k++) { const a = k * TAU / 3 + .5; rod(b, [Math.cos(a) * r * .9, Math.sin(a) * r * .9, r * .16 + d * .8], [0, 0, r * .82], .012 + r * .012, 'm', 3); }
+    b.cyl(r * .08, r * .16, 0, 0, r * .84, 'm', { rx: HP, seg: 6 }); b.box(r * .3, r * .3, r * .2, 0, 0, r * .05, 'm');
+  });
+}
+/* rotating flat-panel radar (pivot at local origin) */
+function panel(b, w, h, tilt = .22, col = 'p') {
+  b.cyl(.14, .5, 0, .25, 0, 'm', { seg: 8 }); b.box(w * .5, .12, .3, 0, .52, 0, 'm');
+  b.at(0, .58 + h / 2, 0, [-tilt, 0, 0], () => { rb(b, w, h, .14, 0, 0, 0, col, .04); b.box(w * .92, h * .9, .03, 0, 0, .075, 'd'); for (let i = 1; i < 4; i++) b.box(w * .9, .025, .04, 0, -h / 2 + i * h / 4, .085, 'm'); b.box(w * .7, .08, .1, 0, h / 2 + .08, 0, 'm'); b.box(.2, h * .7, .2, 0, 0, -.14, 'm'); });
+}
+function tank(b, r, h, col = 'w', o = {}) {
+  b.lathe([[r, 0], [r, h], [r * .97, h + .04], [r * .5, h + r * .16], [.001, h + r * .2]], 0, 0, 0, col, { axis: 'y', seg: 18, rough: .45, metal: .3 });
+  for (const y of o.bands || [h * .72]) b.cyl(r + .015, o.bw || .18, 0, y, 0, o.band ?? 't', { seg: 18 }); b.cyl(.14, .1, 0, h + r * .2, 0, 'm', { seg: 6 }); b.cyl(r + .02, .06, 0, h, 0, 'm', { seg: 18 });
+  b.at(0, 0, r, 0, () => ladder(b, h + .1)); b.cyl(.07, .5, r * .6, .25, r * .7, 's', { seg: 5 });
+}
+function htank(b, r, len, col = 'w', band = 't') {
+  b.lathe([[.001, -len / 2 - r * .3], [r * .7, -len / 2 - r * .2], [r, -len / 2], [r, len / 2], [r * .7, len / 2 + r * .2], [.001, len / 2 + r * .3]], 0, r + .25, 0, col, { seg: 14, rough: .45, metal: .3 });
+  for (const s of [-1, 1]) { b.box(r * 1.7, r + .2, .16, 0, (r + .2) / 2, s * len * .32, CONC2); } b.cyl(r + .012, .22, 0, r + .25, 0, band, { rx: HP, seg: 14 }); b.cyl(.16, .14, 0, r * 2 + .28, len * .2, 'm', { seg: 6 });
+}
+function genset(b, col = 'p') {
+  b.box(1.0, .14, 2.0, 0, .09, 0, 'm'); rb(b, .95, .95, 1.8, 0, .66, 0, col, .07); for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.box(.02, .04, .6, s * .48, .5 + i * .13, .45, 'k');
+  b.box(.6, .5, .02, 0, .7, -.905, 'k'); b.box(.3, .3, .03, .2, .8, .905, 'm'); b.cyl(.05, .5, .28, 1.38, -.55, 'm', { seg: 5 }); b.box(.14, .03, .14, .28, 1.66, -.55, 'm', { rz: .5 });
+}
+function tyre(b, x, y, z, r = .42, w = .3) { b.lathe([[r * .5, -w / 2], [r * .92, -w / 2], [r, -w * .3], [r, w * .3], [r * .92, w / 2], [r * .5, w / 2]], x, y, z, 'k', { axis: 'x', seg: 12, rough: .95 }); b.cyl(r * .52, w * .8, x, y, z, 'd', { rz: HP, seg: 8 }); }
+
+/* ---------- field works and props ---------- */
+function hesco(b, len, h = 1.2, d = 1) {
+  const n = Math.max(1, Math.round(len / 1.1)), u = len / n;
+  for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * u; b.box(u - .04, h, d, x, h / 2, 0, HES, { rough: .95 }); b.box(u - .18, .08, d - .16, x, h, 0, DIRT, { rough: 1 }); }
+  for (let i = 0; i <= n; i++) for (const s of [-1, 1]) b.box(.035, h, .035, (i - n / 2) * u, h / 2, s * d / 2, GALV); for (const s of [-1, 1]) for (const k of [.34, .67, 1]) b.box(len, .02, .02, 0, h * k - .01, s * (d / 2 + .004), GALV);
+}
+const bagG = () => T('bag', m => { const s = k => K.sup(.36 * k, .2 * k, 2.6, 0, 0, 6); m.loft([{ at: -.32, pts: s(.5) }, { at: -.2, pts: s(1) }, { at: .2, pts: s(1) }, { at: .32, pts: s(.5) }], 0, 0, 0, 0, { axis: 'x', crease: 1.3 }); });
+const bag = (b, x, y, z, ry, i = 0) => b._add(bagG(), i % 3 ? BAG : BAG2, x, y, z, 1, 1, 1, { ry, rough: 1 });
+function bagWall(b, len, rows = 3) { const n = Math.max(1, Math.round(len / .6)); for (let r = 0; r < rows; r++) for (let i = 0; i < n - (r % 2); i++) bag(b, (i - (n - 1 - (r % 2)) / 2) * len / n, .1 + r * .19, 0, 0, i + r); }
+function bagRing(b, R, a0 = 0, a1 = TAU, rows = 3, y0 = 0) { const n = Math.round(R * (a1 - a0) / .6); for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) { const a = a0 + (i + (r % 2) * .5) * (a1 - a0) / n; bag(b, Math.sin(a) * R, y0 + .1 + r * .19, Math.cos(a) * R, a, i + r); } }
+function twall(b, len, h = 2.2) { const n = Math.max(1, Math.round(len)), u = len / n; for (let i = 0; i < n; i++) b.ext([[-.32, 0], [.32, 0], [.32, .14], [.1, .34], [.08, h], [-.08, h], [-.1, .34], [-.32, .14]], u - .04, (i - (n - 1) / 2) * u, 0, 0, CONC, { bevel: 0, rough: .95 }); }
+function jersey(b, len) { const n = Math.max(1, Math.round(len / 1.6)), u = len / n; for (let i = 0; i < n; i++) b.ext([[-.28, 0], [.28, 0], [.28, .1], [.11, .34], [.07, .8], [-.07, .8], [-.11, .34], [-.28, .1]], u - .05, (i - (n - 1) / 2) * u, 0, 0, CONC, { bevel: 0, rough: .95 }); }
+/* ISO container, long axis z, doors at +z */
+function container(b, col, L = 3.6, o = {}) {
+  const W = 1.5, H = 1.55, n = Math.round(L / .3), m = { rough: .6, metal: .3 }; b.box(W, H, L, 0, H / 2, 0, col, m);
+  for (let i = 0; i < n; i++) b.box(W + .05, H + .03, L / n * .5, 0, H / 2 + .005, (i - (n - 1) / 2) * L / n * .96, col, m);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(.1, H + .04, .1, sx * (W / 2 - .02), H / 2, sz * (L / 2 - .02), 'd'); for (const s of [-1, 1]) for (const y of [.04, H]) b.box(W + .06, .08, .09, 0, y, s * L / 2, 'd');
+  if (o.open) { b.box(W - .16, H - .16, .04, 0, H / 2, L / 2 + .01, 'k'); for (const s of [-1, 1]) b.box(.04, H - .14, W / 2 - .06, s * (W / 2 - .02), H / 2, L / 2 + W / 4, col, m); }
+  else { b.box(W - .12, H - .14, .04, 0, H / 2, L / 2 + .03, col, m); b.box(.03, H - .14, .05, 0, H / 2, L / 2 + .035, 'k'); for (const x of [-.5, -.2, .2, .5]) b.cyl(.02, H - .1, x, H / 2, L / 2 + .07, 's', { seg: 3 }); }
+}
+function crates(b, n = 4, seed = 0) { for (let i = 0; i < n; i++) { const k = (i + seed) % 3; b.box(.9, .6 + k * .12, .9, (i - (n - 1) / 2) * 1.0, .3 + k * .06, 0, i % 2 ? CRATE : 0xa58848, { ry: (k - 1) * .12 }); b.box(.94, .06, .94, (i - (n - 1) / 2) * 1.0, .5, 0, 0x6f5628, { ry: (k - 1) * .12 }); } }
+function pallet(b, col = TAND, h = .9) { b.box(1.1, .12, 1.1, 0, .06, 0, WOOD); rb(b, 1.0, h, 1.0, 0, .12 + h / 2, 0, col, .1, { rough: .95 }); for (const s of [-1, 1]) { b.box(.05, h + .02, 1.02, s * .28, .12 + h / 2, 0, 'k'); b.box(1.02, h + .02, .05, 0, .12 + h / 2, s * .28, 'k'); } }
+function drum(b, x, z, col = 0x3a5a7a, y = 0) { b.cyl(.29, .88, x, y + .44, z, col, { seg: 10, metal: .5, rough: .55 }); for (const k of [.3, .6]) b.cyl(.3, .04, x, y + k, z, col, { seg: 10, metal: .5 }); b.cyl(.26, .02, x, y + .885, z, 'm', { seg: 10 }); }
+function tires(b, n = 3, r = .34) { for (let i = 0; i < n; i++) b.torus(r, r * .44, (i % 2) * .06, r * .44 + i * r * .86, ((i * 7) % 3 - 1) * .04, 'k', { rx: HP, seg: 10, rough: .95 }); }
+function flag(b, h = 4.5, w = 1.4) {
+  b.box(.34, .16, .34, 0, .08, 0, CONC2); b.cyl(.04, h, 0, h / 2, 0, 's', { seg: 5 }); b.sph(.07, 0, h + .04, 0, 's', { seg: 6 });
+  const st = []; for (let i = 0; i <= 4; i++) { const z = Math.sin(i * 1.6) * .07; st.push({ at: .05 + i * w / 4, pts: [[z - .015, -.44], [z + .015, -.44], [z + .015, .42 - i * .012], [z - .015, .42 - i * .012]] }); } b.loft(st, 0, h - .5, 0, 't', { axis: 'x', crease: 1.3, rough: .8 });
+}
+function light(b, h = 3.8, n = 2, ry = 0) { b.cyl(.05, h, 0, h / 2, 0, 'm', { seg: 5 }); b.box(.3, .2, .3, 0, .1, 0, CONC2); b.at(0, h, 0, ry, () => { b.box(n * .34, .05, .05, 0, 0, 0, 'm'); for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * .34; b.box(.26, .14, .2, x, -.02, .12, 'd', { rx: .6 }); b.box(.2, .02, .14, x, -.085, .17, lamp(0xfff0c8), { rx: .6 }); } }); }
+/* draped sheet: hf(u, v) gives the height over u, v in -1..1 */
+function sheet(b, w, d, hf, col, o = {}) {
+  const nx = o.nx || 8, nz = o.nz || 6, st = [];
+  for (let k = 0; k <= nz; k++) { const v = k / nz * 2 - 1, t = [], u = []; for (let i = 0; i <= nx; i++) { const q = i / nx * 2 - 1, y = hf(q, v), x = q * w / 2 * (1 + (o.jag || 0) * Math.sin(k * 2.4)); t.push([x, y]); u.push([x, y - .04]); } st.push({ at: v * d / 2, pts: t.concat(u.reverse()) }); }
+  b.loft(st, 0, 0, 0, col, { rough: 1, crease: 1.3, ...o });
+}
+function net(b, w, d, h, col = 'p', o = {}) {
+  const e = o.edge ?? .3, f = o.front ?? e; sheet(b, w, d, (u, v) => { const m = Math.max(Math.abs(u), Math.abs(v)), lo = v > 0 ? e + (f - e) * v : e; return lo + (h - lo) * (1 - m ** 3) * (.8 + .2 * Math.cos(u * 4.4) * Math.cos(v * 3.8)); }, col, { jag: .05, ...o });
+  for (const [x, z] of [[-.4, -.4], [.4, -.4], [-.4, .42], [.4, .42], [0, 0]]) b.cyl(.03, h * .85, x * w, h * .42, z * d, WOOD, { seg: 4 });
+}
+function scrap(b, R, n, seed = 1) {
+  let s = seed * 7919 + 13; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280; b.sph(R * .85, 0, 0, 0, 0x5c4c3c, { half: 1, sy: .42, seg: 8, rough: 1 });
+  for (let i = 0; i < n; i++) { const a = r() * TAU, q = r() * R * .9, k = 1 - q / R, col = [RUST, 0x6e5a48, 0x7c8488, 0x5a4636, 0x8a8f8c, 0x92562e][i % 6], x = Math.sin(a) * q, z = Math.cos(a) * q, y = .1 + k * R * .38;
+    if (i % 4 === 3) b.cyl(.04 + r() * .05, .8 + r() * 1.1, x, y + .1, z, col, { rx: 1.2 + r() * .5, ry: r() * TAU, seg: 5, metal: .5 }); else b.box(.4 + r() * .8, .04 + r() * .25, .4 + r() * .7, x, y, z, col, { rx: (r() - .5) * 1.1, ry: r() * TAU, rz: (r() - .5) * 1.1, metal: .5, rough: .7 }); }
+}
+function forklift(b) {
+  rb(b, .95, .6, 1.5, 0, .55, -.1, 0xc9a646, .1); b.box(.9, .5, .5, 0, .6, -.75, 'd'); for (const s of [-1, 1]) { tyre(b, s * .5, .26, .45, .26, .2); tyre(b, s * .46, .22, -.6, .22, .18); for (const z of [-.5, .4]) rod(b, [s * .42, .85, z], [s * .42, 1.75, z * .8], .03, 'k', 4); bar(b, [s * .3, .1, .78], [s * .3, 2.0, .78], .08, .1, 'm'); b.box(.1, .05, 1.0, s * .26, .12, 1.3, 's'); }
+  b.box(.95, .05, 1.1, 0, 1.76, -.05, 'k'); b.box(.7, .5, .06, 0, .5, .84, 'm'); b.box(.5, .4, .4, 0, 1.0, -.2, 'k');
+}
+
+const PH = (b, f, role, h) => { b.box(2, h, 2, 0, G + h / 2, 0, f === 'meridian' ? MCON : MUD); b.meta.h = h; };
+const HQ = {
+  coalition(b) {
+    P(b, 0, -5.4, 0, () => hesco(b, 11.2, 1.25)); P(b, -5.4, -.9, HP, () => hesco(b, 7.6, 1.25)); P(b, 5.4, -3.1, HP, () => hesco(b, 3.4, 1.25));
+    /* command block with watch floor */
+    block(b, 6.4, 2.9, 4.2, -1.4, G, -2.3, TANW, { par: .35 }); b.box(6.46, .4, 4.26, -1.4, G + .2, -2.3, TAND); for (let i = 0; i < 5; i++) b.box(.04, 2.45, .03, -4.6 + i * 1.6, G + 1.65, -.19, TAND);
+    P(b, -2.7, -.2, 0, () => wins(b, 3.4, 4, 1.8, { w: .5, h: .55, lit: 2 })); P(b, .7, -.2, 0, () => { mdoor(b, 1.0, 1.9); b.box(1.9, .08, 1.2, 0, 2.2, .6, 't'); for (const s of [-1, 1]) rod(b, [s * .85, 0, 1.1], [s * .85, 2.2, 1.1], .03); b.box(1.7, .1, 1.0, 0, .0, .55, CONC); b.box(.3, .12, .1, 0, 2.05, .1, lamp(0xfff0c8)); });
+    const R = G + 2.9; block(b, 3.4, 2.1, 2.8, -2.7, R, -2.7, TANW, { par: .2 }); b.box(3.7, .12, 3.1, -2.7, R + 2.2, -2.7, 'd');
+    b.box(3.0, .7, .06, -2.7, R + 1.3, -1.28, LIT); b.box(.06, .7, 2.2, -.98, R + 1.3, -2.7, LIT); b.box(.06, .7, 2.2, -4.42, R + 1.3, -2.7, GL); for (let i = 0; i < 4; i++) b.box(.07, .74, .08, -4.0 + i * .87, R + 1.3, -1.27, 'd'); b.box(3.44, .3, 2.84, -2.7, R + .75, -2.7, 't');
+    b.part('radar', [-3.3, R + 2.26, -3.1]); b.at(-3.3, R + 2.26, -3.1, 0, () => panel(b, 1.5, 1.0)); b.part('body'); whip(b, -1.4, R + 2.3, -1.6, 2); whip(b, -1.4, R + 2.3, -3.8, 1.5); b.at(-2.2, R + 2.26, -2.0, .4, () => dish(b, .45, .8));
+    b.box(2.2, .06, 1.2, .4, R + .08, -1.1, 't'); b.box(2.2, .07, .12, .4, R + .08, -1.1, WHT); b.at(.1, R + .05, -2.6, 0, () => ac(b)); b.at(1.2, R + .05, -2.6, 0, () => ac(b)); b.at(-.4, R + .05, -3.8, 0, () => vent(b)); b.at(-3.6, R + .05, -.75, 0, () => dish(b, .5, .9));
+    b.at(1.1, R + .05, -3.7, 0, () => comms(b, 4.6, .7)); for (const [x, z] of [[1.6, -.4], [-.9, -4.2], [1.6, -4.2]]) rod(b, [1.1, R + 4.2, -3.7], [x, R + .35, z], .012, 'k', 3);
+    b.tube([[-1.0, R + .12, -3.3], [-.2, R + .12, -3.2], [.6, R + .12, -3.5], [1.0, R + .12, -3.6]], .04, 'k', { seg: 4 });
+    /* radome, containerised annex, yard */
+    P(b, 3.5, -3.3, 0, () => radome(b, 1.25, 1.3)); P(b, 3.0, .9, 0, () => container(b, TAND)); P(b, 4.65, .9, 0, () => container(b, OLV)); b.at(3.0, G + 1.6, .2, 0, () => ac(b, .8)); whip(b, 4.9, G + 1.6, -.5, 2.2); b.box(1.3, .04, 2.0, 4.65, G + 1.6, 1.2, 't');
+    P(b, 4.7, 3.9, HP, () => genset(b)); b.tube([[4.0, G + .06, 3.6], [3.4, G + .06, 3.2], [3.0, G + .06, 2.9]], .04, 'k', { seg: 4 });
+    b.box(4.8, .04, 3.3, -2.5, G + .02, 2.3, ASPH, { rough: .9 }); for (let i = 0; i < 4; i++) b.box(.08, .02, 2.6, -4.6 + i * 1.4, G + .05, 2.4, WHT); b.box(4.3, .02, .08, -2.5, G + .05, 1.1, WHT);
+    P(b, .7, 1.7, 0, () => bagWall(b, 2.4, 4)); P(b, -3.9, 5.5, 0, () => jersey(b, 3.4)); P(b, 3.6, 5.5, 0, () => jersey(b, 4.2)); P(b, -.6, 4.5, .5, () => jersey(b, 1.7)); P(b, 1.1, 5.0, 0, () => { bagRing(b, .7, 1.2, TAU - 1.2 + 2.4, 4); });
+    P(b, -5.2, 4.7, 0, () => flag(b, 6)); P(b, 5.3, 5.0, -2.4, () => light(b, 4.2)); P(b, -5.4, 3.5, 0, () => light(b, 4.2, 2, 2));
+    b.meta.h = 7;
   },
 };
-const YEL = 0xd9c040;
+
+const ROLE = {
+  hq(b, S, f) { (HQ[f] || (() => PH(b, f, 'hq', 5)))(b, S); },
+  derrick(b, S) { PH(b, 0, 'derrick', 3); },
+};
 
 const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new MB(f.dark, 2.4), S = def.size * CS;
-  if (def.role !== 'derrick') slab(b, S, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC);
-  ROLE[def.role](b, S, def.f);
+  const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS;
+  if (def.role !== 'derrick') b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC, { rough: .95 });
+  (ROLE[def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, def.f);
   m = b.build(); cache.set(def.id, m); return m;
 }

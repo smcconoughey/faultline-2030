@@ -28,7 +28,7 @@ function limb(b, a, c, r0, r1, col, seg = 5) {
   g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); b._add(g, col, a[0], a[1], a[2], 1, 1, 1);
 }
 const mul = (hex, k) => (Math.min(255, Math.round((hex >> 16 & 255) * k)) << 16) | (Math.min(255, Math.round((hex >> 8 & 255) * k)) << 8) | Math.min(255, Math.round((hex & 255) * k));
-const TILE = i => [(i % 2) * .5 + .004, 1 - (i >> 1) * .5 - .496, (i % 2) * .5 + .496, 1 - (i >> 1) * .5 - .004];
+const TILE = i => { const c = (i < 4 ? 0 : 2) + i % 2, r = (i % 4) >> 1; return [c * .25 + .003, 1 - r * .5 - .496, c * .25 + .247, 1 - r * .5 - .004]; };
 /* textured leaf geometry: aMat.xy carries the atlas uv, aMat.z flags it for the foliage shader */
 function leafGeo(b, pos, uv, nrm, col) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -133,6 +133,13 @@ const TREES = {
   },
 };
 const cache = new Map();
+/* ground clutter: three crossed cards from the atlas */
+export function clutterGeo(kind, hex) {
+  const k = 'cl' + kind + hex; let g = cache.get(k); if (g) return g;
+  const b = new MB(0x2a2a2a, 0), tile = { grass: 4, weed: 5, dry: 6, fern: 7 }[kind] || 4, h = kind === 'fern' ? .6 : kind === 'dry' ? .55 : .5, w = kind === 'fern' ? .95 : .75;
+  for (let i = 0; i < 3; i++) { const a = i * 1.05 + .3; card(b, [0, h * .94, 0], [Math.cos(a) * w, 0, Math.sin(a) * w], [0, h, 0], [0, 1, 0], tile, leaf(hex, .45)); }
+  g = b.build().parts[0].geo; cache.set(k, g); return g;
+}
 export function treeGeo(type) { let g = cache.get(type); if (!g) { const b = new MB(0x2a2a2a, 3); (TREES[type] || TREES.oak)(b); g = b.build().parts[0].geo; cache.set(type, g); } return g; }
 
 /* boulder: displaced sphere chiselled flat by random planes */
