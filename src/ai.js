@@ -39,7 +39,7 @@ export function aiStep(G, pl) {
   const foe = A.foe, fdir = Math.atan2(foe.sz - pl.sz, foe.sx - pl.sx);
   if (!A.gather) { A.gather = { x: base.x + Math.cos(fdir) * 22, z: base.z + Math.sin(fdir) * 22 }; }
 
-  const have = {}, sites = []; for (const b of pl.blds) { have[b.def.role] = (have[b.def.role] || 0) + 1; if (!b.done) sites.push(b); }
+  const have = {}, sites = []; for (const b of pl.blds) { const r = b.def.role.startsWith('fb_') ? 'turret' : b.def.role; have[r] = (have[r] || 0) + 1; if (!b.done) sites.push(b); }
   const builders = [], haulers = [], army = [], jets = [];
   const sup = [], home = [], autos = [];
   for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.auton) autos.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry) sup.push(e); else if (d.w) army.push(e); }

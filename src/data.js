@@ -184,7 +184,7 @@ const BINFO = {
   tech: ['Technology', 'Unlocks advanced units.'], turret: ['Ground defense', 'Engages ground targets automatically.'], aa: ['Air defense', 'Engages aircraft automatically.'],
   dropzone: ['Late economy', 'A cargo flight delivers $1,200 every 90 seconds. The aircraft can be shot down on the way in.'],
   relay: ['Network', 'Every enemy your team can see counts as marked for datalink. General powers recharge 20% faster.'],
-  fb_cram: ['Point defense', 'Shoots down rockets, shells and drones. Cannot hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
+  fb_cram: ['Point defense', 'Shoots down rockets, artillery, mortar rounds and drones. Cannot stop guided missiles or hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
   fb_radar: ['Counter-battery radar', 'Reveals enemy artillery the moment it fires and detects hidden units.'],
   heavy: ['Macro commitment', 'Vehicles and aircraft cost 15% less and the Tank Works builds 20% faster. Cannot be combined with a Cyber Operations Hub.'],
   cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],

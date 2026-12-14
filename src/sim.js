@@ -301,7 +301,7 @@ export function createGame(cfg, fx) {
     for (const e of G.pds) {
       if (!e.alive || e.pdT > G.t || e.off > G.t) continue; const pd = e.def.pd;
       for (const p of G.projs) {
-        if (p.dead || p.team === e.team || p.k === 'shell' || Math.hypot(p.x - e.x, p.z - e.z) > pd.range) continue;
+        if (p.dead || p.team === e.team || p.k === 'shell' || p.k === 'missile' || Math.hypot(p.x - e.x, p.z - e.z) > pd.range) continue;
         e.pdT = G.t + pd.reload; e.trot = Math.atan2(p.x - e.x, p.z - e.z); e.fireT = G.t; G.fx.pd(e, p);
         p.pdh = (p.pdh || (p.k === 'scud' ? 3 : 1)) - 1; if (p.pdh <= 0) { p.dead = true; G.fx.intercept(p.x, p.y, p.z, null); }
         break;

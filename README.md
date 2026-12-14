@@ -3,7 +3,15 @@
 An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots or other players on ten maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
 
 ## Play
-Open `index.html` in a browser, or serve the folder (`python3 -m http.server`, then http://localhost:8000). three.js loads from a CDN, so the first load needs a connection.
+**Online:** the `Deploy to GitHub Pages` workflow publishes the game on every push to `main`. One-time setup: Settings → Pages → Source: GitHub Actions. The site is then at `https://<owner>.github.io/faultline-2030/`.
+
+**Locally:** serve the folder and open http://localhost:8000:
+
+```
+python3 -m http.server 8000
+```
+
+or `npx http-server -p 8000`. Opening `index.html` straight from disk also works, but browsers block local textures that way, so terrain and models fall back to flat colours. three.js loads from a CDN, so the first load needs a connection.
 
 - **Skirmish** lets you pick the map, each slot's faction, general, team, colour and bot difficulty, plus starting cash, fog of war and graphics quality.
 - **Quick Battle** drops you into a random small map.
