@@ -144,7 +144,7 @@ export function infantry(b, o) {
   } else if (mortar) {
     /* 82 mm mortar on the weapon side: baseplate by the knee, tube on its bipod, two bombs laid out and a third going into the muzzle */
     const W = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(deep.G).toArray(), bx = .25, bz = .08, el = 1.2, ax = [0, Math.sin(el), Math.cos(el)], at = t => [bx, .05 + ax[1] * t, bz + ax[2] * t];
-    const tc = [0x3c4634, 0, 0, .35, 0, .5], bomb = (x, y, z, rx, ry) => { const q = { seg: 5, rx, ry, crease: .9 }; b.lathe([[.012, -.15], [.012, -.05], [.042, 0], [.042, .07], [.02, .14]], x, y, z, [0x55603c, 0, 0, .2, 0, .5], q); b.lathe([[.02, .14], [.001, .185]], x, y, z, [0xb89a48, 0, 0, .7, 0, .35], q); moved(b, M4(x, y, z, rx, ry), () => b.box(.07, .07, .04, 0, 0, -.13, 'm', { bevel: 0 })); };
+    const tc = [0x3c4634, 0, 0, .35, 0, .5], bomb = (x, y, z, rx, ry) => { const q = { seg: 5, rx, ry, crease: .9 }; b.lathe([[.012, -.15], [.012, -.05], [.042, 0], [.042, .07], [.02, .14]], x, y, z, [0x55603c, 0, 0, .2, 0, .5], q); b.lathe([[.02, .14], [.001, .185]], x, y, z, [0xb89a48, 0, 0, .7, 0, .35], q); moved(b, M4(x, y, z, rx, ry), () => b.box(.056, .056, .04, 0, 0, -.13, [0x2e302b, 0, 0, .5, 0, .5], { bevel: 0 })); };
     b.lathe([[.03, 0], [.052, .05], [.052, 1.0], [.064, 1.01], [.064, 1.06], [.04, 1.06], [.001, .98]], bx, .05, bz, tc, { seg: 8, rx: -el, crease: .6 });
     b.cyl(.21, .04, bx, .025, bz - .03, [0x454a3e, 0, 0, .4, 0, .55], { seg: 8, rx: .1 }); b.box(.1, .07, .1, bx, .07, bz, 'm', { bevel: 0, rx: -el });
     const c = at(.66); b.box(.1, .075, .1, c[0], c[1], c[2], 'm', { bevel: 0, rx: -el }); b.box(.05, .09, .05, c[0] - .075, c[1] + .05, c[2], 'k', { bevel: 0, rx: -el });

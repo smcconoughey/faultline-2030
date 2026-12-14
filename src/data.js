@@ -137,7 +137,7 @@ u('m_micro', 'meridian', 'Micro Drone', 'Swarm munition', 'Launched by the Jiu T
 
 /* ---- Ashfall Network ---- */
 u('a_worker', 'ashfall', 'Worker', 'Builder', 'Builds and repairs by hand. Cheap, fragile.', { hp: 90, speed: 6, cost: 200, time: 5, role: 'builder', armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'worker' }, tags: ['inf'] });
-u('a_pickup', 'ashfall', 'Pickup', 'Supply hauler', 'Battered pickup that carries scrap to market.', { hp: 200, speed: 14, cost: 380, time: 6, role: 'hauler', cap: 50, mk: 'car', mo: { type: 'pickup' }, tags: ['veh'] });
+u('a_pickup', 'ashfall', 'Pickup', 'Supply hauler', 'Battered pickup that carries scrap to market.', { hp: 200, speed: 14, cost: 380, time: 6, role: 'hauler', cap: 58, mk: 'car', mo: { type: 'pickup' }, tags: ['veh'] });
 u('a_militia', 'ashfall', 'Militia', 'Rifle infantry', 'The cheapest gun in the game. Can capture oil derricks.', { hp: 85, speed: 6.2, cost: 110, time: 3.5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'militia' }, tags: ['inf'], w: W('bullet', 9, 15, .4, { proj: 'tracer' }) });
 u('a_rpg', 'ashfall', 'RPG Team', 'Anti-tank infantry', 'Unguided rockets. Dangerous in a crowd.', { hp: 95, speed: 5.8, cost: 210, time: 5, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'militia', launcher: 2 }, tags: ['inf', 'at'], w: W('missile', 60, 19, 2.3, { aa: true, proj: 'rocket' }) });
 u('a_technical', 'ashfall', 'Technical', 'Gun truck', 'Pickup with a heavy machine gun bolted to the bed. Very fast.', { salv: 1, hp: 240, speed: 17, cost: 420, time: 7, sight: 32, mk: 'car', mo: { type: 'pickup', gun: 'mg' }, tags: ['veh'], w: W('bullet', 14, 18, .2, { aa: true, proj: 'tracer' }) });
@@ -172,7 +172,7 @@ const BR = {
   cyber: { size: 4, hp: 3000, cost: 1600, time: 22, power: -3, req: 'tech', excl: 'heavy', income: 32 },
   pillbox: { size: 2, hp: 3600, cost: 350, time: 8, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },
   tunnel: { size: 2, hp: 1800, cost: 450, time: 9, power: 0, sight: 22, req: 'barracks', stealth: 1, net: 12 },
-  market: { size: 4, hp: 3200, cost: 1500, time: 20, power: 0, req: 'tech', income: 26 },
+  market: { size: 4, hp: 3200, cost: 1500, time: 20, power: 0, req: 'tech', income: 32 },
   wolfbay: { size: 4, hp: 3800, cost: 2200, time: 28, power: -4, req: 'tech', bw: 6 },
   decoy: { size: 2, hp: 160, cost: 100, time: 4, power: 0, sight: 6, bait: 1 },
   ied: { size: 1, hp: 60, cost: 120, time: 3, power: 0, sight: 8, stealth: 1, soft: 1, mine: { r: 2.6, dmg: 380, splash: 4.5 } },

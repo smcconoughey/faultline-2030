@@ -791,7 +791,7 @@ function relay(b) {
   b.box(1.5, .2, 1.5, 1.75, G + .1, 1.55, CONC2); b.part('radar', [1.75, G + .2, 1.55]); b.at(1.75, G + .2, 1.55, 0, () => dish(b, 1.0, .72)); b.part('body');
   /* blast walls, power */
   P(b, .1, -2.72, 0, () => twall(b, 5.4, 2.2)); P(b, -2.72, -.4, HP, () => twall(b, 4.0, 2.2)); P(b, -1.6, 2.0, HP, () => genset(b)); b.tube([[-.7, G + .06, 1.8], [-.4, G + .06, 1.0], [-.5, G + .06, .2], [mx, G + .3, mz + .4]], .04, 'k', { seg: 4 }); P(b, -1.5, 2.78, 0, () => jersey(b, 2.6)); P(b, 2.75, -.1, 0, () => { drum(b, 0, 0, OLV); });
-  b.meta.h = 12;
+  b.meta.h = 15;
 }
 
 /* ---------- meridian: heavy industry, cyber hub, pillbox, robotics bay ---------- */

@@ -85,7 +85,7 @@ export function aiStep(G, pl) {
   for (const e of haulers) if (e.o.t === 'idle' && G.piles.some(p => p.amt > 0)) cmd({ k: 'haul', ids: [e.id] });
 
   /* army production */
-  const cap = D.armyCap + Math.floor(G.t / 150) * 2, enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), hot = pl.alert && G.t - pl.alert.t < 12, reserve = A.save && !hot && army.length >= Math.min(14, 4 + Math.floor(G.t / 100)) ? A.save : sites.length ? 0 : 200;
+  const cap = D.armyCap + Math.floor(G.t / 150) * 2, enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), hot = pl.alert && G.t - pl.alert.t < 12, reserve = A.save && !hot && army.length >= (pl.f === 'ashfall' ? Math.min(30, 12 + Math.floor(G.t / 40)) : Math.min(14, 4 + Math.floor(G.t / 100))) ? A.save : sites.length ? 0 : 200;
   if (army.length + jets.length < cap) for (const b of pl.blds) {
     if (!b.done || b.q.length >= (D.prod > 1 ? 2 : 1) || b.def.role === 'hq') continue;
     const list = f.trains[b.def.role]; if (!list) continue;

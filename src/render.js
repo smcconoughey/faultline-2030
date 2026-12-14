@@ -226,7 +226,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     const def = e.def, bld = e.kind === 'bld', g = assemble(bld ? bldModel(def) : unitModel(def), matFor(e.p, def.f, bld));
     const v = { e, g, parts: g.userData.parts, meta: g.userData.meta || {}, bld, pitch: 0, roll: 0, fireT: -9, mz: 0, el: 0, anim: Math.random() * 10, p: e.p, done: bld ? e.done : true, gy: gy(e.x, e.z), disc: false, sx: -1e4, sy: 0, sr: 0 };
     if (bld) {
-      const s = def.size * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, s - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f);
+      if (!def.net && !def.mine && !def.bait) { const s = def.size * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, s - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f); }
       g.position.set(e.x, e.gh, e.z);
       if (!e.done) { v.bm = makeMat({ paint: (F[def.f] || NEUTRAL).paint, team: COLORS[G.players[e.p].color].hex, build: true }); setMat(g, v.bm); }
     }
