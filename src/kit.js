@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { sstep, lerp, HP } from './util.js';
 
@@ -54,17 +54,64 @@ export class MB {
   ext(profile, width, x, y, z, col, o = {}) {
     const b = o.bevel ?? Math.min(.08, width * .1), sh = new THREE.Shape();
     profile.forEach((p, i) => (i ? sh.lineTo(p[0], p[1]) : sh.moveTo(p[0], p[1])));
-    const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(.01, width - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1, curveSegments: 6 });
+    const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(.01, width - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 6 });
     g.rotateY(-HP); g.translate(width / 2 - b, 0, 0);
-    return this._add(strip(g), col, x, y, z, 1, 1, 1, o);
+    return this._add(toCreasedNormals(strip(g), o.crease ?? .75), col, x, y, z, 1, 1, 1, o);
   }
   /* plan outline [[x,z]...] extruded upward */
   extUp(outline, height, x, y, z, col, o = {}) {
     const b = o.bevel ?? Math.min(.08, height * .15), sh = new THREE.Shape();
     outline.forEach((p, i) => (i ? sh.lineTo(p[0], -p[1]) : sh.moveTo(p[0], -p[1])));
-    const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(.01, height - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1 });
+    const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(.01, height - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2 });
     g.rotateX(-HP); g.translate(0, b, 0);
-    return this._add(strip(g), col, x, y, z, 1, 1, 1, o);
+    return this._add(toCreasedNormals(strip(g), o.crease ?? .75), col, x, y, z, 1, 1, 1, o);
+  }
+  /* Skin stretched through cross-sections. Each station is { at, pts }: `at` is the position along the axis and
+     `pts` a closed outline of [u, v] points, the same count in every station.
+     axis 'z': [u,v] = [x,y] · axis 'x': [u,v] = [z,y] · axis 'y': [u,v] = [x,z] */
+  loft(st, x, y, z, col, o = {}) {
+    const ax = o.axis || 'z', n = st[0].pts.length, pos = [];
+    const P = (s, i) => { const q = s.pts[i % n]; return ax === 'z' ? [q[0], q[1], s.at] : ax === 'x' ? [s.at, q[1], q[0]] : [q[0], s.at, q[1]]; };
+    const tri = (a, b, c) => pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (let k = 0; k < st.length - 1; k++) for (let i = 0; i < n; i++) { const a = P(st[k], i), b = P(st[k], i + 1), c = P(st[k + 1], i + 1), d = P(st[k + 1], i); tri(a, b, c); tri(a, c, d); }
+    if (!o.open) [st[0], st[st.length - 1]].forEach((s, e) => {
+      let cu = 0, cv = 0; for (const q of s.pts) { cu += q[0] / n; cv += q[1] / n; }
+      const c = P({ at: s.at, pts: [[cu, cv]] }, 0); for (let i = 0; i < n; i++) e ? tri(c, P(s, i), P(s, i + 1)) : tri(c, P(s, i + 1), P(s, i));
+    });
+    let vol = 0; for (let i = 0; i < pos.length; i += 9) vol += pos[i] * (pos[i + 4] * pos[i + 8] - pos[i + 5] * pos[i + 7]) - pos[i + 1] * (pos[i + 3] * pos[i + 8] - pos[i + 5] * pos[i + 6]) + pos[i + 2] * (pos[i + 3] * pos[i + 7] - pos[i + 4] * pos[i + 6]);
+    if (vol < 0) for (let i = 0; i < pos.length; i += 9) for (let k = 0; k < 3; k++) { const t = pos[i + 3 + k]; pos[i + 3 + k] = pos[i + 6 + k]; pos[i + 6 + k] = t; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    return this._add(toCreasedNormals(g, o.crease ?? .7), col, x, y, z, 1, 1, 1, o);
+  }
+  /* Profile [[radius, t]...] spun around an axis ('z' forward by default). */
+  lathe(profile, x, y, z, col, o = {}) {
+    let g = new THREE.LatheGeometry(profile.map(q => new THREE.Vector2(Math.max(q[0], 1e-4), q[1])), o.seg || 16); g.deleteAttribute('uv');
+    const ax = o.axis || 'z'; if (ax === 'z') g.rotateX(HP); else if (ax === 'x') g.rotateZ(-HP);
+    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o);
+  }
+  /* Tapered airfoil between a root and a tip, each { x, y, z, c, t }: z is the leading edge, c the chord (toward -z), t the thickness ratio. */
+  wing(root, tip, col, o = {}) {
+    const m = o.m || 7, sec = w => {
+      const up = [], dn = [], t = w.t ?? .09;
+      for (let i = 0; i <= m; i++) { const xc = (1 - Math.cos(Math.PI * i / m)) / 2, yt = 5 * t * (.2969 * Math.sqrt(xc) - .126 * xc - .3516 * xc * xc + .2843 * xc ** 3 - .1015 * xc ** 4) * w.c; up.push([w.z - xc * w.c, w.y + yt]); if (i && i < m) dn.push([w.z - xc * w.c, w.y - yt]); }
+      return { at: w.x, pts: up.concat(dn.reverse()) };
+    };
+    return this.loft([sec(root), sec(tip)], 0, 0, 0, col, { axis: 'x', crease: 1.0, ...o });
+  }
+  /* Round tube through points [[x,y,z]...]. */
+  tube(pts, r, col, o = {}) {
+    const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(q[0], q[1], q[2])), false, 'catmullrom', o.tension ?? .5), o.n || pts.length * 4, r, o.seg || 6, false);
+    return this._add(strip(g), col, 0, 0, 0, 1, 1, 1, o);
+  }
+  /* Closed belt of a given thickness following a side outline [[z,y]...], extruded across X. Used for tracks. */
+  band(outline, thick, width, x, col, o = {}) {
+    const cz = outline.reduce((a, q) => a + q[0], 0) / outline.length, cy = outline.reduce((a, q) => a + q[1], 0) / outline.length;
+    const sh = new THREE.Shape(), hole = new THREE.Path();
+    outline.forEach((q, i) => (i ? sh.lineTo(q[0], q[1]) : sh.moveTo(q[0], q[1])));
+    outline.forEach((q, i) => { const dz = q[0] - cz, dy = q[1] - cy, L = Math.hypot(dz, dy) || 1, k = (L - thick) / L; i ? hole.lineTo(cz + dz * k, cy + dy * k) : hole.moveTo(cz + dz * k, cy + dy * k); });
+    sh.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: false, curveSegments: 4 }); g.rotateY(-HP); g.translate(width / 2, 0, 0);
+    return this._add(toCreasedNormals(strip(g), .5), col, x, 0, 0, 1, 1, 1, o);
   }
   torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o); }
   /* mirrored pair across X */
@@ -76,6 +123,24 @@ export class MB {
   }
 }
 
+/* cross-section outlines for loft(), all counter-clockwise */
+export const S = {
+  /* rounded rectangle w×h centred on (cx, cy); `seg` points per corner */
+  rr(w, h, r = .1, cy = 0, cx = 0, seg = 3) {
+    const out = [], hw = w / 2, hh = h / 2; r = Math.min(r, hw, hh);
+    for (const [sx, sy, a0] of [[1, -1, -HP], [1, 1, 0], [-1, 1, HP], [-1, -1, Math.PI]]) for (let i = 0; i <= seg; i++) { const a = a0 + HP * i / seg; out.push([cx + sx * (hw - r) + Math.cos(a) * r, cy + sy * (hh - r) + Math.sin(a) * r]); }
+    return out;
+  },
+  /* superellipse: e = 2 is an ellipse, larger is boxier */
+  sup(w, h, e = 2.5, cy = 0, cx = 0, n = 16) {
+    const out = []; for (let i = 0; i < n; i++) { const a = Math.PI * 2 * i / n, c = Math.cos(a), s = Math.sin(a); out.push([cx + Math.sign(c) * Math.abs(c) ** (2 / e) * w / 2, cy + Math.sign(s) * Math.abs(s) ** (2 / e) * h / 2]); }
+    return out;
+  },
+  /* left-right symmetric outline from its right half, listed bottom to top: [[halfWidth, y]...] */
+  mirror(half) { return half.concat(half.slice().reverse().map(q => [-q[0], q[1]])); },
+  lerp(a, b, t) { return a.map((q, i) => [q[0] + (b[i][0] - q[0]) * t, q[1] + (b[i][1] - q[1]) * t]); },
+};
+
 const NOISE = `
 float h31(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float vn3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
@@ -86,11 +151,11 @@ float fb3(vec3 p){return vn3(p)*.6+vn3(p*2.1+3.)*.28+vn3(p*4.3+7.)*.12;}`;
 export const fowU = { fowTex: { value: null }, uFowS: { value: 1 / 512 }, uTime: { value: 0 } };
 
 /* One PBR material for every model: vertex colours carry albedo, aMat carries team / camo / metal / emissive masks. */
-export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide } = {}) {
+export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5 } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .1, side });
   const u = m.userData.u = {
     uA: { value: new THREE.Color(paint[0]) }, uB: { value: new THREE.Color(paint[1]) }, uC: { value: new THREE.Color(paint[2]) }, uTeam: { value: new THREE.Color(team) },
-    uCamoS: { value: camoS }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 },
+    uCamoS: { value: camoS }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
   };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u, fowU);
@@ -105,20 +170,29 @@ fwp=instanceMatrix*fwp;
 #endif
 fwp=modelMatrix*fwp;vFow=fwp.xz*uFowS+0.5;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint;uniform float uCamoS,uBuild,uFlash;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec2 vFow;' + NOISE)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec2 vFow;float gWr,gDu;' + NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${build ? 'if(vObj.y>uBuild)discard;' : ''}
 float cn=fb3(vObj*uCamoS+11.);
 vec3 camo=mix(uA,uB,smoothstep(.44,.5,cn));camo=mix(camo,uC,smoothstep(.6,.66,fb3(vObj*uCamoS*1.6+31.)));
 vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
-float wr=vn3(vObj*7.)*.5+vn3(vObj*23.)*.5;
-diffuseColor.rgb*=tn*uTint*(.86+.28*wr);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(vRough+(wr-.5)*.18,.04,1.);')
+float wr=vn3(vObj*7.)*.5+vn3(vObj*23.)*.5;gWr=wr;
+float soft=1.-max(vMat.z,vMat.w);
+float streak=vn3(vec3(vObj.x*9.,vObj.y*1.3,vObj.z*9.));
+vec3 base=diffuseColor.rgb*tn*uTint*(.84+.3*wr)*(1.-.22*soft*smoothstep(.55,.9,streak)*vMat.y);
+vec3 wnrm=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz);
+float du=uDusty*soft*clamp(smoothstep(1.5,.1,vObj.y)*.75+max(wnrm.y,0.)*.35,0.,1.)*smoothstep(.25,.75,fb3(vObj*2.3+5.));gDu=du;
+diffuseColor.rgb=mix(base,uDust*(.8+.3*wr),du*.7);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(vRough+(gWr-.5)*.22,.95,gDu*.8),.04,1.);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{float bat=clamp(1.-length(fwidth(vObj))*22.,0.,1.);float bh=(vn3(vObj*14.)*.65+vn3(vObj*33.)*.35)*bat;vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float hx=dFdx(bh),hy=dFdy(bh);
+vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float det=dot(dpx,r1);vec3 gr=sign(det)*(hx*r1+hy*r2);
+normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01));}`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=vMat.z;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*${wind ? '0.' : 'vMat.w'}*3.5+vec3(1.,.85,.6)*uFlash;`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.12,1.,texture2D(fowTex,vFow).r);');
   };
-  m.customProgramCacheKey = () => 'fl' + (wind ? 'w' : '') + (build ? 'b' : '') + side;
+  m.customProgramCacheKey = () => 'fl2' + (wind ? 'w' : '') + (build ? 'b' : '') + side;
   return m;
 }
 
