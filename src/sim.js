@@ -663,6 +663,7 @@ export function createGame(cfg, fx) {
     const d = e.def, pl = G.players[e.p];
     e.ptrot = e.trot;
     if (e.cd > 0) e.cd -= DT * (pl && pl.ch === 'oc' ? 1.25 : 1);
+    if (e.rs && e.done && pl && !(e.off > G.t) && !(pl.lowPower && F[pl.f].usesPower) && (e.rs.t -= DT) <= 0) { pl.res[e.rs.id] = 1; G.ev.push({ k: 'researched', p: e.p, id: e.rs.id }); e.rs = null; }
     if (!e.done) { if (e.auto) { const k = DT / d.time; e.bp += k; e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .9 * k); if (e.bp >= 1) finish(e); } return; }
     if (d.mine) { if ((G.tick + e.id) % 3 === 0) { let hit = false; near(e.x, e.z, d.mine.r + 3, t => { if (!hit && t.alive && t.team !== e.team && t.kind === 'unit' && !t.def.fly && t.def.armor !== 'inf' && d2(e, t) < d.mine.r + t.r * .5) hit = true; }); if (hit) { G.fx.boom(e.x, gy(e.x, e.z), e.z, d.mine.splash, 'he'); blast(e.x, e.z, d.mine.splash, d.mine.dmg, { type: 'bomb', splash: d.mine.splash }, e.team, pl.psrc); e.sold = true; kill(e, null); } } return; }
     if (d.role === 'derrick') { if (pl && (e.inc -= DT) <= 0) { e.inc = 2; pl.credits += 25; pl.stats.earned += 25; G.fx.cash(e, 25); } return; }
@@ -698,11 +699,12 @@ export function createGame(cfg, fx) {
     G.players.push({
       i, f: c.f, gen: c.gen, team: c.team, color: c.color, ai: c.ai || null, name: c.name || 'Player ' + (i + 1), credits: cfg.credits || 5000, xp: 0, rank: 0, ch: null, chT: 0, alive: true, sx: s.x, sz: s.z,
       power: 0, use: 0, lowPower: false, has: {}, cnt: {}, units: [], blds: [], warnT: -99, alert: null, hq: null,
-      pw: GENERALS[c.gen].powers.map((id, tier) => ({ id, tier, cd: tier ? 15 : Math.min(POW[id].init, 90), max: POW[id].cd * mod({ gen: c.gen }, 'cd', { tags: [] }, id) })),
+      pw: [...GENERALS[c.gen].powers.map((id, tier) => ({ id, tier })), ...F[c.f].powers.map(id => ({ id, tier: 0 }))].map(s => ({ ...s, cd: 0, max: POW[s.id].cd * mod({ gen: c.gen }, 'cd', { tags: [] }, s.id) })), res: {},
       stats: { built: 0, lost: 0, kills: 0, razed: 0, bldLost: 0, earned: 0, spent: 0 },
     });
     const pl = G.players[i]; pl.psrc = { p: i, team: c.team, alive: true, kind: 'pw', def: { cost: 2000 } };
-    pl.locked = s => s.tier > pl.rank || (s.tier === 2 && !pl.has.tech);
+    pl.locked = s => !pl.res[s.id] || s.tier > pl.rank;
+    pl.researching = id => pl.blds.find(b => b.alive && b.rs && b.rs.id === id);
   });
   for (const pl of G.players) {
     const f = F[pl.f], [hx, hz] = G.snapB(B[pl.f + '_hq'], pl.sx, pl.sz);
@@ -780,6 +782,12 @@ export function createGame(cfg, fx) {
       case 'rally': { const b = G.byId.get(c.b); if (!b || b.p !== pi) return false; b.rally = { x: c.x, z: c.z }; return true; }
       case 'sell': { const b = G.byId.get(c.b); if (!b || b.p !== pi || b.kind !== 'bld' || b.def.role === 'derrick') return false; const back = Math.round((b.costPaid || costOf(pl, b.def)) * .5 * b.hp / b.maxHp); pl.credits += back; G.fx.sold(b); b.sold = true; kill(b, null); return true; }
       case 'power': return usePower(pl, c.id, c.x, c.z);
+      case 'research': {
+        const s = pl.pw.find(q => q.id === c.id), P = POW[c.id], b = G.byId.get(c.b); if (!s || !P || pl.res[c.id] || pl.researching(c.id) || s.tier > pl.rank) return false;
+        if (!b || b.p !== pi || !b.done || b.rs || b.def.role !== P.bld) return false;
+        if (pl.credits < P.res) { G.ev.push({ k: 'funds', p: pi }); return false; }
+        pl.credits -= P.res; pl.stats.spent += P.res; b.rs = { id: c.id, t: P.rt, total: P.rt }; return true;
+      }
       case 'mission': { const D = DOCS[c.doc]; if (!D) return false; let any = false; for (const e of own(pi, c.ids)) if (e.def.auton && e.def.auton.includes(c.doc)) { e.ms = { x: clamp(c.x, -HALF + 8, HALF - 8), z: clamp(c.z, -HALF + 8, HALF - 8), doc: c.doc, r: D.r }; e.fix = 0; any = true; } return any; }
       case 'dark': { const b = G.byId.get(c.b); if (!b || b.p !== pi || !b.done || pl.f !== 'meridian' || !pl.has.tech || !(b.def.role === 'factory' || b.def.role === 'airfield' || b.def.role === 'barracks')) return false; b.dark = !b.dark; return true; }
       case 'buy': { if (c.id !== 'logi' || pl.f !== 'coalition' || !pl.has.tech || pl.logi || pl.credits < 800) return false; pl.credits -= 800; pl.stats.spent += 800; pl.logi = true; G.ev.push({ k: 'choice', p: pi, name: 'Logistics AI' }); return true; }
@@ -841,6 +849,15 @@ export function createGame(cfg, fx) {
       case 'ambush': { const c = nearFree(M.cellC(x), M.cellC(z), true, 16); if (c < 0) return false; reinforce(pl, ['a_militia', 'a_militia', 'a_militia', 'a_militia', 'a_militia', 'a_militia', 'a_rpg', 'a_rpg', 'a_rpg'], x, z, { x: M.cwx(c % N), z: M.cwx(c / N | 0) }); break; }
       case 'blackout': near(x, z, P.r + 8, t => { if (t.alive && t.kind === 'bld' && t.team !== team && t.p >= 0 && Math.hypot(t.x - x, t.z - z) < P.r + t.r) t.off = G.t + 25 * (G.players[t.p].ch === 'oc' ? 2 : 1); }); break;
       case 'scudstrike': for (let i = 0; i < 3; i++) { const a = rng() * TAU, r = i ? 3 + rng() * 5 : 0, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r; after(i * .8, () => shoot({ k: 'scud', vis: 'scud', x: hq.x, y: gy(hq.x, hq.z) + 3, z: hq.z, sx: hq.x, sy: gy(hq.x, hq.z) + 3, sz: hq.z, tx, ty: gy(tx, tz), tz, dur: 5, arc: 60, dmg: 520, w: PW('arty', 9), src: -1, p: pl.i, team })); } break;
+      case 'tomahawk': { const sx = hq.x - ca * 90, sz = hq.z - sa * 90; for (let i = 0; i < 4; i++) { const a = rng() * TAU, r = i ? 2 + rng() * 6 : 0, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r; after(i * .45, () => shoot({ k: 'scud', vis: 'scud', x: sx, y: gy(hq.x, hq.z) + 20, z: sz, sx, sy: gy(hq.x, hq.z) + 20, sz, tx, ty: gy(tx, tz), tz, dur: 3.2, arc: 18, dmg: 340, w: PW('arty', 6), src: -1, p: pl.i, team })); } break; }
+      case 'ewjam': after(2, () => near(x, z, P.r, t => { if (t.alive && t.team !== team && t.p >= 0 && t.kind === 'unit' && Math.hypot(t.x - x, t.z - z) < P.r) { t.jamT = G.t + 30; if (t.def.auton) t.spT = G.t + 30; } })); break;
+      case 'airlift': after(4, () => { pl.credits += 1500; pl.stats.earned += 1500; G.fx.cash({ x: hq.x, z: hq.z, p: pl.i }, 1500); }); break;
+      case 'scraprun': after(4, () => { pl.credits += 1200; pl.stats.earned += 1200; G.fx.cash({ x: hq.x, z: hq.z, p: pl.i }, 1200); }); break;
+      case 'dongfeng': for (let i = 0; i < 2; i++) { const a = rng() * TAU, r = i ? 3 + rng() * 4 : 0, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r; after(i * 1.1, () => shoot({ k: 'scud', vis: 'scud', x: hq.x, y: gy(hq.x, hq.z) + 3, z: hq.z, sx: hq.x, sy: gy(hq.x, hq.z) + 3, sz: hq.z, tx, ty: gy(tx, tz), tz, dur: 5, arc: 70, dmg: 750, w: PW('arty', 10), src: -1, p: pl.i, team })); } break;
+      case 'levy': for (const e of reinforce(pl, [...Array(8).fill('m_conscript'), 'm_kornet', 'm_kornet'], x, z)) { e.o = { t: 'amove', x, z }; goto(e, x, z); } break;
+      case 'heist': { const hit = new Set(); near(x, z, P.r + 8, t => { if (t.alive && t.kind === 'bld' && t.team !== team && t.p >= 0 && t.def.role !== 'derrick' && Math.hypot(t.x - x, t.z - z) < P.r + t.r) { t.off = Math.max(t.off || 0, G.t + 10); hit.add(t.p); } }); let got = 0; for (const q of hit) { const v = Math.min(600, G.players[q].credits); G.players[q].credits -= v; got += v; } if (got) { pl.credits += got; pl.stats.earned += got; G.fx.cash({ x: hq.x, z: hq.z, p: pl.i }, got); } break; }
+      case 'mortars': for (let i = 0; i < 20; i++) { const a = rng() * TAU, r = Math.sqrt(rng()) * P.r; bomb(x + Math.cos(a) * r, z + Math.sin(a) * r, 110, 4, 1.5 + i * .3, 'shellfall'); } break;
+      case 'decoys': { const dd = B[pl.f + '_decoy']; if (!dd) return false; let n = 0; for (let i = 0; i < 12 && n < 4; i++) { const a = i / 12 * TAU * 2.3, [bx, bz] = G.snapB(dd, x + Math.cos(a) * (4 + i), z + Math.sin(a) * (4 + i)); if (G.canPlace(dd, bx, bz, null)) { const b = addBld(dd.id, pl.i, bx, bz, true); G.fx.placed(b); n++; } } if (!n) return false; break; }
       default: return false;
     }
     s.cd = s.max; G.fx.power(id, pl, x, z, hq); G.ev.push({ k: 'power', p: pl.i, id, x, z, team });

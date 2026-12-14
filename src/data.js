@@ -26,7 +26,7 @@ const W = (type, dmg, range, reload, o = {}) => ({ type, dmg, range, reload, ...
 
 export const F = {
   coalition: {
-    key: 'coalition', name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
+    key: 'coalition', powers: ['tomahawk', 'ewjam', 'airlift'], name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
     paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'Networked precision. Scouts mark targets for artillery and aircraft, the airfield comes early, and every vehicle can take a field kit.',
     names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase' },
@@ -41,7 +41,7 @@ export const F = {
     ],
   },
   meridian: {
-    key: 'meridian', name: 'Iron Meridian', short: 'Meridian', ui: '#d9544a', usesPower: true,
+    key: 'meridian', powers: ['dongfeng', 'levy', 'heist'], name: 'Iron Meridian', short: 'Meridian', ui: '#d9544a', usesPower: true,
     paint: [0x5c6a44, 0x3f4a30, 0x2a3122], dark: 0x23281d, accent: 0xb9382c,
     blurb: 'Industrial mass. Formations fight harder together, the grid can be overcharged, and the economy snowballs if left alone.',
     names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay' },
@@ -56,7 +56,7 @@ export const F = {
     ],
   },
   ashfall: {
-    key: 'ashfall', name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
+    key: 'ashfall', powers: ['mortars', 'scraprun', 'decoys'], name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
     paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Hidden and everywhere. Tunnels link the map, wrecks become upgrades, and cheap tools trade against expensive hardware.',
     names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy' },
@@ -231,9 +231,28 @@ export const POW = {
   swarm: { name: 'Drone Swarm', desc: 'Eight FPV drones launch from your headquarters toward the target.', cd: 220, init: 300, r: 8 },
   scudstrike: { name: 'Missile Salvo', desc: 'Three ballistic missiles fall on the target.', cd: 260, init: 360, r: 14, dmg: true },
   convoy: { name: 'Raider Convoy', desc: 'Five technicals and a flak truck arrive at your headquarters and attack-move to the target.', cd: 220, init: 280, r: 8 },
+  tomahawk: { name: 'Tomahawk Salvo', desc: 'Four cruise missiles from a ship offshore hit the target area.', cd: 200, r: 12, dmg: true },
+  ewjam: { name: 'Growler Jamming', desc: 'An electronic attack jet blinds enemy units in the area for 30 seconds: shorter sight, slower fire, drones fall out of the sky and autonomous units lose their link.', cd: 160, r: 22 },
+  airlift: { name: 'Supply Airlift', desc: 'A cargo flight delivers $1,500 to your headquarters.', cd: 240, r: 6 },
+  dongfeng: { name: 'Dongfeng Strike', desc: 'Two heavy ballistic missiles fall on the target.', cd: 240, r: 12, dmg: true },
+  levy: { name: 'Conscription Drive', desc: 'Eight conscripts and two HJ-12 teams muster at your headquarters and attack-move to the target.', cd: 180, r: 8 },
+  heist: { name: 'Cyber Heist', desc: 'Drain up to $600 from each enemy with a building in the area and shut those buildings down for 10 seconds.', cd: 200, r: 18 },
+  mortars: { name: 'Mortar Rain', desc: 'Twenty light mortar rounds walk across the target over six seconds.', cd: 120, r: 14, dmg: true },
+  scraprun: { name: 'Scrap Run', desc: 'Smugglers bring $1,200 to your safehouse.', cd: 240, r: 6 },
+  decoys: { name: 'Decoy Field', desc: 'Four inflatable decoys pop up around the target. Enemy autonomous units and gunners go for them first.', cd: 150, r: 10 },
 };
 for (const k in POW) POW[k].id = k;
 POW.repair.init = 90; POW.ambush.init = 90;
+/* Every power is researched at a building before it can be used: [building role, cost, seconds]. */
+const RES = {
+  recon: ['hq', 300, 15], strike: ['airfield', 1500, 30], carpet: ['tech', 2500, 45], airdrop: ['dropzone', 2000, 40], dronestrike: ['airfield', 1200, 30],
+  tomahawk: ['tech', 2000, 40], ewjam: ['relay', 1200, 30], airlift: ['dropzone', 1000, 30],
+  repair: ['depot', 600, 20], barrage: ['tech', 1600, 35], firestorm: ['tech', 2500, 45], reserve: ['depot', 2000, 40], gunships: ['airfield', 2000, 40],
+  dongfeng: ['tech', 2200, 45], levy: ['barracks', 900, 25], heist: ['cyber', 1500, 35],
+  ambush: ['tunnel', 800, 25], blackout: ['tech', 1500, 35], swarm: ['tech', 1800, 35], scudstrike: ['market', 2500, 45], convoy: ['factory', 1500, 30],
+  mortars: ['barracks', 700, 20], scraprun: ['market', 800, 25], decoys: ['tech', 600, 20],
+};
+for (const k in RES) [POW[k].bld, POW[k].res, POW[k].rt] = RES[k];
 
 /* One-of-N commitments. swap = seconds before it can be changed again, 0 = permanent. */
 export const CHOICE = {

@@ -2,7 +2,7 @@ import { F, U, B, POW, DIFF, CHOICE, KIT, hasReq, costOf } from './data.js';
 import { TAU } from './util.js';
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const DMGPOW = { strike: 1, carpet: 1, dronestrike: 1, barrage: 1, firestorm: 1, scudstrike: 1 };
+const DMGPOW = { strike: 1, carpet: 1, dronestrike: 1, barrage: 1, firestorm: 1, scudstrike: 1, tomahawk: 1, dongfeng: 1, mortars: 1, heist: 1 };
 
 export function aiInit(G, pl) {
   const D = DIFF[pl.ai];
@@ -85,7 +85,7 @@ export function aiStep(G, pl) {
   for (const e of haulers) if (e.o.t === 'idle' && G.piles.some(p => p.amt > 0)) cmd({ k: 'haul', ids: [e.id] });
 
   /* army production */
-  const cap = D.armyCap + Math.floor(G.t / 150) * 2, enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), hot = pl.alert && G.t - pl.alert.t < 12, reserve = A.save && !hot && army.length >= (pl.f === 'ashfall' ? Math.min(30, 12 + Math.floor(G.t / 40)) : Math.min(14, 4 + Math.floor(G.t / 100))) ? A.save : sites.length ? 0 : 200;
+  const cap = D.armyCap + Math.floor(G.t / 150) * 2, enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), hot = pl.alert && G.t - pl.alert.t < 12, want$ = Math.max(A.save || 0, A.rsave || 0), reserve = want$ && (!hot || army.length >= 14) && army.length >= (pl.f === 'ashfall' ? Math.min(30, 12 + Math.floor(G.t / 40)) : Math.min(14, 4 + Math.floor(G.t / 100))) ? want$ : sites.length ? 0 : 200;
   if (army.length + jets.length < cap) for (const b of pl.blds) {
     if (!b.done || b.q.length >= (D.prod > 1 ? 2 : 1) || b.def.role === 'hq') continue;
     const list = f.trains[b.def.role]; if (!list) continue;
@@ -128,11 +128,14 @@ export function aiStep(G, pl) {
       else cmd({ k: 'mission', ids: [e.id], doc: a.includes('raid') ? 'raid' : a[0], x: tx + (rng() - .5) * 14, z: tz + (rng() - .5) * 14 });
     }
     if (pl.f === 'coalition' && !pl.logi && pl.credits > 2600) cmd({ k: 'buy', id: 'logi' });
+    if (D.pw) { let rb = null, rc = 1e9; for (const s of pl.pw) { const P = POW[s.id]; if (pl.res[s.id] || s.tier > pl.rank || pl.researching(s.id) || P.res >= rc) continue; const b = pl.blds.find(b => b.done && !b.rs && b.def.role === P.bld); if (b) { rb = { s, b }; rc = P.res; } }
+      A.rsave = rb && army.length >= 8 ? rc + 300 : 0;
+      if (rb && pl.credits >= rc + (army.length >= 8 ? 300 : 900)) { cmd({ k: 'research', id: rb.s.id, b: rb.b.id }); A.rsave = 0; } }
     if (pl.f === 'ashfall' && pl.credits > 700 && idle.length && sites.length === 0) { const n = r => pl.blds.filter(b => b.def.role === r).length, r = n('decoy') < 2 ? 'decoy' : n('ied') < 5 ? 'ied' : null; if (r) { const dd = B['ashfall_' + r], k = r === 'ied' ? 16 + rng() * 18 : 4, sp = findSpot(G, pl, dd, A.gather.x + Math.cos(fdir + (rng() - .5) * 1.4) * k, A.gather.z + Math.sin(fdir + (rng() - .5) * 1.4) * k, 0, 12, 0); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: sp[0], z: sp[1] }); } }
     const near2 = (r, k) => findSpot(G, pl, B[pl.f + '_' + r], base.x + Math.cos(fdir + (rng() - .5) * .9) * k, base.z + Math.sin(fdir + (rng() - .5) * .9) * k, 0, 12, 0);
     const cnt = r => pl.blds.filter(b => b.def.role === r).length, canB = G.t > 200 && pl.credits > 900 && idle.length && sites.length === 0;
     if (pl.f === 'meridian') {
-      if (canB && cnt('pillbox') < 2) { const sp = near2('pillbox', 26 + rng() * 8); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'meridian_pillbox', x: sp[0], z: sp[1] }); }
+      if (canB && pl.has.tech && cnt('pillbox') < 2) { const sp = near2('pillbox', 26 + rng() * 8); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'meridian_pillbox', x: sp[0], z: sp[1] }); }
       for (const b of pl.blds) if (b.done && b.def.gar && G.usedIn(b) < G.capOf(b)) { const ids = army.filter(e => e.aiS !== 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && Math.hypot(e.x - b.x, e.z - b.z) < 60).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, G.capOf(b) - G.usedIn(b)).map(e => e.id); if (ids.length) cmd({ k: 'enter', ids, tgt: b.id }); }
     }
     if (pl.f === 'ashfall') {
@@ -204,7 +207,8 @@ export function aiStep(G, pl) {
     A.pwT = G.t + 4 + rng() * 6;
     for (const s of pl.pw) {
       if (s.cd > 0 || pl.locked(s)) continue; const P = POW[s.id]; let x = null, z = null;
-      if (DMGPOW[s.id]) {
+      if (s.id === 'heist') { const b = foe.blds.find(b => (b.def.role === 'depot' || b.def.role === 'hq') && G.seenAt(pl.team, b.x, b.z)); if (b) { x = b.x; z = b.z; } }
+      else if (DMGPOW[s.id]) {
         let bs = 800;
         for (const q of enemies) for (const b of q.blds) {
           if (b.def.role === 'derrick' || !G.seenAt(pl.team, b.x, b.z) || rng() < .4) continue; let v = 0;
@@ -215,6 +219,9 @@ export function aiStep(G, pl) {
       else if (s.id === 'repair') { for (const e of army) { if (e.hp > e.maxHp * .6) continue; let n = 0; G.near(e.x, e.z, P.r, t => { if (t.alive && t.p === pl.i && t.kind === 'unit' && t.hp < t.maxHp * .65) n++; }); if (n >= 4) { x = e.x; z = e.z; break; } } }
       else if (s.id === 'airdrop') { if (al) { x = al.x; z = al.z; } else if (A.tgt) { x = A.gather.x; z = A.gather.z; } }
       else if (s.id === 'blackout') { if (A.tgt && atk.length > 3) { x = A.tgt.x; z = A.tgt.z; } }
+      else if (s.id === 'airlift' || s.id === 'scraprun') { x = base.x; z = base.z; }
+      else if (s.id === 'ewjam') { if (al) { x = al.sx != null ? al.sx : al.x; z = al.sz != null ? al.sz : al.z; } else if (A.tgt && atk.length > 3) { x = A.tgt.x; z = A.tgt.z; } }
+      else if (s.id === 'decoys') { x = A.gather.x + Math.cos(fdir) * 14; z = A.gather.z + Math.sin(fdir) * 14; }
       else if (s.id === 'ambush') { const b = foe.blds.find(b => b.def.role === 'depot') || foe.hq; if (b && b.alive && G.t > D.first) { x = b.x + (rng() - .5) * 16; z = b.z + 12 + rng() * 8; } }
       else if (G.t > D.first) { const T = A.tgt || nearestEnemyBld(G, pl, base.x, base.z, foe); if (T) { x = T.x; z = T.z; } }
       if (x == null) continue;

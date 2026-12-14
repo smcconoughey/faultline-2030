@@ -8,7 +8,7 @@ Open `index.html` in a browser, or serve the folder (`python3 -m http.server`, t
 - **Skirmish** lets you pick the map, each slot's faction, general, team, colour and bot difficulty, plus starting cash, fog of war and graphics quality.
 - **Quick Battle** drops you into a random small map.
 - **Multiplayer** is peer to peer with no server. The host creates an invite code per guest, each guest sends back a reply code, and the host then sets up the match (remote players, bots and teams in any mix, up to the map's player count). Everyone should use the same browser engine; a checksum warns if games drift apart. A bot takes over for anyone who disconnects.
-- **How to Play** lists the controls. Short version: left-drag selects, right-click orders, `A` attack-moves, `Q W E R T Y` / `Z X C V B N` are the command grid, `F1`–`F3` fire general powers, `Ctrl+1..9` sets control groups.
+- **How to Play** lists the controls. Short version: left-drag selects, right-click orders, `A` attack-moves, `Q W E R T Y` / `Z X C V B N` are the command grid, `F1`–`F6` fire powers, `Ctrl+1..9` sets control groups.
 
 ## What is in it
 - **Factions**, each with its own rules and three generals:
@@ -17,7 +17,8 @@ Open `index.html` in a browser, or serve the folder (`python3 -m http.server`, t
   - *Ashfall Network*: hidden and cheap. No power grid, tunnels that link the map, buildings that repair themselves, wrecks that turn into veterancy upgrades, roadside charges, decoys and a Black Market.
 - **Field repair**: units that have not been hit for 8 seconds slowly repair near their own headquarters, vehicle building or supply depot.
 - **Opening forks**: the tech chain is not linear. Several buildings accept any one of two or three prerequisites, so each faction has more than one opening.
-- **Command rank**: fighting earns rank, which unlocks a general's second and third powers. One doctrine choice per faction commits you to a style.
+- **Researched powers**: each general has three powers and each faction three more (Tomahawk Salvo, Growler Jamming, Supply Airlift; Dongfeng Strike, Conscription Drive, Cyber Heist; Mortar Rain, Scrap Run, Decoy Field). Every power is researched once at a specific building, so strikes arrive only after the base can support them. A general's second and third powers also need command rank, earned in combat.
+- **Commitments**: one doctrine choice per faction commits you to a style.
 - **Electronic warfare and point defense**: jammers shorten enemy sight and ground drones, C-RAM and lasers shoot down rockets and drones, stealth units need detectors.
 - **Autonomous units**: Fury wingmen, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take a zone and a standing order (Escort, Raid, Hunt, Swarm) instead of direct control. They cost more than crewed units and draw on a bandwidth cap that comes from command buildings, so killing the building idles the robots. They avoid defenses they have seen, chase decoys and stall inside a Jammer Van's field. Meridian buildings can run as a Dark Factory that queues its own units; the Coalition can buy a Logistics AI for its supply chain.
 - **Maps**: Dust Devil and Frostline (2 players), Tripoint (3), Crossroads, Kessler Atoll and Whiteout Pass (4), Starfall Basin (5), Six Winds (6), Iron Circuit and Twin Fronts (8). Whiteout Pass and Twin Fronts default to teams.
