@@ -77,7 +77,8 @@ export function infantry(b, o) {
     b.part(name, deep ? new THREE.Vector3(px, deep.hy, 0).applyMatrix4(deep.G).toArray() : [px, .88, 0]);
     lofted(b, kit, [ring(.92, .22, .25, 0, x), ring(.72, .2, .22, 0, x), ring(.5, .155, .17, 0, x), ring(.36, .16, .19, -.015, x), ring(.17, .115, .13, 0, x)]);
     lofted(b, kit, [ring(.19, .13, .15, 0, x), ring(.1, .145, .24, .035, x), ring(0, .155, .29, .05, x)]);
-    if (eng) lofted(b, kit, [ring(.41, .13, .1, .06, x), ring(.46, .17, .15, .05, x), ring(.54, .17, .15, .05, x), ring(.59, .13, .1, .06, x)]); else if (!hk && !sab && !deep) boxed(b, kit, .14, .15, .045, x, .5, .095);   /* a folded knee keeps only the painted pad */
+    /* kneepads: the engineer's are rounded shells, a folded knee keeps only the painted pad */
+    if (eng) lofted(b, kit, [ring(.41, .13, .1, .06, x), ring(.46, .17, .15, .05, x), ring(.54, .17, .15, .05, x), ring(.59, .13, .1, .06, x)]); else if (!hk && !sab && !deep) boxed(b, kit, .14, .15, .045, x, .5, .095);
     if (deep) { flex(b, name, x, [px, deep.hy, 0], deep.leg[s], deep.G); continue; }
     /* painted in a straight pose, then bent into the stance */
     const KY = [[0, fx - x, fz], [.17, fx - x, fz], [.5, kx - x, kz], [.92, px - x, 0], [9, px - x, 0]];
@@ -92,14 +93,13 @@ export function infantry(b, o) {
     lofted(b, kit, [T(.86, .4, .25), T(1.0, .35, .22), T(1.22, .46, .27), T(1.43, .5, .25), T(1.51, .3, .2), T(1.57, .14, .14)]);
     boxed(b, kit, .41, .08, .27, 0, .905, 0);
   }
-  if (sab) { /* nothing over the jacket */ }
-  else if (hk) {
+  if (hk) {
     /* loose blouse; manpack radio with its whip and a stub antenna */
     lofted(b, kit, [T(.98, .39, .25), T(1.24, .49, .29), T(1.45, .51, .27)]); boxed(b, kit, .32, .44, .17, 0, 1.2, -.215);
     b.cyl(.022, .08, .1, 1.46, -.215, 'k', { seg: 5 }); b.cyl(.011, 1.2, .1, 2.09, -.26, 'k', { seg: 4, rt: .45, rx: -.075 }); b.cyl(.014, .2, -.1, 1.52, -.215, 'k', { seg: 4 });
   }
   else if (kit === 'militia') { lofted(b, kit, [T(1.05, .44, .29), T(1.2, .5, .31)]); for (let i = 0; i < 4; i++) boxed(b, kit, .095, .24, .055, -.2 + i * .133, 1.1, .17 + lean * .4); }
-  else { lofted(b, kit, [T(.98, .4, .27), T(1.24, .52, .33), T(1.45, .53, .3)]); if (kit !== 'worker') for (let i = -1; i <= 1; i++) boxed(b, kit, .115, .19, .055, i * .135, 1.09, .175 + lean * .4); }
+  else if (!sab) { lofted(b, kit, [T(.98, .4, .27), T(1.24, .52, .33), T(1.45, .53, .3)]); if (kit !== 'worker') for (let i = -1; i <= 1; i++) boxed(b, kit, .115, .19, .055, i * .135, 1.09, .175 + lean * .4); }
   if (kit === 'ranger') lofted(b, kit, [T(.98, .34, .21, -.25), T(1.25, .38, .25, -.26), T(1.48, .34, .19, -.24)]);
   if (eng) {
     /* tool pack, bigger than the rifleman's; a folded entrenching tool and a coil of det-cord strapped to its back */

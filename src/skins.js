@@ -322,12 +322,12 @@ function paint(cv) {
     g.restore(); if (ki === 3) sd4 = sd;
   });
   /* cloth grain everywhere except the key colours (the first four kits keep the noise they always had) */
-  const sd8 = sd; sd = sd4;
+  const im = g.getImageData(0, 0, SW, SZ), d = im.data, sd8 = sd; sd = sd4;
   for (const x0 of [0, SZ]) {
-    const im = g.getImageData(x0, 0, SZ, SZ), d = im.data;
-    for (let i = 0; i < d.length; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2]; if ((gg > 200 && r < 60 && b < 60) || (Math.min(r, b) - gg > 70)) continue; const n = .9 + .2 * R(); d[i] = r * n; d[i + 1] = gg * n; d[i + 2] = b * n; }
-    g.putImageData(im, x0, 0); sd = sd8;
+    for (let y = 0; y < SZ; y++) for (let i = (y * SW + x0) * 4, e = i + SZ * 4; i < e; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2]; if ((gg > 200 && r < 60 && b < 60) || (Math.min(r, b) - gg > 70)) continue; const n = .9 + .2 * R(); d[i] = r * n; d[i + 1] = gg * n; d[i + 2] = b * n; }
+    sd = sd8;
   }
+  g.putImageData(im, 0, 0);
 }
 
 let _skin, _cv;
