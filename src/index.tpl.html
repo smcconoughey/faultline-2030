@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Faultline 2030</title>
+<meta name="description" content="Faultline 2030: an original modern-warfare real-time strategy game. Three factions, nine generals, bot skirmishes on 2, 4, 5 and 8 player maps.">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<style>
+:root{--acc:#6fa8dc;--bg:#0b0f14;--pan:#131a22;--pan2:#1b2530;--line:#2c3a48;--tx:#dfe7ee;--dim:#8a9aaa;--gold:#ffd040}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;color:var(--tx);font:13px/1.35 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+canvas{display:block}button,select{font:inherit;color:inherit}
+#game{position:absolute;inset:0}#ov{position:absolute;inset:0;pointer-events:none}
+#selbox{position:absolute;border:1px solid #7dffa8;background:rgba(125,255,168,.12);display:none;pointer-events:none}
+#hud{position:absolute;inset:0;pointer-events:none;display:none}#hud>*{pointer-events:auto}
+#top{position:absolute;top:0;left:0;right:0;height:38px;display:flex;align-items:center;gap:18px;padding:0 14px;background:linear-gradient(#10161dee,#10161dbb 70%,#10161d00);pointer-events:none}
+#top>*{pointer-events:auto}#who{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--acc);font-size:12px}#who small{color:var(--dim);font-weight:500;letter-spacing:.04em;margin-left:8px;text-transform:none}
+#cash{font:700 20px/1 "Segoe UI",system-ui;color:var(--gold);min-width:110px;font-variant-numeric:tabular-nums}
+#pwr{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase}#pwrbar{width:130px;height:9px;background:#05080b;border:1px solid var(--line);position:relative}#pwrbar i{position:absolute;left:0;top:0;bottom:0;background:#4ade80}#pwrbar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fff}
+#clock{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums;font-size:14px}
+.tb{background:var(--pan2);border:1px solid var(--line);padding:4px 12px;cursor:pointer;letter-spacing:.08em;text-transform:uppercase;font-size:11px}.tb:hover{border-color:var(--acc);color:#fff}
+#msgs{position:absolute;top:46px;left:14px;width:380px;pointer-events:none;display:flex;flex-direction:column;gap:3px}
+#msgs div{background:#0b1016cc;border-left:3px solid var(--acc);padding:4px 10px;font-size:13px;animation:fade 7s forwards;width:max-content;max-width:100%}#msgs div.warn{border-color:#f05545;color:#ffd9d4}#msgs div.good{border-color:#4ade80}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+#bar{position:absolute;left:0;right:0;bottom:0;height:206px;display:flex;align-items:stretch;gap:0;background:linear-gradient(#141c25,#0c1117);border-top:2px solid var(--acc);box-shadow:0 -8px 30px #000a}
+#miniw{width:206px;padding:7px;border-right:1px solid var(--line);flex:none}#mini{width:190px;height:190px;background:#000;border:1px solid var(--line);cursor:crosshair;image-rendering:auto}
+#info{flex:1;min-width:0;display:flex;gap:12px;padding:10px 14px;border-right:1px solid var(--line);overflow:hidden}
+#port{width:200px;height:150px;flex:none;background:#05080b center/cover;border:1px solid var(--line);position:relative}#port b{position:absolute;left:0;right:0;bottom:0;padding:3px 8px;background:#000a;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--acc)}
+#idata{flex:1;min-width:0}#iname{font:700 19px/1.15 "Segoe UI",system-ui;letter-spacing:.03em}#icls{color:var(--acc);font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin:2px 0 6px}#idesc{color:var(--dim);max-width:520px}#istat{margin-top:6px;display:flex;gap:14px;flex-wrap:wrap;color:var(--tx);font-size:12px}#istat span b{color:var(--dim);font-weight:500;margin-right:4px}
+#ihp{height:7px;background:#05080b;border:1px solid var(--line);width:240px;margin:6px 0}#ihp i{display:block;height:100%;background:#4ade80}
+#queue,#multi{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}.qi{width:46px;height:36px;background:#05080b center/cover;border:1px solid var(--line);position:relative;cursor:pointer}.qi i{position:absolute;left:0;bottom:0;height:3px;background:var(--gold)}.qi b{position:absolute;right:2px;top:0;font-size:11px;text-shadow:0 0 3px #000,0 0 3px #000}
+#cmdw{flex:none;padding:8px 10px;display:flex;gap:10px}#cmd{display:grid;grid-template-columns:repeat(6,74px);grid-auto-rows:92px;gap:5px}
+.cb{position:relative;background:#05080b center/cover;border:1px solid var(--line);cursor:pointer;overflow:hidden;padding:0}.cb:hover{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}.cb.off{filter:grayscale(1) brightness(.45);cursor:not-allowed}.cb.poor .cc{color:#f05545}
+.cb .cn{position:absolute;left:0;right:0;bottom:0;padding:12px 3px 2px;background:linear-gradient(#0000,#000d 55%);font-size:10.5px;line-height:1.1;text-align:center;letter-spacing:.02em}.cb .cc{position:absolute;right:3px;top:2px;font-size:11px;font-weight:700;color:var(--gold);text-shadow:0 0 3px #000,0 0 3px #000}
+.cb .ck{position:absolute;left:3px;top:2px;font-size:10px;color:#fff;background:#000a;padding:0 4px;border-radius:2px}.cb .cq{position:absolute;left:3px;top:20px;font-weight:700;font-size:15px;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000}.cb .cp{position:absolute;left:0;bottom:0;height:4px;background:var(--gold)}
+.cb.txt{background:var(--pan2);display:flex;align-items:center;justify-content:center;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:11px;text-align:center}.cb.txt.on{border-color:var(--gold);color:var(--gold)}
+#pows{display:grid;grid-template-rows:repeat(3,58px);gap:5px;width:108px}.pw{position:relative;background:#05080b center/cover;border:1px solid var(--line);cursor:pointer;overflow:hidden}.pw:hover{border-color:var(--gold)}.pw.on{border-color:var(--gold);box-shadow:0 0 12px #ffd04088}
+.pw .pn{position:absolute;left:0;right:0;bottom:0;padding:8px 3px 2px;background:linear-gradient(#0000,#000d 60%);font-size:10px;text-align:center}.pw .pc{position:absolute;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;font:700 16px system-ui;font-variant-numeric:tabular-nums}.pw.rdy .pc{display:none}.pw.rdy{border-color:#8a7a3a}
+#tip{position:absolute;right:12px;bottom:216px;width:330px;background:#0b1016f2;border:1px solid var(--acc);padding:9px 12px;display:none;pointer-events:none}#tip h4{margin:0 0 2px;font-size:15px}#tip .c{color:var(--gold);font-weight:700;float:right}#tip .k{color:var(--acc);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}#tip p{margin:5px 0 0;color:var(--dim)}#tip .r{color:#f08070;margin-top:5px}
+#mode{position:absolute;left:50%;top:52px;transform:translateX(-50%);background:#0b1016e6;border:1px solid var(--gold);color:var(--gold);padding:5px 16px;letter-spacing:.1em;text-transform:uppercase;font-size:12px;display:none;pointer-events:none}
+.scr{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 30%,#1a263359,#06090de0 78%);z-index:20}
+#menu{display:flex;flex-direction:column}#menu h1{font:800 64px/1 "Segoe UI",system-ui;letter-spacing:.2em;margin:0;text-transform:uppercase}#menu h1 span{color:var(--acc)}#menu .sub{color:var(--dim);letter-spacing:.34em;text-transform:uppercase;margin:8px 0 34px;font-size:12px}
+.big{display:block;width:300px;margin:7px auto;padding:13px;background:var(--pan2);border:1px solid var(--line);cursor:pointer;font-size:15px;letter-spacing:.2em;text-transform:uppercase;text-align:center}.big:hover{border-color:var(--acc);background:#22303d;color:#fff}.big.go{background:#1f4a2c;border-color:#3f8f55}.big.go:hover{background:#27603a}
+#setup{background:#070b10e6;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:22px 34px;overflow:auto}#setup h2,.scr h2{font:800 24px/1 "Segoe UI",system-ui;letter-spacing:.18em;text-transform:uppercase;margin:0 0 14px}
+#srow{display:flex;gap:22px;flex:1;min-height:0}#maps{width:250px;flex:none;display:flex;flex-direction:column;gap:6px;overflow:auto}
+.mc{padding:8px 11px;background:var(--pan);border:1px solid var(--line);cursor:pointer}.mc:hover{border-color:var(--acc)}.mc.on{border-color:var(--acc);background:#1e2c3a}.mc b{display:block;font-size:14px;letter-spacing:.04em}.mc small{color:var(--dim)}
+#mprev{width:330px;flex:none}#mcan{width:330px;height:330px;border:1px solid var(--line);background:#000}#mdesc{color:var(--dim);margin-top:8px}
+#slots{flex:1;min-width:0}#slots table{border-collapse:collapse;width:100%}#slots td,#slots th{padding:4px 5px;text-align:left}#slots th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width:100%;cursor:pointer}select:hover{border-color:var(--acc)}.sw{width:22px;height:22px;border:2px solid #000;outline:1px solid var(--line);cursor:pointer}
+#gdesc{margin-top:10px;padding:10px 12px;background:var(--pan);border:1px solid var(--line);color:var(--dim);min-height:64px}#gdesc b{color:var(--tx)}
+#opts{display:flex;gap:16px;margin-top:10px;align-items:center}#opts label{color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase;display:flex;flex-direction:column;gap:3px;min-width:140px}
+#sbtn{display:flex;gap:12px;margin-top:16px}#sbtn .big{margin:0;width:220px}
+#pause,#end,#help{background:#05080bd9}.box{background:var(--pan);border:1px solid var(--acc);padding:24px 30px;min-width:340px;max-width:860px;text-align:center}.box table{border-collapse:collapse;margin:12px auto;text-align:left}.box td,.box th{padding:4px 12px;border-bottom:1px solid var(--line)}.box th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+#help .box{text-align:left;line-height:1.6}#help kbd{background:#05080b;border:1px solid var(--line);border-radius:3px;padding:1px 6px;font:12px ui-monospace,monospace;color:var(--gold)}
+#load{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#06090d;z-index:30;font-size:16px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim)}
+</style></head><body>
+<div id="game"></div><canvas id="ov"></canvas><div id="selbox"></div>
+<div id="hud">
+  <div id="top"><div id="who"></div><div id="cash">$0</div><div id="pwr">Power <div id="pwrbar"><i></i><b></b></div><span id="pwrt"></span></div><div id="clock">0:00</div><button class="tb" id="bmenu">Menu</button></div>
+  <div id="msgs"></div><div id="mode"></div><div id="tip"></div>
+  <div id="bar">
+    <div id="miniw"><canvas id="mini" width="380" height="380"></canvas></div>
+    <div id="info"><div id="port"><b></b></div><div id="idata"><div id="iname"></div><div id="icls"></div><div id="ihp"><i></i></div><div id="idesc"></div><div id="istat"></div><div id="queue"></div><div id="multi"></div></div></div>
+    <div id="cmdw"><div id="cmd"></div><div id="pows"></div></div>
+  </div>
+</div>
+<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; modern warfare skirmish</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bhelp">How to play</button></div>
+<div class="scr" id="setup"><h2>Skirmish setup</h2>
+  <div id="srow"><div id="maps"></div><div id="mprev"><canvas id="mcan" width="330" height="330"></canvas><div id="mdesc"></div></div>
+  <div id="slots"><table><thead><tr><th></th><th>Player</th><th>Faction</th><th>General</th><th>Team</th><th></th></tr></thead><tbody id="stb"></tbody></table><div id="gdesc"></div>
+  <div id="opts"><label>Starting cash<select id="ocash"><option value="5000">$5,000</option><option value="8000" selected>$8,000</option><option value="12000">$12,000</option><option value="20000">$20,000</option></select></label><label>Fog of war<select id="ofog"><option value="1">On</option><option value="0">Off</option></select></label><label>Graphics<select id="ogfx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label></div>
+  <div id="sbtn"><button class="big go" id="bstart">Start battle</button><button class="big" id="bback">Back</button></div></div></div>
+</div>
+<div class="scr" id="help"><div class="box"><h2>How to play</h2>
+<p><b>Goal.</b> Destroy every enemy building. Your Dozer (or Worker) constructs buildings; haulers collect from supply piles and deliver to a supply depot or your headquarters. Rifle infantry capture oil derricks for steady income.</p>
+<p><kbd>Left click</kbd> select · <kbd>drag</kbd> box select · <kbd>double click</kbd> select all of a type · <kbd>Right click</kbd> move, attack, gather, capture, repair or set a rally point.<br>
+<kbd>A</kbd> attack-move · <kbd>S</kbd> stop · <kbd>Q W E R T Y</kbd> / <kbd>Z X C V B N</kbd> command buttons · <kbd>F1 F2 F3</kbd> general's powers · <kbd>Ctrl 1-9</kbd> set group, <kbd>1-9</kbd> recall.<br>
+<kbd>Arrow keys</kbd> or screen edge to scroll · <kbd>wheel</kbd> zoom · <kbd>[</kbd> <kbd>]</kbd> rotate · <kbd>H</kbd> headquarters · <kbd>Space</kbd> last alert · <kbd>Esc</kbd> cancel / menu.</p>
+<p><b>Factions.</b> The Coalition fields expensive precision hardware and the best air force. Iron Meridian wins with massed armor and artillery. The Ashfall Network is cheap and fast, needs no power, and swarms with technicals and drones.</p>
+<button class="big" id="bhback">Back</button></div></div>
+<div class="scr" id="pause"><div class="box"><h2>Paused</h2><button class="big go" id="bresume">Resume</button><button class="big" id="brestart">Restart</button><button class="big" id="bquit">Quit to menu</button>
+<div id="popts" style="margin-top:14px;display:flex;gap:16px;justify-content:center;color:var(--dim)"><label>Volume <input type="range" id="ovol" min="0" max="100" value="50"></label><label>Speed <select id="ospd" style="width:auto"><option value="1">Normal</option><option value="1.5">Fast</option><option value="2">Faster</option></select></label></div></div></div>
+<div class="scr" id="end"><div class="box"><h2 id="etitle"></h2><div id="estats"></div><button class="big go" id="eagain">Play again</button><button class="big" id="ewatch">Keep watching</button><button class="big" id="equit">Main menu</button></div></div>
+<div id="load">Deploying…</div>
+<script>window.__ART=/*__ART__*/null;</script>
+<script type="module">/*__BUNDLE__*/</script>
+</body></html>

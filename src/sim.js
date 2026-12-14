@@ -1,0 +1,755 @@
+import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, mod, costOf, timeOf } from './data.js';
+import { buildMap, mapById } from './maps.js';
+import { TAU, HP, clamp, angDiff, turnTo, mkRng, Heap } from './util.js';
+import { aiInit, aiStep } from './ai.js';
+
+export const DT = 1 / 30;
+const NOFX = new Proxy({}, { get: () => () => { } });
+const SLOT = (b, i) => ({ x: b.x + .96, z: b.z - 5.76 + i * 3.84, rot: -HP });
+const TUR = { tank: 1, ifv: 1, spg: 1 };
+export const isAir = e => !!e.def.fly && e.h > 1.5;
+const canW = (w, t) => !!w && (isAir(t) ? !!w.aa : w.ag !== false) && DMG[w.type][t.def.armor] > 0;
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const atB = (e, b) => Math.max(Math.abs(e.x - b.x), Math.abs(e.z - b.z)) < b.r + 4.5;
+
+export function createGame(cfg, fx) {
+  const M = buildMap(mapById(cfg.map)), N = M.N, HALF = M.HALF, FN = N >> 1;
+  const G = {
+    cfg, M, N, t: 0, tick: 0, ents: [], byId: new Map(), nid: 1, projs: [], players: [], ev: [], fx: fx || NOFX, rng: mkRng((cfg.seed || 1) * 977 + 5),
+    over: false, winTeam: -1, blk: M.blk.slice(), pathQ: [], reveal: [], later: [], piles: M.piles.map((p, i) => ({ x: p.x, z: p.z, amt: p.amt, max: p.amt, i })), vis: {}, FN,
+  };
+  const rng = G.rng, blk = G.blk, gy = (x, z) => Math.max(M.getH(x, z), 0);
+  G.gy = gy;
+
+  /* ---------- spatial hash ---------- */
+  const HC = 8, HN = Math.ceil(HALF * 2 / HC), hash = Array.from({ length: HN * HN }, () => []);
+  const hi = v => clamp(Math.floor((v + HALF) / HC), 0, HN - 1);
+  function near(x, z, r, cb) {
+    const x0 = hi(x - r), x1 = hi(x + r), z0 = hi(z - r), z1 = hi(z + r);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) { const l = hash[cz * HN + cx]; for (let i = 0; i < l.length; i++) cb(l[i]); }
+  }
+  G.near = near;
+
+  /* ---------- vision ---------- */
+  const teams = [...new Set(cfg.players.map(p => p.team))];
+  for (const t of teams) G.vis[t] = { now: new Uint8Array(FN * FN), seen: new Uint8Array(FN * FN) };
+  const stampCache = new Map();
+  function stamp(v, x, z, r) {
+    const rc = Math.max(1, Math.round(r / 4)); let offs = stampCache.get(rc);
+    if (!offs) { offs = []; for (let dz = -rc; dz <= rc; dz++) for (let dx = -rc; dx <= rc; dx++) if (dx * dx + dz * dz <= rc * rc + rc) offs.push(dx, dz); stampCache.set(rc, offs); }
+    const cx = Math.floor((x + HALF) / 4), cz = Math.floor((z + HALF) / 4);
+    for (let i = 0; i < offs.length; i += 2) { const ax = cx + offs[i], az = cz + offs[i + 1]; if (ax >= 0 && az >= 0 && ax < FN && az < FN) { const k = az * FN + ax; v.now[k] = 1; v.seen[k] = 1; } }
+  }
+  function updVision() {
+    for (const t of teams) G.vis[t].now.fill(0);
+    for (const e of G.ents) if (e.p >= 0 && (e.kind === 'unit' || e.done || e.bp > 0)) stamp(G.vis[e.team], e.x, e.z, e.sight);
+    G.reveal = G.reveal.filter(r => r.until > G.t);
+    for (const r of G.reveal) stamp(G.vis[r.team], r.x, r.z, r.r);
+  }
+  const vcell = (x, z) => clamp(Math.floor((z + HALF) / 4), 0, FN - 1) * FN + clamp(Math.floor((x + HALF) / 4), 0, FN - 1);
+  G.sees = (team, e) => cfg.fog === false || e.team === team || G.vis[team].now[vcell(e.x, e.z)] === 1;
+  G.seesAt = (team, x, z) => cfg.fog === false || G.vis[team].now[vcell(x, z)] === 1;
+  G.seenAt = (team, x, z) => cfg.fog === false || G.vis[team].seen[vcell(x, z)] === 1;
+
+  /* ---------- pathfinding ---------- */
+  const PG = new Float32Array(N * N), PF = new Int32Array(N * N), PS = new Uint32Array(N * N), heap = new Heap(); let pstamp = 0;
+  const pen = new Uint8Array(N * N);
+  for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) { const i = z * N + x; if (M.blk[i]) continue; for (let k = 0; k < 9; k++) { const b = M.blk[i + (k % 3 - 1) + ((k / 3 | 0) - 1) * N]; if (b === 1 || b === 2) { pen[i] = 1; break; } } }
+  const free = (i, inf) => blk[i] === 0 || (inf && blk[i] === 3);
+  const cellAt = (x, z) => M.cellOf(x, z);
+  function nearFree(cx, cz, inf, max = 14) {
+    if (free(cz * N + cx, inf)) return cz * N + cx;
+    for (let r = 1; r <= max; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      const x = cx + dx, z = cz + dz; if (x < 1 || z < 1 || x >= N - 1 || z >= N - 1) continue;
+      if (free(z * N + x, inf)) return z * N + x;
+    }
+    return -1;
+  }
+  function los(x0, z0, x1, z1, inf) {
+    const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz); if (L < .01) return true;
+    const n = Math.ceil(L / .9), ox = -dz / L * .8, oz = dx / L * .8;
+    for (let i = 1; i <= n; i++) {
+      const x = x0 + dx * i / n, z = z0 + dz * i / n;
+      if (!free(cellAt(x, z), inf) || !free(cellAt(x + ox, z + oz), inf) || !free(cellAt(x - ox, z - oz), inf)) return false;
+    }
+    return true;
+  }
+  G.los = los;
+  function findPath(sx, sz, tx, tz, goalR, inf) {
+    const s = nearFree(M.cellC(sx), M.cellC(sz), inf, 8); if (s < 0) return null;
+    const gx = M.cellC(tx), gz = M.cellC(tz); let goal = gz * N + gx;
+    if (!goalR && !free(goal, inf)) { goal = nearFree(gx, gz, inf); if (goal < 0) return null; }
+    const tgx = goal % N, tgz = goal / N | 0, st = ++pstamp;
+    heap.clear(); PG[s] = 0; PF[s] = -1; PS[s] = st; heap.push(0, s);
+    let best = s, bestH = 1e9, found = -1, exp = 0;
+    while (heap.size) {
+      const c = heap.pop(), cx = c % N, cz = c / N | 0, ddx = Math.abs(cx - tgx), ddz = Math.abs(cz - tgz);
+      if (goalR ? Math.max(ddx, ddz) <= goalR : c === goal) { found = c; break; }
+      const h = ddx + ddz; if (h < bestH) { bestH = h; best = c; }
+      if (++exp > 26000) break;
+      const g = PG[c];
+      for (let k = 0; k < 8; k++) {
+        const dx = k < 4 ? (k === 0 ? 1 : k === 1 ? -1 : 0) : (k & 1 ? 1 : -1), dz = k < 4 ? (k === 2 ? 1 : k === 3 ? -1 : 0) : (k & 2 ? 1 : -1);
+        const nx = cx + dx, nz = cz + dz; if (nx < 1 || nz < 1 || nx >= N - 1 || nz >= N - 1) continue;
+        const n = nz * N + nx; if (!free(n, inf)) continue;
+        if (k >= 4 && (!free(cz * N + nx, inf) || !free(nz * N + cx, inf))) continue;
+        const ng = g + (k < 4 ? 1 : 1.414) + pen[n] * .7;
+        if (PS[n] === st && PG[n] <= ng) continue;
+        PS[n] = st; PG[n] = ng; PF[n] = c;
+        const hx = Math.abs(nx - tgx), hz = Math.abs(nz - tgz);
+        heap.push(ng + (Math.max(hx, hz) + .414 * Math.min(hx, hz)) * 1.2, n);
+      }
+    }
+    let c = found >= 0 ? found : best; const cells = [];
+    while (c >= 0) { cells.push(c); c = PF[c]; }
+    cells.reverse();
+    const pts = [];
+    for (let i = 1; i < cells.length; i++) pts.push(M.cwx(cells[i] % N), M.cwx(cells[i] / N | 0));
+    if (found >= 0 && !goalR && free(cellAt(tx, tz), inf)) { if (pts.length >= 2) pts.length -= 2; pts.push(tx, tz); }
+    return smooth(sx, sz, pts, inf);
+  }
+  function smooth(sx, sz, pts, inf) {
+    const out = []; let ax = sx, az = sz, i = 0; const n = pts.length / 2;
+    while (i < n) {
+      let j = Math.min(n - 1, i + 28);
+      while (j > i && !los(ax, az, pts[j * 2], pts[j * 2 + 1], inf)) j -= j - i > 6 ? 3 : 1;
+      out.push(pts[j * 2], pts[j * 2 + 1]); ax = pts[j * 2]; az = pts[j * 2 + 1]; i = j + 1;
+    }
+    return out;
+  }
+  function reqPath(e, x, z, goalR = 0, grp = null) {
+    const inf = e.def.armor === 'inf';
+    e.dx = x; e.dz = z; e.stuck = 0;
+    if (!goalR && free(cellAt(x, z), inf) && los(e.x, e.z, x, z, inf)) { e.path = [x, z]; e.pi = 0; e.pr = null; return; }
+    if (!e.pr) G.pathQ.push(e);
+    e.pr = { x, z, goalR, grp };
+  }
+  function runPaths() {
+    let budget = 4, i = 0;
+    for (; i < G.pathQ.length && budget > 0; i++) {
+      const e = G.pathQ[i], r = e.pr; if (!e.alive || !r) continue;
+      const inf = e.def.armor === 'inf'; let pts = null;
+      if (r.grp) for (const g of r.grp) if (g.inf === inf && Math.hypot(g.sx - e.x, g.sz - e.z) < 14 && g.pts.length >= 2 && los(e.x, e.z, g.pts[0], g.pts[1], inf)) { pts = g.pts.slice(); break; }
+      if (pts) { if (pts.length >= 2 && free(cellAt(r.x, r.z), inf)) { pts[pts.length - 2] = r.x; pts[pts.length - 1] = r.z; } }
+      else {
+        budget--; pts = findPath(e.x, e.z, r.x, r.z, r.goalR, inf);
+        if (pts && r.grp) r.grp.push({ sx: e.x, sz: e.z, inf, pts });
+      }
+      e.pr = null; e.path = pts && pts.length ? pts : null; e.pi = 0;
+    }
+    G.pathQ.splice(0, i);
+  }
+
+  /* ---------- entities ---------- */
+  const fpOf = (def, x, z) => { const s = def.size, x0 = Math.round((x + HALF) / CS - s / 2), z0 = Math.round((z + HALF) / CS - s / 2); return [x0, z0, s]; };
+  G.snapB = (def, x, z) => { const s = def.size, f = v => (Math.round((v + HALF) / CS - s / 2) + s / 2) * CS - HALF; return [f(x), f(z)]; };
+  function markB(e, v) { const [x0, z0, s] = fpOf(e.def, e.x, e.z); for (let z = z0; z < z0 + s; z++) for (let x = x0; x < x0 + s; x++) blk[z * N + x] = v; }
+  G.canPlace = (def, x, z, team, margin = 0) => {
+    const [x0, z0, s] = fpOf(def, x, z); let mn = 1e9, mx = -1e9;
+    for (let cz = z0 - margin; cz < z0 + s + margin; cz++) for (let cx = x0 - margin; cx < x0 + s + margin; cx++) {
+      if (cx < 3 || cz < 3 || cx >= N - 3 || cz >= N - 3 || blk[cz * N + cx] !== 0) return false;
+      if (cx >= x0 && cx < x0 + s && cz >= z0 && cz < z0 + s) { const h = M.HT[cz * M.V + cx]; mn = Math.min(mn, h); mx = Math.max(mx, h, M.HT[(cz + 1) * M.V + cx + 1]); }
+    }
+    if (mx - mn > 1.8) return false;
+    if (team != null && !G.seenAt(team, x, z)) return false;
+    for (const p of G.piles) if (p.amt > 0 && Math.abs(p.x - x) < s + 4 && Math.abs(p.z - z) < s + 4) return false;
+    return true;
+  };
+
+  function add(def, p, x, z) {
+    const pl = G.players[p] || null, e = {
+      id: G.nid++, def, kind: def.kind, p, team: pl ? pl.team : -1, x, z, px: x, pz: z, rot: 0, prot: 0, trot: 0, ptrot: 0, h: 0, ph: 0, alive: true,
+      r: def.r, hp: 1, maxHp: 1, sight: def.sight * mod(pl, 'sight', def), tgt: 0, cd: 0, cd2: 0, vet: 0, xp: 0, kills: 0, hitT: -9, fireT: -9, born: G.t,
+    };
+    e.maxHp = e.hp = Math.round(def.hp * mod(pl, 'hp', def));
+    G.ents.push(e); G.byId.set(e.id, e); return e;
+  }
+  function addUnit(id, p, x, z, rot = 0) {
+    const def = U[id], pl = G.players[p], e = add(def, p, x, z);
+    e.rot = e.prot = e.trot = e.ptrot = rot; e.speed = def.speed * mod(pl, 'speed', def); e.v = 0; e.vx = 0; e.vz = 0;
+    e.rangeM = mod(pl, 'range', def); e.dmgM = mod(pl, 'dmg', def); e.tur = !!(TUR[def.mk] || (def.mk === 'car' && def.w) || (def.mk === 'truck' && def.w));
+    e.o = { t: 'idle', ax: x, az: z }; e.path = null; e.pi = 0; e.pr = null; e.stuck = 0; e.carry = 0;
+    const gm = pl && GENERALS[pl.gen].mods;
+    if (def.ammo) e.ammo = e.maxAmmo = def.ammo + ((gm.ammo && gm.ammo.jet) || 0);
+    if (gm && gm.vet) for (const t of def.tags) if (gm.vet[t]) promote(e, gm.vet[t]);
+    if (pl) pl.stats.built++;
+    return e;
+  }
+  function promote(e, to) { const o = RANKS[e.vet], n = RANKS[to]; e.vet = to; e.maxHp = Math.round(e.maxHp / o.hp * n.hp); e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .3); }
+  function addBld(id, p, x, z, done) {
+    const def = B[id], e = add(def, p, x, z);
+    e.done = !!done; e.bp = done ? 1 : 0; if (!done) e.hp = e.maxHp * .1;
+    e.q = []; e.rally = null; e.off = 0; e.inc = 2; e.gh = 0;
+    const [x0, z0, s] = fpOf(def, x, z); let hs = 0;
+    for (let cz = z0; cz <= z0 + s; cz += s) for (let cx = x0; cx <= x0 + s; cx += s) hs = Math.max(hs, M.HT[cz * M.V + cx]);
+    e.gh = hs; markB(e, 5);
+    return e;
+  }
+  G.addUnit = addUnit; G.addBld = addBld;
+
+  function kill(e, src) {
+    if (!e.alive) return;
+    e.alive = false; G.byId.delete(e.id);
+    const pl = G.players[e.p];
+    if (e.kind === 'bld') { markB(e, 0); if (pl) pl.stats.bldLost++; for (const it of e.q) pl.credits += it.cost; }
+    else if (pl) pl.stats.lost++;
+    if (src && src.alive && src.team !== e.team) {
+      const sp = G.players[src.p]; if (sp) { if (e.kind === 'bld') sp.stats.razed++; else sp.stats.kills++; }
+      if (src.kind === 'unit') { src.kills++; src.xp += Math.max(.25, e.def.cost / Math.max(300, src.def.cost)); while (src.vet < 3 && src.xp >= RANKS[src.vet + 1].xp) { promote(src, src.vet + 1); G.fx.promote(src); } }
+    }
+    G.fx.die(e);
+    if (pl && e.kind === 'bld') G.ev.push({ k: 'lost', p: e.p, x: e.x, z: e.z, name: e.def.name });
+  }
+  G.kill = kill;
+  function hurt(t, dmg, w, src, k = 1) {
+    if (!t.alive || t.def.neutral) return;
+    let m = DMG[w.type][t.def.armor] * k;
+    if (w.vsInf && t.def.armor === 'inf') m *= w.vsInf;
+    if (w.bldBonus && t.kind === 'bld') m *= w.bldBonus;
+    if (m <= 0) return;
+    t.hp -= dmg * m; t.hitT = G.t;
+    const pl = G.players[t.p];
+    if (pl) {
+      if (src && src.alive) { pl.alert = { x: t.x, z: t.z, t: G.t, bld: t.kind === 'bld', sx: src.x, sz: src.z }; if (src.id && t.kind === 'unit' && !t.tgt && t.o.t === 'idle') t.tgt = src.id; }
+      if (G.t - pl.warnT > 12 && (t.kind === 'bld' || t.def.role)) { pl.warnT = G.t; G.ev.push({ k: 'attacked', p: t.p, x: t.x, z: t.z }); }
+    }
+    if (t.hp <= 0) kill(t, src);
+  }
+  function blast(x, z, r, dmg, w, team, src, y) {
+    near(x, z, r + 6, t => {
+      if (!t.alive || t.team === team || t.def.neutral) return;
+      if (isAir(t) && (y == null || Math.abs(gy(t.x, t.z) + t.h - y) > r)) return;
+      const dd = Math.hypot(t.x - x, t.z - z) - t.r * .6; if (dd > r) return;
+      hurt(t, dmg, w, src, 1 - .6 * Math.max(0, dd) / r);
+    });
+  }
+  G.blast = blast;
+
+  /* ---------- weapons ---------- */
+  const PSPD = { shell: 120, missile: 46, rocket: 44, arc: 32, scud: 30 };
+  function shoot(o) { const p = { id: G.nid++, t: 0, ...o }; p.px = p.x; p.py = p.y; p.pz = p.z; G.projs.push(p); G.fx.proj(p); return p; }
+  G.shoot = shoot;
+  function muzzleOf(e) {
+    const a = e.tur || e.kind === 'bld' ? e.trot : e.rot, L = e.kind === 'bld' ? 2 : e.r * .9;
+    return [e.x + Math.sin(a) * L, (e.kind === 'bld' ? e.gh : gy(e.x, e.z)) + e.h + (e.kind === 'bld' ? 2 : e.def.fly ? -.2 : e.def.armor === 'inf' ? 1.3 : 1.7), e.z + Math.cos(a) * L];
+  }
+  function fire(e, wi, T) {
+    const d = e.def, w = wi ? d.w2 : d.w, ck = wi ? 'cd2' : 'cd';
+    if (w.burst) { if (!e.bl) e.bl = w.burst; e.bl--; e[ck] = e.bl > 0 ? w.burstGap : w.reload; } else e[ck] = w.reload;
+    e.fireT = G.t; e.fireW = wi;
+    const dmg = w.dmg * (e.dmgM || 1) * RANKS[e.vet].dmg, [mx, my, mz] = muzzleOf(e);
+    G.fx.muzzle(e, wi, w);
+    if (w.proj === 'tracer') { G.fx.tracer(e, T, w, mx, my, mz); hurt(T, dmg, w, e); return; }
+    const air = isAir(T), ty = (T.kind === 'bld' ? T.gh + 1.5 : gy(T.x, T.z) + T.h + 1);
+    let k = w.proj; if (k === 'rocket' && (air || w.range < 26)) k = 'missile';
+    if (k === 'shell' || k === 'missile') shoot({ k, vis: w.proj, x: mx, y: my, z: mz, tgt: T.id, tx: T.x, ty, tz: T.z, spd: PSPD[k] * (d.jet ? 1.5 : 1), dmg, w, src: e.id, p: e.p, team: e.team, air });
+    else {
+      const sp = w.spread || (k === 'scud' ? 0 : 1.6), a = rng() * TAU, rr = Math.sqrt(rng()) * sp, tx = T.x + Math.cos(a) * rr + (T.vx || 0) * .6, tz = T.z + Math.sin(a) * rr + (T.vz || 0) * .6;
+      const L = Math.hypot(tx - mx, tz - mz), dur = Math.max(1, L / PSPD[k]);
+      shoot({ k, vis: k, x: mx, y: my, z: mz, sx: mx, sy: my, sz: mz, tx, ty: gy(tx, tz), tz, dur, arc: k === 'scud' ? Math.min(60, L * .7) : k === 'arc' ? L * .3 : L * .16, dmg, w, src: e.id, p: e.p, team: e.team });
+    }
+  }
+  function updProjs() {
+    const P = G.projs; let n = 0;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i]; p.px = p.x; p.py = p.y; p.pz = p.z; p.t += DT; let hit = false;
+      if (p.dur) {
+        const u = Math.min(1, p.t / p.dur);
+        p.x = p.sx + (p.tx - p.sx) * u; p.z = p.sz + (p.tz - p.sz) * u; p.y = p.sy + (p.ty - p.sy) * u + p.arc * 4 * u * (1 - u);
+        hit = u >= 1;
+      } else {
+        const T = p.tgt && G.byId.get(p.tgt);
+        if (T) { p.tx = T.x; p.tz = T.z; p.ty = T.kind === 'bld' ? T.gh + 1.5 : gy(T.x, T.z) + T.h + 1; }
+        const dx = p.tx - p.x, dy = p.ty - p.y, dz = p.tz - p.z, L = Math.hypot(dx, dy, dz), s = p.spd * DT;
+        if (L <= s + .5 || p.t > 8) { p.x = p.tx; p.y = p.ty; p.z = p.tz; hit = true; } else { p.x += dx / L * s; p.y += dy / L * s; p.z += dz / L * s; }
+      }
+      if (hit) {
+        const src = p.src > 0 ? G.byId.get(p.src) : p.src ? G.players[p.p].psrc : null, T = p.tgt && G.byId.get(p.tgt);
+        if (p.w.splash && !p.air) blast(p.x, p.z, p.w.splash, p.dmg, p.w, p.team, src);
+        else if (T && T.alive) hurt(T, p.dmg, p.w, src);
+        G.fx.impact(p, !!(T && T.alive));
+        if (p.onHit) p.onHit(p);
+      } else P[n++] = p;
+    }
+    P.length = n;
+  }
+
+  /* ---------- movement ---------- */
+  function halt(e) { e.path = null; e.pr = null; e.gx = null; }
+  function setIdle(e) { halt(e); e.o = { t: 'idle', ax: e.x, az: e.z }; }
+  function goto(e, x, z, goalR, grp) { if (e.def.fly) { e.gx = x; e.gz = z; } else reqPath(e, x, z, goalR, grp); }
+  const moving = e => (e.def.fly ? e.gx != null : !!(e.path || e.pr));
+  function stepGround(e) {
+    const d = e.def, inf = d.armor === 'inf';
+    if (!e.path) { e.v = Math.max(0, e.v - e.speed * 4 * DT); return !e.pr; }
+    const tx = e.path[e.pi], tz = e.path[e.pi + 1], dx = tx - e.x, dz = tz - e.z, L = Math.hypot(dx, dz), last = e.pi + 2 >= e.path.length;
+    if (L < (last ? .9 : 1.8)) { e.pi += 2; if (e.pi >= e.path.length) { e.path = null; return true; } return false; }
+    const want = Math.atan2(dx, dz), df = Math.abs(angDiff(want, e.rot));
+    e.rot = turnTo(e.rot, want, d.turn * DT);
+    let sp = e.speed * (inf ? 1 : df > 1 ? 0 : df > .5 ? .45 : 1);
+    if (!inf && M.fieldAt(M.fRoad, e.x, e.z) < .5) sp *= 1.15;
+    if (last) sp = Math.min(sp, Math.max(2.5, L * 3));
+    e.v += clamp(sp - e.v, -e.speed * 4 * DT, e.speed * 2 * DT);
+    const mx = Math.sin(e.rot) * e.v * DT, mz = Math.cos(e.rot) * e.v * DT, here = free(cellAt(e.x, e.z), inf);
+    let nx = e.x + mx, nz = e.z + mz;
+    if (here && !free(cellAt(nx, nz), inf)) { if (free(cellAt(nx, e.z), inf)) nz = e.z; else if (free(cellAt(e.x, nz), inf)) nx = e.x; else { nx = e.x; nz = e.z; } }
+    const mv = Math.hypot(nx - e.x, nz - e.z); e.x = nx; e.z = nz;
+    if (mv < e.speed * DT * .25 && df < 1) {
+      if (++e.stuck > 40) {
+        e.stuck = 0;
+        if (Math.hypot(e.dx - e.x, e.dz - e.z) < 5 + e.r * 2) { e.path = null; return true; }
+        e.rep = (e.rep || 0) + 1; if (e.rep > 4) { e.rep = 0; e.path = null; return true; }
+        const pr = e.path, gx = pr[pr.length - 2], gz = pr[pr.length - 1]; e.path = null; if (!e.pr) G.pathQ.push(e); e.pr = { x: gx, z: gz, goalR: 0, grp: null };
+      }
+    } else if (e.stuck > 0) e.stuck--;
+    return false;
+  }
+  function stepHeli(e, face) {
+    const d = e.def; let wx = 0, wz = 0, arrived = true;
+    if (e.gx != null) {
+      const dx = e.gx - e.x, dz = e.gz - e.z, L = Math.hypot(dx, dz);
+      if (L < 1.2) e.gx = null; else { const s = Math.min(e.speed, L * 1.6 + 1.5); wx = dx / L * s; wz = dz / L * s; arrived = false; }
+    }
+    const acc = e.speed * 1.6 * DT; e.vx += clamp(wx - e.vx, -acc, acc); e.vz += clamp(wz - e.vz, -acc, acc);
+    e.x = clamp(e.x + e.vx * DT, -HALF + 4, HALF - 4); e.z = clamp(e.z + e.vz * DT, -HALF + 4, HALF - 4);
+    e.v = Math.hypot(e.vx, e.vz);
+    const want = face != null ? face : e.v > 1.5 ? Math.atan2(e.vx, e.vz) : e.rot; e.rot = turnTo(e.rot, want, d.turn * DT);
+    e.h += clamp(d.alt - e.h, -6 * DT, 5 * DT);
+    return arrived;
+  }
+  function stepFw(e, wx, wz, speedK = 1) {
+    const d = e.def, want = Math.atan2(wx - e.x, wz - e.z);
+    e.rot = turnTo(e.rot, want, d.turn * DT); e.v += clamp(e.speed * speedK - e.v, -e.speed * DT, e.speed * .8 * DT);
+    e.vx = Math.sin(e.rot) * e.v; e.vz = Math.cos(e.rot) * e.v; e.x += e.vx * DT; e.z += e.vz * DT;
+    e.bank = angDiff(want, e.rot);
+  }
+  function loiter(e, cx, cz, R) {
+    const dx = e.x - cx, dz = e.z - cz, L = Math.hypot(dx, dz) || 1, a = Math.atan2(dz, dx) + (L > R * 1.6 ? 0 : .9 * (R / Math.max(L, R * .6)));
+    stepFw(e, L > R * 1.6 ? cx : cx + Math.cos(a) * R, L > R * 1.6 ? cz : cz + Math.sin(a) * R, .75);
+  }
+  function separate() {
+    for (const e of G.ents) {
+      if (e.kind !== 'unit' || e.def.fw || (e.def.jet && e.st === 'park')) continue;
+      const air = e.def.fly, inf = e.def.armor === 'inf'; let px = 0, pz = 0;
+      near(e.x, e.z, e.r + 2.4, o => {
+        if (o === e || o.kind !== 'unit' || !!o.def.fly !== !!air || o.def.fw) return;
+        const dx = e.x - o.x, dz = e.z - o.z, L = Math.hypot(dx, dz), min = (e.r + o.r) * (air ? 1.1 : inf ? .92 : 1.15);
+        if (L >= min) return;
+        const k = (min - L) / min * (moving(e) && !moving(o) ? .25 : .5);
+        if (L < .01) { px += ((e.id * 7) % 5 - 2) * .1; pz += ((e.id * 3) % 5 - 2) * .1; } else { px += dx / L * k; pz += dz / L * k; }
+      });
+      if (!px && !pz) continue;
+      const nx = e.x + clamp(px, -.35, .35), nz = e.z + clamp(pz, -.35, .35);
+      if (air || free(cellAt(nx, nz), inf) || !free(cellAt(e.x, e.z), inf)) { e.x = clamp(nx, -HALF + 4, HALF - 4); e.z = clamp(nz, -HALF + 4, HALF - 4); }
+    }
+  }
+
+  /* ---------- combat ---------- */
+  function pickW(e, T) { const d = e.def; return canW(d.w, T) ? 0 : canW(d.w2, T) ? 1 : -1; }
+  function acquire(e, range) {
+    let best = null, bs = 1e9; const d = e.def, minR = d.w && d.w.minRange || 0;
+    near(e.x, e.z, range + 6, t => {
+      if (!t.alive || t.team === e.team || t.p < 0 || !G.sees(e.team, t)) return;
+      const wi = canW(d.w, t) ? d.w : canW(d.w2, t) ? d.w2 : null; if (!wi) return;
+      const dd = Math.hypot(t.x - e.x, t.z - e.z) - t.r * .7; if (dd > range || dd < minR) return;
+      let s = (dd + 6) / (.2 + Math.min(1.2, DMG[wi.type][t.def.armor]));
+      if (t.kind === 'bld') s *= t.def.w ? 1.1 : 2.2; else if (!t.def.w) s *= 1.4;
+      if (t.id === e.tgt) s *= .7;
+      if (s < bs) { bs = s; best = t; }
+    });
+    return best;
+  }
+  function tryFire(e, T, aligned) {
+    const d = e.def, dd = d2(e, T) - T.r * .7; let any = false;
+    for (let wi = 0; wi < 2; wi++) {
+      const w = wi ? d.w2 : d.w; if (!canW(w, T)) continue;
+      if (dd > w.range * (e.rangeM || 1) || (w.minRange && dd < w.minRange)) continue;
+      any = true; if (aligned && e[wi ? 'cd2' : 'cd'] <= 0) fire(e, wi, T);
+    }
+    return any;
+  }
+  function aim(e, T) {
+    const a = Math.atan2(T.x - e.x, T.z - e.z);
+    if (e.tur) { e.trot = turnTo(e.trot, a, 3.6 * DT); return Math.abs(angDiff(a, e.trot)) < .1; }
+    if (!e.def.fly) e.rot = turnTo(e.rot, a, Math.max(4, e.def.turn) * DT);
+    return Math.abs(angDiff(a, e.rot)) < .22;
+  }
+  function engage(e, T, chase) {
+    const d = e.def, wi = pickW(e, T); if (wi < 0) { e.tgt = 0; return false; }
+    const w = wi ? d.w2 : d.w, range = w.range * e.rangeM, dd = d2(e, T) - T.r * .7, fly = d.fly;
+    if (w.type === 'kamikaze') {
+      goto(e, T.x, T.z); if (fly) stepHeli(e); else stepGround(e);
+      if (dd < w.range) { G.fx.boom(e.x, gy(e.x, e.z) + e.h, e.z, w.splash, 'he'); blast(e.x, e.z, w.splash, w.dmg * e.dmgM, w, e.team, e, isAir(T) ? gy(T.x, T.z) + T.h : null); kill(e, null); }
+      return true;
+    }
+    if (dd > range * .96) {
+      if (!chase) { if (fly) stepHeli(e); return false; }
+      if (fly) { e.gx = T.x; e.gz = T.z; stepHeli(e); }
+      else {
+        if ((G.tick + e.id) % 20 === 0 || !moving(e)) { if (!e.cgx || Math.hypot(e.cgx - T.x, e.cgz - T.z) > 3 || !moving(e)) { e.cgx = T.x; e.cgz = T.z; reqPath(e, T.x, T.z, T.kind === 'bld' ? Math.ceil(T.def.size / 2) + 1 : 0); } }
+        stepGround(e);
+      }
+      if (e.tur) { aim(e, T); }
+      return true;
+    }
+    if (w.minRange && dd < w.minRange) { if (fly) stepHeli(e); else stepGround(e); return false; }
+    if (fly) { e.gx = null; stepHeli(e, Math.atan2(T.x - e.x, T.z - e.z)); } else { halt(e); e.v = Math.max(0, e.v - e.speed * 4 * DT); }
+    tryFire(e, T, aim(e, T));
+    return true;
+  }
+  function target(e) {
+    let T = e.tgt ? G.byId.get(e.tgt) : null;
+    if (T && (!T.alive || T.team === e.team || !G.sees(e.team, T))) { T = null; e.tgt = 0; }
+    return T;
+  }
+  function updCombat(e) {
+    const d = e.def, o = e.o, fly = d.fly, step = () => (fly ? stepHeli(e) : stepGround(e));
+    if (!d.w) { if (step() && o.t !== 'idle') setIdle(e); return; }
+    let T = target(e);
+    const R = d.w.range * e.rangeM, scan = (G.tick + e.id) % 9 === 0;
+    switch (o.t) {
+      case 'attack': {
+        const F = G.byId.get(o.tgt);
+        if (!F || !F.alive || F.team === e.team) { e.tgt = 0; setIdle(e); break; }
+        e.tgt = F.id; if (!engage(e, F, true)) { /* cannot hit */ if (pickW(e, F) < 0) setIdle(e); }
+        break;
+      }
+      case 'move': {
+        if (e.tur) { if (scan && !T) { T = acquire(e, R); if (T) e.tgt = T.id; } if (T) tryFire(e, T, aim(e, T)); else e.trot = turnTo(e.trot, e.rot, 2.4 * DT); }
+        if (step()) setIdle(e);
+        break;
+      }
+      case 'amove': {
+        if (!T && scan) { T = acquire(e, Math.max(R, Math.min(e.sight, R + 8))); if (T) e.tgt = T.id; }
+        if (T) { engage(e, T, true); e.ch = 1; }
+        else { if (e.ch || !moving(e)) { e.ch = 0; if (Math.hypot(o.x - e.x, o.z - e.z) > 3) goto(e, o.x, o.z); else { setIdle(e); break; } } if (step()) setIdle(e); if (e.tur) e.trot = turnTo(e.trot, e.rot, 2.4 * DT); }
+        break;
+      }
+      default: {
+        const arty = d.w.minRange > 0;
+        if (!T && scan) { T = acquire(e, arty ? R : Math.max(R, e.sight * .85)); if (T) e.tgt = T.id; }
+        if (T) {
+          const away = Math.hypot(e.x - o.ax, e.z - o.az);
+          if (away > 18 && d2(e, T) - T.r > R) { e.tgt = 0; e.ch = 1; } else { engage(e, T, !arty && away < 18); e.ch = 1; break; }
+        }
+        if (e.ch) { e.ch = 0; if (Math.hypot(e.x - o.ax, e.z - o.az) > 4) goto(e, o.ax, o.az); else halt(e); }
+        step(); if (e.tur) e.trot = turnTo(e.trot, e.rot, 2.4 * DT);
+      }
+    }
+  }
+
+  /* ---------- fixed wing ---------- */
+  function freeSlot(pl, pref) {
+    const afs = G.ents.filter(b => b.alive && b.kind === 'bld' && b.p === pl.i && b.def.role === 'airfield' && b.done);
+    if (pref && afs.includes(pref)) { afs.splice(afs.indexOf(pref), 1); afs.unshift(pref); }
+    for (const b of afs) { const used = new Set(); for (const u of G.ents) if (u.alive && u.home === b.id) used.add(u.slot); for (const it of b.q) if (U[it.id].jet) used.add(it.slot); for (let i = 0; i < 4; i++) if (!used.has(i)) return [b, i]; }
+    return null;
+  }
+  function updJet(e) {
+    const d = e.def, o = e.o, pl = G.players[e.p];
+    let home = e.home ? G.byId.get(e.home) : null;
+    if (e.st === 'park') {
+      if (!home || !home.alive) { e.st = 'air'; e.h = 2; e.home = 0; return; }
+      const s = SLOT(home, e.slot); e.x = s.x; e.z = s.z; e.rot = s.rot; e.h = 0; e.v = 0; e.vx = e.vz = 0;
+      if (e.ammo < e.maxAmmo && (e.rearm = (e.rearm || 0) + DT) > 2.2) { e.rearm = 0; e.ammo++; }
+      if (e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .04 * DT);
+      if (o.t !== 'idle' && o.t !== 'rtb' && e.ammo > 0) { e.st = 'air'; e.v = e.speed * .35; G.fx.takeoff(e); } else if (o.t !== 'idle' && e.ammo > 0) e.o = { t: 'idle' };
+      else if (e.ammo === e.maxAmmo && (G.tick + e.id) % 30 === 0 && pl.scramble !== false) {
+        let T = null, bd = 70; near(home.x, home.z, 70, t => { if (t.alive && t.team !== e.team && t.p >= 0 && isAir(t) && G.sees(e.team, t)) { const dd = d2(t, home); if (dd < bd) { bd = dd; T = t; } } });
+        if (T) e.o = { t: 'attack', tgt: T.id, auto: 1 };
+      }
+      return;
+    }
+    e.h += clamp(d.alt - e.h, -8 * DT, 9 * DT);
+    if (o.t === 'rtb' || (e.ammo <= 0 && o.t !== 'rtb')) {
+      if (o.t !== 'rtb') e.o = { t: 'rtb' };
+      if (!home || !home.alive) { const fs = freeSlot(pl, null); if (fs) { home = fs[0]; e.home = home.id; e.slot = fs[1]; } else { e.home = 0; const hq = pl.hq && pl.hq.alive ? pl.hq : pl; loiter(e, hq.x != null ? hq.x : pl.sx, hq.z != null ? hq.z : pl.sz, 22); if ((e.orb = (e.orb || 0) + DT) > 40) kill(e, null); return; } }
+      const s = SLOT(home, e.slot), dd = Math.hypot(s.x - e.x, s.z - e.z);
+      if (dd < 34) { e.h = Math.min(e.h, Math.max(0, (dd - 3) / 31) * d.alt + .01); stepFw(e, s.x, s.z, clamp(dd / 34, .28, 1)); if (dd < 3.5) { e.st = 'park'; e.o = { t: 'idle' }; e.tgt = 0; G.fx.landed(e); } }
+      else stepFw(e, s.x, s.z);
+      return;
+    }
+    let T = null;
+    if (o.t === 'attack') { T = G.byId.get(o.tgt); if (!T || !T.alive || pickW(e, T) < 0) { T = acquire(e, 34); if (T) o.tgt = T.id; else { e.o = { t: 'rtb' }; return; } } }
+    else {
+      T = target(e); if (!T && (G.tick + e.id) % 9 === 0) { T = acquire(e, 34); if (T) e.tgt = T.id; }
+      if (o.t === 'idle') { e.o = { t: 'rtb' }; return; }
+    }
+    if (T) {
+      const dd = d2(e, T), a = Math.atan2(T.x - e.x, T.z - e.z), off = Math.abs(angDiff(a, e.rot));
+      if (e.egress > G.t) stepFw(e, e.x + Math.sin(e.rot) * 20, e.z + Math.cos(e.rot) * 20);
+      else { stepFw(e, T.x, T.z); if (dd < 9) e.egress = G.t + 2.4; }
+      if (dd < d.w.range * e.rangeM && off < .45 && e.cd <= 0 && e.ammo > 0) { fire(e, 0, T); e.ammo--; }
+    } else if (o.x != null) {
+      const dd = Math.hypot(o.x - e.x, o.z - e.z);
+      if (dd < 16 || o.arr) { o.arr = (o.arr || 0) + DT; loiter(e, o.x, o.z, 14); if (o.arr > (o.t === 'amove' ? 10 : 25)) e.o = { t: 'rtb' }; } else stepFw(e, o.x, o.z);
+    } else e.o = { t: 'rtb' };
+  }
+  function updFw(e) {
+    const d = e.def, o = e.o, kam = d.w.type === 'kamikaze';
+    e.h += clamp(d.alt - e.h, -6 * DT, 5 * DT);
+    let T = o.t === 'attack' ? G.byId.get(o.tgt) : target(e);
+    if (o.t === 'attack' && (!T || !T.alive)) { T = null; e.o = { t: 'idle', ax: e.x, az: e.z }; }
+    if (!T && o.t !== 'move' && (G.tick + e.id) % 9 === 0) { T = acquire(e, kam ? 30 : e.sight * .8); if (T) e.tgt = T.id; }
+    if (T) {
+      const dd = d2(e, T) - T.r * .7;
+      if (kam) {
+        stepFw(e, T.x, T.z); if (dd < 14) e.h = Math.max(1.5, e.h - 12 * DT);
+        if (dd < d.w.range) { G.fx.boom(e.x, gy(e.x, e.z) + e.h, e.z, d.w.splash, 'big'); blast(e.x, e.z, d.w.splash, d.w.dmg * e.dmgM, d.w, e.team, e); kill(e, null); }
+        return;
+      }
+      const R = d.w.range * e.rangeM; loiter(e, T.x, T.z, R * .62);
+      if (dd < R && e.cd <= 0) fire(e, 0, T);
+      return;
+    }
+    if (o.t === 'move' || o.t === 'amove') { if (Math.hypot(o.x - e.x, o.z - e.z) < 14) e.o = { t: 'idle', ax: o.x, az: o.z }; else stepFw(e, o.x, o.z); }
+    else loiter(e, o.ax, o.az, 12);
+  }
+
+  /* ---------- economy units ---------- */
+  function dropFor(e) { let b = null, bd = 1e9; const pl = G.players[e.p]; for (const x of pl.blds) if (x.done && (x.def.role === 'depot' || x.def.role === 'hq')) { const dd = d2(e, x) + (x.def.role === 'hq' ? 6 : 0); if (dd < bd) { bd = dd; b = x; } } return b; }
+  function pileFor(e, drop) { let b = null, bd = 1e9; for (const p of G.piles) if (p.amt > 0) { const dd = Math.hypot(p.x - e.x, p.z - e.z) * .4 + (drop ? Math.hypot(p.x - drop.x, p.z - drop.z) : 0); if (dd < bd) { bd = dd; b = p; } } return b; }
+  function updHauler(e) {
+    const d = e.def, o = e.o, fly = d.fly, step = () => (fly ? stepHeli(e) : stepGround(e)), pl = G.players[e.p];
+    if (o.t !== 'haul') { if (step() && o.t === 'move') setIdle(e); return; }
+    const cap = d.cap;
+    if (o.st === 0) {
+      let p = G.piles[o.pile]; if (!p || p.amt <= 0) { p = pileFor(e, dropFor(e)); if (!p) { if (e.carry > 0) { o.st = 2; o.go = 0; } else setIdle(e); return; } o.pile = p.i; o.go = 0; }
+      const dd = Math.hypot(p.x - e.x, p.z - e.z);
+      if (dd < (fly ? 7 : 5.2)) { halt(e); o.st = 1; o.w = 4; }
+      else { if (!o.go || (!moving(e) && (G.tick + e.id) % 30 === 0)) { o.go = 1; const a = Math.atan2(e.z - p.z, e.x - p.x); goto(e, fly ? p.x : p.x + Math.cos(a) * 3.6, fly ? p.z : p.z + Math.sin(a) * 3.6); } step(); }
+    } else if (o.st === 1) {
+      step(); if ((o.w -= DT) <= 0) { const p = G.piles[o.pile], take = Math.min(cap, p.amt); p.amt -= take; e.carry = take; if (p.amt <= 0) G.fx.pileOut(p); o.st = 2; o.go = 0; }
+    } else if (o.st === 2) {
+      const b = (o.drop && G.byId.get(o.drop)) || dropFor(e); if (!b || !b.alive) { o.drop = 0; step(); return; }
+      o.drop = b.id; const dd = d2(e, b);
+      if (fly ? dd < b.r + 3 : atB(e, b)) { halt(e); o.st = 3; o.w = 2.5; }
+      else { if (!o.go || (!moving(e) && (G.tick + e.id) % 30 === 0)) { o.go = 1; if (fly) goto(e, b.x, b.z + 1); else reqPath(e, b.x, b.z, Math.ceil(b.def.size / 2) + 1); } step(); }
+    } else {
+      step(); if ((o.w -= DT) <= 0) { const amt = Math.round(e.carry * (pl.ai ? DIFF[pl.ai].inc : 1)); pl.credits += amt; pl.stats.earned += amt; G.fx.cash(e, amt); e.carry = 0; o.st = 0; o.go = 0; o.drop = 0; }
+    }
+  }
+  function updBuilder(e) {
+    const o = e.o;
+    if (o.t === 'build' || o.t === 'repair') {
+      const b = G.byId.get(o.tgt);
+      if (!b || !b.alive || (o.t === 'build' && b.done) || (o.t === 'repair' && b.hp >= b.maxHp)) { e.work = 0; setIdle(e); return; }
+      if (atB(e, b)) {
+        halt(e); e.v = 0; e.rot = turnTo(e.rot, Math.atan2(b.x - e.x, b.z - e.z), 4 * DT); e.work = 1;
+        if (o.t === 'build') { const pl = G.players[e.p], k = DT / timeOf(pl, b.def) * (pl.ai ? Math.max(1, DIFF[pl.ai].prod) : 1); b.bp += k; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .9 * k); if (b.bp >= 1) finish(b); }
+        else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .05 * DT);
+      } else { e.work = 0; if (!moving(e)) reqPath(e, b.x, b.z, Math.ceil(b.def.size / 2) + 1); stepGround(e); }
+      return;
+    }
+    e.work = 0;
+    if (stepGround(e) && o.t !== 'idle') setIdle(e);
+  }
+  function finish(b) {
+    b.bp = 1; b.done = true; const pl = G.players[b.p];
+    G.fx.built(b); G.ev.push({ k: 'built', p: b.p, name: b.def.name, x: b.x, z: b.z });
+    if (b.def.role === 'depot') spawnFrom(b, U[F[pl.f].hauler]);
+  }
+  function updCapture(e) {
+    const o = e.o, b = G.byId.get(o.tgt);
+    if (!b || !b.alive || b.team === e.team) { setIdle(e); return; }
+    if (atB(e, b)) {
+      halt(e); e.v = 0; o.w = (o.w || 0) + DT; b.capP = o.w / 5; b.capBy = e.p;
+      if (o.w >= 5) { b.p = e.p; b.team = e.team; b.capP = 0; G.fx.capture(b); G.ev.push({ k: 'captured', p: e.p, x: b.x, z: b.z }); setIdle(e); }
+    } else { if (!moving(e)) reqPath(e, b.x, b.z, 2); stepGround(e); }
+  }
+
+  /* ---------- buildings ---------- */
+  function exitPoint(b, def) {
+    if (def.fly) return [b.x, b.z];
+    const c = nearFree(M.cellC(b.x), M.cellC(b.z + b.r + 2.2), def.armor === 'inf', 10);
+    return c < 0 ? [b.x, b.z + b.r + 2] : [M.cwx(c % N), M.cwx(c / N | 0)];
+  }
+  function spawnFrom(b, def, slot) {
+    const [x, z] = exitPoint(b, def), e = addUnit(def.id, b.p, x, z, 0), pl = G.players[b.p];
+    if (def.jet) { e.home = b.id; e.slot = slot; e.st = 'park'; const s = SLOT(b, slot); e.x = e.px = s.x; e.z = e.pz = s.z; e.rot = e.prot = s.rot; e.o = { t: 'idle' }; }
+    else if (def.role === 'hauler') e.o = { t: 'haul', st: 0, pile: -1 };
+    else {
+      const r = b.rally || { x: b.x + (rng() - .5) * 6, z: b.z + b.r + 8 + rng() * 4 };
+      if (def.fw) e.o = { t: 'idle', ax: r.x, az: r.z }; else { e.o = { t: b.rally && def.w && pl.ai ? 'amove' : 'move', x: r.x, z: r.z }; goto(e, r.x, r.z); }
+    }
+    if (def.fly && !def.jet) e.h = 1;
+    G.fx.spawn(e); G.ev.push({ k: 'ready', p: b.p, name: def.name, id: e.id });
+    return e;
+  }
+  function updBld(e) {
+    const d = e.def, pl = G.players[e.p];
+    e.ptrot = e.trot;
+    if (e.cd > 0) e.cd -= DT;
+    if (!e.done) return;
+    if (d.role === 'derrick') { if (pl && (e.inc -= DT) <= 0) { e.inc = 2; pl.credits += 25; pl.stats.earned += 25; G.fx.cash(e, 25); } return; }
+    const dark = e.off > G.t;
+    if (d.w && !dark && !(pl.lowPower && F[d.f].usesPower)) {
+      let T = target(e);
+      if (T && d2(e, T) - T.r * .7 > d.w.range) { T = null; e.tgt = 0; }
+      if (!T && (G.tick + e.id) % 7 === 0) { T = acquire(e, d.w.range); if (T) e.tgt = T.id; }
+      if (T) { const a = Math.atan2(T.x - e.x, T.z - e.z); e.trot = turnTo(e.trot, a, 3.2 * DT); if (Math.abs(angDiff(a, e.trot)) < .12 && e.cd <= 0) fire(e, 0, T); }
+    }
+    if (e.q.length && !dark) {
+      const it = e.q[0]; it.t -= DT * (pl.lowPower ? .5 : 1) * (pl.ai ? DIFF[pl.ai].prod : 1);
+      if (it.t <= 0) { e.q.shift(); spawnFrom(e, U[it.id], it.slot); }
+    }
+  }
+
+  /* ---------- players ---------- */
+  cfg.players.forEach((c, i) => {
+    const s = M.starts[c.start != null ? c.start : i];
+    G.players.push({
+      i, f: c.f, gen: c.gen, team: c.team, color: c.color, ai: c.ai || null, name: c.name || 'Player ' + (i + 1), credits: cfg.credits || 8000, alive: true, sx: s.x, sz: s.z,
+      power: 0, use: 0, lowPower: false, has: {}, cnt: {}, units: [], blds: [], warnT: -99, alert: null, hq: null,
+      pw: GENERALS[c.gen].powers.map(id => ({ id, cd: POW[id].init, max: POW[id].cd * mod({ gen: c.gen }, 'cd', { tags: [] }, id) })),
+      stats: { built: 0, lost: 0, kills: 0, razed: 0, bldLost: 0, earned: 0, spent: 0 },
+    });
+    const pl = G.players[i]; pl.psrc = { p: i, team: c.team, alive: true, kind: 'pw', def: { cost: 2000 } };
+  });
+  for (const pl of G.players) {
+    const f = F[pl.f], [hx, hz] = G.snapB(B[pl.f + '_hq'], pl.sx, pl.sz);
+    pl.hq = addBld(pl.f + '_hq', pl.i, hx, hz, true); pl.hq.rally = null;
+    const a = Math.atan2(-pl.sz, -pl.sx);
+    addUnit(f.builder, pl.i, hx + Math.cos(a + .6) * 13, hz + Math.sin(a + .6) * 13, Math.atan2(-pl.sx, -pl.sz)); pl.stats.built = 0;
+  }
+  for (const d of M.derricks) { const [x, z] = G.snapB(B.derrick, d.x, d.z); const e = addBld('derrick', -1, x, z, true); e.sight = 20; }
+  for (const p of G.piles) { const c = M.cellOf(p.x, p.z); for (const o of [0, -1, -N, -N - 1]) if (blk[c + o] === 0) blk[c + o] = 6; }
+
+  function index() {
+    for (const l of hash) l.length = 0;
+    for (const pl of G.players) { pl.units.length = 0; pl.blds.length = 0; pl.has = {}; pl.cnt = {}; pl.power = 0; pl.use = 0; }
+    let n = 0;
+    for (const e of G.ents) {
+      if (!e.alive) continue; G.ents[n++] = e; hash[hi(e.z) * HN + hi(e.x)].push(e);
+      const pl = G.players[e.p]; if (!pl) continue;
+      if (e.kind === 'unit') { pl.units.push(e); pl.cnt[e.def.id] = (pl.cnt[e.def.id] || 0) + 1; }
+      else { pl.blds.push(e); if (e.done && e.def.role !== 'derrick') { pl.has[e.def.role] = (pl.has[e.def.role] || 0) + 1; const pw = e.def.power || 0; if (pw > 0) pl.power += pw; else pl.use -= pw; } }
+    }
+    G.ents.length = n;
+    for (const pl of G.players) { const low = F[pl.f].usesPower && pl.use > pl.power; if (low && !pl.lowPower && pl.alive) G.ev.push({ k: 'lowpower', p: pl.i }); pl.lowPower = low; }
+  }
+
+  /* ---------- commands ---------- */
+  const own = (pi, ids) => ids.map(id => G.byId.get(id)).filter(e => e && e.alive && e.p === pi && e.kind === 'unit');
+  function formation(us, x, z) {
+    const n = us.length; if (n === 1) return [[x, z]];
+    let mr = 0; for (const e of us) mr = Math.max(mr, e.r);
+    const sp = Math.max(2.2, mr * 3.3), cols = Math.ceil(Math.sqrt(n)), out = [];
+    let cx = 0, cz = 0; for (const e of us) { cx += e.x; cz += e.z; } cx /= n; cz /= n;
+    const a = Math.atan2(x - cx, z - cz), ca = Math.cos(a), sa = Math.sin(a), rows = Math.ceil(n / cols);
+    for (let i = 0; i < n; i++) { const lx = (i % cols - (cols - 1) / 2) * sp, lz = ((rows - 1) / 2 - Math.floor(i / cols)) * sp; out.push([x + lx * ca + lz * sa, z - lx * sa + lz * ca]); }
+    return out;
+  }
+  function orderMove(us, x, z, type) {
+    x = clamp(x, -HALF + 6, HALF - 6); z = clamp(z, -HALF + 6, HALF - 6);
+    const gnd = us.filter(e => !e.def.fly), air = us.filter(e => e.def.fly), grp = [];
+    const fg = formation(gnd, x, z), fa = formation(air, x, z);
+    gnd.forEach((e, i) => { let [tx, tz] = fg[i]; const inf = e.def.armor === 'inf'; if (!free(cellAt(tx, tz), inf)) { const c = nearFree(M.cellC(tx), M.cellC(tz), inf, 8); if (c >= 0) { tx = M.cwx(c % N); tz = M.cwx(c / N | 0); } } e.tgt = 0; e.ch = 0; e.work = 0; e.o = { t: type, x: tx, z: tz }; reqPath(e, tx, tz, 0, grp); });
+    air.forEach((e, i) => { const [tx, tz] = fa[i]; e.tgt = 0; e.ch = 0; e.egress = 0; if (e.def.jet && e.st === 'park' && e.ammo <= 0) return; e.o = { t: type, x: tx, z: tz }; if (!e.def.fw) { e.gx = tx; e.gz = tz; } });
+  }
+  G.cmd = (pi, c) => {
+    const pl = G.players[pi]; if (!pl || !pl.alive || G.over) return false;
+    switch (c.k) {
+      case 'move': orderMove(own(pi, c.ids), c.x, c.z, c.amove ? 'amove' : 'move'); return true;
+      case 'attack': { const T = G.byId.get(c.tgt); if (!T || T.team === pl.team) return false; for (const e of own(pi, c.ids)) if (e.def.w && pickW(e, T) >= 0) { if (e.def.jet && e.st === 'park' && e.ammo <= 0) continue; halt(e); e.tgt = T.id; e.egress = 0; e.o = { t: 'attack', tgt: T.id }; } return true; }
+      case 'stop': for (const e of own(pi, c.ids)) { e.tgt = 0; if (e.def.jet) { if (e.st !== 'park') e.o = { t: 'rtb' }; } else if (e.def.fw) e.o = { t: 'idle', ax: e.x, az: e.z }; else setIdle(e); } return true;
+      case 'rtb': for (const e of own(pi, c.ids)) if (e.def.jet && e.st !== 'park') e.o = { t: 'rtb' }; return true;
+      case 'haul': for (const e of own(pi, c.ids)) if (e.def.role === 'hauler') { halt(e); e.o = { t: 'haul', st: e.carry > 0 ? 2 : 0, pile: c.pile != null ? c.pile : -1 }; } return true;
+      case 'capture': { const b = G.byId.get(c.tgt); if (!b || b.def.role !== 'derrick' || b.team === pl.team) return false; for (const e of own(pi, c.ids)) if (e.def.capt) { halt(e); e.o = { t: 'capture', tgt: b.id }; } return true; }
+      case 'work': { const b = G.byId.get(c.tgt); if (!b || b.p !== pi || b.kind !== 'bld') return false; for (const e of own(pi, c.ids)) if (e.def.role === 'builder') { halt(e); e.o = { t: b.done ? 'repair' : 'build', tgt: b.id }; } return true; }
+      case 'build': {
+        const def = B[c.bid], us = own(pi, c.ids).filter(e => e.def.role === 'builder'); if (!def || def.f !== pl.f || !us.length || !F[pl.f].builds.includes(def.role)) return false;
+        if (def.req && !pl.has[def.req]) return false;
+        const cost = costOf(pl, def), [x, z] = G.snapB(def, c.x, c.z);
+        if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
+        if (!G.canPlace(def, x, z, cfg.fog === false ? null : pl.team)) return false;
+        pl.credits -= cost; pl.stats.spent += cost;
+        const b = addBld(def.id, pi, x, z, false); b.costPaid = cost;
+        us.sort((a, bb) => d2(a, b) - d2(bb, b)); const e = us[0]; halt(e); e.o = { t: 'build', tgt: b.id };
+        G.fx.placed(b); return b.id;
+      }
+      case 'train': {
+        const b = G.byId.get(c.b), def = U[c.u]; if (!b || b.p !== pi || !b.done || !def) return false;
+        const list = F[pl.f].trains[b.def.role]; if (!list || !list.includes(def.id) || b.q.length >= 9) return false;
+        if (def.req && !pl.has[def.req]) return false;
+        const cost = costOf(pl, def); if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
+        let slot; if (def.jet) { const fs = freeSlot(pl, b); if (!fs || fs[0] !== b) { G.ev.push({ k: 'noslot', p: pi }); return false; } slot = fs[1]; }
+        pl.credits -= cost; pl.stats.spent += cost; const t = timeOf(pl, def); b.q.push({ id: def.id, t, total: t, cost, slot }); return true;
+      }
+      case 'cancel': { const b = G.byId.get(c.b); if (!b || b.p !== pi || !b.q[c.i]) return false; pl.credits += b.q[c.i].cost; b.q.splice(c.i, 1); return true; }
+      case 'rally': { const b = G.byId.get(c.b); if (!b || b.p !== pi) return false; b.rally = { x: c.x, z: c.z }; return true; }
+      case 'sell': { const b = G.byId.get(c.b); if (!b || b.p !== pi || b.kind !== 'bld' || b.def.role === 'derrick') return false; const back = Math.round((b.costPaid || costOf(pl, b.def)) * .5 * b.hp / b.maxHp); pl.credits += back; G.fx.sold(b); b.sold = true; kill(b, null); return true; }
+      case 'power': return usePower(pl, c.id, c.x, c.z);
+    }
+    return false;
+  };
+
+  /* ---------- generals powers ---------- */
+  const after = (dt, fn) => G.later.push({ t: G.t + dt, fn });
+  const PW = (type, splash) => ({ type, splash });
+  function reinforce(pl, list, x, z, at) {
+    const hq = at || (pl.hq && pl.hq.alive ? pl.hq : { x: pl.sx, z: pl.sz, r: 6 }), us = [];
+    list.forEach((id, i) => { const def = U[id], a = i / list.length * TAU; let sx = hq.x + Math.cos(a) * (at ? 3.5 : hq.r + 5), sz = hq.z + Math.sin(a) * (at ? 3.5 : hq.r + 5); if (!def.fly) { const c = nearFree(M.cellC(sx), M.cellC(sz), def.armor === 'inf', 12); if (c >= 0) { sx = M.cwx(c % N); sz = M.cwx(c / N | 0); } } const e = addUnit(id, pl.i, sx, sz, Math.atan2(x - sx, z - sz)); if (def.fly) e.h = at ? def.alt : 1; us.push(e); G.fx.spawn(e); });
+    return us;
+  }
+  function usePower(pl, id, x, z) {
+    const s = pl.pw.find(q => q.id === id), P = POW[id]; if (!s || s.cd > 0) return false;
+    x = clamp(x, -HALF + 8, HALF - 8); z = clamp(z, -HALF + 8, HALF - 8);
+    const hq = pl.hq && pl.hq.alive ? pl.hq : { x: pl.sx, z: pl.sz }, team = pl.team, y = gy(x, z);
+    const bomb = (bx, bz, dmg, r, delay, vis = 'bomb') => after(delay, () => shoot({ k: 'arc', vis, x: bx, y: gy(bx, bz) + 30, z: bz, sx: bx, sy: gy(bx, bz) + 30, sz: bz, tx: bx, ty: gy(bx, bz), tz: bz, dur: 1.1, arc: 0, dmg, w: PW('bomb', r), src: -1, p: pl.i, team }));
+    const ang = Math.atan2(z - hq.z, x - hq.x), ca = Math.cos(ang), sa = Math.sin(ang);
+    switch (id) {
+      case 'recon': G.reveal.push({ team, x, z, r: P.r, until: G.t + 25 }); break;
+      case 'strike': for (let i = 0; i < 4; i++) bomb(x + ca * (i - 1.5) * 4 + (rng() - .5) * 3, z + sa * (i - 1.5) * 4 + (rng() - .5) * 3, 300, 7, 2.6 + i * .12); break;
+      case 'carpet': for (let i = 0; i < 14; i++) bomb(x + ca * (i - 6.5) * 4.6 + (rng() - .5) * 6, z + sa * (i - 6.5) * 4.6 + (rng() - .5) * 6, 260, 7, 3.2 + i * .13); break;
+      case 'airdrop': after(3.4, () => { const c = nearFree(M.cellC(x), M.cellC(z), false, 16); if (c < 0) return; const us = reinforce(pl, ['c_abrams', 'c_abrams', 'c_bradley'], x, z, { x: M.cwx(c % N), z: M.cwx(c / N | 0) }); for (const e of us) { e.drop = G.t + 3; e.h = 24; } }); break;
+      case 'dronestrike': after(1.2, () => { const ts = []; near(x, z, P.r, t => { if (t.alive && t.team !== team && t.p >= 0 && !isAir(t) && Math.hypot(t.x - x, t.z - z) < P.r) ts.push(t); }); ts.sort((a, b) => b.def.cost - a.def.cost); for (let i = 0; i < 3; i++) { const T = ts[i % Math.max(1, ts.length)], tx = T ? T.x : x + (rng() - .5) * 8, tz = T ? T.z : z + (rng() - .5) * 8; after(i * .5, () => shoot({ k: 'missile', vis: 'missile', x: tx - ca * 30, y: gy(tx, tz) + 34, z: tz - sa * 30, tgt: T && T.alive ? T.id : 0, tx, ty: gy(tx, tz) + 1, tz, spd: 60, dmg: 480, w: PW('missile', 4), src: -1, p: pl.i, team })); } }); break;
+      case 'repair': near(x, z, P.r, t => { if (t.alive && t.team === team && t.kind === 'unit' && Math.hypot(t.x - x, t.z - z) < P.r) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * .5); G.fx.heal(t); } }); break;
+      case 'barrage': for (let i = 0; i < 16; i++) { const a = rng() * TAU, r = Math.sqrt(rng()) * P.r; bomb(x + Math.cos(a) * r, z + Math.sin(a) * r, 260, 5.5, 2 + i * .38, 'shellfall'); } break;
+      case 'firestorm': after(3, () => { G.fx.boom(x, y, z, P.r, 'thermo'); near(x, z, P.r + 6, t => { if (!t.alive || t.team === team || t.def.neutral || isAir(t)) return; const dd = Math.hypot(t.x - x, t.z - z) - t.r * .6; if (dd < P.r) hurt(t, 800, PW('bomb'), pl.psrc, 1 - .65 * Math.max(0, dd) / P.r); }); for (let i = 1; i <= 8; i++) after(i * .5, () => blast(x, z, P.r * .8, 40, PW('rocket'), team, pl.psrc)); }); break;
+      case 'reserve': for (const e of reinforce(pl, ['m_t90', 'm_t90', 'm_t90', 'm_btr', 'm_btr'], x, z)) { e.o = { t: 'amove', x, z }; goto(e, x, z); } break;
+      case 'gunships': for (const e of reinforce(pl, ['m_hind', 'm_hind', 'm_hind'], x, z)) { e.o = { t: 'amove', x, z }; goto(e, x, z); } break;
+      case 'convoy': for (const e of reinforce(pl, ['a_technical', 'a_technical', 'a_technical', 'a_technical', 'a_technical', 'a_flak'], x, z)) { e.o = { t: 'amove', x, z }; goto(e, x, z); } break;
+      case 'swarm': for (const e of reinforce(pl, Array(8).fill('a_fpv'), x, z)) { e.o = { t: 'amove', x, z }; goto(e, x, z); } break;
+      case 'ambush': { const c = nearFree(M.cellC(x), M.cellC(z), true, 16); if (c < 0) return false; reinforce(pl, ['a_militia', 'a_militia', 'a_militia', 'a_militia', 'a_militia', 'a_militia', 'a_rpg', 'a_rpg', 'a_rpg'], x, z, { x: M.cwx(c % N), z: M.cwx(c / N | 0) }); break; }
+      case 'blackout': near(x, z, P.r + 8, t => { if (t.alive && t.kind === 'bld' && t.team !== team && t.p >= 0 && Math.hypot(t.x - x, t.z - z) < P.r + t.r) t.off = G.t + 25; }); break;
+      case 'scudstrike': for (let i = 0; i < 3; i++) { const a = rng() * TAU, r = i ? 3 + rng() * 5 : 0, tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r; after(i * .8, () => shoot({ k: 'scud', vis: 'scud', x: hq.x, y: gy(hq.x, hq.z) + 3, z: hq.z, sx: hq.x, sy: gy(hq.x, hq.z) + 3, sz: hq.z, tx, ty: gy(tx, tz), tz, dur: 5, arc: 60, dmg: 520, w: PW('arty', 9), src: -1, p: pl.i, team })); } break;
+      default: return false;
+    }
+    s.cd = s.max; G.fx.power(id, pl, x, z, hq); G.ev.push({ k: 'power', p: pl.i, id, x, z, team });
+    return true;
+  }
+
+  /* ---------- tick ---------- */
+  index(); updVision();
+  for (const pl of G.players) if (pl.ai) aiInit(G, pl);
+  G.step = () => {
+    if (G.over) return;
+    G.tick++; G.t += DT;
+    index();
+    if (G.tick % 8 === 0) updVision();
+    for (let i = 0; i < G.later.length; i++) if (G.later[i].t <= G.t) { const l = G.later[i]; G.later.splice(i--, 1); l.fn(); }
+    for (const pl of G.players) { for (const s of pl.pw) if (s.cd > 0) s.cd = Math.max(0, s.cd - DT); }
+    runPaths();
+    const E = G.ents, n = E.length;
+    for (let i = 0; i < n; i++) {
+      const e = E[i]; if (!e.alive) continue;
+      if (e.kind === 'bld') { updBld(e); continue; }
+      e.px = e.x; e.pz = e.z; e.prot = e.rot; e.ph = e.h; e.ptrot = e.trot;
+      if (e.cd > 0) e.cd -= DT; if (e.cd2 > 0) e.cd2 -= DT;
+      const d = e.def;
+      if (e.drop) { e.h = Math.max(0, e.h - 8 * DT); if (e.h <= 0) { e.drop = 0; G.fx.boom(e.x, gy(e.x, e.z), e.z, 2, 'dust'); } continue; }
+      if (d.jet) updJet(e); else if (d.fw) updFw(e); else if (d.role === 'hauler') updHauler(e); else if (d.role === 'builder') updBuilder(e); else if (e.o.t === 'capture') updCapture(e); else updCombat(e);
+    }
+    separate();
+    updProjs();
+    for (const pl of G.players) if (pl.ai && pl.alive && (G.tick + pl.i * 4) % 15 === 0) aiStep(G, pl);
+    if (G.tick % 30 === 0) {
+      for (const pl of G.players) if (pl.alive && !pl.blds.some(b => b.def.role !== 'derrick')) { pl.alive = false; G.ev.push({ k: 'defeat', p: pl.i }); for (const e of G.ents) if (e.p === pl.i) { if (e.def.role === 'derrick') { e.p = -1; e.team = -1; } else kill(e, null); } }
+      const alive = new Set(G.players.filter(p => p.alive).map(p => p.team));
+      if (alive.size <= 1) { G.over = true; G.winTeam = alive.size ? [...alive][0] : -1; G.ev.push({ k: 'over', team: G.winTeam }); }
+    }
+  };
+  return G;
+}
