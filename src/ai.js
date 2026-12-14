@@ -41,8 +41,8 @@ export function aiStep(G, pl) {
 
   const have = {}, sites = []; for (const b of pl.blds) { have[b.def.role] = (have[b.def.role] || 0) + 1; if (!b.done) sites.push(b); }
   const builders = [], haulers = [], army = [], jets = [];
-  const sup = [], home = [];
-  for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry) sup.push(e); else if (d.w) army.push(e); }
+  const sup = [], home = [], autos = [];
+  for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.auton) autos.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry) sup.push(e); else if (d.w) army.push(e); }
 
   /* construction */
   for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
@@ -92,7 +92,8 @@ export function aiStep(G, pl) {
     for (const id of list) {
       const def = U[id], w = f.armyW[id]; if (!w || !hasReq(pl, def.req)) continue;
       if ((def.sup || def.income) && (pl.cnt[id] || 0) >= (def.income ? 3 : 1 + (G.t > 480))) continue;
-      if (def.jet && jets.filter(j => j.home === b.id).length + b.q.length >= 4) continue;
+      if (def.bw && pl.bwUse + def.bw + pl.blds.reduce((n, x) => n + x.q.reduce((m, it) => m + (U[it.id].bw || 0), 0), 0) > pl.bwCap) continue;
+      if (def.jet && jets.filter(j => j.home === b.id).length + autos.filter(j => j.home === b.id).length + b.q.length >= 4) continue;
       let s = w * (def.tags.includes('aa') && enemyAir ? 2.2 : 1) / ((pl.cnt[id] || 0) + 1) * (.7 + rng() * .6);
       if (def.cost < 250 && !def.capt && (pl.cnt[id] || 0) >= 4) continue;
       if (s > ts) { ts = s; top = def; }
@@ -117,6 +118,14 @@ export function aiStep(G, pl) {
     if (pl.f === 'coalition' && pl.credits > 900) { const e = army.find(e => !e.kit && e.def.tags.includes('tank')) || army.find(e => !e.kit && e.def.paint && e.def.tags.includes('veh')); if (e) cmd({ k: 'kit', ids: [e.id], id: e.def.paint ? 'scout' : rng() < .7 ? 'aps' : 'fix' }); }
     const lead = army.filter(e => e.aiS === 'atk' && !e.def.fly), grp = lead.length >= 3 ? lead : army.filter(e => !e.def.fly);
     if (sup.length && grp.length) { let cx = 0, cz = 0; for (const e of grp) { cx += e.x; cz += e.z; } cx /= grp.length; cz /= grp.length; const ids = sup.filter(e => Math.hypot(e.x - cx, e.z - cz) > 9).map(e => e.id); if (ids.length) cmd({ k: 'move', ids, x: cx - Math.cos(fdir) * 5, z: cz - Math.sin(fdir) * 5 }); }
+    for (const e of autos) if (!e.ms || G.t > (e.msT || 0)) {
+      e.msT = G.t + 50 + rng() * 30; const dep = foe.blds.find(b => b.def.role === 'depot') || foe.hq, tx = dep && dep.alive ? dep.x : foe.sx, tz = dep && dep.alive ? dep.z : foe.sz, a = e.def.auton, doc = a.length > 1 && grp.length > 6 && rng() < .35 ? 'escort' : a[0];
+      if (doc === 'swarm') cmd({ k: 'mission', ids: [e.id], doc, x: foe.sx - Math.cos(fdir) * 34, z: foe.sz - Math.sin(fdir) * 34 });
+      else if (doc === 'escort' && a[0] !== 'escort' || (a[0] === 'escort' && rng() < .5)) cmd({ k: 'mission', ids: [e.id], doc: 'escort', x: A.gather.x, z: A.gather.z });
+      else cmd({ k: 'mission', ids: [e.id], doc: a.includes('raid') ? 'raid' : a[0], x: tx + (rng() - .5) * 14, z: tz + (rng() - .5) * 14 });
+    }
+    if (pl.f === 'coalition' && !pl.logi && pl.credits > 2600) cmd({ k: 'buy', id: 'logi' });
+    if (pl.f === 'ashfall' && pl.credits > 700 && idle.length && sites.length === 0) { const n = r => pl.blds.filter(b => b.def.role === r).length, r = n('decoy') < 2 ? 'decoy' : n('ied') < 5 ? 'ied' : null; if (r) { const dd = B['ashfall_' + r], k = r === 'ied' ? 16 + rng() * 18 : 4, sp = findSpot(G, pl, dd, A.gather.x + Math.cos(fdir + (rng() - .5) * 1.4) * k, A.gather.z + Math.sin(fdir + (rng() - .5) * 1.4) * k, 0, 12, 0); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: sp[0], z: sp[1] }); } }
     const stray = home.filter(e => Math.hypot(e.x - base.x, e.z - base.z) > 30 && e.o.t === 'idle').map(e => e.id); if (stray.length) cmd({ k: 'move', ids: stray, x: base.x - Math.cos(fdir) * 12, z: base.z - Math.sin(fdir) * 12 });
   }
 

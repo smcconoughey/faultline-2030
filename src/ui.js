@@ -1,4 +1,4 @@
-import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf, CHOICE, KIT, hasReq, reqText } from './data.js';
+import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf, CHOICE, KIT, DOCS, hasReq, reqText } from './data.js';
 import { MAPS, mapById, buildMap } from './maps.js';
 import { $, fmtTime, clamp } from './util.js';
 import { sfx, initAudio, setVolume, setListener } from './audio.js';
@@ -162,7 +162,7 @@ export function createUI(R, app) {
   const selEnts = () => { const out = []; for (const id of R.sel) { const e = G.byId.get(id); if (e) out.push(e); else R.sel.delete(id); } return out; };
   const mine = e => e.p === me && !spectate;
   function select(list, add) { if (!add) R.sel.clear(); for (const e of list) R.sel.add(e.id); panelSig = ''; }
-  function setMode(m) { mode = m; R.setGhost(m && m.t === 'place' ? m.def : null); if (!m || m.t !== 'power') R.setReticle(0); const md = $('#mode'); md.style.display = m ? 'block' : 'none'; if (m) md.textContent = m.t === 'place' ? 'Place ' + m.def.name + ' · right click to cancel' : m.t === 'power' ? POW[m.id].name + ' · choose a target' : 'Attack move · choose a destination'; panelSig = ''; }
+  function setMode(m) { mode = m; R.setGhost(m && m.t === 'place' ? m.def : null); if (!m || (m.t !== 'power' && m.t !== 'mission')) R.setReticle(0); const md = $('#mode'); md.style.display = m ? 'block' : 'none'; if (m) md.textContent = m.t === 'place' ? 'Place ' + m.def.name + ' · right click to cancel' : m.t === 'power' ? POW[m.id].name + ' · choose a target' : m.t === 'mission' ? DOCS[m.doc].name + ' zone · choose where' : 'Attack move · choose a destination'; panelSig = ''; }
   const lockText = s => (s.tier > pl.rank ? `Needs command rank ${s.tier}. Earn it by destroying enemy units and capturing derricks.` : `Requires ${F[pl.f].names.tech}`);
   function armPower(id) { if (spectate) return; const s = pl.pw.find(q => q.id === id); if (!s) return; if (pl.locked(s)) { sfx('deny'); msg(lockText(s), 'warn', 'pw'); return; } if (s.cd > 0) { sfx('deny'); msg(`${POW[id].name} is not ready.`, 'warn', 'pw'); return; } sfx('click'); setMode({ t: 'power', id }); }
   const cmd = c => {
@@ -207,6 +207,8 @@ export function createUI(R, app) {
       });
       if (one.done) for (const to of one.def.ups || []) { const d = B[pl.f + '_' + to]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), act: () => { const ok = cmd({ k: 'up', b: one.id, to }); sfx(ok ? 'click' : 'deny'); if (ok) { R.sel.clear(); panelSig = ''; } }, tip: () => ({ title: d.name, cls: 'Upgrade · ' + d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d) }) }); }
       const C = CHOICE[pl.f]; if (one.done && C && one.def.role === C.req) for (const o of C.opts) addBtn(c, { txt: 1, label: o.name.replace(' ', '<br>'), on: () => (pl.ch || (pl.f === 'meridian' ? 'safe' : null)) === o.id, off: () => pl.ch !== o.id && (pl.chT > G.t || (!C.swap && !!pl.ch)), act: () => sfx(cmd({ k: 'choose', id: o.id }) ? 'click' : 'deny'), tip: () => ({ title: o.name, cls: C.title + (C.swap ? ` · switch every ${C.swap}s` : ' · permanent, pick one'), desc: o.desc }) });
+      if (one.done && pl.f === 'meridian' && (one.def.role === 'factory' || one.def.role === 'airfield' || one.def.role === 'barracks')) addBtn(c, { txt: 1, label: 'Dark<br>Factory', on: () => !!one.dark, off: () => !pl.has.tech, act: () => sfx(cmd({ k: 'dark', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Dark Factory', cls: 'Autonomous production · ' + (pl.has.tech ? (one.dark ? 'on' : 'off') : reqText(pl.f, 'tech')), desc: 'This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots.' }) });
+      if (one.done && pl.f === 'coalition' && one.def.role === 'tech') addBtn(c, { txt: 1, label: pl.logi ? 'Logistics<br>AI' : 'Logistics<br>AI<br>$800', on: () => !!pl.logi, off: () => !pl.logi && pl.credits < 800, act: () => sfx(cmd({ k: 'buy', id: 'logi' }) ? 'click' : 'deny'), tip: () => ({ title: 'Logistics AI', cls: pl.logi ? 'Installed' : 'Base upgrade · $800', desc: 'Chinooks pull back to the nearest hub when shot at and return on their own, haulers and dozers patch themselves up out of combat, and idle dozers repair damaged buildings nearby.' }) });
       if (one.done && (one.def.gar || one.def.net)) addBtn(c, { txt: 1, label: 'Unload', act: () => sfx(cmd({ k: 'unload', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Unload', cls: one.def.net ? 'Tunnel network' : 'Garrison', desc: one.def.net ? 'Everything in the tunnel network comes out here. Right-click a tunnel with units selected to send them in.' : 'Send the garrison out. Right-click the pillbox with infantry selected to garrison it.' }) });
       if (one.def.role !== 'derrick') addBtn(c, { txt: 1, label: 'Sell', act: () => { cmd({ k: 'sell', b: one.id }); R.sel.clear(); panelSig = ''; }, tip: () => ({ title: 'Sell', cls: 'Structure', desc: 'Demolish this building and recover half its value.' }) });
     } else if (own.some(e => e.def.role === 'builder')) {
@@ -214,7 +216,8 @@ export function createUI(R, app) {
       f.builds.forEach((r, i) => { const d = B[pl.f + '_' + r]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : d.excl && pl.blds.some(b => b.def.role === d.excl) ? 'Not available with a ' + f.names[d.excl] : '' }), off: () => !hasReq(pl, d.req) || (d.excl && pl.blds.some(b => b.def.role === d.excl)) }); });
     } else {
       const ids = own.filter(e => e.kind === 'unit').map(e => e.id); if (!ids.length) return;
-      if (own.some(e => e.def.w)) addBtn(c, { txt: 1, label: 'Attack<br>move<br>(A)', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
+      { const docs = []; for (const e of own) for (const dc of e.def.auton || []) if (!docs.includes(dc)) docs.push(dc); for (const dc of docs) addBtn(c, { txt: 1, label: DOCS[dc].name + '<br>zone', on: () => (mode && mode.t === 'mission' && mode.doc === dc) || (!mode && own.some(e => e.alive && e.ms && e.ms.doc === dc)), act: () => { sfx('click'); setMode({ t: 'mission', doc: dc }); }, tip: () => ({ title: DOCS[dc].name, cls: 'Standing order · autonomous', desc: DOCS[dc].desc + ' Click the map to set the zone. Right click moves the zone.' }) }); }
+      if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, label: 'Attack<br>move<br>(A)', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
       addBtn(c, { txt: 1, label: 'Stop<br>(S)', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
       if (own.some(e => e.def.role === 'hauler')) addBtn(c, { txt: 1, label: 'Gather', act: () => cmd({ k: 'haul', ids }), tip: () => ({ title: 'Gather supplies', cls: 'Hauler', desc: 'Collect from the nearest supply pile.' }) });
       if (own.some(e => e.def.carry)) addBtn(c, { txt: 1, label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' }) });
@@ -235,7 +238,7 @@ export function createUI(R, app) {
       const st = [`<span><b>HP</b>${Math.ceil(one.hp)} / ${one.maxHp}</span>`], d = one.def;
       if (d.w) st.push(`<span><b>${WT[d.w.type]}</b>${d.w.dmg}${d.w.burst ? ' ×' + d.w.burst : ''}</span><span><b>Range</b>${d.w.range}</span>`);
       if (one.maxAmmo) st.push(`<span><b>Missiles</b>${one.ammo} / ${one.maxAmmo}</span>`); if (one.kills) st.push(`<span><b>Kills</b>${one.kills}</span>`);
-      if (d.cap) st.push(`<span><b>Cargo</b>$${one.carry} / ${d.cap}</span>`); if ((d.carry || d.gar || d.net) && one.p === me) st.push(`<span><b>${d.net ? 'In tunnels' : 'On board'}</b>${G.usedIn(one)} / ${G.capOf(one)}</span>`); if (one.kit) st.push(`<span><b>Kit</b>${KIT[one.kit].name}</span>`); if (one.up) st.push(`<span><b>Scrap upgrades</b>${one.up}</span>`); if (one.off > G.t) st.push(`<span><b>Disabled</b>${Math.ceil(one.off - G.t)}s</span>`); if (one.kind === 'bld' && !one.done) st.push(`<span><b>Construction</b>${Math.floor(one.bp * 100)}%</span>`);
+      if (d.cap) st.push(`<span><b>Cargo</b>$${one.carry} / ${d.cap}</span>`); if ((d.carry || d.gar || d.net) && one.p === me) st.push(`<span><b>${d.net ? 'In tunnels' : 'On board'}</b>${G.usedIn(one)} / ${G.capOf(one)}</span>`); if (d.bw) st.push(`<span><b>Bandwidth</b>${one.kind === 'bld' ? '+' + d.bw : d.bw}</span>`); if (d.auton && one.p === me) st.push(`<span><b>Order</b>${one.spT > G.t ? 'Spoofed' : one.stall ? 'No bandwidth' : one.ms ? DOCS[one.ms.doc].name : 'None'}</span>`); if (one.dark) st.push(`<span><b>Dark Factory</b>on</span>`); if (one.kit) st.push(`<span><b>Kit</b>${KIT[one.kit].name}</span>`); if (one.up) st.push(`<span><b>Scrap upgrades</b>${one.up}</span>`); if (one.off > G.t) st.push(`<span><b>Disabled</b>${Math.ceil(one.off - G.t)}s</span>`); if (one.kind === 'bld' && !one.done) st.push(`<span><b>Construction</b>${Math.floor(one.bp * 100)}%</span>`);
       if (d.role === 'derrick') st.push(`<span><b>Owner</b>${one.p < 0 ? 'none' : G.players[one.p].name}</span>`);
       $('#istat').innerHTML = st.join('');
       const q = $('#queue');
@@ -249,6 +252,7 @@ export function createUI(R, app) {
     const es = selEnts().filter(mine); if (!es.length) return;
     const units = es.filter(e => e.kind === 'unit'), ids = units.map(e => e.id);
     if (!units.length) { for (const b of es) if (b.kind === 'bld') { cmd({ k: 'rally', b: b.id, x, z }); R.ping(x, z, 0xffd040); } return; }
+    const au = units.filter(e => e.def.auton); if (au.length) { const by = {}; for (const e of au) { const doc = e.ms ? e.ms.doc : e.def.auton[0]; (by[doc] = by[doc] || []).push(e.id); } for (const doc in by) cmd({ k: 'mission', ids: by[doc], doc, x: T && isEnemy(T) ? T.x : x, z: T && isEnemy(T) ? T.z : z }); R.ping(x, z, 0x7fd0ff); if (au.length === units.length) { sfx('click'); return; } }
     if (T && isEnemy(T) && T.def.role !== 'derrick') { cmd({ k: 'attack', ids, tgt: T.id }); R.ping(T.x, T.z, 0xff5544); sfx('click'); return; }
     if (T && T.def.role === 'derrick' && T.team !== pl.team) { const cap = units.filter(e => e.def.capt).map(e => e.id); if (cap.length) { cmd({ k: 'capture', ids: cap, tgt: T.id }); R.ping(T.x, T.z, 0xffffff); sfx('click'); return; } }
     if (T && T.p === me && (T.def.net || T.def.gar || T.def.carry) && (T.kind === 'unit' || T.done) && !ids.includes(T.id)) { if (cmd({ k: 'enter', ids, tgt: T.id })) { R.ping(T.x, T.z, 0x6fc3ff); sfx('click'); return; } }
@@ -266,6 +270,7 @@ export function createUI(R, app) {
     if (mode && g) {
       if (mode.t === 'place') { const ok = cmd({ k: 'build', ids: mode.ids, bid: mode.def.id, x: g.x, z: g.z }); if (ok) { if (!ev.shiftKey) setMode(null); } else { sfx('deny'); if (pl.credits < costOf(pl, mode.def)) msg('Insufficient funds.', 'warn', 'funds'); else msg('Cannot build there.', 'warn', 'place'); } return; }
       if (mode.t === 'power') { const ok = cmd({ k: 'power', id: mode.id, x: g.x, z: g.z }); sfx(ok ? 'click' : 'deny'); setMode(null); return; }
+      if (mode.t === 'mission') { const ids = selEnts().filter(e => mine(e) && e.def.auton).map(e => e.id), ok = cmd({ k: 'mission', ids, doc: mode.doc, x: g.x, z: g.z }); R.ping(g.x, g.z, 0x7fd0ff); sfx(ok ? 'click' : 'deny'); setMode(null); return; }
       if (mode.t === 'amove') { const ids = selEnts().filter(e => mine(e) && e.kind === 'unit').map(e => e.id); if (T && isEnemy(T)) cmd({ k: 'attack', ids, tgt: T.id }); else cmd({ k: 'move', ids, x: g.x, z: g.z, amove: true }); R.ping(g.x, g.z, 0xff9944); sfx('click'); setMode(null); return; }
     }
     const now = performance.now();
@@ -360,6 +365,7 @@ export function createUI(R, app) {
         case 'noslot': if (mineEv) msg('That airfield is full. Each one holds four jets.', 'warn', 'slot'); break;
         case 'captured': if (mineEv) msg('Oil derrick captured.', 'good'); break;
         case 'rank': if (mineEv) { msg(`Command rank ${ev.rank} reached. ${POW[pl.pw[ev.rank].id].name} ${ev.rank === 2 && !pl.has.tech ? 'needs a ' + F[pl.f].names.tech : 'unlocked'}.`, 'good'); sfx('rank'); } break;
+        case 'nobw': if (mineEv) msg('Not enough bandwidth. Build or protect more command infrastructure.', 'warn', 'bw'); break;
         case 'choice': if (mineEv) msg(ev.name + ' in effect.', 'good'); break;
         case 'power': if (!mineEv && ev.team !== pl.team && POW[ev.id].dmg && (spectate || G.seenAt(pl.team, ev.x, ev.z))) { msg(`Warning: enemy ${POW[ev.id].name} inbound!`, 'warn'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ffd040' }); } break;
         case 'defeat': msg(ev.p === me && !spectate ? 'Your base has been destroyed.' : G.players[ev.p].name + ' has been defeated.', ev.p === me ? 'warn' : 'good'); if (ev.p === me && !spectate && !G.over) endScreen(false, true); break;
@@ -392,10 +398,12 @@ export function createUI(R, app) {
     R.hover = T ? T.id : 0;
     if (mode && mode.t === 'place') { if (g) { const [sx, sz] = G.snapB(mode.def, g.x, g.z); R.ghostAt(g.x, g.z, G.canPlace(mode.def, sx, sz, G.cfg.fog === false ? null : pl.team) && pl.credits >= costOf(pl, mode.def)); } }
     else if (mode && mode.t === 'power' && g) R.setReticle(POW[mode.id].r, g.x, g.z, POW[mode.id].dmg ? 0xff5540 : 0x7fd0ff);
+    else if (mode && mode.t === 'mission' && g) R.setReticle(DOCS[mode.doc].r, g.x, g.z, 0x7fd0ff);
     cv.style.cursor = mode ? 'crosshair' : T && !spectate && isEnemy(T) && selEnts().some(e => mine(e) && e.def.w) ? 'crosshair' : 'default';
     R.overlay(octx, dt);
     shown += (pl.credits - shown) * Math.min(1, dt * 10); if (Math.abs(pl.credits - shown) < 1) shown = pl.credits;
     $('#cash').textContent = '$' + Math.round(shown).toLocaleString('en-US'); $('#clock').textContent = fmtTime(G.t);
+    { const bw = $('#bw'), on = pl.bwCap > 0 || pl.bwUse > 0; bw.style.display = on ? 'flex' : 'none'; if (on) { const t = $('#bwt'); t.textContent = pl.bwUse + ' / ' + pl.bwCap; t.style.color = pl.bwUse > pl.bwCap ? '#f05545' : ''; } }
     const up = F[pl.f].usesPower; $('#pwr').style.visibility = up ? 'visible' : 'hidden';
     if (up) { const mx = Math.max(pl.power, pl.use, 1) * 1.15, bar = $('#pwrbar'); bar.children[0].style.width = pl.power / mx * 100 + '%'; bar.children[0].style.background = pl.lowPower ? '#f05545' : '#4ade80'; bar.children[1].style.left = pl.use / mx * 100 + '%'; $('#pwrt').textContent = pl.use + ' / ' + pl.power; }
     for (const s of pl.pw) if (s.el) { const lk = pl.locked(s); s.el.classList.toggle('rdy', s.cd <= 0 && !lk); s.el.classList.toggle('on', !!(mode && mode.id === s.id)); s.el.children[1].textContent = lk ? (s.tier > pl.rank ? 'Rank ' + s.tier : 'Tech') : s.cd > 0 ? fmtTime(s.cd) : ''; }

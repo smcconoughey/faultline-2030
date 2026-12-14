@@ -30,6 +30,15 @@ const spl = (rows, k = 3) => {
 const slab = (b, w, h, d, x, y, z, col, o = {}) => { const ax = o.axis || 'z', [u, v, l] = ax === 'z' ? [w, h, d] : ax === 'y' ? [w, d, h] : [d, h, w], pts = S.rr(u, v, o.r ?? Math.min(u, v) * .25, 0, 0, 2); return b.loft([{ at: -l / 2, pts }, { at: l / 2, pts }], x, y, z, col, { crease: .8, ...o }); };
 /* fuselage station: superellipse w wide between yb and yt */
 const fus = (z, w, yb, yt, e = 2.4, cx = 0, n = 18) => ({ at: z, pts: S.sup(w, yt - yb, e, (yt + yb) / 2, cx, n) });
+/* fuselage row [z, w, yb, yt, e] at any z, from rows listed nose to tail */
+const rowAt = (rows, z) => { let i = 0; while (i < rows.length - 2 && rows[i + 1][0] > z) i++; const a = rows[i], c = rows[i + 1], t = Math.min(1, Math.max(0, (z - a[0]) / (c[0] - a[0]))); return a.map((v, k) => v + (c[k] - v) * t); };
+/* panel lying on a fuselage lofted from such rows: the skin from z0 back to z1 between section angles a0..a1 (0 = +X side, HP = top), raised by o.d */
+const skin = (b, rows, z0, z1, a0, a1, col, o = {}) => {
+  const d = o.d ?? .012, m = o.m || Math.max(2, Math.ceil(Math.abs(a1 - a0) / .16)), zs = [z0, ...rows.map(q => q[0]).filter(z => z < z0 - .01 && z > z1 + .01), z1];
+  return b.loft(zs.map(z => { const [, w, yb, yt, e = 2.4] = rowAt(rows, z), pts = []; for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m, c = Math.cos(a), sn = Math.sin(a); pts.push([Math.sign(c) * Math.abs(c) ** (2 / e) * (w / 2 + d), (yt + yb) / 2 + Math.sign(sn) * Math.abs(sn) ** (2 / e) * ((yt - yb) / 2 + d)]); } return { at: z, pts }; }), 0, 0, 0, col, { crease: 1.1, ...o });
+};
+/* the same panel on both sides */
+const skin2 = (b, rows, z0, z1, a0, a1, col, o) => { skin(b, rows, z0, z1, a0, a1, col, o); skin(b, rows, z0, z1, PI - a1, PI - a0, col, o); };
 const tyre = (b, x, y, z, r, w) => {
   b.lathe([[r * .46, -w / 2], [r * .86, -w / 2], [r, -w * .24], [r, w * .24], [r * .86, w / 2], [r * .46, w / 2]], x, y, z, RUB, { axis: 'x', seg: 14, crease: .9 });
   b.lathe([[.001, -w * .56], [r * .3, -w * .56], [r * .5, -w * .36], [r * .5, w * .36], [r * .3, w * .56], [.001, w * .56]], x, y, z, 'd', { axis: 'x', seg: 10, metal: .5, rough: .5 });
@@ -67,8 +76,8 @@ function tailRotor(b, x, y, z, R, angs, c = R * .16, s = 1) {
   for (const a of angs) b.loft([[.06, .5, .4], [.2, 1, .14], [.95, 1, .11], [1, .7, .1]].map(([r, k, t]) => ({ at: r * R, pts: naca(k * c * .35, k * c, t, s * .05).map(q => [q[1], q[0]]) })), x, y, z, BLD, { axis: 'y', rx: a, crease: 1.1 });
 }
 /* pusher / tractor propeller spinning about Z */
-function prop(b, x, y, z, R, n, c, col = BLD) {
-  b.part('prop', [x, y, z]);
+function prop(b, x, y, z, R, n, c, col = BLD, name = 'prop') {
+  b.part(name, [x, y, z]);
   for (let i = 0; i < n; i++) b.loft([[.08, .5, .3, .9], [.3, 1, .14, .7], [.7, .9, .11, .42], [1, .45, .1, .3]].map(([r, k, t, tw]) => ({ at: r * R, pts: naca(k * c * .4, k * c, t, 0, -1, tw) })), x, y, z, col, { axis: 'y', rz: i * TAU / n, crease: 1.1 });
 }
 export const HELI = {
@@ -184,6 +193,42 @@ export const HELI = {
     slab(b, 1.5, 1.2, 1.5, 0, -1.8, 0, CRATE, { r: .06, axis: 'y' }); b.box(1.56, .1, 1.56, 0, -1.5, 0, CANVAS); b.box(.1, 1.24, 1.56, 0, -1.8, 0, CANVAS); b.box(1.56, 1.24, .1, 0, -1.8, 0, CANVAS); b.box(1.6, .08, 1.6, 0, -2.42, 0, 0x6a5630);
     b.meta.mh = 3.8;
   },
+  valor(b) {
+    /* slim fuselage: glazed nose, long cabin under the wing, boom rising to the V-tail */
+    const fs = spl([[4.3, .16, .5, .66, 2], [4.1, .56, .3, .84, 2.2], [3.7, .92, .14, 1.04, 2.4], [3.2, 1.12, .05, 1.22, 2.8], [2.6, 1.22, .01, 1.34, 3.2], [1.8, 1.26, 0, 1.38, 3.6], [-.9, 1.26, 0, 1.38, 3.6], [-1.6, 1.14, .1, 1.38, 3.2], [-2.4, .84, .42, 1.36, 2.8], [-3.2, .56, .74, 1.34, 2.4], [-3.9, .4, .94, 1.32, 2.2], [-4.4, .2, 1.06, 1.28, 2]]);
+    b.loft(fs.map(q => fus(...q, 0, 20)), 0, 0, 0, 'p', { crease: 1.1 });
+    /* windscreen with posts, cockpit side and chin windows */
+    skin(b, fs, 4.0, 3.3, .32, PI - .32, 'g'); skin(b, fs, 4.02, 3.28, HP - .05, HP + .05, 'p', { d: .024 }); skin2(b, fs, 4.02, 3.28, .86, .94, 'p', { d: .024 });
+    skin2(b, fs, 3.24, 2.6, .14, .86, 'g'); skin2(b, fs, 3.9, 3.5, -.95, -.4, 'g');
+    /* big sliding cabin doors with windows, rails and seams; aft cabin window */
+    skin2(b, fs, 1.9, .5, -.62, .8, 'p', { d: .022 }); skin2(b, fs, 1.7, 1.3, .12, .62, 'g', { d: .034 }); skin2(b, fs, 1.1, .7, .12, .62, 'g', { d: .034 });
+    for (const z of [1.92, .5]) skin2(b, fs, z + .012, z - .012, -.64, .82, 'k', { d: .026 }); skin2(b, fs, 2.0, -.9, .86, .9, 'd', { d: .03 }); skin2(b, fs, .2, -.25, .14, .6, 'g');
+    /* wing fairing over the cabin, thick straight wing with flaperon seams */
+    b.loft(spl([[1.3, .44, 1.3, 1.4], [.8, .9, 1.3, 1.64], [.1, 1.0, 1.3, 1.7], [-.9, .94, 1.3, 1.64], [-1.7, .6, 1.3, 1.48], [-2.3, .3, 1.3, 1.38]], 2).map(q => fus(...q, 3, 0, 14)), 0, 0, 0, 'p', { crease: 1.1 });
+    const WT = s => ({ x: s * 3.5, y: 1.56, z: .46, c: 1.08, t: .16 }), WR = { x: 0, y: 1.56, z: .5, c: 1.2, t: .17 };
+    foil(b, [WT(-1), WR, WT(1)], 'p'); patch(foil, b, mix(WR, WT(-1), .16), mix(WR, WT(1), .16), 0, 1, [.3, .62], 't');
+    b.sym(s => {
+      b.box(2.5, .01, .014, s * 2.05, 1.6, -.36, 'k'); for (const x of [.8, 2.0, 3.3]) b.box(.014, .01, .3, s * x, 1.59, -.5, 'k');
+      /* fixed engine pod at the tip with the proprotor pylon turned up for the hover */
+      const nx = s * 3.74;
+      b.lathe([[.15, .94], [.23, .9], [.3, .62], [.32, .1], [.31, -.6], [.26, -1.15], [.2, -1.42], [.17, -1.42]], nx, 1.42, 0, 'p', { seg: 14, crease: .9 });
+      b.cyl(.2, .02, nx, 1.42, .915, 'k', { rx: HP, seg: 12 }); b.cyl(.185, .02, nx, 1.42, -1.41, 'k', { rx: HP, seg: 12 }); b.lathe([[.2, -1.3], [.21, -1.44], [.18, -1.47]], nx, 1.42, 0, 'm', { seg: 12 });
+      b.lathe([[.33, 1.3], [.33, 1.86], [.3, 2.2], [.25, 2.38], [.2, 2.44], [.001, 2.44]], nx, 0, .3, 'p', { axis: 'y', seg: 14, crease: .9 });
+      b.box(.03, .03, .06, nx + s * .32, 1.44, .1, s > 0 ? RED : GRN);
+      /* V-tail with ruddervators */
+      const VR = { x: s * .1, y: 1.2, z: -3.15, c: 1.15, t: .1 }, VT = { x: s * 1.5, y: 2.5, z: -3.95, c: .6, t: .09 }, VK = mix(VR, VT, .84);
+      foil(b, [VR, VK], 'p'); foil(b, [VK, VT], 't'); b.box(.014, .2, .012, s * .8, 1.9, -4.0, 'k');
+      /* stowed gear doors */
+      b.box(.3, .012, .7, s * .34, .012, .3, 'd'); b.box(.012, .014, .72, s * .5, .01, .3, 'k');
+    });
+    /* nose sensor ball, pitots, antennas, tail bumper */
+    b.cyl(.1, .06, 0, .15, 3.62, 'd', { seg: 10 }); b.sph(.13, 0, .06, 3.62, 'd', { seg: 10 }); b.cyl(.06, .02, 0, .04, 3.74, 'g', { rx: HP - .2, seg: 8 });
+    b.sym(s => b.cyl(.01, .3, s * .2, .5, 4.3, 'm', { rx: HP, seg: 4 })); b.box(.03, .18, .28, 0, 1.76, -1.2, 'd'); b.box(.03, .16, .24, 0, -.05, -1.0, 'd'); antenna(b, 0, 1.3, -2.9, .4);
+    fin(b, [{ y: .56, x: 0, z: -3.75, c: .3, t: .1 }, { y: 1.0, x: 0, z: -3.3, c: .8, t: .1 }], 'p'); b.box(.03, .03, .06, 0, 1.3, -4.42, [0xfff2c0, 0, 0, 0, 1, .3]);
+    /* handed three-blade proprotors with spinners */
+    for (const s of [1, -1]) { rotor(b, s > 0 ? 'rotor' : 'rotor2', s * 3.74, 2.6, .3, 2.9, 3, null, { c: .3, hub: .19, mast: .2, droop: .012, dir: s, a0: s > 0 ? 0 : PI / 3 }); b.lathe([[.21, .0], [.2, .14], [.13, .3], [.001, .38]], s * 3.74, 2.6, .3, 'p', { axis: 'y', seg: 12, crease: 1 }); }
+    b.meta.mh = 3.1;
+  },
 };
 
 /* ---------------- fixed wing ---------------- */
@@ -241,6 +286,59 @@ export const JET = {
     });
     b.meta.muzzle = [1.75, .57, .7]; b.meta.muzzle2 = [-1.75, .57, .7]; b.meta.mh = 2.6; b.meta.exhaust = [[.64, .48, -4.65], [-.64, .48, -4.65]];
   },
+  j20(b) {
+    const G1 = [0x596067, 0, 0, .5, 0, .45], G2 = [0x4a5056, 0, 0, .5, 0, .45], GE = [0x7b838b, 0, 0, .5, 0, .45], NZ = [0x34383c, 0, 0, .85, 0, .4], Y = .7;
+    /* long chined forebody with a lighter radome, running back into the spine; wide flat centre body */
+    const fd = spl([[5.3, .03, .02, .02, .62, 1.6], [5.0, .26, .11, .1, .63, 1.6], [4.5, .54, .22, .2, .65, 1.6], [3.9, .78, .31, .27, .68, 1.6], [3.3, .96, .38, .32, Y, 1.7], [2.7, 1.1, .44, .36, Y, 1.8], [2.0, 1.16, .5, .38, Y, 2], [1.0, 1.1, .5, .36, Y, 2], [0, 1.0, .46, .34, Y, 2], [-1.5, .8, .4, .3, Y, 2], [-3.0, .5, .3, .26, Y, 2], [-3.8, .3, .2, .2, Y, 2]]).map(([z, w, hu, hl, cy, e]) => ({ at: z, pts: lens(w, hu, hl, cy, e, e, 0, 24) }));
+    b.loft(fd.filter(q => q.at >= 4.5), 0, 0, 0, GE, { crease: 1.0 }); b.loft(fd.filter(q => q.at <= 4.5), 0, 0, 0, G1, { crease: 1.0 });
+    b.loft(spl([[1.75, 2.04, .08, .46], [1.2, 2.1, .2, .48], [.3, 2.2, .32, .48], [-1.0, 2.34, .36, .44], [-2.4, 2.46, .33, .38], [-3.5, 2.44, .27, .32], [-4.05, 2.36, .23, .27]]).map(([z, w, hu, hl]) => ({ at: z, pts: lens(w, hu, hl, Y, 2.3, 4, 0, 28) })), 0, 0, 0, G1, { crease: 1.0 });
+    /* one-piece gold-tinted canopy with a bow frame, chin sensor window, spine panels */
+    b.loft(spl([[3.85, .08, .9, .99], [3.5, .48, .88, 1.27], [3.1, .62, .9, 1.45], [2.7, .64, .94, 1.5], [2.3, .56, 1.0, 1.44], [1.9, .3, 1.08, 1.3]]).map(q => fus(...q, 2, 0, 24)), 0, 0, 0, [0xc89a30, 0, 0, .95, 0, .1], { crease: 1.2 });
+    b.tube([[-.27, 1.04, 2.95], [-.22, 1.34, 2.93], [0, 1.49, 2.92], [.22, 1.34, 2.93], [.27, 1.04, 2.95]], .016, G2, { seg: 4 }); b.box(.2, .07, .26, 0, .4, 4.2, 'g', { bevel: .02 }); b.box(.3, .012, .6, 0, 1.165, .2, G2); b.box(.24, .012, .5, 0, 1.085, -1.2, G2);
+    b.sym(s => {
+      /* diverterless intakes: forward-raked lip under the chine with the compression bump on the fuselage side */
+      const A = [[1.7, .24], [2.4, .24], [2.72, Y - .01], [1.7, Y - .01]], C = [[1.7, .3], [2.2, .32], [2.46, Y - .03], [1.7, Y - .03]], L = (t, k, dz) => { const q = S.lerp(A, C, t); return [q[1][0] + (q[2][0] - q[1][0]) * k + dz, q[1][1] + (q[2][1] - q[1][1]) * k]; };
+      b.loft([{ at: s * .46, pts: A }, { at: s * 1.02, pts: C }], 0, 0, 0, G1, { axis: 'x', crease: .5 });
+      b.loft([.14, .9].map(t => ({ at: s * (.46 + .56 * t), pts: [L(t, .12, -.2), L(t, .12, .012), L(t, .88, .012), L(t, .88, -.2)] })), 0, 0, 0, 'k', { axis: 'x', crease: .5 });
+      b.sph(.2, s * .52, .47, 2.52, G1, { sx: .6, sy: .95, sz: 2.4, seg: 10 });
+      /* canards with a little dihedral, leading-edge extension into the delta wing */
+      const CR = { x: s * .9, y: Y + .03, z: 2.1, c: 1.5, t: .04 }, CT = { x: s * 2.04, y: Y + .17, z: .98, c: .5, t: .04 }; foil(b, [CR, CT], G1, { r: [.1, 1] }); foil(b, [CR, CT], GE, { r: [0, .1] }); patch(foil, b, CR, CT, .25, .8, [.4, .8], G2);
+      foil(b, [{ x: s * .96, y: Y - .01, z: 1.0, c: 1.6, t: .025 }, { x: s * 1.42, y: Y - .025, z: -.07, c: .6, t: .04 }], G1);
+      const R = { x: s * 1.0, y: Y - .01, z: .4, c: 4.05, t: .04 }, T = { x: s * 3.2, y: Y - .1, z: -2.15, c: .66, t: .04 }, K = mix(R, T, .86), K0 = mix(R, T, .05), K1 = mix(R, T, .5);
+      foil(b, [R, K], G1, { r: [.07, .78] }); foil(b, [R, K0], G1, { r: [0, .07] }); foil(b, [K0, K], GE, { r: [0, .066] }); foil(b, [R, K0], G1, { r: [.78, 1] }); foil(b, [K0, mix(R, T, .49)], G2, { r: [.785, 1] }); foil(b, [K1, K], G2, { r: [.785, 1] }); foil(b, [K, T], 't'); patch(foil, b, R, T, .12, .44, [.24, .58], G2); patch(foil, b, R, T, .54, .8, [.3, .66], G2);
+      /* engine bays, petal nozzles */
+      b.loft(spl([[-.8, .5, .7, .98], [-2.0, .74, .6, 1.07], [-3.2, .78, .44, 1.06], [-4.12, .72, .36, 1.02]], 2).map(q => fus(...q, 2.4, s * .43)), 0, 0, 0, G1, { crease: 1.0 });
+      b.lathe([[.345, 0], [.36, -.12], [.34, -.4], [.285, -.74], [.26, -.74], [.285, -.4], [.27, -.1]], s * .43, .69, -4.08, NZ, { seg: 16, crease: .3 }); b.cyl(.25, .03, s * .43, .69, -4.24, [0xff7a30, 0, 0, 0, 1.0, .3], { rx: HP, seg: 12 });
+      /* tail booms, small all-moving fins canted outward, ventral strakes */
+      b.loft([{ at: -2.4, pts: S.rr(.32, .3, .1, Y - .02, s * 1.14) }, { at: -3.8, pts: S.rr(.3, .24, .08, Y - .04, s * 1.18) }, { at: -4.45, pts: S.rr(.1, .07, .03, Y - .04, s * 1.2) }], 0, 0, 0, G1, { crease: 1 });
+      const FR = { y: .78, x: s * 1.16, z: -2.35, c: 1.6, t: .05 }, FT = { y: 2.15, x: s * 1.9, z: -3.45, c: .5, t: .045 }, FK = mix(FR, FT, .8); fin(b, [FR, FK], G1, { r: [.08, 1] }); fin(b, [FR, FK], GE, { r: [0, .08] }); fin(b, [FK, FT], 't'); patch(fin, b, FR, FT, .1, .5, [.3, .7], G2);
+      fin(b, [{ y: .1, x: s * 1.5, z: -3.55, c: .7, t: .05 }, { y: .5, x: s * 1.26, z: -2.95, c: 1.4, t: .05 }], G2);
+    });
+    b.meta.muzzle = [.8, .3, 1.2]; b.meta.muzzle2 = [-.8, .3, 1.2]; b.meta.mh = 2.3; b.meta.exhaust = [[.43, .69, -4.85], [-.43, .69, -4.85]];
+  },
+  fury(b) {
+    const F1 = [0x8d959c, 0, 0, .4, 0, .45], F2 = [0x737b82, 0, 0, .4, 0, .45], F3 = [0x5d646b, 0, 0, .4, 0, .45], NZ = [0x3e4246, 0, 0, .85, 0, .4], Y = .58;
+    /* small uncrewed jet: smooth pointed nose with no canopy, humped spine over the engine */
+    const fs = spl([[2.9, .04, .5, .54, 2], [2.62, .24, .41, .65, 2], [2.15, .44, .31, .79, 2.1], [1.45, .6, .24, .9, 2.2], [1.4, .62, .03, .9, 2.6], [.8, .7, -.01, .97, 2.6], [0, .74, 0, .99, 2.6], [-1.0, .72, .08, .99, 2.5], [-1.9, .62, .22, .95, 2.2], [-2.5, .5, .33, .9, 2]]);
+    b.loft(fs.filter(q => q[0] >= 2.15).map(q => fus(...q, 0, 18)), 0, 0, 0, F3, { crease: 1.1 }); b.loft(fs.filter(q => q[0] <= 2.15).map(q => fus(...q, 0, 18)), 0, 0, 0, F1, { crease: 1.1 });
+    /* sensor window under the nose, datalink panels where a canopy would be */
+    skin(b, fs, 2.05, 1.7, -HP - .5, -HP + .5, 'g', { d: .01 }); skin(b, fs, 1.5, .6, HP - .34, HP + .34, F2, { d: .008 }); skin(b, fs, -.2, -1.2, HP - .3, HP + .3, F2, { d: .008 }); b.box(.03, .12, .2, 0, 1.03, .2, F3); b.box(.03, .1, .16, 0, .06, -1.2, F3);
+    /* chin intake: the belly steps down behind the nose into a scoop */
+    b.loft([[1.44, .5, .05, .25, 3], [1.39, .5, .05, .25, 3]].map(q => fus(...q, 0, 14)), 0, 0, 0, 'k'); b.loft([[1.52, .56, .235, .27, 3], [1.39, .56, .235, .27, 3]].map(q => fus(...q, 0, 10)), 0, 0, 0, F2);
+    b.sym(s => {
+      /* mid-set swept wing with flaperon and team tip, one missile on a pylon */
+      const R = { x: s * .3, y: Y, z: .7, c: 1.75, t: .05 }, T = { x: s * 2.3, y: Y - .04, z: -.75, c: .55, t: .05 }, K = mix(R, T, .86), K0 = mix(R, T, .1);
+      foil(b, [R, K], F1, { r: [.07, .76] }); foil(b, [R, K], F2, { r: [0, .07] }); foil(b, [R, K0], F1, { r: [.76, 1] }); foil(b, [K0, K], F2, { r: [.765, 1] }); foil(b, [K, T], 't');
+      b.ext([[.3, 0], [-.4, 0], [-.32, -.12], [.22, -.12]], .04, s * 1.25, Y - .04, -.25, F2, { bevel: .01 }); missile(b, s * 1.25, Y - .22, -1.05, 1.7, .05, F3, [[.02, 3, .12], [.48, 3.4, .14]], F2);
+      /* swept tailplanes carried on the fin */
+      const SR = { x: s * .03, y: 1.28, z: -1.72, c: .95, t: .05 }, ST = { x: s * 1.08, y: 1.28, z: -2.42, c: .4, t: .05 }; foil(b, [SR, ST], F1, { r: [0, .68] }); foil(b, [SR, ST], F2, { r: [.685, 1] });
+    });
+    /* cruciform tail: swept fin with rudder and team cap; round nozzle */
+    const FR = { y: .92, x: 0, z: -1.15, c: 1.55, t: .06 }, FT = { y: 2.1, x: 0, z: -2.2, c: .62, t: .05 }, FK = mix(FR, FT, .84); fin(b, [FR, FK], F1, { r: [0, .7] }); fin(b, [mix(FR, FT, .34), FK], F2, { r: [.705, 1] }); fin(b, [FR, mix(FR, FT, .34)], F1, { r: [.7, 1] }); fin(b, [FK, FT], 't');
+    b.lathe([[.24, .12], [.25, 0], [.235, -.14], [.2, -.3], [.18, -.3], [.2, -.12], [.19, .05]], 0, .62, -2.5, NZ, { seg: 14, crease: .3 }); b.cyl(.17, .03, 0, .62, -2.6, [0xff7a30, 0, 0, 0, 1.0, .3], { rx: HP, seg: 12 });
+    b.cyl(.008, .3, 0, .52, 3.02, 'm', { rx: HP, seg: 4 });
+    b.meta.muzzle = [1.25, .36, .6]; b.meta.muzzle2 = [-1.25, .36, .6]; b.meta.mh = 1.9; b.meta.exhaust = [[0, .62, -2.85]];
+  },
 };
 export const DRONE = {
   reaper(b) {
@@ -267,6 +365,63 @@ export const DRONE = {
     /* pusher propeller with spinner */
     prop(b, 0, 0, -2.84, .66, 3, .13); b.lathe([[.14, 0], [.13, -.1], [.08, -.22], [.001, -.28]], 0, 0, -2.72, W2, { seg: 10, crease: 1.2 });
     b.meta.muzzle = [1.95, -.33, .5]; b.meta.muzzle2 = [-1.95, -.33, .5]; b.meta.mh = 1.2;
+  },
+  wingloong(b) {
+    const W = [0x7c8891, 0, 0, .3, 0, .42], W2 = [0x5f6971, 0, 0, .3, 0, .42], RD = [0xbcc2c6, 0, 0, .1, 0, .5];
+    /* deep fuselage: bulbous satcom nose pinched in behind the dome, turboprop cowl aft */
+    const fs = spl([[2.74, .05, .1, .18, 2.2], [2.62, .3, -.04, .38, 2.2], [2.36, .52, -.18, .58, 2.2], [1.95, .64, -.27, .7, 2.2], [1.5, .64, -.3, .66, 2.3], [1.05, .58, -.3, .48, 2.4], [.5, .54, -.3, .36, 2.6], [-.6, .54, -.3, .34, 2.6], [-1.5, .52, -.28, .34, 2.4], [-2.1, .42, -.2, .3, 2.2], [-2.46, .28, -.1, .2, 2]]);
+    b.loft(fs.filter(q => q[0] >= 2.36).map(q => fus(...q)), 0, 0, 0, RD, { crease: 1.1 }); b.loft(fs.filter(q => q[0] <= 2.36).map(q => fus(...q)), 0, 0, 0, W, { crease: 1.1 });
+    skin(b, fs, 2.36, 1.3, .55, PI - .55, RD, { d: .008 }); skin(b, fs, 1.29, 1.26, .5, PI - .5, W2, { d: .01 });
+    /* dorsal engine intake, exhaust stubs, antennas */
+    b.loft([[-.7, .1, .28, .34], [-1.0, .24, .28, .46], [-1.7, .22, .26, .44], [-2.1, .1, .22, .32]].map(q => fus(...q, 2.6)), 0, 0, 0, W, { crease: 1 }); b.box(.17, .1, .02, 0, .38, -.86, 'k', { rx: .5 });
+    b.sym(s => { b.cyl(.035, .2, s * .24, -.02, -2.02, 'm', { rz: s * 1.2, rx: -.3, seg: 6 }); b.box(.02, .1, .14, s * .12, .62, 1.7, W2); });
+    b.box(.02, .14, .18, 0, .41, .2, W2); b.box(.02, .12, .16, 0, -.36, .6, W2); b.cyl(.008, .3, 0, .14, 2.86, 'm', { rx: HP, seg: 4 });
+    /* big electro-optical ball on a chin mount */
+    b.cyl(.14, .08, 0, -.28, 1.85, W2, { seg: 12 }); b.sph(.21, 0, -.46, 1.85, W2, { seg: 12 }); b.cyl(.1, .03, 0, -.5, 2.035, 'g', { rx: HP - .2, seg: 10 }); b.cyl(.045, .03, .11, -.4, 2.02, 'g', { rx: HP, seg: 8 });
+    /* belly radar fairing */
+    b.loft([[.5, .1, -.36, -.28], [.2, .3, -.44, -.26], [-.5, .3, -.44, -.26], [-.8, .1, -.36, -.28]].map(q => fus(...q, 2.4, 0, 12)), 0, 0, 0, W2, { crease: 1 });
+    b.sym(s => {
+      /* long mid-set wing with flap and aileron panels and a tall raked winglet */
+      const R = { x: 0, y: .02, z: .55, c: .84, t: .13 }, T = { x: s * 4.25, y: .15, z: .3, c: .3, t: .11 }, K0 = mix(R, T, .08), K1 = mix(R, T, .55), K = mix(R, T, .96);
+      foil(b, [R, T], W, { r: [0, .74] }); foil(b, [R, K0], W, { r: [.74, 1] }); foil(b, [K0, mix(R, T, .54)], W2, { r: [.75, 1] }); foil(b, [K1, K], W2, { r: [.75, 1] }); foil(b, [K, T], W, { r: [.74, 1] });
+      fin(b, [{ y: .13, x: s * 4.24, z: .3, c: .3, t: .1 }, { y: .34, x: s * 4.29, z: .2, c: .24, t: .1 }], W); fin(b, [{ y: .34, x: s * 4.29, z: .2, c: .24, t: .1 }, { y: .72, x: s * 4.4, z: .0, c: .14, t: .1 }], 't');
+      /* wide V-tail with ruddervators */
+      const VR = { x: s * .1, y: .2, z: -1.5, c: .76, t: .1 }, VT = { x: s * 1.3, y: 1.3, z: -2.02, c: .38, t: .1 }, VK = mix(VR, VT, .86); foil(b, [VR, VK], W, { r: [0, .66] }); foil(b, [mix(VR, VT, .1), VK], W2, { r: [.67, 1] }); foil(b, [VK, VT], 't');
+      /* three pylons a side: twin small missiles on the inner pair, a single one outboard */
+      [.95, 1.65, 2.35].forEach((x, i) => {
+        const y = .02 + x * .03 - .045, z = .34 - x * .06;
+        b.ext([[.16, 0], [-.3, 0], [-.24, -.13], [.1, -.13]], .04, s * x, y, z, W2, { bevel: .01 });
+        if (i < 2) b.box(.26, .035, .44, s * x, y - .145, z - .08, W2);
+        for (const dx of i < 2 ? [-.095, .095] : [0]) missile(b, s * x + dx, y - .21, z - .5, .82, .042, RD, [[.02, 2.6, .12], [.5, 2.2, .1]], 'd');
+      });
+    });
+    fin(b, [{ y: -.88, x: 0, z: -2.2, c: .3, t: .1 }, { y: -.2, x: 0, z: -1.78, c: .68, t: .1 }], W);
+    /* three-blade pusher propeller with spinner */
+    prop(b, 0, .05, -2.56, .66, 3, .13); b.lathe([[.14, .1], [.13, 0], [.08, -.14], [.001, -.2]], 0, .05, -2.56, W2, { seg: 10, crease: 1.2 });
+    b.meta.muzzle = [1.65, -.28, .4]; b.meta.muzzle2 = [-1.65, -.28, .4]; b.meta.mh = 1.3;
+  },
+  altius(b) {
+    const A1 = [0xb4b9b6, 0, 0, .2, 0, .45], A2 = [0x6e757a, 0, 0, .3, 0, .45], CF = [0x202225, 0, 0, .35, 0, .4];
+    /* launch-tube body: rounded seeker nose, payload and battery sections, motor cone */
+    b.lathe([[.001, 1.42], [.05, 1.4], [.1, 1.33], [.13, 1.22], [.14, 1.08], [.14, -1.06], [.125, -1.24], [.09, -1.36], [.06, -1.38]], 0, 0, 0, A1, { seg: 16, crease: .8 });
+    b.lathe([[.001, 1.425], [.05, 1.405], [.1, 1.335], [.132, 1.225], [.142, 1.12], [.14, 1.12]], 0, 0, 0, A2, { seg: 16, crease: .8 });
+    for (const [z, w, c] of [[.72, .03, A2], [-.34, .03, A2], [-1.0, .1, CF], [.5, .012, 'k'], [-.62, .012, 'k']]) b.lathe([[.14, z], [.144, z], [.144, z - w], [.14, z - w]], 0, 0, 0, c, { seg: 16, crease: .5 });
+    /* gimballed sensor ball under the nose, antennas, pitot */
+    b.cyl(.06, .04, 0, -.14, .98, A2, { seg: 10 }); b.sph(.095, 0, -.21, .98, CF, { seg: 12 }); b.cyl(.05, .02, 0, -.24, 1.06, 'g', { rx: HP - .35, seg: 8 });
+    b.box(.014, .1, .1, 0, .19, -.7, A2); b.box(.014, .07, .08, 0, -.17, -.2, A2); b.cyl(.005, .16, 0, .0, 1.5, 'm', { rx: HP, seg: 4 }); b.box(.1, .012, .16, 0, .141, .62, CF);
+    /* pop-out wing swung out on its pivot plate: long, straight, narrow chord */
+    slab(b, .2, .035, .4, 0, .15, .12, A2, { r: .015, axis: 'y' }); b.cyl(.05, .03, 0, .18, .12, CF, { seg: 10 });
+    const WS = x => ({ x, y: .185 + Math.abs(x) * .012, z: .27 - Math.abs(x) * .012, c: .3 - Math.abs(x) * .05, t: .12 });
+    foil(b, [-1.9, 0, 1.9].map(WS), A1, { r: [0, .72] });
+    b.sym(s => { foil(b, [WS(0), WS(s * .5)], A1, { r: [.72, 1] }); foil(b, [WS(s * .5), WS(s * 1.75)], A2, { r: [.73, 1] }); foil(b, [WS(s * 1.75), WS(s * 1.9)], A1, { r: [.72, 1] }); foil(b, [WS(s * 1.9), { x: s * 1.96, y: .225, z: .22, c: .14, t: .1 }], 't'); b.box(.012, .006, .26, s * .55, .204, .13, 'k'); });
+    b.sym(s => {
+      /* spring-out inverted V tail */
+      const VR = { x: s * .07, y: -.03, z: -.9, c: .26, t: .1 }, VT = { x: s * .62, y: -.52, z: -.98, c: .17, t: .1 }, VK = mix(VR, VT, .8); foil(b, [VR, VK], A1, { r: [0, .64] }); foil(b, [mix(VR, VT, .12), VK], A2, { r: [.65, 1] }); foil(b, [VR, mix(VR, VT, .12)], A1, { r: [.64, 1] }); foil(b, [VK, VT], 't');
+      b.cyl(.03, .05, s * .1, -.07, -1.0, CF, { rx: HP, seg: 8 });
+    });
+    /* folding two-blade pusher propeller */
+    prop(b, 0, 0, -1.42, .3, 2, .075, CF); b.lathe([[.06, .04], [.06, -.02], [.035, -.08], [.001, -.1]], 0, 0, -1.42, A2, { seg: 10, crease: 1 });
+    b.meta.muzzle = [0, -.12, 1.3]; b.meta.mh = .6;
   },
   quad(b) {
     const CF = [0x17181a, 0, 0, .35, 0, .38], ALU = [0xb23a2a, 0, 0, .7, 0, .35], ZIP = 0xe8e8e2;
@@ -310,5 +465,116 @@ export const DRONE = {
     /* two-blade wooden pusher prop */
     prop(b, 0, Y, -1.64, .46, 2, .1, [0x7a5a34, 0, 0, .1, 0, .5]); b.lathe([[.06, .04], [.06, -.03], [.03, -.08], [.001, -.09]], 0, Y, -1.64, 'm', { seg: 8 });
     b.meta.mh = .7;
+  },
+};
+/* ---------------- large aircraft, modelled at game scale ---------------- */
+export const PLANE = {
+  ac130(b) {
+    const G = [0x4a4f55, 0, 0, .3, 0, .5], G2 = [0x3b4045, 0, 0, .3, 0, .5], GK = [0x26292d, 0, 0, .2, 0, .6];
+    /* Hercules fuselage: blunt drooped radome, stepped flight deck, constant barrel, upswept tail with the ramp */
+    const fs = spl([[4.25, .12, .36, .5, 2], [4.12, .5, .2, .7, 2.2], [3.85, .86, .08, .92, 2.4], [3.5, 1.12, .02, 1.16, 2.4], [3.1, 1.24, 0, 1.3, 2.5], [2.6, 1.28, 0, 1.34, 2.6], [-1.0, 1.28, 0, 1.34, 2.6], [-1.8, 1.24, .12, 1.34, 2.5], [-2.6, 1.04, .42, 1.34, 2.3], [-3.4, .74, .78, 1.33, 2.2], [-4.0, .46, 1.0, 1.3, 2], [-4.45, .16, 1.12, 1.26, 2]]);
+    b.loft(fs.filter(q => q[0] >= 3.85).map(q => fus(...q, 0, 20)), 0, 0, 0, GK, { crease: 1.1 }); b.loft(fs.filter(q => q[0] <= 3.85).map(q => fus(...q, 0, 20)), 0, 0, 0, G, { crease: 1.1 });
+    /* wraparound flight-deck glazing in framed panes, lower quarter windows */
+    skin(b, fs, 3.74, 3.3, .34, PI - .34, 'g'); for (const a of [HP, HP - .42, HP + .42, HP - .84, HP + .84]) skin(b, fs, 3.76, 3.28, a - .035, a + .035, G, { d: .022 }); skin2(b, fs, 3.7, 3.4, -.02, .2, 'g');
+    /* ramp seams under the tail, crew door, wheel-well sponsons */
+    skin(b, fs, -1.5, -3.6, -HP - .5, -HP + .5, G2, { d: .008 }); skin(b, fs, 2.75, 2.35, PI - .55, PI + .2, G2, { d: .008 });
+    b.sym(s => b.loft(spl([[1.15, .1, .1, .32, .58], [.75, .36, .0, .56, .62], [-.7, .36, .0, .56, .62], [-1.2, .1, .12, .36, .58]], 2).map(([z, w, yb, yt, cx]) => ({ at: z, pts: S.rr(w, yt - yb, .12, (yt + yb) / 2, s * cx) })), 0, 0, 0, G, { crease: 1 }));
+    /* high straight wing: constant centre section, tapered outer panels, flaps and ailerons */
+    const WS = x => { const a = Math.abs(x), u = Math.max(0, (a - 2.0) / 3.8); return { x, y: 1.43 + a * .024, z: 1.2 - u * .2, c: 1.5 - u * .8, t: .16 - u * .04 }; };
+    foil(b, [-5.8, -2, 0, 2, 5.8].map(WS), G); b.loft(spl([[1.6, .5, 1.25, 1.36], [1.2, .86, 1.25, 1.52], [.4, .92, 1.25, 1.57], [-.3, .8, 1.25, 1.48], [-.9, .4, 1.25, 1.38]], 2).map(q => fus(...q, 3, 0, 14)), 0, 0, 0, G, { crease: 1.1 });
+    b.sym(s => { patch(foil, b, WS(s * .7), WS(s * 2), 0, 1, [.72, 1], G2); patch(foil, b, WS(s * 2), WS(s * 5.8), 0, .42, [.72, 1], G2); patch(foil, b, WS(s * 2), WS(s * 5.8), .44, .97, [.74, 1], G2); foil(b, [WS(s * 5.8), { x: s * 5.88, y: 1.57, z: .92, c: .5, t: .08 }], G); b.box(.03, .03, .06, s * 5.88, 1.57, .7, s > 0 ? RED : GRN); });
+    /* four turboprops: slim nacelles slung under the wing with chin intakes, six-blade propellers */
+    [1.5, 2.95, -1.5, -2.95].forEach((x, i) => {
+      b.part('body'); const y = 1.2 + Math.abs(x) * .024;
+      b.lathe([[.15, 2.0], [.2, 1.9], [.24, 1.55], [.25, 1.1], [.24, .6], [.17, .1], [.07, -.25], [.001, -.3]], x, y, 0, G, { seg: 14, crease: .9 });
+      b.loft([[1.96, .14, -.32, -.2], [1.7, .22, -.36, -.12], [1.1, .2, -.33, -.1], [.6, .1, -.26, -.1]].map(([z, w, yb, yt]) => fus(z, w, y + yb, y + yt, 2.6, x, 12)), 0, 0, 0, G, { crease: 1 }); b.box(.12, .08, .02, x, y - .27, 1.965, 'k');
+      b.cyl(.07, .3, x, y - .22, .2, GK, { rx: HP - .2, seg: 8 });
+      prop(b, x, y, 2.04, .64, 6, .17, BLD, i ? 'prop' + (i + 1) : 'prop'); b.lathe([[.15, -.05], [.14, .06], [.08, .22], [.001, .28]], x, y, 2.04, GK, { seg: 12, crease: 1.2 });
+    });
+    b.part('body');
+    /* tail: dorsal fillet, tall fin with rudder, tailplane with elevators, black de-icing boots */
+    b.ext([[-1.1, 1.3], [-2.75, 1.86], [-2.75, 1.3]], .07, 0, 0, 0, G, { bevel: .02 });
+    const FR = { y: 1.28, x: 0, z: -2.4, c: 1.95, t: .1 }, FT = { y: 3.3, x: 0, z: -3.52, c: .9, t: .1 }, FK = mix(FR, FT, .88); fin(b, [FR, FK], G, { r: [.06, .64] }); fin(b, [FR, FK], GK, { r: [0, .06] }); fin(b, [FR, FK], G2, { r: [.645, 1] }); fin(b, [FK, mix(FR, FT, .95)], 't'); fin(b, [mix(FR, FT, .95), FT], G);
+    const TS = x => ({ x, y: 1.38, z: -3.12 - Math.abs(x) * .17, c: 1.2 - Math.abs(x) * .26, t: .1 }); foil(b, [-2.45, 0, 2.45].map(TS), G, { r: [.07, 1] }); foil(b, [-2.45, 0, 2.45].map(TS), GK, { r: [0, .07] }); b.sym(s => patch(foil, b, TS(s * .3), TS(s * 2.45), 0, .96, [.66, 1], G2));
+    /* port-side battery: 30 mm cannon ahead of the wheel well, 105 mm howitzer in the aft door */
+    skin(b, fs, 1.72, 1.3, -.2, .34, 'k', { d: .008 }); b.lathe([[.085, 0], [.085, .16], [.05, .2], [.05, .3], [.03, .32], [.03, .86], [.04, .88], [.04, .96], [.018, .96]], .58, .62, 1.5, GK, { axis: 'x', rz: -.12, seg: 8, metal: .7 }); slab(b, .2, .26, .3, .62, .64, 1.5, G2, { r: .05, axis: 'x' });
+    skin(b, fs, -1.35, -2.0, -.34, .42, 'k', { d: .008 }); slab(b, .3, .4, .42, .6, .68, -1.68, G2, { r: .06, axis: 'x' });
+    b.lathe([[.12, 0], [.12, .2], [.075, .24], [.07, .62], [.06, .64], [.058, 1.12], [.075, 1.14], [.075, 1.26], [.04, 1.26]], .55, .68, -1.68, GK, { axis: 'x', rz: -.14, seg: 10, metal: .7 });
+    /* sensor turrets under the nose and the port sponson, satcom hump, antennas, wing racks with small bombs */
+    for (const [x, y, z] of [[-.22, .05, 3.35], [.66, .02, .95]]) { b.cyl(.1, .06, x, y + .02, z, G2, { seg: 10 }); b.sph(.14, x, y - .1, z, GK, { seg: 10 }); b.cyl(.06, .02, x + (x > 0 ? .1 : 0), y - .13, z + (x > 0 ? .06 : .12), 'g', { rx: HP - .2, ry: x > 0 ? .9 : 0, seg: 8 }); }
+    b.lathe([[.001, 0], [.3, 0], [.3, .06], [.2, .11], [.001, .12]], 0, 1.32, 2.6, G2, { axis: 'y', seg: 14 }); b.box(.03, .16, .26, 0, 1.4, -.9, G2); b.box(.03, .16, .26, 0, 1.4, -1.9, G2); antenna(b, 0, 1.3, 2.0, .3);
+    b.sym(s => { const w = WS(s * 4.0); b.ext([[.2, 0], [-.3, 0], [-.24, -.14], [.14, -.14]], .05, s * 4.0, w.y - .06, w.z - .45, G2, { bevel: .01 }); b.box(.3, .04, .5, s * 4.0, w.y - .22, w.z - .5, G2); for (const dx of [-.1, .1]) missile(b, s * 4.0 + dx, w.y - .3, w.z - .85, .7, .05, GK, [[0, 2.6, .14]], G2); });
+    b.box(.03, .03, .06, 0, 1.3, -4.47, [0xfff2c0, 0, 0, 0, 1, .3]);
+    b.meta.muzzle = [.55 + 1.26 * Math.cos(.14), .68 - 1.26 * Math.sin(.14), -1.68]; b.meta.muzzleB = [.58 + .96 * Math.cos(.12), .62 - .96 * Math.sin(.12), 1.5]; b.meta.mh = 2.4;
+  },
+  c17(b) {
+    const L1 = [0x929aa1, 0, 0, .3, 0, .5], L2 = [0x7b838a, 0, 0, .3, 0, .5], L3 = [0x676e75, 0, 0, .3, 0, .5], NZ = [0x3e4246, 0, 0, .85, 0, .4];
+    /* fat fuselage: drooped nose with a darker radome, long hold, flat upswept tail carrying the ramp */
+    const fs = spl([[4.6, .1, .46, .58, 2], [4.46, .5, .3, .82, 2.2], [4.15, .92, .14, 1.08, 2.3], [3.75, 1.2, .05, 1.3, 2.4], [3.25, 1.36, .01, 1.42, 2.5], [2.7, 1.42, 0, 1.46, 2.6], [-1.4, 1.42, 0, 1.46, 2.6], [-2.2, 1.36, .14, 1.46, 2.5], [-3.0, 1.12, .5, 1.44, 2.4], [-3.7, .74, .86, 1.42, 2.2], [-4.15, .4, 1.1, 1.38, 2], [-4.35, .16, 1.2, 1.34, 2]]);
+    b.loft(fs.filter(q => q[0] >= 4.15).map(q => fus(...q, 0, 20)), 0, 0, 0, L3, { crease: 1.1 }); b.loft(fs.filter(q => q[0] <= 4.15).map(q => fus(...q, 0, 20)), 0, 0, 0, L1, { crease: 1.1 });
+    /* flight-deck windows with posts, eyebrow panes, crew and troop doors, ramp and pressure-door seams */
+    skin(b, fs, 4.06, 3.72, .46, PI - .46, 'g'); for (const a of [HP, HP - .36, HP + .36, HP - .72, HP + .72]) skin(b, fs, 4.08, 3.7, a - .03, a + .03, L1, { d: .022 }); skin2(b, fs, 3.66, 3.5, .95, 1.25, 'g');
+    skin(b, fs, 3.1, 2.7, PI - .3, PI + .5, L2, { d: .006 }); skin2(b, fs, -1.5, -1.9, -.4, .3, L2, { d: .006 }); skin(b, fs, -1.9, -3.75, -HP - .55, -HP + .55, L2, { d: .008 }); skin(b, fs, -2.9, -2.93, -HP - .56, -HP + .56, L3, { d: .012 });
+    b.sym(s => {
+      /* gear sponsons */
+      b.loft(spl([[1.25, .12, .08, .4, .62], [.8, .5, -.06, .66, .68], [-1.3, .5, -.06, .66, .68], [-2.0, .12, .12, .44, .62]], 2).map(([z, w, yb, yt, cx]) => ({ at: z, pts: S.rr(w, yt - yb, .16, (yt + yb) / 2, s * cx) })), 0, 0, 0, L1, { crease: 1 });
+      /* swept high wing with anhedral: slats, flaps, ailerons, tall winglet */
+      const WS = x => { const a = Math.abs(x), u = a / 4.5, k = Math.min(1, a / 1.7); return { x, y: 1.52 - u * .3, z: 1.6 - a * .53, c: a < 1.7 ? 2.0 - k * .75 : 1.25 - (a - 1.7) / 2.8 * .75, t: .13 - u * .03 }; };
+      const A = WS(0), K = WS(s * 1.7), T = WS(s * 4.5); foil(b, [A, K, T], L1, { r: [.08, .72] }); foil(b, [A, K, T], L2, { r: [0, .08] }); foil(b, [A, WS(s * .7)], L1, { r: [.72, 1] }); foil(b, [WS(s * .7), K], L2, { r: [.725, 1] }); foil(b, [K, mix(K, T, .6)], L2, { r: [.725, 1] }); foil(b, [mix(K, T, .61), mix(K, T, .97)], L3, { r: [.74, 1] }); foil(b, [mix(K, T, .97), T], L1, { r: [.72, 1] });
+      fin(b, [{ y: T.y - .03, x: s * 4.48, z: T.z - .04, c: .46, t: .09 }, { y: T.y + .2, x: s * 4.54, z: T.z - .2, c: .36, t: .08 }, { y: T.y + .62, x: s * 4.68, z: T.z - .5, c: .2, t: .08 }], L1); b.box(.03, .03, .06, s * 4.53, T.y, T.z + .02, s > 0 ? RED : GRN);
+      /* flap-track fairings */
+      for (const x of [1.1, 2.1, 3.0]) { const w = WS(s * x); b.loft([[.1, .04, -.12, -.04], [-.2, .1, -.2, -.02], [-.6, .1, -.2, -.02], [-.86, .03, -.1, -.04]].map(([z, d, yb, yt]) => fus(w.z - w.c + .6 + z, d, w.y + yb, w.y + yt, 2.4, s * x, 10)), 0, 0, 0, L2, { crease: 1 }); }
+      /* four turbofans on forward-swept pylons: fan cowl, core and plug */
+      for (const x of [1.5, 2.7]) {
+        const w = WS(s * x), y = w.y - .46, z = w.z + .35, px = s * x;
+        b.lathe([[.2, .5], [.215, .54], [.245, .5], [.265, .3], [.265, -.1], [.235, -.42], [.21, -.44]], px, y, z, L1, { seg: 16, crease: .7 }); b.lathe([[.2, .5], [.19, .2], [.19, -.3]], px, y, z, L3, { seg: 16, crease: .7 });
+        b.cyl(.19, .02, px, y, z + .3, 'k', { rx: HP, seg: 14 }); b.lathe([[.001, .44], [.05, .38], [.08, .3]], px, y, z, L3, { seg: 10, crease: 1.2 });
+        b.lathe([[.21, -.4], [.17, -.44], [.15, -.7], [.11, -.84], [.1, -.84]], px, y, z, NZ, { seg: 14, crease: .7 }); b.lathe([[.09, -.8], [.05, -.96], [.001, -1.04]], px, y, z, NZ, { seg: 10, crease: 1.2 });
+        b.ext([[z + .32, y + .24], [w.z - .1, w.y - .02], [w.z - .75, w.y - .02], [z - .5, y + .2], [z - .3, y + .1]], .07, px, 0, 0, L1, { bevel: .02 });
+      }
+    });
+    /* wing box fairing */
+    b.loft(spl([[2.1, .5, 1.36, 1.48], [1.6, .96, 1.36, 1.62], [.7, 1.06, 1.36, 1.66], [-.3, .96, 1.36, 1.6], [-1.2, .6, 1.36, 1.5], [-1.8, .3, 1.36, 1.46]], 2).map(q => fus(...q, 3, 0, 14)), 0, 0, 0, L1, { crease: 1.1 });
+    /* T-tail: swept fin with a team flash, bullet fairing, swept tailplane with elevators */
+    b.ext([[-1.5, 1.44], [-2.8, 1.84], [-2.8, 1.44]], .08, 0, 0, 0, L1, { bevel: .02 });
+    const FR = { y: 1.4, x: 0, z: -2.35, c: 1.85, t: .11 }, FT = { y: 3.0, x: 0, z: -3.62, c: 1.2, t: .1 }; fin(b, [FR, FT], L1, { r: [0, .66] }); fin(b, [FR, FT], L2, { r: [.665, 1] }); patch(fin, b, FR, FT, .7, .8, [.04, .64], 't');
+    const TS = x => ({ x, y: 3.0, z: -3.42 - Math.abs(x) * .42, c: 1.1 - Math.abs(x) * .36, t: .1 }); foil(b, [-1.75, 0, 1.75].map(TS), L1, { r: [0, .68] }); b.sym(s => { foil(b, [TS(s * .12), TS(s * 1.7)], L2, { r: [.685, 1] }); foil(b, [TS(0), TS(s * .12)], L1, { r: [.68, 1] }); foil(b, [TS(s * 1.7), TS(s * 1.75)], L1, { r: [.68, 1] }); });
+    b.lathe([[.001, .5], [.07, .36], [.11, .1], [.11, -.7], [.06, -1.1], [.001, -1.25]], 0, 3.0, -3.6, L1, { seg: 12, crease: 1 });
+    /* refuelling receptacle, antennas, beacons */
+    b.box(.16, .012, .4, 0, 1.47, 3.0, L3); b.box(.03, .14, .24, 0, 1.52, 2.5, L2); b.box(.03, .14, .24, 0, -.06, 2.0, L2); b.box(.03, .14, .24, 0, 1.5, -1.9, L2); b.box(.03, .03, .06, 0, 3.12, -3.4, RED);
+    b.meta.mh = 2.6;
+  },
+  jiutian(b) {
+    const J1 = [0x7d8891, 0, 0, .3, 0, .48], J2 = [0x626c74, 0, 0, .3, 0, .48], J3 = [0xb4babd, 0, 0, .1, 0, .5], NZ = [0x3e4246, 0, 0, .85, 0, .4];
+    /* windowless fuselage: rounded nose with a lighter radome, slab-sided hold, tapered tail */
+    const fs = spl([[4.3, .1, .62, .74, 2], [4.15, .46, .44, .98, 2.2], [3.8, .84, .3, 1.24, 2.4], [3.3, 1.08, .22, 1.42, 2.6], [2.6, 1.2, .2, 1.5, 3], [-1.6, 1.2, .2, 1.5, 3], [-2.4, 1.08, .34, 1.48, 2.8], [-3.2, .8, .62, 1.44, 2.6], [-3.8, .54, .86, 1.4, 2.4], [-4.1, .3, 1.0, 1.34, 2.2]]);
+    b.loft(fs.filter(q => q[0] >= 3.8).map(q => fus(...q, 0, 20)), 0, 0, 0, J3, { crease: 1.1 }); b.loft(fs.filter(q => q[0] <= 3.8).map(q => fus(...q, 0, 20)), 0, 0, 0, J1, { crease: 1.1 });
+    /* satcom hump over the nose, access panels, chin sensor ball */
+    b.loft(spl([[3.7, .3, 1.1, 1.26], [3.3, .66, 1.2, 1.62], [2.7, .74, 1.3, 1.76], [2.0, .64, 1.3, 1.68], [1.5, .3, 1.3, 1.54]], 2).map(q => fus(...q, 2.2, 0, 14)), 0, 0, 0, J3, { crease: 1.1 });
+    skin2(b, fs, 3.2, 2.5, -.3, .5, J2, { d: .006 }); skin2(b, fs, -1.9, -2.6, -.3, .5, J2, { d: .006 });
+    b.cyl(.13, .08, 0, .3, 3.5, J2, { seg: 12 }); b.sph(.18, 0, .16, 3.5, J2, { seg: 12 }); b.cyl(.09, .03, 0, .12, 3.66, 'g', { rx: HP - .2, seg: 10 });
+    /* belly hive module: rows of open launch cells on both flanks and underneath */
+    b.loft([[2.25, .7, -.02, .3], [1.95, 1.34, -.3, .42], [-1.65, 1.34, -.3, .42], [-2.05, .7, -.02, .3]].map(([z, w, yb, yt]) => ({ at: z, pts: S.rr(w, yt - yb, .07, (yt + yb) / 2, 0, 2) })), 0, 0, 0, J2, { crease: .8 });
+    for (let i = 0; i < 9; i++) { const z = 1.6 - i * .385; b.sym(s => { for (const y of [.2, -.07]) { b.box(.02, .2, .3, s * .664, y, z, 'k'); b.box(.03, .05, .3, s * .668, y - .12, z, J1); } }); for (const x of [-.4, 0, .4]) b.box(.3, .02, .3, x, -.294, z, 'k'); }
+    b.sym(s => { b.box(.03, .56, .03, s * .668, .06, 1.8, J1); b.box(.03, .56, .03, s * .668, .06, -1.67, J1); });
+    /* long straight high wing: flaps, ailerons, raked team tips; two store pylons a side */
+    const WS = x => { const a = Math.abs(x), u = a / 6; return { x, y: 1.58 + a * .02, z: .95 - a * .045, c: 1.36 - u * .78, t: .15 - u * .04 }; };
+    foil(b, [-6, 0, 6].map(WS), J1, { r: [0, .72] }); b.loft(spl([[1.5, .5, 1.4, 1.5], [1.0, .9, 1.4, 1.7], [.3, .96, 1.4, 1.74], [-.5, .8, 1.4, 1.62], [-1.2, .4, 1.4, 1.5]], 2).map(q => fus(...q, 3, 0, 14)), 0, 0, 0, J1, { crease: 1.1 });
+    b.sym(s => {
+      foil(b, [WS(0), WS(s * .6)], J1, { r: [.72, 1] }); foil(b, [WS(s * .6), WS(s * 3.2)], J2, { r: [.725, 1] }); foil(b, [WS(s * 3.25), WS(s * 5.7)], J2, { r: [.74, 1] }); foil(b, [WS(s * 5.7), WS(s * 6)], J1, { r: [.72, 1] }); foil(b, [WS(s * 3.2), WS(s * 3.25)], J1, { r: [.72, 1] });
+      foil(b, [WS(s * 6), { x: s * 6.1, y: 1.74, z: .6, c: .4, t: .09 }], 't'); b.box(.03, .03, .06, s * 6.1, 1.74, .5, s > 0 ? RED : GRN);
+      for (const x of [2.0, 3.3]) { const w = WS(s * x); b.ext([[.2, 0], [-.4, 0], [-.32, -.16], [.12, -.16]], .05, s * x, w.y - .07, w.z - .3, J2, { bevel: .01 }); missile(b, s * x, w.y - .33, w.z - 1.0, 1.3, .08, J3, [[0, 2.6, .14], [.45, 3.6, .1]], J2); }
+      /* H-tail: endplate fins with rudders on a wide tailplane */
+      const FR = { y: .86, x: s * 1.9, z: -3.52, c: .8, t: .09 }, FM = { y: 1.3, x: s * 1.9, z: -3.3, c: 1.1, t: .09 }, FT = { y: 2.5, x: s * 1.9, z: -3.82, c: .62, t: .08 }, FK = mix(FM, FT, .82);
+      fin(b, [FR, FM], J1); fin(b, [FM, FK], J1, { r: [0, .66] }); fin(b, [FM, FK], J2, { r: [.665, 1] }); fin(b, [FK, FT], 't');
+    });
+    const TS = x => ({ x, y: 1.3, z: -3.25 - Math.abs(x) * .04, c: 1.1 - Math.abs(x) * .06, t: .1 }); foil(b, [-1.9, 0, 1.9].map(TS), J1, { r: [0, .68] }); b.sym(s => { foil(b, [TS(s * .3), TS(s * 1.84)], J2, { r: [.685, 1] }); foil(b, [TS(0), TS(s * .3)], J1, { r: [.68, 1] }); });
+    /* single turbofan on a pylon above the rear fuselage */
+    b.lathe([[.27, .7], [.29, .76], [.33, .7], [.36, .4], [.36, -.2], [.32, -.62], [.28, -.66]], 0, 2.16, -1.9, J1, { seg: 18, crease: .7 }); b.lathe([[.27, .7], [.26, .3], [.26, -.4]], 0, 2.16, -1.9, J2, { seg: 18, crease: .7 });
+    b.cyl(.26, .02, 0, 2.16, -1.48, 'k', { rx: HP, seg: 16 }); b.lathe([[.001, .62], [.07, .54], [.11, .42]], 0, 2.16, -1.9, J2, { seg: 10, crease: 1.2 });
+    b.lathe([[.28, -.6], [.23, -.68], [.2, -1.0], [.15, -1.16], [.13, -1.16]], 0, 2.16, -1.9, NZ, { seg: 16, crease: .7 }); b.lathe([[.12, -1.1], [.06, -1.3], [.001, -1.4]], 0, 2.16, -1.9, NZ, { seg: 10, crease: 1.2 });
+    b.ext([[-1.25, 2.0], [-1.6, 1.42], [-2.75, 1.4], [-2.5, 2.0]], .16, 0, 0, 0, J1, { bevel: .04 });
+    b.box(.03, .16, .26, 0, 1.56, -.9, J2); b.box(.03, .14, .24, 0, .12, 2.9, J2); antenna(b, 0, 1.72, 2.4, .3); b.box(.03, .03, .06, 0, 1.36, -4.12, [0xfff2c0, 0, 0, 0, 1, .3]);
+    b.meta.muzzle = [0, -.3, .5]; b.meta.mh = 2.5;
   },
 };

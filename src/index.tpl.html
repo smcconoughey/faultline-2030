@@ -59,7 +59,7 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 </style></head><body>
 <div id="game"></div><canvas id="ov"></canvas><div id="selbox"></div>
 <div id="hud">
-  <div id="top"><div id="who"></div><div id="cash">$0</div><div id="pwr">Power <div id="pwrbar"><i></i><b></b></div><span id="pwrt"></span></div><div id="clock">0:00</div><button class="tb" id="bmenu">Menu</button></div>
+  <div id="top"><div id="who"></div><div id="cash">$0</div><div id="pwr">Power <div id="pwrbar"><i></i><b></b></div><span id="pwrt"></span></div><div id="bw" style="display:none;align-items:center;gap:6px;color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase" title="Bandwidth: autonomous units in use / supplied by command buildings">Bandwidth <span id="bwt" style="color:var(--fg,#dfe7ee)"></span></div><div id="clock">0:00</div><button class="tb" id="bmenu">Menu</button></div>
   <div id="msgs"></div><div id="netw"></div><div id="mode"></div><div id="tip"></div>
   <div id="bar">
     <div id="miniw"><canvas id="mini" width="380" height="380"></canvas></div>
@@ -80,7 +80,9 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 <kbd>A</kbd> attack-move · <kbd>S</kbd> stop · <kbd>Q W E R T Y</kbd> / <kbd>Z X C V B N</kbd> command buttons · <kbd>F1 F2 F3</kbd> general's powers · <kbd>Ctrl 1-9</kbd> set group, <kbd>1-9</kbd> recall.<br>
 <kbd>Arrow keys</kbd> or screen edge to scroll · <kbd>wheel</kbd> zoom · <kbd>[</kbd> <kbd>]</kbd> rotate · <kbd>H</kbd> headquarters · <kbd>Space</kbd> last alert · <kbd>Esc</kbd> cancel / menu.</p>
 <p><b>Multiplayer.</b> The host creates an invite code for each guest, the guest answers with a reply code, and the host then sets up the match as usual. There is no pause, and a bot takes over for anyone who leaves.</p>
-<p><b>Factions.</b> The Coalition fields expensive precision hardware and the best air force. Iron Meridian wins with massed armor and artillery. The Ashfall Network is cheap and fast, needs no power, and swarms with technicals and drones.</p>
+<p><b>Factions.</b> The <b>Coalition</b> is networked: scouts and drones mark targets so artillery and aircraft hit harder, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. <b>Iron Meridian</b> is industrial mass: formations fight harder together, the grid can be overcharged, and Heavy Industry or a Cyber Hub (pick one) grows the economy. The <b>Ashfall Network</b> is hidden and cheap: no power, tunnels that link the map, buildings that patch themselves, wrecks that become upgrades.</p>
+<p><b>Rank and commitments.</b> Fighting earns command rank, which unlocks your general's second and third powers (the third also needs the tech building). Each faction makes one doctrine choice at its tech building or power plant.</p>
+<p><b>Autonomous units.</b> Fury wingmen, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take no direct orders. Select them, pick a standing order (Escort, Raid, Hunt, Swarm) and click a zone; they work it, pull back to repair or rearm, and return. They cost more than crewed units, and each uses <b>bandwidth</b> supplied by command buildings. Lose the building and the newest robots go idle. They avoid defenses they have seen, chase decoys, and stop working inside a Jammer Van's field.</p>
 <button class="big" id="bhback">Back</button></div></div>
 <div class="scr" id="mp"><div class="box"><h2>Multiplayer</h2>
 <p>Play over a LAN or the internet with no server. The host and each guest swap two codes by any chat or email. Everyone should use the same browser (Chrome or Edge recommended).</p>

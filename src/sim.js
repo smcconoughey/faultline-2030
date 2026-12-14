@@ -1,4 +1,4 @@
-import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, CHOICE, KIT, RANK_XP, hasReq, mod, costOf, timeOf } from './data.js';
+import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, CHOICE, KIT, DOCS, RANK_XP, hasReq, mod, costOf, timeOf } from './data.js';
 import { buildMap, mapById } from './maps.js';
 import { TAU, HP, clamp, angDiff, turnTo, mkRng, Heap } from './util.js';
 import { aiInit, aiStep } from './ai.js';
@@ -393,7 +393,7 @@ export function createGame(cfg, fx) {
       const wi = canW(d.w, t) ? d.w : canW(d.w2, t) ? d.w2 : null; if (!wi) return;
       const dd = Math.hypot(t.x - e.x, t.z - e.z) - t.r * .7; if (dd > (d.link && painted(t, e.team) ? range * 1.2 : range) || dd < minR) return;
       let s = (dd + 6) / (.2 + Math.min(1.2, DMG[wi.type][t.def.armor]));
-      if (t.kind === 'bld') s *= t.def.w ? 1.1 : 2.2; else if (!t.def.w) s *= 1.4;
+      if (t.def.bait) s *= .5; else if (t.kind === 'bld') s *= t.def.w ? 1.1 : 2.2; else if (!t.def.w) s *= 1.4;
       if (t.id === e.tgt) s *= .7;
       if (s < bs) { bs = s; best = t; }
     });
@@ -539,7 +539,7 @@ export function createGame(cfg, fx) {
     const kam = d.w.type === 'kamikaze';
     let T = o.t === 'attack' ? G.byId.get(o.tgt) : target(e);
     if (o.t === 'attack' && (!T || !T.alive)) { T = null; e.o = { t: 'idle', ax: e.x, az: e.z }; }
-    if (!T && o.t !== 'move' && (G.tick + e.id) % 9 === 0) { T = acquire(e, kam ? 30 : e.sight * .8); if (T) e.tgt = T.id; }
+    if (!T && o.t !== 'move' && !d.auton && (G.tick + e.id) % 9 === 0) { T = acquire(e, kam ? 30 : e.sight * .8); if (T) e.tgt = T.id; }
     if (T) {
       const dd = d2(e, T) - T.r * .7;
       if (kam) {
@@ -552,8 +552,9 @@ export function createGame(cfg, fx) {
       if (d.w2 && dd < d.w2.range && e.cd2 <= 0 && canW(d.w2, T)) fire(e, 1, T);
       return;
     }
-    if (o.t === 'move' || o.t === 'amove') { if (Math.hypot(o.x - e.x, o.z - e.z) < 14) e.o = { t: 'idle', ax: o.x, az: o.z }; else stepFw(e, o.x, o.z); }
-    else loiter(e, o.ax, o.az, 12);
+    const q = e.o;
+    if (q.t === 'move' || q.t === 'amove') { if (Math.hypot(q.x - e.x, q.z - e.z) < 14) e.o = { t: 'idle', ax: q.x, az: q.z }; else stepFw(e, q.x, q.z); }
+    else loiter(e, q.ax ?? e.x, q.az ?? e.z, 12);
   }
 
   /* ---------- economy units ---------- */
@@ -652,7 +653,7 @@ export function createGame(cfg, fx) {
     else if (def.role === 'hauler') e.o = { t: 'haul', st: 0, pile: -1 };
     else {
       const r = b.rally || { x: b.x + (rng() - .5) * 6, z: b.z + b.r + 8 + rng() * 4 };
-      if (def.fw) e.o = { t: 'idle', ax: r.x, az: r.z }; else { e.o = { t: b.rally && def.w && pl.ai ? 'amove' : 'move', x: r.x, z: r.z }; goto(e, r.x, r.z); }
+      if (def.fw) e.o = { t: 'idle', ax: r.x, az: r.z }; else { e.o = { t: b.rally && def.w && (pl.ai || b.dark) ? 'amove' : 'move', x: r.x, z: r.z }; goto(e, r.x, r.z); }
     }
     if (def.fly && !def.jet) e.h = 1;
     G.fx.spawn(e); G.ev.push({ k: 'ready', p: b.p, name: def.name, id: e.id });
@@ -678,6 +679,12 @@ export function createGame(cfg, fx) {
       if (T && d2(e, T) - T.r * .7 > d.w.range) { T = null; e.tgt = 0; }
       if (!T && (G.tick + e.id) % 7 === 0) { T = acquire(e, d.w.range); if (T) e.tgt = T.id; }
       if (T) { const a = Math.atan2(T.x - e.x, T.z - e.z); e.trot = turnTo(e.trot, a, 3.2 * DT); if (Math.abs(angDiff(a, e.trot)) < .12 && e.cd <= 0) fire(e, 0, T); }
+    }
+    if (e.dark && !dark && !e.q.length && pl.has.tech && (G.tick + e.id) % 30 === 0) {
+      const f = F[pl.f]; let best = null, bs = 0, air = false;
+      for (const q of G.players) if (q.team !== pl.team && q.alive) for (const u of q.units) if (u.def.fly && u.def.w && G.sees(pl.team, u)) { air = true; break; }
+      for (const id of f.trains[d.role] || []) { const ud = U[id], w = f.armyW[id]; if (!w || !ud.w || ud.auton || ud.sup || !hasReq(pl, ud.req) || pl.credits < costOf(pl, ud) + 400) continue; const s = w * (air && ud.tags.includes('aa') ? 3 : 1) / ((pl.cnt[id] || 0) + 1) * (.8 + rng() * .4); if (s > bs) { bs = s; best = ud; } }
+      if (best) G.cmd(pl.i, { k: 'train', b: e.id, u: best.id });
     }
     if (e.q.length && !dark) {
       const it = e.q[0]; it.t -= DT * (pl.lowPower ? .5 : 1) * (pl.ch === 'oc' ? 1.25 : 1) * (pl.ai ? DIFF[pl.ai].prod : 1);
@@ -708,13 +715,13 @@ export function createGame(cfg, fx) {
 
   function index() {
     for (const l of hash) l.length = 0;
-    for (const pl of G.players) { pl.units.length = 0; pl.blds.length = 0; pl.has = {}; pl.cnt = {}; pl.power = 0; pl.use = 0; }
+    for (const pl of G.players) { pl.units.length = 0; pl.blds.length = 0; pl.has = {}; pl.cnt = {}; pl.power = 0; pl.use = 0; pl.bwCap = 0; pl.bwUse = 0; }
     let n = 0;
     for (const e of G.ents) {
       if (!e.alive) continue; G.ents[n++] = e; if (!e.in) hash[hi(e.z) * HN + hi(e.x)].push(e);
       const pl = G.players[e.p]; if (!pl) continue;
-      if (e.kind === 'unit') { pl.units.push(e); pl.cnt[e.def.id] = (pl.cnt[e.def.id] || 0) + 1; }
-      else { pl.blds.push(e); if (e.done && e.def.role !== 'derrick') { pl.has[e.def.role] = (pl.has[e.def.role] || 0) + 1; const pw = e.def.power || 0; if (pw > 0) pl.power += pw; else pl.use -= pw; } }
+      if (e.kind === 'unit') { pl.units.push(e); pl.cnt[e.def.id] = (pl.cnt[e.def.id] || 0) + 1; if (e.def.bw) pl.bwUse += e.def.bw; }
+      else { pl.blds.push(e); if (e.done && e.def.role !== 'derrick') { pl.has[e.def.role] = (pl.has[e.def.role] || 0) + 1; const pw = e.def.power || 0; if (pw > 0) pl.power += pw; else pl.use -= pw; if (e.def.bw && !(e.off > G.t)) pl.bwCap += e.def.bw; } }
     }
     G.ents.length = n;
     for (const t of teams) relayOf[t] = false;
@@ -742,9 +749,9 @@ export function createGame(cfg, fx) {
   G.cmd = (pi, c) => {
     const pl = G.players[pi]; if (!pl || !pl.alive || G.over) return false;
     switch (c.k) {
-      case 'move': orderMove(own(pi, c.ids), c.x, c.z, c.amove ? 'amove' : 'move'); return true;
-      case 'attack': { const T = G.byId.get(c.tgt); if (!T || T.team === pl.team) return false; for (const e of own(pi, c.ids)) if (e.def.w && pickW(e, T) >= 0) { if (e.def.jet && e.st === 'park' && e.ammo <= 0) continue; halt(e); e.tgt = T.id; e.egress = 0; e.o = { t: 'attack', tgt: T.id }; } return true; }
-      case 'stop': for (const e of own(pi, c.ids)) { e.tgt = 0; if (e.def.jet) { if (e.st !== 'park') e.o = { t: 'rtb' }; } else if (e.def.fw) e.o = { t: 'idle', ax: e.x, az: e.z }; else setIdle(e); } return true;
+      case 'move': orderMove(own(pi, c.ids).filter(e => !e.def.auton), c.x, c.z, c.amove ? 'amove' : 'move'); return true;
+      case 'attack': { const T = G.byId.get(c.tgt); if (!T || T.team === pl.team) return false; for (const e of own(pi, c.ids)) if (e.def.w && !e.def.auton && pickW(e, T) >= 0) { if (e.def.jet && e.st === 'park' && e.ammo <= 0) continue; halt(e); e.tgt = T.id; e.egress = 0; e.o = { t: 'attack', tgt: T.id }; } return true; }
+      case 'stop': for (const e of own(pi, c.ids)) { e.tgt = 0; e.ms = null; if (e.def.jet) { if (e.st !== 'park') e.o = { t: 'rtb' }; } else if (e.def.fw) e.o = { t: 'idle', ax: e.x, az: e.z }; else setIdle(e); } return true;
       case 'rtb': for (const e of own(pi, c.ids)) if (e.def.jet && e.st !== 'park') e.o = { t: 'rtb' }; return true;
       case 'haul': for (const e of own(pi, c.ids)) if (e.def.role === 'hauler') { halt(e); e.o = { t: 'haul', st: e.carry > 0 ? 2 : 0, pile: c.pile != null ? c.pile : -1 }; } return true;
       case 'capture': { const b = G.byId.get(c.tgt); if (!b || b.def.role !== 'derrick' || b.team === pl.team) return false; for (const e of own(pi, c.ids)) if (e.def.capt) { halt(e); e.o = { t: 'capture', tgt: b.id }; } return true; }
@@ -764,6 +771,7 @@ export function createGame(cfg, fx) {
         const b = G.byId.get(c.b), def = U[c.u]; if (!b || b.p !== pi || !b.done || !def) return false;
         const list = F[pl.f].trains[b.def.role]; if (!list || !list.includes(def.id) || b.q.length >= 9) return false;
         if (!hasReq(pl, def.req)) return false;
+        if (def.bw) { let q = 0; for (const x of pl.blds) for (const it of x.q) q += U[it.id].bw || 0; if (pl.bwUse + q + def.bw > pl.bwCap) { G.ev.push({ k: 'nobw', p: pi }); return false; } }
         const cost = costOf(pl, def); if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
         let slot; if (def.jet) { const fs = freeSlot(pl, b); if (!fs || fs[0] !== b) { G.ev.push({ k: 'noslot', p: pi }); return false; } slot = fs[1]; }
         pl.credits -= cost; pl.stats.spent += cost; const t = timeOf(pl, def); b.q.push({ id: def.id, t, total: t, cost, slot }); return true;
@@ -772,6 +780,9 @@ export function createGame(cfg, fx) {
       case 'rally': { const b = G.byId.get(c.b); if (!b || b.p !== pi) return false; b.rally = { x: c.x, z: c.z }; return true; }
       case 'sell': { const b = G.byId.get(c.b); if (!b || b.p !== pi || b.kind !== 'bld' || b.def.role === 'derrick') return false; const back = Math.round((b.costPaid || costOf(pl, b.def)) * .5 * b.hp / b.maxHp); pl.credits += back; G.fx.sold(b); b.sold = true; kill(b, null); return true; }
       case 'power': return usePower(pl, c.id, c.x, c.z);
+      case 'mission': { const D = DOCS[c.doc]; if (!D) return false; let any = false; for (const e of own(pi, c.ids)) if (e.def.auton && e.def.auton.includes(c.doc)) { e.ms = { x: clamp(c.x, -HALF + 8, HALF - 8), z: clamp(c.z, -HALF + 8, HALF - 8), doc: c.doc, r: D.r }; e.fix = 0; any = true; } return any; }
+      case 'dark': { const b = G.byId.get(c.b); if (!b || b.p !== pi || !b.done || pl.f !== 'meridian' || !pl.has.tech || !(b.def.role === 'factory' || b.def.role === 'airfield' || b.def.role === 'barracks')) return false; b.dark = !b.dark; return true; }
+      case 'buy': { if (c.id !== 'logi' || pl.f !== 'coalition' || !pl.has.tech || pl.logi || pl.credits < 800) return false; pl.credits -= 800; pl.stats.spent += 800; pl.logi = true; G.ev.push({ k: 'choice', p: pi, name: 'Logistics AI' }); return true; }
       case 'up': {
         const b = G.byId.get(c.b), def = B[pl.f + '_' + c.to]; if (!b || b.p !== pi || !b.done || !def || !(b.def.ups || []).includes(c.to)) return false;
         const cost = costOf(pl, def); if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
@@ -850,9 +861,15 @@ export function createGame(cfg, fx) {
       if ((d.paint || e.kit === 'scout') && !dark) near(e.x, e.z, e.sight, t => { if (t.team !== e.team && t.p >= 0 && d2(e, t) < e.sight && G.sees(e.team, t)) (t.pT || (t.pT = {}))[e.team] = till; });
       if (d.jam && !dark) near(e.x, e.z, d.jam, t => { if (t.team !== e.team && t.kind === 'unit' && d2(e, t) < d.jam) t.jamT = till; });
       if (d.cloak && !dark) near(e.x, e.z, d.cloak, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.cloak) t.clk = till; });
+      if (d.spoof && !dark) near(e.x, e.z, d.spoof, t => { if (t.team !== e.team && t.kind === 'unit' && (t.def.auton || t.def.auto) && d2(e, t) < d.spoof) t.spT = till; });
       if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
       if (d.heal && !dark) near(e.x, e.z, d.heal.r, t => { if (t.team === e.team && t !== e && t.kind === 'unit' && t.hp < t.maxHp && t.def.tags.includes(d.heal.tag) && d2(e, t) < d.heal.r) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * d.heal.rate * dt); G.fx.heal(t); } });
       if (!unit) { if (d.f === 'ashfall' && e.hp < e.maxHp && G.t - e.hitT > 8) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .008 * dt); continue; }
+      if (pl.logi && d.role) {
+        if (e.hp < e.maxHp && G.t - e.hitT > 4) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .015 * dt);
+        if (d.role === 'hauler') { if (G.t - e.hitT < 1 && e.hp < e.maxHp * .55 && !e.fleeT) { const b = dropFor(e); if (b) { e.fleeT = G.t + 14; e.o = { t: 'move', x: b.x, z: b.z + b.r + 3 }; goto(e, b.x, b.z + b.r + 3); } } else if (e.fleeT && G.t > e.fleeT) { e.fleeT = 0; if (e.o.t === 'idle' || e.o.t === 'move') e.o = { t: 'haul', st: e.carry > 0 ? 2 : 0, pile: -1 }; } }
+        else if (d.role === 'builder' && e.o.t === 'idle') { let b = null, bd = 60; for (const x of pl.blds) if (x.done && x.hp < x.maxHp * .9 && d2(e, x) < bd) { bd = d2(e, x); b = x; } if (b) e.o = { t: 'repair', tgt: b.id }; }
+      }
       if (d.f === 'meridian' && d.w && !d.fly) { let n = 0; near(e.x, e.z, 14, t => { if (t.p === e.p && t.kind === 'unit' && t.def.w && !t.def.fly && d2(e, t) < 14) n++; }); if (n >= 5) e.formT = till; }
       if ((e.kit === 'fix' || pl.ch === 'log') && e.hp < e.maxHp && G.t - e.hitT > 6 && G.t - e.fireT > 4) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .012 * dt);
       if (d.income && e.o.t === 'idle' && !moving(e) && (e.incA = (e.incA || 0) + dt) >= 2) { e.incA = 0; pl.credits += d.income; pl.stats.earned += d.income; G.fx.cash(e, d.income); }
@@ -861,6 +878,52 @@ export function createGame(cfg, fx) {
         if (d.f === 'ashfall' && d.w) { e.scr = (e.scr || 0) + 1; if (e.scr === 1 || e.scr === 3) { e.up = (e.up || 0) + 1; e.dmgM *= 1.12; const k = e.hp / e.maxHp; e.maxHp = Math.round(e.maxHp * 1.12); e.hp = e.maxHp * k; G.fx.promote(e); } }
       }
     }
+  }
+
+  /* ---------- autonomous units: zone + doctrine, bandwidth, readable rules ---------- */
+  const coverAt = (team, x, z, air) => { let n = 0; near(x, z, 44, t => { if (!t.alive || t.team === team || t.p < 0 || !G.sees(team, t)) return; const w = t.def.w; if (w && (air ? w.aa : w.ag !== false && t.kind === 'bld') && Math.hypot(t.x - x, t.z - z) < w.range + 3) n++; }); return n; };
+  function homeOf(e, pl) {
+    const role = e.def.fly ? 'airfield' : 'wolfbay'; let b = null, bd = 1e9;
+    for (const x of pl.blds) if (x.done && (x.def.role === role || x.def.role === 'hq')) { const dd = d2(e, x) + (x.def.role === role ? 0 : 60); if (dd < bd) { bd = dd; b = x; } }
+    return b || { x: pl.sx, z: pl.sz, r: 6 };
+  }
+  function autoThink(e) {
+    const d = e.def, pl = G.players[e.p], ms = e.ms, jet = d.jet, home = homeOf(e, pl), hx = home.x, hz = home.z + home.r + 6;
+    let use = 0; for (const u of pl.units) if (u.def.bw && u.id <= e.id) use += u.def.bw;
+    e.stall = use > pl.bwCap;
+    const hold = () => { e.tgt = 0; if (jet) { if (e.st !== 'park' && e.o.t !== 'rtb') e.o = { t: 'rtb' }; } else if (d.fw) e.o = { t: 'idle', ax: hx, az: hz + 8 }; else if (Math.hypot(e.x - hx, e.z - hz) > 9 && e.o.t !== 'move') { e.o = { t: 'move', x: hx, z: hz }; reqPath(e, hx, hz); } };
+    if (e.spT > G.t) { if (d.fly) hold(); else { e.tgt = 0; halt(e); e.o = { t: 'idle', ax: e.x, az: e.z }; e.cd = Math.max(e.cd, 1.2); } return; }
+    if (e.stall) { hold(); return; }
+    if (!ms) { if (d.fly) hold(); return; }
+    if (jet) { if (e.st === 'park') { if (e.ammo < e.maxAmmo || e.hp < e.maxHp * .8) return; } else if (e.o.t === 'rtb') return; else if (e.hp < e.maxHp * .45) { e.o = { t: 'rtb' }; return; } }
+    else if (e.fix) { if (e.hp >= e.maxHp * .95) e.fix = 0; else { hold(); if (Math.hypot(e.x - hx, e.z - hz) < 22) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .03); return; } }
+    else if (e.hp < e.maxHp * .4) { e.fix = 1; hold(); return; }
+    if (d.hive) {
+      e.o = { t: 'idle', ax: ms.x, az: ms.z }; e.hvT = (e.hvT || 0) + .5;
+      if (e.hvT >= d.hive.every && (pl.cnt[d.hive.id] || 0) < d.hive.max && Math.hypot(e.x - ms.x, e.z - ms.z) < 30) {
+        const ts = []; near(e.x, e.z, 62, t => { if (t.alive && t.team !== e.team && t.p >= 0 && G.sees(e.team, t) && d2(e, t) < 62) ts.push(t); });
+        if (ts.length) { e.hvT = 0; const T = ts[Math.floor(rng() * ts.length)], m = addUnit(d.hive.id, e.p, e.x, e.z, e.rot); m.h = e.h - 2; pl.stats.built--; m.tgt = T.id; m.o = { t: 'attack', tgt: T.id }; G.fx.spawn(m); }
+      }
+      return;
+    }
+    let cx = ms.x, cz = ms.z; const R = ms.r, esc = ms.doc === 'escort';
+    if (esc) { let b = null, bd = 60; for (const u of pl.units) if (u.def.w && !u.def.auton && !u.def.auto && !u.def.role && !u.def.jet && !u.in) { const dd = Math.hypot(u.x - ms.x, u.z - ms.z); if (dd < bd) { bd = dd; b = u; } } if (b) { cx = b.x; cz = b.z; } }
+    let best = null, bs = .05;
+    near(cx, cz, R, t => {
+      if (!t.alive || t.team === e.team || t.p < 0 || !G.sees(e.team, t) || Math.hypot(t.x - cx, t.z - cz) > R || pickW(e, t) < 0) return;
+      const td = t.def; let v;
+      if (td.bait) v = 5;
+      else if (esc) v = td.w ? 2 + td.cost / 1000 : .5;
+      else if (ms.doc === 'hunt') { if (td.armor === 'inf') return; v = td.role === 'hauler' ? 6 : td.cost / 400; }
+      else v = td.role === 'hauler' || td.role === 'builder' ? 6 : td.role === 'power' || td.role === 'depot' || td.tags.includes('arty') ? 3 : t.kind === 'bld' && !td.w ? 1.5 : td.w ? .4 : 1;
+      if (!esc) { const n = coverAt(e.team, t.x, t.z, d.fly); if (n > 1) return; if (n) v *= .15; }
+      v /= 1 + Math.hypot(t.x - e.x, t.z - e.z) / 60;
+      if (v > bs) { bs = v; best = t; }
+    });
+    if (best) { e.tgt = best.id; if (e.o.t !== 'attack' || e.o.tgt !== best.id) { if (!d.fly) halt(e); e.o = { t: 'attack', tgt: best.id, auto: 1 }; } return; }
+    if (jet) { if (e.st === 'park') { if (!(e.sortT > G.t)) { e.sortT = G.t + 40; e.o = { t: 'move', x: cx, z: cz }; } } else if (e.o.t !== 'move') e.o = { t: 'move', x: cx, z: cz }; }
+    else if (d.fw) e.o = { t: 'idle', ax: cx, az: cz };
+    else if (e.o.t === 'attack' || Math.hypot(e.x - cx, e.z - cz) > (esc ? 8 : R * .5)) { const a = (e.id % 8) / 8 * TAU, tx = cx + Math.cos(a) * 4.5, tz = cz + Math.sin(a) * 4.5; if (e.o.t !== 'amove' || Math.hypot(e.o.x - tx, e.o.z - tz) > 6) { e.tgt = 0; e.o = { t: 'amove', x: tx, z: tz }; reqPath(e, tx, tz); } }
   }
 
   /* ---------- tick ---------- */
@@ -890,6 +953,8 @@ export function createGame(cfg, fx) {
       if (e.cd > 0) e.cd -= rate; if (e.cd2 > 0) e.cd2 -= rate;
       if (e.jamT > G.t && d.w && d.tags.includes('drone')) { if (d.w.type === 'kamikaze') { e.hp -= 45 * DT; if (e.hp <= 0) { kill(e, null); continue; } } else e.cd = Math.max(e.cd, .5); }
       if (e.off > G.t && !d.fly) continue;
+      if (d.auton && (G.tick + e.id) % 15 === 0) autoThink(e);
+      if (d.auto && d.w && G.t - e.born > 70) { kill(e, null); continue; }
       if (e.drop) { e.h = Math.max(0, e.h - 8 * DT); if (e.h <= 0) { e.drop = 0; G.fx.boom(e.x, gy(e.x, e.z), e.z, 2, 'dust'); } continue; }
       if (d.jet) updJet(e); else if (d.fw) updFw(e); else if (d.role === 'hauler') updHauler(e); else if (d.role === 'builder') updBuilder(e); else if (e.o.t === 'capture') updCapture(e); else if (e.o.t === 'enter') updEnter(e); else updCombat(e);
     }
