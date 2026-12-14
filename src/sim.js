@@ -5,7 +5,7 @@ import { aiInit, aiStep } from './ai.js';
 
 export const DT = 1 / 30;
 const NOFX = new Proxy({}, { get: () => () => { } });
-const SLOT = (b, i) => ({ x: b.x + .96, z: b.z - 5.76 + i * 3.84, rot: -HP });
+const SLOT = (b, i) => ({ x: b.x + (i % 2 ? 2.3 : -.6), z: b.z - 5.76 + i * 3.84, rot: -HP });
 const TUR = { tank: 1, ifv: 1, spg: 1 };
 export const isAir = e => !!e.def.fly && e.h > 1.5;
 const canW = (w, t) => !!w && (isAir(t) ? !!w.aa : w.ag !== false) && DMG[w.type][t.def.armor] > 0;
@@ -285,6 +285,10 @@ export function createGame(cfg, fx) {
     if (!e.path) { e.v = Math.max(0, e.v - e.speed * 4 * DT); return !e.pr; }
     const tx = e.path[e.pi], tz = e.path[e.pi + 1], dx = tx - e.x, dz = tz - e.z, L = Math.hypot(dx, dz), last = e.pi + 2 >= e.path.length;
     if (L < (last ? .9 : 1.8)) { e.pi += 2; if (e.pi >= e.path.length) { e.path = null; return true; } return false; }
+    if (last && L < 16 && (e.o.t === 'move' || e.o.t === 'amove') && (G.tick + e.id) % 3 === 0) {
+      let hit = false; near(e.x, e.z, e.r + 3, o => { if (!hit && o !== e && o.kind === 'unit' && o.p === e.p && !o.def.fly && !moving(o) && Math.hypot(o.x - e.x, o.z - e.z) < (e.r + o.r) * 1.12 && Math.hypot(o.x - tx, o.z - tz) < L + 1) hit = true; });
+      if (hit) { e.path = null; return true; }
+    }
     const want = Math.atan2(dx, dz), df = Math.abs(angDiff(want, e.rot));
     e.rot = turnTo(e.rot, want, d.turn * DT);
     let sp = e.speed * (inf ? 1 : df > 1 ? 0 : df > .5 ? .45 : 1);

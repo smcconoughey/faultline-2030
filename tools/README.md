@@ -1,8 +1,11 @@
 # Tools
 
-Headless test scripts and the photo search script. Run from this folder after `npm install`. They expect Chrome at `/usr/bin/google-chrome` (edit `executablePath` for your machine).
+Run from the repository root after `npm install`. The browser scripts use Playwright's Chromium and serve three.js from `node_modules`, so they work offline.
 
-- `node run.mjs coalition meridian 900`: bot-versus-bot match, prints state every 30 game seconds, saves screenshots
-- `node ui.mjs`: simulated mouse test (select, build, train, power)
-- `node shot.mjs`: screenshot of the command bar
-- `python3 fetch_photos.py`: searches Wikimedia Commons for public-domain photos (rate-limited, slow)
+- `node tools/build.mjs [entry] [out] [--dev] [--inline-art]`: bundle `src/` into one page. Defaults to `src/main.js` and `index.html`.
+- `node tools/simrun.mjs <map> <minutes> [difficulty]`: headless bot match, no browser. Prints credits, unit and building counts, kills and income once a game minute.
+- `node tools/play.cjs <map> <seconds[@camera],...> <out> [quality] [human|spectate]`: bot match in headless Chromium with screenshots written to `.shots/`. Camera is `p/<player>/<distance>`, `f/0/<distance>` (follow the fighting) or `x/z/distance/yaw`.
+- `node tools/view.cjs units,<faction or id+id>,<spacing>,x,<distance> <out>`: render unit or building models on a plain floor.
+- `node tools/mapdump.mjs <map>`: ASCII dump of a map's terrain and blocking grid.
+- `python3 tools/fetch_photos.py`: search Wikimedia Commons for public-domain and CC BY photo candidates into `tools/raw/` (rate-limited, slow).
+- `python3 tools/pick_photos.py`: crop the chosen candidates into `art/` and rewrite `CREDITS.md`.

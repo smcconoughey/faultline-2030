@@ -91,6 +91,39 @@ export const MAPS = [
     center: { hills: [[0, 0, 26, 26, 3]], derricks: [[0, 0]], towns: [[0, 0, 14, 4]] },
   },
   {
+    id: 'tripoint', name: 'Tripoint', players: 3, N: 208, biome: 'temperate', sym: 3, seed: 37,
+    desc: 'Three bases on a ring road around a crossroads village. Ridges screen each neighbour until the last stretch.',
+    sector: {
+      starts: [[0, -150]],
+      mesas: [[96, -52, 13, 24, 9], [-42, -76, 11, 8, 7], [-64, -192, 24, 8, 8]],
+      lakes: [[-86, -124, 13, 9]],
+      roads: [{ pts: [[0, -150], [-18, -104], [-8, -50], [0, 0]], w: 7 }, { pts: [[0, -150], [60, -136], [124, -96], [152, -30], [150, 30], [130, 75]], w: 5 }],
+      forests: [[-86, -124, 26, .5], [44, -100, 14, .45], [150, -150, 20, .5]],
+      towns: [[40, -56, 13, 5]],
+      piles: [[-30, -178], [30, -178], [-52, -112], [16, -74]],
+      derricks: [[74, -156], [-24, -40]],
+    },
+    center: { towns: [[0, 0, 24, 10]], derricks: [[0, 0]] },
+  },
+  {
+    id: 'whiteout', name: 'Whiteout Pass', players: 4, N: 208, biome: 'winter', sym: 2, seed: 43, teams: [1, 1, 2, 2],
+    desc: 'Two allied bases a side and a mountain wall between them. Two passes and the long way round. Built for 2 v 2.',
+    sector: {
+      starts: [[-150, -70], [-150, 70]],
+      mesas: [[-198, 0, 8, 28, 8], [-84, 0, 9, 15, 7], [-120, -184, 30, 8, 8]],
+      lakes: [[-104, -140, 15, 9]],
+      roads: [
+        { pts: [[-150, -70], [-84, -56], [0, -50]], w: 7 }, { pts: [[-150, 70], [-84, 56], [0, 50]], w: 7 },
+        { pts: [[-150, -70], [-162, 0], [-150, 70]], w: 5 }, { pts: [[-150, 70], [-110, 130], [-50, 170], [0, 178], [50, 170]], w: 5 },
+      ],
+      forests: [[-104, -140, 26, .5], [-60, 118, 18, .5], [-190, -140, 14, .5], [-30, 0, 12, .45]],
+      towns: [[-44, -104, 12, 4]],
+      piles: [[-182, -92], [-178, -44], [-182, 92], [-178, 44], [-112, -22], [-112, 22]],
+      derricks: [[-128, 0], [-32, -26], [-32, 80]],
+    },
+    center: { mesas: [[0, -112, 12, 38, 10], [0, 112, 12, 38, 10], [0, 0, 10, 24, 9]] },
+  },
+  {
     id: 'starfall', name: 'Starfall Basin', players: 5, N: 240, biome: 'desert', sym: 5, seed: 59,
     desc: 'Five armies ring a ruined oil city. Mesas wall off each neighbour, so every path bends toward the centre.',
     sector: {
@@ -108,6 +141,21 @@ export const MAPS = [
       derricks: [[58, -52], [118, -150]],
     },
     center: { towns: [[0, 0, 42, 22]], derricks: [[-14, 8], [14, 8], [0, -16]], hills: [[0, 0, 60, 60, -1.4]] },
+  },
+  {
+    id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67,
+    desc: 'Six camps on the open steppe. A ring road joins the neighbours and six spokes meet at the depot town.',
+    sector: {
+      starts: [[0, -190]],
+      mesas: [[86, -132, 9, 22, 9], [38, -72, 9, 10, 7]],
+      lakes: [[-62, -132, 12, 14]],
+      roads: [{ pts: [[0, -190], [0, -120], [0, -50], [0, 0]], w: 7 }, { pts: [[0, -190], [60, -186], [122, -150], [164.5, -95]], w: 5 }],
+      forests: [[-62, -132, 22, .45], [60, -214, 16, .45], [28, -104, 10, .4]],
+      towns: [[-28, -92, 10, 3]],
+      piles: [[-28, -214], [28, -214], [32, -152], [16, -86]],
+      derricks: [[46, -138], [-16, -62]],
+    },
+    center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
   },
   {
     id: 'circuit', name: 'Iron Circuit', players: 8, N: 256, biome: 'temperate', sym: 8, seed: 71,

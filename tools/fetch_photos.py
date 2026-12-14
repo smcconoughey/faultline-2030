@@ -63,6 +63,14 @@ S={
 'p_swarm':['drone swarm','small unmanned aircraft swarm launch'],
 'p_scudstrike':['Scud missile launch','ballistic missile launch night'],
 'p_convoy':['technicals convoy pickup trucks fighters','pickup trucks convoy desert armed'],
+'c_ranger2':['US Army infantry soldier M4 carbine patrol','soldiers M4 rifle live fire exercise','infantry squad patrol Afghanistan'],
+'c_dozer2':['D7 bulldozer Army','Caterpillar D9 armored bulldozer','Army bulldozer engineers construction'],
+'m_truck2':['Ural-4320','KamAZ military truck','Ural truck army'],
+'a_pickup2':['Toyota Land Cruiser pickup','Toyota Hilux','pickup truck loaded cargo'],
+'a_worker2':['Afghan workers construction','laborers shovel road construction','bricklayer wall Afghanistan'],
+'b_depot2':['shipping containers stacked yard','military supply depot pallets forklift','container yard port stacks'],
+'b_barracks2':['Army barracks building','military camp tents rows','forward operating base tents aerial'],
+'a_shahed2':['Shahed-136','HESA Shahed 136','Geran-2','loitering munition delta wing'],
 }
 def api(q):
     u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode({'action':'query','format':'json','generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap','prop':'imageinfo','iiprop':'size|extmetadata|mime|url','iiurlwidth':480,'iiextmetadatafilter':'LicenseShortName|License|Artist|Credit'})

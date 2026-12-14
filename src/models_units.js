@@ -337,7 +337,7 @@ function dozer(b, f) {
   b.sym(s => b.box(.08, 1.4, .5, s * 1.66, .78, 2.5, 's')); b.box(1.5, .2, .1, 0, 1.0, -1.78, 't'); b.meta.mh = 3.1;
 }
 const INF = {
-  ranger: { top: 0x6b6f58, legs: 0x7a7c62, vest: 0x4a4e3e, head: 'helmet', hc: 0x6b6f58, gun: 0x1b1c1e, pack: 1 },
+  ranger: { top: 0x8c8668, legs: 0x827c60, vest: 0x9a8c68, head: 'helmet', hc: 0x8a8264, gun: 0x1b1c1e, pack: 1 },
   conscript: { top: 0x4c5a3c, legs: 0x445034, vest: 0x39422e, head: 'helmet', hc: 0x3e4a30, gun: 0x4a3524 },
   militia: { top: 0xa8946c, legs: 0x5a5044, vest: 0x4a3c2c, head: 'wrap', hc: 0x8a3a2a, gun: 0x4a3524 },
   worker: { top: 0x7c7466, legs: 0x4a4a52, vest: 0xd98a20, head: 'cap', hc: 0xd9a520, gun: 0 },

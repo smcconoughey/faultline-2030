@@ -8,8 +8,8 @@ const { open } = require('./pw.cjs'); const { execSync } = require('child_proces
   await pg.waitForFunction('window.__start', null, { timeout: 60000 });
   const r = await pg.evaluate(([map, q, who]) => {
     const fs = ['coalition', 'meridian', 'ashfall'], gens = { coalition: ['c_air', 'c_armor', 'c_ops'], meridian: ['m_tank', 'm_arty', 'm_air'], ashfall: ['a_swarm', 'a_demo', 'a_ghost'] };
-    const n = { dustdevil: 2, frostline: 2, crossroads: 4, atoll: 4, starfall: 5, circuit: 8, twinfronts: 8 }[map] || 2;
-    const players = Array.from({ length: n }, (_, i) => ({ f: fs[i % 3], gen: gens[fs[i % 3]][i % 3], team: map === 'twinfronts' ? (i < 4 ? 1 : 2) : 100 + i, color: i, ai: who === 'human' && i === 0 ? null : 'hard', start: i }));
+    const n = { dustdevil: 2, frostline: 2, tripoint: 3, crossroads: 4, atoll: 4, whiteout: 4, starfall: 5, sixwinds: 6, circuit: 8, twinfronts: 8 }[map] || 2;
+    const players = Array.from({ length: n }, (_, i) => ({ f: fs[i % 3], gen: gens[fs[i % 3]][i % 3], team: map === 'twinfronts' ? (i < 4 ? 1 : 2) : map === 'whiteout' ? (i < 2 ? 1 : 2) : 100 + i, color: i, ai: who === 'human' && i === 0 ? null : 'hard', start: i }));
     const t = performance.now(); window.__start({ map, players, credits: 8000, fog: true, seed: 7, local: 0, spectate: who !== 'human' }, q); return performance.now() - t;
   }, [map, q, who]);
   console.log('start ms', r.toFixed(0));
