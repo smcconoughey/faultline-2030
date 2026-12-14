@@ -755,5 +755,7 @@ export function createGame(cfg, fx) {
       if (alive.size <= 1) { G.over = true; G.winTeam = alive.size ? [...alive][0] : -1; G.ev.push({ k: 'over', team: G.winTeam }); }
     }
   };
+  G.setAI = (pi, level) => { const pl = G.players[pi]; if (pl && !pl.ai) { pl.ai = level; aiInit(G, pl); } };
+  G.hash = () => { let h = G.tick | 0; const mix = v => { h = (Math.imul(h ^ (v | 0), 0x45d9f3b) + 0x9e3779b9) | 0; }; for (const e of G.ents) { mix(e.id); mix(e.x * 256); mix(e.z * 256); mix(e.hp * 16); } for (const pl of G.players) mix(pl.credits); return h; };
   return G;
 }

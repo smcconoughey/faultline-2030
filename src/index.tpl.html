@@ -48,22 +48,27 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 #gdesc{margin-top:10px;padding:10px 12px;background:var(--pan);border:1px solid var(--line);color:var(--dim);min-height:64px}#gdesc b{color:var(--tx)}
 #opts{display:flex;gap:16px;margin-top:10px;align-items:center}#opts label{color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase;display:flex;flex-direction:column;gap:3px;min-width:140px}
 #sbtn{display:flex;gap:12px;margin-top:16px}#sbtn .big{margin:0;width:220px}
-#pause,#end,#help,#cred{background:#05080bd9}#cred .box{text-align:left}#credl{max-height:46vh;overflow:auto;font-size:12px;line-height:1.5;color:var(--dim);border:1px solid var(--line);padding:8px 12px;margin:10px 0}#credl a{color:var(--acc)}.box{background:var(--pan);border:1px solid var(--acc);padding:24px 30px;min-width:340px;max-width:860px;text-align:center}.box table{border-collapse:collapse;margin:12px auto;text-align:left}.box td,.box th{padding:4px 12px;border-bottom:1px solid var(--line)}.box th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+#pause,#end,#help,#cred,#mp{background:#05080bd9}#mp .box{text-align:left;width:860px}#mpcols{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:8px 0 14px}#mpcols h3{margin:6px 0 8px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
+#mp textarea,#mp input{width:100%;box-sizing:border-box;background:#05080b;border:1px solid var(--line);color:var(--tx);font:11px ui-monospace,monospace;padding:6px;resize:none}#mp textarea{height:54px;margin:6px 0 4px;word-break:break-all}#mp input{font:inherit;width:180px;margin-left:8px}
+#mpcols button{background:var(--pan2);border:1px solid var(--line);padding:6px 12px;cursor:pointer;margin-bottom:6px}#mpcols button:hover{border-color:var(--acc)}#mpcols button:disabled{opacity:.4;cursor:default}#mpcols button.go{border-color:var(--acc);margin-top:8px}
+#mplist,#mpstat{font-size:12px;color:var(--dim);line-height:1.5;min-height:36px;margin-top:6px;white-space:pre-line}.mpr{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;font-size:12px;color:var(--dim)}
+#netw{position:absolute;top:60px;left:50%;transform:translateX(-50%);background:#05080be6;border:1px solid var(--gold);color:var(--gold);padding:8px 18px;display:none;pointer-events:none}
+#pause,#end,#help,#cred{}#cred .box{text-align:left}#credl{max-height:46vh;overflow:auto;font-size:12px;line-height:1.5;color:var(--dim);border:1px solid var(--line);padding:8px 12px;margin:10px 0}#credl a{color:var(--acc)}.box{background:var(--pan);border:1px solid var(--acc);padding:24px 30px;min-width:340px;max-width:860px;text-align:center}.box table{border-collapse:collapse;margin:12px auto;text-align:left}.box td,.box th{padding:4px 12px;border-bottom:1px solid var(--line)}.box th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
 #help .box{text-align:left;line-height:1.6}#help kbd{background:#05080b;border:1px solid var(--line);border-radius:3px;padding:1px 6px;font:12px ui-monospace,monospace;color:var(--gold)}
 #load{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#06090d;z-index:30;font-size:16px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim)}
 </style></head><body>
 <div id="game"></div><canvas id="ov"></canvas><div id="selbox"></div>
 <div id="hud">
   <div id="top"><div id="who"></div><div id="cash">$0</div><div id="pwr">Power <div id="pwrbar"><i></i><b></b></div><span id="pwrt"></span></div><div id="clock">0:00</div><button class="tb" id="bmenu">Menu</button></div>
-  <div id="msgs"></div><div id="mode"></div><div id="tip"></div>
+  <div id="msgs"></div><div id="netw"></div><div id="mode"></div><div id="tip"></div>
   <div id="bar">
     <div id="miniw"><canvas id="mini" width="380" height="380"></canvas></div>
     <div id="info"><div id="port"><b></b></div><div id="idata"><div id="iname"></div><div id="icls"></div><div id="ihp"><i></i></div><div id="idesc"></div><div id="istat"></div><div id="queue"></div><div id="multi"></div></div></div>
     <div id="cmdw"><div id="cmd"></div><div id="pows"></div></div>
   </div>
 </div>
-<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; modern warfare skirmish</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bhelp">How to play</button><button class="big" id="bcred">Photo credits</button></div>
-<div class="scr" id="setup"><h2>Skirmish setup</h2>
+<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; modern warfare skirmish</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bmulti">Multiplayer</button><button class="big" id="bhelp">How to play</button><button class="big" id="bcred">Photo credits</button></div>
+<div class="scr" id="setup"><h2 id="stitle">Skirmish setup</h2>
   <div id="srow"><div id="maps"></div><div id="mprev"><canvas id="mcan" width="330" height="330"></canvas><div id="mdesc"></div></div>
   <div id="slots"><table><thead><tr><th></th><th>Player</th><th>Faction</th><th>General</th><th>Team</th><th></th></tr></thead><tbody id="stb"></tbody></table><div id="gdesc"></div>
   <div id="opts"><label>Starting cash<select id="ocash"><option value="5000">$5,000</option><option value="8000" selected>$8,000</option><option value="12000">$12,000</option><option value="20000">$20,000</option></select></label><label>Fog of war<select id="ofog"><option value="1">On</option><option value="0">Off</option></select></label><label>Graphics<select id="ogfx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label></div>
@@ -74,8 +79,22 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 <p><kbd>Left click</kbd> select · <kbd>drag</kbd> box select · <kbd>double click</kbd> select all of a type · <kbd>Right click</kbd> move, attack, gather, capture, repair or set a rally point.<br>
 <kbd>A</kbd> attack-move · <kbd>S</kbd> stop · <kbd>Q W E R T Y</kbd> / <kbd>Z X C V B N</kbd> command buttons · <kbd>F1 F2 F3</kbd> general's powers · <kbd>Ctrl 1-9</kbd> set group, <kbd>1-9</kbd> recall.<br>
 <kbd>Arrow keys</kbd> or screen edge to scroll · <kbd>wheel</kbd> zoom · <kbd>[</kbd> <kbd>]</kbd> rotate · <kbd>H</kbd> headquarters · <kbd>Space</kbd> last alert · <kbd>Esc</kbd> cancel / menu.</p>
+<p><b>Multiplayer.</b> The host creates an invite code for each guest, the guest answers with a reply code, and the host then sets up the match as usual. There is no pause, and a bot takes over for anyone who leaves.</p>
 <p><b>Factions.</b> The Coalition fields expensive precision hardware and the best air force. Iron Meridian wins with massed armor and artillery. The Ashfall Network is cheap and fast, needs no power, and swarms with technicals and drones.</p>
 <button class="big" id="bhback">Back</button></div></div>
+<div class="scr" id="mp"><div class="box"><h2>Multiplayer</h2>
+<p>Play over a LAN or the internet with no server. The host and each guest swap two codes by any chat or email. Everyone should use the same browser (Chrome or Edge recommended).</p>
+<label class="mpl">Your name <input id="mpname" maxlength="16" value="Player"></label>
+<div id="mpcols"><div><h3>Host a game</h3>
+<button id="mpinv">1 · Create invite code</button><textarea id="mpoffer" readonly placeholder="The invite code appears here. Send it to one guest."></textarea><button id="mpcopy1">Copy invite</button>
+<textarea id="mpans" placeholder="3 · Paste that guest's reply code here"></textarea><button id="mpacc">Connect guest</button>
+<div id="mplist"></div><button class="go" id="mpsetup" disabled>Set up match</button></div>
+<div><h3>Join a game</h3>
+<textarea id="mpin" placeholder="2 · Paste the host's invite code here"></textarea><button id="mpjoin">Create reply code</button>
+<textarea id="mpreply" readonly placeholder="The reply code appears here. Send it back to the host."></textarea><button id="mpcopy2">Copy reply</button>
+<div class="mpr"><label>Faction <select id="mpf"></select></label><label>General <select id="mpg"></select></label></div>
+<div id="mpstat">Not connected.</div></div></div>
+<button class="big" id="mpback">Back</button></div></div>
 <div class="scr" id="cred"><div class="box"><h2>Photo credits</h2><p>Portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Unit names are those of the real vehicles; this game is not affiliated with or endorsed by any manufacturer or armed force.</p><div id="credl"></div><button class="big" id="bcback">Back</button></div></div>
 <div class="scr" id="pause"><div class="box"><h2>Paused</h2><button class="big go" id="bresume">Resume</button><button class="big" id="brestart">Restart</button><button class="big" id="bquit">Quit to menu</button>
 <div id="popts" style="margin-top:14px;display:flex;gap:16px;justify-content:center;color:var(--dim)"><label>Volume <input type="range" id="ovol" min="0" max="100" value="50"></label><label>Speed <select id="ospd" style="width:auto"><option value="1">Normal</option><option value="1.5">Fast</option><option value="2">Faster</option></select></label></div></div></div>

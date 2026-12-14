@@ -4,6 +4,7 @@ import { createUI } from './ui.js';
 import { setMuted } from './audio.js';
 import { MAPS } from './maps.js';
 import { gensOf } from './data.js';
+import { createNet } from './net.js';
 
 const qs = new URLSearchParams(location.search), host = document.getElementById('game');
 let saved = null; try { saved = localStorage.getItem('fl_gfx'); } catch (e) { }
@@ -33,25 +34,97 @@ function stepDemo(dt) {
 }
 
 
-const app = {
-  start(c, q) {
-    if (q && q !== R.quality) { R.setQuality(q); try { localStorage.setItem('fl_gfx', q); } catch (e) { } }
-    demo = null; setMuted(false); R.cam.yaw = 0; cfg = c; G = createGame(c, R.hooks); R.setGame(G, c.local || 0, !!c.spectate); ui.bind(G, c.local || 0, !!c.spectate); paused = false; acc = 0; last = performance.now();
+/* lockstep multiplayer: commands are scheduled DELAY turns ahead and a turn runs only when every human's input for it has arrived */
+const TURN = 3, DELAY = 2;
+let mp = null;
+function mpBegin(c) {
+  const humans = new Set(); c.players.forEach((p, i) => { if (!p.ai) humans.add(i); });
+  mp = { humans, me: c.spectate ? -1 : c.local, piOf: new Map(), inp: new Map(), out: [], drops: new Map(), hashes: new Map(), pend: new Map(), last: new Map(), sent: -1, done: -1, wait: 0, bad: false };
+  if (net.role === 'host') c.players.forEach((p, i) => { if (p.net) mp.piOf.set(p.net, i); });
+}
+function mpHash(T, h) {
+  const mine = mp.hashes.get(T);
+  if (mine === undefined) { if (!mp.pend.has(T)) mp.pend.set(T, []); mp.pend.get(T).push(h); }
+  else if (mine !== h && !mp.bad) { mp.bad = true; ui.note('Out of sync with another player. The match may no longer agree between computers.', 'warn'); }
+}
+function mpStore(m) {
+  if (!mp || !Number.isInteger(m.t) || !Array.isArray(m.c) || m.c.length > 80) return;
+  let row = mp.inp.get(m.t); if (!row) mp.inp.set(m.t, row = new Map());
+  row.set(m.p, m.c); mp.last.set(m.p, m.t); if (Array.isArray(m.h)) mpHash(m.h[0], m.h[1]);
+}
+function mpEnd(text) {
+  for (const T of [...mp.inp.keys()].sort((a, b) => a - b)) { const c = mp.inp.get(T).get(mp.me); if (c) for (const x of c) G.cmd(mp.me, x); }
+  for (const x of mp.out) G.cmd(mp.me, x);
+  for (const pi of mp.humans) if (pi !== mp.me) G.setAI(pi, 'medium');
+  mp = null; net.leave(); if (text) ui.note(text, 'warn');
+}
+function mpTurn() {
+  const T = G.tick / TURN;
+  if (mp.sent !== T) {
+    mp.sent = T;
+    if (T % 20 === 0) { const h = G.hash(); mp.hashes.set(T, h); mp.hashes.delete(T - 200); for (const o of mp.pend.get(T) || []) mpHash(T, o); mp.pend.delete(T); }
+    if (mp.me >= 0 && mp.humans.has(mp.me)) {
+      const m = { k: 'in', t: T + DELAY, p: mp.me, c: mp.out }; if (T % 20 === 0) m.h = [T, mp.hashes.get(T)];
+      mp.out = []; mpStore(m); if (net.role === 'host') net.all(m); else net.send(0, m);
+    }
+  }
+  const dr = mp.drops.get(T);
+  if (dr) { for (const pi of dr) if (mp.humans.delete(pi)) { G.setAI(pi, 'medium'); ui.note(G.players[pi].name + ' disconnected. A bot has taken over.', 'warn'); } mp.drops.delete(T); }
+  if (net.role === 'host' && !net.peers.size) { mpEnd(); return true; }
+  if (T < DELAY) return true;
+  const row = mp.inp.get(T);
+  for (const pi of mp.humans) if (!row || !row.has(pi)) return false;
+  for (const pi of [...mp.humans].sort((a, b) => a - b)) for (const c of row.get(pi)) G.cmd(pi, c);
+  mp.inp.delete(T); return true;
+}
+const net = createNet({
+  open: id => ui.netEvent('open', id),
+  close: id => {
+    if (mp && G) {
+      if (id === 0) mpEnd('Lost the connection to the host. Bots have taken over the other players.');
+      else { const pi = mp.piOf.get(id); if (pi !== undefined && mp.humans.has(pi)) { const m = { k: 'drop', p: pi, t: Math.max((mp.last.get(pi) ?? DELAY - 1) + 1, DELAY) }; mp.drops.set(m.t, [...(mp.drops.get(m.t) || []), pi]); net.all(m); } }
+    }
+    ui.netEvent('close', id);
   },
-  restart() { if (cfg) app.start({ ...cfg, seed: cfg.seed + 1 }); },
-  stop() { G = null; paused = false; ui.unbind(); startDemo(); },
-  setPaused(p) { paused = p; }, setSpeed(v) { speed = v; },
+  msg: (id, m) => {
+    if (m.k === 'in') { if (!mp) return; if (net.role === 'host') { const pi = mp.piOf.get(id); if (pi === undefined) return; m.p = pi; mpStore(m); net.all(m, id); } else if (id === 0) mpStore(m); }
+    else if (m.k === 'drop') { if (mp && id === 0 && Number.isInteger(m.t)) mp.drops.set(m.t, [...(mp.drops.get(m.t) || []), m.p]); }
+    else if (m.k === 'start') { if (id === 0 && net.role === 'guest') ui.netStart(m.cfg); }
+    else ui.netMsg(id, m);
+  },
+});
+
+const app = {
+  net, mp: () => !!mp,
+  queue(c) { if (mp.out.length < 80) mp.out.push(c); return true; },
+  startNet(c) { app.start(c, null, true); },
+  start(c, q, online) {
+    if (q && q !== R.quality) { R.setQuality(q); try { localStorage.setItem('fl_gfx', q); } catch (e) { } }
+    demo = null; setMuted(false); R.cam.yaw = 0; cfg = c; mp = null; if (online) mpBegin(c); else net.leave(); speed = online ? 1 : speed; G = createGame(c, R.hooks); R.setGame(G, c.local || 0, !!c.spectate); ui.bind(G, c.local || 0, !!c.spectate); paused = false; acc = 0; last = performance.now();
+  },
+  restart() { if (cfg && !mp) app.start({ ...cfg, seed: cfg.seed + 1 }); },
+  stop() { G = null; paused = false; mp = null; net.leave(); ui.unbind(); startDemo(); },
+  setPaused(p) { paused = p && !mp; }, setSpeed(v) { if (!mp) speed = v; },
 };
 const ui = createUI(R, app);
 
 function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (G) {
-    if (!paused) { acc += dt * speed; let n = 0; while (acc >= DT && n < 6) { G.step(); acc -= DT; n++; } if (n === 6) acc = 0; }
+    if (!paused) {
+      acc += dt * speed; let n = 0, held = false;
+      while (acc >= DT && n < 6) {
+        if (mp && G.tick % TURN === 0 && mp.done !== G.tick) { if (!mpTurn()) { held = true; break; } if (mp) mp.done = G.tick; }
+        G.step(); acc -= DT; n++;
+      }
+      if (n === 6 && !mp) acc = 0; if (held) acc = Math.min(acc, DT);
+      if (mp) { mp.wait = held ? mp.wait + dt : 0; ui.netWait(mp.wait > 1.5 ? [...mp.humans].filter(pi => !(mp.inp.get(G.tick / TURN) || new Map()).has(pi)).map(pi => G.players[pi].name) : null); }
+    }
     R.frame(paused ? 1 : acc / DT, paused ? 0 : dt); ui.frame(dt, paused);
   } else if (demo) stepDemo(dt);
   if (!window.__noLoop) requestAnimationFrame(frame);
 }
-Object.assign(window, { __start: (c, q) => app.start(c, q), __G: () => G, __R: R, __ui: ui, __step: n => { for (let i = 0; i < n && G; i++) G.step(); }, __render: (dt = 1 / 30) => { R.frame(1, dt); ui.frame(dt, false); } });
+Object.assign(window, { __start: (c, q) => app.start(c, q), __mp: () => mp, __q: c => (mp ? app.queue(c) : false), __G: () => G, __R: R, __ui: ui, __step: n => { for (let i = 0; i < n && G; i++) G.step(); }, __render: (dt = 1 / 30) => { R.frame(1, dt); ui.frame(dt, false); } });
 if (!window.__noLoop) requestAnimationFrame(frame);
+addEventListener('pagehide', () => net.leave());
 startDemo();

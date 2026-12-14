@@ -1,12 +1,13 @@
 # Faultline 2030
 
-An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots on ten maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
+An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots or other players on ten maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
 
 ## Play
 Open `index.html` in a browser, or serve the folder (`python3 -m http.server`, then http://localhost:8000). three.js loads from a CDN, so the first load needs a connection.
 
 - **Skirmish** lets you pick the map, each slot's faction, general, team, colour and bot difficulty, plus starting cash, fog of war and graphics quality.
 - **Quick Battle** drops you into a random small map.
+- **Multiplayer** is peer to peer with no server. The host creates an invite code per guest, each guest sends back a reply code, and the host then sets up the match (remote players, bots and teams in any mix, up to the map's player count). Everyone should use the same browser engine; a checksum warns if games drift apart. A bot takes over for anyone who disconnects.
 - **How to Play** lists the controls. Short version: left-drag selects, right-click orders, `A` attack-moves, `Q W E R T Y` / `Z X C V B N` are the command grid, `F1`–`F3` fire general powers, `Ctrl+1..9` sets control groups.
 
 ## What is in it
@@ -18,7 +19,8 @@ Open `index.html` in a browser, or serve the folder (`python3 -m http.server`, t
 ## Layout
 - `index.html`: the built game (generated, do not edit by hand)
 - `src/`: the source, as ES modules
-  - `sim.js`: deterministic 30 Hz simulation with no rendering code. Every player input goes through `G.cmd(player, command)`, which is the hook for lockstep multiplayer later.
+  - `sim.js`: deterministic 30 Hz simulation with no rendering code. Every player input goes through `G.cmd(player, command)`, which is what multiplayer replays on every computer.
+  - `net.js`: WebRTC data-channel sessions with hand-swapped invite codes; the lockstep turn loop is in `main.js`
   - `ai.js`: bot opponents
   - `data.js`: factions, generals, units, buildings, powers, difficulty
   - `maps.js`: map definitions and terrain generation

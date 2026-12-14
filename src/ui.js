@@ -31,8 +31,12 @@ export function createUI(R, app) {
   function msg(text, cls = '', key) { const now = performance.now(); if (key) { if (now - (msgT[key] || 0) < 4000) return; msgT[key] = now; } const m = $('#msgs'), d = el('div', cls, text); m.appendChild(d); while (m.children.length > 6) m.firstChild.remove(); setTimeout(() => d.remove(), 7000); }
 
   /* ---------- skirmish setup ---------- */
-  const S = { map: 'starfall', slots: [], credits: 8000, fog: 1 }, prevCache = {};
-  function defaultSlots() { const d = mapById(S.map); S.slots = Array.from({ length: d.players }, (_, i) => ({ type: i ? 'medium' : 'you', f: 'random', gen: 'random', team: d.teams ? d.teams[i] : 0, color: i })); }
+  const S = { map: 'starfall', slots: [], credits: 8000, fog: 1 }, prevCache = {}, net = app.net; let online = false;
+  function defaultSlots() {
+    const d = mapById(S.map), ps = online ? [...net.peers] : [];
+    S.slots = Array.from({ length: d.players }, (_, i) => { const p = i && ps[i - 1]; return { type: !i ? 'you' : p ? 'net:' + p[0] : 'medium', f: p ? p[1].f : 'random', gen: p ? p[1].gen : 'random', team: d.teams ? d.teams[i] : 0, color: i }; });
+  }
+  const peerOf = sl => sl.type.startsWith('net:') ? net.peers.get(+sl.type.slice(4)) : null;
   function drawPreview() {
     const d = mapById(S.map), c = $('#mcan'), g = c.getContext('2d');
     let pv = prevCache[d.id]; if (!pv) { const M = buildMap(d), im = new ImageData(M.miniColors(), M.N, M.N), t = document.createElement('canvas'); t.width = t.height = M.N; t.getContext('2d').putImageData(im, 0, 0); pv = prevCache[d.id] = { t, M }; }
@@ -44,6 +48,7 @@ export function createUI(R, app) {
     $('#mdesc').innerHTML = `<b style="color:var(--tx)">${d.name}</b> · ${d.players} players · ${pv.M.bio.name}<br>${d.desc}`;
   }
   function renderSetup() {
+    $('#stitle').textContent = online ? 'Multiplayer setup' : 'Skirmish setup';
     const maps = $('#maps'); maps.innerHTML = '';
     for (const d of MAPS) { const c = el('div', 'mc' + (d.id === S.map ? ' on' : ''), `<b>${d.name}</b><small>${d.players} players · ${d.biome}</small>`); c.onclick = () => { S.map = d.id; defaultSlots(); renderSetup(); sfx('click'); }; maps.appendChild(c); }
     const tb = $('#stb'); tb.innerHTML = '';
@@ -51,7 +56,7 @@ export function createUI(R, app) {
     S.slots.forEach((sl, i) => {
       const tr = el('tr'), td = n => { const t = el('td'); if (n) t.appendChild(n); tr.appendChild(t); return t; };
       td().innerHTML = `<b>${i + 1}</b>`;
-      td(sel([['you', 'You'], ...Object.keys(DIFF).map(k => [k, DIFF[k].name + ' AI']), ['closed', 'Closed']], sl.type, v => { if (v === 'you') S.slots.forEach(o => { if (o.type === 'you') o.type = 'medium'; }); sl.type = v; }));
+      td(sel([['you', 'You'], ...(online ? [...net.peers].map(([id, p]) => ['net:' + id, p.name]) : []), ...Object.keys(DIFF).map(k => [k, DIFF[k].name + ' AI']), ['closed', 'Closed']], sl.type, v => { if (v === 'you' || v.startsWith('net:')) S.slots.forEach(o => { if (o.type === v) o.type = 'medium'; }); sl.type = v; const p = peerOf(sl); if (p) { sl.f = p.f; sl.gen = p.gen; } }));
       if (sl.type === 'closed') { td(); td(); td(); td(); } else {
         td(sel([['random', 'Random'], ...Object.keys(F).map(k => [k, F[k].name])], sl.f, v => { sl.f = v; sl.gen = 'random'; }));
         td(sel([['random', 'Random'], ...(sl.f === 'random' ? [] : gensOf(sl.f).map(k => [k, GENERALS[k].title]))], sl.gen, v => { sl.gen = v; }));
@@ -66,17 +71,18 @@ export function createUI(R, app) {
     else { const f = F[you.f]; gd.innerHTML = `<b style="color:${f.ui}">${f.name}.</b> ${f.blurb}` + (you.gen !== 'random' ? `<br><b>${GENERALS[you.gen].name}, ${GENERALS[you.gen].title}.</b> ${GENERALS[you.gen].desc} Powers: ${GENERALS[you.gen].powers.map(p => POW[p].name).join(', ')}.` : '<br>General: random.'); }
     $('#ocash').value = S.credits; $('#ofog').value = S.fog;
     drawPreview();
+    if (online) net.all({ k: 'lobby', map: mapById(S.map).name, rows: S.slots.filter(o => o.type !== 'closed').map(o => { const p = peerOf(o); return [o.type === 'you' ? myName() : p ? p.name : (DIFF[o.type] ? DIFF[o.type].name + ' AI' : 'AI'), o.f === 'random' ? 'Random' : F[o.f].name, o.team ? 'Team ' + o.team : 'No team']; }) });
   }
   function buildCfg() {
     const act = S.slots.map((s, i) => ({ s, i })).filter(o => o.s.type !== 'closed'); if (act.length < 2) return null;
-    const players = act.map(({ s, i }) => { const f = s.f === 'random' ? Object.keys(F)[Math.floor(Math.random() * 3)] : s.f, gs = gensOf(f); return { f, gen: s.gen === 'random' || !gs.includes(s.gen) ? gs[Math.floor(Math.random() * gs.length)] : s.gen, team: s.team || 100 + i, color: s.color, ai: s.type === 'you' ? null : s.type, start: i, name: s.type === 'you' ? 'You' : DIFF[s.type].name + ' AI ' + (i + 1) }; });
+    const players = act.map(({ s, i }) => { const p = online && peerOf(s), f = s.f === 'random' ? Object.keys(F)[Math.floor(Math.random() * 3)] : s.f, gs = gensOf(f); return { f, gen: s.gen === 'random' || !gs.includes(s.gen) ? gs[Math.floor(Math.random() * gs.length)] : s.gen, team: s.team || 100 + i, color: s.color, ai: s.type === 'you' || p ? null : DIFF[s.type] ? s.type : 'medium', net: p ? +s.type.slice(4) : undefined, start: i, name: s.type === 'you' ? (online ? myName() : 'You') : p ? p.name : (DIFF[s.type] || DIFF.medium).name + ' AI ' + (i + 1) }; });
     if (new Set(players.map(p => p.team)).size < 2) return null;
-    const local = players.findIndex(p => !p.ai);
+    const local = players.findIndex(p => !p.ai && !p.net);
     return { map: S.map, players, credits: S.credits, fog: !!S.fog, seed: Math.floor(Math.random() * 1e6) + 1, local: Math.max(0, local), spectate: local < 0 };
   }
   const show = id => { for (const s of document.querySelectorAll('.scr')) s.style.display = s.id === id ? 'flex' : 'none'; };
-  $('#bskirm').onclick = () => { initAudio(); sfx('click'); if (!S.slots.length) defaultSlots(); renderSetup(); show('setup'); };
-  $('#bquick').onclick = () => { initAudio(); const two = MAPS.filter(m => m.players <= 4); S.map = two[Math.floor(Math.random() * two.length)].id; defaultSlots(); launch(); };
+  $('#bskirm').onclick = () => { initAudio(); sfx('click'); if (online) { online = false; net.leave(); S.slots = []; } if (!S.slots.length) defaultSlots(); renderSetup(); show('setup'); };
+  $('#bquick').onclick = () => { initAudio(); online = false; net.leave(); const two = MAPS.filter(m => m.players <= 4); S.map = two[Math.floor(Math.random() * two.length)].id; defaultSlots(); launch(); };
   $('#bcred').onclick = () => {
     const l = $('#credl');
     if (!l.firstChild) for (const [t, pg, lic, cr] of window.__CREDITS || []) { const d = document.createElement('div'), a = document.createElement('a'); a.href = pg; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t; d.append(a, ` · ${lic} · ${cr}`); l.append(d); }
@@ -86,7 +92,51 @@ export function createUI(R, app) {
   $('#bhelp').onclick = () => show('help'); $('#bhback').onclick = () => show(G ? 'pause' : 'menu'); $('#bback').onclick = () => show('menu');
   $('#ocash').onchange = e => { S.credits = +e.target.value; }; $('#ofog').onchange = e => { S.fog = +e.target.value; };
   $('#bstart').onclick = launch;
-  function launch() { initAudio(); const cfg = buildCfg(); if (!cfg) { sfx('deny'); $('#gdesc').innerHTML = '<b style="color:#f08070">Need at least two players on different teams.</b>'; return; } $('#load').style.display = 'flex'; show(''); setTimeout(() => { app.start(cfg, $('#ogfx').value); $('#load').style.display = 'none'; }, 30); }
+  function launch() {
+    initAudio(); const cfg = buildCfg(); if (!cfg) { sfx('deny'); $('#gdesc').innerHTML = '<b style="color:#f08070">Need at least two players on different teams.</b>'; return; }
+    const live = online && net.peers.size > 0;
+    if (live) for (const id of net.peers.keys()) { const pi = cfg.players.findIndex(p => p.net === id); net.send(id, { k: 'start', cfg: { ...cfg, local: Math.max(0, pi), spectate: pi < 0 } }); }
+    $('#load').style.display = 'flex'; show(''); setTimeout(() => { app.start(cfg, $('#ogfx').value, live); $('#load').style.display = 'none'; }, 30);
+  }
+
+  /* ---------- multiplayer lobby ---------- */
+  const clean = (v, n = 16) => String(v == null ? '' : v).replace(/[^\w .\-]/g, '').slice(0, n) || 'Player';
+  const myName = () => clean($('#mpname').value);
+  const mpStat = t => { $('#mpstat').textContent = t; };
+  function mpList() { $('#mplist').textContent = net.peers.size ? 'Connected: ' + [...net.peers.values()].map(p => p.name).join(', ') : 'No guests connected yet.'; $('#mpsetup').disabled = !net.peers.size; }
+  function mpGens() { const f = $('#mpf').value, g = $('#mpg'); g.innerHTML = '<option value="random">Random</option>'; if (f !== 'random') for (const k of gensOf(f)) { const o = el('option', '', GENERALS[k].title); o.value = k; g.appendChild(o); } }
+  const hello = () => net.send(0, { k: 'hello', name: myName(), f: $('#mpf').value, gen: $('#mpg').value });
+  { const f = $('#mpf'); f.innerHTML = '<option value="random">Random</option>'; for (const k in F) { const o = el('option', '', F[k].name); o.value = k; f.appendChild(o); } mpGens(); }
+  $('#mpf').onchange = () => { mpGens(); hello(); }; $('#mpg').onchange = hello; $('#mpname').onchange = () => { hello(); if (online) renderSetup(); };
+  $('#bmulti').onclick = () => { initAudio(); sfx('click'); mpList(); show('mp'); };
+  $('#mpback').onclick = () => show('menu');
+  $('#mpinv').onclick = () => { $('#mpoffer').value = 'Working…'; net.invite().then(c => { $('#mpoffer').value = c; }, () => { $('#mpoffer').value = 'This browser could not create an invite.'; }); };
+  $('#mpacc').onclick = () => net.accept($('#mpans').value).then(() => { $('#mplist').textContent = 'Connecting…'; }, () => { $('#mplist').textContent = 'That reply code did not work. Create a new invite and try again.'; });
+  $('#mpjoin').onclick = () => { $('#mpreply').value = 'Working…'; net.join($('#mpin').value).then(c => { $('#mpreply').value = c; mpStat('Send the reply code to the host.'); }, () => { $('#mpreply').value = ''; mpStat('That invite code did not work.'); }); };
+  const copy = id => () => { const t = $(id); t.select(); try { navigator.clipboard.writeText(t.value).catch(() => document.execCommand('copy')); } catch (e) { try { document.execCommand('copy'); } catch (x) { } } };
+  $('#mpcopy1').onclick = copy('#mpoffer'); $('#mpcopy2').onclick = copy('#mpreply');
+  $('#mpsetup').onclick = () => { online = true; defaultSlots(); renderSetup(); show('setup'); };
+  function netEvent(k, id) {
+    if (k === 'open') { if (id === 0) { mpStat('Connected. Waiting for the host to start the match.'); hello(); } else { $('#mpoffer').value = ''; $('#mpans').value = ''; mpList(); } return; }
+    if (id === 0) { if (!G) mpStat('Disconnected from the host.'); return; }
+    for (const sl of S.slots) if (sl.type === 'net:' + id) sl.type = 'medium';
+    mpList(); if (online && !G && $('#setup').style.display === 'flex') renderSetup();
+  }
+  function netMsg(id, m) {
+    if (m.k === 'hello' && id) {
+      const p = net.peers.get(id); if (!p) return;
+      p.name = clean(m.name); p.f = F[m.f] ? m.f : 'random'; p.gen = p.f !== 'random' && gensOf(p.f).includes(m.gen) ? m.gen : 'random';
+      for (const sl of S.slots) if (sl.type === 'net:' + id) { sl.f = p.f; sl.gen = p.gen; }
+      mpList(); if (online && !G && $('#setup').style.display === 'flex') renderSetup();
+    } else if (m.k === 'lobby' && id === 0 && !G && Array.isArray(m.rows)) mpStat('Connected. Waiting for the host to start the match.\n\nMap: ' + clean(m.map, 40) + '\n' + m.rows.slice(0, 8).map(r => Array.isArray(r) ? r.slice(0, 3).map(v => clean(v, 24)).join(' · ') : '').join('\n'));
+  }
+  function netStart(c) {
+    if (!c || !mapById(c.map) || !Array.isArray(c.players) || c.players.length < 2 || c.players.length > 8) return;
+    const players = c.players.map((p, i) => { const f = F[p.f] ? p.f : 'coalition', gs = gensOf(f); return { f, gen: gs.includes(p.gen) ? p.gen : gs[0], team: +p.team || 100 + i, color: (+p.color || 0) % COLORS.length, ai: p.ai == null ? null : DIFF[p.ai] ? p.ai : 'medium', start: +p.start || 0, name: clean(p.name, 24) }; });
+    const cfg = { map: c.map, players, credits: clamp(+c.credits || 8000, 1000, 50000), fog: !!c.fog, seed: +c.seed | 0 || 1, local: clamp(+c.local | 0, 0, players.length - 1), spectate: !!c.spectate };
+    initAudio(); $('#load').style.display = 'flex'; show(''); setTimeout(() => { app.start(cfg, null, true); $('#load').style.display = 'none'; }, 30);
+  }
+  function netWait(names) { const e = $('#netw'); e.style.display = names ? 'block' : 'none'; if (names) e.textContent = 'Waiting for ' + (names.join(', ') || 'players') + '…'; }
   $('#bmenu').onclick = () => togglePause(true); $('#bresume').onclick = () => togglePause(false);
   $('#brestart').onclick = () => { show(''); app.restart(); }; $('#bquit').onclick = $('#equit').onclick = () => { app.stop(); };
   $('#eagain').onclick = () => { show(''); app.restart(); }; $('#ewatch').onclick = () => { show(''); R.spectate = spectate = true; app.setPaused(false); };
@@ -98,7 +148,8 @@ export function createUI(R, app) {
     G = g; me = local; pl = G.players[me]; spectate = spec; mode = null; drag = null; panelSig = ''; ended = false; alertAt = null; pings = []; shown = pl.credits;
     for (const k in groups) delete groups[k]; for (const k in pics) delete pics[k];
     document.documentElement.style.setProperty('--acc', F[pl.f].ui);
-    $('#hud').style.display = 'block'; show(''); $('#msgs').innerHTML = '';
+    $('#hud').style.display = 'block'; show(''); $('#msgs').innerHTML = ''; netWait(null);
+    { const on = app.mp(); $('#brestart').style.display = $('#eagain').style.display = on ? 'none' : ''; $('#ospd').parentNode.style.display = on ? 'none' : ''; }
     $('#who').innerHTML = spectate ? 'Observer' : `${F[pl.f].name}<small>${GENERALS[pl.gen].name} · ${GENERALS[pl.gen].title}</small>`;
     const N = G.N, im = new ImageData(G.M.miniColors(), N, N); miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = N; miniBase.getContext('2d').putImageData(im, 0, 0);
     fogCv = document.createElement('canvas'); fogCv.width = fogCv.height = G.FN;
@@ -113,7 +164,14 @@ export function createUI(R, app) {
   function select(list, add) { if (!add) R.sel.clear(); for (const e of list) R.sel.add(e.id); panelSig = ''; }
   function setMode(m) { mode = m; R.setGhost(m && m.t === 'place' ? m.def : null); if (!m || m.t !== 'power') R.setReticle(0); const md = $('#mode'); md.style.display = m ? 'block' : 'none'; if (m) md.textContent = m.t === 'place' ? 'Place ' + m.def.name + ' · right click to cancel' : m.t === 'power' ? POW[m.id].name + ' · choose a target' : 'Attack move · choose a destination'; panelSig = ''; }
   function armPower(id) { if (spectate) return; const s = pl.pw.find(q => q.id === id); if (!s) return; if (s.cd > 0) { sfx('deny'); msg(`${POW[id].name} is not ready.`, 'warn', 'pw'); return; } sfx('click'); setMode({ t: 'power', id }); }
-  const cmd = c => G.cmd(me, c);
+  const cmd = c => {
+    if (!app.mp()) return G.cmd(me, c);
+    if (!pl.alive || G.over) return false;
+    if (c.k === 'build') { const d = B[c.bid], [x, z] = G.snapB(d, c.x, c.z); if (pl.credits < costOf(pl, d) || !G.canPlace(d, x, z, G.cfg.fog === false ? null : pl.team)) return false; }
+    else if (c.k === 'train') { if (pl.credits < costOf(pl, U[c.u])) return false; }
+    else if (c.k === 'power') { const s = pl.pw.find(q => q.id === c.id); if (!s || s.cd > 0) return false; }
+    return app.queue(c);
+  };
 
   /* ---------- command panel ---------- */
   function tip(t) { const e = $('#tip'); if (!t) { e.style.display = 'none'; return; } e.style.display = 'block'; e.innerHTML = `${t.cost != null ? `<span class="c">$${t.cost}</span>` : ''}<h4>${t.title}</h4><div class="k">${t.cls || ''}</div><p>${t.desc || ''}</p>${t.stats ? `<p style="color:var(--tx)">${t.stats}</p>` : ''}${t.req ? `<div class="r">${t.req}</div>` : ''}`; }
@@ -336,5 +394,5 @@ export function createUI(R, app) {
     if ((miniT += dt) > .12) { miniT = 0; drawMini(); }
   }
   show('menu');
-  return { bind, unbind, frame, S, launch, renderSetup, defaultSlots, select, setMode };
+  return { bind, unbind, frame, S, launch, renderSetup, defaultSlots, select, setMode, note: msg, netEvent, netMsg, netStart, netWait };
 }
