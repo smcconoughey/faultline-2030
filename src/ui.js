@@ -11,7 +11,7 @@ const picId = d => (d.kind === 'bld' ? (d.role === 'derrick' ? 'b_derrick' : 'b_
 export function createUI(R, app) {
   const ov = $('#ov'), octx = ov.getContext('2d'), cv = R.renderer.domElement, mini = $('#mini'), mctx = mini.getContext('2d');
   let G = null, me = 0, pl = null, spectate = false, mode = null, drag = null, panelSig = '', btns = [], lastClick = { t: 0, id: 0 }, miniBase = null, fogCv = null, miniT = 0, shown = 0, ended = false, alertAt = null, pings = []; let rankShown = -1;
-  const mouse = { x: 0, y: 0, in: false }, keys = {}, groups = {}, pics = {};
+  const mouse = { x: 0, y: 0, in: false, out: null }, keys = {}, groups = {}, pics = {};
   const ART = window.__ART;
 
   /* ---------- portraits: real photo when the slot has one, rendered model otherwise ---------- */
@@ -92,7 +92,15 @@ export function createUI(R, app) {
   $('#bhelp').onclick = () => show('help'); $('#bhback').onclick = () => show(G ? 'pause' : 'menu'); $('#bback').onclick = () => show('menu');
   $('#ocash').onchange = e => { S.credits = +e.target.value; }; $('#ofog').onchange = e => { S.fog = +e.target.value; };
   $('#bstart').onclick = launch;
+  function fullscreen(on) {
+    const d = document.documentElement, kb = navigator.keyboard;
+    if (on && !document.fullscreenElement && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).then(() => kb && kb.lock && kb.lock().catch(() => {})).catch(() => {});
+    else if (!on && document.fullscreenElement) { if (kb && kb.unlock) kb.unlock(); document.exitFullscreen().catch(() => {}); }
+  }
+  document.addEventListener('fullscreenchange', () => { $('#bfull').textContent = document.fullscreenElement ? 'Windowed' : 'Fullscreen'; });
+  $('#bfull').onclick = () => { const on = !document.fullscreenElement; try { localStorage.fl_full = on ? '1' : '0'; } catch (e) {} fullscreen(on); };
   function launch() {
+    let pref = '1'; try { pref = localStorage.fl_full || '1'; } catch (e) {} if (pref === '1') fullscreen(true);
     initAudio(); const cfg = buildCfg(); if (!cfg) { sfx('deny'); $('#gdesc').innerHTML = '<b style="color:#f08070">Need at least two players on different teams.</b>'; return; }
     const live = online && net.peers.size > 0;
     if (live) for (const id of net.peers.keys()) { const pi = cfg.players.findIndex(p => p.net === id); net.send(id, { k: 'start', cfg: { ...cfg, local: Math.max(0, pi), spectate: pi < 0 } }); }
@@ -289,16 +297,18 @@ export function createUI(R, app) {
     if (!G) return; initAudio();
     if (ev.button === 0) drag = { x: ev.clientX, y: ev.clientY, box: false };
     else if (ev.button === 1) { drag = { x: ev.clientX, y: ev.clientY, pan: true }; ev.preventDefault(); }
-    else if (ev.button === 2) { if (mode) { setMode(null); return; } if (spectate) return; const g = R.pick(ev.clientX, ev.clientY); if (g) context(g.x, g.z, R.entAt(ev.clientX, ev.clientY)); }
+    else if (ev.button === 2) { if (mode) { setMode(null); return; } drag = { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, pan: true, r: true, moved: false }; }
   });
   addEventListener('mousemove', ev => {
-    mouse.x = ev.clientX; mouse.y = ev.clientY; mouse.in = true; if (!G) return;
+    mouse.x = ev.clientX; mouse.y = ev.clientY; mouse.in = true; mouse.out = null; if (!G) return;
+    if (drag && drag.r && !drag.moved) { if (Math.abs(ev.clientX - drag.x0) + Math.abs(ev.clientY - drag.y0) < 7) return; drag.moved = true; }
     if (drag && drag.pan) { const k = R.cam.dist * .0016, dx = ev.clientX - drag.x, dy = ev.clientY - drag.y, c = Math.cos(R.cam.yaw), s = Math.sin(R.cam.yaw); R.cam.x -= (dx * c + dy * s) * k; R.cam.z -= (-dx * s + dy * c) * k; drag.x = ev.clientX; drag.y = ev.clientY; }
     else if (drag && !mode) { if (Math.abs(ev.clientX - drag.x) + Math.abs(ev.clientY - drag.y) > 8) drag.box = true; if (drag.box) { const b = $('#selbox').style; b.display = 'block'; b.left = Math.min(drag.x, ev.clientX) + 'px'; b.top = Math.min(drag.y, ev.clientY) + 'px'; b.width = Math.abs(ev.clientX - drag.x) + 'px'; b.height = Math.abs(ev.clientY - drag.y) + 'px'; } }
   });
-  document.addEventListener('mouseleave', () => { mouse.in = false; });
+  document.addEventListener('mouseleave', () => { mouse.in = false; const m = 40, x = mouse.x, y = mouse.y; mouse.out = G && (x < m || y < m || x > innerWidth - m || y > innerHeight - m) ? { dx: x < m ? -1 : x > innerWidth - m ? 1 : 0, dz: y < m ? -1 : y > innerHeight - m ? 1 : 0 } : null; });
   addEventListener('mouseup', ev => {
     if (!G || !drag) return; const d = drag; drag = null; $('#selbox').style.display = 'none';
+    if (d.r && ev.button === 2 && !d.moved && !spectate) { const g = R.pick(d.x0, d.y0); if (g) context(g.x, g.z, R.entAt(d.x0, d.y0)); return; }
     if (d.pan || ev.button !== 0) return;
     if (d.box && !mode) {
       let list = R.inBox(Math.min(d.x, ev.clientX), Math.min(d.y, ev.clientY), Math.max(d.x, ev.clientX), Math.max(d.y, ev.clientY), mine);
@@ -313,18 +323,22 @@ export function createUI(R, app) {
     if (k === 'Escape') { if (mode) setMode(null); else if ($('#pause').style.display === 'flex') togglePause(false); else if (R.sel.size) { R.sel.clear(); panelSig = ''; } else togglePause(true); return; }
     if (ended || $('#pause').style.display === 'flex') return;
     if (k.startsWith('Arrow') || k === ' ' || k.startsWith('F') && k.length === 2) ev.preventDefault();
-    if (k >= '1' && k <= '9') { if (ev.ctrlKey || ev.metaKey) { groups[k] = [...R.sel]; ev.preventDefault(); msg('Group ' + k + ' set.', '', 'grp'); } else if (groups[k]) { const l = groups[k].map(id => G.byId.get(id)).filter(Boolean); if (l.length) { if (keys.last === k && performance.now() - keys.lastT < 350) { R.cam.x = l[0].x; R.cam.z = l[0].z; } select(l); } } keys.last = k; keys.lastT = performance.now(); return; }
+    const dg = /^Digit[1-9]$/.test(ev.code) ? ev.code[5] : k >= '1' && k <= '9' ? k : null;
+    if (dg) { const k = dg; if (ev.ctrlKey || ev.metaKey || ev.shiftKey) { groups[k] = [...R.sel]; ev.preventDefault(); msg('Group ' + k + ' set.', '', 'grp'); } else if (groups[k]) { const l = groups[k].map(id => G.byId.get(id)).filter(Boolean); if (l.length) { if (keys.last === k && performance.now() - keys.lastT < 350) { R.cam.x = l[0].x; R.cam.z = l[0].z; } select(l); } } keys.last = k; keys.lastT = performance.now(); return; }
     if (k === 'H') { const hq = pl.hq && pl.hq.alive ? pl.hq : null; R.cam.x = hq ? hq.x : pl.sx; R.cam.z = hq ? hq.z : pl.sz; if (hq && !spectate) select([hq]); return; }
     if (k === ' ' && alertAt) { R.cam.x = alertAt.x; R.cam.z = alertAt.z; return; }
     if (/^F[1-6]$/.test(k)) { ev.preventDefault(); const s = pl.pw[+k[1] - 1]; if (s) armPower(s.id); return; }
+    if (k === '=' || k === '+' || k === '-' || k === '_') { R.cam.dist = clamp(R.cam.dist * (k === '-' || k === '_' ? 1.15 : .87), 30, 190); return; }
     if (spectate) return;
+    if (k === 'A' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); const l = G.ents.filter(e => e.alive && e.kind === 'unit' && e.p === me && !e.in && e.def.w && !e.def.role); select(l); if (l.length) sfx('click'); return; }
+    if (k === '.') { const l = G.ents.filter(e => e.alive && e.kind === 'unit' && e.p === me && e.def.role === 'builder' && e.o.t === 'idle'); if (l.length) { const e = l[(keys.idle = ((keys.idle || 0) + 1) % l.length)]; select([e]); R.cam.x = e.x; R.cam.z = e.z; } else msg('No idle builders.', '', 'idle'); return; }
     const own = selEnts().filter(mine), units = own.filter(e => e.kind === 'unit'), grid = btns.filter(b => !b.o.txt);
     if (grid.length) { const i = HOT.indexOf(k); if (i >= 0 && grid[i]) { grid[i].b.click(); return; } }
     if (k === 'A' && units.some(e => e.def.w)) setMode({ t: 'amove' });
     else if (k === 'S' && units.length) cmd({ k: 'stop', ids: units.map(e => e.id) });
   });
   addEventListener('keyup', ev => { keys[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key] = false; });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.in = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.in = false; mouse.out = null; });
   const miniPos = ev => { const r = mini.getBoundingClientRect(), H = G.M.HALF; return [((ev.clientX - r.left) / r.width * 2 - 1) * H, ((ev.clientY - r.top) / r.height * 2 - 1) * H]; };
   let miniDrag = false;
   mini.addEventListener('mousedown', ev => { if (!G) return; const [x, z] = miniPos(ev); if (ev.button === 2) { if (!spectate) context(x, z, null); } else { miniDrag = true; R.cam.x = x; R.cam.z = z; } });
@@ -390,7 +404,8 @@ export function createUI(R, app) {
     if (!paused) {
       const c = R.cam, sp = c.dist * 1.25 * dt; let dx = 0, dz = 0;
       if (keys.ArrowLeft) dx -= 1; if (keys.ArrowRight) dx += 1; if (keys.ArrowUp) dz -= 1; if (keys.ArrowDown) dz += 1;
-      if (mouse.in && document.hasFocus() && !drag) { if (mouse.x <= 2) dx -= 1; else if (mouse.x >= innerWidth - 3) dx += 1; if (mouse.y <= 2) dz -= 1; else if (mouse.y >= innerHeight - 3) dz += 1; }
+      if (mouse.in && document.hasFocus() && !drag) { const m = 10; if (mouse.x <= m) dx -= 1; else if (mouse.x >= innerWidth - m - 1) dx += 1; if (mouse.y <= m) dz -= 1; else if (mouse.y >= innerHeight - m - 1) dz += 1; }
+      else if (mouse.out && document.hasFocus() && !drag) { dx += mouse.out.dx; dz += mouse.out.dz; }
       if (dx || dz) { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw); c.x += (dx * cs + dz * sn) * sp; c.z += (-dx * sn + dz * cs) * sp; }
       if (keys['[']) c.yaw += dt * 1.4; if (keys[']']) c.yaw -= dt * 1.4;
       setListener(c.x, c.z, c.dist);
