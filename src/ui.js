@@ -17,13 +17,14 @@ export function createUI(R, app) {
   /* ---------- portraits: real photo when the slot has one, rendered model otherwise ---------- */
   function pic(def) {
     const id = picId(def); let p = pics[id]; if (p) return p.url;
-    p = pics[id] = { url: '' };
-    const fallback = () => { p.url = def.kind === 'bld' || def.kind === 'unit' ? R.cameo(def) : ''; panelSig = ''; };
+    p = pics[id] = { url: '', els: new Set() };
+    const done = () => { panelSig = ''; for (const e of p.els) if (e.isConnected && p.url) e.style.backgroundImage = `url("${p.url}")`; p.els.clear(); };
+    const fallback = () => { p.url = def.kind === 'bld' || def.kind === 'unit' ? R.cameo(def) : ''; done(); };
     if (ART) { if (ART[id]) p.url = ART[id]; else fallback(); }
-    else { const im = new Image(); im.onload = () => { p.url = im.src; panelSig = ''; }; im.onerror = fallback; im.src = 'art/' + id + '.jpg'; }
+    else { const im = new Image(); im.onload = () => { p.url = im.src; done(); }; im.onerror = fallback; im.src = 'art/' + id + '.jpg'; }
     return p.url;
   }
-  const bg = (e, def) => { const u = pic(def); e.style.backgroundImage = u ? `url("${u}")` : 'linear-gradient(135deg,#2a3440,#11161c)'; };
+  const bg = (e, def) => { const u = pic(def); if (!u) pics[picId(def)].els.add(e); e.style.backgroundImage = u ? `url("${u}")` : 'linear-gradient(135deg,#2a3440,#11161c)'; };
 
   /* ---------- messages ---------- */
   const msgT = {};
