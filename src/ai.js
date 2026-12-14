@@ -51,7 +51,7 @@ export function aiStep(G, pl) {
     let want = null; const need = {};
     if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
     if (!want) for (const r of A.bo) { need[r] = (need[r] || 0) + 1; if ((have[r] || 0) < need[r]) { want = r; break; } }
-    if (!want && pl.credits > 3500 && A.extra < 8) { const opts = ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
+    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
     if (want && B[pl.f + '_' + want].excl && have[B[pl.f + '_' + want].excl]) want = null;
     if (want) {
       const def = B[pl.f + '_' + want];
@@ -96,6 +96,7 @@ export function aiStep(G, pl) {
       if (def.bw && pl.bwUse + def.bw + pl.blds.reduce((n, x) => n + x.q.reduce((m, it) => m + (U[it.id].bw || 0), 0), 0) > pl.bwCap) continue;
       if (def.jet && jets.filter(j => j.home === b.id).length + autos.filter(j => j.home === b.id).length + b.q.length >= 4) continue;
       let s = w * (def.tags.includes('aa') && enemyAir ? 2.2 : 1) / ((pl.cnt[id] || 0) + 1) * (.7 + rng() * .6);
+      s *= (def.req ? 1 + Math.min(2.5, G.t / 240) : 1) * (def.cost < 400 && !def.capt ? Math.max(.3, 1 - G.t / 800) : 1);
       if (def.cost < 250 && !def.capt && (pl.cnt[id] || 0) >= 4) continue;
       if (def.armor === 'inf' && def.cost < 350 && (pl.cnt[id] || 0) >= 6 + Math.floor(G.t / 100)) continue;
       if (s > ts) { ts = s; top = def; }
@@ -157,12 +158,23 @@ export function aiStep(G, pl) {
   }
 
   /* attack waves */
-  const defs = army.filter(e => e.aiS !== 'atk' && e.aiS !== 'cap'), atk = army.filter(e => e.aiS === 'atk');
+  const defs = army.filter(e => e.aiS !== 'atk' && e.aiS !== 'cap' && e.aiS !== 'fix'), atk = army.filter(e => e.aiS === 'atk');
   const foeArmy = A.foe ? A.foe.units.reduce((n, u) => n + (u.def.w ? 1 : 0), 0) : 99;
-  if (G.t > D.first && ((defs.length >= A.wave && G.t - A.lastWave > D.gap) || (foeArmy < 4 && defs.length >= 5))) {
-    A.lastWave = G.t; A.wave = Math.min(cap, A.wave + 2);
-    for (const e of defs) { e.aiS = 'atk'; atk.push(e); }
+  let defV = 0, defT = 0; for (const e of defs) { defV += e.def.cost; if (e.def.req) defT += e.def.cost; }
+  if (A.waveV == null) A.waveV = 2600 * D.wave / 12;
+  const ready = defV + defT * .6 >= A.waveV || army.length + jets.length >= cap - 1;
+  if (G.t > D.first && ((defs.length >= A.wave && ready && G.t - A.lastWave > D.gap) || (foeArmy < 4 && defs.length >= 5))) {
+    A.lastWave = G.t; A.wave = Math.min(cap, A.wave + 2); A.waveV = Math.min(A.waveV + 1500 * D.wave / 12, 16000);
+    const go = defs.filter(e => e.hp > e.maxHp * .6 || e.def.cost < 400); for (const e of go) { e.aiS = 'atk'; atk.push(e); }
+    A.launchV = atk.reduce((n, e) => n + e.def.cost, 0); A.launchN = atk.length;
     if (rng() < .35 && enemies.length > 1) A.foe = enemies[Math.floor(rng() * enemies.length)];
+  }
+  if (atk.length && G.tick % 60 === 0) {
+    /* survival: a beaten wave falls back to regroup, and hurt expensive units leave the fight to repair at base */
+    const curV = atk.reduce((n, e) => n + e.def.cost * e.hp / e.maxHp, 0), home = { x: base.x + Math.cos(fdir) * 10, z: base.z + Math.sin(fdir) * 10 };
+    const back = curV < (A.launchV || 0) * .35 && !hot ? atk : atk.filter(e => e.def.cost >= 500 && e.hp < e.maxHp * .3);
+    if (back.length) { for (const e of back) e.aiS = 'fix'; cmd({ k: 'move', ids: back.map(e => e.id), x: home.x, z: home.z }); if (back === atk) { A.lastWave = G.t; A.retreats = (A.retreats || 0) + 1; } }
+    for (const e of army) if (e.aiS === 'fix' && e.hp > e.maxHp * .85) e.aiS = null;
   }
   if (atk.length && (G.tick % 60 < 15)) {
     let cx = 0, cz = 0; for (const e of atk) { cx += e.x; cz += e.z; } cx /= atk.length; cz /= atk.length;

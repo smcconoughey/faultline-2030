@@ -15,13 +15,14 @@ Open `index.html` in a browser, or serve the folder (`python3 -m http.server`, t
   - *Atlantic Coalition*: networked precision. Scouts and drones mark targets so artillery and aircraft hit harder, the airfield comes straight after power, vehicles take field kits (active protection, scout mast, repair), Firebases upgrade to C-RAM, TOW or counter-battery radar, and a Supply Drop Zone brings cargo flights.
   - *Iron Meridian*: industrial mass. Ground units fight harder in formation and near a Command Track, the power grid can be overcharged for faster production at a risk, and you pick Heavy Industry (cheaper, faster builds) or a Cyber Operations Hub (income and EMP specialists).
   - *Ashfall Network*: hidden and cheap. No power grid, tunnels that link the map, buildings that repair themselves, wrecks that turn into veterancy upgrades, roadside charges, decoys and a Black Market.
+- **Field repair**: units that have not been hit for 8 seconds slowly repair near their own headquarters, vehicle building or supply depot.
 - **Opening forks**: the tech chain is not linear. Several buildings accept any one of two or three prerequisites, so each faction has more than one opening.
 - **Command rank**: fighting earns rank, which unlocks a general's second and third powers. One doctrine choice per faction commits you to a style.
 - **Electronic warfare and point defense**: jammers shorten enemy sight and ground drones, C-RAM and lasers shoot down rockets and drones, stealth units need detectors.
 - **Autonomous units**: Fury wingmen, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take a zone and a standing order (Escort, Raid, Hunt, Swarm) instead of direct control. They cost more than crewed units and draw on a bandwidth cap that comes from command buildings, so killing the building idles the robots. They avoid defenses they have seen, chase decoys and stall inside a Jammer Van's field. Meridian buildings can run as a Dark Factory that queues its own units; the Coalition can buy a Logistics AI for its supply chain.
 - **Maps**: Dust Devil and Frostline (2 players), Tripoint (3), Crossroads, Kessler Atoll and Whiteout Pass (4), Starfall Basin (5), Six Winds (6), Iron Circuit and Twin Fronts (8). Whiteout Pass and Twin Fronts default to teams.
 - **Economy**: haulers carry supplies from piles to a depot or the headquarters; rifle infantry capture oil derricks for a steady trickle.
-- **Bots**: easy, medium, hard and brutal. They pick one of three openings, build a base, defend it, capture derricks, use powers, commitments, upgrades and autonomous units, and attack in growing waves.
+- **Bots**: easy, medium, hard and brutal. They pick one of three openings, build a base, defend it, capture derricks, use powers, commitments, upgrades and autonomous units, and attack in waves that get bigger and more expensive as the game goes on. They favour tech units more as time passes, pull a beaten wave back to regroup, and send badly damaged vehicles home to repair.
 
 ## Layout
 - `index.html`: the built game (generated, do not edit by hand)

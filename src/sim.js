@@ -855,6 +855,7 @@ export function createGame(cfg, fx) {
       if (!e.alive || e.in || e.p < 0 || (e.kind === 'bld' && !e.done)) continue;
       const d = e.def, pl = G.players[e.p], unit = e.kind === 'unit', dark = e.off > G.t || (!unit && pl.lowPower && d.power < 0);
       if (d.pd && !dark) G.pds.push(e);
+      if (!unit && !dark && (d.role === 'hq' || d.role === 'factory' || d.role === 'depot')) near(e.x, e.z, e.r + 16, t => { if (t.p === e.p && t.kind === 'unit' && !t.def.auto && t.hp < t.maxHp && G.t - t.hitT > 8 && d2(e, t) < e.r + 16) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * .02 * dt); });
       if (d.cbr && !dark) G.cbrs.push({ team: e.team, x: e.x, z: e.z, r: d.cbr });
       let det = d.det || 0; if (e.kit === 'scout') det = Math.max(det, e.sight * .8); if (!unit && d.role === 'aa') det = Math.max(det, 26);
       if (det && !dark) near(e.x, e.z, det, t => { if (t.team !== e.team && d2(e, t) < det) { (t.dT || (t.dT = {}))[e.team] = till; if (d.id === 'c_engineer' && t.def.mine && d2(e, t) < 6) { t.sold = true; kill(t, null); } } });
