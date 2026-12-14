@@ -329,9 +329,11 @@ const TECH = {
   },
 };
 /* ---------- coalition firebases: one low bastion pit, four fits ---------- */
-const ORG = 0xd9702c, GRAV = 0x938a74, PADC = 0xa59876, OD = 0x59663e, PRIM = 0x8a4630, EARTH = 0x7c6848, EARTH2 = 0x6c5a40, HT = 0x4c545a, COILC = 0x70757a, TRED = 0x9c3b2c, TYEL = 0xcaa648, TGRN = 0x6b806b;
-const CAMO = [0xffffff, 0, 1, 0, 0, 1], CY = [0x40d8ff, 0, 0, 0, .9, .3];
-surf([ORG, TRED, TYEL, TGRN], 'fabric'); surf([GRAV, PADC, EARTH, EARTH2], 'tarmac'); surf([PRIM, HT], 'steel');
+const ORG = 0xe8742a, GRAV = 0x938a74, PADC = 0xa59876, OD = 0x59663e, PRIM = 0x8a4630, EARTH = 0x7c6848, EARTH2 = 0x6c5a40, HT = 0x4c545a, COILC = 0x70757a, TRED = 0x9c3b2c, TYEL = 0xcaa648, TGRN = 0x6b806b;
+const CAMO = [0xffffff, 0, 1, 0, 0, 1], CY = [0x30c4ff, 0, 0, 0, .4, .3];
+surf([TRED, TYEL, TGRN], 'fabric'); surf([GRAV, PADC, EARTH, EARTH2], 'tarmac'); surf([PRIM, HT], 'steel');
+/* build fn with chamfers dropped from boxes thinner than min: for big sites where small edges never read */
+function lean(b, min, fn) { const f = b.box; b.box = function (w, h, d, x, y, z, col, o) { return f.call(this, w, h, d, x, y, z, col, Math.min(Math.abs(w), Math.abs(h), Math.abs(d)) < min ? { bevel: 0, ...o } : o); }; try { fn(); } finally { delete b.box; } }
 function fbPit(b, o = {}) {
   /* HESCO on three sides, sandbag cheeks either side of the rear entry, gravel floor */
   for (const s of [-1, 1]) P(b, s * 1.62, 0, HP, () => hesco(b, 3.8, .9, .56)); P(b, 0, 1.62, 0, () => hesco(b, 2.66, .9, .56));
@@ -355,8 +357,8 @@ const TURRET = {
     /* firebase: .50 cal on a pedestal behind a gun shield, camo net over the rear half */
     fbPit(b);
     const hf = (u, v) => 2.04 - .1 * v - .17 * (1 - u * u) * (1 - v * v) + .03 * Math.sin(u * 7 + v * 5);
-    b.at(0, G, -.93, 0, () => { sheet(b, 3.5, 1.8, hf, CAMO, { surf: 'fabric', jag: .03, nz: 5 }); for (let i = 0; i < 9; i++) { const u = -.8 + (i * 37 % 17) / 10, v = -.75 + (i * 53 % 16) / 10; b.box(.34 + (i % 3) * .1, .02, .22 + (i % 2) * .12, u * 1.75, hf(u, v) + .014, v * .9, [OLV, TAND, 0x6e6a4a][i % 3], { ry: i * 1.3, rough: 1, bevel: 0 }); } });
-    for (const s of [-1, 1]) { b.cyl(.03, 1.24, s * 1.62, G + 1.52, -1.76, GALV, { seg: 4 }); b.cyl(.03, 1.04, s * 1.62, G + 1.42, -.1, GALV, { seg: 4 }); }
+    b.at(0, G, -.93, 0, () => { sheet(b, 3.5, 1.8, hf, CAMO, { surf: 'fabric', jag: .03, nz: 5 }); for (let i = 0; i < 16; i++) { const u = -.88 + (i * 37 % 19) / 10, v = -.8 + (i * 53 % 17) / 10; b.box(.2 + (i % 3) * .07, .02, .14 + (i % 2) * .08, u * 1.75, hf(u, v) + .014, v * .9, [OLV, 0x7a7252, 0x6e6a4a, 0x8a7f5e][i % 4], { ry: i * 1.3, rough: 1, bevel: 0 }); } });
+    for (const s of [-1, 1]) { b.cyl(.03, 1.24, s * 1.62, G + 1.52, -1.76, GALV, { seg: 4 }); b.cyl(.03, 1.04, s * 1.62, G + 1.42, -.1, GALV, { seg: 4 }); rod(b, [s * 1.62, G + 2.1, -1.76], [s * 1.62, G + 1.9, -.1], .02, GALV, 3); rod(b, [-1.62, G + 2.0 + s * .1, -.93 - s * .83], [1.62, G + 2.0 + s * .1, -.93 - s * .83], .02, GALV, 3); rod(b, [s * 1.62, G + 1.9, -.1], [s * 1.9, G + .95, .45], .008, 'k', 3); }
     const gz = .3, F0 = G + .05;
     b.box(1.25, .08, 1.25, 0, F0 + .04, gz, WOOD); b.cyl(.2, .05, 0, F0 + .1, gz, 'm', { seg: 8 }); b.cyl(.06, .85, 0, F0 + .5, gz, 'm', { seg: 6 }); for (let k = 0; k < 3; k++) rod(b, [0, F0 + .6, gz], [Math.sin(k * TAU / 3) * .5, F0 + .09, gz + Math.cos(k * TAU / 3) * .5], .03, 'm', 4);
     b.at(-1.0, F0, .95, .2, () => { for (let i = 0; i < 3; i++) b.box(.3, .2, .16, (i % 2) * .34, .1 + (i > 1 ? .2 : 0), 0, OD, { bevel: 0 }); }); b.at(1.02, F0, -.9, 0, () => { b.box(.3, .44, .16, 0, .22, 0, 0x4a5a3a); b.box(.3, .44, .16, .02, .22, .2, 0x3a5a7a); }); whip(b, 1.3, G + .86, -1.72, 1.5);
@@ -755,7 +757,7 @@ function dropzone(b) {
   b.at(-3.05, G + 2.0, -3.1, 0, () => ac(b, .8)); whip(b, -1.65, G + 2.0, -3.45, 2.0); whip(b, -1.65, G + 2.0, -2.5, 1.4); b.at(-2.25, G + 2.0, -3.15, .6, () => dish(b, .36, .8));
   /* delivered loads: two pallets and a top tier under a cargo net, two in the open */
   [[-.55, 0, TAND, .9], [.6, 0, OLV, .9], [1.8, .06, 0xcfd2d0, .7], [2.95, -.05, TAND, 1.0]].forEach(q => P(b, q[0], -2.95, q[1], () => pallet(b, q[2], q[3]))); b.at(.05, G + 1.02, -2.95, .1, () => pallet(b, TAND, .66));
-  b.at(.03, G, -2.95, 0, () => sheet(b, 3.1, 2.0, (u, v) => { const x = Math.abs(u * 1.55), z = Math.abs(v); return .05 + 1.06 * sstp(x, 1.2, 1.5) * sstp(z, .62, .95) + .82 * sstp(x, .56, .82) * sstp(z, .52, .7) + .02 * Math.sin(u * 9 + v * 7); }, OLV, { surf: 'fabric', nx: 12, nz: 6, jag: .02 }));
+  b.at(.03, G, -2.95, 0, () => sheet(b, 3.1, 2.0, (u, v) => { const x = Math.abs(u * 1.55), z = Math.abs(v); return .05 + 1.07 * sstp(x, 1.25, 1.52) * sstp(z, .68, .97) + .84 * sstp(x, .7, .98) * sstp(z, .62, .86) + .02 * Math.sin(u * 9 + v * 7); }, OLV, { surf: 'fabric', nx: 12, nz: 8, jag: .02 }));
   P(b, -3.05, -.75, .25, () => forklift(b));
   /* a recovered bundle with its canopy heaped beside it */
   P(b, -3.05, 1.35, .12, () => { b.box(1.15, .2, 1.15, 0, .1, 0, 0xb09a6a, { rough: 1 }); b.at(0, .14, 0, 0, () => pallet(b, OLV, .7)); });
@@ -776,7 +778,7 @@ function relay(b) {
     [[9.4, .5, .5], [10.9, 2.5, .42], [7.9, -1.3, .42], [12.2, -.6, .3]].forEach(([y, a, r]) => b.at(0, y, 0, a, () => { b.box(.1, .1, .5, 0, 0, .36, 'm'); b.cyl(r, .28, 0, 0, .68, 'w', { rx: HP, seg: 12 }); b.cyl(r * .92, .04, 0, 0, .83, 0xd0d3d6, { rx: HP, seg: 12 }); }));
     for (const [y, a0] of [[13.5, .5], [11.6, 1.55]]) for (let k = 0; k < 3; k++) b.at(0, y, 0, a0 + k * TAU / 3, () => { b.box(.2, 1.3, .1, 0, 0, .52, 'w'); for (const d of [-.4, .4]) b.box(.05, .05, .36, 0, d, .32, 'm'); });
     b.box(.5, .06, .5, 0, H, 0, 'm'); b.cyl(.02, 1.5, 0, H + .75, 0, 'k', { seg: 3 }); b.box(.12, .14, .12, 0, H + .12, .14, lamp(0xff3020)); for (const p of c) b.box(.1, .1, .1, p[0] * 1.3, 7.6, p[1] * 1.3, lamp(0xff3020)); for (const s of [-1, 1]) b.cyl(.03, 1.1, s * .3, H + .5, -.1, 'w', { seg: 4 });
-    guys(b, H * .58, 1.85, 3, .6); guys(b, H * .94, 1.85, 3, .6);
+    for (let k = 0; k < 3; k++) { const a = .6 + k * TAU / 3, x = Math.sin(a) * 1.85, z = Math.cos(a) * 1.85; for (const t of [.58, .94]) rod(b, [0, H * t, 0], [x, .1, z], .009, 0x4a4e52, 3); b.box(.26, .2, .26, x, .1, z, CONC2); }
   });
   /* equipment shelter, cable bridge to the mast */
   P(b, 1.55, -1.5, 0, () => {
@@ -784,7 +786,7 @@ function relay(b) {
     b.at(.55, .2, .8, 0, () => mdoor(b, .7, 1.4, TAND)); b.box(.3, .1, .1, .55, 1.78, .85, lamp(0xfff0c8)); for (const x of [-.55, .5]) b.at(x, 1.92, -.25, 0, () => ac(b, .8)); b.box(.5, .5, .2, -.75, 1.0, .9, 0x9a9d98); whip(b, 1.05, 1.9, .55, 1.6);
     b.box(.34, .05, 1.0, -1.1, 2.05, .9, GALV, { ry: -.95 });
   });
-  for (const t of [.25, .75]) b.box(.06, 2.1, .06, .3 + (mx + .2 - .3) * t, G + 1.05, -1.0 + (mz + .2 + 1.0) * t, GALV); bar(b, [.35, G + 2.12, -1.0], [mx + .15, G + 2.12, mz + .15], .3, .05, GALV); for (const d of [-.07, .07]) rod(b, [.35 + d, G + 2.17, -1.0 + d], [mx + .15, G + 2.17, mz + .15 + d], .025, 'k', 3);
+  for (const t of [.25, .75]) b.box(.06, 2.1, .06, .3 + (mx + .2 - .3) * t, G + 1.05, -1.0 + (mz + .2 + 1.0) * t, GALV); bar(b, [.35, G + 2.12, -1.0], [mx + .15, G + 2.12, mz + .15], .3, .05, 's'); for (const d of [-.07, .07]) rod(b, [.35 + d, G + 2.17, -1.0 + d], [mx + .15, G + 2.17, mz + .15 + d], .025, 'k', 3);
   /* tracking dish */
   b.box(1.5, .2, 1.5, 1.75, G + .1, 1.55, CONC2); b.part('radar', [1.75, G + .2, 1.55]); b.at(1.75, G + .2, 1.55, 0, () => dish(b, 1.0, .72)); b.part('body');
   /* blast walls, power */
@@ -796,15 +798,16 @@ function relay(b) {
 function stack(b, r, h, col = MCON) {
   b.lathe([[r, 0], [r * .95, h * .12], [r * .62, h], [r * .62 - .08, h], [r * .62 - .08, h - .5]], 0, 0, 0, col, { axis: 'y', seg: 12, rough: .92, crease: 1 }); b.cyl(r * .62 - .08, .02, 0, h - .35, 0, 'k', { seg: 12 });
   for (let i = 0; i < 4; i++) { const t = .97 - i * .06; b.cyl(r * (1 - .38 * t) + .014, h * .06, 0, h * t - h * .03, 0, i % 2 ? WHT : RED, { seg: 12, rt: .985 }); }
-  bar(b, [0, .3, r + .05], [0, h - .5, r * .64 + .05], .28, .03, 'm'); b.torus(r * .74 + .14, .025, 0, h * .7, 0, 'm', { rx: HP, seg: 12 }); b.cyl(.015, 1.0, r * .5, h + .4, 0, 'm', { seg: 3 });
+  bar(b, [0, .3, r + .05], [0, h - .5, r * .64 + .05], .14, .03, 'm'); b.cyl(r * .74 + .14, .05, 0, h * .7, 0, 'm', { seg: 12 }); b.cyl(.015, 1.0, r * .5, h + .4, 0, 'm', { seg: 3 });
 }
 /* bare tank hull in primer, nose toward +z */
 function hullSec(b, col = PRIM) {
   b.ext([[-1.35, .12], [1.0, .12], [1.45, .5], [.85, .78], [-1.35, .78]], 1.5, 0, 0, 0, col, { bevel: .03, metal: .5, rough: .6 }); b.cyl(.48, .03, 0, .79, -.15, 'k', { seg: 12 }); b.box(.7, .03, .6, 0, .79, -.95, 'k');
   for (const s of [-1, 1]) { b.box(.14, .16, 2.5, s * .8, .66, -.1, col, { metal: .5 }); b.box(.04, .22, 2.2, s * .76, .3, -.1, 'k'); }
 }
-function coil(b, x, y, z, r = .46, w = .7) { b.lathe([[r * .42, -w / 2], [r, -w / 2], [r, w / 2], [r * .42, w / 2]], x, y + r, z, COILC, { axis: 'x', seg: 12, metal: .75, rough: .38 }); b.cyl(r * .42, w * .96, x, y + r, z, 'k', { rz: HP, seg: 8 }); b.box(w + .02, .03, .08, x, y + r * 2, z, 'k', { bevel: 0 }); }
-function heavy(b) {
+function coil(b, x, y, z, r = .46, w = .7) { b.lathe([[r * .42, -w / 2], [r, -w / 2], [r, w / 2], [r * .42, w / 2]], x, y + r, z, COILC, { axis: 'x', seg: 10, metal: .75, rough: .38 }); b.cyl(r * .42, w * .96, x, y + r, z, 'k', { rz: HP, seg: 6 }); }
+function heavy(b) { lean(b, .3, () => heavyB(b)); b.meta.h = 8; b.meta.smoke = [[-4.95, G + 11.1, -4.85], [-4.95, G + 9.5, -3.15]]; }
+function heavyB(b) {
   const W = 9.6, D = 5.0, He = 4.4, hx = 1.0, hz = -3.2, n = 4, T = W / n, rise = 1.4, ang = Math.atan2(rise, T), sl = Math.hypot(rise, T), fz = hz + D / 2;
   P(b, hx, hz, 0, () => {
     /* assembly hall: concrete frame, tall glazing, north-light teeth across the span */
@@ -813,16 +816,16 @@ function heavy(b) {
     for (let i = 0; i < n; i++) { if (i === 1) continue; const x = -W / 2 + (i + .5) * T; b.box(1.6, 2.2, .06, x, 2.55, D / 2 + .02, i % 2 ? GL : LIT); b.box(.05, 2.2, .08, x, 2.55, D / 2 + .03, 'd'); for (const y of [1.98, 2.55, 3.12]) b.box(1.6, .04, .08, x, y, D / 2 + .03, 'd'); b.box(1.76, .1, .16, x, 1.4, D / 2 + .05, MCON2); }
     for (let i = 0; i < 3; i++) { b.box(.06, 1.7, 1.0, W / 2 + .02, 2.6, -1.5 + i * 1.5, i % 2 ? LIT : GL); b.box(.07, .05, 1.0, W / 2 + .03, 2.6, -1.5 + i * 1.5, 'd'); }
     b.at(-W / 2 + 1.5 * T, 0, D / 2, 0, () => { b.box(1.96, 3.5, .08, 0, 1.75, 0, 'k'); b.box(1.96, .3, .3, 0, 3.66, .1, MCON2); [[-.47, 0], [1.45, 1]].forEach(([x, k]) => { b.box(1.02, 3.4, .1, x, 1.7, .26 + k * .11, MROOF, { metal: .5 }); for (let j = 0; j < 3; j++) b.box(1.02, .07, .12, x, .6 + j * 1.1, .27 + k * .11, 'd'); }); b.box(4.2, .1, .14, .5, 3.46, .3, 'm'); for (const s of [-1, 1]) b.box(.1, .05, 2.4, s * .45, .03, 1.4, 'm'); });
-    b.at(0, 0, 0, HP, () => { for (let k = 0; k < n; k++) { const z0 = -W / 2 + k * T, z1 = z0 + T; b.ext([[z0, He], [z1, He], [z1, He + rise]], D, 0, 0, 0, MCON2, { bevel: 0 }); corr(b, D + .2, sl + .1, 0, He + rise / 2 + .06, z0 + T / 2 - .02, k === n - 1 ? 't' : MROOF, { rx: -ang, p: .5 }); b.box(D - .3, rise - .3, .06, 0, He + rise / 2, z1 + .01, k % 2 ? LIT : GL); for (let i = 0; i <= 6; i++) b.box(.06, rise - .25, .08, -D / 2 + .2 + i * (D - .4) / 6, He + rise / 2, z1 + .02, 'd'); b.box(D, .1, .12, 0, He + rise - .04, z1, 'd'); } });
+    b.at(0, 0, 0, HP, () => { for (let k = 0; k < n; k++) { const z0 = -W / 2 + k * T, z1 = z0 + T; b.ext([[z0, He], [z1, He], [z1, He + rise]], D, 0, 0, 0, MCON2, { bevel: 0 }); corr(b, D + .2, sl + .1, 0, He + rise / 2 + .06, z0 + T / 2 - .02, k === n - 1 ? 't' : MROOF, { rx: -ang, p: .5 }); b.box(D - .3, rise - .3, .06, 0, He + rise / 2, z1 + .01, k % 2 ? LIT : GL); for (let i = 0; i <= 4; i++) b.box(.06, rise - .25, .08, -D / 2 + .2 + i * (D - .4) / 4, He + rise / 2, z1 + .02, 'd'); b.box(D, .1, .12, 0, He + rise - .04, z1, 'd'); } });
   });
   /* boiler house, two stacks, flues */
   P(b, -4.95, -4.85, 0, () => stack(b, .72, 11)); P(b, -4.95, -3.15, 0, () => stack(b, .6, 9.4));
   block(b, 1.7, 2.8, 2.0, -4.9, G, -1.4, MCON, { par: .2, roof: 0x5c6058, rough: .92 }); P(b, -4.9, -.4, 0, () => wins(b, 1.3, 2, 1.7, { w: .4, h: .8, lit: 2, warm: 1 }));
-  b.tube([[-4.9, G + 2.7, -2.1], [-4.92, G + 3.3, -2.6], [-4.95, G + 2.7, -2.95]], .24, COILC, { seg: 6 }); b.tube([[-3.75, G + 3.3, -4.55], [-4.1, G + 3.3, -4.65], [-4.5, G + 2.9, -4.8]], .26, COILC, { seg: 6 });
+  b.tube([[-4.9, G + 2.7, -2.1], [-4.92, G + 3.3, -2.6], [-4.95, G + 2.7, -2.95]], .24, COILC, { seg: 6, n: 6 }); b.tube([[-3.75, G + 3.3, -4.55], [-4.1, G + 3.3, -4.65], [-4.5, G + 2.9, -4.8]], .26, COILC, { seg: 6, n: 5 });
   /* pipe bridge along the front of the hall */
   const pz = fz + .5, py = G + 3.85; for (const x of [-3.4, -1.5, 1.1, 3.3, 5.2]) { b.box(.12, 3.85, .12, x, G + 1.93, pz, 'm'); b.box(.1, .1, .9, x, py, pz, 'm'); }
   [[-.28, .1, 0xa9adaf], [0, .07, YEL], [.26, .12, RUST]].forEach(([dz, r, col]) => b.cyl(r, 9.2, .8, py + .05 + r, pz + dz, col, { rz: HP, seg: 6, metal: .5 }));
-  b.tube([[-3.8, py + .15, pz - .28], [-4.3, py + .1, pz - .3], [-4.7, G + 3.4, pz - .5], [-4.8, G + 2.9, pz - .7]], .1, 0xa9adaf, { seg: 5 }); b.tube([[5.4, py + .17, pz + .26], [5.45, py + .1, pz + .5], [5.3, G + 3.3, pz + .8]], .12, RUST, { seg: 5 });
+  b.tube([[-3.8, py + .15, pz - .28], [-4.3, py + .1, pz - .3], [-4.7, G + 3.4, pz - .5], [-4.8, G + 2.9, pz - .7]], .1, 0xa9adaf, { seg: 5, n: 6 }); b.tube([[5.4, py + .17, pz + .26], [5.45, py + .1, pz + .5], [5.3, G + 3.3, pz + .8]], .12, RUST, { seg: 5, n: 5 });
   P(b, 5.15, .7, 0, () => tank(b, .55, 2.8, 0xb8bcc0)); P(b, -4.7, 2.3, 0, () => htank(b, .5, 2.3, OLV)); P(b, -4.6, .55, 0, () => { for (let i = 0; i < 5; i++) b.box(1.3, .07, .9, (i % 2) * .08, .1 + i * .09, (i % 3) * .05, i % 2 ? RUST : COILC, { metal: .6 }); });
   /* yard under a gantry crane: coil stock and hulls */
   b.box(8.6, .04, 4.2, .45, G + .02, 2.2, 0x6a6c68, { rough: .95 });
@@ -832,13 +835,12 @@ function heavy(b) {
   b.box(.9, .34, .9, tx, G + ch + .5, cz, 'm'); b.box(.5, .3, .5, tx, G + ch + .05, cz, 'd'); b.box(.8, .8, .7, cx - sp + .75, G + ch - .5, cz, C); b.box(.82, .4, .5, cx - sp + .75, G + ch - .42, cz + .12, GL);
   b.at(tx, G + 1.9, cz, HP, () => hullSec(b)); for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(b, [tx, G + ch - .1, cz], [tx + sx * .95, G + 2.68, cz + sz * .6], .018, 'k', 3);
   b.at(1.9, G, 3.45, HP + .06, () => { for (const z of [-.9, .8]) b.box(1.7, .14, .2, 0, .07, z, WOOD); b.at(0, .04, 0, 0, () => hullSec(b)); });
-  for (const z of [.75, 1.7, 2.65]) { coil(b, -1.75, G + .08, z); for (const d of [-.3, .3]) b.box(.9, .1, .12, -1.75, G + .05, z + d, WOOD, { bevel: 0 }); } for (const z of [1.225, 2.175]) coil(b, -1.75, G + .08 + .78, z); for (const z of [.75, 1.7]) coil(b, -.7, G + .04, z);
+  for (const z of [.75, 1.7, 2.65]) { coil(b, -1.75, G + .08, z); for (const d of [-.3, .3]) b.box(.9, .1, .12, -1.75, G + .05, z + d, WOOD, { bevel: 0 }); } for (const z of [1.225, 2.175]) coil(b, -1.75, G + .08 + .78, z); coil(b, -.7, G + .04, .75);
   /* rail spur and flatcar */
   b.box(11.7, .04, 1.5, 0, G + .02, 4.95, 0x6a655a, { rough: 1 }); for (const s of [-1, 1]) b.box(11.7, .09, .07, 0, G + .12, 4.95 + s * .38, 'm', { bevel: 0 }); for (let i = 0; i < 20; i++) b.box(.2, .07, 1.1, -5.5 + i * .58, G + .05, 4.95, WOOD, { bevel: 0 });
-  P(b, 2.3, 4.95, HP, () => { b.box(1.25, .14, 4.2, 0, .72, 0, 0x3a4038, { metal: .4 }); for (const s of [-1, 1]) { b.box(.08, .2, 4.2, s * .6, .62, 0, 'm'); for (let i = 0; i < 4; i++) b.box(.06, .46, .06, s * .6, 1.0, -1.65 + i * 1.1, 'm'); } for (const z of [-1.4, 1.4]) { b.box(.9, .2, 1.0, 0, .5, z, 'm'); for (const s of [-1, 1]) for (const d of [-.3, .3]) b.cyl(.2, .08, s * .38, .365, z + d, 'm', { rz: HP, seg: 8 }); } for (const z of [-2.2, 2.2]) b.box(.2, .16, .3, 0, .62, z, 'm'); b.at(0, .68, .1, 0, () => hullSec(b)); });
+  P(b, 2.3, 4.95, HP, () => { b.box(1.25, .14, 4.2, 0, .72, 0, 0x3a4038, { metal: .4 }); for (const s of [-1, 1]) { b.box(.08, .2, 4.2, s * .6, .62, 0, 'm'); for (let i = 0; i < 4; i++) b.box(.06, .46, .06, s * .6, 1.0, -1.65 + i * 1.1, 'm'); } for (const z of [-1.4, 1.4]) { b.box(.9, .2, 1.0, 0, .5, z, 'm'); for (const s of [-1, 1]) for (const d of [-.3, .3]) b.cyl(.2, .08, s * .38, .365, z + d, 'm', { rz: HP, seg: 6 }); } for (const z of [-2.2, 2.2]) b.box(.2, .16, .3, 0, .62, z, 'm'); b.at(0, .68, .1, 0, () => hullSec(b)); });
   b.box(.3, .5, 1.3, -5.6, G + .25, 4.95, CONC2); for (let i = 0; i < 3; i++) b.box(.32, .16, .44, -5.6, G + .4, 4.51 + i * .44, i % 2 ? 'k' : YEL, { bevel: 0 });
-  P(b, 5.55, 3.9, -2.3, () => light(b, 4.6, 3)); P(b, -5.55, 4.0, 2.2, () => light(b, 4.6, 3));
-  b.meta.h = 8; b.meta.smoke = [[-4.95, G + 11.1, -4.85], [-4.95, G + 9.5, -3.15]];
+  P(b, 5.55, 3.9, -2.3, () => light(b, 4.6)); P(b, -5.55, 4.0, 2.2, () => light(b, 4.6));
 }
 function cyber(b) {
   const bx = -1.0, bz = -1.7, W = 5.2, D = 3.6, H = 3.4, R = G + H, fz = bz + D / 2;
@@ -884,14 +886,15 @@ function wolfProp(b) {
   rb(b, .2, .14, .5, 0, .36, 0, 0x3c4246, .05, { metal: .5 }); b.box(.14, .1, .16, 0, .4, .32, 0x2a2e32); b.box(.1, .03, .02, 0, .41, .405, CY); b.box(.16, .02, .2, 0, .44, -.05, 't');
   for (const s of [-1, 1]) for (const z of [-.18, .18]) { rod(b, [s * .12, .34, z], [s * .14, .18, z - .07], .025, 0x2a2e32, 4); rod(b, [s * .14, .18, z - .07], [s * .14, .02, z + .02], .02, 0x2a2e32, 4); }
 }
-function wolfbay(b) {
+function wolfbay(b) { lean(b, .22, () => wolfbayB(b)); b.meta.h = 4.6; }
+function wolfbayB(b) {
   const W = 7.2, D = 3.4, H = 3.0, bz = -2.05, fz = bz + D / 2, R = G + H;
   /* hardened hangar: concrete shell, steel fascia with a light line, canopy over three bays */
   block(b, W, H, D, 0, G, bz, MCON, { par: .25, roof: 0x4a4f4c, rough: .92 }); b.box(W + .08, .4, D + .08, 0, G + .2, bz, MCON2); b.box(W + .1, .62, D + .1, 0, G + H - .4, bz, HT, { metal: .5, rough: .45 }); b.box(W + .13, .06, D + .13, 0, G + H - .75, bz, CY);
   for (const x of [-3.45, -1.15, 1.15, 3.45]) b.ext([[0, 0], [.5, 0], [.16, H - .8], [0, H - .8]], .36, x, G, fz, MCON2, { bevel: 0, rough: .95 });
   b.ext([[0, 0], [1.0, .1], [1.0, .2], [0, .34]], W + .1, 0, G + 2.2, fz, HT, { bevel: 0, metal: .5, rough: .45 }); b.box(W, .05, .05, 0, G + 2.36, fz + 1.0, CY); b.box(W, .05, .05, 0, G + 2.31, fz + 1.0, 't');
   [-2.3, 0, 2.3].forEach((x, i) => b.at(x, G, fz, 0, () => {
-    roll(b, 1.8, 1.9, { open: i === 2 ? 1 : 0, col: 0x7d858a, frame: HT, haz: 1 }); b.box(.4, .07, .04, 0, 2.02, .2, lamp(i === 2 ? 0x50ff90 : 0xff5030));
+    roll(b, 1.8, 1.9, { open: i === 2 ? 1 : 0, col: 0x7d858a, frame: HT }); for (const s of [-1, 1]) for (let k = 0; k < 3; k++) b.box(.26, .2, .01, s * 1.025, .1 + k * .4, .195, YEL, { bevel: 0 }); b.box(.4, .07, .04, 0, 2.02, .2, lamp(i === 2 ? 0x50ff90 : 0xff5030));
     if (i === 2) { for (let k = 0; k < 4; k++) { b.box(.07, 1.5, .04, -.66 + k * .44, .8, .04, HT, { bevel: 0 }); b.box(.035, .34, .03, -.66 + k * .44, 1.15, .065, CY, { bevel: 0 }); } for (const y of [.5, 1.0]) b.box(1.5, .04, .04, 0, y, .04, HT, { bevel: 0 }); }
     for (const z of [.55, .95]) for (const s of [-1, 1]) b.box(.62, .02, .13, s * .24, .05, z, YEL, { ry: s * .55, bevel: 0 }); if (i === 2) for (const s of [-1, 1]) b.box(.05, .02, 3.3, s * 1.0, .045, 1.95, WHT, { bevel: 0 });
   }));
@@ -904,7 +907,6 @@ function wolfbay(b) {
   for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) b.at(-3.1 + i * 1.02, G + .04, 1.55 + j * 1.25, 0, () => { b.box(.86, .015, .6, 0, .008, .1, 0x34373a, { bevel: 0 }); b.box(.86, .02, .04, 0, .012, .42, 't', { bevel: 0 }); b.box(.26, .06, .26, 0, .03, -.3, 'm'); b.box(.13, .8, .13, 0, .46, -.3, HT, { metal: .5 }); b.box(.2, .14, .22, 0, .92, -.28, 'd'); b.box(.03, .5, .1, 0, .5, -.225, CY, { bevel: 0 }); rod(b, [0, .86, -.2], [0, .5, .0], .012, 'k', 3); });
   b.at(-3.1, G + .04, 1.67, 0, () => wolfProp(b)); b.at(-1.06, G + .04, 2.92, 0, () => wolfProp(b)); b.at(-.04, G + .04, 1.67, 0, () => wolfProp(b)); b.at(2.5, G + .04, 1.5, -.5, () => wolfProp(b));
   P(b, 3.5, 3.55, -2.3, () => light(b, 3.2)); P(b, -3.6, 3.6, 2.3, () => light(b, 3.2)); P(b, 3.45, 1.9, 0, () => { b.box(.5, 1.0, .4, 0, .5, 0, 0x9a9d98); b.box(.1, .1, .03, .1, .8, .21, lamp(0x40d8ff)); });
-  b.meta.h = 4.6;
 }
 
 /* ---------- ashfall: tunnel, black market, roadside charge, decoy ---------- */
@@ -916,11 +918,12 @@ function tunnel(b) {
     [[1.05, 1.3], [.6, 1.06], [.15, .84]].forEach(([z, h]) => b.at(0, G, z, [-.12, 0, 0], () => { for (const s of [-1, 1]) b.cyl(.075, h, s * .58, h / 2, 0, WOOD, { seg: 6 }); b.cyl(.085, 1.5, 0, h + .05, 0, WOOD, { rz: HP, seg: 6 }); }));
     for (let k = -2; k <= 2; k++) bar(b, [k * .26, G + 1.44, 1.1], [k * .26, G + .9, -.1], .23, .05, k % 2 ? WOOD : 0x7a6044); for (const s of [-1, 1]) bar(b, [s * .68, G + .62, 1.05], [s * .68, G + .4, -.05], .05, .95, 0x5e4630);
     b.ext([[1.0, .02], [1.0, 1.24], [0, .78], [0, .02]], 1.2, 0, G, 0, 'k', { bevel: 0 }); b.box(1.0, .03, .9, 0, G + .015, 1.5, 0x3a3028, { rough: 1 }); for (let i = 0; i < 3; i++) b.box(.26, .04, 1.0, -.3 + i * .3, G + .04, 1.45, i % 2 ? WOOD : 0x7a6044, { ry: (i - 1) * .04 });
-    for (const s of [-1, 1]) b.at(s * .92, G, .78, HP, () => bagWall(b, 1.1, 3)); b.box(.1, .16, .1, .4, G + 1.22, 1.08, lamp(0xffb050));
+    for (const s of [-1, 1]) b.at(s * .92, G, .78, HP, () => bagWall(b, 1.1, 3)); b.box(.09, .14, .09, .4, G + 1.2, 1.1, [0xffb050, 0, 0, 0, .5, .3]);
     /* net, tarp and cut brush over the mound */
-    b.at(0, G, -.925, 0, () => sheet(b, 3.6, 2.05, (u, v) => mh(u * 1.74, -.925 + v * 1.0) + .09 + .04 * Math.sin(u * 8 + v * 6), CAMO, { surf: 'fabric', nx: 10, nz: 6, jag: .03 }));
-    b.at(1.05, G, -.3, 0, () => sheet(b, 1.2, 1.1, (u, v) => mh(1.05 + u * .6, -.3 + v * .55) + .13 + .03 * Math.sin(u * 5 + v * 4), 0x7a5a3a, { nx: 4, nz: 3 }));
-    [[-1.2, -1.2, .4], [.3, -1.5, 1.9], [1.3, -1.0, 3.0], [-.6, -.3, 4.2], [-1.4, -.2, .9], [0, -.9, 2.5], [.7, -.5, 5.3]].forEach(([x, z, a], i) => { const y = G + mh(x, z) + .14; for (let k = 0; k < 3; k++) rod(b, [x, y, z], [x + Math.sin(a + k * 2.1) * .55, y + .12 + k * .1, z + Math.cos(a + k * 2.1) * .55], .018, 0x6e6048, 3); b.sph(.3, x, y, z, i % 2 ? 0x5c6238 : 0x6e6a40, { half: 1, seg: 6, sy: .7, rough: 1 }); });
+    const st = []; for (let k = 0; k <= 10; k++) { const x = (k / 10 * 2 - 1) * 1.84, hd = 1.4 * Math.sqrt(Math.max(.02, 1 - (x / 1.9) ** 2)) + .14 + .1 * Math.sin(k * 2.3), z0 = -.55 - hd, z1 = Math.min(.12 + .06 * Math.sin(k * 1.7), -.55 + hd), t = [], u = []; for (let i = 0; i <= 6; i++) { const z = z0 + (z1 - z0) * i / 6, y = mh(x * .97, z) + .09 + .04 * Math.sin(k * 1.9 + i * 2.3); t.push([z, y]); u.push([z, y - .05]); } st.push({ at: x, pts: t.concat(u.reverse()) }); }
+    b.loft(st, 0, G, 0, CAMO, { axis: 'x', surf: 'fabric', rough: 1, crease: 1.3 });
+    b.at(1.05, G, -.3, 0, () => sheet(b, 1.2, 1.1, (u, v) => mh(1.05 + u * .6, -.3 + v * .55) + .15 + .03 * Math.sin(u * 5 + v * 4), 0x7a5a3a, { nx: 4, nz: 3 }));
+    [[-1.15, -1.1, .4], [.3, -1.45, 1.9], [1.25, -1.0, 3.0], [-.55, -.35, 4.2], [-1.35, -.25, .9], [.1, -.85, 2.5]].forEach(([x, z, a], i) => { const y = G + mh(x, z) + .17; for (let k = 0; k < 3; k++) { const d = a + k * 2.1 + i, c = [Math.sin(d), Math.cos(d)], L = .5 + (k + i) % 3 * .12; rod(b, [x, y, z], [x + c[0] * L, y + .1 + k * .06, z + c[1] * L], .016, 0x5e5240, 3); for (const t of [.5, .95]) b.box(.3, .015, .13, x + c[0] * L * t, y + .06 + k * .05 + t * .05, z + c[1] * L * t, [0x56603a, 0x6e6a40, 0x4c5634][(i + k) % 3], { ry: d + HP + (t > .7 ? .5 : -.4), rx: .25, bevel: 0, rough: 1 }); } });
     /* stores, hand cart, tools */
     b.at(1.4, G, 1.45, .3, () => { crates(b, 1); b.box(.5, .3, .4, .1, .84, .05, OD, { ry: .4 }); });
     b.at(-1.45, G, 1.2, .15, () => { b.box(.8, .08, 1.2, 0, .46, 0, WOOD); for (const s of [-1, 1]) { b.cyl(.28, .06, s * .46, .28, -.1, 'k', { rz: HP, seg: 10 }); rod(b, [s * .36, .46, .6], [s * .36, .62, 1.25], .025, WOOD, 4); b.box(.04, .22, 1.2, s * .4, .6, 0, 0x7a6044); } b.sph(.3, 0, .5, -.1, EARTH2, { half: 1, sy: .6, seg: 6, rough: 1 }); });
@@ -969,7 +972,7 @@ function ied(b) {
   b.meta.h = .8;
 }
 function decoy(b) {
-  const SK = [0xc8bca4, 0, .6, 0, 0, .95], SK2 = [0x8e8672, 0, .5, 0, 0, .95], FB = { surf: 'fabric', crease: 1.3 }, SEAM = 0x6e6654, se = (z, w, h, y, x = 0) => ({ at: z, pts: K.sup(w, h, 3, y, x, 12) });
+  const SK = [0xd8ccb0, 0, .85, 0, 0, .95], SK2 = [0x8a826c, 0, .7, 0, 0, .95], FB = { surf: 'fabric', crease: 1.3 }, SEAM = 0x6e6654, se = (z, w, h, y, x = 0) => ({ at: z, pts: K.sup(w, h, 3, y, x, 12) });
   b.at(0, -G, 0, 0, () => {
     b.at(-.1, G, -.25, -.4, () => {
       /* air-beam hull bulging between its seams, sausage tracks with painted wheels */

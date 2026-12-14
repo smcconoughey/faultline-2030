@@ -180,6 +180,30 @@ export function chuteModel() {
   m = b.build(); cache.set('chute', m); return m;
 }
 
+/* burnt-out vehicle wreck: gutted hull, thrown turret, a wheel, a bent gun tube on scorched ground */
+export function scrapPile() {
+  let m = cache.get('scrap'); if (m) return m;
+  const b = new MB(0x242220, 1.3), r = mkRng(77), CHAR = 0x34302c, SOOT = 0x211f1d, RST = 0x6e4229, RST2 = 0x4e3424, M = { metal: .45, rough: .8 }, o = [];
+  for (let i = 0; i < 11; i++) { const a = i / 11 * TAU, q = 1.34 + .26 * Math.sin(i * 2.7) + .1 * Math.cos(i * 4.1); o.push([Math.cos(a) * q, Math.sin(a) * q * .92]); }
+  b.extUp(o, .03, 0, 0, 0, 0x181614, { bevel: 0, rough: 1 }); b.cyl(.75, .02, .2, .04, -.15, 0x3c3834, { seg: 7, rough: 1 });
+  /* hull tub, roof blown open */
+  b.ext([[-1.15, .02], [.85, .02], [1.2, .34], [.9, .66], [.15, .7], [.05, .96], [-.8, .92], [-1.15, .6]], 1.25, -.1, 0, -.1, CHAR, { bevel: 0, rz: .07, ...M });
+  b.box(.62, .03, .6, -.12, .955, -.5, 0x0c0b0a, { rz: .07 }); b.box(.9, .26, .03, -.1, .68, .12, 0x0c0b0a, { rx: -.2, rz: .07 });
+  for (const s of [-1, 1]) { b.box(.03, .3, .7, -.1 + s * .64, .62 + s * .04, -.45, 0x0c0b0a); b.box(.03, .34, .8, -.1 + s * .645, .36 + s * .04, .3, s > 0 ? RST : RST2, M); for (const z of [-.75, .6]) b.cyl(.27, .12, -.1 + s * .68, .25 + s * .04, z, s * z > 0 ? RST2 : SOOT, { rz: HP, seg: 8, ...M }); }
+  b.box(.7, .03, .55, .45, .93, -.55, RST2, { rz: -.75, ry: .2, ...M }); b.box(.5, .03, .6, -.72, .62, -.4, CHAR, { rz: 1.2, ry: -.15, ...M });
+  /* turret thrown clear, gun tube bent over the wreck */
+  b.cyl(.62, .3, 1.0, .16, -.75, CHAR, { seg: 9, rt: .68, rz: .22, rx: .1, ...M }); b.cyl(.2, .03, .97, .33, -.76, 0x0c0b0a, { seg: 7, rz: .22, rx: .1 });
+  b.tube([[.8, .3, -.4], [.55, .62, .25], [.62, .5, .95], [.95, .1, 1.4]], .07, SOOT, { seg: 5, n: 8, metal: .6, rough: .6 }); b.cyl(.09, .22, .98, .09, 1.45, RST2, { rx: 1.25, ry: .6, seg: 6, ...M });
+  /* wheel with what is left of its tyre */
+  b.torus(.33, .13, -1.0, .2, .85, 0x131211, { rx: HP - .35, ry: .5, seg: 8, rough: 1 }); b.cyl(.2, .14, -1.0, .2, .85, RST, { rx: -.35, ry: .5, seg: 7, ...M });
+  /* torn plate */
+  const strip = (x, y, z, L, w, tw, col, ry, rz) => { const st = []; for (let k = 0; k <= 4; k++) { const a = tw * k / 4, c = Math.cos(a), s = Math.sin(a), up = Math.sin(k / 4 * 2.4) * L * .22; st.push({ at: (k / 4 - .5) * L, pts: [[-w / 2 * c, up - w / 2 * s], [w / 2 * c, up + w / 2 * s], [w / 2 * c - .03 * s, up + w / 2 * s + .03 * c], [-w / 2 * c - .03 * s, up - w / 2 * s + .03 * c]] }); } b.loft(st, x, y, z, col, { ry, rz, crease: .4, ...M }); };
+  strip(-.75, .12, -.95, 1.3, .5, 1.1, RST2, .9, 0); strip(.2, .1, 1.05, 1.1, .42, -1.4, CHAR, -1.2, .1); strip(-1.05, .2, .1, .9, .36, .9, RST, .2, .35); strip(.75, .5, .2, .8, .3, 1.6, SOOT, 2.2, -.3);
+  for (let i = 0; i < 7; i++) { const a = r() * TAU, q = r.range(.7, 1.4); b.box(r.range(.14, .4), r.range(.03, .12), r.range(.12, .34), Math.cos(a) * q, r.range(.04, .1), Math.sin(a) * q, [CHAR, RST2, SOOT, RST][i % 4], { ry: r() * 3, rx: r.range(-.4, .4), rz: r.range(-.4, .4), bevel: 0, ...M }); }
+  b.sph(.4, .55, .02, .7, 0x2c2926, { half: 1, sy: .45, seg: 6, rough: 1 });
+  b.meta.h = 1.1; m = b.build(); cache.set('scrap', m); return m;
+}
+
 /* off-map support aircraft used by generals powers */
 export function planeModel(kind) {
   let m = cache.get('pl' + kind); if (m) return m;

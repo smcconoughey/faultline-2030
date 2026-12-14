@@ -77,7 +77,7 @@ export function infantry(b, o) {
     b.part(name, deep ? new THREE.Vector3(px, deep.hy, 0).applyMatrix4(deep.G).toArray() : [px, .88, 0]);
     lofted(b, kit, [ring(.92, .22, .25, 0, x), ring(.72, .2, .22, 0, x), ring(.5, .155, .17, 0, x), ring(.36, .16, .19, -.015, x), ring(.17, .115, .13, 0, x)]);
     lofted(b, kit, [ring(.19, .13, .15, 0, x), ring(.1, .145, .24, .035, x), ring(0, .155, .29, .05, x)]);
-    if (eng) boxed(b, kit, .17, .19, .06, x, .5, .1); else if (!hk && !sab) boxed(b, kit, .14, .15, .045, x, .5, .095);
+    if (eng) lofted(b, kit, [ring(.41, .13, .1, .06, x), ring(.46, .17, .15, .05, x), ring(.54, .17, .15, .05, x), ring(.59, .13, .1, .06, x)]); else if (!hk && !sab) boxed(b, kit, .14, .15, .045, x, .5, .095);
     if (deep) { flex(b, name, x, [px, deep.hy, 0], deep.leg[s], deep.G); continue; }
     /* painted in a straight pose, then bent into the stance */
     const KY = [[0, fx - x, fz], [.17, fx - x, fz], [.5, kx - x, kz], [.92, px - x, 0], [9, px - x, 0]];
@@ -103,9 +103,9 @@ export function infantry(b, o) {
   if (kit === 'ranger') lofted(b, kit, [T(.98, .34, .21, -.25), T(1.25, .38, .25, -.26), T(1.48, .34, .19, -.24)]);
   if (eng) {
     /* tool pack, bigger than the rifleman's; a folded entrenching tool and a coil of det-cord strapped to its back */
-    lofted(b, kit, [T(.95, .42, .25, -.27), T(1.24, .46, .31, -.285), T(1.5, .42, .25, -.27)]);
-    const st = [0x2c3126, 0, 0, .55, 0, .5]; b.box(.15, .15, .022, -.1, 1.22, -.42, st, { bevel: 0 }); b.box(.106, .106, .022, -.1, 1.145, -.42, st, { bevel: 0, rz: Math.PI / 4 }); b.box(.04, .27, .03, -.1, 1.25, -.44, [0x1d1e1f, 0, 0, .3, 0, .6], { bevel: 0 });
-    b.lathe([[.04, -.022], [.085, -.022], [.085, .022], [.04, .022], [.04, -.022]], .1, 1.17, -.43, [0xe87a1a, 0, 0, 0, 0, .7], { seg: 8, crease: .5 });
+    lofted(b, kit, [T(.96, .31, .2, -.25), T(1.07, .4, .3, -.28), T(1.33, .41, .31, -.285), T(1.51, .32, .21, -.255)]);
+    const st = [0x3d4042, 0, 0, .6, 0, .4]; b.box(.14, .14, .02, -.06, 1.27, -.418, st, { bevel: 0 }); b.box(.099, .099, .02, -.06, 1.2, -.418, st, { bevel: 0, rz: Math.PI / 4 }); b.box(.036, .26, .028, -.06, 1.3, -.436, [0x151617, 0, 0, .3, 0, .6], { bevel: 0 });
+    b.lathe([[.04, -.02], [.078, -.02], [.078, .02], [.04, .02], [.04, -.02]], .1, 1.19, -.425, [0xe87a1a, 0, 0, 0, 0, .7], { seg: 8, crease: .5 });
   }
   /* shoulders turn away from the weapon while the head and the gun stay on the target */
   const rot = new THREE.Matrix4().makeRotationY(tw); for (const g of B) g.applyMatrix4(rot);
@@ -115,8 +115,8 @@ export function infantry(b, o) {
     /* soft patrol cap with a short peak, headset over it, boom mic */
     b.loft([oval(1.74, .285, .31, -.01), oval(1.8, .29, .315, -.01), oval(1.875, .275, .3, -.012)], 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit);
     const hs = [0x17181a, 0, 0, .2, 0, .5]; b.box(.21, .018, .11, 0, 1.712, .155, [0x4f6040, 0, 0, 0, 0, .8], { bevel: 0, rx: .12 });
-    for (const s of [-1, 1]) { b.box(.04, .09, .08, s * .116, 1.685, -.005, hs, { bevel: 0 }); b.box(.016, .12, .034, s * .13, 1.775, -.008, hs, { bevel: 0 }); }
-    b.box(.276, .016, .034, 0, 1.834, -.008, hs, { bevel: 0 }); rod(b, [.125, 1.665, .03], [.055, 1.625, .118], .008, hs, 3);
+    for (const s of [-1, 1]) { b.box(.04, .09, .08, s * .116, 1.685, -.005, hs, { bevel: 0 }); rod(b, [s * .128, 1.72, -.008], [s * .112, 1.805, -.008], .012, hs, 3); rod(b, [s * .112, 1.805, -.008], [s * .055, 1.836, -.008], .012, hs, 3); }
+    rod(b, [-.055, 1.836, -.008], [.055, 1.836, -.008], .012, hs, 3); rod(b, [.125, 1.665, .03], [.055, 1.625, .118], .008, hs, 3);
   } else if (sab) {
     /* hood: wider than the head and set back, so the face shows in its opening */
     b.loft([[1.5, .36, .31, -.03], [1.6, .33, .33, -.04], [1.7, .325, .33, -.06], [1.8, .315, .37, -.04], [1.89, .24, .3, -.07], [1.95, .09, .13, -.11]].map(q => oval(...q)), 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit);
