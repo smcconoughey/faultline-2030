@@ -18,6 +18,10 @@ PICKS = {
     'p_recon': (2, .5, .5, 1), 'p_strike': (0, .45, .55, 1.15), 'p_carpet': (1, .5, .5, 1), 'p_airdrop': (1, .55, .5, 1), 'p_dronestrike': (3, .5, .5, 1),
     'p_repair': (2, .5, .5, 1), 'p_barrage': (3, .5, .5, 1), 'p_firestorm': (0, .5, .55, 1.1),
     'p_gunships': (1, .5, .4, 1.2), 'p_ambush': (3, .5, .5, 1), 'p_blackout': (2, .5, .5, 1), 'p_swarm': (2, .5, .5, 1.6), 'p_scudstrike': (0, .55, .45, 1), 'p_reserve': (0, .45, .6, 1.2, 'p_reserve4'), 'p_convoy': (3, .55, .5, 1.15, 'a_technical'),
+'c_engineer': (0, .5, .5, 1), 'c_guardian': (2, .55, .6, 1.1), 'c_jammer': (0, .5, .6, 1.1), 'c_gunship': (0, .43, .3, 1.8),
+'c_cargo': (4, .5, .5, 1), 'm_hacker': (0, .45, .5, 1), 'm_command': (1, .5, .5, 1), 'm_brem': (2, .5, .55, 1.1),
+'m_tos': (0, .5, .55, 1.2),
+'m_j20': (1, .4, .5, 1), 'a_mortar': (2, .5, .5, 1), 'a_saboteur': (0, .5, .5, 1),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')

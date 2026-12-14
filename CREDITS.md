@@ -65,6 +65,18 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | p_scudstrike | [Scud Launcher.jpg](https://commons.wikimedia.org/wiki/File:Scud_Launcher.jpg) | Public domain | https://www.defense.gov/Photos/Photo-Gallery?igphoto=2001237313 |
 | p_reserve | [2008 Moscow May Parade Rehearsal - T-90 tanks.JPG](https://commons.wikimedia.org/wiki/File:2008_Moscow_May_Parade_Rehearsal_-_T-90_tanks.JPG) | CC BY 3.0 | Репетиция парада |
 | p_convoy | [UA TDF practicing AA defence 02.jpg](https://commons.wikimedia.org/wiki/File:UA_TDF_practicing_AA_defence_02.jpg) | CC BY 4.0 | https://www.facebook.com/TerritorialDefenseForces/posts/pfbid034mpGrnaJgJfJwTmCwRLjr3gQg3g |
+| c_engineer | [173rd Engineers Breach (7092616).jpg](https://commons.wikimedia.org/wiki/File:173rd_Engineers_Breach_(7092616).jpg) | Public domain | This image was released by the United States Army with the ID 220306-A-RG158-0062 (next).  |
+| c_guardian | [M-SHORAD Stryker.jpg](https://commons.wikimedia.org/wiki/File:M-SHORAD_Stryker.jpg) | Public domain | https://www.dvidshub.net/image/8478626/249th-army-birthday-festival |
+| c_jammer | [Tactical Electronic Warfare System (TEWS) Stryker.jpg](https://commons.wikimedia.org/wiki/File:Tactical_Electronic_Warfare_System_(TEWS)_Stryker.jpg) | Public domain | https://www.dvidshub.net/image/9468273/pm-ewc-tactical-electronic-warfare-system-tews |
+| c_gunship | [Cannon AC-130J Ghostrider Takes On Trojan Footprint (7191558).jpg](https://commons.wikimedia.org/wiki/File:Cannon_AC-130J_Ghostrider_Takes_On_Trojan_Footprint_(7191558).jpg) | Public domain | This image was released by the United States Air Force with the ID 220508-F-AC305-1610 (ne |
+| c_cargo | [C-17 Globemaster III (2152145617).jpg](https://commons.wikimedia.org/wiki/File:C-17_Globemaster_III_(2152145617).jpg) | Public domain | DefenseImagery |
+| m_hacker | [900-plus take part in Virginia Guard-hosted exercise Cyber Shield (9107694).jpg](https://commons.wikimedia.org/wiki/File:900-plus_take_part_in_Virginia_Guard-hosted_exercise_Cyber_Shield_(9107694).jpg) | Public domain | This image was released by the United States Army with the ID 250609-A-WU705-4017 (next).  |
+| m_command | [ZBD-04 - front right view.jpg](https://commons.wikimedia.org/wiki/File:ZBD-04_-_front_right_view.jpg) | Public domain | Self-photographed |
+| m_brem | [BREM-1 tank during the Victory parade 2012.jpg](https://commons.wikimedia.org/wiki/File:BREM-1_tank_during_the_Victory_parade_2012.jpg) | CC BY 2.0 | Flickr: DSC01078 |
+| m_tos | [NBCProtectionExercise2019-23.jpg](https://commons.wikimedia.org/wiki/File:NBCProtectionExercise2019-23.jpg) | CC BY 4.0 | https://мультимедиа.минобороны.рф/multimedia/photo/gallery.htm?id=64110@cmsPhotoGallery |
+| m_j20 | [Chinese J-20S.jpg](https://commons.wikimedia.org/wiki/File:Chinese_J-20S.jpg) | CC0 | Military Watch Magazine |
+| a_mortar | [ANA demonstrate excellence, graduate mortar training 130103-A-AA123-006.jpg](https://commons.wikimedia.org/wiki/File:ANA_demonstrate_excellence,_graduate_mortar_training_130103-A-AA123-006.jpg) | Public domain | https://www.dvidshub.net/image/810499 |
+| a_saboteur | [A Pacific Architects & Engineer truck that was hit by a satchel charge during an attack on the 6th Convalescent Center.jpg](https://commons.wikimedia.org/wiki/File:A_Pacific_Architects_%26_Engineer_truck_that_was_hit_by_a_satchel_charge_during_an_attack_on_the_6th_Convalescent_Center.jpg) | Public domain | https://www-fold3-com.wikipedialibrary.idm.oclc.org/image/270439438/cc60166-page-1-us-phot |
 
 ## Ground and surface textures
 
