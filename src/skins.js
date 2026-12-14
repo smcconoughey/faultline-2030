@@ -70,17 +70,17 @@ function paint(cv) {
         for (let i = 0; i < 4; i++) line([[cx - 23, ey + 10 + i * 6 + R() * 2], [cx + 23, ey + 9 + i * 6 + R() * 2]], 'rgba(0,0,0,.32)', 1.2);
         line([[cx, ey + 4], [cx, ey + 13]], 'rgba(255,255,255,.12)', 2.4);
       }
-      g.save(); g.beginPath(); g.ellipse(ox, hy0, rx, ry, 0, 0, 6.3); if (view === 'front') g.ellipse(cx, ey + 1, 19, 9, 0, 0, 6.3); g.clip('evenodd');
+      g.save(); g.beginPath(); g.ellipse(ox, hy0, rx, ry, 0, 0, 6.3); if (view === 'front') g.ellipse(cx, ey + 9, 19.5, 18, 0, 0, 6.3); g.clip('evenodd');
       g.fillStyle = L.hc[0]; g.fillRect(ox - rx, hy0 - ry, rx * 2, ry * 2);
       for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { g.strokeStyle = i & 1 ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.32)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(ox + s * (4 + i * 6), hy0 - ry + 3); g.quadraticCurveTo(ox + s * rx * (.72 + i * .12), hy0, ox + s * (10 + i * 7), hy0 + ry); g.stroke(); }
       round(ox - rx, ox + rx, hy0 - ry, hy0 + ry, .5); fade(ox - rx, hy0 - ry, rx * 2, ry * 2, 0, .3);
       if (view !== 'side') line([[ox, hy0 - ry], [ox, view === 'front' ? ey - 9 : hy0 + ry]], 'rgba(0,0,0,.38)', 1.3);
       if (side) {
         g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.ellipse(cx + 21, ey + 1, 7, 12, 0, 0, 6.3); g.fill(); g.fillStyle = L.skin; g.fillRect(cx + 17, ey - 5, 9, 8); g.fillStyle = '#22160f'; g.fillRect(cx + 19, ey - 3, 3.5, 2.6);
-        g.fillStyle = L.wrap; g.fillRect(cx + 13, ey + 3, 14, Y(1.5) - ey); line([[cx + 13, ey + 3], [cx + 12, Y(1.5)]], 'rgba(0,0,0,.5)', 1.4);
+        g.fillStyle = L.wrap; g.fillRect(cx + 13, ey + 3, 14, 24); line([[cx + 13, ey + 3], [cx + 12, Y(1.5)]], 'rgba(0,0,0,.5)', 1.4);
       }
       g.restore();
-      if (view === 'front') { g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 2.6; g.beginPath(); g.ellipse(cx, ey + 1, 19.5, 9.5, 0, 0, 6.3); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 1; g.beginPath(); g.ellipse(cx, ey + 1, 22, 12, 0, 0, 6.3); g.stroke(); }
+      if (view === 'front') { g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 2.6; g.beginPath(); g.ellipse(cx, ey + 9, 20, 18.5, 0, 0, 6.3); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 1; g.beginPath(); g.ellipse(cx, ey + 9, 22.5, 21, 0, 0, 6.3); g.stroke(); }
     };
     /* ribbed hem of the saboteur's jacket hanging over the trousers */
     const hem = (x0, w) => { g.fillStyle = L.base; g.fillRect(x0, Y(.97), w, D(.14)); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0, Y(.9), w, D(.07)); for (let x = x0 + 2; x < x0 + w; x += 4) line([[x, Y(.9)], [x, Y(.83)]], 'rgba(255,255,255,.07)', 1); line([[x0, Y(.9)], [x0 + w, Y(.9)]], 'rgba(0,0,0,.5)', 1.3); line([[x0, Y(.83)], [x0 + w, Y(.83)]], 'rgba(0,0,0,.7)', 2); };

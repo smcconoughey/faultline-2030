@@ -91,7 +91,7 @@ const u = (id, f, name, cls, desc, o) => (U[id] = { id, f, name, cls, desc, kind
 
 /* ---- Atlantic Coalition ---- */
 u('c_dozer', 'coalition', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 320, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 800, time: 10, role: 'hauler', cap: 65, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
+u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 650, time: 9, role: 'hauler', cap: 80, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
 u('c_ranger', 'coalition', 'Ranger', 'Rifle infantry', 'Well-trained riflemen. Can capture oil derricks.', { paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { aa: true, proj: 'missile' }) });
 u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery.', { paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee', gun: 'mg' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
@@ -137,7 +137,7 @@ u('m_micro', 'meridian', 'Micro Drone', 'Swarm munition', 'Launched by the Jiu T
 
 /* ---- Ashfall Network ---- */
 u('a_worker', 'ashfall', 'Worker', 'Builder', 'Builds and repairs by hand. Cheap, fragile.', { hp: 90, speed: 6, cost: 200, time: 5, role: 'builder', armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'worker' }, tags: ['inf'] });
-u('a_pickup', 'ashfall', 'Pickup', 'Supply hauler', 'Battered pickup that carries scrap to market.', { hp: 200, speed: 14, cost: 380, time: 6, role: 'hauler', cap: 50, mk: 'car', mo: { type: 'pickup' }, tags: ['veh'] });
+u('a_pickup', 'ashfall', 'Pickup', 'Supply hauler', 'Battered pickup that carries scrap to market.', { hp: 200, speed: 14, cost: 420, time: 6, role: 'hauler', cap: 50, mk: 'car', mo: { type: 'pickup' }, tags: ['veh'] });
 u('a_militia', 'ashfall', 'Militia', 'Rifle infantry', 'The cheapest gun in the game. Can capture oil derricks.', { hp: 85, speed: 6.2, cost: 110, time: 3.5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'militia' }, tags: ['inf'], w: W('bullet', 9, 15, .4, { proj: 'tracer' }) });
 u('a_rpg', 'ashfall', 'RPG Team', 'Anti-tank infantry', 'Unguided rockets. Dangerous in a crowd.', { hp: 95, speed: 5.8, cost: 210, time: 5, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'militia', launcher: 2 }, tags: ['inf', 'at'], w: W('missile', 56, 19, 2.4, { aa: true, proj: 'rocket' }) });
 u('a_technical', 'ashfall', 'Technical', 'Gun truck', 'Pickup with a heavy machine gun bolted to the bed. Very fast.', { salv: 1, hp: 240, speed: 17, cost: 420, time: 7, sight: 32, mk: 'car', mo: { type: 'pickup', gun: 'mg' }, tags: ['veh'], w: W('bullet', 14, 18, .2, { aa: true, proj: 'tracer' }) });

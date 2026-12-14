@@ -46,7 +46,7 @@ export function aiStep(G, pl) {
 
   /* construction */
   for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
-  const idle = builders.filter(e => e.o.t === 'idle');
+  const idle = builders.filter(e => e.o.t === 'idle'); A.save = 0;
   if (idle.length && sites.length < (D.prod > 1 ? 2 : 1)) {
     let want = null; const need = {};
     if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
@@ -57,6 +57,7 @@ export function aiStep(G, pl) {
       const def = B[pl.f + '_' + want];
       for (let i = 0; i < 3; i++) { const q = B[pl.f + '_' + want].req; if (!q || [].concat(q).some(r => have[r])) break; want = [].concat(q)[0]; }
       const dd = B[pl.f + '_' + want];
+      if (dd && pl.credits < costOf(pl, dd) && hasReq(pl, dd.req)) A.save = costOf(pl, dd);
       if (dd && pl.credits >= costOf(pl, dd) && hasReq(pl, dd.req)) {
         let spot = null;
         if (want === 'depot') {
@@ -84,7 +85,7 @@ export function aiStep(G, pl) {
   for (const e of haulers) if (e.o.t === 'idle' && G.piles.some(p => p.amt > 0)) cmd({ k: 'haul', ids: [e.id] });
 
   /* army production */
-  const cap = D.armyCap + Math.floor(G.t / 150) * 2, enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), reserve = sites.length ? 0 : 200;
+  const cap = D.armyCap + Math.floor(G.t / 150) * 2, enemyAir = enemies.some(q => q.units.some(e => e.def.fly && e.def.w)), hot = pl.alert && G.t - pl.alert.t < 12, reserve = A.save && !hot && army.length >= Math.min(14, 4 + Math.floor(G.t / 100)) ? A.save : sites.length ? 0 : 200;
   if (army.length + jets.length < cap) for (const b of pl.blds) {
     if (!b.done || b.q.length >= (D.prod > 1 ? 2 : 1) || b.def.role === 'hq') continue;
     const list = f.trains[b.def.role]; if (!list) continue;
@@ -127,6 +128,22 @@ export function aiStep(G, pl) {
     }
     if (pl.f === 'coalition' && !pl.logi && pl.credits > 2600) cmd({ k: 'buy', id: 'logi' });
     if (pl.f === 'ashfall' && pl.credits > 700 && idle.length && sites.length === 0) { const n = r => pl.blds.filter(b => b.def.role === r).length, r = n('decoy') < 2 ? 'decoy' : n('ied') < 5 ? 'ied' : null; if (r) { const dd = B['ashfall_' + r], k = r === 'ied' ? 16 + rng() * 18 : 4, sp = findSpot(G, pl, dd, A.gather.x + Math.cos(fdir + (rng() - .5) * 1.4) * k, A.gather.z + Math.sin(fdir + (rng() - .5) * 1.4) * k, 0, 12, 0); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: sp[0], z: sp[1] }); } }
+    const near2 = (r, k) => findSpot(G, pl, B[pl.f + '_' + r], base.x + Math.cos(fdir + (rng() - .5) * .9) * k, base.z + Math.sin(fdir + (rng() - .5) * .9) * k, 0, 12, 0);
+    const cnt = r => pl.blds.filter(b => b.def.role === r).length, canB = G.t > 200 && pl.credits > 900 && idle.length && sites.length === 0;
+    if (pl.f === 'meridian') {
+      if (canB && cnt('pillbox') < 2) { const sp = near2('pillbox', 26 + rng() * 8); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'meridian_pillbox', x: sp[0], z: sp[1] }); }
+      for (const b of pl.blds) if (b.done && b.def.gar && G.usedIn(b) < G.capOf(b)) { const ids = army.filter(e => e.aiS !== 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && Math.hypot(e.x - b.x, e.z - b.z) < 60).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, G.capOf(b) - G.usedIn(b)).map(e => e.id); if (ids.length) cmd({ k: 'enter', ids, tgt: b.id }); }
+    }
+    if (pl.f === 'ashfall') {
+      const ts = pl.blds.filter(b => b.def.net).sort((p, q) => Math.hypot(p.x - base.x, p.z - base.z) - Math.hypot(q.x - base.x, q.z - base.z));
+      if (canB && ts.length < 2) { const sp = near2('tunnel', ts.length ? Math.hypot(foe.sx - pl.sx, foe.sz - pl.sz) * .42 : 12); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'ashfall_tunnel', x: sp[0], z: sp[1] }); }
+      if (ts.length > 1 && ts[0].done && ts[1].done) {
+        const t0 = ts[0], t1 = ts[ts.length - 1];
+        if (G.usedIn(t1) > 0) cmd({ k: 'unload', b: t1.id });
+        const ids = army.filter(e => e.aiS === 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && Math.hypot(e.x - t0.x, e.z - t0.z) < 28 && Math.hypot(e.x - t1.x, e.z - t1.z) > 40).map(e => e.id);
+        if (ids.length) cmd({ k: 'enter', ids, tgt: t0.id });
+      }
+    }
     const stray = home.filter(e => Math.hypot(e.x - base.x, e.z - base.z) > 30 && e.o.t === 'idle').map(e => e.id); if (stray.length) cmd({ k: 'move', ids: stray, x: base.x - Math.cos(fdir) * 12, z: base.z - Math.sin(fdir) * 12 });
   }
 

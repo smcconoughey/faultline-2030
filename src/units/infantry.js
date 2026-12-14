@@ -144,15 +144,14 @@ export function infantry(b, o) {
   } else if (mortar) {
     /* 82 mm mortar on the weapon side: baseplate by the knee, tube on its bipod, two bombs laid out and a third going into the muzzle */
     const W = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(deep.G).toArray(), bx = .25, bz = .08, el = 1.2, ax = [0, Math.sin(el), Math.cos(el)], at = t => [bx, .05 + ax[1] * t, bz + ax[2] * t];
-    const tc = [0x3c4634, 0, 0, .35, 0, .5], bomb = (x, y, z, rx, ry) => { const q = { seg: 5, rx, ry, crease: .9 }; b.lathe([[.012, -.15], [.012, -.05], [.042, 0], [.042, .07], [.02, .14]], x, y, z, [0x55603c, 0, 0, .2, 0, .5], q); b.lathe([[.02, .14], [.001, .185]], x, y, z, [0xb89a48, 0, 0, .7, 0, .35], q); b.box(.07, .07, .04, x, y, z, 'm', { rx, ry, bevel: 0 }); const g = last(b); g.translate(-x, -y, -z); g.applyMatrix4(M4(x, y, z, rx, ry).multiply(M4(0, 0, -.13)).multiply(M4(0, 0, 0, -rx, 0, 0)).multiply(M4(0, 0, 0, 0, -ry, 0))); };
+    const tc = [0x3c4634, 0, 0, .35, 0, .5], bomb = (x, y, z, rx, ry) => { const q = { seg: 5, rx, ry, crease: .9 }; b.lathe([[.012, -.15], [.012, -.05], [.042, 0], [.042, .07], [.02, .14]], x, y, z, [0x55603c, 0, 0, .2, 0, .5], q); b.lathe([[.02, .14], [.001, .185]], x, y, z, [0xb89a48, 0, 0, .7, 0, .35], q); moved(b, M4(x, y, z, rx, ry), () => b.box(.07, .07, .04, 0, 0, -.13, 'm', { bevel: 0 })); };
     b.lathe([[.03, 0], [.052, .05], [.052, 1.0], [.064, 1.01], [.064, 1.06], [.04, 1.06], [.001, .98]], bx, .05, bz, tc, { seg: 8, rx: -el, crease: .6 });
-    b.cyl(.21, .04, bx, .025, bz - .03, 'm', { seg: 8, rx: .1 }); b.box(.1, .07, .1, bx, .07, bz, 'm', { bevel: 0, rx: -el });
+    b.cyl(.21, .04, bx, .025, bz - .03, [0x454a3e, 0, 0, .4, 0, .55], { seg: 8, rx: .1 }); b.box(.1, .07, .1, bx, .07, bz, 'm', { bevel: 0, rx: -el });
     const c = at(.66); b.box(.1, .075, .1, c[0], c[1], c[2], 'm', { bevel: 0, rx: -el }); b.box(.05, .09, .05, c[0] - .075, c[1] + .05, c[2], 'k', { bevel: 0, rx: -el });
     for (const s of [-1, 1]) rod(b, [c[0] + s * .03, c[1], c[2]], [bx + s * .23, 0, bz + .56], .016, 'm', 4); rod(b, [bx - .13, .3, bz + .425], [bx + .13, .3, bz + .425], .01, 'm', 3);
     bomb(.5, .045, -.3, 0, .5); bomb(.6, .045, -.2, 0, .32);
-    const m = at(1.19), hd = [m[0] - .045, m[1] - .02, m[2] - .05]; bomb(m[0], m[1], m[2], -el + Math.PI, 0);
+    const m = at(1.23), hd = [m[0] - .05, m[1] - .01, m[2] - .03]; bomb(m[0], m[1], m[2], -el, 0);
     arm(b, kit, SH(1), [(SH(1)[0] + hd[0]) / 2 + .1, (SH(1)[1] + hd[1]) / 2 - .13, (SH(1)[2] + hd[2]) / 2 - .02], hd); arm(b, kit, SH(-1), W(-.36, .82, .2), W(-.2, .66, .4));
-    moved(b, deep.G.clone().multiply(M4(0, deep.hy, 0, deep.lean)).multiply(M4(0, -.9, 0)).multiply(M4(-.02, 1.2, -.2, -.95, -HP, 0)), () => rifle(b, kit, 0, 0, -.45));
     b.meta.muzzle = at(1.06);
   } else if (hk) {
     /* ruggedised tablet in both hands, screen tipped up to his face; the pulse leaves from its top edge */
@@ -165,9 +164,9 @@ export function infantry(b, o) {
   } else if (sab) {
     /* suppressed pistol pushed out low in the lead hand, the other steadying the satchel charge at the hip */
     const a = SH(1), c = SH(-1), dk = [0x1b1c1e, 0, 0, .5, 0, .45];
-    arm(b, kit, a, [a[0] + .07, a[1] - .2, a[2] + .13], [.2, a[1] - .15, a[2] + .37]); arm(b, kit, c, [c[0] - .1, c[1] - .23, c[2] - .12], [-.33, .79, -.07]);
+    arm(b, kit, a, [a[0] + .07, a[1] - .2, a[2] + .13], [.2, a[1] - .15, a[2] + .37]); arm(b, kit, c, [c[0] - .1, c[1] - .2, c[2] - .14], [-.33, .82, -.02]);
     const hx = .2, hy = a[1] - .15, hz2 = a[2] + .37; b.box(.032, .05, .18, hx, hy + .05, hz2 + .06, dk, { bevel: 0 }); b.box(.03, .1, .045, hx, hy, hz2 + .005, dk, { bevel: 0, rx: .2 }); b.cyl(.021, .15, hx, hy + .053, hz2 + .22, 'k', { seg: 5, rx: HP });
-    moved(b, M4(-.31, .6, -.13, 0, .2, .13).multiply(M4(-.38, -.81, .39)), () => boxed(b, kit, .1, .24, .26, .38, .81, -.39));
+    moved(b, M4(-.3, .66, -.07, 0, .15, .1).multiply(M4(-.38, -.81, .39)), () => boxed(b, kit, .1, .24, .26, .38, .81, -.39));
     b.meta.muzzle = [hx, hy + .053, hz2 + .3];
   } else if (armed && eng) { arm(b, kit, SH(1), [.3, 1.17, -.06], [.15, 1.2, .16]); arm(b, kit, SH(-1), [-.2, 1.19, .2], [.1, 1.2, .38]); rifle(b, kit, .13, 1.25, -.16, 1); }
   else if (armed) { arm(b, kit, SH(1), [.3, 1.17, -.06], [.15, 1.2, .16]); arm(b, kit, SH(-1), [-.2, 1.2, .3], [.1, 1.2, .52]); rifle(b, kit, .13, 1.25, -.16); }

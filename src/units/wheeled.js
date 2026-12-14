@@ -216,7 +216,7 @@ export const CAR = {
     b.box(.14, .32, .24, -.17, .99, -.86, OD, { bevel: .03 }); b.box(.05, .04, .08, -.17, 1.16, -.8, 'k'); b.box(.3, .2, .32, .13, .93, -.84, TAN, { bevel: .08, rough: 1 }); b.box(.31, .21, .04, .13, .93, -.84, 'k');
     /* rider: leaning into the bars, head wrapped in a scarf, rifle slung across the back */
     b.box(.4, .56, .24, 0, 1.14, -.3, CL, { rx: .3, bevel: .07 }); b.box(.42, .3, .27, 0, 1.19, -.285, 0x3f4a36, { rx: .3, bevel: .06 });
-    b.cyl(.11, .1, 0, 1.42, -.2, SC, { seg: 8, rough: 1 }); b.sph(.125, 0, 1.54, -.18, SC, { seg: 8, sy: .94, rough: 1 }); b.box(.14, .045, .03, 0, 1.555, -.068, SKIN); b.box(.26, .04, .26, 0, 1.6, -.18, 0x2c2a26, { bevel: 0 });
+    b.cyl(.11, .1, 0, 1.42, -.2, SC, { seg: 8, rough: 1 }); b.sph(.125, 0, 1.54, -.18, SC, { seg: 8, sy: .94, rough: 1 }); b.box(.14, .045, .03, 0, 1.555, -.068, SKIN); b.cyl(.129, .035, 0, 1.6, -.18, 0x2c2a26, { seg: 8 });
     b.box(.12, .26, .03, .07, 1.3, -.39, SC, { rx: .5, rough: 1 });
     b.sym(s => {
       b.tube([[s * .12, .92, -.36], [s * .25, .9, -.02]], .075, CL, { seg: 6, n: 1 }); b.tube([[s * .25, .9, -.02], [s * .29, .44, .04]], .06, CL, { seg: 6, n: 1 }); b.box(.1, .09, .24, s * .29, .41, .08, 'k');
@@ -231,7 +231,7 @@ export const CAR = {
   },
   /* forward-control panel van turned jammer: roof rack of improvised aerials, net over the back, odd door, spare on the roof */
   van(b) {
-    const WH = 0xa39d8e, BLU = 0x5f7f96, PRM = 0x8a5a44, R = .35, hw = .87, wa = Math.atan2(.53, .68);
+    const WH = 0x9a9486, BLU = 0x5f7f96, PRM = 0x8a5a44, R = .35, hw = .87, wa = Math.atan2(.53, .68);
     for (const s of [-1, 1]) for (const z of [-1.25, 1.42]) wheel(b, s * .77, R, z, R, .25);
     b.box(1.1, .3, 3.9, 0, .56, .05, 'k', { bevel: 0 }); for (const z of [-1.25, 1.42]) b.cyl(.05, 1.4, 0, R, z, 'm', { rz: HP, seg: 6 });
     b.ext([[-2.14, .62], [-2.08, .48], ...arch(-1.25, .4, .47), ...arch(1.42, .4, .47), [2.06, .46], [2.17, .58], [2.19, 1.08], [2.05, 1.2], [1.52, 1.88], [1.3, 1.95], [-2.0, 1.95], [-2.13, 1.85]], 2 * hw, 0, 0, 0, WH, { bevel: .07 });
@@ -263,15 +263,15 @@ export const CAR = {
   },
   /* quadruped combat robot: box torso, sensor head, backward-kneed legs, rifle on a remote mount. The legs are grouped in diagonal pairs so the infantry walk cycle trots it */
   wolf(b) {
-    const hy = .6, hz = .32, hx = .2, EYE = [0x6fd0ff, 0, 0, 0, 1, .3];
+    const hy = .6, hz = .27, EYE = [0x6fd0ff, 0, 0, 0, 1, .3];
     const link = (p, q, w, d, col, bevel = 0) => { const dy = q[1] - p[1], dz = q[2] - p[2]; b.box(w, Math.hypot(dy, dz), d, p[0], (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, col, { rx: Math.atan2(dz, dy), bevel }); };
     const leg = (s, f) => {
-      const x = s * hx, z = f * hz, k = [x + s * .02, .33, z - .16], ft = [x + s * .02, .05, z + .03];
+      const x = s * (f > 0 ? .23 : .18), z = f * hz, k = [x + s * .02, .33, z - .16], ft = [x + s * .02, .05, z + .03];
       b.cyl(.085, .1, x, hy, z, 'd', { rz: HP, seg: 8 }); link([k[0], hy, z], k, .07, .11, 'p', .02); b.cyl(.05, .09, k[0], k[1], k[2], 'd', { rz: HP, seg: 6 }); link(k, ft, .045, .06, 'k'); b.cyl(.05, .07, ft[0], ft[1], ft[2], RUB, { rz: HP, seg: 6 });
     };
     b.part('legL', [0, hy, 0]); leg(1, 1); leg(-1, -1); b.part('legR', [0, hy, 0]); leg(-1, 1); leg(1, -1);
     b.part('body');
-    b.box(.3, .2, 1.0, 0, .66, 0, 'p'); for (const f of [-1, 1]) b.box(.34, .16, .22, 0, .64, f * hz, 'd'); b.box(.22, .08, .5, 0, .54, 0, 'k', { bevel: 0 });
+    b.box(.28, .2, 1.0, 0, .66, 0, 'p'); for (const f of [-1, 1]) b.box(.32, .34, .24, 0, .61, f * hz, 'd', { bevel: .04 }); b.box(.22, .08, .5, 0, .54, 0, 'k', { bevel: 0 });
     b.box(.22, .02, .34, 0, .77, -.24, 't'); b.sym(s => b.box(.02, .04, .9, s * .14, .78, 0, 'd'));
     /* head: camera face, lidar puck */
     b.box(.24, .18, .22, 0, .69, .6, 'd', { bevel: .03 }); b.box(.2, .1, .02, 0, .7, .715, 'k'); b.sym(s => b.cyl(.03, .02, s * .055, .71, .725, 'g', { rx: HP, seg: 6 })); b.box(.03, .03, .012, 0, .665, .727, EYE);
@@ -488,20 +488,20 @@ export const TRUCK = {
       b.box(.04, .8, 1.1, s * 1.14, 1.92, 1.62, PL, { rz: s * .02, rough: .8 }); b.box(.03, .06, .4, s * 1.165, 2.1, 1.85, 'k'); b.box(.04, .5, 1.3, s * 1.14, 1.32, 1.7, RUST, { rough: .95 });
       b.box(.05, .56, 1.36, s * 1.2, .84, 1.56, PL, { rz: -s * .05, rough: .8 }); b.box(.05, .5, 1.3, s * 1.2, .86, -1.6, RUST, { rz: -s * .04, rough: .95 });
       /* plough plates and their struts */
-      b.box(.07, .9, 1.5, s * .65, .64, 2.97, PL, { ry: -s * 1.089, rz: s * .25, rough: .7 }); bar(b, [s * .42, .9, 2.3], [s * .5, .7, 2.95], .04, 'k'); bar(b, [s * .9, 1.15, 2.5], [s * 1.0, .85, 2.76], .035, 'k');
+      b.loft([[.16, .12], [.3, .08], [1.04, -.1]].map(([at, dz]) => ({ at, pts: [[0, 3.76 + dz], [s * 1.32, 2.62 + dz], [s * 1.32, 2.52 + dz], [0, 3.62 + dz]] })), 0, 0, 0, PL, { axis: 'y', rough: .7 }); bar(b, [s * .42, .9, 2.3], [s * .45, .66, 3.2], .04, 'k'); bar(b, [s * .9, 1.15, 2.5], [s * 1.0, .85, 2.76], .035, 'k');
       /* bed sides, slat cage on stand-offs */
       b.box(.06, .7, 3.66, s * 1.1, 1.5, -.9, 'p'); b.box(.03, .5, 1.0, s * 1.14, 1.5, -1.9, RUST, { rough: .95 }); b.box(.03, .44, .8, s * 1.14, 1.56, -.2, PL, { rough: .8 });
       for (let i = 0; i < 6; i++) b.box(.03, .05, 3.7, s * 1.42, .78 + i * .22, -.9, 'd'); for (const z of [-2.7, -1.8, -.9, 0, .9]) { b.box(.05, 1.24, .05, s * 1.42, 1.33, z, 'd'); for (const y of [1.2, 1.8]) b.box(.3, .04, .04, s * 1.27, y, z, 'd'); }
       b.box(.04, .04, .28, s * .5, 1.7, -2.86, 'd');
     });
-    b.box(.14, .96, .14, 0, .64, 3.3, 'm', { rx: -.25 });
-    b.box(1.2, .03, .8, 0, 2.435, 1.6, 't'); b.box(.34, .14, .26, .7, 2.49, 1.25, 'd'); antenna(b, .7, 2.56, 1.25, 1.9); b.box(.14, .12, .16, -.6, 2.48, 2.2, 'k'); b.cyl(.04, .02, -.6, 2.48, 2.29, 'g', { rx: HP, seg: 6 });
+    b.box(.14, .94, .12, 0, .6, 3.78, 'm', { rx: -.24 });
+    b.box(.9, .03, .5, 0, 2.435, 1.75, 't'); b.box(.34, .14, .26, .7, 2.49, 1.25, 'd'); antenna(b, .7, 2.56, 1.25, 1.9); b.box(.14, .12, .16, -.6, 2.48, 2.2, 'k'); b.cyl(.04, .02, -.6, 2.48, 2.29, 'g', { rx: HP, seg: 6 });
     b.box(2.2, .1, 3.66, 0, 1.1, -.9, 'd'); b.box(2.2, .8, .06, 0, 1.55, .9, 'p'); b.box(2.2, .62, .06, 0, 1.46, -2.72, PL, { rx: .04, rough: .8 });
     for (let i = 0; i < 5; i++) b.box(2.84, .05, .03, 0, .9 + i * .22, -3.0, 'd'); for (const x of [-1.42, -.5, .5, 1.42]) b.box(.05, 1.0, .05, x, 1.34, -3.0, 'd');
     /* load: fuel drums forward, strapped charges and gas bottles aft, firing leads back to the cab */
     DR.forEach((c, i) => b.lathe([[.001, 0], [.27, 0], [.27, .27], [.29, .29], [.27, .31], [.27, .55], [.29, .57], [.27, .59], [.27, .84], [.001, .86]], (i % 3 - 1) * .66, 1.15, i < 3 ? .45 : -.2, c, { axis: 'y', seg: 10 }));
     for (const [w, h, d, x, y, z, c, a] of [[.7, .4, .5, -.55, 1.35, -1.1, TAN, 0], [.6, .36, .8, .5, 1.33, -1.3, CRATE, 0], [.5, .3, .5, .42, 1.66, -1.25, TAN, .3], [.8, .5, .6, .5, 1.4, -2.2, TAN, 0]]) { b.box(w, h, d, x, y, z, c, { ry: a, bevel: .04, rough: 1 }); for (const k of [-.14, .14]) b.box(w + .02, h + .02, .04, x + Math.sin(a) * k, y, z + Math.cos(a) * k, 'k', { ry: a }); }
-    for (const [x, z, c] of [[-.62, -2.2, 0x8a3a2a], [-.24, -2.3, 0x6a7a8a], [-.5, -1.75, 0x8a3a2a]]) b.lathe([[.001, 0], [.16, 0], [.16, .6], [.1, .72], [.05, .74], [.05, .8], [.001, .8]], x, 1.15, z, c, { axis: 'y', seg: 8 });
+    for (const [x, z, c] of [[-.62, -2.2, 0x9a3428], [-.24, -2.3, 0x6a7a8a], [-.5, -1.75, 0x9a3428]]) b.lathe([[.001, 0], [.16, 0], [.16, .6], [.1, .72], [.05, .74], [.05, .8], [.001, .8]], x, 1.15, z, c, { axis: 'y', seg: 8 });
     b.box(.16, .08, .2, .42, 1.85, -1.25, 'k'); b.box(.03, .03, .03, .42, 1.9, -1.2, [0xff2a18, 0, 0, 0, 1, .4]);
     b.tube([[0, 1.9, .9], [.1, 2.06, .3], [.3, 1.95, -.6], [.42, 1.88, -1.2]], .014, WIRE, { seg: 4, n: 8 }); b.tube([[.42, 1.88, -1.3], [0, 1.7, -1.7], [.5, 1.68, -2.2]], .014, WIRE, { seg: 4, n: 6 }); b.tube([[.1, 2.06, .3], [-.5, 2.06, .2], [-.66, 2.03, -.2]], .014, WIRE, { seg: 4, n: 6 });
     b.meta.mh = 2.6;
