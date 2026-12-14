@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { layerStack, meanOf, pbrMaps } from './textures.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -81,28 +82,53 @@ export function createRenderer(host, quality = 'high') {
     for (let z = 0, k = 0; z < N; z++) for (let x = 0; x < N; x++) { const a = z * V + x, b = a + 1, c = a + V, d = c + 1; idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
     const sp = M.buildSplat(), splat = new THREE.DataTexture(sp.data, sp.SP, sp.SP); splat.magFilter = splat.minFilter = THREE.LinearFilter; splat.needsUpdate = true;
-    const tu = { tSplat: { value: splat }, tNoise: { value: NOISE }, uBase: { value: rgb(bio.base) }, uAlt: { value: rgb(bio.alt) }, uRock: { value: rgb(bio.rock) }, uRoad: { value: rgb(bio.road) }, uPad: { value: rgb(bio.pad) }, uGrass: { value: rgb(bio.grass) }, uSkirt: { value: 0 } };
+    const tx = bio.tex, lids = [tx.base, tx.alt, tx.rock, tx.grass, 'asphalt_02', 'concrete_floor_worn_001'], lcol = [bio.base, bio.alt, bio.rock, bio.grass, bio.road, bio.pad];
+    const stack = layerStack(renderer, lids, R.quality === 'low' ? 512 : 1024);
+    const tints = lids.map((id, k) => { const m = meanOf(id), c = rgb(lcol[k]); return new THREE.Vector3(clamp(c.r / m.r, .25, 4), clamp(c.g / m.g, .25, 4), clamp(c.b / m.b, .25, 4)); });
+    const tu = { tSplat: { value: splat }, tNoise: { value: NOISE }, tA: { value: stack.a }, tN: { value: stack.n }, uTint: { value: tints }, uSc: { value: [1 / 13, 1 / 12, 1 / 16, 1 / 11, 1 / 9, 1 / 10] } };
+    stack.ready.then(() => { tu.tA.value = stack.a; tu.tN.value = stack.n; }, () => { });
     const terrMat = sk => {
-      const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: .3 });
+      const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: .35 });
+      if (R.quality === 'high') m.defines = { TERR_HQ: 1 };
       m.onBeforeCompile = s => {
         Object.assign(s.uniforms, tu, fowU, { uSkirt: { value: sk } });
         s.vertexShader = s.vertexShader.replace(...FOWV).replace(...FOWV2);
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;uniform sampler2D tSplat,tNoise,fowTex;uniform vec3 uBase,uAlt,uRock,uRoad,uPad,uGrass;uniform float uFowS,uSkirt;')
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vTW;uniform sampler2D tSplat,tNoise,fowTex;uniform highp sampler2DArray tA,tN;uniform vec3 uTint[6];uniform float uSc[6];uniform float uFowS,uSkirt;
+vec3 tNrm;float tRgh;vec3 gPx,gPy;
+void lay(int l,vec2 uv,vec2 dx,vec2 dy,float mac,out vec3 a,out vec3 n){
+ float sc=uSc[l],fl=float(l);a=textureGrad(tA,vec3(uv*sc,fl),dx*sc,dy*sc).rgb;n=textureGrad(tN,vec3(uv*sc,fl),dx*sc,dy*sc).rgb;
+#ifdef TERR_HQ
+ float s2=sc*.23;a=mix(a,textureGrad(tA,vec3(uv*s2+.37,fl),dx*s2,dy*s2).rgb,mac);n=mix(n,textureGrad(tN,vec3(uv*s2+.37,fl),dx*s2,dy*s2).rgb,mac);
+#endif
+ a*=uTint[l];}
+float hb(float w,float h){return smoothstep(.2,.8,w+(h-.5)*1.4*w*(1.-w));}`)
           .replace('#include <color_fragment>', `vec2 su0=vTW.xz*uFowS+.5;vec2 suv=clamp(su0,0.,1.);vec4 sp=texture2D(tSplat,suv)*(1.-uSkirt);
 float n1=texture2D(tNoise,vTW.xz*.011).r,n2=texture2D(tNoise,vTW.xz*.06+.3).g,n3=texture2D(tNoise,vTW.xz*.31).b,n4=texture2D(tNoise,vTW.xz*1.7).a;
+gPx=dFdx(vTW);gPy=dFdy(vTW);vec2 p=vTW.xz;float mac=smoothstep(.3,.7,n1)*.55;
+vec3 wn=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz);
+vec3 col,nr,a2,r2;lay(0,p,gPx.xz,gPy.xz,mac,col,nr);vec3 pert=vec3(nr.x-.5,0.,nr.y-.5);float rg=nr.z;
+float wg=smoothstep(.44,.78,n1*.45+n2*.4+n3*.15)*(1.-sp.r)*(1.-sp.g)*.85;
+if(wg>.004){lay(3,p,gPx.xz,gPy.xz,mac,a2,r2);float w=hb(wg,dot(a2,vec3(.6))+n3*.3);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5),w);rg=mix(rg,r2.z,w);}
+if(sp.r>.004){lay(1,p,gPx.xz,gPy.xz,mac,a2,r2);float w=hb(sp.r,n3*.6+n2*.4);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5),w);rg=mix(rg,r2.z,w);}
+if(sp.g>.004){vec3 bw=pow(abs(wn),vec3(5.));bw/=bw.x+bw.y+bw.z;vec3 ax,nx,az,nz,ay,ny;
+ lay(2,vTW.zy,gPx.zy,gPy.zy,mac,ax,nx);lay(2,vTW.xy,gPx.xy,gPy.xy,mac,az,nz);lay(2,p,gPx.xz,gPy.xz,mac,ay,ny);
+ a2=ax*bw.x+ay*bw.y+az*bw.z;vec3 pr=vec3(0.,nx.y-.5,nx.x-.5)*bw.x+vec3(ny.x-.5,0.,ny.y-.5)*bw.y+vec3(nz.x-.5,nz.y-.5,0.)*bw.z;
+ float w=hb(sp.g,n3*.5+n2*.5);col=mix(col,a2*(.82+.36*n2),w);pert=mix(pert,pr*1.5,w);rg=mix(rg,nx.z*bw.x+ny.z*bw.y+nz.z*bw.z,w);}
+if(sp.a>.004){lay(5,p,gPx.xz,gPy.xz,0.,a2,r2);float seam=min(1.,step(.975,fract(vTW.x*.25))+step(.975,fract(vTW.z*.25)));a2*=(.9+.2*n2)*(1.-.3*seam);
+ float w=smoothstep(.3,.7,sp.a+(n3-.5)*.3*sp.a*(1.-sp.a)*4.);col=mix(col,a2,w);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5)*.7,w);rg=mix(rg,r2.z*.92,w);}
 float sb=sp.b+(n3-.5)*.035,rb=smoothstep(.47,.53,sb);
-vec3 col=uBase*(.78+.44*n1);col=mix(col,uAlt*(.8+.4*n2),sp.r);
-float gr=smoothstep(.5,.62,n2*.55+n3*.45)*(1.-sp.r);col=mix(col,uGrass*(.75+.5*n3),gr*.55);
-vec3 rk=uRock*(.6+.55*n2)*(.84+.3*sin(vTW.y*3.4+n1*11.));col=mix(col,rk,sp.g);
-vec3 pd=uPad*(.84+.24*n3);float seam=min(1.,step(.97,fract(vTW.x*.25))+step(.97,fract(vTW.z*.25)));pd*=1.-.22*seam;col=mix(col,pd,sp.a);
-vec3 rd=uRoad*(.8+.26*n3+.14*n4)*(.9+.2*n1);col=mix(col,rd,rb);col=mix(col,vec3(.7,.68,.6),smoothstep(.53,.55,sb)*smoothstep(.61,.59,sb)*.5*step(.25,n2));
-col*=.88+.24*n4;col=mix(col,col*vec3(.6,.6,.58),smoothstep(.75,.05,vTW.y));
+if(sb>.4){lay(4,p,gPx.xz,gPy.xz,0.,a2,r2);a2*=(.86+.2*n2)*(.92+.16*n1);
+ a2=mix(a2,vec3(.74,.72,.64),smoothstep(.53,.55,sb)*smoothstep(.61,.59,sb)*.55*step(.22,n2));
+ col=mix(col*mix(1.,.82,smoothstep(.4,.47,sb)),a2,rb);pert=mix(pert,vec3(r2.x-.5,0.,r2.y-.5)*.8,rb);rg=mix(rg,r2.z*.9,rb);}
+col*=.9+.2*n4;float wet=smoothstep(.7,.05,vTW.y);col=mix(col,col*vec3(.55,.56,.56),wet);rg=mix(rg,.25,wet*.8);
+tNrm=normalize(wn+pert*1.7);tRgh=clamp(rg,.08,1.);
 diffuseColor.rgb=col;`)
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=1.-rb*.1-sp.a*.06;')
-          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+(viewMatrix*vec4(n3-.5,0.,n4-.5,0.)).xyz*.55*(1.-rb*.8)*(1.-sp.a*.6));')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=tRgh;')
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(tNrm,0.)).xyz);')
           .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat fw=texture2D(fowTex,suv).r;gl_FragColor.rgb*=mix(.04,1.,fw*fw*.4+fw*.6);');
       };
-      m.customProgramCacheKey = () => 'terr' + sk; return m;
+      m.customProgramCacheKey = () => 'terr2' + sk + R.quality; return m;
     };
     const terr = new THREE.Mesh(tg, terrMat(0)); terr.receiveShadow = true; terr.userData.own = true; world.add(terr); R.terrain = terr;
     const sg = [], O = HALF * 4, I = HALF - .05;

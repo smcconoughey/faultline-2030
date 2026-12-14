@@ -5,27 +5,27 @@ export const BIOMES = {
   desert: {
     name: 'Desert', amp: 3.2, base: [201, 170, 120], alt: [176, 138, 92], rock: [142, 104, 76], road: [72, 70, 68], pad: [150, 140, 124],
     shallow: [70, 150, 150], deep: [22, 78, 100], sky: [0xbfd3e0, 0xe8d6b0], fog: 0xdccdb0, sun: 0xfff0d0, sunI: 3.1, hemi: [0xd9e6ff, 0x8a6a45], ambI: .95,
-    trees: [['palm', 3], ['scrub', 5], ['dead', 1]], scatter: .0025, civ: 'adobe', grass: [150, 140, 84],
+    trees: [['palm', 3], ['scrub', 5], ['dead', 1]], scatter: .0025, civ: 'adobe', grass: [150, 140, 84], tex: { base: 'dense_sand', alt: 'dry_ground_01', rock: 'cliff_side', grass: 'withered_grass' },
   },
   temperate: {
     name: 'Temperate', amp: 3.4, base: [96, 124, 62], alt: [122, 112, 74], rock: [112, 108, 100], road: [64, 64, 66], pad: [128, 124, 114],
     shallow: [58, 120, 128], deep: [20, 60, 84], sky: [0x9fc0e0, 0xd8e4ea], fog: 0xc4d3da, sun: 0xfff2dc, sunI: 2.9, hemi: [0xd4e6ff, 0x51452f], ambI: 1.0,
-    trees: [['oak', 5], ['pine', 3], ['birch', 1]], scatter: .004, civ: 'town', grass: [86, 130, 58],
+    trees: [['oak', 5], ['pine', 3], ['birch', 1]], scatter: .004, civ: 'town', grass: [86, 130, 58], tex: { base: 'leafy_grass', alt: 'dirt', rock: 'rock_face_03', grass: 'forrest_ground_01' },
   },
   winter: {
     name: 'Winter', amp: 3.0, base: [226, 232, 238], alt: [168, 174, 178], rock: [104, 108, 116], road: [78, 80, 84], pad: [176, 180, 184],
     shallow: [150, 190, 204], deep: [60, 104, 130], sky: [0xb8c8d8, 0xe6edf2], fog: 0xd6e0e8, sun: 0xfff4ea, sunI: 2.6, hemi: [0xe4f0ff, 0x6a7280], ambI: 1.15,
-    trees: [['snowpine', 6], ['dead', 1]], scatter: .0035, civ: 'town', grass: [200, 208, 214], ice: true,
+    trees: [['snowpine', 6], ['dead', 1]], scatter: .0035, civ: 'town', grass: [200, 208, 214], ice: true, tex: { base: 'snow_02', alt: 'dry_ground_01', rock: 'rock_face_03', grass: 'snow_02' },
   },
   tropical: {
     name: 'Tropical', amp: 2.6, base: [88, 138, 66], alt: [224, 204, 150], rock: [120, 112, 98], road: [96, 88, 76], pad: [170, 156, 128],
     shallow: [64, 196, 190], deep: [14, 92, 140], sky: [0x86c2ee, 0xdcefe8], fog: 0xbfe0e6, sun: 0xfff6dc, sunI: 3.2, hemi: [0xd0ecff, 0x5a6a3a], ambI: 1.0,
-    trees: [['palm', 6], ['jungle', 4]], scatter: .006, civ: 'resort', grass: [80, 150, 70],
+    trees: [['palm', 6], ['jungle', 4]], scatter: .006, civ: 'resort', grass: [80, 150, 70], tex: { base: 'leafy_grass', alt: 'dense_sand', rock: 'rock_face_03', grass: 'forrest_ground_01' },
   },
   steppe: {
     name: 'Steppe', amp: 2.8, base: [168, 158, 86], alt: [136, 122, 76], rock: [120, 110, 96], road: [70, 68, 66], pad: [146, 138, 118],
     shallow: [72, 126, 138], deep: [26, 66, 92], sky: [0xa8c4de, 0xf0dcb8], fog: 0xdcd2b4, sun: 0xffe8c4, sunI: 3.0, hemi: [0xdce8ff, 0x6b5a34], ambI: .95,
-    trees: [['birch', 3], ['oak', 2], ['scrub', 3]], scatter: .002, civ: 'town', grass: [176, 170, 90],
+    trees: [['birch', 3], ['oak', 2], ['scrub', 3]], scatter: .002, civ: 'town', grass: [176, 170, 90], tex: { base: 'withered_grass', alt: 'dirt', rock: 'rock_face_03', grass: 'leafy_grass' },
   },
 };
 
