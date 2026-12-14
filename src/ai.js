@@ -96,6 +96,7 @@ export function aiStep(G, pl) {
       if (def.jet && jets.filter(j => j.home === b.id).length + autos.filter(j => j.home === b.id).length + b.q.length >= 4) continue;
       let s = w * (def.tags.includes('aa') && enemyAir ? 2.2 : 1) / ((pl.cnt[id] || 0) + 1) * (.7 + rng() * .6);
       if (def.cost < 250 && !def.capt && (pl.cnt[id] || 0) >= 4) continue;
+      if (def.armor === 'inf' && def.cost < 350 && (pl.cnt[id] || 0) >= 6 + Math.floor(G.t / 100)) continue;
       if (s > ts) { ts = s; top = def; }
       if (pl.credits < costOf(pl, def) + reserve) s *= .01;
       if (s > bs) { bs = s; best = def; }

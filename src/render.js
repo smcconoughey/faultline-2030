@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { CS, F, COLORS } from './data.js';
+import { CS, F, COLORS, DOCS } from './data.js';
 import { makeMat, assemble, fowU, leafDepthMat } from './kit.js';
 import { skyEnv } from './sky.js';
 import { unitModel } from './models_units.js';
@@ -267,7 +267,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       const sp = e.v / (e.speed || 1), bank = d.fw ? clamp((e.bank || 0) * 1.4, -1, 1) : 0;
       v.pitch = lerp(v.pitch, d.fw ? (e.ph - e.h) * .5 : sp * .22 * (h > 1 ? 1 : 0), dt * 4); v.roll = lerp(v.roll, -bank * .85, dt * 5);
       g.rotation.set(v.pitch, rot, v.roll, 'YXZ');
-      if (P.rotor) P.rotor.rotation.y = t * 31; if (P.rotor2) P.rotor2.rotation.y = -t * 31; if (P.tailrotor) P.tailrotor.rotation.x = t * 40; if (P.prop) P.prop.rotation.z = t * 42;
+      if (P.rotor) P.rotor.rotation.y = t * 31; if (P.rotor2) P.rotor2.rotation.y = -t * 31; if (P.tailrotor) P.tailrotor.rotation.x = t * 40; if (P.prop) P.prop.rotation.z = t * 42; if (P.prop2) { P.prop2.rotation.z = t * 42; if (P.prop3) P.prop3.rotation.z = t * 42; if (P.prop4) P.prop4.rotation.z = t * 42; }
       for (let i = 0; i < 4; i++) if (P['rot' + i]) P['rot' + i].rotation.y = t * 60 * (i & 1 ? 1 : -1);
       if (m.exhaust && h > 1) for (const ex of m.exhaust) { _v.set(ex[0], ex[1], ex[2]); g.updateWorldMatrix(false, false); g.localToWorld(_v); fx.glow.emit(_v.x, _v.y, _v.z, 0, 0, 0, .05, 1.1, .5, 1, .6, .25, .8); }
       if (e.drop) { if (!v.chute) { v.chute = assemble(chuteModel(), matFor(e.p, d.f)); g.add(v.chute); } } else if (v.chute) { g.remove(v.chute); v.chute = null; }
@@ -451,9 +451,18 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
           if (e.def.cap && e.carry > 0) { c.fillStyle = '#ffe066'; c.fillRect(x, y + 7, w * e.carry / e.def.cap, 3); }
         }
       }
+      if (e.def.auton && e.p === me && (e.stall || e.spT > G.t)) { c.font = 'bold 10px system-ui'; c.textAlign = 'center'; c.fillStyle = e.stall ? '#f05545' : '#ffd040'; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 3; const t = e.stall ? 'NO LINK' : 'SPOOFED'; c.strokeText(t, v.sx, y - 4); c.fillText(t, v.sx, y - 4); }
       if (e.vet) { c.fillStyle = '#ffd040'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 1; for (let i = 0; i < e.vet; i++) { const cx = v.sx - (e.vet - 1) * 4 + i * 8, cy = y - 9 - 0; c.beginPath(); c.moveTo(cx - 4, cy + 3); c.lineTo(cx, cy - 2); c.lineTo(cx + 4, cy + 3); c.lineTo(cx + 4, cy + 6); c.lineTo(cx, cy + 1); c.lineTo(cx - 4, cy + 6); c.closePath(); c.fill(); c.stroke(); } }
       if (v.bld && e.capP > 0 && e.team !== G.players[e.capBy]?.team) { c.fillStyle = 'rgba(0,0,0,.65)'; c.fillRect(x - 1, y - 8, w + 2, 6); c.fillStyle = '#fff'; c.fillRect(x, y - 7, w * Math.min(1, e.capP), 4); e.capP = Math.max(0, e.capP - dt * .4); }
       if (v.bld && e.p === me && e.done && (e.off > G.t || (G.players[me].lowPower && e.def.power < 0 && F[e.def.f].usesPower)) && Math.sin(R.time * 6) > -.3) { c.font = 'bold 18px system-ui'; c.textAlign = 'center'; c.fillStyle = '#ffd040'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('⚡', v.sx, v.sy); c.fillText('⚡', v.sx, v.sy); }
+    }
+    const zones = new Map();
+    for (const id of R.sel) { const e = G.byId.get(id); if (e && e.alive && e.p === me && e.ms) zones.set(e.ms.doc + Math.round(e.ms.x) + ',' + Math.round(e.ms.z), e.ms); }
+    for (const ms of zones.values()) {
+      c.beginPath(); let on = false;
+      for (let i = 0; i <= 48; i++) { const a = i / 48 * TAU, x = ms.x + Math.cos(a) * ms.r, z = ms.z + Math.sin(a) * ms.r, q = proj(x, gy(x, z) + .3, z); if (q[2] > 1) { on = false; continue; } if (on) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); on = true; }
+      c.setLineDash([10, 7]); c.lineDashOffset = -R.time * 14; c.strokeStyle = 'rgba(127,208,255,.85)'; c.lineWidth = 2; c.stroke(); c.setLineDash([]);
+      const q = proj(ms.x, gy(ms.x, ms.z) + .5, ms.z); if (q[2] < 1) { c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.fillStyle = 'rgba(127,208,255,.95)'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 3; const t = (DOCS[ms.doc] ? DOCS[ms.doc].name : ms.doc).toUpperCase() + ' ZONE'; c.strokeText(t, q[0], q[1]); c.fillText(t, q[0], q[1]); }
     }
     c.font = 'bold 13px system-ui'; c.textAlign = 'center';
     for (let i = R.floats.length - 1; i >= 0; i--) { const f = R.floats[i]; f.t += dt; if (f.t > 1.4) { R.floats.splice(i, 1); continue; } const p = proj(f.x, f.y + f.t * 2.5, f.z); if (p[2] > 1) continue; c.globalAlpha = Math.min(1, (1.4 - f.t) * 2); c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 3; c.strokeText(f.text, p[0], p[1]); c.fillStyle = f.c; c.fillText(f.text, p[0], p[1]); c.globalAlpha = 1; }

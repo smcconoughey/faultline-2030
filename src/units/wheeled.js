@@ -194,6 +194,93 @@ export const CAR = {
     }
     b.meta.mh = o.gun ? 2.6 : 2.0;
   },
+  /* quad bike and rider, light machine gun on a pintle over the front rack */
+  quad(b) {
+    const r = .3, wx = .52, zf = .66, zr = -.64, CL = 0x5a5040, SC = 0xc9c0a4, sec = (z, w, h, y) => ({ at: z, pts: S.rr(w, h, .05, y, 0, 1) });
+    const fend = z => { const a = (r0, i) => { const t = .45 + 2.25 * i / 5; return [z - Math.cos(t) * r0, r + Math.sin(t) * r0]; }; return [0, 1, 2, 3, 4, 5].map(i => a(r + .16, i)).concat([5, 4, 3, 2, 1, 0].map(i => a(r + .11, i))); };
+    for (const s of [-1, 1]) for (const z of [zr, zf]) wheel(b, s * wx, r, z, r, .3);
+    /* frame, engine, axles */
+    b.box(.3, .26, 1.3, 0, .42, 0, 'k'); b.box(.4, .3, .44, 0, .48, -.02, 'm'); for (const z of [zr, zf]) b.cyl(.035, .8, 0, r, z, 'm', { rz: HP, seg: 6 });
+    /* plastics from tail to nose, fenders, footboards, seat */
+    b.loft([sec(-.98, .5, .1, .7), sec(-.4, .44, .16, .68), sec(.1, .4, .3, .74), sec(.6, .5, .24, .72), sec(.98, .4, .14, .66)], 0, 0, 0, 'p', { crease: .7 });
+    b.box(.3, .1, .62, 0, .8, -.42, 'k', { bevel: .03 }); b.box(.28, .02, .26, 0, .892, .14, 't');
+    b.sym(s => {
+      for (const z of [zr, zf]) { b.ext(fend(z), .34, s * wx, 0, 0, 'p', { bevel: .02 }); b.box(.24, .04, .36, s * .3, .71, z, 'p'); }
+      b.box(.22, .03, .46, s * .3, .36, 0, 'k'); b.box(.1, .07, .03, s * .12, .68, .985, LAMP); b.cyl(.026, .12, s * .33, 1.1, .26, 'k', { rz: HP, seg: 6 });
+    });
+    b.box(.2, .05, .03, 0, .7, -.985, RED); b.cyl(.045, .5, -.2, .52, -.74, 'm', { rx: HP, seg: 6 });
+    b.tube([[-.26, .5, .98], [-.3, .62, 1.08], [.3, .62, 1.08], [.26, .5, .98]], .02, 'k', { seg: 4, tension: .1 });
+    /* handlebars, racks and their load */
+    bar(b, [0, .84, .42], [0, 1.1, .3], .022, 'k'); bar(b, [-.36, 1.1, .26], [.36, 1.1, .26], .018, 'k'); b.box(.14, .07, .1, 0, 1.12, .3, 'k');
+    for (const [z0, z1, y] of [[.5, 1.02, .86], [-1.06, -.62, .82]]) { rail(b, [[-.3, y, z0], [.3, y, z0], [.3, y, z1], [-.3, y, z1], [-.3, y, z0]], .016, 'k', 4); for (const k of [.33, .67]) b.box(.6, .02, .03, 0, y, z0 + (z1 - z0) * k, 'k'); b.sym(s => { for (const z of [z0 + .08, z1 - .08]) b.box(.02, .16, .02, s * .2, y - .07, z, 'k'); }); }
+    b.box(.14, .32, .24, -.17, .99, -.86, OD, { bevel: .03 }); b.box(.05, .04, .08, -.17, 1.16, -.8, 'k'); b.box(.3, .2, .32, .13, .93, -.84, TAN, { bevel: .08, rough: 1 }); b.box(.31, .21, .04, .13, .93, -.84, 'k');
+    /* rider: leaning into the bars, head wrapped in a scarf, rifle slung across the back */
+    b.box(.4, .56, .24, 0, 1.14, -.3, CL, { rx: .3, bevel: .07 }); b.box(.42, .3, .27, 0, 1.19, -.285, 0x3f4a36, { rx: .3, bevel: .06 });
+    b.cyl(.11, .1, 0, 1.42, -.2, SC, { seg: 8, rough: 1 }); b.sph(.125, 0, 1.54, -.18, SC, { seg: 8, sy: .94, rough: 1 }); b.box(.14, .045, .03, 0, 1.555, -.068, SKIN); b.box(.26, .04, .26, 0, 1.6, -.18, 0x2c2a26, { bevel: 0 });
+    b.box(.12, .26, .03, .07, 1.3, -.39, SC, { rx: .5, rough: 1 });
+    b.sym(s => {
+      b.tube([[s * .12, .92, -.36], [s * .25, .9, -.02]], .075, CL, { seg: 6, n: 1 }); b.tube([[s * .25, .9, -.02], [s * .29, .44, .04]], .06, CL, { seg: 6, n: 1 }); b.box(.1, .09, .24, s * .29, .41, .08, 'k');
+      b.tube([[s * .22, 1.36, -.24], [s * .31, 1.18, 0], [s * .33, 1.11, .24]], .05, CL, { seg: 5, n: 6 });
+    });
+    /* PK-pattern gun */
+    b.part('turret', [0, .86, .78]); b.cyl(.022, .28, 0, 1.0, .78, 'm', { seg: 6 }); b.box(.07, .04, .12, 0, 1.14, .78, 'm');
+    b.part('barrel', [0, 1.17, .78], 'turret');
+    b.box(.055, .085, .4, 0, 1.2, .74, 'k'); b.box(.057, .02, .2, 0, 1.25, .8, 'm'); b.box(.03, .08, .03, 0, 1.16, .53, 'k'); b.box(.09, .11, .15, .075, 1.13, .76, OD);
+    b.cyl(.013, .52, 0, 1.21, 1.2, 'm', { rx: HP, seg: 5 }); b.cyl(.02, .06, 0, 1.21, 1.48, 'k', { rx: HP, seg: 5 });
+    b.meta.muzzle = [0, 1.21, 1.51]; b.meta.recoil = .04; b.meta.mh = 1.7;
+  },
+  /* forward-control panel van turned jammer: roof rack of improvised aerials, net over the back, odd door, spare on the roof */
+  van(b) {
+    const WH = 0xa39d8e, BLU = 0x5f7f96, PRM = 0x8a5a44, R = .35, hw = .87, wa = Math.atan2(.53, .68);
+    for (const s of [-1, 1]) for (const z of [-1.25, 1.42]) wheel(b, s * .77, R, z, R, .25);
+    b.box(1.1, .3, 3.9, 0, .56, .05, 'k', { bevel: 0 }); for (const z of [-1.25, 1.42]) b.cyl(.05, 1.4, 0, R, z, 'm', { rz: HP, seg: 6 });
+    b.ext([[-2.14, .62], [-2.08, .48], ...arch(-1.25, .4, .47), ...arch(1.42, .4, .47), [2.06, .46], [2.17, .58], [2.19, 1.08], [2.05, 1.2], [1.52, 1.88], [1.3, 1.95], [-2.0, 1.95], [-2.13, 1.85]], 2 * hw, 0, 0, 0, WH, { bevel: .07 });
+    /* glass, doors, lamps */
+    b.box(1.52, .7, .03, 0, 1.548, 1.795, 'g', { rx: -wa }); b.box(1.2, .44, .03, 0, 1.56, -2.135, 'g');
+    b.sym(s => {
+      b.box(.03, .46, .6, s * (hw + .002), 1.56, 1.24, 'g'); for (const z of [.86, 1.66]) b.box(.014, 1.0, .02, s * (hw + .003), 1.26, z, 'k'); b.box(.03, .03, .12, s * (hw + .01), 1.16, 1.0, 'k');
+      b.tube([[s * hw, 1.5, 1.6], [s * 1.03, 1.54, 1.7], [s * 1.07, 1.6, 1.7]], .014, 'k', { seg: 4, n: 4 }); b.box(.03, .2, .12, s * 1.07, 1.66, 1.7, 'k');
+      b.box(.26, .17, .04, s * .58, .88, 2.185, LAMP, { bevel: .03 }); b.box(.1, .12, .04, s * .79, .88, 2.175, AMB); b.box(.1, .26, .03, s * .76, 1.0, -2.15, RED);
+      b.box(.012, .12, .5, s * (hw + .003), .56, -.1 + s * .3, RUST, { rough: .95 }); b.box(.012, .09, 2.5, s * (hw + .002), 1.24, -.84, 0x7a4038, { rough: .9 }); b.box(.012, .1, .34, s * (hw + .003), .99, -1.25 - s * .1, RUST, { rough: .95 });
+    });
+    b.box(.78, .12, .03, 0, .88, 2.19, 'k'); b.box(1.5, .09, .02, 0, 1.02, 2.2, 't'); b.box(1.8, .14, .12, 0, .52, 2.2, 'd'); b.box(1.78, .12, .1, 0, .52, -2.16, 'd');
+    b.box(.02, 1.06, 1.16, -(hw + .004), 1.28, .22, BLU); b.box(.02, .03, 1.3, -(hw + .012), 1.8, -.4, 'k'); b.box(.03, .03, .12, -(hw + .02), 1.2, .66, 'k'); b.box(.02, .32, .6, hw + .004, 1.14, 1.28, PRM, { rough: .95 });
+    /* roof rack, spare wheel, jammer box with its stub aerials */
+    const ry = 2.07; rail(b, [[-.72, ry, 1.15], [.72, ry, 1.15], [.72, ry, -1.9], [-.72, ry, -1.9], [-.72, ry, 1.15]], .018, 'k', 4); for (let i = 0; i < 7; i++) b.box(1.44, .02, .04, 0, ry, -1.9 + i * .5, 'k');
+    b.sym(s => { for (const z of [-1.7, -.4, .9]) b.cyl(.014, .12, s * .72, 2.01, z, 'k', { seg: 4 }); });
+    b.lathe([[.12, 0], [.3, 0], [.34, .05], [.34, .17], [.3, .22], [.12, .22]], .28, ry + .01, .72, RUB, { axis: 'y', seg: 14 }); b.cyl(.12, .14, .28, ry + .1, .72, 's', { seg: 8 });
+    b.box(.56, .26, .4, -.36, ry + .14, .5, OD, { bevel: .03 }); for (let i = 0; i < 4; i++) { const h = .5 + (i & 1) * .16; b.cyl(.028, h, -.57 + i * .14, ry + .27 + h / 2, .5, 'k', { seg: 5 }); }
+    /* whips, a yagi, a small dish, a rag in the team colour */
+    antenna(b, .6, ry, -.2, 1.9); antenna(b, -.62, ry, -1.6, 1.5); bar(b, [.1, ry, -.9], [.4, 3.3, -1.2], .014, 'm', 4); bar(b, [-.3, ry, -1.2], [-.7, 3.0, -.95], .014, 'm', 4); b.box(.02, .16, .28, .6, 3.86, -.34, 't');
+    b.cyl(.022, .9, .5, ry + .45, -1.55, 'm', { seg: 5 }); bar(b, [.5, 2.95, -1.98], [.5, 2.99, -1.1], .016, 's', 4); for (let i = 0; i < 5; i++) b.box(.52 - i * .06, .014, .014, .5, 2.955 + i * .009, -1.92 + i * .19, 's');
+    b.cyl(.025, .5, -.45, ry + .25, -.55, 'm', { seg: 5 }); b.lathe([[.001, 0], [.14, .02], [.26, .07], [.31, .13], [.29, .14], [.14, .045], [.001, .025]], -.45, ry + .56, -.55, 0xb4b2a6, { seg: 12, rx: -.6, ry: -.5, crease: 1.2 });
+    /* camouflage net dragged over the back of the roof and down the left side */
+    const net = (z, j) => ({ at: z, pts: [[-.62 - j, 2.0], [-.6 - j, 2.11], [-.1, 2.15 + j], [.45, 2.14], [.86, 2.1], [.93, 1.95], [.935, 1.6], [.93 + j * .3, 1.18 - 2 * j], [.8, 1.25], [.8, 1.98]] });
+    b.loft([net(-2.05, 0), net(-1.6, .06), net(-1.1, -.03), net(-.6, .05), net(-.15, 0)], 0, 0, 0, CANVAS, { open: true, rough: 1, crease: 1.2 });
+    for (const [x, z, a, c] of [[-.3, -1.8, .3, OD], [.3, -1.3, 1.1, 0x7a7350], [-.35, -.8, .7, 0x7a7350], [.5, -.4, .2, OD], [.1, -1.75, .9, 0x7a7350], [.2, -.75, 1.4, OD]]) b.box(.3, .02, .24, x, 2.165, z, c, { ry: a, rough: 1 });
+    for (const [y, z, c] of [[1.75, -1.7, OD], [1.5, -1.2, 0x7a7350], [1.7, -.6, 0x7a7350], [1.4, -.45, OD]]) b.box(.02, .22, .3, .945, y, z, c, { rough: 1 });
+    b.meta.mh = 2.4;
+  },
+  /* quadruped combat robot: box torso, sensor head, backward-kneed legs, rifle on a remote mount. The legs are grouped in diagonal pairs so the infantry walk cycle trots it */
+  wolf(b) {
+    const hy = .6, hz = .32, hx = .2, EYE = [0x6fd0ff, 0, 0, 0, 1, .3];
+    const link = (p, q, w, d, col, bevel = 0) => { const dy = q[1] - p[1], dz = q[2] - p[2]; b.box(w, Math.hypot(dy, dz), d, p[0], (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, col, { rx: Math.atan2(dz, dy), bevel }); };
+    const leg = (s, f) => {
+      const x = s * hx, z = f * hz, k = [x + s * .02, .33, z - .16], ft = [x + s * .02, .05, z + .03];
+      b.cyl(.085, .1, x, hy, z, 'd', { rz: HP, seg: 8 }); link([k[0], hy, z], k, .07, .11, 'p', .02); b.cyl(.05, .09, k[0], k[1], k[2], 'd', { rz: HP, seg: 6 }); link(k, ft, .045, .06, 'k'); b.cyl(.05, .07, ft[0], ft[1], ft[2], RUB, { rz: HP, seg: 6 });
+    };
+    b.part('legL', [0, hy, 0]); leg(1, 1); leg(-1, -1); b.part('legR', [0, hy, 0]); leg(-1, 1); leg(1, -1);
+    b.part('body');
+    b.box(.3, .2, 1.0, 0, .66, 0, 'p'); for (const f of [-1, 1]) b.box(.34, .16, .22, 0, .64, f * hz, 'd'); b.box(.22, .08, .5, 0, .54, 0, 'k', { bevel: 0 });
+    b.box(.22, .02, .34, 0, .77, -.24, 't'); b.sym(s => b.box(.02, .04, .9, s * .14, .78, 0, 'd'));
+    /* head: camera face, lidar puck */
+    b.box(.24, .18, .22, 0, .69, .6, 'd', { bevel: .03 }); b.box(.2, .1, .02, 0, .7, .715, 'k'); b.sym(s => b.cyl(.03, .02, s * .055, .71, .725, 'g', { rx: HP, seg: 6 })); b.box(.03, .03, .012, 0, .665, .727, EYE);
+    b.cyl(.06, .06, 0, .81, .58, 'k', { seg: 8 }); b.cyl(.008, .5, -.1, 1.03, -.44, 'm', { seg: 4 });
+    /* remote mount and rifle */
+    b.cyl(.06, .1, 0, .81, .08, 'd', { seg: 8 }); b.box(.1, .08, .14, 0, .9, .08, 'd'); b.box(.05, .09, .4, 0, .98, .1, 'k'); b.box(.035, .12, .07, 0, .9, .21, 'k', { rx: .25 }); b.box(.07, .1, .14, .08, .94, 0, OD);
+    b.box(.05, .05, .12, 0, 1.05, .08, 'd'); b.cyl(.02, .01, 0, 1.05, .145, 'g', { rx: HP, seg: 6 }); b.cyl(.014, .34, 0, .99, .47, 'm', { rx: HP, seg: 5 }); b.cyl(.02, .06, 0, .99, .66, 'k', { rx: HP, seg: 5 });
+    b.meta.muzzle = [0, .99, .7]; b.meta.recoil = 0; b.meta.inf = true; b.meta.mh = 1.1;
+  },
 };
 
 /* ---------------- trucks ---------------- */
@@ -388,5 +475,35 @@ export const TRUCK = {
     b.lathe([[.3, 0], [.56, 0], [.56, .08], [.44, .12], [.44, .3], [.3, .3], [.3, 0]], 0, 2.1, -4.64, 'd', { seg: 14 }); b.lathe([[.001, .14], [.3, 0], [.3, .04], [.001, .2]], 0, 2.1, -4.64, 'm', { seg: 10 });
     b.sym(s => b.box(.1, .12, .5, s * .3, 1.66, -4.25, 'd'));
     b.meta.muzzle = [0, 2.1, 2.9]; b.meta.elev = 1.45; b.meta.elevSpeed = .7; b.meta.recoil = 0; b.meta.mh = 3.2;
+  },
+  /* improvised bomb truck: cab-over lorry under welded plate, wedge plough, slat cages, open bed of drums and wired charges */
+  breacher(b) {
+    const PL = 0x5c564c, WIRE = 0xa82a20, fa = Math.atan2(.26, .82), DR = [0x3a5a7a, RUST, OD, 0x44403a, RUST, 0x3a5a7a];
+    chassis(b, -2.75, 2.3, [-1.6, 1.55], .98, .5, .4);
+    /* cab shell with a raked face plate, patch plates, vision slits */
+    b.ext([[.95, 1.05], [2.5, 1.05], [2.56, 1.6], [2.3, 2.42], [.95, 2.42]], 2.24, 0, 0, 0, 'p', { bevel: .03 });
+    b.box(2.0, .66, .05, 0, 2.02, 2.459, PL, { rx: -fa, rough: .8 }); b.box(2.1, .46, .05, 0, 1.32, 2.575, RUST, { rough: .95 }); b.box(2.3, .5, .05, 0, .82, 2.56, PL, { rx: .06, rough: .8 });
+    b.sym(s => {
+      b.box(.56, .07, .03, s * .5, 2.122, 2.452, 'k', { rx: -fa }); b.box(.2, .1, .03, s * .78, 1.3, 2.605, LAMP);
+      b.box(.04, .8, 1.1, s * 1.14, 1.92, 1.62, PL, { rz: s * .02, rough: .8 }); b.box(.03, .06, .4, s * 1.165, 2.1, 1.85, 'k'); b.box(.04, .5, 1.3, s * 1.14, 1.32, 1.7, RUST, { rough: .95 });
+      b.box(.05, .56, 1.36, s * 1.2, .84, 1.56, PL, { rz: -s * .05, rough: .8 }); b.box(.05, .5, 1.3, s * 1.2, .86, -1.6, RUST, { rz: -s * .04, rough: .95 });
+      /* plough plates and their struts */
+      b.box(.07, .9, 1.5, s * .65, .64, 2.97, PL, { ry: -s * 1.089, rz: s * .25, rough: .7 }); bar(b, [s * .42, .9, 2.3], [s * .5, .7, 2.95], .04, 'k'); bar(b, [s * .9, 1.15, 2.5], [s * 1.0, .85, 2.76], .035, 'k');
+      /* bed sides, slat cage on stand-offs */
+      b.box(.06, .7, 3.66, s * 1.1, 1.5, -.9, 'p'); b.box(.03, .5, 1.0, s * 1.14, 1.5, -1.9, RUST, { rough: .95 }); b.box(.03, .44, .8, s * 1.14, 1.56, -.2, PL, { rough: .8 });
+      for (let i = 0; i < 6; i++) b.box(.03, .05, 3.7, s * 1.42, .78 + i * .22, -.9, 'd'); for (const z of [-2.7, -1.8, -.9, 0, .9]) { b.box(.05, 1.24, .05, s * 1.42, 1.33, z, 'd'); for (const y of [1.2, 1.8]) b.box(.3, .04, .04, s * 1.27, y, z, 'd'); }
+      b.box(.04, .04, .28, s * .5, 1.7, -2.86, 'd');
+    });
+    b.box(.14, .96, .14, 0, .64, 3.3, 'm', { rx: -.25 });
+    b.box(1.2, .03, .8, 0, 2.435, 1.6, 't'); b.box(.34, .14, .26, .7, 2.49, 1.25, 'd'); antenna(b, .7, 2.56, 1.25, 1.9); b.box(.14, .12, .16, -.6, 2.48, 2.2, 'k'); b.cyl(.04, .02, -.6, 2.48, 2.29, 'g', { rx: HP, seg: 6 });
+    b.box(2.2, .1, 3.66, 0, 1.1, -.9, 'd'); b.box(2.2, .8, .06, 0, 1.55, .9, 'p'); b.box(2.2, .62, .06, 0, 1.46, -2.72, PL, { rx: .04, rough: .8 });
+    for (let i = 0; i < 5; i++) b.box(2.84, .05, .03, 0, .9 + i * .22, -3.0, 'd'); for (const x of [-1.42, -.5, .5, 1.42]) b.box(.05, 1.0, .05, x, 1.34, -3.0, 'd');
+    /* load: fuel drums forward, strapped charges and gas bottles aft, firing leads back to the cab */
+    DR.forEach((c, i) => b.lathe([[.001, 0], [.27, 0], [.27, .27], [.29, .29], [.27, .31], [.27, .55], [.29, .57], [.27, .59], [.27, .84], [.001, .86]], (i % 3 - 1) * .66, 1.15, i < 3 ? .45 : -.2, c, { axis: 'y', seg: 10 }));
+    for (const [w, h, d, x, y, z, c, a] of [[.7, .4, .5, -.55, 1.35, -1.1, TAN, 0], [.6, .36, .8, .5, 1.33, -1.3, CRATE, 0], [.5, .3, .5, .42, 1.66, -1.25, TAN, .3], [.8, .5, .6, .5, 1.4, -2.2, TAN, 0]]) { b.box(w, h, d, x, y, z, c, { ry: a, bevel: .04, rough: 1 }); for (const k of [-.14, .14]) b.box(w + .02, h + .02, .04, x + Math.sin(a) * k, y, z + Math.cos(a) * k, 'k', { ry: a }); }
+    for (const [x, z, c] of [[-.62, -2.2, 0x8a3a2a], [-.24, -2.3, 0x6a7a8a], [-.5, -1.75, 0x8a3a2a]]) b.lathe([[.001, 0], [.16, 0], [.16, .6], [.1, .72], [.05, .74], [.05, .8], [.001, .8]], x, 1.15, z, c, { axis: 'y', seg: 8 });
+    b.box(.16, .08, .2, .42, 1.85, -1.25, 'k'); b.box(.03, .03, .03, .42, 1.9, -1.2, [0xff2a18, 0, 0, 0, 1, .4]);
+    b.tube([[0, 1.9, .9], [.1, 2.06, .3], [.3, 1.95, -.6], [.42, 1.88, -1.2]], .014, WIRE, { seg: 4, n: 8 }); b.tube([[.42, 1.88, -1.3], [0, 1.7, -1.7], [.5, 1.68, -2.2]], .014, WIRE, { seg: 4, n: 6 }); b.tube([[.1, 2.06, .3], [-.5, 2.06, .2], [-.66, 2.03, -.2]], .014, WIRE, { seg: 4, n: 6 });
+    b.meta.mh = 2.6;
   },
 };
