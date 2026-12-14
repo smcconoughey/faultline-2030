@@ -8,7 +8,9 @@ import { createNet } from './net.js';
 
 const qs = new URLSearchParams(location.search), host = document.getElementById('game');
 let saved = null; try { saved = localStorage.getItem('fl_gfx'); } catch (e) { }
-const R = createRenderer(host, qs.get('q') || saved || 'high');
+let R;
+try { R = createRenderer(host, qs.get('q') || saved || 'high'); }
+catch (e) { const l = document.getElementById('load'); l.textContent = 'Faultline needs WebGL, which this browser or device has switched off.'; l.style.display = 'flex'; throw e; }
 let G = null, cfg = null, paused = false, speed = 1, acc = 0, last = performance.now();
 let demo = null, demoCut = 0, demoFx = null, demoN = 0;
 const noDemo = window.__noLoop || qs.has('nodemo');
