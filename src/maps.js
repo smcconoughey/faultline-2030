@@ -317,13 +317,14 @@ export function buildMap(def) {
   for (const [t, isSector] of townList) {
     const [tx, tz, tr, count] = t, big = tr > 30, placed = [];
     const base = rng.int(0, 3) * TAU / 4 + (big ? 0 : rng.range(-.3, .3));
-    for (let tries = 0, n = 0; tries < count * 40 && n < count; tries++) {
+    const fits = (x, z, w, d, r2) => clearOf(x, z, 6) && fieldAt(fRoad, x, z) >= Math.max(w, d) / 2 + 1.5 && getH(x, z) >= 1.2 && markRect(x, z, w + 2, d + 2, r2, 0, true);
+    for (let tries = 0, n = 0; tries < count * 80 && n < count; tries++) {
       const type = big ? rng.pick(['apt', 'apt', 'shop', 'warehouse', 'house2', 'station', 'tower', 'ruin', 'apt']) : rng.pick(['house', 'house', 'house2', 'shop', 'silo', 'tower']);
       const [w, d] = CIV[type], g = big ? 12 : 9;
       const lx = Math.round(rng.range(-tr, tr) / g) * g, lz = Math.round(rng.range(-tr, tr) / g) * g;
       if (Math.hypot(lx, lz) > tr) continue;
       const [ox, oz] = rot2(lx, lz, base), rot = base + rng.int(0, 3) * TAU / 4;
-      if (placed.some(p => Math.hypot(p[0] - ox, p[1] - oz) < (big ? 11 : 9))) continue;
+      if (placed.some(p => Math.hypot(p[0] - ox, p[1] - oz) < (big ? 11 : 9)) || ((type === 'tower' || type === 'silo' || type === 'ruin') && placed.filter(p => p[3] === type).length >= (big ? 2 : 1)) || !fits(tx + ox, tz + oz, w, d, rot)) continue;
       placed.push([ox, oz, rot, type, w, d]); n++;
     }
     const reps = isSector ? def.sym : 1;

@@ -11,7 +11,7 @@ const STY = {
 const GY = .17, SNOW = 0xe6ecf0, GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], SHOPL = [0xb8a888, 0, 0, 0, .22, .3], AQUA = [0x8ab8c8, 0, 0, .5, 0, .12], WOOD = 0x6a4a30, IRON = 0x3a3d40, GRN = 0x4f7a3a;
 /* a shade of a colour keeps that colour's surface texture */
 const sh = (c, f) => { const r = (Math.min(255, (c >> 16 & 255) * f) | 0) << 16 | (Math.min(255, (c >> 8 & 255) * f) | 0) << 8 | (Math.min(255, (c & 255) * f) | 0); surfLike(r, c); return r; };
-for (const k in STY) { const P = STY[k]; surf(P.wall, k === 'adobe' ? 'adobe' : 'plaster'); surf(P.roof, k === 'adobe' ? 'adobe' : 'tile'); surf([P.flat, P.base, P.pave], 'concrete'); surf([...P.door, ...P.sh], 'wood'); }
+for (const k in STY) { const P = STY[k]; surf([...P.door, ...P.sh], 'wood'); surf([P.flat, P.base, P.pave], 'concrete'); surf(P.wall, k === 'adobe' ? 'adobe' : 'plaster'); surf(P.roof, k === 'adobe' ? 'adobe' : 'tile'); }
 surf([WOOD, 0x8a6a40, 0x7a5a34, 0x4a3a2c, 0x5a4028, 0x7a5a3a, 0x7a5a38, 0x9a7a48, 0x7a5236, 0x983a2c], 'wood'); surf([0x8f5a44, 0x8a3a2a, 0x9a5a48, 0x8f5444, 0x9a3a2a, 0x8a4a3a, 0x8a5a48], 'brick'); surf([0x8a8478, 0xd8d4c8], 'concrete');
 const rect = (a, c) => [[a, -c], [a, c], [-a, c], [-a, -c]];
 /* local frame: kit calls in (u along, y up, n outward) coordinates of a point rotated th about Y */
