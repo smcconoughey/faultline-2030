@@ -1,5 +1,5 @@
 import json,urllib.error,urllib.request,urllib.parse,re,os,sys,time
-UA={'User-Agent':'FaultlinePrototype/0.3 (hobby game project; contact via Wikimedia user talk)'}
+UA={'User-Agent':'photo-fetch-script/1.0'}
 os.makedirs('raw',exist_ok=True)
 S={
 'c_dozer':['M9 Armored Combat Earthmover','D7 bulldozer Army engineers'],
@@ -70,12 +70,24 @@ S={
 'a_worker2':['Afghan workers construction','laborers shovel road construction','bricklayer wall Afghanistan'],
 'b_depot2':['shipping containers stacked yard','military supply depot pallets forklift','container yard port stacks'],
 'b_barracks2':['Army barracks building','military camp tents rows','forward operating base tents aerial'],
+'p_reserve2':['T-72 tanks column exercise','tank column road march','armored column tanks exercise field'],
+'p_convoy2':['technical vehicles convoy','pickup trucks convoy fighters','armed pickup trucks column'],
 'a_shahed2':['Shahed-136','HESA Shahed 136','Geran-2','loitering munition delta wing'],
+'a_pickup3':['Afghan National Police pickup truck','Toyota pickup Afghanistan road','pickup truck supplies Iraq','Ford Ranger Afghan police'],
+'a_worker3':['Afghan laborers work road','local workers build school Afghanistan','Iraqi workers construction site','workers pour concrete Afghanistan'],
+'b_depot3':['supply yard containers Bagram','containers Camp Leatherneck','container yard Army logistics','pallets supplies warehouse Army depot'],
+'b_barracks3':['barracks Fort Bragg','tents Camp Bastion','barracks building soldiers Army post','tent city air base'],
+'p_reserve3':['T-72 tanks exercise','tanks column training Russian Army','T-80 tanks road'],
+'a_shahed3':['Shahed 136 display','Iranian UAV display Defense Intelligence Agency','Shahed-131','one-way attack drone display'],
+'p_convoy3':['technical pickup machine gun fighters','pickup trucks fighters Libya','Toyota technical DShK','pickup trucks rebels column'],
 }
 def api(q):
     u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode({'action':'query','format':'json','generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap','prop':'imageinfo','iiprop':'size|extmetadata|mime|url','iiurlwidth':480,'iiextmetadatafilter':'LicenseShortName|License|Artist|Credit'})
     for a in range(14):
-        try:return json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30))
+        try:
+            j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30))
+            if 'error' not in j:return j
+            print('APIERR',j['error'].get('code'),flush=True);time.sleep(30+10*a)
         except urllib.error.HTTPError as e:
             if e.code!=429:raise
             time.sleep(int(e.headers.get('retry-after') or 20)+8+4*a)
@@ -85,6 +97,7 @@ meta={}
 M0=json.load(open('meta.json')) if os.path.exists('meta.json') else {}
 only=sys.argv[1:] 
 for slot,qs in S.items():
+    if only and slot not in only: continue
     if len([f for f in M0 if f.startswith(slot+'_')])>=2: continue
     got=[];seen=set()
     for q in qs:

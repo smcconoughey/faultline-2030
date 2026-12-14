@@ -21,7 +21,7 @@ export class MB {
     const g = geo.clone();
     _e.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ'); _q.setFromEuler(_e);
     _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz)); g.applyMatrix4(_m);
-    let t = typeof col === 'string' ? (col === 'd' ? [this.dark, 0, 0, .2, 0, .7] : TOK[col]) : Array.isArray(col) ? col : [col, 0, 0, o.metal ?? .05, o.emis ?? 0, o.rough ?? .78];
+    let t = typeof col === 'string' ? (col === 'd' ? [this.dark, 0, 0, .2, 0, .7] : col === 'p' && this.pov ? [this.pov, 0, 0, .15, 0, .62] : TOK[col]) : Array.isArray(col) ? col : [col, 0, 0, o.metal ?? .05, o.emis ?? 0, o.rough ?? .78];
     if (o.rough != null || o.metal != null || o.emis != null) t = [t[0], t[1], t[2], o.metal ?? t[3], o.emis ?? t[4], o.rough ?? t[5]];
     const pos = g.attributes.position, n = pos.count, c = new Float32Array(n * 3), m = new Float32Array(n * 4), r = new Float32Array(n);
     _c.setHex(t[0]);

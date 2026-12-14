@@ -6,7 +6,8 @@ import { MAPS } from './maps.js';
 import { gensOf } from './data.js';
 
 const qs = new URLSearchParams(location.search), host = document.getElementById('game');
-const R = createRenderer(host, qs.get('q') || localStorage.getItem('fl_gfx') || 'high');
+let saved = null; try { saved = localStorage.getItem('fl_gfx'); } catch (e) { }
+const R = createRenderer(host, qs.get('q') || saved || 'high');
 let G = null, cfg = null, paused = false, speed = 1, acc = 0, last = performance.now();
 let demo = null, demoCut = 0, demoFx = null, demoN = 0;
 const noDemo = window.__noLoop || qs.has('nodemo');

@@ -21,10 +21,10 @@ const list = Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] |
 const cols = Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] : 10;
 list.forEach((d, i) => {
   const f = F[d.f] || F.coalition, mat = makeMat({ paint: f.paint, team: COLORS[Math.max(0, Object.keys(F).indexOf(d.f))].hex });
-  const g = assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - 1) * sp); g.rotation.y = .6;
+  const g = assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = .6;
   const p = g.userData.parts, el = g.userData.meta.elev; if (el && p.barrel) p.barrel.rotation.x = -el;
   if (p.cargo && which[3] !== 'cargo') p.cargo.visible = false;
   sc.add(g);
 });
 const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 1, 500), D = which[4] ? +which[4] : cols * sp * .75;
-cam.position.set(D * .25, D * .62, D * .95); cam.lookAt(0, 1, 0); r.render(sc, cam); window.__ready = true;
+const ch = which[5] ? +which[5] : .62; cam.position.set(D * .25, D * ch, D * .95); cam.lookAt(0, 1, 0); r.render(sc, cam); window.__ready = true;

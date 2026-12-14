@@ -328,9 +328,15 @@ const DRONE = {
 
 /* ---------------- dozer & infantry ---------------- */
 function dozer(b, f) {
-  const Y = f === 'coalition' ? 0xc9a646 : 'p';
+  const Y = 'p', arm = f === 'coalition';
   tracks(b, 2.1, 3.7, .9, 5, .6);
-  b.rbox(1.6, .9, 3.3, 0, 1.1, -.1, Y, { r: .1 }); b.rbox(1.5, 1.15, 1.4, 0, 2.1, -.7, Y, { r: .1 }); b.box(1.3, .6, .03, 0, 2.2, .01, 'g'); b.sym(s => b.box(.03, .6, 1.0, s * .76, 2.2, -.7, 'g')); b.box(1.6, .08, 1.5, 0, 2.7, -.7, 't');
+  b.rbox(1.6, .9, 3.3, 0, 1.1, -.1, Y, { r: .1 }); b.rbox(1.5, 1.15, 1.4, 0, 2.1, -.7, Y, { r: .1 }); b.box(1.6, .08, 1.5, 0, 2.7, -.7, 't');
+  if (arm) {
+    b.box(1.1, .22, .03, 0, 2.38, .01, 'g'); b.sym(s => b.box(.03, .22, .7, s * .76, 2.38, -.7, 'g'));
+    for (let i = 0; i < 6; i++) { const y = 1.72 + i * .2; b.box(1.96, .035, .035, 0, y, .22, 'd'); b.box(1.96, .035, .035, 0, y, -1.62, 'd'); b.sym(s => b.box(.035, .035, 1.84, s * .98, y, -.7, 'd')); }
+    b.sym(s => { b.box(.05, 1.2, .05, s * .98, 2.2, .22, 'd'); b.box(.05, 1.2, .05, s * .98, 2.2, -1.62, 'd'); b.box(.05, 1.2, .05, s * .98, 2.2, -.7, 'd'); });
+    b.box(.5, .5, .5, 0, 2.99, -.7, Y); b.cyl(.04, .8, 0, 3.12, -.2, 'k', { rx: Math.PI / 2, seg: 5 });
+  } else { b.box(1.3, .6, .03, 0, 2.2, .01, 'g'); b.sym(s => b.box(.03, .6, 1.0, s * .76, 2.2, -.7, 'g')); }
   b.box(.9, .6, 1.2, 0, 1.75, .8, 'd'); b.cyl(.09, .9, .5, 2.3, 1.0, 'm', { seg: 6 }); b.box(.2, .12, .2, 0, 2.82, -.7, [0xffa020, 0, 0, 0, 1.4, .3]);
   b.sym(s => { b.box(.14, .2, 2.4, s * 1.3, .7, 1.2, 'd', { rx: .12 }); b.cyl(.08, .9, s * .7, 1.25, 1.75, 's', { rx: 1.1, seg: 6 }); });
   b.ext([[2.25, .05], [2.6, .12], [2.5, .8], [2.6, 1.45], [2.3, 1.5], [2.2, .8]], 3.3, 0, 0, 0, 's', { bevel: .04, rough: .5 });
@@ -367,7 +373,7 @@ export function unitModel(def) {
   const f = F[def.f], b = new MB(f.dark, def.armor === 'inf' ? 1.6 : def.fly ? 0 : 1.2), o = { ...(def.mo || {}), role: def.role };
   switch (def.mk) {
     case 'tank': TANK[o.type](b); break; case 'ifv': IFV[o.type](b); break; case 'car': CAR[o.type](b, o); break;
-    case 'truck': TRUCK[o.type](b); break; case 'spg': SPG[o.type](b); break; case 'heli': HELI[o.type](b); break;
+    case 'truck': TRUCK[o.type](b); break; case 'spg': SPG[o.type](b); break; case 'heli': if (o.type === 'apache') b.pov = 0x565c4e; HELI[o.type](b); break;
     case 'jet': JET[o.type](b); break; case 'drone': DRONE[o.type](b); break; case 'dozer': dozer(b, def.f); break; default: infantry(b, o);
   }
   m = b.build(); cache.set(def.id, m); return m;

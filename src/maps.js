@@ -192,6 +192,7 @@ export const MAPS = [
     center: { rivers: [{ pts: [[8, -270], [-6, -180], [6, -120], [-4, -58], [0, 0], [4, 58], [-6, 120], [6, 180], [-8, 270]], w: 22 }] },
   },
 ];
+MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
 function expand(def) {

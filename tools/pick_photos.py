@@ -1,25 +1,30 @@
 # Crop the chosen candidate for each slot to art/<slot>.jpg and rewrite CREDITS.md.
-# PICKS: slot -> (candidate index, focus x 0..1, focus y 0..1, zoom >= 1)
+# PICKS: slot -> (candidate index, focus x 0..1, focus y 0..1, zoom >= 1[, source slot in tools/raw])
 import json, os, sys
 from PIL import Image
 
 W, H = 400, 300
 PICKS = {
-    'c_dozer': (2, .5, .5, 1), 'c_chinook': (3, .5, .5, 1.25), 'c_ranger': (3, .5, .5, 1), 'c_javelin': (4, .55, .5, 1),
+    'c_dozer': (1, .5, .5, 1, 'c_dozer2'), 'c_chinook': (3, .5, .5, 1.25), 'c_ranger': (0, .74, .36, 1.4, 'c_ranger2'), 'c_javelin': (4, .55, .5, 1),
     'c_humvee': (2, .4, .5, 1.1), 'c_avenger': (4, .5, .5, 1), 'c_bradley': (1, .55, .6, 1.3), 'c_abrams': (0, .6, .55, 1.15),
     'c_paladin': (0, .4, .6, 1.2), 'c_himars': (0, .4, .5, 1), 'c_apache': (4, .5, .5, 1), 'c_raptor': (4, .5, .5, 1), 'c_reaper': (1, .45, .5, 1),
-    'm_dozer': (2, .55, .55, 1.3), 'm_truck': (0, .7, .4, 1.4), 'm_conscript': (0, .4, .4, 1), 'm_kornet': (3, .5, .5, 1.2),
+    'm_dozer': (2, .55, .55, 1.3), 'm_truck': (1, .45, .55, 1.1, 'm_truck2'), 'm_conscript': (0, .4, .4, 1), 'm_kornet': (3, .5, .5, 1.2),
     'm_btr': (0, .5, .6, 1.1), 'm_tunguska': (0, .45, .55, 1), 'm_t90': (0, .5, .75, 1.7), 'm_msta': (4, .5, .5, 1),
     'm_armata': (0, .5, .55, 1), 'm_smerch': (2, .45, .55, 1.1), 'm_hind': (1, .5, .5, 1.15), 'm_flanker': (0, .5, .5, 1.3),
-    'a_pickup': (0, .5, .5, 1), 'a_militia': (1, .5, .4, 1), 'a_rpg': (0, .45, .5, 1.2), 'a_technical': (1, .5, .5, 1),
+    'a_pickup': (3, .5, .5, 1.05, 'a_pickup2'), 'a_worker': (3, .62, .6, 1.25, 'b_barracks'), 'a_militia': (1, .5, .4, 1), 'a_rpg': (0, .45, .5, 1.2), 'a_technical': (1, .5, .5, 1),
     'a_flak': (0, .5, .45, 1), 'a_t55': (1, .5, .55, 1.1), 'a_grad': (0, .5, .5, 1), 'a_scud': (3, .5, .5, 1), 'a_fpv': (0, .55, .5, 1),
+    'b_hq': (2, .5, .45, 1.2), 'b_power': (4, .45, .4, 1.3), 'b_factory': (2, .5, .5, 1), 'b_airfield': (1, .45, .55, 1.15), 'b_tech': (1, .5, .5, 1.1),
+    'b_turret': (0, .5, .5, 1), 'b_aa': (4, .55, .45, 1), 'b_derrick': (2, .45, .45, 1.15),
+    'p_recon': (2, .5, .5, 1), 'p_strike': (0, .45, .55, 1.15), 'p_carpet': (1, .5, .5, 1), 'p_airdrop': (1, .55, .5, 1), 'p_dronestrike': (3, .5, .5, 1),
+    'p_repair': (2, .5, .5, 1), 'p_barrage': (3, .5, .5, 1), 'p_firestorm': (0, .5, .55, 1.1),
+    'p_gunships': (1, .5, .4, 1.2), 'p_ambush': (3, .5, .5, 1), 'p_blackout': (2, .5, .5, 1), 'p_swarm': (2, .5, .5, 1.6), 'p_scudstrike': (0, .55, .45, 1),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 meta = json.load(open(os.path.join(root, 'tools', 'meta.json')))
 rows = []
-for slot, (n, fx, fy, zoom) in PICKS.items():
-    fn = f'{slot}_{n}.jpg'; src = os.path.join(root, 'tools', 'raw', fn)
+for slot, (n, fx, fy, zoom, *alt) in PICKS.items():
+    fn = f'{alt[0] if alt else slot}_{n}.jpg'; src = os.path.join(root, 'tools', 'raw', fn)
     if not os.path.exists(src) or fn not in meta:
         print('missing', fn); continue
     im = Image.open(src).convert('RGB'); iw, ih = im.size
