@@ -55,7 +55,7 @@ export class MB {
     /* uv is only meaningful on pieces painted from the skin atlas (o.uv); everything else carries -1 */
     if (!o.uv || !g.attributes.uv) {
       const sid = o.surf != null ? (typeof o.surf === 'string' ? SURF[o.surf] : o.surf === false ? -1 : o.surf) : t[4] > 0 ? -1 : t[6] != null ? t[6] : typeof col === 'string' ? (col === 'p' || col === 't' ? 0 : col === 'c' ? 2 : -1) : Array.isArray(col) ? (t[2] > .5 ? 0 : -1) : SREG.has(col) ? SREG.get(col) : -1;
-      const uv = new Float32Array(n * 2).fill(-1); for (let i = 0; i < n; i++) uv[i * 2 + 1] = sid; g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const uv = new Float32Array(n * 2).fill(-1), sv = Number.isFinite(sid) ? sid : -1; for (let i = 0; i < n; i++) uv[i * 2 + 1] = sv; g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     }
     this.parts.get(this.cur).push(g); return this;
   }
@@ -249,12 +249,12 @@ float wr=vn3(vObj*7.)*.5+vn3(vObj*23.)*.5;gWr=wr;
 float soft=1.-max(vMat.z,vMat.w);
 float streak=vn3(vec3(vObj.x*9.,vObj.y*1.3,vObj.z*9.));
 vec3 base=diffuseColor.rgb*tn*skc*uTint*(.84+.3*wr)*(1.-.22*soft*smoothstep(.55,.9,streak)*vMat.y);
-${tri ? `{vec3 tp=vObj*uTriS,bw=pow(abs(normalize(vON)),vec3(4.));bw/=bw.x+bw.y+bw.z;
+${tri ? `{vec3 tp=vObj*uTriS,ta=abs(vON);float tl=ta.x+ta.y+ta.z;ta=tl>1e-5?ta/tl:vec3(0.,1.,0.);vec3 bw=pow(ta,vec3(4.));bw/=max(bw.x+bw.y+bw.z,1e-9);
 vec3 tc=texture2D(tTriA,tp.zy).rgb*bw.x+texture2D(tTriA,tp.xz).rgb*bw.y+texture2D(tTriA,tp.xy).rgb*bw.z;
 vec4 nx=texture2D(tTriN,tp.zy),ny=texture2D(tTriN,tp.xz),nzz=texture2D(tTriN,tp.xy);
 gTm=uTriOn*uTriAmt*(1.-vMat.x)*(1.-vMat.z)*step(vMat.w,.01)*step(vSf,-.5);base*=mix(vec3(1.),tc*uTriK,gTm);
 gTn=vec3(bw.x*vec3(0.,nx.y*2.-1.,nx.x*2.-1.)+bw.y*vec3(ny.x*2.-1.,0.,ny.y*2.-1.)+bw.z*vec3(nzz.x*2.-1.,nzz.y*2.-1.,0.));}` : ''}
-${wind ? '' : `if(vSf>-.5){float L=floor(vSf+.5);vec3 an=abs(normalize(vON)),bw=pow(an,vec3(6.));bw/=bw.x+bw.y+bw.z;vec3 tp=vObj*uSurfS[int(L)];bool sx=an.x>an.z;vec2 ty=sx?tp.zx:tp.xz;
+${wind ? '' : `if(vSf>-.5){float L=floor(vSf+.5);vec3 an=abs(vON);float al=an.x+an.y+an.z;an=al>1e-5?an/al:vec3(0.,1.,0.);vec3 bw=pow(an,vec3(6.));bw/=max(bw.x+bw.y+bw.z,1e-9);vec3 tp=vObj*uSurfS[int(L)];bool sx=an.x>an.z;vec2 ty=sx?tp.zx:tp.xz;
 vec4 sc=texture(tSurfA,vec3(tp.zy,L))*bw.x+texture(tSurfA,vec3(ty,L))*bw.y+texture(tSurfA,vec3(tp.xy,L))*bw.z;
 vec3 n1=texture(tSurfN,vec3(tp.zy,L)).xyz,n2=texture(tSurfN,vec3(ty,L)).xyz,n3=texture(tSurfN,vec3(tp.xy,L)).xyz;
 base=mix(sc.rgb*uTint*(.84+.3*wr),base*sc.rgb*2.19,sc.a);gSr=n1.z*bw.x+n2.z*bw.y+n3.z*bw.z;gTm=1.;
@@ -264,14 +264,14 @@ float du=uDusty*soft*clamp(smoothstep(1.5,.1,vObj.y)*.75+max(wnrm.y,0.)*.35,0.,1
 ${wind ? 'if(!card&&vMat.w<.001)base*=.7+.55*vn3(vec3(vObj.x*16.,vObj.y*1.6,vObj.z*16.));' : ''}
 ${wind ? '' : 'float lm=dot(base,vec3(.3,.59,.11));base=mix(vec3(lm),base,mix(.8,1.,max(vMat.x,step(.01,vMat.w))));'}
 diffuseColor.rgb=mix(base,uDust*(.8+.3*wr),du*.7);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(vRough+(gWr-.5)*.22+(gSr-.5)*.5,.95,gDu*.8),.04,1.);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(vRough+(gWr-.5)*.22+(gSr-.5)*.5,.95,gDu*.8),.08,1.);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {float bat=clamp(1.-length(fwidth(vObj))*22.,0.,1.);float bh=(vn3(vObj*14.)*.65+vn3(vObj*33.)*.35)*bat;vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float hx=dFdx(bh),hy=dFdy(bh);
 vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float det=dot(dpx,r1);vec3 gr=sign(det)*(hx*r1+hy*r2);
 normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01)*smoothstep(.1,.3,vRough));}${wind ? '' : 'normal=normalize(normal+normalMatrix*gTn*gTm*.8);'}`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=' + (wind ? '0.' : 'vMat.z') + ';')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*${wind ? '0.' : 'vMat.w'}*3.5+vec3(1.,.85,.6)*uFlash;`)
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.12,1.,texture2D(fowTex,vFow).r);');
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb=min(gl_FragColor.rgb,vec3(30.))*mix(.12,1.,texture2D(fowTex,vFow).r);');
   };
   m.customProgramCacheKey = () => 'fl5' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
   return m;
