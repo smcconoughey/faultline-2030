@@ -244,7 +244,7 @@ float cn=fb3(vObj*uCamoS+11.);
 vec3 camo=mix(uA,uB,smoothstep(.44,.5,cn));camo=mix(camo,uC,smoothstep(.6,.66,fb3(vObj*uCamoS*1.6+31.)));
 vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
 vec3 skc=vec3(1.);
-${wind ? '' : 'if(vSk.x>-.5){vec4 s4=texture2D(tSkin,vSk);if(s4.g-max(s4.r,s4.b)>.3)discard;float tk=smoothstep(.2,.45,min(s4.r,s4.b)-s4.g);skc=mix(s4.rgb,uTeam*(s4.r*1.25),tk);}'}
+${wind ? '' : 'if(vSk.x>-.5){vec4 s4=texture2D(tSkin,vSk);if(s4.g-max(s4.r,s4.b)>.3)discard;float tk=clamp(min(s4.r,s4.b)-s4.g,0.,1.);skc=mix(max((s4.rgb-tk*vec3(1.,0.,1.))/max(1.-tk,.05),0.),uTeam*1.15,tk);}'}
 ${wind ? 'bool card=vMat.z>.5;if(card){vec4 lf=texture2D(tLeaf,vMat.xy);if(lf.a<.3)discard;diffuseColor.rgb*=lf.rgb;tn=vec3(1.);}' : ''}
 float wr=vn3(vObj*7.)*.5+vn3(vObj*23.)*.5;gWr=wr;
 float soft=1.-max(vMat.z,vMat.w);
