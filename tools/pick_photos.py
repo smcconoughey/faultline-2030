@@ -12,12 +12,12 @@ PICKS = {
     'm_btr': (0, .5, .6, 1.1), 'm_tunguska': (0, .45, .55, 1), 'm_t90': (0, .5, .75, 1.7), 'm_msta': (4, .5, .5, 1),
     'm_armata': (0, .5, .55, 1), 'm_smerch': (2, .45, .55, 1.1), 'm_hind': (1, .5, .5, 1.15), 'm_flanker': (0, .5, .5, 1.3),
     'a_pickup': (3, .5, .5, 1.05, 'a_pickup2'), 'a_worker': (3, .62, .6, 1.25, 'b_barracks'), 'a_militia': (1, .5, .4, 1), 'a_rpg': (0, .45, .5, 1.2), 'a_technical': (1, .5, .5, 1),
-    'a_flak': (0, .5, .45, 1), 'a_t55': (1, .5, .55, 1.1), 'a_grad': (0, .5, .5, 1), 'a_scud': (3, .5, .5, 1), 'a_fpv': (0, .55, .5, 1),
+    'a_flak': (0, .5, .45, 1), 'a_t55': (1, .5, .55, 1.1), 'a_grad': (0, .5, .5, 1), 'a_scud': (3, .5, .5, 1), 'a_fpv': (0, .55, .5, 1), 'a_shahed': (4, .3, .45, 1.1, 'a_shahed4'),
     'b_hq': (2, .5, .45, 1.2), 'b_power': (4, .45, .4, 1.3), 'b_factory': (2, .5, .5, 1), 'b_airfield': (1, .45, .55, 1.15), 'b_tech': (1, .5, .5, 1.1),
-    'b_turret': (0, .5, .5, 1), 'b_aa': (4, .55, .45, 1), 'b_derrick': (2, .45, .45, 1.15),
+    'b_turret': (0, .5, .5, 1), 'b_depot': (1, .55, .5, 1, 'b_depot4'), 'b_barracks': (1, .5, .5, 1, 'b_barracks4'), 'b_aa': (4, .55, .45, 1), 'b_derrick': (2, .45, .45, 1.15),
     'p_recon': (2, .5, .5, 1), 'p_strike': (0, .45, .55, 1.15), 'p_carpet': (1, .5, .5, 1), 'p_airdrop': (1, .55, .5, 1), 'p_dronestrike': (3, .5, .5, 1),
     'p_repair': (2, .5, .5, 1), 'p_barrage': (3, .5, .5, 1), 'p_firestorm': (0, .5, .55, 1.1),
-    'p_gunships': (1, .5, .4, 1.2), 'p_ambush': (3, .5, .5, 1), 'p_blackout': (2, .5, .5, 1), 'p_swarm': (2, .5, .5, 1.6), 'p_scudstrike': (0, .55, .45, 1),
+    'p_gunships': (1, .5, .4, 1.2), 'p_ambush': (3, .5, .5, 1), 'p_blackout': (2, .5, .5, 1), 'p_swarm': (2, .5, .5, 1.6), 'p_scudstrike': (0, .55, .45, 1), 'p_reserve': (0, .45, .6, 1.2, 'p_reserve4'), 'p_convoy': (3, .55, .5, 1.15, 'a_technical'),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')

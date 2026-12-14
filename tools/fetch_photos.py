@@ -80,9 +80,15 @@ S={
 'p_reserve3':['T-72 tanks exercise','tanks column training Russian Army','T-80 tanks road'],
 'a_shahed3':['Shahed 136 display','Iranian UAV display Defense Intelligence Agency','Shahed-131','one-way attack drone display'],
 'p_convoy3':['technical pickup machine gun fighters','pickup trucks fighters Libya','Toyota technical DShK','pickup trucks rebels column'],
+'a_shahed4':['cat:Shahed 136','cat:HESA Shahed 136','cat:Geran-2','cat:Shahed 131'],
+'p_convoy4':['cat:Technicals','cat:Technicals (vehicles)','cat:Technicals in Libya','cat:Technicals in Syria','cat:Technicals in Somalia'],
+'p_reserve4':['cat:T-72B3','cat:T-90A','cat:T-72 tanks in Russian service','cat:T-90 tanks in Russian service','cat:T-72 in Russian service'],
+'b_depot4':['cat:Shipping containers','cat:Intermodal containers','cat:Container terminals','cat:Military logistics of the United States'],
+'b_barracks4':['cat:Military tents','cat:Barracks in the United States','cat:Tents of the United States Army','cat:Quonset huts','cat:Camp Bastion'],
 }
 def api(q):
-    u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode({'action':'query','format':'json','generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap','prop':'imageinfo','iiprop':'size|extmetadata|mime|url','iiurlwidth':480,'iiextmetadatafilter':'LicenseShortName|License|Artist|Credit'})
+    g={'generator':'categorymembers','gcmtitle':'Category:'+q[4:],'gcmtype':'file','gcmlimit':60} if q.startswith('cat:') else {'generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap'}
+    u='https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode({'action':'query','format':'json',**g,'prop':'imageinfo','iiprop':'size|extmetadata|mime|url','iiurlwidth':480,'iiextmetadatafilter':'LicenseShortName|License|Artist|Credit'})
     for a in range(14):
         try:
             j=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30))
@@ -103,7 +109,7 @@ for slot,qs in S.items():
     for q in qs:
         try:j=api(q)
         except Exception as e:print('ERR',slot,e);continue
-        for p in sorted(j.get('query',{}).get('pages',{}).values(),key=lambda p:p['index']):
+        for p in sorted(j.get('query',{}).get('pages',{}).values(),key=lambda p:p.get('index',0)):
             i=p.get('imageinfo',[{}])[0];em=i.get('extmetadata',{})
             lic=em.get('LicenseShortName',{}).get('value','')
             if not re.search(r'public domain|^PD|CC0|^CC BY [0-9.]+$',lic,re.I):continue
