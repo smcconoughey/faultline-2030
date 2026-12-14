@@ -180,27 +180,30 @@ export function chuteModel() {
   m = b.build(); cache.set('chute', m); return m;
 }
 
-/* burnt-out vehicle wreck: gutted hull, thrown turret, a wheel, a bent gun tube on scorched ground */
+/* burnt-out vehicle wreck: gutted hull, dislodged turret with a drooping gun tube, a thrown wheel, torn plates on scorched ground */
 export function scrapPile() {
   let m = cache.get('scrap'); if (m) return m;
-  const b = new MB(0x242220, 1.3), r = mkRng(77), CHAR = 0x34302c, SOOT = 0x211f1d, RST = 0x6e4229, RST2 = 0x4e3424, M = { metal: .45, rough: .8 }, o = [];
-  for (let i = 0; i < 11; i++) { const a = i / 11 * TAU, q = 1.34 + .26 * Math.sin(i * 2.7) + .1 * Math.cos(i * 4.1); o.push([Math.cos(a) * q, Math.sin(a) * q * .92]); }
-  b.extUp(o, .03, 0, 0, 0, 0x181614, { bevel: 0, rough: 1 }); b.cyl(.75, .02, .2, .04, -.15, 0x3c3834, { seg: 7, rough: 1 });
-  /* hull tub, roof blown open */
-  b.ext([[-1.15, .02], [.85, .02], [1.2, .34], [.9, .66], [.15, .7], [.05, .96], [-.8, .92], [-1.15, .6]], 1.25, -.1, 0, -.1, CHAR, { bevel: 0, rz: .07, ...M });
-  b.box(.62, .03, .6, -.12, .955, -.5, 0x0c0b0a, { rz: .07 }); b.box(.9, .26, .03, -.1, .68, .12, 0x0c0b0a, { rx: -.2, rz: .07 });
-  for (const s of [-1, 1]) { b.box(.03, .3, .7, -.1 + s * .64, .62 + s * .04, -.45, 0x0c0b0a); b.box(.03, .34, .8, -.1 + s * .645, .36 + s * .04, .3, s > 0 ? RST : RST2, M); for (const z of [-.75, .6]) b.cyl(.27, .12, -.1 + s * .68, .25 + s * .04, z, s * z > 0 ? RST2 : SOOT, { rz: HP, seg: 8, ...M }); }
-  b.box(.7, .03, .55, .45, .93, -.55, RST2, { rz: -.75, ry: .2, ...M }); b.box(.5, .03, .6, -.72, .62, -.4, CHAR, { rz: 1.2, ry: -.15, ...M });
-  /* turret thrown clear, gun tube bent over the wreck */
-  b.cyl(.62, .3, 1.0, .16, -.75, CHAR, { seg: 9, rt: .68, rz: .22, rx: .1, ...M }); b.cyl(.2, .03, .97, .33, -.76, 0x0c0b0a, { seg: 7, rz: .22, rx: .1 });
-  b.tube([[.8, .3, -.4], [.55, .62, .25], [.62, .5, .95], [.95, .1, 1.4]], .07, SOOT, { seg: 5, n: 8, metal: .6, rough: .6 }); b.cyl(.09, .22, .98, .09, 1.45, RST2, { rx: 1.25, ry: .6, seg: 6, ...M });
-  /* wheel with what is left of its tyre */
-  b.torus(.33, .13, -1.0, .2, .85, 0x131211, { rx: HP - .35, ry: .5, seg: 8, rough: 1 }); b.cyl(.2, .14, -1.0, .2, .85, RST, { rx: -.35, ry: .5, seg: 7, ...M });
-  /* torn plate */
-  const strip = (x, y, z, L, w, tw, col, ry, rz) => { const st = []; for (let k = 0; k <= 4; k++) { const a = tw * k / 4, c = Math.cos(a), s = Math.sin(a), up = Math.sin(k / 4 * 2.4) * L * .22; st.push({ at: (k / 4 - .5) * L, pts: [[-w / 2 * c, up - w / 2 * s], [w / 2 * c, up + w / 2 * s], [w / 2 * c - .03 * s, up + w / 2 * s + .03 * c], [-w / 2 * c - .03 * s, up - w / 2 * s + .03 * c]] }); } b.loft(st, x, y, z, col, { ry, rz, crease: .4, ...M }); };
-  strip(-.75, .12, -.95, 1.3, .5, 1.1, RST2, .9, 0); strip(.2, .1, 1.05, 1.1, .42, -1.4, CHAR, -1.2, .1); strip(-1.05, .2, .1, .9, .36, .9, RST, .2, .35); strip(.75, .5, .2, .8, .3, 1.6, SOOT, 2.2, -.3);
-  for (let i = 0; i < 7; i++) { const a = r() * TAU, q = r.range(.7, 1.4); b.box(r.range(.14, .4), r.range(.03, .12), r.range(.12, .34), Math.cos(a) * q, r.range(.04, .1), Math.sin(a) * q, [CHAR, RST2, SOOT, RST][i % 4], { ry: r() * 3, rx: r.range(-.4, .4), rz: r.range(-.4, .4), bevel: 0, ...M }); }
-  b.sph(.4, .55, .02, .7, 0x2c2926, { half: 1, sy: .45, seg: 6, rough: 1 });
+  const b = new MB(0x242220, 1.3), r = mkRng(77), CHAR = 0x3d3833, SOOT = 0x1f1d1b, ASH = 0x77726a, RST = 0x8c4f2b, RST2 = 0x5f3b27, K = 0x0a0908, M = { metal: .4, rough: .85 }, o = [];
+  for (let i = 0; i < 11; i++) { const a = i / 11 * TAU, q = 1.36 + .22 * Math.sin(i * 2.7) + .1 * Math.cos(i * 4.1); o.push([Math.cos(a) * q, Math.sin(a) * q * .94]); }
+  b.extUp(o, .025, 0, 0, 0, 0x151312, { bevel: 0, rough: 1 }); b.cyl(.6, .02, .75, .03, .7, ASH, { seg: 7, rough: 1 }); b.cyl(.4, .02, -.85, .03, -.75, 0x4a4641, { seg: 6, rough: 1 });
+  /* hull tub sagging to one side, roof gone so the black interior shows */
+  const HZ = .1, hull = (fn) => { const q = b.box; b.box = (w, h, d, x, y, z, c, oo = {}) => q.call(b, w, h, d, x * Math.cos(HZ) - y * Math.sin(HZ) - .15, x * Math.sin(HZ) + y * Math.cos(HZ) + .06, z - .1, c, { rz: HZ, bevel: 0, ...oo }); fn(); delete b.box; };
+  b.ext([[-1.1, .2], [.8, .2], [1.15, .42], [.82, .66], [-1.1, .66]], 1.2, -.15, .06, -.1, CHAR, { bevel: 0, rz: HZ, ...M });
+  hull(() => {
+    b.box(.98, .02, 1.5, 0, .665, -.22, K); b.box(1.2, .02, .3, 0, .668, -1.0, RST2, M); b.box(.5, .2, .4, .12, .7, -.6, SOOT, { ry: .3, ...M }); b.box(.3, .26, .05, -.25, .74, .2, RST2, { rx: .5, ...M });
+    b.box(.07, .3, .9, .6, .8, -.2, CHAR, { rz: HZ - .55, ...M }); b.box(.9, .22, .05, .05, .76, .52, RST, { rx: -.5, ...M }); b.box(.5, .02, .3, -.2, .5, .86, RST, { rx: -.63, ...M });
+  });
+  for (const [x, z, c] of [[.5, -.7, RST2], [.5, .45, RST], [-.82, -.6, RST2], [-.82, .55, SOOT]]) b.cyl(.25, .13, x, x > 0 ? .34 : .22, z, c, { rz: HP + HZ, seg: 7, ...M });
+  b.box(.05, .1, 1.9, -.86, .03, -.1, SOOT, { bevel: 0, ry: .06 });
+  /* turret blown half off the ring, gun tube drooping to the ground */
+  b.cyl(.56, .3, .5, .78, .3, CHAR, { seg: 8, rt: .7, rz: -.42, rx: .12, ...M }); b.cyl(.17, .03, .57, .94, .32, K, { seg: 6, rz: -.42, rx: .12 }); b.box(.24, .03, .24, .45, 1.02, .08, RST2, { rz: .5, rx: -.5, bevel: 0, ...M });
+  b.tube([[.62, .72, .7], [.8, .62, 1.05], [.92, .3, 1.3], [1.0, .07, 1.62]], .065, SOOT, { seg: 5, n: 6, metal: .6, rough: .6 }); b.cyl(.085, .2, 1.01, .08, 1.6, RST, { rx: 1.3, ry: .25, seg: 6, ...M });
+  /* thrown road wheel with what is left of its tyre */
+  b.torus(.3, .12, -1.05, .16, .95, 0x121110, { rx: HP - .3, ry: .5, seg: 8, rough: 1 }); b.cyl(.2, .12, -1.05, .17, .95, RST, { rx: -.3, ry: .5, seg: 7, ...M });
+  /* torn, curled plates */
+  const strip = (x, y, z, L, w, tw, col, ry, rz) => { const st = []; for (let k = 0; k <= 3; k++) { const a = tw * k / 3, c = Math.cos(a), s = Math.sin(a), up = Math.sin(k / 3 * 2.4) * L * .24; st.push({ at: (k / 3 - .5) * L, pts: [[-w / 2 * c, up - w / 2 * s], [w / 2 * c, up + w / 2 * s], [w / 2 * c - .03 * s, up + w / 2 * s + .03 * c], [-w / 2 * c - .03 * s, up - w / 2 * s + .03 * c]] }); } b.loft(st, x, y, z, col, { ry, rz, crease: .4, ...M }); };
+  strip(-.5, .1, -1.15, 1.2, .5, 1.1, RST2, .5, 0); strip(1.1, .1, -.55, 1.1, .45, -1.3, RST, -1.3, .1); strip(-1.2, .16, .1, .8, .34, .9, CHAR, 1.5, .3);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + r() * .5, q = r.range(1.0, 1.4); b.box(r.range(.14, .36), r.range(.03, .1), r.range(.12, .3), Math.cos(a) * q, r.range(.04, .08), Math.sin(a) * q, [CHAR, RST2, SOOT, RST][i % 4], { ry: r() * 3, rx: r.range(-.35, .35), rz: r.range(-.35, .35), bevel: 0, ...M }); }
   b.meta.h = 1.1; m = b.build(); cache.set('scrap', m); return m;
 }
 

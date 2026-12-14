@@ -200,7 +200,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       world.add(im);
     }
     /* towns */
-    const civMat = makeMat({ tri: { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .3, amt: .6 } });
+    const civMat = makeMat({ tri: { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .3, amt: .6 } }); R.civMat = civMat;
     for (const c of M.civ) { const g = assemble(civModel(bio.civ, c.type, c.w, c.d, c.seed, !!bio.ice), civMat); g.position.set(c.x, c.y - .15, c.z); g.rotation.y = -c.rot; world.add(g); const f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(c.w - .6, 3, c.d - .6); f.position.y = -1.4; g.add(f); }
     /* supply piles */
     pileViews.length = 0;
@@ -426,7 +426,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     }
     for (let i = planes.length - 1; i >= 0; i--) { const p = planes[i]; p.t += dt; const u = p.t / p.dur; p.g.visible = u >= 0; p.g.position.set(lerp(p.x0, p.x1, u), p.y, lerp(p.z0, p.z1, u)); p.g.rotation.y = p.rot; if (u > 1) { scene.remove(p.g); planes.splice(i, 1); } }
     if (G.wrecks) {
-      for (const w of G.wrecks) if (w.amt > 0 && !wreckViews.has(w.id)) { let g; if (WORLD.scrapPile) g = assemble(WORLD.scrapPile(), civMat); else { g = new THREE.Mesh(new THREE.BoxGeometry(2.2, .5, 1.6), wreckMat); } g.position.set(w.x, gy(w.x, w.z) + .03, w.z); g.rotation.y = (w.id * 2.3) % TAU; world.add(g); wreckViews.set(w.id, { w, g }); }
+      for (const w of G.wrecks) if (w.amt > 0 && !wreckViews.has(w.id)) { let g; if (WORLD.scrapPile) g = assemble(WORLD.scrapPile(), R.civMat); else { g = new THREE.Mesh(new THREE.BoxGeometry(2.2, .5, 1.6), wreckMat); } g.position.set(w.x, gy(w.x, w.z) + .03, w.z); g.rotation.y = (w.id * 2.3) % TAU; world.add(g); wreckViews.set(w.id, { w, g }); }
       for (const [id, wv] of wreckViews) { if (wv.w.amt <= 0 || wv.w.until <= G.t) { world.remove(wv.g); wreckViews.delete(id); } else wv.g.visible = R.spectate || G.seenAt(myTeam, wv.w.x, wv.w.z); }
     }
     for (const pv of pileViews) { const k = pv.p.amt / pv.p.max, P = pv.g.userData.parts; pv.g.visible = k > 0 && (R.spectate || G.seenAt(myTeam, pv.p.x, pv.p.z)); P.s3.visible = k > .75; P.s2.visible = k > .5; P.s1.visible = k > .25; }

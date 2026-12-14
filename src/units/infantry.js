@@ -51,7 +51,7 @@ function rod(b, p, q, r, col, n = 4, r1 = r) {
    knee forward), `kn` flexes the knee, `ft` is the pitch the foot ends up with; the leg then turns out by `yaw`, splays by `lat` and hangs from `hip`. */
 const ik = (z, y) => { const L1 = .4, L2 = .33, d = Math.min(Math.hypot(z, y), L1 + L2 - .002), kn = Math.PI - Math.acos((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2)); return [Math.atan2(-z, -y) - Math.acos((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)), kn]; };
 function flex(b, name, x, hip, [th, kn, ft, yaw, lat], G) {
-  const pv = b.info[name].pivot, cy = Math.cos(yaw), sy = Math.sin(yaw), v = new THREE.Vector3(), mit = Math.min(1.45, 1 / Math.cos(kn / 2));
+  const pv = b.info[name].pivot, cy = Math.cos(yaw), sy = Math.sin(yaw), v = new THREE.Vector3(), mit = Math.min(1.15, 1 / Math.cos(kn / 2));
   const rot = (p, jy, a) => { const dy = p[1] - jy, c = Math.cos(a), sn = Math.sin(a), z = p[2]; p[1] = jy + dy * c - z * sn; p[2] = dy * sn + z * c; };
   for (const g of b.parts.get(name)) {
     const P = g.attributes.position;
@@ -59,7 +59,7 @@ function flex(b, name, x, hip, [th, kn, ft, yaw, lat], G) {
       const p = [P.getX(i) + pv[0] - x, P.getY(i) + pv[1], P.getZ(i) + pv[2]], y = p[1];
       if (y < .2) rot(p, .17, ft - th - kn);
       if (y < .47) rot(p, .5, kn); else if (y < .53) { p[2] *= mit; rot(p, .5, kn / 2); }
-      rot(p, .9, y > .9 ? th / 2 : th);
+      if (y > .9) { p[0] *= .7; p[2] *= .7; } else rot(p, .9, th);   /* the top ring stays tucked in the pelvis */
       v.set(hip[0] + p[0] * cy + p[2] * sy + lat * (.9 - p[1]), hip[1] + p[1] - .9, hip[2] + p[2] * cy - p[0] * sy).applyMatrix4(G); P.setXYZ(i, v.x - pv[0], v.y - pv[1], v.z - pv[2]);
     }
     toCreasedNormals(g, 1.1);
@@ -77,7 +77,7 @@ export function infantry(b, o) {
     b.part(name, deep ? new THREE.Vector3(px, deep.hy, 0).applyMatrix4(deep.G).toArray() : [px, .88, 0]);
     lofted(b, kit, [ring(.92, .22, .25, 0, x), ring(.72, .2, .22, 0, x), ring(.5, .155, .17, 0, x), ring(.36, .16, .19, -.015, x), ring(.17, .115, .13, 0, x)]);
     lofted(b, kit, [ring(.19, .13, .15, 0, x), ring(.1, .145, .24, .035, x), ring(0, .155, .29, .05, x)]);
-    if (eng) lofted(b, kit, [ring(.41, .13, .1, .06, x), ring(.46, .17, .15, .05, x), ring(.54, .17, .15, .05, x), ring(.59, .13, .1, .06, x)]); else if (!hk && !sab) boxed(b, kit, .14, .15, .045, x, .5, .095);
+    if (eng) lofted(b, kit, [ring(.41, .13, .1, .06, x), ring(.46, .17, .15, .05, x), ring(.54, .17, .15, .05, x), ring(.59, .13, .1, .06, x)]); else if (!hk && !sab && !deep) boxed(b, kit, .14, .15, .045, x, .5, .095);   /* a folded knee keeps only the painted pad */
     if (deep) { flex(b, name, x, [px, deep.hy, 0], deep.leg[s], deep.G); continue; }
     /* painted in a straight pose, then bent into the stance */
     const KY = [[0, fx - x, fz], [.17, fx - x, fz], [.5, kx - x, kz], [.92, px - x, 0], [9, px - x, 0]];
@@ -87,7 +87,7 @@ export function infantry(b, o) {
   if (sab) {
     /* narrow shoulders, and the jacket's hem hanging loose over the hips instead of a belt */
     lofted(b, kit, [T(.86, .36, .23), T(1.0, .33, .21), T(1.22, .41, .24), T(1.43, .45, .22), T(1.51, .28, .19), T(1.57, .14, .14)]);
-    lofted(b, kit, [T(.8, .42, .28), T(.9, .41, .27), T(.99, .35, .22)]);
+    lofted(b, kit, [T(.8, .42, .28), T(.9, .41, .27), T(1.03, .37, .235)]);
   } else {
     lofted(b, kit, [T(.86, .4, .25), T(1.0, .35, .22), T(1.22, .46, .27), T(1.43, .5, .25), T(1.51, .3, .2), T(1.57, .14, .14)]);
     boxed(b, kit, .41, .08, .27, 0, .905, 0);
@@ -119,7 +119,7 @@ export function infantry(b, o) {
     rod(b, [-.055, 1.836, -.008], [.055, 1.836, -.008], .012, hs, 3); rod(b, [.125, 1.665, .03], [.055, 1.625, .118], .008, hs, 3);
   } else if (sab) {
     /* hood: wider than the head and set back, so the face shows in its opening */
-    b.loft([[1.5, .36, .31, -.03], [1.6, .33, .33, -.04], [1.7, .325, .33, -.06], [1.8, .315, .37, -.04], [1.89, .24, .3, -.07], [1.95, .09, .13, -.11]].map(q => oval(...q)), 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit);
+    b.loft([[1.46, .43, .36, -.04], [1.57, .345, .33, -.04], [1.7, .325, .33, -.06], [1.8, .315, .37, -.04], [1.88, .25, .31, -.07], [1.925, .1, .15, -.1]].map(q => oval(...q)), 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit);
   } else { b.loft([oval(1.735, .31, .34, -.012), oval(1.8, .316, .346, -.012), oval(1.88, .24, .27, -.012), oval(1.932, .08, .09, -.012)], 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit); }
   if (eng) boxed(b, kit, .2, .055, .05, 0, 1.791, .125);
   if (kit === 'militia') lofted(b, kit, [ring(1.5, .3, .28), ring(1.56, .32, .3), ring(1.63, .27, .27)]);

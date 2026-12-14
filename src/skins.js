@@ -65,9 +65,9 @@ function paint(cv) {
       const ey = cy - 5, hy0 = Y(1.72), side = view === 'side', ox = side ? cx - 10 : cx, rx = D(side ? .2 : .175), ry = D(.24);
       if (view === 'front') {
         g.fillStyle = 'rgba(0,0,0,.42)'; g.beginPath(); g.ellipse(cx, ey - 6.5, 20, 5.5, 0, 0, 6.3); g.fill();
-        g.fillStyle = L.wrap; g.beginPath(); g.moveTo(cx - 25, ey + 5.5); g.quadraticCurveTo(cx, ey + 1, cx + 25, ey + 5.5); g.lineTo(cx + 25, Y(1.49)); g.lineTo(cx - 25, Y(1.49)); g.closePath(); g.fill();
-        for (let i = 0; i < 9; i++) line([[cx - 26 + i * 6, ey + 4], [cx - 20 + i * 6, Y(1.49)]], 'rgba(255,255,255,.1)', 1);
-        for (let i = 0; i < 4; i++) line([[cx - 23, ey + 10 + i * 6 + R() * 2], [cx + 23, ey + 9 + i * 6 + R() * 2]], 'rgba(0,0,0,.32)', 1.2);
+        g.fillStyle = L.wrap; g.beginPath(); g.moveTo(cx - 21, ey + 5.5); g.quadraticCurveTo(cx, ey + 1, cx + 21, ey + 5.5); g.lineTo(cx + 19, ey + 29); g.lineTo(cx - 19, ey + 29); g.closePath(); g.fill();
+        for (let i = 0; i < 8; i++) line([[cx - 22 + i * 6, ey + 4], [cx - 19 + i * 6, ey + 29]], 'rgba(255,255,255,.1)', 1);
+        for (let i = 0; i < 4; i++) line([[cx - 20, ey + 10 + i * 5 + R() * 2], [cx + 20, ey + 9 + i * 5 + R() * 2]], 'rgba(0,0,0,.32)', 1.2);
         line([[cx, ey + 4], [cx, ey + 13]], 'rgba(255,255,255,.12)', 2.4);
       }
       g.save(); g.beginPath(); g.ellipse(ox, hy0, rx, ry, 0, 0, 6.3); if (view === 'front') g.ellipse(cx, ey + 9, 19.5, 18, 0, 0, 6.3); g.clip('evenodd');
