@@ -1,81 +1,84 @@
-import { MB, S } from '../kit.js';
-import { HP, PI } from '../util.js';
-import { wheel, tracks, gun, antenna, YEL, TAN, CRATE, SKIN, RUST, GREY, CANVAS, RUB, STEEL } from './common.js';
+import * as THREE from 'three';
+import { S } from '../kit.js';
+import { HP } from '../util.js';
+import { uvOf } from '../skins.js';
 
-const INF = {
-  ranger: { top: 0x8c8668, legs: 0x827c60, vest: 0x9a8c68, head: 'helmet', hc: 0x8a8264, gun: 0x1b1c1e, pack: 1, m4: 1 },
-  conscript: { top: 0x4c5a3c, legs: 0x445034, vest: 0x39422e, head: 'pot', hc: 0x3e4a30, gun: 0x6a4428 },
-  militia: { top: 0xa8946c, legs: 0x5a5044, vest: 0x4a3c2c, head: 'wrap', hc: 0x8a3a2a, gun: 0x6a4428 },
-  worker: { top: 0x7c7466, legs: 0x4a4a52, vest: 0xe08a18, head: 'cap', hc: 0xe0b020, gun: 0 },
-};
-const BOOT = [0x2a2622, 0, 0, 0, 0, .9], WEB = [0x2c2e2a, 0, 0, 0, 0, .95];
-const ring = (y, w, d, cz = 0, cx = 0, n = 8) => ({ at: y, pts: S.sup(w, d, 2.3, cz, cx, n) });
-function leg(b, s, k) {
-  const x = s * .14;
-  b.part(s < 0 ? 'legL' : 'legR', [x, .84, 0]);
-  b.loft([ring(.88, .23, .27, 0, x), ring(.62, .2, .24, .01, x), ring(.47, .17, .2, .02, x), ring(.3, .16, .19, -.01, x), ring(.16, .13, .15, -.01, x)], 0, 0, 0, k.legs, { axis: 'y', crease: 1 });
-  b.box(.15, .13, .05, x, .47, .11, WEB);
-  b.loft([ring(.2, .15, .17, -.01, x), ring(.1, .16, .2, .0, x), ring(0, .17, .22, .0, x)], 0, 0, 0, BOOT, { axis: 'y', crease: 1 });
-  b.loft([{ at: .02, pts: S.rr(.17, .1, .04, .05, x, 2) }, { at: .2, pts: S.rr(.16, .08, .04, .04, x, 2) }], 0, 0, 0, BOOT, { crease: 1 });
+/* Infantry: a simple low-poly figure whose detail comes from the painted atlas in skins.js.
+   Each piece is unwrapped by projecting the kit's front / back / side / top paintings onto it. */
+const WH = [0xffffff, 0, 0, 0, 0, .88];
+const last = b => b.parts.get(b.cur).at(-1);
+const ring = (y, w, d, cz = 0, cx = 0) => ({ at: y, pts: S.sup(w, d, 2.7, cz, cx, 10) });
+const HS = .84, oval = (y, w, d, cz = 0) => ({ at: 1.55 + (y - 1.55) * HS, pts: S.sup(w * HS, d * HS, 2, cz * HS, 0, 8) });
+function skin(b, kit) {
+  const g = last(b), p = g.attributes.position, uv = g.attributes.uv, pv = b.info[b.cur].pivot, P = [[], [], []];
+  for (let i = 0; i < p.count; i += 3) {
+    for (let k = 0; k < 3; k++) { P[k][0] = p.getX(i + k) + pv[0]; P[k][1] = p.getY(i + k) + pv[1]; P[k][2] = p.getZ(i + k) + pv[2]; }
+    const ax = P[1][0] - P[0][0], ay = P[1][1] - P[0][1], az = P[1][2] - P[0][2], bx = P[2][0] - P[0][0], by = P[2][1] - P[0][1], bz = P[2][2] - P[0][2];
+    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    for (let k = 0; k < 3; k++) {
+      const q = P[k], t = ny > .6 ? uvOf(kit, 'top', (q[0] + .45) / .9, (q[2] + .55) / .9) : Math.abs(nz) >= Math.abs(nx) * .8 ? (nz >= 0 ? uvOf(kit, 'front', (q[0] + .45) / .9, q[1] / 1.98) : uvOf(kit, 'back', (.45 - q[0]) / .9, q[1] / 1.98)) : uvOf(kit, 'side', (q[2] + .55) / .9, q[1] / 1.98);
+      uv.setXY(i + k, t[0], t[1]);
+    }
+  }
 }
-function rifle(b, k, x, y, z) {
-  const wood = k.m4 ? k.gun : k.gun, mt = [0x1c1d1f, 0, 0, .5, 0, .5];
-  b.box(.055, .1, .3, x, y, z, mt);
-  b.box(.05, .085, .26, x, y + .005, z + .27, k.m4 ? mt : wood); b.cyl(.016, .26, x, y + .012, z + .52, mt, { rx: HP, seg: 5 });
-  b.cyl(.022, .06, x, y + .012, z + .66, mt, { rx: HP, seg: 5 });
-  if (k.m4) { b.box(.045, .09, .22, x, y - .01, z - .25, mt); b.box(.04, .05, .1, x, y + .085, z + .02, mt); b.box(.04, .17, .07, x, y - .12, z + .06, mt, { rx: .12 }); b.cyl(.012, .1, x, y + .06, z + .5, mt, { seg: 4 }); }
-  else { b.box(.05, .11, .26, x, y - .03, z - .26, wood, { rx: -.12 }); b.box(.04, .2, .07, x, y - .13, z + .09, mt, { rx: .35 }); b.cyl(.012, .22, x, y + .04, z + .42, mt, { rx: HP, seg: 4 }); b.box(.012, .06, .012, x, y + .05, z + .6, mt); }
-  b.box(.04, .11, .055, x, y - .09, z - .08, mt, { rx: -.25 });
-  b.meta.muzzle = [x, y + .012, z + .7];
+const lofted = (b, kit, st) => { b.loft(st, 0, 0, 0, WH, { axis: 'y', crease: 1.1 }); skin(b, kit); };
+const boxed = (b, kit, w, h, d, x, y, z) => { b.box(w, h, d, x, y, z, WH, { bevel: 0 }); skin(b, kit); };
+function seg(b, kit, p, q, r0, r1, v0, v1) {
+  const d = new THREE.Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]), L = d.length(), g = new THREE.CylinderGeometry(r1, r0, L, 7, 1).toNonIndexed(), uv = g.attributes.uv;
+  g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(p[0], p[1], p[2]);
+  for (let i = 0; i < uv.count; i++) { const t = uvOf(kit, 'sleeve', uv.getX(i), v0 + (v1 - v0) * uv.getY(i)); uv.setXY(i, t[0], t[1]); }
+  b._add(g, WH, 0, 0, 0, 1, 1, 1, { uv: true });
+}
+function arm(b, kit, a, c, d) { seg(b, kit, a, c, .07, .054, .98, .5); seg(b, kit, c, d, .054, .04, .5, .16); b.box(.06, .07, .095, d[0], d[1], d[2], WH, { bevel: 0 }); const u = last(b).attributes.uv, t = uvOf(kit, 'sleeve', .5, .05); for (let i = 0; i < u.count; i++) u.setXY(i, t[0], t[1]); }
+function rifle(b, kit, x, y, z0) {
+  const L = .9, H = L * 100 / 320, yb = y - H * .6, pos = [], uv = [];
+  for (const s of [-1, 1]) { const C = [[z0, yb, 0, 0], [z0 + L, yb, 1, 0], [z0 + L, yb + H, 1, 1], [z0, yb + H, 0, 1]]; for (const i of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(x + s * .026, C[i][1], C[i][0]); const t = uvOf(kit, 'gun', C[i][2], C[i][3]); uv.push(t[0], t[1]); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); b._add(g, WH, 0, 0, 0, 1, 1, 1, { uv: true });
+  b.box(.05, .06, .5, x, y - .005, z0 + .4, [0x1e1f21, 0, 0, .4, 0, .5], { bevel: 0 }); b.box(.03, .03, .36, x, y + .005, z0 + .71, [0x1e1f21, 0, 0, .5, 0, .45], { bevel: 0 });
+  b.meta.muzzle = [x, y, z0 + L];
 }
 export function infantry(b, o) {
-  const k = INF[o.kit] || INF.ranger, armed = !o.launcher && k.gun;
-  leg(b, -1, k); leg(b, 1, k);
-  b.part('body');
-  b.loft([ring(.82, .42, .27), ring(.98, .38, .24), ring(1.22, .46, .28), ring(1.42, .5, .27), ring(1.5, .4, .22), ring(1.56, .15, .15)], 0, 0, 0, k.top, { axis: 'y', crease: 1 });
-  b.box(.44, .07, .29, 0, .9, 0, WEB);
-  if (o.kit === 'worker') { b.loft([ring(.98, .41, .27), ring(1.22, .49, .31), ring(1.44, .5, .28)], 0, 0, 0, k.vest, { axis: 'y', crease: 1, emis: .12 }); b.box(.5, .04, .32, 0, 1.12, 0, 's'); b.box(.5, .04, .32, 0, 1.3, 0, 's'); }
-  else {
-    b.loft([ring(1.0, .43, .3), ring(1.22, .5, .33), ring(1.44, .5, .3)], 0, 0, 0, k.vest, { axis: 'y', crease: 1 });
-    for (let i = -1; i <= 1; i++) b.box(.1, .15, .07, i * .12, 1.1, .17, k.vest);
-    b.sym(s => b.box(.08, .12, .1, s * .25, .98, .06, WEB));
-    if (o.kit !== 'militia') b.box(.2, .14, .03, 0, 1.33, .16, 't'); else { b.tube([[-.22, 1.46, .1], [0, 1.2, .17], [.2, 1.0, .12]], .025, 0x8a7a44, { seg: 4 }); b.tube([[-.22, 1.46, -.1], [0, 1.2, -.16], [.2, 1.0, -.1]], .025, 0x8a7a44, { seg: 4 }); }
+  const kit = o.kit in { ranger: 1, conscript: 1, militia: 1, worker: 1 } ? o.kit : 'ranger', armed = !o.launcher && kit !== 'worker', tw = kit === 'worker' ? 0 : o.launcher ? .22 : .38;
+  /* legs: feet apart, lead foot forward, knees slightly bent; thigh, calf and ankle taper */
+  for (const s of [-1, 1]) {
+    const x = s * .13, px = s * .115, fz = tw ? (s < 0 ? .1 : -.08) : 0, fx = s * (tw ? .2 : .15), kx = (px + fx) / 2, kz = fz * .5 + (tw ? .05 : .015), name = s < 0 ? 'legL' : 'legR'; b.part(name, [px, .88, 0]);
+    lofted(b, kit, [ring(.92, .22, .25, 0, x), ring(.72, .2, .22, 0, x), ring(.5, .155, .17, 0, x), ring(.36, .16, .19, -.015, x), ring(.17, .115, .13, 0, x)]);
+    lofted(b, kit, [ring(.19, .13, .15, 0, x), ring(.1, .145, .24, .035, x), ring(0, .155, .29, .05, x)]);
+    boxed(b, kit, .14, .15, .045, x, .5, .095);
+    /* painted in a straight pose, then bent into the stance */
+    const KY = [[0, fx - x, fz], [.17, fx - x, fz], [.5, kx - x, kz], [.92, px - x, 0], [9, px - x, 0]];
+    for (const g of b.parts.get(name)) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) + .88; let k = 1; while (y > KY[k][0]) k++; const a = KY[k - 1], c = KY[k], t = Math.min(1, Math.max(0, (y - a[0]) / (c[0] - a[0]))); p.setXYZ(i, p.getX(i) + a[1] + (c[1] - a[1]) * t, p.getY(i), p.getZ(i) + a[2] + (c[2] - a[2]) * t); } g.computeVertexNormals(); }
   }
-  /* head */
-  b.sph(.135, 0, 1.69, .005, SKIN, { seg: 8, sy: 1.12 });
-  if (k.head === 'helmet') {
-    b.lathe([[.172, 0], [.176, .05], [.165, .12], [.11, .185], [.001, .205]], 0, 1.67, -.01, k.hc, { axis: 'y', seg: 10, crease: 1 });
-    b.sym(s => b.box(.04, .09, .08, s * .165, 1.66, 0, 'k')); b.box(.07, .05, .05, 0, 1.8, .15, 'k'); b.box(.12, .012, .12, 0, 1.878, -.02, 't');
-    b.box(.2, .035, .03, 0, 1.69, .135, [0x20262a, 0, 0, .6, 0, .2]);
-  } else if (k.head === 'pot') {
-    b.lathe([[.19, 0], [.186, .02], [.172, .1], [.12, .18], [.001, .2]], 0, 1.68, 0, k.hc, { axis: 'y', seg: 10, crease: 1 }); b.torus(.175, .012, 0, 1.7, 0, 't', { rx: HP, seg: 10 });
-  } else if (k.head === 'wrap') {
-    b.lathe([[.15, 0], [.165, .05], [.15, .13], [.09, .18], [.001, .19]], 0, 1.69, -.01, k.hc, { axis: 'y', seg: 10, crease: 1 });
-    b.torus(.13, .045, 0, 1.56, 0, k.hc, { rx: HP, seg: 8 }); b.box(.1, .2, .04, .08, 1.45, -.12, k.hc, { rz: .1 }); b.box(.2, .07, .05, 0, 1.63, .12, k.hc); b.torus(.152, .012, 0, 1.75, -.01, 't', { rx: HP, seg: 10 });
-  } else {
-    b.lathe([[.185, 0], [.165, .015], [.16, .09], [.1, .15], [.001, .165]], 0, 1.73, 0, k.hc, { axis: 'y', seg: 10, crease: .8, rough: .4 }); b.box(.22, .02, .12, 0, 1.735, .2, k.hc, { rough: .4 }); b.box(.03, .13, .2, 0, 1.84, 0, k.hc, { rough: .4 }); b.torus(.162, .01, 0, 1.76, 0, 't', { rx: HP, seg: 10 });
-  }
-  /* arms */
-  b.sym(s => { b.sph(.08, s * .27, 1.45, 0, k.top, { seg: 6 }); b.box(.03, .1, .1, s * .335, 1.38, 0, 't'); });
+  b.part('body'); const B = b.parts.get('body'), lean = tw ? .05 : .01, T = (y, w, d, z = 0) => ring(y, w, d, z + (y - .86) * lean / .6);
+  lofted(b, kit, [T(.86, .4, .25), T(1.0, .35, .22), T(1.22, .46, .27), T(1.43, .5, .25), T(1.51, .3, .2), T(1.57, .14, .14)]);
+  boxed(b, kit, .41, .08, .27, 0, .905, 0);
+  if (kit === 'militia') { lofted(b, kit, [T(1.05, .44, .29), T(1.2, .5, .31)]); for (let i = 0; i < 4; i++) boxed(b, kit, .095, .24, .055, -.2 + i * .133, 1.1, .17 + lean * .4); }
+  else { lofted(b, kit, [T(.98, .4, .27), T(1.24, .52, .33), T(1.45, .53, .3)]); if (kit !== 'worker') for (let i = -1; i <= 1; i++) boxed(b, kit, .115, .19, .055, i * .135, 1.09, .175 + lean * .4); }
+  if (kit === 'ranger') lofted(b, kit, [T(.98, .34, .21, -.25), T(1.25, .38, .25, -.26), T(1.48, .34, .19, -.24)]);
+  /* shoulders turn away from the weapon while the head and the gun stay on the target */
+  const rot = new THREE.Matrix4().makeRotationY(tw); for (const g of B) g.applyMatrix4(rot);
+  const hz = lean * 1.3, n0 = B.length;
+  b.loft([oval(1.555, .13, .13), oval(1.62, .21, .22), oval(1.7, .236, .26), oval(1.78, .22, .25), oval(1.85, .13, .15)], 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit);
+  b.loft([oval(1.735, .31, .34, -.012), oval(1.8, .316, .346, -.012), oval(1.88, .24, .27, -.012), oval(1.932, .08, .09, -.012)], 0, 0, 0, WH, { axis: 'y', crease: 1.3 }); skin(b, kit);
+  if (kit === 'militia') lofted(b, kit, [ring(1.5, .3, .28), ring(1.56, .32, .3), ring(1.63, .27, .27)]);
+  if (kit === 'worker') b.box(.22, .02, .11, 0, 1.718, .16, [0xe8b820, 0, 0, 0, 0, .45], { bevel: 0 });
+  for (let i = n0; i < B.length; i++) B[i].translate(0, 0, hz);
+  const SH = s => [s * .255 * Math.cos(tw), 1.43, -s * .255 * Math.sin(tw) + lean * .9];
   if (o.launcher) {
-    b.tube([[.28, 1.44, 0], [.36, 1.3, .14], [.31, 1.47, .3]], .05, k.top, { seg: 5, n: 6 }); b.tube([[-.28, 1.44, 0], [-.2, 1.25, .2], [.18, 1.42, .44]], .05, k.top, { seg: 5, n: 6 }); b.sph(.055, .3, 1.5, .32, SKIN, { seg: 5 }); b.sph(.055, .2, 1.44, .46, SKIN, { seg: 5 });
+    arm(b, kit, SH(1), [.38, 1.3, .14], [.3, 1.5, .3]); arm(b, kit, SH(-1), [-.18, 1.26, .22], [.2, 1.44, .44]);
     if (o.launcher === 1) {
-      const lc = o.kit === 'ranger' ? 0x4a5340 : 0x3c4634;
+      const lc = kit === 'ranger' ? 0x4a5340 : 0x3c4634;
       b.lathe([[.001, -.62], [.12, -.6], [.12, -.44], [.075, -.42], [.075, .42], [.13, .44], [.13, .66], [.001, .68]], .3, 1.64, .08, lc, { seg: 10, crease: .5 });
       b.box(.16, .2, .26, .3, 1.5, .34, 'k'); b.cyl(.04, .05, .3, 1.5, .49, 'g', { rx: HP, seg: 6 }); b.box(.03, .12, .05, .3, 1.48, .12, 'k'); b.meta.muzzle = [.3, 1.64, .8];
     } else {
       b.lathe([[.085, -.78], [.05, -.6], [.04, -.56], [.04, .46], [.05, .48]], .3, 1.62, 0, 0x4a3524, { seg: 8, crease: .5 }); b.box(.08, .09, .3, .3, 1.63, -.12, 0x7a5430);
-      b.lathe([[.04, .46], [.1, .62], [.11, .74], [.07, .9], [.02, 1.0], [.001, 1.04]], .3, 1.62, 0, 0x5a6646, { seg: 8, crease: 1 }); b.box(.03, .13, .04, .3, 1.5, .2, 'k'); b.box(.03, .1, .04, .3, 1.52, .0, 'k'); b.box(.02, .09, .05, .3, 1.72, .14, 'k');
-      b.meta.muzzle = [.3, 1.62, 1.05];
+      b.lathe([[.04, .46], [.1, .62], [.11, .74], [.07, .9], [.02, 1.0], [.001, 1.04]], .3, 1.62, 0, 0x5a6646, { seg: 8, crease: 1 }); b.box(.03, .13, .04, .3, 1.5, .2, 'k'); b.box(.03, .1, .04, .3, 1.52, .0, 'k');
+      for (const dx of [-.1, .1]) b.lathe([[.03, 0], [.03, .3], [.07, .42], [.02, .56]], dx, 1.3, -.2, 0x5a6646, { axis: 'y', seg: 6 }); b.meta.muzzle = [.3, 1.62, 1.05];
     }
-    if (k.pack || o.launcher === 2) { b.loft([ring(.98, .36, .2, -.24), ring(1.2, .4, .24, -.25), ring(1.46, .34, .18, -.23)], 0, 0, 0, k.vest, { axis: 'y', crease: 1 }); if (o.launcher === 2) for (const dx of [-.1, .1]) b.lathe([[.03, 0], [.03, .3], [.07, .42], [.02, .56]], dx, 1.3, -.34, 0x5a6646, { axis: 'y', seg: 6 }); }
-  } else if (armed) {
-    b.tube([[.28, 1.44, 0], [.34, 1.2, .04], [.2, 1.12, .2]], .05, k.top, { seg: 5, n: 6 }); b.tube([[-.28, 1.44, 0], [-.3, 1.24, .22], [.08, 1.16, .46]], .05, k.top, { seg: 5, n: 6 }); b.sph(.055, .19, 1.1, .22, SKIN, { seg: 5 }); b.sph(.055, .1, 1.15, .48, SKIN, { seg: 5 });
-    rifle(b, k, .17, 1.2, .22);
-    if (k.pack) { b.loft([ring(.96, .38, .2, -.24), ring(1.2, .42, .26, -.26), ring(1.48, .36, .2, -.24)], 0, 0, 0, k.vest, { axis: 'y', crease: 1 }); b.box(.26, .16, .08, 0, 1.12, -.4, k.vest); b.box(.3, .03, .16, 0, 1.5, -.24, 't'); b.cyl(.012, .5, -.16, 1.72, -.3, 'k', { seg: 4 }); }
-  } else {
-    b.tube([[.28, 1.44, 0], [.34, 1.18, .0], [.32, .98, .1]], .05, k.top, { seg: 5, n: 6 }); b.tube([[-.28, 1.44, 0], [-.36, 1.24, .1], [-.3, 1.38, .22]], .05, k.top, { seg: 5, n: 6 }); b.sph(.055, .32, .94, .11, SKIN, { seg: 5 }); b.sph(.055, -.3, 1.4, .24, SKIN, { seg: 5 });
-    b.box(.16, .2, .36, .33, .76, .11, 0xb03a2a, { rough: .5 }); b.tube([[.33, .86, -.02], [.33, .93, .11], [.33, .86, .24]], .012, 'm', { seg: 4 });
+  } else if (armed) { arm(b, kit, SH(1), [.3, 1.17, -.06], [.15, 1.2, .16]); arm(b, kit, SH(-1), [-.2, 1.2, .3], [.1, 1.2, .52]); rifle(b, kit, .13, 1.25, -.16); }
+  else {
+    arm(b, kit, SH(1), [.33, 1.2, 0], [.32, .98, .1]); arm(b, kit, SH(-1), [-.34, 1.24, .1], [-.3, 1.38, .22]);
+    b.rbox(.16, .2, .36, .33, .78, .11, 0xb03a2a, { r: .03, rough: .5 }); b.tube([[.33, .88, -.02], [.33, .95, .11], [.33, .88, .24]], .012, 'm', { seg: 4 });
     b.cyl(.018, 1.3, -.3, 1.3, .0, 0x8a6a40, { rx: -.45, seg: 5 }); b.box(.19, .03, .24, -.3, 1.86, -.33, 's', { rx: -.45 });
   }
   b.meta.mh = 2; b.meta.inf = true;

@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { sstep, lerp, HP } from './util.js';
+import { skinTex } from './skins.js';
+import { surfMaps, SURF, SURF_SCALE } from './surfaces.js';
+
+/* colours registered here get a painted surface sheet wherever a model uses them */
+const SREG = new Map();
+export const surf = (hexes, name) => { for (const h of [].concat(hexes)) SREG.set(h, SURF[name]); };
 
 /* surface tokens: [hex, team, camo, metal, emissive, rough] */
 const TOK = {
@@ -12,6 +18,18 @@ const TOK = {
 const _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const strip = g => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute("uv"); return n; };
 const G_BOX = strip(new THREE.BoxGeometry(1, 1, 1));
+/* box with a one-segment chamfer on every edge; the chamfer faces are flagged so they can carry edge wear */
+const chCache = new Map();
+function chamferBox(w, h, d, c) {
+  const k = [w, h, d, c].map(v => v.toFixed(3)).join(); let g = chCache.get(k); if (g) return g;
+  const hw = w / 2, hh = h / 2, hd = d / 2, pos = [], ed = [], S = [-1, 1];
+  const X = (a, b, e) => [a * hw, b * (hh - c), e * (hd - c)], Y = (a, b, e) => [a * (hw - c), b * hh, e * (hd - c)], Z = (a, b, e) => [a * (hw - c), b * (hh - c), e * hd];
+  const tri = (p, q, r, f) => { const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2], out = (uy * vz - uz * vy) * (p[0] + q[0] + r[0]) + (uz * vx - ux * vz) * (p[1] + q[1] + r[1]) + (ux * vy - uy * vx) * (p[2] + q[2] + r[2]); (out < 0 ? [p, r, q] : [p, q, r]).forEach(v => { pos.push(v[0], v[1], v[2]); ed.push(f); }); };
+  const quad = (p, q, r, t, f) => { tri(p, q, r, f); tri(p, r, t, f); };
+  for (const a of S) { quad(X(a, -1, -1), X(a, 1, -1), X(a, 1, 1), X(a, -1, 1), 0); quad(Y(-1, a, -1), Y(1, a, -1), Y(1, a, 1), Y(-1, a, 1), 0); quad(Z(-1, -1, a), Z(1, -1, a), Z(1, 1, a), Z(-1, 1, a), 0); }
+  for (const a of S) for (const b of S) { quad(X(a, b, -1), X(a, b, 1), Y(a, b, 1), Y(a, b, -1), 1); quad(X(a, -1, b), X(a, 1, b), Z(a, 1, b), Z(a, -1, b), 1); quad(Y(-1, a, b), Y(1, a, b), Z(1, a, b), Z(-1, a, b), 1); for (const e of S) tri(X(a, b, e), Y(a, b, e), Z(a, b, e), 1); }
+  g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aEdge', new THREE.Float32BufferAttribute(ed, 1)); g.computeVertexNormals(); chCache.set(k, g); return g;
+}
 const cylCache = new Map(), sphCache = new Map(), rbCache = new Map();
 
 export class MB {
@@ -19,6 +37,7 @@ export class MB {
   part(name, pivot = [0, 0, 0], parent = null) { if (!this.parts.has(name)) { this.parts.set(name, []); this.info[name] = { pivot, parent }; } this.cur = name; return this; }
   _add(geo, col, x, y, z, sx, sy, sz, o = {}) {
     const g = geo.clone();
+    const ed = g.attributes.aEdge ? g.attributes.aEdge.array : null; if (ed) g.deleteAttribute('aEdge');
     _e.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ'); _q.setFromEuler(_e);
     _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz)); g.applyMatrix4(_m);
     let t = typeof col === 'string' ? (col === 'd' ? [this.dark, 0, 0, .2, 0, .7] : col === 'p' && this.pov ? [this.pov, 0, 0, .15, 0, .62] : TOK[col]) : Array.isArray(col) ? col : [col, 0, 0, o.metal ?? .05, o.emis ?? 0, o.rough ?? .78];
@@ -27,14 +46,23 @@ export class MB {
     _c.setHex(t[0]);
     for (let i = 0; i < n; i++) {
       const ao = t[4] ? 1 : lerp(.62, 1, sstep(-.1, this.grime, pos.getY(i)));
-      c[i * 3] = _c.r * ao; c[i * 3 + 1] = _c.g * ao; c[i * 3 + 2] = _c.b * ao;
-      m[i * 4] = t[1]; m[i * 4 + 1] = t[2]; m[i * 4 + 2] = t[3]; m[i * 4 + 3] = t[4]; r[i] = t[5];
+      const ew = ed && ed[i] ? 1.2 : 1;
+      c[i * 3] = Math.min(1, _c.r * ao * ew); c[i * 3 + 1] = Math.min(1, _c.g * ao * ew); c[i * 3 + 2] = Math.min(1, _c.b * ao * ew);
+      m[i * 4] = t[1]; m[i * 4 + 1] = t[2]; m[i * 4 + 2] = t[3]; m[i * 4 + 3] = t[4]; r[i] = ew > 1 ? t[5] * .72 : t[5];
     }
     const pv = this.info[this.cur].pivot; if (pv[0] || pv[1] || pv[2]) g.translate(-pv[0], -pv[1], -pv[2]);
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('aMat', new THREE.BufferAttribute(m, 4)); g.setAttribute('aRough', new THREE.BufferAttribute(r, 1));
+    /* uv is only meaningful on pieces painted from the skin atlas (o.uv); everything else carries -1 */
+    if (!o.uv || !g.attributes.uv) {
+      const sid = o.surf != null ? (typeof o.surf === 'string' ? SURF[o.surf] : o.surf === false ? -1 : o.surf) : t[4] > 0 ? -1 : t[6] != null ? t[6] : typeof col === 'string' ? (col === 'p' || col === 't' ? 0 : col === 'c' ? 2 : -1) : Array.isArray(col) ? (t[2] > .5 ? 0 : -1) : SREG.has(col) ? SREG.get(col) : -1;
+      const uv = new Float32Array(n * 2).fill(-1); for (let i = 0; i < n; i++) uv[i * 2 + 1] = sid; g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    }
     this.parts.get(this.cur).push(g); return this;
   }
-  box(w, h, d, x, y, z, col, o) { return this._add(G_BOX, col, x, y, z, w, h, d, o); }
+  box(w, h, d, x, y, z, col, o) {
+    const aw = Math.abs(w), ah = Math.abs(h), ad = Math.abs(d), mn = Math.min(aw, ah, ad), bv = o && o.bevel != null ? o.bevel : mn >= .1 && Math.max(aw, ah, ad) >= .25 ? Math.min(.16, Math.max(.018, mn * .13)) : 0;
+    return bv > 0 && bv < mn * .45 ? this._add(chamferBox(aw, ah, ad, bv), col, x, y, z, 1, 1, 1, o) : this._add(G_BOX, col, x, y, z, w, h, d, o);
+  }
   rbox(w, h, d, x, y, z, col, o = {}) {
     const rad = o.r ?? Math.min(w, h, d) * .22, k = [w, h, d, rad].map(v => v.toFixed(2)).join();
     let g = rbCache.get(k); if (!g) { g = strip(new RoundedBoxGeometry(w, h, d, 2, rad)); rbCache.set(k, g); }
@@ -192,15 +220,15 @@ export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xfffff
     uA: { value: new THREE.Color(paint[0]) }, uB: { value: new THREE.Color(paint[1]) }, uC: { value: new THREE.Color(paint[2]) }, uTeam: { value: new THREE.Color(team) },
     uCamoS: { value: camoS }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
   };
-  if (wind) u.tLeaf = { value: leafTex() };
+  if (wind) u.tLeaf = { value: leafTex() }; else { const sm = surfMaps(); Object.assign(u, { tSkin: { value: skinTex() }, tSurfA: { value: sm.a }, tSurfN: { value: sm.n }, uSurfS: { value: SURF_SCALE } }); }
   /* tri: photo texture projected along the three object axes, { a, n, mean, on, scale, amt } */
   if (tri) Object.assign(u, { tTriA: { value: tri.a }, tTriN: { value: tri.n }, uTriOn: tri.on, uTriS: { value: tri.scale || .3 }, uTriAmt: { value: tri.amt ?? 1 }, uTriK: { value: new THREE.Vector3(1 / Math.max(.05, tri.mean.r), 1 / Math.max(.05, tri.mean.g), 1 / Math.max(.05, tri.mean.b)) } });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u, fowU);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;uniform float uFowS;uniform float uTime;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;uniform float uFowS;uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vMat=aMat;vRough=aRough;vObj=position;vON=normal;
+vMat=aMat;vRough=aRough;vObj=position;vON=normal;vSk=uv;vSf=uv.x<-.5?uv.y:-1.;
 ${wind ? 'float sw=aMat.w*(sin(uTime*1.7+position.x*3.+instanceMatrix[3].x*.7)+sin(uTime*2.3+instanceMatrix[3].z*.9)*.6);transformed.x+=sw*.12;transformed.z+=sw*.08;' : ''}
 vec4 fwp=vec4(transformed,1.0);
 #ifdef USE_INSTANCING
@@ -208,36 +236,44 @@ fwp=instanceMatrix*fwp;
 #endif
 fwp=modelMatrix*fwp;vFow=fwp.xz*uFowS+0.5;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;float gWr,gDu,gTm;vec3 gTn;' + (wind ? 'uniform sampler2D tLeaf;' : '') + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;uniform mat3 normalMatrix;' : '') + NOISE)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;float gWr,gDu,gTm=0.,gSr=.5;vec3 gTn=vec3(0.);' + (wind ? 'uniform sampler2D tLeaf;' : `uniform sampler2D tSkin;uniform mediump sampler2DArray tSurfA,tSurfN;uniform float uSurfS[${SURF_SCALE.length}];uniform mat3 normalMatrix;`) + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;' : '') + NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${build ? 'if(vObj.y>uBuild)discard;' : ''}
 float cn=fb3(vObj*uCamoS+11.);
 vec3 camo=mix(uA,uB,smoothstep(.44,.5,cn));camo=mix(camo,uC,smoothstep(.6,.66,fb3(vObj*uCamoS*1.6+31.)));
 vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
+vec3 skc=vec3(1.);
+${wind ? '' : 'if(vSk.x>-.5){vec4 s4=texture2D(tSkin,vSk);if(s4.g-max(s4.r,s4.b)>.3)discard;float tk=smoothstep(.2,.45,min(s4.r,s4.b)-s4.g);skc=mix(s4.rgb,uTeam*(s4.r*1.25),tk);}'}
 ${wind ? 'bool card=vMat.z>.5;if(card){vec4 lf=texture2D(tLeaf,vMat.xy);if(lf.a<.3)discard;diffuseColor.rgb*=lf.rgb;tn=vec3(1.);}' : ''}
 float wr=vn3(vObj*7.)*.5+vn3(vObj*23.)*.5;gWr=wr;
 float soft=1.-max(vMat.z,vMat.w);
 float streak=vn3(vec3(vObj.x*9.,vObj.y*1.3,vObj.z*9.));
-vec3 base=diffuseColor.rgb*tn*uTint*(.84+.3*wr)*(1.-.22*soft*smoothstep(.55,.9,streak)*vMat.y);
+vec3 base=diffuseColor.rgb*tn*skc*uTint*(.84+.3*wr)*(1.-.22*soft*smoothstep(.55,.9,streak)*vMat.y);
 ${tri ? `{vec3 tp=vObj*uTriS,bw=pow(abs(normalize(vON)),vec3(4.));bw/=bw.x+bw.y+bw.z;
 vec3 tc=texture2D(tTriA,tp.zy).rgb*bw.x+texture2D(tTriA,tp.xz).rgb*bw.y+texture2D(tTriA,tp.xy).rgb*bw.z;
 vec4 nx=texture2D(tTriN,tp.zy),ny=texture2D(tTriN,tp.xz),nzz=texture2D(tTriN,tp.xy);
-gTm=uTriOn*uTriAmt*(1.-vMat.x)*(1.-vMat.z)*step(vMat.w,.01);base*=mix(vec3(1.),tc*uTriK,gTm);
+gTm=uTriOn*uTriAmt*(1.-vMat.x)*(1.-vMat.z)*step(vMat.w,.01)*step(vSf,-.5);base*=mix(vec3(1.),tc*uTriK,gTm);
 gTn=vec3(bw.x*vec3(0.,nx.y*2.-1.,nx.x*2.-1.)+bw.y*vec3(ny.x*2.-1.,0.,ny.y*2.-1.)+bw.z*vec3(nzz.x*2.-1.,nzz.y*2.-1.,0.));}` : ''}
+${wind ? '' : `if(vSf>-.5){float L=floor(vSf+.5);vec3 an=abs(normalize(vON)),bw=pow(an,vec3(6.));bw/=bw.x+bw.y+bw.z;vec3 tp=vObj*uSurfS[int(L)];bool sx=an.x>an.z;vec2 ty=sx?tp.zx:tp.xz;
+vec4 sc=texture(tSurfA,vec3(tp.zy,L))*bw.x+texture(tSurfA,vec3(ty,L))*bw.y+texture(tSurfA,vec3(tp.xy,L))*bw.z;
+vec3 n1=texture(tSurfN,vec3(tp.zy,L)).xyz,n2=texture(tSurfN,vec3(ty,L)).xyz,n3=texture(tSurfN,vec3(tp.xy,L)).xyz;
+base=mix(sc.rgb*uTint*(.84+.3*wr),base*sc.rgb*2.19,sc.a);gSr=n1.z*bw.x+n2.z*bw.y+n3.z*bw.z;gTm=1.;
+vec2 q2=n2.xy*2.-1.;gTn=bw.x*vec3(0.,n1.y*2.-1.,n1.x*2.-1.)+bw.y*(sx?vec3(q2.y,0.,q2.x):vec3(q2.x,0.,q2.y))+bw.z*vec3(n3.x*2.-1.,n3.y*2.-1.,0.);}`}
 vec3 wnrm=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz);
 float du=uDusty*soft*clamp(smoothstep(1.5,.1,vObj.y)*.75+max(wnrm.y,0.)*.35,0.,1.)*smoothstep(.25,.75,fb3(vObj*2.3+5.));gDu=du;
 ${wind ? 'if(!card&&vMat.w<.001)base*=.7+.55*vn3(vec3(vObj.x*16.,vObj.y*1.6,vObj.z*16.));' : ''}
+${wind ? '' : 'float lm=dot(base,vec3(.3,.59,.11));base=mix(vec3(lm),base,mix(.8,1.,max(vMat.x,step(.01,vMat.w))));'}
 diffuseColor.rgb=mix(base,uDust*(.8+.3*wr),du*.7);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(vRough+(gWr-.5)*.22,.95,gDu*.8),.04,1.);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(vRough+(gWr-.5)*.22+(gSr-.5)*.5,.95,gDu*.8),.04,1.);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {float bat=clamp(1.-length(fwidth(vObj))*22.,0.,1.);float bh=(vn3(vObj*14.)*.65+vn3(vObj*33.)*.35)*bat;vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float hx=dFdx(bh),hy=dFdy(bh);
 vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float det=dot(dpx,r1);vec3 gr=sign(det)*(hx*r1+hy*r2);
-normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01));}${tri ? 'normal=normalize(normal+normalMatrix*gTn*gTm*.8);' : ''}`)
+normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01)*smoothstep(.1,.3,vRough));}${wind ? '' : 'normal=normalize(normal+normalMatrix*gTn*gTm*.8);'}`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=' + (wind ? '0.' : 'vMat.z') + ';')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*${wind ? '0.' : 'vMat.w'}*3.5+vec3(1.,.85,.6)*uFlash;`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.12,1.,texture2D(fowTex,vFow).r);');
   };
-  m.customProgramCacheKey = () => 'fl3' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
+  m.customProgramCacheKey = () => 'fl5' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
   return m;
 }
 

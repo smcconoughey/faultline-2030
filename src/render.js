@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { CS, F, COLORS } from './data.js';
 import { makeMat, assemble, fowU, leafDepthMat } from './kit.js';
+import { skyEnv } from './sky.js';
 import { unitModel } from './models_units.js';
 import { bldModel } from './models_bld.js';
 import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, chuteModel, planeModel } from './models_world.js';
@@ -73,10 +74,8 @@ export function createRenderer(host, quality = 'high') {
     R.dust = meanOf(bio.tex.base).multiplyScalar(1.15).getHex(); R.dusty = bio.ice ? .35 : .5; mats.clear();
     scene.background = new THREE.Color(bio.fog); scene.fog = new THREE.Fog(bio.fog, 160, 620);
     hemi.color.setHex(bio.hemi[0]); hemi.groundColor.setHex(bio.hemi[1]); hemi.intensity = bio.ambI; sun.color.setHex(bio.sun); sun.intensity = bio.sunI;
-    const es = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer); es.background = new THREE.Color(bio.sky[0]);
-    es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8, 0, TAU, HP, HP), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(bio.base[0] / 255, bio.base[1] / 255, bio.base[2] / 255, THREE.SRGBColorSpace), side: THREE.BackSide })));
-    const hz = new THREE.Mesh(new THREE.CylinderGeometry(49, 49, 9, 24, 1, true), new THREE.MeshBasicMaterial({ color: bio.sky[1], side: THREE.BackSide })); hz.position.y = 4; es.add(hz);
-    if (scene.environment) scene.environment.dispose(); scene.environment = pm.fromScene(es, .03).texture; pm.dispose();
+    if (scene.environment) scene.environment.dispose();
+    scene.environment = skyEnv(renderer, { top: bio.sky[0], horizon: bio.sky[1], ground: new THREE.Color().setRGB(bio.base[0] / 255, bio.base[1] / 255, bio.base[2] / 255, THREE.SRGBColorSpace).getHex(), sun: SUN, sunCol: bio.sun });
     fowU.uFowS.value = 1 / (HALF * 2);
 
     /* terrain */
@@ -451,7 +450,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     let u = cameos.get(def.id); if (u) return u;
     if (!cr) { cr = { r: new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false }), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.r.setSize(240, 180); cr.r.toneMapping = THREE.ACESFilmicToneMapping; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
     const white = fowU.fowTex.value, wt = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); wt.needsUpdate = true; fowU.fowTex.value = wt;
-    const bld = def.kind === 'bld', fa = F[def.f] || NEUTRAL, mat = makeMat({ paint: fa.paint, team: COLORS[G && G.players[me] ? G.players[me].color : 0].hex }), g = assemble(bld ? bldModel(def) : unitModel(def), mat, false);
+    const bld = def.kind === 'bld', fa = F[def.f] || NEUTRAL, mat = makeMat({ paint: fa.paint, team: COLORS[G && G.players[me] ? G.players[me].color : 0].hex, tri: bld ? null : null }), g = assemble(bld ? bldModel(def) : unitModel(def), mat, false);
     g.rotation.y = bld ? -.6 : -.75; if (g.userData.parts.cargo) g.userData.parts.cargo.visible = false; cr.s.add(g);
     const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), rad = Math.max(sz.x, sz.y * 1.3, sz.z) * .5 + .3, D = rad / Math.tan(15 * Math.PI / 180) * .82;
     if (def.fly) g.position.y += rad * .2; cr.c.position.set(c.x + D * .5, c.y + D * .42 + (def.fly ? rad * .2 : 0), c.z + D * .78); cr.c.lookAt(c.x, c.y + (def.fly ? rad * .2 : 0), c.z);

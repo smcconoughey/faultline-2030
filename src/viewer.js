@@ -4,6 +4,13 @@ import { unitModel } from './models_units.js';
 import { bldModel } from './models_bld.js';
 import { civModel, pileModel, treeGeo, rockGeo, chuteModel, planeModel } from './models_world.js';
 import { makeMat, assemble, fowU } from './kit.js';
+import { skinCanvas } from './skins.js';
+import { surfCanvas, SURF } from './surfaces.js';
+import { skyEnv } from './sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.appendChild(r.domElement);
 r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -12,12 +19,14 @@ const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 sc.add(new THREE.HemisphereLight(0xd4e6ff, 0x6a5a40, 1.1));
 const sun = new THREE.DirectionalLight(0xfff0d2, 2.8); sun.position.set(30, 50, 20); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .03; sc.add(sun);
-const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9a8f78, roughness: 1 })); fl.receiveShadow = true; sc.add(fl);
-const pm = new THREE.PMREMGenerator(r), es = new THREE.Scene(); es.background = new THREE.Color(0xbcd0e0);
-es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8), new THREE.MeshBasicMaterial({ color: 0x8a7a60, side: THREE.BackSide }))); sc.environment = pm.fromScene(es, .04).texture;
+const gt = new THREE.CanvasTexture(surfCanvas('tarmac')); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(50, 50); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
+const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xc9bb9c, map: gt, roughness: .95 })); fl.receiveShadow = true; sc.add(fl);
+sc.environment = skyEnv(r, { sun: sun.position });
 
 document.querySelectorAll('.scr,#hud,#load').forEach(e => { e.style.display = 'none'; });
 const which = (location.hash.slice(1) || 'units').split(',');
+if (which[0] === 'skin') { const c = skinCanvas(); c.style.cssText = 'position:fixed;left:0;top:0;z-index:99;height:100vh'; document.body.appendChild(c); }
+if (which[0] === 'surf') Object.keys(SURF).forEach((n, i) => { const c = surfCanvas(n); c.style.cssText = `position:fixed;left:${(i % 4) * 25}vw;top:${(i / 4 | 0) * 33.3}vh;z-index:99;width:25vw;height:33.3vh`; document.body.appendChild(c); });
 const CIV = ['house', 'house2', 'shop', 'apt', 'warehouse', 'tower', 'station', 'silo', 'ruin'], TREE = ['oak', 'pine', 'snowpine', 'birch', 'palm', 'scrub', 'dead', 'jungle'];
 const wm = makeMat({}), tm = makeMat({ wind: true });
 const extra = which[0] === 'civ' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : CIV).flatMap(t => (t === 'pile' ? [{ id: 'pile', kind: 'x', mk: () => assemble(pileModel(), wm) }] : [0, 1].map(v => { const big = ['apt', 'warehouse', 'station', 'ruin'].includes(t); return { id: t + v, kind: 'x', mk: () => assemble(civModel(which[6] || 'town', t, big ? 12 : 8, big ? 10 : 7, v + (which[7] ? 2 : 0), false), wm) }; })))
@@ -34,4 +43,6 @@ list.forEach((d, i) => {
   sc.add(g);
 });
 const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 1, 500), D = which[4] ? +which[4] : cols * sp * .75;
-const ch = which[5] ? +which[5] : .62; cam.position.set(D * .25, D * ch, D * .95); cam.lookAt(0, 1, 0); r.render(sc, cam); window.__ready = true;
+const ch = which[5] ? +which[5] : .62; cam.position.set(D * .25, D * ch, D * .95); cam.lookAt(0, 1, 0); const comp = new EffectComposer(r, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 })); comp.addPass(new RenderPass(sc, cam));
+const ao = new GTAOPass(sc, cam, innerWidth, innerHeight); ao.blendIntensity = .9; ao.updateGtaoMaterial({ radius: 2.4, distanceExponent: 1.3, thickness: 1.2, scale: 1.25, samples: 12 }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+comp.addPass(ao); comp.addPass(new OutputPass()); comp.render(); window.__ready = true;
