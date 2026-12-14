@@ -1,4 +1,4 @@
-import { F, U, B, POW, DIFF, costOf } from './data.js';
+import { F, U, B, POW, DIFF, CHOICE, KIT, hasReq, costOf } from './data.js';
 import { TAU } from './util.js';
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -6,7 +6,8 @@ const DMGPOW = { strike: 1, carpet: 1, dronestrike: 1, barrage: 1, firestorm: 1,
 
 export function aiInit(G, pl) {
   const D = DIFF[pl.ai];
-  pl.A = { wave: D.wave, lastWave: 0, tgt: null, capT: 20 + pl.i * 3, pwT: 0, gather: null, extra: 0 };
+  const f = F[pl.f], rng = G.rng, split = rng() < .5 ? 'heavy' : 'cyber', opts = CHOICE[pl.f].opts.filter(o => o.id !== 'safe');
+  pl.A = { wave: D.wave, lastWave: 0, tgt: null, capT: 20 + pl.i * 3, pwT: 0, gather: null, extra: 0, misc: 30, bo: f.bos[Math.floor(rng() * f.bos.length)].map(r => (r === 'SPLIT' ? split : r)), pick: opts[Math.floor(rng() * opts.length)].id };
 }
 
 function findSpot(G, pl, def, cx, cz, r0, r1, margin = 1) {
@@ -40,7 +41,8 @@ export function aiStep(G, pl) {
 
   const have = {}, sites = []; for (const b of pl.blds) { have[b.def.role] = (have[b.def.role] || 0) + 1; if (!b.done) sites.push(b); }
   const builders = [], haulers = [], army = [], jets = [];
-  for (const e of pl.units) { const d = e.def; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.jet) jets.push(e); else if (d.w) army.push(e); }
+  const sup = [], home = [];
+  for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry) sup.push(e); else if (d.w) army.push(e); }
 
   /* construction */
   for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
@@ -48,13 +50,14 @@ export function aiStep(G, pl) {
   if (idle.length && sites.length < (D.prod > 1 ? 2 : 1)) {
     let want = null; const need = {};
     if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
-    if (!want) for (const r of f.bo) { need[r] = (need[r] || 0) + 1; if ((have[r] || 0) < need[r]) { want = r; break; } }
+    if (!want) for (const r of A.bo) { need[r] = (need[r] || 0) + 1; if ((have[r] || 0) < need[r]) { want = r; break; } }
     if (!want && pl.credits > 3500 && A.extra < 8) { const opts = ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
+    if (want && B[pl.f + '_' + want].excl && have[B[pl.f + '_' + want].excl]) want = null;
     if (want) {
       const def = B[pl.f + '_' + want];
-      if (def.req && !have[def.req]) want = def.req;
+      for (let i = 0; i < 3; i++) { const q = B[pl.f + '_' + want].req; if (!q || [].concat(q).some(r => have[r])) break; want = [].concat(q)[0]; }
       const dd = B[pl.f + '_' + want];
-      if (dd && pl.credits >= costOf(pl, dd) && (!dd.req || pl.has[dd.req])) {
+      if (dd && pl.credits >= costOf(pl, dd) && hasReq(pl, dd.req)) {
         let spot = null;
         if (want === 'depot') {
           const depots = pl.blds.filter(b => b.def.role === 'depot'); let bp = null, bs = 1e9;
@@ -63,7 +66,7 @@ export function aiStep(G, pl) {
         } else if (want === 'turret') spot = findSpot(G, pl, dd, base.x + Math.cos(fdir + (rng() - .5) * 1.6) * 26, base.z + Math.sin(fdir + (rng() - .5) * 1.6) * 26, 0, 16);
         else if (want === 'aa') spot = findSpot(G, pl, dd, base.x, base.z, 12, 30);
         if (!spot) spot = findSpot(G, pl, dd, base.x, base.z, 14, 60, want === 'airfield' ? 2 : 1);
-        if (spot && cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: spot[0], z: spot[1] }) && !f.bo.includes(want)) A.extra++;
+        if (spot && cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: spot[0], z: spot[1] }) && !A.bo.includes(want)) A.extra++;
       }
     }
   } else if (idle.length) { const b = pl.blds.find(b => b.done && b.hp < b.maxHp * .6 && !builders.some(e => e.o.tgt === b.id)); if (b) cmd({ k: 'work', ids: [idle[0].id], tgt: b.id }); }
@@ -76,7 +79,7 @@ export function aiStep(G, pl) {
     else if (pilesLeft && haulers.length + qh < wantH && (depots || haulers.length < 2)) cmd({ k: 'train', b: hq.id, u: f.hauler });
   }
   if (!haulers.length && hq && !hq.q.length && pl.credits < U[f.hauler].cost && G.piles.some(p => p.amt > 0)) {
-    const spare = pl.blds.find(b => b.done && ['tech', 'airfield', 'aa', 'turret'].includes(b.def.role)); if (spare) cmd({ k: 'sell', b: spare.id });
+    const spare = pl.blds.find(b => b.done && ['relay', 'tech', 'airfield', 'aa', 'turret'].includes(b.def.role)); if (spare) cmd({ k: 'sell', b: spare.id });
   }
   for (const e of haulers) if (e.o.t === 'idle' && G.piles.some(p => p.amt > 0)) cmd({ k: 'haul', ids: [e.id] });
 
@@ -85,16 +88,36 @@ export function aiStep(G, pl) {
   if (army.length + jets.length < cap) for (const b of pl.blds) {
     if (!b.done || b.q.length >= (D.prod > 1 ? 2 : 1) || b.def.role === 'hq') continue;
     const list = f.trains[b.def.role]; if (!list) continue;
-    let best = null, bs = 0;
+    let best = null, bs = 0, top = null, ts = 0;
     for (const id of list) {
-      const def = U[id], w = f.armyW[id]; if (!w || (def.req && !pl.has[def.req])) continue;
+      const def = U[id], w = f.armyW[id]; if (!w || !hasReq(pl, def.req)) continue;
+      if ((def.sup || def.income) && (pl.cnt[id] || 0) >= (def.income ? 3 : 1 + (G.t > 480))) continue;
       if (def.jet && jets.filter(j => j.home === b.id).length + b.q.length >= 4) continue;
       let s = w * (def.tags.includes('aa') && enemyAir ? 2.2 : 1) / ((pl.cnt[id] || 0) + 1) * (.7 + rng() * .6);
+      if (def.cost < 250 && !def.capt && (pl.cnt[id] || 0) >= 4) continue;
+      if (s > ts) { ts = s; top = def; }
       if (pl.credits < costOf(pl, def) + reserve) s *= .01;
       if (s > bs) { bs = s; best = def; }
     }
+    if (best && top && best !== top && costOf(pl, best) < costOf(pl, top) * .6 && army.length >= 6 && rng() < .75) best = null;
     if (best && pl.credits >= costOf(pl, best) + reserve) cmd({ k: 'train', b: b.id, u: best.id });
     if (!b.rally || (G.tick % 300 < 15)) b.rally = { x: A.gather.x + (rng() - .5) * 10, z: A.gather.z + (rng() - .5) * 10 };
+  }
+
+  /* commitments, upgrades, support units */
+  if (G.t > A.misc) {
+    A.misc = G.t + 6;
+    const C = CHOICE[pl.f];
+    if (hasReq(pl, C.req) && pl.chT <= G.t) {
+      if (pl.f === 'meridian') { const want = pl.power - pl.use >= 3 && !pl.blds.some(b => b.def.role === 'power' && b.hp < b.maxHp * .5) ? 'oc' : 'safe'; if ((pl.ch || 'safe') !== want) cmd({ k: 'choose', id: want }); }
+      else if (!pl.ch) cmd({ k: 'choose', id: A.pick });
+    }
+    const fb = pl.blds.find(b => b.done && b.def.ups && G.t - b.born > 20);
+    if (fb && pl.credits > 700) { const n = k => pl.blds.filter(b => b.def.role === k).length, to = n('fb_tow') <= n('fb_cram') ? 'fb_tow' : n('fb_radar') < 1 ? 'fb_radar' : 'fb_cram'; cmd({ k: 'up', b: fb.id, to }); }
+    if (pl.f === 'coalition' && pl.credits > 900) { const e = army.find(e => !e.kit && e.def.tags.includes('tank')) || army.find(e => !e.kit && e.def.paint && e.def.tags.includes('veh')); if (e) cmd({ k: 'kit', ids: [e.id], id: e.def.paint ? 'scout' : rng() < .7 ? 'aps' : 'fix' }); }
+    const lead = army.filter(e => e.aiS === 'atk' && !e.def.fly), grp = lead.length >= 3 ? lead : army.filter(e => !e.def.fly);
+    if (sup.length && grp.length) { let cx = 0, cz = 0; for (const e of grp) { cx += e.x; cz += e.z; } cx /= grp.length; cz /= grp.length; const ids = sup.filter(e => Math.hypot(e.x - cx, e.z - cz) > 9).map(e => e.id); if (ids.length) cmd({ k: 'move', ids, x: cx - Math.cos(fdir) * 5, z: cz - Math.sin(fdir) * 5 }); }
+    const stray = home.filter(e => Math.hypot(e.x - base.x, e.z - base.z) > 30 && e.o.t === 'idle').map(e => e.id); if (stray.length) cmd({ k: 'move', ids: stray, x: base.x - Math.cos(fdir) * 12, z: base.z - Math.sin(fdir) * 12 });
   }
 
   /* defence */
@@ -141,7 +164,7 @@ export function aiStep(G, pl) {
   if (D.pw && G.t > A.pwT) {
     A.pwT = G.t + 4 + rng() * 6;
     for (const s of pl.pw) {
-      if (s.cd > 0) continue; const P = POW[s.id]; let x = null, z = null;
+      if (s.cd > 0 || pl.locked(s)) continue; const P = POW[s.id]; let x = null, z = null;
       if (DMGPOW[s.id]) {
         let bs = 800;
         for (const q of enemies) for (const b of q.blds) {

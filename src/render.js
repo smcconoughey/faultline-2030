@@ -11,6 +11,7 @@ import { skyEnv } from './sky.js';
 import { unitModel } from './models_units.js';
 import { bldModel } from './models_bld.js';
 import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, chuteModel, planeModel } from './models_world.js';
+import * as WORLD from './models_world.js';
 import { createFx } from './fx.js';
 import { TAU, HP, lerp, clamp, sstep, angDiff, mkRng } from './util.js';
 import { sfx } from './audio.js';
@@ -52,7 +53,7 @@ export function createRenderer(host, quality = 'high') {
   let R = null;
   R = { renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
   let G = null, M = null, me = 0, myTeam = 0, world = null, fowData = null, fowA = null, fowB = null, fowTex = null, fowT = 0, shakeA = 0;
-  const views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [];
+  const views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map();
   const wreckMat = makeMat({ paint: [0x5a4a3c, 0x3e352e, 0x2c2622], team: 0x2a2624, tint: 0x9a8e84 });
 
   function resize() {
@@ -258,7 +259,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       } else if (see && e.bp > 0 && Math.random() < dt * 5) { const s = e.def.size * CS * .5; fx.spark(e.x + (Math.random() - .5) * s * 1.6, e.gh + e.bp * v.mh, e.z + (Math.random() - .5) * s * 1.6, 2); }
       return;
     }
-    const see = R.spectate || e.team === myTeam || G.sees(myTeam, e); g.visible = see; if (!see) return;
+    const see = !e.in && (R.spectate || e.team === myTeam || G.sees(myTeam, e)); g.visible = see; if (!see) return;
     const x = lerp(e.px, e.x, a), z = lerp(e.pz, e.z, a), rot = lerpAng(e.prot, e.rot, a), h = lerp(e.ph, e.h, a), d = e.def, ground = gy(x, z);
     if (d.fly) {
       v.gy = lerp(v.gy, ground, Math.min(1, dt * 2.5)); const y = (h < .2 ? ground : Math.max(v.gy, ground - 2)) + h + (h > 1 && !d.fw ? Math.sin(t * 1.3 + v.anim) * .15 : 0);
@@ -309,7 +310,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     boom(x, y, z, s, kind) { if (!vis(x, z)) return; fx.boom(x, y, z, s, kind); if (kind !== 'dust') { sfx(s > 6 ? 'bigboom' : 'boom', x, z); shake(x, z, s * .1); } },
     die(e) {
       const v = views.get(e.id); if (!v) return; views.delete(e.id);
-      if (!v.g.visible) { scene.remove(v.g); return; }
+      if (!v.g.visible || e.gone) { scene.remove(v.g); return; }
       const g = v.g, y = g.position.y; v.t = 0;
       if (e.sold) { fx.boom(e.x, e.gh, e.z, e.def.size, 'dust'); scene.remove(g); sfx('cash', e.x, e.z); return; }
       if (v.bld) { const s = e.def.size * CS; for (let i = 0; i < 4; i++) fx.boom(e.x + (Math.random() - .5) * s * .7, e.gh + 1 + Math.random() * v.mh * .5, e.z + (Math.random() - .5) * s * .7, s * .34, 'he'); fx.scorch(e.x, e.gh, e.z, s * 1.5); sfx('bigboom', e.x, e.z); shake(e.x, e.z, 1.2); v.kind = 'bld'; setMat(g, wreckMat); }
@@ -325,6 +326,16 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     takeoff(e) { sfx('jet', e.x, e.z); }, landed() { }, pileOut() { },
     heal(t) { if (vis(t.x, t.z)) { fx.ring(t.x, gy(t.x, t.z), t.z, t.r * 1.8, 0x66ff99, .8); } },
     sold() { },
+    beam(e, T, w, mx, my, mz) {
+      if (!vis(e.x, e.z) && !vis(T.x, T.z)) return; const v = views.get(e.id), p = v && v.lastMz ? v.lastMz : [mx, my, mz], ty = (T.kind === 'bld' ? T.gh + 1.5 : gy(T.x, T.z) + T.h + 1);
+      if (w.proj === 'beam') { for (let i = 0; i < 3; i++) fx.tracer(p[0], p[1], p[2], T.x, ty, T.z, true); fx.spark(T.x, ty, T.z, 4); }
+      else fx.ring(T.x, T.kind === 'bld' ? T.gh : gy(T.x, T.z), T.z, T.r * 1.6, w.proj === 'pulse' ? 0x66d9ff : 0xff5540, .9);
+    },
+    pd(e, p) { if (!vis(e.x, e.z)) return; const y = (e.kind === 'bld' ? e.gh : gy(e.x, e.z)) + 2.4; for (let i = 0; i < 3; i++) fx.tracer(e.x, y, e.z, p.x + (Math.random() - .5), p.y + (Math.random() - .5), p.z + (Math.random() - .5), true); sfx('auto', e.x, e.z); },
+    intercept(x, y, z) { if (vis(x, z)) { fx.boom(x, y, z, 1.3, 'air'); sfx('boom', x, z); } },
+    stun(t) { if (vis(t.x, t.z)) fx.ring(t.x, t.kind === 'bld' ? t.gh : gy(t.x, t.z), t.z, t.r * 1.4, 0x66d9ff, .7); },
+    paradrop(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, b.r * 1.5, 0xffe066, .9); },
+    salvage(w) { if (vis(w.x, w.z)) fx.ring(w.x, gy(w.x, w.z), w.z, 2.4, 0xffe066, .7); },
     power(id, pl, x, z, hq) {
       const a = Math.atan2(z - hq.z, x - hq.x), ca = Math.cos(a), sa = Math.sin(a), y = gy(x, z);
       const fly = (model, f, off, alt, lead, dur, sc = 1) => { const g = assemble(model, matFor(pl.i, f)); g.scale.setScalar(sc); scene.add(g); planes.push({ g, x0: x - ca * 260 - sa * off, z0: z - sa * 260 + ca * off, x1: x + ca * 260 - sa * off, z1: z + sa * 260 + ca * off, y: y + alt, t: -lead, dur, rot: Math.atan2(ca, sa) }); };
@@ -414,6 +425,10 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (done) { scene.remove(g); corpses.splice(i, 1); }
     }
     for (let i = planes.length - 1; i >= 0; i--) { const p = planes[i]; p.t += dt; const u = p.t / p.dur; p.g.visible = u >= 0; p.g.position.set(lerp(p.x0, p.x1, u), p.y, lerp(p.z0, p.z1, u)); p.g.rotation.y = p.rot; if (u > 1) { scene.remove(p.g); planes.splice(i, 1); } }
+    if (G.wrecks) {
+      for (const w of G.wrecks) if (w.amt > 0 && !wreckViews.has(w.id)) { let g; if (WORLD.scrapPile) g = assemble(WORLD.scrapPile(), civMat); else { g = new THREE.Mesh(new THREE.BoxGeometry(2.2, .5, 1.6), wreckMat); } g.position.set(w.x, gy(w.x, w.z) + .03, w.z); g.rotation.y = (w.id * 2.3) % TAU; world.add(g); wreckViews.set(w.id, { w, g }); }
+      for (const [id, wv] of wreckViews) { if (wv.w.amt <= 0 || wv.w.until <= G.t) { world.remove(wv.g); wreckViews.delete(id); } else wv.g.visible = R.spectate || G.seenAt(myTeam, wv.w.x, wv.w.z); }
+    }
     for (const pv of pileViews) { const k = pv.p.amt / pv.p.max, P = pv.g.userData.parts; pv.g.visible = k > 0 && (R.spectate || G.seenAt(myTeam, pv.p.x, pv.p.z)); P.s3.visible = k > .75; P.s2.visible = k > .5; P.s1.visible = k > .25; }
     /* rally flag */
     rallyM.visible = false; if (R.sel.size === 1) { const e = G.byId.get([...R.sel][0]); if (e && e.kind === 'bld' && e.p === me && e.rally) { rallyM.visible = true; rallyM.position.set(e.rally.x, gy(e.rally.x, e.rally.z), e.rally.z); rallyM.children[1].rotation.y = Math.sin(t * 3) * .3; } }

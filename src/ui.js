@@ -1,16 +1,16 @@
-import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf } from './data.js';
+import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf, CHOICE, KIT, hasReq, reqText } from './data.js';
 import { MAPS, mapById, buildMap } from './maps.js';
 import { $, fmtTime, clamp } from './util.js';
 import { sfx, initAudio, setVolume, setListener } from './audio.js';
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const HOT = ['Q', 'W', 'E', 'R', 'T', 'Y', 'Z', 'X', 'C', 'V', 'B', 'N'];
-const WT = { bullet: 'Small arms', autocannon: 'Autocannon', cannon: 'Tank gun', missile: 'Guided missile', sam: 'Anti-air missile', arty: 'Artillery', rocket: 'Rockets', bomb: 'Bombs', kamikaze: 'Warhead' };
+const WT = { laser: 'Laser', thermo: 'Thermobaric', emp: 'EMP', charge: 'Demolition', bullet: 'Small arms', autocannon: 'Autocannon', cannon: 'Tank gun', missile: 'Guided missile', sam: 'Anti-air missile', arty: 'Artillery', rocket: 'Rockets', bomb: 'Bombs', kamikaze: 'Warhead' };
 const picId = d => (d.kind === 'bld' ? (d.role === 'derrick' ? 'b_derrick' : 'b_' + d.role) : d.kind === 'unit' ? d.id : 'p_' + d.id);
 
 export function createUI(R, app) {
   const ov = $('#ov'), octx = ov.getContext('2d'), cv = R.renderer.domElement, mini = $('#mini'), mctx = mini.getContext('2d');
-  let G = null, me = 0, pl = null, spectate = false, mode = null, drag = null, panelSig = '', btns = [], lastClick = { t: 0, id: 0 }, miniBase = null, fogCv = null, miniT = 0, shown = 0, ended = false, alertAt = null, pings = [];
+  let G = null, me = 0, pl = null, spectate = false, mode = null, drag = null, panelSig = '', btns = [], lastClick = { t: 0, id: 0 }, miniBase = null, fogCv = null, miniT = 0, shown = 0, ended = false, alertAt = null, pings = []; let rankShown = -1;
   const mouse = { x: 0, y: 0, in: false }, keys = {}, groups = {}, pics = {};
   const ART = window.__ART;
 
@@ -31,7 +31,7 @@ export function createUI(R, app) {
   function msg(text, cls = '', key) { const now = performance.now(); if (key) { if (now - (msgT[key] || 0) < 4000) return; msgT[key] = now; } const m = $('#msgs'), d = el('div', cls, text); m.appendChild(d); while (m.children.length > 6) m.firstChild.remove(); setTimeout(() => d.remove(), 7000); }
 
   /* ---------- skirmish setup ---------- */
-  const S = { map: 'starfall', slots: [], credits: 8000, fog: 1 }, prevCache = {}, net = app.net; let online = false;
+  const S = { map: 'starfall', slots: [], credits: 5000, fog: 1 }, prevCache = {}, net = app.net; let online = false;
   function defaultSlots() {
     const d = mapById(S.map), ps = online ? [...net.peers] : [];
     S.slots = Array.from({ length: d.players }, (_, i) => { const p = i && ps[i - 1]; return { type: !i ? 'you' : p ? 'net:' + p[0] : 'medium', f: p ? p[1].f : 'random', gen: p ? p[1].gen : 'random', team: d.teams ? d.teams[i] : 0, color: i }; });
@@ -133,7 +133,7 @@ export function createUI(R, app) {
   function netStart(c) {
     if (!c || !mapById(c.map) || !Array.isArray(c.players) || c.players.length < 2 || c.players.length > 8) return;
     const players = c.players.map((p, i) => { const f = F[p.f] ? p.f : 'coalition', gs = gensOf(f); return { f, gen: gs.includes(p.gen) ? p.gen : gs[0], team: +p.team || 100 + i, color: (+p.color || 0) % COLORS.length, ai: p.ai == null ? null : DIFF[p.ai] ? p.ai : 'medium', start: +p.start || 0, name: clean(p.name, 24) }; });
-    const cfg = { map: c.map, players, credits: clamp(+c.credits || 8000, 1000, 50000), fog: !!c.fog, seed: +c.seed | 0 || 1, local: clamp(+c.local | 0, 0, players.length - 1), spectate: !!c.spectate };
+    const cfg = { map: c.map, players, credits: clamp(+c.credits || 5000, 1000, 50000), fog: !!c.fog, seed: +c.seed | 0 || 1, local: clamp(+c.local | 0, 0, players.length - 1), spectate: !!c.spectate };
     initAudio(); $('#load').style.display = 'flex'; show(''); setTimeout(() => { app.start(cfg, null, true); $('#load').style.display = 'none'; }, 30);
   }
   function netWait(names) { const e = $('#netw'); e.style.display = names ? 'block' : 'none'; if (names) e.textContent = 'Waiting for ' + (names.join(', ') || 'players') + '…'; }
@@ -145,7 +145,7 @@ export function createUI(R, app) {
 
   /* ---------- game binding ---------- */
   function bind(g, local, spec) {
-    G = g; me = local; pl = G.players[me]; spectate = spec; mode = null; drag = null; panelSig = ''; ended = false; alertAt = null; pings = []; shown = pl.credits;
+    G = g; me = local; pl = G.players[me]; spectate = spec; mode = null; drag = null; panelSig = ''; rankShown = -1; ended = false; alertAt = null; pings = []; shown = pl.credits;
     for (const k in groups) delete groups[k]; for (const k in pics) delete pics[k];
     document.documentElement.style.setProperty('--acc', F[pl.f].ui);
     $('#hud').style.display = 'block'; show(''); $('#msgs').innerHTML = ''; netWait(null);
@@ -154,7 +154,7 @@ export function createUI(R, app) {
     const N = G.N, im = new ImageData(G.M.miniColors(), N, N); miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = N; miniBase.getContext('2d').putImageData(im, 0, 0);
     fogCv = document.createElement('canvas'); fogCv.width = fogCv.height = G.FN;
     const pw = $('#pows'); pw.innerHTML = '';
-    pl.pw.forEach((s, i) => { const P = POW[s.id], b = el('div', 'pw', `<div class="pn">${P.name}</div><div class="pc"></div>`); bg(b, { kind: 'pow', id: s.id }); b.onclick = () => armPower(s.id); b.onmouseenter = () => tip({ title: P.name, cls: 'General\'s power · F' + (i + 1), desc: P.desc + ` Recharge ${Math.round(s.max)}s.` }); b.onmouseleave = () => tip(null); pw.appendChild(b); s.el = b; });
+    pl.pw.forEach((s, i) => { const P = POW[s.id], b = el('div', 'pw', `<div class="pn">${P.name}</div><div class="pc"></div>`); bg(b, { kind: 'pow', id: s.id }); b.onclick = () => armPower(s.id); b.onmouseenter = () => tip({ title: P.name, cls: 'General\'s power · F' + (i + 1), desc: P.desc + ` Recharge ${Math.round(s.max)}s.`, req: pl.locked(s) ? lockText(s) : '' }); b.onmouseleave = () => tip(null); pw.appendChild(b); s.el = b; });
     if (!spectate) msg(`${GENERALS[pl.gen].name} reporting. Build a base and destroy the enemy.`, 'good');
   }
   function unbind() { G = null; $('#hud').style.display = 'none'; octx.clearRect(0, 0, ov.width, ov.height); show('menu'); }
@@ -163,13 +163,14 @@ export function createUI(R, app) {
   const mine = e => e.p === me && !spectate;
   function select(list, add) { if (!add) R.sel.clear(); for (const e of list) R.sel.add(e.id); panelSig = ''; }
   function setMode(m) { mode = m; R.setGhost(m && m.t === 'place' ? m.def : null); if (!m || m.t !== 'power') R.setReticle(0); const md = $('#mode'); md.style.display = m ? 'block' : 'none'; if (m) md.textContent = m.t === 'place' ? 'Place ' + m.def.name + ' · right click to cancel' : m.t === 'power' ? POW[m.id].name + ' · choose a target' : 'Attack move · choose a destination'; panelSig = ''; }
-  function armPower(id) { if (spectate) return; const s = pl.pw.find(q => q.id === id); if (!s) return; if (s.cd > 0) { sfx('deny'); msg(`${POW[id].name} is not ready.`, 'warn', 'pw'); return; } sfx('click'); setMode({ t: 'power', id }); }
+  const lockText = s => (s.tier > pl.rank ? `Needs command rank ${s.tier}. Earn it by destroying enemy units and capturing derricks.` : `Requires ${F[pl.f].names.tech}`);
+  function armPower(id) { if (spectate) return; const s = pl.pw.find(q => q.id === id); if (!s) return; if (pl.locked(s)) { sfx('deny'); msg(lockText(s), 'warn', 'pw'); return; } if (s.cd > 0) { sfx('deny'); msg(`${POW[id].name} is not ready.`, 'warn', 'pw'); return; } sfx('click'); setMode({ t: 'power', id }); }
   const cmd = c => {
     if (!app.mp()) return G.cmd(me, c);
     if (!pl.alive || G.over) return false;
     if (c.k === 'build') { const d = B[c.bid], [x, z] = G.snapB(d, c.x, c.z); if (pl.credits < costOf(pl, d) || !G.canPlace(d, x, z, G.cfg.fog === false ? null : pl.team)) return false; }
     else if (c.k === 'train') { if (pl.credits < costOf(pl, U[c.u])) return false; }
-    else if (c.k === 'power') { const s = pl.pw.find(q => q.id === c.id); if (!s || s.cd > 0) return false; }
+    else if (c.k === 'power') { const s = pl.pw.find(q => q.id === c.id); if (!s || s.cd > 0 || pl.locked(s)) return false; }
     return app.queue(c);
   };
 
@@ -202,23 +203,28 @@ export function createUI(R, app) {
       if (one.done) (f.trains[one.def.role] || []).forEach((id, i) => {
         const d = U[id];
         addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), unit: d, bld: one, act: ev => { const n = ev && ev.shiftKey ? 5 : 1; let ok = false; for (let j = 0; j < n; j++) ok = cmd({ k: 'train', b: one.id, u: id }) || ok; sfx(ok ? 'click' : 'deny'); }, alt: () => { for (let j = one.q.length - 1; j >= 0; j--) if (one.q[j].id === id) { cmd({ k: 'cancel', b: one.id, i: j }); sfx('click'); break; } },
-          tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: d.req && !pl.has[d.req] ? 'Requires ' + f.names[d.req] : '' }), off: () => d.req && !pl.has[d.req] });
+          tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : '' }), off: () => !hasReq(pl, d.req) });
       });
+      if (one.done) for (const to of one.def.ups || []) { const d = B[pl.f + '_' + to]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), act: () => { const ok = cmd({ k: 'up', b: one.id, to }); sfx(ok ? 'click' : 'deny'); if (ok) { R.sel.clear(); panelSig = ''; } }, tip: () => ({ title: d.name, cls: 'Upgrade · ' + d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d) }) }); }
+      const C = CHOICE[pl.f]; if (one.done && C && one.def.role === C.req) for (const o of C.opts) addBtn(c, { txt: 1, label: o.name.replace(' ', '<br>'), on: () => (pl.ch || (pl.f === 'meridian' ? 'safe' : null)) === o.id, off: () => pl.ch !== o.id && (pl.chT > G.t || (!C.swap && !!pl.ch)), act: () => sfx(cmd({ k: 'choose', id: o.id }) ? 'click' : 'deny'), tip: () => ({ title: o.name, cls: C.title + (C.swap ? ` · switch every ${C.swap}s` : ' · permanent, pick one'), desc: o.desc }) });
+      if (one.done && (one.def.gar || one.def.net)) addBtn(c, { txt: 1, label: 'Unload', act: () => sfx(cmd({ k: 'unload', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Unload', cls: one.def.net ? 'Tunnel network' : 'Garrison', desc: one.def.net ? 'Everything in the tunnel network comes out here. Right-click a tunnel with units selected to send them in.' : 'Send the garrison out. Right-click the pillbox with infantry selected to garrison it.' }) });
       if (one.def.role !== 'derrick') addBtn(c, { txt: 1, label: 'Sell', act: () => { cmd({ k: 'sell', b: one.id }); R.sel.clear(); panelSig = ''; }, tip: () => ({ title: 'Sell', cls: 'Structure', desc: 'Demolish this building and recover half its value.' }) });
     } else if (own.some(e => e.def.role === 'builder')) {
       const ids = own.filter(e => e.def.role === 'builder').map(e => e.id);
-      f.builds.forEach((r, i) => { const d = B[pl.f + '_' + r]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: d.req && !pl.has[d.req] ? 'Requires ' + f.names[d.req] : '' }), off: () => d.req && !pl.has[d.req] }); });
+      f.builds.forEach((r, i) => { const d = B[pl.f + '_' + r]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : d.excl && pl.blds.some(b => b.def.role === d.excl) ? 'Not available with a ' + f.names[d.excl] : '' }), off: () => !hasReq(pl, d.req) || (d.excl && pl.blds.some(b => b.def.role === d.excl)) }); });
     } else {
       const ids = own.filter(e => e.kind === 'unit').map(e => e.id); if (!ids.length) return;
       if (own.some(e => e.def.w)) addBtn(c, { txt: 1, label: 'Attack<br>move<br>(A)', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
       addBtn(c, { txt: 1, label: 'Stop<br>(S)', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
       if (own.some(e => e.def.role === 'hauler')) addBtn(c, { txt: 1, label: 'Gather', act: () => cmd({ k: 'haul', ids }), tip: () => ({ title: 'Gather supplies', cls: 'Hauler', desc: 'Collect from the nearest supply pile.' }) });
+      if (own.some(e => e.def.carry)) addBtn(c, { txt: 1, label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' }) });
+      if (pl.f === 'coalition' && own.some(e => e.def.tags.includes('veh') && !e.def.fly && !e.def.role)) for (const id in KIT) { const K = KIT[id]; addBtn(c, { txt: 1, label: K.name.replace(' ', '<br>') + '<br>$' + K.cost, off: () => !own.some(e => e.alive && !e.kit && e.def.tags.includes('veh') && !e.def.fly && !e.def.role), act: () => sfx(cmd({ k: 'kit', ids, id }) ? 'click' : 'deny'), tip: () => ({ title: K.name, cls: 'Field kit · one per vehicle', desc: K.desc, cost: K.cost }) }); }
       if (own.some(e => e.def.jet)) addBtn(c, { txt: 1, label: 'Return<br>to base', act: () => cmd({ k: 'rtb', ids }), tip: () => ({ title: 'Return to base', cls: 'Aircraft', desc: 'Land and rearm at the airfield.' }) });
     }
   }
   function panelTick() {
     const es = selEnts(), one = es.length === 1 ? es[0] : null;
-    const sig = es.slice(0, 40).map(e => e.id + (e.kind === 'bld' ? (e.done ? 'd' : 'u') : '')).join(',') + '|' + es.length + '|' + Object.keys(pl.has).join() + '|' + (mode ? mode.t : '') + (spectate ? 's' : '');
+    const sig = es.slice(0, 40).map(e => e.id + (e.kind === 'bld' ? (e.done ? 'd' : 'u') : '')).join(',') + '|' + es.length + '|' + Object.keys(pl.has).join() + (pl.ch || '') + '|' + (mode ? mode.t : '') + (spectate ? 's' : '');
     if (sig !== panelSig) { panelSig = sig; rebuildPanel(); }
     for (const { b, o } of btns) {
       if (o.off) b.classList.toggle('off', !!o.off()); if (o.cost != null) b.classList.toggle('poor', pl.credits < o.cost); if (o.on) b.classList.toggle('on', !!o.on());
@@ -229,7 +235,7 @@ export function createUI(R, app) {
       const st = [`<span><b>HP</b>${Math.ceil(one.hp)} / ${one.maxHp}</span>`], d = one.def;
       if (d.w) st.push(`<span><b>${WT[d.w.type]}</b>${d.w.dmg}${d.w.burst ? ' ×' + d.w.burst : ''}</span><span><b>Range</b>${d.w.range}</span>`);
       if (one.maxAmmo) st.push(`<span><b>Missiles</b>${one.ammo} / ${one.maxAmmo}</span>`); if (one.kills) st.push(`<span><b>Kills</b>${one.kills}</span>`);
-      if (d.cap) st.push(`<span><b>Cargo</b>$${one.carry} / ${d.cap}</span>`); if (one.kind === 'bld' && !one.done) st.push(`<span><b>Construction</b>${Math.floor(one.bp * 100)}%</span>`);
+      if (d.cap) st.push(`<span><b>Cargo</b>$${one.carry} / ${d.cap}</span>`); if ((d.carry || d.gar || d.net) && one.p === me) st.push(`<span><b>${d.net ? 'In tunnels' : 'On board'}</b>${G.usedIn(one)} / ${G.capOf(one)}</span>`); if (one.kit) st.push(`<span><b>Kit</b>${KIT[one.kit].name}</span>`); if (one.up) st.push(`<span><b>Scrap upgrades</b>${one.up}</span>`); if (one.off > G.t) st.push(`<span><b>Disabled</b>${Math.ceil(one.off - G.t)}s</span>`); if (one.kind === 'bld' && !one.done) st.push(`<span><b>Construction</b>${Math.floor(one.bp * 100)}%</span>`);
       if (d.role === 'derrick') st.push(`<span><b>Owner</b>${one.p < 0 ? 'none' : G.players[one.p].name}</span>`);
       $('#istat').innerHTML = st.join('');
       const q = $('#queue');
@@ -245,6 +251,7 @@ export function createUI(R, app) {
     if (!units.length) { for (const b of es) if (b.kind === 'bld') { cmd({ k: 'rally', b: b.id, x, z }); R.ping(x, z, 0xffd040); } return; }
     if (T && isEnemy(T) && T.def.role !== 'derrick') { cmd({ k: 'attack', ids, tgt: T.id }); R.ping(T.x, T.z, 0xff5544); sfx('click'); return; }
     if (T && T.def.role === 'derrick' && T.team !== pl.team) { const cap = units.filter(e => e.def.capt).map(e => e.id); if (cap.length) { cmd({ k: 'capture', ids: cap, tgt: T.id }); R.ping(T.x, T.z, 0xffffff); sfx('click'); return; } }
+    if (T && T.p === me && (T.def.net || T.def.gar || T.def.carry) && (T.kind === 'unit' || T.done) && !ids.includes(T.id)) { if (cmd({ k: 'enter', ids, tgt: T.id })) { R.ping(T.x, T.z, 0x6fc3ff); sfx('click'); return; } }
     if (T && T.p === me && T.kind === 'bld') {
       const bl = units.filter(e => e.def.role === 'builder').map(e => e.id), jets = units.filter(e => e.def.jet).map(e => e.id), hl = units.filter(e => e.def.role === 'hauler').map(e => e.id);
       if (bl.length && (!T.done || T.hp < T.maxHp)) { cmd({ k: 'work', ids: bl, tgt: T.id }); R.ping(T.x, T.z, 0x6fc3ff); sfx('click'); return; }
@@ -330,7 +337,7 @@ export function createUI(R, app) {
     }
     for (const p of G.piles) if (p.amt > 0 && (spectate || G.seenAt(pl.team, p.x, p.z))) { c.fillStyle = '#ffd040'; c.fillRect(P(p.x) - 2.5, P(p.z) - 2.5, 5, 5); }
     for (const e of G.ents) {
-      if (!spectate && e.team !== pl.team && !(e.kind === 'bld' ? G.seenAt(pl.team, e.x, e.z) : G.sees(pl.team, e))) continue;
+      if (e.in || (!spectate && e.team !== pl.team && !(e.kind === 'bld' && !e.def.stealth ? G.seenAt(pl.team, e.x, e.z) : G.sees(pl.team, e)))) continue;
       const col = e.p < 0 ? '#e8e8e8' : '#' + COLORS[G.players[e.p].color].hex.toString(16).padStart(6, '0'), s = e.kind === 'bld' ? Math.max(5, e.def.size * 2 * k) : e.def.armor === 'inf' ? 3 : 4.5;
       c.fillStyle = '#000'; c.fillRect(P(e.x) - s / 2 - 1, P(e.z) - s / 2 - 1, s + 2, s + 2); c.fillStyle = col; c.fillRect(P(e.x) - s / 2, P(e.z) - s / 2, s, s);
     }
@@ -352,6 +359,8 @@ export function createUI(R, app) {
         case 'funds': if (mineEv) msg('Insufficient funds.', 'warn', 'funds'); break;
         case 'noslot': if (mineEv) msg('That airfield is full. Each one holds four jets.', 'warn', 'slot'); break;
         case 'captured': if (mineEv) msg('Oil derrick captured.', 'good'); break;
+        case 'rank': if (mineEv) { msg(`Command rank ${ev.rank} reached. ${POW[pl.pw[ev.rank].id].name} ${ev.rank === 2 && !pl.has.tech ? 'needs a ' + F[pl.f].names.tech : 'unlocked'}.`, 'good'); sfx('rank'); } break;
+        case 'choice': if (mineEv) msg(ev.name + ' in effect.', 'good'); break;
         case 'power': if (!mineEv && ev.team !== pl.team && POW[ev.id].dmg && (spectate || G.seenAt(pl.team, ev.x, ev.z))) { msg(`Warning: enemy ${POW[ev.id].name} inbound!`, 'warn'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ffd040' }); } break;
         case 'defeat': msg(ev.p === me && !spectate ? 'Your base has been destroyed.' : G.players[ev.p].name + ' has been defeated.', ev.p === me ? 'warn' : 'good'); if (ev.p === me && !spectate && !G.over) endScreen(false, true); break;
         case 'over': endScreen(ev.team === pl.team, false); break;
@@ -389,7 +398,8 @@ export function createUI(R, app) {
     $('#cash').textContent = '$' + Math.round(shown).toLocaleString('en-US'); $('#clock').textContent = fmtTime(G.t);
     const up = F[pl.f].usesPower; $('#pwr').style.visibility = up ? 'visible' : 'hidden';
     if (up) { const mx = Math.max(pl.power, pl.use, 1) * 1.15, bar = $('#pwrbar'); bar.children[0].style.width = pl.power / mx * 100 + '%'; bar.children[0].style.background = pl.lowPower ? '#f05545' : '#4ade80'; bar.children[1].style.left = pl.use / mx * 100 + '%'; $('#pwrt').textContent = pl.use + ' / ' + pl.power; }
-    for (const s of pl.pw) if (s.el) { s.el.classList.toggle('rdy', s.cd <= 0); s.el.classList.toggle('on', !!(mode && mode.id === s.id)); s.el.children[1].textContent = s.cd > 0 ? fmtTime(s.cd) : ''; }
+    for (const s of pl.pw) if (s.el) { const lk = pl.locked(s); s.el.classList.toggle('rdy', s.cd <= 0 && !lk); s.el.classList.toggle('on', !!(mode && mode.id === s.id)); s.el.children[1].textContent = lk ? (s.tier > pl.rank ? 'Rank ' + s.tier : 'Tech') : s.cd > 0 ? fmtTime(s.cd) : ''; }
+    if (rankShown !== pl.rank) { rankShown = pl.rank; const w = $('#who'); if (w && !spectate) w.innerHTML = `${F[pl.f].name}<small>${GENERALS[pl.gen].name} · ${GENERALS[pl.gen].title} · Rank ${pl.rank}</small>`; }
     panelTick();
     if ((miniT += dt) > .12) { miniT = 0; drawMini(); }
   }

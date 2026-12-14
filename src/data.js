@@ -11,6 +11,10 @@ export const DMG = {
   rocket: { inf: 1, light: .9, heavy: .7, air: 0, bld: 1.2 },
   bomb: { inf: 1, light: 1, heavy: 1, air: 0, bld: 1.6 },
   kamikaze: { inf: 1, light: 1, heavy: 1, air: 1, bld: 1 },
+  laser: { inf: .5, light: .45, heavy: .12, air: 1.5, bld: .05 },
+  thermo: { inf: 1.5, light: 1, heavy: .55, air: 0, bld: 1.5 },
+  emp: { inf: 0, light: 1, heavy: 1, air: 0, bld: 1 },
+  charge: { inf: 0, light: 0, heavy: 0, air: 0, bld: 1 },
 };
 
 export const COLORS = [
@@ -24,35 +28,47 @@ export const F = {
   coalition: {
     key: 'coalition', name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
     paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
-    blurb: 'Precision and air power. Expensive, durable hardware backed by Raptors, Apaches and Reaper drones.',
-    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Sentry Gun', aa: 'Patriot Battery' },
+    blurb: 'Networked precision. Scouts mark targets for artillery and aircraft, the airfield comes early, and every vehicle can take a field kit.',
+    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase' },
     builder: 'c_dozer', hauler: 'c_chinook',
-    trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin'], factory: ['c_humvee', 'c_avenger', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars'], airfield: ['c_apache', 'c_raptor', 'c_reaper'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa'],
-    armyW: { c_ranger: 2, c_javelin: 2, c_humvee: 1.5, c_avenger: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_apache: 2, c_raptor: 1.5, c_reaper: 1 },
-    bo: ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'airfield', 'aa', 'tech', 'power', 'depot', 'turret', 'aa', 'factory'],
+    trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_gunship'] },
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay'],
+    armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8 },
+    bos: [
+      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'depot', 'turret', 'relay', 'aa', 'factory'],
+      ['power', 'depot', 'airfield', 'barracks', 'power', 'tech', 'dropzone', 'factory', 'aa', 'turret', 'power', 'depot', 'relay', 'turret', 'aa'],
+      ['power', 'depot', 'factory', 'barracks', 'power', 'tech', 'dropzone', 'turret', 'aa', 'airfield', 'power', 'depot', 'turret', 'relay', 'factory'],
+    ],
   },
   meridian: {
     key: 'meridian', name: 'Iron Meridian', short: 'Meridian', ui: '#d9544a', usesPower: true,
     paint: [0x5c6a44, 0x3f4a30, 0x2a3122], dark: 0x23281d, accent: 0xb9382c,
-    blurb: 'Massed armor and artillery. Cheap tanks in numbers, the Armata heavy and Hind gunships.',
-    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'S-400 Site' },
+    blurb: 'Industrial mass. Formations fight harder together, the grid can be overcharged, and the economy snowballs if left alone.',
+    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox' },
     builder: 'm_dozer', hauler: 'm_truck',
-    trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet'], factory: ['m_btr', 'm_tunguska', 'm_t90', 'm_msta', 'm_armata', 'm_smerch'], airfield: ['m_hind', 'm_flanker'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa'],
-    armyW: { m_conscript: 3, m_kornet: 2, m_btr: 2, m_tunguska: 1, m_t90: 6, m_msta: 1.5, m_armata: 3, m_smerch: 1, m_hind: 2, m_flanker: 1 },
-    bo: ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'aa', 'tech', 'power', 'airfield', 'depot', 'factory', 'turret', 'aa'],
+    trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_tos', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20'] },
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber'],
+    armyW: { m_conscript: 3, m_kornet: 2, m_hacker: .4, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_tos: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8 },
+    bos: [
+      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'depot', 'factory', 'turret', 'aa'],
+      ['power', 'depot', 'factory', 'barracks', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'factory', 'power', 'depot', 'airfield', 'turret'],
+      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'depot', 'airfield', 'aa'],
+    ],
   },
   ashfall: {
     key: 'ashfall', name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
     paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
-    blurb: 'Fast, cheap and improvised. No power grid, no airfield. Technicals, rocket trucks and drone swarms.',
-    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest' },
+    blurb: 'Hidden and everywhere. Tunnels link the map, wrecks become upgrades, and cheap tools trade against expensive hardware.',
+    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge' },
     builder: 'a_worker', hauler: 'a_pickup',
-    trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg'], factory: ['a_technical', 'a_flak', 'a_t55', 'a_grad', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
-    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa'],
-    armyW: { a_militia: 4, a_rpg: 3, a_technical: 3, a_flak: 1.5, a_t55: 4, a_grad: 2, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
-    bo: ['depot', 'barracks', 'factory', 'turret', 'tech', 'aa', 'depot', 'turret', 'factory', 'aa', 'turret', 'barracks'],
+    trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
+    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied'],
+    armyW: { a_militia: 4, a_rpg: 3, a_mortar: 1.5, a_saboteur: .5, a_quad: .5, a_technical: 3, a_flak: 1.5, a_breacher: 1, a_t55: 4, a_grad: 2, a_van: .5, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
+    bos: [
+      ['depot', 'barracks', 'factory', 'turret', 'tech', 'aa', 'depot', 'market', 'turret', 'factory', 'aa', 'turret', 'barracks'],
+      ['depot', 'barracks', 'tech', 'turret', 'factory', 'aa', 'market', 'depot', 'turret', 'factory', 'aa'],
+      ['depot', 'factory', 'barracks', 'turret', 'factory', 'tech', 'aa', 'depot', 'market', 'turret', 'aa'],
+    ],
   },
 };
 
@@ -62,8 +78,8 @@ export const GENERALS = {
   c_armor: { f: 'coalition', name: 'Gen. Eli Brandt', title: 'Armored Cavalry', desc: 'Tanks and IFVs gain 20% armor and build 15% faster.', mods: { hp: { tank: 1.2, ifv: 1.2 }, time: { tank: .85, ifv: .85 } }, powers: ['recon', 'strike', 'airdrop'] },
   c_ops: { f: 'coalition', name: 'Gen. Noor Halden', title: 'Special Operations', desc: 'Infantry is trained as veterans. Drones cost 25% less and see farther.', mods: { cost: { drone: .75 }, sight: { drone: 1.25 }, vet: { inf: 1 } }, powers: ['recon', 'dronestrike', 'airdrop'] },
   m_tank: { f: 'meridian', name: 'Marshal Oleg Drax', title: 'Tank Army', desc: 'Tanks cost 15% less and hit 10% harder.', mods: { cost: { tank: .85 }, dmg: { tank: 1.1 } }, powers: ['repair', 'barrage', 'reserve'] },
-  m_arty: { f: 'meridian', name: 'Gen. Irina Sokolova', title: 'Artillery Corps', desc: 'Artillery fires 20% farther and barrages recharge faster.', mods: { range: { arty: 1.2 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
-  m_air: { f: 'meridian', name: 'Col. Gen. Timur Vashenko', title: 'Air Assault', desc: 'Hinds cost 20% less and all aircraft gain 20% armor.', mods: { cost: { heli: .8 }, hp: { air: 1.2 } }, powers: ['repair', 'gunships', 'reserve'] },
+  m_arty: { f: 'meridian', name: 'Gen. Lin Qiaoyu', title: 'Rocket Force', desc: 'Artillery fires 20% farther and barrages recharge faster.', mods: { range: { arty: 1.2 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
+  m_air: { f: 'meridian', name: 'Air Marshal Arjun Rathore', title: 'Air Assault', desc: 'Hinds cost 20% less and all aircraft gain 20% armor.', mods: { cost: { heli: .8 }, hp: { air: 1.2 } }, powers: ['repair', 'gunships', 'reserve'] },
   a_swarm: { f: 'ashfall', name: 'Kessa "Nomad" Rahl', title: 'Swarm Tactics', desc: 'Infantry and drones cost 20% less and train 25% faster.', mods: { cost: { inf: .8, drone: .8 }, time: { inf: .75, drone: .75 } }, powers: ['ambush', 'blackout', 'swarm'] },
   a_demo: { f: 'ashfall', name: 'Idris "The Engineer" Kahn', title: 'Demolitions', desc: 'Rockets and missiles deal 20% more damage. Buildings cost 15% less.', mods: { dmg: { arty: 1.2, at: 1.2 }, cost: { bld: .85 } }, powers: ['ambush', 'blackout', 'scudstrike'] },
   a_ghost: { f: 'ashfall', name: 'Zara "Ghost" Mirza', title: 'Raiders', desc: 'Vehicles move 15% faster and everything sees 15% farther.', mods: { speed: { veh: 1.15 }, sight: { all: 1.15 } }, powers: ['ambush', 'convoy', 'swarm'] },
@@ -76,73 +92,114 @@ const u = (id, f, name, cls, desc, o) => (U[id] = { id, f, name, cls, desc, kind
 /* ---- Atlantic Coalition ---- */
 u('c_dozer', 'coalition', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 320, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
 u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 800, time: 10, role: 'hauler', cap: 65, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
-u('c_ranger', 'coalition', 'Ranger', 'Rifle infantry', 'Well-trained riflemen. Can capture oil derricks.', { hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
+u('c_ranger', 'coalition', 'Ranger', 'Rifle infantry', 'Well-trained riflemen. Can capture oil derricks.', { paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { aa: true, proj: 'missile' }) });
-u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery.', { hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee', gun: 'mg' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
+u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery.', { paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee', gun: 'mg' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
 u('c_avenger', 'coalition', 'Avenger', 'Mobile air defense', 'Humvee with twin Stinger pods. Cannot engage ground targets.', { hp: 300, speed: 13, cost: 700, time: 10, mk: 'car', mo: { type: 'humvee', gun: 'sam' }, tags: ['veh', 'aa'], w: W('sam', 60, 30, 1.3, { aa: true, ag: false, proj: 'missile' }) });
 u('c_bradley', 'coalition', 'Bradley', 'Infantry fighting vehicle', '25mm chain gun shreds infantry and light vehicles.', { hp: 520, speed: 11, cost: 750, time: 11, r: 1.6, mk: 'ifv', mo: { type: 'bradley' }, tags: ['veh', 'ifv'], w: W('autocannon', 22, 20, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
 u('c_abrams', 'coalition', 'Abrams', 'Main battle tank', 'The toughest line tank on the field.', { hp: 950, speed: 9, cost: 1100, time: 14, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'abrams' }, tags: ['veh', 'tank'], w: W('cannon', 105, 22, 2, { proj: 'shell' }) });
-u('c_paladin', 'coalition', 'Paladin', 'Self-propelled howitzer', '155mm gun. Outranges base defenses, helpless up close.', { hp: 380, speed: 7.5, cost: 1200, time: 15, r: 1.8, mk: 'spg', mo: { type: 'paladin' }, tags: ['veh', 'arty'], w: W('arty', 150, 50, 5.5, { splash: 5, minRange: 12, proj: 'arc' }) });
-u('c_himars', 'coalition', 'HIMARS', 'Rocket artillery', 'Six guided rockets in a salvo, then a long reload.', { hp: 300, speed: 11, cost: 1600, time: 18, r: 1.8, req: 'tech', mk: 'truck', mo: { type: 'himars' }, tags: ['veh', 'arty'], w: W('rocket', 95, 58, 9, { splash: 5, minRange: 14, burst: 6, burstGap: .28, proj: 'rocket' }) });
-u('c_apache', 'coalition', 'Apache', 'Attack helicopter', 'Hellfire missiles and a 30mm chain gun. Hunts tanks.', { hp: 420, speed: 15, cost: 1400, time: 16, fly: true, alt: 10, armor: 'air', r: 2.2, mk: 'heli', mo: { type: 'apache' }, tags: ['air', 'heli'], w: W('missile', 80, 22, 1.8, { proj: 'missile' }), w2: W('autocannon', 14, 18, .25, { aa: true, proj: 'tracer' }) });
-u('c_raptor', 'coalition', 'Raptor', 'Stealth fighter', 'Rules the sky and strikes ground targets. Rearms at an airfield.', { hp: 380, speed: 38, cost: 1600, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 4, armor: 'air', r: 2.4, turn: 1.5, sight: 40, mk: 'jet', mo: { type: 'raptor' }, tags: ['air', 'jet'], w: W('missile', 150, 30, .45, { aa: true, proj: 'missile', splash: 3 }) });
-u('c_reaper', 'coalition', 'Reaper', 'Hunter-killer drone', 'Loiters overhead and fires Hellfires. Sees a long way.', { hp: 220, speed: 16, cost: 1100, time: 14, fly: true, fw: true, alt: 14, armor: 'air', r: 1.8, turn: 1.6, sight: 44, req: 'tech', mk: 'drone', mo: { type: 'reaper' }, tags: ['air', 'drone'], w: W('missile', 90, 24, 3.2, { proj: 'missile' }) });
+u('c_paladin', 'coalition', 'Paladin', 'Self-propelled howitzer', '155mm gun. Outranges base defenses, helpless up close.', { req: 'tech', link: 1, hp: 380, speed: 7.5, cost: 1200, time: 15, r: 1.8, mk: 'spg', mo: { type: 'paladin' }, tags: ['veh', 'arty'], w: W('arty', 150, 50, 5.5, { splash: 5, minRange: 12, proj: 'arc' }) });
+u('c_himars', 'coalition', 'HIMARS', 'Rocket artillery', 'Six guided rockets in a salvo, then a long reload.', { link: 1, hp: 300, speed: 11, cost: 1600, time: 18, r: 1.8, req: 'tech', mk: 'truck', mo: { type: 'himars' }, tags: ['veh', 'arty'], w: W('rocket', 95, 58, 9, { splash: 5, minRange: 14, burst: 6, burstGap: .28, proj: 'rocket' }) });
+u('c_apache', 'coalition', 'Apache', 'Attack helicopter', 'Hellfire missiles and a 30mm chain gun. Hunts tanks.', { link: 1, hp: 420, speed: 15, cost: 1400, time: 16, fly: true, alt: 10, armor: 'air', r: 2.2, mk: 'heli', mo: { type: 'apache' }, tags: ['air', 'heli'], w: W('missile', 80, 22, 1.8, { proj: 'missile' }), w2: W('autocannon', 14, 18, .25, { aa: true, proj: 'tracer' }) });
+u('c_raptor', 'coalition', 'Raptor', 'Stealth fighter', 'Rules the sky and strikes ground targets. Rearms at an airfield.', { req: 'tech', link: 1, hp: 380, speed: 38, cost: 1600, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 4, armor: 'air', r: 2.4, turn: 1.5, sight: 40, mk: 'jet', mo: { type: 'raptor' }, tags: ['air', 'jet'], w: W('missile', 150, 30, .45, { aa: true, proj: 'missile', splash: 3 }) });
+u('c_reaper', 'coalition', 'Reaper', 'Hunter-killer drone', 'Loiters overhead and fires Hellfires. Sees a long way.', { paint: 1, det: 36, link: 1, hp: 220, speed: 16, cost: 1100, time: 14, fly: true, fw: true, alt: 14, armor: 'air', r: 1.8, turn: 1.6, sight: 44, req: 'tech', mk: 'drone', mo: { type: 'reaper' }, tags: ['air', 'drone'], w: W('missile', 90, 24, 3.2, { proj: 'missile' }) });
+u('c_engineer', 'coalition', 'Combat Engineer', 'Support infantry', 'Captures derricks, repairs nearby vehicles and finds hidden charges.', { hp: 140, speed: 5.5, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, capt: true, det: 16, paint: 1, heal: { r: 7, rate: .02, tag: 'veh' }, mk: 'inf', mo: { kit: 'engineer' }, tags: ['inf'], w: W('bullet', 9, 15, .36, { proj: 'tracer' }) });
+u('c_guardian', 'coalition', 'Guardian', 'Laser air defense', 'Stryker with a 50 kW laser. Burns down drones and shoots rockets out of the air.', { hp: 480, speed: 12, cost: 900, time: 12, r: 1.7, pd: { range: 22, reload: 1.1 }, mk: 'ifv', mo: { type: 'guardian' }, tags: ['veh', 'aa'], w: W('laser', 26, 24, .35, { aa: true, proj: 'beam' }) });
+u('c_jammer', 'coalition', 'TLS Jammer', 'Electronic warfare', 'Stryker that jams everything nearby: slower enemy reloads, blinded sensors, drones fall out of the sky.', { hp: 440, speed: 12, cost: 1000, time: 14, r: 1.7, req: 'tech', jam: 22, det: 24, sup: 1, mk: 'ifv', mo: { type: 'tls' }, tags: ['veh'] });
+u('c_valor', 'coalition', 'Valor', 'Tiltrotor transport', 'Carries six infantry or a Humvee and two teams over any terrain.', { hp: 380, speed: 22, cost: 1000, time: 13, fly: true, alt: 10, armor: 'air', r: 2.5, carry: 6, paint: 1, mk: 'heli', mo: { type: 'valor' }, tags: ['air', 'heli'] });
+u('c_gunship', 'coalition', 'Ghostrider', 'Heavy gunship', 'Orbits a target with a 105 mm gun and a 30 mm cannon. Slow, and easy meat for air defense.', { hp: 950, speed: 12, cost: 2200, time: 24, fly: true, fw: true, alt: 15, armor: 'air', r: 3.4, turn: 1.1, sight: 40, req: 'tech', link: 1, mk: 'plane', mo: { type: 'ac130' }, tags: ['air'], w: W('arty', 120, 26, 2.4, { splash: 4, proj: 'shell' }), w2: W('autocannon', 20, 24, .22, { proj: 'tracer', heavy: 1 }) });
+u('c_cargo', 'coalition', 'Globemaster', 'Supply flight', 'Drops a pallet of cash on a Supply Drop Zone. Shoot it down and the money is lost.', { hp: 700, speed: 20, cost: 1200, time: 1, fly: true, fw: true, alt: 15, armor: 'air', r: 3.6, turn: 1, sight: 20, auto: 1, mk: 'plane', mo: { type: 'c17' }, tags: ['air'] });
 
 /* ---- Iron Meridian ---- */
 u('m_dozer', 'meridian', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 360, speed: 7, cost: 500, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
 u('m_truck', 'meridian', 'Ural', 'Supply truck', 'Six-wheel hauler. Big loads, slow turnaround.', { hp: 340, speed: 10.5, cost: 500, time: 8, role: 'hauler', cap: 75, r: 1.7, mk: 'truck', mo: { type: 'supply' }, tags: ['veh'] });
 u('m_conscript', 'meridian', 'Conscript', 'Rifle infantry', 'Cheap and plentiful. Can capture oil derricks.', { hp: 100, speed: 5.5, cost: 130, time: 4, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'conscript' }, tags: ['inf'], w: W('bullet', 10, 16, .38, { proj: 'tracer' }) });
-u('m_kornet', 'meridian', 'Kornet Team', 'Anti-tank infantry', 'Laser-guided missiles. Igla launcher for aircraft.', { hp: 110, speed: 5, cost: 270, time: 6, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'conscript', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 62, 22, 2.7, { aa: true, proj: 'missile' }) });
-u('m_btr', 'meridian', 'BTR', 'Armored personnel carrier', 'Eight wheels and a heavy machine gun. Fast flanker.', { hp: 400, speed: 13.5, cost: 500, time: 8, r: 1.6, mk: 'ifv', mo: { type: 'btr' }, tags: ['veh', 'ifv'], w: W('autocannon', 15, 19, .26, { aa: true, proj: 'tracer' }) });
+u('m_kornet', 'meridian', 'HJ-12 Team', 'Anti-tank infantry', 'Fire-and-forget Red Arrow missiles. Also engages aircraft.', { hp: 110, speed: 5, cost: 270, time: 6, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'conscript', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 62, 22, 2.7, { aa: true, proj: 'missile' }) });
+u('m_btr', 'meridian', 'BTR', 'Armored personnel carrier', 'Eight wheels and a heavy machine gun. Fast flanker that spots hidden units.', { det: 18, hp: 400, speed: 13.5, cost: 500, time: 8, r: 1.6, mk: 'ifv', mo: { type: 'btr' }, tags: ['veh', 'ifv'], w: W('autocannon', 15, 19, .26, { aa: true, proj: 'tracer' }) });
 u('m_tunguska', 'meridian', 'Tunguska', 'Air defense vehicle', 'Twin 30mm cannons and missiles. Also chews up infantry.', { hp: 420, speed: 10, cost: 800, time: 11, r: 1.6, mk: 'ifv', mo: { type: 'tunguska' }, tags: ['veh', 'aa'], w: W('autocannon', 20, 26, .2, { aa: true, proj: 'tracer', heavy: 1 }) });
 u('m_t90', 'meridian', 'T-90', 'Main battle tank', 'Solid and affordable. Best fielded in numbers.', { hp: 620, speed: 9.5, cost: 850, time: 11, armor: 'heavy', r: 1.8, mk: 'tank', mo: { type: 't90' }, tags: ['veh', 'tank'], w: W('cannon', 78, 21, 2.2, { proj: 'shell' }) });
 u('m_msta', 'meridian', 'Msta', 'Self-propelled howitzer', '152mm gun with the longest barrel in the army.', { hp: 400, speed: 7, cost: 1100, time: 15, r: 1.8, mk: 'spg', mo: { type: 'msta' }, tags: ['veh', 'arty'], w: W('arty', 170, 48, 6, { splash: 5.5, minRange: 12, proj: 'arc' }) });
 u('m_armata', 'meridian', 'Armata', 'Heavy tank', 'Unmanned turret, enormous gun. Slow and very hard to kill.', { hp: 1500, speed: 6.5, cost: 2000, time: 24, armor: 'heavy', r: 2.2, req: 'tech', mk: 'tank', mo: { type: 'armata' }, tags: ['veh', 'tank'], w: W('cannon', 170, 23, 2.6, { proj: 'shell', splash: 2 }) });
 u('m_smerch', 'meridian', 'Smerch', 'Heavy rocket launcher', 'Twelve 300mm rockets flatten an area.', { hp: 380, speed: 8, cost: 1900, time: 22, r: 2.1, req: 'tech', mk: 'truck', mo: { type: 'smerch' }, tags: ['veh', 'arty'], w: W('rocket', 85, 56, 14, { splash: 6, minRange: 16, burst: 12, burstGap: .22, spread: 9, proj: 'rocket' }) });
 u('m_hind', 'meridian', 'Hind', 'Helicopter gunship', 'Flying tank. Rocket pods and a nose gun.', { hp: 620, speed: 13, cost: 1300, time: 16, fly: true, alt: 10, armor: 'air', r: 2.4, mk: 'heli', mo: { type: 'hind' }, tags: ['air', 'heli'], w: W('rocket', 45, 20, .9, { proj: 'rocket', splash: 3 }), w2: W('autocannon', 12, 17, .22, { aa: true, proj: 'tracer' }) });
-u('m_flanker', 'meridian', 'Flanker', 'Multirole fighter', 'Heavy twin-engine jet. Six bombs or missiles a sortie.', { hp: 460, speed: 34, cost: 1500, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 6, armor: 'air', r: 2.6, turn: 1.3, sight: 38, mk: 'jet', mo: { type: 'flanker' }, tags: ['air', 'jet'], w: W('missile', 110, 28, .4, { aa: true, proj: 'missile', splash: 3.5 }) });
+u('m_flanker', 'meridian', 'J-16', 'Multirole fighter', 'Heavy twin-engine Flanker derivative. Six bombs or missiles a sortie.', { hp: 460, speed: 34, cost: 1500, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 6, armor: 'air', r: 2.6, turn: 1.3, sight: 38, mk: 'jet', mo: { type: 'flanker' }, tags: ['air', 'jet'], w: W('missile', 110, 28, .4, { aa: true, proj: 'missile', splash: 3.5 }) });
+u('m_hacker', 'meridian', 'Cyber Specialist', 'Support infantry', 'Earns steady income while standing still. Shuts down a vehicle or building at range.', { hp: 90, speed: 5, cost: 400, time: 8, armor: 'inf', r: .6, turn: 12, req: 'cyber', income: 14, sup: 1, mk: 'inf', mo: { kit: 'hacker' }, tags: ['inf'], w: W('emp', 0, 22, 26, { stun: 10, proj: 'pulse' }) });
+u('m_command', 'meridian', 'Command Track', 'Command vehicle', 'ZBD-04A with a mast radar. Nearby units fire faster and take less damage. Detects hidden units.', { hp: 560, speed: 10.5, cost: 900, time: 12, r: 1.7, aura: 16, det: 24, mk: 'ifv', mo: { type: 'zbd' }, tags: ['veh', 'ifv'], w: W('autocannon', 16, 19, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
+u('m_brem', 'meridian', 'BREM', 'Recovery vehicle', 'Repairs vehicles around it and hauls wrecks back for scrap value.', { hp: 620, speed: 9, cost: 700, time: 10, armor: 'heavy', r: 1.8, heal: { r: 9, rate: .025, tag: 'veh' }, salv: 1, sup: 1, mk: 'ifv', mo: { type: 'brem' }, tags: ['veh'] });
+u('m_tos', 'meridian', 'TOS-1A', 'Thermobaric launcher', 'Short-range fuel-air rockets. Burns out infantry, bunkers and anything garrisoned.', { hp: 700, speed: 7.5, cost: 1500, time: 18, armor: 'heavy', r: 1.9, req: 'tech', mk: 'spg', mo: { type: 'tos' }, tags: ['veh', 'arty'], w: W('thermo', 60, 27, 11, { splash: 5.5, minRange: 7, burst: 8, burstGap: .2, spread: 5, proj: 'rocket', flush: 1 }) });
+u('m_wingloong', 'meridian', 'Wing Loong', 'Strike drone', 'Cheap armed drone built in numbers. Overwhelms air defense in packs.', { hp: 150, speed: 15, cost: 700, time: 9, fly: true, fw: true, alt: 13, armor: 'air', r: 1.7, turn: 1.6, sight: 36, mk: 'drone', mo: { type: 'wingloong' }, tags: ['air', 'drone'], w: W('missile', 62, 22, 3.6, { proj: 'missile' }) });
+u('m_j20', 'meridian', 'J-20', 'Stealth interceptor', 'Hunts aircraft. Invisible until it fires. Cannot attack ground targets.', { hp: 400, speed: 40, cost: 1700, time: 19, fly: true, fw: true, jet: true, alt: 16, ammo: 6, armor: 'air', r: 2.6, turn: 1.5, sight: 42, req: 'tech', stealth: 1, mk: 'jet', mo: { type: 'j20' }, tags: ['air', 'jet'], w: W('sam', 150, 34, .4, { aa: true, ag: false, proj: 'missile' }) });
 
 /* ---- Ashfall Network ---- */
 u('a_worker', 'ashfall', 'Worker', 'Builder', 'Builds and repairs by hand. Cheap, fragile.', { hp: 90, speed: 6, cost: 200, time: 5, role: 'builder', armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'worker' }, tags: ['inf'] });
 u('a_pickup', 'ashfall', 'Pickup', 'Supply hauler', 'Battered pickup that carries scrap to market.', { hp: 200, speed: 14, cost: 380, time: 6, role: 'hauler', cap: 50, mk: 'car', mo: { type: 'pickup' }, tags: ['veh'] });
 u('a_militia', 'ashfall', 'Militia', 'Rifle infantry', 'The cheapest gun in the game. Can capture oil derricks.', { hp: 85, speed: 6.2, cost: 110, time: 3.5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'militia' }, tags: ['inf'], w: W('bullet', 9, 15, .4, { proj: 'tracer' }) });
 u('a_rpg', 'ashfall', 'RPG Team', 'Anti-tank infantry', 'Unguided rockets. Dangerous in a crowd.', { hp: 95, speed: 5.8, cost: 210, time: 5, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'militia', launcher: 2 }, tags: ['inf', 'at'], w: W('missile', 56, 19, 2.4, { aa: true, proj: 'rocket' }) });
-u('a_technical', 'ashfall', 'Technical', 'Gun truck', 'Pickup with a heavy machine gun bolted to the bed. Very fast.', { hp: 240, speed: 17, cost: 420, time: 7, sight: 32, mk: 'car', mo: { type: 'pickup', gun: 'mg' }, tags: ['veh'], w: W('bullet', 14, 18, .2, { aa: true, proj: 'tracer' }) });
-u('a_flak', 'ashfall', 'Flak Truck', 'Mobile air defense', 'ZU-23 twin autocannon on a flatbed. Hits air and ground.', { hp: 260, speed: 13, cost: 600, time: 9, mk: 'car', mo: { type: 'pickup', gun: 'zu' }, tags: ['veh', 'aa'], w: W('autocannon', 17, 25, .18, { aa: true, proj: 'tracer', heavy: 1 }) });
-u('a_t55', 'ashfall', 'T-55', 'Medium tank', 'Cold War relic, welded back together. Cheap armor.', { hp: 470, speed: 9.5, cost: 650, time: 10, armor: 'heavy', r: 1.7, mk: 'tank', mo: { type: 't55' }, tags: ['veh', 'tank'], w: W('cannon', 60, 20, 2.3, { proj: 'shell' }) });
-u('a_grad', 'ashfall', 'Grad', 'Rocket truck', 'Forty-tube launcher on a truck. Hit and run.', { hp: 240, speed: 12, cost: 900, time: 12, r: 1.8, mk: 'truck', mo: { type: 'grad' }, tags: ['veh', 'arty'], w: W('rocket', 48, 44, 8, { splash: 4.5, minRange: 10, burst: 10, burstGap: .16, spread: 8, proj: 'rocket' }) });
-u('a_scud', 'ashfall', 'Scud Launcher', 'Ballistic missile', 'One huge warhead at extreme range. Needs a Drone Workshop.', { hp: 300, speed: 7.5, cost: 1500, time: 20, r: 2.1, req: 'tech', mk: 'truck', mo: { type: 'scud' }, tags: ['veh', 'arty'], w: W('arty', 520, 72, 16, { splash: 9, minRange: 20, proj: 'scud' }) });
+u('a_technical', 'ashfall', 'Technical', 'Gun truck', 'Pickup with a heavy machine gun bolted to the bed. Very fast.', { salv: 1, hp: 240, speed: 17, cost: 420, time: 7, sight: 32, mk: 'car', mo: { type: 'pickup', gun: 'mg' }, tags: ['veh'], w: W('bullet', 14, 18, .2, { aa: true, proj: 'tracer' }) });
+u('a_flak', 'ashfall', 'Flak Truck', 'Mobile air defense', 'ZU-23 twin autocannon on a flatbed. Hits air and ground.', { salv: 1, hp: 260, speed: 13, cost: 600, time: 9, mk: 'car', mo: { type: 'pickup', gun: 'zu' }, tags: ['veh', 'aa'], w: W('autocannon', 17, 25, .18, { aa: true, proj: 'tracer', heavy: 1 }) });
+u('a_t55', 'ashfall', 'T-55', 'Medium tank', 'Cold War relic, welded back together. Cheap armor.', { salv: 1, hp: 470, speed: 9.5, cost: 650, time: 10, armor: 'heavy', r: 1.7, mk: 'tank', mo: { type: 't55' }, tags: ['veh', 'tank'], w: W('cannon', 60, 20, 2.3, { proj: 'shell' }) });
+u('a_grad', 'ashfall', 'Grad', 'Rocket truck', 'Forty-tube launcher on a truck. Hit and run.', { salv: 1, hp: 240, speed: 12, cost: 900, time: 12, r: 1.8, mk: 'truck', mo: { type: 'grad' }, tags: ['veh', 'arty'], w: W('rocket', 48, 44, 8, { splash: 4.5, minRange: 10, burst: 10, burstGap: .16, spread: 8, proj: 'rocket' }) });
+u('a_scud', 'ashfall', 'Scud Launcher', 'Ballistic missile', 'One huge warhead at extreme range. Needs a Black Market.', { hp: 300, speed: 7.5, cost: 1500, time: 20, r: 2.1, req: 'market', salv: 1, mk: 'truck', mo: { type: 'scud' }, tags: ['veh', 'arty'], w: W('arty', 520, 72, 16, { splash: 9, minRange: 20, proj: 'scud' }) });
 u('a_fpv', 'ashfall', 'FPV Drone', 'Kamikaze drone', 'Flies into one target and explodes. One use.', { hp: 40, speed: 21, cost: 250, time: 6, fly: true, alt: 6, armor: 'air', r: .8, mk: 'drone', mo: { type: 'quad' }, tags: ['air', 'drone'], w: W('kamikaze', 230, 2.4, 1, { splash: 3.5, aa: true }) });
 u('a_shahed', 'ashfall', 'Shahed', 'Loitering munition', 'Long-range flying bomb. Devastating against buildings.', { hp: 70, speed: 17, cost: 500, time: 9, fly: true, fw: true, alt: 11, armor: 'air', r: 1.2, turn: 1.8, mk: 'drone', mo: { type: 'shahed' }, tags: ['air', 'drone'], w: W('kamikaze', 420, 2.6, 1, { splash: 6, bldBonus: 1.8 }) });
+u('a_mortar', 'ashfall', 'Mortar Team', 'Light artillery', 'Lobs shells over walls. The cheapest answer to a static defense.', { hp: 80, speed: 5, cost: 180, time: 5, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'militia', mortar: 1 }, tags: ['inf', 'arty'], w: W('arty', 52, 34, 4.2, { splash: 3.5, minRange: 8, proj: 'arc' }) });
+u('a_saboteur', 'ashfall', 'Saboteur', 'Infiltrator', 'Unseen until detected. Plants a charge that wrecks a building and knocks it offline.', { hp: 90, speed: 6.5, cost: 450, time: 9, armor: 'inf', r: .6, turn: 12, req: 'market', stealth: 1, mk: 'inf', mo: { kit: 'saboteur' }, tags: ['inf'], w: W('charge', 900, 5.5, 22, { stun: 20, proj: 'plant' }) });
+u('a_quad', 'ashfall', 'Quad Bike', 'Scout', 'Very fast, very cheap. Picks up scrap and sees a long way.', { hp: 110, speed: 21, cost: 200, time: 4, r: 1, sight: 36, det: 24, salv: 1, mk: 'car', mo: { type: 'quad' }, tags: ['veh'], w: W('bullet', 8, 15, .3, { proj: 'tracer' }) });
+u('a_breacher', 'ashfall', 'Breacher', 'Remote bomb truck', 'Radio-driven armored truck packed with explosives. One use.', { hp: 320, speed: 13, cost: 550, time: 8, r: 1.7, mk: 'truck', mo: { type: 'breacher' }, tags: ['veh'], w: W('kamikaze', 650, 3, 1, { splash: 6.5, bldBonus: 1.5 }) });
+u('a_van', 'ashfall', 'Jammer Van', 'Concealment', 'Hides friendly units around it from everything except detectors.', { hp: 220, speed: 13, cost: 700, time: 10, r: 1.5, req: 'market', cloak: 12, sup: 1, mk: 'car', mo: { type: 'van' }, tags: ['veh'] });
 
 const BR = {
   hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40 },
   power: { size: 4, hp: 2500, cost: 700, time: 14, power: 6 },
   depot: { size: 5, hp: 4000, cost: 1200, time: 18, power: -1 },
   barracks: { size: 4, hp: 3500, cost: 500, time: 12, power: -1 },
-  factory: { size: 6, hp: 5000, cost: 1600, time: 22, power: -2, req: 'barracks' },
+  factory: { size: 6, hp: 5000, cost: 1600, time: 22, power: -2 },
   airfield: { size: 8, hp: 4500, cost: 1800, time: 26, power: -3, req: 'factory', slots: 4 },
-  tech: { size: 4, hp: 3500, cost: 2000, time: 28, power: -3, req: 'factory' },
-  turret: { size: 2, hp: 3000, cost: 700, time: 10, power: -1, sight: 34, req: 'barracks', w: W('cannon', 90, 30, 1, { proj: 'shell', vsInf: 2.2 }) },
-  aa: { size: 2, hp: 2500, cost: 800, time: 10, power: -2, sight: 38, req: 'barracks', w: W('sam', 85, 36, 1.5, { aa: true, ag: false, proj: 'missile' }) },
+  tech: { size: 4, hp: 3500, cost: 1800, time: 26, power: -3, req: ['factory', 'airfield'] },
+  turret: { size: 2, hp: 3000, cost: 700, time: 10, power: -1, sight: 34, det: 12, req: ['barracks', 'factory'], w: W('cannon', 90, 30, 1, { proj: 'shell', vsInf: 2.2 }) },
+  aa: { size: 2, hp: 2500, cost: 800, time: 10, power: -2, sight: 38, req: ['barracks', 'factory', 'airfield'], w: W('sam', 85, 36, 1.5, { aa: true, ag: false, proj: 'missile' }) },
+  dropzone: { size: 4, hp: 2500, cost: 1500, time: 18, power: -1, req: 'tech' },
+  relay: { size: 3, hp: 2200, cost: 1600, time: 20, power: -3, req: 'tech', sight: 44, det: 30 },
+  fb_cram: { size: 2, hp: 3400, cost: 500, time: 9, power: -2, sight: 36, det: 12, up: 1, pd: { range: 26, reload: .55 }, w: W('autocannon', 18, 28, .12, { aa: true, ag: false, proj: 'tracer', heavy: 1 }) },
+  fb_tow: { size: 2, hp: 3400, cost: 500, time: 9, power: -1, sight: 38, det: 12, up: 1, w: W('missile', 150, 36, 2.4, { proj: 'missile' }) },
+  fb_radar: { size: 2, hp: 3000, cost: 400, time: 9, power: -2, sight: 46, det: 34, up: 1, cbr: 95 },
+  heavy: { size: 6, hp: 5500, cost: 1800, time: 26, power: -4, req: 'factory', excl: 'cyber' },
+  cyber: { size: 4, hp: 3000, cost: 1600, time: 22, power: -3, req: 'tech', excl: 'heavy', income: 32 },
+  pillbox: { size: 2, hp: 3600, cost: 350, time: 8, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },
+  tunnel: { size: 2, hp: 1800, cost: 450, time: 9, power: 0, sight: 22, req: 'barracks', stealth: 1, net: 12 },
+  market: { size: 4, hp: 3200, cost: 1500, time: 20, power: 0, req: 'tech', income: 26 },
+  ied: { size: 1, hp: 60, cost: 120, time: 3, power: 0, sight: 8, stealth: 1, soft: 1, mine: { r: 2.6, dmg: 380, splash: 4.5 } },
 };
 const BINFO = {
   hq: ['Headquarters', 'Trains builders and haulers.'], power: ['Power plant', 'Supplies power. Low power halves production and shuts down defenses.'],
   depot: ['Supply depot', 'Drop-off point for haulers. Comes with one free hauler.'], barracks: ['Infantry', 'Trains infantry.'],
   factory: ['Vehicles', 'Builds ground vehicles.'], airfield: ['Aircraft', 'Builds aircraft. Each airfield rearms four jets.'],
   tech: ['Technology', 'Unlocks advanced units.'], turret: ['Ground defense', 'Engages ground targets automatically.'], aa: ['Air defense', 'Engages aircraft automatically.'],
+  dropzone: ['Late economy', 'A cargo flight delivers $1,200 every 90 seconds. The aircraft can be shot down on the way in.'],
+  relay: ['Network', 'Every enemy your team can see counts as marked for datalink. General powers recharge 20% faster.'],
+  fb_cram: ['Point defense', 'Shoots down rockets, shells and drones. Cannot hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
+  fb_radar: ['Counter-battery radar', 'Reveals enemy artillery the moment it fires and detects hidden units.'],
+  heavy: ['Macro commitment', 'Vehicles and aircraft cost 15% less and the Tank Works builds 20% faster. Cannot be combined with a Cyber Operations Hub.'],
+  cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],
+  pillbox: ['Garrison', 'Holds four infantry teams. They fire from inside with extra range and cannot be hit until the pillbox falls.'],
+  tunnel: ['Transport network', 'Units that enter one tunnel can leave from any other. Hidden from the enemy until detected.'],
+  market: ['Economy and tech', 'Steady income. Unlocks the Scud, Saboteur and Jammer Van, and sells one of three upgrades.'],
+  ied: ['Hidden charge', 'Invisible until detected. Detonates under the first enemy vehicle to pass.'],
 };
 for (const fk in F) for (const r in BR) {
   if (!F[fk].names[r]) continue;
-  if (r !== 'hq' && !F[fk].builds.includes(r)) continue;
+  if (r !== 'hq' && !F[fk].builds.includes(r) && !BR[r].up) continue;
   const a = fk === 'ashfall', d = BR[r];
   B[fk + '_' + r] = {
     ...d, id: fk + '_' + r, role: r, f: fk, name: F[fk].names[r], kind: 'bld', armor: 'bld', tags: ['bld'],
-    cls: BINFO[r][0], desc: fk === 'ashfall' && r === 'tech' ? 'Builds drones and unlocks the Scud Launcher.' : BINFO[r][1],
+    cls: BINFO[r][0], desc: fk === 'ashfall' && r === 'tech' ? 'Builds drones and unlocks the Black Market.' : BINFO[r][1],
     r: d.size * CS / 2, sight: d.sight || 26, hp: Math.round(d.hp * (a ? .8 : 1)), cost: Math.round(d.cost * (a ? .8 : 1) / 50) * 50, power: a ? 0 : d.power,
   };
 }
 B.ashfall_turret.w = W('autocannon', 22, 26, .22, { aa: true, proj: 'tracer', heavy: 1 });
+B.coalition_airfield.req = 'power'; B.coalition_tech.cost = 1600; B.ashfall_tech.req = 'barracks';
+Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW or radar firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
+B.ashfall_turret.camo = B.ashfall_aa.camo = 1; U.a_scud.camo = U.a_mortar.camo = 1;
 B.ashfall_aa.w = W('autocannon', 26, 34, .16, { aa: true, ag: false, proj: 'tracer', heavy: 1 });
 
 /* neutral */
@@ -166,6 +223,27 @@ export const POW = {
   convoy: { name: 'Raider Convoy', desc: 'Five technicals and a flak truck arrive at your headquarters and attack-move to the target.', cd: 220, init: 280, r: 8 },
 };
 for (const k in POW) POW[k].id = k;
+POW.repair.init = 90; POW.ambush.init = 90;
+
+/* One-of-N commitments. swap = seconds before it can be changed again, 0 = permanent. */
+export const CHOICE = {
+  coalition: { req: 'tech', swap: 60, title: 'Doctrine', opts: [
+    { id: 'arms', name: 'Combined Arms', desc: 'Units take 13% less damage and ground units move 10% faster.' },
+    { id: 'prec', name: 'Precision Strike', desc: 'All weapons reach 12% farther. Marked targets take 35% extra instead of 20%.' },
+    { id: 'log', name: 'Expeditionary', desc: 'Units out of combat repair themselves. Chinooks carry 25% more and the Valor lifts two extra teams.' }] },
+  meridian: { req: 'power', swap: 8, title: 'Grid', opts: [
+    { id: 'oc', name: 'Overcharge', desc: 'Production and base defenses run 25% faster. Power Blocks slowly burn down and blackouts last twice as long.' },
+    { id: 'safe', name: 'Normal Load', desc: 'Run the grid within limits.' }] },
+  ashfall: { req: 'market', swap: 0, title: 'Contraband', opts: [
+    { id: 'ap', name: 'AP Rockets', desc: 'RPG teams, T-55s and Technicals deal 25% more damage to heavy armor.' },
+    { id: 'camo', name: 'Camo Netting', desc: 'Gun Nests, Flak Nests, Mortar Teams and Scuds stay hidden until they fire.' },
+    { id: 'emp', name: 'EMP Warheads', desc: 'Grad, Scud and Shahed hits knock out buildings for 6 seconds and vehicles for 3.' }] },
+};
+/* Field kits for Coalition vehicles. One per vehicle. */
+export const KIT = { aps: { name: 'Trophy APS', cost: 250, desc: 'Shoots down one incoming missile or drone every 12 seconds.' }, scout: { name: 'Recon Drone', cost: 200, desc: 'Sees 35% farther, marks targets and detects hidden units.' }, fix: { name: 'Repair Drone', cost: 200, desc: 'Repairs the vehicle whenever it is out of combat.' } };
+export const RANK_XP = [1200, 4000];
+export const hasReq = (pl, req) => !req || (Array.isArray(req) ? req.some(r => pl.has[r]) : !!pl.has[req]);
+export const reqText = (f, req) => 'Requires ' + [].concat(req).map(r => F[f].names[r]).join(' or ');
 
 export const DIFF = {
   easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, haul: 3, pw: false, gap: 120, first: 540 },
@@ -184,5 +262,6 @@ export function mod(p, kind, def, extra) {
   if (extra && m[extra]) v *= m[extra];
   return v;
 }
-export const costOf = (p, def) => Math.round(def.cost * mod(p, 'cost', def) / 10) * 10;
-export const timeOf = (p, def) => def.time * mod(p, 'time', def);
+const heavyK = (p, def, k) => (p && p.has && p.has.heavy && def.kind === 'unit' && (def.tags.includes('veh') || def.tags.includes('air')) ? k : 1);
+export const costOf = (p, def) => Math.round(def.cost * mod(p, 'cost', def) * heavyK(p, def, .85) / 10) * 10;
+export const timeOf = (p, def) => def.time * mod(p, 'time', def) * (def.fly ? 1 : heavyK(p, def, .8));
