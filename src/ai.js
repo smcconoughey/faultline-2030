@@ -11,7 +11,7 @@ export function aiInit(G, pl) {
 }
 
 /* Bases are laid out loose: a lane a tank can drive between any two buildings, and enough room between the important ones that one strike cannot take two. */
-const KEY = ['hq', 'power', 'depot', 'factory', 'airfield', 'tech', 'super', 'intel', 'heavy', 'cyber', 'market', 'wolfbay', 'dropzone', 'relay', 'barracks'], GUN = ['turret', 'aa', 'pillbox', 'fb_cram', 'fb_tow', 'fb_radar'];
+const KEY = ['hq', 'power', 'depot', 'factory', 'airfield', 'tech', 'super', 'intel', 'heavy', 'cyber', 'market', 'wolfbay', 'dropzone', 'relay', 'barracks'], GUN = ['turret', 'aa', 'pillbox', 'fb_cram', 'fb_tow', 'fb_radar', 'bunker', 'tower', 'traps'];
 function findSpot(G, pl, def, cx, cz, r0, r1, margin = 1, loose = 1) {
   const rng = G.rng, key = KEY.includes(def.role), gun = GUN.includes(def.role);
   const gap = b => (margin === 0 ? 1 : (key && KEY.includes(b.def.role) ? 11 : gun || GUN.includes(b.def.role) ? 5 : 7) * loose);
@@ -58,7 +58,7 @@ export function aiStep(G, pl) {
     /* strategic buildings are saved for once the army can hold the line */
     if (!want && D.pw && !have.intel && G.t > 450 && army.length >= 8 && hasReq(pl, B[pl.f + '_intel'].req)) want = 'intel';
     if (!want && D.pw && !have.super && have.intel && G.t > 690 && army.length >= 12 && hasReq(pl, B[pl.f + '_super'].req)) want = 'super';
-    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa', 'super', 'intel'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
+    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa', 'super', 'intel', 'bunker', 'tower', 'traps'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
     if (!want && D.pw && !have.super && G.t > 600 && pl.credits > 6500 && army.length >= 10 && hasReq(pl, B[pl.f + '_super'].req)) want = 'super';
     if (want && B[pl.f + '_' + want].excl && have[B[pl.f + '_' + want].excl]) want = null;
     if (want) {
@@ -156,6 +156,29 @@ export function aiStep(G, pl) {
         if (G.usedIn(t1) > 0) cmd({ k: 'unload', b: t1.id });
         const ids = army.filter(e => e.aiS === 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && hyp(e.x - t0.x, e.z - t0.z) < 28 && hyp(e.x - t1.x, e.z - t1.z) > 40).map(e => e.id);
         if (ids.length) cmd({ k: 'enter', ids, tgt: t0.id });
+      }
+    }
+    /* static defenses on the approach: a bunker (Meridian has its pillbox), a lookout tower, then tank traps across the road in */
+    if (canB && pl.has.barracks && idle[0].o.t === 'idle') {
+      const r = f.builds.includes('bunker') && cnt('bunker') < 2 ? 'bunker' : cnt('tower') < 1 ? 'tower' : G.t > 300 && cnt('traps') < 3 ? 'traps' : null;
+      if (r) { const sp = near2(r, r === 'traps' ? 32 + rng() * 6 : r === 'tower' ? 18 + rng() * 6 : 24 + rng() * 8); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: pl.f + '_' + r, x: sp[0], z: sp[1] }); }
+    }
+    /* engineers: clear any enemy mines and obstacles found near them, otherwise dig in the rally point and mine the ground in front of it */
+    if (f.eng) {
+      const engs = army.filter(e => e.def.eng && e.aiS !== 'cap' && e.o.t !== 'build' && e.o.t !== 'sweep' && e.o.t !== 'capture');
+      for (const e of engs) {
+        let T = null, bd = 40 * 40; G.near(e.x, e.z, 40, t => { if (t.alive && t.kind === 'bld' && t.p >= 0 && t.team !== pl.team && (t.def.mine || t.def.obst) && G.sees(pl.team, t)) { const d = (t.x - e.x) ** 2 + (t.z - e.z) ** 2; if (d < bd) { bd = d; T = t; } } });
+        if (T) cmd({ k: 'sweep', ids: [e.id], x: T.x, z: T.z, r: 8 });
+      }
+      const home = engs.find(e => e.aiS !== 'atk' && e.o.t === 'idle' && hyp(e.x - A.gather.x, e.z - A.gather.z) < 30);
+      if (home && G.t > 120 && army.length >= 4 && pl.credits > 450) {
+        const near = r => pl.blds.filter(b => b.def.role === r && hyp(b.x - A.gather.x, b.z - A.gather.z) < 34).length;
+        const ns = near('sandbag'), nm = pl.blds.filter(b => b.def.role === 'mine').length, r = ns < 1 ? 'sandbag' : near('mgnest') < 1 ? 'mgnest' : near('wire') < 1 ? 'wire' : nm < 4 ? 'mine' : ns < 2 ? 'sandbag' : near('wire') < 2 ? 'wire' : nm < 6 ? 'mine' : null;
+        if (r) {
+          const dd = B[pl.f + '_' + r], k = r === 'mine' ? 16 + rng() * 12 : r === 'wire' ? 11 : 6, a = fdir + (rng() - .5) * (r === 'mine' ? 1.2 : .8);
+          const sp = findSpot(G, pl, dd, A.gather.x + Math.cos(a) * k, A.gather.z + Math.sin(a) * k, 0, 15, 0);
+          if (sp && pl.credits >= costOf(pl, dd) + 350) cmd({ k: 'place', ids: [home.id], bid: dd.id, x: sp[0], z: sp[1] });
+        }
       }
     }
     /* garrisons: own pillboxes first, then one strongpoint or building at a time around the base and the rally point, up to 40% of the infantry */

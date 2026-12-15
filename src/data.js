@@ -29,10 +29,11 @@ export const F = {
     key: 'coalition', powers: ['tomahawk', 'ewjam', 'airlift', 'mop'], name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
     paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'Networked precision. Scouts mark targets for artillery and aircraft, the airfield comes early, and every vehicle can take a field kit.',
-    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex' },
+    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
     builder: 'c_dozer', hauler: 'c_chinook',
     trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer', 'c_medic', 'c_sniper'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship'], tech: ['c_altius'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay', 'super', 'intel'],
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay', 'super', 'intel', 'bunker', 'tower', 'traps'],
+    eng: ['mine', 'sandbag', 'wire', 'mgnest'],
     armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_medic: .6, c_sniper: .8, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8, c_cca: 1, c_altius: 1 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'depot', 'turret', 'relay', 'aa', 'factory'],
@@ -44,10 +45,10 @@ export const F = {
     key: 'meridian', powers: ['dongfeng', 'levy', 'heist', 'hgv'], name: 'Iron Meridian', short: 'Meridian', ui: '#d9544a', usesPower: true,
     paint: [0x5c6a44, 0x3f4a30, 0x2a3122], dark: 0x23281d, accent: 0xb9382c,
     blurb: 'Industrial mass. Formations fight harder together, the grid can be overcharged, and the economy snowballs if left alone.',
-    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center' },
+    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'm_dozer', hauler: 'm_truck',
     trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker', 'm_medic', 'm_sniper'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_tos', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20', 'm_hive'], wolfbay: ['m_wolf'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel'],
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel', 'tower', 'traps'],
     armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_medic: .6, m_sniper: .8, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_tos: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'depot', 'factory', 'turret', 'aa', 'wolfbay'],
@@ -59,10 +60,10 @@ export const F = {
     key: 'ashfall', powers: ['mortars', 'scraprun', 'decoys', 'shahedwave', 'terror'], name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
     paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Hidden and everywhere. Tunnels link the map, wrecks become upgrades, and cheap tools trade against expensive hardware.',
-    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower' },
+    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
     builder: 'a_worker', hauler: 'a_pickup',
     trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
-    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel'],
+    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel', 'bunker', 'tower', 'traps'],
     armyW: { a_militia: 4, a_rpg: 3, a_mortar: 1.5, a_saboteur: .5, a_medic: .7, a_sniper: .8, a_quad: .5, a_technical: 3, a_flak: 1.5, a_breacher: 1, a_t55: 4, a_grad: 2, a_van: .5, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
     bos: [
       ['depot', 'barracks', 'factory', 'turret', 'tech', 'aa', 'depot', 'market', 'turret', 'factory', 'aa', 'turret', 'barracks'],
@@ -103,7 +104,7 @@ u('c_himars', 'coalition', 'HIMARS', 'Rocket artillery', 'Six guided rockets in 
 u('c_apache', 'coalition', 'Apache', 'Attack helicopter', 'Hellfire missiles and a 30mm chain gun. Hunts tanks.', { link: 1, hp: 420, speed: 15, cost: 1400, time: 16, fly: true, alt: 10, armor: 'air', r: 2.2, mk: 'heli', mo: { type: 'apache' }, tags: ['air', 'heli'], w: W('missile', 80, 22, 1.8, { proj: 'missile' }), w2: W('autocannon', 14, 18, .25, { aa: true, proj: 'tracer' }) });
 u('c_raptor', 'coalition', 'Raptor', 'Stealth fighter', 'Rules the sky and drops guided bombs on ground targets. Pops flares against missiles. Rearms at an airfield.', { req: 'tech', link: 1, hp: 380, speed: 38, cost: 1600, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 4, armor: 'air', r: 2.4, turn: 1.5, sight: 40, mk: 'jet', mo: { type: 'raptor' }, tags: ['air', 'jet'], w: W('sam', 180, 34, .35, { aa: true, ag: false, proj: 'missile' }), w2: W('bomb', 260, 27, .3, { proj: 'missile', splash: 5 }) });
 u('c_reaper', 'coalition', 'Reaper', 'Hunter-killer drone', 'Loiters overhead and fires Hellfires. Sees a long way.', { paint: 1, det: 36, link: 1, hp: 220, speed: 16, cost: 1100, time: 14, fly: true, fw: true, alt: 14, armor: 'air', r: 1.8, turn: 1.6, sight: 44, req: 'tech', mk: 'drone', mo: { type: 'reaper' }, tags: ['air', 'drone'], w: W('missile', 90, 24, 3.2, { proj: 'missile' }) });
-u('c_engineer', 'coalition', 'Combat Engineer', 'Support infantry', 'Captures derricks, repairs nearby vehicles and finds hidden charges. Dig in: while standing still, infantry within 6 take 25% less damage.', { fort: 6, hp: 140, speed: 5.5, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, capt: true, det: 16, paint: 1, heal: { r: 7, rate: .02, tag: 'veh' }, mk: 'inf', mo: { kit: 'engineer' }, tags: ['inf'], w: W('bullet', 9, 15, .36, { proj: 'tracer' }) });
+u('c_engineer', 'coalition', 'Combat Engineer', 'Support infantry', 'Captures derricks, repairs nearby vehicles and finds hidden charges. Dig in: while standing still, infantry within 6 take 25% less damage and entrench in 2 s. Field works: lays anti-tank mines and builds sandbag lines, concertina wire and MG nests. Sweep: clears enemy mines, charges, wire and tank traps from an area.', { eng: 1, fort: 6, hp: 140, speed: 5.5, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, capt: true, det: 16, paint: 1, heal: { r: 7, rate: .02, tag: 'veh' }, mk: 'inf', mo: { kit: 'engineer' }, tags: ['inf'], w: W('bullet', 9, 15, .36, { proj: 'tracer' }) });
 u('c_medic', 'coalition', 'Combat Medic', 'Support infantry', 'Unarmed. Heals infantry around them, twice as fast when they are badly hurt, and treats the squad sharing their building or vehicle. Field revive: once every 30 s, a soldier who falls nearby is only down, and the medic gets them back up.', { hp: 120, speed: 5.8, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, heal: { r: 8, rate: .04, tag: 'inf', triage: 1 }, revive: 12, mk: 'inf', mo: { kit: 'ranger', medic: 1 }, tags: ['inf'] });
 u('c_sniper', 'coalition', 'Sniper Team', 'Marksman', 'Long-range rifle that drops infantry in one or two shots. Slow to reload and fragile. Hidden while standing still until it fires. First shot from hiding does double damage. Hits pin infantry (they cannot fire for a moment) and mark the target for datalinked fire.', { hp: 90, speed: 5, cost: 450, time: 9, armor: 'inf', r: .6, turn: 12, sight: 36, ghillie: 1, mk: 'inf', mo: { kit: 'ranger', sniper: 1 }, tags: ['inf'], w: W('bullet', 110, 32, 3.6, { proj: 'tracer' }) });
 u('c_guardian', 'coalition', 'Guardian', 'Laser air defense', 'Stryker with a 50 kW laser. Burns down drones and shoots rockets out of the air. Thermal lock: each hit on the same target heats it up, +15% damage per hit up to +60%.', { ramp: 4, hp: 480, speed: 12, cost: 900, time: 12, r: 1.7, pd: { range: 22, reload: 1.1 }, mk: 'ifv', mo: { type: 'guardian' }, tags: ['veh', 'aa'], w: W('laser', 26, 24, .35, { aa: true, proj: 'beam' }) });
@@ -186,6 +187,15 @@ const BR = {
   super: { size: 6, hp: 6000, cost: 5000, time: 60, power: -8, req: 'tech', sight: 30, uniq: 1 },
   intel: { size: 5, hp: 4500, cost: 4200, time: 45, power: -6, req: 'tech', sight: 30, uniq: 1 },
   ied: { size: 1, hp: 60, cost: 120, time: 3, power: 0, sight: 8, stealth: 1, soft: 1, mine: { r: 2.6, dmg: 380, splash: 4.5 } },
+  /* static defenses any builder can put up */
+  bunker: { size: 2, hp: 3400, cost: 500, time: 10, power: 0, sight: 30, det: 10, req: 'barracks', gar: 4 },
+  tower: { size: 2, hp: 1600, cost: 400, time: 8, power: 0, sight: 46, det: 18, req: 'barracks', gar: 2, tall: 1 },
+  traps: { size: 2, hp: 1500, cost: 150, time: 4, power: 0, sight: 6, trap: 1, obst: 1 },
+  /* field works an engineer lays by hand */
+  mine: { size: 1, hp: 60, cost: 100, time: 2.5, power: 0, sight: 6, stealth: 1, soft: 1, field: 1, max: 12, mine: { r: 2.6, dmg: 340, splash: 4.5 } },
+  sandbag: { size: 2, hp: 700, cost: 50, time: 3, power: 0, sight: 10, soft: 1, field: 1, obst: 1, bags: 4 },
+  wire: { size: 2, hp: 400, cost: 75, time: 3, power: 0, sight: 6, soft: 1, field: 1, obst: 1, wire: 3 },
+  mgnest: { size: 2, hp: 1500, cost: 300, time: 6, power: 0, sight: 30, field: 1, w: W('bullet', 13, 22, .14, { proj: 'tracer', vsInf: 1.3 }) },
 };
 const BINFO = {
   hq: ['Headquarters', 'Trains builders and haulers.'], power: ['Power plant', 'Supplies power. Low power halves production and shuts down defenses.'],
@@ -206,10 +216,17 @@ const BINFO = {
   super: ['Superweapon', ''],
   intel: ['Strategic intelligence', ''],
   ied: ['Hidden charge', 'Invisible until detected. Detonates under the first enemy vehicle to pass.'],
+  bunker: ['Garrison', 'Holds four infantry teams. They fire from inside with extra range and cannot be hit until it falls.'],
+  tower: ['Lookout', 'Sees far and spots hidden units. Two infantry teams can climb in and fire from the top with extra range.'],
+  traps: ['Obstacle', 'Steel and concrete that stops vehicles dead. Infantry walk through. Engineers can clear it.'],
+  mine: ['Field works', 'Anti-tank mine. Invisible until detected; blows up under the first enemy vehicle to pass. Up to 12 at a time.'],
+  sandbag: ['Field works', 'Infantry standing in the line entrench at once and take 25% less damage from direct fire. Does not block movement.'],
+  wire: ['Field works', 'Enemy infantry crossing it slow to a crawl. Vehicles flatten it.'],
+  mgnest: ['Field works', 'Sandbagged machine gun. Cuts down infantry, needs no power.'],
 };
 for (const fk in F) for (const r in BR) {
   if (!F[fk].names[r]) continue;
-  if (r !== 'hq' && !F[fk].builds.includes(r) && !BR[r].up) continue;
+  if (r !== 'hq' && !F[fk].builds.includes(r) && !BR[r].up && !(F[fk].eng || []).includes(r)) continue;
   const a = fk === 'ashfall', d = BR[r];
   B[fk + '_' + r] = {
     ...d, id: fk + '_' + r, role: r, f: fk, name: F[fk].names[r], kind: 'bld', armor: 'bld', tags: ['bld'],
@@ -223,6 +240,9 @@ B.coalition_tech.desc = 'Unlocks advanced units and doctrines. Supplies 2 bandwi
 Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW or radar firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
 B.ashfall_turret.camo = B.ashfall_aa.camo = 1; U.a_scud.camo = U.a_mortar.camo = 1;
 B.ashfall_aa.w = W('autocannon', 26, 34, .16, { aa: true, ag: false, proj: 'tracer', heavy: 1 });
+/* every soldier from a barracks digs in when left in place; an engineer's dig-in or a sandbag line gets them there faster */
+export const DIG = { t: 8, fast: 2, k: .8 };
+for (const fk in F) for (const id of F[fk].trains.barracks) { U[id].dig = 1; U[id].desc += ' Entrenches after 8 s in place: 20% less damage until it moves.'; }
 
 /* power: the Coalition fields cheap gas turbines that go up fast, Meridian builds big coal blocks. Each can research a reactor that replaces the plant in the build menu. */
 Object.assign(B.coalition_power, { cost: 600, time: 10, power: 6, desc: 'Trailer-mounted gas turbines. Cheap and quick to set up. Low power halves production and shuts down defenses.' });
