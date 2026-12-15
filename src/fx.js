@@ -42,10 +42,15 @@ const scorchTex = () => canvasTex(128, (g, n) => {
 });
 
 const FOW = 'float f=smoothstep(.2,.75,texture2D(fowTex,vFow).r);';
-const PV = flat => `attribute vec3 iPos;attribute vec4 iCol;attribute vec2 iSR;uniform float uFowS;varying vec2 vUv;varying vec4 vCol;varying vec2 vFow;
-void main(){float c=cos(iSR.y),s=sin(iSR.y);vec2 p=vec2(position.x*c-position.y*s,position.x*s+position.y*c)*iSR.x;
-${flat ? 'gl_Position=projectionMatrix*viewMatrix*vec4(iPos+vec3(p.x,0.,p.y),1.);' : 'vec4 mv=viewMatrix*vec4(iPos,1.);mv.xyz+=normalize(-mv.xyz)*min(iSR.x*.5,-mv.z*.3);mv.xy+=p;gl_Position=projectionMatrix*mv;'}
-vUv=uv;vCol=iCol;vFow=iPos.xz*uFowS+.5;}`;
+/* Every quad is clamped to at most uMaxK x its distance from the camera, so a puff that drifts up to the lens can never
+   cover the screen (stacks of screen-sized smoke and fire quads are the worst case for GPU fill); faded-out quads are
+   collapsed so they cost nothing. */
+const MAXK = { value: .32 };
+const PV = flat => `attribute vec3 iPos;attribute vec4 iCol;attribute vec2 iSR;uniform float uFowS,uMaxK;varying vec2 vUv;varying vec4 vCol;varying vec2 vFow;
+void main(){vUv=uv;vCol=iCol;vFow=iPos.xz*uFowS+.5;if(iCol.a<.002||iSR.x<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+float c=cos(iSR.y),s=sin(iSR.y);vec2 p=vec2(position.x*c-position.y*s,position.x*s+position.y*c);
+${flat ? 'vec4 mv=viewMatrix*vec4(iPos,1.);float sz=min(iSR.x,length(mv.xyz)*uMaxK*1.5);gl_Position=projectionMatrix*viewMatrix*vec4(iPos+vec3(p.x,0.,p.y)*sz,1.);' : 'vec4 mv=viewMatrix*vec4(iPos,1.);float d=max(-mv.z,.01),sz=min(iSR.x,d*uMaxK);mv.xyz+=normalize(-mv.xyz)*min(sz*.5,d*.3);sz=min(sz,max(-mv.z,.01)*uMaxK);mv.xy+=p*sz;gl_Position=projectionMatrix*mv;'}
+}`;
 const PF = (add, cover = 0) => `uniform sampler2D map;uniform sampler2D fowTex;varying vec2 vUv;varying vec4 vCol;varying vec2 vFow;
 void main(){vec4 t=texture2D(map,vUv);${FOW}
 ${add ? 'float k=t.a*vCol.a*f;gl_FragColor=vec4(vCol.rgb*k,k*' + cover.toFixed(2) + ');' : 'gl_FragColor=vec4(vCol.rgb*(.35+.65*f),t.a*vCol.a*f);'}
@@ -58,17 +63,18 @@ const dyn = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32
 const ST = 18;
 class Particles {
   constructor(scene, max, tex, add, order, flat = false, cover = 0) {
-    this.max = max; this.n = 0; this.d = new Float32Array(max * ST);
+    this.max = max; this.n = 0; this.thin = 1; this.d = new Float32Array(max * ST);
     const g = quadGeo(); if (flat) { g.attributes.position = g.attributes.position.clone(); }
     this.aPos = dyn(max, 3); this.aCol = dyn(max, 4); this.aSR = dyn(max, 2);
     g.setAttribute('iPos', this.aPos); g.setAttribute('iCol', this.aCol); g.setAttribute('iSR', this.aSR);
-    const m = new THREE.ShaderMaterial({ uniforms: { map: { value: tex }, fowTex: fowU.fowTex, uFowS: fowU.uFowS }, vertexShader: PV(flat), fragmentShader: PF(add, cover), transparent: true, depthWrite: false, ...(add ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } : { blending: THREE.NormalBlending }), side: flat ? THREE.DoubleSide : THREE.FrontSide });
+    const m = new THREE.ShaderMaterial({ uniforms: { map: { value: tex }, fowTex: fowU.fowTex, uFowS: fowU.uFowS, uMaxK: MAXK }, vertexShader: PV(flat), fragmentShader: PF(add, cover), transparent: true, depthWrite: false, ...(add ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } : { blending: THREE.NormalBlending }), side: flat ? THREE.DoubleSide : THREE.FrontSide });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = order; this.g = g; scene.add(this.mesh);
   }
   get busy() { return this.n > this.max * .85; }
   /* x y z vx vy vz life s0 s1 r g b a grav drag */
   emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a = 1, grav = 0, drag = 0) {
-    if (this.n >= this.max) return; const d = this.d, o = this.n++ * ST;
+    if (this.thin < 1 && Math.random() > this.thin) return;
+    if (this.n >= this.max || !Number.isFinite(x + y + z + vx + vy + vz + life + s0 + s1)) return; const d = this.d, o = this.n++ * ST;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = vx; d[o + 4] = vy; d[o + 5] = vz; d[o + 6] = 0; d[o + 7] = life; d[o + 8] = s0; d[o + 9] = s1;
     d[o + 10] = r; d[o + 11] = g; d[o + 12] = b; d[o + 13] = a; d[o + 14] = grav; d[o + 15] = drag; d[o + 16] = Math.random() * TAU; d[o + 17] = (Math.random() - .5) * 1.2;
   }
@@ -118,7 +124,7 @@ class Streaks extends Segs {
   constructor(scene, max, order) { super(scene, max, order); this.n = 0; this.d = new Float32Array(max * SS); }
   get busy() { return this.n > this.max * .85; }
   emit(x, y, z, vx, vy, vz, life, w, len, stretch, r, g, b, a = 1, grav = 0, drag = 0) {
-    if (this.n >= this.max) return; const d = this.d, o = this.n++ * SS, L = Math.hypot(vx, vy, vz) || 1;
+    if (this.n >= this.max || !Number.isFinite(x + y + z + vx + vy + vz + life + len)) return; const d = this.d, o = this.n++ * SS, L = Math.hypot(vx, vy, vz) || 1;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = vx; d[o + 4] = vy; d[o + 5] = vz; d[o + 6] = 0; d[o + 7] = life; d[o + 8] = w; d[o + 9] = len; d[o + 10] = stretch;
     d[o + 11] = r; d[o + 12] = g; d[o + 13] = b; d[o + 14] = a; d[o + 15] = grav; d[o + 16] = drag; d[o + 17] = vx / L; d[o + 18] = vy / L; d[o + 19] = vz / L;
   }
@@ -163,11 +169,11 @@ export function wclass(w) {
 }
 
 export function createFx(scene) {
-  const smoke = new Particles(scene, 5000, puffTex(), false, 10), glow = new Particles(scene, 3500, glowTex(), true, 12, false, .55);
+  const smoke = new Particles(scene, 3200, puffTex(), false, 10), glow = new Particles(scene, 2200, glowTex(), true, 12, false, .55);
   const flashP = new Particles(scene, 500, flashTex(), true, 14, false, .25), gglow = new Particles(scene, 260, glowTex(), true, 3, true), shock = new Particles(scene, 160, ringTex(), false, 4, true);
   const streaks = new Streaks(scene, 1800, 13);
   /* fireballs: cloud texture, emissive colour (can exceed 1) over a mostly covered background so they read as solid fire */
-  const fireP = new Particles(scene, 1600, puffTex(), true, 11, false, .85);
+  const fireP = new Particles(scene, 1100, puffTex(), true, 11, false, .85);
   const fireball = (x, y, z, vx, vy, vz, life, s0, s1, heat = 1, grav = -1.5, drag = 2.5) => { const h = heat * rnd(.8, 1.2); fireP.emit(x, y, z, vx, vy, vz, life, s0, s1, 1.7 * h, (.45 + Math.random() * .45) * h, .07 * h, 1, grav, drag); };
   const rnd = (a, b) => a + Math.random() * (b - a);
   let lod = 1, ground = () => 0;
@@ -186,7 +192,7 @@ export function createFx(scene) {
   /* ---------- tracers ---------- */
   const TM = 400, tseg = new Segs(scene, TM, 13), tracers = [];
   function tracer(x0, y0, z0, x1, y1, z1, heavy, cls, hit) {
-    if (tracers.length >= TM) return; const L = Math.hypot(x1 - x0, y1 - y0, z1 - z0) || 1, P = TR[cls] || (heavy ? TR.auto : TR.rifle);
+    if (tracers.length >= TM || !Number.isFinite(x0 + y0 + z0 + x1 + y1 + z1)) return; const L = Math.hypot(x1 - x0, y1 - y0, z1 - z0) || 1, P = TR[cls] || (heavy ? TR.auto : TR.rifle);
     tracers.push({ x0, y0, z0, x1, y1, z1, t: 0, dur: Math.max(.04, L / P.spd), w: P.w, len: Math.min(.8, P.len / L), c: P.c, hit, done: !hit });
   }
 
@@ -444,7 +450,20 @@ export function createFx(scene) {
     if (smokey) for (let i = 0; i < smokey; i++) smoke.emit(x, y, z, dx * rnd(1, 5) + rnd(-.8, .8), dy * rnd(1, 5) + rnd(0, 1), dz * rnd(1, 5) + rnd(-.8, .8), rnd(.7, 1.5), size * .5, size * rnd(1.4, 2.4), .78, .76, .72, .4, -.3, 1.5);
   }
 
-  function update(dt) {
+  /* fill budget: estimate how many screens' worth of particle quads are on screen (after the size clamp) and, past the
+     limit, thin out new puffs until the pile-up clears. Keeps a stack of strikes next to the camera from turning one
+     frame into a multi-second GPU job. */
+  const FILL = 22, _vp = new THREE.Vector3(); let fill = 0;
+  function budget(cam) {
+    const th = Math.tan(cam.fov * Math.PI / 360) * 2, k = MAXK.value, M = cam.matrixWorldInverse.elements; let a = 0;
+    for (const P of [smoke, glow, fireP]) {
+      const A = P.aPos.array, S = P.aSR.array;
+      for (let i = 0; i < P.n; i++) { const x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2], d = -(M[2] * x + M[6] * y + M[10] * z + M[14]); if (d < cam.near) continue; const h = Math.min(S[i * 2], d * k) / (d * th); a += h * h; }
+    }
+    fill = a / (cam.aspect || 1); const t = fill > FILL ? Math.max(.2, FILL / fill) : 1; smoke.thin = glow.thin = fireP.thin = t;
+  }
+  function update(dt, cam) {
+    if (cam) budget(cam);
     smoke.update(dt); glow.update(dt); fireP.update(dt); flashP.update(dt); gglow.update(dt); shock.update(dt); streaks.update(dt); updDebris(dt);
     let n = 0;
     for (let i = 0; i < tracers.length; i++) {
@@ -478,7 +497,8 @@ export function createFx(scene) {
     smoke, glow, streaks, tracer, scorch, ring, projs, boom, muzzle, puff, fire, spark, flash, update,
     wclass, shot, bullet, impact, light, chunk,
     set ground(f) { ground = f; },
-    setQuality(q) { lod = q === 'low' ? .5 : 1; lightsOn = q === 'high'; for (const L of lights) { L.l.visible = lightsOn; if (!lightsOn) L.l.intensity = 0; } },
-    stats: () => ({ smoke: smoke.n, glow: glow.n, fire: fireP.n, flash: flashP.n, streaks: streaks.n, tracers: tracers.length, debris: dbn }),
+    get maxK() { return MAXK.value; },
+    setQuality(q) { lod = q === 'low' ? .5 : 1; MAXK.value = q === 'low' ? .22 : q === 'medium' ? .27 : .32; lightsOn = q === 'high'; for (const L of lights) { L.l.visible = lightsOn; if (!lightsOn) L.l.intensity = 0; } },
+    stats: () => ({ fill: +fill.toFixed(1), smoke: smoke.n, glow: glow.n, fire: fireP.n, flash: flashP.n, streaks: streaks.n, tracers: tracers.length, debris: dbn }),
   };
 }

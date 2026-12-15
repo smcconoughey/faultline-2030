@@ -8,6 +8,17 @@ import { createNet } from './net.js';
 
 const qs = new URLSearchParams(location.search), host = document.getElementById('game');
 let saved = null; try { saved = localStorage.getItem('fl_gfx'); } catch (e) { }
+/* graphics crash recovery. fl_live is set while the game is open and cleared when the page closes normally, so if it is
+   still set on load the last session died with the page (a GPU driver reset or a hard crash): come back one quality step
+   lower. A lost WebGL context does the same immediately (see onLost below). */
+const LOWER = { high: 'medium', medium: 'low', low: 'low' };
+let crashed = null;
+try {
+  if (localStorage.getItem('fl_live') && !qs.get('q')) { const was = saved || 'high'; if (was !== 'low') { saved = LOWER[was]; localStorage.setItem('fl_gfx', saved); crashed = was; } }
+  localStorage.setItem('fl_live', '1');
+} catch (e) { }
+const live = on => { try { if (on) localStorage.setItem('fl_live', '1'); else localStorage.removeItem('fl_live'); } catch (e) { } };
+addEventListener('pagehide', () => live(false)); addEventListener('pageshow', () => live(true));
 let R;
 try { R = createRenderer(host, qs.get('q') || saved || 'high'); }
 catch (e) { const l = document.getElementById('load'); l.textContent = 'Faultline needs WebGL, which this browser or device has switched off.'; l.style.display = 'flex'; throw e; }
@@ -109,8 +120,24 @@ const app = {
   setPaused(p) { paused = p && !mp; }, setSpeed(v) { if (!mp) speed = v; },
 };
 const ui = createUI(R, app);
+if (crashed) {
+  const d = document.createElement('div'); d.id = 'gfxnote';
+  d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;max-width:620px;padding:10px 16px;background:rgba(10,14,20,.94);border:1px solid #ffd040;color:#e8e4d8;font:13px/1.45 system-ui;cursor:pointer';
+  d.textContent = `The last session ended unexpectedly, so graphics are now on ${saved.toUpperCase()} (was ${crashed.toUpperCase()}). You can change this in the skirmish options. Click to dismiss.`;
+  d.onclick = () => d.remove(); document.body.appendChild(d); setTimeout(() => d.remove(), 20000);
+}
+R.onLost = () => {
+  const q = LOWER[R.quality] || 'low'; try { localStorage.setItem('fl_gfx', q); } catch (e) { } live(false);
+  if (G && !mp) paused = true;
+  const l = document.getElementById('load'); l.style.display = 'flex'; l.style.flexDirection = 'column'; l.style.gap = '18px'; l.style.textAlign = 'center'; l.style.padding = '0 10%';
+  l.innerHTML = `<div>The graphics driver stopped responding</div><div style="letter-spacing:.05em;text-transform:none;font-size:14px;max-width:560px;line-height:1.5">Faultline stopped drawing so your computer can recover. Graphics quality has been lowered to <b>${q}</b> for next time.${mp ? ' The online match keeps running until you reload.' : ''}</div><button style="font:inherit;letter-spacing:.2em;padding:10px 26px;cursor:pointer">Reload</button>`;
+  l.querySelector('button').onclick = () => location.reload();
+};
 
+/* frame cap: 60 fps in a match, 30 behind the menus. On a 144-240 Hz screen an uncapped loop keeps the GPU pinned at
+   full load for no visible gain, and sustained full load is what tips a shaky graphics driver over */
 function frame(now) {
+  if (!window.__noLoop && now - last < (G ? 1000 / 60 : 1000 / 30) - 2) { requestAnimationFrame(frame); return; }
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (G) {
     if (!paused) {
@@ -123,7 +150,7 @@ function frame(now) {
       if (mp) { mp.wait = held ? mp.wait + dt : 0; ui.netWait(mp.wait > 1.5 ? [...mp.humans].filter(pi => !(mp.inp.get(G.tick / TURN) || new Map()).has(pi)).map(pi => G.players[pi].name) : null); }
     }
     R.frame(paused ? 1 : acc / DT, paused ? 0 : dt); ui.frame(dt, paused);
-  } else if (demo) stepDemo(dt);
+  } else if (demo && !R.lost) stepDemo(dt);
   if (!window.__noLoop) requestAnimationFrame(frame);
 }
 Object.assign(window, { __start: (c, q) => app.start(c, q), __mp: () => mp, __q: c => (mp ? app.queue(c) : false), __G: () => G, __R: R, __ui: ui, __step: n => { for (let i = 0; i < n && G; i++) G.step(); }, __render: (dt = 1 / 30) => { R.frame(1, dt); ui.frame(dt, false); } });

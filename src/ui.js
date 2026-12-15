@@ -683,5 +683,7 @@ export function createUI(R, app) {
     if ((miniT += dt) > .12) { miniT = 0; drawMini(); }
   }
   renderCareer(); show('menu');
+  /* the options menu shows the quality actually in use (saved choice, or the lower one after a graphics crash) instead of always High */
+  if ($('#ogfx')) $('#ogfx').value = R.quality;
   return { bind, unbind, frame, S, launch, renderSetup, defaultSlots, select, setMode, note: msg, netEvent, netMsg, netStart, netWait };
 }

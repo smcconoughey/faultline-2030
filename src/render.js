@@ -29,7 +29,7 @@ function noiseTex() {
 const FOWV = ['#include <common>', '#include <common>\nvarying vec3 vTW;'], FOWV2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvTW=(modelMatrix*vec4(transformed,1.)).xyz;'];
 
 export function createRenderer(host, quality = 'high') {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__noLoop });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!window.__noLoop });
   renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02; host.appendChild(renderer.domElement);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(34, 1, 2, 1400);
   const NOISE = noiseTex(), fx = createFx(scene);
@@ -38,13 +38,13 @@ export function createRenderer(host, quality = 'high') {
   const SUN = new THREE.Vector3(.5, .78, .38).normalize();
   let composer = null;
   function setQuality(q) {
-    quality = q; renderer.setPixelRatio(q === 'low' ? 1 : Math.min(devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = q !== 'low'; sun.castShadow = q !== 'low';
+    quality = q; renderer.shadowMap.enabled = q !== 'low'; sun.castShadow = q !== 'low';
     const ms = q === 'high' ? 4096 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     if (q === 'high' && !composer) {
       composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
       composer.addPass(new RenderPass(scene, camera));
       const ao = new GTAOPass(scene, camera, 4, 4); ao.blendIntensity = .9;
-      ao.updateGtaoMaterial({ radius: 2.4, distanceExponent: 1.3, thickness: 1.2, scale: 1.25, samples: 12 }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      ao.updateGtaoMaterial({ radius: 2.4, distanceExponent: 1.3, thickness: 1.2, scale: 1.25, samples: 10 }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
       ao.overrideVisibility = function () { const c = this._visibilityCache; scene.traverse(o => { c.set(o, o.visible); const m = o.material; if (o.isPoints || o.isLine || o.isSprite || o.userData.noAO || (m && (m.transparent || m.depthWrite === false))) o.visible = false; }); };
       composer.addPass(ao); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .3, .5, .95)); composer.addPass(new OutputPass());
     }
@@ -85,12 +85,22 @@ export function createRenderer(host, quality = 'high') {
   }
   const dropCorpse = v => { for (const g of v.toss ? [v.g, v.toss.o] : [v.g]) { scene.remove(g); g.traverse(o => { if (o.userData.ownGeo) o.geometry.dispose(); }); } };
 
+  /* drawing-buffer pixel budget per quality: a 4K or high-DPI screen renders below native and is scaled up, so the AO,
+     bloom and MSAA passes on 'high' never run on 8-16 million pixels a frame */
+  const PIXELS = { high: 2560 * 1440 * 1.15, medium: 2560 * 1440 * 1.6, low: 1920 * 1080 * 1.2 };
   function resize() {
-    const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight;
+    const pr = Math.max(.5, Math.min(quality === 'low' ? 1 : Math.min(devicePixelRatio || 1, 2), Math.sqrt((PIXELS[quality] || PIXELS.medium) / Math.max(1, w * h))));
+    if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) renderer.setPixelRatio(pr); renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
     if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     R.w = w; R.h = h;
   }
   addEventListener('resize', resize); R.resize = resize; R.setQuality = setQuality; setQuality(quality);
+  /* the GPU driver can reset under us (a Windows TDR, a sleeping laptop, another tab hogging memory): stop drawing instead of
+     throwing on every frame, and let main.js tell the player */
+  R.lost = false;
+  renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); R.lost = true; if (R.onLost) R.onLost(); });
+  renderer.domElement.addEventListener('webglcontextrestored', () => { R.lost = false; if (R.onRestored) R.onRestored(); });
 
   const gy = (x, z) => Math.max(M.getH(x, z), 0);
   const vis = (x, z) => !G || R.spectate || G.seesAt(myTeam, x, z);
@@ -174,7 +184,7 @@ diffuseColor.rgb=col;`)
     const skirt = new THREE.Mesh(skg, terrMat(1)); skirt.position.y = edgeH - .03; skirt.userData.own = true; world.add(skirt);
 
     /* water */
-    const ht = new THREE.DataTexture(hd, V, V); ht.magFilter = ht.minFilter = THREE.LinearFilter; ht.needsUpdate = true;
+    const ht = new THREE.DataTexture(hd, V, V); ht.magFilter = ht.minFilter = THREE.LinearFilter; ht.needsUpdate = true; mapTex.push(ht);
     const wm = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       uniforms: { tH: { value: ht }, tNoise: { value: NOISE }, uShallow: { value: rgb(bio.shallow) }, uDeep: { value: rgb(bio.deep) }, uSky: { value: new THREE.Color(bio.sky[0]) }, uSun: { value: SUN }, uIce: { value: bio.ice ? 1 : 0 }, fowTex: fowU.fowTex, uFowS: fowU.uFowS, uTime: fowU.uTime },
@@ -246,7 +256,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     pileViews.length = 0;
     for (const p of G.piles) { const g = assemble(pileModel(), civMat); g.position.set(p.x, gy(p.x, p.z) + .02, p.z); g.rotation.y = (p.i * 1.7) % TAU; world.add(g); pileViews.push({ p, g }); }
     /* fog of war */
-    fowData = new Uint8Array(G.FN * G.FN); fowTex = new THREE.DataTexture(fowData, G.FN, G.FN, THREE.RedFormat); fowTex.magFilter = fowTex.minFilter = THREE.LinearFilter; fowU.fowTex.value = fowTex; fowT = 0; updFow(1);
+    fowData = new Uint8Array(G.FN * G.FN); fowTex = new THREE.DataTexture(fowData, G.FN, G.FN, THREE.RedFormat); fowTex.magFilter = fowTex.minFilter = THREE.LinearFilter; mapTex.push(fowTex); fowU.fowTex.value = fowTex; fowT = 0; updFow(1);
   }
   const foundGeo = new THREE.BoxGeometry(1, 1, 1), foundMat = new THREE.MeshStandardMaterial({ color: 0x77736a, roughness: 1 });
   foundMat.onBeforeCompile = s => { Object.assign(s.uniforms, fowU); s.vertexShader = s.vertexShader.replace(...FOWV).replace(...FOWV2); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;uniform sampler2D fowTex;uniform float uFowS;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.12,1.,texture2D(fowTex,vTW.xz*uFowS+.5).r);'); };
@@ -530,7 +540,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   };
   let sweepT = 0;
   R.frame = (alpha, dt) => {
-    if (!G) return; R.time += dt; fowU.uTime.value = R.time; const t = R.time;
+    if (!G || R.lost) return; R.time += dt; fowU.uTime.value = R.time; const t = R.time;
     fowT += dt; if (fowT > .08) { updFow(Math.min(1, fowT * 5)); fowT = 0; }
     if ((sweepT += dt) > 1) { sweepT = 0; for (const [id, v] of views) if (!v.e.alive) { scene.remove(v.g); views.delete(id); } }
     updCamera(dt);
@@ -603,7 +613,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     for (const pv of pileViews) { const k = pv.p.amt / pv.p.max, P = pv.g.userData.parts; pv.g.visible = k > 0 && (R.spectate || G.seenAt(myTeam, pv.p.x, pv.p.z)); P.s3.visible = k > .75; P.s2.visible = k > .5; P.s1.visible = k > .25; }
     /* rally flag */
     rallyM.visible = false; if (R.sel.size === 1) { const e = G.byId.get([...R.sel][0]); if (e && e.kind === 'bld' && e.p === me && e.rally) { rallyM.visible = true; rallyM.position.set(e.rally.x, gy(e.rally.x, e.rally.z), e.rally.z); rallyM.children[1].rotation.y = Math.sin(t * 3) * .3; } }
-    fx.projs(G, alpha, dt, vis); fx.update(dt);
+    fx.projs(G, alpha, dt, vis); fx.update(dt, camera);
     if (composer && quality === 'high') composer.render(dt); else renderer.render(scene, camera);
   };
 
@@ -645,13 +655,20 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   let cr = null; const cameos = new Map();
   R.cameo = def => {
     let u = cameos.get(def.id); if (u) return u;
-    if (!cr) { cr = { r: new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false }), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.r.setSize(240, 180); cr.r.toneMapping = THREE.ACESFilmicToneMapping; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
+    if (R.lost) return '';
+    /* drawn by the main renderer into an off-screen target (a second WebGL context used to do this: two contexts sharing
+       the GPU is a needless driver risk, and textures already freed from JS after their first upload broke there) */
+    if (!cr) { cr = { rt: new THREE.WebGLRenderTarget(240, 180, { type: THREE.HalfFloatType, samples: 4 }), out: new THREE.WebGLRenderTarget(240, 180), pass: new OutputPass(), px: new Uint8Array(240 * 180 * 4), cv: document.createElement('canvas'), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.cv.width = 240; cr.cv.height = 180; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
     const white = fowU.fowTex.value, wt = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); wt.needsUpdate = true; fowU.fowTex.value = wt;
     const bld = def.kind === 'bld', fa = F[def.f] || NEUTRAL, mat = makeMat({ paint: fa.paint, team: COLORS[G && G.players[me] ? G.players[me].color : 0].hex, tri: bld ? null : null }), g = assemble(bld ? bldModel(def) : unitModel(def), mat, false);
     g.rotation.y = bld ? -.6 : -.75; if (g.userData.parts.cargo) g.userData.parts.cargo.visible = false; cr.s.add(g);
     const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), rad = Math.max(sz.x, sz.y * 1.3, sz.z) * .5 + .3, D = rad / Math.tan(15 * Math.PI / 180) * .82;
     if (def.fly) g.position.y += rad * .2; cr.c.position.set(c.x + D * .5, c.y + D * .42 + (def.fly ? rad * .2 : 0), c.z + D * .78); cr.c.lookAt(c.x, c.y + (def.fly ? rad * .2 : 0), c.z);
-    cr.r.render(cr.s, cr.c); u = cr.r.domElement.toDataURL('image/jpeg', .85); cr.s.remove(g); mat.dispose(); fowU.fowTex.value = white; cameos.set(def.id, u); return u;
+    const prev = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(cr.rt); renderer.clear(); renderer.render(cr.s, cr.c); cr.pass.render(renderer, cr.out, cr.rt);
+    renderer.readRenderTargetPixels(cr.out, 0, 0, 240, 180, cr.px); renderer.setRenderTarget(prev); renderer.shadowMap.autoUpdate = sh;
+    const g2 = cr.cv.getContext('2d'), im = g2.createImageData(240, 180); for (let y = 0; y < 180; y++) im.data.set(cr.px.subarray((179 - y) * 960, (180 - y) * 960), y * 960);
+    g2.putImageData(im, 0, 0); u = cr.cv.toDataURL('image/jpeg', .85); cr.s.remove(g); mat.dispose(); fowU.fowTex.value = white; cameos.set(def.id, u); return u;
   };
   R.views = views;
   return R;
