@@ -115,12 +115,12 @@ test('Msta shells pin infantry; Armata shrugs off a missile; Smerch rockets igno
 });
 
 test('TOS-1A and Scud leave burning ground', () => {
-  const G = game(), tos = G.addUnit('m_tos', 1, 0, 0, 0), t = G.addUnit('c_ranger', 0, 20, 0, 0); quiet(t); t.hp = t.maxHp = 1e5;
+  const G = game(), tos = G.addUnit('m_tos', 1, 0, 0, 0), t = G.addUnit('c_engineer', 0, 20, 0, 0); quiet(t); t.hp = t.maxHp = 1e5;
   steps(G, 200); assert.ok(G.zones.length >= 1, 'fires lit');
 });
 
 test('quad bike at speed and T-55 hull down take less damage', () => {
-  const G = game(), q = G.addUnit('a_quad', 2, 0, 0, 0), q2 = G.addUnit('a_quad', 2, 0, 30, 0), src = G.addUnit('c_ranger', 0, 10, 0, 0);
+  const G = game(), q = G.addUnit('a_quad', 2, 0, 0, 0), q2 = G.addUnit('a_quad', 2, 0, 30, 0), src = G.addUnit('c_engineer', 0, 10, 0, 0);
   q.v = q.speed; const a = dmgTo(G, q, MG, src), b = dmgTo(G, q2, MG, src); assert.ok(Math.abs(a - b * .6) < 1, `${a} vs ${b}`);
   const t = G.addUnit('a_t55', 2, -20, 0, 0); quiet(t); const fresh = dmgTo(G, t, SHELL, null); steps(G, 120);
   assert.ok(Math.abs(dmgTo(G, t, SHELL, null) - fresh * .8) < 1, 'hull down');

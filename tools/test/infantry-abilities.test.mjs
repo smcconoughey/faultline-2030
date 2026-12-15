@@ -17,7 +17,7 @@ const civ = (G, type) => G.ents.find(e => e.def.civ && e.def.id === 'civ_' + typ
 const quiet = (...us) => us.forEach(u => { u.cd = 1e9; u.cd2 = 1e9; });
 const BOOM = { type: 'arty', dmg: 1 };
 
-test('Rangers throw frag grenades at nearby infantry, on a cooldown', () => {
+test('Raiders throw frag grenades at nearby infantry, on a cooldown', () => {
   const G = game(), r = G.addUnit('c_ranger', 0, 0, 0, 0), foes = [0, 1, 2].map(i => G.addUnit('m_conscript', 1, 7, i * .8, 0));
   quiet(r, ...foes); steps(G, 60);
   assert.ok(r.nadeT > G.t, 'threw one'); assert.ok(foes.filter(f => !f.alive || f.hp < f.maxHp).length >= 2, 'splash hit the bunch');
