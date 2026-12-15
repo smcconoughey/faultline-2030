@@ -523,6 +523,16 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// Debug and test commands that create units without production. They are
+    /// accepted by [`Game::command`] for local tools and tests, but must never
+    /// be sent over the network: a peer could otherwise spawn free units with
+    /// arbitrary stats, or drop real units anywhere on the map.
+    pub fn is_debug(&self) -> bool {
+        matches!(self, Command::Spawn { .. } | Command::SpawnCatalogUnit { .. })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GameError {
     InvalidPlayer,

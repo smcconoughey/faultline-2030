@@ -1,0 +1,493 @@
+//! Regression tests for the ported catalog, maps, economy, production,
+//! combat, AI, lockstep and career code.
+use faultline_core::*;
+
+fn two_player(map: &str, seed: u32) -> Game {
+    Game::new_on_map(
+        Config {
+            seed,
+            half_extent_milli: 1,
+            players: vec![
+                PlayerConfig {
+                    faction: Faction::Coalition,
+                    team: 0,
+                    starting_credits: 6000,
+                },
+                PlayerConfig {
+                    faction: Faction::Meridian,
+                    team: 1,
+                    starting_credits: 6000,
+                },
+            ],
+        },
+        map,
+    )
+    .expect("map loads")
+}
+
+fn find(game: &Game, owner: usize, catalog_id: &str) -> Option<EntityId> {
+    game.entities
+        .values()
+        .find(|e| e.owner == owner && e.catalog_id.as_deref() == Some(catalog_id))
+        .map(|e| e.id)
+}
+
+fn steps(game: &mut Game, n: u32) {
+    for _ in 0..n {
+        game.step();
+    }
+}
+
+/// Build a Coalition barracks next to the start and return its id.
+fn coalition_barracks(game: &mut Game) -> EntityId {
+    let dozer = find(game, 0, "c_dozer").expect("dozer");
+    game.command(
+        0,
+        Command::Construct {
+            builders: vec![dozer],
+            building_id: "coalition_barracks".into(),
+            x: -80_000,
+            z: -108_000,
+        },
+    )
+    .expect("barracks placement");
+    for _ in 0..1200 {
+        game.step();
+        if let Some(b) = game.entities.values().find(|e| {
+            e.owner == 0
+                && e.catalog_id.as_deref() == Some("coalition_barracks")
+                && e.construction.is_none()
+        }) {
+            return b.id;
+        }
+    }
+    panic!("barracks never finished");
+}
+
+#[test]
+fn catalog_has_all_authored_content() {
+    let c = GameCatalog::embedded().counts();
+    assert_eq!(c.factions, 3);
+    assert_eq!(c.maps, 14);
+    assert!(c.units >= 60, "units: {}", c.units);
+    assert!(c.buildings >= 60, "buildings: {}", c.buildings);
+    for f in ["coalition", "meridian", "ashfall"] {
+        let def = GameCatalog::embedded().faction(f).expect("faction");
+        let builder = def["builder"].as_str().expect("builder id");
+        assert!(
+            UnitSpec::from_catalog(builder).is_some(),
+            "{f} builder {builder}"
+        );
+        assert!(UnitSpec::from_building_catalog(&format!("{f}_hq")).is_some());
+    }
+}
+
+#[test]
+fn every_map_starts_for_its_authored_player_counts() {
+    let catalog = GameCatalog::embedded();
+    for map in catalog.raw()["maps"].as_array().unwrap() {
+        let id = map["id"].as_str().unwrap();
+        let layout = catalog.map_layout(id).unwrap();
+        let terrain = TerrainMap::embedded(id).unwrap();
+        assert!(terrain.n > 0);
+        for players in [2, layout.starts.len().max(2)] {
+            let factions = [Faction::Coalition, Faction::Meridian, Faction::Ashfall];
+            let cfg = Config {
+                seed: 9,
+                half_extent_milli: 1,
+                players: (0..players)
+                    .map(|i| PlayerConfig {
+                        faction: factions[i % 3],
+                        team: (i % 2) as u8,
+                        starting_credits: 5000,
+                    })
+                    .collect(),
+            };
+            let game = Game::new_on_map(cfg, id)
+                .unwrap_or_else(|e| panic!("{id} with {players} players: {e:?}"));
+            // Every player gets an HQ and a builder.
+            for p in 0..players {
+                let owned = game.entities.values().filter(|e| e.owner == p).count();
+                assert_eq!(owned, 2, "{id}: player {p} starts with {owned} entities");
+            }
+            assert_eq!(
+                game.objectives.len(),
+                layout.derricks.len() + layout.refineries.len()
+            );
+            assert_eq!(game.piles.len(), layout.supply_piles.len());
+        }
+    }
+}
+
+#[test]
+fn unknown_map_is_rejected() {
+    let cfg = Config {
+        seed: 1,
+        half_extent_milli: 1,
+        players: vec![],
+    };
+    assert_eq!(
+        Game::new_on_map(cfg, "nowhere").err(),
+        Some(GameError::UnknownMap)
+    );
+}
+
+#[test]
+fn construction_then_training_spends_credits_and_produces_a_unit() {
+    let mut g = two_player("dustdevil", 2030);
+    let start = g.players[0].credits;
+    let barracks = coalition_barracks(&mut g);
+    let after_build = g.players[0].credits;
+    assert!(after_build < start, "construction should cost credits");
+    g.command(
+        0,
+        Command::Train {
+            building: barracks,
+            unit_id: "c_ranger".into(),
+        },
+    )
+    .expect("barracks trains Raiders");
+    assert!(
+        g.players[0].credits < after_build,
+        "training should cost credits"
+    );
+    steps(&mut g, 600);
+    assert!(
+        find(&g, 0, "c_ranger").is_some(),
+        "a Raider should be trained"
+    );
+    assert!(g.drain_events().iter().any(|e| matches!(e,
+        GameEvent::UnitProduced { owner: 0, unit_id, .. } if unit_id == "c_ranger")));
+}
+
+#[test]
+fn production_rejects_other_factions_units_and_other_players() {
+    let mut g = two_player("dustdevil", 7);
+    let barracks = coalition_barracks(&mut g);
+    let foreign = GameCatalog::embedded().faction("meridian").unwrap()["trains"]["barracks"]
+        .as_array()
+        .and_then(|a| a.first())
+        .and_then(|v| v.as_str())
+        .expect("meridian barracks roster")
+        .to_owned();
+    assert_eq!(
+        g.command(
+            0,
+            Command::Train {
+                building: barracks,
+                unit_id: foreign
+            }
+        ),
+        Err(GameError::InvalidUnit)
+    );
+    assert!(g
+        .command(
+            1,
+            Command::Train {
+                building: barracks,
+                unit_id: "c_ranger".into()
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn cancelling_production_refunds_the_full_cost() {
+    let mut g = two_player("dustdevil", 11);
+    let barracks = coalition_barracks(&mut g);
+    let before = g.players[0].credits;
+    g.command(
+        0,
+        Command::Train {
+            building: barracks,
+            unit_id: "c_ranger".into(),
+        },
+    )
+    .unwrap();
+    assert!(g.players[0].credits < before);
+    g.command(
+        0,
+        Command::CancelProduction {
+            building: barracks,
+            index: 0,
+        },
+    )
+    .unwrap();
+    assert_eq!(g.players[0].credits, before);
+    assert_eq!(
+        g.command(
+            0,
+            Command::CancelProduction {
+                building: barracks,
+                index: 0
+            }
+        ),
+        Err(GameError::InvalidCommand)
+    );
+}
+
+#[test]
+fn construction_cannot_overlap_the_headquarters() {
+    let mut g = two_player("dustdevil", 3);
+    let dozer = find(&g, 0, "c_dozer").unwrap();
+    let hq = find(&g, 0, "coalition_hq").unwrap();
+    let (x, z) = (g.entities[&hq].x, g.entities[&hq].z);
+    let credits = g.players[0].credits;
+    assert!(g
+        .command(
+            0,
+            Command::Construct {
+                builders: vec![dozer],
+                building_id: "coalition_barracks".into(),
+                x,
+                z,
+            }
+        )
+        .is_err());
+    assert_eq!(g.players[0].credits, credits);
+}
+
+#[test]
+fn capturing_a_derrick_gives_ownership_and_income() {
+    let mut g = two_player("dustdevil", 5);
+    let barracks = coalition_barracks(&mut g);
+    g.command(
+        0,
+        Command::Train {
+            building: barracks,
+            unit_id: "c_ranger".into(),
+        },
+    )
+    .unwrap();
+    steps(&mut g, 600);
+    let raider = find(&g, 0, "c_ranger").expect("raider");
+    let (rx, rz) = (g.entities[&raider].x, g.entities[&raider].z);
+    let target = g
+        .objectives
+        .iter()
+        .filter(|o| o.kind == ObjectiveKind::Derrick)
+        .min_by_key(|o| {
+            let dx = i64::from(o.x - rx);
+            let dz = i64::from(o.z - rz);
+            dx * dx + dz * dz
+        })
+        .unwrap()
+        .id;
+    g.command(
+        0,
+        Command::Capture {
+            ids: vec![raider],
+            objective: target,
+        },
+    )
+    .unwrap();
+    let mut captured_at = None;
+    for _ in 0..30 * 120 {
+        g.step();
+        if g.objectives[target as usize].owner == Some(0) {
+            captured_at = Some(g.tick);
+            break;
+        }
+    }
+    assert!(
+        captured_at.is_some(),
+        "derrick should be captured within two minutes"
+    );
+    let credits = g.players[0].credits;
+    steps(&mut g, 30 * 20);
+    assert!(
+        g.players[0].credits > credits,
+        "a held derrick should pay income"
+    );
+}
+
+#[test]
+fn combat_uses_catalog_weapons_and_reports_deaths() {
+    let mut g = two_player("dustdevil", 13);
+    let hq = find(&g, 1, "meridian_hq").unwrap();
+    let (x, z) = (g.entities[&hq].x, g.entities[&hq].z);
+    g.players[0].credits = 50_000;
+    g.command(
+        1,
+        Command::SpawnCatalogUnit {
+            unit_id: "c_ranger".into(),
+            x: x + 8000,
+            z,
+        },
+    )
+    .unwrap();
+    let foe = g
+        .entities
+        .values()
+        .filter(|e| e.owner == 1)
+        .map(|e| e.id)
+        .max()
+        .unwrap();
+    g.command(
+        0,
+        Command::SpawnCatalogUnit {
+            unit_id: "c_ranger".into(),
+            x: x + 14_000,
+            z,
+        },
+    )
+    .unwrap();
+    let mine = g
+        .entities
+        .values()
+        .filter(|e| e.owner == 0)
+        .map(|e| e.id)
+        .max()
+        .unwrap();
+    g.command(
+        0,
+        Command::Attack {
+            ids: vec![mine],
+            target: foe,
+        },
+    )
+    .unwrap();
+    let hp = g.entities[&foe].hp;
+    steps(&mut g, 60);
+    let hit = g.entities.get(&foe).map(|e| e.hp);
+    assert!(
+        hit.map_or(true, |now| now < hp),
+        "the attack should deal damage"
+    );
+    steps(&mut g, 30 * 30);
+    if !g.entities.contains_key(&foe) {
+        assert!(g.drain_events().iter().any(|e| matches!(e,
+            GameEvent::EntityDestroyed { id, owner: 1, building: false } if *id == foe)));
+    }
+}
+
+#[test]
+fn bots_play_deterministically_and_build_armies() {
+    fn run() -> (u64, usize, usize) {
+        let mut g = two_player("dustdevil", 99);
+        for _ in 0..30 * 60 * 4 {
+            g.ai_step(0, 2).unwrap();
+            g.ai_step(1, 2).unwrap();
+            g.step();
+        }
+        let count = |o| g.entities.values().filter(|e| e.owner == o).count();
+        (g.fingerprint(), count(0), count(1))
+    }
+    let a = run();
+    assert_eq!(a, run(), "same seed and inputs must give the same game");
+    assert!(a.1 > 2 && a.2 > 2, "both bots should expand: {a:?}");
+}
+
+#[test]
+fn lockstep_applies_frames_in_player_and_sequence_order() {
+    let mut a = two_player("dustdevil", 21);
+    let mut b = a.clone();
+    let d0 = find(&a, 0, "c_dozer").unwrap();
+    let d1 = find(&a, 1, "m_dozer")
+        .or_else(|| {
+            a.entities
+                .values()
+                .find(|e| e.owner == 1 && e.kind == EntityKind::Unit)
+                .map(|e| e.id)
+        })
+        .unwrap();
+    let frames = vec![
+        network::CommandFrame {
+            tick: 2,
+            player: 1,
+            sequence: 0,
+            command: Command::Move {
+                ids: vec![d1],
+                x: 0,
+                z: 0,
+            },
+        },
+        network::CommandFrame {
+            tick: 2,
+            player: 0,
+            sequence: 0,
+            command: Command::Move {
+                ids: vec![d0],
+                x: 0,
+                z: 0,
+            },
+        },
+    ];
+    let mut la = network::Lockstep::default();
+    let mut lb = network::Lockstep::default();
+    for f in &frames {
+        la.submit(0, f.clone()).unwrap();
+    }
+    for f in frames.iter().rev() {
+        lb.submit(0, f.clone()).unwrap();
+    }
+    for _ in 0..200 {
+        la.advance(&mut a).unwrap();
+        lb.advance(&mut b).unwrap();
+    }
+    assert_eq!(a.fingerprint(), b.fingerprint());
+    // Old ticks and replayed sequences are refused.
+    assert!(la
+        .submit(
+            a.tick,
+            network::CommandFrame {
+                tick: 0,
+                player: 0,
+                sequence: 5,
+                command: Command::Stop { ids: vec![d0] }
+            }
+        )
+        .is_err());
+    assert!(la
+        .submit(
+            a.tick,
+            network::CommandFrame {
+                tick: a.tick,
+                player: 0,
+                sequence: 0,
+                command: Command::Stop { ids: vec![d0] }
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn debug_spawn_commands_are_flagged() {
+    let spec = UnitSpec::infantry();
+    assert!(Command::Spawn { x: 0, z: 0, spec }.is_debug());
+    assert!(Command::SpawnCatalogUnit {
+        unit_id: "c_ranger".into(),
+        x: 0,
+        z: 0
+    }
+    .is_debug());
+    assert!(!Command::Stop { ids: vec![1] }.is_debug());
+    assert!(!Command::Train {
+        building: 1,
+        unit_id: "c_ranger".into()
+    }
+    .is_debug());
+}
+
+#[test]
+fn career_levels_titles_and_awards() {
+    use faultline_core::career::*;
+    assert_eq!(level_for_xp(0), 1);
+    for level in 1..60 {
+        assert_eq!(level_for_xp(xp_for_level(level)), level);
+        if level > 1 {
+            assert_eq!(level_for_xp(xp_for_level(level) - 1), level - 1);
+        }
+    }
+    assert_eq!(title_for_level(1), "Recruit");
+    assert_eq!(title_for_level(10), "Captain");
+    assert_eq!(title_for_level(99), "General of the Army");
+    let mut c = Career::default();
+    let win = finish_match(&mut c, true, false, 3000, 12.0, 40, 5, 2, &["ace".into()]);
+    assert_eq!((c.played, c.wins, c.streak), (1, 1, 1));
+    assert!(win.xp > 0 && matches!(win.grade, 'S' | 'A' | 'B'));
+    let loss = finish_match(&mut c, false, true, 0, 1.0, 0, 30, 0, &[]);
+    assert_eq!((c.played, c.losses, c.streak, c.best_streak), (2, 1, 0, 1));
+    assert_eq!(loss.grade, 'D');
+    assert_eq!(c.medals.get("ace"), Some(&1));
+}
