@@ -354,6 +354,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       else fx.ring(T.x, T.kind === 'bld' ? T.gh : gy(T.x, T.z), T.z, T.r * 1.6, w.proj === 'pulse' ? 0x66d9ff : 0xff5540, .9);
     },
     pd(e, p) { if (!vis(e.x, e.z)) return; const y = (e.kind === 'bld' ? e.gh : gy(e.x, e.z)) + 2.4; for (let i = 0; i < 3; i++) fx.tracer(e.x, y, e.z, p.x + (Math.random() - .5), p.y + (Math.random() - .5), p.z + (Math.random() - .5), true); sfx('auto', e.x, e.z); },
+    flare(e) { if (vis(e.x, e.z)) { const y = gy(e.x, e.z) + e.h - .6; for (let i = 0; i < 4; i++) fx.spark(e.x + (Math.random() - .5) * 4, y - Math.random() * 1.5, e.z + (Math.random() - .5) * 4, 3); } },
     intercept(x, y, z) { if (vis(x, z)) { fx.boom(x, y, z, 1.3, 'air'); sfx('boom', x, z); } },
     stun(t) { if (vis(t.x, t.z)) fx.ring(t.x, t.kind === 'bld' ? t.gh : gy(t.x, t.z), t.z, t.r * 1.4, 0x66d9ff, .7); },
     paradrop(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, b.r * 1.5, 0xffe066, .9); },
@@ -363,10 +364,11 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       const fly = (model, f, off, alt, lead, dur, sc = 1) => { const g = assemble(model, matFor(pl.i, f)); g.scale.setScalar(sc); scene.add(g); planes.push({ g, x0: x - ca * 260 - sa * off, z0: z - sa * 260 + ca * off, x1: x + ca * 260 - sa * off, z1: z + sa * 260 + ca * off, y: y + alt, t: -lead, dur, rot: Math.atan2(ca, sa) }); };
       if (id === 'strike') { fly(unitModel({ id: 'c_raptor', f: 'coalition', mk: 'jet', mo: { type: 'raptor' }, fly: true, armor: 'air' }), 'coalition', -5, 22, 0, 5.2); fly(unitModel({ id: 'c_raptor', f: 'coalition', mk: 'jet', mo: { type: 'raptor' }, fly: true, armor: 'air' }), 'coalition', 6, 23, .25, 5.2); sfx('jet', x, z); }
       else if (id === 'carpet') { fly(planeModel('bomber'), 'coalition', 0, 34, 0, 7.6); sfx('jet', x, z); }
+      else if (id === 'mop') { fly(planeModel('bomber'), 'coalition', 0, 40, .4, 8); sfx('jet', x, z); }
       else if (id === 'airdrop') { fly(planeModel('cargo'), 'coalition', 0, 30, 0, 7.4); sfx('jet', x, z); }
       if (pl.team === myTeam || vis(x, z)) { fx.ring(x, y, z, 6, id === 'repair' ? 0x66ff99 : id === 'recon' ? 0x7fd0ff : 0xff5540, 1.4); }
       if (id === 'blackout' && vis(x, z)) for (let i = 0; i < 20; i++) fx.spark(x + (Math.random() - .5) * 30, y + 3 + Math.random() * 4, z + (Math.random() - .5) * 30, 3);
-      if (id === 'scudstrike' || id === 'firestorm') sfx('missile', hq.x, hq.z);
+      if (id === 'scudstrike' || id === 'firestorm' || id === 'hgv' || id === 'shahedwave') sfx('missile', hq.x, hq.z);
     },
   };
   function shake(x, z, a) { const d = Math.hypot(x - R.cam.x, z - R.cam.z); shakeA = Math.min(1.6, shakeA + a * clamp(1 - d / (R.cam.dist * 1.6), 0, 1)); }

@@ -1,8 +1,8 @@
-import { F, U, B, POW, DIFF, CHOICE, KIT, hasReq, costOf } from './data.js';
+import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, hasReq, costOf } from './data.js';
 import { TAU } from './util.js';
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const DMGPOW = { strike: 1, carpet: 1, dronestrike: 1, barrage: 1, firestorm: 1, scudstrike: 1, tomahawk: 1, dongfeng: 1, mortars: 1, heist: 1 };
+const DMGPOW = { strike: 1, carpet: 1, dronestrike: 1, barrage: 1, firestorm: 1, scudstrike: 1, tomahawk: 1, dongfeng: 1, mortars: 1, heist: 1, mop: 1, hgv: 1, shahedwave: 1 };
 
 export function aiInit(G, pl) {
   const D = DIFF[pl.ai];
@@ -49,9 +49,11 @@ export function aiStep(G, pl) {
   const idle = builders.filter(e => e.o.t === 'idle'); A.save = 0;
   if (idle.length && sites.length < (D.prod > 1 ? 2 : 1)) {
     let want = null; const need = {};
-    if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
+    if (!have.hq) want = 'hq';
+    else if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
     if (!want) for (const r of A.bo) { need[r] = (need[r] || 0) + 1; if ((have[r] || 0) < need[r]) { want = r; break; } }
-    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
+    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa', 'super'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
+    if (!want && D.pw && !have.super && G.t > 600 && pl.credits > 6500 && army.length >= 10 && hasReq(pl, B[pl.f + '_super'].req)) want = 'super';
     if (want && B[pl.f + '_' + want].excl && have[B[pl.f + '_' + want].excl]) want = null;
     if (want) {
       const def = B[pl.f + '_' + want];
@@ -79,6 +81,7 @@ export function aiStep(G, pl) {
     if (builders.length + qb < (G.t > 240 && D.prod >= 1 ? 2 : 1)) cmd({ k: 'train', b: hq.id, u: f.builder });
     else if (pilesLeft && haulers.length + qh < wantH && (depots || haulers.length < 2)) cmd({ k: 'train', b: hq.id, u: f.hauler });
   }
+  if (!builders.length && hq && hq.done && !hq.q.length && pl.credits < costOf(pl, U[f.builder])) { const spare = pl.blds.find(b => b.done && ['aa', 'turret', 'relay', 'tech', 'airfield', 'power'].includes(b.def.role)); if (spare) cmd({ k: 'sell', b: spare.id }); }
   if (!haulers.length && hq && !hq.q.length && pl.credits < U[f.hauler].cost && G.piles.some(p => p.amt > 0)) {
     const spare = pl.blds.find(b => b.done && ['relay', 'tech', 'airfield', 'aa', 'turret'].includes(b.def.role)); if (spare) cmd({ k: 'sell', b: spare.id });
   }
@@ -128,6 +131,7 @@ export function aiStep(G, pl) {
       else cmd({ k: 'mission', ids: [e.id], doc: a.includes('raid') ? 'raid' : a[0], x: tx + (rng() - .5) * 14, z: tz + (rng() - .5) * 14 });
     }
     if (pl.f === 'coalition' && !pl.logi && pl.credits > 2600) cmd({ k: 'buy', id: 'logi' });
+    if (D.pw && army.length >= 10) { const opts = UPG[pl.f].filter(u => !pl.up[u.id] && !pl.researching(u.id) && pl.credits > u.cost + 1800 && pl.blds.some(b => b.done && !b.rs && b.def.role === u.bld)); if (opts.length) { const u = opts[Math.floor(rng() * opts.length)], b = pl.blds.find(b => b.done && !b.rs && b.def.role === u.bld); cmd({ k: 'upgrade', id: u.id, b: b.id }); } }
     if (D.pw) { let rb = null, rc = 1e9; for (const s of pl.pw) { const P = POW[s.id]; if (pl.res[s.id] || s.tier > pl.rank || pl.researching(s.id) || P.res >= rc) continue; const b = pl.blds.find(b => b.done && !b.rs && b.def.role === P.bld); if (b) { rb = { s, b }; rc = P.res; } }
       A.rsave = rb && army.length >= 8 ? rc + 300 : 0;
       if (rb && pl.credits >= rc + (army.length >= 8 ? 300 : 900)) { cmd({ k: 'research', id: rb.s.id, b: rb.b.id }); A.rsave = 0; } }
