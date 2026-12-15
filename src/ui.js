@@ -196,7 +196,7 @@ export function createUI(R, app) {
   function rebuildPanel() {
     const c = $('#cmd'); c.innerHTML = ''; btns = []; tip(null);
     const es = selEnts(), own = es.filter(mine), one = es.length === 1 ? es[0] : null, f = F[pl.f];
-    const port = $('#port'), q = $('#queue'), mu = $('#multi'); q.innerHTML = ''; mu.innerHTML = '';
+    const port = $('#port'), q = $('#queue'), mu = $('#multi'); q.innerHTML = ''; mu.innerHTML = ''; $('#cargo').innerHTML = ''; cargoSig = '';
     if (!es.length) { port.style.backgroundImage = ''; port.firstChild.textContent = ''; $('#iname').textContent = ''; $('#icls').textContent = ''; $('#idesc').textContent = spectate ? 'Observer mode. Arrow keys scroll, wheel zooms.' : 'Select a unit or building.'; $('#istat').innerHTML = ''; $('#ihp').style.visibility = 'hidden'; return; }
     $('#ihp').style.visibility = 'visible';
     if (one) { const d = one.def; bg(port, d); port.firstChild.textContent = one.def.civ && one.occ >= 0 ? G.players[one.occ].name : one.p < 0 ? 'Neutral' : one.p === me ? '' : G.players[one.p].name; $('#iname').textContent = d.name + (one.vet ? ' · ' + RANKS[one.vet].name : ''); $('#icls').textContent = d.cls; $('#idesc').textContent = d.desc; }
@@ -231,7 +231,7 @@ export function createUI(R, app) {
       if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, label: 'Guard<br>area<br>(G)', on: () => (mode && mode.t === 'guard') || (!mode && own.some(e => e.alive && e.o.t === 'guard')), act: () => setMode({ t: 'guard' }), tip: () => ({ title: 'Guard area', cls: 'Hotkey G', desc: 'Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.' }) });
       addBtn(c, { txt: 1, label: 'Stop<br>(S)', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
       if (own.some(e => e.def.role === 'hauler')) addBtn(c, { txt: 1, label: 'Gather', act: () => cmd({ k: 'haul', ids }), tip: () => ({ title: 'Gather supplies', cls: 'Hauler', desc: 'Collect from the nearest supply pile.' }) });
-      if (own.some(e => e.def.carry || e.def.ride)) addBtn(c, { txt: 1, label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry || e.def.ride) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: own.some(e => e.def.carry) ? 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' : 'Riders hop out here. Right-click a Humvee with infantry selected to load them; they fire out while on board.' }) });
+      if (own.some(e => e.def.carry || e.def.ride)) addBtn(c, { txt: 1, label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry || e.def.ride) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: own.some(e => e.def.carry) ? 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' : 'Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board. Click a rider in the panel to let just them out.' }) });
       if (pl.f === 'coalition' && own.some(e => e.def.tags.includes('veh') && !e.def.fly && !e.def.role)) for (const id in KIT) { const K = KIT[id]; addBtn(c, { txt: 1, label: K.name.replace(' ', '<br>') + '<br>$' + K.cost, off: () => !own.some(e => e.alive && !e.kit && e.def.tags.includes('veh') && !e.def.fly && !e.def.role), act: () => sfx(cmd({ k: 'kit', ids, id }) ? 'click' : 'deny'), tip: () => ({ title: K.name, cls: 'Field kit · one per vehicle', desc: K.desc, cost: K.cost }) }); }
       if (own.some(e => e.def.jet)) addBtn(c, { txt: 1, label: 'Return<br>to base', act: () => cmd({ k: 'rtb', ids }), tip: () => ({ title: 'Return to base', cls: 'Aircraft', desc: 'Land and rearm at the airfield.' }) });
     }
@@ -252,9 +252,41 @@ export function createUI(R, app) {
       if (d.sat && one.p === me && one.done) st.push(`<span><b>${one.orbit ? 'Next pass' : 'Launch in'}</b>${fmtTime(Math.max(0, one.satT))}</span>`);
       if (d.cap) st.push(`<span><b>Cargo</b>$${one.carry} / ${d.cap}</span>`); if ((d.carry || d.gar || d.net || d.ride) && mine(one)) st.push(`<span><b>${d.net ? 'In tunnels' : 'On board'}</b>${G.usedIn(one)} / ${G.capOf(one)}</span>`); if (one.rs && one.p === me) st.push(`<span><b>Researching</b>${(one.rs.up ? UPGS : POW)[one.rs.id].name} ${Math.floor((1 - one.rs.t / one.rs.total) * 100)}%</span>`); if (d.bw) st.push(`<span><b>Bandwidth</b>${one.kind === 'bld' ? '+' + d.bw : d.bw}</span>`); if (d.auton && one.p === me) st.push(`<span><b>Order</b>${one.spT > G.t ? 'Spoofed' : one.stall ? 'No bandwidth' : one.ms ? DOCS[one.ms.doc].name : 'None'}</span>`); if (one.dark) st.push(`<span><b>Dark Factory</b>on</span>`); if (d.revive && one.p === me) st.push(`<span><b>Revive</b>${one.revT > G.t ? Math.ceil(one.revT - G.t) + 's' : 'ready'}</span>`); if (one.scav) st.push(`<span><b>Scavenged</b>+${one.scav * 10}%</span>`); if (one.burnT > G.t) st.push(`<span><b>Burning</b>${Math.ceil(one.burnT - G.t)}s</span>`); if (one.shockT > G.t) st.push(`<span><b>Crew shocked</b>${Math.ceil(one.shockT - G.t)}s</span>`); if (d.nade && one.p === me) st.push(`<span><b>Grenade</b>${one.nadeT > G.t ? Math.ceil(one.nadeT - G.t) + 's' : 'ready'}</span>`); if (one.pinT > G.t) st.push(`<span><b>Pinned</b>${Math.ceil(one.pinT - G.t)}s</span>`); if (one.kit) st.push(`<span><b>Kit</b>${KIT[one.kit].name}</span>`); if (one.up) st.push(`<span><b>Scrap upgrades</b>${one.up}</span>`); if (one.off > G.t) st.push(`<span><b>Disabled</b>${Math.ceil(one.off - G.t)}s</span>`); if (one.kind === 'bld' && !one.done) st.push(`<span><b>Construction</b>${Math.floor(one.bp * 100)}%</span>`);
       if (d.role === 'derrick') st.push(`<span><b>Owner</b>${one.p < 0 ? 'none' : G.players[one.p].name}</span>`);
+      abilityStats(one, d, st);
       $('#istat').innerHTML = st.join('');
+      cargoList(one);
       const q = $('#queue');
       if (one.kind === 'bld' && one.p === me && !spectate) { if (q.children.length !== one.q.length) { q.innerHTML = ''; one.q.forEach((it, i) => { const c = el('div', 'qi', '<i></i>'); bg(c, U[it.id]); c.title = 'Click to cancel'; c.onclick = () => { cmd({ k: 'cancel', b: one.id, i }); sfx('click'); }; q.appendChild(c); }); } if (one.q.length) q.firstChild.firstChild.style.width = (1 - one.q[0].t / one.q[0].total) * 100 + '%'; }
+    }
+  }
+
+  /* live state of the motor pool abilities, for the selected vehicle */
+  function abilityStats(one, d, st) {
+    if (one.kind !== 'unit') return;
+    const cd = t => (t > G.t ? Math.ceil(t - G.t) + 's' : 'ready'), own = one.p === me;
+    if (d.smoke && own) st.push(`<span><b>Smoke</b>${cd(one.smkCd)}</span>`); if (one.smkT > G.t) st.push(`<span><b>In smoke</b>${Math.ceil(one.smkT - G.t)}s</span>`);
+    if (d.tow && own) st.push(`<span><b>TOW</b>${cd(one.towT)}</span>`);
+    if (d.era && own) st.push(`<span><b>Reactive armor</b>${cd(one.eraT)}</span>`);
+    if (d.aps && own) st.push(`<span><b>Afghanit</b>${cd(one.apsT)}</span>`);
+    if (d.hull && own) st.push(`<span><b>Hull down</b>${!(one.v > .5) && G.t - (one.mvT != null ? one.mvT : one.born) > 3 ? 'yes' : 'no'}</span>`);
+    if (one.scootT > G.t) st.push(`<span><b>Scooting</b>${Math.ceil(one.scootT - G.t)}s</span>`);
+    if (d.ramp && one.rampN) st.push(`<span><b>Thermal lock</b>+${one.rampN * 15}%</span>`);
+    if (d.excal && own) st.push(`<span><b>Excalibur</b>${(one.shN || 0) % d.excal === d.excal - 1 ? 'next shell' : 'in ' + (d.excal - 1 - (one.shN || 0) % d.excal)}</span>`);
+  }
+  /* who is inside the selected vehicle, building, pillbox or tunnel: one card each with health, click one to let just them out */
+  let cargoSig = '';
+  function cargoList(one) {
+    const box = $('#cargo'), d = one.def;
+    const show = !!(d.carry || d.gar || d.net || d.ride) && mine(one); $('#idata').classList.toggle('cg', show); $('#iname').title = show ? d.desc : '';
+    if (!show) { if (cargoSig) { box.innerHTML = ''; cargoSig = ''; } return; }
+    const us = G.cargoOf(one).sort((a, b) => a.id - b.id), sig = one.id + ':' + us.map(u => u.id + '.' + Math.ceil(u.hp / u.maxHp * 20) + '.' + u.vet + (u.def.ride ? '.' + G.usedIn(u) : '')).join();
+    if (sig === cargoSig) return; cargoSig = sig; box.innerHTML = '';
+    if (!us.length) { box.appendChild(el('div', 'cgnone', d.net ? 'Nobody in the tunnels.' : 'Empty. Right-click it with infantry selected to load them.')); return; }
+    for (const u of us) {
+      const k = u.hp / u.maxHp, sub = u.def.ride ? G.cargoOf(u) : [], c = el('div', 'ci', `<i style="width:${k * 100}%;background:${k > .6 ? '#4ade80' : k > .3 ? '#facc15' : '#f05545'}"></i>${u.vet ? `<em>${'★'.repeat(u.vet)}</em>` : ''}${sub.length ? `<b>+${sub.length}</b>` : ''}<span>${u.def.name}</span>`);
+      bg(c, u.def); c.title = `${u.def.name}${u.vet ? ' · ' + RANKS[u.vet].name : ''} · ${Math.ceil(u.hp)} / ${u.maxHp} HP${sub.length ? ' · carrying ' + sub.map(x => x.def.name).join(', ') : ''}\nClick to let them out here.`;
+      c.onclick = () => sfx(cmd({ k: 'unload', b: one.id, one: u.id }) ? 'click' : 'deny');
+      box.appendChild(c);
     }
   }
 

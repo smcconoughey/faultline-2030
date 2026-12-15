@@ -330,7 +330,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (!vis(p.x, p.z)) return; const k = p.vis || p.k, s = p.w.splash || (k === 'shell' ? 1.7 : 2.3);
       fx.boom(p.x, p.y, p.z, s * (k === 'scud' ? 1.3 : 1), p.air ? 'air' : s > 6 ? 'big' : 'he'); sfx(s > 6 ? 'bigboom' : 'boom', p.x, p.z); shake(p.x, p.z, s * .12);
     },
-    boom(x, y, z, s, kind) { if (!vis(x, z)) return; fx.boom(x, y, z, s, kind); if (kind !== 'dust') { sfx(s > 6 ? 'bigboom' : 'boom', x, z); shake(x, z, s * .1); } },
+    boom(x, y, z, s, kind) { if (!vis(x, z)) return; fx.boom(x, y, z, s, kind); if (kind !== 'dust' && kind !== 'smoke') { sfx(s > 6 ? 'bigboom' : 'boom', x, z); shake(x, z, s * .1); } },
     die(e) {
       const v = views.get(e.id); if (!v) return; views.delete(e.id);
       if (v.civ) { R.civRuin(e.civ); if (!vis(e.x, e.z)) return; const s = e.r * 2; for (let i = 0; i < 4; i++) fx.boom(e.x + (Math.random() - .5) * s * .7, e.gh + 1 + Math.random() * v.mh * .5, e.z + (Math.random() - .5) * s * .7, s * .3, 'he'); fx.boom(e.x, e.gh, e.z, s, 'dust'); sfx('bigboom', e.x, e.z); shake(e.x, e.z, 1.2); return; }
