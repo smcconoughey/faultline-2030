@@ -437,6 +437,8 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     flare(e) { if (vis(e.x, e.z)) { const y = gy(e.x, e.z) + e.h - .6; for (let i = 0; i < 4; i++) fx.spark(e.x + (Math.random() - .5) * 4, y - Math.random() * 1.5, e.z + (Math.random() - .5) * 4, 3); } },
     intercept(x, y, z) { if (vis(x, z)) { fx.boom(x, y, z, 1.3, 'air'); sfx('boom', x, z); } },
     stun(t) { if (vis(t.x, t.z)) fx.ring(t.x, t.kind === 'bld' ? t.gh : gy(t.x, t.z), t.z, t.r * 1.4, 0x66d9ff, .7); },
+    hpm(e, a, H) { if (!vis(e.x, e.z)) return; const y = gy(e.x, e.z) + 3; for (let i = -3; i <= 3; i++) { const b = a + i * H.cone / 6; fx.tracer(e.x, y, e.z, e.x + Math.sin(b) * H.range, y + 5, e.z + Math.cos(b) * H.range, true); } fx.ring(e.x, gy(e.x, e.z), e.z, 4, 0xffb050, .5); sfx('auto', e.x, e.z); },
+    dig(e, T) { if (vis(T.x, T.z) || T.team === myTeam) fx.ring(T.x, T.gh, T.z, T.r * 1.5, 0xffa030, 1.6); if (vis(e.x, e.z)) fx.boom(e.x, gy(e.x, e.z), e.z, 1.6, 'dust'); },
     paradrop(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, b.r * 1.5, 0xffe066, .9); },
     salvage(w) { if (vis(w.x, w.z)) fx.ring(w.x, gy(w.x, w.z), w.z, 2.4, 0xffe066, .7); },
     power(id, pl, x, z, hq) {
@@ -457,6 +459,10 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   /* ---------- selection rings, ghost, reticle ---------- */
   const ringGeo = new THREE.RingGeometry(.86, 1, 28).rotateX(-HP), ringMesh = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), 500);
   ringMesh.frustumCulled = false; ringMesh.renderOrder = 4; ringMesh.count = 0; scene.add(ringMesh);
+  /* contact shadows: a soft dark patch under every ground unit, so vehicles and squads sit on the terrain instead of floating over it */
+  const aoTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 3, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.6)'); g.addColorStop(.5, 'rgba(0,0,0,.34)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  const aoMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-HP), new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 700);
+  aoMesh.frustumCulled = false; aoMesh.renderOrder = 1; aoMesh.count = 0; scene.add(aoMesh);
   const _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _c = new THREE.Color(), QI = new THREE.Quaternion();
   let ghost = null, ghostDef = null; const ghostMat = new THREE.MeshBasicMaterial({ color: 0x66ff99, transparent: true, opacity: .42, depthWrite: false });
   const gfoot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-HP), new THREE.MeshBasicMaterial({ color: 0x66ff99, transparent: true, opacity: .3, depthWrite: false })); gfoot.visible = false; gfoot.renderOrder = 5; scene.add(gfoot);
@@ -547,18 +553,20 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     fowT += dt; if (fowT > .08) { updFow(Math.min(1, fowT * 5)); fowT = 0; }
     if ((sweepT += dt) > 1) { sweepT = 0; for (const [id, v] of views) if (!v.e.alive) { scene.remove(v.g); views.delete(id); } }
     updCamera(dt);
-    let rn = 0; const pxPerU = R.h / (2 * Math.tan(camera.fov * Math.PI / 360));
+    let rn = 0, an = 0; const aoOn = R.quality !== 'low', pxPerU = R.h / (2 * Math.tan(camera.fov * Math.PI / 360));
     for (const e of G.ents) {
       if (!e.alive) continue; /* killed this tick: die() already took its view, a new one would freeze in place */
       const v = views.get(e.id) || makeView(e); sync(v, e, alpha, dt);
       if (!v.g.visible) { v.sx = -1e4; continue; }
       const gp = v.g.position; _v.set(gp.x, gp.y + v.mh * .45, gp.z); const dist = _v.distanceTo(camera.position); _v.project(camera);
       if (_v.z > 1 || Math.abs(_v.x) > 1.2 || Math.abs(_v.y) > 1.2) { v.sx = -1e4; } else { v.sx = (_v.x + 1) / 2 * R.w; v.sy = (1 - _v.y) / 2 * R.h; v.sr = Math.max(e.r, v.inf ? 1 : e.r) * pxPerU / dist * 1.15; }
+      if (aoOn && v.sx > -1e3 && e.kind === 'unit' && !e.def.fly && !e.in && an < 700) { const k = e.r * (v.inf ? 1.5 : 1.2); _m.compose(_v2.set(gp.x, gp.y + .07, gp.z), v.g.quaternion, _s.set(v.inf ? k : k * .82, 1, v.inf ? k : k * 1.3)); aoMesh.setMatrixAt(an++, _m); }
       if ((R.sel.has(e.id) || R.hover === e.id) && rn < 500) {
         const r = v.civ ? e.r * 1.25 : v.bld ? e.def.size * CS * .62 : e.r * 1.25 + .3; _m.compose(_v2.set(gp.x, v.bld ? e.gh + .3 : e.def.fly ? gp.y - .4 : gp.y + .25, gp.z), QI, _s.set(r, 1, r)); ringMesh.setMatrixAt(rn, _m);
         ringMesh.setColorAt(rn, _c.setHex(e.p === me || (v.civ && e.occ === me) ? 0x55ff88 : e.team === myTeam ? 0x66bbff : e.team < 0 ? 0xffe066 : 0xff5544)); rn++;
       }
     }
+    aoMesh.count = an; aoMesh.instanceMatrix.needsUpdate = true;
     ringMesh.count = rn; ringMesh.instanceMatrix.needsUpdate = true; if (ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;
     /* corpses */
     for (let i = corpses.length - 1; i >= 0; i--) {
