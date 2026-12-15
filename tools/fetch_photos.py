@@ -100,20 +100,38 @@ S={
 'm_flanker_j16':['Shenyang J-16','J-16 fighter flight','cat:Shenyang J-16','Shenyang J-11 flight'],
 'a_mortar':['82 mm mortar crew fire','mortar team fighters firing','Afghan National Army 82mm mortar'],
 'a_saboteur':['satchel charge','demolition charge C4 blocks','masked fighter silhouette'],
-'a_quad':['military all-terrain vehicle quad bike','soldiers ATV quad patrol','special forces quad bike'],
-'a_breacher':['improvised armoured truck','improvised armored vehicle truck steel plates','cat:Improvised armoured fighting vehicles'],
-'a_van':['electronic jamming van','van roof antennas','radio monitoring van antennas'],
-'b_dropzone':['container delivery system bundles drop zone','airdrop bundles parachutes land drop zone','CDS bundles parachutes'],
-'b_relay':['tactical satellite dish soldiers','military communications tower antenna','Satellite Transportable Terminal'],
-'b_fb_cram':['Centurion C-RAM','C-RAM land-based Phalanx','cat:Centurion C-RAM'],
-'b_fb_tow':['TOW missile launcher tripod position','BGM-71 TOW tripod fire','TOW missile fired tripod'],
-'b_fb_radar':['AN/TPQ-53 radar','AN/TPQ-36 Firefinder radar','cat:AN/TPQ-53'],
-'b_heavy':['tank factory assembly hall','Lima Army Tank Plant','Uralvagonzavod assembly'],
-'b_cyber':['data center server hall','server room racks aisle','operations center screens wall'],
-'b_pillbox':['concrete pillbox','pillbox bunker','cat:Pillboxes'],
-'b_tunnel':['tunnel entrance military','Cu Chi tunnel entrance','smuggling tunnel entrance'],
-'b_market':['ammunition crates stacked','weapons market stall rifles','bazaar stalls Afghanistan'],
-'b_ied':['improvised explosive device training aid','counter-IED training roadside','IED training lane simulated'],
+'a_quad':['cat:Polaris MRZR', 'cat:All-terrain vehicles of the United States Army', 'cat:Military all-terrain vehicles', 'military all-terrain vehicle quad bike', 'soldiers ATV quad patrol', 'special forces quad bike'],
+'a_breacher':['cat:Improvised armoured fighting vehicles', 'cat:Improvised fighting vehicles', 'improvised armoured truck', 'improvised armored vehicle truck steel plates'],
+'a_van':['cat:Electronic warfare vehicles', 'cat:Signals intelligence vehicles', 'electronic jamming van', 'van roof antennas', 'radio monitoring van antennas'],
+'b_dropzone':['cat:Container Delivery System', 'cat:Airdrops by the United States Air Force', 'container delivery system bundles drop zone', 'airdrop bundles parachutes land drop zone', 'CDS bundles parachutes'],
+'b_relay':['cat:Satellite Transportable Terminal', 'cat:Military satellite communications', 'tactical satellite dish soldiers', 'military communications tower antenna', 'Satellite Transportable Terminal'],
+'b_fb_cram':['cat:Centurion C-RAM', 'cat:Counter Rocket, Artillery, and Mortar', 'Centurion C-RAM', 'C-RAM land-based Phalanx'],
+'b_fb_tow':['cat:BGM-71 TOW launches', 'cat:BGM-71 TOW', 'TOW missile launcher tripod position', 'BGM-71 TOW tripod fire', 'TOW missile fired tripod'],
+'b_fb_radar':['cat:AN/TPQ-53', 'cat:AN/TPQ-36 Firefinder radar', 'cat:AN/TPQ-37 Firefinder radar', 'AN/TPQ-53 radar', 'AN/TPQ-36 Firefinder radar'],
+'b_heavy':['cat:Uralvagonzavod', 'cat:Lima Army Tank Plant', 'cat:Joint Systems Manufacturing Center', 'tank factory assembly hall', 'Lima Army Tank Plant', 'Uralvagonzavod assembly'],
+'b_cyber':['cat:Data centers', 'cat:Server rooms', 'data center server hall', 'server room racks aisle', 'operations center screens wall'],
+'b_pillbox':['cat:Pillboxes', 'cat:Pillboxes in Russia', 'concrete pillbox', 'pillbox bunker'],
+'b_tunnel':['cat:Cu Chi tunnels', 'cat:Smuggling tunnels', 'tunnel entrance military', 'Cu Chi tunnel entrance', 'smuggling tunnel entrance'],
+'b_market':['cat:Ammunition crates', 'cat:Ammunition boxes', 'ammunition crates stacked', 'weapons market stall rifles', 'bazaar stalls Afghanistan'],
+'c_cca':['cat:Kratos XQ-58 Valkyrie', 'cat:General Atomics YFQ-42', 'cat:Anduril YFQ-44 Fury', 'XQ-58A Valkyrie flight', 'XQ-58A Valkyrie', 'YFQ-42A'],
+'c_altius':['cat:Anduril Altius', 'cat:Altius-600', 'cat:Air Launched Effects', 'Altius-600', 'Altius 600 launch unmanned', 'Altius-700', 'air-launched effects drone launch'],
+'m_wolf':['cat:Ghost Robotics Vision 60', 'cat:Quadruped robots', 'Vision 60 quadruped unmanned ground vehicle', 'robot dog Tyndall Air Force Base', 'quadruped robot security patrol', 'semi-autonomous robot dog'],
+'m_hive':['cat:Gremlins (UAV)', 'cat:LOCUST (UAV)', 'cat:Drone swarms', 'drone swarm launch', 'unmanned aircraft launch tube swarm', 'Gremlins drone recovery', 'LOCUST drone swarm launch'],
+'m_micro':['cat:Black Hornet Nano', 'cat:PD-100 Black Hornet', 'Black Hornet nano unmanned aircraft', 'PD-100 Black Hornet', 'Black Hornet personal reconnaissance system', 'nano drone soldier'],
+'b_wolfbay':['cat:Robotics laboratories', 'cat:Robot laboratories', 'robotics laboratory engineers robot', 'Army robotics workshop', 'unmanned ground vehicle workshop', 'robot assembly laboratory'],
+'b_decoy':['cat:Inflatable decoys', 'cat:Military decoys', 'inflatable decoy tank', 'inflatable tank decoy', 'decoy vehicle exercise'],
+'p_tomahawk':['cat:Tomahawk launches', 'cat:BGM-109 Tomahawk launches', 'cat:Launches of BGM-109 Tomahawk', 'Tomahawk land attack missile launch destroyer', 'BGM-109 Tomahawk launch'],
+'p_ewjam':['cat:Boeing EA-18G Growler in flight', 'cat:Boeing EA-18G Growler', 'EA-18G Growler flight', 'EA-18G Growler jamming pod'],
+'p_airlift':['cat:Lockheed C-130 Hercules unloading', 'cat:Cargo pallets', 'cat:Military air cargo', 'C-130 Hercules landing dirt airstrip', 'C-17 offload pallets cargo', 'C-130J cargo pallets unload'],
+'p_dongfeng':['cat:DF-21', 'cat:DF-26', 'cat:DF-17', 'DF-21 missile parade', 'Dongfeng missile parade Beijing', 'DF-26 missile'],
+'p_levy':['cat:Conscription in Russia', 'cat:Military recruits', 'cat:Basic training', 'conscripts training rifles Russia', 'recruits marching training ground', 'new recruits training rifles'],
+'p_heist':['cat:Cyber warfare', 'cat:Cybersecurity exercises', 'cyber operations center screens analysts', 'computer code screen hacking', 'cyber exercise operators screens'],
+'p_mortars':['cat:M120 mortar', 'cat:M252 mortar', 'cat:Mortar fire', '120mm mortar fire', '81mm mortar firing night', 'mortar round leaves tube'],
+'p_scraprun':['cat:Scrapyards', 'cat:Scrap metal', 'scrap metal yard', 'scrap metal truck loaded', 'metal scrapyard pile'],
+'p_decoys':['cat:Inflatable decoys', 'cat:Inflatable tanks', 'inflatable decoy tank', 'inflatable rubber tank decoy'],
+'c_valor2':['cat:Bell V-280 Valor', 'Bell V-280 tiltrotor flight', 'V-280 Valor tiltrotor'],
+'m_wingloong2':['cat:CAIG Wing Loong', 'cat:CAIG Wing Loong II', 'Wing Loong UAV airshow', 'Wing Loong I drone'],
+'b_ied':['cat:Counter-IED training', 'cat:Improvised explosive devices', 'improvised explosive device training aid', 'counter-IED training roadside', 'IED training lane simulated'],
 }
 def api(q):
     g={'generator':'categorymembers','gcmtitle':'Category:'+q[4:],'gcmtype':'file','gcmlimit':60} if q.startswith('cat:') else {'generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap'}
@@ -135,7 +153,7 @@ for slot,qs in S.items():
     if only and slot not in only: continue
     if len([f for f in M0 if f.startswith(slot+'_')])>=2: continue
     got=[];seen=set()
-    for q in qs:
+    for q in [q for q in qs if q.startswith('cat:')] if os.environ.get('CATONLY') else qs:
         try:j=api(q)
         except Exception as e:print('ERR',slot,e);continue
         for p in sorted(j.get('query',{}).get('pages',{}).values(),key=lambda p:p.get('index',0)):
@@ -146,8 +164,8 @@ for slot,qs in S.items():
             if i.get('mime')!='image/jpeg' or i.get('width',0)<900 or i['width']<i['height']:continue
             if p['title'] in seen:continue
             seen.add(p['title']);got.append((p['title'],lic,em.get('License',{}).get('value',''),strip(em.get('Credit',{}).get('value') or em.get('Artist',{}).get('value'))[:90],i['thumburl'],i['descriptionurl']))
-            if len(got)>=5:break
-        if len(got)>=5:break
+            if len(got)>=3:break
+        if len(got)>=3:break
         time.sleep(10)
     for n,g in enumerate(got):
         fn=f'{slot}_{n}.jpg'
