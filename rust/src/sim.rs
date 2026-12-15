@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+mod abilities;
 mod ai;
 mod vision;
 pub use ai::{BotMemory, Stance};
@@ -443,6 +444,19 @@ pub struct Entity {
     /// up and resumes; set for idle and guarding units.
     #[serde(default)]
     pub leash: Option<(i32, i32, i32)>,
+    /// Tick of the last step in which the entity moved (its spawn tick
+    /// until then). Drives entrenching, hull down, evasion and ghillies.
+    #[serde(default)]
+    pub still_since: u64,
+    /// Tick of the last shot, for concealment.
+    #[serde(default)]
+    pub fired_at: Option<u64>,
+    /// Tick from which reactive armour works again.
+    #[serde(default)]
+    pub era_ready: u64,
+    /// (team, until tick) for teams that have detected this entity.
+    #[serde(default)]
+    pub detected: Vec<(u8, u64)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -823,6 +837,7 @@ impl Game {
                 None,
             )?;
         }
+        game.update_detection();
         game.update_vision();
         Ok(game)
     }
@@ -875,6 +890,10 @@ impl Game {
                 movement_remainder: 0,
                 resume: None,
                 leash: None,
+                still_since: self.tick,
+                fired_at: None,
+                era_ready: 0,
+                detected: Vec::new(),
             },
         );
         Ok(id)
@@ -1197,6 +1216,10 @@ impl Game {
                 movement_remainder: 0,
                 resume: None,
                 leash: None,
+                still_since: self.tick,
+                fired_at: None,
+                era_ready: 0,
+                detected: Vec::new(),
             },
         );
         let builder = eligible
@@ -1604,6 +1627,7 @@ impl Game {
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
         if self.tick % VISION_TICKS == 0 {
+            self.update_detection();
             self.update_vision();
         }
         let snapshot = self.entities.clone();
@@ -1623,6 +1647,8 @@ impl Game {
             .map(|p| (p.low_power, p.faction))
             .collect();
         let mut emp_events = Vec::new();
+        let mut era_events: Vec<EntityId> = Vec::new();
+        let tick = self.tick;
         let mut burn_events = Vec::new();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
@@ -1848,16 +1874,21 @@ impl Game {
                                     if target_class == UnitClass::Building {
                                         amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
                                     }
+                                    let (ability, era) = abilities::damage_multiplier(
+                                        entity,
+                                        &snapshot[&target],
+                                        weapon.damage_kind,
+                                        tick,
+                                    );
+                                    amount = amount * ability / 1000;
+                                    if era {
+                                        era_events.push(target);
+                                    }
                                     if let Some(def) =
                                         snapshot[&target].catalog_id.as_deref().and_then(|id| {
                                             crate::data::GameCatalog::embedded().unit(id)
                                         })
                                     {
-                                        if def.get("raid").is_some()
-                                            && snapshot[&target].cargo_capacity > 0
-                                        {
-                                            amount = amount * 150 / 100;
-                                        }
                                         if def.get("front").is_some()
                                             && weapon.damage_kind != DamageKind::Bullet
                                         {
@@ -1905,6 +1936,7 @@ impl Game {
                                         }
                                     }
                                     entity.cooldown = entity.spec.reload_ticks;
+                                    entity.fired_at = Some(tick);
                                 }
                             }
                         } else {
@@ -2085,6 +2117,20 @@ impl Game {
                 e.emp_ticks = e.emp_ticks.max(duration);
             }
         }
+        for id in era_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                let secs = abilities::unit_def(e)
+                    .and_then(|d| d["era"].as_f64())
+                    .unwrap_or(12.0);
+                e.era_ready = tick + (secs * f64::from(TICKS_PER_SECOND)) as u64;
+            }
+        }
+        for e in self.entities.values_mut() {
+            if snapshot.get(&e.id).is_some_and(|s| s.x != e.x || s.z != e.z) {
+                e.still_since = tick;
+            }
+        }
+        self.apply_healing();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
@@ -2383,6 +2429,13 @@ impl Game {
                 mix(&mut h, limit as u64);
             }
             mix_text(&mut h, &format!("{:?}", e.resume));
+            mix(&mut h, e.still_since);
+            mix(&mut h, e.fired_at.map_or(u64::MAX, |t| t));
+            mix(&mut h, e.era_ready);
+            for (team, until) in &e.detected {
+                mix(&mut h, u64::from(*team));
+                mix(&mut h, *until);
+            }
             mix_spec(&mut h, &e.spec);
             // Orders affect all future transitions, so they are part of the
             // replay fingerprint even when two entities share a position.

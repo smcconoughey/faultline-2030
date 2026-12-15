@@ -153,11 +153,11 @@ impl Game {
         }
     }
 
-    /// Whether `team` can see the entity now. Always true with fog off.
+    /// Whether `team` can see the entity now. With fog off only concealed
+    /// units (stealth, snipers, infiltrators) can be unseen.
     pub fn sees(&self, team: u8, e: &Entity) -> bool {
-        !self.fog
-            || self.players.get(e.owner).is_some_and(|p| p.team == team)
-            || self.vision.visible(team, e.x, e.z)
+        self.players.get(e.owner).is_some_and(|p| p.team == team)
+            || ((!self.fog || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
     }
 
     /// Whether `team` has ever seen the point. Always true with fog off.

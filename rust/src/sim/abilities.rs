@@ -1,0 +1,232 @@
+//! Unit abilities from `src/sim.js` that change combat and visibility:
+//!
+//! - entrenching (`dig`): barracks infantry left in place for 8 s takes 20%
+//!   less damage until it moves;
+//! - last stand (`last`): Conscripts below 35% health take 20% less damage;
+//! - hull down (`hull`): a T-55 still for 3 s takes 20% less damage;
+//! - evasion (`evade`): a quad bike on the move takes 40% less direct fire;
+//! - reactive armour (`era`): a T-90 shrugs off 75% of one missile or rocket
+//!   hit (not tandem or top attack), then needs `era` seconds to re-arm;
+//! - raids (`raid`): Raiders deal extra damage to builders, haulers, support,
+//!   medics and artillery;
+//! - healing (`heal`): medics, the Coalition engineer and the BREM mend
+//!   nearby friendly units with the right tag, twice as fast below 40%
+//!   health when they have triage;
+//! - concealment (`stealth`, `infil`, `ghillie`, `camo` and the Ashfall camo
+//!   doctrine not yet): hidden from enemies until shortly after firing, unless
+//!   a detector (`det`, anti-air sites) is close or, for infiltrators, an
+//!   enemy is within `infil` range.
+//!
+//! The JS `hurt()` also has smoke, frontal armour by facing, painting and
+//! doctrine bonuses; those need state the Rust sim does not track yet.
+use super::*;
+
+const TPS: u64 = TICKS_PER_SECOND as u64;
+
+pub(crate) fn unit_def(e: &Entity) -> Option<&'static serde_json::Value> {
+    let catalog = crate::data::GameCatalog::embedded();
+    let id = e.catalog_id.as_deref()?;
+    if e.kind == EntityKind::Building {
+        catalog.building(id)
+    } else {
+        catalog.unit(id)
+    }
+}
+
+fn has(def: Option<&serde_json::Value>, key: &str) -> bool {
+    def.is_some_and(|d| json_truthy(&d[key]))
+}
+
+fn number(def: Option<&serde_json::Value>, key: &str) -> f64 {
+    def.and_then(|d| d[key].as_f64()).unwrap_or(0.0)
+}
+
+/// Seconds a unit has stood still, as of `tick`.
+fn still_secs(e: &Entity, tick: u64) -> f64 {
+    tick.saturating_sub(e.still_since) as f64 / TPS as f64
+}
+
+/// Whether a target is a soft "behind the line" unit for Raiders.
+fn raidable(def: &serde_json::Value) -> bool {
+    def.get("role").is_some()
+        || json_truthy(&def["sup"])
+        || def.get("heal").is_some()
+        || def["tags"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|v| v == "arty"))
+}
+
+/// Damage multiplier (thousandths) from abilities of the shooter and the
+/// target, and whether the target's reactive armour fired.
+pub(crate) fn damage_multiplier(
+    source: &Entity,
+    target: &Entity,
+    weapon_kind: DamageKind,
+    tick: u64,
+) -> (i64, bool) {
+    let sd = unit_def(source);
+    let td = unit_def(target);
+    let mut m = 1000_i64;
+    let mut era = false;
+    if target.kind == EntityKind::Unit {
+        let infantry = target.spec.class == UnitClass::Infantry;
+        if infantry && has(td, "dig") && still_secs(target, tick) >= 8.0 {
+            m = m * 800 / 1000;
+        }
+        if infantry && has(td, "last") && target.hp * 100 < target.spec.hp * 35 {
+            m = m * 800 / 1000;
+        }
+        if has(td, "hull") && still_secs(target, tick) > 3.0 {
+            m = m * 800 / 1000;
+        }
+        let direct = source.spec.splash_milli == 0;
+        if has(td, "evade") && direct && target.still_since + 1 >= tick {
+            m = m * 600 / 1000;
+        }
+        if has(td, "era")
+            && matches!(weapon_kind, DamageKind::Missile | DamageKind::Rocket)
+            && tick >= target.era_ready
+        {
+            let w = sd.map(|d| &d["w"]);
+            let tandem = w.is_some_and(|w| json_truthy(&w["tandem"]) || json_truthy(&w["top"]));
+            if !tandem {
+                m = m * 250 / 1000;
+                era = true;
+            }
+        }
+        if let (Some(raid), Some(td)) = (sd.and_then(|d| d["raid"].as_f64()), td) {
+            if raidable(td) {
+                m = m * (raid * 1000.0).round() as i64 / 1000;
+            }
+        }
+    }
+    (m, era)
+}
+
+impl Game {
+    /// Whether `e` is concealed from `team` right now (JS `hidden`).
+    pub fn hidden(&self, team: u8, e: &Entity) -> bool {
+        let def = unit_def(e);
+        let still = e.still_since + 1 < self.tick;
+        let camo_still = (has(def, "ghillie") || has(def, "camo")) && still;
+        if !(has(def, "stealth") || has(def, "infil") || camo_still) {
+            return false;
+        }
+        let quiet = if has(def, "ghillie") {
+            5 * TPS
+        } else if has(def, "infil") {
+            3 * TPS
+        } else {
+            5 * TPS / 2
+        };
+        let since_fired = e.fired_at.map_or(u64::MAX, |t| self.tick.saturating_sub(t));
+        let detected = e
+            .detected
+            .iter()
+            .any(|&(t, until)| t == team && until > self.tick);
+        since_fired > quiet && !detected
+    }
+
+    /// Mark concealed units that detectors or close enemies can find. Runs
+    /// with the vision refresh; a detection lasts until the next one.
+    pub(crate) fn update_detection(&mut self) {
+        let until = self.tick + VISION_TICKS + 1;
+        let mut found: Vec<(EntityId, u8)> = Vec::new();
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        for e in self.entities.values() {
+            let def = unit_def(e);
+            let team = teams[e.owner];
+            let mut det = number(def, "det") * 1000.0;
+            if e.kind == EntityKind::Building
+                && def.is_some_and(|d| d["role"] == "aa")
+                && e.construction.is_none()
+            {
+                det = det.max(26_000.0);
+            }
+            if det > 0.0 && e.emp_ticks == 0 {
+                for t in self.entities.values() {
+                    if teams[t.owner] != team
+                        && (distance_sq(e.x, e.z, t.x, t.z) as f64) < det * det
+                    {
+                        found.push((t.id, team));
+                    }
+                }
+            }
+            let infil = number(def, "infil") * 1000.0;
+            if infil > 0.0 {
+                for t in self.entities.values() {
+                    if teams[t.owner] != team
+                        && t.kind == EntityKind::Unit
+                        && (distance_sq(e.x, e.z, t.x, t.z) as f64) < infil * infil
+                    {
+                        found.push((e.id, teams[t.owner]));
+                    }
+                }
+            }
+        }
+        for e in self.entities.values_mut() {
+            e.detected.retain(|&(_, t)| t > self.tick);
+        }
+        for (id, team) in found {
+            if let Some(e) = self.entities.get_mut(&id) {
+                if let Some(slot) = e.detected.iter_mut().find(|(t, _)| *t == team) {
+                    slot.1 = until;
+                } else {
+                    e.detected.push((team, until));
+                }
+            }
+        }
+    }
+
+    /// Medics and repair vehicles mend nearby friendly units once a second,
+    /// staggered by id.
+    pub(crate) fn apply_healing(&mut self) {
+        let mut heals: Vec<(EntityId, i32)> = Vec::new();
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Unit
+                || e.emp_ticks > 0
+                || (self.tick + u64::from(e.id)) % TPS != 0
+            {
+                continue;
+            }
+            let Some(heal) = unit_def(e).map(|d| &d["heal"]).filter(|h| h.is_object()) else {
+                continue;
+            };
+            let r = heal["r"].as_f64().unwrap_or(0.0) * 1000.0;
+            let rate = heal["rate"].as_f64().unwrap_or(0.0);
+            let tag = heal["tag"].as_str().unwrap_or("");
+            let triage = json_truthy(&heal["triage"]);
+            let team = self.players[e.owner].team;
+            for t in self.entities.values() {
+                if t.id == e.id
+                    || t.kind != EntityKind::Unit
+                    || t.hp >= t.spec.hp
+                    || self.players[t.owner].team != team
+                    || (distance_sq(e.x, e.z, t.x, t.z) as f64) >= r * r
+                {
+                    continue;
+                }
+                let tagged = unit_def(t).is_some_and(|d| {
+                    d["tags"]
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|v| v == tag))
+                });
+                if !tagged {
+                    continue;
+                }
+                let boost = if triage && t.hp * 10 < t.spec.hp * 4 {
+                    2.0
+                } else {
+                    1.0
+                };
+                let amount = (f64::from(t.spec.hp) * rate * boost).round().max(1.0) as i32;
+                heals.push((t.id, amount));
+            }
+        }
+        for (id, amount) in heals {
+            if let Some(t) = self.entities.get_mut(&id) {
+                t.hp = (t.hp + amount).min(t.spec.hp);
+            }
+        }
+    }
+}

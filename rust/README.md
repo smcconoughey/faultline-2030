@@ -54,6 +54,10 @@ npm run catalog:rust
   every 8 ticks, height sight bonus, explored memory; units only acquire
   visible targets and buildings need explored ground. `Game::set_fog(false)`
   turns it off. Jamming, stealth and timed reveals are not ported yet.
+- Unit abilities that change combat and visibility (`src/sim/abilities.rs`):
+  entrenching, last stand, hull down, evasion, reactive armour, Raider bonus
+  damage, medic/engineer/BREM healing, and concealment for stealth,
+  infiltrator, ghillie and camo units with detectors
 - Match victory rules: a player with no builder, headquarters or production is
   defeated; the match ends when one team is left
 - Transport-independent ordered lockstep command frames

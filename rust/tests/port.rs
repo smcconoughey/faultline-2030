@@ -748,3 +748,96 @@ fn fog_off_shows_everything() {
     let enemy_hq = find(&g, 1, "meridian_hq").unwrap();
     assert!(g.sees(0, &g.entities[&enemy_hq]));
 }
+
+fn spawn(g: &mut Game, owner: usize, unit: &str, x: i32, z: i32) -> EntityId {
+    g.players[owner].credits += 100_000;
+    g.command(
+        owner,
+        Command::SpawnCatalogUnit {
+            unit_id: unit.into(),
+            x,
+            z,
+        },
+    )
+    .unwrap();
+    g.entities
+        .values()
+        .filter(|e| e.owner == owner)
+        .map(|e| e.id)
+        .max()
+        .unwrap()
+}
+
+/// A flat open spot between the two Dust Devil bases.
+fn field(g: &Game) -> (i32, i32) {
+    let terrain = g.terrain.as_ref().unwrap();
+    let (cx, cz) = terrain.world_cell(0, 0);
+    let (cx, cz) = terrain.nearest_walkable(cx, cz, false, 20).unwrap();
+    terrain.cell_center(cx, cz)
+}
+
+#[test]
+fn medics_heal_nearby_infantry() {
+    let mut g = two_player("dustdevil", 51);
+    g.set_fog(false);
+    let (x, z) = field(&g);
+    let medic = spawn(&mut g, 0, "c_medic", x, z);
+    let rifle = spawn(&mut g, 0, "c_engineer", x + 2000, z);
+    let _ = medic;
+    let hurt = g.entities[&rifle].spec.hp / 4;
+    g.entities.get_mut(&rifle).unwrap().hp = hurt;
+    steps(&mut g, 90);
+    assert!(
+        g.entities[&rifle].hp > hurt + 10,
+        "medic should heal: {}",
+        g.entities[&rifle].hp
+    );
+}
+
+#[test]
+fn entrenched_infantry_takes_less_damage() {
+    fn damage_after(still_for: u32) -> i32 {
+        let mut g = two_player("dustdevil", 52);
+        g.set_fog(false);
+        let (x, z) = field(&g);
+        let target = spawn(&mut g, 1, "m_conscript", x, z);
+        steps(&mut g, still_for);
+        let shooter = spawn(&mut g, 0, "c_engineer", x + 6000, z);
+        g.command(
+            0,
+            Command::Attack {
+                ids: vec![shooter],
+                target,
+            },
+        )
+        .unwrap();
+        let hp = g.entities[&target].hp;
+        g.entities.get_mut(&target).unwrap().spec.hp = 100_000;
+        steps(&mut g, 60);
+        hp - g.entities.get(&target).map_or(0, |e| e.hp)
+    }
+    let fresh = damage_after(1);
+    let dug = damage_after(30 * 10);
+    assert!(fresh > 0);
+    assert!(dug < fresh, "entrenched {dug} vs fresh {fresh}");
+}
+
+#[test]
+fn snipers_stay_hidden_until_they_fire_or_are_detected() {
+    let mut g = two_player("dustdevil", 53);
+    g.set_fog(false);
+    let (x, z) = field(&g);
+    let sniper = spawn(&mut g, 0, "c_sniper", x, z);
+    steps(&mut g, 30 * 6);
+    assert!(
+        g.hidden(1, &g.entities[&sniper]),
+        "a still ghillie sniper is hidden"
+    );
+    assert!(!g.sees(1, &g.entities[&sniper]));
+    assert!(g.sees(0, &g.entities[&sniper]), "own team always sees it");
+    // An enemy detector close by finds it.
+    let _btr = spawn(&mut g, 1, "m_btr", x + 8000, z);
+    g.command(1, Command::Stop { ids: vec![_btr] }).unwrap();
+    steps(&mut g, VISION_TICKS as u32 + 1);
+    assert!(g.sees(1, &g.entities[&sniper]), "a detector reveals it");
+}
