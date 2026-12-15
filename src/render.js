@@ -270,6 +270,25 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     const pv = part.userData.pivot || [0, 0, 0]; _v.set(p[0] - pv[0], p[1] - pv[1], p[2] - pv[2]); part.updateWorldMatrix(true, false); part.localToWorld(_v);
     part.getWorldQuaternion(_q); _v2.set(0, 0, 1).applyQuaternion(_q); return [_v.x, _v.y, _v.z, _v2.x, _v2.y, _v2.z];
   }
+  /* garrisons: who holds a building and how full it is. Your team always knows; anyone else learns it only
+     while the building is in sight and keeps the last thing they saw (v.gk) once it drops back into fog */
+  const flagPole = new THREE.CylinderGeometry(.05, .06, 2.4, 6).translate(0, 1.2, 0), flagCloth = new THREE.PlaneGeometry(1.15, .72, 4, 1).translate(.6, 2.0, 0);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: .6, metalness: .5 }), flagMats = new Map(), _fw = new THREE.Vector3();
+  const flagMat = p => { let m = flagMats.get(p); if (!m) { m = new THREE.MeshStandardMaterial({ color: COLORS[G.players[p].color].hex, roughness: .8, side: THREE.DoubleSide, emissive: COLORS[G.players[p].color].hex, emissiveIntensity: .25 }); flagMats.set(p, m); } return m; };
+  function garSync(v, e, dt) {
+    if ((v.gT = (v.gT || 0) - dt) > 0) { if (v.flag) v.flag.children[1].rotation.y = Math.sin(R.time * 3.2 + e.id) * .28; return; }
+    v.gT = .25;
+    const p = e.def.civ ? e.occ : e.p, n = p >= 0 ? G.usedIn(e) : 0, ours = p >= 0 && G.players[p].team === myTeam;
+    if (R.spectate || ours || vis(e.x, e.z)) v.gk = n > 0 ? { p, n, cap: G.capOf(e) } : null;
+    const fp = e.def.civ && v.gk ? v.gk.p : -1;
+    if (fp < 0) { if (v.flag) v.flag.visible = false; return; }
+    if (!v.flag) {
+      if (!v.box) v.box = new THREE.Box3().setFromObject(v.g);
+      const f = v.flag = new THREE.Group(); f.add(new THREE.Mesh(flagPole, poleMat), new THREE.Mesh(flagCloth, poleMat)); f.children[1].castShadow = true;
+      v.box.getCenter(_fw); _fw.y = v.box.max.y - .15; v.g.worldToLocal(f.position.copy(_fw)); v.g.add(f);
+    }
+    v.flag.visible = true; if (v.flagP !== fp) { v.flagP = fp; v.flag.children[1].material = flagMat(fp); }
+  }
   /* entrenched infantry sits in a shallow scrape with the spoil heaped round it */
   let digG = null, digMat = null;
   const digMesh = () => { if (!digG) { digG = new THREE.TorusGeometry(.72, .2, 5, 16).rotateX(-HP).scale(1, .5, 1); digMat = new THREE.MeshStandardMaterial({ color: 0x75603f, roughness: 1 }); } const m = new THREE.Mesh(digG, digMat); m.position.y = .04; m.receiveShadow = true; return m; };
@@ -280,6 +299,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (v.p !== e.p) { v.p = e.p; setMat(g, matFor(e.p, e.def.f, e.kind === 'bld')); }
       const see = v.civ || R.spectate || e.team === myTeam || G.sees(myTeam, e); if (see) v.disc = true; g.visible = v.disc;
       if (!g.visible) return;
+      if (e.def.gar) garSync(v, e, dt);
       if (P.turret) { P.turret.rotation.y = lerpAng(e.ptrot, e.trot, a); if (P.barrel) { const rc = Math.max(0, 1 - (G.t - e.fireT) * 5) * (m.recoil || 0); P.barrel.position.z = (P.barrel.userData.pivot[2] - P.turret.userData.pivot[2]) - rc; v.el = lerp(v.el, e.tgt ? (m.elev || .08) : (m.elev ? m.elev * .5 : 0), dt * 4); P.barrel.rotation.x = -v.el; } }
       if (P.radar) P.radar.rotation.y = t * 1.4;
       if (P.rocket) P.rocket.visible = !e.orbit;
@@ -321,10 +341,19 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   }
 
   /* ---------- sim hooks ---------- */
+  /* a garrisoned soldier's shot flashes from the wall facing its target, somewhere up the building */
+  function windowFlash(e, w) {
+    const c = G.byId.get(e.in), cv = c && views.get(c.id); if (!c || c.kind !== 'bld' || !cv || !cv.g.visible || !vis(c.x, c.z)) return;
+    if (!cv.box) cv.box = new THREE.Box3().setFromObject(cv.g);
+    const T = G.byId.get(e.tgt), b = cv.box; let dx = T ? T.x - c.x : Math.random() - .5, dz = T ? T.z - c.z : Math.random() - .5; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const hx = (b.max.x - b.min.x) / 2, hz = (b.max.z - b.min.z) / 2, k = Math.min(hx / Math.max(1e-3, Math.abs(dx)), hz / Math.max(1e-3, Math.abs(dz))) * .92, sd = (Math.random() - .5) * Math.min(hx, hz);
+    const top = c.def.civ ? b.max.y - .8 : c.gh + 1.2, y = c.gh + 1.3 + Math.random() * Math.max(0, (top - c.gh - 1.3) * .8);
+    fx.muzzle((b.min.x + b.max.x) / 2 + dx * k - dz * sd, y, (b.min.z + b.max.z) / 2 + dz * k + dx * sd, dx, 0, dz, (SZ[w.type] || 1) * 1.2, 0); sfx('gun', c.x, c.z);
+  }
   const SZ = { bullet: .45, autocannon: .8, cannon: 1.9, missile: 1, sam: 1, arty: 2.6, rocket: 1.1 };
   const hooks = R.hooks = {
     muzzle(e, wi, w) {
-      const v = views.get(e.id); if (!v || !v.g.visible) return; v.fireT = R.time;
+      const v = views.get(e.id); if (e.in && (!v || !v.g.visible)) { windowFlash(e, w); return; } if (!v || !v.g.visible) return; v.fireT = R.time;
       const p = v.lastMz = muzzleWorld(v, wi), s = SZ[w.type] || 1;
       if (w.proj === 'missile' || w.proj === 'rocket' || w.proj === 'scud') { fx.muzzle(p[0], p[1], p[2], -p[3], -p[4] * .2, -p[5], s, 4); sfx('missile', e.x, e.z); }
       else { fx.muzzle(p[0], p[1], p[2], p[3], p[4], p[5], s, w.type === 'cannon' ? 3 : w.type === 'arty' ? 6 : 0); if (w.type === 'cannon' || w.type === 'arty') { if (vis(e.x, e.z)) fx.boom(e.x, gy(e.x, e.z), e.z, 2.2, 'dust'); sfx(w.type === 'arty' ? 'arty' : 'cannon', e.x, e.z); } else sfx(w.type === 'autocannon' ? 'auto' : 'gun', e.x, e.z); }
@@ -456,7 +485,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
 
   /* ---------- per frame ---------- */
   R.setGame = (g, local, spectate) => {
-    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; for (const r of rockets) if (r.g) scene.remove(r.g); rockets.length = 0; fears.length = 0; mats.clear(); R.sel.clear(); R.floats.length = 0;
+    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; for (const r of rockets) if (r.g) scene.remove(r.g); rockets.length = 0; fears.length = 0; mats.clear(); flagMats.clear(); R.sel.clear(); R.floats.length = 0;
     G = g; M = g.M; me = local; myTeam = g.players[local] ? g.players[local].team : -1; R.spectate = !!spectate; R.G = g;
     buildWorld();
     const pl = g.players[local] || g.players[0]; R.cam.x = pl.sx; R.cam.z = pl.sz; R.cam.dist = 105; R.cam.yaw = 0; R.cam.y = gy(pl.sx, pl.sz);
@@ -545,6 +574,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
           if (e.def.cap && e.carry > 0) { c.fillStyle = '#ffe066'; c.fillRect(x, y + 7, w * e.carry / e.def.cap, 3); }
         }
       }
+      if (v.gk && e.def.gar) { const g = v.gk, col = '#' + COLORS[G.players[g.p].color].hex.toString(16).padStart(6, '0'), pw = 10, gx = v.sx - (g.cap * pw) / 2, gy0 = y - 13; c.fillStyle = 'rgba(0,0,0,.72)'; c.fillRect(gx - 2, gy0 - 2, g.cap * pw + 2, 10); for (let i = 0; i < g.cap; i++) { c.fillStyle = i < g.n ? col : 'rgba(255,255,255,.16)'; c.fillRect(gx + i * pw, gy0, pw - 2, 6); } }
       if (e.fearT > G.t) { c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.fillStyle = '#ff4030'; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 3; const t = 'PANIC ' + Math.ceil(e.fearT - G.t); c.strokeText(t, v.sx, y - 4); c.fillText(t, v.sx, y - 4); }
       if (e.def.auton && e.p === me && (e.stall || e.spT > G.t)) { c.font = 'bold 10px system-ui'; c.textAlign = 'center'; c.fillStyle = e.stall ? '#f05545' : '#ffd040'; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 3; const t = e.stall ? 'NO LINK' : 'SPOOFED'; c.strokeText(t, v.sx, y - 4); c.fillText(t, v.sx, y - 4); }
       if (e.vet) { c.fillStyle = '#ffd040'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 1; for (let i = 0; i < e.vet; i++) { const cx = v.sx - (e.vet - 1) * 4 + i * 8, cy = y - 9 - 0; c.beginPath(); c.moveTo(cx - 4, cy + 3); c.lineTo(cx, cy - 2); c.lineTo(cx + 4, cy + 3); c.lineTo(cx + 4, cy + 6); c.lineTo(cx, cy + 1); c.lineTo(cx - 4, cy + 6); c.closePath(); c.fill(); c.stroke(); } }
