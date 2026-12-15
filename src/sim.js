@@ -731,7 +731,7 @@ export function createGame(cfg, fx) {
   const usedIn = c => { let n = 0; const k = inKey(c), hp = holder(c); if (!hp) return 0; for (const u of hp.units) if (u.alive && u.in === k) n += (c.def.net && u.def.armor !== 'inf' ? 2 : slotsOf(u.def)) + (u.def.ride && !c.def.ride ? usedIn(u) : 0); return n; };
   const canEnter = (e, c) => { if (c.in || !mayUse(c, e.p)) return false; const d = e.def, s = c.def.net ? (d.armor === 'inf' ? 1 : !d.fly && d.armor !== 'heavy' && d.r <= 1.8 && !d.role ? 2 : 0) : c.def.gar ? (d.armor === 'inf' && (d.w || d.heal) ? 1 : 0) : c.def.ride ? (d.armor === 'inf' ? 1 : 0) : slotsOf(d) + (d.ride ? usedIn(e) : 0); return s > 0 && usedIn(c) + s <= capOf(c); };
   G.cargoOf = c => { const k = inKey(c), hp = holder(c); return !hp ? [] : hp.units.filter(u => u.alive && u.in === k); };
-  G.capOf = capOf; G.usedIn = usedIn;
+  G.capOf = capOf; G.usedIn = usedIn; G.canEnter = canEnter;
   function placeOut(u, x, z) {
     const inf = u.def.armor === 'inf', c = nearFree(M.cellC(x), M.cellC(z), inf, 12);
     if (c >= 0) { x = M.cwx(c % N) + (rng() - .5) * .8; z = M.cwx(c / N | 0) + (rng() - .5) * .8; }
