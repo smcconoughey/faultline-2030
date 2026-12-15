@@ -307,7 +307,7 @@ export function createUI(R, app) {
       (pl.blds.some(b => b.def.role === 'hq') ? f.builds : ['hq', ...f.builds]).forEach((r, i) => { const d = bldFor(pl, r); addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : d.excl && pl.blds.some(b => b.def.role === d.excl) ? 'Not available with a ' + f.names[d.excl] : d.uniq && pl.blds.some(b => b.def.role === r) ? 'Only one can be built' : '' }), off: () => !hasReq(pl, d.req) || (d.excl && pl.blds.some(b => b.def.role === d.excl)) || (d.uniq && pl.blds.some(b => b.def.role === r)) }); });
     } else {
       const ids = own.filter(e => e.kind === 'unit').map(e => e.id); if (!ids.length) return;
-      { const docs = []; for (const e of own) for (const dc of e.def.auton || []) if (!docs.includes(dc)) docs.push(dc); for (const dc of docs) addBtn(c, { txt: 1, icon: 'zone', label: DOCS[dc].name + ' zone', on: () => (mode && mode.t === 'mission' && mode.doc === dc) || (!mode && own.some(e => e.alive && e.ms && e.ms.doc === dc)), act: () => { sfx('click'); setMode({ t: 'mission', doc: dc }); }, tip: () => ({ title: DOCS[dc].name, cls: 'Standing order · autonomous', desc: DOCS[dc].desc + ' Click the map to set the zone. Right click moves the zone.' }) }); }
+      { const docs = []; for (const e of own) for (const dc of e.def.auton || []) if (!docs.includes(dc)) docs.push(dc); for (const dc of docs) addBtn(c, { txt: 1, icon: 'zone', label: DOCS[dc].name + (DOCS[dc].all ? '' : ' zone'), on: () => (mode && mode.t === 'mission' && mode.doc === dc) || (!mode && own.some(e => e.alive && e.ms && e.ms.doc === dc)), act: () => { if (DOCS[dc].all) { sfx(cmd({ k: 'mission', ids: own.filter(e => e.alive && e.def.auton && e.def.auton.includes(dc)).map(e => e.id), doc: dc, x: 0, z: 0 }) ? 'click' : 'deny'); setMode(null); } else { sfx('click'); setMode({ t: 'mission', doc: dc }); } }, tip: () => ({ title: DOCS[dc].name, cls: 'Standing order · autonomous', desc: DOCS[dc].desc + (DOCS[dc].all ? ' Right click the map to hold it to a zone instead.' : ' Click the map to set the zone. Right click moves the zone.') }) }); }
       if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, icon: 'amove', label: 'Attack move', key: 'A', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
       if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, icon: 'guard', label: 'Guard area', key: 'G', on: () => (mode && mode.t === 'guard') || (!mode && own.some(e => e.alive && e.o.t === 'guard')), act: () => setMode({ t: 'guard' }), tip: () => ({ title: 'Guard area', cls: 'Hotkey G', desc: 'Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.' }) });
       addBtn(c, { txt: 1, icon: 'stop', label: 'Stop', key: 'S', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
@@ -396,7 +396,7 @@ export function createUI(R, app) {
     const es = selEnts().filter(mine); if (!es.length) return;
     const units = es.filter(e => e.kind === 'unit'), ids = units.map(e => e.id);
     if (!units.length) { for (const b of es) if (b.kind === 'bld') { cmd({ k: 'rally', b: b.id, x, z }); R.ping(x, z, 0xffd040); } return; }
-    const au = units.filter(e => e.def.auton); if (au.length) { const by = {}; for (const e of au) { const doc = e.ms ? e.ms.doc : e.def.auton[0]; (by[doc] = by[doc] || []).push(e.id); } for (const doc in by) cmd({ k: 'mission', ids: by[doc], doc, x: T && isEnemy(T) ? T.x : x, z: T && isEnemy(T) ? T.z : z }); R.ping(x, z, 0x7fd0ff); if (au.length === units.length) { sfx('click'); return; } }
+    const au = units.filter(e => e.def.auton); if (au.length) { const by = {}; for (const e of au) { let doc = e.ms ? e.ms.doc : e.def.auton[0]; doc = DOCS[doc].zone || doc; (by[doc] = by[doc] || []).push(e.id); } for (const doc in by) cmd({ k: 'mission', ids: by[doc], doc, x: T && isEnemy(T) ? T.x : x, z: T && isEnemy(T) ? T.z : z }); R.ping(x, z, 0x7fd0ff); if (au.length === units.length) { sfx('click'); return; } }
     if (T && isEnemy(T) && T.kind === 'bld' && (T.def.mine || T.def.obst)) { const en = units.filter(e => e.def.eng).map(e => e.id); if (en.length) { cmd({ k: 'sweep', ids: en, x: T.x, z: T.z, r: 6 }); R.ping(T.x, T.z, 0xffd040); sfx('click'); if (en.length === ids.length) return; } }
     if (T && isEnemy(T) && T.def.role !== 'derrick') { cmd({ k: 'attack', ids, tgt: T.id }); R.ping(T.x, T.z, 0xff5544); sfx('click'); return; }
     if (T && T.def.role === 'derrick' && T.team !== pl.team) { const cap = units.filter(e => e.def.capt).map(e => e.id); if (cap.length) { cmd({ k: 'capture', ids: cap, tgt: T.id }); R.ping(T.x, T.z, 0xffffff); sfx('click'); return; } }
@@ -468,8 +468,9 @@ export function createUI(R, app) {
     if (/^F[1-7]$/.test(k)) { ev.preventDefault(); const s = pl.pw[+k[1] - 1]; if (s) armPower(s.id); return; }
     if (k === '=' || k === '+' || k === '-' || k === '_') { R.cam.dist = clamp(R.cam.dist * (k === '-' || k === '_' ? 1.15 : .87), 30, 190); return; }
     if (spectate) return;
-    if (k === 'A' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); const l = G.ents.filter(e => e.alive && e.kind === 'unit' && e.p === me && !e.in && e.def.w && !e.def.role); select(l); if (l.length) sfx('click'); return; }
-    if (k === '.') { const l = G.ents.filter(e => e.alive && e.kind === 'unit' && e.p === me && e.def.role === 'builder' && e.o.t === 'idle'); if (l.length) { const e = l[(keys.idle = ((keys.idle || 0) + 1) % l.length)]; select([e]); R.cam.x = e.x; R.cam.z = e.z; } else msg('No idle builders.', '', 'idle'); return; }
+    if (k === 'A' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); quick('army'); return; }
+    if (k === '`' || k === '~') { ev.preventDefault(); quick('all'); return; }
+    if (k === '.') { quick('idle'); return; }
     const own = selEnts().filter(mine), units = own.filter(e => e.kind === 'unit'), grid = btns.filter(b => !b.o.txt);
     if (grid.length) { const i = HOT.indexOf(k); if (i >= 0 && grid[i]) { grid[i].b.click(); return; } }
     if (k === 'A' && units.some(e => e.def.w)) setMode({ t: 'amove' });
@@ -478,6 +479,26 @@ export function createUI(R, app) {
   });
   addEventListener('keyup', ev => { keys[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key] = false; });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.in = false; mouse.out = null; });
+  /* quick-select row above the minimap: every unit, the army, aircraft, the next idle builder, headquarters, and a chip per control group */
+  const QSEL = { all: e => !e.def.role && !e.def.auto, army: e => e.def.w && !e.def.role && !e.def.auto, air: e => e.def.fly && !e.def.role && !e.def.auto };
+  function quick(what) {
+    if (!G || spectate) return;
+    if (what === 'hq') { const hq = pl.hq && pl.hq.alive ? pl.hq : null; R.cam.x = hq ? hq.x : pl.sx; R.cam.z = hq ? hq.z : pl.sz; if (hq) select([hq]); return; }
+    if (what === 'idle') { const l = G.ents.filter(e => e.alive && e.kind === 'unit' && e.p === me && e.def.role === 'builder' && e.o.t === 'idle'); if (l.length) { const e = l[(keys.idle = ((keys.idle || 0) + 1) % l.length)]; select([e]); R.cam.x = e.x; R.cam.z = e.z; } else msg('No idle builders.', '', 'idle'); return; }
+    const l = G.ents.filter(e => e.alive && e.kind === 'unit' && e.p === me && !e.in && QSEL[what](e)); select(l); sfx(l.length ? 'click' : 'deny');
+  }
+  function recall(k, jump) { const l = (groups[k] || []).map(id => G.byId.get(id)).filter(e => e && e.alive && e.p === me); if (!l.length) return; if (jump) { R.cam.x = l[0].x; R.cam.z = l[0].z; } select(l); }
+  const qsel = $('#qsel'); let qsig = '';
+  for (const [id, label, key, tip] of [['all', 'All', '`', 'Select every unit you command'], ['army', 'Army', 'Ctrl A', 'Select every armed unit'], ['air', 'Air', '', 'Select every aircraft'], ['idle', 'Builder', '.', 'Next idle builder'], ['hq', 'HQ', 'H', 'Jump to headquarters']]) {
+    const b = document.createElement('button'); b.innerHTML = label + (key ? `<kbd>${key}</kbd>` : ''); b.title = tip; b.onclick = () => quick(id); qsel.append(b);
+  }
+  const qgrp = document.createElement('span'); qsel.append(qgrp);
+  function quickRow() {
+    qsel.style.display = spectate ? 'none' : 'flex';
+    const sig = Object.keys(groups).map(k => k + ':' + groups[k].filter(id => { const e = G.byId.get(id); return e && e.alive && e.p === me; }).length).join();
+    if (sig === qsig) return; qsig = sig; qgrp.textContent = '';
+    for (const k of Object.keys(groups).sort()) { const n = groups[k].filter(id => { const e = G.byId.get(id); return e && e.alive && e.p === me; }).length; if (!n) continue; const b = document.createElement('button'); b.className = 'grp'; b.innerHTML = `<kbd>${k}</kbd>${n}`; b.title = 'Group ' + k + ': click to select, double click to jump there'; b.onclick = () => recall(k); b.ondblclick = () => recall(k, true); qgrp.append(b); }
+  }
   const miniPos = ev => { const r = mini.getBoundingClientRect(), H = G.M.HALF; return [((ev.clientX - r.left) / r.width * 2 - 1) * H, ((ev.clientY - r.top) / r.height * 2 - 1) * H]; };
   let miniDrag = false;
   mini.addEventListener('mousedown', ev => { if (!G) return; const [x, z] = miniPos(ev); if (ev.button === 2) { if (!spectate) context(x, z, null); } else { miniDrag = true; R.cam.x = x; R.cam.z = z; } });
@@ -537,6 +558,8 @@ export function createUI(R, app) {
         case 'satpass': if (mineEv) { msg('Satellite pass: enemy headquarters in view for 3 seconds.', 'good', 'sat'); for (const h of ev.hs) pings.push({ x: h[0], z: h[1], t: performance.now(), c: '#7fd0ff' }); } break;
         case 'fear': if (ev.p === me && !spectate) { msg(`Panic at your ${ev.name}! It changes sides in 8 seconds. Sell it or lose it.`, 'warn'); sfx('alert'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ff4030' }); } else if (ev.by === me && !spectate) msg(`${ev.name}: the crew is running.`, 'good'); break;
         case 'defected': if (mineEv) { msg(`${ev.name} is yours.`, 'good'); panelSig = ''; } else if (ev.from === me && !spectate) { msg(`Your ${ev.name} has gone over to the enemy.`, 'warn'); panelSig = ''; } break;
+        case 'hack': if (ev.p === me && !spectate) { msg(`Your ${ev.name} is being hacked! It changes sides in ${ev.s} seconds unless you stop the specialist or sell it.`, 'warn'); sfx('alert'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ff4030' }); } else if (ev.by === me && !spectate) msg(`Link open on the ${ev.name}. Hold it for ${ev.s} seconds.`, 'good', 'hack'); break;
+        case 'subverted': if (mineEv) { msg(`${ev.name} has come over to us.`, 'good'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#7fd0ff' }); panelSig = ''; } else if (ev.from === me && !spectate) { msg(`Your ${ev.name} has been turned by enemy cyber specialists.`, 'warn'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ff4030' }); panelSig = ''; } break;
         case 'exposed': if (ev.p === me && !spectate) msg('No builder and no headquarters: the enemy can see every building you have left.', 'warn'); else if (G.players[ev.p].team !== pl.team) msg(`${G.players[ev.p].name} can no longer rebuild. Their remaining buildings are revealed.`, 'good'); break;
         case 'nobw': if (mineEv) msg('Not enough bandwidth. Build or protect more command infrastructure.', 'warn', 'bw'); break;
         case 'choice': if (mineEv) msg(ev.name + ' in effect.', 'good'); break;
@@ -674,6 +697,7 @@ export function createUI(R, app) {
     shown += (pl.credits - shown) * Math.min(1, dt * 10); if (Math.abs(pl.credits - shown) < 1) shown = pl.credits;
     $('#cash').textContent = '$' + Math.round(shown).toLocaleString('en-US'); $('#clock').textContent = fmtTime(G.t);
     if (trk) { if (G.t >= histT) { histT = G.t + 10; trk.sample(); } const sc = trk.score(); if (sc !== scoreShown) { scoreShown += Math.max(1, Math.ceil((sc - scoreShown) * Math.min(1, dt * 6))); if (scoreShown > sc) scoreShown = sc; $('#score span').textContent = scoreShown.toLocaleString('en-US'); } }
+    quickRow();
     { const bw = $('#bw'), on = pl.bwCap > 0 || pl.bwUse > 0; bw.style.display = on ? 'flex' : 'none'; if (on) { const t = $('#bwt'); t.textContent = pl.bwUse + ' / ' + pl.bwCap; t.style.color = pl.bwUse > pl.bwCap ? '#f05545' : ''; } }
     const up = F[pl.f].usesPower; $('#pwr').style.visibility = up ? 'visible' : 'hidden';
     if (up) { const mx = Math.max(pl.power, pl.use, 1) * 1.15, bar = $('#pwrbar'); bar.children[0].style.width = pl.power / mx * 100 + '%'; bar.children[0].style.background = pl.lowPower ? '#f05545' : '#4ade80'; bar.children[1].style.left = pl.use / mx * 100 + '%'; $('#pwrt').textContent = pl.use + ' / ' + pl.power; }

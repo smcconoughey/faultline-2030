@@ -30,6 +30,7 @@ canvas{display:block}button,select{font:inherit;color:inherit}
 .sec{position:relative;flex:none;padding:8px}.sec+.sec::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:1px;background:linear-gradient(transparent,var(--line) 20%,var(--line) 80%,transparent)}
 .key{position:absolute;left:3px;top:3px;z-index:3;min-width:14px;height:14px;padding:0 2px;border-radius:4px;background:linear-gradient(#3a4756,#1b232d);border:1px solid #00000099;box-shadow:inset 0 1px 0 #ffffff30,0 1px 2px #000a;color:#fff;font:700 9px/12px ui-monospace,Consolas,monospace;text-align:center}
 /* minimap */
+#qsel{position:absolute;left:6px;bottom:calc(var(--bar) + 6px);display:none;gap:4px;align-items:center;z-index:4}#qsel span{display:flex;gap:4px;margin-left:6px}#qsel button{display:flex;align-items:center;gap:5px;background:#10161de6;border:1px solid var(--line);border-radius:5px;padding:4px 8px;color:#dfe7ee;font-size:11px;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}#qsel button:hover{border-color:var(--acc);color:#fff}#qsel kbd{font:700 9px/12px ui-monospace,Consolas,monospace;padding:0 3px;border-radius:3px;background:#2a3542;color:#fff}#qsel .grp{padding:4px 6px}
 #miniw{padding:6px}#mini{display:block;width:calc(var(--bar) - 12px);height:calc(var(--bar) - 12px);background:#000;border-radius:6px;cursor:crosshair;box-shadow:0 0 0 1px #000,0 0 0 2px var(--line),0 4px 12px #0008}
 /* selection */
 #info{flex:1;min-width:0;display:flex;gap:10px;padding:8px 12px}
@@ -182,7 +183,7 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 <div id="game"></div><canvas id="ov"></canvas><div id="selbox"></div>
 <div id="hud">
   <div id="top"><div id="who"></div><div id="cash">$0</div><div id="pwr">Power <div id="pwrbar"><i></i><b></b></div><span id="pwrt"></span></div><div id="bw" style="display:none;align-items:center;gap:6px;color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase" title="Bandwidth: autonomous units in use / supplied by command buildings">Bandwidth <span id="bwt" style="color:var(--fg,#dfe7ee)"></span></div><div id="score" title="Match score: enemy value destroyed, income, crates and promotions"><small>SCORE</small><span>0</span></div><div id="clock">0:00</div><button class="tb" id="bfull">Fullscreen</button><button class="tb" id="bmenu">Menu</button></div>
-  <div id="msgs"></div><div id="ann"></div><div id="netw"></div><div id="mode"></div><div id="tip"></div>
+  <div id="qsel"></div><div id="msgs"></div><div id="ann"></div><div id="netw"></div><div id="mode"></div><div id="tip"></div>
   <div id="bar">
     <div id="miniw" class="sec"><canvas id="mini" width="380" height="380"></canvas></div>
     <div id="info" class="sec"><div id="port"><b></b></div><div id="idata"><div id="ihead"><div id="iname"></div><div id="icls"></div></div><div id="ihp"><i></i><span></span></div><div id="cargo"></div><div id="idesc"></div><div id="istat"></div><div id="queue"></div><div id="multi"></div></div></div>
@@ -201,7 +202,7 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
 <p><b>Goal.</b> Destroy every enemy building. Your Dozer (or Worker) constructs buildings; haulers collect from supply piles and deliver to a supply depot or your headquarters. Rifle infantry capture oil derricks and refineries for steady income.</p>
 <p><b>Ground.</b> Units on high ground shoot and see farther. Right-click a civilian building or a strongpoint with infantry to garrison it: they fire out, cannot be hit until it falls, and get extra sight and range from tall buildings and strongpoints.</p>
 <p><kbd>Left click</kbd> select · <kbd>drag</kbd> box select · <kbd>double click</kbd> select all of a type · <kbd>Right click</kbd> move, attack, gather, capture, repair or set a rally point.<br>
-<kbd>A</kbd> then click: attack-move · <kbd>G</kbd> then click: guard an area · <kbd>S</kbd> stop · <kbd>Ctrl A</kbd> select whole army · <kbd>.</kbd> next idle builder · <kbd>Q W E R T Y</kbd> / <kbd>Z X C V B N</kbd> command buttons · <kbd>F1</kbd>–<kbd>F7</kbd> powers.<br>
+<kbd>A</kbd> then click: attack-move · <kbd>G</kbd> then click: guard an area · <kbd>S</kbd> stop · <kbd>`</kbd> select every unit · <kbd>Ctrl A</kbd> select whole army · <kbd>.</kbd> next idle builder · <kbd>Q W E R T Y</kbd> / <kbd>Z X C V B N</kbd> command buttons · <kbd>F1</kbd>–<kbd>F7</kbd> powers.<br>
 <kbd>Shift 1-9</kbd> or <kbd>Ctrl 1-9</kbd> set group, <kbd>1-9</kbd> recall, tap twice to jump there.<br>
 <kbd>Right drag</kbd>, <kbd>middle drag</kbd>, <kbd>arrow keys</kbd> or the screen edge to scroll · <kbd>wheel</kbd> or <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>[</kbd> <kbd>]</kbd> rotate · <kbd>H</kbd> headquarters · <kbd>Space</kbd> last alert · <kbd>Esc</kbd> cancel / menu.</p>
 <p><b>Browser.</b> Matches open in fullscreen so the cursor cannot slip off the screen and the browser passes F-keys and Ctrl shortcuts to the game. The Fullscreen button in the top bar switches it off and remembers the choice. In a window, Chrome keeps Ctrl+1-9 for itself, so use Shift+1-9 for groups.</p>
