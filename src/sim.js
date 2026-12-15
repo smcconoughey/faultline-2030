@@ -211,7 +211,7 @@ export function createGame(cfg, fx) {
     const pl = G.players[e.p];
     if (e.kind === 'bld') { markB(e, 0); if (pl && !e.sold) pl.stats.bldLost++; for (const it of e.q) pl.credits += it.cost; }
     else if (pl) pl.stats.lost++;
-    if (pl && (e.def.carry || e.def.gar)) for (const u of pl.units) if (u.alive && u.in === e.id) { if (e.kind === 'bld') { u.in = 0; u.hp = Math.max(1, u.hp * .6); placeOut(u, e.x, e.z + e.r + 1.5); } else kill(u, src); }
+    if (pl && (e.def.carry || e.def.gar || e.def.ride)) for (const u of pl.units) if (u.alive && u.in === e.id) { if (e.kind === 'bld' || (e.def.ride && !e.in)) { u.in = 0; u.hp = Math.max(1, u.hp * .6); placeOut(u, e.x, e.z + e.r + 1.5); } else kill(u, src); }
     if (pl && e.def.net && !pl.blds.some(b => b !== e && b.alive && b.done && b.def.net)) for (const u of pl.units) if (u.alive && u.in === -1) kill(u, src);
     if (e.kind === 'unit' && src && !e.def.fly && e.def.cost >= 300 && e.def.tags.includes('veh')) { const w = { id: G.nid++, x: e.x, z: e.z, amt: Math.round(e.def.cost * .25 / 10) * 10, until: G.t + 120 }; G.wrecks.push(w); G.fx.wreck(w); }
     if (src && src.alive && src.team !== e.team) {
@@ -235,7 +235,7 @@ export function createGame(cfg, fx) {
     let stun = w.stun ? w.stun * (t.kind === 'bld' ? 1 : .6) : 0;
     if (!stun && ground && k > .5 && sp && sd && sd.tags) { if (sp.ch === 'emp' && (sd.id === 'a_grad' || sd.id === 'a_scud' || sd.id === 'a_shahed')) stun = t.kind === 'bld' ? 6 : 3; else if (sp.has.cyber && sd.tags.includes('arty')) stun = t.kind === 'bld' ? 5 : 2; }
     if (stun && ground && (w.stun || !(t.off > G.t - 4))) { t.off = Math.max(t.off || 0, G.t + stun * (pl && pl.ch === 'oc' && t.kind === 'bld' ? 2 : 1)); G.fx.stun(t); }
-    if (w.flush && t.cargo !== undefined && pl) for (const u of pl.units) if (u.alive && u.in === t.id) { u.hp -= dmg * .6 * k; if (u.hp <= 0) kill(u, src); }
+    if (w.flush && (t.def.gar || t.def.ride) && pl) for (const u of pl.units) if (u.alive && u.in === t.id) { u.hp -= dmg * .6 * k; if (u.hp <= 0) kill(u, src); }
     t.hp -= dmg * m; t.hitT = G.t;
     if (pl) {
       if (src && src.alive) { pl.alert = { x: t.x, z: t.z, t: G.t, bld: t.kind === 'bld', sx: src.x, sz: src.z }; if (src.id && t.kind === 'unit') react(t, src); }
@@ -646,10 +646,11 @@ export function createGame(cfg, fx) {
 
   /* ---------- transports, garrisons, tunnels ---------- */
   const slotsOf = d => (d.armor === 'inf' ? 1 : !d.fly && d.tags.includes('veh') && d.armor !== 'heavy' && d.r <= 1.5 ? 3 : 0);
-  const capOf = c => (c.def.net ? c.def.net : c.def.gar || c.def.carry + (c.def.carry && G.players[c.p].ch === 'log' ? 2 : 0));
+  const capOf = c => (c.def.net ? c.def.net : c.def.gar || c.def.ride || c.def.carry + (c.def.carry && G.players[c.p].ch === 'log' ? 2 : 0));
   const inKey = c => (c.def.net ? -1 : c.id);
-  const usedIn = c => { let n = 0; const k = inKey(c); for (const u of G.players[c.p].units) if (u.alive && u.in === k) n += c.def.net && u.def.armor !== 'inf' ? 2 : slotsOf(u.def); return n; };
-  const canEnter = (e, c) => { const d = e.def, s = c.def.net ? (d.armor === 'inf' ? 1 : !d.fly && d.armor !== 'heavy' && d.r <= 1.8 && !d.role ? 2 : 0) : c.def.gar ? (d.armor === 'inf' && d.w ? 1 : 0) : slotsOf(d); return s > 0 && usedIn(c) + s <= capOf(c); };
+  /* a vehicle with riders takes its riders' seats too, so a Valor fits a Humvee plus three riders */
+  const usedIn = c => { let n = 0; const k = inKey(c); for (const u of G.players[c.p].units) if (u.alive && u.in === k) n += (c.def.net && u.def.armor !== 'inf' ? 2 : slotsOf(u.def)) + (u.def.ride && !c.def.ride ? usedIn(u) : 0); return n; };
+  const canEnter = (e, c) => { if (c.in) return false; const d = e.def, s = c.def.net ? (d.armor === 'inf' ? 1 : !d.fly && d.armor !== 'heavy' && d.r <= 1.8 && !d.role ? 2 : 0) : c.def.gar ? (d.armor === 'inf' && d.w ? 1 : 0) : c.def.ride ? (d.armor === 'inf' ? 1 : 0) : slotsOf(d) + (d.ride ? usedIn(e) : 0); return s > 0 && usedIn(c) + s <= capOf(c); };
   G.cargoOf = c => { const k = inKey(c); return G.players[c.p].units.filter(u => u.alive && u.in === k); };
   G.capOf = capOf; G.usedIn = usedIn;
   function placeOut(u, x, z) {
@@ -666,6 +667,7 @@ export function createGame(cfg, fx) {
     stepGround(e);
   }
   function garFire(b) {
+    if (b.in) return;
     for (const u of G.players[b.p].units) {
       if (!u.alive || u.in !== b.id || !u.def.w) continue;
       u.x = b.x; u.z = b.z; if (u.cd > 0) u.cd -= DT;
@@ -877,9 +879,9 @@ export function createGame(cfg, fx) {
         for (const e of own(pi, c.ids)) { if (e.kit || e.def.fly || !e.def.tags.includes('veh') || e.def.role || pl.credits < K.cost) continue; pl.credits -= K.cost; pl.stats.spent += K.cost; e.kit = c.id; if (c.id === 'scout') e.sight *= 1.35; G.fx.promote(e); any = true; }
         return any;
       }
-      case 'enter': { const T = G.byId.get(c.tgt); if (!T || T.p !== pi || !(T.def.net || T.def.gar || T.def.carry) || (T.kind === 'bld' && !T.done)) return false; let any = false; for (const e of own(pi, c.ids)) if (e !== T && !e.def.fly && canEnter(e, T)) { halt(e); e.tgt = 0; e.o = { t: 'enter', tgt: T.id }; any = true; } return any; }
+      case 'enter': { const T = G.byId.get(c.tgt); if (!T || T.p !== pi || !(T.def.net || T.def.gar || T.def.carry || T.def.ride) || (T.kind === 'bld' && !T.done)) return false; let any = false; for (const e of own(pi, c.ids)) if (e !== T && !e.def.fly && canEnter(e, T)) { halt(e); e.tgt = 0; e.o = { t: 'enter', tgt: T.id }; any = true; } return any; }
       case 'unload': {
-        const T = G.byId.get(c.b); if (!T || T.p !== pi || !(T.def.net || T.def.gar || T.def.carry)) return false; const k = inKey(T); let i = 0;
+        const T = G.byId.get(c.b); if (!T || T.p !== pi || T.in || !(T.def.net || T.def.gar || T.def.carry || T.def.ride)) return false; const k = inKey(T); let i = 0;
         for (const u of pl.units) if (u.alive && u.in === k) { const a = i++ * 2.4; placeOut(u, T.x + Math.cos(a) * (T.r + 2 + (i >> 3)), T.z + Math.sin(a) * (T.r + 2 + (i >> 3))); }
         return i > 0;
       }
@@ -1053,6 +1055,7 @@ export function createGame(cfg, fx) {
       if (e.in) { const c = e.in > 0 ? G.byId.get(e.in) : null; if (c) { e.x = c.x; e.z = c.z; } if (e.in < 0 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .03 * DT); continue; }
       const rate = DT * (e.jamT > G.t ? .8 : 1) * (e.formT > G.t ? 1.12 : 1) * (e.cmdT > G.t ? 1.15 : 1);
       if (e.cd > 0) e.cd -= rate; if (e.cd2 > 0) e.cd2 -= rate;
+      if (d.ride) garFire(e);
       if (e.jamT > G.t && d.w && d.tags.includes('drone')) { if (d.w.type === 'kamikaze') { e.hp -= 45 * DT; if (e.hp <= 0) { kill(e, null); continue; } } else e.cd = Math.max(e.cd, .5); }
       if (e.off > G.t && !d.fly) continue;
       if (d.auton && (G.tick + e.id) % 15 === 0) autoThink(e);
