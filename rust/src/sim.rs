@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 mod abilities;
+mod aircraft;
+pub use aircraft::airborne;
 mod ai;
 mod garrison;
 mod powers;
@@ -478,6 +480,30 @@ pub struct Entity {
     /// Jammed by electronic warfare until this tick.
     #[serde(default)]
     pub jam_until: u64,
+    /// Jets: sitting on pad `home.1` of airfield `home.0`.
+    #[serde(default)]
+    pub parked: bool,
+    #[serde(default)]
+    pub home: Option<(EntityId, u8)>,
+    #[serde(default)]
+    pub ammo: u8,
+    #[serde(default)]
+    pub max_ammo: u8,
+    /// Ticks towards the next rearmed missile on the pad.
+    #[serde(default)]
+    pub rearm: u16,
+    /// Ticks spent circling a move point (or without an airfield).
+    #[serde(default)]
+    pub loiter: u32,
+    /// Jets breaking away after a firing pass: (x, z, until tick).
+    #[serde(default)]
+    pub egress: Option<(i32, i32, u64)>,
+    /// Fixed-wing aircraft: the point they circle while idle.
+    #[serde(default)]
+    pub orbit: Option<(i32, i32)>,
+    /// Orbit step to take once this tick's shot is resolved.
+    #[serde(default)]
+    pub pending_move: Option<(i32, i32)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -963,6 +989,10 @@ impl Game {
             spec.hp
         };
         let cargo_capacity = catalog_unit_capacity(catalog_id.as_deref());
+        let ammo = match (&catalog_id, kind) {
+            (Some(id), EntityKind::Unit) => self.max_ammo(owner, id),
+            _ => 0,
+        };
         self.entities.insert(
             id,
             Entity {
@@ -998,6 +1028,15 @@ impl Game {
                 fire_from: 0,
                 research: None,
                 jam_until: 0,
+                parked: false,
+                home: None,
+                ammo: ammo,
+                max_ammo: ammo,
+                rearm: 0,
+                loiter: 0,
+                egress: None,
+                orbit: None,
+                pending_move: None,
             },
         );
         Ok(id)
@@ -1354,6 +1393,15 @@ impl Game {
                 fire_from: 0,
                 research: None,
                 jam_until: 0,
+                parked: false,
+                home: None,
+                ammo: 0,
+                max_ammo: 0,
+                rearm: 0,
+                loiter: 0,
+                egress: None,
+                orbit: None,
+                pending_move: None,
             },
         );
         let builder = eligible
@@ -1457,6 +1505,11 @@ impl Game {
             return Err(GameError::InvalidUnit);
         }
         if producer.production.len() >= 9 {
+            return Err(GameError::InvalidCommand);
+        }
+        if json_truthy(&unit_def["jet"])
+            && self.free_pad(owner, Some(building)).is_none_or(|(b, _)| b != building)
+        {
             return Err(GameError::InvalidCommand);
         }
         unit_def["cost"].as_f64().ok_or(GameError::InvalidUnit)?;
@@ -1596,6 +1649,8 @@ impl Game {
                 || e.spec.damage <= 0
                 || e.emp_ticks > 0
                 || (self.tick + u64::from(e.id)) % 9 != 0
+                || e.parked
+                || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
             {
                 continue;
             }
@@ -1655,7 +1710,7 @@ impl Game {
                 {
                     continue;
                 }
-                let hittable = if t.spec.class == UnitClass::Aircraft {
+                let hittable = if airborne(t) {
                     e.spec.aa
                 } else {
                     e.spec.can_target_ground
@@ -1800,6 +1855,19 @@ impl Game {
         let tick = self.tick;
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        let hqs: Vec<Option<(i32, i32)>> = (0..self.players.len())
+            .map(|i| {
+                snapshot
+                    .values()
+                    .find(|b| {
+                        b.owner == i
+                            && b.kind == EntityKind::Building
+                            && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
+                    })
+                    .map(|b| (b.x, b.z))
+            })
+            .collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             if entity.burn_ticks > 0 {
@@ -1841,6 +1909,17 @@ impl Game {
                     entity.order = Order::Idle;
                     continue;
                 }
+            }
+            if let aircraft::Flight::Done = aircraft::fly(
+                entity,
+                &snapshot,
+                &teams,
+                &self.vision,
+                self.fog,
+                tick,
+                hqs[entity.owner],
+            ) {
+                continue;
             }
             match entity.order.clone() {
                 Order::Enter { target } => match snapshot.get(&target) {
@@ -2070,7 +2149,7 @@ impl Game {
                             if entity.cooldown == 0 {
                                 let target_class = snapshot[&target].spec.class;
                                 let weapon = entity.spec;
-                                let valid_class = if target_class == UnitClass::Aircraft {
+                                let valid_class = if airborne(&snapshot[&target]) {
                                     weapon.aa
                                 } else {
                                     target_class != UnitClass::Building || weapon.can_target_ground
@@ -2191,7 +2270,7 @@ impl Game {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
                                 })
                                 .filter(|e| {
-                                    if e.spec.class == UnitClass::Aircraft {
+                                    if airborne(e) {
                                         entity.spec.aa
                                     } else {
                                         entity.spec.can_target_ground
@@ -2205,6 +2284,7 @@ impl Game {
                     }
                 }
             }
+            aircraft::after_orders(entity, &snapshot, tick);
             if entity.kind == EntityKind::Building && entity.construction.is_none() {
                 if let Some(item) = entity.production.first_mut() {
                     let low_power = power_snapshot
@@ -2264,7 +2344,7 @@ impl Game {
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
             let unit_id = item.unit_id.clone();
             let spec = self.outfit(owner, &unit_id, item.spec);
-            let _ = self.insert_entity(
+            if let Ok(id) = self.insert_entity(
                 owner,
                 EntityKind::Unit,
                 x,
@@ -2272,7 +2352,9 @@ impl Game {
                 spec,
                 Some(unit_id.clone()),
                 None,
-            );
+            ) {
+                self.base_jet(id, Some(building));
+            }
             self.events.push(GameEvent::UnitProduced {
                 owner,
                 building,
@@ -2601,6 +2683,12 @@ impl Game {
             mix(&mut h, e.inside.map_or(u64::MAX, u64::from));
             mix(&mut h, u64::from(e.fire_from));
             mix(&mut h, e.jam_until);
+            mix(&mut h, u64::from(e.parked));
+            mix(&mut h, e.home.map_or(u64::MAX, |(b, i)| u64::from(b) << 8 | u64::from(i)));
+            mix(&mut h, u64::from(e.ammo) << 8 | u64::from(e.max_ammo));
+            mix(&mut h, u64::from(e.rearm));
+            mix(&mut h, u64::from(e.loiter));
+            mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
             if let Some(r) = &e.research {
                 mix_text(&mut h, &r.id);
                 mix(&mut h, u64::from(r.ticks_left));

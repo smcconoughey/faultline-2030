@@ -20,6 +20,7 @@
 //! 32-direction table, as the bot does, so results stay identical across
 //! platforms (they are not bit-identical to the JS game).
 use super::ai::DIRS;
+use super::aircraft::airborne as aircraft_airborne;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -498,6 +499,14 @@ impl Game {
                             let mut hp = e.hp;
                             apply_upgrade(&mut e.spec, Some(&mut hp), def, u);
                             e.hp = hp;
+                            let extra = u["ammo"].as_f64().unwrap_or(0.0) as u8;
+                            if extra > 0
+                                && e.max_ammo > 0
+                                && tags(u).any(|t| has_tag(def, t))
+                            {
+                                e.max_ammo += extra;
+                                e.ammo += extra;
+                            }
                         }
                     }
                 }
@@ -575,7 +584,7 @@ impl Game {
             .filter(|t| {
                 t.hp > 0
                     && t.inside.is_none()
-                    && t.spec.class != UnitClass::Aircraft
+                    && !aircraft_airborne(t)
                     && self.players[t.owner].team != team
             })
             .filter_map(|t| {

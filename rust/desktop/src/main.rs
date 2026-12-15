@@ -1343,7 +1343,7 @@ impl DesktopApp {
             } else {
                 match e.spec.class {
                     UnitClass::Infantry => ([0.8, 1.7, 0.8], 0.0),
-                    UnitClass::Aircraft => ([2.6, 0.9, 2.6], 9.0),
+                    UnitClass::Aircraft => ([2.6, 0.9, 2.6], if e.parked { 0.0 } else { 9.0 }),
                     UnitClass::HeavyVehicle => ([2.6, 1.6, 3.4], 0.0),
                     _ => ([2.0, 1.3, 2.8], 0.0),
                 }
