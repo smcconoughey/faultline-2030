@@ -12,19 +12,24 @@ let saved = null; try { saved = localStorage.getItem('fl_gfx'); } catch (e) { }
    still set on load the last session died with the page (a GPU driver reset or a hard crash): come back one quality step
    lower. A lost WebGL context does the same immediately (see onLost below). */
 const LOWER = { high: 'medium', medium: 'low', low: 'low' };
-let crashed = null;
+let crashed = null, safe = false;
 try {
-  if (localStorage.getItem('fl_live') && !qs.get('q')) { const was = saved || 'high'; if (was !== 'low') { saved = LOWER[was]; localStorage.setItem('fl_gfx', saved); crashed = was; } }
+  if (qs.has('safe')) { if (qs.get('safe') === '0') localStorage.removeItem('fl_safe'); else localStorage.setItem('fl_safe', '1'); }
+  if (localStorage.getItem('fl_live') && !qs.get('q')) { const was = saved || 'high'; if (was !== 'low') { saved = LOWER[was]; localStorage.setItem('fl_gfx', saved); crashed = was; } else if (!localStorage.getItem('fl_safe')) { localStorage.setItem('fl_safe', '1'); crashed = 'safe'; } }
+  safe = !!localStorage.getItem('fl_safe');
   localStorage.setItem('fl_live', '1');
 } catch (e) { }
 const live = on => { try { if (on) localStorage.setItem('fl_live', '1'); else localStorage.removeItem('fl_live'); } catch (e) { } };
 addEventListener('pagehide', () => live(false)); addEventListener('pageshow', () => live(true));
 let R;
-try { R = createRenderer(host, qs.get('q') || saved || 'high'); }
+/* safe mode (?safe=1, or automatically after a crash while already on Low): Low quality, no MSAA, no rendered portraits,
+   no bot battle behind the menus, 30 fps, no blurred or endlessly animated HUD effects. ?safe=0 turns it off. */
+if (safe) { const st = document.createElement('style'); st.textContent = '*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation-iteration-count:1!important}'; document.head.appendChild(st); }
+try { R = createRenderer(host, safe ? 'low' : qs.get('q') || saved || 'high', safe); }
 catch (e) { const l = document.getElementById('load'); l.textContent = 'Faultline needs WebGL, which this browser or device has switched off.'; l.style.display = 'flex'; throw e; }
 let G = null, cfg = null, paused = false, speed = 1, acc = 0, last = performance.now();
 let demo = null, demoCut = 0, demoFx = null, demoN = 0;
-const noDemo = window.__noLoop || qs.has('nodemo');
+const noDemo = window.__noLoop || qs.has('nodemo') || safe;
 
 /* bot match behind the menus */
 function startDemo() {
@@ -112,7 +117,7 @@ const app = {
   queue(c) { if (mp.out.length < 80) mp.out.push(c); return true; },
   startNet(c) { app.start(c, null, true); },
   start(c, q, online) {
-    if (q && q !== R.quality) { R.setQuality(q); try { localStorage.setItem('fl_gfx', q); } catch (e) { } }
+    if (q && !safe && q !== R.quality) { R.setQuality(q); try { localStorage.setItem('fl_gfx', q); } catch (e) { } }
     demo = null; setMuted(false); R.cam.yaw = 0; cfg = c; mp = null; if (online) mpBegin(c); else net.leave(); speed = online ? 1 : speed; G = createGame(c, R.hooks); R.setGame(G, c.local || 0, !!c.spectate); ui.bind(G, c.local || 0, !!c.spectate); paused = false; acc = 0; last = performance.now();
   },
   restart() { if (cfg && !mp) app.start({ ...cfg, seed: cfg.seed + 1 }); },
@@ -123,7 +128,7 @@ const ui = createUI(R, app);
 if (crashed) {
   const d = document.createElement('div'); d.id = 'gfxnote';
   d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;max-width:620px;padding:10px 16px;background:rgba(10,14,20,.94);border:1px solid #ffd040;color:#e8e4d8;font:13px/1.45 system-ui;cursor:pointer';
-  d.textContent = `The last session ended unexpectedly, so graphics are now on ${saved.toUpperCase()} (was ${crashed.toUpperCase()}). You can change this in the skirmish options. Click to dismiss.`;
+  d.textContent = crashed === 'safe' ? 'The last session ended unexpectedly on Low, so Faultline is now in safe mode (no anti-aliasing, 30 fps, no menu battle). Add ?safe=0 to the address to turn it off. Click to dismiss.' : `The last session ended unexpectedly, so graphics are now on ${saved.toUpperCase()} (was ${crashed.toUpperCase()}). You can change this in the skirmish options. Click to dismiss.`;
   d.onclick = () => d.remove(); document.body.appendChild(d); setTimeout(() => d.remove(), 20000);
 }
 R.onLost = () => {
@@ -137,7 +142,7 @@ R.onLost = () => {
 /* frame cap: 60 fps in a match, 30 behind the menus. On a 144-240 Hz screen an uncapped loop keeps the GPU pinned at
    full load for no visible gain, and sustained full load is what tips a shaky graphics driver over */
 function frame(now) {
-  if (!window.__noLoop && now - last < (G ? 1000 / 60 : 1000 / 30) - 2) { requestAnimationFrame(frame); return; }
+  if (!window.__noLoop && now - last < (G && !safe ? 1000 / 60 : 1000 / 30) - 2) { requestAnimationFrame(frame); return; }
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (G) {
     if (!paused) {

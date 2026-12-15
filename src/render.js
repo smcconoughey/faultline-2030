@@ -28,8 +28,8 @@ function noiseTex() {
 }
 const FOWV = ['#include <common>', '#include <common>\nvarying vec3 vTW;'], FOWV2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvTW=(modelMatrix*vec4(transformed,1.)).xyz;'];
 
-export function createRenderer(host, quality = 'high') {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!window.__noLoop });
+export function createRenderer(host, quality = 'high', safe = false) {
+  const renderer = new THREE.WebGLRenderer({ antialias: !safe, preserveDrawingBuffer: !!window.__noLoop });
   renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02; host.appendChild(renderer.domElement);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(34, 1, 2, 1400);
   const NOISE = noiseTex(), fx = createFx(scene);
@@ -38,6 +38,7 @@ export function createRenderer(host, quality = 'high') {
   const SUN = new THREE.Vector3(.5, .78, .38).normalize();
   let composer = null;
   function setQuality(q) {
+    if (safe) q = 'low';
     quality = q; renderer.shadowMap.enabled = q !== 'low'; sun.castShadow = q !== 'low';
     const ms = q === 'high' ? 4096 : 2048; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     if (q === 'high' && !composer) {
@@ -51,7 +52,7 @@ export function createRenderer(host, quality = 'high') {
     fx.setQuality(q); scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (R) { R.quality = q; resize(); }
   }
   let R = null;
-  R = { renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
+  R = { safe, renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
   let G = null, M = null, me = 0, myTeam = 0, world = null, fowData = null, fowA = null, fowB = null, fowTex = null, fowT = 0, shakeA = 0;
   const rockets = [], fears = [], rocketMat = new THREE.MeshStandardMaterial({ color: 0xe9e9e4, roughness: .5, metalness: .3 });
   const mapTex = [], views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map(), crateViews = new Map();
@@ -655,7 +656,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   let cr = null; const cameos = new Map();
   R.cameo = def => {
     let u = cameos.get(def.id); if (u) return u;
-    if (R.lost) return '';
+    if (R.lost || R.safe) return '';
     /* drawn by the main renderer into an off-screen target (a second WebGL context used to do this: two contexts sharing
        the GPU is a needless driver risk, and textures already freed from JS after their first upload broke there) */
     if (!cr) { cr = { rt: new THREE.WebGLRenderTarget(240, 180, { type: THREE.HalfFloatType, samples: 4 }), out: new THREE.WebGLRenderTarget(240, 180), pass: new OutputPass(), px: new Uint8Array(240 * 180 * 4), cv: document.createElement('canvas'), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.cv.width = 240; cr.cv.height = 180; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
