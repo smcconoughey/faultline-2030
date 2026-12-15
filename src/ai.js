@@ -1,4 +1,4 @@
-import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, hasReq, costOf } from './data.js';
+import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, hasReq, costOf, bldFor } from './data.js';
 import { TAU } from './util.js';
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -10,15 +10,18 @@ export function aiInit(G, pl) {
   pl.A = { wave: D.wave, lastWave: 0, tgt: null, capT: 20 + pl.i * 3, pwT: 0, gather: null, extra: 0, misc: 30, bo: f.bos[Math.floor(rng() * f.bos.length)].map(r => (r === 'SPLIT' ? split : r)), pick: opts[Math.floor(rng() * opts.length)].id };
 }
 
-function findSpot(G, pl, def, cx, cz, r0, r1, margin = 1) {
-  const rng = G.rng;
+/* Bases are laid out loose: a lane a tank can drive between any two buildings, and enough room between the important ones that one strike cannot take two. */
+const KEY = ['hq', 'power', 'depot', 'factory', 'airfield', 'tech', 'super', 'intel', 'heavy', 'cyber', 'market', 'wolfbay', 'dropzone', 'relay', 'barracks'], GUN = ['turret', 'aa', 'pillbox', 'fb_cram', 'fb_tow', 'fb_radar'];
+function findSpot(G, pl, def, cx, cz, r0, r1, margin = 1, loose = 1) {
+  const rng = G.rng, key = KEY.includes(def.role), gun = GUN.includes(def.role);
+  const gap = b => (margin === 0 ? 1 : (key && KEY.includes(b.def.role) ? 11 : gun || GUN.includes(b.def.role) ? 5 : 7) * loose);
   for (let r = r0; r <= r1; r += 3) {
     const n = Math.max(8, Math.floor(r * 1.2)), a0 = rng() * TAU;
     for (let k = 0; k < n; k++) {
       const a = a0 + k / n * TAU, [x, z] = G.snapB(def, cx + Math.cos(a) * r, cz + Math.sin(a) * r);
       if (!G.canPlace(def, x, z, null, margin)) continue;
       let bad = false;
-      for (const b of pl.blds) if (Math.abs(x - b.x) < b.r + def.r + 1 && z > b.z && z - b.z < b.r + def.r + 9) { bad = true; break; }
+      for (const b of pl.blds) if ((Math.abs(x - b.x) < b.r + def.r + 1 && z > b.z && z - b.z < b.r + def.r + 9) || Math.hypot(x - b.x, z - b.z) < b.r + def.r + gap(b)) { bad = true; break; }
       if (!bad) return [x, z];
     }
   }
@@ -52,13 +55,16 @@ export function aiStep(G, pl) {
     if (!have.hq) want = 'hq';
     else if (f.usesPower && pl.use + 1 >= pl.power && !sites.some(s => s.def.role === 'power')) want = 'power';
     if (!want) for (const r of A.bo) { need[r] = (need[r] || 0) + 1; if ((have[r] || 0) < need[r]) { want = r; break; } }
-    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa', 'super'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
+    /* strategic buildings are saved for once the army can hold the line */
+    if (!want && D.pw && !have.intel && G.t > 450 && army.length >= 8 && hasReq(pl, B[pl.f + '_intel'].req)) want = 'intel';
+    if (!want && D.pw && !have.super && have.intel && G.t > 690 && army.length >= 12 && hasReq(pl, B[pl.f + '_super'].req)) want = 'super';
+    if (!want && pl.credits > 2500 && A.extra < 10) { const late = f.builds.filter(r => !have[r] && !['ied', 'decoy', 'turret', 'aa', 'super', 'intel'].includes(r) && !(B[pl.f + '_' + r].excl && have[B[pl.f + '_' + r].excl])); const opts = late.length ? late : ['factory', 'turret', 'aa', 'barracks', f.usesPower ? 'airfield' : 'tech'].filter(r => (have[r] || 0) < (r === 'turret' || r === 'aa' ? 6 : 3)); if (opts.length) want = opts[Math.floor(rng() * opts.length)]; }
     if (!want && D.pw && !have.super && G.t > 600 && pl.credits > 6500 && army.length >= 10 && hasReq(pl, B[pl.f + '_super'].req)) want = 'super';
     if (want && B[pl.f + '_' + want].excl && have[B[pl.f + '_' + want].excl]) want = null;
     if (want) {
       const def = B[pl.f + '_' + want];
       for (let i = 0; i < 3; i++) { const q = B[pl.f + '_' + want].req; if (!q || [].concat(q).some(r => have[r])) break; want = [].concat(q)[0]; }
-      const dd = B[pl.f + '_' + want];
+      const dd = bldFor(pl, want);
       if (dd && pl.credits < costOf(pl, dd) && hasReq(pl, dd.req)) A.save = costOf(pl, dd);
       if (dd && pl.credits >= costOf(pl, dd) && hasReq(pl, dd.req)) {
         let spot = null;
@@ -68,7 +74,7 @@ export function aiStep(G, pl) {
           if (bp) spot = findSpot(G, pl, dd, bp.x, bp.z, 10, 26);
         } else if (want === 'turret') spot = findSpot(G, pl, dd, base.x + Math.cos(fdir + (rng() - .5) * 1.6) * 26, base.z + Math.sin(fdir + (rng() - .5) * 1.6) * 26, 0, 16);
         else if (want === 'aa') spot = findSpot(G, pl, dd, base.x, base.z, 12, 30);
-        if (!spot) spot = findSpot(G, pl, dd, base.x, base.z, 14, 60, want === 'airfield' ? 2 : 1);
+        if (!spot) spot = findSpot(G, pl, dd, base.x, base.z, 16, 92, 2) || findSpot(G, pl, dd, base.x, base.z, 12, 70, 1, .45);
         if (spot && cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: spot[0], z: spot[1] }) && !A.bo.includes(want)) A.extra++;
       }
     }
@@ -140,7 +146,6 @@ export function aiStep(G, pl) {
     const cnt = r => pl.blds.filter(b => b.def.role === r).length, canB = G.t > 200 && pl.credits > 900 && idle.length && sites.length === 0;
     if (pl.f === 'meridian') {
       if (canB && pl.has.tech && cnt('pillbox') < 2) { const sp = near2('pillbox', 26 + rng() * 8); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'meridian_pillbox', x: sp[0], z: sp[1] }); }
-      for (const b of pl.blds) if (b.done && b.def.gar && G.usedIn(b) < G.capOf(b)) { const ids = army.filter(e => e.aiS !== 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && Math.hypot(e.x - b.x, e.z - b.z) < 60).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, G.capOf(b) - G.usedIn(b)).map(e => e.id); if (ids.length) cmd({ k: 'enter', ids, tgt: b.id }); }
     }
     if (pl.f === 'ashfall') {
       const ts = pl.blds.filter(b => b.def.net).sort((p, q) => Math.hypot(p.x - base.x, p.z - base.z) - Math.hypot(q.x - base.x, q.z - base.z));
@@ -151,6 +156,25 @@ export function aiStep(G, pl) {
         const ids = army.filter(e => e.aiS === 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && Math.hypot(e.x - t0.x, e.z - t0.z) < 28 && Math.hypot(e.x - t1.x, e.z - t1.z) > 40).map(e => e.id);
         if (ids.length) cmd({ k: 'enter', ids, tgt: t0.id });
       }
+    }
+    /* garrisons: own pillboxes first, then one strongpoint or building at a time around the base and the rally point, up to 40% of the infantry */
+    {
+      const capFree = army.filter(e => e.def.capt).length, inf = army.filter(e => e.aiS !== 'atk' && e.aiS !== 'cap' && e.def.armor === 'inf' && e.def.w && e.o.t !== 'enter' && e.o.t !== 'capture' && !(e.def.capt && capFree <= 2));
+      let held = 0; for (const e of pl.units) { const c = e.in > 0 ? G.byId.get(e.in) : e.o.t === 'enter' ? G.byId.get(e.o.tgt) : null; if (c && c.def.civ) held++; }
+      const send = (b, n) => { const us = inf.filter(e => !e.gz && d2(e, b) < 75).sort((p, q) => d2(p, b) - d2(q, b)).slice(0, n); for (const e of us) e.gz = 1; if (us.length) cmd({ k: 'enter', ids: us.map(e => e.id), tgt: b.id }); };
+      for (const b of pl.blds) if (b.done && b.def.gar && G.usedIn(b) < G.capOf(b)) send(b, G.capOf(b) - G.usedIn(b));
+      const quota = Math.min(D.pw ? 10 : 4, Math.floor((inf.length + held) * .4)) - held;
+      if (quota > 0 && G.t > 90) {
+        let best = null, bs = -1e9;
+        for (const c of G.ents) {
+          if (!c.def.civ || !c.alive || !(c.occ < 0 || c.occ === pl.i) || G.capOf(c) - G.usedIn(c) <= 0) continue;
+          const db = Math.hypot(c.x - base.x, c.z - base.z), dg = Math.hypot(c.x - A.gather.x, c.z - A.gather.z); if (Math.min(db, dg) > 75) continue;
+          const s = (c.def.id === 'civ_fort' ? 60 : c.def.tall ? 25 : 0) + ((c.x - base.x) * Math.cos(fdir) + (c.z - base.z) * Math.sin(fdir)) / (db + 1) * 30 - dg * .6 + (c.occ === pl.i ? 20 : 0) + G.gy(c.x, c.z) * 3;
+          if (s > bs) { bs = s; best = c; }
+        }
+        if (best) send(best, Math.min(quota, G.capOf(best) - G.usedIn(best), 3));
+      }
+      for (const e of inf) e.gz = 0;
     }
     const stray = home.filter(e => Math.hypot(e.x - base.x, e.z - base.z) > 30 && e.o.t === 'idle').map(e => e.id); if (stray.length) cmd({ k: 'move', ids: stray, x: base.x - Math.cos(fdir) * 12, z: base.z - Math.sin(fdir) * 12 });
   }
@@ -212,6 +236,7 @@ export function aiStep(G, pl) {
     for (const s of pl.pw) {
       if (s.cd > 0 || pl.locked(s)) continue; const P = POW[s.id]; let x = null, z = null;
       if (s.id === 'heist') { const b = foe.blds.find(b => (b.def.role === 'depot' || b.def.role === 'hq') && G.seenAt(pl.team, b.x, b.z)); if (b) { x = b.x; z = b.z; } }
+      else if (s.id === 'terror') { let bs = 0; for (const q of enemies) for (const b of q.blds) { if (!G.canTurn(b, pl.team)) continue; const v = b.def.cost * (b.def.w ? 1.3 : 1) * b.hp / b.maxHp; if (v > bs) { bs = v; x = b.x; z = b.z; } } }
       else if (DMGPOW[s.id]) {
         let bs = 800;
         for (const q of enemies) for (const b of q.blds) {

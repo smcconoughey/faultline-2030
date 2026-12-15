@@ -29,10 +29,10 @@ export const F = {
     key: 'coalition', powers: ['tomahawk', 'ewjam', 'airlift', 'mop'], name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
     paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'Networked precision. Scouts mark targets for artillery and aircraft, the airfield comes early, and every vehicle can take a field kit.',
-    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink' },
+    names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex' },
     builder: 'c_dozer', hauler: 'c_chinook',
     trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship'], tech: ['c_altius'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay', 'super'],
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay', 'super', 'intel'],
     armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8, c_cca: 1, c_altius: 1 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'depot', 'turret', 'relay', 'aa', 'factory'],
@@ -44,10 +44,10 @@ export const F = {
     key: 'meridian', powers: ['dongfeng', 'levy', 'heist', 'hgv'], name: 'Iron Meridian', short: 'Meridian', ui: '#d9544a', usesPower: true,
     paint: [0x5c6a44, 0x3f4a30, 0x2a3122], dark: 0x23281d, accent: 0xb9382c,
     blurb: 'Industrial mass. Formations fight harder together, the grid can be overcharged, and the economy snowballs if left alone.',
-    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex' },
+    names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center' },
     builder: 'm_dozer', hauler: 'm_truck',
     trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_tos', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20', 'm_hive'], wolfbay: ['m_wolf'] },
-    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super'],
+    builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel'],
     armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_tos: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'depot', 'factory', 'turret', 'aa', 'wolfbay'],
@@ -56,13 +56,13 @@ export const F = {
     ],
   },
   ashfall: {
-    key: 'ashfall', powers: ['mortars', 'scraprun', 'decoys', 'shahedwave'], name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
+    key: 'ashfall', powers: ['mortars', 'scraprun', 'decoys', 'shahedwave', 'terror'], name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
     paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Hidden and everywhere. Tunnels link the map, wrecks become upgrades, and cheap tools trade against expensive hardware.',
-    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry' },
+    names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower' },
     builder: 'a_worker', hauler: 'a_pickup',
     trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
-    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super'],
+    builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel'],
     armyW: { a_militia: 4, a_rpg: 3, a_mortar: 1.5, a_saboteur: .5, a_quad: .5, a_technical: 3, a_flak: 1.5, a_breacher: 1, a_t55: 4, a_grad: 2, a_van: .5, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
     bos: [
       ['depot', 'barracks', 'factory', 'turret', 'tech', 'aa', 'depot', 'market', 'turret', 'factory', 'aa', 'turret', 'barracks'],
@@ -153,7 +153,7 @@ u('a_quad', 'ashfall', 'Quad Bike', 'Scout', 'Very fast, very cheap. Picks up sc
 u('a_breacher', 'ashfall', 'Breacher', 'Remote bomb truck', 'Radio-driven armored truck packed with explosives. One use.', { hp: 320, speed: 13, cost: 550, time: 8, r: 1.7, mk: 'truck', mo: { type: 'breacher' }, tags: ['veh'], w: W('kamikaze', 650, 3, 1, { splash: 6.5, bldBonus: 1.5 }) });
 u('a_van', 'ashfall', 'Jammer Van', 'Concealment', 'Hides friendly units around it from everything except detectors, and breaks the control link of enemy autonomous units nearby.', { hp: 220, speed: 13, cost: 700, time: 10, r: 1.5, req: 'market', cloak: 12, spoof: 16, sup: 1, mk: 'car', mo: { type: 'van' }, tags: ['veh'] });
 
-u('a_wave', 'ashfall', 'Shahed', 'Swarm munition', 'Launched in a wave by the Swarm Foundry.', { hp: 60, speed: 18, cost: 150, time: 1, fly: true, fw: true, alt: 11, armor: 'air', r: 1.2, turn: 1.8, auto: 1, life: 100, mk: 'drone', mo: { type: 'shahed' }, tags: ['air', 'drone'], w: W('kamikaze', 300, 2.6, 1, { splash: 5, bldBonus: 1.5 }) });
+u('a_wave', 'ashfall', 'Shahed', 'Swarm munition', 'Launched in a wave by the Swarm Foundry.', { hp: 60, speed: 18, cost: 150, time: 1, fly: true, fw: true, alt: 11, armor: 'air', r: 1.2, turn: 1.8, auto: 1, life: 100, mk: 'drone', mo: { type: 'shahed' }, tags: ['air', 'drone'], w: W('kamikaze', 380, 2.6, 1, { splash: 5, bldBonus: 1.5, burn: [5, 26, 12] }) });
 
 const BR = {
   hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40 },
@@ -178,6 +178,7 @@ const BR = {
   wolfbay: { size: 4, hp: 3800, cost: 2200, time: 28, power: -4, req: 'tech', bw: 6 },
   decoy: { size: 2, hp: 160, cost: 100, time: 4, power: 0, sight: 6, bait: 1 },
   super: { size: 6, hp: 6000, cost: 5000, time: 60, power: -8, req: 'tech', sight: 30, uniq: 1 },
+  intel: { size: 5, hp: 4500, cost: 4200, time: 45, power: -6, req: 'tech', sight: 30, uniq: 1 },
   ied: { size: 1, hp: 60, cost: 120, time: 3, power: 0, sight: 8, stealth: 1, soft: 1, mine: { r: 2.6, dmg: 380, splash: 4.5 } },
 };
 const BINFO = {
@@ -197,6 +198,7 @@ const BINFO = {
   wolfbay: ['Autonomy', 'Builds Robot Wolves, unlocks the Jiu Tian drone carrier and supplies 6 bandwidth for autonomous units.'],
   decoy: ['Bait', 'Inflatable tank with a radar reflector. Autonomous units and bots take it for the real thing.'],
   super: ['Superweapon', ''],
+  intel: ['Strategic intelligence', ''],
   ied: ['Hidden charge', 'Invisible until detected. Detonates under the first enemy vehicle to pass.'],
 };
 for (const fk in F) for (const r in BR) {
@@ -216,10 +218,22 @@ Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbag
 B.ashfall_turret.camo = B.ashfall_aa.camo = 1; U.a_scud.camo = U.a_mortar.camo = 1;
 B.ashfall_aa.w = W('autocannon', 26, 34, .16, { aa: true, ag: false, proj: 'tracer', heavy: 1 });
 
-B.ashfall_super.req = 'market';
-B.coalition_super.desc = 'Calls a B-21 Raider strike: three bunker-busters that wreck anything under them. Charges for six minutes after it is built, and every commander is warned when it goes up.';
-B.meridian_super.desc = 'Launches a salvo of eight hypersonic glide vehicles over a wide area. Charges for six minutes after it is built, and every commander is warned when it goes up.';
-B.ashfall_super.desc = 'Launches a wave of twenty-four Shahed drones at a target area. Air defense can thin the wave. Charges for five and a half minutes after it is built, and every commander is warned when it goes up.';
+/* power: the Coalition fields cheap gas turbines that go up fast, Meridian builds big coal blocks. Each can research a reactor that replaces the plant in the build menu. */
+Object.assign(B.coalition_power, { cost: 600, time: 10, power: 6, desc: 'Trailer-mounted gas turbines. Cheap and quick to set up. Low power halves production and shuts down defenses.' });
+Object.assign(B.meridian_power, { cost: 950, time: 18, power: 9, hp: 3200, desc: 'A coal-fired block. Costs more and takes longer than a turbine set, but one block carries half again as much load.' });
+B.coalition_power2 = { ...B.coalition_power, id: 'coalition_power2', mdl: 'power2', name: 'Microreactor Plant', cost: 700, time: 12, power: 8, hp: 2900, needUp: 'u_c_reactor', desc: 'Three containerised microreactors. A third more power than a Turbine Plant for a little more money.' };
+B.meridian_power2 = { ...B.meridian_power, id: 'meridian_power2', mdl: 'power2', name: 'Pebble-Bed Reactor', cost: 1100, time: 20, power: 12, hp: 3700, needUp: 'u_m_reactor', desc: 'A high-temperature pebble-bed reactor. A third more power than a Power Block for a little more money.' };
+/* the building a player gets for a role: a researched reactor takes the power plant's place */
+export const bldFor = (pl, r) => { const d = B[pl.f + '_' + r], u = r === 'power' && B[pl.f + '_power2']; return u && pl.up && pl.up[u.needUp] ? u : d; };
+B.ashfall_super.req = B.ashfall_intel.req = 'market';
+/* reconnaissance satellites: a launch countdown once built, then a short look at every enemy headquarters on each pass */
+B.coalition_intel.sat = B.meridian_intel.sat = { launch: 90, every: 60, dur: 3, r: 38 };
+B.coalition_intel.desc = 'Launches a reconnaissance constellation. The rocket goes up 90 seconds after the complex is finished; from then on every enemy headquarters is revealed for 3 seconds once a minute. Lost if the complex is destroyed.';
+B.meridian_intel.desc = 'Launches Yaogan reconnaissance satellites. The rocket goes up 90 seconds after the center is finished; from then on every enemy headquarters is revealed for 3 seconds once a minute. Lost if the center is destroyed.';
+B.ashfall_intel.cls = 'Subversion'; B.ashfall_intel.desc = 'Threats, rumours and men on the inside. Unlocks Panic Broadcast: pick an enemy building, its crew abandons it within 8 seconds and it changes sides.';
+B.coalition_super.desc = 'Calls a B-21 Raider strike: three bunker-busters that wreck anything under them. Fires burn in the craters for 20 seconds. Charges for five minutes after it is built, and every commander is warned when it goes up.';
+B.meridian_super.desc = 'Launches a salvo of eight hypersonic glide vehicles over a wide area and leaves it burning. Charges for five minutes after it is built, and every commander is warned when it goes up.';
+B.ashfall_super.desc = 'Launches a wave of twenty-four Shahed drones at a target area. Air defense can thin the wave. Every drone that gets through starts a fire. Charges for four and a half minutes after it is built, and every commander is warned when it goes up.';
 
 /* neutral */
 B.derrick = { id: 'derrick', role: 'derrick', f: null, name: 'Oil Derrick', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 2, r: 2.2, hp: 1200, cost: 0, time: 0, power: 0, sight: 20, neutral: true };
@@ -258,11 +272,12 @@ export const POW = {
   mortars: { name: 'Mortar Rain', desc: 'Twenty light mortar rounds walk across the target over six seconds.', cd: 120, r: 14, dmg: true },
   scraprun: { name: 'Scrap Run', desc: 'Smugglers bring $1,200 to your safehouse.', cd: 240, r: 6 },
   decoys: { name: 'Decoy Field', desc: 'Four inflatable decoys pop up around the target. Enemy autonomous units and gunners go for them first.', cd: 150, r: 10 },
-  mop: { name: 'Raider Strike', desc: 'A B-21 Raider drops three bunker-busters in a tight line. Wrecks any building under them.', cd: 360, r: 10, dmg: true, sw: 1 },
-  hgv: { name: 'Hypersonic Salvo', desc: 'Eight DF-17 glide vehicles saturate a wide area. Too fast for point defense.', cd: 360, r: 22, dmg: true, sw: 1 },
-  shahedwave: { name: 'Shahed Wave', desc: 'Twenty-four Shahed drones launch from the Swarm Foundry and dive on targets in the area. Air defense can thin the wave on the way in.', cd: 330, r: 18, dmg: true, sw: 1 },
+  mop: { name: 'Raider Strike', desc: 'A B-21 Raider drops three bunker-busters in a tight line. Wrecks any building under them and leaves the craters burning for 20 seconds.', cd: 300, r: 10, dmg: true, sw: 1 },
+  hgv: { name: 'Hypersonic Salvo', desc: 'Eight DF-17 glide vehicles saturate a wide area. Too fast for point defense. The impact area burns for 16 seconds.', cd: 300, r: 22, dmg: true, sw: 1 },
+  shahedwave: { name: 'Shahed Wave', desc: 'Twenty-four Shahed drones launch from the Swarm Foundry and dive on targets in the area. Air defense can thin the wave on the way in. Every hit starts a fire.', cd: 270, r: 18, dmg: true, sw: 1 },
 };
-for (const k in POW) { POW[k].id = k; if (POW[k].sw) POW[k].bld = 'super'; }
+POW.terror = { name: 'Panic Broadcast', desc: 'Pick an enemy building. It shuts down in a panic, and 8 seconds later its crew is gone and it is yours. Headquarters, airfields, superweapons and tunnels cannot be turned. The owner can still sell it in time.', cd: 200, r: 6, gate: 'intel', bld: 'intel', pick: 1 };
+for (const k in POW) { POW[k].id = k; if (POW[k].sw) POW[k].bld = POW[k].gate = 'super'; }
 POW.repair.init = 90; POW.ambush.init = 90;
 /* Every power is researched at a building before it can be used: [building role, cost, seconds]. */
 const RES = {
@@ -299,6 +314,7 @@ export const UPG = {
     up('u_c_era', 'factory', 'Reactive Armor', 1500, 40, 'Ground vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_c_racks', 'airfield', 'Extended Racks', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_c_ecm', 'airfield', 'Towed Decoys', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
+    up('u_c_reactor', 'tech', 'Microreactors', 1200, 40, 'The Turbine Plant in your build menu becomes a Microreactor Plant: 8 power instead of 6 for $700 instead of $600. Plants already built are not changed.', [], {}),
   ],
   meridian: [
     up('u_m_vests', 'barracks', 'Assault Vests', 700, 30, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),
@@ -307,6 +323,7 @@ export const UPG = {
     up('u_m_loader', 'factory', 'Autoloader Drills', 1500, 40, 'Tanks and artillery reload 20% faster.', ['tank', 'arty'], { rof: 1.2 }),
     up('u_m_racks', 'airfield', 'Heavy Pylons', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_m_tubs', 'airfield', 'Titanium Tubs', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
+    up('u_m_reactor', 'tech', 'Pebble-Bed Reactors', 1500, 45, 'The Power Block in your build menu becomes a Pebble-Bed Reactor: 12 power instead of 9 for $1,100 instead of $950. Plants already built are not changed.', [], {}),
   ],
   ashfall: [
     up('u_a_armor', 'barracks', 'Scavenged Armor', 600, 25, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),
