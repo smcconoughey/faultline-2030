@@ -1,7 +1,13 @@
 use serde::{Deserialize, Serialize};
 
 mod ai;
+mod vision;
 pub use ai::{BotMemory, Stance};
+pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
+
+fn fog_default() -> bool {
+    true
+}
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -545,7 +551,10 @@ impl Command {
     /// be sent over the network: a peer could otherwise spawn free units with
     /// arbitrary stats, or drop real units anywhere on the map.
     pub fn is_debug(&self) -> bool {
-        matches!(self, Command::Spawn { .. } | Command::SpawnCatalogUnit { .. })
+        matches!(
+            self,
+            Command::Spawn { .. } | Command::SpawnCatalogUnit { .. }
+        )
     }
 }
 
@@ -611,6 +620,12 @@ pub struct Game {
     /// Memory of the computer opponents, by seat.
     #[serde(default)]
     pub bots: BTreeMap<usize, BotMemory>,
+    /// Fog of war per team. Empty for games without a map.
+    #[serde(default)]
+    pub vision: Vision,
+    /// Fog of war on (the default) or off.
+    #[serde(default = "fog_default")]
+    pub fog: bool,
     next_id: EntityId,
 }
 
@@ -692,6 +707,8 @@ impl Game {
             over: false,
             win_team: None,
             bots: BTreeMap::new(),
+            vision: Vision::default(),
+            fog: true,
             next_id: 1,
         })
     }
@@ -743,6 +760,13 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        game.vision = Vision::new(
+            terrain.half_extent_milli,
+            game.players
+                .iter()
+                .map(|p| p.team)
+                .collect::<std::collections::BTreeSet<_>>(),
+        );
         for (player, start) in starts.iter().take(game.players.len()).enumerate() {
             let faction = game.players[player].faction.key();
             let hq_id = format!("{faction}_hq");
@@ -799,6 +823,7 @@ impl Game {
                 None,
             )?;
         }
+        game.update_vision();
         Ok(game)
     }
 
@@ -1120,6 +1145,10 @@ impl Game {
         if !self.can_place_building(def, x, z) {
             return Err(GameError::InvalidCommand);
         }
+        // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
+        if !self.explored(self.players[owner].team, x, z) {
+            return Err(GameError::InvalidCommand);
+        }
         let cost = def["cost"]
             .as_f64()
             .ok_or(GameError::InvalidBuilding)?
@@ -1390,7 +1419,9 @@ impl Game {
         if teams.len() <= 1 {
             self.over = true;
             self.win_team = teams.into_iter().next();
-            self.events.push(GameEvent::MatchOver { team: self.win_team });
+            self.events.push(GameEvent::MatchOver {
+                team: self.win_team,
+            });
         }
     }
 
@@ -1451,7 +1482,7 @@ impl Game {
             let team = self.players[e.owner].team;
             let mut best: Option<(f64, EntityId)> = None;
             for t in snapshot.values() {
-                if t.hp <= 0 || self.players[t.owner].team == team {
+                if t.hp <= 0 || self.players[t.owner].team == team || !self.sees(team, t) {
                     continue;
                 }
                 let hittable = if t.spec.class == UnitClass::Aircraft {
@@ -1475,8 +1506,8 @@ impl Game {
                         continue;
                     }
                 }
-                let mult = f64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class))
-                    / 1000.0;
+                let mult =
+                    f64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class)) / 1000.0;
                 let mut score = (dd / 1000.0 + 6.0) / (0.2 + mult.min(1.2));
                 if t.kind == EntityKind::Building {
                     score *= if t.spec.damage > 0 { 1.0 } else { 2.2 };
@@ -1572,6 +1603,9 @@ impl Game {
         let mut builders_working = Vec::new();
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
+        if self.tick % VISION_TICKS == 0 {
+            self.update_vision();
+        }
         let snapshot = self.entities.clone();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
         for (id, target, resume, leash) in self.acquire_targets(&snapshot) {
@@ -1890,9 +1924,10 @@ impl Game {
                             if let Some(target) = snapshot
                                 .values()
                                 .filter(|e| {
+                                    let team = self.players[entity.owner].team;
                                     e.owner != entity.owner
-                                        && self.players[e.owner].team
-                                            != self.players[entity.owner].team
+                                        && self.players[e.owner].team != team
+                                        && (!self.fog || self.vision.visible(team, e.x, e.z))
                                 })
                                 .filter(|e| {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
@@ -2276,6 +2311,13 @@ impl Game {
         mix(&mut h, self.tick);
         mix(&mut h, u64::from(self.over));
         mix(&mut h, self.win_team.map_or(u64::MAX, u64::from));
+        mix(&mut h, u64::from(self.fog));
+        for (team, v) in &self.vision.teams {
+            mix(&mut h, u64::from(*team));
+            for w in v.now.iter().chain(&v.seen) {
+                mix(&mut h, *w);
+            }
+        }
         for (seat, bot) in &self.bots {
             mix(&mut h, *seat as u64);
             mix(&mut h, u64::from(bot.wave));

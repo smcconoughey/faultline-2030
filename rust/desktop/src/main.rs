@@ -854,7 +854,8 @@ impl DesktopApp {
             ui.painter()
                 .rect_stroke(rect, 4.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
             let world = game.half_extent_milli as f32;
-            for e in game.entities.values() {
+            let team = game.players.get(self.local_player()).map_or(0, |p| p.team);
+            for e in game.entities.values().filter(|e| game.sees(team, e)) {
                 let p = Pos2::new(
                     rect.center().x + e.x as f32 / world * rect.width() * 0.46,
                     rect.center().y + e.z as f32 / world * rect.height() * 0.46,
@@ -905,9 +906,14 @@ impl DesktopApp {
         };
         let extent = game.half_extent_milli as f32;
         let terrain_n = game.terrain.as_ref().map_or(0, |t| t.n);
+        let local_team = game
+            .players
+            .get(self.local_player())
+            .map_or(0, |p| p.team);
         let entities: Vec<_> = game
             .entities
             .values()
+            .filter(|e| game.sees(local_team, e))
             .map(|e| {
                 let size = e
                     .catalog_id
@@ -935,7 +941,7 @@ impl DesktopApp {
             .collect();
         let camera = self.camera;
         let local_player = self.local_player();
-        let scale = (rect.width().min(rect.height()) * 0.47 / extent) * self.zoom;
+        let scale = (rect.width().min(rect.height()) * 0.47 / (extent / 1000.0)) * self.zoom;
         let world_to_screen = |x: i32, z: i32| {
             Pos2::new(
                 rect.center().x + (x as f32 / 1000.0 - camera[0]) * scale,
@@ -959,6 +965,53 @@ impl DesktopApp {
                     Stroke::new(0.5, Color32::from_rgba_unmultiplied(137, 151, 129, 22)),
                 );
                 y += grid;
+            }
+        }
+        // Ground shaded by height and passability in 4-unit cells, under fog
+        // of war: full colour where seen now, dimmed where explored, near
+        // black where never seen.
+        if let (Some(terrain), true) = (game.terrain.as_ref(), game.vision.size > 0) {
+            let cell = faultline_core::VISION_CELL as f32;
+            let half = extent / 1000.0;
+            let n = game.vision.size;
+            for cz in 0..n {
+                let z0 = cz as f32 * cell - half;
+                for cx in 0..n {
+                    let x0 = cx as f32 * cell - half;
+                    let a = world_to_screen((x0 * 1000.0) as i32, (z0 * 1000.0) as i32);
+                    let b = world_to_screen(
+                        ((x0 + cell) * 1000.0) as i32,
+                        ((z0 + cell) * 1000.0) as i32,
+                    );
+                    let r = Rect::from_two_pos(a, b);
+                    if !rect.intersects(r) {
+                        continue;
+                    }
+                    let mx = ((x0 + cell / 2.0) * 1000.0) as i32;
+                    let mz = ((z0 + cell / 2.0) * 1000.0) as i32;
+                    let (tx, tz) = terrain.world_cell(mx, mz);
+                    let base = if !terrain.walkable_cell(tx, tz, true) {
+                        [38.0, 46.0, 52.0]
+                    } else {
+                        let h = (terrain.height_at(mx, mz) as f32 / 12.0).clamp(0.0, 1.0);
+                        [56.0 + 60.0 * h, 62.0 + 50.0 * h, 44.0 + 30.0 * h]
+                    };
+                    let light = if !game.fog {
+                        1.0
+                    } else {
+                        match game.vision.cell_state(local_team, cx, cz) {
+                            (true, _) => 1.0,
+                            (false, true) => 0.55,
+                            (false, false) => 0.18,
+                        }
+                    };
+                    let c = Color32::from_rgb(
+                        (base[0] * light) as u8,
+                        (base[1] * light) as u8,
+                        (base[2] * light) as u8,
+                    );
+                    painter.rect_filled(r.expand(0.5), 0.0, c);
+                }
             }
         }
         // Stream only visible units and structures into the painter; simulation remains on fixed 30 Hz steps.

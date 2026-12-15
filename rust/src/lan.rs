@@ -1775,26 +1775,80 @@ mod tests {
     #[test]
     fn network_commands_round_trip_and_debug_spawns_do_not() {
         let normal = vec![
-            Command::Move { ids: vec![1, 2], x: -5, z: 7 },
-            Command::Attack { ids: vec![3], target: 9 },
-            Command::AttackMove { ids: vec![4], x: 1, z: 2 },
+            Command::Move {
+                ids: vec![1, 2],
+                x: -5,
+                z: 7,
+            },
+            Command::Attack {
+                ids: vec![3],
+                target: 9,
+            },
+            Command::AttackMove {
+                ids: vec![4],
+                x: 1,
+                z: 2,
+            },
             Command::Stop { ids: vec![5] },
-            Command::Guard { ids: vec![6], x: 3, z: 4, radius: 500 },
-            Command::Capture { ids: vec![7], objective: 2 },
-            Command::Haul { ids: vec![8], pile: Some(1) },
-            Command::Haul { ids: vec![8], pile: None },
-            Command::ActivatePower { power_id: "recon".into(), x: 10, z: 20 },
-            Command::Construct { builders: vec![9], building_id: "coalition_barracks".into(), x: 1, z: 2 },
-            Command::Work { builders: vec![9], building: 12 },
-            Command::Train { building: 12, unit_id: "c_ranger".into() },
-            Command::CancelProduction { building: 12, index: 0 },
+            Command::Guard {
+                ids: vec![6],
+                x: 3,
+                z: 4,
+                radius: 500,
+            },
+            Command::Capture {
+                ids: vec![7],
+                objective: 2,
+            },
+            Command::Haul {
+                ids: vec![8],
+                pile: Some(1),
+            },
+            Command::Haul {
+                ids: vec![8],
+                pile: None,
+            },
+            Command::ActivatePower {
+                power_id: "recon".into(),
+                x: 10,
+                z: 20,
+            },
+            Command::Construct {
+                builders: vec![9],
+                building_id: "coalition_barracks".into(),
+                x: 1,
+                z: 2,
+            },
+            Command::Work {
+                builders: vec![9],
+                building: 12,
+            },
+            Command::Train {
+                building: 12,
+                unit_id: "c_ranger".into(),
+            },
+            Command::CancelProduction {
+                building: 12,
+                index: 0,
+            },
         ];
         for command in normal {
-            assert_eq!(parse_command(&command_value(&command)), Some(command.clone()));
+            assert_eq!(
+                parse_command(&command_value(&command)),
+                Some(command.clone())
+            );
         }
         let debug = [
-            Command::SpawnCatalogUnit { unit_id: "c_ranger".into(), x: 0, z: 0 },
-            Command::Spawn { x: 0, z: 0, spec: crate::sim::UnitSpec::tank() },
+            Command::SpawnCatalogUnit {
+                unit_id: "c_ranger".into(),
+                x: 0,
+                z: 0,
+            },
+            Command::Spawn {
+                x: 0,
+                z: 0,
+                spec: crate::sim::UnitSpec::tank(),
+            },
         ];
         for command in debug {
             assert!(parse_any_command(&command_value(&command)).is_some());

@@ -667,3 +667,84 @@ fn ashfall_bot_beats_coalition_bot_on_dust_devil() {
     }
     assert!(g.over, "the match should end within 30 minutes");
 }
+
+#[test]
+fn fog_hides_the_enemy_base_until_scouted() {
+    let mut g = two_player("dustdevil", 41);
+    let enemy_hq = find(&g, 1, "meridian_hq").unwrap();
+    let own_hq = find(&g, 0, "coalition_hq").unwrap();
+    let (ex, ez) = (g.entities[&enemy_hq].x, g.entities[&enemy_hq].z);
+    assert!(g.sees(0, &g.entities[&own_hq]));
+    assert!(!g.sees(0, &g.entities[&enemy_hq]), "enemy HQ starts hidden");
+    assert!(!g.explored(0, ex, ez));
+    // A scout placed next to the enemy HQ reveals it at the next refresh.
+    g.command(
+        0,
+        Command::SpawnCatalogUnit {
+            unit_id: "c_engineer".into(),
+            x: ex + 10_000,
+            z: ez,
+        },
+    )
+    .unwrap();
+    steps(&mut g, VISION_TICKS as u32);
+    assert!(g.sees(0, &g.entities[&enemy_hq]));
+    assert!(g.explored(0, ex, ez));
+    // Once the scout is gone the base is hidden again but stays explored.
+    let scout = g
+        .entities
+        .values()
+        .filter(|e| e.owner == 0)
+        .map(|e| e.id)
+        .max()
+        .unwrap();
+    g.entities.get_mut(&scout).unwrap().hp = 0;
+    steps(&mut g, VISION_TICKS as u32 + 1);
+    assert!(!g.sees(0, &g.entities[&enemy_hq]));
+    assert!(g.explored(0, ex, ez));
+}
+
+#[test]
+fn buildings_need_explored_ground_unless_fog_is_off() {
+    let mut g = two_player("dustdevil", 42);
+    let dozer = find(&g, 0, "c_dozer").unwrap();
+    let enemy_hq = find(&g, 1, "meridian_hq").unwrap();
+    let (ex, ez) = (g.entities[&enemy_hq].x, g.entities[&enemy_hq].z);
+    // Search for an unexplored but placeable spot between the bases.
+    let mut tried = 0;
+    let mut spot = None;
+    'search: for dz in (-40..=40).step_by(4) {
+        for dx in (-40..=40).step_by(4) {
+            let (x, z) = (ex / 2 + dx * 1000, ez / 2 + dz * 1000);
+            if g.explored(0, x, z) {
+                continue;
+            }
+            tried += 1;
+            let mut probe = g.clone();
+            probe.set_fog(false);
+            let cmd = Command::Construct {
+                builders: vec![dozer],
+                building_id: "coalition_barracks".into(),
+                x,
+                z,
+            };
+            if probe.command(0, cmd.clone()).is_ok() {
+                assert_eq!(g.command(0, cmd), Err(GameError::InvalidCommand));
+                spot = Some((x, z));
+                break 'search;
+            }
+        }
+    }
+    assert!(
+        spot.is_some(),
+        "no unexplored buildable spot found in {tried} tries"
+    );
+}
+
+#[test]
+fn fog_off_shows_everything() {
+    let mut g = two_player("dustdevil", 43);
+    g.set_fog(false);
+    let enemy_hq = find(&g, 1, "meridian_hq").unwrap();
+    assert!(g.sees(0, &g.entities[&enemy_hq]));
+}

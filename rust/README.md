@@ -50,6 +50,10 @@ npm run catalog:rust
   Powers, upgrades, kits, garrisons and field works are not used yet.
 - Idle, attack-moving and guarding units pick up targets on their own and
   return to their order afterwards
+- Fog of war per team (`src/sim/vision.rs`): 4-unit vision cells refreshed
+  every 8 ticks, height sight bonus, explored memory; units only acquire
+  visible targets and buildings need explored ground. `Game::set_fog(false)`
+  turns it off. Jamming, stealth and timed reveals are not ported yet.
 - Match victory rules: a player with no builder, headquarters or production is
   defeated; the match ends when one team is left
 - Transport-independent ordered lockstep command frames
@@ -61,7 +65,7 @@ npm run catalog:rust
 
 This is not yet a complete replacement. Many special unit abilities,
 upgrades, general modifiers, individual power effects, garrisons, supply
-crates, fog of war and the bot's use of powers and upgrades remain. The
+crates, stealth and the bot's use of powers and upgrades remain. The
 career module does not yet port contracts, medals or persistence. Lockstep is
 only the deterministic command layer. The native LAN path below supports up to
 16 total seats; the original WebRTC signaling path is not ported. The original
@@ -98,7 +102,8 @@ cargo run --manifest-path desktop/Cargo.toml --release
 The local verification was done on the Windows target. Metal compilation and
 runtime behavior still need a macOS machine for verification.
 
-The current client is a 2D command map with skirmish launch, camera controls,
+The current client is a 2D command map (terrain shaded by height, under fog
+of war) with skirmish launch, camera controls,
 selection, movement orders, force status and inspection panels. It is the
 first step in replacing the browser surface; 3D terrain, procedural units,
 full input/command panels, audio, settings and a centrally operated public
