@@ -129,7 +129,7 @@ impl Game {
         for e in self.entities.values() {
             let active = e.kind == EntityKind::Unit
                 || e.construction.as_ref().is_none_or(|c| c.ticks_done > 0);
-            if !active {
+            if !active || e.inside.is_some() {
                 continue;
             }
             let def = e.catalog_id.as_deref().and_then(|id| {
@@ -157,7 +157,8 @@ impl Game {
     /// units (stealth, snipers, infiltrators) can be unseen.
     pub fn sees(&self, team: u8, e: &Entity) -> bool {
         self.players.get(e.owner).is_some_and(|p| p.team == team)
-            || ((!self.fog || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
+            || (e.inside.is_none()
+                && (!self.fog || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
     }
 
     /// Whether `team` sees the point now. Always true with fog off.

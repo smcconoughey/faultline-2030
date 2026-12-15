@@ -611,7 +611,11 @@ impl DesktopApp {
             .resizable(false)
             .exact_size(282.0)
             .frame(egui::Frame::new().fill(PANEL).inner_margin(14.0))
-            .show(ui, |ui| self.inspector(ui));
+            .show(ui, |ui| {
+                if let Some(command) = self.inspector(ui) {
+                    self.submit(command);
+                }
+            });
         egui::Panel::bottom("footer")
             .exact_size(36.0)
             .frame(
@@ -805,7 +809,8 @@ impl DesktopApp {
         }
     }
 
-    fn inspector(&self, ui: &mut egui::Ui) {
+    fn inspector(&self, ui: &mut egui::Ui) -> Option<Command> {
+        let mut command = None;
         section(ui, "INTELLIGENCE", "03");
         ui.add_space(12.0);
         if let Some(game) = self.game_ref() {
@@ -854,11 +859,34 @@ impl DesktopApp {
                                 .color(CYAN),
                         );
                         health_bar(ui, e.hp as f32 / e.spec.hp.max(1) as f32);
-                        ui.label(
-                            egui::RichText::new(order_name(&e.order))
-                                .small()
-                                .color(MUTED),
-                        );
+                        let status = if e.inside.is_some() {
+                            "INSIDE"
+                        } else {
+                            order_name(&e.order)
+                        };
+                        ui.label(egui::RichText::new(status).small().color(MUTED));
+                        let seats = game.seats(e);
+                        if seats > 0 && e.owner == self.local_player() {
+                            let inside = game.occupants(e);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "ABOARD  {} / {}",
+                                        game.seats_used(e),
+                                        seats
+                                    ))
+                                    .small()
+                                    .monospace()
+                                    .color(CYAN),
+                                );
+                                if !inside.is_empty() && ui.small_button("UNLOAD").clicked() {
+                                    command = Some(Command::Unload {
+                                        carrier: e.id,
+                                        one: None,
+                                    });
+                                }
+                            });
+                        }
                     });
                 ui.add_space(5.0);
             }
@@ -913,6 +941,7 @@ impl DesktopApp {
                 );
             }
         }
+        command
     }
 
     fn tactical_map(&mut self, ui: &mut egui::Ui) {
@@ -938,7 +967,7 @@ impl DesktopApp {
         let entities: Vec<_> = game
             .entities
             .values()
-            .filter(|e| game.sees(local_team, e))
+            .filter(|e| e.inside.is_none() && game.sees(local_team, e))
             .map(|e| {
                 let size = e
                     .catalog_id
@@ -1131,8 +1160,14 @@ impl DesktopApp {
                     })
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                     .map(|(_, id)| id);
+                let carrier = entities.iter().filter(|e| e.1 == local_player && !self.selected.contains(&e.0))
+                    .filter(|e| world_to_screen(e.3, e.4).distance(pos) <= if e.2 == EntityKind::Building { (e.8 * scale * 0.55).max(10.0) } else { 12.0 })
+                    .map(|e| e.0)
+                    .find(|id| self.game_ref().and_then(|g| g.entities.get(id).map(|c| g.seats(c) > 0)).unwrap_or(false));
                 let command = if let Some(target) = clicked_entity {
                     Command::Attack { ids: self.selected.clone(), target }
+                } else if let Some(target) = carrier {
+                    Command::Enter { ids: self.selected.clone(), target }
                 } else {
                     Command::Move { ids: self.selected.clone(), x: x.round() as i32, z: z.round() as i32 }
                 };
@@ -1276,7 +1311,7 @@ impl DesktopApp {
         let mut instances = Vec::new();
         // (id, owner, kind, screen position of the top, hp fraction)
         let mut marks: Vec<(u32, usize, EntityKind, Pos2, f32)> = Vec::new();
-        for e in game.entities.values().filter(|e| game.sees(team, e)) {
+        for e in game.entities.values().filter(|e| e.inside.is_none() && game.sees(team, e)) {
             let x = e.x as f32 / 1000.0;
             let z = e.z as f32 / 1000.0;
             let y = ground(x, z);
@@ -1351,6 +1386,11 @@ impl DesktopApp {
         let order = right_click.filter(|_| !selected.is_empty()).and_then(|pos| {
             if let Some(target) = nearest(pos, false) {
                 Some(Command::Attack { ids: selected.clone(), target })
+            } else if let Some(target) = nearest(pos, true)
+                .filter(|id| !selected.contains(id))
+                .filter(|id| game.entities.get(id).is_some_and(|c| game.seats(c) > 0))
+            {
+                Some(Command::Enter { ids: selected.clone(), target })
             } else {
                 camera.pick(pos, &ground).map(|(x, z)| Command::Move {
                     ids: selected.clone(),
@@ -1478,5 +1518,6 @@ fn order_name(o: &Order) -> &'static str {
         Order::Capture { .. } => "CAPTURING",
         Order::Build { .. } => "CONSTRUCTING",
         Order::Haul { .. } => "HAULING",
+        Order::Enter { .. } => "BOARDING",
     }
 }

@@ -1611,6 +1611,8 @@ fn command_value(c: &Command) -> Value {
         Command::CancelProduction { building, index } => {
             json!({"k":"cancel","building":building,"index":index})
         }
+        Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
+        Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
         }
@@ -1699,6 +1701,18 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "cancel" => Command::CancelProduction {
             building: u32_value(&v["building"])?,
             index: usize::try_from(v["index"].as_u64()?).ok()?,
+        },
+        "enter" => Command::Enter {
+            ids: ids()??,
+            target: u32_value(&v["target"])?,
+        },
+        "unload" => Command::Unload {
+            carrier: u32_value(&v["carrier"])?,
+            one: if v["one"].is_null() {
+                None
+            } else {
+                Some(u32_value(&v["one"])?)
+            },
         },
         "spawn-catalog" => Command::SpawnCatalogUnit {
             unit_id: v["unit_id"].as_str()?.to_owned(),
@@ -1830,6 +1844,18 @@ mod tests {
             Command::CancelProduction {
                 building: 12,
                 index: 0,
+            },
+            Command::Enter {
+                ids: vec![3, 4],
+                target: 12,
+            },
+            Command::Unload {
+                carrier: 12,
+                one: None,
+            },
+            Command::Unload {
+                carrier: 12,
+                one: Some(3),
             },
         ];
         for command in normal {

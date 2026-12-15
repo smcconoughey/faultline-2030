@@ -1,0 +1,442 @@
+//! Transports, garrisons and tunnels from `src/sim.js`
+//! ("transports, garrisons, tunnels"):
+//!
+//! - riders (`ride`): infantry hop into a Humvee, BTR or Technical and fire
+//!   from it;
+//! - garrisons (`gar`): armed infantry and medics man bunkers, pillboxes and
+//!   towers, with 25% more range (35% from a tower);
+//! - transports (`carry`): the Valor lifts infantry and small vehicles (a
+//!   vehicle takes its riders' seats too); nobody fires from inside;
+//! - tunnels (`net`): every Ashfall tunnel opens onto one shared network per
+//!   player; units inside heal 3% a second and die if the last tunnel falls.
+//!
+//! When a building or a rider vehicle is destroyed the people inside get out
+//! with 60% of their health; inside an aircraft (or a vehicle carried by
+//! one) they die with it.
+//!
+//! Civilian buildings (`civ_*`) are not placed on Rust maps yet, so only
+//! player buildings and vehicles can be entered.
+use super::*;
+
+/// `inside` value for units in their owner's tunnel network. Entity ids
+/// start at 1, so 0 never names a real carrier.
+pub const TUNNEL_NETWORK: EntityId = 0;
+
+fn def(e: &Entity) -> Option<&'static serde_json::Value> {
+    abilities::unit_def(e)
+}
+
+fn num(d: Option<&serde_json::Value>, key: &str) -> i32 {
+    d.and_then(|d| d[key].as_f64()).unwrap_or(0.0) as i32
+}
+
+fn is_inf(d: &serde_json::Value) -> bool {
+    d["armor"] == "inf"
+}
+
+fn tagged(d: &serde_json::Value, tag: &str) -> bool {
+    d["tags"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|v| v == tag))
+}
+
+/// Seats a unit takes in a transport (JS `slotsOf`).
+fn slots(d: &serde_json::Value) -> i32 {
+    if is_inf(d) {
+        1
+    } else if !json_truthy(&d["fly"])
+        && tagged(d, "veh")
+        && d["armor"] != "heavy"
+        && d["r"].as_f64().unwrap_or(9.0) <= 1.5
+    {
+        3
+    } else {
+        0
+    }
+}
+
+/// Whether the entity can hold units at all.
+pub(crate) fn is_carrier(e: &Entity) -> bool {
+    let d = def(e);
+    num(d, "net") > 0 || num(d, "gar") > 0 || num(d, "ride") > 0 || num(d, "carry") > 0
+}
+
+fn capacity(c: &Entity) -> i32 {
+    let d = def(c);
+    let net = num(d, "net");
+    if net > 0 {
+        return net;
+    }
+    let gar = num(d, "gar");
+    if gar > 0 {
+        return gar;
+    }
+    let ride = num(d, "ride");
+    if ride > 0 {
+        ride
+    } else {
+        num(d, "carry")
+    }
+}
+
+/// The `inside` value of units in this carrier.
+pub(crate) fn key(c: &Entity) -> EntityId {
+    if num(def(c), "net") > 0 {
+        TUNNEL_NETWORK
+    } else {
+        c.id
+    }
+}
+
+impl Game {
+    /// Units inside `carrier`, in id order.
+    pub fn occupants(&self, carrier: &Entity) -> Vec<EntityId> {
+        let k = key(carrier);
+        self.entities
+            .values()
+            .filter(|u| u.inside == Some(k) && u.owner == carrier.owner)
+            .map(|u| u.id)
+            .collect()
+    }
+
+    /// Seats taken in a carrier (JS `usedIn`).
+    pub fn seats_used(&self, carrier: &Entity) -> i32 {
+        let net = num(def(carrier), "net") > 0;
+        let ride = num(def(carrier), "ride") > 0;
+        let k = key(carrier);
+        let mut n = 0;
+        for u in self.entities.values() {
+            if u.inside != Some(k) || u.owner != carrier.owner {
+                continue;
+            }
+            let Some(d) = def(u) else { continue };
+            n += if net && !is_inf(d) { 2 } else { slots(d) };
+            if num(Some(d), "ride") > 0 && !ride {
+                n += self.seats_used(u);
+            }
+        }
+        n
+    }
+
+    /// Seats a carrier has in all.
+    pub fn seats(&self, carrier: &Entity) -> i32 {
+        capacity(carrier)
+    }
+
+    /// Whether unit `e` may get into `c` now (JS `canEnter`).
+    pub fn can_enter(&self, e: &Entity, c: &Entity) -> bool {
+        if c.inside.is_some()
+            || c.owner != e.owner
+            || c.id == e.id
+            || e.kind != EntityKind::Unit
+            || e.inside.is_some()
+            || (c.kind == EntityKind::Building && c.construction.is_some())
+        {
+            return false;
+        }
+        let (Some(d), cd) = (def(e), def(c)) else {
+            return false;
+        };
+        if json_truthy(&d["fly"]) {
+            return false;
+        }
+        let need = if num(cd, "net") > 0 {
+            if is_inf(d) {
+                1
+            } else if d["armor"] != "heavy"
+                && d["r"].as_f64().unwrap_or(9.0) <= 1.8
+                && d.get("role").is_none_or(|r| r.is_null())
+            {
+                2
+            } else {
+                0
+            }
+        } else if num(cd, "gar") > 0 {
+            i32::from(is_inf(d) && (d["w"].is_object() || d["heal"].is_object()))
+        } else if num(cd, "ride") > 0 {
+            i32::from(is_inf(d))
+        } else if num(cd, "carry") > 0 {
+            slots(d)
+                + if num(Some(d), "ride") > 0 {
+                    self.seats_used(e)
+                } else {
+                    0
+                }
+        } else {
+            0
+        };
+        need > 0 && self.seats_used(c) + need <= capacity(c)
+    }
+
+    pub(crate) fn order_enter(
+        &mut self,
+        owner: usize,
+        ids: &[EntityId],
+        target: EntityId,
+    ) -> Result<(), GameError> {
+        if ids.is_empty() || ids.len() > 80 {
+            return Err(GameError::InvalidCommand);
+        }
+        let c = self
+            .entities
+            .get(&target)
+            .ok_or(GameError::EntityNotFound)?;
+        if c.owner != owner {
+            return Err(GameError::Unauthorized);
+        }
+        if !is_carrier(c) || (c.kind == EntityKind::Building && c.construction.is_some()) {
+            return Err(GameError::InvalidCommand);
+        }
+        let mut any = Vec::new();
+        for id in ids {
+            let e = self.entities.get(id).ok_or(GameError::EntityNotFound)?;
+            if e.owner != owner {
+                return Err(GameError::Unauthorized);
+            }
+            if self.can_enter(e, c) {
+                any.push(*id);
+            }
+        }
+        if any.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        for id in any {
+            let e = self.entities.get_mut(&id).expect("validated");
+            e.order = Order::Enter { target };
+            e.resume = None;
+            e.leash = None;
+            e.path.clear();
+            e.path_index = 0;
+            e.path_target = None;
+            e.path_retry = 0;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unload(
+        &mut self,
+        owner: usize,
+        carrier: EntityId,
+        one: Option<EntityId>,
+    ) -> Result<(), GameError> {
+        let c = self
+            .entities
+            .get(&carrier)
+            .ok_or(GameError::EntityNotFound)?;
+        if c.owner != owner {
+            return Err(GameError::Unauthorized);
+        }
+        if !is_carrier(c) || c.inside.is_some() {
+            return Err(GameError::InvalidCommand);
+        }
+        let (cx, cz) = (c.x, c.z);
+        let r = (def(c).and_then(|d| d["r"].as_f64()).unwrap_or(2.0) * 1000.0) as i32;
+        let out: Vec<EntityId> = self
+            .occupants(c)
+            .into_iter()
+            .filter(|id| one.is_none_or(|o| o == *id))
+            .collect();
+        if out.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        for (i, id) in out.into_iter().enumerate() {
+            let (dx, dz) = RING[i % RING.len()];
+            let reach = r + 2000 + (i / RING.len()) as i32 * 1000;
+            self.place_out(id, cx + dx * reach / 1000, cz + dz * reach / 1000, false);
+            self.events.push(GameEvent::Exited { id, carrier });
+        }
+        Ok(())
+    }
+
+    /// Put a unit back on the map at the nearest free cell to (x, z) (JS
+    /// `placeOut`); `hurt` costs it 40% of its health.
+    fn place_out(&mut self, id: EntityId, x: i32, z: i32, hurt: bool) {
+        let infantry = self
+            .entities
+            .get(&id)
+            .is_some_and(|u| u.spec.class == UnitClass::Infantry);
+        let h = self.half_extent_milli;
+        let (mut x, mut z) = (x.clamp(-h, h), z.clamp(-h, h));
+        if let Some(t) = self.terrain.as_ref() {
+            let grid = BuildingGrid::new(Some(t), &self.entities);
+            let (cx, cz) = t.world_cell(x, z);
+            let mut best: Option<(i64, i32, i32)> = None;
+            for rr in 0..=12_i32 {
+                for oz in -rr..=rr {
+                    for ox in -rr..=rr {
+                        if ox.abs().max(oz.abs()) != rr {
+                            continue;
+                        }
+                        let (gx, gz) = (cx + ox, cz + oz);
+                        if gx < 0 || gz < 0 || gx >= t.n as i32 || gz >= t.n as i32 {
+                            continue;
+                        }
+                        if !walkable_with_buildings(t, &grid, id, gx, gz, infantry) {
+                            continue;
+                        }
+                        let (wx, wz) = t.cell_center(gx, gz);
+                        let d = distance_sq(wx, wz, x, z);
+                        if best.is_none_or(|(bd, _, _)| d < bd) {
+                            best = Some((d, wx, wz));
+                        }
+                    }
+                }
+                if best.is_some() {
+                    break;
+                }
+            }
+            if let Some((_, wx, wz)) = best {
+                x = wx;
+                z = wz;
+            }
+        }
+        if let Some(u) = self.entities.get_mut(&id) {
+            u.x = x;
+            u.z = z;
+            u.inside = None;
+            u.fire_from = 0;
+            u.order = Order::Idle;
+            u.resume = None;
+            u.leash = None;
+            u.path.clear();
+            u.path_index = 0;
+            u.path_target = None;
+            u.still_since = self.tick;
+            if hurt {
+                u.hp = (u.hp * 6 / 10).max(1);
+            }
+        }
+    }
+
+    /// Units whose enter order brought them to their carrier this tick.
+    pub(crate) fn board(&mut self, arrivals: Vec<(EntityId, EntityId)>) {
+        for (id, target) in arrivals {
+            let (Some(e), Some(c)) = (self.entities.get(&id), self.entities.get(&target)) else {
+                continue;
+            };
+            if !self.can_enter(e, c) {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    e.order = Order::Idle;
+                }
+                continue;
+            }
+            let cd = def(c);
+            let fire_from = if num(cd, "gar") > 0 {
+                if num(cd, "tall") > 0 {
+                    1350
+                } else {
+                    1250
+                }
+            } else if num(cd, "ride") > 0 {
+                1000
+            } else {
+                0
+            };
+            let (k, x, z) = (key(c), c.x, c.z);
+            let e = self.entities.get_mut(&id).expect("checked");
+            e.inside = Some(k);
+            e.fire_from = fire_from;
+            e.x = x;
+            e.z = z;
+            e.order = Order::Idle;
+            e.resume = None;
+            e.leash = None;
+            e.path.clear();
+            e.path_target = None;
+            self.events.push(GameEvent::Entered {
+                id,
+                carrier: target,
+            });
+        }
+    }
+
+    /// Keep everyone inside at their carrier's position and mend units in
+    /// tunnels.
+    pub(crate) fn update_occupants(&mut self) {
+        let heal = self.tick % u64::from(TICKS_PER_SECOND) == 0;
+        let positions: Vec<(EntityId, i32, i32)> = self
+            .entities
+            .values()
+            .filter_map(|u| {
+                let c = u.inside?;
+                if c == TUNNEL_NETWORK {
+                    return None;
+                }
+                let c = self.entities.get(&c)?;
+                Some((u.id, c.x, c.z))
+            })
+            .collect();
+        for (id, x, z) in positions {
+            let u = self.entities.get_mut(&id).expect("listed");
+            u.x = x;
+            u.z = z;
+        }
+        if heal {
+            for u in self.entities.values_mut() {
+                if u.inside == Some(TUNNEL_NETWORK) && u.hp < u.spec.hp {
+                    u.hp = (u.hp + (u.spec.hp * 3 / 100).max(1)).min(u.spec.hp);
+                }
+            }
+        }
+    }
+
+    /// What happens to the people inside a carrier that was just destroyed:
+    /// the ids to put out and the ids that die with it.
+    pub(crate) fn fallout(&self, dead: &Entity) -> (Vec<EntityId>, Vec<EntityId>) {
+        let mut out = Vec::new();
+        let mut die = Vec::new();
+        let d = def(dead);
+        if num(d, "net") > 0 {
+            let other_tunnel = self.entities.values().any(|b| {
+                b.id != dead.id
+                    && b.owner == dead.owner
+                    && b.hp > 0
+                    && b.construction.is_none()
+                    && num(def(b), "net") > 0
+            });
+            if !other_tunnel {
+                die.extend(
+                    self.entities
+                        .values()
+                        .filter(|u| u.owner == dead.owner && u.inside == Some(TUNNEL_NETWORK))
+                        .map(|u| u.id),
+                );
+            }
+            return (out, die);
+        }
+        if !is_carrier(dead) {
+            return (out, die);
+        }
+        let ejects =
+            dead.kind == EntityKind::Building || (num(d, "ride") > 0 && dead.inside.is_none());
+        for u in self.entities.values() {
+            if u.inside == Some(dead.id) && u.owner == dead.owner {
+                if ejects {
+                    out.push(u.id);
+                } else {
+                    die.push(u.id);
+                }
+            }
+        }
+        (out, die)
+    }
+
+    /// Put out survivors of a destroyed carrier at (x, z) with radius `r`.
+    pub(crate) fn bail_out(&mut self, ids: Vec<EntityId>, x: i32, z: i32, r: i32) {
+        for id in ids {
+            self.place_out(id, x, z + r + 1500, true);
+        }
+    }
+}
+
+/// Eight unit directions (thousandths), used to spread unloaded units.
+const RING: [(i32, i32); 8] = [
+    (1000, 0),
+    (707, 707),
+    (0, 1000),
+    (-707, 707),
+    (-1000, 0),
+    (-707, -707),
+    (0, -1000),
+    (707, -707),
+];

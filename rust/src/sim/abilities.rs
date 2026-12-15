@@ -198,11 +198,18 @@ impl Game {
             let triage = json_truthy(&heal["triage"]);
             let team = self.players[e.owner].team;
             for t in self.entities.values() {
+                // A medic inside a carrier treats the others in it (JS
+                // `medInside`); outside, only units that are outside too.
+                let reach = if e.inside.is_some() {
+                    t.inside == e.inside && t.owner == e.owner
+                } else {
+                    t.inside.is_none() && (distance_sq(e.x, e.z, t.x, t.z) as f64) < r * r
+                };
                 if t.id == e.id
                     || t.kind != EntityKind::Unit
                     || t.hp >= t.spec.hp
                     || self.players[t.owner].team != team
-                    || (distance_sq(e.x, e.z, t.x, t.z) as f64) >= r * r
+                    || !reach
                 {
                     continue;
                 }
