@@ -55,6 +55,22 @@ export function createRenderer(host, quality = 'high') {
   let G = null, M = null, me = 0, myTeam = 0, world = null, fowData = null, fowA = null, fowB = null, fowTex = null, fowT = 0, shakeA = 0;
   const views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map();
   const wreckMat = makeMat({ paint: [0x5a4a3c, 0x3e352e, 0x2c2622], team: 0x2a2624, tint: 0x9a8e84 });
+  const charMat = makeMat({ paint: [0x2f2924, 0x1f1b18, 0x4c3324], team: 0x1d1a17, tint: 0x857a70, dusty: .25 });
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  /* buckle a dead model: every part gets its own copy of the geometry, dented by a smooth field and crushed from the top */
+  function crumple(g, amp, crush) {
+    const s0 = Math.random() * 50;
+    g.traverse(o => {
+      if (!o.isMesh || o.material === foundMat) return;
+      const geo = o.userData.ownGeo ? o.geometry : o.geometry.clone(), P = geo.attributes.position; geo.computeBoundingBox(); const b = geo.boundingBox, hy = Math.max(.01, b.max.y - b.min.y);
+      for (let i = 0; i < P.count; i++) {
+        const x = P.getX(i), y = P.getY(i), z = P.getZ(i), n = (a, c, d) => Math.sin(x * a + y * c + z * d + s0), up = (y - b.min.y) / hy;
+        P.setXYZ(i, x + n(1.7, 2.3, 1.1) * amp, y + n(2.1, 1.3, 2.9) * amp - up * up * crush * (.6 + .4 * n(.9, .4, 1.2)), z + n(1.3, 2.7, 1.9) * amp);
+      }
+      geo.computeVertexNormals(); o.geometry = geo; o.userData.ownGeo = true;
+    });
+  }
+  const dropCorpse = v => { for (const g of v.toss ? [v.g, v.toss.o] : [v.g]) { scene.remove(g); g.traverse(o => { if (o.userData.ownGeo) o.geometry.dispose(); }); } };
 
   function resize() {
     const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -313,10 +329,16 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (!v.g.visible || e.gone) { scene.remove(v.g); return; }
       const g = v.g, y = g.position.y; v.t = 0;
       if (e.sold) { fx.boom(e.x, e.gh, e.z, e.def.size, 'dust'); scene.remove(g); sfx('cash', e.x, e.z); return; }
-      if (v.bld) { const s = e.def.size * CS; for (let i = 0; i < 4; i++) fx.boom(e.x + (Math.random() - .5) * s * .7, e.gh + 1 + Math.random() * v.mh * .5, e.z + (Math.random() - .5) * s * .7, s * .34, 'he'); fx.scorch(e.x, e.gh, e.z, s * 1.5); sfx('bigboom', e.x, e.z); shake(e.x, e.z, 1.2); v.kind = 'bld'; setMat(g, wreckMat); }
+      if (v.bld) { const s = e.def.size * CS; for (let i = 0; i < 4; i++) fx.boom(e.x + (Math.random() - .5) * s * .7, e.gh + 1 + Math.random() * v.mh * .5, e.z + (Math.random() - .5) * s * .7, s * .34, 'he'); fx.scorch(e.x, e.gh, e.z, s * 1.5); sfx('bigboom', e.x, e.z); shake(e.x, e.z, 1.2); v.kind = 'bld'; setMat(g, charMat); crumple(g, s * .025, v.mh * .25); }
       else if (v.inf) { v.kind = 'inf'; fx.puff(e.x, y + 1, e.z, .8, .5, .1, .08, .5, .5, .5); }
-      else if (e.def.fly && e.h > 2) { v.kind = 'air'; v.vy = 0; v.vx = (e.vx || 0) * .7; v.vz = (e.vz || 0) * .7; fx.boom(e.x, y, e.z, 2.2, 'air'); sfx('boom', e.x, e.z); setMat(g, wreckMat); }
-      else { v.kind = 'veh'; fx.boom(e.x, y + 1, e.z, e.r * 1.5, 'he'); sfx('boom', e.x, e.z); setMat(g, wreckMat); if (v.parts.turret) { v.parts.turret.rotation.y += (Math.random() - .5) * 1.5; v.parts.turret.rotation.z = (Math.random() - .5) * .25; } }
+      else if (e.def.fly && e.h > 2) { v.kind = 'air'; v.vy = 0; v.vx = (e.vx || 0) * .7; v.vz = (e.vz || 0) * .7; fx.boom(e.x, y, e.z, 2.2, 'air'); sfx('boom', e.x, e.z); setMat(g, charMat); crumple(g, e.r * .05, e.r * .15); }
+      else {
+        v.kind = 'veh'; fx.boom(e.x, y + 1, e.z, e.r * 1.5, 'he'); sfx('boom', e.x, e.z); setMat(g, charMat); crumple(g, e.r * .05, e.r * .22); fx.scorch(e.x, gy(e.x, e.z), e.z, e.r * 3.2);
+        g.rotation.x += rnd(-.07, .07); g.rotation.z += rnd(-.09, .09); g.position.y -= e.r * .07;
+        const t = v.parts.turret;
+        if (t && e.def.tags.includes('tank') && Math.random() < .5) { scene.attach(t); v.toss = { o: t, vx: rnd(-3, 3), vy: rnd(8, 12), vz: rnd(-3, 3), rx: rnd(-5, 5), rz: rnd(-5, 5), done: false }; fx.boom(e.x, y + 2, e.z, e.r * 1.2, 'he'); }
+        else if (t) { t.rotation.y += rnd(-.75, .75); t.rotation.z = rnd(-.15, .15); }
+      }
       corpses.push(v);
     },
     spawn() { }, placed(b) { sfx('place', b.x, b.z); }, built(b) { if (b.p === me) sfx('built'); if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, b.r * 1.6, 0x9fe8ff, .7); },
@@ -394,17 +416,20 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
 
   /* ---------- per frame ---------- */
   R.setGame = (g, local, spectate) => {
-    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) scene.remove(v.g); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; mats.clear(); R.sel.clear(); R.floats.length = 0;
+    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; mats.clear(); R.sel.clear(); R.floats.length = 0;
     G = g; M = g.M; me = local; myTeam = g.players[local] ? g.players[local].team : -1; R.spectate = !!spectate; R.G = g;
     buildWorld();
     const pl = g.players[local] || g.players[0]; R.cam.x = pl.sx; R.cam.z = pl.sz; R.cam.dist = 105; R.cam.yaw = 0; R.cam.y = gy(pl.sx, pl.sz);
   };
+  let sweepT = 0;
   R.frame = (alpha, dt) => {
     if (!G) return; R.time += dt; fowU.uTime.value = R.time; const t = R.time;
     fowT += dt; if (fowT > .08) { updFow(Math.min(1, fowT * 5)); fowT = 0; }
+    if ((sweepT += dt) > 1) { sweepT = 0; for (const [id, v] of views) if (!v.e.alive) { scene.remove(v.g); views.delete(id); } }
     updCamera(dt);
     let rn = 0; const pxPerU = R.h / (2 * Math.tan(camera.fov * Math.PI / 360));
     for (const e of G.ents) {
+      if (!e.alive) continue; /* killed this tick: die() already took its view, a new one would freeze in place */
       const v = views.get(e.id) || makeView(e); sync(v, e, alpha, dt);
       if (!v.g.visible) { v.sx = -1e4; continue; }
       const gp = v.g.position; _v.set(gp.x, gp.y + v.mh * .45, gp.z); const dist = _v.distanceTo(camera.position); _v.project(camera);
@@ -419,10 +444,17 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     for (let i = corpses.length - 1; i >= 0; i--) {
       const v = corpses[i], g = v.g; v.t += dt; let done = false;
       if (v.kind === 'inf') { g.rotation.x = -Math.min(HP, v.t * 5); g.position.y -= v.t > 4 ? dt * .5 : 0; done = v.t > 7; }
-      else if (v.kind === 'bld') { if (v.t < 2.4) { g.position.y -= dt * v.mh * .36; g.rotation.z = Math.sin(v.t * 30) * .006; if (Math.random() < dt * 14) { const s = v.e.def.size; fx.puff(v.e.x + (Math.random() - .5) * s * 2, v.e.gh + .6, v.e.z + (Math.random() - .5) * s * 2, 2.4, .5, .47, .42, .55, 2.2, 1.4); } } else if (Math.random() < dt * 2) fx.puff(v.e.x, v.e.gh + .5, v.e.z, 2, .15, .14, .13, .5, 3, 2.4); done = v.t > 14; if (v.t > 12) g.position.y -= dt * 2; }
-      else if (v.kind === 'air') { v.vy -= 22 * dt; g.position.x += v.vx * dt; g.position.z += v.vz * dt; g.position.y += v.vy * dt; g.rotation.z += dt * 2.6; g.rotation.x += dt * .9; fx.puff(g.position.x, g.position.y, g.position.z, 1.2, .32, .31, .3, .42, 1.4, .6); fx.fire(g.position.x, g.position.y, g.position.z, .9); if (g.position.y <= gy(g.position.x, g.position.z) + .4) { fx.boom(g.position.x, g.position.y, g.position.z, 3.2, 'he'); sfx('boom', g.position.x, g.position.z); done = true; } }
-      else { if (v.t < 9 && Math.random() < dt * 4) fx.puff(g.position.x, g.position.y + 1.4, g.position.z, 1.3, .36, .35, .34, .32, 2.4, 2.4); if (v.t < 3 && Math.random() < dt * 10) fx.fire(g.position.x, g.position.y + 1.2, g.position.z, 1); if (v.t > 16) g.position.y -= dt * .6; done = v.t > 21; }
-      if (done) { scene.remove(g); corpses.splice(i, 1); }
+      else if (v.kind === 'bld') { if (v.t < 2.4) { g.position.y -= dt * v.mh * .2; g.rotation.z = Math.sin(v.t * 30) * .006; if (Math.random() < dt * 14) { const s = v.e.def.size; fx.puff(v.e.x + (Math.random() - .5) * s * 2, v.e.gh + .6, v.e.z + (Math.random() - .5) * s * 2, 2.4, .5, .47, .42, .55, 2.2, 1.4); } } else if (Math.random() < dt * 2) fx.puff(v.e.x, v.e.gh + .5, v.e.z, 2, .15, .14, .13, .5, 3, 2.4); if (v.t > 2.4 && v.t < 14 && Math.random() < dt * 5) fx.fire(v.e.x + (Math.random() - .5) * v.e.def.size * 2, v.e.gh + .8, v.e.z + (Math.random() - .5) * v.e.def.size * 2, 1.2); done = v.t > 40; if (v.t > 36) g.position.y -= dt * 2; }
+      else if (v.kind === 'air') { v.vy -= 22 * dt; g.position.x += v.vx * dt; g.position.z += v.vz * dt; g.position.y += v.vy * dt; g.rotation.z += dt * 2.6; g.rotation.x += dt * .9; fx.puff(g.position.x, g.position.y, g.position.z, 1.2, .32, .31, .3, .42, 1.4, .6); fx.fire(g.position.x, g.position.y, g.position.z, .9); if (g.position.y <= gy(g.position.x, g.position.z) + .4) { const gx = g.position.x, gz = g.position.z, h0 = gy(gx, gz); fx.boom(gx, g.position.y, gz, 3.2, 'he'); sfx('boom', gx, gz); fx.scorch(gx, h0, gz, v.e.r * 4); crumple(g, v.e.r * .06, v.e.r * .3); g.position.y = h0 + .2; g.rotation.x = rnd(-.15, .15); g.rotation.z = rnd(-.5, .5); v.kind = 'veh'; v.t = 0; } }
+      else {
+        const gx = g.position.x, gz = g.position.z, r = v.e.r || 1.5, burn = Math.max(0, 1 - v.t / 11);
+        if (Math.random() < dt * (2 + 6 * burn)) fx.puff(gx, g.position.y + r * .8, gz, 1 + r * .5, .16, .15, .14, .45 * (.4 + burn), 3.2, 2.8);
+        if (Math.random() < dt * 14 * burn) fx.fire(gx + rnd(-.4, .4) * r, g.position.y + r * .55, gz + rnd(-.4, .4) * r, .5 + r * .5 * burn);
+        const T = v.toss;
+        if (T && !T.done) { const o = T.o; T.vy -= 22 * dt; o.position.x += T.vx * dt; o.position.y += T.vy * dt; o.position.z += T.vz * dt; o.rotation.x += T.rx * dt; o.rotation.z += T.rz * dt; if (Math.random() < dt * 20) fx.puff(o.position.x, o.position.y, o.position.z, .9, .2, .19, .18, .4, 1.2, .5); const h = gy(o.position.x, o.position.z) + .25; if (T.vy < 0 && o.position.y <= h) { o.position.y = h; T.done = true; o.rotation.x = Math.round(o.rotation.x / Math.PI) * Math.PI + rnd(-.3, .3); o.rotation.z = rnd(-.3, .3); fx.boom(o.position.x, h, o.position.z, 1.2, 'dust'); } }
+        if (v.t > 30) { g.position.y -= dt * .5; if (T) T.o.position.y -= dt * .5; } done = v.t > 36;
+      }
+      if (done) { dropCorpse(v); corpses.splice(i, 1); }
     }
     for (let i = planes.length - 1; i >= 0; i--) { const p = planes[i]; p.t += dt; const u = p.t / p.dur; p.g.visible = u >= 0; p.g.position.set(lerp(p.x0, p.x1, u), p.y, lerp(p.z0, p.z1, u)); p.g.rotation.y = p.rot; if (u > 1) { scene.remove(p.g); planes.splice(i, 1); } }
     if (G.wrecks) {
