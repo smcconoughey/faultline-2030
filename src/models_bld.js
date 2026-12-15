@@ -994,6 +994,59 @@ function decoy(b) {
   b.meta.h = 1.7;
 }
 
+/* ---------- superweapons ---------- */
+function superC(b) {
+  /* Strategic Uplink: hardened operations bunker, one large tracking dish, radomes and a relay mast */
+  block(b, 6.4, 2.6, 4.2, -2.3, G, -2.9, TANW, { par: .3, roof: 0x5a5a52 }); b.box(6.5, .5, 4.3, -2.3, G + .25, -2.9, TAND);
+  P(b, -2.3, -.78, 0, () => { wins(b, 4.2, 4, 1.6, { lit: 2 }); b.at(2.5, 0, 0, 0, () => mdoor(b)); b.box(6.2, .08, .5, 0, 2.3, .25, HT, { metal: .4 }); });
+  b.at(-4.1, G + 2.9, -3.3, 0, () => radome(b, 1.05, .3)); b.at(-1.4, G + 2.9, -3.2, 0, () => radome(b, .7, .25)); b.at(-.2, G + 2.9, -1.6, 0, () => ac(b, .9));
+  for (const [x, z, h] of [[-5.1, -1.3, 1.9], [-3.0, -1.4, 1.4], [-2.2, -4.2, 2.2]]) whip(b, x, G + 2.9, z, h);
+  b.at(2.7, G, 1.4, .55, () => { b.cyl(1.7, .5, 0, .25, 0, CONC2, { seg: 14 }); b.cyl(1.2, .12, 0, .56, 0, HT, { seg: 14, metal: .5 }); b.at(0, .6, 0, 0, () => dish(b, 2.8, .95)); });
+  b.at(4.1, G, -3.7, 0, () => comms(b, 6.8, 1.1, {}));
+  b.at(-4.3, G, 2.4, .3, () => dish(b, 1.1, .6)); b.at(-2.0, G, 3.9, -.5, () => dish(b, .85, .8));
+  for (const x of [-.6, .7]) b.at(x, G, 4.6, 0, () => ac(b, 1.1));
+  b.box(5.2, .05, .26, 0, G + .2, 2.9, GALV, { ry: .5 }); for (const d of [-.06, .06]) b.box(5.2, .04, .04, d, G + .24, 2.9 + d, 'k', { ry: .5 });
+  P(b, 5.3, 5.0, 0, () => light(b, 3.6)); P(b, -5.3, 5.0, 0, () => light(b, 3.6)); P(b, 5.3, -1.2, 0, () => light(b, 3.6));
+  b.meta.h = 7.4;
+}
+function superM(b) {
+  /* Rocket Force Complex: a missile erected on its pad beside a service tower, two hardened shelters, blast walls */
+  const px = 1.6, pz = 1.2;
+  b.cyl(3.3, .3, px, G + .15, pz, MCON2, { seg: 18, rough: .95 }); b.cyl(2.3, .06, px, G + .33, pz, 0x34383a, { seg: 18 }); b.torus(2.75, .05, px, G + .32, pz, YEL, { rx: HP, seg: 24 });
+  b.box(1.7, .45, 1.7, px, G + .55, pz, HT, { metal: .5, rough: .5 }); for (const s of [-1, 1]) for (const t of [-1, 1]) rod(b, [px + s * .8, G + .4, pz + t * .8], [px + s * 1.5, G + .3, pz + t * 1.5], .07, 'm', 4);
+  b.lathe([[.34, .78], [.56, .82], [.56, 1.1], [.5, 1.4], [.5, 5.4], [.44, 6.3], [.26, 7.3], [.08, 7.9], [.001, 8.05]], px, G, pz, 0xd6d2c2, { axis: 'y', seg: 14, rough: .5 });
+  b.cyl(.515, .34, px, G + 5.2, pz, RED, { seg: 14 }); b.cyl(.515, .1, px, G + 3.0, pz, 'k', { seg: 14 }); b.cyl(.515, .1, px, G + 1.5, pz, 'k', { seg: 14 });
+  for (let k = 0; k < 4; k++) { const a = k * HP + .78; b.box(.05, .8, .62, px + Math.sin(a) * .74, G + 1.25, pz + Math.cos(a) * .74, OLV, { ry: a, bevel: 0 }); }
+  b.at(px - 2.0, G, pz, 0, () => { comms(b, 7.2, 1.15, { bare: 1 }); for (const y of [2.4, 4.4, 6.2]) { b.box(1.5, .08, .5, .9, y, 0, HT, { metal: .5 }); b.box(.06, .5, .5, 1.6, y + .25, 0, YEL, { bevel: 0 }); } });
+  block(b, 4.4, 2.3, 3.4, -3.5, G, -3.9, MCON, { par: .25, roof: 0x4a4f4c, rough: .92 }); b.at(-3.5, G, -2.2, 0, () => roll(b, 2.4, 1.9, { open: 0, col: 0x7d858a, frame: HT }));
+  block(b, 4.0, 2.3, 3.4, 2.9, G, -3.9, MCON, { par: .25, roof: 0x4a4f4c, rough: .92 }); b.at(2.9, G, -2.2, 0, () => roll(b, 2.4, 1.9, { open: 1, col: 0x7d858a, frame: HT }));
+  b.at(-4.7, G + 2.55, -4.3, 0, () => radome(b, .75, .3)); whip(b, -2.4, G + 2.55, -4.6, 2.0); whip(b, 4.1, G + 2.55, -4.5, 1.6);
+  b.box(.45, 1.8, 5.2, 5.4, G + .9, 1.2, MCON, { rough: .95 }); b.box(5.0, 1.8, .45, 1.6, G + .9, 5.2, MCON, { rough: .95 }); b.box(.45, 1.4, 3.0, -4.6, G + .7, 2.4, MCON, { rough: .95 });
+  for (const [x, z] of [[-3.4, 1.4], [-3.4, 3.2]]) { b.cyl(.55, 1.5, x, G + .75, z, 0xb8bcb8, { seg: 10, metal: .5, rough: .4 }); b.cyl(.2, .2, x, G + 1.6, z, 'm', { seg: 6 }); }
+  P(b, -5.4, 5.2, 0, () => light(b, 3.6)); P(b, 5.4, -1.6, 0, () => light(b, 3.6));
+  b.meta.h = 8.3;
+}
+function shahedProp(b) {
+  const c = 0xcfc8b0; b.box(.2, .2, 1.5, 0, 0, 0, c); b.box(.14, .14, .34, 0, 0, .9, 'k'); b.box(1.7, .05, .95, 0, 0, -.3, c, { bevel: 0 }); b.box(.9, .05, .5, 0, 0, .35, c, { bevel: 0 });
+  for (const s of [-1, 1]) b.box(.05, .34, .4, s * .84, .08, -.55, c, { bevel: 0 }); b.cyl(.13, .12, 0, 0, -.82, 'm', { rx: HP, seg: 6 }); b.box(.7, .03, .06, 0, 0, -.9, WOOD, { bevel: 0 });
+}
+function superA(b) {
+  /* Swarm Foundry: tin assembly shed, rows of launch rails with drones on them, fuel and scrap */
+  block(b, 5.8, 2.7, 4.0, -2.7, G, -3.4, TIN, { par: 0, roof: RUST, rough: .7 }); for (let i = 0; i < 7; i++) b.box(.06, 2.7, 4.04, -5.4 + i * .9, G + 1.35, -3.4, 0x7a8286, { bevel: 0 });
+  b.box(6.2, .1, 4.5, -2.7, G + 2.8, -3.4, RUST, { rz: .04, rough: .9 }); b.at(-3.6, G, -1.38, 0, () => roll(b, 2.4, 2.1, { open: 1, col: RUST, frame: 'd' })); b.at(-.9, G, -1.38, 0, () => mdoor(b, .9, 1.8, WOOD));
+  for (const [x, z] of [[-5.0, .9], [-1.6, .9], [-5.0, 3.6], [-1.6, 3.6]]) b.cyl(.05, 2.3, x, G + 1.15, z, WOOD, { seg: 4 }); b.box(3.8, .05, 3.1, -3.3, G + 2.3, 2.25, TARP, { rx: .07, rough: 1 });
+  b.at(-3.3, G, 2.2, .2, () => { b.box(1.7, .1, .9, 0, .8, 0, WOOD); for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(.08, .8, .08, s * .75, .4, t * .35, WOOD); b.at(0, 1.05, 0, [0, .4, 0], () => shahedProp(b)); });
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) b.at(.6 + i * 1.3, G, -3.2 + j * 3.3, 0, () => {
+    rod(b, [0, .15, -1.0], [0, 1.45, 1.0], .05, 'm', 4); rod(b, [0, .05, .9], [0, 1.4, .9], .04, 'm', 4); for (const s of [-1, 1]) rod(b, [s * .5, .05, -.9], [0, .3, -.8], .035, 'm', 4);
+    b.at(0, .95, .12, [-.58, 0, 0], () => shahedProp(b));
+  });
+  b.box(5.6, .04, 6.6, 2.55, G + .02, -1.5, 0x6c5e48, { rough: 1 });
+  for (const [x, z] of [[.3, 3.5], [.95, 3.7], [.6, 4.25]]) { b.cyl(.3, .9, x, G + .45, z, [RUST, 0x3c5a6a, 0x6a5a30][Math.round(x * 3) % 3], { seg: 8, metal: .4 }); }
+  b.at(3.9, G, 4.0, .4, () => scrap(b, 1.4, 16, 7)); b.at(-5.0, G, 4.9, 0, () => scrap(b, .8, 8, 3));
+  whip(b, -4.8, G + 2.8, -4.6, 2.4); whip(b, -1.0, G + 2.8, -2.4, 1.6); b.at(-.6, G + 2.8, -4.4, .6, () => dish(b, .5, .7));
+  b.meta.h = 4.2;
+}
+
 const ROLE = {
   hq(b, S, f) { (HQ[f] || (() => PH(b, f, 'hq', 5)))(b, S); },
   power(b, S, f) { (POWER[f] || (() => PH(b, f, 'power', 5)))(b, S); },
@@ -1008,6 +1061,7 @@ const ROLE = {
   fb_cram: fbCram, fb_tow: fbTow, fb_radar: fbRadar, dropzone, relay,
   heavy, cyber, pillbox, wolfbay,
   tunnel, market, ied, decoy,
+  super(b, S, f) { ({ coalition: superC, meridian: superM, ashfall: superA })[f](b); },
 };
 
 /* roles that stand on bare ground: no base slab */
