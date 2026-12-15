@@ -36,6 +36,8 @@ const S = {
   place: [.1, (t, g) => { noise(t, .2, 500, 80, .4 * g); }],
   cash: [.12, t => tone(t, .1, 1300, 1700, .05, 'triangle')],
   rank: [.5, t => { tone(t, .12, 660, 660, .1, 'triangle'); tone(t + .1, .12, 830, 830, .1, 'triangle'); tone(t + .2, .25, 990, 990, .1, 'triangle'); }],
+  medal: [.6, t => { tone(t, .14, 523, 523, .11, 'triangle'); tone(t + .12, .14, 659, 659, .11, 'triangle'); tone(t + .24, .14, 784, 784, .11, 'triangle'); tone(t + .36, .5, 1047, 1047, .13, 'triangle'); tone(t + .36, .5, 523, 523, .06, 'sine'); }],
+  multi: [.4, t => { noise(t, .25, 3000, 400, .25, 'bandpass', 1.5); tone(t, .3, 220, 110, .18, 'sawtooth'); tone(t + .05, .35, 330, 165, .12, 'square'); }],
   alert: [2, t => { tone(t, .18, 440, 440, .14, 'sawtooth'); tone(t + .22, .18, 440, 440, .14, 'sawtooth'); }],
 };
 let muted = false;

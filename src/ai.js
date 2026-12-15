@@ -47,6 +47,16 @@ export function aiStep(G, pl) {
   const sup = [], home = [], autos = [];
   for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.auton) autos.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry || (d.heal && !d.w)) sup.push(e); else if (d.w) army.push(e); }
 
+  /* supply drops: send the nearest ground fighter to any crate that is down (or about to be) near our forces */
+  if (G.crates && G.crates.length && !(A.crT > G.t)) {
+    A.crT = G.t + 3; const reach = pl.ai === 'easy' ? 30 : pl.ai === 'medium' ? 45 : 60;
+    for (const cr of G.crates) {
+      if (cr.taken !== undefined || cr.land - G.t > 4) continue;
+      let best = null, bd = reach; for (const e of army) { if (e.def.fly || e.def.auton) continue; const d = hyp(e.x - cr.x, e.z - cr.z); if (d < bd) { bd = d; best = e; } }
+      if (best && !(best.o.t === 'move' && hyp(best.o.x - cr.x, best.o.z - cr.z) < 2)) cmd({ k: 'move', ids: [best.id], x: cr.x, z: cr.z });
+    }
+  }
+
   /* construction */
   for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
   const idle = builders.filter(e => e.o.t === 'idle'); A.save = 0;
