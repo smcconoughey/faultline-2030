@@ -49,8 +49,8 @@ export function createGame(cfg, fx) {
   const vcell = (x, z) => clamp(Math.floor((z + HALF) / 4), 0, FN - 1) * FN + clamp(Math.floor((x + HALF) / 4), 0, FN - 1);
   const hidden = (team, e) => {
     const d = e.def;
-    if (!(d.stealth || d.infil || e.clk > G.t || ((d.ghillie || (d.camo && e.p >= 0 && G.players[e.p].ch === 'camo')) && !(e.v > .5)))) return false;
-    return G.t - e.fireT > (d.ghillie ? 5 : d.infil ? 3 : 2.5) && !(e.dT && e.dT[team] > G.t);
+    if (!(d.stealth || e.spy || d.infil || e.clk > G.t || ((d.ghillie || (d.camo && e.p >= 0 && G.players[e.p].ch === 'camo')) && !(e.v > .5)))) return false;
+    return G.t - e.fireT > (d.show || (d.ghillie ? 5 : d.infil ? 3 : 2.5)) && !(e.dT && e.dT[team] > G.t);
   };
   G.hidden = hidden;
   G.sees = (team, e) => e.team === team || (!e.in && (cfg.fog === false || G.vis[team].now[vcell(e.x, e.z)] === 1) && !hidden(team, e));
@@ -183,7 +183,7 @@ export function createGame(cfg, fx) {
     e.o = { t: 'idle', ax: x, az: z }; e.path = null; e.pi = 0; e.pr = null; e.stuck = 0; e.carry = 0; e.in = 0; e.kit = null;
     if (pl && pl.ch === 'arms' && !def.fly) e.speed *= 1.1;
     const gm = pl && GENERALS[pl.gen].mods;
-    if (def.ammo) e.ammo = e.maxAmmo = def.ammo + ((gm.ammo && gm.ammo.jet) || 0);
+    if (def.ammo) e.ammo = e.maxAmmo = def.ammo + (def.bay ? 0 : (gm.ammo && gm.ammo.jet) || 0);
     if (gm && gm.vet) for (const t of def.tags) if (gm.vet[t]) promote(e, gm.vet[t]);
     if (pl) { for (const id in pl.up) applyUp(e, UPGS[id]); pl.stats.built++; }
     return e;
@@ -194,7 +194,8 @@ export function createGame(cfg, fx) {
     if (u.dmg && !(u.dmgNot && d.tags.includes(u.dmgNot))) e.dmgM *= u.dmg;
     if (u.range) e.rangeM *= u.range; if (u.sight) e.sight *= u.sight; if (u.speed) e.speed *= u.speed;
     if (u.rof) e.rofM = (e.rofM || 1) * u.rof;
-    if (u.ammo && e.maxAmmo) { e.maxAmmo += u.ammo; e.ammo += u.ammo; }
+    if (u.ammo && e.maxAmmo && !d.bay) { e.maxAmmo += u.ammo; e.ammo += u.ammo; }
+    if (u.spy) e.spy = 1;
   }
   function promote(e, to) { const o = RANKS[e.vet], n = RANKS[to]; e.vet = to; e.maxHp = Math.round(e.maxHp / o.hp * n.hp); e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .3); }
   function addBld(id, p, x, z, done) {
@@ -345,7 +346,7 @@ export function createGame(cfg, fx) {
       if (w.prox && isAir(T)) near(T.x, T.z, w.prox + 3, o => { if (o !== T && o.alive && o.team !== e.team && isAir(o) && d2(o, T) < w.prox) hurt(o, dmg * .5, w, e); });   /* Tunguska proximity fuze */
       return;
     }
-    if (w.proj === 'beam' || w.proj === 'pulse' || w.proj === 'plant') { G.fx.beam(e, T, w, mx, my, mz); hurt(T, dmg, w, e); if (w.steal) siphon(e, T, w.steal); return; }
+    if (w.proj === 'beam' || w.proj === 'pulse' || w.proj === 'plant') { G.fx.beam(e, T, w, mx, my, mz); hurt(T, dmg, w, e); if (w.steal) siphon(e, T, w.steal); if (d.hack && !e.in && canTurn(T, e.team)) { e.hk = T.id; if (!(G.t - T.hkT < 1.5)) G.ev.push({ k: 'hack', p: T.p, by: e.p, x: T.x, z: T.z, name: T.def.name, s: d.hack }); } return; }
     const air = isAir(T), ty = (T.kind === 'bld' ? T.gh + 1.5 : gy(T.x, T.z) + T.h + 1);
     let k = w.proj; if (k === 'rocket' && (air || w.range < 26)) k = 'missile';
     if (k === 'shell' || k === 'missile') {
@@ -504,6 +505,7 @@ export function createGame(cfg, fx) {
     near(area ? ax : e.x, area ? az : e.z, (area ? lim : range) + 6, t => {
       if (!t.alive || t.team === e.team || (t.p < 0 && !(t.occ >= 0)) || t.def.role === 'derrick' || t.def.obst || !G.sees(e.team, t)) return;
       const wi = canW(d.w, t) ? d.w : canW(d.w2, t) ? d.w2 : null; if (!wi) return;
+      if (e.spy && t.kind === 'unit') return;   /* a spy does not give itself away pulsing vehicles unless told to */
       const dd = hyp(t.x - e.x, t.z - e.z) - t.r * .7; if (dd < minR) return;
       if (!area && dd > (d.link && painted(t, e.team) ? range * 1.2 : range)) return;
       if (lim != null && hyp(t.x - ax, t.z - az) - t.r > lim) return;
@@ -613,7 +615,7 @@ export function createGame(cfg, fx) {
       if (e.ammo < e.maxAmmo && (e.rearm = (e.rearm || 0) + DT) > 1.4) { e.rearm = 0; e.ammo++; }
       if (e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .04 * DT);
       if (o.t !== 'idle' && o.t !== 'rtb' && e.ammo > 0) { e.st = 'air'; e.v = e.speed * .35; G.fx.takeoff(e); } else if (o.t !== 'idle' && e.ammo > 0) e.o = { t: 'idle' };
-      else if (e.ammo >= Math.min(2, e.maxAmmo) && e.hp > e.maxHp * .6 && (G.tick + e.id) % 30 === 0 && pl.scramble !== false) {
+      else if (e.ammo >= Math.min(2, e.maxAmmo) && e.hp > e.maxHp * .6 && (G.tick + e.id) % 30 === 0 && pl.scramble !== false && !d.sead) {
         /* scramble against anything it can hit near the airfield, aircraft first */
         let T = null, bd = 1e9; near(home.x, home.z, 75, t => { if (t.alive && t.team !== e.team && t.p >= 0 && t.def.role !== 'derrick' && G.sees(e.team, t) && pickW(e, t) >= 0) { const dd = d2(t, home); if (dd > 75) return; const s = dd * (isAir(t) ? .4 : t.def.w ? 1 : 2.5); if (s < bd) { bd = s; T = t; } } });
         if (T) e.o = { t: 'attack', tgt: T.id, auto: 1 };
@@ -630,9 +632,15 @@ export function createGame(cfg, fx) {
       return;
     }
     let T = null;
-    if (o.t === 'attack') { T = G.byId.get(o.tgt); if (!T || !T.alive || pickW(e, T) < 0) { T = acquire(e, 46); if (T) o.tgt = T.id; else { e.o = { t: 'rtb' }; return; } } }
+    if (o.t === 'attack') {
+      T = G.byId.get(o.tgt);
+      if (!T || !T.alive || T.team === e.team || pickW(e, T) < 0) {
+        if (d.sead) { e.tgt = 0; e.o = { t: 'move', x: e.x, z: e.z, arr: 15 }; return; }   /* target gone: circle a moment for a new one rather than spend a missile on whatever is near */
+        T = acquire(e, 46); if (T) o.tgt = T.id; else { e.o = { t: 'rtb' }; return; }
+      }
+    }
     else {
-      T = target(e); if (!T && (G.tick + e.id) % 9 === 0) { T = acquire(e, 40); if (T) e.tgt = T.id; }
+      T = d.sead ? null : target(e); if (!T && !d.sead && (G.tick + e.id) % 9 === 0) { T = acquire(e, 40); if (T) e.tgt = T.id; }
       if (o.t === 'idle') { e.o = { t: 'rtb' }; return; }
     }
     if (T) {
@@ -640,7 +648,8 @@ export function createGame(cfg, fx) {
       if (e.egress > G.t) stepFw(e, e.x + Math.sin(e.rot) * 20, e.z + Math.cos(e.rot) * 20);
       else { stepFw(e, T.x, T.z); if (dd < 9) e.egress = G.t + 2.4; }
       const wi = pickW(e, T), w = wi === 1 ? d.w2 : d.w;
-      if (wi >= 0 && dd < wr(e, w, T) && off < .5 && e[wi ? 'cd2' : 'cd'] <= 0 && e.ammo > 0) { fire(e, wi, T); e.ammo--; }
+      const sent = d.sead && e.pdId === T.id && e.pdT > G.t ? e.pdDmg : 0;   /* what is already on its way to this target */
+      if (wi >= 0 && dd < wr(e, w, T) && off < .5 && e[wi ? 'cd2' : 'cd'] <= 0 && e.ammo > 0 && !(sent >= T.hp)) { fire(e, wi, T); e.ammo--; if (d.sead) { e.pdId = T.id; e.pdT = G.t + dd / (PSPD.missile * 1.5) + .2; e.pdDmg = sent + w.dmg * e.dmgM * RANKS[e.vet].dmg * DMG[w.type][T.def.armor] * (w.bldBonus && T.kind === 'bld' ? w.bldBonus : 1); } }
     } else if (o.x != null) {
       const dd = hyp(o.x - e.x, o.z - e.z);
       if (dd < 16 || o.arr) { o.arr = (o.arr || 0) + DT; loiter(e, o.x, o.z, 14); if (o.arr > (o.t === 'amove' ? 18 : 25)) e.o = { t: 'rtb' }; } else stepFw(e, o.x, o.z);
@@ -659,7 +668,7 @@ export function createGame(cfg, fx) {
     if (!d.w) { if (o.t === 'move' || o.t === 'amove') { if (hyp(o.x - e.x, o.z - e.z) < 14) e.o = { t: 'idle', ax: o.x, az: o.z }; else stepFw(e, o.x, o.z); } else loiter(e, o.ax, o.az, 12); return; }
     const kam = d.w.type === 'kamikaze';
     let T = o.t === 'attack' ? G.byId.get(o.tgt) : target(e);
-    if (o.t === 'attack' && (!T || !T.alive)) { T = null; e.o = { t: 'idle', ax: e.x, az: e.z }; }
+    if (o.t === 'attack' && (!T || !T.alive || T.team === e.team)) { T = null; e.o = { t: 'idle', ax: e.x, az: e.z }; }
     if (!T && o.t !== 'move' && !d.auton && (G.tick + e.id) % 9 === 0) { T = acquire(e, kam ? 30 : e.sight * .8); if (T) e.tgt = T.id; }
     if (T) {
       const dd = d2(e, T) - T.r * .7;
@@ -1056,6 +1065,30 @@ export function createGame(cfg, fx) {
     b.q = []; b.rs = null; b.rally = null; b.tgt = 0; b.off = 0; b.fearT = 0; b.p = pl.i; b.team = pl.team; pl.xp += 300;
     G.fx.capture(b); G.ev.push({ k: 'defected', p: pl.i, from: op ? op.i : -1, x: b.x, z: b.z, name: b.def.name });
   }
+  /* a unit that changes sides keeps its training and whatever it carries; anyone riding in it is put out first */
+  function defect(u, pl, by) {
+    const op = G.players[u.p];
+    if (op) { op.stats.lost++; if (u.def.carry || u.def.ride) for (const x of op.units) if (x.alive && x.in === u.id) placeOut(x, u.x, u.z + u.r + 1.5); }
+    halt(u); u.p = pl.i; u.team = pl.team; u.tgt = 0; u.ms = null; u.hk = 0; u.dT = u.pT = null; u.aiS = null; u.o = { t: 'idle', ax: u.x, az: u.z };
+    pl.xp += u.def.cost * .5; G.fx.turned(u);
+    G.ev.push({ k: 'subverted', p: pl.i, from: op ? op.i : -1, x: u.x, z: u.z, name: u.def.name, id: u.id, by: by ? by.id : 0 });
+  }
+  /* cyber specialists work on whoever is close: now and then an enemy unit nearby changes sides, cheap ones sooner */
+  function subvert(e, sv) {
+    const ts = []; near(e.x, e.z, sv.r, t => { if (t.alive && t.kind === 'unit' && t.team !== e.team && t.p >= 0 && !t.in && !t.drop && !t.def.jet && !t.def.auto && d2(e, t) < sv.r && G.sees(e.team, t)) ts.push(t); });
+    if (!ts.length) return;
+    const T = ts[Math.floor(rng() * ts.length)];
+    if (rng() < sv.p * clamp(400 / T.def.cost, .2, 1.5)) { e.fireT = G.t; defect(T, G.players[e.p], e); }
+  }
+  /* a specialist that has shut a building down keeps the link open: hold it for def.hack seconds and the building changes sides.
+     Several specialists on one building add up. Walking off, a stun or a new order breaks the link. */
+  function updHack(e) {
+    const T = G.byId.get(e.hk), o = e.o;
+    if (!T || !T.alive || T.team === e.team || e.off > G.t || e.in || o.t === 'move' || o.t === 'enter' || (o.t === 'attack' && o.tgt !== T.id) || d2(e, T) - T.r * .7 > wr(e, e.def.w, T) * 1.1) { e.hk = 0; return; }
+    if (G.t - (T.hkT || -9) > 1.5) T.hkP = 0;
+    e.tgt = T.id; e.fireT = G.t; T.hkT = G.t; T.off = Math.max(T.off || 0, G.t + 1); T.hkP = (T.hkP || 0) + DT; T.capP = T.hkP / e.def.hack; T.capBy = e.p;
+    if (T.hkP >= e.def.hack) { T.hkP = 0; T.capP = 0; e.hk = 0; e.tgt = 0; turn(T, G.players[e.p]); }
+  }
   function usePower(pl, id, x, z) {
     const s = pl.pw.find(q => q.id === id), P = POW[id]; if (!s || s.cd > 0 || pl.locked(s)) return false;
     x = clamp(x, -HALF + 8, HALF - 8); z = clamp(z, -HALF + 8, HALF - 8);
@@ -1180,6 +1213,7 @@ export function createGame(cfg, fx) {
       if (d.cloak && !dark) near(e.x, e.z, d.cloak, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.cloak) t.clk = till; });
       if (d.spoof && !dark) near(e.x, e.z, d.spoof, t => { if (t.team !== e.team && t.kind === 'unit' && (t.def.auton || t.def.auto) && d2(e, t) < d.spoof) t.spT = till; });
       if (d.nade && !(e.nadeT > G.t) && !dark) nade(e);
+      if (d.subv && !dark) subvert(e, d.subv);
       if (d.infil) near(e.x, e.z, d.infil + 2, t => { if (t.alive && t.team !== e.team && t.p >= 0 && !t.in && d2(e, t) < d.infil) (e.dT || (e.dT = {}))[t.team] = till; });   /* Raiders only show up close in */
       if (d.ecm && !dark) near(e.x, e.z, d.ecm, t => { if (t.team === e.team && t.kind === 'unit' && d2(e, t) < d.ecm) t.ecmT = till; });
       if (d.gps && !dark) near(e.x, e.z, d.gps, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.gps) t.gpsT = till; });
@@ -1230,6 +1264,7 @@ export function createGame(cfg, fx) {
     if (jet) { if (e.st === 'park') { if (e.ammo < e.maxAmmo || e.hp < e.maxHp * .8) return; } else if (e.o.t === 'rtb') return; else if (e.hp < e.maxHp * .6) { e.o = { t: 'rtb' }; return; } }
     else if (e.fix) { if (e.hp >= e.maxHp * .95) e.fix = 0; else { hold(); if (hyp(e.x - hx, e.z - hz) < 22) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .03); return; } }
     else if (e.hp < e.maxHp * .4) { e.fix = 1; hold(); return; }
+    if (d.sead) { seadThink(e, pl, ms); return; }
     if (d.hive) {
       const ts = []; near(e.x, e.z, 62, t => { if (t.alive && t.team !== e.team && t.p >= 0 && t.def.role !== 'derrick' && G.sees(e.team, t) && d2(e, t) < 62) ts.push(t); });
       if (ts.length) { if (!e.hvA) e.hvA = [e.x, e.z]; e.hvN = G.t + 12; } else if (G.t > (e.hvN || 0)) e.hvA = null;
@@ -1257,6 +1292,34 @@ export function createGame(cfg, fx) {
     if (jet) { if (e.st === 'park') { if (!(e.sortT > G.t)) { e.sortT = G.t + 40; e.o = { t: 'move', x: cx, z: cz }; } } else if (e.o.t !== 'move') e.o = { t: 'move', x: cx, z: cz }; }
     else if (d.fw) { const off = esc ? [cx, cz] : standoff(cx, cz, R); e.o = { t: 'idle', ax: off[0], az: off[1] }; }
     else if (e.o.t === 'attack' || hyp(e.x - cx, e.z - cz) > (esc ? 8 : R * .5)) { const a = (e.id % 8) / 8 * TAU; let tx = cx + Math.cos(a) * 4.5, tz = cz + Math.sin(a) * 4.5; if (!free(cellAt(tx, tz), false)) { const c = nearFree(M.cellC(tx), M.cellC(tz), false, 12); if (c >= 0) { tx = M.cwx(c % N); tz = M.cwx(c / N | 0); } } if (e.o.t !== 'amove' || hyp(e.o.x - tx, e.o.z - tz) > 6) { e.tgt = 0; e.o = { t: 'amove', x: tx, z: tz }; reqPath(e, tx, tz); } }
+  }
+
+  /* ---------- the F-35: finds and kills defenses on its own ----------
+     It plans from what its side has laid eyes on (buildings stay known once seen, vehicles only while in sight). Air defenses come first,
+     then guns and held garrisons. A site that other batteries cover is worth less, so it takes a defended base apart from the edge, and a
+     site a wingman already has enough missiles going to is left to them. With nothing known it flies out to look. */
+  function updKnown() { for (const b of G.ents) if (b.kind === 'bld' && b.team >= 0 && b.done) for (const t of teams) if (t !== b.team && !(b.kn && b.kn[t]) && G.sees(t, b)) (b.kn || (b.kn = {}))[t] = 1; }
+  const isAD = d => !!d.w && !!d.w.aa && (d.w.ag === false || d.tags.includes('aa'));
+  const knows = (team, t) => (t.kind === 'bld' ? t.done && (G.sees(team, t) || !!(t.kn && t.kn[team])) : G.sees(team, t));
+  const seadVal = t => { const td = t.def; if (td.bait) return 3; if (t.kind === 'unit') return isAD(td) || td.radar ? 3 : 0; return isAD(td) || td.pd ? 4 : td.w ? 2 : td.cbr ? 2 : td.gar && usedIn(t) ? 1.5 : 0; };
+  const adCover = (team, t) => { let n = 0; near(t.x, t.z, 44, q => { if (q !== t && q.alive && q.team !== team && q.team >= 0 && !q.in && isAD(q.def) && knows(team, q) && d2(q, t) < q.def.w.range + 4) n++; }); return n; };
+  function seadThink(e, pl, ms) {
+    const all = DOCS[ms.doc].all, w = e.def.w; let best = null, bs = 0;
+    for (const t of G.ents) {
+      if (!t.alive || t.team === e.team || t.team < 0 || t.in) continue;
+      let v = seadVal(t); if (!v || !knows(e.team, t) || pickW(e, t) < 0) continue;
+      if (!all && hyp(t.x - ms.x, t.z - ms.z) > ms.r + t.r) continue;
+      let sent = 0; for (const u of pl.units) if (u !== e && u.def.sead) sent += (u.o.t === 'attack' && u.o.tgt === t.id ? u.ammo * u.def.w.dmg * DMG[u.def.w.type][t.def.armor] : 0) + (u.pdId === t.id && u.pdT > G.t ? u.pdDmg : 0);
+      if (sent >= t.hp) v *= .1;
+      v /= (1 + adCover(e.team, t)) * (1 + hyp(t.x - e.x, t.z - e.z) / 150);
+      if (e.o.t === 'attack' && e.o.tgt === t.id) v *= 1.4;
+      if (v > bs) { bs = v; best = t; }
+    }
+    if (best) { e.tgt = best.id; if (e.o.t !== 'attack' || e.o.tgt !== best.id) e.o = { t: 'attack', tgt: best.id, auto: 1 }; return; }
+    if (e.st === 'park') { if (e.sortT > G.t) return; e.sortT = G.t + 50; } else if (e.o.t === 'move') return;
+    let sx = ms.x, sz = ms.z;
+    if (all) { const foes = G.players.filter(q => q.alive && q.team !== e.team); if (!foes.length) return; const q = foes[(e.scN = (e.scN || 0) + 1) % foes.length]; sx = q.hq && q.hq.alive ? q.hq.x : q.sx; sz = q.hq && q.hq.alive ? q.hq.z : q.sz; }
+    e.tgt = 0; e.o = { t: 'move', x: sx, z: sz };
   }
 
   /* ---------- supply drops ----------
@@ -1309,6 +1372,7 @@ export function createGame(cfg, fx) {
     index();
     if (G.tick % 8 === 0) updVision();
     if (G.tick % 15 === 0 && G.zones.length) updZones();
+    if (G.tick % 15 === 0) updKnown();
     for (let i = 0; i < G.later.length; i++) if (G.later[i].t <= G.t) { const l = G.later[i]; G.later.splice(i--, 1); l.fn(); }
     for (const pl of G.players) {
       if (!pl.alive) continue; pl.xp += 1.5 * DT;
@@ -1330,6 +1394,7 @@ export function createGame(cfg, fx) {
       if (e.cd > 0) e.cd -= rate; if (e.cd2 > 0) e.cd2 -= rate;
       if (d.ride) garFire(e);
       if (e.jamT > G.t && d.w && d.tags.includes('drone')) { if (d.w.type === 'kamikaze') { e.hp -= 45 * DT; if (e.hp <= 0) { kill(e, null); continue; } } else e.cd = Math.max(e.cd, .5); }
+      if (e.hk) updHack(e);
       if (e.off > G.t && !d.fly) continue;
       if (d.auton && (G.tick + e.id) % 15 === 0) autoThink(e);
       if (d.auto && d.w && G.t - e.born > (d.life || 70)) { kill(e, null); continue; }

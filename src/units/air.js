@@ -339,6 +339,36 @@ export const JET = {
     b.cyl(.008, .3, 0, .52, 3.02, 'm', { rx: HP, seg: 4 });
     b.meta.muzzle = [1.25, .36, .6]; b.meta.muzzle2 = [-1.25, .36, .6]; b.meta.mh = 1.9; b.meta.exhaust = [[0, .62, -2.85]];
   },
+  f35(b) {
+    const G1 = [0x767d83, 0, 0, .5, 0, .5], G2 = [0x5f666c, 0, 0, .5, 0, .5], NZ = [0x3c4044, 0, 0, .85, 0, .4], Y = .62;
+    /* short chined nose swelling into one deep engine body, wide shoulders over the intake trunks */
+    const body = spl([[3.9, .03, .02, .02, .58, 1.6], [3.6, .3, .13, .12, .6, 1.6], [3.1, .62, .26, .24, Y, 1.7], [2.5, .9, .36, .32, Y, 1.8], [1.8, 1.1, .46, .38, Y, 2], [1.0, 1.2, .52, .42, Y, 2.1], [0, 1.2, .52, .44, Y, 2.2], [-1.2, 1.1, .48, .42, Y, 2.2], [-2.4, .95, .42, .36, Y, 2.2], [-3.1, .8, .36, .32, Y, 2.2]]);
+    b.loft(body.map(([z, w, hu, hl, cy, e]) => ({ at: z, pts: lens(w, hu, hl, cy, e, e, 0, 24) })), 0, 0, 0, G1, { crease: 1.0 });
+    b.loft(spl([[1.5, 1.7, .1, .28], [1.0, 2.0, .24, .34], [.2, 2.12, .32, .36], [-1.0, 2.12, .34, .36], [-2.1, 2.0, .3, .32], [-2.9, 1.7, .24, .26]]).map(([z, w, hu, hl]) => ({ at: z, pts: lens(w, hu, hl, Y, 2.3, 4, 0, 28) })), 0, 0, 0, G1, { crease: 1.0 });
+    /* one-piece canopy set well forward, raised spine running back to the nozzle */
+    b.loft(spl([[3.05, .08, .8, .86], [2.8, .44, .8, 1.1], [2.4, .6, .86, 1.3], [2.0, .62, .9, 1.36], [1.6, .56, .94, 1.3], [1.3, .36, .98, 1.18]]).map(q => fus(...q, 2, 0, 24)), 0, 0, 0, [0x8f7430, 0, 0, .95, 0, .1], { crease: 1.2 });
+    b.tube([[-.27, .98, 2.2], [-.22, 1.2, 2.2], [0, 1.37, 2.2], [.22, 1.2, 2.2], [.27, .98, 2.2]], .016, G2, { seg: 4 });
+    b.loft(spl([[1.5, .5, .9, 1.22], [.8, .62, .9, 1.2], [-.5, .68, .9, 1.15], [-2.0, .62, .85, 1.05], [-3.0, .5, .8, .96]]).map(q => fus(...q, 2.6)), 0, 0, 0, G1, { crease: 1.0 });
+    /* sensor window under the chin, weapons-bay doors on the belly */
+    b.ext([[.16, 0], [-.16, 0], [-.1, -.07], [.1, -.07]], .2, 0, .385, 2.95, 'g', { bevel: .01 });
+    b.sym(s => {
+      b.box(.4, .012, 1.8, s * .3, .168, -.1, G2);
+      /* forward-swept inlet lips with the diverterless bump inside */
+      const A = [[1.0, .34], [1.75, .34], [1.95, .8], [1.0, .8]], C = [[1.0, .42], [1.42, .44], [1.56, .78], [1.0, .78]], L = (t, k, dz) => { const q = S.lerp(A, C, t); return [q[1][0] + (q[2][0] - q[1][0]) * k + dz, q[1][1] + (q[2][1] - q[1][1]) * k]; };
+      b.loft([{ at: s * .46, pts: A }, { at: s * 1.04, pts: C }], 0, 0, 0, G1, { axis: 'x', crease: .5 });
+      b.loft([.12, .9].map(t => ({ at: s * (.46 + .58 * t), pts: [L(t, .12, -.2), L(t, .12, .012), L(t, .88, .012), L(t, .88, -.2)] })), 0, 0, 0, 'k', { axis: 'x', crease: .5 });
+      b.sph(.13, s * .47, .58, 1.74, G2, { seg: 10 });
+      /* trapezoid wing with leading-edge flap and flaperon; team-colour tip */
+      const R = { x: s * 1.0, y: Y, z: 1.0, c: 3.05, t: .045 }, T = { x: s * 2.75, y: Y - .04, z: -1.0, c: .82, t: .045 }, K = mix(R, T, .84), K0 = mix(R, T, .06);
+      foil(b, [R, K], G1, { r: [.09, .74] }); foil(b, [R, K0], G1, { r: [0, .09] }); foil(b, [K0, K], G2, { r: [0, .085] }); foil(b, [R, K0], G1, { r: [.74, 1] }); foil(b, [K0, K], G2, { r: [.745, 1] }); foil(b, [K, T], 't'); patch(foil, b, R, T, .2, .6, [.22, .56], G2);
+      /* all-moving tailplanes reaching past the nozzle, canted fins with rudders */
+      const SR = { x: s * .98, y: .6, z: -2.15, c: 1.75, t: .04 }, ST = { x: s * 2.05, y: .6, z: -3.2, c: .62, t: .04 }; foil(b, [SR, ST], G1); patch(foil, b, SR, ST, .2, .7, [.3, .7], G2);
+      const FR = { y: .84, x: s * .7, z: -1.15, c: 1.95, t: .05 }, FT = { y: 2.02, x: s * 1.3, z: -2.3, c: .76, t: .045 }, FK = mix(FR, FT, .82); fin(b, [FR, FK], G1, { r: [0, .7] }); fin(b, [FR, FK], G2, { r: [.708, 1] }); fin(b, [FK, FT], 't'); patch(fin, b, FR, FT, .1, .3, [.2, .6], G2);
+    });
+    /* one big round nozzle with serrated petals */
+    b.lathe([[.4, .22], [.43, 0], [.41, -.26], [.35, -.56], [.32, -.56], [.35, -.2], [.33, .1]], 0, Y, -3.2, NZ, { seg: 16, crease: .3 }); b.cyl(.31, .03, 0, Y, -3.4, glow(0xff7a30), { rx: HP, seg: 14 });
+    b.meta.muzzle = [.3, .16, .5]; b.meta.muzzle2 = [-.3, .16, .5]; b.meta.mh = 2.2; b.meta.exhaust = [[0, Y, -3.8]];
+  },
 };
 export const DRONE = {
   reaper(b) {

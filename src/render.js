@@ -335,6 +335,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       } else if (see && e.bp > 0 && Math.random() < dt * 5) { const s = e.def.size * CS * .5; fx.spark(e.x + (Math.random() - .5) * s * 1.6, e.gh + e.bp * v.mh, e.z + (Math.random() - .5) * s * 1.6, 2); }
       return;
     }
+    if (v.p !== e.p) { v.p = e.p; setMat(g, matFor(e.p, e.def.f)); }
     const see = !e.in && (R.spectate || e.team === myTeam || G.sees(myTeam, e)); g.visible = see; if (!see) return;
     const x = lerp(e.px, e.x, a), z = lerp(e.pz, e.z, a), rot = lerpAng(e.prot, e.rot, a), h = lerp(e.ph, e.h, a), d = e.def, ground = gy(x, z);
     if (d.fly) {
@@ -420,6 +421,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     crateOpen(cr, e) { const y = gy(cr.x, cr.z); fx.ring(cr.x, y, cr.z, 5, 0xffd040, .9); fx.ring(cr.x, y, cr.z, 9, 0xffffff, .5); if (e.p === me) { sfx('rank'); R.floats.push({ x: cr.x, y: y + 4, z: cr.z, text: { cash: 'SUPPLY: CASH', vet: 'SUPPLY: FIELD PROMOTION', repair: 'SUPPLY: REPAIR KIT', intel: 'SUPPLY: INTEL' }[cr.kind], t: 0, c: '#ffd040' }); } },
     promote(e) { if (vis(e.x, e.z)) fx.ring(e.x, gy(e.x, e.z), e.z, 3, 0xffe066, .8); if (e.p === me) sfx('rank'); },
     capture(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, 6, 0xffffff, .9); if (b.p === me) sfx('built'); },
+    turned(u) { if (vis(u.x, u.z)) { const y = gy(u.x, u.z) + (u.h || 0); fx.ring(u.x, y, u.z, u.r * 2 + 1.5, 0x7fd0ff, .9); fx.ring(u.x, y, u.z, u.r + 1, 0xffffff, .7); } if (u.p === me) sfx('rank'); },
     ignite(zn) { if (vis(zn.x, zn.z)) fx.scorch(zn.x, zn.y, zn.z, zn.r * 2.3); },
     launch(e) { const v = views.get(e.id), pd = (v && v.g.userData.meta && v.g.userData.meta.pad) || [0, 1, 0]; rockets.push({ x: e.x + pd[0], y: e.gh + pd[1], z: e.z + pd[2], v: 0, t: 0, g: null }); sfx('jet', e.x, e.z); shake(e.x, e.z, .8); },
     fear(b, dur) { fears.push({ b, until: G.t + dur, n: 0 }); },
@@ -641,7 +643,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (v.bld && e.p === me && e.done && (e.off > G.t || (G.players[me].lowPower && e.def.power < 0 && F[e.def.f].usesPower)) && Math.sin(R.time * 6) > -.3) { c.font = 'bold 18px system-ui'; c.textAlign = 'center'; c.fillStyle = '#ffd040'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('⚡', v.sx, v.sy); c.fillText('⚡', v.sx, v.sy); }
     }
     const zones = new Map();
-    for (const id of R.sel) { const e = G.byId.get(id); if (e && e.alive && e.p === me && e.ms) zones.set(e.ms.doc + Math.round(e.ms.x) + ',' + Math.round(e.ms.z), e.ms); }
+    for (const id of R.sel) { const e = G.byId.get(id); if (e && e.alive && e.p === me && e.ms && e.ms.r > 0) zones.set(e.ms.doc + Math.round(e.ms.x) + ',' + Math.round(e.ms.z), e.ms); }
     for (const ms of zones.values()) {
       c.beginPath(); let on = false;
       for (let i = 0; i <= 48; i++) { const a = i / 48 * TAU, x = ms.x + Math.cos(a) * ms.r, z = ms.z + Math.sin(a) * ms.r, q = proj(x, gy(x, z) + .3, z); if (q[2] > 1) { on = false; continue; } if (on) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); on = true; }
