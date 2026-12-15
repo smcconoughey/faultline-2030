@@ -1,4 +1,19 @@
 use serde::{Deserialize, Serialize};
+
+mod abilities;
+mod aircraft;
+pub use aircraft::airborne;
+mod ai;
+mod garrison;
+mod powers;
+pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
+mod vision;
+pub use ai::{BotMemory, Stance};
+pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
+
+fn fog_default() -> bool {
+    true
+}
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
@@ -345,6 +360,10 @@ pub enum Order {
         phase: HaulPhase,
         ticks_left: u32,
     },
+    /// Walk or drive to a building or vehicle and get in.
+    Enter {
+        target: EntityId,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
@@ -425,6 +444,66 @@ pub struct Entity {
     /// Numerator carried between ticks when converting milli-units/second to
     /// integer milli-units/tick. Always in `0..TICKS_PER_SECOND`.
     pub movement_remainder: u32,
+    /// Order to go back to once a target picked up on the way is gone:
+    /// the attack-move or guard order, or a move back to where an idle unit
+    /// stood.
+    #[serde(default)]
+    pub resume: Option<Order>,
+    /// Anchor (x, z) and distance a unit may chase from it before it gives
+    /// up and resumes; set for idle and guarding units.
+    #[serde(default)]
+    pub leash: Option<(i32, i32, i32)>,
+    /// Tick of the last step in which the entity moved (its spawn tick
+    /// until then). Drives entrenching, hull down, evasion and ghillies.
+    #[serde(default)]
+    pub still_since: u64,
+    /// Tick of the last shot, for concealment.
+    #[serde(default)]
+    pub fired_at: Option<u64>,
+    /// Tick from which reactive armour works again.
+    #[serde(default)]
+    pub era_ready: u64,
+    /// (team, until tick) for teams that have detected this entity.
+    #[serde(default)]
+    pub detected: Vec<(u8, u64)>,
+    /// Carrier this unit rides in or garrisons: a vehicle, a building, or
+    /// [`TUNNEL_NETWORK`] for a faction's shared tunnel network.
+    #[serde(default)]
+    pub inside: Option<EntityId>,
+    /// Range multiplier (thousandths) while firing from inside a carrier;
+    /// 0 when the unit cannot fire from where it sits.
+    #[serde(default)]
+    pub fire_from: u16,
+    /// Research under way (buildings only).
+    #[serde(default)]
+    pub research: Option<Research>,
+    /// Jammed by electronic warfare until this tick.
+    #[serde(default)]
+    pub jam_until: u64,
+    /// Jets: sitting on pad `home.1` of airfield `home.0`.
+    #[serde(default)]
+    pub parked: bool,
+    #[serde(default)]
+    pub home: Option<(EntityId, u8)>,
+    #[serde(default)]
+    pub ammo: u8,
+    #[serde(default)]
+    pub max_ammo: u8,
+    /// Ticks towards the next rearmed missile on the pad.
+    #[serde(default)]
+    pub rearm: u16,
+    /// Ticks spent circling a move point (or without an airfield).
+    #[serde(default)]
+    pub loiter: u32,
+    /// Jets breaking away after a firing pass: (x, z, until tick).
+    #[serde(default)]
+    pub egress: Option<(i32, i32, u64)>,
+    /// Fixed-wing aircraft: the point they circle while idle.
+    #[serde(default)]
+    pub orbit: Option<(i32, i32)>,
+    /// Orbit step to take once this tick's shot is resolved.
+    #[serde(default)]
+    pub pending_move: Option<(i32, i32)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -443,8 +522,24 @@ pub struct Player {
     pub power: i32,
     pub power_use: i32,
     pub low_power: bool,
-    pub power_cooldowns: BTreeMap<String, u64>,
     pub researched_powers: BTreeMap<String, bool>,
+    /// General (catalog id) and their power slots.
+    #[serde(default)]
+    pub general: String,
+    #[serde(default)]
+    pub powers: Vec<PowerSlot>,
+    /// Experience in thousandths, and the rank it has earned (0-2).
+    #[serde(default)]
+    pub xp: i64,
+    #[serde(default)]
+    pub rank: u8,
+    /// Finished upgrades.
+    #[serde(default)]
+    pub upgrades: std::collections::BTreeSet<String>,
+    /// Can no longer rebuild (no builder, no headquarters) but still has
+    /// production. Mirrors `pl.exposed` in `src/sim.js`.
+    #[serde(default)]
+    pub exposed: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -521,6 +616,39 @@ pub enum Command {
         z: i32,
         spec: UnitSpec,
     },
+    /// Research a general power at the building the catalog names.
+    Research {
+        building: EntityId,
+        power_id: String,
+    },
+    /// Research an upgrade at a building.
+    Upgrade {
+        building: EntityId,
+        upgrade_id: String,
+    },
+    /// Board a vehicle, garrison a bunker or tower, or go down a tunnel.
+    Enter {
+        ids: Vec<EntityId>,
+        target: EntityId,
+    },
+    /// Let everyone out of a carrier, or only unit `one`.
+    Unload {
+        carrier: EntityId,
+        one: Option<EntityId>,
+    },
+}
+
+impl Command {
+    /// Debug and test commands that create units without production. They are
+    /// accepted by [`Game::command`] for local tools and tests, but must never
+    /// be sent over the network: a peer could otherwise spawn free units with
+    /// arbitrary stats, or drop real units anywhere on the map.
+    pub fn is_debug(&self) -> bool {
+        matches!(
+            self,
+            Command::Spawn { .. } | Command::SpawnCatalogUnit { .. }
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -576,6 +704,30 @@ pub struct Game {
     pub objectives: Vec<Objective>,
     pub piles: Vec<ResourcePile>,
     pub events: Vec<GameEvent>,
+    /// Set once at most one team is left; the simulation stops advancing.
+    #[serde(default)]
+    pub over: bool,
+    /// The last team standing, or `None` for a draw or a match in progress.
+    #[serde(default)]
+    pub win_team: Option<u8>,
+    /// Memory of the computer opponents, by seat.
+    #[serde(default)]
+    pub bots: BTreeMap<usize, BotMemory>,
+    /// Fog of war per team. Empty for games without a map.
+    #[serde(default)]
+    pub vision: Vision,
+    /// Fog of war on (the default) or off.
+    #[serde(default = "fog_default")]
+    pub fog: bool,
+    /// Power effects still to happen (bombs in flight, reinforcements).
+    #[serde(default)]
+    pub pending: Vec<Pending>,
+    /// Fires left by incendiary strikes.
+    #[serde(default)]
+    pub zones: Vec<FireZone>,
+    /// Areas revealed by recon.
+    #[serde(default)]
+    pub reveals: Vec<Reveal>,
     next_id: EntityId,
 }
 
@@ -605,6 +757,44 @@ pub enum GameEvent {
         building: EntityId,
         unit_id: String,
     },
+    /// The player can no longer rebuild; their buildings are shown to enemies.
+    Exposed {
+        owner: usize,
+    },
+    Defeated {
+        owner: usize,
+    },
+    /// `team` is the winning team, or `None` when nobody is left.
+    MatchOver {
+        team: Option<u8>,
+    },
+    /// The player reached a new general rank.
+    RankUp {
+        owner: usize,
+        rank: u8,
+    },
+    /// A power or upgrade finished researching.
+    Researched {
+        owner: usize,
+        id: String,
+        upgrade: bool,
+    },
+    /// A building changed sides (Ashfall terror power).
+    BuildingTurned {
+        id: EntityId,
+        from: usize,
+        to: usize,
+    },
+    /// Unit `id` got into `carrier`.
+    Entered {
+        id: EntityId,
+        carrier: EntityId,
+    },
+    /// Unit `id` got out of `carrier`, or was thrown out when it fell.
+    Exited {
+        id: EntityId,
+        carrier: EntityId,
+    },
 }
 
 impl Game {
@@ -630,8 +820,13 @@ impl Game {
                     power: 0,
                     power_use: 0,
                     low_power: false,
-                    power_cooldowns: BTreeMap::new(),
                     researched_powers: BTreeMap::new(),
+                    general: String::new(),
+                    powers: Vec::new(),
+                    xp: 0,
+                    rank: 0,
+                    upgrades: Default::default(),
+                    exposed: false,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -642,198 +837,20 @@ impl Game {
             objectives: Vec::new(),
             piles: Vec::new(),
             events: Vec::new(),
+            over: false,
+            win_team: None,
+            bots: BTreeMap::new(),
+            vision: Vision::default(),
+            fog: true,
+            pending: Vec::new(),
+            zones: Vec::new(),
+            reveals: Vec::new(),
             next_id: 1,
         })
-    }
-
-    /// Deterministic baseline opponent policy. Call once per simulation tick
-    /// for computer controlled seats; difficulty modifies production cadence.
-    pub fn ai_step(&mut self, owner: usize, difficulty: u8) -> Result<(), GameError> {
-        if owner >= self.players.len() {
-            return Err(GameError::InvalidPlayer);
-        }
-        let team = self.players[owner].team;
-        let enemies: Vec<_> = self
-            .players
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.team != team && !p.defeated)
-            .map(|(i, _)| i)
-            .collect();
-        if enemies.is_empty() {
-            return Ok(());
-        }
-        let catalog = crate::data::GameCatalog::embedded();
-        let owned: Vec<_> = self
-            .entities
-            .values()
-            .filter(|e| e.owner == owner)
-            .cloned()
-            .collect();
-        let builders: Vec<_> = owned
-            .iter()
-            .filter(|e| {
-                e.catalog_id
-                    .as_deref()
-                    .and_then(|id| catalog.unit(id))
-                    .and_then(|d| d["role"].as_str())
-                    == Some("builder")
-            })
-            .collect();
-        for builder in builders
-            .iter()
-            .filter(|e| matches!(e.order, Order::Idle | Order::Move { .. }))
-        {
-            let pending: Vec<_> = owned.iter().filter(|e| e.construction.is_some()).collect();
-            if !pending.is_empty() {
-                let _ = self.command(
-                    owner,
-                    Command::Work {
-                        builders: vec![builder.id],
-                        building: pending[0].id,
-                    },
-                );
-                continue;
-            }
-            let roles: Vec<_> = owned
-                .iter()
-                .filter(|e| e.kind == EntityKind::Building)
-                .filter_map(|e| {
-                    e.catalog_id
-                        .as_deref()
-                        .and_then(|id| catalog.building(id))
-                        .and_then(|d| d["role"].as_str())
-                })
-                .collect();
-            let role =
-                if !roles.contains(&"power") && self.players[owner].faction != Faction::Ashfall {
-                    Some("power")
-                } else if !roles.contains(&"barracks") {
-                    Some("barracks")
-                } else if !roles.contains(&"factory") {
-                    Some("factory")
-                } else {
-                    None
-                };
-            if let Some(role) = role {
-                let faction = self.players[owner].faction.key();
-                let id = format!("{faction}_{role}");
-                let base = owned.iter().find(|e| {
-                    e.catalog_id
-                        .as_deref()
-                        .is_some_and(|id| id.ends_with("_hq"))
-                });
-                if let Some(base) = base {
-                    let x = (base.x + 12_000).min(self.half_extent_milli - 8_000);
-                    let z = (base.z + 8_000).min(self.half_extent_milli - 8_000);
-                    let _ = self.command(
-                        owner,
-                        Command::Construct {
-                            builders: vec![builder.id],
-                            building_id: id,
-                            x,
-                            z,
-                        },
-                    );
-                }
-            }
-        }
-        for hauler in owned
-            .iter()
-            .filter(|e| e.cargo_capacity > 0 && matches!(e.order, Order::Idle))
-        {
-            if let Some(pile) = self
-                .piles
-                .iter()
-                .filter(|p| p.amount > 0)
-                .min_by_key(|p| distance_sq(hauler.x, hauler.z, p.x, p.z))
-            {
-                let _ = self.command(
-                    owner,
-                    Command::Haul {
-                        ids: vec![hauler.id],
-                        pile: Some(pile.id),
-                    },
-                );
-            }
-        }
-        let threshold = 60_u64.saturating_sub(u64::from(difficulty.min(3)) * 12);
-        if self.tick % threshold.max(1) == 0 {
-            let current = owned
-                .iter()
-                .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0)
-                .count();
-            for building in owned.iter().filter(|e| {
-                e.kind == EntityKind::Building
-                    && e.construction.is_none()
-                    && e.production.is_empty()
-            }) {
-                let Some(def) = building
-                    .catalog_id
-                    .as_deref()
-                    .and_then(|id| catalog.building(id))
-                else {
-                    continue;
-                };
-                let Some(role) = def["role"].as_str() else {
-                    continue;
-                };
-                let faction = catalog
-                    .faction(self.players[owner].faction.key())
-                    .expect("known faction");
-                let Some(list) = faction["trains"]
-                    .get(role)
-                    .and_then(serde_json::Value::as_array)
-                else {
-                    continue;
-                };
-                let chosen = list
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .find(|id| {
-                        catalog.unit(id).is_some_and(|u| {
-                            u["role"] != "builder"
-                                && u["role"] != "hauler"
-                                && u["w"].is_object()
-                                && self.requirements_met(owner, u.get("req"))
-                        })
-                    });
-                if current < 10 {
-                    if let Some(unit_id) = chosen {
-                        let _ = self.command(
-                            owner,
-                            Command::Train {
-                                building: building.id,
-                                unit_id: unit_id.to_owned(),
-                            },
-                        );
-                    }
-                }
-            }
-        }
-        let enemy_targets: Vec<_> = self
-            .entities
-            .values()
-            .filter(|e| enemies.contains(&e.owner) && e.kind == EntityKind::Building)
-            .map(|e| (e.id, e.x, e.z))
-            .collect();
-        for unit in owned.iter().filter(|e| {
-            e.kind == EntityKind::Unit && e.spec.damage > 0 && matches!(e.order, Order::Idle)
-        }) {
-            if let Some(&(target, _, _)) = enemy_targets
-                .iter()
-                .min_by_key(|(_, x, z)| distance_sq(unit.x, unit.z, *x, *z))
-            {
-                let _ = self.command(
-                    owner,
-                    Command::Attack {
-                        ids: vec![unit.id],
-                        target,
-                    },
-                );
-            }
-        }
-        Ok(())
+        .map(|mut g: Game| {
+            g.init_generals();
+            g
+        })
     }
 
     /// Create a game using an authored map layout. `half_extent_milli` is
@@ -883,6 +900,13 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        game.vision = Vision::new(
+            terrain.half_extent_milli,
+            game.players
+                .iter()
+                .map(|p| p.team)
+                .collect::<std::collections::BTreeSet<_>>(),
+        );
         for (player, start) in starts.iter().take(game.players.len()).enumerate() {
             let faction = game.players[player].faction.key();
             let hq_id = format!("{faction}_hq");
@@ -939,6 +963,8 @@ impl Game {
                 None,
             )?;
         }
+        game.update_detection();
+        game.update_vision();
         Ok(game)
     }
 
@@ -963,6 +989,10 @@ impl Game {
             spec.hp
         };
         let cargo_capacity = catalog_unit_capacity(catalog_id.as_deref());
+        let ammo = match (&catalog_id, kind) {
+            (Some(id), EntityKind::Unit) => self.max_ammo(owner, id),
+            _ => 0,
+        };
         self.entities.insert(
             id,
             Entity {
@@ -988,6 +1018,25 @@ impl Game {
                 burn_ticks: 0,
                 burn_damage: 0,
                 movement_remainder: 0,
+                resume: None,
+                leash: None,
+                still_since: self.tick,
+                fired_at: None,
+                era_ready: 0,
+                detected: Vec::new(),
+                inside: None,
+                fire_from: 0,
+                research: None,
+                jam_until: 0,
+                parked: false,
+                home: None,
+                ammo: ammo,
+                max_ammo: ammo,
+                rearm: 0,
+                loiter: 0,
+                egress: None,
+                orbit: None,
+                pending_move: None,
             },
         );
         Ok(id)
@@ -1055,6 +1104,9 @@ impl Game {
                 }
                 for id in ids {
                     let e = self.entities.get_mut(&id).expect("validated hauler");
+                    if e.inside.is_some() {
+                        continue;
+                    }
                     e.order = Order::Haul {
                         pile,
                         phase: if e.cargo > 0 {
@@ -1071,9 +1123,16 @@ impl Game {
                 }
                 Ok(())
             }
-            Command::ActivatePower { power_id, x, z } => {
-                self.activate_power(owner, &power_id, x, z)
+            Command::ActivatePower { power_id, x, z } => self.use_power(owner, &power_id, x, z),
+            Command::Research { building, power_id } => {
+                self.order_research(owner, building, &power_id, false)
             }
+            Command::Upgrade {
+                building,
+                upgrade_id,
+            } => self.order_research(owner, building, &upgrade_id, true),
+            Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
+            Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1107,6 +1166,10 @@ impl Game {
                     | Command::SpawnCatalogUnit { .. } => unreachable!(),
                     Command::Haul { .. } => unreachable!(),
                     Command::ActivatePower { .. } => unreachable!(),
+                    Command::Enter { .. }
+                    | Command::Unload { .. }
+                    | Command::Research { .. }
+                    | Command::Upgrade { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1140,8 +1203,15 @@ impl Game {
                     }
                 }
                 for id in ids {
-                    if let Some(entity) = self.entities.get_mut(&id) {
+                    // Units inside a carrier take orders only through it.
+                    if let Some(entity) = self
+                        .entities
+                        .get_mut(&id)
+                        .filter(|e| e.inside.is_none())
+                    {
                         entity.order = order.clone();
+                        entity.resume = None;
+                        entity.leash = None;
                         entity.path.clear();
                         entity.path_index = 0;
                         entity.path_target = None;
@@ -1160,7 +1230,14 @@ impl Game {
         x: i32,
         z: i32,
     ) -> Result<(), GameError> {
-        let spec = UnitSpec::from_catalog(unit_id).ok_or(GameError::InvalidUnit)?;
+        // Debug only: also places finished buildings, for tests and tools.
+        let (spec, kind) = match UnitSpec::from_catalog(unit_id) {
+            Some(spec) => (spec, EntityKind::Unit),
+            None => (
+                UnitSpec::from_building_catalog(unit_id).ok_or(GameError::InvalidUnit)?,
+                EntityKind::Building,
+            ),
+        };
         if !self.in_bounds(x, z) {
             return Err(GameError::InvalidCommand);
         }
@@ -1171,7 +1248,7 @@ impl Game {
         self.players[owner].credits -= spec.cost;
         self.insert_entity(
             owner,
-            EntityKind::Unit,
+            kind,
             x,
             z,
             spec,
@@ -1256,6 +1333,10 @@ impl Game {
         if !self.can_place_building(def, x, z) {
             return Err(GameError::InvalidCommand);
         }
+        // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
+        if !self.explored(self.players[owner].team, x, z) {
+            return Err(GameError::InvalidCommand);
+        }
         let cost = def["cost"]
             .as_f64()
             .ok_or(GameError::InvalidBuilding)?
@@ -1302,6 +1383,25 @@ impl Game {
                 burn_ticks: 0,
                 burn_damage: 0,
                 movement_remainder: 0,
+                resume: None,
+                leash: None,
+                still_since: self.tick,
+                fired_at: None,
+                era_ready: 0,
+                detected: Vec::new(),
+                inside: None,
+                fire_from: 0,
+                research: None,
+                jam_until: 0,
+                parked: false,
+                home: None,
+                ammo: 0,
+                max_ammo: 0,
+                rearm: 0,
+                loiter: 0,
+                egress: None,
+                orbit: None,
+                pending_move: None,
             },
         );
         let builder = eligible
@@ -1407,11 +1507,15 @@ impl Game {
         if producer.production.len() >= 9 {
             return Err(GameError::InvalidCommand);
         }
-        let cost = unit_def["cost"]
-            .as_f64()
-            .ok_or(GameError::InvalidUnit)?
-            .round() as i32;
-        let time = unit_def["time"].as_f64().ok_or(GameError::InvalidUnit)?;
+        if json_truthy(&unit_def["jet"])
+            && self.free_pad(owner, Some(building)).is_none_or(|(b, _)| b != building)
+        {
+            return Err(GameError::InvalidCommand);
+        }
+        unit_def["cost"].as_f64().ok_or(GameError::InvalidUnit)?;
+        unit_def["time"].as_f64().ok_or(GameError::InvalidUnit)?;
+        let cost = self.cost_for(owner, unit_def);
+        let time = self.time_for(owner, unit_def);
         let spec = UnitSpec::from_catalog(unit_id).ok_or(GameError::InvalidUnit)?;
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
@@ -1450,6 +1554,203 @@ impl Game {
         let item = producer.production.remove(index);
         self.players[owner].credits = self.players[owner].credits.saturating_add(item.cost_paid);
         Ok(())
+    }
+
+    /// Port of the once-a-second defeat check at the end of `G.step` in
+    /// `src/sim.js`. A commander is out when nothing is left that can rebuild
+    /// or fight on: no builder, no headquarters and no production building.
+    /// Their remaining units and buildings are destroyed and their derricks go
+    /// neutral. The match ends when at most one team has a player left.
+    fn check_victory(&mut self) {
+        let catalog = crate::data::GameCatalog::embedded();
+        let mut out = Vec::new();
+        for owner in 0..self.players.len() {
+            if self.players[owner].defeated {
+                continue;
+            }
+            let trains = catalog
+                .faction(self.players[owner].faction.key())
+                .and_then(|f| f.get("trains"));
+            let mut rebuild = false;
+            let mut produce = false;
+            for e in self.entities.values().filter(|e| e.owner == owner) {
+                let Some(id) = e.catalog_id.as_deref() else {
+                    continue;
+                };
+                if e.kind == EntityKind::Unit {
+                    rebuild |= catalog.unit(id).and_then(|d| d["role"].as_str()) == Some("builder");
+                } else if let Some(role) = catalog.building(id).and_then(|d| d["role"].as_str()) {
+                    rebuild |= role == "hq";
+                    produce |= trains.is_some_and(|t| t.get(role).is_some());
+                }
+            }
+            let exposed = !rebuild && produce;
+            if exposed && !self.players[owner].exposed {
+                self.events.push(GameEvent::Exposed { owner });
+            }
+            self.players[owner].exposed = exposed;
+            if !rebuild && !produce {
+                out.push(owner);
+            }
+        }
+        for owner in out {
+            self.players[owner].defeated = true;
+            self.players[owner].exposed = false;
+            self.events.push(GameEvent::Defeated { owner });
+            let doomed: Vec<EntityId> = self
+                .entities
+                .values()
+                .filter(|e| e.owner == owner)
+                .map(|e| e.id)
+                .collect();
+            for id in doomed {
+                if let Some(entity) = self.entities.remove(&id) {
+                    self.events.push(GameEvent::EntityDestroyed {
+                        id,
+                        owner,
+                        building: entity.kind == EntityKind::Building,
+                    });
+                }
+            }
+            for objective in &mut self.objectives {
+                if objective.owner == Some(owner) {
+                    objective.owner = None;
+                    objective.capture_ticks = 0;
+                }
+            }
+        }
+        let teams: std::collections::BTreeSet<u8> = self
+            .players
+            .iter()
+            .filter(|p| !p.defeated)
+            .map(|p| p.team)
+            .collect();
+        if teams.len() <= 1 {
+            self.over = true;
+            self.win_team = teams.into_iter().next();
+            self.events.push(GameEvent::MatchOver {
+                team: self.win_team,
+            });
+        }
+    }
+
+    /// Idle, attack-moving and guarding units pick up enemies on their own,
+    /// a simplified port of `acquire` and the `amove`/idle/guard cases of
+    /// `updCombat` in `src/sim.js`. Each unit looks every 9 ticks, staggered
+    /// by id. Fog of war is not ported yet, so every enemy counts as seen.
+    fn acquire_targets(
+        &self,
+        snapshot: &BTreeMap<EntityId, Entity>,
+    ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
+        let catalog = crate::data::GameCatalog::embedded();
+        let mut found = Vec::new();
+        for e in snapshot.values() {
+            if e.kind != EntityKind::Unit
+                || e.spec.damage <= 0
+                || e.emp_ticks > 0
+                || (self.tick + u64::from(e.id)) % 9 != 0
+                || e.parked
+                || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
+            {
+                continue;
+            }
+            let mut range = f64::from(e.spec.range_milli);
+            if let Some(c) = e.inside {
+                let firing = e.fire_from > 0
+                    && matches!(e.order, Order::Idle)
+                    && snapshot.get(&c).is_some_and(|c| c.inside.is_none());
+                if !firing {
+                    continue;
+                }
+                range = range * f64::from(e.fire_from) / 1000.0;
+            }
+            let sight = e
+                .catalog_id
+                .as_deref()
+                .and_then(|id| catalog.unit(id))
+                .and_then(|d| d["sight"].as_f64())
+                .map_or(range, |s| s * 1000.0);
+            let arty = e.spec.min_range_milli > 0;
+            // (search centre, search radius, leash, order to resume)
+            let (cx, cz, reach, leash, resume) = match e.order {
+                Order::Idle if e.inside.is_some() => (e.x, e.z, range, None, Order::Idle),
+                Order::AttackMove { x, z } => (
+                    e.x,
+                    e.z,
+                    range.max(sight.min(range + 8000.0)),
+                    None,
+                    Order::AttackMove { x, z },
+                ),
+                Order::Idle => {
+                    let limit = (range + 14_000.0) as i32;
+                    (
+                        e.x,
+                        e.z,
+                        if arty { range } else { range.max(sight * 0.9) },
+                        Some((e.x, e.z, limit)),
+                        Order::Move { x: e.x, z: e.z },
+                    )
+                }
+                Order::Guard { x, z, radius } => (
+                    x,
+                    z,
+                    f64::from(radius),
+                    Some((x, z, radius)),
+                    Order::Guard { x, z, radius },
+                ),
+                _ => continue,
+            };
+            let team = self.players[e.owner].team;
+            let mut best: Option<(f64, EntityId)> = None;
+            for t in snapshot.values() {
+                if t.hp <= 0
+                    || t.inside.is_some()
+                    || self.players[t.owner].team == team
+                    || !self.sees(team, t)
+                {
+                    continue;
+                }
+                let hittable = if airborne(t) {
+                    e.spec.aa
+                } else {
+                    e.spec.can_target_ground
+                };
+                if !hittable {
+                    continue;
+                }
+                let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
+                if from_centre > reach {
+                    continue;
+                }
+                let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
+                if dd < f64::from(e.spec.min_range_milli) {
+                    continue;
+                }
+                if let Some((ax, az, limit)) = leash {
+                    if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) {
+                        continue;
+                    }
+                }
+                let mult =
+                    f64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class)) / 1000.0;
+                let mut score = (dd / 1000.0 + 6.0) / (0.2 + mult.min(1.2));
+                if t.kind == EntityKind::Building {
+                    score *= if t.spec.damage > 0 { 1.0 } else { 2.2 };
+                } else if t.spec.damage <= 0 {
+                    score *= 1.4;
+                }
+                if t.hp * 100 < t.spec.hp * 35 {
+                    score *= 0.85;
+                }
+                if best.is_none_or(|(s, _)| score < s) {
+                    best = Some((score, t.id));
+                }
+            }
+            if let Some((_, target)) = best {
+                found.push((e.id, target, resume, leash));
+            }
+        }
+        found
     }
 
     fn has_completed_role(&self, owner: usize, role: &str) -> bool {
@@ -1519,12 +1820,29 @@ impl Game {
     /// Integer-only integration prevents platform-specific floating point drift.
     /// Coordinates and speed are in thousandths of a map unit.
     pub fn step(&mut self) {
+        if self.over {
+            return;
+        }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        // Last player to hit each entity this tick, for kill experience.
+        let mut hit_by: BTreeMap<EntityId, usize> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
+        if self.tick % VISION_TICKS == 0 {
+            self.update_detection();
+            self.update_vision();
+        }
         let snapshot = self.entities.clone();
+        let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
+        for (id, target, resume, leash) in self.acquire_targets(&snapshot) {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Attack { target };
+                e.resume = Some(resume);
+                e.leash = leash;
+            }
+        }
         self.refresh_power();
         let terrain = self.terrain.as_ref();
         let power_snapshot: Vec<_> = self
@@ -1533,7 +1851,23 @@ impl Game {
             .map(|p| (p.low_power, p.faction))
             .collect();
         let mut emp_events = Vec::new();
+        let mut era_events: Vec<EntityId> = Vec::new();
+        let tick = self.tick;
         let mut burn_events = Vec::new();
+        let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        let hqs: Vec<Option<(i32, i32)>> = (0..self.players.len())
+            .map(|i| {
+                snapshot
+                    .values()
+                    .find(|b| {
+                        b.owner == i
+                            && b.kind == EntityKind::Building
+                            && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
+                    })
+                    .map(|b| (b.x, b.z))
+            })
+            .collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             if entity.burn_ticks > 0 {
@@ -1542,18 +1876,97 @@ impl Game {
                     entity.hp = entity.hp.saturating_sub(entity.burn_damage);
                 }
             }
-            if entity.cooldown > 0 {
+            let jammed = entity.jam_until > tick;
+            if entity.cooldown > 0 && !(jammed && tick % 5 == 0) {
                 entity.cooldown -= 1;
             }
+            if jammed && entity.kind == EntityKind::Unit {
+                // Jammed drones: kamikazes burn out, the rest cannot fire.
+                let drone = abilities::unit_def(entity).is_some_and(|d| {
+                    d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "drone"))
+                });
+                if drone {
+                    if entity.spec.damage_kind == DamageKind::Kamikaze {
+                        if tick % TICKS_PER_SECOND as u64 == 0 {
+                            entity.hp -= 45;
+                        }
+                    } else {
+                        entity.cooldown = entity.cooldown.max(15);
+                    }
+                }
+            }
+            if let Some(carrier) = entity.inside {
+                // Riders and garrisons fire from where they sit, unless
+                // their vehicle is itself being carried.
+                let can_fire = entity.fire_from > 0
+                    && snapshot
+                        .get(&carrier)
+                        .is_some_and(|c| c.inside.is_none());
+                if !can_fire {
+                    entity.order = Order::Idle;
+                }
+                if !matches!(entity.order, Order::Attack { .. }) {
+                    entity.order = Order::Idle;
+                    continue;
+                }
+            }
+            if let aircraft::Flight::Done = aircraft::fly(
+                entity,
+                &snapshot,
+                &teams,
+                &self.vision,
+                self.fog,
+                tick,
+                hqs[entity.owner],
+            ) {
+                continue;
+            }
             match entity.order.clone() {
+                Order::Enter { target } => match snapshot.get(&target) {
+                    Some(c) if c.owner == entity.owner => {
+                        let catalog = crate::data::GameCatalog::embedded();
+                        let close = if c.kind == EntityKind::Building {
+                            let r = c
+                                .catalog_id
+                                .as_deref()
+                                .and_then(|id| catalog.building(id))
+                                .and_then(|d| d["r"].as_f64())
+                                .unwrap_or(3.0);
+                            let reach = (r * 1000.0 + 4500.0) as i64;
+                            (i64::from(c.x) - i64::from(entity.x)).abs() <= reach
+                                && (i64::from(c.z) - i64::from(entity.z)).abs() <= reach
+                        } else {
+                            let r = c
+                                .catalog_id
+                                .as_deref()
+                                .and_then(|id| catalog.unit(id))
+                                .and_then(|d| d["r"].as_f64())
+                                .unwrap_or(1.5);
+                            distance_sq(entity.x, entity.z, c.x, c.z)
+                                < ((r * 1000.0 + 3500.0) as i64).pow(2)
+                        };
+                        if close {
+                            arrivals.push((entity.id, target));
+                        } else {
+                            if c.kind == EntityKind::Unit
+                                && (tick + u64::from(entity.id)) % 20 == 0
+                            {
+                                entity.path.clear();
+                                entity.path_target = None;
+                            }
+                            move_unit(entity, c.x, c.z, terrain, &blocked);
+                        }
+                    }
+                    _ => entity.order = Order::Idle,
+                },
                 Order::Move { x, z } | Order::AttackMove { x, z } => {
-                    move_unit(entity, x, z, terrain, &snapshot);
+                    move_unit(entity, x, z, terrain, &blocked);
                 }
                 Order::Guard { x, z, radius } => {
                     let dx = i64::from(x) - i64::from(entity.x);
                     let dz = i64::from(z) - i64::from(entity.z);
                     if dx * dx + dz * dz > i64::from(radius) * i64::from(radius) {
-                        move_unit(entity, x, z, terrain, &snapshot);
+                        move_unit(entity, x, z, terrain, &blocked);
                     }
                 }
                 Order::Capture { objective } => {
@@ -1568,7 +1981,7 @@ impl Game {
                         if dx * dx + dz * dz <= reach * reach {
                             captures.push((objective, entity.owner));
                         } else {
-                            move_unit(entity, site.x, site.z, terrain, &snapshot);
+                            move_unit(entity, site.x, site.z, terrain, &blocked);
                         }
                     } else {
                         entity.order = Order::Idle;
@@ -1591,7 +2004,7 @@ impl Game {
                             if dx.abs().max(dz.abs()) <= (radius * 1000.0 + 4500.0) as i64 {
                                 builders_working.push((entity.id, target));
                             } else {
-                                move_unit(entity, site.x, site.z, terrain, &snapshot);
+                                move_unit(entity, site.x, site.z, terrain, &blocked);
                             }
                         }
                     } else {
@@ -1625,7 +2038,7 @@ impl Game {
                                     phase = HaulPhase::Loading;
                                     ticks_left = TICKS_PER_SECOND * 4;
                                 } else {
-                                    move_unit(entity, site.x, site.z, terrain, &snapshot);
+                                    move_unit(entity, site.x, site.z, terrain, &blocked);
                                 }
                             } else {
                                 entity.order = Order::Idle;
@@ -1686,7 +2099,7 @@ impl Game {
                                     phase = HaulPhase::Unloading;
                                     ticks_left = TICKS_PER_SECOND * 5 / 2;
                                 } else {
-                                    move_unit(entity, base.x, base.z, terrain, &snapshot);
+                                    move_unit(entity, base.x, base.z, terrain, &blocked);
                                 }
                             }
                         }
@@ -1712,16 +2125,31 @@ impl Game {
                     };
                 }
                 Order::Attack { target } => {
+                    let leashed = entity.leash.is_some_and(|(ax, az, limit)| {
+                        snapshot.get(&target).is_some_and(|t| {
+                            distance_sq(ax, az, t.x, t.z) > (i64::from(limit) + 4000).pow(2)
+                        })
+                    });
+                    if leashed || !snapshot.contains_key(&target) {
+                        entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                        entity.leash = None;
+                        entity.path.clear();
+                        entity.path_target = None;
+                        continue;
+                    }
                     if let Some(other) = snapshot.get(&target) {
                         let dx = i64::from(entity.x) - i64::from(other.x);
                         let dz = i64::from(entity.z) - i64::from(other.z);
-                        let range = i64::from(entity.spec.range_milli);
+                        let mut range = i64::from(entity.spec.range_milli);
+                        if entity.inside.is_some() {
+                            range = range * i64::from(entity.fire_from) / 1000;
+                        }
                         let range = range.max(i64::from(entity.spec.min_range_milli));
                         if dx * dx + dz * dz <= range * range {
                             if entity.cooldown == 0 {
                                 let target_class = snapshot[&target].spec.class;
                                 let weapon = entity.spec;
-                                let valid_class = if target_class == UnitClass::Aircraft {
+                                let valid_class = if airborne(&snapshot[&target]) {
                                     weapon.aa
                                 } else {
                                     target_class != UnitClass::Building || weapon.can_target_ground
@@ -1746,16 +2174,21 @@ impl Game {
                                     if target_class == UnitClass::Building {
                                         amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
                                     }
+                                    let (ability, era) = abilities::damage_multiplier(
+                                        entity,
+                                        &snapshot[&target],
+                                        weapon.damage_kind,
+                                        tick,
+                                    );
+                                    amount = amount * ability / 1000;
+                                    if era {
+                                        era_events.push(target);
+                                    }
                                     if let Some(def) =
                                         snapshot[&target].catalog_id.as_deref().and_then(|id| {
                                             crate::data::GameCatalog::embedded().unit(id)
                                         })
                                     {
-                                        if def.get("raid").is_some()
-                                            && snapshot[&target].cargo_capacity > 0
-                                        {
-                                            amount = amount * 150 / 100;
-                                        }
                                         if def.get("front").is_some()
                                             && weapon.damage_kind != DamageKind::Bullet
                                         {
@@ -1766,6 +2199,7 @@ impl Game {
                                         amount *= i64::from(weapon.burst);
                                     }
                                     *damage.entry(target).or_default() += amount as i32;
+                                    hit_by.insert(target, entity.owner);
                                     if weapon.emp_ticks > 0 {
                                         emp_events.push((target, weapon.emp_ticks));
                                     }
@@ -1778,7 +2212,8 @@ impl Game {
                                     }
                                     if weapon.splash_milli > 0 {
                                         for other in snapshot.values().filter(|e| {
-                                            e.owner != entity.owner
+                                            e.inside.is_none()
+                                                && e.owner != entity.owner
                                                 && self.players[e.owner].team
                                                     != self.players[entity.owner].team
                                                 && distance_sq(
@@ -1803,10 +2238,13 @@ impl Game {
                                         }
                                     }
                                     entity.cooldown = entity.spec.reload_ticks;
+                                    entity.fired_at = Some(tick);
                                 }
                             }
+                        } else if entity.inside.is_some() {
+                            entity.order = Order::Idle;
                         } else {
-                            move_unit(entity, other.x, other.z, terrain, &snapshot);
+                            move_unit(entity, other.x, other.z, terrain, &blocked);
                         }
                     } else {
                         entity.order = Order::Idle;
@@ -1822,15 +2260,17 @@ impl Game {
                             if let Some(target) = snapshot
                                 .values()
                                 .filter(|e| {
+                                    let team = self.players[entity.owner].team;
                                     e.owner != entity.owner
-                                        && self.players[e.owner].team
-                                            != self.players[entity.owner].team
+                                        && e.inside.is_none()
+                                        && self.players[e.owner].team != team
+                                        && (!self.fog || self.vision.visible(team, e.x, e.z))
                                 })
                                 .filter(|e| {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
                                 })
                                 .filter(|e| {
-                                    if e.spec.class == UnitClass::Aircraft {
+                                    if airborne(e) {
                                         entity.spec.aa
                                     } else {
                                         entity.spec.can_target_ground
@@ -1844,6 +2284,7 @@ impl Game {
                     }
                 }
             }
+            aircraft::after_orders(entity, &snapshot, tick);
             if entity.kind == EntityKind::Building && entity.construction.is_none() {
                 if let Some(item) = entity.production.first_mut() {
                     let low_power = power_snapshot
@@ -1859,6 +2300,8 @@ impl Game {
                 }
             }
         }
+        self.board(arrivals);
+        self.update_occupants();
         for (_builder, target) in builders_working {
             let slow = self
                 .players
@@ -1900,15 +2343,18 @@ impl Game {
             let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
             let unit_id = item.unit_id.clone();
-            let _ = self.insert_entity(
+            let spec = self.outfit(owner, &unit_id, item.spec);
+            if let Ok(id) = self.insert_entity(
                 owner,
                 EntityKind::Unit,
                 x,
                 z,
-                item.spec,
+                spec,
                 Some(unit_id.clone()),
                 None,
-            );
+            ) {
+                self.base_jet(id, Some(building));
+            }
             self.events.push(GameEvent::UnitProduced {
                 owner,
                 building,
@@ -1936,6 +2382,7 @@ impl Game {
             if site.capture_ticks >= site.capture_ticks_required {
                 site.owner = Some(owner);
                 site.capture_ticks = 0;
+                self.players[owner].xp += 300_000;
                 self.events.push(GameEvent::ObjectiveCaptured {
                     id: objective,
                     owner,
@@ -1982,20 +2429,62 @@ impl Game {
                 e.emp_ticks = e.emp_ticks.max(duration);
             }
         }
+        for id in era_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                let secs = abilities::unit_def(e)
+                    .and_then(|d| d["era"].as_f64())
+                    .unwrap_or(12.0);
+                e.era_ready = tick + (secs * f64::from(TICKS_PER_SECOND)) as u64;
+            }
+        }
+        for e in self.entities.values_mut() {
+            if snapshot.get(&e.id).is_some_and(|s| s.x != e.x || s.z != e.z) {
+                e.still_since = tick;
+            }
+        }
+        self.apply_healing();
+        self.update_generals();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
                 e.burn_ticks = e.burn_ticks.max(duration);
             }
         }
-        let dead: Vec<EntityId> = self
+        let mut dead: Vec<EntityId> = self
             .entities
             .values()
             .filter(|e| e.hp <= 0)
             .map(|e| e.id)
             .collect();
-        for id in dead {
+        let mut i = 0;
+        while i < dead.len() {
+            let id = dead[i];
+            i += 1;
+            let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
+                if let Some(&killer) = hit_by.get(&id) {
+                    if self.players[killer].team != self.players[entity.owner].team {
+                        let cost = abilities::unit_def(&entity)
+                            .and_then(|d| d["cost"].as_f64())
+                            .unwrap_or(0.0);
+                        self.players[killer].xp += (cost * 500.0) as i64;
+                    }
+                }
+                if let Some((out, die)) = fallout {
+                    let r = (abilities::unit_def(&entity)
+                        .and_then(|d| d["r"].as_f64())
+                        .unwrap_or(2.0)
+                        * 1000.0) as i32;
+                    for u in &out {
+                        self.events.push(GameEvent::Exited { id: *u, carrier: id });
+                    }
+                    self.bail_out(out, entity.x, entity.z, r);
+                    for u in die {
+                        if !dead.contains(&u) {
+                            dead.push(u);
+                        }
+                    }
+                }
                 self.events.push(GameEvent::EntityDestroyed {
                     id,
                     owner: entity.owner,
@@ -2009,6 +2498,9 @@ impl Game {
             }
         }
         self.tick += 1;
+        if self.map.is_some() && self.tick % u64::from(TICKS_PER_SECOND) == 0 {
+            self.check_victory();
+        }
     }
 
     fn refresh_power(&mut self) {
@@ -2052,105 +2544,6 @@ impl Game {
             player.low_power =
                 player.faction != Faction::Ashfall && player.power_use > player.power;
         }
-    }
-
-    fn activate_power(
-        &mut self,
-        owner: usize,
-        power_id: &str,
-        x: i32,
-        z: i32,
-    ) -> Result<(), GameError> {
-        if !self.in_bounds(x, z) {
-            return Err(GameError::InvalidCommand);
-        }
-        let catalog = crate::data::GameCatalog::embedded();
-        let def = catalog.power(power_id).ok_or(GameError::PowerUnavailable)?;
-        if def.get("res").is_some()
-            && !self.players[owner]
-                .researched_powers
-                .get(power_id)
-                .copied()
-                .unwrap_or(false)
-        {
-            return Err(GameError::PowerUnavailable);
-        }
-        if def
-            .get("gate")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|role| !self.has_completed_role(owner, role))
-        {
-            return Err(GameError::PowerUnavailable);
-        }
-        if self.tick
-            < self.players[owner]
-                .power_cooldowns
-                .get(power_id)
-                .copied()
-                .unwrap_or(0)
-        {
-            return Err(GameError::PowerUnavailable);
-        }
-        let cooldown =
-            (def["cd"].as_f64().unwrap_or(0.0) * f64::from(TICKS_PER_SECOND)).round() as u64;
-        if cooldown == 0 {
-            return Err(GameError::PowerUnavailable);
-        }
-        if power_id == "repair" {
-            let radius = (def["r"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            for e in self.entities.values_mut().filter(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Unit
-                    && distance_sq(e.x, e.z, x, z) <= radius * radius
-            }) {
-                e.hp = (e.hp + e.spec.hp / 2).min(e.spec.hp);
-            }
-        } else if power_id == "airlift" || power_id == "scraprun" {
-            self.players[owner].credits = self.players[owner]
-                .credits
-                .saturating_add(if power_id == "airlift" { 1500 } else { 1200 });
-        } else if power_id == "recon" {
-            // Renderers can consume the cooldown as the lifetime for a vision pulse.
-        } else {
-            let radius = (def["r"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            let targets: Vec<_> = self
-                .entities
-                .values()
-                .filter(|e| {
-                    e.owner != owner
-                        && self.players[e.owner].team != self.players[owner].team
-                        && distance_sq(e.x, e.z, x, z) <= radius * radius
-                })
-                .map(|e| e.id)
-                .collect();
-            for id in targets {
-                if let Some(e) = self.entities.get_mut(&id) {
-                    if power_id == "blackout" || power_id == "ewjam" {
-                        e.emp_ticks = e.emp_ticks.max(TICKS_PER_SECOND * 25);
-                    } else if power_id == "firestorm" {
-                        e.hp = e.hp.saturating_sub(500);
-                        e.burn_damage = 30;
-                        e.burn_ticks = TICKS_PER_SECOND * 15;
-                    } else if def
-                        .get("dmg")
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        e.hp = e.hp.saturating_sub(200);
-                    }
-                }
-            }
-        }
-        self.players[owner]
-            .power_cooldowns
-            .insert(power_id.to_owned(), self.tick + cooldown);
-        self.events.push(GameEvent::PowerActivated {
-            owner,
-            id: power_id.to_owned(),
-            x,
-            z,
-        });
-        Ok(())
     }
 
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
@@ -2203,7 +2596,26 @@ impl Game {
             }
         }
         mix(&mut h, self.tick);
+        mix(&mut h, u64::from(self.over));
+        mix(&mut h, self.win_team.map_or(u64::MAX, u64::from));
+        mix(&mut h, u64::from(self.fog));
+        for (team, v) in &self.vision.teams {
+            mix(&mut h, u64::from(*team));
+            for w in v.now.iter().chain(&v.seen) {
+                mix(&mut h, *w);
+            }
+        }
+        for (seat, bot) in &self.bots {
+            mix(&mut h, *seat as u64);
+            mix(&mut h, u64::from(bot.wave));
+            mix(&mut h, bot.foe.map_or(u64::MAX, |f| f as u64));
+            for (id, stance) in &bot.stance {
+                mix(&mut h, u64::from(*id));
+                mix(&mut h, *stance as u64);
+            }
+        }
         mix(&mut h, u64::from(self.rng.state()));
+        mix_text(&mut h, &format!("{:?}{:?}{:?}", self.pending, self.zones, self.reveals));
         mix(&mut h, self.half_extent_milli as u64);
         mix(&mut h, self.players.len() as u64);
         mix(&mut h, self.next_id as u64);
@@ -2222,12 +2634,19 @@ impl Game {
             mix(&mut h, u64::from(p.team));
             mix(&mut h, p.faction as u64);
             mix(&mut h, u64::from(p.defeated));
+            mix(&mut h, u64::from(p.exposed));
             mix(&mut h, p.power as u64);
             mix(&mut h, p.power_use as u64);
             mix(&mut h, u64::from(p.low_power));
-            for (id, until) in &p.power_cooldowns {
+            mix_text(&mut h, &p.general);
+            mix(&mut h, p.xp as u64);
+            mix(&mut h, u64::from(p.rank));
+            for s in &p.powers {
+                mix_text(&mut h, &s.id);
+                mix(&mut h, u64::from(s.left));
+            }
+            for id in &p.upgrades {
                 mix_text(&mut h, id);
-                mix(&mut h, *until);
             }
             for (id, complete) in &p.researched_powers {
                 mix_text(&mut h, id);
@@ -2251,6 +2670,32 @@ impl Game {
                 u64::from(e.path_retry),
             ] {
                 mix(&mut h, v);
+            }
+            if let Some((x, z, limit)) = e.leash {
+                mix(&mut h, x as u64);
+                mix(&mut h, z as u64);
+                mix(&mut h, limit as u64);
+            }
+            mix_text(&mut h, &format!("{:?}", e.resume));
+            mix(&mut h, e.still_since);
+            mix(&mut h, e.fired_at.map_or(u64::MAX, |t| t));
+            mix(&mut h, e.era_ready);
+            mix(&mut h, e.inside.map_or(u64::MAX, u64::from));
+            mix(&mut h, u64::from(e.fire_from));
+            mix(&mut h, e.jam_until);
+            mix(&mut h, u64::from(e.parked));
+            mix(&mut h, e.home.map_or(u64::MAX, |(b, i)| u64::from(b) << 8 | u64::from(i)));
+            mix(&mut h, u64::from(e.ammo) << 8 | u64::from(e.max_ammo));
+            mix(&mut h, u64::from(e.rearm));
+            mix(&mut h, u64::from(e.loiter));
+            mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
+            if let Some(r) = &e.research {
+                mix_text(&mut h, &r.id);
+                mix(&mut h, u64::from(r.ticks_left));
+            }
+            for (team, until) in &e.detected {
+                mix(&mut h, u64::from(*team));
+                mix(&mut h, *until);
             }
             mix_spec(&mut h, &e.spec);
             // Orders affect all future transitions, so they are part of the
@@ -2294,6 +2739,10 @@ impl Game {
                     mix(&mut h, pile.map_or(u64::MAX, u64::from));
                     mix(&mut h, *phase as u64);
                     mix(&mut h, u64::from(*ticks_left));
+                }
+                Order::Enter { target } => {
+                    mix(&mut h, 8);
+                    mix(&mut h, u64::from(*target));
                 }
             }
             mix(&mut h, e.kind as u64);
@@ -2498,7 +2947,7 @@ fn move_unit(
     x: i32,
     z: i32,
     terrain: Option<&crate::terrain::TerrainMap>,
-    snapshot: &BTreeMap<EntityId, Entity>,
+    snapshot: &BuildingGrid,
 ) {
     let Some(terrain) = terrain else {
         entity.path_retry = 0;
@@ -2566,7 +3015,7 @@ fn move_unit(
 
 fn ground_line_clear(
     terrain: &crate::terrain::TerrainMap,
-    entities: &BTreeMap<EntityId, Entity>,
+    entities: &BuildingGrid,
     mover: EntityId,
     x0: i32,
     z0: i32,
@@ -2594,33 +3043,72 @@ fn ground_line_clear(
 
 fn walkable_with_buildings(
     terrain: &crate::terrain::TerrainMap,
-    entities: &BTreeMap<EntityId, Entity>,
-    mover: EntityId,
+    buildings: &BuildingGrid,
+    _mover: EntityId,
     cx: i32,
     cz: i32,
     infantry: bool,
 ) -> bool {
-    if !terrain.walkable_cell(cx, cz, infantry) {
-        return false;
-    }
-    let (wx, wz) = terrain.cell_center(cx, cz);
-    let catalog = crate::data::GameCatalog::embedded();
-    entities
-        .values()
-        .filter(|e| e.id != mover && e.kind == EntityKind::Building)
-        .all(|e| {
+    terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked(cx, cz)
+}
+
+/// Cells whose centre lies inside a building footprint, built once per tick
+/// so path searches do not rescan every building for every cell they visit.
+pub(crate) struct BuildingGrid {
+    n: usize,
+    cells: Vec<bool>,
+}
+
+impl BuildingGrid {
+    fn new(
+        terrain: Option<&crate::terrain::TerrainMap>,
+        entities: &BTreeMap<EntityId, Entity>,
+    ) -> Self {
+        let Some(terrain) = terrain else {
+            return Self {
+                n: 0,
+                cells: Vec::new(),
+            };
+        };
+        let n = terrain.n;
+        let mut cells = vec![false; n * n];
+        let catalog = crate::data::GameCatalog::embedded();
+        for e in entities.values().filter(|e| e.kind == EntityKind::Building) {
             let Some(def) = e.catalog_id.as_deref().and_then(|id| catalog.building(id)) else {
-                return true;
+                continue;
             };
             let half = (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            (i64::from(wx) - i64::from(e.x)).abs() >= half
-                || (i64::from(wz) - i64::from(e.z)).abs() >= half
-        })
+            if half <= 0 {
+                continue;
+            }
+            let (x0, z0) = terrain.world_cell(e.x - half as i32, e.z - half as i32);
+            let (x1, z1) = terrain.world_cell(e.x + half as i32, e.z + half as i32);
+            for cz in (z0 - 1).max(0)..=(z1 + 1).min(n as i32 - 1) {
+                for cx in (x0 - 1).max(0)..=(x1 + 1).min(n as i32 - 1) {
+                    let (wx, wz) = terrain.cell_center(cx, cz);
+                    if (i64::from(wx) - i64::from(e.x)).abs() < half
+                        && (i64::from(wz) - i64::from(e.z)).abs() < half
+                    {
+                        cells[cz as usize * n + cx as usize] = true;
+                    }
+                }
+            }
+        }
+        Self { n, cells }
+    }
+
+    fn blocked(&self, cx: i32, cz: i32) -> bool {
+        cx >= 0
+            && cz >= 0
+            && (cx as usize) < self.n
+            && (cz as usize) < self.n
+            && self.cells[cz as usize * self.n + cx as usize]
+    }
 }
 
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
-    entities: &BTreeMap<EntityId, Entity>,
+    entities: &BuildingGrid,
     mover: EntityId,
     start: (i32, i32),
     target: (i32, i32),

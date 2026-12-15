@@ -44,8 +44,22 @@ npm run catalog:rust
   powered defensive structures
 - Initial special powers for field repair, airlift, scrap income, recon pulses,
   blackout, jamming and thermobaric damage
-- Deterministic baseline opponent policy for construction, production, supply
-  hauling and attacking
+- Computer opponent ported from `src/ai.js` (`src/sim/ai.rs`): faction build
+  orders, base layout search, depots by supply, builders and haulers, weighted
+  army production, attack waves with retreat, base defence and derrick capture.
+  Powers, upgrades, kits, garrisons and field works are not used yet.
+- Idle, attack-moving and guarding units pick up targets on their own and
+  return to their order afterwards
+- Fog of war per team (`src/sim/vision.rs`): 4-unit vision cells refreshed
+  every 8 ticks, height sight bonus, explored memory; units only acquire
+  visible targets and buildings need explored ground. `Game::set_fog(false)`
+  turns it off. Jamming, stealth and timed reveals are not ported yet.
+- Unit abilities that change combat and visibility (`src/sim/abilities.rs`):
+  entrenching, last stand, hull down, evasion, reactive armour, Raider bonus
+  damage, medic/engineer/BREM healing, and concealment for stealth,
+  infiltrator, ghillie and camo units with detectors
+- Match victory rules: a player with no builder, headquarters or production is
+  defeated; the match ends when one team is left
 - Transport-independent ordered lockstep command frames
 - Versioned LAN backend with UDP session discovery and TCP command
   relay, deterministic replay, ready/start barrier, heartbeat timeout, reserved
@@ -55,13 +69,16 @@ npm run catalog:rust
 
 This is not yet a complete replacement. Many special unit abilities,
 upgrades, general modifiers, individual power effects, garrisons, supply
-crates, fog of war, match victory rules and the full AI strategy remain. The
+crates, stealth and the bot's use of powers and upgrades remain. The
 career module does not yet port contracts, medals or persistence. Lockstep is
 only the deterministic command layer. The native LAN path below supports up to
 16 total seats; the original WebRTC signaling path is not ported. The original
 Three.js renderer, browser interface and audio remain in
 JavaScript and have not been rewritten in Rust. The Rust fingerprint also
 differs from JavaScript `G.hash()`.
+
+Run `cargo run --release --example botmatch [map] [level]` to play bot
+against bot for every faction pairing and print who won.
 
 Run `cargo run --example catalog` to list imported content and expanded map
 starts/objectives, then see a skirmish build a barracks and train a Raider.
@@ -89,7 +106,8 @@ cargo run --manifest-path desktop/Cargo.toml --release
 The local verification was done on the Windows target. Metal compilation and
 runtime behavior still need a macOS machine for verification.
 
-The current client is a 2D command map with skirmish launch, camera controls,
+The current client is a 2D command map (terrain shaded by height, under fog
+of war) with skirmish launch, camera controls,
 selection, movement orders, force status and inspection panels. It is the
 first step in replacing the browser surface; 3D terrain, procedural units,
 full input/command panels, audio, settings and a centrally operated public

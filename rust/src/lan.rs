@@ -286,6 +286,9 @@ impl LanHost {
     }
 
     fn submit(&mut self, player: usize, command: Command) -> Result<u64, GameError> {
+        if command.is_debug() {
+            return Err(GameError::InvalidCommand);
+        }
         if self.started && !self.running {
             return Err(GameError::InvalidCommand);
         }
@@ -460,7 +463,16 @@ impl LanHost {
                     self.queue(index, json!({"type":"error","reason":"invalid-command"}));
                     return;
                 };
-                let tick = value["tick"].as_u64().unwrap_or(0);
+                // A client runs behind the host by its network delay, so a
+                // frame aimed at a tick the host has already simulated is
+                // moved to the next host tick instead of being refused. The
+                // host broadcasts the frame with its final tick before any
+                // client can simulate that tick, so every peer applies it at
+                // the same point.
+                let tick = value["tick"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    .max(self.game.tick.saturating_add(1));
                 let sequence = value["sequence"].as_u64().unwrap_or(u64::MAX);
                 let Some(sequence) = sequence.try_into().ok() else {
                     self.queue(
@@ -697,7 +709,12 @@ impl LanHost {
         }
         self.events.push_back(event);
     }
-    fn queue(&mut self, index: usize, value: Value) {
+    fn queue(&mut self, index: usize, mut value: Value) {
+        // Clients drop any message without the protocol version, so stamp it
+        // on replies (errors in particular) that were built without one.
+        if let Value::Object(map) = &mut value {
+            map.entry("protocol").or_insert(json!(LAN_PROTOCOL));
+        }
         if let Some(p) = self.peers.get_mut(index) {
             let mut data = value.to_string().into_bytes();
             data.push(b'\n');
@@ -709,7 +726,10 @@ impl LanHost {
             }
         }
     }
-    fn broadcast(&mut self, value: Value) {
+    fn broadcast(&mut self, mut value: Value) {
+        if let Value::Object(map) = &mut value {
+            map.entry("protocol").or_insert(json!(LAN_PROTOCOL));
+        }
         let mut data = value.to_string().into_bytes();
         data.push(b'\n');
         for p in &mut self.peers {
@@ -1086,7 +1106,7 @@ impl LanClient {
     }
 
     pub fn submit(&mut self, command: Command) -> Result<u64, GameError> {
-        if self.disconnected || !self.started || self.resync_requested {
+        if command.is_debug() || self.disconnected || !self.started || self.resync_requested {
             return Err(GameError::InvalidCommand);
         }
         let tick = self.game.tick + 2;
@@ -1591,6 +1611,15 @@ fn command_value(c: &Command) -> Value {
         Command::CancelProduction { building, index } => {
             json!({"k":"cancel","building":building,"index":index})
         }
+        Command::Research { building, power_id } => {
+            json!({"k":"research","building":building,"power_id":power_id})
+        }
+        Command::Upgrade {
+            building,
+            upgrade_id,
+        } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
+        Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
+        Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
         }
@@ -1599,7 +1628,12 @@ fn command_value(c: &Command) -> Value {
         }
     }
 }
+/// Parses a network command. Debug spawn commands are never accepted from
+/// the network, whoever sends them.
 fn parse_command(v: &Value) -> Option<Command> {
+    parse_any_command(v).filter(|command| !command.is_debug())
+}
+fn parse_any_command(v: &Value) -> Option<Command> {
     fn i32_value(value: &Value) -> Option<i32> {
         i32::try_from(value.as_i64()?).ok()
     }
@@ -1675,6 +1709,26 @@ fn parse_command(v: &Value) -> Option<Command> {
             building: u32_value(&v["building"])?,
             index: usize::try_from(v["index"].as_u64()?).ok()?,
         },
+        "research" => Command::Research {
+            building: u32_value(&v["building"])?,
+            power_id: v["power_id"].as_str()?.to_owned(),
+        },
+        "upgrade" => Command::Upgrade {
+            building: u32_value(&v["building"])?,
+            upgrade_id: v["upgrade_id"].as_str()?.to_owned(),
+        },
+        "enter" => Command::Enter {
+            ids: ids()??,
+            target: u32_value(&v["target"])?,
+        },
+        "unload" => Command::Unload {
+            carrier: u32_value(&v["carrier"])?,
+            one: if v["one"].is_null() {
+                None
+            } else {
+                Some(u32_value(&v["one"])?)
+            },
+        },
         "spawn-catalog" => Command::SpawnCatalogUnit {
             unit_id: v["unit_id"].as_str()?.to_owned(),
             x: x()?,
@@ -1741,4 +1795,113 @@ fn parse_command(v: &Value) -> Option<Command> {
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_commands_round_trip_and_debug_spawns_do_not() {
+        let normal = vec![
+            Command::Move {
+                ids: vec![1, 2],
+                x: -5,
+                z: 7,
+            },
+            Command::Attack {
+                ids: vec![3],
+                target: 9,
+            },
+            Command::AttackMove {
+                ids: vec![4],
+                x: 1,
+                z: 2,
+            },
+            Command::Stop { ids: vec![5] },
+            Command::Guard {
+                ids: vec![6],
+                x: 3,
+                z: 4,
+                radius: 500,
+            },
+            Command::Capture {
+                ids: vec![7],
+                objective: 2,
+            },
+            Command::Haul {
+                ids: vec![8],
+                pile: Some(1),
+            },
+            Command::Haul {
+                ids: vec![8],
+                pile: None,
+            },
+            Command::ActivatePower {
+                power_id: "recon".into(),
+                x: 10,
+                z: 20,
+            },
+            Command::Construct {
+                builders: vec![9],
+                building_id: "coalition_barracks".into(),
+                x: 1,
+                z: 2,
+            },
+            Command::Work {
+                builders: vec![9],
+                building: 12,
+            },
+            Command::Train {
+                building: 12,
+                unit_id: "c_ranger".into(),
+            },
+            Command::CancelProduction {
+                building: 12,
+                index: 0,
+            },
+            Command::Enter {
+                ids: vec![3, 4],
+                target: 12,
+            },
+            Command::Unload {
+                carrier: 12,
+                one: None,
+            },
+            Command::Unload {
+                carrier: 12,
+                one: Some(3),
+            },
+            Command::Research {
+                building: 12,
+                power_id: "recon".into(),
+            },
+            Command::Upgrade {
+                building: 12,
+                upgrade_id: "u_c_plates".into(),
+            },
+        ];
+        for command in normal {
+            assert_eq!(
+                parse_command(&command_value(&command)),
+                Some(command.clone())
+            );
+        }
+        let debug = [
+            Command::SpawnCatalogUnit {
+                unit_id: "c_ranger".into(),
+                x: 0,
+                z: 0,
+            },
+            Command::Spawn {
+                x: 0,
+                z: 0,
+                spec: crate::sim::UnitSpec::tank(),
+            },
+        ];
+        for command in debug {
+            assert!(parse_any_command(&command_value(&command)).is_some());
+            assert_eq!(parse_command(&command_value(&command)), None);
+        }
+    }
 }

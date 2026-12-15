@@ -1,0 +1,398 @@
+//! Aircraft behaviour from `src/sim.js` (`updJet`, `updFw`, `freeSlot`):
+//!
+//! - jets (`jet`) live on an airfield pad (four per airfield). Parked, they
+//!   rearm one missile every 1.4 s, mend 4% a second and scramble against
+//!   anything they can hit within 75 of the airfield. In the air every shot
+//!   costs ammunition; they make a firing pass, break away for 2.4 s and
+//!   come round again, and go home when out of ammunition, badly hurt, idle,
+//!   or after loitering at a move point. A jet with no airfield circles the
+//!   headquarters for 40 s and is lost. Parked jets can be hit by ground
+//!   weapons;
+//! - other fixed-wing aircraft (`fw`: gunships, Reapers, drones) circle
+//!   their target or their idle point instead of hovering;
+//! - kamikaze weapons (FPV drones, Shaheds) are spent with the drone.
+//!
+//! Turns are steered by nudging a direction vector and normalising it, not
+//! with trigonometry, so every platform agrees.
+use super::*;
+
+const TPS: u64 = TICKS_PER_SECOND as u64;
+pub(crate) const PADS: u8 = 4;
+
+fn def(e: &Entity) -> Option<&'static serde_json::Value> {
+    abilities::unit_def(e)
+}
+
+pub(crate) fn is_jet(e: &Entity) -> bool {
+    def(e).is_some_and(|d| json_truthy(&d["jet"]))
+}
+
+pub(crate) fn is_fixed_wing(e: &Entity) -> bool {
+    def(e).is_some_and(|d| json_truthy(&d["fw"]))
+}
+
+/// In the air, so only anti-air weapons can reach it.
+pub fn airborne(e: &Entity) -> bool {
+    e.spec.class == UnitClass::Aircraft && !e.parked
+}
+
+/// Where pad `i` of an airfield is (JS `SLOT`).
+pub(crate) fn pad(b: &Entity, i: u8) -> (i32, i32) {
+    let i = i32::from(i);
+    (
+        b.x + if i % 2 == 1 { 2300 } else { -600 },
+        b.z - 5760 + i * 3840,
+    )
+}
+
+fn hypot(dx: i32, dz: i32) -> i64 {
+    isqrt((i64::from(dx).pow(2) + i64::from(dz).pow(2)) as u64) as i64
+}
+
+/// Point to steer for to circle (cx, cz) at radius `r` (JS `loiter`).
+fn orbit_point(e: &Entity, cx: i32, cz: i32, r: i32) -> (i32, i32) {
+    let (mut dx, mut dz) = (f64::from(e.x - cx), f64::from(e.z - cz));
+    if dx.abs() + dz.abs() < 1.0 {
+        // On the centre: start the circle to the east.
+        dx = 1.0;
+        dz = 0.0;
+    }
+    let l = (dx * dx + dz * dz).sqrt();
+    let r = f64::from(r.max(1000));
+    if l > r * 1.6 {
+        return (cx, cz);
+    }
+    // Rotate the radial direction by about 0.9 * r / l radians.
+    let a = 0.9 * r / l.max(r * 0.6);
+    let (ux, uz) = (dx / l, dz / l);
+    let (vx, vz) = (ux - uz * a, uz + ux * a);
+    let n = (vx * vx + vz * vz).sqrt();
+    (cx + (vx / n * r) as i32, cz + (vz / n * r) as i32)
+}
+
+impl Game {
+    /// A free airfield pad for a new jet, preferring `prefer` (JS
+    /// `freeSlot`). Queued jets hold a pad at their airfield.
+    pub(crate) fn free_pad(
+        &self,
+        owner: usize,
+        prefer: Option<EntityId>,
+    ) -> Option<(EntityId, u8)> {
+        let mut fields: Vec<&Entity> = self
+            .entities
+            .values()
+            .filter(|b| {
+                b.owner == owner
+                    && b.kind == EntityKind::Building
+                    && b.construction.is_none()
+                    && def(b).is_some_and(|d| d["role"] == "airfield")
+            })
+            .collect();
+        if let Some(p) = prefer {
+            fields.sort_by_key(|b| b.id != p);
+        }
+        let catalog = crate::data::GameCatalog::embedded();
+        for b in fields {
+            let used: Vec<u8> = self
+                .entities
+                .values()
+                .filter_map(|u| u.home.filter(|h| h.0 == b.id).map(|h| h.1))
+                .collect();
+            let queued = b
+                .production
+                .iter()
+                .filter(|p| {
+                    catalog
+                        .unit(&p.unit_id)
+                        .is_some_and(|d| json_truthy(&d["jet"]))
+                })
+                .count();
+            let free: Vec<u8> = (0..PADS).filter(|i| !used.contains(i)).collect();
+            if free.len() > queued {
+                return Some((b.id, free[0]));
+            }
+        }
+        None
+    }
+
+    /// Fill in ammunition and a pad for a jet that has just been built.
+    pub(crate) fn base_jet(&mut self, id: EntityId, producer: Option<EntityId>) {
+        let Some(e) = self.entities.get(&id) else {
+            return;
+        };
+        if !is_jet(e) {
+            return;
+        }
+        let owner = e.owner;
+        let pad_for = self.free_pad(owner, producer);
+        let at = pad_for.and_then(|(b, i)| self.entities.get(&b).map(|b| pad(b, i)));
+        let e = self.entities.get_mut(&id).expect("checked");
+        if let (Some(home), Some((x, z))) = (pad_for, at) {
+            e.home = Some(home);
+            e.parked = true;
+            e.x = x;
+            e.z = z;
+        }
+    }
+
+    /// Base ammunition with the general's and upgrades' extra rounds.
+    pub(crate) fn max_ammo(&self, owner: usize, unit_id: &str) -> u8 {
+        let catalog = crate::data::GameCatalog::embedded();
+        let Some(d) = catalog.unit(unit_id) else {
+            return 0;
+        };
+        let base = d["ammo"].as_f64().unwrap_or(0.0);
+        if base <= 0.0 {
+            return 0;
+        }
+        let p = &self.players[owner];
+        let mut n = base;
+        if let Some(m) = catalog.general(&p.general).map(|g| &g["mods"]["ammo"]) {
+            for t in d["tags"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+            {
+                n += m[t].as_f64().unwrap_or(0.0);
+            }
+        }
+        for id in &p.upgrades {
+            let u = &catalog.raw()["upgradesById"][id];
+            let tagged = u["tags"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|t| d["tags"].as_array().is_some_and(|a| a.contains(t)));
+            if tagged {
+                n += u["ammo"].as_f64().unwrap_or(0.0);
+            }
+        }
+        n as u8
+    }
+}
+
+/// What the aircraft step decided.
+pub(crate) enum Flight {
+    /// Handled here; skip the usual order handling.
+    Done,
+    /// Run the usual order handling (firing, moving).
+    Orders,
+}
+
+/// Per-tick jet and fixed-wing behaviour before the order handling.
+/// `teams` maps owners to teams.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fly(
+    e: &mut Entity,
+    snapshot: &BTreeMap<EntityId, Entity>,
+    teams: &[u8],
+    vision: &Vision,
+    fog: bool,
+    tick: u64,
+    hq: Option<(i32, i32)>,
+) -> Flight {
+    if e.kind != EntityKind::Unit || e.spec.class != UnitClass::Aircraft {
+        return Flight::Orders;
+    }
+    if is_jet(e) {
+        return jet(e, snapshot, teams, vision, fog, tick, hq);
+    }
+    if is_fixed_wing(e) && e.spec.damage_kind != DamageKind::Kamikaze {
+        match e.order {
+            Order::Idle => {
+                let (ax, az) = *e.orbit.get_or_insert((e.x, e.z));
+                let (x, z) = orbit_point(e, ax, az, 12_000);
+                move_toward(e, x, z);
+                return Flight::Orders;
+            }
+            Order::Attack { target } => {
+                if let Some(t) = snapshot.get(&target) {
+                    let r = e.spec.range_milli;
+                    if hypot(e.x - t.x, e.z - t.z) <= i64::from(r) {
+                        let (x, z) = orbit_point(e, t.x, t.z, r * 62 / 100);
+                        e.orbit = None;
+                        // Fire from where we are, then keep circling.
+                        let (ox, oz) = (e.x, e.z);
+                        move_toward(e, x, z);
+                        let moved = (e.x, e.z);
+                        e.x = ox;
+                        e.z = oz;
+                        e.pending_move = Some(moved);
+                    }
+                }
+            }
+            _ => e.orbit = None,
+        }
+    }
+    Flight::Orders
+}
+
+#[allow(clippy::too_many_arguments)]
+fn jet(
+    e: &mut Entity,
+    snapshot: &BTreeMap<EntityId, Entity>,
+    teams: &[u8],
+    vision: &Vision,
+    fog: bool,
+    tick: u64,
+    hq: Option<(i32, i32)>,
+) -> Flight {
+    let home = e.home.and_then(|(b, i)| {
+        snapshot
+            .get(&b)
+            .filter(|b| b.construction.is_none())
+            .map(|b| (b, i))
+    });
+    if e.parked {
+        let Some((b, i)) = home else {
+            e.parked = false;
+            e.home = None;
+            return Flight::Done;
+        };
+        (e.x, e.z) = pad(b, i);
+        e.path.clear();
+        if e.ammo < e.max_ammo {
+            e.rearm += 1;
+            if e.rearm >= 42 {
+                e.rearm = 0;
+                e.ammo += 1;
+            }
+        }
+        if e.hp < e.spec.hp && tick % TPS == 0 {
+            e.hp = (e.hp + (e.spec.hp * 4 / 100).max(1)).min(e.spec.hp);
+        }
+        let busy = !matches!(e.order, Order::Idle);
+        if busy && e.ammo > 0 {
+            e.parked = false;
+            e.loiter = 0;
+            return Flight::Orders;
+        }
+        if busy {
+            e.order = Order::Idle;
+        } else if e.ammo >= e.max_ammo.min(2)
+            && e.hp * 10 > e.spec.hp * 6
+            && (tick + u64::from(e.id)) % 30 == 0
+        {
+            // Scramble against anything it can hit near the airfield,
+            // aircraft first.
+            let team = teams[e.owner];
+            let reach = 75_000_i64;
+            let target = snapshot
+                .values()
+                .filter(|t| {
+                    t.hp > 0
+                        && t.inside.is_none()
+                        && teams[t.owner] != team
+                        && (!fog || vision.visible(team, t.x, t.z))
+                        && if airborne(t) {
+                            e.spec.aa
+                        } else {
+                            e.spec.can_target_ground
+                        }
+                })
+                .filter_map(|t| {
+                    let d = hypot(t.x - b.x, t.z - b.z);
+                    if d > reach {
+                        return None;
+                    }
+                    let k = if airborne(t) {
+                        400
+                    } else if t.spec.damage > 0 {
+                        1000
+                    } else {
+                        2500
+                    };
+                    Some((d * k, t.id))
+                })
+                .min();
+            if let Some((_, target)) = target {
+                e.order = Order::Attack { target };
+                e.parked = false;
+                e.loiter = 0;
+                return Flight::Orders;
+            }
+        }
+        return Flight::Done;
+    }
+    let returning = e.ammo == 0 || e.hp * 100 < e.spec.hp * 35 || matches!(e.order, Order::Idle);
+    if returning {
+        e.order = Order::Idle;
+        e.resume = None;
+        let Some((b, i)) = home else {
+            // No pad to go to: circle the headquarters until fuel runs out.
+            let (cx, cz) = hq.unwrap_or((e.x, e.z));
+            let (x, z) = orbit_point(e, cx, cz, 22_000);
+            move_toward(e, x, z);
+            e.loiter += 1;
+            if e.loiter > 40 * TPS as u32 {
+                e.hp = 0;
+            }
+            return Flight::Done;
+        };
+        let (px, pz) = pad(b, i);
+        move_toward(e, px, pz);
+        if hypot(px - e.x, pz - e.z) < 3500 {
+            e.parked = true;
+            e.loiter = 0;
+            e.egress = None;
+        }
+        return Flight::Done;
+    }
+    if let Some((x, z, until)) = e.egress {
+        if tick < until {
+            move_toward(e, x, z);
+            return Flight::Done;
+        }
+        e.egress = None;
+    }
+    match e.order {
+        Order::Move { x, z } | Order::AttackMove { x, z } => {
+            if hypot(x - e.x, z - e.z) < 16_000 || e.loiter > 0 {
+                e.loiter += 1;
+                let (ox, oz) = orbit_point(e, x, z, 14_000);
+                move_toward(e, ox, oz);
+                let limit = if matches!(e.order, Order::AttackMove { .. }) {
+                    18
+                } else {
+                    25
+                };
+                if e.loiter > limit * TPS as u32 {
+                    e.order = Order::Idle;
+                }
+                return Flight::Done;
+            }
+            Flight::Orders
+        }
+        _ => Flight::Orders,
+    }
+}
+
+/// After the order handling: spend ammunition, break away after a firing
+/// pass, carry out a fixed-wing orbit step, and spend kamikaze drones.
+pub(crate) fn after_orders(e: &mut Entity, snapshot: &BTreeMap<EntityId, Entity>, tick: u64) {
+    if let Some((x, z)) = e.pending_move.take() {
+        e.x = x;
+        e.z = z;
+    }
+    if e.fired_at != Some(tick) {
+        return;
+    }
+    if e.spec.damage_kind == DamageKind::Kamikaze {
+        e.hp = 0;
+        return;
+    }
+    if e.max_ammo > 0 && is_jet(e) {
+        e.ammo = e.ammo.saturating_sub(1);
+        if let Order::Attack { target } = e.order {
+            if let Some(t) = snapshot.get(&target) {
+                // Fly through and past the target, then turn back.
+                let (dx, dz) = (f64::from(t.x - e.x), f64::from(t.z - e.z));
+                let l = (dx * dx + dz * dz).sqrt().max(1.0);
+                let ex = t.x + (dx / l * 20_000.0) as i32;
+                let ez = t.z + (dz / l * 20_000.0) as i32;
+                e.egress = Some((ex, ez, tick + TPS * 12 / 5));
+            }
+        }
+    }
+}
