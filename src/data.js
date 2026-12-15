@@ -26,15 +26,15 @@ const W = (type, dmg, range, reload, o = {}) => ({ type, dmg, range, reload, ...
 
 export const F = {
   coalition: {
-    key: 'coalition', powers: ['tomahawk', 'ewjam', 'airlift', 'mop'], name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
+    key: 'coalition', powers: ['tomahawk', 'ewjam', 'harm', 'airlift', 'mop'], name: 'Atlantic Coalition', short: 'Coalition', ui: '#6fa8dc', usesPower: true,
     paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'Networked precision. Scouts mark targets for artillery and aircraft, the airfield comes early, and every vehicle can take a field kit.',
     names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
     builder: 'c_dozer', hauler: 'c_chinook',
-    trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer', 'c_medic', 'c_sniper'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship', 'c_f35'], tech: ['c_altius'] },
+    trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer', 'c_medic', 'c_sniper'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship', 'c_f35'], tech: ['c_altius'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay', 'super', 'intel', 'bunker', 'tower', 'traps'],
     eng: ['mine', 'sandbag', 'wire', 'mgnest'],
-    armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_medic: .6, c_sniper: .8, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8, c_cca: 1, c_altius: 1, c_f35: .9 },
+    armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_medic: .6, c_sniper: .8, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_leonidas: .4, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8, c_cca: 1, c_altius: 1, c_f35: .9 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'depot', 'turret', 'relay', 'aa', 'factory'],
       ['power', 'depot', 'airfield', 'barracks', 'power', 'tech', 'dropzone', 'factory', 'aa', 'turret', 'power', 'depot', 'relay', 'turret', 'aa'],
@@ -57,14 +57,14 @@ export const F = {
     ],
   },
   ashfall: {
-    key: 'ashfall', powers: ['mortars', 'scraprun', 'decoys', 'shahedwave', 'terror'], name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
+    key: 'ashfall', powers: ['mortars', 'scraprun', 'decoys', 'decoysalvo', 'shahedwave', 'terror'], name: 'Ashfall Network', short: 'Ashfall', ui: '#d8b04a', usesPower: false,
     paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Hidden and everywhere. Tunnels link the map, wrecks become upgrades, and cheap tools trade against expensive hardware.',
     names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
     builder: 'a_worker', hauler: 'a_pickup',
-    trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur', 'a_medic', 'a_sniper'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
+    trains: { hq: ['a_worker', 'a_pickup'], barracks: ['a_militia', 'a_rpg', 'a_mortar', 'a_saboteur', 'a_sapper', 'a_medic', 'a_sniper'], factory: ['a_quad', 'a_technical', 'a_flak', 'a_breacher', 'a_t55', 'a_grad', 'a_van', 'a_scud'], tech: ['a_fpv', 'a_shahed'] },
     builds: ['depot', 'barracks', 'factory', 'tech', 'turret', 'aa', 'tunnel', 'market', 'ied', 'decoy', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    armyW: { a_militia: 4, a_rpg: 3, a_mortar: 1.5, a_saboteur: .5, a_medic: .7, a_sniper: .8, a_quad: .5, a_technical: 3, a_flak: 1.5, a_breacher: 1, a_t55: 4, a_grad: 2, a_van: .5, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
+    armyW: { a_militia: 4, a_rpg: 3, a_mortar: 1.5, a_saboteur: .5, a_sapper: .5, a_medic: .7, a_sniper: .8, a_quad: .5, a_technical: 3, a_flak: 1.5, a_breacher: 1, a_t55: 4, a_grad: 2, a_van: .5, a_scud: 1, a_fpv: 3, a_shahed: 1.5 },
     bos: [
       ['depot', 'barracks', 'factory', 'turret', 'tech', 'aa', 'depot', 'market', 'turret', 'factory', 'aa', 'turret', 'barracks'],
       ['depot', 'barracks', 'tech', 'turret', 'factory', 'aa', 'market', 'depot', 'turret', 'factory', 'aa'],
@@ -96,11 +96,11 @@ u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. 
 u('c_ranger', 'coalition', 'Raider', 'Raid infantry', 'Marine Raiders: small teams that hit behind the line. Can capture oil derricks. Infiltration: hidden from enemies more than 12 away, moving or not, until 3 s after they fire. Direct action: +50% damage to haulers, builders, artillery and support units, and captures derricks twice as fast. Frag grenade: every 14 s, lobs a grenade at nearby enemy infantry or into an enemy-held building, flushing the garrison.', { infil: 12, raid: 1.5, nade: 1, paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft. Top attack: +40% damage against heavy armor.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { top: 1.4, aa: true, proj: 'missile' }) });
 u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery. Four infantry can ride inside and fire out. Smoke launchers: when badly damaged it pops smoke, and direct fire at it and anything close by does half damage for 6 s (every 30 s).', { smoke: 1, ride: 4, paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee', gun: 'mg' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
-u('c_avenger', 'coalition', 'Avenger', 'Mobile air defense', 'Humvee with twin Stinger pods. Cannot engage ground targets. Sentinel radar: tracks every aircraft within 36, stealth jets included, and shows them to your whole side.', { radar: 36, hp: 300, speed: 13, cost: 700, time: 10, mk: 'car', mo: { type: 'humvee', gun: 'sam' }, tags: ['veh', 'aa'], w: W('sam', 60, 30, 1.3, { aa: true, ag: false, proj: 'missile' }) });
+u('c_avenger', 'coalition', 'Avenger', 'Mobile air defense', 'Humvee with twin Stinger pods. Cannot engage ground targets. Sentinel radar: tracks every aircraft within 36, stealth jets included, and shows them to your whole side. With Expeditionary C-RAM it also shoots down five rockets or one Scud before a 15 s reload.', { radar: 36, pdUp: { up: 'u_c_cram', range: 20, reload: .5, mag: 5, rearm: 15, scud: 1 }, hp: 300, speed: 13, cost: 700, time: 10, mk: 'car', mo: { type: 'humvee', gun: 'sam' }, tags: ['veh', 'aa'], w: W('sam', 60, 30, 1.3, { aa: true, ag: false, proj: 'missile' }) });
 u('c_bradley', 'coalition', 'Bradley', 'Infantry fighting vehicle', '25mm chain gun shreds infantry and light vehicles. TOW launcher: while halted, fires a wire-guided missile at the nearest enemy vehicle every 15 s, on top of the chain gun.', { tow: { dmg: 70, range: 25, cd: 15 }, hp: 520, speed: 11, cost: 750, time: 11, r: 1.6, mk: 'ifv', mo: { type: 'bradley' }, tags: ['veh', 'ifv'], w: W('autocannon', 22, 20, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
 u('c_abrams', 'coalition', 'Abrams', 'Main battle tank', 'The toughest line tank on the field. Frontal armor: tank shells and missiles that hit it from the front do 20% less damage. Flank it.', { front: 1, hp: 950, speed: 9, cost: 1100, time: 14, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'abrams' }, tags: ['veh', 'tank'], w: W('cannon', 105, 22, 2, { proj: 'shell' }) });
-u('c_paladin', 'coalition', 'Paladin', 'Self-propelled howitzer', '155mm gun. Outranges base defenses, helpless up close. Excalibur: every third shell is GPS-guided and lands on its target even if it is moving.', { excal: 3, link: 1, hp: 380, speed: 7.5, cost: 1200, time: 15, r: 1.8, mk: 'spg', mo: { type: 'paladin' }, tags: ['veh', 'arty'], w: W('arty', 150, 50, 5.5, { splash: 5, minRange: 12, proj: 'arc' }) });
-u('c_himars', 'coalition', 'HIMARS', 'Rocket artillery', 'Six guided rockets in a salvo, then a long reload. Guided salvo: the six rockets spread across every enemy near the target, one each in turn.', { split: 1, link: 1, hp: 300, speed: 11, cost: 1600, time: 18, r: 1.8, req: 'tech', mk: 'truck', mo: { type: 'himars' }, tags: ['veh', 'arty'], w: W('rocket', 95, 58, 9, { splash: 5, minRange: 14, burst: 6, burstGap: .28, proj: 'rocket' }) });
+u('c_paladin', 'coalition', 'Paladin', 'Self-propelled howitzer', '155mm gun. Outranges base defenses, helpless up close. Excalibur: every third shell is GPS-guided and lands on its target even if it is moving. Needs a Joint Ops Center.', { excal: 3, link: 1, req: 'tech', hp: 380, speed: 7.5, cost: 1200, time: 15, r: 1.8, mk: 'spg', mo: { type: 'paladin' }, tags: ['veh', 'arty'], w: W('arty', 150, 50, 5.5, { splash: 5, minRange: 12, proj: 'arc' }) });
+u('c_himars', 'coalition', 'HIMARS', 'Rocket artillery', 'Six guided rockets in a salvo, then a long reload. Guided salvo: the six rockets spread across every enemy near the target, one each in turn.', { split: 1, link: 1, swb: { up: 'u_c_replicator', id: 'c_switch', n: 2 }, hp: 300, speed: 11, cost: 1600, time: 18, r: 1.8, req: 'tech', mk: 'truck', mo: { type: 'himars' }, tags: ['veh', 'arty'], w: W('rocket', 95, 58, 9, { splash: 5, minRange: 14, burst: 6, burstGap: .28, proj: 'rocket' }) });
 u('c_apache', 'coalition', 'Apache', 'Attack helicopter', 'Hellfire missiles and a 30mm chain gun. Hunts tanks.', { link: 1, hp: 420, speed: 15, cost: 1400, time: 16, fly: true, alt: 10, armor: 'air', r: 2.2, mk: 'heli', mo: { type: 'apache' }, tags: ['air', 'heli'], w: W('missile', 80, 22, 1.8, { proj: 'missile' }), w2: W('autocannon', 14, 18, .25, { aa: true, proj: 'tracer' }) });
 u('c_raptor', 'coalition', 'Raptor', 'Stealth fighter', 'Rules the sky and drops guided bombs on ground targets. Pops flares against missiles. Rearms at an airfield.', { req: 'tech', link: 1, hp: 380, speed: 38, cost: 1600, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 4, armor: 'air', r: 2.4, turn: 1.5, sight: 40, mk: 'jet', mo: { type: 'raptor' }, tags: ['air', 'jet'], w: W('sam', 180, 34, .35, { aa: true, ag: false, proj: 'missile' }), w2: W('bomb', 260, 27, .3, { proj: 'missile', splash: 5 }) });
 u('c_reaper', 'coalition', 'Reaper', 'Hunter-killer drone', 'Loiters overhead and fires Hellfires. Sees a long way.', { paint: 1, det: 36, link: 1, hp: 220, speed: 16, cost: 1100, time: 14, fly: true, fw: true, alt: 14, armor: 'air', r: 1.8, turn: 1.6, sight: 44, req: 'tech', mk: 'drone', mo: { type: 'reaper' }, tags: ['air', 'drone'], w: W('missile', 90, 24, 3.2, { proj: 'missile' }) });
@@ -109,11 +109,13 @@ u('c_medic', 'coalition', 'Combat Medic', 'Support infantry', 'Unarmed. Heals in
 u('c_sniper', 'coalition', 'Sniper Team', 'Marksman', 'Long-range rifle that drops infantry in one or two shots. Slow to reload and fragile. Hidden while standing still until it fires. First shot from hiding does double damage. Hits pin infantry (they cannot fire for a moment) and mark the target for datalinked fire.', { hp: 90, speed: 5, cost: 450, time: 9, armor: 'inf', r: .6, turn: 12, sight: 36, ghillie: 1, mk: 'inf', mo: { kit: 'ranger', sniper: 1 }, tags: ['inf'], w: W('bullet', 110, 32, 3.6, { proj: 'tracer' }) });
 u('c_guardian', 'coalition', 'Guardian', 'Laser air defense', 'Stryker with a 50 kW laser. Burns down drones and shoots rockets out of the air. Thermal lock: each hit on the same target heats it up, +15% damage per hit up to +60%.', { ramp: 4, hp: 480, speed: 12, cost: 900, time: 12, r: 1.7, pd: { range: 22, reload: 1.1 }, mk: 'ifv', mo: { type: 'guardian' }, tags: ['veh', 'aa'], w: W('laser', 26, 24, .35, { aa: true, proj: 'beam' }) });
 u('c_jammer', 'coalition', 'TLS Jammer', 'Electronic warfare', 'Stryker that jams everything nearby: slower enemy reloads, blinded sensors, drones fall out of the sky. Missile spoofing: guided missiles fired at your vehicles and infantry within 22 lose lock 30% of the time.', { ecm: 22, hp: 440, speed: 12, cost: 1000, time: 14, r: 1.7, req: 'tech', jam: 22, det: 24, sup: 1, mk: 'ifv', mo: { type: 'tls' }, tags: ['veh'] });
+u('c_leonidas', 'coalition', 'Leonidas', 'Counter-drone escort', 'Stryker with a high-power microwave array. Microwave pulse: every 4 seconds it sweeps a cone that burns out every FPV, Shahed and micro-drone in it. It does nothing to anything else, and each pulse shows the vehicle to the enemy for 9 seconds. Needs a Joint Ops Center.', { hpm: { range: 24, cone: 1.1, every: 4, reveal: 9 }, hp: 440, speed: 12, cost: 1100, time: 15, r: 1.7, req: 'tech', sup: 1, sight: 32, mk: 'ifv', mo: { type: 'leonidas' }, tags: ['veh'] });
+u('c_switch', 'coalition', 'Switchblade', 'Loitering munition', 'Launched with a HIMARS salvo once Replicator is fielded.', { hp: 30, speed: 24, cost: 80, time: 1, fly: true, fw: true, alt: 9, armor: 'air', r: .6, turn: 2.2, auto: 1, life: 45, mk: 'drone', mo: { type: 'altius' }, tags: ['air', 'drone'], w: W('kamikaze', 190, 2.4, 1, { splash: 3 }) });
 u('c_valor', 'coalition', 'Valor', 'Tiltrotor transport', 'Carries six infantry or a Humvee and two teams over any terrain.', { hp: 380, speed: 22, cost: 1000, time: 13, fly: true, alt: 10, armor: 'air', r: 2.5, carry: 6, paint: 1, mk: 'heli', mo: { type: 'valor' }, tags: ['air', 'heli'] });
 u('c_gunship', 'coalition', 'Ghostrider', 'Heavy gunship', 'Orbits a target with a 105 mm gun and a 30 mm cannon. Slow, and easy meat for air defense.', { hp: 950, speed: 12, cost: 2200, time: 24, fly: true, fw: true, alt: 15, armor: 'air', r: 3.4, turn: 1.1, sight: 40, req: 'tech', link: 1, mk: 'plane', mo: { type: 'ac130' }, tags: ['air'], w: W('arty', 120, 26, 2.4, { splash: 4, proj: 'shell' }), w2: W('autocannon', 20, 24, .22, { proj: 'tracer', heavy: 1 }) });
 u('c_cargo', 'coalition', 'Globemaster', 'Supply flight', 'Drops a pallet of cash on a Supply Drop Zone. Shoot it down and the money is lost.', { hp: 700, speed: 20, cost: 1200, time: 1, fly: true, fw: true, alt: 15, armor: 'air', r: 3.6, turn: 1, sight: 20, auto: 1, mk: 'plane', mo: { type: 'c17' }, tags: ['air'] });
-u('c_cca', 'coalition', 'Fury', 'Autonomous wingman', 'Uncrewed stealth jet that flies its own sorties. Covers your base until you paint a zone: Escort guards your army, Raid hunts haulers, power and artillery.', { hp: 360, speed: 36, cost: 1200, time: 15, fly: true, fw: true, jet: true, alt: 15, ammo: 4, armor: 'air', r: 2, turn: 1.6, sight: 36, req: 'tech', stealth: 1, auton: ['escort', 'raid'], bw: 1, mk: 'jet', mo: { type: 'fury' }, tags: ['air', 'jet', 'drone'], w: W('sam', 150, 32, .35, { aa: true, ag: false, proj: 'missile' }), w2: W('bomb', 220, 26, .3, { proj: 'missile', splash: 4.5 }) });
-u('c_altius', 'coalition', 'Altius', 'Autonomous hunter', 'Tube-launched drone that orbits a zone on its own, marks high-value targets for datalink and dives on supply haulers.', { hp: 170, speed: 15, cost: 900, time: 12, fly: true, fw: true, alt: 12, armor: 'air', r: 1.2, turn: 1.8, sight: 42, paint: 1, det: 30, req: 'tech', auton: ['hunt', 'escort'], bw: 1, mk: 'drone', mo: { type: 'altius' }, tags: ['air', 'drone'], w: W('missile', 70, 20, 4.2, { proj: 'missile' }) });
+u('c_cca', 'coalition', 'Fury', 'Autonomous wingman', 'Uncrewed stealth jet that flies its own sorties. Covers your base until you paint a zone: Escort guards your army, Raid hunts haulers, power and artillery.', { hp: 360, speed: 36, cost: 1200, time: 15, fly: true, fw: true, jet: true, alt: 15, ammo: 4, armor: 'air', r: 2, turn: 1.6, sight: 36, req: 'tech', stealth: 1, auton: ['escort', 'raid', 'strike'], bw: 1, mk: 'jet', mo: { type: 'fury' }, tags: ['air', 'jet', 'drone'], w: W('sam', 150, 32, .35, { aa: true, ag: false, proj: 'missile' }), w2: W('bomb', 220, 26, .3, { proj: 'missile', splash: 4.5 }) });
+u('c_altius', 'coalition', 'Altius', 'Autonomous hunter', 'Tube-launched drone that orbits a zone on its own, marks high-value targets for datalink and dives on supply haulers.', { hp: 170, speed: 15, cost: 900, time: 12, fly: true, fw: true, alt: 12, armor: 'air', r: 1.2, turn: 1.8, sight: 42, paint: 1, det: 30, req: 'tech', auton: ['hunt', 'escort', 'strike'], bw: 1, mk: 'drone', mo: { type: 'altius' }, tags: ['air', 'drone'], w: W('missile', 70, 20, 4.2, { proj: 'missile' }) });
 u('c_f35', 'coalition', 'Lightning', 'Autonomous strike fighter', 'F-35A that hunts air defenses and gun positions by itself: it picks the site with the least cover, fires, flies home to rearm and goes out again, and scouts enemy bases when it knows of no target. Two AARGM-ER missiles a sortie from internal bays, never more. Stealth: cannot be seen or shot at until it fires, then shows for 4 s, unless a detector or radar is tracking it. Needs a Comms Relay.', { req: 'relay', hp: 420, speed: 36, cost: 2800, time: 28, fly: true, fw: true, jet: true, alt: 16, ammo: 2, bay: 1, armor: 'air', r: 2.4, turn: 1.5, sight: 44, stealth: 1, show: 4, sead: 1, auton: ['dead', 'sead'], bw: 2, mk: 'jet', mo: { type: 'f35' }, tags: ['air', 'jet'], w: W('bomb', 1000, 30, .5, { proj: 'missile', splash: 5 }) });
 
 /* ---- Iron Meridian ---- */
@@ -138,7 +140,7 @@ u('m_tos', 'meridian', 'TOS-1A', 'Thermobaric launcher', 'Short-range fuel-air r
 u('m_wingloong', 'meridian', 'Wing Loong', 'Strike drone', 'Cheap armed drone built in numbers. Overwhelms air defense in packs.', { hp: 150, speed: 15, cost: 700, time: 9, fly: true, fw: true, alt: 13, armor: 'air', r: 1.7, turn: 1.6, sight: 36, mk: 'drone', mo: { type: 'wingloong' }, tags: ['air', 'drone'], w: W('missile', 62, 22, 3.6, { proj: 'missile' }) });
 u('m_j20', 'meridian', 'J-20', 'Stealth interceptor', 'Hunts aircraft. Invisible until it fires. Cannot attack ground targets.', { hp: 400, speed: 40, cost: 1700, time: 19, fly: true, fw: true, jet: true, alt: 16, ammo: 6, armor: 'air', r: 2.6, turn: 1.5, sight: 42, req: 'tech', stealth: 1, mk: 'jet', mo: { type: 'j20' }, tags: ['air', 'jet'], w: W('sam', 190, 36, .35, { aa: true, ag: false, proj: 'missile' }) });
 u('m_wolf', 'meridian', 'Robot Wolf', 'Autonomous ground robot', 'Armed quadruped that runs in packs. Paint a zone and the pack raids haulers or guards your column by itself.', { hp: 170, speed: 14, cost: 450, time: 6, r: .9, turn: 9, sight: 30, req: 'wolfbay', auton: ['raid', 'escort'], bw: 1, mk: 'car', mo: { type: 'wolf' }, tags: ['veh', 'bot'], w: W('bullet', 11, 16, .22, { aa: true, proj: 'tracer' }) });
-u('m_hive', 'meridian', 'Jiu Tian', 'Drone carrier', 'Flying mothership. Orbits a zone and keeps launching micro-drones at whatever it can see. Needs a Robotics Bay.', { hp: 900, speed: 11, cost: 3000, time: 30, fly: true, fw: true, alt: 17, armor: 'air', r: 3.6, turn: 1, sight: 44, req: 'wolfbay', auton: ['swarm'], bw: 3, hive: { id: 'm_micro', every: 3.5, max: 8 }, mk: 'plane', mo: { type: 'jiutian' }, tags: ['air'] });
+u('m_hive', 'meridian', 'Jiu Tian', 'Drone carrier', 'Flying mothership. Orbits a zone and keeps launching micro-drones at whatever it can see. Needs a Robotics Bay.', { hp: 900, speed: 11, cost: 3000, time: 30, fly: true, fw: true, alt: 17, armor: 'air', r: 3.6, turn: 1, sight: 44, req: 'wolfbay', auton: ['swarm', 'strike'], bw: 3, hive: { id: 'm_micro', every: 3.5, max: 8 }, mk: 'plane', mo: { type: 'jiutian' }, tags: ['air'] });
 u('m_micro', 'meridian', 'Micro Drone', 'Swarm munition', 'Launched by the Jiu Tian. Small warhead, but there is always another one.', { hp: 25, speed: 20, cost: 60, time: 1, fly: true, alt: 6, armor: 'air', r: .6, auto: 1, mk: 'drone', mo: { type: 'quad' }, tags: ['air', 'drone'], w: W('kamikaze', 100, 2.2, 1, { splash: 2.5, aa: true }) });
 
 /* ---- Ashfall Network ---- */
@@ -155,6 +157,7 @@ u('a_fpv', 'ashfall', 'FPV Drone', 'Kamikaze drone', 'Flies into one target and 
 u('a_shahed', 'ashfall', 'Shahed', 'Loitering munition', 'Long-range flying bomb. Devastating against buildings.', { hp: 70, speed: 17, cost: 500, time: 9, fly: true, fw: true, alt: 11, armor: 'air', r: 1.2, turn: 1.8, mk: 'drone', mo: { type: 'shahed' }, tags: ['air', 'drone'], w: W('kamikaze', 420, 2.6, 1, { splash: 6, bldBonus: 1.8 }) });
 u('a_mortar', 'ashfall', 'Mortar Team', 'Light artillery', 'Lobs shells over walls. The cheapest answer to a static defense. Flare rounds: every shell lights up its landing spot for 8 s.', { hp: 80, speed: 5, cost: 180, time: 5, armor: 'inf', r: .8, turn: 12, mk: 'inf', mo: { kit: 'militia', mortar: 1 }, tags: ['inf', 'arty'], w: W('arty', 52, 34, 4.2, { flare: 10, splash: 3.5, minRange: 8, proj: 'arc' }) });
 u('a_saboteur', 'ashfall', 'Saboteur', 'Infiltrator', 'Unseen until detected. Plants a charge that wrecks a building and knocks it offline. Dead man’s switch: if killed, its charge goes off where it falls.', { dms: { type: 'arty', dmg: 160, splash: 4.5 }, hp: 90, speed: 6.5, cost: 450, time: 9, armor: 'inf', r: .6, turn: 12, req: 'market', stealth: 1, mk: 'inf', mo: { kit: 'saboteur' }, tags: ['inf'], w: W('charge', 900, 5.5, 22, { stun: 20, proj: 'plant' }) });
+u('a_sapper', 'ashfall', 'Sapper', 'Tunnel charge', 'Unseen until detected. Digs a charge in under a building from 30 away: six seconds after it starts, the charge goes off beneath the foundations where no point defense can reach it. Half again as much damage to power plants. Kill the sapper before the dig is done and nothing happens. Needs a Black Market.', { hp: 90, speed: 6, cost: 600, time: 11, armor: 'inf', r: .6, turn: 12, req: 'market', stealth: 1, mk: 'inf', mo: { kit: 'saboteur', sapper: 1 }, tags: ['inf'], w: W('charge', 1300, 30, 26, { stun: 6, proj: 'tunnel', dig: 6 }) });
 u('a_medic', 'ashfall', 'Medic', 'Support infantry', 'Unarmed. Heals fighters around them, twice as fast when they are badly hurt, and treats the ones sharing their building or truck. Field revive: once every 30 s, a fighter who falls nearby is only down, and the medic gets them back up.', { hp: 80, speed: 6.2, cost: 150, time: 4, armor: 'inf', r: .6, turn: 12, heal: { r: 7, rate: .035, tag: 'inf', triage: 1 }, revive: 12, mk: 'inf', mo: { kit: 'militia', medic: 1 }, tags: ['inf'] });
 u('a_sniper', 'ashfall', 'Sharpshooter', 'Marksman', 'Old long rifle with a good scope. Picks off infantry from range, then melts back into cover. Hidden while standing still until it fires. First shot from hiding does double damage. Hits pin infantry (they cannot fire for a moment) and mark the target for datalinked fire.', { hp: 70, speed: 5.8, cost: 320, time: 7, armor: 'inf', r: .6, turn: 12, sight: 34, ghillie: 1, mk: 'inf', mo: { kit: 'militia', sniper: 1 }, tags: ['inf'], w: W('bullet', 95, 30, 3.4, { proj: 'tracer' }) });
 u('a_quad', 'ashfall', 'Quad Bike', 'Scout', 'Very fast, very cheap. Picks up scrap and sees a long way. Full throttle: at speed, direct fire does 40% less damage to it.', { evade: 1, hp: 110, speed: 21, cost: 200, time: 4, r: 1, sight: 36, det: 24, salv: 1, mk: 'car', mo: { type: 'quad' }, tags: ['veh'], w: W('bullet', 8, 15, .3, { proj: 'tracer' }) });
@@ -175,7 +178,7 @@ const BR = {
   aa: { size: 2, hp: 2500, cost: 800, time: 10, power: -2, sight: 38, req: ['barracks', 'factory', 'airfield'], w: W('sam', 85, 36, 1.5, { aa: true, ag: false, proj: 'missile' }) },
   dropzone: { size: 4, hp: 2500, cost: 1500, time: 18, power: -1, req: 'tech' },
   relay: { size: 3, hp: 2200, cost: 1600, time: 20, power: -3, req: 'tech', sight: 44, det: 30 },
-  fb_cram: { size: 2, hp: 3400, cost: 500, time: 9, power: -2, sight: 36, det: 12, up: 1, pd: { range: 26, reload: .55 }, w: W('autocannon', 18, 28, .12, { aa: true, ag: false, proj: 'tracer', heavy: 1 }) },
+  fb_cram: { size: 2, hp: 3400, cost: 500, time: 9, power: -2, sight: 36, det: 12, up: 1, pd: { range: 26, reload: .55, mag: 8, rearm: 8 }, w: W('autocannon', 18, 28, .12, { aa: true, ag: false, proj: 'tracer', heavy: 1 }) },
   fb_tow: { size: 2, hp: 3400, cost: 500, time: 9, power: -1, sight: 38, det: 12, up: 1, w: W('missile', 150, 36, 2.4, { proj: 'missile' }) },
   fb_radar: { size: 2, hp: 3000, cost: 400, time: 9, power: -2, sight: 46, det: 34, up: 1, cbr: 95 },
   heavy: { size: 6, hp: 5500, cost: 1800, time: 26, power: -4, req: 'factory', excl: 'cyber' },
@@ -204,9 +207,9 @@ const BINFO = {
   factory: ['Vehicles', 'Builds ground vehicles.'], airfield: ['Aircraft', 'Builds aircraft. Each airfield rearms four jets.'],
   tech: ['Technology', 'Unlocks advanced units.'], turret: ['Ground defense', 'Engages ground targets automatically.'], aa: ['Air defense', 'Engages aircraft automatically.'],
   dropzone: ['Late economy', 'A cargo flight delivers $1,200 every 90 seconds. The aircraft can be shot down on the way in.'],
-  relay: ['Network', 'Every enemy your team can see counts as marked for datalink. General powers recharge 20% faster.'],
-  fb_cram: ['Point defense', 'Shoots down rockets, artillery, mortar rounds and drones. Cannot stop guided missiles or hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
-  fb_radar: ['Counter-battery radar', 'Reveals enemy artillery the moment it fires and detects hidden units.'],
+  relay: ['Network', 'Every enemy your team can see counts as marked for datalink. Enemy artillery that fires from the fog anywhere on the map is shown and marked for 15 seconds. General powers recharge 20% faster.'],
+  fb_cram: ['Point defense', 'Shoots down rockets, artillery, mortar rounds and drones. Eight intercepts, then 8 seconds to reload: a salvo bigger than its magazine gets through. Cannot stop guided missiles or hit ground targets.'], fb_tow: ['Anti-armor', 'Long-range guided missiles against vehicles.'],
+  fb_radar: ['Counter-battery radar', 'Shows and marks enemy artillery for 15 seconds the moment it fires. Idle Paladins and HIMARS in range fire back on their own. Detects hidden units.'],
   heavy: ['Macro commitment', 'Vehicles and aircraft cost 15% less and the Tank Works builds 20% faster. Cannot be combined with a Cyber Operations Hub.'],
   cyber: ['Economy and tech', 'Steady income. Unlocks Cyber Specialists, their Deep Cover upgrade and EMP shells for artillery. Cannot be combined with a Heavy Industry Complex.'],
   pillbox: ['Garrison', 'Holds four infantry teams. They fire from inside with extra range and cannot be hit until the pillbox falls.'],
@@ -236,7 +239,8 @@ for (const fk in F) for (const r in BR) {
   };
 }
 B.ashfall_turret.w = W('autocannon', 22, 26, .22, { aa: true, proj: 'tracer', heavy: 1 });
-B.coalition_airfield.req = 'power'; B.coalition_tech.bw = 2; B.coalition_relay.bw = 4; B.meridian_cyber.bw = 3; B.meridian_tech.bw = 1;
+B.coalition_airfield.req = 'power';
+Object.assign(B.meridian_barracks, { cost: 450, time: 10, hp: 4200 }); Object.assign(B.meridian_factory, { cost: 1500, time: 20, hp: 6000 }); Object.assign(B.meridian_airfield, { cost: 2000, time: 30 }); Object.assign(B.meridian_depot, { cost: 1300, time: 20, hp: 4600 }); Object.assign(B.meridian_tech, { time: 30 }); B.coalition_tech.bw = 2; B.coalition_relay.bw = 4; B.meridian_cyber.bw = 3; B.meridian_tech.bw = 1;
 B.coalition_tech.desc = 'Unlocks advanced units and doctrines. Supplies 2 bandwidth for autonomous units.'; B.coalition_relay.desc += ' Supplies 4 bandwidth.'; B.meridian_cyber.desc += ' Supplies 3 bandwidth.'; B.coalition_tech.cost = 1600; B.ashfall_tech.req = 'barracks';
 Object.assign(B.coalition_turret, { cost: 450, time: 8, power: 0, desc: 'Sandbagged gun pit. Upgrade it into a C-RAM, TOW or radar firebase.', ups: ['fb_cram', 'fb_tow', 'fb_radar'], w: W('bullet', 20, 24, .16, { aa: true, proj: 'tracer' }) });
 B.ashfall_turret.camo = B.ashfall_aa.camo = 1; U.a_scud.camo = U.a_mortar.camo = 1;
@@ -254,8 +258,8 @@ B.meridian_power2 = { ...B.meridian_power, id: 'meridian_power2', mdl: 'power2',
 export const bldFor = (pl, r) => { const d = B[pl.f + '_' + r], u = r === 'power' && B[pl.f + '_power2']; return u && pl.up && pl.up[u.needUp] ? u : d; };
 B.ashfall_super.req = B.ashfall_intel.req = 'market';
 /* reconnaissance satellites: a launch countdown once built, then a short look at every enemy headquarters on each pass */
-B.coalition_intel.sat = B.meridian_intel.sat = { launch: 90, every: 60, dur: 3, r: 38 };
-B.coalition_intel.desc = 'Launches a reconnaissance constellation. The rocket goes up 90 seconds after the complex is finished; from then on every enemy headquarters is revealed for 3 seconds once a minute. Lost if the complex is destroyed.';
+B.meridian_intel.sat = { launch: 90, every: 60, dur: 3, r: 38 }; B.coalition_intel.sat = { ...B.meridian_intel.sat, mark: 30, wideUp: 'u_c_persist', wide: 70 };
+B.coalition_intel.desc = 'Launches a reconnaissance constellation. The rocket goes up 90 seconds after the complex is finished; from then on every enemy headquarters is revealed for 3 seconds once a minute, and every building the pass shows is marked for 30 seconds: datalinked fire hits it harder and guided rockets and Tomahawks aimed at it cannot be shot down. Lost if the complex is destroyed.';
 B.meridian_intel.desc = 'Launches Yaogan reconnaissance satellites. The rocket goes up 90 seconds after the center is finished; from then on every enemy headquarters is revealed for 3 seconds once a minute. Lost if the center is destroyed.';
 B.ashfall_intel.cls = 'Subversion'; B.ashfall_intel.desc = 'Threats, rumours and men on the inside. Unlocks Panic Broadcast: pick an enemy building, its crew abandons it within 8 seconds and it changes sides.';
 B.coalition_super.desc = 'Calls a B-21 Raider strike: three bunker-busters that wreck anything under them. Fires burn in the craters for 20 seconds. Charges for five minutes after it is built, and every commander is warned when it goes up.';
@@ -275,7 +279,7 @@ civ('warehouse', 'Warehouse', 6, 1600); civ('tower', 'Tower', 2, 700, 1); civ('s
 Object.assign(civ('fort', 'Strongpoint', 4, 3600, 1), { mdl: 'fort', cls: 'Strongpoint · garrison', desc: 'A sandbagged blockhouse that takes three times the punishment of a house. Holds 4 infantry teams, who fire out with extra sight and range and cannot be hit until it falls.' });
 
 export const POW = {
-  recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds.', cd: 80, init: 20, r: 44 },
+  recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds. Enemy buildings in it are marked for 30 seconds: datalinked fire hits them harder.', cd: 80, init: 20, r: 44 },
   strike: { name: 'Raptor Strike', desc: 'A pair of Raptors drops guided bombs on the target.', cd: 170, init: 210, r: 11, dmg: true },
   carpet: { name: 'Carpet Bombing', desc: 'A B-52 lays a long line of bombs through the target.', cd: 260, init: 360, r: 16, dmg: true },
   airdrop: { name: 'Armor Airdrop', desc: 'A C-17 parachutes two Abrams and a Bradley onto the target.', cd: 260, init: 300, r: 9 },
@@ -290,8 +294,8 @@ export const POW = {
   swarm: { name: 'Drone Swarm', desc: 'Eight FPV drones launch from your headquarters toward the target.', cd: 220, init: 300, r: 8 },
   scudstrike: { name: 'Missile Salvo', desc: 'Three ballistic missiles fall on the target.', cd: 260, init: 360, r: 14, dmg: true },
   convoy: { name: 'Raider Convoy', desc: 'Five technicals and a flak truck arrive at your headquarters and attack-move to the target.', cd: 220, init: 280, r: 8 },
-  tomahawk: { name: 'Tomahawk Salvo', desc: 'Four cruise missiles from a ship offshore hit the target area.', cd: 200, r: 12, dmg: true },
-  ewjam: { name: 'Growler Jamming', desc: 'An electronic attack jet blinds enemy units in the area for 30 seconds: shorter sight, slower fire, drones fall out of the sky and autonomous units lose their link.', cd: 160, r: 22 },
+  tomahawk: { name: 'Tomahawk Salvo', desc: 'Four cruise missiles from a ship offshore hit the target area. Aimed at a marked building they fly a GPS route that point defense cannot stop.', cd: 200, r: 12, dmg: true },
+  ewjam: { name: 'Growler Jamming', desc: 'An electronic attack jet blinds enemy units in the area for 30 seconds: shorter sight, slower fire, autonomous units lose their link, and FPVs and Shaheds crash at once. Air defenses, gun positions, C-RAM and radars in the area go silent for 15 seconds, and Drone Workshops build at half speed for 30.', cd: 160, r: 22 },
   airlift: { name: 'Supply Airlift', desc: 'A cargo flight delivers $1,500 to your headquarters.', cd: 240, r: 6 },
   dongfeng: { name: 'Dongfeng Strike', desc: 'Two heavy ballistic missiles fall on the target.', cd: 240, r: 12, dmg: true },
   levy: { name: 'Conscription Drive', desc: 'Eight conscripts and two HJ-12 teams muster at your headquarters and attack-move to the target.', cd: 180, r: 8 },
@@ -303,13 +307,18 @@ export const POW = {
   hgv: { name: 'Hypersonic Salvo', desc: 'Eight DF-17 glide vehicles saturate a wide area. Too fast for point defense. The impact area burns for 16 seconds.', cd: 300, r: 22, dmg: true, sw: 1 },
   shahedwave: { name: 'Shahed Wave', desc: 'Twenty-four Shahed drones launch from the Swarm Foundry and dive on targets in the area. Air defense can thin the wave on the way in. Every hit starts a fire.', cd: 270, r: 18, dmg: true, sw: 1 },
 };
+POW.harm = { name: 'HARM Strike', desc: 'Six anti-radiation missiles home on what is emitting in the area: powered air defenses and C-RAM first, then radars and Jammer Vans. Does nothing if there is nothing to home on.', cd: 150, r: 26, dmg: true };
+POW.decoysalvo = { name: 'Decoy Salvo', desc: 'Sixteen dummy rockets fall on the target over six seconds. They do almost no damage; they are there to empty C-RAM magazines before the real salvo.', cd: 90, r: 14 };
+/* Past minute 15 a power can be marked up twice for cash and rank. Marks recharge it 15% faster, widen jamming and blackouts by 20%, and make each hit take 5% of the maximum health of base defenses and power plants. */
+export const MARK_COST = { after: 900, 1: 2500, 2: 4000 };
+for (const k of ['strike', 'carpet', 'dronestrike', 'barrage', 'firestorm', 'scudstrike', 'tomahawk', 'dongfeng', 'mortars', 'ewjam', 'harm', 'blackout', 'heist']) POW[k].mark = 1;
 POW.terror = { name: 'Panic Broadcast', desc: 'Pick an enemy building. It shuts down in a panic, and 8 seconds later its crew is gone and it is yours. Headquarters, airfields, superweapons and tunnels cannot be turned. The owner can still sell it in time.', cd: 200, r: 6, gate: 'intel', bld: 'intel', pick: 1 };
 for (const k in POW) { POW[k].id = k; if (POW[k].sw) POW[k].bld = POW[k].gate = 'super'; }
 POW.repair.init = 90; POW.ambush.init = 90;
 /* Every power is researched at a building before it can be used: [building role, cost, seconds]. */
 const RES = {
   recon: ['hq', 300, 15], strike: ['airfield', 1500, 30], carpet: ['tech', 2500, 45], airdrop: ['dropzone', 2000, 40], dronestrike: ['airfield', 1200, 30],
-  tomahawk: ['tech', 2000, 40], ewjam: ['relay', 1200, 30], airlift: ['dropzone', 1000, 30],
+  tomahawk: ['tech', 2000, 40], ewjam: ['relay', 1200, 30], harm: ['relay', 1400, 30], decoysalvo: ['market', 700, 20], airlift: ['dropzone', 1000, 30],
   repair: ['depot', 600, 20], barrage: ['tech', 1600, 35], firestorm: ['tech', 2500, 45], reserve: ['depot', 2000, 40], gunships: ['airfield', 2000, 40],
   dongfeng: ['tech', 2200, 45], levy: ['barracks', 900, 25], heist: ['cyber', 1500, 35],
   ambush: ['tunnel', 800, 25], blackout: ['tech', 1500, 35], swarm: ['tech', 1800, 35], scudstrike: ['market', 2500, 45], convoy: ['factory', 1500, 30],
@@ -341,6 +350,10 @@ export const UPG = {
     up('u_c_era', 'factory', 'Reactive Armor', 1500, 40, 'Ground vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_c_racks', 'airfield', 'Extended Racks', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_c_ecm', 'airfield', 'Towed Decoys', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
+    up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20: five intercepts or one Scud, then a 15 s reload.', [], {}),
+    up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], {}),
+    up('u_c_persist', 'intel', 'Persistent Surveillance', 1500, 40, 'Satellite passes cover almost twice the ground around each enemy headquarters and last 6 seconds instead of 3.', [], {}),
+    up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
     up('u_c_reactor', 'tech', 'Microreactors', 1200, 40, 'The Turbine Plant in your build menu becomes a Microreactor Plant: 8 power instead of 6 for $700 instead of $600. Plants already built are not changed.', [], {}),
   ],
   meridian: [
@@ -351,6 +364,7 @@ export const UPG = {
     up('u_m_racks', 'airfield', 'Heavy Pylons', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_m_tubs', 'airfield', 'Titanium Tubs', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_m_spy', 'cyber', 'Deep Cover', 3000, 50, 'Cyber Specialists become spies. The enemy cannot see them until they start hacking a building or turn a unit, which shows them for 5 s, or until a detector finds them. Spies leave vehicles alone unless ordered.', ['cyber'], { spy: 1 }),
+    up('u_m_extract', 'depot', 'Deep Drilling', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
     up('u_m_reactor', 'tech', 'Pebble-Bed Reactors', 1500, 45, 'The Power Block in your build menu becomes a Pebble-Bed Reactor: 12 power instead of 9 for $1,100 instead of $950. Plants already built are not changed.', [], {}),
   ],
   ashfall: [
@@ -359,6 +373,7 @@ export const UPG = {
     up('u_a_slat', 'factory', 'Slat Armor', 1100, 35, 'Vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_a_nitro', 'factory', 'Nitrous Kits', 900, 30, 'Vehicles move 15% faster.', ['veh'], { speed: 1.15 }),
     up('u_a_thermite', 'tech', 'Thermite Payloads', 1300, 35, 'Drones deal 30% more damage.', ['drone'], { dmg: 1.3 }),
+    up('u_a_extract', 'depot', 'Pipeline Taps', 1500, 35, 'Derricks and refineries you hold pay 40% more.', [], {}),
     up('u_a_fiber', 'tech', 'Fiber-Optic Links', 1200, 35, 'Drones gain 60% health and fly 15% faster.', ['drone'], { hp: 1.6, speed: 1.15 }),
   ],
 };
@@ -372,10 +387,15 @@ export const DOCS = {
   raid: { name: 'Raid', r: 26, desc: 'Works the zone for haulers, builders, power and artillery. Keeps clear of defenses it has seen.' },
   hunt: { name: 'Hunt', r: 30, desc: 'Orbits the zone, ignores infantry, marks the most valuable target for datalink and dives on supply haulers.' },
   swarm: { name: 'Swarm', r: 30, desc: 'Orbits the zone and launches micro-drones at everything in sight.' },
+  strike: { name: 'Strike', r: 32, desc: 'Goes for what keeps a base running inside the zone: power plants, air defenses and C-RAM, radars, Drone Workshops and marked artillery. Accepts defended targets.' },
   dead: { name: 'Free hunt', r: 0, all: 1, zone: 'sead', desc: 'Hunts air defenses, then gun positions and garrisons, anywhere on the map. Takes the least covered site first and scouts enemy bases when it knows of none.' },
   sead: { name: 'Suppress', r: 40, desc: 'Works the zone for air defenses first, then gun positions and garrisons, and searches it when it knows of none.' },
 };
-export const RANK_XP = [1200, 4000];
+export const RANK_XP = [1500, 5500];
+/* Logistics strain: army value (plus `head` per unit) past the free threshold is charged a share per minute, in three bands a `step` apart. */
+export const STRAIN = { free: 16000, depot: 3000, logi: 5000, head: 150, step: 10000, r: [.04, .07, .1] };
+/* Strategic points: what each held site is worth, when the meter starts, and seconds of a one-point lead per point on the map needed to win. */
+export const VP = { derrick: 1, refinery: 3, fort: 2, start: 720, per: 400 };
 export const hasReq = (pl, req) => !req || (Array.isArray(req) ? req.some(r => pl.has[r]) : !!pl.has[req]);
 export const reqText = (f, req) => 'Requires ' + [].concat(req).map(r => F[f].names[r]).join(' or ');
 

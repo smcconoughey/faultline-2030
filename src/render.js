@@ -437,6 +437,8 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     flare(e) { if (vis(e.x, e.z)) { const y = gy(e.x, e.z) + e.h - .6; for (let i = 0; i < 4; i++) fx.spark(e.x + (Math.random() - .5) * 4, y - Math.random() * 1.5, e.z + (Math.random() - .5) * 4, 3); } },
     intercept(x, y, z) { if (vis(x, z)) { fx.boom(x, y, z, 1.3, 'air'); sfx('boom', x, z); } },
     stun(t) { if (vis(t.x, t.z)) fx.ring(t.x, t.kind === 'bld' ? t.gh : gy(t.x, t.z), t.z, t.r * 1.4, 0x66d9ff, .7); },
+    hpm(e, a, H) { if (!vis(e.x, e.z)) return; const y = gy(e.x, e.z) + 3; for (let i = -3; i <= 3; i++) { const b = a + i * H.cone / 6; fx.tracer(e.x, y, e.z, e.x + Math.sin(b) * H.range, y + 5, e.z + Math.cos(b) * H.range, true); } fx.ring(e.x, gy(e.x, e.z), e.z, 4, 0xffb050, .5); sfx('auto', e.x, e.z); },
+    dig(e, T) { if (vis(T.x, T.z) || T.team === myTeam) fx.ring(T.x, T.gh, T.z, T.r * 1.5, 0xffa030, 1.6); if (vis(e.x, e.z)) fx.boom(e.x, gy(e.x, e.z), e.z, 1.6, 'dust'); },
     paradrop(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, b.r * 1.5, 0xffe066, .9); },
     salvage(w) { if (vis(w.x, w.z)) fx.ring(w.x, gy(w.x, w.z), w.z, 2.4, 0xffe066, .7); },
     power(id, pl, x, z, hq) {
