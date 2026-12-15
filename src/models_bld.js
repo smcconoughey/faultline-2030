@@ -994,6 +994,97 @@ function decoy(b) {
   b.meta.h = 1.7;
 }
 
+/* ---------- neutral objectives ---------- */
+function refinery(b) {
+  /* columns, tank farm, sphere tanks, pipe rack, flare stack and a control block on a gravel pad */
+  const ST = 0xb9bdc0, WH = 0xdedbd0, MR = { metal: .5, rough: .45 };
+  b.box(11.6, .12, 11.6, 0, G - .02, 0, 0x8d8a80, { rough: 1 });
+  [[-3.6, -3.4, .62, 8.6], [-1.9, -3.9, .48, 6.8], [-3.2, -1.5, .4, 5.4]].forEach(([x, z, r, h]) => {
+    b.cyl(r, h, x, G + h / 2, z, ST, { seg: 12, ...MR }); b.sph(r, x, G + h, z, ST, { half: 1, seg: 12, ...MR }); b.cyl(r + .2, .3, x, G + .15, z, CONC2, { seg: 10 });
+    for (let k = 1; k <= Math.floor(h / 2.2); k++) { b.cyl(r + .42, .05, x, G + k * 2.1, z, HT, { seg: 12, metal: .5 }); b.torus(r + .42, .03, x, G + k * 2.1 + .5, z, YEL, { rx: HP, seg: 14 }); }
+    rod(b, [x + r + .12, G + .2, z], [x + r + .12, G + h - .3, z], .05, 'm', 4);
+  });
+  [[2.6, -3.3], [4.3, -.6], [1.2, -.4]].forEach(([x, z], i) => { b.cyl(1.45, 2.5, x, G + 1.25, z, WH, { seg: 18, metal: .2, rough: .55 }); b.cyl(1.47, .3, x, G + 2.05, z, i ? 0x9c3b2c : 0x2f5f8a, { seg: 18 }); b.cyl(1.38, .12, x, G + 2.56, z, ST, { seg: 18, rt: .6, ...MR }); b.cyl(1.7, .08, x, G + .04, z, CONC2, { seg: 18 }); });
+  [[-3.6, 3.4], [-1.2, 3.9]].forEach(([x, z]) => { b.sph(1.05, x, G + 1.75, z, WH, { seg: 14, metal: .25, rough: .5 }); for (let k = 0; k < 4; k++) { const a = k * HP + .78; rod(b, [x + Math.cos(a) * .8, G, z + Math.sin(a) * .8], [x + Math.cos(a) * .7, G + 1.5, z + Math.sin(a) * .7], .06, 'm', 4); } });
+  for (const y of [1.5, 1.9]) for (const z of [.95, 1.25, 1.55]) b.cyl(.09, 9.6, 0, G + y, z, y > 1.6 ? 0xc9a646 : ST, { rz: HP, seg: 6, ...MR });
+  for (let x = -4.4; x <= 4.4; x += 2.2) { for (const z of [.8, 1.7]) b.box(.1, 2.1, .1, x, G + 1.05, z, HT); b.box(.1, .1, 1.0, x, G + 2.1, 1.25, HT); }
+  rod(b, [-3.6, G + 4, -3.4], [-3.6, G + 1.9, 1.2], .08, ST, 5); rod(b, [2.6, G + 2.4, -3.3], [2.6, G + 1.9, 1.0], .08, ST, 5);
+  b.cyl(.14, 10.5, 4.6, G + 5.25, 4.4, HT, { seg: 6, metal: .5 }); for (let k = 0; k < 3; k++) rod(b, [4.6, G + 3 + k * 2.6, 4.4], [4.6 + (k % 2 ? .9 : -.9), G + .1, 4.4 + (k === 1 ? -.9 : .9)], .025, 'm', 3); b.cyl(.2, .5, 4.6, G + 10.7, 4.4, lamp(0xff8a30), { seg: 6 });
+  block(b, 3.0, 1.9, 2.2, 2.6, G, 3.9, CONC, { par: .2, roof: 0x55585a }); b.at(2.6, G, 5.02, 0, () => mdoor(b, .8, 1.6));
+  b.meta.h = 9.5;
+}
+function fort(b) {
+  /* two-storey concrete blockhouse, sandbagged at the base and on the roof, with a team banner */
+  block(b, 4.2, 3.9, 4.2, 0, G, 0, 0x8f8c82, { par: .5, pt: .3, roof: 0x55564f, rough: .95 }); b.box(4.3, .5, 4.3, 0, G + .25, 0, 0x77756c);
+  for (let k = 0; k < 4; k++) b.at(0, G, 0, k * HP, () => {
+    for (const y of [1.3, 2.9]) for (const x of [-1.1, 1.1]) { b.box(1.0, .34, .1, x, y, 2.1, 'k', { bevel: 0 }); b.box(1.2, .1, .16, x, y - .24, 2.14, 0x6d6b62, { bevel: 0 }); }
+    for (let i = -2; i <= 2; i++) { b.box(.9, .32, .5, i * .95, .2, 2.55, i % 2 ? BAG : BAG2, { rough: 1 }); if (i > -2) b.box(.9, .3, .46, i * .95 - .47, .5, 2.55, i % 2 ? BAG2 : BAG, { rough: 1 }); }
+    for (let i = -1; i <= 1; i++) b.box(1.0, .3, .4, i * 1.2, 4.62, 1.75, i ? BAG : BAG2, { rough: 1 });
+  });
+  b.at(0, G, 2.11, 0, () => mdoor(b, .8, 1.7, 0x4a4d46));
+  b.cyl(.04, 2.6, 1.6, G + 5.4, -1.6, 'm', { seg: 4 }); b.box(1.1, .7, .04, 2.16, G + 6.3, -1.6, 't', { bevel: 0 }); whip(b, -1.5, G + 4.4, 1.4, 1.8);
+  b.meta.h = 5.4;
+}
+
+/* ---------- strategic intelligence ---------- */
+function launchPad(b, f) {
+  /* launch mount with a rocket on it, umbilical tower, lightning masts, control block, tracking dish and propellant spheres */
+  const mer = f === 'meridian', WALL = mer ? MCON : TANW, TRIM = mer ? MCON2 : TAND, SK = 0xe9e9e4, DK = 0x2c2f33, px = 1.9, pz = -1.3;
+  b.cyl(2.1, .5, px, G + .25, pz, CONC2, { seg: 16 }); b.cyl(1.0, .16, px, G + .58, pz, HT, { seg: 12, metal: .5 }); b.box(1.4, .3, 3.0, px, G + .15, pz + 3.1, 0x4a4a48);
+  b.at(px + 2.0, G, pz, 0, () => comms(b, 10.4, 1.25, { bare: 1 })); for (const y of [3.4, 6.2, 8.6]) b.box(1.5, .14, .3, px + 1.0, G + y, pz, HT, { metal: .5 });
+  for (const [x, z] of [[px - 2.3, pz - 2.3], [px + 2.5, pz + 2.6]]) b.cyl(.04, 12.5, x, G + 6.25, z, 'm', { seg: 4 });
+  b.part('rocket');
+  b.cyl(.56, 6.6, px, G + 3.96, pz, SK, { seg: 14, metal: .3, rough: .45 }); b.cyl(.575, .5, px, G + .95, pz, DK, { seg: 14 }); b.cyl(.575, .35, px, G + 5.3, pz, mer ? RED : DK, { seg: 14 });
+  b.cyl(.56, 1.7, px, G + 8.11, pz, SK, { seg: 14, rt: .08, metal: .3, rough: .45 });
+  for (let k = 0; k < 4; k++) { const a = k * HP + .78, x = px + Math.cos(a) * .84, z = pz + Math.sin(a) * .84; if (mer) { b.cyl(.27, 3.4, x, G + 2.36, z, SK, { seg: 8, metal: .3 }); b.cyl(.27, .7, x, G + 4.41, z, SK, { seg: 8, rt: .1 }); b.cyl(.28, .3, x, G + .85, z, DK, { seg: 8 }); } else b.at(px, G + 1.25, pz, a, () => b.box(.5, 1.1, .05, .78, 0, 0, DK, { bevel: 0 })); }
+  b.part('body');
+  block(b, 3.8, 2.3, 3.0, -2.7, G, 2.9, WALL, { par: .25, roof: 0x55585a }); b.box(3.9, .45, 3.1, -2.7, G + .22, 2.9, TRIM); b.at(-2.7, G, 4.42, 0, () => mdoor(b));
+  b.at(-3.6, G + 2.55, 2.6, 0, () => radome(b, .8, .25)); b.at(-1.7, G + 2.55, 3.2, .4, () => dish(b, .8, .8)); whip(b, -4.3, G + 2.55, 4.0, 1.8);
+  b.at(-3.0, G, -2.6, .6, () => { b.cyl(1.5, .5, 0, .25, 0, CONC2, { seg: 14 }); b.at(0, .5, 0, 0, () => dish(b, 2.3, .9)); });
+  for (const x of [-4.2, -2.5]) { b.sph(.75, x, G + 1.3, .3, WHT, { seg: 12, metal: .25, rough: .5 }); for (let k = 0; k < 3; k++) { const a = k * 2.094; rod(b, [x + Math.cos(a) * .55, G, .3 + Math.sin(a) * .55], [x + Math.cos(a) * .5, G + 1, .3 + Math.sin(a) * .5], .05, 'm', 4); } }
+  rod(b, [-2.5, G + .5, .3], [px - 1.9, G + .5, pz + .4], .06, 's', 5);
+  P(b, 4.4, 4.2, 0, () => light(b, 3.6)); P(b, -4.4, -4.4, 0, () => light(b, 3.6));
+  b.meta.h = 9; b.meta.pad = [px, G + .66, pz];
+}
+function propTower(b) {
+  /* cinder-block studio, a loudspeaker mast, banners and a generator */
+  block(b, 4.2, 2.4, 3.4, -1.6, G, 1.6, CIND, { par: .2, roof: RUST }); b.at(-1.6, G, 3.32, 0, () => mdoor(b, .9, 1.8, 0x5a4a3a));
+  b.at(2.3, G, -1.9, 0, () => comms(b, 11.5, 1.5, { bare: 1 }));
+  for (let k = 0; k < 4; k++) { b.at(2.3, G + 9.7, -1.9, k * HP, () => { b.cyl(.13, .85, .78, 0, 0, GALV, { rz: -HP, rt: 3.2, seg: 8 }); b.cyl(.15, .25, .3, 0, 0, 'k', { rz: HP, seg: 6 }); }); b.at(2.3, G + 7.5, -1.9, k * HP + .78, () => b.cyl(.11, .7, .8, 0, 0, GALV, { rz: -HP, rt: 3.2, seg: 8 })); }
+  for (let k = 0; k < 3; k++) { const a = k * 2.094 + .4; rod(b, [2.3, G + 8, -1.9], [2.3 + Math.cos(a) * 2.5, G, -1.9 + Math.sin(a) * 2.5], .015, 'k', 3); }
+  b.box(.06, 2.0, 1.3, -3.74, G + 1.5, 1.6, 't', { bevel: 0 }); b.box(1.3, 2.0, .06, -.6, G + 1.5, -.13, 't', { bevel: 0 });
+  b.at(-2.6, G + 2.6, 1.0, .5, () => dish(b, .9, .8)); whip(b, -.2, G + 2.6, 2.6, 2.2); whip(b, -3.2, G + 2.6, 2.8, 1.5);
+  b.box(1.5, .9, .9, 3.4, G + .45, 2.6, RUST, { metal: .4 }); b.cyl(.07, 1.2, 3.9, G + 1.3, 2.6, 'k', { seg: 5 });
+  for (let i = 0; i < 5; i++) b.box(.9, .32, .5, -3.6 + i * .95, G + .16, 4.0, i % 2 ? BAG : BAG2, { rough: 1 });
+  b.box(1.4, .8, 1.0, .9, G + .4, 3.0, CRATE); b.box(.9, .6, .8, 1.0, G + 1.1, 3.0, CRATE);
+  b.meta.h = 11;
+}
+
+/* ---------- reactor plants ---------- */
+function reactorC(b) {
+  /* three containerised microreactors under a weather roof, each with a heat-pipe radiator bank, plus a switchyard */
+  const SK = 0xd9d9d2;
+  for (const x of [-2.4, 0, 2.4]) P(b, x, -1.1, 0, () => {
+    b.box(1.9, 1.9, 4.2, 0, .95, 0, SK, { metal: .35, rough: .55 }); b.box(1.94, .16, 4.24, 0, 1.55, 0, 0x2f5f8a); for (const z of [-1.4, 0, 1.4]) b.box(1.96, 1.7, .06, 0, .95, z, 0xb9bcb8);
+    b.cyl(.5, .5, 0, 2.15, -1.2, 0xa8aaa6, { seg: 12, metal: .6 }); b.cyl(.42, .04, 0, 2.42, -1.2, 'k', { seg: 12 });
+    for (let i = 0; i < 6; i++) b.box(1.7, .9, .05, 0, 2.4, .1 + i * .3, GALV, { metal: .6 }); b.box(1.8, .08, 1.8, 0, 1.94, .85, 'm');
+  });
+  b.box(7.4, .12, .12, 0, G + 3.1, -3.3, 'm'); for (const x of [-3.6, 3.6]) b.box(.12, 3.1, .12, x, G + 1.55, -3.3, 'm');
+  block(b, 3.0, 2.0, 1.8, -2.2, G, 2.9, TANW, { par: .2, roof: 0x55585a }); b.at(-2.2, G, 3.82, 0, () => mdoor(b));
+  for (const x of [1.2, 2.4, 3.6]) { b.box(.8, 1.1, .7, x, G + .55, 2.8, 0x8d9296, { metal: .5 }); for (const s of [-.2, .2]) b.cyl(.05, .6, x + s, G + 1.4, 2.8, 0xcfd2d0, { seg: 6 }); }
+  b.box(3.4, .06, .06, 2.4, G + 1.75, 2.8, 'k'); b.box(.9, .5, .04, -3.9, G + 1.2, 3.82, YEL, { bevel: 0 });
+  b.meta.h = 3.4;
+}
+function reactorM(b) {
+  /* pebble-bed plant: twin reactor halls, a turbine hall between them and one tall ventilation stack */
+  for (const x of [-2.5, 2.5]) { block(b, 2.6, 5.2, 3.4, x, G, -1.6, MCON, { par: .2, roof: MCON2 }); b.cyl(1.05, .7, x, G + 5.55, -1.6, MCON2, { seg: 16 }); b.box(2.7, .22, 3.5, x, G + 3.4, -1.6, RED); b.box(.9, 1.4, .06, x, G + 1.5, .12, 'k', { bevel: 0 }); }
+  block(b, 2.6, 3.0, 4.6, 0, G, -1.0, MCON2, { par: .15, roof: MROOF }); for (let i = 0; i < 4; i++) b.box(.5, .9, .06, -.9 + i * .6, G + 2.0, 1.32, 'k', { bevel: 0 });
+  b.cyl(.34, 9.4, 3.9, G + 4.7, 2.6, 0xc9c6bc, { seg: 12, rt: .7 }); for (const y of [7.2, 8.6]) b.cyl(.3, .3, 3.9, G + y, 2.6, RED, { seg: 12 }); b.cyl(.5, .4, 3.9, G + .2, 2.6, CONC2, { seg: 12 });
+  for (const x of [-3.6, -2.2, -.8]) { b.box(1.1, 1.3, 1.0, x, G + .65, 2.9, 0x8d9296, { metal: .5 }); for (let i = 0; i < 5; i++) b.box(1.16, .05, .1, x, G + .3 + i * .2, 3.42, GALV); for (const s of [-.25, 0, .25]) b.cyl(.05, .7, x + s, G + 1.65, 2.9, 0xcfd2d0, { seg: 6 }); }
+  b.box(4.2, .06, .06, -2.2, G + 2.05, 2.9, 'k'); rod(b, [1.2, G + 2.6, 1.2], [3.7, G + 2.6, 2.4], .12, 's', 6);
+  P(b, 3.9, -3.9, 0, () => light(b, 3.6)); b.meta.h = 7.5; b.meta.smoke = [[3.9, 9.6, 2.6]];
+}
+
 /* ---------- superweapons ---------- */
 function superC(b) {
   /* Strategic Uplink: hardened operations bunker, one large tracking dish, radomes and a relay mast */
@@ -1061,16 +1152,19 @@ const ROLE = {
   fb_cram: fbCram, fb_tow: fbTow, fb_radar: fbRadar, dropzone, relay,
   heavy, cyber, pillbox, wolfbay,
   tunnel, market, ied, decoy,
+  refinery, fort,
   super(b, S, f) { ({ coalition: superC, meridian: superM, ashfall: superA })[f](b); },
+  intel(b, S, f) { if (f === 'ashfall') propTower(b); else launchPad(b, f); },
+  power2(b, S, f) { (f === 'meridian' ? reactorM : reactorC)(b); },
 };
 
 /* roles that stand on bare ground: no base slab */
-const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy'];
+const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy', 'civ'];
 const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS;
   if (!NOSLAB.includes(def.role)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC, { rough: .95 });
-  (ROLE[def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, def.f);
+  (ROLE[def.mdl || def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, def.f);
   m = b.build(); cache.set(def.id, m); return m;
 }

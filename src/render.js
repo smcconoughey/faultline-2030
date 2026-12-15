@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { CS, F, COLORS, DOCS } from './data.js';
+import { CS, F, B, COLORS, DOCS } from './data.js';
 import { makeMat, assemble, fowU, leafDepthMat } from './kit.js';
 import { skyEnv } from './sky.js';
 import { unitModel } from './models_units.js';
@@ -53,6 +53,7 @@ export function createRenderer(host, quality = 'high') {
   let R = null;
   R = { renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
   let G = null, M = null, me = 0, myTeam = 0, world = null, fowData = null, fowA = null, fowB = null, fowTex = null, fowT = 0, shakeA = 0;
+  const rockets = [], fears = [], rocketMat = new THREE.MeshStandardMaterial({ color: 0xe9e9e4, roughness: .5, metalness: .3 });
   const views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map();
   const wreckMat = makeMat({ paint: [0x5a4a3c, 0x3e352e, 0x2c2622], team: 0x2a2624, tint: 0x9a8e84 });
   const charMat = makeMat({ paint: [0x2f2924, 0x1f1b18, 0x4c3324], team: 0x1d1a17, tint: 0x857a70, dusty: .25 });
@@ -218,7 +219,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     /* towns */
     const civMat = makeMat({ tri: { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .3, amt: .6 } }); R.civMat = civMat;
     const civG = R.civG = [];
-    const civMesh = (c, type) => { const g = assemble(civModel(bio.civ, type, c.w, c.d, c.seed, !!bio.ice), civMat); g.position.set(c.x, c.y - .15, c.z); g.rotation.y = -c.rot; world.add(g); const f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(c.w - .6, 3, c.d - .6); f.position.y = -1.4; g.add(f); return g; };
+    const civMesh = (c, type) => { const g = assemble(type === 'fort' ? bldModel(B.civ_fort) : civModel(bio.civ, type, c.w, c.d, c.seed, !!bio.ice), civMat); g.position.set(c.x, c.y - .15, c.z); g.rotation.y = -c.rot; world.add(g); const f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(c.w - .6, 3, c.d - .6); f.position.y = -1.4; g.add(f); return g; };
     M.civ.forEach((c, i) => { civG[i] = civMesh(c, c.type); });
     /* a garrisoned building that is shot down collapses into a ruin */
     R.civRuin = i => { const g = civG[i]; if (g) world.remove(g); civG[i] = civMesh(M.civ[i], 'ruin'); };
@@ -272,6 +273,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (!g.visible) return;
       if (P.turret) { P.turret.rotation.y = lerpAng(e.ptrot, e.trot, a); if (P.barrel) { const rc = Math.max(0, 1 - (G.t - e.fireT) * 5) * (m.recoil || 0); P.barrel.position.z = (P.barrel.userData.pivot[2] - P.turret.userData.pivot[2]) - rc; v.el = lerp(v.el, e.tgt ? (m.elev || .08) : (m.elev ? m.elev * .5 : 0), dt * 4); P.barrel.rotation.x = -v.el; } }
       if (P.radar) P.radar.rotation.y = t * 1.4;
+      if (P.rocket) P.rocket.visible = !e.orbit;
       if (P.beam && e.p >= 0) P.beam.rotation.x = Math.sin(t * 1.6 + e.id) * .32;
       if (see && e.done) {
         const pl = G.players[e.p], hpk = e.hp / e.maxHp;
@@ -351,6 +353,9 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     cash(e, amt) { if (e.p === me) R.floats.push({ x: e.x, y: gy(e.x, e.z) + (e.h || 0) + 3, z: e.z, text: '+$' + amt, t: 0, c: '#ffe066' }); },
     promote(e) { if (vis(e.x, e.z)) fx.ring(e.x, gy(e.x, e.z), e.z, 3, 0xffe066, .8); if (e.p === me) sfx('rank'); },
     capture(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, 6, 0xffffff, .9); if (b.p === me) sfx('built'); },
+    ignite(zn) { if (vis(zn.x, zn.z)) fx.scorch(zn.x, zn.y, zn.z, zn.r * 2.3); },
+    launch(e) { const v = views.get(e.id), pd = (v && v.g.userData.meta && v.g.userData.meta.pad) || [0, 1, 0]; rockets.push({ x: e.x + pd[0], y: e.gh + pd[1], z: e.z + pd[2], v: 0, t: 0, g: null }); sfx('jet', e.x, e.z); shake(e.x, e.z, .8); },
+    fear(b, dur) { fears.push({ b, until: G.t + dur, n: 0 }); },
     takeoff(e) { sfx('jet', e.x, e.z); }, landed() { }, pileOut() { },
     heal(t) { if (vis(t.x, t.z)) { fx.ring(t.x, gy(t.x, t.z), t.z, t.r * 1.8, 0x66ff99, .8); } },
     sold() { },
@@ -424,7 +429,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
 
   /* ---------- per frame ---------- */
   R.setGame = (g, local, spectate) => {
-    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; mats.clear(); R.sel.clear(); R.floats.length = 0;
+    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; for (const r of rockets) if (r.g) scene.remove(r.g); rockets.length = 0; fears.length = 0; mats.clear(); R.sel.clear(); R.floats.length = 0;
     G = g; M = g.M; me = local; myTeam = g.players[local] ? g.players[local].team : -1; R.spectate = !!spectate; R.G = g;
     buildWorld();
     const pl = g.players[local] || g.players[0]; R.cam.x = pl.sx; R.cam.z = pl.sz; R.cam.dist = 105; R.cam.yaw = 0; R.cam.y = gy(pl.sx, pl.sz);
@@ -464,6 +469,28 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       }
       if (done) { dropCorpse(v); corpses.splice(i, 1); }
     }
+    /* ground left burning by a superweapon */
+    for (const zn of G.zones || []) {
+      if (!vis(zn.x, zn.z)) continue; const k = Math.min(1, (zn.until - G.t) / 4); let n = zn.r * zn.r * dt * k * 1.1; n = (n | 0) + (Math.random() < n % 1 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * zn.r * .92, px = zn.x + Math.cos(a) * r, pz = zn.z + Math.sin(a) * r, py = gy(px, pz);
+        fx.glow.emit(px, py + .5, pz, rnd(-.4, .4), rnd(2, 5.5), rnd(-.4, .4), rnd(.5, 1.1), rnd(1.6, 2.8), .5, 1, rnd(.38, .6), .1, .85);
+        if (Math.random() < .28) fx.smoke.emit(px, py + 2, pz, rnd(.6, 1.8), rnd(2.5, 5), rnd(-.5, .5), rnd(3, 5), 2, rnd(5, 8), .13, .12, .11, .5, -.3, .35);
+        if (Math.random() < .1) fx.spark(px, py + .8, pz, 2);
+      }
+      if (Math.random() < dt * 4) fx.flash(zn.x + rnd(-.3, .3) * zn.r, zn.y + 1.2, zn.z + rnd(-.3, .3) * zn.r, zn.r * 1.5, .55, .22, .05, .45);
+    }
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i]; if (!r.g) { r.g = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(.56, .56, 6.6, 12), rocketMat), nc = new THREE.Mesh(new THREE.ConeGeometry(.56, 1.7, 12), rocketMat); b.position.y = 3.3; nc.position.y = 7.45; r.g.add(b, nc); scene.add(r.g); }
+      r.t += dt; r.v += (r.t < 1.2 ? 1.5 : 15) * dt; r.y += r.v * dt; if (r.t > 4) r.x += dt * (r.t - 4) * 3; r.g.position.set(r.x, r.y, r.z); r.g.rotation.z = r.t > 4 ? -Math.min(.5, (r.t - 4) * .08) : 0;
+      for (let k = 0; k < 3; k++) fx.glow.emit(r.x + rnd(-.2, .2), r.y - .5 - k * .8, r.z + rnd(-.2, .2), rnd(-.5, .5), -rnd(2, 6), rnd(-.5, .5), rnd(.25, .5), 2.4, .8, 1, rnd(.6, .8), .3, 1);
+      if (Math.random() < dt * 40) { const sp = r.t < 2.5 ? 3 : 1; fx.smoke.emit(r.x, r.y - 1.5, r.z, rnd(-1.5, 1.5) * sp, rnd(-2, 1), rnd(-1.5, 1.5) * sp, rnd(3, 6), 2, rnd(6, 10), .86, .85, .83, .55, -.1, .6); }
+      if (r.y > 260) { scene.remove(r.g); rockets.splice(i, 1); }
+    }
+    for (let i = fears.length - 1; i >= 0; i--) {
+      const f = fears[i], b = f.b; if (G.t >= f.until || !b.alive) { fears.splice(i, 1); continue; } if (!(R.spectate || b.team === myTeam || G.seenAt(myTeam, b.x, b.z))) continue;
+      f.n -= dt; if (f.n <= 0) { f.n = .7; fx.ring(b.x, b.gh, b.z, b.r * 2.2, 0xff2a20, .7); } if (Math.random() < dt * 6) fx.puff(b.x + rnd(-1, 1) * b.r, b.gh + 1, b.z + rnd(-1, 1) * b.r, 1.6, .25, .05, .05, .4, 1.8, 2.4);
+    }
     for (let i = planes.length - 1; i >= 0; i--) { const p = planes[i]; p.t += dt; const u = p.t / p.dur; p.g.visible = u >= 0; p.g.position.set(lerp(p.x0, p.x1, u), p.y, lerp(p.z0, p.z1, u)); p.g.rotation.y = p.rot; if (u > 1) { scene.remove(p.g); planes.splice(i, 1); } }
     if (G.wrecks) {
       for (const w of G.wrecks) if (w.amt > 0 && !wreckViews.has(w.id)) { let g; if (WORLD.scrapPile) g = assemble(WORLD.scrapPile(), R.civMat); else { g = new THREE.Mesh(new THREE.BoxGeometry(2.2, .5, 1.6), wreckMat); } g.position.set(w.x, gy(w.x, w.z) + .03, w.z); g.rotation.y = (w.id * 2.3) % TAU; world.add(g); wreckViews.set(w.id, { w, g }); }
@@ -491,6 +518,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
           if (e.def.cap && e.carry > 0) { c.fillStyle = '#ffe066'; c.fillRect(x, y + 7, w * e.carry / e.def.cap, 3); }
         }
       }
+      if (e.fearT > G.t) { c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.fillStyle = '#ff4030'; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 3; const t = 'PANIC ' + Math.ceil(e.fearT - G.t); c.strokeText(t, v.sx, y - 4); c.fillText(t, v.sx, y - 4); }
       if (e.def.auton && e.p === me && (e.stall || e.spT > G.t)) { c.font = 'bold 10px system-ui'; c.textAlign = 'center'; c.fillStyle = e.stall ? '#f05545' : '#ffd040'; c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineWidth = 3; const t = e.stall ? 'NO LINK' : 'SPOOFED'; c.strokeText(t, v.sx, y - 4); c.fillText(t, v.sx, y - 4); }
       if (e.vet) { c.fillStyle = '#ffd040'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 1; for (let i = 0; i < e.vet; i++) { const cx = v.sx - (e.vet - 1) * 4 + i * 8, cy = y - 9 - 0; c.beginPath(); c.moveTo(cx - 4, cy + 3); c.lineTo(cx, cy - 2); c.lineTo(cx + 4, cy + 3); c.lineTo(cx + 4, cy + 6); c.lineTo(cx, cy + 1); c.lineTo(cx - 4, cy + 6); c.closePath(); c.fill(); c.stroke(); } }
       if (v.bld && e.capP > 0 && e.team !== G.players[e.capBy]?.team) { c.fillStyle = 'rgba(0,0,0,.65)'; c.fillRect(x - 1, y - 8, w + 2, 6); c.fillStyle = '#fff'; c.fillRect(x, y - 7, w * Math.min(1, e.capP), 4); e.capP = Math.max(0, e.capP - dt * .4); }

@@ -121,6 +121,17 @@ export function createFx(scene) {
   function boom(x, y, z, size, kind = 'he') {
     const s = size;
     if (kind === 'dust') { for (let i = 0; i < 10; i++) { const a = Math.random() * TAU; smoke.emit(x, y + .3, z, Math.cos(a) * rnd(1, 4), rnd(.5, 2), Math.sin(a) * rnd(1, 4), rnd(.8, 1.6), s * .5, s * 1.6, .66, .6, .5, .5, 0, 1.5); } return; }
+    if (kind === 'mega') {
+      /* strategic strike: flash, fireball, a rising column with a cap, a ground surge and thrown debris */
+      glow.emit(x, y + 2, z, 0, 0, 0, .3, s * 2, s * 6.5, 1, .96, .82, 1); glow.emit(x, y + 3, z, 0, 2, 0, 1.3, s * 1.1, s * 3, 1, .58, .2, .9); ring(x, y, z, s * 2.8, 0xfff0d0, .7); ring(x, y, z, s * 1.7, 0xff9040, 1.4);
+      for (let i = 0; i < 70; i++) glow.emit(x + rnd(-.3, .3) * s, y + rnd(0, s * .5), z + rnd(-.3, .3) * s, rnd(-1.5, 1.5), rnd(4, 15), rnd(-1.5, 1.5), rnd(.8, 2.3), rnd(2, 4), rnd(4, 8), 1, rnd(.35, .6), .1, .85, -1, .9);
+      for (let i = 0; i < 46; i++) smoke.emit(x + rnd(-.22, .22) * s, y + rnd(0, 3), z + rnd(-.22, .22) * s, rnd(-.8, .8), rnd(5, 12), rnd(-.8, .8), rnd(4, 7.5), rnd(3, 5), rnd(7, 12), .2, .19, .18, .6, -.5, .5);
+      for (let i = 0; i < 18; i++) { const a = Math.random() * TAU; smoke.emit(x + Math.cos(a) * s * .3, y + s * 1.6 + rnd(0, 3), z + Math.sin(a) * s * .3, Math.cos(a) * rnd(2, 5), rnd(3, 6), Math.sin(a) * rnd(2, 5), rnd(5, 8), rnd(4, 6), rnd(9, 14), .24, .22, .2, .55, -.2, .7); }
+      for (let i = 0; i < 40; i++) { const a = Math.random() * TAU, sp = rnd(8, 19); smoke.emit(x, y + .5, z, Math.cos(a) * sp, rnd(.5, 2), Math.sin(a) * sp, rnd(1.6, 3), s * .3, s * 1.2, .6, .54, .46, .5, 0, 2.4); }
+      for (let i = 0; i < 50; i++) { const a = Math.random() * TAU, sp = rnd(6, 22); glow.emit(x, y + 1, z, Math.cos(a) * sp, rnd(8, 24), Math.sin(a) * sp, rnd(.6, 1.4), .3, .1, 1, .8, .4, 1, 24, .4); }
+      for (let i = 0; i < 8; i++) { const a = Math.random() * TAU, r = Math.random() * s * .7; scorch(x + Math.cos(a) * r, y, z + Math.sin(a) * r, rnd(6, 10)); }
+      return;
+    }
     if (kind === 'thermo') {
       glow.emit(x, y + 2, z, 0, 0, 0, .5, s * 1.2, s * 3.4, 1, .8, .5, 1); ring(x, y, z, s * 1.3, 0xffb060, .9);
       for (let i = 0; i < 90; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * s; glow.emit(x + Math.cos(a) * r, y + rnd(.3, 2), z + Math.sin(a) * r, rnd(-1, 1), rnd(2, 9), rnd(-1, 1), rnd(.8, 2.4), rnd(2, 5), rnd(4, 9), 1, rnd(.35, .6), .1, .8, -1, .8); }

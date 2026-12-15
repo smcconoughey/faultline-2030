@@ -72,6 +72,7 @@ export const MAPS = [
       towns: [[-104, -124, 13, 4]],
       piles: [[-180, -136], [-136, -180], [-146, -72], [-26, -58]],
       derricks: [[-78, -132], [0, -116]],
+      forts: [[-30, -57]],
     },
     center: { towns: [[0, 0, 34, 16]], derricks: [[0, 0]] },
   },
@@ -140,7 +141,7 @@ export const MAPS = [
       piles: [[-30, -204], [34, -204], [72, -98], [-14, -66], [142, -168]],
       derricks: [[58, -52], [118, -150]],
     },
-    center: { towns: [[0, 0, 42, 22]], derricks: [[-14, 8], [14, 8], [0, -16]], hills: [[0, 0, 60, 60, -1.4]] },
+    center: { towns: [[0, 0, 42, 22]], derricks: [[-22, 12], [22, 12]], refineries: [[0, 0]], hills: [[0, 0, 60, 60, -1.4]] },
   },
   {
     id: 'sixwinds', name: 'Six Winds', players: 6, N: 240, biome: 'steppe', sym: 6, seed: 67,
@@ -188,24 +189,96 @@ export const MAPS = [
       towns: [[-82, -150, 12, 4], [-82, 150, 12, 4], [-84, -26, 12, 4], [-84, 26, 12, 4]],
       piles: [[-226, -206], [-170, -216], [-232, -84], [-232, -40], [-232, 84], [-232, 40], [-226, 206], [-170, 216], [-128, -62], [-128, 62], [-40, -150], [-40, 150], [-40, -30], [-40, 30]],
       derricks: [[-96, -184], [-96, 184], [-100, -62], [-100, 62], [-24, -176], [-24, 176], [-24, -58], [-24, 58]],
+      forts: [[-30, -78], [-30, 78]],
     },
     center: { rivers: [{ pts: [[8, -270], [-6, -180], [6, -120], [-4, -58], [0, 0], [4, 58], [-6, 120], [6, 180], [-8, 270]], w: 22 }] },
+  },
+  {
+    id: 'breakwater', name: 'Breakwater Terminal', players: 2, N: 176, biome: 'tropical', sym: 2, seed: 91, sea: 190,
+    desc: 'A container port. The stacked yard in the middle is a maze for infantry, the quay roads on both flanks are wide open, and each pier refinery sits the same distance from both bases.',
+    sector: {
+      starts: [[-90, -116]],
+      lakes: [[-158, 34, 26, 58], [-10, -166, 20, 10]],
+      mesas: [[-56, -66, 7, 22, 7], [-142, -50, 10, 14, 8]],
+      hills: [[-26, -88, 22, 16, 6], [-94, 20, 18, 18, 6]],
+      roads: [{ pts: [[-90, -116], [-60, -96], [-24, -52], [0, 0]], w: 7 }, { pts: [[-90, -116], [-116, -64], [-113, 30], [-118, 84]], w: 9 }, { pts: [[-118, 84], [-70, 130], [10, 142], [90, 116]], w: 6 }],
+      forests: [[-150, -120, 14, .5], [30, -150, 16, .5], [70, -70, 14, .45], [-60, 60, 12, .5]],
+      towns: [[-72, -16, 14, 4, 'port'], [22, -120, 14, 5]],
+      piles: [[-118, -140], [-62, -150], [-150, -92], [-8, -70]],
+      derricks: [[-48, -138], [46, -64]],
+      refineries: [[-126, 104]],
+      forts: [[-94, 20], [-31, -39]],
+    },
+    center: { towns: [[0, 0, 44, 30, 'port']] },
+  },
+  {
+    id: 'serpent', name: 'Serpent Pass', players: 2, N: 192, biome: 'desert', sym: 2, seed: 103,
+    desc: 'A highway snakes through a canyon under a plateau that out-ranges everything on the road. The other way round is a gorge one tank wide. Both refineries are a long drive from home.',
+    sector: {
+      starts: [[-140, -30]],
+      mesas: [[-70, -14, 26, 11, 10], [-84, 64, 30, 12, 10], [-84, 110, 30, 14, 10], [-70, 152, 56, 30, 11], [-70, -152, 52, 28, 11]],
+      hills: [[-62, -76, 44, 19, 7], [-30, 34, 17, 17, 5.5]],
+      lakes: [[-162, -122, 10, 8]],
+      roads: [{ pts: [[-140, -30], [-104, -52], [-60, -44], [-26, -6], [0, 0]], w: 8 }, { pts: [[-140, -30], [-138, 28], [-120, 72], [-86, 85], [-44, 85], [0, 106]], w: 4.5 }],
+      forests: [[-162, -122, 18, .5], [-66, 26, 10, .3], [34, -92, 12, .3]],
+      towns: [[-112, 14, 11, 4]],
+      piles: [[-168, -52], [-166, -4], [-146, -104], [-6, 44]],
+      derricks: [[-134, -134], [-70, 24]],
+      refineries: [[24, -130]],
+      forts: [[-62, -72], [-34, 68]],
+    },
+    center: { towns: [[0, 0, 22, 7]] },
+  },
+  {
+    id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97,
+    desc: 'Four bases around a steel town and its refinery. A rail embankment walls off each base with one underpass, and the slag heaps between neighbours are the only high ground for miles.',
+    sector: {
+      starts: [[0, -156]],
+      hills: [[-84, -84, 30, 30, 7.5]],
+      mesas: [[0, -98, 46, 6, 5.5], [52, -150, 8, 18, 7]],
+      lakes: [[58, -112, 13, 9]],
+      roads: [{ pts: [[0, -156], [0, -98], [0, -40], [0, 0]], w: 7 }, { pts: [[0, -156], [-60, -152], [-116, -116], [-152, -60], [-156, 0]], w: 5 }],
+      forests: [[-146, -146, 16, .5], [100, -182, 16, .45], [-40, -184, 10, .4]],
+      towns: [[-34, -128, 12, 4, 'industrial']],
+      piles: [[-26, -182], [26, -182], [-170, -170], [30, -70]],
+      derricks: [[-184, -158], [-36, -66]],
+      forts: [[-84, -84]],
+    },
+    center: { towns: [[0, 0, 52, 44, 'industrial']], refineries: [[0, 0]] },
+  },
+  {
+    id: 'manifold', name: 'Polar Manifold', players: 5, N: 240, biome: 'winter', sym: 5, seed: 109,
+    desc: 'Five camps around an arctic tank farm. A refinery sits between every pair of neighbours with a ridge that overlooks it, and pipeline berms keep the fights apart.',
+    sector: {
+      starts: [[-106, -146]],
+      mesas: [[0, -80, 5, 22, 5], [-106, -214, 34, 9, 9], [-52, -178, 8, 18, 8]],
+      hills: [[-34, -112, 24, 24, 6.5]],
+      lakes: [[-96, -78, 16, 11], [42, -184, 16, 10]],
+      roads: [{ pts: [[-106, -146], [-72, -98], [-40, -54], [0, 0]], w: 7 }, { pts: [[-106, -146], [-50, -152], [0, -148], [50, -152], [106, -146]], w: 5 }],
+      forests: [[-152, -96, 18, .5], [62, -204, 16, .5], [-56, -30, 12, .45], [16, -200, 10, .4]],
+      towns: [[-70, -128, 10, 3, 'industrial']],
+      piles: [[-132, -160], [-100, -178], [-128, -104], [-18, -62]],
+      derricks: [[0, -46], [-150, -150]],
+      refineries: [[0, -126]],
+      forts: [[-34, -112]],
+    },
+    center: { towns: [[0, 0, 42, 32, 'tankfarm']], forts: [[0, 0]] },
   },
 ];
 MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
 function expand(def) {
-  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [] };
+  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [] };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks'])
+    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts'])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -238,6 +311,7 @@ export function buildMap(def) {
     return m;
   };
   const waterLevel = 0;
+  const fortH = X.forts.map(f => { let h = 2 + (kal(f[0], f[1], .011) - .5) * bio.amp * 2 + (kal(f[0], f[1], .045) - .5) * 1.1; for (const g of X.hills) { const d = ellD(f[0], f[1], g, true); if (d < 1) h += g[4] * (1 - d * d) * (1 - d * d); } return Math.max(h, 1.8); });
 
   for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
@@ -259,6 +333,8 @@ export function buildMap(def) {
     for (const s of X.starts) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 46) { const k = 1 - sstep(30, 46, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const s of X.refineries) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
+    for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = Math.hypot(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = Math.hypot(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad;
   }
@@ -292,11 +368,15 @@ export function buildMap(def) {
   const M = { def, bio, N, HALF, V, FN: N >> 1, HT, blk, slope, getH, cwx, cellC, cellOf, waterLevel, X, starts: X.starts.map(s => ({ x: s[0], z: s[1] })), fRoad, fRock, fPad, fieldAt };
   M.piles = X.piles.map(p => ({ x: p[0], z: p[1], amt: 16000 }));
   M.derricks = X.derricks.map(p => ({ x: p[0], z: p[1] }));
+  M.refineries = X.refineries.map(p => ({ x: p[0], z: p[1] }));
+  M.forts = X.forts.map(p => ({ x: p[0], z: p[1] }));
 
   const clearOf = (x, z, r) => {
     for (const s of X.starts) if (Math.hypot(x - s[0], z - s[1]) < r + 36) return false;
     for (const s of X.piles) if (Math.hypot(x - s[0], z - s[1]) < r + 9) return false;
     for (const s of X.derricks) if (Math.hypot(x - s[0], z - s[1]) < r + 7) return false;
+    for (const s of X.refineries) if (Math.hypot(x - s[0], z - s[1]) < r + 13) return false;
+    for (const s of X.forts) if (Math.hypot(x - s[0], z - s[1]) < r + 6) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
   };
   const markRect = (x, z, w, d, rot, val, test) => {
@@ -312,15 +392,17 @@ export function buildMap(def) {
 
   /* civilian buildings */
   M.civ = [];
-  const CIV = { house: [6, 6], house2: [6, 8], shop: [8, 6], apt: [8, 10], warehouse: [10, 14], tower: [4, 4], station: [10, 8], silo: [4, 4], ruin: [8, 8] };
+  const CIV = { house: [6, 6], house2: [6, 8], shop: [8, 6], apt: [8, 10], warehouse: [10, 14], tower: [4, 4], station: [10, 8], silo: [4, 4], ruin: [8, 8], containers: [8, 14], tank: [8, 8] };
+  for (const f of X.forts) { markRect(f[0], f[1], 6, 6, 0, 4); M.civ.push({ x: f[0], z: f[1], rot: 0, type: 'fort', w: 6, d: 6, seed: 1, y: getH(f[0], f[1]) }); }
+  const KIND = { port: ['containers', 'containers', 'containers', 'containers', 'warehouse', 'warehouse', 'tank', 'station', 'tower'], industrial: ['warehouse', 'warehouse', 'warehouse', 'tank', 'tank', 'silo', 'apt', 'ruin', 'station', 'containers'], tankfarm: ['tank', 'tank', 'tank', 'tank', 'warehouse', 'station', 'silo'] };
   const townList = (def.sector && def.sector.towns || []).map(t => [t, true]).concat((def.center && def.center.towns || []).map(t => [t, false]));
   for (const [t, isSector] of townList) {
-    const [tx, tz, tr, count] = t, big = tr > 30, placed = [];
-    const base = rng.int(0, 3) * TAU / 4 + (big ? 0 : rng.range(-.3, .3));
+    const [tx, tz, tr, count] = t, big = tr > 30, kind = KIND[t[4]], placed = [];
+    const base = rng.int(0, 3) * TAU / 4 + (big || kind ? 0 : rng.range(-.3, .3));
     const fits = (x, z, w, d, r2) => clearOf(x, z, 6) && fieldAt(fRoad, x, z) >= Math.max(w, d) / 2 + 1.5 && getH(x, z) >= 1.2 && markRect(x, z, w + 2, d + 2, r2, 0, true);
     for (let tries = 0, n = 0; tries < count * 80 && n < count; tries++) {
-      const type = big ? rng.pick(['apt', 'apt', 'shop', 'warehouse', 'house2', 'station', 'tower', 'ruin', 'apt']) : rng.pick(['house', 'house', 'house2', 'shop', 'silo', 'tower']);
-      const [w, d] = CIV[type], g = big ? 12 : 9;
+      const type = kind ? rng.pick(kind) : big ? rng.pick(['apt', 'apt', 'shop', 'warehouse', 'house2', 'station', 'tower', 'ruin', 'apt']) : rng.pick(['house', 'house', 'house2', 'shop', 'silo', 'tower']);
+      const [w, d] = CIV[type], g = big ? 12 : kind ? 10 : 9;
       const lx = Math.round(rng.range(-tr, tr) / g) * g, lz = Math.round(rng.range(-tr, tr) / g) * g;
       if (Math.hypot(lx, lz) > tr) continue;
       const [ox, oz] = rot2(lx, lz, base), rot = base + rng.int(0, 3) * TAU / 4;
