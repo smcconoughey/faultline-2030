@@ -547,46 +547,93 @@ export function createUI(R, app) {
     }
     G.ev.length = 0;
   }
+  /* ---------- after-action report ----------
+     Plays out as a short reveal: verdict, grade stamp, score count-up, the battle timeline drawing itself, XP rows ticking in,
+     then medals stamping down one by one. Everything is read from the match tracker; nothing goes back into the sim. */
   function endScreen(win, canWatch) {
     ended = !canWatch; app.setPaused(true); setMode(null);
-    $('#etitle').textContent = spectate ? 'Battle over' : win ? 'Victory' : 'Defeat'; $('#etitle').style.color = win || spectate ? '#4ade80' : '#f05545'; $('#ewatch').style.display = canWatch ? 'inline-block' : 'none';
-    const hex = p => '#' + COLORS[p.color].hex.toString(16).padStart(6, '0');
-    const table = `<table><tr><th>Player</th><th>Faction</th><th>Built</th><th>Lost</th><th>Kills</th><th>Razed</th><th>Income</th></tr>` + G.players.map(p => `<tr style="${p.alive ? '' : 'opacity:.55'}"><td><span style="display:inline-block;width:10px;height:10px;background:${hex(p)};margin-right:6px"></span>${p.name}</td><td>${F[p.f].short} · ${GENERALS[p.gen].title}</td><td>${p.stats.built}</td><td>${p.stats.lost}</td><td>${p.stats.kills}</td><td>${p.stats.razed}</td><td>$${p.stats.earned.toLocaleString('en-US')}</td></tr>`).join('') + '</table>';
-    const head = `<div style="color:var(--dim)">${mapById(G.cfg.map).name} · ${fmtTime(G.t)}</div>`;
-    if (!trk) { $('#estats').innerHTML = head + table; show('end'); return; }
+    const hex = p => '#' + COLORS[p.color].hex.toString(16).padStart(6, '0'), n = v => Math.round(v).toLocaleString('en-US'), k$ = v => '$' + (v >= 10000 ? Math.round(v / 1000) + 'k' : n(v));
+    const verdict = spectate ? 'Battle over' : win ? 'Victory' : 'Defeat', res = spectate || win ? '#4ade80' : '#f05545';
+    $('#end').style.setProperty('--res', res); $('#etitle').textContent = verdict; $('#ewatch').style.display = canWatch ? 'inline-block' : 'none';
+    const foes = G.players.filter(p => p.team !== pl.team), diffTxt = p => (p.ai ? DIFF[p.ai].name : 'Human');
+    $('#esub').innerHTML = `${mapById(G.cfg.map).name} · ${fmtTime(G.t)}${spectate ? '' : ` · ${F[pl.f].name}, ${GENERALS[pl.gen].title} vs ${foes.map(p => `<span style="color:${hex(p)}">${p.name}</span> <small>(${diffTxt(p)})</small>`).join(', ')}`}`;
+    const maxK = Math.max(1, ...G.players.map(p => p.stats.kills)), maxE = Math.max(1, ...G.players.map(p => p.stats.earned));
+    const table = `<div class="card rv" style="--d:2.4s"><h4>Commanders</h4><table class="ptab"><tr><th>Player</th><th>Faction</th><th>Kills</th><th>Lost</th><th>Razed</th><th>Income</th></tr>` + G.players.map((p, i) => `<tr class="${p.alive ? '' : 'out'}${i === me && !spectate ? ' me' : ''}"><td><i class="sw2" style="background:${hex(p)}"></i>${p.name}${p.alive ? '' : ' <small>eliminated</small>'}</td><td>${F[p.f].short} · ${GENERALS[p.gen].title}</td><td><div class="mb"><i style="width:${p.stats.kills / maxK * 100}%;background:${hex(p)}"></i><span>${p.stats.kills}</span></div></td><td>${p.stats.lost}</td><td>${p.stats.razed}</td><td><div class="mb"><i style="width:${p.stats.earned / maxE * 100}%;background:${hex(p)}"></i><span>${k$(p.stats.earned)}</span></div></td></tr>`).join('') + '</table></div>';
+    if (!trk) { $('#egrade').innerHTML = ''; $('#estats').innerHTML = table; show('end'); return; }
     if (!trk.done) { trk.sample(); trk.finish(win && !canWatch, false); }
-    const r = trk.res, n = v => Math.round(v).toLocaleString('en-US'), A = lvPct(r.before), B = lvPct(r.after);
-    let mvp = '';
-    if (r.mvp && U[r.mvp.def]) { const u = G.byId.get(r.mvp.id), d = U[r.mvp.def]; mvp = `<h4 style="margin-top:14px">Most valuable unit</h4><div class="mvp"><div class="pic"></div><div><b>${d.name} “${callsign(r.mvp.id)}”</b><small>${r.mvp.kills} kills · $${n(r.mvp.value)} of enemy hardware${u && u.alive ? (u.vet ? ' · ' + RANKS[u.vet].name : '') + ' · still in the fight' : ' · did not make it home'}</small></div></div>`; }
-    const medals = r.medals.length ? `<div class="chips">${r.medals.map(id => `<span class="chip" title="${MEDALS[id].desc}">${MEDALS[id].ic} ${MEDALS[id].name}</span>`).join('')}</div>` : '<small style="color:var(--dim)">No medals this time.</small>';
-    const cons = r.doneC.length ? `<div class="chips" style="margin-top:6px">${r.doneC.map(c => `<span class="chip g">✓ ${c.text} · +${n(c.xp)} XP</span>`).join('')}</div>` : '';
-    const recs = r.recs.length ? `<div class="chips" style="margin-top:6px">${r.recs.map(t => `<span class="chip r">New record: ${t}</span>`).join('')}</div>` : '';
-    const legend = G.players.map(p => `<span style="color:${hex(p)}">■</span> ${p.name}`).join(' &nbsp; ');
-    $('#estats').innerHTML = head + `<div class="aar"><div>
-        <h4>Score</h4><div class="sc" id="escore">0</div>
-        <div class="sl"><span>Enemy units destroyed</span><b>${trk.kills}</b><span>Buildings razed</span><b>${trk.bld}</b><span>Promotions · Heroic</span><b>${trk.promo} · ${trk.heroic}</b><span>Supply crates</span><b>${trk.crates}</b><span>Best burst</span><b>${trk.best} kills in 4 s</b></div>
-        ${mvp}
-        <h4 style="margin-top:14px">Army strength</h4><canvas id="egraph" width="460" height="150"></canvas><div style="font-size:11px;color:var(--dim);margin-top:4px">${legend}</div>
-      </div><div>
-        <h4>Command level</h4><div class="crow">${insignia(B.lv)}<div><b>${titleOf(B.lv)}</b><small>Level ${B.lv}${r.lvA > r.lvB ? ' · <span class="lvup">Level up</span>' : ''}${r.win && r.streak > 1 ? ` · ${r.streak} wins in a row` : ''}</small></div></div>
-        <div class="xpb"><i id="exp" style="width:${(r.lvA > r.lvB ? 0 : A.p * 100).toFixed(1)}%"></i></div><div class="xpt"><span>${n(B.into)} / ${n(B.need)} XP</span><span>+${n(r.gained)} XP</span></div>
-        <div class="sl"><span>Score</span><b>+${n(r.scoreXp)}</b>${r.winXp ? `<span>Victory</span><b>+${n(r.winXp)}</b>` : ''}${r.playXp ? `<span>Battle fought</span><b>+${n(r.playXp)}</b>` : ''}${r.medXp ? `<span>Medals</span><b>+${n(r.medXp)}</b>` : ''}${r.conXp ? `<span>Contracts</span><b>+${n(r.conXp)}</b>` : ''}</div>
-        <h4 style="margin-top:14px">Medals</h4>${medals}${cons}${recs}
-        <h4 style="margin-top:14px">Next contracts</h4><div class="con">${career.contracts.map(k => `<div><span class="x">+${n(contractXp(k))} XP</span>${contractText(k)}<div class="bar"><i style="width:${k.have / k.goal * 100}%"></i></div></div>`).join('')}</div>
-      </div></div>` + table;
-    if (mvp) bg($('#estats .mvp .pic'), U[r.mvp.def]);
-    drawGraph($('#egraph'));
-    { const sc = $('#escore'), t0 = performance.now(); const tick = () => { if (!sc.isConnected) return; const k = Math.min(1, (performance.now() - t0) / 1400), e = 1 - (1 - k) ** 3; sc.textContent = n(r.score * e); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-    setTimeout(() => { const x = $('#exp'); if (x) x.style.width = (B.p * 100).toFixed(1) + '%'; }, 300);
-    if (r.lvA > r.lvB) setTimeout(() => sfx('medal'), 900);
-    renderCareer(); show('end');
+    const r = trk.res, A = lvPct(r.before), B = lvPct(r.after), ratio = (trk.value + 1) / (trk.lostV + 1);
+    const GC = { S: '#ffd040', A: '#4ade80', B: '#6fc3ff', C: '#c8d2dc', D: '#f08070' }, GT = { S: 'Outstanding', A: 'Excellent', B: 'Solid', C: 'Hard fought', D: 'Rough day' };
+    $('#egrade').innerHTML = `<div class="stamp" style="--g:${GC[r.grade]}"><b>${r.grade}</b><small>${GT[r.grade]}</small></div>`;
+    const tile = (lab, val, sub, d) => `<div class="tile rv" style="--d:${d}s"><small>${lab}</small><b>${val}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
+    const best = r.recs.includes('Highest score');
+    const unitCard = (u, i) => { const d = U[u.def]; if (!d) return ''; return `<div class="uc rv${i ? '' : ' mvp1'}" style="--d:${1.5 + i * .15}s"><div class="pic" data-u="${u.def}"></div><div class="ut">${i ? '' : '<span class="tag">MVP</span>'}<b>${d.name}</b><span class="cs">“${callsign(u.id)}”${u.vet ? ` <i class="st">${'★'.repeat(u.vet)}</i>` : ''}</span><small>${u.kills} kills · ${k$(u.value)} destroyed</small><small class="${u.alive ? 'al' : 'kia'}">${u.alive ? 'Still in the fight' : 'Killed in action'}</small></div></div>`; };
+    const bars = [['Infantry', trk.inf], ['Vehicles', trk.veh], ['Aircraft', trk.air], ['Buildings', trk.bld]], bm = Math.max(1, ...bars.map(b => b[1]));
+    const xpRows = [['Score', r.scoreXp], ['Victory', r.winXp], ['Battle fought', r.playXp], ['Medals', r.medXp], ['Contracts', r.conXp]].filter(x => x[1]);
+    $('#estats').innerHTML = `
+      <div class="hero">
+        <div class="card rv sccard" style="--d:.35s"><h4>Score${best ? ' <span class="nb">New best</span>' : ''}</h4><div class="sc" id="escore">0</div>
+          <p class="sum">You destroyed <b>${k$(trk.value)}</b> of enemy hardware and lost <b>${k$(trk.lostV)}</b>${trk.lostB ? ` and ${trk.lostB} building${trk.lostB > 1 ? 's' : ''}` : ''}.</p></div>
+        <div class="tiles">${tile('Kills', trk.kills, `${trk.veh} vehicles`, .5)}${tile('Losses', trk.lostN, trk.lostB ? trk.lostB + ' buildings' : 'no buildings', .58)}${tile('Trade ratio', (ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)) + ' : 1', 'value for value', .66)}${tile('Razed', trk.bld, 'buildings', .74)}${tile('Income', k$(pl.stats.earned), `${trk.derrick} derricks taken`, .82)}${tile('Best burst', trk.best, 'kills in 4 s', .9)}</div>
+      </div>
+      <div class="row2">
+        <div class="card rv" style="--d:1s"><h4>Battle timeline <small>army value on the field</small></h4><canvas id="egraph"></canvas><div class="leg">${G.players.map(p => `<span><i class="sw2" style="background:${hex(p)}"></i>${p.name}</span>`).join('')}<span class="mk">◆ moments</span></div></div>
+        <div class="card rv lvcard" style="--d:1.15s"><h4>Command level</h4>
+          <div class="crow">${insignia(B.lv)}<div><b>${titleOf(B.lv)}</b><small>Level <span id="elv">${A.lv}</span>${r.win && r.streak > 1 ? ` · ${r.streak} wins in a row` : ''}</small></div></div>
+          <div class="xpb big2"><i id="exp" style="width:${(A.p * 100).toFixed(1)}%"></i></div><div class="xpt"><span id="expt">${n(A.into)} / ${n(A.need)} XP</span><span class="gold">+${n(r.gained)} XP</span></div>
+          <div class="xpr">${xpRows.map(([l, v], i) => `<div class="xr" style="--d:${2 + i * .35}s"><span>${l}</span><b>+${n(v)}</b></div>`).join('')}</div>
+          <div class="lvup2" id="elvup">Level up · ${titleOf(r.lvA)}</div>
+        </div>
+      </div>
+      <div class="row3">
+        <div class="card rv" style="--d:1.4s"><h4>Top units</h4>${r.top.length ? r.top.map(unitCard).join('') : '<small class="dim">No kills this match.</small>'}</div>
+        <div class="card rv" style="--d:1.55s"><h4>Medals</h4><div class="medrow">${r.medals.length ? r.medals.map((id, i) => `<div class="medal" style="--d:${2.6 + i * .45}s" title="${MEDALS[id].desc}"><i>${MEDALS[id].ic}</i><b>${MEDALS[id].name}</b></div>`).join('') : '<small class="dim">No medals this time. Check the service record for what earns them.</small>'}</div>
+          ${r.recs.length ? `<h4 style="margin-top:12px">Records</h4><div class="chips">${r.recs.map(t => `<span class="chip r">★ ${t}</span>`).join('')}</div>` : ''}
+          ${r.doneC.length ? `<h4 style="margin-top:12px">Contracts complete</h4><div class="chips">${r.doneC.map(c => `<span class="chip g">✓ ${c.text} · +${n(c.xp)} XP</span>`).join('')}</div>` : ''}</div>
+        <div class="card rv" style="--d:1.7s"><h4>What you destroyed</h4>${bars.map(([l, v]) => `<div class="kb"><span>${l}</span><div><i style="--w:${v / bm * 100}%"></i></div><b>${v}</b></div>`).join('')}
+          <h4 style="margin-top:12px">Next contracts</h4><div class="con">${career.contracts.map(k => `<div><span class="x">+${n(contractXp(k))} XP</span>${contractText(k)}<div class="bar"><i style="width:${k.have / k.goal * 100}%"></i></div></div>`).join('')}</div></div>
+      </div>` + table;
+    for (const e of document.querySelectorAll('#estats .pic[data-u]')) bg(e, U[e.dataset.u]);
+    show('end');
+    const T0 = performance.now(), timers = [], later = (ms, fn) => timers.push(setTimeout(() => { if ($('#end').style.display === 'flex') fn(); }, ms));
+    later(550, () => sfx('cannon'));
+    { const sc = $('#escore'); const tick = () => { if (!sc.isConnected) return; const k = clamp((performance.now() - T0 - 500) / 1600, 0, 1), e = 1 - (1 - k) ** 3; sc.textContent = n(r.score * e); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+    drawGraph($('#egraph'), T0 + 1100);
+    /* XP: fill to the end of each level crossed, then to where the player now stands */
+    { let lv = A.lv; const step = () => { const x = $('#exp'); if (!x) return; if (lv < r.lvA) { x.style.width = '100%'; later(900, () => { lv++; x.style.transition = 'none'; x.style.width = '0%'; void x.offsetWidth; x.style.transition = ''; $('#elv').textContent = lv; $('#elvup').classList.add('on'); sfx('rank'); step(); }); } else { x.style.width = (B.p * 100).toFixed(1) + '%'; $('#expt').textContent = `${n(B.into)} / ${n(B.need)} XP`; } }; later(2000, step); }
+    r.medals.forEach((id, i) => later(2600 + i * 450 + 150, () => sfx('medal')));
   }
-  function drawGraph(cv) {
-    const c = cv.getContext('2d'), W = cv.width, H = cv.height, hs = trk.hist, n = Math.max(2, ...hs.map(h => h.length)), mx = Math.max(1000, ...hs.flat()) * 1.1;
-    c.clearRect(0, 0, W, H); c.strokeStyle = '#ffffff12'; c.lineWidth = 1; for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(0, H * i / 4); c.lineTo(W, H * i / 4); c.stroke(); }
-    c.fillStyle = '#8a96a2'; c.font = '10px system-ui'; c.fillText('$' + Math.round(mx / 1000) + 'k', 4, 11); c.fillText(fmtTime(G.t), W - 30, H - 4);
-    hs.forEach((h, i) => { if (!h.length) return; const p = G.players[i]; c.strokeStyle = '#' + COLORS[p.color].hex.toString(16).padStart(6, '0'); c.lineWidth = i === me ? 3 : 1.6; c.globalAlpha = i === me ? 1 : .8; c.beginPath(); h.forEach((v, j) => { const x = j / (n - 1) * W, y = H - v / mx * H; if (j) c.lineTo(x, y); else c.moveTo(x, y); }); c.stroke(); });
-    c.globalAlpha = 1;
+  /* battle timeline: one line per commander, the player's filled, drawn left to right, with markers for the big moments */
+  function drawGraph(cv, start) {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth || 700, H = cv.clientHeight || 190; cv.width = W * dpr; cv.height = H * dpr;
+    const c = cv.getContext('2d'), hs = trk.hist, n = Math.max(2, ...hs.map(h => h.length)), mx = Math.max(1000, ...hs.flat()) * 1.12, end = G.t, padB = 18;
+    const X = j => j / (n - 1) * W, Y = v => (H - padB) - v / mx * (H - padB - 8), XT = t => clamp(t / Math.max(1, end), 0, 1) * W;
+    const ms = trk.moments.filter(m => m.k !== 'con').slice(0, 14), MC = { fb: '#ff5a4a', multi: '#ffd040', medal: '#ffd040', hero: '#ffe27a', crate: '#d9b44a', hq: '#f05545' };
+    const draw = () => {
+      if (!cv.isConnected) return; const k = clamp((performance.now() - start) / 1500, 0, 1), cut = W * (1 - (1 - k) ** 2);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+      c.strokeStyle = '#ffffff10'; c.lineWidth = 1; for (let i = 0; i <= 4; i++) { const y = Y(mx / 1.12 * i / 4); c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+      c.fillStyle = '#7f8b97'; c.font = '10px system-ui'; c.textAlign = 'left'; c.fillText(k$v(mx / 1.12), 4, Y(mx / 1.12) - 3);
+      for (let m = 0; m <= end; m += end > 1200 ? 300 : 120) { c.textAlign = 'center'; c.fillText(fmtTime(m), clamp(XT(m), 14, W - 14), H - 4); }
+      c.save(); c.beginPath(); c.rect(0, 0, cut, H); c.clip();
+      hs.forEach((h, i) => {
+        if (!h.length) return; const col = '#' + COLORS[G.players[i].color].hex.toString(16).padStart(6, '0'), mine = i === me && !spectate;
+        if (mine) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00'); c.fillStyle = g; c.beginPath(); c.moveTo(0, Y(0)); h.forEach((v, j) => c.lineTo(X(j), Y(v))); c.lineTo(X(h.length - 1), Y(0)); c.fill(); }
+        c.strokeStyle = col; c.lineWidth = mine ? 2.6 : 1.5; c.globalAlpha = mine ? 1 : .75; c.shadowColor = col; c.shadowBlur = mine ? 8 : 0; c.lineJoin = 'round';
+        c.beginPath(); h.forEach((v, j) => { if (j) c.lineTo(X(j), Y(v)); else c.moveTo(X(j), Y(v)); }); c.stroke(); c.shadowBlur = 0; c.globalAlpha = 1;
+      });
+      c.restore();
+      const rows = [[], [], []];
+      for (const m of ms) {
+        const x = XT(m.t); if (x > cut) continue;
+        c.strokeStyle = MC[m.k] + '70'; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(x, 10); c.lineTo(x, H - padB); c.stroke(); c.setLineDash([]);
+        c.fillStyle = MC[m.k]; c.beginPath(); c.moveTo(x, H - padB - 6); c.lineTo(x + 5, H - padB - 1); c.lineTo(x, H - padB + 4); c.lineTo(x - 5, H - padB - 1); c.fill();
+        c.font = '600 10px system-ui'; const tw = c.measureText(m.text).width + 10, rt = x > W - tw, x0 = rt ? x - tw : x, ri = rows.findIndex(rw => rw.every(([a, b]) => x0 + tw < a || x0 > b)); if (ri < 0) continue; rows[ri].push([x0, x0 + tw]);
+        c.textAlign = rt ? 'right' : 'left'; c.lineWidth = 3; c.strokeStyle = '#000c'; const tx = x + (rt ? -4 : 4), ty = 12 + ri * 12; c.strokeText(m.text, tx, ty); c.fillText(m.text, tx, ty);
+      }
+      if (k < 1) requestAnimationFrame(draw);
+    };
+    const k$v = v => '$' + Math.round(v / 1000) + 'k';
+    requestAnimationFrame(draw);
   }
 
   /* power tile: locked (what unlocks it), charging (sweep + timer) or ready (flash once when it becomes ready) */

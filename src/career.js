@@ -75,19 +75,37 @@ export function save(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } 
 export function refill(c) { c.contracts = c.contracts.filter(k => CON.some(d => d.id === k.id) && !k.done); while (c.contracts.length < 3) c.contracts.push(newContract(c.contracts.map(k => k.id))); }
 
 /* per-match tracker: fed by sim events and a few samples, turned into a score, medals and career XP at the end */
+/* letter grade from the result, how fast the score came and how well trades went */
+export function gradeOf(win, score, mins, dealt, lost) {
+  const pm = score / Math.max(4, mins), kd = (dealt + 1) / (lost + 1);
+  let p = (win ? 40 : 0) + Math.min(35, pm / 30) + Math.min(25, kd * 10);
+  return p >= 85 ? 'S' : p >= 70 ? 'A' : p >= 55 ? 'B' : p >= 40 ? 'C' : 'D';
+}
 export function tracker(G, me, career) {
   const pl = G.players[me], T = {
     kills: 0, veh: 0, inf: 0, air: 0, bld: 0, value: 0, crates: 0, promo: 0, heroic: 0, derrick: 0, recent: [], best: 0, units: new Map(),
-    medals: [], hist: G.players.map(() => []), lostHq: false, firstBlood: -1, done: false,
+    medals: [], hist: G.players.map(() => []), lostHq: false, firstBlood: -1, done: false, lostV: 0, lostN: 0, lostB: 0, moments: [],
   };
   const has = id => T.medals.includes(id);
   /* returns { medal } / { contract } announcements the HUD should show */
   T.award = id => { if (has(id)) return null; T.medals.push(id); return { medal: id }; };
   T.bump = (id, n, out, arg) => { for (const c of career.contracts) if (!c.done && c.id === id && (c.arg === undefined || c.arg === arg)) { c.have = Math.min(c.goal, c.have + n); if (c.have >= c.goal) { c.done = true; out.push({ contract: c }); } } };
+  /* battle moments for the after-action timeline: first blood, kill bursts, medals, heroes, crates, a lost headquarters */
+  const moment = (t, k, text) => { if (T.moments.length < 60) T.moments.push({ t, k, text }); };
   T.event = (ev, now) => {
+    const out = T.event1(ev, now);
+    for (const a of out) if (a.medal && !['firstblood', 'multikill', 'rampage', 'hero', 'scavenger'].includes(a.medal)) moment(now, 'medal', MEDALS[a.medal].name); else if (a.multi) moment(now, 'multi', a.multi + '-kill burst'); else if (a.contract) moment(now, 'con', 'Contract done');
+    if (ev.k === 'kill' && T.firstBlood === ev.p && !T.fbT) { T.fbT = 1; moment(now, 'fb', ev.p === me ? 'First blood' : 'First blood to ' + G.players[ev.p].name); }
+    else if (ev.k === 'promo' && ev.p === me && ev.vet === 3) moment(now, 'hero', 'Heroic: ' + ev.name);
+    else if (ev.k === 'crate' && ev.p === me) moment(now, 'crate', 'Supply crate');
+    else if (ev.k === 'lost' && ev.p === me && ev.role === 'hq') moment(now, 'hq', 'Headquarters lost');
+    return out;
+  };
+  T.event1 = (ev, now) => {
     const out = [];
     if (ev.k === 'kill') {
       if (T.firstBlood < 0) { T.firstBlood = ev.p; if (ev.p === me) { const a = T.award('firstblood'); if (a) out.push(a); } }
+      if (ev.v === me && ev.p !== me) { if (ev.vk === 'bld') T.lostB++; else { T.lostN++; T.lostV += ev.cost; } }
       if (ev.p !== me) return out;
       if (ev.vk === 'bld') { T.bld++; T.value += ev.cost * 1.5; T.bump('bld', 1, out); if (T.bld === 12) { const a = T.award('wrecker'); if (a) out.push(a); } return out; }
       T.kills++; T.value += ev.cost; T.bump('kills', 1, out);
@@ -101,6 +119,7 @@ export function tracker(G, me, career) {
       else if (n === 12) { out.push({ multi: n }); const a = T.award('rampage'); if (a) out.push(a); }
       else if (n === 20) out.push({ multi: n });
     } else if (ev.k === 'promo' && ev.p === me) {
+      { const u = T.units.get(ev.id); if (u) u.vet = ev.vet; }
       T.promo++; T.bump('promo', 1, out);
       if (ev.vet === 3) { T.heroic++; T.bump('heroic', 1, out); const a = T.award('hero'); if (a) out.push(a); }
     } else if (ev.k === 'crate' && ev.p === me) {
@@ -139,8 +158,8 @@ export function tracker(G, me, career) {
     for (const id of T.medals) career.medals[id] = (career.medals[id] || 0) + 1;
     const doneC = career.contracts.filter(c => c.done).map(c => ({ text: contractText(c), xp: contractXp(c) }));
     refill(career); save(career);
-    let mvp = null; for (const [id, u] of T.units) if (!mvp || u.value > mvp.value) mvp = { id, ...u };
-    T.res = { win, score, gained, before, after: career.xp, lvB, lvA: levelOf(career.xp), medals: T.medals.slice(), newMedals: out, doneC, recs, mvp, winXp, playXp, conXp, medXp, scoreXp: Math.round(score * .4), streak: career.streak };
+    const tops = [...T.units].map(([id, u]) => { const e = G.byId.get(id); return { id, ...u, alive: !!(e && e.alive), vet: e ? e.vet : u.vet || 0 }; }).sort((a, b) => b.value - a.value || b.kills - a.kills).slice(0, 3), mvp = tops[0] || null;
+    T.res = { win, top: tops, grade: gradeOf(win, score, mins, T.value, T.lostV), score, gained, before, after: career.xp, lvB, lvA: levelOf(career.xp), medals: T.medals.slice(), newMedals: out, doneC, recs, mvp, winXp, playXp, conXp, medXp, scoreXp: Math.round(score * .4), streak: career.streak };
     return T.res;
   };
   return T;
