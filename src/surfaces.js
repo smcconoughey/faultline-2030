@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dropAfterUpload } from './textures.js';
 
 /* Painted, tiling surface sheets stacked into one array texture. A model surface picks a layer by id.
    Each sheet has three passes: colour, mask and height. Where the mask is white the colour multiplies the
@@ -167,7 +168,7 @@ export function surfMaps() {
     }
   });
   const tex = (data, srgb) => { const t = new THREE.DataArrayTexture(data, N, N, L); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
-  _maps = { a: tex(A, true), n: tex(Nn, false), raw: A, size: N, layers: L }; return _maps;
+  _maps = { a: tex(A, true), n: dropAfterUpload(tex(Nn, false)), raw: A, size: N, layers: L }; return _maps;
 }
 
 /* one layer as a canvas, for the viewer */

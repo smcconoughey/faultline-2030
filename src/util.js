@@ -4,7 +4,21 @@ export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; };
 export const turnTo = (c, w, m) => { const d = angDiff(w, c); return Math.abs(d) <= m ? w : c + Math.sign(d) * m; };
-export const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+/* Math.hypot differs between browsers in the last bit (V8 scales and Kahan-sums, Firefox calls fdlibm, Safari its own libm), and the lockstep
+   sim must come out the same everywhere. These repeat V8's algorithm with plain arithmetic and sqrt, which IEEE fixes exactly in every engine,
+   so results stay bit-identical to Chrome's Math.hypot (existing replays still match) and they skip the builtin's argument array. */
+export function hyp(x, y) {
+  x = Math.abs(x); y = Math.abs(y); const m = x > y ? x : y;
+  if (x === Infinity || y === Infinity) return Infinity; if (x !== x || y !== y) return NaN; if (m === 0) return 0;
+  const a = x / m, b = y / m; return Math.sqrt(a * a + b * b) * m;
+}
+export function hyp3(x, y, z) {
+  x = Math.abs(x); y = Math.abs(y); z = Math.abs(z); let m = x > y ? x : y; if (z > m) m = z;
+  if (x === Infinity || y === Infinity || z === Infinity) return Infinity; if (x !== x || y !== y || z !== z) return NaN; if (m === 0) return 0;
+  const a = x / m, b = y / m, c = z / m, s1 = a * a, s2 = b * b, p2 = s1 + s2, k = (p2 - s1) - s2;
+  return Math.sqrt(p2 + (c * c - k)) * m;
+}
+export const dist = (ax, az, bx, bz) => hyp(ax - bx, az - bz);
 export const $ = s => document.querySelector(s);
 
 export function mkRng(seed) {
@@ -29,7 +43,7 @@ export const ridge = (x, z) => 1 - Math.abs(fbm(x, z, 3) * 2 - 1);
 export function segDist(px, pz, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
   const t = l2 ? clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1) : 0;
-  return Math.hypot(px - ax - dx * t, pz - az - dz * t);
+  return hyp(px - ax - dx * t, pz - az - dz * t);
 }
 export function polyDist(px, pz, pts) {
   let m = 1e9;

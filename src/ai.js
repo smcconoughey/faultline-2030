@@ -1,7 +1,7 @@
 import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, hasReq, costOf, bldFor } from './data.js';
-import { TAU } from './util.js';
+import { TAU, hyp } from './util.js';
 
-const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const d2 = (a, b) => hyp(a.x - b.x, a.z - b.z);
 const DMGPOW = { strike: 1, carpet: 1, dronestrike: 1, barrage: 1, firestorm: 1, scudstrike: 1, tomahawk: 1, dongfeng: 1, mortars: 1, heist: 1, mop: 1, hgv: 1, shahedwave: 1 };
 
 export function aiInit(G, pl) {
@@ -21,7 +21,7 @@ function findSpot(G, pl, def, cx, cz, r0, r1, margin = 1, loose = 1) {
       const a = a0 + k / n * TAU, [x, z] = G.snapB(def, cx + Math.cos(a) * r, cz + Math.sin(a) * r);
       if (!G.canPlace(def, x, z, null, margin)) continue;
       let bad = false;
-      for (const b of pl.blds) if ((Math.abs(x - b.x) < b.r + def.r + 1 && z > b.z && z - b.z < b.r + def.r + 9) || Math.hypot(x - b.x, z - b.z) < b.r + def.r + gap(b)) { bad = true; break; }
+      for (const b of pl.blds) if ((Math.abs(x - b.x) < b.r + def.r + 1 && z > b.z && z - b.z < b.r + def.r + 9) || hyp(x - b.x, z - b.z) < b.r + def.r + gap(b)) { bad = true; break; }
       if (!bad) return [x, z];
     }
   }
@@ -30,7 +30,7 @@ function findSpot(G, pl, def, cx, cz, r0, r1, margin = 1, loose = 1) {
 
 function nearestEnemyBld(G, pl, x, z, only) {
   let best = null, bd = 1e9;
-  for (const q of G.players) if (q.alive && q.team !== pl.team && (!only || q === only)) for (const b of q.blds) { if (b.def.role === 'derrick') continue; const d = Math.hypot(b.x - x, b.z - z); if (d < bd) { bd = d; best = b; } }
+  for (const q of G.players) if (q.alive && q.team !== pl.team && (!only || q === only)) for (const b of q.blds) { if (b.def.role === 'derrick') continue; const d = hyp(b.x - x, b.z - z); if (d < bd) { bd = d; best = b; } }
   return best;
 }
 
@@ -38,7 +38,7 @@ export function aiStep(G, pl) {
   const A = pl.A, D = DIFF[pl.ai], f = F[pl.f], rng = G.rng, hq = pl.hq && pl.hq.alive ? pl.hq : null, base = hq || { x: pl.sx, z: pl.sz, r: 6 };
   const cmd = c => G.cmd(pl.i, c);
   const enemies = G.players.filter(q => q.alive && q.team !== pl.team); if (!enemies.length) return;
-  if (!A.foe || !A.foe.alive) { A.foe = enemies.slice().sort((a, b) => Math.hypot(a.sx - pl.sx, a.sz - pl.sz) - Math.hypot(b.sx - pl.sx, b.sz - pl.sz))[rng() < .7 ? 0 : Math.floor(rng() * enemies.length)]; }
+  if (!A.foe || !A.foe.alive) { A.foe = enemies.slice().sort((a, b) => hyp(a.sx - pl.sx, a.sz - pl.sz) - hyp(b.sx - pl.sx, b.sz - pl.sz))[rng() < .7 ? 0 : Math.floor(rng() * enemies.length)]; }
   const foe = A.foe, fdir = Math.atan2(foe.sz - pl.sz, foe.sx - pl.sx);
   if (!A.gather) { A.gather = { x: base.x + Math.cos(fdir) * 22, z: base.z + Math.sin(fdir) * 22 }; }
 
@@ -70,7 +70,7 @@ export function aiStep(G, pl) {
         let spot = null;
         if (want === 'depot') {
           const depots = pl.blds.filter(b => b.def.role === 'depot'); let bp = null, bs = 1e9;
-          for (const p of G.piles) if (p.amt > 1500) { let s = Math.hypot(p.x - base.x, p.z - base.z); if (depots.some(b => Math.hypot(b.x - p.x, b.z - p.z) < 26)) s += 400; for (const q of enemies) if (Math.hypot(p.x - q.sx, p.z - q.sz) < 60) s += 300; if (s < bs) { bs = s; bp = p; } }
+          for (const p of G.piles) if (p.amt > 1500) { let s = hyp(p.x - base.x, p.z - base.z); if (depots.some(b => hyp(b.x - p.x, b.z - p.z) < 26)) s += 400; for (const q of enemies) if (hyp(p.x - q.sx, p.z - q.sz) < 60) s += 300; if (s < bs) { bs = s; bp = p; } }
           if (bp) spot = findSpot(G, pl, dd, bp.x, bp.z, 10, 26);
         } else if (want === 'turret') spot = findSpot(G, pl, dd, base.x + Math.cos(fdir + (rng() - .5) * 1.6) * 26, base.z + Math.sin(fdir + (rng() - .5) * 1.6) * 26, 0, 16);
         else if (want === 'aa') spot = findSpot(G, pl, dd, base.x, base.z, 12, 30);
@@ -130,7 +130,7 @@ export function aiStep(G, pl) {
     if (fb && pl.credits > 700) { const n = k => pl.blds.filter(b => b.def.role === k).length, to = n('fb_tow') <= n('fb_cram') ? 'fb_tow' : n('fb_radar') < 1 ? 'fb_radar' : 'fb_cram'; cmd({ k: 'up', b: fb.id, to }); }
     if (pl.f === 'coalition' && pl.credits > 900) { const e = army.find(e => !e.kit && e.def.tags.includes('tank')) || army.find(e => !e.kit && e.def.paint && e.def.tags.includes('veh')); if (e) cmd({ k: 'kit', ids: [e.id], id: e.def.paint ? 'scout' : rng() < .7 ? 'aps' : 'fix' }); }
     const lead = army.filter(e => e.aiS === 'atk' && !e.def.fly), grp = lead.length >= 3 ? lead : army.filter(e => !e.def.fly);
-    if (sup.length && grp.length) { let cx = 0, cz = 0; for (const e of grp) { cx += e.x; cz += e.z; } cx /= grp.length; cz /= grp.length; const ids = sup.filter(e => Math.hypot(e.x - cx, e.z - cz) > 9).map(e => e.id); if (ids.length) cmd({ k: 'move', ids, x: cx - Math.cos(fdir) * 5, z: cz - Math.sin(fdir) * 5 }); }
+    if (sup.length && grp.length) { let cx = 0, cz = 0; for (const e of grp) { cx += e.x; cz += e.z; } cx /= grp.length; cz /= grp.length; const ids = sup.filter(e => hyp(e.x - cx, e.z - cz) > 9).map(e => e.id); if (ids.length) cmd({ k: 'move', ids, x: cx - Math.cos(fdir) * 5, z: cz - Math.sin(fdir) * 5 }); }
     for (const e of autos) if (!e.ms || G.t > (e.msT || 0)) {
       e.msT = G.t + 50 + rng() * 30; const dep = foe.blds.find(b => b.def.role === 'depot') || foe.hq, tx = dep && dep.alive ? dep.x : foe.sx, tz = dep && dep.alive ? dep.z : foe.sz, a = e.def.auton, doc = a.length > 1 && grp.length > 6 && rng() < .35 ? 'escort' : a[0];
       if (doc === 'swarm') cmd({ k: 'mission', ids: [e.id], doc, x: foe.sx - Math.cos(fdir) * 34, z: foe.sz - Math.sin(fdir) * 34 });
@@ -149,12 +149,12 @@ export function aiStep(G, pl) {
       if (canB && pl.has.tech && cnt('pillbox') < 2) { const sp = near2('pillbox', 26 + rng() * 8); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'meridian_pillbox', x: sp[0], z: sp[1] }); }
     }
     if (pl.f === 'ashfall') {
-      const ts = pl.blds.filter(b => b.def.net).sort((p, q) => Math.hypot(p.x - base.x, p.z - base.z) - Math.hypot(q.x - base.x, q.z - base.z));
-      if (canB && ts.length < 2) { const sp = near2('tunnel', ts.length ? Math.hypot(foe.sx - pl.sx, foe.sz - pl.sz) * .42 : 12); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'ashfall_tunnel', x: sp[0], z: sp[1] }); }
+      const ts = pl.blds.filter(b => b.def.net).sort((p, q) => hyp(p.x - base.x, p.z - base.z) - hyp(q.x - base.x, q.z - base.z));
+      if (canB && ts.length < 2) { const sp = near2('tunnel', ts.length ? hyp(foe.sx - pl.sx, foe.sz - pl.sz) * .42 : 12); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: 'ashfall_tunnel', x: sp[0], z: sp[1] }); }
       if (ts.length > 1 && ts[0].done && ts[1].done) {
         const t0 = ts[0], t1 = ts[ts.length - 1];
         if (G.usedIn(t1) > 0) cmd({ k: 'unload', b: t1.id });
-        const ids = army.filter(e => e.aiS === 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && Math.hypot(e.x - t0.x, e.z - t0.z) < 28 && Math.hypot(e.x - t1.x, e.z - t1.z) > 40).map(e => e.id);
+        const ids = army.filter(e => e.aiS === 'atk' && e.def.armor === 'inf' && e.o.t !== 'enter' && hyp(e.x - t0.x, e.z - t0.z) < 28 && hyp(e.x - t1.x, e.z - t1.z) > 40).map(e => e.id);
         if (ids.length) cmd({ k: 'enter', ids, tgt: t0.id });
       }
     }
@@ -170,9 +170,9 @@ export function aiStep(G, pl) {
         let T = null, bd = 40 * 40; G.near(e.x, e.z, 40, t => { if (t.alive && t.kind === 'bld' && t.p >= 0 && t.team !== pl.team && (t.def.mine || t.def.obst) && G.sees(pl.team, t)) { const d = (t.x - e.x) ** 2 + (t.z - e.z) ** 2; if (d < bd) { bd = d; T = t; } } });
         if (T) cmd({ k: 'sweep', ids: [e.id], x: T.x, z: T.z, r: 8 });
       }
-      const home = engs.find(e => e.aiS !== 'atk' && e.o.t === 'idle' && Math.hypot(e.x - A.gather.x, e.z - A.gather.z) < 30);
+      const home = engs.find(e => e.aiS !== 'atk' && e.o.t === 'idle' && hyp(e.x - A.gather.x, e.z - A.gather.z) < 30);
       if (home && G.t > 120 && army.length >= 4 && pl.credits > 450) {
-        const near = r => pl.blds.filter(b => b.def.role === r && Math.hypot(b.x - A.gather.x, b.z - A.gather.z) < 34).length;
+        const near = r => pl.blds.filter(b => b.def.role === r && hyp(b.x - A.gather.x, b.z - A.gather.z) < 34).length;
         const ns = near('sandbag'), nm = pl.blds.filter(b => b.def.role === 'mine').length, r = ns < 1 ? 'sandbag' : near('mgnest') < 1 ? 'mgnest' : near('wire') < 1 ? 'wire' : nm < 4 ? 'mine' : ns < 2 ? 'sandbag' : near('wire') < 2 ? 'wire' : nm < 6 ? 'mine' : null;
         if (r) {
           const dd = B[pl.f + '_' + r], k = r === 'mine' ? 16 + rng() * 12 : r === 'wire' ? 11 : 6, a = fdir + (rng() - .5) * (r === 'mine' ? 1.2 : .8);
@@ -192,7 +192,7 @@ export function aiStep(G, pl) {
         let best = null, bs = -1e9;
         for (const c of G.ents) {
           if (!c.def.civ || !c.alive || !(c.occ < 0 || c.occ === pl.i) || G.capOf(c) - G.usedIn(c) <= 0) continue;
-          const db = Math.hypot(c.x - base.x, c.z - base.z), dg = Math.hypot(c.x - A.gather.x, c.z - A.gather.z); if (Math.min(db, dg) > 75) continue;
+          const db = hyp(c.x - base.x, c.z - base.z), dg = hyp(c.x - A.gather.x, c.z - A.gather.z); if (Math.min(db, dg) > 75) continue;
           const s = (c.def.id === 'civ_fort' ? 60 : c.def.tall ? 25 : 0) + ((c.x - base.x) * Math.cos(fdir) + (c.z - base.z) * Math.sin(fdir)) / (db + 1) * 30 - dg * .6 + (c.occ === pl.i ? 20 : 0) + G.gy(c.x, c.z) * 3;
           if (s > bs) { bs = s; best = c; }
         }
@@ -200,13 +200,13 @@ export function aiStep(G, pl) {
       }
       for (const e of inf) e.gz = 0;
     }
-    const stray = home.filter(e => Math.hypot(e.x - base.x, e.z - base.z) > 30 && e.o.t === 'idle').map(e => e.id); if (stray.length) cmd({ k: 'move', ids: stray, x: base.x - Math.cos(fdir) * 12, z: base.z - Math.sin(fdir) * 12 });
+    const stray = home.filter(e => hyp(e.x - base.x, e.z - base.z) > 30 && e.o.t === 'idle').map(e => e.id); if (stray.length) cmd({ k: 'move', ids: stray, x: base.x - Math.cos(fdir) * 12, z: base.z - Math.sin(fdir) * 12 });
   }
 
   /* defence */
   const al = pl.alert && G.t - pl.alert.t < 5 ? pl.alert : null;
-  if (al && Math.hypot(al.x - base.x, al.z - base.z) < 80) {
-    const ids = army.filter(e => e.aiS !== 'atk' && !e.tgt && (e.o.t === 'idle' || (e.o.t === 'move' && e.aiS !== 'cap')) && Math.hypot(e.x - al.x, e.z - al.z) > 10).map(e => e.id);
+  if (al && hyp(al.x - base.x, al.z - base.z) < 80) {
+    const ids = army.filter(e => e.aiS !== 'atk' && !e.tgt && (e.o.t === 'idle' || (e.o.t === 'move' && e.aiS !== 'cap')) && hyp(e.x - al.x, e.z - al.z) > 10).map(e => e.id);
     if (ids.length) cmd({ k: 'move', ids, x: al.sx != null ? (al.x + al.sx) / 2 : al.x, z: al.sz != null ? (al.z + al.sz) / 2 : al.z, amove: true });
     const rj = jets.filter(j => j.st === 'park' && j.ammo === j.maxAmmo).map(j => j.id);
     if (rj.length) cmd({ k: 'move', ids: rj, x: al.sx != null ? al.sx : al.x, z: al.sz != null ? al.sz : al.z, amove: true });
@@ -242,14 +242,14 @@ export function aiStep(G, pl) {
       if (rj.length >= Math.min(2, jets.length)) cmd({ k: 'attack', ids: rj.map(j => j.id), tgt: T.id });
     }
   } else if (!atk.length) A.tgt = null;
-  if (G.tick % 90 < 15) { const far = defs.filter(e => e.o.t === 'idle' && !e.tgt && Math.hypot(e.x - A.gather.x, e.z - A.gather.z) > 30).map(e => e.id); if (far.length) cmd({ k: 'move', ids: far, x: A.gather.x, z: A.gather.z, amove: true }); }
+  if (G.tick % 90 < 15) { const far = defs.filter(e => e.o.t === 'idle' && !e.tgt && hyp(e.x - A.gather.x, e.z - A.gather.z) > 30).map(e => e.id); if (far.length) cmd({ k: 'move', ids: far, x: A.gather.x, z: A.gather.z, amove: true }); }
 
   /* derricks */
   if (G.t > A.capT) {
     A.capT = G.t + 15;
     const caps = army.filter(e => e.def.capt), busy = new Set(caps.filter(e => e.o.t === 'capture').map(e => e.o.tgt));
     let best = null, bd = 1e9;
-    for (const b of G.ents) if (b.def.role === 'derrick' && b.team !== pl.team && !busy.has(b.id)) { const d = Math.hypot(b.x - base.x, b.z - base.z); if (d < bd) { bd = d; best = b; } }
+    for (const b of G.ents) if (b.def.role === 'derrick' && b.team !== pl.team && !busy.has(b.id)) { const d = hyp(b.x - base.x, b.z - base.z); if (d < bd) { bd = d; best = b; } }
     const e = best && caps.filter(e => e.aiS !== 'cap' || e.o.t === 'idle').sort((a, b) => d2(a, best) - d2(b, best))[0];
     if (e && busy.size < 2) { e.aiS = 'cap'; cmd({ k: 'capture', ids: [e.id], tgt: best.id }); }
   }
@@ -265,7 +265,7 @@ export function aiStep(G, pl) {
         let bs = 800;
         for (const q of enemies) for (const b of q.blds) {
           if (b.def.role === 'derrick' || !G.seenAt(pl.team, b.x, b.z) || rng() < .4) continue; let v = 0;
-          G.near(b.x, b.z, P.r, t => { if (t.alive && t.team !== pl.team && t.p >= 0 && Math.hypot(t.x - b.x, t.z - b.z) < P.r) v += t.def.cost * (t.def.w && t.kind === 'bld' ? 1.6 : 1); });
+          G.near(b.x, b.z, P.r, t => { if (t.alive && t.team !== pl.team && t.p >= 0 && hyp(t.x - b.x, t.z - b.z) < P.r) v += t.def.cost * (t.def.w && t.kind === 'bld' ? 1.6 : 1); });
           if (v > bs) { bs = v; x = b.x; z = b.z; }
         }
       } else if (s.id === 'recon') { x = foe.sx; z = foe.sz; }
