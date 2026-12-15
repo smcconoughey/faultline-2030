@@ -367,7 +367,7 @@ export function createGame(cfg, fx) {
     else {
       if (d.split && w.burst && !air) T = splitTarget(e, T, w.burst - e.bl);
       const gd = d.excal && !air && (e.shN = (e.shN || 0) + 1) % d.excal === 0;   /* every third Paladin shell is guided */
-      const sp = (gd ? 0 : w.spread || (k === 'scud' ? 0 : 1.6)) * (T.gpsT > G.t ? 2 : 1) + (T.gpsT > G.t ? 3 : 0), a = rng() * TAU, rr = Math.sqrt(rng()) * sp, tx = T.x + Math.cos(a) * rr + (gd ? 0 : (T.vx || 0) * .6), tz = T.z + Math.sin(a) * rr + (gd ? 0 : (T.vz || 0) * .6);
+      const sp = (gd ? 0 : w.spread || (k === 'scud' ? 0 : 1.6)) * (T.gpsT > G.t && !d.igps ? 2 : 1) + (T.gpsT > G.t && !d.igps ? 3 : 0), a = rng() * TAU, rr = Math.sqrt(rng()) * sp, tx = T.x + Math.cos(a) * rr + (gd ? 0 : (T.vx || 0) * .6), tz = T.z + Math.sin(a) * rr + (gd ? 0 : (T.vz || 0) * .6);
       const L = hyp(tx - mx, tz - mz), dur = Math.max(1, L / PSPD[k]);
       const p = shoot({ k, vis: k, x: mx, y: my, z: mz, sx: mx, sy: my, sz: mz, tx, ty: gy(tx, tz), tz, dur, arc: k === 'scud' ? Math.min(60, L * .7) : k === 'arc' ? L * .3 : L * .16, dmg, w, src: e.id, p: e.p, team: e.team });
       if (d.link && d.tags.includes('arty') && T.kind === 'bld' && T.pT && T.pT[e.team] > G.t) p.nopd = 1;   /* GPS-guided onto a marked building: point defense cannot pick it off */
