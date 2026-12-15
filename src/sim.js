@@ -217,9 +217,11 @@ export function createGame(cfg, fx) {
     if (e.kind === 'unit' && src && !e.def.fly && e.def.cost >= 300 && e.def.tags.includes('veh')) { const w = { id: G.nid++, x: e.x, z: e.z, amt: Math.round(e.def.cost * .25 / 10) * 10, until: G.t + 120 }; G.wrecks.push(w); G.fx.wreck(w); }
     if (src && src.alive && src.team !== e.team) {
       const sp = G.players[src.p]; if (sp) { if (e.kind === 'bld') sp.stats.razed++; else sp.stats.kills++; if (e.p >= 0) sp.xp += e.def.cost * .5; }
+      if (src.kind === 'unit' && src.def.scav && e.def.armor === 'inf' && (src.scav || 0) < 3) { src.scav = (src.scav || 0) + 1; src.dmgM *= 1.1; G.fx.promote(src); }
       if (src.kind === 'unit') { src.kills++; src.xp += Math.max(.25, e.def.cost / Math.max(300, src.def.cost)); while (src.vet < 3 && src.xp >= RANKS[src.vet + 1].xp) { promote(src, src.vet + 1); G.fx.promote(src); } }
     }
     if (pl && e.kind === 'unit' && e.def.armor === 'inf' && !e.in && !e.def.role) downed(e, pl);
+    if (e.def.dms && !e.in) lob(e, e.x, gy(e.x, e.z) + 1, e.z, e.x, e.z, e.def.dms.dmg, e.def.dms);   /* saboteur's dead man's switch */
     G.fx.die(e);
     if (pl && e.kind === 'bld' && !e.sold) G.ev.push({ k: 'lost', p: e.p, x: e.x, z: e.z, name: e.def.name });
   }
@@ -228,6 +230,8 @@ export function createGame(cfg, fx) {
     if (!t.alive || t.def.neutral || (t.def.civ && t.occ < 0)) return;
     let m = DMG[w.type][t.def.armor] * k;
     if (w.vsInf && t.def.armor === 'inf') m *= w.vsInf;
+    if (w.top && t.def.armor === 'heavy') m *= w.top;                                    /* Javelin top attack */
+    if (t.def.armor === 'inf' && t.kind === 'unit') { if (t.covT > G.t) m *= .75; if (lastStand(t)) m *= .8; }   /* dug in by an engineer, conscript last stand */
     if (w.bldBonus && t.kind === 'bld') m *= w.bldBonus;
     if (m <= 0) return;
     const pl = G.players[t.p], sp = src ? G.players[src.p] : null, sd = src && src.def, ground = t.kind === 'bld' || (t.def.armor !== 'inf' && !isAir(t));
@@ -240,6 +244,10 @@ export function createGame(cfg, fx) {
     const op = G.players[t.def.civ ? t.occ : t.p];
     if (w.flush && (t.def.gar || t.def.ride) && op) for (const u of op.units) if (u.alive && u.in === t.id) { u.hp -= dmg * .6 * k; if (u.hp <= 0) kill(u, src); }
     t.hp -= dmg * m; t.hitT = G.t;
+    if (t.kind === 'unit' && t.def.tags.includes('veh') && !isAir(t)) {
+      if (w.shock) { t.cd = Math.max(t.cd, w.shock); t.cd2 = Math.max(t.cd2 || 0, w.shock); t.shockT = G.t + w.shock; G.fx.stun(t); }   /* HJ-12 crew shock */
+      if (w.burn) { t.burnT = G.t + w.burn; t.burnBy = src && src.alive ? src.id : 0; }   /* RPG fire */
+    }
     if (pl) {
       if (src && src.alive) { pl.alert = { x: t.x, z: t.z, t: G.t, bld: t.kind === 'bld', sx: src.x, sz: src.z }; if (src.id && t.kind === 'unit') react(t, src); }
       if (G.t - pl.warnT > 12 && (t.kind === 'bld' || t.def.role)) { pl.warnT = G.t; G.ev.push({ k: 'attacked', p: t.p, x: t.x, z: t.z }); }
@@ -275,6 +283,13 @@ export function createGame(cfg, fx) {
   const PSPD = { shell: 120, missile: 46, rocket: 44, arc: 32, scud: 30 };
   function shoot(o) { const p = { id: G.nid++, t: 0, ...o }; p.px = p.x; p.py = p.y; p.pz = p.z; G.projs.push(p); G.fx.proj(p); return p; }
   G.shoot = shoot;
+  const lastStand = e => e.def.last && e.hp < e.maxHp * .35;
+  const rof = e => (e.rofM || 1) * (lastStand(e) ? 1.4 : 1);
+  /* lob something along an arc and let it go off where it lands (grenades, dead man's switch) */
+  function lob(src, x, y, z, tx, tz, dmg, w) {
+    const L = Math.hypot(tx - x, tz - z), dur = Math.max(.05, L / PSPD.arc);
+    return shoot({ k: 'arc', vis: 'arc', x, y, z, sx: x, sy: y, sz: z, tx, ty: gy(tx, tz), tz, dur, arc: L * .35, dmg, w, src: src.alive ? src.id : 0, p: src.p, team: src.team });
+  }
   function muzzleOf(e) {
     const a = e.tur || e.kind === 'bld' ? e.trot : e.rot, L = e.kind === 'bld' ? 2 : e.r * .9;
     return [e.x + Math.sin(a) * L, (e.kind === 'bld' ? e.gh : gy(e.x, e.z)) + e.h + (e.kind === 'bld' ? 2 : e.def.fly ? -.2 : e.def.armor === 'inf' ? 1.3 : 1.7), e.z + Math.cos(a) * L];
@@ -284,14 +299,14 @@ export function createGame(cfg, fx) {
   function fire(e, wi, T) {
     const d = e.def, w = wi ? d.w2 : d.w, ck = wi ? 'cd2' : 'cd';
     if ((w.minRange || w.range >= 40) && G.cbrs.length) for (const c of G.cbrs) if (c.team !== e.team && Math.hypot(c.x - e.x, c.z - e.z) < c.r) { G.reveal.push({ team: c.team, x: e.x, z: e.z, r: 8, until: G.t + 6 }); (e.dT || (e.dT = {}))[c.team] = G.t + 6; }
-    if (w.burst) { if (!e.bl) e.bl = w.burst; e.bl--; e[ck] = e.bl > 0 ? w.burstGap : w.reload / (e.rofM || 1); } else e[ck] = w.reload / (e.rofM || 1);
+    if (w.burst) { if (!e.bl) e.bl = w.burst; e.bl--; e[ck] = e.bl > 0 ? w.burstGap : w.reload / rof(e); } else e[ck] = w.reload / rof(e);
     const amb = d.ghillie && !(e.v > .5) && G.t - e.fireT > 8;   /* the first shot after lying in wait is aimed: double damage */
     e.fireT = G.t; e.fireW = wi;
     const dmg = w.dmg * (e.dmgM || 1) * RANKS[e.vet].dmg * (amb ? 2 : 1), [mx, my, mz] = muzzleOf(e);
     if (d.ghillie) { G.fx.tracer(e, T, w, mx, my, mz); hurt(T, dmg, w, e); snipeHit(e, T, amb); return; }
     G.fx.muzzle(e, wi, w);
     if (w.proj === 'tracer') { G.fx.tracer(e, T, w, mx, my, mz); hurt(T, dmg, w, e); return; }
-    if (w.proj === 'beam' || w.proj === 'pulse' || w.proj === 'plant') { G.fx.beam(e, T, w, mx, my, mz); hurt(T, dmg, w, e); return; }
+    if (w.proj === 'beam' || w.proj === 'pulse' || w.proj === 'plant') { G.fx.beam(e, T, w, mx, my, mz); hurt(T, dmg, w, e); if (w.steal) siphon(e, T, w.steal); return; }
     const air = isAir(T), ty = (T.kind === 'bld' ? T.gh + 1.5 : gy(T.x, T.z) + T.h + 1);
     let k = w.proj; if (k === 'rocket' && (air || w.range < 26)) k = 'missile';
     if (k === 'shell' || k === 'missile') {
@@ -301,8 +316,15 @@ export function createGame(cfg, fx) {
     else {
       const sp = w.spread || (k === 'scud' ? 0 : 1.6), a = rng() * TAU, rr = Math.sqrt(rng()) * sp, tx = T.x + Math.cos(a) * rr + (T.vx || 0) * .6, tz = T.z + Math.sin(a) * rr + (T.vz || 0) * .6;
       const L = Math.hypot(tx - mx, tz - mz), dur = Math.max(1, L / PSPD[k]);
-      shoot({ k, vis: k, x: mx, y: my, z: mz, sx: mx, sy: my, sz: mz, tx, ty: gy(tx, tz), tz, dur, arc: k === 'scud' ? Math.min(60, L * .7) : k === 'arc' ? L * .3 : L * .16, dmg, w, src: e.id, p: e.p, team: e.team });
+      const p = shoot({ k, vis: k, x: mx, y: my, z: mz, sx: mx, sy: my, sz: mz, tx, ty: gy(tx, tz), tz, dur, arc: k === 'scud' ? Math.min(60, L * .7) : k === 'arc' ? L * .3 : L * .16, dmg, w, src: e.id, p: e.p, team: e.team });
+      if (w.flare) { const team = e.team; p.onHit = q => G.reveal.push({ team, x: q.x, z: q.z, r: w.flare, until: G.t + 8 }); }
     }
+  }
+  /* the cyber specialist's pulse on a building also drains the owner's account */
+  function siphon(e, T, max) {
+    const v = G.players[T.p], pl = G.players[e.p]; if (!v || !pl || T.kind !== 'bld' || T.team === e.team || !(T.off > G.t)) return;
+    const amt = Math.min(max, Math.floor(v.credits / 10) * 10); if (amt <= 0) return;
+    v.credits -= amt; pl.credits += amt; pl.stats.earned += amt; G.fx.cash(e, amt); G.ev.push({ k: 'siphon', p: e.p, v: T.p, amt });
   }
   /* a sniper's hit marks the target for datalinked fire, and pins surviving infantry: they hit the dirt and cannot shoot back for a moment */
   function snipeHit(e, T, amb) {
@@ -328,7 +350,7 @@ export function createGame(cfg, fx) {
       if (hit) {
         const src = p.src > 0 ? G.byId.get(p.src) : p.src ? G.players[p.p].psrc : null, T = p.tgt && G.byId.get(p.tgt);
         if (p.w.splash && !p.air) blast(p.x, p.z, p.w.splash, p.dmg, p.w, p.team, src);
-        else if (T && T.alive) { if (!aps(T)) hurt(T, p.dmg, p.w, src); }
+        else if (T && T.alive) { if (p.w.tandem || !aps(T)) hurt(T, p.dmg, p.w, src); }
         G.fx.impact(p, !!(T && T.alive));
         if (p.onHit) p.onHit(p);
       } else P[n++] = p;
@@ -996,6 +1018,15 @@ export function createGame(cfg, fx) {
   }
   G.updDowned = updDowned;
 
+  /* Rangers carry frags: every NADE_CD seconds one goes at the closest bunch of enemy infantry, or into an enemy-held building */
+  const NADE_CD = 14, NADE_W = { type: 'arty', dmg: 45, splash: 3.5, flush: 1 };
+  function nade(e) {
+    let T = null, td = 10;
+    near(e.x, e.z, 10, t => { if (t.alive && t.team !== e.team && (t.kind === 'unit' ? t.def.armor === 'inf' && !t.def.fly : (t.def.gar || t.def.civ) && (t.p >= 0 || t.occ >= 0)) && G.sees(e.team, t)) { const d = d2(e, t); if (d < td && d > 3) { td = d; T = t; } } });
+    if (!T) return;
+    e.nadeT = G.t + NADE_CD; e.fireT = G.t; lob(e, e.x, gy(e.x, e.z) + 1.6, e.z, T.x, T.z, NADE_W.dmg, NADE_W);
+  }
+
   /* a medic riding or garrisoned treats the others in the same building or vehicle */
   function medInside(e, dt) {
     const h = e.def.heal; for (const t of G.players[e.p].units) if (t !== e && t.alive && t.in === e.in && t.hp < t.maxHp && t.def.tags.includes(h.tag)) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * h.rate * (h.triage && t.hp < t.maxHp * .4 ? 2 : 1) * dt); G.fx.heal(t); }
@@ -1018,6 +1049,9 @@ export function createGame(cfg, fx) {
       if (d.jam && !dark) near(e.x, e.z, d.jam, t => { if (t.team !== e.team && t.kind === 'unit' && d2(e, t) < d.jam) t.jamT = till; });
       if (d.cloak && !dark) near(e.x, e.z, d.cloak, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.cloak) t.clk = till; });
       if (d.spoof && !dark) near(e.x, e.z, d.spoof, t => { if (t.team !== e.team && t.kind === 'unit' && (t.def.auton || t.def.auto) && d2(e, t) < d.spoof) t.spT = till; });
+      if (d.nade && !(e.nadeT > G.t) && !dark) nade(e);
+      if (d.fort && !(e.v > .5) && !dark) near(e.x, e.z, d.fort, t => { if (t.team === e.team && t.kind === 'unit' && t.def.armor === 'inf' && d2(e, t) < d.fort) t.covT = till; });
+      if (e.burnT > G.t && unit) { e.hp -= e.maxHp * .03 * dt; if (e.hp <= 0) { kill(e, G.byId.get(e.burnBy) || null); continue; } }
       if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
       if (d.heal && !dark) near(e.x, e.z, d.heal.r, t => { if (t.team === e.team && t !== e && t.kind === 'unit' && t.hp < t.maxHp && t.def.tags.includes(d.heal.tag) && d2(e, t) < d.heal.r) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * d.heal.rate * (d.heal.triage && t.hp < t.maxHp * .4 ? 2 : 1) * dt); G.fx.heal(t); } });
       if (!unit) { if (d.f === 'ashfall' && e.hp < e.maxHp && G.t - e.hitT > 8) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .008 * dt); continue; }
