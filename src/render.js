@@ -48,7 +48,7 @@ export function createRenderer(host, quality = 'high') {
       ao.overrideVisibility = function () { const c = this._visibilityCache; scene.traverse(o => { c.set(o, o.visible); const m = o.material; if (o.isPoints || o.isLine || o.isSprite || o.userData.noAO || (m && (m.transparent || m.depthWrite === false))) o.visible = false; }); };
       composer.addPass(ao); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .3, .5, .95)); composer.addPass(new OutputPass());
     }
-    scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (R) { R.quality = q; resize(); }
+    fx.setQuality(q); scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (R) { R.quality = q; resize(); }
   }
   let R = null;
   R = { renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
@@ -82,6 +82,7 @@ export function createRenderer(host, quality = 'high') {
 
   const gy = (x, z) => Math.max(M.getH(x, z), 0);
   const vis = (x, z) => !G || R.spectate || G.seesAt(myTeam, x, z);
+  fx.ground = gy;
   const matFor = (p, f, bld) => { const k = p + '_' + f + (bld ? 'b' : ''); let m = mats.get(k); if (!m) { const fa = F[f] || NEUTRAL, pl = G.players[p]; m = makeMat({ paint: fa.paint, team: pl ? COLORS[pl.color].hex : 0xa0a0a0, dust: R.dust, dusty: R.dusty, tri: bld ? { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .22, amt: .5 } : null }); mats.set(k, m); } return m; };
 
   /* ---------- world ---------- */
@@ -351,22 +352,25 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     fx.muzzle((b.min.x + b.max.x) / 2 + dx * k - dz * sd, y, (b.min.z + b.max.z) / 2 + dz * k + dx * sd, dx, 0, dz, (SZ[w.type] || 1) * 1.2, 0); sfx('gun', c.x, c.z);
   }
   const SZ = { bullet: .45, autocannon: .8, cannon: 1.9, missile: 1, sam: 1, arty: 2.6, rocket: 1.1 };
+  const surfOf = T => T.kind === 'bld' ? 'bld' : T.def.fly && T.h > 1 ? 'air' : T.def.armor === 'inf' ? 'inf' : 'veh';
   const hooks = R.hooks = {
     muzzle(e, wi, w) {
       const v = views.get(e.id); if (e.in && (!v || !v.g.visible)) { windowFlash(e, w); return; } if (!v || !v.g.visible) return; v.fireT = R.time;
-      const p = v.lastMz = muzzleWorld(v, wi), s = SZ[w.type] || 1;
-      if (w.proj === 'missile' || w.proj === 'rocket' || w.proj === 'scud') { fx.muzzle(p[0], p[1], p[2], -p[3], -p[4] * .2, -p[5], s, 4); sfx('missile', e.x, e.z); }
-      else { fx.muzzle(p[0], p[1], p[2], p[3], p[4], p[5], s, w.type === 'cannon' ? 3 : w.type === 'arty' ? 6 : 0); if (w.type === 'cannon' || w.type === 'arty') { if (vis(e.x, e.z)) fx.boom(e.x, gy(e.x, e.z), e.z, 2.2, 'dust'); sfx(w.type === 'arty' ? 'arty' : 'cannon', e.x, e.z); } else sfx(w.type === 'autocannon' ? 'auto' : 'gun', e.x, e.z); }
+      const p = v.lastMz = muzzleWorld(v, wi), cls = fx.wclass(w);
+      fx.shot(cls, p);
+      if (w.proj === 'missile' || w.proj === 'rocket' || w.proj === 'scud') sfx('missile', e.x, e.z);
+      else if (w.type === 'cannon' || w.type === 'arty') { sfx(w.type === 'arty' ? 'arty' : 'cannon', e.x, e.z); shake(e.x, e.z, w.type === 'arty' ? .3 : .18); }
+      else sfx(w.type === 'autocannon' ? 'auto' : 'gun', e.x, e.z);
     },
     tracer(e, T, w, mx, my, mz) {
       if (!vis(e.x, e.z) && !vis(T.x, T.z)) return; const v = views.get(e.id), p = v && v.lastMz ? v.lastMz : [mx, my, mz], tv = views.get(T.id), th = tv ? tv.mh * .5 : 1;
       const tx = T.x + (Math.random() - .5) * T.r, tz = T.z + (Math.random() - .5) * T.r, ty = (T.kind === 'bld' ? T.gh : gy(T.x, T.z)) + T.h + th * (.5 + Math.random());
-      fx.tracer(p[0], p[1], p[2], tx, ty, tz, !!w.heavy || w.type === 'autocannon'); if (Math.random() < .5) fx.spark(tx, ty, tz, 2);
+      fx.bullet(fx.wclass(w), p[0], p[1], p[2], tx, ty, tz, surfOf(T), T.r);
     },
     proj() { },
     impact(p, hit) {
-      if (!vis(p.x, p.z)) return; const k = p.vis || p.k, s = p.w.splash || (k === 'shell' ? 1.7 : 2.3);
-      fx.boom(p.x, p.y, p.z, s * (k === 'scud' ? 1.3 : 1), p.air ? 'air' : s > 6 ? 'big' : 'he'); sfx(s > 6 ? 'bigboom' : 'boom', p.x, p.z); shake(p.x, p.z, s * .12);
+      if (!vis(p.x, p.z)) return; const k = p.vis || p.k, s = p.w.splash || (k === 'shell' ? 1.7 : 2.3), cls = fx.wclass(p.w), T = hit && p.tgt ? G.byId.get(p.tgt) : null;
+      fx.impact(k === 'bomb' ? 'bomb' : cls, p.x, p.y, p.z, T ? surfOf(T) : 'ground', s * (k === 'scud' ? 1.3 : 1), !!p.air); sfx(s > 6 ? 'bigboom' : 'boom', p.x, p.z); shake(p.x, p.z, s * .12 + (cls === 'tank' ? .12 : 0));
     },
     boom(x, y, z, s, kind) { if (!vis(x, z)) return; fx.boom(x, y, z, s, kind); if (kind !== 'dust' && kind !== 'smoke') { sfx(s > 6 ? 'bigboom' : 'boom', x, z); shake(x, z, s * .1); } },
     die(e) {
