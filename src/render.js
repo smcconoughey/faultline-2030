@@ -29,7 +29,7 @@ function noiseTex() {
 const FOWV = ['#include <common>', '#include <common>\nvarying vec3 vTW;'], FOWV2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvTW=(modelMatrix*vec4(transformed,1.)).xyz;'];
 
 export function createRenderer(host, quality = 'high') {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__noLoop });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!window.__noLoop });
   renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02; host.appendChild(renderer.domElement);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(34, 1, 2, 1400);
   const NOISE = noiseTex(), fx = createFx(scene);
@@ -655,13 +655,20 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   let cr = null; const cameos = new Map();
   R.cameo = def => {
     let u = cameos.get(def.id); if (u) return u;
-    if (!cr) { cr = { r: new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false }), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.r.setSize(240, 180); cr.r.toneMapping = THREE.ACESFilmicToneMapping; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
+    if (R.lost) return '';
+    /* drawn by the main renderer into an off-screen target (a second WebGL context used to do this: two contexts sharing
+       the GPU is a needless driver risk, and textures already freed from JS after their first upload broke there) */
+    if (!cr) { cr = { rt: new THREE.WebGLRenderTarget(240, 180, { type: THREE.HalfFloatType, samples: 4 }), out: new THREE.WebGLRenderTarget(240, 180), pass: new OutputPass(), px: new Uint8Array(240 * 180 * 4), cv: document.createElement('canvas'), s: new THREE.Scene(), c: new THREE.PerspectiveCamera(30, 4 / 3, .5, 400) }; cr.cv.width = 240; cr.cv.height = 180; cr.s.add(new THREE.HemisphereLight(0xdfeaff, 0x55483a, 1.5)); const d = new THREE.DirectionalLight(0xfff0d8, 3); d.position.set(4, 8, 6); cr.s.add(d); const fl = new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-HP), new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 1 })); cr.s.add(fl); cr.s.background = new THREE.Color(0x2a323c); }
     const white = fowU.fowTex.value, wt = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); wt.needsUpdate = true; fowU.fowTex.value = wt;
     const bld = def.kind === 'bld', fa = F[def.f] || NEUTRAL, mat = makeMat({ paint: fa.paint, team: COLORS[G && G.players[me] ? G.players[me].color : 0].hex, tri: bld ? null : null }), g = assemble(bld ? bldModel(def) : unitModel(def), mat, false);
     g.rotation.y = bld ? -.6 : -.75; if (g.userData.parts.cargo) g.userData.parts.cargo.visible = false; cr.s.add(g);
     const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), rad = Math.max(sz.x, sz.y * 1.3, sz.z) * .5 + .3, D = rad / Math.tan(15 * Math.PI / 180) * .82;
     if (def.fly) g.position.y += rad * .2; cr.c.position.set(c.x + D * .5, c.y + D * .42 + (def.fly ? rad * .2 : 0), c.z + D * .78); cr.c.lookAt(c.x, c.y + (def.fly ? rad * .2 : 0), c.z);
-    cr.r.render(cr.s, cr.c); u = cr.r.domElement.toDataURL('image/jpeg', .85); cr.s.remove(g); mat.dispose(); fowU.fowTex.value = white; cameos.set(def.id, u); return u;
+    const prev = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(cr.rt); renderer.clear(); renderer.render(cr.s, cr.c); cr.pass.render(renderer, cr.out, cr.rt);
+    renderer.readRenderTargetPixels(cr.out, 0, 0, 240, 180, cr.px); renderer.setRenderTarget(prev); renderer.shadowMap.autoUpdate = sh;
+    const g2 = cr.cv.getContext('2d'), im = g2.createImageData(240, 180); for (let y = 0; y < 180; y++) im.data.set(cr.px.subarray((179 - y) * 960, (180 - y) * 960), y * 960);
+    g2.putImageData(im, 0, 0); u = cr.cv.toDataURL('image/jpeg', .85); cr.s.remove(g); mat.dispose(); fowU.fowTex.value = white; cameos.set(def.id, u); return u;
   };
   R.views = views;
   return R;
