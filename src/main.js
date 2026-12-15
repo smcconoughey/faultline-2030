@@ -134,7 +134,10 @@ R.onLost = () => {
   l.querySelector('button').onclick = () => location.reload();
 };
 
+/* frame cap: 60 fps in a match, 30 behind the menus. On a 144-240 Hz screen an uncapped loop keeps the GPU pinned at
+   full load for no visible gain, and sustained full load is what tips a shaky graphics driver over */
 function frame(now) {
+  if (!window.__noLoop && now - last < (G ? 1000 / 60 : 1000 / 30) - 2) { requestAnimationFrame(frame); return; }
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (G) {
     if (!paused) {
