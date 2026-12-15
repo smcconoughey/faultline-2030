@@ -239,9 +239,9 @@ export function aiStep(G, pl) {
   const foeArmy = A.foe ? A.foe.units.reduce((n, u) => n + (u.def.w ? 1 : 0), 0) : 99;
   let defV = 0, defT = 0; for (const e of defs) { defV += e.def.cost; if (e.def.req) defT += e.def.cost; }
   if (A.waveV == null) A.waveV = 2600 * D.wave / 12;
-  const strained = pl.strain.band >= 2, ready = defV + defT * .6 >= A.waveV || army.length + jets.length >= cap - 1 || strained;
+  const strained = pl.strain.band >= 1, ready = defV + defT * .6 >= A.waveV || army.length + jets.length >= cap - 1 || strained;
   if (G.t > A.first && ((defs.length >= (strained ? Math.min(A.wave, 10) : A.wave) && ready && G.t - A.lastWave > D.gap * (strained ? .6 : 1)) || (foeArmy < 4 && defs.length >= 5))) {
-    A.lastWave = G.t; A.wave = Math.min(cap, A.wave + 2); A.waveV = Math.min(A.waveV + 1500 * D.wave / 12, 16000);
+    A.lastWave = G.t; A.wave = Math.min(cap, 20, A.wave + 2); A.waveV = Math.min(A.waveV + 1500 * D.wave / 12, 16000);
     const go = defs.filter(e => e.hp > e.maxHp * .6 || e.def.cost < 400); for (const e of go) { e.aiS = 'atk'; atk.push(e); }
     A.launchV = atk.reduce((n, e) => n + e.def.cost, 0); A.launchN = atk.length;
     if (rng() < .35 && enemies.length > 1) A.foe = enemies[Math.floor(rng() * enemies.length)];

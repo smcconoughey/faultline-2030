@@ -51,9 +51,9 @@ export const F = {
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel', 'tower', 'traps'],
     armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_medic: .6, m_sniper: .8, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_tos: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
     bos: [
-      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'depot', 'factory', 'turret', 'aa', 'wolfbay'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'factory', 'power', 'depot', 'airfield', 'turret', 'wolfbay'],
-      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'depot', 'airfield', 'aa', 'wolfbay'],
+      ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'factory', 'turret', 'aa', 'wolfbay'],
+      ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'turret', 'tech', 'SPLIT', 'aa', 'factory', 'power', 'airfield', 'turret', 'wolfbay'],
+      ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'aa', 'wolfbay'],
     ],
   },
   ashfall: {
@@ -92,7 +92,7 @@ const u = (id, f, name, cls, desc, o) => (U[id] = { id, f, name, cls, desc, kind
 
 /* ---- Atlantic Coalition ---- */
 u('c_dozer', 'coalition', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 320, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 90, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
+u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 80, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
 u('c_ranger', 'coalition', 'Raider', 'Raid infantry', 'Marine Raiders: small teams that hit behind the line. Can capture oil derricks. Infiltration: hidden from enemies more than 12 away, moving or not, until 3 s after they fire. Direct action: +50% damage to haulers, builders, artillery and support units, and captures derricks twice as fast. Frag grenade: every 14 s, lobs a grenade at nearby enemy infantry or into an enemy-held building, flushing the garrison.', { infil: 12, raid: 1.5, nade: 1, paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft. Top attack: +40% damage against heavy armor.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { top: 1.4, aa: true, proj: 'missile' }) });
 u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery. Four infantry can ride inside and fire out. Smoke launchers: when badly damaged it pops smoke, and direct fire at it and anything close by does half damage for 6 s (every 30 s).', { smoke: 1, ride: 4, paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee', gun: 'mg' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
