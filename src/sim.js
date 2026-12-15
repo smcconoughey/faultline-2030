@@ -221,12 +221,15 @@ export function createGame(cfg, fx) {
     if (src && src.alive && src.team !== e.team) {
       const sp = G.players[src.p]; if (sp) { if (e.kind === 'bld') sp.stats.razed++; else sp.stats.kills++; if (e.p >= 0) sp.xp += e.def.cost * .5; }
       if (src.kind === 'unit' && src.def.scav && e.def.armor === 'inf' && (src.scav || 0) < 3) { src.scav = (src.scav || 0) + 1; src.dmgM *= 1.1; G.fx.promote(src); }
-      if (src.kind === 'unit') { src.kills++; src.xp += Math.max(.25, e.def.cost / Math.max(300, src.def.cost)); while (src.vet < 3 && src.xp >= RANKS[src.vet + 1].xp) { promote(src, src.vet + 1); G.fx.promote(src); } }
+      if (src.kind === 'unit') { src.kills++; src.xp += Math.max(.25, e.def.cost / Math.max(300, src.def.cost)); while (src.vet < 3 && src.xp >= RANKS[src.vet + 1].xp) { promote(src, src.vet + 1); G.fx.promote(src); G.ev.push({ k: 'promo', p: src.p, id: src.id, vet: src.vet, name: src.def.name, kills: src.kills }); } }
+      /* what the HUD announcer and the after-action report count; events only, nothing here feeds back into the match */
+      if (e.p >= 0 || e.kind === 'unit') G.ev.push({ k: 'kill', p: src.p, v: e.p, sid: src.kind === 'unit' ? src.id : 0, sd: src.def.id, vk: e.kind === 'bld' ? 'bld' : e.def.fly ? 'air' : e.def.armor === 'inf' ? 'inf' : 'veh', cost: e.def.cost || 0, vet: e.vet || 0, x: e.x, z: e.z });
     }
+    if (e.kind === 'unit' && e.vet >= 2 && pl) G.ev.push({ k: 'fallen', p: e.p, id: e.id, vet: e.vet, name: e.def.name, kills: e.kills, x: e.x, z: e.z });
     if (pl && e.kind === 'unit' && e.def.armor === 'inf' && !e.in && !e.def.role) downed(e, pl);
     if (e.def.dms && !e.in) lob(e, e.x, gy(e.x, e.z) + 1, e.z, e.x, e.z, e.def.dms.dmg, e.def.dms);   /* saboteur's dead man's switch */
     G.fx.die(e);
-    if (pl && e.kind === 'bld' && !e.sold) G.ev.push({ k: 'lost', p: e.p, x: e.x, z: e.z, name: e.def.name });
+    if (pl && e.kind === 'bld' && !e.sold) G.ev.push({ k: 'lost', p: e.p, x: e.x, z: e.z, name: e.def.name, role: e.def.role });
   }
   G.kill = kill; G.hurt = hurt;
   function hurt(t, dmg, w, src, k = 1) {
@@ -1256,6 +1259,47 @@ export function createGame(cfg, fx) {
     else if (e.o.t === 'attack' || hyp(e.x - cx, e.z - cz) > (esc ? 8 : R * .5)) { const a = (e.id % 8) / 8 * TAU; let tx = cx + Math.cos(a) * 4.5, tz = cz + Math.sin(a) * 4.5; if (!free(cellAt(tx, tz), false)) { const c = nearFree(M.cellC(tx), M.cellC(tz), false, 12); if (c >= 0) { tx = M.cwx(c % N); tz = M.cwx(c / N | 0); } } if (e.o.t !== 'amove' || hyp(e.o.x - tx, e.o.z - tz) > 6) { e.tgt = 0; e.o = { t: 'amove', x: tx, z: tz }; reqPath(e, tx, tz); } }
   }
 
+  /* ---------- supply drops ----------
+     With cfg.drops on, a crate parachutes onto contested ground every so often (first at 1:15, then every 55 s, two on the ground at most).
+     The first ground unit to reach it opens it for cash, a field promotion, a repair or an intel sweep. Crates use their own random stream
+     and id counter, so they never shift the rest of the match's random numbers or entity ids. */
+  const CRATE = { first: 75, every: 55, max: 2, fall: 6, life: 90, cash: 800 }, crng = mkRng((cfg.seed || 1) * 613 + 29);
+  G.crates = []; G.dropT = CRATE.first; let crateId = 1;
+  function dropCrate() {
+    const ps = G.players.filter(p => p.alive); if (ps.length < 1) return;
+    for (let k = 0; k < 16; k++) {
+      const a = ps[Math.floor(crng() * ps.length)], b = ps.length > 1 ? ps[Math.floor(crng() * ps.length)] : null;
+      let x, z;
+      if (b && b !== a && b.team !== a.team) { const u = .3 + crng() * .4, ang = crng() * TAU, s = hyp(b.sx - a.sx, b.sz - a.sz) * .18 * crng(); x = a.sx + (b.sx - a.sx) * u + Math.cos(ang) * s; z = a.sz + (b.sz - a.sz) * u + Math.sin(ang) * s; }
+      else { const ang = crng() * TAU, r = HALF * (.15 + crng() * .55); x = Math.cos(ang) * r; z = Math.sin(ang) * r; }
+      if (Math.abs(x) > HALF - 12 || Math.abs(z) > HALF - 12) continue;
+      const c = cellAt(x, z); if (c < 0 || !free(c, false)) continue;
+      let close = false; for (const pl of G.players) for (const bd of pl.blds) if (bd.alive && hyp(bd.x - x, bd.z - z) < 28) { close = true; break; }
+      if (close || G.crates.some(q => hyp(q.x - x, q.z - z) < 30)) continue;
+      const r = crng(), kind = r < .35 ? 'cash' : r < .6 ? 'vet' : r < .8 ? 'repair' : 'intel';
+      const cr = { id: crateId++, x, z, kind, land: G.t + CRATE.fall, until: G.t + CRATE.fall + CRATE.life };
+      G.crates.push(cr); G.fx.crate(cr); G.ev.push({ k: 'drop', x, z, id: cr.id }); return;
+    }
+  }
+  function openCrate(cr, e) {
+    const pl = G.players[e.p]; cr.taken = e.p; let amt = 0, n = 0;
+    if (cr.kind === 'cash') { amt = CRATE.cash; pl.credits += amt; pl.stats.earned += amt; G.fx.cash(e, amt); }
+    else if (cr.kind === 'vet') near(cr.x, cr.z, 12, u => { if (u.alive && u.kind === 'unit' && u.p === e.p && !u.in && !u.def.role && u.vet < 3 && hyp(u.x - cr.x, u.z - cr.z) < 12) { promote(u, u.vet + 1); u.xp = Math.max(u.xp, RANKS[u.vet].xp); G.fx.promote(u); n++; } });
+    else if (cr.kind === 'repair') near(cr.x, cr.z, 16, u => { if (u.alive && u.kind === 'unit' && u.p === e.p && !u.in && u.hp < u.maxHp && hyp(u.x - cr.x, u.z - cr.z) < 16) { u.hp = u.maxHp; G.fx.heal(u); n++; } });
+    else for (const q of G.players) if (q.alive && q.team !== e.team) { for (const b of q.blds) if (b.alive && b.def.role === 'hq') G.reveal.push({ team: e.team, x: b.x, z: b.z, r: 34, until: G.t + 10 }); n++; }
+    pl.xp += 150; pl.stats.crates = (pl.stats.crates || 0) + 1;
+    G.fx.crateOpen(cr, e); G.ev.push({ k: 'crate', p: e.p, kind: cr.kind, x: cr.x, z: cr.z, amt, n, id: cr.id });
+  }
+  function updCrates() {
+    if (G.t >= G.dropT) { G.dropT = G.t + CRATE.every; if (G.crates.length < CRATE.max) dropCrate(); }
+    for (const cr of G.crates) {
+      if (cr.taken !== undefined || G.t < cr.land) continue;
+      let best = null; near(cr.x, cr.z, 3.5, u => { if (u.alive && u.kind === 'unit' && u.p >= 0 && !u.in && !u.def.fly && u.h < 2 && !u.def.auto && hyp(u.x - cr.x, u.z - cr.z) < u.r + 1.6 && (!best || u.id < best.id)) best = u; });
+      if (best) openCrate(cr, best);
+    }
+    G.crates = G.crates.filter(cr => cr.taken === undefined && cr.until > G.t);
+  }
+
   /* ---------- tick ---------- */
   index(); updVision();
   for (const pl of G.players) if (pl.ai) aiInit(G, pl);
@@ -1273,6 +1317,7 @@ export function createGame(cfg, fx) {
     }
     if (G.tick % 10 === 0) updAuras();
     updDowned();
+    if (cfg.drops && G.tick % 5 === 0) updCrates();
     runPaths();
     const E = G.ents, n = E.length;
     for (let i = 0; i < n; i++) {

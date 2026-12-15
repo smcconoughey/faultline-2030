@@ -20,7 +20,7 @@ function startDemo() {
   if (noDemo) return;
   const maps = MAPS.filter(m => m.players <= 4), def = maps[demoN++ % maps.length], fs = ['coalition', 'meridian', 'ashfall'];
   const players = Array.from({ length: def.players }, (_, i) => { const f = fs[(i + demoN) % 3]; return { f, gen: gensOf(f)[i % 3], team: 100 + i, color: i, ai: 'hard', start: i }; });
-  demo = createGame({ map: def.id, players, credits: 14000, fog: false, seed: 11 + demoN, local: 0, spectate: true }, R.hooks);
+  demo = createGame({ map: def.id, players, credits: 14000, fog: false, drops: true, seed: 11 + demoN, local: 0, spectate: true }, R.hooks);
   setMuted(true); R.setGame(demo, 0, true); demoCut = 0; demoFx = { x: demo.players[0].sx, z: demo.players[0].sz }; R.cam.x = demoFx.x; R.cam.z = demoFx.z; R.cam.dist = 92; acc = 0;
 }
 function stepDemo(dt) {

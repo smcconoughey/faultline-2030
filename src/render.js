@@ -54,7 +54,19 @@ export function createRenderer(host, quality = 'high') {
   R = { renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
   let G = null, M = null, me = 0, myTeam = 0, world = null, fowData = null, fowA = null, fowB = null, fowTex = null, fowT = 0, shakeA = 0;
   const rockets = [], fears = [], rocketMat = new THREE.MeshStandardMaterial({ color: 0xe9e9e4, roughness: .5, metalness: .3 });
-  const mapTex = [], views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map();
+  const mapTex = [], views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map(), crateViews = new Map();
+  /* supply crate: olive box with straps, a parachute while it falls and a light column with flare smoke once it is down */
+  const crateMats = { box: new THREE.MeshStandardMaterial({ color: 0x5d6b3b, roughness: .85 }), strap: new THREE.MeshStandardMaterial({ color: 0x2a2a22, roughness: .9 }), mark: new THREE.MeshStandardMaterial({ color: 0xffd040, emissive: 0x4a3600, roughness: .6 }), chute: new THREE.MeshStandardMaterial({ color: 0xe9e2cf, roughness: .9, side: THREE.DoubleSide }), line: new THREE.LineBasicMaterial({ color: 0x222222 }) };
+  function crateModel() {
+    const g = new THREE.Group(), M = crateMats, box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.5), M.box); box.position.y = .55; box.castShadow = true; g.add(box);
+    for (const a of [0, Math.PI / 2]) { const s = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.16, .16), M.strap); s.position.y = .55; s.rotation.y = a; g.add(s); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(.7, .04, .7), M.mark); top.position.y = 1.13; g.add(top);
+    const chute = new THREE.Group(), dome = new THREE.Mesh(new THREE.SphereGeometry(3, 14, 6, 0, TAU, 0, Math.PI / 2.6), M.chute); dome.position.y = 4.2; chute.add(dome);
+    const pts = []; for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; pts.push(0, 1.1, 0, Math.cos(a) * 2.4, 5.6, Math.sin(a) * 2.4); }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); chute.add(new THREE.LineSegments(lg, M.line)); g.add(chute);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.35, .6, 16, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); beam.position.y = 8; g.add(beam);
+    g.userData = { chute, beam }; return g;
+  }
   const wreckMat = makeMat({ paint: [0x5a4a3c, 0x3e352e, 0x2c2622], team: 0x2a2624, tint: 0x9a8e84 });
   const charMat = makeMat({ paint: [0x2f2924, 0x1f1b18, 0x4c3324], team: 0x1d1a17, tint: 0x857a70, dusty: .25 });
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -393,6 +405,8 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     },
     spawn() { }, placed(b) { sfx('place', b.x, b.z); }, built(b) { if (b.p === me) sfx('built'); if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, b.r * 1.6, 0x9fe8ff, .7); },
     cash(e, amt) { if (e.p === me) R.floats.push({ x: e.x, y: gy(e.x, e.z) + (e.h || 0) + 3, z: e.z, text: '+$' + amt, t: 0, c: '#ffe066' }); },
+    crate(cr) { if (G && !R.spectate) sfx('jet', cr.x, cr.z); },
+    crateOpen(cr, e) { const y = gy(cr.x, cr.z); fx.ring(cr.x, y, cr.z, 5, 0xffd040, .9); fx.ring(cr.x, y, cr.z, 9, 0xffffff, .5); if (e.p === me) { sfx('rank'); R.floats.push({ x: cr.x, y: y + 4, z: cr.z, text: { cash: 'SUPPLY: CASH', vet: 'SUPPLY: FIELD PROMOTION', repair: 'SUPPLY: REPAIR KIT', intel: 'SUPPLY: INTEL' }[cr.kind], t: 0, c: '#ffd040' }); } },
     promote(e) { if (vis(e.x, e.z)) fx.ring(e.x, gy(e.x, e.z), e.z, 3, 0xffe066, .8); if (e.p === me) sfx('rank'); },
     capture(b) { if (vis(b.x, b.z)) fx.ring(b.x, b.gh, b.z, 6, 0xffffff, .9); if (b.p === me) sfx('built'); },
     ignite(zn) { if (vis(zn.x, zn.z)) fx.scorch(zn.x, zn.y, zn.z, zn.r * 2.3); },
@@ -509,7 +523,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
 
   /* ---------- per frame ---------- */
   R.setGame = (g, local, spectate) => {
-    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; for (const r of rockets) if (r.g) scene.remove(r.g); rockets.length = 0; fears.length = 0; mats.clear(); flagMats.clear(); R.sel.clear(); R.floats.length = 0;
+    for (const v of views.values()) scene.remove(v.g); views.clear(); for (const v of corpses) dropCorpse(v); corpses.length = 0; for (const p of planes) scene.remove(p.g); planes.length = 0; for (const r of rockets) if (r.g) scene.remove(r.g); rockets.length = 0; fears.length = 0; crateViews.clear(); mats.clear(); flagMats.clear(); R.sel.clear(); R.floats.length = 0;
     G = g; M = g.M; me = local; myTeam = g.players[local] ? g.players[local].team : -1; R.spectate = !!spectate; R.G = g;
     buildWorld();
     const pl = g.players[local] || g.players[0]; R.cam.x = pl.sx; R.cam.z = pl.sz; R.cam.dist = 105; R.cam.yaw = 0; R.cam.y = gy(pl.sx, pl.sz);
@@ -575,6 +589,16 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     if (G.wrecks) {
       for (const w of G.wrecks) if (w.amt > 0 && !wreckViews.has(w.id)) { let g; if (WORLD.scrapPile) g = assemble(WORLD.scrapPile(), R.civMat); else { g = new THREE.Mesh(new THREE.BoxGeometry(2.2, .5, 1.6), wreckMat); } g.position.set(w.x, gy(w.x, w.z) + .03, w.z); g.rotation.y = (w.id * 2.3) % TAU; world.add(g); wreckViews.set(w.id, { w, g }); }
       for (const [id, wv] of wreckViews) { if (wv.w.amt <= 0 || wv.w.until <= G.t) { world.remove(wv.g); wreckViews.delete(id); } else wv.g.visible = R.spectate || G.seenAt(myTeam, wv.w.x, wv.w.z); }
+    }
+    if (G.crates) {
+      const live = new Set(); for (const cr of G.crates) { live.add(cr.id); if (!crateViews.has(cr.id)) { const g = crateModel(); world.add(g); crateViews.set(cr.id, { cr, g }); } }
+      for (const [id, cv] of crateViews) {
+        const cr = cv.cr, g = cv.g; if (!live.has(id)) { world.remove(g); crateViews.delete(id); continue; }
+        const gh = gy(cr.x, cr.z), fall = Math.max(0, cr.land - G.t), U = g.userData;
+        g.position.set(cr.x, gh + fall * 7.5, cr.z); g.rotation.y = (cr.id * 1.7) % TAU + fall * .25; U.chute.visible = fall > 0; U.beam.visible = fall <= 0;
+        U.beam.material.opacity = .22 + .14 * Math.sin(G.t * 4); U.beam.scale.y = 1 + .06 * Math.sin(G.t * 2.3);
+        if (fall <= 0 && Math.random() < dt * 9) fx.smoke.emit(cr.x + .9, gh + .9, cr.z + .9, rnd(-.2, .2), rnd(1.6, 2.6), rnd(-.2, .2), rnd(2, 3), .5, 3, .95, .74, .22, .55, -.1, .4);
+      }
     }
     for (const pv of pileViews) { const k = pv.p.amt / pv.p.max, P = pv.g.userData.parts; pv.g.visible = k > 0 && (R.spectate || G.seenAt(myTeam, pv.p.x, pv.p.z)); P.s3.visible = k > .75; P.s2.visible = k > .5; P.s1.visible = k > .25; }
     /* rally flag */

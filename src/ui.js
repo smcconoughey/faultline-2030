@@ -2,6 +2,7 @@ import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf, CHOICE, KI
 import { MAPS, mapById, buildMap } from './maps.js';
 import { $, fmtTime, clamp } from './util.js';
 import { sfx, initAudio, setVolume, setListener } from './audio.js';
+import { load as loadCareer, save as saveCareer, tracker, levelOf, xpFor, titleOf, insignia, MEDALS, contractText, contractXp, callsign, VET_RANK } from './career.js';
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const HOT = ['Q', 'W', 'E', 'R', 'T', 'Y', 'Z', 'X', 'C', 'V', 'B', 'N'];
@@ -53,8 +54,41 @@ export function createUI(R, app) {
   const msgT = {};
   function msg(text, cls = '', key) { const now = performance.now(); if (key) { if (now - (msgT[key] || 0) < 4000) return; msgT[key] = now; } const m = $('#msgs'), d = el('div', cls, text); m.appendChild(d); while (m.children.length > 6) m.firstChild.remove(); setTimeout(() => d.remove(), 7000); }
 
+
+  /* ---------- career, announcer ---------- */
+  let career = loadCareer(), trk = null, histT = 0, scoreShown = 0;
+  const lvPct = xp => { const lv = levelOf(xp), a = xpFor(lv), b = xpFor(lv + 1); return { lv, p: (xp - a) / (b - a), into: xp - a, need: b - a }; };
+  function ann(big, small = '', cls = '') {
+    const box = $('#ann'), d = el('div', 'a ' + cls, `<b>${big}</b>${small ? `<small>${small}</small>` : ''}`);
+    box.appendChild(d); while (box.children.length > 3) box.firstChild.remove(); setTimeout(() => d.remove(), 3300);
+  }
+  const MULTI = { 6: ['Multi kill', 'multi'], 12: ['Rampage', 'multi'], 20: ['Unstoppable', 'multi'] };
+  function announce(list) {
+    for (const a of list) {
+      if (a.medal) { const M = MEDALS[a.medal]; ann(`<i>${M.ic}</i>Medal: ${M.name}`, M.desc, 'medal'); sfx('medal'); }
+      else if (a.contract) { ann('Contract complete', `${contractText(a.contract)} · +${contractXp(a.contract).toLocaleString('en-US')} XP`, 'con'); sfx('medal'); }
+      else if (a.multi) { ann(MULTI[a.multi][0], a.multi + ' kills in 4 seconds'); sfx('multi'); }
+    }
+  }
+  function renderCareer() {
+    const c = career, L = lvPct(c.xp), box = $('#career'); if (!box) return;
+    box.innerHTML = `<div class="crow">${insignia(L.lv)}<div><b>${titleOf(L.lv)}</b><small>Command level ${L.lv}</small></div></div>
+      <div class="xpb"><i style="width:${(L.p * 100).toFixed(1)}%"></i></div><div class="xpt"><span>${L.into.toLocaleString('en-US')} / ${L.need.toLocaleString('en-US')} XP</span><span>${(() => { let k = L.lv + 1; while (titleOf(k) === titleOf(L.lv) && k < L.lv + 12) k++; return `${titleOf(k)} at level ${k}`; })()}</span></div>
+      <div class="cst"><div><b>${c.wins}</b>Wins</div><div><b>${c.streak}</b>Streak</div><div><b>${Object.keys(c.medals).length}/${Object.keys(MEDALS).length}</b>Medals</div></div>
+      <div class="con"><h4>Contracts</h4>${c.contracts.map(k => `<div><span class="x">+${contractXp(k).toLocaleString('en-US')} XP</span>${contractText(k)}<div class="bar"><i style="width:${k.have / k.goal * 100}%"></i></div></div>`).join('')}</div>`;
+  }
+  function renderRecord() {
+    const c = career, L = lvPct(c.xp), t = c.totals, fr = Object.keys(F).map(k => { const r = c.byF[k] || { w: 0, l: 0 }; return `${F[k].short || F[k].name}: ${r.w}–${r.l}`; }).join(' · ');
+    $('#recb').innerHTML = `<div class="crow">${insignia(L.lv)}<div><b>${titleOf(L.lv)} · level ${L.lv}</b><small>${c.xp.toLocaleString('en-US')} career XP · ${c.played} matches · ${c.wins} wins · best streak ${c.bestStreak}</small></div></div>
+      <div class="sl" style="max-width:520px"><span>Record by faction</span><b>${fr}</b><span>Enemy units destroyed</span><b>${(t.kills || 0).toLocaleString('en-US')}</b><span>Buildings razed</span><b>${(t.bld || 0).toLocaleString('en-US')}</b><span>Supply crates opened</span><b>${t.crates || 0}</b><span>Heroic units raised</span><b>${t.heroic || 0}</b><span>Best score</span><b>${(c.best.score || 0).toLocaleString('en-US')}</b></div>
+      <div class="medals">${Object.entries(MEDALS).map(([id, M]) => `<div class="md${c.medals[id] ? '' : ' no'}"><i>${M.ic}</i><div><b>${M.name}${c.medals[id] ? `<em>×${c.medals[id]}</em>` : ''}</b><small>${M.desc}</small></div></div>`).join('')}</div>`;
+  }
+  $('#career').onclick = () => { sfx('click'); renderRecord(); show('rec'); }; $('#brback').onclick = () => show('menu');
+  /* a match left early (quit or restart) counts as a loss */
+  function closeCareer() { if (trk && !trk.done && G && !G.over && !spectate) { trk.finish(false, true); } trk = null; renderCareer(); }
+
   /* ---------- skirmish setup ---------- */
-  const S = { map: 'starfall', slots: [], credits: 5000, fog: 1 }, prevCache = {}, net = app.net; let online = false;
+  const S = { map: 'starfall', slots: [], credits: 5000, fog: 1, drops: 1 }, prevCache = {}, net = app.net; let online = false;
   function defaultSlots() {
     const d = mapById(S.map), ps = online ? [...net.peers] : [];
     S.slots = Array.from({ length: d.players }, (_, i) => { const p = i && ps[i - 1]; return { type: !i ? 'you' : p ? 'net:' + p[0] : 'medium', f: p ? p[1].f : 'random', gen: p ? p[1].gen : 'random', team: d.teams ? d.teams[i] : 0, color: i }; });
@@ -92,7 +126,7 @@ export function createUI(R, app) {
     if (!you) gd.innerHTML = '<b>Observer mode.</b> No human player: you will watch the bots fight with the whole map revealed.';
     else if (you.f === 'random') gd.innerHTML = '<b>Random faction.</b> Pick a faction to choose your general.';
     else { const f = F[you.f]; gd.innerHTML = `<b style="color:${f.ui}">${f.name}.</b> ${f.blurb}` + (you.gen !== 'random' ? `<br><b>${GENERALS[you.gen].name}, ${GENERALS[you.gen].title}.</b> ${GENERALS[you.gen].desc} Powers: ${GENERALS[you.gen].powers.map(p => POW[p].name).join(', ')}.` : '<br>General: random.'); }
-    $('#ocash').value = S.credits; $('#ofog').value = S.fog;
+    $('#ocash').value = S.credits; $('#ofog').value = S.fog; $('#odrop').value = S.drops;
     drawPreview();
     if (online) net.all({ k: 'lobby', map: mapById(S.map).name, rows: S.slots.filter(o => o.type !== 'closed').map(o => { const p = peerOf(o); return [o.type === 'you' ? myName() : p ? p.name : (DIFF[o.type] ? DIFF[o.type].name + ' AI' : 'AI'), o.f === 'random' ? 'Random' : F[o.f].name, o.team ? 'Team ' + o.team : 'No team']; }) });
   }
@@ -101,7 +135,7 @@ export function createUI(R, app) {
     const players = act.map(({ s, i }) => { const p = online && peerOf(s), f = s.f === 'random' ? Object.keys(F)[Math.floor(Math.random() * 3)] : s.f, gs = gensOf(f); return { f, gen: s.gen === 'random' || !gs.includes(s.gen) ? gs[Math.floor(Math.random() * gs.length)] : s.gen, team: s.team || 100 + i, color: s.color, ai: s.type === 'you' || p ? null : DIFF[s.type] ? s.type : 'medium', net: p ? +s.type.slice(4) : undefined, start: i, name: s.type === 'you' ? (online ? myName() : 'You') : p ? p.name : (DIFF[s.type] || DIFF.medium).name + ' AI ' + (i + 1) }; });
     if (new Set(players.map(p => p.team)).size < 2) return null;
     const local = players.findIndex(p => !p.ai && !p.net);
-    return { map: S.map, players, credits: S.credits, fog: !!S.fog, seed: Math.floor(Math.random() * 1e6) + 1, local: Math.max(0, local), spectate: local < 0 };
+    return { map: S.map, players, credits: S.credits, fog: !!S.fog, drops: !!S.drops, seed: Math.floor(Math.random() * 1e6) + 1, local: Math.max(0, local), spectate: local < 0 };
   }
   const show = id => { for (const s of document.querySelectorAll('.scr')) s.style.display = s.id === id ? 'flex' : 'none'; };
   $('#bskirm').onclick = () => { initAudio(); sfx('click'); if (online) { online = false; net.leave(); S.slots = []; } if (!S.slots.length) defaultSlots(); renderSetup(); show('setup'); };
@@ -113,7 +147,7 @@ export function createUI(R, app) {
   };
   $('#bcback').onclick = () => show('menu');
   $('#bhelp').onclick = () => show('help'); $('#bhback').onclick = () => show(G ? 'pause' : 'menu'); $('#bback').onclick = () => show('menu');
-  $('#ocash').onchange = e => { S.credits = +e.target.value; }; $('#ofog').onchange = e => { S.fog = +e.target.value; };
+  $('#ocash').onchange = e => { S.credits = +e.target.value; }; $('#ofog').onchange = e => { S.fog = +e.target.value; }; $('#odrop').onchange = e => { S.drops = +e.target.value; };
   $('#bstart').onclick = launch;
   function fullscreen(on) {
     const d = document.documentElement, kb = navigator.keyboard;
@@ -164,12 +198,12 @@ export function createUI(R, app) {
   function netStart(c) {
     if (!c || !mapById(c.map) || !Array.isArray(c.players) || c.players.length < 2 || c.players.length > 8) return;
     const players = c.players.map((p, i) => { const f = F[p.f] ? p.f : 'coalition', gs = gensOf(f); return { f, gen: gs.includes(p.gen) ? p.gen : gs[0], team: +p.team || 100 + i, color: (+p.color || 0) % COLORS.length, ai: p.ai == null ? null : DIFF[p.ai] ? p.ai : 'medium', start: +p.start || 0, name: clean(p.name, 24) }; });
-    const cfg = { map: c.map, players, credits: clamp(+c.credits || 5000, 1000, 50000), fog: !!c.fog, seed: +c.seed | 0 || 1, local: clamp(+c.local | 0, 0, players.length - 1), spectate: !!c.spectate };
+    const cfg = { map: c.map, players, credits: clamp(+c.credits || 5000, 1000, 50000), fog: !!c.fog, drops: !!c.drops, seed: +c.seed | 0 || 1, local: clamp(+c.local | 0, 0, players.length - 1), spectate: !!c.spectate };
     initAudio(); $('#load').style.display = 'flex'; show(''); setTimeout(() => { app.start(cfg, null, true); $('#load').style.display = 'none'; }, 30);
   }
   function netWait(names) { const e = $('#netw'); e.style.display = names ? 'block' : 'none'; if (names) e.textContent = 'Waiting for ' + (names.join(', ') || 'players') + '…'; }
   $('#bmenu').onclick = () => togglePause(true); $('#bresume').onclick = () => togglePause(false);
-  $('#brestart').onclick = () => { show(''); app.restart(); }; $('#bquit').onclick = $('#equit').onclick = () => { app.stop(); };
+  $('#brestart').onclick = () => { closeCareer(); show(''); app.restart(); }; $('#bquit').onclick = $('#equit').onclick = () => { closeCareer(); app.stop(); };
   $('#eagain').onclick = () => { show(''); app.restart(); }; $('#ewatch').onclick = () => { show(''); R.spectate = spectate = true; app.setPaused(false); };
   $('#ovol').oninput = e => setVolume(e.target.value / 100); $('#ospd').onchange = e => app.setSpeed(+e.target.value);
   function togglePause(p) { if (!G || ended) return; app.setPaused(p); show(p ? 'pause' : ''); }
@@ -187,8 +221,9 @@ export function createUI(R, app) {
     const pw = $('#pows'); pw.innerHTML = ''; pw.style.setProperty('--pcols', Math.max(2, Math.ceil(pl.pw.length / 2)));
     pl.pw.forEach((s, i) => { const P = POW[s.id], b = el('div', 'pw', `<i class="im"></i><span class="key">F${i + 1}</span><div class="pn">${P.name}</div><div class="pc"></div>`); bg(b.firstChild, { kind: 'pow', id: s.id }); b.onclick = () => armPower(s.id); b.onmouseenter = () => tip(b, { title: P.name, cls: (P.sw ? 'Superweapon' : P.gate ? 'Subversion' : i < 3 ? 'General\'s power' : 'Faction power') + ' · F' + (i + 1), desc: P.desc + ` Recharge ${Math.round(s.max)}s.`, req: pl.locked(s) ? lockText(s) : '' }); b.onmouseleave = () => tip(null); pw.appendChild(b); s.el = b; s.wasRdy = null; });
     if (!spectate) msg(`${GENERALS[pl.gen].name} reporting. Build a base and destroy the enemy.`, 'good');
+    career = loadCareer(); trk = spectate ? null : tracker(G, me, career); histT = 0; scoreShown = 0; $('#ann').innerHTML = ''; $('#score').style.display = trk ? '' : 'none';
   }
-  function unbind() { G = null; $('#hud').style.display = 'none'; octx.clearRect(0, 0, ov.width, ov.height); show('menu'); }
+  function unbind() { if (trk && !trk.done) closeCareer(); trk = null; renderCareer(); G = null; $('#hud').style.display = 'none'; octx.clearRect(0, 0, ov.width, ov.height); show('menu'); }
 
   const selEnts = () => { const out = []; for (const id of R.sel) { const e = G.byId.get(id); if (e) out.push(e); else R.sel.delete(id); } return out; };
   const mine = e => (e.p === me || (e.def.civ && e.occ === me)) && !spectate;
@@ -245,7 +280,7 @@ export function createUI(R, app) {
     const desc = $('#idesc'); port.classList.toggle('none', !es.length); desc.classList.toggle('hint', !es.length);
     if (!es.length) { port.style.backgroundImage = ''; port.firstChild.textContent = ''; $('#iname').textContent = spectate ? 'Observer' : 'No selection'; $('#icls').textContent = ''; desc.innerHTML = spectate ? hints([['Arrows', 'scroll'], ['Wheel', 'zoom'], ['[ ]', 'rotate'], ['Click', 'inspect a unit']]) : HINT; $('#istat').innerHTML = ''; $('#ihp').style.display = 'none'; return; }
     $('#ihp').style.display = '';
-    if (one) { const d = one.def; bg(port, d); port.firstChild.textContent = one.def.civ && one.occ >= 0 ? G.players[one.occ].name : one.p < 0 ? 'Neutral' : one.p === me ? '' : G.players[one.p].name; $('#iname').textContent = d.name + (one.vet ? ' · ' + RANKS[one.vet].name : ''); $('#icls').textContent = d.cls; $('#idesc').textContent = d.desc; }
+    if (one) { const d = one.def; bg(port, d); port.firstChild.textContent = one.def.civ && one.occ >= 0 ? G.players[one.occ].name : one.p < 0 ? 'Neutral' : one.p === me ? '' : G.players[one.p].name; $('#iname').textContent = d.name + (one.vet && one.kind === 'unit' ? ` “${callsign(one.id)}” · ` + RANKS[one.vet].name + (one.kills ? ` · ${one.kills} kills` : '') : ''); $('#icls').textContent = d.cls; $('#idesc').textContent = d.desc; }
     else {
       const by = {}; for (const e of es) (by[e.def.id] = by[e.def.id] || []).push(e); const top = es[0].def; bg(port, top); port.firstChild.textContent = '';
       const nt = Object.keys(by).length; $('#iname').textContent = es.length + ' selected'; $('#icls').textContent = nt + (nt === 1 ? ' type' : ' types'); $('#idesc').textContent = ''; $('#istat').innerHTML = '';
@@ -461,6 +496,7 @@ export function createUI(R, app) {
       fg.putImageData(im, 0, 0); c.drawImage(fogCv, 0, 0, W, W);
     }
     for (const p of G.piles) if (p.amt > 0 && (spectate || G.seenAt(pl.team, p.x, p.z))) { c.fillStyle = '#ffd040'; c.fillRect(P(p.x) - 2.5, P(p.z) - 2.5, 5, 5); }
+    if (G.crates) for (const cr of G.crates) { const x = P(cr.x), y = P(cr.z), r = 5 + Math.sin(performance.now() / 160) * 1.5; c.fillStyle = '#000'; c.beginPath(); c.moveTo(x, y - r - 1.5); c.lineTo(x + r + 1.5, y); c.lineTo(x, y + r + 1.5); c.lineTo(x - r - 1.5, y); c.fill(); c.fillStyle = '#ffd040'; c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.fill(); }
     for (const e of G.ents) {
       if (e.in || (e.def.civ && e.occ < 0) || (!spectate && e.team !== pl.team && !(e.kind === 'bld' && !e.def.stealth ? G.seenAt(pl.team, e.x, e.z) : G.sees(pl.team, e)))) continue;
       const op = e.def.civ ? e.occ : e.p, col = op < 0 ? '#e8e8e8' : '#' + COLORS[G.players[op].color].hex.toString(16).padStart(6, '0'), s = e.kind === 'bld' ? Math.max(5, e.def.size * 2 * k) : e.def.armor === 'inf' ? 3 : 4.5;
@@ -475,7 +511,13 @@ export function createUI(R, app) {
   function events() {
     for (const ev of G.ev) {
       const mineEv = ev.p === me && !spectate;
+      if (trk) announce(trk.event(ev, G.t));
       switch (ev.k) {
+        case 'kill': if (trk && trk.firstBlood === ev.p && !trk.fbSaid) { trk.fbSaid = 1; if (ev.p !== me && G.players[ev.p].team !== pl.team) ann('First blood', 'to ' + G.players[ev.p].name, 'bad'); } break;
+        case 'promo': if (mineEv) { const nm = `${ev.name} “${callsign(ev.id)}”`; if (ev.vet >= 2) ann(`${VET_RANK[ev.vet]} ${callsign(ev.id)}`, `${ev.name} promoted to ${RANKS[ev.vet].name} · ${ev.kills} kills`, 'hero'); else msg(`${nm} promoted to ${RANKS[ev.vet].name}.`, 'good', 'promo'); } break;
+        case 'fallen': if (mineEv) { msg(`${RANKS[ev.vet].name} ${ev.name} “${callsign(ev.id)}” has fallen after ${ev.kills} kills.`, 'warn'); if (ev.vet === 3) ann(`${callsign(ev.id)} is down`, `Heroic ${ev.name} lost after ${ev.kills} kills`, 'bad'); } break;
+        case 'drop': msg('Supply drop inbound. First unit to reach the crate claims it.', '', 'drop'); pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ffd040' }); sfx('ready'); break;
+        case 'crate': if (mineEv) msg({ cash: `Supply crate: $${ev.amt} in cash.`, vet: `Supply crate: field promotion for ${ev.n} unit${ev.n === 1 ? '' : 's'}.`, repair: `Supply crate: ${ev.n} unit${ev.n === 1 ? '' : 's'} repaired.`, intel: 'Supply crate: enemy headquarters located.' }[ev.kind], 'good'); else if (!spectate && G.players[ev.p].team !== pl.team && G.seenAt(pl.team, ev.x, ev.z)) msg(`${G.players[ev.p].name} grabbed a supply crate.`, 'warn', 'crate'); break;
         case 'ready': if (mineEv) { msg(ev.name + ' ready.', '', 'rdy' + ev.name); sfx('ready'); } break;
         case 'built': if (mineEv && !ev.field) msg('Construction complete: ' + ev.name + '.', 'good'); break;
         case 'maxed': if (mineEv) msg(`Limit reached: ${ev.name}.`, 'warn', 'maxed'); break;
@@ -505,11 +547,93 @@ export function createUI(R, app) {
     }
     G.ev.length = 0;
   }
+  /* ---------- after-action report ----------
+     Plays out as a short reveal: verdict, grade stamp, score count-up, the battle timeline drawing itself, XP rows ticking in,
+     then medals stamping down one by one. Everything is read from the match tracker; nothing goes back into the sim. */
   function endScreen(win, canWatch) {
     ended = !canWatch; app.setPaused(true); setMode(null);
-    $('#etitle').textContent = spectate ? 'Battle over' : win ? 'Victory' : 'Defeat'; $('#etitle').style.color = win || spectate ? '#4ade80' : '#f05545'; $('#ewatch').style.display = canWatch ? 'block' : 'none';
-    $('#estats').innerHTML = `<div style="color:var(--dim)">${mapById(G.cfg.map).name} · ${fmtTime(G.t)}</div><table><tr><th>Player</th><th>Faction</th><th>Built</th><th>Lost</th><th>Kills</th><th>Razed</th><th>Income</th></tr>` + G.players.map(p => `<tr style="${p.alive ? '' : 'opacity:.55'}"><td><span style="display:inline-block;width:10px;height:10px;background:#${COLORS[p.color].hex.toString(16).padStart(6, '0')};margin-right:6px"></span>${p.name}</td><td>${F[p.f].short} · ${GENERALS[p.gen].title}</td><td>${p.stats.built}</td><td>${p.stats.lost}</td><td>${p.stats.kills}</td><td>${p.stats.razed}</td><td>$${p.stats.earned}</td></tr>`).join('') + '</table>';
+    const hex = p => '#' + COLORS[p.color].hex.toString(16).padStart(6, '0'), n = v => Math.round(v).toLocaleString('en-US'), k$ = v => '$' + (v >= 10000 ? Math.round(v / 1000) + 'k' : n(v));
+    const verdict = spectate ? 'Battle over' : win ? 'Victory' : 'Defeat', res = spectate || win ? '#4ade80' : '#f05545';
+    $('#end').style.setProperty('--res', res); $('#etitle').textContent = verdict; $('#ewatch').style.display = canWatch ? 'inline-block' : 'none';
+    const foes = G.players.filter(p => p.team !== pl.team), diffTxt = p => (p.ai ? DIFF[p.ai].name : 'Human');
+    $('#esub').innerHTML = `${mapById(G.cfg.map).name} · ${fmtTime(G.t)}${spectate ? '' : ` · ${F[pl.f].name}, ${GENERALS[pl.gen].title} vs ${foes.map(p => `<span style="color:${hex(p)}">${p.name}</span> <small>(${diffTxt(p)})</small>`).join(', ')}`}`;
+    const maxK = Math.max(1, ...G.players.map(p => p.stats.kills)), maxE = Math.max(1, ...G.players.map(p => p.stats.earned));
+    const table = `<div class="card rv" style="--d:2.4s"><h4>Commanders</h4><table class="ptab"><tr><th>Player</th><th>Faction</th><th>Kills</th><th>Lost</th><th>Razed</th><th>Income</th></tr>` + G.players.map((p, i) => `<tr class="${p.alive ? '' : 'out'}${i === me && !spectate ? ' me' : ''}"><td><i class="sw2" style="background:${hex(p)}"></i>${p.name}${p.alive ? '' : ' <small>eliminated</small>'}</td><td>${F[p.f].short} · ${GENERALS[p.gen].title}</td><td><div class="mb"><i style="width:${p.stats.kills / maxK * 100}%;background:${hex(p)}"></i><span>${p.stats.kills}</span></div></td><td>${p.stats.lost}</td><td>${p.stats.razed}</td><td><div class="mb"><i style="width:${p.stats.earned / maxE * 100}%;background:${hex(p)}"></i><span>${k$(p.stats.earned)}</span></div></td></tr>`).join('') + '</table></div>';
+    if (!trk) { $('#egrade').innerHTML = ''; $('#estats').innerHTML = table; show('end'); return; }
+    if (!trk.done) { trk.sample(); trk.finish(win && !canWatch, false); }
+    const r = trk.res, A = lvPct(r.before), B = lvPct(r.after), ratio = (trk.value + 1) / (trk.lostV + 1);
+    const GC = { S: '#ffd040', A: '#4ade80', B: '#6fc3ff', C: '#c8d2dc', D: '#f08070' }, GT = { S: 'Outstanding', A: 'Excellent', B: 'Solid', C: 'Hard fought', D: 'Rough day' };
+    $('#egrade').innerHTML = `<div class="stamp" style="--g:${GC[r.grade]}"><b>${r.grade}</b><small>${GT[r.grade]}</small></div>`;
+    const tile = (lab, val, sub, d) => `<div class="tile rv" style="--d:${d}s"><small>${lab}</small><b>${val}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
+    const best = r.recs.includes('Highest score');
+    const unitCard = (u, i) => { const d = U[u.def]; if (!d) return ''; return `<div class="uc rv${i ? '' : ' mvp1'}" style="--d:${1.5 + i * .15}s"><div class="pic" data-u="${u.def}"></div><div class="ut">${i ? '' : '<span class="tag">MVP</span>'}<b>${d.name}</b><span class="cs">“${callsign(u.id)}”${u.vet ? ` <i class="st">${'★'.repeat(u.vet)}</i>` : ''}</span><small>${u.kills} kills · ${k$(u.value)} destroyed</small><small class="${u.alive ? 'al' : 'kia'}">${u.alive ? 'Still in the fight' : 'Killed in action'}</small></div></div>`; };
+    const bars = [['Infantry', trk.inf], ['Vehicles', trk.veh], ['Aircraft', trk.air], ['Buildings', trk.bld]], bm = Math.max(1, ...bars.map(b => b[1]));
+    const xpRows = [['Score', r.scoreXp], ['Victory', r.winXp], ['Battle fought', r.playXp], ['Medals', r.medXp], ['Contracts', r.conXp]].filter(x => x[1]);
+    $('#estats').innerHTML = `
+      <div class="hero">
+        <div class="card rv sccard" style="--d:.35s"><h4>Score${best ? ' <span class="nb">New best</span>' : ''}</h4><div class="sc" id="escore">0</div>
+          <p class="sum">You destroyed <b>${k$(trk.value)}</b> of enemy hardware and lost <b>${k$(trk.lostV)}</b>${trk.lostB ? ` and ${trk.lostB} building${trk.lostB > 1 ? 's' : ''}` : ''}.</p></div>
+        <div class="tiles">${tile('Kills', trk.kills, `${trk.veh} vehicles`, .5)}${tile('Losses', trk.lostN, trk.lostB ? trk.lostB + ' buildings' : 'no buildings', .58)}${tile('Trade ratio', (ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)) + ' : 1', 'value for value', .66)}${tile('Razed', trk.bld, 'buildings', .74)}${tile('Income', k$(pl.stats.earned), `${trk.derrick} derricks taken`, .82)}${tile('Best burst', trk.best, 'kills in 4 s', .9)}</div>
+      </div>
+      <div class="row2">
+        <div class="card rv" style="--d:1s"><h4>Battle timeline <small>army value on the field</small></h4><canvas id="egraph"></canvas><div class="leg">${G.players.map(p => `<span><i class="sw2" style="background:${hex(p)}"></i>${p.name}</span>`).join('')}<span class="mk">◆ moments</span></div></div>
+        <div class="card rv lvcard" style="--d:1.15s"><h4>Command level</h4>
+          <div class="crow">${insignia(B.lv)}<div><b>${titleOf(B.lv)}</b><small>Level <span id="elv">${A.lv}</span>${r.win && r.streak > 1 ? ` · ${r.streak} wins in a row` : ''}</small></div></div>
+          <div class="xpb big2"><i id="exp" style="width:${(A.p * 100).toFixed(1)}%"></i></div><div class="xpt"><span id="expt">${n(A.into)} / ${n(A.need)} XP</span><span class="gold">+${n(r.gained)} XP</span></div>
+          <div class="xpr">${xpRows.map(([l, v], i) => `<div class="xr" style="--d:${2 + i * .35}s"><span>${l}</span><b>+${n(v)}</b></div>`).join('')}</div>
+          <div class="lvup2" id="elvup">Level up · ${titleOf(r.lvA)}</div>
+        </div>
+      </div>
+      <div class="row3">
+        <div class="card rv" style="--d:1.4s"><h4>Top units</h4>${r.top.length ? r.top.map(unitCard).join('') : '<small class="dim">No kills this match.</small>'}</div>
+        <div class="card rv" style="--d:1.55s"><h4>Medals</h4><div class="medrow">${r.medals.length ? r.medals.map((id, i) => `<div class="medal" style="--d:${2.6 + i * .45}s" title="${MEDALS[id].desc}"><i>${MEDALS[id].ic}</i><b>${MEDALS[id].name}</b></div>`).join('') : '<small class="dim">No medals this time. Check the service record for what earns them.</small>'}</div>
+          ${r.recs.length ? `<h4 style="margin-top:12px">Records</h4><div class="chips">${r.recs.map(t => `<span class="chip r">★ ${t}</span>`).join('')}</div>` : ''}
+          ${r.doneC.length ? `<h4 style="margin-top:12px">Contracts complete</h4><div class="chips">${r.doneC.map(c => `<span class="chip g">✓ ${c.text} · +${n(c.xp)} XP</span>`).join('')}</div>` : ''}</div>
+        <div class="card rv" style="--d:1.7s"><h4>What you destroyed</h4>${bars.map(([l, v]) => `<div class="kb"><span>${l}</span><div><i style="--w:${v / bm * 100}%"></i></div><b>${v}</b></div>`).join('')}
+          <h4 style="margin-top:12px">Next contracts</h4><div class="con">${career.contracts.map(k => `<div><span class="x">+${n(contractXp(k))} XP</span>${contractText(k)}<div class="bar"><i style="width:${k.have / k.goal * 100}%"></i></div></div>`).join('')}</div></div>
+      </div>` + table;
+    for (const e of document.querySelectorAll('#estats .pic[data-u]')) bg(e, U[e.dataset.u]);
     show('end');
+    const T0 = performance.now(), timers = [], later = (ms, fn) => timers.push(setTimeout(() => { if ($('#end').style.display === 'flex') fn(); }, ms));
+    later(550, () => sfx('cannon'));
+    { const sc = $('#escore'); const tick = () => { if (!sc.isConnected) return; const k = clamp((performance.now() - T0 - 500) / 1600, 0, 1), e = 1 - (1 - k) ** 3; sc.textContent = n(r.score * e); if (k < 1) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+    drawGraph($('#egraph'), T0 + 1100);
+    /* XP: fill to the end of each level crossed, then to where the player now stands */
+    { let lv = A.lv; const step = () => { const x = $('#exp'); if (!x) return; if (lv < r.lvA) { x.style.width = '100%'; later(900, () => { lv++; x.style.transition = 'none'; x.style.width = '0%'; void x.offsetWidth; x.style.transition = ''; $('#elv').textContent = lv; $('#elvup').classList.add('on'); sfx('rank'); step(); }); } else { x.style.width = (B.p * 100).toFixed(1) + '%'; $('#expt').textContent = `${n(B.into)} / ${n(B.need)} XP`; } }; later(2000, step); }
+    r.medals.forEach((id, i) => later(2600 + i * 450 + 150, () => sfx('medal')));
+  }
+  /* battle timeline: one line per commander, the player's filled, drawn left to right, with markers for the big moments */
+  function drawGraph(cv, start) {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth || 700, H = cv.clientHeight || 190; cv.width = W * dpr; cv.height = H * dpr;
+    const c = cv.getContext('2d'), hs = trk.hist, n = Math.max(2, ...hs.map(h => h.length)), mx = Math.max(1000, ...hs.flat()) * 1.12, end = G.t, padB = 18;
+    const X = j => j / (n - 1) * W, Y = v => (H - padB) - v / mx * (H - padB - 8), XT = t => clamp(t / Math.max(1, end), 0, 1) * W;
+    const ms = trk.moments.filter(m => m.k !== 'con').slice(0, 14), MC = { fb: '#ff5a4a', multi: '#ffd040', medal: '#ffd040', hero: '#ffe27a', crate: '#d9b44a', hq: '#f05545' };
+    const draw = () => {
+      if (!cv.isConnected) return; const k = clamp((performance.now() - start) / 1500, 0, 1), cut = W * (1 - (1 - k) ** 2);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+      c.strokeStyle = '#ffffff10'; c.lineWidth = 1; for (let i = 0; i <= 4; i++) { const y = Y(mx / 1.12 * i / 4); c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+      c.fillStyle = '#7f8b97'; c.font = '10px system-ui'; c.textAlign = 'left'; c.fillText(k$v(mx / 1.12), 4, Y(mx / 1.12) - 3);
+      for (let m = 0; m <= end; m += end > 1200 ? 300 : 120) { c.textAlign = 'center'; c.fillText(fmtTime(m), clamp(XT(m), 14, W - 14), H - 4); }
+      c.save(); c.beginPath(); c.rect(0, 0, cut, H); c.clip();
+      hs.forEach((h, i) => {
+        if (!h.length) return; const col = '#' + COLORS[G.players[i].color].hex.toString(16).padStart(6, '0'), mine = i === me && !spectate;
+        if (mine) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00'); c.fillStyle = g; c.beginPath(); c.moveTo(0, Y(0)); h.forEach((v, j) => c.lineTo(X(j), Y(v))); c.lineTo(X(h.length - 1), Y(0)); c.fill(); }
+        c.strokeStyle = col; c.lineWidth = mine ? 2.6 : 1.5; c.globalAlpha = mine ? 1 : .75; c.shadowColor = col; c.shadowBlur = mine ? 8 : 0; c.lineJoin = 'round';
+        c.beginPath(); h.forEach((v, j) => { if (j) c.lineTo(X(j), Y(v)); else c.moveTo(X(j), Y(v)); }); c.stroke(); c.shadowBlur = 0; c.globalAlpha = 1;
+      });
+      c.restore();
+      const rows = [[], [], []];
+      for (const m of ms) {
+        const x = XT(m.t); if (x > cut) continue;
+        c.strokeStyle = MC[m.k] + '70'; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(x, 10); c.lineTo(x, H - padB); c.stroke(); c.setLineDash([]);
+        c.fillStyle = MC[m.k]; c.beginPath(); c.moveTo(x, H - padB - 6); c.lineTo(x + 5, H - padB - 1); c.lineTo(x, H - padB + 4); c.lineTo(x - 5, H - padB - 1); c.fill();
+        c.font = '600 10px system-ui'; const tw = c.measureText(m.text).width + 10, rt = x > W - tw, x0 = rt ? x - tw : x, ri = rows.findIndex(rw => rw.every(([a, b]) => x0 + tw < a || x0 > b)); if (ri < 0) continue; rows[ri].push([x0, x0 + tw]);
+        c.textAlign = rt ? 'right' : 'left'; c.lineWidth = 3; c.strokeStyle = '#000c'; const tx = x + (rt ? -4 : 4), ty = 12 + ri * 12; c.strokeText(m.text, tx, ty); c.fillText(m.text, tx, ty);
+      }
+      if (k < 1) requestAnimationFrame(draw);
+    };
+    const k$v = v => '$' + Math.round(v / 1000) + 'k';
+    requestAnimationFrame(draw);
   }
 
   /* power tile: locked (what unlocks it), charging (sweep + timer) or ready (flash once when it becomes ready) */
@@ -549,6 +673,7 @@ export function createUI(R, app) {
     if (GT) { const t = (GT.kind === 'bld' ? 'GARRISON ' : 'BOARD ') + G.usedIn(GT) + '/' + G.capOf(GT); octx.font = 'bold 11px system-ui'; octx.textAlign = 'left'; octx.lineWidth = 3; octx.strokeStyle = 'rgba(0,0,0,.85)'; octx.fillStyle = '#6fc3ff'; octx.strokeText(t, mouse.x + 18, mouse.y + 26); octx.fillText(t, mouse.x + 18, mouse.y + 26); }
     shown += (pl.credits - shown) * Math.min(1, dt * 10); if (Math.abs(pl.credits - shown) < 1) shown = pl.credits;
     $('#cash').textContent = '$' + Math.round(shown).toLocaleString('en-US'); $('#clock').textContent = fmtTime(G.t);
+    if (trk) { if (G.t >= histT) { histT = G.t + 10; trk.sample(); } const sc = trk.score(); if (sc !== scoreShown) { scoreShown += Math.max(1, Math.ceil((sc - scoreShown) * Math.min(1, dt * 6))); if (scoreShown > sc) scoreShown = sc; $('#score span').textContent = scoreShown.toLocaleString('en-US'); } }
     { const bw = $('#bw'), on = pl.bwCap > 0 || pl.bwUse > 0; bw.style.display = on ? 'flex' : 'none'; if (on) { const t = $('#bwt'); t.textContent = pl.bwUse + ' / ' + pl.bwCap; t.style.color = pl.bwUse > pl.bwCap ? '#f05545' : ''; } }
     const up = F[pl.f].usesPower; $('#pwr').style.visibility = up ? 'visible' : 'hidden';
     if (up) { const mx = Math.max(pl.power, pl.use, 1) * 1.15, bar = $('#pwrbar'); bar.children[0].style.width = pl.power / mx * 100 + '%'; bar.children[0].style.background = pl.lowPower ? '#f05545' : '#4ade80'; bar.children[1].style.left = pl.use / mx * 100 + '%'; $('#pwrt').textContent = pl.use + ' / ' + pl.power; }
@@ -557,6 +682,6 @@ export function createUI(R, app) {
     panelTick();
     if ((miniT += dt) > .12) { miniT = 0; drawMini(); }
   }
-  show('menu');
+  renderCareer(); show('menu');
   return { bind, unbind, frame, S, launch, renderSetup, defaultSlots, select, setMode, note: msg, netEvent, netMsg, netStart, netWait };
 }
