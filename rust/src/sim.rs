@@ -145,7 +145,7 @@ impl Game {
     }
 
     fn in_bounds(&self, x: i32, z: i32) -> bool {
-        x.abs() <= self.half_extent_milli && z.abs() <= self.half_extent_milli
+        i64::from(x).abs() <= i64::from(self.half_extent_milli)\n            && i64::from(z).abs() <= i64::from(self.half_extent_milli)
     }
 
     pub fn command(&mut self, owner: usize, cmd: Command) -> Result<(), GameError> {
