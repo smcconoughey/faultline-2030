@@ -1,6 +1,9 @@
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, readdirSync } from 'fs';
-const root = new URL('..', import.meta.url).pathname;
+import { fileURLToPath } from 'url';
+import { join, resolve, sep } from 'path';
+// fileURLToPath, not URL.pathname, so Windows paths (J:\...) and folders with spaces work
+const root = join(fileURLToPath(new URL('..', import.meta.url)), sep);
 export async function bundle(entry = 'src/main.js', out = 'index.html', minify = true, art = false) {
   const r = await build({ entryPoints: [root + entry], bundle: true, format: 'esm', write: false, minify, target: 'es2020', external: ['three', 'three/addons/*'], legalComments: 'none' });
   const js = r.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
@@ -15,4 +18,4 @@ export async function bundle(entry = 'src/main.js', out = 'index.html', minify =
   return js.length;
 }
 const pos = process.argv.slice(2).filter(a => !a.startsWith('--'));
-if (process.argv[1] === new URL(import.meta.url).pathname) console.log(pos[1] || 'index.html', await bundle(pos[0] || 'src/main.js', pos[1] || 'index.html', !process.argv.includes('--dev'), process.argv.includes('--inline-art')), 'bytes of script');
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) console.log(pos[1] || 'index.html', await bundle(pos[0] || 'src/main.js', pos[1] || 'index.html', !process.argv.includes('--dev'), process.argv.includes('--inline-art')), 'bytes of script');
