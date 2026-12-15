@@ -42,7 +42,7 @@ export function aiStep(G, pl) {
   const have = {}, sites = []; for (const b of pl.blds) { const r = b.def.role.startsWith('fb_') ? 'turret' : b.def.role; have[r] = (have[r] || 0) + 1; if (!b.done) sites.push(b); }
   const builders = [], haulers = [], army = [], jets = [];
   const sup = [], home = [], autos = [];
-  for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.auton) autos.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry) sup.push(e); else if (d.w) army.push(e); }
+  for (const e of pl.units) { const d = e.def; if (e.in || d.auto) continue; if (d.role === 'builder') builders.push(e); else if (d.role === 'hauler') haulers.push(e); else if (d.auton) autos.push(e); else if (d.jet) jets.push(e); else if (d.income) home.push(e); else if (d.sup || d.carry || (d.heal && !d.w)) sup.push(e); else if (d.w) army.push(e); }
 
   /* construction */
   for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
@@ -96,6 +96,7 @@ export function aiStep(G, pl) {
     for (const id of list) {
       const def = U[id], w = f.armyW[id]; if (!w || !hasReq(pl, def.req)) continue;
       if ((def.sup || def.income) && (pl.cnt[id] || 0) >= (def.income ? 3 : 1 + (G.t > 480))) continue;
+      if (((def.heal && !def.w) || def.ghillie) && (pl.cnt[id] || 0) >= 1 + Math.floor(army.length / (def.ghillie ? 10 : 8))) continue;   /* medics and snipers support an army, they are not one */
       if (def.bw && pl.bwUse + def.bw + pl.blds.reduce((n, x) => n + x.q.reduce((m, it) => m + (U[it.id].bw || 0), 0), 0) > pl.bwCap) continue;
       if (def.jet && jets.filter(j => j.home === b.id).length + autos.filter(j => j.home === b.id).length + b.q.length >= 4) continue;
       let s = w * (def.tags.includes('aa') && enemyAir ? 2.2 : 1) / ((pl.cnt[id] || 0) + 1) * (.7 + rng() * .6);
