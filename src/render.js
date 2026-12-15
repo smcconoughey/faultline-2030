@@ -430,6 +430,24 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   const proj = (x, y, z) => { _v.set(x, y, z).project(camera); return [(_v.x + 1) / 2 * R.w, (1 - _v.y) / 2 * R.h, _v.z]; };
   R.project = proj;
   R.entAt = (mx, my, filter) => { let best = null, bd = 1e9; for (const v of views.values()) { if (!v.g.visible || v.sx < -1e3 || (filter && !filter(v.e))) continue; const d = Math.hypot(v.sx - mx, v.sy - my) / Math.max(10, v.sr); if (d < 1 && d < bd) { bd = d; best = v.e; } } return best; };
+  /* forgiving pick for garrison / boarding targets: a hit anywhere on the building or vehicle (tight box first,
+     then a box padded by a couple of metres), else the nearest candidate whose screen disc the cursor is close to */
+  const _gb = new THREE.Box3(), _gh = new THREE.Vector3();
+  R.grabAt = (mx, my, filter) => {
+    ndc.set(mx / R.w * 2 - 1, -(my / R.h) * 2 + 1); ray.setFromCamera(ndc, camera); const r = ray.ray;
+    let best = null, bs = 1e18;
+    for (const v of views.values()) {
+      if (!v.g.visible || !filter(v.e)) continue; const e = v.e, gp = v.g.position;
+      if (v.civ) { if (!v.box) v.box = new THREE.Box3().setFromObject(v.g); _gb.copy(v.box); }
+      else { const h = v.bld ? e.def.size * CS * .5 : Math.max(e.r, 1); _gb.min.set(gp.x - h, gp.y - .3, gp.z - h); _gb.max.set(gp.x + h, gp.y + v.mh, gp.z + h); }
+      let s = 1e18;
+      if (r.intersectBox(_gb, _gh)) s = _gh.distanceTo(r.origin);
+      else if (r.intersectBox(_gb.expandByScalar(v.bld ? 2.5 : 2.2), _gh)) s = 1e6 + _gh.distanceTo(r.origin);
+      else if (v.sx > -1e3) { const d = Math.hypot(v.sx - mx, v.sy - my) - v.sr; if (d < 34) s = 1e9 + d; }
+      if (s < bs) { bs = s; best = e; }
+    }
+    return best;
+  };
   R.inBox = (x0, y0, x1, y1, filter) => { const out = []; for (const v of views.values()) if (v.g.visible && !v.bld && v.sx >= x0 && v.sx <= x1 && v.sy >= y0 && v.sy <= y1 && (!filter || filter(v.e))) out.push(v.e); return out; };
   R.onScreen = filter => { const out = []; for (const v of views.values()) if (v.g.visible && v.sx >= 0 && v.sx <= R.w && v.sy >= 0 && v.sy <= R.h && filter(v.e)) out.push(v.e); return out; };
 
