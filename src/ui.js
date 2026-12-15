@@ -6,11 +6,31 @@ import { sfx, initAudio, setVolume, setListener } from './audio.js';
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const HOT = ['Q', 'W', 'E', 'R', 'T', 'Y', 'Z', 'X', 'C', 'V', 'B', 'N'];
 const WT = { laser: 'Laser', thermo: 'Thermobaric', emp: 'EMP', charge: 'Demolition', bullet: 'Small arms', autocannon: 'Autocannon', cannon: 'Tank gun', missile: 'Guided missile', sam: 'Anti-air missile', arty: 'Artillery', rocket: 'Rockets', bomb: 'Bombs', kamikaze: 'Warhead' };
+/* command icons: 24px line art, drawn in the button's accent colour */
+const ICON = {
+  amove: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  guard: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  unload: '<path d="M4 14v6h16v-6M12 3v12M7 10l5 5 5-5"/>',
+  gather: '<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>',
+  sell: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.4-1.4-1.6-2.3-3-2.3-1.7 0-3 1-3 2.4s1.3 2.1 3 2.4 3 1 3 2.4-1.3 2.4-3 2.4c-1.4 0-2.6-.9-3-2.3M12 5.5v1.7M12 16.8v1.7"/>',
+  research: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/>',
+  upgrade: '<path d="M6 12l6-6 6 6M6 19l6-6 6 6"/>',
+  rtb: '<path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-5h4v5"/>',
+  kit: '<rect x="3" y="8" width="18" height="12" rx="1.5"/><path d="M9 8V5h6v3M3 13h18M11 13v2h2v-2"/>',
+  zone: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3.2 2.6"/><circle cx="12" cy="12" r="2.5"/>',
+  auto: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22M4.9 4.9l2.5 2.5M16.6 16.6l2.5 2.5M4.9 19.1l2.5-2.5M16.6 7.4l2.5-2.5"/>',
+  logi: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 8.2l3.6 7.6M16.8 8.2l-3.6 7.6M8.5 6h7"/>',
+  doctrine: '<path d="M5 21V4M5 4h12l-2.5 4.5L17 13H5"/>',
+};
+const svg = (d, cls) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const LOCK = '<svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg>';
+const hpCol = k => (k > .6 ? 'var(--ok)' : k > .3 ? 'var(--mid)' : 'var(--bad)');
 const picId = d => (d.kind === 'bld' ? (d.role === 'derrick' ? 'b_derrick' : 'b_' + d.role) : d.kind === 'unit' ? d.id : 'p_' + d.id);
 
 export function createUI(R, app) {
   const ov = $('#ov'), octx = ov.getContext('2d'), cv = R.renderer.domElement, mini = $('#mini'), mctx = mini.getContext('2d');
-  let G = null, me = 0, pl = null, spectate = false, mode = null, drag = null, panelSig = '', btns = [], lastClick = { t: 0, id: 0 }, miniBase = null, fogCv = null, miniT = 0, shown = 0, ended = false, alertAt = null, pings = []; let rankShown = -1;
+  let G = null, me = 0, pl = null, spectate = false, mode = null, drag = null, panelSig = '', btns = [], lastClick = { t: 0, id: 0 }, miniBase = null, fogCv = null, miniT = 0, shown = 0, ended = false, alertAt = null, pings = []; let rankShown = -1, barH = 200, selSig = '';
   const mouse = { x: 0, y: 0, in: false, out: null }, keys = {}, groups = {}, pics = {};
   const ART = window.__ART;
 
@@ -162,7 +182,7 @@ export function createUI(R, app) {
     const N = G.N, im = new ImageData(G.M.miniColors(), N, N); miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = N; miniBase.getContext('2d').putImageData(im, 0, 0);
     fogCv = document.createElement('canvas'); fogCv.width = fogCv.height = G.FN;
     const pw = $('#pows'); pw.innerHTML = '';
-    pl.pw.forEach((s, i) => { const P = POW[s.id], b = el('div', 'pw', `<div class="pn">${P.name}</div><div class="pc"></div>`); bg(b, { kind: 'pow', id: s.id }); b.onclick = () => armPower(s.id); b.onmouseenter = () => tip({ title: P.name, cls: (P.sw ? 'Superweapon' : P.gate ? 'Subversion' : i < 3 ? 'General\'s power' : 'Faction power') + ' · F' + (i + 1), desc: P.desc + ` Recharge ${Math.round(s.max)}s.`, req: pl.locked(s) ? lockText(s) : '' }); b.onmouseleave = () => tip(null); pw.appendChild(b); s.el = b; });
+    pl.pw.forEach((s, i) => { const P = POW[s.id], b = el('div', 'pw', `<span class="key">F${i + 1}</span><div class="pn">${P.name}</div><div class="pc"></div>`); bg(b, { kind: 'pow', id: s.id }); b.onclick = () => armPower(s.id); b.onmouseenter = () => tip(b, { title: P.name, cls: (P.sw ? 'Superweapon' : P.gate ? 'Subversion' : i < 3 ? 'General\'s power' : 'Faction power') + ' · F' + (i + 1), desc: P.desc + ` Recharge ${Math.round(s.max)}s.`, req: pl.locked(s) ? lockText(s) : '' }); b.onmouseleave = () => tip(null); pw.appendChild(b); s.el = b; s.wasRdy = null; });
     if (!spectate) msg(`${GENERALS[pl.gen].name} reporting. Build a base and destroy the enemy.`, 'good');
   }
   function unbind() { G = null; $('#hud').style.display = 'none'; octx.clearRect(0, 0, ov.width, ov.height); show('menu'); }
@@ -183,27 +203,49 @@ export function createUI(R, app) {
   };
 
   /* ---------- command panel ---------- */
-  function tip(t) { const e = $('#tip'); if (!t) { e.style.display = 'none'; return; } e.style.display = 'block'; e.innerHTML = `${t.cost != null ? `<span class="c">$${t.cost}</span>` : ''}<h4>${t.title}</h4><div class="k">${t.cls || ''}</div><p>${t.desc || ''}</p>${t.stats ? `<p style="color:var(--tx)">${t.stats}</p>` : ''}${t.req ? `<div class="r">${t.req}</div>` : ''}`; }
+  /* tooltip floats above whatever it describes, clamped to the screen */
+  function tip(anchor, t) {
+    const e = $('#tip'); if (!t) { e.style.display = 'none'; return; }
+    e.innerHTML = `${t.cost != null ? `<span class="c">$${t.cost.toLocaleString('en-US')}</span>` : ''}<h4>${t.title}</h4><div class="k">${t.cls || ''}</div><p>${t.desc || ''}</p>${t.stats ? `<p class="st">${t.stats}</p>` : ''}${t.req ? `<div class="r">${t.req}</div>` : ''}`;
+    e.style.display = 'block';
+    const r = anchor.getBoundingClientRect(), w = e.offsetWidth; e.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px';
+  }
   const statLine = d => { const p = [`HP ${d.hp}`]; if (d.w) p.push(`${WT[d.w.type]} ${d.w.dmg}${d.w.burst ? '×' + d.w.burst : ''}`, `Range ${d.w.range}`); if (d.speed) p.push(`Speed ${d.speed}`); if (d.cap) p.push(`Carries $${d.cap}`); if (d.power > 0) p.push(`Power +${d.power}`); if (d.power < 0) p.push(`Power ${d.power}`); return p.join(' · '); };
+  /* one command button: a picture tile (units, buildings, upgrades) or an icon tile (orders, research, toggles) */
   function addBtn(c, o) {
-    const b = el('button', 'cb' + (o.txt ? ' txt' : ''), o.txt ? o.label : `<span class="ck">${o.hot || ''}</span><span class="cc">${o.cost != null ? '$' + o.cost : ''}</span><span class="cq"></span><div class="cn">${o.label}</div><i class="cp"></i>`);
+    const key = o.hot || o.key || '';
+    const b = el('button', 'cb' + (o.txt ? ' txt' : ''), (key ? `<span class="key">${key}</span>` : '') + (o.txt
+      ? `${svg(ICON[o.icon] || ICON.stop, 'ic')}<span class="tl">${o.label}</span>${o.sub ? `<span class="ts">${o.sub}</span>` : ''}`
+      : `<span class="cc">${o.cost != null ? '$' + o.cost.toLocaleString('en-US') : ''}</span><span class="cq"></span><div class="cn">${o.label}</div><i class="cp"></i>`) + LOCK);
     if (o.def) bg(b, o.def);
-    b.onclick = ev => { ev.stopPropagation(); if (b.classList.contains('off')) { sfx('deny'); return; } o.act(ev); };
+    o.q = b.querySelector('.cq'); o.p = b.querySelector('.cp');
+    b.onclick = ev => { ev.stopPropagation(); if (b.classList.contains('off')) { sfx('deny'); return; } b.classList.remove('fl'); void b.offsetWidth; b.classList.add('fl'); o.act(ev); };
+    b.onanimationend = () => b.classList.remove('fl');
     b.oncontextmenu = ev => { ev.preventDefault(); if (o.alt) o.alt(); };
-    b.onmouseenter = () => tip(o.tip()); b.onmouseleave = () => tip(null);
+    b.onmouseenter = () => { const t = o.tip(); if (key && t && !/Hotkey/.test(t.cls || '')) t.cls = (t.cls ? t.cls + ' · ' : '') + 'Hotkey ' + key; tip(b, t); }; b.onmouseleave = () => tip(null);
     c.appendChild(b); btns.push({ b, o }); return b;
   }
+  let multiTiles = [];
   function rebuildPanel() {
-    const c = $('#cmd'); c.innerHTML = ''; btns = []; tip(null);
+    const c = $('#cmd'); c.innerHTML = ''; btns = []; tip(null); multiTiles = [];
+    fillPanel(c);
+    c.style.setProperty('--cols', Math.max(6, Math.ceil(btns.length / 2)));
+    /* a new selection slides in; a mode change or a finished building just redraws */
+    const sig = [...R.sel].join();
+    if (sig !== selSig) { selSig = sig; for (const e of [$('#info'), c]) { e.classList.remove('in'); void e.offsetWidth; e.classList.add('in'); } }
+  }
+  const hints = l => l.map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join(''), HINT = hints([['Click', 'select'], ['Drag', 'box select'], ['Ctrl A', 'whole army'], ['.', 'idle builder'], ['H', 'headquarters'], ['Space', 'last alert']]);
+  function fillPanel(c) {
     const es = selEnts(), own = es.filter(mine), one = es.length === 1 ? es[0] : null, f = F[pl.f];
     const port = $('#port'), q = $('#queue'), mu = $('#multi'); q.innerHTML = ''; mu.innerHTML = ''; $('#cargo').innerHTML = ''; cargoSig = '';
-    if (!es.length) { port.style.backgroundImage = ''; port.firstChild.textContent = ''; $('#iname').textContent = ''; $('#icls').textContent = ''; $('#idesc').textContent = spectate ? 'Observer mode. Arrow keys scroll, wheel zooms.' : 'Select a unit or building.'; $('#istat').innerHTML = ''; $('#ihp').style.visibility = 'hidden'; return; }
-    $('#ihp').style.visibility = 'visible';
+    const desc = $('#idesc'); port.classList.toggle('none', !es.length); desc.classList.toggle('hint', !es.length);
+    if (!es.length) { port.style.backgroundImage = ''; port.firstChild.textContent = ''; $('#iname').textContent = spectate ? 'Observer' : 'No selection'; $('#icls').textContent = ''; desc.innerHTML = spectate ? hints([['Arrows', 'scroll'], ['Wheel', 'zoom'], ['[ ]', 'rotate'], ['Click', 'inspect a unit']]) : HINT; $('#istat').innerHTML = ''; $('#ihp').style.display = 'none'; return; }
+    $('#ihp').style.display = '';
     if (one) { const d = one.def; bg(port, d); port.firstChild.textContent = one.def.civ && one.occ >= 0 ? G.players[one.occ].name : one.p < 0 ? 'Neutral' : one.p === me ? '' : G.players[one.p].name; $('#iname').textContent = d.name + (one.vet ? ' · ' + RANKS[one.vet].name : ''); $('#icls').textContent = d.cls; $('#idesc').textContent = d.desc; }
     else {
       const by = {}; for (const e of es) (by[e.def.id] = by[e.def.id] || []).push(e); const top = es[0].def; bg(port, top); port.firstChild.textContent = '';
-      $('#iname').textContent = es.length + ' units selected'; $('#icls').textContent = Object.keys(by).length + ' types'; $('#idesc').textContent = ''; $('#istat').innerHTML = '';
-      for (const id in by) { const d = by[id][0].def, i = el('div', 'qi', `<b>${by[id].length}</b>`); bg(i, d); i.title = d.name; i.onclick = () => select(by[id]); mu.appendChild(i); }
+      const nt = Object.keys(by).length; $('#iname').textContent = es.length + ' selected'; $('#icls').textContent = nt + (nt === 1 ? ' type' : ' types'); $('#idesc').textContent = ''; $('#istat').innerHTML = '';
+      for (const id in by) { const d = by[id][0].def, i = el('div', 'qi', `<s></s><b>${by[id].length}</b>`); bg(i, d); i.title = `${d.name} × ${by[id].length}\nClick to select only these.`; i.onclick = () => { select(by[id]); sfx('click'); }; mu.appendChild(i); multiTiles.push({ s: i.firstChild, list: by[id] }); }
     }
     if (spectate || !own.length) return;
     const k = n => HOT[n] || '';
@@ -214,26 +256,26 @@ export function createUI(R, app) {
           tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : '' }), off: () => !hasReq(pl, d.req) });
       });
       if (one.done) for (const to of one.def.ups || []) { const d = B[pl.f + '_' + to]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), act: () => { const ok = cmd({ k: 'up', b: one.id, to }); sfx(ok ? 'click' : 'deny'); if (ok) { R.sel.clear(); panelSig = ''; } }, tip: () => ({ title: d.name, cls: 'Upgrade · ' + d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d) }) }); }
-      const C = CHOICE[pl.f]; if (one.done && C && one.def.role === C.req) for (const o of C.opts) addBtn(c, { txt: 1, label: o.name.replace(' ', '<br>'), on: () => (pl.ch || (pl.f === 'meridian' ? 'safe' : null)) === o.id, off: () => pl.ch !== o.id && (pl.chT > G.t || (!C.swap && !!pl.ch)), act: () => sfx(cmd({ k: 'choose', id: o.id }) ? 'click' : 'deny'), tip: () => ({ title: o.name, cls: C.title + (C.swap ? ` · switch every ${C.swap}s` : ' · permanent, pick one'), desc: o.desc }) });
-      if (one.done && pl.f === 'meridian' && (one.def.role === 'factory' || one.def.role === 'airfield' || one.def.role === 'barracks')) addBtn(c, { txt: 1, label: 'Dark<br>Factory', on: () => !!one.dark, off: () => !pl.has.tech, act: () => sfx(cmd({ k: 'dark', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Dark Factory', cls: 'Autonomous production · ' + (pl.has.tech ? (one.dark ? 'on' : 'off') : reqText(pl.f, 'tech')), desc: 'This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots.' }) });
-      if (one.done && pl.f === 'coalition' && one.def.role === 'tech') addBtn(c, { txt: 1, label: pl.logi ? 'Logistics<br>AI' : 'Logistics<br>AI<br>$800', on: () => !!pl.logi, off: () => !pl.logi && pl.credits < 800, act: () => sfx(cmd({ k: 'buy', id: 'logi' }) ? 'click' : 'deny'), tip: () => ({ title: 'Logistics AI', cls: pl.logi ? 'Installed' : 'Base upgrade · $800', desc: 'Chinooks pull back to the nearest hub when shot at and return on their own, haulers and dozers patch themselves up out of combat, and idle dozers repair damaged buildings nearby.' }) });
-      if (one.done) for (const s of pl.pw) { const P = POW[s.id]; if (P.gate || P.bld !== one.def.role || pl.res[s.id]) continue; addBtn(c, { txt: 1, label: 'Research<br>' + P.name + '<br>$' + P.res.toLocaleString('en-US'), on: () => !!(one.rs && one.rs.id === s.id), off: () => !(one.rs && one.rs.id === s.id) && (s.tier > pl.rank || !!one.rs || !!pl.researching(s.id) || pl.credits < P.res), act: () => { const ok = cmd({ k: 'research', id: s.id, b: one.id }); sfx(ok ? 'click' : 'deny'); if (ok) panelSig = ''; }, tip: () => ({ title: 'Research ' + P.name, cls: `Power · $${P.res.toLocaleString('en-US')} · ${P.rt}s`, desc: P.desc, req: s.tier > pl.rank ? `Needs command rank ${s.tier}` : one.rs ? 'This building is already researching' : '' }) }); }
-      if (one.done) for (const u of UPG[pl.f]) { if (u.bld !== one.def.role || pl.up[u.id]) continue; addBtn(c, { txt: 1, label: u.name.replace(' ', '<br>') + '<br>$' + u.cost.toLocaleString('en-US'), on: () => !!(one.rs && one.rs.id === u.id), off: () => !(one.rs && one.rs.id === u.id) && (!!one.rs || !!pl.researching(u.id) || pl.credits < u.cost), act: () => { const ok = cmd({ k: 'upgrade', id: u.id, b: one.id }); sfx(ok ? 'click' : 'deny'); if (ok) panelSig = ''; }, tip: () => ({ title: u.name, cls: `Unit upgrade · $${u.cost.toLocaleString('en-US')} · ${u.time}s`, desc: u.desc + ' Applies to units already in the field and everything built afterwards.', req: one.rs && one.rs.id !== u.id ? 'This building is already researching' : '' }) }); }
-      if (one.done && (one.def.gar || one.def.net)) addBtn(c, { txt: 1, label: 'Unload', act: () => sfx(cmd({ k: 'unload', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Unload', cls: one.def.net ? 'Tunnel network' : 'Garrison', desc: one.def.civ ? 'Send the garrison out. Right-click a building with infantry selected to move in.' : one.def.net ? 'Everything in the tunnel network comes out here. Right-click a tunnel with units selected to send them in.' : 'Send the garrison out. Right-click the pillbox with infantry selected to garrison it.' }) });
-      if (one.def.role !== 'derrick' && !one.def.civ) addBtn(c, { txt: 1, label: 'Sell', act: () => { cmd({ k: 'sell', b: one.id }); R.sel.clear(); panelSig = ''; }, tip: () => ({ title: 'Sell', cls: 'Structure', desc: 'Demolish this building and recover half its value.' }) });
+      const C = CHOICE[pl.f]; if (one.done && C && one.def.role === C.req) for (const o of C.opts) addBtn(c, { txt: 1, icon: 'doctrine', label: o.name, on: () => (pl.ch || (pl.f === 'meridian' ? 'safe' : null)) === o.id, off: () => pl.ch !== o.id && (pl.chT > G.t || (!C.swap && !!pl.ch)), act: () => sfx(cmd({ k: 'choose', id: o.id }) ? 'click' : 'deny'), tip: () => ({ title: o.name, cls: C.title + (C.swap ? ` · switch every ${C.swap}s` : ' · permanent, pick one'), desc: o.desc }) });
+      if (one.done && pl.f === 'meridian' && (one.def.role === 'factory' || one.def.role === 'airfield' || one.def.role === 'barracks')) addBtn(c, { txt: 1, icon: 'auto', label: 'Dark Factory', on: () => !!one.dark, off: () => !pl.has.tech, act: () => sfx(cmd({ k: 'dark', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Dark Factory', cls: 'Autonomous production · ' + (pl.has.tech ? (one.dark ? 'on' : 'off') : reqText(pl.f, 'tech')), desc: 'This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots.' }) });
+      if (one.done && pl.f === 'coalition' && one.def.role === 'tech') addBtn(c, { txt: 1, icon: 'logi', label: 'Logistics AI', ...(pl.logi ? {} : { sub: '$800', cost: 800 }), on: () => !!pl.logi, off: () => !pl.logi && pl.credits < 800, act: () => sfx(cmd({ k: 'buy', id: 'logi' }) ? 'click' : 'deny'), tip: () => ({ title: 'Logistics AI', cls: pl.logi ? 'Installed' : 'Base upgrade · $800', desc: 'Chinooks pull back to the nearest hub when shot at and return on their own, haulers and dozers patch themselves up out of combat, and idle dozers repair damaged buildings nearby.' }) });
+      if (one.done) for (const s of pl.pw) { const P = POW[s.id]; if (P.gate || P.bld !== one.def.role || pl.res[s.id]) continue; addBtn(c, { txt: 1, icon: 'research', label: P.name, sub: '$' + P.res.toLocaleString('en-US'), cost: P.res, on: () => !!(one.rs && one.rs.id === s.id), off: () => !(one.rs && one.rs.id === s.id) && (s.tier > pl.rank || !!one.rs || !!pl.researching(s.id) || pl.credits < P.res), act: () => { const ok = cmd({ k: 'research', id: s.id, b: one.id }); sfx(ok ? 'click' : 'deny'); if (ok) panelSig = ''; }, tip: () => ({ title: 'Research ' + P.name, cls: `Power · $${P.res.toLocaleString('en-US')} · ${P.rt}s`, desc: P.desc, req: s.tier > pl.rank ? `Needs command rank ${s.tier}` : one.rs ? 'This building is already researching' : '' }) }); }
+      if (one.done) for (const u of UPG[pl.f]) { if (u.bld !== one.def.role || pl.up[u.id]) continue; addBtn(c, { txt: 1, icon: 'upgrade', label: u.name, sub: '$' + u.cost.toLocaleString('en-US'), cost: u.cost, on: () => !!(one.rs && one.rs.id === u.id), off: () => !(one.rs && one.rs.id === u.id) && (!!one.rs || !!pl.researching(u.id) || pl.credits < u.cost), act: () => { const ok = cmd({ k: 'upgrade', id: u.id, b: one.id }); sfx(ok ? 'click' : 'deny'); if (ok) panelSig = ''; }, tip: () => ({ title: u.name, cls: `Unit upgrade · $${u.cost.toLocaleString('en-US')} · ${u.time}s`, desc: u.desc + ' Applies to units already in the field and everything built afterwards.', req: one.rs && one.rs.id !== u.id ? 'This building is already researching' : '' }) }); }
+      if (one.done && (one.def.gar || one.def.net)) addBtn(c, { txt: 1, icon: 'unload', label: 'Unload', act: () => sfx(cmd({ k: 'unload', b: one.id }) ? 'click' : 'deny'), tip: () => ({ title: 'Unload', cls: one.def.net ? 'Tunnel network' : 'Garrison', desc: one.def.civ ? 'Send the garrison out. Right-click a building with infantry selected to move in.' : one.def.net ? 'Everything in the tunnel network comes out here. Right-click a tunnel with units selected to send them in.' : 'Send the garrison out. Right-click the pillbox with infantry selected to garrison it.' }) });
+      if (one.def.role !== 'derrick' && !one.def.civ) addBtn(c, { txt: 1, icon: 'sell', label: 'Sell', act: () => { cmd({ k: 'sell', b: one.id }); R.sel.clear(); panelSig = ''; }, tip: () => ({ title: 'Sell', cls: 'Structure', desc: 'Demolish this building and recover half its value.' }) });
     } else if (own.some(e => e.def.role === 'builder')) {
       const ids = own.filter(e => e.def.role === 'builder').map(e => e.id);
       (pl.blds.some(b => b.def.role === 'hq') ? f.builds : ['hq', ...f.builds]).forEach((r, i) => { const d = bldFor(pl, r); addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : d.excl && pl.blds.some(b => b.def.role === d.excl) ? 'Not available with a ' + f.names[d.excl] : d.uniq && pl.blds.some(b => b.def.role === r) ? 'Only one can be built' : '' }), off: () => !hasReq(pl, d.req) || (d.excl && pl.blds.some(b => b.def.role === d.excl)) || (d.uniq && pl.blds.some(b => b.def.role === r)) }); });
     } else {
       const ids = own.filter(e => e.kind === 'unit').map(e => e.id); if (!ids.length) return;
-      { const docs = []; for (const e of own) for (const dc of e.def.auton || []) if (!docs.includes(dc)) docs.push(dc); for (const dc of docs) addBtn(c, { txt: 1, label: DOCS[dc].name + '<br>zone', on: () => (mode && mode.t === 'mission' && mode.doc === dc) || (!mode && own.some(e => e.alive && e.ms && e.ms.doc === dc)), act: () => { sfx('click'); setMode({ t: 'mission', doc: dc }); }, tip: () => ({ title: DOCS[dc].name, cls: 'Standing order · autonomous', desc: DOCS[dc].desc + ' Click the map to set the zone. Right click moves the zone.' }) }); }
-      if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, label: 'Attack<br>move<br>(A)', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
-      if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, label: 'Guard<br>area<br>(G)', on: () => (mode && mode.t === 'guard') || (!mode && own.some(e => e.alive && e.o.t === 'guard')), act: () => setMode({ t: 'guard' }), tip: () => ({ title: 'Guard area', cls: 'Hotkey G', desc: 'Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.' }) });
-      addBtn(c, { txt: 1, label: 'Stop<br>(S)', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
-      if (own.some(e => e.def.role === 'hauler')) addBtn(c, { txt: 1, label: 'Gather', act: () => cmd({ k: 'haul', ids }), tip: () => ({ title: 'Gather supplies', cls: 'Hauler', desc: 'Collect from the nearest supply pile.' }) });
-      if (own.some(e => e.def.carry || e.def.ride)) addBtn(c, { txt: 1, label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry || e.def.ride) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: own.some(e => e.def.carry) ? 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' : 'Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board. Click a rider in the panel to let just them out.' }) });
-      if (pl.f === 'coalition' && own.some(e => e.def.tags.includes('veh') && !e.def.fly && !e.def.role)) for (const id in KIT) { const K = KIT[id]; addBtn(c, { txt: 1, label: K.name.replace(' ', '<br>') + '<br>$' + K.cost, off: () => !own.some(e => e.alive && !e.kit && e.def.tags.includes('veh') && !e.def.fly && !e.def.role), act: () => sfx(cmd({ k: 'kit', ids, id }) ? 'click' : 'deny'), tip: () => ({ title: K.name, cls: 'Field kit · one per vehicle', desc: K.desc, cost: K.cost }) }); }
-      if (own.some(e => e.def.jet)) addBtn(c, { txt: 1, label: 'Return<br>to base', act: () => cmd({ k: 'rtb', ids }), tip: () => ({ title: 'Return to base', cls: 'Aircraft', desc: 'Land and rearm at the airfield.' }) });
+      { const docs = []; for (const e of own) for (const dc of e.def.auton || []) if (!docs.includes(dc)) docs.push(dc); for (const dc of docs) addBtn(c, { txt: 1, icon: 'zone', label: DOCS[dc].name + ' zone', on: () => (mode && mode.t === 'mission' && mode.doc === dc) || (!mode && own.some(e => e.alive && e.ms && e.ms.doc === dc)), act: () => { sfx('click'); setMode({ t: 'mission', doc: dc }); }, tip: () => ({ title: DOCS[dc].name, cls: 'Standing order · autonomous', desc: DOCS[dc].desc + ' Click the map to set the zone. Right click moves the zone.' }) }); }
+      if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, icon: 'amove', label: 'Attack move', key: 'A', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
+      if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, icon: 'guard', label: 'Guard area', key: 'G', on: () => (mode && mode.t === 'guard') || (!mode && own.some(e => e.alive && e.o.t === 'guard')), act: () => setMode({ t: 'guard' }), tip: () => ({ title: 'Guard area', cls: 'Hotkey G', desc: 'Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.' }) });
+      addBtn(c, { txt: 1, icon: 'stop', label: 'Stop', key: 'S', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
+      if (own.some(e => e.def.role === 'hauler')) addBtn(c, { txt: 1, icon: 'gather', label: 'Gather', act: () => cmd({ k: 'haul', ids }), tip: () => ({ title: 'Gather supplies', cls: 'Hauler', desc: 'Collect from the nearest supply pile.' }) });
+      if (own.some(e => e.def.carry || e.def.ride)) addBtn(c, { txt: 1, icon: 'unload', label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry || e.def.ride) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: own.some(e => e.def.carry) ? 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' : 'Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board. Click a rider in the panel to let just them out.' }) });
+      if (pl.f === 'coalition' && own.some(e => e.def.tags.includes('veh') && !e.def.fly && !e.def.role)) for (const id in KIT) { const K = KIT[id]; addBtn(c, { txt: 1, icon: 'kit', label: K.name, sub: '$' + K.cost, cost: K.cost, off: () => !own.some(e => e.alive && !e.kit && e.def.tags.includes('veh') && !e.def.fly && !e.def.role), act: () => sfx(cmd({ k: 'kit', ids, id }) ? 'click' : 'deny'), tip: () => ({ title: K.name, cls: 'Field kit · one per vehicle', desc: K.desc, cost: K.cost }) }); }
+      if (own.some(e => e.def.jet)) addBtn(c, { txt: 1, icon: 'rtb', label: 'Return to base', act: () => cmd({ k: 'rtb', ids }), tip: () => ({ title: 'Return to base', cls: 'Aircraft', desc: 'Land and rearm at the airfield.' }) });
     }
   }
   function panelTick() {
@@ -242,11 +284,15 @@ export function createUI(R, app) {
     if (sig !== panelSig) { panelSig = sig; rebuildPanel(); }
     for (const { b, o } of btns) {
       if (o.off) b.classList.toggle('off', !!o.off()); if (o.cost != null) b.classList.toggle('poor', pl.credits < o.cost); if (o.on) b.classList.toggle('on', !!o.on());
-      if (o.unit) { let n = 0, pr = 0; o.bld.q.forEach((it, i) => { if (it.id === o.unit.id) { n++; if (i === 0) pr = 1 - it.t / it.total; } }); b.children[2].textContent = n || ''; b.children[4].style.width = pr * 100 + '%'; }
+      if (o.unit) { let n = 0, pr = 0; o.bld.q.forEach((it, i) => { if (it.id === o.unit.id) { n++; if (i === 0) pr = 1 - it.t / it.total; } }); o.q.textContent = n || ''; o.p.style.width = pr * 100 + '%'; }
+    }
+    if (es.length) {
+      let hp = 0, mx = 0; for (const e of es) { hp += Math.max(0, e.hp); mx += e.maxHp; }
+      const k = mx ? hp / mx : 0, bar = $('#ihp'); bar.firstChild.style.width = k * 100 + '%'; bar.firstChild.style.backgroundColor = hpCol(k); bar.lastChild.textContent = `${Math.ceil(hp).toLocaleString('en-US')} / ${mx.toLocaleString('en-US')}`;
+      for (const t of multiTiles) { let a = 0, b = 0; for (const e of t.list) if (e.alive) { a += e.hp; b += e.maxHp; } const r = b ? a / b : 0; t.s.style.width = r * 100 + '%'; t.s.style.background = hpCol(r); }
     }
     if (one) {
-      const k = one.hp / one.maxHp, bar = $('#ihp').firstChild; bar.style.width = k * 100 + '%'; bar.style.background = k > .6 ? '#4ade80' : k > .3 ? '#facc15' : '#f05545';
-      const st = [`<span><b>HP</b>${Math.ceil(one.hp)} / ${one.maxHp}</span>`], d = one.def;
+      const st = [], d = one.def;
       if (d.w) st.push(`<span><b>${WT[d.w.type]}</b>${d.w.dmg}${d.w.burst ? ' ×' + d.w.burst : ''}</span><span><b>Range</b>${d.w.range}</span>`);
       if (one.maxAmmo) st.push(`<span><b>Missiles</b>${one.ammo} / ${one.maxAmmo}</span>`); if (one.kills) st.push(`<span><b>Kills</b>${one.kills}</span>`);
       if (d.sat && one.p === me && one.done) st.push(`<span><b>${one.orbit ? 'Next pass' : 'Launch in'}</b>${fmtTime(Math.max(0, one.satT))}</span>`);
@@ -382,6 +428,7 @@ export function createUI(R, app) {
   mini.addEventListener('mousemove', ev => { if (miniDrag && G) { const [x, z] = miniPos(ev); R.cam.x = x; R.cam.z = z; } });
   addEventListener('mouseup', () => { miniDrag = false; }); mini.addEventListener('contextmenu', e => e.preventDefault());
   $('#bar').addEventListener('contextmenu', e => e.preventDefault());
+  { const bar = $('#bar'), upd = () => { if (bar.offsetHeight) barH = bar.offsetHeight; }; new ResizeObserver(upd).observe(bar); }
 
   /* ---------- minimap ---------- */
   function drawMini() {
@@ -400,7 +447,7 @@ export function createUI(R, app) {
     }
     const now = performance.now(); pings = pings.filter(p => now - p.t < 6000);
     for (const p of pings) { const u = ((now - p.t) % 1000) / 1000; c.strokeStyle = p.c; c.globalAlpha = 1 - u; c.lineWidth = 3; c.beginPath(); c.arc(P(p.x), P(p.z), 6 + u * 26, 0, 7); c.stroke(); c.globalAlpha = 1; }
-    const cs = [[0, 0], [R.w, 0], [R.w, R.h - 206], [0, R.h - 206]].map(([x, y]) => R.pick(x, y)); if (cs.every(Boolean)) { c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); cs.forEach((p, i) => (i ? c.lineTo(P(p.x), P(p.z)) : c.moveTo(P(p.x), P(p.z)))); c.closePath(); c.stroke(); }
+    const cs = [[0, 0], [R.w, 0], [R.w, R.h - barH], [0, R.h - barH]].map(([x, y]) => R.pick(x, y)); if (cs.every(Boolean)) { c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); cs.forEach((p, i) => (i ? c.lineTo(P(p.x), P(p.z)) : c.moveTo(P(p.x), P(p.z)))); c.closePath(); c.stroke(); }
   }
 
   /* ---------- events ---------- */
@@ -443,6 +490,15 @@ export function createUI(R, app) {
     show('end');
   }
 
+  /* power tile: locked (what unlocks it), charging (sweep + timer) or ready (flash once when it becomes ready) */
+  function powerTick(s) {
+    const e = s.el, pc = e.lastChild, lk = pl.locked(s), rdy = s.cd <= 0 && !lk, rb = lk && pl.researching(s.id), P = POW[s.id];
+    e.classList.toggle('lock', lk && !rb); e.classList.toggle('rdy', rdy); e.classList.toggle('on', !!(mode && mode.id === s.id));
+    if (rdy && s.wasRdy === false) e.classList.add('fresh'); else if (!rdy) e.classList.remove('fresh'); s.wasRdy = rdy;
+    const p = rb ? rb.rs.t / rb.rs.total : lk ? 1 : s.max ? s.cd / s.max : 0; e.style.setProperty('--p', clamp(p, 0, 1).toFixed(3));
+    pc.textContent = lk ? (P.gate ? 'Build' : s.tier > pl.rank ? 'Rank ' + s.tier : rb ? Math.floor((1 - rb.rs.t / rb.rs.total) * 100) + '%' : 'Research') : s.cd > 0 ? fmtTime(s.cd) : '';
+  }
+
   /* ---------- per frame ---------- */
   function frame(dt, paused) {
     if (!G) return;
@@ -457,7 +513,7 @@ export function createUI(R, app) {
       setListener(c.x, c.z, c.dist);
     }
     events(); if (!G) return;
-    const overHud = mouse.y > innerHeight - 206, g = !overHud && mouse.in ? R.pick(mouse.x, mouse.y) : null, T = !overHud && mouse.in ? R.entAt(mouse.x, mouse.y) : null;
+    const overHud = mouse.y > innerHeight - barH, g = !overHud && mouse.in ? R.pick(mouse.x, mouse.y) : null, T = !overHud && mouse.in ? R.entAt(mouse.x, mouse.y) : null;
     R.hover = T ? T.id : 0;
     if (mode && mode.t === 'place') { if (g) { const [sx, sz] = G.snapB(mode.def, g.x, g.z); R.ghostAt(g.x, g.z, G.canPlace(mode.def, sx, sz, G.cfg.fog === false ? null : pl.team) && pl.credits >= costOf(pl, mode.def)); } }
     else if (mode && mode.t === 'power' && g) R.setReticle(POW[mode.id].r, g.x, g.z, POW[mode.id].dmg ? 0xff5540 : 0x7fd0ff);
@@ -470,7 +526,7 @@ export function createUI(R, app) {
     { const bw = $('#bw'), on = pl.bwCap > 0 || pl.bwUse > 0; bw.style.display = on ? 'flex' : 'none'; if (on) { const t = $('#bwt'); t.textContent = pl.bwUse + ' / ' + pl.bwCap; t.style.color = pl.bwUse > pl.bwCap ? '#f05545' : ''; } }
     const up = F[pl.f].usesPower; $('#pwr').style.visibility = up ? 'visible' : 'hidden';
     if (up) { const mx = Math.max(pl.power, pl.use, 1) * 1.15, bar = $('#pwrbar'); bar.children[0].style.width = pl.power / mx * 100 + '%'; bar.children[0].style.background = pl.lowPower ? '#f05545' : '#4ade80'; bar.children[1].style.left = pl.use / mx * 100 + '%'; $('#pwrt').textContent = pl.use + ' / ' + pl.power; }
-    for (const s of pl.pw) if (s.el) { const lk = pl.locked(s); s.el.classList.toggle('rdy', s.cd <= 0 && !lk); s.el.classList.toggle('on', !!(mode && mode.id === s.id)); const rb = lk && pl.researching(s.id); s.el.children[1].textContent = lk ? (POW[s.id].gate ? 'Build' : s.tier > pl.rank ? 'Rank ' + s.tier : rb ? Math.floor((1 - rb.rs.t / rb.rs.total) * 100) + '%' : 'Research') : s.cd > 0 ? fmtTime(s.cd) : ''; }
+    for (const s of pl.pw) if (s.el) powerTick(s);
     if (rankShown !== pl.rank) { rankShown = pl.rank; const w = $('#who'); if (w && !spectate) w.innerHTML = `${F[pl.f].name}<small>${GENERALS[pl.gen].name} · ${GENERALS[pl.gen].title} · Rank ${pl.rank}</small>`; }
     panelTick();
     if ((miniT += dt) > .12) { miniT = 0; drawMini(); }
