@@ -160,6 +160,11 @@ impl Game {
             || ((!self.fog || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
     }
 
+    /// Whether `team` sees the point now. Always true with fog off.
+    pub fn sees_point(&self, team: u8, x: i32, z: i32) -> bool {
+        !self.fog || self.vision.size == 0 || self.vision.visible(team, x, z)
+    }
+
     /// Whether `team` has ever seen the point. Always true with fog off.
     pub fn explored(&self, team: u8, x: i32, z: i32) -> bool {
         !self.fog || self.vision.size == 0 || self.vision.explored(team, x, z)

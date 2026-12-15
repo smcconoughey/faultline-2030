@@ -4,6 +4,9 @@ use faultline_core::{
     Order, PlayerConfig, UnitClass, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT,
 };
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::Arc;
+
+mod view3d;
 use std::time::{Duration, Instant};
 
 const BG: Color32 = Color32::from_rgb(8, 13, 18);
@@ -64,6 +67,13 @@ struct DesktopApp {
     paused: bool,
     screen: Screen,
     status: String,
+    /// 3D battlefield (default) or the flat 2D command map.
+    view_3d: bool,
+    /// Map the camera was last centred for, so a new match starts at home.
+    centered_on: Option<String>,
+    /// (map, version, vertices, side) of the last terrain mesh.
+    terrain_mesh: Option<(String, u64, Arc<Vec<view3d::TerrainVertex>>, u32)>,
+    gpu_3d: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,6 +84,10 @@ enum Screen {
 
 impl DesktopApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let gpu_3d = cc.wgpu_render_state.as_ref().is_some_and(|rs| {
+            view3d::install(rs);
+            true
+        });
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
             style.visuals.panel_fill = PANEL;
@@ -101,6 +115,10 @@ impl DesktopApp {
             paused: false,
             screen: Screen::Landing,
             status: "READY // LOCAL SIMULATION".into(),
+            view_3d: gpu_3d,
+            centered_on: None,
+            terrain_mesh: None,
+            gpu_3d,
         }
     }
 
@@ -898,6 +916,13 @@ impl DesktopApp {
     }
 
     fn tactical_map(&mut self, ui: &mut egui::Ui) {
+        if self.gpu_3d && ui.input(|i| i.key_pressed(egui::Key::V)) {
+            self.view_3d = !self.view_3d;
+        }
+        if self.view_3d {
+            self.tactical_3d(ui);
+            return;
+        }
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(24, 31, 26));
@@ -1140,6 +1165,268 @@ impl DesktopApp {
             CYAN,
         );
     }
+}
+
+impl DesktopApp {
+    fn submit(&mut self, command: Command) {
+        let result = if let Some(host) = &mut self.lan_host {
+            host.submit_local(command).map(|_| ())
+        } else if let Some(client) = &mut self.lan_client {
+            client.submit(command).map(|_| ())
+        } else if let Some(game) = &mut self.game {
+            game.command(0, command)
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            self.status = format!("ORDER REJECTED // {error:?}");
+        }
+    }
+
+    /// Terrain mesh for the 3D view, rebuilt when the fog changes.
+    fn terrain_mesh(&mut self, team: u8) -> Option<(Arc<Vec<view3d::TerrainVertex>>, u32, u64)> {
+        let game = self.game_ref()?;
+        let terrain = game.terrain.as_ref()?;
+        let version = game.tick / faultline_core::VISION_TICKS + 1;
+        if let Some((map, v, mesh, side)) = &self.terrain_mesh {
+            if *map == self.map_id && *v == version {
+                return Some((mesh.clone(), *side, version));
+            }
+        }
+        let n = terrain.n as i32;
+        let side = (n + 1) as u32;
+        let half = terrain.half_extent_milli;
+        let cell = half * 2 / n;
+        let height = |x: i32, z: i32| terrain.height_at(x.clamp(-half, half), z.clamp(-half, half)) as f32;
+        let mut vertices = Vec::with_capacity((side * side) as usize);
+        for cz in 0..=n {
+            for cx in 0..=n {
+                let x = -half + cx * cell;
+                let z = -half + cz * cell;
+                let h = height(x, z);
+                // Light from the slope.
+                let dx = height(x + cell, z) - height(x - cell, z);
+                let dz = height(x, z + cell) - height(x, z - cell);
+                let normal = glam::Vec3::new(-dx, 2.0 * cell as f32 / 1000.0, -dz).normalize();
+                let light = 0.55 + 0.45 * normal.dot(glam::Vec3::new(0.45, 1.0, 0.35).normalize()).max(0.0);
+                let (tx, tz) = terrain.world_cell(x.clamp(-half, half - 1), z.clamp(-half, half - 1));
+                let base = if !terrain.walkable_cell(tx, tz, true) {
+                    [0.30, 0.32, 0.33]
+                } else {
+                    let t = (h / 12.0).clamp(0.0, 1.0);
+                    [0.50 + 0.25 * t, 0.46 + 0.20 * t, 0.32 + 0.14 * t]
+                };
+                let fog = if !game.fog {
+                    1.0
+                } else if game.sees_point(team, x, z) {
+                    1.0
+                } else if game.explored(team, x, z) {
+                    0.5
+                } else {
+                    0.16
+                };
+                let k = light * fog;
+                vertices.push(view3d::TerrainVertex {
+                    pos: [x as f32 / 1000.0, h, z as f32 / 1000.0],
+                    color: [base[0] * k, base[1] * k, base[2] * k],
+                });
+            }
+        }
+        let mesh = Arc::new(vertices);
+        self.terrain_mesh = Some((self.map_id.clone(), version, mesh.clone(), side));
+        Some((mesh, side, version))
+    }
+
+    fn tactical_3d(&mut self, ui: &mut egui::Ui) {
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let local_player = self.local_player();
+        let Some(team) = self.game_ref().map(|g| g.players.get(local_player).map_or(0, |p| p.team)) else {
+            return;
+        };
+        // Start each match looking at the player's own base.
+        if self.centered_on.as_deref() != Some(self.map_id.as_str()) {
+            if let Some(game) = self.game_ref() {
+                if let Some(hq) = game.entities.values().find(|e| {
+                    e.owner == local_player && e.kind == EntityKind::Building
+                }) {
+                    self.camera = [hq.x as f32 / 1000.0, hq.z as f32 / 1000.0 + 10.0];
+                }
+            }
+            self.centered_on = Some(self.map_id.clone());
+            self.zoom = 1.0;
+        }
+        let Some((mesh, side, version)) = self.terrain_mesh(team) else {
+            return;
+        };
+        let distance = 110.0 / self.zoom;
+        let selected = self.selected.clone();
+        let right_click = response
+            .clicked_by(egui::PointerButton::Secondary)
+            .then(|| response.interact_pointer_pos())
+            .flatten();
+        let game = self.game_ref().expect("checked above");
+        let extent = game.half_extent_milli as f32 / 1000.0;
+        let ground = |x: f32, z: f32| {
+            game.terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
+                .unwrap_or(0.0) as f32
+        };
+        let target = glam::Vec3::new(self.camera[0], ground(self.camera[0], self.camera[1]), self.camera[1]);
+        let camera = view3d::Camera::new(rect, target, distance);
+        let catalog = faultline_core::GameCatalog::embedded();
+        let mut instances = Vec::new();
+        // (id, owner, kind, screen position of the top, hp fraction)
+        let mut marks: Vec<(u32, usize, EntityKind, Pos2, f32)> = Vec::new();
+        for e in game.entities.values().filter(|e| game.sees(team, e)) {
+            let x = e.x as f32 / 1000.0;
+            let z = e.z as f32 / 1000.0;
+            let y = ground(x, z);
+            let own = e.owner == local_player;
+            let mut color = if own {
+                [0.32, 0.84, 0.86, 1.0]
+            } else if game.players.get(e.owner).is_some_and(|p| p.team == team) {
+                [0.45, 0.75, 0.45, 1.0]
+            } else {
+                [0.93, 0.55, 0.25, 1.0]
+            };
+            if selected.contains(&e.id) {
+                color = [color[0] * 0.5 + 0.5, color[1] * 0.5 + 0.5, color[2] * 0.5 + 0.5, 1.0];
+            }
+            let (size, lift) = if e.kind == EntityKind::Building {
+                let s = e
+                    .catalog_id
+                    .as_deref()
+                    .and_then(|id| catalog.building(id))
+                    .and_then(|d| d["size"].as_f64())
+                    .unwrap_or(2.0) as f32;
+                let built = e.construction.as_ref().map_or(1.0, |c| {
+                    0.25 + 0.75 * c.ticks_done as f32 / c.ticks_required.max(1) as f32
+                });
+                if e.construction.is_some() {
+                    color = [color[0] * 0.6, color[1] * 0.6, color[2] * 0.6, 1.0];
+                }
+                ([s * 1.8, (1.2 + s * 0.7) * built, s * 1.8], 0.0)
+            } else {
+                match e.spec.class {
+                    UnitClass::Infantry => ([0.8, 1.7, 0.8], 0.0),
+                    UnitClass::Aircraft => ([2.6, 0.9, 2.6], 9.0),
+                    UnitClass::HeavyVehicle => ([2.6, 1.6, 3.4], 0.0),
+                    _ => ([2.0, 1.3, 2.8], 0.0),
+                }
+            };
+            instances.push(view3d::Instance {
+                base: [x, y + lift, z],
+                size,
+                color,
+            });
+            if let Some(top) = camera.project(glam::Vec3::new(x, y + lift + size[1] + 0.6, z)) {
+                let hp = (e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0);
+                marks.push((e.id, e.owner, e.kind, top, hp));
+            }
+        }
+        for o in &game.objectives {
+            let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+            let c = match o.owner {
+                None => [0.62, 0.62, 0.58, 1.0],
+                Some(p) if game.players.get(p).is_some_and(|q| q.team == team) => [0.32, 0.84, 0.86, 1.0],
+                Some(_) => [0.93, 0.55, 0.25, 1.0],
+            };
+            instances.push(view3d::Instance { base: [x, ground(x, z), z], size: [1.0, 4.5, 1.0], color: c });
+        }
+        for p in &game.piles {
+            if p.amount <= 0 {
+                continue;
+            }
+            let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
+            instances.push(view3d::Instance { base: [x, ground(x, z), z], size: [2.4, 0.9, 2.4], color: [0.78, 0.66, 0.30, 1.0] });
+        }
+        let nearest = |pos: Pos2, mine: bool| {
+            marks
+                .iter()
+                .filter(|m| (m.1 == local_player) == mine)
+                .map(|m| ((m.3 + Vec2::new(0.0, 8.0)).distance(pos), m.0, m.2))
+                .filter(|m| m.0 < if m.2 == EntityKind::Building { 26.0 } else { 18.0 })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|m| m.1)
+        };
+        let order = right_click.filter(|_| !selected.is_empty()).and_then(|pos| {
+            if let Some(target) = nearest(pos, false) {
+                Some(Command::Attack { ids: selected.clone(), target })
+            } else {
+                camera.pick(pos, &ground).map(|(x, z)| Command::Move {
+                    ids: selected.clone(),
+                    x: (x * 1000.0).round() as i32,
+                    z: (z * 1000.0).round() as i32,
+                })
+            }
+        });
+        let clicked = response
+            .clicked_by(egui::PointerButton::Primary)
+            .then(|| response.interact_pointer_pos())
+            .flatten()
+            .map(|pos| nearest(pos, true));
+
+        let painter = ui.painter_at(rect);
+        painter.add(egui::Shape::Callback(egui_wgpu_callback(rect, view3d::Frame {
+            camera,
+            terrain: mesh,
+            terrain_side: side,
+            terrain_version: version,
+            instances,
+            sky: [0.035, 0.055, 0.07],
+        })));
+        for &(id, owner, _, top, hp) in &marks {
+            if !rect.contains(top) {
+                continue;
+            }
+            let color = if owner == local_player { CYAN } else { ORANGE };
+            if selected.contains(&id) {
+                painter.circle_stroke(top + Vec2::new(0.0, 8.0), 10.0, Stroke::new(1.5, Color32::WHITE));
+            }
+            if hp < 1.0 || selected.contains(&id) {
+                let bar = Rect::from_min_size(top + Vec2::new(-9.0, -4.0), Vec2::new(18.0, 2.5));
+                painter.rect_filled(bar, 0.0, Color32::from_gray(35));
+                painter.rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * hp, 2.5)), 0.0, color);
+            }
+        }
+        painter.text(
+            rect.left_top() + Vec2::new(14.0, 12.0),
+            Align2::LEFT_TOP,
+            format!("{}  /  3D  ·  V FOR 2D MAP", self.map_id.to_uppercase()),
+            FontId::monospace(11.0),
+            Color32::from_rgba_unmultiplied(220, 231, 232, 170),
+        );
+
+        if let Some(hit) = clicked {
+            self.selected.clear();
+            self.selected.extend(hit);
+        }
+        if let Some(command) = order {
+            self.submit(command);
+        }
+        // Camera: middle drag pans, wheel zooms, arrow keys pan.
+        let units_per_px = distance / rect.height().max(1.0) * 1.1;
+        if response.dragged_by(egui::PointerButton::Middle) {
+            let d = response.drag_delta();
+            self.camera[0] -= d.x * units_per_px;
+            self.camera[1] -= d.y * units_per_px * 1.3;
+        }
+        let (kx, kz) = ui.input(|i| {
+            let k = |a, b| f32::from(u8::from(i.key_down(a))) - f32::from(u8::from(i.key_down(b)));
+            (k(egui::Key::ArrowRight, egui::Key::ArrowLeft), k(egui::Key::ArrowDown, egui::Key::ArrowUp))
+        });
+        self.camera[0] = (self.camera[0] + kx * distance * 0.02).clamp(-extent, extent);
+        self.camera[1] = (self.camera[1] + kz * distance * 0.02).clamp(-extent, extent + 20.0);
+        if response.hovered() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                self.zoom = (self.zoom * (scroll * 0.001).exp()).clamp(0.35, 3.0);
+            }
+        }
+    }
+}
+
+fn egui_wgpu_callback(rect: Rect, frame: view3d::Frame) -> egui::PaintCallback {
+    eframe::egui_wgpu::Callback::new_paint_callback(rect, frame)
 }
 
 impl eframe::App for DesktopApp {
