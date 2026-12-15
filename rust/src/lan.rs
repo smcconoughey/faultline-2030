@@ -1611,6 +1611,13 @@ fn command_value(c: &Command) -> Value {
         Command::CancelProduction { building, index } => {
             json!({"k":"cancel","building":building,"index":index})
         }
+        Command::Research { building, power_id } => {
+            json!({"k":"research","building":building,"power_id":power_id})
+        }
+        Command::Upgrade {
+            building,
+            upgrade_id,
+        } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
@@ -1701,6 +1708,14 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "cancel" => Command::CancelProduction {
             building: u32_value(&v["building"])?,
             index: usize::try_from(v["index"].as_u64()?).ok()?,
+        },
+        "research" => Command::Research {
+            building: u32_value(&v["building"])?,
+            power_id: v["power_id"].as_str()?.to_owned(),
+        },
+        "upgrade" => Command::Upgrade {
+            building: u32_value(&v["building"])?,
+            upgrade_id: v["upgrade_id"].as_str()?.to_owned(),
         },
         "enter" => Command::Enter {
             ids: ids()??,
@@ -1856,6 +1871,14 @@ mod tests {
             Command::Unload {
                 carrier: 12,
                 one: Some(3),
+            },
+            Command::Research {
+                building: 12,
+                power_id: "recon".into(),
+            },
+            Command::Upgrade {
+                building: 12,
+                upgrade_id: "u_c_plates".into(),
             },
         ];
         for command in normal {

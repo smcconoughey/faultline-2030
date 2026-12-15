@@ -3,11 +3,12 @@
 //! Ported: build orders per faction, power checks, the base layout search
 //! (`findSpot`), depot placement next to supply, builders and haulers from
 //! the headquarters, weighted army production (`armyW`), attack waves with
-//! regrouping and retreat, base defence, and derrick capture.
+//! regrouping and retreat, base defence, derrick capture, upgrades, power
+//! research and general power targeting (`bot_generals`).
 //!
-//! Not ported yet, because the Rust simulation lacks the mechanics: general
-//! powers and research, upgrades, field kits, garrisons, engineer field works,
-//! tunnels, supply crates, autonomous drones and selling buildings.
+//! Not ported yet: doctrine choices, field kits, engineer field works, supply
+//! crates, autonomous drones and selling buildings. Like the JS bot, it does
+//! not garrison.
 //!
 //! Angles are never computed with `sin`/`cos`/`atan2`, whose results can
 //! differ between platforms. Directions come from a fixed table of unit
@@ -17,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Unit vectors at k * 360/32 degrees.
-const DIRS: [(f64, f64); 32] = [
+pub(crate) const DIRS: [(f64, f64); 32] = [
     (1.0, 0.0),
     (0.9807852804032304, 0.19509032201612825),
     (0.9238795325112867, 0.3826834323650898),
@@ -90,6 +91,11 @@ pub struct BotMemory {
     pub extra: u32,
     pub save: i32,
     pub stance: BTreeMap<EntityId, Stance>,
+    /// Next research/upgrade check and next power check, in seconds.
+    #[serde(default)]
+    pub research_at: f64,
+    #[serde(default)]
+    pub power_at: f64,
 }
 
 struct Difficulty {
@@ -1038,6 +1044,10 @@ impl Game {
             }
         }
 
+        if d.powers {
+            self.bot_generals(owner, a, &army, &attackers, intruder, base, gather, fdir, foe, &enemies, t, d.first);
+        }
+
         // Derricks: send capture infantry to the nearest one not yet ours.
         if t > a.capture_at {
             a.capture_at = t + 15.0;
@@ -1091,5 +1101,238 @@ impl Game {
             }
         }
         Ok(())
+    }
+}
+
+/// Powers that hurt whatever is around the target (JS `DMGPOW`).
+const DAMAGE_POWERS: &[&str] = &[
+    "strike", "carpet", "dronestrike", "barrage", "firestorm", "scudstrike", "tomahawk",
+    "dongfeng", "mortars", "heist", "mop", "hgv", "shahedwave",
+];
+
+impl Game {
+    /// Upgrades, power research and power use, after the matching parts of
+    /// `aiStep` in `src/ai.js`.
+    #[allow(clippy::too_many_arguments)]
+    fn bot_generals(
+        &mut self,
+        owner: usize,
+        a: &mut BotMemory,
+        army: &[&Seen],
+        attackers: &[&Seen],
+        alert: Option<(f64, f64)>,
+        base: (f64, f64),
+        gather: (f64, f64),
+        fdir: (f64, f64),
+        foe: usize,
+        enemies: &[usize],
+        t: f64,
+        first: f64,
+    ) {
+        let catalog = crate::data::GameCatalog::embedded();
+        let team = self.players[owner].team;
+        let free_building = |g: &Game, role: &str| {
+            g.entities
+                .values()
+                .find(|b| {
+                    b.owner == owner
+                        && b.kind == EntityKind::Building
+                        && b.construction.is_none()
+                        && b.research.is_none()
+                        && abilities::unit_def(b).is_some_and(|d| d["role"] == role)
+                })
+                .map(|b| b.id)
+        };
+        if t > a.research_at {
+            a.research_at = t + 6.0;
+            if army.len() >= 10 {
+                let faction = self.players[owner].faction.key();
+                let options: Vec<(String, EntityId)> = catalog.raw()["upgrades"][faction]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|u| {
+                        let id = u["id"].as_str()?;
+                        let cost = u["cost"].as_f64()? as i32;
+                        if self.players[owner].upgrades.contains(id)
+                            || self.researching(owner, id)
+                            || self.players[owner].credits <= cost + 1800
+                        {
+                            return None;
+                        }
+                        Some((id.to_owned(), free_building(self, u["bld"].as_str()?)?))
+                    })
+                    .collect();
+                if !options.is_empty() {
+                    let i = (self.bot_random() * options.len() as f64) as usize;
+                    let (id, building) = options[i.min(options.len() - 1)].clone();
+                    let _ = self.command(owner, Command::Upgrade { building, upgrade_id: id });
+                }
+            }
+            let mut best: Option<(String, EntityId, i32)> = None;
+            for s in self.players[owner].powers.clone() {
+                let Some(p) = catalog.power(&s.id) else { continue };
+                let Some(res) = p["res"].as_f64().map(|v| v as i32) else { continue };
+                if self.players[owner].researched_powers.get(&s.id).copied().unwrap_or(false)
+                    || s.tier > self.players[owner].rank
+                    || self.researching(owner, &s.id)
+                    || best.as_ref().is_some_and(|b| res >= b.2)
+                {
+                    continue;
+                }
+                if let Some(b) = p["bld"].as_str().and_then(|r| free_building(self, r)) {
+                    best = Some((s.id.clone(), b, res));
+                }
+            }
+            if let Some((power_id, building, res)) = best {
+                let spare = if army.len() >= 8 { 300 } else { 900 };
+                if self.players[owner].credits >= res + spare {
+                    let _ = self.command(owner, Command::Research { building, power_id });
+                }
+            }
+        }
+        if t <= a.power_at {
+            return;
+        }
+        a.power_at = t + 4.0 + self.bot_random() * 6.0;
+        let foe_home = self.bot_home(foe).unwrap_or(base);
+        let target = if attackers.is_empty() {
+            None
+        } else {
+            let n = attackers.len() as f64;
+            let cx = attackers.iter().map(|e| e.x).sum::<f64>() / n;
+            let cz = attackers.iter().map(|e| e.z).sum::<f64>() / n;
+            self.nearest_enemy_building(enemies, cx, cz)
+        };
+        for s in self.players[owner].powers.clone() {
+            if s.left > 0 || self.power_locked(owner, &s) {
+                continue;
+            }
+            let r = catalog.power(&s.id).and_then(|p| p["r"].as_f64()).unwrap_or(8.0);
+            let mut at: Option<(f64, f64)> = None;
+            let id = s.id.as_str();
+            if id == "heist" {
+                at = self
+                    .entities
+                    .values()
+                    .filter(|b| b.owner == foe && b.kind == EntityKind::Building)
+                    .filter(|b| abilities::unit_def(b).is_some_and(|d| d["role"] == "depot" || d["role"] == "hq"))
+                    .find(|b| self.explored(team, b.x, b.z))
+                    .map(|b| (f64::from(b.x) / 1000.0, f64::from(b.z) / 1000.0));
+            } else if id == "terror" {
+                let mut best = 0.0;
+                for b in self.entities.values().filter(|b| self.can_turn(b, team)) {
+                    let d = abilities::unit_def(b).expect("can_turn checks");
+                    let v = d["cost"].as_f64().unwrap_or(0.0)
+                        * if d["w"].is_object() { 1.3 } else { 1.0 }
+                        * f64::from(b.hp)
+                        / f64::from(b.spec.hp.max(1));
+                    if v > best {
+                        best = v;
+                        at = Some((f64::from(b.x) / 1000.0, f64::from(b.z) / 1000.0));
+                    }
+                }
+            } else if DAMAGE_POWERS.contains(&id) {
+                let mut best = 800.0;
+                let candidates: Vec<(f64, f64)> = self
+                    .entities
+                    .values()
+                    .filter(|b| enemies.contains(&b.owner) && b.kind == EntityKind::Building)
+                    .filter(|b| self.explored(team, b.x, b.z))
+                    .map(|b| (f64::from(b.x) / 1000.0, f64::from(b.z) / 1000.0))
+                    .collect();
+                for (bx, bz) in candidates {
+                    if self.bot_random() < 0.4 {
+                        continue;
+                    }
+                    let v: f64 = self
+                        .entities
+                        .values()
+                        .filter(|e| self.players[e.owner].team != team && e.inside.is_none())
+                        .filter(|e| dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, bx, bz) < r)
+                        .map(|e| {
+                            let d = abilities::unit_def(e);
+                            let cost = d.and_then(|d| d["cost"].as_f64()).unwrap_or(0.0);
+                            let armed = d.is_some_and(|d| d["w"].is_object());
+                            cost * if armed && e.kind == EntityKind::Building { 1.6 } else { 1.0 }
+                        })
+                        .sum();
+                    if v > best {
+                        best = v;
+                        at = Some((bx, bz));
+                    }
+                }
+            } else if id == "recon" {
+                at = Some(foe_home);
+            } else if id == "repair" {
+                for e in army {
+                    if e.hp * 10 > e.max_hp * 6 {
+                        continue;
+                    }
+                    let n = army
+                        .iter()
+                        .filter(|u| dist(u.x, u.z, e.x, e.z) < r && u.hp * 100 < u.max_hp * 65)
+                        .count();
+                    if n >= 4 {
+                        at = Some((e.x, e.z));
+                        break;
+                    }
+                }
+            } else if id == "airdrop" {
+                at = alert.or(target.map(|_| gather));
+            } else if id == "blackout" || id == "ewjam" {
+                at = alert.filter(|_| id == "ewjam").or(target.filter(|_| attackers.len() > 3));
+            } else if id == "airlift" || id == "scraprun" {
+                at = Some(base);
+            } else if id == "decoys" {
+                at = Some((gather.0 + fdir.0 * 14.0, gather.1 + fdir.1 * 14.0));
+            } else if id == "ambush" {
+                if t > first {
+                    let depot = self
+                        .entities
+                        .values()
+                        .filter(|b| b.owner == foe && b.kind == EntityKind::Building)
+                        .find(|b| abilities::unit_def(b).is_some_and(|d| d["role"] == "depot"))
+                        .map(|b| (f64::from(b.x) / 1000.0, f64::from(b.z) / 1000.0))
+                        .unwrap_or(foe_home);
+                    let jx = (self.bot_random() - 0.5) * 16.0;
+                    let jz = 12.0 + self.bot_random() * 8.0;
+                    at = Some((depot.0 + jx, depot.1 + jz));
+                }
+            } else if t > first {
+                at = target.or_else(|| self.nearest_enemy_building(&[foe], base.0, base.1));
+            }
+            let Some((x, z)) = at else { continue };
+            let before = self.entities.keys().max().copied().unwrap_or(0);
+            let used = self
+                .command(
+                    owner,
+                    Command::ActivatePower {
+                        power_id: s.id.clone(),
+                        x: milli(x),
+                        z: milli(z),
+                    },
+                )
+                .is_ok();
+            if used {
+                if id != "airdrop" {
+                    for e in self.entities.values().filter(|e| {
+                        e.id > before && e.owner == owner && e.kind == EntityKind::Unit && e.spec.damage > 0
+                    }) {
+                        a.stance.insert(e.id, Stance::Attack);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    /// The enemy building nearest to (x, z), in map units.
+    fn nearest_enemy_building(&self, enemies: &[usize], x: f64, z: f64) -> Option<(f64, f64)> {
+        self.entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Building && enemies.contains(&e.owner))
+            .map(|e| (f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0))
+            .min_by(|p, q| dist(p.0, p.1, x, z).total_cmp(&dist(q.0, q.1, x, z)))
     }
 }

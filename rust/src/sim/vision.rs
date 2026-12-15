@@ -146,7 +146,17 @@ impl Game {
                 && e.spec.class != UnitClass::Aircraft
                 && self.terrain_height_at(e.x, e.z).is_some_and(|h| h > 6.5);
             let team = self.players[e.owner].team;
-            stamps.push((team, e.x, e.z, if high { sight * 1.2 } else { sight }));
+            let mut sight = if high { sight * 1.2 } else { sight };
+            if let Some(d) = def {
+                sight *= self.sight_mult(e.owner, d);
+            }
+            if e.jam_until > self.tick {
+                sight *= 0.6;
+            }
+            stamps.push((team, e.x, e.z, sight));
+        }
+        for r in &self.reveals {
+            stamps.push((r.team, r.x, r.z, f64::from(r.r)));
         }
         for (team, x, z, r) in stamps {
             self.vision.stamp(team, x, z, r);

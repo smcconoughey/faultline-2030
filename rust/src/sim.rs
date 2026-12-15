@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 mod abilities;
 mod ai;
 mod garrison;
+mod powers;
+pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
 mod vision;
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
@@ -470,6 +472,12 @@ pub struct Entity {
     /// 0 when the unit cannot fire from where it sits.
     #[serde(default)]
     pub fire_from: u16,
+    /// Research under way (buildings only).
+    #[serde(default)]
+    pub research: Option<Research>,
+    /// Jammed by electronic warfare until this tick.
+    #[serde(default)]
+    pub jam_until: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -488,8 +496,20 @@ pub struct Player {
     pub power: i32,
     pub power_use: i32,
     pub low_power: bool,
-    pub power_cooldowns: BTreeMap<String, u64>,
     pub researched_powers: BTreeMap<String, bool>,
+    /// General (catalog id) and their power slots.
+    #[serde(default)]
+    pub general: String,
+    #[serde(default)]
+    pub powers: Vec<PowerSlot>,
+    /// Experience in thousandths, and the rank it has earned (0-2).
+    #[serde(default)]
+    pub xp: i64,
+    #[serde(default)]
+    pub rank: u8,
+    /// Finished upgrades.
+    #[serde(default)]
+    pub upgrades: std::collections::BTreeSet<String>,
     /// Can no longer rebuild (no builder, no headquarters) but still has
     /// production. Mirrors `pl.exposed` in `src/sim.js`.
     #[serde(default)]
@@ -569,6 +589,16 @@ pub enum Command {
         x: i32,
         z: i32,
         spec: UnitSpec,
+    },
+    /// Research a general power at the building the catalog names.
+    Research {
+        building: EntityId,
+        power_id: String,
+    },
+    /// Research an upgrade at a building.
+    Upgrade {
+        building: EntityId,
+        upgrade_id: String,
     },
     /// Board a vehicle, garrison a bunker or tower, or go down a tunnel.
     Enter {
@@ -663,6 +693,15 @@ pub struct Game {
     /// Fog of war on (the default) or off.
     #[serde(default = "fog_default")]
     pub fog: bool,
+    /// Power effects still to happen (bombs in flight, reinforcements).
+    #[serde(default)]
+    pub pending: Vec<Pending>,
+    /// Fires left by incendiary strikes.
+    #[serde(default)]
+    pub zones: Vec<FireZone>,
+    /// Areas revealed by recon.
+    #[serde(default)]
+    pub reveals: Vec<Reveal>,
     next_id: EntityId,
 }
 
@@ -703,6 +742,23 @@ pub enum GameEvent {
     MatchOver {
         team: Option<u8>,
     },
+    /// The player reached a new general rank.
+    RankUp {
+        owner: usize,
+        rank: u8,
+    },
+    /// A power or upgrade finished researching.
+    Researched {
+        owner: usize,
+        id: String,
+        upgrade: bool,
+    },
+    /// A building changed sides (Ashfall terror power).
+    BuildingTurned {
+        id: EntityId,
+        from: usize,
+        to: usize,
+    },
     /// Unit `id` got into `carrier`.
     Entered {
         id: EntityId,
@@ -738,8 +794,12 @@ impl Game {
                     power: 0,
                     power_use: 0,
                     low_power: false,
-                    power_cooldowns: BTreeMap::new(),
                     researched_powers: BTreeMap::new(),
+                    general: String::new(),
+                    powers: Vec::new(),
+                    xp: 0,
+                    rank: 0,
+                    upgrades: Default::default(),
                     exposed: false,
                 })
                 .collect(),
@@ -756,7 +816,14 @@ impl Game {
             bots: BTreeMap::new(),
             vision: Vision::default(),
             fog: true,
+            pending: Vec::new(),
+            zones: Vec::new(),
+            reveals: Vec::new(),
             next_id: 1,
+        })
+        .map(|mut g: Game| {
+            g.init_generals();
+            g
         })
     }
 
@@ -929,6 +996,8 @@ impl Game {
                 detected: Vec::new(),
                 inside: None,
                 fire_from: 0,
+                research: None,
+                jam_until: 0,
             },
         );
         Ok(id)
@@ -1015,9 +1084,14 @@ impl Game {
                 }
                 Ok(())
             }
-            Command::ActivatePower { power_id, x, z } => {
-                self.activate_power(owner, &power_id, x, z)
+            Command::ActivatePower { power_id, x, z } => self.use_power(owner, &power_id, x, z),
+            Command::Research { building, power_id } => {
+                self.order_research(owner, building, &power_id, false)
             }
+            Command::Upgrade {
+                building,
+                upgrade_id,
+            } => self.order_research(owner, building, &upgrade_id, true),
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             cmd => {
@@ -1053,7 +1127,10 @@ impl Game {
                     | Command::SpawnCatalogUnit { .. } => unreachable!(),
                     Command::Haul { .. } => unreachable!(),
                     Command::ActivatePower { .. } => unreachable!(),
-                    Command::Enter { .. } | Command::Unload { .. } => unreachable!(),
+                    Command::Enter { .. }
+                    | Command::Unload { .. }
+                    | Command::Research { .. }
+                    | Command::Upgrade { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1275,6 +1352,8 @@ impl Game {
                 detected: Vec::new(),
                 inside: None,
                 fire_from: 0,
+                research: None,
+                jam_until: 0,
             },
         );
         let builder = eligible
@@ -1380,11 +1459,10 @@ impl Game {
         if producer.production.len() >= 9 {
             return Err(GameError::InvalidCommand);
         }
-        let cost = unit_def["cost"]
-            .as_f64()
-            .ok_or(GameError::InvalidUnit)?
-            .round() as i32;
-        let time = unit_def["time"].as_f64().ok_or(GameError::InvalidUnit)?;
+        unit_def["cost"].as_f64().ok_or(GameError::InvalidUnit)?;
+        unit_def["time"].as_f64().ok_or(GameError::InvalidUnit)?;
+        let cost = self.cost_for(owner, unit_def);
+        let time = self.time_for(owner, unit_def);
         let spec = UnitSpec::from_catalog(unit_id).ok_or(GameError::InvalidUnit)?;
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
@@ -1691,6 +1769,8 @@ impl Game {
             return;
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        // Last player to hit each entity this tick, for kill experience.
+        let mut hit_by: BTreeMap<EntityId, usize> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
         let mut produced = Vec::new();
@@ -1728,8 +1808,24 @@ impl Game {
                     entity.hp = entity.hp.saturating_sub(entity.burn_damage);
                 }
             }
-            if entity.cooldown > 0 {
+            let jammed = entity.jam_until > tick;
+            if entity.cooldown > 0 && !(jammed && tick % 5 == 0) {
                 entity.cooldown -= 1;
+            }
+            if jammed && entity.kind == EntityKind::Unit {
+                // Jammed drones: kamikazes burn out, the rest cannot fire.
+                let drone = abilities::unit_def(entity).is_some_and(|d| {
+                    d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "drone"))
+                });
+                if drone {
+                    if entity.spec.damage_kind == DamageKind::Kamikaze {
+                        if tick % TICKS_PER_SECOND as u64 == 0 {
+                            entity.hp -= 45;
+                        }
+                    } else {
+                        entity.cooldown = entity.cooldown.max(15);
+                    }
+                }
             }
             if let Some(carrier) = entity.inside {
                 // Riders and garrisons fire from where they sit, unless
@@ -2024,6 +2120,7 @@ impl Game {
                                         amount *= i64::from(weapon.burst);
                                     }
                                     *damage.entry(target).or_default() += amount as i32;
+                                    hit_by.insert(target, entity.owner);
                                     if weapon.emp_ticks > 0 {
                                         emp_events.push((target, weapon.emp_ticks));
                                     }
@@ -2166,12 +2263,13 @@ impl Game {
             let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
             let unit_id = item.unit_id.clone();
+            let spec = self.outfit(owner, &unit_id, item.spec);
             let _ = self.insert_entity(
                 owner,
                 EntityKind::Unit,
                 x,
                 z,
-                item.spec,
+                spec,
                 Some(unit_id.clone()),
                 None,
             );
@@ -2202,6 +2300,7 @@ impl Game {
             if site.capture_ticks >= site.capture_ticks_required {
                 site.owner = Some(owner);
                 site.capture_ticks = 0;
+                self.players[owner].xp += 300_000;
                 self.events.push(GameEvent::ObjectiveCaptured {
                     id: objective,
                     owner,
@@ -2262,6 +2361,7 @@ impl Game {
             }
         }
         self.apply_healing();
+        self.update_generals();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
@@ -2280,6 +2380,14 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
+                if let Some(&killer) = hit_by.get(&id) {
+                    if self.players[killer].team != self.players[entity.owner].team {
+                        let cost = abilities::unit_def(&entity)
+                            .and_then(|d| d["cost"].as_f64())
+                            .unwrap_or(0.0);
+                        self.players[killer].xp += (cost * 500.0) as i64;
+                    }
+                }
                 if let Some((out, die)) = fallout {
                     let r = (abilities::unit_def(&entity)
                         .and_then(|d| d["r"].as_f64())
@@ -2356,105 +2464,6 @@ impl Game {
         }
     }
 
-    fn activate_power(
-        &mut self,
-        owner: usize,
-        power_id: &str,
-        x: i32,
-        z: i32,
-    ) -> Result<(), GameError> {
-        if !self.in_bounds(x, z) {
-            return Err(GameError::InvalidCommand);
-        }
-        let catalog = crate::data::GameCatalog::embedded();
-        let def = catalog.power(power_id).ok_or(GameError::PowerUnavailable)?;
-        if def.get("res").is_some()
-            && !self.players[owner]
-                .researched_powers
-                .get(power_id)
-                .copied()
-                .unwrap_or(false)
-        {
-            return Err(GameError::PowerUnavailable);
-        }
-        if def
-            .get("gate")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|role| !self.has_completed_role(owner, role))
-        {
-            return Err(GameError::PowerUnavailable);
-        }
-        if self.tick
-            < self.players[owner]
-                .power_cooldowns
-                .get(power_id)
-                .copied()
-                .unwrap_or(0)
-        {
-            return Err(GameError::PowerUnavailable);
-        }
-        let cooldown =
-            (def["cd"].as_f64().unwrap_or(0.0) * f64::from(TICKS_PER_SECOND)).round() as u64;
-        if cooldown == 0 {
-            return Err(GameError::PowerUnavailable);
-        }
-        if power_id == "repair" {
-            let radius = (def["r"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            for e in self.entities.values_mut().filter(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Unit
-                    && distance_sq(e.x, e.z, x, z) <= radius * radius
-            }) {
-                e.hp = (e.hp + e.spec.hp / 2).min(e.spec.hp);
-            }
-        } else if power_id == "airlift" || power_id == "scraprun" {
-            self.players[owner].credits = self.players[owner]
-                .credits
-                .saturating_add(if power_id == "airlift" { 1500 } else { 1200 });
-        } else if power_id == "recon" {
-            // Renderers can consume the cooldown as the lifetime for a vision pulse.
-        } else {
-            let radius = (def["r"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            let targets: Vec<_> = self
-                .entities
-                .values()
-                .filter(|e| {
-                    e.owner != owner
-                        && self.players[e.owner].team != self.players[owner].team
-                        && distance_sq(e.x, e.z, x, z) <= radius * radius
-                })
-                .map(|e| e.id)
-                .collect();
-            for id in targets {
-                if let Some(e) = self.entities.get_mut(&id) {
-                    if power_id == "blackout" || power_id == "ewjam" {
-                        e.emp_ticks = e.emp_ticks.max(TICKS_PER_SECOND * 25);
-                    } else if power_id == "firestorm" {
-                        e.hp = e.hp.saturating_sub(500);
-                        e.burn_damage = 30;
-                        e.burn_ticks = TICKS_PER_SECOND * 15;
-                    } else if def
-                        .get("dmg")
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        e.hp = e.hp.saturating_sub(200);
-                    }
-                }
-            }
-        }
-        self.players[owner]
-            .power_cooldowns
-            .insert(power_id.to_owned(), self.tick + cooldown);
-        self.events.push(GameEvent::PowerActivated {
-            owner,
-            id: power_id.to_owned(),
-            x,
-            z,
-        });
-        Ok(())
-    }
-
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
         std::mem::take(&mut self.events)
     }
@@ -2524,6 +2533,7 @@ impl Game {
             }
         }
         mix(&mut h, u64::from(self.rng.state()));
+        mix_text(&mut h, &format!("{:?}{:?}{:?}", self.pending, self.zones, self.reveals));
         mix(&mut h, self.half_extent_milli as u64);
         mix(&mut h, self.players.len() as u64);
         mix(&mut h, self.next_id as u64);
@@ -2546,9 +2556,15 @@ impl Game {
             mix(&mut h, p.power as u64);
             mix(&mut h, p.power_use as u64);
             mix(&mut h, u64::from(p.low_power));
-            for (id, until) in &p.power_cooldowns {
+            mix_text(&mut h, &p.general);
+            mix(&mut h, p.xp as u64);
+            mix(&mut h, u64::from(p.rank));
+            for s in &p.powers {
+                mix_text(&mut h, &s.id);
+                mix(&mut h, u64::from(s.left));
+            }
+            for id in &p.upgrades {
                 mix_text(&mut h, id);
-                mix(&mut h, *until);
             }
             for (id, complete) in &p.researched_powers {
                 mix_text(&mut h, id);
@@ -2584,6 +2600,11 @@ impl Game {
             mix(&mut h, e.era_ready);
             mix(&mut h, e.inside.map_or(u64::MAX, u64::from));
             mix(&mut h, u64::from(e.fire_from));
+            mix(&mut h, e.jam_until);
+            if let Some(r) = &e.research {
+                mix_text(&mut h, &r.id);
+                mix(&mut h, u64::from(r.ticks_left));
+            }
             for (team, until) in &e.detected {
                 mix(&mut h, u64::from(*team));
                 mix(&mut h, *until);
