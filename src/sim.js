@@ -49,8 +49,8 @@ export function createGame(cfg, fx) {
   const vcell = (x, z) => clamp(Math.floor((z + HALF) / 4), 0, FN - 1) * FN + clamp(Math.floor((x + HALF) / 4), 0, FN - 1);
   const hidden = (team, e) => {
     const d = e.def;
-    if (!(d.stealth || e.clk > G.t || ((d.ghillie || (d.camo && e.p >= 0 && G.players[e.p].ch === 'camo')) && !(e.v > .5)))) return false;
-    return G.t - e.fireT > (d.ghillie ? 5 : 2.5) && !(e.dT && e.dT[team] > G.t);
+    if (!(d.stealth || d.infil || e.clk > G.t || ((d.ghillie || (d.camo && e.p >= 0 && G.players[e.p].ch === 'camo')) && !(e.v > .5)))) return false;
+    return G.t - e.fireT > (d.ghillie ? 5 : d.infil ? 3 : 2.5) && !(e.dT && e.dT[team] > G.t);
   };
   G.hidden = hidden;
   G.sees = (team, e) => e.team === team || (!e.in && (cfg.fog === false || G.vis[team].now[vcell(e.x, e.z)] === 1) && !hidden(team, e));
@@ -234,6 +234,7 @@ export function createGame(cfg, fx) {
     if (w.top && t.def.armor === 'heavy') m *= w.top;                                    /* Javelin top attack */
     if (t.def.armor === 'inf' && t.kind === 'unit') { if (t.covT > G.t) m *= .75; if (lastStand(t)) m *= .8; if (dug(t)) m *= DIG.k; if (t.bagT > G.t && !w.splash) m *= .75; }   /* dug in by an engineer, conscript last stand, entrenched, behind sandbags */
     if (w.bldBonus && t.kind === 'bld') m *= w.bldBonus;
+    if (src && src.def && src.def.raid && t.kind === 'unit' && raidable(t.def)) m *= src.def.raid;   /* Raiders go after the soft targets behind the line */
     if (t.kind === 'unit') {
       const td = t.def, direct = !w.splash;
       if (direct && t.smkT > G.t) m *= .5;                                                    /* Humvee smoke screen */
@@ -299,6 +300,8 @@ export function createGame(cfg, fx) {
   function shoot(o) { const p = { id: G.nid++, t: 0, ...o }; p.px = p.x; p.py = p.y; p.pz = p.z; G.projs.push(p); G.fx.proj(p); return p; }
   G.shoot = shoot;
   const lastStand = e => e.def.last && e.hp < e.maxHp * .35;
+  const raidable = d => !!(d.role || d.sup || d.heal || d.tags.includes('arty'));
+  G.raidable = raidable;
   const rof = e => (e.rofM || 1) * (lastStand(e) ? 1.4 : 1);
   /* a T-55 that has sat still for a few seconds is hull down: harder to hit and shooting a little farther */
   const hullDown = e => !(e.v > .5) && G.t - (e.mvT != null ? e.mvT : e.born) > 3;
@@ -719,7 +722,7 @@ export function createGame(cfg, fx) {
     const o = e.o, b = G.byId.get(o.tgt);
     if (!b || !b.alive || b.team === e.team) { setIdle(e); return; }
     if (atB(e, b)) {
-      const ct = b.def.capT || 5; halt(e); e.v = 0; o.w = (o.w || 0) + DT; b.capP = o.w / ct; b.capBy = e.p;
+      const ct = (b.def.capT || 5) / (e.def.raid ? 2 : 1); halt(e); e.v = 0; o.w = (o.w || 0) + DT; b.capP = o.w / ct; b.capBy = e.p;
       if (o.w >= ct) { G.players[e.p].xp += 300; b.p = e.p; b.team = e.team; b.capP = 0; G.fx.capture(b); G.ev.push({ k: 'captured', p: e.p, x: b.x, z: b.z }); setIdle(e); }
     } else { if (!moving(e)) reqPath(e, b.x, b.z, 2); stepGround(e); }
   }
@@ -1128,7 +1131,7 @@ export function createGame(cfg, fx) {
   }
   G.updDowned = updDowned;
 
-  /* Rangers carry frags: every NADE_CD seconds one goes at the closest bunch of enemy infantry, or into an enemy-held building */
+  /* Raiders carry frags: every NADE_CD seconds one goes at the closest bunch of enemy infantry, or into an enemy-held building */
   const NADE_CD = 14, NADE_W = { type: 'arty', dmg: 45, splash: 3.5, flush: 1 };
   function nade(e) {
     let T = null, td = 10;
@@ -1171,6 +1174,7 @@ export function createGame(cfg, fx) {
       if (d.cloak && !dark) near(e.x, e.z, d.cloak, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.cloak) t.clk = till; });
       if (d.spoof && !dark) near(e.x, e.z, d.spoof, t => { if (t.team !== e.team && t.kind === 'unit' && (t.def.auton || t.def.auto) && d2(e, t) < d.spoof) t.spT = till; });
       if (d.nade && !(e.nadeT > G.t) && !dark) nade(e);
+      if (d.infil) near(e.x, e.z, d.infil + 2, t => { if (t.alive && t.team !== e.team && t.p >= 0 && !t.in && d2(e, t) < d.infil) (e.dT || (e.dT = {}))[t.team] = till; });   /* Raiders only show up close in */
       if (d.ecm && !dark) near(e.x, e.z, d.ecm, t => { if (t.team === e.team && t.kind === 'unit' && d2(e, t) < d.ecm) t.ecmT = till; });
       if (d.gps && !dark) near(e.x, e.z, d.gps, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.gps) t.gpsT = till; });
       if (d.radar && !dark) near(e.x, e.z, d.radar, t => { if (t.team !== e.team && t.p >= 0 && isAir(t) && d2(e, t) < d.radar) { (t.dT || (t.dT = {}))[e.team] = till; G.reveal.push({ team: e.team, x: t.x, z: t.z, r: 4, until: till }); } });
