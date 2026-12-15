@@ -801,7 +801,25 @@ export function createGame(cfg, fx) {
     gnd.forEach((e, i) => { let [tx, tz] = fg[i]; const inf = e.def.armor === 'inf'; if (!free(cellAt(tx, tz), inf)) { const c = nearFree(M.cellC(tx), M.cellC(tz), inf, 8); if (c >= 0) { tx = M.cwx(c % N); tz = M.cwx(c / N | 0); } } e.tgt = 0; e.ch = 0; e.work = 0; e.o = { t: type, x: tx, z: tz }; reqPath(e, tx, tz, 0, grp); });
     air.forEach((e, i) => { const [tx, tz] = fa[i]; e.tgt = 0; e.ch = 0; e.egress = 0; if (e.def.jet && e.st === 'park' && e.ammo <= 0) return; e.o = { t: type, x: tx, z: tz }; if (!e.def.fw) { e.gx = tx; e.gz = tz; } });
   }
-  G.cmd = (pi, c) => {
+  /* commands arrive from other computers in multiplayer, so check their shape before any of them touches game state */
+  const XY = { move: 1, guard: 1, build: 1, rally: 1, power: 1, mission: 1 }, STR = ['id', 'bid', 'u', 'to', 'doc'], INT = ['b', 'tgt', 'i', 'pile'];
+  const okStr = v => typeof v === 'string' && v.length <= 40 && !(v in Object.prototype);
+  function cleanCmd(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c) || !okStr(c.k)) return null;
+    const o = { ...c };
+    if (c.ids !== undefined) { if (!Array.isArray(c.ids) || c.ids.length > 400) return null; o.ids = c.ids.filter(Number.isInteger); } else o.ids = [];
+    if (XY[c.k] || c.x !== undefined || c.z !== undefined) { if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) return null; }
+    for (const f of STR) if (c[f] !== undefined && !okStr(c[f])) return null;
+    for (const f of INT) if (c[f] != null && !Number.isInteger(c[f])) return null;
+    if (c.r !== undefined) { if (!Number.isFinite(c.r)) return null; o.r = clamp(c.r, 5, 80); }
+    return o;
+  }
+  G.cmd = (pi, raw) => {
+    const c = cleanCmd(raw); if (!c) return false;
+    // every computer runs the same commands, so a command that still throws fails the same way everywhere and must not stop the game loop
+    try { return runCmd(pi, c); } catch (err) { console.error('command failed', c.k, err); return false; }
+  };
+  function runCmd(pi, c) {
     const pl = G.players[pi]; if (!pl || !pl.alive || G.over) return false;
     switch (c.k) {
       case 'move': orderMove(own(pi, c.ids).filter(e => !e.def.auton), c.x, c.z, c.amove ? 'amove' : 'move'); return true;
@@ -884,7 +902,7 @@ export function createGame(cfg, fx) {
       }
     }
     return false;
-  };
+  }
 
   /* ---------- generals powers ---------- */
   const after = (dt, fn) => G.later.push({ t: G.t + dt, fn });
