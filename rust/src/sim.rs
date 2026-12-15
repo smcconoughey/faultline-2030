@@ -445,6 +445,10 @@ pub struct Player {
     pub low_power: bool,
     pub power_cooldowns: BTreeMap<String, u64>,
     pub researched_powers: BTreeMap<String, bool>,
+    /// Can no longer rebuild (no builder, no headquarters) but still has
+    /// production. Mirrors `pl.exposed` in `src/sim.js`.
+    #[serde(default)]
+    pub exposed: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -586,6 +590,12 @@ pub struct Game {
     pub objectives: Vec<Objective>,
     pub piles: Vec<ResourcePile>,
     pub events: Vec<GameEvent>,
+    /// Set once at most one team is left; the simulation stops advancing.
+    #[serde(default)]
+    pub over: bool,
+    /// The last team standing, or `None` for a draw or a match in progress.
+    #[serde(default)]
+    pub win_team: Option<u8>,
     next_id: EntityId,
 }
 
@@ -615,6 +625,17 @@ pub enum GameEvent {
         building: EntityId,
         unit_id: String,
     },
+    /// The player can no longer rebuild; their buildings are shown to enemies.
+    Exposed {
+        owner: usize,
+    },
+    Defeated {
+        owner: usize,
+    },
+    /// `team` is the winning team, or `None` when nobody is left.
+    MatchOver {
+        team: Option<u8>,
+    },
 }
 
 impl Game {
@@ -642,6 +663,7 @@ impl Game {
                     low_power: false,
                     power_cooldowns: BTreeMap::new(),
                     researched_powers: BTreeMap::new(),
+                    exposed: false,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -652,6 +674,8 @@ impl Game {
             objectives: Vec::new(),
             piles: Vec::new(),
             events: Vec::new(),
+            over: false,
+            win_team: None,
             next_id: 1,
         })
     }
@@ -661,6 +685,9 @@ impl Game {
     pub fn ai_step(&mut self, owner: usize, difficulty: u8) -> Result<(), GameError> {
         if owner >= self.players.len() {
             return Err(GameError::InvalidPlayer);
+        }
+        if self.over || self.players[owner].defeated {
+            return Ok(());
         }
         let team = self.players[owner].team;
         let enemies: Vec<_> = self
@@ -1462,6 +1489,82 @@ impl Game {
         Ok(())
     }
 
+    /// Port of the once-a-second defeat check at the end of `G.step` in
+    /// `src/sim.js`. A commander is out when nothing is left that can rebuild
+    /// or fight on: no builder, no headquarters and no production building.
+    /// Their remaining units and buildings are destroyed and their derricks go
+    /// neutral. The match ends when at most one team has a player left.
+    fn check_victory(&mut self) {
+        let catalog = crate::data::GameCatalog::embedded();
+        let mut out = Vec::new();
+        for owner in 0..self.players.len() {
+            if self.players[owner].defeated {
+                continue;
+            }
+            let trains = catalog
+                .faction(self.players[owner].faction.key())
+                .and_then(|f| f.get("trains"));
+            let mut rebuild = false;
+            let mut produce = false;
+            for e in self.entities.values().filter(|e| e.owner == owner) {
+                let Some(id) = e.catalog_id.as_deref() else {
+                    continue;
+                };
+                if e.kind == EntityKind::Unit {
+                    rebuild |= catalog.unit(id).and_then(|d| d["role"].as_str()) == Some("builder");
+                } else if let Some(role) = catalog.building(id).and_then(|d| d["role"].as_str()) {
+                    rebuild |= role == "hq";
+                    produce |= trains.is_some_and(|t| t.get(role).is_some());
+                }
+            }
+            let exposed = !rebuild && produce;
+            if exposed && !self.players[owner].exposed {
+                self.events.push(GameEvent::Exposed { owner });
+            }
+            self.players[owner].exposed = exposed;
+            if !rebuild && !produce {
+                out.push(owner);
+            }
+        }
+        for owner in out {
+            self.players[owner].defeated = true;
+            self.players[owner].exposed = false;
+            self.events.push(GameEvent::Defeated { owner });
+            let doomed: Vec<EntityId> = self
+                .entities
+                .values()
+                .filter(|e| e.owner == owner)
+                .map(|e| e.id)
+                .collect();
+            for id in doomed {
+                if let Some(entity) = self.entities.remove(&id) {
+                    self.events.push(GameEvent::EntityDestroyed {
+                        id,
+                        owner,
+                        building: entity.kind == EntityKind::Building,
+                    });
+                }
+            }
+            for objective in &mut self.objectives {
+                if objective.owner == Some(owner) {
+                    objective.owner = None;
+                    objective.capture_ticks = 0;
+                }
+            }
+        }
+        let teams: std::collections::BTreeSet<u8> = self
+            .players
+            .iter()
+            .filter(|p| !p.defeated)
+            .map(|p| p.team)
+            .collect();
+        if teams.len() <= 1 {
+            self.over = true;
+            self.win_team = teams.into_iter().next();
+            self.events.push(GameEvent::MatchOver { team: self.win_team });
+        }
+    }
+
     fn has_completed_role(&self, owner: usize, role: &str) -> bool {
         let catalog = crate::data::GameCatalog::embedded();
         self.entities.values().any(|e| {
@@ -1529,6 +1632,9 @@ impl Game {
     /// Integer-only integration prevents platform-specific floating point drift.
     /// Coordinates and speed are in thousandths of a map unit.
     pub fn step(&mut self) {
+        if self.over {
+            return;
+        }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
@@ -2019,6 +2125,9 @@ impl Game {
             }
         }
         self.tick += 1;
+        if self.map.is_some() && self.tick % u64::from(TICKS_PER_SECOND) == 0 {
+            self.check_victory();
+        }
     }
 
     fn refresh_power(&mut self) {
@@ -2213,6 +2322,8 @@ impl Game {
             }
         }
         mix(&mut h, self.tick);
+        mix(&mut h, u64::from(self.over));
+        mix(&mut h, self.win_team.map_or(u64::MAX, u64::from));
         mix(&mut h, u64::from(self.rng.state()));
         mix(&mut h, self.half_extent_milli as u64);
         mix(&mut h, self.players.len() as u64);
@@ -2232,6 +2343,7 @@ impl Game {
             mix(&mut h, u64::from(p.team));
             mix(&mut h, p.faction as u64);
             mix(&mut h, u64::from(p.defeated));
+            mix(&mut h, u64::from(p.exposed));
             mix(&mut h, p.power as u64);
             mix(&mut h, p.power_use as u64);
             mix(&mut h, u64::from(p.low_power));

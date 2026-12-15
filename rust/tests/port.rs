@@ -491,3 +491,105 @@ fn career_levels_titles_and_awards() {
     assert_eq!(loss.grade, 'D');
     assert_eq!(c.medals.get("ace"), Some(&1));
 }
+
+#[test]
+fn losing_every_rebuild_and_production_option_defeats_a_player() {
+    let mut g = two_player("dustdevil", 31);
+    // Remove Meridian's headquarters and builder, as if both were destroyed.
+    let doomed: Vec<_> = g
+        .entities
+        .values()
+        .filter(|e| e.owner == 1)
+        .map(|e| e.id)
+        .collect();
+    for id in doomed {
+        g.entities.get_mut(&id).unwrap().hp = 0;
+    }
+    steps(&mut g, 31);
+    assert!(g.players[1].defeated);
+    assert!(g.over);
+    assert_eq!(g.win_team, Some(0));
+    let events = g.drain_events();
+    assert!(events.contains(&GameEvent::Defeated { owner: 1 }));
+    assert!(events.contains(&GameEvent::MatchOver { team: Some(0) }));
+    // The finished match no longer advances.
+    let tick = g.tick;
+    steps(&mut g, 10);
+    assert_eq!(g.tick, tick);
+}
+
+#[test]
+fn a_player_with_production_but_no_builder_is_exposed_not_defeated() {
+    let mut g = two_player("dustdevil", 32);
+    let _barracks = coalition_barracks(&mut g);
+    for id in [
+        find(&g, 0, "c_dozer").unwrap(),
+        find(&g, 0, "coalition_hq").unwrap(),
+    ] {
+        g.entities.get_mut(&id).unwrap().hp = 0;
+    }
+    g.drain_events();
+    steps(&mut g, 31);
+    assert!(!g.players[0].defeated && g.players[0].exposed);
+    assert!(!g.over);
+    assert!(g.drain_events().contains(&GameEvent::Exposed { owner: 0 }));
+}
+
+#[test]
+fn a_defeated_players_derricks_go_neutral_and_units_are_removed() {
+    let mut g = Game::new_on_map(
+        Config {
+            seed: 4,
+            half_extent_milli: 1,
+            players: vec![
+                PlayerConfig {
+                    faction: Faction::Coalition,
+                    team: 0,
+                    starting_credits: 6000,
+                },
+                PlayerConfig {
+                    faction: Faction::Meridian,
+                    team: 1,
+                    starting_credits: 6000,
+                },
+                PlayerConfig {
+                    faction: Faction::Ashfall,
+                    team: 1,
+                    starting_credits: 6000,
+                },
+            ],
+        },
+        "tripoint",
+    )
+    .unwrap();
+    g.objectives[0].owner = Some(2);
+    g.command(
+        2,
+        Command::SpawnCatalogUnit {
+            unit_id: "c_ranger".into(),
+            x: 0,
+            z: 0,
+        },
+    )
+    .unwrap();
+    let ids: Vec<_> = g
+        .entities
+        .values()
+        .filter(|e| {
+            e.owner == 2 && e.kind == EntityKind::Building
+                || e.owner == 2 && e.catalog_id.as_deref() != Some("c_ranger")
+        })
+        .map(|e| e.id)
+        .collect();
+    for id in ids {
+        g.entities.get_mut(&id).unwrap().hp = 0;
+    }
+    steps(&mut g, 31);
+    assert!(g.players[2].defeated);
+    assert!(
+        g.entities.values().all(|e| e.owner != 2),
+        "the leftover Raider is removed"
+    );
+    assert_eq!(g.objectives[0].owner, None);
+    assert!(!g.over, "player 1 keeps team 1 in the match");
+}
