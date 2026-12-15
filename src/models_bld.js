@@ -1138,6 +1138,62 @@ function superA(b) {
   b.meta.h = 4.2;
 }
 
+/* ---------- static defenses and field works ---------- */
+function bunker(b, S, f) {
+  if (f === 'ashfall') {
+    /* dugout: an earth mound over a log roof, sandbags along a firing slit */
+    b.sph(1, 0, G, -.2, EARTH, { half: 1, sx: 1.95, sy: 1.0, sz: 1.75, seg: 12, rough: 1 });
+    for (let i = -2; i <= 2; i++) b.cyl(.12, 3.1, i * .5, G + .98, .1, i % 2 ? WOOD : 0x7a6044, { rx: HP, seg: 6 });
+    b.box(2.2, .3, .08, 0, G + .62, 1.42, 'k'); P(b, 0, 1.6, 0, () => bagWall(b, 2.8, 3)); for (const s of [-1, 1]) b.at(s * 1.55, G, .9, s * .9, () => bagWall(b, 1.2, 2));
+    b.box(.5, .35, .03, -1.1, G + .5, 1.88, 't');
+    b.meta.h = 1.6; return;
+  }
+  /* HESCO walls on four sides, a concrete roof slab with sandbags on top and a dark firing slit all round */
+  for (const s of [-1, 1]) P(b, s * 1.55, 0, HP, () => hesco(b, 3.8, 1.05, .7)); for (const s of [-1, 1]) P(b, 0, s * 1.55, 0, () => hesco(b, 2.4, 1.05, .7));
+  b.box(3.4, .4, 3.4, 0, G + 1.25, 0, 'k'); b.box(4.0, .24, 4.0, 0, G + 1.57, 0, CONC2, { rough: .95 });
+  for (const z of [-1.2, 0, 1.2]) b.at(0, G + 1.69, z, 0, () => bagWall(b, 3.4, 1)); b.at(0, G + 1.88, 0, 0, () => bagWall(b, 2.4, 1));
+  b.box(.7, .45, .03, -1.0, G + .55, 1.92, 't'); whip(b, 1.5, G + 1.7, -1.5, 1.6);
+  b.meta.h = 2.1;
+}
+function tower(b, S, f) {
+  const H = 4.4, col = f === 'ashfall' ? WOOD : f === 'meridian' ? MCON2 : GALV, top = f === 'ashfall' ? TARP : f === 'meridian' ? MROOF : TAND;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { rod(b, [sx * 1.35, G, sz * 1.35], [sx * 1.0, G + H, sz * 1.0], .1, col, 5); rod(b, [sx * 1.0, G + H, sz * 1.0], [sx * 1.0, G + H + 1.9, sz * 1.0], .05, col, 4); }
+  for (let k = 0; k < 4; k++) b.at(0, G, 0, k * HP, () => { rod(b, [-1.3, .3, 1.3], [1.15, H * .5, 1.18], .04, col, 3); rod(b, [1.3, .3, 1.3], [-1.15, H * .5, 1.18], .04, col, 3); rod(b, [-1.15, H * .5, 1.18], [1.05, H - .1, 1.03], .04, col, 3); });
+  b.box(2.5, .14, 2.5, 0, G + H, 0, WOOD); for (let k = 0; k < 4; k++) b.at(0, G + H + .07, 0, k * HP, () => b.at(0, 0, 1.05, 0, () => bagWall(b, 2.2, 3)));
+  b.box(2.8, .1, 2.8, 0, G + H + 1.95, 0, top, { rough: .9 }); b.box(.6, .4, .03, 0, G + H + .45, 1.27, 't');
+  b.at(0, G, 1.3, 0, () => ladder(b, H)); b.at(.9, G + H + 1.95, -.9, 0, () => whip(b, 0, 0, 0, 1.4));
+  b.meta.h = H + 2.1;
+}
+function traps(b, S, f) {
+  const pts = [[-1.1, -1.0], [.9, -1.2], [-.9, .9], [1.15, 1.05]];
+  if (f === 'meridian') { for (const [x, z] of pts) b.cyl(.55, 1.05, x, G + .5, z, CONC, { seg: 4, rt: .18, ry: .4, rough: .95 }); for (const [x, z] of [[0, -.1], [-.2, 1.8], [1.8, 0]]) b.cyl(.4, .8, x, G + .38, z, CONC2, { seg: 4, rt: .2, rough: .95 }); b.meta.h = 1.1; return; }
+  /* Czech hedgehogs: three steel beams welded across each other */
+  const col = f === 'ashfall' ? RUST : 0x5a5e58;
+  pts.forEach(([x, z], i) => b.at(x, G, z, i * .7, () => { bar(b, [-.7, 0, 0], [.7, 1.15, 0], .16, .16, col); bar(b, [.7, 0, 0], [-.7, 1.15, 0], .16, .16, col); bar(b, [0, 0, -.7], [0, 1.15, .7], .16, .16, col); bar(b, [0, 1.15, -.7], [0, 0, .7], .16, .16, col); }));
+  b.meta.h = 1.2;
+}
+function mine(b) {
+  b.sph(.55, 0, G - .05, 0, EARTH2, { half: 1, sy: .16, seg: 8, rough: 1 }); b.cyl(.34, .12, 0, G + .03, 0, OD, { seg: 10, metal: .3 }); b.cyl(.09, .06, 0, G + .12, 0, 'k', { seg: 6 }); b.box(.04, .04, .04, .2, G + .1, .1, 't');
+  b.meta.h = .3;
+}
+function sandbag(b) {
+  P(b, 0, -2.3, 0, () => bagRing(b, 3.0, -.7, .7, 3)); P(b, 0, -1.9, 0, () => bagRing(b, 2.2, -.5, .5, 1));
+  b.meta.h = .7;
+}
+function wire(b) {
+  for (let i = 0; i < 16; i++) b.torus(.42, .014, -1.8 + i * .24, G + .42, (i % 2 ? .05 : -.05), GALV, { ry: HP + (i % 2 ? .15 : -.15), seg: 10, metal: .7 });
+  for (let i = 0; i < 4; i++) { const x = -1.6 + i * 1.07; for (const s of [-1, 1]) rod(b, [x, G, s * .45], [x + .05, G + .95, s * .5], .025, 0x5a5e58, 3); }
+  b.meta.h = .9;
+}
+function mgnest(b) {
+  b.box(3.2, .05, 3.2, 0, G + .025, 0, GRAV, { rough: 1 }); P(b, 0, 0, 0, () => bagRing(b, 1.45, -2.3, 2.3, 4));
+  b.at(-1.0, G, -1.0, .5, () => { for (let i = 0; i < 3; i++) b.box(.3, .2, .16, (i % 2) * .34, .1 + (i > 1 ? .2 : 0), 0, OD, { bevel: 0 }); }); b.box(.5, .35, .03, 1.0, G + .5, -1.45, 't');
+  const gz = .1, Y = G + 1.0;
+  b.part('turret', [0, Y, gz]); b.at(0, G, gz, 0, () => { for (let k = 0; k < 3; k++) rod(b, [0, .95, 0], [Math.sin(k * TAU / 3 + PI) * .45, .05, Math.cos(k * TAU / 3 + PI) * .45], .025, 'm', 4); b.box(.16, .06, .24, 0, .97, .05, 'm'); b.at(0, -.15, -.7, 0, () => crewman(b)); });
+  b.part('barrel', [0, Y, gz], 'turret'); b.at(0, G, gz, 0, () => { b.box(.1, .13, .5, 0, 1.0, 0, 'm'); b.cyl(.024, .8, 0, 1.0, .62, 'k', { rx: HP, seg: 6, metal: .7 }); b.box(.12, .14, .16, -.12, .98, .02, OD); });
+  b.meta.muzzle = [0, Y, gz + 1.02]; b.meta.recoil = .03; b.meta.h = 1.4;
+}
+
 const ROLE = {
   hq(b, S, f) { (HQ[f] || (() => PH(b, f, 'hq', 5)))(b, S); },
   power(b, S, f) { (POWER[f] || (() => PH(b, f, 'power', 5)))(b, S); },
@@ -1153,13 +1209,14 @@ const ROLE = {
   heavy, cyber, pillbox, wolfbay,
   tunnel, market, ied, decoy,
   refinery, fort,
+  bunker, tower, traps, mine, sandbag, wire, mgnest,
   super(b, S, f) { ({ coalition: superC, meridian: superM, ashfall: superA })[f](b); },
   intel(b, S, f) { if (f === 'ashfall') propTower(b); else launchPad(b, f); },
   power2(b, S, f) { (f === 'meridian' ? reactorM : reactorC)(b); },
 };
 
 /* roles that stand on bare ground: no base slab */
-const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy', 'civ'];
+const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy', 'civ', 'traps', 'mine', 'sandbag', 'wire', 'mgnest'];
 const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;

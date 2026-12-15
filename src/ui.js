@@ -22,6 +22,7 @@ const ICON = {
   auto: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22M4.9 4.9l2.5 2.5M16.6 16.6l2.5 2.5M4.9 19.1l2.5-2.5M16.6 7.4l2.5-2.5"/>',
   logi: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 8.2l3.6 7.6M16.8 8.2l-3.6 7.6M8.5 6h7"/>',
   doctrine: '<path d="M5 21V4M5 4h12l-2.5 4.5L17 13H5"/>',
+  sweep: '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L21 21M7.5 10h5M10 7.5v5"/>',
 };
 const svg = (d, cls) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const LOCK = '<svg class="lk" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg>';
@@ -190,13 +191,13 @@ export function createUI(R, app) {
   const selEnts = () => { const out = []; for (const id of R.sel) { const e = G.byId.get(id); if (e) out.push(e); else R.sel.delete(id); } return out; };
   const mine = e => (e.p === me || (e.def.civ && e.occ === me)) && !spectate;
   function select(list, add) { if (!add) R.sel.clear(); for (const e of list) R.sel.add(e.id); panelSig = ''; }
-  function setMode(m) { mode = m; R.setGhost(m && m.t === 'place' ? m.def : null); if (!m || (m.t !== 'power' && m.t !== 'mission' && m.t !== 'guard')) R.setReticle(0); const md = $('#mode'); md.style.display = m ? 'block' : 'none'; if (m) md.textContent = m.t === 'place' ? 'Place ' + m.def.name + ' · right click to cancel' : m.t === 'power' ? POW[m.id].name + ' · choose a target' : m.t === 'mission' ? DOCS[m.doc].name + ' zone · choose where' : m.t === 'guard' ? 'Guard area · choose where' : 'Attack move · choose a destination'; panelSig = ''; }
+  function setMode(m) { mode = m; R.setGhost(m && m.t === 'place' ? m.def : null); if (!m || (m.t !== 'power' && m.t !== 'mission' && m.t !== 'guard' && m.t !== 'sweep')) R.setReticle(0); const md = $('#mode'); md.style.display = m ? 'block' : 'none'; if (m) md.textContent = m.t === 'place' ? 'Place ' + m.def.name + ' · right click to cancel' : m.t === 'power' ? POW[m.id].name + ' · choose a target' : m.t === 'mission' ? DOCS[m.doc].name + ' zone · choose where' : m.t === 'guard' ? 'Guard area · choose where' : m.t === 'sweep' ? 'Sweep for mines · choose an area' : 'Attack move · choose a destination'; panelSig = ''; }
   const lockText = s => { const P = POW[s.id], bn = F[pl.f].names[P.bld], rs = pl.researching(s.id); return P.gate ? `Build a ${bn} ($${costOf(pl, B[pl.f + '_' + P.gate]).toLocaleString('en-US')}). It charges for ${Math.round(s.max / 6) / 10} minutes once built.` : s.tier > pl.rank ? `Needs command rank ${s.tier}, then research at the ${bn} ($${P.res.toLocaleString('en-US')}). Earn rank by destroying enemy units and capturing derricks.` : rs ? `Researching at the ${bn}: ${Math.ceil(rs.rs.t)}s left.` : `Research it at the ${bn} for $${P.res.toLocaleString('en-US')} (${P.rt}s).`; };
   function armPower(id) { if (spectate) return; const s = pl.pw.find(q => q.id === id); if (!s) return; if (pl.locked(s)) { sfx('deny'); msg(lockText(s), 'warn', 'pw'); return; } if (s.cd > 0) { sfx('deny'); msg(`${POW[id].name} is not ready.`, 'warn', 'pw'); return; } sfx('click'); setMode({ t: 'power', id }); }
   const cmd = c => {
     if (!app.mp()) return G.cmd(me, c);
     if (!pl.alive || G.over) return false;
-    if (c.k === 'build') { const d = B[c.bid], [x, z] = G.snapB(d, c.x, c.z); if (pl.credits < costOf(pl, d) || !G.canPlace(d, x, z, G.cfg.fog === false ? null : pl.team)) return false; }
+    if (c.k === 'build' || c.k === 'place') { const d = B[c.bid], [x, z] = G.snapB(d, c.x, c.z); if (pl.credits < costOf(pl, d) || !G.canPlace(d, x, z, G.cfg.fog === false ? null : pl.team)) return false; }
     else if (c.k === 'train') { if (pl.credits < costOf(pl, U[c.u])) return false; }
     else if (c.k === 'power') { const s = pl.pw.find(q => q.id === c.id); if (!s || s.cd > 0 || pl.locked(s)) return false; }
     return app.queue(c);
@@ -272,6 +273,11 @@ export function createUI(R, app) {
       if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, icon: 'amove', label: 'Attack move', key: 'A', on: () => mode && mode.t === 'amove', act: () => setMode({ t: 'amove' }), tip: () => ({ title: 'Attack move', cls: 'Hotkey A', desc: 'Advance to a point and engage anything on the way.' }) });
       if (own.some(e => e.def.w && !e.def.auton)) addBtn(c, { txt: 1, icon: 'guard', label: 'Guard area', key: 'G', on: () => (mode && mode.t === 'guard') || (!mode && own.some(e => e.alive && e.o.t === 'guard')), act: () => setMode({ t: 'guard' }), tip: () => ({ title: 'Guard area', cls: 'Hotkey G', desc: 'Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.' }) });
       addBtn(c, { txt: 1, icon: 'stop', label: 'Stop', key: 'S', act: () => cmd({ k: 'stop', ids }), tip: () => ({ title: 'Stop', cls: 'Hotkey S', desc: 'Halt and hold position. Jets return to base.' }) });
+      if (own.some(e => e.def.eng)) {
+        const eids = own.filter(e => e.def.eng).map(e => e.id), cnt = d => pl.blds.filter(b => b.def.id === d.id).length;
+        for (const r of f.eng || []) { const d = B[pl.f + '_' + r]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), off: () => !!d.max && cnt(d) >= d.max, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids: eids, eng: 1 }); }, tip: () => ({ title: d.name, cls: 'Engineer · ' + d.cls + (d.max ? ` · ${cnt(d)} / ${d.max} placed` : ''), desc: d.desc, cost: costOf(pl, d), stats: statLine(d) }) }); }
+        addBtn(c, { txt: 1, icon: 'sweep', label: 'Sweep', on: () => (mode && mode.t === 'sweep') || (!mode && own.some(e => e.alive && e.o.t === 'sweep')), act: () => { sfx('click'); setMode({ t: 'sweep' }); }, tip: () => ({ title: 'Sweep for mines', cls: 'Engineer', desc: 'Search an area: the engineers find enemy mines and roadside charges and disarm them, cut enemy wire and take apart tank traps and sandbag lines. They do not stop to fight while sweeping.' }) });
+      }
       if (own.some(e => e.def.role === 'hauler')) addBtn(c, { txt: 1, icon: 'gather', label: 'Gather', act: () => cmd({ k: 'haul', ids }), tip: () => ({ title: 'Gather supplies', cls: 'Hauler', desc: 'Collect from the nearest supply pile.' }) });
       if (own.some(e => e.def.carry || e.def.ride)) addBtn(c, { txt: 1, icon: 'unload', label: 'Unload', act: () => { let ok = false; for (const e of own) if (e.def.carry || e.def.ride) ok = cmd({ k: 'unload', b: e.id }) || ok; sfx(ok ? 'click' : 'deny'); }, tip: () => ({ title: 'Unload', cls: 'Transport', desc: own.some(e => e.def.carry) ? 'Drop everyone on board here. Right-click the transport with infantry or a Humvee selected to load.' : 'Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board. Click a rider in the panel to let just them out.' }) });
       if (pl.f === 'coalition' && own.some(e => e.def.tags.includes('veh') && !e.def.fly && !e.def.role)) for (const id in KIT) { const K = KIT[id]; addBtn(c, { txt: 1, icon: 'kit', label: K.name, sub: '$' + K.cost, cost: K.cost, off: () => !own.some(e => e.alive && !e.kit && e.def.tags.includes('veh') && !e.def.fly && !e.def.role), act: () => sfx(cmd({ k: 'kit', ids, id }) ? 'click' : 'deny'), tip: () => ({ title: K.name, cls: 'Field kit · one per vehicle', desc: K.desc, cost: K.cost }) }); }
@@ -314,6 +320,7 @@ export function createUI(R, app) {
     if (d.tow && own) st.push(`<span><b>TOW</b>${cd(one.towT)}</span>`);
     if (d.era && own) st.push(`<span><b>Reactive armor</b>${cd(one.eraT)}</span>`);
     if (d.aps && own) st.push(`<span><b>Afghanit</b>${cd(one.apsT)}</span>`);
+    if (d.dig) st.push(`<span><b>Entrenched</b>${G.dug(one) ? 'yes' : 'no'}</span>`); if (one.bagT > G.t) st.push('<span><b>Cover</b>sandbags</span>'); if (one.wireT > G.t) st.push('<span><b>Slowed</b>wire</span>');
     if (d.hull && own) st.push(`<span><b>Hull down</b>${!(one.v > .5) && G.t - (one.mvT != null ? one.mvT : one.born) > 3 ? 'yes' : 'no'}</span>`);
     if (one.scootT > G.t) st.push(`<span><b>Scooting</b>${Math.ceil(one.scootT - G.t)}s</span>`);
     if (d.ramp && one.rampN) st.push(`<span><b>Thermal lock</b>+${one.rampN * 15}%</span>`);
@@ -352,11 +359,12 @@ export function createUI(R, app) {
     const units = es.filter(e => e.kind === 'unit'), ids = units.map(e => e.id);
     if (!units.length) { for (const b of es) if (b.kind === 'bld') { cmd({ k: 'rally', b: b.id, x, z }); R.ping(x, z, 0xffd040); } return; }
     const au = units.filter(e => e.def.auton); if (au.length) { const by = {}; for (const e of au) { const doc = e.ms ? e.ms.doc : e.def.auton[0]; (by[doc] = by[doc] || []).push(e.id); } for (const doc in by) cmd({ k: 'mission', ids: by[doc], doc, x: T && isEnemy(T) ? T.x : x, z: T && isEnemy(T) ? T.z : z }); R.ping(x, z, 0x7fd0ff); if (au.length === units.length) { sfx('click'); return; } }
+    if (T && isEnemy(T) && T.kind === 'bld' && (T.def.mine || T.def.obst)) { const en = units.filter(e => e.def.eng).map(e => e.id); if (en.length) { cmd({ k: 'sweep', ids: en, x: T.x, z: T.z, r: 6 }); R.ping(T.x, T.z, 0xffd040); sfx('click'); if (en.length === ids.length) return; } }
     if (T && isEnemy(T) && T.def.role !== 'derrick') { cmd({ k: 'attack', ids, tgt: T.id }); R.ping(T.x, T.z, 0xff5544); sfx('click'); return; }
     if (T && T.def.role === 'derrick' && T.team !== pl.team) { const cap = units.filter(e => e.def.capt).map(e => e.id); if (cap.length) { cmd({ k: 'capture', ids: cap, tgt: T.id }); R.ping(T.x, T.z, 0xffffff); sfx('click'); return; } }
     { const C = mx != null ? garTarget(mx, my, units, T) : canHold(T, units) ? T : null; if (C && cmd({ k: 'enter', ids: ids.filter(id => id !== C.id), tgt: C.id })) { R.ping(C.x, C.z, 0x6fc3ff); sfx('click'); return; } }
     if (T && T.p === me && T.kind === 'bld') {
-      const bl = units.filter(e => e.def.role === 'builder').map(e => e.id), jets = units.filter(e => e.def.jet).map(e => e.id), hl = units.filter(e => e.def.role === 'hauler').map(e => e.id);
+      const bl = units.filter(e => e.def.role === 'builder' || (e.def.eng && T.def.field && !T.done)).map(e => e.id), jets = units.filter(e => e.def.jet).map(e => e.id), hl = units.filter(e => e.def.role === 'hauler').map(e => e.id);
       if (bl.length && (!T.done || T.hp < T.maxHp)) { cmd({ k: 'work', ids: bl, tgt: T.id }); R.ping(T.x, T.z, 0x6fc3ff); sfx('click'); return; }
       if (jets.length && T.def.role === 'airfield') { cmd({ k: 'rtb', ids: jets }); return; }
       if (hl.length && (T.def.role === 'depot' || T.def.role === 'hq')) { cmd({ k: 'haul', ids: hl }); return; }
@@ -367,9 +375,10 @@ export function createUI(R, app) {
   function clickWorld(ev) {
     const g = R.pick(ev.clientX, ev.clientY), T = R.entAt(ev.clientX, ev.clientY);
     if (mode && g) {
-      if (mode.t === 'place') { const ok = cmd({ k: 'build', ids: mode.ids, bid: mode.def.id, x: g.x, z: g.z }); if (ok) { if (!ev.shiftKey) setMode(null); } else { sfx('deny'); if (pl.credits < costOf(pl, mode.def)) msg('Insufficient funds.', 'warn', 'funds'); else msg('Cannot build there.', 'warn', 'place'); } return; }
+      if (mode.t === 'place') { const ok = cmd({ k: mode.eng ? 'place' : 'build', ids: mode.ids, bid: mode.def.id, x: g.x, z: g.z }); if (ok) { if (!ev.shiftKey) setMode(null); } else { sfx('deny'); if (pl.credits < costOf(pl, mode.def)) msg('Insufficient funds.', 'warn', 'funds'); else msg('Cannot build there.', 'warn', 'place'); } return; }
       if (mode.t === 'power') { const ok = cmd({ k: 'power', id: mode.id, x: g.x, z: g.z }); sfx(ok ? 'click' : 'deny'); setMode(null); return; }
       if (mode.t === 'mission') { const ids = selEnts().filter(e => mine(e) && e.def.auton).map(e => e.id), ok = cmd({ k: 'mission', ids, doc: mode.doc, x: g.x, z: g.z }); R.ping(g.x, g.z, 0x7fd0ff); sfx(ok ? 'click' : 'deny'); setMode(null); return; }
+      if (mode.t === 'sweep') { const ids = selEnts().filter(e => mine(e) && e.def.eng).map(e => e.id), ok = cmd({ k: 'sweep', ids, x: g.x, z: g.z }); R.ping(g.x, g.z, 0xffd040); sfx(ok ? 'click' : 'deny'); setMode(null); return; }
       if (mode.t === 'guard') { const ids = selEnts().filter(e => mine(e) && e.kind === 'unit').map(e => e.id); cmd({ k: 'guard', ids, x: g.x, z: g.z }); R.ping(g.x, g.z, 0x66ff99); sfx('click'); setMode(null); return; }
       if (mode.t === 'amove') { const ids = selEnts().filter(e => mine(e) && e.kind === 'unit').map(e => e.id); if (T && isEnemy(T)) cmd({ k: 'attack', ids, tgt: T.id }); else cmd({ k: 'move', ids, x: g.x, z: g.z, amove: true }); R.ping(g.x, g.z, 0xff9944); sfx('click'); setMode(null); return; }
     }
@@ -465,7 +474,8 @@ export function createUI(R, app) {
       const mineEv = ev.p === me && !spectate;
       switch (ev.k) {
         case 'ready': if (mineEv) { msg(ev.name + ' ready.', '', 'rdy' + ev.name); sfx('ready'); } break;
-        case 'built': if (mineEv) msg('Construction complete: ' + ev.name + '.', 'good'); break;
+        case 'built': if (mineEv && !ev.field) msg('Construction complete: ' + ev.name + '.', 'good'); break;
+        case 'maxed': if (mineEv) msg(`Limit reached: ${ev.name}.`, 'warn', 'maxed'); break;
         case 'attacked': if (mineEv) { msg('We are under attack! (Space)', 'warn'); sfx('alert'); alertAt = { x: ev.x, z: ev.z }; pings.push({ x: ev.x, z: ev.z, t: performance.now(), c: '#ff4030' }); } break;
         case 'lost': if (mineEv) msg(ev.name + ' destroyed.', 'warn'); break;
         case 'lowpower': if (mineEv) msg('Low power. Production slowed, defenses offline.', 'warn', 'lp'); break;
@@ -530,6 +540,7 @@ export function createUI(R, app) {
     else if (mode && mode.t === 'power' && g) R.setReticle(POW[mode.id].r, g.x, g.z, POW[mode.id].dmg ? 0xff5540 : 0x7fd0ff);
     else if (mode && mode.t === 'mission' && g) R.setReticle(DOCS[mode.doc].r, g.x, g.z, 0x7fd0ff);
     else if (mode && mode.t === 'guard' && g) R.setReticle(30, g.x, g.z, 0x66ff99);
+    else if (mode && mode.t === 'sweep' && g) R.setReticle(14, g.x, g.z, 0xffd040);
     cv.style.cursor = mode ? 'crosshair' : GT ? ENTER_CUR : T && !spectate && isEnemy(T) && selEnts().some(e => mine(e) && e.def.w) ? 'crosshair' : 'default';
     R.overlay(octx, dt);
     if (GT) { const t = (GT.kind === 'bld' ? 'GARRISON ' : 'BOARD ') + G.usedIn(GT) + '/' + G.capOf(GT); octx.font = 'bold 11px system-ui'; octx.textAlign = 'left'; octx.lineWidth = 3; octx.strokeStyle = 'rgba(0,0,0,.85)'; octx.fillStyle = '#6fc3ff'; octx.strokeText(t, mouse.x + 18, mouse.y + 26); octx.fillText(t, mouse.x + 18, mouse.y + 26); }
