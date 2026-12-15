@@ -484,7 +484,7 @@ export function createUI(R, app) {
   mini.addEventListener('mousemove', ev => { if (miniDrag && G) { const [x, z] = miniPos(ev); R.cam.x = x; R.cam.z = z; } });
   addEventListener('mouseup', () => { miniDrag = false; }); mini.addEventListener('contextmenu', e => e.preventDefault());
   $('#bar').addEventListener('contextmenu', e => e.preventDefault());
-  { const bar = $('#bar'), upd = () => { if (bar.offsetHeight) barH = bar.offsetHeight; }; new ResizeObserver(upd).observe(bar); }
+  { const bar = $('#bar'), upd = () => { if (bar.offsetHeight) R.barH = barH = bar.offsetHeight; }; new ResizeObserver(upd).observe(bar); }
 
   /* ---------- minimap ---------- */
   function drawMini() {

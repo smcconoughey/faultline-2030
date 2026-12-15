@@ -455,17 +455,37 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   R.ping = (x, z, col = 0x66ff99) => fx.ring(x, gy(x, z), z, 2.4, col, .45);
 
   /* ---------- camera / picking ---------- */
+  /* Edge limit: at most half of the playfield (the screen above the HUD bar) may show ground past the map edge.
+     Ground offsets of a grid of screen points from the look-at point depend only on zoom/tilt/yaw/aspect, so they are
+     computed once per frame. Along an edge the playfield centre stops on the edge line (written back to R.cam); in a corner the
+     view is pulled toward the map centre until no more than half of the grid is off the map. That pull is returned rather
+     than written back, so scrolling out of a corner slides along the edge instead of starting from the pulled-in spot. */
+  const VG = [], VGX = 16, VGY = 10, _vt = [0, 0];
+  function clampView(c, cp, sp, H) {
+    const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), tf = Math.tan(camera.fov * Math.PI / 360), ta = tf * camera.aspect, vb = R.h ? -1 + 2 * clamp((R.barH || 0) / R.h, 0, .9) : -1;
+    const px = sy * cp * c.dist, py = sp * c.dist, pz = cy * cp * c.dist, off = (u, v, k) => {
+      const dx = -sy * cp + u * ta * cy - v * tf * sy * sp, dy = -sp + v * tf * cp, dz = -cy * cp - u * ta * sy - v * tf * cy * sp, t = py / Math.max(-dy, .05);
+      VG[k] = px + t * dx; VG[k + 1] = pz + t * dz;
+    };
+    let n = 0; for (let j = 0; j < VGY; j++) for (let i = 0; i < VGX; i++, n += 2) off((i + .5) / VGX * 2 - 1, vb + (j + .5) / VGY * (1 - vb), n);
+    off(0, (1 + vb) / 2, n); const ox = VG[n], oz = VG[n + 1];
+    c.x = clamp(c.x + ox, -H, H) - ox; c.z = clamp(c.z + oz, -H, H) - oz;
+    const bad = (x, z) => { let k = 0; for (let m = 0; m < n; m += 2) if (Math.abs(x + VG[m]) > H || Math.abs(z + VG[m + 1]) > H) k++; return k * 4 > n; };
+    if (!bad(c.x, c.z)) { _vt[0] = c.x; _vt[1] = c.z; return _vt; }
+    let lo = 0, hi = 1; for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2; if (bad(c.x * m, c.z * m)) hi = m; else lo = m; }
+    _vt[0] = c.x * lo; _vt[1] = c.z * lo; return _vt;
+  }
   function updCamera(dt) {
-    const c = R.cam, H = M.HALF;
-    c.x = clamp(c.x, -H + 10, H - 10); c.z = clamp(c.z, -H + 10, H - 10); c.dist = clamp(c.dist, 30, 190);
-    c.y = lerp(c.y, gy(c.x, c.z), Math.min(1, dt * 4));
+    const c = R.cam; c.dist = clamp(c.dist, 30, 190);
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+    const [vx, vz] = clampView(c, cp, sp, M.HALF);
+    c.y = lerp(c.y, gy(vx, vz), Math.min(1, dt * 4));
     shakeA *= Math.max(0, 1 - dt * 5);
-    camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist + (Math.random() - .5) * shakeA, c.y + sp * c.dist + (Math.random() - .5) * shakeA, c.z + Math.cos(c.yaw) * cp * c.dist);
-    camera.lookAt(c.x, c.y, c.z); camera.updateMatrixWorld();
+    camera.position.set(vx + Math.sin(c.yaw) * cp * c.dist + (Math.random() - .5) * shakeA, c.y + sp * c.dist + (Math.random() - .5) * shakeA, vz + Math.cos(c.yaw) * cp * c.dist);
+    camera.lookAt(vx, c.y, vz); camera.updateMatrixWorld();
     scene.fog.near = c.dist * 1.6; scene.fog.far = c.dist * 5 + 260;
     const sh = clamp(c.dist * 1.15, 60, 190), sc = sun.shadow.camera;
-    sun.target.position.set(c.x, c.y, c.z - c.dist * .12 * Math.cos(c.yaw)); sun.position.copy(sun.target.position).addScaledVector(SUN, 260);
+    sun.target.position.set(vx, c.y, vz - c.dist * .12 * Math.cos(c.yaw)); sun.position.copy(sun.target.position).addScaledVector(SUN, 260);
     if (sc.right !== sh) { sc.left = -sh; sc.right = sh; sc.top = sh; sc.bottom = -sh; sc.near = 20; sc.far = 520; sc.updateProjectionMatrix(); }
   }
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
