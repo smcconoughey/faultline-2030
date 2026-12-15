@@ -46,7 +46,7 @@ test('random command fuzzing never throws or produces NaN', () => {
   const G = game('crossroads', { human: 0, seed: 3 }); steps(G, 60);
   let s = 12345; const r = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 2 ** 32;
   const vals = () => [undefined, null, -1, 0, 1.5, 1e9, NaN, 'x', 'length', 'constructor', [], {}, true][Math.floor(r() * 13)];
-  const ks = ['move', 'attack', 'guard', 'stop', 'rtb', 'haul', 'capture', 'work', 'build', 'train', 'cancel', 'rally', 'sell', 'power', 'research', 'mission', 'dark', 'buy', 'up', 'upgrade', 'choose', 'kit', 'enter', 'unload'];
+  const ks = ['move', 'attack', 'guard', 'stop', 'rtb', 'haul', 'capture', 'work', 'build', 'train', 'cancel', 'rally', 'sell', 'power', 'research', 'mission', 'dark', 'buy', 'up', 'upgrade', 'choose', 'kit', 'enter', 'unload', 'place', 'sweep'];
   for (let n = 0; n < 3000; n++) {
     const ids = G.players[0].units.map(e => e.id), bids = G.players[0].blds.map(b => b.id), any = G.ents.map(e => e.id);
     const c = { k: ks[Math.floor(r() * ks.length)], ids: r() < .8 ? ids : vals(), x: r() < .8 ? (r() - .5) * 300 : vals(), z: r() < .8 ? (r() - .5) * 300 : vals(), b: r() < .7 ? bids[Math.floor(r() * bids.length)] : vals(), tgt: r() < .7 ? any[Math.floor(r() * any.length)] : vals(), i: r() < .7 ? Math.floor(r() * 3) : vals(), id: vals(), u: vals(), bid: vals(), to: vals(), doc: vals(), r: vals() };

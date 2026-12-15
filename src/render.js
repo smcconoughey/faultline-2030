@@ -254,7 +254,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     const def = e.def, bld = e.kind === 'bld', g = assemble(bld ? bldModel(def) : unitModel(def), matFor(e.p, def.f, bld));
     const v = { e, g, parts: g.userData.parts, meta: g.userData.meta || {}, bld, pitch: 0, roll: 0, fireT: -9, mz: 0, el: 0, anim: Math.random() * 10, p: e.p, done: bld ? e.done : true, gy: gy(e.x, e.z), disc: false, sx: -1e4, sy: 0, sr: 0 };
     if (bld) {
-      if (!def.net && !def.mine && !def.bait) { const s = def.size * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, s - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f); }
+      if (!def.net && !def.mine && !def.bait && !def.field && !def.trap) { const s = def.size * CS, f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(s - .2, 4, s - .2); f.position.y = -1.95; f.receiveShadow = true; g.add(f); }
       g.position.set(e.x, e.gh, e.z);
       if (!e.done) { v.bm = makeMat({ paint: (F[def.f] || NEUTRAL).paint, team: COLORS[G.players[e.p].color].hex, build: true }); setMat(g, v.bm); }
     }
@@ -270,6 +270,9 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     const pv = part.userData.pivot || [0, 0, 0]; _v.set(p[0] - pv[0], p[1] - pv[1], p[2] - pv[2]); part.updateWorldMatrix(true, false); part.localToWorld(_v);
     part.getWorldQuaternion(_q); _v2.set(0, 0, 1).applyQuaternion(_q); return [_v.x, _v.y, _v.z, _v2.x, _v2.y, _v2.z];
   }
+  /* entrenched infantry sits in a shallow scrape with the spoil heaped round it */
+  let digG = null, digMat = null;
+  const digMesh = () => { if (!digG) { digG = new THREE.TorusGeometry(.72, .2, 5, 16).rotateX(-HP).scale(1, .5, 1); digMat = new THREE.MeshStandardMaterial({ color: 0x75603f, roughness: 1 }); } const m = new THREE.Mesh(digG, digMat); m.position.y = .04; m.receiveShadow = true; return m; };
   function sync(v, e, a, dt) {
     const g = v.g, P = v.parts, m = v.meta, t = R.time;
     if (v.bld) {
@@ -305,7 +308,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (!v.inf) { v.pitch = lerp(v.pitch, -Math.atan2(hx * s + hz * c, 2 * r), Math.min(1, dt * 8)); v.roll = lerp(v.roll, Math.atan2(hx * c - hz * s, 2 * r), Math.min(1, dt * 8)); }
       g.position.set(x, ground + h, z); g.rotation.set(v.pitch, rot, v.roll, 'YXZ');
       if (e.drop) { if (!v.chute) { v.chute = assemble(chuteModel(), matFor(e.p, d.f)); g.add(v.chute); } } else if (v.chute) { g.remove(v.chute); v.chute = null; }
-      if (v.inf) { const w = e.v > .5 ? Math.sin(t * 11 + v.anim) * .6 : 0; P.legL.rotation.x = w; P.legR.rotation.x = -w; }
+      if (v.inf) { const w = e.v > .5 ? Math.sin(t * 11 + v.anim) * .6 : 0; P.legL.rotation.x = w; P.legR.rotation.x = -w; const dg = G.dug(e); if (dg && !v.dig) g.add(v.dig = digMesh()); else if (!dg && v.dig) { g.remove(v.dig); v.dig = null; } }
       else if (e.v > 5 && Math.random() < dt * 5 && M.fieldAt(M.fRoad, x, z) > 1) { const b = M.bio.base; fx.puff(x - s * r, ground + .3, z - c * r, 1.2, b[0] / 255, b[1] / 255, b[2] / 255, .22, 1.1, .5); }
       if (e.work && Math.random() < dt * 4) fx.spark(x + s * (r + .6), ground + .8, z + c * (r + .6), 2);
     }
