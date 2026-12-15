@@ -236,7 +236,7 @@ export function createGame(cfg, fx) {
     if (t.kind === 'unit') {
       const td = t.def, direct = !w.splash;
       if (direct && t.smkT > G.t) m *= .5;                                                    /* Humvee smoke screen */
-      if (td.front && src && src.x != null && (w.type === 'cannon' || w.type === 'missile') && Math.abs(angDiff(Math.atan2(src.x - t.x, src.z - t.z), t.rot)) < 1) m *= .7;   /* Abrams frontal armor */
+      if (td.front && src && src.x != null && (w.type === 'cannon' || w.type === 'missile') && Math.abs(angDiff(Math.atan2(src.x - t.x, src.z - t.z), t.rot)) < 1) m *= .8;   /* Abrams frontal armor */
       if (td.era && (w.type === 'missile' || w.type === 'rocket') && !w.tandem && !w.top && !(t.eraT > G.t)) { m *= .25; t.eraT = G.t + td.era; G.fx.intercept(t.x, gy(t.x, t.z) + 1.6, t.z, t); }   /* T-90 reactive armor */
       if (td.evade && direct && t.v > t.speed * .6) m *= .6;                                 /* quad bike at full throttle */
       if (td.hull && hullDown(t)) m *= .8;                                                      /* T-55 hull down */

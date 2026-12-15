@@ -48,9 +48,9 @@ test('Bradley fires a TOW at enemy vehicles while halted', () => {
   steps(G, 120); assert.ok(b.towT > G.t, 'launched'); assert.ok(t.hp < 1e5, 'it hit');
 });
 
-test('Abrams frontal armor: shells from the front do 30% less than from behind', () => {
+test('Abrams frontal armor: shells from the front do 20% less than from behind', () => {
   const G = game(), ab = G.addUnit('c_abrams', 0, 0, 0, 0), front = G.addUnit('m_t90', 1, 0, 20, 0), back = G.addUnit('m_t90', 1, 0, -20, 0); quiet(ab, front, back);
-  const f = dmgTo(G, ab, SHELL, front), r = dmgTo(G, ab, SHELL, back); assert.ok(Math.abs(f - r * .7) < 1, `${f} vs ${r}`);
+  const f = dmgTo(G, ab, SHELL, front), r = dmgTo(G, ab, SHELL, back); assert.ok(Math.abs(f - r * .8) < 1, `${f} vs ${r}`);
 });
 
 test('Paladin: every third shell is guided onto its target', () => {
