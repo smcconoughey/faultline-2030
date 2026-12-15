@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { layerStack, meanOf, pbrMaps } from './textures.js';
+import { layerStack, meanOf, pbrMaps, dropAfterUpload } from './textures.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -54,7 +54,7 @@ export function createRenderer(host, quality = 'high') {
   R = { renderer, scene, camera, fx, cam: { x: 0, z: 0, dist: 105, yaw: 0, pitch: .98, y: 2 }, sel: new Set(), hover: 0, quality, floats: [], time: 0 };
   let G = null, M = null, me = 0, myTeam = 0, world = null, fowData = null, fowA = null, fowB = null, fowTex = null, fowT = 0, shakeA = 0;
   const rockets = [], fears = [], rocketMat = new THREE.MeshStandardMaterial({ color: 0xe9e9e4, roughness: .5, metalness: .3 });
-  const views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map();
+  const mapTex = [], views = new Map(), corpses = [], planes = [], mats = new Map(), pileViews = [], wreckViews = new Map();
   const wreckMat = makeMat({ paint: [0x5a4a3c, 0x3e352e, 0x2c2622], team: 0x2a2624, tint: 0x9a8e84 });
   const charMat = makeMat({ paint: [0x2f2924, 0x1f1b18, 0x4c3324], team: 0x1d1a17, tint: 0x857a70, dusty: .25 });
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -86,7 +86,8 @@ export function createRenderer(host, quality = 'high') {
 
   /* ---------- world ---------- */
   function buildWorld() {
-    if (world) { scene.remove(world); world.traverse(o => { if (o.isMesh && o.userData.own) { o.geometry.dispose(); } }); }
+    if (world) { scene.remove(world); world.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) { o.geometry.dispose(); } }); }
+    for (const t of mapTex) t.dispose(); mapTex.length = 0;   /* the last map's splat and ground stacks, or the GPU keeps every map played this session */
     world = new THREE.Group(); scene.add(world);
     const bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, sea = !!M.def.sea, edgeH = sea ? -4 : 1.5;
     R.dust = meanOf(bio.tex.base).multiplyScalar(1.15).getHex(); R.dusty = bio.ice ? .35 : .5; mats.clear();
@@ -104,9 +105,9 @@ export function createRenderer(host, quality = 'high') {
     }
     for (let z = 0, k = 0; z < N; z++) for (let x = 0; x < N; x++) { const a = z * V + x, b = a + 1, c = a + V, d = c + 1; idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d; }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setIndex(new THREE.BufferAttribute(idx, 1)); tg.computeVertexNormals();
-    const sp = M.buildSplat(), splat = new THREE.DataTexture(sp.data, sp.SP, sp.SP); splat.magFilter = splat.minFilter = THREE.LinearFilter; splat.needsUpdate = true;
+    const sp = M.buildSplat(), splat = dropAfterUpload(new THREE.DataTexture(sp.data, sp.SP, sp.SP)); splat.magFilter = splat.minFilter = THREE.LinearFilter; splat.needsUpdate = true;
     const tx = bio.tex, lids = [tx.base, tx.alt, tx.rock, tx.grass, 'asphalt_02', 'concrete_floor_worn_001'], lcol = [bio.base, bio.alt, bio.rock, bio.grass, bio.road, bio.pad];
-    const stack = layerStack(renderer, lids, R.quality === 'low' ? 512 : 1024);
+    const stack = layerStack(renderer, lids, R.quality === 'low' ? 512 : 1024); mapTex.push(splat, stack);
     const tints = lids.map((id, k) => { const m = meanOf(id), c = rgb(lcol[k]); return new THREE.Vector3(clamp(c.r / m.r, .25, 4), clamp(c.g / m.g, .25, 4), clamp(c.b / m.b, .25, 4)); });
     const tu = { tSplat: { value: splat }, tNoise: { value: NOISE }, tA: { value: stack.a }, tN: { value: stack.n }, uTint: { value: tints }, uSc: { value: [1 / 13, 1 / 12, 1 / 16, 1 / 11, 1 / 9, 1 / 10] } };
     R.texReady = false; stack.ready.then(() => { tu.tA.value = stack.a; tu.tN.value = stack.n; R.texReady = true; }, () => { R.texReady = true; });
@@ -188,10 +189,16 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
     const treeMat = makeMat({ wind: true }), leafDepth = leafDepthMat(), by = {};
     for (const t of M.trees) (by[t.type] = by[t.type] || []).push(t);
+    /* one instanced mesh per map tile rather than per map: a mesh's bounds then cover a tile, so the camera and the sun's shadow pass skip what is off screen */
+    const TILE = 64, tiled = (n, xz, geo, mat, set, cfg) => {
+      const tiles = new Map();
+      for (let i = 0; i < n; i++) { const [x, z] = xz(i), k = Math.floor((x + HALF) / TILE) * 1000 + Math.floor((z + HALF) / TILE); let l = tiles.get(k); if (!l) tiles.set(k, l = []); l.push(i); }
+      for (const l of tiles.values()) { const im = new THREE.InstancedMesh(geo, mat, l.length); cfg(im); l.forEach((i, j) => { set(i); im.setMatrixAt(j, m4); }); im.computeBoundingSphere(); world.add(im); }
+    };
     for (const type in by) {
-      const list = by[type], im = new THREE.InstancedMesh(treeGeo(type), treeMat, list.length); im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = leafDepth; im.userData.noAO = true;
-      list.forEach((t, i) => { e.set(0, t.rot, 0); q.setFromEuler(e); m4.compose(v3.set(t.x, t.y - .1, t.z), q, s3.set(t.s, t.s * (.9 + (i % 5) * .05), t.s)); im.setMatrixAt(i, m4); });
-      world.add(im);
+      const list = by[type];
+      tiled(list.length, i => [list[i].x, list[i].z], treeGeo(type), treeMat, i => { const t = list[i]; e.set(0, t.rot, 0); q.setFromEuler(e); m4.compose(v3.set(t.x, t.y - .1, t.z), q, s3.set(t.s, t.s * (.9 + (i % 5) * .05), t.s)); },
+        im => { im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = leafDepth; im.userData.noAO = true; });
     }
     /* ground clutter in clumps, kept off roads, pads, rock and water */
     if (R.quality !== 'low') {
@@ -204,17 +211,16 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
         for (let j = 0, nj = 4 + Math.floor(cr() * 7); j < nj; j++) { const x = cx + cr.range(-3.2, 3.2), z = cz + cr.range(-3.2, 3.2), y = M.getH(x, z); if (y > .45 && at(x, z)) lists[k].push(x, y, z, cr.range(.9, 1.9), cr() * TAU); }
       }
       CL.forEach((c, k) => {
-        const L = lists[k], n = L.length / 5; if (!n) return; const im = new THREE.InstancedMesh(clutterGeo(c[0], c[1]), treeMat, n); im.receiveShadow = true; im.userData.noAO = true;
-        for (let i = 0; i < n; i++) { e.set(0, L[i * 5 + 4], 0); q.setFromEuler(e); const sc = L[i * 5 + 3]; m4.compose(v3.set(L[i * 5], L[i * 5 + 1] - .04, L[i * 5 + 2]), q, s3.set(sc, sc, sc)); im.setMatrixAt(i, m4); }
-        world.add(im);
+        const L = lists[k], n = L.length / 5; if (!n) return;
+        tiled(n, i => [L[i * 5], L[i * 5 + 2]], clutterGeo(c[0], c[1]), treeMat, i => { e.set(0, L[i * 5 + 4], 0); q.setFromEuler(e); const sc = L[i * 5 + 3]; m4.compose(v3.set(L[i * 5], L[i * 5 + 1] - .04, L[i * 5 + 2]), q, s3.set(sc, sc, sc)); },
+          im => { im.receiveShadow = true; im.userData.noAO = true; });
       });
     }
     const rockMat = makeMat({ tint: new THREE.Color(bio.rock[0] / 255, bio.rock[1] / 255, bio.rock[2] / 255).getHex(), dusty: 0, tri: { ...pbrMaps(renderer, bio.tex.rock), scale: .42, amt: 1 } });
     for (let v = 0; v < 3; v++) {
       const list = M.rocks.filter((r, i) => i % 3 === v); if (!list.length) continue;
-      const im = new THREE.InstancedMesh(rockGeo(v), rockMat, list.length); im.castShadow = true; im.receiveShadow = true;
-      list.forEach((r, i) => { e.set(0, r.rot, 0); q.setFromEuler(e); m4.compose(v3.set(r.x, r.y - .2, r.z), q, s3.set(r.s, r.s, r.s)); im.setMatrixAt(i, m4); });
-      world.add(im);
+      tiled(list.length, i => [list[i].x, list[i].z], rockGeo(v), rockMat, i => { const r = list[i]; e.set(0, r.rot, 0); q.setFromEuler(e); m4.compose(v3.set(r.x, r.y - .2, r.z), q, s3.set(r.s, r.s, r.s)); },
+        im => { im.castShadow = true; im.receiveShadow = true; });
     }
     /* towns */
     const civMat = makeMat({ tri: { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .3, amt: .6 } }); R.civMat = civMat;

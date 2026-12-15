@@ -1,5 +1,5 @@
 import { CS } from './data.js';
-import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, rot2, mkRng } from './util.js';
+import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
   desert: {
@@ -286,9 +286,9 @@ function expand(def) {
 /* Ellipse features are stored [x, z, rx, rz, h?, sectorAngle]; rx/rz are in the sector's own frame. */
 function ellD(x, z, f, hasH) {
   const a = f[hasH ? 5 : 4] || 0, dx = x - f[0], dz = z - f[1];
-  if (!a) return Math.hypot(dx / f[2], dz / f[3]);
+  if (!a) return hyp(dx / f[2], dz / f[3]);
   const c = Math.cos(-a), s = Math.sin(-a);
-  return Math.hypot((dx * c - dz * s) / f[2], (dx * s + dz * c) / f[3]);
+  return hyp((dx * c - dz * s) / f[2], (dx * s + dz * c) / f[3]);
 }
 
 export function buildMap(def) {
@@ -297,7 +297,7 @@ export function buildMap(def) {
   const blk = new Uint8Array(N * N);
   const sec = TAU / def.sym, so = def.seed * 17.3;
   const kal = (x, z, f) => {
-    const r = Math.hypot(x, z); let a = Math.atan2(z, x); a = ((a % sec) + sec) % sec; if (a > sec / 2) a = sec - a;
+    const r = hyp(x, z); let a = Math.atan2(z, x); a = ((a % sec) + sec) % sec; if (a > sec / 2) a = sec - a;
     return fbm(r * Math.cos(a) * f + so, r * Math.sin(a) * f + so * .7, 4);
   };
   const roadSegs = [];
@@ -306,7 +306,7 @@ export function buildMap(def) {
     let m = 1e9;
     for (const s of roadSegs) {
       const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz, t = l2 ? clamp(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0, 1) : 0;
-      const d = Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) - s[4]; if (d < m) m = d;
+      const d = hyp(x - s[0] - dx * t, z - s[1] - dz * t) - s[4]; if (d < m) m = d;
     }
     return m;
   };
@@ -325,17 +325,17 @@ export function buildMap(def) {
     }
     for (const f of X.lakes) { const d = ellD(x, z, f, false) + wob * .3; if (d < 1.5) h = lerp(-3, h, sstep(.72, 1.4, d)); }
     for (const r of X.rivers) { const d = polyDist(x, z, r.pts) / (r.w / 2) + wob * .35; if (d < 1.9) h = lerp(-2.6, h, sstep(.7, 1.8, d)); }
-    if (def.sea) { const r = Math.hypot(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
+    if (def.sea) { const r = hyp(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
     const rd = roadSegs.length ? roadDist(x, z) : 99;
     fRoad[i] = rd;
     if (rd < 9) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
     let pad = 0;
-    for (const s of X.starts) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 46) { const k = 1 - sstep(30, 46, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
-    for (const s of X.piles) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
-    for (const s of X.derricks) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
-    for (const s of X.refineries) { const d = Math.hypot(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
-    for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = Math.hypot(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
-    for (const t of X.towns) { const d = Math.hypot(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
+    for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = 1 - sstep(30, 46, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
+    for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
+    for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
+    for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
+    for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad;
   }
 
@@ -372,15 +372,15 @@ export function buildMap(def) {
   M.forts = X.forts.map(p => ({ x: p[0], z: p[1] }));
 
   const clearOf = (x, z, r) => {
-    for (const s of X.starts) if (Math.hypot(x - s[0], z - s[1]) < r + 36) return false;
-    for (const s of X.piles) if (Math.hypot(x - s[0], z - s[1]) < r + 9) return false;
-    for (const s of X.derricks) if (Math.hypot(x - s[0], z - s[1]) < r + 7) return false;
-    for (const s of X.refineries) if (Math.hypot(x - s[0], z - s[1]) < r + 13) return false;
-    for (const s of X.forts) if (Math.hypot(x - s[0], z - s[1]) < r + 6) return false;
+    for (const s of X.starts) if (hyp(x - s[0], z - s[1]) < r + 36) return false;
+    for (const s of X.piles) if (hyp(x - s[0], z - s[1]) < r + 9) return false;
+    for (const s of X.derricks) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
+    for (const s of X.refineries) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
+    for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
   };
   const markRect = (x, z, w, d, rot, val, test) => {
-    const R = Math.hypot(w, d) / 2 + CS, c = Math.cos(-rot), s = Math.sin(-rot), cells = [];
+    const R = hyp(w, d) / 2 + CS, c = Math.cos(-rot), s = Math.sin(-rot), cells = [];
     for (let pz = z - R; pz <= z + R; pz += CS) for (let px = x - R; px <= x + R; px += CS) {
       const cx = cellC(px), cz = cellC(pz), wx = cwx(cx) - x, wz = cwx(cz) - z, lx = wx * c - wz * s, lz = wx * s + wz * c;
       if (Math.abs(lx) <= w / 2 + .4 && Math.abs(lz) <= d / 2 + .4) cells.push(cz * N + cx);
@@ -404,9 +404,9 @@ export function buildMap(def) {
       const type = kind ? rng.pick(kind) : big ? rng.pick(['apt', 'apt', 'shop', 'warehouse', 'house2', 'station', 'tower', 'ruin', 'apt']) : rng.pick(['house', 'house', 'house2', 'shop', 'silo', 'tower']);
       const [w, d] = CIV[type], g = big ? 12 : kind ? 10 : 9;
       const lx = Math.round(rng.range(-tr, tr) / g) * g, lz = Math.round(rng.range(-tr, tr) / g) * g;
-      if (Math.hypot(lx, lz) > tr) continue;
+      if (hyp(lx, lz) > tr) continue;
       const [ox, oz] = rot2(lx, lz, base), rot = base + rng.int(0, 3) * TAU / 4;
-      if (placed.some(p => Math.hypot(p[0] - ox, p[1] - oz) < (big ? 11 : 9)) || ((type === 'tower' || type === 'silo' || type === 'ruin') && placed.filter(p => p[3] === type).length >= (big ? 2 : 1)) || !fits(tx + ox, tz + oz, w, d, rot)) continue;
+      if (placed.some(p => hyp(p[0] - ox, p[1] - oz) < (big ? 11 : 9)) || ((type === 'tower' || type === 'silo' || type === 'ruin') && placed.filter(p => p[3] === type).length >= (big ? 2 : 1)) || !fits(tx + ox, tz + oz, w, d, rot)) continue;
       placed.push([ox, oz, rot, type, w, d]); n++;
     }
     const reps = isSector ? def.sym : 1;
@@ -437,7 +437,7 @@ export function buildMap(def) {
   for (const [f, isSector] of forestList) {
     const [fx, fz, fr, dens] = f, pts = [];
     for (let z = -fr; z <= fr; z += CS) for (let x = -fr; x <= fr; x += CS) {
-      const d = Math.hypot(x, z) / fr; if (d > 1) continue;
+      const d = hyp(x, z) / fr; if (d > 1) continue;
       if (rng() < dens * (1.1 - d * d * .8) && vnoise((fx + x) * .09, (fz + z) * .09) > .32) pts.push([fx + x + rng.range(-.6, .6), fz + z + rng.range(-.6, .6)]);
     }
     for (let k = 0; k < (isSector ? def.sym : 1); k++) { const a = k * TAU / def.sym; for (const p of pts) { const [x, z] = rot2(p[0], p[1], a); tryTree(x, z, null, true); } }
