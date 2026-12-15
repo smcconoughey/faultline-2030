@@ -15,7 +15,7 @@ const atB = (e, b) => Math.max(Math.abs(e.x - b.x), Math.abs(e.z - b.z)) < b.r +
 export function createGame(cfg, fx) {
   const M = buildMap(mapById(cfg.map)), N = M.N, HALF = M.HALF, FN = N >> 1;
   const G = {
-    cfg, M, N, t: 0, tick: 0, ents: [], byId: new Map(), nid: 1, projs: [], players: [], ev: [], fx: fx ? new Proxy(fx, { get: (t, k) => t[k] || NOP }) : NOFX, wrecks: [], cbrs: [], rng: mkRng((cfg.seed || 1) * 977 + 5),
+    cfg, M, N, t: 0, tick: 0, ents: [], byId: new Map(), nid: 1, projs: [], players: [], ev: [], fx: fx ? new Proxy(fx, { get: (t, k) => t[k] || NOP }) : NOFX, wrecks: [], rubble: [], cbrs: [], rng: mkRng((cfg.seed || 1) * 977 + 5),
     over: false, winTeam: -1, blk: M.blk.slice(), pathQ: [], reveal: [], later: [], zones: [], downed: [], piles: M.piles.map((p, i) => ({ x: p.x, z: p.z, amt: p.amt, max: p.amt, i })), vis: {}, FN,
   };
   const rng = G.rng, blk = G.blk, gy = (x, z) => Math.max(M.getH(x, z), 0);
@@ -218,6 +218,7 @@ export function createGame(cfg, fx) {
     if (pl && (e.def.carry || e.def.gar || e.def.ride)) for (const u of pl.units) if (u.alive && u.in === e.id) { if (e.kind === 'bld' || (e.def.ride && !e.in)) { u.in = 0; u.hp = Math.max(1, u.hp * .6); placeOut(u, e.x, e.z + e.r + 1.5); } else kill(u, src); }
     const op = e.def.civ && G.players[e.occ]; if (op) for (const u of op.units) if (u.alive && u.in === e.id) { u.in = 0; u.hp = Math.max(1, u.hp * .6); placeOut(u, e.x, e.z + e.r + 1.5); }
     if (pl && e.def.net && !pl.blds.some(b => b !== e && b.alive && b.done && b.def.net)) for (const u of pl.units) if (u.alive && u.in === -1) kill(u, src);
+    if (pl && e.kind === 'bld' && pl.f === 'ashfall' && e.done && !e.sold && !e.def.field && !e.def.soft && e.def.cost >= 300) G.rubble.push({ p: e.p, id: e.def.id, x: e.x, z: e.z, until: G.t + 150 });   /* Ashfall rebuilds on its own rubble at half price */
     if (e.kind === 'unit' && src && !e.def.fly && e.def.cost >= 300 && e.def.tags.includes('veh')) { const w = { id: G.nid++, x: e.x, z: e.z, amt: Math.round(e.def.cost * .25 / 10) * 10, until: G.t + 120 }; G.wrecks.push(w); G.fx.wreck(w); }
     if (src && src.alive && src.team !== e.team) {
       const sp = G.players[src.p]; if (sp) { if (e.kind === 'bld') sp.stats.razed++; else sp.stats.kills++; if (e.p >= 0) sp.xp += e.def.cost * .5; }
@@ -518,6 +519,7 @@ export function createGame(cfg, fx) {
       if (!t.alive || t.team === e.team || (t.p < 0 && !(t.occ >= 0)) || t.def.role === 'derrick' || t.def.obst || !G.sees(e.team, t)) return;
       const wi = canW(d.w, t) ? d.w : canW(d.w2, t) ? d.w2 : null; if (!wi) return;
       if (e.spy && t.kind === 'unit') return;   /* a spy does not give itself away pulsing vehicles unless told to */
+      if (t.def.disg && !(t.dT && t.dT[e.team] > G.t) && !(t.pT && t.pT[e.team] > G.t) && hyp(t.x - e.x, t.z - e.z) > t.def.disg) return;   /* passes for a supply pickup until it is close */
       const dd = hyp(t.x - e.x, t.z - e.z) - t.r * .7; if (dd < minR) return;
       if (!area && dd > (d.link && painted(t, e.team) ? range * 1.2 : range)) return;
       if (lim != null && hyp(t.x - ax, t.z - az) - t.r > lim) return;
@@ -729,7 +731,7 @@ export function createGame(cfg, fx) {
       if (!b || !b.alive || (o.t === 'build' && b.done) || (o.t === 'repair' && b.hp >= b.maxHp)) { e.work = 0; setIdle(e); return; }
       if (atB(e, b)) {
         halt(e); e.v = 0; e.rot = turnTo(e.rot, Math.atan2(b.x - e.x, b.z - e.z), 4 * DT); e.work = 1;
-        if (o.t === 'build') { const pl = G.players[e.p], k = DT / timeOf(pl, b.def) * (pl.ai ? Math.max(1, DIFF[pl.ai].prod) : 1); b.bp += k; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .9 * k); if (b.bp >= 1) finish(b); }
+        if (o.t === 'build') { const pl = G.players[e.p], k = DT / timeOf(pl, b.def) * (b.fastB || 1) * (pl.ai ? Math.max(1, DIFF[pl.ai].prod) : 1); b.bp += k; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .9 * k); if (b.bp >= 1) finish(b); }
         else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .05 * DT);
       } else { e.work = 0; if (!moving(e)) reqPath(e, b.x, b.z, Math.ceil(b.def.size / 2) + 1); stepGround(e); }
       return;
@@ -980,11 +982,11 @@ export function createGame(cfg, fx) {
         if (def.uniq && pl.blds.some(b => b.def.role === def.role)) return false;
         if (def.needUp && !pl.up[def.needUp]) return false;
         if (!hasReq(pl, def.req) || (def.excl && pl.blds.some(b => b.def.role === def.excl))) return false;
-        const cost = costOf(pl, def), [x, z] = G.snapB(def, c.x, c.z);
+        const [x, z] = G.snapB(def, c.x, c.z), ri = G.rubble.findIndex(r => r.p === pi && r.id === def.id && r.until > G.t && hyp(r.x - x, r.z - z) < 2.5), cost = Math.round(costOf(pl, def) * (ri >= 0 ? .5 : 1));
         if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
         if (!G.canPlace(def, x, z, cfg.fog === false ? null : pl.team)) return false;
         pl.credits -= cost; pl.stats.spent += cost;
-        const b = addBld(def.id, pi, x, z, false); b.costPaid = cost;
+        const b = addBld(def.id, pi, x, z, false); b.costPaid = cost; if (ri >= 0) { G.rubble.splice(ri, 1); b.fastB = 2; }
         us.sort((a, bb) => d2(a, b) - d2(bb, b)); const e = us[0]; halt(e); e.o = { t: 'build', tgt: b.id };
         G.fx.placed(b); return b.id;
       }
@@ -1240,7 +1242,7 @@ export function createGame(cfg, fx) {
   /* ---------- auras: detection, datalink, jamming, cloak, repair, salvage ---------- */
   function updAuras() {
     const dt = 10 * DT, till = G.t + dt + .12; G.cbrs.length = 0; G.pds.length = 0;
-    G.wrecks = G.wrecks.filter(w => w.amt > 0 && w.until > G.t);
+    G.wrecks = G.wrecks.filter(w => w.amt > 0 && w.until > G.t); if (G.rubble.length) G.rubble = G.rubble.filter(r => r.until > G.t);
     for (const e of G.ents) {
       if (e.alive && e.in > 0 && e.def.heal && !(e.off > G.t)) { medInside(e, dt); continue; }
       if (!e.alive || e.in || e.p < 0 || (e.kind === 'bld' && !e.done)) continue;

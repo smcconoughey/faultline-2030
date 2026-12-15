@@ -157,6 +157,7 @@ export function aiStep(G, pl) {
       A.rsave = rb && army.length >= 8 ? rc + 300 : 0;
       if (rb && pl.credits >= rc + (army.length >= 8 ? 300 : 900)) { cmd({ k: 'research', id: rb.s.id, b: rb.b.id }); A.rsave = 0; } }
     if (pl.f === 'ashfall' && pl.credits > 700 && idle.length && sites.length === 0) { const n = r => pl.blds.filter(b => b.def.role === r).length, r = n('decoy') < 2 ? 'decoy' : n('ied') < 5 ? 'ied' : null; if (r) { const dd = B['ashfall_' + r], k = r === 'ied' ? 16 + rng() * 18 : 4, sp = findSpot(G, pl, dd, A.gather.x + Math.cos(fdir + (rng() - .5) * 1.4) * k, A.gather.z + Math.sin(fdir + (rng() - .5) * 1.4) * k, 0, 12, 0); if (sp) cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: sp[0], z: sp[1] }); } }
+    if (pl.f === 'ashfall' && G.rubble.length && idle.length && sites.length === 0) { const r = G.rubble.find(r => r.p === pl.i && F.ashfall.builds.includes(B[r.id].role) && pl.credits >= costOf(pl, B[r.id]) * .5 + 200 && hyp(r.x - base.x, r.z - base.z) < 90); if (r) cmd({ k: 'build', ids: [idle[0].id], bid: r.id, x: r.x, z: r.z }); }
     const near2 = (r, k) => findSpot(G, pl, B[pl.f + '_' + r], base.x + Math.cos(fdir + (rng() - .5) * .9) * k, base.z + Math.sin(fdir + (rng() - .5) * .9) * k, 0, 12, 0);
     const cnt = r => pl.blds.filter(b => b.def.role === r).length, canB = G.t > 200 && pl.credits > 900 && idle.length && sites.length === 0;
     if (pl.f === 'meridian') {
