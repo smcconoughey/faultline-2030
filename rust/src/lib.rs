@@ -20,7 +20,7 @@ pub use lan::{
 pub use network::{CommandFrame, Lockstep};
 pub use sim::{
     Command, Config, DamageKind, Entity, EntityId, EntityKind, Faction, Game, GameError, GameEvent,
-    HaulPhase, Objective, ObjectiveKind, Order, Player, PlayerConfig, ResourcePile, UnitClass,
+    BotMemory, HaulPhase, Objective, ObjectiveKind, Order, Player, PlayerConfig, ResourcePile, Stance, UnitClass,
     UnitSpec, TICKS_PER_SECOND,
 };
 pub use terrain::TerrainMap;

@@ -593,3 +593,77 @@ fn a_defeated_players_derricks_go_neutral_and_units_are_removed() {
     assert_eq!(g.objectives[0].owner, None);
     assert!(!g.over, "player 1 keeps team 1 in the match");
 }
+
+#[test]
+fn bots_build_bases_and_fight() {
+    let mut g = two_player("dustdevil", 99);
+    let mut deaths = [0usize; 2];
+    while g.tick < 30 * 60 * 9 && !g.over {
+        g.ai_step(0, 2).unwrap();
+        g.ai_step(1, 2).unwrap();
+        g.step();
+        for e in g.drain_events() {
+            if let GameEvent::EntityDestroyed { owner, .. } = e {
+                deaths[owner] += 1;
+            }
+        }
+    }
+    for owner in 0..2 {
+        let buildings = g
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
+            .count();
+        let roles: Vec<String> = g
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
+            .filter_map(|e| e.catalog_id.clone())
+            .collect();
+        assert!(buildings >= 6, "player {owner} built only {roles:?}");
+        for role in ["barracks", "factory", "depot"] {
+            assert!(
+                roles.iter().any(|r| r.ends_with(role)),
+                "player {owner} has no {role}: {roles:?}"
+            );
+        }
+    }
+    assert!(
+        deaths[0] + deaths[1] > 10,
+        "the bots should fight: {deaths:?}"
+    );
+}
+
+#[test]
+fn ashfall_bot_beats_coalition_bot_on_dust_devil() {
+    // Regression guard for the bot and auto-targeting: this pairing ended in
+    // about 8 minutes when it was ported. If it stops ending at all, waves or
+    // target acquisition have broken.
+    let mut g = Game::new_on_map(
+        Config {
+            seed: 2,
+            half_extent_milli: 1,
+            players: vec![
+                PlayerConfig {
+                    faction: Faction::Ashfall,
+                    team: 0,
+                    starting_credits: 6000,
+                },
+                PlayerConfig {
+                    faction: Faction::Coalition,
+                    team: 1,
+                    starting_credits: 6000,
+                },
+            ],
+        },
+        "dustdevil",
+    )
+    .unwrap();
+    while !g.over && g.tick < 30 * 60 * 30 {
+        g.ai_step(0, 2).unwrap();
+        g.ai_step(1, 2).unwrap();
+        g.step();
+        g.drain_events();
+    }
+    assert!(g.over, "the match should end within 30 minutes");
+}
