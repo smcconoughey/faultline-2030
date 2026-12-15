@@ -224,6 +224,9 @@ B.ashfall_super.desc = 'Launches a wave of twenty-four Shahed drones at a target
 /* neutral */
 B.derrick = { id: 'derrick', role: 'derrick', f: null, name: 'Oil Derrick', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 2, r: 2.2, hp: 1200, cost: 0, time: 0, power: 0, sight: 20, neutral: true };
 
+B.refinery = { id: 'refinery', role: 'derrick', mdl: 'refinery', f: null, name: 'Oil Refinery', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Takes twice as long as a derrick and pays $90 every 2 seconds.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 6.6, hp: 6000, cost: 0, time: 0, power: 0, sight: 28, neutral: true, pay: 90, capT: 10 };
+B.strongpoint = { id: 'strongpoint', role: 'fort', f: null, name: 'Strongpoint', cls: 'Garrison', desc: 'Fortified building. Right-click it with infantry to move in: up to four teams shoot 25% farther from inside and cannot be hit until it falls. It belongs to whoever holds it.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 3, r: 3.3, hp: 3600, cost: 0, time: 0, power: 0, sight: 30, det: 8, gar: 4, fort: 1 };
+
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds.', cd: 80, init: 20, r: 44 },
   strike: { name: 'Raptor Strike', desc: 'A pair of Raptors drops guided bombs on the target.', cd: 170, init: 210, r: 11, dmg: true },

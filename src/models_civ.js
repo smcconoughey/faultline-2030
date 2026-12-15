@@ -977,10 +977,25 @@ function ruin(K, w, d) {
 }
 
 const HOUSE = { town: townHouse, adobe: adobeHouse, resort: resortHouse };
+/* port and industrial props */
+function containers(K, w, d) {
+  const { G, R } = K, cols = [0xb5462e, 0x2f6fa8, 0x3e7d4a, 0xc9a23a, 0x8a8f94, 0xd8d4c8, 0x7a3b2a, 0x274a66], n = Math.max(1, Math.floor((w - .3) / 2.55)), rows = d >= 12 ? [-3.15, 3.15] : [0], L = Math.min(6.05, d - .5);
+  for (const z of rows) for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * 2.55, st = 1 + Math.floor(R() * 3);
+    for (let j = 0; j < st; j++) { const c = cols[Math.floor(R() * cols.length)]; G.box(2.4, 2.5, L, x, 1.25 + j * 2.56, z, c, { metal: .35, rough: .6 }); G.box(2.2, 2.2, .04, x, 1.25 + j * 2.56, z + L / 2 + .01, sh(c, .8), { bevel: 0 }); for (const s of [-.55, .55]) G.box(.05, 2.2, .06, x + s, 1.25 + j * 2.56, z + L / 2 + .04, 0xb8bcc0, { bevel: 0 }); }
+  }
+}
+function tank(K, w, d) {
+  const { G, v } = K, r = Math.min(w, d) / 2 - .6, h = 3.6 + (v % 2) * 1.2, W = 0xdad7cc;
+  G.cyl(r + .25, .16, 0, .08, 0, 0x8a8478, { seg: 20 }); G.cyl(r, h, 0, h / 2 + .1, 0, W, { seg: 20, metal: .25, rough: .5 }); G.cyl(r + .03, .45, 0, h * .72, 0, v % 2 ? 0x9c3b2c : 0x2f5f8a, { seg: 20 });
+  G.cyl(r * .96, .14, 0, h + .16, 0, 0xb4b8bc, { seg: 20, rt: .5, metal: .4 }); G.cyl(r * .2, .28, 0, h + .36, 0, 0x8a8f94, { seg: 8 });
+  for (let k = 0; k < 7; k++) { const a = k * .34 - 1.0; G.box(.5, .05, .28, Math.cos(a) * (r + .2), .5 + k * (h - .4) / 7, Math.sin(a) * (r + .2), 0x7a8086, { ry: -a, bevel: 0 }); }
+}
+
 const TYPES = {
   house(K, w, d) { HOUSE[K.style](K, w, d, 1); },
   house2(K, w, d) { HOUSE[K.style](K, w, d, 2); },
-  shop, apt, warehouse, tower, silo, station, ruin,
+  shop, apt, warehouse, tower, silo, station, ruin, containers, tank,
 };
 /* builds, measures, then shrinks/shifts the building until everything (eaves, steps, yard props) sits inside the w x d footprint */
 function civ(style, type, w, d, v, snow) {

@@ -994,6 +994,38 @@ function decoy(b) {
   b.meta.h = 1.7;
 }
 
+/* ---------- neutral objectives ---------- */
+function refinery(b) {
+  /* columns, tank farm, sphere tanks, pipe rack, flare stack and a control block on a gravel pad */
+  const ST = 0xb9bdc0, WH = 0xdedbd0, MR = { metal: .5, rough: .45 };
+  b.box(11.6, .12, 11.6, 0, G - .02, 0, 0x8d8a80, { rough: 1 });
+  [[-3.6, -3.4, .62, 8.6], [-1.9, -3.9, .48, 6.8], [-3.2, -1.5, .4, 5.4]].forEach(([x, z, r, h]) => {
+    b.cyl(r, h, x, G + h / 2, z, ST, { seg: 12, ...MR }); b.sph(r, x, G + h, z, ST, { half: 1, seg: 12, ...MR }); b.cyl(r + .2, .3, x, G + .15, z, CONC2, { seg: 10 });
+    for (let k = 1; k <= Math.floor(h / 2.2); k++) { b.cyl(r + .42, .05, x, G + k * 2.1, z, HT, { seg: 12, metal: .5 }); b.torus(r + .42, .03, x, G + k * 2.1 + .5, z, YEL, { rx: HP, seg: 14 }); }
+    rod(b, [x + r + .12, G + .2, z], [x + r + .12, G + h - .3, z], .05, 'm', 4);
+  });
+  [[2.6, -3.3], [4.3, -.6], [1.2, -.4]].forEach(([x, z], i) => { b.cyl(1.45, 2.5, x, G + 1.25, z, WH, { seg: 18, metal: .2, rough: .55 }); b.cyl(1.47, .3, x, G + 2.05, z, i ? 0x9c3b2c : 0x2f5f8a, { seg: 18 }); b.cyl(1.38, .12, x, G + 2.56, z, ST, { seg: 18, rt: .6, ...MR }); b.cyl(1.7, .08, x, G + .04, z, CONC2, { seg: 18 }); });
+  [[-3.6, 3.4], [-1.2, 3.9]].forEach(([x, z]) => { b.sph(1.05, x, G + 1.75, z, WH, { seg: 14, metal: .25, rough: .5 }); for (let k = 0; k < 4; k++) { const a = k * HP + .78; rod(b, [x + Math.cos(a) * .8, G, z + Math.sin(a) * .8], [x + Math.cos(a) * .7, G + 1.5, z + Math.sin(a) * .7], .06, 'm', 4); } });
+  for (const y of [1.5, 1.9]) for (const z of [.95, 1.25, 1.55]) b.cyl(.09, 9.6, 0, G + y, z, y > 1.6 ? 0xc9a646 : ST, { rz: HP, seg: 6, ...MR });
+  for (let x = -4.4; x <= 4.4; x += 2.2) { for (const z of [.8, 1.7]) b.box(.1, 2.1, .1, x, G + 1.05, z, HT); b.box(.1, .1, 1.0, x, G + 2.1, 1.25, HT); }
+  rod(b, [-3.6, G + 4, -3.4], [-3.6, G + 1.9, 1.2], .08, ST, 5); rod(b, [2.6, G + 2.4, -3.3], [2.6, G + 1.9, 1.0], .08, ST, 5);
+  b.cyl(.14, 10.5, 4.6, G + 5.25, 4.4, HT, { seg: 6, metal: .5 }); for (let k = 0; k < 3; k++) rod(b, [4.6, G + 3 + k * 2.6, 4.4], [4.6 + (k % 2 ? .9 : -.9), G + .1, 4.4 + (k === 1 ? -.9 : .9)], .025, 'm', 3); b.cyl(.2, .5, 4.6, G + 10.7, 4.4, lamp(0xff8a30), { seg: 6 });
+  block(b, 3.0, 1.9, 2.2, 2.6, G, 3.9, CONC, { par: .2, roof: 0x55585a }); b.at(2.6, G, 5.02, 0, () => mdoor(b, .8, 1.6));
+  b.meta.h = 9.5;
+}
+function fort(b) {
+  /* two-storey concrete blockhouse, sandbagged at the base and on the roof, with a team banner */
+  block(b, 4.2, 3.9, 4.2, 0, G, 0, 0x8f8c82, { par: .5, pt: .3, roof: 0x55564f, rough: .95 }); b.box(4.3, .5, 4.3, 0, G + .25, 0, 0x77756c);
+  for (let k = 0; k < 4; k++) b.at(0, G, 0, k * HP, () => {
+    for (const y of [1.3, 2.9]) for (const x of [-1.1, 1.1]) { b.box(1.0, .34, .1, x, y, 2.1, 'k', { bevel: 0 }); b.box(1.2, .1, .16, x, y - .24, 2.14, 0x6d6b62, { bevel: 0 }); }
+    for (let i = -2; i <= 2; i++) { b.box(.9, .32, .5, i * .95, .2, 2.55, i % 2 ? BAG : BAG2, { rough: 1 }); if (i > -2) b.box(.9, .3, .46, i * .95 - .47, .5, 2.55, i % 2 ? BAG2 : BAG, { rough: 1 }); }
+    for (let i = -1; i <= 1; i++) b.box(1.0, .3, .4, i * 1.2, 4.62, 1.75, i ? BAG : BAG2, { rough: 1 });
+  });
+  b.at(0, G, 2.11, 0, () => mdoor(b, .8, 1.7, 0x4a4d46));
+  b.cyl(.04, 2.6, 1.6, G + 5.4, -1.6, 'm', { seg: 4 }); b.box(1.1, .7, .04, 2.16, G + 6.3, -1.6, 't', { bevel: 0 }); whip(b, -1.5, G + 4.4, 1.4, 1.8);
+  b.meta.h = 5.4;
+}
+
 /* ---------- superweapons ---------- */
 function superC(b) {
   /* Strategic Uplink: hardened operations bunker, one large tracking dish, radomes and a relay mast */
@@ -1061,6 +1093,7 @@ const ROLE = {
   fb_cram: fbCram, fb_tow: fbTow, fb_radar: fbRadar, dropzone, relay,
   heavy, cyber, pillbox, wolfbay,
   tunnel, market, ied, decoy,
+  refinery, fort,
   super(b, S, f) { ({ coalition: superC, meridian: superM, ashfall: superA })[f](b); },
 };
 
@@ -1071,6 +1104,6 @@ export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS;
   if (!NOSLAB.includes(def.role)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC, { rough: .95 });
-  (ROLE[def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, def.f);
+  (ROLE[def.mdl || def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, def.f);
   m = b.build(); cache.set(def.id, m); return m;
 }

@@ -1,6 +1,6 @@
 # Faultline 2030
 
-An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots or other players on ten maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
+An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots or other players on fourteen maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
 
 ## Play
 **Online:** the `Deploy to GitHub Pages` workflow publishes the game on every push to `main`. One-time setup: Settings → Pages → Source: GitHub Actions. The site is then at `https://<owner>.github.io/faultline-2030/`.
@@ -29,8 +29,9 @@ or `npx http-server -p 8000`. Opening `index.html` straight from disk also works
 - **Commitments**: one doctrine choice per faction commits you to a style.
 - **Electronic warfare and point defense**: jammers shorten enemy sight and ground drones, C-RAM and lasers shoot down rockets and drones, stealth units need detectors.
 - **Autonomous units**: Fury wingmen, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take a zone and a standing order (Escort, Raid, Hunt, Swarm) instead of direct control. They cost more than crewed units and draw on a bandwidth cap that comes from command buildings, so killing the building idles the robots. They avoid defenses they have seen, chase decoys and stall inside a Jammer Van's field. Meridian buildings can run as a Dark Factory that queues its own units; the Coalition can buy a Logistics AI for its supply chain.
-- **Maps**: Dust Devil and Frostline (2 players), Tripoint (3), Crossroads, Kessler Atoll and Whiteout Pass (4), Starfall Basin (5), Six Winds (6), Iron Circuit and Twin Fronts (8). Whiteout Pass and Twin Fronts default to teams.
-- **Economy**: haulers carry supplies from piles to a depot or the headquarters; rifle infantry capture oil derricks for a steady trickle.
+- **Maps**: Dust Devil, Frostline, Breakwater Terminal and Serpent Pass (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin and Polar Manifold (5), Six Winds (6), Iron Circuit and Twin Fronts (8). Whiteout Pass and Twin Fronts default to teams.
+- **Objectives**: oil refineries pay $90 every 2 seconds and take 10 seconds to capture. Strongpoints are neutral blockhouses: infantry that move in shoot 25% farther and hold the building for their side until they leave. Ground units shoot 15% farther at targets well below them and see 20% farther from high ground.
+- **Economy**: haulers carry supplies from piles to a depot or the headquarters; rifle infantry capture oil derricks and refineries for steady income.
 - **Bots**: easy, medium, hard and brutal. They pick one of three openings, build a base, defend it, capture derricks, use powers, commitments, upgrades and autonomous units, and attack in waves that get bigger and more expensive as the game goes on. They favour tech units more as time passes, pull a beaten wave back to regroup, and send badly damaged vehicles home to repair.
 
 ## Layout
