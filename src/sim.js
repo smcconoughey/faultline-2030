@@ -207,7 +207,7 @@ export function createGame(cfg, fx) {
     e.gh = hs; markB(e, 5);
     return e;
   }
-  G.addUnit = addUnit; G.addBld = addBld;
+  G.addUnit = addUnit; G.addBld = addBld; G.nearFree = (x, z, inf, r = 14) => { const c = nearFree(M.cellC(x), M.cellC(z), inf, r); return c < 0 ? null : [M.cwx(c % N), M.cwx(c / N | 0)]; };
 
   function kill(e, src) {
     if (!e.alive) return;

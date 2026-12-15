@@ -227,6 +227,13 @@ export function aiStep(G, pl) {
     if (rj.length) cmd({ k: 'move', ids: rj, x: al.sx != null ? al.sx : al.x, z: al.sz != null ? al.sz : al.z, amove: true });
   }
 
+  /* a wave that is away while the base itself is being overrun comes home */
+  if (al && G.t - (A.recT || -99) > 60 && hyp(al.x - base.x, al.z - base.z) < 45) {
+    const away = army.filter(e => e.aiS === 'atk' && !e.def.fly && hyp(e.x - base.x, e.z - base.z) > 70); let homeV = 0, foeV = 0;
+    for (const e of army) if (e.aiS !== 'atk' && hyp(e.x - base.x, e.z - base.z) < 60) homeV += e.def.cost;
+    G.near(al.x, al.z, 40, t => { if (t.alive && t.kind === 'unit' && t.team !== pl.team && t.p >= 0 && t.def.w && G.sees(pl.team, t)) foeV += t.def.cost; });
+    if (away.length >= 3 && foeV > homeV * 1.5 && foeV > 2500) { A.recT = G.t; A.lastWave = G.t; for (const e of away) e.aiS = null; cmd({ k: 'move', ids: away.map(e => e.id), x: al.x, z: al.z, amove: true }); }
+  }
   /* attack waves */
   const defs = army.filter(e => e.aiS !== 'atk' && e.aiS !== 'cap' && e.aiS !== 'fix'), atk = army.filter(e => e.aiS === 'atk');
   const foeArmy = A.foe ? A.foe.units.reduce((n, u) => n + (u.def.w ? 1 : 0), 0) : 99;
