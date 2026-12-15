@@ -1,3 +1,6 @@
+// No console window behind the game in Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use faultline_core::{
     Command, Config, EntityKind, Faction, Game, LanAdvertisement, LanClient, LanEvent, LanHost,

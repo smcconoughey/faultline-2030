@@ -1,0 +1,106 @@
+name: desktop-release
+
+# Builds the Rust desktop app for Windows and macOS. Pull requests only
+# build; pushes to rust-rewrite also publish the files to the
+# `desktop-latest` pre-release (each build job uploads its own file).
+on:
+  push:
+    branches: [rust-rewrite]
+    paths: ['rust/**', '.github/workflows/desktop-release.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/desktop-release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/faultline-desktop.exe dist/Faultline2030.exe
+          Compress-Archive -Path dist/Faultline2030.exe -DestinationPath Faultline2030-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: rust/desktop/Faultline2030-windows-x64.zip
+      - name: Publish to desktop-latest
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
+          gh release upload desktop-latest Faultline2030-windows-x64.zip --clobber
+
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: rust/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo build --release --locked --target aarch64-apple-darwin
+      - run: cargo build --release --locked --target x86_64-apple-darwin
+      - name: Package universal app
+        run: |
+          APP="Faultline 2030.app"
+          mkdir -p "$APP/Contents/MacOS"
+          lipo -create -output "$APP/Contents/MacOS/faultline-desktop" \
+            target/aarch64-apple-darwin/release/faultline-desktop \
+            target/x86_64-apple-darwin/release/faultline-desktop
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Faultline 2030</string>
+            <key>CFBundleExecutable</key><string>faultline-desktop</string>
+            <key>CFBundleIdentifier</key><string>com.faultline2030.desktop</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          sed -i '' 's/^          //' "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" Faultline2030-macos-universal.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: rust/desktop/Faultline2030-macos-universal.zip
+      - name: Publish to desktop-latest
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
+          gh release upload desktop-latest Faultline2030-macos-universal.zip --clobber
+
+  release:
+    if: github.event_name != 'pull_request'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Point desktop-latest at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/desktop-latest" -f sha="$GITHUB_SHA" -F force=true
+          gh release edit desktop-latest --prerelease \
+            --title "Faultline 2030 desktop (latest rust-rewrite build)" \
+            --notes "Built from ${GITHUB_SHA::7} on rust-rewrite. Unsigned test builds: on Windows choose More info > Run anyway; on macOS right-click the app and choose Open the first time."
