@@ -49,7 +49,7 @@ export function createGame(cfg, fx) {
   const vcell = (x, z) => clamp(Math.floor((z + HALF) / 4), 0, FN - 1) * FN + clamp(Math.floor((x + HALF) / 4), 0, FN - 1);
   const hidden = (team, e) => {
     const d = e.def;
-    if (!(d.stealth || e.clk > G.t || (d.camo && e.p >= 0 && G.players[e.p].ch === 'camo' && !(e.v > .5)))) return false;
+    if (!(d.stealth || e.clk > G.t || ((d.ghillie || (d.camo && e.p >= 0 && G.players[e.p].ch === 'camo')) && !(e.v > .5)))) return false;
     return G.t - e.fireT > 2.5 && !(e.dT && e.dT[team] > G.t);
   };
   G.hidden = hidden;
@@ -655,7 +655,7 @@ export function createGame(cfg, fx) {
   const mayUse = (c, p) => (c.def.civ ? c.occ < 0 || c.occ === p : c.p === p);
   /* a vehicle with riders takes its riders' seats too, so a Valor fits a Humvee plus three riders */
   const usedIn = c => { let n = 0; const k = inKey(c), hp = holder(c); if (!hp) return 0; for (const u of hp.units) if (u.alive && u.in === k) n += (c.def.net && u.def.armor !== 'inf' ? 2 : slotsOf(u.def)) + (u.def.ride && !c.def.ride ? usedIn(u) : 0); return n; };
-  const canEnter = (e, c) => { if (c.in || !mayUse(c, e.p)) return false; const d = e.def, s = c.def.net ? (d.armor === 'inf' ? 1 : !d.fly && d.armor !== 'heavy' && d.r <= 1.8 && !d.role ? 2 : 0) : c.def.gar ? (d.armor === 'inf' && d.w ? 1 : 0) : c.def.ride ? (d.armor === 'inf' ? 1 : 0) : slotsOf(d) + (d.ride ? usedIn(e) : 0); return s > 0 && usedIn(c) + s <= capOf(c); };
+  const canEnter = (e, c) => { if (c.in || !mayUse(c, e.p)) return false; const d = e.def, s = c.def.net ? (d.armor === 'inf' ? 1 : !d.fly && d.armor !== 'heavy' && d.r <= 1.8 && !d.role ? 2 : 0) : c.def.gar ? (d.armor === 'inf' && (d.w || d.heal) ? 1 : 0) : c.def.ride ? (d.armor === 'inf' ? 1 : 0) : slotsOf(d) + (d.ride ? usedIn(e) : 0); return s > 0 && usedIn(c) + s <= capOf(c); };
   G.cargoOf = c => { const k = inKey(c), hp = holder(c); return !hp ? [] : hp.units.filter(u => u.alive && u.in === k); };
   G.capOf = capOf; G.usedIn = usedIn;
   function placeOut(u, x, z) {
@@ -963,11 +963,17 @@ export function createGame(cfg, fx) {
     return true;
   }
 
+  /* a medic riding or garrisoned treats the others in the same building or vehicle */
+  function medInside(e, dt) {
+    const h = e.def.heal; for (const t of G.players[e.p].units) if (t !== e && t.alive && t.in === e.in && t.hp < t.maxHp && t.def.tags.includes(h.tag)) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * h.rate * dt); G.fx.heal(t); }
+  }
+
   /* ---------- auras: detection, datalink, jamming, cloak, repair, salvage ---------- */
   function updAuras() {
     const dt = 10 * DT, till = G.t + dt + .12; G.cbrs.length = 0; G.pds.length = 0;
     G.wrecks = G.wrecks.filter(w => w.amt > 0 && w.until > G.t);
     for (const e of G.ents) {
+      if (e.alive && e.in > 0 && e.def.heal && !(e.off > G.t)) { medInside(e, dt); continue; }
       if (!e.alive || e.in || e.p < 0 || (e.kind === 'bld' && !e.done)) continue;
       const d = e.def, pl = G.players[e.p], unit = e.kind === 'unit', dark = e.off > G.t || (!unit && pl.lowPower && d.power < 0);
       if (d.pd && !dark) G.pds.push(e);

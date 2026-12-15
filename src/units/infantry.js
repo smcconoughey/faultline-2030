@@ -66,8 +66,8 @@ function flex(b, name, x, hip, [th, kn, ft, yaw, lat], G) {
   }
 }
 export function infantry(b, o) {
-  const kit = o.kit in { ranger: 1, conscript: 1, militia: 1, worker: 1, engineer: 1, hacker: 1, saboteur: 1 } ? o.kit : 'ranger', eng = kit === 'engineer', hk = kit === 'hacker', sab = kit === 'saboteur', mortar = kit === 'militia' && !!o.mortar;
-  const armed = !o.launcher && kit !== 'worker', tw = kit === 'worker' || hk || mortar ? 0 : sab ? -.25 : o.launcher ? .22 : .38, sw = sab ? .225 : .255;
+  const kit = o.kit in { ranger: 1, conscript: 1, militia: 1, worker: 1, engineer: 1, hacker: 1, saboteur: 1 } ? o.kit : 'ranger', eng = kit === 'engineer', hk = kit === 'hacker', sab = kit === 'saboteur', mortar = kit === 'militia' && !!o.mortar, med = !!o.medic, snp = !!o.sniper;
+  const armed = !o.launcher && kit !== 'worker' && !med, tw = kit === 'worker' || hk || mortar || med ? 0 : sab ? -.25 : o.launcher ? .22 : .38, sw = sab ? .225 : .255;
   /* the saboteur stalks in a crouch, the mortar man kneels beside his tube: hip height, forward lean, where the figure stands, and each leg's fold */
   const deep = mortar ? { hy: .5, lean: .2, G: M4(-.2, 0, -.06, 0, .35), leg: { [-1]: [...ik(.36, -.33), 0, -.3, -.03], 1: [.12, 1.62, 1.74, .1, .04] } }
     : sab ? { hy: .76, lean: .36, G: M4(0, 0, -.08), leg: { [-1]: [...ik(.25, -.59), 0, -.22, -.09], 1: [...ik(-.2, -.56), .2, .15, .09] } } : null;
@@ -169,7 +169,27 @@ export function infantry(b, o) {
     moved(b, M4(-.3, .66, -.07, 0, .15, .1).multiply(M4(-.38, -.81, .39)), () => boxed(b, kit, .1, .24, .26, .38, .81, -.39));
     b.meta.muzzle = [hx, hy + .053, hz2 + .3];
   } else if (armed && eng) { arm(b, kit, SH(1), [.3, 1.17, -.06], [.15, 1.2, .16]); arm(b, kit, SH(-1), [-.2, 1.19, .2], [.1, 1.2, .38]); rifle(b, kit, .13, 1.25, -.16, 1); }
+  else if (armed && snp) {
+    /* bolt rifle: the painted stock and receiver, a long free-floated barrel, a big scope on rings and a folded bipod */
+    arm(b, kit, SH(1), [.3, 1.17, -.06], [.15, 1.22, .16]); arm(b, kit, SH(-1), [-.2, 1.2, .3], [.1, 1.21, .56]); rifle(b, kit, .13, 1.25, -.16);
+    const z0 = -.16, x = .13, dk = [0x1c1d1f, 0, 0, .55, 0, .4];
+    b.cyl(.016, .42, x, 1.255, z0 + 1.1, dk, { seg: 6, rx: HP }); b.cyl(.024, .08, x, 1.255, z0 + 1.32, dk, { seg: 6, rx: HP });
+    b.cyl(.034, .34, x, 1.41, z0 + .42, dk, { seg: 8, rx: HP }); b.cyl(.046, .08, x, 1.41, z0 + .62, dk, { seg: 8, rx: HP }); b.cyl(.042, .06, x, 1.41, z0 + .24, dk, { seg: 8, rx: HP });
+    for (const dz of [.34, .5]) b.box(.03, .06, .03, x, 1.37, z0 + dz, dk, { bevel: 0 });
+    for (const s of [-1, 1]) rod(b, [x + s * .02, 1.22, z0 + .9], [x + s * .04, 1.2, z0 + 1.18], .008, 'm', 3);
+    b.meta.muzzle = [x, 1.255, z0 + 1.36];
+  }
   else if (armed) { arm(b, kit, SH(1), [.3, 1.17, -.06], [.15, 1.2, .16]); arm(b, kit, SH(-1), [-.2, 1.2, .3], [.1, 1.2, .52]); rifle(b, kit, .13, 1.25, -.16); }
+  else if (med) {
+    /* aid bag carried in the lead hand, the other hand waving the wounded in; a medical pack with a red cross on the back */
+    const W = [0xdcd8cc, 0, 0, 0, 0, .8], RD = [0xc4241c, 0, 0, 0, 0, .7];
+    arm(b, kit, SH(1), [.32, 1.12, .02], [.33, .9, .08]); arm(b, kit, SH(-1), [-.34, 1.2, .14], [-.26, 1.34, .34]);
+    b.rbox(.15, .22, .34, .34, .76, .08, [0x5a6248, 0, .6, 0, 0, .85], { r: .03, rough: .85 }); b.tube([[.34, .87, -.03], [.34, .93, .08], [.34, .87, .19]], .012, 'k', { seg: 4 });
+    for (const fx of [.262, .418]) { b.box(.006, .15, .15, fx, .77, .08, W, { bevel: 0 }); b.box(.01, .11, .036, fx, .77, .08, RD, { bevel: 0 }); b.box(.01, .036, .11, fx, .77, .08, RD, { bevel: 0 }); }
+    b.rbox(.32, .36, .15, 0, 1.2, -.25 + lean * .5, [0x5f6650, 0, .6, 0, 0, .85], { r: .04, rough: .85 });
+    b.box(.13, .13, .01, 0, 1.24, -.33 + lean * .5, W, { bevel: 0 }); b.box(.1, .034, .012, 0, 1.24, -.333 + lean * .5, RD, { bevel: 0 }); b.box(.034, .1, .012, 0, 1.24, -.333 + lean * .5, RD, { bevel: 0 });
+    b.meta.muzzle = [-.26, 1.34, .4];
+  }
   else {
     arm(b, kit, SH(1), [.33, 1.2, 0], [.32, .98, .1]); arm(b, kit, SH(-1), [-.34, 1.24, .1], [-.3, 1.38, .22]);
     b.rbox(.16, .2, .36, .33, .78, .11, 0xb03a2a, { r: .03, rough: .5 }); b.tube([[.33, .88, -.02], [.33, .95, .11], [.33, .88, .24]], .012, 'm', { seg: 4 });
