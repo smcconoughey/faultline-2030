@@ -1,52 +1,150 @@
-# Faultline 2030 — Rust rewrite (in progress)
+# Faultline 2030 Rust rewrite
 
-This directory is the **first independently testable Rust simulation slice**, not a complete port or a drop-in replacement for the browser game.
+This crate is an incremental port of the browser game. The JavaScript version
+in `src/` remains the behavioral reference; this is not yet a replacement app.
 
-## Baseline
+## Imported game catalog
 
-The authoritative existing implementation is in `src/` (JavaScript).
-The game currently has 14 maps, three factions, 30 Hz deterministic
-simulation, WebRTC lockstep multiplayer, a Three.js renderer, AI, a HUD,
-career progression and a substantial suite of Node tests.
+`data/catalog.json` is generated from `src/data.js` and `src/maps.js`. It
+contains the authored definitions for three factions, nine generals, 65 units,
+68 buildings, upgrades, powers, five biomes and all 14 map layouts. Rust exposes
+lookups through `GameCatalog`, expands map symmetry into starting/objective
+coordinates, and maps a catalog unit's base stats and first weapon into
+`UnitSpec`. The combat resolver reads the original weapon-versus-armor damage
+matrix. The exporter also runs the original seeded map builder and embeds each
+map's exact f32 height grid and blocker grid; Rust uses these at runtime for
+height queries, building placement and ground pathfinding.
 
-## Rust core implemented so far
+After changing source data, regenerate the embedded snapshot from the repository
+root:
 
-- Cargo library with zero external dependencies
-- Fixed 30 Hz, integer-coordinate simulation
-- Three faction identifiers and typed unit/building models
-- Seeded Mulberry32 random-number generator
-- Atomic, owner-validated move, attack, attack-move, guard and stop orders
-- Unit spawning and credits checks
-- Basic movement, range checks, cooldowns, damage, deaths
-- Stable state fingerprint and initial unit tests
+```sh
+npm run catalog:rust
+```
 
-**Important:** Unit stats are illustrative scaffolding, not data parity.
-There is no Rust map generator, terrain collisions, complete weapons
-system, production queues, bot AI, browser rendering, UI, audio, career
-system, or multiplayer transport yet. The Rust fingerprint is not the
-same algorithm as the JavaScript `G.hash()` checksum.
+## Simulation implemented so far
 
-## Run tests
+- Fixed 30 Hz simulation and seeded Mulberry32 random-number generator
+- Integer coordinates with fractional movement accumulation
+- Owner-validated move, attack, attack-move, guard, stop and spawn commands
+- Map initialization with neutral derrick/refinery objectives
+- Infantry capture orders and source-tuned capture times/income
+- Faction headquarters and builder startup on authored maps
+- Builder construction with authored costs/times, role prerequisites and
+  footprint overlap checks
+- Faction-validated production queues, authored build times, cancellation and
+  queue refunds on building destruction
+- Authored map supply piles, faction hauler capacities, load/unload timings,
+  HQ and logistics depot delivery, and carried-resource credits
+- Embedded height/blocker grids for all authored maps, with terrain sampling,
+  obstacle-aware building placement and deterministic eight-way A* movement
+- Authored primary and secondary weapons, anti-air/ground flags, burst damage,
+  splash, minimum range, class bonuses, direct fire rules, EMP and burn effects
+- Completed-building power generation/consumption, low-power state and idle
+  powered defensive structures
+- Initial special powers for field repair, airlift, scrap income, recon pulses,
+  blackout, jamming and thermobaric damage
+- Deterministic baseline opponent policy for construction, production, supply
+  hauling and attacking
+- Transport-independent ordered lockstep command frames
+- Versioned LAN backend with UDP session discovery and TCP command
+  relay, deterministic replay, ready/start barrier, heartbeat timeout, reserved
+  seats, replay-based reconnects and bounded checksum recovery
+- Portable career levels, titles, match grades, XP and basic records
+- State fingerprint includes unit stats, orders, cargo and fractional motion
+
+This is not yet a complete replacement. Many special unit abilities,
+upgrades, general modifiers, individual power effects, garrisons, supply
+crates, fog of war, match victory rules and the full AI strategy remain. The
+career module does not yet port contracts, medals or persistence. Lockstep is
+only the deterministic command layer. The native LAN path below supports up to
+16 total seats; the original WebRTC signaling path is not ported. The original
+Three.js renderer, browser interface and audio remain in
+JavaScript and have not been rewritten in Rust. The Rust fingerprint also
+differs from JavaScript `G.hash()`.
+
+Run `cargo run --example catalog` to list imported content and expanded map
+starts/objectives, then see a skirmish build a barracks and train a Raider.
+
+## Build
 
 ```sh
 cd rust
-cargo test
+cargo check
 ```
 
 Toolchain: stable Rust, edition 2021.
 
-## Porting roadmap
+## Native frontend prototype
 
-1. Port complete `data.js` and `maps.js` as data-driven definitions;
-   ensure all 14 maps, units, buildings and powers load.
-2. Port `sim.js` and `ai.js` mechanics and adopt golden-state and
-   command-replay regression suites from `tools/test/`.
-3. Expose simulation snapshots and command validation through a
-   WASM-safe API, keeping render state separate.
-4. Replace the Three.js renderer with a Rust renderer (such as wgpu),
-   and rebuild menus/HUD, controls, 3D models, textures, sound and FX.
-5. Port lockstep networking/signaling, bot takeover and drift checks.
-6. Port career, persistence, performance options, accessibility,
-   builds, CI and deployment; verify feature parity and playability.
+`desktop/` contains a native tactical UI prototype backed by this shared
+simulation crate. It uses eframe's wgpu renderer, requesting the high
+performance adapter, Direct3D 12 or Vulkan on Windows, and Metal on macOS.
+Start it with:
 
-The `main` branch is intentionally untouched while this work proceeds.
+```sh
+cargo run --manifest-path desktop/Cargo.toml --release
+```
+
+The local verification was done on the Windows target. Metal compilation and
+runtime behavior still need a macOS machine for verification.
+
+The current client is a 2D command map with skirmish launch, camera controls,
+selection, movement orders, force status and inspection panels. It is the
+first step in replacing the browser surface; 3D terrain, procedural units,
+full input/command panels, audio, settings and a centrally operated public
+lobby directory are still pending. The simulation advances at fixed 30 Hz
+while the UI renders independently.
+
+## Multiplayer on LAN and the internet
+
+Run the desktop client on each computer. The host selects a map and player
+count, then shares the invite code. Other players can use **SCAN LAN** and
+select a discovered session, or enter the host's IP/DNS address and TCP port
+(default `20300`) with the invite code. Discovery uses UDP broadcast on port
+`20301`; direct address joining works when broadcast is blocked. Allow the app
+through the operating system's private-network firewall prompt. No router port
+forwarding is needed for computers on the same reachable LAN. The self-hosted
+internet directory uses UDP `20302` by default.
+
+The lobby supports up to 16 total players. Maps with fewer authored starts get
+additional deterministic positions distributed across walkable terrain. The
+default setup alternates players across two teams while cycling the three
+factions.
+
+The host owns the authoritative simulation. TCP carries versioned newline JSON
+commands and state checksums; UDP is limited to lobby discovery. The host waits
+for every remote seat to replay the match setup and confirm its initial
+checksum, then begins the shared fixed-tick simulation. A lost connection
+pauses the host and reserves that seat for 60 seconds. Reconnecting with the
+same live client session replays accepted commands to the frozen host tick and
+resumes only after another checksum check. The session command history is
+bounded to 3 MiB; matches exceeding the replay limit reject additional orders
+instead of growing memory without limit. Authoritative recovery snapshots are
+bounded to 8 MiB. Reconnecting clients resume their host-assigned command
+sequence, and recovery retries after replay or snapshot checksum failures. The
+session directory paginates stable lobby listings. Invite codes are intended
+for accidental-join protection, not as encryption or protection against a
+malicious network participant. Game traffic and directory publishes currently
+use unauthenticated plain TCP/UDP; do not use this build on untrusted networks
+or send sensitive credentials.
+
+For internet play, forward the host's TCP port (default `20300`) through its
+router/firewall, then have invitees enter a public IPv4 address or DNS name,
+the port and invite code. UDP discovery remains LAN-only. For a public session
+list, run the included directory service on a reachable server and enter its
+`host:20302` address before hosting or selecting **FIND INTERNET MATCHES**.
+The directory shares public session metadata only; players still exchange the
+invite code separately and connect directly to the host. The directory does
+not relay traffic or traverse NAT, so internet connections need a reachable
+host endpoint.
+
+Start the self-hosted directory with `cargo run --bin matchmaker --release`
+from `rust/`. It listens on UDP port `20302` by default and can take a custom
+port as its first argument. Keep that port reachable from the internet.
+
+The authoritative host currently runs inside the desktop client rather than a
+separate dedicated server. Checksum mismatches trigger a bounded authoritative
+snapshot transfer to connected peers, followed by a ready barrier before the
+simulation resumes. Reconnection is available through the live client object's
+**RECONNECT** control rather than a persisted reconnect screen.

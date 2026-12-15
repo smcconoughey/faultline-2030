@@ -1,0 +1,17 @@
+[package]
+name = "faultline-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+faultline-core = { path = ".." }
+eframe = { version = "0.38.1", features = ["wgpu"] }
+
+[profile.dev]
+incremental = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

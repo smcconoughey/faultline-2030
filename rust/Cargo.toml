@@ -12,6 +12,13 @@ crate-type = ["rlib", "cdylib"]
 default = []
 wasm = []
 
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+incremental = false
+
 [profile.release]
 lto = true
 codegen-units = 1

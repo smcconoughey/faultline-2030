@@ -1,12 +1,26 @@
 //! Faultline 2030 — deterministic simulation foundation.
 //!
-//! This is an incremental port. The JavaScript game remains the behavioral
-//! reference until its factions, maps, combat, economy, AI and network protocol
-//! have parity tests. All simulation state is independent of rendering.
+//! This is an incremental simulation port. The JavaScript game remains the
+//! behavioral reference while the remaining mechanics, interface and network
+//! layers are implemented. Simulation state is independent of rendering.
 //!
 //! No OS clocks, threads, randomness from the host, or renderer calls are used.
+pub mod career;
+pub mod data;
+pub mod lan;
+pub mod network;
 pub mod sim;
-pub use sim::{
-    Command, Config, Entity, EntityId, EntityKind, Faction, Game, GameError,
-    Order, Player, PlayerConfig, TICKS_PER_SECOND, UnitClass, UnitSpec,
+pub mod terrain;
+pub use career::{Career, MatchAward};
+pub use data::{CatalogCounts, GameCatalog, MapLayout, MapPoint};
+pub use lan::{
+    LanAdvertisement, LanClient, LanEvent, LanHost, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT,
+    LAN_PROTOCOL,
 };
+pub use network::{CommandFrame, Lockstep};
+pub use sim::{
+    Command, Config, DamageKind, Entity, EntityId, EntityKind, Faction, Game, GameError, GameEvent,
+    HaulPhase, Objective, ObjectiveKind, Order, Player, PlayerConfig, ResourcePile, UnitClass,
+    UnitSpec, TICKS_PER_SECOND,
+};
+pub use terrain::TerrainMap;

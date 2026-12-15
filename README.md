@@ -18,6 +18,18 @@ or `npx http-server -p 8000`. Opening `index.html` straight from disk also works
 - **Multiplayer** is peer to peer with no server. The host creates an invite code per guest, each guest sends back a reply code, and the host then sets up the match (remote players, bots and teams in any mix, up to the map's player count). Everyone should use the same browser engine; a checksum warns if games drift apart. A bot takes over for anyone who disconnects.
 - **How to Play** lists the controls. Short version: left-drag selects, right-click orders, `A` attack-moves, `Q W E R T Y` / `Z X C V B N` are the command grid, `F1`–`F6` fire powers, `Ctrl+1..9` sets control groups.
 
+## Native frontend preview
+
+A Rust desktop tactical-client prototype now lives in `rust/desktop/`. On a
+machine with the Rust toolchain installed, run `npm run desktop` for a release
+build or `npm run desktop:debug` while developing. It currently provides a
+native skirmish and multiplayer launch controls plus a 2D tactical command
+view backed by the Rust simulation. The Rust multiplayer host supports up to
+16 total players, LAN discovery, direct public-address joins, an optional
+self-hosted lobby directory and checksum snapshot recovery. Public internet
+matches need a reachable forwarded host TCP port. The browser Three.js client
+remains the full game while the native frontend is developed.
+
 ## What is in it
 - **Factions**, each with its own rules and three generals:
   - *Atlantic Coalition*: networked precision. Scouts and drones mark targets so artillery and aircraft hit harder, the airfield comes straight after power, vehicles take field kits (active protection, scout mast, repair), Firebases upgrade to C-RAM, TOW or counter-battery radar, and a Supply Drop Zone brings cargo flights.

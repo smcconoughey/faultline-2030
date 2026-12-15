@@ -1,18 +1,101 @@
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
 pub const TICKS_PER_SECOND: u32 = 30;
 pub type EntityId = u32;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Faction { Coalition, Meridian, Ashfall }
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Faction {
+    Coalition,
+    Meridian,
+    Ashfall,
+}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum UnitClass { Infantry, LightVehicle, HeavyVehicle, Aircraft, Building }
+impl Faction {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Coalition => "coalition",
+            Self::Meridian => "meridian",
+            Self::Ashfall => "ashfall",
+        }
+    }
+}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EntityKind { Unit, Building }
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UnitClass {
+    Infantry,
+    LightVehicle,
+    HeavyVehicle,
+    Aircraft,
+    Building,
+}
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntityKind {
+    Unit,
+    Building,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DamageKind {
+    None,
+    Bullet,
+    Autocannon,
+    Cannon,
+    Missile,
+    Sam,
+    Arty,
+    Rocket,
+    Bomb,
+    Kamikaze,
+    Laser,
+    Thermo,
+    Emp,
+    Charge,
+}
+
+impl DamageKind {
+    fn from_catalog(value: &str) -> Option<Self> {
+        Some(match value {
+            "bullet" => Self::Bullet,
+            "autocannon" => Self::Autocannon,
+            "cannon" => Self::Cannon,
+            "missile" => Self::Missile,
+            "sam" => Self::Sam,
+            "arty" => Self::Arty,
+            "rocket" => Self::Rocket,
+            "bomb" => Self::Bomb,
+            "kamikaze" => Self::Kamikaze,
+            "laser" => Self::Laser,
+            "thermo" => Self::Thermo,
+            "emp" => Self::Emp,
+            "charge" => Self::Charge,
+            _ => return None,
+        })
+    }
+
+    fn catalog_key(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Bullet => Some("bullet"),
+            Self::Autocannon => Some("autocannon"),
+            Self::Cannon => Some("cannon"),
+            Self::Missile => Some("missile"),
+            Self::Sam => Some("sam"),
+            Self::Arty => Some("arty"),
+            Self::Rocket => Some("rocket"),
+            Self::Bomb => Some("bomb"),
+            Self::Kamikaze => Some("kamikaze"),
+            Self::Laser => Some("laser"),
+            Self::Thermo => Some("thermo"),
+            Self::Emp => Some("emp"),
+            Self::Charge => Some("charge"),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct UnitSpec {
     pub hp: i32,
     /// Units per second, converted to a fixed-point delta at each tick.
@@ -22,33 +105,301 @@ pub struct UnitSpec {
     pub reload_ticks: u32,
     pub cost: i32,
     pub class: UnitClass,
+    pub damage_kind: DamageKind,
+    pub secondary_damage: i32,
+    pub secondary_range_milli: i32,
+    pub secondary_reload_ticks: u32,
+    pub secondary_damage_kind: DamageKind,
+    pub secondary_splash_milli: i32,
+    pub splash_milli: i32,
+    pub min_range_milli: i32,
+    pub burst: u16,
+    pub burst_gap_ticks: u32,
+    pub aa: bool,
+    pub ag: bool,
+    pub vs_inf_milli: i32,
+    pub heavy_milli: i32,
+    pub top_milli: i32,
+    pub bld_bonus_milli: i32,
+    pub emp_ticks: u32,
+    pub burn_damage: i32,
+    pub burn_ticks: u32,
+    pub can_target_ground: bool,
 }
 
 impl UnitSpec {
     pub const fn infantry() -> Self {
-        Self { hp: 100, speed_milli: 5500, damage: 10, range_milli: 16000,
-            reload_ticks: 12, cost: 150, class: UnitClass::Infantry }
+        Self {
+            hp: 100,
+            speed_milli: 5500,
+            damage: 10,
+            range_milli: 16000,
+            reload_ticks: 12,
+            cost: 150,
+            class: UnitClass::Infantry,
+            damage_kind: DamageKind::Bullet,
+            secondary_damage: 0,
+            secondary_range_milli: 0,
+            secondary_reload_ticks: 1,
+            secondary_damage_kind: DamageKind::None,
+            secondary_splash_milli: 0,
+            splash_milli: 0,
+            min_range_milli: 0,
+            burst: 1,
+            burst_gap_ticks: 0,
+            aa: true,
+            ag: true,
+            vs_inf_milli: 1000,
+            heavy_milli: 1000,
+            top_milli: 1000,
+            bld_bonus_milli: 1000,
+            emp_ticks: 0,
+            burn_damage: 0,
+            burn_ticks: 0,
+            can_target_ground: true,
+        }
     }
     pub const fn tank() -> Self {
-        Self { hp: 800, speed_milli: 9000, damage: 80, range_milli: 24000,
-            reload_ticks: 60, cost: 1200, class: UnitClass::HeavyVehicle }
+        Self {
+            hp: 800,
+            speed_milli: 9000,
+            damage: 80,
+            range_milli: 24000,
+            reload_ticks: 60,
+            cost: 1200,
+            class: UnitClass::HeavyVehicle,
+            damage_kind: DamageKind::Cannon,
+            secondary_damage: 0,
+            secondary_range_milli: 0,
+            secondary_reload_ticks: 1,
+            secondary_damage_kind: DamageKind::None,
+            secondary_splash_milli: 0,
+            splash_milli: 0,
+            min_range_milli: 0,
+            burst: 1,
+            burst_gap_ticks: 0,
+            aa: false,
+            ag: true,
+            vs_inf_milli: 1000,
+            heavy_milli: 1000,
+            top_milli: 1000,
+            bld_bonus_milli: 1000,
+            emp_ticks: 0,
+            burn_damage: 0,
+            burn_ticks: 0,
+            can_target_ground: true,
+        }
     }
     pub fn valid(&self) -> bool {
-        self.hp > 0 && self.speed_milli >= 0 && self.damage >= 0
-            && self.range_milli >= 0 && self.reload_ticks > 0 && self.cost >= 0
+        self.hp > 0
+            && self.speed_milli >= 0
+            && self.damage >= 0
+            && self.range_milli >= 0
+            && self.reload_ticks > 0
+            && self.cost >= 0
+    }
+
+    /// Build the simulation's basic combat/movement stats from an authored
+    /// unit in the imported game catalog. This maps the primary weapon; richer
+    /// multi-weapon and special-ability behavior remains part of the porting
+    /// work.
+    pub fn from_catalog(id: &str) -> Option<Self> {
+        let def = crate::data::GameCatalog::embedded().unit(id)?;
+        Self::from_catalog_value(def)
+    }
+
+    pub fn from_building_catalog(id: &str) -> Option<Self> {
+        let def = crate::data::GameCatalog::embedded().building(id)?;
+        Self::from_catalog_value(def)
+    }
+
+    fn from_catalog_value(def: &serde_json::Value) -> Option<Self> {
+        let number = |key: &str| def.get(key).and_then(serde_json::Value::as_f64);
+        let armor = def.get("armor").and_then(serde_json::Value::as_str)?;
+        let class = match armor {
+            "inf" => UnitClass::Infantry,
+            "light" => UnitClass::LightVehicle,
+            "heavy" => UnitClass::HeavyVehicle,
+            "air" => UnitClass::Aircraft,
+            "bld" => UnitClass::Building,
+            _ => return None,
+        };
+        let weapon = def.get("w");
+        let alt_weapon = def.get("w2");
+        let damage_kind = weapon
+            .and_then(|w| w.get("type"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(DamageKind::from_catalog)
+            .unwrap_or(DamageKind::None);
+        let damage = weapon
+            .and_then(|w| w.get("dmg"))
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0)
+            .round() as i32;
+        let range_milli = weapon
+            .and_then(|w| w.get("range"))
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0)
+            .mul_add(1000.0, 0.0)
+            .round() as i32;
+        let reload_ticks = weapon
+            .and_then(|w| w.get("reload"))
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(1.0)
+            .mul_add(f64::from(TICKS_PER_SECOND), 0.0)
+            .round()
+            .max(1.0) as u32;
+        let weapon = weapon.cloned().unwrap_or_default();
+        let alt = alt_weapon.cloned().unwrap_or_default();
+        let weapon_bool = |field: &str, default: bool| {
+            weapon
+                .get(field)
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(default)
+        };
+        let splash_milli = (weapon["splash"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32;
+        let burn = weapon.get("burn");
+        let spec = Self {
+            hp: number("hp")?.round() as i32,
+            speed_milli: (number("speed").unwrap_or(0.0) * 1000.0).round() as i32,
+            damage,
+            range_milli,
+            reload_ticks,
+            cost: number("cost").unwrap_or(0.0).round() as i32,
+            class,
+            damage_kind,
+            splash_milli,
+            min_range_milli: (weapon["minRange"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            burst: weapon["burst"].as_u64().unwrap_or(1).clamp(1, 255) as u16,
+            burst_gap_ticks: (weapon["burstGap"].as_f64().unwrap_or(0.0)
+                * f64::from(TICKS_PER_SECOND))
+            .round() as u32,
+            aa: weapon_bool("aa", false),
+            ag: weapon_bool("ag", true),
+            vs_inf_milli: (weapon["vsInf"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
+            heavy_milli: (weapon["heavy"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
+            top_milli: (weapon["top"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
+            bld_bonus_milli: (weapon["bldBonus"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
+            emp_ticks: (burn
+                .and_then(|b| b.get(0))
+                .and_then(serde_json::Value::as_f64)
+                .or_else(|| weapon["stun"].as_f64())
+                .unwrap_or(0.0)
+                * f64::from(TICKS_PER_SECOND))
+            .round() as u32,
+            burn_damage: burn
+                .and_then(|b| b.get(1))
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or_else(|| weapon["burn"].as_f64().unwrap_or(0.0))
+                .round() as i32,
+            burn_ticks: (burn
+                .and_then(|b| b.get(2))
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0)
+                * f64::from(TICKS_PER_SECOND))
+            .round() as u32,
+            can_target_ground: weapon_bool("ag", true),
+            secondary_damage: alt["dmg"].as_f64().unwrap_or(0.0).round() as i32,
+            secondary_range_milli: (alt["range"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            secondary_reload_ticks: (alt["reload"].as_f64().unwrap_or(1.0)
+                * f64::from(TICKS_PER_SECOND))
+            .round()
+            .max(1.0) as u32,
+            secondary_damage_kind: alt["type"]
+                .as_str()
+                .and_then(DamageKind::from_catalog)
+                .unwrap_or(DamageKind::None),
+            secondary_splash_milli: (alt["splash"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+        };
+        spec.valid().then_some(spec)
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Order {
     Idle,
-    Move { x: i32, z: i32 },
-    Attack { target: EntityId },
-    AttackMove { x: i32, z: i32 },
-    Guard { x: i32, z: i32, radius: i32 },
+    Move {
+        x: i32,
+        z: i32,
+    },
+    Attack {
+        target: EntityId,
+    },
+    AttackMove {
+        x: i32,
+        z: i32,
+    },
+    Guard {
+        x: i32,
+        z: i32,
+        radius: i32,
+    },
+    Capture {
+        objective: u32,
+    },
+    Build {
+        target: EntityId,
+    },
+    Haul {
+        pile: Option<u32>,
+        phase: HaulPhase,
+        ticks_left: u32,
+    },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HaulPhase {
+    ToPile,
+    Loading,
+    ToDropoff,
+    Unloading,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Construction {
+    pub ticks_done: u32,
+    pub ticks_required: u32,
+    pub cost_paid: i32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ProductionItem {
+    pub unit_id: String,
+    pub spec: UnitSpec,
+    pub ticks_remaining: u32,
+    pub ticks_total: u32,
+    pub cost_paid: i32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectiveKind {
+    Derrick,
+    Refinery,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Objective {
+    pub id: u32,
+    pub kind: ObjectiveKind,
+    pub x: i32,
+    pub z: i32,
+    pub radius: i32,
+    pub capture_ticks: u32,
+    pub capture_ticks_required: u32,
+    pub income: i32,
+    pub income_ticks: u32,
+    pub owner: Option<usize>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ResourcePile {
+    pub id: u32,
+    pub x: i32,
+    pub z: i32,
+    pub amount: i32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Entity {
     pub id: EntityId,
     pub owner: usize,
@@ -57,26 +408,46 @@ pub struct Entity {
     pub z: i32,
     pub hp: i32,
     pub spec: UnitSpec,
+    pub catalog_id: Option<String>,
+    pub construction: Option<Construction>,
+    pub production: Vec<ProductionItem>,
+    pub path: Vec<(i32, i32)>,
+    pub path_index: usize,
+    pub path_target: Option<(i32, i32)>,
+    pub path_retry: u16,
+    pub cargo: i32,
+    pub cargo_capacity: i32,
     pub order: Order,
     pub cooldown: u32,
+    pub emp_ticks: u32,
+    pub burn_ticks: u32,
+    pub burn_damage: i32,
+    /// Numerator carried between ticks when converting milli-units/second to
+    /// integer milli-units/tick. Always in `0..TICKS_PER_SECOND`.
+    pub movement_remainder: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PlayerConfig {
     pub faction: Faction,
     pub team: u8,
     pub starting_credits: i32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Player {
     pub faction: Faction,
     pub team: u8,
     pub credits: i32,
     pub defeated: bool,
+    pub power: i32,
+    pub power_use: i32,
+    pub low_power: bool,
+    pub power_cooldowns: BTreeMap<String, u64>,
+    pub researched_powers: BTreeMap<String, bool>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Config {
     pub seed: u32,
     pub players: Vec<PlayerConfig>,
@@ -84,28 +455,102 @@ pub struct Config {
     pub half_extent_milli: i32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Command {
-    Move { ids: Vec<EntityId>, x: i32, z: i32 },
-    Attack { ids: Vec<EntityId>, target: EntityId },
-    AttackMove { ids: Vec<EntityId>, x: i32, z: i32 },
-    Stop { ids: Vec<EntityId> },
-    Guard { ids: Vec<EntityId>, x: i32, z: i32, radius: i32 },
-    Spawn { x: i32, z: i32, spec: UnitSpec },
+    Move {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+    },
+    Attack {
+        ids: Vec<EntityId>,
+        target: EntityId,
+    },
+    AttackMove {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+    },
+    Stop {
+        ids: Vec<EntityId>,
+    },
+    Guard {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+        radius: i32,
+    },
+    Capture {
+        ids: Vec<EntityId>,
+        objective: u32,
+    },
+    Haul {
+        ids: Vec<EntityId>,
+        pile: Option<u32>,
+    },
+    ActivatePower {
+        power_id: String,
+        x: i32,
+        z: i32,
+    },
+    Construct {
+        builders: Vec<EntityId>,
+        building_id: String,
+        x: i32,
+        z: i32,
+    },
+    Work {
+        builders: Vec<EntityId>,
+        building: EntityId,
+    },
+    Train {
+        building: EntityId,
+        unit_id: String,
+    },
+    CancelProduction {
+        building: EntityId,
+        index: usize,
+    },
+    SpawnCatalogUnit {
+        unit_id: String,
+        x: i32,
+        z: i32,
+    },
+    Spawn {
+        x: i32,
+        z: i32,
+        spec: UnitSpec,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GameError {
-    InvalidPlayer, InvalidConfig, InvalidCommand, Unauthorized,
-    InsufficientCredits, EntityNotFound, IdExhausted,
+    InvalidPlayer,
+    InvalidConfig,
+    InvalidCommand,
+    Unauthorized,
+    InsufficientCredits,
+    EntityNotFound,
+    IdExhausted,
+    UnknownMap,
+    TooManyPlayersForMap,
+    InvalidObjective,
+    InvalidBuilding,
+    InvalidUnit,
+    InvalidMapTerrain,
+    PowerUnavailable,
 }
 
 /// Mulberry32, with exactly specified wrapping semantics.
 /// The original JavaScript implementation is in src/util.js.
-#[derive(Clone, Debug)]
-pub struct Rng { state: u32 }
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Rng {
+    state: u32,
+}
 impl Rng {
-    pub fn new(seed: u32) -> Self { Self { state: seed } }
+    pub fn new(seed: u32) -> Self {
+        Self { state: seed }
+    }
     pub fn next_u32(&mut self) -> u32 {
         self.state = self.state.wrapping_add(0x6D2B79F5);
         let mut t = self.state;
@@ -113,93 +558,594 @@ impl Rng {
         t = (t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t))) ^ t;
         t ^ (t >> 14)
     }
+
+    pub fn state(&self) -> u32 {
+        self.state
+    }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Game {
     pub tick: u64,
     pub players: Vec<Player>,
     pub entities: BTreeMap<EntityId, Entity>,
     pub half_extent_milli: i32,
     pub rng: Rng,
+    pub map: Option<crate::data::MapLayout>,
+    pub terrain: Option<crate::terrain::TerrainMap>,
+    pub objectives: Vec<Objective>,
+    pub piles: Vec<ResourcePile>,
+    pub events: Vec<GameEvent>,
     next_id: EntityId,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum GameEvent {
+    EntityDestroyed {
+        id: EntityId,
+        owner: usize,
+        building: bool,
+    },
+    ObjectiveCaptured {
+        id: u32,
+        owner: usize,
+    },
+    PowerActivated {
+        owner: usize,
+        id: String,
+        x: i32,
+        z: i32,
+    },
+    LowPower {
+        owner: usize,
+        active: bool,
+    },
+    UnitProduced {
+        owner: usize,
+        building: EntityId,
+        unit_id: String,
+    },
 }
 
 impl Game {
     pub fn new(cfg: Config) -> Result<Self, GameError> {
-        if cfg.players.is_empty() || cfg.players.len() > 8
-            || cfg.half_extent_milli <= 0 || cfg.half_extent_milli > 1_000_000
+        if cfg.players.is_empty()
+            || cfg.players.len() > 16
+            || cfg.half_extent_milli <= 0
+            || cfg.half_extent_milli > 1_000_000
             || cfg.players.iter().any(|p| p.starting_credits < 0)
-        { return Err(GameError::InvalidConfig); }
+        {
+            return Err(GameError::InvalidConfig);
+        }
         Ok(Self {
             tick: 0,
-            players: cfg.players.into_iter().map(|p| Player {
-                faction: p.faction, team: p.team,
-                credits: p.starting_credits, defeated: false,
-            }).collect(),
+            players: cfg
+                .players
+                .into_iter()
+                .map(|p| Player {
+                    faction: p.faction,
+                    team: p.team,
+                    credits: p.starting_credits,
+                    defeated: false,
+                    power: 0,
+                    power_use: 0,
+                    low_power: false,
+                    power_cooldowns: BTreeMap::new(),
+                    researched_powers: BTreeMap::new(),
+                })
+                .collect(),
             entities: BTreeMap::new(),
             half_extent_milli: cfg.half_extent_milli,
             rng: Rng::new(cfg.seed.wrapping_mul(977).wrapping_add(5)),
+            map: None,
+            terrain: None,
+            objectives: Vec::new(),
+            piles: Vec::new(),
+            events: Vec::new(),
             next_id: 1,
         })
     }
 
+    /// Deterministic baseline opponent policy. Call once per simulation tick
+    /// for computer controlled seats; difficulty modifies production cadence.
+    pub fn ai_step(&mut self, owner: usize, difficulty: u8) -> Result<(), GameError> {
+        if owner >= self.players.len() {
+            return Err(GameError::InvalidPlayer);
+        }
+        let team = self.players[owner].team;
+        let enemies: Vec<_> = self
+            .players
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.team != team && !p.defeated)
+            .map(|(i, _)| i)
+            .collect();
+        if enemies.is_empty() {
+            return Ok(());
+        }
+        let catalog = crate::data::GameCatalog::embedded();
+        let owned: Vec<_> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner)
+            .cloned()
+            .collect();
+        let builders: Vec<_> = owned
+            .iter()
+            .filter(|e| {
+                e.catalog_id
+                    .as_deref()
+                    .and_then(|id| catalog.unit(id))
+                    .and_then(|d| d["role"].as_str())
+                    == Some("builder")
+            })
+            .collect();
+        for builder in builders
+            .iter()
+            .filter(|e| matches!(e.order, Order::Idle | Order::Move { .. }))
+        {
+            let pending: Vec<_> = owned.iter().filter(|e| e.construction.is_some()).collect();
+            if !pending.is_empty() {
+                let _ = self.command(
+                    owner,
+                    Command::Work {
+                        builders: vec![builder.id],
+                        building: pending[0].id,
+                    },
+                );
+                continue;
+            }
+            let roles: Vec<_> = owned
+                .iter()
+                .filter(|e| e.kind == EntityKind::Building)
+                .filter_map(|e| {
+                    e.catalog_id
+                        .as_deref()
+                        .and_then(|id| catalog.building(id))
+                        .and_then(|d| d["role"].as_str())
+                })
+                .collect();
+            let role =
+                if !roles.contains(&"power") && self.players[owner].faction != Faction::Ashfall {
+                    Some("power")
+                } else if !roles.contains(&"barracks") {
+                    Some("barracks")
+                } else if !roles.contains(&"factory") {
+                    Some("factory")
+                } else {
+                    None
+                };
+            if let Some(role) = role {
+                let faction = self.players[owner].faction.key();
+                let id = format!("{faction}_{role}");
+                let base = owned.iter().find(|e| {
+                    e.catalog_id
+                        .as_deref()
+                        .is_some_and(|id| id.ends_with("_hq"))
+                });
+                if let Some(base) = base {
+                    let x = (base.x + 12_000).min(self.half_extent_milli - 8_000);
+                    let z = (base.z + 8_000).min(self.half_extent_milli - 8_000);
+                    let _ = self.command(
+                        owner,
+                        Command::Construct {
+                            builders: vec![builder.id],
+                            building_id: id,
+                            x,
+                            z,
+                        },
+                    );
+                }
+            }
+        }
+        for hauler in owned
+            .iter()
+            .filter(|e| e.cargo_capacity > 0 && matches!(e.order, Order::Idle))
+        {
+            if let Some(pile) = self
+                .piles
+                .iter()
+                .filter(|p| p.amount > 0)
+                .min_by_key(|p| distance_sq(hauler.x, hauler.z, p.x, p.z))
+            {
+                let _ = self.command(
+                    owner,
+                    Command::Haul {
+                        ids: vec![hauler.id],
+                        pile: Some(pile.id),
+                    },
+                );
+            }
+        }
+        let threshold = 60_u64.saturating_sub(u64::from(difficulty.min(3)) * 12);
+        if self.tick % threshold.max(1) == 0 {
+            let current = owned
+                .iter()
+                .filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0)
+                .count();
+            for building in owned.iter().filter(|e| {
+                e.kind == EntityKind::Building
+                    && e.construction.is_none()
+                    && e.production.is_empty()
+            }) {
+                let Some(def) = building
+                    .catalog_id
+                    .as_deref()
+                    .and_then(|id| catalog.building(id))
+                else {
+                    continue;
+                };
+                let Some(role) = def["role"].as_str() else {
+                    continue;
+                };
+                let faction = catalog
+                    .faction(self.players[owner].faction.key())
+                    .expect("known faction");
+                let Some(list) = faction["trains"]
+                    .get(role)
+                    .and_then(serde_json::Value::as_array)
+                else {
+                    continue;
+                };
+                let chosen = list
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .find(|id| {
+                        catalog.unit(id).is_some_and(|u| {
+                            u["role"] != "builder"
+                                && u["role"] != "hauler"
+                                && u["w"].is_object()
+                                && self.requirements_met(owner, u.get("req"))
+                        })
+                    });
+                if current < 10 {
+                    if let Some(unit_id) = chosen {
+                        let _ = self.command(
+                            owner,
+                            Command::Train {
+                                building: building.id,
+                                unit_id: unit_id.to_owned(),
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        let enemy_targets: Vec<_> = self
+            .entities
+            .values()
+            .filter(|e| enemies.contains(&e.owner) && e.kind == EntityKind::Building)
+            .map(|e| (e.id, e.x, e.z))
+            .collect();
+        for unit in owned.iter().filter(|e| {
+            e.kind == EntityKind::Unit && e.spec.damage > 0 && matches!(e.order, Order::Idle)
+        }) {
+            if let Some(&(target, _, _)) = enemy_targets
+                .iter()
+                .min_by_key(|(_, x, z)| distance_sq(unit.x, unit.z, *x, *z))
+            {
+                let _ = self.command(
+                    owner,
+                    Command::Attack {
+                        ids: vec![unit.id],
+                        target,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Create a game using an authored map layout. `half_extent_milli` is
+    /// derived from the map's grid dimensions, and player start/objective
+    /// coordinates are expanded from its symmetry definition.
+    pub fn new_on_map(mut cfg: Config, map_id: &str) -> Result<Self, GameError> {
+        let map = crate::data::GameCatalog::embedded()
+            .map_layout(map_id)
+            .ok_or(GameError::UnknownMap)?;
+        let terrain = crate::terrain::TerrainMap::embedded(map_id)
+            .map_err(|_| GameError::InvalidMapTerrain)?;
+        if cfg.players.len() > 16 {
+            return Err(GameError::TooManyPlayersForMap);
+        }
+        let starts = expanded_starts(&map.starts, cfg.players.len(), &terrain)?;
+        cfg.half_extent_milli = terrain.half_extent_milli;
+        let mut game = Self::new(cfg)?;
+        for (kind, points) in [
+            (ObjectiveKind::Derrick, map.derricks.iter()),
+            (ObjectiveKind::Refinery, map.refineries.iter()),
+        ] {
+            for point in points {
+                let refinery = kind == ObjectiveKind::Refinery;
+                let id = game.objectives.len() as u32;
+                game.objectives.push(Objective {
+                    id,
+                    kind,
+                    x: (point.x * 1000.0).round() as i32,
+                    z: (point.z * 1000.0).round() as i32,
+                    radius: if refinery { 6600 } else { 2200 },
+                    capture_ticks: 0,
+                    capture_ticks_required: TICKS_PER_SECOND * if refinery { 10 } else { 5 },
+                    income: if refinery { 90 } else { 25 },
+                    income_ticks: 0,
+                    owner: None,
+                });
+            }
+        }
+        for point in &map.supply_piles {
+            let id = game.piles.len() as u32;
+            game.piles.push(ResourcePile {
+                id,
+                x: (point.x * 1000.0).round() as i32,
+                z: (point.z * 1000.0).round() as i32,
+                amount: 16_000,
+            });
+        }
+        game.map = Some(map);
+        game.terrain = Some(terrain.clone());
+        for (player, start) in starts.iter().take(game.players.len()).enumerate() {
+            let faction = game.players[player].faction.key();
+            let hq_id = format!("{faction}_hq");
+            let hq_spec =
+                UnitSpec::from_building_catalog(&hq_id).ok_or(GameError::InvalidBuilding)?;
+            let hx = snap_map_coord((start.x * 1000.0).round() as i32);
+            let hz = snap_map_coord((start.z * 1000.0).round() as i32);
+            let hq_def = crate::data::GameCatalog::embedded()
+                .building(&hq_id)
+                .ok_or(GameError::InvalidBuilding)?;
+            if !game.can_place_building(&hq_def, hx, hz) {
+                return Err(GameError::InvalidMapTerrain);
+            }
+            game.insert_entity(
+                player,
+                EntityKind::Building,
+                hx,
+                hz,
+                hq_spec,
+                Some(hq_id),
+                None,
+            )?;
+
+            let faction_def = crate::data::GameCatalog::embedded()
+                .faction(faction)
+                .ok_or(GameError::InvalidConfig)?;
+            let builder_id = faction_def["builder"]
+                .as_str()
+                .ok_or(GameError::InvalidConfig)?
+                .to_owned();
+            let builder_spec = UnitSpec::from_catalog(&builder_id).ok_or(GameError::InvalidUnit)?;
+            let length = (start.x * start.x + start.z * start.z).sqrt().max(1.0);
+            let bx0 = snap_map_coord(((start.x - start.x / length * 13.0) * 1000.0).round() as i32);
+            let bz0 = snap_map_coord(((start.z - start.z / length * 13.0) * 1000.0).round() as i32);
+            let (bcx, bcz) = terrain.world_cell(bx0, bz0);
+            let (bcx, bcz) = terrain
+                .nearest_walkable(bcx, bcz, true, 8)
+                .ok_or(GameError::InvalidMapTerrain)?;
+            let (bx, bz) = terrain.cell_center(bcx, bcz);
+            let hq_size = (hq_def["size"].as_f64().unwrap_or(2.0) * 1000.0).round() as i64;
+            let min_builder_gap = hq_size + 1500;
+            if (i64::from(bx) - i64::from(hx)).abs() < min_builder_gap
+                && (i64::from(bz) - i64::from(hz)).abs() < min_builder_gap
+            {
+                return Err(GameError::InvalidMapTerrain);
+            }
+            game.insert_entity(
+                player,
+                EntityKind::Unit,
+                bx,
+                bz,
+                builder_spec,
+                Some(builder_id),
+                None,
+            )?;
+        }
+        Ok(game)
+    }
+
+    fn insert_entity(
+        &mut self,
+        owner: usize,
+        kind: EntityKind,
+        x: i32,
+        z: i32,
+        spec: UnitSpec,
+        catalog_id: Option<String>,
+        construction: Option<Construction>,
+    ) -> Result<EntityId, GameError> {
+        if !self.in_bounds(x, z) {
+            return Err(GameError::InvalidCommand);
+        }
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).ok_or(GameError::IdExhausted)?;
+        let hp = if construction.is_some() {
+            (spec.hp / 10).max(1)
+        } else {
+            spec.hp
+        };
+        let cargo_capacity = catalog_unit_capacity(catalog_id.as_deref());
+        self.entities.insert(
+            id,
+            Entity {
+                id,
+                owner,
+                kind,
+                x,
+                z,
+                hp,
+                spec,
+                catalog_id,
+                construction,
+                production: Vec::new(),
+                path: Vec::new(),
+                path_index: 0,
+                path_target: None,
+                path_retry: 0,
+                cargo: 0,
+                cargo_capacity,
+                order: Order::Idle,
+                cooldown: 0,
+                emp_ticks: 0,
+                burn_ticks: 0,
+                burn_damage: 0,
+                movement_remainder: 0,
+            },
+        );
+        Ok(id)
+    }
+
     fn in_bounds(&self, x: i32, z: i32) -> bool {
-        i64::from(x).abs() <= i64::from(self.half_extent_milli)\n            && i64::from(z).abs() <= i64::from(self.half_extent_milli)
+        i64::from(x).abs() <= i64::from(self.half_extent_milli)
+            && i64::from(z).abs() <= i64::from(self.half_extent_milli)
+    }
+
+    pub fn terrain_height_at(&self, x: i32, z: i32) -> Option<f64> {
+        self.terrain.as_ref().map(|terrain| terrain.height_at(x, z))
     }
 
     pub fn command(&mut self, owner: usize, cmd: Command) -> Result<(), GameError> {
-        if owner >= self.players.len() { return Err(GameError::InvalidPlayer); }
+        if owner >= self.players.len() {
+            return Err(GameError::InvalidPlayer);
+        }
         match cmd {
             Command::Spawn { x, z, spec } => {
-                if !self.in_bounds(x,z) || !spec.valid() { return Err(GameError::InvalidCommand); }
-                if self.players[owner].credits < spec.cost { return Err(GameError::InsufficientCredits); }
-                let id = self.next_id;
-                self.next_id = id.checked_add(1).ok_or(GameError::IdExhausted)?;
+                if !self.in_bounds(x, z) || !spec.valid() {
+                    return Err(GameError::InvalidCommand);
+                }
+                if self.players[owner].credits < spec.cost {
+                    return Err(GameError::InsufficientCredits);
+                }
                 self.players[owner].credits -= spec.cost;
-                self.entities.insert(id, Entity {
-                    id, owner, kind: EntityKind::Unit, x, z, hp: spec.hp,
-                    spec, order: Order::Idle, cooldown: 0,
-                });
+                let kind = if spec.class == UnitClass::Building {
+                    EntityKind::Building
+                } else {
+                    EntityKind::Unit
+                };
+                self.insert_entity(owner, kind, x, z, spec, None, None)?;
                 Ok(())
+            }
+            Command::SpawnCatalogUnit { unit_id, x, z } => {
+                self.spawn_catalog_unit(owner, &unit_id, x, z)
+            }
+            Command::Construct {
+                builders,
+                building_id,
+                x,
+                z,
+            } => self.construct(owner, &builders, &building_id, x, z),
+            Command::Work { builders, building } => self.assign_work(owner, &builders, building),
+            Command::Train { building, unit_id } => self.train(owner, building, &unit_id),
+            Command::CancelProduction { building, index } => {
+                self.cancel_production(owner, building, index)
+            }
+            Command::Haul { ids, pile } => {
+                if pile.is_some_and(|id| !self.piles.iter().any(|p| p.id == id && p.amount > 0)) {
+                    return Err(GameError::InvalidCommand);
+                }
+                if ids.is_empty() || ids.len() > 80 {
+                    return Err(GameError::InvalidCommand);
+                }
+                for id in &ids {
+                    let e = self.entities.get(id).ok_or(GameError::EntityNotFound)?;
+                    if e.owner != owner {
+                        return Err(GameError::Unauthorized);
+                    }
+                    if e.cargo_capacity <= 0 {
+                        return Err(GameError::InvalidCommand);
+                    }
+                }
+                for id in ids {
+                    let e = self.entities.get_mut(&id).expect("validated hauler");
+                    e.order = Order::Haul {
+                        pile,
+                        phase: if e.cargo > 0 {
+                            HaulPhase::ToDropoff
+                        } else {
+                            HaulPhase::ToPile
+                        },
+                        ticks_left: 0,
+                    };
+                    e.path.clear();
+                    e.path_target = None;
+                    e.path_index = 0;
+                    e.path_retry = 0;
+                }
+                Ok(())
+            }
+            Command::ActivatePower { power_id, x, z } => {
+                self.activate_power(owner, &power_id, x, z)
             }
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
-                        if !self.in_bounds(x,z) { return Err(GameError::InvalidCommand); }
+                        if !self.in_bounds(x, z) {
+                            return Err(GameError::InvalidCommand);
+                        }
                         (ids, Order::Move { x, z })
                     }
                     Command::AttackMove { ids, x, z } => {
-                        if !self.in_bounds(x,z) { return Err(GameError::InvalidCommand); }
+                        if !self.in_bounds(x, z) {
+                            return Err(GameError::InvalidCommand);
+                        }
                         (ids, Order::AttackMove { x, z })
                     }
                     Command::Guard { ids, x, z, radius } => {
-                        if !self.in_bounds(x,z) || radius < 0 || radius > self.half_extent_milli
-                        { return Err(GameError::InvalidCommand); }
+                        if !self.in_bounds(x, z) || radius < 0 || radius > self.half_extent_milli {
+                            return Err(GameError::InvalidCommand);
+                        }
                         (ids, Order::Guard { x, z, radius })
                     }
+                    Command::Capture { ids, objective } => {
+                        if self.objectives.get(objective as usize).is_none() {
+                            return Err(GameError::InvalidObjective);
+                        }
+                        (ids, Order::Capture { objective })
+                    }
+                    Command::Construct { .. }
+                    | Command::Work { .. }
+                    | Command::Train { .. }
+                    | Command::CancelProduction { .. }
+                    | Command::SpawnCatalogUnit { .. } => unreachable!(),
+                    Command::Haul { .. } => unreachable!(),
+                    Command::ActivatePower { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
-                        if !self.entities.contains_key(&target) { return Err(GameError::EntityNotFound); }
+                        if !self.entities.contains_key(&target) {
+                            return Err(GameError::EntityNotFound);
+                        }
                         if self.entities[&target].owner == owner
-                            || self.players[self.entities[&target].owner].team == self.players[owner].team
-                        { return Err(GameError::InvalidCommand); }
+                            || self.players[self.entities[&target].owner].team
+                                == self.players[owner].team
+                        {
+                            return Err(GameError::InvalidCommand);
+                        }
                         (ids, Order::Attack { target })
                     }
                     Command::Stop { ids } => (ids, Order::Idle),
                     Command::Spawn { .. } => unreachable!(),
                 };
-                if ids.is_empty() || ids.len() > 80 { return Err(GameError::InvalidCommand); }
+                if ids.is_empty() || ids.len() > 80 {
+                    return Err(GameError::InvalidCommand);
+                }
                 // Validate the entire batch before mutating any entity.
                 for id in &ids {
                     match self.entities.get(id) {
                         None => return Err(GameError::EntityNotFound),
                         Some(e) if e.owner != owner => return Err(GameError::Unauthorized),
+                        Some(entity)
+                            if matches!(&order, Order::Capture { .. })
+                                && entity.spec.class != UnitClass::Infantry =>
+                        {
+                            return Err(GameError::InvalidCommand)
+                        }
                         Some(_) => {}
                     }
                 }
                 for id in ids {
                     if let Some(entity) = self.entities.get_mut(&id) {
                         entity.order = order.clone();
+                        entity.path.clear();
+                        entity.path_index = 0;
+                        entity.path_target = None;
+                        entity.path_retry = 0;
                     }
                 }
                 Ok(())
@@ -207,85 +1153,1638 @@ impl Game {
         }
     }
 
+    fn spawn_catalog_unit(
+        &mut self,
+        owner: usize,
+        unit_id: &str,
+        x: i32,
+        z: i32,
+    ) -> Result<(), GameError> {
+        let spec = UnitSpec::from_catalog(unit_id).ok_or(GameError::InvalidUnit)?;
+        if !self.in_bounds(x, z) {
+            return Err(GameError::InvalidCommand);
+        }
+        self.next_id.checked_add(1).ok_or(GameError::IdExhausted)?;
+        if self.players[owner].credits < spec.cost {
+            return Err(GameError::InsufficientCredits);
+        }
+        self.players[owner].credits -= spec.cost;
+        self.insert_entity(
+            owner,
+            EntityKind::Unit,
+            x,
+            z,
+            spec,
+            Some(unit_id.to_owned()),
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn construct(
+        &mut self,
+        owner: usize,
+        builders: &[EntityId],
+        building_id: &str,
+        x: i32,
+        z: i32,
+    ) -> Result<(), GameError> {
+        let catalog = crate::data::GameCatalog::embedded();
+        let def = catalog
+            .building(building_id)
+            .ok_or(GameError::InvalidBuilding)?;
+        let faction = self.players[owner].faction.key();
+        if def["f"].as_str() != Some(faction) {
+            return Err(GameError::InvalidBuilding);
+        }
+        let role = def["role"].as_str().ok_or(GameError::InvalidBuilding)?;
+        let faction_def = catalog.faction(faction).ok_or(GameError::InvalidBuilding)?;
+        let buildable = faction_def["builds"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+        let has_hq = self.entities.values().any(|e| {
+            e.owner == owner
+                && e.kind == EntityKind::Building
+                && e.catalog_id.as_deref() == Some(building_id)
+        });
+        if !(buildable || (role == "hq" && !has_hq)) {
+            return Err(GameError::InvalidBuilding);
+        }
+        if def.get("needUp").is_some() {
+            return Err(GameError::InvalidBuilding);
+        }
+        if json_truthy(&def["uniq"])
+            && self.entities.values().any(|e| {
+                e.owner == owner
+                    && e.catalog_id
+                        .as_deref()
+                        .and_then(|id| catalog.building(id))
+                        .and_then(|b| b["role"].as_str())
+                        == Some(role)
+            })
+        {
+            return Err(GameError::InvalidBuilding);
+        }
+        if !self.requirements_met(owner, def.get("req")) {
+            return Err(GameError::InvalidBuilding);
+        }
+        if let Some(excluded) = def["excl"].as_str() {
+            if self.has_completed_role(owner, excluded) {
+                return Err(GameError::InvalidBuilding);
+            }
+        }
+        let eligible: Vec<EntityId> = builders
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.entities.get(id).is_some_and(|e| {
+                    e.owner == owner
+                        && e.kind == EntityKind::Unit
+                        && e.catalog_id
+                            .as_deref()
+                            .and_then(|unit| catalog.unit(unit))
+                            .and_then(|u| u["role"].as_str())
+                            == Some("builder")
+                })
+            })
+            .collect();
+        if eligible.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        let x = snap_map_coord(x);
+        let z = snap_map_coord(z);
+        if !self.can_place_building(def, x, z) {
+            return Err(GameError::InvalidCommand);
+        }
+        let cost = def["cost"]
+            .as_f64()
+            .ok_or(GameError::InvalidBuilding)?
+            .round() as i32;
+        let ticks_required = (def["time"].as_f64().ok_or(GameError::InvalidBuilding)?
+            * f64::from(TICKS_PER_SECOND))
+        .round()
+        .max(1.0) as u32;
+        if self.players[owner].credits < cost {
+            return Err(GameError::InsufficientCredits);
+        }
+        let spec =
+            UnitSpec::from_building_catalog(building_id).ok_or(GameError::InvalidBuilding)?;
+        let target = self.next_id;
+        let next = target.checked_add(1).ok_or(GameError::IdExhausted)?;
+        self.players[owner].credits -= cost;
+        self.next_id = next;
+        self.entities.insert(
+            target,
+            Entity {
+                id: target,
+                owner,
+                kind: EntityKind::Building,
+                x,
+                z,
+                hp: (spec.hp / 10).max(1),
+                spec,
+                catalog_id: Some(building_id.to_owned()),
+                construction: Some(Construction {
+                    ticks_done: 0,
+                    ticks_required,
+                    cost_paid: cost,
+                }),
+                production: Vec::new(),
+                path: Vec::new(),
+                path_index: 0,
+                path_target: None,
+                path_retry: 0,
+                cargo: 0,
+                cargo_capacity: 0,
+                order: Order::Idle,
+                cooldown: 0,
+                emp_ticks: 0,
+                burn_ticks: 0,
+                burn_damage: 0,
+                movement_remainder: 0,
+            },
+        );
+        let builder = eligible
+            .into_iter()
+            .min_by_key(|id| {
+                let e = &self.entities[id];
+                let dx = i64::from(e.x) - i64::from(x);
+                let dz = i64::from(e.z) - i64::from(z);
+                dx * dx + dz * dz
+            })
+            .expect("eligible builder checked above");
+        let builder = self
+            .entities
+            .get_mut(&builder)
+            .expect("builder still exists");
+        builder.order = Order::Build { target };
+        builder.path.clear();
+        builder.path_index = 0;
+        builder.path_target = None;
+        builder.path_retry = 0;
+        Ok(())
+    }
+
+    fn assign_work(
+        &mut self,
+        owner: usize,
+        builders: &[EntityId],
+        building: EntityId,
+    ) -> Result<(), GameError> {
+        let target = self
+            .entities
+            .get(&building)
+            .ok_or(GameError::EntityNotFound)?;
+        if target.owner != owner
+            || target.kind != EntityKind::Building
+            || target.construction.is_none()
+        {
+            return Err(GameError::InvalidCommand);
+        }
+        let catalog = crate::data::GameCatalog::embedded();
+        let eligible: Vec<EntityId> = builders
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.entities.get(id).is_some_and(|e| {
+                    e.owner == owner
+                        && e.catalog_id
+                            .as_deref()
+                            .and_then(|unit| catalog.unit(unit))
+                            .and_then(|u| u["role"].as_str())
+                            == Some("builder")
+                })
+            })
+            .collect();
+        if eligible.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        for id in eligible {
+            let builder = self.entities.get_mut(&id).expect("builder validated");
+            builder.order = Order::Build { target: building };
+            builder.path.clear();
+            builder.path_index = 0;
+            builder.path_target = None;
+            builder.path_retry = 0;
+        }
+        Ok(())
+    }
+
+    fn train(&mut self, owner: usize, building: EntityId, unit_id: &str) -> Result<(), GameError> {
+        let catalog = crate::data::GameCatalog::embedded();
+        let producer = self
+            .entities
+            .get(&building)
+            .ok_or(GameError::EntityNotFound)?;
+        if producer.owner != owner
+            || producer.kind != EntityKind::Building
+            || producer.construction.is_some()
+        {
+            return Err(GameError::InvalidCommand);
+        }
+        let building_def = catalog
+            .building(
+                producer
+                    .catalog_id
+                    .as_deref()
+                    .ok_or(GameError::InvalidBuilding)?,
+            )
+            .ok_or(GameError::InvalidBuilding)?;
+        let role = building_def["role"]
+            .as_str()
+            .ok_or(GameError::InvalidBuilding)?;
+        let faction = catalog
+            .faction(self.players[owner].faction.key())
+            .ok_or(GameError::InvalidConfig)?;
+        let trainable = faction["trains"]
+            .get(role)
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(unit_id)));
+        let unit_def = catalog.unit(unit_id).ok_or(GameError::InvalidUnit)?;
+        if !trainable || !self.requirements_met(owner, unit_def.get("req")) {
+            return Err(GameError::InvalidUnit);
+        }
+        if producer.production.len() >= 9 {
+            return Err(GameError::InvalidCommand);
+        }
+        let cost = unit_def["cost"]
+            .as_f64()
+            .ok_or(GameError::InvalidUnit)?
+            .round() as i32;
+        let time = unit_def["time"].as_f64().ok_or(GameError::InvalidUnit)?;
+        let spec = UnitSpec::from_catalog(unit_id).ok_or(GameError::InvalidUnit)?;
+        if self.players[owner].credits < cost {
+            return Err(GameError::InsufficientCredits);
+        }
+        self.players[owner].credits -= cost;
+        self.entities
+            .get_mut(&building)
+            .expect("producer validated")
+            .production
+            .push(ProductionItem {
+                unit_id: unit_id.to_owned(),
+                spec,
+                ticks_remaining: (time * f64::from(TICKS_PER_SECOND)).round().max(1.0) as u32,
+                ticks_total: (time * f64::from(TICKS_PER_SECOND)).round().max(1.0) as u32,
+                cost_paid: cost,
+            });
+        Ok(())
+    }
+
+    fn cancel_production(
+        &mut self,
+        owner: usize,
+        building: EntityId,
+        index: usize,
+    ) -> Result<(), GameError> {
+        let producer = self
+            .entities
+            .get_mut(&building)
+            .ok_or(GameError::EntityNotFound)?;
+        if producer.owner != owner || producer.kind != EntityKind::Building {
+            return Err(GameError::Unauthorized);
+        }
+        if index >= producer.production.len() {
+            return Err(GameError::InvalidCommand);
+        }
+        let item = producer.production.remove(index);
+        self.players[owner].credits = self.players[owner].credits.saturating_add(item.cost_paid);
+        Ok(())
+    }
+
+    fn has_completed_role(&self, owner: usize, role: &str) -> bool {
+        let catalog = crate::data::GameCatalog::embedded();
+        self.entities.values().any(|e| {
+            e.owner == owner
+                && e.kind == EntityKind::Building
+                && e.construction.is_none()
+                && e.catalog_id
+                    .as_deref()
+                    .and_then(|id| catalog.building(id))
+                    .and_then(|b| b["role"].as_str())
+                    == Some(role)
+        })
+    }
+
+    fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
+        let Some(requirement) = requirement else {
+            return true;
+        };
+        if let Some(role) = requirement.as_str() {
+            return self.has_completed_role(owner, role);
+        }
+        requirement.as_array().is_some_and(|roles| {
+            roles
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .any(|role| self.has_completed_role(owner, role))
+        })
+    }
+
+    fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
+        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
+        if x.abs().saturating_add(half) > self.half_extent_milli
+            || z.abs().saturating_add(half) > self.half_extent_milli
+        {
+            return false;
+        }
+        if let Some(terrain) = &self.terrain {
+            let (cx, cz) = terrain.world_cell(x, z);
+            let radius = ((half + 1999) / 2000).max(1);
+            for dz in -radius..=radius {
+                for dx in -radius..=radius {
+                    if !terrain.walkable_cell(cx + dx, cz + dz, false) {
+                        return false;
+                    }
+                }
+            }
+        }
+        let catalog = crate::data::GameCatalog::embedded();
+        self.entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Building)
+            .all(|e| {
+                let other_half = e
+                    .catalog_id
+                    .as_deref()
+                    .and_then(|id| catalog.building(id))
+                    .and_then(|b| b["size"].as_f64())
+                    .map(|s| (s * 1000.0).round() as i32)
+                    .unwrap_or(0);
+                (i64::from(x) - i64::from(e.x)).abs() >= i64::from(half + other_half)
+                    || (i64::from(z) - i64::from(e.z)).abs() >= i64::from(half + other_half)
+            })
+    }
+
     /// Integer-only integration prevents platform-specific floating point drift.
     /// Coordinates and speed are in thousandths of a map unit.
     pub fn step(&mut self) {
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
+        let mut captures = Vec::new();
+        let mut builders_working = Vec::new();
+        let mut produced = Vec::new();
+        let mut haul_events = Vec::new();
         let snapshot = self.entities.clone();
+        self.refresh_power();
+        let terrain = self.terrain.as_ref();
+        let power_snapshot: Vec<_> = self
+            .players
+            .iter()
+            .map(|p| (p.low_power, p.faction))
+            .collect();
+        let mut emp_events = Vec::new();
+        let mut burn_events = Vec::new();
         for entity in self.entities.values_mut() {
-            if entity.cooldown > 0 { entity.cooldown -= 1; }
+            entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
+            if entity.burn_ticks > 0 {
+                entity.burn_ticks -= 1;
+                if entity.burn_ticks % TICKS_PER_SECOND == 0 {
+                    entity.hp = entity.hp.saturating_sub(entity.burn_damage);
+                }
+            }
+            if entity.cooldown > 0 {
+                entity.cooldown -= 1;
+            }
             match entity.order.clone() {
                 Order::Move { x, z } | Order::AttackMove { x, z } => {
-                    move_toward(entity, x, z);
+                    move_unit(entity, x, z, terrain, &snapshot);
                 }
                 Order::Guard { x, z, radius } => {
                     let dx = i64::from(x) - i64::from(entity.x);
                     let dz = i64::from(z) - i64::from(entity.z);
-                    if dx*dx + dz*dz > i64::from(radius)*i64::from(radius) {
-                        move_toward(entity, x, z);
+                    if dx * dx + dz * dz > i64::from(radius) * i64::from(radius) {
+                        move_unit(entity, x, z, terrain, &snapshot);
                     }
+                }
+                Order::Capture { objective } => {
+                    if let Some(site) = self.objectives.get(objective as usize) {
+                        if site.owner == Some(entity.owner) {
+                            entity.order = Order::Idle;
+                            continue;
+                        }
+                        let dx = i64::from(site.x) - i64::from(entity.x);
+                        let dz = i64::from(site.z) - i64::from(entity.z);
+                        let reach = i64::from(site.radius + 4500);
+                        if dx * dx + dz * dz <= reach * reach {
+                            captures.push((objective, entity.owner));
+                        } else {
+                            move_unit(entity, site.x, site.z, terrain, &snapshot);
+                        }
+                    } else {
+                        entity.order = Order::Idle;
+                    }
+                }
+                Order::Build { target } => {
+                    if let Some(site) = snapshot.get(&target) {
+                        if site.owner != entity.owner || site.construction.is_none() {
+                            entity.order = Order::Idle;
+                        } else {
+                            let dx = i64::from(site.x) - i64::from(entity.x);
+                            let dz = i64::from(site.z) - i64::from(entity.z);
+                            let catalog = crate::data::GameCatalog::embedded();
+                            let radius = site
+                                .catalog_id
+                                .as_deref()
+                                .and_then(|id| catalog.building(id))
+                                .and_then(|def| def["r"].as_f64())
+                                .unwrap_or(3.0);
+                            if dx.abs().max(dz.abs()) <= (radius * 1000.0 + 4500.0) as i64 {
+                                builders_working.push((entity.id, target));
+                            } else {
+                                move_unit(entity, site.x, site.z, terrain, &snapshot);
+                            }
+                        }
+                    } else {
+                        entity.order = Order::Idle;
+                    }
+                }
+                Order::Haul {
+                    mut pile,
+                    mut phase,
+                    mut ticks_left,
+                } => {
+                    match phase {
+                        HaulPhase::ToPile => {
+                            let selected = pile
+                                .and_then(|id| {
+                                    self.piles.iter().find(|p| p.id == id && p.amount > 0)
+                                })
+                                .or_else(|| {
+                                    self.piles
+                                        .iter()
+                                        .filter(|p| p.amount > 0)
+                                        .min_by_key(|p| distance_sq(entity.x, entity.z, p.x, p.z))
+                                });
+                            if entity.cargo >= entity.cargo_capacity {
+                                phase = HaulPhase::ToDropoff;
+                            } else if let Some(site) = selected {
+                                pile = Some(site.id);
+                                if distance_sq(entity.x, entity.z, site.x, site.z)
+                                    <= 5_000_i64.pow(2)
+                                {
+                                    phase = HaulPhase::Loading;
+                                    ticks_left = TICKS_PER_SECOND * 4;
+                                } else {
+                                    move_unit(entity, site.x, site.z, terrain, &snapshot);
+                                }
+                            } else {
+                                entity.order = Order::Idle;
+                                continue;
+                            }
+                        }
+                        HaulPhase::Loading => {
+                            ticks_left = ticks_left.saturating_sub(1);
+                            if ticks_left == 0 {
+                                if let Some(site) =
+                                    pile.and_then(|id| self.piles.iter().find(|p| p.id == id))
+                                {
+                                    let amount = site
+                                        .amount
+                                        .min(entity.cargo_capacity - entity.cargo)
+                                        .max(0);
+                                    haul_events.push(HaulEvent::Load {
+                                        pile: site.id,
+                                        amount,
+                                    });
+                                    entity.cargo += amount;
+                                }
+                                phase = if entity.cargo > 0 {
+                                    HaulPhase::ToDropoff
+                                } else {
+                                    HaulPhase::ToPile
+                                };
+                                pile = None;
+                            }
+                        }
+                        HaulPhase::ToDropoff => {
+                            let catalog = crate::data::GameCatalog::embedded();
+                            let base = snapshot
+                                .values()
+                                .filter(|e| {
+                                    e.owner == entity.owner
+                                        && e.kind == EntityKind::Building
+                                        && e.construction.is_none()
+                                })
+                                .filter(|e| {
+                                    e.catalog_id
+                                        .as_deref()
+                                        .and_then(|id| catalog.building(id))
+                                        .and_then(|b| b["role"].as_str())
+                                        .is_some_and(|r| r == "hq" || r == "depot")
+                                })
+                                .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z));
+                            if let Some(base) = base {
+                                let radius = base
+                                    .catalog_id
+                                    .as_deref()
+                                    .and_then(|id| catalog.building(id))
+                                    .and_then(|b| b["r"].as_f64())
+                                    .unwrap_or(4.0);
+                                if distance_sq(entity.x, entity.z, base.x, base.z)
+                                    <= ((radius * 1000.0 + 4500.0) as i64).pow(2)
+                                {
+                                    phase = HaulPhase::Unloading;
+                                    ticks_left = TICKS_PER_SECOND * 5 / 2;
+                                } else {
+                                    move_unit(entity, base.x, base.z, terrain, &snapshot);
+                                }
+                            }
+                        }
+                        HaulPhase::Unloading => {
+                            ticks_left = ticks_left.saturating_sub(1);
+                            if ticks_left == 0 {
+                                if entity.cargo > 0 {
+                                    haul_events.push(HaulEvent::Pay {
+                                        owner: entity.owner,
+                                        amount: entity.cargo,
+                                    });
+                                    entity.cargo = 0;
+                                }
+                                phase = HaulPhase::ToPile;
+                                pile = None;
+                            }
+                        }
+                    }
+                    entity.order = Order::Haul {
+                        pile,
+                        phase,
+                        ticks_left,
+                    };
                 }
                 Order::Attack { target } => {
                     if let Some(other) = snapshot.get(&target) {
                         let dx = i64::from(entity.x) - i64::from(other.x);
                         let dz = i64::from(entity.z) - i64::from(other.z);
                         let range = i64::from(entity.spec.range_milli);
-                        if dx*dx + dz*dz <= range*range {
+                        let range = range.max(i64::from(entity.spec.min_range_milli));
+                        if dx * dx + dz * dz <= range * range {
                             if entity.cooldown == 0 {
-                                *damage.entry(target).or_default() += entity.spec.damage;
-                                entity.cooldown = entity.spec.reload_ticks;
+                                let target_class = snapshot[&target].spec.class;
+                                let weapon = entity.spec;
+                                let valid_class = if target_class == UnitClass::Aircraft {
+                                    weapon.aa
+                                } else {
+                                    target_class != UnitClass::Building || weapon.can_target_ground
+                                };
+                                let scale =
+                                    damage_multiplier_milli(weapon.damage_kind, target_class);
+                                if valid_class
+                                    && scale > 0
+                                    && dx * dx + dz * dz >= i64::from(weapon.min_range_milli).pow(2)
+                                {
+                                    let mut amount =
+                                        i64::from(weapon.damage) * i64::from(scale) / 1000;
+                                    amount = amount
+                                        * i64::from(if target_class == UnitClass::Infantry {
+                                            weapon.vs_inf_milli
+                                        } else if target_class == UnitClass::HeavyVehicle {
+                                            weapon.heavy_milli
+                                        } else {
+                                            1000
+                                        })
+                                        / 1000;
+                                    if target_class == UnitClass::Building {
+                                        amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
+                                    }
+                                    if let Some(def) =
+                                        snapshot[&target].catalog_id.as_deref().and_then(|id| {
+                                            crate::data::GameCatalog::embedded().unit(id)
+                                        })
+                                    {
+                                        if def.get("raid").is_some()
+                                            && snapshot[&target].cargo_capacity > 0
+                                        {
+                                            amount = amount * 150 / 100;
+                                        }
+                                        if def.get("front").is_some()
+                                            && weapon.damage_kind != DamageKind::Bullet
+                                        {
+                                            amount = amount * 800 / 1000;
+                                        }
+                                    }
+                                    if weapon.burst > 1 {
+                                        amount *= i64::from(weapon.burst);
+                                    }
+                                    *damage.entry(target).or_default() += amount as i32;
+                                    if weapon.emp_ticks > 0 {
+                                        emp_events.push((target, weapon.emp_ticks));
+                                    }
+                                    if weapon.burn_ticks > 0 {
+                                        burn_events.push((
+                                            target,
+                                            weapon.burn_damage,
+                                            weapon.burn_ticks,
+                                        ));
+                                    }
+                                    if weapon.splash_milli > 0 {
+                                        for other in snapshot.values().filter(|e| {
+                                            e.owner != entity.owner
+                                                && self.players[e.owner].team
+                                                    != self.players[entity.owner].team
+                                                && distance_sq(
+                                                    e.x,
+                                                    e.z,
+                                                    snapshot[&target].x,
+                                                    snapshot[&target].z,
+                                                ) <= i64::from(weapon.splash_milli).pow(2)
+                                        }) {
+                                            if other.id != target {
+                                                let splash_scale = damage_multiplier_milli(
+                                                    weapon.damage_kind,
+                                                    other.spec.class,
+                                                );
+                                                *damage.entry(other.id).or_default() +=
+                                                    (i64::from(weapon.damage)
+                                                        * i64::from(splash_scale)
+                                                        / 1000
+                                                        / 2)
+                                                        as i32;
+                                            }
+                                        }
+                                    }
+                                    entity.cooldown = entity.spec.reload_ticks;
+                                }
                             }
-                        } else { move_toward(entity, other.x, other.z); }
-                    } else { entity.order = Order::Idle; }
+                        } else {
+                            move_unit(entity, other.x, other.z, terrain, &snapshot);
+                        }
+                    } else {
+                        entity.order = Order::Idle;
+                    }
                 }
-                Order::Idle => {}
+                Order::Idle => {
+                    if entity.spec.damage > 0 && entity.kind == EntityKind::Building {
+                        let powered_off = power_snapshot
+                            .get(entity.owner)
+                            .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
+                        if !powered_off && entity.emp_ticks == 0 {
+                            let range = i64::from(entity.spec.range_milli);
+                            if let Some(target) = snapshot
+                                .values()
+                                .filter(|e| {
+                                    e.owner != entity.owner
+                                        && self.players[e.owner].team
+                                            != self.players[entity.owner].team
+                                })
+                                .filter(|e| {
+                                    distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
+                                })
+                                .filter(|e| {
+                                    if e.spec.class == UnitClass::Aircraft {
+                                        entity.spec.aa
+                                    } else {
+                                        entity.spec.can_target_ground
+                                    }
+                                })
+                                .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z))
+                            {
+                                entity.order = Order::Attack { target: target.id };
+                            }
+                        }
+                    }
+                }
+            }
+            if entity.kind == EntityKind::Building && entity.construction.is_none() {
+                if let Some(item) = entity.production.first_mut() {
+                    let low_power = power_snapshot
+                        .get(entity.owner)
+                        .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
+                    if entity.emp_ticks == 0 && !low_power {
+                        item.ticks_remaining = item.ticks_remaining.saturating_sub(1);
+                    }
+                    if item.ticks_remaining == 0 {
+                        let completed = entity.production.remove(0);
+                        produced.push((entity.id, completed));
+                    }
+                }
+            }
+        }
+        for (_builder, target) in builders_working {
+            let slow = self
+                .players
+                .get(self.entities.get(&target).map_or(0, |e| e.owner))
+                .is_some_and(|p| p.low_power && p.faction != Faction::Ashfall);
+            if slow && self.tick % 2 == 1 {
+                continue;
+            }
+            if let Some(site) = self.entities.get_mut(&target) {
+                if let Some(progress) = site.construction.as_mut() {
+                    progress.ticks_done = progress
+                        .ticks_done
+                        .saturating_add(1)
+                        .min(progress.ticks_required);
+                    site.hp = (site.spec.hp / 10).max(1)
+                        + ((site.spec.hp * 9 / 10) as i64 * i64::from(progress.ticks_done)
+                            / i64::from(progress.ticks_required.max(1)))
+                            as i32;
+                    if progress.ticks_done >= progress.ticks_required {
+                        site.hp = site.spec.hp;
+                        site.construction = None;
+                    }
+                }
+            }
+        }
+        for (building, item) in produced {
+            let Some(source) = self.entities.get(&building) else {
+                continue;
+            };
+            let (owner, x, z) = (source.owner, source.x, source.z);
+            let catalog = crate::data::GameCatalog::embedded();
+            let radius = source
+                .catalog_id
+                .as_deref()
+                .and_then(|id| catalog.building(id))
+                .and_then(|def| def["size"].as_f64())
+                .unwrap_or(2.0) as i32
+                * 1000;
+            let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
+            let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
+            let unit_id = item.unit_id.clone();
+            let _ = self.insert_entity(
+                owner,
+                EntityKind::Unit,
+                x,
+                z,
+                item.spec,
+                Some(unit_id.clone()),
+                None,
+            );
+            self.events.push(GameEvent::UnitProduced {
+                owner,
+                building,
+                unit_id,
+            });
+        }
+        for event in haul_events {
+            match event {
+                HaulEvent::Load { pile, amount } => {
+                    if let Some(p) = self.piles.iter_mut().find(|p| p.id == pile) {
+                        p.amount = p.amount.saturating_sub(amount);
+                    }
+                }
+                HaulEvent::Pay { owner, amount } => {
+                    self.players[owner].credits = self.players[owner].credits.saturating_add(amount)
+                }
+            }
+        }
+        for (objective, owner) in captures {
+            let site = &mut self.objectives[objective as usize];
+            if site.owner == Some(owner) {
+                continue;
+            }
+            site.capture_ticks = site.capture_ticks.saturating_add(1);
+            if site.capture_ticks >= site.capture_ticks_required {
+                site.owner = Some(owner);
+                site.capture_ticks = 0;
+                self.events.push(GameEvent::ObjectiveCaptured {
+                    id: objective,
+                    owner,
+                });
+            }
+        }
+        for site in &mut self.objectives {
+            if let Some(owner) = site.owner {
+                site.income_ticks += 1;
+                if site.income_ticks >= 2 * TICKS_PER_SECOND {
+                    self.players[owner].credits =
+                        self.players[owner].credits.saturating_add(site.income);
+                    site.income_ticks = 0;
+                }
+            }
+        }
+        if self.tick % (2 * u64::from(TICKS_PER_SECOND)) == 0 {
+            let catalog = crate::data::GameCatalog::embedded();
+            let payouts: Vec<_> = self
+                .entities
+                .values()
+                .filter(|e| {
+                    e.kind == EntityKind::Building && e.construction.is_none() && e.emp_ticks == 0
+                })
+                .filter_map(|e| {
+                    e.catalog_id
+                        .as_deref()
+                        .and_then(|id| catalog.building(id))
+                        .and_then(|d| d["income"].as_f64())
+                        .map(|income| (e.owner, income.round() as i32))
+                })
+                .collect();
+            for (owner, amount) in payouts {
+                self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
             }
         }
         for (id, amount) in damage {
-            if let Some(e) = self.entities.get_mut(&id) { e.hp = e.hp.saturating_sub(amount); }
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.hp = e.hp.saturating_sub(amount);
+            }
         }
-        self.entities.retain(|_, e| e.hp > 0);
+        for (id, duration) in emp_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.emp_ticks = e.emp_ticks.max(duration);
+            }
+        }
+        for (id, amount, duration) in burn_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.burn_damage = amount;
+                e.burn_ticks = e.burn_ticks.max(duration);
+            }
+        }
+        let dead: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|e| e.hp <= 0)
+            .map(|e| e.id)
+            .collect();
+        for id in dead {
+            if let Some(entity) = self.entities.remove(&id) {
+                self.events.push(GameEvent::EntityDestroyed {
+                    id,
+                    owner: entity.owner,
+                    building: entity.kind == EntityKind::Building,
+                });
+                if entity.kind == EntityKind::Building {
+                    let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
+                    self.players[entity.owner].credits =
+                        self.players[entity.owner].credits.saturating_add(refund);
+                }
+            }
+        }
         self.tick += 1;
+    }
+
+    fn refresh_power(&mut self) {
+        let previous: Vec<_> = self.players.iter().map(|p| p.low_power).collect();
+        for player in &mut self.players {
+            player.power = 0;
+            player.power_use = 0;
+        }
+        for (owner, player) in self.players.iter().enumerate() {
+            if previous.get(owner).copied().unwrap_or(false) != player.low_power {
+                self.events.push(GameEvent::LowPower {
+                    owner,
+                    active: player.low_power,
+                });
+            }
+        }
+        let catalog = crate::data::GameCatalog::embedded();
+        for entity in self.entities.values() {
+            if entity.kind != EntityKind::Building
+                || entity.construction.is_some()
+                || entity.emp_ticks > 0
+            {
+                continue;
+            }
+            let Some(def) = entity
+                .catalog_id
+                .as_deref()
+                .and_then(|id| catalog.building(id))
+            else {
+                continue;
+            };
+            if let Some(power) = def["power"].as_i64() {
+                if power >= 0 {
+                    self.players[entity.owner].power += power as i32;
+                } else {
+                    self.players[entity.owner].power_use += (-power) as i32;
+                }
+            }
+        }
+        for player in &mut self.players {
+            player.low_power =
+                player.faction != Faction::Ashfall && player.power_use > player.power;
+        }
+    }
+
+    fn activate_power(
+        &mut self,
+        owner: usize,
+        power_id: &str,
+        x: i32,
+        z: i32,
+    ) -> Result<(), GameError> {
+        if !self.in_bounds(x, z) {
+            return Err(GameError::InvalidCommand);
+        }
+        let catalog = crate::data::GameCatalog::embedded();
+        let def = catalog.power(power_id).ok_or(GameError::PowerUnavailable)?;
+        if def.get("res").is_some()
+            && !self.players[owner]
+                .researched_powers
+                .get(power_id)
+                .copied()
+                .unwrap_or(false)
+        {
+            return Err(GameError::PowerUnavailable);
+        }
+        if def
+            .get("gate")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|role| !self.has_completed_role(owner, role))
+        {
+            return Err(GameError::PowerUnavailable);
+        }
+        if self.tick
+            < self.players[owner]
+                .power_cooldowns
+                .get(power_id)
+                .copied()
+                .unwrap_or(0)
+        {
+            return Err(GameError::PowerUnavailable);
+        }
+        let cooldown =
+            (def["cd"].as_f64().unwrap_or(0.0) * f64::from(TICKS_PER_SECOND)).round() as u64;
+        if cooldown == 0 {
+            return Err(GameError::PowerUnavailable);
+        }
+        if power_id == "repair" {
+            let radius = (def["r"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+            for e in self.entities.values_mut().filter(|e| {
+                e.owner == owner
+                    && e.kind == EntityKind::Unit
+                    && distance_sq(e.x, e.z, x, z) <= radius * radius
+            }) {
+                e.hp = (e.hp + e.spec.hp / 2).min(e.spec.hp);
+            }
+        } else if power_id == "airlift" || power_id == "scraprun" {
+            self.players[owner].credits = self.players[owner]
+                .credits
+                .saturating_add(if power_id == "airlift" { 1500 } else { 1200 });
+        } else if power_id == "recon" {
+            // Renderers can consume the cooldown as the lifetime for a vision pulse.
+        } else {
+            let radius = (def["r"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+            let targets: Vec<_> = self
+                .entities
+                .values()
+                .filter(|e| {
+                    e.owner != owner
+                        && self.players[e.owner].team != self.players[owner].team
+                        && distance_sq(e.x, e.z, x, z) <= radius * radius
+                })
+                .map(|e| e.id)
+                .collect();
+            for id in targets {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    if power_id == "blackout" || power_id == "ewjam" {
+                        e.emp_ticks = e.emp_ticks.max(TICKS_PER_SECOND * 25);
+                    } else if power_id == "firestorm" {
+                        e.hp = e.hp.saturating_sub(500);
+                        e.burn_damage = 30;
+                        e.burn_ticks = TICKS_PER_SECOND * 15;
+                    } else if def
+                        .get("dmg")
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(false)
+                    {
+                        e.hp = e.hp.saturating_sub(200);
+                    }
+                }
+            }
+        }
+        self.players[owner]
+            .power_cooldowns
+            .insert(power_id.to_owned(), self.tick + cooldown);
+        self.events.push(GameEvent::PowerActivated {
+            owner,
+            id: power_id.to_owned(),
+            x,
+            z,
+        });
+        Ok(())
+    }
+
+    pub fn drain_events(&mut self) -> Vec<GameEvent> {
+        std::mem::take(&mut self.events)
     }
 
     /// Stable state fingerprint for deterministic replay comparisons.
     pub fn fingerprint(&self) -> u64 {
         let mut h = 0xcbf29ce484222325u64;
-        fn mix(h: &mut u64, v: u64) { *h = (*h ^ v).wrapping_mul(0x100000001b3); }
+        fn mix(h: &mut u64, v: u64) {
+            *h = (*h ^ v).wrapping_mul(0x100000001b3);
+        }
+        fn mix_text(h: &mut u64, value: &str) {
+            mix(h, value.len() as u64);
+            for byte in value.bytes() {
+                mix(h, u64::from(byte));
+            }
+        }
+        fn mix_spec(h: &mut u64, spec: &UnitSpec) {
+            for value in [
+                spec.hp as u64,
+                spec.speed_milli as u64,
+                spec.damage as u64,
+                spec.range_milli as u64,
+                u64::from(spec.reload_ticks),
+                spec.cost as u64,
+                spec.class as u64,
+                spec.damage_kind as u64,
+                spec.secondary_damage as u64,
+                spec.secondary_range_milli as u64,
+                u64::from(spec.secondary_reload_ticks),
+                spec.secondary_damage_kind as u64,
+                spec.secondary_splash_milli as u64,
+                spec.splash_milli as u64,
+                spec.min_range_milli as u64,
+                u64::from(spec.burst),
+                u64::from(spec.burst_gap_ticks),
+                u64::from(spec.aa),
+                u64::from(spec.ag),
+                spec.vs_inf_milli as u64,
+                spec.heavy_milli as u64,
+                spec.top_milli as u64,
+                spec.bld_bonus_milli as u64,
+                u64::from(spec.emp_ticks),
+                spec.burn_damage as u64,
+                u64::from(spec.burn_ticks),
+                u64::from(spec.can_target_ground),
+            ] {
+                mix(h, value);
+            }
+        }
         mix(&mut h, self.tick);
+        mix(&mut h, u64::from(self.rng.state()));
+        mix(&mut h, self.half_extent_milli as u64);
+        mix(&mut h, self.players.len() as u64);
+        mix(&mut h, self.next_id as u64);
+        if let Some(map) = &self.map {
+            mix_text(&mut h, &map.id);
+            mix(&mut h, u64::from(map.seed));
+            mix(&mut h, map.symmetry as u64);
+            mix(&mut h, map.starts.len() as u64);
+            for point in &map.starts {
+                mix(&mut h, point.x.to_bits());
+                mix(&mut h, point.z.to_bits());
+            }
+        }
         for p in &self.players {
             mix(&mut h, p.credits as u64);
             mix(&mut h, u64::from(p.team));
+            mix(&mut h, p.faction as u64);
+            mix(&mut h, u64::from(p.defeated));
+            mix(&mut h, p.power as u64);
+            mix(&mut h, p.power_use as u64);
+            mix(&mut h, u64::from(p.low_power));
+            for (id, until) in &p.power_cooldowns {
+                mix_text(&mut h, id);
+                mix(&mut h, *until);
+            }
+            for (id, complete) in &p.researched_powers {
+                mix_text(&mut h, id);
+                mix(&mut h, u64::from(*complete));
+            }
         }
+        mix(&mut h, self.entities.len() as u64);
         for e in self.entities.values() {
-            for v in [e.id as u64,e.owner as u64,e.x as u64,e.z as u64,
-                      e.hp as u64,e.cooldown as u64] { mix(&mut h, v); }
+            for v in [
+                e.id as u64,
+                e.owner as u64,
+                e.x as u64,
+                e.z as u64,
+                e.hp as u64,
+                e.cooldown as u64,
+                u64::from(e.emp_ticks),
+                u64::from(e.burn_ticks),
+                e.burn_damage as u64,
+                e.movement_remainder as u64,
+                e.path_index as u64,
+                u64::from(e.path_retry),
+            ] {
+                mix(&mut h, v);
+            }
+            mix_spec(&mut h, &e.spec);
+            // Orders affect all future transitions, so they are part of the
+            // replay fingerprint even when two entities share a position.
+            match &e.order {
+                Order::Idle => mix(&mut h, 0),
+                Order::Move { x, z } => {
+                    mix(&mut h, 1);
+                    mix(&mut h, *x as u64);
+                    mix(&mut h, *z as u64);
+                }
+                Order::Attack { target } => {
+                    mix(&mut h, 2);
+                    mix(&mut h, *target as u64);
+                }
+                Order::AttackMove { x, z } => {
+                    mix(&mut h, 3);
+                    mix(&mut h, *x as u64);
+                    mix(&mut h, *z as u64);
+                }
+                Order::Guard { x, z, radius } => {
+                    mix(&mut h, 4);
+                    mix(&mut h, *x as u64);
+                    mix(&mut h, *z as u64);
+                    mix(&mut h, *radius as u64);
+                }
+                Order::Capture { objective } => {
+                    mix(&mut h, 5);
+                    mix(&mut h, u64::from(*objective));
+                }
+                Order::Build { target } => {
+                    mix(&mut h, 6);
+                    mix(&mut h, u64::from(*target));
+                }
+                Order::Haul {
+                    pile,
+                    phase,
+                    ticks_left,
+                } => {
+                    mix(&mut h, 7);
+                    mix(&mut h, pile.map_or(u64::MAX, u64::from));
+                    mix(&mut h, *phase as u64);
+                    mix(&mut h, u64::from(*ticks_left));
+                }
+            }
+            mix(&mut h, e.kind as u64);
+            mix(&mut h, e.cargo as u64);
+            mix(&mut h, e.cargo_capacity as u64);
+            if let Some(id) = &e.catalog_id {
+                mix(&mut h, 1);
+                mix_text(&mut h, id);
+            } else {
+                mix(&mut h, 0);
+            }
+            if let Some(target) = e.path_target {
+                mix(&mut h, 1);
+                mix(&mut h, target.0 as u64);
+                mix(&mut h, target.1 as u64);
+            } else {
+                mix(&mut h, 0);
+            }
+            mix(&mut h, e.path.len() as u64);
+            for (x, z) in &e.path {
+                mix(&mut h, *x as u64);
+                mix(&mut h, *z as u64);
+            }
+            if let Some(c) = &e.construction {
+                mix(&mut h, 1);
+                mix(&mut h, u64::from(c.ticks_done));
+                mix(&mut h, u64::from(c.ticks_required));
+                mix(&mut h, c.cost_paid as u64);
+            } else {
+                mix(&mut h, 0);
+            }
+            mix(&mut h, e.production.len() as u64);
+            for item in &e.production {
+                mix_text(&mut h, &item.unit_id);
+                mix_spec(&mut h, &item.spec);
+                mix(&mut h, u64::from(item.ticks_remaining));
+                mix(&mut h, u64::from(item.ticks_total));
+                mix(&mut h, item.cost_paid as u64);
+            }
+        }
+        mix(&mut h, self.objectives.len() as u64);
+        for site in &self.objectives {
+            mix(&mut h, u64::from(site.id));
+            mix(&mut h, site.kind as u64);
+            mix(&mut h, site.x as u64);
+            mix(&mut h, site.z as u64);
+            mix(&mut h, site.radius as u64);
+            mix(&mut h, u64::from(site.capture_ticks));
+            mix(&mut h, u64::from(site.capture_ticks_required));
+            mix(&mut h, site.income as u64);
+            mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
+            mix(&mut h, u64::from(site.income_ticks));
+        }
+        mix(&mut h, self.piles.len() as u64);
+        for pile in &self.piles {
+            mix(&mut h, u64::from(pile.id));
+            mix(&mut h, pile.x as u64);
+            mix(&mut h, pile.z as u64);
+            mix(&mut h, pile.amount as u64);
         }
         h
     }
 }
 
-fn move_toward(e: &mut Entity, x: i32, z: i32) {
-    let dx = i64::from(x) - i64::from(e.x);
-    let dz = i64::from(z) - i64::from(e.z);
-    let length = isqrt((dx*dx + dz*dz) as u64) as i64;
-    let max_step = i64::from(e.spec.speed_milli) / i64::from(TICKS_PER_SECOND);
-    if length == 0 || max_step == 0 { return; }
-    if length <= max_step {
-        e.x = x; e.z = z;
-        if matches!(e.order, Order::Move { .. } | Order::AttackMove { .. }) {
-            e.order = Order::Idle;
+fn expanded_starts(
+    authored: &[crate::data::MapPoint],
+    count: usize,
+    terrain: &crate::terrain::TerrainMap,
+) -> Result<Vec<crate::data::MapPoint>, GameError> {
+    let mut starts = authored.to_vec();
+    if count <= starts.len() {
+        return Ok(starts);
+    }
+    let mut candidate_index = 0usize;
+    while starts.len() < count {
+        let mut best: Option<(i64, crate::data::MapPoint)> = None;
+        for i in candidate_index..candidate_index + 4096 {
+            // Integer-only candidate scrambling keeps added player starts
+            // identical across x86 and ARM without relying on libm trig.
+            let i = i as u64;
+            let n = terrain.n as u64;
+            let cells = n * n;
+            let cell = ((i * 2_654_435_761 + 2_246_822_519) % cells) as usize;
+            let z_cell =
+                ((i * i * 3_266_489_917 + i * 668_265_263 + 3_747_610_393) % cells) as usize;
+            let (cx, cz) = ((cell % terrain.n) as i32, (z_cell % terrain.n) as i32);
+            let (candidate_x, candidate_z) = terrain.cell_center(cx, cz);
+            let (x, z) = (snap_map_coord(candidate_x), snap_map_coord(candidate_z));
+            let (hq_cx, hq_cz) = terrain.world_cell(x, z);
+            let footprint_walkable = (-4..=4)
+                .all(|dz| (-4..=4).all(|dx| terrain.walkable_cell(hq_cx + dx, hq_cz + dz, false)));
+            let point = crate::data::MapPoint {
+                x: f64::from(x) / 1000.0,
+                z: f64::from(z) / 1000.0,
+            };
+            let clearance = starts
+                .iter()
+                .map(|s| {
+                    let dx = i64::from(x) - (s.x * 1000.0).round() as i64;
+                    let dz = i64::from(z) - (s.z * 1000.0).round() as i64;
+                    dx * dx + dz * dz
+                })
+                .fold(i64::MAX, i64::min);
+            if footprint_walkable
+                && clearance >= 24_000_i64 * 24_000_i64
+                && best.as_ref().is_none_or(|(score, _)| clearance > *score)
+            {
+                best = Some((clearance, point));
+            }
         }
-    } else {
-        e.x = (i64::from(e.x) + dx * max_step / length) as i32;
-        e.z = (i64::from(e.z) + dz * max_step / length) as i32;
+        let Some((_, point)) = best else {
+            return Err(GameError::InvalidMapTerrain);
+        };
+        starts.push(point);
+        candidate_index += 4096;
+    }
+    starts.truncate(count);
+    Ok(starts)
+}
+
+#[derive(Clone, Copy)]
+enum HaulEvent {
+    Load { pile: u32, amount: i32 },
+    Pay { owner: usize, amount: i32 },
+}
+
+fn distance_sq(x1: i32, z1: i32, x2: i32, z2: i32) -> i64 {
+    let dx = i64::from(x1) - i64::from(x2);
+    let dz = i64::from(z1) - i64::from(z2);
+    dx * dx + dz * dz
+}
+
+fn catalog_unit_capacity(id: Option<&str>) -> i32 {
+    let Some(def) = id.and_then(|id| crate::data::GameCatalog::embedded().unit(id)) else {
+        return 0;
+    };
+    if def["role"].as_str() != Some("hauler") {
+        return 0;
+    }
+    def["cap"].as_f64().map_or(0, |v| v.round() as i32)
+}
+
+fn damage_multiplier_milli(kind: DamageKind, target: UnitClass) -> i32 {
+    let Some(weapon) = kind.catalog_key() else {
+        return 0;
+    };
+    let armor = match target {
+        UnitClass::Infantry => "inf",
+        UnitClass::LightVehicle => "light",
+        UnitClass::HeavyVehicle => "heavy",
+        UnitClass::Aircraft => "air",
+        UnitClass::Building => "bld",
+    };
+    crate::data::GameCatalog::embedded()
+        .raw()
+        .get("constants")
+        .and_then(|v| v.get("DMG"))
+        .and_then(|v| v.get(weapon))
+        .and_then(|v| v.get(armor))
+        .and_then(serde_json::Value::as_f64)
+        .map_or(0, |factor| (factor * 1000.0).round() as i32)
+}
+
+fn move_toward(e: &mut Entity, x: i32, z: i32) {
+    let arrived = advance_step(e, x, z);
+    if arrived && matches!(e.order, Order::Move { .. } | Order::AttackMove { .. }) {
+        e.order = Order::Idle;
+        e.path.clear();
+        e.path_index = 0;
+        e.path_target = None;
     }
 }
 
+/// Advance toward one waypoint without changing the active order.
+fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
+    let dx = i64::from(x) - i64::from(e.x);
+    let dz = i64::from(z) - i64::from(e.z);
+    let length = isqrt((dx * dx + dz * dz) as u64) as i64;
+    let speed_numerator =
+        u64::from(e.spec.speed_milli.max(0) as u32) + u64::from(e.movement_remainder);
+    let max_step = (speed_numerator / u64::from(TICKS_PER_SECOND)) as i64;
+    e.movement_remainder = (speed_numerator % u64::from(TICKS_PER_SECOND)) as u32;
+    if length == 0 {
+        return true;
+    }
+    if max_step == 0 {
+        return false;
+    }
+    if length <= max_step {
+        e.x = x;
+        e.z = z;
+        true
+    } else {
+        e.x = (i64::from(e.x) + dx * max_step / length) as i32;
+        e.z = (i64::from(e.z) + dz * max_step / length) as i32;
+        false
+    }
+}
+
+fn move_unit(
+    entity: &mut Entity,
+    x: i32,
+    z: i32,
+    terrain: Option<&crate::terrain::TerrainMap>,
+    snapshot: &BTreeMap<EntityId, Entity>,
+) {
+    let Some(terrain) = terrain else {
+        entity.path_retry = 0;
+        move_toward(entity, x, z);
+        return;
+    };
+    if matches!(entity.spec.class, UnitClass::Aircraft) {
+        entity.path.clear();
+        entity.path_target = None;
+        entity.path_retry = 0;
+        move_toward(entity, x, z);
+        return;
+    }
+    let infantry = entity.spec.class == UnitClass::Infantry;
+    if ground_line_clear(
+        terrain, snapshot, entity.id, entity.x, entity.z, x, z, infantry,
+    ) {
+        entity.path.clear();
+        entity.path_index = 0;
+        entity.path_target = None;
+        entity.path_retry = 0;
+        move_toward(entity, x, z);
+        return;
+    }
+
+    let goal_cell = terrain.world_cell(x, z);
+    let next_blocked = entity.path.get(entity.path_index).is_some_and(|(wx, wz)| {
+        let (cx, cz) = terrain.world_cell(*wx, *wz);
+        !walkable_with_buildings(terrain, snapshot, entity.id, cx, cz, infantry)
+    });
+    if entity.path_target != Some(goal_cell) || next_blocked {
+        entity.path = find_path(
+            terrain,
+            snapshot,
+            entity.id,
+            (entity.x, entity.z),
+            (x, z),
+            infantry,
+        );
+        entity.path_index = 0;
+        entity.path_target = Some(goal_cell);
+        entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
+    } else if entity.path.is_empty() {
+        if entity.path_retry > 0 {
+            entity.path_retry -= 1;
+            return;
+        }
+        entity.path = find_path(
+            terrain,
+            snapshot,
+            entity.id,
+            (entity.x, entity.z),
+            (x, z),
+            infantry,
+        );
+        entity.path_index = 0;
+        entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
+    }
+    if let Some(&(wx, wz)) = entity.path.get(entity.path_index) {
+        if advance_step(entity, wx, wz) {
+            entity.path_index += 1;
+        }
+    }
+}
+
+fn ground_line_clear(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BTreeMap<EntityId, Entity>,
+    mover: EntityId,
+    x0: i32,
+    z0: i32,
+    x1: i32,
+    z1: i32,
+    infantry: bool,
+) -> bool {
+    if !terrain.line_clear(x0, z0, x1, z1, infantry) {
+        return false;
+    }
+    let dx = i64::from(x1) - i64::from(x0);
+    let dz = i64::from(z1) - i64::from(z0);
+    let length = isqrt((dx * dx + dz * dz) as u64) as i64;
+    let samples = (length / 900).max(1);
+    for i in 1..=samples {
+        let x = (i64::from(x0) + dx * i / samples) as i32;
+        let z = (i64::from(z0) + dz * i / samples) as i32;
+        let (cx, cz) = terrain.world_cell(x, z);
+        if !walkable_with_buildings(terrain, entities, mover, cx, cz, infantry) {
+            return false;
+        }
+    }
+    true
+}
+
+fn walkable_with_buildings(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BTreeMap<EntityId, Entity>,
+    mover: EntityId,
+    cx: i32,
+    cz: i32,
+    infantry: bool,
+) -> bool {
+    if !terrain.walkable_cell(cx, cz, infantry) {
+        return false;
+    }
+    let (wx, wz) = terrain.cell_center(cx, cz);
+    let catalog = crate::data::GameCatalog::embedded();
+    entities
+        .values()
+        .filter(|e| e.id != mover && e.kind == EntityKind::Building)
+        .all(|e| {
+            let Some(def) = e.catalog_id.as_deref().and_then(|id| catalog.building(id)) else {
+                return true;
+            };
+            let half = (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+            (i64::from(wx) - i64::from(e.x)).abs() >= half
+                || (i64::from(wz) - i64::from(e.z)).abs() >= half
+        })
+}
+
+fn find_path(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BTreeMap<EntityId, Entity>,
+    mover: EntityId,
+    start: (i32, i32),
+    target: (i32, i32),
+    infantry: bool,
+) -> Vec<(i32, i32)> {
+    let (scx, scz) = terrain.world_cell(start.0, start.1);
+    let (tcx, tcz) = terrain.world_cell(target.0, target.1);
+    let nearest = |cx: i32, cz: i32, radius: i32| -> Option<(i32, i32)> {
+        if walkable_with_buildings(terrain, entities, mover, cx, cz, infantry) {
+            return Some((cx, cz));
+        }
+        for r in 1..=radius {
+            for dz in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs().max(dz.abs()) != r {
+                        continue;
+                    }
+                    let q = (cx + dx, cz + dz);
+                    if walkable_with_buildings(terrain, entities, mover, q.0, q.1, infantry) {
+                        return Some(q);
+                    }
+                }
+            }
+        }
+        None
+    };
+    let Some(start) = nearest(scx, scz, 8) else {
+        return Vec::new();
+    };
+    let Some(goal) = nearest(tcx, tcz, 14) else {
+        return Vec::new();
+    };
+    let n = terrain.n;
+    let count = n * n;
+    let index = |x: i32, z: i32| z as usize * n + x as usize;
+    let coords = |i: usize| ((i % n) as i32, (i / n) as i32);
+    let si = index(start.0, start.1);
+    let gi = index(goal.0, goal.1);
+    if si == gi {
+        return vec![terrain.cell_center(goal.0, goal.1)];
+    }
+    let mut costs = vec![u64::MAX; count];
+    let mut parent = vec![usize::MAX; count];
+    let mut open = BinaryHeap::new();
+    costs[si] = 0;
+    open.push(Reverse((path_heuristic(start, goal), si)));
+    let mut best = si;
+    let mut best_h = path_heuristic(start, goal);
+    let dirs = [
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    let mut found = false;
+    let mut expanded = 0usize;
+    while let Some(Reverse((_f, current))) = open.pop() {
+        if current == gi {
+            found = true;
+            break;
+        }
+        expanded += 1;
+        if expanded > 26_000 {
+            break;
+        }
+        let (cx, cz) = coords(current);
+        let current_cost = costs[current];
+        for (dx, dz) in dirs {
+            let nx = cx + dx;
+            let nz = cz + dz;
+            if !walkable_with_buildings(terrain, entities, mover, nx, nz, infantry) {
+                continue;
+            }
+            if dx != 0
+                && dz != 0
+                && (!walkable_with_buildings(terrain, entities, mover, cx + dx, cz, infantry)
+                    || !walkable_with_buildings(terrain, entities, mover, cx, cz + dz, infantry))
+            {
+                continue;
+            }
+            let ni = index(nx, nz);
+            let mut step_cost = if dx != 0 && dz != 0 { 1414 } else { 1000 };
+            for (px, pz) in dirs {
+                if !walkable_with_buildings(terrain, entities, mover, nx + px, nz + pz, infantry) {
+                    step_cost += 700;
+                    break;
+                }
+            }
+            let next_cost = current_cost + step_cost;
+            if next_cost >= costs[ni] {
+                continue;
+            }
+            costs[ni] = next_cost;
+            parent[ni] = current;
+            let h = path_heuristic((nx, nz), goal);
+            if h < best_h {
+                best = ni;
+                best_h = h;
+            }
+            open.push(Reverse((next_cost + h, ni)));
+        }
+    }
+    let mut cursor = if found { gi } else { best };
+    let mut cells = vec![cursor];
+    while cursor != si {
+        let prev = parent[cursor];
+        if prev == usize::MAX {
+            break;
+        }
+        cursor = prev;
+        cells.push(cursor);
+    }
+    cells.reverse();
+    let mut points: Vec<(i32, i32)> = cells
+        .into_iter()
+        .skip(1)
+        .map(|i| {
+            let (cx, cz) = coords(i);
+            terrain.cell_center(cx, cz)
+        })
+        .collect();
+    if found {
+        if let Some(&(lx, lz)) = points.last() {
+            if ground_line_clear(
+                terrain, entities, mover, lx, lz, target.0, target.1, infantry,
+            ) {
+                points.push(target);
+            }
+        }
+    }
+    points
+}
+
+fn path_heuristic(a: (i32, i32), b: (i32, i32)) -> u64 {
+    let dx = (a.0 - b.0).unsigned_abs() as u64;
+    let dz = (a.1 - b.1).unsigned_abs() as u64;
+    let diagonal = dx.min(dz);
+    let straight = dx.max(dz) - diagonal;
+    straight * 1000 + diagonal * 1414
+}
+
+fn snap_map_coord(value: i32) -> i32 {
+    ((f64::from(value) / 2000.0).round() * 2000.0) as i32
+}
+
+fn json_truthy(value: &serde_json::Value) -> bool {
+    value
+        .as_bool()
+        .unwrap_or_else(|| value.as_f64().is_some_and(|n| n != 0.0))
+}
+
 fn isqrt(n: u64) -> u64 {
-    if n < 2 { return n; }
+    if n < 2 {
+        return n;
+    }
     let mut x = n;
     let mut y = (x + 1) / 2;
-    while y < x { x = y; y = (x + n / x) / 2; }
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
     x
 }
