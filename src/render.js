@@ -217,7 +217,11 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     }
     /* towns */
     const civMat = makeMat({ tri: { ...pbrMaps(renderer, 'concrete_floor_worn_001'), scale: .3, amt: .6 } }); R.civMat = civMat;
-    for (const c of M.civ) { const g = assemble(civModel(bio.civ, c.type, c.w, c.d, c.seed, !!bio.ice), civMat); g.position.set(c.x, c.y - .15, c.z); g.rotation.y = -c.rot; world.add(g); const f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(c.w - .6, 3, c.d - .6); f.position.y = -1.4; g.add(f); }
+    const civG = R.civG = [];
+    const civMesh = (c, type) => { const g = assemble(civModel(bio.civ, type, c.w, c.d, c.seed, !!bio.ice), civMat); g.position.set(c.x, c.y - .15, c.z); g.rotation.y = -c.rot; world.add(g); const f = new THREE.Mesh(foundGeo, foundMat); f.scale.set(c.w - .6, 3, c.d - .6); f.position.y = -1.4; g.add(f); return g; };
+    M.civ.forEach((c, i) => { civG[i] = civMesh(c, c.type); });
+    /* a garrisoned building that is shot down collapses into a ruin */
+    R.civRuin = i => { const g = civG[i]; if (g) world.remove(g); civG[i] = civMesh(M.civ[i], 'ruin'); };
     /* supply piles */
     pileViews.length = 0;
     for (const p of G.piles) { const g = assemble(pileModel(), civMat); g.position.set(p.x, gy(p.x, p.z) + .02, p.z); g.rotation.y = (p.i * 1.7) % TAU; world.add(g); pileViews.push({ p, g }); }
@@ -239,6 +243,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
   /* ---------- entity views ---------- */
   const setMat = (g, m) => g.traverse(o => { if (o.isMesh && o.material !== foundMat) o.material = m; });
   function makeView(e) {
+    if (e.def.civ) { const g = R.civG[e.civ], mh = new THREE.Box3().setFromObject(g).max.y - e.gh; const v = { e, g, parts: {}, meta: {}, bld: true, civ: true, pitch: 0, roll: 0, fireT: -9, mz: 0, el: 0, anim: 0, p: e.p, done: true, gy: e.gh, disc: true, sx: -1e4, sy: 0, sr: 0, inf: false, mh: Math.max(2, mh) }; views.set(e.id, v); return v; }
     const def = e.def, bld = e.kind === 'bld', g = assemble(bld ? bldModel(def) : unitModel(def), matFor(e.p, def.f, bld));
     const v = { e, g, parts: g.userData.parts, meta: g.userData.meta || {}, bld, pitch: 0, roll: 0, fireT: -9, mz: 0, el: 0, anim: Math.random() * 10, p: e.p, done: bld ? e.done : true, gy: gy(e.x, e.z), disc: false, sx: -1e4, sy: 0, sr: 0 };
     if (bld) {
@@ -263,7 +268,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     if (v.bld) {
       if (!v.done) { if (e.done) { v.done = true; setMat(g, matFor(e.p, e.def.f, true)); if (v.bm) { v.bm.dispose(); v.bm = null; } } else v.bm.userData.u.uBuild.value = (e.bp * 1.05) * v.mh + .25; }
       if (v.p !== e.p) { v.p = e.p; setMat(g, matFor(e.p, e.def.f, e.kind === 'bld')); }
-      const see = R.spectate || e.team === myTeam || G.sees(myTeam, e); if (see) v.disc = true; g.visible = v.disc;
+      const see = v.civ || R.spectate || e.team === myTeam || G.sees(myTeam, e); if (see) v.disc = true; g.visible = v.disc;
       if (!g.visible) return;
       if (P.turret) { P.turret.rotation.y = lerpAng(e.ptrot, e.trot, a); if (P.barrel) { const rc = Math.max(0, 1 - (G.t - e.fireT) * 5) * (m.recoil || 0); P.barrel.position.z = (P.barrel.userData.pivot[2] - P.turret.userData.pivot[2]) - rc; v.el = lerp(v.el, e.tgt ? (m.elev || .08) : (m.elev ? m.elev * .5 : 0), dt * 4); P.barrel.rotation.x = -v.el; } }
       if (P.radar) P.radar.rotation.y = t * 1.4;
@@ -326,6 +331,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     boom(x, y, z, s, kind) { if (!vis(x, z)) return; fx.boom(x, y, z, s, kind); if (kind !== 'dust') { sfx(s > 6 ? 'bigboom' : 'boom', x, z); shake(x, z, s * .1); } },
     die(e) {
       const v = views.get(e.id); if (!v) return; views.delete(e.id);
+      if (v.civ) { R.civRuin(e.civ); if (!vis(e.x, e.z)) return; const s = e.r * 2; for (let i = 0; i < 4; i++) fx.boom(e.x + (Math.random() - .5) * s * .7, e.gh + 1 + Math.random() * v.mh * .5, e.z + (Math.random() - .5) * s * .7, s * .3, 'he'); fx.boom(e.x, e.gh, e.z, s, 'dust'); sfx('bigboom', e.x, e.z); shake(e.x, e.z, 1.2); return; }
       if (!v.g.visible || e.gone) { scene.remove(v.g); return; }
       const g = v.g, y = g.position.y; v.t = 0;
       if (e.sold) { fx.boom(e.x, e.gh, e.z, e.def.size, 'dust'); scene.remove(g); sfx('cash', e.x, e.z); return; }
@@ -437,8 +443,8 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       const gp = v.g.position; _v.set(gp.x, gp.y + v.mh * .45, gp.z); const dist = _v.distanceTo(camera.position); _v.project(camera);
       if (_v.z > 1 || Math.abs(_v.x) > 1.2 || Math.abs(_v.y) > 1.2) { v.sx = -1e4; } else { v.sx = (_v.x + 1) / 2 * R.w; v.sy = (1 - _v.y) / 2 * R.h; v.sr = Math.max(e.r, v.inf ? 1 : e.r) * pxPerU / dist * 1.15; }
       if ((R.sel.has(e.id) || R.hover === e.id) && rn < 500) {
-        const r = v.bld ? e.def.size * CS * .62 : e.r * 1.25 + .3; _m.compose(_v2.set(gp.x, v.bld ? e.gh + .3 : e.def.fly ? gp.y - .4 : gp.y + .25, gp.z), QI, _s.set(r, 1, r)); ringMesh.setMatrixAt(rn, _m);
-        ringMesh.setColorAt(rn, _c.setHex(e.p === me ? 0x55ff88 : e.team === myTeam ? 0x66bbff : e.p < 0 ? 0xffe066 : 0xff5544)); rn++;
+        const r = v.civ ? e.r * 1.25 : v.bld ? e.def.size * CS * .62 : e.r * 1.25 + .3; _m.compose(_v2.set(gp.x, v.bld ? e.gh + .3 : e.def.fly ? gp.y - .4 : gp.y + .25, gp.z), QI, _s.set(r, 1, r)); ringMesh.setMatrixAt(rn, _m);
+        ringMesh.setColorAt(rn, _c.setHex(e.p === me || (v.civ && e.occ === me) ? 0x55ff88 : e.team === myTeam ? 0x66bbff : e.team < 0 ? 0xffe066 : 0xff5544)); rn++;
       }
     }
     ringMesh.count = rn; ringMesh.instanceMatrix.needsUpdate = true; if (ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;

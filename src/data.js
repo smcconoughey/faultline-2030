@@ -224,6 +224,12 @@ B.ashfall_super.desc = 'Launches a wave of twenty-four Shahed drones at a target
 /* neutral */
 B.derrick = { id: 'derrick', role: 'derrick', f: null, name: 'Oil Derrick', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 2, r: 2.2, hp: 1200, cost: 0, time: 0, power: 0, sight: 20, neutral: true };
 
+/* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
+   tall ones (two storeys or more) give their garrison extra sight and range */
+const civ = (type, name, gar, hp, tall) => (B['civ_' + type] = { id: 'civ_' + type, role: 'civ', civ: 1, f: null, name, cls: tall ? 'Tall building · garrison' : 'Civilian building · garrison', desc: `Holds ${gar} infantry teams. They fire out and cannot be hit until it falls.` + (tall ? ' High floors give extra sight and range.' : ''), kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3, hp, cost: 0, time: 0, power: 0, sight: 0, gar, tall: tall ? 1 : 0 });
+civ('house', 'House', 3, 900); civ('house2', 'Two-storey House', 4, 1200, 1); civ('shop', 'Shop', 4, 1000); civ('apt', 'Apartment Block', 6, 1800, 1);
+civ('warehouse', 'Warehouse', 6, 1600); civ('tower', 'Tower', 2, 700, 1); civ('station', 'Fuel Station', 3, 800);
+
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds.', cd: 80, init: 20, r: 44 },
   strike: { name: 'Raptor Strike', desc: 'A pair of Raptors drops guided bombs on the target.', cd: 170, init: 210, r: 11, dmg: true },
