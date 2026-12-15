@@ -393,6 +393,7 @@ export function buildMap(def) {
   /* civilian buildings */
   M.civ = [];
   const CIV = { house: [6, 6], house2: [6, 8], shop: [8, 6], apt: [8, 10], warehouse: [10, 14], tower: [4, 4], station: [10, 8], silo: [4, 4], ruin: [8, 8], containers: [8, 14], tank: [8, 8] };
+  for (const f of X.forts) { markRect(f[0], f[1], 6, 6, 0, 4); M.civ.push({ x: f[0], z: f[1], rot: 0, type: 'fort', w: 6, d: 6, seed: 1, y: getH(f[0], f[1]) }); }
   const KIND = { port: ['containers', 'containers', 'containers', 'containers', 'warehouse', 'warehouse', 'tank', 'station', 'tower'], industrial: ['warehouse', 'warehouse', 'warehouse', 'tank', 'tank', 'silo', 'apt', 'ruin', 'station', 'containers'], tankfarm: ['tank', 'tank', 'tank', 'tank', 'warehouse', 'station', 'silo'] };
   const townList = (def.sector && def.sector.towns || []).map(t => [t, true]).concat((def.center && def.center.towns || []).map(t => [t, false]));
   for (const [t, isSector] of townList) {

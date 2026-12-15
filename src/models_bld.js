@@ -1098,7 +1098,7 @@ const ROLE = {
 };
 
 /* roles that stand on bare ground: no base slab */
-const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy'];
+const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy', 'civ'];
 const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
