@@ -120,6 +120,7 @@ export function createFx(scene) {
 
   function boom(x, y, z, size, kind = 'he') {
     const s = size;
+    if (kind === 'smoke') { for (let i = 0; i < 36; i++) { const ang = Math.random() * TAU, r = Math.sqrt(Math.random()) * s; smoke.emit(x + Math.cos(ang) * r * .4, y + .6, z + Math.sin(ang) * r * .4, Math.cos(ang) * rnd(1.5, 4), rnd(.4, 1.4), Math.sin(ang) * rnd(1.5, 4), rnd(5, 7), s * .4, s * 1.1, .78, .79, .8, .75, 0, 1.2); } return; }
     if (kind === 'dust') { for (let i = 0; i < 10; i++) { const a = Math.random() * TAU; smoke.emit(x, y + .3, z, Math.cos(a) * rnd(1, 4), rnd(.5, 2), Math.sin(a) * rnd(1, 4), rnd(.8, 1.6), s * .5, s * 1.6, .66, .6, .5, .5, 0, 1.5); } return; }
     if (kind === 'mega') {
       /* strategic strike: flash, fireball, a rising column with a cap, a ground surge and thrown debris */

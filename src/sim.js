@@ -54,7 +54,7 @@ export function createGame(cfg, fx) {
   };
   G.hidden = hidden;
   G.sees = (team, e) => e.team === team || (!e.in && (cfg.fog === false || G.vis[team].now[vcell(e.x, e.z)] === 1) && !hidden(team, e));
-  const painted = (t, team) => (t.pT && t.pT[team] > G.t) || (relayOf[team] && G.sees(team, t));
+  const painted = (t, team) => !(t.gpsT > G.t) && ((t.pT && t.pT[team] > G.t) || (relayOf[team] && G.sees(team, t)));
   const relayOf = {};
   G.seesAt = (team, x, z) => cfg.fog === false || G.vis[team].now[vcell(x, z)] === 1;
   G.seenAt = (team, x, z) => cfg.fog === false || G.vis[team].seen[vcell(x, z)] === 1;
@@ -225,7 +225,7 @@ export function createGame(cfg, fx) {
     G.fx.die(e);
     if (pl && e.kind === 'bld' && !e.sold) G.ev.push({ k: 'lost', p: e.p, x: e.x, z: e.z, name: e.def.name });
   }
-  G.kill = kill;
+  G.kill = kill; G.hurt = hurt;
   function hurt(t, dmg, w, src, k = 1) {
     if (!t.alive || t.def.neutral || (t.def.civ && t.occ < 0)) return;
     let m = DMG[w.type][t.def.armor] * k;
@@ -233,6 +233,14 @@ export function createGame(cfg, fx) {
     if (w.top && t.def.armor === 'heavy') m *= w.top;                                    /* Javelin top attack */
     if (t.def.armor === 'inf' && t.kind === 'unit') { if (t.covT > G.t) m *= .75; if (lastStand(t)) m *= .8; }   /* dug in by an engineer, conscript last stand */
     if (w.bldBonus && t.kind === 'bld') m *= w.bldBonus;
+    if (t.kind === 'unit') {
+      const td = t.def, direct = !w.splash;
+      if (direct && t.smkT > G.t) m *= .5;                                                    /* Humvee smoke screen */
+      if (td.front && src && src.x != null && (w.type === 'cannon' || w.type === 'missile') && Math.abs(angDiff(Math.atan2(src.x - t.x, src.z - t.z), t.rot)) < 1) m *= .8;   /* Abrams frontal armor */
+      if (td.era && (w.type === 'missile' || w.type === 'rocket') && !w.tandem && !w.top && !(t.eraT > G.t)) { m *= .25; t.eraT = G.t + td.era; G.fx.intercept(t.x, gy(t.x, t.z) + 1.6, t.z, t); }   /* T-90 reactive armor */
+      if (td.evade && direct && t.v > t.speed * .6) m *= .6;                                 /* quad bike at full throttle */
+      if (td.hull && hullDown(t)) m *= .8;                                                      /* T-55 hull down */
+    }
     if (m <= 0) return;
     const pl = G.players[t.p], sp = src ? G.players[src.p] : null, sd = src && src.def, ground = t.kind === 'bld' || (t.def.armor !== 'inf' && !isAir(t));
     if (pl && t.kind === 'unit') { if (pl.ch === 'arms') m *= .87; if (t.cmdT > G.t) m *= .9; if (t.def.jet && t.st !== 'park' && (w.type === 'bullet' || w.type === 'autocannon')) m *= .55; }
@@ -246,8 +254,10 @@ export function createGame(cfg, fx) {
     t.hp -= dmg * m; t.hitT = G.t;
     if (t.kind === 'unit' && t.def.tags.includes('veh') && !isAir(t)) {
       if (w.shock) { t.cd = Math.max(t.cd, w.shock); t.cd2 = Math.max(t.cd2 || 0, w.shock); t.shockT = G.t + w.shock; G.fx.stun(t); }   /* HJ-12 crew shock */
-      if (w.burn) { t.burnT = G.t + w.burn; t.burnBy = src && src.alive ? src.id : 0; }   /* RPG fire */
+      if (typeof w.burn === 'number') { t.burnT = G.t + w.burn; t.burnBy = src && src.alive ? src.id : 0; }   /* RPG fire */
     }
+    if (w.pin && t.kind === 'unit' && t.def.armor === 'inf' && t.hp > 0 && !(G.t < (t.pinT || -9) + 2)) { t.pinT = G.t + w.pin; t.cd = Math.max(t.cd, w.pin); t.cd2 = Math.max(t.cd2 || 0, w.pin); G.fx.stun(t); }   /* Msta suppression */
+    if (t.def.smoke && t.hp > 0 && t.hp < t.maxHp * .6 && !(t.smkCd > G.t)) smoke(t);
     if (pl) {
       if (src && src.alive) { pl.alert = { x: t.x, z: t.z, t: G.t, bld: t.kind === 'bld', sx: src.x, sz: src.z }; if (src.id && t.kind === 'unit') react(t, src); }
       if (G.t - pl.warnT > 12 && (t.kind === 'bld' || t.def.role)) { pl.warnT = G.t; G.ev.push({ k: 'attacked', p: t.p, x: t.x, z: t.z }); }
@@ -289,6 +299,14 @@ export function createGame(cfg, fx) {
   G.shoot = shoot;
   const lastStand = e => e.def.last && e.hp < e.maxHp * .35;
   const rof = e => (e.rofM || 1) * (lastStand(e) ? 1.4 : 1);
+  /* a T-55 that has sat still for a few seconds is hull down: harder to hit and shooting a little farther */
+  const hullDown = e => !(e.v > .5) && G.t - (e.mvT != null ? e.mvT : e.born) > 3;
+  /* Humvee smoke launchers: once badly hurt, it screens itself and everything close by; direct fire into the cloud does half damage */
+  const SMOKE_CD = 30;
+  function smoke(e) {
+    e.smkCd = G.t + SMOKE_CD; G.fx.boom(e.x, gy(e.x, e.z), e.z, 6, 'smoke');
+    near(e.x, e.z, 8, t => { if (t.alive && t.team === e.team && t.kind === 'unit' && !isAir(t) && d2(e, t) < 7) t.smkT = G.t + 6; });
+  }
   /* lob something along an arc and let it go off where it lands (grenades, dead man's switch) */
   function lob(src, x, y, z, tx, tz, dmg, w) {
     const L = Math.hypot(tx - x, tz - z), dur = Math.max(.05, L / PSPD.arc);
@@ -298,31 +316,48 @@ export function createGame(cfg, fx) {
     const a = e.tur || e.kind === 'bld' ? e.trot : e.rot, L = e.kind === 'bld' ? 2 : e.r * .9;
     return [e.x + Math.sin(a) * L, (e.kind === 'bld' ? e.gh : gy(e.x, e.z)) + e.h + (e.kind === 'bld' ? 2 : e.def.fly ? -.2 : e.def.armor === 'inf' ? 1.3 : 1.7), e.z + Math.cos(a) * L];
   }
-  const wr = (e, w, T) => w.range * (e.rangeM || 1) * (e.garR || 1) * (e.p >= 0 && G.players[e.p].ch === 'prec' ? 1.12 : 1) * (T && e.def.link && painted(T, e.team) ? 1.2 : 1) * (T && !e.def.fly && !isAir(T) && gy(e.x, e.z) - gy(T.x, T.z) > 2.2 ? 1.15 : 1);
-  function aps(T) { if (T.kit !== 'aps' || T.apsT > G.t) return false; T.apsT = G.t + 12; G.fx.intercept(T.x, gy(T.x, T.z) + T.h + 2.2, T.z, T); return true; }
+  const wr = (e, w, T) => w.range * (e.rangeM || 1) * (e.garR || 1) * (e.def.hull && hullDown(e) ? 1.1 : 1) * (e.p >= 0 && G.players[e.p].ch === 'prec' ? 1.12 : 1) * (T && e.def.link && painted(T, e.team) ? 1.2 : 1) * (T && !e.def.fly && !isAir(T) && gy(e.x, e.z) - gy(T.x, T.z) > 2.2 ? 1.15 : 1);
+  function aps(T) { if ((T.kit !== 'aps' && !T.def.aps) || T.apsT > G.t) return false; T.apsT = G.t + (T.kit === 'aps' ? 12 : T.def.aps); G.fx.intercept(T.x, gy(T.x, T.z) + T.h + 2.2, T.z, T); return true; }
   function fire(e, wi, T) {
     const d = e.def, w = wi ? d.w2 : d.w, ck = wi ? 'cd2' : 'cd';
-    if ((w.minRange || w.range >= 40) && G.cbrs.length) for (const c of G.cbrs) if (c.team !== e.team && Math.hypot(c.x - e.x, c.z - e.z) < c.r) { G.reveal.push({ team: c.team, x: e.x, z: e.z, r: 8, until: G.t + 6 }); (e.dT || (e.dT = {}))[c.team] = G.t + 6; }
-    if (w.burst) { if (!e.bl) e.bl = w.burst; e.bl--; e[ck] = e.bl > 0 ? w.burstGap : w.reload / rof(e); } else e[ck] = w.reload / rof(e);
+    if ((w.minRange || w.range >= 40) && G.cbrs.length && !(e.scootT > G.t)) for (const c of G.cbrs) if (c.team !== e.team && Math.hypot(c.x - e.x, c.z - e.z) < c.r) { G.reveal.push({ team: c.team, x: e.x, z: e.z, r: 8, until: G.t + 6 }); (e.dT || (e.dT = {}))[c.team] = G.t + 6; }
+    if (w.burst) { if (!e.bl) e.bl = w.burst; e.bl--; e[ck] = e.bl > 0 ? w.burstGap : w.reload / rof(e); if (!e.bl && d.scoot) e.scootT = G.t + d.scoot; } else e[ck] = w.reload / rof(e);
+    if (d.ramp) { e.rampN = e.rampId === T.id ? Math.min(d.ramp, (e.rampN || 0) + 1) : 0; e.rampId = T.id; }   /* Guardian laser heats up on one target */
     const amb = d.ghillie && !(e.v > .5) && G.t - e.fireT > 8;   /* the first shot after lying in wait is aimed: double damage */
     e.fireT = G.t; e.fireW = wi;
-    const dmg = w.dmg * (e.dmgM || 1) * RANKS[e.vet].dmg * (amb ? 2 : 1), [mx, my, mz] = muzzleOf(e);
+    const dmg = w.dmg * (e.dmgM || 1) * RANKS[e.vet].dmg * (amb ? 2 : 1) * (d.ramp ? 1 + .15 * e.rampN : 1), [mx, my, mz] = muzzleOf(e);
     if (d.ghillie) { G.fx.tracer(e, T, w, mx, my, mz); hurt(T, dmg, w, e); snipeHit(e, T, amb); return; }
     G.fx.muzzle(e, wi, w);
-    if (w.proj === 'tracer') { G.fx.tracer(e, T, w, mx, my, mz); hurt(T, dmg, w, e); return; }
+    if (w.proj === 'tracer') {
+      G.fx.tracer(e, T, w, mx, my, mz); hurt(T, dmg, w, e);
+      if (w.prox && isAir(T)) near(T.x, T.z, w.prox + 3, o => { if (o !== T && o.alive && o.team !== e.team && isAir(o) && d2(o, T) < w.prox) hurt(o, dmg * .5, w, e); });   /* Tunguska proximity fuze */
+      return;
+    }
     if (w.proj === 'beam' || w.proj === 'pulse' || w.proj === 'plant') { G.fx.beam(e, T, w, mx, my, mz); hurt(T, dmg, w, e); if (w.steal) siphon(e, T, w.steal); return; }
     const air = isAir(T), ty = (T.kind === 'bld' ? T.gh + 1.5 : gy(T.x, T.z) + T.h + 1);
     let k = w.proj; if (k === 'rocket' && (air || w.range < 26)) k = 'missile';
     if (k === 'shell' || k === 'missile') {
       const p = shoot({ k, vis: w.proj, x: mx, y: my, z: mz, tgt: T.id, tx: T.x, ty, tz: T.z, spd: PSPD[k] * (d.jet ? 1.5 : 1), dmg, w, src: e.id, p: e.p, team: e.team, air });
-      if (k === 'missile' && T.def.jet && T.st !== 'park' && !(T.flT > G.t)) { T.flT = G.t + (G.players[T.p] && G.players[T.p].flare ? 1.6 : 3.2); p.tgt = 0; p.air = true; p.tx = T.x + (rng() - .5) * 16; p.tz = T.z + (rng() - .5) * 16; p.ty = ty - 5; G.fx.flare(T); }
+      if (k === 'missile' && !air && T.ecmT > G.t && !w.tandem && rng() < .3) { p.tgt = 0; p.tx = T.x + (rng() - .5) * 14; p.tz = T.z + (rng() - .5) * 14; p.ty = gy(p.tx, p.tz); G.fx.flare(T); }   /* spoofed by a TLS jammer */
+      else if (k === 'missile' && T.def.jet && T.st !== 'park' && !(T.flT > G.t)) { T.flT = G.t + (G.players[T.p] && G.players[T.p].flare ? 1.6 : 3.2); p.tgt = 0; p.air = true; p.tx = T.x + (rng() - .5) * 16; p.tz = T.z + (rng() - .5) * 16; p.ty = ty - 5; G.fx.flare(T); }
     }
     else {
-      const sp = w.spread || (k === 'scud' ? 0 : 1.6), a = rng() * TAU, rr = Math.sqrt(rng()) * sp, tx = T.x + Math.cos(a) * rr + (T.vx || 0) * .6, tz = T.z + Math.sin(a) * rr + (T.vz || 0) * .6;
+      if (d.split && w.burst && !air) T = splitTarget(e, T, w.burst - e.bl);
+      const gd = d.excal && !air && (e.shN = (e.shN || 0) + 1) % d.excal === 0;   /* every third Paladin shell is guided */
+      const sp = (gd ? 0 : w.spread || (k === 'scud' ? 0 : 1.6)) * (T.gpsT > G.t ? 2 : 1) + (T.gpsT > G.t ? 3 : 0), a = rng() * TAU, rr = Math.sqrt(rng()) * sp, tx = T.x + Math.cos(a) * rr + (gd ? 0 : (T.vx || 0) * .6), tz = T.z + Math.sin(a) * rr + (gd ? 0 : (T.vz || 0) * .6);
       const L = Math.hypot(tx - mx, tz - mz), dur = Math.max(1, L / PSPD[k]);
       const p = shoot({ k, vis: k, x: mx, y: my, z: mz, sx: mx, sy: my, sz: mz, tx, ty: gy(tx, tz), tz, dur, arc: k === 'scud' ? Math.min(60, L * .7) : k === 'arc' ? L * .3 : L * .16, dmg, w, src: e.id, p: e.p, team: e.team });
       if (w.flare) { const team = e.team; p.onHit = q => G.reveal.push({ team, x: q.x, z: q.z, r: w.flare, until: G.t + 8 }); }
+      if (gd && T.kind === 'unit') p.home = T.id;
+      if (Array.isArray(w.burn)) p.burn = w.burn;
+      if (w.nopd) p.nopd = 1;
     }
+  }
+  /* HIMARS spreads one salvo over the enemies around its target, one rocket each in turn */
+  function splitTarget(e, T, i) {
+    const ts = [T]; near(T.x, T.z, 14, t => { if (t !== T && t.alive && t.team !== e.team && t.p >= 0 && !isAir(t) && t.def.role !== 'derrick' && d2(t, T) < 9 && G.sees(e.team, t)) ts.push(t); });
+    if (ts.length > 1) { const rest = ts.slice(1).sort((a, b) => a.id - b.id); ts.length = 1; ts.push(...rest); }
+    return ts[(i - 1 + ts.length) % ts.length];
   }
   /* the cyber specialist's pulse on a building also drains the owner's account */
   function siphon(e, T, max) {
@@ -343,6 +378,7 @@ export function createGame(cfg, fx) {
       const p = P[i]; if (p.dead) continue; p.px = p.x; p.py = p.y; p.pz = p.z; p.t += DT; let hit = false;
       if (p.dur) {
         const u = Math.min(1, p.t / p.dur);
+        if (p.home) { const T = G.byId.get(p.home); if (T && T.alive && !isAir(T)) { p.tx = T.x; p.tz = T.z; p.ty = gy(T.x, T.z); } }
         p.x = p.sx + (p.tx - p.sx) * u; p.z = p.sz + (p.tz - p.sz) * u; p.y = p.sy + (p.ty - p.sy) * u + p.arc * 4 * u * (1 - u);
         hit = u >= 1;
       } else {
@@ -391,7 +427,7 @@ export function createGame(cfg, fx) {
     }
     const want = Math.atan2(dx, dz), df = Math.abs(angDiff(want, e.rot));
     e.rot = turnTo(e.rot, want, d.turn * DT);
-    let sp = e.speed * (inf ? 1 : df > 1 ? 0 : df > .5 ? .45 : 1);
+    let sp = e.speed * (inf ? 1 : df > 1 ? 0 : df > .5 ? .45 : 1) * (e.scootT > G.t ? 1.4 : 1);
     if (!inf && M.fieldAt(M.fRoad, e.x, e.z) < .5) sp *= 1.15;
     if (last) sp = Math.min(sp, Math.max(2.5, L * 3));
     e.v += clamp(sp - e.v, -e.speed * 4 * DT, e.speed * 2 * DT);
@@ -845,7 +881,7 @@ export function createGame(cfg, fx) {
     air.forEach((e, i) => { const [tx, tz] = fa[i]; e.tgt = 0; e.ch = 0; e.egress = 0; if (e.def.jet && e.st === 'park' && e.ammo <= 0) return; e.o = { t: type, x: tx, z: tz }; if (!e.def.fw) { e.gx = tx; e.gz = tz; } });
   }
   /* commands arrive from other computers in multiplayer, so check their shape before any of them touches game state */
-  const XY = { move: 1, guard: 1, build: 1, rally: 1, power: 1, mission: 1 }, STR = ['id', 'bid', 'u', 'to', 'doc'], INT = ['b', 'tgt', 'i', 'pile'];
+  const XY = { move: 1, guard: 1, build: 1, rally: 1, power: 1, mission: 1 }, STR = ['id', 'bid', 'u', 'to', 'doc'], INT = ['b', 'tgt', 'i', 'pile', 'one'];
   const okStr = v => typeof v === 'string' && v.length <= 40 && !(v in Object.prototype);
   function cleanCmd(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c) || !okStr(c.k)) return null;
@@ -941,7 +977,7 @@ export function createGame(cfg, fx) {
       case 'enter': { const T = G.byId.get(c.tgt); if (!T || !mayUse(T, pi) || !(T.def.net || T.def.gar || T.def.carry || T.def.ride) || (T.kind === 'bld' && !T.done)) return false; let any = false; for (const e of own(pi, c.ids)) if (e !== T && !e.def.fly && canEnter(e, T)) { halt(e); e.tgt = 0; e.o = { t: 'enter', tgt: T.id }; any = true; } return any; }
       case 'unload': {
         const T = G.byId.get(c.b); if (!T || !mayUse(T, pi) || T.in || !(T.def.net || T.def.gar || T.def.carry || T.def.ride)) return false; const k = inKey(T); let i = 0;
-        for (const u of pl.units) if (u.alive && u.in === k) { const a = i++ * 2.4; placeOut(u, T.x + Math.cos(a) * (T.r + 2 + (i >> 3)), T.z + Math.sin(a) * (T.r + 2 + (i >> 3))); }
+        for (const u of pl.units) if (u.alive && u.in === k && (c.one == null || u.id === c.one)) { const a = i++ * 2.4; placeOut(u, T.x + Math.cos(a) * (T.r + 2 + (i >> 3)), T.z + Math.sin(a) * (T.r + 2 + (i >> 3))); }
         return i > 0;
       }
     }
@@ -1056,6 +1092,17 @@ export function createGame(cfg, fx) {
     e.nadeT = G.t + NADE_CD; e.fireT = G.t; lob(e, e.x, gy(e.x, e.z) + 1.6, e.z, T.x, T.z, NADE_W.dmg, NADE_W);
   }
 
+  /* the Bradley's TOW: while halted, a wire-guided missile at the nearest enemy vehicle every so often, on top of the chain gun */
+  function tow(e) {
+    const tw = e.def.tow; let T = null, td = tw.range;
+    near(e.x, e.z, tw.range + 2, t => { if (t.alive && t.team !== e.team && t.kind === 'unit' && t.p >= 0 && !isAir(t) && t.def.armor !== 'inf' && G.sees(e.team, t)) { const d = d2(e, t) - t.r * .7; if (d < td && d > 4) { td = d; T = t; } } });
+    if (!T) return;
+    e.towT = G.t + tw.cd; e.fireT = G.t; const [mx, my, mz] = muzzleOf(e);
+    shoot({ k: 'missile', vis: 'missile', x: mx, y: my + .4, z: mz, tgt: T.id, tx: T.x, ty: gy(T.x, T.z) + T.h + 1, tz: T.z, spd: PSPD.missile, dmg: tw.dmg * (e.dmgM || 1) * RANKS[e.vet].dmg, w: TOW_W, src: e.id, p: e.p, team: e.team, air: false });
+    G.fx.muzzle(e, 0, TOW_W);
+  }
+  const TOW_W = { type: 'missile', proj: 'missile' };
+
   /* a medic riding or garrisoned treats the others in the same building or vehicle */
   function medInside(e, dt) {
     const h = e.def.heal; for (const t of G.players[e.p].units) if (t !== e && t.alive && t.in === e.in && t.hp < t.maxHp && t.def.tags.includes(h.tag)) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * h.rate * (h.triage && t.hp < t.maxHp * .4 ? 2 : 1) * dt); G.fx.heal(t); }
@@ -1079,6 +1126,11 @@ export function createGame(cfg, fx) {
       if (d.cloak && !dark) near(e.x, e.z, d.cloak, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.cloak) t.clk = till; });
       if (d.spoof && !dark) near(e.x, e.z, d.spoof, t => { if (t.team !== e.team && t.kind === 'unit' && (t.def.auton || t.def.auto) && d2(e, t) < d.spoof) t.spT = till; });
       if (d.nade && !(e.nadeT > G.t) && !dark) nade(e);
+      if (d.ecm && !dark) near(e.x, e.z, d.ecm, t => { if (t.team === e.team && t.kind === 'unit' && d2(e, t) < d.ecm) t.ecmT = till; });
+      if (d.gps && !dark) near(e.x, e.z, d.gps, t => { if (t.team === e.team && t.kind === 'unit' && !t.def.fly && d2(e, t) < d.gps) t.gpsT = till; });
+      if (d.radar && !dark) near(e.x, e.z, d.radar, t => { if (t.team !== e.team && t.p >= 0 && isAir(t) && d2(e, t) < d.radar) { (t.dT || (t.dT = {}))[e.team] = till; G.reveal.push({ team: e.team, x: t.x, z: t.z, r: 4, until: till }); } });
+      if (d.hull && e.v > .5) e.mvT = G.t;
+      if (d.tow && !dark && !(e.towT > G.t) && !(e.v > .5)) tow(e);
       if (d.fort && !(e.v > .5) && !dark) near(e.x, e.z, d.fort, t => { if (t.team === e.team && t.kind === 'unit' && t.def.armor === 'inf' && d2(e, t) < d.fort) t.covT = till; });
       if (e.burnT > G.t && unit) { e.hp -= e.maxHp * .03 * dt; if (e.hp <= 0) { kill(e, G.byId.get(e.burnBy) || null); continue; } }
       if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
