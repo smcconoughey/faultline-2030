@@ -2,6 +2,6 @@
   "name": "faultline-2030",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node tools/build.mjs", "build:single": "node tools/build.mjs src/main.js faultline.html --inline-art", "sim": "node tools/simrun.mjs", "test": "node --test tools/test/sim.test.mjs tools/test/ride.test.mjs tools/test/garrison.test.mjs tools/test/medic-sniper.test.mjs tools/test/infantry-abilities.test.mjs tools/test/motor-pool.test.mjs" },
+  "scripts": { "build": "node tools/build.mjs", "build:single": "node tools/build.mjs src/main.js faultline.html --inline-art", "sim": "node tools/simrun.mjs", "test": "node --test tools/test/sim.test.mjs tools/test/ride.test.mjs tools/test/garrison.test.mjs tools/test/medic-sniper.test.mjs tools/test/infantry-abilities.test.mjs tools/test/motor-pool.test.mjs tools/test/raider.test.mjs" },
   "devDependencies": { "esbuild": "^0.28.2", "three": "0.160.0" }
 }

@@ -65,7 +65,7 @@ test('a medic riding in a Humvee treats the other riders', () => {
 
 test('a sniper stays hidden while still, shows itself when it fires or moves, and outranges riflemen', () => {
   const G = game(), { x, z } = field(G);
-  const snp = G.addUnit('a_sniper', 2, x, z, 0), foe = G.addUnit('c_ranger', 0, x + 26, z, 0), team0 = G.players[0].team;
+  const snp = G.addUnit('a_sniper', 2, x, z, 0), foe = G.addUnit('c_engineer', 0, x + 26, z, 0), team0 = G.players[0].team;
   snp.fireT = -9; assert.ok(!G.sees(team0, snp), 'hidden when still');
   let fired = false; for (let i = 0; i < 300 && foe.alive; i++) { G.step(); if (snp.fireT > 0 && !fired) { fired = true; assert.ok(G.sees(team0, snp), 'seen right after firing'); } }
   assert.ok(fired, 'sniper fired'); assert.ok(!foe.alive || foe.hp < foe.maxHp * .5, 'and hit hard');
