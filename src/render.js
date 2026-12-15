@@ -421,12 +421,15 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
     buildWorld();
     const pl = g.players[local] || g.players[0]; R.cam.x = pl.sx; R.cam.z = pl.sz; R.cam.dist = 105; R.cam.yaw = 0; R.cam.y = gy(pl.sx, pl.sz);
   };
+  let sweepT = 0;
   R.frame = (alpha, dt) => {
     if (!G) return; R.time += dt; fowU.uTime.value = R.time; const t = R.time;
     fowT += dt; if (fowT > .08) { updFow(Math.min(1, fowT * 5)); fowT = 0; }
+    if ((sweepT += dt) > 1) { sweepT = 0; for (const [id, v] of views) if (!v.e.alive) { scene.remove(v.g); views.delete(id); } }
     updCamera(dt);
     let rn = 0; const pxPerU = R.h / (2 * Math.tan(camera.fov * Math.PI / 360));
     for (const e of G.ents) {
+      if (!e.alive) continue; /* killed this tick: die() already took its view, a new one would freeze in place */
       const v = views.get(e.id) || makeView(e); sync(v, e, alpha, dt);
       if (!v.g.visible) { v.sx = -1e4; continue; }
       const gp = v.g.position; _v.set(gp.x, gp.y + v.mh * .45, gp.z); const dist = _v.distanceTo(camera.position); _v.project(camera);
