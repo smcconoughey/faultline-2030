@@ -337,15 +337,24 @@ export function createUI(R, app) {
   }
 
   /* ---------- orders ---------- */
+  /* cursor shown over a garrison / boarding target: arrow into a doorway */
+  const ENTER_CUR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M14 3h10v22H14" fill="none" stroke="#000" stroke-width="5" stroke-linejoin="round"/><path d="M14 3h10v22H14" fill="none" stroke="#6fc3ff" stroke-width="2.5" stroke-linejoin="round"/><path d="M3 14h13m-5-5 5 5-5 5" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 14h13m-5-5 5 5-5 5" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')}") 3 14, pointer`;
   const isEnemy = e => e.team !== pl.team && (e.p >= 0 || (e.def.civ && e.occ >= 0));
-  function context(x, z, T) {
+  /* garrison / boarding: anything my selected units could climb into, picked generously around the cursor */
+  const canHold = (T, units) => T && T.alive && !T.in && (T.def.net || T.def.gar || T.def.carry || T.def.ride) && (T.kind === 'unit' || T.done) && units.some(u => u !== T && !u.def.fly && G.canEnter(u, T));
+  function garTarget(mx, my, units, T) {
+    if (!units.length) return null; if (canHold(T, units)) return T;
+    if (T && (isEnemy(T) || T.kind === 'bld')) return null; /* a direct click on an enemy or another building means that, not a garrison */
+    return R.grabAt(mx, my, c => canHold(c, units));
+  }
+  function context(x, z, T, mx, my) {
     const es = selEnts().filter(mine); if (!es.length) return;
     const units = es.filter(e => e.kind === 'unit'), ids = units.map(e => e.id);
     if (!units.length) { for (const b of es) if (b.kind === 'bld') { cmd({ k: 'rally', b: b.id, x, z }); R.ping(x, z, 0xffd040); } return; }
     const au = units.filter(e => e.def.auton); if (au.length) { const by = {}; for (const e of au) { const doc = e.ms ? e.ms.doc : e.def.auton[0]; (by[doc] = by[doc] || []).push(e.id); } for (const doc in by) cmd({ k: 'mission', ids: by[doc], doc, x: T && isEnemy(T) ? T.x : x, z: T && isEnemy(T) ? T.z : z }); R.ping(x, z, 0x7fd0ff); if (au.length === units.length) { sfx('click'); return; } }
     if (T && isEnemy(T) && T.def.role !== 'derrick') { cmd({ k: 'attack', ids, tgt: T.id }); R.ping(T.x, T.z, 0xff5544); sfx('click'); return; }
     if (T && T.def.role === 'derrick' && T.team !== pl.team) { const cap = units.filter(e => e.def.capt).map(e => e.id); if (cap.length) { cmd({ k: 'capture', ids: cap, tgt: T.id }); R.ping(T.x, T.z, 0xffffff); sfx('click'); return; } }
-    if (T && (T.p === me || (T.def.civ && (T.occ < 0 || T.occ === me))) && (T.def.net || T.def.gar || T.def.carry || T.def.ride) && (T.kind === 'unit' || T.done) && !ids.includes(T.id)) { if (cmd({ k: 'enter', ids, tgt: T.id })) { R.ping(T.x, T.z, 0x6fc3ff); sfx('click'); return; } }
+    { const C = mx != null ? garTarget(mx, my, units, T) : canHold(T, units) ? T : null; if (C && cmd({ k: 'enter', ids: ids.filter(id => id !== C.id), tgt: C.id })) { R.ping(C.x, C.z, 0x6fc3ff); sfx('click'); return; } }
     if (T && T.p === me && T.kind === 'bld') {
       const bl = units.filter(e => e.def.role === 'builder').map(e => e.id), jets = units.filter(e => e.def.jet).map(e => e.id), hl = units.filter(e => e.def.role === 'hauler').map(e => e.id);
       if (bl.length && (!T.done || T.hp < T.maxHp)) { cmd({ k: 'work', ids: bl, tgt: T.id }); R.ping(T.x, T.z, 0x6fc3ff); sfx('click'); return; }
@@ -390,7 +399,7 @@ export function createUI(R, app) {
   document.addEventListener('mouseleave', () => { mouse.in = false; const m = 40, x = mouse.x, y = mouse.y; mouse.out = G && (x < m || y < m || x > innerWidth - m || y > innerHeight - m) ? { dx: x < m ? -1 : x > innerWidth - m ? 1 : 0, dz: y < m ? -1 : y > innerHeight - m ? 1 : 0 } : null; });
   addEventListener('mouseup', ev => {
     if (!G || !drag) return; const d = drag; drag = null; $('#selbox').style.display = 'none';
-    if (d.r && ev.button === 2 && !d.moved && !spectate) { const g = R.pick(d.x0, d.y0); if (g) context(g.x, g.z, R.entAt(d.x0, d.y0)); return; }
+    if (d.r && ev.button === 2 && !d.moved && !spectate) { const g = R.pick(d.x0, d.y0); if (g) context(g.x, g.z, R.entAt(d.x0, d.y0), d.x0, d.y0); return; }
     if (d.pan || ev.button !== 0) return;
     if (d.box && !mode) {
       let list = R.inBox(Math.min(d.x, ev.clientX), Math.min(d.y, ev.clientY), Math.max(d.x, ev.clientX), Math.max(d.y, ev.clientY), mine);
@@ -514,13 +523,16 @@ export function createUI(R, app) {
     }
     events(); if (!G) return;
     const overHud = mouse.y > innerHeight - barH, g = !overHud && mouse.in ? R.pick(mouse.x, mouse.y) : null, T = !overHud && mouse.in ? R.entAt(mouse.x, mouse.y) : null;
-    R.hover = T ? T.id : 0;
+    let GT = null;
+    if (!mode && !spectate && !overHud && mouse.in && !(drag && (drag.box || drag.moved))) { const us = selEnts().filter(e => mine(e) && e.kind === 'unit'); if (us.length) GT = garTarget(mouse.x, mouse.y, us, T); }
+    R.hover = GT ? GT.id : T ? T.id : 0;
     if (mode && mode.t === 'place') { if (g) { const [sx, sz] = G.snapB(mode.def, g.x, g.z); R.ghostAt(g.x, g.z, G.canPlace(mode.def, sx, sz, G.cfg.fog === false ? null : pl.team) && pl.credits >= costOf(pl, mode.def)); } }
     else if (mode && mode.t === 'power' && g) R.setReticle(POW[mode.id].r, g.x, g.z, POW[mode.id].dmg ? 0xff5540 : 0x7fd0ff);
     else if (mode && mode.t === 'mission' && g) R.setReticle(DOCS[mode.doc].r, g.x, g.z, 0x7fd0ff);
     else if (mode && mode.t === 'guard' && g) R.setReticle(30, g.x, g.z, 0x66ff99);
-    cv.style.cursor = mode ? 'crosshair' : T && !spectate && isEnemy(T) && selEnts().some(e => mine(e) && e.def.w) ? 'crosshair' : 'default';
+    cv.style.cursor = mode ? 'crosshair' : GT ? ENTER_CUR : T && !spectate && isEnemy(T) && selEnts().some(e => mine(e) && e.def.w) ? 'crosshair' : 'default';
     R.overlay(octx, dt);
+    if (GT) { const t = (GT.kind === 'bld' ? 'GARRISON ' : 'BOARD ') + G.usedIn(GT) + '/' + G.capOf(GT); octx.font = 'bold 11px system-ui'; octx.textAlign = 'left'; octx.lineWidth = 3; octx.strokeStyle = 'rgba(0,0,0,.85)'; octx.fillStyle = '#6fc3ff'; octx.strokeText(t, mouse.x + 18, mouse.y + 26); octx.fillText(t, mouse.x + 18, mouse.y + 26); }
     shown += (pl.credits - shown) * Math.min(1, dt * 10); if (Math.abs(pl.credits - shown) < 1) shown = pl.credits;
     $('#cash').textContent = '$' + Math.round(shown).toLocaleString('en-US'); $('#clock').textContent = fmtTime(G.t);
     { const bw = $('#bw'), on = pl.bwCap > 0 || pl.bwUse > 0; bw.style.display = on ? 'flex' : 'none'; if (on) { const t = $('#bwt'); t.textContent = pl.bwUse + ' / ' + pl.bwCap; t.style.color = pl.bwUse > pl.bwCap ? '#f05545' : ''; } }
