@@ -77,6 +77,21 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | m_j20 | [Chinese J-20S.jpg](https://commons.wikimedia.org/wiki/File:Chinese_J-20S.jpg) | CC0 | Military Watch Magazine |
 | a_mortar | [ANA demonstrate excellence, graduate mortar training 130103-A-AA123-006.jpg](https://commons.wikimedia.org/wiki/File:ANA_demonstrate_excellence,_graduate_mortar_training_130103-A-AA123-006.jpg) | Public domain | https://www.dvidshub.net/image/810499 |
 | a_saboteur | [A Pacific Architects & Engineer truck that was hit by a satchel charge during an attack on the 6th Convalescent Center.jpg](https://commons.wikimedia.org/wiki/File:A_Pacific_Architects_%26_Engineer_truck_that_was_hit_by_a_satchel_charge_during_an_attack_on_the_6th_Convalescent_Center.jpg) | Public domain | https://www-fold3-com.wikipedialibrary.idm.oclc.org/image/270439438/cc60166-page-1-us-phot |
+| a_quad | [Polaris MRZRs on an LCAC, May 2022.jpg](https://commons.wikimedia.org/wiki/File:Polaris_MRZRs_on_an_LCAC,_May_2022.jpg) | Public domain | https://media.defense.gov/2022/May/26/2003006196/-1/-1/0/220520-M-WM446-1005.JPG |
+| a_breacher | [Civilian armored vehicle.jpg](https://commons.wikimedia.org/wiki/File:Civilian_armored_vehicle.jpg) | CC BY 2.0 | Flickr |
+| b_relay | [2014 QLLEX 140608-A-DY471-001.jpg](https://commons.wikimedia.org/wiki/File:2014_QLLEX_140608-A-DY471-001.jpg) | Public domain | https://www.dvidshub.net/image/1388635 |
+| b_fb_tow | ['No Slack' for the men and women changing the future of the Army 140212-A-CW513-202.jpg](https://commons.wikimedia.org/wiki/File:%27No_Slack%27_for_the_men_and_women_changing_the_future_of_the_Army_140212-A-CW513-202.jpg) | Public domain | https://www.dvidshub.net/image/1173019 |
+| b_fb_radar | [11th Airborne Division and 17th Long Range Fires and Effects Brigade deploy alongside HIMARS 260803-F-LM252-2004.jpg](https://commons.wikimedia.org/wiki/File:11th_Airborne_Division_and_17th_Long_Range_Fires_and_Effects_Brigade_deploy_alongside_HIMARS_260803-F-LM252-2004.jpg) | Public domain | 11th Airborne Division and 17th Long Range Fires and Effects Brigade deploy alongside HIMA |
+| b_heavy | [Sergey Shoigu on UVZ (2019-08-12) 03.jpg](https://commons.wikimedia.org/wiki/File:Sergey_Shoigu_on_UVZ_(2019-08-12)_03.jpg) | CC BY 4.0 | https://mil.ru/news/b31bc4e9-aca9-4a43-974c-59f75d52197e |
+| b_cyber | [COMPUTER ROOM DISCHARGE.JPG](https://commons.wikimedia.org/wiki/File:COMPUTER_ROOM_DISCHARGE.JPG) | Public domain | Own work |
+| b_pillbox | [Jambatan Merdeka (Pillbox).jpg](https://commons.wikimedia.org/wiki/File:Jambatan_Merdeka_(Pillbox).jpg) | CC BY 4.0 | Own work |
+| b_tunnel | ['TOURISTS' crawling through the Cu Chi tunnels..JPG](https://commons.wikimedia.org/wiki/File:%27TOURISTS%27_crawling_through_the_Cu_Chi_tunnels..JPG) | CC0 | Own work |
+| b_market | ['Strike Fear' soldiers complete their mission readiness exercise 131216-A-ZZ999-001.jpg](https://commons.wikimedia.org/wiki/File:%27Strike_Fear%27_soldiers_complete_their_mission_readiness_exercise_131216-A-ZZ999-001.jpg) | Public domain | https://www.dvidshub.net/image/1148530 |
+| c_cca | [201209-F-VR222-5003.jpg](https://commons.wikimedia.org/wiki/File:201209-F-VR222-5003.jpg) | Public domain | https://www.af.mil/News/Photos/igphoto/2002551841/ |
+| p_ewjam | [047-F20210309KL-1696 (51145156013).jpg](https://commons.wikimedia.org/wiki/File:047-F20210309KL-1696_(51145156013).jpg) | Public domain | 047-F20210309KL-1696 |
+| p_scraprun | [Moscow, Vladykino-Moskovskoye railway station, heaps of scrap metal (21).jpg](https://commons.wikimedia.org/wiki/File:Moscow,_Vladykino-Moskovskoye_railway_station,_heaps_of_scrap_metal_(21).jpg) | CC BY 3.0 | https://www.panoramio.com/photo/98095969 |
+| b_ied | [120405-A-LO368-008 (6981185764).jpg](https://commons.wikimedia.org/wiki/File:120405-A-LO368-008_(6981185764).jpg) | Public domain | 120405-A-LO368-008 |
+| p_dongfeng | [DF-21A TEL - Chinese Military Museum Beijing.jpg](https://commons.wikimedia.org/wiki/File:DF-21A_TEL_-_Chinese_Military_Museum_Beijing.jpg) | Public domain | Own-photo |
 
 ## Ground and surface textures
 

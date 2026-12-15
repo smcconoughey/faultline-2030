@@ -22,6 +22,10 @@ PICKS = {
 'c_cargo': (4, .5, .5, 1), 'm_hacker': (0, .45, .5, 1), 'm_command': (1, .5, .5, 1), 'm_brem': (2, .5, .55, 1.1),
 'm_tos': (0, .5, .55, 1.2),
 'm_j20': (1, .4, .5, 1), 'a_mortar': (2, .5, .5, 1), 'a_saboteur': (0, .5, .5, 1),
+'a_quad': (1, .5, .55, 1), 'a_breacher': (2, .5, .55, 1.1), 'b_relay': (1, .5, .45, 1.1), 'b_fb_tow': (0, .4, .4, 1),
+'b_fb_radar': (0, .45, .5, 1), 'b_heavy': (2, .55, .7, 1.6), 'b_cyber': (2, .5, .55, 1), 'b_pillbox': (0, .2, .7, 1.7),
+'b_tunnel': (1, .5, .5, 1), 'b_market': (2, .5, .6, 1.1), 'c_cca': (0, .5, .5, 1), 'p_ewjam': (0, .62, .82, 2.4),
+'p_scraprun': (2, .5, .6, 1), 'b_ied': (1, .5, .5, 1), 'p_dongfeng': (0, .42, .55, 1.15),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
