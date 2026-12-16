@@ -533,3 +533,20 @@ fn games_with_rounds_stay_deterministic() {
     };
     assert_eq!(play(), play());
 }
+
+#[test]
+fn halted_bradley_fires_tow_at_vehicles_on_top_of_its_gun() {
+    let mut g = game(Faction::Coalition, Faction::Meridian);
+    let (x, z) = field(&g, 0);
+    let b = spawn(&mut g, 0, "c_bradley", x, z);
+    let t = spawn(&mut g, 1, "m_t90", x + 18000, z);
+    // Out of chain-gun reach (20 m) but inside TOW range (25 m).
+    g.entities.get_mut(&t).unwrap().spec.damage = 0;
+    let ev = run(&mut g, 3 * TICKS_PER_SECOND);
+    let tow = ev.iter().filter(|e| matches!(e, GameEvent::Fired { by, kind: DamageKind::Missile, round, .. } if *by == b && *round > 0)).count();
+    assert_eq!(tow, 1, "one TOW in the first 3 s");
+    let hp = g.entities[&t].hp;
+    assert!(hp < g.entities[&t].spec.hp, "the missile landed");
+    let ev = run(&mut g, 5 * TICKS_PER_SECOND);
+    assert!(!ev.iter().any(|e| matches!(e, GameEvent::Fired { by, kind: DamageKind::Missile, .. } if *by == b)), "15 s cooldown");
+}

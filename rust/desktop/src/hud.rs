@@ -299,7 +299,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg("Low power. Production slowed, defenses offline.", MsgKind::Warn, Some("lp"));
             }
         }
-        GameEvent::UnitProduced { .. } => {}
+        GameEvent::UnitProduced { owner, unit_id, .. } => {
+            if mine(owner) {
+                let name = cat::cat().unit(&unit_id).map_or("Unit", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} ready."), MsgKind::Info, Some(&format!("rdy{name}")));
+            }
+        }
         GameEvent::Exposed { owner } => {
             if mine(owner) {
                 m.msg("No builder and no headquarters: the enemy can see every building you have left.", MsgKind::Warn, None);
@@ -380,6 +385,27 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{n} Mark {}.", if mark >= 3 { "III" } else { "II" }), MsgKind::Good, None);
             }
         }
+        GameEvent::Defected { id, from, to, building, .. } => {
+            let what = m.src.game().entities.get(&id).and_then(|e| e.catalog_id.clone());
+            let name = what
+                .as_deref()
+                .and_then(|c| if building { cat::cat().building(c) } else { cat::cat().unit(c) })
+                .map_or(if building { "Building" } else { "Unit" }, |d| cat::s(d, "name"))
+                .to_owned();
+            if mine(to) {
+                m.msg(&format!("{name} has come over to our side."), MsgKind::Good, Some("defect"));
+            } else if mine(from) {
+                m.msg(&format!("{name} has been turned by the enemy!"), MsgKind::Warn, Some("defect"));
+            }
+        }
+        GameEvent::Siphoned { owner, victim, amount } => {
+            if mine(owner) {
+                m.msg(&format!("Siphoned ${amount} from the enemy."), MsgKind::Good, Some("siphon"));
+            } else if mine(victim) {
+                m.msg(&format!("Enemy hackers drained ${amount}."), MsgKind::Warn, Some("siphon"));
+            }
+        }
+        GameEvent::Healed { .. } | GameEvent::Suppressed { .. } => {}
         GameEvent::Entered { .. }
         | GameEvent::Exited { .. }
         | GameEvent::Fired { .. }
@@ -1541,6 +1567,9 @@ fn bottom_bar(
     if let Some((i, b, shift)) = pressed {
         if !b.off {
             m.hud.flash = Some((i, Instant::now()));
+            crate::audio::play(crate::audio::Sfx::Click);
+        } else {
+            crate::audio::play(crate::audio::Sfx::Deny);
         }
         press(m, &b, shift);
     }
@@ -1627,6 +1656,7 @@ fn bottom_bar(
                 ));
             }
             if resp.clicked() {
+                crate::audio::play(crate::audio::Sfx::Click);
                 arm = Some(s.id.clone());
             }
         }
@@ -1656,7 +1686,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
     let dim = if b.off { 0.4 } else { 1.0 };
     if let Some(pic) = &b.pic {
         p.rect_filled(r, rad, hex(0x05080b));
-        if let Some(tex) = art.get(ctx, pic) {
+        if let Some(tex) = art.any(ctx, pic) {
             let tint = if b.off { Color32::from_gray(60) } else { Color32::WHITE };
             theme::cover_zoom(p, r, rad, &tex, if hov { 1.08 } else { 1.0 }, tint);
         } else {
@@ -1830,7 +1860,7 @@ fn draw_power(
     let rad = 8.0;
     theme::shadow(p, r, rad, 3.0, 6.0, hexa(0x000000aa));
     p.rect_filled(r, rad, hex(0x05080b));
-    if let Some(tex) = art.power(ctx, id) {
+    if let Some(tex) = art.any(ctx, &format!("p_{id}")) {
         let tint = if locked { Color32::from_gray(110) } else { Color32::WHITE };
         theme::cover_zoom(p, r, rad, &tex, if hov { 1.08 } else { 1.0 }, tint);
         if locked {
@@ -1913,7 +1943,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             p.line_segment([pos2(c.x, pr.top()), pos2(c.x, pr.bottom())], Stroke::new(2.0, theme::alpha(theme::LINE, 0.6)));
             p.line_segment([pos2(pr.left(), c.y), pos2(pr.right(), c.y)], Stroke::new(2.0, theme::alpha(theme::LINE, 0.6)));
         } else if let Some(d) = cat::def_of(es[0]) {
-            if let Some(tex) = art.get(&ctx, &cat::pic_id(d)) {
+            if let Some(tex) = art.any(&ctx, &cat::pic_id(d)) {
                 theme::cover(p, pr, 8.0, &tex, Color32::WHITE);
             }
             let fade = Rect::from_min_max(pos2(pr.left(), pr.top() + side * 0.6), pr.max);
@@ -1932,9 +1962,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
         y = nr.bottom() + 6.0;
         let hints: &[(&str, &str)] = if m.spectate {
-            &[("Arrows", "scroll"), ("Wheel", "zoom"), ("[ ]", "rotate"), ("Click", "inspect a unit")]
+            &[("Right drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Ctrl A", "whole army"), (".", "idle builder"), ("H", "headquarters"), ("Space", "last alert")]
+            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());
@@ -2016,7 +2046,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     let resp = ui.interact(cr, ui.scope_id().with(("ci", uid)), Sense::click());
                     let ud = cat::def_of(u);
                     p.rect_filled(cr, 5.0, hex(0x05080b));
-                    if let Some(tex) = ud.and_then(|d| art.get(&ctx, &cat::pic_id(d))) {
+                    if let Some(tex) = ud.and_then(|d| art.any(&ctx, &cat::pic_id(d))) {
                         theme::cover(p, cr, 5.0, &tex, Color32::WHITE);
                     }
                     let k = u.hp as f32 / u.spec.hp.max(1) as f32;
@@ -2101,7 +2131,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 let qr = Rect::from_min_size(pos2(qx, y), Vec2::new(46.0, 36.0));
                 let resp = ui.interact(qr, ui.scope_id().with(("q", i)), Sense::click());
                 p.rect_filled(qr, 5.0, hex(0x05080b));
-                if let Some(tex) = art.unit(&ctx, &it.unit_id) {
+                if let Some(tex) = art.any(&ctx, &it.unit_id) {
                     theme::cover(p, qr, 5.0, &tex, Color32::WHITE);
                 }
                 theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else if i == 0 { hex(0xa8903c) } else { theme::LINE });
@@ -2145,7 +2175,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             let resp = ui.interact(qr, ui.scope_id().with(("mt", id.as_str())), Sense::click());
             p.rect_filled(qr, 5.0, hex(0x05080b));
             let d = cat::cat().unit(id).or_else(|| cat::cat().building(id));
-            if let Some(tex) = d.and_then(|d| art.get(&ctx, &cat::pic_id(d))) {
+            if let Some(tex) = d.and_then(|d| art.any(&ctx, &cat::pic_id(d))) {
                 theme::cover(p, qr, 5.0, &tex, Color32::WHITE);
             }
             let (a, b) = list.iter().filter_map(|i| g.entities.get(i)).fold((0, 0), |(a, b), e| (a + e.hp.max(0), b + e.spec.hp));

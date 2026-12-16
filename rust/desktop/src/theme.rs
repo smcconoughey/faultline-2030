@@ -459,6 +459,9 @@ pub fn big_button(ui: &mut egui::Ui, rect: Rect, label: &str, go: bool) -> bool 
     if hov {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    if resp.clicked() {
+        crate::audio::play(crate::audio::Sfx::Click);
+    }
     resp.clicked()
 }
 /// `.tb` top-bar button.

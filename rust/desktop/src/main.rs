@@ -13,6 +13,7 @@ use faultline_core::{
 use std::time::{Duration, Instant};
 
 mod art;
+mod audio;
 mod assets3d;
 mod career;
 mod cat;
@@ -46,6 +47,7 @@ fn main() -> eframe::Result {
         wgpu_options,
         ..Default::default()
     };
+    audio::init();
     eframe::run_native(
         "Faultline 2030",
         options,
@@ -171,6 +173,12 @@ pub struct Match {
     pub msg_keys: Vec<(String, Instant)>,
     pub pings: Vec<Ping>,
     pub alert_at: Option<(f32, f32)>,
+    /// Last "under attack" warning (JS `pl.warnT`, 12 s apart).
+    pub warned: Option<Instant>,
+    /// Our construction sites last frame.
+    pub building: Vec<EntityId>,
+    /// The menu's background battle: no sounds.
+    pub quiet: bool,
     pub paused: bool,
     pub speed: f32,
     pub acc: f32,
@@ -212,14 +220,21 @@ impl Match {
             return false;
         }
         let me = self.me;
+        let placing = matches!(c, Command::Construct { .. });
         let r = match &mut self.src {
             Source::Local(g) => g.command(me, c),
             Source::Host(h) => h.submit_local(c).map(|_| ()),
             Source::Client(cl) => cl.submit(c).map(|_| ()),
         };
         match r {
-            Ok(()) => true,
+            Ok(()) => {
+                if placing {
+                    audio::play(audio::Sfx::Place);
+                }
+                true
+            }
             Err(e) => {
+                audio::play(audio::Sfx::Deny);
                 let text = match e {
                     faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
@@ -381,7 +396,58 @@ impl Match {
                     | faultline_core::GameEvent::Boosted { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
+            if !self.quiet {
+                audio::on_event(self, &ev);
+            }
             hud::on_event(self, ev);
+        }
+        if !self.quiet {
+            self.under_attack();
+            self.watch_builds();
+        }
+    }
+
+    /// The "built" chime when one of our construction sites finishes.
+    fn watch_builds(&mut self) {
+        let me = self.me;
+        let g = self.src.game();
+        let now: Vec<EntityId> = g
+            .entities
+            .values()
+            .filter(|e| e.owner == me && e.construction.is_some())
+            .map(|e| e.id)
+            .collect();
+        let done = self
+            .building
+            .iter()
+            .any(|id| !now.contains(id) && g.entities.get(id).is_some_and(|e| e.owner == me && e.construction.is_none()));
+        if done && !self.spectate {
+            audio::play(audio::Sfx::Built);
+        }
+        self.building = now;
+    }
+
+    /// "We are under attack!" when one of our buildings or support units
+    /// is hit, at most every 12 s (the JS `attacked` event).
+    fn under_attack(&mut self) {
+        if self.spectate || self.warned.is_some_and(|t| t.elapsed() < Duration::from_secs(12)) {
+            return;
+        }
+        let me = self.me;
+        let g = self.src.game();
+        let tick = g.tick;
+        let hit = g.entities.values().find(|e| {
+            e.owner == me
+                && e.hit_at == tick
+                && tick > 0
+                && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
+        });
+        if let Some((x, z)) = hit.map(|e| (e.x, e.z)) {
+            self.warned = Some(Instant::now());
+            self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+            self.msg("We are under attack! (Space)", MsgKind::Warn, None);
+            self.ping(x, z, theme::hex(0xff4030));
+            audio::play(audio::Sfx::Alert);
         }
     }
 }
@@ -464,10 +530,14 @@ impl App {
         };
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
-        if let Ok(map) = std::env::var("FL_OBSERVE") {
+        // FL_PLAY=<map> does the same with seat 0 played by you.
+        let play = std::env::var("FL_PLAY").ok();
+        if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
             let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
-            for sl in &mut s.slots {
-                sl.kind = menu::SlotKind::Ai(2);
+            for (i, sl) in s.slots.iter_mut().enumerate() {
+                if play.is_none() || i > 0 {
+                    sl.kind = menu::SlotKind::Ai(2);
+                }
             }
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -547,6 +617,45 @@ impl App {
                         m.cam.x = 0.0;
                         m.cam.z = 0.0;
                         m.cam.dist = 60.0;
+                    }
+                    // FL_SHOW=<ids>: a parade of those units (player 0) on open
+                    // ground in front of its base, camera on them (screenshots).
+                    if let Ok(list) = std::env::var("FL_SHOW") {
+                        if let Source::Local(g) = &mut m.src {
+                            let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
+                            let (cx, cz) = (sx - sx / 4, sz - sz / 4);
+                            let mut placed = Vec::new();
+                            for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
+                                let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                if let Some(t) = g.terrain.as_ref() {
+                                    let (a, b) = t.world_cell(x, z);
+                                    if let Some((a, b)) = t.nearest_walkable(a, b, false, 20) {
+                                        (x, z) = t.cell_center(a, b);
+                                    }
+                                }
+                                g.players[0].credits += 100_000;
+                                if g.command(0, Command::SpawnCatalogUnit { unit_id: id.to_string(), x, z }).is_ok() {
+                                    placed.push((x, z));
+                                }
+                            }
+                            if !placed.is_empty() {
+                                m.cam.x = placed.iter().map(|p| p.0 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
+                                m.cam.z = placed.iter().map(|p| p.1 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
+                                m.cam.dist = 42.0;
+                            }
+                        }
+                    }
+                    // FL_CAM=x,z,dist[,yaw]: put the camera there (screenshots).
+                    if let Ok(v) = std::env::var("FL_CAM") {
+                        let f: Vec<f32> = v.split(',').filter_map(|s| s.parse().ok()).collect();
+                        if f.len() >= 3 {
+                            m.cam.x = f[0];
+                            m.cam.z = f[1];
+                            m.cam.dist = f[2];
+                        }
+                        if let Some(y) = f.get(3) {
+                            m.cam.yaw = *y;
+                        }
                     }
                 }
             }
@@ -650,7 +759,9 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
             },
         })
         .collect();
-    Ok(Match::new(Source::Local(Box::new(game)), seats, me, setup.clone()))
+    let mut m = Match::new(Source::Local(Box::new(game)), seats, me, setup.clone());
+    m.quiet = demo;
+    Ok(m)
 }
 
 impl Match {
@@ -687,6 +798,9 @@ impl Match {
             msg_keys: Vec::new(),
             pings: Vec::new(),
             alert_at: None,
+            warned: None,
+            building: Vec::new(),
+            quiet: false,
             paused: false,
             speed: 1.0,
             acc: 0.0,
@@ -743,6 +857,10 @@ impl eframe::App for App {
                 match act {
                     menu::MatchAct::None => {}
                     menu::MatchAct::Quit => self.quit_match(),
+                    menu::MatchAct::Exit => {
+                        self.quit_match();
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                     menu::MatchAct::Restart => {
                         let mut s = m.setup.clone();
                         if m.ended.is_none() && !m.spectate {

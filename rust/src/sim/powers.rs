@@ -763,7 +763,7 @@ impl Game {
 
     /// A building changes sides (JS `turn`): its queue is refunded and its
     /// garrison thrown out.
-    fn turn(&mut self, id: EntityId, to: usize) {
+    pub(super) fn turn(&mut self, id: EntityId, to: usize) {
         let Some(b) = self.entities.get(&id) else {
             return;
         };

@@ -57,6 +57,11 @@ impl Art {
     pub fn power(&mut self, ctx: &egui::Context, power_id: &str) -> Option<egui::TextureHandle> {
         self.get(ctx, &format!("p_{power_id}"))
     }
+    /// Photo or rendered portrait, else a generated emblem, so every
+    /// picture button has art.
+    pub fn any(&mut self, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+        self.get(ctx, id).or_else(|| self.icons.emblem(ctx, id))
+    }
 }
 
 /// (title, page, licence, credit) per photo, for the credits screen.

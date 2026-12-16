@@ -24,6 +24,27 @@ fn main() {
             path.display().to_string()
         );
     }
+    // Model portraits rendered by tools/portraits.cjs for slots with no
+    // photo (the browser draws the same R.cameo fallback at runtime).
+    let gen = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/portraits");
+    println!("cargo:rerun-if-changed={}", gen.display());
+    let mut gn: Vec<String> = fs::read_dir(&gen)
+        .map(|dir| {
+            dir.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".jpg") && !names.contains(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    gn.sort();
+    for n in &gn {
+        let path = gen.join(n).canonicalize().unwrap();
+        out += &format!(
+            "    ({:?}, include_bytes!({:?})),\n",
+            n.trim_end_matches(".jpg"),
+            path.display().to_string()
+        );
+    }
     out += "];\n";
     let credits = root.join("credits.json");
     out += &if credits.exists() {

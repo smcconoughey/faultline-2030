@@ -66,6 +66,37 @@ pub struct Tactics {
     pub sat_left: u32,
     /// Tick a short-lived unit (Switchblade) burns out; 0 for never.
     pub expires: u64,
+    /// Tick the Bradley's TOW launcher is ready again.
+    #[serde(default)]
+    pub tow_ready: u64,
+    /// Guardian laser heat: shots in a row on `ramp_id`.
+    #[serde(default)]
+    pub ramp_n: u8,
+    #[serde(default)]
+    pub ramp_id: u32,
+    /// Raider grenade ready tick.
+    #[serde(default)]
+    pub nade_ready: u64,
+    /// Engineer cover: infantry take 25% less damage.
+    #[serde(default)]
+    pub cover_until: u64,
+    /// Command vehicle aura: 10% less damage, reloads 15% faster.
+    #[serde(default)]
+    pub cmd_until: u64,
+    /// Jammer van concealment.
+    #[serde(default)]
+    pub cloak_until: u64,
+    /// Control link spoofed (autonomous units stop).
+    #[serde(default)]
+    pub spoof_until: u64,
+    /// Cyber specialist: building it holds the takeover link on.
+    #[serde(default)]
+    pub hk: u32,
+    /// On a building: takeover progress in ticks, and the last tick held.
+    #[serde(default)]
+    pub hk_prog: u32,
+    #[serde(default)]
+    pub hk_at: u64,
 }
 
 impl Tactics {
