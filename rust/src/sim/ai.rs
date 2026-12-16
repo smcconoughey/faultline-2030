@@ -895,6 +895,45 @@ impl Game {
                     }
                 }
             }
+            // Autonomous units: a fresh zone every minute or so, like ai.js.
+            let autos: Vec<(EntityId, Vec<String>)> = units
+                .iter()
+                .filter(|u| u.def["auton"].is_array())
+                .filter(|u| (u.id as u64 + self.tick / (30 * 6)) % 10 == 0)
+                .map(|u| (u.id, u.def["auton"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()))
+                .collect();
+            for (id, docs) in autos {
+                let depot = self
+                    .entities
+                    .values()
+                    .filter(|b| b.owner == foe && b.kind == EntityKind::Building)
+                    .find(|b| crate::sim::abilities::unit_def(b).is_some_and(|d| d["role"] == "depot" || d["role"] == "hq"))
+                    .map(|b| (b.x, b.z))
+                    .unwrap_or((milli(foe_home.0), milli(foe_home.1)));
+                let has = |d: &str| docs.iter().any(|x| x == d);
+                let power = (has("strike") && t > 420.0)
+                    .then(|| {
+                        self.entities
+                            .values()
+                            .filter(|b| b.owner == foe && b.kind == EntityKind::Building && self.explored(team, b.x, b.z))
+                            .find(|b| crate::sim::abilities::unit_def(b).is_some_and(|d| d["role"] == "power"))
+                            .map(|b| (b.x, b.z))
+                    })
+                    .flatten();
+                let jitter = |k: u32| ((id.wrapping_mul(2_654_435_761).wrapping_add(k) >> 8) % 14_000) as i32 - 7000;
+                let (doc, x, z) = if let Some((x, z)) = power {
+                    ("strike".to_owned(), x, z)
+                } else if has("swarm") {
+                    ("swarm".to_owned(), milli(foe_home.0 - fdir.0 * 34.0), milli(foe_home.1 - fdir.1 * 34.0))
+                } else if docs.first().is_some_and(|d| d == "escort") && id % 2 == 0 {
+                    let g = a.gather.unwrap_or(foe_home);
+                    ("escort".to_owned(), milli(g.0), milli(g.1))
+                } else {
+                    let d = if has("raid") { "raid".to_owned() } else { docs[0].clone() };
+                    (d, depot.0 + jitter(1), depot.1 + jitter(2))
+                };
+                let _ = self.command(owner, Command::Mission { ids: vec![id], doc, x, z });
+            }
             if faction == "coalition" && !self.players[owner].logi && self.players[owner].credits > 2600 {
                 let _ = self.command(owner, Command::BuyLogistics);
             }

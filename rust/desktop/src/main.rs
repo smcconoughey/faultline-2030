@@ -100,6 +100,7 @@ pub enum Mode {
     AttackMove,
     Guard,
     Sweep,
+    Mission(String),
     Power(String),
 }
 

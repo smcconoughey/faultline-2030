@@ -1624,6 +1624,7 @@ fn command_value(c: &Command) -> Value {
         Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::Choose { id } => json!({"k":"choose","id":id}),
         Command::BuyLogistics => json!({"k":"buy-logi"}),
+        Command::Mission { ids, doc, x, z } => json!({"k":"mission","ids":ids,"doc":doc,"x":x,"z":z}),
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
@@ -1738,6 +1739,12 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             z: z()?,
         },
         "buy-logi" => Command::BuyLogistics,
+        "mission" => Command::Mission {
+            ids: ids()??,
+            doc: v["doc"].as_str()?.to_owned(),
+            x: x()?,
+            z: z()?,
+        },
         "choose" => Command::Choose {
             id: v["id"].as_str()?.to_owned(),
         },

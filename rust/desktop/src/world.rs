@@ -561,6 +561,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             Mode::Guard => (30.0, theme::hex(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
+            Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
             _ => (0.0, Color32::WHITE),
         };
         if r > 0.0 {
@@ -608,6 +609,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else if s && e.owner == me && e.cargo_capacity > 0 && e.cargo > 0 {
             let k = e.cargo as f32 / e.cargo_capacity as f32;
             painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0xffe066));
+        }
+        if !mk.building && e.owner == me && e.stall {
+            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::hex(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
         }
         if mk.building && e.owner == me && e.construction.is_none() && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0) {
             let blink = (ui.input(|i| i.time) * 6.0).sin() > -0.3;
@@ -794,6 +798,16 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::hex(0x66ff99));
             m.mode = None;
         }
+        Mode::Mission(doc) => {
+            let ids: Vec<EntityId> = units
+                .iter()
+                .copied()
+                .filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["auton"].as_array().is_some_and(|a| a.iter().any(|v| v == doc.as_str()))))
+                .collect();
+            m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
+            m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));
+            m.mode = None;
+        }
         Mode::Sweep => {
             let engs: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).collect();
             m.submit(Command::Sweep { ids: engs, x: milli(x), z: milli(z) });
@@ -851,6 +865,15 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     }
     let t = target.and_then(|id| g.entities.get(&id));
     let t = target.and_then(|id| g.entities.get(&id));
+    // Autonomous units on a zone: right click moves the zone.
+    let zoned: Vec<(EntityId, String)> = units.iter().filter_map(|u| u.mission.as_ref().map(|ms| (u.id, ms.doc.clone()))).collect();
+    if !zoned.is_empty() && zoned.len() == units.len() && !t.is_some_and(|t| g.players[t.owner].team != m.team()) {
+        let doc = if zoned[0].1 == "dead" { "sead".to_owned() } else { zoned[0].1.clone() };
+        let ids: Vec<EntityId> = zoned.iter().map(|z| z.0).collect();
+        m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
+        m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));
+        return;
+    }
     // Engineers right-clicking an enemy mine or obstacle sweep it.
     let sweep = t.filter(|t| t.kind == EntityKind::Building && g.players[t.owner].team != m.team()).and_then(|t| {
         let d = cat::def_of(t);

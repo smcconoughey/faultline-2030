@@ -12,6 +12,8 @@ mod field;
 mod doctrine;
 mod fieldworks;
 mod economy;
+mod autonomy;
+pub use autonomy::Mission;
 pub use economy::{Strain, StrategicPoints};
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
@@ -541,6 +543,20 @@ pub struct Entity {
     pub sweep: Option<(i32, i32, i32)>,
     #[serde(default)]
     pub sweep_work: u32,
+    /// Autonomous units: painted zone and doctrine.
+    #[serde(default)]
+    pub mission: Option<Mission>,
+    /// Over the bandwidth cap (holds at home).
+    #[serde(default)]
+    pub stall: bool,
+    /// Pulling back home to repair.
+    #[serde(default)]
+    pub fixing: bool,
+    /// Hive launch timer (half seconds) and next jet sortie tick.
+    #[serde(default)]
+    pub hive_t: u32,
+    #[serde(default)]
+    pub sortie_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -704,6 +720,13 @@ pub enum Command {
     Kit {
         ids: Vec<EntityId>,
         id: String,
+    },
+    /// Paint a zone for autonomous units with one of their doctrines.
+    Mission {
+        ids: Vec<EntityId>,
+        doc: String,
+        x: i32,
+        z: i32,
     },
     /// Coalition: buy the Logistics AI.
     BuyLogistics,
@@ -873,6 +896,17 @@ pub enum GameEvent {
         id: EntityId,
         at: (i32, i32),
         splash_milli: i32,
+    },
+    /// Autonomous units were given a zone.
+    MissionSet {
+        owner: usize,
+        doc: String,
+        x: i32,
+        z: i32,
+    },
+    /// Training refused: not enough bandwidth for another autonomous unit.
+    NoBandwidth {
+        owner: usize,
     },
     /// A player's army went past a new logistics strain band (1 to 3).
     Strain {
@@ -1233,6 +1267,11 @@ impl Game {
                 bagged: false,
                 sweep: None,
                 sweep_work: 0,
+                mission: None,
+                stall: false,
+                fixing: false,
+                hive_t: 0,
+                sortie_at: 0,
             },
         );
         Ok(id)
@@ -1335,6 +1374,7 @@ impl Game {
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
             Command::Sweep { ids, x, z } => self.order_sweep(owner, &ids, x, z),
             Command::BuyLogistics => self.buy_logistics(owner),
+            Command::Mission { ids, doc, x, z } => self.order_mission(owner, &ids, &doc, x, z),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1377,7 +1417,8 @@ impl Game {
                     | Command::Choose { .. }
                     | Command::Kit { .. }
                     | Command::Sweep { .. }
-                    | Command::BuyLogistics => unreachable!(),
+                    | Command::BuyLogistics
+                    | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1419,6 +1460,9 @@ impl Game {
                     {
                         entity.order = order.clone();
                         entity.sweep = None;
+                        if order == Order::Idle {
+                            entity.mission = None;
+                        }
                         entity.resume = None;
                         entity.leash = None;
                         entity.path.clear();
@@ -1639,6 +1683,11 @@ impl Game {
                 bagged: false,
                 sweep: None,
                 sweep_work: 0,
+                mission: None,
+                stall: false,
+                fixing: false,
+                hive_t: 0,
+                sortie_at: 0,
             },
         );
         let builder = eligible
@@ -1743,6 +1792,13 @@ impl Game {
         }
         if producer.production.len() >= 9 {
             return Err(GameError::InvalidCommand);
+        }
+        if let Some(bw) = unit_def["bw"].as_f64() {
+            let (cap, used) = self.bandwidth(owner);
+            if used + bw as i32 > cap {
+                self.events.push(GameEvent::NoBandwidth { owner });
+                return Err(GameError::InvalidCommand);
+            }
         }
         if json_truthy(&unit_def["jet"])
             && self.free_pad(owner, Some(building)).is_none_or(|(b, _)| b != building)
@@ -2074,6 +2130,7 @@ impl Game {
         let mut builders_working = Vec::new();
         if self.map.is_some() {
             self.update_fieldworks();
+            self.update_autonomy();
         }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
@@ -2641,6 +2698,10 @@ impl Game {
             ) {
                 self.base_jet(id, Some(building));
                 self.birth_rank(id);
+                let at = rally.unwrap_or((x, z));
+                if let (Some(ms), Some(u)) = (autonomy::default_mission(&unit_id, at), self.entities.get_mut(&id)) {
+                    u.mission = Some(ms);
+                }
                 if let (Some((rx, rz)), Some(u)) = (rally, self.entities.get_mut(&id)) {
                     if !u.parked {
                         u.order = Order::Move { x: rx, z: rz };

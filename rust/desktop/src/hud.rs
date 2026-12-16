@@ -144,6 +144,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
+        GameEvent::NoBandwidth { owner } => {
+            if mine(owner) {
+                m.msg("Not enough bandwidth. Build relays or command buildings for more autonomous units.", MsgKind::Warn, Some("nobw"));
+            }
+        }
+        GameEvent::MissionSet { .. } => {}
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
                 let depot = cat::faction(m.game().players[owner].faction)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
@@ -341,6 +347,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Power(id) => format!("{} · choose a target", cat::power(id).map_or("", |d| cat::s(d, "name"))),
             Mode::Guard => "Guard area · choose where".into(),
             Mode::Sweep => "Sweep for mines · choose an area".into(),
+            Mode::Mission(doc) => format!("{} zone · choose where", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")),
             Mode::AttackMove => "Attack move · choose a destination".into(),
         };
         let tt = txt(&t, font(W::Regular, 12.0), theme::GOLD).spaced(0.1).upper();
@@ -431,6 +438,14 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             let t = txt(&format!("{} / {}", pl.power_use, pl.power), font(W::Regular, 11.0), theme::DIM)
                 .spaced(0.08)
                 .paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
+            x = t.right() + 18.0;
+        }
+        // Bandwidth for autonomous units.
+        let (cap, used) = m.src.game().bandwidth(m.me);
+        if cap > 0 || used > 0 {
+            let l = txt("Bandwidth", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let c = if used > cap { hex(0xf05545) } else { theme::TX };
+            let t = txt(&format!("{used} / {cap}"), font(W::Regular, 11.0), c).paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
             x = t.right() + 18.0;
         }
         // Score.
@@ -1121,6 +1136,35 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     let units: Vec<&Entity> = own.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
     if units.is_empty() {
         return out;
+    }
+    // Autonomous units: one button per standing order.
+    let mut docs: Vec<String> = Vec::new();
+    for e in &units {
+        for d in cat::def_of(e).map(|d| &d["auton"]).and_then(|a| a.as_array()).into_iter().flatten() {
+            if let Some(d) = d.as_str() {
+                if !docs.iter().any(|x| x == d) {
+                    docs.push(d.into());
+                }
+            }
+        }
+    }
+    for dc in docs {
+        let o = &cat::cat().raw()["autonomousOrders"][dc.as_str()];
+        let all = o["all"] == 1 || o["all"] == true;
+        let ids: Vec<EntityId> = units.iter().filter(|e| cat::def_of(e).is_some_and(|d| d["auton"].as_array().is_some_and(|a| a.iter().any(|v| v == dc.as_str())))).map(|e| e.id).collect();
+        let mut b = Btn::txt(
+            "zone",
+            &format!("{}{}", cat::s(o, "name"), if all { "" } else { " zone" }),
+            Tip {
+                title: cat::s(o, "name").into(),
+                cls: "Standing order · autonomous".into(),
+                desc: format!("{}{}", cat::s(o, "desc"), if all { " Right click the map to hold it to a zone instead." } else { " Click the map to set the zone. Right click moves the zone." }),
+                ..Default::default()
+            },
+            if all { Act::Cmd(Command::Mission { ids, doc: dc.clone(), x: 0, z: 0 }) } else { Act::Mode(Mode::Mission(dc.clone())) },
+        );
+        b.on = m.mode == Some(Mode::Mission(dc.clone())) || (m.mode.is_none() && units.iter().any(|e| e.mission.as_ref().is_some_and(|ms| ms.doc == dc)));
+        out.push(b);
     }
     let engs: Vec<EntityId> = units.iter().filter(|e| cat::def_of(e).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).map(|e| e.id).collect();
     if !engs.is_empty() {
