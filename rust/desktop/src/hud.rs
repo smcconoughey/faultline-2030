@@ -816,6 +816,8 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 m.mode = None;
             } else if m.hud.upg_page.is_some_and(|b| m.sel == [b]) {
                 m.hud.upg_page = None;
+            } else if m.overlay == Overlay::Options {
+                m.overlay = Overlay::Pause;
             } else if m.overlay != Overlay::None {
                 m.overlay = Overlay::None;
             } else if !m.sel.is_empty() {

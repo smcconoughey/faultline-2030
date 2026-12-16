@@ -127,7 +127,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.cam.yaw = t * 0.5;
     } else if m.overlay == Overlay::None && m.ended.as_ref().is_none_or(|e| e.can_watch) {
         let c = &mut m.cam;
-        let sp = c.dist * 1.25 * dt;
+        let sp = c.dist * 1.25 * dt * crate::prefs::scroll();
         let (mut dx, mut dz) = (0.0, 0.0);
         let focus = ui.ctx().memory(|mem| mem.focused().is_none());
         ui.input(|i| {
@@ -154,7 +154,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Screen-edge scrolling, 10 px band, while nothing is being dragged
             // and only while the pointer is actually in the window.
             if let (Some(p), true) = (i.pointer.latest_pos(), i.pointer.has_pointer()) {
-                if m.world.drag.is_none() && m.world.rdrag.is_none() && i.viewport().focused.unwrap_or(true) {
+                if m.world.drag.is_none() && m.world.rdrag.is_none() && i.viewport().focused.unwrap_or(true) && crate::prefs::edge_scroll() {
                     let e = 10.0;
                     if p.x <= rect.left() + e {
                         dx -= 1.0;
@@ -212,7 +212,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         c.y += (gy - c.y) * (dt * 4.0).min(1.0);
     }
     if !demo {
-        crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist);
+        crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
     }
     let camera = view3d::Camera::orbit(rect, Vec3::new(m.cam.x, m.cam.y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
     m.world.camera = Some(camera);
