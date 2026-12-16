@@ -83,6 +83,8 @@ pub struct LanForm {
     pub host: Option<LanHost>,
     pub players: usize,
     pub last_scan: Option<Instant>,
+    /// Listens for LAN games without blocking the frame.
+    pub scanner: Option<faultline_core::LanScanner>,
 }
 
 /// A bot battle for the menu backdrop (the browser menu shows one too).
@@ -755,19 +757,17 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("JOIN A GAME").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
-                let scan_due = f.last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(3));
-                if scan_due {
-                    f.last_scan = Some(Instant::now());
-                    if let Ok(found) = LanClient::discover(Duration::from_millis(60), faultline_core::DEFAULT_DISCOVERY_PORT) {
-                        app.discovered = found;
-                    }
-                }
+                let scanner = f.scanner.get_or_insert_with(|| faultline_core::LanScanner::new(faultline_core::DEFAULT_DISCOVERY_PORT));
+                app.discovered = scanner.poll();
+                f.last_scan = Some(Instant::now());
+                ui.ctx().request_repaint_after(Duration::from_millis(250));
                 if app.discovered.is_empty() {
                     ui.label(egui::RichText::new("Looking for games on this network…").color(theme::DIM));
                 }
                 for a in app.discovered.clone() {
-                    let label = format!("{} · {} · {}/{}", a.name, a.map, a.players, a.capacity);
-                    if ui.button(label).clicked() {
+                    let full = a.started || a.players >= a.capacity;
+                    let label = format!("{} · {} · {}/{}{}", a.name, a.map, a.players, a.capacity, if a.started { " · in progress" } else { "" });
+                    if ui.add_enabled(!full, egui::Button::new(label)).clicked() {
                         f.code = a.code.clone();
                         join = Some(a.address);
                     }
@@ -775,14 +775,24 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Address").color(theme::DIM));
-                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(160.0).hint_text("192.168.1.20:47030"));
+                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(160.0).hint_text("192.168.1.20"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Code").color(theme::DIM));
                     ui.add(egui::TextEdit::singleline(&mut f.code).desired_width(100.0));
                     if ui.button("Join").clicked() {
                         use std::net::ToSocketAddrs;
-                        join = f.address.to_socket_addrs().ok().and_then(|mut a| a.next());
+                        // A bare address means the default game port.
+                        let text = f.address.trim();
+                        let with_port = if text.parse::<std::net::IpAddr>().is_ok() || !text.contains(':') {
+                            match text.parse::<std::net::IpAddr>() {
+                                Ok(std::net::IpAddr::V6(ip)) => format!("[{ip}]:{}", faultline_core::DEFAULT_TCP_PORT),
+                                _ => format!("{text}:{}", faultline_core::DEFAULT_TCP_PORT),
+                            }
+                        } else {
+                            text.to_owned()
+                        };
+                        join = with_port.to_socket_addrs().ok().and_then(|mut a| a.next());
                         if join.is_none() {
                             f.status = "That address did not work.".into();
                         }

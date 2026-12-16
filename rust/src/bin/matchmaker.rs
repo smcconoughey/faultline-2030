@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
-const PROTOCOL: u64 = 3;
+const PROTOCOL: u64 = faultline_core::LAN_PROTOCOL as u64;
 const DEFAULT_PORT: u16 = 20302;
 const ENTRY_TTL: Duration = Duration::from_secs(45);
 const MAX_SESSIONS: usize = 2048;

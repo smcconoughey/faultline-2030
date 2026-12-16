@@ -486,7 +486,7 @@ impl Game {
             let best = army
                 .iter()
                 .filter(|u| !u.flag("fly") && !u.flag("auton"))
-                .map(|u| (((u.x - cx).powi(2) + (u.z - cz).powi(2)).sqrt(), *u))
+                .map(|u| (crate::sim::exact_hypot(u.x - cx, u.z - cz), *u))
                 .filter(|(d, _)| *d < reach)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, u)) = best {

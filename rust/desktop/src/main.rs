@@ -283,26 +283,99 @@ impl Match {
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.1);
         self.last = now;
+        let mut notes: Vec<(String, MsgKind)> = Vec::new();
+        let mut to_ai: Vec<usize> = Vec::new();
+        let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
         match &mut self.src {
             Source::Host(h) => {
                 h.poll();
                 for ev in h.drain_events() {
-                    if let LanEvent::PeerJoined { name, .. } = ev {
-                        self.status = format!("{name} joined.");
+                    match ev {
+                        LanEvent::PeerJoined { player, name } => {
+                            if let Some(s) = self.seats.get_mut(player) {
+                                s.name = name.clone();
+                            }
+                            notes.push((format!("{name} joined."), MsgKind::Good));
+                        }
+                        LanEvent::PeerLeft { player, resumable: true } if h.has_started() => notes.push((
+                            format!("{} lost connection. Holding their seat.", seat_name(&self.seats, player)),
+                            MsgKind::Warn,
+                        )),
+                        LanEvent::SeatToAi { player } => to_ai.push(player),
+                        LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
+                        _ => {}
                     }
                 }
+                self.status = if h.is_started() {
+                    String::new()
+                } else if h.has_started() {
+                    let waiting = h.waiting_for();
+                    match waiting.first() {
+                        Some((p, left)) if !left.is_zero() => format!(
+                            "Paused: waiting for {} to reconnect ({} s, then a computer takes over).",
+                            seat_name(&self.seats, *p),
+                            left.as_secs()
+                        ),
+                        Some((p, _)) => format!("Paused: syncing {}.", seat_name(&self.seats, *p)),
+                        None => "Paused.".into(),
+                    }
+                } else {
+                    format!(
+                        "LAN game open. Join code {}. Players {}/{}. Waiting for players…",
+                        h.join_code(),
+                        h.connected_players(),
+                        h.player_capacity()
+                    )
+                };
             }
             Source::Client(c) => {
                 c.poll();
                 for ev in c.drain_events() {
                     match ev {
-                        LanEvent::Desync { .. } => self.status = "Out of sync with the host.".into(),
-                        LanEvent::Disconnected(e) => self.status = format!("Disconnected: {e}"),
+                        LanEvent::Reconnected => notes.push(("Reconnected to the host.".into(), MsgKind::Good)),
+                        LanEvent::HostLeft => notes.push(("The host closed the match.".into(), MsgKind::Warn)),
+                        LanEvent::SeatToAi { player } => to_ai.push(player),
+                        LanEvent::PeerLeft { player, resumable: true } => notes.push((
+                            format!("{} lost connection.", seat_name(&self.seats, player)),
+                            MsgKind::Warn,
+                        )),
+                        LanEvent::CommandRejected(why) if why == "rate-limited" => {
+                            notes.push(("Too many orders at once; some were dropped.".into(), MsgKind::Warn))
+                        }
+                        LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
                         _ => {}
                     }
                 }
+                self.status = if c.is_disconnected() {
+                    "Disconnected from the host.".into()
+                } else if c.is_reconnecting() {
+                    "Connection lost. Reconnecting…".into()
+                } else if c.is_started() {
+                    match c.rtt_ms() {
+                        Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
+                        _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
+                        _ => String::new(),
+                    }
+                } else if c.game.tick == 0 {
+                    format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
+                } else {
+                    "Paused by the host. Waiting for every player to be in sync…".into()
+                };
             }
             Source::Local(_) => {}
+        }
+        for p in to_ai {
+            let name = seat_name(&self.seats, p);
+            notes.push((format!("{name} left. A computer player takes over."), MsgKind::Warn));
+            if let Some(s) = self.seats.get_mut(p) {
+                s.ai = Some(faultline_core::TAKEOVER_LEVEL);
+                if !s.name.ends_with(" (AI)") {
+                    s.name.push_str(" (AI)");
+                }
+            }
+        }
+        for (text, kind) in notes {
+            self.msg(&text, kind, None);
         }
         let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
             && !self.src.online();

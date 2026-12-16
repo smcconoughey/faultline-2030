@@ -85,7 +85,7 @@ impl Game {
                 .map(|b| (b.x, b.z));
             let e = self.entities.get_mut(&id).expect("listed");
             let near = |x: i32, z: i32, r: f64| {
-                (f64::from(e.x - x) / 1000.0).hypot(f64::from(e.z - z) / 1000.0) < r
+                crate::sim::exact_hypot(f64::from(e.x - x) / 1000.0, f64::from(e.z - z) / 1000.0) < r
             };
             match (done, zone_at) {
                 (false, Some((x, z))) => {

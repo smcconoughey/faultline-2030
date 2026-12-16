@@ -4386,3 +4386,11 @@ fn isqrt(n: u64) -> u64 {
     }
     x
 }
+
+/// Distance from components using only correctly rounded IEEE operations.
+/// `f64::hypot` comes from the platform's C library and may round differently
+/// on Windows, macOS and Linux, which would desync mixed LAN games.
+#[inline]
+pub(crate) fn exact_hypot(a: f64, b: f64) -> f64 {
+    (a * a + b * b).sqrt()
+}

@@ -38,7 +38,7 @@ fn truthy(v: &serde_json::Value) -> bool {
     }
 }
 fn dist(ax: i32, az: i32, bx: i32, bz: i32) -> f64 {
-    (f64::from(ax - bx) / 1000.0).hypot(f64::from(az - bz) / 1000.0)
+    crate::sim::exact_hypot(f64::from(ax - bx) / 1000.0, f64::from(az - bz) / 1000.0)
 }
 /// Air defense: SAM sites and anything whose weapon only shoots aircraft.
 fn is_ad(d: &serde_json::Value) -> bool {

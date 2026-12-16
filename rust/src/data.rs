@@ -86,6 +86,28 @@ impl MapLayout {
     }
 }
 
+/// sin and cos of `k / n` of a full turn, from square roots and products
+/// only. `f64::sin_cos` comes from the platform's C library and may round
+/// differently on Windows, macOS and Linux, which would put map features a
+/// hair apart and desync mixed LAN games.
+fn turn(k: usize, n: usize) -> (f64, f64) {
+    let base = match n {
+        0 | 1 => return (0.0, 1.0),
+        2 => (0.0, -1.0),
+        3 => (3f64.sqrt() / 2.0, -0.5),
+        4 => (1.0, 0.0),
+        5 => ((10.0 + 2.0 * 5f64.sqrt()).sqrt() / 4.0, (5f64.sqrt() - 1.0) / 4.0),
+        6 => (3f64.sqrt() / 2.0, 0.5),
+        8 => (0.5f64.sqrt(), 0.5f64.sqrt()),
+        _ => return (std::f64::consts::TAU * k as f64 / n as f64).sin_cos(),
+    };
+    let (mut sin, mut cos) = (0.0f64, 1.0f64);
+    for _ in 0..k % n {
+        (sin, cos) = (sin * base.1 + cos * base.0, cos * base.1 - sin * base.0);
+    }
+    (sin, cos)
+}
+
 fn expand_points(
     sector: &Value,
     center: Option<&Value>,
@@ -96,8 +118,7 @@ fn expand_points(
     let mut points = Vec::new();
     if let Some(features) = sector.get(key).and_then(Value::as_array) {
         for k in 0..symmetry {
-            let angle = std::f64::consts::TAU * k as f64 / symmetry as f64;
-            let (sin, cos) = angle.sin_cos();
+            let (sin, cos) = turn(k, symmetry);
             for feature in features {
                 let Some(pair) = feature.as_array() else {
                     continue;

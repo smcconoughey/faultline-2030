@@ -24,7 +24,7 @@ fn truthy(def: Option<&serde_json::Value>, key: &str) -> bool {
     })
 }
 fn dist(a: &Entity, x: i32, z: i32) -> f64 {
-    (f64::from(a.x - x) / 1000.0).hypot(f64::from(a.z - z) / 1000.0)
+    crate::sim::exact_hypot(f64::from(a.x - x) / 1000.0, f64::from(a.z - z) / 1000.0)
 }
 fn radius(e: &Entity) -> f64 {
     n(unit_def(e), "r").max(0.5)
@@ -199,7 +199,7 @@ impl Game {
                     .filter(|w| {
                         w.4["mine"].is_object()
                             && w.1 != team
-                            && (f64::from(w.2 - x) / 1000.0).hypot(f64::from(w.3 - z) / 1000.0)
+                            && crate::sim::exact_hypot(f64::from(w.2 - x) / 1000.0, f64::from(w.3 - z) / 1000.0)
                                 < 6.0
                     })
                     .map(|w| w.0)

@@ -75,8 +75,9 @@ and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
   defeated; the match ends when one team is left
 - Transport-independent ordered lockstep command frames
 - Versioned LAN backend with UDP session discovery and TCP command
-  relay, deterministic replay, ready/start barrier, heartbeat timeout, reserved
-  seats, replay-based reconnects and bounded checksum recovery
+  relay, deterministic lobby replay, ready/start barrier, keepalives on their
+  own I/O threads, automatic reconnects from a state snapshot, computer
+  takeover of abandoned seats and exact checksum recovery
 - Naval warfare (Rust only, `data/naval.json` merged at load by
   `data::merge_naval`, rules in `src/sim/naval.rs`): every faction builds a
   naval yard on the coast (its pier must reach the sea) and trains four
@@ -160,21 +161,40 @@ default setup alternates players across two teams while cycling the three
 factions.
 
 The host owns the authoritative simulation. TCP carries versioned newline JSON
-commands and state checksums; UDP is limited to lobby discovery. The host waits
-for every remote seat to replay the match setup and confirm its initial
-checksum, then begins the shared fixed-tick simulation. A lost connection
-pauses the host and reserves that seat for 60 seconds. Reconnecting with the
-same live client session replays accepted commands to the frozen host tick and
-resumes only after another checksum check. The session command history is
-bounded to 3 MiB; matches exceeding the replay limit reject additional orders
-instead of growing memory without limit. Authoritative recovery snapshots are
-bounded to 8 MiB. Reconnecting clients resume their host-assigned command
-sequence, and recovery retries after replay or snapshot checksum failures. The
-session directory paginates stable lobby listings. Invite codes are intended
-for accidental-join protection, not as encryption or protection against a
-malicious network participant. Game traffic and directory publishes currently
-use unauthenticated plain TCP/UDP; do not use this build on untrusted networks
-or send sensitive credentials.
+commands and state checksums; UDP is limited to lobby discovery. Every
+connection is pumped by its own reader and writer threads with Nagle's
+algorithm off, batched writes and a 1-second keepalive, so a host that is
+minimized, dragging its window or loading does not drop its players (the match
+just waits for it). The host waits for every remote seat to replay the lobby
+and confirm its initial checksum (a client whose game data differs from the
+host's is refused at join with a clear message), then begins the shared
+fixed-tick simulation.
+
+Fault recovery:
+
+- A client that loses its connection reconnects by itself every 1.5 seconds
+  for up to 55 seconds, with its seat's resume token. The host pauses the
+  match meanwhile and sends the returning player a snapshot of the current
+  state, not a replay from tick 0, so rejoining late in a match takes about a
+  second.
+- A seat whose player is gone for 60 seconds, or who quits the match, is
+  played by a computer opponent from the same tick on every peer, and the match
+  resumes. Defeated players who drop out are not waited for.
+- A checksum mismatch makes the client ask for an authoritative snapshot
+  (up to 24 MiB, sent in 8 KiB chunks). Snapshots restore the state exactly
+  (`serde_json` `float_roundtrip`), so one transfer fixes a desync.
+- Closing the host tells every client the match is over.
+- A client that fell behind (a hitch, a slow frame) simulates up to 15 ticks
+  per step until it reaches the host.
+- Orders are rate limited (60 burst, 30 per second per player) and capped at
+  12 KiB per frame; a refused order is reported, not treated as a desync.
+
+The simulation avoids platform math (`f64::hypot`, `sin_cos`) whose rounding
+differs between Windows, macOS and Linux C libraries, so mixed-OS matches
+stay in step. Invite codes are intended for accidental-join protection, not
+as encryption or protection against a malicious network participant. Game
+traffic and directory publishes currently use unauthenticated plain TCP/UDP;
+do not use this build on untrusted networks or send sensitive credentials.
 
 For internet play, forward the host's TCP port (default `20300`) through its
 router/firewall, then have invitees enter a public IPv4 address or DNS name,
@@ -191,7 +211,5 @@ from `rust/`. It listens on UDP port `20302` by default and can take a custom
 port as its first argument. Keep that port reachable from the internet.
 
 The authoritative host currently runs inside the desktop client rather than a
-separate dedicated server. Checksum mismatches trigger a bounded authoritative
-snapshot transfer to connected peers, followed by a ready barrier before the
-simulation resumes. Reconnection is available through the live client object's
-**RECONNECT** control rather than a persisted reconnect screen.
+separate dedicated server, so the match ends if the host quits (there is no
+host migration yet).

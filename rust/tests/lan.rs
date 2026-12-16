@@ -185,6 +185,10 @@ fn host_rejects_spawn_commands_sent_over_the_wire() {
         let mut errors = Vec::new();
         let mut line = String::new();
         while errors.len() < 2 && reader.read_line(&mut line).unwrap_or(0) > 0 {
+            if line.trim().is_empty() {
+                line.clear();
+                continue;
+            }
             let v: serde_json::Value = serde_json::from_str(&line).unwrap();
             if v["type"] == "error" {
                 errors.push(v["reason"].as_str().unwrap_or("").to_owned());
@@ -249,10 +253,422 @@ fn late_client_orders_are_rescheduled_not_rejected() {
 #[test]
 fn joining_players_get_the_hosts_match_rules() {
     let (mut host, addr) = host();
-    let rules = MatchRules { fog: false, drops: true, vp: true };
+    let rules = MatchRules {
+        fog: false,
+        drops: true,
+        vp: true,
+    };
     host.set_rules(rules).unwrap();
     let client = connect(&mut host, addr);
     assert!(!client.game.fog);
     assert!(client.game.drops.on && client.game.vp.on);
     assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+}
+
+// ---------------------------------------------------------------------------
+// Fault recovery
+
+fn three_players() -> Vec<PlayerConfig> {
+    let mut p = players();
+    p.push(PlayerConfig {
+        faction: Faction::Ashfall,
+        team: 1,
+        starting_credits: 6000,
+    });
+    p
+}
+
+/// Step host and clients on a loose 30 Hz-ish clock until `done`.
+fn run_all(
+    host: &mut LanHost,
+    clients: &mut [&mut LanClient],
+    secs: u64,
+    done: impl Fn(&LanHost, &[&mut LanClient]) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while !done(host, clients) {
+        if Instant::now() >= deadline {
+            let ev: Vec<_> = clients.iter_mut().map(|c| c.drain_events()).collect();
+            panic!(
+                "timed out: host tick {} running {} waiting {:?}; clients {:?}; events {:?}",
+                host.game.tick,
+                host.is_started(),
+                host.waiting_for(),
+                clients
+                    .iter()
+                    .map(|c| (c.game.tick, c.is_started(), c.is_reconnecting()))
+                    .collect::<Vec<_>>(),
+                ev
+            );
+        }
+        host.step();
+        for c in clients.iter_mut() {
+            c.poll();
+            c.step();
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Let every client reach the host's tick with the host's clock stopped.
+fn settle(host: &mut LanHost, clients: &mut [&mut LanClient]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while clients.iter().any(|c| c.game.tick < host.game.tick) {
+        assert!(Instant::now() < deadline, "clients never caught up");
+        host.poll();
+        for c in clients.iter_mut() {
+            c.poll();
+            c.step();
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn first_unit(g: &Game, owner: usize) -> EntityId {
+    g.entities
+        .values()
+        .find(|e| e.owner == owner && e.kind == EntityKind::Unit)
+        .unwrap()
+        .id
+}
+
+#[test]
+fn snapshots_round_trip_exactly_and_stay_in_step() {
+    let mut a = Game::new_on_map(
+        Config {
+            seed: 9,
+            half_extent_milli: 120_000,
+            players: three_players(),
+        },
+        "dustdevil",
+    )
+    .unwrap();
+    for _ in 0..30 * 90 {
+        for p in 0..3 {
+            a.ai_step(p, 2).unwrap();
+        }
+        a.step();
+    }
+    let bytes = serde_json::to_vec(&a).unwrap();
+    let mut b: Game = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        a.fingerprint(),
+        b.fingerprint(),
+        "a snapshot must restore the same state"
+    );
+    for _ in 0..30 * 30 {
+        for p in 0..3 {
+            a.ai_step(p, 2).unwrap();
+            b.ai_step(p, 2).unwrap();
+        }
+        a.step();
+        b.step();
+    }
+    assert_eq!(
+        a.fingerprint(),
+        b.fingerprint(),
+        "restored games must keep stepping alike"
+    );
+    assert_eq!(
+        serde_json::to_vec(&a).unwrap(),
+        serde_json::to_vec(&b).unwrap()
+    );
+}
+
+#[test]
+fn a_desynced_client_resyncs_once_and_stays_in_sync() {
+    let (mut host, addr) = host();
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| {
+        h.is_started() && c.is_started()
+    });
+    let target = host.game.tick + 30;
+    run_until(&mut host, &mut client, |h, c| {
+        h.game.tick >= target && c.game.tick >= target
+    });
+    client.drain_events();
+    // Corrupt the client's state.
+    client.game.players[0].credits += 1234;
+    let target = host.game.tick + 120;
+    run_until(&mut host, &mut client, |h, c| {
+        h.game.tick >= target && c.game.tick >= target && h.is_started() && c.is_started()
+    });
+    settle(&mut host, &mut [&mut client]);
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+    let events = client.drain_events();
+    let resyncs = events
+        .iter()
+        .filter(|e| matches!(e, LanEvent::Resynced))
+        .count();
+    assert_eq!(resyncs, 1, "{events:?}");
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, LanEvent::Disconnected(_))),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_dropped_client_reconnects_by_itself_from_a_snapshot() {
+    let (mut host, addr) = host();
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| {
+        h.is_started() && c.is_started()
+    });
+    let d1 = first_unit(&client.game, 1);
+    client
+        .submit(Command::Move {
+            ids: vec![d1],
+            x: 0,
+            z: 0,
+        })
+        .unwrap();
+    let target = host.game.tick + 90;
+    run_until(&mut host, &mut client, |h, c| {
+        h.game.tick >= target && c.game.tick >= target
+    });
+    client.drain_events();
+    let token = client.resume_token.clone();
+
+    client.debug_cut_connection();
+    assert!(client.is_reconnecting());
+    // The host stops the clock for the missing player, then carries on.
+    let paused_at = host.game.tick;
+    run_until(&mut host, &mut client, |h, c| {
+        h.is_started() && c.is_started() && h.game.tick > paused_at + 60
+    });
+    settle(&mut host, &mut [&mut client]);
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+    assert!(host.ai_seats().is_empty(), "the player came back in time");
+    let events = client.drain_events();
+    assert!(events.contains(&LanEvent::Reconnected), "{events:?}");
+    assert!(events.contains(&LanEvent::Resynced), "{events:?}");
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, LanEvent::Disconnected(_))),
+        "{events:?}"
+    );
+    assert_eq!(client.resume_token, token, "the seat keeps its token");
+    // Orders still work after the reconnect.
+    let d1 = first_unit(&client.game, 1);
+    client.submit(Command::Stop { ids: vec![d1] }).unwrap();
+    let target = host.game.tick + 30;
+    run_until(&mut host, &mut client, |h, c| {
+        h.game.tick >= target && c.game.tick >= target
+    });
+    settle(&mut host, &mut [&mut client]);
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+}
+
+#[test]
+fn a_player_who_leaves_is_replaced_by_a_computer_on_every_peer() {
+    let mut host = LanHost::bind("dustdevil", 31, three_players(), 0, 0).unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut a = connect(&mut host, addr);
+    let mut b = connect(&mut host, addr);
+    assert_eq!((a.player, b.player), (1, 2));
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, c| {
+        h.is_started() && c.iter().all(|c| c.is_started())
+    });
+    let target = host.game.tick + 30;
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, c| {
+        h.game.tick >= target && c.iter().all(|c| c.game.tick >= target)
+    });
+    drop(b); // leaves on purpose
+    let units_before = host.game.entities.values().filter(|e| e.owner == 2).count();
+    // The computer player builds up the abandoned seat while the match runs.
+    let target = host.game.tick + 30 * 60;
+    run_all(&mut host, &mut [&mut a], 60, |h, c| {
+        h.game.tick >= target && c[0].game.tick >= target
+    });
+    settle(&mut host, &mut [&mut a]);
+    assert_eq!(host.ai_seats(), vec![2]);
+    assert_eq!(a.ai_seats(), vec![2]);
+    assert_eq!(
+        a.game.fingerprint(),
+        host.game.fingerprint(),
+        "computer seats must not desync"
+    );
+    let units_after = host.game.entities.values().filter(|e| e.owner == 2).count();
+    assert!(
+        units_after > units_before,
+        "the computer should play the seat"
+    );
+    let events = a.drain_events();
+    assert!(
+        events.contains(&LanEvent::SeatToAi { player: 2 }),
+        "{events:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, LanEvent::Resyncing | LanEvent::Desync { .. })),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_seat_whose_player_never_returns_goes_to_a_computer() {
+    let mut host = LanHost::bind("dustdevil", 32, three_players(), 0, 0).unwrap();
+    host.set_seat_hold(Duration::from_millis(400));
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut a = connect(&mut host, addr);
+    let mut b = connect(&mut host, addr);
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, c| {
+        h.is_started() && c.iter().all(|c| c.is_started())
+    });
+    // A crash: the connection dies and the client never comes back.
+    b.debug_cut_connection();
+    drop(b);
+    let paused = host.game.tick;
+    run_all(&mut host, &mut [&mut a], 10, |h, _| {
+        !h.waiting_for().is_empty() || h.game.tick > paused + 5
+    });
+    let target = host.game.tick + 90;
+    run_all(&mut host, &mut [&mut a], 20, |h, c| {
+        h.game.tick >= target && c[0].game.tick >= target
+    });
+    settle(&mut host, &mut [&mut a]);
+    assert_eq!(host.ai_seats(), vec![2]);
+    assert_eq!(a.game.fingerprint(), host.game.fingerprint());
+}
+
+#[test]
+fn a_client_that_fell_behind_catches_up_quickly() {
+    let (mut host, addr) = host();
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| {
+        h.is_started() && c.is_started()
+    });
+    // The client's window hitched for three seconds.
+    for _ in 0..90 {
+        host.step();
+    }
+    thread::sleep(Duration::from_millis(50));
+    let mut calls = 0;
+    while client.game.tick < host.game.tick {
+        client.poll();
+        client.step();
+        calls += 1;
+        assert!(calls < 60, "catching up took {calls} steps");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+}
+
+#[test]
+fn oversized_orders_are_refused_where_they_are_made() {
+    let (mut host, addr) = host();
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| {
+        h.is_started() && c.is_started()
+    });
+    let d0 = first_unit(&host.game, 0);
+    let d1 = first_unit(&client.game, 1);
+    let mut ids0 = vec![d0; 1];
+    ids0.extend(1_000_000..1_004_000);
+    let mut ids1 = vec![d1; 1];
+    ids1.extend(1_000_000..1_004_000);
+    assert!(host.submit_local(Command::Stop { ids: ids0 }).is_err());
+    assert!(client.submit(Command::Stop { ids: ids1 }).is_err());
+    // And nobody lost their connection over it.
+    let target = host.game.tick + 30;
+    run_until(&mut host, &mut client, |h, c| {
+        h.game.tick >= target && c.game.tick >= target
+    });
+    assert!(!client
+        .drain_events()
+        .iter()
+        .any(|e| matches!(e, LanEvent::Disconnected(_))));
+}
+
+#[test]
+fn a_command_flood_is_rate_limited() {
+    let (mut host, addr) = host();
+    let code = host.join_code().to_owned();
+    let limited = with_host(&mut host, move || {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let hello = serde_json::json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":"Spammer","resume":""});
+        let mut out = format!("{hello}\n");
+        for i in 0..200 {
+            let c = serde_json::json!({"type":"command","protocol":LAN_PROTOCOL,"tick":1,"sequence":i,
+                "command":{"k":"stop","ids":[]}});
+            out.push_str(&format!("{c}\n"));
+        }
+        s.write_all(out.as_bytes()).unwrap();
+        let mut reader = BufReader::new(s);
+        let mut line = String::new();
+        let mut limited = 0;
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3)
+            && reader.read_line(&mut line).unwrap_or(0) > 0
+        {
+            if line.contains("rate-limited") {
+                limited += 1;
+            }
+            if limited > 100 {
+                break;
+            }
+            line.clear();
+        }
+        limited
+    });
+    assert!(limited > 100, "only {limited} refused");
+}
+
+#[test]
+fn closing_the_host_ends_the_match_for_clients() {
+    let (mut host, addr) = host();
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| {
+        h.is_started() && c.is_started()
+    });
+    drop(host);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !client.is_disconnected() {
+        assert!(Instant::now() < deadline, "client never noticed");
+        client.poll();
+        thread::sleep(Duration::from_millis(5));
+    }
+    let events = client.drain_events();
+    assert!(events.contains(&LanEvent::HostLeft), "{events:?}");
+    assert!(!client.is_reconnecting());
+}
+
+#[test]
+fn the_lan_browser_finds_a_local_game_without_blocking() {
+    let (mut host, _addr) = host();
+    assert_ne!(host.discovery_port, 0);
+    let mut scanner = LanScanner::new(host.discovery_port);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let t = Instant::now();
+        let games = scanner.poll();
+        assert!(t.elapsed() < Duration::from_millis(20), "poll blocked");
+        if let Some(g) = games.iter().find(|g| g.tcp_port == host.tcp_port) {
+            assert_eq!(g.code, host.join_code());
+            assert_eq!(g.capacity, 2);
+            break;
+        }
+        assert!(Instant::now() < deadline, "game not found");
+        host.poll();
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_busy_port_falls_back_instead_of_failing() {
+    let first = LanHost::bind("dustdevil", 1, players(), 0, 0).unwrap();
+    let second = LanHost::bind(
+        "dustdevil",
+        2,
+        players(),
+        first.tcp_port,
+        first.discovery_port,
+    )
+    .expect("second host on the same computer");
+    assert_ne!(second.tcp_port, first.tcp_port);
 }
