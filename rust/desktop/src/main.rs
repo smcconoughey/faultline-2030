@@ -569,6 +569,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     }
     game.set_fog(setup.fog && !demo);
     game.set_drops(setup.drops && !demo, setup.seed);
+    game.set_strategic_points(setup.vp && !demo);
     let me = active.iter().position(|s| s.kind == menu::SlotKind::You);
     let seats: Vec<Seat> = active
         .iter()

@@ -895,6 +895,9 @@ impl Game {
                     }
                 }
             }
+            if faction == "coalition" && !self.players[owner].logi && self.players[owner].credits > 2600 {
+                let _ = self.command(owner, Command::BuyLogistics);
+            }
             // Coalition fits kits to tanks and spotters when flush.
             if faction == "coalition" && self.players[owner].credits > 900 {
                 let bare = |u: &&&Seen| self.entities.get(&u.id).is_some_and(|e| e.kit.is_none());

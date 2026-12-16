@@ -144,6 +144,23 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
+        GameEvent::Strain { owner, band } => {
+            if mine(owner) {
+                let depot = cat::faction(m.game().players[owner].faction)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
+                m.msg(
+                    &format!("Logistics strain {}: the army is past what your supply chain carries. Upkeep is draining cash. Build {depot}s, or use the army.", "I".repeat(usize::from(band))),
+                    MsgKind::Warn,
+                    Some("strain"),
+                );
+            }
+        }
+        GameEvent::StrategicPoints { team, pct } => {
+            if team == m.team() && !spec {
+                m.msg(&format!("Strategic points: {pct}% of the way to victory."), MsgKind::Good, None);
+            } else {
+                m.msg(&format!("Warning: the enemy is {pct}% of the way to a strategic victory. Take their derricks and strongpoints."), MsgKind::Warn, None);
+            }
+        }
         GameEvent::CrateDropped { x, z, .. } => {
             m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
             m.ping(x, z, theme::GOLD);
@@ -383,6 +400,18 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let cash = format!("${}", theme::thousands(s.round() as i64));
         let cr = txt(&cash, font(W::Bold, 20.0), theme::GOLD).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
         x = (cr.right()).max(x + 110.0) + 18.0;
+        // Logistics strain.
+        let st = &pl.strain;
+        if st.band > 0 {
+            let c = match st.band {
+                3 => hex(0xf05545),
+                2 => hex(0xf0a040),
+                _ => hex(0xd8c060),
+            };
+            let t = format!("Strain {}  −${}/min", "I".repeat(usize::from(st.band)), theme::thousands(st.per_min));
+            let sr = txt(&t, font(W::Semi, 11.0), c).spaced(0.06).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            x = sr.right() + 18.0;
+        }
         // Power.
         let uses_power = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
         if uses_power {
@@ -432,7 +461,25 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
     }
     rx = fr.left() - 18.0;
-    txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), theme::DIM).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
+    let ck = txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), theme::DIM).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
+    // Strategic points meter: our bar above, the strongest enemy's below.
+    let g = m.src.game();
+    if g.vp.on {
+        let team = m.team();
+        let foe = g.vp.score.iter().filter(|(t, _)| **t != team).map(|(_, s)| *s).max().unwrap_or(0);
+        let fp = g.vp.held.iter().filter(|(t, _)| **t != team).map(|(_, s)| *s).max().unwrap_or(0);
+        let mine = g.vp.score.get(&team).copied().unwrap_or(0);
+        let held = g.vp.held.get(&team).copied().unwrap_or(0);
+        let goal = g.vp.goal.max(1) as f32;
+        let tt = txt(&format!("{held} : {fp}"), font(W::Regular, 11.0), theme::TX).paint(p, pos2(ck.left() - 18.0, cy), Align2::RIGHT_CENTER);
+        let bar = Rect::from_min_size(pos2(tt.left() - 6.0 - 110.0, cy - 4.5), Vec2::new(110.0, 9.0));
+        p.rect_filled(bar, 0.0, hex(0x05080b));
+        theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+        let k = |v: i64| (v as f32 / goal).clamp(0.0, 1.0) * 108.0;
+        p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(k(mine), 3.5)), 0.0, hex(0x4ade80));
+        p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 4.5), Vec2::new(k(foe), 3.5)), 0.0, hex(0xf05545));
+        txt("Points", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
+    }
 }
 
 fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
@@ -946,6 +993,27 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.cost = Some(cost);
                 btn.on = here;
                 btn.off = !here && (b.research.is_some() || g.researching(me, &id) || pl.credits < cost);
+                out.push(btn);
+            }
+            if role == "tech" && g.players[me].faction.key() == "coalition" {
+                let pl = &g.players[me];
+                let mut btn = Btn::txt(
+                    "logi",
+                    "Logistics AI",
+                    Tip {
+                        title: "Logistics AI".into(),
+                        cls: if pl.logi { "Installed".into() } else { "Base upgrade · $800".into() },
+                        desc: "Your supply chain carries $5,000 more army before strain sets in. Builders and haulers repair themselves.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::BuyLogistics),
+                );
+                if !pl.logi {
+                    btn.sub = Some(theme::money(800));
+                    btn.cost = Some(800);
+                }
+                btn.on = pl.logi;
+                btn.off = !pl.logi && pl.credits < 800;
                 out.push(btn);
             }
             let ch = &cat::cat().raw()["choices"][g.players[me].faction.key()];

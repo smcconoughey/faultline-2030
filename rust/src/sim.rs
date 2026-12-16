@@ -11,6 +11,8 @@ mod vision;
 mod field;
 mod doctrine;
 mod fieldworks;
+mod economy;
+pub use economy::{Strain, StrategicPoints};
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
@@ -580,6 +582,14 @@ pub struct Player {
     pub choice: Option<String>,
     #[serde(default)]
     pub choice_until: u64,
+    /// Logistics strain and total upkeep paid.
+    #[serde(default)]
+    pub strain: Strain,
+    #[serde(default)]
+    pub upkeep: i64,
+    /// Coalition Logistics AI bought.
+    #[serde(default)]
+    pub logi: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -695,6 +705,8 @@ pub enum Command {
         ids: Vec<EntityId>,
         id: String,
     },
+    /// Coalition: buy the Logistics AI.
+    BuyLogistics,
     /// Engineers clear enemy mines, wire, traps and sandbags around a point.
     Sweep {
         ids: Vec<EntityId>,
@@ -796,6 +808,9 @@ pub struct Game {
     /// Supply drops (off unless [`Game::set_drops`] turns them on).
     #[serde(default)]
     pub drops: Drops,
+    /// Strategic points (off unless [`Game::set_strategic_points`]).
+    #[serde(default)]
+    pub vp: StrategicPoints,
     /// Player start positions, by seat.
     #[serde(default)]
     pub starts: Vec<(i32, i32)>,
@@ -858,6 +873,16 @@ pub enum GameEvent {
         id: EntityId,
         at: (i32, i32),
         splash_milli: i32,
+    },
+    /// A player's army went past a new logistics strain band (1 to 3).
+    Strain {
+        owner: usize,
+        band: u8,
+    },
+    /// A team's strategic points meter passed `pct` percent.
+    StrategicPoints {
+        team: u8,
+        pct: u8,
     },
     /// A supply crate is parachuting in.
     CrateDropped {
@@ -980,6 +1005,9 @@ impl Game {
                     exposed: false,
                     choice: None,
                     choice_until: 0,
+                    strain: Strain::default(),
+                    upkeep: 0,
+                    logi: false,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -1000,6 +1028,7 @@ impl Game {
             reveals: Vec::new(),
             drops: Drops::default(),
             starts: Vec::new(),
+            vp: StrategicPoints::default(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1305,6 +1334,7 @@ impl Game {
             Command::Choose { id } => self.choose(owner, &id),
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
             Command::Sweep { ids, x, z } => self.order_sweep(owner, &ids, x, z),
+            Command::BuyLogistics => self.buy_logistics(owner),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1346,7 +1376,8 @@ impl Game {
                     | Command::Sell { .. }
                     | Command::Choose { .. }
                     | Command::Kit { .. }
-                    | Command::Sweep { .. } => unreachable!(),
+                    | Command::Sweep { .. }
+                    | Command::BuyLogistics => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -2717,6 +2748,7 @@ impl Game {
         self.update_generals();
         self.update_crates();
         self.update_doctrines();
+        self.update_economy();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;

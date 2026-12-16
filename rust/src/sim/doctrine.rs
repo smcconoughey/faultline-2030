@@ -153,6 +153,7 @@ impl Game {
     pub(crate) fn update_doctrines(&mut self) {
         let tick = self.tick;
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
+        let logi: Vec<bool> = self.players.iter().map(|p| p.logi).collect();
         for e in self.entities.values_mut() {
             if (tick + u64::from(e.id)) % TPS != 0 || e.hp <= 0 {
                 continue;
@@ -165,6 +166,15 @@ impl Game {
                 && e.fired_at.is_none_or(|f| tick.saturating_sub(f) > 4 * TPS)
             {
                 e.hp = (e.hp + (e.spec.hp * 12 / 1000).max(1)).min(e.spec.hp);
+            }
+            // Logistics AI: builders and haulers patch themselves up.
+            if e.kind == EntityKind::Unit
+                && logi.get(e.owner).copied().unwrap_or(false)
+                && unit_def(e).is_some_and(|d| !d["role"].is_null())
+                && e.hp < e.spec.hp
+                && tick.saturating_sub(e.hit_at) > 4 * TPS
+            {
+                e.hp = (e.hp + (e.spec.hp * 15 / 1000).max(1)).min(e.spec.hp);
             }
             if e.kind == EntityKind::Building
                 && ch == Some("oc")
