@@ -216,8 +216,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if std::env::var("FL_DEBUG_FX").is_ok() && !m.world.fx_events.is_empty() {
         eprintln!("fx events {}", m.world.fx_events.len());
     }
+    let mut sold: Vec<EntityId> = Vec::new();
     for ev in std::mem::take(&mut m.world.fx_events) {
         match ev {
+            faultline_core::GameEvent::Sold { id, catalog_id, at, .. } => {
+                sold.push(id);
+                let size = catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(3.0, |d| cat::n(d, "size")) as f32;
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.sold(Vec3::new(x, ground(g, x, z), z), size);
+            }
+            faultline_core::GameEvent::Promoted { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::CrateOpened { x, z, .. } => {
+                let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+                m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::EntityDestroyed { id, .. } if sold.contains(&id) => {}
             faultline_core::GameEvent::Fired { by, target, kind, splash_milli, from, to } => {
                 if !(in_sight(from.0, from.1) || in_sight(to.0, to.1)) {
                     continue;
@@ -381,6 +397,33 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             push_model(&mut draws, &models.list[mi], base, mats.neutral(), |_| None);
         }
     }
+    // Supply crates: parachute while falling, a light beam once down.
+    if let Some(mi) = models.get("crate") {
+        let tick = g.tick as f32 / 30.0;
+        for c in &g.drops.crates {
+            let (x, z) = (c.x as f32 / 1000.0, c.z as f32 / 1000.0);
+            let fall = (c.land as f32 / 30.0 - tick).max(0.0);
+            let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z) + fall * 7.5, z))
+                * Mat4::from_rotation_y((c.id as f32 * 1.7) % std::f32::consts::TAU + fall * 0.25);
+            let mut inst = mats.neutral();
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+            push_model(&mut draws, &models.list[mi], base, inst, |name| (name == "chute" && fall <= 0.0).then(|| Mat4::from_scale(Vec3::ZERO)));
+            if fall <= 0.0 {
+                m.world.fx.crate_beam(Vec3::new(x, ground(g, x, z), z), dt, time);
+            }
+        }
+    }
+    // Rally flag of the one selected building.
+    if let (Some(mi), [id]) = (models.get("rally"), m.sel.iter().copied().collect::<Vec<_>>().as_slice()) {
+        if let Some((rx, rz)) = g.entities.get(id).filter(|e| e.owner == m.me && e.kind == EntityKind::Building).and_then(|e| e.rally) {
+            let (x, z) = (rx as f32 / 1000.0, rz as f32 / 1000.0);
+            let mut inst = mats.neutral();
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)), inst, |name| {
+                (name == "flag").then(|| Mat4::from_rotation_y((time * 3.0).sin() * 0.3))
+            });
+        }
+    }
     // Placement ghost.
     let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
     if let (Some(Mode::Place { def, .. }), Some((gx, gz))) = (&m.mode, m.world.ground) {
@@ -517,6 +560,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let y = mk.at.y - mk.top.max(14.0) - 8.0;
         painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
         painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+        if e.vet > 0 && !mk.building {
+            for i in 0..e.vet {
+                let cx = mk.at.x - (e.vet as f32 - 1.0) * 4.0 + i as f32 * 8.0;
+                let cy = y - 9.0;
+                let pts = vec![pos2(cx - 4.0, cy + 3.0), pos2(cx, cy - 2.0), pos2(cx + 4.0, cy + 3.0), pos2(cx + 4.0, cy + 6.0), pos2(cx, cy + 1.0), pos2(cx - 4.0, cy + 6.0)];
+                painter.add(Shape::Path(egui::epaint::PathShape::closed_line(pts.clone(), Stroke::new(2.0, theme::hexa(0x000000cc)))));
+                // Two convex halves so the chevron fills correctly.
+                painter.add(Shape::convex_polygon(vec![pts[0], pts[1], pts[4], pts[5]], theme::GOLD, Stroke::NONE));
+                painter.add(Shape::convex_polygon(vec![pts[1], pts[2], pts[3], pts[4]], theme::GOLD, Stroke::NONE));
+            }
+        }
         if let Some(c) = &e.construction {
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y + 6.0), Vec2::new(w + 2.0, 5.0)), 0.0, theme::hexa(0x000000a6));
@@ -760,7 +814,14 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     let units: Vec<&faultline_core::Entity> = es.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
     let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
     if units.is_empty() {
-        // Buildings: no rally points in the port yet.
+        // Buildings that train units: set the rally point.
+        let blds: Vec<EntityId> = es.iter().filter(|e| e.kind == EntityKind::Building && e.construction.is_none()).map(|e| e.id).collect();
+        for b in &blds {
+            m.submit(Command::Rally { building: *b, x: milli(x), z: milli(z) });
+        }
+        if !blds.is_empty() {
+            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+        }
         return;
     }
     let t = target.and_then(|id| g.entities.get(&id));

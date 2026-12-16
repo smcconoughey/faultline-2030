@@ -1620,6 +1620,8 @@ fn command_value(c: &Command) -> Value {
         } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
+        Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
+        Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
         }
@@ -1720,6 +1722,14 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "enter" => Command::Enter {
             ids: ids()??,
             target: u32_value(&v["target"])?,
+        },
+        "rally" => Command::Rally {
+            building: u32_value(&v["building"])?,
+            x: x()?,
+            z: z()?,
+        },
+        "sell" => Command::Sell {
+            building: u32_value(&v["building"])?,
         },
         "unload" => Command::Unload {
             carrier: u32_value(&v["carrier"])?,

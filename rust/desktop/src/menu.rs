@@ -852,6 +852,16 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             announce(m, a);
         }
     }
+    for v in std::mem::take(&mut m.promos) {
+        for a in career.on_promo(v, now) {
+            announce(m, a);
+        }
+    }
+    for _ in std::mem::take(&mut m.crates) {
+        for a in career.on_crate(now) {
+            announce(m, a);
+        }
+    }
     if let Some(t) = &career.trk {
         m.hud.score = t.score(m.stats.get(m.me).map_or(0, |s| s.earned));
     }

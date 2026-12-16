@@ -463,6 +463,33 @@ impl Game {
         let cost_of = |def: &Value| def["cost"].as_f64().unwrap_or(0.0).round() as i32;
         let building_def = |role: &str| catalog.building(&format!("{faction}_{role}"));
 
+        // Supply drops: send the nearest ground fighter to a crate that is
+        // down (or about to be) near our forces.
+        let reach = [30.0, 45.0, 60.0, 60.0][usize::from(level.min(3))];
+        let crates: Vec<(f64, f64, u64)> = self
+            .drops
+            .crates
+            .iter()
+            .map(|c| (f64::from(c.x) / 1000.0, f64::from(c.z) / 1000.0, c.land))
+            .collect();
+        for (cx, cz, land) in crates {
+            if land > self.tick + 4 * u64::from(TICKS_PER_SECOND) {
+                continue;
+            }
+            let best = army
+                .iter()
+                .filter(|u| !u.flag("fly") && !u.flag("auton"))
+                .map(|u| (((u.x - cx).powi(2) + (u.z - cz).powi(2)).sqrt(), *u))
+                .filter(|(d, _)| *d < reach)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, u)) = best {
+                let (x, z) = ((cx * 1000.0).round() as i32, (cz * 1000.0).round() as i32);
+                if !matches!(u.order, Order::Move { x: ox, z: oz } if ox == x && oz == z) {
+                    let _ = self.command(owner, Command::Move { ids: vec![u.id], x, z });
+                }
+            }
+        }
+
         // Construction: put idle builders on unfinished sites first.
         let working = |s: &Seen| {
             builders

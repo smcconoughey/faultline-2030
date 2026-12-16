@@ -113,6 +113,45 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
     let spec = m.spectate;
     let mine = |o: usize| o == me && !spec;
     match ev {
+        GameEvent::Promoted { id, owner, vet, catalog_id, kills, .. } => {
+            if mine(owner) {
+                let name = catalog_id.as_deref().and_then(|c| cat::cat().unit(c)).map_or("Unit", |d| cat::s(d, "name")).to_owned();
+                let rank = faultline_core::RANKS[usize::from(vet.min(3))].0;
+                let cs = crate::career::callsign(id);
+                if vet >= 2 {
+                    let title = format!("{} {cs}", ["", "Sgt.", "Lt.", "Capt."][usize::from(vet.min(3))]);
+                    m.hud.anns.push((title, format!("{name} promoted to {rank} · {kills} kills"), "hero", std::time::Instant::now()));
+                } else {
+                    m.msg(&format!("{name} “{cs}” promoted to {rank}."), MsgKind::Good, Some("promo"));
+                }
+                m.promos.push(vet);
+            }
+        }
+        GameEvent::Sold { owner, credits, .. } => {
+            if mine(owner) {
+                m.msg(&format!("Building sold for ${credits}."), MsgKind::Info, None);
+            }
+        }
+        GameEvent::CrateDropped { x, z, .. } => {
+            m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
+            m.ping(x, z, theme::GOLD);
+        }
+        GameEvent::CrateOpened { owner, kind, x, z, amount, n, .. } => {
+            use faultline_core::CrateKind;
+            if mine(owner) {
+                let s = if n == 1 { "" } else { "s" };
+                let text = match kind {
+                    CrateKind::Cash => format!("Supply crate: ${amount} in cash."),
+                    CrateKind::Vet => format!("Supply crate: field promotion for {n} unit{s}."),
+                    CrateKind::Repair => format!("Supply crate: {n} unit{s} repaired."),
+                    CrateKind::Intel => "Supply crate: enemy headquarters located.".into(),
+                };
+                m.msg(&text, MsgKind::Good, None);
+                m.crates.push(owner);
+            } else if !spec && m.game().players.get(owner).is_some_and(|p| p.team != m.team()) && m.game().sees_point(m.team(), x, z) {
+                m.msg("The enemy grabbed a supply crate.", MsgKind::Warn, Some("crate"));
+            }
+        }
         GameEvent::EntityDestroyed { owner, building, catalog_id, by, .. } => {
             if let Some(st) = m.stats.get_mut(owner) {
                 st.lost += 1;
@@ -909,6 +948,19 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Act::Cmd(Command::Unload { carrier: b.id, one: None }),
                 ));
             }
+            if role != "derrick" && cat::def_of(b).is_none_or(|d| d["civ"].is_null()) {
+                out.push(Btn::txt(
+                    "sell",
+                    "Sell",
+                    Tip {
+                        title: "Sell".into(),
+                        cls: "Structure".into(),
+                        desc: "Demolish this building and recover half its value.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Sell { building: b.id }),
+                ));
+            }
         }
         return out;
     }
@@ -1534,7 +1586,14 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     // Name and class.
     let (name, cls) = if let Some(o) = one {
         let d = cat::def_of(o);
-        (d.map_or("Unit", |d| cat::s(d, "name")).to_owned(), d.map_or("", |d| cat::s(d, "cls")).to_owned())
+        let mut name = d.map_or("Unit", |d| cat::s(d, "name")).to_owned();
+        if o.vet > 0 && o.kind == faultline_core::EntityKind::Unit {
+            name += &format!(" “{}” · {}", crate::career::callsign(o.id), faultline_core::RANKS[usize::from(o.vet.min(3))].0);
+            if o.kills > 0 {
+                name += &format!(" · {} kills", o.kills);
+            }
+        }
+        (name, d.map_or("", |d| cat::s(d, "cls")).to_owned())
     } else {
         let mut types: Vec<&str> = es.iter().filter_map(|e| e.catalog_id.as_deref()).collect();
         types.sort();
@@ -1830,6 +1889,15 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let col = o.owner.map_or(Color32::WHITE, |pl| world::player_color(m, pl));
         p.rect_filled(Rect::from_center_size(c, Vec2::splat(4.0)), 0.0, col);
     }
+    let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;
+    for cr in &g.drops.crates {
+        let c = to(cr.x, cr.z);
+        let rr = 5.0 + pulse;
+        let dia = |r: f32| vec![pos2(c.x, c.y - r), pos2(c.x + r, c.y), pos2(c.x, c.y + r), pos2(c.x - r, c.y)];
+        p.add(egui::Shape::convex_polygon(dia(rr + 1.5), Color32::BLACK, Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(dia(rr), theme::GOLD, Stroke::NONE));
+    }
+    ctx.request_repaint();
     let now = Instant::now();
     for ping in &m.pings {
         let t = now.duration_since(ping.at).as_secs_f32();

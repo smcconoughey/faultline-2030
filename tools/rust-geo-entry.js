@@ -9,6 +9,35 @@ import { U, B } from '../src/data.js';
 import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
 import MEANS from '../tex/manifest.json';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* plain coloured solids merged into one geometry: [geometry, hex, x, y, z, rotY] */
+function solid(list) {
+  const gs = list.map(([g, hex, x = 0, y = 0, z = 0, ry = 0]) => {
+    g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv');
+    const c = new THREE.Color(hex), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.applyMatrix4(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z)); return g;
+  });
+  return mergeGeometries(gs);
+}
+/* supply crate (crateModel in render.js): box, straps, marker, and a parachute part */
+function crateModel() {
+  const body = solid([[new THREE.BoxGeometry(1.5, 1.1, 1.5), 0x5d6b3b, 0, .55], [new THREE.BoxGeometry(1.56, 1.16, .16), 0x2a2a22, 0, .55], [new THREE.BoxGeometry(1.56, 1.16, .16), 0x2a2a22, 0, .55, 0, Math.PI / 2], [new THREE.BoxGeometry(.7, .04, .7), 0xffd040, 0, 1.13]]);
+  const lines = []; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, L = new THREE.CylinderGeometry(.025, .025, 1, 4); const dx = Math.cos(a) * 2.4, dz = Math.sin(a) * 2.4, dy = 4.5, len = Math.hypot(dx, dy, dz); L.translate(0, .5, 0); L.scale(1, len, 1); L.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize())); L.translate(0, 1.1, 0); lines.push([L, 0x222222]); }
+  const dome = new THREE.SphereGeometry(3, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2.6); dome.translate(0, 4.2, 0);
+  const back = dome.clone(); back.index.array.reverse(); const bn = back.attributes.normal; for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
+  const chute = solid([[dome, 0xe9e2cf], [back, 0xe9e2cf], ...lines]);
+  return { parts: [{ name: 'body', geo: body }, { name: 'chute', geo: chute }] };
+}
+/* rally flag (rallyM in render.js) */
+function rallyModel() {
+  const pole = solid([[new THREE.CylinderGeometry(.06, .06, 3.4, 5), 0xdddddd, 0, 1.7]]);
+  const fl = new THREE.BoxGeometry(1.4, .8, .04); fl.translate(.7, 0, 0);
+  return { parts: [{ name: 'pole', geo: pole }, { name: 'flag', pivot: [0, 3.0, 0], geo: solid([[fl, 0xffd040]]) }] };
+}
 
 class W {
   constructor() { this.bufs = []; }
@@ -67,7 +96,7 @@ export function exportModels() {
   for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
-  model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel());
+  model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
   w.raw(Buffer.from('FLM1')); w.u32(list.length);
   for (const [id, meta, parts, kind] of list) {

@@ -548,6 +548,42 @@ impl CareerFile {
         self.trk = Some(trk);
         out
     }
+    /// One of my units reached rank `vet`.
+    pub fn on_promo(&mut self, vet: u8, now: f64) -> Vec<Announce> {
+        let Some(mut trk) = self.trk.take() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        trk.promo += 1;
+        out.extend(self.bump(&mut trk, "promo", 1, None).into_iter().map(Announce::Contract));
+        if vet == 3 {
+            trk.heroic += 1;
+            trk.moment(now, "hero", "Heroic unit".into());
+            out.extend(self.bump(&mut trk, "heroic", 1, None).into_iter().map(Announce::Contract));
+            let mut a = Vec::new();
+            trk.award("hero", &mut a);
+            out.extend(a.into_iter().map(Announce::Medal));
+        }
+        self.trk = Some(trk);
+        out
+    }
+    /// I opened a supply crate.
+    pub fn on_crate(&mut self, now: f64) -> Vec<Announce> {
+        let Some(mut trk) = self.trk.take() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        trk.crates += 1;
+        trk.moment(now, "crate", "Supply crate".into());
+        out.extend(self.bump(&mut trk, "crates", 1, None).into_iter().map(Announce::Contract));
+        if trk.crates == 3 {
+            let mut a = Vec::new();
+            trk.award("scavenger", &mut a);
+            out.extend(a.into_iter().map(Announce::Medal));
+        }
+        self.trk = Some(trk);
+        out
+    }
     pub fn on_capture(&mut self, owner: usize) -> Vec<Announce> {
         let Some(mut trk) = self.trk.take() else {
             return Vec::new();

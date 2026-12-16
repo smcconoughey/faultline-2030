@@ -186,6 +186,9 @@ pub struct Match {
     pub kills: Vec<career::Kill>,
     /// Objectives captured by me this frame.
     pub captures: Vec<usize>,
+    /// My promotions (new rank) and crates since the career tracker last looked.
+    pub promos: Vec<u8>,
+    pub crates: Vec<usize>,
 }
 
 impl Match {
@@ -355,7 +358,11 @@ impl Match {
             }
         }
         for ev in events {
-            if matches!(ev, faultline_core::GameEvent::Fired { .. } | faultline_core::GameEvent::EntityDestroyed { .. }) {
+            if matches!(ev, faultline_core::GameEvent::Fired { .. }
+                    | faultline_core::GameEvent::EntityDestroyed { .. }
+                    | faultline_core::GameEvent::Promoted { .. }
+                    | faultline_core::GameEvent::Sold { .. }
+                    | faultline_core::GameEvent::CrateOpened { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             hud::on_event(self, ev);
@@ -450,6 +457,14 @@ impl App {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 if let Some(m) = &mut app.m {
                     m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    // FL_CRATE: look at the first supply crate.
+                    if std::env::var("FL_CRATE").is_ok() {
+                        if let Some(c) = m.game().drops.crates.first().cloned() {
+                            m.cam.x = c.x as f32 / 1000.0;
+                            m.cam.z = c.z as f32 / 1000.0;
+                            m.cam.dist = 50.0;
+                        }
+                    }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre.
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
@@ -549,6 +564,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
         game.set_general(i, g).ok();
     }
     game.set_fog(setup.fog && !demo);
+    game.set_drops(setup.drops && !demo, setup.seed);
     let me = active.iter().position(|s| s.kind == menu::SlotKind::You);
     let seats: Vec<Seat> = active
         .iter()
@@ -617,6 +633,8 @@ impl Match {
             prev_credits,
             kills: Vec::new(),
             captures: Vec::new(),
+            promos: Vec::new(),
+            crates: Vec::new(),
         };
         if !m.spectate {
             let gen = m.me_player().general.clone();

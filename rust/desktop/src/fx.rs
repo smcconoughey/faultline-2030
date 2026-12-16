@@ -424,6 +424,44 @@ impl Fx {
         }
     }
 
+    /// A landed supply crate: flare smoke and a pulsing light column.
+    pub fn crate_beam(&mut self, p: Vec3, dt: f32, time: f32) {
+        if self.rnd(0.0, 1.0) < dt * 9.0 {
+            let v = Vec3::new(self.rnd(-0.2, 0.2), self.rnd(1.6, 2.6), self.rnd(-0.2, 0.2));
+            let s = self.rnd(2.0, 3.0);
+            self.smoke(p + Vec3::new(0.9, 0.9, 0.9), v, s, 0.5, 3.0, [0.95, 0.74, 0.22], 0.55, -0.1, 0.4);
+        }
+        let a = 0.22 + 0.14 * (time * 4.0).sin();
+        for k in 0..9 {
+            let y = 1.0 + k as f32 * 1.8;
+            let w = 0.6 - k as f32 * 0.03;
+            self.emit(Kind::Glow, p + Vec3::Y * y, Vec3::ZERO, dt * 1.2, w * 1.6, w * 1.6, [1.0, 0.82, 0.25], a, 0.0, 0.0);
+        }
+    }
+    /// Rings when a crate is claimed.
+    pub fn crate_open(&mut self, p: Vec3) {
+        self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.9, 1.5, 5.0, [1.0, 0.82, 0.25], 0.9, 0.0, 0.0);
+        self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.9, 2.7, 9.0, [1.0, 1.0, 1.0], 0.5, 0.0, 0.0);
+        self.burst(p + Vec3::Y, 18, 7.0, 0.6, 0.08, [1.0, 0.85, 0.35], 6.0, 0.8);
+    }
+    /// Gold sparkle on a promotion.
+    pub fn promote(&mut self, p: Vec3) {
+        self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.7, 0.8, 3.0, [1.0, 0.82, 0.25], 0.9, 0.0, 0.0);
+        for _ in 0..10 {
+            let v = Vec3::new(self.rnd(-0.6, 0.6), self.rnd(1.5, 3.0), self.rnd(-0.6, 0.6));
+            self.emit(Kind::Glow, p + Vec3::Y * 1.0, v, 0.8, 0.35, 0.1, [1.8, 1.4, 0.4], 0.9, 0.0, 1.0);
+        }
+    }
+    /// Dust and a cash flash when a building is sold.
+    pub fn sold(&mut self, p: Vec3, size: f32) {
+        for _ in 0..14 {
+            let o = Vec3::new(self.rnd(-1.0, 1.0), 0.0, self.rnd(-1.0, 1.0)) * size;
+            let v = Vec3::new(self.rnd(-0.6, 0.6), self.rnd(0.8, 1.8), self.rnd(-0.6, 0.6));
+            self.smoke(p + o + Vec3::Y * 0.5, v, self.rnd(1.6, 2.6), size * 0.5, size * 1.3, [0.62, 0.58, 0.5], 0.5, 0.2, 0.8);
+        }
+        self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.8, size * 0.5, size * 2.2, [1.0, 0.82, 0.25], 0.7, 0.0, 0.0);
+    }
+
     /// Advance everything by `dt`; `ground` gives terrain height.
     pub fn update(&mut self, dt: f32, ground: impl Fn(f32, f32) -> f32) {
         // Shots in flight: tracer streaks and trails, impacts on arrival.

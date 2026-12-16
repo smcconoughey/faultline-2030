@@ -8,6 +8,8 @@ mod garrison;
 mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
 mod vision;
+mod field;
+pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
 
@@ -504,6 +506,17 @@ pub struct Entity {
     /// Orbit step to take once this tick's shot is resolved.
     #[serde(default)]
     pub pending_move: Option<(i32, i32)>,
+    /// Rank: 0 recruit, 1 veteran, 2 elite, 3 heroic.
+    #[serde(default)]
+    pub vet: u8,
+    /// Experience in thousandths of a kill-equivalent.
+    #[serde(default)]
+    pub xp: u32,
+    #[serde(default)]
+    pub kills: u32,
+    /// Buildings: where new units gather.
+    #[serde(default)]
+    pub rally: Option<(i32, i32)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -636,6 +649,16 @@ pub enum Command {
         carrier: EntityId,
         one: Option<EntityId>,
     },
+    /// Where a building's new units gather.
+    Rally {
+        building: EntityId,
+        x: i32,
+        z: i32,
+    },
+    /// Sell a building for half its price.
+    Sell {
+        building: EntityId,
+    },
 }
 
 impl Command {
@@ -728,6 +751,12 @@ pub struct Game {
     /// Areas revealed by recon.
     #[serde(default)]
     pub reveals: Vec<Reveal>,
+    /// Supply drops (off unless [`Game::set_drops`] turns them on).
+    #[serde(default)]
+    pub drops: Drops,
+    /// Player start positions, by seat.
+    #[serde(default)]
+    pub starts: Vec<(i32, i32)>,
     next_id: EntityId,
 }
 
@@ -742,6 +771,39 @@ pub enum GameEvent {
         /// Shooter and target positions when the shot was fired.
         from: (i32, i32),
         to: (i32, i32),
+    },
+    /// A unit gained a rank.
+    Promoted {
+        id: EntityId,
+        owner: usize,
+        vet: u8,
+        catalog_id: Option<String>,
+        kills: u32,
+        at: (i32, i32),
+    },
+    /// A building was sold.
+    Sold {
+        id: EntityId,
+        owner: usize,
+        credits: i32,
+        catalog_id: Option<String>,
+        at: (i32, i32),
+    },
+    /// A supply crate is parachuting in.
+    CrateDropped {
+        id: u32,
+        x: i32,
+        z: i32,
+    },
+    /// A unit claimed a supply crate. `n` counts units promoted or repaired.
+    CrateOpened {
+        id: u32,
+        owner: usize,
+        kind: CrateKind,
+        x: i32,
+        z: i32,
+        amount: i32,
+        n: u32,
     },
     EntityDestroyed {
         id: EntityId,
@@ -864,6 +926,8 @@ impl Game {
             pending: Vec::new(),
             zones: Vec::new(),
             reveals: Vec::new(),
+            drops: Drops::default(),
+            starts: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -933,6 +997,7 @@ impl Game {
                 UnitSpec::from_building_catalog(&hq_id).ok_or(GameError::InvalidBuilding)?;
             let hx = snap_map_coord((start.x * 1000.0).round() as i32);
             let hz = snap_map_coord((start.z * 1000.0).round() as i32);
+            game.starts.push((hx, hz));
             let hq_def = crate::data::GameCatalog::embedded()
                 .building(&hq_id)
                 .ok_or(GameError::InvalidBuilding)?;
@@ -1056,6 +1121,10 @@ impl Game {
                 egress: None,
                 orbit: None,
                 pending_move: None,
+                vet: 0,
+                xp: 0,
+                kills: 0,
+                rally: None,
             },
         );
         Ok(id)
@@ -1152,6 +1221,8 @@ impl Game {
             } => self.order_research(owner, building, &upgrade_id, true),
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
+            Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
+            Command::Sell { building } => self.sell(owner, building),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1188,7 +1259,9 @@ impl Game {
                     Command::Enter { .. }
                     | Command::Unload { .. }
                     | Command::Research { .. }
-                    | Command::Upgrade { .. } => unreachable!(),
+                    | Command::Upgrade { .. }
+                    | Command::Rally { .. }
+                    | Command::Sell { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1421,6 +1494,10 @@ impl Game {
                 egress: None,
                 orbit: None,
                 pending_move: None,
+                vet: 0,
+                xp: 0,
+                kills: 0,
+                rally: None,
             },
         );
         let builder = eligible
@@ -2203,7 +2280,9 @@ impl Game {
                                         weapon.damage_kind,
                                         tick,
                                     );
-                                    amount = amount * ability / 1000;
+                                    amount = amount * ability / 1000
+                                        * field::rank_damage(entity)
+                                        / 1000;
                                     if era {
                                         era_events.push(target);
                                     }
@@ -2373,6 +2452,7 @@ impl Game {
                 * 1000;
             let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
+            let rally = source.rally;
             let unit_id = item.unit_id.clone();
             let spec = self.outfit(owner, &unit_id, item.spec);
             if let Ok(id) = self.insert_entity(
@@ -2385,6 +2465,12 @@ impl Game {
                 None,
             ) {
                 self.base_jet(id, Some(building));
+                self.birth_rank(id);
+                if let (Some((rx, rz)), Some(u)) = (rally, self.entities.get_mut(&id)) {
+                    if !u.parked {
+                        u.order = Order::Move { x: rx, z: rz };
+                    }
+                }
             }
             self.events.push(GameEvent::UnitProduced {
                 owner,
@@ -2476,6 +2562,7 @@ impl Game {
         }
         self.apply_healing();
         self.update_generals();
+        self.update_crates();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
@@ -2494,8 +2581,9 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
-                if let Some(&(killer, _)) = hit_by.get(&id) {
+                if let Some(&(killer, shooter)) = hit_by.get(&id) {
                     if self.players[killer].team != self.players[entity.owner].team {
+                        self.credit_kill(shooter, &entity);
                         let cost = abilities::unit_def(&entity)
                             .and_then(|d| d["cost"].as_f64())
                             .unwrap_or(0.0);
@@ -2718,6 +2806,7 @@ impl Game {
             mix(&mut h, e.inside.map_or(u64::MAX, u64::from));
             mix(&mut h, u64::from(e.fire_from));
             mix(&mut h, e.jam_until);
+            mix(&mut h, u64::from(e.vet) << 32 | u64::from(e.xp));
             mix(&mut h, u64::from(e.parked));
             mix(&mut h, e.home.map_or(u64::MAX, |(b, i)| u64::from(b) << 8 | u64::from(i)));
             mix(&mut h, u64::from(e.ammo) << 8 | u64::from(e.max_ammo));
