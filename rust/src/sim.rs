@@ -674,6 +674,22 @@ pub struct Player {
     /// Coalition Logistics AI bought.
     #[serde(default)]
     pub logi: bool,
+    /// Last time something of this player's was hit by an enemy it can
+    /// name (JS `pl.alert`): where, when, and where the shot came from.
+    #[serde(default)]
+    pub alert: Option<Alert>,
+}
+
+/// Where a player was last attacked (JS `pl.alert`), milli-units.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alert {
+    pub x: i32,
+    pub z: i32,
+    pub tick: u64,
+    pub building: bool,
+    /// Where the attacker stood.
+    pub sx: i32,
+    pub sz: i32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1248,6 +1264,7 @@ impl Game {
                     strain: Strain::default(),
                     upkeep: 0,
                     logi: false,
+                    alert: None,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -3326,10 +3343,32 @@ impl Game {
         }
         self.weapon_effects(&shot_events, &landed, &mut damage);
         for (id, amount) in damage {
+            let src = hit_by
+                .get(&id)
+                .and_then(|&(_, by)| self.entities.get(&by))
+                .filter(|s| {
+                    self.entities.get(&id).is_some_and(|t| {
+                        self.players[s.owner].team != self.players[t.owner].team
+                    })
+                })
+                .map(|s| (s.x, s.z));
             if let Some(e) = self.entities.get_mut(&id) {
                 e.hp = e.hp.saturating_sub(amount);
                 if amount > 0 {
                     e.hit_at = tick;
+                    if let Some((sx, sz)) = src {
+                        let alert = Alert {
+                            x: e.x,
+                            z: e.z,
+                            tick,
+                            building: e.kind == EntityKind::Building,
+                            sx,
+                            sz,
+                        };
+                        if let Some(p) = self.players.get_mut(e.owner) {
+                            p.alert = Some(alert);
+                        }
+                    }
                 }
             }
         }
