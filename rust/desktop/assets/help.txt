@@ -1,0 +1,27 @@
+**Goal.** Destroy every enemy building. Your Dozer (or Worker) constructs buildings; haulers collect from supply piles and deliver to a supply depot or your headquarters. Rifle infantry capture oil derricks and refineries for steady income.
+
+**Ground.** Units on high ground shoot and see farther. Right-click a civilian building or a strongpoint with infantry to garrison it: they fire out, cannot be hit until it falls, and get extra sight and range from tall buildings and strongpoints.
+
+⟦Left click⟧ select · ⟦drag⟧ box select · ⟦double click⟧ select all of a type · ⟦Right click⟧ move, attack, gather, capture, repair or set a rally point.
+
+⟦A⟧ then click: attack-move · ⟦G⟧ then click: guard an area · ⟦S⟧ stop · ⟦`⟧ select every unit · ⟦Ctrl A⟧ select whole army · ⟦.⟧ next idle builder · ⟦Q W E R T Y⟧ / ⟦Z X C V B N⟧ command buttons · ⟦F1⟧–⟦F9⟧ powers.
+
+⟦Shift 1-9⟧ or ⟦Ctrl 1-9⟧ set group, ⟦1-9⟧ recall, tap twice to jump there.
+
+⟦Right drag⟧, ⟦middle drag⟧, ⟦arrow keys⟧ or the screen edge to scroll · ⟦wheel⟧ or ⟦+⟧ ⟦-⟧ zoom · ⟦[⟧ ⟦]⟧ rotate · ⟦H⟧ headquarters · ⟦Space⟧ last alert · ⟦Esc⟧ cancel / menu.
+
+**Window.** The Fullscreen button in the top bar switches between fullscreen and a window. Ctrl 1-9 and Shift 1-9 both set control groups.
+
+**Multiplayer.** The host opens a LAN game from the Multiplayer screen and reads out the join code; guests on the same network find it in the list, or type the host address and code. There is no pause.
+
+**Factions.** The **Coalition** is networked: scouts and drones mark targets so artillery and aircraft hit harder, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. **Iron Meridian** is industrial mass: formations fight harder together, the grid can be overcharged, and Heavy Industry or a Cyber Hub (pick one) grows the economy. The **Ashfall Network** is hidden and cheap: no power, tunnels that link the map, buildings that patch themselves, wrecks that become upgrades.
+
+**Field repair.** Units out of combat for a few seconds slowly repair near your headquarters, vehicle building or supply depot, so pulling a hurt army back pays.
+
+**Powers.** Each general brings three powers and each faction adds three more. Every power is researched once at a building before it can be used: select the building and pick Research. Air strikes need an airfield or tech building, cash drops need the supply buildings, and so on. Your general's second and third powers also need command rank 1 and 2, earned by destroying enemy units and buildings and capturing derricks; the third also needs your technology building. ⟦F1⟧ to ⟦F9⟧ fire them. Past minute 15 a strike or jamming power can be marked up twice at the building that researched it.
+
+**Late game.** A C-RAM Firebase stops eight rounds and then reloads for 8 seconds, so salvos bigger than its magazine get through. Satellite Scan marks buildings for guided rockets and Tomahawks that cannot be shot down, Growler Jamming and HARM Strike silence or kill air defenses, and artillery that fires near a radar Firebase or against a Comms Relay is marked and shot back at. An army worth more than your supply chain carries costs upkeep, shown as Strain beside your cash: build supply depots or use the army. With Strategic points on, the side holding the most derricks, refineries and strongpoints from minute 12 fills the Points bar and wins when it is full.
+
+**Commitments.** Each faction makes one doctrine choice at its tech building or power plant.
+
+**Autonomous units.** Fury wingmen, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take no direct orders. Select them, pick a standing order (Escort, Raid, Hunt, Strike, Swarm) and click a zone; they work it, pull back to repair or rearm, and return. They cost more than crewed units, and each uses **bandwidth** supplied by command buildings. Lose the building and the newest robots go idle. They avoid defenses they have seen, chase decoys, and stop working inside a Jammer Van's field.

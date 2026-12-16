@@ -737,6 +737,12 @@ pub enum GameEvent {
         id: EntityId,
         owner: usize,
         building: bool,
+        /// Catalog id of what died, for messages and the match report.
+        #[serde(default)]
+        catalog_id: Option<String>,
+        /// Player and entity whose fire killed it, when a weapon did.
+        #[serde(default)]
+        by: Option<(usize, EntityId)>,
     },
     ObjectiveCaptured {
         id: u32,
@@ -1609,6 +1615,8 @@ impl Game {
                         id,
                         owner,
                         building: entity.kind == EntityKind::Building,
+                        catalog_id: entity.catalog_id.clone(),
+                        by: None,
                     });
                 }
             }
@@ -1753,7 +1761,7 @@ impl Game {
         found
     }
 
-    fn has_completed_role(&self, owner: usize, role: &str) -> bool {
+    pub fn has_completed_role(&self, owner: usize, role: &str) -> bool {
         let catalog = crate::data::GameCatalog::embedded();
         self.entities.values().any(|e| {
             e.owner == owner
@@ -1767,7 +1775,7 @@ impl Game {
         })
     }
 
-    fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
+    pub fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
         let Some(requirement) = requirement else {
             return true;
         };
@@ -1782,7 +1790,7 @@ impl Game {
         })
     }
 
-    fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
+    pub fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
         if x.abs().saturating_add(half) > self.half_extent_milli
             || z.abs().saturating_add(half) > self.half_extent_milli
@@ -1825,7 +1833,7 @@ impl Game {
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
         // Last player to hit each entity this tick, for kill experience.
-        let mut hit_by: BTreeMap<EntityId, usize> = BTreeMap::new();
+        let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
         let mut produced = Vec::new();
@@ -2199,7 +2207,7 @@ impl Game {
                                         amount *= i64::from(weapon.burst);
                                     }
                                     *damage.entry(target).or_default() += amount as i32;
-                                    hit_by.insert(target, entity.owner);
+                                    hit_by.insert(target, (entity.owner, entity.id));
                                     if weapon.emp_ticks > 0 {
                                         emp_events.push((target, weapon.emp_ticks));
                                     }
@@ -2462,7 +2470,7 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
-                if let Some(&killer) = hit_by.get(&id) {
+                if let Some(&(killer, _)) = hit_by.get(&id) {
                     if self.players[killer].team != self.players[entity.owner].team {
                         let cost = abilities::unit_def(&entity)
                             .and_then(|d| d["cost"].as_f64())
@@ -2489,6 +2497,8 @@ impl Game {
                     id,
                     owner: entity.owner,
                     building: entity.kind == EntityKind::Building,
+                    catalog_id: entity.catalog_id.clone(),
+                    by: hit_by.get(&id).copied(),
                 });
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();

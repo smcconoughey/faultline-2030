@@ -44,6 +44,7 @@ pub struct Camera {
     pub view_proj: Mat4,
     inverse: Mat4,
     rect: Rect,
+    eye: Vec3,
 }
 
 impl Camera {
@@ -60,7 +61,30 @@ impl Camera {
             view_proj,
             inverse: view_proj.inverse(),
             rect,
+            eye,
         }
+    }
+
+    /// The browser game's camera (`updCamera` in render.js): orbit `target`
+    /// at `distance`, turned by `yaw`, tilted `pitch` radians above the
+    /// horizon, with a vertical field of view of `fov` degrees.
+    pub fn orbit(rect: Rect, target: Vec3, distance: f32, yaw: f32, pitch: f32, fov: f32) -> Self {
+        let (cp, sp) = (pitch.cos(), pitch.sin());
+        let eye = target + Vec3::new(yaw.sin() * cp, sp, yaw.cos() * cp) * distance;
+        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let aspect = (rect.width() / rect.height().max(1.0)).max(0.1);
+        let proj = Mat4::perspective_rh(fov.to_radians(), aspect, 2.0, 1400.0);
+        let view_proj = proj * view;
+        Self {
+            view_proj,
+            inverse: view_proj.inverse(),
+            rect,
+            eye,
+        }
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        self.eye
     }
 
     /// Screen position of a world point, if it is in front of the camera.

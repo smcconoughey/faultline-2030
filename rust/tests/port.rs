@@ -357,7 +357,7 @@ fn combat_uses_catalog_weapons_and_reports_deaths() {
     steps(&mut g, 30 * 30);
     if !g.entities.contains_key(&foe) {
         assert!(g.drain_events().iter().any(|e| matches!(e,
-            GameEvent::EntityDestroyed { id, owner: 1, building: false } if *id == foe)));
+            GameEvent::EntityDestroyed { id, owner: 1, building: false, .. } if *id == foe)));
     }
 }
 
