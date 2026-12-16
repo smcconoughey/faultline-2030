@@ -598,6 +598,9 @@ fn a_defeated_players_derricks_go_neutral_and_units_are_removed() {
 fn bots_build_bases_and_fight() {
     let mut g = two_player("dustdevil", 99);
     let mut deaths = [0usize; 2];
+    // What each bot had standing at its biggest: a fast rush can end the
+    // match before minute 9, so the loser's base is gone by the end.
+    let mut peak: [Vec<String>; 2] = [Vec::new(), Vec::new()];
     while g.tick < 30 * 60 * 9 && !g.over {
         g.ai_step(0, 2).unwrap();
         g.ai_step(1, 2).unwrap();
@@ -607,20 +610,22 @@ fn bots_build_bases_and_fight() {
                 deaths[owner] += 1;
             }
         }
+        if g.tick % 30 == 0 {
+            for (owner, best) in peak.iter_mut().enumerate() {
+                let roles: Vec<String> = g
+                    .entities
+                    .values()
+                    .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
+                    .filter_map(|e| e.catalog_id.clone())
+                    .collect();
+                if roles.len() > best.len() {
+                    *best = roles;
+                }
+            }
+        }
     }
-    for owner in 0..2 {
-        let buildings = g
-            .entities
-            .values()
-            .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
-            .count();
-        let roles: Vec<String> = g
-            .entities
-            .values()
-            .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
-            .filter_map(|e| e.catalog_id.clone())
-            .collect();
-        assert!(buildings >= 6, "player {owner} built only {roles:?}");
+    for (owner, roles) in peak.iter().enumerate() {
+        assert!(roles.len() >= 6, "player {owner} built only {roles:?}");
         for role in ["barracks", "factory", "depot"] {
             assert!(
                 roles.iter().any(|r| r.ends_with(role)),
