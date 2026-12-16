@@ -84,7 +84,11 @@ fn players_get_generals_by_seat_with_locked_powers() {
         Game::generals_of(Faction::Meridian)[1]
     );
     // Three general powers plus the faction's own.
-    assert_eq!(g.players[0].powers.len(), 3 + 4);
+    let own = faultline_core::GameCatalog::embedded().faction("coalition").unwrap()["powers"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(g.players[0].powers.len(), 3 + own);
     assert!(g.players[0].powers.iter().all(|s| g.power_locked(0, s)));
 }
 
