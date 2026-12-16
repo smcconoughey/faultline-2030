@@ -150,6 +150,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::MissionSet { .. } => {}
+        GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } => {}
+        GameEvent::CargoDropped { owner, amount, .. } => {
+            if mine(owner) {
+                m.msg(&format!("Supply flight delivered ${}.", theme::thousands(i64::from(amount))), MsgKind::Good, Some("cargo"));
+            }
+        }
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
                 let depot = cat::faction(m.game().players[owner].faction)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();

@@ -13,6 +13,7 @@ mod doctrine;
 mod fieldworks;
 mod economy;
 mod autonomy;
+mod cargo;
 pub use autonomy::Mission;
 pub use economy::{Strain, StrategicPoints};
 pub use field::{Crate, CrateKind, Drops, RANKS};
@@ -557,6 +558,12 @@ pub struct Entity {
     pub hive_t: u32,
     #[serde(default)]
     pub sortie_at: u64,
+    /// Supply Drop Zone countdown in ticks.
+    #[serde(default)]
+    pub drop_timer: u32,
+    /// Cargo flight: (zone, exit x, exit z, dropped).
+    #[serde(default)]
+    pub cargo_run: Option<(EntityId, i32, i32, bool)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -896,6 +903,22 @@ pub enum GameEvent {
         id: EntityId,
         at: (i32, i32),
         splash_milli: i32,
+    },
+    /// A supply flight is on its way to a drop zone.
+    CargoInbound {
+        owner: usize,
+        zone: EntityId,
+    },
+    /// A supply flight dropped its pallet.
+    CargoDropped {
+        owner: usize,
+        zone: EntityId,
+        amount: i32,
+        at: (i32, i32),
+    },
+    /// A unit left the map (supply flights).
+    Departed {
+        id: EntityId,
     },
     /// Autonomous units were given a zone.
     MissionSet {
@@ -1272,6 +1295,8 @@ impl Game {
                 fixing: false,
                 hive_t: 0,
                 sortie_at: 0,
+                drop_timer: 0,
+                cargo_run: None,
             },
         );
         Ok(id)
@@ -1688,6 +1713,8 @@ impl Game {
                 fixing: false,
                 hive_t: 0,
                 sortie_at: 0,
+                drop_timer: 0,
+                cargo_run: None,
             },
         );
         let builder = eligible
@@ -2808,6 +2835,9 @@ impl Game {
         self.apply_healing();
         self.update_generals();
         self.update_crates();
+        if self.map.is_some() {
+            self.update_cargo();
+        }
         self.update_doctrines();
         self.update_economy();
         for (id, amount, duration) in burn_events {

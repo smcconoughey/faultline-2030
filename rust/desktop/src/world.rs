@@ -246,6 +246,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
             faultline_core::GameEvent::MineBlast { id, .. } => sold.push(id),
+            faultline_core::GameEvent::CargoDropped { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
+            }
             faultline_core::GameEvent::CrateOpened { x, z, .. } => {
                 let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
