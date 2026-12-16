@@ -357,7 +357,39 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Your {name} has gone over to the enemy."), MsgKind::Warn, None);
             }
         }
-        GameEvent::Entered { .. } | GameEvent::Exited { .. } | GameEvent::Fired { .. } | GameEvent::Intercepted { .. } => {}
+        GameEvent::Salvaged { owner, amount, .. } => {
+            if mine(owner) {
+                m.msg(&format!("Scrap salvaged: +${amount}."), MsgKind::Good, Some("salv"));
+            }
+        }
+        GameEvent::SatLaunch { owner, .. } => {
+            if mine(owner) {
+                m.msg("Satellite launched. Passes over enemy headquarters every minute.", MsgKind::Good, None);
+            } else if !spec {
+                m.msg("Enemy satellite in orbit.", MsgKind::Warn, Some("sat"));
+            }
+        }
+        GameEvent::SatPass { owner, .. } => {
+            if mine(owner) {
+                m.msg("Satellite pass: enemy headquarters imaged.", MsgKind::Info, Some("satpass"));
+            }
+        }
+        GameEvent::PowerMarked { owner, power, mark } => {
+            if mine(owner) {
+                let n = cat::power(&power).map_or(power.as_str(), |u| cat::s(u, "name")).to_owned();
+                m.msg(&format!("{n} Mark {}.", if mark >= 3 { "III" } else { "II" }), MsgKind::Good, None);
+            }
+        }
+        GameEvent::Entered { .. }
+        | GameEvent::Exited { .. }
+        | GameEvent::Fired { .. }
+        | GameEvent::Intercepted { .. }
+        | GameEvent::RoundDown { .. }
+        | GameEvent::RoundLanded { .. }
+        | GameEvent::Blast { .. }
+        | GameEvent::Smoke { .. }
+        | GameEvent::Spoofed { .. }
+        | GameEvent::Boosted { .. } => {}
     }
 }
 
@@ -1026,6 +1058,46 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.cost = Some(res);
                 btn.on = here;
                 btn.off = !here && (s.tier > pl.rank || (s.tier >= 2 && !has_tech) || b.research.is_some() || g.researching(me, &s.id) || pl.credits < res);
+                out.push(btn);
+            }
+            // Power marks: Mark II and III for researched powers made here.
+            for s in &pl.powers {
+                let Some(p) = cat::power(&s.id) else { continue };
+                let mk = s.mk.max(1);
+                if !p["mark"].as_f64().is_some_and(|v| v > 0.0)
+                    || cat::s(p, "bld") != role
+                    || !pl.researched_powers.get(&s.id).copied().unwrap_or(false)
+                    || mk >= 3
+                {
+                    continue;
+                }
+                let cost = faultline_core::MARK_COST[usize::from(mk - 1)];
+                let nm = format!("{} Mark {}", cat::s(p, "name"), if mk == 1 { "II" } else { "III" });
+                let early = g.tick < faultline_core::MARK_AFTER_SECS * u64::from(faultline_core::TICKS_PER_SECOND);
+                let mut btn = Btn::txt(
+                    "upgrade",
+                    &nm,
+                    Tip {
+                        title: nm.clone(),
+                        cls: format!("Power mark · ${}", theme::thousands(cost as i64)),
+                        desc: format!(
+                            "Recharges 15% faster. Jamming, blackouts and heists reach 20% wider. Each hit also takes 5% of the maximum health of base defenses and power plants{}",
+                            if mk == 2 { " (10% at Mark III)." } else { "." }
+                        ),
+                        req: if early {
+                            "Available from minute 15".into()
+                        } else if pl.rank < mk {
+                            format!("Needs command rank {mk}")
+                        } else {
+                            String::new()
+                        },
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::MarkPower { power_id: s.id.clone() }),
+                );
+                btn.sub = Some(theme::money(cost));
+                btn.cost = Some(cost);
+                btn.off = g.mark_offer(me, &s.id).is_none() || pl.credits < cost;
                 out.push(btn);
             }
             for u in cat::upgrades(f) {
