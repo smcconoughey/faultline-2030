@@ -87,6 +87,7 @@ fn build_depot(g: &mut Game) -> EntityId {
             building_id: "coalition_depot".into(),
             x,
             z,
+            rot: 0,
         },
     )
     .unwrap();
@@ -208,6 +209,7 @@ fn builders_drive_out_from_under_a_finished_building() {
             building_id: "coalition_depot".into(),
             x,
             z,
+            rot: 0,
         },
     )
     .unwrap();

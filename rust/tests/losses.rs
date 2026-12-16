@@ -141,6 +141,7 @@ fn ashfall_rebuilds_on_rubble_at_half_price() {
                     building_id: "ashfall_barracks".into(),
                     x: bx,
                     z: bz,
+                    rot: 0,
                 },
             )
             .is_ok()

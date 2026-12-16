@@ -826,6 +826,39 @@ impl App {
                             }
                         }
                     }
+                    // FL_XRAY=<building>,<unit>: that building in front of the base with
+                    // the unit parked all round it, close in (the x-ray silhouettes).
+                    if let Ok(v) = std::env::var("FL_XRAY") {
+                        let mut it = v.split(',');
+                        let (b, u) = (it.next().unwrap_or("coalition_factory").to_owned(), it.next().unwrap_or("c_abrams").to_owned());
+                        if let Source::Local(g) = &mut m.src {
+                            let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
+                            let (cx, cz) = ((sx - sx / 3) / 2000 * 2000, (sz - sz / 3) / 2000 * 2000);
+                            g.players[0].credits += 100_000;
+                            g.command(0, Command::SpawnCatalogUnit { unit_id: b.clone(), x: cx, z: cz }).ok();
+                            let half = cat::cat().building(&b).map_or(4.0, |d| cat::n(d, "size")) as i32 * 1000;
+                            for k in 0..8 {
+                                let (dx, dz) = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)][k];
+                                let r = half + 2600;
+                                g.command(0, Command::SpawnCatalogUnit { unit_id: u.clone(), x: cx + dx * r, z: cz + dz * r }).ok();
+                            }
+                            m.cam.x = cx as f32 / 1000.0;
+                            m.cam.z = cz as f32 / 1000.0;
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(40.0);
+                        }
+                    }
+                    // FL_PLACE=<building>[:<rot>]: placing that building, the ghost pinned at
+                    // 16, 14 off the camera centre and turned <rot> 15 degree steps.
+                    if let Ok(v) = std::env::var("FL_PLACE") {
+                        let mut it = v.split(':');
+                        let def = it.next().unwrap_or("coalition_barracks").to_owned();
+                        let rot: u8 = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                        let builders: Vec<faultline_core::EntityId> = m.game().entities.values().filter(|e| e.owner == 0 && cat::def_of(e).is_some_and(|d| d["role"] == "builder")).map(|e| e.id).collect();
+                        let s = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
+                        m.world.place_rot = rot;
+                        m.world.place_pin = Some(world::PlacePin { at: world::snap(s, m.cam.x + 16.0, m.cam.z + 14.0), released: Some(egui::Pos2::new(f32::NAN, f32::NAN)) });
+                        m.mode = Some(Mode::Place { def, builders });
+                    }
                     // FL_DIG=<unit>:<count>[:<secs>]: that many infantry (player 0) packed
                     // in front of its base, left idle to dig in for <secs> (default 110).
                     if let Ok(v) = std::env::var("FL_DIG") {

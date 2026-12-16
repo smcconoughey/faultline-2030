@@ -1,0 +1,293 @@
+//! Building footprints: squares `size` map units from centre to edge,
+//! turned in 15 degree steps (`Entity::facing`, 0..24). Everything here is
+//! integer maths in thousandths so every peer agrees on what is blocked.
+//!
+//! Facing `k` turns the model `k * 15` degrees about the vertical, the way
+//! the renderer turns units: the model's +z side points along
+//! `(sin a, cos a)` on the ground.
+use super::{json_truthy, Entity, EntityKind, Game, UnitClass};
+
+/// Facing steps in a full turn.
+pub const FACINGS: u8 = 24;
+
+/// cos(0, 15, .. 90 degrees) in thousandths.
+const COS: [i64; 7] = [1000, 966, 866, 707, 500, 259, 0];
+
+/// (sin, cos) of facing `f`, thousandths.
+pub fn trig(f: u8) -> (i64, i64) {
+    let k = usize::from(f % FACINGS);
+    let (q, r) = (k / 6, k % 6);
+    let (s, c) = (COS[6 - r], COS[r]);
+    match q {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
+/// Facing step nearest to the ground direction (dx, dz).
+pub fn facing_toward(dx: i64, dz: i64) -> u8 {
+    if dx == 0 && dz == 0 {
+        return 0;
+    }
+    (0..FACINGS)
+        .max_by_key(|&f| {
+            let (s, c) = trig(f);
+            (dx * s + dz * c, -i64::from(f))
+        })
+        .unwrap_or(0)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Footprint {
+    pub x: i32,
+    pub z: i32,
+    pub half: i32,
+    pub facing: u8,
+}
+
+impl Footprint {
+    pub fn new(x: i32, z: i32, half: i32, facing: u8) -> Self {
+        Self { x, z, half, facing: facing % FACINGS }
+    }
+
+    /// Square of axis-aligned footprints keep the original grid rules.
+    pub fn square(&self) -> bool {
+        self.facing % 6 == 0
+    }
+
+    /// (px, pz) in the building's own frame, thousandths of a unit.
+    pub fn local(&self, px: i32, pz: i32) -> (i64, i64) {
+        let (s, c) = trig(self.facing);
+        let (dx, dz) = (i64::from(px) - i64::from(self.x), i64::from(pz) - i64::from(self.z));
+        ((dx * c - dz * s) / 1000, (dx * s + dz * c) / 1000)
+    }
+
+    /// Back from the building's frame to the map.
+    pub fn world(&self, lx: i64, lz: i64) -> (i32, i32) {
+        let (s, c) = trig(self.facing);
+        (
+            (i64::from(self.x) + (lx * c + lz * s) / 1000) as i32,
+            (i64::from(self.z) + (-lx * s + lz * c) / 1000) as i32,
+        )
+    }
+
+    /// Whether (px, pz) lies inside the footprint grown by `pad`.
+    pub fn contains(&self, px: i32, pz: i32, pad: i64) -> bool {
+        let (lx, lz) = self.local(px, pz);
+        let h = i64::from(self.half) + pad;
+        lx.abs() < h && lz.abs() < h
+    }
+
+    /// Half-width of the map-aligned box round the footprint.
+    pub fn extent(&self) -> i64 {
+        let (s, c) = trig(self.facing);
+        i64::from(self.half) * (s.abs() + c.abs()) / 1000
+    }
+
+    /// Two footprints share ground (touching edges is fine).
+    pub fn overlaps(&self, o: &Footprint) -> bool {
+        let (dx, dz) = (i64::from(o.x) - i64::from(self.x), i64::from(o.z) - i64::from(self.z));
+        let axes = |f: u8| {
+            let (s, c) = trig(f);
+            [(c, -s), (s, c)]
+        };
+        let (a, b) = (axes(self.facing), axes(o.facing));
+        let reach = |half: i32, box_axes: &[(i64, i64); 2], (ux, uz): (i64, i64)| {
+            i64::from(half)
+                * box_axes
+                    .iter()
+                    .map(|(ax, az)| (ax * ux + az * uz).abs())
+                    .sum::<i64>()
+                / 1_000_000
+        };
+        for u in a.iter().chain(b.iter()) {
+            let d = (dx * u.0 + dz * u.1).abs() / 1000;
+            if d >= reach(self.half, &a, *u) + reach(o.half, &b, *u) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Where a body of radius `r` at (px, pz) overlapping the footprint
+    /// should go: out through each side, nearest first. Empty when clear.
+    pub fn exits(&self, px: i32, pz: i32, r: i64) -> Vec<(i32, i32)> {
+        let (lx, lz) = self.local(px, pz);
+        let h = i64::from(self.half) + r;
+        if lx.abs() >= h || lz.abs() >= h {
+            return Vec::new();
+        }
+        let out = h + 60;
+        let mut sides = [
+            (out - lx, (out, lz)),
+            (out + lx, (-out, lz)),
+            (out - lz, (lx, out)),
+            (out + lz, (lx, -out)),
+        ];
+        sides.sort_by_key(|s| s.0);
+        sides.iter().map(|&(_, (x, z))| self.world(x, z)).collect()
+    }
+}
+
+/// Half-width of a building's footprint (0 for none) and whether units
+/// walk over it (mines, wire, sandbags).
+pub fn half_of(def: &serde_json::Value) -> i32 {
+    (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32
+}
+
+/// The ground a building entity blocks, or `None` when it blocks none.
+pub(crate) fn of(e: &Entity) -> Option<Footprint> {
+    if e.kind != EntityKind::Building {
+        return None;
+    }
+    let def = crate::data::GameCatalog::embedded().building(e.catalog_id.as_deref()?)?;
+    let half = half_of(def);
+    if half <= 0 || json_truthy(&def["soft"]) {
+        return None;
+    }
+    Some(Footprint::new(e.x, e.z, half, e.facing))
+}
+
+/// Ground units feel buildings; aircraft and ships do not.
+fn grounded(e: &Entity) -> bool {
+    e.kind == EntityKind::Unit
+        && e.inside.is_none()
+        && !e.parked
+        && e.hp > 0
+        && e.spec.class != UnitClass::Aircraft
+        && !super::aircraft::airborne(e)
+        && !super::naval::is_naval(e)
+}
+
+impl Game {
+    /// Every tick: no ground unit stands under a building. A unit whose body
+    /// pokes into a footprint steps out through the nearest side that has
+    /// open ground, and a move order that ends inside one ends at its edge
+    /// instead, so nobody parks under a roof.
+    pub(super) fn keep_off_buildings(&mut self) {
+        let Some(t) = self.terrain.clone() else {
+            return;
+        };
+        let feet: Vec<Footprint> = self.entities.values().filter_map(of).collect();
+        if feet.is_empty() {
+            return;
+        }
+        // 8 m buckets of footprints by the cells their boxes touch.
+        const B: i64 = 8000;
+        let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        for (i, f) in feet.iter().enumerate() {
+            let e = f.extent() + 3000;
+            let (x0, x1) = ((i64::from(f.x) - e).div_euclid(B), (i64::from(f.x) + e).div_euclid(B));
+            let (z0, z1) = ((i64::from(f.z) - e).div_euclid(B), (i64::from(f.z) + e).div_euclid(B));
+            for bx in x0..=x1 {
+                for bz in z0..=z1 {
+                    grid.entry((bx, bz)).or_default().push(i);
+                }
+            }
+        }
+        let near = |x: i32, z: i32| -> &[usize] {
+            grid.get(&(i64::from(x).div_euclid(B), i64::from(z).div_euclid(B)))
+                .map_or(&[], |v| v.as_slice())
+        };
+        let open = |x: i32, z: i32, infantry: bool, r: i64, skip: usize| {
+            let (cx, cz) = t.world_cell(x, z);
+            t.walkable_cell(cx, cz, infantry)
+                && near(x, z)
+                    .iter()
+                    .all(|&j| j == skip || !feet[j].contains(x, z, r - 100))
+        };
+        let mut moves: Vec<(super::EntityId, Option<(i32, i32)>, Option<(i32, i32)>)> = Vec::new();
+        for e in self.entities.values().filter(|e| grounded(e)) {
+            let r = super::motion::radius(e) * 85 / 100;
+            let inf = e.spec.class == UnitClass::Infantry;
+            let mut to = None;
+            if let Some(&i) = near(e.x, e.z).iter().find(|&&i| feet[i].contains(e.x, e.z, r)) {
+                to = feet[i]
+                    .exits(e.x, e.z, r)
+                    .into_iter()
+                    .find(|&(x, z)| open(x, z, inf, r, i));
+            }
+            // Orders that end under a roof end at its edge.
+            let goal = match e.order {
+                super::Order::Move { x, z } | super::Order::AttackMove { x, z } => Some((x, z)),
+                _ => None,
+            };
+            let mut regoal = None;
+            if let Some((gx, gz)) = goal {
+                if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r)) {
+                    regoal = feet[i]
+                        .exits(gx, gz, r + 200)
+                        .into_iter()
+                        .find(|&(x, z)| open(x, z, inf, r, i));
+                }
+            }
+            if to.is_some() || regoal.is_some() {
+                moves.push((e.id, to, regoal));
+            }
+        }
+        for (id, to, regoal) in moves {
+            let Some(e) = self.entities.get_mut(&id) else {
+                continue;
+            };
+            if let Some((x, z)) = to {
+                // A firm step, not a teleport: at most 0.6 m a tick.
+                let (dx, dz) = (i64::from(x - e.x), i64::from(z - e.z));
+                let l = super::isqrt((dx * dx + dz * dz) as u64).max(1) as i64;
+                let k = l.min(600);
+                e.x += (dx * k / l) as i32;
+                e.z += (dz * k / l) as i32;
+            }
+            if let Some((x, z)) = regoal {
+                match &mut e.order {
+                    super::Order::Move { x: gx, z: gz } | super::Order::AttackMove { x: gx, z: gz } => {
+                        (*gx, *gz) = (x, z);
+                    }
+                    _ => {}
+                }
+                e.path.clear();
+                e.path_index = 0;
+                e.path_target = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trig_is_a_unit_circle() {
+        for f in 0..FACINGS {
+            let (s, c) = trig(f);
+            let n = s * s + c * c;
+            assert!((n - 1_000_000).abs() < 2_000, "{f}: {s} {c}");
+        }
+        assert_eq!(trig(6), (1000, 0));
+        assert_eq!(trig(12), (0, -1000));
+    }
+
+    #[test]
+    fn square_overlap_matches_box_rule() {
+        let a = Footprint::new(0, 0, 4000, 0);
+        assert!(a.overlaps(&Footprint::new(7999, 0, 4000, 6)));
+        assert!(!a.overlaps(&Footprint::new(8000, 0, 4000, 0)));
+        assert!(!a.overlaps(&Footprint::new(8000, 3000, 4000, 12)));
+        // Turned 45 degrees the corner reaches 5.66 out.
+        assert!(a.overlaps(&Footprint::new(9000, 0, 4000, 3)));
+        assert!(!a.overlaps(&Footprint::new(9700, 0, 4000, 3)));
+    }
+
+    #[test]
+    fn exits_leave_the_square() {
+        let f = Footprint::new(1000, 2000, 4000, 2);
+        for (x, z) in f.exits(1500, 2500, 1500) {
+            assert!(!f.contains(x, z, 1500), "{x} {z}");
+        }
+        assert_eq!(facing_toward(0, 1), 0);
+        assert_eq!(facing_toward(1, 0), 6);
+        assert_eq!(facing_toward(-1, -1), 15);
+    }
+}

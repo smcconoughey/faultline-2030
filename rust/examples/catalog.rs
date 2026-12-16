@@ -68,6 +68,7 @@ fn main() {
             building_id: "coalition_barracks".into(),
             x: -80_000,
             z: -108_000,
+            rot: 0,
         },
     )
     .expect("Coalition can build barracks");

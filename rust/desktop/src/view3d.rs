@@ -145,6 +145,9 @@ pub struct Frame {
     /// Fog-of-war brightness grid (size x size), with a version to skip uploads.
     pub fow: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
+    /// Ground units: also drawn as an x-ray silhouette where a building or
+    /// scenery hides them.
+    pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
     pub time: f32,
@@ -208,6 +211,7 @@ pub struct Resources {
     water_pipe: wgpu::RenderPipeline,
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
+    xray_pipe: wgpu::RenderPipeline,
     shadow_pipe: wgpu::RenderPipeline,
     fx_pipe: wgpu::RenderPipeline,
     sprites: Option<(wgpu::Buffer, u64)>,
@@ -235,6 +239,7 @@ pub struct Resources {
     instances: Option<(wgpu::Buffer, u64)>,
     ranges: Vec<(u32, u32, u32)>,
     ghost_ranges: Vec<(u32, u32, u32)>,
+    unit_ranges: Vec<(u32, u32, u32)>,
     target: Option<Target>,
 }
 
@@ -476,6 +481,25 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
+    // X-ray: only where something already drawn (buildings, scenery) lies
+    // in front of the unit.
+    let xray_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("xray"),
+        layout: Some(&main_pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_model"), compilation_options: Default::default(), buffers: &model_bufs },
+        primitive: cull,
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: ms,
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_xray"), compilation_options: Default::default(), targets: &blended }),
+        multiview_mask: None,
+        cache: None,
+    });
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
     let fx_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
     let fx_buf = [Some(wgpu::VertexBufferLayout { array_stride: 48, step_mode: wgpu::VertexStepMode::Instance, attributes: &fx_attrs })];
@@ -590,6 +614,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         water_pipe,
         model_pipe,
         ghost_pipe,
+        xray_pipe,
         shadow_pipe,
         fx_pipe,
         sprites: None,
@@ -617,6 +642,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         instances: None,
         ranges: Vec::new(),
         ghost_ranges: Vec::new(),
+        unit_ranges: Vec::new(),
         target: None,
     });
 }
@@ -946,6 +972,14 @@ impl CallbackTrait for Frame {
         // Instances.
         let mut draws = self.draws.clone();
         let (mut insts, ranges) = pack(&mut draws);
+        let mut units = self.units.clone();
+        let (uinsts, mut uranges) = pack(&mut units);
+        let off = insts.len() as u32;
+        for r in &mut uranges {
+            r.1 += off;
+        }
+        insts.extend(uinsts);
+        res.unit_ranges = uranges;
         let mut ghosts = self.ghosts.clone();
         let (ginsts, mut granges) = pack(&mut ghosts);
         let off = insts.len() as u32;
@@ -1024,9 +1058,10 @@ impl CallbackTrait for Frame {
                 pass.set_vertex_buffer(1, b.slice(..));
                 draw_ranges(&mut pass, ranges);
             }
-            if let (Some((b, _)), false) = (&res.instances, res.ranges.is_empty()) {
+            if let Some((b, _)) = &res.instances {
                 pass.set_vertex_buffer(1, b.slice(..));
                 draw_ranges(&mut pass, &res.ranges);
+                draw_ranges(&mut pass, &res.unit_ranges);
             }
         }
 
@@ -1053,12 +1088,8 @@ impl CallbackTrait for Frame {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &map.group, &[]);
-        pass.set_pipeline(&res.terrain_pipe);
-        pass.set_vertex_buffer(0, map.terrain.0.slice(..));
-        pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..map.terrain.2, 0, 0..1);
-        pass.set_vertex_buffer(0, map.skirt.0.slice(..));
-        pass.draw(0..map.skirt.1, 0..1);
+        // Buildings and scenery first, then the x-ray of the units they
+        // hide, then the ground and the units themselves on top.
         pass.set_pipeline(&res.model_pipe);
         pass.set_vertex_buffer(0, res.model_vb.slice(..));
         pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -1069,6 +1100,23 @@ impl CallbackTrait for Frame {
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
             draw_ranges(&mut pass, &res.ranges);
+            if !res.unit_ranges.is_empty() {
+                pass.set_pipeline(&res.xray_pipe);
+                draw_ranges(&mut pass, &res.unit_ranges);
+            }
+        }
+        pass.set_pipeline(&res.terrain_pipe);
+        pass.set_vertex_buffer(0, map.terrain.0.slice(..));
+        pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..map.terrain.2, 0, 0..1);
+        pass.set_vertex_buffer(0, map.skirt.0.slice(..));
+        pass.draw(0..map.skirt.1, 0..1);
+        if let (Some((b, _)), false) = (&res.instances, res.unit_ranges.is_empty()) {
+            pass.set_pipeline(&res.model_pipe);
+            pass.set_vertex_buffer(0, res.model_vb.slice(..));
+            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(1, b.slice(..));
+            draw_ranges(&mut pass, &res.unit_ranges);
         }
         pass.set_pipeline(&res.water_pipe);
         pass.set_vertex_buffer(0, map.water.0.slice(..));

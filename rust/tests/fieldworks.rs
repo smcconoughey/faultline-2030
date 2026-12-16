@@ -66,7 +66,8 @@ fn engineers_lay_mines_that_blow_up_vehicles() {
                 builders: vec![dozer],
                 building_id: "coalition_mine".into(),
                 x: x + 6000,
-                z
+                z,
+                rot: 0,
             }
         )
         .is_err());
@@ -77,6 +78,7 @@ fn engineers_lay_mines_that_blow_up_vehicles() {
             building_id: "coalition_mine".into(),
             x: x + 6000,
             z,
+            rot: 0,
         },
     )
     .unwrap();

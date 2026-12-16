@@ -82,64 +82,91 @@ pub fn is_yard(def: &Value) -> bool {
     def["role"] == "navalyard"
 }
 
-/// Where a yard at (x, z) launches its ships, or `None` when it isn't on
-/// the coast. The yard's pier runs out along one of the four axes: the
-/// water must start within a few metres of that side of the footprint, and
-/// the dock is the first open water (off the beach) further out.
-pub fn dock_cell(terrain: &TerrainMap, def: &Value, x: i32, z: i32) -> Option<(i32, i32)> {
+/// A pier running out of a yard at (x, z) towards quarter `q` (0 +z,
+/// 1 +x, 2 -z, 3 -x, the way facing `6q` points): how far from the centre
+/// the water starts, and the dock cell ships come out at. The water may
+/// lap up under the seaward half of the yard and must start within
+/// `PIER_GAP` of its edge, across the whole width of the pier.
+fn pier(terrain: &TerrainMap, def: &Value, x: i32, z: i32, q: u8) -> Option<(i32, (i32, i32))> {
     let half = (def["size"].as_f64().unwrap_or(5.0) * 1000.0).round() as i32;
+    let (s, c) = super::footprint::trig(q * 6);
+    let (ax, az) = ((s / 1000) as i32, (c / 1000) as i32);
     let sea = |(cx, cz): (i32, i32)| {
         let b = terrain.water_body(cx, cz);
         b != 0 && terrain.water_body_size(b) >= MIN_SEA
     };
-    let mut best: Option<(i32, (i32, i32))> = None;
-    for (ax, az) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
-        // The shoreline must be within PIER_GAP of this side, all along the
-        // middle of the pier's run.
-        let mut wet = None;
-        let mut d = half;
-        while d <= half + PIER_GAP {
-            if [-1000, 0, 1000]
-                .iter()
-                .all(|&o| sea(terrain.world_cell(x + ax * d + az * o, z + az * d + ax * o)))
-            {
-                wet = Some(d);
-                break;
-            }
-            d += 1000;
+    let mut wet = None;
+    let mut d = half / 2;
+    while d <= half + PIER_GAP {
+        if [-1000, 0, 1000]
+            .iter()
+            .all(|&o| sea(terrain.world_cell(x + ax * d + az * o, z + az * d + ax * o)))
+        {
+            wet = Some(d);
+            break;
         }
-        let Some(d0) = wet else { continue };
-        // Ships come out a little off the beach, past the pier head.
-        let mut dock = None;
-        let mut d = d0;
-        while d <= d0 + DOCK_RUN {
-            let c = terrain.world_cell(x + ax * d, z + az * d);
-            if !sea(c) {
-                break;
-            }
-            dock = Some(c);
-            if terrain.shore_distance(c.0, c.1) >= 2 && d >= half + 6000 {
-                break;
-            }
-            d += 1000;
-        }
-        if let Some(c) = dock {
-            if best.is_none_or(|b| d0 < b.0) {
-                best = Some((d0, c));
-            }
-        }
+        d += 1000;
     }
-    best.map(|b| b.1)
+    let d0 = wet?;
+    // Ships come out a little off the beach, past the pier head.
+    let mut dock = None;
+    let mut d = d0;
+    while d <= d0 + DOCK_RUN {
+        let c = terrain.world_cell(x + ax * d, z + az * d);
+        if !sea(c) {
+            break;
+        }
+        dock = Some(c);
+        if terrain.shore_distance(c.0, c.1) >= 2 && d >= half + 6000 {
+            break;
+        }
+        d += 1000;
+    }
+    dock.map(|c| (d0, c))
 }
 
-/// Placement rule for naval yards (true for every other building).
-pub(super) fn coast_ok(game: &Game, def: &Value, x: i32, z: i32) -> bool {
-    if !is_yard(def) {
-        return true;
+/// The facing (a quarter turn, 0/6/12/18) a yard at (x, z) takes so its
+/// pier reaches the water, or `None` off the coast. The quarter nearest
+/// `rot` wins when it works; otherwise the side with the nearest water.
+pub fn yard_facing(terrain: &TerrainMap, def: &Value, x: i32, z: i32, rot: u8) -> Option<u8> {
+    let want = ((rot % super::footprint::FACINGS + 3) / 6) % 4;
+    (0..4u8)
+        .filter_map(|q| pier(terrain, def, x, z, q).map(|(d0, _)| ((q != want, d0, q), q)))
+        .min_by_key(|k| k.0)
+        .map(|(_, q)| q * 6)
+}
+
+/// Where a yard at (x, z) turned to `facing` launches its ships.
+pub fn dock_cell(terrain: &TerrainMap, def: &Value, x: i32, z: i32, facing: u8) -> Option<(i32, i32)> {
+    let q = ((facing % super::footprint::FACINGS + 3) / 6) % 4;
+    pier(terrain, def, x, z, q)
+        .or_else(|| (0..4).find_map(|q| pier(terrain, def, x, z, q)))
+        .map(|p| p.1)
+}
+
+/// Ground under a yard: firm land on its landward half (and a metre
+/// round it), land or open water on the seaward half where the pier is.
+pub(super) fn yard_ground_ok(terrain: &TerrainMap, foot: &super::footprint::Footprint) -> bool {
+    let (cx, cz) = terrain.world_cell(foot.x, foot.z);
+    if !terrain.walkable_cell(cx, cz, false) {
+        return false;
     }
-    game.terrain
-        .as_ref()
-        .is_some_and(|t| dock_cell(t, def, x, z).is_some())
+    let r = (foot.half + 1000) / 2000 + 1;
+    for dz in -r..=r {
+        for dx in -r..=r {
+            let (wx, wz) = terrain.cell_center(cx + dx, cz + dz);
+            if !foot.contains(wx, wz, 1000) {
+                continue;
+            }
+            let (_, lz) = foot.local(wx, wz);
+            let ok = terrain.walkable_cell(cx + dx, cz + dz, false)
+                || (lz > 0 && terrain.navigable_cell(cx + dx, cz + dz));
+            if !ok {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Steer a ship toward (x, z) over water. Called from `move_unit`.
@@ -364,7 +391,7 @@ impl Game {
         let b = self.entities.get(&building)?;
         let def = abilities::unit_def(b)?;
         let t = self.terrain.as_ref()?;
-        let (cx, cz) = dock_cell(t, def, b.x, b.z)?;
+        let (cx, cz) = dock_cell(t, def, b.x, b.z, b.facing)?;
         Some(t.cell_center(cx, cz))
     }
 
@@ -428,7 +455,7 @@ impl Game {
                 let dock = d["dock"].as_object()?;
                 // Around the dock water off the pier head.
                 let t = self.terrain.as_ref()?;
-                let (cx, cz) = dock_cell(t, d, b.x, b.z)?;
+                let (cx, cz) = dock_cell(t, d, b.x, b.z, b.facing)?;
                 let (x, z) = t.cell_center(cx, cz);
                 let r = (dock.get("r")?.as_f64()? * 1000.0) as i64;
                 Some((b.owner, x, z, r, dock.get("rate")?.as_f64()?))
