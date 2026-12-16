@@ -7,6 +7,8 @@ import { makeMat, assemble, fowU } from './kit.js';
 import { skinCanvas } from './skins.js';
 import { surfCanvas, SURF } from './surfaces.js';
 import { skyEnv } from './sky.js';
+import { shipModel, navalYardModel } from './units/naval.js';
+import NAVAL from '../rust/data/naval.json';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -21,6 +23,7 @@ const sun = new THREE.DirectionalLight(0xfff0d2, 2.8); sun.position.set(30, 50, 
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .03; sc.add(sun);
 const gt = new THREE.CanvasTexture(surfCanvas('concrete')); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(30, 30); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
 const fl = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xc9bb9c, map: gt, roughness: .95 })); fl.receiveShadow = true; sc.add(fl);
+if (location.hash.startsWith('#ships')) { fl.material = new THREE.MeshStandardMaterial({ color: 0x1f5f7a, roughness: .25, metalness: .1 }); }
 sc.environment = skyEnv(r, { sun: sun.position });
 
 document.querySelectorAll('.scr,#hud,#load').forEach(e => { e.style.display = 'none'; });
@@ -31,12 +34,15 @@ const CIV = ['house', 'house2', 'shop', 'apt', 'warehouse', 'tower', 'station', 
 const wm = makeMat({}), tm = makeMat({ wind: true });
 const extra = which[0] === 'civ' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : CIV).flatMap(t => (t === 'pile' ? [{ id: 'pile', kind: 'x', mk: () => assemble(pileModel(), wm) }] : [0, 1].map(v => { const big = ['apt', 'warehouse', 'station', 'ruin'].includes(t); return { id: t + v, kind: 'x', mk: () => assemble(civModel(which[6] || 'town', t, big ? 12 : 8, big ? 10 : 7, v + (which[7] ? 2 : 0), false), wm) }; })))
   : which[0] === 'trees' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : TREE).map(t => ({ id: t, kind: 'x', mk: () => { const g = new THREE.Group(), m = new THREE.InstancedMesh(/^rock/.test(t) ? rockGeo(+t.slice(4)) : treeGeo(t), /^rock/.test(t) ? wm : tm, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; g.add(m); g.userData = { parts: {}, meta: {} }; return g; } }))
+  : which[0] === 'ships' ? Object.entries(NAVAL.units).filter(([id]) => !which[1] || which[1] === 'x' || which[1].split('+').includes(id) || which[1] === NAVAL.units[id].f).map(([id, d]) => ({ id, f: d.f, kind: 'x', mk: m => assemble(shipModel({ ...d, id }), m) }))
+    .concat(which[1] === 'yards' ? ['coalition', 'meridian', 'ashfall'].map(f => ({ id: f + '_navalyard', f, kind: 'x', mk: m => assemble(navalYardModel({ id: f + '_navalyard', f, size: NAVAL.building.size }), m) })) : [])
   : which[0] === 'misc' ? [{ id: 'chute', kind: 'x', mk: () => assemble(chuteModel(), wm) }, { id: 'bomber', kind: 'x', mk: () => assemble(planeModel('bomber'), wm) }, { id: 'cargo', kind: 'x', mk: () => assemble(planeModel('cargo'), wm) }] : null;
 const list = extra || Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] || d.f === which[1] || which[1].split('+').includes(d.id) || (!d.f && which[1] === 'coalition'));
 const cols = Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] : 10;
 list.forEach((d, i) => {
   const f = F[d.f] || F.coalition, mat = makeMat({ paint: f.paint, team: COLORS[Math.max(0, Object.keys(F).indexOf(d.f))].hex });
-  const g = d.kind === 'x' ? d.mk() : assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = .6;
+  const g = d.kind === 'x' ? d.mk(mat) : assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = .6;
+  if (which[0] === 'ships') { g.rotation.y = 2.2; if (list.length === 1) g.position.set(0, 0, 0); }
   const p = g.userData.parts, el = g.userData.meta.elev; if (el && p.barrel) p.barrel.rotation.x = -el;
   if (p.cargo && which[3] !== 'cargo') p.cargo.visible = false;
   let t = 0; g.traverse(o => { if (o.geometry) t += o.geometry.attributes.position.count / 3; }); (window.__tris ||= {})[d.id] = t;

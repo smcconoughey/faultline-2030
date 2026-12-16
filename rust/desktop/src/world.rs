@@ -193,7 +193,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
         }
-        c.dist = c.dist.clamp(30.0, 190.0);
+        c.dist = c.dist.clamp(if std::env::var("FL_ZOOM").is_ok() { 8.0 } else { 30.0 }, 190.0);
     }
     if m.spectate && std::env::var("FL_FOLLOW").is_ok() {
         if let Some((fx_, fz)) = m.world.follow {

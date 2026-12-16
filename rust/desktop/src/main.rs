@@ -675,7 +675,7 @@ impl App {
                             if !placed.is_empty() {
                                 m.cam.x = placed.iter().map(|p| p.0 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
                                 m.cam.z = placed.iter().map(|p| p.1 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
-                                m.cam.dist = 42.0;
+                                m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(42.0);
                             }
                         }
                     }
