@@ -134,9 +134,10 @@ impl Game {
         emp: &mut Vec<(EntityId, u32)>,
         burn: &mut Vec<(EntityId, i32, u32)>,
         pd_used: &mut Vec<(EntityId, (i32, i32))>,
-    ) {
+    ) -> Vec<(EntityId, EntityId, (i32, i32), bool)> {
+        let mut out = Vec::new();
         if self.rounds.is_empty() {
-            return;
+            return out;
         }
         let tick = self.tick;
         // Point defense: one round per ready site per tick.
@@ -241,6 +242,7 @@ impl Game {
                 *damage.entry(id).or_default() += amount;
                 hit_by.insert(id, (r.owner, r.by));
             }
+            out.push((r.by, r.target, r.to, struck));
             self.events.push(GameEvent::RoundLanded {
                 round: r.id,
                 at: r.to,
@@ -249,5 +251,6 @@ impl Game {
                 hit: struck,
             });
         }
+        out
     }
 }

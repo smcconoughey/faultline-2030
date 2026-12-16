@@ -514,6 +514,22 @@ impl Fx {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.9, 2.7, 9.0, [1.0, 1.0, 1.0], 0.5, 0.0, 0.0);
         self.burst(p + Vec3::Y, 18, 7.0, 0.6, 0.08, [1.0, 0.85, 0.35], 6.0, 0.8);
     }
+    /// Green plus sparks rising off a unit being healed or repaired.
+    pub fn heal(&mut self, p: Vec3) {
+        for _ in 0..4 {
+            let o = Vec3::new(self.rnd(-0.6, 0.6), self.rnd(0.6, 1.4), self.rnd(-0.6, 0.6));
+            let v = Vec3::new(0.0, self.rnd(1.2, 2.0), 0.0);
+            self.emit(Kind::Glow, p + o, v, 0.7, 0.28, 0.08, [0.45, 1.7, 0.6], 0.9, 0.0, 0.6);
+        }
+        self.emit(Kind::Ring, p + Vec3::Y * 0.2, Vec3::ZERO, 0.6, 0.6, 2.2, [0.4, 1.0, 0.5], 0.5, 0.0, 0.0);
+    }
+    /// Blue crackle on a stunned, shocked or pinned unit.
+    pub fn stun(&mut self, p: Vec3) {
+        for _ in 0..6 {
+            let v = Vec3::new(self.rnd(-1.5, 1.5), self.rnd(0.5, 2.0), self.rnd(-1.5, 1.5));
+            self.emit(Kind::Glow, p + Vec3::Y * 1.0, v, 0.4, 0.22, 0.05, [0.6, 0.9, 1.8], 0.9, 0.0, 0.0);
+        }
+    }
     /// Gold sparkle on a promotion.
     pub fn promote(&mut self, p: Vec3) {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.7, 0.8, 3.0, [1.0, 0.82, 0.25], 0.9, 0.0, 0.0);

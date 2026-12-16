@@ -21,6 +21,8 @@ mod motion;
 mod tactics;
 mod rounds;
 mod scrap;
+mod tow;
+mod weapons;
 pub use rounds::Round;
 pub use scrap::Wreck;
 pub use tactics::{Tactics, MARK_AFTER_SECS, MARK_COST};
@@ -950,6 +952,14 @@ pub enum GameEvent {
     Smoke { id: EntityId, at: (i32, i32) },
     /// A missile was spoofed by a jammer and missed.
     Spoofed { id: EntityId, at: (i32, i32) },
+    /// A unit or building changed sides (subversion or a cyber takeover).
+    Defected { id: EntityId, from: usize, to: usize, at: (i32, i32), building: bool },
+    /// A cyber specialist drained credits from a building it shut down.
+    Siphoned { owner: usize, victim: usize, amount: i32 },
+    /// A medic, repair vehicle or base patched a unit up.
+    Healed { id: EntityId },
+    /// A sniper or barrage pinned infantry, or an ATGM shocked a crew.
+    Suppressed { id: EntityId },
     /// A salvager stripped a wreck.
     Salvaged { owner: usize, by: EntityId, at: (i32, i32), amount: i32 },
     /// Scrap or scavenging made a unit tougher.
@@ -1955,9 +1965,11 @@ impl Game {
             .entities
             .get(&building)
             .ok_or(GameError::EntityNotFound)?;
+        // A finished building can be worked on too when it is damaged:
+        // builders repair it.
         if target.owner != owner
             || target.kind != EntityKind::Building
-            || target.construction.is_none()
+            || (target.construction.is_none() && target.hp >= target.spec.hp)
         {
             return Err(GameError::InvalidCommand);
         }
@@ -2433,6 +2445,9 @@ impl Game {
             if entity.cooldown > 0 && !(jammed && tick % 5 == 0) {
                 entity.cooldown -= 1;
             }
+            if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
+                entity.cooldown -= 1;
+            }
             // Overcharge: base defenses reload 25% faster.
             if entity.cooldown > 0
                 && entity.kind == EntityKind::Building
@@ -2560,7 +2575,9 @@ impl Game {
                 }
                 Order::Build { target } => {
                     if let Some(site) = snapshot.get(&target) {
-                        if site.owner != entity.owner || site.construction.is_none() {
+                        if site.owner != entity.owner
+                            || (site.construction.is_none() && site.hp >= site.spec.hp)
+                        {
                             entity.order = Order::Idle;
                         } else {
                             let dx = i64::from(site.x) - i64::from(entity.x);
@@ -2755,6 +2772,7 @@ impl Game {
                                     amount = amount * ability / 1000
                                         * field::rank_damage(entity)
                                         / 1000;
+                                    amount = amount * weapons::ramp(entity, target) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
                                     if mods.stun > 0 {
@@ -3049,6 +3067,12 @@ impl Game {
                 continue;
             }
             if let Some(site) = self.entities.get_mut(&target) {
+                if site.construction.is_none() {
+                    // Repair: 5% of full health a second.
+                    let step = (site.spec.hp / 600).max(1);
+                    site.hp = (site.hp + step).min(site.spec.hp);
+                    continue;
+                }
                 if let Some(progress) = site.construction.as_mut() {
                     progress.ticks_done = progress
                         .ticks_done
@@ -3171,7 +3195,9 @@ impl Game {
                 self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
             }
         }
-        self.update_rounds(
+        self.fire_tow();
+        self.fire_nades();
+        let landed = self.update_rounds(
             &mut damage,
             &mut hit_by,
             &mut emp_events,
@@ -3213,6 +3239,7 @@ impl Game {
                 }
             }
         }
+        self.weapon_effects(&shot_events, &landed, &mut damage);
         for (id, amount) in damage {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.hp = e.hp.saturating_sub(amount);
@@ -3258,6 +3285,7 @@ impl Game {
             }
         }
         self.apply_healing();
+        self.update_repairs();
         self.update_generals();
         self.update_crates();
         if self.map.is_some() {
@@ -3270,6 +3298,7 @@ impl Game {
         self.update_civ();
         self.update_hpm();
         self.update_tactics();
+        self.update_auras();
         self.update_salvage();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {

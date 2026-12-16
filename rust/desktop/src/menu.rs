@@ -150,7 +150,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
     // Title block centred with the buttons.
-    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 5.0 * (48.0 + 14.0);
+    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 6.0 * (48.0 + 14.0);
     let mut y = screen.center().y - h_total / 2.0;
     let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
     let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
@@ -164,7 +164,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         .upper()
         .paint(p, pos2(screen.center().x, y), Align2::CENTER_TOP);
     y += 16.0 + 34.0;
-    let items = [("Skirmish", true), ("Quick battle", false), ("Multiplayer", false), ("How to play", false), ("Photo credits", false)];
+    let items = [("Skirmish", true), ("Quick battle", false), ("Multiplayer", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
         let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
         if theme::big_button(ui, r, label, *go) {
@@ -185,7 +185,8 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                 }
                 2 => app.screen = Screen::Multi,
                 3 => app.screen = Screen::Help,
-                _ => app.screen = Screen::Credits,
+                4 => app.screen = Screen::Credits,
+                _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
         y += 48.0 + 14.0;
@@ -836,6 +837,8 @@ pub enum MatchAct {
     None,
     Quit,
     Restart,
+    /// Leave the match and close the game.
+    Exit,
 }
 
 /// Pause menu, help from pause, and the after-action report.
@@ -889,8 +892,8 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             block_input(ui, screen, "pause");
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
-            let n_btn = if online { 3 } else { 4 };
-            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + 50.0 + 24.0;
+            let n_btn = if online { 4 } else { 5 };
+            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + 50.0 + 36.0 + 24.0;
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
             h2(&p, pos2(r.center().x, r.top() + 24.0), "Paused", Align2::CENTER_TOP);
@@ -913,6 +916,9 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             if item(ui, "Quit to menu", false) {
                 act = MatchAct::Quit;
             }
+            if item(ui, "Exit game", false) {
+                act = MatchAct::Exit;
+            }
             if !online {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, y + 4.0), Vec2::new(260.0, 30.0))));
                 child.horizontal(|ui| {
@@ -924,6 +930,16 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
                     }
                 });
             }
+            // Sound volume (the browser's #ovol).
+            let vy = y + if online { 4.0 } else { 40.0 };
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, vy), Vec2::new(260.0, 30.0))));
+            child.horizontal(|ui| {
+                ui.label(egui::RichText::new("Sound").color(theme::DIM));
+                let mut v = (crate::audio::volume() * 100.0).round();
+                if ui.add(egui::Slider::new(&mut v, 0.0..=100.0).show_value(true).suffix("%")).changed() {
+                    crate::audio::set_volume(v / 100.0);
+                }
+            });
             act
         }
     }
@@ -931,6 +947,10 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
 
 fn announce(m: &mut Match, a: career::Announce) {
     let now = Instant::now();
+    crate::audio::play(match &a {
+        career::Announce::Multi(_) => crate::audio::Sfx::Multi,
+        _ => crate::audio::Sfx::Medal,
+    });
     match a {
         career::Announce::Medal(id) => {
             if let Some(md) = career::medal(&id) {
@@ -1166,7 +1186,7 @@ fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             p.rect_filled(ur, 7.0, theme::alpha(hexa(0x00000030), a1));
             theme::ring(p, ur, 7.0, 1.0, theme::alpha(if i == 0 { hexa(0xffd04070) } else { hexa(0xffffff10) }, a1));
             let pr = Rect::from_min_size(ur.min + Vec2::new(7.0, 7.0), Vec2::new(78.0, 58.0));
-            if let Some(tex) = art.unit(&ctx, &u.def) {
+            if let Some(tex) = art.any(&ctx, &u.def) {
                 theme::cover(p, pr, 5.0, &tex, theme::alpha(Color32::WHITE, a1));
             }
             let d = cat::cat().unit(&u.def);
@@ -1274,6 +1294,7 @@ fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         labels.push(("Keep watching", false, 1));
     }
     labels.push(("Main menu", false, 2));
+    labels.push(("Exit game", false, 3));
     let total = labels.len() as f32 * 220.0 + (labels.len() - 1) as f32 * 12.0;
     let mut bx = r.center().x - total / 2.0;
     let by = r.bottom() - 20.0 - 48.0;
@@ -1282,6 +1303,7 @@ fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if theme::big_button(ui, Rect::from_min_size(pos2(bx, by), Vec2::new(220.0, 48.0)), l, go) {
             match k {
                 0 => act = MatchAct::Restart,
+                3 => act = MatchAct::Exit,
                 1 => {
                     m.spectate = true;
                     if let Some(e) = &mut m.ended {

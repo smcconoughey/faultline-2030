@@ -82,6 +82,54 @@ impl Icons {
     }
 }
 
+/// Glyphs for the support-power cards that have no photo, on a 24-unit
+/// grid: (id, accent colour, line art).
+const EMBLEM: &[(&str, &str, &str)] = &[
+    ("tomahawk", "#ff9a3c", r##"<path d="M3 16l12-6.5 4.5-1.2-1.3 4.4L6 19z"/><path d="M8.5 13.5L6.8 9.6h2.6l2.4 2.6M10.8 16.6l1 3.2h2.2l-.4-4.4"/><path d="M1.2 18.6l2-1.1M1.6 21l2.2-1.2" stroke-dasharray="1.2 1.4"/>"##),
+    ("airlift", "#ffd040", r##"<path d="M12 2.5v13M3.5 10.5L12 7.5l8.5 3M8.5 15.5l3.5-1.6 3.5 1.6"/><rect x="9" y="17.5" width="6" height="4.5" rx=".6"/><path d="M9 19.7h6M12 17.5v4.5"/>"##),
+    ("levy", "#ff5a4a", r##"<circle cx="6.5" cy="8.5" r="2"/><circle cx="12" cy="6" r="2.3"/><circle cx="17.5" cy="8.5" r="2"/><path d="M2.5 19.5c0-3.4 1.8-5.6 4-5.6 1.2 0 2.2.6 2.9 1.6M21.5 19.5c0-3.4-1.8-5.6-4-5.6-1.2 0-2.2.6-2.9 1.6M7.5 20c0-4.3 2-7.4 4.5-7.4s4.5 3.1 4.5 7.4"/>"##),
+    ("heist", "#3fd8ff", r##"<circle cx="12" cy="12" r="7.5"/><path d="M14.6 9.6c-.4-1.2-1.4-1.9-2.6-1.9-1.5 0-2.6.8-2.6 2s1.1 1.8 2.6 2 2.6.9 2.6 2.1-1.1 2-2.6 2c-1.2 0-2.2-.7-2.6-1.9M12 6.2v1.5M12 16.3v1.5"/><path d="M4.5 12H1.5M22.5 12h-3M12 1.5v3M12 22.5v-3"/><circle cx="1.5" cy="12" r=".9" fill="#fff"/><circle cx="22.5" cy="12" r=".9" fill="#fff"/>"##),
+    ("mortars", "#ff8a3c", r##"<path d="M2.5 21.5l4.5-4.5M5 21.5h-3"/><path d="M6 16C8 8 13 5.5 17 13" stroke-dasharray="1.6 1.6"/><path d="M8 16.5C10 11 14 9.5 20.5 17" stroke-dasharray="1.6 1.6"/><path d="M17 13.6l1.2 2.4 2.6-.6-1.4 2.2 2 1.6-2.6.2.2 2.6-2-1.7-1.8 1.9.1-2.6"/>"##),
+    ("decoys", "#8fe07a", r##"<path d="M2.5 16h19l-2.2 4.2H4.7z" stroke-dasharray="2 1.4"/><path d="M7 16v-3.4h8.6V16M15.6 13.8h6" stroke-dasharray="2 1.4"/><path d="M12 3v5M9.5 5.5L12 8l2.5-2.5"/>"##),
+    ("mop", "#ff9a3c", r##"<path d="M12 4.5l10 7.5-3.2 1.2-6.8-3.8-6.8 3.8L2 12z"/><path d="M8 15.5v4M12 16.5v4M16 15.5v4"/><path d="M6.5 21.5h11"/>"##),
+    ("hgv", "#ff6a3a", r##"<path d="M5 17.5l13.5-9.2 2.6 1.6L9 19.4z"/><path d="M1.5 10.5h6M1 13.8h4.5M3 7.2h6.5"/><path d="M9 19.4l-3.5 2.6"/>"##),
+    ("shahedwave", "#ffb43a", r##"<path d="M3 4.5l6 2.5-6 2.5 1.4-2.5zM9.5 12l6 2.5-6 2.5 1.4-2.5zM15 3.5l6 2.5-6 2.5 1.4-2.5zM3 15.5l5 2-5 2 1.2-2z"/>"##),
+    ("harm", "#c08cff", r##"<path d="M4.5 21.5a8 8 0 0 1 8-8"/><path d="M4.5 13.5v8h8"/><path d="M14 4.5a6 6 0 0 1 5.5 5.5M14 1.5a9 9 0 0 1 8.5 8.5"/><path d="M8.5 17.5l9-9M14.5 8.5h3v3"/>"##),
+    ("decoysalvo", "#9fb8d8", r##"<path d="M5 2.5l2 6.5M11.5 1.5l1.8 7M18 2.5l2 6.5" stroke-dasharray="1.6 1.4"/><path d="M7 9l-1 2.4 2.6-.6zM13.3 8.5l-1 2.4 2.6-.6zM20 9l-1 2.4 2.6-.6z"/><path d="M3 20.5h18M6 20.5l1.5-3h9l1.5 3"/>"##),
+    ("terror", "#ff4fb0", r##"<path d="M3 9.5v5h4l7.5 4.5v-14L7 9.5z"/><path d="M17.5 9a4.2 4.2 0 0 1 0 6M20 6.2a8 8 0 0 1 0 11.6"/><path d="M7 14.5l1.5 6h2.5l-1-5"/>"##),
+];
+
+/// A 400x300 card picture for a slot with no photo: a dark gradient with a
+/// glowing line glyph in its accent colour.
+fn emblem_svg(id: &str) -> String {
+    let key = id.strip_prefix("p_").unwrap_or(id);
+    let (acc, art) = EMBLEM
+        .iter()
+        .find(|(n, _, _)| *n == key)
+        .map_or(("#8fb4d8", r##"<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5" fill="#fff"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>"##), |(_, c, a)| (*c, *a));
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26313d"/><stop offset="1" stop-color="#0a0e13"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".46" r=".55"><stop offset="0" stop-color="{acc}" stop-opacity=".55"/><stop offset=".55" stop-color="{acc}" stop-opacity=".12"/><stop offset="1" stop-color="{acc}" stop-opacity="0"/></radialGradient>
+<pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#ffffff" stroke-opacity=".05" stroke-width="1"/></pattern>
+</defs>
+<rect width="400" height="300" fill="url(#bg)"/><rect width="400" height="300" fill="url(#grid)"/><rect width="400" height="300" fill="url(#glow)"/>
+<g transform="translate(92 38) scale(9.2)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="{acc}" stroke-width="3.6" stroke-opacity=".35">{art}</g>
+<g stroke="#ffffff" stroke-width="1.5">{art}</g>
+</g>
+</svg>"##
+    )
+}
+
+impl Icons {
+    /// Card art for a portrait slot that has no photo.
+    pub fn emblem(&mut self, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+        self.get(ctx, &format!("e:{id}"), || Some(emblem_svg(id)), 300)
+    }
+}
+
 fn insignia_svg(lv: u32, cur: &str) -> String {
     let g = |d: String, w: u32| {
         format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} 24" width="{w}" height="24">{d}</svg>"##)

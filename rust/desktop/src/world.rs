@@ -198,6 +198,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let gy = ground(g, c.x, c.z);
         c.y += (gy - c.y) * (dt * 4.0).min(1.0);
     }
+    if !demo {
+        crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist);
+    }
     let camera = view3d::Camera::orbit(rect, Vec3::new(m.cam.x, m.cam.y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
     m.world.camera = Some(camera);
     let pointer = ui.input(|i| i.pointer.latest_pos());
@@ -314,6 +317,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.salvage(Vec3::new(x, ground(g, x, z), z));
             }
+            faultline_core::GameEvent::Healed { id } => {
+                if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z) && e.inside.is_none()) {
+                    let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    m.world.fx.heal(Vec3::new(x, ground(g, x, z), z));
+                }
+            }
+            faultline_core::GameEvent::Suppressed { id } => {
+                if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z)) {
+                    let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    m.world.fx.stun(Vec3::new(x, ground(g, x, z), z));
+                }
+            }
+            faultline_core::GameEvent::Defected { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
+            }
             faultline_core::GameEvent::Boosted { id } => {
                 if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z)) {
                     let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
@@ -331,6 +350,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let f = Vec3::new(f.x, ground(g, f.x, f.z), f.z);
                 let t = Vec3::new(t.x, ground(g, t.x, t.z), t.z);
                 m.world.follow = Some((t.x, t.z));
+                if let Some(v) = m.world.views.get_mut(&by) {
+                    v.aim = Some((target, time));
+                }
                 m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air, flight as f32 / 30.0, round);
             }
             faultline_core::GameEvent::EntityDestroyed { id, building, catalog_id, at, .. } => {
@@ -370,7 +392,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let flies = matches!(mk, "heli" | "jet" | "plane" | "drone");
         let airborne = flies && !e.parked;
         // View state: heading from movement, smoothed like the browser's lerps.
-        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0 });
+        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0, aim: None });
         let (dx, dz) = (x - v.x, z - v.z);
         let moved = (dx * dx + dz * dz).sqrt();
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
@@ -385,10 +407,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.x = x;
         v.z = z;
         // Turret toward the attack target.
+        // Turret toward the attack target, or whatever it last shot at.
+        let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim = match &e.order {
-            faultline_core::Order::Attack { target } => g.entities.get(target).map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32)),
+            faultline_core::Order::Attack { target } => Some(*target),
             _ => None,
-        };
+        }
+        .or(recent)
+        .and_then(|t| g.entities.get(&t))
+        .map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32));
         let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
         v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
         v.alt += ((if airborne { 9.0 } else { 0.0 }) - v.alt) * (dt * 2.5).min(1.0);
@@ -1190,6 +1217,8 @@ pub struct View {
     turret: f32,
     alt: f32,
     moving: f32,
+    /// Last thing it fired at, and when (seconds of `time`).
+    aim: Option<(EntityId, f32)>,
 }
 
 /// Turn angle `a` toward `b` by fraction `k`, the short way round.

@@ -80,6 +80,12 @@ pub(crate) fn damage_multiplier(
         if infantry && has(td, "last") && target.hp * 100 < target.spec.hp * 35 {
             m = m * 800 / 1000;
         }
+        if infantry && target.tac.cover_until > tick {
+            m = m * 750 / 1000;
+        }
+        if target.tac.cmd_until > tick {
+            m = m * 900 / 1000;
+        }
         if has(td, "hull") && still_secs(target, tick) > 3.0 {
             m = m * 800 / 1000;
         }
@@ -114,7 +120,8 @@ impl Game {
         let still = e.still_since + 1 < self.tick;
         let camo = has(def, "camo") && self.choice(e.owner) == Some("camo");
         let camo_still = (has(def, "ghillie") || camo) && still;
-        if !(has(def, "stealth") || has(def, "infil") || camo_still) {
+        let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
+        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked) {
             return false;
         }
         let quiet = if has(def, "ghillie") {
@@ -241,6 +248,82 @@ impl Game {
         for (id, amount) in heals {
             if let Some(t) = self.entities.get_mut(&id) {
                 t.hp = (t.hp + amount).min(t.spec.hp);
+                self.events.push(GameEvent::Healed { id });
+            }
+        }
+    }
+
+    /// Every 10 ticks: headquarters, factories and depots patch up their
+    /// owner's units nearby that have not been hit for 8 s (2% a second),
+    /// and idle builders go to repair the nearest own building under 90%
+    /// within 60 m (`updAuras` in sim.js).
+    pub(crate) fn update_repairs(&mut self) {
+        let tick = self.tick;
+        if tick % 10 != 0 {
+            return;
+        }
+        let mut mend: Vec<EntityId> = Vec::new();
+        let mut jobs: Vec<(EntityId, EntityId)> = Vec::new();
+        for b in self.entities.values() {
+            if b.kind != EntityKind::Building || b.construction.is_some() || b.emp_ticks > 0 {
+                continue;
+            }
+            let role = unit_def(b).and_then(|d| d["role"].as_str()).unwrap_or("");
+            if !matches!(role, "hq" | "factory" | "depot") || self.players[b.owner].low_power {
+                continue;
+            }
+            let r = i64::from(super::powers::radius_of(b)) + 16_000;
+            for t in self.entities.values() {
+                if t.owner == b.owner
+                    && t.kind == EntityKind::Unit
+                    && t.inside.is_none()
+                    && t.hp < t.spec.hp
+                    && tick.saturating_sub(t.hit_at) > 8 * TPS
+                    && !unit_def(t).is_some_and(|d| json_truthy(&d["auto"]))
+                    && distance_sq(b.x, b.z, t.x, t.z) < r * r
+                {
+                    mend.push(t.id);
+                }
+            }
+        }
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Unit
+                || !matches!(e.order, Order::Idle)
+                || unit_def(e).and_then(|d| d["role"].as_str()) != Some("builder")
+            {
+                continue;
+            }
+            let near = self
+                .entities
+                .values()
+                .filter(|b| {
+                    b.owner == e.owner
+                        && b.kind == EntityKind::Building
+                        && b.construction.is_none()
+                        && b.hp * 10 < b.spec.hp * 9
+                        && distance_sq(b.x, b.z, e.x, e.z) < 60_000_i64 * 60_000
+                })
+                .min_by_key(|b| (distance_sq(b.x, b.z, e.x, e.z), b.id));
+            if let Some(b) = near {
+                jobs.push((e.id, b.id));
+            }
+        }
+        for id in mend {
+            if let Some(t) = self.entities.get_mut(&id) {
+                // 2%/s, applied every third of a second.
+                let step = (t.spec.hp * 2 / 300).max(1);
+                t.hp = (t.hp + step).min(t.spec.hp);
+                if tick % 30 == 0 {
+                    self.events.push(GameEvent::Healed { id });
+                }
+            }
+        }
+        for (id, target) in jobs {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Build { target };
+                e.path.clear();
+                e.path_index = 0;
+                e.path_target = None;
             }
         }
     }
