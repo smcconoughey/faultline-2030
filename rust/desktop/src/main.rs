@@ -21,6 +21,7 @@ mod fx;
 mod hud;
 mod icons;
 mod menu;
+mod prefs;
 mod theme;
 mod view3d;
 mod world;
@@ -534,10 +535,30 @@ impl App {
         let play = std::env::var("FL_PLAY").ok();
         if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
             let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
+            // FL_UPG=<faction>: play seat 0 yourself as that faction, with
+            // a factory and tech building, its unit-upgrade page open.
+            let upg = std::env::var("FL_UPG").ok();
             for (i, sl) in s.slots.iter_mut().enumerate() {
-                if play.is_none() || i > 0 {
+                if i == 0 && upg.is_some() {
+                    sl.kind = menu::SlotKind::You;
+                    sl.faction = Some(match upg.as_deref() {
+                        Some("meridian") => Faction::Meridian,
+                        Some("ashfall") => Faction::Ashfall,
+                        _ => Faction::Coalition,
+                    });
+                } else if play.is_none() || i > 0 {
                     sl.kind = menu::SlotKind::Ai(2);
                 }
+            }
+            // FL_FACTIONS=coalition,ashfall: pick the sides (screenshots).
+            if let Ok(v) = std::env::var("FL_FACTIONS") {
+                for (sl, f) in s.slots.iter_mut().zip(v.split(',')) {
+                    sl.faction = [Faction::Coalition, Faction::Meridian, Faction::Ashfall].into_iter().find(|x| x.key() == f);
+                }
+            }
+            // FL_NOFOG: watch with fog of war off.
+            if std::env::var("FL_NOFOG").is_ok() {
+                s.fog = false;
             }
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -602,7 +623,44 @@ impl App {
                             }
                         }
                     }
-                    // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre.
+                    if upg.is_some() {
+                        let me = m.me;
+                        if let Source::Local(g) = &mut m.src {
+                            let fk = g.players[me].faction.key().to_owned();
+                            let hq = g.entities.values().find(|e| e.owner == me && e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_hq"))).map(|e| (e.x, e.z));
+                            if let Some((x, z)) = hq {
+                                g.players[me].credits += 50_000;
+                                let adv = if fk == "ashfall" { "market" } else { "tech" };
+                                let mut put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
+                                    g.command(me, Command::SpawnCatalogUnit { unit_id: id, x: x + dx, z: z + dz }).ok().map(|_| *g.entities.keys().max().unwrap())
+                                };
+                                let fac = put(g, format!("{fk}_factory"), 14000, 0);
+                                put(g, format!("{fk}_{adv}"), 0, 14000);
+                                if let Some(fac) = fac {
+                                    let first = faultline_core::GameCatalog::embedded()
+                                        .unit_upgrades(&fk)
+                                        .iter()
+                                        .find(|u| u["bld"] == "factory" && u["tier"] == 1)
+                                        .and_then(|u| u["id"].as_str())
+                                        .map(String::from);
+                                    if let Some(id) = first {
+                                        g.command(me, Command::Upgrade { building: fac, upgrade_id: id }).ok();
+                                    }
+                                    m.sel = vec![fac];
+                                    m.hud.upg_page = if std::env::var("FL_UPG_MAIN").is_ok() { None } else { Some(fac) };
+                                    if let Some((ex, ez)) = g.entities.get(&fac).map(|e| (e.x, e.z)) {
+                                        m.cam.x = ex as f32 / 1000.0;
+                                        m.cam.z = ez as f32 / 1000.0;
+                                        m.cam.dist = 55.0;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
+                    // (or near FL_DUEL_AT=<x>,<z>).
+                    let at: Vec<i32> = std::env::var("FL_DUEL_AT").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|f| (f * 1000.0) as i32).collect()).unwrap_or_default();
+                    let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
@@ -610,12 +668,12 @@ impl App {
                                     let x = (k as i32 % 4 - 2) * 3000;
                                     let dir = if side == 0 { -1 } else { 1 };
                                     let z = dir * (12000 + (k as i32 / 4) * 3000);
-                                    g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x, z }).ok();
+                                    g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
                                 }
                             }
                         }
-                        m.cam.x = 0.0;
-                        m.cam.z = 0.0;
+                        m.cam.x = ox as f32 / 1000.0;
+                        m.cam.z = oz as f32 / 1000.0;
                         m.cam.dist = 60.0;
                     }
                     // FL_SHOW=<ids>: a parade of those units (player 0) on open
@@ -627,9 +685,37 @@ impl App {
                             let mut placed = Vec::new();
                             for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
                                 let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                let naval = cat::cat().unit(id).is_some_and(|d| d["naval"].as_bool() == Some(true));
                                 if let Some(t) = g.terrain.as_ref() {
                                     let (a, b) = t.world_cell(x, z);
-                                    if let Some((a, b)) = t.nearest_walkable(a, b, false, 20) {
+                                    if naval {
+                                        // Ships: the nearest open water, in a row along it.
+                                        let (sa, sb) = t.world_cell(cx, cz);
+                                        let found = (0..90).find_map(|r: i32| {
+                                            (-r..=r).flat_map(|i| [(sa + i, sb - r), (sa + i, sb + r), (sa - r, sb + i), (sa + r, sb + i)])
+                                                .find(|&(i, j)| t.water_body(i, j) != 0 && t.shore_distance(i, j) >= 3)
+                                        });
+                                        if let Some((i, j)) = found {
+                                            let body = t.water_body(i, j);
+                                            let (wx, wz) = t.cell_center(i, j);
+                                            let (p, q) = t.world_cell(wx + (k as i32 % 5 - 2) * 9000, wz + (k as i32 / 5) * 9000);
+                                            if let Some((p, q)) = t.nearest_water(p, q, body, 30, 2) {
+                                                (x, z) = t.cell_center(p, q);
+                                            }
+                                        }
+                                    } else if id.ends_with("_navalyard") {
+                                        // Yards: the coastal spot nearest the base.
+                                        if let Some(def) = cat::cat().building(id) {
+                                            let spot = (0..60).find_map(|r: i32| {
+                                                (-r..=r).flat_map(|i| [(i, -r), (i, r), (-r, i), (r, i)])
+                                                    .map(|(i, j)| (sx + i * 2000, sz + j * 2000))
+                                                    .find(|&(px, pz)| g.can_place_building(def, px, pz))
+                                            });
+                                            if let Some(p) = spot {
+                                                (x, z) = p;
+                                            }
+                                        }
+                                    } else if let Some((a, b)) = t.nearest_walkable(a, b, false, 20) {
                                         (x, z) = t.cell_center(a, b);
                                     }
                                 }
@@ -641,17 +727,19 @@ impl App {
                             if !placed.is_empty() {
                                 m.cam.x = placed.iter().map(|p| p.0 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
                                 m.cam.z = placed.iter().map(|p| p.1 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
-                                m.cam.dist = 42.0;
+                                m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(42.0);
                             }
                         }
                     }
-                    // FL_CAM=x,z,dist[,yaw]: put the camera there (screenshots).
+                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {
-                        let f: Vec<f32> = v.split(',').filter_map(|s| s.parse().ok()).collect();
-                        if f.len() >= 3 {
+                        let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+                        if f.len() >= 2 {
                             m.cam.x = f[0];
                             m.cam.z = f[1];
-                            m.cam.dist = f[2];
+                        }
+                        if let Some(d) = f.get(2) {
+                            m.cam.dist = *d;
                         }
                         if let Some(y) = f.get(3) {
                             m.cam.yaw = *y;
@@ -830,6 +918,7 @@ impl Match {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        prefs::apply(&ctx);
         let screen = ctx.content_rect();
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {

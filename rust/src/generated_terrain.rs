@@ -5,6 +5,7 @@ pub(super) fn bytes(id: &str) -> Option<&'static [u8]> {
     "frostline" => Some(include_bytes!("../data/terrain/frostline.bin")),
     "breakwater" => Some(include_bytes!("../data/terrain/breakwater.bin")),
     "serpent" => Some(include_bytes!("../data/terrain/serpent.bin")),
+    "tidewater" => Some(include_bytes!("../data/terrain/tidewater.bin")),
     "tripoint" => Some(include_bytes!("../data/terrain/tripoint.bin")),
     "crossroads" => Some(include_bytes!("../data/terrain/crossroads.bin")),
     "atoll" => Some(include_bytes!("../data/terrain/atoll.bin")),

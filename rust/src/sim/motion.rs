@@ -6,10 +6,16 @@
 //! - `separate`: every tick units of the same layer (ground or helicopter)
 //!   that overlap push each other apart, the one still moving giving way
 //!   less; never into a blocked cell;
-//! - arrival: a unit close to its goal stops once a friendly unit that has
-//!   already stopped stands in the way, instead of shoving into it;
-//! - stuck: a unit that barely moves for over a second asks for a new path,
-//!   and gives up after a few tries or when it is nearly there.
+//! - steering: a moving unit that has another unit just ahead sidesteps
+//!   around it (both keep right when they meet head on), and idle friendly
+//!   units step aside for friends driving through them;
+//! - arrival: a unit stops short only when a stopped friend already stands
+//!   on its own slot and it is touching that friend, not whenever a friend
+//!   is somewhere ahead;
+//! - stuck: a unit that barely moves for over a second asks for a new path
+//!   with a sidestep, tries harder before giving up, and counts as arrived
+//!   when it is nearly there;
+//! - formation slots never fall inside buildings or on blocked ground.
 //!
 //! Everything is integer maths on milli-units so lockstep peers agree.
 
@@ -241,21 +247,25 @@ impl Game {
         out
     }
 
-    /// The nearest walkable cell centre to (x, z) for this unit, or (x, z).
-    fn free_slot(&self, e: &Entity, x: i32, z: i32) -> (i32, i32) {
-        if e.spec.class == UnitClass::Aircraft {
+    /// The nearest walkable cell centre to (x, z) for this unit, outside
+    /// every building footprint, or (x, z).
+    pub(super) fn free_slot(&self, e: &Entity, x: i32, z: i32) -> (i32, i32) {
+        if e.spec.class == UnitClass::Aircraft || airborne(e) {
             return (x, z);
         }
         let Some(t) = self.terrain.as_ref() else {
             return (x, z);
         };
-        let inf = e.spec.class == UnitClass::Infantry;
-        let (cx, cz) = t.world_cell(x, z);
-        if t.walkable_cell(cx, cz, inf) {
-            return (x, z);
+        if naval::is_naval(e) {
+            // Ships keep to the water they float in.
+            let (sx, sz) = t.world_cell(e.x, e.z);
+            let (cx, cz) = t.world_cell(x, z);
+            let body = t.water_body(sx, sz);
+            return t
+                .nearest_water(cx, cz, body, 40, 2)
+                .map_or((x, z), |(a, b)| if (a, b) == (cx, cz) { (x, z) } else { t.cell_center(a, b) });
         }
-        t.nearest_walkable(cx, cz, inf, 8)
-            .map_or((x, z), |(a, b)| t.cell_center(a, b))
+        self.clear_spot(x, z, e.spec.class == UnitClass::Infantry)
     }
 
     /// Push overlapping units apart, stop arrivals at a crowd, and repath
@@ -267,9 +277,32 @@ impl Game {
             z: i64,
             r: i64,
             air: bool,
+            sea: bool,
             inf: bool,
             moving: bool,
+            /// Heading while moving, thousandths (0, 0 when not known).
+            hx: i64,
+            hz: i64,
+            owner: usize,
         }
+        let heading = |e: &Entity| -> (i64, i64) {
+            let (mut dx, mut dz) = before
+                .get(&e.id)
+                .map_or((0, 0), |b| (i64::from(e.x - b.x), i64::from(e.z - b.z)));
+            if dx == 0 && dz == 0 {
+                if let Some(&(wx, wz)) = e.path.get(e.path_index) {
+                    (dx, dz) = (i64::from(wx - e.x), i64::from(wz - e.z));
+                } else if let Some((gx, gz)) = goal(&e.order) {
+                    (dx, dz) = (i64::from(gx - e.x), i64::from(gz - e.z));
+                }
+            }
+            let l = isqrt((dx * dx + dz * dz) as u64) as i64;
+            if l == 0 {
+                (0, 0)
+            } else {
+                (dx * 1000 / l, dz * 1000 / l)
+            }
+        };
         let us: Vec<U> = self
             .entities
             .values()
@@ -281,8 +314,23 @@ impl Game {
                 z: i64::from(e.z),
                 r: radius(e),
                 air: e.spec.class == UnitClass::Aircraft,
+                sea: naval::is_naval(e),
                 inf: e.spec.class == UnitClass::Infantry,
                 moving: travelling(&e.order) || !e.path.is_empty(),
+                hx: 0,
+                hz: 0,
+                owner: e.owner,
+            })
+            .collect();
+        let us: Vec<U> = us
+            .into_iter()
+            .map(|mut u| {
+                if u.moving {
+                    if let Some(e) = self.entities.get(&u.id) {
+                        (u.hx, u.hz) = heading(e);
+                    }
+                }
+                u
             })
             .collect();
         // 4 m buckets.
@@ -294,11 +342,10 @@ impl Game {
                 .or_default()
                 .push(i);
         }
-        let owner_of = |id: EntityId| self.entities.get(&id).map_or(usize::MAX, |e| e.owner);
         let mut pushes: Vec<(EntityId, i64, i64)> = Vec::new();
         let mut arrive: Vec<EntityId> = Vec::new();
         for u in &us {
-            let reach = u.r + 2400;
+            let reach = u.r + 3600;
             let (bx, bz) = (u.x.div_euclid(B), u.z.div_euclid(B));
             let span = reach / B + 1;
             let (mut px, mut pz) = (0i64, 0i64);
@@ -314,19 +361,16 @@ impl Game {
                     };
                     for &j in list {
                         let o = &us[j];
-                        if o.id == u.id || o.air != u.air {
+                        if o.id == u.id || o.air != u.air || o.sea != u.sea {
                             continue;
                         }
                         let (dx, dz) = (u.x - o.x, u.z - o.z);
                         let d2 = dx * dx + dz * dz;
-                        // Arrival: a stopped friend stands between us and a goal close by.
+                        // Arrival: a stopped friend already stands on our own slot
+                        // and we are touching it, with the slot right there.
                         if let Some((tx, tz)) = goal {
-                            let lim = (u.r + o.r) * 1120 / 1000;
-                            if !o.moving
-                                && !u.air
-                                && d2 < lim * lim
-                                && owner_of(o.id) == owner_of(u.id)
-                            {
+                            let lim = (u.r + o.r) * 1150 / 1000;
+                            if !o.moving && !u.air && d2 < lim * lim && o.owner == u.owner {
                                 let to_goal = isqrt(
                                     ((i64::from(tx) - u.x).pow(2) + (i64::from(tz) - u.z).pow(2))
                                         as u64,
@@ -335,9 +379,54 @@ impl Game {
                                     ((i64::from(tx) - o.x).pow(2) + (i64::from(tz) - o.z).pow(2))
                                         as u64,
                                 ) as i64;
-                                if to_goal < 16_000 && o_goal < to_goal + 1000 {
+                                if o_goal < u.r.max(o.r) && to_goal < u.r + o.r + 1500 {
                                     crowd = true;
                                 }
+                            }
+                        }
+                        // Steering: someone just ahead of a moving unit. Sidestep
+                        // around it instead of pushing straight into it.
+                        if u.moving && !u.air && (u.hx != 0 || u.hz != 0) {
+                            let (ox, oz) = (o.x - u.x, o.z - u.z);
+                            let ahead = (ox * u.hx + oz * u.hz) / 1000;
+                            let look = u.r + o.r + 1800;
+                            if ahead > 0 && ahead < look {
+                                let lat = (ox * u.hz - oz * u.hx) / 1000;
+                                let clear = u.r + o.r + 300;
+                                if lat.abs() < clear {
+                                    let head_on = o.moving && (o.hx * u.hx + o.hz * u.hz) < -300_000;
+                                    // Which way: away from the obstacle; keep right
+                                    // when it comes straight at us or sits dead ahead.
+                                    let right = if head_on || lat.abs() < 150 {
+                                        o.moving || (u.id ^ o.id) & 1 == 0
+                                    } else {
+                                        lat > 0
+                                    };
+                                    let sgn = if right { 1 } else { -1 };
+                                    // Right of heading (hx, hz) is (hz, -hx).
+                                    let k = (clear - lat.abs()) * 180 / clear
+                                        * (look - ahead) / look
+                                        + 20;
+                                    let k = if o.moving && !head_on { k / 3 } else { k };
+                                    px += sgn * u.hz * k / 1000;
+                                    pz -= sgn * u.hx * k / 1000;
+                                }
+                            }
+                        }
+                        // Make way: an idle unit a friend is driving into steps
+                        // aside, off the friend's line.
+                        if !u.moving && o.moving && o.owner == u.owner && !u.air
+                            && (o.hx != 0 || o.hz != 0)
+                        {
+                            let (ux, uz) = (u.x - o.x, u.z - o.z);
+                            let ahead = (ux * o.hx + uz * o.hz) / 1000;
+                            let lat = (ux * o.hz - uz * o.hx) / 1000;
+                            let clear = u.r + o.r + 400;
+                            if ahead > -u.r && ahead < u.r + o.r + 2500 && lat.abs() < clear {
+                                let sgn = if lat > 0 || (lat == 0 && u.id & 1 == 0) { 1 } else { -1 };
+                                let k = (clear - lat.abs()) * 160 / clear + 30;
+                                px += sgn * o.hz * k / 1000;
+                                pz -= sgn * o.hx * k / 1000;
                             }
                         }
                         let min = (u.r + o.r)
@@ -392,10 +481,10 @@ impl Game {
                 None => true,
                 Some(_) if e.spec.class == UnitClass::Aircraft => true,
                 Some(t) => {
-                    let inf = e.spec.class == UnitClass::Infantry;
+                    let sea = naval::is_naval(e);
                     let free = |x: i32, z: i32| {
                         let (cx, cz) = t.world_cell(x, z);
-                        t.walkable_cell(cx, cz, inf) && !blocked.blocked(cx, cz)
+                        naval::passable(t, e, cx, cz) && (sea || !blocked.blocked(cx, cz))
                     };
                     free(nx, nz) || !free(e.x, e.z)
                 }
@@ -415,6 +504,7 @@ impl Game {
         }
         // Stuck: barely moved for 40 ticks while trying to go somewhere.
         let tps = TICKS_PER_SECOND as i64;
+        let mut stuck_steps: Vec<(EntityId, i64, i64)> = Vec::new();
         for e in self.entities.values_mut() {
             if e.kind != EntityKind::Unit
                 || e.inside.is_some()
@@ -422,10 +512,14 @@ impl Game {
             {
                 continue;
             }
-            // Only plain moves: attack-moving units stand still to fight.
-            let Order::Move { x: gx, z: gz } = e.order else {
-                e.stuck = 0;
-                continue;
+            // Plain and attack moves (a unit fighting has an attack order).
+            let (gx, gz) = match e.order {
+                Order::Move { x, z } | Order::AttackMove { x, z } => (x, z),
+                _ => {
+                    e.stuck = 0;
+                    e.stuck_tries = 0;
+                    continue;
+                }
             };
             let Some(b) = before.get(&e.id) else { continue };
             let moved2 = (i64::from(e.x - b.x)).pow(2) + (i64::from(e.z - b.z)).pow(2);
@@ -436,11 +530,20 @@ impl Game {
                     e.stuck = 0;
                     let r = radius(e);
                     let near = (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2)
-                        < (5000 + 2 * r).pow(2);
-                    e.stuck_tries += 1;
-                    if near || e.stuck_tries > 4 {
+                        < (3500 + 2 * r).pow(2);
+                    e.stuck_tries = e.stuck_tries.saturating_add(1);
+                    if near || e.stuck_tries > 10 {
+                        // Close enough, or truly walled in: stop here.
                         e.stuck_tries = 0;
                         e.order = Order::Idle;
+                    } else {
+                        // Shake loose: a sidestep that alternates sides with
+                        // each try, then a fresh path from wherever that lands.
+                        let (dx, dz) = (i64::from(gx - e.x), i64::from(gz - e.z));
+                        let l = isqrt((dx * dx + dz * dz) as u64).max(1) as i64;
+                        let sgn = if e.stuck_tries % 2 == 1 { 1 } else { -1 };
+                        let step = ((r + 600) / 2).min(900);
+                        stuck_steps.push((e.id, sgn * dz * step / l, -sgn * dx * step / l));
                     }
                     e.path.clear();
                     e.path_index = 0;
@@ -449,6 +552,62 @@ impl Game {
                 }
             } else if e.stuck > 0 {
                 e.stuck -= 1;
+            }
+        }
+        // Home: where a unit came to rest after a move (its slot). Idle units
+        // shoved off it while friends drove through drift back once clear.
+        let tick = self.tick;
+        let mut go_rest: Vec<(EntityId, i32, i32)> = Vec::new();
+        for e in self.entities.values_mut() {
+            if e.kind != EntityKind::Unit {
+                continue;
+            }
+            if !matches!(e.order, Order::Idle) || e.inside.is_some() {
+                e.rest = None;
+                continue;
+            }
+            let was = before.get(&e.id).map(|b| b.order.clone());
+            if let Some(Order::Move { x, z } | Order::AttackMove { x, z }) = was {
+                let d2 = (i64::from(x - e.x)).pow(2) + (i64::from(z - e.z)).pow(2);
+                e.rest = Some(if d2 < 5000_i64.pow(2) { (x, z) } else { (e.x, e.z) });
+                continue;
+            }
+            if e.spec.class == UnitClass::Aircraft || (tick + u64::from(e.id)) % 30 != 0 {
+                continue;
+            }
+            if let Some((hx, hz)) = e.rest {
+                let d2 = (i64::from(hx - e.x)).pow(2) + (i64::from(hz - e.z)).pow(2);
+                let r = radius(e);
+                if d2 > (r + 1800).pow(2) {
+                    go_rest.push((e.id, hx, hz));
+                }
+            }
+        }
+        for (id, hx, hz) in go_rest {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Move { x: hx, z: hz };
+                e.path.clear();
+                e.path_index = 0;
+                e.path_target = None;
+            }
+        }
+        // Sidesteps go only onto open ground.
+        for (id, dx, dz) in stuck_steps {
+            let Some(e) = self.entities.get(&id) else { continue };
+            let (nx, nz) = (
+                (i64::from(e.x) + dx).clamp(-h, h) as i32,
+                (i64::from(e.z) + dz).clamp(-h, h) as i32,
+            );
+            let ok = terrain.as_ref().is_none_or(|t| {
+                let (cx, cz) = t.world_cell(nx, nz);
+                t.walkable_cell(cx, cz, e.spec.class == UnitClass::Infantry)
+                    && !blocked.blocked(cx, cz)
+            });
+            if ok {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    e.x = nx;
+                    e.z = nz;
+                }
             }
         }
     }

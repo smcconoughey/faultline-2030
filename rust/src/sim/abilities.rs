@@ -93,7 +93,8 @@ pub(crate) fn damage_multiplier(
         if has(td, "evade") && direct && target.still_since + 1 >= tick {
             m = m * 600 / 1000;
         }
-        if has(td, "era")
+        m = m * target.perks.taken(weapon_kind, source.spec.splash_milli > 0) / 1000;
+        if (has(td, "era") || target.perks.era)
             && matches!(weapon_kind, DamageKind::Missile | DamageKind::Rocket)
             && tick >= target.era_ready
         {
@@ -148,7 +149,7 @@ impl Game {
         for e in self.entities.values() {
             let def = unit_def(e);
             let team = teams[e.owner];
-            let mut det = number(def, "det") * 1000.0;
+            let mut det = (number(def, "det") * 1000.0).max(f64::from(e.perks.det) * 1000.0);
             if Game::scout_kit(e) {
                 det = det.max(number(def, "sight") * 1350.0 * 0.8);
             }
@@ -215,25 +216,27 @@ impl Game {
             for t in self.entities.values() {
                 // A medic inside a carrier treats the others in it (JS
                 // `medInside`); outside, only units that are outside too.
+                // Repair crews (vehicle healers) also mend finished buildings,
+                // measured to the building's edge.
+                let building = t.kind == EntityKind::Building;
+                let edge = if building { f64::from(super::powers::radius_of(t)) } else { 0.0 };
                 let reach = if e.inside.is_some() {
-                    t.inside == e.inside && t.owner == e.owner
+                    !building && t.inside == e.inside && t.owner == e.owner
                 } else {
-                    t.inside.is_none() && (distance_sq(e.x, e.z, t.x, t.z) as f64) < r * r
+                    t.inside.is_none() && (distance_sq(e.x, e.z, t.x, t.z) as f64) < (r + edge) * (r + edge)
                 };
                 if t.id == e.id
-                    || t.kind != EntityKind::Unit
+                    || !(t.kind == EntityKind::Unit || (building && tag == "veh"))
+                    || t.construction.is_some()
+                    || t.hp <= 0
                     || t.hp >= t.spec.hp
+                    || t.owner >= self.players.len()
                     || self.players[t.owner].team != team
                     || !reach
                 {
                     continue;
                 }
-                let tagged = unit_def(t).is_some_and(|d| {
-                    d["tags"]
-                        .as_array()
-                        .is_some_and(|a| a.iter().any(|v| v == tag))
-                });
-                if !tagged {
+                if !building && !heals_tag(t, tag) {
                     continue;
                 }
                 let boost = if triage && t.hp * 10 < t.spec.hp * 4 {
@@ -241,7 +244,9 @@ impl Game {
                 } else {
                     1.0
                 };
-                let amount = (f64::from(t.spec.hp) * rate * boost).round().max(1.0) as i32;
+                // Buildings are big: a crew mends them at half the rate.
+                let k = if building { 0.5 } else { 1.0 };
+                let amount = (f64::from(t.spec.hp) * rate * boost * k * e.perks.heal_mult()).round().max(1.0) as i32;
                 heals.push((t.id, amount));
             }
         }
@@ -249,6 +254,94 @@ impl Game {
             if let Some(t) = self.entities.get_mut(&id) {
                 t.hp = (t.hp + amount).min(t.spec.hp);
                 self.events.push(GameEvent::Healed { id });
+            }
+        }
+    }
+
+    /// Every half second: idle medics and repair crews with nobody to treat
+    /// in reach walk to the nearest damaged friendly unit (or, for repair
+    /// crews, building) within 22 m of their reach, so they heal what is
+    /// around them without being ordered to.
+    pub(crate) fn seek_patients(&mut self) {
+        if self.tick % 15 != 3 {
+            return;
+        }
+        let mut moves: Vec<(EntityId, i32, i32)> = Vec::new();
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Unit
+                || e.inside.is_some()
+                || e.parked
+                || e.emp_ticks > 0
+                || e.hp <= 0
+                || !matches!(e.order, Order::Idle)
+            {
+                continue;
+            }
+            let Some(heal) = unit_def(e).map(|d| &d["heal"]).filter(|h| h.is_object()) else {
+                continue;
+            };
+            let r = (heal["r"].as_f64().unwrap_or(0.0) * 1000.0) as i64;
+            if r <= 0 {
+                continue;
+            }
+            let tag = heal["tag"].as_str().unwrap_or("");
+            let team = self.players[e.owner].team;
+            let seek = r + 22_000;
+            let mut best: Option<(i64, &Entity, i64)> = None;
+            let mut busy = false;
+            for t in self.entities.values() {
+                let building = t.kind == EntityKind::Building;
+                if t.id == e.id
+                    || t.inside.is_some()
+                    || t.hp <= 0
+                    || t.hp >= t.spec.hp
+                    || t.construction.is_some()
+                    || t.owner >= self.players.len()
+                    || self.players[t.owner].team != team
+                    || airborne(t)
+                {
+                    continue;
+                }
+                if building {
+                    if tag != "veh" {
+                        continue;
+                    }
+                } else if t.kind != EntityKind::Unit || !heals_tag(t, tag) {
+                    continue;
+                }
+                let edge = if building { i64::from(super::powers::radius_of(t)) } else { 0 };
+                let d = isqrt(distance_sq(e.x, e.z, t.x, t.z) as u64) as i64 - edge;
+                if d < r {
+                    busy = true;
+                    break;
+                }
+                if d < seek && best.is_none_or(|(bd, b, _)| (d, t.id) < (bd, b.id)) {
+                    best = Some((d, t, edge));
+                }
+            }
+            if busy {
+                continue;
+            }
+            if let Some((_, t, edge)) = best {
+                // Stop half the reach short of the patient (or its wall).
+                let (dx, dz) = (i64::from(e.x - t.x), i64::from(e.z - t.z));
+                let l = isqrt((dx * dx + dz * dz) as u64).max(1) as i64;
+                let stand = edge + r / 2;
+                moves.push((
+                    e.id,
+                    (i64::from(t.x) + dx * stand / l) as i32,
+                    (i64::from(t.z) + dz * stand / l) as i32,
+                ));
+            }
+        }
+        for (id, x, z) in moves {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.order = Order::Move { x, z };
+                e.path.clear();
+                e.path_index = 0;
+                e.path_target = None;
+                e.stuck = 0;
+                e.stuck_tries = 0;
             }
         }
     }
@@ -327,4 +420,13 @@ impl Game {
             }
         }
     }
+}
+
+/// Whether a healer whose `heal.tag` is `tag` treats unit `t`.
+fn heals_tag(t: &Entity, tag: &str) -> bool {
+    unit_def(t).is_some_and(|d| {
+        d["tags"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v == tag))
+    })
 }

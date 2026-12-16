@@ -94,8 +94,14 @@ pub struct BotMemory {
     /// Next research/upgrade check and next power check, in seconds.
     #[serde(default)]
     pub research_at: f64,
+    /// Earliest time for the next per-unit upgrade, in seconds.
+    #[serde(default)]
+    pub unit_upgrade_at: f64,
     #[serde(default)]
     pub power_at: f64,
+    /// Fleet value when the last naval sortie sailed.
+    #[serde(default)]
+    pub navy_launch: f64,
 }
 
 struct Difficulty {
@@ -189,7 +195,7 @@ fn milli(v: f64) -> i32 {
 impl Game {
     /// Uniform number in [0, 1) from the simulation's seeded generator, like
     /// `G.rng()` in the JS reference.
-    fn bot_random(&mut self) -> f64 {
+    pub(super) fn bot_random(&mut self) -> f64 {
         f64::from(self.rng.next_u32()) / 4_294_967_296.0
     }
 
@@ -224,7 +230,7 @@ impl Game {
     /// keeps a lane free around the player's other buildings. Port of
     /// `findSpot` in `src/ai.js`; distances in map units.
     #[allow(clippy::too_many_arguments)]
-    fn bot_find_spot(
+    pub(super) fn bot_find_spot(
         &mut self,
         owner: usize,
         def: &Value,
@@ -455,6 +461,7 @@ impl Game {
                     && u.armed()
                     && !u.flag("income")
                     && !u.flag("auto")
+                    && !u.flag("naval")
                     && !support.iter().any(|s| s.id == u.id)
             })
             .collect();
@@ -532,6 +539,10 @@ impl Game {
             {
                 want = Some("power".into());
             }
+            // On a sea map the yard jumps the queue once the factory is up.
+            if want.is_none() && self.bot_wants_yard(owner, level, t, base, foe_home) {
+                want = Some("navalyard".into());
+            }
             if want.is_none() {
                 let mut need: BTreeMap<&str, usize> = BTreeMap::new();
                 for role in &a.build_order {
@@ -568,6 +579,7 @@ impl Game {
             if want.is_none() && credits > 2500 && a.extra < 10 {
                 let skip = [
                     "ied", "decoy", "turret", "aa", "super", "intel", "bunker", "tower", "traps",
+                    "navalyard",
                 ];
                 let late: Vec<String> = f["builds"]
                     .as_array()
@@ -1167,6 +1179,9 @@ impl Game {
             self.bot_generals(owner, a, &army, &attackers, intruder, base, gather, fdir, foe, &enemies, t, d.first);
         }
 
+        // Ships: naval yard, fleet and sorties (naval.rs).
+        self.bot_navy(owner, level, a, base, foe_home, t);
+
         // Derricks: send capture infantry to the nearest one not yet ours.
         if t > a.capture_at {
             a.capture_at = t + 15.0;
@@ -1284,13 +1299,50 @@ impl Game {
                         if self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
                             || self.players[owner].credits <= cost + 1800
+                            || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;
                         }
                         Some((id.to_owned(), free_building(self, u["bld"].as_str()?)?))
                     })
                     .collect();
-                if !options.is_empty() {
+                // Per-unit upgrades for the unit type the bot fields most of.
+                let mut fielded: BTreeMap<&str, usize> = BTreeMap::new();
+                // Armed units only: haulers, builders and medics wait.
+                for e in self.entities.values() {
+                    if e.owner == owner && e.kind == EntityKind::Unit && e.spec.damage > 0 {
+                        if let Some(id) = e.catalog_id.as_deref() {
+                            *fielded.entry(id).or_default() += 1;
+                        }
+                    }
+                }
+                let unit_turn = t > a.unit_upgrade_at;
+                let unit_pick = catalog
+                    .unit_upgrades(faction)
+                    .iter()
+                    .filter_map(|u| {
+                        let id = u["id"].as_str()?;
+                        let cost = u["cost"].as_f64()? as i32;
+                        let n = fielded.get(u["unit"].as_str()?).copied().unwrap_or(0);
+                        let tier = u["tier"].as_u64().unwrap_or(1) as usize;
+                        if !unit_turn
+                            || n < 2 + 2 * tier
+                            || self.players[owner].upgrades.contains(id)
+                            || self.researching(owner, id)
+                            || self.players[owner].credits <= cost + 2000
+                            || self.upgrade_blocker(owner, u).is_some()
+                        {
+                            return None;
+                        }
+                        Some((n, id.to_owned(), free_building(self, u["bld"].as_str()?)?))
+                    })
+                    .max_by_key(|o| o.0);
+                if let Some((_, id, building)) = unit_pick.filter(|_| options.is_empty() || self.bot_random() < 0.5) {
+                    if self.command(owner, Command::Upgrade { building, upgrade_id: id }).is_ok() {
+                        // One unit upgrade every 75 s at most.
+                        a.unit_upgrade_at = t + 75.0;
+                    }
+                } else if !options.is_empty() {
                     let i = (self.bot_random() * options.len() as f64) as usize;
                     let (id, building) = options[i.min(options.len() - 1)].clone();
                     let _ = self.command(owner, Command::Upgrade { building, upgrade_id: id });

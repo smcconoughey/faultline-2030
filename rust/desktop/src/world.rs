@@ -56,7 +56,7 @@ pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
     }
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
-        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts"
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater"
     )
 }
 
@@ -74,9 +74,22 @@ fn to_f(c: Color32) -> [f32; 4] {
 }
 
 /// Ground height in map units.
+/// A naval yard's pier (+z in the model) points at its dock water, in
+/// quarter turns so the footprint stays square. Other buildings face +z.
+fn yard_facing(g: &Game, e: &faultline_core::Entity) -> f32 {
+    if !e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_navalyard")) {
+        return 0.0;
+    }
+    let Some((dx, dz)) = g.dock_of(e.id) else { return 0.0 };
+    let a = ((dx - e.x) as f32).atan2((dz - e.z) as f32);
+    (a / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2
+}
+
+/// Height under a point; over water this is the surface, not the seabed.
 pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
     g.terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
-        .unwrap_or(0.0) as f32
+        .unwrap_or(0.0)
+        .max(0.0) as f32
 }
 
 /// What the cursor is over, in priority: units then buildings.
@@ -180,7 +193,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
         }
-        c.dist = c.dist.clamp(30.0, 190.0);
+        c.dist = c.dist.clamp(if std::env::var("FL_ZOOM").is_ok() { 8.0 } else { 30.0 }, 190.0);
     }
     if m.spectate && std::env::var("FL_FOLLOW").is_ok() {
         if let Some((fx_, fz)) = m.world.follow {
@@ -333,6 +346,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
             }
+            faultline_core::GameEvent::Boarded { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.promote(Vec3::new(x, 0.6, z));
+            }
             faultline_core::GameEvent::Boosted { id } => {
                 if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z)) {
                     let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
@@ -349,7 +366,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let t = Vec3::new(to.0 as f32 / 1000.0, 0.0, to.1 as f32 / 1000.0);
                 let f = Vec3::new(f.x, ground(g, f.x, f.z), f.z);
                 let t = Vec3::new(t.x, ground(g, t.x, t.z), t.z);
-                m.world.follow = Some((t.x, t.z));
+                // FL_FOLLOW=sea follows only shots fired by ships.
+                let sea_only = std::env::var("FL_FOLLOW").is_ok_and(|v| v == "sea");
+                if !sea_only || g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") {
+                    m.world.follow = Some((t.x, t.z));
+                }
                 if let Some(v) = m.world.views.get_mut(&by) {
                     v.aim = Some((target, time));
                 }
@@ -426,11 +447,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
             "jet" => 0.85,
             _ => 1.0,
-        };
+        } * if building { 1.0 } else { crate::prefs::unit_scale() };
         let bob = if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
-        let y = gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 };
-        // Ground units tilt with the slope.
-        let (pitch, roll) = if !building && !flies && mk != "inf" {
+        let ship = mk == "ship";
+        let y = if ship {
+            // Ships ride the swell at the waterline; submarines run awash.
+            let sub = def.is_some_and(|d| !d["sub"].is_null() && d["sub"].as_bool() != Some(false));
+            let swell = (time * 1.1 + e.id as f32 * 0.7).sin() * 0.07;
+            (if sub { -0.35 } else { 0.0 }) + swell
+        } else {
+            gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 }
+        };
+        // Ground units tilt with the slope; ships pitch and roll with the waves.
+        let (pitch, roll) = if ship {
+            let p = (time * 0.9 + e.id as f32 * 1.3).sin() * 0.025 + moving * 0.03;
+            (-p, (time * 1.3 + e.id as f32 * 0.4).sin() * 0.04)
+        } else if !building && !flies && mk != "inf" {
             let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.8) as f32;
             let (s, c) = (rot.sin(), rot.cos());
             let hx = ground(g, x + r, z) - ground(g, x - r, z);
@@ -440,7 +472,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (0.0, 0.0)
         };
         let base = Mat4::from_translation(Vec3::new(x, y, z))
-            * Mat4::from_euler(glam::EulerRot::YXZ, if building { 0.0 } else { rot }, pitch, roll)
+            * Mat4::from_euler(glam::EulerRot::YXZ, if building { yard_facing(g, e) } else { rot }, pitch, roll)
             * Mat4::from_scale(Vec3::splat(scale));
         let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
         if let Some(c) = &e.construction {
@@ -462,12 +494,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
             _ => None,
         });
+        if ship && (!fogged || g.sees(team, e)) {
+            let len = def.map_or(2.0, |d| cat::n(d, "r")).max(1.0) as f32 * 1.6;
+            m.world.fx.wake(Vec3::new(x, 0.0, z), Vec3::new(rot.sin(), 0.0, rot.cos()), len, moving, dt);
+        }
         let top = model.top * scale;
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
         if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
             m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
         }
-        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3 };
+        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
         let mid = Vec3::new(x, y + top * 0.45, z);
         if let Some(at) = camera.project(mid) {
             let dist = (camera.eye() - mid).length().max(1.0);

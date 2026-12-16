@@ -269,7 +269,7 @@ impl Game {
     }
 
     /// Hand a unit or building to another player.
-    fn defect(&mut self, id: EntityId, to: usize) {
+    pub(super) fn defect(&mut self, id: EntityId, to: usize) {
         let carried: Vec<EntityId> = self
             .entities
             .get(&id)

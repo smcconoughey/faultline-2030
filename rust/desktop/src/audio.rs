@@ -668,7 +668,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play(Sfx::Rank);
             }
         }
-        GameEvent::Defected { to, from, .. } => {
+        GameEvent::Defected { to, from, .. } | GameEvent::Boarded { to, from, .. } => {
             if mine(*to) {
                 play(Sfx::Rank);
             } else if mine(*from) {

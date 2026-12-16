@@ -160,7 +160,7 @@ impl Game {
             }
             let ch = choices.get(e.owner).and_then(|c| c.as_deref());
             if e.kind == EntityKind::Unit
-                && (e.kit.as_deref() == Some("fix") || ch == Some("log"))
+                && (e.kit.as_deref() == Some("fix") || ch == Some("log") || e.perks.regen)
                 && e.hp < e.spec.hp
                 && tick.saturating_sub(e.hit_at) > 6 * TPS
                 && e.fired_at.is_none_or(|f| tick.saturating_sub(f) > 4 * TPS)
@@ -232,8 +232,9 @@ pub(crate) fn hit_mods(
             stun *= 2;
         }
     }
-    let has_aps =
-        t.kit.as_deref() == Some("aps") || td.is_some_and(|d| d["aps"].as_f64().is_some());
+    let has_aps = t.kit.as_deref() == Some("aps")
+        || t.perks.aps
+        || td.is_some_and(|d| d["aps"].as_f64().is_some());
     let guided = matches!(kind, DamageKind::Missile | DamageKind::Kamikaze);
     let tandem = unit_def(src).is_some_and(|d| d["w"]["tandem"] == true || d["w"]["tandem"] == 1);
     let aps = has_aps && guided && !tandem && tick >= t.aps_ready;

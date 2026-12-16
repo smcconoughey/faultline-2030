@@ -68,7 +68,7 @@ fn coalition_barracks(game: &mut Game) -> EntityId {
 fn catalog_has_all_authored_content() {
     let c = GameCatalog::embedded().counts();
     assert_eq!(c.factions, 3);
-    assert_eq!(c.maps, 14);
+    assert_eq!(c.maps, 15);
     assert!(c.units >= 60, "units: {}", c.units);
     assert!(c.buildings >= 60, "buildings: {}", c.buildings);
     for f in ["coalition", "meridian", "ashfall"] {

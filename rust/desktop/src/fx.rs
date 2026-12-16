@@ -433,6 +433,38 @@ impl Fx {
         }
     }
 
+    /// A ship under way: foam rings off the stern and spray at the bow.
+    /// `fwd` is the heading's unit vector, `len` the hull's half length.
+    pub fn wake(&mut self, p: Vec3, fwd: Vec3, len: f32, speed: f32, dt: f32) {
+        if speed <= 0.05 {
+            return;
+        }
+        if self.rnd(0.0, 1.0) < dt * 16.0 * speed {
+            let side = Vec3::new(fwd.z, 0.0, -fwd.x) * self.rnd(-0.3, 0.3) * len * 0.3;
+            let at = p - fwd * len * 0.95 + side + Vec3::Y * 0.12;
+            let l = self.rnd(1.8, 2.6);
+            self.emit(Kind::Ring, at, -fwd * 0.6, l, len * 0.18, len * 0.75, [0.95, 0.98, 1.0], 0.55, 0.0, 0.5);
+        }
+        if self.rnd(0.0, 1.0) < dt * 10.0 * speed {
+            let side = Vec3::new(fwd.z, 0.0, -fwd.x) * if self.rnd(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+            let at = p + fwd * len * 0.8 + Vec3::Y * 0.2;
+            let v = side * self.rnd(1.0, 2.0) + Vec3::Y * self.rnd(0.5, 1.2);
+            let l = self.rnd(0.5, 0.8);
+            self.smoke(at, v, l, len * 0.1, len * 0.28, [0.95, 0.97, 1.0], 0.5, -1.0, 1.0);
+        }
+    }
+
+    /// A shell or bullet hitting open water: a white plume.
+    fn splash(&mut self, p: Vec3, size: f32) {
+        let s = size.clamp(0.6, 4.0);
+        for _ in 0..(3.0 + s * 2.0) as usize {
+            let v = Vec3::new(self.rnd(-0.6, 0.6), self.rnd(3.0, 6.0) * s.sqrt(), self.rnd(-0.6, 0.6));
+            let l = self.rnd(0.6, 1.0);
+            self.smoke(p + Vec3::Y * 0.2, v, l, 0.3 * s, 0.9 * s, [0.92, 0.95, 0.98], 0.7, -6.0, 1.2);
+        }
+        self.emit(Kind::Ring, p + Vec3::Y * 0.12, Vec3::ZERO, 1.4, 0.4 * s, 2.4 * s, [0.95, 0.98, 1.0], 0.6, 0.0, 0.0);
+    }
+
     /// A landed supply crate: flare smoke and a pulsing light column.
     pub fn crate_beam(&mut self, p: Vec3, dt: f32, time: f32) {
         if self.rnd(0.0, 1.0) < dt * 9.0 {
@@ -586,6 +618,13 @@ impl Fx {
         for (p, kind, splash, air) in landed {
             let gy = ground(p.x, p.z);
             let q = if air { p } else { Vec3::new(p.x, gy.max(p.y.min(gy + 2.0)), p.z) };
+            // Open water (the renderer's ground never dips below the surface).
+            if !air && gy <= 0.0 && q.y < 0.6 {
+                self.splash(q, splash.max(if matches!(kind, DamageKind::Bullet | DamageKind::None) { 0.5 } else { 1.4 }));
+                if matches!(kind, DamageKind::Bullet | DamageKind::None | DamageKind::Autocannon) {
+                    continue;
+                }
+            }
             self.impact(q, kind, splash, air);
         }
         // Particles.

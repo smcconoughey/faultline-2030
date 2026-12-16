@@ -230,6 +230,23 @@ export const MAPS = [
     center: { towns: [[0, 0, 22, 7]] },
   },
   {
+    id: 'tidewater', name: 'Tidewater Strait', players: 2, N: 208, biome: 'desert', sym: 2, seed: 131, sea: 178, strait: { w: 30, wob: 30 },
+    desc: 'Two large islands face each other across a deep strait. One causeway runs through the oil platform in the middle and is the only way across on foot; everything else goes by sea or air. Each base has a sheltered harbour, and the enemy fleet can reach it.',
+    sector: {
+      starts: [[-34, -128]],
+      lakes: [[-104, -174, 34, 24], [108, -36, 16, 14]],
+      mesas: [[52, -156, 14, 9, 8], [-178, -108, 10, 18, 8]],
+      hills: [[44, -92, 22, 15, 5], [-102, -78, 18, 14, 4]],
+      roads: [{ pts: [[-34, -128], [-20, -96], [-6, -70], [0, -40]], w: 8 }, { pts: [[-34, -128], [-84, -110], [-140, -84], [-164, -56]], w: 5 }, { pts: [[-34, -128], [20, -116], [84, -104], [140, -76]], w: 5 }],
+      forests: [[-70, -136, 14, .45], [124, -112, 18, .5], [-150, -150, 14, .45], [8, -186, 12, .4]],
+      towns: [[-60, -66, 16, 6, 'port'], [96, -126, 12, 4]],
+      piles: [[-72, -156], [12, -160], [-96, -124], [40, -126]],
+      derricks: [[-138, -92], [128, -70], [52, -60]],
+      forts: [[18, -50]],
+    },
+    center: { roads: [{ pts: [[0, -44], [0, 44]], w: 9 }], refineries: [[0, 0]] },
+  },
+  {
     id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97,
     desc: 'Four bases around a steel town and its refinery. A rail embankment walls off each base with one underpass, and the slag heaps between neighbours are the only high ground for miles.',
     sector: {
@@ -265,6 +282,26 @@ export const MAPS = [
     center: { towns: [[0, 0, 42, 32, 'tankfarm']], forts: [[0, 0]] },
   },
 ];
+/* Walkable high ground (sector frame, [x, z, rx, rz, h]) placed beside the lanes between bases and the
+   middle. Every hill is gentle enough to stay passable (no slope over the 1.55-per-cell cliff limit) and is
+   rotated with the sector, so each side gets the same hills. Units on top fight with the elevation rules. */
+export const HIGH_GROUND = {
+  dustdevil: [[-40, -84, 18, 18, 5.6], [-48, -8, 20, 12, 3.8]],
+  frostline: [[-28, -64, 16, 16, 5.0], [76, 120, 25, 15, 4.7]],
+  breakwater: [[96, 48, 16, 16, 5.0], [80, -64, 25, 15, 4.7]],
+  serpent: [[160, -36, 16, 16, 5.0], [132, -88, 25, 15, 4.7]],
+  tripoint: [[72, -92, 21, 21, 6.6], [-68, -156, 20, 12, 3.8]],
+  crossroads: [[32, -120, 16, 16, 5.0], [80, -48, 20, 12, 3.8]],
+  atoll: [[100, 40, 16, 16, 5.0]],
+  whiteout: [[-80, 108, 24, 24, 7.5], [-88, -100, 20, 12, 3.8]],
+  slagworks: [[72, 164, 16, 16, 5.0], [80, -164, 25, 15, 4.7]],
+  starfall: [[-208, -116, 18, 18, 5.6], [172, -164, 20, 12, 3.8]],
+  manifold: [[24, -84, 16, 16, 5.0], [-136, 160, 25, 15, 4.7]],
+  sixwinds: [[-104, -184, 21, 21, 6.6], [-160, -164, 20, 12, 3.8]],
+  circuit: [[-32, -72, 16, 16, 5.0], [104, -200, 20, 12, 3.8]],
+  twinfronts: [[-172, -4, 16, 16, 5.0], [128, 160, 20, 12, 3.8], [128, -160, 16, 16, 5.0], [-44, -100, 20, 12, 3.8]],
+};
+for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
 MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
@@ -326,6 +363,7 @@ export function buildMap(def) {
     for (const f of X.lakes) { const d = ellD(x, z, f, false) + wob * .3; if (d < 1.5) h = lerp(-3, h, sstep(.72, 1.4, d)); }
     for (const r of X.rivers) { const d = polyDist(x, z, r.pts) / (r.w / 2) + wob * .35; if (d < 1.9) h = lerp(-2.6, h, sstep(.7, 1.8, d)); }
     if (def.sea) { const r = hyp(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
+    if (def.strait) { const S = def.strait, d = Math.abs(z) + (kal(x, z, .016) - .5) * S.wob; h = lerp(-4, h, sstep(S.w, S.w + 18, d)); }
     const rd = roadSegs.length ? roadDist(x, z) : 99;
     fRoad[i] = rd;
     if (rd < 9) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
@@ -454,6 +492,26 @@ export function buildMap(def) {
     const x = rng.range(-HALF + 8, HALF - 8), z = rng.range(-HALF + 8, HALF - 8), rk = fieldAt(fRock, x, z), c = cellOf(x, z);
     if (blk[c] === 1 || blk[c] === 4 || getH(x, z) < .6) continue;
     if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
+  }
+
+  /* boulders strewn over the hills, laid out once per hill and copied to its rotated twins */
+  const secHills = (def.sector && def.sector.hills || []).length;
+  for (let j = 0; j < X.hills.length; j++) {
+    const f = X.hills[j];
+    if (f[4] < 2.5 || f[6] > 0) continue;
+    const pts = [];
+    for (let i = 0, n = Math.round(Math.max(f[2], f[3]) * .6); i < n; i++) {
+      const a = rng() * TAU, d = .25 + Math.sqrt(rng()) * .65;
+      pts.push([Math.cos(a) * d * f[2], Math.sin(a) * d * f[3], rng.range(.45, 1.5), rng() * TAU, rng()]);
+    }
+    for (let k = 0, reps = f[6] === 0 ? def.sym : 1; k < reps; k++) {
+      const g = f[6] === 0 ? X.hills[k * secHills + j] : f, a = g[5] || 0;
+      for (const [lx, lz, s, rot, seed] of pts) {
+        const [ox, oz] = rot2(lx, lz, a), x = g[0] + ox, z = g[1] + oz;
+        if (blk[cellOf(x, z)] || !clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3) continue;
+        M.rocks.push({ x, z, y: getH(x, z), s, rot: rot + a, seed });
+      }
+    }
   }
 
   M.roads = X.roads;

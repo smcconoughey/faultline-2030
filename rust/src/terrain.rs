@@ -15,6 +15,21 @@ pub struct TerrainMap {
     /// Civilian buildings, in the browser's buildMap order.
     #[serde(default)]
     pub civ: Vec<CivSite>,
+    /// Connected bodies of water and distance to shore, built on first use
+    /// (see [`TerrainMap::water`]).
+    #[serde(skip)]
+    water: std::sync::OnceLock<Water>,
+}
+
+/// Water cells grouped into connected bodies (8-way), for ship pathing.
+#[derive(Clone, Debug, Default)]
+pub struct Water {
+    /// Body id + 1 per cell; 0 on land.
+    pub body: Vec<u16>,
+    /// Cells in each body, indexed by id + 1 (entry 0 unused).
+    pub size: Vec<u32>,
+    /// Steps (8-way) to the nearest non-water cell, capped at 8; 0 on land.
+    pub shore: Vec<u8>,
 }
 
 /// A civilian building placed by the map builder (positions in milli-units,
@@ -85,6 +100,7 @@ impl TerrainMap {
             heights,
             blockers,
             civ,
+            water: std::sync::OnceLock::new(),
         })
     }
 
@@ -101,6 +117,161 @@ impl TerrainMap {
         }
         let blocker = self.blockers[cz as usize * self.n + cx as usize];
         blocker == 0 || (infantry && blocker == 3)
+    }
+
+    /// Open water a ship can sail through (blocker code 1).
+    pub fn navigable_cell(&self, cx: i32, cz: i32) -> bool {
+        cx >= 0
+            && cz >= 0
+            && cx < self.n as i32
+            && cz < self.n as i32
+            && self.blockers[cz as usize * self.n + cx as usize] == 1
+    }
+
+    /// Connected bodies of water and distance to shore.
+    pub fn water(&self) -> &Water {
+        self.water.get_or_init(|| {
+            let n = self.n;
+            let mut body = vec![0u16; n * n];
+            let mut size = vec![0u32];
+            let mut stack = Vec::new();
+            for start in 0..n * n {
+                if body[start] != 0 || self.blockers[start] != 1 || size.len() >= u16::MAX as usize {
+                    continue;
+                }
+                let id = size.len() as u16;
+                let mut count = 0u32;
+                body[start] = id;
+                stack.push(start);
+                while let Some(i) = stack.pop() {
+                    count += 1;
+                    let (cx, cz) = ((i % n) as i32, (i / n) as i32);
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+                        let (x, z) = (cx + dx, cz + dz);
+                        if !self.navigable_cell(x, z) {
+                            continue;
+                        }
+                        let j = z as usize * n + x as usize;
+                        if body[j] == 0 {
+                            body[j] = id;
+                            stack.push(j);
+                        }
+                    }
+                }
+                size.push(count);
+            }
+            // Multi-source breadth-first search from every land cell.
+            let mut shore = vec![u8::MAX; n * n];
+            let mut queue = std::collections::VecDeque::new();
+            for i in 0..n * n {
+                if self.blockers[i] != 1 {
+                    shore[i] = 0;
+                    queue.push_back(i);
+                }
+            }
+            while let Some(i) = queue.pop_front() {
+                let d = shore[i];
+                if d >= 8 {
+                    continue;
+                }
+                let (cx, cz) = ((i % n) as i32, (i / n) as i32);
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+                    let (x, z) = (cx + dx, cz + dz);
+                    if x < 0 || z < 0 || x >= n as i32 || z >= n as i32 {
+                        continue;
+                    }
+                    let j = z as usize * n + x as usize;
+                    if shore[j] == u8::MAX {
+                        shore[j] = d + 1;
+                        queue.push_back(j);
+                    }
+                }
+            }
+            for v in &mut shore {
+                *v = (*v).min(8);
+            }
+            Water { body, size, shore }
+        })
+    }
+
+    /// Body of water a cell belongs to (0 for land or out of bounds).
+    pub fn water_body(&self, cx: i32, cz: i32) -> u16 {
+        if !self.navigable_cell(cx, cz) {
+            return 0;
+        }
+        self.water().body[cz as usize * self.n + cx as usize]
+    }
+
+    /// Cells in a body of water.
+    pub fn water_body_size(&self, body: u16) -> u32 {
+        self.water().size.get(usize::from(body)).copied().unwrap_or(0)
+    }
+
+    /// Cells from a water cell to the nearest shore (0 on land).
+    pub fn shore_distance(&self, cx: i32, cz: i32) -> u8 {
+        if !self.navigable_cell(cx, cz) {
+            return 0;
+        }
+        self.water().shore[cz as usize * self.n + cx as usize]
+    }
+
+    /// The nearest cell of water body `body` to (cx, cz), searching square
+    /// rings out to `max_radius`, preferring cells at least `clear` from shore.
+    pub fn nearest_water(&self, cx: i32, cz: i32, body: u16, max_radius: i32, clear: u8) -> Option<(i32, i32)> {
+        let ok = |x: i32, z: i32, c: u8| self.water_body(x, z) == body && self.shore_distance(x, z) >= c;
+        for c in [clear, 1] {
+            if ok(cx, cz, c) {
+                return Some((cx, cz));
+            }
+            for radius in 1..=max_radius {
+                let mut best: Option<(i64, (i32, i32))> = None;
+                for dz in -radius..=radius {
+                    for dx in -radius..=radius {
+                        if dx.abs().max(dz.abs()) != radius || !ok(cx + dx, cz + dz, c) {
+                            continue;
+                        }
+                        let d = i64::from(dx * dx + dz * dz);
+                        if best.is_none_or(|b| d < b.0) {
+                            best = Some((d, (cx + dx, cz + dz)));
+                        }
+                    }
+                }
+                if let Some((_, q)) = best {
+                    return Some(q);
+                }
+            }
+            if clear <= 1 {
+                break;
+            }
+        }
+        None
+    }
+
+    /// A straight run over open water only, with `half_width` milli-units of
+    /// clearance either side (like [`TerrainMap::line_clear`] for ground units).
+    pub fn water_line_clear(&self, x0: i32, z0: i32, x1: i32, z1: i32, half_width: i32) -> bool {
+        let dx = f64::from(x1 - x0);
+        let dz = f64::from(z1 - z0);
+        let length = hypot(dx, dz);
+        if length < 10.0 {
+            let (cx, cz) = self.world_cell(x1, z1);
+            return self.navigable_cell(cx, cz);
+        }
+        let samples = (length / 900.0).ceil() as usize;
+        let ox = -dz / length * f64::from(half_width);
+        let oz = dx / length * f64::from(half_width);
+        for i in 1..=samples {
+            let t = i as f64 / samples as f64;
+            let x = f64::from(x0) + dx * t;
+            let z = f64::from(z0) + dz * t;
+            for (px, pz) in [(x, z), (x + ox, z + oz), (x - ox, z - oz)] {
+                let (cx, cz) = self.world_cell(px.round() as i32, pz.round() as i32);
+                if !self.navigable_cell(cx, cz) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     pub fn world_cell(&self, x: i32, z: i32) -> (i32, i32) {

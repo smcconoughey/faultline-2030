@@ -1,0 +1,969 @@
+//! Naval warfare (Rust only; the data lives in `data/naval.json` and is
+//! merged into the catalog by `data::merge_naval`).
+//!
+//! - Ships (`naval` units) sail on open water only: their own A* over
+//!   water cells, kept off the shoreline, inside the body of water they
+//!   float in. A goal on land becomes the nearest water of that body, so
+//!   an attack-move on a base ends at its shore.
+//! - A naval yard must stand on the shore of a body of water big enough to
+//!   sail (`MIN_SEA` cells); its ships are launched at its dock and are
+//!   repaired while they lie within `dock.r` of it.
+//! - Weapons with `sea` (torpedoes, drone boats) only hit ships; `ship`
+//!   multiplies damage against ships; a `w2` mount (a destroyer's deck gun)
+//!   fires on its own reload at the nearest thing it can hit.
+//! - Pirate skiffs (`board`) capture enemy vessels: alongside a damaged
+//!   boat or ship for a few seconds, the crew goes over the side and the
+//!   vessel changes hands. Submarines (`sub`) cannot be boarded.
+//! - Maritime militia (`swarm`) fire 10% faster for each other trawler
+//!   close by, up to 30%.
+//! - Bots build a yard when the enemy base can be reached by sea, keep a
+//!   fleet weighted by `navyW`, and send it at the shore nearest the enemy
+//!   headquarters, pulling it back to the dock to repair when it is beaten.
+
+use serde_json::Value;
+
+use super::ai::{BotMemory, Stance};
+use super::powers::{hypot, radius_of};
+use super::rounds::Round;
+use super::*;
+use crate::terrain::TerrainMap;
+
+/// Smallest body of water (cells) a naval yard may launch into.
+pub const MIN_SEA: u32 = 300;
+/// Most land between a yard's footprint and the water its pier runs into,
+/// milli-units.
+const PIER_GAP: i32 = 4000;
+/// How far past the waterline a yard looks for its dock, milli-units.
+const DOCK_RUN: i32 = 12_000;
+/// Ships keep this much water either side on a straight run, milli-units.
+const HULL: i32 = 900;
+
+/// Per-unit naval state.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sea {
+    /// Resolved goal (on water) of the current move request.
+    pub goal: (i32, i32),
+    /// Pirate skiff: vessel being boarded and ticks alongside it.
+    pub board: EntityId,
+    pub board_ticks: u16,
+    /// Militia trawlers: other trawlers close by.
+    pub swarm: u8,
+}
+
+pub fn def_is_naval(d: &Value) -> bool {
+    tactics::has(&d["naval"])
+}
+
+/// A ship or boat.
+pub fn is_naval(e: &Entity) -> bool {
+    e.kind == EntityKind::Unit && abilities::unit_def(e).is_some_and(def_is_naval)
+}
+
+/// Whether `e`'s weapons may be turned on `t`: torpedoes and drone boats
+/// (`w.sea`) only hit ships, and a ship's guns can't depress far enough to
+/// hit a boarding boat already alongside it (its escorts can).
+pub(super) fn may_hit(e: &Entity, t: &Entity) -> bool {
+    if t.sea.board == e.id && t.sea.board_ticks > 0 {
+        return false;
+    }
+    !abilities::unit_def(e).is_some_and(|d| tactics::has(&d["w"]["sea"])) || is_naval(t)
+}
+
+/// Damage multiplier (thousandths) of `e`'s main weapon against `t`.
+pub(super) fn ship_bonus(e: &Entity, t: &Entity) -> i64 {
+    match abilities::unit_def(e).and_then(|d| d["w"]["ship"].as_f64()) {
+        Some(k) if is_naval(t) => (k * 1000.0).round() as i64,
+        _ => 1000,
+    }
+}
+
+/// Is the building a naval yard?
+pub fn is_yard(def: &Value) -> bool {
+    def["role"] == "navalyard"
+}
+
+/// Where a yard at (x, z) launches its ships, or `None` when it isn't on
+/// the coast. The yard's pier runs out along one of the four axes: the
+/// water must start within a few metres of that side of the footprint, and
+/// the dock is the first open water (off the beach) further out.
+pub fn dock_cell(terrain: &TerrainMap, def: &Value, x: i32, z: i32) -> Option<(i32, i32)> {
+    let half = (def["size"].as_f64().unwrap_or(5.0) * 1000.0).round() as i32;
+    let sea = |(cx, cz): (i32, i32)| {
+        let b = terrain.water_body(cx, cz);
+        b != 0 && terrain.water_body_size(b) >= MIN_SEA
+    };
+    let mut best: Option<(i32, (i32, i32))> = None;
+    for (ax, az) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
+        // The shoreline must be within PIER_GAP of this side, all along the
+        // middle of the pier's run.
+        let mut wet = None;
+        let mut d = half;
+        while d <= half + PIER_GAP {
+            if [-1000, 0, 1000]
+                .iter()
+                .all(|&o| sea(terrain.world_cell(x + ax * d + az * o, z + az * d + ax * o)))
+            {
+                wet = Some(d);
+                break;
+            }
+            d += 1000;
+        }
+        let Some(d0) = wet else { continue };
+        // Ships come out a little off the beach, past the pier head.
+        let mut dock = None;
+        let mut d = d0;
+        while d <= d0 + DOCK_RUN {
+            let c = terrain.world_cell(x + ax * d, z + az * d);
+            if !sea(c) {
+                break;
+            }
+            dock = Some(c);
+            if terrain.shore_distance(c.0, c.1) >= 2 && d >= half + 6000 {
+                break;
+            }
+            d += 1000;
+        }
+        if let Some(c) = dock {
+            if best.is_none_or(|b| d0 < b.0) {
+                best = Some((d0, c));
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Placement rule for naval yards (true for every other building).
+pub(super) fn coast_ok(game: &Game, def: &Value, x: i32, z: i32) -> bool {
+    if !is_yard(def) {
+        return true;
+    }
+    game.terrain
+        .as_ref()
+        .is_some_and(|t| dock_cell(t, def, x, z).is_some())
+}
+
+/// Steer a ship toward (x, z) over water. Called from `move_unit`.
+pub(super) fn move_ship(e: &mut Entity, x: i32, z: i32, t: &TerrainMap) {
+    let (scx, scz) = t.world_cell(e.x, e.z);
+    let body = t.water_body(scx, scz);
+    if body == 0 {
+        // Pushed onto the beach: back into the nearest water.
+        if let Some((wx, wz)) = (1..=6).find_map(|r| {
+            (-r..=r)
+                .flat_map(|dz| (-r..=r).map(move |dx| (dx, dz)))
+                .find(|&(dx, dz)| t.navigable_cell(scx + dx, scz + dz))
+                .map(|(dx, dz)| t.cell_center(scx + dx, scz + dz))
+        }) {
+            advance_step(e, wx, wz);
+        }
+        return;
+    }
+    let req = t.world_cell(x, z);
+    if e.path_target != Some(req) {
+        e.path_target = Some(req);
+        e.path.clear();
+        e.path_index = 0;
+        e.path_retry = 0;
+        let goal = if t.water_body(req.0, req.1) == body {
+            Some((x, z))
+        } else {
+            t.nearest_water(req.0, req.1, body, 56, 2)
+                .map(|(gx, gz)| t.cell_center(gx, gz))
+        };
+        let Some(goal) = goal else {
+            // Nowhere on this water is near the goal: stay put.
+            e.sea.goal = (e.x, e.z);
+            return;
+        };
+        e.sea.goal = goal;
+        if !t.water_line_clear(e.x, e.z, goal.0, goal.1, HULL) {
+            e.path = water_path(t, (e.x, e.z), goal, body);
+            if e.path.is_empty() {
+                e.sea.goal = (e.x, e.z);
+            }
+        }
+    }
+    let (gx, gz) = e.sea.goal;
+    if let Some(&(wx, wz)) = e.path.get(e.path_index) {
+        if advance_step(e, wx, wz) {
+            e.path_index += 1;
+        }
+        return;
+    }
+    move_toward(e, gx, gz);
+}
+
+/// A* over the cells of one body of water from `from` to `to`, keeping off
+/// the shoreline, then pulled tight with straight runs over open water.
+fn water_path(t: &TerrainMap, from: (i32, i32), to: (i32, i32), body: u16) -> Vec<(i32, i32)> {
+    let n = t.n;
+    let (scx, scz) = t.world_cell(from.0, from.1);
+    let Some(goal) = ({
+        let (gx, gz) = t.world_cell(to.0, to.1);
+        t.nearest_water(gx, gz, body, 8, 1)
+    }) else {
+        return Vec::new();
+    };
+    let idx = |x: i32, z: i32| z as usize * n + x as usize;
+    let (si, gi) = (idx(scx, scz), idx(goal.0, goal.1));
+    let h = |x: i32, z: i32| path_heuristic((x, z), goal);
+    let mut cost = vec![u64::MAX; n * n];
+    let mut parent = vec![usize::MAX; n * n];
+    let mut open = BinaryHeap::new();
+    cost[si] = 0;
+    open.push(Reverse((h(scx, scz), si)));
+    let mut found = si == gi;
+    let mut expanded = 0;
+    while let Some(Reverse((_, cur))) = open.pop() {
+        if cur == gi {
+            found = true;
+            break;
+        }
+        expanded += 1;
+        if expanded > 60_000 {
+            break;
+        }
+        let (cx, cz) = ((cur % n) as i32, (cur / n) as i32);
+        for (dx, dz) in [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ] {
+            let (nx, nz) = (cx + dx, cz + dz);
+            if t.water_body(nx, nz) != body {
+                continue;
+            }
+            if dx != 0
+                && dz != 0
+                && (!t.navigable_cell(cx + dx, cz) || !t.navigable_cell(cx, cz + dz))
+            {
+                continue;
+            }
+            let step = if dx != 0 && dz != 0 { 1414 } else { 1000 };
+            let shore = match t.shore_distance(nx, nz) {
+                0 | 1 => 1200,
+                2 => 350,
+                _ => 0,
+            };
+            let ni = idx(nx, nz);
+            let c = cost[cur] + step + shore;
+            if c < cost[ni] {
+                cost[ni] = c;
+                parent[ni] = cur;
+                open.push(Reverse((c + h(nx, nz), ni)));
+            }
+        }
+    }
+    if !found {
+        return Vec::new();
+    }
+    let mut cells = vec![gi];
+    let mut c = gi;
+    while c != si {
+        c = parent[c];
+        if c == usize::MAX {
+            return Vec::new();
+        }
+        cells.push(c);
+    }
+    cells.reverse();
+    let pts: Vec<(i32, i32)> = cells
+        .into_iter()
+        .skip(1)
+        .map(|i| t.cell_center((i % n) as i32, (i / n) as i32))
+        .chain(std::iter::once(to))
+        .collect();
+    // String pulling: from each point jump to the farthest point in sight.
+    let mut out = Vec::new();
+    let mut at = from;
+    let mut i = 0;
+    while i < pts.len() {
+        let mut j = (i + 16).min(pts.len() - 1);
+        while j > i && !t.water_line_clear(at.0, at.1, pts[j].0, pts[j].1, HULL) {
+            j -= 1;
+        }
+        out.push(pts[j]);
+        at = pts[j];
+        i = j + 1;
+    }
+    out
+}
+
+/// Where a ship or boat may stand: open water for naval units, the ground
+/// rules otherwise.
+pub(super) fn passable(t: &TerrainMap, e: &Entity, cx: i32, cz: i32) -> bool {
+    if is_naval(e) {
+        t.navigable_cell(cx, cz)
+    } else {
+        t.walkable_cell(cx, cz, e.spec.class == UnitClass::Infantry)
+    }
+}
+
+/// Boarding thresholds for a skiff's owner: (seconds, light hull, heavy hull).
+fn board_rule(game: &Game, owner: usize, b: &Value) -> (u64, f64, f64) {
+    let ladders = game.players[owner]
+        .upgrades
+        .iter()
+        .any(|u| catalog_upgrade(u).is_some_and(|d| tactics::has(&d["board"])));
+    let t = b["t"].as_f64().unwrap_or(4.0);
+    let (l, h) = (
+        b["light"].as_f64().unwrap_or(0.75),
+        b["heavy"].as_f64().unwrap_or(0.5),
+    );
+    if ladders {
+        (
+            ((t - 1.5).max(1.0) * f64::from(TICKS_PER_SECOND)) as u64,
+            (l + 0.15).min(1.0),
+            (h + 0.15).min(1.0),
+        )
+    } else {
+        ((t * f64::from(TICKS_PER_SECOND)) as u64, l, h)
+    }
+}
+
+fn catalog_upgrade(id: &str) -> Option<&'static Value> {
+    crate::data::GameCatalog::embedded().upgrade(id)
+}
+
+/// Can a skiff of `team` board `t` right now?
+fn boardable(game: &Game, team: u8, t: &Entity, light: f64, heavy: f64) -> bool {
+    if !is_naval(t) || t.hp <= 0 || game.players[t.owner].team == team {
+        return false;
+    }
+    let Some(d) = abilities::unit_def(t) else {
+        return false;
+    };
+    if tactics::has(&d["sub"]) {
+        return false;
+    }
+    let k = if t.spec.class == UnitClass::HeavyVehicle {
+        heavy
+    } else {
+        light
+    };
+    f64::from(t.hp) <= f64::from(t.spec.hp) * k
+}
+
+impl Game {
+    /// Ship launch point for a unit finished at `building`, if it is a ship.
+    pub(super) fn naval_spawn(&self, building: EntityId, unit_id: &str) -> Option<(i32, i32)> {
+        let def = crate::data::GameCatalog::embedded().unit(unit_id)?;
+        if !def_is_naval(def) {
+            return None;
+        }
+        self.dock_of(building)
+    }
+
+    /// The dock (open water) of a naval yard, milli-units.
+    pub fn dock_of(&self, building: EntityId) -> Option<(i32, i32)> {
+        let b = self.entities.get(&building)?;
+        let def = abilities::unit_def(b)?;
+        let t = self.terrain.as_ref()?;
+        let (cx, cz) = dock_cell(t, def, b.x, b.z)?;
+        Some(t.cell_center(cx, cz))
+    }
+
+    /// Per-tick naval rules: deck guns, boarding, trawler swarms and dock
+    /// repairs.
+    pub(super) fn update_naval(&mut self) {
+        if self.terrain.is_none() {
+            return;
+        }
+        self.fire_deck_guns();
+        if self.tick % 3 == 0 {
+            self.update_boarding();
+        }
+        if self.tick % 15 == 0 {
+            self.update_swarm();
+        }
+        // Swarming trawlers reload faster: one extra tick off in ten per neighbour.
+        let k = self.tick % 10;
+        for e in self.entities.values_mut() {
+            if e.sea.swarm > 0 && e.cooldown > 1 && k < u64::from(e.sea.swarm) {
+                e.cooldown -= 1;
+            }
+        }
+        if self.tick % 30 == 0 {
+            self.dock_repairs();
+        }
+    }
+
+    fn update_swarm(&mut self) {
+        let trawlers: Vec<(EntityId, usize, i32, i32)> = self
+            .entities
+            .values()
+            .filter(|e| {
+                e.hp > 0 && abilities::unit_def(e).is_some_and(|d| tactics::has(&d["swarm"]))
+            })
+            .map(|e| (e.id, e.owner, e.x, e.z))
+            .collect();
+        for &(id, owner, x, z) in &trawlers {
+            let n = trawlers
+                .iter()
+                .filter(|o| {
+                    o.0 != id && o.1 == owner && distance_sq(x, z, o.2, o.3) < 12_000i64.pow(2)
+                })
+                .count()
+                .min(3) as u8;
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.sea.swarm = n;
+            }
+        }
+    }
+
+    fn dock_repairs(&mut self) {
+        let yards: Vec<(usize, i32, i32, i64, f64)> = self
+            .entities
+            .values()
+            .filter(|b| {
+                b.kind == EntityKind::Building && b.construction.is_none() && b.emp_ticks == 0
+            })
+            .filter_map(|b| {
+                let d = abilities::unit_def(b)?;
+                let dock = d["dock"].as_object()?;
+                // Around the dock water off the pier head.
+                let t = self.terrain.as_ref()?;
+                let (cx, cz) = dock_cell(t, d, b.x, b.z)?;
+                let (x, z) = t.cell_center(cx, cz);
+                let r = (dock.get("r")?.as_f64()? * 1000.0) as i64;
+                Some((b.owner, x, z, r, dock.get("rate")?.as_f64()?))
+            })
+            .collect();
+        if yards.is_empty() {
+            return;
+        }
+        let tick = self.tick;
+        let mut healed = Vec::new();
+        for e in self.entities.values_mut() {
+            if e.hp <= 0
+                || e.hp >= e.spec.hp
+                || tick.saturating_sub(e.hit_at) < 5 * u64::from(TICKS_PER_SECOND)
+                || !is_naval(e)
+            {
+                continue;
+            }
+            if let Some(y) = yards
+                .iter()
+                .find(|y| y.0 == e.owner && distance_sq(y.1, y.2, e.x, e.z) < y.3 * y.3)
+            {
+                e.hp = (e.hp + (f64::from(e.spec.hp) * y.4).ceil() as i32).min(e.spec.hp);
+                healed.push(e.id);
+            }
+        }
+        for id in healed {
+            if (u64::from(id) + tick / 30) % 4 == 0 {
+                self.events.push(GameEvent::Healed { id });
+            }
+        }
+    }
+
+    /// Secondary mounts (`w2`) on ships: fire at the nearest thing in reach.
+    fn fire_deck_guns(&mut self) {
+        let tick = self.tick;
+        let tps = u64::from(TICKS_PER_SECOND);
+        let mut shots: Vec<(EntityId, EntityId, i32, DamageKind, u64)> = Vec::new();
+        for e in self.entities.values() {
+            if e.kind != EntityKind::Unit || e.hp <= 0 || e.emp_ticks > 0 || e.tac.tow_ready > tick
+            {
+                continue;
+            }
+            let Some(d) = abilities::unit_def(e).filter(|d| def_is_naval(d)) else {
+                continue;
+            };
+            let w = &d["w2"];
+            let Some(kind) = w["type"].as_str().and_then(DamageKind::from_catalog) else {
+                continue;
+            };
+            let range =
+                (w["range"].as_f64().unwrap_or(0.0) * 1000.0 * f64::from(e.spec.range_milli)
+                    / (d["w"]["range"].as_f64().unwrap_or(1.0) * 1000.0).max(1.0))
+                    as i64;
+            let aa = tactics::has(&w["aa"]);
+            let ag = w["ag"].as_bool().unwrap_or(true);
+            let team = self.players[e.owner].team;
+            let mut best: Option<(i64, EntityId)> = None;
+            for t in self.entities.values() {
+                if t.hp <= 0
+                    || t.inside.is_some()
+                    || self.players[t.owner].team == team
+                    || !self.sees(team, t)
+                    || (t.kind == EntityKind::Building
+                        && abilities::unit_def(t)
+                            .is_some_and(|d| json_truthy(&d["obst"]) || json_truthy(&d["civ"])))
+                    || damage_multiplier_milli(kind, t.spec.class) == 0
+                    || !may_hit(e, t)
+                {
+                    continue;
+                }
+                if if airborne(t) { !aa } else { !ag } {
+                    continue;
+                }
+                let dd =
+                    hypot(i64::from(t.x - e.x), i64::from(t.z - e.z)) - i64::from(radius_of(t)) / 2;
+                if dd > range {
+                    continue;
+                }
+                // Ships first, then whatever is closest.
+                let score = dd + if is_naval(t) { 0 } else { 15_000 };
+                if best.is_none_or(|b| score < b.0) {
+                    best = Some((score, t.id));
+                }
+            }
+            let Some((_, target)) = best else { continue };
+            let base = d["w"]["dmg"].as_f64().unwrap_or(0.0);
+            let mods = if base > 0.0 {
+                f64::from(e.spec.damage) / base
+            } else {
+                1.0
+            };
+            let dmg =
+                w["dmg"].as_f64().unwrap_or(0.0) * mods * field::rank_damage(e) as f64 / 1000.0;
+            let cd = (w["reload"].as_f64().unwrap_or(2.0) * tps as f64) as u64;
+            shots.push((e.id, target, dmg.round() as i32, kind, cd));
+        }
+        for (by, target, dmg, kind, cd) in shots {
+            let (Some(e), Some(t)) = (self.entities.get(&by), self.entities.get(&target)) else {
+                continue;
+            };
+            let ship = abilities::unit_def(e)
+                .and_then(|d| d["w2"]["ship"].as_f64())
+                .filter(|_| is_naval(t))
+                .unwrap_or(1.0);
+            let (owner, from, to) = (e.owner, (e.x, e.z), (t.x, t.z));
+            let team = self.players[owner].team;
+            let amount = (f64::from(dmg) * f64::from(damage_multiplier_milli(kind, t.spec.class))
+                / 1000.0
+                * ship) as i32;
+            let l = hypot(i64::from(to.0 - from.0), i64::from(to.1 - from.1));
+            let flight = (l * tps as i64 / 60_000).max(1) as u64;
+            self.round_seq = self.round_seq.wrapping_add(1);
+            let id = self.round_seq;
+            self.rounds.push(Round {
+                id,
+                owner,
+                team,
+                by,
+                target,
+                home: true,
+                from,
+                to,
+                launched: tick,
+                lands: tick + flight,
+                damage: amount,
+                base: dmg,
+                kind,
+                splash: 0,
+                nopd: true,
+                scud: false,
+                hits: 0,
+                emp: 0,
+                stun: 0,
+                burn: (0, 0),
+            });
+            if let Some(e) = self.entities.get_mut(&by) {
+                e.tac.tow_ready = tick + cd;
+                e.fired_at = Some(tick);
+            }
+            self.events.push(GameEvent::Fired {
+                by,
+                target,
+                kind,
+                splash_milli: 0,
+                from,
+                to,
+                flight: flight as u32,
+                round: id,
+            });
+        }
+    }
+
+    /// Pirate skiffs close on a damaged enemy vessel and take it.
+    fn update_boarding(&mut self) {
+        let tps = u64::from(TICKS_PER_SECOND);
+        let skiffs: Vec<(EntityId, usize, Value)> = self
+            .entities
+            .values()
+            .filter(|e| e.hp > 0 && e.inside.is_none() && e.emp_ticks == 0)
+            .filter_map(|e| {
+                let b = abilities::unit_def(e)?.get("board")?.clone();
+                b.is_object().then_some((e.id, e.owner, b))
+            })
+            .collect();
+        let mut taken: Vec<EntityId> = Vec::new();
+        let mut captures: Vec<(EntityId, EntityId, usize)> = Vec::new();
+        for (id, owner, b) in skiffs {
+            let team = self.players[owner].team;
+            let (ticks, light, heavy) = board_rule(self, owner, &b);
+            let reach = (b["r"].as_f64().unwrap_or(3.5) * 1000.0) as i64;
+            let Some(s) = self.entities.get(&id) else {
+                continue;
+            };
+            // The vessel it is ordered onto, else the nearest one in sight.
+            let ordered = match s.order {
+                Order::Attack { target } => Some(target),
+                _ => None,
+            };
+            let free = matches!(
+                s.order,
+                Order::Idle | Order::AttackMove { .. } | Order::Guard { .. } | Order::Attack { .. }
+            );
+            let pick = ordered
+                .filter(|t| !taken.contains(t))
+                .and_then(|t| self.entities.get(&t))
+                .filter(|t| boardable(self, team, t, light, heavy))
+                .map(|t| t.id)
+                .or_else(|| {
+                    free.then(|| {
+                        self.entities
+                            .values()
+                            .filter(|t| {
+                                !taken.contains(&t.id)
+                                    && boardable(self, team, t, light, heavy)
+                                    && self.sees(team, t)
+                            })
+                            .map(|t| (distance_sq(s.x, s.z, t.x, t.z), t.id))
+                            .filter(|(d, _)| *d < 22_000i64.pow(2))
+                            .min()
+                            .map(|(_, t)| t)
+                    })
+                    .flatten()
+                });
+            let Some(target) = pick else {
+                if let Some(s) = self.entities.get_mut(&id) {
+                    s.sea.board = 0;
+                    s.sea.board_ticks = 0;
+                }
+                continue;
+            };
+            let (tx, tz, tr) = {
+                let t = &self.entities[&target];
+                (t.x, t.z, i64::from(radius_of(t)))
+            };
+            let terrain = self.terrain.clone();
+            let s = self.entities.get_mut(&id).expect("skiff listed above");
+            if s.sea.board != target {
+                s.sea.board = target;
+                s.sea.board_ticks = 0;
+            }
+            if !matches!(s.order, Order::Attack { target: t } if t == target) {
+                s.resume = Some(s.order.clone()).filter(|o| !matches!(o, Order::Attack { .. }));
+                s.order = Order::Attack { target };
+            }
+            let d = hypot(i64::from(tx - s.x), i64::from(tz - s.z));
+            if d > reach + tr {
+                s.sea.board_ticks = 0;
+                // Close in past gun range: the main attack loop stops at 15.
+                if let Some(t) = terrain.as_ref() {
+                    for _ in 0..3 {
+                        move_ship(s, tx, tz, t);
+                    }
+                }
+                continue;
+            }
+            s.sea.board_ticks = s.sea.board_ticks.saturating_add(3);
+            if u64::from(s.sea.board_ticks) >= ticks {
+                taken.push(target);
+                captures.push((id, target, owner));
+            }
+        }
+        let _ = tps;
+        for (skiff, target, owner) in captures {
+            let at = self.entities.get(&target).map_or((0, 0), |t| (t.x, t.z));
+            let from = self.entities.get(&target).map_or(owner, |t| t.owner);
+            self.entities.remove(&skiff);
+            self.defect(target, owner);
+            if let Some(t) = self.entities.get_mut(&target) {
+                // The prize crew sails home with what is left.
+                t.cooldown = t.cooldown.max(2 * TICKS_PER_SECOND);
+            }
+            self.events.push(GameEvent::Boarded {
+                by: skiff,
+                id: target,
+                from,
+                to: owner,
+                at,
+            });
+        }
+    }
+
+    /// The bot's sea lane: open water off its own coast (its yard's dock once
+    /// built) and the water of the same sea closest to the enemy base.
+    /// `None` when no sea connects the two.
+    pub(super) fn navy_lane(
+        &self,
+        owner: usize,
+        base: (f64, f64),
+        foe_home: (f64, f64),
+    ) -> Option<((i32, i32), (i32, i32))> {
+        let terrain = self.terrain.as_ref()?;
+        let ms = |v: f64| (v * 1000.0).round() as i32;
+        let home_sea = self
+            .entities
+            .values()
+            .filter(|e| {
+                e.owner == owner
+                    && e.kind == EntityKind::Building
+                    && abilities::unit_def(e).is_some_and(is_yard)
+            })
+            .find_map(|y| self.dock_of(y.id))
+            .or_else(|| {
+                let (cx, cz) = terrain.world_cell(ms(base.0), ms(base.1));
+                (1..terrain.water().size.len() as u16)
+                    .filter(|&b| terrain.water_body_size(b) >= MIN_SEA)
+                    .filter_map(|b| terrain.nearest_water(cx, cz, b, 45, 2))
+                    .min_by_key(|&(x, z)| (x - cx).pow(2) + (z - cz).pow(2))
+                    .map(|(x, z)| terrain.cell_center(x, z))
+            })?;
+        let body = {
+            let (cx, cz) = terrain.world_cell(home_sea.0, home_sea.1);
+            terrain.water_body(cx, cz)
+        };
+        let (cx, cz) = terrain.world_cell(ms(foe_home.0), ms(foe_home.1));
+        let target = terrain.nearest_water(cx, cz, body, 40, 3)?;
+        Some((home_sea, terrain.cell_center(target.0, target.1)))
+    }
+
+    /// Should the bot put up a naval yard now?
+    pub(super) fn bot_wants_yard(
+        &self,
+        owner: usize,
+        level: u8,
+        t: f64,
+        base: (f64, f64),
+        foe_home: (f64, f64),
+    ) -> bool {
+        let start_at = [420.0, 330.0, 260.0, 220.0][usize::from(level.min(3))];
+        t > start_at
+            && self.has_completed_role(owner, "factory")
+            && !self.entities.values().any(|e| {
+                e.owner == owner
+                    && e.kind == EntityKind::Building
+                    && abilities::unit_def(e).is_some_and(is_yard)
+            })
+            && self.navy_lane(owner, base, foe_home).is_some()
+    }
+
+    /// Bot fleet: keep a fleet at the yard and send it at the enemy shore.
+    /// Called from `bot_think` (the yard itself goes up through the normal
+    /// build logic, see `bot_wants_yard`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn bot_navy(
+        &mut self,
+        owner: usize,
+        level: u8,
+        a: &mut BotMemory,
+        base: (f64, f64),
+        foe_home: (f64, f64),
+        t: f64,
+    ) {
+        let catalog = crate::data::GameCatalog::embedded();
+        let faction = self.players[owner].faction.key();
+        let Some(f) = catalog.faction(faction) else {
+            return;
+        };
+        let Some((home_sea, target_sea)) = self.navy_lane(owner, base, foe_home) else {
+            return;
+        };
+        let mine: Vec<Entity> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner)
+            .cloned()
+            .collect();
+        let yards: Vec<&Entity> = mine
+            .iter()
+            .filter(|e| {
+                e.kind == EntityKind::Building && abilities::unit_def(e).is_some_and(is_yard)
+            })
+            .collect();
+        let ships: Vec<&Entity> = mine.iter().filter(|e| is_naval(e)).collect();
+        let fleet_value: f64 = ships
+            .iter()
+            .map(|e| f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1)))
+            .sum();
+        let credits = self.players[owner].credits;
+        // Fleet production.
+        let cap = [3usize, 5, 7, 9][usize::from(level.min(3))] + (t / 240.0) as usize;
+        if ships.len() < cap {
+            for y in yards
+                .iter()
+                .filter(|y| y.construction.is_none() && y.production.is_empty())
+            {
+                let list = f["trains"]["navalyard"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                let mut best: Option<(f64, String, i32)> = None;
+                for id in list.iter().filter_map(Value::as_str) {
+                    let Some(def) = catalog.unit(id) else {
+                        continue;
+                    };
+                    let Some(w) = f["navyW"][id].as_f64() else {
+                        continue;
+                    };
+                    if !self.requirements_met(owner, def.get("req")) {
+                        continue;
+                    }
+                    let n = ships
+                        .iter()
+                        .filter(|s| s.catalog_id.as_deref() == Some(id))
+                        .count();
+                    let cost = self.cost_for(owner, def);
+                    let mut score = w / (n as f64 + 1.0) * (0.7 + self.bot_random() * 0.6);
+                    // Hunters and boarders only pay off once the enemy is afloat.
+                    let foe_ships = self
+                        .entities
+                        .values()
+                        .filter(|e| e.owner != owner && is_naval(e))
+                        .count();
+                    if (tactics::has(&def["w"]["sea"]) || def["board"].is_object())
+                        && foe_ships == 0
+                    {
+                        score *= 0.3;
+                    }
+                    if credits < cost + 300 {
+                        score *= 0.01;
+                    }
+                    if best.as_ref().is_none_or(|b| score > b.0) {
+                        best = Some((score, id.to_owned(), cost));
+                    }
+                }
+                if let Some((_, id, cost)) = best {
+                    if credits >= cost + 300 {
+                        let _ = self.command(
+                            owner,
+                            Command::Train {
+                                building: y.id,
+                                unit_id: id,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        if self.tick % 60 >= 15 {
+            return;
+        }
+        // Fleet orders.
+        let attackers: Vec<&Entity> = ships
+            .iter()
+            .copied()
+            .filter(|e| a.stance.get(&e.id) == Some(&Stance::Attack))
+            .collect();
+        let idle: Vec<&Entity> = ships
+            .iter()
+            .copied()
+            .filter(|e| !a.stance.contains_key(&e.id))
+            .collect();
+        let launch = idle.len() >= [3, 3, 4, 4][usize::from(level.min(3))] && attackers.is_empty();
+        if launch {
+            let ids: Vec<EntityId> = idle
+                .iter()
+                .filter(|e| e.hp * 10 > e.spec.hp * 7)
+                .map(|e| e.id)
+                .collect();
+            for id in &ids {
+                a.stance.insert(*id, Stance::Attack);
+            }
+            a.navy_launch = fleet_value;
+            if !ids.is_empty() {
+                let _ = self.command(
+                    owner,
+                    Command::AttackMove {
+                        ids,
+                        x: target_sea.0,
+                        z: target_sea.1,
+                    },
+                );
+            }
+            return;
+        }
+        if !attackers.is_empty() {
+            let value: f64 = attackers
+                .iter()
+                .map(|e| f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1)))
+                .sum();
+            let beaten = value < a.navy_launch * 0.35;
+            let back: Vec<EntityId> = attackers
+                .iter()
+                .filter(|e| beaten || e.hp * 10 < e.spec.hp * 3)
+                .map(|e| e.id)
+                .collect();
+            if !back.is_empty() {
+                for id in &back {
+                    a.stance.insert(*id, Stance::Fall);
+                }
+                let _ = self.command(
+                    owner,
+                    Command::Move {
+                        ids: back,
+                        x: home_sea.0,
+                        z: home_sea.1,
+                    },
+                );
+            }
+            let lagging: Vec<EntityId> = attackers
+                .iter()
+                .filter(|e| {
+                    matches!(e.order, Order::Idle) && !(beaten || e.hp * 10 < e.spec.hp * 3)
+                })
+                .map(|e| e.id)
+                .collect();
+            if !lagging.is_empty() {
+                // At the enemy shore: go for the nearest building in reach of the guns.
+                let (cx, cz) = (target_sea.0, target_sea.1);
+                let goal = self
+                    .entities
+                    .values()
+                    .filter(|b| {
+                        b.kind == EntityKind::Building
+                            && self.players[b.owner].team != self.players[owner].team
+                            && b.owner < self.players.len()
+                    })
+                    .filter(|b| !abilities::unit_def(b).is_some_and(|d| json_truthy(&d["civ"])))
+                    .map(|b| (distance_sq(b.x, b.z, cx, cz), (b.x, b.z)))
+                    .min()
+                    .map_or(target_sea, |b| b.1);
+                let _ = self.command(
+                    owner,
+                    Command::AttackMove {
+                        ids: lagging,
+                        x: goal.0,
+                        z: goal.1,
+                    },
+                );
+            }
+        }
+        // Repaired ships rejoin the reserve; the reserve waits at the dock.
+        for e in &ships {
+            if a.stance.get(&e.id) == Some(&Stance::Fall) && e.hp * 100 > e.spec.hp * 85 {
+                a.stance.remove(&e.id);
+            }
+        }
+        let far: Vec<EntityId> = idle
+            .iter()
+            .filter(|e| {
+                matches!(e.order, Order::Idle)
+                    && distance_sq(e.x, e.z, home_sea.0, home_sea.1) > 22_000i64.pow(2)
+            })
+            .map(|e| e.id)
+            .collect();
+        if !far.is_empty() {
+            let _ = self.command(
+                owner,
+                Command::AttackMove {
+                    ids: far,
+                    x: home_sea.0,
+                    z: home_sea.1,
+                },
+            );
+        }
+        // Skiffs go for whatever enemy vessel is limping nearby (update_boarding
+        // does the rest); drone boats ride with the fleet.
+    }
+}

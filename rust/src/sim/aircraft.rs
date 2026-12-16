@@ -159,12 +159,7 @@ impl Game {
         }
         for id in &p.upgrades {
             let u = &catalog.raw()["upgradesById"][id];
-            let tagged = u["tags"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|t| d["tags"].as_array().is_some_and(|a| a.contains(t)));
-            if tagged {
+            if u.is_object() && super::upgrades::applies(u, d) {
                 n += u["ammo"].as_f64().unwrap_or(0.0);
             }
         }

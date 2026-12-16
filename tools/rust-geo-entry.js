@@ -9,6 +9,8 @@ import { U, B } from '../src/data.js';
 import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
 import MEANS from '../tex/manifest.json';
+import NAVAL from '../rust/data/naval.json';
+import { shipModel, navalYardModel } from '../src/units/naval.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -92,6 +94,9 @@ export function exportModels() {
   const geo = (id, g, kind) => list.push([id, {}, [['body', [0, 0, 0], null, g]], kind]);
   for (const [id, d] of Object.entries(U)) model('u:' + id, unitModel(d));
   for (const [id, d] of Object.entries(B)) model('b:' + id, bldModel(d));
+  /* the Rust game's navy (rust/data/naval.json): ships and a naval yard per faction */
+  for (const [id, d] of Object.entries(NAVAL.units)) model('u:' + id, shipModel({ ...d, id }));
+  for (const f of Object.keys(NAVAL.names)) model(`b:${f}_navalyard`, navalYardModel({ id: `${f}_navalyard`, f, size: NAVAL.building.size }));
   const trees = new Set(); for (const b of Object.values(BIOMES)) for (const [t] of b.trees) trees.add(t);
   for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);

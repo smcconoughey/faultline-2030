@@ -10,6 +10,13 @@ use serde_json::Value;
 use std::sync::OnceLock;
 
 const EMBEDDED_CATALOG: &str = include_str!("../data/catalog.json");
+/// Rust-only naval warfare: yards, ships and naval upgrades (see [`merge_naval`]).
+const EMBEDDED_NAVAL: &str = include_str!("../data/naval.json");
+/// Rust-only logistics additions (see [`merge_logistics`]).
+const EMBEDDED_LOGISTICS: &str = include_str!("../data/logistics.json");
+/// Per-unit upgrades, extra faction upgrades and tech-tree patches that the
+/// Rust game adds on top of the generated catalog (see [`merge_tech`]).
+const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
@@ -127,7 +134,105 @@ fn expand_points(
     points
 }
 
+/// Round to the nearest 50.
+fn round50(v: f64) -> f64 {
+    (v / 50.0).round() * 50.0
+}
+
+/// Merge the Rust-side tech file into a parsed catalog:
+///
+/// - `units`: two upgrades per unit, `uu_<unit>_1` and `uu_<unit>_2`, listed
+///   under `unitUpgrades[faction]` and in `upgradesById`. Each applies only
+///   to that unit (`unit` field). Tier I is bought where the unit is built;
+///   tier II also needs tier I (`needs`) and the faction's advanced building
+///   (`req`: `advanced[faction]`). Cost and time scale with the unit's cost
+///   unless the entry gives them.
+/// - `faction`: extra faction-wide upgrades, appended to `upgrades[faction]`.
+/// - `patch`: fields merged into existing upgrades (prerequisite chains).
+pub fn merge_tech(raw: &mut Value, tech: &Value) {
+    let mut by_id = raw["upgradesById"].as_object().cloned().unwrap_or_default();
+    let mut unit_ups = serde_json::Map::new();
+    if let Some(units) = tech["units"].as_object() {
+        for (unit, tiers) in units {
+            let Some(def) = raw["units"].get(unit) else { continue };
+            let f = def["f"].as_str().unwrap_or("").to_owned();
+            let bld = tech["bld"][unit].as_str().map(str::to_owned).or_else(|| {
+                raw["factions"][&f]["trains"].as_object().and_then(|t| {
+                    t.iter()
+                        .find(|(_, ids)| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
+                        .map(|(role, _)| role.clone())
+                })
+            });
+            let Some(bld) = bld else { continue };
+            let unit_cost = def["cost"].as_f64().unwrap_or(500.0);
+            for (i, t) in tiers.as_array().into_iter().flatten().enumerate() {
+                let Some(mut u) = t.as_object().cloned() else { continue };
+                let tier = i as u64 + 1;
+                let id = format!("uu_{unit}_{tier}");
+                let (k, lo, hi, t0) = if tier == 1 { (0.8, 300.0, 1400.0, 20.0) } else { (1.25, 500.0, 2200.0, 30.0) };
+                let cost = u.get("cost").and_then(Value::as_f64).unwrap_or_else(|| round50((unit_cost * k).clamp(lo, hi)));
+                let time = u.get("time").and_then(Value::as_f64).unwrap_or_else(|| (t0 + cost / 100.0).round().min(60.0));
+                u.insert("id".into(), id.clone().into());
+                u.insert("f".into(), f.clone().into());
+                u.insert("unit".into(), unit.clone().into());
+                u.insert("tier".into(), tier.into());
+                u.insert("bld".into(), bld.clone().into());
+                u.insert("cost".into(), cost.into());
+                u.insert("time".into(), time.into());
+                u.entry("tags").or_insert_with(|| Value::Array(Vec::new()));
+                if tier > 1 {
+                    u.insert("needs".into(), format!("uu_{unit}_{}", tier - 1).into());
+                    if let Some(adv) = tech["advanced"][&f].as_str() {
+                        u.insert("req".into(), adv.into());
+                    }
+                }
+                let u = Value::Object(u);
+                by_id.insert(id, u.clone());
+                if let Value::Array(list) = unit_ups.entry(f.clone()).or_insert_with(|| Value::Array(Vec::new())) {
+                    list.push(u);
+                }
+            }
+        }
+    }
+    for u in tech["faction"].as_array().into_iter().flatten() {
+        let (Some(id), Some(f)) = (u["id"].as_str(), u["f"].as_str()) else { continue };
+        by_id.insert(id.to_owned(), u.clone());
+        if let Some(list) = raw["upgrades"][f].as_array_mut() {
+            list.push(u.clone());
+        }
+    }
+    if let Some(patch) = tech["patch"].as_object() {
+        for (id, fields) in patch {
+            let Some(fields) = fields.as_object() else { continue };
+            if let Some(Value::Object(u)) = by_id.get_mut(id) {
+                for (k, v) in fields {
+                    u.insert(k.clone(), v.clone());
+                }
+            }
+            if let Some(f) = by_id.get(id).and_then(|u| u["f"].as_str()).map(str::to_owned) {
+                for u in raw["upgrades"][&f].as_array_mut().into_iter().flatten() {
+                    if u["id"] == id.as_str() {
+                        if let Some(u) = u.as_object_mut() {
+                            for (k, v) in fields {
+                                u.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    raw["upgradesById"] = Value::Object(by_id);
+    raw["unitUpgrades"] = Value::Object(unit_ups);
+}
+
 impl GameCatalog {
+    /// Upgrades a faction can buy for single unit types, tier I then II per
+    /// unit, in roster order of the merged tech file.
+    pub fn unit_upgrades(&self, faction: &str) -> &[Value] {
+        self.raw["unitUpgrades"][faction].as_array().map_or(&[], Vec::as_slice)
+    }
+
     /// Parse a catalog JSON document and reject unknown or incomplete schemas.
     pub fn from_json(source: &str) -> Result<Self, String> {
         let raw: Value = serde_json::from_str(source).map_err(|e| e.to_string())?;
@@ -156,8 +261,18 @@ impl GameCatalog {
     pub fn embedded() -> &'static Self {
         static CATALOG: OnceLock<GameCatalog> = OnceLock::new();
         CATALOG.get_or_init(|| {
-            Self::from_json(EMBEDDED_CATALOG)
-                .expect("generated game catalog must be valid JSON with a supported schema")
+            let mut c = Self::from_json(EMBEDDED_CATALOG)
+                .expect("generated game catalog must be valid JSON with a supported schema");
+            let naval: Value =
+                serde_json::from_str(EMBEDDED_NAVAL).expect("naval.json must be valid JSON");
+            merge_naval(&mut c.raw, &naval);
+            let extra: Value =
+                serde_json::from_str(EMBEDDED_LOGISTICS).expect("logistics.json is valid JSON");
+            merge_logistics(&mut c.raw, &extra);
+            let tech: Value =
+                serde_json::from_str(EMBEDDED_TECH).expect("unit_upgrades.json must be valid JSON");
+            merge_tech(&mut c.raw, &tech);
+            c
         })
     }
 
@@ -218,6 +333,133 @@ impl GameCatalog {
         match self.raw[key].as_object() {
             Some(value) => Box::new(value.iter().map(|(k, v)| (k.as_str(), v))),
             None => Box::new(std::iter::empty()),
+        }
+    }
+}
+
+/// Merge the Rust-side naval file into a parsed catalog: each faction gets a
+/// naval yard (role `navalyard`) on its build list that trains the
+/// faction's ships, the ships themselves, the naval upgrades researched at
+/// the yard, and the `navyW` weights its bot uses.
+pub fn merge_naval(raw: &mut Value, naval: &Value) {
+    let factions: Vec<String> = raw["factions"]
+        .as_object()
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default();
+    for f in &factions {
+        let ashfall = f == "ashfall";
+        let mut b = naval["building"].as_object().cloned().unwrap_or_default();
+        let id = format!("{f}_navalyard");
+        let size = b.get("size").and_then(Value::as_f64).unwrap_or(5.0);
+        let scale = |b: &mut serde_json::Map<String, Value>, k: &str| {
+            if let Some(v) = b.get(k).and_then(Value::as_f64) {
+                // Ashfall builds are a fifth cheaper and weaker, and need no power.
+                let v = if k == "cost" { (v * 0.8 / 50.0).round() * 50.0 } else { (v * 0.8).round() };
+                b.insert(k.into(), v.into());
+            }
+        };
+        if ashfall {
+            scale(&mut b, "cost");
+            scale(&mut b, "hp");
+            b.insert("power".into(), 0.into());
+        }
+        b.insert("id".into(), id.clone().into());
+        b.insert("role".into(), "navalyard".into());
+        b.insert("f".into(), f.clone().into());
+        b.insert("name".into(), naval["names"][f].clone());
+        b.insert("kind".into(), "bld".into());
+        b.insert("armor".into(), "bld".into());
+        b.insert("tags".into(), serde_json::json!(["bld"]));
+        // r = size * CS / 2 with CS = 2, as data.js lays out buildings.
+        b.insert("r".into(), size.into());
+        if let Some(o) = raw["buildings"].as_object_mut() {
+            o.insert(id, Value::Object(b));
+        }
+        let fd = &mut raw["factions"][f.as_str()];
+        if let Some(names) = fd["names"].as_object_mut() {
+            names.insert("navalyard".into(), naval["names"][f].clone());
+        }
+        if let Some(builds) = fd["builds"].as_array_mut() {
+            if !builds.iter().any(|v| v == "navalyard") {
+                builds.push("navalyard".into());
+            }
+        }
+        if let Some(trains) = fd["trains"].as_object_mut() {
+            trains.insert("navalyard".into(), naval["trains"][f].clone());
+        }
+        fd["navyW"] = naval["navyW"][f].clone();
+    }
+    if let Some(units) = naval["units"].as_object() {
+        for (id, u) in units {
+            let mut u = u.as_object().cloned().unwrap_or_default();
+            u.insert("id".into(), id.clone().into());
+            u.insert("kind".into(), "unit".into());
+            u.insert("naval".into(), true.into());
+            u.insert("mk".into(), "ship".into());
+            u.entry("turn").or_insert(2.into());
+            if let Some(o) = raw["units"].as_object_mut() {
+                o.insert(id.clone(), Value::Object(u));
+            }
+        }
+    }
+    for u in naval["upgrades"].as_array().into_iter().flatten() {
+        let (Some(id), Some(f)) = (u["id"].as_str(), u["f"].as_str()) else {
+            continue;
+        };
+        if raw["upgradesById"].get(id).is_some() {
+            continue;
+        }
+        if let Some(by_id) = raw["upgradesById"].as_object_mut() {
+            by_id.insert(id.to_owned(), u.clone());
+        }
+        if let Some(list) = raw["upgrades"][f].as_array_mut() {
+            list.push(u.clone());
+        }
+    }
+}
+
+/// Merge the Rust-side logistics file into a parsed catalog: every
+/// faction's hauler gets the `hauler` tag and is also trained at the depot
+/// (Logistics Hub), and the file's hauler upgrades are added to the
+/// faction's upgrade list, researched at the depot.
+pub fn merge_logistics(raw: &mut Value, extra: &Value) {
+    let factions: Vec<(String, String)> = raw["factions"]
+        .as_object()
+        .map(|o| {
+            o.iter()
+                .filter_map(|(f, d)| Some((f.clone(), d["hauler"].as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (f, hauler) in &factions {
+        if let Some(tags) = raw["units"][hauler.as_str()]["tags"].as_array_mut() {
+            if !tags.iter().any(|t| t == "hauler") {
+                tags.push("hauler".into());
+            }
+        }
+        if let Some(trains) = raw["factions"][f.as_str()]["trains"].as_object_mut() {
+            let depot = trains
+                .entry("depot")
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Some(list) = depot.as_array_mut() {
+                if !list.iter().any(|v| v == hauler.as_str()) {
+                    list.push(hauler.as_str().into());
+                }
+            }
+        }
+    }
+    for u in extra["upgrades"].as_array().into_iter().flatten() {
+        let (Some(id), Some(f)) = (u["id"].as_str(), u["f"].as_str()) else {
+            continue;
+        };
+        if raw["upgradesById"].get(id).is_some() {
+            continue;
+        }
+        if let Some(by_id) = raw["upgradesById"].as_object_mut() {
+            by_id.insert(id.to_owned(), u.clone());
+        }
+        if let Some(list) = raw["upgrades"][f].as_array_mut() {
+            list.push(u.clone());
         }
     }
 }

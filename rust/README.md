@@ -22,6 +22,19 @@ root:
 npm run catalog:rust
 ```
 
+## Unit upgrades and tech additions (Rust only)
+
+`data/unit_upgrades.json` is merged into the catalog when it loads
+(`data::merge_tech`). It holds two upgrades for every unit (`uu_<unit>_1`,
+`uu_<unit>_2`), a few extra faction-wide upgrades, and `needs` chains for
+existing ones. Tier I is bought at the building that makes the unit; tier II
+also needs tier I and the faction's advanced building (Joint Ops Center,
+Design Bureau, Black Market). Costs scale with the unit's cost unless given.
+Besides stat multipliers (`hp`, `dmg`, `range`, `sight`, `speed`, `rof`,
+`splash`, `vsInf`, `vsHeavy`, `vsBld`, `ammo`), upgrades can grant perks:
+`armor`, `bullet`, `blast` (damage taken), `heal`, `det`, `cap`, `era`, `aps`
+and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
+
 ## Simulation implemented so far
 
 - Fixed 30 Hz simulation and seeded Mulberry32 random-number generator
@@ -64,6 +77,22 @@ npm run catalog:rust
 - Versioned LAN backend with UDP session discovery and TCP command
   relay, deterministic replay, ready/start barrier, heartbeat timeout, reserved
   seats, replay-based reconnects and bounded checksum recovery
+- Naval warfare (Rust only, `data/naval.json` merged at load by
+  `data::merge_naval`, rules in `src/sim/naval.rs`): every faction builds a
+  naval yard on the coast (its pier must reach the sea) and trains four
+  ships of its own: Coalition Mark VI, Arleigh Burke, Virginia and Zumwalt;
+  Meridian maritime militia trawler, Type 022, Type 055 and Buyan-M;
+  Ashfall Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow. Ships path
+  over connected water (A* with a shore penalty), ground units never enter
+  it. Torpedoes and drone boats (`w.sea`) only hit ships, `w.ship` is an
+  anti-ship damage bonus, ships with `w2` fire deck guns at shore targets,
+  yards repair ships at their dock, militia trawlers swarm, and Pirate
+  Skiffs board and capture damaged boats (ships under 50%, never
+  submarines; a ship can't shoot a skiff alongside, its escorts can).
+  Bots build a yard when both bases reach the same sea and send fleets.
+  The two-island map Tidewater Strait (`tidewater`) is built for it.
+  `cargo run --release --example navalmatch [map] [level] [minutes]
+  [pairing]` plays bot matches with a naval report.
 - Portable career levels, titles, match grades, XP and basic records
 - State fingerprint includes unit stats, orders, cargo and fractional motion
 

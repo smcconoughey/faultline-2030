@@ -302,7 +302,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     }
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
-        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts"
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater"
     )
 }
 
