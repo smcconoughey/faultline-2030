@@ -17,6 +17,7 @@ mod cargo;
 mod losses;
 mod civ;
 mod defense;
+mod motion;
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
 pub use autonomy::Mission;
@@ -589,6 +590,11 @@ pub struct Entity {
     /// Counter-battery: not reported again before this tick.
     #[serde(default)]
     pub cb_until: u64,
+    /// Ticks spent barely moving on a move order, and repaths tried.
+    #[serde(default)]
+    pub stuck: u16,
+    #[serde(default)]
+    pub stuck_tries: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1402,6 +1408,8 @@ impl Game {
                 pd_mag: 0,
                 hpm_ready: 0,
                 cb_until: 0,
+                stuck: 0,
+                stuck_tries: 0,
             },
         );
         Ok(id)
@@ -1585,6 +1593,14 @@ impl Game {
                         Some(_) => {}
                     }
                 }
+                // Group moves spread over a formation instead of one point.
+                let slots = match &order {
+                    Order::Move { x, z } | Order::AttackMove { x, z } | Order::Guard { x, z, .. } if ids.len() > 1 => {
+                        let free: Vec<EntityId> = ids.iter().copied().filter(|id| self.entities.get(id).is_some_and(|e| e.inside.is_none())).collect();
+                        self.formation(&free, *x, *z)
+                    }
+                    _ => BTreeMap::new(),
+                };
                 for id in ids {
                     // Units inside a carrier take orders only through it.
                     if let Some(entity) = self
@@ -1592,7 +1608,14 @@ impl Game {
                         .get_mut(&id)
                         .filter(|e| e.inside.is_none())
                     {
-                        entity.order = order.clone();
+                        entity.order = match (&order, slots.get(&id)) {
+                            (Order::Move { .. }, Some(&(x, z))) => Order::Move { x, z },
+                            (Order::AttackMove { .. }, Some(&(x, z))) => Order::AttackMove { x, z },
+                            (Order::Guard { radius, .. }, Some(&(x, z))) => Order::Guard { x, z, radius: *radius },
+                            _ => order.clone(),
+                        };
+                        entity.stuck = 0;
+                        entity.stuck_tries = 0;
                         entity.sweep = None;
                         if order == Order::Idle {
                             entity.mission = None;
@@ -1839,6 +1862,8 @@ impl Game {
                 pd_mag: 0,
                 hpm_ready: 0,
                 cb_until: 0,
+                stuck: 0,
+                stuck_tries: 0,
             },
         );
         let builder = eligible
@@ -2829,6 +2854,7 @@ impl Game {
         }
         self.board(arrivals);
         self.update_occupants();
+        self.separate(&snapshot, &blocked);
         for (_builder, target) in builders_working {
             let slow = self
                 .players

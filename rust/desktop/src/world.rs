@@ -327,7 +327,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0 });
         let (dx, dz) = (x - v.x, z - v.z);
         let moved = (dx * dx + dz * dz).sqrt();
-        if moved > 0.004 && !building {
+        // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
+        let steering = !matches!(e.order, faultline_core::Order::Idle | faultline_core::Order::Guard { .. }) || moved > 0.05;
+        if moved > 0.004 && !building && steering {
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
             v.moving = 1.0;
