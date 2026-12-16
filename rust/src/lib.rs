@@ -24,6 +24,6 @@ pub use sim::{
     GameEvent, HaulPhase, Objective, PowerSlot, Research, RANK_XP, ObjectiveKind, Order, Player, PlayerConfig, ResourcePile,
     Stance, TeamVision, UnitClass, UnitSpec, Vision, TICKS_PER_SECOND, VISION_CELL, VISION_TICKS,
     Crate, CrateKind, Drops, RANKS, Strain, StrategicPoints, Mission,
-    Round, Tactics, Wreck, MARK_AFTER_SECS, MARK_COST, Reveal, Perks, Dig, DigStage,
+    Round, Tactics, Wreck, MARK_AFTER_SECS, MARK_COST, Reveal, Perks, Dig, DigStage, BUILD_QUEUE,
 };
 pub use terrain::TerrainMap;

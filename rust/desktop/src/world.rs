@@ -32,6 +32,9 @@ pub struct WorldCache {
     mdrag: Option<(f32, f32)>,
     /// Right button went down here (orders fire on release if it didn't pan).
     rdown: Option<Pos2>,
+    /// Right-drag aim with units selected: the ground point the button went
+    /// down on and, once dragged far enough, the way the formation faces.
+    pub aim: Option<((f32, f32), Option<(f32, f32)>)>,
     /// Seconds the pointer has rested on a screen edge (scroll speeds up).
     edge_t: f32,
     pub hover: Option<EntityId>,
@@ -441,6 +444,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
             v.moving = 1.0;
+        } else if !building && e.tac.hold_face != (0, 0) && matches!(e.order, faultline_core::Order::Idle) {
+            // Aimed formation: turn to face the way it was aimed.
+            let want = (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32);
+            v.rot = turn(v.rot, want, (dt * 4.0).min(1.0));
+            v.moving = (v.moving - dt * 4.0).max(0.0);
         } else {
             v.moving = (v.moving - dt * 4.0).max(0.0);
         }
@@ -813,6 +821,61 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             };
             dashed(&painter, a, b, theme::alpha(c, 0.45));
         }
+        // Builders: the queued sites, in order, numbered.
+        for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
+            let Some(e) = g.entities.get(&mk.id) else { continue };
+            if e.tac.queue.is_empty() {
+                continue;
+            }
+            let first = match &e.order {
+                faultline_core::Order::Build { target } => g.entities.get(target).map(|t| (t.x, t.z)),
+                _ => None,
+            };
+            let at = |(x, z): (i32, i32)| {
+                let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+                camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z))
+            };
+            let mut prev = first.and_then(at);
+            for (k, t) in e.tac.queue.iter().enumerate() {
+                let Some(p) = g.entities.get(t).and_then(|t| at((t.x, t.z))) else { continue };
+                if let Some(a) = prev {
+                    dashed(&painter, a, p, theme::alpha(theme::hex(0x6fc3ff), 0.6));
+                }
+                theme::paint_shadowed(&painter, &theme::txt(&format!("{}", k + 2), theme::font(theme::W::Bold, 14.0), theme::hex(0x6fc3ff)), p + Vec2::new(0.0, -12.0), Align2::CENTER_CENTER);
+                prev = Some(p);
+            }
+        }
+        // Right-drag aim: where each unit will stand, and the way they face.
+        if let Some(((ax, az), Some((fx, fz)))) = m.world.aim {
+            let ids = own_units(m);
+            let l = (fx * fx + fz * fz).sqrt().max(1e-3);
+            let (ux, uz) = (fx / l, fz / l);
+            let slots = g.aim_slots(&ids, milli(ax), milli(az), (ux * 1000.0) as i32, (uz * 1000.0) as i32, 0);
+            let c = theme::hex(if ui.input(|i| i.modifiers.command) { 0xff9944 } else { 0x66ff99 });
+            for (_, (sx, sz)) in &slots {
+                let (x, z) = (*sx as f32 / 1000.0, *sz as f32 / 1000.0);
+                ring(&painter, (x, ground(g, x, z) + 0.1, z), 1.2, theme::hexa(0x00000060), 3.6);
+                ring(&painter, (x, ground(g, x, z) + 0.1, z), 1.2, c, 2.0);
+                // A short tick toward the facing.
+                if let (Some(a), Some(b)) = (
+                    camera.project(Vec3::new(x, ground(g, x, z) + 0.1, z)),
+                    camera.project(Vec3::new(x + ux * 2.0, ground(g, x + ux * 2.0, z + uz * 2.0) + 0.1, z + uz * 2.0)),
+                ) {
+                    painter.line_segment([a, b], Stroke::new(2.2, c));
+                }
+            }
+            // The aim arrow from where the button went down.
+            let tip = (ax + ux * 9.0, az + uz * 9.0);
+            if let (Some(a), Some(b)) = (
+                camera.project(Vec3::new(ax, ground(g, ax, az) + 0.2, az)),
+                camera.project(Vec3::new(tip.0, ground(g, tip.0, tip.1) + 0.2, tip.1)),
+            ) {
+                painter.line_segment([a, b], Stroke::new(3.0, c));
+                let d = (b - a).normalized();
+                let n = Vec2::new(-d.y, d.x);
+                painter.add(Shape::convex_polygon(vec![b + d * 10.0, b + n * 7.0, b - n * 7.0], c, Stroke::NONE));
+            }
+        }
     }
     let now = Instant::now();
     m.pings.retain(|p| now.duration_since(p.at).as_secs_f32() < 6.0);
@@ -955,9 +1018,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) && resp.hovered() && !over_hud {
         m.world.rdown = pointer;
     }
+    // With units of ours selected, a right drag aims the formation instead
+    // (Alt + right drag still pans). Nothing selected: it pans.
+    let aiming_ok = m.mode.is_none() && !own_units(m).is_empty() && !ui.input(|i| i.modifiers.alt);
     if resp.drag_started_by(egui::PointerButton::Secondary) {
         if let Some(p) = m.world.rdown.or(resp.interact_pointer_pos()) {
-            m.world.rdrag = Some((p, m.cam, false));
+            match camera.pick(p, |x, z| ground(g, x, z)).filter(|_| aiming_ok) {
+                Some(at) => m.world.aim = Some((at, None)),
+                None => m.world.rdrag = Some((p, m.cam, false)),
+            }
+        }
+    }
+    if let (Some((at, _)), Some((gx, gz))) = (m.world.aim, m.world.ground) {
+        if ui.input(|i| i.pointer.secondary_down()) {
+            let (dx, dz) = (gx - at.0, gz - at.1);
+            // Past 2.5 m of drag the formation turns to face the pointer.
+            let face = ((dx * dx + dz * dz).sqrt() > 2.5).then_some((dx, dz));
+            m.world.aim = Some((at, face));
         }
     }
     if resp.drag_started_by(egui::PointerButton::Middle) {
@@ -990,7 +1067,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let enemy_hover = hover_id.and_then(|id| g.entities.get(&id)).is_some_and(|e| g.players[e.owner].team != my_team);
     // Right click: (ground point, target) when the button came up unpanned.
     let mut rorder: Option<Option<(f32, f32, Option<EntityId>)>> = None;
+    let mut aimed: Option<(f32, f32, i32, i32, bool)> = None;
     if ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
+        // An aimed drag deploys the selection facing the way it was dragged.
+        if let Some(((ax, az), Some((fx, fz)))) = m.world.aim.take() {
+            let l = (fx * fx + fz * fz).sqrt().max(1e-3);
+            let attack = ui.input(|i| i.modifiers.command);
+            aimed = Some((ax, az, (fx / l * 1000.0).round() as i32, (fz / l * 1000.0).round() as i32, attack));
+            m.world.rdown = None;
+        }
+        m.world.aim = None;
         let panned = m.world.rdrag.is_some_and(|r| r.2);
         if let (Some(p0), false) = (m.world.rdown.take(), panned) {
             rorder = Some(camera.pick(p0, |x, z| ground(g, x, z)).map(|(x, z)| (x, z, pick(&marks, p0, |_| true))));
@@ -1037,6 +1123,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // Orders fire when the right button comes up without having panned,
     // however long it was held.
+    if let Some((ax, az, fx, fz, attack)) = aimed {
+        let ids = own_units(m);
+        m.submit(Command::Aim { ids, x: milli(ax), z: milli(az), fx, fz, width: 0, attack });
+        m.ping(milli(ax), milli(az), theme::hex(if attack { 0xff9944 } else { 0x66ff99 }));
+    }
     if let Some(order) = rorder {
         if m.mode.is_some() {
             m.mode = None;
@@ -1091,11 +1182,15 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         Mode::Place { def, builders } => {
             let s = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
             let (sx, sz) = snap(s, x, z);
-            let ok = m.submit(Command::Construct {
+            let ok = m.submit(if shift {
+                Command::QueueBuild { builders, building_id: def, x: milli(sx), z: milli(sz) }
+            } else {
+                Command::Construct {
                 builders,
                 building_id: def,
                 x: milli(sx),
                 z: milli(sz),
+                }
             });
             if ok && !shift {
                 m.mode = None;
@@ -1271,6 +1366,25 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             let (pid, px, pz) = (p.id, p.x, p.z);
             m.submit(Command::Haul { ids: haulers, pile: Some(pid) });
             m.ping(px, pz, theme::GOLD);
+            return;
+        }
+    }
+    // A supply crate under the click: the nearest selected ground unit
+    // drives straight onto it, the rest form up around it.
+    if let Some(c) = g.drops.crates.iter().find(|c| ((c.x - mx) as f64).hypot((c.z - mz) as f64) < 6000.0) {
+        let (cx, cz) = (c.x, c.z);
+        let grab = units
+            .iter()
+            .filter(|u| !faultline_core::airborne(u))
+            .min_by_key(|u| ((u.x - cx) as i64).pow(2) + ((u.z - cz) as i64).pow(2))
+            .map(|u| u.id);
+        if let Some(gid) = grab {
+            let rest: Vec<EntityId> = ids.iter().copied().filter(|id| *id != gid).collect();
+            if !rest.is_empty() {
+                m.submit(Command::Move { ids: rest, x: cx, z: cz });
+            }
+            m.submit(Command::Move { ids: vec![gid], x: cx, z: cz });
+            m.ping(cx, cz, theme::GOLD);
             return;
         }
     }

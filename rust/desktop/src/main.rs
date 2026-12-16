@@ -224,7 +224,8 @@ impl Match {
             return false;
         }
         let me = self.me;
-        let placing = matches!(c, Command::Construct { .. });
+        let placing = matches!(c, Command::Construct { .. } | Command::QueueBuild { .. });
+        let queueing = matches!(c, Command::QueueBuild { .. });
         let r = match &mut self.src {
             Source::Local(g) => g.command(me, c),
             Source::Host(h) => h.submit_local(c).map(|_| ()),
@@ -243,6 +244,9 @@ impl Match {
                     faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "Cannot build there.".to_owned(),
+                    faultline_core::GameError::InvalidCommand if queueing => {
+                        format!("Cannot build there, or the builder's queue is full ({} sites).", faultline_core::BUILD_QUEUE)
+                    }
                     other => format!("Order refused: {other:?}."),
                 };
                 self.msg(&text, MsgKind::Warn, Some("deny"));
@@ -736,6 +740,16 @@ impl App {
                                 m.cam.x = placed.iter().map(|p| p.0 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
                                 m.cam.z = placed.iter().map(|p| p.1 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
                                 m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(42.0);
+                            }
+                        }
+                        // FL_AIM=<dx>,<dz>,<fx>,<fz>: select the parade's units and show a
+                        // right-drag aim preview at (camera + dx, dz) facing (fx, fz).
+                        if let Ok(v) = std::env::var("FL_AIM") {
+                            let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+                            if f.len() == 4 {
+                                let g = m.game();
+                                m.sel = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit && e.spec.speed_milli > 0 && cat::def_of(e).is_some_and(|d| d["role"].is_null())).map(|e| e.id).collect();
+                                m.world.aim = Some(((m.cam.x + f[0], m.cam.z + f[1]), Some((f[2], f[3]))));
                             }
                         }
                     }

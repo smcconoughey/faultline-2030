@@ -239,6 +239,13 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                     CrateKind::Vet => format!("Supply crate: field promotion for {n} unit{s}."),
                     CrateKind::Repair => format!("Supply crate: {n} unit{s} repaired."),
                     CrateKind::Intel => "Supply crate: enemy headquarters located.".into(),
+                    CrateKind::Reinforce if n > 0 => format!("Supply crate: {n} reinforcements report in."),
+                    CrateKind::Reinforce => format!("Supply crate: ${amount} in cash."),
+                    CrateKind::Overdrive => format!("Supply crate: ammunition. {n} unit{s} reload faster for 45 s."),
+                    k => match (k.building().and_then(|b| cat::cat().building(b)), n) {
+                        (Some(d), 1) => format!("Supply crate: {} deployed. {}", cat::s(d, "name"), cat::s(d, "desc")),
+                        _ => format!("Supply crate: no room to deploy, ${amount} in cash instead."),
+                    },
                 };
                 m.msg(&text, MsgKind::Good, None);
                 m.crates.push(owner);
@@ -2102,7 +2109,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let hints: &[(&str, &str)] = if m.spectate {
             &[("Right drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan; with units, aim"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());

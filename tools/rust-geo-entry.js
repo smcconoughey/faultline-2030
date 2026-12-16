@@ -10,6 +10,7 @@ import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
 import MEANS from '../tex/manifest.json';
 import NAVAL from '../rust/data/naval.json';
+import BONUS from '../rust/data/bonus.json';
 import { shipModel, navalYardModel } from '../src/units/naval.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -41,6 +42,38 @@ function rallyModel() {
   return { parts: [{ name: 'pole', geo: pole }, { name: 'flag', pivot: [0, 3.0, 0], geo: solid([[fl, 0xffd040]]) }] };
 }
 
+/* bonus buildings (rust/data/bonus.json), deployed by Outpost supply crates; footprint 2*size m square */
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d), cyl = (rt, rb, h, n = 10) => new THREE.CylinderGeometry(rt, rb, h, n);
+const OLIVE = 0x5d6b3b, DARK = 0x2a2a22, TARP = 0x6f7552, CANVAS = 0xd9d2bd, STEELG = 0x7d8489, PAD = 0x77736a, SAND = 0xb59f74;
+function slab(s) { return [box(s * 2 - .4, .3, s * 2 - .4), PAD, 0, .15]; }
+function bonusModel(id, size) {
+  const L = [slab(size)];
+  if (id === 'bonus_cache') {
+    for (const [x, z] of [[-1.3, -1.1], [1.2, -1.2], [-1.1, 1.3], [1.3, 1.1]]) {
+      L.push([box(1.9, .18, 1.9), 0x8a6a44, x, .4, z], [box(1.7, 1.2, 1.7), OLIVE, x, 1.1, z], [box(1.74, .12, 1.74), DARK, x, 1.2, z], [box(.8, .04, .8), 0xffd040, x, 1.72, z]);
+    }
+    L.push([box(1.4, .9, 1.4), 0x2f5d3a, 0, .75, 0], [box(.5, .05, .5), 0x6fd36f, 0, 1.22, 0]);
+  } else if (id === 'bonus_hospital') {
+    const tent = (x, z, ry) => { const t = cyl(.01, 2.1, 2.3, 4); t.rotateY(Math.PI / 4); t.scale(1.4, 1, 1); L.push([t, CANVAS, x, 1.45, z, ry], [box(3.6, .5, 2.6), CANVAS, x, .55, z, ry], [box(1.2, .06, .36), 0xd23a32, x, 2.0, z + (ry ? 0 : 1.36), ry], [box(.36, .06, 1.2), 0xd23a32, x, 2.0, z + (ry ? 0 : 1.36), ry]); };
+    tent(-1.6, -1.2, 0); tent(1.7, 1.4, Math.PI / 2);
+    L.push([box(1.4, 1.0, .9), OLIVE, -2.4, .8, 2.6], [cyl(.1, .1, 2.6, 6), STEELG, 2.8, 1.6, -2.8], [box(.9, .6, .04), 0xffffff, 3.25, 2.6, -2.8], [box(.6, .06, .045), 0xd23a32, 3.25, 2.6, -2.8], [box(.06, .45, .05), 0xd23a32, 3.25, 2.6, -2.8]);
+  } else if (id === 'bonus_radar') {
+    L.push([box(4.4, .5, 1.9), DARK, 0, .7], [box(3.2, 1.4, 1.8), OLIVE, -.4, 1.6], [cyl(.18, .26, 4.6, 8), STEELG, 1.2, 2.9]);
+    const dish = cyl(1.5, 1.5, .12, 16); dish.rotateX(Math.PI / 2.4); L.push([dish, 0xd8d8d0, 1.2, 5.4, .2], [box(3.4, .25, .25), STEELG, 1.2, 5.2], [box(.15, .15, .9), 0xff3030, 1.2, 5.95, .1]);
+    for (const [x, z] of [[-2.3, -1.3], [2.3, -1.3], [-2.3, 1.3], [2.3, 1.3]]) L.push([box(.2, .7, .2), DARK, x, .35, z]);
+  } else if (id === 'bonus_armory') {
+    for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; if (i === 3) continue; L.push([box(1.2, .55, .6), SAND, Math.cos(a) * 2.5, .58, Math.sin(a) * 2.5, -a + Math.PI / 2], [box(1.1, .5, .55), SAND, Math.cos(a + .2) * 2.5, 1.05, Math.sin(a + .2) * 2.5, -a + Math.PI / 2]); }
+    for (const [x, z, h] of [[-.8, -.6, 3], [.7, -.7, 2], [-.6, .8, 2], [.8, .7, 3]]) for (let k = 0; k < h; k++) L.push([box(1.1, .45, .7), k % 2 ? 0x4c5a30 : OLIVE, x, .55 + k * .47, z, k * .2], [box(.3, .05, .2), 0xffd040, x + .3, .55 + k * .47 + .2, z - .36, k * .2]);
+    L.push([box(2.6, .08, 2.6), TARP, 0, 2.15], [cyl(.06, .06, 2, 5), STEELG, -1.25, 1.1, -1.25], [cyl(.06, .06, 2, 5), STEELG, 1.25, 1.1, 1.25], [cyl(.06, .06, 2, 5), STEELG, -1.25, 1.1, 1.25], [cyl(.06, .06, 2, 5), STEELG, 1.25, 1.1, -1.25]);
+  } else if (id === 'bonus_uplink') {
+    L.push([box(3.2, 1.6, 2.0), 0x8f979e, -1.0, 1.1, -1.2], [box(.5, .5, .04), 0x30363c, -1.4, 1.2, -.19], [cyl(.12, .2, 1.6, 8), STEELG, 1.3, 1.1, 1.0]);
+    const dish = new THREE.SphereGeometry(1.5, 16, 6, 0, Math.PI * 2, 0, Math.PI / 3.2); dish.rotateX(-Math.PI / 2.6);
+    const back = dish.clone(); back.index.array.reverse(); const bn = back.attributes.normal; for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
+    L.push([dish, 0xe6e4dc, 1.3, 2.4, .6], [back, 0xc8c6be, 1.3, 2.4, .6], [cyl(.05, .05, 1.3, 5), STEELG, 1.3, 2.6, 1.4], [cyl(.12, .12, .3, 8), DARK, 1.3, 3.0, 1.9]);
+    L.push([cyl(.05, .05, 3.6, 5), STEELG, -2.4, 2.1, 1.8], [box(.5, .5, .5), 0xff3030, -2.4, 4.0, 1.8]);
+  }
+  return { parts: [{ name: 'body', geo: solid(L) }] };
+}
 class W {
   constructor() { this.bufs = []; }
   u8(v) { const b = Buffer.alloc(1); b.writeUInt8(v); this.bufs.push(b); }
@@ -101,6 +134,7 @@ export function exportModels() {
   for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
+  for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
   for (const [id, [style, type, v, snow, cw, cd]] of CIV) {

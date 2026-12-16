@@ -1,0 +1,15 @@
+{
+  "about": "Rust-only bonus buildings merged into the catalog at load (data::merge_bonus). Nobody builds them: an Outpost supply crate deploys one where it lands, owned by whoever opened it. They are ordinary buildings of that player (they can be shot and sold for nothing) and count for nothing toward defeat. bonus fields: cash (credits held), pay (credits paid per second), heal (thousandths of max health per second to infantry; half to vehicles), r (aura radius), rush (reload overdrive to units in r), recharge (power recharge, extra quarter steps per tick).",
+  "buildings": {
+    "bonus_cache": { "name": "Supply Cache", "cls": "Bonus building", "desc": "An air-dropped pallet of hard currency. Pays $25 a second until its $3000 runs out, then it is gone. Guard it: it can be shot.",
+      "size": 3, "hp": 1400, "sight": 18, "bonus": { "cash": 3000, "pay": 25 } },
+    "bonus_hospital": { "name": "Field Hospital", "cls": "Bonus building", "desc": "Surgical tents and a generator. Heals friendly infantry within 16 by 2% a second, vehicles by 1%.",
+      "size": 4, "hp": 2200, "sight": 22, "bonus": { "heal": 20, "r": 16 } },
+    "bonus_radar": { "name": "Radar Mast", "cls": "Bonus building", "desc": "A mobile air-search radar. Sees 70 around it and spots hidden units within 30.",
+      "size": 3, "hp": 1600, "sight": 70, "det": 30, "bonus": {} },
+    "bonus_armory": { "name": "Ammo Dump", "cls": "Bonus building", "desc": "Stacked ready rounds. Friendly units within 18 reload a third faster.",
+      "size": 3, "hp": 1800, "sight": 20, "bonus": { "rush": 1, "r": 18 } },
+    "bonus_uplink": { "name": "Comms Uplink", "cls": "Bonus building", "desc": "A satellite terminal patched into command. General's powers recharge half again as fast while it stands.",
+      "size": 3, "hp": 1600, "sight": 24, "bonus": { "recharge": 2 } }
+  }
+}

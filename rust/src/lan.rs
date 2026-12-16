@@ -1676,6 +1676,12 @@ fn command_value(c: &Command) -> Value {
         Command::Choose { id } => json!({"k":"choose","id":id}),
         Command::BuyLogistics => json!({"k":"buy-logi"}),
         Command::Mission { ids, doc, x, z } => json!({"k":"mission","ids":ids,"doc":doc,"x":x,"z":z}),
+        Command::Aim { ids, x, z, fx, fz, width, attack } => {
+            json!({"k":"aim","ids":ids,"x":x,"z":z,"fx":fx,"fz":fz,"w":width,"a":attack})
+        }
+        Command::QueueBuild { builders, building_id, x, z } => {
+            json!({"k":"qbuild","builders":builders,"building_id":building_id,"x":x,"z":z})
+        }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
@@ -1790,6 +1796,21 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             z: z()?,
         },
         "buy-logi" => Command::BuyLogistics,
+        "aim" => Command::Aim {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+            fx: i32_value(&v["fx"])?,
+            fz: i32_value(&v["fz"])?,
+            width: i32_value(&v["w"])?,
+            attack: v["a"].as_bool()?,
+        },
+        "qbuild" => Command::QueueBuild {
+            builders: builders()??,
+            building_id: v["building_id"].as_str()?.to_owned(),
+            x: x()?,
+            z: z()?,
+        },
         "mission" => Command::Mission {
             ids: ids()??,
             doc: v["doc"].as_str()?.to_owned(),
@@ -1914,6 +1935,21 @@ mod tests {
                 z: 2,
             },
             Command::Stop { ids: vec![5] },
+            Command::Aim {
+                ids: vec![1, 2],
+                x: 4,
+                z: -6,
+                fx: -700,
+                fz: 700,
+                width: 24_000,
+                attack: true,
+            },
+            Command::QueueBuild {
+                builders: vec![3],
+                building_id: "coalition_power".into(),
+                x: 10,
+                z: 12,
+            },
             Command::Guard {
                 ids: vec![6],
                 x: 3,

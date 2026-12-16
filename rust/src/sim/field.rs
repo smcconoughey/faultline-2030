@@ -9,6 +9,7 @@ use super::{
     Entity, EntityId, EntityKind, Game, GameError, GameEvent, Reveal, Rng, TICKS_PER_SECOND,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Ranks: name, experience needed (thousandths of a kill-equivalent), damage
 /// and health multipliers in thousandths. `RANKS` in `src/data.js`.
@@ -27,9 +28,16 @@ pub fn rank_damage(e: &Entity) -> i64 {
 const CRATE_FIRST: u64 = 75;
 const CRATE_EVERY: u64 = 55;
 const CRATE_MAX: usize = 2;
-const CRATE_FALL: u64 = 6;
-const CRATE_LIFE: u64 = 90;
+const CRATE_FALL: u64 = 4;
+const CRATE_LIFE: u64 = 150;
 const CRATE_CASH: i32 = 800;
+/// Extra reach (milli-units) past a unit's own radius for claiming a crate:
+/// driving over it or stopping beside it both count.
+const CRATE_REACH: f64 = 4.5;
+/// Idle ground units this close (metres) to a landed crate go and get it.
+const CRATE_SEEK: i64 = 28_000;
+/// Overdrive crate: seconds of faster reloads.
+const OVERDRIVE_SECS: u64 = 45;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrateKind {
@@ -37,6 +45,30 @@ pub enum CrateKind {
     Vet,
     Repair,
     Intel,
+    /// A fire team of the opener's basic infantry jumps out.
+    Reinforce,
+    /// Units around it reload a third faster for 45 s.
+    Overdrive,
+    /// Deploys a bonus building (see rust/data/bonus.json) for the opener.
+    Cache,
+    Hospital,
+    Radar,
+    Armory,
+    Uplink,
+}
+
+impl CrateKind {
+    /// The bonus building an Outpost crate deploys.
+    pub fn building(self) -> Option<&'static str> {
+        Some(match self {
+            CrateKind::Cache => "bonus_cache",
+            CrateKind::Hospital => "bonus_hospital",
+            CrateKind::Radar => "bonus_radar",
+            CrateKind::Armory => "bonus_armory",
+            CrateKind::Uplink => "bonus_uplink",
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -266,14 +298,27 @@ impl Game {
                 continue;
             }
             let r = self.crate_rnd();
-            let kind = if r < 0.35 {
+            let kind = if r < 0.22 {
                 CrateKind::Cash
-            } else if r < 0.6 {
+            } else if r < 0.36 {
                 CrateKind::Vet
-            } else if r < 0.8 {
+            } else if r < 0.48 {
                 CrateKind::Repair
-            } else {
+            } else if r < 0.56 {
                 CrateKind::Intel
+            } else if r < 0.68 {
+                CrateKind::Reinforce
+            } else if r < 0.78 {
+                CrateKind::Overdrive
+            } else {
+                // Outpost: one of the bonus buildings.
+                [
+                    CrateKind::Cache,
+                    CrateKind::Hospital,
+                    CrateKind::Radar,
+                    CrateKind::Armory,
+                    CrateKind::Uplink,
+                ][((r - 0.78) / 0.22 * 5.0) as usize % 5]
             };
             let t = self.tick;
             let s = u64::from(TICKS_PER_SECOND);
@@ -371,6 +416,43 @@ impl Game {
                     n += 1;
                 }
             }
+            CrateKind::Reinforce => {
+                n = self.crate_reinforce(owner, c.x, c.z);
+                if n == 0 {
+                    amount = CRATE_CASH;
+                    self.players[owner].credits =
+                        self.players[owner].credits.saturating_add(amount);
+                }
+            }
+            CrateKind::Overdrive => {
+                let until = self.tick + OVERDRIVE_SECS * u64::from(TICKS_PER_SECOND);
+                for u in self.entities.values_mut() {
+                    if u.kind == EntityKind::Unit
+                        && u.owner == owner
+                        && u.inside.is_none()
+                        && within(u, 16_000)
+                    {
+                        u.tac.rush_until = u.tac.rush_until.max(until);
+                        n += 1;
+                    }
+                }
+            }
+            CrateKind::Cache
+            | CrateKind::Hospital
+            | CrateKind::Radar
+            | CrateKind::Armory
+            | CrateKind::Uplink => {
+                let bid = c.kind.building().expect("outpost kind");
+                match self.deploy_bonus(owner, bid, c.x, c.z) {
+                    Some(_) => n = 1,
+                    None => {
+                        // Nowhere to stand it up: the cash instead.
+                        amount = CRATE_CASH;
+                        self.players[owner].credits =
+                            self.players[owner].credits.saturating_add(amount);
+                    }
+                }
+            }
         }
         self.players[owner].xp += 150_000;
         self.events.push(GameEvent::CrateOpened {
@@ -409,10 +491,12 @@ impl Game {
                 .filter(|u| {
                     u.kind == EntityKind::Unit
                         && u.inside.is_none()
-                        && !super::airborne(u)
+                        && !fixed_wing(u)
+                        && !super::naval::is_naval(u)
                         && unit_def(u).is_none_or(|d| d["auto"].is_null() || d["auto"] == false)
                         && {
-                            let r = unit_def(u).and_then(|d| d["r"].as_f64()).unwrap_or(1.0) + 1.6;
+                            let r = unit_def(u).and_then(|d| d["r"].as_f64()).unwrap_or(1.0)
+                                + CRATE_REACH;
                             let (dx, dz) =
                                 (f64::from(u.x - c.x) / 1000.0, f64::from(u.z - c.z) / 1000.0);
                             dx * dx + dz * dz < r * r
@@ -427,10 +511,90 @@ impl Game {
             }
         }
         self.drops.crates = keep;
+        if self.tick % 15 == 0 {
+            self.seek_crates();
+        }
     }
 }
 
+fn fixed_wing(u: &Entity) -> bool {
+    unit_def(u).is_some_and(|d| d["fw"] == true || d["fw"].as_f64().is_some_and(|v| v > 0.0))
+}
+
 impl Game {
+    /// Landed crates pull in idle ground units: for each crate, every
+    /// player's nearest idle unit within [`CRATE_SEEK`] walks over to it.
+    fn seek_crates(&mut self) {
+        let crates: Vec<(i32, i32)> = self
+            .drops
+            .crates
+            .iter()
+            .filter(|c| self.tick >= c.land)
+            .map(|c| (c.x, c.z))
+            .collect();
+        for (cx, cz) in crates {
+            let mut best: BTreeMap<usize, (i64, EntityId)> = BTreeMap::new();
+            for u in self.entities.values() {
+                if u.kind != EntityKind::Unit
+                    || u.order != super::Order::Idle
+                    || u.inside.is_some()
+                    || super::airborne(u)
+                    || super::naval::is_naval(u)
+                    || u.mission.is_some()
+                    || unit_def(u).is_some_and(|d| {
+                        !(d["auto"].is_null() || d["auto"] == false) || d["role"] == "hauler"
+                    })
+                {
+                    continue;
+                }
+                let d = super::distance_sq(u.x, u.z, cx, cz);
+                if d > CRATE_SEEK * CRATE_SEEK {
+                    continue;
+                }
+                let e = best.entry(u.owner).or_insert((d, u.id));
+                if (d, u.id) < *e {
+                    *e = (d, u.id);
+                }
+            }
+            for (_, (_, id)) in best {
+                if let Some(u) = self.entities.get_mut(&id) {
+                    u.order = super::Order::Move { x: cx, z: cz };
+                    u.path.clear();
+                    u.path_index = 0;
+                    u.path_target = None;
+                    u.path_retry = 0;
+                }
+            }
+        }
+    }
+
+    /// Reinforcement crate: three of the faction's first barracks unit.
+    fn crate_reinforce(&mut self, owner: usize, x: i32, z: i32) -> u32 {
+        let catalog = crate::data::GameCatalog::embedded();
+        let f = self.players[owner].faction.key();
+        let Some(uid) = catalog
+            .faction(f)
+            .and_then(|d| d["trains"]["barracks"][0].as_str())
+            .map(str::to_owned)
+        else {
+            return 0;
+        };
+        let mut n = 0;
+        for (dx, dz) in [(-2500, 0), (2500, 0), (0, 2500)] {
+            let Some(spec) = super::UnitSpec::from_catalog(&uid) else {
+                return n;
+            };
+            let (ux, uz) = (x + dx, z + dz);
+            if let Ok(id) =
+                self.insert_entity(owner, EntityKind::Unit, ux, uz, spec, Some(uid.clone()), None)
+            {
+                self.birth_rank(id);
+                n += 1;
+            }
+        }
+        n
+    }
+
     /// Generals who train units as veterans (`mods.vet` by tag) raise them at birth.
     pub(crate) fn birth_rank(&mut self, id: EntityId) {
         let Some(e) = self.entities.get(&id) else {
