@@ -235,7 +235,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let burst = Vec3::new(x, ground(g, x, z) + 14.0, z);
                 if let Some(e) = g.entities.get(&by) {
                     let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-                    m.world.fx.fired(Vec3::new(bx, ground(g, bx, bz), bz), burst - Vec3::Y * 0.5, faultline_core::DamageKind::Autocannon, 0.0, false, 2.2, 0.5, true);
+                    m.world.fx.fired(Vec3::new(bx, ground(g, bx, bz), bz), burst - Vec3::Y * 0.5, faultline_core::DamageKind::Autocannon, 0.0, false, 2.2, 0.5, true, 0.0, 0);
                 }
                 m.world.fx.intercept(burst);
             }
@@ -274,7 +274,34 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
             }
             faultline_core::GameEvent::EntityDestroyed { id, .. } if sold.contains(&id) => {}
-            faultline_core::GameEvent::Fired { by, target, kind, splash_milli, from, to } => {
+            faultline_core::GameEvent::RoundDown { round, .. } => m.world.fx.round_down(round),
+            faultline_core::GameEvent::RoundLanded { round, at, kind, splash_milli, .. } if in_sight(at.0, at.1) && !m.world.fx.has_round(round) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.landed(Vec3::new(x, ground(g, x, z), z), kind, splash_milli as f32 / 1000.0);
+            }
+            faultline_core::GameEvent::Blast { at, r, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.blast(Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0);
+            }
+            faultline_core::GameEvent::Smoke { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.smoke_screen(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::Spoofed { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.flare(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::Salvaged { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.salvage(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::Boosted { id } => {
+                if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z)) {
+                    let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
+                }
+            }
+            faultline_core::GameEvent::Fired { by, target, kind, splash_milli, from, to, flight, round } => {
                 if !(in_sight(from.0, from.1) || in_sight(to.0, to.1)) {
                     continue;
                 }
@@ -285,7 +312,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let f = Vec3::new(f.x, ground(g, f.x, f.z), f.z);
                 let t = Vec3::new(t.x, ground(g, t.x, t.z), t.z);
                 m.world.follow = Some((t.x, t.z));
-                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air);
+                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air, flight as f32 / 30.0, round);
             }
             faultline_core::GameEvent::EntityDestroyed { id, building, catalog_id, at, .. } => {
                 if !in_sight(at.0, at.1) {
@@ -535,7 +562,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     m.world.fx.update(dt, |x, z| ground(g, x, z));
     if let Some(mi) = models.get("scrap") {
+        // Wrecks salvagers can strip: rusty scrap that stays until taken.
+        for w in &g.wrecks {
+            if !in_sight(w.x, w.z) && !(fogged && g.explored(team, w.x, w.z)) {
+                continue;
+            }
+            let (x, z) = (w.x as f32 / 1000.0, w.z as f32 / 1000.0);
+            let mut inst = view3d::Inst::new(Mat4::IDENTITY);
+            let (a, b, c) = (lin(0x7a5236), lin(0x4a4d50), lin(0x5a4636));
+            inst.pa = [a[0], a[1], a[2], 0.55];
+            inst.pb = [b[0], b[1], b[2], 0.5];
+            inst.pc = [c[0], c[1], c[2], 0.0];
+            let t = lin(0x3a302a);
+            inst.team = [t[0], t[1], t[2], 1e4];
+            let k = lin(0xb8a080);
+            inst.tint = [k[0], k[1], k[2], 0.0];
+            let rot = (w.id as f32 * 2.3) % std::f32::consts::TAU;
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.03, z)) * Mat4::from_rotation_y(rot), inst, |_| None);
+        }
         for (p, rot) in m.world.fx.wrecks() {
+            if g.wrecks.iter().any(|w| ((w.x as f32 / 1000.0 - p.x).powi(2) + (w.z as f32 / 1000.0 - p.z).powi(2)) < 2.5) {
+                continue;
+            }
             let mut inst = view3d::Inst::new(Mat4::IDENTITY);
             let (a, b, c) = (lin(0x5a4a3c), lin(0x3e352e), lin(0x2c2622));
             inst.pa = [a[0], a[1], a[2], 0.55];

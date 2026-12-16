@@ -43,7 +43,7 @@ pub(super) fn interceptable(kind: DamageKind) -> bool {
 
 impl Game {
     /// The point-defense definition an entity uses now, if any.
-    fn pd_of(&self, e: &Entity) -> Option<&'static serde_json::Value> {
+    pub(super) fn pd_of(&self, e: &Entity) -> Option<&'static serde_json::Value> {
         let d = def_of(e)?;
         if d["pd"].is_object() {
             return Some(&d["pd"]);
@@ -126,14 +126,21 @@ impl Game {
                 Some((self.players[e.owner].team, e.x, e.z, (r * 1000.0) as i64))
             })
             .collect();
-        if radars.is_empty() {
+        let relays: Vec<u8> = {
+            let mut t: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+            t.sort_unstable();
+            t.dedup();
+            t.into_iter().filter(|&tm| self.relay_hears(tm)).collect()
+        };
+        if radars.is_empty() && relays.is_empty() {
             return;
         }
         for &sid in shooters {
             let Some(s) = self.entities.get(&sid) else {
                 continue;
             };
-            if s.cb_until > tick {
+            // Shoot and scoot: gone before the radar has a fix.
+            if s.cb_until > tick || s.tac.scoot_until > tick {
                 continue;
             }
             let long = s.spec.range_milli >= 40_000 || s.spec.min_range_milli > 0;
@@ -141,11 +148,19 @@ impl Game {
                 continue;
             }
             let (sx, sz, steam) = (s.x, s.z, self.players[s.owner].team);
-            let teams: Vec<u8> = radars
+            let mut teams: Vec<u8> = radars
                 .iter()
                 .filter(|(t, x, z, r)| *t != steam && distance_sq(*x, *z, sx, sz) < r * r)
                 .map(|r| r.0)
                 .collect();
+            // A Comms Relay hears long-range fire anywhere it cannot see.
+            for &tm in &relays {
+                if tm != steam && !teams.contains(&tm) && !self.sees(tm, s) {
+                    teams.push(tm);
+                }
+            }
+            teams.sort_unstable();
+            teams.dedup();
             if teams.is_empty() {
                 continue;
             }
@@ -167,6 +182,7 @@ impl Game {
                     } else {
                         s.detected.push((team, until));
                     }
+                    s.tac.paint(team, until);
                 }
                 self.events.push(GameEvent::CounterBattery {
                     team,

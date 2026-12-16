@@ -59,6 +59,9 @@ struct Shot {
     splash: f32,
     air: bool,
     trail: f32,
+    /// Simulation round id (0 for direct fire) and arc height factor.
+    round: u32,
+    arc: f32,
 }
 
 /// A burning wreck left where a vehicle died.
@@ -155,7 +158,7 @@ impl Fx {
 
     /// A shot fired from `from` at `to` (ground points; heights added here).
     #[allow(clippy::too_many_arguments)]
-    pub fn fired(&mut self, from: Vec3, to: Vec3, kind: DamageKind, splash: f32, shooter_inf: bool, shooter_h: f32, target_h: f32, target_air: bool) {
+    pub fn fired(&mut self, from: Vec3, to: Vec3, kind: DamageKind, splash: f32, shooter_inf: bool, shooter_h: f32, target_h: f32, target_air: bool, flight: f32, round: u32) {
         let mz = from + Vec3::Y * shooter_h;
         let hit = to + Vec3::Y * target_h;
         let d = (hit - mz).normalize_or(Vec3::Z);
@@ -236,7 +239,13 @@ impl Fx {
             self.impact(hit, kind, splash, target_air);
             return;
         }
-        self.shots.push(Shot { from: mz, to: hit, t: 0.0, dur: (dist / speed).max(0.04), kind, heavy, splash, air: target_air, trail: 0.0 });
+        // Artillery and rockets fly for as long as the simulation says.
+        let (dur, arc, to) = if round > 0 {
+            (flight.max(0.1), if kind == D::Arty { 0.3 } else { 0.16 }, to + Vec3::Y * 0.3)
+        } else {
+            ((dist / speed).max(0.04), if kind == D::Arty { 0.25 } else { 0.0 }, hit)
+        };
+        self.shots.push(Shot { from: mz, to, t: 0.0, dur, kind, heavy, splash, air: target_air, trail: 0.0, round, arc });
     }
 
     /// What a shot does when it lands.
@@ -444,6 +453,50 @@ impl Fx {
         self.spark(p, 10, 8.0);
         self.smoke(p, Vec3::Y * 0.6, 1.2, 0.5, 1.6, [0.55, 0.53, 0.5], 0.45, 0.3, 0.8);
     }
+    /// Point defense killed a round in flight: drop its shot, burst where it was.
+    pub fn round_down(&mut self, round: u32) {
+        let mut at = None;
+        for s in self.shots.iter().filter(|s| s.round == round) {
+            let k = (s.t / s.dur).min(1.0);
+            let arc = (k * std::f32::consts::PI).sin() * (s.to - s.from).length() * s.arc;
+            at = Some(s.from.lerp(s.to, k) + Vec3::Y * arc);
+        }
+        self.shots.retain(|s| s.round != round);
+        if let Some(p) = at {
+            self.star(p, 1.6, 0.14, [1.0, 0.85, 0.5]);
+            self.spark(p, 16, 10.0);
+            self.smoke(p, Vec3::Y * 0.4, 1.6, 0.8, 2.4, [0.5, 0.48, 0.45], 0.55, 0.2, 0.8);
+        }
+    }
+    pub fn has_round(&self, round: u32) -> bool {
+        self.shots.iter().any(|s| s.round == round)
+    }
+    /// A round landing that was not seen leaving.
+    pub fn landed(&mut self, p: Vec3, kind: DamageKind, splash: f32) {
+        self.impact(p, kind, splash, false);
+    }
+    /// A power's bomb or a saboteur's charge.
+    pub fn blast(&mut self, p: Vec3, r: f32) {
+        self.he(p, r.clamp(2.0, 9.0), 2);
+    }
+    /// Smoke screen around a vehicle.
+    pub fn smoke_screen(&mut self, p: Vec3) {
+        for _ in 0..26 {
+            let o = Vec3::new(self.rnd(-4.0, 4.0), 0.0, self.rnd(-4.0, 4.0));
+            let v = Vec3::new(self.rnd(-0.5, 0.5), self.rnd(0.2, 0.7), self.rnd(-0.5, 0.5));
+            let l = self.rnd(5.0, 7.0);
+            self.smoke(p + o + Vec3::Y * 0.8, v, l, 1.6, 4.5, [0.86, 0.86, 0.84], 0.75, 0.05, 0.6);
+        }
+    }
+    /// Decoy flare from a jammer that spoofed a missile.
+    pub fn flare(&mut self, p: Vec3) {
+        self.star(p + Vec3::Y * 2.0, 1.2, 0.3, [1.6, 1.3, 0.8]);
+        self.burst(p + Vec3::Y * 2.0, 8, 5.0, 0.9, 0.12, [1.6, 1.2, 0.6], 4.0, 1.5);
+    }
+    /// Yellow ring where a wreck was stripped.
+    pub fn salvage(&mut self, p: Vec3) {
+        self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.7, 0.8, 4.8, [1.0, 0.88, 0.4], 0.7, 0.0, 0.0);
+    }
     /// A mine going off under a vehicle.
     pub fn mine(&mut self, p: Vec3, splash: f32) {
         self.he(p, splash.max(3.0), 1);
@@ -487,7 +540,7 @@ impl Fx {
         for s in &mut self.shots {
             s.t += dt;
             let k = (s.t / s.dur).min(1.0);
-            let arc = if s.kind == DamageKind::Arty { (k * std::f32::consts::PI).sin() * (s.to - s.from).length() * 0.25 } else { 0.0 };
+            let arc = (k * std::f32::consts::PI).sin() * (s.to - s.from).length() * s.arc;
             let at = s.from.lerp(s.to, k) + Vec3::Y * arc;
             trails.push((at, (s.to - s.from).normalize_or(Vec3::Z), s.kind, s.heavy, k, s.trail));
             s.trail += dt;

@@ -371,7 +371,14 @@ impl Match {
                     | faultline_core::GameEvent::CargoDropped { .. }
                     | faultline_core::GameEvent::Revived { .. }
                     | faultline_core::GameEvent::PointDefense { .. }
-                    | faultline_core::GameEvent::Microwave { .. }) {
+                    | faultline_core::GameEvent::Microwave { .. }
+                    | faultline_core::GameEvent::RoundDown { .. }
+                    | faultline_core::GameEvent::RoundLanded { .. }
+                    | faultline_core::GameEvent::Blast { .. }
+                    | faultline_core::GameEvent::Smoke { .. }
+                    | faultline_core::GameEvent::Spoofed { .. }
+                    | faultline_core::GameEvent::Salvaged { .. }
+                    | faultline_core::GameEvent::Boosted { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             hud::on_event(self, ev);

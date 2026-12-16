@@ -1,0 +1,585 @@
+//! Spotting and per-unit tactics from sim.js:
+//!
+//! - painting (`pT`): painters (`paint`, the scout kit) mark every enemy they
+//!   see, a sniper's hit marks its target for 10 s, recon scans and
+//!   satellite passes mark buildings, and a team running a Comms Relay counts
+//!   everything it sees as painted. Datalinked units (`link`) do 20% more
+//!   damage to painted targets (35% with Precision Strike) and reach 20%
+//!   further; a GPS-jammed unit cannot be painted;
+//! - datalinked artillery aimed at a marked building flies under point
+//!   defense;
+//! - the Cyber Operations Hub: artillery hits stun vehicles 2 s and
+//!   buildings 5 s;
+//! - satellites (`sat` on the intel building): launch, then show and (for
+//!   the Coalition) mark every enemy headquarters once a minute;
+//! - TLS jammer ECM (`ecm`): missiles aimed at covered ground units miss 30%
+//!   of the time;
+//! - GPS jammers (`gps`): artillery spreads twice as wide around covered
+//!   units;
+//! - air search radar (`radar`): enemy aircraft in reach are detected;
+//! - Humvee smoke (`smoke`): once badly hurt it screens itself and its
+//!   neighbours, and direct fire into the cloud does half damage;
+//! - Abrams frontal armour (`front`): cannon and missile hits from the front
+//!   arc do 20% less;
+//! - VBIED disguise (`disg`): not picked as a target beyond `disg` metres
+//!   unless detected or painted;
+//! - marked powers (`pmark`): a power can be bought up to Mark III; marked
+//!   strikes breach defenses and power plants and scans reach further.
+
+use serde::{Deserialize, Serialize};
+
+use super::powers::{hypot, radius_of};
+use super::*;
+
+const TPS: u64 = TICKS_PER_SECOND as u64;
+/// Auras refresh every this many ticks (JS runs them every 10 frames).
+pub(super) const AURA_TICKS: u64 = 10;
+/// Seconds before a power can be marked, and the price of Mark II and III.
+pub const MARK_AFTER_SECS: u64 = 900;
+pub const MARK_COST: [i32; 2] = [2500, 4000];
+
+/// Tactical state carried by every entity.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tactics {
+    /// (team, until tick) for teams that painted or marked this entity.
+    pub painted: Vec<(u8, u64)>,
+    pub ecm_until: u64,
+    pub gps_until: u64,
+    pub smoke_until: u64,
+    pub smoke_ready: u64,
+    /// Shoot and scoot: moving 40% faster and unseen by counter-battery.
+    pub scoot_until: u64,
+    pub scooting: bool,
+    /// Pinned by a sniper (infantry hits the dirt).
+    pub pin_until: u64,
+    /// Shells fired (every `excal`-th one is guided).
+    pub shells: u16,
+    /// Militia infantry kills that sharpened it (max 3).
+    pub scav: u8,
+    /// Wrecks an armed Ashfall salvager has stripped.
+    pub scrap: u8,
+    /// Heading as a unit vector in thousandths; (0, 0) until it moves.
+    pub face: (i16, i16),
+    /// Satellite: 0 not started, 1 waiting to launch, 2 in orbit; ticks
+    /// to the next step.
+    pub sat: u8,
+    pub sat_left: u32,
+    /// Tick a short-lived unit (Switchblade) burns out; 0 for never.
+    pub expires: u64,
+}
+
+impl Tactics {
+    pub fn painted_by(&self, team: u8, tick: u64) -> bool {
+        self.painted.iter().any(|&(t, u)| t == team && u > tick)
+    }
+
+    pub(super) fn paint(&mut self, team: u8, until: u64) {
+        if let Some(slot) = self.painted.iter_mut().find(|(t, _)| *t == team) {
+            slot.1 = slot.1.max(until);
+        } else {
+            self.painted.push((team, until));
+        }
+    }
+}
+
+/// JS truthiness for catalog fields that may be objects, numbers or flags.
+pub(super) fn has(v: &serde_json::Value) -> bool {
+    !(v.is_null()
+        || v.as_bool() == Some(false)
+        || v.as_f64() == Some(0.0)
+        || v.as_str() == Some(""))
+}
+
+fn tagged(d: &serde_json::Value, tag: &str) -> bool {
+    d["tags"]
+        .as_array()
+        .is_some_and(|t| t.iter().any(|v| v == tag))
+}
+
+/// Who sees what as painted this tick, worked out before the combat loop
+/// so it can be read while entities are borrowed mutably.
+pub(super) struct Spot {
+    pub tick: u64,
+    /// Teams (bit per team) for which each entity counts as painted.
+    pub painted: BTreeMap<EntityId, u32>,
+    /// Teams that marked each entity themselves (not just relay sight).
+    pub marked: BTreeMap<EntityId, u32>,
+    /// Owners with a finished Cyber Operations Hub.
+    pub cyber: Vec<bool>,
+    pub prec: Vec<bool>,
+    pub teams: Vec<u8>,
+}
+
+fn bit(team: u8) -> u32 {
+    1u32 << (team.min(31))
+}
+
+impl Spot {
+    pub fn painted(&self, id: EntityId, team: u8) -> bool {
+        self.painted.get(&id).is_some_and(|m| m & bit(team) != 0)
+    }
+
+    pub fn marked(&self, id: EntityId, team: u8) -> bool {
+        self.marked.get(&id).is_some_and(|m| m & bit(team) != 0)
+    }
+
+    /// Range multiplier (thousandths) for a datalinked shooter.
+    pub fn link_range(&self, src: &Entity, t: &Entity) -> i64 {
+        let team = self.teams[src.owner];
+        if abilities::unit_def(src).is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
+            1200
+        } else {
+            1000
+        }
+    }
+
+    /// Extra damage (thousandths) and stun ticks for one hit, on top of
+    /// abilities, rank and doctrine.
+    pub fn hit(&self, src: &Entity, t: &Entity, kind: DamageKind) -> (i64, u32) {
+        let tick = self.tick;
+        let sd = abilities::unit_def(src);
+        let td = abilities::unit_def(t);
+        let mut m = 1000i64;
+        let direct = src.spec.splash_milli == 0;
+        if t.kind == EntityKind::Unit {
+            if direct && t.tac.smoke_until > tick {
+                m = m * 500 / 1000;
+            }
+            if td.is_some_and(|d| has(&d["front"]))
+                && matches!(kind, DamageKind::Cannon | DamageKind::Missile)
+                && facing(t, src.x, src.z)
+            {
+                m = m * 800 / 1000;
+            }
+        }
+        let team = self.teams[src.owner];
+        if sd.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
+            m = m * if self.prec[src.owner] { 1350 } else { 1200 } / 1000;
+        }
+        let ground =
+            t.kind == EntityKind::Building || (t.spec.class != UnitClass::Infantry && !airborne(t));
+        let mut stun = 0;
+        if ground
+            && self.cyber.get(src.owner).copied().unwrap_or(false)
+            && sd.is_some_and(|d| tagged(d, "arty"))
+            && t.emp_ticks == 0
+        {
+            stun = if t.kind == EntityKind::Building { 5 } else { 2 } * TPS as u32;
+        }
+        (m, stun)
+    }
+}
+
+/// Whether `t` faces the point within one radian (the JS `angDiff < 1`).
+pub(super) fn facing(t: &Entity, x: i32, z: i32) -> bool {
+    let (fx, fz) = (i64::from(t.tac.face.0), i64::from(t.tac.face.1));
+    if fx == 0 && fz == 0 {
+        return false;
+    }
+    let (dx, dz) = (i64::from(x - t.x), i64::from(z - t.z));
+    let len = hypot(dx, dz);
+    if len == 0 {
+        return true;
+    }
+    // cos(1 rad) = 0.5403
+    (fx * dx + fz * dz) * 10_000 > 5403 * 1000 * len
+}
+
+impl Game {
+    /// Teams with a powered Comms Relay.
+    fn relay_teams(&self) -> u32 {
+        let mut m = 0;
+        for (i, p) in self.players.iter().enumerate() {
+            if !p.defeated && !p.low_power && self.has_completed_role(i, "relay") {
+                m |= bit(p.team);
+            }
+        }
+        m
+    }
+
+    pub(super) fn spot(&self) -> Spot {
+        let tick = self.tick;
+        let relay = self.relay_teams();
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        let mut painted = BTreeMap::new();
+        let mut marked = BTreeMap::new();
+        for e in self.entities.values() {
+            let mut own = 0u32;
+            if e.tac.gps_until > tick {
+                continue;
+            }
+            for &(t, u) in &e.tac.painted {
+                if u > tick {
+                    own |= bit(t);
+                }
+            }
+            let mut all = own;
+            if relay != 0 {
+                for t in 0..32u8 {
+                    if relay & bit(t) != 0 && all & bit(t) == 0 && self.sees(t, e) {
+                        all |= bit(t);
+                    }
+                }
+            }
+            if own != 0 {
+                marked.insert(e.id, own);
+            }
+            if all != 0 {
+                painted.insert(e.id, all);
+            }
+        }
+        Spot {
+            tick,
+            painted,
+            marked,
+            cyber: (0..self.players.len())
+                .map(|i| self.has_completed_role(i, "cyber"))
+                .collect(),
+            prec: self
+                .players
+                .iter()
+                .map(|p| p.choice.as_deref() == Some("prec"))
+                .collect(),
+            teams,
+        }
+    }
+
+    /// Whether the Comms Relay of `team` reports long-range fire anywhere it
+    /// cannot see.
+    pub(super) fn relay_hears(&self, team: u8) -> bool {
+        self.relay_teams() & bit(team) != 0
+    }
+
+    /// A disguised VBIED is not picked as a target from further than its
+    /// `disg` range unless the shooter's team detected or painted it.
+    pub(super) fn disguised(&self, team: u8, sx: i32, sz: i32, t: &Entity) -> bool {
+        let Some(r) = abilities::unit_def(t).and_then(|d| d["disg"].as_f64()) else {
+            return false;
+        };
+        let tick = self.tick;
+        if t.detected.iter().any(|&(tm, u)| tm == team && u > tick) || t.tac.painted_by(team, tick)
+        {
+            return false;
+        }
+        distance_sq(sx, sz, t.x, t.z) > ((r * 1000.0) as i64).pow(2)
+    }
+
+    /// Mark enemy buildings around a point for `team` (JS `markArea`).
+    pub(super) fn mark_area(&mut self, team: u8, x: i32, z: i32, r: i32, secs: u64) {
+        let until = self.tick + secs * TPS;
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        for t in self.entities.values_mut() {
+            if t.kind != EntityKind::Building || t.hp <= 0 || teams[t.owner] == team {
+                continue;
+            }
+            let reach = i64::from(r) + i64::from(radius_of(t));
+            if distance_sq(t.x, t.z, x, z) < reach * reach {
+                t.tac.paint(team, until);
+            }
+        }
+    }
+
+    /// Auras that refresh every [`AURA_TICKS`]: painters, ECM, GPS jammers,
+    /// air search radar, smoke, satellites and short-lived drones.
+    pub(super) fn update_tactics(&mut self) {
+        let tick = self.tick;
+        if tick % AURA_TICKS != 0 {
+            return;
+        }
+        let till = tick + AURA_TICKS + 4;
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        // (kind, team, x, z, r, source id)
+        enum Aura {
+            Paint,
+            Ecm,
+            Gps,
+            Radar,
+        }
+        let mut auras: Vec<(Aura, u8, i32, i32, i64)> = Vec::new();
+        let mut smokes: Vec<(EntityId, u8, i32, i32)> = Vec::new();
+        let mut expired = Vec::new();
+        for e in self.entities.values() {
+            if e.inside.is_some() || e.emp_ticks > 0 || e.construction.is_some() {
+                continue;
+            }
+            if e.tac.expires > 0 && e.tac.expires <= tick {
+                expired.push(e.id);
+            }
+            let Some(d) = abilities::unit_def(e) else {
+                continue;
+            };
+            let team = teams[e.owner];
+            let dark = e.kind == EntityKind::Building
+                && self.players[e.owner].low_power
+                && d["power"].as_f64().unwrap_or(0.0) < 0.0;
+            if dark {
+                continue;
+            }
+            if has(&d["paint"]) || Self::scout_kit(e) {
+                let mut sight = d["sight"].as_f64().unwrap_or(16.0);
+                if Self::scout_kit(e) {
+                    sight *= 1.35;
+                }
+                auras.push((Aura::Paint, team, e.x, e.z, (sight * 1000.0) as i64));
+            }
+            if let Some(r) = d["ecm"].as_f64() {
+                auras.push((Aura::Ecm, team, e.x, e.z, (r * 1000.0) as i64));
+            }
+            if let Some(r) = d["gps"].as_f64() {
+                auras.push((Aura::Gps, team, e.x, e.z, (r * 1000.0) as i64));
+            }
+            if let Some(r) = d["radar"].as_f64() {
+                auras.push((Aura::Radar, team, e.x, e.z, (r * 1000.0) as i64));
+            }
+            if has(&d["smoke"])
+                && e.hp > 0
+                && e.hp * 10 < e.spec.hp * 6
+                && e.tac.smoke_ready <= tick
+            {
+                smokes.push((e.id, team, e.x, e.z));
+            }
+        }
+        // Painting only marks what the painter's team actually sees.
+        let mut paint_hits: Vec<(EntityId, u8)> = Vec::new();
+        for (kind, team, x, z, r) in &auras {
+            if !matches!(kind, Aura::Paint) {
+                continue;
+            }
+            for t in self.entities.values() {
+                if teams[t.owner] != *team
+                    && t.inside.is_none()
+                    && distance_sq(t.x, t.z, *x, *z) < r * r
+                    && self.sees(*team, t)
+                {
+                    paint_hits.push((t.id, *team));
+                }
+            }
+        }
+        for (id, team) in paint_hits {
+            if let Some(t) = self.entities.get_mut(&id) {
+                t.tac.paint(team, till);
+            }
+        }
+        let mut radar_seen: Vec<(u8, i32, i32)> = Vec::new();
+        for t in self.entities.values_mut() {
+            if t.inside.is_some() {
+                continue;
+            }
+            let tt = teams[t.owner];
+            for (kind, team, x, z, r) in &auras {
+                let near = distance_sq(t.x, t.z, *x, *z) < r * r;
+                if !near {
+                    continue;
+                }
+                match kind {
+                    Aura::Ecm if tt == *team && t.kind == EntityKind::Unit => {
+                        t.tac.ecm_until = till
+                    }
+                    Aura::Gps if tt == *team && t.kind == EntityKind::Unit && !airborne(t) => {
+                        t.tac.gps_until = till
+                    }
+                    Aura::Radar if tt != *team && airborne(t) => {
+                        if let Some(slot) = t.detected.iter_mut().find(|(tm, _)| tm == team) {
+                            slot.1 = slot.1.max(till);
+                        } else {
+                            t.detected.push((*team, till));
+                        }
+                        radar_seen.push((*team, t.x, t.z));
+                    }
+                    _ => {}
+                }
+            }
+            t.tac.painted.retain(|&(_, u)| u > tick);
+        }
+        for (team, x, z) in radar_seen {
+            self.reveals.push(Reveal {
+                team,
+                x,
+                z,
+                r: 4000,
+                until: till,
+            });
+        }
+        for (id, team, x, z) in smokes {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.tac.smoke_ready = tick + 30 * TPS;
+            }
+            for t in self.entities.values_mut() {
+                if teams[t.owner] == team
+                    && t.kind == EntityKind::Unit
+                    && !airborne(t)
+                    && distance_sq(t.x, t.z, x, z) < 7000 * 7000
+                {
+                    t.tac.smoke_until = tick + 6 * TPS;
+                }
+            }
+            self.events.push(GameEvent::Smoke { id, at: (x, z) });
+        }
+        for id in expired {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.hp = 0;
+            }
+        }
+        self.update_satellites();
+    }
+
+    /// Satellite launch centres: a launch, then a pass over every enemy
+    /// headquarters once a minute.
+    fn update_satellites(&mut self) {
+        let tick = self.tick;
+        let step = AURA_TICKS as u32;
+        let ids: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|e| {
+                e.kind == EntityKind::Building
+                    && e.construction.is_none()
+                    && e.emp_ticks == 0
+                    && !self.players[e.owner].low_power
+                    && abilities::unit_def(e).is_some_and(|d| d["sat"].is_object())
+            })
+            .map(|e| e.id)
+            .collect();
+        for id in ids {
+            let (owner, at, sat) = {
+                let e = &self.entities[&id];
+                (
+                    e.owner,
+                    (e.x, e.z),
+                    &abilities::unit_def(e).expect("filtered")["sat"],
+                )
+            };
+            let secs = |k: &str| (sat[k].as_f64().unwrap_or(0.0) * TPS as f64) as u32;
+            let e = self.entities.get_mut(&id).expect("listed");
+            if e.tac.sat == 0 {
+                e.tac.sat = 1;
+                e.tac.sat_left = secs("launch");
+            }
+            e.tac.sat_left = e.tac.sat_left.saturating_sub(step);
+            if e.tac.sat_left > 0 {
+                continue;
+            }
+            if e.tac.sat == 1 {
+                e.tac.sat = 2;
+                e.tac.sat_left = 15 * TPS as u32;
+                self.events.push(GameEvent::SatLaunch { owner, at });
+                continue;
+            }
+            e.tac.sat_left = secs("every").max(1);
+            let team = self.players[owner].team;
+            let wide = sat["wideUp"]
+                .as_str()
+                .is_some_and(|u| self.players[owner].upgrades.contains(u));
+            let r = (sat[if wide { "wide" } else { "r" }]
+                .as_f64()
+                .unwrap_or(38.0)
+                * 1000.0) as i32;
+            let dur = sat["dur"].as_f64().unwrap_or(3.0) * if wide { 2.0 } else { 1.0 };
+            let mark = sat["mark"].as_f64().unwrap_or(0.0) as u64;
+            let hqs: Vec<(i32, i32)> = (0..self.players.len())
+                .filter(|&i| !self.players[i].defeated && self.players[i].team != team)
+                .filter_map(|i| {
+                    self.entities
+                        .values()
+                        .find(|b| {
+                            b.owner == i
+                                && b.kind == EntityKind::Building
+                                && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
+                        })
+                        .map(|b| (b.x, b.z))
+                })
+                .collect();
+            for &(x, z) in &hqs {
+                self.reveals.push(Reveal {
+                    team,
+                    x,
+                    z,
+                    r,
+                    until: tick + (dur * TPS as f64) as u64,
+                });
+                if mark > 0 {
+                    self.mark_area(team, x, z, r, mark);
+                }
+            }
+            if !hqs.is_empty() {
+                self.events.push(GameEvent::SatPass { owner, hqs });
+            }
+        }
+    }
+
+    /// Buy the next mark of a power (JS `pmark`).
+    pub(super) fn mark_power(&mut self, owner: usize, id: &str) -> Result<(), GameError> {
+        let k = self.players[owner]
+            .powers
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or(GameError::PowerUnavailable)?;
+        let def = crate::data::GameCatalog::embedded()
+            .power(id)
+            .ok_or(GameError::PowerUnavailable)?;
+        let slot = self.players[owner].powers[k].clone();
+        let mk = slot.mk.max(1);
+        if !has(&def["mark"])
+            || mk >= 3
+            || self.tick < MARK_AFTER_SECS * TPS
+            || self.players[owner].rank < mk
+            || self.power_locked(owner, &slot)
+        {
+            return Err(GameError::PowerUnavailable);
+        }
+        let cost = MARK_COST[usize::from(mk - 1)];
+        if self.players[owner].credits < cost {
+            return Err(GameError::InsufficientCredits);
+        }
+        self.players[owner].credits -= cost;
+        self.players[owner].powers[k].mk = mk + 1;
+        self.events.push(GameEvent::PowerMarked {
+            owner,
+            power: id.to_owned(),
+            mark: mk + 1,
+        });
+        Ok(())
+    }
+
+    /// Whether a power can be marked up now, and what it costs.
+    pub fn mark_offer(&self, owner: usize, id: &str) -> Option<(u8, i32)> {
+        let slot = self
+            .players
+            .get(owner)?
+            .powers
+            .iter()
+            .find(|s| s.id == id)?;
+        let def = crate::data::GameCatalog::embedded().power(id)?;
+        let mk = slot.mk.max(1);
+        (has(&def["mark"])
+            && mk < 3
+            && self.tick >= MARK_AFTER_SECS * TPS
+            && self.players[owner].rank >= mk
+            && !self.power_locked(owner, slot))
+        .then(|| (mk + 1, MARK_COST[usize::from(mk - 1)]))
+    }
+
+    /// Marked strikes breach defenses and power plants: each mark past the
+    /// first takes 5% of their health on every hit.
+    pub(super) fn breach(&mut self, team: u8, x: i32, z: i32, r: i32, mk: u8) {
+        if mk <= 1 {
+            return;
+        }
+        let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        for t in self.entities.values_mut() {
+            if t.kind != EntityKind::Building || teams[t.owner] == team || t.hp <= 0 {
+                continue;
+            }
+            let Some(d) = abilities::unit_def(t) else {
+                continue;
+            };
+            if !(has(&d["w"]) || has(&d["pd"]) || has(&d["cbr"]) || d["role"] == "power") {
+                continue;
+            }
+            let reach = i64::from(r) + i64::from(radius_of(t)) * 6 / 10;
+            if distance_sq(t.x, t.z, x, z) <= reach * reach {
+                t.hp -= t.spec.hp * 5 * i32::from(mk - 1) / 100;
+            }
+        }
+    }
+}
