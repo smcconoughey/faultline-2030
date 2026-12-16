@@ -49,7 +49,7 @@ fn main() -> eframe::Result {
         wgpu_options,
         ..Default::default()
     };
-    audio::init();
+    audio::init(prefs::get().levels());
     eframe::run_native(
         "Faultline 2030",
         options,
@@ -131,6 +131,8 @@ pub enum Overlay {
     None,
     Pause,
     Help,
+    /// Options from the pause menu.
+    Options,
 }
 
 /// Per-player match statistics for the after-action report.
@@ -462,6 +464,7 @@ pub enum Screen {
     Credits,
     Record,
     Multi,
+    Options,
     Match,
 }
 
@@ -530,6 +533,10 @@ impl App {
             gpu_3d,
             loading: None,
         };
+        // FL_OPTIONS=1 opens the Options screen (screenshots).
+        if std::env::var_os("FL_OPTIONS").is_some() {
+            app.screen = Screen::Options;
+        }
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
         // FL_PLAY=<map> does the same with seat 0 played by you.
@@ -941,6 +948,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
+        audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
         let screen = ctx.content_rect();
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {

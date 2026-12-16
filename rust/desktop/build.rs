@@ -74,4 +74,26 @@ fn main() {
     }
     out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("art.rs"), out).unwrap();
+
+    // Recorded sound effects and the music loop (audio/<name>.wav, the
+    // files the browser's audio.js fetches). Missing files fall back to the
+    // synthesised recipes in audio.rs.
+    let snd = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../audio");
+    println!("cargo:rerun-if-changed={}", snd.display());
+    let mut sn: Vec<String> = fs::read_dir(&snd)
+        .map(|dir| {
+            dir.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".wav"))
+                .collect()
+        })
+        .unwrap_or_default();
+    sn.sort();
+    let mut out = String::from("pub static SOUNDS: &[(&str, &[u8])] = &[\n");
+    for n in &sn {
+        let path = snd.join(n).canonicalize().unwrap();
+        out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".wav"), path.display().to_string());
+    }
+    out += "];\n";
+    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("sounds.rs"), out).unwrap();
 }
