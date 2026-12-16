@@ -18,6 +18,7 @@ mod losses;
 mod civ;
 mod defense;
 mod motion;
+pub mod naval;
 mod tactics;
 mod rounds;
 mod scrap;
@@ -605,7 +606,9 @@ pub struct Entity {
     pub stuck_tries: u8,
     /// Spotting, scrap and per-unit tactical timers (see `tactics.rs`).
     #[serde(default)]
-    pub tac: Tactics,
+    pub tac: Tactics,    /// Ships: move goal, boarding and swarm state (see `naval.rs`).
+    #[serde(default)]
+    pub sea: naval::Sea,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -954,6 +957,9 @@ pub enum GameEvent {
     Spoofed { id: EntityId, at: (i32, i32) },
     /// A unit or building changed sides (subversion or a cyber takeover).
     Defected { id: EntityId, from: usize, to: usize, at: (i32, i32), building: bool },
+    /// A pirate skiff boarded an enemy vessel `id` and took it for `to`;
+    /// the skiff `by` is gone, its crew aboard the prize.
+    Boarded { by: EntityId, id: EntityId, from: usize, to: usize, at: (i32, i32) },
     /// A cyber specialist drained credits from a building it shut down.
     Siphoned { owner: usize, victim: usize, amount: i32 },
     /// A medic, repair vehicle or base patched a unit up.
@@ -1475,6 +1481,7 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 tac: Tactics::default(),
+                sea: naval::Sea::default(),
             },
         );
         Ok(id)
@@ -1932,6 +1939,7 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 tac: Tactics::default(),
+                sea: naval::Sea::default(),
             },
         );
         let builder = eligible
@@ -2262,7 +2270,7 @@ impl Game {
                 } else {
                     e.spec.can_target_ground
                 };
-                if !hittable {
+                if !hittable || !naval::may_hit(e, t) {
                     continue;
                 }
                 let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
@@ -2332,6 +2340,9 @@ impl Game {
     }
 
     pub fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
+        if !naval::coast_ok(self, def, x, z) {
+            return false;
+        }
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
         if x.abs().saturating_add(half) > self.half_extent_milli
             || z.abs().saturating_add(half) > self.half_extent_milli
@@ -2743,6 +2754,8 @@ impl Game {
                                 } else {
                                     target_class != UnitClass::Building || weapon.can_target_ground
                                 };
+                                let valid_class =
+                                    valid_class && naval::may_hit(entity, &snapshot[&target]);
                                 let scale =
                                     damage_multiplier_milli(weapon.damage_kind, target_class);
                                 if valid_class
@@ -2763,6 +2776,7 @@ impl Game {
                                     if target_class == UnitClass::Building {
                                         amount = amount * i64::from(weapon.bld_bonus_milli) / 1000;
                                     }
+                                    amount = amount * naval::ship_bonus(entity, &snapshot[&target]) / 1000;
                                     let (ability, era) = abilities::damage_multiplier(
                                         entity,
                                         &snapshot[&target],
@@ -3104,6 +3118,7 @@ impl Game {
                 * 1000;
             let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
+            let (x, z) = self.naval_spawn(building, &item.unit_id).unwrap_or((x, z));
             let rally = source.rally;
             let dark = source.dark;
             let unit_id = item.unit_id.clone();
@@ -3196,6 +3211,7 @@ impl Game {
             }
         }
         self.fire_tow();
+        self.update_naval();
         self.fire_nades();
         let landed = self.update_rounds(
             &mut damage,
@@ -3841,6 +3857,10 @@ fn move_unit(
         entity.path_target = None;
         entity.path_retry = 0;
         move_toward(entity, x, z);
+        return;
+    }
+    if naval::is_naval(entity) {
+        naval::move_ship(entity, x, z, terrain);
         return;
     }
     let infantry = entity.spec.class == UnitClass::Infantry;

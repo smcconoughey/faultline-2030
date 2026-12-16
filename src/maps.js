@@ -230,6 +230,23 @@ export const MAPS = [
     center: { towns: [[0, 0, 22, 7]] },
   },
   {
+    id: 'tidewater', name: 'Tidewater Strait', players: 2, N: 208, biome: 'desert', sym: 2, seed: 131, sea: 178, strait: { w: 30, wob: 30 },
+    desc: 'Two large islands face each other across a deep strait. One causeway runs through the oil platform in the middle and is the only way across on foot; everything else goes by sea or air. Each base has a sheltered harbour, and the enemy fleet can reach it.',
+    sector: {
+      starts: [[-34, -128]],
+      lakes: [[-104, -174, 34, 24], [108, -36, 16, 14]],
+      mesas: [[52, -156, 14, 9, 8], [-178, -108, 10, 18, 8]],
+      hills: [[44, -92, 22, 15, 5], [-102, -78, 18, 14, 4]],
+      roads: [{ pts: [[-34, -128], [-20, -96], [-6, -70], [0, -40]], w: 8 }, { pts: [[-34, -128], [-84, -110], [-140, -84], [-164, -56]], w: 5 }, { pts: [[-34, -128], [20, -116], [84, -104], [140, -76]], w: 5 }],
+      forests: [[-70, -136, 14, .45], [124, -112, 18, .5], [-150, -150, 14, .45], [8, -186, 12, .4]],
+      towns: [[-60, -66, 16, 6, 'port'], [96, -126, 12, 4]],
+      piles: [[-72, -156], [12, -160], [-96, -124], [40, -126]],
+      derricks: [[-138, -92], [128, -70], [52, -60]],
+      forts: [[18, -50]],
+    },
+    center: { roads: [{ pts: [[0, -44], [0, 44]], w: 9 }], refineries: [[0, 0]] },
+  },
+  {
     id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97,
     desc: 'Four bases around a steel town and its refinery. A rail embankment walls off each base with one underpass, and the slag heaps between neighbours are the only high ground for miles.',
     sector: {
@@ -326,6 +343,7 @@ export function buildMap(def) {
     for (const f of X.lakes) { const d = ellD(x, z, f, false) + wob * .3; if (d < 1.5) h = lerp(-3, h, sstep(.72, 1.4, d)); }
     for (const r of X.rivers) { const d = polyDist(x, z, r.pts) / (r.w / 2) + wob * .35; if (d < 1.9) h = lerp(-2.6, h, sstep(.7, 1.8, d)); }
     if (def.sea) { const r = hyp(x, z) + (kal(x, z, .02) - .5) * 44; if (r > def.sea) h = lerp(h, -4, sstep(def.sea, def.sea + 24, r)); }
+    if (def.strait) { const S = def.strait, d = Math.abs(z) + (kal(x, z, .016) - .5) * S.wob; h = lerp(-4, h, sstep(S.w, S.w + 18, d)); }
     const rd = roadSegs.length ? roadDist(x, z) : 99;
     fRoad[i] = rd;
     if (rd < 9) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }

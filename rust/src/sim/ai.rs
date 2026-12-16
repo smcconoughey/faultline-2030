@@ -96,6 +96,9 @@ pub struct BotMemory {
     pub research_at: f64,
     #[serde(default)]
     pub power_at: f64,
+    /// Fleet value when the last naval sortie sailed.
+    #[serde(default)]
+    pub navy_launch: f64,
 }
 
 struct Difficulty {
@@ -189,7 +192,7 @@ fn milli(v: f64) -> i32 {
 impl Game {
     /// Uniform number in [0, 1) from the simulation's seeded generator, like
     /// `G.rng()` in the JS reference.
-    fn bot_random(&mut self) -> f64 {
+    pub(super) fn bot_random(&mut self) -> f64 {
         f64::from(self.rng.next_u32()) / 4_294_967_296.0
     }
 
@@ -224,7 +227,7 @@ impl Game {
     /// keeps a lane free around the player's other buildings. Port of
     /// `findSpot` in `src/ai.js`; distances in map units.
     #[allow(clippy::too_many_arguments)]
-    fn bot_find_spot(
+    pub(super) fn bot_find_spot(
         &mut self,
         owner: usize,
         def: &Value,
@@ -455,6 +458,7 @@ impl Game {
                     && u.armed()
                     && !u.flag("income")
                     && !u.flag("auto")
+                    && !u.flag("naval")
                     && !support.iter().any(|s| s.id == u.id)
             })
             .collect();
@@ -532,6 +536,10 @@ impl Game {
             {
                 want = Some("power".into());
             }
+            // On a sea map the yard jumps the queue once the factory is up.
+            if want.is_none() && self.bot_wants_yard(owner, level, t, base, foe_home) {
+                want = Some("navalyard".into());
+            }
             if want.is_none() {
                 let mut need: BTreeMap<&str, usize> = BTreeMap::new();
                 for role in &a.build_order {
@@ -568,6 +576,7 @@ impl Game {
             if want.is_none() && credits > 2500 && a.extra < 10 {
                 let skip = [
                     "ied", "decoy", "turret", "aa", "super", "intel", "bunker", "tower", "traps",
+                    "navalyard",
                 ];
                 let late: Vec<String> = f["builds"]
                     .as_array()
@@ -1166,6 +1175,9 @@ impl Game {
         if d.powers {
             self.bot_generals(owner, a, &army, &attackers, intruder, base, gather, fdir, foe, &enemies, t, d.first);
         }
+
+        // Ships: naval yard, fleet and sorties (naval.rs).
+        self.bot_navy(owner, level, a, base, foe_home, t);
 
         // Derricks: send capture infantry to the nearest one not yet ours.
         if t > a.capture_at {

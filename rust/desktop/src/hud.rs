@@ -398,6 +398,15 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{name} has been turned by the enemy!"), MsgKind::Warn, Some("defect"));
             }
         }
+        GameEvent::Boarded { id, from, to, .. } => {
+            let name = m.src.game().entities.get(&id).and_then(|e| e.catalog_id.clone());
+            let name = name.as_deref().and_then(|c| cat::cat().unit(c)).map_or("Ship", |d| cat::s(d, "name")).to_owned();
+            if mine(to) {
+                m.msg(&format!("Boarders took the {name}! She sails under our flag now."), MsgKind::Good, Some("defect"));
+            } else if mine(from) {
+                m.msg(&format!("Pirates boarded our {name}!"), MsgKind::Warn, Some("defect"));
+            }
+        }
         GameEvent::Siphoned { owner, victim, amount } => {
             if mine(owner) {
                 m.msg(&format!("Siphoned ${amount} from the enemy."), MsgKind::Good, Some("siphon"));

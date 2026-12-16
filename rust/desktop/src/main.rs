@@ -539,6 +539,12 @@ impl App {
                     sl.kind = menu::SlotKind::Ai(2);
                 }
             }
+            // FL_FACTIONS=coalition,ashfall: pick the sides (screenshots).
+            if let Ok(v) = std::env::var("FL_FACTIONS") {
+                for (sl, f) in s.slots.iter_mut().zip(v.split(',')) {
+                    sl.faction = [Faction::Coalition, Faction::Meridian, Faction::Ashfall].into_iter().find(|x| x.key() == f);
+                }
+            }
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 if let Some(m) = &mut app.m {
@@ -627,9 +633,37 @@ impl App {
                             let mut placed = Vec::new();
                             for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
                                 let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                let naval = cat::cat().unit(id).is_some_and(|d| d["naval"].as_bool() == Some(true));
                                 if let Some(t) = g.terrain.as_ref() {
                                     let (a, b) = t.world_cell(x, z);
-                                    if let Some((a, b)) = t.nearest_walkable(a, b, false, 20) {
+                                    if naval {
+                                        // Ships: the nearest open water, in a row along it.
+                                        let (sa, sb) = t.world_cell(cx, cz);
+                                        let found = (0..90).find_map(|r: i32| {
+                                            (-r..=r).flat_map(|i| [(sa + i, sb - r), (sa + i, sb + r), (sa - r, sb + i), (sa + r, sb + i)])
+                                                .find(|&(i, j)| t.water_body(i, j) != 0 && t.shore_distance(i, j) >= 3)
+                                        });
+                                        if let Some((i, j)) = found {
+                                            let body = t.water_body(i, j);
+                                            let (wx, wz) = t.cell_center(i, j);
+                                            let (p, q) = t.world_cell(wx + (k as i32 % 5 - 2) * 9000, wz + (k as i32 / 5) * 9000);
+                                            if let Some((p, q)) = t.nearest_water(p, q, body, 30, 2) {
+                                                (x, z) = t.cell_center(p, q);
+                                            }
+                                        }
+                                    } else if id.ends_with("_navalyard") {
+                                        // Yards: the coastal spot nearest the base.
+                                        if let Some(def) = cat::cat().building(id) {
+                                            let spot = (0..60).find_map(|r: i32| {
+                                                (-r..=r).flat_map(|i| [(i, -r), (i, r), (-r, i), (r, i)])
+                                                    .map(|(i, j)| (sx + i * 2000, sz + j * 2000))
+                                                    .find(|&(px, pz)| g.can_place_building(def, px, pz))
+                                            });
+                                            if let Some(p) = spot {
+                                                (x, z) = p;
+                                            }
+                                        }
+                                    } else if let Some((a, b)) = t.nearest_walkable(a, b, false, 20) {
                                         (x, z) = t.cell_center(a, b);
                                     }
                                 }

@@ -249,6 +249,15 @@ impl Game {
         let Some(t) = self.terrain.as_ref() else {
             return (x, z);
         };
+        if naval::is_naval(e) {
+            // Ships keep to the water they float in.
+            let (sx, sz) = t.world_cell(e.x, e.z);
+            let (cx, cz) = t.world_cell(x, z);
+            let body = t.water_body(sx, sz);
+            return t
+                .nearest_water(cx, cz, body, 40, 2)
+                .map_or((x, z), |(a, b)| if (a, b) == (cx, cz) { (x, z) } else { t.cell_center(a, b) });
+        }
         let inf = e.spec.class == UnitClass::Infantry;
         let (cx, cz) = t.world_cell(x, z);
         if t.walkable_cell(cx, cz, inf) {
@@ -267,6 +276,7 @@ impl Game {
             z: i64,
             r: i64,
             air: bool,
+            sea: bool,
             inf: bool,
             moving: bool,
         }
@@ -281,6 +291,7 @@ impl Game {
                 z: i64::from(e.z),
                 r: radius(e),
                 air: e.spec.class == UnitClass::Aircraft,
+                sea: naval::is_naval(e),
                 inf: e.spec.class == UnitClass::Infantry,
                 moving: travelling(&e.order) || !e.path.is_empty(),
             })
@@ -314,7 +325,7 @@ impl Game {
                     };
                     for &j in list {
                         let o = &us[j];
-                        if o.id == u.id || o.air != u.air {
+                        if o.id == u.id || o.air != u.air || o.sea != u.sea {
                             continue;
                         }
                         let (dx, dz) = (u.x - o.x, u.z - o.z);
@@ -392,10 +403,10 @@ impl Game {
                 None => true,
                 Some(_) if e.spec.class == UnitClass::Aircraft => true,
                 Some(t) => {
-                    let inf = e.spec.class == UnitClass::Infantry;
+                    let sea = naval::is_naval(e);
                     let free = |x: i32, z: i32| {
                         let (cx, cz) = t.world_cell(x, z);
-                        t.walkable_cell(cx, cz, inf) && !blocked.blocked(cx, cz)
+                        naval::passable(t, e, cx, cz) && (sea || !blocked.blocked(cx, cz))
                     };
                     free(nx, nz) || !free(e.x, e.z)
                 }

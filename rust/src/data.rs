@@ -10,6 +10,8 @@ use serde_json::Value;
 use std::sync::OnceLock;
 
 const EMBEDDED_CATALOG: &str = include_str!("../data/catalog.json");
+/// Rust-only naval warfare: yards, ships and naval upgrades (see [`merge_naval`]).
+const EMBEDDED_NAVAL: &str = include_str!("../data/naval.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
@@ -156,8 +158,12 @@ impl GameCatalog {
     pub fn embedded() -> &'static Self {
         static CATALOG: OnceLock<GameCatalog> = OnceLock::new();
         CATALOG.get_or_init(|| {
-            Self::from_json(EMBEDDED_CATALOG)
-                .expect("generated game catalog must be valid JSON with a supported schema")
+            let mut c = Self::from_json(EMBEDDED_CATALOG)
+                .expect("generated game catalog must be valid JSON with a supported schema");
+            let naval: Value =
+                serde_json::from_str(EMBEDDED_NAVAL).expect("naval.json must be valid JSON");
+            merge_naval(&mut c.raw, &naval);
+            c
         })
     }
 
@@ -218,6 +224,87 @@ impl GameCatalog {
         match self.raw[key].as_object() {
             Some(value) => Box::new(value.iter().map(|(k, v)| (k.as_str(), v))),
             None => Box::new(std::iter::empty()),
+        }
+    }
+}
+
+/// Merge the Rust-side naval file into a parsed catalog: each faction gets a
+/// naval yard (role `navalyard`) on its build list that trains the
+/// faction's ships, the ships themselves, the naval upgrades researched at
+/// the yard, and the `navyW` weights its bot uses.
+pub fn merge_naval(raw: &mut Value, naval: &Value) {
+    let factions: Vec<String> = raw["factions"]
+        .as_object()
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default();
+    for f in &factions {
+        let ashfall = f == "ashfall";
+        let mut b = naval["building"].as_object().cloned().unwrap_or_default();
+        let id = format!("{f}_navalyard");
+        let size = b.get("size").and_then(Value::as_f64).unwrap_or(5.0);
+        let scale = |b: &mut serde_json::Map<String, Value>, k: &str| {
+            if let Some(v) = b.get(k).and_then(Value::as_f64) {
+                // Ashfall builds are a fifth cheaper and weaker, and need no power.
+                let v = if k == "cost" { (v * 0.8 / 50.0).round() * 50.0 } else { (v * 0.8).round() };
+                b.insert(k.into(), v.into());
+            }
+        };
+        if ashfall {
+            scale(&mut b, "cost");
+            scale(&mut b, "hp");
+            b.insert("power".into(), 0.into());
+        }
+        b.insert("id".into(), id.clone().into());
+        b.insert("role".into(), "navalyard".into());
+        b.insert("f".into(), f.clone().into());
+        b.insert("name".into(), naval["names"][f].clone());
+        b.insert("kind".into(), "bld".into());
+        b.insert("armor".into(), "bld".into());
+        b.insert("tags".into(), serde_json::json!(["bld"]));
+        // r = size * CS / 2 with CS = 2, as data.js lays out buildings.
+        b.insert("r".into(), size.into());
+        if let Some(o) = raw["buildings"].as_object_mut() {
+            o.insert(id, Value::Object(b));
+        }
+        let fd = &mut raw["factions"][f.as_str()];
+        if let Some(names) = fd["names"].as_object_mut() {
+            names.insert("navalyard".into(), naval["names"][f].clone());
+        }
+        if let Some(builds) = fd["builds"].as_array_mut() {
+            if !builds.iter().any(|v| v == "navalyard") {
+                builds.push("navalyard".into());
+            }
+        }
+        if let Some(trains) = fd["trains"].as_object_mut() {
+            trains.insert("navalyard".into(), naval["trains"][f].clone());
+        }
+        fd["navyW"] = naval["navyW"][f].clone();
+    }
+    if let Some(units) = naval["units"].as_object() {
+        for (id, u) in units {
+            let mut u = u.as_object().cloned().unwrap_or_default();
+            u.insert("id".into(), id.clone().into());
+            u.insert("kind".into(), "unit".into());
+            u.insert("naval".into(), true.into());
+            u.insert("mk".into(), "ship".into());
+            u.entry("turn").or_insert(2.into());
+            if let Some(o) = raw["units"].as_object_mut() {
+                o.insert(id.clone(), Value::Object(u));
+            }
+        }
+    }
+    for u in naval["upgrades"].as_array().into_iter().flatten() {
+        let (Some(id), Some(f)) = (u["id"].as_str(), u["f"].as_str()) else {
+            continue;
+        };
+        if raw["upgradesById"].get(id).is_some() {
+            continue;
+        }
+        if let Some(by_id) = raw["upgradesById"].as_object_mut() {
+            by_id.insert(id.to_owned(), u.clone());
+        }
+        if let Some(list) = raw["upgrades"][f].as_array_mut() {
+            list.push(u.clone());
         }
     }
 }
