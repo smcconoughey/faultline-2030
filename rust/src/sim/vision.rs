@@ -4,8 +4,8 @@
 //! Each team keeps two bit grids over the map in 4-unit cells: what it can
 //! see right now and what it has ever seen. Every unit, every finished
 //! building and every building site with progress reveals a disc of its
-//! catalog sight radius. Ground units standing above 6.5 height see 20%
-//! further. Vision is refreshed every 8 ticks, like the JS game.
+//! catalog sight radius. Ground units on high ground see further
+//! (`elevation::sight_mult`: +5% per unit above the plain, up to +30%). Vision is refreshed every 8 ticks, like the JS game.
 //!
 //! Not ported yet: jamming (sight x0.6), stealth/infiltration/ghillie hiding,
 //! timed reveals from powers and exposed players.
@@ -143,11 +143,13 @@ impl Game {
                 .and_then(|d| d["sight"].as_f64())
                 .map_or(f64::from(e.spec.range_milli), |s| s * 1000.0)
                 .max(f64::from(e.civ_sight));
-            let high = e.kind == EntityKind::Unit
-                && e.spec.class != UnitClass::Aircraft
-                && self.terrain_height_at(e.x, e.z).is_some_and(|h| h > 6.5);
+            let height = if e.kind == EntityKind::Unit && e.spec.class != UnitClass::Aircraft {
+                self.terrain_height_at(e.x, e.z)
+            } else {
+                None
+            };
             let team = self.players[e.owner].team;
-            let mut sight = if high { sight * 1.2 } else { sight };
+            let mut sight = height.map_or(sight, |h| sight * super::elevation::sight_mult(h));
             if let Some(d) = def {
                 sight *= self.sight_mult(e.owner, d);
             }

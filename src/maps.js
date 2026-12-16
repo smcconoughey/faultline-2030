@@ -282,6 +282,26 @@ export const MAPS = [
     center: { towns: [[0, 0, 42, 32, 'tankfarm']], forts: [[0, 0]] },
   },
 ];
+/* Walkable high ground (sector frame, [x, z, rx, rz, h]) placed beside the lanes between bases and the
+   middle. Every hill is gentle enough to stay passable (no slope over the 1.55-per-cell cliff limit) and is
+   rotated with the sector, so each side gets the same hills. Units on top fight with the elevation rules. */
+export const HIGH_GROUND = {
+  dustdevil: [[-40, -84, 18, 18, 5.6], [-48, -8, 20, 12, 3.8]],
+  frostline: [[-28, -64, 16, 16, 5.0], [76, 120, 25, 15, 4.7]],
+  breakwater: [[96, 48, 16, 16, 5.0], [80, -64, 25, 15, 4.7]],
+  serpent: [[160, -36, 16, 16, 5.0], [132, -88, 25, 15, 4.7]],
+  tripoint: [[72, -92, 21, 21, 6.6], [-68, -156, 20, 12, 3.8]],
+  crossroads: [[32, -120, 16, 16, 5.0], [80, -48, 20, 12, 3.8]],
+  atoll: [[100, 40, 16, 16, 5.0]],
+  whiteout: [[-80, 108, 24, 24, 7.5], [-88, -100, 20, 12, 3.8]],
+  slagworks: [[72, 164, 16, 16, 5.0], [80, -164, 25, 15, 4.7]],
+  starfall: [[-208, -116, 18, 18, 5.6], [172, -164, 20, 12, 3.8]],
+  manifold: [[24, -84, 16, 16, 5.0], [-136, 160, 25, 15, 4.7]],
+  sixwinds: [[-104, -184, 21, 21, 6.6], [-160, -164, 20, 12, 3.8]],
+  circuit: [[-32, -72, 16, 16, 5.0], [104, -200, 20, 12, 3.8]],
+  twinfronts: [[-172, -4, 16, 16, 5.0], [128, 160, 20, 12, 3.8], [128, -160, 16, 16, 5.0], [-44, -100, 20, 12, 3.8]],
+};
+for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
 MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
@@ -472,6 +492,26 @@ export function buildMap(def) {
     const x = rng.range(-HALF + 8, HALF - 8), z = rng.range(-HALF + 8, HALF - 8), rk = fieldAt(fRock, x, z), c = cellOf(x, z);
     if (blk[c] === 1 || blk[c] === 4 || getH(x, z) < .6) continue;
     if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
+  }
+
+  /* boulders strewn over the hills, laid out once per hill and copied to its rotated twins */
+  const secHills = (def.sector && def.sector.hills || []).length;
+  for (let j = 0; j < X.hills.length; j++) {
+    const f = X.hills[j];
+    if (f[4] < 2.5 || f[6] > 0) continue;
+    const pts = [];
+    for (let i = 0, n = Math.round(Math.max(f[2], f[3]) * .6); i < n; i++) {
+      const a = rng() * TAU, d = .25 + Math.sqrt(rng()) * .65;
+      pts.push([Math.cos(a) * d * f[2], Math.sin(a) * d * f[3], rng.range(.45, 1.5), rng() * TAU, rng()]);
+    }
+    for (let k = 0, reps = f[6] === 0 ? def.sym : 1; k < reps; k++) {
+      const g = f[6] === 0 ? X.hills[k * secHills + j] : f, a = g[5] || 0;
+      for (const [lx, lz, s, rot, seed] of pts) {
+        const [ox, oz] = rot2(lx, lz, a), x = g[0] + ox, z = g[1] + oz;
+        if (blk[cellOf(x, z)] || !clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3) continue;
+        M.rocks.push({ x, z, y: getH(x, z), s, rot: rot + a, seed });
+      }
+    }
   }
 
   M.roads = X.roads;

@@ -1,6 +1,6 @@
 **Goal.** Destroy every enemy building. Your Dozer (or Worker) constructs buildings; haulers collect from supply piles and deliver to a supply depot or your headquarters. Rifle infantry capture oil derricks and refineries for steady income.
 
-**Ground.** Units on high ground shoot and see farther. Right-click a civilian building or a strongpoint with infantry to garrison it: they fire out, cannot be hit until it falls, and get extra sight and range from tall buildings and strongpoints.
+**Ground.** Every map has hills. Tanks, guns and rifles firing down from a hill hit up to 15% harder and reach up to 12% farther; firing up at one does up to 15% less. A crest blocks direct fire, so units behind a hill are safe from guns on the far side until someone climbs or goes around (artillery, rockets and aircraft fire over it). Climbing is slow, downhill a little quicker, and the higher a unit stands the farther it sees: selected units on a hill show ▲ HIGH GROUND. Right-click a civilian building or a strongpoint with infantry to garrison it: they fire out, cannot be hit until it falls, and get extra sight and range from tall buildings and strongpoints.
 
 ⟦Left click⟧ select · ⟦drag⟧ box select · ⟦double click⟧ select all of a type · ⟦Right click⟧ move, attack, gather, capture, repair or set a rally point.
 

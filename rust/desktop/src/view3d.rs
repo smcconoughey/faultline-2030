@@ -747,9 +747,11 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let sp = w.splat_size;
     let splat = texture(device, queue, "splat", sp, sp, 1, &w.splat, lin, false, false);
+    // R: water depth range (-6..6), G: full land range (-6..18) for relief shading.
     let hd: Vec<u8> = hts.iter().flat_map(|h| {
         let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
-        [c, c, c, 255]
+        let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        [c, l, c, 255]
     }).collect();
     let htex = texture(device, queue, "heights", v as u32, v as u32, 1, &hd, lin, false, false);
     let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
