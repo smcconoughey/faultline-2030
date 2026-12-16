@@ -264,7 +264,7 @@ impl Game {
                     let u = 0.3 + self.crate_rnd() * 0.4;
                     let (dx, dz) = DIRS[(self.crate_rnd() * 32.0) as usize % 32];
                     let s =
-                        ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt() * 0.18 * self.crate_rnd();
+                        crate::sim::exact_hypot(bx - ax, bz - az) * 0.18 * self.crate_rnd();
                     x = ax + (bx - ax) * u + dx * s;
                     z = az + (bz - az) * u + dz * s;
                 }
