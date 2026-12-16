@@ -462,6 +462,10 @@ impl App {
             for sl in &mut s.slots {
                 sl.kind = menu::SlotKind::Ai(2);
             }
+            // FL_NOFOG: watch with fog of war off.
+            if std::env::var("FL_NOFOG").is_ok() {
+                s.fog = false;
+            }
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 if let Some(m) = &mut app.m {
@@ -525,7 +529,10 @@ impl App {
                             }
                         }
                     }
-                    // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre.
+                    // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
+                    // (or near FL_DUEL_AT=<x>,<z>).
+                    let at: Vec<i32> = std::env::var("FL_DUEL_AT").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|f| (f * 1000.0) as i32).collect()).unwrap_or_default();
+                    let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
@@ -533,13 +540,27 @@ impl App {
                                     let x = (k as i32 % 4 - 2) * 3000;
                                     let dir = if side == 0 { -1 } else { 1 };
                                     let z = dir * (12000 + (k as i32 / 4) * 3000);
-                                    g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x, z }).ok();
+                                    g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
                                 }
                             }
                         }
-                        m.cam.x = 0.0;
-                        m.cam.z = 0.0;
+                        m.cam.x = ox as f32 / 1000.0;
+                        m.cam.z = oz as f32 / 1000.0;
                         m.cam.dist = 60.0;
+                    }
+                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
+                    if let Ok(v) = std::env::var("FL_CAM") {
+                        let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+                        if f.len() >= 2 {
+                            m.cam.x = f[0];
+                            m.cam.z = f[1];
+                        }
+                        if let Some(d) = f.get(2) {
+                            m.cam.dist = *d;
+                        }
+                        if let Some(y) = f.get(3) {
+                            m.cam.yaw = *y;
+                        }
                     }
                 }
             }

@@ -171,6 +171,24 @@ fn nz(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, k: f32) -> vec4<f32> {
   return textureSampleGrad(t_noise, s_rep, uv * k, dx * k, dy * k);
 }
 
+// Terrain height (map units) from the relief channel of the height texture.
+fn relief_h(xz: vec2<f32>) -> f32 {
+  let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  return textureSampleLevel(t_h, s_clamp, uv, 0.0).g * 24.0 - 6.0;
+}
+// How far a point stands above (+) or sits below (-) the ground around it:
+// a ring at r and one at 2.6r, weighted toward the near one.
+fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
+  var near = 0.0;
+  var far = 0.0;
+  for (var k = 0; k < 8; k++) {
+    let a = f32(k) * 0.7853982 + 0.39;
+    let d = vec2(cos(a), sin(a));
+    near += relief_h(xz + d * r);
+    far += relief_h(xz + d * r * 2.6);
+  }
+  return (h - near / 8.0) * 0.65 + (h - far / 8.0) * 0.35;
+}
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let suv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
@@ -235,11 +253,48 @@ fn nz(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, k: f32) -> vec4<f32> {
     pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.8, rb);
     rg = mix(rg, q.n.z * 0.9, rb);
   }
+  // Slopes: worn earth on the flanks of hills, bare rock where it gets steep
+  // (the splat only marks mesa cliffs), broken up by noise and kept off roads.
+  let open = (1.0 - sp.a) * (1.0 - smoothstep(0.45, 0.55, sb)) * (1.0 - i.skirt);
+  let flank = smoothstep(0.975, 0.9, wn.y) * open * smoothstep(0.25, 0.6, n2 * 0.6 + n3 * 0.4 + 0.1);
+  if (flank > 0.004) {
+    let q = lay(1, p, gx.xz, gy.xz);
+    let w = hb(flank * 0.8, dot(q.a, vec3(0.5)) + (n3 - 0.5) * 0.5);
+    col = mix(col, q.a * (0.88 + 0.2 * n2), w);
+    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
+    rg = mix(rg, q.n.z, w);
+  }
+  let steep = smoothstep(0.9, 0.78, wn.y) * open * (1.0 - sp.g);
+  if (steep > 0.004) {
+    var bw = pow(abs(wn), vec3(5.0));
+    bw = bw / (bw.x + bw.y + bw.z);
+    let qx = lay(2, wp.zy, gx.zy, gy.zy);
+    let qz = lay(2, wp.xy, gx.xy, gy.xy);
+    let qy = lay(2, p, gx.xz, gy.xz);
+    let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
+    let w = hb(steep, n3 * 0.5 + n2 * 0.5);
+    col = mix(col, a2 * (0.82 + 0.36 * n2), w);
+    pert = mix(pert, (vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z) * 1.5, w);
+    rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
+  }
+  // Elevation: sun-bleached, drier ground up high, deeper colour in the lows.
+  let hi = smoothstep(3.6, 9.0, wp.y) * (1.0 - i.skirt);
+  col = mix(col, col * vec3(1.1, 1.06, 0.95) + vec3(0.012, 0.01, 0.006), hi * 0.7);
+  let lo = smoothstep(1.9, 0.8, wp.y) * smoothstep(0.1, 0.5, wp.y);
+  col = col * mix(1.0, 0.88, lo);
+  // Relief: crests catch light, hollows and the feet of slopes fall into
+  // shade, so hills read at a glance from the RTS camera.
+  let pr = prominence(wp.xz, wp.y, 4.0) * (1.0 - i.skirt);
+  let ao = clamp(1.0 + pr * 0.075, 0.72, 1.15);
+  col = col * ao;
   col = col * (0.9 + 0.2 * n4);
   let wet = smoothstep(0.7, 0.05, wp.y);
   col = mix(col, col * vec3(0.55, 0.56, 0.56), wet);
   rg = mix(rg, 0.25, wet * 0.8);
-  let n = normalize(wn + pert * 1.7);
+  // Light the ground as if its slopes were steeper than they are, so gentle
+  // hills still show a lit and a shaded side from the high RTS camera.
+  let wl = normalize(vec3(wn.x * 1.9, wn.y, wn.z * 1.9));
+  let n = normalize(wl + pert * 1.7);
   let v = normalize(g.eye.xyz - wp);
   let c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.35, shadow(wp));
   let fw = fow_at(wp.xz);

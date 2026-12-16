@@ -476,6 +476,26 @@ export function buildMap(def) {
     if ((rk > .05 && rk < .6) || rng() < .04) { if (!blk[c] && (!clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3)) continue; M.rocks.push({ x, z, y: getH(x, z), s: rng.range(.5, 1.9) * (rk > .05 ? 1.2 : .7), rot: rng() * TAU, seed: rng() }); }
   }
 
+  /* boulders strewn over the hills, laid out once per hill and copied to its rotated twins */
+  const secHills = (def.sector && def.sector.hills || []).length;
+  for (let j = 0; j < X.hills.length; j++) {
+    const f = X.hills[j];
+    if (f[4] < 2.5 || f[6] > 0) continue;
+    const pts = [];
+    for (let i = 0, n = Math.round(Math.max(f[2], f[3]) * .6); i < n; i++) {
+      const a = rng() * TAU, d = .25 + Math.sqrt(rng()) * .65;
+      pts.push([Math.cos(a) * d * f[2], Math.sin(a) * d * f[3], rng.range(.45, 1.5), rng() * TAU, rng()]);
+    }
+    for (let k = 0, reps = f[6] === 0 ? def.sym : 1; k < reps; k++) {
+      const g = f[6] === 0 ? X.hills[k * secHills + j] : f, a = g[5] || 0;
+      for (const [lx, lz, s, rot, seed] of pts) {
+        const [ox, oz] = rot2(lx, lz, a), x = g[0] + ox, z = g[1] + oz;
+        if (blk[cellOf(x, z)] || !clearOf(x, z, 2) || fieldAt(fRoad, x, z) < 3) continue;
+        M.rocks.push({ x, z, y: getH(x, z), s, rot: rot + a, seed });
+      }
+    }
+  }
+
   M.roads = X.roads;
   M.buildSplat = () => buildSplat(M);
   M.miniColors = () => miniColors(M);

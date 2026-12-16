@@ -75,7 +75,11 @@ pub fn height_edge(terrain: &crate::terrain::TerrainMap, shooter: &Entity, targe
 /// Damage multiplier (milli) for firing across `dh` units of height.
 pub fn damage_milli(kind: DamageKind, dh: f64) -> i64 {
     let edge = (dh.clamp(-EDGE_CAP, EDGE_CAP) * DAMAGE_PER_UNIT_MILLI as f64).round() as i64;
-    let edge = if kind == DamageKind::Missile { edge / 2 } else { edge };
+    let edge = if kind == DamageKind::Missile {
+        edge / 2
+    } else {
+        edge
+    };
     1000 + edge
 }
 
@@ -85,7 +89,12 @@ pub fn range_mult(dh: f64) -> f64 {
 }
 
 /// Effective weapon range against this target, in milli-units.
-pub fn range_vs(terrain: Option<&crate::terrain::TerrainMap>, shooter: &Entity, target: &Entity, base: f64) -> f64 {
+pub fn range_vs(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+    base: f64,
+) -> f64 {
     match terrain {
         Some(t) if applies(shooter, target) => base * range_mult(height_edge(t, shooter, target)),
         _ => base,
@@ -95,8 +104,17 @@ pub fn range_vs(terrain: Option<&crate::terrain::TerrainMap>, shooter: &Entity, 
 /// Whether the ground between shooter and target leaves a clear line of
 /// fire. Samples every 1.5 units along the middle of the line (the ends sit
 /// on the shooter's and target's own ground, which the bodies clear).
-pub fn line_of_fire(terrain: &crate::terrain::TerrainMap, shooter: &Entity, target: &Entity) -> bool {
-    let (x0, z0, x1, z1) = (f64::from(shooter.x), f64::from(shooter.z), f64::from(target.x), f64::from(target.z));
+pub fn line_of_fire(
+    terrain: &crate::terrain::TerrainMap,
+    shooter: &Entity,
+    target: &Entity,
+) -> bool {
+    let (x0, z0, x1, z1) = (
+        f64::from(shooter.x),
+        f64::from(shooter.z),
+        f64::from(target.x),
+        f64::from(target.z),
+    );
     let len = ((x1 - x0).powi(2) + (z1 - z0).powi(2)).sqrt();
     if len < 4000.0 {
         return true;
@@ -120,7 +138,11 @@ pub fn line_of_fire(terrain: &crate::terrain::TerrainMap, shooter: &Entity, targ
 
 /// Whether `shooter` can put direct fire on `target` over the ground
 /// between them (always true for indirect fire, air and maps without terrain).
-pub fn clear_shot(terrain: Option<&crate::terrain::TerrainMap>, shooter: &Entity, target: &Entity) -> bool {
+pub fn clear_shot(
+    terrain: Option<&crate::terrain::TerrainMap>,
+    shooter: &Entity,
+    target: &Entity,
+) -> bool {
     match terrain {
         Some(t) if applies(shooter, target) => line_of_fire(t, shooter, target),
         _ => true,

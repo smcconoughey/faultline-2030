@@ -1925,6 +1925,17 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     }
     let ht = txt(&format!("{} / {}", theme::thousands(hp), theme::thousands(mx)), font(W::Bold, 9.5), Color32::WHITE).spaced(0.06);
     theme::paint_shadowed(p, &ht, hr.center(), Align2::CENTER_CENTER);
+    // High ground: a ground unit up on a hill sees further and has the edge
+    // in direct-fire fights with anything below it.
+    if let Some(o) = one.filter(|o| o.kind == faultline_core::EntityKind::Unit && !faultline_core::airborne(o) && o.inside.is_none()) {
+        if let Some(h) = g.terrain_height_at(o.x, o.z) {
+            let sight = faultline_core::sim::elevation::sight_mult(h);
+            if sight > 1.04 && hr.right() + 120.0 < data.right() {
+                let t = format!("▲ HIGH GROUND  +{:.0}% sight", (sight - 1.0) * 100.0);
+                txt(&t, font(W::Bold, 10.0), theme::GOLD).spaced(0.08).paint(p, pos2(hr.right() + 10.0, hr.center().y), Align2::LEFT_CENTER);
+            }
+        }
+    }
     y = hr.bottom() + 4.0;
     if let Some(o) = one {
         let d = cat::def_of(o);
