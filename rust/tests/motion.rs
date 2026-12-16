@@ -161,3 +161,81 @@ fn separation_is_deterministic() {
     };
     assert_eq!(run(), run());
 }
+
+#[test]
+fn mixed_groups_take_an_auto_formation_by_role() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 20_000);
+    let mut ids = Vec::new();
+    let mut by_role: Vec<(&str, EntityId)> = Vec::new();
+    for (i, id) in [
+        "c_abrams",
+        "c_abrams",
+        "c_abrams",
+        "c_javelin",
+        "c_javelin",
+        "c_javelin",
+        "c_javelin",
+        "c_medic",
+        "c_paladin",
+        "c_paladin",
+        "c_humvee",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let e = spawn(
+            &mut g,
+            id,
+            x + (i as i32 % 4) * 3000,
+            z + (i as i32 / 4) * 3000,
+        );
+        ids.push(e);
+        by_role.push((id, e));
+    }
+    // Move straight north (+z), far enough that facing is clear.
+    let (gx, gz) = field(&g, x, z + 60_000);
+    g.command(
+        0,
+        Command::Move {
+            ids: ids.clone(),
+            x: gx,
+            z: gz,
+        },
+    )
+    .unwrap();
+    let slot = |id: EntityId| match g.entities[&id].order {
+        Order::Move { x, z } => (x, z),
+        ref o => panic!("{o:?}"),
+    };
+    let fwd = |id: EntityId| i64::from(slot(id).1);
+    let avg = |name: &str| {
+        let v: Vec<i64> = by_role
+            .iter()
+            .filter(|(n, _)| *n == name)
+            .map(|(_, e)| fwd(*e))
+            .collect();
+        v.iter().sum::<i64>() / v.len() as i64
+    };
+    let (scout, armor, inf, med, arty) = (
+        avg("c_humvee"),
+        avg("c_abrams"),
+        avg("c_javelin"),
+        avg("c_medic"),
+        avg("c_paladin"),
+    );
+    assert!(scout > armor, "scouts screen ahead: {scout} {armor}");
+    assert!(armor > inf, "armour leads the infantry: {armor} {inf}");
+    assert!(inf > med, "support behind the fighting ranks: {inf} {med}");
+    assert!(
+        med - arty >= 12_000,
+        "artillery stands off at the rear: {med} {arty}"
+    );
+    let p: Vec<(i32, i32)> = by_role
+        .iter()
+        .filter(|(n, _)| *n == "c_paladin")
+        .map(|(_, e)| slot(*e))
+        .collect();
+    let d = (((p[0].0 - p[1].0) as f64).powi(2) + ((p[0].1 - p[1].1) as f64).powi(2)).sqrt();
+    assert!(d >= 7000.0, "guns dispersed: {d}");
+}
