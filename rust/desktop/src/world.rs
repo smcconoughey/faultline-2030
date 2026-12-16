@@ -234,6 +234,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (h, _, _) = height_of(id, &m.world.views);
                 m.world.fx.intercept(Vec3::new(x, ground(g, x, z) + h + 2.2, z));
             }
+            faultline_core::GameEvent::MineBlast { at, splash_milli, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.mine(Vec3::new(x, ground(g, x, z), z), splash_milli as f32 / 1000.0);
+            }
+            faultline_core::GameEvent::Cleared { id, at } => {
+                sold.push(id);
+                if in_sight(at.0, at.1) {
+                    let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                    m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
+                }
+            }
+            faultline_core::GameEvent::MineBlast { id, .. } => sold.push(id),
             faultline_core::GameEvent::CrateOpened { x, z, .. } => {
                 let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
@@ -270,7 +282,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
-        let visible = if building { !fogged || g.players.get(e.owner).is_some_and(|p| p.team == team) || g.explored(team, e.x, e.z) } else { sees(e) };
+        let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) } else { sees(e) };
         if !visible {
             continue;
         }
@@ -547,6 +560,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 (r, if dmg { theme::hex(0xff5540) } else { theme::hex(0x7fd0ff) })
             }
             Mode::Guard => (30.0, theme::hex(0x66ff99)),
+            Mode::Sweep => (14.0, theme::GOLD),
             _ => (0.0, Color32::WHITE),
         };
         if r > 0.0 {
@@ -780,6 +794,12 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::hex(0x66ff99));
             m.mode = None;
         }
+        Mode::Sweep => {
+            let engs: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).collect();
+            m.submit(Command::Sweep { ids: engs, x: milli(x), z: milli(z) });
+            m.ping(milli(x), milli(z), theme::GOLD);
+            m.mode = None;
+        }
         Mode::AttackMove => {
             let enemy = target.filter(|t| is_enemy(m, *t));
             if let Some(t) = enemy {
@@ -827,6 +847,20 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         if !blds.is_empty() {
             m.ping(milli(x), milli(z), theme::hex(0x66ff99));
         }
+        return;
+    }
+    let t = target.and_then(|id| g.entities.get(&id));
+    let t = target.and_then(|id| g.entities.get(&id));
+    // Engineers right-clicking an enemy mine or obstacle sweep it.
+    let sweep = t.filter(|t| t.kind == EntityKind::Building && g.players[t.owner].team != m.team()).and_then(|t| {
+        let d = cat::def_of(t);
+        let obstacle = d.is_some_and(|d| d["mine"].is_object() || d["obst"] == true || d["obst"] == 1);
+        let all_eng = units.iter().all(|u| cat::def_of(u).is_some_and(|d| d["eng"] == true || d["eng"] == 1));
+        (obstacle && all_eng).then_some((t.x, t.z))
+    });
+    if let Some((tx, tz)) = sweep {
+        m.submit(Command::Sweep { ids, x: tx, z: tz });
+        m.ping(tx, tz, theme::GOLD);
         return;
     }
     let t = target.and_then(|id| g.entities.get(&id));

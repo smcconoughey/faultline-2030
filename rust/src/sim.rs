@@ -10,6 +10,7 @@ pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP
 mod vision;
 mod field;
 mod doctrine;
+mod fieldworks;
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
@@ -527,6 +528,17 @@ pub struct Entity {
     /// Tick it last took damage.
     #[serde(default)]
     pub hit_at: u64,
+    /// Infantry inside enemy wire this tick (moves at 40%).
+    #[serde(default)]
+    pub wired: bool,
+    /// Infantry behind friendly sandbags this tick (direct fire does 75%).
+    #[serde(default)]
+    pub bagged: bool,
+    /// Engineers: area being swept (x, z, radius) and work ticks so far.
+    #[serde(default)]
+    pub sweep: Option<(i32, i32, i32)>,
+    #[serde(default)]
+    pub sweep_work: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -683,6 +695,12 @@ pub enum Command {
         ids: Vec<EntityId>,
         id: String,
     },
+    /// Engineers clear enemy mines, wire, traps and sandbags around a point.
+    Sweep {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+    },
 }
 
 impl Command {
@@ -829,6 +847,17 @@ pub enum GameEvent {
     Intercepted {
         id: EntityId,
         at: (i32, i32),
+    },
+    /// An engineer cleared (or a vehicle flattened) a field work.
+    Cleared {
+        id: EntityId,
+        at: (i32, i32),
+    },
+    /// A mine or roadside charge went off.
+    MineBlast {
+        id: EntityId,
+        at: (i32, i32),
+        splash_milli: i32,
     },
     /// A supply crate is parachuting in.
     CrateDropped {
@@ -1171,6 +1200,10 @@ impl Game {
                 kit: None,
                 aps_ready: 0,
                 hit_at: 0,
+                wired: false,
+                bagged: false,
+                sweep: None,
+                sweep_work: 0,
             },
         );
         Ok(id)
@@ -1271,6 +1304,7 @@ impl Game {
             Command::Sell { building } => self.sell(owner, building),
             Command::Choose { id } => self.choose(owner, &id),
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
+            Command::Sweep { ids, x, z } => self.order_sweep(owner, &ids, x, z),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1311,7 +1345,8 @@ impl Game {
                     | Command::Rally { .. }
                     | Command::Sell { .. }
                     | Command::Choose { .. }
-                    | Command::Kit { .. } => unreachable!(),
+                    | Command::Kit { .. }
+                    | Command::Sweep { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1352,6 +1387,7 @@ impl Game {
                         .filter(|e| e.inside.is_none())
                     {
                         entity.order = order.clone();
+                        entity.sweep = None;
                         entity.resume = None;
                         entity.leash = None;
                         entity.path.clear();
@@ -1421,12 +1457,28 @@ impl Game {
         let buildable = faction_def["builds"]
             .as_array()
             .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+        // Engineers' field works (F[f].eng in data.js).
+        let field_work = json_truthy(&def["field"])
+            && faction_def["eng"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+        let buildable = buildable && !field_work;
+        if let Some(max) = def["max"].as_u64() {
+            let n = self
+                .entities
+                .values()
+                .filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(building_id))
+                .count();
+            if n as u64 >= max {
+                return Err(GameError::InvalidBuilding);
+            }
+        }
         let has_hq = self.entities.values().any(|e| {
             e.owner == owner
                 && e.kind == EntityKind::Building
                 && e.catalog_id.as_deref() == Some(building_id)
         });
-        if !(buildable || (role == "hq" && !has_hq)) {
+        if !(buildable || field_work || (role == "hq" && !has_hq)) {
             return Err(GameError::InvalidBuilding);
         }
         if def.get("needUp").is_some() {
@@ -1457,13 +1509,14 @@ impl Game {
             .copied()
             .filter(|id| {
                 self.entities.get(id).is_some_and(|e| {
+                    let u = e.catalog_id.as_deref().and_then(|unit| catalog.unit(unit));
                     e.owner == owner
                         && e.kind == EntityKind::Unit
-                        && e.catalog_id
-                            .as_deref()
-                            .and_then(|unit| catalog.unit(unit))
-                            .and_then(|u| u["role"].as_str())
-                            == Some("builder")
+                        && if field_work {
+                            u.is_some_and(|u| json_truthy(&u["eng"]))
+                        } else {
+                            u.and_then(|u| u["role"].as_str()) == Some("builder")
+                        }
                 })
             })
             .collect();
@@ -1551,6 +1604,10 @@ impl Game {
                 kit: None,
                 aps_ready: 0,
                 hit_at: 0,
+                wired: false,
+                bagged: false,
+                sweep: None,
+                sweep_work: 0,
             },
         );
         let builder = eligible
@@ -1802,6 +1859,7 @@ impl Game {
                 || e.emp_ticks > 0
                 || (self.tick + u64::from(e.id)) % 9 != 0
                 || e.parked
+                || e.sweep.is_some()
                 || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
             {
                 continue;
@@ -1859,6 +1917,9 @@ impl Game {
                     || t.inside.is_some()
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)
+                    // Wire and sandbags are cleared by engineers, not shot at.
+                    || (t.kind == EntityKind::Building
+                        && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
                 {
                     continue;
                 }
@@ -1980,6 +2041,9 @@ impl Game {
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
+        if self.map.is_some() {
+            self.update_fieldworks();
+        }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
         if self.tick % VISION_TICKS == 0 {
@@ -3135,8 +3199,8 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let dx = i64::from(x) - i64::from(e.x);
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
-    let speed_numerator =
-        u64::from(e.spec.speed_milli.max(0) as u32) + u64::from(e.movement_remainder);
+    let speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    let speed_numerator = u64::from(speed.max(0) as u32) + u64::from(e.movement_remainder);
     let max_step = (speed_numerator / u64::from(TICKS_PER_SECOND)) as i64;
     e.movement_remainder = (speed_numerator % u64::from(TICKS_PER_SECOND)) as u32;
     if length == 0 {
@@ -3292,7 +3356,8 @@ impl BuildingGrid {
                 continue;
             };
             let half = (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            if half <= 0 {
+            // Mines, wire and sandbags do not block the ground.
+            if half <= 0 || json_truthy(&def["soft"]) {
                 continue;
             }
             let (x0, z0) = terrain.world_cell(e.x - half as i32, e.z - half as i32);

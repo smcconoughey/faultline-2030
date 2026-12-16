@@ -444,6 +444,17 @@ impl Fx {
         self.spark(p, 10, 8.0);
         self.smoke(p, Vec3::Y * 0.6, 1.2, 0.5, 1.6, [0.55, 0.53, 0.5], 0.45, 0.3, 0.8);
     }
+    /// A mine going off under a vehicle.
+    pub fn mine(&mut self, p: Vec3, splash: f32) {
+        self.he(p, splash.max(3.0), 1);
+    }
+    /// Dust where an engineer pulled up a field work.
+    pub fn cleared(&mut self, p: Vec3) {
+        for _ in 0..8 {
+            let v = Vec3::new(self.rnd(-0.8, 0.8), self.rnd(0.6, 1.6), self.rnd(-0.8, 0.8));
+            self.smoke(p + Vec3::Y * 0.4, v, self.rnd(1.0, 1.8), 0.6, 1.8, [0.62, 0.57, 0.48], 0.5, 0.2, 0.8);
+        }
+    }
     /// Rings when a crate is claimed.
     pub fn crate_open(&mut self, p: Vec3) {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.9, 1.5, 5.0, [1.0, 0.82, 0.25], 0.9, 0.0, 0.0);

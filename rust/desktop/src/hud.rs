@@ -143,6 +143,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{name} fitted."), MsgKind::Good, Some("kit"));
             }
         }
+        GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
         GameEvent::CrateDropped { x, z, .. } => {
             m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
             m.ping(x, z, theme::GOLD);
@@ -322,6 +323,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             ),
             Mode::Power(id) => format!("{} · choose a target", cat::power(id).map_or("", |d| cat::s(d, "name"))),
             Mode::Guard => "Guard area · choose where".into(),
+            Mode::Sweep => "Sweep for mines · choose an area".into(),
             Mode::AttackMove => "Attack move · choose a destination".into(),
         };
         let tt = txt(&t, font(W::Regular, 12.0), theme::GOLD).spaced(0.1).upper();
@@ -1051,6 +1053,46 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     let units: Vec<&Entity> = own.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
     if units.is_empty() {
         return out;
+    }
+    let engs: Vec<EntityId> = units.iter().filter(|e| cat::def_of(e).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).map(|e| e.id).collect();
+    if !engs.is_empty() {
+        let fk = g.players[me].faction.key();
+        for r in fdef["eng"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+            let Some(d) = cat::cat().building(&format!("{fk}_{r}")) else { continue };
+            let cost = g.cost_for(me, d);
+            let id = cat::s(d, "id").to_owned();
+            let cnt = g.entities.values().filter(|e| e.owner == me && e.catalog_id.as_deref() == Some(id.as_str())).count();
+            let max = d["max"].as_u64();
+            let mut btn = Btn::pic(
+                cat::pic_id(d),
+                cat::s(d, "name"),
+                cost,
+                Tip {
+                    title: cat::s(d, "name").into(),
+                    cls: format!("Engineer · {}{}", cat::s(d, "cls"), max.map_or(String::new(), |mx| format!(" · {cnt} / {mx} placed"))),
+                    desc: cat::s(d, "desc").into(),
+                    cost: Some(cost),
+                    stats: cat::stat_line(d),
+                    req: String::new(),
+                },
+                Act::Mode(Mode::Place { def: id.clone(), builders: engs.clone() }),
+            );
+            btn.off = max.is_some_and(|mx| cnt as u64 >= mx);
+            out.push(btn);
+        }
+        let mut b = Btn::txt(
+            "sweep",
+            "Sweep",
+            Tip {
+                title: "Sweep for mines".into(),
+                cls: "Engineer".into(),
+                desc: "Search an area: the engineers find enemy mines and roadside charges and disarm them, cut enemy wire and take apart tank traps and sandbag lines. They do not stop to fight while sweeping.".into(),
+                ..Default::default()
+            },
+            Act::Mode(Mode::Sweep),
+        );
+        b.on = m.mode == Some(Mode::Sweep) || (m.mode.is_none() && units.iter().any(|e| e.sweep.is_some()));
+        out.push(b);
     }
     let armed = units.iter().any(|e| e.spec.damage > 0);
     if armed {

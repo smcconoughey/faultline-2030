@@ -202,6 +202,9 @@ pub(crate) fn hit_mods(
     if t.kind == EntityKind::Unit && tc == Some("arms") {
         m = m * 870 / 1000;
     }
+    if t.bagged && src.spec.splash_milli == 0 {
+        m = m * 750 / 1000;
+    }
     let sid = src.catalog_id.as_deref().unwrap_or("");
     if sc == Some("ap")
         && td.is_some_and(|d| d["armor"] == "heavy")

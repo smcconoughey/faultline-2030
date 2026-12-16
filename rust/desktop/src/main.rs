@@ -99,6 +99,7 @@ pub enum Mode {
     Place { def: String, builders: Vec<EntityId> },
     AttackMove,
     Guard,
+    Sweep,
     Power(String),
 }
 
@@ -363,7 +364,9 @@ impl Match {
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
                     | faultline_core::GameEvent::CrateOpened { .. }
-                    | faultline_core::GameEvent::Intercepted { .. }) {
+                    | faultline_core::GameEvent::Intercepted { .. }
+                    | faultline_core::GameEvent::MineBlast { .. }
+                    | faultline_core::GameEvent::Cleared { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             hud::on_event(self, ev);

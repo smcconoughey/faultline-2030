@@ -1623,6 +1623,7 @@ fn command_value(c: &Command) -> Value {
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
         Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::Choose { id } => json!({"k":"choose","id":id}),
+        Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
@@ -1727,6 +1728,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         },
         "rally" => Command::Rally {
             building: u32_value(&v["building"])?,
+            x: x()?,
+            z: z()?,
+        },
+        "sweep" => Command::Sweep {
+            ids: ids()??,
             x: x()?,
             z: z()?,
         },
