@@ -191,6 +191,11 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         }
         y += 48.0 + 14.0;
     }
+    // Display options, bottom left: interface and unit size.
+    let opts = Rect::from_min_size(pos2(screen.left() + 24.0, screen.bottom() - 24.0 - 64.0), Vec2::new(300.0, 64.0));
+    p.rect_filled(opts.expand(8.0), 4.0, hexa(0x090d12cc));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(opts));
+    crate::prefs::controls(&mut child, 300.0);
     // Career card.
     let card = Rect::from_min_size(pos2(screen.right() - 34.0 - 300.0, screen.center().y - 133.0), Vec2::new(300.0, 266.0));
     let resp = ui.interact(card, ui.scope_id().with("career"), Sense::click());
@@ -893,7 +898,7 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
             let n_btn = if online { 4 } else { 5 };
-            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + 50.0 + 36.0 + 24.0;
+            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + 50.0 + 36.0 + 24.0 + 64.0;
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
             h2(&p, pos2(r.center().x, r.top() + 24.0), "Paused", Align2::CENTER_TOP);
@@ -940,6 +945,9 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
                     crate::audio::set_volume(v / 100.0);
                 }
             });
+            // Interface and unit size, for high-resolution screens.
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, vy + 34.0), Vec2::new(280.0, 60.0))));
+            crate::prefs::controls(&mut child, 280.0);
             act
         }
     }

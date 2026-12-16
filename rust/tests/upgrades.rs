@@ -224,11 +224,13 @@ fn hauler_capacity_and_self_repair() {
         .expect("hq");
     let tech = spawn(&mut g, 0, "coalition_tech", x, z);
     let _ = tech;
+    // Haulers are also trained at the Logistics Hub, which sells their upgrades.
+    let depot = spawn(&mut g, 0, "coalition_depot", x - 14_000, z);
     let chinook = spawn(&mut g, 0, "c_chinook", x + 9000, z);
     let base = g.entities[&chinook].cargo_capacity;
-    research(&mut g, hq, "uu_c_chinook_1").unwrap();
+    research(&mut g, depot, "uu_c_chinook_1").unwrap();
     steps(&mut g, 30 * 60);
-    research(&mut g, hq, "uu_c_chinook_2").unwrap();
+    research(&mut g, depot, "uu_c_chinook_2").unwrap();
     steps(&mut g, 30 * 70);
     assert_eq!(g.entities[&chinook].cargo_capacity, base * 125 / 100);
     let dozer = spawn(&mut g, 0, "c_dozer", x + 9000, z + 5000);

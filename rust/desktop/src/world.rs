@@ -447,7 +447,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
             "jet" => 0.85,
             _ => 1.0,
-        };
+        } * if building { 1.0 } else { crate::prefs::unit_scale() };
         let bob = if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
         let ship = mk == "ship";
         let y = if ship {
@@ -503,7 +503,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
             m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
         }
-        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3 };
+        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
         let mid = Vec3::new(x, y + top * 0.45, z);
         if let Some(at) = camera.project(mid) {
             let dist = (camera.eye() - mid).length().max(1.0);

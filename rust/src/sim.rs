@@ -19,6 +19,7 @@ mod civ;
 mod defense;
 mod motion;
 pub mod naval;
+mod logistics;
 mod tactics;
 mod rounds;
 mod scrap;
@@ -606,6 +607,10 @@ pub struct Entity {
     pub stuck: u16,
     #[serde(default)]
     pub stuck_tries: u8,
+    /// Where an idle unit last arrived: it drifts back after stepping
+    /// aside for friends (see `motion.rs`).
+    #[serde(default)]
+    pub rest: Option<(i32, i32)>,
     /// Spotting, scrap and per-unit tactical timers (see `tactics.rs`).
     #[serde(default)]
     pub tac: Tactics,
@@ -1338,7 +1343,7 @@ impl Game {
             let hq_def = crate::data::GameCatalog::embedded()
                 .building(&hq_id)
                 .ok_or(GameError::InvalidBuilding)?;
-            if !game.can_place_building(&hq_def, hx, hz) {
+            if !game.fits_ground(&hq_def, hx, hz) {
                 return Err(GameError::InvalidMapTerrain);
             }
             game.insert_entity(
@@ -1491,6 +1496,7 @@ impl Game {
                 cb_until: 0,
                 stuck: 0,
                 stuck_tries: 0,
+                rest: None,
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks,
@@ -1950,6 +1956,7 @@ impl Game {
                 cb_until: 0,
                 stuck: 0,
                 stuck_tries: 0,
+                rest: None,
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks: Perks::default(),
@@ -2352,10 +2359,18 @@ impl Game {
         })
     }
 
+    /// Whether a building fits at (x, z): on the map, on walkable ground,
+    /// clear of other buildings and not on supply piles or oil sites.
     pub fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
         if !naval::coast_ok(self, def, x, z) {
             return false;
         }
+        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
+        !self.blocks_resources(half, x, z) && self.fits_ground(def, x, z)
+    }
+
+    /// [`Self::can_place_building`] without the resource check (start bases).
+    fn fits_ground(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
         if x.abs().saturating_add(half) > self.half_extent_milli
             || z.abs().saturating_add(half) > self.half_extent_milli
@@ -2456,6 +2471,7 @@ impl Game {
                     .map(|b| (b.x, b.z))
             })
             .collect();
+        let haul: Vec<(i64, i64)> = (0..self.players.len()).map(|p| self.haul_mults(p)).collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
             entity.tac.scooting = entity.tac.scoot_until > tick;
@@ -2628,6 +2644,11 @@ impl Game {
                     mut phase,
                     mut ticks_left,
                 } => {
+                    let (cap_k, load_k) = haul.get(entity.owner).copied().unwrap_or((1000, 1000));
+                    let capacity = (i64::from(entity.cargo_capacity) * cap_k / 1000) as i32;
+                    let load_ticks = |secs_x10: i64| {
+                        ((i64::from(TICKS_PER_SECOND) * secs_x10 * 100 / load_k.max(1)) as u32).max(1)
+                    };
                     match phase {
                         HaulPhase::ToPile => {
                             let selected = pile
@@ -2640,7 +2661,7 @@ impl Game {
                                         .filter(|p| p.amount > 0)
                                         .min_by_key(|p| distance_sq(entity.x, entity.z, p.x, p.z))
                                 });
-                            if entity.cargo >= entity.cargo_capacity {
+                            if entity.cargo >= capacity {
                                 phase = HaulPhase::ToDropoff;
                             } else if let Some(site) = selected {
                                 pile = Some(site.id);
@@ -2648,7 +2669,7 @@ impl Game {
                                     <= 5_000_i64.pow(2)
                                 {
                                     phase = HaulPhase::Loading;
-                                    ticks_left = TICKS_PER_SECOND * 4;
+                                    ticks_left = load_ticks(40);
                                 } else {
                                     move_unit(entity, site.x, site.z, terrain, &blocked);
                                 }
@@ -2665,7 +2686,7 @@ impl Game {
                                 {
                                     let amount = site
                                         .amount
-                                        .min(entity.cargo_capacity - entity.cargo)
+                                        .min(capacity - entity.cargo)
                                         .max(0);
                                     haul_events.push(HaulEvent::Load {
                                         pile: site.id,
@@ -2709,7 +2730,7 @@ impl Game {
                                     <= ((radius * 1000.0 + 4500.0) as i64).pow(2)
                                 {
                                     phase = HaulPhase::Unloading;
-                                    ticks_left = TICKS_PER_SECOND * 5 / 2;
+                                    ticks_left = load_ticks(25);
                                 } else {
                                     move_unit(entity, base.x, base.z, terrain, &blocked);
                                 }
@@ -3087,6 +3108,8 @@ impl Game {
         self.board(arrivals);
         self.update_occupants();
         self.separate(&snapshot, &blocked);
+        self.evict_footprints(&blocked);
+        let mut finished = Vec::new();
         for (_builder, target) in builders_working {
             let slow = self
                 .players
@@ -3114,9 +3137,13 @@ impl Game {
                     if progress.ticks_done >= progress.ticks_required {
                         site.hp = site.spec.hp;
                         site.construction = None;
+                        finished.push(target);
                     }
                 }
             }
+        }
+        for id in finished {
+            self.building_finished(id);
         }
         for (building, item) in produced {
             let Some(source) = self.entities.get(&building) else {
@@ -3316,6 +3343,7 @@ impl Game {
             }
         }
         self.apply_healing();
+        self.seek_patients();
         self.update_repairs();
         self.update_generals();
         self.update_crates();
@@ -3924,9 +3952,20 @@ fn move_unit(
         entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
     }
     if let Some(&(wx, wz)) = entity.path.get(entity.path_index) {
+        let last = entity.path_index + 1 >= entity.path.len();
         if advance_step(entity, wx, wz) {
             entity.path_index += 1;
+        } else if !last && distance_sq(entity.x, entity.z, wx, wz) < 1600_i64.pow(2) {
+            // Corners need not be hit exactly: pushed aside by a neighbour,
+            // a unit carries on to the next one instead of circling back.
+            entity.path_index += 1;
         }
+    } else if !entity.path.is_empty() {
+        // Ran off the end of a partial path short of the goal: look again
+        // in a second.
+        entity.path.clear();
+        entity.path_index = 0;
+        entity.path_retry = 30;
     }
 }
 
@@ -4024,6 +4063,21 @@ impl BuildingGrid {
     }
 }
 
+/// Reusable A* buffers: generation stamps mean nothing is cleared between
+/// searches, and nothing is allocated once the map size is known.
+#[derive(Default)]
+struct PathScratch {
+    costs: Vec<u64>,
+    parent: Vec<u32>,
+    stamp: Vec<u32>,
+    open_mask: Vec<u8>,
+    generation: u32,
+}
+
+thread_local! {
+    static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
+}
+
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
     entities: &BuildingGrid,
@@ -4039,6 +4093,7 @@ fn find_path(
             return Some((cx, cz));
         }
         for r in 1..=radius {
+            let mut best: Option<(i64, (i32, i32))> = None;
             for dz in -r..=r {
                 for dx in -r..=r {
                     if dx.abs().max(dz.abs()) != r {
@@ -4046,9 +4101,16 @@ fn find_path(
                     }
                     let q = (cx + dx, cz + dz);
                     if walkable_with_buildings(terrain, entities, mover, q.0, q.1, infantry) {
-                        return Some(q);
+                        // Closest by straight-line distance, not scan order.
+                        let d = i64::from(dx * dx + dz * dz);
+                        if best.is_none_or(|(bd, _)| d < bd) {
+                            best = Some((d, q));
+                        }
                     }
                 }
+            }
+            if let Some((_, q)) = best {
+                return Some(q);
             }
         }
         None
@@ -4068,82 +4130,132 @@ fn find_path(
     if si == gi {
         return vec![terrain.cell_center(goal.0, goal.1)];
     }
-    let mut costs = vec![u64::MAX; count];
-    let mut parent = vec![usize::MAX; count];
-    let mut open = BinaryHeap::new();
-    costs[si] = 0;
-    open.push(Reverse((path_heuristic(start, goal), si)));
-    let mut best = si;
-    let mut best_h = path_heuristic(start, goal);
-    let dirs = [
-        (1, 0),
-        (-1, 0),
-        (0, 1),
-        (0, -1),
-        (1, 1),
-        (-1, 1),
-        (1, -1),
-        (-1, -1),
-    ];
-    let mut found = false;
-    let mut expanded = 0usize;
-    while let Some(Reverse((_f, current))) = open.pop() {
-        if current == gi {
-            found = true;
-            break;
+    let (cells, found) = PATH_SCRATCH.with(|scratch| {
+        let mut sc = scratch.borrow_mut();
+        let sc = &mut *sc;
+        if sc.costs.len() != count {
+            sc.costs = vec![u64::MAX; count];
+            sc.parent = vec![u32::MAX; count];
+            sc.stamp = vec![0; count];
+            sc.open_mask = vec![0; count];
+            sc.generation = 0;
         }
-        expanded += 1;
-        if expanded > 26_000 {
-            break;
+        sc.generation = sc.generation.wrapping_add(1);
+        if sc.generation == 0 {
+            sc.stamp.iter_mut().for_each(|v| *v = 0);
+            sc.generation = 1;
         }
-        let (cx, cz) = coords(current);
-        let current_cost = costs[current];
-        for (dx, dz) in dirs {
-            let nx = cx + dx;
-            let nz = cz + dz;
-            if !walkable_with_buildings(terrain, entities, mover, nx, nz, infantry) {
-                continue;
+        let generation = sc.generation;
+        // Lazily filled walkability: 0 unknown, 1 open, 2 blocked.
+        sc.open_mask.iter_mut().for_each(|v| *v = 0);
+        let PathScratch {
+            costs,
+            parent,
+            stamp,
+            open_mask,
+            ..
+        } = sc;
+        let mut open_at = |x: i32, z: i32| -> bool {
+            if x < 0 || z < 0 || x >= n as i32 || z >= n as i32 {
+                return false;
             }
-            if dx != 0
-                && dz != 0
-                && (!walkable_with_buildings(terrain, entities, mover, cx + dx, cz, infantry)
-                    || !walkable_with_buildings(terrain, entities, mover, cx, cz + dz, infantry))
-            {
-                continue;
-            }
-            let ni = index(nx, nz);
-            let mut step_cost = if dx != 0 && dz != 0 { 1414 } else { 1000 };
-            for (px, pz) in dirs {
-                if !walkable_with_buildings(terrain, entities, mover, nx + px, nz + pz, infantry) {
-                    step_cost += 700;
-                    break;
+            let i = index(x, z);
+            match open_mask[i] {
+                1 => true,
+                2 => false,
+                _ => {
+                    let ok = walkable_with_buildings(terrain, entities, mover, x, z, infantry);
+                    open_mask[i] = if ok { 1 } else { 2 };
+                    ok
                 }
             }
-            let next_cost = current_cost + step_cost;
-            if next_cost >= costs[ni] {
+        };
+        let cost_of = |i: usize, stamp: &mut Vec<u32>, costs: &mut Vec<u64>| -> u64 {
+            if stamp[i] != generation {
+                stamp[i] = generation;
+                costs[i] = u64::MAX;
+            }
+            costs[i]
+        };
+        let mut open = BinaryHeap::new();
+        cost_of(si, stamp, costs);
+        costs[si] = 0;
+        parent[si] = u32::MAX;
+        open.push(Reverse((path_heuristic(start, goal), si)));
+        let mut best = si;
+        let mut best_h = path_heuristic(start, goal);
+        let dirs = [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ];
+        let mut found = false;
+        let mut expanded = 0usize;
+        while let Some(Reverse((f, current))) = open.pop() {
+            if current == gi {
+                found = true;
+                break;
+            }
+            let (cx, cz) = coords(current);
+            let current_cost = costs[current];
+            // Stale heap entry: a cheaper route here was already expanded.
+            if f > current_cost + path_heuristic((cx, cz), goal) {
                 continue;
             }
-            costs[ni] = next_cost;
-            parent[ni] = current;
-            let h = path_heuristic((nx, nz), goal);
-            if h < best_h {
-                best = ni;
-                best_h = h;
+            expanded += 1;
+            if expanded > 26_000 {
+                break;
             }
-            open.push(Reverse((next_cost + h, ni)));
+            for (dx, dz) in dirs {
+                let nx = cx + dx;
+                let nz = cz + dz;
+                if !open_at(nx, nz) {
+                    continue;
+                }
+                if dx != 0 && dz != 0 && (!open_at(cx + dx, cz) || !open_at(cx, cz + dz)) {
+                    continue;
+                }
+                let ni = index(nx, nz);
+                let mut step_cost = if dx != 0 && dz != 0 { 1414 } else { 1000 };
+                // Hugging walls costs extra, so routes keep room to pass.
+                for (px, pz) in dirs {
+                    if !open_at(nx + px, nz + pz) {
+                        step_cost += 700;
+                        break;
+                    }
+                }
+                let next_cost = current_cost + step_cost;
+                if next_cost >= cost_of(ni, stamp, costs) {
+                    continue;
+                }
+                costs[ni] = next_cost;
+                parent[ni] = current as u32;
+                let h = path_heuristic((nx, nz), goal);
+                if h < best_h {
+                    best = ni;
+                    best_h = h;
+                }
+                open.push(Reverse((next_cost + h, ni)));
+            }
         }
-    }
-    let mut cursor = if found { gi } else { best };
-    let mut cells = vec![cursor];
-    while cursor != si {
-        let prev = parent[cursor];
-        if prev == usize::MAX {
-            break;
+        let mut cursor = if found { gi } else { best };
+        let mut cells = vec![cursor];
+        while cursor != si {
+            let prev = parent[cursor];
+            if prev == u32::MAX {
+                break;
+            }
+            cursor = prev as usize;
+            cells.push(cursor);
         }
-        cursor = prev;
-        cells.push(cursor);
-    }
-    cells.reverse();
+        cells.reverse();
+        (cells, found)
+    });
     let mut points: Vec<(i32, i32)> = cells
         .into_iter()
         .skip(1)
@@ -4161,7 +4273,55 @@ fn find_path(
             }
         }
     }
-    points
+    smooth_path(terrain, entities, mover, start_point(terrain, start), points, infantry)
+}
+
+fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, i32) {
+    terrain.cell_center(cell.0, cell.1)
+}
+
+/// String-pull a cell path: keep only the corners, dropping every waypoint
+/// that can be skipped in a straight, clear line. Units then drive smooth
+/// lines instead of zig-zagging through cell centres, and a group does not
+/// funnel onto the same row of centres.
+fn smooth_path(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BuildingGrid,
+    mover: EntityId,
+    from: (i32, i32),
+    points: Vec<(i32, i32)>,
+    infantry: bool,
+) -> Vec<(i32, i32)> {
+    if points.len() < 3 {
+        return points;
+    }
+    let mut out = Vec::with_capacity(points.len() / 3 + 2);
+    let mut anchor = from;
+    let mut i = 0;
+    while i < points.len() {
+        // Farthest point within the next 24 still in a clear line.
+        let mut j = i;
+        let last = (i + 24).min(points.len() - 1);
+        for k in (i + 1..=last).rev() {
+            if ground_line_clear(
+                terrain,
+                entities,
+                mover,
+                anchor.0,
+                anchor.1,
+                points[k].0,
+                points[k].1,
+                infantry,
+            ) {
+                j = k;
+                break;
+            }
+        }
+        out.push(points[j]);
+        anchor = points[j];
+        i = j + 1;
+    }
+    out
 }
 
 fn path_heuristic(a: (i32, i32), b: (i32, i32)) -> u64 {
