@@ -334,7 +334,7 @@ impl Game {
         let mut m = general_mod(&p.general, "sight", def, None);
         for id in &p.upgrades {
             if let Some(u) = catalog().raw()["upgradesById"].get(id) {
-                if tags(u).any(|t| has_tag(def, t)) {
+                if super::upgrades::applies(u, def) {
                     m *= u["sight"].as_f64().unwrap_or(1.0);
                 }
             }
@@ -394,6 +394,7 @@ impl Game {
                 || u["f"] != p.faction.key()
                 || p.upgrades.contains(id)
                 || u["bld"] != role
+                || self.upgrade_blocker(owner, u).is_some()
             {
                 return Err(GameError::InvalidCommand);
             }
@@ -507,16 +508,14 @@ impl Game {
                             apply_upgrade(&mut e.spec, Some(&mut hp), def, u);
                             e.hp = hp;
                             let extra = u["ammo"].as_f64().unwrap_or(0.0) as u8;
-                            if extra > 0
-                                && e.max_ammo > 0
-                                && tags(u).any(|t| has_tag(def, t))
-                            {
+                            if extra > 0 && e.max_ammo > 0 && super::upgrades::applies(u, def) {
                                 e.max_ammo += extra;
                                 e.ammo += extra;
                             }
                         }
                     }
                 }
+                self.refresh_perks(owner);
             } else {
                 self.players[owner]
                     .researched_powers
@@ -1279,10 +1278,23 @@ fn apply_upgrade(
     def: &serde_json::Value,
     u: &serde_json::Value,
 ) {
-    if !tags(u).any(|t| has_tag(def, t)) {
+    if !super::upgrades::applies(u, def) {
         return;
     }
     let scale = |v: i32, k: f64| (f64::from(v) * k).round() as i32;
+    if let Some(k) = u["splash"].as_f64() {
+        spec.splash_milli = scale(spec.splash_milli, k);
+        spec.secondary_splash_milli = scale(spec.secondary_splash_milli, k);
+    }
+    if let Some(k) = u["vsInf"].as_f64() {
+        spec.vs_inf_milli = scale(spec.vs_inf_milli, k);
+    }
+    if let Some(k) = u["vsHeavy"].as_f64() {
+        spec.heavy_milli = scale(spec.heavy_milli, k);
+    }
+    if let Some(k) = u["vsBld"].as_f64() {
+        spec.bld_bonus_milli = scale(spec.bld_bonus_milli, k);
+    }
     if let Some(k) = u["hp"].as_f64() {
         spec.hp = scale(spec.hp, k);
         if let Some(hp) = hp {

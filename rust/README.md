@@ -22,6 +22,19 @@ root:
 npm run catalog:rust
 ```
 
+## Unit upgrades and tech additions (Rust only)
+
+`data/unit_upgrades.json` is merged into the catalog when it loads
+(`data::merge_tech`). It holds two upgrades for every unit (`uu_<unit>_1`,
+`uu_<unit>_2`), a few extra faction-wide upgrades, and `needs` chains for
+existing ones. Tier I is bought at the building that makes the unit; tier II
+also needs tier I and the faction's advanced building (Joint Ops Center,
+Design Bureau, Black Market). Costs scale with the unit's cost unless given.
+Besides stat multipliers (`hp`, `dmg`, `range`, `sight`, `speed`, `rof`,
+`splash`, `vsInf`, `vsHeavy`, `vsBld`, `ammo`), upgrades can grant perks:
+`armor`, `bullet`, `blast` (damage taken), `heal`, `det`, `cap`, `era`, `aps`
+and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
+
 ## Simulation implemented so far
 
 - Fixed 30 Hz simulation and seeded Mulberry32 random-number generator

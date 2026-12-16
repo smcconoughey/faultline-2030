@@ -13,6 +13,7 @@ pub const ICON: &[(&str, &str)] = &[
     ("sell", r##"<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.4-1.4-1.6-2.3-3-2.3-1.7 0-3 1-3 2.4s1.3 2.1 3 2.4 3 1 3 2.4-1.3 2.4-3 2.4c-1.4 0-2.6-.9-3-2.3M12 5.5v1.7M12 16.8v1.7"/>"##),
     ("research", r##"<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/>"##),
     ("upgrade", r##"<path d="M6 12l6-6 6 6M6 19l6-6 6 6"/>"##),
+    ("back", r##"<path d="M15 5l-7 7 7 7"/>"##),
     ("rtb", r##"<path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-5h4v5"/>"##),
     ("kit", r##"<rect x="3" y="8" width="18" height="12" rx="1.5"/><path d="M9 8V5h6v3M3 13h18M11 13v2h2v-2"/>"##),
     ("zone", r##"<circle cx="12" cy="12" r="8.5" stroke-dasharray="3.2 2.6"/><circle cx="12" cy="12" r="2.5"/>"##),
