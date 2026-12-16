@@ -14,6 +14,8 @@ mod fieldworks;
 mod economy;
 mod autonomy;
 mod cargo;
+mod losses;
+pub use losses::{Downed, Rubble};
 pub use autonomy::Mission;
 pub use economy::{Strain, StrategicPoints};
 pub use field::{Crate, CrateKind, Drops, RANKS};
@@ -564,6 +566,12 @@ pub struct Entity {
     /// Cargo flight: (zone, exit x, exit z, dropped).
     #[serde(default)]
     pub cargo_run: Option<(EntityId, i32, i32, bool)>,
+    /// Medics: tick when field revive is ready again.
+    #[serde(default)]
+    pub revive_at: u64,
+    /// Meridian dark factory: queues its own units.
+    #[serde(default)]
+    pub dark: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -743,6 +751,10 @@ pub enum Command {
         x: i32,
         z: i32,
     },
+    /// Meridian: toggle a factory, barracks or airfield running dark.
+    Dark {
+        building: EntityId,
+    },
 }
 
 impl Command {
@@ -844,6 +856,12 @@ pub struct Game {
     /// Player start positions, by seat.
     #[serde(default)]
     pub starts: Vec<(i32, i32)>,
+    /// Infantry waiting for a medic (field revive).
+    #[serde(default)]
+    pub downed: Vec<Downed>,
+    /// Ashfall rubble that can be rebuilt cheaply.
+    #[serde(default)]
+    pub rubble: Vec<Rubble>,
     next_id: EntityId,
 }
 
@@ -919,6 +937,32 @@ pub enum GameEvent {
     /// A unit left the map (supply flights).
     Departed {
         id: EntityId,
+    },
+    /// An Elite or Heroic unit was killed.
+    Fallen {
+        owner: usize,
+        id: EntityId,
+        vet: u8,
+        name: String,
+        kills: u32,
+    },
+    /// Infantry fell near a medic and is only down.
+    Downed {
+        owner: usize,
+        medic: EntityId,
+        at: (i32, i32),
+    },
+    /// A medic got a downed soldier back up.
+    Revived {
+        owner: usize,
+        id: EntityId,
+        at: (i32, i32),
+    },
+    /// A Meridian building switched dark running on or off.
+    DarkFactory {
+        owner: usize,
+        building: EntityId,
+        on: bool,
     },
     /// Autonomous units were given a zone.
     MissionSet {
@@ -1086,6 +1130,8 @@ impl Game {
             drops: Drops::default(),
             starts: Vec::new(),
             vp: StrategicPoints::default(),
+            downed: Vec::new(),
+            rubble: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1297,6 +1343,8 @@ impl Game {
                 sortie_at: 0,
                 drop_timer: 0,
                 cargo_run: None,
+                revive_at: 0,
+                dark: false,
             },
         );
         Ok(id)
@@ -1399,6 +1447,7 @@ impl Game {
             Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
             Command::Sweep { ids, x, z } => self.order_sweep(owner, &ids, x, z),
             Command::BuyLogistics => self.buy_logistics(owner),
+            Command::Dark { building } => self.toggle_dark(owner, building),
             Command::Mission { ids, doc, x, z } => self.order_mission(owner, &ids, &doc, x, z),
             cmd => {
                 let (ids, order) = match cmd {
@@ -1443,6 +1492,7 @@ impl Game {
                     | Command::Kit { .. }
                     | Command::Sweep { .. }
                     | Command::BuyLogistics
+                    | Command::Dark { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
@@ -1632,12 +1682,17 @@ impl Game {
         if !self.explored(self.players[owner].team, x, z) {
             return Err(GameError::InvalidCommand);
         }
-        let cost = def["cost"]
+        // Ashfall rubble: half price, twice as fast.
+        let rubble = self.rubble_at(owner, building_id, x, z);
+        let half = if rubble.is_some() { 2.0 } else { 1.0 };
+        let cost = (def["cost"]
             .as_f64()
             .ok_or(GameError::InvalidBuilding)?
+            / half)
             .round() as i32;
         let ticks_required = (def["time"].as_f64().ok_or(GameError::InvalidBuilding)?
-            * f64::from(TICKS_PER_SECOND))
+            * f64::from(TICKS_PER_SECOND)
+            / half)
         .round()
         .max(1.0) as u32;
         if self.players[owner].credits < cost {
@@ -1648,6 +1703,9 @@ impl Game {
         let target = self.next_id;
         let next = target.checked_add(1).ok_or(GameError::IdExhausted)?;
         self.players[owner].credits -= cost;
+        if let Some(i) = rubble {
+            self.rubble.remove(i);
+        }
         self.next_id = next;
         self.entities.insert(
             target,
@@ -1715,6 +1773,8 @@ impl Game {
                 sortie_at: 0,
                 drop_timer: 0,
                 cargo_run: None,
+                revive_at: 0,
+                dark: false,
             },
         );
         let builder = eligible
@@ -2711,6 +2771,7 @@ impl Game {
             let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
             let rally = source.rally;
+            let dark = source.dark;
             let unit_id = item.unit_id.clone();
             let mut spec = self.outfit(owner, &unit_id, item.spec);
             self.doctrine_outfit(owner, &unit_id, &mut spec);
@@ -2731,7 +2792,8 @@ impl Game {
                 }
                 if let (Some((rx, rz)), Some(u)) = (rally, self.entities.get_mut(&id)) {
                     if !u.parked {
-                        u.order = Order::Move { x: rx, z: rz };
+                        // Dark factories send armed units on attack-move.
+                        u.order = if dark && u.spec.damage > 0 { Order::AttackMove { x: rx, z: rz } } else { Order::Move { x: rx, z: rz } };
                     }
                 }
             }
@@ -2840,6 +2902,8 @@ impl Game {
         }
         self.update_doctrines();
         self.update_economy();
+        self.update_losses();
+        self.update_dark();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
@@ -2890,6 +2954,7 @@ impl Game {
                     by: hit_by.get(&id).copied(),
                     at: (entity.x, entity.z),
                 });
+                self.on_death(&entity);
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
                     self.players[entity.owner].credits =
@@ -2996,6 +3061,8 @@ impl Game {
             }
         }
         mix(&mut h, self.tick);
+        mix(&mut h, self.downed.len() as u64);
+        mix(&mut h, self.rubble.len() as u64);
         mix(&mut h, u64::from(self.over));
         mix(&mut h, self.win_team.map_or(u64::MAX, u64::from));
         mix(&mut h, u64::from(self.fog));

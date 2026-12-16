@@ -127,6 +127,27 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.promos.push(vet);
             }
         }
+        GameEvent::Fallen { owner, id, vet, name, kills } => {
+            if mine(owner) {
+                let rank = faultline_core::RANKS[usize::from(vet.min(3))].0;
+                let cs = crate::career::callsign(id);
+                m.msg(&format!("{rank} {name} “{cs}” has fallen after {kills} kills."), MsgKind::Warn, None);
+                if vet >= 3 {
+                    m.hud.anns.push((format!("{cs} is down"), format!("Heroic {name} lost after {kills} kills"), "bad", std::time::Instant::now()));
+                }
+            }
+        }
+        GameEvent::Revived { owner, .. } => {
+            if mine(owner) {
+                m.msg("Medic: casualty back on their feet.", MsgKind::Good, Some("rev"));
+            }
+        }
+        GameEvent::Downed { .. } => {}
+        GameEvent::DarkFactory { owner, on, .. } => {
+            if mine(owner) {
+                m.msg(if on { "Dark factory running." } else { "Dark factory off." }, MsgKind::Info, None);
+            }
+        }
         GameEvent::Sold { owner, credits, .. } => {
             if mine(owner) {
                 m.msg(&format!("Building sold for ${credits}."), MsgKind::Info, None);
@@ -1035,6 +1056,23 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 }
                 btn.on = pl.logi;
                 btn.off = !pl.logi && pl.credits < 800;
+                out.push(btn);
+            }
+            if matches!(role, "factory" | "airfield" | "barracks") && g.players[me].faction.key() == "meridian" {
+                let tech = g.has_completed_role(me, "tech");
+                let mut btn = Btn::txt(
+                    "auto",
+                    "Dark Factory",
+                    Tip {
+                        title: "Dark Factory".into(),
+                        cls: format!("Autonomous production · {}", if !tech { "needs a Tech Center" } else if b.dark { "on" } else { "off" }),
+                        desc: "This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Dark { building: b.id }),
+                );
+                btn.on = b.dark;
+                btn.off = !tech;
                 out.push(btn);
             }
             let ch = &cat::cat().raw()["choices"][g.players[me].faction.key()];

@@ -1622,6 +1622,7 @@ fn command_value(c: &Command) -> Value {
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
         Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
         Command::Sell { building } => json!({"k":"sell","building":building}),
+        Command::Dark { building } => json!({"k":"dark","building":building}),
         Command::Choose { id } => json!({"k":"choose","id":id}),
         Command::BuyLogistics => json!({"k":"buy-logi"}),
         Command::Mission { ids, doc, x, z } => json!({"k":"mission","ids":ids,"doc":doc,"x":x,"z":z}),
@@ -1753,6 +1754,9 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             id: v["id"].as_str()?.to_owned(),
         },
         "sell" => Command::Sell {
+            building: u32_value(&v["building"])?,
+        },
+        "dark" => Command::Dark {
             building: u32_value(&v["building"])?,
         },
         "unload" => Command::Unload {

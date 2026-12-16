@@ -368,7 +368,8 @@ impl Match {
                     | faultline_core::GameEvent::Intercepted { .. }
                     | faultline_core::GameEvent::MineBlast { .. }
                     | faultline_core::GameEvent::Cleared { .. }
-                    | faultline_core::GameEvent::CargoDropped { .. }) {
+                    | faultline_core::GameEvent::CargoDropped { .. }
+                    | faultline_core::GameEvent::Revived { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             hud::on_event(self, ev);

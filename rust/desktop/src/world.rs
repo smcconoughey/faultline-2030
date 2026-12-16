@@ -225,7 +225,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.sold(Vec3::new(x, ground(g, x, z), z), size);
             }
-            faultline_core::GameEvent::Promoted { at, .. } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::Promoted { at, .. } | faultline_core::GameEvent::Revived { at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
             }
