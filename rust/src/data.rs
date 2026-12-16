@@ -10,6 +10,9 @@ use serde_json::Value;
 use std::sync::OnceLock;
 
 const EMBEDDED_CATALOG: &str = include_str!("../data/catalog.json");
+/// Per-unit upgrades, extra faction upgrades and tech-tree patches that the
+/// Rust game adds on top of the generated catalog (see [`merge_tech`]).
+const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
@@ -127,7 +130,105 @@ fn expand_points(
     points
 }
 
+/// Round to the nearest 50.
+fn round50(v: f64) -> f64 {
+    (v / 50.0).round() * 50.0
+}
+
+/// Merge the Rust-side tech file into a parsed catalog:
+///
+/// - `units`: two upgrades per unit, `uu_<unit>_1` and `uu_<unit>_2`, listed
+///   under `unitUpgrades[faction]` and in `upgradesById`. Each applies only
+///   to that unit (`unit` field). Tier I is bought where the unit is built;
+///   tier II also needs tier I (`needs`) and the faction's advanced building
+///   (`req`: `advanced[faction]`). Cost and time scale with the unit's cost
+///   unless the entry gives them.
+/// - `faction`: extra faction-wide upgrades, appended to `upgrades[faction]`.
+/// - `patch`: fields merged into existing upgrades (prerequisite chains).
+pub fn merge_tech(raw: &mut Value, tech: &Value) {
+    let mut by_id = raw["upgradesById"].as_object().cloned().unwrap_or_default();
+    let mut unit_ups = serde_json::Map::new();
+    if let Some(units) = tech["units"].as_object() {
+        for (unit, tiers) in units {
+            let Some(def) = raw["units"].get(unit) else { continue };
+            let f = def["f"].as_str().unwrap_or("").to_owned();
+            let bld = tech["bld"][unit].as_str().map(str::to_owned).or_else(|| {
+                raw["factions"][&f]["trains"].as_object().and_then(|t| {
+                    t.iter()
+                        .find(|(_, ids)| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
+                        .map(|(role, _)| role.clone())
+                })
+            });
+            let Some(bld) = bld else { continue };
+            let unit_cost = def["cost"].as_f64().unwrap_or(500.0);
+            for (i, t) in tiers.as_array().into_iter().flatten().enumerate() {
+                let Some(mut u) = t.as_object().cloned() else { continue };
+                let tier = i as u64 + 1;
+                let id = format!("uu_{unit}_{tier}");
+                let (k, lo, hi, t0) = if tier == 1 { (0.8, 300.0, 1400.0, 20.0) } else { (1.25, 500.0, 2200.0, 30.0) };
+                let cost = u.get("cost").and_then(Value::as_f64).unwrap_or_else(|| round50((unit_cost * k).clamp(lo, hi)));
+                let time = u.get("time").and_then(Value::as_f64).unwrap_or_else(|| (t0 + cost / 100.0).round().min(60.0));
+                u.insert("id".into(), id.clone().into());
+                u.insert("f".into(), f.clone().into());
+                u.insert("unit".into(), unit.clone().into());
+                u.insert("tier".into(), tier.into());
+                u.insert("bld".into(), bld.clone().into());
+                u.insert("cost".into(), cost.into());
+                u.insert("time".into(), time.into());
+                u.entry("tags").or_insert_with(|| Value::Array(Vec::new()));
+                if tier > 1 {
+                    u.insert("needs".into(), format!("uu_{unit}_{}", tier - 1).into());
+                    if let Some(adv) = tech["advanced"][&f].as_str() {
+                        u.insert("req".into(), adv.into());
+                    }
+                }
+                let u = Value::Object(u);
+                by_id.insert(id, u.clone());
+                if let Value::Array(list) = unit_ups.entry(f.clone()).or_insert_with(|| Value::Array(Vec::new())) {
+                    list.push(u);
+                }
+            }
+        }
+    }
+    for u in tech["faction"].as_array().into_iter().flatten() {
+        let (Some(id), Some(f)) = (u["id"].as_str(), u["f"].as_str()) else { continue };
+        by_id.insert(id.to_owned(), u.clone());
+        if let Some(list) = raw["upgrades"][f].as_array_mut() {
+            list.push(u.clone());
+        }
+    }
+    if let Some(patch) = tech["patch"].as_object() {
+        for (id, fields) in patch {
+            let Some(fields) = fields.as_object() else { continue };
+            if let Some(Value::Object(u)) = by_id.get_mut(id) {
+                for (k, v) in fields {
+                    u.insert(k.clone(), v.clone());
+                }
+            }
+            if let Some(f) = by_id.get(id).and_then(|u| u["f"].as_str()).map(str::to_owned) {
+                for u in raw["upgrades"][&f].as_array_mut().into_iter().flatten() {
+                    if u["id"] == id.as_str() {
+                        if let Some(u) = u.as_object_mut() {
+                            for (k, v) in fields {
+                                u.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    raw["upgradesById"] = Value::Object(by_id);
+    raw["unitUpgrades"] = Value::Object(unit_ups);
+}
+
 impl GameCatalog {
+    /// Upgrades a faction can buy for single unit types, tier I then II per
+    /// unit, in roster order of the merged tech file.
+    pub fn unit_upgrades(&self, faction: &str) -> &[Value] {
+        self.raw["unitUpgrades"][faction].as_array().map_or(&[], Vec::as_slice)
+    }
+
     /// Parse a catalog JSON document and reject unknown or incomplete schemas.
     pub fn from_json(source: &str) -> Result<Self, String> {
         let raw: Value = serde_json::from_str(source).map_err(|e| e.to_string())?;
@@ -156,8 +257,12 @@ impl GameCatalog {
     pub fn embedded() -> &'static Self {
         static CATALOG: OnceLock<GameCatalog> = OnceLock::new();
         CATALOG.get_or_init(|| {
-            Self::from_json(EMBEDDED_CATALOG)
-                .expect("generated game catalog must be valid JSON with a supported schema")
+            let mut c = Self::from_json(EMBEDDED_CATALOG)
+                .expect("generated game catalog must be valid JSON with a supported schema");
+            let tech: Value =
+                serde_json::from_str(EMBEDDED_TECH).expect("unit_upgrades.json must be valid JSON");
+            merge_tech(&mut c.raw, &tech);
+            c
         })
     }
 

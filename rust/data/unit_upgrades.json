@@ -1,0 +1,1046 @@
+{
+ "about": "Per-unit upgrades and extra faction upgrades for the Rust game. Merged into the catalog at load by data.rs. Costs and times are derived from the unit's cost unless given.",
+ "advanced": {
+  "coalition": "tech",
+  "meridian": "tech",
+  "ashfall": "market"
+ },
+ "bld": {
+  "c_switch": "factory",
+  "m_micro": "wolfbay",
+  "a_wave": "tech",
+  "c_cargo": "airfield"
+ },
+ "units": {
+  "c_dozer": [
+   {
+    "name": "Armored Cab",
+    "desc": "Dozers take 25% less damage.",
+    "armor": 0.75
+   },
+   {
+    "name": "Rapid Engineering Kit",
+    "desc": "Dozers move 20% faster and repair themselves out of combat.",
+    "speed": 1.2,
+    "regen": 1
+   }
+  ],
+  "c_chinook": [
+   {
+    "name": "Ballistic Floor Panels",
+    "desc": "Chinooks gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "CH-47F Block II",
+    "desc": "Chinooks fly 15% faster and carry 25% more supplies.",
+    "speed": 1.15,
+    "cap": 1.25
+   }
+  ],
+  "c_ranger": [
+   {
+    "name": "ENVG-B Night Vision",
+    "desc": "Raiders see 25% farther and shoot 10% farther.",
+    "sight": 1.25,
+    "range": 1.1
+   },
+   {
+    "name": "M7 Rifle (6.8 mm)",
+    "desc": "Raiders deal 25% more damage.",
+    "dmg": 1.25
+   }
+  ],
+  "c_javelin": [
+   {
+    "name": "Lightweight CLU",
+    "desc": "Javelin Teams lock on 12% farther and see 20% farther.",
+    "range": 1.12,
+    "sight": 1.2
+   },
+   {
+    "name": "Javelin F-Model",
+    "desc": "Multi-purpose warhead: 15% more damage, 60% more against infantry, 15% faster reloads.",
+    "dmg": 1.15,
+    "vsInf": 1.6,
+    "rof": 1.15
+   }
+  ],
+  "c_humvee": [
+   {
+    "name": "Gunner Protection Kit",
+    "desc": "Humvees take 30% less damage from small arms.",
+    "bullet": 0.7
+   },
+   {
+    "name": "CROWS Remote Weapon",
+    "desc": "Humvee guns reach 15% farther and fire 15% faster.",
+    "range": 1.15,
+    "rof": 1.15
+   }
+  ],
+  "c_avenger": [
+   {
+    "name": "Stinger Block I",
+    "desc": "Avenger missiles reach 12% farther and deal 15% more damage.",
+    "range": 1.12,
+    "dmg": 1.15
+   },
+   {
+    "name": "Sentinel A4 Radar Link",
+    "desc": "Avengers see 30% farther and fire 20% faster.",
+    "sight": 1.3,
+    "rof": 1.2
+   }
+  ],
+  "c_bradley": [
+   {
+    "name": "BRAT Reactive Tiles",
+    "desc": "Bradleys get reactive armor: one missile or rocket hit in 12 s does a quarter of its damage (not tandem or top attack).",
+    "era": 1
+   },
+   {
+    "name": "M2A4 Upgrade",
+    "desc": "Bradleys gain 15% health, move 10% faster and deal 10% more damage.",
+    "hp": 1.15,
+    "speed": 1.1,
+    "dmg": 1.1
+   }
+  ],
+  "c_abrams": [
+   {
+    "name": "M829A4 Sabot",
+    "desc": "Abrams deal 15% more damage, and 15% more again against heavy armor.",
+    "dmg": 1.15,
+    "vsHeavy": 1.15
+   },
+   {
+    "name": "SEPv3 with Trophy",
+    "desc": "Abrams get an active protection system that shoots down one missile or drone every 10 s, and gain 10% health.",
+    "aps": 1,
+    "hp": 1.1
+   }
+  ],
+  "c_paladin": [
+   {
+    "name": "Precision Guidance Kit",
+    "desc": "Paladin shells deal 15% more damage.",
+    "dmg": 1.15
+   },
+   {
+    "name": "ERCA 58-Caliber Gun",
+    "desc": "Extended-range cannon: Paladins reach 25% farther.",
+    "range": 1.25
+   }
+  ],
+  "c_himars": [
+   {
+    "name": "ER-GMLRS",
+    "desc": "HIMARS rockets reach 20% farther.",
+    "range": 1.2
+   },
+   {
+    "name": "M30A2 Alternative Warhead",
+    "desc": "HIMARS rockets cover 25% more ground and deal 10% more damage.",
+    "splash": 1.25,
+    "dmg": 1.1
+   }
+  ],
+  "c_apache": [
+   {
+    "name": "JAGM Missiles",
+    "desc": "Apache missiles deal 20% more damage and reach 10% farther.",
+    "dmg": 1.2,
+    "range": 1.1
+   },
+   {
+    "name": "Longbow Fire-Control Radar",
+    "desc": "Apaches see 30% farther and fire 20% faster.",
+    "sight": 1.3,
+    "rof": 1.2
+   }
+  ],
+  "c_raptor": [
+   {
+    "name": "AIM-260 JATM",
+    "desc": "Raptor missiles reach 20% farther.",
+    "range": 1.2
+   },
+   {
+    "name": "Expanded Internal Bays",
+    "desc": "Raptors carry two more weapons per sortie.",
+    "ammo": 2
+   }
+  ],
+  "c_reaper": [
+   {
+    "name": "Lynx SAR Pod",
+    "desc": "Reapers see 25% farther and find hidden units within 40.",
+    "sight": 1.25,
+    "det": 40
+   },
+   {
+    "name": "Quad Hellfire Racks",
+    "desc": "Reaper missiles deal 20% more damage and reload 20% faster.",
+    "dmg": 1.2,
+    "rof": 1.2
+   }
+  ],
+  "c_engineer": [
+   {
+    "name": "Route Clearance Kit",
+    "desc": "Combat Engineers take 30% less damage from explosions and shellfire.",
+    "blast": 0.7
+   },
+   {
+    "name": "Field Maintenance Team",
+    "desc": "Combat Engineers repair vehicles 50% faster.",
+    "heal": 1.5
+   }
+  ],
+  "c_medic": [
+   {
+    "name": "Combat Gauze and TXA",
+    "desc": "Combat Medics heal 40% faster.",
+    "heal": 1.4
+   },
+   {
+    "name": "Litter Team",
+    "desc": "Combat Medics gain 30% health and move 15% faster.",
+    "hp": 1.3,
+    "speed": 1.15
+   }
+  ],
+  "c_sniper": [
+   {
+    "name": "Mk 22 Precision Rifle",
+    "desc": "Sniper Teams reach 10% farther and deal 15% more damage.",
+    "range": 1.1,
+    "dmg": 1.15
+   },
+   {
+    "name": "Spotter Ballistics Computer",
+    "desc": "Sniper Teams fire 25% faster and see 20% farther.",
+    "rof": 1.25,
+    "sight": 1.2
+   }
+  ],
+  "c_guardian": [
+   {
+    "name": "50 kW Laser",
+    "desc": "Guardian beams deal 25% more damage.",
+    "dmg": 1.25
+   },
+   {
+    "name": "Beam Director Cooling",
+    "desc": "Guardians fire 25% faster and reach 10% farther.",
+    "rof": 1.25,
+    "range": 1.1
+   }
+  ],
+  "c_jammer": [
+   {
+    "name": "Hardened Electronics",
+    "desc": "TLS Jammers gain 25% health and take 20% less damage from explosions.",
+    "hp": 1.25,
+    "blast": 0.8
+   },
+   {
+    "name": "RF Direction Finding",
+    "desc": "TLS Jammers see 30% farther and find hidden units within 34.",
+    "sight": 1.3,
+    "det": 34
+   }
+  ],
+  "c_leonidas": [
+   {
+    "name": "Shielded Hull",
+    "desc": "Leonidas gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Expeditionary Power Pack",
+    "desc": "Leonidas move 15% faster and repair themselves out of combat.",
+    "speed": 1.15,
+    "regen": 1
+   }
+  ],
+  "c_switch": [
+   {
+    "name": "Switchblade 600",
+    "desc": "Switchblades deal 40% more damage over 20% more ground.",
+    "dmg": 1.4,
+    "splash": 1.2
+   },
+   {
+    "name": "Extended Loiter Battery",
+    "desc": "Switchblades fly 20% faster and gain 30% health.",
+    "speed": 1.2,
+    "hp": 1.3
+   }
+  ],
+  "c_valor": [
+   {
+    "name": "Crashworthy Seats",
+    "desc": "Valors gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Block 2 Engines",
+    "desc": "Valors fly 20% faster.",
+    "speed": 1.2
+   }
+  ],
+  "c_gunship": [
+   {
+    "name": "105 mm Precision Rounds",
+    "desc": "Ghostrider guns deal 20% more damage.",
+    "dmg": 1.2
+   },
+   {
+    "name": "Large Aircraft IRCM",
+    "desc": "Ghostriders gain 20% health and take 15% less damage.",
+    "hp": 1.2,
+    "armor": 0.85
+   }
+  ],
+  "c_cargo": [
+   {
+    "name": "Defensive Aids Suite",
+    "desc": "Globemasters gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Rapid Turnaround",
+    "desc": "Globemasters fly 15% faster.",
+    "speed": 1.15
+   }
+  ],
+  "c_cca": [
+   {
+    "name": "Mission Autonomy Suite",
+    "desc": "Furies see 20% farther and shoot 10% farther.",
+    "sight": 1.2,
+    "range": 1.1
+   },
+   {
+    "name": "Expanded Weapons Bay",
+    "desc": "Furies carry two more weapons per sortie.",
+    "ammo": 2
+   }
+  ],
+  "c_altius": [
+   {
+    "name": "Altius-700M Warhead",
+    "desc": "Altius missiles deal 35% more damage.",
+    "dmg": 1.35
+   },
+   {
+    "name": "Extended Endurance",
+    "desc": "Altius drones gain 30% health and see 15% farther.",
+    "hp": 1.3,
+    "sight": 1.15
+   }
+  ],
+  "c_f35": [
+   {
+    "name": "Block 4 Sensors",
+    "desc": "Lightnings see 20% farther and find hidden units within 40.",
+    "sight": 1.2,
+    "det": 40
+   },
+   {
+    "name": "GBU-53 StormBreaker",
+    "desc": "Lightning bombs reach 15% farther and deal 15% more damage.",
+    "range": 1.15,
+    "dmg": 1.15
+   }
+  ],
+  "m_dozer": [
+   {
+    "name": "Armored Cab",
+    "desc": "Dozers take 25% less damage.",
+    "armor": 0.75
+   },
+   {
+    "name": "Hydraulic Overhaul",
+    "desc": "Dozers move 20% faster and repair themselves out of combat.",
+    "speed": 1.2,
+    "regen": 1
+   }
+  ],
+  "m_truck": [
+   {
+    "name": "Cab Armor Kit",
+    "desc": "Urals gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Extended Cargo Bed",
+    "desc": "Urals carry 25% more supplies.",
+    "cap": 1.25
+   }
+  ],
+  "m_conscript": [
+   {
+    "name": "6B45 Body Armor",
+    "desc": "Conscripts take 20% less damage from small arms.",
+    "bullet": 0.8
+   },
+   {
+    "name": "AK-12 Rifles",
+    "desc": "Conscripts deal 15% more damage and shoot 10% farther.",
+    "dmg": 1.15,
+    "range": 1.1
+   }
+  ],
+  "m_kornet": [
+   {
+    "name": "Kornet-M Thermal Sight",
+    "desc": "HJ-12 Teams reach 12% farther and see 20% farther.",
+    "range": 1.12,
+    "sight": 1.2
+   },
+   {
+    "name": "Thermobaric Missiles",
+    "desc": "HJ-12 missiles deal 10% more damage and 60% more against infantry.",
+    "dmg": 1.1,
+    "vsInf": 1.6
+   }
+  ],
+  "m_btr": [
+   {
+    "name": "30 mm Cannon (BTR-82A)",
+    "desc": "BTRs deal 25% more damage.",
+    "dmg": 1.25
+   },
+   {
+    "name": "Spall Liners and Slat",
+    "desc": "BTRs gain 10% health and take 25% less damage from explosions.",
+    "hp": 1.1,
+    "blast": 0.75
+   }
+  ],
+  "m_tunguska": [
+   {
+    "name": "Pantsir Radar",
+    "desc": "Tunguskas reach 15% farther and see 25% farther.",
+    "range": 1.15,
+    "sight": 1.25
+   },
+   {
+    "name": "Improved Missiles",
+    "desc": "Tunguskas deal 20% more damage.",
+    "dmg": 1.2
+   }
+  ],
+  "m_t90": [
+   {
+    "name": "3BM60 Svinets",
+    "desc": "T-90s deal 15% more damage, and 10% more again against heavy armor.",
+    "dmg": 1.15,
+    "vsHeavy": 1.1
+   },
+   {
+    "name": "T-90M Proryv",
+    "desc": "T-90s gain 15% health and reload 10% faster.",
+    "hp": 1.15,
+    "rof": 1.1
+   }
+  ],
+  "m_msta": [
+   {
+    "name": "Automated Loader",
+    "desc": "Msta reload 25% faster.",
+    "rof": 1.25
+   },
+   {
+    "name": "Krasnopol Guided Shells",
+    "desc": "Msta shells deal 20% more damage.",
+    "dmg": 1.2
+   }
+  ],
+  "m_armata": [
+   {
+    "name": "2A82-1M Gun",
+    "desc": "Armatas deal 12% more damage and reach 8% farther.",
+    "dmg": 1.12,
+    "range": 1.08
+   },
+   {
+    "name": "Malachit Reactive Armor",
+    "desc": "Armatas get reactive armor: one missile or rocket hit in 12 s does a quarter of its damage (not tandem or top attack).",
+    "era": 1
+   }
+  ],
+  "m_phl": [
+   {
+    "name": "Extended-Range Rockets",
+    "desc": "PHL-16 rockets reach 15% farther.",
+    "range": 1.15
+   },
+   {
+    "name": "BeiDou Guidance",
+    "desc": "PHL-16 rockets deal 15% more damage.",
+    "dmg": 1.15
+   }
+  ],
+  "m_smerch": [
+   {
+    "name": "9M542 Rockets",
+    "desc": "Smerch rockets reach 20% farther.",
+    "range": 1.2
+   },
+   {
+    "name": "Tornado-S Fire Control",
+    "desc": "Smerch reload 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "m_hind": [
+   {
+    "name": "Mi-35M Upgrade",
+    "desc": "Hinds gain 20% health and fly 10% faster.",
+    "hp": 1.2,
+    "speed": 1.1
+   },
+   {
+    "name": "S-13 Rockets",
+    "desc": "Hind rockets deal 20% more damage over 15% more ground.",
+    "dmg": 1.2,
+    "splash": 1.15
+   }
+  ],
+  "m_flanker": [
+   {
+    "name": "PL-15 Missiles",
+    "desc": "J-16 missiles reach 20% farther.",
+    "range": 1.2
+   },
+   {
+    "name": "AESA Radar",
+    "desc": "J-16s see 25% farther and fire 15% faster.",
+    "sight": 1.25,
+    "rof": 1.15
+   }
+  ],
+  "m_hacker": [
+   {
+    "name": "Zero-Day Library",
+    "desc": "Cyber Specialists recharge 25% faster.",
+    "rof": 1.25
+   },
+   {
+    "name": "Encrypted Comms",
+    "desc": "Cyber Specialists gain 40% health and move 10% faster.",
+    "hp": 1.4,
+    "speed": 1.1
+   }
+  ],
+  "m_medic": [
+   {
+    "name": "Field Surgery Kit",
+    "desc": "Field Medics heal 40% faster.",
+    "heal": 1.4
+   },
+   {
+    "name": "Medic Armor",
+    "desc": "Field Medics gain 30% health and take 20% less damage from small arms.",
+    "hp": 1.3,
+    "bullet": 0.8
+   }
+  ],
+  "m_sniper": [
+   {
+    "name": "ORSIS T-5000",
+    "desc": "Marksmen deal 20% more damage.",
+    "dmg": 1.2
+   },
+   {
+    "name": "Thermal Scope",
+    "desc": "Marksmen see 25% farther and shoot 10% farther.",
+    "sight": 1.25,
+    "range": 1.1
+   }
+  ],
+  "m_command": [
+   {
+    "name": "Andromeda-D C2",
+    "desc": "Command Tracks see 30% farther and find hidden units within 32.",
+    "sight": 1.3,
+    "det": 32
+   },
+   {
+    "name": "Armored Command Module",
+    "desc": "Command Tracks gain 25% health and take 20% less damage from explosions.",
+    "hp": 1.25,
+    "blast": 0.8
+   }
+  ],
+  "m_brem": [
+   {
+    "name": "Recovery Crane",
+    "desc": "BREMs repair vehicles 40% faster.",
+    "heal": 1.4
+   },
+   {
+    "name": "Field Armor Kit",
+    "desc": "BREMs gain 25% health and repair themselves out of combat.",
+    "hp": 1.25,
+    "regen": 1
+   }
+  ],
+  "m_tos": [
+   {
+    "name": "TOS-2 Chassis",
+    "desc": "TOS-1As reach 20% farther and move 15% faster.",
+    "range": 1.2,
+    "speed": 1.15
+   },
+   {
+    "name": "Improved Thermobaric Mix",
+    "desc": "TOS-1A rockets deal 20% more damage.",
+    "dmg": 1.2
+   }
+  ],
+  "m_wingloong": [
+   {
+    "name": "Wing Loong II Airframe",
+    "desc": "Wing Loongs gain 25% health and fly 10% faster.",
+    "hp": 1.25,
+    "speed": 1.1
+   },
+   {
+    "name": "Blue Arrow-7 Missiles",
+    "desc": "Wing Loong missiles deal 20% more damage and reload 15% faster.",
+    "dmg": 1.2,
+    "rof": 1.15
+   }
+  ],
+  "m_j20": [
+   {
+    "name": "PL-21 Missiles",
+    "desc": "J-20 missiles reach 20% farther.",
+    "range": 1.2
+   },
+   {
+    "name": "WS-15 Engines",
+    "desc": "J-20s fly 20% faster.",
+    "speed": 1.2
+   }
+  ],
+  "m_wolf": [
+   {
+    "name": "Armored Chassis",
+    "desc": "Robot Wolves gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Pack Tactics AI",
+    "desc": "Robot Wolves fire 20% faster and see 20% farther.",
+    "rof": 1.2,
+    "sight": 1.2
+   }
+  ],
+  "m_hive": [
+   {
+    "name": "Reinforced Mothership",
+    "desc": "Jiu Tians gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Hardened Datalinks",
+    "desc": "Jiu Tians take 20% less damage and see 15% farther.",
+    "armor": 0.8,
+    "sight": 1.15
+   }
+  ],
+  "m_micro": [
+   {
+    "name": "Shaped-Charge Payload",
+    "desc": "Micro Drones deal 30% more damage.",
+    "dmg": 1.3
+   },
+   {
+    "name": "High-Speed Rotors",
+    "desc": "Micro Drones fly 20% faster.",
+    "speed": 1.2
+   }
+  ],
+  "a_worker": [
+   {
+    "name": "Hard Hats",
+    "desc": "Workers gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Motorbikes",
+    "desc": "Workers move 25% faster.",
+    "speed": 1.25
+   }
+  ],
+  "a_pickup": [
+   {
+    "name": "Welded Plates",
+    "desc": "Pickups gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Overloaded Bed",
+    "desc": "Pickups carry 30% more supplies.",
+    "cap": 1.3
+   }
+  ],
+  "a_militia": [
+   {
+    "name": "Captured Plate Carriers",
+    "desc": "Militia take 20% less damage from small arms.",
+    "bullet": 0.8
+   },
+   {
+    "name": "PKM Gunners",
+    "desc": "Militia deal 20% more damage and fire 10% faster.",
+    "dmg": 1.2,
+    "rof": 1.1
+   }
+  ],
+  "a_rpg": [
+   {
+    "name": "PG-7VR Tandem Rounds",
+    "desc": "RPG Teams deal 25% more damage to heavy armor.",
+    "vsHeavy": 1.25
+   },
+   {
+    "name": "TBG-7V Thermobaric",
+    "desc": "RPG Teams deal 60% more damage to infantry and 25% more to buildings.",
+    "vsInf": 1.6,
+    "vsBld": 1.25
+   }
+  ],
+  "a_technical": [
+   {
+    "name": "ZU-23-2 Twin Cannon",
+    "desc": "Technicals deal 30% more damage and shoot 10% farther.",
+    "dmg": 1.3,
+    "range": 1.1
+   },
+   {
+    "name": "Up-Armored Cab",
+    "desc": "Technicals gain 25% health and take 20% less damage from small arms.",
+    "hp": 1.25,
+    "bullet": 0.8
+   }
+  ],
+  "a_flak": [
+   {
+    "name": "Radar-Cued Sight",
+    "desc": "Flak Trucks reach 12% farther and see 25% farther.",
+    "range": 1.12,
+    "sight": 1.25
+   },
+   {
+    "name": "Proximity-Fuzed Shells",
+    "desc": "Flak Trucks deal 20% more damage.",
+    "dmg": 1.2
+   }
+  ],
+  "a_t55": [
+   {
+    "name": "Kontakt-1 Reactive Armor",
+    "desc": "T-55s get reactive armor: one missile or rocket hit in 12 s does a quarter of its damage (not tandem or top attack).",
+    "era": 1
+   },
+   {
+    "name": "Sosna-U Thermal Sight",
+    "desc": "T-55s deal 10% more damage, reach 10% farther and reload 15% faster.",
+    "dmg": 1.1,
+    "range": 1.1,
+    "rof": 1.15
+   }
+  ],
+  "a_grad": [
+   {
+    "name": "Extended-Range Rockets",
+    "desc": "Grads reach 15% farther.",
+    "range": 1.15
+   },
+   {
+    "name": "Quick Reload Crews",
+    "desc": "Grads reload 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "a_scud": [
+   {
+    "name": "Separating Warhead",
+    "desc": "Scuds deal 15% more damage over 10% more ground.",
+    "dmg": 1.15,
+    "splash": 1.1
+   },
+   {
+    "name": "Shoot-and-Hide Crews",
+    "desc": "Scud Launchers gain 25% health and move 20% faster.",
+    "hp": 1.25,
+    "speed": 1.2
+   }
+  ],
+  "a_fpv": [
+   {
+    "name": "Thermal Camera",
+    "desc": "FPV Drones see 30% farther and fly 10% faster.",
+    "sight": 1.3,
+    "speed": 1.1
+   },
+   {
+    "name": "Tandem Warhead",
+    "desc": "FPV Drones deal 25% more damage, and 20% more again against heavy armor.",
+    "dmg": 1.25,
+    "vsHeavy": 1.2
+   }
+  ],
+  "a_shahed": [
+   {
+    "name": "Jet Engine",
+    "desc": "Shaheds fly 35% faster.",
+    "speed": 1.35
+   },
+   {
+    "name": "Thermobaric Warhead",
+    "desc": "Shaheds deal 20% more damage over 15% more ground.",
+    "dmg": 1.2,
+    "splash": 1.15
+   }
+  ],
+  "a_mortar": [
+   {
+    "name": "Drone Spotter",
+    "desc": "Mortar Teams reach 15% farther and see 25% farther.",
+    "range": 1.15,
+    "sight": 1.25
+   },
+   {
+    "name": "Fast-Fire Drill",
+    "desc": "Mortar Teams fire 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "a_saboteur": [
+   {
+    "name": "Shaped Charges",
+    "desc": "Saboteur charges deal 20% more damage.",
+    "dmg": 1.2
+   },
+   {
+    "name": "Forged Papers",
+    "desc": "Saboteurs gain 30% health and move 15% faster.",
+    "hp": 1.3,
+    "speed": 1.15
+   }
+  ],
+  "a_sapper": [
+   {
+    "name": "Shaped Charges",
+    "desc": "Sapper charges deal 20% more damage.",
+    "dmg": 1.2
+   },
+   {
+    "name": "Tunnel Crews",
+    "desc": "Sappers dig and fire 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "a_medic": [
+   {
+    "name": "Smuggled Med Kits",
+    "desc": "Medics heal 40% faster.",
+    "heal": 1.4
+   },
+   {
+    "name": "Motorcycle Ambulance",
+    "desc": "Medics move 25% faster and gain 20% health.",
+    "speed": 1.25,
+    "hp": 1.2
+   }
+  ],
+  "a_sniper": [
+   {
+    "name": "Captured Optics",
+    "desc": "Sharpshooters reach 10% farther and see 20% farther.",
+    "range": 1.1,
+    "sight": 1.2
+   },
+   {
+    "name": "Anti-Materiel Rifle",
+    "desc": "Sharpshooters deal 25% more damage.",
+    "dmg": 1.25
+   }
+  ],
+  "a_quad": [
+   {
+    "name": "Mounted RPK",
+    "desc": "Quad Bikes deal 30% more damage.",
+    "dmg": 1.3
+   },
+   {
+    "name": "Off-Road Tires",
+    "desc": "Quad Bikes move 15% faster and gain 15% health.",
+    "speed": 1.15,
+    "hp": 1.15
+   }
+  ],
+  "a_breacher": [
+   {
+    "name": "Extra Armor Plates",
+    "desc": "Breachers gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Bigger Charge",
+    "desc": "Breachers deal 20% more damage over 15% more ground.",
+    "dmg": 1.2,
+    "splash": 1.15
+   }
+  ],
+  "a_vbied": [
+   {
+    "name": "Hidden Armor",
+    "desc": "Car Bombs gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Bigger Charge",
+    "desc": "Car Bombs deal 20% more damage.",
+    "dmg": 1.2
+   }
+  ],
+  "a_van": [
+   {
+    "name": "Armored Panels",
+    "desc": "Jammer Vans gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Signal Triangulation",
+    "desc": "Jammer Vans see 25% farther and find hidden units within 30.",
+    "sight": 1.25,
+    "det": 30
+   }
+  ],
+  "a_wave": [
+   {
+    "name": "Bigger Warheads",
+    "desc": "Swarm Shaheds deal 15% more damage.",
+    "dmg": 1.15
+   },
+   {
+    "name": "Jet Engine",
+    "desc": "Swarm Shaheds fly 30% faster.",
+    "speed": 1.3
+   }
+  ]
+ },
+ "faction": [
+  {
+   "id": "u_c_fires",
+   "f": "coalition",
+   "bld": "factory",
+   "name": "Precision Fires Network",
+   "cost": 1400,
+   "time": 40,
+   "req": "tech",
+   "desc": "Artillery reaches 12% farther.",
+   "tags": [
+    "arty"
+   ],
+   "range": 1.12
+  },
+  {
+   "id": "u_c_mobility",
+   "f": "coalition",
+   "bld": "factory",
+   "name": "Improved Running Gear",
+   "cost": 1100,
+   "time": 35,
+   "needs": "u_c_era",
+   "desc": "Ground vehicles move 10% faster.",
+   "tags": [
+    "veh"
+   ],
+   "speed": 1.1
+  },
+  {
+   "id": "u_m_recon",
+   "f": "meridian",
+   "bld": "barracks",
+   "name": "Recon Training",
+   "cost": 800,
+   "time": 30,
+   "desc": "Infantry see 20% farther and shoot 10% farther.",
+   "tags": [
+    "inf"
+   ],
+   "sight": 1.2,
+   "range": 1.1
+  },
+  {
+   "id": "u_m_iads",
+   "f": "meridian",
+   "bld": "factory",
+   "name": "Integrated Air Defense",
+   "cost": 1300,
+   "time": 40,
+   "req": "tech",
+   "desc": "Anti-air vehicles reach 20% farther.",
+   "tags": [
+    "aa"
+   ],
+   "range": 1.2
+  },
+  {
+   "id": "u_a_rails",
+   "f": "ashfall",
+   "bld": "factory",
+   "name": "Improvised Rocket Rails",
+   "cost": 1300,
+   "time": 35,
+   "req": "market",
+   "desc": "Artillery deals 20% more damage.",
+   "tags": [
+    "arty"
+   ],
+   "dmg": 1.2
+  },
+  {
+   "id": "u_a_manpads",
+   "f": "ashfall",
+   "bld": "factory",
+   "name": "Salvaged Fire Control",
+   "cost": 900,
+   "time": 30,
+   "needs": "u_a_slat",
+   "desc": "Anti-air vehicles reach 15% farther and deal 15% more damage.",
+   "tags": [
+    "aa"
+   ],
+   "range": 1.15,
+   "dmg": 1.15
+  }
+ ],
+ "patch": {
+  "u_c_optics": {
+   "needs": "u_c_plates"
+  },
+  "u_c_ecm": {
+   "needs": "u_c_racks"
+  },
+  "u_m_tubs": {
+   "needs": "u_m_racks"
+  },
+  "u_a_fiber": {
+   "needs": "u_a_thermite"
+  },
+  "u_a_nitro": {
+   "needs": "u_a_slat"
+  }
+ }
+}

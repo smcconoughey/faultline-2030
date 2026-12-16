@@ -466,8 +466,20 @@ impl App {
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
         if let Ok(map) = std::env::var("FL_OBSERVE") {
             let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
-            for sl in &mut s.slots {
-                sl.kind = menu::SlotKind::Ai(2);
+            // FL_UPG=<faction>: play seat 0 yourself as that faction, with
+            // a factory and tech building, its unit-upgrade page open.
+            let upg = std::env::var("FL_UPG").ok();
+            for (i, sl) in s.slots.iter_mut().enumerate() {
+                if i == 0 && upg.is_some() {
+                    sl.kind = menu::SlotKind::You;
+                    sl.faction = Some(match upg.as_deref() {
+                        Some("meridian") => Faction::Meridian,
+                        Some("ashfall") => Faction::Ashfall,
+                        _ => Faction::Coalition,
+                    });
+                } else {
+                    sl.kind = menu::SlotKind::Ai(2);
+                }
             }
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -528,6 +540,40 @@ impl App {
                             for id in held {
                                 if let Some(e) = g.entities.get_mut(&id) {
                                     e.hp = e.spec.hp / 2;
+                                }
+                            }
+                        }
+                    }
+                    if upg.is_some() {
+                        let me = m.me;
+                        if let Source::Local(g) = &mut m.src {
+                            let fk = g.players[me].faction.key().to_owned();
+                            let hq = g.entities.values().find(|e| e.owner == me && e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_hq"))).map(|e| (e.x, e.z));
+                            if let Some((x, z)) = hq {
+                                g.players[me].credits += 50_000;
+                                let adv = if fk == "ashfall" { "market" } else { "tech" };
+                                let mut put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
+                                    g.command(me, Command::SpawnCatalogUnit { unit_id: id, x: x + dx, z: z + dz }).ok().map(|_| *g.entities.keys().max().unwrap())
+                                };
+                                let fac = put(g, format!("{fk}_factory"), 14000, 0);
+                                put(g, format!("{fk}_{adv}"), 0, 14000);
+                                if let Some(fac) = fac {
+                                    let first = faultline_core::GameCatalog::embedded()
+                                        .unit_upgrades(&fk)
+                                        .iter()
+                                        .find(|u| u["bld"] == "factory" && u["tier"] == 1)
+                                        .and_then(|u| u["id"].as_str())
+                                        .map(String::from);
+                                    if let Some(id) = first {
+                                        g.command(me, Command::Upgrade { building: fac, upgrade_id: id }).ok();
+                                    }
+                                    m.sel = vec![fac];
+                                    m.hud.upg_page = if std::env::var("FL_UPG_MAIN").is_ok() { None } else { Some(fac) };
+                                    if let Some((ex, ez)) = g.entities.get(&fac).map(|e| (e.x, e.z)) {
+                                        m.cam.x = ex as f32 / 1000.0;
+                                        m.cam.z = ez as f32 / 1000.0;
+                                        m.cam.dist = 55.0;
+                                    }
                                 }
                             }
                         }

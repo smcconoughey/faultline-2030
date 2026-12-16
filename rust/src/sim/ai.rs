@@ -94,6 +94,9 @@ pub struct BotMemory {
     /// Next research/upgrade check and next power check, in seconds.
     #[serde(default)]
     pub research_at: f64,
+    /// Earliest time for the next per-unit upgrade, in seconds.
+    #[serde(default)]
+    pub unit_upgrade_at: f64,
     #[serde(default)]
     pub power_at: f64,
 }
@@ -1284,13 +1287,50 @@ impl Game {
                         if self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
                             || self.players[owner].credits <= cost + 1800
+                            || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;
                         }
                         Some((id.to_owned(), free_building(self, u["bld"].as_str()?)?))
                     })
                     .collect();
-                if !options.is_empty() {
+                // Per-unit upgrades for the unit type the bot fields most of.
+                let mut fielded: BTreeMap<&str, usize> = BTreeMap::new();
+                // Armed units only: haulers, builders and medics wait.
+                for e in self.entities.values() {
+                    if e.owner == owner && e.kind == EntityKind::Unit && e.spec.damage > 0 {
+                        if let Some(id) = e.catalog_id.as_deref() {
+                            *fielded.entry(id).or_default() += 1;
+                        }
+                    }
+                }
+                let unit_turn = t > a.unit_upgrade_at;
+                let unit_pick = catalog
+                    .unit_upgrades(faction)
+                    .iter()
+                    .filter_map(|u| {
+                        let id = u["id"].as_str()?;
+                        let cost = u["cost"].as_f64()? as i32;
+                        let n = fielded.get(u["unit"].as_str()?).copied().unwrap_or(0);
+                        let tier = u["tier"].as_u64().unwrap_or(1) as usize;
+                        if !unit_turn
+                            || n < 2 + 2 * tier
+                            || self.players[owner].upgrades.contains(id)
+                            || self.researching(owner, id)
+                            || self.players[owner].credits <= cost + 2000
+                            || self.upgrade_blocker(owner, u).is_some()
+                        {
+                            return None;
+                        }
+                        Some((n, id.to_owned(), free_building(self, u["bld"].as_str()?)?))
+                    })
+                    .max_by_key(|o| o.0);
+                if let Some((_, id, building)) = unit_pick.filter(|_| options.is_empty() || self.bot_random() < 0.5) {
+                    if self.command(owner, Command::Upgrade { building, upgrade_id: id }).is_ok() {
+                        // One unit upgrade every 75 s at most.
+                        a.unit_upgrade_at = t + 75.0;
+                    }
+                } else if !options.is_empty() {
                     let i = (self.bot_random() * options.len() as f64) as usize;
                     let (id, building) = options[i.min(options.len() - 1)].clone();
                     let _ = self.command(owner, Command::Upgrade { building, upgrade_id: id });

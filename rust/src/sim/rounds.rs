@@ -218,7 +218,9 @@ impl Game {
                         let scale = damage_multiplier_milli(r.kind, t.spec.class);
                         Some((
                             t.id,
-                            (i64::from(r.base) * i64::from(scale) / 1000 / 2) as i32,
+                            (i64::from(r.base) * i64::from(scale) / 1000 / 2
+                                * t.perks.taken(r.kind, true)
+                                / 1000) as i32,
                         ))
                     } else {
                         None

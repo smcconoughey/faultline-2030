@@ -87,7 +87,8 @@ pub(crate) fn damage_multiplier(
         if has(td, "evade") && direct && target.still_since + 1 >= tick {
             m = m * 600 / 1000;
         }
-        if has(td, "era")
+        m = m * target.perks.taken(weapon_kind, source.spec.splash_milli > 0) / 1000;
+        if (has(td, "era") || target.perks.era)
             && matches!(weapon_kind, DamageKind::Missile | DamageKind::Rocket)
             && tick >= target.era_ready
         {
@@ -141,7 +142,7 @@ impl Game {
         for e in self.entities.values() {
             let def = unit_def(e);
             let team = teams[e.owner];
-            let mut det = number(def, "det") * 1000.0;
+            let mut det = (number(def, "det") * 1000.0).max(f64::from(e.perks.det) * 1000.0);
             if Game::scout_kit(e) {
                 det = det.max(number(def, "sight") * 1350.0 * 0.8);
             }
@@ -234,7 +235,7 @@ impl Game {
                 } else {
                     1.0
                 };
-                let amount = (f64::from(t.spec.hp) * rate * boost).round().max(1.0) as i32;
+                let amount = (f64::from(t.spec.hp) * rate * boost * e.perks.heal_mult()).round().max(1.0) as i32;
                 heals.push((t.id, amount));
             }
         }

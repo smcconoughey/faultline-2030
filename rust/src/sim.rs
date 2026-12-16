@@ -21,6 +21,8 @@ mod motion;
 mod tactics;
 mod rounds;
 mod scrap;
+mod upgrades;
+pub use upgrades::Perks;
 pub use rounds::Round;
 pub use scrap::Wreck;
 pub use tactics::{Tactics, MARK_AFTER_SECS, MARK_COST};
@@ -604,6 +606,9 @@ pub struct Entity {
     /// Spotting, scrap and per-unit tactical timers (see `tactics.rs`).
     #[serde(default)]
     pub tac: Tactics,
+    /// Effects from finished upgrades that are not stats (see `upgrades.rs`).
+    #[serde(default)]
+    pub perks: Perks,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1388,7 +1393,12 @@ impl Game {
         } else {
             spec.hp
         };
+        let perks = match (&catalog_id, kind) {
+            (Some(id), EntityKind::Unit) => self.unit_perks(owner, id),
+            _ => Perks::default(),
+        };
         let cargo_capacity = catalog_unit_capacity(catalog_id.as_deref());
+        let cargo_capacity = if perks.cap > 0 { cargo_capacity * i32::from(perks.cap) / 1000 } else { cargo_capacity };
         let ammo = match (&catalog_id, kind) {
             (Some(id), EntityKind::Unit) => self.max_ammo(owner, id),
             _ => 0,
@@ -1465,6 +1475,7 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 tac: Tactics::default(),
+                perks,
             },
         );
         Ok(id)
@@ -1922,6 +1933,7 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 tac: Tactics::default(),
+                perks: Perks::default(),
             },
         );
         let builder = eligible
@@ -2952,7 +2964,9 @@ impl Game {
                                                     (i64::from(weapon.damage)
                                                         * i64::from(splash_scale)
                                                         / 1000
-                                                        / 2)
+                                                        / 2
+                                                        * other.perks.taken(weapon.damage_kind, true)
+                                                        / 1000)
                                                         as i32;
                                             }
                                         }
