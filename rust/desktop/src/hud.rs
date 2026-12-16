@@ -185,6 +185,18 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
+        GameEvent::DugIn { owner, stage, .. } => {
+            if mine(owner) {
+                let text = match stage {
+                    1 => "Infantry dug in: trenches.",
+                    2 => "Trenches revetted with wattle walls.",
+                    3 => "Sandbags filled along the trench line.",
+                    4 => "Razor wire strung in front of the trenches.",
+                    _ => "Trench line camouflaged.",
+                };
+                m.msg(text, MsgKind::Good, Some("dig"));
+            }
+        }
         GameEvent::NoBandwidth { owner } => {
             if mine(owner) {
                 m.msg("Not enough bandwidth. Build relays or command buildings for more autonomous units.", MsgKind::Warn, Some("nobw"));
@@ -227,6 +239,13 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                     CrateKind::Vet => format!("Supply crate: field promotion for {n} unit{s}."),
                     CrateKind::Repair => format!("Supply crate: {n} unit{s} repaired."),
                     CrateKind::Intel => "Supply crate: enemy headquarters located.".into(),
+                    CrateKind::Reinforce if n > 0 => format!("Supply crate: {n} reinforcements report in."),
+                    CrateKind::Reinforce => format!("Supply crate: ${amount} in cash."),
+                    CrateKind::Overdrive => format!("Supply crate: ammunition. {n} unit{s} reload faster for 45 s."),
+                    k => match (k.building().and_then(|b| cat::cat().building(b)), n) {
+                        (Some(d), 1) => format!("Supply crate: {} deployed. {}", cat::s(d, "name"), cat::s(d, "desc")),
+                        _ => format!("Supply crate: no room to deploy, ${amount} in cash instead."),
+                    },
                 };
                 m.msg(&text, MsgKind::Good, None);
                 m.crates.push(owner);
@@ -816,6 +835,8 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 m.mode = None;
             } else if m.hud.upg_page.is_some_and(|b| m.sel == [b]) {
                 m.hud.upg_page = None;
+            } else if m.overlay == Overlay::Options {
+                m.overlay = Overlay::Pause;
             } else if m.overlay != Overlay::None {
                 m.overlay = Overlay::None;
             } else if !m.sel.is_empty() {
@@ -2088,7 +2109,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let hints: &[(&str, &str)] = if m.spectate {
             &[("Right drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan; with units, aim"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());

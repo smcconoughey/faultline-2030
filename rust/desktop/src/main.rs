@@ -23,6 +23,7 @@ mod icons;
 mod menu;
 mod prefs;
 mod theme;
+mod trenches;
 mod view3d;
 mod world;
 
@@ -48,7 +49,7 @@ fn main() -> eframe::Result {
         wgpu_options,
         ..Default::default()
     };
-    audio::init();
+    audio::init(prefs::get().levels());
     eframe::run_native(
         "Faultline 2030",
         options,
@@ -130,6 +131,8 @@ pub enum Overlay {
     None,
     Pause,
     Help,
+    /// Options from the pause menu.
+    Options,
 }
 
 /// Per-player match statistics for the after-action report.
@@ -221,7 +224,8 @@ impl Match {
             return false;
         }
         let me = self.me;
-        let placing = matches!(c, Command::Construct { .. });
+        let placing = matches!(c, Command::Construct { .. } | Command::QueueBuild { .. });
+        let queueing = matches!(c, Command::QueueBuild { .. });
         let r = match &mut self.src {
             Source::Local(g) => g.command(me, c),
             Source::Host(h) => h.submit_local(c).map(|_| ()),
@@ -240,6 +244,9 @@ impl Match {
                     faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "Cannot build there.".to_owned(),
+                    faultline_core::GameError::InvalidCommand if queueing => {
+                        format!("Cannot build there, or the builder's queue is full ({} sites).", faultline_core::BUILD_QUEUE)
+                    }
                     other => format!("Order refused: {other:?}."),
                 };
                 self.msg(&text, MsgKind::Warn, Some("deny"));
@@ -283,26 +290,99 @@ impl Match {
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.1);
         self.last = now;
+        let mut notes: Vec<(String, MsgKind)> = Vec::new();
+        let mut to_ai: Vec<usize> = Vec::new();
+        let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
         match &mut self.src {
             Source::Host(h) => {
                 h.poll();
                 for ev in h.drain_events() {
-                    if let LanEvent::PeerJoined { name, .. } = ev {
-                        self.status = format!("{name} joined.");
+                    match ev {
+                        LanEvent::PeerJoined { player, name } => {
+                            if let Some(s) = self.seats.get_mut(player) {
+                                s.name = name.clone();
+                            }
+                            notes.push((format!("{name} joined."), MsgKind::Good));
+                        }
+                        LanEvent::PeerLeft { player, resumable: true } if h.has_started() => notes.push((
+                            format!("{} lost connection. Holding their seat.", seat_name(&self.seats, player)),
+                            MsgKind::Warn,
+                        )),
+                        LanEvent::SeatToAi { player } => to_ai.push(player),
+                        LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
+                        _ => {}
                     }
                 }
+                self.status = if h.is_started() {
+                    String::new()
+                } else if h.has_started() {
+                    let waiting = h.waiting_for();
+                    match waiting.first() {
+                        Some((p, left)) if !left.is_zero() => format!(
+                            "Paused: waiting for {} to reconnect ({} s, then a computer takes over).",
+                            seat_name(&self.seats, *p),
+                            left.as_secs()
+                        ),
+                        Some((p, _)) => format!("Paused: syncing {}.", seat_name(&self.seats, *p)),
+                        None => "Paused.".into(),
+                    }
+                } else {
+                    format!(
+                        "LAN game open. Join code {}. Players {}/{}. Waiting for players…",
+                        h.join_code(),
+                        h.connected_players(),
+                        h.player_capacity()
+                    )
+                };
             }
             Source::Client(c) => {
                 c.poll();
                 for ev in c.drain_events() {
                     match ev {
-                        LanEvent::Desync { .. } => self.status = "Out of sync with the host.".into(),
-                        LanEvent::Disconnected(e) => self.status = format!("Disconnected: {e}"),
+                        LanEvent::Reconnected => notes.push(("Reconnected to the host.".into(), MsgKind::Good)),
+                        LanEvent::HostLeft => notes.push(("The host closed the match.".into(), MsgKind::Warn)),
+                        LanEvent::SeatToAi { player } => to_ai.push(player),
+                        LanEvent::PeerLeft { player, resumable: true } => notes.push((
+                            format!("{} lost connection.", seat_name(&self.seats, player)),
+                            MsgKind::Warn,
+                        )),
+                        LanEvent::CommandRejected(why) if why == "rate-limited" => {
+                            notes.push(("Too many orders at once; some were dropped.".into(), MsgKind::Warn))
+                        }
+                        LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
                         _ => {}
                     }
                 }
+                self.status = if c.is_disconnected() {
+                    "Disconnected from the host.".into()
+                } else if c.is_reconnecting() {
+                    "Connection lost. Reconnecting…".into()
+                } else if c.is_started() {
+                    match c.rtt_ms() {
+                        Some(ms) if ms > 250 => format!("High latency to the host: {ms} ms."),
+                        _ if c.lag_ticks() > faultline_core::TICKS_PER_SECOND as u64 => "Catching up with the host…".into(),
+                        _ => String::new(),
+                    }
+                } else if c.game.tick == 0 {
+                    format!("Connected. Waiting for the host to start ({}/{} players).", c.connected_players(), c.player_capacity())
+                } else {
+                    "Paused by the host. Waiting for every player to be in sync…".into()
+                };
             }
             Source::Local(_) => {}
+        }
+        for p in to_ai {
+            let name = seat_name(&self.seats, p);
+            notes.push((format!("{name} left. A computer player takes over."), MsgKind::Warn));
+            if let Some(s) = self.seats.get_mut(p) {
+                s.ai = Some(faultline_core::TAKEOVER_LEVEL);
+                if !s.name.ends_with(" (AI)") {
+                    s.name.push_str(" (AI)");
+                }
+            }
+        }
+        for (text, kind) in notes {
+            self.msg(&text, kind, None);
         }
         let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
             && !self.src.online();
@@ -461,6 +541,7 @@ pub enum Screen {
     Credits,
     Record,
     Multi,
+    Options,
     Match,
 }
 
@@ -529,6 +610,10 @@ impl App {
             gpu_3d,
             loading: None,
         };
+        // FL_OPTIONS=1 opens the Options screen (screenshots).
+        if std::env::var_os("FL_OPTIONS").is_some() {
+            app.screen = Screen::Options;
+        }
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
         // FL_PLAY=<map> does the same with seat 0 played by you.
@@ -730,6 +815,37 @@ impl App {
                                 m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(42.0);
                             }
                         }
+                        // FL_AIM=<dx>,<dz>,<fx>,<fz>: select the parade's units and show a
+                        // right-drag aim preview at (camera + dx, dz) facing (fx, fz).
+                        if let Ok(v) = std::env::var("FL_AIM") {
+                            let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+                            if f.len() == 4 {
+                                let g = m.game();
+                                m.sel = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit && e.spec.speed_milli > 0 && cat::def_of(e).is_some_and(|d| d["role"].is_null())).map(|e| e.id).collect();
+                                m.world.aim = Some(((m.cam.x + f[0], m.cam.z + f[1]), Some((f[2], f[3]))));
+                            }
+                        }
+                    }
+                    // FL_DIG=<unit>:<count>[:<secs>]: that many infantry (player 0) packed
+                    // in front of its base, left idle to dig in for <secs> (default 110).
+                    if let Ok(v) = std::env::var("FL_DIG") {
+                        let parts: Vec<&str> = v.split(':').collect();
+                        let id = parts.first().copied().unwrap_or("m_conscript").to_owned();
+                        let n: i32 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(10);
+                        let secs: u32 = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(110);
+                        if let Source::Local(g) = &mut m.src {
+                            let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
+                            let (cx, cz) = (sx - sx / 4, sz - sz / 4);
+                            g.players[0].credits += 100_000;
+                            for k in 0..n {
+                                let (x, z) = (cx + (k % 5 - 2) * 3000 + (k / 5 % 2) * 1500, cz + (k / 5) * 3200);
+                                g.command(0, Command::SpawnCatalogUnit { unit_id: id.clone(), x, z }).ok();
+                            }
+                            m.cam.x = cx as f32 / 1000.0;
+                            m.cam.z = cz as f32 / 1000.0 + 3.0;
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
+                        }
+                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                     }
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {
@@ -919,6 +1035,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
+        audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
         let screen = ctx.content_rect();
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {

@@ -115,7 +115,7 @@ pub fn line_of_fire(
         f64::from(target.x),
         f64::from(target.z),
     );
-    let len = ((x1 - x0).powi(2) + (z1 - z0).powi(2)).sqrt();
+    let len = crate::sim::exact_hypot(x1 - x0, z1 - z0);
     if len < 4000.0 {
         return true;
     }

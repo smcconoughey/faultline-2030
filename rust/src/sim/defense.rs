@@ -271,7 +271,7 @@ impl Game {
             }
             // cos(cone / 2), thousandths: no trigonometry in the sim.
             let half = h["cone"].as_f64().unwrap_or(1.1) / 2.0;
-            let cos_half = (1000.0 - half * half * 500.0 + half.powi(4) * 1000.0 / 24.0) as i64;
+            let cos_half = (1000.0 - half * half * 500.0 + (half * half) * (half * half) * 1000.0 / 24.0) as i64;
             let within = |a: (i64, i64), b: (i64, i64)| {
                 let dot = i128::from(a.0) * i128::from(b.0) + i128::from(a.1) * i128::from(b.1);
                 let la = isqrt((a.0 * a.0 + a.1 * a.1) as u64) as i128;

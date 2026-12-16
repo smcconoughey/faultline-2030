@@ -9,8 +9,10 @@ mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
 mod vision;
 mod field;
+mod bonus;
 mod doctrine;
 mod fieldworks;
+pub use fieldworks::{Dig, DigStage};
 mod economy;
 mod autonomy;
 mod cargo;
@@ -616,6 +618,13 @@ pub struct Entity {
     /// aside for friends (see `motion.rs`).
     #[serde(default)]
     pub rest: Option<(i32, i32)>,
+    /// Group entrenchment of idle infantry (see `fieldworks.rs`).
+    #[serde(default)]
+    pub dig: fieldworks::Dig,
+    /// Fixed-wing flight direction, thousandths (0, 0 until it first flies;
+    /// see `aircraft.rs`).
+    #[serde(default)]
+    pub wing: (i16, i16),
     /// Spotting, scrap and per-unit tactical timers (see `tactics.rs`).
     #[serde(default)]
     pub tac: Tactics,
@@ -674,6 +683,22 @@ pub struct Player {
     /// Coalition Logistics AI bought.
     #[serde(default)]
     pub logi: bool,
+    /// Last time something of this player's was hit by an enemy it can
+    /// name (JS `pl.alert`): where, when, and where the shot came from.
+    #[serde(default)]
+    pub alert: Option<Alert>,
+}
+
+/// Where a player was last attacked (JS `pl.alert`), milli-units.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alert {
+    pub x: i32,
+    pub z: i32,
+    pub tick: u64,
+    pub building: bool,
+    /// Where the attacker stood.
+    pub sx: i32,
+    pub sz: i32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -817,7 +842,30 @@ pub enum Command {
     MarkPower {
         power_id: String,
     },
+    /// Move a group into formation at (x, z) facing (fx, fz) (a direction,
+    /// any length up to 1000 per axis), `width` milli-units wide (0 = auto).
+    /// The right-drag "aim the force" order.
+    Aim {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+        fx: i32,
+        fz: i32,
+        width: i32,
+        attack: bool,
+    },
+    /// Place a construction site and queue it behind the builder's current
+    /// job (shift-place). Up to [`BUILD_QUEUE`] sites wait per builder.
+    QueueBuild {
+        builders: Vec<EntityId>,
+        building_id: String,
+        x: i32,
+        z: i32,
+    },
 }
+
+/// Construction sites a builder can hold queued behind its current job.
+pub const BUILD_QUEUE: usize = 4;
 
 impl Command {
     /// Debug and test commands that create units without production. They are
@@ -1023,6 +1071,14 @@ pub enum GameEvent {
     /// Active protection shot down an incoming missile or drone.
     Intercepted {
         id: EntityId,
+        at: (i32, i32),
+    },
+    /// An infantry group's position reached a new stage of digging in
+    /// (`DigStage` as a number: 1 trench .. 5 concealed).
+    DugIn {
+        id: EntityId,
+        owner: usize,
+        stage: u8,
         at: (i32, i32),
     },
     /// An engineer cleared (or a vehicle flattened) a field work.
@@ -1248,6 +1304,7 @@ impl Game {
                     strain: Strain::default(),
                     upkeep: 0,
                     logi: false,
+                    alert: None,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -1424,6 +1481,14 @@ impl Game {
             (Some(id), EntityKind::Unit) => self.unit_perks(owner, id),
             _ => Perks::default(),
         };
+        // Bonus Supply Cache: the credits it holds.
+        let cargo = match (&catalog_id, kind) {
+            (Some(id), EntityKind::Building) if id.starts_with("bonus_") => crate::data::GameCatalog::embedded()
+                .building(id)
+                .and_then(|d| d["bonus"]["cash"].as_i64())
+                .unwrap_or(0) as i32,
+            _ => 0,
+        };
         let cargo_capacity = catalog_unit_capacity(catalog_id.as_deref());
         let cargo_capacity = if perks.cap > 0 { cargo_capacity * i32::from(perks.cap) / 1000 } else { cargo_capacity };
         let ammo = match (&catalog_id, kind) {
@@ -1447,7 +1512,7 @@ impl Game {
                 path_index: 0,
                 path_target: None,
                 path_retry: 0,
-                cargo: 0,
+                cargo,
                 cargo_capacity,
                 order: Order::Idle,
                 cooldown: 0,
@@ -1503,6 +1568,8 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 rest: None,
+                dig: Default::default(),
+                wing: (0, 0),
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks,
@@ -1612,6 +1679,12 @@ impl Game {
             Command::Firebase { building, to } => self.upgrade_firebase(owner, building, &to),
             Command::MarkPower { power_id } => self.mark_power(owner, &power_id),
             Command::Mission { ids, doc, x, z } => self.order_mission(owner, &ids, &doc, x, z),
+            Command::Aim { ids, x, z, fx, fz, width, attack } => {
+                self.order_aim(owner, &ids, x, z, (fx, fz), width, attack)
+            }
+            Command::QueueBuild { builders, building_id, x, z } => {
+                self.queue_build(owner, &builders, &building_id, x, z)
+            }
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1658,6 +1731,8 @@ impl Game {
                     | Command::Dark { .. }
                     | Command::Firebase { .. }
                     | Command::MarkPower { .. }
+                    | Command::Aim { .. }
+                    | Command::QueueBuild { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
@@ -1715,6 +1790,8 @@ impl Game {
                         entity.stuck = 0;
                         entity.stuck_tries = 0;
                         entity.sweep = None;
+                        entity.tac.hold_face = (0, 0);
+                        entity.tac.queue.clear();
                         if order == Order::Idle {
                             entity.mission = None;
                         }
@@ -1774,6 +1851,89 @@ impl Game {
         x: i32,
         z: i32,
     ) -> Result<(), GameError> {
+        let (target, eligible) = self.place_site(owner, builders, building_id, x, z)?;
+        let (x, z) = (self.entities[&target].x, self.entities[&target].z);
+        let builder = eligible
+            .into_iter()
+            .min_by_key(|id| {
+                let e = &self.entities[id];
+                let dx = i64::from(e.x) - i64::from(x);
+                let dz = i64::from(e.z) - i64::from(z);
+                dx * dx + dz * dz
+            })
+            .expect("eligible builder checked above");
+        let builder = self
+            .entities
+            .get_mut(&builder)
+            .expect("builder still exists");
+        builder.order = Order::Build { target };
+        builder.tac.queue.clear();
+        builder.path.clear();
+        builder.path_index = 0;
+        builder.path_target = None;
+        builder.path_retry = 0;
+        Ok(())
+    }
+
+    /// Shift-place: put the site down now (paid like any other) and queue
+    /// it behind the current job of the selected builder with the shortest
+    /// queue. An idle builder starts on it at once.
+    fn queue_build(
+        &mut self,
+        owner: usize,
+        builders: &[EntityId],
+        building_id: &str,
+        x: i32,
+        z: i32,
+    ) -> Result<(), GameError> {
+        let open: Vec<EntityId> = builders
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.entities
+                    .get(id)
+                    .is_some_and(|e| e.owner == owner && e.tac.queue.len() < BUILD_QUEUE)
+            })
+            .collect();
+        if open.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        let (target, eligible) = self.place_site(owner, &open, building_id, x, z)?;
+        let (x, z) = (self.entities[&target].x, self.entities[&target].z);
+        let busy = |e: &Entity| matches!(e.order, Order::Build { .. });
+        let builder = eligible
+            .into_iter()
+            .min_by_key(|id| {
+                let e = &self.entities[id];
+                let load = e.tac.queue.len() + usize::from(busy(e));
+                let dx = i64::from(e.x) - i64::from(x);
+                let dz = i64::from(e.z) - i64::from(z);
+                (load, dx * dx + dz * dz, *id)
+            })
+            .expect("eligible builder checked above");
+        let b = self.entities.get_mut(&builder).expect("builder still exists");
+        if busy(b) {
+            b.tac.queue.push(target);
+        } else {
+            b.order = Order::Build { target };
+            b.path.clear();
+            b.path_index = 0;
+            b.path_target = None;
+            b.path_retry = 0;
+        }
+        Ok(())
+    }
+
+    /// Validate, pay for and lay down a construction site. Returns the site
+    /// and the builders that may work on it.
+    fn place_site(
+        &mut self,
+        owner: usize,
+        builders: &[EntityId],
+        building_id: &str,
+        x: i32,
+        z: i32,
+    ) -> Result<(EntityId, Vec<EntityId>), GameError> {
         let catalog = crate::data::GameCatalog::embedded();
         let def = catalog
             .building(building_id)
@@ -1964,30 +2124,14 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 rest: None,
+                dig: Default::default(),
+                wing: (0, 0),
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks: Perks::default(),
             },
         );
-        let builder = eligible
-            .into_iter()
-            .min_by_key(|id| {
-                let e = &self.entities[id];
-                let dx = i64::from(e.x) - i64::from(x);
-                let dz = i64::from(e.z) - i64::from(z);
-                dx * dx + dz * dz
-            })
-            .expect("eligible builder checked above");
-        let builder = self
-            .entities
-            .get_mut(&builder)
-            .expect("builder still exists");
-        builder.order = Order::Build { target };
-        builder.path.clear();
-        builder.path_index = 0;
-        builder.path_target = None;
-        builder.path_retry = 0;
-        Ok(())
+        Ok((target, eligible))
     }
 
     fn assign_work(
@@ -2029,6 +2173,7 @@ impl Game {
         for id in eligible {
             let builder = self.entities.get_mut(&id).expect("builder validated");
             builder.order = Order::Build { target: building };
+            builder.tac.queue.clear();
             builder.path.clear();
             builder.path_index = 0;
             builder.path_target = None;
@@ -2508,6 +2653,10 @@ impl Game {
             if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
                 entity.cooldown -= 1;
             }
+            // Overdrive: a third faster.
+            if entity.cooldown > 0 && entity.tac.rush_until > tick && tick % 3 == 0 {
+                entity.cooldown -= 1;
+            }
             // Overcharge: base defenses reload 25% faster.
             if entity.cooldown > 0
                 && entity.kind == EntityKind::Building
@@ -2634,6 +2783,27 @@ impl Game {
                     }
                 }
                 Order::Build { target } => {
+                    let needs_work = |t: &EntityId, e: &Entity| {
+                        snapshot.get(t).is_some_and(|s| {
+                            s.owner == e.owner && (s.construction.is_some() || s.hp < s.spec.hp)
+                        })
+                    };
+                    if !needs_work(&target, entity) {
+                        // Done or gone: on to the next queued site, if any.
+                        entity.order = Order::Idle;
+                        while !entity.tac.queue.is_empty() {
+                            let next = entity.tac.queue.remove(0);
+                            if needs_work(&next, entity) {
+                                entity.order = Order::Build { target: next };
+                                entity.path.clear();
+                                entity.path_index = 0;
+                                entity.path_target = None;
+                                entity.path_retry = 0;
+                                break;
+                            }
+                        }
+                        continue;
+                    }
                     if let Some(site) = snapshot.get(&target) {
                         if site.owner != entity.owner
                             || (site.construction.is_none() && site.hp >= site.spec.hp)
@@ -3326,10 +3496,32 @@ impl Game {
         }
         self.weapon_effects(&shot_events, &landed, &mut damage);
         for (id, amount) in damage {
+            let src = hit_by
+                .get(&id)
+                .and_then(|&(_, by)| self.entities.get(&by))
+                .filter(|s| {
+                    self.entities.get(&id).is_some_and(|t| {
+                        self.players[s.owner].team != self.players[t.owner].team
+                    })
+                })
+                .map(|s| (s.x, s.z));
             if let Some(e) = self.entities.get_mut(&id) {
                 e.hp = e.hp.saturating_sub(amount);
                 if amount > 0 {
                     e.hit_at = tick;
+                    if let Some((sx, sz)) = src {
+                        let alert = Alert {
+                            x: e.x,
+                            z: e.z,
+                            tick,
+                            building: e.kind == EntityKind::Building,
+                            sx,
+                            sz,
+                        };
+                        if let Some(p) = self.players.get_mut(e.owner) {
+                            p.alert = Some(alert);
+                        }
+                    }
                 }
             }
         }
@@ -3374,6 +3566,7 @@ impl Game {
         self.update_repairs();
         self.update_generals();
         self.update_crates();
+        self.update_bonus();
         if self.map.is_some() {
             self.update_cargo();
         }
@@ -3650,6 +3843,7 @@ impl Game {
             mix(&mut h, u64::from(e.ammo) << 8 | u64::from(e.max_ammo));
             mix(&mut h, u64::from(e.rearm));
             mix(&mut h, u64::from(e.loiter));
+            mix(&mut h, u64::from(e.dig.secs) << 32 | u64::from(e.wing.0 as u16) << 16 | u64::from(e.wing.1 as u16));
             mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
             if let Some(r) = &e.research {
                 mix_text(&mut h, &r.id);
@@ -3871,6 +4065,9 @@ fn damage_multiplier_milli(kind: DamageKind, target: UnitClass) -> i32 {
 fn move_toward(e: &mut Entity, x: i32, z: i32) {
     let arrived = advance_step(e, x, z);
     if arrived && matches!(e.order, Order::Move { .. } | Order::AttackMove { .. }) {
+        if e.tac.hold_face != (0, 0) {
+            e.tac.face = e.tac.hold_face;
+        }
         e.order = Order::Idle;
         e.path.clear();
         e.path_index = 0;
@@ -3880,6 +4077,9 @@ fn move_toward(e: &mut Entity, x: i32, z: i32) {
 
 /// Advance toward one waypoint without changing the active order.
 fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
+    if e.spec.class == UnitClass::Aircraft && !e.parked && aircraft::is_fixed_wing(e) {
+        return aircraft::wing_step(e, x, z, false);
+    }
     let dx = i64::from(x) - i64::from(e.x);
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
@@ -4385,4 +4585,12 @@ fn isqrt(n: u64) -> u64 {
         y = (x + n / x) / 2;
     }
     x
+}
+
+/// Distance from components using only correctly rounded IEEE operations.
+/// `f64::hypot` comes from the platform's C library and may round differently
+/// on Windows, macOS and Linux, which would desync mixed LAN games.
+#[inline]
+pub(crate) fn exact_hypot(a: f64, b: f64) -> f64 {
+    (a * a + b * b).sqrt()
 }

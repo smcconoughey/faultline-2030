@@ -444,6 +444,7 @@ impl Game {
         let relay: Vec<bool> = (0..self.players.len())
             .map(|i| self.has_completed_role(i, "relay"))
             .collect();
+        let uplink = self.uplink_steps();
         for i in 0..self.players.len() {
             if self.players[i].defeated {
                 continue;
@@ -457,7 +458,7 @@ impl Game {
                 self.events.push(GameEvent::RankUp { owner: i, rank });
             }
             let low = self.players[i].low_power;
-            let step = if relay[i] && !low { 5 } else { 4 };
+            let step = if relay[i] && !low { 5 } else { 4 } + uplink[i];
             let slots = self.players[i].powers.clone();
             for (k, s) in slots.iter().enumerate() {
                 let gated = catalog()

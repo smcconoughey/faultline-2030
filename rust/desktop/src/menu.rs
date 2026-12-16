@@ -83,6 +83,8 @@ pub struct LanForm {
     pub host: Option<LanHost>,
     pub players: usize,
     pub last_scan: Option<Instant>,
+    /// Listens for LAN games without blocking the frame.
+    pub scanner: Option<faultline_core::LanScanner>,
 }
 
 /// A bot battle for the menu backdrop (the browser menu shows one too).
@@ -141,6 +143,12 @@ pub fn screens(ui: &mut egui::Ui, app: &mut App) {
         Screen::Credits => credits_screen(ui, &p, app, screen),
         Screen::Record => record_screen(ui, &p, app, screen),
         Screen::Multi => multi_screen(ui, &p, app, screen),
+        Screen::Options => {
+            let esc = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+            if options_box(ui, &p, screen) || esc {
+                app.screen = Screen::Menu;
+            }
+        }
         Screen::Match => {}
     }
 }
@@ -150,7 +158,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
     // Title block centred with the buttons.
-    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 6.0 * (48.0 + 14.0);
+    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 7.0 * (48.0 + 14.0);
     let mut y = screen.center().y - h_total / 2.0;
     let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
     let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
@@ -164,7 +172,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         .upper()
         .paint(p, pos2(screen.center().x, y), Align2::CENTER_TOP);
     y += 16.0 + 34.0;
-    let items = [("Skirmish", true), ("Quick battle", false), ("Multiplayer", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
+    let items = [("Skirmish", true), ("Quick battle", false), ("Multiplayer", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
         let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
         if theme::big_button(ui, r, label, *go) {
@@ -184,18 +192,14 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                     app.loading = Some((s, 0));
                 }
                 2 => app.screen = Screen::Multi,
-                3 => app.screen = Screen::Help,
-                4 => app.screen = Screen::Credits,
+                3 => app.screen = Screen::Options,
+                4 => app.screen = Screen::Help,
+                5 => app.screen = Screen::Credits,
                 _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
         y += 48.0 + 14.0;
     }
-    // Display options, bottom left: interface and unit size.
-    let opts = Rect::from_min_size(pos2(screen.left() + 24.0, screen.bottom() - 24.0 - 64.0), Vec2::new(300.0, 64.0));
-    p.rect_filled(opts.expand(8.0), 4.0, hexa(0x090d12cc));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(opts));
-    crate::prefs::controls(&mut child, 300.0);
     // Career card.
     let card = Rect::from_min_size(pos2(screen.right() - 34.0 - 300.0, screen.center().y - 133.0), Vec2::new(300.0, 266.0));
     let resp = ui.interact(card, ui.scope_id().with("career"), Sense::click());
@@ -755,19 +759,17 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("JOIN A GAME").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
-                let scan_due = f.last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(3));
-                if scan_due {
-                    f.last_scan = Some(Instant::now());
-                    if let Ok(found) = LanClient::discover(Duration::from_millis(60), faultline_core::DEFAULT_DISCOVERY_PORT) {
-                        app.discovered = found;
-                    }
-                }
+                let scanner = f.scanner.get_or_insert_with(|| faultline_core::LanScanner::new(faultline_core::DEFAULT_DISCOVERY_PORT));
+                app.discovered = scanner.poll();
+                f.last_scan = Some(Instant::now());
+                ui.ctx().request_repaint_after(Duration::from_millis(250));
                 if app.discovered.is_empty() {
                     ui.label(egui::RichText::new("Looking for games on this network…").color(theme::DIM));
                 }
                 for a in app.discovered.clone() {
-                    let label = format!("{} · {} · {}/{}", a.name, a.map, a.players, a.capacity);
-                    if ui.button(label).clicked() {
+                    let full = a.started || a.players >= a.capacity;
+                    let label = format!("{} · {} · {}/{}{}", a.name, a.map, a.players, a.capacity, if a.started { " · in progress" } else { "" });
+                    if ui.add_enabled(!full, egui::Button::new(label)).clicked() {
                         f.code = a.code.clone();
                         join = Some(a.address);
                     }
@@ -775,14 +777,24 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Address").color(theme::DIM));
-                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(160.0).hint_text("192.168.1.20:47030"));
+                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(160.0).hint_text("192.168.1.20"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Code").color(theme::DIM));
                     ui.add(egui::TextEdit::singleline(&mut f.code).desired_width(100.0));
                     if ui.button("Join").clicked() {
                         use std::net::ToSocketAddrs;
-                        join = f.address.to_socket_addrs().ok().and_then(|mut a| a.next());
+                        // A bare address means the default game port.
+                        let text = f.address.trim();
+                        let with_port = if text.parse::<std::net::IpAddr>().is_ok() || !text.contains(':') {
+                            match text.parse::<std::net::IpAddr>() {
+                                Ok(std::net::IpAddr::V6(ip)) => format!("[{ip}]:{}", faultline_core::DEFAULT_TCP_PORT),
+                                _ => format!("{text}:{}", faultline_core::DEFAULT_TCP_PORT),
+                            }
+                        } else {
+                            text.to_owned()
+                        };
+                        join = with_port.to_socket_addrs().ok().and_then(|mut a| a.next());
                         if join.is_none() {
                             f.status = "That address did not work.".into();
                         }
@@ -893,12 +905,19 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             }
             MatchAct::None
         }
+        Overlay::Options => {
+            block_input(ui, screen, "options");
+            if options_box(ui, &p, screen) {
+                m.overlay = Overlay::Pause;
+            }
+            MatchAct::None
+        }
         Overlay::Pause => {
             block_input(ui, screen, "pause");
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
-            let n_btn = if online { 4 } else { 5 };
-            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + 50.0 + 36.0 + 24.0 + 64.0;
+            let n_btn = if online { 5 } else { 6 };
+            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 };
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
             h2(&p, pos2(r.center().x, r.top() + 24.0), "Paused", Align2::CENTER_TOP);
@@ -914,6 +933,9 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             }
             if !online && item(ui, "Restart", false) {
                 act = MatchAct::Restart;
+            }
+            if item(ui, "Options", false) {
+                m.overlay = Overlay::Options;
             }
             if item(ui, "How to play", false) {
                 m.overlay = Overlay::Help;
@@ -935,22 +957,27 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
                     }
                 });
             }
-            // Sound volume (the browser's #ovol).
-            let vy = y + if online { 4.0 } else { 40.0 };
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, vy), Vec2::new(260.0, 30.0))));
-            child.horizontal(|ui| {
-                ui.label(egui::RichText::new("Sound").color(theme::DIM));
-                let mut v = (crate::audio::volume() * 100.0).round();
-                if ui.add(egui::Slider::new(&mut v, 0.0..=100.0).show_value(true).suffix("%")).changed() {
-                    crate::audio::set_volume(v / 100.0);
-                }
-            });
-            // Interface and unit size, for high-resolution screens.
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, vy + 34.0), Vec2::new(280.0, 60.0))));
-            crate::prefs::controls(&mut child, 280.0);
             act
         }
     }
+}
+
+/// The Options box (main menu and pause menu). True when Back is pressed.
+fn options_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect) -> bool {
+    p.rect_filled(screen, 0.0, hexa(0x05080bd9));
+    let w = 620.0f32.min(screen.width() - 40.0);
+    let h = 640.0f32.min(screen.height() - 20.0);
+    let r = Rect::from_center_size(screen.center(), Vec2::new(w, h));
+    box_frame(p, r);
+    h2(p, r.min + Vec2::new(30.0, 24.0), "Options", Align2::LEFT_TOP);
+    let body = Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 66.0), pos2(r.right() - 30.0, r.bottom() - 24.0 - 48.0 - 12.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+    egui::ScrollArea::vertical().id_salt("options").show(&mut child, |ui| {
+        ui.set_width(body.width() - 12.0);
+        crate::prefs::options(ui, body.width() - 12.0);
+    });
+    let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
+    theme::big_button(ui, back, "Back", true)
 }
 
 fn announce(m: &mut Match, a: career::Announce) {

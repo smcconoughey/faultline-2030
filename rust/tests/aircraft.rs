@@ -212,3 +212,66 @@ fn a_jet_without_an_airfield_is_lost() {
     steps(&mut g, 30 * 45);
     assert!(!g.entities.contains_key(&jet));
 }
+
+/// Turning radius of the path through three points, metres (circumcircle).
+fn turn_circle(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
+    let (ab, bc, ca) = (
+        ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt(),
+        ((b.0 - c.0).powi(2) + (b.1 - c.1).powi(2)).sqrt(),
+        ((c.0 - a.0).powi(2) + (c.1 - a.1).powi(2)).sqrt(),
+    );
+    let area2 = ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)).abs();
+    if area2 < 1e-6 {
+        f64::INFINITY
+    } else {
+        ab * bc * ca / (2.0 * area2)
+    }
+}
+
+/// Smallest turning circle flown over `secs`, sampled once a second.
+fn tightest_turn(g: &mut Game, id: EntityId, secs: u32) -> f64 {
+    let mut pts = Vec::new();
+    for _ in 0..secs {
+        steps(g, 30);
+        let Some(e) = g.entities.get(&id) else { break };
+        if e.parked {
+            break;
+        }
+        pts.push((e.x as f64 / 1000.0, e.z as f64 / 1000.0));
+    }
+    pts.windows(3)
+        .map(|w| turn_circle(w[0], w[1], w[2]))
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn planes_fly_wide_circles_not_round_their_tail() {
+    // An idle gunship, a Reaper drone and a jet with no airfield circling HQ.
+    for (seed, unit, min_r) in [(91, "c_gunship", 12.0), (92, "c_reaper", 12.0), (93, "c_raptor", 26.0)] {
+        let mut g = game(seed);
+        let (x, z) = field(&g);
+        let id = spawn(&mut g, 0, unit, x, z);
+        let r = tightest_turn(&mut g, id, 30);
+        assert!(r >= min_r, "{unit} turned on a {r:.1} m circle");
+    }
+}
+
+#[test]
+fn planes_never_turn_on_the_spot() {
+    // A jet sent to a point right behind it has to bank round.
+    let mut g = game(94);
+    let (x, z) = field(&g);
+    let jet = spawn(&mut g, 0, "c_raptor", x, z);
+    g.command(0, Command::Move { ids: vec![jet], x, z: z + 60_000 }).unwrap();
+    steps(&mut g, 45);
+    g.command(0, Command::Move { ids: vec![jet], x, z: z - 20_000 }).unwrap();
+    let mut prev = g.entities[&jet].tac.face;
+    for _ in 0..90 {
+        g.step();
+        let f = g.entities[&jet].tac.face;
+        let dot = (prev.0 as i64 * f.0 as i64 + prev.1 as i64 * f.1 as i64) as f64 / 1e6;
+        // 38 m/s on a 30 m circle: about 2.4 degrees a tick.
+        assert!(dot > 0.995, "jet snapped round {dot}");
+        prev = f;
+    }
+}

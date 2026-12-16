@@ -160,6 +160,7 @@ pub fn models() -> &'static Models {
             out.by_id.insert(id, out.list.len());
             out.list.push(Model { parts, first: first_part, meta, top, radius });
         }
+        crate::trenches::add_models(&mut out);
         out
     })
 }

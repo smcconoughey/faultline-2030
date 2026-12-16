@@ -74,7 +74,10 @@ pub(crate) fn damage_multiplier(
     let mut era = false;
     if target.kind == EntityKind::Unit {
         let infantry = target.spec.class == UnitClass::Infantry;
-        if infantry && has(td, "dig") && still_secs(target, tick) >= 8.0 {
+        if infantry && target.dig.stage() > super::DigStage::None {
+            // Dug in with the group: trenches, walls, sandbags.
+            m = m * target.dig.taken() / 1000;
+        } else if infantry && has(td, "dig") && still_secs(target, tick) >= 8.0 {
             m = m * 800 / 1000;
         }
         if infantry && has(td, "last") && target.hp * 100 < target.spec.hp * 35 {
@@ -122,7 +125,8 @@ impl Game {
         let camo = has(def, "camo") && self.choice(e.owner) == Some("camo");
         let camo_still = (has(def, "ghillie") || camo) && still;
         let cloaked = e.tac.cloak_until > self.tick && e.kind == EntityKind::Unit;
-        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked) {
+        let netted = e.dig.stage() == super::DigStage::Concealed;
+        if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted) {
             return false;
         }
         let quiet = if has(def, "ghillie") {
@@ -146,6 +150,12 @@ impl Game {
         let until = self.tick + VISION_TICKS + 1;
         let mut found: Vec<(EntityId, u8)> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+        let netted: Vec<(EntityId, u8, i32, i32)> = self
+            .entities
+            .values()
+            .filter(|t| t.dig.stage() == super::DigStage::Concealed)
+            .map(|t| (t.id, teams[t.owner], t.x, t.z))
+            .collect();
         for e in self.entities.values() {
             let def = unit_def(e);
             let team = teams[e.owner];
@@ -165,6 +175,15 @@ impl Game {
                         && (distance_sq(e.x, e.z, t.x, t.z) as f64) < det * det
                     {
                         found.push((t.id, team));
+                    }
+                }
+            }
+            // Enemies walking up to a camouflaged trench line find it.
+            if e.kind == EntityKind::Unit && !airborne(e) && e.inside.is_none() {
+                let r = super::fieldworks::CONCEAL_SPOT;
+                for &(id, tt, x, z) in &netted {
+                    if tt != team && distance_sq(e.x, e.z, x, z) < r * r {
+                        found.push((id, team));
                     }
                 }
             }

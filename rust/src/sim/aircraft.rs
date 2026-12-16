@@ -12,8 +12,14 @@
 //!   their target or their idle point instead of hovering;
 //! - kamikaze weapons (FPV drones, Shaheds) are spent with the drone.
 //!
-//! Turns are steered by nudging a direction vector and normalising it, not
-//! with trigonometry, so every platform agrees.
+//! Fixed-wing aircraft fly like aircraft: they always move forward along
+//! their heading (`Entity::wing`) and can only turn so fast, so they bank
+//! round in wide circles instead of pivoting on the spot. The turn radius
+//! grows with speed (`turn_radius`), every orbit is at least a little wider
+//! than that, and a plane on its final approach to a pad or a kamikaze
+//! drone in its terminal dive may turn harder. Turns are steered by nudging
+//! a direction vector and normalising it (only `sqrt`, no trigonometry), so
+//! every platform agrees.
 use super::*;
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
@@ -49,8 +55,86 @@ fn hypot(dx: i32, dz: i32) -> i64 {
     isqrt((i64::from(dx).pow(2) + i64::from(dz).pow(2)) as u64) as i64
 }
 
+/// Turning radius of a fixed-wing aircraft at full speed, milli-units:
+/// about 0.8 s of flight, 14 m to 34 m. A 38 m/s jet needs some 5 s for a
+/// full circle, a 15 m/s drone about 6 s.
+pub(crate) fn turn_radius(e: &Entity) -> i32 {
+    (e.spec.speed_milli * 4 / 5).clamp(14_000, 34_000)
+}
+
+/// Orbit radius `r`, widened so the aircraft can actually fly it.
+fn orbit_r(e: &Entity, r: i32) -> i32 {
+    r.max(turn_radius(e) * 13 / 10)
+}
+
+/// One tick of fixed-wing flight toward (x, z): turn the heading toward it
+/// by at most the aircraft's turn rate and fly on along the heading. With
+/// `agile` (final approach) the turn rate is four times higher. Returns
+/// whether the aircraft has reached the point.
+pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
+    let (dx, dz) = (f64::from(x - e.x), f64::from(z - e.z));
+    let l = (dx * dx + dz * dz).sqrt();
+    let speed = f64::from(e.spec.speed_milli.max(0));
+    let step = speed / f64::from(TICKS_PER_SECOND);
+    if l <= step.max(1.0) {
+        e.x = x;
+        e.z = z;
+        return true;
+    }
+    let (wx, wz) = (dx / l, dz / l);
+    let (mut hx, mut hz) = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
+    if hx * hx + hz * hz < 0.25 {
+        let f = (f64::from(e.tac.face.0), f64::from(e.tac.face.1));
+        let n = (f.0 * f.0 + f.1 * f.1).sqrt();
+        (hx, hz) = if n > 1.0 {
+            (f.0 / n, f.1 / n)
+        } else {
+            (wx, wz)
+        };
+    }
+    let r = f64::from(turn_radius(e));
+    let kamikaze = e.spec.damage_kind == DamageKind::Kamikaze;
+    let tight = agile || (kamikaze && l < 3.0 * r);
+    // Radians per tick, as the small step along the turn circle.
+    let rate = step / r * if tight { 4.0 } else { 1.0 };
+    let dot = hx * wx + hz * wz;
+    let cross = hx * wz - hz * wx;
+    if dot >= 1.0 - rate * rate / 2.0 {
+        // Within one tick's turn: line up.
+        (hx, hz) = (wx, wz);
+    } else {
+        // Turn toward the side the point is on (left when dead behind).
+        let side = if cross >= 0.0 { 1.0 } else { -1.0 };
+        let (nx, nz) = (hx - hz * side * rate, hz + hx * side * rate);
+        let n = (nx * nx + nz * nz).sqrt();
+        (hx, hz) = (nx / n, nz / n);
+    }
+    // A point inside the turn circle can't be reached by turning: count it
+    // reached once it is close and off to the side, rather than circling it.
+    let beside = dot < 0.5 && l < r * 0.9;
+    e.wing = ((hx * 1000.0).round() as i16, (hz * 1000.0).round() as i16);
+    e.tac.face = e.wing;
+    let num = speed + f64::from(e.movement_remainder);
+    let moved = (num / f64::from(TICKS_PER_SECOND)).floor();
+    e.movement_remainder = (num - moved * f64::from(TICKS_PER_SECOND)) as u32;
+    e.x += (hx * moved).round() as i32;
+    e.z += (hz * moved).round() as i32;
+    beside && !agile && !kamikaze
+}
+
+/// Fly straight on along the heading for a tick (a plane can't hover).
+fn cruise(e: &mut Entity) {
+    let (hx, hz) = (i32::from(e.wing.0), i32::from(e.wing.1));
+    if hx == 0 && hz == 0 {
+        return;
+    }
+    let ahead = (e.x + hx * 60, e.z + hz * 60);
+    wing_step(e, ahead.0, ahead.1, false);
+}
+
 /// Point to steer for to circle (cx, cz) at radius `r` (JS `loiter`).
 fn orbit_point(e: &Entity, cx: i32, cz: i32, r: i32) -> (i32, i32) {
+    let r = orbit_r(e, r);
     let (mut dx, mut dz) = (f64::from(e.x - cx), f64::from(e.z - cz));
     if dx.abs() + dz.abs() < 1.0 {
         // On the centre: start the circle to the east.
@@ -205,7 +289,8 @@ pub(crate) fn fly(
                 if let Some(t) = snapshot.get(&target) {
                     let r = e.spec.range_milli;
                     if hypot(e.x - t.x, e.z - t.z) <= i64::from(r) {
-                        let (x, z) = orbit_point(e, t.x, t.z, r * 62 / 100);
+                        let ring = (r * 62 / 100).max(turn_radius(e) * 6 / 5).min(r * 9 / 10);
+                        let (x, z) = orbit_point(e, t.x, t.z, ring);
                         e.orbit = None;
                         // Fire from where we are, then keep circling.
                         let (ox, oz) = (e.x, e.z);
@@ -326,7 +411,8 @@ fn jet(
             return Flight::Done;
         };
         let (px, pz) = pad(b, i);
-        move_toward(e, px, pz);
+        let near = hypot(px - e.x, pz - e.z) < i64::from(turn_radius(e)) * 2;
+        wing_step(e, px, pz, near);
         if hypot(px - e.x, pz - e.z) < 3500 {
             e.parked = true;
             e.loiter = 0;
@@ -369,6 +455,17 @@ pub(crate) fn after_orders(e: &mut Entity, snapshot: &BTreeMap<EntityId, Entity>
     if let Some((x, z)) = e.pending_move.take() {
         e.x = x;
         e.z = z;
+    }
+    // A plane that held still this tick (firing from range, say) flies on.
+    if e.kind == EntityKind::Unit
+        && airborne(e)
+        && e.hp > 0
+        && is_fixed_wing(e)
+        && snapshot
+            .get(&e.id)
+            .is_some_and(|b| b.x == e.x && b.z == e.z && !b.parked)
+    {
+        cruise(e);
     }
     if e.fired_at != Some(tick) {
         return;

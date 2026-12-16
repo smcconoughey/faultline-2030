@@ -15,6 +15,12 @@
 //! - stuck: a unit that barely moves for over a second asks for a new path
 //!   with a sidestep, tries harder before giving up, and counts as arrived
 //!   when it is nearly there;
+//! - pass-through: a unit on the move walks through idle friendly infantry
+//!   (they step aside) and dug-in positions instead of steering round the
+//!   whole group; friends heading the same way follow instead of
+//!   overtaking, and nobody sidesteps in the last few metres of a move, so
+//!   a clumped group settles instead of spinning;
+//! - drift-back only to a home spot nobody else has taken;
 //! - formation slots never fall inside buildings or on blocked ground.
 //!
 //! Everything is integer maths on milli-units so lockstep peers agree.
@@ -125,6 +131,21 @@ impl Game {
         x: i32,
         z: i32,
     ) -> BTreeMap<EntityId, (i32, i32)> {
+        self.formation_aimed(ids, x, z, None, 0)
+    }
+
+    /// [`Self::formation`] with the facing given (a direction in any
+    /// units, from the right-drag) instead of the way the group travels,
+    /// and an optional frontage: `width` milli-units sets how many stand in
+    /// each row (0 = the role's usual row length).
+    pub(super) fn formation_aimed(
+        &self,
+        ids: &[EntityId],
+        x: i32,
+        z: i32,
+        face: Option<(i64, i64)>,
+        width: i64,
+    ) -> BTreeMap<EntityId, (i32, i32)> {
         let mut out = BTreeMap::new();
         let units: Vec<&Entity> = ids
             .iter()
@@ -140,7 +161,7 @@ impl Game {
             units.iter().map(|e| i64::from(e.z)).sum::<i64>() / n,
         );
         // Facing: unit vector from the group's centre to the goal (thousandths).
-        let (dx, dz) = (i64::from(x) - cx, i64::from(z) - cz);
+        let (dx, dz) = face.unwrap_or((i64::from(x) - cx, i64::from(z) - cz));
         let l = isqrt((dx * dx + dz * dz) as u64) as i64;
         let (sa, ca) = if l == 0 {
             (0, 1000)
@@ -196,6 +217,12 @@ impl Game {
                 Role::Artillery => ((mr * 4).max(8000), 6, false, true, 18_000),
                 Role::Air => ((mr * 33 / 10).max(4000), 5, false, false, 0),
             };
+            // A dragged frontage: as many abreast as fit across it.
+            let per_row = if width > 0 && role != Role::Air {
+                (width / spacing + 1).clamp(2, 20)
+            } else {
+                per_row
+            };
             let base = match role {
                 // Scouts screen 12 m ahead of the main body.
                 Role::Recon => {
@@ -247,6 +274,87 @@ impl Game {
         out
     }
 
+    /// Where each unit of an aimed group would stand (the desktop's preview
+    /// of a right-drag): the same slots [`Command::Aim`] hands out.
+    pub fn aim_slots(
+        &self,
+        ids: &[EntityId],
+        x: i32,
+        z: i32,
+        fx: i32,
+        fz: i32,
+        width: i32,
+    ) -> Vec<(EntityId, (i32, i32))> {
+        let face = (fx != 0 || fz != 0).then_some((i64::from(fx), i64::from(fz)));
+        self.formation_aimed(ids, x, z, face, i64::from(width.max(0)))
+            .into_iter()
+            .collect()
+    }
+
+    /// The right-drag order: move into formation facing (fx, fz), and turn
+    /// that way on arrival.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn order_aim(
+        &mut self,
+        owner: usize,
+        ids: &[EntityId],
+        x: i32,
+        z: i32,
+        (fx, fz): (i32, i32),
+        width: i32,
+        attack: bool,
+    ) -> Result<(), GameError> {
+        if !self.in_bounds(x, z)
+            || ids.is_empty()
+            || ids.len() > 80
+            || !(-1000..=1000).contains(&fx)
+            || !(-1000..=1000).contains(&fz)
+            || (fx == 0 && fz == 0)
+            || !(0..=120_000).contains(&width)
+        {
+            return Err(GameError::InvalidCommand);
+        }
+        for id in ids {
+            match self.entities.get(id) {
+                None => return Err(GameError::EntityNotFound),
+                Some(e) if e.owner != owner => return Err(GameError::Unauthorized),
+                Some(e) if e.kind != EntityKind::Unit => return Err(GameError::InvalidCommand),
+                Some(_) => {}
+            }
+        }
+        let free: Vec<EntityId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.entities.get(id).is_some_and(|e| e.inside.is_none()))
+            .collect();
+        let slots = self.formation_aimed(&free, x, z, Some((i64::from(fx), i64::from(fz))), i64::from(width));
+        let l = isqrt((i64::from(fx).pow(2) + i64::from(fz).pow(2)) as u64).max(1) as i64;
+        let face = ((i64::from(fx) * 1000 / l) as i16, (i64::from(fz) * 1000 / l) as i16);
+        for id in free {
+            let Some(&(sx, sz)) = slots.get(&id) else {
+                continue;
+            };
+            let e = self.entities.get_mut(&id).expect("checked");
+            e.order = if attack {
+                Order::AttackMove { x: sx, z: sz }
+            } else {
+                Order::Move { x: sx, z: sz }
+            };
+            e.tac.hold_face = face;
+            e.tac.queue.clear();
+            e.stuck = 0;
+            e.stuck_tries = 0;
+            e.sweep = None;
+            e.resume = None;
+            e.leash = None;
+            e.path.clear();
+            e.path_index = 0;
+            e.path_target = None;
+            e.path_retry = 0;
+        }
+        Ok(())
+    }
+
     /// The nearest walkable cell centre to (x, z) for this unit, outside
     /// every building footprint, or (x, z).
     pub(super) fn free_slot(&self, e: &Entity, x: i32, z: i32) -> (i32, i32) {
@@ -284,6 +392,10 @@ impl Game {
             hx: i64,
             hz: i64,
             owner: usize,
+            /// Dug in with its group: stays put, friends walk through.
+            anchored: bool,
+            /// Close to the end of its move: no more sidestepping.
+            near_goal: bool,
         }
         let heading = |e: &Entity| -> (i64, i64) {
             let (mut dx, mut dz) = before
@@ -320,6 +432,11 @@ impl Game {
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
+                anchored: e.dig.stage() > super::DigStage::None,
+                near_goal: goal(&e.order).is_some_and(|(gx, gz)| {
+                    let r = radius(e) + 6000;
+                    (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2) < r * r
+                }),
             })
             .collect();
         let us: Vec<U> = us
@@ -384,9 +501,36 @@ impl Game {
                                 }
                             }
                         }
+                        // Pass through: a moving unit walks through idle friendly
+                        // infantry (they make way below) instead of steering
+                        // around or shoving the whole group.
+                        if u.moving
+                            && !o.moving
+                            && o.owner == u.owner
+                            && !u.air
+                            && (o.inf || o.anchored)
+                        {
+                            continue;
+                        }
+                        // Dug-in infantry hold their ground.
+                        if u.anchored {
+                            continue;
+                        }
+                        // Same way, same speed: follow, don't overtake. Everyone
+                        // steering right around the friend ahead is what spins a
+                        // clumped group into a whirl.
+                        let same_way = u.moving
+                            && o.moving
+                            && o.owner == u.owner
+                            && (o.hx * u.hx + o.hz * u.hz) > 500_000;
                         // Steering: someone just ahead of a moving unit. Sidestep
                         // around it instead of pushing straight into it.
-                        if u.moving && !u.air && (u.hx != 0 || u.hz != 0) {
+                        if u.moving
+                            && !u.air
+                            && !u.near_goal
+                            && !same_way
+                            && (u.hx != 0 || u.hz != 0)
+                        {
                             let (ox, oz) = (o.x - u.x, o.z - u.z);
                             let ahead = (ox * u.hx + oz * u.hz) / 1000;
                             let look = u.r + o.r + 1800;
@@ -416,6 +560,7 @@ impl Game {
                         // Make way: an idle unit a friend is driving into steps
                         // aside, off the friend's line.
                         if !u.moving && o.moving && o.owner == u.owner && !u.air
+                            && !o.near_goal
                             && (o.hx != 0 || o.hz != 0)
                         {
                             let (ux, uz) = (u.x - o.x, u.z - o.z);
@@ -442,7 +587,18 @@ impl Game {
                             continue;
                         }
                         let l = isqrt(d2 as u64) as i64;
-                        let f = if u.moving && !o.moving { 250 } else { 500 };
+                        // Two friends walking the same way only ease apart; a hard
+                        // shove each tick sets the pack swirling.
+                        let f = if same_way {
+                            200
+                        } else if u.moving && !o.moving {
+                            250
+                        } else if o.anchored {
+                            // Dug-in friends don't push back: the newcomer moves.
+                            1000
+                        } else {
+                            500
+                        };
                         let k = (min - l) * f / min.max(1);
                         if l < 10 {
                             // Exactly on top of each other: split along a bearing picked
@@ -584,6 +740,28 @@ impl Game {
             }
         }
         for (id, hx, hz) in go_rest {
+            // Someone else stands there now: settle where we are instead of
+            // shoving back in (two units trading a spot go round and round).
+            let taken = self.entities.get(&id).is_some_and(|e| {
+                let r = radius(e);
+                self.entities.values().any(|o| {
+                    o.id != id
+                        && o.kind == EntityKind::Unit
+                        && o.inside.is_none()
+                        && o.spec.class != UnitClass::Aircraft
+                        && naval::is_naval(o) == naval::is_naval(e)
+                        && {
+                            let lim = (r + radius(o)) * 9 / 10;
+                            (i64::from(o.x - hx)).pow(2) + (i64::from(o.z - hz)).pow(2) < lim * lim
+                        }
+                })
+            });
+            if taken {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    e.rest = Some((e.x, e.z));
+                }
+                continue;
+            }
             if let Some(e) = self.entities.get_mut(&id) {
                 e.order = Order::Move { x: hx, z: hz };
                 e.path.clear();
