@@ -14,8 +14,8 @@
 //! with 60% of their health; inside an aircraft (or a vehicle carried by
 //! one) they die with it.
 //!
-//! Civilian buildings (`civ_*`) are not placed on Rust maps yet, so only
-//! player buildings and vehicles can be entered.
+//! Civilian buildings (`civ_*`, see `civ.rs`) can be entered while empty
+//! or held by the same player.
 use super::*;
 
 /// `inside` value for units in their owner's tunnel network. Entity ids
@@ -177,10 +177,15 @@ impl Game {
         if ids.is_empty() || ids.len() > 80 {
             return Err(GameError::InvalidCommand);
         }
-        let c = self
-            .entities
-            .get(&target)
-            .ok_or(GameError::EntityNotFound)?;
+        let vacant = self.civ_vacant(target).map(|v| {
+            let mut v = v.clone();
+            v.owner = owner;
+            v
+        });
+        let c = match vacant.as_ref() {
+            Some(v) => v,
+            None => self.entities.get(&target).ok_or(GameError::EntityNotFound)?,
+        };
         if c.owner != owner {
             return Err(GameError::Unauthorized);
         }
@@ -311,7 +316,19 @@ impl Game {
     /// Units whose enter order brought them to their carrier this tick.
     pub(crate) fn board(&mut self, arrivals: Vec<(EntityId, EntityId)>) {
         for (id, target) in arrivals {
+            // First in claims an empty civilian building.
+            if let (Some(e), Some(v)) = (self.entities.get(&id), self.civ_vacant(target)) {
+                let mut v = v.clone();
+                v.owner = e.owner;
+                if self.can_enter(e, &v) {
+                    let owner = e.owner;
+                    self.occupy_civ(target, owner);
+                }
+            }
             let (Some(e), Some(c)) = (self.entities.get(&id), self.entities.get(&target)) else {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    e.order = Order::Idle;
+                }
                 continue;
             };
             if !self.can_enter(e, c) {
@@ -321,7 +338,13 @@ impl Game {
                 continue;
             }
             let cd = def(c);
-            let fire_from = if num(cd, "gar") > 0 {
+            let fire_from = if super::civ::is_civ(c) {
+                if num(cd, "tall") > 0 {
+                    1300
+                } else {
+                    1100
+                }
+            } else if num(cd, "gar") > 0 {
                 if num(cd, "tall") > 0 {
                     1350
                 } else {

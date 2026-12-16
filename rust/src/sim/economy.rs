@@ -1,0 +1,215 @@
+//! Logistics strain (army upkeep past what the supply chain carries) and
+//! strategic points (hold more oil than anyone else from minute twelve and
+//! fill a meter to win). `updStrain`, `updVP`, `STRAIN` and `VP` in sim.js
+//! and data.js; the Coalition Logistics AI purchase (`buy logi`).
+
+use super::abilities::unit_def;
+use super::{EntityKind, Game, GameError, GameEvent, ObjectiveKind, TICKS_PER_SECOND};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+const STRAIN_FREE: i64 = 16_000;
+const STRAIN_DEPOT: i64 = 3_000;
+const STRAIN_LOGI: i64 = 5_000;
+const STRAIN_HEAD: i64 = 150;
+const STRAIN_STEP: i64 = 10_000;
+/// Per-minute upkeep rate by band, in thousandths of the overage.
+const STRAIN_RATE: [i64; 3] = [40, 70, 100];
+const LOGI_COST: i32 = 800;
+
+const VP_DERRICK: i64 = 1;
+const VP_FORT: i64 = 2;
+const VP_REFINERY: i64 = 3;
+const VP_START: u64 = 720;
+const VP_PER: i64 = 400;
+
+/// One player's supply strain, refreshed every second.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Strain {
+    /// Army value counted against the supply chain.
+    pub value: i64,
+    pub free: i64,
+    pub over: i64,
+    /// 0 (fine) to 3.
+    pub band: u8,
+    /// Upkeep per minute.
+    pub per_min: i64,
+    /// Thousandths of a credit owed but not yet paid.
+    acc: i64,
+    /// Highest band announced since the last time the army was within limits.
+    top: u8,
+}
+
+/// Strategic points state (`G.vp`).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct StrategicPoints {
+    pub on: bool,
+    /// Points held right now, by team.
+    pub held: BTreeMap<u8, i64>,
+    /// Meter, by team.
+    pub score: BTreeMap<u8, i64>,
+    pub total: i64,
+    pub goal: i64,
+    pub lead: Option<u8>,
+}
+
+impl Game {
+    /// Turn strategic points on or off (before the first tick).
+    pub fn set_strategic_points(&mut self, on: bool) {
+        self.vp = StrategicPoints {
+            on,
+            ..Default::default()
+        };
+    }
+
+    /// Coalition Logistics AI: more supply capacity, needs a Joint Ops Center.
+    pub(crate) fn buy_logistics(&mut self, owner: usize) -> Result<(), GameError> {
+        let p = &self.players[owner];
+        if p.faction.key() != "coalition"
+            || p.logi
+            || p.credits < LOGI_COST
+            || !self.has_completed_role(owner, "tech")
+        {
+            return Err(GameError::InvalidCommand);
+        }
+        let p = &mut self.players[owner];
+        p.credits -= LOGI_COST;
+        p.logi = true;
+        self.events.push(GameEvent::DoctrineChosen {
+            owner,
+            id: "logi".into(),
+            name: "Logistics AI".into(),
+        });
+        Ok(())
+    }
+
+    /// Once a second.
+    pub(crate) fn update_economy(&mut self) {
+        if self.tick % u64::from(TICKS_PER_SECOND) != 7 || self.map.is_none() {
+            return;
+        }
+        for owner in 0..self.players.len() {
+            if !self.players[owner].defeated {
+                self.update_strain(owner);
+            }
+        }
+        if self.vp.on {
+            self.update_vp();
+        }
+    }
+
+    fn update_strain(&mut self, owner: usize) {
+        let mut value = 0i64;
+        let mut depots = 0i64;
+        for e in self.entities.values().filter(|e| e.owner == owner) {
+            let d = unit_def(e);
+            if e.kind == EntityKind::Unit {
+                if d.is_some_and(|d| !d["role"].is_null() || !d["auto"].is_null()) {
+                    continue;
+                }
+                value += d.and_then(|d| d["cost"].as_f64()).unwrap_or(0.0) as i64 + STRAIN_HEAD;
+            } else if e.construction.is_none() && d.is_some_and(|d| d["role"] == "depot") {
+                depots += 1;
+            }
+        }
+        let p = &self.players[owner];
+        let free = STRAIN_FREE + depots * STRAIN_DEPOT + if p.logi { STRAIN_LOGI } else { 0 };
+        let over = (value - free).max(0);
+        let band: u8 = if over <= 0 {
+            0
+        } else if over <= STRAIN_STEP {
+            1
+        } else if over <= STRAIN_STEP * 2 {
+            2
+        } else {
+            3
+        };
+        let per_min = if band > 0 {
+            (over * STRAIN_RATE[usize::from(band) - 1] + 500) / 1000
+        } else {
+            0
+        };
+        if band > p.strain.band && band > p.strain.top {
+            self.players[owner].strain.top = band;
+            self.events.push(GameEvent::Strain { owner, band });
+        }
+        let st = &mut self.players[owner].strain;
+        if band == 0 {
+            st.top = 0;
+        }
+        st.value = value;
+        st.free = free;
+        st.over = over;
+        st.band = band;
+        st.per_min = per_min;
+        st.acc += per_min * 1000 / 60;
+        let p = &mut self.players[owner];
+        let pay = (p.strain.acc / 1000).min(i64::from(p.credits.max(0)));
+        if pay > 0 {
+            p.credits -= pay as i32;
+            p.upkeep += pay;
+        }
+        p.strain.acc -= (p.strain.acc / 1000) * 1000;
+    }
+
+    fn update_vp(&mut self) {
+        let teams: std::collections::BTreeSet<u8> = self.players.iter().map(|p| p.team).collect();
+        let mut held: BTreeMap<u8, i64> = teams.iter().map(|t| (*t, 0)).collect();
+        let mut total = 0;
+        for o in &self.objectives {
+            let w = if o.kind == ObjectiveKind::Refinery {
+                VP_REFINERY
+            } else {
+                VP_DERRICK
+            };
+            total += w;
+            if let Some(p) = o.owner.filter(|p| !self.players[*p].defeated) {
+                *held.entry(self.players[p].team).or_default() += w;
+            }
+        }
+        // Forts: two points for whoever holds one.
+        for holder in self.fort_points() {
+            total += VP_FORT;
+            if let Some(p) = holder.filter(|p| !self.players[*p].defeated) {
+                *held.entry(self.players[p].team).or_default() += VP_FORT;
+            }
+        }
+        let v = &mut self.vp;
+        v.goal = (total * VP_PER).max(600);
+        v.total = total;
+        v.held = held.clone();
+        if self.tick < VP_START * u64::from(TICKS_PER_SECOND) || self.over {
+            return;
+        }
+        let (mut lead, mut a, mut b) = (None, 0, 0);
+        for (t, pts) in &held {
+            if *pts > a {
+                b = a;
+                a = *pts;
+                lead = Some(*t);
+            } else if *pts > b {
+                b = *pts;
+            }
+        }
+        v.lead = if a > b { lead } else { None };
+        let Some(lead) = v.lead else { return };
+        let goal = v.goal;
+        let s = v.score.entry(lead).or_default();
+        let was = *s * 100 / goal;
+        *s += a - b;
+        let now = *s * 100 / goal;
+        for th in [50, 80] {
+            if was < th && now >= th {
+                self.events.push(GameEvent::StrategicPoints {
+                    team: lead,
+                    pct: th as u8,
+                });
+            }
+        }
+        if now >= 100 {
+            self.over = true;
+            self.win_team = Some(lead);
+            self.events.push(GameEvent::MatchOver { team: Some(lead) });
+        }
+    }
+}

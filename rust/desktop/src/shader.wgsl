@@ -1,0 +1,554 @@
+// Battlefield shaders, ported from the browser game's three.js materials:
+// terrMat and the water material in render.js, makeMat in kit.js.
+// Lighting approximates MeshStandardMaterial (sun + hemisphere + sky
+// environment), then ACES filmic tone mapping and sRGB output like the
+// WebGL renderer, then distance fog and fog-of-war darkening.
+
+struct G {
+  vp: mat4x4<f32>,
+  svp: mat4x4<f32>,
+  eye: vec4<f32>,      // xyz, time
+  sun: vec4<f32>,      // direction to the sun, exposure
+  sun_col: vec4<f32>,  // colour * intensity, shadows on
+  hemi_sky: vec4<f32>, // colour * intensity
+  hemi_gnd: vec4<f32>,
+  env_top: vec4<f32>,
+  env_hor: vec4<f32>,
+  env_gnd: vec4<f32>,
+  fog: vec4<f32>,      // sRGB colour, near
+  misc: vec4<f32>,     // far, 1 / map width, half width, ice
+  shallow: vec4<f32>,
+  deep: vec4<f32>,
+  tri: vec4<f32>,      // 1 / mean colour of the building photo texture, scale
+  tints: array<vec4<f32>, 6>, // terrain layer tint, w = uv scale
+};
+
+@group(0) @binding(0) var<uniform> g: G;
+@group(0) @binding(1) var s_rep: sampler;
+@group(0) @binding(2) var s_clamp: sampler;
+@group(0) @binding(3) var s_cmp: sampler_comparison;
+@group(0) @binding(4) var t_noise: texture_2d<f32>;
+@group(0) @binding(5) var t_fow: texture_2d<f32>;
+@group(0) @binding(6) var t_shadow: texture_depth_2d;
+@group(0) @binding(7) var t_splat: texture_2d<f32>;
+@group(0) @binding(8) var t_la: texture_2d_array<f32>;
+@group(0) @binding(9) var t_ln: texture_2d_array<f32>;
+@group(0) @binding(10) var t_h: texture_2d<f32>;
+@group(0) @binding(11) var t_skin: texture_2d<f32>;
+@group(0) @binding(12) var t_leaf: texture_2d<f32>;
+@group(0) @binding(13) var t_sa: texture_2d_array<f32>;
+@group(0) @binding(14) var t_sn: texture_2d_array<f32>;
+@group(0) @binding(15) var t_ta: texture_2d<f32>;
+
+var<private> SURF_S: array<f32, 11> = array<f32, 11>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5);
+const PI: f32 = 3.14159265;
+
+/* ---------- shared ---------- */
+
+fn h31(q: vec3<f32>) -> f32 {
+  var p = fract(q * 0.3183099 + 0.1);
+  p = p * 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+fn vn3(x: vec3<f32>) -> f32 {
+  let i = floor(x);
+  var f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(h31(i), h31(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h31(i + vec3(0.0, 1.0, 0.0)), h31(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(h31(i + vec3(0.0, 0.0, 1.0)), h31(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h31(i + vec3(0.0, 1.0, 1.0)), h31(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z);
+}
+fn fb3(p: vec3<f32>) -> f32 {
+  return vn3(p) * 0.6 + vn3(p * 2.1 + 3.0) * 0.28 + vn3(p * 4.3 + 7.0) * 0.12;
+}
+
+fn aces(c0: vec3<f32>) -> vec3<f32> {
+  var c = c0 * g.sun.w / 0.6;
+  let mi = mat3x3<f32>(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  let mo = mat3x3<f32>(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  c = mi * c;
+  let a = c * (c + 0.0245786) - 0.000090537;
+  let b = c * (0.983729 * c + 0.4329510) + 0.238081;
+  return clamp(mo * (a / b), vec3(0.0), vec3(1.0));
+}
+fn to_srgb(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
+}
+fn srgb_dec(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+
+fn shadow(wp: vec3<f32>) -> f32 {
+  if (g.sun_col.w < 0.5) {
+    return 1.0;
+  }
+  let c = g.svp * vec4(wp, 1.0);
+  let p = c.xyz / c.w;
+  let uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 || p.z > 1.0) {
+    return 1.0;
+  }
+  let texel = 1.0 / f32(textureDimensions(t_shadow).x);
+  var s = 0.0;
+  for (var i = -1; i <= 1; i++) {
+    for (var j = -1; j <= 1; j++) {
+      s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(f32(i), f32(j)) * texel, p.z - 0.0012);
+    }
+  }
+  return s / 9.0;
+}
+
+// MeshStandardMaterial-like: Lambert + GGX sun, hemisphere light, sky environment.
+fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
+  let l = g.sun.xyz;
+  let ndl = max(dot(n, l), 0.0);
+  let diff = albedo * (1.0 - metal);
+  let f0 = mix(vec3(0.04), albedo, metal);
+  let h = normalize(l + v);
+  let ndh = max(dot(n, h), 0.0);
+  let ndv = max(dot(n, v), 1e-3);
+  let vdh = max(dot(v, h), 0.0);
+  let a = max(rough * rough, 0.002);
+  let a2 = a * a;
+  let dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  let d = a2 / (PI * dd * dd);
+  let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
+  let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  var col = (diff / PI + f * d * vis) * g.sun_col.rgb * ndl * sh;
+  col += diff * mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5) / PI;
+  let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
+  let env = select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0);
+  col += diff * env * env_int;
+  let r = reflect(-v, n);
+  let envr = select(mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y, 0.0, 1.0)), g.env_gnd.rgb, r.y < 0.0);
+  let fe = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
+  col += fe * envr * env_int * (1.0 - rough * 0.75);
+  return col;
+}
+
+// tone map, sRGB, distance fog, fog of war
+fn finish(c: vec3<f32>, depth: f32, fow_k: f32) -> vec3<f32> {
+  var o = to_srgb(aces(c));
+  o = mix(o, g.fog.rgb, smoothstep(g.fog.w, g.misc.x, depth));
+  return o * fow_k;
+}
+fn fow_at(xz: vec2<f32>) -> f32 {
+  let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  return textureSampleLevel(t_fow, s_clamp, uv, 0.0).r;
+}
+
+/* ---------- terrain (terrMat) ---------- */
+
+struct TV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) w: vec4<f32>,
+  @location(1) n: vec3<f32>,
+  @location(2) skirt: f32,
+};
+
+@vertex fn vs_terrain(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> TV {
+  var o: TV;
+  o.p = g.vp * vec4(pos.xyz, 1.0);
+  o.w = vec4(pos.xyz, o.p.w);
+  o.n = nrm.xyz;
+  o.skirt = pos.w;
+  return o;
+}
+
+struct Lay { a: vec3<f32>, n: vec3<f32> };
+fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> Lay {
+  let sc = g.tints[l].w;
+  var o: Lay;
+  o.a = textureSampleGrad(t_la, s_rep, uv * sc, l, dx * sc, dy * sc).rgb * g.tints[l].rgb;
+  o.n = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
+  return o;
+}
+fn hb(w: f32, h: f32) -> f32 {
+  return smoothstep(0.2, 0.8, w + (h - 0.5) * 1.4 * w * (1.0 - w));
+}
+fn nz(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, k: f32) -> vec4<f32> {
+  return textureSampleGrad(t_noise, s_rep, uv * k, dx * k, dy * k);
+}
+
+@fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
+  let wp = i.w.xyz;
+  let suv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * (1.0 - i.skirt);
+  let p = wp.xz;
+  let gx = dpdx(wp);
+  let gy = dpdy(wp);
+  let n1 = nz(p, gx.xz, gy.xz, 0.011).r;
+  let n2 = nz(p + vec2(0.3 / 0.06), gx.xz, gy.xz, 0.06).g;
+  let n3 = nz(p, gx.xz, gy.xz, 0.31).b;
+  let n4 = nz(p, gx.xz, gy.xz, 1.7).a;
+  let wn = normalize(i.n);
+  let l0 = lay(0, p, gx.xz, gy.xz);
+  var col = l0.a;
+  var pert = vec3(l0.n.x - 0.5, 0.0, l0.n.y - 0.5);
+  var rg = l0.n.z;
+  let wg = smoothstep(0.44, 0.78, n1 * 0.45 + n2 * 0.4 + n3 * 0.15) * (1.0 - sp.r) * (1.0 - sp.g) * 0.85;
+  if (wg > 0.004) {
+    let q = lay(3, p, gx.xz, gy.xz);
+    let w = hb(wg, dot(q.a, vec3(0.6)) + n3 * 0.45 - 0.05);
+    col = mix(col, q.a, w);
+    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
+    rg = mix(rg, q.n.z, w);
+  }
+  if (sp.r > 0.004) {
+    let q = lay(1, p, gx.xz, gy.xz);
+    let er = sp.r * (1.0 - sp.r) * 4.0;
+    let w = hb(clamp(sp.r + ((n2 - 0.5) * 0.7 + (n1 - 0.5) * 0.35) * er, 0.0, 1.0), dot(q.a, vec3(0.5)) - dot(col, vec3(0.5)) + 0.5 + (n3 - 0.5) * 0.6);
+    col = mix(col, q.a, w);
+    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
+    rg = mix(rg, q.n.z, w);
+  }
+  if (sp.g > 0.004) {
+    var bw = pow(abs(wn), vec3(5.0));
+    bw = bw / (bw.x + bw.y + bw.z);
+    let qx = lay(2, wp.zy, gx.zy, gy.zy);
+    let qz = lay(2, wp.xy, gx.xy, gy.xy);
+    let qy = lay(2, p, gx.xz, gy.xz);
+    let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
+    let pr = vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z;
+    let w = hb(sp.g, n3 * 0.5 + n2 * 0.5);
+    col = mix(col, a2 * (0.82 + 0.36 * n2), w);
+    pert = mix(pert, pr * 1.5, w);
+    rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
+  }
+  if (sp.a > 0.004) {
+    let q = lay(5, p, gx.xz, gy.xz);
+    let seam = min(1.0, step(0.975, fract(wp.x * 0.25)) + step(0.975, fract(wp.z * 0.25)));
+    let a2 = q.a * (0.9 + 0.2 * n2) * (1.0 - 0.3 * seam);
+    let w = smoothstep(0.3, 0.7, sp.a + (n3 - 0.5) * 0.3 * sp.a * (1.0 - sp.a) * 4.0);
+    col = mix(col, a2, w);
+    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.7, w);
+    rg = mix(rg, q.n.z * 0.92, w);
+  }
+  let sb = sp.b + (n3 - 0.5) * 0.035;
+  let rb = smoothstep(0.47, 0.53, sb);
+  if (sb > 0.4) {
+    let q = lay(4, p, gx.xz, gy.xz);
+    var a2 = q.a * (0.86 + 0.2 * n2) * (0.92 + 0.16 * n1);
+    a2 = mix(a2, vec3(0.74, 0.72, 0.64), smoothstep(0.53, 0.55, sb) * smoothstep(0.61, 0.59, sb) * 0.55 * step(0.22, n2));
+    col = mix(col * mix(1.0, 0.82, smoothstep(0.4, 0.47, sb)), a2, rb);
+    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.8, rb);
+    rg = mix(rg, q.n.z * 0.9, rb);
+  }
+  col = col * (0.9 + 0.2 * n4);
+  let wet = smoothstep(0.7, 0.05, wp.y);
+  col = mix(col, col * vec3(0.55, 0.56, 0.56), wet);
+  rg = mix(rg, 0.25, wet * 0.8);
+  let n = normalize(wn + pert * 1.7);
+  let v = normalize(g.eye.xyz - wp);
+  let c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.35, shadow(wp));
+  let fw = fow_at(wp.xz);
+  return vec4(finish(c, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6)), 1.0);
+}
+
+/* ---------- water ---------- */
+
+struct WV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) w: vec4<f32>,
+};
+@vertex fn vs_water(@location(0) pos: vec4<f32>) -> WV {
+  var o: WV;
+  o.p = g.vp * vec4(pos.xyz, 1.0);
+  o.w = vec4(pos.xyz, o.p.w);
+  return o;
+}
+fn ns(uv: vec2<f32>) -> vec4<f32> {
+  return textureSampleLevel(t_noise, s_rep, uv, 0.0);
+}
+@fragment fn fs_water(i: WV) -> @location(0) vec4<f32> {
+  let wp = i.w.xyz;
+  let uv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let depth = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
+  let ice = g.misc.w;
+  let p = wp.xz;
+  let t = g.eye.w * (1.0 - ice);
+  let a = ns(p * 0.035 + t * 0.012).r;
+  let b = ns(p * 0.09 - t * 0.017).g;
+  let ax = ns(p * 0.035 + vec2(0.012, 0.0) + t * 0.012).r;
+  let az = ns(p * 0.035 + vec2(0.0, 0.012) + t * 0.012).r;
+  let bx = ns(p * 0.09 + vec2(0.012, 0.0) - t * 0.017).g;
+  let bz = ns(p * 0.09 + vec2(0.0, 0.012) - t * 0.017).g;
+  let n = normalize(vec3((a - ax) * 5.0 + (b - bx) * 3.0, 1.0, (a - az) * 5.0 + (b - bz) * 3.0));
+  let vd = normalize(g.eye.xyz - wp);
+  let fr = pow(1.0 - max(dot(n, vd), 0.0), 3.0);
+  var col = mix(g.shallow.rgb, g.deep.rgb, smoothstep(0.0, 2.8, depth));
+  col = mix(col, g.env_top.rgb, fr * 0.55 + 0.06);
+  let spec = pow(max(dot(reflect(-g.sun.xyz, n), vd), 0.0), 90.0);
+  col += vec3(1.0, 0.95, 0.85) * spec * 1.6;
+  let foam = smoothstep(0.42, 0.02, depth) * (0.45 + 0.55 * smoothstep(0.35, 0.7, b + sin(g.eye.w * 1.3 + a * 8.0) * 0.12));
+  col = mix(col, vec3(0.95), foam * 0.75);
+  var al = max(mix(0.5, 0.93, smoothstep(0.0, 1.6, depth)), foam);
+  if (ice > 0.5) {
+    let cr = smoothstep(0.012, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.5;
+    col = mix(vec3(0.80, 0.88, 0.93), vec3(0.62, 0.76, 0.86), a) + spec * 0.3 - cr * 0.22;
+    col = mix(col, vec3(0.93), smoothstep(0.5, 0.0, depth));
+    al = 1.0;
+  }
+  if (depth < -0.12) {
+    discard;
+  }
+  let fw = fow_at(wp.xz);
+  return vec4(finish(col, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6)), al);
+}
+
+/* ---------- models (makeMat) ---------- */
+
+struct VIn {
+  @location(0) pos: vec3<f32>,
+  @location(1) nrm: vec4<f32>,
+  @location(2) col: vec4<f32>,
+  @location(3) mat: vec4<f32>,
+  @location(4) uv: vec2<f32>,
+  @location(5) kind: vec4<u32>,
+  @location(6) m0: vec4<f32>,
+  @location(7) m1: vec4<f32>,
+  @location(8) m2: vec4<f32>,
+  @location(9) m3: vec4<f32>,
+  @location(10) team: vec4<f32>,
+  @location(11) pa: vec4<f32>,
+  @location(12) pb: vec4<f32>,
+  @location(13) pc: vec4<f32>,
+  @location(14) tint: vec4<f32>,
+  @location(15) dust: vec4<f32>,
+};
+struct MV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) w: vec4<f32>,
+  @location(1) n: vec3<f32>,
+  @location(2) obj: vec3<f32>,
+  @location(3) col: vec4<f32>,
+  @location(4) mat: vec4<f32>,
+  @location(5) uv: vec2<f32>,
+  @location(6) @interpolate(flat) kind: u32,
+  @location(7) team: vec4<f32>,
+  @location(8) pa: vec4<f32>,
+  @location(9) pb: vec4<f32>,
+  @location(10) pc: vec4<f32>,
+  @location(11) tint: vec4<f32>,
+  @location(12) dust: vec4<f32>,
+  @location(13) on: vec3<f32>,
+};
+
+fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
+  var pos = v.pos;
+  if (v.tint.w > 0.5 && v.tint.w < 1.5) {
+    let sw = v.mat.w * (sin(g.eye.w * 1.7 + pos.x * 3.0 + m[3].x * 0.7) + sin(g.eye.w * 2.3 + m[3].z * 0.9) * 0.6);
+    pos.x += sw * 0.12;
+    pos.z += sw * 0.08;
+  }
+  return pos;
+}
+
+@vertex fn vs_model(v: VIn) -> MV {
+  let m = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+  let wp = m * vec4(swayed(v, m), 1.0);
+  var o: MV;
+  o.p = g.vp * wp;
+  o.w = vec4(wp.xyz, o.p.w);
+  o.n = normalize((m * vec4(v.nrm.xyz, 0.0)).xyz);
+  o.obj = v.pos;
+  o.on = v.nrm.xyz;
+  o.col = v.col;
+  o.mat = v.mat;
+  o.uv = v.uv;
+  o.kind = v.kind.x;
+  o.team = v.team;
+  o.pa = v.pa;
+  o.pb = v.pb;
+  o.pc = v.pc;
+  o.tint = v.tint;
+  o.dust = v.dust;
+  return o;
+}
+
+fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec3<f32> {
+  return textureSampleGrad(t, s_rep, tp.zy, dx.zy, dy.zy).rgb * bw.x + textureSampleGrad(t, s_rep, tp.xz, dx.xz, dy.xz).rgb * bw.y + textureSampleGrad(t, s_rep, tp.xy, dx.xy, dy.xy).rgb * bw.z;
+}
+
+@fragment fn fs_model(i: MV) -> @location(0) vec4<f32> {
+  let mode = i.tint.w;
+  let fol = mode > 0.5 && mode < 1.5;
+  let dox = dpdx(i.obj);
+  let doy = dpdy(i.obj);
+  let suv = vec2(i.uv.x, 1.0 - i.uv.y);
+  let duvx = dpdx(suv);
+  let duvy = dpdy(suv);
+  if (i.obj.y > i.team.w) {
+    discard;
+  }
+  var diff = srgb_dec(i.col.rgb);
+  let camo_s = i.pa.w;
+  let cn = fb3(i.obj * camo_s + 11.0);
+  var camo = mix(i.pa.rgb, i.pb.rgb, smoothstep(0.44, 0.5, cn));
+  camo = mix(camo, i.pc.rgb, smoothstep(0.6, 0.66, fb3(i.obj * camo_s * 1.6 + 31.0)));
+  var tn = mix(vec3(1.0), camo, i.mat.y);
+  tn = mix(tn, i.team.rgb, i.mat.x);
+  var skc = vec3(1.0);
+  if (i.kind == 1u) {
+    let s4 = textureSampleGrad(t_skin, s_clamp, suv, duvx, duvy);
+    if (s4.g - max(s4.r, s4.b) > 0.3) {
+      discard;
+    }
+    let tk = clamp(min(s4.r, s4.b) - s4.g, 0.0, 1.0);
+    skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.15, tk);
+  }
+  if (i.kind == 2u) {
+    let lf = textureSampleGrad(t_leaf, s_clamp, suv, duvx, duvy);
+    if (lf.a < 0.3) {
+      discard;
+    }
+    diff = diff * lf.rgb;
+    tn = vec3(1.0);
+  }
+  let wr = vn3(i.obj * 7.0) * 0.5 + vn3(i.obj * 23.0) * 0.5;
+  let card = i.kind == 2u;
+  let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
+  let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
+  var base = diff * tn * skc * i.tint.rgb * (0.84 + 0.3 * wr) * (1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y);
+  var g_sr = 0.5;
+  var an = abs(i.on);
+  an = an / max(an.x + an.y + an.z, 1e-5);
+  // photo concrete projected along the object axes (buildings)
+  if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
+    var bw = pow(an, vec3(4.0));
+    bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
+    let s = g.tri.w;
+    let tc = tri3(t_ta, i.obj * s, bw, dox * s, doy * s);
+    let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
+    base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
+  }
+  // painted building surfaces (brick, tile, corrugated...)
+  if (i.kind >= 3u && !fol) {
+    let l = min(i32(i.kind) - 3, 10);
+    var bw = pow(an, vec3(6.0));
+    bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
+    let s = SURF_S[l];
+    let tp = i.obj * s;
+    let dx = dox * s;
+    let dy = doy * s;
+    let sx = an.x > an.z;
+    let ty = select(tp.xz, tp.zx, sx);
+    let tdx = select(dx.xz, dx.zx, sx);
+    let tdy = select(dy.xz, dy.zx, sx);
+    let sc = textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x + textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
+    let n1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).z;
+    let n2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).z;
+    let n3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).z;
+    base = mix(sc.rgb * i.tint.rgb * (0.84 + 0.3 * wr), base * sc.rgb * 2.19, sc.a);
+    g_sr = n1 * bw.x + n2 * bw.y + n3 * bw.z;
+  }
+  let wn = normalize(i.n);
+  let du = i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  if (fol && !card && i.mat.w < 0.001) {
+    base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
+  }
+  if (!fol) {
+    let lm = dot(base, vec3(0.3, 0.59, 0.11));
+    base = mix(vec3(lm), base, mix(0.8, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
+  }
+  let albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.7);
+  let rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.95, du * 0.8), 0.08, 1.0);
+  let metal = select(i.mat.z, 0.0, fol);
+  let emis = select(i.mat.w, 0.0, fol);
+  let v = normalize(g.eye.xyz - i.w.xyz);
+  var n = wn;
+  if (card) {
+    n = select(wn, -wn, dot(wn, v) < -0.2);
+  }
+  var c = shade(albedo, n, v, rough, metal, 1.0, shadow(i.w.xyz));
+  c += albedo * emis * 3.5 + vec3(1.0, 0.85, 0.6) * i.pc.w;
+  c = min(c, vec3(30.0));
+  let fw = fow_at(i.w.xz);
+  return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw)), 1.0);
+}
+
+// placement ghost: flat translucent tint
+@fragment fn fs_ghost(i: MV) -> @location(0) vec4<f32> {
+  let l = max(dot(normalize(i.n), g.sun.xyz), 0.0) * 0.45 + 0.55;
+  return vec4(i.tint.rgb * l, 0.45);
+}
+
+/* ---------- sun shadow map ---------- */
+
+struct SV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) @interpolate(flat) kind: u32,
+};
+@vertex fn vs_shadow(v: VIn) -> SV {
+  let m = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+  var o: SV;
+  o.p = g.svp * (m * vec4(swayed(v, m), 1.0));
+  o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
+  o.kind = v.kind.x;
+  return o;
+}
+@fragment fn fs_shadow(i: SV) {
+  if (i.kind == 2u) {
+    if (textureSampleLevel(t_leaf, s_rep, i.uv, 0.0).a < 0.3) {
+      discard;
+    }
+  }
+}
+
+
+/* ---------- effects: smoke, fire, sparks, tracers, rings, scorch ---------- */
+
+struct FxV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) col: vec4<f32>,
+  @location(2) @interpolate(flat) kind: f32,
+  @location(3) w: vec3<f32>,
+};
+@vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>) -> FxV {
+  var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+  let c = corners[k];
+  let kind = axis.w;
+  let ctr = pos.xyz;
+  let s = pos.w;
+  var wp: vec3<f32>;
+  let f = normalize(ctr - g.eye.xyz);
+  if (kind > 2.5) {
+    wp = ctr + vec3(c.x * s * 0.5, 0.0, c.y * s * 0.5);
+  } else if (kind > 1.5) {
+    let side = normalize(cross(axis.xyz, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
+    wp = ctr + axis.xyz * 0.5 * c.y + side * c.x;
+  } else {
+    let r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+    let u = cross(r, f);
+    wp = ctr + (r * c.x + u * c.y) * s * 0.5;
+  }
+  var o: FxV;
+  o.p = g.vp * vec4(wp, 1.0);
+  o.uv = c;
+  o.col = col;
+  o.kind = kind;
+  o.w = ctr;
+  return o;
+}
+@fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
+  let r = length(i.uv);
+  var a = 0.0;
+  if (i.kind < 0.5) {
+    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.22 + i.w.xz * 0.031, 0.0).r;
+    a = clamp(smoothstep(1.0, 0.25, r) * (0.45 + 1.1 * n), 0.0, 1.0);
+  } else if (i.kind < 1.5) {
+    let q = max(1.0 - r, 0.0);
+    a = q * q;
+  } else if (i.kind < 2.5) {
+    a = (1.0 - abs(i.uv.x)) * smoothstep(1.0, 0.5, abs(i.uv.y));
+  } else if (i.kind < 3.5) {
+    a = smoothstep(0.62, 0.86, r) * smoothstep(1.0, 0.9, r);
+  } else {
+    let q = smoothstep(1.0, 0.0, r);
+    a = q * q;
+  }
+  return i.col * a;
+}

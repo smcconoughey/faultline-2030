@@ -463,6 +463,33 @@ impl Game {
         let cost_of = |def: &Value| def["cost"].as_f64().unwrap_or(0.0).round() as i32;
         let building_def = |role: &str| catalog.building(&format!("{faction}_{role}"));
 
+        // Supply drops: send the nearest ground fighter to a crate that is
+        // down (or about to be) near our forces.
+        let reach = [30.0, 45.0, 60.0, 60.0][usize::from(level.min(3))];
+        let crates: Vec<(f64, f64, u64)> = self
+            .drops
+            .crates
+            .iter()
+            .map(|c| (f64::from(c.x) / 1000.0, f64::from(c.z) / 1000.0, c.land))
+            .collect();
+        for (cx, cz, land) in crates {
+            if land > self.tick + 4 * u64::from(TICKS_PER_SECOND) {
+                continue;
+            }
+            let best = army
+                .iter()
+                .filter(|u| !u.flag("fly") && !u.flag("auton"))
+                .map(|u| (((u.x - cx).powi(2) + (u.z - cz).powi(2)).sqrt(), *u))
+                .filter(|(d, _)| *d < reach)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, u)) = best {
+                let (x, z) = ((cx * 1000.0).round() as i32, (cz * 1000.0).round() as i32);
+                if !matches!(u.order, Order::Move { x: ox, z: oz } if ox == x && oz == z) {
+                    let _ = self.command(owner, Command::Move { ids: vec![u.id], x, z });
+                }
+            }
+        }
+
         // Construction: put idle builders on unfinished sites first.
         let working = |s: &Seen| {
             builders
@@ -847,6 +874,98 @@ impl Game {
         // Support units follow the army.
         if t > a.misc_at {
             a.misc_at = t + 6.0;
+            // Doctrine: Meridian toggles Overcharge with spare power; the
+            // others commit to one pick for the match.
+            let ch = &catalog.raw()["choices"][faction];
+            let req = ch["req"].as_str().unwrap_or("");
+            if self.has_completed_role(owner, req) && self.players[owner].choice_until <= self.tick {
+                let opts: Vec<&str> = ch["opts"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()).collect();
+                let p = &self.players[owner];
+                let want = if faction == "meridian" {
+                    let weak = buildings.iter().any(|b| b.role == "power" && b.hp * 2 < b.max_hp);
+                    Some(if p.power - p.power_use >= 3 && !weak { "oc" } else { "safe" })
+                } else if p.choice.is_none() && !opts.is_empty() {
+                    Some(opts[(owner * 7 + self.players.len()) % opts.len()])
+                } else {
+                    None
+                };
+                if let Some(w) = want {
+                    if p.choice.as_deref().unwrap_or("safe") != w {
+                        let _ = self.command(owner, Command::Choose { id: w.to_owned() });
+                    }
+                }
+            }
+            // Autonomous units: a fresh zone every minute or so, like ai.js.
+            let autos: Vec<(EntityId, Vec<String>)> = units
+                .iter()
+                .filter(|u| u.def["auton"].is_array())
+                .filter(|u| (u.id as u64 + self.tick / (30 * 6)) % 10 == 0)
+                .map(|u| (u.id, u.def["auton"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()))
+                .collect();
+            for (id, docs) in autos {
+                let depot = self
+                    .entities
+                    .values()
+                    .filter(|b| b.owner == foe && b.kind == EntityKind::Building)
+                    .find(|b| crate::sim::abilities::unit_def(b).is_some_and(|d| d["role"] == "depot" || d["role"] == "hq"))
+                    .map(|b| (b.x, b.z))
+                    .unwrap_or((milli(foe_home.0), milli(foe_home.1)));
+                let has = |d: &str| docs.iter().any(|x| x == d);
+                let power = (has("strike") && t > 420.0)
+                    .then(|| {
+                        self.entities
+                            .values()
+                            .filter(|b| b.owner == foe && b.kind == EntityKind::Building && self.explored(team, b.x, b.z))
+                            .find(|b| crate::sim::abilities::unit_def(b).is_some_and(|d| d["role"] == "power"))
+                            .map(|b| (b.x, b.z))
+                    })
+                    .flatten();
+                let jitter = |k: u32| ((id.wrapping_mul(2_654_435_761).wrapping_add(k) >> 8) % 14_000) as i32 - 7000;
+                let (doc, x, z) = if let Some((x, z)) = power {
+                    ("strike".to_owned(), x, z)
+                } else if has("swarm") {
+                    ("swarm".to_owned(), milli(foe_home.0 - fdir.0 * 34.0), milli(foe_home.1 - fdir.1 * 34.0))
+                } else if docs.first().is_some_and(|d| d == "escort") && id % 2 == 0 {
+                    let g = a.gather.unwrap_or(foe_home);
+                    ("escort".to_owned(), milli(g.0), milli(g.1))
+                } else {
+                    let d = if has("raid") { "raid".to_owned() } else { docs[0].clone() };
+                    (d, depot.0 + jitter(1), depot.1 + jitter(2))
+                };
+                let _ = self.command(owner, Command::Mission { ids: vec![id], doc, x, z });
+            }
+            if faction == "coalition" && !self.players[owner].logi && self.players[owner].credits > 2600 {
+                let _ = self.command(owner, Command::BuyLogistics);
+            }
+            // Coalition fits kits to tanks and spotters when flush.
+            if faction == "coalition" && self.players[owner].credits > 900 {
+                let bare = |u: &&&Seen| self.entities.get(&u.id).is_some_and(|e| e.kit.is_none());
+                let pick = army
+                    .iter()
+                    .filter(bare)
+                    .find(|u| u.def["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "tank")))
+                    .or_else(|| army.iter().filter(bare).find(|u| u.flag("paint") && u.def["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh"))));
+                if let Some(u) = pick {
+                    let kit = if u.flag("paint") { "scout" } else if u.id % 10 < 7 { "aps" } else { "fix" };
+                    let _ = self.command(owner, Command::Kit { ids: vec![u.id], id: kit.into() });
+                }
+            }
+            // Firebases older than 20 s become TOW, radar or C-RAM firebases.
+            if self.players[owner].credits > 700 {
+                let catalog = crate::data::GameCatalog::embedded();
+                let role_of = |e: &Entity| e.catalog_id.as_deref().and_then(|id| catalog.building(id)).and_then(|d| d["role"].as_str());
+                let mine: Vec<&Entity> = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none()).collect();
+                let fb = mine.iter().find(|b| {
+                    b.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|d| d["ups"].is_array())
+                        && self.tick.saturating_sub(b.still_since) > 20 * u64::from(TICKS_PER_SECOND)
+                });
+                if let Some(fb) = fb {
+                    let n = |k: &str| mine.iter().filter(|b| role_of(b) == Some(k)).count();
+                    let to = if n("fb_tow") <= n("fb_cram") { "fb_tow" } else if n("fb_radar") < 1 { "fb_radar" } else { "fb_cram" };
+                    let id = fb.id;
+                    let _ = self.command(owner, Command::Firebase { building: id, to: to.into() });
+                }
+            }
             let lead: Vec<&Seen> = army
                 .iter()
                 .copied()

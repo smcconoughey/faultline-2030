@@ -141,7 +141,8 @@ impl Game {
             });
             let sight = def
                 .and_then(|d| d["sight"].as_f64())
-                .map_or(f64::from(e.spec.range_milli), |s| s * 1000.0);
+                .map_or(f64::from(e.spec.range_milli), |s| s * 1000.0)
+                .max(f64::from(e.civ_sight));
             let high = e.kind == EntityKind::Unit
                 && e.spec.class != UnitClass::Aircraft
                 && self.terrain_height_at(e.x, e.z).is_some_and(|h| h > 6.5);
@@ -149,6 +150,9 @@ impl Game {
             let mut sight = if high { sight * 1.2 } else { sight };
             if let Some(d) = def {
                 sight *= self.sight_mult(e.owner, d);
+            }
+            if Game::scout_kit(e) {
+                sight *= 1.35;
             }
             if e.jam_until > self.tick {
                 sight *= 0.6;

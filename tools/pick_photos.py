@@ -26,6 +26,7 @@ PICKS = {
 'b_fb_radar': (0, .45, .5, 1), 'b_heavy': (2, .55, .7, 1.6), 'b_cyber': (2, .5, .55, 1), 'b_pillbox': (0, .2, .7, 1.7),
 'b_tunnel': (1, .5, .5, 1), 'b_market': (2, .5, .6, 1.1), 'c_cca': (0, .5, .5, 1), 'p_ewjam': (0, .62, .82, 2.4),
 'p_scraprun': (2, .5, .6, 1), 'b_ied': (1, .5, .5, 1), 'p_dongfeng': (0, .42, .55, 1.15),
+'c_f35': (0, .5, .52, 1),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')

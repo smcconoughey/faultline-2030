@@ -245,3 +245,14 @@ fn late_client_orders_are_rescheduled_not_rejected() {
         "{events:?}"
     );
 }
+
+#[test]
+fn joining_players_get_the_hosts_match_rules() {
+    let (mut host, addr) = host();
+    let rules = MatchRules { fog: false, drops: true, vp: true };
+    host.set_rules(rules).unwrap();
+    let client = connect(&mut host, addr);
+    assert!(!client.game.fog);
+    assert!(client.game.drops.on && client.game.vp.on);
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+}

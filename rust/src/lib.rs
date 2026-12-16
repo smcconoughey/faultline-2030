@@ -14,7 +14,7 @@ pub mod terrain;
 pub use career::{Career, MatchAward};
 pub use data::{CatalogCounts, GameCatalog, MapLayout, MapPoint};
 pub use lan::{
-    LanAdvertisement, LanClient, LanEvent, LanHost, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT,
+    LanAdvertisement, LanClient, LanEvent, LanHost, MatchRules, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT,
     LAN_PROTOCOL,
 };
 pub use network::{CommandFrame, Lockstep};
@@ -23,5 +23,6 @@ pub use sim::{
     BotMemory, Command, Config, DamageKind, Entity, EntityId, EntityKind, Faction, Game, GameError,
     GameEvent, HaulPhase, Objective, PowerSlot, Research, RANK_XP, ObjectiveKind, Order, Player, PlayerConfig, ResourcePile,
     Stance, TeamVision, UnitClass, UnitSpec, Vision, TICKS_PER_SECOND, VISION_CELL, VISION_TICKS,
+    Crate, CrateKind, Drops, RANKS, Strain, StrategicPoints, Mission,
 };
 pub use terrain::TerrainMap;

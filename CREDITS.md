@@ -92,6 +92,7 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | p_scraprun | [Moscow, Vladykino-Moskovskoye railway station, heaps of scrap metal (21).jpg](https://commons.wikimedia.org/wiki/File:Moscow,_Vladykino-Moskovskoye_railway_station,_heaps_of_scrap_metal_(21).jpg) | CC BY 3.0 | https://www.panoramio.com/photo/98095969 |
 | b_ied | [120405-A-LO368-008 (6981185764).jpg](https://commons.wikimedia.org/wiki/File:120405-A-LO368-008_(6981185764).jpg) | Public domain | 120405-A-LO368-008 |
 | p_dongfeng | [DF-21A TEL - Chinese Military Museum Beijing.jpg](https://commons.wikimedia.org/wiki/File:DF-21A_TEL_-_Chinese_Military_Museum_Beijing.jpg) | Public domain | Own-photo |
+| c_f35 | [F-35 Heritage Flight Team performs in Bell Fort Worth Alliance AirShow.jpg](https://commons.wikimedia.org/wiki/File:F-35_Heritage_Flight_Team_performs_in_Bell_Fort_Worth_Alliance_AirShow.jpg) | Public domain | https://www.dvidshub.net/image/4822354/f-35-heritage-flight-team-performs-bell-fort-worth- |
 
 ## Ground and surface textures
 

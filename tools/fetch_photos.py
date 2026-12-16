@@ -135,6 +135,7 @@ S={
 'c_valor2':['cat:Bell V-280 Valor', 'Bell V-280 tiltrotor flight', 'V-280 Valor tiltrotor'],
 'm_wingloong2':['cat:CAIG Wing Loong', 'cat:CAIG Wing Loong II', 'Wing Loong UAV airshow', 'Wing Loong I drone'],
 'b_ied':['cat:Counter-IED training', 'cat:Improvised explosive devices', 'improvised explosive device training aid', 'counter-IED training roadside', 'IED training lane simulated'],
+'c_f35':['cat:Lockheed Martin F-35A Lightning II in flight', 'cat:Lockheed Martin F-35 Lightning II in flight', 'F-35A Lightning II flight', 'F-35A Lightning II banking'],
 }
 def api(q):
     g={'generator':'categorymembers','gcmtitle':'Category:'+q[4:],'gcmtype':'file','gcmlimit':60} if q.startswith('cat:') else {'generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap'}

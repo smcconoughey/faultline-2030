@@ -8,6 +8,20 @@ mod garrison;
 mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
 mod vision;
+mod field;
+mod doctrine;
+mod fieldworks;
+mod economy;
+mod autonomy;
+mod cargo;
+mod losses;
+mod civ;
+mod defense;
+pub use civ::CivSlot;
+pub use losses::{Downed, Rubble};
+pub use autonomy::Mission;
+pub use economy::{Strain, StrategicPoints};
+pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
 
@@ -504,6 +518,77 @@ pub struct Entity {
     /// Orbit step to take once this tick's shot is resolved.
     #[serde(default)]
     pub pending_move: Option<(i32, i32)>,
+    /// Rank: 0 recruit, 1 veteran, 2 elite, 3 heroic.
+    #[serde(default)]
+    pub vet: u8,
+    /// Experience in thousandths of a kill-equivalent.
+    #[serde(default)]
+    pub xp: u32,
+    #[serde(default)]
+    pub kills: u32,
+    /// Buildings: where new units gather.
+    #[serde(default)]
+    pub rally: Option<(i32, i32)>,
+    /// Coalition vehicle kit: aps, scout or fix.
+    #[serde(default)]
+    pub kit: Option<String>,
+    /// Tick the active protection system is ready again.
+    #[serde(default)]
+    pub aps_ready: u64,
+    /// Tick it last took damage.
+    #[serde(default)]
+    pub hit_at: u64,
+    /// Infantry inside enemy wire this tick (moves at 40%).
+    #[serde(default)]
+    pub wired: bool,
+    /// Infantry behind friendly sandbags this tick (direct fire does 75%).
+    #[serde(default)]
+    pub bagged: bool,
+    /// Engineers: area being swept (x, z, radius) and work ticks so far.
+    #[serde(default)]
+    pub sweep: Option<(i32, i32, i32)>,
+    #[serde(default)]
+    pub sweep_work: u32,
+    /// Autonomous units: painted zone and doctrine.
+    #[serde(default)]
+    pub mission: Option<Mission>,
+    /// Over the bandwidth cap (holds at home).
+    #[serde(default)]
+    pub stall: bool,
+    /// Pulling back home to repair.
+    #[serde(default)]
+    pub fixing: bool,
+    /// Hive launch timer (half seconds) and next jet sortie tick.
+    #[serde(default)]
+    pub hive_t: u32,
+    #[serde(default)]
+    pub sortie_at: u64,
+    /// Supply Drop Zone countdown in ticks.
+    #[serde(default)]
+    pub drop_timer: u32,
+    /// Cargo flight: (zone, exit x, exit z, dropped).
+    #[serde(default)]
+    pub cargo_run: Option<(EntityId, i32, i32, bool)>,
+    /// Medics: tick when field revive is ready again.
+    #[serde(default)]
+    pub revive_at: u64,
+    /// Meridian dark factory: queues its own units.
+    #[serde(default)]
+    pub dark: bool,
+    /// Held civilian building: sight from its best spotter, milli-units.
+    #[serde(default)]
+    pub civ_sight: i32,
+    /// Point defense: next shot, and rounds left in the magazine (0 = full).
+    #[serde(default)]
+    pub pd_ready: u64,
+    #[serde(default)]
+    pub pd_mag: u8,
+    /// Leonidas: next microwave pulse.
+    #[serde(default)]
+    pub hpm_ready: u64,
+    /// Counter-battery: not reported again before this tick.
+    #[serde(default)]
+    pub cb_until: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -540,6 +625,19 @@ pub struct Player {
     /// production. Mirrors `pl.exposed` in `src/sim.js`.
     #[serde(default)]
     pub exposed: bool,
+    /// Doctrine (`CHOICE` in data.js) and the tick it may be swapped again.
+    #[serde(default)]
+    pub choice: Option<String>,
+    #[serde(default)]
+    pub choice_until: u64,
+    /// Logistics strain and total upkeep paid.
+    #[serde(default)]
+    pub strain: Strain,
+    #[serde(default)]
+    pub upkeep: i64,
+    /// Coalition Logistics AI bought.
+    #[serde(default)]
+    pub logi: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -636,6 +734,49 @@ pub enum Command {
         carrier: EntityId,
         one: Option<EntityId>,
     },
+    /// Where a building's new units gather.
+    Rally {
+        building: EntityId,
+        x: i32,
+        z: i32,
+    },
+    /// Sell a building for half its price.
+    Sell {
+        building: EntityId,
+    },
+    /// Pick the faction doctrine.
+    Choose {
+        id: String,
+    },
+    /// Fit a Coalition vehicle kit.
+    Kit {
+        ids: Vec<EntityId>,
+        id: String,
+    },
+    /// Paint a zone for autonomous units with one of their doctrines.
+    Mission {
+        ids: Vec<EntityId>,
+        doc: String,
+        x: i32,
+        z: i32,
+    },
+    /// Coalition: buy the Logistics AI.
+    BuyLogistics,
+    /// Engineers clear enemy mines, wire, traps and sandbags around a point.
+    Sweep {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+    },
+    /// Meridian: toggle a factory, barracks or airfield running dark.
+    Dark {
+        building: EntityId,
+    },
+    /// Rebuild a Firebase as a C-RAM, TOW or radar firebase.
+    Firebase {
+        building: EntityId,
+        to: String,
+    },
 }
 
 impl Command {
@@ -728,15 +869,201 @@ pub struct Game {
     /// Areas revealed by recon.
     #[serde(default)]
     pub reveals: Vec<Reveal>,
+    /// Supply drops (off unless [`Game::set_drops`] turns them on).
+    #[serde(default)]
+    pub drops: Drops,
+    /// Strategic points (off unless [`Game::set_strategic_points`]).
+    #[serde(default)]
+    pub vp: StrategicPoints,
+    /// Player start positions, by seat.
+    #[serde(default)]
+    pub starts: Vec<(i32, i32)>,
+    /// Infantry waiting for a medic (field revive).
+    #[serde(default)]
+    pub downed: Vec<Downed>,
+    /// Ashfall rubble that can be rebuilt cheaply.
+    #[serde(default)]
+    pub rubble: Vec<Rubble>,
+    /// The map's civilian buildings.
+    #[serde(default)]
+    pub civ: Vec<CivSlot>,
     next_id: EntityId,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum GameEvent {
+    /// A shot was fired (hits are instant); for effects and sound only.
+    Fired {
+        by: EntityId,
+        target: EntityId,
+        kind: DamageKind,
+        splash_milli: i32,
+        /// Shooter and target positions when the shot was fired.
+        from: (i32, i32),
+        to: (i32, i32),
+    },
+    /// A unit gained a rank.
+    Promoted {
+        id: EntityId,
+        owner: usize,
+        vet: u8,
+        catalog_id: Option<String>,
+        kills: u32,
+        at: (i32, i32),
+    },
+    /// A building was sold.
+    Sold {
+        id: EntityId,
+        owner: usize,
+        credits: i32,
+        catalog_id: Option<String>,
+        at: (i32, i32),
+    },
+    /// A player picked a doctrine.
+    DoctrineChosen {
+        owner: usize,
+        id: String,
+        name: String,
+    },
+    /// A kit was fitted to a vehicle.
+    KitFitted {
+        id: EntityId,
+        owner: usize,
+        kit: String,
+    },
+    /// Active protection shot down an incoming missile or drone.
+    Intercepted {
+        id: EntityId,
+        at: (i32, i32),
+    },
+    /// An engineer cleared (or a vehicle flattened) a field work.
+    Cleared {
+        id: EntityId,
+        at: (i32, i32),
+    },
+    /// A mine or roadside charge went off.
+    MineBlast {
+        id: EntityId,
+        at: (i32, i32),
+        splash_milli: i32,
+    },
+    /// A supply flight is on its way to a drop zone.
+    CargoInbound {
+        owner: usize,
+        zone: EntityId,
+    },
+    /// A supply flight dropped its pallet.
+    CargoDropped {
+        owner: usize,
+        zone: EntityId,
+        amount: i32,
+        at: (i32, i32),
+    },
+    /// A unit left the map (supply flights).
+    Departed {
+        id: EntityId,
+    },
+    /// An Elite or Heroic unit was killed.
+    Fallen {
+        owner: usize,
+        id: EntityId,
+        vet: u8,
+        name: String,
+        kills: u32,
+    },
+    /// Infantry fell near a medic and is only down.
+    Downed {
+        owner: usize,
+        medic: EntityId,
+        at: (i32, i32),
+    },
+    /// A medic got a downed soldier back up.
+    Revived {
+        owner: usize,
+        id: EntityId,
+        at: (i32, i32),
+    },
+    /// Point defense shot down a round aimed at `at`.
+    PointDefense {
+        by: EntityId,
+        at: (i32, i32),
+    },
+    /// A radar firebase heard a launcher fire.
+    CounterBattery {
+        team: u8,
+        id: EntityId,
+        at: (i32, i32),
+    },
+    /// A Leonidas microwave pulse along `dir` from `at`.
+    Microwave {
+        by: EntityId,
+        at: (i32, i32),
+        dir: (i32, i32),
+        burnt: u32,
+    },
+    /// A Firebase was rebuilt as one of its upgrades.
+    Upgraded {
+        owner: usize,
+        old: EntityId,
+        new: EntityId,
+        catalog_id: String,
+    },
+    /// A Meridian building switched dark running on or off.
+    DarkFactory {
+        owner: usize,
+        building: EntityId,
+        on: bool,
+    },
+    /// Autonomous units were given a zone.
+    MissionSet {
+        owner: usize,
+        doc: String,
+        x: i32,
+        z: i32,
+    },
+    /// Training refused: not enough bandwidth for another autonomous unit.
+    NoBandwidth {
+        owner: usize,
+    },
+    /// A player's army went past a new logistics strain band (1 to 3).
+    Strain {
+        owner: usize,
+        band: u8,
+    },
+    /// A team's strategic points meter passed `pct` percent.
+    StrategicPoints {
+        team: u8,
+        pct: u8,
+    },
+    /// A supply crate is parachuting in.
+    CrateDropped {
+        id: u32,
+        x: i32,
+        z: i32,
+    },
+    /// A unit claimed a supply crate. `n` counts units promoted or repaired.
+    CrateOpened {
+        id: u32,
+        owner: usize,
+        kind: CrateKind,
+        x: i32,
+        z: i32,
+        amount: i32,
+        n: u32,
+    },
     EntityDestroyed {
         id: EntityId,
         owner: usize,
         building: bool,
+        /// Catalog id of what died, for messages and the match report.
+        #[serde(default)]
+        catalog_id: Option<String>,
+        /// Player and entity whose fire killed it, when a weapon did.
+        #[serde(default)]
+        by: Option<(usize, EntityId)>,
+        /// Where it died.
+        #[serde(default)]
+        at: (i32, i32),
     },
     ObjectiveCaptured {
         id: u32,
@@ -827,6 +1154,11 @@ impl Game {
                     rank: 0,
                     upgrades: Default::default(),
                     exposed: false,
+                    choice: None,
+                    choice_until: 0,
+                    strain: Strain::default(),
+                    upkeep: 0,
+                    logi: false,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -845,6 +1177,12 @@ impl Game {
             pending: Vec::new(),
             zones: Vec::new(),
             reveals: Vec::new(),
+            drops: Drops::default(),
+            starts: Vec::new(),
+            vp: StrategicPoints::default(),
+            downed: Vec::new(),
+            rubble: Vec::new(),
+            civ: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -914,6 +1252,7 @@ impl Game {
                 UnitSpec::from_building_catalog(&hq_id).ok_or(GameError::InvalidBuilding)?;
             let hx = snap_map_coord((start.x * 1000.0).round() as i32);
             let hz = snap_map_coord((start.z * 1000.0).round() as i32);
+            game.starts.push((hx, hz));
             let hq_def = crate::data::GameCatalog::embedded()
                 .building(&hq_id)
                 .ok_or(GameError::InvalidBuilding)?;
@@ -963,6 +1302,7 @@ impl Game {
                 None,
             )?;
         }
+        game.init_civ();
         game.update_detection();
         game.update_vision();
         Ok(game)
@@ -1037,6 +1377,31 @@ impl Game {
                 egress: None,
                 orbit: None,
                 pending_move: None,
+                vet: 0,
+                xp: 0,
+                kills: 0,
+                rally: None,
+                kit: None,
+                aps_ready: 0,
+                hit_at: 0,
+                wired: false,
+                bagged: false,
+                sweep: None,
+                sweep_work: 0,
+                mission: None,
+                stall: false,
+                fixing: false,
+                hive_t: 0,
+                sortie_at: 0,
+                drop_timer: 0,
+                cargo_run: None,
+                revive_at: 0,
+                dark: false,
+                civ_sight: 0,
+                pd_ready: 0,
+                pd_mag: 0,
+                hpm_ready: 0,
+                cb_until: 0,
             },
         );
         Ok(id)
@@ -1133,6 +1498,15 @@ impl Game {
             } => self.order_research(owner, building, &upgrade_id, true),
             Command::Enter { ids, target } => self.order_enter(owner, &ids, target),
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
+            Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
+            Command::Sell { building } => self.sell(owner, building),
+            Command::Choose { id } => self.choose(owner, &id),
+            Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
+            Command::Sweep { ids, x, z } => self.order_sweep(owner, &ids, x, z),
+            Command::BuyLogistics => self.buy_logistics(owner),
+            Command::Dark { building } => self.toggle_dark(owner, building),
+            Command::Firebase { building, to } => self.upgrade_firebase(owner, building, &to),
+            Command::Mission { ids, doc, x, z } => self.order_mission(owner, &ids, &doc, x, z),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1169,7 +1543,16 @@ impl Game {
                     Command::Enter { .. }
                     | Command::Unload { .. }
                     | Command::Research { .. }
-                    | Command::Upgrade { .. } => unreachable!(),
+                    | Command::Upgrade { .. }
+                    | Command::Rally { .. }
+                    | Command::Sell { .. }
+                    | Command::Choose { .. }
+                    | Command::Kit { .. }
+                    | Command::Sweep { .. }
+                    | Command::BuyLogistics
+                    | Command::Dark { .. }
+                    | Command::Firebase { .. }
+                    | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1210,6 +1593,10 @@ impl Game {
                         .filter(|e| e.inside.is_none())
                     {
                         entity.order = order.clone();
+                        entity.sweep = None;
+                        if order == Order::Idle {
+                            entity.mission = None;
+                        }
                         entity.resume = None;
                         entity.leash = None;
                         entity.path.clear();
@@ -1279,12 +1666,28 @@ impl Game {
         let buildable = faction_def["builds"]
             .as_array()
             .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+        // Engineers' field works (F[f].eng in data.js).
+        let field_work = json_truthy(&def["field"])
+            && faction_def["eng"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+        let buildable = buildable && !field_work;
+        if let Some(max) = def["max"].as_u64() {
+            let n = self
+                .entities
+                .values()
+                .filter(|e| e.owner == owner && e.catalog_id.as_deref() == Some(building_id))
+                .count();
+            if n as u64 >= max {
+                return Err(GameError::InvalidBuilding);
+            }
+        }
         let has_hq = self.entities.values().any(|e| {
             e.owner == owner
                 && e.kind == EntityKind::Building
                 && e.catalog_id.as_deref() == Some(building_id)
         });
-        if !(buildable || (role == "hq" && !has_hq)) {
+        if !(buildable || field_work || (role == "hq" && !has_hq)) {
             return Err(GameError::InvalidBuilding);
         }
         if def.get("needUp").is_some() {
@@ -1315,13 +1718,14 @@ impl Game {
             .copied()
             .filter(|id| {
                 self.entities.get(id).is_some_and(|e| {
+                    let u = e.catalog_id.as_deref().and_then(|unit| catalog.unit(unit));
                     e.owner == owner
                         && e.kind == EntityKind::Unit
-                        && e.catalog_id
-                            .as_deref()
-                            .and_then(|unit| catalog.unit(unit))
-                            .and_then(|u| u["role"].as_str())
-                            == Some("builder")
+                        && if field_work {
+                            u.is_some_and(|u| json_truthy(&u["eng"]))
+                        } else {
+                            u.and_then(|u| u["role"].as_str()) == Some("builder")
+                        }
                 })
             })
             .collect();
@@ -1337,12 +1741,17 @@ impl Game {
         if !self.explored(self.players[owner].team, x, z) {
             return Err(GameError::InvalidCommand);
         }
-        let cost = def["cost"]
+        // Ashfall rubble: half price, twice as fast.
+        let rubble = self.rubble_at(owner, building_id, x, z);
+        let half = if rubble.is_some() { 2.0 } else { 1.0 };
+        let cost = (def["cost"]
             .as_f64()
             .ok_or(GameError::InvalidBuilding)?
+            / half)
             .round() as i32;
         let ticks_required = (def["time"].as_f64().ok_or(GameError::InvalidBuilding)?
-            * f64::from(TICKS_PER_SECOND))
+            * f64::from(TICKS_PER_SECOND)
+            / half)
         .round()
         .max(1.0) as u32;
         if self.players[owner].credits < cost {
@@ -1353,6 +1762,9 @@ impl Game {
         let target = self.next_id;
         let next = target.checked_add(1).ok_or(GameError::IdExhausted)?;
         self.players[owner].credits -= cost;
+        if let Some(i) = rubble {
+            self.rubble.remove(i);
+        }
         self.next_id = next;
         self.entities.insert(
             target,
@@ -1402,6 +1814,31 @@ impl Game {
                 egress: None,
                 orbit: None,
                 pending_move: None,
+                vet: 0,
+                xp: 0,
+                kills: 0,
+                rally: None,
+                kit: None,
+                aps_ready: 0,
+                hit_at: 0,
+                wired: false,
+                bagged: false,
+                sweep: None,
+                sweep_work: 0,
+                mission: None,
+                stall: false,
+                fixing: false,
+                hive_t: 0,
+                sortie_at: 0,
+                drop_timer: 0,
+                cargo_run: None,
+                revive_at: 0,
+                dark: false,
+                civ_sight: 0,
+                pd_ready: 0,
+                pd_mag: 0,
+                hpm_ready: 0,
+                cb_until: 0,
             },
         );
         let builder = eligible
@@ -1507,6 +1944,13 @@ impl Game {
         if producer.production.len() >= 9 {
             return Err(GameError::InvalidCommand);
         }
+        if let Some(bw) = unit_def["bw"].as_f64() {
+            let (cap, used) = self.bandwidth(owner);
+            if used + bw as i32 > cap {
+                self.events.push(GameEvent::NoBandwidth { owner });
+                return Err(GameError::InvalidCommand);
+            }
+        }
         if json_truthy(&unit_def["jet"])
             && self.free_pad(owner, Some(building)).is_none_or(|(b, _)| b != building)
         {
@@ -1600,7 +2044,7 @@ impl Game {
             let doomed: Vec<EntityId> = self
                 .entities
                 .values()
-                .filter(|e| e.owner == owner)
+                .filter(|e| e.owner == owner && !civ::is_civ(e))
                 .map(|e| e.id)
                 .collect();
             for id in doomed {
@@ -1609,6 +2053,9 @@ impl Game {
                         id,
                         owner,
                         building: entity.kind == EntityKind::Building,
+                        catalog_id: entity.catalog_id.clone(),
+                        by: None,
+                        at: (entity.x, entity.z),
                     });
                 }
             }
@@ -1650,6 +2097,7 @@ impl Game {
                 || e.emp_ticks > 0
                 || (self.tick + u64::from(e.id)) % 9 != 0
                 || e.parked
+                || e.sweep.is_some()
                 || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
             {
                 continue;
@@ -1707,6 +2155,9 @@ impl Game {
                     || t.inside.is_some()
                     || self.players[t.owner].team == team
                     || !self.sees(team, t)
+                    // Wire and sandbags are cleared by engineers, not shot at.
+                    || (t.kind == EntityKind::Building
+                        && abilities::unit_def(t).is_some_and(|d| json_truthy(&d["obst"])))
                 {
                     continue;
                 }
@@ -1753,7 +2204,7 @@ impl Game {
         found
     }
 
-    fn has_completed_role(&self, owner: usize, role: &str) -> bool {
+    pub fn has_completed_role(&self, owner: usize, role: &str) -> bool {
         let catalog = crate::data::GameCatalog::embedded();
         self.entities.values().any(|e| {
             e.owner == owner
@@ -1767,7 +2218,7 @@ impl Game {
         })
     }
 
-    fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
+    pub fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
         let Some(requirement) = requirement else {
             return true;
         };
@@ -1782,7 +2233,7 @@ impl Game {
         })
     }
 
-    fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
+    pub fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
         if x.abs().saturating_add(half) > self.half_extent_milli
             || z.abs().saturating_add(half) > self.half_extent_milli
@@ -1825,9 +2276,13 @@ impl Game {
         }
         let mut damage: BTreeMap<EntityId, i32> = BTreeMap::new();
         // Last player to hit each entity this tick, for kill experience.
-        let mut hit_by: BTreeMap<EntityId, usize> = BTreeMap::new();
+        let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
+        if self.map.is_some() {
+            self.update_fieldworks();
+            self.update_autonomy();
+        }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
         if self.tick % VISION_TICKS == 0 {
@@ -1835,6 +2290,7 @@ impl Game {
             self.update_vision();
         }
         let snapshot = self.entities.clone();
+        let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
         for (id, target, resume, leash) in self.acquire_targets(&snapshot) {
             if let Some(e) = self.entities.get_mut(&id) {
@@ -1851,7 +2307,12 @@ impl Game {
             .map(|p| (p.low_power, p.faction))
             .collect();
         let mut emp_events = Vec::new();
+        let mut shot_events: Vec<GameEvent> = Vec::new();
+        let pd_sites = self.pd_sites();
+        let mut pd_used: Vec<(EntityId, (i32, i32))> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
+        let mut aps_events: Vec<EntityId> = Vec::new();
+        let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
         let tick = self.tick;
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
@@ -1878,6 +2339,14 @@ impl Game {
             }
             let jammed = entity.jam_until > tick;
             if entity.cooldown > 0 && !(jammed && tick % 5 == 0) {
+                entity.cooldown -= 1;
+            }
+            // Overcharge: base defenses reload 25% faster.
+            if entity.cooldown > 0
+                && entity.kind == EntityKind::Building
+                && tick % 4 == 0
+                && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
+            {
                 entity.cooldown -= 1;
             }
             if jammed && entity.kind == EntityKind::Unit {
@@ -1955,6 +2424,16 @@ impl Game {
                                 entity.path_target = None;
                             }
                             move_unit(entity, c.x, c.z, terrain, &blocked);
+                        }
+                    }
+                    None if civ_spots.contains_key(&target) => {
+                        // An empty civilian building: walk up to it.
+                        let (cx, cz, r) = civ_spots[&target];
+                        let reach = i64::from(r) + 4500;
+                        if (i64::from(cx) - i64::from(entity.x)).abs() <= reach && (i64::from(cz) - i64::from(entity.z)).abs() <= reach {
+                            arrivals.push((entity.id, target));
+                        } else {
+                            move_unit(entity, cx, cz, terrain, &blocked);
                         }
                     }
                     _ => entity.order = Order::Idle,
@@ -2180,7 +2659,18 @@ impl Game {
                                         weapon.damage_kind,
                                         tick,
                                     );
-                                    amount = amount * ability / 1000;
+                                    amount = amount * ability / 1000
+                                        * field::rank_damage(entity)
+                                        / 1000;
+                                    let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
+                                    amount = amount * mods.milli / 1000;
+                                    if mods.stun > 0 {
+                                        emp_events.push((target, mods.stun));
+                                    }
+                                    if mods.aps && !aps_events.contains(&target) {
+                                        aps_events.push(target);
+                                        amount = 0;
+                                    }
                                     if era {
                                         era_events.push(target);
                                     }
@@ -2198,8 +2688,30 @@ impl Game {
                                     if weapon.burst > 1 {
                                         amount *= i64::from(weapon.burst);
                                     }
+                                    // Point defense near the target shoots the round down.
+                                    let mut intercepted = false;
+                                    if defense::interceptable(weapon.damage_kind) && !pd_sites.is_empty() {
+                                        let my_team = self.players[entity.owner].team;
+                                        let (tx, tz) = (snapshot[&target].x, snapshot[&target].z);
+                                        let saturation = entity
+                                            .catalog_id
+                                            .as_deref()
+                                            .and_then(|id| crate::data::GameCatalog::embedded().unit(id))
+                                            .is_some_and(|d| d["w"]["nopd"].as_bool() == Some(true) || d["w"]["nopd"].as_f64().is_some_and(|v| v > 0.0));
+                                        if !saturation {
+                                            if let Some(site) = pd_sites.iter().find(|p| {
+                                                p.1 != my_team
+                                                    && !pd_used.iter().any(|u| u.0 == p.0)
+                                                    && distance_sq(p.2, p.3, tx, tz) <= i64::from(p.4).pow(2)
+                                            }) {
+                                                pd_used.push((site.0, (tx, tz)));
+                                                intercepted = true;
+                                                amount = 0;
+                                            }
+                                        }
+                                    }
                                     *damage.entry(target).or_default() += amount as i32;
-                                    hit_by.insert(target, entity.owner);
+                                    hit_by.insert(target, (entity.owner, entity.id));
                                     if weapon.emp_ticks > 0 {
                                         emp_events.push((target, weapon.emp_ticks));
                                     }
@@ -2210,7 +2722,7 @@ impl Game {
                                             weapon.burn_ticks,
                                         ));
                                     }
-                                    if weapon.splash_milli > 0 {
+                                    if weapon.splash_milli > 0 && !intercepted {
                                         for other in snapshot.values().filter(|e| {
                                             e.inside.is_none()
                                                 && e.owner != entity.owner
@@ -2239,6 +2751,14 @@ impl Game {
                                     }
                                     entity.cooldown = entity.spec.reload_ticks;
                                     entity.fired_at = Some(tick);
+                                    shot_events.push(GameEvent::Fired {
+                                        by: entity.id,
+                                        target,
+                                        kind: weapon.damage_kind,
+                                        splash_milli: weapon.splash_milli,
+                                        from: (entity.x, entity.z),
+                                        to: (snapshot[&target].x, snapshot[&target].z),
+                                    });
                                 }
                             }
                         } else if entity.inside.is_some() {
@@ -2292,6 +2812,13 @@ impl Game {
                         .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
                     if entity.emp_ticks == 0 && !low_power {
                         item.ticks_remaining = item.ticks_remaining.saturating_sub(1);
+                        // Overcharge: production runs 25% faster.
+                        if tick % 4 == 0
+                            && item.ticks_remaining > 1
+                            && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
+                        {
+                            item.ticks_remaining -= 1;
+                        }
                     }
                     if item.ticks_remaining == 0 {
                         let completed = entity.production.remove(0);
@@ -2342,8 +2869,11 @@ impl Game {
                 * 1000;
             let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
+            let rally = source.rally;
+            let dark = source.dark;
             let unit_id = item.unit_id.clone();
-            let spec = self.outfit(owner, &unit_id, item.spec);
+            let mut spec = self.outfit(owner, &unit_id, item.spec);
+            self.doctrine_outfit(owner, &unit_id, &mut spec);
             if let Ok(id) = self.insert_entity(
                 owner,
                 EntityKind::Unit,
@@ -2354,6 +2884,17 @@ impl Game {
                 None,
             ) {
                 self.base_jet(id, Some(building));
+                self.birth_rank(id);
+                let at = rally.unwrap_or((x, z));
+                if let (Some(ms), Some(u)) = (autonomy::default_mission(&unit_id, at), self.entities.get_mut(&id)) {
+                    u.mission = Some(ms);
+                }
+                if let (Some((rx, rz)), Some(u)) = (rally, self.entities.get_mut(&id)) {
+                    if !u.parked {
+                        // Dark factories send armed units on attack-move.
+                        u.order = if dark && u.spec.damage > 0 { Order::AttackMove { x: rx, z: rz } } else { Order::Move { x: rx, z: rz } };
+                    }
+                }
             }
             self.events.push(GameEvent::UnitProduced {
                 owner,
@@ -2422,8 +2963,29 @@ impl Game {
         for (id, amount) in damage {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.hp = e.hp.saturating_sub(amount);
+                if amount > 0 {
+                    e.hit_at = tick;
+                }
             }
         }
+        for id in aps_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.aps_ready = tick + doctrine::aps_cooldown(e);
+                self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
+            }
+        }
+        let shooters: Vec<EntityId> = shot_events
+            .iter()
+            .filter_map(|e| match e {
+                GameEvent::Fired { by, .. } => Some(*by),
+                _ => None,
+            })
+            .collect();
+        self.events.extend(shot_events);
+        for (id, at) in pd_used {
+            self.pd_fired(id, at);
+        }
+        self.counter_battery(&shooters);
         for (id, duration) in emp_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.emp_ticks = e.emp_ticks.max(duration);
@@ -2444,6 +3006,16 @@ impl Game {
         }
         self.apply_healing();
         self.update_generals();
+        self.update_crates();
+        if self.map.is_some() {
+            self.update_cargo();
+        }
+        self.update_doctrines();
+        self.update_economy();
+        self.update_losses();
+        self.update_dark();
+        self.update_civ();
+        self.update_hpm();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
@@ -2462,8 +3034,9 @@ impl Game {
             i += 1;
             let fallout = self.entities.get(&id).map(|e| self.fallout(e));
             if let Some(entity) = self.entities.remove(&id) {
-                if let Some(&killer) = hit_by.get(&id) {
+                if let Some(&(killer, shooter)) = hit_by.get(&id) {
                     if self.players[killer].team != self.players[entity.owner].team {
+                        self.credit_kill(shooter, &entity);
                         let cost = abilities::unit_def(&entity)
                             .and_then(|d| d["cost"].as_f64())
                             .unwrap_or(0.0);
@@ -2489,7 +3062,11 @@ impl Game {
                     id,
                     owner: entity.owner,
                     building: entity.kind == EntityKind::Building,
+                    catalog_id: entity.catalog_id.clone(),
+                    by: hit_by.get(&id).copied(),
+                    at: (entity.x, entity.z),
                 });
+                self.on_death(&entity);
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
                     self.players[entity.owner].credits =
@@ -2596,6 +3173,11 @@ impl Game {
             }
         }
         mix(&mut h, self.tick);
+        mix(&mut h, self.downed.len() as u64);
+        mix(&mut h, self.rubble.len() as u64);
+        for c in &self.civ {
+            mix(&mut h, u64::from(c.id) * 4 + u64::from(c.ruined) * 2 + u64::from(c.vacant.is_some()));
+        }
         mix(&mut h, u64::from(self.over));
         mix(&mut h, self.win_team.map_or(u64::MAX, u64::from));
         mix(&mut h, u64::from(self.fog));
@@ -2683,6 +3265,7 @@ impl Game {
             mix(&mut h, e.inside.map_or(u64::MAX, u64::from));
             mix(&mut h, u64::from(e.fire_from));
             mix(&mut h, e.jam_until);
+            mix(&mut h, u64::from(e.vet) << 32 | u64::from(e.xp));
             mix(&mut h, u64::from(e.parked));
             mix(&mut h, e.home.map_or(u64::MAX, |(b, i)| u64::from(b) << 8 | u64::from(i)));
             mix(&mut h, u64::from(e.ammo) << 8 | u64::from(e.max_ammo));
@@ -2921,8 +3504,8 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let dx = i64::from(x) - i64::from(e.x);
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
-    let speed_numerator =
-        u64::from(e.spec.speed_milli.max(0) as u32) + u64::from(e.movement_remainder);
+    let speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    let speed_numerator = u64::from(speed.max(0) as u32) + u64::from(e.movement_remainder);
     let max_step = (speed_numerator / u64::from(TICKS_PER_SECOND)) as i64;
     e.movement_remainder = (speed_numerator % u64::from(TICKS_PER_SECOND)) as u32;
     if length == 0 {
@@ -3078,7 +3661,8 @@ impl BuildingGrid {
                 continue;
             };
             let half = (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            if half <= 0 {
+            // Mines, wire and sandbags do not block the ground.
+            if half <= 0 || json_truthy(&def["soft"]) {
                 continue;
             }
             let (x0, z0) = terrain.world_cell(e.x - half as i32, e.z - half as i32);

@@ -96,9 +96,44 @@ struct SnapshotBuffer {
     bytes: Vec<u8>,
 }
 
+/// Match settings every peer applies to the same new game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchRules {
+    pub fog: bool,
+    pub drops: bool,
+    pub vp: bool,
+}
+
+impl Default for MatchRules {
+    fn default() -> Self {
+        Self { fog: true, drops: false, vp: false }
+    }
+}
+
+impl MatchRules {
+    fn json(&self) -> Value {
+        json!({"fog":self.fog,"drops":self.drops,"vp":self.vp})
+    }
+    fn parse(v: &Value) -> Self {
+        let d = Self::default();
+        Self {
+            fog: v["fog"].as_bool().unwrap_or(d.fog),
+            drops: v["drops"].as_bool().unwrap_or(d.drops),
+            vp: v["vp"].as_bool().unwrap_or(d.vp),
+        }
+    }
+    /// Apply to a freshly made game.
+    pub fn apply(&self, game: &mut Game, seed: u32) {
+        game.set_fog(self.fog);
+        game.set_drops(self.drops, seed);
+        game.set_strategic_points(self.vp);
+    }
+}
+
 pub struct LanHost {
     pub game: Game,
     pub seed: u32,
+    pub rules: MatchRules,
     setup_players: Vec<PlayerConfig>,
     listener: TcpListener,
     discovery: UdpSocket,
@@ -163,6 +198,7 @@ impl LanHost {
         Ok(Self {
             game,
             seed,
+            rules: MatchRules::default(),
             setup_players,
             listener,
             discovery,
@@ -191,6 +227,17 @@ impl LanHost {
             directory: None,
             last_directory_publish: None,
         })
+    }
+
+    /// Fog, supply drops and strategic points for this match; only before it
+    /// starts. Joining players get the same rules.
+    pub fn set_rules(&mut self, rules: MatchRules) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        self.rules = rules;
+        rules.apply(&mut self.game, self.seed);
+        Ok(())
     }
 
     pub fn join_code(&self) -> &str {
@@ -584,7 +631,7 @@ impl LanHost {
             .iter()
             .map(|p| json!({"faction":p.faction.key(),"team":p.team,"credits":p.starting_credits}))
             .collect();
-        self.queue(index,json!({"type":"welcome","protocol":LAN_PROTOCOL,"player":player,"resume":self.seats[player].resume,"next_sequence":self.next_sequence[player],"map":self.map_id,"seed":self.seed,"players":players,"tick":0,"roster":roster}));
+        self.queue(index,json!({"type":"welcome","protocol":LAN_PROTOCOL,"player":player,"resume":self.seats[player].resume,"next_sequence":self.next_sequence[player],"map":self.map_id,"seed":self.seed,"players":players,"tick":0,"roster":roster,"rules":self.rules.json()}));
         let history = self.history.clone();
         for frame in &history {
             self.queue(index, frame_value(frame));
@@ -1061,7 +1108,7 @@ impl LanClient {
             .as_u64()
             .and_then(|sequence| u32::try_from(sequence).ok())
             .ok_or("host omitted valid next sequence")?;
-        let game = Game::new_on_map(
+        let mut game = Game::new_on_map(
             Config {
                 seed,
                 half_extent_milli: 120_000,
@@ -1070,6 +1117,7 @@ impl LanClient {
             map,
         )
         .map_err(|e| format!("map setup: {e:?}"))?;
+        MatchRules::parse(&welcome["rules"]).apply(&mut game, seed);
         stream.set_nonblocking(true).map_err(|e| e.to_string())?;
         let now = Instant::now();
         Ok(Self {
@@ -1620,6 +1668,15 @@ fn command_value(c: &Command) -> Value {
         } => json!({"k":"upgrade","building":building,"upgrade_id":upgrade_id}),
         Command::Enter { ids, target } => json!({"k":"enter","ids":ids,"target":target}),
         Command::Unload { carrier, one } => json!({"k":"unload","carrier":carrier,"one":one}),
+        Command::Rally { building, x, z } => json!({"k":"rally","building":building,"x":x,"z":z}),
+        Command::Sell { building } => json!({"k":"sell","building":building}),
+        Command::Dark { building } => json!({"k":"dark","building":building}),
+        Command::Firebase { building, to } => json!({"k":"firebase","building":building,"to":to}),
+        Command::Choose { id } => json!({"k":"choose","id":id}),
+        Command::BuyLogistics => json!({"k":"buy-logi"}),
+        Command::Mission { ids, doc, x, z } => json!({"k":"mission","ids":ids,"doc":doc,"x":x,"z":z}),
+        Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
+        Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
         }
@@ -1720,6 +1777,40 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         "enter" => Command::Enter {
             ids: ids()??,
             target: u32_value(&v["target"])?,
+        },
+        "rally" => Command::Rally {
+            building: u32_value(&v["building"])?,
+            x: x()?,
+            z: z()?,
+        },
+        "sweep" => Command::Sweep {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+        },
+        "buy-logi" => Command::BuyLogistics,
+        "mission" => Command::Mission {
+            ids: ids()??,
+            doc: v["doc"].as_str()?.to_owned(),
+            x: x()?,
+            z: z()?,
+        },
+        "choose" => Command::Choose {
+            id: v["id"].as_str()?.to_owned(),
+        },
+        "kit" => Command::Kit {
+            ids: ids()??,
+            id: v["id"].as_str()?.to_owned(),
+        },
+        "sell" => Command::Sell {
+            building: u32_value(&v["building"])?,
+        },
+        "dark" => Command::Dark {
+            building: u32_value(&v["building"])?,
+        },
+        "firebase" => Command::Firebase {
+            building: u32_value(&v["building"])?,
+            to: v["to"].as_str()?.to_owned(),
         },
         "unload" => Command::Unload {
             carrier: u32_value(&v["carrier"])?,

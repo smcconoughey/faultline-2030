@@ -12,6 +12,43 @@ pub struct TerrainMap {
     pub half_extent_milli: i32,
     heights: Vec<f32>,
     blockers: Vec<u8>,
+    /// Civilian buildings, in the browser's buildMap order.
+    #[serde(default)]
+    pub civ: Vec<CivSite>,
+}
+
+/// A civilian building placed by the map builder (positions in milli-units,
+/// rotation in milliradians).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CivSite {
+    pub kind: String,
+    pub x: i32,
+    pub z: i32,
+    pub rot_milli: i32,
+    pub w: i32,
+    pub d: i32,
+}
+
+fn parse_civ(b: &[u8]) -> Option<Vec<CivSite>> {
+    if b.is_empty() {
+        return Some(Vec::new());
+    }
+    let count = u32::from_le_bytes(b.get(..4)?.try_into().ok()?) as usize;
+    let mut at = 4;
+    let mut out = Vec::with_capacity(count.min(4096));
+    for _ in 0..count {
+        let len = usize::from(*b.get(at)?);
+        let kind = std::str::from_utf8(b.get(at + 1..at + 1 + len)?).ok()?.to_owned();
+        at += 1 + len;
+        let mut f = [0i32; 5];
+        for v in &mut f {
+            let x = f32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?);
+            *v = (f64::from(x) * 1000.0).round() as i32;
+            at += 4;
+        }
+        out.push(CivSite { kind, x: f[0], z: f[1], rot_milli: f[2], w: f[3], d: f[4] });
+    }
+    Some(out)
 }
 
 impl TerrainMap {
@@ -32,7 +69,7 @@ impl TerrainMap {
         let height_count = (n + 1) * (n + 1);
         let blocker_count = n * n;
         let expected = 12 + height_count * 4 + blocker_count;
-        if bytes.len() != expected {
+        if bytes.len() < expected {
             return Err("terrain file length does not match its grid dimensions".into());
         }
         let height_bytes = &bytes[12..12 + height_count * 4];
@@ -40,12 +77,14 @@ impl TerrainMap {
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes(b.try_into().expect("four-byte chunk")))
             .collect();
-        let blockers = bytes[12 + height_count * 4..].to_vec();
+        let blockers = bytes[12 + height_count * 4..expected].to_vec();
+        let civ = parse_civ(&bytes[expected..]).ok_or("bad civilian building list")?;
         Ok(Self {
             n,
             half_extent_milli: n as i32 * 1000,
             heights,
             blockers,
+            civ,
         })
     }
 

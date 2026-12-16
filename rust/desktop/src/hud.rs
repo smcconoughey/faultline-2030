@@ -1,0 +1,2300 @@
+//! In-match HUD, drawn to match `#hud` in the browser game: the top bar,
+//! messages, quick-select row, the bottom command bar (minimap, selection
+//! panel, 6x2 command console, power tiles) and the tooltip.
+
+use crate::theme::{self, font, hex, hexa, txt, W};
+use crate::{art::Art, cat, world, Match, Mode, MsgKind, Overlay};
+use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
+use std::time::Instant;
+
+const HOT: [&str; 12] = ["Q", "W", "E", "R", "T", "Y", "Z", "X", "C", "V", "B", "N"];
+
+#[derive(Default)]
+pub struct HudState {
+    pub shown_cash: f32,
+    pub score_shown: u32,
+    /// Power tiles that just became ready (flash once).
+    pub ready: Vec<(String, bool, Option<Instant>)>,
+    pub last_group: Option<(usize, Instant)>,
+    pub idle_i: usize,
+    /// Button pressed this frame (flash), by index.
+    pub flash: Option<(usize, Instant)>,
+    pub sel_sig: String,
+    pub sel_at: Option<Instant>,
+    mini_fog: Option<(u64, egui::TextureHandle)>,
+    pub score: u32,
+    pub anns: Vec<(String, String, &'static str, Instant)>,
+}
+
+#[derive(Clone, Default)]
+pub struct Tip {
+    pub title: String,
+    pub cls: String,
+    pub desc: String,
+    pub cost: Option<i32>,
+    pub stats: String,
+    pub req: String,
+}
+
+#[derive(Clone)]
+pub enum Act {
+    Cmd(Command),
+    /// Train `n` (shift-click trains five).
+    Train(EntityId, String),
+    Mode(Mode),
+    Stop,
+    Haul,
+    UnloadAll,
+    None,
+}
+
+#[derive(Clone)]
+pub struct Btn {
+    pub pic: Option<String>,
+    pub icon: Option<&'static str>,
+    pub label: String,
+    pub sub: Option<String>,
+    pub cost: Option<i32>,
+    pub key: Option<String>,
+    pub off: bool,
+    pub on: bool,
+    pub queued: u32,
+    pub progress: f32,
+    pub tip: Tip,
+    pub act: Act,
+    pub alt: Option<Act>,
+}
+impl Btn {
+    fn pic(pic: String, label: &str, cost: i32, tip: Tip, act: Act) -> Self {
+        Self {
+            pic: Some(pic),
+            icon: None,
+            label: label.into(),
+            sub: None,
+            cost: Some(cost),
+            key: None,
+            off: false,
+            on: false,
+            queued: 0,
+            progress: 0.0,
+            tip,
+            act,
+            alt: None,
+        }
+    }
+    fn txt(icon: &'static str, label: &str, tip: Tip, act: Act) -> Self {
+        Self {
+            pic: None,
+            icon: Some(icon),
+            label: label.into(),
+            sub: None,
+            cost: None,
+            key: None,
+            off: false,
+            on: false,
+            queued: 0,
+            progress: 0.0,
+            tip,
+            act,
+            alt: None,
+        }
+    }
+}
+
+pub fn acc(m: &Match) -> Color32 {
+    cat::faction_ui(m.me_player().faction)
+}
+
+/* ---------- events -> messages ---------- */
+
+pub fn on_event(m: &mut Match, ev: GameEvent) {
+    let me = m.me;
+    let spec = m.spectate;
+    let mine = |o: usize| o == me && !spec;
+    match ev {
+        GameEvent::Promoted { id, owner, vet, catalog_id, kills, .. } => {
+            if mine(owner) {
+                let name = catalog_id.as_deref().and_then(|c| cat::cat().unit(c)).map_or("Unit", |d| cat::s(d, "name")).to_owned();
+                let rank = faultline_core::RANKS[usize::from(vet.min(3))].0;
+                let cs = crate::career::callsign(id);
+                if vet >= 2 {
+                    let title = format!("{} {cs}", ["", "Sgt.", "Lt.", "Capt."][usize::from(vet.min(3))]);
+                    m.hud.anns.push((title, format!("{name} promoted to {rank} · {kills} kills"), "hero", std::time::Instant::now()));
+                } else {
+                    m.msg(&format!("{name} “{cs}” promoted to {rank}."), MsgKind::Good, Some("promo"));
+                }
+                m.promos.push(vet);
+            }
+        }
+        GameEvent::Fallen { owner, id, vet, name, kills } => {
+            if mine(owner) {
+                let rank = faultline_core::RANKS[usize::from(vet.min(3))].0;
+                let cs = crate::career::callsign(id);
+                m.msg(&format!("{rank} {name} “{cs}” has fallen after {kills} kills."), MsgKind::Warn, None);
+                if vet >= 3 {
+                    m.hud.anns.push((format!("{cs} is down"), format!("Heroic {name} lost after {kills} kills"), "bad", std::time::Instant::now()));
+                }
+            }
+        }
+        GameEvent::Revived { owner, .. } => {
+            if mine(owner) {
+                m.msg("Medic: casualty back on their feet.", MsgKind::Good, Some("rev"));
+            }
+        }
+        GameEvent::Downed { .. } => {}
+        GameEvent::Upgraded { owner, old, new, catalog_id } => {
+            for s in m.sel.iter_mut().filter(|s| **s == old) {
+                *s = new;
+            }
+            if mine(owner) {
+                let name = cat::cat().building(&catalog_id).map_or("Firebase", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} ready."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::CounterBattery { team, id, .. } => {
+            if !spec && m.game().players.get(me).is_some_and(|p| p.team == team) {
+                let _ = id;
+                m.msg("Counter-battery radar: enemy artillery located.", MsgKind::Info, Some("cbr"));
+            }
+        }
+        GameEvent::PointDefense { .. } | GameEvent::Microwave { .. } => {}
+        GameEvent::DarkFactory { owner, on, .. } => {
+            if mine(owner) {
+                m.msg(if on { "Dark factory running." } else { "Dark factory off." }, MsgKind::Info, None);
+            }
+        }
+        GameEvent::Sold { owner, credits, .. } => {
+            if mine(owner) {
+                m.msg(&format!("Building sold for ${credits}."), MsgKind::Info, None);
+            }
+        }
+        GameEvent::DoctrineChosen { owner, name, .. } => {
+            if mine(owner) {
+                m.msg(&format!("{name} in effect."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::KitFitted { owner, kit, .. } => {
+            if mine(owner) {
+                let name = cat::s(&cat::cat().raw()["kits"][kit.as_str()], "name").to_owned();
+                m.msg(&format!("{name} fitted."), MsgKind::Good, Some("kit"));
+            }
+        }
+        GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
+        GameEvent::NoBandwidth { owner } => {
+            if mine(owner) {
+                m.msg("Not enough bandwidth. Build relays or command buildings for more autonomous units.", MsgKind::Warn, Some("nobw"));
+            }
+        }
+        GameEvent::MissionSet { .. } => {}
+        GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } => {}
+        GameEvent::CargoDropped { owner, amount, .. } => {
+            if mine(owner) {
+                m.msg(&format!("Supply flight delivered ${}.", theme::thousands(i64::from(amount))), MsgKind::Good, Some("cargo"));
+            }
+        }
+        GameEvent::Strain { owner, band } => {
+            if mine(owner) {
+                let depot = cat::faction(m.game().players[owner].faction)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
+                m.msg(
+                    &format!("Logistics strain {}: the army is past what your supply chain carries. Upkeep is draining cash. Build {depot}s, or use the army.", "I".repeat(usize::from(band))),
+                    MsgKind::Warn,
+                    Some("strain"),
+                );
+            }
+        }
+        GameEvent::StrategicPoints { team, pct } => {
+            if team == m.team() && !spec {
+                m.msg(&format!("Strategic points: {pct}% of the way to victory."), MsgKind::Good, None);
+            } else {
+                m.msg(&format!("Warning: the enemy is {pct}% of the way to a strategic victory. Take their derricks and strongpoints."), MsgKind::Warn, None);
+            }
+        }
+        GameEvent::CrateDropped { x, z, .. } => {
+            m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
+            m.ping(x, z, theme::GOLD);
+        }
+        GameEvent::CrateOpened { owner, kind, x, z, amount, n, .. } => {
+            use faultline_core::CrateKind;
+            if mine(owner) {
+                let s = if n == 1 { "" } else { "s" };
+                let text = match kind {
+                    CrateKind::Cash => format!("Supply crate: ${amount} in cash."),
+                    CrateKind::Vet => format!("Supply crate: field promotion for {n} unit{s}."),
+                    CrateKind::Repair => format!("Supply crate: {n} unit{s} repaired."),
+                    CrateKind::Intel => "Supply crate: enemy headquarters located.".into(),
+                };
+                m.msg(&text, MsgKind::Good, None);
+                m.crates.push(owner);
+            } else if !spec && m.game().players.get(owner).is_some_and(|p| p.team != m.team()) && m.game().sees_point(m.team(), x, z) {
+                m.msg("The enemy grabbed a supply crate.", MsgKind::Warn, Some("crate"));
+            }
+        }
+        GameEvent::EntityDestroyed { owner, building, catalog_id, by, .. } => {
+            if let Some(st) = m.stats.get_mut(owner) {
+                st.lost += 1;
+            }
+            if let Some((k, _)) = by {
+                if let Some(st) = m.stats.get_mut(k) {
+                    if building {
+                        st.razed += 1;
+                    } else {
+                        st.kills += 1;
+                    }
+                }
+            }
+            let def = catalog_id.as_deref().and_then(|id| {
+                if building {
+                    cat::cat().building(id)
+                } else {
+                    cat::cat().unit(id)
+                }
+            });
+            if mine(owner) {
+                if let Some(d) = def {
+                    if building || cat::n(d, "cost") >= 800.0 {
+                        m.msg(&format!("{} destroyed.", cat::s(d, "name")), MsgKind::Warn, None);
+                    }
+                }
+            }
+            m.kills.push(crate::career::Kill {
+                victim: owner,
+                by: by.map_or(usize::MAX, |b| b.0),
+                building,
+                hq: def.is_some_and(|d| cat::s(d, "role") == "hq"),
+                cost: def.map_or(0, |d| cat::n(d, "cost") as i32),
+                class: def.map_or('v', |d| {
+                    if building {
+                        'b'
+                    } else if cat::s(d, "armor") == "inf" {
+                        'i'
+                    } else if d["fly"].as_bool() == Some(true) || cat::s(d, "armor") == "air" {
+                        'a'
+                    } else {
+                        'v'
+                    }
+                }),
+                shooter: by.and_then(|(_, sid)| {
+                    m.src.game().entities.get(&sid).and_then(|e| e.catalog_id.clone()).map(|c| (sid, c))
+                }),
+            });
+        }
+        GameEvent::ObjectiveCaptured { owner, .. } => {
+            if mine(owner) {
+                m.msg("Oil derrick captured.", MsgKind::Good, None);
+            }
+            m.captures.push(owner);
+        }
+        GameEvent::PowerActivated { owner, id, x, z } => {
+            let p = cat::power(&id);
+            let team = m.game().players.get(owner).map_or(0, |p| p.team);
+            if !mine(owner) && team != m.team() && p.is_some_and(|p| p.get("dmg").is_some()) {
+                let name = p.map_or("", |p| cat::s(p, "name")).to_owned();
+                m.msg(&format!("Warning: enemy {name} inbound!"), MsgKind::Warn, None);
+                m.ping(x, z, theme::GOLD);
+            }
+        }
+        GameEvent::LowPower { owner, active } => {
+            if mine(owner) && active {
+                m.msg("Low power. Production slowed, defenses offline.", MsgKind::Warn, Some("lp"));
+            }
+        }
+        GameEvent::UnitProduced { .. } => {}
+        GameEvent::Exposed { owner } => {
+            if mine(owner) {
+                m.msg("No builder and no headquarters: the enemy can see every building you have left.", MsgKind::Warn, None);
+            } else if m.game().players.get(owner).is_some_and(|p| p.team != m.team()) {
+                let n = m.seats.get(owner).map_or(String::new(), |s| s.name.clone());
+                m.msg(&format!("{n} can no longer rebuild. Their remaining buildings are revealed."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::Defeated { owner } => {
+            let name = m.seats.get(owner).map_or(String::new(), |s| s.name.clone());
+            if mine(owner) {
+                m.msg("Your base has been destroyed.", MsgKind::Warn, None);
+                if !m.game().over && m.ended.is_none() {
+                    m.ended = Some(crate::Ended { win: false, can_watch: true, at: Instant::now() });
+                }
+            } else {
+                m.msg(&format!("{name} has been defeated."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::MatchOver { team } => {
+            let win = team == Some(m.team()) || m.spectate;
+            m.ended = Some(crate::Ended { win, can_watch: false, at: Instant::now() });
+        }
+        GameEvent::RankUp { owner, rank } => {
+            if mine(owner) {
+                let slot = m.me_player().powers.get(rank as usize).map(|s| s.id.clone()).unwrap_or_default();
+                let p = cat::power(&slot);
+                let pname = p.map_or("", |p| cat::s(p, "name")).to_owned();
+                let bname = cat::role_name(m.me_player().faction, p.map_or("", |p| cat::s(p, "bld")));
+                m.msg(&format!("Command rank {rank} reached. {pname} can be researched at the {bname}."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::Researched { owner, id, upgrade } => {
+            if mine(owner) {
+                if upgrade {
+                    let n = cat::upgrade(&id).map_or(id.as_str(), |u| cat::s(u, "name")).to_owned();
+                    m.msg(&format!("{n} fitted to your forces."), MsgKind::Good, None);
+                } else {
+                    let n = cat::power(&id).map_or(id.as_str(), |u| cat::s(u, "name")).to_owned();
+                    m.msg(&format!("{n} researched and ready."), MsgKind::Good, None);
+                }
+            }
+        }
+        GameEvent::BuildingTurned { id, from, to } => {
+            let name = m
+                .game()
+                .entities
+                .get(&id)
+                .and_then(cat::def_of)
+                .map_or("building", |d| cat::s(d, "name"))
+                .to_owned();
+            if mine(to) {
+                m.msg(&format!("{name} is yours."), MsgKind::Good, None);
+            } else if mine(from) {
+                m.msg(&format!("Your {name} has gone over to the enemy."), MsgKind::Warn, None);
+            }
+        }
+        GameEvent::Entered { .. } | GameEvent::Exited { .. } | GameEvent::Fired { .. } | GameEvent::Intercepted { .. } => {}
+    }
+}
+
+/* ---------- drawing ---------- */
+
+pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
+    let screen = ui.ctx().content_rect();
+    let sz = theme::sizes(screen.width());
+    let acc = acc(m);
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let ctx = ui.ctx().clone();
+    // Purge dead selection.
+    {
+        let g = m.src.game();
+        m.sel.retain(|id| g.entities.get(id).is_some_and(|e| e.inside.is_none()));
+    }
+    let buttons = if m.spectate { Vec::new() } else { fill_panel(m) };
+    keyboard(ui, m, &buttons);
+
+    let p = ui.painter().clone();
+    top_bar(ui, &p, m, screen, acc, dt);
+    messages(&p, m, screen, acc);
+    announcer(&p, m, screen);
+    if let Some(mode) = &m.mode {
+        let t = match mode {
+            Mode::Place { def, .. } => format!(
+                "Place {} · right click to cancel",
+                cat::cat().building(def).map_or("", |d| cat::s(d, "name"))
+            ),
+            Mode::Power(id) => format!("{} · choose a target", cat::power(id).map_or("", |d| cat::s(d, "name"))),
+            Mode::Guard => "Guard area · choose where".into(),
+            Mode::Sweep => "Sweep for mines · choose an area".into(),
+            Mode::Mission(doc) => format!("{} zone · choose where", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")),
+            Mode::AttackMove => "Attack move · choose a destination".into(),
+        };
+        let tt = txt(&t, font(W::Regular, 12.0), theme::GOLD).spaced(0.1).upper();
+        let s = tt.size(&ctx);
+        let r = Rect::from_center_size(pos2(screen.center().x, 52.0 + (s.y + 10.0) / 2.0), Vec2::new(s.x + 32.0, s.y + 10.0));
+        p.rect_filled(r, 0.0, hexa(0x0b1016e6));
+        theme::ring(&p, r, 0.0, 1.0, theme::GOLD);
+        tt.paint(&p, r.center(), Align2::CENTER_CENTER);
+    }
+    if !m.status.is_empty() && m.src.online() {
+        let tt = txt(&m.status, font(W::Regular, 13.0), theme::GOLD);
+        let s = tt.size(&ctx);
+        let r = Rect::from_center_size(pos2(screen.center().x, 60.0 + 30.0), s + Vec2::new(36.0, 16.0));
+        p.rect_filled(r, 0.0, hexa(0x05080be6));
+        theme::ring(&p, r, 0.0, 1.0, theme::GOLD);
+        tt.paint(&p, r.center(), Align2::CENTER_CENTER);
+    }
+    if !m.spectate {
+        quick_row(ui, &p, m, screen, sz);
+    }
+    let tip = bottom_bar(ui, &p, m, art, screen, sz, acc, &buttons);
+    if let Some((anchor, t)) = tip {
+        tooltip(&p, &ctx, anchor, &t, screen, sz, acc);
+    }
+}
+
+fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32, dt: f32) {
+    let ctx = ui.ctx().clone();
+    let r = Rect::from_min_size(screen.min, Vec2::new(screen.width(), 38.0));
+    theme::vgrad(p, r, 0.0, &[(0.0, hexa(0x10161dee)), (0.7, hexa(0x10161dbb)), (1.0, hexa(0x10161d00))]);
+    let cy = r.center().y;
+    let mut x = r.left() + 14.0;
+    let pl = m.me_player().clone();
+    if m.spectate {
+        let w = txt("Observer", font(W::Bold, 12.0), acc).spaced(0.12).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+        x = w.right() + 18.0;
+    } else {
+        let w = txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), acc)
+            .spaced(0.12)
+            .upper()
+            .paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+        let gen = cat::general(&pl.general);
+        let small = format!(
+            "{} · {} · Rank {}",
+            gen.map_or("", |g| cat::s(g, "name")),
+            gen.map_or("", |g| cat::s(g, "title")),
+            pl.rank
+        );
+        let w2 = txt(&small, font(W::Regular, 10.5), theme::DIM).spaced(0.04).paint(p, pos2(w.right() + 8.0, cy + 0.5), Align2::LEFT_CENTER);
+        x = w2.right() + 18.0;
+        // Cash, easing toward the real figure.
+        let s = &mut m.hud.shown_cash;
+        *s += (pl.credits as f32 - *s) * (dt * 10.0).min(1.0);
+        if (pl.credits as f32 - *s).abs() < 1.0 {
+            *s = pl.credits as f32;
+        }
+        let cash = format!("${}", theme::thousands(s.round() as i64));
+        let cr = txt(&cash, font(W::Bold, 20.0), theme::GOLD).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+        x = (cr.right()).max(x + 110.0) + 18.0;
+        // Logistics strain.
+        let st = &pl.strain;
+        if st.band > 0 {
+            let c = match st.band {
+                3 => hex(0xf05545),
+                2 => hex(0xf0a040),
+                _ => hex(0xd8c060),
+            };
+            let t = format!("Strain {}  −${}/min", "I".repeat(usize::from(st.band)), theme::thousands(st.per_min));
+            let sr = txt(&t, font(W::Semi, 11.0), c).spaced(0.06).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            x = sr.right() + 18.0;
+        }
+        // Power.
+        let uses_power = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
+        if uses_power {
+            let l = txt("Power", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let bar = Rect::from_min_size(pos2(l.right() + 8.0, cy - 4.5), Vec2::new(130.0, 9.0));
+            p.rect_filled(bar, 0.0, hex(0x05080b));
+            theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+            let mx = (pl.power.max(pl.power_use).max(1) as f32) * 1.15;
+            let inner = bar.shrink(1.0);
+            p.rect_filled(
+                Rect::from_min_size(inner.min, Vec2::new(inner.width() * pl.power as f32 / mx, inner.height())),
+                0.0,
+                if pl.low_power { theme::BAD } else { theme::OK },
+            );
+            let ux = inner.left() + inner.width() * pl.power_use as f32 / mx;
+            p.rect_filled(Rect::from_min_max(pos2(ux - 1.0, bar.top() - 3.0), pos2(ux + 1.0, bar.bottom() + 3.0)), 0.0, Color32::WHITE);
+            let t = txt(&format!("{} / {}", pl.power_use, pl.power), font(W::Regular, 11.0), theme::DIM)
+                .spaced(0.08)
+                .paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
+            x = t.right() + 18.0;
+        }
+        // Bandwidth for autonomous units.
+        let (cap, used) = m.src.game().bandwidth(m.me);
+        if cap > 0 || used > 0 {
+            let l = txt("Bandwidth", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let c = if used > cap { hex(0xf05545) } else { theme::TX };
+            let t = txt(&format!("{used} / {cap}"), font(W::Regular, 11.0), c).paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
+            x = t.right() + 18.0;
+        }
+        // Score.
+        let sc = m.hud.score;
+        if sc != m.hud.score_shown {
+            let step = (((sc as f32 - m.hud.score_shown as f32) * (dt * 6.0).min(1.0)).ceil() as u32).max(1);
+            m.hud.score_shown = (m.hud.score_shown + step).min(sc);
+        }
+        let l = txt("Score", font(W::Semi, 10.0), theme::DIM).spaced(0.14).upper().paint(p, pos2(x, cy + 1.0), Align2::LEFT_CENTER);
+        txt(&theme::thousands(m.hud.score_shown as i64), font(W::Bold, 15.0), theme::GOLD)
+            .spaced(0.04)
+            .paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
+    }
+    let _ = x;
+    // Right side: clock, fullscreen, menu.
+    let mut rx = r.right() - 14.0;
+    let menu_w = theme::tb_width(&ctx, "Menu");
+    let mr = Rect::from_min_size(pos2(rx - menu_w, cy - 12.0), Vec2::new(menu_w, 24.0));
+    if theme::tb_button(ui, mr, "Menu") && m.ended.is_none() {
+        m.overlay = Overlay::Pause;
+    }
+    rx = mr.left() - 18.0;
+    let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+    let fl = if full { "Windowed" } else { "Fullscreen" };
+    let fw = theme::tb_width(&ctx, fl);
+    let fr = Rect::from_min_size(pos2(rx - fw, cy - 12.0), Vec2::new(fw, 24.0));
+    if theme::tb_button(ui, fr, fl) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+    }
+    rx = fr.left() - 18.0;
+    let ck = txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), theme::DIM).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
+    // Strategic points meter: our bar above, the strongest enemy's below.
+    let g = m.src.game();
+    if g.vp.on {
+        let team = m.team();
+        let foe = g.vp.score.iter().filter(|(t, _)| **t != team).map(|(_, s)| *s).max().unwrap_or(0);
+        let fp = g.vp.held.iter().filter(|(t, _)| **t != team).map(|(_, s)| *s).max().unwrap_or(0);
+        let mine = g.vp.score.get(&team).copied().unwrap_or(0);
+        let held = g.vp.held.get(&team).copied().unwrap_or(0);
+        let goal = g.vp.goal.max(1) as f32;
+        let tt = txt(&format!("{held} : {fp}"), font(W::Regular, 11.0), theme::TX).paint(p, pos2(ck.left() - 18.0, cy), Align2::RIGHT_CENTER);
+        let bar = Rect::from_min_size(pos2(tt.left() - 6.0 - 110.0, cy - 4.5), Vec2::new(110.0, 9.0));
+        p.rect_filled(bar, 0.0, hex(0x05080b));
+        theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+        let k = |v: i64| (v as f32 / goal).clamp(0.0, 1.0) * 108.0;
+        p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(k(mine), 3.5)), 0.0, hex(0x4ade80));
+        p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 4.5), Vec2::new(k(foe), 3.5)), 0.0, hex(0xf05545));
+        txt("Points", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
+    }
+}
+
+fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
+    let now = Instant::now();
+    m.msgs.retain(|x| now.duration_since(x.at).as_secs_f32() < 7.0);
+    let mut y = screen.top() + 46.0;
+    for msg in &m.msgs {
+        let age = now.duration_since(msg.at).as_secs_f32();
+        let a = if age < 5.6 { 1.0 } else { 1.0 - (age - 5.6) / 1.4 };
+        let (edge, color) = match msg.kind {
+            MsgKind::Info => (acc, theme::TX),
+            MsgKind::Good => (theme::OK, theme::TX),
+            MsgKind::Warn => (theme::BAD, theme::WARN_TX),
+        };
+        let t = txt(&msg.text, font(W::Regular, 13.0), theme::alpha(color, a)).width(360.0).rows(3);
+        let s = t.size(p.ctx());
+        let r = Rect::from_min_size(pos2(screen.left() + 14.0, y), Vec2::new(s.x + 23.0, s.y + 8.0));
+        p.rect_filled(r, 0.0, theme::alpha(hexa(0x0b1016cc), a));
+        p.rect_filled(Rect::from_min_size(r.min, Vec2::new(3.0, r.height())), 0.0, theme::alpha(edge, a));
+        t.paint(p, pos2(r.left() + 13.0, r.top() + 4.0), Align2::LEFT_TOP);
+        y = r.bottom() + 3.0;
+    }
+}
+
+fn announcer(p: &egui::Painter, m: &mut Match, screen: Rect) {
+    let now = Instant::now();
+    m.hud.anns.retain(|a| now.duration_since(a.3).as_secs_f32() < 3.2);
+    let mut y = screen.top() + 84.0;
+    for (big, small, cls, at) in &m.hud.anns {
+        let t = now.duration_since(*at).as_secs_f32() / 3.2;
+        let (alpha, scale) = if t < 0.08 {
+            (t / 0.08, 1.8 - (1.8 - 0.96) * t / 0.08)
+        } else if t < 0.13 {
+            (1.0, 0.96 + 0.04 * (t - 0.08) / 0.05)
+        } else if t < 0.8 {
+            (1.0, 1.0)
+        } else {
+            (1.0 - (t - 0.8) / 0.2, 1.0)
+        };
+        let (col, size) = match *cls {
+            "medal" => (Color32::WHITE, 22.0),
+            "con" => (hex(0x7cf0a6), 20.0),
+            "bad" => (hex(0xff8a7a), 30.0),
+            "hero" => (hex(0xffe27a), 24.0),
+            _ => (theme::GOLD, 30.0),
+        };
+        if matches!(*cls, "medal" | "con" | "hero" | "bad") {
+            let band = Rect::from_center_size(pos2(screen.center().x, y + 24.0), Vec2::new(620.0, 58.0));
+            let c = match *cls {
+                "medal" => hexa(0x3a2c06d8),
+                "con" => hexa(0x0b3a22d8),
+                _ => hexa(0x0b1016d0),
+            };
+            let c = theme::alpha(c, alpha);
+            theme::hgrad(p, band, &[(0.0, Color32::TRANSPARENT), (0.2, c), (0.8, c), (1.0, Color32::TRANSPARENT)]);
+        }
+        let bt = txt(big, font(W::Black, size * scale), theme::alpha(col, alpha)).spaced(0.16).upper();
+        theme::paint_shadowed(p, &bt, pos2(screen.center().x, y + 14.0), Align2::CENTER_CENTER);
+        if !small.is_empty() {
+            let st = txt(small, font(W::Regular, 13.0), theme::alpha(hex(0xf3ead0), alpha)).spaced(0.08);
+            theme::paint_shadowed(p, &st, pos2(screen.center().x, y + 38.0), Align2::CENTER_CENTER);
+        }
+        y += 62.0;
+    }
+}
+
+fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, sz: theme::Sizes) {
+    let ctx = ui.ctx().clone();
+    let y = screen.bottom() - sz.bar - 6.0;
+    let mut x = screen.left() + 6.0;
+    let items: [(&str, &str, &str); 5] = [("all", "All", "`"), ("army", "Army", "Ctrl A"), ("air", "Air", ""), ("idle", "Builder", "."), ("hq", "HQ", "H")];
+    let acc = acc(m);
+    for (id, label, key) in items {
+        let lt = txt(label, font(W::Regular, 11.0), theme::TX).spaced(0.06).upper();
+        let ls = lt.size(&ctx);
+        let kt = txt(key, font(W::Mono, 9.0), Color32::WHITE);
+        let ks = if key.is_empty() { Vec2::ZERO } else { kt.size(&ctx) + Vec2::new(6.0, 0.0) };
+        let w = ls.x + 16.0 + if key.is_empty() { 0.0 } else { ks.x + 5.0 };
+        let r = Rect::from_min_size(pos2(x, y - 24.0), Vec2::new(w, 24.0));
+        let resp = ui.interact(r, ui.scope_id().with(("qsel", id)), Sense::click());
+        let hov = resp.hovered();
+        p.rect_filled(r, 5.0, hexa(0x10161de6));
+        theme::ring(p, r, 5.0, 1.0, if hov { acc } else { theme::LINE });
+        let lt = txt(label, font(W::Regular, 11.0), if hov { Color32::WHITE } else { theme::TX }).spaced(0.06).upper();
+        let lr = lt.paint(p, pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER);
+        if !key.is_empty() {
+            let kr = Rect::from_min_size(pos2(lr.right() + 5.0, r.center().y - 6.0), Vec2::new(ks.x, 12.0));
+            p.rect_filled(kr, 3.0, hex(0x2a3542));
+            kt.paint(p, kr.center(), Align2::CENTER_CENTER);
+        }
+        if resp.clicked() {
+            quick(m, id);
+        }
+        x = r.right() + 4.0;
+    }
+    // Control group chips.
+    x += 6.0;
+    let g = m.src.game();
+    let mut clicks = Vec::new();
+    for k in 1..10usize {
+        let n = m.groups[k].iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me)).count();
+        if n == 0 {
+            continue;
+        }
+        let kt = txt(&k.to_string(), font(W::Mono, 9.0), Color32::WHITE);
+        let nt = txt(&n.to_string(), font(W::Regular, 11.0), theme::TX);
+        let w = 12.0 + 6.0 + nt.size(&ctx).x + 12.0;
+        let r = Rect::from_min_size(pos2(x, y - 24.0), Vec2::new(w, 24.0));
+        let resp = ui.interact(r, ui.scope_id().with(("grp", k)), Sense::click());
+        p.rect_filled(r, 5.0, hexa(0x10161de6));
+        theme::ring(p, r, 5.0, 1.0, if resp.hovered() { acc } else { theme::LINE });
+        let kr = Rect::from_min_size(pos2(r.left() + 6.0, r.center().y - 6.0), Vec2::new(12.0, 12.0));
+        p.rect_filled(kr, 3.0, hex(0x2a3542));
+        kt.paint(p, kr.center(), Align2::CENTER_CENTER);
+        nt.paint(p, pos2(kr.right() + 5.0, r.center().y), Align2::LEFT_CENTER);
+        if resp.double_clicked() {
+            clicks.push((k, true));
+        } else if resp.clicked() {
+            clicks.push((k, false));
+        }
+        x = r.right() + 4.0;
+    }
+    for (k, jump) in clicks {
+        recall(m, k, jump);
+    }
+}
+
+pub fn quick(m: &mut Match, what: &str) {
+    let g = m.src.game();
+    let me = m.me;
+    match what {
+        "hq" => {
+            if let Some(hq) = g.entities.values().find(|e| e.owner == me && cat::role_of(e) == "hq") {
+                m.cam.x = hq.x as f32 / 1000.0;
+                m.cam.z = hq.z as f32 / 1000.0;
+                m.sel = vec![hq.id];
+            }
+        }
+        "idle" => {
+            let l: Vec<&Entity> = g
+                .entities
+                .values()
+                .filter(|e| e.owner == me && e.kind == EntityKind::Unit && cat::role_of(e) == "builder" && matches!(e.order, faultline_core::Order::Idle))
+                .collect();
+            if l.is_empty() {
+                m.msg("No idle builders.", MsgKind::Info, Some("idle"));
+            } else {
+                m.hud.idle_i = (m.hud.idle_i + 1) % l.len();
+                let e = l[m.hud.idle_i];
+                m.cam.x = e.x as f32 / 1000.0;
+                m.cam.z = e.z as f32 / 1000.0;
+                m.sel = vec![e.id];
+            }
+        }
+        _ => {
+            let keep = |e: &Entity| {
+                let d = cat::def_of(e);
+                let role = d.map_or("", |d| cat::s(d, "role"));
+                let auto = d.is_some_and(|d| d.get("auto").is_some());
+                let armed = e.spec.damage > 0;
+                let fly = e.spec.class == faultline_core::UnitClass::Aircraft;
+                role.is_empty()
+                    && !auto
+                    && match what {
+                        "army" => armed,
+                        "air" => fly,
+                        _ => true,
+                    }
+            };
+            m.sel = g
+                .entities
+                .values()
+                .filter(|e| e.owner == me && e.kind == EntityKind::Unit && e.inside.is_none() && keep(e))
+                .map(|e| e.id)
+                .collect();
+        }
+    }
+}
+fn recall(m: &mut Match, k: usize, jump: bool) {
+    let g = m.src.game();
+    let l: Vec<EntityId> = m.groups[k].iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me)).copied().collect();
+    if l.is_empty() {
+        return;
+    }
+    if jump {
+        let e = &g.entities[&l[0]];
+        m.cam.x = e.x as f32 / 1000.0;
+        m.cam.z = e.z as f32 / 1000.0;
+    }
+    m.sel = l;
+}
+
+fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
+    if ui.ctx().memory(|mem| mem.focused().is_some()) {
+        return;
+    }
+    let (events, mods) = ui.input(|i| (i.events.clone(), i.modifiers));
+    for ev in events {
+        let egui::Event::Key { key, pressed: true, repeat: false, .. } = ev else {
+            continue;
+        };
+        use egui::Key as K;
+        if key == K::Escape {
+            if m.mode.is_some() {
+                m.mode = None;
+            } else if m.overlay != Overlay::None {
+                m.overlay = Overlay::None;
+            } else if !m.sel.is_empty() {
+                m.sel.clear();
+            } else if m.ended.is_none() {
+                m.overlay = Overlay::Pause;
+            }
+            continue;
+        }
+        if m.overlay != Overlay::None || m.ended.as_ref().is_some_and(|e| !e.can_watch) {
+            continue;
+        }
+        let digit = match key {
+            K::Num1 => Some(1),
+            K::Num2 => Some(2),
+            K::Num3 => Some(3),
+            K::Num4 => Some(4),
+            K::Num5 => Some(5),
+            K::Num6 => Some(6),
+            K::Num7 => Some(7),
+            K::Num8 => Some(8),
+            K::Num9 => Some(9),
+            _ => None,
+        };
+        if let Some(d) = digit {
+            if mods.ctrl || mods.command || mods.shift {
+                m.groups[d] = m.sel.clone();
+                m.msg(&format!("Group {d} set."), MsgKind::Info, Some("grp"));
+            } else {
+                let twice = m.hud.last_group.is_some_and(|(k, t)| k == d && t.elapsed().as_millis() < 350);
+                recall(m, d, twice);
+                m.hud.last_group = Some((d, Instant::now()));
+            }
+            continue;
+        }
+        match key {
+            K::H => {
+                quick(m, "hq");
+                continue;
+            }
+            K::Space => {
+                if let Some((x, z)) = m.alert_at {
+                    m.cam.x = x;
+                    m.cam.z = z;
+                }
+                continue;
+            }
+            K::Equals | K::Plus => {
+                m.cam.dist = (m.cam.dist * 0.87).clamp(30.0, 190.0);
+                continue;
+            }
+            K::Minus => {
+                m.cam.dist = (m.cam.dist * 1.15).clamp(30.0, 190.0);
+                continue;
+            }
+            _ => {}
+        }
+        let fkey = [K::F1, K::F2, K::F3, K::F4, K::F5, K::F6, K::F7, K::F8, K::F9].iter().position(|k| *k == key);
+        if let Some(i) = fkey {
+            if let Some(s) = m.me_player().powers.get(i).map(|s| s.id.clone()) {
+                arm_power(m, &s);
+            }
+            continue;
+        }
+        if m.spectate {
+            continue;
+        }
+        if key == K::A && (mods.ctrl || mods.command) {
+            quick(m, "army");
+            continue;
+        }
+        if key == K::Backtick {
+            quick(m, "all");
+            continue;
+        }
+        if key == K::Period {
+            quick(m, "idle");
+            continue;
+        }
+        let name = format!("{key:?}");
+        let grid: Vec<&Btn> = buttons.iter().filter(|b| b.icon.is_none()).collect();
+        if let Some(i) = HOT.iter().position(|h| *h == name) {
+            if let Some(b) = grid.get(i) {
+                let b = (*b).clone();
+                press(m, &b, mods.shift);
+                continue;
+            }
+        }
+        let units = world::own_units(m);
+        let armed = units.iter().any(|id| m.game().entities.get(id).is_some_and(|e| e.spec.damage > 0));
+        match key {
+            K::A if armed => m.mode = Some(Mode::AttackMove),
+            K::G if armed => m.mode = Some(Mode::Guard),
+            K::S if !units.is_empty() => {
+                m.submit(Command::Stop { ids: units });
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn arm_power(m: &mut Match, id: &str) {
+    if m.spectate {
+        return;
+    }
+    let g = m.src.game();
+    let Some(slot) = m.me_player().powers.iter().find(|s| s.id == id).cloned() else {
+        return;
+    };
+    if g.power_locked(m.me, &slot) {
+        let t = lock_text(m, &slot);
+        m.msg(&t, MsgKind::Warn, Some("pw"));
+        return;
+    }
+    if slot.left > 0 {
+        let n = cat::power(id).map_or(id, |p| cat::s(p, "name")).to_owned();
+        m.msg(&format!("{n} is not ready."), MsgKind::Warn, Some("pw"));
+        return;
+    }
+    m.mode = Some(Mode::Power(id.to_owned()));
+}
+
+fn lock_text(m: &Match, s: &faultline_core::PowerSlot) -> String {
+    let g = m.game();
+    let pl = m.me_player();
+    let p = cat::power(&s.id);
+    let bld = p.map_or("", |p| cat::s(p, "bld"));
+    let bn = cat::role_name(pl.faction, bld);
+    if let Some(gate) = p.and_then(|p| p["gate"].as_str()) {
+        let d = cat::bld_for(g, m.me, gate);
+        let cost = d.map_or(0, |d| g.cost_for(m.me, d));
+        let mins = (s.max as f64 / 4.0 / faultline_core::TICKS_PER_SECOND as f64 / 6.0).round() / 10.0;
+        return format!("Build a {bn} (${}). It charges for {mins} minutes once built.", theme::thousands(cost as i64));
+    }
+    let res = p.map_or(0.0, |p| cat::n(p, "res")) as i64;
+    if s.tier > pl.rank {
+        return format!(
+            "Needs command rank {}, then research at the {bn} (${}). Earn rank by destroying enemy units and buildings and capturing derricks.",
+            s.tier,
+            theme::thousands(res)
+        );
+    }
+    if s.tier >= 2 && !g.has_completed_role(m.me, "tech") {
+        return format!("Needs a {}.", cat::role_name(pl.faction, "tech"));
+    }
+    if let Some(b) = g.entities.values().find(|b| b.owner == m.me && b.research.as_ref().is_some_and(|r| r.id == s.id)) {
+        let r = b.research.as_ref().unwrap();
+        return format!(
+            "Researching at the {bn}: {}s left.",
+            (r.ticks_left as f64 / faultline_core::TICKS_PER_SECOND as f64).ceil()
+        );
+    }
+    let rt = p.map_or(0.0, |p| cat::n(p, "rt"));
+    format!("Research it at the {bn} for ${} ({rt}s).", theme::thousands(res))
+}
+
+fn press(m: &mut Match, b: &Btn, shift: bool) {
+    if b.off {
+        return;
+    }
+    match b.act.clone() {
+        Act::Cmd(c) => {
+            m.submit(c);
+        }
+        Act::Train(bld, unit) => {
+            for _ in 0..if shift { 5 } else { 1 } {
+                if !m.submit(Command::Train { building: bld, unit_id: unit.clone() }) {
+                    break;
+                }
+            }
+        }
+        Act::Mode(md) => {
+            m.mode = Some(md);
+        }
+        Act::Stop => {
+            let ids = world::own_units(m);
+            m.submit(Command::Stop { ids });
+        }
+        Act::Haul => {
+            let g = m.game();
+            let ids: Vec<EntityId> = world::own_units(m).into_iter().filter(|id| g.entities.get(id).is_some_and(|e| cat::role_of(e) == "hauler")).collect();
+            m.submit(Command::Haul { ids, pile: None });
+        }
+        Act::UnloadAll => {
+            let g = m.game();
+            let carriers: Vec<EntityId> = m.sel.iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me && g.seats(e) > 0)).copied().collect();
+            for c in carriers {
+                m.submit(Command::Unload { carrier: c, one: None });
+            }
+        }
+        Act::None => {}
+    }
+}
+
+/// The selection's command buttons (`fillPanel` in ui.js).
+fn fill_panel(m: &Match) -> Vec<Btn> {
+    let g = m.game();
+    let me = m.me;
+    let pl = m.me_player();
+    let f = pl.faction;
+    let fdef = cat::faction(f);
+    let es: Vec<&Entity> = m.sel.iter().filter_map(|id| g.entities.get(id)).collect();
+    let own: Vec<&Entity> = es.iter().copied().filter(|e| e.owner == me).collect();
+    let mut out = Vec::new();
+    if own.is_empty() {
+        return out;
+    }
+    let one = if es.len() == 1 { Some(es[0]) } else { None };
+    let k = |i: usize| HOT.get(i).map(|s| s.to_string());
+    if let Some(b) = one.filter(|e| e.kind == EntityKind::Building) {
+        let done = b.construction.is_none();
+        let role = cat::role_of(b);
+        if done {
+            let trains: Vec<String> = fdef["trains"][role]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            for (i, id) in trains.iter().enumerate() {
+                let Some(d) = cat::cat().unit(id) else { continue };
+                let cost = g.cost_for(me, d);
+                let req = d.get("req");
+                let ok = g.requirements_met(me, req);
+                let queued = b.production.iter().filter(|q| q.unit_id == *id).count() as u32;
+                let progress = b
+                    .production
+                    .first()
+                    .filter(|q| q.unit_id == *id)
+                    .map_or(0.0, |q| 1.0 - q.ticks_remaining as f32 / q.ticks_total.max(1) as f32);
+                let mut btn = Btn::pic(
+                    cat::pic_id(d),
+                    cat::s(d, "name"),
+                    cost,
+                    Tip {
+                        title: cat::s(d, "name").into(),
+                        cls: cat::s(d, "cls").into(),
+                        desc: cat::s(d, "desc").into(),
+                        cost: Some(cost),
+                        stats: cat::stat_line(d),
+                        req: if ok { String::new() } else { cat::req_text(f, req.unwrap_or(&serde_json::Value::Null)) },
+                    },
+                    Act::Train(b.id, id.clone()),
+                );
+                btn.key = k(i);
+                btn.off = !ok;
+                btn.queued = queued;
+                btn.progress = progress;
+                let last = b.production.iter().rposition(|q| q.unit_id == *id);
+                btn.alt = last.map(|i| Act::Cmd(Command::CancelProduction { building: b.id, index: i }));
+                out.push(btn);
+            }
+            // Research powers at this building.
+            for s in &pl.powers {
+                let Some(p) = cat::power(&s.id) else { continue };
+                if p.get("gate").is_some() || cat::s(p, "bld") != role || pl.researched_powers.get(&s.id).copied().unwrap_or(false) {
+                    continue;
+                }
+                let res = cat::n(p, "res") as i32;
+                let here = b.research.as_ref().is_some_and(|r| r.id == s.id);
+                let has_tech = g.has_completed_role(me, "tech");
+                let mut btn = Btn::txt(
+                    "research",
+                    cat::s(p, "name"),
+                    Tip {
+                        title: format!("Research {}", cat::s(p, "name")),
+                        cls: format!("Power · ${} · {}s", theme::thousands(res as i64), cat::n(p, "rt")),
+                        desc: cat::s(p, "desc").into(),
+                        req: if s.tier > pl.rank {
+                            format!("Needs command rank {}", s.tier)
+                        } else if s.tier >= 2 && !has_tech {
+                            format!("Needs a {}", cat::role_name(f, "tech"))
+                        } else if b.research.is_some() && !here {
+                            "This building is already researching".into()
+                        } else {
+                            String::new()
+                        },
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Research { building: b.id, power_id: s.id.clone() }),
+                );
+                btn.sub = Some(theme::money(res));
+                btn.cost = Some(res);
+                btn.on = here;
+                btn.off = !here && (s.tier > pl.rank || (s.tier >= 2 && !has_tech) || b.research.is_some() || g.researching(me, &s.id) || pl.credits < res);
+                out.push(btn);
+            }
+            for u in cat::upgrades(f) {
+                if cat::s(u, "bld") != role || pl.upgrades.contains(cat::s(u, "id")) {
+                    continue;
+                }
+                let id = cat::s(u, "id").to_owned();
+                let cost = cat::n(u, "cost") as i32;
+                let here = b.research.as_ref().is_some_and(|r| r.id == id);
+                let mut btn = Btn::txt(
+                    "upgrade",
+                    cat::s(u, "name"),
+                    Tip {
+                        title: cat::s(u, "name").into(),
+                        cls: format!("Unit upgrade · ${} · {}s", theme::thousands(cost as i64), cat::n(u, "time")),
+                        desc: format!("{} Applies to units already in the field and everything built afterwards.", cat::s(u, "desc")),
+                        req: if b.research.is_some() && !here { "This building is already researching".into() } else { String::new() },
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Upgrade { building: b.id, upgrade_id: id.clone() }),
+                );
+                btn.sub = Some(theme::money(cost));
+                btn.cost = Some(cost);
+                btn.on = here;
+                btn.off = !here && (b.research.is_some() || g.researching(me, &id) || pl.credits < cost);
+                out.push(btn);
+            }
+            if role == "tech" && g.players[me].faction.key() == "coalition" {
+                let pl = &g.players[me];
+                let mut btn = Btn::txt(
+                    "logi",
+                    "Logistics AI",
+                    Tip {
+                        title: "Logistics AI".into(),
+                        cls: if pl.logi { "Installed".into() } else { "Base upgrade · $800".into() },
+                        desc: "Your supply chain carries $5,000 more army before strain sets in. Builders and haulers repair themselves.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::BuyLogistics),
+                );
+                if !pl.logi {
+                    btn.sub = Some(theme::money(800));
+                    btn.cost = Some(800);
+                }
+                btn.on = pl.logi;
+                btn.off = !pl.logi && pl.credits < 800;
+                out.push(btn);
+            }
+            // Firebase upgrades: rebuilt in place as a C-RAM, TOW or radar firebase.
+            if let Some(ups) = cat::def_of(b).and_then(|d| d["ups"].as_array()) {
+                let fk = g.players[me].faction.key();
+                for to in ups.iter().filter_map(|v| v.as_str()) {
+                    let Some(d) = cat::cat().building(&format!("{fk}_{to}")) else { continue };
+                    let cost = cat::n(d, "cost") as i32;
+                    let mut btn = Btn::pic(
+                        cat::pic_id(d),
+                        cat::s(d, "name"),
+                        cost,
+                        Tip {
+                            title: cat::s(d, "name").into(),
+                            cls: format!("Upgrade · {}", cat::s(d, "cls")),
+                            desc: cat::s(d, "desc").into(),
+                            cost: Some(cost),
+                            stats: cat::stat_line(d),
+                            ..Default::default()
+                        },
+                        Act::Cmd(Command::Firebase { building: b.id, to: to.into() }),
+                    );
+                    btn.off = g.players[me].credits < cost;
+                    out.push(btn);
+                }
+            }
+            if matches!(role, "factory" | "airfield" | "barracks") && g.players[me].faction.key() == "meridian" {
+                let tech = g.has_completed_role(me, "tech");
+                let mut btn = Btn::txt(
+                    "auto",
+                    "Dark Factory",
+                    Tip {
+                        title: "Dark Factory".into(),
+                        cls: format!("Autonomous production · {}", if !tech { "needs a Tech Center" } else if b.dark { "on" } else { "off" }),
+                        desc: "This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Dark { building: b.id }),
+                );
+                btn.on = b.dark;
+                btn.off = !tech;
+                out.push(btn);
+            }
+            let ch = &cat::cat().raw()["choices"][g.players[me].faction.key()];
+            if ch["req"].as_str() == Some(role) {
+                let pl = &g.players[me];
+                let swap = ch["swap"].as_f64().unwrap_or(0.0);
+                let cur = pl.choice.as_deref().or(if pl.faction.key() == "meridian" { Some("safe") } else { None });
+                for o in ch["opts"].as_array().into_iter().flatten() {
+                    let id = cat::s(o, "id");
+                    let mut btn = Btn::txt(
+                        "doctrine",
+                        cat::s(o, "name"),
+                        Tip {
+                            title: cat::s(o, "name").into(),
+                            cls: format!(
+                                "{}{}",
+                                cat::s(ch, "title"),
+                                if swap > 0.0 { format!(" · switch every {swap}s") } else { " · permanent, pick one".into() }
+                            ),
+                            desc: cat::s(o, "desc").into(),
+                            ..Default::default()
+                        },
+                        Act::Cmd(Command::Choose { id: id.into() }),
+                    );
+                    btn.on = cur == Some(id);
+                    btn.off = pl.choice.as_deref() != Some(id) && (pl.choice_until > g.tick || (swap == 0.0 && pl.choice.is_some()));
+                    out.push(btn);
+                }
+            }
+            if g.seats(b) > 0 {
+                out.push(Btn::txt(
+                    "unload",
+                    "Unload",
+                    Tip {
+                        title: "Unload".into(),
+                        cls: "Garrison".into(),
+                        desc: "Send the garrison out. Right-click the building with infantry selected to garrison it.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Unload { carrier: b.id, one: None }),
+                ));
+            }
+            if role != "derrick" && cat::def_of(b).is_none_or(|d| d["civ"].is_null()) {
+                out.push(Btn::txt(
+                    "sell",
+                    "Sell",
+                    Tip {
+                        title: "Sell".into(),
+                        cls: "Structure".into(),
+                        desc: "Demolish this building and recover half its value.".into(),
+                        ..Default::default()
+                    },
+                    Act::Cmd(Command::Sell { building: b.id }),
+                ));
+            }
+        }
+        return out;
+    }
+    let builders: Vec<EntityId> = own.iter().filter(|e| cat::role_of(e) == "builder").map(|e| e.id).collect();
+    if !builders.is_empty() {
+        let mut roles: Vec<String> = fdef["builds"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        let has_hq = g.entities.values().any(|e| e.owner == me && cat::role_of(e) == "hq");
+        if !has_hq {
+            roles.insert(0, "hq".into());
+        }
+        for (i, r) in roles.iter().enumerate() {
+            let Some(d) = cat::bld_for(g, me, r) else { continue };
+            let cost = g.cost_for(me, d);
+            let req = d.get("req");
+            let excl = d["excl"].as_str();
+            let has_excl = excl.is_some_and(|x| g.entities.values().any(|e| e.owner == me && cat::role_of(e) == x));
+            let uniq = d["uniq"].as_bool() == Some(true) && g.entities.values().any(|e| e.owner == me && cat::role_of(e) == r);
+            let ok = g.requirements_met(me, req);
+            let mut btn = Btn::pic(
+                cat::pic_id(d),
+                cat::s(d, "name"),
+                cost,
+                Tip {
+                    title: cat::s(d, "name").into(),
+                    cls: cat::s(d, "cls").into(),
+                    desc: cat::s(d, "desc").into(),
+                    cost: Some(cost),
+                    stats: cat::stat_line(d),
+                    req: if !ok {
+                        cat::req_text(f, req.unwrap_or(&serde_json::Value::Null))
+                    } else if has_excl {
+                        format!("Not available with a {}", cat::role_name(f, excl.unwrap_or("")))
+                    } else if uniq {
+                        "Only one can be built".into()
+                    } else {
+                        String::new()
+                    },
+                },
+                Act::Mode(Mode::Place { def: cat::s(d, "id").into(), builders: builders.clone() }),
+            );
+            btn.key = k(i);
+            btn.off = !ok || has_excl || uniq;
+            out.push(btn);
+        }
+        return out;
+    }
+    let units: Vec<&Entity> = own.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
+    if units.is_empty() {
+        return out;
+    }
+    // Autonomous units: one button per standing order.
+    let mut docs: Vec<String> = Vec::new();
+    for e in &units {
+        for d in cat::def_of(e).map(|d| &d["auton"]).and_then(|a| a.as_array()).into_iter().flatten() {
+            if let Some(d) = d.as_str() {
+                if !docs.iter().any(|x| x == d) {
+                    docs.push(d.into());
+                }
+            }
+        }
+    }
+    for dc in docs {
+        let o = &cat::cat().raw()["autonomousOrders"][dc.as_str()];
+        let all = o["all"] == 1 || o["all"] == true;
+        let ids: Vec<EntityId> = units.iter().filter(|e| cat::def_of(e).is_some_and(|d| d["auton"].as_array().is_some_and(|a| a.iter().any(|v| v == dc.as_str())))).map(|e| e.id).collect();
+        let mut b = Btn::txt(
+            "zone",
+            &format!("{}{}", cat::s(o, "name"), if all { "" } else { " zone" }),
+            Tip {
+                title: cat::s(o, "name").into(),
+                cls: "Standing order · autonomous".into(),
+                desc: format!("{}{}", cat::s(o, "desc"), if all { " Right click the map to hold it to a zone instead." } else { " Click the map to set the zone. Right click moves the zone." }),
+                ..Default::default()
+            },
+            if all { Act::Cmd(Command::Mission { ids, doc: dc.clone(), x: 0, z: 0 }) } else { Act::Mode(Mode::Mission(dc.clone())) },
+        );
+        b.on = m.mode == Some(Mode::Mission(dc.clone())) || (m.mode.is_none() && units.iter().any(|e| e.mission.as_ref().is_some_and(|ms| ms.doc == dc)));
+        out.push(b);
+    }
+    let engs: Vec<EntityId> = units.iter().filter(|e| cat::def_of(e).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).map(|e| e.id).collect();
+    if !engs.is_empty() {
+        let fk = g.players[me].faction.key();
+        for r in fdef["eng"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+            let Some(d) = cat::cat().building(&format!("{fk}_{r}")) else { continue };
+            let cost = g.cost_for(me, d);
+            let id = cat::s(d, "id").to_owned();
+            let cnt = g.entities.values().filter(|e| e.owner == me && e.catalog_id.as_deref() == Some(id.as_str())).count();
+            let max = d["max"].as_u64();
+            let mut btn = Btn::pic(
+                cat::pic_id(d),
+                cat::s(d, "name"),
+                cost,
+                Tip {
+                    title: cat::s(d, "name").into(),
+                    cls: format!("Engineer · {}{}", cat::s(d, "cls"), max.map_or(String::new(), |mx| format!(" · {cnt} / {mx} placed"))),
+                    desc: cat::s(d, "desc").into(),
+                    cost: Some(cost),
+                    stats: cat::stat_line(d),
+                    req: String::new(),
+                },
+                Act::Mode(Mode::Place { def: id.clone(), builders: engs.clone() }),
+            );
+            btn.off = max.is_some_and(|mx| cnt as u64 >= mx);
+            out.push(btn);
+        }
+        let mut b = Btn::txt(
+            "sweep",
+            "Sweep",
+            Tip {
+                title: "Sweep for mines".into(),
+                cls: "Engineer".into(),
+                desc: "Search an area: the engineers find enemy mines and roadside charges and disarm them, cut enemy wire and take apart tank traps and sandbag lines. They do not stop to fight while sweeping.".into(),
+                ..Default::default()
+            },
+            Act::Mode(Mode::Sweep),
+        );
+        b.on = m.mode == Some(Mode::Sweep) || (m.mode.is_none() && units.iter().any(|e| e.sweep.is_some()));
+        out.push(b);
+    }
+    let armed = units.iter().any(|e| e.spec.damage > 0);
+    if armed {
+        let mut b = Btn::txt(
+            "amove",
+            "Attack move",
+            Tip { title: "Attack move".into(), cls: "Hotkey A".into(), desc: "Advance to a point and engage anything on the way.".into(), ..Default::default() },
+            Act::Mode(Mode::AttackMove),
+        );
+        b.key = Some("A".into());
+        b.on = m.mode == Some(Mode::AttackMove);
+        out.push(b);
+        let mut b = Btn::txt(
+            "guard",
+            "Guard area",
+            Tip {
+                title: "Guard area".into(),
+                cls: "Hotkey G".into(),
+                desc: "Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.".into(),
+                ..Default::default()
+            },
+            Act::Mode(Mode::Guard),
+        );
+        b.key = Some("G".into());
+        b.on = m.mode == Some(Mode::Guard) || (m.mode.is_none() && units.iter().any(|e| matches!(e.order, faultline_core::Order::Guard { .. })));
+        out.push(b);
+    }
+    let mut b = Btn::txt(
+        "stop",
+        "Stop",
+        Tip { title: "Stop".into(), cls: "Hotkey S".into(), desc: "Halt and hold position. Jets return to base.".into(), ..Default::default() },
+        Act::Stop,
+    );
+    b.key = Some("S".into());
+    out.push(b);
+    let kit_ok = |e: &&Entity| {
+        e.kit.is_none()
+            && cat::role_of(e).is_empty()
+            && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))
+    };
+    if g.players[me].faction.key() == "coalition" && units.iter().any(|e| cat::role_of(e).is_empty() && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))) {
+        let ids: Vec<EntityId> = units.iter().filter(|e| kit_ok(e)).map(|e| e.id).collect();
+        for kid in ["aps", "scout", "fix"] {
+            let kd = &cat::cat().raw()["kits"][kid];
+            let cost = cat::n(kd, "cost") as i32;
+            let mut btn = Btn::txt(
+                "kit",
+                cat::s(kd, "name"),
+                Tip {
+                    title: cat::s(kd, "name").into(),
+                    cls: format!("Vehicle kit · ${cost} each"),
+                    desc: format!("{} One kit per vehicle.", cat::s(kd, "desc")),
+                    ..Default::default()
+                },
+                Act::Cmd(Command::Kit { ids: ids.clone(), id: kid.into() }),
+            );
+            btn.sub = Some(theme::money(cost));
+            btn.cost = Some(cost);
+            btn.off = ids.is_empty() || g.players[me].credits < cost;
+            out.push(btn);
+        }
+    }
+    if units.iter().any(|e| cat::role_of(e) == "hauler") {
+        out.push(Btn::txt(
+            "gather",
+            "Gather",
+            Tip { title: "Gather supplies".into(), cls: "Hauler".into(), desc: "Collect from the nearest supply pile.".into(), ..Default::default() },
+            Act::Haul,
+        ));
+    }
+    if units.iter().any(|e| g.seats(e) > 0) {
+        out.push(Btn::txt(
+            "unload",
+            "Unload",
+            Tip {
+                title: "Unload".into(),
+                cls: "Transport".into(),
+                desc: "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board.".into(),
+                ..Default::default()
+            },
+            Act::UnloadAll,
+        ));
+    }
+    out
+}
+
+/* ---------- bottom bar ---------- */
+
+#[allow(clippy::too_many_arguments)]
+fn bottom_bar(
+    ui: &mut egui::Ui,
+    p: &egui::Painter,
+    m: &mut Match,
+    art: &mut Art,
+    screen: Rect,
+    sz: theme::Sizes,
+    acc: Color32,
+    buttons: &[Btn],
+) -> Option<(Rect, Tip)> {
+    let ctx = ui.ctx().clone();
+    let bar = Rect::from_min_max(pos2(screen.left(), screen.bottom() - sz.bar), screen.max);
+    // Swallow clicks on the bar so they do not reach the battlefield.
+    ui.interact(bar, ui.scope_id().with("barblock"), Sense::click_and_drag());
+    theme::shadow(p, bar, 0.0, -10.0, 30.0, hexa(0x00000099));
+    theme::vgrad(p, bar, 0.0, &[(0.0, hexa(0x1a2430f5)), (0.45, hexa(0x0c1118fb)), (1.0, hexa(0x080c11fd))]);
+    p.line_segment([bar.left_top() + Vec2::new(0.0, 1.0), bar.right_top() + Vec2::new(0.0, 1.0)], Stroke::new(1.0, hexa(0xffffff12)));
+    let glow_line = Rect::from_min_max(pos2(bar.left(), bar.top() - 1.0), pos2(bar.right(), bar.top() + 1.0));
+    let a8 = theme::alpha(acc, 0.8);
+    let gl = Rect::from_center_size(glow_line.center(), Vec2::new(glow_line.width() * 0.8, 2.0));
+    theme::glow(p, gl, 1.0, 14.0, theme::alpha(acc, 0.45));
+    theme::hgrad(p, glow_line, &[(0.0, Color32::TRANSPARENT), (0.1, a8), (0.9, a8), (1.0, Color32::TRANSPARENT)]);
+
+    let mut tip = None;
+    // Section widths: minimap | info (flex) | cmd | powers.
+    let mini_w = sz.bar;
+    let n_btn = buttons.len();
+    let cols = 6usize.max(n_btn.div_ceil(2));
+    let cmd_w = cols as f32 * sz.u + (cols - 1) as f32 * sz.gap + 16.0;
+    let pows = m.me_player().powers.clone();
+    let pcols = 2usize.max(pows.len().div_ceil(2));
+    let pow_w = if pows.is_empty() || m.spectate { 0.0 } else { pcols as f32 * sz.u + (pcols - 1) as f32 * sz.gap + 16.0 };
+    let mini_r = Rect::from_min_size(bar.min, Vec2::new(mini_w, sz.bar));
+    let pow_r = Rect::from_min_max(pos2(bar.right() - pow_w, bar.top()), bar.max);
+    let cmd_r = Rect::from_min_max(pos2(pow_r.left() - cmd_w, bar.top()), pos2(pow_r.left(), bar.bottom()));
+    let info_r = Rect::from_min_max(pos2(mini_r.right(), bar.top()), pos2(cmd_r.left(), bar.bottom()));
+    for r in [info_r, cmd_r, pow_r] {
+        if r.width() > 0.0 {
+            let line = Rect::from_min_max(pos2(r.left(), r.top() + 10.0), pos2(r.left() + 1.0, r.bottom() - 10.0));
+            theme::vgrad(p, line, 0.0, &[(0.0, Color32::TRANSPARENT), (0.2, theme::LINE), (0.8, theme::LINE), (1.0, Color32::TRANSPARENT)]);
+        }
+    }
+    minimap(ui, p, m, art, mini_r.shrink(14.0 - 8.0).shrink(6.0), acc);
+    if let Some(t) = info_panel(ui, p, m, art, info_r, sz, acc) {
+        tip = Some(t);
+    }
+    // Command console.
+    let grid = cmd_r.shrink(8.0);
+    let mut pressed = None;
+    for i in 0..cols * 2 {
+        let (row, col) = (i / cols, i % cols);
+        let r = Rect::from_min_size(
+            pos2(grid.left() + col as f32 * (sz.u + sz.gap), grid.top() + row as f32 * (sz.u + sz.gap)),
+            Vec2::splat(sz.u),
+        );
+        match buttons.get(i) {
+            None => {
+                theme::radial(p, r, 8.0, Vec2::new(0.5, 0.4), hex(0x0f161e), hex(0x070a0e), sz.u * 0.7);
+                theme::ring(p, r.shrink(0.5), 8.0, 1.0, hexa(0xffffff08));
+                theme::ring(p, r, 8.0, 2.0, hexa(0x00000066));
+            }
+            Some(b) => {
+                let resp = ui.interact(r, ui.scope_id().with(("cb", i)), Sense::click());
+                let flash = m.hud.flash.is_some_and(|(k, t)| k == i && t.elapsed().as_millis() < 250);
+                draw_button(p, &ctx, art, r, b, resp.hovered() && !b.off, flash, acc, m.me_player().credits);
+                if resp.hovered() {
+                    let mut t = b.tip.clone();
+                    if let Some(k) = &b.key {
+                        if !t.cls.contains("Hotkey") {
+                            t.cls = if t.cls.is_empty() { format!("Hotkey {k}") } else { format!("{} · Hotkey {k}", t.cls) };
+                        }
+                    }
+                    tip = Some((r, t));
+                }
+                if resp.clicked() {
+                    pressed = Some((i, b.clone(), ui.input(|i| i.modifiers.shift)));
+                }
+                if resp.secondary_clicked() {
+                    if let Some(a) = &b.alt {
+                        let mut bb = b.clone();
+                        bb.act = a.clone();
+                        bb.off = false;
+                        press(m, &bb, false);
+                    }
+                }
+            }
+        }
+    }
+    if let Some((i, b, shift)) = pressed {
+        if !b.off {
+            m.hud.flash = Some((i, Instant::now()));
+        }
+        press(m, &b, shift);
+    }
+    // Power tiles.
+    if pow_w > 0.0 {
+        let grid = pow_r.shrink(8.0);
+        let g = m.src.game();
+        let mut arm = None;
+        for (i, s) in pows.iter().enumerate() {
+            let (row, col) = (i / pcols, i % pcols);
+            let r = Rect::from_min_size(
+                pos2(grid.left() + col as f32 * (sz.u + sz.gap), grid.top() + row as f32 * (sz.u + sz.gap)),
+                Vec2::splat(sz.u),
+            );
+            let resp = ui.interact(r, ui.scope_id().with(("pw", i)), Sense::click());
+            let locked = g.power_locked(m.me, s);
+            let ready = !locked && s.left == 0;
+            let research = g.entities.values().find(|b| b.owner == m.me && b.research.as_ref().is_some_and(|r| r.id == s.id)).and_then(|b| b.research.clone());
+            let armed = m.mode == Some(Mode::Power(s.id.clone()));
+            // Flash once when a power becomes ready.
+            let st = match m.hud.ready.iter_mut().find(|x| x.0 == s.id) {
+                Some(x) => x,
+                None => {
+                    m.hud.ready.push((s.id.clone(), ready, None));
+                    m.hud.ready.last_mut().unwrap()
+                }
+            };
+            if ready && !st.1 {
+                st.2 = Some(Instant::now());
+            }
+            st.1 = ready;
+            let fresh = st.2.map(|t| t.elapsed().as_secs_f32()).filter(|t| *t < 1.2);
+            let pdef = cat::power(&s.id);
+            let name = pdef.map_or(s.id.as_str(), |d| cat::s(d, "name"));
+            let has_tech = g.has_completed_role(m.me, "tech");
+            let researched = m.me_player().researched_powers.get(&s.id).copied().unwrap_or(false);
+            let label = if locked {
+                if pdef.is_some_and(|d| d.get("gate").is_some()) {
+                    "Build".to_string()
+                } else if s.tier > m.me_player().rank {
+                    format!("Rank {}", s.tier)
+                } else if s.tier >= 2 && !has_tech && researched {
+                    "No tech".into()
+                } else if let Some(r) = &research {
+                    format!("{}%", ((1.0 - r.ticks_left as f32 / r.ticks_total.max(1) as f32) * 100.0) as i32)
+                } else {
+                    "Research".into()
+                }
+            } else if s.left > 0 {
+                theme::clock(s.seconds_left())
+            } else {
+                String::new()
+            };
+            let frac = if let Some(r) = &research {
+                r.ticks_left as f32 / r.ticks_total.max(1) as f32
+            } else if locked {
+                1.0
+            } else if s.max > 0 {
+                s.left as f32 / s.max as f32
+            } else {
+                0.0
+            };
+            draw_power(p, &ctx, art, r, &s.id, name, i, locked && research.is_none(), ready, armed, fresh, frac.clamp(0.0, 1.0), &label, resp.hovered(), acc);
+            if resp.hovered() {
+                let cls = if pdef.is_some_and(|d| d.get("sw").is_some()) {
+                    "Superweapon"
+                } else if pdef.is_some_and(|d| d.get("gate").is_some()) {
+                    "Subversion"
+                } else if i < 3 {
+                    "General's power"
+                } else {
+                    "Faction power"
+                };
+                let rech = (s.max as f64 / 4.0 / faultline_core::TICKS_PER_SECOND as f64).round();
+                tip = Some((
+                    r,
+                    Tip {
+                        title: name.into(),
+                        cls: format!("{cls} · F{}", i + 1),
+                        desc: format!("{} Recharge {rech}s.", pdef.map_or("", |d| cat::s(d, "desc"))),
+                        req: if locked { lock_text(m, s) } else { String::new() },
+                        ..Default::default()
+                    },
+                ));
+            }
+            if resp.clicked() {
+                arm = Some(s.id.clone());
+            }
+        }
+        if let Some(id) = arm {
+            arm_power(m, &id);
+        }
+    }
+    tip
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, b: &Btn, hov: bool, flash: bool, acc: Color32, credits: i32) {
+    let r = if flash {
+        Rect::from_center_size(r0.center() + Vec2::new(0.0, 1.0), r0.size() * 0.96)
+    } else if hov {
+        r0.translate(Vec2::new(0.0, -2.0))
+    } else {
+        r0
+    };
+    let rad = 8.0;
+    let poor = b.cost.is_some_and(|c| credits < c);
+    if hov {
+        theme::shadow(p, r, rad, 6.0, 16.0, theme::mix(acc, Color32::BLACK, 0.65));
+    } else {
+        theme::shadow(p, r, rad, 3.0, 6.0, hexa(0x000000aa));
+    }
+    let dim = if b.off { 0.4 } else { 1.0 };
+    if let Some(pic) = &b.pic {
+        p.rect_filled(r, rad, hex(0x05080b));
+        if let Some(tex) = art.get(ctx, pic) {
+            let tint = if b.off { Color32::from_gray(60) } else { Color32::WHITE };
+            theme::cover_zoom(p, r, rad, &tex, if hov { 1.08 } else { 1.0 }, tint);
+        } else {
+            theme::vgrad(p, r, rad, &[(0.0, hex(0x2a3440)), (1.0, hex(0x11161c))]);
+        }
+        // Conic sweep while training.
+        if b.queued > 0 {
+            pie(p, r, rad, b.progress, Color32::TRANSPARENT, hexa(0x000000a0));
+        }
+        // Name with a dark fade under it.
+        let nt = txt(&b.label, font(W::Semi, 10.0), if b.off { hex(0x8a96a2) } else { hex(0xeef3f7) }).width(r.width() - 6.0).rows(2);
+        let ns = nt.size(ctx);
+        let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 15.0), r.max);
+        theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
+        let clip = p.with_clip_rect(r);
+        theme::paint_shadowed(&clip, &nt, pos2(r.center().x, r.bottom() - 3.0), Align2::CENTER_BOTTOM);
+        if let Some(c) = b.cost {
+            let ct = txt(&theme::money(c), font(W::Bold, 10.0), if poor { theme::BAD } else { theme::GOLD });
+            let cs = ct.size(ctx);
+            let cr = Rect::from_min_size(pos2(r.right() - 3.0 - cs.x - 8.0, r.top() + 3.0), Vec2::new(cs.x + 8.0, 15.0));
+            p.rect_filled(cr, 4.0, hexa(0x000000c0));
+            theme::ring(p, cr, 4.0, 1.0, if poor { hexa(0xf0554560) } else { hexa(0xffd04040) });
+            ct.paint(p, cr.center(), Align2::CENTER_CENTER);
+        }
+        if b.queued > 0 {
+            theme::paint_shadowed(p, &txt(&b.queued.to_string(), font(W::Heavy, 22.0), Color32::WHITE), pos2(r.center().x, r.top() + r.height() * 0.44), Align2::CENTER_CENTER);
+            let pr = Rect::from_min_size(pos2(r.left(), r.bottom() - 3.0), Vec2::new(r.width() * b.progress, 3.0));
+            theme::glow(p, pr, 0.0, 8.0, theme::alpha(theme::GOLD, 0.6));
+            p.rect_filled(pr, 0.0, theme::GOLD);
+        }
+    } else {
+        let (a, bcol, c) = if b.on {
+            (hex(0x5a4a1c), hex(0x2a2412), hex(0x15120a))
+        } else {
+            (hex(0x33465a), hex(0x1a2430), hex(0x10161d))
+        };
+        let top = r.center_top();
+        theme::shade(p, r, rad, 10, |q| {
+            let d = ((q.x - top.x) / (r.width() * 1.2)).hypot((q.y - top.y) / (r.height() * 0.9));
+            let col = if d < 0.55 { theme::mix(a, bcol, d / 0.55) } else { theme::mix(bcol, c, (d - 0.55) / 0.45) };
+            theme::mix(col, Color32::BLACK, 1.0 - dim)
+        });
+        let ic_size = sz_icon(r);
+        let lt = txt(&b.label, font(W::Bold, 8.5), if b.off { hex(0x8a96a2) } else if b.on { theme::GOLD } else { hex(0xeef3f7) })
+            .spaced(0.05)
+            .upper()
+            .width(r.width() - 6.0)
+            .rows(2);
+        let ls = lt.size(ctx);
+        let st = b.sub.as_ref().map(|s| txt(s, font(W::Bold, 9.5), if poor { theme::BAD } else { theme::GOLD }));
+        let ss = st.as_ref().map_or(Vec2::ZERO, |t| t.size(ctx));
+        let total = ic_size + 2.0 + ls.y + if st.is_some() { 2.0 + ss.y } else { 0.0 };
+        let mut y = r.center().y - total / 2.0;
+        let icol = if b.on {
+            theme::GOLD
+        } else if hov {
+            Color32::WHITE
+        } else {
+            acc
+        };
+        if let Some(tex) = b.icon.and_then(|n| art.icons.icon(ctx, n)) {
+            let s = if hov { ic_size * 1.12 } else { ic_size };
+            let ir = Rect::from_center_size(pos2(r.center().x, y + ic_size / 2.0), Vec2::splat(s));
+            theme::glow(p, ir.shrink(s * 0.2), s * 0.3, 8.0, theme::alpha(icol, 0.35 * dim));
+            let tint = theme::mix(icol, Color32::BLACK, 1.0 - dim);
+            p.image(tex.id(), ir.translate(Vec2::new(0.0, 1.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hexa(0x00000099));
+            p.image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+        }
+        y += ic_size + 2.0;
+        lt.paint(p, pos2(r.center().x, y), Align2::CENTER_TOP);
+        y += ls.y + 2.0;
+        if let Some(t) = st {
+            t.paint(p, pos2(r.center().x, y), Align2::CENTER_TOP);
+        }
+    }
+    // Gloss and edges (::before).
+    let gloss = Rect::from_min_max(r.min, pos2(r.right(), r.top() + r.height() * 0.5));
+    theme::vgrad(p, gloss, rad, &[(0.0, hexa(0xffffff22)), (0.6, hexa(0xffffff05)), (1.0, hexa(0xffffff00))]);
+    p.line_segment([r.left_top() + Vec2::new(rad, 1.0), r.right_top() + Vec2::new(-rad, 1.0)], Stroke::new(1.0, hexa(0xffffff33)));
+    if b.on {
+        theme::ring(p, r, rad, 1.0, theme::GOLD);
+        theme::outline(p, r, rad, 2.0, hexa(0xffd040b0));
+        theme::glow(p, r, rad, 18.0, hexa(0xffd04060));
+    } else if hov {
+        theme::ring(p, r, rad, 1.0, acc);
+        theme::outline(p, r, rad, 2.0, theme::alpha(acc, 0.7));
+    } else {
+        theme::ring(p, r, rad, 1.0, hexa(0xffffff1a));
+        theme::outline(p, r, rad, 1.0, Color32::BLACK);
+    }
+    if flash {
+        theme::outline(p, r, rad, 2.0, Color32::WHITE);
+    }
+    if b.off {
+        if let Some(lk) = art.icons.lock(ctx) {
+            let c = pos2(r.center().x, if b.icon.is_some() { r.center().y } else { r.top() + r.height() * 0.4 });
+            let lr = Rect::from_center_size(c, Vec2::splat(18.0));
+            p.image(lk.id(), lr.translate(Vec2::new(0.0, 1.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hexa(0x000000cc));
+            p.image(lk.id(), lr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hex(0xd8e0e8));
+        }
+    }
+    if let Some(k) = &b.key {
+        theme::keycap(p, r.min + Vec2::new(3.0, 3.0), k);
+    }
+}
+
+fn sz_icon(r: Rect) -> f32 {
+    r.width() * 0.34
+}
+
+/// Conic overlay: the first `done` fraction (clockwise from the top) in
+/// `a`, the rest in `b`, clipped to the rounded rect.
+pub fn pie(p: &egui::Painter, r: Rect, rad: f32, done: f32, a: Color32, b: Color32) {
+    let c = r.center();
+    let path = theme::rrect_path(r, rad);
+    // Densify the outline so colour changes land close to the right angle.
+    let mut pts = Vec::new();
+    for i in 0..path.len() {
+        let (p0, p1) = (path[i], path[(i + 1) % path.len()]);
+        let n = (((p1 - p0).length() / 3.0).ceil() as usize).max(1);
+        for k in 0..n {
+            pts.push(p0 + (p1 - p0) * (k as f32 / n as f32));
+        }
+    }
+    let ang = |q: Pos2| {
+        let v = q - c;
+        let a = v.x.atan2(-v.y);
+        if a < 0.0 {
+            a + std::f32::consts::TAU
+        } else {
+            a
+        }
+    };
+    let lim = done.clamp(0.0, 1.0) * std::f32::consts::TAU;
+    let mut mesh = egui::Mesh::default();
+    for i in 0..pts.len() {
+        let (p0, p1) = (pts[i], pts[(i + 1) % pts.len()]);
+        let mid = ang(p0 + (p1 - p0) * 0.5);
+        let col = if mid < lim { a } else { b };
+        if col.a() == 0 {
+            continue;
+        }
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(c, col);
+        mesh.colored_vertex(p0, col);
+        mesh.colored_vertex(p1, col);
+        mesh.add_triangle(base, base + 1, base + 2);
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_power(
+    p: &egui::Painter,
+    ctx: &egui::Context,
+    art: &mut Art,
+    r0: Rect,
+    id: &str,
+    name: &str,
+    i: usize,
+    locked: bool,
+    ready: bool,
+    armed: bool,
+    fresh: Option<f32>,
+    frac: f32,
+    label: &str,
+    hov: bool,
+    acc: Color32,
+) {
+    let r = if hov { r0.translate(Vec2::new(0.0, -2.0)) } else { r0 };
+    let rad = 8.0;
+    theme::shadow(p, r, rad, 3.0, 6.0, hexa(0x000000aa));
+    p.rect_filled(r, rad, hex(0x05080b));
+    if let Some(tex) = art.power(ctx, id) {
+        let tint = if locked { Color32::from_gray(110) } else { Color32::WHITE };
+        theme::cover_zoom(p, r, rad, &tex, if hov { 1.08 } else { 1.0 }, tint);
+        if locked {
+            p.rect_filled(r, rad, hexa(0x1a1a1a60));
+        }
+    }
+    if locked {
+        p.rect_filled(r, rad, hexa(0x00000080));
+    } else if !ready {
+        pie(p, r, rad, frac, hexa(0x000000c0), hexa(0x00000040));
+    }
+    let nt = txt(name, font(W::Semi, 9.5), Color32::WHITE).width(r.width() - 6.0).rows(2);
+    let ns = nt.size(ctx);
+    let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 13.0), r.max);
+    theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
+    theme::paint_shadowed(p, &nt, pos2(r.center().x, r.bottom() - 3.0), Align2::CENTER_BOTTOM);
+    let mid = pos2(r.center().x, r.top() + (r.height() - 16.0) / 2.0);
+    if locked {
+        let lt = txt(label, font(W::Bold, 8.5), hex(0xcfd8e0)).spaced(0.08).upper();
+        if let Some(lk) = art.icons.lock(ctx) {
+            let lr = Rect::from_center_size(mid + Vec2::new(0.0, -4.0), Vec2::splat(11.0));
+            p.image(lk.id(), lr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hex(0xcfd8e0));
+        }
+        theme::paint_shadowed(p, &lt, mid + Vec2::new(0.0, 8.0), Align2::CENTER_CENTER);
+    } else if !ready && !label.is_empty() {
+        theme::paint_shadowed(p, &txt(label, font(W::Bold, 14.0), Color32::WHITE), mid, Align2::CENTER_CENTER);
+    } else if !label.is_empty() {
+        theme::paint_shadowed(p, &txt(label, font(W::Bold, 14.0), Color32::WHITE), mid, Align2::CENTER_CENTER);
+    }
+    let gloss = Rect::from_min_max(r.min, pos2(r.right(), r.top() + r.height() * 0.5));
+    theme::vgrad(p, gloss, rad, &[(0.0, hexa(0xffffff22)), (0.6, hexa(0xffffff05)), (1.0, hexa(0xffffff00))]);
+    if ready {
+        theme::ring(p, r, rad, 1.0, hexa(0xffd04099));
+        theme::glow(p, r, rad, 10.0, hexa(0xffd04033));
+    } else if hov {
+        theme::ring(p, r, rad, 1.0, acc);
+        theme::outline(p, r, rad, 2.0, theme::alpha(acc, 0.7));
+    } else {
+        theme::ring(p, r, rad, 1.0, hexa(0xffffff1a));
+    }
+    theme::outline(p, r, rad, 1.0, Color32::BLACK);
+    if let Some(t) = fresh {
+        let k = 1.0 - t / 1.2;
+        theme::outline(p, r, rad, 2.0, theme::alpha(theme::GOLD, k));
+        theme::glow(p, r, rad, 26.0, theme::alpha(theme::GOLD, k * 0.8));
+    }
+    if armed {
+        // Running gold border.
+        let time = ctx.input(|i| i.time) as f32;
+        let a0 = (time / 1.2).fract();
+        let path = theme::rrect_path(r.shrink(1.0), rad);
+        let n = path.len();
+        let start = (a0 * n as f32) as usize;
+        let seg: Vec<Pos2> = (0..n / 3).map(|k| path[(start + k) % n]).collect();
+        theme::glow(p, r, rad, 18.0, hexa(0xffd04088));
+        p.add(egui::Shape::line(seg, Stroke::new(2.0, theme::GOLD)));
+        ctx.request_repaint();
+    }
+    theme::keycap(p, r.min + Vec2::new(3.0, 3.0), &format!("F{}", i + 1));
+}
+
+fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r: Rect, sz: theme::Sizes, acc: Color32) -> Option<(Rect, Tip)> {
+    let ctx = ui.ctx().clone();
+    let inner = Rect::from_min_max(r.min + Vec2::new(12.0, 8.0), r.max - Vec2::new(12.0, 8.0));
+    let g = m.src.game();
+    let es: Vec<&Entity> = m.sel.iter().filter_map(|id| g.entities.get(id)).collect();
+    let one = if es.len() == 1 { Some(es[0]) } else { None };
+    // Portrait.
+    let mut x = inner.left();
+    if sz.portrait {
+        let side = inner.height().min(inner.width() * 0.3);
+        let pr = Rect::from_min_size(inner.min, Vec2::splat(side));
+        theme::outline(p, pr, 8.0, 2.0, theme::LINE);
+        theme::outline(p, pr, 8.0, 1.0, Color32::BLACK);
+        theme::radial(p, pr, 8.0, Vec2::new(0.5, 0.4), hex(0x1c2733), hex(0x06090d), side * 0.7);
+        if es.is_empty() {
+            let c = pr.center();
+            let rr = side * 0.23;
+            p.circle_stroke(c, rr, Stroke::new(2.0, theme::alpha(theme::LINE, 0.6)));
+            p.line_segment([pos2(c.x, pr.top()), pos2(c.x, pr.bottom())], Stroke::new(2.0, theme::alpha(theme::LINE, 0.6)));
+            p.line_segment([pos2(pr.left(), c.y), pos2(pr.right(), c.y)], Stroke::new(2.0, theme::alpha(theme::LINE, 0.6)));
+        } else if let Some(d) = cat::def_of(es[0]) {
+            if let Some(tex) = art.get(&ctx, &cat::pic_id(d)) {
+                theme::cover(p, pr, 8.0, &tex, Color32::WHITE);
+            }
+            let fade = Rect::from_min_max(pos2(pr.left(), pr.top() + side * 0.6), pr.max);
+            theme::vgrad(p, fade, 8.0, &[(0.0, Color32::TRANSPARENT), (1.0, hexa(0x000000cc))]);
+            if let Some(o) = one.filter(|o| o.owner != m.me) {
+                let name = m.seats.get(o.owner).map_or("Neutral".to_string(), |s| s.name.clone());
+                txt(&name, font(W::Regular, 10.0), acc).spaced(0.1).upper().width(side - 12.0).paint(p, pos2(pr.left() + 6.0, pr.bottom() - 4.0), Align2::LEFT_BOTTOM);
+            }
+        }
+        x = pr.right() + 10.0;
+    }
+    let data = Rect::from_min_max(pos2(x, inner.top()), inner.max);
+    let mut y = data.top();
+    if es.is_empty() {
+        let name = if m.spectate { "Observer" } else { "No selection" };
+        let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
+        y = nr.bottom() + 6.0;
+        let hints: &[(&str, &str)] = if m.spectate {
+            &[("Arrows", "scroll"), ("Wheel", "zoom"), ("[ ]", "rotate"), ("Click", "inspect a unit")]
+        } else {
+            &[("Click", "select"), ("Drag", "box select"), ("Ctrl A", "whole army"), (".", "idle builder"), ("H", "headquarters"), ("Space", "last alert")]
+        };
+        let mut hx = data.left();
+        let maxx = data.left() + 460.0f32.min(data.width());
+        for (k, t) in hints {
+            let kt = txt(k, font(W::Mono, 11.0), theme::GOLD);
+            let ks = kt.size(&ctx);
+            let tt = txt(t, font(W::Regular, 12.0), theme::DIM);
+            let ts = tt.size(&ctx);
+            let w = ks.x + 12.0 + 5.0 + ts.x;
+            if hx + w > maxx && hx > data.left() {
+                hx = data.left();
+                y += 21.0;
+            }
+            let kr = Rect::from_min_size(pos2(hx, y), Vec2::new(ks.x + 12.0, 16.0));
+            p.rect_filled(kr, 3.0, hex(0x05080b));
+            theme::ring(p, kr, 3.0, 1.0, theme::LINE);
+            kt.paint(p, kr.center(), Align2::CENTER_CENTER);
+            tt.paint(p, pos2(kr.right() + 5.0, kr.center().y), Align2::LEFT_CENTER);
+            hx += w + 14.0;
+        }
+        return None;
+    }
+    let mut tip = None;
+    // Name and class.
+    let (name, cls) = if let Some(o) = one {
+        let d = cat::def_of(o);
+        let mut name = d.map_or("Unit", |d| cat::s(d, "name")).to_owned();
+        if o.vet > 0 && o.kind == faultline_core::EntityKind::Unit {
+            name += &format!(" “{}” · {}", crate::career::callsign(o.id), faultline_core::RANKS[usize::from(o.vet.min(3))].0);
+            if o.kills > 0 {
+                name += &format!(" · {} kills", o.kills);
+            }
+        }
+        (name, d.map_or("", |d| cat::s(d, "cls")).to_owned())
+    } else {
+        let mut types: Vec<&str> = es.iter().filter_map(|e| e.catalog_id.as_deref()).collect();
+        types.sort();
+        types.dedup();
+        (format!("{} selected", es.len()), format!("{} {}", types.len(), if types.len() == 1 { "type" } else { "types" }))
+    };
+    let nr = txt(&name, font(W::Bold, 17.0), theme::TX).spaced(0.02).width(data.width() * 0.7).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
+    if !cls.is_empty() {
+        txt(&cls, font(W::Bold, 10.0), acc)
+            .spaced(0.14)
+            .upper()
+            .width(data.right() - nr.right() - 10.0)
+            .paint(p, pos2(nr.right() + 10.0, nr.bottom() - 3.0), Align2::LEFT_BOTTOM);
+    }
+    y = nr.bottom() + 4.0;
+    // Health bar.
+    let (hp, mx) = es.iter().fold((0i64, 0i64), |(a, b), e| (a + i64::from(e.hp.max(0)), b + i64::from(e.spec.hp)));
+    let k = if mx > 0 { hp as f32 / mx as f32 } else { 0.0 };
+    let hr = Rect::from_min_size(pos2(data.left(), y), Vec2::new(data.width().min(340.0), 12.0));
+    p.rect_filled(hr, 6.0, hex(0x04070a));
+    theme::outline(p, hr, 6.0, 1.0, hexa(0xffffff10));
+    let fill = Rect::from_min_size(hr.min, Vec2::new(hr.width() * k, 12.0));
+    if fill.width() > 1.0 {
+        p.rect_filled(fill, 6.0, theme::hp_col(k));
+        theme::vgrad(p, fill, 6.0, &[(0.0, hexa(0xffffff40)), (0.6, hexa(0x00000000))]);
+    }
+    let ht = txt(&format!("{} / {}", theme::thousands(hp), theme::thousands(mx)), font(W::Bold, 9.5), Color32::WHITE).spaced(0.06);
+    theme::paint_shadowed(p, &ht, hr.center(), Align2::CENTER_CENTER);
+    y = hr.bottom() + 4.0;
+    if let Some(o) = one {
+        let d = cat::def_of(o);
+        // Who is inside.
+        let seats = g.seats(o);
+        if seats > 0 && o.owner == m.me {
+            let inside = g.occupants(o);
+            let mut cx = data.left();
+            if inside.is_empty() {
+                txt("Empty", font(W::Regular, 11.0), theme::DIM).paint(p, pos2(cx, y), Align2::LEFT_TOP);
+                y += 16.0;
+            } else {
+                let mut out = None;
+                for uid in inside {
+                    let Some(u) = g.entities.get(&uid) else { continue };
+                    let cr = Rect::from_min_size(pos2(cx, y), Vec2::new(46.0, 36.0));
+                    let resp = ui.interact(cr, ui.scope_id().with(("ci", uid)), Sense::click());
+                    let ud = cat::def_of(u);
+                    p.rect_filled(cr, 5.0, hex(0x05080b));
+                    if let Some(tex) = ud.and_then(|d| art.get(&ctx, &cat::pic_id(d))) {
+                        theme::cover(p, cr, 5.0, &tex, Color32::WHITE);
+                    }
+                    let k = u.hp as f32 / u.spec.hp.max(1) as f32;
+                    p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(cr.width() * k, 3.0)), 0.0, theme::hp_col(k));
+                    let nb = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 11.0), cr.max);
+                    p.rect_filled(nb, 0.0, hexa(0x000000aa));
+                    txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::TX).width(44.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
+                    theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::LINE });
+                    if resp.clicked() {
+                        out = Some(uid);
+                    }
+                    cx += 50.0;
+                }
+                if let Some(u) = out {
+                    let carrier = o.id;
+                    m.submit(Command::Unload { carrier, one: Some(u) });
+                    return None;
+                }
+                y += 40.0;
+            }
+        } else if let Some(d) = d {
+            let dt = txt(cat::s(d, "desc"), font(W::Regular, 12.0), theme::DIM).width(data.width().min(560.0)).rows(2);
+            let r2 = dt.paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
+            y = r2.bottom() + 4.0;
+        }
+        // Stat chips.
+        let mut chips: Vec<(String, String)> = Vec::new();
+        if let Some(d) = d {
+            let w = &d["w"];
+            if w.is_object() {
+                let burst = w["burst"].as_f64().map_or(String::new(), |b| format!(" ×{b}"));
+                chips.push((cat::weapon_type(cat::s(w, "type")).into(), format!("{}{}", cat::n(w, "dmg"), burst)));
+                chips.push(("Range".into(), format!("{}", cat::n(w, "range"))));
+            }
+        }
+        if o.max_ammo > 0 {
+            chips.push(("Missiles".into(), format!("{} / {}", o.ammo, o.max_ammo)));
+        }
+        if o.cargo_capacity > 0 {
+            chips.push(("Cargo".into(), format!("${} / {}", o.cargo, o.cargo_capacity)));
+        }
+        if seats > 0 && o.owner == m.me {
+            chips.push(("On board".into(), format!("{} / {}", g.seats_used(o), seats)));
+        }
+        if let (Some(r), true) = (&o.research, o.owner == m.me) {
+            let n = if r.upgrade { cat::upgrade(&r.id).map_or("", |u| cat::s(u, "name")) } else { cat::power(&r.id).map_or("", |u| cat::s(u, "name")) };
+            chips.push(("Researching".into(), format!("{n} {}%", ((1.0 - r.ticks_left as f32 / r.ticks_total.max(1) as f32) * 100.0) as i32)));
+        }
+        if let Some(c) = &o.construction {
+            chips.push(("Construction".into(), format!("{}%", (c.ticks_done as f32 / c.ticks_required.max(1) as f32 * 100.0) as i32)));
+        }
+        if o.burn_ticks > 0 {
+            chips.push(("Burning".into(), format!("{}s", o.burn_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
+        }
+        if o.emp_ticks > 0 {
+            chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
+        }
+        let mut cx = data.left();
+        for (label, val) in &chips {
+            let lt = txt(label, font(W::Semi, 9.5), theme::DIM).spaced(0.06).upper();
+            let vt = txt(val, font(W::Regular, 11.0), theme::TX);
+            let w = lt.size(&ctx).x + 5.0 + vt.size(&ctx).x + 16.0;
+            if cx + w > data.right() && cx > data.left() {
+                cx = data.left();
+                y += 20.0;
+            }
+            let cr = Rect::from_min_size(pos2(cx, y), Vec2::new(w, 17.0));
+            p.rect_filled(cr, 10.0, hex(0x0d151e));
+            theme::ring(p, cr, 10.0, 1.0, hex(0x223040));
+            let l = lt.paint(p, pos2(cr.left() + 8.0, cr.center().y), Align2::LEFT_CENTER);
+            vt.paint(p, pos2(l.right() + 5.0, cr.center().y), Align2::LEFT_CENTER);
+            cx += w + 4.0;
+        }
+        if !chips.is_empty() {
+            y += 21.0;
+        }
+        // Production queue.
+        if o.kind == EntityKind::Building && o.owner == m.me && !o.production.is_empty() {
+            let mut qx = data.left();
+            let mut cancel = None;
+            for (i, it) in o.production.iter().enumerate() {
+                let qr = Rect::from_min_size(pos2(qx, y), Vec2::new(46.0, 36.0));
+                let resp = ui.interact(qr, ui.scope_id().with(("q", i)), Sense::click());
+                p.rect_filled(qr, 5.0, hex(0x05080b));
+                if let Some(tex) = art.unit(&ctx, &it.unit_id) {
+                    theme::cover(p, qr, 5.0, &tex, Color32::WHITE);
+                }
+                theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else if i == 0 { hex(0xa8903c) } else { theme::LINE });
+                theme::outline(p, qr, 5.0, 1.0, Color32::BLACK);
+                if i == 0 {
+                    let k = 1.0 - it.ticks_remaining as f32 / it.ticks_total.max(1) as f32;
+                    p.rect_filled(Rect::from_min_size(pos2(qr.left(), qr.bottom() - 3.0), Vec2::new(46.0 * k, 3.0)), 0.0, theme::GOLD);
+                }
+                if resp.hovered() {
+                    p.rect_filled(qr, 5.0, hexa(0x7a1a12b0));
+                    txt("✕", font(W::Bold, 14.0), Color32::WHITE).paint(p, qr.center(), Align2::CENTER_CENTER);
+                }
+                if resp.clicked() {
+                    cancel = Some(i);
+                }
+                qx += 50.0;
+            }
+            if let Some(i) = cancel {
+                let b = o.id;
+                m.submit(Command::CancelProduction { building: b, index: i });
+            }
+        }
+    } else {
+        // Multi-selection: one tile per type with a health strip.
+        let mut by: Vec<(String, Vec<EntityId>)> = Vec::new();
+        for e in &es {
+            let id = e.catalog_id.clone().unwrap_or_default();
+            match by.iter_mut().find(|x| x.0 == id) {
+                Some(x) => x.1.push(e.id),
+                None => by.push((id, vec![e.id])),
+            }
+        }
+        let mut qx = data.left();
+        let mut pick = None;
+        for (id, list) in &by {
+            if qx + 46.0 > data.right() {
+                qx = data.left();
+                y += 40.0;
+            }
+            let qr = Rect::from_min_size(pos2(qx, y), Vec2::new(46.0, 36.0));
+            let resp = ui.interact(qr, ui.scope_id().with(("mt", id.as_str())), Sense::click());
+            p.rect_filled(qr, 5.0, hex(0x05080b));
+            let d = cat::cat().unit(id).or_else(|| cat::cat().building(id));
+            if let Some(tex) = d.and_then(|d| art.get(&ctx, &cat::pic_id(d))) {
+                theme::cover(p, qr, 5.0, &tex, Color32::WHITE);
+            }
+            let (a, b) = list.iter().filter_map(|i| g.entities.get(i)).fold((0, 0), |(a, b), e| (a + e.hp.max(0), b + e.spec.hp));
+            let k = a as f32 / b.max(1) as f32;
+            p.rect_filled(Rect::from_min_size(qr.min, Vec2::new(46.0 * k, 3.0)), 0.0, theme::hp_col(k));
+            let nt = txt(&list.len().to_string(), font(W::Regular, 10.0), theme::TX);
+            let ns = nt.size(&ctx);
+            let br = Rect::from_min_size(pos2(qr.right() - 2.0 - ns.x.max(8.0) - 8.0, qr.bottom() - 16.0), Vec2::new(ns.x.max(8.0) + 8.0, 14.0));
+            p.rect_filled(br, 7.0, hexa(0x000000cc));
+            nt.paint(p, br.center(), Align2::CENTER_CENTER);
+            theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else { theme::LINE });
+            if resp.hovered() {
+                tip = Some((
+                    qr,
+                    Tip { title: format!("{} × {}", d.map_or("", |d| cat::s(d, "name")), list.len()), desc: "Click to select only these.".into(), ..Default::default() },
+                ));
+            }
+            if resp.clicked() {
+                pick = Some(list.clone());
+            }
+            qx += 50.0;
+        }
+        if let Some(l) = pick {
+            m.sel = l;
+        }
+    }
+    tip
+}
+
+fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r: Rect, _acc: Color32) {
+    let ctx = ui.ctx().clone();
+    let side = r.width().min(r.height());
+    let r = Rect::from_min_size(r.min, Vec2::splat(side));
+    theme::shadow(p, r, 6.0, 4.0, 12.0, hexa(0x00000088));
+    theme::outline(p, r, 6.0, 2.0, theme::LINE);
+    theme::outline(p, r, 6.0, 1.0, Color32::BLACK);
+    p.rect_filled(r, 6.0, Color32::BLACK);
+    if let Some(tex) = art.mini(&ctx, &m.map_id) {
+        p.add(egui::Shape::Rect(
+            egui::epaint::RectShape::filled(r, egui::CornerRadius::same(6), Color32::WHITE)
+                .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))),
+        ));
+    }
+    let g = m.src.game();
+    let half = g.half_extent_milli as f32;
+    let to = |x: i32, z: i32| pos2(r.left() + (x as f32 + half) / (2.0 * half) * side, r.top() + (z as f32 + half) / (2.0 * half) * side);
+    let team = m.team();
+    let fog = g.fog && !m.spectate;
+    if fog {
+        let ver = g.tick / 4;
+        let stale = m.hud.mini_fog.as_ref().is_none_or(|(v, _)| *v != ver);
+        if stale {
+            let n = 96usize;
+            let mut img = egui::ColorImage::filled([n, n], Color32::TRANSPARENT);
+            for cz in 0..n {
+                for cx in 0..n {
+                    let x = (-half + (cx as f32 + 0.5) / n as f32 * 2.0 * half) as i32;
+                    let z = (-half + (cz as f32 + 0.5) / n as f32 * 2.0 * half) as i32;
+                    let a = if g.sees_point(team, x, z) {
+                        0
+                    } else if g.explored(team, x, z) {
+                        120
+                    } else {
+                        235
+                    };
+                    img[(cx, cz)] = Color32::from_rgba_unmultiplied(0, 0, 0, a);
+                }
+            }
+            match &mut m.hud.mini_fog {
+                Some((v, t)) => {
+                    t.set(img, egui::TextureOptions::LINEAR);
+                    *v = ver;
+                }
+                None => m.hud.mini_fog = Some((ver, ctx.load_texture("minifog", img, egui::TextureOptions::LINEAR))),
+            }
+        }
+        if let Some((_, t)) = &m.hud.mini_fog {
+            p.add(egui::Shape::Rect(
+                egui::epaint::RectShape::filled(r, egui::CornerRadius::same(6), Color32::WHITE)
+                    .with_texture(t.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))),
+            ));
+        }
+    }
+    let k = side / (2.0 * half / 1000.0);
+    for pile in &g.piles {
+        if pile.amount > 0 && (!fog || g.sees_point(team, pile.x, pile.z)) {
+            p.rect_filled(Rect::from_center_size(to(pile.x, pile.z), Vec2::splat(5.0)), 0.0, theme::GOLD);
+        }
+    }
+    for e in g.entities.values() {
+        if e.inside.is_some() {
+            continue;
+        }
+        let visible = !fog || g.players[e.owner].team == team || if e.kind == EntityKind::Building { g.explored(team, e.x, e.z) && g.sees(team, e) } else { g.sees(team, e) };
+        if !visible {
+            continue;
+        }
+        let col = world::player_color(m, e.owner);
+        let s = if e.kind == EntityKind::Building {
+            (cat::def_of(e).map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * k).max(5.0)
+        } else if e.spec.class == faultline_core::UnitClass::Infantry {
+            3.0
+        } else {
+            4.5
+        };
+        let c = to(e.x, e.z);
+        p.rect_filled(Rect::from_center_size(c, Vec2::splat(s + 2.0)), 0.0, Color32::BLACK);
+        p.rect_filled(Rect::from_center_size(c, Vec2::splat(s)), 0.0, col);
+    }
+    for o in &g.objectives {
+        if fog && !g.explored(team, o.x, o.z) {
+            continue;
+        }
+        let c = to(o.x, o.z);
+        p.rect_filled(Rect::from_center_size(c, Vec2::splat(6.0)), 0.0, Color32::from_gray(17));
+        let col = o.owner.map_or(Color32::WHITE, |pl| world::player_color(m, pl));
+        p.rect_filled(Rect::from_center_size(c, Vec2::splat(4.0)), 0.0, col);
+    }
+    let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;
+    for cr in &g.drops.crates {
+        let c = to(cr.x, cr.z);
+        let rr = 5.0 + pulse;
+        let dia = |r: f32| vec![pos2(c.x, c.y - r), pos2(c.x + r, c.y), pos2(c.x, c.y + r), pos2(c.x - r, c.y)];
+        p.add(egui::Shape::convex_polygon(dia(rr + 1.5), Color32::BLACK, Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(dia(rr), theme::GOLD, Stroke::NONE));
+    }
+    ctx.request_repaint();
+    let now = Instant::now();
+    for ping in &m.pings {
+        let t = now.duration_since(ping.at).as_secs_f32();
+        let u = t.fract();
+        let c = to((ping.x * 1000.0) as i32, (ping.z * 1000.0) as i32);
+        p.circle_stroke(c, 6.0 + u * 26.0, Stroke::new(3.0, theme::alpha(ping.color, 1.0 - u)));
+    }
+    // View box: the four corners of the playfield above the bar.
+    if let (Some(cam), Some(wr)) = (m.world.camera, m.world.rect) {
+        let sz = theme::sizes(wr.width());
+        let corners = [wr.left_top(), wr.right_top(), pos2(wr.right(), wr.bottom() - sz.bar), pos2(wr.left(), wr.bottom() - sz.bar)];
+        let gnd = |x: f32, z: f32| world::ground(g, x, z);
+        let pts: Vec<Pos2> = corners.iter().filter_map(|c| cam.pick(*c, gnd)).map(|(x, z)| to((x * 1000.0) as i32, (z * 1000.0) as i32)).collect();
+        if pts.len() == 4 {
+            let clip = p.with_clip_rect(r);
+            clip.add(egui::Shape::closed_line(pts, Stroke::new(2.0, Color32::WHITE)));
+        }
+    }
+    // Clicks: left drag moves the camera, right click orders.
+    let resp = ui.interact(r, ui.scope_id().with("mini"), Sense::click_and_drag());
+    let at = |pos: Pos2| {
+        (
+            ((pos.x - r.left()) / side * 2.0 - 1.0) * half / 1000.0,
+            ((pos.y - r.top()) / side * 2.0 - 1.0) * half / 1000.0,
+        )
+    };
+    if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let (x, z) = at(pos);
+            m.cam.x = x;
+            m.cam.z = z;
+        }
+    }
+    if resp.secondary_clicked() && !m.spectate {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let (x, z) = at(pos);
+            let ids = world::own_units(m);
+            if !ids.is_empty() {
+                m.submit(Command::Move { ids, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
+                m.ping((x * 1000.0) as i32, (z * 1000.0) as i32, hex(0x66ff99));
+            }
+        }
+    }
+    if resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+    }
+}
+
+fn tooltip(p: &egui::Painter, ctx: &egui::Context, anchor: Rect, t: &Tip, screen: Rect, sz: theme::Sizes, acc: Color32) {
+    let w = 320.0;
+    let inner = w - 26.0;
+    let title = txt(&t.title, font(W::Bold, 15.0), theme::TX).width(inner - 60.0);
+    let cls = txt(&t.cls, font(W::Regular, 10.5), acc).spaced(0.1).upper().width(inner).rows(2);
+    let desc = txt(&t.desc, font(W::Regular, 13.0), theme::DIM).width(inner).rows(12);
+    let stats = txt(&t.stats, font(W::Regular, 12.0), theme::TX).width(inner).rows(4);
+    let req = txt(&t.req, font(W::Regular, 13.0), hex(0xf08070)).width(inner).rows(6);
+    let mut h = 10.0 + title.size(ctx).y + 2.0;
+    if !t.cls.is_empty() {
+        h += cls.size(ctx).y;
+    }
+    if !t.desc.is_empty() {
+        h += 6.0 + desc.size(ctx).y;
+    }
+    if !t.stats.is_empty() {
+        h += 6.0 + stats.size(ctx).y;
+    }
+    if !t.req.is_empty() {
+        h += 12.0 + req.size(ctx).y;
+    }
+    h += 10.0;
+    let left = (anchor.center().x - w / 2.0).clamp(8.0, screen.right() - w - 8.0);
+    let bottom = screen.bottom() - sz.bar - 10.0;
+    let r = Rect::from_min_max(pos2(left, bottom - h), pos2(left + w, bottom));
+    theme::shadow(p, r, 8.0, 12.0, 32.0, hexa(0x000000cc));
+    theme::vgrad(p, r, 8.0, &[(0.0, hexa(0x141e28f7)), (1.0, hexa(0x0a0f15f7))]);
+    theme::ring(p, r, 8.0, 1.0, theme::LINE);
+    p.rect_filled(Rect::from_min_max(r.min + Vec2::new(4.0, 0.0), pos2(r.right() - 4.0, r.top() + 2.0)), 0.0, acc);
+    let mut y = r.top() + 10.0;
+    let tr = title.paint(p, pos2(r.left() + 13.0, y), Align2::LEFT_TOP);
+    if let Some(c) = t.cost {
+        txt(&format!("${}", theme::thousands(c as i64)), font(W::Bold, 13.0), theme::GOLD).paint(p, pos2(r.right() - 13.0, y + 2.0), Align2::RIGHT_TOP);
+    }
+    y = tr.bottom() + 2.0;
+    if !t.cls.is_empty() {
+        y = cls.paint(p, pos2(r.left() + 13.0, y), Align2::LEFT_TOP).bottom();
+    }
+    if !t.desc.is_empty() {
+        y = desc.paint(p, pos2(r.left() + 13.0, y + 6.0), Align2::LEFT_TOP).bottom();
+    }
+    if !t.stats.is_empty() {
+        y = stats.paint(p, pos2(r.left() + 13.0, y + 6.0), Align2::LEFT_TOP).bottom();
+    }
+    if !t.req.is_empty() {
+        p.line_segment([pos2(r.left() + 13.0, y + 6.0), pos2(r.right() - 13.0, y + 6.0)], Stroke::new(1.0, hexa(0xf0807033)));
+        req.paint(p, pos2(r.left() + 13.0, y + 12.0), Align2::LEFT_TOP);
+    }
+}

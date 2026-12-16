@@ -1,0 +1,43 @@
+// Render assets for the Rust desktop client, built with the browser game's own code.
+// Run from the repository root: node tools/export-rust-assets.mjs
+// Needs esbuild (devDependency) and Playwright with Chromium (for the canvas-painted textures).
+// Writes rust/desktop/assets/:
+//   models.bin.gz        every unit, building, tree, rock, clutter tuft, pile and prop model
+//   maps/<id>.world.gz   heights, terrain splat, scenery and biome settings per map
+//   maps/<id>.mini       minimap colours (N*N RGB), the picture the HUD minimap draws
+//   tex/skin.rgba.gz, tex/leaf.rgba.gz, tex/surf_a.rgba.gz, tex/surf_n.rgba.gz
+import { build } from 'esbuild';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { gzipSync } from 'node:zlib';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const root = new URL('../', import.meta.url), out = new URL('rust/desktop/assets/', root), tmp = tmpdir();
+await mkdir(new URL('maps/', out), { recursive: true }); await mkdir(new URL('tex/', out), { recursive: true });
+const alias = { 'three/addons': 'three/examples/jsm' };
+
+/* models and maps, in Node */
+const geoJs = join(tmp, 'fl-rust-geo.mjs');
+await build({ entryPoints: [new URL('tools/rust-geo-entry.js', root).pathname], bundle: true, platform: 'node', format: 'esm', alias, outfile: geoJs, logLevel: 'warning' });
+const geo = await import(geoJs);
+for (const m of geo.exportMaps()) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
+console.log('maps written');
+const models = geo.exportModels(); await writeFile(new URL('models.bin.gz', out), models.bytes);
+console.log(`models.bin.gz: ${models.count} models, ${(models.bytes.length / 1e6).toFixed(1)} MB`);
+
+/* canvas textures, in headless Chromium */
+const texJs = join(tmp, 'fl-rust-tex.js');
+await build({ entryPoints: [new URL('tools/rust-tex-entry.js', root).pathname], bundle: true, format: 'iife', alias, outfile: texJs, logLevel: 'warning' });
+let pw; try { pw = createRequire(import.meta.url)('playwright'); } catch { pw = createRequire(join(execSync('npm root -g').toString().trim(), 'x'))('playwright'); }
+const browser = await pw.chromium.launch(), page = await browser.newPage();
+await page.setContent('<html><body></body></html>'); await page.addScriptTag({ content: await readFile(texJs, 'utf8') });
+const d = await page.evaluate(() => window.dump()); await browser.close();
+const put = async (name, w, h, layers, b64) => {
+  const head = Buffer.alloc(12); head.writeUInt32LE(w, 0); head.writeUInt32LE(h, 4); head.writeUInt32LE(layers, 8);
+  const body = gzipSync(Buffer.concat([head, Buffer.from(b64, 'base64')]), { level: 9 }); await writeFile(new URL(`tex/${name}.rgba.gz`, out), body);
+  console.log(`tex/${name}.rgba.gz ${(body.length / 1e6).toFixed(1)} MB`);
+};
+await put('skin', d.skin.w, d.skin.h, 1, d.skin.d); await put('leaf', d.leaf.w, d.leaf.h, 1, d.leaf.d);
+await put('surf_a', d.surf.size, d.surf.size, d.surf.layers, d.surf.a); await put('surf_n', d.surf.size, d.surf.size, d.surf.layers, d.surf.n);

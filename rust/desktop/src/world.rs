@@ -1,0 +1,1185 @@
+//! The battlefield: camera like render.js (34° lens, 0.98 rad pitch, zoom
+//! 30-190, yaw on [ and ]), the terrain coloured from the original map
+//! builder, units and buildings, selection rings, health bars, box select,
+//! right-click orders and the placement ghost.
+
+use crate::{cat, theme, view3d, Cam, Match, Mode, MsgKind, Overlay};
+use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use faultline_core::{Command, EntityId, EntityKind, Game, ObjectiveKind};
+use glam::{Mat4, Vec3};
+use std::sync::Arc;
+use std::time::Instant;
+
+#[derive(Default)]
+pub struct WorldCache {
+    /// Render data of the current map.
+    pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
+    views: std::collections::HashMap<EntityId, View>,
+    fow: Vec<f32>,
+    fow_out: Arc<Vec<u8>>,
+    fow_ver: u64,
+    time: f32,
+    pub fx: crate::fx::Fx,
+    /// Last shot seen, for the FL_FOLLOW developer camera.
+    follow: Option<(f32, f32)>,
+    /// Shots and deaths since the last frame, for effects.
+    pub fx_events: Vec<faultline_core::GameEvent>,
+    /// Box-select start (screen) while the left button is held.
+    pub drag: Option<Pos2>,
+    /// Right-drag pan: where it started and the camera then.
+    rdrag: Option<(Pos2, Cam, bool)>,
+    pub hover: Option<EntityId>,
+    last_click: Option<(Instant, String)>,
+    /// Ground point under the mouse.
+    pub ground: Option<(f32, f32)>,
+    /// Camera of the last frame, for the minimap view box.
+    pub camera: Option<view3d::Camera>,
+    pub rect: Option<Rect>,
+    pub demo_t: f32,
+}
+
+/// Minimap colours from `tools/export-rust-assets.mjs` (N*N RGB).
+pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
+    macro_rules! maps {
+        ($($id:literal),*) => {
+            match map_id {
+                $($id => Some(include_bytes!(concat!("../assets/maps/", $id, ".mini")).as_slice()),)*
+                _ => None,
+            }
+        };
+    }
+    maps!(
+        "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts"
+    )
+}
+
+pub fn player_color(m: &Match, owner: usize) -> Color32 {
+    let colors = cat::colors();
+    m.seats
+        .get(owner)
+        .and_then(|s| colors.get(s.color))
+        .map_or(Color32::GRAY, |c| c.1)
+}
+
+fn to_f(c: Color32) -> [f32; 4] {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0]
+}
+
+/// Ground height in map units.
+pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
+    g.terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
+        .unwrap_or(0.0) as f32
+}
+
+/// What the cursor is over, in priority: units then buildings.
+struct Mark {
+    id: EntityId,
+    owner: usize,
+    kind: EntityKind,
+    /// Screen centre and radius in pixels.
+    at: Pos2,
+    r: f32,
+    top: f32,
+    hp: f32,
+    world: (f32, f32, f32),
+    ring: f32,
+    building: bool,
+}
+
+pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::Art, demo: bool) {
+    let rect = ui.ctx().content_rect();
+    let resp = ui.interact(rect, ui.scope_id().with("world"), Sense::click_and_drag());
+    let sizes = theme::sizes(rect.width());
+    let bar_h = if demo { 0.0 } else { sizes.bar };
+    m.world.rect = Some(rect);
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let g = m.src.game();
+    let half = g.half_extent_milli as f32 / 1000.0;
+
+    /* ---------- camera ---------- */
+    if demo {
+        m.world.demo_t += dt;
+        let t = m.world.demo_t * 0.035;
+        m.cam.dist = 120.0;
+        m.cam.x = (t * 1.3).sin() * half * 0.45;
+        m.cam.z = (t).cos() * half * 0.45;
+        m.cam.yaw = t * 0.5;
+    } else if m.overlay == Overlay::None && m.ended.as_ref().is_none_or(|e| e.can_watch) {
+        let c = &mut m.cam;
+        let sp = c.dist * 1.25 * dt;
+        let (mut dx, mut dz) = (0.0, 0.0);
+        let focus = ui.ctx().memory(|mem| mem.focused().is_none());
+        ui.input(|i| {
+            if focus {
+                if i.key_down(egui::Key::ArrowLeft) {
+                    dx -= 1.0;
+                }
+                if i.key_down(egui::Key::ArrowRight) {
+                    dx += 1.0;
+                }
+                if i.key_down(egui::Key::ArrowUp) {
+                    dz -= 1.0;
+                }
+                if i.key_down(egui::Key::ArrowDown) {
+                    dz += 1.0;
+                }
+                if i.key_down(egui::Key::OpenBracket) {
+                    c.yaw += dt * 1.4;
+                }
+                if i.key_down(egui::Key::CloseBracket) {
+                    c.yaw -= dt * 1.4;
+                }
+            }
+            // Screen-edge scrolling, 10 px band, while nothing is being dragged.
+            if let Some(p) = i.pointer.latest_pos() {
+                if m.world.drag.is_none() && i.viewport().focused.unwrap_or(true) {
+                    let e = 10.0;
+                    if p.x <= rect.left() + e {
+                        dx -= 1.0;
+                    } else if p.x >= rect.right() - e - 1.0 {
+                        dx += 1.0;
+                    }
+                    if p.y <= rect.top() + e {
+                        dz -= 1.0;
+                    } else if p.y >= rect.bottom() - e - 1.0 {
+                        dz += 1.0;
+                    }
+                }
+            }
+        });
+        if dx != 0.0 || dz != 0.0 {
+            let (cs, sn) = (c.yaw.cos(), c.yaw.sin());
+            c.x += (dx * cs + dz * sn) * sp;
+            c.z += (-dx * sn + dz * cs) * sp;
+        }
+        let over_hud = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.y > rect.bottom() - bar_h);
+        if resp.hovered() && !over_hud {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                c.dist *= (-scroll * 0.0016).exp();
+            }
+        }
+        c.dist = c.dist.clamp(30.0, 190.0);
+    }
+    if m.spectate && std::env::var("FL_FOLLOW").is_ok() {
+        if let Some((fx_, fz)) = m.world.follow {
+            m.cam.x += (fx_ - m.cam.x) * (dt * 1.5).min(1.0);
+            m.cam.z += (fz + 12.0 - m.cam.z) * (dt * 1.5).min(1.0);
+            m.cam.dist = 80.0;
+        }
+    }
+    // Keep at most about half the playfield off the map (clampView).
+    {
+        let c = &mut m.cam;
+        let lim = half * 1.0;
+        c.x = c.x.clamp(-lim, lim);
+        c.z = c.z.clamp(-lim, lim + c.dist * 0.25);
+        let gy = ground(g, c.x, c.z);
+        c.y += (gy - c.y) * (dt * 4.0).min(1.0);
+    }
+    let camera = view3d::Camera::orbit(rect, Vec3::new(m.cam.x, m.cam.y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
+    m.world.camera = Some(camera);
+    let pointer = ui.input(|i| i.pointer.latest_pos());
+    let over_hud = pointer.is_some_and(|p| p.y > rect.bottom() - bar_h);
+    let gh = |x: f32, z: f32| ground(g, x, z);
+    m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| camera.pick(p, gh));
+
+    /* ---------- scene ---------- */
+    let team = if m.spectate { u8::MAX } else { m.team() };
+    let fogged = g.fog && !m.spectate;
+    let sees = |e: &faultline_core::Entity| !fogged || g.sees(team, e);
+    let px_per_u = rect.height() / (2.0 * (34f32.to_radians() / 2.0).tan());
+    if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
+        m.world.map3d = crate::assets3d::world(&m.map_id).map(|w| (m.map_id.clone(), Arc::new(w)));
+        m.world.views.clear();
+        m.world.fow.clear();
+    }
+    m.world.time += dt;
+    let time = m.world.time;
+    let models = crate::assets3d::models();
+    let mats = Mats::new(m, m.world.map3d.as_ref().map(|w| &*w.1));
+    let mut draws: Vec<view3d::Draw> = Vec::new();
+    let mut ghosts: Vec<view3d::Draw> = Vec::new();
+    let mut marks: Vec<Mark> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
+    let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
+        let e = g.entities.get(&id);
+        let d = e.and_then(cat::def_of);
+        let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
+        let top = e.and_then(|e| e.catalog_id.as_ref()).and_then(|c| models.get(&format!("{}:{c}", if e.is_some_and(|e| e.kind == EntityKind::Building) { "b" } else { "u" }))).map_or(1.2, |mi| models.list[mi].top);
+        let alt = views.get(&id).map_or(0.0, |v| v.alt);
+        ((top * 0.6).min(3.0) + alt, inf, alt > 1.0)
+    };
+    if std::env::var("FL_DEBUG_FX").is_ok() && !m.world.fx_events.is_empty() {
+        eprintln!("fx events {}", m.world.fx_events.len());
+    }
+    let mut sold: Vec<EntityId> = Vec::new();
+    for ev in std::mem::take(&mut m.world.fx_events) {
+        match ev {
+            faultline_core::GameEvent::Sold { id, catalog_id, at, .. } => {
+                sold.push(id);
+                let size = catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(3.0, |d| cat::n(d, "size")) as f32;
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.sold(Vec3::new(x, ground(g, x, z), z), size);
+            }
+            faultline_core::GameEvent::Promoted { at, .. } | faultline_core::GameEvent::Revived { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::PointDefense { by, at } if in_sight(at.0, at.1) => {
+                // C-RAM tracers up to the round, and the round bursting in the air.
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let burst = Vec3::new(x, ground(g, x, z) + 14.0, z);
+                if let Some(e) = g.entities.get(&by) {
+                    let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    m.world.fx.fired(Vec3::new(bx, ground(g, bx, bz), bz), burst - Vec3::Y * 0.5, faultline_core::DamageKind::Autocannon, 0.0, false, 2.2, 0.5, true);
+                }
+                m.world.fx.intercept(burst);
+            }
+            faultline_core::GameEvent::Microwave { at, dir, .. } if in_sight(at.0, at.1) => {
+                // A shimmer down the pulse's bearing.
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let d = Vec3::new(dir.0 as f32, 0.0, dir.1 as f32).normalize_or(Vec3::Z);
+                for k in 1..6 {
+                    let p = Vec3::new(x, 0.0, z) + d * (k as f32 * 4.0);
+                    m.world.fx.promote(Vec3::new(p.x, ground(g, p.x, p.z) + 1.5, p.z));
+                }
+            }
+            faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let (h, _, _) = height_of(id, &m.world.views);
+                m.world.fx.intercept(Vec3::new(x, ground(g, x, z) + h + 2.2, z));
+            }
+            faultline_core::GameEvent::MineBlast { at, splash_milli, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.mine(Vec3::new(x, ground(g, x, z), z), splash_milli as f32 / 1000.0);
+            }
+            faultline_core::GameEvent::Cleared { id, at } => {
+                sold.push(id);
+                if in_sight(at.0, at.1) {
+                    let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                    m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
+                }
+            }
+            faultline_core::GameEvent::MineBlast { id, .. } => sold.push(id),
+            faultline_core::GameEvent::CargoDropped { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::CrateOpened { x, z, .. } => {
+                let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+                m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
+            }
+            faultline_core::GameEvent::EntityDestroyed { id, .. } if sold.contains(&id) => {}
+            faultline_core::GameEvent::Fired { by, target, kind, splash_milli, from, to } => {
+                if !(in_sight(from.0, from.1) || in_sight(to.0, to.1)) {
+                    continue;
+                }
+                let (sh, inf, _) = height_of(by, &m.world.views);
+                let (th, _, air) = height_of(target, &m.world.views);
+                let f = Vec3::new(from.0 as f32 / 1000.0, 0.0, from.1 as f32 / 1000.0);
+                let t = Vec3::new(to.0 as f32 / 1000.0, 0.0, to.1 as f32 / 1000.0);
+                let f = Vec3::new(f.x, ground(g, f.x, f.z), f.z);
+                let t = Vec3::new(t.x, ground(g, t.x, t.z), t.z);
+                m.world.follow = Some((t.x, t.z));
+                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air);
+            }
+            faultline_core::GameEvent::EntityDestroyed { id, building, catalog_id, at, .. } => {
+                if !in_sight(at.0, at.1) {
+                    continue;
+                }
+                let d = catalog_id.as_deref().and_then(|c| if building { cat::cat().building(c) } else { cat::cat().unit(c) });
+                let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
+                let size = d.map_or(2.0, |d| cat::n(d, "size")) as f32;
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let v = m.world.views.get(&id);
+                let rot = v.map_or(0.0, |v| v.rot);
+                let alt = v.map_or(0.0, |v| v.alt);
+                m.world.fx.died(Vec3::new(x, ground(g, x, z) + alt, z), building, inf, size, rot);
+            }
+            _ => {}
+        }
+    }
+    for e in g.entities.values().filter(|e| e.inside.is_none()) {
+        let building = e.kind == EntityKind::Building;
+        let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) } else { sees(e) };
+        if !visible {
+            continue;
+        }
+        seen.insert(e.id);
+        if e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+            continue; // drawn with the map's civilian buildings below
+        }
+        let x = e.x as f32 / 1000.0;
+        let z = e.z as f32 / 1000.0;
+        let gy = ground(g, x, z);
+        let def = cat::def_of(e);
+        let cid = e.catalog_id.clone().unwrap_or_default();
+        let model_id = if building { format!("b:{cid}") } else { format!("u:{cid}") };
+        let mk = def.map_or("", |d| cat::s(d, "mk"));
+        let flies = matches!(mk, "heli" | "jet" | "plane" | "drone");
+        let airborne = flies && !e.parked;
+        // View state: heading from movement, smoothed like the browser's lerps.
+        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0 });
+        let (dx, dz) = (x - v.x, z - v.z);
+        let moved = (dx * dx + dz * dz).sqrt();
+        if moved > 0.004 && !building {
+            let want = dx.atan2(dz);
+            v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
+            v.moving = 1.0;
+        } else {
+            v.moving = (v.moving - dt * 4.0).max(0.0);
+        }
+        v.x = x;
+        v.z = z;
+        // Turret toward the attack target.
+        let aim = match &e.order {
+            faultline_core::Order::Attack { target } => g.entities.get(target).map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32)),
+            _ => None,
+        };
+        let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
+        v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
+        v.alt += ((if airborne { 9.0 } else { 0.0 }) - v.alt) * (dt * 2.5).min(1.0);
+        let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
+        let Some(mi) = models.get(&model_id) else { continue };
+        let model = &models.list[mi];
+        let scale = match mk {
+            "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
+            "jet" => 0.85,
+            _ => 1.0,
+        };
+        let bob = if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
+        let y = gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 };
+        // Ground units tilt with the slope.
+        let (pitch, roll) = if !building && !flies && mk != "inf" {
+            let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.8) as f32;
+            let (s, c) = (rot.sin(), rot.cos());
+            let hx = ground(g, x + r, z) - ground(g, x - r, z);
+            let hz = ground(g, x, z + r) - ground(g, x, z - r);
+            (-(hx * s + hz * c).atan2(2.0 * r), (hx * c - hz * s).atan2(2.0 * r))
+        } else {
+            (0.0, 0.0)
+        };
+        let base = Mat4::from_translation(Vec3::new(x, y, z))
+            * Mat4::from_euler(glam::EulerRot::YXZ, if building { 0.0 } else { rot }, pitch, roll)
+            * Mat4::from_scale(Vec3::splat(scale));
+        let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
+        if let Some(c) = &e.construction {
+            let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
+            inst.team[3] = k * 1.05 * model.top + 0.25;
+        }
+        let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
+        push_model(&mut draws, model, base, inst, |name| match name {
+            "turret" => Some(Mat4::from_rotation_y(turret)),
+            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
+            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
+            "tailrotor" => Some(Mat4::from_rotation_x(time * 40.0)),
+            "prop" | "prop2" | "prop3" | "prop4" => Some(Mat4::from_rotation_z(time * 42.0)),
+            "rot0" | "rot2" => Some(Mat4::from_rotation_y(-time * 60.0)),
+            "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
+            "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
+            "legL" => Some(Mat4::from_rotation_x(walk)),
+            "legR" => Some(Mat4::from_rotation_x(-walk)),
+            "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            _ => None,
+        });
+        let top = model.top * scale;
+        let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
+        if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
+            m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
+        }
+        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3 };
+        let mid = Vec3::new(x, y + top * 0.45, z);
+        if let Some(at) = camera.project(mid) {
+            let dist = (camera.eye() - mid).length().max(1.0);
+            let rad = if building { model.radius.max(ring) } else { model.radius * scale };
+            let r = rad.max(1.0) * px_per_u / dist * if building { 0.8 } else { 1.0 };
+            let top_px = (top * 0.55 + 0.4) * px_per_u / dist;
+            marks.push(Mark {
+                id: e.id,
+                owner: e.owner,
+                kind: e.kind,
+                at,
+                r,
+                top: top_px.max(r * 0.5),
+                hp: (e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0),
+                world: (x, y, z),
+                ring,
+                building,
+            });
+        }
+    }
+    // Civilian buildings: the map's own models, a ruin once destroyed; held
+    // ones show their holder's ring and health.
+    if let Some((_, w3)) = m.world.map3d.clone() {
+        for slot in &g.civ {
+            let Some(site) = w3.civ.get(slot.site as usize) else { continue };
+            let model_id = if slot.ruined { crate::assets3d::ruin_of(&site.model, &w3) } else { site.model.clone() };
+            let Some(mi) = models.get(&model_id) else { continue };
+            let model = &models.list[mi];
+            let base = Mat4::from_translation(Vec3::new(site.x, site.y - 0.15, site.z)) * Mat4::from_rotation_y(-site.rot);
+            push_model(&mut draws, model, base, view3d::civ_inst(), |_| None);
+            if slot.ruined {
+                continue;
+            }
+            let held = g.entities.get(&slot.id);
+            let Some(e) = held.or(slot.vacant.as_deref()) else { continue };
+            let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
+            let top = model.top;
+            if held.is_some() && hpk < 0.55 && (!fogged || g.sees(team, e)) {
+                m.world.fx.hurt(Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, true, dt);
+            }
+            let mid = Vec3::new(site.x, site.y + top * 0.45, site.z);
+            if let Some(at) = camera.project(mid) {
+                let dist = (camera.eye() - mid).length().max(1.0);
+                let ring = site.w.max(site.d) * 0.5 * 1.25;
+                let r = ring.max(1.0) * px_per_u / dist * 0.8;
+                marks.push(Mark {
+                    id: slot.id,
+                    owner: held.map_or(usize::MAX, |e| e.owner),
+                    kind: EntityKind::Building,
+                    at,
+                    r,
+                    top: ((top * 0.55 + 0.4) * px_per_u / dist).max(r * 0.5),
+                    hp: hpk.clamp(0.0, 1.0),
+                    world: (site.x, site.y, site.z),
+                    ring,
+                    building: true,
+                });
+            }
+        }
+    }
+    m.world.views.retain(|id, _| seen.contains(id));
+    for o in &g.objectives {
+        if fogged && !g.explored(team, o.x, o.z) {
+            continue;
+        }
+        let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+        let id = if o.kind == ObjectiveKind::Refinery { "b:refinery" } else { "b:derrick" };
+        if let Some(mi) = models.get(id) {
+            let inst = match o.owner {
+                Some(p) => mats.inst(p, None, true),
+                None => mats.neutral(),
+            };
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)), inst, |name| match name {
+                "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
+                _ => None,
+            });
+        }
+    }
+    if let Some(mi) = models.get("pile") {
+        for (i, p) in g.piles.iter().enumerate() {
+            if p.amount <= 0 || (fogged && !g.explored(team, p.x, p.z)) {
+                continue;
+            }
+            let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
+            let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.02, z)) * Mat4::from_rotation_y((i as f32 * 1.7) % std::f32::consts::TAU);
+            push_model(&mut draws, &models.list[mi], base, mats.neutral(), |_| None);
+        }
+    }
+    // Supply crates: parachute while falling, a light beam once down.
+    if let Some(mi) = models.get("crate") {
+        let tick = g.tick as f32 / 30.0;
+        for c in &g.drops.crates {
+            let (x, z) = (c.x as f32 / 1000.0, c.z as f32 / 1000.0);
+            let fall = (c.land as f32 / 30.0 - tick).max(0.0);
+            let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z) + fall * 7.5, z))
+                * Mat4::from_rotation_y((c.id as f32 * 1.7) % std::f32::consts::TAU + fall * 0.25);
+            let mut inst = mats.neutral();
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+            push_model(&mut draws, &models.list[mi], base, inst, |name| (name == "chute" && fall <= 0.0).then(|| Mat4::from_scale(Vec3::ZERO)));
+            if fall <= 0.0 {
+                m.world.fx.crate_beam(Vec3::new(x, ground(g, x, z), z), dt, time);
+            }
+        }
+    }
+    // Rally flag of the one selected building.
+    if let (Some(mi), [id]) = (models.get("rally"), m.sel.iter().copied().collect::<Vec<_>>().as_slice()) {
+        if let Some((rx, rz)) = g.entities.get(id).filter(|e| e.owner == m.me && e.kind == EntityKind::Building).and_then(|e| e.rally) {
+            let (x, z) = (rx as f32 / 1000.0, rz as f32 / 1000.0);
+            let mut inst = mats.neutral();
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)), inst, |name| {
+                (name == "flag").then(|| Mat4::from_rotation_y((time * 3.0).sin() * 0.3))
+            });
+        }
+    }
+    // Placement ghost.
+    let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
+    if let (Some(Mode::Place { def, .. }), Some((gx, gz))) = (&m.mode, m.world.ground) {
+        if let Some(d) = cat::cat().building(def) {
+            let s = cat::n(d, "size") as f32;
+            let (sx, sz) = snap(s, gx, gz);
+            let ok = g.can_place_building(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32)
+                && (m.spectate || !g.fog || g.sees_point(team, (sx * 1000.0) as i32, (sz * 1000.0) as i32))
+                && m.me_player().credits >= g.cost_for(m.me, d);
+            let y = ground(g, sx, sz);
+            if let Some(mi) = models.get(&format!("b:{def}")) {
+                let mut inst = view3d::Inst::new(Mat4::IDENTITY);
+                let c = if ok { 0x66ff99 } else { 0xff5544 };
+                inst.tint = [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 0.0];
+                push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)), inst, |_| None);
+            }
+            let foot: Vec<Pos2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .iter()
+                .filter_map(|(a, b)| camera.project(Vec3::new(sx + a * s, y + 0.25, sz + b * s)))
+                .collect();
+            ghost = Some((Rect::NOTHING, ok, foot));
+        }
+    }
+    m.world.fx.update(dt, |x, z| ground(g, x, z));
+    if let Some(mi) = models.get("scrap") {
+        for (p, rot) in m.world.fx.wrecks() {
+            let mut inst = view3d::Inst::new(Mat4::IDENTITY);
+            let (a, b, c) = (lin(0x5a4a3c), lin(0x3e352e), lin(0x2c2622));
+            inst.pa = [a[0], a[1], a[2], 0.55];
+            inst.pb = [b[0], b[1], b[2], 0.5];
+            inst.pc = [c[0], c[1], c[2], 0.0];
+            let t = lin(0x2a2624);
+            inst.team = [t[0], t[1], t[2], 1e4];
+            let k = lin(0x9a8e84);
+            inst.tint = [k[0], k[1], k[2], 0.0];
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(p) * Mat4::from_rotation_y(rot), inst, |_| None);
+        }
+    }
+    let sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
+    let fow = fow_grid(g, &mut m.world, team, fogged, dt);
+    let painter = ui.painter_at(rect);
+    if let (true, Some((_, w))) = (gpu, &m.world.map3d) {
+        painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
+            rect,
+            view3d::Frame {
+                camera,
+                world: w.clone(),
+                map_id: m.map_id.clone(),
+                fow,
+                draws,
+                ghosts,
+                sprites,
+                time,
+                shadows: true,
+            },
+        )));
+    } else {
+        painter.rect_filled(rect, 0.0, theme::hex(0x1a1f24));
+    }
+    if demo {
+        return;
+    }
+
+    /* ---------- overlays: rings, pings, ghost, bars ---------- */
+    let me = m.me;
+    let my_team = m.team();
+    let sel = m.sel.clone();
+    let hover = m.world.hover;
+    let ring = |painter: &egui::Painter, (x, y, z): (f32, f32, f32), r: f32, color: Color32, w: f32| {
+        let pts: Vec<Pos2> = (0..=28)
+            .filter_map(|i| {
+                let a = i as f32 / 28.0 * std::f32::consts::TAU;
+                camera.project(Vec3::new(x + a.cos() * r, y + 0.25, z + a.sin() * r))
+            })
+            .collect();
+        if pts.len() > 2 {
+            painter.add(Shape::line(pts, Stroke::new(w, color)));
+        }
+    };
+    for mk in &marks {
+        if sel.contains(&mk.id) || hover == Some(mk.id) {
+            let own = mk.owner == me && !m.spectate;
+            let tm = g.players.get(mk.owner).map_or(255, |p| p.team);
+            let c = if own {
+                theme::hex(0x55ff88)
+            } else if tm == my_team {
+                theme::hex(0x66bbff)
+            } else {
+                theme::hex(0xff5544)
+            };
+            ring(&painter, mk.world, mk.ring, theme::alpha(c, 0.9), 2.0);
+        }
+    }
+    let now = Instant::now();
+    m.pings.retain(|p| now.duration_since(p.at).as_secs_f32() < 6.0);
+    for p in &m.pings {
+        let t = now.duration_since(p.at).as_secs_f32();
+        if t < 0.45 {
+            let k = t / 0.45;
+            ring(&painter, (p.x, ground(g, p.x, p.z), p.z), 2.4 * (0.4 + k), theme::alpha(p.color, 1.0 - k), 2.0);
+        }
+    }
+    if let Some((_, ok, foot)) = &ghost {
+        if foot.len() == 4 {
+            let c = if *ok { theme::hex(0x66ff99) } else { theme::hex(0xff5544) };
+            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+        }
+    }
+    // Reticles for powers and guard.
+    if let (Some(mode), Some((gx, gz))) = (&m.mode, m.world.ground) {
+        let (r, c) = match mode {
+            Mode::Power(id) => {
+                let p = cat::power(id);
+                let r = p.map_or(10.0, |p| cat::n(p, "r")) as f32;
+                let dmg = p.is_some_and(|p| p.get("dmg").is_some());
+                (r, if dmg { theme::hex(0xff5540) } else { theme::hex(0x7fd0ff) })
+            }
+            Mode::Guard => (30.0, theme::hex(0x66ff99)),
+            Mode::Sweep => (14.0, theme::GOLD),
+            Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
+            _ => (0.0, Color32::WHITE),
+        };
+        if r > 0.0 {
+            ring(&painter, (gx, ground(g, gx, gz) + 0.4, gz), r, theme::alpha(c, 0.85), 2.0);
+        }
+    }
+    for mk in &marks {
+        let s = sel.contains(&mk.id);
+        let h = hover == Some(mk.id);
+        let Some(e) = g.entities.get(&mk.id) else { continue };
+        if !(s || h || mk.hp < 1.0) {
+            continue;
+        }
+        let w = (mk.r * 1.7).clamp(22.0, 110.0);
+        let x = mk.at.x - w / 2.0;
+        let y = mk.at.y - mk.top.max(14.0) - 8.0;
+        painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
+        painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+        if e.vet > 0 && !mk.building {
+            for i in 0..e.vet {
+                let cx = mk.at.x - (e.vet as f32 - 1.0) * 4.0 + i as f32 * 8.0;
+                let cy = y - 9.0;
+                let pts = vec![pos2(cx - 4.0, cy + 3.0), pos2(cx, cy - 2.0), pos2(cx + 4.0, cy + 3.0), pos2(cx + 4.0, cy + 6.0), pos2(cx, cy + 1.0), pos2(cx - 4.0, cy + 6.0)];
+                painter.add(Shape::Path(egui::epaint::PathShape::closed_line(pts.clone(), Stroke::new(2.0, theme::hexa(0x000000cc)))));
+                // Two convex halves so the chevron fills correctly.
+                painter.add(Shape::convex_polygon(vec![pts[0], pts[1], pts[4], pts[5]], theme::GOLD, Stroke::NONE));
+                painter.add(Shape::convex_polygon(vec![pts[1], pts[2], pts[3], pts[4]], theme::GOLD, Stroke::NONE));
+            }
+        }
+        if let Some(c) = &e.construction {
+            let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
+            painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y + 6.0), Vec2::new(w + 2.0, 5.0)), 0.0, theme::hexa(0x000000a6));
+            painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0x6fc3ff));
+        } else if s && e.owner == me && mk.building {
+            if let Some(it) = e.production.first() {
+                let k = 1.0 - it.ticks_remaining as f32 / it.ticks_total.max(1) as f32;
+                painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y + 6.0), Vec2::new(w + 2.0, 5.0)), 0.0, theme::hexa(0x000000a6));
+                painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::GOLD);
+            }
+        } else if s && e.owner == me && e.max_ammo > 0 {
+            for i in 0..e.max_ammo {
+                let c = if i < e.ammo { theme::GOLD } else { theme::hexa(0x00000099) };
+                painter.rect_filled(Rect::from_min_size(pos2(x + i as f32 * 6.0, y + 7.0), Vec2::new(4.0, 4.0)), 0.0, c);
+            }
+        } else if s && e.owner == me && e.cargo_capacity > 0 && e.cargo > 0 {
+            let k = e.cargo as f32 / e.cargo_capacity as f32;
+            painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0xffe066));
+        }
+        if !mk.building && e.owner == me && e.stall {
+            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::hex(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
+        }
+        if mk.building && e.owner == me && e.construction.is_none() && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0) {
+            let blink = (ui.input(|i| i.time) * 6.0).sin() > -0.3;
+            if blink {
+                theme::paint_shadowed(&painter, &theme::txt("⚡", theme::font(theme::W::Bold, 18.0), theme::GOLD), mk.at, Align2::CENTER_CENTER);
+            }
+        }
+    }
+
+    /* ---------- input ---------- */
+    if m.spectate || m.overlay != Overlay::None || m.ended.as_ref().is_some_and(|e| !e.can_watch) {
+        // Observers can still click to inspect.
+        if m.spectate && resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                m.sel = pick(&marks, p, |_| true).into_iter().collect();
+            }
+        }
+        return;
+    }
+    let mine_pick = |mk: &Mark| mk.owner == me;
+    let hover_id = pointer.filter(|_| !over_hud).and_then(|p| pick(&marks, p, |_| true));
+    m.world.hover = hover_id;
+    let shift = ui.input(|i| i.modifiers.shift);
+    // Box select.
+    if resp.drag_started_by(egui::PointerButton::Primary) && m.mode.is_none() {
+        m.world.drag = resp.interact_pointer_pos();
+    }
+    if let Some(start) = m.world.drag {
+        if let Some(p) = pointer {
+            let r = Rect::from_two_pos(start, p);
+            if r.width() > 4.0 || r.height() > 4.0 {
+                painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(125, 255, 168, 30));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, theme::hex(0x7dffa8)), egui::StrokeKind::Inside);
+            }
+            if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+                m.world.drag = None;
+                if r.width() > 4.0 || r.height() > 4.0 {
+                    let inside: Vec<EntityId> = marks
+                        .iter()
+                        .filter(|mk| mk.owner == me && mk.kind == EntityKind::Unit && r.contains(mk.at))
+                        .map(|mk| mk.id)
+                        .collect();
+                    let list = if inside.is_empty() {
+                        marks.iter().filter(|mk| mk.owner == me && r.contains(mk.at)).map(|mk| mk.id).take(1).collect()
+                    } else {
+                        inside
+                    };
+                    if !shift {
+                        m.sel.clear();
+                    }
+                    for id in list {
+                        if !m.sel.contains(&id) {
+                            m.sel.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Right drag pans; a right click without movement gives an order.
+    if resp.drag_started_by(egui::PointerButton::Secondary) || resp.drag_started_by(egui::PointerButton::Middle) {
+        if let Some(p) = resp.interact_pointer_pos() {
+            m.world.rdrag = Some((p, m.cam, false));
+        }
+    }
+    if let (Some((start, cam0, _)), Some(p)) = (m.world.rdrag, pointer) {
+        if ui.input(|i| i.pointer.secondary_down() || i.pointer.middle_down()) {
+            let d = p - start;
+            if d.length() > 4.0 {
+                let k = m.cam.dist / rect.height() * 1.25;
+                let (cs, sn) = (m.cam.yaw.cos(), m.cam.yaw.sin());
+                let (dx, dz) = (-d.x * k, -d.y * k * 1.2);
+                m.cam.x = cam0.x + dx * cs + dz * sn;
+                m.cam.z = cam0.z - dx * sn + dz * cs;
+                m.world.rdrag = Some((start, cam0, true));
+            }
+        } else {
+            m.world.rdrag = None;
+        }
+    }
+    let enemy_hover = hover_id.and_then(|id| g.entities.get(&id)).is_some_and(|e| g.players[e.owner].team != my_team);
+    if resp.clicked_by(egui::PointerButton::Primary) {
+        let p = resp.interact_pointer_pos().unwrap_or_default();
+        if let Some(mode) = m.mode.clone() {
+            if let Some((x, z)) = m.world.ground {
+                click_mode(m, mode, x, z, pick(&marks, p, |_| true), shift);
+            }
+        } else if let Some(id) = pick(&marks, p, |mk| g.entities.contains_key(&mk.id)) {
+            let e = &g.entities[&id];
+            let def_id = e.catalog_id.clone().unwrap_or_default();
+            let double = m
+                .world
+                .last_click
+                .as_ref()
+                .is_some_and(|(t, d)| t.elapsed().as_millis() < 320 && *d == def_id);
+            if double && e.owner == me && e.kind == EntityKind::Unit {
+                let same: Vec<EntityId> = marks
+                    .iter()
+                    .filter(|mk| mine_pick(mk) && rect.contains(mk.at))
+                    .filter(|mk| g.entities[&mk.id].catalog_id.as_deref() == Some(def_id.as_str()))
+                    .map(|mk| mk.id)
+                    .collect();
+                m.sel = same;
+            } else if shift && e.owner == me {
+                if let Some(i) = m.sel.iter().position(|s| *s == id) {
+                    m.sel.remove(i);
+                } else {
+                    m.sel.push(id);
+                }
+            } else {
+                m.sel = vec![id];
+            }
+            m.world.last_click = Some((Instant::now(), def_id));
+        } else if !shift {
+            m.sel.clear();
+        }
+    }
+    let right_click = resp.clicked_by(egui::PointerButton::Secondary);
+    if right_click {
+        if m.mode.is_some() {
+            m.mode = None;
+        } else if let (Some((x, z)), Some(p)) = (m.world.ground, resp.interact_pointer_pos()) {
+            let target = pick(&marks, p, |_| true);
+            context(m, x, z, target);
+        }
+    }
+    // Cursor and boarding hint.
+    if m.mode.is_some() || (enemy_hover && !m.sel.is_empty()) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+    }
+}
+
+/// Pick the entity under a screen point: the nearest mark whose disc holds it.
+fn pick(marks: &[Mark], p: Pos2, ok: impl Fn(&Mark) -> bool) -> Option<EntityId> {
+    marks
+        .iter()
+        .filter(|mk| ok(mk))
+        .map(|mk| ((mk.at - p).length() / mk.r.max(10.0), mk))
+        .filter(|(d, _)| *d < 1.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0).then((a.1.kind == EntityKind::Building).cmp(&(b.1.kind == EntityKind::Building))))
+        .map(|(_, mk)| mk.id)
+}
+
+/// Building centre snapped to the 2-unit grid (`G.snapB`).
+pub fn snap(size: f32, x: f32, z: f32) -> (f32, f32) {
+    let cs = 2.0;
+    let odd = (size as i32) % 2 == 1;
+    let f = |v: f32| {
+        if odd {
+            (v / cs).floor() * cs + cs / 2.0
+        } else {
+            (v / cs).round() * cs
+        }
+    };
+    (f(x), f(z))
+}
+
+fn milli(v: f32) -> i32 {
+    (v * 1000.0).round() as i32
+}
+
+fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId>, shift: bool) {
+    let units: Vec<EntityId> = own_units(m);
+    match mode {
+        Mode::Place { def, builders } => {
+            let s = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
+            let (sx, sz) = snap(s, x, z);
+            let ok = m.submit(Command::Construct {
+                builders,
+                building_id: def,
+                x: milli(sx),
+                z: milli(sz),
+            });
+            if ok && !shift {
+                m.mode = None;
+            }
+        }
+        Mode::Power(id) => {
+            m.submit(Command::ActivatePower { power_id: id, x: milli(x), z: milli(z) });
+            m.mode = None;
+        }
+        Mode::Guard => {
+            m.submit(Command::Guard { ids: units, x: milli(x), z: milli(z), radius: 30_000 });
+            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+            m.mode = None;
+        }
+        Mode::Mission(doc) => {
+            let ids: Vec<EntityId> = units
+                .iter()
+                .copied()
+                .filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["auton"].as_array().is_some_and(|a| a.iter().any(|v| v == doc.as_str()))))
+                .collect();
+            m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
+            m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));
+            m.mode = None;
+        }
+        Mode::Sweep => {
+            let engs: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).collect();
+            m.submit(Command::Sweep { ids: engs, x: milli(x), z: milli(z) });
+            m.ping(milli(x), milli(z), theme::GOLD);
+            m.mode = None;
+        }
+        Mode::AttackMove => {
+            let enemy = target.filter(|t| is_enemy(m, *t));
+            if let Some(t) = enemy {
+                m.submit(Command::Attack { ids: units, target: t });
+            } else {
+                m.submit(Command::AttackMove { ids: units, x: milli(x), z: milli(z) });
+            }
+            m.ping(milli(x), milli(z), theme::hex(0xff9944));
+            m.mode = None;
+        }
+    }
+}
+
+pub fn own_units(m: &Match) -> Vec<EntityId> {
+    let g = m.game();
+    m.sel
+        .iter()
+        .filter(|id| g.entities.get(id).is_some_and(|e| e.owner == m.me && e.kind == EntityKind::Unit))
+        .copied()
+        .collect()
+}
+fn is_enemy(m: &Match, id: EntityId) -> bool {
+    let g = m.game();
+    g.entities
+        .get(&id)
+        .is_some_and(|e| g.players[e.owner].team != m.team())
+}
+
+/// Right click with a selection (`context()` in ui.js).
+fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
+    let g = m.game();
+    let me = m.me;
+    let es: Vec<&faultline_core::Entity> = m.sel.iter().filter_map(|id| g.entities.get(id)).filter(|e| e.owner == me).collect();
+    if es.is_empty() {
+        return;
+    }
+    let units: Vec<&faultline_core::Entity> = es.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
+    let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
+    if units.is_empty() {
+        // Buildings that train units: set the rally point.
+        let blds: Vec<EntityId> = es.iter().filter(|e| e.kind == EntityKind::Building && e.construction.is_none()).map(|e| e.id).collect();
+        for b in &blds {
+            m.submit(Command::Rally { building: *b, x: milli(x), z: milli(z) });
+        }
+        if !blds.is_empty() {
+            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+        }
+        return;
+    }
+    // An empty civilian building: whoever fits moves in.
+    if let Some(v) = target.and_then(|id| g.civ_vacant(id)) {
+        let mut v = v.clone();
+        v.owner = me;
+        let fits: Vec<EntityId> = units.iter().filter(|u| g.can_enter(u, &v)).map(|u| u.id).collect();
+        if !fits.is_empty() {
+            let (tx, tz, tid) = (v.x, v.z, v.id);
+            m.submit(Command::Enter { ids: fits, target: tid });
+            m.ping(tx, tz, theme::hex(0x6fc3ff));
+            return;
+        }
+    }
+    let t = target.and_then(|id| g.entities.get(&id));
+    // Autonomous units on a zone: right click moves the zone.
+    let zoned: Vec<(EntityId, String)> = units.iter().filter_map(|u| u.mission.as_ref().map(|ms| (u.id, ms.doc.clone()))).collect();
+    if !zoned.is_empty() && zoned.len() == units.len() && !t.is_some_and(|t| g.players[t.owner].team != m.team()) {
+        let doc = if zoned[0].1 == "dead" { "sead".to_owned() } else { zoned[0].1.clone() };
+        let ids: Vec<EntityId> = zoned.iter().map(|z| z.0).collect();
+        m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
+        m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));
+        return;
+    }
+    // Engineers right-clicking an enemy mine or obstacle sweep it.
+    let sweep = t.filter(|t| t.kind == EntityKind::Building && g.players[t.owner].team != m.team()).and_then(|t| {
+        let d = cat::def_of(t);
+        let obstacle = d.is_some_and(|d| d["mine"].is_object() || d["obst"] == true || d["obst"] == 1);
+        let all_eng = units.iter().all(|u| cat::def_of(u).is_some_and(|d| d["eng"] == true || d["eng"] == 1));
+        (obstacle && all_eng).then_some((t.x, t.z))
+    });
+    if let Some((tx, tz)) = sweep {
+        m.submit(Command::Sweep { ids, x: tx, z: tz });
+        m.ping(tx, tz, theme::GOLD);
+        return;
+    }
+    let t = target.and_then(|id| g.entities.get(&id));
+    if let Some(t) = t {
+        if g.players[t.owner].team != m.team() {
+            let (tx, tz) = (t.x, t.z);
+            let tid = t.id;
+            m.submit(Command::Attack { ids, target: tid });
+            m.ping(tx, tz, theme::hex(0xff5544));
+            return;
+        }
+    }
+    // Derricks and refineries are objectives.
+    let mx = milli(x);
+    let mz = milli(z);
+    if let Some(o) = g.objectives.iter().find(|o| {
+        let d = ((o.x - mx) as f64).hypot((o.z - mz) as f64);
+        d < f64::from(o.radius.max(4000)) && o.owner.is_none_or(|p| g.players[p].team != m.team())
+    }) {
+        let cap: Vec<EntityId> = units
+            .iter()
+            .filter(|e| cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true)))
+            .map(|e| e.id)
+            .collect();
+        if !cap.is_empty() {
+            let (oid, ox, oz) = (o.id, o.x, o.z);
+            m.submit(Command::Capture { ids: cap, objective: oid });
+            m.ping(ox, oz, Color32::WHITE);
+            return;
+        }
+    }
+    if let Some(t) = t {
+        if t.owner == me {
+            let carrier = t.id;
+            let fits: Vec<EntityId> = units.iter().filter(|u| u.id != carrier && g.can_enter(u, t)).map(|u| u.id).collect();
+            if !fits.is_empty() {
+                let (tx, tz) = (t.x, t.z);
+                m.submit(Command::Enter { ids: fits, target: carrier });
+                m.ping(tx, tz, theme::hex(0x6fc3ff));
+                return;
+            }
+            if t.kind == EntityKind::Building {
+                let builders: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "builder").map(|u| u.id).collect();
+                if !builders.is_empty() && (t.construction.is_some() || t.hp < t.spec.hp) {
+                    let (tx, tz, tid) = (t.x, t.z, t.id);
+                    m.submit(Command::Work { builders, building: tid });
+                    m.ping(tx, tz, theme::hex(0x6fc3ff));
+                    return;
+                }
+                let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
+                let role = cat::role_of(t);
+                if !haulers.is_empty() && (role == "depot" || role == "hq") {
+                    m.submit(Command::Haul { ids: haulers, pile: None });
+                    return;
+                }
+            }
+        }
+    }
+    let haulers: Vec<EntityId> = units.iter().filter(|u| cat::role_of(u) == "hauler").map(|u| u.id).collect();
+    if !haulers.is_empty() {
+        if let Some(p) = g.piles.iter().find(|p| p.amount > 0 && ((p.x - mx) as f64).hypot((p.z - mz) as f64) < 6000.0) {
+            let (pid, px, pz) = (p.id, p.x, p.z);
+            m.submit(Command::Haul { ids: haulers, pile: Some(pid) });
+            m.ping(px, pz, theme::GOLD);
+            return;
+        }
+    }
+    m.submit(Command::Move { ids, x: mx, z: mz });
+    m.ping(mx, mz, theme::hex(0x66ff99));
+    let _ = MsgKind::Info;
+}
+
+
+/* ---------- 3D scene helpers ---------- */
+
+/// Per-entity drawing state the simulation doesn't keep: heading, turret,
+/// flight height, walk cycle.
+pub struct View {
+    x: f32,
+    z: f32,
+    rot: f32,
+    turret: f32,
+    alt: f32,
+    moving: f32,
+}
+
+/// Turn angle `a` toward `b` by fraction `k`, the short way round.
+fn turn(a: f32, b: f32, k: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    let mut d = (b - a) % tau;
+    if d > std::f32::consts::PI {
+        d -= tau;
+    }
+    if d < -std::f32::consts::PI {
+        d += tau;
+    }
+    a + d * k
+}
+
+fn lin(h: u32) -> [f32; 3] {
+    crate::assets3d::hex_linear(h)
+}
+
+/// Materials per player and faction (`matFor` in render.js).
+struct Mats {
+    team: Vec<[f32; 3]>,
+    dust: [f32; 3],
+    dusty: f32,
+}
+impl Mats {
+    fn new(m: &Match, w: Option<&crate::assets3d::World>) -> Self {
+        let colors = cat::cat().raw()["constants"]["COLORS"].as_array().cloned().unwrap_or_default();
+        let team = m
+            .seats
+            .iter()
+            .map(|s| lin(colors.get(s.color).and_then(|c| c["hex"].as_u64()).unwrap_or(0xa0a0a0) as u32))
+            .collect();
+        let dust = w.map_or([0.5, 0.45, 0.38], |w| {
+            let mm = &w.info["layerMeans"][0];
+            let c = |i: usize| crate::assets3d::srgb_to_linear(mm[i].as_f64().unwrap_or(0.6) as f32) * 1.15;
+            [c(0), c(1), c(2)]
+        });
+        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.5 } }
+    }
+    fn paint(f: Option<&str>) -> [[f32; 3]; 3] {
+        let p = f.and_then(|f| cat::cat().faction(f)).map(|f| f["paint"].clone());
+        let h = |i: usize, d: u32| p.as_ref().and_then(|p| p[i].as_u64()).map_or(d, |v| v as u32);
+        [lin(h(0, 0x8a8a80)), lin(h(1, 0x6a6a62)), lin(h(2, 0x4a4a44))]
+    }
+    fn inst(&self, owner: usize, faction: Option<&str>, building: bool) -> view3d::Inst {
+        let mut i = view3d::Inst::new(Mat4::IDENTITY);
+        let t = self.team.get(owner).copied().unwrap_or([0.6, 0.6, 0.6]);
+        let p = Self::paint(faction);
+        i.team = [t[0], t[1], t[2], 1e4];
+        i.pa = [p[0][0], p[0][1], p[0][2], 0.55];
+        i.pb = [p[1][0], p[1][1], p[1][2], self.dusty];
+        i.pc = [p[2][0], p[2][1], p[2][2], 0.0];
+        i.dust = [self.dust[0], self.dust[1], self.dust[2], if building { 0.5 } else { 0.0 }];
+        i.tint[3] = if building { 3.0 } else { 0.0 };
+        i
+    }
+    fn neutral(&self) -> view3d::Inst {
+        let mut i = self.inst(usize::MAX, None, true);
+        let t = lin(0xa0a0a0);
+        i.team = [t[0], t[1], t[2], 1e4];
+        i
+    }
+}
+
+/// Every part of a model, placed under `base`, with optional per-part
+/// animation rotations about the part's pivot.
+fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base: Mat4, inst: view3d::Inst, anim: impl Fn(&str) -> Option<Mat4>) {
+    let mut world: Vec<Mat4> = Vec::with_capacity(model.parts.len());
+    for (k, p) in model.parts.iter().enumerate() {
+        let (parent, pp) = match p.parent.and_then(|i| world.get(i).map(|w| (*w, model.parts[i].pivot))) {
+            Some((w, pv)) => (w, pv),
+            None => (base, Vec3::ZERO),
+        };
+        let local = Mat4::from_translation(p.pivot - pp) * anim(&p.name).unwrap_or(Mat4::IDENTITY);
+        let w = parent * local;
+        world.push(w);
+        let mut i = inst;
+        i.m = w.to_cols_array_2d();
+        out.push(view3d::Draw { part: model.first + k as u32, inst: i });
+    }
+}
+
+/// Upload versions shared by every match, so a new match never reuses an old number.
+static FOW_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Fog-of-war brightness per vision cell, blurred and eased like `updFow`.
+fn fow_grid(g: &Game, w: &mut WorldCache, team: u8, fogged: bool, dt: f32) -> (u64, Arc<Vec<u8>>, u32) {
+    let n = g.vision.size.max(1);
+    if !fogged {
+        if w.fow_out.len() != n * n || w.fow_out.first() != Some(&255) {
+            w.fow_out = Arc::new(vec![255; n * n]);
+            w.fow_ver = FOW_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        }
+        return (w.fow_ver, w.fow_out.clone(), n as u32);
+    }
+    let first = w.fow.len() != n * n;
+    if first {
+        w.fow = vec![0.0; n * n];
+    }
+    let mut a = vec![0f32; n * n];
+    for z in 0..n {
+        for x in 0..n {
+            let (now, seen) = g.vision.cell_state(team, x, z);
+            a[z * n + x] = if now { 255.0 } else if seen { 105.0 } else { 0.0 };
+        }
+    }
+    let mut b = vec![0f32; n * n];
+    for z in 0..n {
+        for x in 0..n {
+            let i = z * n + x;
+            b[i] = (a[i - (x > 0) as usize] + a[i] * 2.0 + a[i + (x < n - 1) as usize]) * 0.25;
+        }
+    }
+    let k = if first { 1.0 } else { (dt * 6.0).min(1.0) };
+    let mut changed = false;
+    for z in 0..n {
+        for x in 0..n {
+            let i = z * n + x;
+            let t = (b[if z > 0 { i - n } else { i }] + b[i] * 2.0 + b[if z < n - 1 { i + n } else { i }]) * 0.25;
+            let c = w.fow[i];
+            let v = c + (t - c) * k;
+            if (v - c).abs() > 0.2 {
+                changed = true;
+            }
+            w.fow[i] = v;
+        }
+    }
+    if std::env::var("FL_DEBUG_FOW").is_ok() {
+        let lit = w.fow.iter().filter(|v| **v > 200.0).count();
+        eprintln!("fow n={n} lit={lit} dark={}", w.fow.iter().filter(|v| **v < 10.0).count());
+    }
+    if changed || first || w.fow_out.len() != n * n {
+        w.fow_out = Arc::new(w.fow.iter().map(|v| v.clamp(0.0, 255.0) as u8).collect());
+        w.fow_ver = FOW_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    }
+    (w.fow_ver, w.fow_out.clone(), n as u32)
+}

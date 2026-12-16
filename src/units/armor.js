@@ -430,6 +430,28 @@ export const IFV = {
     b.lathe([[.001, 0], [.12, 0], [.12, .2], [.06, .3], [.001, .32]], 0, 4.1, mz, 0xb4b2a6, { axis: 'y', seg: 10 }); antenna(b, 0, 4.4, mz, .5);
     b.meta.mh = 3.3;
   },
+  /* Leonidas: Stryker carrying a high-power microwave array, one big flat panel of emitter tiles on a slewing yoke over the rear deck */
+  leonidas(b) {
+    stryker(b);
+    cupola(b, -.52, 1.86, .68, .27, .14, 6);
+    /* generator and chiller packs forward of the mount */
+    cb(b, .9, .4, .9, .5, 2.06, .1, 'p', .04); b.box(.66, .02, .6, .5, 2.27, .1, 't'); for (let i = 0; i < 4; i++) b.box(.03, .28, .7, .96, 2.06, -.2 + i * .2, 'k');
+    cb(b, .6, .3, .6, -.58, 2.01, -.1, 'd', .04); b.cyl(.2, .03, -.58, 2.17, -.1, 'k', { seg: 12 });
+    b.sym(s => { antenna(b, s * .95, 1.86, -2.62, 1.6); b.cyl(.04, .14, s * .95, 1.93, -2.62, 'd', { seg: 6 }); });
+    const tz = -1.4; cb(b, .9, .12, .9, 0, 1.92, tz, 'd', .03);
+    b.part('turret', [0, 1.98, tz]);
+    b.cyl(.34, .1, 0, 2.03, tz, 'd', { seg: 14 }); b.cyl(.2, .5, 0, 2.3, tz, 'p', { seg: 10 });
+    b.sym(s => { cb(b, .1, .9, .26, s * .98, 2.75, tz, 'p', .03); b.cyl(.09, .04, s * 1.05, 3.0, tz, 'd', { rz: HP, seg: 8 }); });
+    b.box(1.9, .1, .22, 0, 2.36, tz, 'p');
+    /* the array: frame, radome face, tile grid, cooling fins behind */
+    const py = 3.0, pz = tz + .12, tilt = -.16;
+    b.box(1.82, 1.5, .16, 0, py, pz, 'p', { rx: tilt }); b.box(1.7, 1.38, .03, 0, py + .015, pz + .09, 0xb4b2a6, { rx: tilt, rough: .6 });
+    for (let i = 1; i < 6; i++) b.box(.015, 1.38, .012, -.85 + i * .283, py + .017, pz + .108, 'd', { rx: tilt });
+    for (let j = 1; j < 5; j++) b.box(1.7, .015, .012, 0, py - .69 + j * .276, pz + .1 + (j - 2.5) * .045, 'd', { rx: tilt });
+    for (let i = 0; i < 7; i++) b.box(.04, 1.2, .1, -.72 + i * .24, py - .02, pz - .13, 'k', { rx: tilt });
+    cb(b, .3, .2, .2, 0, py + .86, pz - .1, 'd', .03); b.cyl(.05, .02, 0, py + .86, pz + .01, 'g', { rx: HP, seg: 8 });
+    b.meta.mh = 3.9;
+  },
   /* ZBD-04A fitted out as a command post: boat-nosed tracked hull, 100 mm gun with a 30 mm cannon beside it, radar mast aft */
   zbd(b) {
     tracks(b, 2.36, 4.9, .8, 6);

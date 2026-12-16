@@ -1,0 +1,161 @@
+//! Catalog lookups the HUD needs: names, descriptions, costs and pictures,
+//! read from the same `catalog.json` the simulation uses.
+
+use eframe::egui::Color32;
+use faultline_core::{Entity, EntityKind, Faction, Game, GameCatalog};
+use serde_json::Value;
+
+pub fn cat() -> &'static GameCatalog {
+    GameCatalog::embedded()
+}
+pub fn faction(f: Faction) -> &'static Value {
+    cat().faction(f.key()).expect("faction in catalog")
+}
+pub fn faction_name(f: Faction) -> &'static str {
+    faction(f)["name"].as_str().unwrap_or("")
+}
+pub fn faction_ui(f: Faction) -> Color32 {
+    crate::theme::css(faction(f)["ui"].as_str().unwrap_or("#6fa8dc"))
+}
+/// What a faction calls a building role ("Motor Pool" for factory).
+pub fn role_name(f: Faction, role: &str) -> String {
+    faction(f)["names"][role].as_str().unwrap_or(role).to_owned()
+}
+pub fn general(id: &str) -> Option<&'static Value> {
+    cat().general(id)
+}
+pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or("")
+}
+pub fn n(v: &Value, k: &str) -> f64 {
+    v[k].as_f64().unwrap_or(0.0)
+}
+pub const FACTIONS: [Faction; 3] = [Faction::Coalition, Faction::Meridian, Faction::Ashfall];
+
+/// Player colours (`COLORS` in data.js).
+pub fn colors() -> Vec<(String, Color32)> {
+    cat().raw()["constants"]["COLORS"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| {
+                    (
+                        s(c, "name").to_owned(),
+                        crate::theme::hex(c["hex"].as_u64().unwrap_or(0x888888) as u32),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Unit or building definition of an entity.
+pub fn def_of(e: &Entity) -> Option<&'static Value> {
+    let id = e.catalog_id.as_deref()?;
+    match e.kind {
+        EntityKind::Building => cat().building(id),
+        _ => cat().unit(id),
+    }
+}
+pub fn role_of(e: &Entity) -> &'static str {
+    def_of(e).map_or("", |d| s(d, "role"))
+}
+/// Building definition for a role, taking a researched power-plant upgrade
+/// into account (`bldFor` in data.js).
+pub fn bld_for(game: &Game, owner: usize, role: &str) -> Option<&'static Value> {
+    let f = game.players.get(owner)?.faction;
+    let base = cat().building(&format!("{}_{}", f.key(), role));
+    if role == "power" {
+        if let Some(up) = cat().building(&format!("{}_power2", f.key())) {
+            if game.players[owner].upgrades.contains(s(up, "needUp")) {
+                return Some(up);
+            }
+        }
+    }
+    base
+}
+/// Picture id: units by id, buildings `b_<role>`, powers `p_<id>`.
+pub fn pic_id(def: &Value) -> String {
+    match s(def, "kind") {
+        "bld" => format!("b_{}", s(def, "role")),
+        "unit" => s(def, "id").to_owned(),
+        _ => format!("p_{}", s(def, "id")),
+    }
+}
+pub fn power(id: &str) -> Option<&'static Value> {
+    cat().power(id)
+}
+pub fn upgrade(id: &str) -> Option<&'static Value> {
+    cat().upgrade(id)
+}
+/// The upgrades a faction can buy.
+pub fn upgrades(f: Faction) -> Vec<&'static Value> {
+    cat().raw()["upgrades"][f.key()]
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default()
+}
+pub fn difficulty_names() -> [(&'static str, &'static str); 4] {
+    [("easy", "Easy"), ("medium", "Medium"), ("hard", "Hard"), ("brutal", "Brutal")]
+}
+pub fn maps() -> Vec<&'static Value> {
+    cat().raw()["maps"].as_array().map(|a| a.iter().collect()).unwrap_or_default()
+}
+pub fn map(id: &str) -> Option<&'static Value> {
+    cat().map(id)
+}
+pub fn biome(id: &str) -> Option<&'static Value> {
+    cat().biome(id)
+}
+/// Weapon type names (`WT` in ui.js).
+pub fn weapon_type(t: &str) -> &'static str {
+    match t {
+        "laser" => "Laser",
+        "thermo" => "Thermobaric",
+        "emp" => "EMP",
+        "charge" => "Demolition",
+        "bullet" => "Small arms",
+        "autocannon" => "Autocannon",
+        "cannon" => "Tank gun",
+        "missile" => "Guided missile",
+        "sam" => "Anti-air missile",
+        "arty" => "Artillery",
+        "rocket" => "Rockets",
+        "bomb" => "Bombs",
+        "kamikaze" => "Warhead",
+        "microwave" => "Microwave",
+        _ => "Weapon",
+    }
+}
+/// `statLine` in ui.js: HP, weapon, range, speed, cargo, power.
+pub fn stat_line(d: &Value) -> String {
+    let mut p = vec![format!("HP {}", n(d, "hp"))];
+    let w = &d["w"];
+    if w.is_object() {
+        let burst = w["burst"].as_f64().map_or(String::new(), |b| format!("×{b}"));
+        p.push(format!("{} {}{}", weapon_type(s(w, "type")), n(w, "dmg"), burst));
+        p.push(format!("Range {}", n(w, "range")));
+    }
+    if n(d, "speed") > 0.0 {
+        p.push(format!("Speed {}", n(d, "speed")));
+    }
+    if n(d, "cap") > 0.0 {
+        p.push(format!("Carries ${}", n(d, "cap")));
+    }
+    let pw = n(d, "power");
+    if pw > 0.0 {
+        p.push(format!("Power +{pw}"));
+    } else if pw < 0.0 {
+        p.push(format!("Power {pw}"));
+    }
+    p.join(" · ")
+}
+/// "Requires Barracks or Motor Pool"
+pub fn req_text(f: Faction, req: &Value) -> String {
+    let roles: Vec<String> = match req {
+        Value::String(r) => vec![role_name(f, r)],
+        Value::Array(a) => a.iter().filter_map(Value::as_str).map(|r| role_name(f, r)).collect(),
+        _ => vec![],
+    };
+    format!("Requires {}", roles.join(" or "))
+}
