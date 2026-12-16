@@ -10,6 +10,8 @@ use serde_json::Value;
 use std::sync::OnceLock;
 
 const EMBEDDED_CATALOG: &str = include_str!("../data/catalog.json");
+/// Rust-only logistics additions (see [`merge_logistics`]).
+const EMBEDDED_LOGISTICS: &str = include_str!("../data/logistics.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
@@ -127,6 +129,52 @@ fn expand_points(
     points
 }
 
+/// Merge the Rust-side logistics file into a parsed catalog: every
+/// faction's hauler gets the `hauler` tag and is also trained at the depot
+/// (Logistics Hub), and the file's hauler upgrades are added to the
+/// faction's upgrade list, researched at the depot.
+pub fn merge_logistics(raw: &mut Value, extra: &Value) {
+    let factions: Vec<(String, String)> = raw["factions"]
+        .as_object()
+        .map(|o| {
+            o.iter()
+                .filter_map(|(f, d)| Some((f.clone(), d["hauler"].as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (f, hauler) in &factions {
+        if let Some(tags) = raw["units"][hauler.as_str()]["tags"].as_array_mut() {
+            if !tags.iter().any(|t| t == "hauler") {
+                tags.push("hauler".into());
+            }
+        }
+        if let Some(trains) = raw["factions"][f.as_str()]["trains"].as_object_mut() {
+            let depot = trains
+                .entry("depot")
+                .or_insert_with(|| Value::Array(Vec::new()));
+            if let Some(list) = depot.as_array_mut() {
+                if !list.iter().any(|v| v == hauler.as_str()) {
+                    list.push(hauler.as_str().into());
+                }
+            }
+        }
+    }
+    for u in extra["upgrades"].as_array().into_iter().flatten() {
+        let (Some(id), Some(f)) = (u["id"].as_str(), u["f"].as_str()) else {
+            continue;
+        };
+        if raw["upgradesById"].get(id).is_some() {
+            continue;
+        }
+        if let Some(by_id) = raw["upgradesById"].as_object_mut() {
+            by_id.insert(id.to_owned(), u.clone());
+        }
+        if let Some(list) = raw["upgrades"][f].as_array_mut() {
+            list.push(u.clone());
+        }
+    }
+}
+
 impl GameCatalog {
     /// Parse a catalog JSON document and reject unknown or incomplete schemas.
     pub fn from_json(source: &str) -> Result<Self, String> {
@@ -156,8 +204,12 @@ impl GameCatalog {
     pub fn embedded() -> &'static Self {
         static CATALOG: OnceLock<GameCatalog> = OnceLock::new();
         CATALOG.get_or_init(|| {
-            Self::from_json(EMBEDDED_CATALOG)
-                .expect("generated game catalog must be valid JSON with a supported schema")
+            let mut c = Self::from_json(EMBEDDED_CATALOG)
+                .expect("generated game catalog must be valid JSON with a supported schema");
+            let extra: Value =
+                serde_json::from_str(EMBEDDED_LOGISTICS).expect("logistics.json is valid JSON");
+            merge_logistics(&mut c.raw, &extra);
+            c
         })
     }
 

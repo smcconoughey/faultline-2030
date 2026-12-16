@@ -239,3 +239,113 @@ fn mixed_groups_take_an_auto_formation_by_role() {
     let d = (((p[0].0 - p[1].0) as f64).powi(2) + ((p[0].1 - p[1].1) as f64).powi(2)).sqrt();
     assert!(d >= 7000.0, "guns dispersed: {d}");
 }
+
+/// Each unit's own slot from its move order.
+fn slots(g: &Game, ids: &[EntityId]) -> Vec<(EntityId, i32, i32)> {
+    ids.iter()
+        .map(|id| match g.entities[id].order {
+            Order::Move { x, z } => (*id, x, z),
+            ref o => panic!("{o:?}"),
+        })
+        .collect()
+}
+
+fn dist(g: &Game, id: EntityId, x: i32, z: i32) -> f64 {
+    let e = &g.entities[&id];
+    (((e.x - x) as f64).powi(2) + ((e.z - z) as f64).powi(2)).sqrt()
+}
+
+#[test]
+fn a_group_reaches_its_own_slots() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 40_000);
+    let ids: Vec<EntityId> = (0..16)
+        .map(|i| {
+            spawn(
+                &mut g,
+                ["c_abrams", "c_javelin", "c_bradley", "c_humvee"][i as usize % 4],
+                x + (i % 4) * 3500,
+                z + (i / 4) * 3500,
+            )
+        })
+        .collect();
+    let (gx, gz) = field(&g, 0, 75_000);
+    g.command(0, Command::Move { ids: ids.clone(), x: gx, z: gz }).unwrap();
+    let want = slots(&g, &ids);
+    for _ in 0..30 * 45 {
+        g.step();
+    }
+    for (id, sx, sz) in want {
+        let d = dist(&g, id, sx, sz);
+        assert!(d < 4_500.0, "unit {id} stopped {d} from its slot");
+    }
+}
+
+#[test]
+fn units_drive_through_a_crowd_of_idle_friends() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 40_000);
+    // A block of idle infantry right across the route.
+    let (bx, bz) = field(&g, x, z + 16_000);
+    for i in 0..20 {
+        spawn(&mut g, "c_javelin", bx - 8000 + (i % 10) * 1800, bz + (i / 10) * 1800);
+    }
+    let tanks: Vec<EntityId> = (0..4).map(|i| spawn(&mut g, "c_abrams", x + i * 4000, z)).collect();
+    for _ in 0..30 {
+        g.step();
+    }
+    let (gx, gz) = field(&g, x + 6000, z + 34_000);
+    g.command(0, Command::Move { ids: tanks.clone(), x: gx, z: gz }).unwrap();
+    let want = slots(&g, &tanks);
+    for _ in 0..30 * 40 {
+        g.step();
+    }
+    for (id, sx, sz) in want {
+        let d = dist(&g, id, sx, sz);
+        assert!(d < 4_500.0, "tank {id} held up {d} short by the crowd");
+    }
+}
+
+#[test]
+fn two_groups_crossing_head_on_both_arrive() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 40_000);
+    let (x2, z2) = field(&g, x, z + 36_000);
+    let a: Vec<EntityId> = (0..6).map(|i| spawn(&mut g, "c_bradley", x + (i % 3) * 3500, z + (i / 3) * 3500)).collect();
+    let b: Vec<EntityId> = (0..6).map(|i| spawn(&mut g, "c_bradley", x2 + (i % 3) * 3500, z2 + (i / 3) * 3500)).collect();
+    g.command(0, Command::Move { ids: a.clone(), x: x2 + 3500, z: z2 }).unwrap();
+    g.command(0, Command::Move { ids: b.clone(), x: x + 3500, z }).unwrap();
+    let mut want = slots(&g, &a);
+    want.extend(slots(&g, &b));
+    for _ in 0..30 * 45 {
+        g.step();
+    }
+    for (id, sx, sz) in want {
+        let d = dist(&g, id, sx, sz);
+        assert!(d < 4_500.0, "unit {id} stopped {d} from its slot");
+    }
+}
+
+#[test]
+fn move_slots_never_fall_inside_buildings() {
+    let mut g = game();
+    let hq = g
+        .entities
+        .values()
+        .find(|e| e.owner == 0 && e.kind == EntityKind::Building)
+        .map(|e| (e.x, e.z))
+        .unwrap();
+    let (x, z) = field(&g, hq.0, hq.1 + 26_000);
+    let ids: Vec<EntityId> = (0..6).map(|i| spawn(&mut g, "c_humvee", x + i * 3000, z)).collect();
+    g.command(0, Command::Move { ids: ids.clone(), x: hq.0, z: hq.1 }).unwrap();
+    let t = g.terrain.as_ref().unwrap();
+    for (_, sx, sz) in slots(&g, &ids) {
+        let half = 6_000;
+        assert!(
+            (sx - hq.0).abs() >= half || (sz - hq.1).abs() >= half,
+            "slot ({sx}, {sz}) is inside the headquarters at {hq:?}"
+        );
+        let (cx, cz) = t.world_cell(sx, sz);
+        assert!(t.walkable_cell(cx, cz, false));
+    }
+}

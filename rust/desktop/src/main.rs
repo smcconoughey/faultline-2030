@@ -21,6 +21,7 @@ mod fx;
 mod hud;
 mod icons;
 mod menu;
+mod prefs;
 mod theme;
 mod view3d;
 mod world;
@@ -830,6 +831,7 @@ impl Match {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        prefs::apply(&ctx);
         let screen = ctx.content_rect();
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {
