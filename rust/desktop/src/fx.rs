@@ -438,6 +438,12 @@ impl Fx {
             self.emit(Kind::Glow, p + Vec3::Y * y, Vec3::ZERO, dt * 1.2, w * 1.6, w * 1.6, [1.0, 0.82, 0.25], a, 0.0, 0.0);
         }
     }
+    /// Active protection shooting down a missile above a vehicle.
+    pub fn intercept(&mut self, p: Vec3) {
+        self.star(p, 0.9, 0.12, [1.0, 0.9, 0.6]);
+        self.spark(p, 10, 8.0);
+        self.smoke(p, Vec3::Y * 0.6, 1.2, 0.5, 1.6, [0.55, 0.53, 0.5], 0.45, 0.3, 0.8);
+    }
     /// Rings when a crate is claimed.
     pub fn crate_open(&mut self, p: Vec3) {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.9, 1.5, 5.0, [1.0, 0.82, 0.25], 0.9, 0.0, 0.0);

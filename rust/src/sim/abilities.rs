@@ -108,7 +108,8 @@ impl Game {
     pub fn hidden(&self, team: u8, e: &Entity) -> bool {
         let def = unit_def(e);
         let still = e.still_since + 1 < self.tick;
-        let camo_still = (has(def, "ghillie") || has(def, "camo")) && still;
+        let camo = has(def, "camo") && self.choice(e.owner) == Some("camo");
+        let camo_still = (has(def, "ghillie") || camo) && still;
         if !(has(def, "stealth") || has(def, "infil") || camo_still) {
             return false;
         }
@@ -137,6 +138,9 @@ impl Game {
             let def = unit_def(e);
             let team = teams[e.owner];
             let mut det = number(def, "det") * 1000.0;
+            if Game::scout_kit(e) {
+                det = det.max(number(def, "sight") * 1350.0 * 0.8);
+            }
             if e.kind == EntityKind::Building
                 && def.is_some_and(|d| d["role"] == "aa")
                 && e.construction.is_none()

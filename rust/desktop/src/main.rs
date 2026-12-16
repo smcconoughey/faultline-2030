@@ -362,7 +362,8 @@ impl Match {
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Promoted { .. }
                     | faultline_core::GameEvent::Sold { .. }
-                    | faultline_core::GameEvent::CrateOpened { .. }) {
+                    | faultline_core::GameEvent::CrateOpened { .. }
+                    | faultline_core::GameEvent::Intercepted { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             hud::on_event(self, ev);

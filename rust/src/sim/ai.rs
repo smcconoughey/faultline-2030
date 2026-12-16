@@ -874,6 +874,40 @@ impl Game {
         // Support units follow the army.
         if t > a.misc_at {
             a.misc_at = t + 6.0;
+            // Doctrine: Meridian toggles Overcharge with spare power; the
+            // others commit to one pick for the match.
+            let ch = &catalog.raw()["choices"][faction];
+            let req = ch["req"].as_str().unwrap_or("");
+            if self.has_completed_role(owner, req) && self.players[owner].choice_until <= self.tick {
+                let opts: Vec<&str> = ch["opts"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()).collect();
+                let p = &self.players[owner];
+                let want = if faction == "meridian" {
+                    let weak = buildings.iter().any(|b| b.role == "power" && b.hp * 2 < b.max_hp);
+                    Some(if p.power - p.power_use >= 3 && !weak { "oc" } else { "safe" })
+                } else if p.choice.is_none() && !opts.is_empty() {
+                    Some(opts[(owner * 7 + self.players.len()) % opts.len()])
+                } else {
+                    None
+                };
+                if let Some(w) = want {
+                    if p.choice.as_deref().unwrap_or("safe") != w {
+                        let _ = self.command(owner, Command::Choose { id: w.to_owned() });
+                    }
+                }
+            }
+            // Coalition fits kits to tanks and spotters when flush.
+            if faction == "coalition" && self.players[owner].credits > 900 {
+                let bare = |u: &&&Seen| self.entities.get(&u.id).is_some_and(|e| e.kit.is_none());
+                let pick = army
+                    .iter()
+                    .filter(bare)
+                    .find(|u| u.def["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "tank")))
+                    .or_else(|| army.iter().filter(bare).find(|u| u.flag("paint") && u.def["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh"))));
+                if let Some(u) = pick {
+                    let kit = if u.flag("paint") { "scout" } else if u.id % 10 < 7 { "aps" } else { "fix" };
+                    let _ = self.command(owner, Command::Kit { ids: vec![u.id], id: kit.into() });
+                }
+            }
             let lead: Vec<&Seen> = army
                 .iter()
                 .copied()

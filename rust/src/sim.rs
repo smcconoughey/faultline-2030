@@ -9,6 +9,7 @@ mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
 mod vision;
 mod field;
+mod doctrine;
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};
@@ -517,6 +518,15 @@ pub struct Entity {
     /// Buildings: where new units gather.
     #[serde(default)]
     pub rally: Option<(i32, i32)>,
+    /// Coalition vehicle kit: aps, scout or fix.
+    #[serde(default)]
+    pub kit: Option<String>,
+    /// Tick the active protection system is ready again.
+    #[serde(default)]
+    pub aps_ready: u64,
+    /// Tick it last took damage.
+    #[serde(default)]
+    pub hit_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -553,6 +563,11 @@ pub struct Player {
     /// production. Mirrors `pl.exposed` in `src/sim.js`.
     #[serde(default)]
     pub exposed: bool,
+    /// Doctrine (`CHOICE` in data.js) and the tick it may be swapped again.
+    #[serde(default)]
+    pub choice: Option<String>,
+    #[serde(default)]
+    pub choice_until: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -658,6 +673,15 @@ pub enum Command {
     /// Sell a building for half its price.
     Sell {
         building: EntityId,
+    },
+    /// Pick the faction doctrine.
+    Choose {
+        id: String,
+    },
+    /// Fit a Coalition vehicle kit.
+    Kit {
+        ids: Vec<EntityId>,
+        id: String,
     },
 }
 
@@ -789,6 +813,23 @@ pub enum GameEvent {
         catalog_id: Option<String>,
         at: (i32, i32),
     },
+    /// A player picked a doctrine.
+    DoctrineChosen {
+        owner: usize,
+        id: String,
+        name: String,
+    },
+    /// A kit was fitted to a vehicle.
+    KitFitted {
+        id: EntityId,
+        owner: usize,
+        kit: String,
+    },
+    /// Active protection shot down an incoming missile or drone.
+    Intercepted {
+        id: EntityId,
+        at: (i32, i32),
+    },
     /// A supply crate is parachuting in.
     CrateDropped {
         id: u32,
@@ -908,6 +949,8 @@ impl Game {
                     rank: 0,
                     upgrades: Default::default(),
                     exposed: false,
+                    choice: None,
+                    choice_until: 0,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -1125,6 +1168,9 @@ impl Game {
                 xp: 0,
                 kills: 0,
                 rally: None,
+                kit: None,
+                aps_ready: 0,
+                hit_at: 0,
             },
         );
         Ok(id)
@@ -1223,6 +1269,8 @@ impl Game {
             Command::Unload { carrier, one } => self.unload(owner, carrier, one),
             Command::Rally { building, x, z } => self.set_rally(owner, building, x, z),
             Command::Sell { building } => self.sell(owner, building),
+            Command::Choose { id } => self.choose(owner, &id),
+            Command::Kit { ids, id } => self.give_kit(owner, &ids, &id),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -1261,7 +1309,9 @@ impl Game {
                     | Command::Research { .. }
                     | Command::Upgrade { .. }
                     | Command::Rally { .. }
-                    | Command::Sell { .. } => unreachable!(),
+                    | Command::Sell { .. }
+                    | Command::Choose { .. }
+                    | Command::Kit { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
                             return Err(GameError::EntityNotFound);
@@ -1498,6 +1548,9 @@ impl Game {
                 xp: 0,
                 kills: 0,
                 rally: None,
+                kit: None,
+                aps_ready: 0,
+                hit_at: 0,
             },
         );
         let builder = eligible
@@ -1952,6 +2005,8 @@ impl Game {
         let mut emp_events = Vec::new();
         let mut shot_events: Vec<GameEvent> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
+        let mut aps_events: Vec<EntityId> = Vec::new();
+        let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
         let tick = self.tick;
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
@@ -1978,6 +2033,14 @@ impl Game {
             }
             let jammed = entity.jam_until > tick;
             if entity.cooldown > 0 && !(jammed && tick % 5 == 0) {
+                entity.cooldown -= 1;
+            }
+            // Overcharge: base defenses reload 25% faster.
+            if entity.cooldown > 0
+                && entity.kind == EntityKind::Building
+                && tick % 4 == 0
+                && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
+            {
                 entity.cooldown -= 1;
             }
             if jammed && entity.kind == EntityKind::Unit {
@@ -2283,6 +2346,15 @@ impl Game {
                                     amount = amount * ability / 1000
                                         * field::rank_damage(entity)
                                         / 1000;
+                                    let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
+                                    amount = amount * mods.milli / 1000;
+                                    if mods.stun > 0 {
+                                        emp_events.push((target, mods.stun));
+                                    }
+                                    if mods.aps && !aps_events.contains(&target) {
+                                        aps_events.push(target);
+                                        amount = 0;
+                                    }
                                     if era {
                                         era_events.push(target);
                                     }
@@ -2402,6 +2474,13 @@ impl Game {
                         .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
                     if entity.emp_ticks == 0 && !low_power {
                         item.ticks_remaining = item.ticks_remaining.saturating_sub(1);
+                        // Overcharge: production runs 25% faster.
+                        if tick % 4 == 0
+                            && item.ticks_remaining > 1
+                            && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
+                        {
+                            item.ticks_remaining -= 1;
+                        }
                     }
                     if item.ticks_remaining == 0 {
                         let completed = entity.production.remove(0);
@@ -2454,7 +2533,8 @@ impl Game {
             let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
             let rally = source.rally;
             let unit_id = item.unit_id.clone();
-            let spec = self.outfit(owner, &unit_id, item.spec);
+            let mut spec = self.outfit(owner, &unit_id, item.spec);
+            self.doctrine_outfit(owner, &unit_id, &mut spec);
             if let Ok(id) = self.insert_entity(
                 owner,
                 EntityKind::Unit,
@@ -2539,6 +2619,15 @@ impl Game {
         for (id, amount) in damage {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.hp = e.hp.saturating_sub(amount);
+                if amount > 0 {
+                    e.hit_at = tick;
+                }
+            }
+        }
+        for id in aps_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.aps_ready = tick + doctrine::aps_cooldown(e);
+                self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
             }
         }
         self.events.extend(shot_events);
@@ -2563,6 +2652,7 @@ impl Game {
         self.apply_healing();
         self.update_generals();
         self.update_crates();
+        self.update_doctrines();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;

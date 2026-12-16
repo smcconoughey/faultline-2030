@@ -132,6 +132,17 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Building sold for ${credits}."), MsgKind::Info, None);
             }
         }
+        GameEvent::DoctrineChosen { owner, name, .. } => {
+            if mine(owner) {
+                m.msg(&format!("{name} in effect."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::KitFitted { owner, kit, .. } => {
+            if mine(owner) {
+                let name = cat::s(&cat::cat().raw()["kits"][kit.as_str()], "name").to_owned();
+                m.msg(&format!("{name} fitted."), MsgKind::Good, Some("kit"));
+            }
+        }
         GameEvent::CrateDropped { x, z, .. } => {
             m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
             m.ping(x, z, theme::GOLD);
@@ -279,7 +290,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Your {name} has gone over to the enemy."), MsgKind::Warn, None);
             }
         }
-        GameEvent::Entered { .. } | GameEvent::Exited { .. } | GameEvent::Fired { .. } => {}
+        GameEvent::Entered { .. } | GameEvent::Exited { .. } | GameEvent::Fired { .. } | GameEvent::Intercepted { .. } => {}
     }
 }
 
@@ -935,6 +946,33 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.off = !here && (b.research.is_some() || g.researching(me, &id) || pl.credits < cost);
                 out.push(btn);
             }
+            let ch = &cat::cat().raw()["choices"][g.players[me].faction.key()];
+            if ch["req"].as_str() == Some(role) {
+                let pl = &g.players[me];
+                let swap = ch["swap"].as_f64().unwrap_or(0.0);
+                let cur = pl.choice.as_deref().or(if pl.faction.key() == "meridian" { Some("safe") } else { None });
+                for o in ch["opts"].as_array().into_iter().flatten() {
+                    let id = cat::s(o, "id");
+                    let mut btn = Btn::txt(
+                        "doctrine",
+                        cat::s(o, "name"),
+                        Tip {
+                            title: cat::s(o, "name").into(),
+                            cls: format!(
+                                "{}{}",
+                                cat::s(ch, "title"),
+                                if swap > 0.0 { format!(" · switch every {swap}s") } else { " · permanent, pick one".into() }
+                            ),
+                            desc: cat::s(o, "desc").into(),
+                            ..Default::default()
+                        },
+                        Act::Cmd(Command::Choose { id: id.into() }),
+                    );
+                    btn.on = cur == Some(id);
+                    btn.off = pl.choice.as_deref() != Some(id) && (pl.choice_until > g.tick || (swap == 0.0 && pl.choice.is_some()));
+                    out.push(btn);
+                }
+            }
             if g.seats(b) > 0 {
                 out.push(Btn::txt(
                     "unload",
@@ -1048,6 +1086,33 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     );
     b.key = Some("S".into());
     out.push(b);
+    let kit_ok = |e: &&Entity| {
+        e.kit.is_none()
+            && cat::role_of(e).is_empty()
+            && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))
+    };
+    if g.players[me].faction.key() == "coalition" && units.iter().any(|e| cat::role_of(e).is_empty() && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))) {
+        let ids: Vec<EntityId> = units.iter().filter(|e| kit_ok(e)).map(|e| e.id).collect();
+        for kid in ["aps", "scout", "fix"] {
+            let kd = &cat::cat().raw()["kits"][kid];
+            let cost = cat::n(kd, "cost") as i32;
+            let mut btn = Btn::txt(
+                "kit",
+                cat::s(kd, "name"),
+                Tip {
+                    title: cat::s(kd, "name").into(),
+                    cls: format!("Vehicle kit · ${cost} each"),
+                    desc: format!("{} One kit per vehicle.", cat::s(kd, "desc")),
+                    ..Default::default()
+                },
+                Act::Cmd(Command::Kit { ids: ids.clone(), id: kid.into() }),
+            );
+            btn.sub = Some(theme::money(cost));
+            btn.cost = Some(cost);
+            btn.off = ids.is_empty() || g.players[me].credits < cost;
+            out.push(btn);
+        }
+    }
     if units.iter().any(|e| cat::role_of(e) == "hauler") {
         out.push(Btn::txt(
             "gather",

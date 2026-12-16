@@ -150,6 +150,9 @@ impl Game {
             if let Some(d) = def {
                 sight *= self.sight_mult(e.owner, d);
             }
+            if Game::scout_kit(e) {
+                sight *= 1.35;
+            }
             if e.jam_until > self.tick {
                 sight *= 0.6;
             }
