@@ -23,6 +23,7 @@ mod icons;
 mod menu;
 mod prefs;
 mod theme;
+mod trenches;
 mod view3d;
 mod world;
 
@@ -730,6 +731,27 @@ impl App {
                                 m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(42.0);
                             }
                         }
+                    }
+                    // FL_DIG=<unit>:<count>[:<secs>]: that many infantry (player 0) packed
+                    // in front of its base, left idle to dig in for <secs> (default 110).
+                    if let Ok(v) = std::env::var("FL_DIG") {
+                        let parts: Vec<&str> = v.split(':').collect();
+                        let id = parts.first().copied().unwrap_or("m_conscript").to_owned();
+                        let n: i32 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(10);
+                        let secs: u32 = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(110);
+                        if let Source::Local(g) = &mut m.src {
+                            let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
+                            let (cx, cz) = (sx - sx / 4, sz - sz / 4);
+                            g.players[0].credits += 100_000;
+                            for k in 0..n {
+                                let (x, z) = (cx + (k % 5 - 2) * 3000 + (k / 5 % 2) * 1500, cz + (k / 5) * 3200);
+                                g.command(0, Command::SpawnCatalogUnit { unit_id: id.clone(), x, z }).ok();
+                            }
+                            m.cam.x = cx as f32 / 1000.0;
+                            m.cam.z = cz as f32 / 1000.0 + 3.0;
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
+                        }
+                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                     }
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {

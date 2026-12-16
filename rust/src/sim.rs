@@ -11,6 +11,7 @@ mod vision;
 mod field;
 mod doctrine;
 mod fieldworks;
+pub use fieldworks::{Dig, DigStage};
 mod economy;
 mod autonomy;
 mod cargo;
@@ -616,6 +617,13 @@ pub struct Entity {
     /// aside for friends (see `motion.rs`).
     #[serde(default)]
     pub rest: Option<(i32, i32)>,
+    /// Group entrenchment of idle infantry (see `fieldworks.rs`).
+    #[serde(default)]
+    pub dig: fieldworks::Dig,
+    /// Fixed-wing flight direction, thousandths (0, 0 until it first flies;
+    /// see `aircraft.rs`).
+    #[serde(default)]
+    pub wing: (i16, i16),
     /// Spotting, scrap and per-unit tactical timers (see `tactics.rs`).
     #[serde(default)]
     pub tac: Tactics,
@@ -1023,6 +1031,14 @@ pub enum GameEvent {
     /// Active protection shot down an incoming missile or drone.
     Intercepted {
         id: EntityId,
+        at: (i32, i32),
+    },
+    /// An infantry group's position reached a new stage of digging in
+    /// (`DigStage` as a number: 1 trench .. 5 concealed).
+    DugIn {
+        id: EntityId,
+        owner: usize,
+        stage: u8,
         at: (i32, i32),
     },
     /// An engineer cleared (or a vehicle flattened) a field work.
@@ -1503,6 +1519,8 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 rest: None,
+                dig: Default::default(),
+                wing: (0, 0),
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks,
@@ -1964,6 +1982,8 @@ impl Game {
                 stuck: 0,
                 stuck_tries: 0,
                 rest: None,
+                dig: Default::default(),
+                wing: (0, 0),
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks: Perks::default(),
@@ -3650,6 +3670,7 @@ impl Game {
             mix(&mut h, u64::from(e.ammo) << 8 | u64::from(e.max_ammo));
             mix(&mut h, u64::from(e.rearm));
             mix(&mut h, u64::from(e.loiter));
+            mix(&mut h, u64::from(e.dig.secs) << 32 | u64::from(e.wing.0 as u16) << 16 | u64::from(e.wing.1 as u16));
             mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
             if let Some(r) = &e.research {
                 mix_text(&mut h, &r.id);
@@ -3880,6 +3901,9 @@ fn move_toward(e: &mut Entity, x: i32, z: i32) {
 
 /// Advance toward one waypoint without changing the active order.
 fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
+    if e.spec.class == UnitClass::Aircraft && !e.parked && aircraft::is_fixed_wing(e) {
+        return aircraft::wing_step(e, x, z, false);
+    }
     let dx = i64::from(x) - i64::from(e.x);
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;

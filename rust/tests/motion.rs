@@ -349,3 +349,57 @@ fn move_slots_never_fall_inside_buildings() {
         assert!(t.walkable_cell(cx, cz, false));
     }
 }
+
+/// Total distance the units move over `secs`, metres, and their mean swirl
+/// (angular speed round the group centre, radians a second).
+fn churn(g: &mut Game, ids: &[EntityId], secs: u32) -> (f64, f64) {
+    let pos = |g: &Game| -> Vec<(f64, f64)> {
+        ids.iter()
+            .filter_map(|id| g.entities.get(id))
+            .map(|e| (e.x as f64 / 1000.0, e.z as f64 / 1000.0))
+            .collect()
+    };
+    let (mut total, mut swirl) = (0.0, 0.0);
+    let mut a = pos(g);
+    for _ in 0..secs * 30 {
+        g.step();
+        let b = pos(g);
+        let n = b.len() as f64;
+        let (cx, cz) = (b.iter().map(|p| p.0).sum::<f64>() / n, b.iter().map(|p| p.1).sum::<f64>() / n);
+        for (p, q) in a.iter().zip(&b) {
+            let (vx, vz) = (q.0 - p.0, q.1 - p.1);
+            total += (vx * vx + vz * vz).sqrt();
+            let (rx, rz) = (q.0 - cx, q.1 - cz);
+            let r2 = (rx * rx + rz * rz).max(1.0);
+            swirl += (rx * vz - rz * vx) / r2;
+        }
+        a = b;
+    }
+    (total, swirl / ids.len() as f64 / secs as f64)
+}
+
+#[test]
+fn a_clumped_group_settles_instead_of_spinning() {
+    for (seed, unit, n) in [(4, "c_javelin", 18), (5, "c_bradley", 10), (6, "m_conscript", 24)] {
+        let mut g = game();
+        g.players[0].credits += seed;
+        let (x, z) = field(&g, 0, 40_000);
+        // Packed tight, then all sent to the same spot one at a time (no
+        // group formation): the worst case for a pile-up.
+        let ids: Vec<EntityId> =
+            (0..n).map(|i| spawn(&mut g, unit, x + (i % 5) * 900, z + (i / 5) * 900)).collect();
+        let (gx, gz) = field(&g, x + 2000, z + 20_000);
+        for id in &ids {
+            g.command(0, Command::Move { ids: vec![*id], x: gx, z: gz }).unwrap();
+        }
+        for _ in 0..30 * 25 {
+            g.step();
+        }
+        let (moved, swirl) = churn(&mut g, &ids, 8);
+        let per_unit = moved / n as f64;
+        let pile = worst_overlap(&g, &ids);
+        assert!(pile < 0.3, "{unit}: piled up, overlap {pile:.2}");
+        assert!(per_unit < 3.0, "{unit}: still milling about, {per_unit:.1} m each over 8 s");
+        assert!(swirl.abs() < 0.02, "{unit}: group spinning at {swirl:.3} rad/s");
+    }
+}

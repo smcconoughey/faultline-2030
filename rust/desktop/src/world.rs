@@ -392,6 +392,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ => {}
         }
     }
+    // Dug-in infantry, for the trench lines drawn round them.
+    let dug: Vec<(usize, EntityId, f32, f32, f32)> = g
+        .entities
+        .values()
+        .filter(|e| e.inside.is_none() && e.dig.stage() > faultline_core::DigStage::None)
+        .map(|e| {
+            let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            (e.owner, e.id, x, z, ground(g, x, z))
+        })
+        .collect();
+    let mut runs: std::collections::HashMap<EntityId, Vec<(f32, f32, f32)>> = std::collections::HashMap::new();
+    for owner in dug.iter().map(|d| d.0).collect::<std::collections::BTreeSet<_>>() {
+        let mine: Vec<&(usize, EntityId, f32, f32, f32)> = dug.iter().filter(|d| d.0 == owner).collect();
+        let at: Vec<(f32, f32)> = mine.iter().map(|d| (d.2, d.3)).collect();
+        for (a, b) in crate::trenches::trench_runs(&at) {
+            runs.entry(mine[a].1).or_default().push((mine[b].2, mine[b].3, mine[b].4));
+        }
+    }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -413,11 +431,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let flies = matches!(mk, "heli" | "jet" | "plane" | "drone");
         let airborne = flies && !e.parked;
         // View state: heading from movement, smoothed like the browser's lerps.
-        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0, aim: None });
+        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0, aim: None, bank: 0.0 });
         let (dx, dz) = (x - v.x, z - v.z);
         let moved = (dx * dx + dz * dz).sqrt();
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
         let steering = !matches!(e.order, faultline_core::Order::Idle | faultline_core::Order::Guard { .. }) || moved > 0.05;
+        let was = v.rot;
         if moved > 0.004 && !building && steering {
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
@@ -425,6 +444,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else {
             v.moving = (v.moving - dt * 4.0).max(0.0);
         }
+        // Planes bank into their turns.
+        let winged = airborne && matches!(mk, "jet" | "plane" | "drone");
+        let yaw_rate = if dt > 0.0 { turn(0.0, v.rot - was, 1.0) / dt } else { 0.0 };
+        let want_bank = if winged { (-yaw_rate * 0.45).clamp(-0.8, 0.8) } else { 0.0 };
+        v.bank += (want_bank - v.bank) * (dt * 3.0).min(1.0);
+        let bank = v.bank;
         v.x = x;
         v.z = z;
         // Turret toward the attack target.
@@ -456,8 +481,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let swell = (time * 1.1 + e.id as f32 * 0.7).sin() * 0.07;
             (if sub { -0.35 } else { 0.0 }) + swell
         } else {
-            gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 }
+            // Dug-in soldiers stand down in their trench.
+            let sunk = if e.dig.stage() > faultline_core::DigStage::None { 0.32 } else { 0.0 };
+            gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 } - sunk
         };
+        if e.dig.stage() > faultline_core::DigStage::None {
+            let friends: Vec<(f32, f32, f32)> =
+                dug.iter().filter(|d| d.0 == e.owner && d.1 != e.id).map(|d| (d.2, d.3, d.4)).collect();
+            let mut inst = mats.neutral();
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+            for (id, at) in crate::trenches::layout((x, z, gy, e.dig.stage() as u8), rot, &friends, runs.get(&e.id).map_or(&[][..], |v| v.as_slice())) {
+                if let Some(mi) = models.get(id) {
+                    push_model(&mut draws, &models.list[mi], at, inst, |_| None);
+                }
+            }
+        }
         // Ground units tilt with the slope; ships pitch and roll with the waves.
         let (pitch, roll) = if ship {
             let p = (time * 0.9 + e.id as f32 * 1.3).sin() * 0.025 + moving * 0.03;
@@ -469,7 +507,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hz = ground(g, x, z + r) - ground(g, x, z - r);
             (-(hx * s + hz * c).atan2(2.0 * r), (hx * c - hz * s).atan2(2.0 * r))
         } else {
-            (0.0, 0.0)
+            (0.0, bank)
         };
         let base = Mat4::from_translation(Vec3::new(x, y, z))
             * Mat4::from_euler(glam::EulerRot::YXZ, if building { yard_facing(g, e) } else { rot }, pitch, roll)
@@ -1255,6 +1293,8 @@ pub struct View {
     moving: f32,
     /// Last thing it fired at, and when (seconds of `time`).
     aim: Option<(EntityId, f32)>,
+    /// Roll of a plane banking through a turn, radians.
+    bank: f32,
 }
 
 /// Turn angle `a` toward `b` by fraction `k`, the short way round.

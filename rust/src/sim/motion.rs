@@ -15,6 +15,12 @@
 //! - stuck: a unit that barely moves for over a second asks for a new path
 //!   with a sidestep, tries harder before giving up, and counts as arrived
 //!   when it is nearly there;
+//! - pass-through: a unit on the move walks through idle friendly infantry
+//!   (they step aside) and dug-in positions instead of steering round the
+//!   whole group; friends heading the same way follow instead of
+//!   overtaking, and nobody sidesteps in the last few metres of a move, so
+//!   a clumped group settles instead of spinning;
+//! - drift-back only to a home spot nobody else has taken;
 //! - formation slots never fall inside buildings or on blocked ground.
 //!
 //! Everything is integer maths on milli-units so lockstep peers agree.
@@ -284,6 +290,10 @@ impl Game {
             hx: i64,
             hz: i64,
             owner: usize,
+            /// Dug in with its group: stays put, friends walk through.
+            anchored: bool,
+            /// Close to the end of its move: no more sidestepping.
+            near_goal: bool,
         }
         let heading = |e: &Entity| -> (i64, i64) {
             let (mut dx, mut dz) = before
@@ -320,6 +330,11 @@ impl Game {
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
+                anchored: e.dig.stage() > super::DigStage::None,
+                near_goal: goal(&e.order).is_some_and(|(gx, gz)| {
+                    let r = radius(e) + 6000;
+                    (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2) < r * r
+                }),
             })
             .collect();
         let us: Vec<U> = us
@@ -384,9 +399,36 @@ impl Game {
                                 }
                             }
                         }
+                        // Pass through: a moving unit walks through idle friendly
+                        // infantry (they make way below) instead of steering
+                        // around or shoving the whole group.
+                        if u.moving
+                            && !o.moving
+                            && o.owner == u.owner
+                            && !u.air
+                            && (o.inf || o.anchored)
+                        {
+                            continue;
+                        }
+                        // Dug-in infantry hold their ground.
+                        if u.anchored {
+                            continue;
+                        }
+                        // Same way, same speed: follow, don't overtake. Everyone
+                        // steering right around the friend ahead is what spins a
+                        // clumped group into a whirl.
+                        let same_way = u.moving
+                            && o.moving
+                            && o.owner == u.owner
+                            && (o.hx * u.hx + o.hz * u.hz) > 500_000;
                         // Steering: someone just ahead of a moving unit. Sidestep
                         // around it instead of pushing straight into it.
-                        if u.moving && !u.air && (u.hx != 0 || u.hz != 0) {
+                        if u.moving
+                            && !u.air
+                            && !u.near_goal
+                            && !same_way
+                            && (u.hx != 0 || u.hz != 0)
+                        {
                             let (ox, oz) = (o.x - u.x, o.z - u.z);
                             let ahead = (ox * u.hx + oz * u.hz) / 1000;
                             let look = u.r + o.r + 1800;
@@ -416,6 +458,7 @@ impl Game {
                         // Make way: an idle unit a friend is driving into steps
                         // aside, off the friend's line.
                         if !u.moving && o.moving && o.owner == u.owner && !u.air
+                            && !o.near_goal
                             && (o.hx != 0 || o.hz != 0)
                         {
                             let (ux, uz) = (u.x - o.x, u.z - o.z);
@@ -442,7 +485,18 @@ impl Game {
                             continue;
                         }
                         let l = isqrt(d2 as u64) as i64;
-                        let f = if u.moving && !o.moving { 250 } else { 500 };
+                        // Two friends walking the same way only ease apart; a hard
+                        // shove each tick sets the pack swirling.
+                        let f = if same_way {
+                            200
+                        } else if u.moving && !o.moving {
+                            250
+                        } else if o.anchored {
+                            // Dug-in friends don't push back: the newcomer moves.
+                            1000
+                        } else {
+                            500
+                        };
                         let k = (min - l) * f / min.max(1);
                         if l < 10 {
                             // Exactly on top of each other: split along a bearing picked
@@ -584,6 +638,28 @@ impl Game {
             }
         }
         for (id, hx, hz) in go_rest {
+            // Someone else stands there now: settle where we are instead of
+            // shoving back in (two units trading a spot go round and round).
+            let taken = self.entities.get(&id).is_some_and(|e| {
+                let r = radius(e);
+                self.entities.values().any(|o| {
+                    o.id != id
+                        && o.kind == EntityKind::Unit
+                        && o.inside.is_none()
+                        && o.spec.class != UnitClass::Aircraft
+                        && naval::is_naval(o) == naval::is_naval(e)
+                        && {
+                            let lim = (r + radius(o)) * 9 / 10;
+                            (i64::from(o.x - hx)).pow(2) + (i64::from(o.z - hz)).pow(2) < lim * lim
+                        }
+                })
+            });
+            if taken {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    e.rest = Some((e.x, e.z));
+                }
+                continue;
+            }
             if let Some(e) = self.entities.get_mut(&id) {
                 e.order = Order::Move { x: hx, z: hz };
                 e.path.clear();

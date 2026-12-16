@@ -185,6 +185,18 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
+        GameEvent::DugIn { owner, stage, .. } => {
+            if mine(owner) {
+                let text = match stage {
+                    1 => "Infantry dug in: trenches.",
+                    2 => "Trenches revetted with wattle walls.",
+                    3 => "Sandbags filled along the trench line.",
+                    4 => "Razor wire strung in front of the trenches.",
+                    _ => "Trench line camouflaged.",
+                };
+                m.msg(text, MsgKind::Good, Some("dig"));
+            }
+        }
         GameEvent::NoBandwidth { owner } => {
             if mine(owner) {
                 m.msg("Not enough bandwidth. Build relays or command buildings for more autonomous units.", MsgKind::Warn, Some("nobw"));
