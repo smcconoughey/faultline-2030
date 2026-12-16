@@ -125,6 +125,21 @@ impl Game {
         x: i32,
         z: i32,
     ) -> BTreeMap<EntityId, (i32, i32)> {
+        self.formation_aimed(ids, x, z, None, 0)
+    }
+
+    /// [`Self::formation`] with the facing given (a direction in any
+    /// units, from the right-drag) instead of the way the group travels,
+    /// and an optional frontage: `width` milli-units sets how many stand in
+    /// each row (0 = the role's usual row length).
+    pub(super) fn formation_aimed(
+        &self,
+        ids: &[EntityId],
+        x: i32,
+        z: i32,
+        face: Option<(i64, i64)>,
+        width: i64,
+    ) -> BTreeMap<EntityId, (i32, i32)> {
         let mut out = BTreeMap::new();
         let units: Vec<&Entity> = ids
             .iter()
@@ -140,7 +155,7 @@ impl Game {
             units.iter().map(|e| i64::from(e.z)).sum::<i64>() / n,
         );
         // Facing: unit vector from the group's centre to the goal (thousandths).
-        let (dx, dz) = (i64::from(x) - cx, i64::from(z) - cz);
+        let (dx, dz) = face.unwrap_or((i64::from(x) - cx, i64::from(z) - cz));
         let l = isqrt((dx * dx + dz * dz) as u64) as i64;
         let (sa, ca) = if l == 0 {
             (0, 1000)
@@ -196,6 +211,12 @@ impl Game {
                 Role::Artillery => ((mr * 4).max(8000), 6, false, true, 18_000),
                 Role::Air => ((mr * 33 / 10).max(4000), 5, false, false, 0),
             };
+            // A dragged frontage: as many abreast as fit across it.
+            let per_row = if width > 0 && role != Role::Air {
+                (width / spacing + 1).clamp(2, 20)
+            } else {
+                per_row
+            };
             let base = match role {
                 // Scouts screen 12 m ahead of the main body.
                 Role::Recon => {
@@ -245,6 +266,87 @@ impl Game {
             }
         }
         out
+    }
+
+    /// Where each unit of an aimed group would stand (the desktop's preview
+    /// of a right-drag): the same slots [`Command::Aim`] hands out.
+    pub fn aim_slots(
+        &self,
+        ids: &[EntityId],
+        x: i32,
+        z: i32,
+        fx: i32,
+        fz: i32,
+        width: i32,
+    ) -> Vec<(EntityId, (i32, i32))> {
+        let face = (fx != 0 || fz != 0).then_some((i64::from(fx), i64::from(fz)));
+        self.formation_aimed(ids, x, z, face, i64::from(width.max(0)))
+            .into_iter()
+            .collect()
+    }
+
+    /// The right-drag order: move into formation facing (fx, fz), and turn
+    /// that way on arrival.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn order_aim(
+        &mut self,
+        owner: usize,
+        ids: &[EntityId],
+        x: i32,
+        z: i32,
+        (fx, fz): (i32, i32),
+        width: i32,
+        attack: bool,
+    ) -> Result<(), GameError> {
+        if !self.in_bounds(x, z)
+            || ids.is_empty()
+            || ids.len() > 80
+            || !(-1000..=1000).contains(&fx)
+            || !(-1000..=1000).contains(&fz)
+            || (fx == 0 && fz == 0)
+            || !(0..=120_000).contains(&width)
+        {
+            return Err(GameError::InvalidCommand);
+        }
+        for id in ids {
+            match self.entities.get(id) {
+                None => return Err(GameError::EntityNotFound),
+                Some(e) if e.owner != owner => return Err(GameError::Unauthorized),
+                Some(e) if e.kind != EntityKind::Unit => return Err(GameError::InvalidCommand),
+                Some(_) => {}
+            }
+        }
+        let free: Vec<EntityId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.entities.get(id).is_some_and(|e| e.inside.is_none()))
+            .collect();
+        let slots = self.formation_aimed(&free, x, z, Some((i64::from(fx), i64::from(fz))), i64::from(width));
+        let l = isqrt((i64::from(fx).pow(2) + i64::from(fz).pow(2)) as u64).max(1) as i64;
+        let face = ((i64::from(fx) * 1000 / l) as i16, (i64::from(fz) * 1000 / l) as i16);
+        for id in free {
+            let Some(&(sx, sz)) = slots.get(&id) else {
+                continue;
+            };
+            let e = self.entities.get_mut(&id).expect("checked");
+            e.order = if attack {
+                Order::AttackMove { x: sx, z: sz }
+            } else {
+                Order::Move { x: sx, z: sz }
+            };
+            e.tac.hold_face = face;
+            e.tac.queue.clear();
+            e.stuck = 0;
+            e.stuck_tries = 0;
+            e.sweep = None;
+            e.resume = None;
+            e.leash = None;
+            e.path.clear();
+            e.path_index = 0;
+            e.path_target = None;
+            e.path_retry = 0;
+        }
+        Ok(())
     }
 
     /// The nearest walkable cell centre to (x, z) for this unit, outside

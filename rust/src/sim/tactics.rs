@@ -97,6 +97,16 @@ pub struct Tactics {
     pub hk_prog: u32,
     #[serde(default)]
     pub hk_at: u64,
+    /// Aimed formation: the heading (unit vector in thousandths) the unit
+    /// turns to once it arrives; (0, 0) when no facing was given.
+    #[serde(default)]
+    pub hold_face: (i16, i16),
+    /// Builders: construction sites queued after the current one.
+    #[serde(default)]
+    pub queue: Vec<EntityId>,
+    /// Overdrive (supply crate, Ammo Dump): reloads a third faster.
+    #[serde(default)]
+    pub rush_until: u64,
 }
 
 impl Tactics {

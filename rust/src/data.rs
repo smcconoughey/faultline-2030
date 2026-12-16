@@ -16,6 +16,7 @@ const EMBEDDED_NAVAL: &str = include_str!("../data/naval.json");
 const EMBEDDED_LOGISTICS: &str = include_str!("../data/logistics.json");
 /// Per-unit upgrades, extra faction upgrades and tech-tree patches that the
 /// Rust game adds on top of the generated catalog (see [`merge_tech`]).
+const EMBEDDED_BONUS: &str = include_str!("../data/bonus.json");
 const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 
 #[derive(Clone, Debug)]
@@ -272,6 +273,9 @@ impl GameCatalog {
             let tech: Value =
                 serde_json::from_str(EMBEDDED_TECH).expect("unit_upgrades.json must be valid JSON");
             merge_tech(&mut c.raw, &tech);
+            let bonus: Value =
+                serde_json::from_str(EMBEDDED_BONUS).expect("bonus.json must be valid JSON");
+            merge_bonus(&mut c.raw, &bonus);
             c
         })
     }
@@ -422,6 +426,31 @@ pub fn merge_naval(raw: &mut Value, naval: &Value) {
 /// faction's hauler gets the `hauler` tag and is also trained at the depot
 /// (Logistics Hub), and the file's hauler upgrades are added to the
 /// faction's upgrade list, researched at the depot.
+/// Bonus buildings (rust/data/bonus.json): nobody's to build, deployed by
+/// Outpost supply crates.
+pub fn merge_bonus(raw: &mut Value, bonus: &Value) {
+    let Some(list) = bonus["buildings"].as_object() else {
+        return;
+    };
+    for (id, b) in list {
+        let mut b = b.as_object().cloned().unwrap_or_default();
+        let size = b.get("size").and_then(Value::as_f64).unwrap_or(3.0);
+        b.insert("id".into(), id.clone().into());
+        b.insert("role".into(), id.clone().into());
+        b.insert("f".into(), Value::Null);
+        b.insert("kind".into(), "bld".into());
+        b.insert("armor".into(), "bld".into());
+        b.insert("tags".into(), serde_json::json!(["bld", "bonus"]));
+        b.insert("r".into(), size.into());
+        b.entry("cost").or_insert(0.into());
+        b.entry("time").or_insert(0.into());
+        b.entry("power").or_insert(0.into());
+        if let Some(o) = raw["buildings"].as_object_mut() {
+            o.insert(id.clone(), Value::Object(b));
+        }
+    }
+}
+
 pub fn merge_logistics(raw: &mut Value, extra: &Value) {
     let factions: Vec<(String, String)> = raw["factions"]
         .as_object()
