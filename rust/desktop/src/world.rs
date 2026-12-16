@@ -5,15 +5,20 @@
 
 use crate::{cat, theme, view3d, Cam, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
-use faultline_core::{Command, EntityId, EntityKind, Game, ObjectiveKind, UnitClass};
-use glam::Vec3;
+use faultline_core::{Command, EntityId, EntityKind, Game, ObjectiveKind};
+use glam::{Mat4, Vec3};
 use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Default)]
 pub struct WorldCache {
-    mesh: Option<(u64, Arc<Vec<view3d::TerrainVertex>>, u32)>,
-    mini: Option<Vec<u8>>,
+    /// Render data of the current map.
+    pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
+    views: std::collections::HashMap<EntityId, View>,
+    fow: Vec<f32>,
+    fow_out: Arc<Vec<u8>>,
+    fow_ver: u64,
+    time: f32,
     /// Box-select start (screen) while the left button is held.
     pub drag: Option<Pos2>,
     /// Right-drag pan: where it started and the camera then.
@@ -171,75 +176,151 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
 
     /* ---------- scene ---------- */
     let team = if m.spectate { u8::MAX } else { m.team() };
-    let sees = |e: &faultline_core::Entity| m.spectate || !g.fog || g.sees(team, e);
+    let fogged = g.fog && !m.spectate;
+    let sees = |e: &faultline_core::Entity| !fogged || g.sees(team, e);
     let px_per_u = rect.height() / (2.0 * (34f32.to_radians() / 2.0).tan());
-    let mut instances = Vec::new();
+    if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
+        m.world.map3d = crate::assets3d::world(&m.map_id).map(|w| (m.map_id.clone(), Arc::new(w)));
+        m.world.views.clear();
+        m.world.fow.clear();
+    }
+    m.world.time += dt;
+    let time = m.world.time;
+    let models = crate::assets3d::models();
+    let mats = Mats::new(m, m.world.map3d.as_ref().map(|w| &*w.1));
+    let mut draws: Vec<view3d::Draw> = Vec::new();
+    let mut ghosts: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
-    for e in g.entities.values().filter(|e| e.inside.is_none() && sees(e)) {
+    let mut seen = std::collections::HashSet::new();
+    for e in g.entities.values().filter(|e| e.inside.is_none()) {
+        let building = e.kind == EntityKind::Building;
+        let visible = if building { !fogged || g.players.get(e.owner).is_some_and(|p| p.team == team) || g.explored(team, e.x, e.z) } else { sees(e) };
+        if !visible {
+            continue;
+        }
+        seen.insert(e.id);
         let x = e.x as f32 / 1000.0;
         let z = e.z as f32 / 1000.0;
-        let y = ground(g, x, z);
+        let gy = ground(g, x, z);
         let def = cat::def_of(e);
-        let col = to_f(player_color(m, e.owner));
-        let (size, lift, ring) = if e.kind == EntityKind::Building {
-            let s = def.map_or(2.0, |d| cat::n(d, "size")) as f32;
-            let built = e.construction.as_ref().map_or(1.0, |c| {
-                0.25 + 0.75 * c.ticks_done as f32 / c.ticks_required.max(1) as f32
-            });
-            ([s * 1.8, (1.2 + s * 0.7) * built, s * 1.8], 0.0, s * 2.0 * 0.62)
+        let cid = e.catalog_id.clone().unwrap_or_default();
+        let model_id = if building { format!("b:{cid}") } else { format!("u:{cid}") };
+        let mk = def.map_or("", |d| cat::s(d, "mk"));
+        let flies = matches!(mk, "heli" | "jet" | "plane" | "drone");
+        let airborne = flies && !e.parked;
+        // View state: heading from movement, smoothed like the browser's lerps.
+        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0 });
+        let (dx, dz) = (x - v.x, z - v.z);
+        let moved = (dx * dx + dz * dz).sqrt();
+        if moved > 0.004 && !building {
+            let want = dx.atan2(dz);
+            v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
+            v.moving = 1.0;
         } else {
-            let r = def.map_or(1.4, |d| cat::n(d, "r")) as f32;
-            let sz = match e.spec.class {
-                UnitClass::Infantry => [0.8, 1.7, 0.8],
-                UnitClass::Aircraft => [2.6, 0.9, 2.6],
-                UnitClass::HeavyVehicle => [2.6, 1.6, 3.4],
-                _ => [2.0, 1.3, 2.8],
-            };
-            let lift = if e.spec.class == UnitClass::Aircraft && !e.parked { 9.0 } else { 0.0 };
-            (sz, lift, r * 1.25 + 0.3)
-        };
-        let mut c = col;
-        if e.construction.is_some() {
-            c = [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, 1.0];
+            v.moving = (v.moving - dt * 4.0).max(0.0);
         }
-        instances.push(view3d::Instance { base: [x, y + lift, z], size, color: c });
-        let mid = Vec3::new(x, y + lift + size[1] * 0.45, z);
+        v.x = x;
+        v.z = z;
+        // Turret toward the attack target.
+        let aim = match &e.order {
+            faultline_core::Order::Attack { target } => g.entities.get(target).map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32)),
+            _ => None,
+        };
+        let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
+        v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
+        v.alt += ((if airborne { 9.0 } else { 0.0 }) - v.alt) * (dt * 2.5).min(1.0);
+        let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
+        let Some(mi) = models.get(&model_id) else { continue };
+        let model = &models.list[mi];
+        let scale = match mk {
+            "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
+            "jet" => 0.85,
+            _ => 1.0,
+        };
+        let bob = if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
+        let y = gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 };
+        // Ground units tilt with the slope.
+        let (pitch, roll) = if !building && !flies && mk != "inf" {
+            let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.8) as f32;
+            let (s, c) = (rot.sin(), rot.cos());
+            let hx = ground(g, x + r, z) - ground(g, x - r, z);
+            let hz = ground(g, x, z + r) - ground(g, x, z - r);
+            (-(hx * s + hz * c).atan2(2.0 * r), (hx * c - hz * s).atan2(2.0 * r))
+        } else {
+            (0.0, 0.0)
+        };
+        let base = Mat4::from_translation(Vec3::new(x, y, z))
+            * Mat4::from_euler(glam::EulerRot::YXZ, if building { 0.0 } else { rot }, pitch, roll)
+            * Mat4::from_scale(Vec3::splat(scale));
+        let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
+        if let Some(c) = &e.construction {
+            let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
+            inst.team[3] = k * 1.05 * model.top + 0.25;
+        }
+        let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
+        push_model(&mut draws, model, base, inst, |name| match name {
+            "turret" => Some(Mat4::from_rotation_y(turret)),
+            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
+            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
+            "tailrotor" => Some(Mat4::from_rotation_x(time * 40.0)),
+            "prop" | "prop2" | "prop3" | "prop4" => Some(Mat4::from_rotation_z(time * 42.0)),
+            "rot0" | "rot2" => Some(Mat4::from_rotation_y(-time * 60.0)),
+            "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
+            "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
+            "legL" => Some(Mat4::from_rotation_x(walk)),
+            "legR" => Some(Mat4::from_rotation_x(-walk)),
+            "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
+            _ => None,
+        });
+        let top = model.top * scale;
+        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3 };
+        let mid = Vec3::new(x, y + top * 0.45, z);
         if let Some(at) = camera.project(mid) {
             let dist = (camera.eye() - mid).length().max(1.0);
-            let r = (size[0].max(size[2]) * 0.5).max(1.0) * px_per_u / dist * 1.15;
+            let rad = if building { model.radius.max(ring) } else { model.radius * scale };
+            let r = rad.max(1.0) * px_per_u / dist * if building { 0.8 } else { 1.0 };
+            let top_px = (top * 0.55 + 0.4) * px_per_u / dist;
             marks.push(Mark {
                 id: e.id,
                 owner: e.owner,
                 kind: e.kind,
                 at,
                 r,
-                top: r * if e.kind == EntityKind::Building { 0.9 } else { 1.25 },
+                top: top_px.max(r * 0.5),
                 hp: (e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0),
-                world: (x, y + lift, z),
+                world: (x, y, z),
                 ring,
-                building: e.kind == EntityKind::Building,
+                building,
             });
         }
     }
+    m.world.views.retain(|id, _| seen.contains(id));
     for o in &g.objectives {
+        if fogged && !g.explored(team, o.x, o.z) {
+            continue;
+        }
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
-        if !(m.spectate || !g.fog || g.explored(team, o.x, o.z)) {
-            continue;
+        let id = if o.kind == ObjectiveKind::Refinery { "b:refinery" } else { "b:derrick" };
+        if let Some(mi) = models.get(id) {
+            let inst = match o.owner {
+                Some(p) => mats.inst(p, None, true),
+                None => mats.neutral(),
+            };
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)), inst, |name| match name {
+                "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
+                _ => None,
+            });
         }
-        let c = o.owner.map_or([0.62, 0.62, 0.58, 1.0], |p| to_f(player_color(m, p)));
-        let (s, h) = if o.kind == ObjectiveKind::Refinery { (5.0, 3.0) } else { (1.4, 4.5) };
-        instances.push(view3d::Instance { base: [x, ground(g, x, z), z], size: [s, h, s], color: c });
     }
-    for p in &g.piles {
-        if p.amount <= 0 || !(m.spectate || !g.fog || g.explored(team, p.x, p.z)) {
-            continue;
+    if let Some(mi) = models.get("pile") {
+        for (i, p) in g.piles.iter().enumerate() {
+            if p.amount <= 0 || (fogged && !g.explored(team, p.x, p.z)) {
+                continue;
+            }
+            let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
+            let base = Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.02, z)) * Mat4::from_rotation_y((i as f32 * 1.7) % std::f32::consts::TAU);
+            push_model(&mut draws, &models.list[mi], base, mats.neutral(), |_| None);
         }
-        let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
-        instances.push(view3d::Instance {
-            base: [x, ground(g, x, z), z],
-            size: [2.6, 1.1, 2.6],
-            color: [0.78, 0.62, 0.28, 1.0],
-        });
     }
     // Placement ghost.
     let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
@@ -251,11 +332,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 && (m.spectate || !g.fog || g.sees_point(team, (sx * 1000.0) as i32, (sz * 1000.0) as i32))
                 && m.me_player().credits >= g.cost_for(m.me, d);
             let y = ground(g, sx, sz);
-            instances.push(view3d::Instance {
-                base: [sx, y + 0.1, sz],
-                size: [s * 1.8, 1.2 + s * 0.7, s * 1.8],
-                color: if ok { [0.4, 1.0, 0.6, 1.0] } else { [1.0, 0.33, 0.27, 1.0] },
-            });
+            if let Some(mi) = models.get(&format!("b:{def}")) {
+                let mut inst = view3d::Inst::new(Mat4::IDENTITY);
+                let c = if ok { 0x66ff99 } else { 0xff5544 };
+                inst.tint = [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 0.0];
+                push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)), inst, |_| None);
+            }
             let foot: Vec<Pos2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
                 .iter()
                 .filter_map(|(a, b)| camera.project(Vec3::new(sx + a * s, y + 0.25, sz + b * s)))
@@ -263,36 +345,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ghost = Some((Rect::NOTHING, ok, foot));
         }
     }
-
-    // Terrain mesh from the minimap colours, shaded by slope, under fog.
-    let version = if m.spectate || !g.fog { 1 } else { g.tick / faultline_core::VISION_TICKS + 2 };
-    if m.world.mini.is_none() {
-        m.world.mini = mini_colors(&m.map_id).map(<[u8]>::to_vec);
-    }
-    let stale = m.world.mesh.as_ref().is_none_or(|(v, _, _)| *v != version);
-    if stale {
-        if let Some(mesh) = terrain_mesh(g, m.world.mini.as_deref(), if m.spectate { None } else { Some(team) }) {
-            m.world.mesh = Some((version, Arc::new(mesh.0), mesh.1));
-        }
-    }
-    let sky = cat::map(&m.map_id)
-        .and_then(|d| cat::biome(cat::s(d, "biome")))
-        .and_then(|b| b["fog"].as_u64())
-        .map_or([0.6, 0.6, 0.6], |f| {
-            let c = theme::hex(f as u32);
-            [c.r() as f64 / 255.0, c.g() as f64 / 255.0, c.b() as f64 / 255.0]
-        });
+    let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let painter = ui.painter_at(rect);
-    if let (true, Some((v, mesh, side))) = (gpu, &m.world.mesh) {
+    if let (true, Some((_, w))) = (gpu, &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
             rect,
             view3d::Frame {
                 camera,
-                terrain: mesh.clone(),
-                terrain_side: *side,
-                terrain_version: *v,
-                instances,
-                sky: if g.fog && !m.spectate { [sky[0] * 0.25, sky[1] * 0.25, sky[2] * 0.25] } else { sky },
+                world: w.clone(),
+                map_id: m.map_id.clone(),
+                fow,
+                draws,
+                ghosts,
+                time,
+                shadows: true,
             },
         )));
     } else {
@@ -691,51 +757,153 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     let _ = MsgKind::Info;
 }
 
-/// Terrain vertices: colour from the minimap picture, light from the slope,
-/// darkened by fog for `team` (None shows everything).
-fn terrain_mesh(g: &Game, mini: Option<&[u8]>, team: Option<u8>) -> Option<(Vec<view3d::TerrainVertex>, u32)> {
-    let t = g.terrain.as_ref()?;
-    let n = t.n as i32;
-    let side = (n + 1) as u32;
-    let half = t.half_extent_milli;
-    let cell = half * 2 / n;
-    let h = |x: i32, z: i32| t.height_at(x.clamp(-half, half), z.clamp(-half, half)) as f32;
-    let mut out = Vec::with_capacity((side * side) as usize);
-    let fog = g.fog;
-    for cz in 0..=n {
-        for cx in 0..=n {
-            let x = -half + cx * cell;
-            let z = -half + cz * cell;
-            let y = h(x, z);
-            let dx = h(x + cell, z) - h(x - cell, z);
-            let dz = h(x, z + cell) - h(x, z - cell);
-            let normal = Vec3::new(-dx, 2.0 * cell as f32 / 1000.0, -dz).normalize();
-            let light = 0.62 + 0.5 * normal.dot(Vec3::new(-0.45, 1.0, -0.3).normalize()).max(0.0);
-            let base = mini
-                .and_then(|px| {
-                    let (ix, iz) = (cx.min(n - 1) as usize, cz.min(n - 1) as usize);
-                    let i = (iz * t.n + ix) * 3;
-                    px.get(i..i + 3).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0])
-                })
-                .unwrap_or([0.6, 0.55, 0.45]);
-            let f = match team {
-                Some(tm) if fog => {
-                    if g.sees_point(tm, x, z) {
-                        1.0
-                    } else if g.explored(tm, x, z) {
-                        0.45
-                    } else {
-                        0.12
-                    }
-                }
-                _ => 1.0,
-            };
-            let k = light * f * 0.85;
-            out.push(view3d::TerrainVertex {
-                pos: [x as f32 / 1000.0, y, z as f32 / 1000.0],
-                color: [base[0] * k, base[1] * k, base[2] * k],
-            });
+
+/* ---------- 3D scene helpers ---------- */
+
+/// Per-entity drawing state the simulation doesn't keep: heading, turret,
+/// flight height, walk cycle.
+pub struct View {
+    x: f32,
+    z: f32,
+    rot: f32,
+    turret: f32,
+    alt: f32,
+    moving: f32,
+}
+
+/// Turn angle `a` toward `b` by fraction `k`, the short way round.
+fn turn(a: f32, b: f32, k: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    let mut d = (b - a) % tau;
+    if d > std::f32::consts::PI {
+        d -= tau;
+    }
+    if d < -std::f32::consts::PI {
+        d += tau;
+    }
+    a + d * k
+}
+
+fn lin(h: u32) -> [f32; 3] {
+    crate::assets3d::hex_linear(h)
+}
+
+/// Materials per player and faction (`matFor` in render.js).
+struct Mats {
+    team: Vec<[f32; 3]>,
+    dust: [f32; 3],
+    dusty: f32,
+}
+impl Mats {
+    fn new(m: &Match, w: Option<&crate::assets3d::World>) -> Self {
+        let colors = cat::cat().raw()["constants"]["COLORS"].as_array().cloned().unwrap_or_default();
+        let team = m
+            .seats
+            .iter()
+            .map(|s| lin(colors.get(s.color).and_then(|c| c["hex"].as_u64()).unwrap_or(0xa0a0a0) as u32))
+            .collect();
+        let dust = w.map_or([0.5, 0.45, 0.38], |w| {
+            let mm = &w.info["layerMeans"][0];
+            let c = |i: usize| crate::assets3d::srgb_to_linear(mm[i].as_f64().unwrap_or(0.6) as f32) * 1.15;
+            [c(0), c(1), c(2)]
+        });
+        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.5 } }
+    }
+    fn paint(f: Option<&str>) -> [[f32; 3]; 3] {
+        let p = f.and_then(|f| cat::cat().faction(f)).map(|f| f["paint"].clone());
+        let h = |i: usize, d: u32| p.as_ref().and_then(|p| p[i].as_u64()).map_or(d, |v| v as u32);
+        [lin(h(0, 0x8a8a80)), lin(h(1, 0x6a6a62)), lin(h(2, 0x4a4a44))]
+    }
+    fn inst(&self, owner: usize, faction: Option<&str>, building: bool) -> view3d::Inst {
+        let mut i = view3d::Inst::new(Mat4::IDENTITY);
+        let t = self.team.get(owner).copied().unwrap_or([0.6, 0.6, 0.6]);
+        let p = Self::paint(faction);
+        i.team = [t[0], t[1], t[2], 1e4];
+        i.pa = [p[0][0], p[0][1], p[0][2], 0.55];
+        i.pb = [p[1][0], p[1][1], p[1][2], self.dusty];
+        i.pc = [p[2][0], p[2][1], p[2][2], 0.0];
+        i.dust = [self.dust[0], self.dust[1], self.dust[2], if building { 0.5 } else { 0.0 }];
+        i.tint[3] = if building { 3.0 } else { 0.0 };
+        i
+    }
+    fn neutral(&self) -> view3d::Inst {
+        let mut i = self.inst(usize::MAX, None, true);
+        let t = lin(0xa0a0a0);
+        i.team = [t[0], t[1], t[2], 1e4];
+        i
+    }
+}
+
+/// Every part of a model, placed under `base`, with optional per-part
+/// animation rotations about the part's pivot.
+fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base: Mat4, inst: view3d::Inst, anim: impl Fn(&str) -> Option<Mat4>) {
+    let mut world: Vec<Mat4> = Vec::with_capacity(model.parts.len());
+    for (k, p) in model.parts.iter().enumerate() {
+        let (parent, pp) = match p.parent.and_then(|i| world.get(i).map(|w| (*w, model.parts[i].pivot))) {
+            Some((w, pv)) => (w, pv),
+            None => (base, Vec3::ZERO),
+        };
+        let local = Mat4::from_translation(p.pivot - pp) * anim(&p.name).unwrap_or(Mat4::IDENTITY);
+        let w = parent * local;
+        world.push(w);
+        let mut i = inst;
+        i.m = w.to_cols_array_2d();
+        out.push(view3d::Draw { part: model.first + k as u32, inst: i });
+    }
+}
+
+/// Upload versions shared by every match, so a new match never reuses an old number.
+static FOW_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Fog-of-war brightness per vision cell, blurred and eased like `updFow`.
+fn fow_grid(g: &Game, w: &mut WorldCache, team: u8, fogged: bool, dt: f32) -> (u64, Arc<Vec<u8>>, u32) {
+    let n = g.vision.size.max(1);
+    if !fogged {
+        if w.fow_out.len() != n * n || w.fow_out.first() != Some(&255) {
+            w.fow_out = Arc::new(vec![255; n * n]);
+            w.fow_ver = FOW_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        }
+        return (w.fow_ver, w.fow_out.clone(), n as u32);
+    }
+    let first = w.fow.len() != n * n;
+    if first {
+        w.fow = vec![0.0; n * n];
+    }
+    let mut a = vec![0f32; n * n];
+    for z in 0..n {
+        for x in 0..n {
+            let (now, seen) = g.vision.cell_state(team, x, z);
+            a[z * n + x] = if now { 255.0 } else if seen { 105.0 } else { 0.0 };
         }
     }
-    Some((out, side))
+    let mut b = vec![0f32; n * n];
+    for z in 0..n {
+        for x in 0..n {
+            let i = z * n + x;
+            b[i] = (a[i - (x > 0) as usize] + a[i] * 2.0 + a[i + (x < n - 1) as usize]) * 0.25;
+        }
+    }
+    let k = if first { 1.0 } else { (dt * 6.0).min(1.0) };
+    let mut changed = false;
+    for z in 0..n {
+        for x in 0..n {
+            let i = z * n + x;
+            let t = (b[if z > 0 { i - n } else { i }] + b[i] * 2.0 + b[if z < n - 1 { i + n } else { i }]) * 0.25;
+            let c = w.fow[i];
+            let v = c + (t - c) * k;
+            if (v - c).abs() > 0.2 {
+                changed = true;
+            }
+            w.fow[i] = v;
+        }
+    }
+    if std::env::var("FL_DEBUG_FOW").is_ok() {
+        let lit = w.fow.iter().filter(|v| **v > 200.0).count();
+        eprintln!("fow n={n} lit={lit} dark={}", w.fow.iter().filter(|v| **v < 10.0).count());
+    }
+    if changed || first || w.fow_out.len() != n * n {
+        w.fow_out = Arc::new(w.fow.iter().map(|v| v.clamp(0.0, 255.0) as u8).collect());
+        w.fow_ver = FOW_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    }
+    (w.fow_ver, w.fow_out.clone(), n as u32)
 }

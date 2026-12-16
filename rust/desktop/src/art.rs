@@ -5,7 +5,7 @@
 use eframe::egui;
 use std::collections::HashMap;
 
-mod embedded {
+pub mod embedded {
     include!(concat!(env!("OUT_DIR"), "/art.rs"));
 }
 

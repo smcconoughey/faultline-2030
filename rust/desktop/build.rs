@@ -34,5 +34,23 @@ fn main() {
     } else {
         "pub static CREDITS: &str = \"[]\";\n".into()
     };
+    // Photo-scanned ground and surface textures (tex/<id>_a.jpg, tex/<id>_n.jpg).
+    let tex = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../tex");
+    println!("cargo:rerun-if-changed={}", tex.display());
+    let mut tn: Vec<String> = fs::read_dir(&tex)
+        .map(|dir| {
+            dir.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".jpg"))
+                .collect()
+        })
+        .unwrap_or_default();
+    tn.sort();
+    out += "pub static TEX: &[(&str, &[u8])] = &[\n";
+    for n in &tn {
+        let path = tex.join(n).canonicalize().unwrap();
+        out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".jpg"), path.display().to_string());
+    }
+    out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("art.rs"), out).unwrap();
 }

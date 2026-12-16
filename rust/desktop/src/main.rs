@@ -13,6 +13,7 @@ use faultline_core::{
 use std::time::{Duration, Instant};
 
 mod art;
+mod assets3d;
 mod career;
 mod cat;
 mod hud;

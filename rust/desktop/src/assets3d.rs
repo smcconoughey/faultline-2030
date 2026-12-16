@@ -1,0 +1,308 @@
+//! Render assets exported from the browser game by
+//! `tools/export-rust-assets.mjs`: every procedural model, the per-map
+//! world (heights, terrain splat, scenery, biome) and the painted textures.
+use flate2::read::GzDecoder;
+use glam::Vec3;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::OnceLock;
+
+use crate::art::embedded;
+
+static MODELS_GZ: &[u8] = include_bytes!("../assets/models.bin.gz");
+pub static SKIN_GZ: &[u8] = include_bytes!("../assets/tex/skin.rgba.gz");
+pub static LEAF_GZ: &[u8] = include_bytes!("../assets/tex/leaf.rgba.gz");
+pub static SURF_A_GZ: &[u8] = include_bytes!("../assets/tex/surf_a.rgba.gz");
+pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
+
+/// Per-surface triplanar scale (`SURF_SCALE` in surfaces.js).
+pub const SURF_SCALE: [f32; 11] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5];
+
+fn gunzip(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    GzDecoder::new(b).read_to_end(&mut out).expect("embedded asset is valid gzip");
+    out
+}
+
+struct Rd<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+impl<'a> Rd<'a> {
+    fn take(&mut self, n: usize) -> &'a [u8] {
+        let s = &self.b[self.at..self.at + n];
+        self.at += n;
+        s
+    }
+    fn u8(&mut self) -> u8 {
+        self.take(1)[0]
+    }
+    fn u16(&mut self) -> u16 {
+        u16::from_le_bytes(self.take(2).try_into().unwrap())
+    }
+    fn i16(&mut self) -> i16 {
+        i16::from_le_bytes(self.take(2).try_into().unwrap())
+    }
+    fn u32(&mut self) -> u32 {
+        u32::from_le_bytes(self.take(4).try_into().unwrap())
+    }
+    fn f32(&mut self) -> f32 {
+        f32::from_le_bytes(self.take(4).try_into().unwrap())
+    }
+    fn str(&mut self) -> String {
+        let n = self.u32() as usize;
+        String::from_utf8_lossy(self.take(n)).into_owned()
+    }
+}
+
+/// GPU vertex of every model, 32 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ModelVertex {
+    pub pos: [f32; 3],
+    /// snorm8 normal, w unused.
+    pub nrm: [i8; 4],
+    /// sRGB albedo, roughness.
+    pub col: [u8; 4],
+    /// team mask, camo mask, metalness, emissive (sway on foliage).
+    pub mat: [u8; 4],
+    pub uv: [u16; 2],
+    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s.
+    pub kind: [u8; 4],
+}
+
+pub struct Part {
+    pub name: String,
+    pub pivot: Vec3,
+    pub parent: Option<usize>,
+    pub first: u32,
+    pub count: u32,
+    pub base: i32,
+}
+
+pub struct Model {
+    pub parts: Vec<Part>,
+    /// Index of the first part in `Models::flat`.
+    pub first: u32,
+    pub meta: Value,
+    /// Highest point, for health bars and picking.
+    pub top: f32,
+    /// Horizontal radius.
+    pub radius: f32,
+}
+impl Model {
+    pub fn part(&self, name: &str) -> Option<usize> {
+        self.parts.iter().position(|p| p.name == name)
+    }
+}
+
+pub struct Models {
+    pub vertices: Vec<ModelVertex>,
+    pub indices: Vec<u32>,
+    pub list: Vec<Model>,
+    pub by_id: HashMap<String, usize>,
+    /// Every part of every model: (first index, index count, base vertex).
+    pub flat: Vec<(u32, u32, i32)>,
+}
+impl Models {
+    pub fn get(&self, id: &str) -> Option<usize> {
+        self.by_id.get(id).copied()
+    }
+}
+
+pub fn models() -> &'static Models {
+    static M: OnceLock<Models> = OnceLock::new();
+    M.get_or_init(|| {
+        let raw = gunzip(MODELS_GZ);
+        let mut r = Rd { b: &raw, at: 4 };
+        let n = r.u32() as usize;
+        let mut out = Models { vertices: Vec::new(), indices: Vec::new(), list: Vec::with_capacity(n), by_id: HashMap::new(), flat: Vec::new() };
+        for _ in 0..n {
+            let id = r.str();
+            let meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+            let np = r.u16() as usize;
+            let first_part = out.flat.len() as u32;
+            let mut parts = Vec::with_capacity(np);
+            let (mut top, mut radius) = (0.0f32, 0.0f32);
+            for _ in 0..np {
+                let name = r.str();
+                let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
+                let parent = r.i16();
+                let scale = r.f32();
+                let nv = r.u32() as usize;
+                let ni = r.u32() as usize;
+                let base = out.vertices.len() as i32;
+                // Parts hang off their parent's pivot: their world origin is
+                // `pivot`, so the model-space point is local + pivot.
+                for _ in 0..nv {
+                    let v = r.take(24);
+                    let q = |o: usize| i16::from_le_bytes([v[o], v[o + 1]]) as f32 * scale;
+                    let pos = [q(0), q(2), q(4)];
+                    top = top.max(pos[1] + pivot.y);
+                    radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
+                    out.vertices.push(ModelVertex {
+                        pos,
+                        nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
+                        col: [v[10], v[11], v[12], v[17]],
+                        mat: [v[13], v[14], v[15], v[16]],
+                        uv: [u16::from_le_bytes([v[18], v[19]]), u16::from_le_bytes([v[20], v[21]])],
+                        kind: [v[9], 0, 0, 0],
+                    });
+                }
+                let first = out.indices.len() as u32;
+                let idx = r.take(ni * 4);
+                out.indices.extend(idx.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+                out.flat.push((first, ni as u32, base));
+                parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
+            }
+            let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
+            out.by_id.insert(id, out.list.len());
+            out.list.push(Model { parts, first: first_part, meta, top, radius });
+        }
+        out
+    })
+}
+
+/// A decoded RGBA texture (one or more layers).
+pub struct Rgba {
+    pub w: u32,
+    pub h: u32,
+    pub layers: u32,
+    pub data: Vec<u8>,
+}
+pub fn rgba(gz: &[u8]) -> Rgba {
+    let raw = gunzip(gz);
+    let w = u32::from_le_bytes(raw[0..4].try_into().unwrap());
+    let h = u32::from_le_bytes(raw[4..8].try_into().unwrap());
+    let layers = u32::from_le_bytes(raw[8..12].try_into().unwrap());
+    Rgba { w, h, layers, data: raw[12..].to_vec() }
+}
+
+/// Photo texture `tex/<id>.jpg`, decoded and resized to `size`.
+pub fn photo(id: &str, size: u32) -> Option<Vec<u8>> {
+    let bytes = embedded::TEX.iter().find(|(n, _)| *n == id)?.1;
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
+    let img = if img.width() != size || img.height() != size {
+        img.resize_exact(size, size, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    Some(img.to_rgba8().into_raw())
+}
+
+/// Scenery placement: position, scale, yaw.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub s: f32,
+    pub rot: f32,
+}
+
+pub struct World {
+    pub info: Value,
+    pub n: usize,
+    pub v: usize,
+    pub half: f32,
+    pub sea: bool,
+    pub ice: bool,
+    /// Heights on the (N+1)^2 vertex grid, metres.
+    pub ht: Vec<f32>,
+    pub splat_size: u32,
+    pub splat: Vec<u8>,
+    pub tree_types: Vec<String>,
+    pub trees: Vec<(u8, Place)>,
+    pub rocks: Vec<Place>,
+    pub clutter: Vec<(String, Vec<Place>)>,
+}
+
+impl World {
+    /// Biome colour `[r,g,b]` (0-255) as linear floats.
+    pub fn bio_rgb(&self, key: &str) -> [f32; 3] {
+        let a = &self.info["bio"][key];
+        let c = |i: usize| srgb_to_linear(a[i].as_f64().unwrap_or(128.0) as f32 / 255.0);
+        [c(0), c(1), c(2)]
+    }
+    /// Biome hex colour as linear floats.
+    pub fn bio_hex(&self, v: &Value) -> [f32; 3] {
+        let h = v.as_u64().unwrap_or(0x808080) as u32;
+        hex_linear(h)
+    }
+    pub fn bio_f(&self, key: &str) -> f32 {
+        self.info["bio"][key].as_f64().unwrap_or(1.0) as f32
+    }
+    /// Smooth ground height, like `M.getH`.
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        let cs = 2.0;
+        let fx = ((x + self.half) / cs).clamp(0.0, self.n as f32 - 0.001);
+        let fz = ((z + self.half) / cs).clamp(0.0, self.n as f32 - 0.001);
+        let (ix, iz) = (fx as usize, fz as usize);
+        let (u, w) = (fx - ix as f32, fz - iz as f32);
+        let i = iz * self.v + ix;
+        let h = &self.ht;
+        let a = h[i] + (h[i + 1] - h[i]) * u;
+        let b = h[i + self.v] + (h[i + self.v + 1] - h[i + self.v]) * u;
+        a + (b - a) * w
+    }
+}
+
+pub fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+pub fn hex_linear(h: u32) -> [f32; 3] {
+    [
+        srgb_to_linear(((h >> 16) & 255) as f32 / 255.0),
+        srgb_to_linear(((h >> 8) & 255) as f32 / 255.0),
+        srgb_to_linear((h & 255) as f32 / 255.0),
+    ]
+}
+
+fn world_gz(id: &str) -> Option<&'static [u8]> {
+    macro_rules! maps {
+        ($($id:literal),*) => {
+            match id {
+                $($id => Some(include_bytes!(concat!("../assets/maps/", $id, ".world.gz")).as_slice()),)*
+                _ => None,
+            }
+        };
+    }
+    maps!(
+        "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts"
+    )
+}
+
+pub fn world(id: &str) -> Option<World> {
+    let raw = gunzip(world_gz(id)?);
+    let mut r = Rd { b: &raw, at: 4 };
+    let info: Value = serde_json::from_str(&r.str()).ok()?;
+    let n = info["N"].as_u64()? as usize;
+    let v = info["V"].as_u64()? as usize;
+    let half = info["HALF"].as_f64()? as f32;
+    let ht = (0..v * v).map(|_| r.i16() as f32 / 100.0).collect();
+    let splat_size = r.u32();
+    let splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    let place = |r: &mut Rd| Place { x: r.f32(), y: r.f32(), z: r.f32(), s: r.f32(), rot: r.f32() };
+    let nt = r.u32() as usize;
+    let trees = (0..nt).map(|_| (r.u8(), place(&mut r))).collect();
+    let nr = r.u32() as usize;
+    let rocks = (0..nr).map(|_| place(&mut r)).collect();
+    let kinds: Vec<String> = info["clutter"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let nl = r.u32() as usize;
+    let clutter = (0..nl)
+        .map(|k| {
+            let c = r.u32() as usize;
+            (kinds.get(k).cloned().unwrap_or_default(), (0..c).map(|_| place(&mut r)).collect())
+        })
+        .collect();
+    let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let sea = info["sea"].as_bool().unwrap_or(false);
+    let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
+    Some(World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter })
+}

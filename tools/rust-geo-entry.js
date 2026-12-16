@@ -1,0 +1,110 @@
+// Node entry for tools/export-rust-assets.mjs: builds every procedural model
+// and every map with the browser game's own code and packs them for the
+// Rust desktop client (rust/desktop/assets).
+import { gzipSync } from 'node:zlib';
+import { unitModel } from '../src/models_units.js';
+import { bldModel } from '../src/models_bld.js';
+import { treeGeo, rockGeo, clutterGeo, pileModel, scrapPile, chuteModel, planeModel } from '../src/models_world.js';
+import { U, B } from '../src/data.js';
+import { MAPS, BIOMES, buildMap } from '../src/maps.js';
+import { mkRng, clamp } from '../src/util.js';
+import MEANS from '../tex/manifest.json';
+
+class W {
+  constructor() { this.bufs = []; }
+  u8(v) { const b = Buffer.alloc(1); b.writeUInt8(v); this.bufs.push(b); }
+  u16(v) { const b = Buffer.alloc(2); b.writeUInt16LE(v); this.bufs.push(b); }
+  i16(v) { const b = Buffer.alloc(2); b.writeInt16LE(v); this.bufs.push(b); }
+  u32(v) { const b = Buffer.alloc(4); b.writeUInt32LE(v); this.bufs.push(b); }
+  f32(v) { const b = Buffer.alloc(4); b.writeFloatLE(v); this.bufs.push(b); }
+  str(s) { const b = Buffer.from(s, 'utf8'); this.u32(b.length); this.bufs.push(b); }
+  raw(b) { this.bufs.push(Buffer.from(b.buffer ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b)); }
+  out() { return Buffer.concat(this.bufs); }
+}
+
+const CLUTTER = {
+  desert: [['dry', 0xa89a68, .3]], temperate: [['grass', 0x7aa84a, .65], ['weed', 0x86b050, .35]], winter: [['dry', 0x9a9a8a, .25]],
+  tropical: [['grass', 0x5aa844, .55], ['fern', 0x4a9a40, .45]], steppe: [['grass', 0xb4aa60, .6], ['dry', 0xa09060, .4]],
+};
+
+/* one geometry part as indexed, quantised vertices (24 bytes each) */
+function part(w, name, pivot, parent, geo, kindOf) {
+  const P = geo.attributes.position, Nm = geo.attributes.normal, C = geo.attributes.color, M = geo.attributes.aMat, R = geo.attributes.aRough, UV = geo.attributes.uv;
+  let mx = 1e-3; for (let i = 0; i < P.count; i++) mx = Math.max(mx, Math.abs(P.getX(i)), Math.abs(P.getY(i)), Math.abs(P.getZ(i)));
+  const scale = mx / 32000, map = new Map(), verts = [], idx = new Uint32Array(geo.index ? geo.index.count : P.count);
+  const vi = i => {
+    const b = Buffer.alloc(24), q = v => Math.max(-32767, Math.min(32767, Math.round(v / scale)));
+    b.writeInt16LE(q(P.getX(i)), 0); b.writeInt16LE(q(P.getY(i)), 2); b.writeInt16LE(q(P.getZ(i)), 4);
+    const nx = Nm ? Nm.getX(i) : 0, ny = Nm ? Nm.getY(i) : 1, nz = Nm ? Nm.getZ(i) : 0;
+    b.writeInt8(Math.round(nx * 127), 6); b.writeInt8(Math.round(ny * 127), 7); b.writeInt8(Math.round(nz * 127), 8);
+    const kind = kindOf(i); b[9] = kind;
+    const c8 = v => Math.round(clamp(v, 0, 1) * 255);
+    /* vertex colours are linear in three.js; store them sRGB-encoded so dark paint keeps its precision */
+    const enc = v => { v = clamp(v, 0, 1); return v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055; };
+    b[10] = c8(enc(C ? C.getX(i) : 1)); b[11] = c8(enc(C ? C.getY(i) : 1)); b[12] = c8(enc(C ? C.getZ(i) : 1));
+    let u = 0, v = 0;
+    if (kind === 2) { u = M.getX(i); v = M.getY(i); b[13] = 0; b[14] = 0; }
+    else { b[13] = c8(M ? M.getX(i) : 0); b[14] = c8(M ? M.getY(i) : 0); if (kind === 1) { u = UV.getX(i); v = UV.getY(i); } }
+    b[15] = c8(M ? M.getZ(i) : 0); b[16] = c8(M ? Math.min(1, M.getW(i)) : 0); b[17] = c8(R ? R.getX(i) : .7);
+    b.writeUInt16LE(Math.round(clamp(u, 0, 1) * 65535), 18); b.writeUInt16LE(Math.round(clamp(v, 0, 1) * 65535), 20);
+    const key = b.toString('latin1'); let j = map.get(key); if (j === undefined) { j = verts.length; verts.push(b); map.set(key, j); } return j;
+  };
+  for (let k = 0; k < idx.length; k++) idx[k] = vi(geo.index ? geo.index.getX(k) : k);
+  w.str(name); w.f32(pivot[0]); w.f32(pivot[1]); w.f32(pivot[2]); w.i16(parent); w.f32(scale);
+  w.u32(verts.length); w.u32(idx.length); w.raw(Buffer.concat(verts)); w.raw(idx);
+}
+/* vertex kind: 0 plain, 1 skin atlas uv, 2 leaf card (uv in aMat.xy), 3 + s building surface s */
+const kindModel = geo => i => { const uv = geo.attributes.uv; if (!uv) return 0; const x = uv.getX(i), y = uv.getY(i); return x > -.5 ? 1 : y >= 0 ? 3 + Math.round(y) : 0; };
+const kindTree = geo => i => (geo.attributes.aMat.getZ(i) > .5 ? 2 : 0);
+
+export function exportModels() {
+  const w = new W(), list = [];
+  const model = (id, m) => list.push([id, m.meta || {}, m.parts.map(p => [p.name, p.pivot || [0, 0, 0], p.parent, p.geo]), kindModel]);
+  const geo = (id, g, kind) => list.push([id, {}, [['body', [0, 0, 0], null, g]], kind]);
+  for (const [id, d] of Object.entries(U)) model('u:' + id, unitModel(d));
+  for (const [id, d] of Object.entries(B)) model('b:' + id, bldModel(d));
+  const trees = new Set(); for (const b of Object.values(BIOMES)) for (const [t] of b.trees) trees.add(t);
+  for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
+  for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
+  for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
+  model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel());
+  for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
+  w.raw(Buffer.from('FLM1')); w.u32(list.length);
+  for (const [id, meta, parts, kind] of list) {
+    w.str(id); w.str(JSON.stringify(meta)); w.u16(parts.length);
+    const names = parts.map(p => p[0]);
+    for (const [name, pivot, parent, g] of parts) part(w, name, pivot, parent ? names.indexOf(parent) : -1, g, kind(g));
+  }
+  return { bytes: gzipSync(w.out(), { level: 9 }), count: list.length };
+}
+
+export function exportMaps() {
+  const out = [];
+  for (const def of MAPS) {
+    const M = buildMap(def), bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, w = new W();
+    const tx = bio.tex, lids = [tx.base, tx.alt, tx.rock, tx.grass, 'asphalt_02', 'concrete_floor_worn_001'], lcol = [bio.base, bio.alt, bio.rock, bio.grass, bio.road, bio.pad];
+    const means = lids.map(id => MEANS[id] || [.5, .5, .5]);
+    const trees = [...new Set(M.trees.map(t => t.type))];
+    const cl = CLUTTER[def.biome] || [['grass', 0x7aa84a, 1]];
+    const info = { id: def.id, biome: def.biome, sea: !!def.sea, N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
+    w.raw(Buffer.from('FLW1')); w.str(JSON.stringify(info));
+    const ht = new Int16Array(V * V); for (let i = 0; i < V * V; i++) ht[i] = Math.round(clamp(M.HT[i], -300, 300) * 100); w.raw(ht);
+    const sp = M.buildSplat(); w.u32(sp.SP); w.raw(sp.data);
+    w.u32(M.trees.length); for (const t of M.trees) { w.u8(trees.indexOf(t.type)); for (const v of [t.x, t.y, t.z, t.s, t.rot]) w.f32(v); }
+    w.u32(M.rocks.length); for (const r of M.rocks) for (const v of [r.x, r.y, r.z, r.s, r.rot]) w.f32(v);
+    /* ground clutter, the same clumps the browser plants on medium quality */
+    const cr = mkRng((def.seed || 1) * 7 + 3), SP = sp.SP, dens = cl.reduce((a, c) => a + c[2], 0), lists = cl.map(() => []);
+    const at = (x, z) => { const px = clamp(Math.floor((x + HALF) / (HALF * 2) * SP), 0, SP - 1), pz = clamp(Math.floor((z + HALF) / (HALF * 2) * SP), 0, SP - 1), i = (pz * SP + px) * 4; return sp.data[i] < 150 && sp.data[i + 1] < 50 && sp.data[i + 2] < 60 && sp.data[i + 3] < 40; };
+    for (let c = 0, nc = Math.round(HALF * HALF * .05 * dens); c < nc; c++) {
+      const cx = cr.range(-HALF + 6, HALF - 6), cz = cr.range(-HALF + 6, HALF - 6); if (!at(cx, cz)) continue;
+      let k = 0, pick = cr() * dens; while (k < cl.length - 1 && (pick -= cl[k][2]) > 0) k++;
+      for (let j = 0, nj = 4 + Math.floor(cr() * 7); j < nj; j++) { const x = cx + cr.range(-3.2, 3.2), z = cz + cr.range(-3.2, 3.2), y = M.getH(x, z); if (y > .45 && at(x, z)) lists[k].push([x, y, z, cr.range(.9, 1.9), cr() * 6.2832]); }
+    }
+    w.u32(lists.length); for (const L of lists) { w.u32(L.length); for (const c of L) for (const v of c) w.f32(v); }
+    /* minimap colours */
+    const rgba = M.miniColors(), mini = Buffer.alloc(N * N * 3);
+    for (let i = 0; i < N * N; i++) { mini[i * 3] = rgba[i * 4]; mini[i * 3 + 1] = rgba[i * 4 + 1]; mini[i * 3 + 2] = rgba[i * 4 + 2]; }
+    out.push({ id: def.id, world: gzipSync(w.out(), { level: 9 }), mini });
+  }
+  return out;
+}

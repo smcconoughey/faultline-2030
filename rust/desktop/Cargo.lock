@@ -1048,6 +1048,7 @@ dependencies = [
  "bytemuck",
  "eframe",
  "faultline-core",
+ "flate2",
  "glam",
  "image",
  "resvg",
