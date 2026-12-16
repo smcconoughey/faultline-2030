@@ -18,6 +18,7 @@ mod losses;
 mod civ;
 mod defense;
 mod motion;
+pub mod elevation;
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
 pub use autonomy::Mission;
@@ -542,6 +543,10 @@ pub struct Entity {
     /// Infantry inside enemy wire this tick (moves at 40%).
     #[serde(default)]
     pub wired: bool,
+    /// Slope ahead of a moving ground unit (milli rise per run), set each
+    /// step; climbing slows it, going downhill speeds it up a little.
+    #[serde(default)]
+    pub grade_milli: i32,
     /// Infantry behind friendly sandbags this tick (direct fire does 75%).
     #[serde(default)]
     pub bagged: bool,
@@ -1391,6 +1396,7 @@ impl Game {
                 aps_ready: 0,
                 hit_at: 0,
                 wired: false,
+                grade_milli: 0,
                 bagged: false,
                 sweep: None,
                 sweep_work: 0,
@@ -1845,6 +1851,7 @@ impl Game {
                 aps_ready: 0,
                 hit_at: 0,
                 wired: false,
+                grade_milli: 0,
                 bagged: false,
                 sweep: None,
                 sweep_work: 0,
@@ -2202,6 +2209,16 @@ impl Game {
                 if dd < f64::from(e.spec.min_range_milli) {
                     continue;
                 }
+                // High ground: a garrison can only take shots it has, in
+                // its (height-stretched) range and over the crest; units
+                // that can move prefer targets they can already hit.
+                let terrain = self.terrain.as_ref();
+                let clear = elevation::clear_shot(terrain, e, t);
+                if e.inside.is_some()
+                    && (!clear || dd > elevation::range_vs(terrain, e, t, range))
+                {
+                    continue;
+                }
                 if let Some((ax, az, limit)) = leash {
                     if (distance_sq(ax, az, t.x, t.z) as f64).sqrt() > f64::from(limit) {
                         continue;
@@ -2217,6 +2234,9 @@ impl Game {
                 }
                 if t.hp * 100 < t.spec.hp * 35 {
                     score *= 0.85;
+                }
+                if !clear {
+                    score *= 1.6;
                 }
                 if best.is_none_or(|(s, _)| score < s) {
                     best = Some((score, t.id));
@@ -2648,8 +2668,11 @@ impl Game {
                         if entity.inside.is_some() {
                             range = range * i64::from(entity.fire_from) / 1000;
                         }
+                        let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(entity.spec.min_range_milli));
-                        if dx * dx + dz * dz <= range * range {
+                        if dx * dx + dz * dz <= range * range
+                            && elevation::clear_shot(terrain, entity, other)
+                        {
                             if entity.cooldown == 0 {
                                 let target_class = snapshot[&target].spec.class;
                                 let weapon = entity.spec;
@@ -2689,6 +2712,10 @@ impl Game {
                                         / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
+                                    if let Some(t) = terrain.filter(|_| elevation::applies(entity, &snapshot[&target])) {
+                                        let dh = elevation::height_edge(t, entity, &snapshot[&target]);
+                                        amount = amount * elevation::damage_milli(weapon.damage_kind, dh) / 1000;
+                                    }
                                     if mods.stun > 0 {
                                         emp_events.push((target, mods.stun));
                                     }
@@ -3531,6 +3558,7 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
     let speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    let speed = (i64::from(speed) * elevation::speed_milli(e.grade_milli) / 1000) as i32;
     let speed_numerator = u64::from(speed.max(0) as u32) + u64::from(e.movement_remainder);
     let max_step = (speed_numerator / u64::from(TICKS_PER_SECOND)) as i64;
     e.movement_remainder = (speed_numerator % u64::from(TICKS_PER_SECOND)) as u32;
@@ -3560,10 +3588,12 @@ fn move_unit(
 ) {
     let Some(terrain) = terrain else {
         entity.path_retry = 0;
+        entity.grade_milli = 0;
         move_toward(entity, x, z);
         return;
     };
     if matches!(entity.spec.class, UnitClass::Aircraft) {
+        entity.grade_milli = 0;
         entity.path.clear();
         entity.path_target = None;
         entity.path_retry = 0;
@@ -3578,6 +3608,7 @@ fn move_unit(
         entity.path_index = 0;
         entity.path_target = None;
         entity.path_retry = 0;
+        entity.grade_milli = elevation::grade_milli(terrain, entity.x, entity.z, x, z);
         move_toward(entity, x, z);
         return;
     }
@@ -3616,6 +3647,7 @@ fn move_unit(
         entity.path_retry = if entity.path.is_empty() { 30 } else { 0 };
     }
     if let Some(&(wx, wz)) = entity.path.get(entity.path_index) {
+        entity.grade_milli = elevation::grade_milli(terrain, entity.x, entity.z, wx, wz);
         if advance_step(entity, wx, wz) {
             entity.path_index += 1;
         }

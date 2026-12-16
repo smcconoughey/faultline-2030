@@ -265,6 +265,26 @@ export const MAPS = [
     center: { towns: [[0, 0, 42, 32, 'tankfarm']], forts: [[0, 0]] },
   },
 ];
+/* Walkable high ground (sector frame, [x, z, rx, rz, h]) placed beside the lanes between bases and the
+   middle. Every hill is gentle enough to stay passable (no slope over the 1.55-per-cell cliff limit) and is
+   rotated with the sector, so each side gets the same hills. Units on top fight with the elevation rules. */
+export const HIGH_GROUND = {
+  dustdevil: [[-40, -84, 18, 18, 5.6], [-48, -8, 20, 12, 3.8]],
+  frostline: [[-28, -64, 16, 16, 5.0], [76, 120, 25, 15, 4.7]],
+  breakwater: [[96, 48, 16, 16, 5.0], [80, -64, 25, 15, 4.7]],
+  serpent: [[160, -36, 16, 16, 5.0], [132, -88, 25, 15, 4.7]],
+  tripoint: [[72, -92, 21, 21, 6.6], [-68, -156, 20, 12, 3.8]],
+  crossroads: [[32, -120, 16, 16, 5.0], [80, -48, 20, 12, 3.8]],
+  atoll: [[100, 40, 16, 16, 5.0]],
+  whiteout: [[-80, 108, 24, 24, 7.5], [-88, -100, 20, 12, 3.8]],
+  slagworks: [[72, 164, 16, 16, 5.0], [80, -164, 25, 15, 4.7]],
+  starfall: [[-208, -116, 18, 18, 5.6], [172, -164, 20, 12, 3.8]],
+  manifold: [[24, -84, 16, 16, 5.0], [-136, 160, 25, 15, 4.7]],
+  sixwinds: [[-104, -184, 21, 21, 6.6], [-160, -164, 20, 12, 3.8]],
+  circuit: [[-32, -72, 16, 16, 5.0], [104, -200, 20, 12, 3.8]],
+  twinfronts: [[-172, -4, 16, 16, 5.0], [128, 160, 20, 12, 3.8], [128, -160, 16, 16, 5.0], [-44, -100, 20, 12, 3.8]],
+};
+for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hills || []), ...HIGH_GROUND[m.id]];
 MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
