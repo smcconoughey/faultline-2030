@@ -13,8 +13,8 @@ export const surfLike = (to, from) => { if (SREG.has(from) && !SREG.has(to)) SRE
 /* surface tokens: [hex, team, camo, metal, emissive, rough] */
 const TOK = {
   p: [0xffffff, 0, 1, .15, 0, .62], d: null, t: [0xffffff, 1, 0, .2, 0, .5],
-  m: [0x34383c, 0, 0, .85, 0, .42], s: [0x8a9097, 0, 0, .9, 0, .32], k: [0x141516, 0, 0, 0, 0, .95],
-  g: [0x182a36, 0, 0, .9, 0, .08], c: [0x9c9a94, 0, 0, 0, 0, .92], w: [0xe4e6e8, 0, 0, .1, 0, .55],
+  m: [0x34383c, 0, 0, .85, 0, .34], s: [0x8a9097, 0, 0, .9, 0, .3], k: [0x141516, 0, 0, 0, 0, .88],
+  g: [0x182a36, 0, 0, .9, 0, .08], c: [0x9c9a94, 0, 0, 0, 0, .7], w: [0xe4e6e8, 0, 0, .1, 0, .55],
 };
 const _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const strip = g => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute("uv"); return n; };
