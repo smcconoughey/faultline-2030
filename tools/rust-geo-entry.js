@@ -4,7 +4,7 @@
 import { gzipSync } from 'node:zlib';
 import { unitModel } from '../src/models_units.js';
 import { bldModel } from '../src/models_bld.js';
-import { treeGeo, rockGeo, clutterGeo, pileModel, scrapPile, chuteModel, planeModel } from '../src/models_world.js';
+import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel, planeModel } from '../src/models_world.js';
 import { U, B } from '../src/data.js';
 import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
@@ -97,6 +97,11 @@ export function exportModels() {
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
+  /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
+  for (const [id, [style, type, v, snow, cw, cd]] of CIV) {
+    const m = civModel(style, type, cw, cd, v, snow), slab = solid([[new THREE.BoxGeometry(cw - .6, 3, cd - .6), 0x77736a, 0, -1.4]]);
+    model(id, { meta: m.meta, parts: [...m.parts, { name: 'found', geo: slab }] });
+  }
   for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
   w.raw(Buffer.from('FLM1')); w.u32(list.length);
   for (const [id, meta, parts, kind] of list) {
@@ -107,6 +112,7 @@ export function exportModels() {
   return { bytes: gzipSync(w.out(), { level: 9 }), count: list.length };
 }
 
+const CIV = new Map();
 export function exportMaps() {
   const out = [];
   for (const def of MAPS) {
@@ -130,6 +136,13 @@ export function exportMaps() {
       for (let j = 0, nj = 4 + Math.floor(cr() * 7); j < nj; j++) { const x = cx + cr.range(-3.2, 3.2), z = cz + cr.range(-3.2, 3.2), y = M.getH(x, z); if (y > .45 && at(x, z)) lists[k].push([x, y, z, cr.range(.9, 1.9), cr() * 6.2832]); }
     }
     w.u32(lists.length); for (const L of lists) { w.u32(L.length); for (const c of L) for (const v of c) w.f32(v); }
+    /* civilian buildings: model id and placement (the browser draws them at y - .15, turned by -rot) */
+    w.u32(M.civ.length);
+    for (const c of M.civ) {
+      let id = 'b:civ_fort';
+      if (c.type !== 'fort') { const v = c.seed % 4, snow = !!bio.ice; id = `civ:${bio.civ}:${c.type}:${v}:${+snow}`; if (!CIV.has(id)) CIV.set(id, [bio.civ, c.type, v, snow, c.w, c.d]); }
+      w.str(id); for (const v of [c.x, c.y, c.z, c.rot, c.w, c.d]) w.f32(v);
+    }
     /* minimap colours */
     const rgba = M.miniColors(), mini = Buffer.alloc(N * N * 3);
     for (let i = 0; i < N * N; i++) { mini[i * 3] = rgba[i * 4]; mini[i * 3 + 1] = rgba[i * 4 + 1]; mini[i * 3 + 2] = rgba[i * 4 + 2]; }

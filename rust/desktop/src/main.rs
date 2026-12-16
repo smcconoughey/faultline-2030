@@ -471,6 +471,16 @@ impl App {
                             m.cam.dist = 50.0;
                         }
                     }
+                    // FL_CIV=<n>: look at the n-th civilian building.
+                    if let Some(n) = std::env::var("FL_CIV").ok().and_then(|v| v.parse::<usize>().ok()) {
+                        if let Some(w) = crate::assets3d::world(&m.map_id) {
+                            if let Some(c) = w.civ.get(n) {
+                                m.cam.x = c.x;
+                                m.cam.z = c.z;
+                                m.cam.dist = 45.0;
+                            }
+                        }
+                    }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre.
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {

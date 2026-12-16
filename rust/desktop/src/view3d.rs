@@ -659,6 +659,20 @@ pub fn scenery(w: &World) -> Vec<Draw> {
             place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
         }
     }
+    // Civilian buildings: concrete projected over the whole model, like the browser's civMat.
+    for c in &w.civ {
+        let Some(mi) = models.get(&c.model) else { continue };
+        let model = &models.list[mi];
+        let m = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(-c.rot), Vec3::new(c.x, c.y - 0.15, c.z));
+        for (k, _) in model.parts.iter().enumerate() {
+            let mut inst = Inst::new(m);
+            inst.team = [0.63, 0.63, 0.63, 1e4];
+            inst.tint = [1.0, 1.0, 1.0, 3.0];
+            inst.dust[3] = 0.6;
+            inst.pb[3] = 0.3;
+            out.push(Draw { part: model.first + k as u32, inst });
+        }
+    }
     out
 }
 

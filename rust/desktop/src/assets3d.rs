@@ -216,6 +216,18 @@ pub struct World {
     pub trees: Vec<(u8, Place)>,
     pub rocks: Vec<Place>,
     pub clutter: Vec<(String, Vec<Place>)>,
+    /// Civilian buildings: model id and placement.
+    pub civ: Vec<Civ>,
+}
+
+pub struct Civ {
+    pub model: String,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub rot: f32,
+    pub w: f32,
+    pub d: f32,
 }
 
 impl World {
@@ -301,8 +313,14 @@ pub fn world(id: &str) -> Option<World> {
             (kinds.get(k).cloned().unwrap_or_default(), (0..c).map(|_| place(&mut r)).collect())
         })
         .collect();
+    let civ = if r.at + 4 <= r.b.len() {
+        let nc = r.u32() as usize;
+        (0..nc).map(|_| Civ { model: r.str(), x: r.f32(), y: r.f32(), z: r.f32(), rot: r.f32(), w: r.f32(), d: r.f32() }).collect()
+    } else {
+        Vec::new()
+    };
     let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
-    Some(World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter })
+    Some(World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ })
 }

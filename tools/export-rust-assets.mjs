@@ -22,10 +22,10 @@ const alias = { 'three/addons': 'three/examples/jsm' };
 const geoJs = join(tmp, 'fl-rust-geo.mjs');
 await build({ entryPoints: [new URL('tools/rust-geo-entry.js', root).pathname], bundle: true, platform: 'node', format: 'esm', alias, outfile: geoJs, logLevel: 'warning' });
 const geo = await import(geoJs);
-const models = geo.exportModels(); await writeFile(new URL('models.bin.gz', out), models.bytes);
-console.log(`models.bin.gz: ${models.count} models, ${(models.bytes.length / 1e6).toFixed(1)} MB`);
 for (const m of geo.exportMaps()) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
 console.log('maps written');
+const models = geo.exportModels(); await writeFile(new URL('models.bin.gz', out), models.bytes);
+console.log(`models.bin.gz: ${models.count} models, ${(models.bytes.length / 1e6).toFixed(1)} MB`);
 
 /* canvas textures, in headless Chromium */
 const texJs = join(tmp, 'fl-rust-tex.js');
