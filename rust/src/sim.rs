@@ -18,6 +18,12 @@ mod losses;
 mod civ;
 mod defense;
 mod motion;
+mod tactics;
+mod rounds;
+mod scrap;
+pub use rounds::Round;
+pub use scrap::Wreck;
+pub use tactics::{Tactics, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
 pub use autonomy::Mission;
@@ -595,6 +601,9 @@ pub struct Entity {
     pub stuck: u16,
     #[serde(default)]
     pub stuck_tries: u8,
+    /// Spotting, scrap and per-unit tactical timers (see `tactics.rs`).
+    #[serde(default)]
+    pub tac: Tactics,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -783,6 +792,10 @@ pub enum Command {
         building: EntityId,
         to: String,
     },
+    /// Buy the next mark (II, III) of a general's power.
+    MarkPower {
+        power_id: String,
+    },
 }
 
 impl Command {
@@ -893,21 +906,59 @@ pub struct Game {
     /// The map's civilian buildings.
     #[serde(default)]
     pub civ: Vec<CivSlot>,
+    /// Vehicle wrecks worth scrap to salvagers.
+    #[serde(default)]
+    pub wrecks: Vec<Wreck>,
+    /// Artillery and rocket rounds in the air.
+    #[serde(default)]
+    pub rounds: Vec<Round>,
+    #[serde(default)]
+    pub round_seq: u32,
     next_id: EntityId,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum GameEvent {
-    /// A shot was fired (hits are instant); for effects and sound only.
+    /// A shot was fired; for effects and sound only. Direct fire hits at
+    /// once; artillery and rockets fly as a [`Round`] for `flight` ticks.
     Fired {
         by: EntityId,
         target: EntityId,
         kind: DamageKind,
         splash_milli: i32,
-        /// Shooter and target positions when the shot was fired.
+        /// Shooter position, and the target (or a round's aim point).
         from: (i32, i32),
         to: (i32, i32),
+        #[serde(default)]
+        flight: u32,
+        #[serde(default)]
+        round: u32,
     },
+    /// Point defense shot a round down.
+    RoundDown { round: u32, at: (i32, i32) },
+    /// A round came down; `hit` when it struck what it was aimed at.
+    RoundLanded {
+        round: u32,
+        at: (i32, i32),
+        kind: DamageKind,
+        splash_milli: i32,
+        hit: bool,
+    },
+    /// A power's bomb or charge went off.
+    Blast { at: (i32, i32), r: i32, kind: DamageKind },
+    /// A Humvee popped smoke.
+    Smoke { id: EntityId, at: (i32, i32) },
+    /// A missile was spoofed by a jammer and missed.
+    Spoofed { id: EntityId, at: (i32, i32) },
+    /// A salvager stripped a wreck.
+    Salvaged { owner: usize, by: EntityId, at: (i32, i32), amount: i32 },
+    /// Scrap or scavenging made a unit tougher.
+    Boosted { id: EntityId },
+    /// A satellite went up, and passed over enemy headquarters.
+    SatLaunch { owner: usize, at: (i32, i32) },
+    SatPass { owner: usize, hqs: Vec<(i32, i32)> },
+    /// A power was bought up to Mark II or III.
+    PowerMarked { owner: usize, power: String, mark: u8 },
     /// A unit gained a rank.
     Promoted {
         id: EntityId,
@@ -1189,6 +1240,9 @@ impl Game {
             downed: Vec::new(),
             rubble: Vec::new(),
             civ: Vec::new(),
+            wrecks: Vec::new(),
+            rounds: Vec::new(),
+            round_seq: 0,
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1410,6 +1464,7 @@ impl Game {
                 cb_until: 0,
                 stuck: 0,
                 stuck_tries: 0,
+                tac: Tactics::default(),
             },
         );
         Ok(id)
@@ -1514,6 +1569,7 @@ impl Game {
             Command::BuyLogistics => self.buy_logistics(owner),
             Command::Dark { building } => self.toggle_dark(owner, building),
             Command::Firebase { building, to } => self.upgrade_firebase(owner, building, &to),
+            Command::MarkPower { power_id } => self.mark_power(owner, &power_id),
             Command::Mission { ids, doc, x, z } => self.order_mission(owner, &ids, &doc, x, z),
             cmd => {
                 let (ids, order) = match cmd {
@@ -1560,6 +1616,7 @@ impl Game {
                     | Command::BuyLogistics
                     | Command::Dark { .. }
                     | Command::Firebase { .. }
+                    | Command::MarkPower { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
@@ -1864,6 +1921,7 @@ impl Game {
                 cb_until: 0,
                 stuck: 0,
                 stuck_tries: 0,
+                tac: Tactics::default(),
             },
         );
         let builder = eligible
@@ -2113,6 +2171,7 @@ impl Game {
     fn acquire_targets(
         &self,
         snapshot: &BTreeMap<EntityId, Entity>,
+        spot: &tactics::Spot,
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
         let catalog = crate::data::GameCatalog::embedded();
         let mut found = Vec::new();
@@ -2195,7 +2254,9 @@ impl Game {
                     continue;
                 }
                 let from_centre = (distance_sq(cx, cz, t.x, t.z) as f64).sqrt();
-                if from_centre > reach {
+                if from_centre > reach * spot.link_range(e, t) as f64 / 1000.0
+                    || self.disguised(team, e.x, e.z, t)
+                {
                     continue;
                 }
                 let dd = (distance_sq(e.x, e.z, t.x, t.z) as f64).sqrt();
@@ -2317,7 +2378,8 @@ impl Game {
         let snapshot = self.entities.clone();
         let civ_spots = self.civ_spots();
         let blocked = BuildingGrid::new(self.terrain.as_ref(), &snapshot);
-        for (id, target, resume, leash) in self.acquire_targets(&snapshot) {
+        let spot = self.spot();
+        for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot) {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.order = Order::Attack { target };
                 e.resume = Some(resume);
@@ -2341,6 +2403,10 @@ impl Game {
         let tick = self.tick;
         let mut burn_events = Vec::new();
         let mut arrivals: Vec<(EntityId, EntityId)> = Vec::new();
+        // Switchblades to launch, sniper marks and pins, from this tick's fire.
+        let mut swb_spawns: Vec<(usize, i32, i32, EntityId, String, u32)> = Vec::new();
+        let mut paint_events: Vec<(EntityId, u8, u64)> = Vec::new();
+        let mut pin_events: Vec<EntityId> = Vec::new();
         let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
         let hqs: Vec<Option<(i32, i32)>> = (0..self.players.len())
             .map(|i| {
@@ -2356,6 +2422,7 @@ impl Game {
             .collect();
         for entity in self.entities.values_mut() {
             entity.emp_ticks = entity.emp_ticks.saturating_sub(1);
+            entity.tac.scooting = entity.tac.scoot_until > tick;
             if entity.burn_ticks > 0 {
                 entity.burn_ticks -= 1;
                 if entity.burn_ticks % TICKS_PER_SECOND == 0 {
@@ -2648,6 +2715,7 @@ impl Game {
                         if entity.inside.is_some() {
                             range = range * i64::from(entity.fire_from) / 1000;
                         }
+                        range = range * spot.link_range(entity, other) / 1000;
                         let range = range.max(i64::from(entity.spec.min_range_milli));
                         if dx * dx + dz * dz <= range * range {
                             if entity.cooldown == 0 {
@@ -2692,6 +2760,13 @@ impl Game {
                                     if mods.stun > 0 {
                                         emp_events.push((target, mods.stun));
                                     }
+                                    // Smoke, frontal armour, painting, cyber stun.
+                                    let (tm, tstun) =
+                                        spot.hit(entity, &snapshot[&target], weapon.damage_kind);
+                                    amount = amount * tm / 1000;
+                                    if mods.stun == 0 && tstun > 0 {
+                                        emp_events.push((target, tstun));
+                                    }
                                     if mods.aps && !aps_events.contains(&target) {
                                         aps_events.push(target);
                                         amount = 0;
@@ -2699,23 +2774,30 @@ impl Game {
                                     if era {
                                         era_events.push(target);
                                     }
-                                    if let Some(def) =
-                                        snapshot[&target].catalog_id.as_deref().and_then(|id| {
-                                            crate::data::GameCatalog::embedded().unit(id)
-                                        })
-                                    {
-                                        if def.get("front").is_some()
-                                            && weapon.damage_kind != DamageKind::Bullet
-                                        {
-                                            amount = amount * 800 / 1000;
-                                        }
-                                    }
                                     if weapon.burst > 1 {
                                         amount *= i64::from(weapon.burst);
                                     }
-                                    // Point defense near the target shoots the round down.
-                                    let mut intercepted = false;
-                                    if defense::interceptable(weapon.damage_kind) && !pd_sites.is_empty() {
+                                    let tgt = &snapshot[&target];
+                                    let tgt_air = airborne(tgt);
+                                    let sdef = abilities::unit_def(entity);
+                                    let wdef = sdef.map(|d| &d["w"]);
+                                    let proj = rounds::ballistic(entity, tgt_air);
+                                    // A jammer spoofs 30% of missiles aimed at the units it covers.
+                                    let wproj = wdef.and_then(|w| w["proj"].as_str()).unwrap_or("");
+                                    let tandem = wdef.is_some_and(|w| tactics::has(&w["tandem"]));
+                                    if proj.is_none()
+                                        && matches!(wproj, "missile" | "rocket")
+                                        && !tgt_air
+                                        && tgt.tac.ecm_until > tick
+                                        && !tandem
+                                        && self.rng.next_u32() % 1000 < 300
+                                    {
+                                        amount = 0;
+                                        shot_events.push(GameEvent::Spoofed { id: target, at: (tgt.x, tgt.z) });
+                                    }
+                                    // Point defense near the target swats kamikaze drones.
+                                    let mut intercepted = amount == 0;
+                                    if proj.is_none() && defense::interceptable(weapon.damage_kind) && !pd_sites.is_empty() {
                                         let my_team = self.players[entity.owner].team;
                                         let (tx, tz) = (snapshot[&target].x, snapshot[&target].z);
                                         let saturation = entity
@@ -2735,17 +2817,118 @@ impl Game {
                                             }
                                         }
                                     }
-                                    *damage.entry(target).or_default() += amount as i32;
-                                    hit_by.insert(target, (entity.owner, entity.id));
-                                    if weapon.emp_ticks > 0 {
-                                        emp_events.push((target, weapon.emp_ticks));
-                                    }
-                                    if weapon.burn_ticks > 0 {
-                                        burn_events.push((
+                                    let mut flight = 0u32;
+                                    let mut round_id = 0u32;
+                                    let mut aim_at = (tgt.x, tgt.z);
+                                    if let Some(proj) = proj {
+                                        // Every `excal`-th shell is guided.
+                                        let excal = sdef.and_then(|d| d["excal"].as_u64()).unwrap_or(0) as u16;
+                                        let guided = excal > 0 && {
+                                            entity.tac.shells = entity.tac.shells.wrapping_add(1);
+                                            entity.tac.shells % excal == 0
+                                        };
+                                        let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
+                                        aim_at = rounds::aim(entity, tgt, guided, tick, r1, r2);
+                                        let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at);
+                                        let my_team = self.players[entity.owner].team;
+                                        let link_arty = sdef.is_some_and(|d| {
+                                            tactics::has(&d["link"])
+                                                && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "arty"))
+                                        });
+                                        self.round_seq = self.round_seq.wrapping_add(1);
+                                        round_id = self.round_seq;
+                                        flight = (lands - tick) as u32;
+                                        let stun = emp_events
+                                            .iter()
+                                            .rev()
+                                            .find(|e| e.0 == target)
+                                            .map_or(0, |e| e.1);
+                                        emp_events.retain(|e| e.0 != target || e.1 != stun);
+                                        self.rounds.push(rounds::Round {
+                                            id: round_id,
+                                            owner: entity.owner,
+                                            team: my_team,
+                                            by: entity.id,
                                             target,
-                                            weapon.burn_damage,
-                                            weapon.burn_ticks,
-                                        ));
+                                            home: guided && tgt.kind == EntityKind::Unit,
+                                            from: (entity.x, entity.z),
+                                            to: aim_at,
+                                            launched: tick,
+                                            lands,
+                                            damage: amount as i32,
+                                            base: weapon.damage,
+                                            kind: weapon.damage_kind,
+                                            splash: weapon.splash_milli,
+                                            nopd: wdef.is_some_and(|w| tactics::has(&w["nopd"]))
+                                                || (link_arty
+                                                    && tgt.kind == EntityKind::Building
+                                                    && spot.marked(target, my_team)),
+                                            scud: proj == "scud",
+                                            hits: 0,
+                                            emp: weapon.emp_ticks,
+                                            stun,
+                                            burn: (weapon.burn_damage, weapon.burn_ticks),
+                                        });
+                                        intercepted = true;
+                                    } else {
+                                        *damage.entry(target).or_default() += amount as i32;
+                                        hit_by.insert(target, (entity.owner, entity.id));
+                                        if weapon.emp_ticks > 0 && amount > 0 {
+                                            emp_events.push((target, weapon.emp_ticks));
+                                        }
+                                        if weapon.burn_ticks > 0 && amount > 0 {
+                                            burn_events.push((
+                                                target,
+                                                weapon.burn_damage,
+                                                weapon.burn_ticks,
+                                            ));
+                                        }
+                                    }
+                                    // Proximity fuze: shells burst near other aircraft too.
+                                    if let Some(prox) = wdef.and_then(|w| w["prox"].as_f64()).filter(|_| tgt_air && amount > 0) {
+                                        let pr = (prox * 1000.0) as i64;
+                                        let my_team = self.players[entity.owner].team;
+                                        for o in snapshot.values() {
+                                            if o.id != target
+                                                && airborne(o)
+                                                && o.inside.is_none()
+                                                && self.players[o.owner].team != my_team
+                                                && distance_sq(o.x, o.z, tgt.x, tgt.z) < pr * pr
+                                            {
+                                                let sc = damage_multiplier_milli(weapon.damage_kind, o.spec.class);
+                                                *damage.entry(o.id).or_default() +=
+                                                    (i64::from(weapon.damage) * i64::from(sc) / 1000 / 2) as i32;
+                                                hit_by.insert(o.id, (entity.owner, entity.id));
+                                            }
+                                        }
+                                    }
+                                    if let Some(d) = sdef {
+                                        // Shoot and scoot.
+                                        if let Some(sc) = d["scoot"].as_f64() {
+                                            entity.tac.scoot_until = tick + (sc * f64::from(TICKS_PER_SECOND)) as u64;
+                                        }
+                                        // HIMARS with Replicator launches Switchblades at the target.
+                                        let swb = &d["swb"];
+                                        if swb.is_object()
+                                            && !tgt_air
+                                            && swb["up"].as_str().is_some_and(|u| self.players[entity.owner].upgrades.contains(u))
+                                        {
+                                            swb_spawns.push((
+                                                entity.owner,
+                                                entity.x,
+                                                entity.z,
+                                                target,
+                                                swb["id"].as_str().unwrap_or("c_switch").to_owned(),
+                                                swb["n"].as_u64().unwrap_or(2) as u32,
+                                            ));
+                                        }
+                                        // A sniper's hit marks the target and pins infantry.
+                                        if tactics::has(&d["ghillie"]) && amount > 0 {
+                                            paint_events.push((target, self.players[entity.owner].team, tick + 10 * u64::from(TICKS_PER_SECOND)));
+                                            if tgt.spec.class == UnitClass::Infantry {
+                                                pin_events.push(target);
+                                            }
+                                        }
                                     }
                                     if weapon.splash_milli > 0 && !intercepted {
                                         for other in snapshot.values().filter(|e| {
@@ -2782,7 +2965,9 @@ impl Game {
                                         kind: weapon.damage_kind,
                                         splash_milli: weapon.splash_milli,
                                         from: (entity.x, entity.z),
-                                        to: (snapshot[&target].x, snapshot[&target].z),
+                                        to: aim_at,
+                                        flight,
+                                        round: round_id,
                                     });
                                 }
                             }
@@ -2986,6 +3171,48 @@ impl Game {
                 self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
             }
         }
+        self.update_rounds(
+            &mut damage,
+            &mut hit_by,
+            &mut emp_events,
+            &mut burn_events,
+            &mut pd_used,
+        );
+        for (id, team, until) in paint_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.tac.paint(team, until);
+            }
+        }
+        for id in pin_events {
+            if let Some(e) = self.entities.get_mut(&id) {
+                let pin = TICKS_PER_SECOND * 5 / 2;
+                e.tac.pin_until = tick + u64::from(pin);
+                e.cooldown = e.cooldown.max(pin);
+            }
+        }
+        for (owner, x, z, target, unit_id, n) in swb_spawns {
+            for i in 0..n {
+                let Some(spec) = UnitSpec::from_catalog(&unit_id) else { break };
+                let life = abilities::unit_def_id(&unit_id)
+                    .and_then(|d| d["life"].as_f64())
+                    .unwrap_or(45.0);
+                let off = (i as i32 * 2 - 1) * 1200;
+                if let Ok(id) = self.insert_entity(
+                    owner,
+                    EntityKind::Unit,
+                    x + off,
+                    z,
+                    spec,
+                    Some(unit_id.clone()),
+                    None,
+                ) {
+                    if let Some(u) = self.entities.get_mut(&id) {
+                        u.order = Order::Attack { target };
+                        u.tac.expires = tick + (life * f64::from(TICKS_PER_SECOND)) as u64;
+                    }
+                }
+            }
+        }
         for (id, amount) in damage {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.hp = e.hp.saturating_sub(amount);
@@ -3042,6 +3269,8 @@ impl Game {
         self.update_dark();
         self.update_civ();
         self.update_hpm();
+        self.update_tactics();
+        self.update_salvage();
         for (id, amount, duration) in burn_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.burn_damage = amount;
@@ -3063,6 +3292,7 @@ impl Game {
                 if let Some(&(killer, shooter)) = hit_by.get(&id) {
                     if self.players[killer].team != self.players[entity.owner].team {
                         self.credit_kill(shooter, &entity);
+                        self.scavenge(shooter, &entity);
                         let cost = abilities::unit_def(&entity)
                             .and_then(|d| d["cost"].as_f64())
                             .unwrap_or(0.0);
@@ -3093,6 +3323,8 @@ impl Game {
                     at: (entity.x, entity.z),
                 });
                 self.on_death(&entity);
+                self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
+                self.dead_mans_switch(&entity);
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();
                     self.players[entity.owner].credits =
@@ -3201,6 +3433,12 @@ impl Game {
         mix(&mut h, self.tick);
         mix(&mut h, self.downed.len() as u64);
         mix(&mut h, self.rubble.len() as u64);
+        for w in &self.wrecks {
+            mix(&mut h, u64::from(w.id) ^ (w.amount as u64) << 32);
+        }
+        for r in &self.rounds {
+            mix(&mut h, u64::from(r.id) ^ (r.to.0 as u32 as u64) << 20 ^ (r.to.1 as u32 as u64) << 40);
+        }
         for c in &self.civ {
             mix(&mut h, u64::from(c.id) * 4 + u64::from(c.ruined) * 2 + u64::from(c.vacant.is_some()));
         }
@@ -3530,7 +3768,13 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let dx = i64::from(x) - i64::from(e.x);
     let dz = i64::from(z) - i64::from(e.z);
     let length = isqrt((dx * dx + dz * dz) as u64) as i64;
-    let speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    let mut speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
+    if e.tac.scooting {
+        speed = speed * 7 / 5;
+    }
+    if length > 0 {
+        e.tac.face = ((dx * 1000 / length) as i16, (dz * 1000 / length) as i16);
+    }
     let speed_numerator = u64::from(speed.max(0) as u32) + u64::from(e.movement_remainder);
     let max_step = (speed_numerator / u64::from(TICKS_PER_SECOND)) as i64;
     e.movement_remainder = (speed_numerator % u64::from(TICKS_PER_SECOND)) as u32;

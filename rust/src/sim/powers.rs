@@ -34,6 +34,9 @@ const NO_TURN: &[&str] = &["hq", "super", "intel", "airfield", "derrick"];
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PowerSlot {
     pub id: String,
+    /// Mark bought (0 or 1 = Mark I, then 2, 3).
+    #[serde(default)]
+    pub mk: u8,
     /// Rank needed (general powers 0, 1, 2; faction powers 0).
     pub tier: u8,
     /// Recharge left, in quarter ticks (a relay recharges 25% faster).
@@ -72,6 +75,9 @@ pub enum Effect {
         falloff: i32,
         /// (radius, damage per second, seconds) of a fire left behind.
         burn: Option<(i32, i32, u32)>,
+        /// Power mark (2 or 3 breach defenses); 0 or 1 for none.
+        #[serde(default)]
+        mk: u8,
     },
     Credits {
         owner: usize,
@@ -184,7 +190,7 @@ fn seconds(s: f64) -> u64 {
 }
 
 /// Entity radius in milli-units from the catalog.
-fn radius_of(e: &Entity) -> i32 {
+pub(super) fn radius_of(e: &Entity) -> i32 {
     let r = abilities::unit_def(e)
         .and_then(|d| d["r"].as_f64())
         .unwrap_or(if e.kind == EntityKind::Building {
@@ -195,7 +201,7 @@ fn radius_of(e: &Entity) -> i32 {
     (r * 1000.0) as i32
 }
 
-fn hypot(dx: i64, dz: i64) -> i64 {
+pub(super) fn hypot(dx: i64, dz: i64) -> i64 {
     isqrt((dx * dx + dz * dz) as u64) as i64
 }
 
@@ -250,6 +256,7 @@ impl Game {
                 let gate = p.get("gate").is_some_and(|v| !v.is_null());
                 Some(PowerSlot {
                     id,
+                    mk: 0,
                     tier,
                     left: if gate { max } else { 0 },
                     max,
@@ -616,8 +623,11 @@ impl Game {
                 team,
                 falloff,
                 burn,
+                mk,
             } => {
                 self.blast(x, z, r, dmg, kind, team, falloff);
+                self.breach(team, x, z, r, mk);
+                self.events.push(GameEvent::Blast { at: (x, z), r, kind });
                 if let Some((r, dps, secs)) = burn {
                     self.zones.push(FireZone {
                         x,
@@ -685,6 +695,7 @@ impl Game {
                             team,
                             falloff: 600,
                             burn: None,
+                            mk: 0,
                         },
                     );
                 }
@@ -850,7 +861,11 @@ impl Game {
             return Err(GameError::PowerUnavailable);
         }
         let def = catalog().power(id).ok_or(GameError::PowerUnavailable)?;
-        let r = (def["r"].as_f64().unwrap_or(8.0) * 1000.0) as i32;
+        let mut r = (def["r"].as_f64().unwrap_or(8.0) * 1000.0) as i32;
+        // Marked powers reach further (strikes that home on emitters don't).
+        if !json_truthy(&def["dmg"]) {
+            r = r * (1000 + 200 * (i32::from(slot.mk.max(1)) - 1)) / 1000;
+        }
         let edge = self.half_extent_milli - 8000;
         let (x, z) = (x.clamp(-edge, edge), z.clamp(-edge, edge));
         let team = self.players[owner].team;
@@ -872,7 +887,9 @@ impl Game {
                 (1.0, 0.0)
             }
         };
+        let mk = slot.mk.max(1);
         let bomb = |bx: f64, bz: f64, dmg: i32, r: f64, kind: DamageKind, burn| Effect::Blast {
+            mk,
             x: (bx * 1000.0) as i32,
             z: (bz * 1000.0) as i32,
             r: (r * 1000.0) as i32,
@@ -897,13 +914,16 @@ impl Game {
             attack_move,
         };
         match id {
-            "recon" => self.reveals.push(Reveal {
-                team,
-                x,
-                z,
-                r,
-                until: self.tick + 25 * TPS,
-            }),
+            "recon" => {
+                self.reveals.push(Reveal {
+                    team,
+                    x,
+                    z,
+                    r,
+                    until: self.tick + 25 * TPS,
+                });
+                self.mark_area(team, x, z, r, 30);
+            }
             "strike" | "carpet" => {
                 let (n, step, jitter, dmg, start) = if id == "strike" {
                     (4, 4.0, 3.0, 300, 2.6)
@@ -988,6 +1008,7 @@ impl Game {
                         team,
                         falloff: 650,
                         burn: None,
+                        mk,
                     },
                 );
                 for i in 1..=8 {
@@ -1002,6 +1023,7 @@ impl Game {
                             team,
                             falloff: 600,
                             burn: None,
+                            mk,
                         },
                     );
                 }
@@ -1213,7 +1235,12 @@ impl Game {
             _ => return Err(GameError::PowerUnavailable),
         }
         let slot = &mut self.players[owner].powers[k];
-        slot.left = slot.max;
+        // Each mark recharges 15% faster.
+        slot.left = match slot.mk.max(1) {
+            1 => slot.max,
+            2 => slot.max * 85 / 100,
+            _ => slot.max * 7225 / 10000,
+        };
         self.events.push(GameEvent::PowerActivated {
             owner,
             id: id.to_owned(),

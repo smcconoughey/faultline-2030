@@ -23,6 +23,10 @@ use super::*;
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
 
+pub(crate) fn unit_def_id(id: &str) -> Option<&'static serde_json::Value> {
+    crate::data::GameCatalog::embedded().unit(id)
+}
+
 pub(crate) fn unit_def(e: &Entity) -> Option<&'static serde_json::Value> {
     let catalog = crate::data::GameCatalog::embedded();
     let id = e.catalog_id.as_deref()?;

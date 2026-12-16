@@ -1264,6 +1264,14 @@ impl Game {
         };
         if t > a.research_at {
             a.research_at = t + 6.0;
+            // Buy power marks once rich enough.
+            let mark = self.players[owner].powers.iter().find_map(|s| {
+                let (_, cost) = self.mark_offer(owner, &s.id)?;
+                (self.players[owner].credits > cost + 3000).then(|| s.id.clone())
+            });
+            if let Some(power_id) = mark {
+                let _ = self.command(owner, Command::MarkPower { power_id });
+            }
             if army.len() >= 10 {
                 let faction = self.players[owner].faction.key();
                 let options: Vec<(String, EntityId)> = catalog.raw()["upgrades"][faction]
