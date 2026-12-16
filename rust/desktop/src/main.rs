@@ -464,10 +464,14 @@ impl App {
         };
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
-        if let Ok(map) = std::env::var("FL_OBSERVE") {
+        // FL_PLAY=<map> does the same with seat 0 played by you.
+        let play = std::env::var("FL_PLAY").ok();
+        if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
             let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
-            for sl in &mut s.slots {
-                sl.kind = menu::SlotKind::Ai(2);
+            for (i, sl) in s.slots.iter_mut().enumerate() {
+                if play.is_none() || i > 0 {
+                    sl.kind = menu::SlotKind::Ai(2);
+                }
             }
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -547,6 +551,45 @@ impl App {
                         m.cam.x = 0.0;
                         m.cam.z = 0.0;
                         m.cam.dist = 60.0;
+                    }
+                    // FL_SHOW=<ids>: a parade of those units (player 0) on open
+                    // ground in front of its base, camera on them (screenshots).
+                    if let Ok(list) = std::env::var("FL_SHOW") {
+                        if let Source::Local(g) = &mut m.src {
+                            let (sx, sz) = g.starts.first().copied().unwrap_or((0, 0));
+                            let (cx, cz) = (sx - sx / 4, sz - sz / 4);
+                            let mut placed = Vec::new();
+                            for (k, id) in list.split(',').filter(|s| !s.is_empty()).enumerate() {
+                                let (mut x, mut z) = (cx + (k as i32 % 5 - 2) * 6000, cz + (k as i32 / 5) * 7000);
+                                if let Some(t) = g.terrain.as_ref() {
+                                    let (a, b) = t.world_cell(x, z);
+                                    if let Some((a, b)) = t.nearest_walkable(a, b, false, 20) {
+                                        (x, z) = t.cell_center(a, b);
+                                    }
+                                }
+                                g.players[0].credits += 100_000;
+                                if g.command(0, Command::SpawnCatalogUnit { unit_id: id.to_string(), x, z }).is_ok() {
+                                    placed.push((x, z));
+                                }
+                            }
+                            if !placed.is_empty() {
+                                m.cam.x = placed.iter().map(|p| p.0 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
+                                m.cam.z = placed.iter().map(|p| p.1 as f32).sum::<f32>() / placed.len() as f32 / 1000.0;
+                                m.cam.dist = 42.0;
+                            }
+                        }
+                    }
+                    // FL_CAM=x,z,dist[,yaw]: put the camera there (screenshots).
+                    if let Ok(v) = std::env::var("FL_CAM") {
+                        let f: Vec<f32> = v.split(',').filter_map(|s| s.parse().ok()).collect();
+                        if f.len() >= 3 {
+                            m.cam.x = f[0];
+                            m.cam.z = f[1];
+                            m.cam.dist = f[2];
+                        }
+                        if let Some(y) = f.get(3) {
+                            m.cam.yaw = *y;
+                        }
                     }
                 }
             }

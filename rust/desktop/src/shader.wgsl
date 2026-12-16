@@ -388,7 +388,9 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   var camo = mix(i.pa.rgb, i.pb.rgb, smoothstep(0.44, 0.5, cn));
   camo = mix(camo, i.pc.rgb, smoothstep(0.6, 0.66, fb3(i.obj * camo_s * 1.6 + 31.0)));
   var tn = mix(vec3(1.0), camo, i.mat.y);
-  tn = mix(tn, i.team.rgb, i.mat.x);
+  // Team paint: a little deeper than the flat swatch, worn like the rest.
+  let tpaint = i.team.rgb * (0.78 + 0.3 * vn3(i.obj * 5.0 + 3.0));
+  tn = mix(tn, tpaint, i.mat.x);
   var skc = vec3(1.0);
   if (i.kind == 1u) {
     let s4 = textureSampleGrad(t_skin, s_clamp, suv, duvx, duvy);
@@ -453,7 +455,9 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     base = mix(vec3(lm), base, mix(0.8, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   let albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.7);
-  let rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.95, du * 0.8), 0.08, 1.0);
+  var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.95, du * 0.8), 0.08, 1.0);
+  // Team paint is glossier than bare armour.
+  rough = mix(rough, 0.32, i.mat.x * 0.7);
   let metal = select(i.mat.z, 0.0, fol);
   let emis = select(i.mat.w, 0.0, fol);
   let v = normalize(g.eye.xyz - i.w.xyz);
@@ -463,6 +467,11 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   }
   var c = shade(albedo, n, v, rough, metal, 1.0, shadow(i.w.xyz));
   c += albedo * emis * 3.5 + vec3(1.0, 0.85, 0.6) * i.pc.w;
+  // Rim light: silhouettes pick up the sky so units read against the ground.
+  if (!fol) {
+    let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * smoothstep(-0.2, 0.6, n.y + 0.4);
+    c += rim * (g.env_top.rgb * 0.9 + g.sun_col.rgb * 0.08) * (0.35 + 0.65 * albedo);
+  }
   c = min(c, vec3(30.0));
   let fw = fow_at(i.w.xz);
   return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw)), 1.0);

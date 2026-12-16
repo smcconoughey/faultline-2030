@@ -416,6 +416,12 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
                 count: None,
             },
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: D2, multisampled: true },
+                count: None,
+            },
         ],
     });
     let layout = |l: &wgpu::BindGroupLayout| {
@@ -889,13 +895,14 @@ impl CallbackTrait for Frame {
             };
             let msaa = make(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT, MSAA, "battlefield msaa");
             let color = make(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, 1, "battlefield color");
-            let depth = make(DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT, MSAA, "battlefield depth");
+            let depth = make(DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, MSAA, "battlefield depth");
             let blit = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("blit"),
                 layout: &res.blit_layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&res.s_clamp) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
                 ],
             });
             res.target = Some(Target { size, msaa, color, depth, blit });
@@ -1036,7 +1043,7 @@ impl CallbackTrait for Frame {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &target.depth,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
             timestamp_writes: None,
