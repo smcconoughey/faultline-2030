@@ -792,7 +792,9 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             .map(|i| PlayerConfig { faction: factions[i % 3], team: (i % 2) as u8, starting_credits: app.setup.credits })
             .collect();
         match LanHost::bind(&app.setup.map, seed_now(), players, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT) {
-            Ok(host) => {
+            Ok(mut host) => {
+                // Everyone plays with the host's fog, supply drop and strategic point settings.
+                let _ = host.set_rules(faultline_core::MatchRules { fog: app.setup.fog, drops: app.setup.drops, vp: app.setup.vp });
                 let code = host.join_code().to_owned();
                 let seats = (0..f.players)
                     .map(|i| crate::Seat { name: if i == 0 { f.name.clone() } else { format!("Player {}", i + 1) }, color: i, ai: None })

@@ -143,6 +143,22 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::Downed { .. } => {}
+        GameEvent::Upgraded { owner, old, new, catalog_id } => {
+            for s in m.sel.iter_mut().filter(|s| **s == old) {
+                *s = new;
+            }
+            if mine(owner) {
+                let name = cat::cat().building(&catalog_id).map_or("Firebase", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} ready."), MsgKind::Good, None);
+            }
+        }
+        GameEvent::CounterBattery { team, id, .. } => {
+            if !spec && m.game().players.get(me).is_some_and(|p| p.team == team) {
+                let _ = id;
+                m.msg("Counter-battery radar: enemy artillery located.", MsgKind::Info, Some("cbr"));
+            }
+        }
+        GameEvent::PointDefense { .. } | GameEvent::Microwave { .. } => {}
         GameEvent::DarkFactory { owner, on, .. } => {
             if mine(owner) {
                 m.msg(if on { "Dark factory running." } else { "Dark factory off." }, MsgKind::Info, None);
@@ -1057,6 +1073,30 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.on = pl.logi;
                 btn.off = !pl.logi && pl.credits < 800;
                 out.push(btn);
+            }
+            // Firebase upgrades: rebuilt in place as a C-RAM, TOW or radar firebase.
+            if let Some(ups) = cat::def_of(b).and_then(|d| d["ups"].as_array()) {
+                let fk = g.players[me].faction.key();
+                for to in ups.iter().filter_map(|v| v.as_str()) {
+                    let Some(d) = cat::cat().building(&format!("{fk}_{to}")) else { continue };
+                    let cost = cat::n(d, "cost") as i32;
+                    let mut btn = Btn::pic(
+                        cat::pic_id(d),
+                        cat::s(d, "name"),
+                        cost,
+                        Tip {
+                            title: cat::s(d, "name").into(),
+                            cls: format!("Upgrade · {}", cat::s(d, "cls")),
+                            desc: cat::s(d, "desc").into(),
+                            cost: Some(cost),
+                            stats: cat::stat_line(d),
+                            ..Default::default()
+                        },
+                        Act::Cmd(Command::Firebase { building: b.id, to: to.into() }),
+                    );
+                    btn.off = g.players[me].credits < cost;
+                    out.push(btn);
+                }
             }
             if matches!(role, "factory" | "airfield" | "barracks") && g.players[me].faction.key() == "meridian" {
                 let tech = g.has_completed_role(me, "tech");

@@ -229,6 +229,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
             }
+            faultline_core::GameEvent::PointDefense { by, at } if in_sight(at.0, at.1) => {
+                // C-RAM tracers up to the round, and the round bursting in the air.
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let burst = Vec3::new(x, ground(g, x, z) + 14.0, z);
+                if let Some(e) = g.entities.get(&by) {
+                    let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    m.world.fx.fired(Vec3::new(bx, ground(g, bx, bz), bz), burst - Vec3::Y * 0.5, faultline_core::DamageKind::Autocannon, 0.0, false, 2.2, 0.5, true);
+                }
+                m.world.fx.intercept(burst);
+            }
+            faultline_core::GameEvent::Microwave { at, dir, .. } if in_sight(at.0, at.1) => {
+                // A shimmer down the pulse's bearing.
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let d = Vec3::new(dir.0 as f32, 0.0, dir.1 as f32).normalize_or(Vec3::Z);
+                for k in 1..6 {
+                    let p = Vec3::new(x, 0.0, z) + d * (k as f32 * 4.0);
+                    m.world.fx.promote(Vec3::new(p.x, ground(g, p.x, p.z) + 1.5, p.z));
+                }
+            }
             faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 let (h, _, _) = height_of(id, &m.world.views);
@@ -292,6 +311,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             continue;
         }
         seen.insert(e.id);
+        if e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+            continue; // drawn with the map's civilian buildings below
+        }
         let x = e.x as f32 / 1000.0;
         let z = e.z as f32 / 1000.0;
         let gy = ground(g, x, z);
@@ -389,6 +411,46 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 ring,
                 building,
             });
+        }
+    }
+    // Civilian buildings: the map's own models, a ruin once destroyed; held
+    // ones show their holder's ring and health.
+    if let Some((_, w3)) = m.world.map3d.clone() {
+        for slot in &g.civ {
+            let Some(site) = w3.civ.get(slot.site as usize) else { continue };
+            let model_id = if slot.ruined { crate::assets3d::ruin_of(&site.model, &w3) } else { site.model.clone() };
+            let Some(mi) = models.get(&model_id) else { continue };
+            let model = &models.list[mi];
+            let base = Mat4::from_translation(Vec3::new(site.x, site.y - 0.15, site.z)) * Mat4::from_rotation_y(-site.rot);
+            push_model(&mut draws, model, base, view3d::civ_inst(), |_| None);
+            if slot.ruined {
+                continue;
+            }
+            let held = g.entities.get(&slot.id);
+            let Some(e) = held.or(slot.vacant.as_deref()) else { continue };
+            let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
+            let top = model.top;
+            if held.is_some() && hpk < 0.55 && (!fogged || g.sees(team, e)) {
+                m.world.fx.hurt(Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, true, dt);
+            }
+            let mid = Vec3::new(site.x, site.y + top * 0.45, site.z);
+            if let Some(at) = camera.project(mid) {
+                let dist = (camera.eye() - mid).length().max(1.0);
+                let ring = site.w.max(site.d) * 0.5 * 1.25;
+                let r = ring.max(1.0) * px_per_u / dist * 0.8;
+                marks.push(Mark {
+                    id: slot.id,
+                    owner: held.map_or(usize::MAX, |e| e.owner),
+                    kind: EntityKind::Building,
+                    at,
+                    r,
+                    top: ((top * 0.55 + 0.4) * px_per_u / dist).max(r * 0.5),
+                    hp: hpk.clamp(0.0, 1.0),
+                    world: (site.x, site.y, site.z),
+                    ring,
+                    building: true,
+                });
+            }
         }
     }
     m.world.views.retain(|id, _| seen.contains(id));
@@ -575,7 +637,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     for mk in &marks {
         let s = sel.contains(&mk.id);
         let h = hover == Some(mk.id);
-        let e = &g.entities[&mk.id];
+        let Some(e) = g.entities.get(&mk.id) else { continue };
         if !(s || h || mk.hp < 1.0) {
             continue;
         }
@@ -703,7 +765,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if let Some((x, z)) = m.world.ground {
                 click_mode(m, mode, x, z, pick(&marks, p, |_| true), shift);
             }
-        } else if let Some(id) = pick(&marks, p, |_| true) {
+        } else if let Some(id) = pick(&marks, p, |mk| g.entities.contains_key(&mk.id)) {
             let e = &g.entities[&id];
             let def_id = e.catalog_id.clone().unwrap_or_default();
             let double = m
@@ -867,7 +929,18 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         }
         return;
     }
-    let t = target.and_then(|id| g.entities.get(&id));
+    // An empty civilian building: whoever fits moves in.
+    if let Some(v) = target.and_then(|id| g.civ_vacant(id)) {
+        let mut v = v.clone();
+        v.owner = me;
+        let fits: Vec<EntityId> = units.iter().filter(|u| g.can_enter(u, &v)).map(|u| u.id).collect();
+        if !fits.is_empty() {
+            let (tx, tz, tid) = (v.x, v.z, v.id);
+            m.submit(Command::Enter { ids: fits, target: tid });
+            m.ping(tx, tz, theme::hex(0x6fc3ff));
+            return;
+        }
+    }
     let t = target.and_then(|id| g.entities.get(&id));
     // Autonomous units on a zone: right click moves the zone.
     let zoned: Vec<(EntityId, String)> = units.iter().filter_map(|u| u.mission.as_ref().map(|ms| (u.id, ms.doc.clone()))).collect();

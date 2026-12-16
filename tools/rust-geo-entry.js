@@ -140,7 +140,10 @@ export function exportMaps() {
     w.u32(M.civ.length);
     for (const c of M.civ) {
       let id = 'b:civ_fort';
-      if (c.type !== 'fort') { const v = c.seed % 4, snow = !!bio.ice; id = `civ:${bio.civ}:${c.type}:${v}:${+snow}`; if (!CIV.has(id)) CIV.set(id, [bio.civ, c.type, v, snow, c.w, c.d]); }
+      const v = c.type === 'fort' ? 1 : c.seed % 4, snow = !!bio.ice, ruin = `civ:${bio.civ}:ruin:${v}:${+snow}`;
+      if (c.type !== 'fort') { id = `civ:${bio.civ}:${c.type}:${v}:${+snow}`; if (!CIV.has(id)) CIV.set(id, [bio.civ, c.type, v, snow, c.w, c.d]); }
+      /* what it leaves when destroyed (R.civRuin) */
+      if (!CIV.has(ruin)) CIV.set(ruin, [bio.civ, 'ruin', v, snow, c.w, c.d]);
       w.str(id); for (const v of [c.x, c.y, c.z, c.rot, c.w, c.d]) w.f32(v);
     }
     /* minimap colours */

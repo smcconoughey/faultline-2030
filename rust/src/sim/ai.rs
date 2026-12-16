@@ -950,6 +950,22 @@ impl Game {
                     let _ = self.command(owner, Command::Kit { ids: vec![u.id], id: kit.into() });
                 }
             }
+            // Firebases older than 20 s become TOW, radar or C-RAM firebases.
+            if self.players[owner].credits > 700 {
+                let catalog = crate::data::GameCatalog::embedded();
+                let role_of = |e: &Entity| e.catalog_id.as_deref().and_then(|id| catalog.building(id)).and_then(|d| d["role"].as_str());
+                let mine: Vec<&Entity> = self.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none()).collect();
+                let fb = mine.iter().find(|b| {
+                    b.catalog_id.as_deref().and_then(|id| catalog.building(id)).is_some_and(|d| d["ups"].is_array())
+                        && self.tick.saturating_sub(b.still_since) > 20 * u64::from(TICKS_PER_SECOND)
+                });
+                if let Some(fb) = fb {
+                    let n = |k: &str| mine.iter().filter(|b| role_of(b) == Some(k)).count();
+                    let to = if n("fb_tow") <= n("fb_cram") { "fb_tow" } else if n("fb_radar") < 1 { "fb_radar" } else { "fb_cram" };
+                    let id = fb.id;
+                    let _ = self.command(owner, Command::Firebase { building: id, to: to.into() });
+                }
+            }
             let lead: Vec<&Seen> = army
                 .iter()
                 .copied()

@@ -36,11 +36,18 @@ for (const def of MAPS) {
   const map = buildMap(def);
   const heights = Buffer.from(map.HT.buffer, map.HT.byteOffset, map.HT.byteLength);
   const blockers = Buffer.from(map.blk.buffer, map.blk.byteOffset, map.blk.byteLength);
-  const binary = Buffer.alloc(12 + heights.length + blockers.length);
-  binary.write('FLTNTRN1', 0, 'ascii');
-  binary.writeUInt32LE(map.N, 8);
-  heights.copy(binary, 12);
-  blockers.copy(binary, 12 + heights.length);
+  const head = Buffer.alloc(12 + heights.length + blockers.length);
+  head.write('FLTNTRN1', 0, 'ascii');
+  head.writeUInt32LE(map.N, 8);
+  heights.copy(head, 12);
+  blockers.copy(head, 12 + heights.length);
+  /* civilian buildings, in buildMap order: count, then type (u8 length + ascii), x, z, rot, w, d as f32 */
+  const civ = [Buffer.alloc(4)]; civ[0].writeUInt32LE(map.civ.length);
+  for (const c of map.civ) {
+    const t = Buffer.from(c.type, 'ascii'), b = Buffer.alloc(1 + t.length + 20);
+    b.writeUInt8(t.length, 0); t.copy(b, 1); [c.x, c.z, c.rot, c.w, c.d].forEach((v, i) => b.writeFloatLE(v, 1 + t.length + i * 4)); civ.push(b);
+  }
+  const binary = Buffer.concat([head, ...civ]);
   await writeFile(new URL(`${def.id}.bin`, terrainDir), binary);
   index.push(`    ${JSON.stringify(def.id)} => Some(include_bytes!("../data/terrain/${def.id}.bin")),`);
 }

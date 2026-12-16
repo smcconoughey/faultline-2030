@@ -18,6 +18,7 @@ const STRAIN_RATE: [i64; 3] = [40, 70, 100];
 const LOGI_COST: i32 = 800;
 
 const VP_DERRICK: i64 = 1;
+const VP_FORT: i64 = 2;
 const VP_REFINERY: i64 = 3;
 const VP_START: u64 = 720;
 const VP_PER: i64 = 400;
@@ -164,6 +165,13 @@ impl Game {
             total += w;
             if let Some(p) = o.owner.filter(|p| !self.players[*p].defeated) {
                 *held.entry(self.players[p].team).or_default() += w;
+            }
+        }
+        // Forts: two points for whoever holds one.
+        for holder in self.fort_points() {
+            total += VP_FORT;
+            if let Some(p) = holder.filter(|p| !self.players[*p].defeated) {
+                *held.entry(self.players[p].team).or_default() += VP_FORT;
             }
         }
         let v = &mut self.vp;

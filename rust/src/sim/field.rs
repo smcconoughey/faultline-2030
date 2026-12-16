@@ -161,7 +161,7 @@ impl Game {
             return Err(GameError::Unauthorized);
         }
         let def = unit_def(b);
-        if def.is_some_and(|d| d["role"].as_str() == Some("derrick")) {
+        if def.is_some_and(|d| matches!(d["role"].as_str(), Some("derrick" | "civ"))) {
             return Err(GameError::InvalidCommand);
         }
         let cost = def

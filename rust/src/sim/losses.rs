@@ -59,6 +59,10 @@ impl Game {
     /// Called for each entity removed in combat, after EntityDestroyed.
     pub(super) fn on_death(&mut self, e: &Entity) {
         let tps = u64::from(TICKS_PER_SECOND);
+        if super::civ::is_civ(e) {
+            self.ruin_civ(e.id);
+            return;
+        }
         if e.kind == EntityKind::Building {
             let catalog = crate::data::GameCatalog::embedded();
             let Some(def) = e.catalog_id.as_deref().and_then(|id| catalog.building(id)) else {

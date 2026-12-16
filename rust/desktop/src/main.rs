@@ -369,7 +369,9 @@ impl Match {
                     | faultline_core::GameEvent::MineBlast { .. }
                     | faultline_core::GameEvent::Cleared { .. }
                     | faultline_core::GameEvent::CargoDropped { .. }
-                    | faultline_core::GameEvent::Revived { .. }) {
+                    | faultline_core::GameEvent::Revived { .. }
+                    | faultline_core::GameEvent::PointDefense { .. }
+                    | faultline_core::GameEvent::Microwave { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             hud::on_event(self, ev);
@@ -479,6 +481,47 @@ impl App {
                                 m.cam.x = c.x;
                                 m.cam.z = c.z;
                                 m.cam.dist = 45.0;
+                            }
+                        }
+                    }
+                    // FL_GARRISON: two riflemen move into the FL_CIV building, the next one is a ruin.
+                    if let (Ok(_), Some(n)) = (std::env::var("FL_GARRISON"), std::env::var("FL_CIV").ok().and_then(|v| v.parse::<usize>().ok())) {
+                        if let Source::Local(g) = &mut m.src {
+                            let slot = g.civ.iter().position(|s| s.site as usize >= n).unwrap_or(0);
+                            if let Some((id, x, z)) = g.civ.get(slot).and_then(|s| s.vacant.as_ref().map(|v| (s.id, v.x, v.z))) {
+                                g.players[0].credits += 10_000;
+                                let mut ids = Vec::new();
+                                for k in 0..2 {
+                                    if g.command(0, Command::SpawnCatalogUnit { unit_id: "c_javelin".into(), x: x + 7000, z: z + k * 2000 }).is_ok() {
+                                        ids.push(*g.entities.keys().max().unwrap());
+                                    }
+                                }
+                                g.command(0, Command::Enter { ids, target: id }).ok();
+                                // The nearest other building is a ruin.
+                                let near = g
+                                    .civ
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(i, s)| *i != slot && s.vacant.is_some())
+                                    .min_by_key(|(_, s)| {
+                                        let v = s.vacant.as_ref().unwrap();
+                                        (i64::from(v.x - x)).pow(2) + (i64::from(v.z - z)).pow(2)
+                                    })
+                                    .map(|(i, _)| i);
+                                if let Some(s) = near.and_then(|i| g.civ.get_mut(i)) {
+                                    s.ruined = true;
+                                    s.vacant = None;
+                                }
+                            }
+                        }
+                        m.fast_forward(150);
+                        if let Source::Local(g) = &mut m.src {
+                            let held: Vec<_> = g.civ.iter().filter(|s| s.vacant.is_none() && !s.ruined).map(|s| s.id).collect();
+                            eprintln!("FL_GARRISON held: {held:?}");
+                            for id in held {
+                                if let Some(e) = g.entities.get_mut(&id) {
+                                    e.hp = e.spec.hp / 2;
+                                }
                             }
                         }
                     }

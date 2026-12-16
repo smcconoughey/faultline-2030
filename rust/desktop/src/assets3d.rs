@@ -220,6 +220,22 @@ pub struct World {
     pub civ: Vec<Civ>,
 }
 
+/// Whether a civilian model is one of the garrisonable buildings (the core
+/// sim has a `civ_<type>` entity for it).
+pub fn civ_enterable(model: &str) -> bool {
+    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station"))
+}
+
+/// The ruin that a civilian model leaves: same style, variant and snow.
+pub fn ruin_of(model: &str, w: &World) -> String {
+    let p: Vec<&str> = model.split(':').collect();
+    if p.len() == 5 {
+        format!("civ:{}:ruin:{}:{}", p[1], p[3], p[4])
+    } else {
+        format!("civ:{}:ruin:1:{}", w.info["bio"]["civ"].as_str().unwrap_or("town"), u8::from(w.ice))
+    }
+}
+
 pub struct Civ {
     pub model: String,
     pub x: f32,
