@@ -497,3 +497,58 @@ struct SV {
   }
 }
 
+
+/* ---------- effects: smoke, fire, sparks, tracers, rings, scorch ---------- */
+
+struct FxV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) col: vec4<f32>,
+  @location(2) @interpolate(flat) kind: f32,
+  @location(3) w: vec3<f32>,
+};
+@vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>) -> FxV {
+  var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+  let c = corners[k];
+  let kind = axis.w;
+  let ctr = pos.xyz;
+  let s = pos.w;
+  var wp: vec3<f32>;
+  let f = normalize(ctr - g.eye.xyz);
+  if (kind > 2.5) {
+    wp = ctr + vec3(c.x * s * 0.5, 0.0, c.y * s * 0.5);
+  } else if (kind > 1.5) {
+    let side = normalize(cross(axis.xyz, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
+    wp = ctr + axis.xyz * 0.5 * c.y + side * c.x;
+  } else {
+    let r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+    let u = cross(r, f);
+    wp = ctr + (r * c.x + u * c.y) * s * 0.5;
+  }
+  var o: FxV;
+  o.p = g.vp * vec4(wp, 1.0);
+  o.uv = c;
+  o.col = col;
+  o.kind = kind;
+  o.w = ctr;
+  return o;
+}
+@fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
+  let r = length(i.uv);
+  var a = 0.0;
+  if (i.kind < 0.5) {
+    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.22 + i.w.xz * 0.031, 0.0).r;
+    a = clamp(smoothstep(1.0, 0.25, r) * (0.45 + 1.1 * n), 0.0, 1.0);
+  } else if (i.kind < 1.5) {
+    let q = max(1.0 - r, 0.0);
+    a = q * q;
+  } else if (i.kind < 2.5) {
+    a = (1.0 - abs(i.uv.x)) * smoothstep(1.0, 0.5, abs(i.uv.y));
+  } else if (i.kind < 3.5) {
+    a = smoothstep(0.62, 0.86, r) * smoothstep(1.0, 0.9, r);
+  } else {
+    let q = smoothstep(1.0, 0.0, r);
+    a = q * q;
+  }
+  return i.col * a;
+}

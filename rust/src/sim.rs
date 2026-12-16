@@ -733,6 +733,16 @@ pub struct Game {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum GameEvent {
+    /// A shot was fired (hits are instant); for effects and sound only.
+    Fired {
+        by: EntityId,
+        target: EntityId,
+        kind: DamageKind,
+        splash_milli: i32,
+        /// Shooter and target positions when the shot was fired.
+        from: (i32, i32),
+        to: (i32, i32),
+    },
     EntityDestroyed {
         id: EntityId,
         owner: usize,
@@ -743,6 +753,9 @@ pub enum GameEvent {
         /// Player and entity whose fire killed it, when a weapon did.
         #[serde(default)]
         by: Option<(usize, EntityId)>,
+        /// Where it died.
+        #[serde(default)]
+        at: (i32, i32),
     },
     ObjectiveCaptured {
         id: u32,
@@ -1617,6 +1630,7 @@ impl Game {
                         building: entity.kind == EntityKind::Building,
                         catalog_id: entity.catalog_id.clone(),
                         by: None,
+                        at: (entity.x, entity.z),
                     });
                 }
             }
@@ -1859,6 +1873,7 @@ impl Game {
             .map(|p| (p.low_power, p.faction))
             .collect();
         let mut emp_events = Vec::new();
+        let mut shot_events: Vec<GameEvent> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
         let tick = self.tick;
         let mut burn_events = Vec::new();
@@ -2247,6 +2262,14 @@ impl Game {
                                     }
                                     entity.cooldown = entity.spec.reload_ticks;
                                     entity.fired_at = Some(tick);
+                                    shot_events.push(GameEvent::Fired {
+                                        by: entity.id,
+                                        target,
+                                        kind: weapon.damage_kind,
+                                        splash_milli: weapon.splash_milli,
+                                        from: (entity.x, entity.z),
+                                        to: (snapshot[&target].x, snapshot[&target].z),
+                                    });
                                 }
                             }
                         } else if entity.inside.is_some() {
@@ -2432,6 +2455,7 @@ impl Game {
                 e.hp = e.hp.saturating_sub(amount);
             }
         }
+        self.events.extend(shot_events);
         for (id, duration) in emp_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.emp_ticks = e.emp_ticks.max(duration);
@@ -2499,6 +2523,7 @@ impl Game {
                     building: entity.kind == EntityKind::Building,
                     catalog_id: entity.catalog_id.clone(),
                     by: hit_by.get(&id).copied(),
+                    at: (entity.x, entity.z),
                 });
                 if entity.kind == EntityKind::Building {
                     let refund: i32 = entity.production.iter().map(|item| item.cost_paid).sum();

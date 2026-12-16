@@ -19,6 +19,11 @@ pub struct WorldCache {
     fow_out: Arc<Vec<u8>>,
     fow_ver: u64,
     time: f32,
+    pub fx: crate::fx::Fx,
+    /// Last shot seen, for the FL_FOLLOW developer camera.
+    follow: Option<(f32, f32)>,
+    /// Shots and deaths since the last frame, for effects.
+    pub fx_events: Vec<faultline_core::GameEvent>,
     /// Box-select start (screen) while the left button is held.
     pub drag: Option<Pos2>,
     /// Right-drag pan: where it started and the camera then.
@@ -158,6 +163,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         c.dist = c.dist.clamp(30.0, 190.0);
     }
+    if m.spectate && std::env::var("FL_FOLLOW").is_ok() {
+        if let Some((fx_, fz)) = m.world.follow {
+            m.cam.x += (fx_ - m.cam.x) * (dt * 1.5).min(1.0);
+            m.cam.z += (fz + 12.0 - m.cam.z) * (dt * 1.5).min(1.0);
+            m.cam.dist = 80.0;
+        }
+    }
     // Keep at most about half the playfield off the map (clampView).
     {
         let c = &mut m.cam;
@@ -192,6 +204,49 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut ghosts: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
+    let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
+        let e = g.entities.get(&id);
+        let d = e.and_then(cat::def_of);
+        let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
+        let top = e.and_then(|e| e.catalog_id.as_ref()).and_then(|c| models.get(&format!("{}:{c}", if e.is_some_and(|e| e.kind == EntityKind::Building) { "b" } else { "u" }))).map_or(1.2, |mi| models.list[mi].top);
+        let alt = views.get(&id).map_or(0.0, |v| v.alt);
+        ((top * 0.6).min(3.0) + alt, inf, alt > 1.0)
+    };
+    if std::env::var("FL_DEBUG_FX").is_ok() && !m.world.fx_events.is_empty() {
+        eprintln!("fx events {}", m.world.fx_events.len());
+    }
+    for ev in std::mem::take(&mut m.world.fx_events) {
+        match ev {
+            faultline_core::GameEvent::Fired { by, target, kind, splash_milli, from, to } => {
+                if !(in_sight(from.0, from.1) || in_sight(to.0, to.1)) {
+                    continue;
+                }
+                let (sh, inf, _) = height_of(by, &m.world.views);
+                let (th, _, air) = height_of(target, &m.world.views);
+                let f = Vec3::new(from.0 as f32 / 1000.0, 0.0, from.1 as f32 / 1000.0);
+                let t = Vec3::new(to.0 as f32 / 1000.0, 0.0, to.1 as f32 / 1000.0);
+                let f = Vec3::new(f.x, ground(g, f.x, f.z), f.z);
+                let t = Vec3::new(t.x, ground(g, t.x, t.z), t.z);
+                m.world.follow = Some((t.x, t.z));
+                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air);
+            }
+            faultline_core::GameEvent::EntityDestroyed { id, building, catalog_id, at, .. } => {
+                if !in_sight(at.0, at.1) {
+                    continue;
+                }
+                let d = catalog_id.as_deref().and_then(|c| if building { cat::cat().building(c) } else { cat::cat().unit(c) });
+                let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
+                let size = d.map_or(2.0, |d| cat::n(d, "size")) as f32;
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                let v = m.world.views.get(&id);
+                let rot = v.map_or(0.0, |v| v.rot);
+                let alt = v.map_or(0.0, |v| v.alt);
+                m.world.fx.died(Vec3::new(x, ground(g, x, z) + alt, z), building, inf, size, rot);
+            }
+            _ => {}
+        }
+    }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let visible = if building { !fogged || g.players.get(e.owner).is_some_and(|p| p.team == team) || g.explored(team, e.x, e.z) } else { sees(e) };
@@ -273,6 +328,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ => None,
         });
         let top = model.top * scale;
+        let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
+        if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
+            m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
+        }
         let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3 };
         let mid = Vec3::new(x, y + top * 0.45, z);
         if let Some(at) = camera.project(mid) {
@@ -345,6 +404,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ghost = Some((Rect::NOTHING, ok, foot));
         }
     }
+    m.world.fx.update(dt, |x, z| ground(g, x, z));
+    if let Some(mi) = models.get("scrap") {
+        for (p, rot) in m.world.fx.wrecks() {
+            let mut inst = view3d::Inst::new(Mat4::IDENTITY);
+            let (a, b, c) = (lin(0x5a4a3c), lin(0x3e352e), lin(0x2c2622));
+            inst.pa = [a[0], a[1], a[2], 0.55];
+            inst.pb = [b[0], b[1], b[2], 0.5];
+            inst.pc = [c[0], c[1], c[2], 0.0];
+            let t = lin(0x2a2624);
+            inst.team = [t[0], t[1], t[2], 1e4];
+            let k = lin(0x9a8e84);
+            inst.tint = [k[0], k[1], k[2], 0.0];
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(p) * Mat4::from_rotation_y(rot), inst, |_| None);
+        }
+    }
+    let sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu, &m.world.map3d) {
@@ -357,6 +432,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 fow,
                 draws,
                 ghosts,
+                sprites,
                 time,
                 shadows: true,
             },

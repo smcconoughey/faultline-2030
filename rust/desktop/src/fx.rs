@@ -1,0 +1,537 @@
+//! Battle effects after fx.js: muzzle flashes, tracers and projectiles,
+//! impacts, explosions, smoke, sparks, shock rings, scorch marks, burning
+//! wrecks. The simulation resolves hits instantly; here every shot flies
+//! from the muzzle and its impact plays when it arrives.
+use faultline_core::DamageKind;
+use glam::Vec3;
+
+/// One particle as the GPU draws it (48 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Sprite {
+    /// Centre, size.
+    pub pos: [f32; 4],
+    /// Premultiplied colour: rgb*a, a (0 alpha adds light).
+    pub col: [f32; 4],
+    /// Stretch axis for streaks (zero for billboards), kind.
+    pub axis: [f32; 4],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Soft cloudy puff, blended over (smoke, dust).
+    Smoke,
+    /// Soft radial light, added (fire, glow, flash).
+    Glow,
+    /// Line along the velocity, added (sparks, cones, tracers).
+    Streak,
+    /// Flat expanding ring on the ground.
+    Ring,
+    /// Flat soft disc on the ground (scorch: dark, blended; glow: added).
+    Disc,
+}
+
+#[derive(Clone, Copy)]
+struct P {
+    p: Vec3,
+    v: Vec3,
+    age: f32,
+    life: f32,
+    s0: f32,
+    s1: f32,
+    c: [f32; 3],
+    a: f32,
+    kind: Kind,
+    /// Upward acceleration (negative falls).
+    lift: f32,
+    drag: f32,
+    add: bool,
+}
+
+/// A shot in flight.
+struct Shot {
+    from: Vec3,
+    to: Vec3,
+    t: f32,
+    dur: f32,
+    kind: DamageKind,
+    heavy: bool,
+    splash: f32,
+    air: bool,
+    trail: f32,
+}
+
+/// A burning wreck left where a vehicle died.
+struct Wreck {
+    p: Vec3,
+    rot: f32,
+    age: f32,
+}
+
+#[derive(Default)]
+pub struct Fx {
+    parts: Vec<P>,
+    shots: Vec<Shot>,
+    wrecks: Vec<Wreck>,
+    seed: std::cell::Cell<u32>,
+}
+
+const MAX: usize = 9000;
+
+impl Fx {
+    fn rnd(&self, a: f32, b: f32) -> f32 {
+        let s = self.seed.get().wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.seed.set(s);
+        a + (b - a) * ((s >> 8) as f32 / (1u32 << 24) as f32)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn emit(&mut self, kind: Kind, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
+        if self.parts.len() >= MAX {
+            return;
+        }
+        let add = matches!(kind, Kind::Glow | Kind::Streak);
+        self.parts.push(P { p, v, age: 0.0, life: life.max(0.02), s0, s1, c, a, kind, lift, drag, add });
+    }
+    fn smoke(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
+        self.emit(Kind::Smoke, p, v, life, s0, s1, c, a, lift, drag);
+    }
+    fn glow(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32) {
+        self.emit(Kind::Glow, p, v, life, s0, s1, c, a, 0.0, 2.0);
+    }
+    fn star(&mut self, p: Vec3, s: f32, life: f32, c: [f32; 3]) {
+        self.emit(Kind::Glow, p, Vec3::ZERO, life, s, s * 1.25, [c[0] * 2.0, c[1] * 2.0, c[2] * 2.0], 0.85, 0.0, 0.0);
+    }
+    fn fireball(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32) {
+        let h = heat * self.rnd(0.8, 1.2);
+        let g = self.rnd(0.45, 0.6);
+        self.emit(Kind::Glow, p, v, life, s0, s1, [1.7 * h, g * 1.5 * h, 0.2 * h], 0.85, -1.5, 2.5);
+    }
+    fn spark(&mut self, p: Vec3, n: usize, sp: f32) {
+        for _ in 0..n {
+            let v = Vec3::new(self.rnd(-1.0, 1.0) * sp, self.rnd(0.3, 1.2) * sp, self.rnd(-1.0, 1.0) * sp);
+            let life = self.rnd(0.15, 0.45);
+            let g = self.rnd(0.65, 0.9);
+            self.emit(Kind::Streak, p, v, life, 0.07, 0.05, [1.0, g, 0.35], 1.0, -16.0, 0.6);
+        }
+    }
+    fn burst(&mut self, p: Vec3, n: usize, sp: f32, life: f32, w: f32, c: [f32; 3], grav: f32, up: f32) {
+        for _ in 0..n {
+            let a = self.rnd(0.0, std::f32::consts::TAU);
+            let h = self.rnd(-0.2, 1.0) * up + (1.0 - up) * self.rnd(-1.0, 1.0);
+            let r = (1.0 - h * h).max(0.0).sqrt();
+            let s = sp * self.rnd(0.4, 1.0);
+            let v = Vec3::new(a.cos() * r * s, h * s, a.sin() * r * s);
+            let l = life * self.rnd(0.5, 1.2);
+            self.emit(Kind::Streak, p, v, l, w, w * 0.6, c, 1.0, -grav, 0.4);
+        }
+    }
+    fn cone(&mut self, p: Vec3, d: Vec3, len: f32, w: f32, life: f32, c: [f32; 3]) {
+        self.emit(Kind::Streak, p + d * len * 0.5, d * len * 6.0, life, w, w * 0.5, [c[0] * 1.6, c[1] * 1.6, c[2] * 1.6], 0.8, 0.0, 30.0);
+    }
+    fn ring(&mut self, p: Vec3, size: f32, dur: f32, a: f32) {
+        self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, dur, size * 0.3, size * 2.0, [0.72, 0.64, 0.52], a, 0.0, 0.0);
+    }
+    fn ground_glow(&mut self, p: Vec3, size: f32, dur: f32) {
+        let mut q = P { p: p + Vec3::Y * 0.2, v: Vec3::ZERO, age: 0.0, life: dur, s0: size * 2.0, s1: size * 2.6, c: [1.0, 0.5, 0.16], a: 0.6, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: true };
+        if self.parts.len() < MAX {
+            q.c = [q.c[0] * 1.4, q.c[1] * 1.4, q.c[2] * 1.4];
+            self.parts.push(q);
+        }
+    }
+    fn scorch(&mut self, p: Vec3, size: f32) {
+        if self.parts.len() < MAX {
+            self.parts.push(P { p: p + Vec3::Y * 0.08, v: Vec3::ZERO, age: 0.0, life: 40.0, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.62, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false });
+        }
+    }
+    fn dirt(&mut self, p: Vec3, s: f32) {
+        for _ in 0..4 {
+            let v = Vec3::new(self.rnd(-1.0, 1.0) * s, self.rnd(2.0, 5.0) * s, self.rnd(-1.0, 1.0) * s);
+            let l = self.rnd(0.5, 0.9);
+            self.smoke(p, v, l, 0.25 * s, 0.9 * s, [0.5, 0.43, 0.33], 0.55, -6.0, 1.5);
+        }
+    }
+
+    /* ---------- weapons ---------- */
+
+    /// A shot fired from `from` at `to` (ground points; heights added here).
+    #[allow(clippy::too_many_arguments)]
+    pub fn fired(&mut self, from: Vec3, to: Vec3, kind: DamageKind, splash: f32, shooter_inf: bool, shooter_h: f32, target_h: f32, target_air: bool) {
+        let mz = from + Vec3::Y * shooter_h;
+        let hit = to + Vec3::Y * target_h;
+        let d = (hit - mz).normalize_or(Vec3::Z);
+        let dist = (hit - mz).length();
+        use DamageKind as D;
+        let (speed, heavy) = match kind {
+            D::Bullet => (if shooter_inf { 260.0 } else { 300.0 }, false),
+            D::Autocannon => (220.0, true),
+            D::Cannon => (180.0, true),
+            D::Arty => (70.0, true),
+            D::Missile | D::Sam => (75.0, true),
+            D::Rocket => (60.0, true),
+            D::Bomb => (40.0, true),
+            D::Laser | D::Emp => (1e4, false),
+            _ => (120.0, false),
+        };
+        // Muzzle.
+        match kind {
+            D::Bullet | D::Autocannon | D::None => {
+                let s = if kind == D::Autocannon { 1.1 } else if shooter_inf { 0.45 } else { 0.7 } * self.rnd(0.85, 1.15);
+                self.star(mz + d * s * 0.3, s * 1.6, if shooter_inf { 0.055 } else { 0.045 }, [1.0, 0.78, 0.45]);
+                if !shooter_inf {
+                    self.cone(mz, d, 1.2 * s, s * 0.55, 0.05, [1.0, 0.7, 0.35]);
+                }
+                if kind == D::Autocannon || self.rnd(0.0, 1.0) < 0.3 {
+                    let v = d * 1.5 + Vec3::Y * 0.4;
+                    self.smoke(mz, v, 0.8, 0.15, 0.8, [0.85, 0.83, 0.8], 0.22, 0.2, 1.5);
+                }
+            }
+            D::Cannon | D::Arty => {
+                let big = if kind == D::Arty { 1.35 } else { 1.0 };
+                let s = 1.9 * big;
+                self.star(mz + d * s * 0.6, s * 1.8, 0.08, [1.0, 0.7, 0.35]);
+                for _ in 0..4 {
+                    let k = self.rnd(0.4, 1.4);
+                    let v = d * self.rnd(4.0, 9.0) + Vec3::Y * self.rnd(0.0, 0.5);
+                    let l = self.rnd(0.1, 0.18);
+                    let s1 = s * self.rnd(0.9, 1.3);
+                    self.fireball(mz + d * s * k, v, l, s * 0.5, s1, 1.2);
+                }
+                self.cone(mz, d, 4.5 * big, s * 0.6, 0.09, [1.0, 0.6, 0.25]);
+                for _ in 0..(10.0 * big) as usize {
+                    let a = self.rnd(0.0, std::f32::consts::TAU);
+                    let side = Vec3::new(-d.z, 0.0, d.x).normalize_or(Vec3::X);
+                    let v = d * self.rnd(3.0, 9.0) + side * a.cos() * 3.0 + Vec3::Y * (a.sin() * 2.0 + 0.6);
+                    let l = self.rnd(1.6, 3.2);
+                    let s1 = self.rnd(2.4, 3.6) * big;
+                    self.smoke(mz + d * self.rnd(0.5, 2.5), v, l, 0.9, s1, [0.82, 0.8, 0.76], 0.42, 0.2, 2.6);
+                }
+                if shooter_h < 4.0 {
+                    self.ring(from, 3.2 * big, 0.5, 0.45);
+                    self.ground_glow(from + d * 2.0, 2.2 * big, 0.14);
+                }
+            }
+            D::Missile | D::Rocket | D::Sam | D::Thermo => {
+                let back = -d;
+                let s = if kind == D::Rocket || kind == D::Thermo { 1.4 } else { 1.0 };
+                self.star(mz, 1.8 * s, 0.07, [1.0, 0.7, 0.35]);
+                for _ in 0..3 {
+                    let v = back * self.rnd(2.0, 5.0) + Vec3::Y * self.rnd(0.2, 1.0);
+                    let l = self.rnd(0.15, 0.28);
+                    let s1 = self.rnd(1.8, 2.6) * s;
+                    self.fireball(mz, v, l, 0.8 * s, s1, 1.0);
+                }
+                for _ in 0..6 {
+                    let v = back * self.rnd(3.0, 9.0) + Vec3::new(self.rnd(-1.0, 1.0), self.rnd(0.2, 1.4), self.rnd(-1.0, 1.0));
+                    let l = self.rnd(1.6, 3.0) * s;
+                    let s1 = self.rnd(2.5, 4.0) * s;
+                    self.smoke(mz + back * self.rnd(0.5, 2.0), v, l, 0.8, s1, [0.84, 0.82, 0.78], 0.5, 0.1, 1.4);
+                }
+            }
+            D::Laser => {
+                self.emit(Kind::Streak, (mz + hit) * 0.5, (hit - mz) * 6.0, 0.12, 0.25, 0.1, [0.6, 1.6, 2.4], 1.0, 0.0, 6.0);
+            }
+            _ => {}
+        }
+        if speed > 5000.0 {
+            self.impact(hit, kind, splash, target_air);
+            return;
+        }
+        self.shots.push(Shot { from: mz, to: hit, t: 0.0, dur: (dist / speed).max(0.04), kind, heavy, splash, air: target_air, trail: 0.0 });
+    }
+
+    /// What a shot does when it lands.
+    fn impact(&mut self, p: Vec3, kind: DamageKind, splash: f32, air: bool) {
+        use DamageKind as D;
+        if air && matches!(kind, D::Sam | D::Missile | D::Autocannon | D::Cannon) {
+            self.flak(p, if kind == D::Sam { 1.6 } else { 1.2 });
+            return;
+        }
+        match kind {
+            D::Bullet | D::None => {
+                if self.rnd(0.0, 1.0) < 0.5 {
+                    self.dirt(p, 0.6);
+                } else {
+                    self.star(p, 0.55, 0.04, [1.0, 0.85, 0.6]);
+                    self.spark(p, 3, 6.0);
+                }
+            }
+            D::Autocannon => {
+                self.star(p, 1.4, 0.06, [1.0, 0.7, 0.35]);
+                self.glow(p, Vec3::Y * 0.6, 0.22, 0.8, 1.8, [1.0, 0.55, 0.2], 1.0);
+                self.spark(p, 6, 7.0);
+                self.smoke(p, Vec3::Y, 1.1, 0.6, 2.0, [0.3, 0.29, 0.28], 0.45, 0.2, 0.6);
+            }
+            D::Cannon => {
+                self.star(p, 2.6, 0.07, [1.0, 0.9, 0.7]);
+                for _ in 0..4 {
+                    let v = Vec3::new(self.rnd(-1.0, 1.0), self.rnd(0.5, 1.5), self.rnd(-1.0, 1.0));
+                    let l = self.rnd(0.25, 0.45);
+                    let s1 = self.rnd(1.6, 2.4);
+                    self.fireball(p, v, l, 0.8, s1, 1.2);
+                }
+                self.burst(p, 26, 16.0, 0.55, 0.06, [1.0, 0.82, 0.5], 22.0, 0.55);
+                for _ in 0..6 {
+                    let v = Vec3::new(self.rnd(-1.0, 1.0), self.rnd(0.6, 2.0), self.rnd(-1.0, 1.0));
+                    let l = self.rnd(1.2, 2.4);
+                    let s1 = self.rnd(2.4, 3.4);
+                    self.smoke(p, v, l, 0.8, s1, [0.16, 0.15, 0.14], 0.55, 0.3, 0.8);
+                }
+                if splash > 1.8 {
+                    self.he(p, splash, 0);
+                }
+            }
+            D::Missile | D::Rocket | D::Charge => {
+                if splash > 1.8 {
+                    self.he(p, splash, 0);
+                } else {
+                    self.heat(p, if kind == D::Rocket { 0.85 } else { 1.0 });
+                }
+            }
+            D::Thermo => self.he(p, splash.max(3.0) * 1.2, 0),
+            D::Sam => self.flak(p, 1.4),
+            D::Arty | D::Bomb | D::Kamikaze => self.he(p, splash.max(2.4), 0),
+            D::Emp => {
+                self.emit(Kind::Ring, p + Vec3::Y * 0.3, Vec3::ZERO, 0.6, 1.0, splash.max(4.0) * 2.0, [0.5, 0.8, 1.0], 0.8, 0.0, 0.0);
+                self.glow(p, Vec3::ZERO, 0.3, 2.0, 5.0, [0.4, 0.8, 1.4], 1.0);
+            }
+            D::Laser => {
+                self.spark(p, 5, 5.0);
+                self.star(p, 1.2, 0.08, [0.6, 0.9, 1.0]);
+            }
+        }
+    }
+
+    fn heat(&mut self, p: Vec3, s: f32) {
+        self.star(p, 2.6 * s, 0.08, [1.0, 0.78, 0.45]);
+        for _ in 0..10 {
+            let a = self.rnd(0.0, std::f32::consts::TAU);
+            let sp = self.rnd(0.5, 2.5) * s;
+            let v = Vec3::new(a.cos() * sp, self.rnd(0.6, 2.6), a.sin() * sp);
+            let l = self.rnd(0.35, 0.65);
+            let s1 = self.rnd(2.0, 3.0) * s;
+            self.fireball(p, v, l, 1.2 * s, s1, 1.0);
+        }
+        self.burst(p, 22, 14.0, 0.6, 0.065, [1.0, 0.75, 0.4], 20.0, 0.6);
+        for _ in 0..8 {
+            let v = Vec3::new(self.rnd(-1.0, 1.0), self.rnd(1.0, 2.5), self.rnd(-1.0, 1.0));
+            let l = self.rnd(1.6, 3.0);
+            let s1 = self.rnd(2.6, 3.8) * s;
+            self.smoke(p + Vec3::Y * 0.3, v, l, s, s1, [0.22, 0.21, 0.2], 0.5, 0.4, 0.8);
+        }
+        self.ground_glow(p, 2.5 * s, 0.3);
+        self.ring(p, 2.8 * s, 0.45, 0.35);
+    }
+
+    fn flak(&mut self, p: Vec3, s: f32) {
+        self.star(p, s * 2.4, 0.08, [1.0, 0.85, 0.6]);
+        for _ in 0..5 {
+            let v = Vec3::new(self.rnd(-2.0, 2.0), self.rnd(-1.0, 2.0), self.rnd(-2.0, 2.0));
+            let l = self.rnd(0.2, 0.4);
+            let s1 = s * self.rnd(1.6, 2.4);
+            self.fireball(p, v, l, s * 0.8, s1, 1.1);
+        }
+        for _ in 0..8 {
+            let o = Vec3::new(self.rnd(-0.4, 0.4), self.rnd(-0.4, 0.4), self.rnd(-0.4, 0.4)) * s;
+            let v = Vec3::new(self.rnd(-1.0, 1.0), self.rnd(-0.2, 0.6), self.rnd(-1.0, 1.0));
+            let l = self.rnd(2.0, 3.4);
+            let s1 = s * self.rnd(1.8, 2.6);
+            self.smoke(p + o, v, l, s * 0.7, s1, [0.14, 0.13, 0.13], 0.6, -0.2, 0.9);
+        }
+        self.burst(p, 18, 13.0, 0.9, 0.06, [1.0, 0.75, 0.35], 14.0, 0.1);
+    }
+
+    /// Ground high-explosive blast of size `s` (heBlast).
+    pub fn he(&mut self, p: Vec3, s: f32, metal: usize) {
+        self.star(p + Vec3::Y * 0.6, s * 1.8, 0.09, [1.0, 0.8, 0.5]);
+        self.glow(p + Vec3::Y * 0.5, Vec3::ZERO, 0.18, s * 1.2, s * 2.6, [1.0, 0.7, 0.4], 0.8);
+        let nf = (s * 2.6).clamp(6.0, 30.0) as usize;
+        for _ in 0..nf {
+            let a = self.rnd(0.0, std::f32::consts::TAU);
+            let sp = self.rnd(0.3, 1.0) * s * 0.9;
+            let v = Vec3::new(a.cos() * sp, self.rnd(0.6, 1.8) * s * 0.55, a.sin() * sp);
+            let l = self.rnd(0.4, 0.85);
+            let s1 = s * self.rnd(0.9, 1.5);
+            self.fireball(p + Vec3::new(a.cos() * s * 0.15, 0.4, a.sin() * s * 0.15), v, l, s * 0.5, s1, 1.0);
+        }
+        let ns = (s * 1.8).clamp(5.0, 22.0) as usize;
+        for _ in 0..ns {
+            let a = self.rnd(0.0, std::f32::consts::TAU);
+            let sp = self.rnd(0.2, 0.8) * s * 0.5;
+            let v = Vec3::new(a.cos() * sp, self.rnd(1.0, 2.6) + s * 0.25, a.sin() * sp);
+            let l = self.rnd(1.8, 3.4) + if s > 4.0 { 1.6 } else { 0.0 };
+            let s1 = s * self.rnd(1.1, 1.8);
+            let o = self.rnd(0.0, s * 0.3);
+            self.smoke(p + Vec3::Y * (0.5 + o), v, l, s * 0.5, s1, [0.2, 0.19, 0.18], 0.6, -0.4, 0.8);
+        }
+        for _ in 0..(s * 2.0).clamp(4.0, 20.0) as usize {
+            let o = Vec3::new(self.rnd(-0.3, 0.3) * s, 0.5, self.rnd(-0.3, 0.3) * s);
+            let v = Vec3::new(self.rnd(-1.0, 1.0) * s * 0.3, self.rnd(5.0, 11.0) * (0.6 + s * 0.08), self.rnd(-1.0, 1.0) * s * 0.3);
+            let l = self.rnd(1.1, 2.0);
+            let s1 = s * self.rnd(0.9, 1.4);
+            self.smoke(p + o, v, l, s * 0.35, s1, [0.36, 0.29, 0.21], 0.7, -7.0, 1.4);
+        }
+        for _ in 0..(s * 2.0).clamp(4.0, 18.0) as usize {
+            let a = self.rnd(0.0, std::f32::consts::TAU);
+            let sp = self.rnd(3.0, 6.0) + s * 0.9;
+            let v = Vec3::new(a.cos() * sp, self.rnd(0.3, 1.2), a.sin() * sp);
+            let l = self.rnd(1.0, 2.0);
+            self.smoke(p + Vec3::Y * 0.3, v, l, s * 0.4, s * 1.4, [0.5, 0.43, 0.33], 0.5, 0.0, 2.2);
+        }
+        if metal > 0 {
+            self.burst(p + Vec3::Y * 0.5, metal * 6, 10.0, 1.4, 0.12, [0.5, 0.45, 0.4], 18.0, 0.9);
+        }
+        self.ring(p, s * 1.6, 0.5 + s * 0.03, 0.55);
+        self.scorch(p, s * 2.1);
+        self.ground_glow(p, s * 1.4, 0.35 + s * 0.02);
+        let n = (s * 3.0).clamp(8.0, 34.0) as usize;
+        self.burst(p + Vec3::Y * 0.4, n, 12.0 + s * 1.5, 0.7, 0.07, [1.0, 0.75, 0.35], 20.0, 0.7);
+    }
+
+    /// Something died at `p`: vehicle, infantry or building of `size`.
+    pub fn died(&mut self, p: Vec3, building: bool, infantry: bool, size: f32, rot: f32) {
+        if infantry {
+            self.smoke(p + Vec3::Y * 0.6, Vec3::Y * 0.5, 0.9, 0.4, 1.2, [0.5, 0.42, 0.34], 0.45, 0.0, 1.5);
+            return;
+        }
+        if building {
+            let s = (size * 1.6).max(3.0);
+            self.he(p, s, 3);
+            for _ in 0..12 {
+                let o = Vec3::new(self.rnd(-1.0, 1.0) * size, self.rnd(0.5, 2.0), self.rnd(-1.0, 1.0) * size);
+                let v = Vec3::new(self.rnd(-1.0, 1.0), self.rnd(1.0, 3.0), self.rnd(-1.0, 1.0));
+                let l = self.rnd(3.0, 6.0);
+                let s1 = self.rnd(4.0, 8.0);
+                self.smoke(p + o, v, l, 2.0, s1, [0.62, 0.58, 0.52], 0.55, -0.2, 0.6);
+            }
+            return;
+        }
+        self.he(p, 3.0, 3);
+        self.wrecks.push(Wreck { p, rot, age: 0.0 });
+    }
+
+    /// Damage smoke: call per frame for a hurt vehicle or building.
+    pub fn hurt(&mut self, p: Vec3, hp: f32, building: bool, dt: f32) {
+        let rate = if building { if hp < 0.3 { 9.0 } else { 4.0 } } else if hp < 0.2 { 7.0 } else { 5.0 };
+        if self.rnd(0.0, 1.0) < dt * rate {
+            let (s, l) = if building { (1.5, 2.6) } else { (1.0, 1.6) };
+            let o = Vec3::new(self.rnd(-0.5, 0.5), 0.0, self.rnd(-0.5, 0.5)) * s;
+            self.smoke(p + o, Vec3::new(self.rnd(-0.4, 0.4), 1.5, self.rnd(-0.4, 0.4)), l * self.rnd(0.8, 1.2), s, s * 2.6, [0.4, 0.39, 0.38], 0.32, 0.4, 0.8);
+            if hp < if building { 0.3 } else { 0.2 } {
+                let v = Vec3::new(self.rnd(-0.3, 0.3), self.rnd(1.5, 3.5), self.rnd(-0.3, 0.3));
+                let l = self.rnd(0.35, 0.65);
+                self.fireball(p + o, v, l, s * 0.9, s * 0.35, 0.85);
+            }
+        }
+    }
+
+    /// Advance everything by `dt`; `ground` gives terrain height.
+    pub fn update(&mut self, dt: f32, ground: impl Fn(f32, f32) -> f32) {
+        // Shots in flight: tracer streaks and trails, impacts on arrival.
+        let mut landed = Vec::new();
+        let mut trails = Vec::new();
+        for s in &mut self.shots {
+            s.t += dt;
+            let k = (s.t / s.dur).min(1.0);
+            let arc = if s.kind == DamageKind::Arty { (k * std::f32::consts::PI).sin() * (s.to - s.from).length() * 0.25 } else { 0.0 };
+            let at = s.from.lerp(s.to, k) + Vec3::Y * arc;
+            trails.push((at, (s.to - s.from).normalize_or(Vec3::Z), s.kind, s.heavy, k, s.trail));
+            s.trail += dt;
+            if s.t >= s.dur {
+                landed.push((s.to, s.kind, s.splash, s.air));
+            }
+        }
+        self.shots.retain(|s| s.t < s.dur);
+        for (at, d, kind, heavy, _k, trail) in trails {
+            use DamageKind as D;
+            match kind {
+                D::Bullet | D::Autocannon | D::None => {
+                    let (w, len, c) = if kind == D::Autocannon { (0.14, 3.0, [1.6, 1.0, 0.4]) } else if heavy { (0.1, 2.4, [1.4, 1.0, 0.5]) } else { (0.06, 1.6, [1.3, 1.05, 0.6]) };
+                    self.emit(Kind::Streak, at, d * len * 30.0, 0.034, w, w, c, 1.0, 0.0, 0.0);
+                }
+                D::Cannon => self.emit(Kind::Streak, at, d * 3.0 * 30.0, 0.034, 0.16, 0.16, [1.6, 1.1, 0.6], 1.0, 0.0, 0.0),
+                D::Missile | D::Rocket | D::Sam | D::Thermo | D::Arty | D::Bomb => {
+                    self.glow(at, Vec3::ZERO, 0.06, 0.8, 0.5, [1.4, 0.9, 0.4], 1.0);
+                    if trail > 0.0 {
+                        let l = self.rnd(0.8, 1.6);
+                        self.smoke(at - d * 0.5, Vec3::Y * 0.3, l, 0.4, 1.6, [0.8, 0.78, 0.74], 0.45, 0.1, 1.0);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (p, kind, splash, air) in landed {
+            let gy = ground(p.x, p.z);
+            let q = if air { p } else { Vec3::new(p.x, gy.max(p.y.min(gy + 2.0)), p.z) };
+            self.impact(q, kind, splash, air);
+        }
+        // Particles.
+        for p in &mut self.parts {
+            p.age += dt;
+            p.v *= (1.0 - p.drag * dt).max(0.0);
+            p.v.y += p.lift * dt;
+            p.p += p.v * dt;
+            if p.kind == Kind::Smoke || p.kind == Kind::Glow {
+                let gy = ground(p.p.x, p.p.z);
+                if p.p.y < gy + 0.1 {
+                    p.p.y = gy + 0.1;
+                    p.v.y = p.v.y.abs() * 0.2;
+                }
+            }
+        }
+        self.parts.retain(|p| p.age < p.life);
+        // Wrecks smoulder, then fade out.
+        let mut smoke = Vec::new();
+        for w in &mut self.wrecks {
+            w.age += dt;
+            smoke.push((w.p, w.age));
+        }
+        for (p, age) in smoke {
+            let rate = if age < 8.0 { 6.0 } else { 2.0 };
+            if age < 25.0 && self.rnd(0.0, 1.0) < dt * rate {
+                let l = self.rnd(2.0, 3.5);
+                self.smoke(p + Vec3::Y * 0.8, Vec3::new(self.rnd(-0.3, 0.3), 1.6, self.rnd(-0.3, 0.3)), l, 0.8, 3.2, [0.16, 0.15, 0.14], 0.5, 0.3, 0.6);
+                if age < 6.0 {
+                    let v = Vec3::new(self.rnd(-0.3, 0.3), self.rnd(1.5, 3.5), self.rnd(-0.3, 0.3));
+                    self.fireball(p + Vec3::Y * 0.6, v, 0.5, 0.9, 0.35, 0.85);
+                }
+            }
+        }
+        self.wrecks.retain(|w| w.age < 40.0);
+    }
+
+    /// Wreck positions and yaw, for the renderer.
+    pub fn wrecks(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
+        self.wrecks.iter().map(|w| (w.p, w.rot))
+    }
+
+    /// Sprites to draw; `vis` says whether a point is in sight.
+    pub fn sprites(&self, vis: impl Fn(f32, f32) -> bool) -> Vec<Sprite> {
+        let mut out = Vec::with_capacity(self.parts.len());
+        for p in &self.parts {
+            if !vis(p.p.x, p.p.z) {
+                continue;
+            }
+            let t = (p.age / p.life).clamp(0.0, 1.0);
+            let size = p.s0 + (p.s1 - p.s0) * t;
+            let (fade, kind) = match p.kind {
+                Kind::Smoke => ((t / 0.12).min(1.0) * (1.0 - t), 0.0),
+                Kind::Glow => ((1.0 - t) * (1.0 - t), 1.0),
+                Kind::Streak => (1.0 - t, 2.0),
+                Kind::Ring => ((1.0 - t) * (1.0 - t), 3.0),
+                Kind::Disc => (if p.add { 1.0 - t } else { (1.0 - ((t - 0.75) / 0.25).max(0.0)).min(1.0) }, if p.add { 4.0 } else { 5.0 }),
+            };
+            let a = p.a * fade;
+            let col = if p.add { [p.c[0] * a, p.c[1] * a, p.c[2] * a, 0.0] } else { [p.c[0] * a, p.c[1] * a, p.c[2] * a, a] };
+            let axis = if p.kind == Kind::Streak {
+                let v = p.v * 0.03;
+                let l = v.length().max(size * 2.0);
+                let d = p.v.normalize_or(Vec3::Y) * l;
+                [d.x, d.y, d.z, kind]
+            } else {
+                [0.0, 0.0, 0.0, kind]
+            };
+            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis });
+        }
+        out
+    }
+}

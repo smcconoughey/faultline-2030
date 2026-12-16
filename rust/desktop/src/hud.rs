@@ -240,7 +240,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Your {name} has gone over to the enemy."), MsgKind::Warn, None);
             }
         }
-        GameEvent::Entered { .. } | GameEvent::Exited { .. } => {}
+        GameEvent::Entered { .. } | GameEvent::Exited { .. } | GameEvent::Fired { .. } => {}
     }
 }
 

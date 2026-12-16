@@ -146,6 +146,7 @@ pub struct Frame {
     pub fow: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
     pub ghosts: Vec<Draw>,
+    pub sprites: Vec<crate::fx::Sprite>,
     pub time: f32,
     pub shadows: bool,
 }
@@ -208,6 +209,9 @@ pub struct Resources {
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
     shadow_pipe: wgpu::RenderPipeline,
+    fx_pipe: wgpu::RenderPipeline,
+    sprites: Option<(wgpu::Buffer, u64)>,
+    sprite_count: u32,
     blit_pipe: wgpu::RenderPipeline,
     main_layout: wgpu::BindGroupLayout,
     blit_layout: wgpu::BindGroupLayout,
@@ -467,6 +471,17 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
+    let fx_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+    let fx_buf = [Some(wgpu::VertexBufferLayout { array_stride: 48, step_mode: wgpu::VertexStepMode::Instance, attributes: &fx_attrs })];
+    let premul = [Some(wgpu::ColorTargetState {
+        format: COLOR,
+        blend: Some(wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+        }),
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
+    let fx_pipe = pipe("effects", &main_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), ms, false);
     let blit_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("blit"),
         layout: Some(&blit_pl),
@@ -570,6 +585,9 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         model_pipe,
         ghost_pipe,
         shadow_pipe,
+        fx_pipe,
+        sprites: None,
+        sprite_count: 0,
         blit_pipe,
         main_layout,
         blit_layout,
@@ -915,6 +933,20 @@ impl CallbackTrait for Frame {
                 queue.write_buffer(b, 0, bytes);
             }
         }
+        res.sprite_count = self.sprites.len() as u32;
+        if !self.sprites.is_empty() {
+            let bytes: &[u8] = bytemuck::cast_slice(&self.sprites);
+            if res.sprites.as_ref().is_none_or(|i| i.1 < bytes.len() as u64) {
+                let cap = (bytes.len() as u64).next_power_of_two();
+                res.sprites = Some((
+                    device.create_buffer(&wgpu::BufferDescriptor { label: Some("sprites"), size: cap, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+                    cap,
+                ));
+            }
+            if let Some((b, _)) = &res.sprites {
+                queue.write_buffer(b, 0, bytes);
+            }
+        }
         // Globals.
         let map = res.map.as_ref().expect("built above");
         let mut gl = map.base;
@@ -1006,6 +1038,11 @@ impl CallbackTrait for Frame {
         pass.set_pipeline(&res.water_pipe);
         pass.set_vertex_buffer(0, map.water.0.slice(..));
         pass.draw(0..map.water.1, 0..1);
+        if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
+            pass.set_pipeline(&res.fx_pipe);
+            pass.set_vertex_buffer(0, b.slice(..));
+            pass.draw(0..6, 0..res.sprite_count);
+        }
         if let (Some((b, _)), false) = (&res.instances, res.ghost_ranges.is_empty()) {
             pass.set_pipeline(&res.ghost_pipe);
             pass.set_vertex_buffer(0, res.model_vb.slice(..));

@@ -16,6 +16,7 @@ mod art;
 mod assets3d;
 mod career;
 mod cat;
+mod fx;
 mod hud;
 mod icons;
 mod menu;
@@ -309,6 +310,21 @@ impl Match {
             self.after_tick();
         }
     }
+    /// Run `ticks` simulation steps at once (developer hook).
+    pub fn fast_forward(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            if let Source::Local(g) = &mut self.src {
+                for (i, s) in self.seats.iter().enumerate() {
+                    if let Some(level) = s.ai {
+                        g.ai_step(i, level).ok();
+                    }
+                }
+                g.step();
+            }
+            self.after_tick();
+            self.world.fx_events.clear();
+        }
+    }
     fn after_tick(&mut self) {
         let events = self.src.game_mut().drain_events();
         let g = self.src.game();
@@ -339,6 +355,9 @@ impl Match {
             }
         }
         for ev in events {
+            if matches!(ev, faultline_core::GameEvent::Fired { .. } | faultline_core::GameEvent::EntityDestroyed { .. }) {
+                self.world.fx_events.push(ev.clone());
+            }
             hud::on_event(self, ev);
         }
     }
@@ -408,7 +427,7 @@ impl App {
             style.spacing.button_padding = Vec2::new(6.0, 5.0);
             style.spacing.interact_size.y = 28.0;
         });
-        Self {
+        let mut app = Self {
             art: art::Art::default(),
             screen: Screen::Menu,
             setup: menu::Setup::new("starfall"),
@@ -419,7 +438,38 @@ impl App {
             discovered: Vec::new(),
             gpu_3d,
             loading: None,
+        };
+        // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
+        // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
+        if let Ok(map) = std::env::var("FL_OBSERVE") {
+            let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
+            for sl in &mut s.slots {
+                sl.kind = menu::SlotKind::Ai(2);
+            }
+            if app.launch(s).is_ok() {
+                let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                if let Some(m) = &mut app.m {
+                    m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre.
+                    if let Ok(list) = std::env::var("FL_DUEL") {
+                        if let Source::Local(g) = &mut m.src {
+                            for (side, ids) in list.split(';').take(2).enumerate() {
+                                for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
+                                    let x = (k as i32 % 4 - 2) * 3000;
+                                    let dir = if side == 0 { -1 } else { 1 };
+                                    let z = dir * (12000 + (k as i32 / 4) * 3000);
+                                    g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x, z }).ok();
+                                }
+                            }
+                        }
+                        m.cam.x = 0.0;
+                        m.cam.z = 0.0;
+                        m.cam.dist = 60.0;
+                    }
+                }
+            }
         }
+        app
     }
 
     /// Start a skirmish from the setup screen. Returns an error to show.
