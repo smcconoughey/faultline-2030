@@ -56,7 +56,7 @@ fn main() {
             .filter_map(|e| {
                 let d = cat.building(e.catalog_id.as_deref()?)?;
                 let half = half_of(d);
-                (half > 0 && d["soft"].is_null()).then(|| Footprint::new(e.x, e.z, half, e.facing))
+                (half > 0 && d["soft"].is_null() && d["bait"].is_null()).then(|| Footprint::new(e.x, e.z, half, e.facing))
             })
             .collect();
         let ground: Vec<&Entity> = g

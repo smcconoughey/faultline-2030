@@ -177,7 +177,8 @@ pub(crate) fn of(e: &Entity) -> Option<Footprint> {
     }
     let def = crate::data::GameCatalog::embedded().building(e.catalog_id.as_deref()?)?;
     let half = half_of(def);
-    if half <= 0 || json_truthy(&def["soft"]) {
+    // Inflatable decoys are driven around, not into.
+    if half <= 0 || json_truthy(&def["soft"]) || json_truthy(&def["bait"]) {
         return None;
     }
     Some(Footprint::new(e.x, e.z, half, e.facing))
