@@ -227,7 +227,7 @@ impl Game {
             .map(|e| e.id)
             .collect();
         let r = def.and_then(|d| d["size"].as_f64()).unwrap_or(3.0) as i32 * 1000;
-        self.bail_out(out, b.x, b.z, r);
+        self.turn_out(out, b.x, b.z, r);
         Ok(())
     }
 

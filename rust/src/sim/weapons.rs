@@ -118,6 +118,7 @@ impl Game {
                 emp: 0,
                 stun: 0,
                 burn: (0, 0),
+                fire: (0, 0, 0),
             });
             if let Some(e) = self.entities.get_mut(&by) {
                 e.tac.nade_ready = tick + NADE_CD * tps;
@@ -320,7 +321,7 @@ impl Game {
             return;
         };
         let (x, z, r) = (c.x, c.z, powers::radius_of(c));
-        self.bail_out(ids, x, z, r);
+        self.turn_out(ids, x, z, r);
     }
 
     /// Auras (every 10 ticks) and cyber takeovers (every tick).

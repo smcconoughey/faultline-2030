@@ -591,6 +591,7 @@ impl Game {
                 emp: 0,
                 stun: 0,
                 burn: (0, 0),
+                fire: (0, 0, 0),
             });
             if let Some(e) = self.entities.get_mut(&by) {
                 e.tac.tow_ready = tick + cd;

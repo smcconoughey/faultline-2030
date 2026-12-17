@@ -42,6 +42,8 @@ pub struct Round {
     pub emp: u32,
     pub stun: u32,
     pub burn: (i32, u32),
+    #[serde(default)]
+    pub fire: (i32, i32, u32),
 }
 
 impl Round {
@@ -245,6 +247,16 @@ impl Game {
                 hit_by.insert(id, (r.owner, r.by));
             }
             out.push((r.by, r.target, r.to, struck));
+            if r.fire.0 > 0 {
+                self.zones.push(FireZone {
+                    x: r.to.0,
+                    z: r.to.1,
+                    r: r.fire.0,
+                    dps: r.fire.1,
+                    until: self.tick + u64::from(r.fire.2) * u64::from(TICKS_PER_SECOND),
+                    team: r.team,
+                });
+            }
             self.events.push(GameEvent::RoundLanded {
                 round: r.id,
                 at: r.to,

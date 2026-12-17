@@ -2660,6 +2660,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     burn_damage: 0,
                     burn_ticks: 0,
                     can_target_ground: true,
+                    fire: (0, 0, 0),
                     secondary_damage: 0,
                     secondary_range_milli: 0,
                     secondary_reload_ticks: 1,

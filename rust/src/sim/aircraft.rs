@@ -200,6 +200,32 @@ impl Game {
     }
 
     /// Fill in ammunition and a pad for a jet that has just been built.
+    /// A jet whose airfield is gone takes a free pad at another one.
+    pub(crate) fn rehome_jets(&mut self) {
+        if self.tick % 30 != 0 {
+            return;
+        }
+        let lost: Vec<(EntityId, usize)> = self
+            .entities
+            .values()
+            .filter(|e| e.hp > 0 && is_jet(e) && !e.parked)
+            .filter(|e| {
+                e.home.is_none_or(|(b, _)| {
+                    self.entities.get(&b).is_none_or(|b| b.hp <= 0 || b.construction.is_some())
+                })
+            })
+            .map(|e| (e.id, e.owner))
+            .collect();
+        for (id, owner) in lost {
+            if let Some(home) = self.free_pad(owner, None) {
+                if let Some(e) = self.entities.get_mut(&id) {
+                    e.home = Some(home);
+                    e.loiter = 0;
+                }
+            }
+        }
+    }
+
     pub(crate) fn base_jet(&mut self, id: EntityId, producer: Option<EntityId>) {
         let Some(e) = self.entities.get(&id) else {
             return;
