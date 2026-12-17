@@ -830,6 +830,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let tm = g.players.get(mk.owner).map_or(255, |p| p.team);
             let c = if own {
                 theme::hex(0x55ff88)
+            } else if g.players.get(mk.owner).is_none() {
+                theme::hex(0xffd24a)
             } else if tm == my_team {
                 theme::hex(0x66bbff)
             } else {
@@ -973,14 +975,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let s = sel.contains(&mk.id);
         let h = hover == Some(mk.id);
         let Some(e) = g.entities.get(&mk.id) else { continue };
-        if !(s || h || mk.hp < 1.0) {
+        let bar = s || h || mk.hp < 1.0;
+        if !bar && (e.vet == 0 || mk.building) {
             continue;
         }
         let w = (mk.r * 1.7).clamp(22.0, 110.0);
         let x = mk.at.x - w / 2.0;
         let y = mk.at.y - mk.top.max(14.0) - 8.0;
-        painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
-        painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+        if bar {
+            painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
+            painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+        }
         if e.vet > 0 && !mk.building {
             for i in 0..e.vet {
                 let cx = mk.at.x - (e.vet as f32 - 1.0) * 4.0 + i as f32 * 8.0;
@@ -1014,7 +1019,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if !mk.building && e.owner == me && e.stall {
             theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::hex(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
         }
-        if mk.building && e.owner == me && e.construction.is_none() && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0) {
+        let dark = e.emp_ticks > 0 && (s || h || e.owner == me);
+        if mk.building && e.construction.is_none() && (dark || (e.owner == me && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0))) {
             let blink = (ui.input(|i| i.time) * 6.0).sin() > -0.3;
             if blink {
                 theme::paint_shadowed(&painter, &theme::txt("⚡", theme::font(theme::W::Bold, 18.0), theme::GOLD), mk.at, Align2::CENTER_CENTER);
@@ -1022,9 +1028,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
 
+    for site in &g.objectives {
+        if site.capture_ticks == 0 || site.capture_ticks >= site.capture_ticks_required || !in_sight(site.x, site.z) {
+            continue;
+        }
+        let (x, z) = (site.x as f32 / 1000.0, site.z as f32 / 1000.0);
+        if let Some(p) = camera.project(Vec3::new(x, ground(g, x, z) + 5.0, z)) {
+            let k = site.capture_ticks as f32 / site.capture_ticks_required.max(1) as f32;
+            let w = 46.0;
+            painter.rect_filled(Rect::from_min_size(pos2(p.x - w / 2.0 - 1.0, p.y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
+            painter.rect_filled(Rect::from_min_size(pos2(p.x - w / 2.0, p.y), Vec2::new(w * k, 4.0)), 0.0, theme::hex(0xffd24a));
+        }
+    }
+
     /* ---------- input ---------- */
     if m.spectate || m.overlay != Overlay::None || m.ended.as_ref().is_some_and(|e| !e.can_watch) {
-        // Observers can still click to inspect.
+        // Observers can still hover and click to inspect.
+        if m.spectate {
+            m.world.hover = pointer.and_then(|p| pick(&marks, p, |_| true));
+        }
         if m.spectate && resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
                 m.sel = pick(&marks, p, |_| true).into_iter().collect();
@@ -1166,6 +1188,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     let enemy_hover = hover_id.and_then(|id| g.entities.get(&id)).is_some_and(|e| g.players[e.owner].team != my_team);
+    let armed_sel = m.sel.iter().any(|id| g.entities.get(id).is_some_and(|e| e.owner == me && e.spec.damage > 0));
     // Right click: (ground point, target) when the button came up unpanned.
     let mut rorder: Option<Option<(f32, f32, Option<EntityId>)>> = None;
     let mut aimed: Option<(f32, f32, i32, i32, bool)> = None;
@@ -1214,7 +1237,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     .filter(|mk| g.entities[&mk.id].catalog_id.as_deref() == Some(def_id.as_str()))
                     .map(|mk| mk.id)
                     .collect();
-                m.sel = same;
+                if shift {
+                    for id in same {
+                        if !m.sel.contains(&id) {
+                            m.sel.push(id);
+                        }
+                    }
+                } else {
+                    m.sel = same;
+                }
             } else if shift && e.owner == me {
                 if let Some(i) = m.sel.iter().position(|s| *s == id) {
                     m.sel.remove(i);
@@ -1248,7 +1279,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     } else if m.world.mdrag.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::AllScroll);
-    } else if m.mode.is_some() || (enemy_hover && !m.sel.is_empty()) {
+    } else if m.mode.is_some()
+        || (enemy_hover && armed_sel)
+    {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if hover_id.is_some() && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1406,6 +1439,9 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     }
     let units: Vec<&faultline_core::Entity> = es.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
     let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
+    if !units.is_empty() && !target.is_some_and(|id| g.entities.get(&id).is_some_and(|t| g.players[t.owner].team != m.team())) {
+        crate::audio::play(crate::audio::Sfx::Click);
+    }
     if units.is_empty() {
         // Buildings that train units: set the rally point.
         let blds: Vec<EntityId> = es.iter().filter(|e| e.kind == EntityKind::Building && e.construction.is_none()).map(|e| e.id).collect();
@@ -1456,8 +1492,13 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         if g.players[t.owner].team != m.team() {
             let (tx, tz) = (t.x, t.z);
             let tid = t.id;
+            if t.kind != EntityKind::Building && !units.iter().any(|u| u.spec.can_hit(t)) {
+                crate::audio::play(crate::audio::Sfx::Deny);
+                return;
+            }
             m.submit(Command::Attack { ids, target: tid });
             m.ping(tx, tz, theme::hex(0xff5544));
+            crate::audio::play(crate::audio::Sfx::Click);
             return;
         }
     }

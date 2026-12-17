@@ -356,6 +356,7 @@ impl Game {
             CrateKind::Cash => {
                 amount = CRATE_CASH;
                 self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
+                self.events.push(GameEvent::Cash { owner, at: (c.x, c.z), amount });
             }
             CrateKind::Vet => {
                 let ids: Vec<EntityId> = self

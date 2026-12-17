@@ -103,6 +103,8 @@ pub enum Effect {
     Credits {
         owner: usize,
         amount: i32,
+        #[serde(default)]
+        at: (i32, i32),
     },
     Reinforce {
         owner: usize,
@@ -814,8 +816,9 @@ impl Game {
                     self.apply_effect(Effect::Blast { x, z, r, dmg, kind: DamageKind::Charge, team, falloff: 0, burn: None, mk: 0, pd: 0 });
                 }
             }
-            Effect::Credits { owner, amount } => {
+            Effect::Credits { owner, amount, at } => {
                 self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
+                self.events.push(GameEvent::Cash { owner, at, amount });
             }
             Effect::Reinforce {
                 owner,
@@ -1367,6 +1370,9 @@ impl Game {
                         got += v;
                     }
                     self.players[owner].credits += got;
+                    if got > 0 {
+                        self.events.push(GameEvent::Cash { owner, at: (x, z), amount: got });
+                    }
                 }
             }
             "ewjam" | "ukjam" => self.later(2.0, Effect::Jam { team, x, z, r }),
@@ -1412,6 +1418,7 @@ impl Game {
                 Effect::Credits {
                     owner,
                     amount: 1500,
+                    at: (x, z),
                 },
             ),
             "scraprun" => self.later(
@@ -1419,6 +1426,7 @@ impl Game {
                 Effect::Credits {
                     owner,
                     amount: 1200,
+                    at: (x, z),
                 },
             ),
             "decoys" => {

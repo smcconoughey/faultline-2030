@@ -174,7 +174,7 @@ impl Game {
         ids: &[EntityId],
         target: EntityId,
     ) -> Result<(), GameError> {
-        if ids.is_empty() || ids.len() > 80 {
+        if ids.is_empty() || ids.len() > MAX_ORDER_IDS {
             return Err(GameError::InvalidCommand);
         }
         let vacant = self.civ_vacant(target).map(|v| {

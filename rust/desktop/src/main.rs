@@ -124,6 +124,8 @@ pub struct Ping {
     pub z: f32,
     pub at: Instant,
     pub color: Color32,
+    /// Alerts also pulse on the minimap; order pings stay in the world.
+    pub alert: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -178,7 +180,8 @@ pub struct Match {
     pub pings: Vec<Ping>,
     pub alert_at: Option<(f32, f32)>,
     /// Last "under attack" warning (JS `pl.warnT`, 12 s apart).
-    pub warned: Option<Instant>,
+    /// Tick of the last "under attack" warning.
+    pub warned: Option<u64>,
     /// Our construction sites last frame.
     pub building: Vec<EntityId>,
     /// The menu's background battle: no sounds.
@@ -328,12 +331,12 @@ impl Match {
         }
     }
     pub fn ping(&mut self, x: i32, z: i32, color: Color32) {
-        self.pings.push(Ping {
-            x: x as f32 / 1000.0,
-            z: z as f32 / 1000.0,
-            at: Instant::now(),
-            color,
-        });
+        self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: false });
+    }
+
+    /// A ping that also pulses on the minimap.
+    pub fn alert_ping(&mut self, x: i32, z: i32, color: Color32) {
+        self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: true });
     }
 
     /// Advance the simulation by real time, running bots for computer seats.
@@ -555,25 +558,30 @@ impl Match {
             .filter(|e| e.owner == me && e.construction.is_some())
             .map(|e| e.id)
             .collect();
-        let done = self
+        let done: Vec<String> = self
             .building
             .iter()
-            .any(|id| !now.contains(id) && g.entities.get(id).is_some_and(|e| e.owner == me && e.construction.is_none()));
-        if done && !self.spectate {
-            audio::play(audio::Sfx::Built);
-        }
+            .filter_map(|id| g.entities.get(id).filter(|e| !now.contains(id) && e.owner == me && e.construction.is_none()))
+            .map(|e| cat::def_of(e).map_or("Building", |d| cat::s(d, "name")).to_owned())
+            .collect();
         self.building = now;
+        if !done.is_empty() && !self.spectate {
+            audio::play(audio::Sfx::Built);
+            for name in done {
+                self.msg(&format!("Construction complete: {name}."), MsgKind::Good, None);
+            }
+        }
     }
 
     /// "We are under attack!" when one of our buildings or support units
     /// is hit, at most every 12 s (the JS `attacked` event).
     fn under_attack(&mut self) {
-        if self.spectate || self.warned.is_some_and(|t| t.elapsed() < Duration::from_secs(12)) {
+        let tick = self.src.game().tick;
+        if self.spectate || self.warned.is_some_and(|t| tick < t + 12 * u64::from(faultline_core::TICKS_PER_SECOND)) {
             return;
         }
         let me = self.me;
         let g = self.src.game();
-        let tick = g.tick;
         let hit = g.entities.values().find(|e| {
             e.owner == me
                 && e.hit_at == tick
@@ -581,10 +589,10 @@ impl Match {
                 && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
         });
         if let Some((x, z)) = hit.map(|e| (e.x, e.z)) {
-            self.warned = Some(Instant::now());
+            self.warned = Some(tick);
             self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             self.msg("We are under attack! (Space)", MsgKind::Warn, None);
-            self.ping(x, z, theme::hex(0xff4030));
+            self.alert_ping(x, z, theme::hex(0xff4030));
             audio::play(audio::Sfx::Alert);
         }
     }

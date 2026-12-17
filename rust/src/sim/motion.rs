@@ -306,7 +306,7 @@ impl Game {
     ) -> Result<(), GameError> {
         if !self.in_bounds(x, z)
             || ids.is_empty()
-            || ids.len() > 80
+            || ids.len() > MAX_ORDER_IDS
             || !(-1000..=1000).contains(&fx)
             || !(-1000..=1000).contains(&fz)
             || (fx == 0 && fz == 0)

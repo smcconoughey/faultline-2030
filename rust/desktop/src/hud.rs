@@ -228,7 +228,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::CrateDropped { x, z, .. } => {
             m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
-            m.ping(x, z, theme::GOLD);
+            m.alert_ping(x, z, theme::GOLD);
         }
         GameEvent::CrateOpened { owner, kind, x, z, amount, n, .. } => {
             use faultline_core::CrateKind;
@@ -314,7 +314,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             if !mine(owner) && team != m.team() && p.is_some_and(|p| p.get("dmg").is_some()) {
                 let name = p.map_or("", |p| cat::s(p, "name")).to_owned();
                 m.msg(&format!("Warning: enemy {name} inbound!"), MsgKind::Warn, None);
-                m.ping(x, z, theme::GOLD);
+                m.alert_ping(x, z, theme::GOLD);
             }
         }
         GameEvent::LowPower { owner, active } => {
@@ -406,9 +406,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg("Enemy satellite in orbit.", MsgKind::Warn, Some("sat"));
             }
         }
-        GameEvent::SatPass { owner, .. } => {
+        GameEvent::SatPass { owner, hqs } => {
             if mine(owner) {
                 m.msg("Satellite pass: enemy headquarters imaged.", MsgKind::Info, Some("satpass"));
+                for (x, z) in hqs {
+                    m.alert_ping(x, z, theme::hex(0x7fd0ff));
+                }
             }
         }
         GameEvent::PowerMarked { owner, power, mark } => {
@@ -417,7 +420,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{n} Mark {}.", if mark >= 3 { "III" } else { "II" }), MsgKind::Good, None);
             }
         }
-        GameEvent::Defected { id, from, to, building, .. } => {
+        GameEvent::Defected { id, from, to, building, at } => {
             let what = m.src.game().entities.get(&id).and_then(|e| e.catalog_id.clone());
             let name = what
                 .as_deref()
@@ -426,8 +429,10 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 .to_owned();
             if mine(to) {
                 m.msg(&format!("{name} has come over to our side."), MsgKind::Good, Some("defect"));
+                m.alert_ping(at.0, at.1, theme::hex(0x7fd0ff));
             } else if mine(from) {
                 m.msg(&format!("{name} has been turned by the enemy!"), MsgKind::Warn, Some("defect"));
+                m.alert_ping(at.0, at.1, theme::hex(0xff4030));
             }
         }
         GameEvent::Boarded { id, from, to, .. } => {
@@ -1008,7 +1013,10 @@ fn press(m: &mut Match, b: &Btn, shift: bool) {
     }
     match b.act.clone() {
         Act::Cmd(c) => {
-            m.submit(c);
+            let sold = matches!(c, Command::Sell { .. });
+            if m.submit(c) && sold {
+                m.sel.clear();
+            }
         }
         Act::Train(bld, unit) => {
             for _ in 0..if shift { 5 } else { 1 } {
@@ -1420,6 +1428,18 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Act::Cmd(Command::Sell { building: b.id }),
                 ));
             }
+        } else if role != "derrick" {
+            out.push(Btn::txt(
+                "sell",
+                "Cancel",
+                Tip {
+                    title: "Cancel construction".into(),
+                    cls: "Structure".into(),
+                    desc: "Tear down the unfinished building and recover part of its cost.".into(),
+                    ..Default::default()
+                },
+                Act::Cmd(Command::Sell { building: b.id }),
+            ));
         }
         return out;
     }
@@ -2469,7 +2489,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
     }
     ctx.request_repaint();
     let now = Instant::now();
-    for ping in &m.pings {
+    for ping in m.pings.iter().filter(|p| p.alert) {
         let t = now.duration_since(ping.at).as_secs_f32();
         let u = t.fract();
         let c = to((ping.x * 1000.0) as i32, (ping.z * 1000.0) as i32);
