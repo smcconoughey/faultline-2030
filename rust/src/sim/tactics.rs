@@ -67,6 +67,9 @@ pub struct Tactics {
     /// Shots of the current burst already fired.
     #[serde(default)]
     pub salvo: u16,
+    /// Meridian massed-formation reload bonus lasts until this tick.
+    #[serde(default)]
+    pub form_until: u64,
     /// Heading as a unit vector in thousandths; (0, 0) until it moves.
     pub face: (i16, i16),
     /// Satellite: 0 not started, 1 waiting to launch, 2 in orbit; ticks

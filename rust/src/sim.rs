@@ -554,6 +554,9 @@ pub struct Objective {
     pub radius: i32,
     pub capture_ticks: u32,
     pub capture_ticks_required: u32,
+    /// Whose capture `capture_ticks` counts.
+    #[serde(default)]
+    pub capture_by: Option<usize>,
     pub income: i32,
     pub income_ticks: u32,
     pub owner: Option<usize>,
@@ -1526,6 +1529,7 @@ impl Game {
                     radius: if refinery { 6600 } else { 2200 },
                     capture_ticks: 0,
                     capture_ticks_required: TICKS_PER_SECOND * if refinery { 10 } else { 5 },
+                    capture_by: None,
                     income: if refinery { 90 } else { 25 },
                     income_ticks: 0,
                     owner: None,
@@ -3018,6 +3022,9 @@ impl Game {
             if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
                 entity.cooldown -= 1;
             }
+            if entity.cooldown > 0 && entity.tac.form_until > tick && tick % 8 == 0 {
+                entity.cooldown -= 1;
+            }
             // Last stand: 40% faster below 35% health.
             if entity.cooldown > 0
                 && tick % 5 < 2
@@ -3166,7 +3173,8 @@ impl Game {
                         let dz = i64::from(site.z) - i64::from(entity.z);
                         let reach = i64::from(site.radius + 4500);
                         if dx * dx + dz * dz <= reach * reach {
-                            captures.push((objective, entity.owner));
+                            let raid = abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["raid"]));
+                            captures.push((objective, entity.owner, if raid { 2 } else { 1 }));
                         } else {
                             move_unit(entity, site.x, site.z, terrain, &blocked);
                         }
@@ -3895,12 +3903,25 @@ impl Game {
                 }
             }
         }
-        for (objective, owner) in captures {
+        let mut rate: BTreeMap<(u32, usize), u32> = BTreeMap::new();
+        for (objective, owner, k) in captures {
+            let r = rate.entry((objective, owner)).or_default();
+            *r = (*r).max(k);
+        }
+        for ((objective, owner), k) in rate {
+            let team = self.players[owner].team;
+            let held = self.objectives[objective as usize]
+                .owner
+                .is_some_and(|o| self.players[o].team == team);
             let site = &mut self.objectives[objective as usize];
-            if site.owner == Some(owner) {
+            if held {
                 continue;
             }
-            site.capture_ticks = site.capture_ticks.saturating_add(1);
+            if site.capture_by != Some(owner) {
+                site.capture_by = Some(owner);
+                site.capture_ticks = 0;
+            }
+            site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
                 site.owner = Some(owner);
                 site.capture_ticks = 0;

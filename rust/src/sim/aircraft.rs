@@ -255,6 +255,10 @@ impl Game {
         if base <= 0.0 {
             return 0;
         }
+        // Internal bays hold what they hold.
+        if d["bay"].as_f64().is_some_and(|v| v > 0.0) || d["bay"] == true {
+            return base as u8;
+        }
         let p = &self.players[owner];
         let mut n = base;
         if let Some(m) = catalog.general(&p.general).map(|g| &g["mods"]["ammo"]) {
