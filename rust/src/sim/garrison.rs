@@ -264,6 +264,7 @@ impl Game {
         let (mut x, mut z) = (x.clamp(-h, h), z.clamp(-h, h));
         if let Some(t) = self.terrain.as_ref() {
             let grid = BuildingGrid::new(Some(t), &self.entities);
+            let need = self.entities.get(&id).map_or(500, super::path_clearance);
             let (cx, cz) = t.world_cell(x, z);
             let mut best: Option<(i64, i32, i32)> = None;
             for rr in 0..=12_i32 {
@@ -276,7 +277,7 @@ impl Game {
                         if gx < 0 || gz < 0 || gx >= t.n as i32 || gz >= t.n as i32 {
                             continue;
                         }
-                        if !walkable_with_buildings(t, &grid, id, gx, gz, infantry) {
+                        if !walkable_with_buildings(t, &grid, need, gx, gz, infantry) {
                             continue;
                         }
                         let (wx, wz) = t.cell_center(gx, gz);
