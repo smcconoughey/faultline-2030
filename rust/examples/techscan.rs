@@ -5,13 +5,14 @@
 use faultline_core::*;
 use std::collections::BTreeMap;
 
-const FACTIONS: [(Faction, &str); 6] = [
+const FACTIONS: [(Faction, &str); 7] = [
     (Faction::Coalition, "coalition"),
     (Faction::Meridian, "meridian"),
     (Faction::Ashfall, "ashfall"),
     (Faction::Uk, "uk"),
     (Faction::Russia, "russia"),
     (Faction::Korea, "korea"),
+    (Faction::France, "france"),
 ];
 
 struct Seat {
