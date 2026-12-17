@@ -80,6 +80,13 @@ impl Footprint {
         lx.abs() < h && lz.abs() < h
     }
 
+    /// How far (px, pz) is outside the footprint, 0 inside; `contains` with
+    /// a pad is `gap < pad`.
+    pub fn gap(&self, px: i32, pz: i32) -> i64 {
+        let (lx, lz) = self.local(px, pz);
+        (lx.abs().max(lz.abs()) - i64::from(self.half)).max(0)
+    }
+
     /// Half-width of the map-aligned box round the footprint.
     pub fn extent(&self) -> i64 {
         let (s, c) = trig(self.facing);

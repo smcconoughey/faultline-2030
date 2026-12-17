@@ -519,6 +519,11 @@ impl Game {
                         {
                             continue;
                         }
+                        // A vehicle under way is not held up by its own side's
+                        // infantry walking into it either; they are shoved clear.
+                        if u.moving && !u.inf && !u.air && o.inf && o.owner == u.owner {
+                            continue;
+                        }
                         // Dug-in infantry hold their ground.
                         if u.anchored {
                             continue;
@@ -687,10 +692,19 @@ impl Game {
                     continue;
                 }
             };
-            let Some(b) = before.get(&e.id) else { continue };
-            let moved2 = (i64::from(e.x - b.x)).pow(2) + (i64::from(e.z - b.z)).pow(2);
-            let step = i64::from(e.spec.speed_milli) / tps / 4;
-            if moved2 < step * step {
+            // Progress is leaving a 1 m circle, not movement within a tick: a
+            // step forward that a wall or a neighbour undoes is none.
+            let (bx, bz) = e.stuck_from;
+            let moved2 = (i64::from(e.x - bx)).pow(2) + (i64::from(e.z - bz)).pow(2);
+            if moved2 >= 1000 * 1000 {
+                // Covered at a fair pace: past whatever held it up before.
+                let brisk = 1000 * tps * 2 / i64::from(e.spec.speed_milli).max(1) + 2;
+                if i64::from(e.stuck) <= brisk {
+                    e.stuck_tries = e.stuck_tries.saturating_sub(1);
+                }
+                e.stuck_from = (e.x, e.z);
+                e.stuck = 0;
+            } else {
                 e.stuck += 1;
                 if e.stuck > 40 {
                     e.stuck = 0;
@@ -722,8 +736,6 @@ impl Game {
                     e.path_target = None;
                     e.path_retry = 0;
                 }
-            } else if e.stuck > 0 {
-                e.stuck -= 1;
             }
         }
         // Home: where a unit came to rest after a move (its slot). Idle units

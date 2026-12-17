@@ -59,6 +59,9 @@ pub(crate) const DIRS: [(f64, f64); 32] = [
     (0.9807852804032303, -0.19509032201612872),
 ];
 
+/// How long a bot plans for its share of the map's supply to last, minutes.
+const HAUL_MINUTES: i64 = 16;
+
 /// Roles that get a wide berth from each other, and defensive roles that may
 /// sit closer. Mirrors `KEY` and `GUN` in `src/ai.js`.
 const KEY: &[&str] = &[
@@ -89,6 +92,9 @@ pub enum Stance {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct BotMemory {
     pub build_order: Vec<String>,
+    /// This seat's share of the map's supply when the match began.
+    #[serde(default)]
+    pub supply0: i64,
     pub foe: Option<usize>,
     /// Map units (not milli-units), like the JS reference.
     pub gather: Option<(f64, f64)>,
@@ -400,6 +406,12 @@ impl Game {
         None
     }
 
+    /// Supply left on the map for each seat still playing.
+    fn supply_share(&self) -> i64 {
+        let left: i64 = self.piles.iter().map(|p| i64::from(p.amount.max(0))).sum();
+        left / self.players.iter().filter(|p| !p.defeated).count().max(1) as i64
+    }
+
     fn bot_init(&mut self, owner: usize, level: u8) {
         if self.bots.contains_key(&owner) {
             return;
@@ -445,6 +457,7 @@ impl Game {
             owner,
             BotMemory {
                 build_order,
+                supply0: self.supply_share(),
                 wave: d.wave,
                 wave_value: 2600.0 * f64::from(d.wave) / 12.0,
                 capture_at: 20.0 + owner as f64 * 3.0,
@@ -708,6 +721,18 @@ impl Game {
             if want.is_none() && self.bot_wants_yard(owner, level, t, base, foe_home) {
                 want = Some("navalyard".into());
             }
+            // Lasting income before the supply runs dry: a second income
+            // building once 60% of it is left, a third at 30%.
+            if want.is_none() && a.supply0 > 0 {
+                let left = self.supply_share() * 100 / a.supply0;
+                let wanted = 1 + usize::from(left < 60) + usize::from(left < 30);
+                let role = ["market", "dropzone", "cyber"].into_iter().find(|r| {
+                    has(r) > 0 && f["builds"].as_array().is_some_and(|b| b.iter().any(|x| x == r))
+                });
+                if let Some(role) = role.filter(|r| has(r) < wanted) {
+                    want = Some(role.to_owned());
+                }
+            }
             if want.is_none() {
                 let mut need: BTreeMap<&str, usize> = BTreeMap::new();
                 for role in &a.build_order {
@@ -922,7 +947,12 @@ impl Game {
         if let Some(hq) = hq.filter(|h| h.done && h.queue.len() < 2) {
             let queued = |id: &str| hq.queue.iter().filter(|q| *q == id).count();
             let depots = has("depot");
-            let want_haulers = (d.haul * depots.max(1)).min(14);
+            // Enough haulers to make this seat's share of the supply last
+            // about a quarter of an hour, not as many as the depots take:
+            // each makes some six trips a minute.
+            let per_minute = i64::from(super::catalog_unit_capacity(Some(hauler_id))).max(40) * 6;
+            let paced = (self.supply_share() / (per_minute * HAUL_MINUTES)).max(3) as usize;
+            let want_haulers = (d.haul * depots.max(1)).min(14).min(paced);
             let second_at = if d.prod >= 1.0 {
                 55.0 + owner as f64 * 6.0
             } else {
