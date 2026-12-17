@@ -530,6 +530,7 @@ impl Match {
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
+                    | faultline_core::GameEvent::Cash { .. }
                     | faultline_core::GameEvent::Boosted { .. }) {
                 self.world.fx_events.push(ev.clone());
             }

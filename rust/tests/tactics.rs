@@ -202,6 +202,7 @@ fn every_third_paladin_shell_is_guided() {
     let mut g = game(Faction::Coalition, Faction::Meridian);
     let (x, z) = field(&g, 0);
     let victim = spawn(&mut g, 1, "m_t90", x, z);
+    g.entities.get_mut(&victim).unwrap().spec.speed_milli = 0;
     let pal = spawn(&mut g, 0, "c_paladin", x, z - 40_000);
     attack(&mut g, 0, vec![pal], victim);
     let mut guided = Vec::new();

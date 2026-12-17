@@ -385,6 +385,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Your {name} has gone over to the enemy."), MsgKind::Warn, None);
             }
         }
+        GameEvent::Cash { .. } => {}
         GameEvent::Salvaged { owner, amount, .. } => {
             if mine(owner) {
                 m.msg(&format!("Scrap salvaged: +${amount}."), MsgKind::Good, Some("salv"));

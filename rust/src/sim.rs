@@ -517,6 +517,9 @@ pub struct Entity {
     /// Where the stuck check last saw this unit (see `motion.rs`).
     #[serde(default)]
     pub stuck_from: (i32, i32),
+    /// Earliest tick an unarmed unit under fire steps aside again.
+    #[serde(default)]
+    pub dodge_at: u64,
     /// Jets: sitting on pad `home.1` of airfield `home.0`.
     #[serde(default)]
     pub parked: bool,
@@ -1052,6 +1055,9 @@ pub enum GameEvent {
     Healed { id: EntityId },
     /// A sniper or barrage pinned infantry, or an ATGM shocked a crew.
     Suppressed { id: EntityId },
+    /// Money came in at a spot: a hauler's load, an income building or
+    /// specialist, a captured derrick.
+    Cash { owner: usize, at: (i32, i32), amount: i32 },
     /// A salvager stripped a wreck.
     Salvaged { owner: usize, by: EntityId, at: (i32, i32), amount: i32 },
     /// Scrap or scavenging made a unit tougher.
@@ -1565,6 +1571,7 @@ impl Game {
                 jam_until: 0,
                 slow_until: 0,
                 stuck_from: (0, 0),
+                dodge_at: 0,
                 parked: false,
                 home: None,
                 ammo: ammo,
@@ -2155,6 +2162,7 @@ impl Game {
                 jam_until: 0,
                 slow_until: 0,
                 stuck_from: (0, 0),
+                dodge_at: 0,
                 parked: false,
                 home: None,
                 ammo: 0,
@@ -2545,10 +2553,19 @@ impl Game {
                 let mult =
                     f64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class)) / 1000.0;
                 let mut score = (dd / 1000.0 + 6.0) / (0.2 + mult.min(1.2));
+                // Threats first: whatever can hurt us, and above all whatever
+                // is already shooting at us (`thr` in sim.js acquire).
+                let threat = t.spec.damage > 0
+                    && if airborne(e) { t.spec.aa } else { t.spec.can_target_ground };
                 if t.kind == EntityKind::Building {
-                    score *= if t.spec.damage > 0 { 1.0 } else { 2.2 };
+                    score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
                 } else if t.spec.damage <= 0 {
                     score *= 1.4;
+                } else if threat {
+                    score *= 0.7;
+                }
+                if matches!(t.order, Order::Attack { target } if target == e.id) {
+                    score *= 0.75;
                 }
                 if t.hp * 100 < t.spec.hp * 35 {
                     score *= 0.85;
@@ -2565,6 +2582,88 @@ impl Game {
             }
         }
         found
+    }
+
+    /// A unit under fire turns on its attacker if it can hit it and see it,
+    /// chasing up to 40 m past its range from where it stood, or switches to
+    /// it from a target that cannot hurt it. One that cannot shoot back steps
+    /// out of the line of fire. Builders, haulers and other support units,
+    /// autonomous drones and jets keep to their orders (`react` in sim.js).
+    fn react_to_fire(&mut self, hits: &[(EntityId, EntityId)]) {
+        let tick = self.tick;
+        for &(id, by) in hits {
+            let (Some(t), Some(src)) = (self.entities.get(&id), self.entities.get(&by)) else { continue };
+            let team = self.players[t.owner].team;
+            if t.kind != EntityKind::Unit
+                || t.hp <= 0
+                || src.hp <= 0
+                || t.inside.is_some()
+                || t.owner == src.owner
+                || self.players[src.owner].team == team
+                || aircraft::is_fixed_wing(t)
+                || abilities::unit_def(t).is_some_and(|d| {
+                    d["role"].as_str().is_some_and(|r| !r.is_empty()) || json_truthy(&d["auton"])
+                })
+            {
+                continue;
+            }
+            let can_hit = t.spec.damage > 0
+                && t.emp_ticks == 0
+                && if airborne(src) { t.spec.aa } else { t.spec.can_target_ground }
+                && naval::may_hit(t, src);
+            let seen = self.sees(team, src);
+            let (sx, sz, range) = (src.x, src.z, t.spec.range_milli);
+            let order = t.order.clone();
+            let cur_harmless = match t.order {
+                Order::Attack { target } if target != by => self.entities.get(&target).is_none_or(|c| c.hp <= 0 || c.spec.damage <= 0),
+                _ => false,
+            };
+            let Some(t) = self.entities.get_mut(&id) else { continue };
+            if can_hit && seen {
+                match order {
+                    Order::Idle => {
+                        t.order = Order::Attack { target: by };
+                        t.resume = Some(Order::Move { x: t.x, z: t.z });
+                        t.leash = Some((t.x, t.z, range + 40_000));
+                    }
+                    Order::Guard { x, z, radius } => {
+                        t.order = Order::Attack { target: by };
+                        t.resume = Some(Order::Guard { x, z, radius });
+                        t.leash = Some((x, z, radius));
+                    }
+                    Order::AttackMove { x, z } => {
+                        t.order = Order::Attack { target: by };
+                        t.resume = Some(Order::AttackMove { x, z });
+                        t.leash = None;
+                    }
+                    Order::Attack { .. } if cur_harmless => {
+                        t.order = Order::Attack { target: by };
+                        if let Some((ax, az, limit)) = t.leash {
+                            t.leash = Some((ax, az, limit.max(range + 40_000)));
+                        }
+                    }
+                    _ => continue,
+                }
+                t.path.clear();
+                t.path_target = None;
+            } else if matches!(order, Order::Idle) && !airborne(t) && tick >= t.dodge_at {
+                // Out of the line of fire: 13 m away from the shooter, a
+                // little to one side, at most every 6 s.
+                t.dodge_at = tick + 6 * u64::from(TICKS_PER_SECOND);
+                let (dx, dz) = (f64::from(t.x - sx), f64::from(t.z - sz));
+                let a = dz.atan2(dx) + ((id as f64 * 0.618 + tick as f64 * 0.37).fract() - 0.5) * 1.2;
+                let h = self.half_extent_milli - 6000;
+                let x = (f64::from(t.x) + a.cos() * 13_000.0).clamp(f64::from(-h), f64::from(h)) as i32;
+                let z = (f64::from(t.z) + a.sin() * 13_000.0).clamp(f64::from(-h), f64::from(h)) as i32;
+                let inf = t.spec.class == UnitClass::Infantry;
+                let (x, z) = self.clear_spot(x, z, inf);
+                if let Some(t) = self.entities.get_mut(&id) {
+                    t.order = Order::Move { x, z };
+                    t.path.clear();
+                    t.path_target = None;
+                }
+            }
+        }
     }
 
     pub fn has_completed_role(&self, owner: usize, role: &str) -> bool {
@@ -3043,6 +3142,7 @@ impl Game {
                                     haul_events.push(HaulEvent::Pay {
                                         owner: entity.owner,
                                         amount: entity.cargo,
+                                        at: (entity.x, entity.z),
                                     });
                                     entity.cargo = 0;
                                 }
@@ -3534,10 +3634,11 @@ impl Game {
                         p.amount = p.amount.saturating_sub(amount);
                     }
                 }
-                HaulEvent::Pay { owner, amount } => {
+                HaulEvent::Pay { owner, amount, at } => {
                     let k = handicap.get(owner).map_or(1000, |h| h.1);
                     let amount = (i64::from(amount) * k / 1000) as i32;
-                    self.players[owner].credits = self.players[owner].credits.saturating_add(amount)
+                    self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
+                    self.events.push(GameEvent::Cash { owner, at, amount });
                 }
             }
         }
@@ -3566,28 +3667,39 @@ impl Game {
                     let pay = if p.upgrades.contains(&up) { site.income * 7 / 5 } else { site.income };
                     self.players[owner].credits =
                         self.players[owner].credits.saturating_add(pay);
+                    self.events.push(GameEvent::Cash { owner, at: (site.x, site.z), amount: pay });
                     site.income_ticks = 0;
                 }
             }
         }
         if self.tick % (2 * u64::from(TICKS_PER_SECOND)) == 0 {
             let catalog = crate::data::GameCatalog::embedded();
+            // Income buildings while not shut down (bots at their difficulty's
+            // rate), and income specialists standing idle.
             let payouts: Vec<_> = self
                 .entities
                 .values()
-                .filter(|e| {
-                    e.kind == EntityKind::Building && e.construction.is_none() && e.emp_ticks == 0
-                })
+                .filter(|e| e.hp > 0 && e.inside.is_none())
                 .filter_map(|e| {
-                    e.catalog_id
-                        .as_deref()
-                        .and_then(|id| catalog.building(id))
-                        .and_then(|d| d["income"].as_f64())
-                        .map(|income| (e.owner, income.round() as i32))
+                    let id = e.catalog_id.as_deref()?;
+                    let income = if e.kind == EntityKind::Building {
+                        if e.construction.is_some() || e.emp_ticks > 0 {
+                            return None;
+                        }
+                        let k = handicap.get(e.owner).map_or(1000, |h| h.1);
+                        catalog.building(id)?["income"].as_f64()? * k as f64 / 1000.0
+                    } else {
+                        if !matches!(e.order, Order::Idle) || !e.path.is_empty() || e.emp_ticks > 0 {
+                            return None;
+                        }
+                        catalog.unit(id)?["income"].as_f64()?
+                    };
+                    Some((e.owner, (e.x, e.z), income.round() as i32))
                 })
                 .collect();
-            for (owner, amount) in payouts {
+            for (owner, at, amount) in payouts {
                 self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
+                self.events.push(GameEvent::Cash { owner, at, amount });
             }
         }
         self.fire_tow();
@@ -3639,6 +3751,7 @@ impl Game {
         for (by, target, dmg, team, secs) in digs {
             self.dig_charge(by, target, dmg, team, secs);
         }
+        let fired_on: Vec<(EntityId, EntityId)> = hit_by.iter().map(|(&id, &(_, by))| (id, by)).collect();
         for (id, amount) in damage {
             let src = hit_by
                 .get(&id)
@@ -3681,6 +3794,7 @@ impl Game {
                 }
             }
         }
+        self.react_to_fire(&fired_on);
         for id in aps_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.aps_ready = tick + doctrine::aps_cooldown(e);
@@ -4182,7 +4296,7 @@ fn expanded_starts(
 #[derive(Clone, Copy)]
 enum HaulEvent {
     Load { pile: u32, amount: i32 },
-    Pay { owner: usize, amount: i32 },
+    Pay { owner: usize, amount: i32, at: (i32, i32) },
 }
 
 fn distance_sq(x1: i32, z1: i32, x2: i32, z2: i32) -> i64 {
