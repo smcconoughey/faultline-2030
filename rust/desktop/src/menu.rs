@@ -5,13 +5,15 @@
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, career, cat, App, Match, Overlay, Screen};
 use eframe::egui::{self, pos2, text::LayoutJob, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Faction, Game, LanClient, LanHost, PlayerConfig};
+use faultline_core::{Faction, Game, LanClient, LanHost};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SlotKind {
     You,
     Ai(u8),
+    /// A seat for a player joining over the network (LAN setup only).
+    Guest,
     Closed,
 }
 #[derive(Clone, Debug)]
@@ -80,11 +82,62 @@ pub struct LanForm {
     pub address: String,
     pub code: String,
     pub status: String,
-    pub host: Option<LanHost>,
-    pub players: usize,
     pub last_scan: Option<Instant>,
     /// Listens for LAN games without blocking the frame.
     pub scanner: Option<faultline_core::LanScanner>,
+    /// Match directory address (optional), kept in `lan.json`.
+    pub directory: String,
+    /// Put the join code in LAN adverts.
+    pub show_code: bool,
+    /// Publish a hosted game on the match directory.
+    pub list_online: bool,
+    /// A join in progress (address lookup and handshake off the UI thread).
+    pub joining: Option<std::sync::mpsc::Receiver<Result<LanClient, String>>>,
+    /// A directory search in progress, and what it found.
+    pub finding: Option<std::sync::mpsc::Receiver<Result<Vec<faultline_core::LanAdvertisement>, String>>>,
+    pub online: Vec<faultline_core::LanAdvertisement>,
+    loaded: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+struct LanSaved {
+    name: String,
+    directory: String,
+    hide_code: bool,
+    list_online: bool,
+}
+
+impl LanForm {
+    fn path() -> Option<std::path::PathBuf> {
+        career::data_dir().map(|d| d.join("lan.json"))
+    }
+    /// Name, directory and the two switches from the last session.
+    pub fn load_saved(&mut self) {
+        if self.loaded {
+            return;
+        }
+        self.loaded = true;
+        let saved: LanSaved = Self::path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        self.name = if saved.name.trim().is_empty() { "Player".into() } else { saved.name };
+        self.directory = saved.directory;
+        self.show_code = !saved.hide_code;
+        self.list_online = saved.list_online;
+    }
+    pub fn save(&self) {
+        let saved = LanSaved {
+            name: self.name.clone(),
+            directory: self.directory.clone(),
+            hide_code: !self.show_code,
+            list_online: self.list_online,
+        };
+        if let (Some(p), Ok(s)) = (Self::path(), serde_json::to_string_pretty(&saved)) {
+            let _ = career::write_atomic(&p, s.as_bytes());
+        }
+    }
 }
 
 /// A bot battle for the menu backdrop (the browser menu shows one too).
@@ -178,6 +231,12 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         if theme::big_button(ui, r, label, *go) {
             match i {
                 0 => {
+                    app.lan_setup = false;
+                    for sl in &mut app.setup.slots {
+                        if sl.kind == SlotKind::Guest {
+                            sl.kind = SlotKind::Ai(1);
+                        }
+                    }
                     app.screen = Screen::Setup;
                 }
                 1 => {
@@ -302,7 +361,10 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x070b10e6));
     let inner = screen.shrink2(Vec2::new(34.0, 22.0));
-    txt("Skirmish setup", font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
+    // The same page sets up a LAN game: "LAN player" seats wait for guests.
+    let lan = app.lan_setup;
+    let title = if lan { "Host a LAN game" } else { "Skirmish setup" };
+    txt(title, font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
     let row_top = inner.top() + 24.0 + 14.0;
     // Map list.
     let mut y = row_top;
@@ -384,6 +446,9 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let sl = &mut s.slots[i];
         let mut kind = sl.kind;
         let mut kinds = vec![(SlotKind::You, "You".to_string())];
+        if lan && i > 0 {
+            kinds.push((SlotKind::Guest, "LAN player".to_string()));
+        }
         for (k, (_, name)) in cat::difficulty_names().iter().enumerate() {
             kinds.push((SlotKind::Ai(k as u8), format!("{name} AI")));
         }
@@ -509,6 +574,21 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let by = oy + 17.0 + 30.0 + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
     let back = Rect::from_min_size(pos2(tl + 232.0, by), Vec2::new(220.0, 48.0));
+    if lan {
+        if theme::big_button(ui, start, "Open LAN game", true) {
+            s.error = None;
+            let mut s2 = s.clone();
+            s2.seed = seed_now();
+            if let Err(e) = open_lan(app, s2) {
+                app.setup.error = Some(e);
+            }
+            return;
+        }
+        if theme::big_button(ui, back, "Back", false) {
+            app.screen = Screen::Multi;
+        }
+        return;
+    }
     if theme::big_button(ui, start, "Start battle", true) {
         s.error = None;
         let mut s2 = s.clone();
@@ -713,49 +793,55 @@ fn record_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Re
 fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x05080bd9));
-    let r = Rect::from_center_size(screen.center(), Vec2::new(860.0, 560.0f32.min(screen.height() - 20.0)));
+    let r = Rect::from_center_size(screen.center(), Vec2::new(900.0, 600.0f32.min(screen.height() - 20.0)));
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Multiplayer", Align2::LEFT_TOP);
     txt(
-        "Play over a LAN with no server. The host opens a game and reads out the join code; guests on the same network pick it from the list, or type the host address and the code.",
+        "Play with no server on the same network: the host opens a game and reads out the join code; guests pick it from the list, or type the host address and the code. Over the internet, the host forwards TCP port 20300 on their router (or uses a VPN such as Tailscale) and can list the game on a match directory.",
         font(W::Regular, 13.0),
         theme::TX,
     )
-    .width(800.0)
+    .width(840.0)
     .rows(3)
     .paint(p, pos2(r.left() + 30.0, r.top() + 62.0), Align2::LEFT_TOP);
     let f = &mut app.lan;
-    if f.name.is_empty() {
-        f.name = "Player".into();
-        f.players = 2;
-    }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 110.0), pos2(r.right() - 30.0, r.bottom() - 90.0))));
+    f.load_saved();
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 122.0), pos2(r.right() - 30.0, r.bottom() - 90.0))));
     child.horizontal(|ui| {
         ui.label(egui::RichText::new("Your name").color(theme::DIM));
-        ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(180.0).char_limit(16));
+        if ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(180.0).char_limit(16)).lost_focus() {
+            f.save();
+        }
+        ui.add_space(20.0);
+        ui.label(egui::RichText::new("Match directory").color(theme::DIM));
+        if ui
+            .add(egui::TextEdit::singleline(&mut f.directory).desired_width(200.0).hint_text("optional, host:20302"))
+            .lost_focus()
+        {
+            f.save();
+        }
     });
     child.add_space(10.0);
     let col_w = (r.width() - 60.0 - 22.0) / 2.0;
-    let mut start_host = false;
-    let mut join: Option<std::net::SocketAddr> = None;
+    let mut host_setup = false;
+    let mut join: Option<String> = None;
     child.horizontal_top(|ui| {
-        ui.allocate_ui(Vec2::new(col_w, 300.0), |ui| {
+        ui.allocate_ui(Vec2::new(col_w, 330.0), |ui| {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("HOST A GAME").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Players").color(theme::DIM));
-                    ui.add(egui::Slider::new(&mut f.players, 2..=4));
-                });
-                ui.label(egui::RichText::new(format!("Map: {}", cat::map(&app.setup.map).map_or("", |m| cat::s(m, "name")))).color(theme::DIM));
+                ui.label(egui::RichText::new("Pick the map, your faction and the seats: LAN player seats wait for guests, AI seats are played by the computer.").color(theme::DIM));
+                ui.add_space(4.0);
+                ui.checkbox(&mut f.show_code, "Guests on this network can join without typing the code");
+                ui.checkbox(&mut f.list_online, "List the game on the match directory");
                 ui.add_space(6.0);
-                if ui.button("Open LAN game").clicked() {
-                    start_host = true;
+                if ui.button("Set up seats and open…").clicked() {
+                    host_setup = true;
                 }
             });
         });
         ui.add_space(22.0);
-        ui.allocate_ui(Vec2::new(col_w, 300.0), |ui| {
+        ui.allocate_ui(Vec2::new(col_w, 330.0), |ui| {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("JOIN A GAME").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
@@ -769,85 +855,334 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 for a in app.discovered.clone() {
                     let full = a.started || a.players >= a.capacity;
                     let label = format!("{} · {} · {}/{}{}", a.name, a.map, a.players, a.capacity, if a.started { " · in progress" } else { "" });
-                    if ui.add_enabled(!full, egui::Button::new(label)).clicked() {
-                        f.code = a.code.clone();
-                        join = Some(a.address);
+                    if ui.add_enabled(!full && f.joining.is_none(), egui::Button::new(label)).clicked() {
+                        f.address = a.address.to_string();
+                        if !a.code.is_empty() {
+                            f.code = a.code.clone();
+                            join = Some(a.address.to_string());
+                        } else {
+                            f.status = "Type the join code the host reads out, then Join.".into();
+                        }
+                    }
+                }
+                // Games listed on the match directory (the internet).
+                if let Some(rx) = &f.finding {
+                    if let Ok(found) = rx.try_recv() {
+                        f.finding = None;
+                        match found {
+                            Ok(list) => {
+                                f.status = if list.is_empty() { "No open games on the directory.".into() } else { String::new() };
+                                f.online = list;
+                            }
+                            Err(e) => f.status = format!("Directory: {e}"),
+                        }
+                    }
+                }
+                let can_find = f.finding.is_none() && !f.directory.trim().is_empty();
+                if ui.add_enabled(can_find, egui::Button::new(if f.finding.is_some() { "Searching the directory…" } else { "Find games on the directory" })).clicked() {
+                    let dir = f.directory.trim().to_owned();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let r = resolve(&dir, 20302).and_then(|a| LanClient::discover_directory(a, Duration::from_secs(3)).map_err(|e| e.to_string()));
+                        let _ = tx.send(r);
+                    });
+                    f.finding = Some(rx);
+                }
+                for a in f.online.clone() {
+                    let label = format!("{} · {} · {}/{} · {}", a.name, a.map, a.players, a.capacity, a.address);
+                    if ui.add_enabled(f.joining.is_none(), egui::Button::new(label)).clicked() {
+                        f.address = a.address.to_string();
+                        f.status = "Type the join code the host gave you, then Join.".into();
                     }
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Address").color(theme::DIM));
-                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(160.0).hint_text("192.168.1.20"));
+                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(180.0).hint_text("192.168.1.20"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Code").color(theme::DIM));
                     ui.add(egui::TextEdit::singleline(&mut f.code).desired_width(100.0));
-                    if ui.button("Join").clicked() {
-                        use std::net::ToSocketAddrs;
-                        // A bare address means the default game port.
-                        let text = f.address.trim();
-                        let with_port = if text.parse::<std::net::IpAddr>().is_ok() || !text.contains(':') {
-                            match text.parse::<std::net::IpAddr>() {
-                                Ok(std::net::IpAddr::V6(ip)) => format!("[{ip}]:{}", faultline_core::DEFAULT_TCP_PORT),
-                                _ => format!("{text}:{}", faultline_core::DEFAULT_TCP_PORT),
-                            }
-                        } else {
-                            text.to_owned()
-                        };
-                        join = with_port.to_socket_addrs().ok().and_then(|mut a| a.next());
-                        if join.is_none() {
-                            f.status = "That address did not work.".into();
-                        }
+                    if ui.add_enabled(f.joining.is_none(), egui::Button::new(if f.joining.is_some() { "Joining…" } else { "Join" })).clicked() {
+                        join = Some(f.address.trim().to_owned());
                     }
                 });
                 ui.label(egui::RichText::new(&f.status).color(theme::DIM));
             });
         });
     });
-    if start_host {
-        let factions = cat::PLAYABLE;
-        let players: Vec<PlayerConfig> = (0..f.players)
-            .map(|i| PlayerConfig { faction: factions[i % factions.len()], team: (i % 2) as u8, starting_credits: app.setup.credits })
-            .collect();
-        match LanHost::bind(&app.setup.map, seed_now(), players, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT) {
-            Ok(mut host) => {
-                // Everyone plays with the host's fog, supply drop and strategic point settings.
-                let _ = host.set_rules(faultline_core::MatchRules { fog: app.setup.fog, drops: app.setup.drops, vp: app.setup.vp });
-                let code = host.join_code().to_owned();
-                let seats = (0..f.players)
-                    .map(|i| crate::Seat { name: if i == 0 { f.name.clone() } else { format!("Player {}", i + 1) }, color: i, ai: None })
-                    .collect();
-                let mut m = Match::new(crate::Source::Host(Box::new(host)), seats, Some(0), app.setup.clone());
-                m.status = format!("LAN game open. Join code {code}. Waiting for players…");
-                app.career.trk = Some(career::Tracker::new(0));
-                app.m = Some(m);
-                app.screen = Screen::Match;
+    if host_setup {
+        f.save();
+        app.lan_setup = true;
+        // At least one seat for a guest.
+        if !app.setup.slots.iter().any(|s| s.kind == SlotKind::Guest) {
+            if let Some(s) = app.setup.slots.iter_mut().skip(1).find(|s| s.kind != SlotKind::You) {
+                s.kind = SlotKind::Guest;
             }
-            Err(e) => f.status = format!("Could not open a LAN game: {e}"),
         }
+        app.screen = Screen::Setup;
     }
-    if let Some(addr) = join {
-        match LanClient::connect(addr, &f.code, &f.name, None, Duration::from_secs(4)) {
-            Ok(c) => {
+    if let Some(text) = join {
+        // Connecting (name lookup and handshake) runs off the UI thread.
+        f.save();
+        let (code, name) = (f.code.trim().to_owned(), f.name.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = resolve(&text, faultline_core::DEFAULT_TCP_PORT)
+                .map_err(|_| "That address did not work.".to_owned())
+                .and_then(|addr| LanClient::connect(addr, &code, &name, None, Duration::from_secs(4)));
+            let _ = tx.send(r);
+        });
+        f.joining = Some(rx);
+        f.status = "Joining…".into();
+    }
+    if let Some(rx) = &f.joining {
+        match rx.try_recv() {
+            Ok(Ok(c)) => {
+                f.joining = None;
+                f.status.clear();
                 let me = c.player;
                 let mut s = app.setup.clone();
                 s.map = c.map_id.clone();
                 let n = c.game.players.len();
-                let seats = (0..n).map(|i| crate::Seat { name: format!("Player {}", i + 1), color: i, ai: None }).collect();
+                let ai = c.ai_seats();
+                let seats = (0..n)
+                    .map(|i| crate::Seat {
+                        name: if i == me { f.name.clone() } else if ai.contains(&i) { format!("AI {}", i + 1) } else { format!("Player {}", i + 1) },
+                        color: i,
+                        ai: ai.contains(&i).then_some(faultline_core::TAKEOVER_LEVEL),
+                    })
+                    .collect();
                 let mut m = Match::new(crate::Source::Client(Box::new(c)), seats, Some(me), s);
                 m.status = "Connected. Waiting for the host to start the match.".into();
                 app.career.trk = Some(career::Tracker::new(me));
                 app.m = Some(m);
                 app.screen = Screen::Match;
             }
-            Err(e) => f.status = format!("Could not join: {e}"),
+            Ok(Err(e)) => {
+                f.joining = None;
+                f.status = format!("Could not join: {e}");
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => f.joining = None,
         }
     }
     let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
     if theme::big_button(ui, back, "Back", false) {
         app.screen = Screen::Menu;
     }
-    let _ = ctx;
+}
+
+/// "host", "host:port", "1.2.3.4", "[v6]:port" to a socket address (may
+/// look the name up, so call it off the UI thread).
+fn resolve(text: &str, default_port: u16) -> Result<std::net::SocketAddr, String> {
+    use std::net::ToSocketAddrs;
+    let text = text.trim();
+    let with_port = match text.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(ip)) => format!("[{ip}]:{default_port}"),
+        Ok(_) => format!("{text}:{default_port}"),
+        Err(_) if !text.contains(':') => format!("{text}:{default_port}"),
+        Err(_) => text.to_owned(),
+    };
+    with_port
+        .to_socket_addrs()
+        .map_err(|e| e.to_string())?
+        .next()
+        .ok_or_else(|| "no address found".to_owned())
+}
+
+/// Open the LAN game the setup page describes: you take seat 0, "LAN
+/// player" seats wait for guests, AI seats play from the start.
+pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
+    let mut active: Vec<Slot> = setup.slots.iter().filter(|s| s.kind != SlotKind::Closed).cloned().collect();
+    let Some(you) = active.iter().position(|s| s.kind == SlotKind::You) else {
+        return Err("Take a seat yourself (You) to host.".into());
+    };
+    let me = active.remove(you);
+    active.insert(0, me);
+    if !active.iter().any(|s| s.kind == SlotKind::Guest) {
+        return Err("Set at least one seat to LAN player.".into());
+    }
+    let teams: Vec<u8> = active.iter().enumerate().map(|(i, s)| if s.team == 0 { 100 + i as u8 } else { s.team }).collect();
+    let mut distinct = teams.clone();
+    distinct.sort();
+    distinct.dedup();
+    if distinct.len() < 2 {
+        return Err("Need at least two players on different teams.".into());
+    }
+    let seats: Vec<faultline_core::SeatSetup> = active
+        .iter()
+        .zip(&teams)
+        .enumerate()
+        .map(|(i, (s, team))| {
+            let faction = s.faction.unwrap_or_else(|| cat::PLAYABLE[faultline_core::lan::seat_roll(setup.seed, i, 1, cat::PLAYABLE.len())]);
+            let gens = Game::generals_of(faction);
+            let general = s.general.clone().filter(|g| gens.contains(g)).or_else(|| {
+                (!gens.is_empty()).then(|| gens[faultline_core::lan::seat_roll(setup.seed, i, 2, gens.len())].clone())
+            });
+            faultline_core::SeatSetup {
+                faction,
+                general,
+                team: *team,
+                credits: setup.credits,
+                ai: match s.kind {
+                    SlotKind::Ai(l) => Some(l),
+                    _ => None,
+                },
+            }
+        })
+        .collect();
+    let f = &mut app.lan;
+    let mut host = LanHost::open(&setup.map, setup.seed, seats, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT)
+        .map_err(|e| format!("Could not open a LAN game: {e}"))?;
+    host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp })?;
+    host.set_manual_start(true);
+    host.set_host_name(&f.name);
+    host.advertise_code = f.show_code;
+    let mut note = String::new();
+    if f.list_online && !f.directory.trim().is_empty() {
+        match resolve(&f.directory, 20302).map_err(|e| std::io::Error::other(e)).and_then(|a| host.publish_to_directory(a)) {
+            Ok(()) => {}
+            Err(e) => note = format!(" (directory: {e})"),
+        }
+    }
+    let code = host.join_code().to_owned();
+    let port = host.tcp_port;
+    let seats = active
+        .iter()
+        .enumerate()
+        .map(|(i, s)| crate::Seat {
+            name: match s.kind {
+                SlotKind::You => f.name.clone(),
+                SlotKind::Ai(l) => format!("{} AI {}", cat::difficulty_names()[usize::from(l.min(3))].1, i + 1),
+                _ => "Open seat".into(),
+            },
+            color: s.color,
+            ai: match s.kind {
+                SlotKind::Ai(l) => Some(l),
+                _ => None,
+            },
+        })
+        .collect();
+    let mut m = Match::new(crate::Source::Host(Box::new(crate::hosting::HostRun::new(host))), seats, Some(0), setup);
+    m.status = format!("LAN game open on port {port}. Join code {code}.{note}");
+    app.career.trk = Some(career::Tracker::new(0));
+    app.m = Some(m);
+    app.lan_setup = false;
+    app.screen = Screen::Match;
+    Ok(())
+}
+
+/// The lobby over a LAN match before it starts: who is in, their factions,
+/// generals and teams, and (for the host) the Start button. True when the
+/// player chose to leave.
+pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
+    if !m.src.online() || m.src.game().tick > 0 {
+        return false;
+    }
+    let mut leave = false;
+    let ctx = ui.ctx().clone();
+    let me = m.me;
+    let names: Vec<String> = m.seats.iter().map(|s| s.name.clone()).collect();
+    let ai: Vec<bool> = m.seats.iter().map(|s| s.ai.is_some()).collect();
+    let status = m.status.clone();
+    egui::Window::new("Lobby")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(&ctx, |ui| {
+            ui.label(egui::RichText::new(&status).color(theme::DIM));
+            ui.add_space(6.0);
+            let host = matches!(m.src, crate::Source::Host(_));
+            let g = m.src.game().clone();
+            let mut change: Option<(usize, Faction, Option<String>, u8)> = None;
+            let mut pick: Option<(Option<Faction>, Option<String>)> = None;
+            egui::Grid::new("lobby-seats").num_columns(4).spacing([14.0, 6.0]).show(ui, |ui| {
+                for (i, pl) in g.players.iter().enumerate() {
+                    let name = names.get(i).cloned().unwrap_or_else(|| format!("Player {}", i + 1));
+                    ui.label(egui::RichText::new(if i == me { format!("{name} (you)") } else { name }).strong());
+                    // Your own seat, or (host) the computer seats.
+                    let mine = i == me || (host && ai.get(i).copied().unwrap_or(false));
+                    let mut fsel = pl.faction;
+                    let mut gsel = pl.general.clone();
+                    if mine {
+                        egui::ComboBox::from_id_salt(("lf", i)).selected_text(cat::faction_name(fsel)).show_ui(ui, |ui| {
+                            for f in Faction::ALL {
+                                ui.selectable_value(&mut fsel, f, cat::faction_name(f));
+                            }
+                        });
+                        let title = |g: &str| cat::general(g).map_or("—", |v| cat::s(v, "title")).to_owned();
+                        egui::ComboBox::from_id_salt(("lg", i)).selected_text(title(&gsel)).show_ui(ui, |ui| {
+                            for gid in Game::generals_of(fsel) {
+                                let t = title(&gid);
+                                ui.selectable_value(&mut gsel, gid, t);
+                            }
+                        });
+                    } else {
+                        ui.label(cat::faction_name(fsel));
+                        ui.label(cat::general(&gsel).map_or("—", |v| cat::s(v, "title")));
+                    }
+                    let mut team = pl.team;
+                    if host {
+                        egui::ComboBox::from_id_salt(("lt", i))
+                            .selected_text(if team >= 100 { "No team".to_owned() } else { format!("Team {team}") })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut team, 100 + i as u8, "No team");
+                                for t in 1..=4u8 {
+                                    ui.selectable_value(&mut team, t, format!("Team {t}"));
+                                }
+                            });
+                    } else {
+                        ui.label(if team >= 100 { "No team".to_owned() } else { format!("Team {team}") });
+                    }
+                    ui.end_row();
+                    if fsel != pl.faction || gsel != pl.general || team != pl.team {
+                        let general = if fsel != pl.faction { None } else { Some(gsel) };
+                        if host {
+                            change = Some((i, fsel, general, team));
+                        } else {
+                            pick = Some((Some(fsel), general));
+                        }
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            match &mut m.src {
+                crate::Source::Host(run) => {
+                    let mut h = run.lock();
+                    if let Some((seat, f, g, t)) = change {
+                        if let Err(e) = h.host.configure_seat(seat, f, g, t) {
+                            m.status = e;
+                        }
+                    }
+                    let ready = h.host.everyone_ready();
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(ready, egui::Button::new("Start match")).clicked() {
+                            h.host.start();
+                        }
+                        if !ready {
+                            ui.label(egui::RichText::new("Waiting for every seat to fill…").color(theme::DIM));
+                        }
+                        if ui.button("Close game").clicked() {
+                            leave = true;
+                        }
+                    });
+                }
+                crate::Source::Client(c) => {
+                    if let Some((f, g)) = pick {
+                        let _ = c.pick(f, g.as_deref());
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("The host starts the match when everyone is in.").color(theme::DIM));
+                        if ui.button("Leave").clicked() {
+                            leave = true;
+                        }
+                    });
+                }
+                crate::Source::Local(_) => {}
+            }
+        });
+    leave
 }
 
 pub enum MatchAct {

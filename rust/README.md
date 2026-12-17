@@ -158,8 +158,8 @@ Toolchain: stable Rust, edition 2021.
 ## Desktop client
 
 `desktop/` is the game's desktop client, built on this crate with eframe and
-wgpu (the high performance adapter; Direct3D 12 or Vulkan on Windows, Metal
-on macOS). Start it with:
+wgpu (the high performance adapter; Direct3D 12, Vulkan or OpenGL on Windows,
+Metal on macOS). Start it with:
 
 ```sh
 cargo run --manifest-path desktop/Cargo.toml --release
@@ -171,13 +171,19 @@ of war and an x-ray outline for units behind buildings, and has the full
 menus, HUD, career and after-action report, an options screen and mixed
 stereo sound. Photos, portraits, textures, sounds, models and maps are
 embedded in the binary by `desktop/build.rs`. The simulation advances at a
-fixed 30 Hz while the UI renders independently. CI publishes Windows and
+fixed 30 Hz while the UI renders independently; when it hosts a LAN game a
+separate thread keeps the match ticking even if the window stalls. Options
+has a Graphics High/Low switch (Low skips ambient occlusion and bloom), and if
+the game did not exit cleanly last time it starts in Low and says so. Career,
+options and LAN settings are saved atomically with a `.bak` copy, so a crash
+mid-save cannot wipe them. CI publishes Windows and
 macOS builds to the `desktop-latest` release.
 
 Development hooks are read from environment variables in `desktop/src/main.rs`,
 for example `FL_OBSERVE=<map>` (watch bots play), `FL_PLAY=<map>` (you
 against a bot), `FL_SKIP=<seconds>`, `FL_CAM=x,z,dist[,yaw]`,
-`FL_SHOW=<ids>` (unit parade) and `FL_NOFOG=1`.
+`FL_SHOW=<ids>` (unit parade), `FL_NOFOG=1` and `FL_LAN_HOST=<map>` (opens
+a LAN lobby with you and one LAN seat).
 
 ## Multiplayer on LAN and the internet
 
@@ -189,10 +195,13 @@ list of games found on the network, or enter the host's IP/DNS address (add `:po
 through the operating system's private-network firewall prompt. No router port
 forwarding is needed for computers on the same reachable LAN.
 
-The lobby supports up to 16 total players. Maps with fewer authored starts get
-additional deterministic positions distributed across walkable terrain. The
-default setup alternates players across two teams while cycling the three
-factions.
+The host sets up seats on the normal setup screen (seats marked "LAN player"
+are filled by people who join, the rest are computer opponents), then presses
+"Open LAN game". A lobby window shows every seat: each player picks their own
+faction and general there, the host sets teams and the computer seats'
+factions, and the host presses "Start match" once everyone is in. The lobby
+supports up to 16 total players. Maps with fewer authored starts get
+additional deterministic positions distributed across walkable terrain.
 
 The host owns the authoritative simulation. TCP carries versioned newline JSON
 commands and state checksums; UDP is limited to lobby discovery. Every
@@ -216,7 +225,15 @@ Fault recovery:
   resumes. Defeated players who drop out are not waited for.
 - A checksum mismatch makes the client ask for an authoritative snapshot
   (up to 24 MiB, sent in 8 KiB chunks). Snapshots restore the state exactly
-  (`serde_json` `float_roundtrip`), so one transfer fixes a desync.
+  (`serde_json` `float_roundtrip`), so one transfer fixes a desync. Only the
+  player who asked waits for it; the others see a short "syncing player"
+  pause. A seat that asks more than 6 times a minute is dropped and handed to
+  a computer opponent, so one client cannot hold the match.
+- The state checksum covers the whole simulation (bots, drops, trenches,
+  wrecks, rounds in flight, entity timers and flags), so a desync is caught
+  on the tick it happens.
+- The host caps connections that have not joined yet (16 in total, 4 per
+  address, 5 seconds to say hello), and each connection's inbox is bounded.
 - Closing the host tells every client the match is over.
 - A client that fell behind (a hitch, a slow frame) simulates up to 15 ticks
   per step until it reaches the host.
@@ -236,10 +253,15 @@ the port and invite code. UDP discovery remains LAN-only.
 
 `src/bin/matchmaker.rs` is a self-hosted public session directory
 (`cargo run --bin matchmaker --release` from `rust/`, UDP port `20302` by
-default or the first argument), with publish and query support in `lan.rs`.
-The current desktop client has no screen for it yet, so internet players join
-by address. The directory only shares session metadata; it does not relay
-traffic or traverse NAT.
+default or the first argument). Enter its address in the Multiplayer screen's
+"Directory" box: hosts publish their game there and players can search it.
+A host is only listed after it answers a challenge sent to its own address, so
+nobody can list games for someone else's address, and list replies are never
+larger than the request (no amplification). The directory only shares session
+metadata; it does not relay traffic or traverse NAT, so the host still needs
+the port forward above (or a VPN such as Tailscale or ZeroTier). Join codes are
+only shown on the directory if the host ticks "Show code". LAN discovery
+answers only addresses on the local network. The protocol version is 6.
 
 The authoritative host currently runs inside the desktop client rather than a
 separate dedicated server, so the match ends if the host quits (there is no

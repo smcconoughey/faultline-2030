@@ -217,6 +217,7 @@ pub struct Resources {
     sprites: Option<(wgpu::Buffer, u64)>,
     sprite_count: u32,
     blit_pipe: wgpu::RenderPipeline,
+    blit_low: wgpu::RenderPipeline,
     main_layout: wgpu::BindGroupLayout,
     blit_layout: wgpu::BindGroupLayout,
     s_rep: wgpu::Sampler,
@@ -512,22 +513,28 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         write_mask: wgpu::ColorWrites::ALL,
     })];
     let fx_pipe = pipe("effects", &main_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), ms, false);
-    let blit_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("blit"),
-        layout: Some(&blit_pl),
-        vertex: wgpu::VertexState { module: &blit_module, entry_point: Some("vs_blit"), compilation_options: Default::default(), buffers: &[] },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: &blit_module,
-            entry_point: Some("fs_blit"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: render_state.target_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    });
+    // Two versions of the post pass: full, and Low graphics (no AO/bloom).
+    let blit_with = |full: f64, label: &'static str| {
+        let constants = [("full", full)];
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&blit_pl),
+            vertex: wgpu::VertexState { module: &blit_module, entry_point: Some("vs_blit"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &blit_module,
+                entry_point: Some("fs_blit"),
+                compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
+                targets: &[Some(wgpu::ColorTargetState { format: render_state.target_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let blit_pipe = blit_with(1.0, "blit");
+    let blit_low = blit_with(0.0, "blit low");
 
     let s_rep = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("repeat"),
@@ -620,6 +627,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         sprites: None,
         sprite_count: 0,
         blit_pipe,
+        blit_low,
         main_layout,
         blit_layout,
         s_rep,
@@ -1144,7 +1152,7 @@ impl CallbackTrait for Frame {
         let Some(target) = &res.target else {
             return;
         };
-        render_pass.set_pipeline(&res.blit_pipe);
+        render_pass.set_pipeline(if crate::prefs::get().low_graphics { &res.blit_low } else { &res.blit_pipe });
         render_pass.set_bind_group(0, &target.blit, &[]);
         render_pass.draw(0..3, 0..1);
     }

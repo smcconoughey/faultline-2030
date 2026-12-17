@@ -1930,19 +1930,6 @@ impl Game {
                     Command::Stop { ids } => (ids, Order::Idle),
                     Command::Spawn { .. } => unreachable!(),
                 };
-                // Sent somewhere on purpose: stay there, don't drift into a
-                // nearby trench for a while (unless sent right onto one).
-                if let Order::Move { x, z } | Order::AttackMove { x, z } = order {
-                    let onto = self.trenches.iter().flat_map(|t| t.slots.iter()).any(|s| {
-                        (i64::from(s.0 - x)).pow(2) + (i64::from(s.1 - z)).pow(2) < 6000_i64.pow(2)
-                    });
-                    let until = if onto { 0 } else { self.tick + 45 * u64::from(TICKS_PER_SECOND) };
-                    for id in &ids {
-                        if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
-                            e.dig.out_until = until;
-                        }
-                    }
-                }
                 if ids.is_empty() || ids.len() > MAX_ORDER_IDS {
                     return Err(GameError::InvalidCommand);
                 }
@@ -1958,6 +1945,19 @@ impl Game {
                             return Err(GameError::InvalidCommand)
                         }
                         Some(_) => {}
+                    }
+                }
+                // Sent somewhere on purpose: stay there, don't drift into a
+                // nearby trench for a while (unless sent right onto one).
+                if let Order::Move { x, z } | Order::AttackMove { x, z } = order {
+                    let onto = self.trenches.iter().flat_map(|t| t.slots.iter()).any(|s| {
+                        (i64::from(s.0 - x)).pow(2) + (i64::from(s.1 - z)).pow(2) < 6000_i64.pow(2)
+                    });
+                    let until = if onto { 0 } else { self.tick + 45 * u64::from(TICKS_PER_SECOND) };
+                    for id in &ids {
+                        if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
+                            e.dig.out_until = until;
+                        }
                     }
                 }
                 // Group moves spread over a formation instead of one point.
@@ -2221,6 +2221,9 @@ impl Game {
             })
             .collect();
         if eligible.is_empty() {
+            return Err(GameError::InvalidCommand);
+        }
+        if !self.in_bounds(x, z) {
             return Err(GameError::InvalidCommand);
         }
         let x = snap_map_coord(x);
@@ -2802,11 +2805,18 @@ impl Game {
                 // Out of the line of fire: 13 m away from the shooter, a
                 // little to one side, at most every 6 s.
                 t.dodge_at = tick + 6 * u64::from(TICKS_PER_SECOND);
+                // Away from the shooter, turned by up to 0.6 rad. Rotated
+                // with exact arithmetic only (no atan2/sin/cos, whose last
+                // bits differ between operating systems and would desync).
                 let (dx, dz) = (f64::from(t.x - sx), f64::from(t.z - sz));
-                let a = dz.atan2(dx) + ((id as f64 * 0.618 + tick as f64 * 0.37).fract() - 0.5) * 1.2;
+                let len = (dx * dx + dz * dz).sqrt();
+                let (ux, uz) = if len > 0.0 { (dx / len, dz / len) } else { (1.0, 0.0) };
+                let turn = ((id as f64 * 0.618 + tick as f64 * 0.37).fract() - 0.5) * 1.2;
+                let (c, s) = small_cos_sin(turn);
+                let (rx, rz) = (ux * c - uz * s, ux * s + uz * c);
                 let h = self.half_extent_milli - 6000;
-                let x = (f64::from(t.x) + a.cos() * 13_000.0).clamp(f64::from(-h), f64::from(h)) as i32;
-                let z = (f64::from(t.z) + a.sin() * 13_000.0).clamp(f64::from(-h), f64::from(h)) as i32;
+                let x = (f64::from(t.x) + rx * 13_000.0).clamp(f64::from(-h), f64::from(h)) as i32;
+                let z = (f64::from(t.z) + rz * 13_000.0).clamp(f64::from(-h), f64::from(h)) as i32;
                 let inf = t.spec.class == UnitClass::Infantry;
                 let (x, z) = self.clear_spot(x, z, inf);
                 if let Some(t) = self.entities.get_mut(&id) {
@@ -2877,8 +2887,8 @@ impl Game {
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
         let foot = footprint::Footprint::new(x, z, half, facing);
         let reach = foot.extent().min(i64::from(i32::MAX)) as i32;
-        if x.abs().saturating_add(reach) > self.half_extent_milli
-            || z.abs().saturating_add(reach) > self.half_extent_milli
+        if x.unsigned_abs().saturating_add(reach as u32) > self.half_extent_milli as u32
+            || z.unsigned_abs().saturating_add(reach as u32) > self.half_extent_milli as u32
         {
             return false;
         }
@@ -4325,6 +4335,18 @@ impl Game {
         }
         mix(&mut h, u64::from(self.rng.state()));
         mix_text(&mut h, &format!("{:?}{:?}{:?}", self.pending, self.zones, self.reveals));
+        // Everything else that steers later ticks, so a divergence there is
+        // caught on the tick it happens instead of when it reaches positions.
+        mix_text(
+            &mut h,
+            &format!(
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}",
+                self.drops, self.vp, self.downed, self.rubble, self.civ, self.wrecks, self.trenches, self.rounds, self.round_seq
+            ),
+        );
+        for bot in self.bots.values() {
+            mix_text(&mut h, &format!("{bot:?}"));
+        }
         mix(&mut h, self.half_extent_milli as u64);
         mix(&mut h, self.players.len() as u64);
         mix(&mut h, self.next_id as u64);
@@ -4357,6 +4379,10 @@ impl Game {
             for id in &p.upgrades {
                 mix_text(&mut h, id);
             }
+            mix_text(
+                &mut h,
+                &format!("{:?}{}{:?}{}{}{:?}{:?}", p.choice, p.choice_until, p.strain, p.upkeep, p.logi, p.alert, p.bot),
+            );
             for (id, complete) in &p.researched_powers {
                 mix_text(&mut h, id);
                 mix(&mut h, u64::from(*complete));
@@ -4400,6 +4426,36 @@ impl Game {
             mix(&mut h, u64::from(e.loiter));
             mix(&mut h, u64::from(e.dig.secs) << 32 | u64::from(e.wing.0 as u16) << 16 | u64::from(e.wing.1 as u16));
             mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
+            for v in [
+                u64::from(e.kills),
+                e.slow_until,
+                e.dodge_at,
+                e.aps_ready,
+                e.hit_at,
+                e.grade_milli as u64,
+                u64::from(e.sweep_work),
+                u64::from(e.hive_t),
+                e.sortie_at,
+                u64::from(e.drop_timer),
+                e.revive_at,
+                e.civ_sight as u64,
+                e.pd_ready,
+                u64::from(e.pd_mag),
+                e.hpm_ready,
+                e.cb_until,
+                u64::from(e.stuck),
+                u64::from(e.stuck_tries),
+                u64::from(e.wired) | u64::from(e.bagged) << 1 | u64::from(e.stall) << 2 | u64::from(e.fixing) << 3 | u64::from(e.dark) << 4,
+            ] {
+                mix(&mut h, v);
+            }
+            mix_text(
+                &mut h,
+                &format!(
+                    "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                    e.stuck_from, e.pending_move, e.rally, e.kit, e.sweep, e.mission, e.cargo_run, e.rest, e.dig, e.tac, e.sea, e.perks, e.home
+                ),
+            );
             if let Some(r) = &e.research {
                 mix_text(&mut h, &r.id);
                 mix(&mut h, u64::from(r.ticks_left));
@@ -5153,6 +5209,15 @@ fn path_heuristic(a: (i32, i32), b: (i32, i32)) -> u64 {
     let diagonal = dx.min(dz);
     let straight = dx.max(dz) - diagonal;
     straight * 1000 + diagonal * 1414
+}
+
+/// cos and sin of a small angle (|a| <= 1 rad) by Taylor series: only
+/// + - * /, so every platform gets the same bits.
+fn small_cos_sin(a: f64) -> (f64, f64) {
+    let a2 = a * a;
+    let c = 1.0 - a2 / 2.0 * (1.0 - a2 / 12.0 * (1.0 - a2 / 30.0 * (1.0 - a2 / 56.0)));
+    let s = a * (1.0 - a2 / 6.0 * (1.0 - a2 / 20.0 * (1.0 - a2 / 42.0 * (1.0 - a2 / 72.0))));
+    (c, s)
 }
 
 fn snap_map_coord(value: i32) -> i32 {

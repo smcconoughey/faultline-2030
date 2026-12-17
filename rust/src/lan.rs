@@ -22,14 +22,14 @@ use serde_json::{json, Value};
 use std::collections::{hash_map::RandomState, BTreeMap, VecDeque};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 5;
+pub const LAN_PROTOCOL: u32 = 6;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -43,12 +43,22 @@ const MAX_LINE: usize = 16 * 1024;
 const MAX_FRAME: usize = 12 * 1024;
 const MAX_PLAYERS: usize = 16;
 const MAX_PENDING_PEERS: usize = 64;
+/// Sockets that have not said hello yet, in all and from one address.
+const MAX_UNJOINED: usize = 16;
+const MAX_UNJOINED_PER_IP: usize = 4;
+/// Lines a connection may have waiting for the game thread. The reader stops
+/// reading (TCP pushes back on the sender) until the game catches up.
+const INBOX_LINES: usize = 8192;
+/// State recoveries (resync requests, failed ready checks and rejoins) one
+/// seat may cause per [`RESYNC_WINDOW`] before its seat goes to the computer.
+const RESYNC_BUDGET: usize = 6;
+const RESYNC_WINDOW: Duration = Duration::from_secs(60);
 /// Game-level heartbeat: tick, checksum and ping.
 const HEARTBEAT: Duration = Duration::from_secs(1);
 /// Transport keepalive, sent by the writer thread when it has been idle.
 const KEEPALIVE: Duration = Duration::from_secs(1);
 const PEER_TIMEOUT: Duration = Duration::from_secs(12);
-const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const WRITE_STALL: Duration = Duration::from_secs(10);
 /// Clients keep trying to get back in a little less than the seat is held.
 const RECONNECT_WINDOW: Duration = Duration::from_secs(55);
@@ -61,6 +71,8 @@ const SNAPSHOT_CHUNK_BYTES: usize = 8 * 1024;
 const RESYNC_COOLDOWN: Duration = Duration::from_secs(2);
 const RESYNC_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_EVENTS: usize = 4096;
+/// Padding on a directory "list" request (see the matchmaker).
+pub const DIRECTORY_PAD: usize = 1200;
 /// Commands a player may send in a burst, and per second after that.
 const COMMAND_BURST: f64 = 60.0;
 const COMMAND_RATE: f64 = 30.0;
@@ -115,6 +127,93 @@ pub enum LanEvent {
     },
     /// The host closed the match.
     HostLeft,
+    /// Before the start: a faction, general or team changed and the game was
+    /// set up again.
+    SetupChanged,
+}
+
+/// One seat of a LAN match, as the host sets it up. Guests change their own
+/// seat's faction and general in the lobby; the host changes any seat.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeatSetup {
+    pub faction: Faction,
+    /// `None` keeps the faction's default general for this seat.
+    pub general: Option<String>,
+    pub team: u8,
+    pub credits: i32,
+    /// A computer opponent plays this seat from the first tick.
+    pub ai: Option<u8>,
+}
+
+impl SeatSetup {
+    pub fn human(faction: Faction, team: u8, credits: i32) -> Self {
+        Self { faction, general: None, team, credits, ai: None }
+    }
+}
+
+/// Build the match every peer plays: same map, seed, seats and rules give
+/// the same game (checked against the host's fingerprint).
+fn setup_game(map: &str, seed: u32, players: &[(PlayerConfig, String)], rules: MatchRules) -> Result<Game, String> {
+    let mut game = Game::new_on_map(
+        Config {
+            seed,
+            half_extent_milli: 120_000,
+            players: players.iter().map(|(p, _)| p.clone()).collect(),
+        },
+        map,
+    )
+    .map_err(|e| format!("game setup: {e:?}"))?;
+    for (i, (_, general)) in players.iter().enumerate() {
+        if !general.is_empty() && *general != game.players[i].general {
+            game.set_general(i, general)
+                .map_err(|_| format!("general {general} does not fit seat {i}"))?;
+        }
+    }
+    rules.apply(&mut game, seed);
+    Ok(game)
+}
+
+fn players_json(players: &[(PlayerConfig, String)]) -> Value {
+    Value::Array(
+        players
+            .iter()
+            .map(|(p, g)| json!({"faction":p.faction.key(),"team":p.team,"credits":p.starting_credits,"general":g}))
+            .collect(),
+    )
+}
+
+fn parse_players(v: &Value) -> Result<Vec<(PlayerConfig, String)>, String> {
+    let list = v.as_array().ok_or("host omitted player setup")?;
+    if list.len() > MAX_PLAYERS {
+        return Err("too many players".into());
+    }
+    list.iter()
+        .map(|p| {
+            Ok((
+                PlayerConfig {
+                    faction: parse_faction(p["faction"].as_str().ok_or("invalid faction")?)?,
+                    team: p["team"]
+                        .as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or("invalid team")?,
+                    starting_credits: p["credits"]
+                        .as_i64()
+                        .and_then(|n| i32::try_from(n).ok())
+                        .ok_or("invalid credits")?,
+                },
+                p["general"].as_str().unwrap_or("").chars().take(48).collect(),
+            ))
+        })
+        .collect()
+}
+
+/// A deterministic pick from `n` for a seat (random factions and generals).
+pub fn seat_roll(seed: u32, seat: usize, salt: u32, n: usize) -> usize {
+    let mut x = u64::from(seed) ^ ((seat as u64) << 32) ^ (u64::from(salt) << 48) ^ 0x9e37_79b9_7f4a_7c15;
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    x ^= x >> 33;
+    (x % n.max(1) as u64) as usize
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,7 +254,9 @@ impl Link {
         let mut reader = stream.try_clone()?;
         let mut writer = stream.try_clone()?;
         let (out_tx, out_rx) = mpsc::channel::<Vec<u8>>();
-        let (in_tx, in_rx) = mpsc::channel::<Wire>();
+        // Bounded: a peer that floods lines stalls on its own socket instead
+        // of growing this process's memory.
+        let (in_tx, in_rx): (SyncSender<Wire>, Receiver<Wire>) = mpsc::sync_channel(INBOX_LINES);
         let queued = Arc::new(AtomicUsize::new(0));
         let writer_in = in_tx.clone();
         let writer_queued = queued.clone();
@@ -192,7 +293,7 @@ impl Link {
                     }
                     if !buf.is_empty() {
                         if let Err(error) = writer.write_all(&buf) {
-                            let _ = writer_in.send(Wire::Closed(format!("write failed: {error}")));
+                            let _ = writer_in.try_send(Wire::Closed(format!("write failed: {error}")));
                             let _ = writer.shutdown(Shutdown::Both);
                             return;
                         }
@@ -308,6 +409,7 @@ fn encode(mut value: Value) -> Vec<u8> {
 
 struct Peer {
     link: Link,
+    ip: IpAddr,
     player: Option<usize>,
     name: String,
     joined: Instant,
@@ -321,6 +423,8 @@ struct Peer {
 
 struct Seat {
     resume: String,
+    /// When this seat last needed a state recovery (budgeted).
+    recoveries: VecDeque<Instant>,
     connected: bool,
     reserved_until: Instant,
     ready: bool,
@@ -410,7 +514,7 @@ pub struct LanHost {
     pub game: Game,
     pub seed: u32,
     pub rules: MatchRules,
-    setup_players: Vec<PlayerConfig>,
+    setup_players: Vec<(PlayerConfig, String)>,
     listener: TcpListener,
     discovery: Option<UdpSocket>,
     pub code: String,
@@ -431,11 +535,24 @@ pub struct LanHost {
     next_sequence: Vec<u32>,
     lobby: String,
     events: VecDeque<LanEvent>,
-    last_resync: Option<Instant>,
     directory: Option<SocketAddr>,
     last_directory_publish: Option<Instant>,
+    /// Our own socket for the directory, and the proof-of-address token it
+    /// handed us (it lists nobody who can't receive at their address).
+    directory_socket: Option<UdpSocket>,
+    directory_token: String,
+    /// Put the join code in LAN adverts so guests can join with one click.
+    pub advertise_code: bool,
     snapshot_cache: Option<(u64, Arc<Vec<u8>>)>,
     seat_hold: Duration,
+    setups: Vec<SeatSetup>,
+    /// Wait for [`LanHost::start`] instead of starting once everyone is in.
+    manual_start: bool,
+    launch: bool,
+    /// Shown to guests in the roster.
+    host_name: String,
+    /// Bumped each time the game is set up again before the start.
+    pub setup_generation: u64,
 }
 
 impl LanHost {
@@ -446,26 +563,39 @@ impl LanHost {
         tcp_port: u16,
         discovery_port: u16,
     ) -> Result<Self, String> {
-        if !(2..=MAX_PLAYERS).contains(&players.len()) {
+        let seats = players
+            .into_iter()
+            .map(|p| SeatSetup::human(p.faction, p.team, p.starting_credits))
+            .collect();
+        Self::open(map_id, seed, seats, tcp_port, discovery_port)
+    }
+
+    /// Open a match with seats set up one by one: seat 0 is the host, AI
+    /// seats are played by the computer from the start, the rest wait for
+    /// guests.
+    pub fn open(
+        map_id: &str,
+        seed: u32,
+        seats: Vec<SeatSetup>,
+        tcp_port: u16,
+        discovery_port: u16,
+    ) -> Result<Self, String> {
+        if !(2..=MAX_PLAYERS).contains(&seats.len()) {
             return Err(format!("LAN matches require 2 to {MAX_PLAYERS} players"));
         }
-        let game = Game::new_on_map(
-            Config {
-                seed,
-                half_extent_milli: 120_000,
-                players,
-            },
-            map_id,
-        )
-        .map_err(|e| format!("game setup: {e:?}"))?;
-        let setup_players = game
+        if seats[0].ai.is_some() {
+            return Err("seat 0 is the host".into());
+        }
+        let resolved: Vec<(PlayerConfig, String)> = seats
+            .iter()
+            .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default()))
+            .collect();
+        let game = setup_game(map_id, seed, &resolved, MatchRules::default())?;
+        let setup_players: Vec<(PlayerConfig, String)> = game
             .players
             .iter()
-            .map(|p| PlayerConfig {
-                faction: p.faction,
-                team: p.team,
-                starting_credits: p.credits,
-            })
+            .zip(&resolved)
+            .map(|(p, (cfg, _))| (cfg.clone(), p.general.clone()))
             .collect();
         // A busy port (another game open on this computer) falls back to
         // any free port; the advert carries the real one.
@@ -501,13 +631,15 @@ impl LanHost {
             tcp_port: actual_tcp,
             discovery_port: actual_udp,
             peers: Vec::new(),
-            seats: (0..seat_count)
-                .map(|_| Seat {
+            seats: seats
+                .iter()
+                .map(|s| Seat {
                     resume: make_token(),
+                    recoveries: VecDeque::new(),
                     connected: false,
                     reserved_until: now,
                     ready: false,
-                    ai: None,
+                    ai: s.ai.map(|level| (0, level.min(3))),
                 })
                 .collect(),
             lockstep: Lockstep::default(),
@@ -519,11 +651,18 @@ impl LanHost {
             next_sequence: vec![0; seat_count],
             lobby: "Faultline LAN Match".into(),
             events: VecDeque::new(),
-            last_resync: None,
             directory: None,
             last_directory_publish: None,
+            directory_socket: None,
+            directory_token: String::new(),
+            advertise_code: true,
             snapshot_cache: None,
             seat_hold: SEAT_RESERVATION,
+            setups: seats,
+            manual_start: false,
+            launch: false,
+            host_name: "Host".into(),
+            setup_generation: 0,
         })
     }
 
@@ -534,8 +673,142 @@ impl LanHost {
             return Err("the match has already started".into());
         }
         self.rules = rules;
-        rules.apply(&mut self.game, self.seed);
+        self.rebuild()
+    }
+
+    /// Wait for [`Self::start`] before starting, even once every seat is
+    /// filled (the desktop lobby). Off by default: the match starts as soon
+    /// as everyone is in.
+    pub fn set_manual_start(&mut self, manual: bool) {
+        self.manual_start = manual;
+    }
+    /// Start the match once every seat is in and in sync.
+    pub fn start(&mut self) {
+        self.launch = true;
+    }
+    /// True when every person's seat is filled and in sync.
+    pub fn everyone_ready(&self) -> bool {
+        (1..self.seats.len()).all(|i| {
+            let s = &self.seats[i];
+            (s.ai.is_some() && !s.connected) || (s.connected && s.ready)
+        })
+    }
+    pub fn set_host_name(&mut self, name: &str) {
+        self.host_name = clean_name(name);
+        if !self.peers.is_empty() {
+            let roster = self.roster();
+            self.broadcast(json!({"type":"roster","roster":roster}));
+        }
+    }
+    /// The seats as set up (factions, generals, teams, computer seats).
+    pub fn seat_setups(&self) -> &[SeatSetup] {
+        &self.setups
+    }
+    /// Names of the people in the match by seat.
+    pub fn names(&self) -> BTreeMap<usize, String> {
+        self.roster()
+            .iter()
+            .filter_map(|v| Some((v["player"].as_u64()? as usize, v["name"].as_str()?.to_owned())))
+            .collect()
+    }
+
+    /// Change a seat before the start. A general that does not belong to
+    /// the faction falls back to the faction's default.
+    pub fn configure_seat(
+        &mut self,
+        seat: usize,
+        faction: Faction,
+        general: Option<String>,
+        team: u8,
+    ) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        let Some(s) = self.setups.get_mut(seat) else {
+            return Err("no such seat".into());
+        };
+        let general = general.filter(|g| Game::generals_of(faction).contains(g));
+        if s.faction == faction && s.general == general && s.team == team {
+            return Ok(());
+        }
+        s.faction = faction;
+        s.general = general;
+        s.team = team;
+        self.rebuild()
+    }
+
+    /// Set the game up again from the seat setups (before the start only),
+    /// and send it to everyone in the lobby.
+    fn rebuild(&mut self) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        let resolved: Vec<(PlayerConfig, String)> = self
+            .setups
+            .iter()
+            .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default()))
+            .collect();
+        let game = setup_game(&self.map_id, self.seed, &resolved, self.rules)?;
+        self.setup_players = game
+            .players
+            .iter()
+            .zip(&resolved)
+            .map(|(p, (cfg, _))| (cfg.clone(), p.general.clone()))
+            .collect();
+        self.game = game;
+        self.lockstep = Lockstep::default();
+        self.history.clear();
+        self.history_bytes = 0;
+        self.snapshot_cache = None;
+        self.setup_generation += 1;
+        for seat in self.seats.iter_mut() {
+            if seat.connected {
+                seat.ready = false;
+            }
+        }
+        self.record_event(LanEvent::SetupChanged);
+        let hash = self.game.fingerprint();
+        self.broadcast(json!({"type":"setup","players":players_json(&self.setup_players),"rules":self.rules.json(),"ai":ai_json(&self.ai_list()),"setup_hash":hash}));
+        self.broadcast(json!({"type":"replay-end","tick":0,"hash":hash}));
         Ok(())
+    }
+
+    /// A guest's own pick in the lobby ("random" is resolved here so every
+    /// peer gets the same answer).
+    fn handle_pick(&mut self, index: usize, player: usize, value: &Value) {
+        if self.started || self.game.tick > 0 {
+            self.queue(index, json!({"type":"error","reason":"match-started","recoverable":true}));
+            return;
+        }
+        let tokens = &mut self.peers[index].tokens;
+        if *tokens < 1.0 {
+            self.queue(index, json!({"type":"error","reason":"rate-limited","recoverable":true}));
+            return;
+        }
+        *tokens -= 1.0;
+        let salt = self.setup_generation as u32;
+        let faction = match value["faction"].as_str() {
+            Some("random") | None => {
+                Faction::PLAYABLE[seat_roll(self.seed, player, salt, Faction::PLAYABLE.len())]
+            }
+            Some(key) => match Faction::from_key(key) {
+                Some(f) => f,
+                None => {
+                    self.queue(index, json!({"type":"error","reason":"invalid-pick","recoverable":true}));
+                    return;
+                }
+            },
+        };
+        let gens = Game::generals_of(faction);
+        let general = match value["general"].as_str() {
+            Some(g) if gens.iter().any(|x| x == g) => Some(g.to_owned()),
+            Some("random") if !gens.is_empty() => Some(gens[seat_roll(self.seed, player, salt ^ 0x5a5a, gens.len())].clone()),
+            _ => None,
+        };
+        let team = self.setups[player].team;
+        if let Err(reason) = self.configure_seat(player, faction, general, team) {
+            self.queue(index, json!({"type":"error","reason":reason,"recoverable":true}));
+        }
     }
 
     /// How long a dropped player's seat is held before a computer opponent
@@ -561,8 +834,9 @@ impl LanHost {
             .count()
             + 1
     }
+    /// Seats for people (the host included), not computer seats.
     pub fn player_capacity(&self) -> usize {
-        self.game.players.len()
+        self.setups.iter().filter(|s| s.ai.is_none()).count()
     }
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.listener.local_addr()
@@ -604,6 +878,9 @@ impl LanHost {
         if s.connected && s.ready {
             return false;
         }
+        if s.ai.is_some() && !s.connected {
+            return false;
+        }
         if !self.started {
             return true;
         }
@@ -628,6 +905,7 @@ impl LanHost {
                 )));
             }
         }
+        self.poll_directory();
         self.answer_discovery();
         self.accept_peers();
         let mut dropped = Vec::new();
@@ -675,16 +953,52 @@ impl LanHost {
         };
         let message = json!({
             "type":"publish", "protocol":LAN_PROTOCOL, "name":self.lobby,
-            "map":self.map_id, "players":self.connected_players(), "capacity":self.game.players.len(),
-            "started":self.started, "tcp_port":self.tcp_port,
+            "map":self.map_id, "players":self.connected_players(), "capacity":self.player_capacity(),
+            "started":self.started, "tcp_port":self.tcp_port, "token":self.directory_token,
         });
         self.last_directory_publish = Some(Instant::now());
-        let socket = match &self.discovery {
-            Some(s) => s.send_to(message.to_string().as_bytes(), directory),
-            None => UdpSocket::bind(("0.0.0.0", 0))
-                .and_then(|s| s.send_to(message.to_string().as_bytes(), directory)),
+        if self.directory_socket.is_none() {
+            let socket = UdpSocket::bind(("0.0.0.0", 0))?;
+            socket.set_nonblocking(true)?;
+            self.directory_socket = Some(socket);
+        }
+        let socket = self.directory_socket.as_ref().expect("bound above");
+        socket
+            .send_to(message.to_string().as_bytes(), directory)
+            .map(|_| ())
+    }
+
+    /// Read the directory's answers: a challenge carries the token that
+    /// proves we receive at our address; publish again with it at once.
+    fn poll_directory(&mut self) {
+        let (Some(socket), Some(directory)) = (&self.directory_socket, self.directory) else {
+            return;
         };
-        socket.map(|_| ())
+        let mut buf = [0u8; 1024];
+        let mut token = None;
+        for _ in 0..16 {
+            match socket.recv_from(&mut buf) {
+                Ok((n, from)) if from == directory => {
+                    let Ok(msg) = serde_json::from_slice::<Value>(&buf[..n]) else {
+                        continue;
+                    };
+                    if msg["type"] == "challenge" {
+                        if let Some(t) = msg["token"].as_str().filter(|t| t.len() <= 64) {
+                            token = Some(t.to_owned());
+                        }
+                    }
+                }
+                Ok(_) => continue,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => continue,
+            }
+        }
+        if let Some(token) = token {
+            if token != self.directory_token {
+                self.directory_token = token;
+                let _ = self.publish_directory();
+            }
+        }
     }
 
     pub fn submit_local(&mut self, command: Command) -> Result<u64, GameError> {
@@ -733,6 +1047,10 @@ impl LanHost {
     /// checksum. The host and clients must call this on the same 30 Hz clock.
     pub fn step(&mut self) {
         self.poll();
+        if !self.started && self.manual_start && !self.launch {
+            self.running = false;
+            return;
+        }
         let waiting: Vec<usize> = (1..self.seats.len()).filter(|&i| self.blocks(i)).collect();
         if !waiting.is_empty() {
             self.running = false;
@@ -782,8 +1100,11 @@ impl LanHost {
                     let Ok(msg) = serde_json::from_slice::<Value>(&buf[..n]) else {
                         continue;
                     };
+                    // Only this network may browse: never answer (or hand the
+                    // join code to) an address from the internet.
                     if msg["type"] == "discover"
                         && msg["protocol"].as_u64() == Some(u64::from(LAN_PROTOCOL))
+                        && is_local(addr.ip())
                     {
                         replies.push(addr);
                     }
@@ -797,7 +1118,7 @@ impl LanHost {
         if replies.is_empty() {
             return;
         }
-        let value = json!({"type":"advert","protocol":LAN_PROTOCOL,"name":self.lobby,"map":self.map_id,"players":self.connected_players(),"capacity":self.game.players.len(),"started":self.started,"tcp_port":self.tcp_port,"code":self.code}).to_string();
+        let value = json!({"type":"advert","protocol":LAN_PROTOCOL,"name":self.lobby,"map":self.map_id,"players":self.connected_players(),"capacity":self.player_capacity(),"started":self.started,"tcp_port":self.tcp_port,"code":if self.advertise_code { self.code.as_str() } else { "" }}).to_string();
         for addr in replies {
             let _ = discovery.send_to(value.as_bytes(), addr);
         }
@@ -806,8 +1127,17 @@ impl LanHost {
     fn accept_peers(&mut self) {
         loop {
             match self.listener.accept() {
-                Ok((stream, _address)) => {
-                    if self.peers.len() >= MAX_PENDING_PEERS {
+                Ok((stream, address)) => {
+                    // Sockets that have not joined yet get their own small
+                    // allowance (and a smaller one per address), so strangers
+                    // can't fill the host and lock out players coming back.
+                    let ip = address.ip();
+                    let unjoined = self.peers.iter().filter(|p| p.player.is_none());
+                    let (all, same) = unjoined.fold((0, 0), |(a, s), p| (a + 1, s + usize::from(p.ip == ip)));
+                    if self.peers.len() >= MAX_PENDING_PEERS
+                        || all >= MAX_UNJOINED
+                        || same >= MAX_UNJOINED_PER_IP
+                    {
                         let _ = stream.shutdown(Shutdown::Both);
                         continue;
                     }
@@ -817,6 +1147,7 @@ impl LanHost {
                     let now = Instant::now();
                     self.peers.push(Peer {
                         link,
+                        ip,
                         player: None,
                         name: String::new(),
                         joined: now,
@@ -859,7 +1190,13 @@ impl LanHost {
                 json!({"type":"pong","tick":self.game.tick,"t":value["t"]}),
             ),
             Some("command") => self.handle_command(index, player, &value),
+            Some("pick") => self.handle_pick(index, player, &value),
             Some("ready") => {
+                // A seat that is already in sync has nothing to confirm; a
+                // repeated or stale "ready" must not pause the match.
+                if self.seats[player].ready {
+                    return;
+                }
                 let tick = value["tick"].as_u64().unwrap_or(u64::MAX);
                 let hash = value["hash"].as_u64().unwrap_or(0);
                 if tick == self.game.tick && hash == self.game.fingerprint() {
@@ -951,9 +1288,12 @@ impl LanHost {
     }
 
     fn roster(&self) -> Vec<Value> {
-        self.peers
-            .iter()
-            .filter_map(|p| p.player.map(|i| json!({"player":i,"name":p.name})))
+        std::iter::once(json!({"player":0,"name":self.host_name}))
+            .chain(
+                self.peers
+                    .iter()
+                    .filter_map(|p| p.player.map(|i| json!({"player":i,"name":p.name}))),
+            )
             .collect()
     }
 
@@ -1002,7 +1342,7 @@ impl LanHost {
                 )
             }
             None => {
-                let Some(seat) = (1..self.seats.len()).find(|&i| !self.seats[i].connected) else {
+                let Some(seat) = (1..self.seats.len()).find(|&i| !self.seats[i].connected && self.seats[i].ai.is_none()) else {
                     return refuse(self, "lobby-full");
                 };
                 // A fresh player in a seat gets a fresh resume token.
@@ -1017,16 +1357,15 @@ impl LanHost {
         self.peers[index].player = Some(seat);
         self.peers[index].name = name.clone();
         let roster = self.roster();
-        let players: Vec<_> = self
-            .setup_players
-            .iter()
-            .map(|p| json!({"faction":p.faction.key(),"team":p.team,"credits":p.starting_credits}))
-            .collect();
+        let players = players_json(&self.setup_players);
         // Before the start, the client checks its own fresh game against this.
         let setup_hash = (!self.started && self.game.tick == 0).then(|| self.game.fingerprint());
         self.queue(index, json!({"type":"welcome","player":seat,"resume":self.seats[seat].resume,"next_sequence":self.next_sequence[seat],"map":self.map_id,"seed":self.seed,"players":players,"tick":0,"roster":roster,"rules":self.rules.json(),"snapshot":self.started,"setup_hash":setup_hash,"ai":ai_json(&self.ai_list())}));
         if self.started {
             // Rejoining a running match: the current state, not a replay.
+            if !self.charge_recovery(index, seat) {
+                return;
+            }
             self.running = false;
             self.send_snapshot(index);
         } else {
@@ -1082,9 +1421,43 @@ impl LanHost {
         true
     }
 
+    /// Count a state recovery against the seat's budget. False (and the
+    /// seat handed to a computer opponent) when the seat has used it up: one
+    /// player must not be able to keep everyone paused.
+    fn charge_recovery(&mut self, index: usize, player: usize) -> bool {
+        let now = Instant::now();
+        let seat = &mut self.seats[player];
+        while seat
+            .recoveries
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > RESYNC_WINDOW)
+        {
+            seat.recoveries.pop_front();
+        }
+        if seat.recoveries.len() >= RESYNC_BUDGET {
+            self.queue(index, json!({"type":"error","reason":"too-many-resyncs"}));
+            self.peers[index].player = None;
+            self.peers[index].closing = true;
+            if self.started {
+                self.release_seat(player, true);
+            } else {
+                self.release_seat(player, false);
+            }
+            return false;
+        }
+        seat.recoveries.push_back(now);
+        true
+    }
+
+    /// Send the current state to the one player who needs it. The match
+    /// waits for them (everyone else stays in sync and is only told why).
     fn begin_resync(&mut self, requester: usize) {
-        if self
-            .last_resync
+        let Some(player) = self.peers[requester].player else {
+            return;
+        };
+        if self.seats[player]
+            .recoveries
+            .back()
             .is_some_and(|t| t.elapsed() < RESYNC_COOLDOWN)
         {
             self.queue(
@@ -1093,23 +1466,29 @@ impl LanHost {
             );
             return;
         }
-        self.last_resync = Some(Instant::now());
+        if !self.charge_recovery(requester, player) {
+            return;
+        }
         self.running = false;
-        for seat in self.seats.iter_mut().skip(1) {
-            if seat.connected {
-                seat.ready = false;
+        self.seats[player].ready = false;
+        let tick = self.game.tick;
+        let hash = self.game.fingerprint();
+        self.queue(
+            requester,
+            json!({"type":"pause","tick":tick,"hash":hash,"reason":"state-recovery"}),
+        );
+        if self.started {
+            let waiting: Vec<usize> = (1..self.seats.len()).filter(|&i| self.blocks(i)).collect();
+            self.paused = Some("syncing-player".into());
+            let line = encode(json!({"type":"pause","tick":tick,"hash":hash,"reason":"syncing-player","players":waiting}));
+            for (i, p) in self.peers.iter_mut().enumerate() {
+                if i != requester && p.player.is_some() && !p.closing && !p.link.send(line.clone()) {
+                    p.link.kill();
+                    p.closing = true;
+                }
             }
         }
-        self.paused = Some("state-recovery".into());
-        self.broadcast(json!({"type":"pause","tick":self.game.tick,"hash":self.game.fingerprint(),"reason":"state-recovery"}));
-        let peers: Vec<usize> = (0..self.peers.len())
-            .filter(|&i| self.peers[i].player.is_some() && !self.peers[i].closing)
-            .collect();
-        for index in peers {
-            if !self.send_snapshot(index) {
-                break;
-            }
-        }
+        self.send_snapshot(requester);
         self.record_event(LanEvent::Resyncing);
     }
 
@@ -1232,6 +1611,9 @@ fn clean_name(name: &str) -> String {
 /// The setup in a host's welcome.
 struct Welcome {
     game: Game,
+    seed: u32,
+    rules: MatchRules,
+    names: BTreeMap<usize, String>,
     map: String,
     player: usize,
     resume: String,
@@ -1256,44 +1638,19 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
         .ok_or("host omitted valid seed")?;
-    let configs = welcome["players"]
-        .as_array()
-        .ok_or("host omitted player setup")?
-        .iter()
-        .map(|p| {
-            Ok(PlayerConfig {
-                faction: parse_faction(p["faction"].as_str().ok_or("invalid faction")?)?,
-                team: p["team"]
-                    .as_u64()
-                    .and_then(|n| u8::try_from(n).ok())
-                    .ok_or("invalid team")?,
-                starting_credits: p["credits"]
-                    .as_i64()
-                    .and_then(|n| i32::try_from(n).ok())
-                    .ok_or("invalid credits")?,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let players = parse_players(&welcome["players"])?;
     let player = welcome["player"]
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
-        .filter(|p| *p < configs.len())
+        .filter(|p| *p < players.len())
         .ok_or("host omitted valid seat")?;
     let next_sequence = welcome["next_sequence"]
         .as_u64()
         .and_then(|sequence| u32::try_from(sequence).ok())
         .ok_or("host omitted valid next sequence")?;
-    let count = configs.len();
-    let mut game = Game::new_on_map(
-        Config {
-            seed,
-            half_extent_milli: 120_000,
-            players: configs,
-        },
-        map,
-    )
-    .map_err(|e| format!("map setup: {e:?}"))?;
-    MatchRules::parse(&welcome["rules"]).apply(&mut game, seed);
+    let count = players.len();
+    let rules = MatchRules::parse(&welcome["rules"]);
+    let game = setup_game(map, seed, &players, rules).map_err(|e| format!("map setup: {e}"))?;
     if let Some(expected) = welcome["setup_hash"].as_u64() {
         if game.fingerprint() != expected {
             return Err("this copy of the game does not match the host's version".into());
@@ -1301,6 +1658,9 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
     }
     Ok(Welcome {
         game,
+        seed,
+        rules,
+        names: roster_names(&welcome["roster"]),
         map: map.to_owned(),
         player,
         resume: welcome["resume"].as_str().unwrap_or("").to_owned(),
@@ -1309,6 +1669,18 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         ai: parse_ai(&welcome["ai"], count),
         snapshot: welcome["snapshot"].as_bool().unwrap_or(false),
     })
+}
+
+fn roster_names(v: &Value) -> BTreeMap<usize, String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_PLAYERS)
+        .filter_map(|e| {
+            let p = usize::try_from(e["player"].as_u64()?).ok()?;
+            (p < MAX_PLAYERS).then(|| (p, clean_name(e["name"].as_str().unwrap_or(""))))
+        })
+        .collect()
 }
 
 /// Connect, say hello and read the welcome line. Blocking.
@@ -1375,6 +1747,9 @@ struct Reconnect {
 pub struct LanClient {
     pub game: Game,
     pub map_id: String,
+    seed: u32,
+    rules: MatchRules,
+    names: BTreeMap<usize, String>,
     pub player: usize,
     pub name: String,
     pub address: SocketAddr,
@@ -1490,6 +1865,7 @@ impl LanClient {
         self.resume_token = w.resume;
         self.next_sequence = w.next_sequence;
         self.connected_players = w.connected_players;
+        self.names = w.names;
         self.ai_seats = w.ai;
         self.lockstep = Lockstep::default();
         self.state_hashes.clear();
@@ -1555,8 +1931,9 @@ impl LanClient {
         let mut buf = [0u8; 16 * 1024];
         let mut offset = 0usize;
         while start.elapsed() < timeout {
-            let request =
-                json!({"type":"list","protocol":LAN_PROTOCOL,"offset":offset}).to_string();
+            // Padded: the directory never answers with more bytes than it was
+            // sent, so it can't be used to amplify traffic at someone else.
+            let request = json!({"type":"list","protocol":LAN_PROTOCOL,"offset":offset,"pad":"0".repeat(DIRECTORY_PAD)}).to_string();
             socket.send_to(request.as_bytes(), directory)?;
             match socket.recv_from(&mut buf) {
                 Ok((n, source)) => {
@@ -1640,6 +2017,9 @@ impl LanClient {
         Ok(Self {
             game: w.game,
             map_id: w.map,
+            seed: w.seed,
+            rules: w.rules,
+            names: w.names,
             player: w.player,
             name: name.to_owned(),
             address,
@@ -1667,6 +2047,26 @@ impl LanClient {
             reconnect: None,
             events: VecDeque::new(),
         })
+    }
+
+    /// Names of the people in the match by seat (from the host's roster).
+    pub fn names(&self) -> &BTreeMap<usize, String> {
+        &self.names
+    }
+    /// The match rules the host set.
+    pub fn rules(&self) -> MatchRules {
+        self.rules
+    }
+
+    /// Choose this seat's faction and general in the lobby (`None` = random
+    /// faction / the faction's default general). The host answers with a new
+    /// setup for everyone.
+    pub fn pick(&mut self, faction: Option<Faction>, general: Option<&str>) -> Result<(), String> {
+        if self.started || self.game.tick > 0 || self.disconnected || self.link.is_none() {
+            return Err("the match has already started".into());
+        }
+        self.enqueue(json!({"type":"pick","faction":faction.map_or("random", Faction::key),"general":general.unwrap_or("")}));
+        Ok(())
     }
 
     pub fn submit(&mut self, command: Command) -> Result<u64, GameError> {
@@ -2021,6 +2421,37 @@ impl LanClient {
                 self.connected_players = v["roster"]
                     .as_array()
                     .map_or(self.connected_players, Vec::len);
+                self.names = roster_names(&v["roster"]);
+            }
+            Some("setup") => {
+                // The lobby changed: same map and seed, new seats.
+                if self.started || self.game.tick > 0 {
+                    return;
+                }
+                let built = parse_players(&v["players"]).and_then(|players| {
+                    let rules = MatchRules::parse(&v["rules"]);
+                    let game = setup_game(&self.map_id, self.seed, &players, rules)?;
+                    if v["setup_hash"].as_u64() != Some(game.fingerprint()) {
+                        return Err("this copy of the game does not match the host's version".into());
+                    }
+                    Ok((game, rules, players.len()))
+                });
+                match built {
+                    Ok((game, rules, count)) => {
+                        self.game = game;
+                        self.rules = rules;
+                        self.ai_seats = parse_ai(&v["ai"], count);
+                        self.lockstep = Lockstep::default();
+                        self.state_hashes.clear();
+                        self.replay_target = None;
+                        self.ready_sent = false;
+                        self.record_event(LanEvent::SetupChanged);
+                    }
+                    Err(reason) => {
+                        self.host_left = true;
+                        self.disconnect(reason);
+                    }
+                }
             }
             Some("host-left") => {
                 self.host_left = true;
@@ -2368,6 +2799,18 @@ fn make_join_code() -> String {
     }
     out
 }
+/// Loopback, private (RFC 1918 / unique local) or link-local addresses.
+fn is_local(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            let seg = v6.segments()[0];
+            v6.is_loopback() || (seg & 0xfe00) == 0xfc00 || (seg & 0xffc0) == 0xfe80
+                || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_private() || v4.is_link_local())
+        }
+    }
+}
+
 fn make_token() -> String {
     format!("{:016x}{:016x}", random_u64(), random_u64())
 }
