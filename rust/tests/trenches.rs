@@ -1,4 +1,5 @@
-//! Idle infantry groups dig in: trench, wattle, sandbags, wire, nets.
+//! Idle barracks units dig trench lines: trench, wattle, sandbags, wire,
+//! nets; other barracks units man free positions.
 use faultline_core::*;
 
 fn game() -> Game {
@@ -64,7 +65,7 @@ fn six_idle_conscripts_dig_in_and_improve_their_position() {
     let mut g = game();
     let (x, z) = field(&g, 0, 30_000);
     let ids = squad(&mut g, 6, x, z);
-    secs(&mut g, 14);
+    secs(&mut g, 22);
     for id in &ids {
         assert_eq!(g.entities[id].dig.stage(), DigStage::Trench, "unit {id}");
     }
@@ -92,7 +93,7 @@ fn five_do_not_dig_and_moving_starts_over() {
         .all(|id| g.entities[id].dig.stage() == DigStage::None));
     // A sixth joins: now they dig.
     let six = spawn(&mut g, 0, "m_conscript", x + 2200, z + 4400);
-    secs(&mut g, 30);
+    secs(&mut g, 40);
     assert!(g.entities[&six].dig.stage() >= DigStage::Wattle);
     // Ordered away, the trench is left behind.
     let (mx, mz) = field(&g, x + 30_000, z);
@@ -106,7 +107,12 @@ fn five_do_not_dig_and_moving_starts_over() {
     )
     .unwrap();
     secs(&mut g, 2);
-    assert_eq!(g.entities[&six].dig, Dig::default());
+    let d = g.entities[&six].dig;
+    assert_eq!((d.secs, d.trench), (0, None));
+    assert!(
+        d.out_until > g.tick,
+        "left by order: not pulled straight back"
+    );
 }
 
 #[test]
@@ -116,11 +122,12 @@ fn dug_in_infantry_take_less_damage_than_in_the_open() {
     let dug = squad(&mut g, 6, x, z);
     let (ox, oz) = field(&g, x, z - 40_000);
     let open = spawn(&mut g, 0, "m_conscript", ox, oz);
-    secs(&mut g, 50);
+    secs(&mut g, 62);
     assert!(g.entities[&dug[0]].dig.stage() >= DigStage::Sandbags);
     assert_eq!(g.entities[&open].dig.stage(), DigStage::None);
     // Same rifle fire at both.
-    let a = spawn(&mut g, 1, "a_militia", x - 14_000, z);
+    let (dx, dz) = (g.entities[&dug[0]].x, g.entities[&dug[0]].z);
+    let a = spawn(&mut g, 1, "a_militia", dx - 14_000, dz);
     let b = spawn(&mut g, 1, "a_militia", ox - 14_000, oz);
     g.command(
         1,
@@ -150,16 +157,29 @@ fn dug_in_infantry_take_less_damage_than_in_the_open() {
 }
 
 #[test]
-fn wire_catches_enemy_infantry() {
+fn a_wire_belt_out_in_front_holds_up_enemy_barracks_units() {
     let mut g = game();
     let (x, z) = field(&g, 0, 30_000);
     let ids = squad(&mut g, 6, x, z);
-    secs(&mut g, 72);
+    secs(&mut g, 82);
     assert!(g.entities[&ids[0]].dig.stage() >= DigStage::Wire);
-    let foe = spawn(&mut g, 1, "a_worker", x + 3000, z - 4000);
+    let belt = g.trenches[0].wire_belt();
+    assert_eq!(belt.len(), 4);
+    // The belt runs a good way out in front of the line.
+    let t = &g.trenches[0];
+    let (cx, cz) = t.centre();
+    let mid = ((belt[1].0 + belt[2].0) / 2, (belt[1].1 + belt[2].1) / 2);
+    let out =
+        ((mid.0 - cx) as i64 * t.front.0 as i64 + (mid.1 - cz) as i64 * t.front.1 as i64) / 1000;
+    assert!(out > 9000, "belt only {out} out");
+    let caught = spawn(&mut g, 1, "a_militia", mid.0, mid.1);
+    let clear = spawn(&mut g, 1, "a_militia", (mid.0 + cx) / 2, (mid.1 + cz) / 2);
+    let truck = spawn(&mut g, 1, "a_technical", mid.0 + 1000, mid.1);
     g.step();
     g.step();
-    assert!(g.entities[&foe].wired);
+    assert!(g.entities[&caught].wired, "in the wire");
+    assert!(!g.entities[&clear].wired, "between the wire and the trench");
+    assert!(!g.entities[&truck].wired, "vehicles drive over it");
 }
 
 #[test]
@@ -167,13 +187,14 @@ fn friends_walk_through_a_dug_in_group() {
     let mut g = game();
     let (x, z) = field(&g, 0, 30_000);
     let ids = squad(&mut g, 8, x, z);
-    secs(&mut g, 12);
-    let before: Vec<(i32, i32)> = ids
+    secs(&mut g, 20);
+    let slots: Vec<(i32, i32)> = ids
         .iter()
-        .map(|id| (g.entities[id].x, g.entities[id].z))
+        .map(|id| g.entities[id].dig.at.expect("in a trench"))
         .collect();
-    let (sx, sz) = field(&g, x + 3300, z - 16_000);
-    let (tx, tz) = field(&g, x + 3300, z + 20_000);
+    let (cx, cz) = g.trenches[0].centre();
+    let (sx, sz) = field(&g, cx, cz - 16_000);
+    let (tx, tz) = field(&g, cx, cz + 20_000);
     let runner = spawn(&mut g, 0, "m_conscript", sx, sz);
     g.command(
         0,
@@ -188,12 +209,99 @@ fn friends_walk_through_a_dug_in_group() {
     let e = &g.entities[&runner];
     let d = (((e.x - tx) as f64).powi(2) + ((e.z - tz) as f64).powi(2)).sqrt();
     assert!(d < 3000.0, "runner held up {d}");
-    for (id, (bx, bz)) in ids.iter().zip(before) {
+    assert!(
+        e.dig.trench.is_none(),
+        "sent past on purpose: not pulled into the trench"
+    );
+    for (id, (bx, bz)) in ids.iter().zip(slots) {
         let e = &g.entities[id];
+        let off = (((e.x - bx) as f64).powi(2) + ((e.z - bz) as f64).powi(2)).sqrt();
         assert!(
-            (e.x - bx).abs() + (e.z - bz).abs() < 1500,
-            "dug-in unit {id} was shoved"
+            off < 1500.0,
+            "dug-in unit {id} was shoved {off} off its position"
         );
         assert!(e.dig.stage() >= DigStage::Trench);
+    }
+}
+
+#[test]
+fn the_trench_is_one_zigzag_line_across_the_front() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 30_000);
+    squad(&mut g, 8, x, z);
+    secs(&mut g, 10);
+    assert_eq!(g.trenches.len(), 1);
+    let t = &g.trenches[0];
+    assert!(
+        t.slots.len() >= 10,
+        "room for more than the diggers: {}",
+        t.slots.len()
+    );
+    // Consecutive positions step along the line and alternate forward/back.
+    let (fx, fz) = (t.front.0 as i64, t.front.1 as i64);
+    let (cx, cz) = t.centre();
+    let fwd: Vec<i64> = t
+        .slots
+        .iter()
+        .map(|s| ((s.0 - cx) as i64 * fx + (s.1 - cz) as i64 * fz) / 1000)
+        .collect();
+    let flips = fwd.windows(2).filter(|w| (w[0] > 0) != (w[1] > 0)).count();
+    assert!(flips + 2 >= fwd.len(), "zigzag: {fwd:?}");
+    assert!(
+        fwd.iter().all(|f| f.abs() < 2000),
+        "a line, not a blob: {fwd:?}"
+    );
+}
+
+#[test]
+fn other_barracks_units_man_free_positions() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 30_000);
+    squad(&mut g, 6, x, z);
+    secs(&mut g, 20);
+    let (cx, cz) = g.trenches[0].centre();
+    let (mx, mz) = field(&g, cx + 16_000, cz + 6000);
+    let medic = spawn(&mut g, 0, "m_medic", mx, mz);
+    let sniper = spawn(&mut g, 0, "m_sniper", mx + 2000, mz);
+    let tank = spawn(&mut g, 0, "m_t90", mx - 3000, mz - 3000);
+    secs(&mut g, 15);
+    for id in [medic, sniper] {
+        assert!(
+            g.entities[&id].dig.trench.is_some(),
+            "unit {id} did not man the trench"
+        );
+        assert!(g.entities[&id].dig.stage() >= DigStage::Trench);
+    }
+    assert!(g.entities[&tank].dig.trench.is_none());
+    // Still one trench: they used the one there was.
+    assert_eq!(g.trenches.len(), 1);
+}
+
+#[test]
+fn an_empty_trench_stays_for_the_next_group() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 30_000);
+    let first = squad(&mut g, 6, x, z);
+    secs(&mut g, 40);
+    let stage = g.trenches[0].stage();
+    assert!(stage >= DigStage::Wattle);
+    let (fx, fz) = field(&g, x + 70_000, z);
+    g.command(
+        0,
+        Command::Move {
+            ids: first.clone(),
+            x: fx,
+            z: fz,
+        },
+    )
+    .unwrap();
+    secs(&mut g, 30);
+    assert!(first.iter().all(|id| g.entities[id].dig.trench.is_none()));
+    assert_eq!(g.trenches[0].stage(), stage, "the works are still there");
+    // A fresh squad close by moves straight into it.
+    let fresh = squad(&mut g, 4, x - 8000, z + 8000);
+    secs(&mut g, 12);
+    for id in &fresh {
+        assert!(g.entities[id].dig.stage() >= DigStage::Wattle, "unit {id}");
     }
 }
