@@ -114,7 +114,7 @@ Object.assign(TANK, {
 
 /* ---------------------------------------------------------------- IFVs and air defence */
 Object.assign(IFV, {
-  /* Warrior: box hull, two-man turret with the 40 mm CTA cannon, bar armour round the rear */
+  /* Warrior: box hull, two-man turret with the 30 mm RARDEN cannon, bar armour round the rear */
   warrior(b) {
     tracks(b, 2.6, 5.4, .86, 6, .54);
     boxHull(b, 5.9, 2.3, .4, 1.72, 1.2, .45);
