@@ -8,6 +8,8 @@
    - a light sharpen, contrast and saturation grade, and a vignette. */
 
 struct Blit { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
+// 1 = full post effects; 0 = the Low graphics setting (no AO, no bloom).
+override full: f32 = 1.0;
 @group(0) @binding(0) var t_blit: texture_2d<f32>;
 @group(0) @binding(1) var s_blit: sampler;
 @group(0) @binding(2) var t_depth: texture_depth_multisampled_2d;
@@ -74,11 +76,14 @@ fn lum(c: vec3<f32>) -> f32 {
     + textureSample(t_blit, s_blit, i.uv + vec2(0.0, tx.y)).rgb + textureSample(t_blit, s_blit, i.uv - vec2(0.0, tx.y)).rgb;
   c = max(c + (c - n * 0.25) * 0.35, vec3(0.0));
   // Ambient occlusion.
-  c *= ao(px, size);
+  if (full > 0.5) {
+    c *= ao(px, size);
+  }
   // Bloom from the brightest pixels.
   var bloom = vec3(0.0);
   let br = f32(sizeu.y) / 900.0;
-  for (var k = 0; k < 12; k++) {
+  let taps = select(0, 12, full > 0.5);
+  for (var k = 0; k < taps; k++) {
     let a = f32(k) * 0.5236 + 0.26;
     let rr = select(5.0, 13.0, (k & 1) == 1) * br;
     let s = textureSample(t_blit, s_blit, i.uv + vec2(cos(a), sin(a)) * rr * tx).rgb;

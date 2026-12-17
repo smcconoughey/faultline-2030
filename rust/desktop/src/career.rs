@@ -197,14 +197,44 @@ pub fn data_dir() -> Option<PathBuf> {
     base.map(|b| b.join("Faultline2030"))
 }
 
+/// Write a file so that a crash or power cut leaves either the old or the
+/// new contents, never half of one: write a temporary file, flush it to
+/// disk, keep the previous version as `<name>.bak`, then rename over.
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    if path.exists() {
+        let _ = std::fs::copy(path, path.with_extension("bak"));
+    }
+    std::fs::rename(&tmp, path)
+}
+
+/// Read a JSON settings file, falling back to its `.bak` copy. A file that
+/// exists but can't be read is set aside (`<name>.broken`) instead of being
+/// overwritten by the next save.
+pub fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
+    let parse = |p: &std::path::Path| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<T>(&s).ok());
+    if let Some(v) = parse(path) {
+        return Some(v);
+    }
+    if path.exists() {
+        let _ = std::fs::copy(path, path.with_extension("broken"));
+    }
+    parse(&path.with_extension("bak"))
+}
+
 impl CareerFile {
     pub fn load() -> Self {
         let path = data_dir().map(|d| d.join("career.json"));
-        let d = path
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let d = path.as_ref().and_then(|p| read_json(p)).unwrap_or_default();
         let mut c = Self {
             d,
             path,
@@ -216,11 +246,8 @@ impl CareerFile {
     }
     pub fn save(&self) {
         if let Some(p) = &self.path {
-            if let Some(dir) = p.parent() {
-                std::fs::create_dir_all(dir).ok();
-            }
             if let Ok(s) = serde_json::to_string_pretty(&self.d) {
-                std::fs::write(p, s).ok();
+                let _ = write_atomic(p, s.as_bytes());
             }
         }
     }
