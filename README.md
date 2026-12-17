@@ -67,9 +67,11 @@ The main menu has **Skirmish** (map, each slot's faction, general, team and diff
 Up to 16 players (any mix of humans and bots) over LAN or the internet, with no account and no central server.
 
 - The host picks the player count on the **Multiplayer** screen, opens a LAN game and reads out the join code. Guests on the same network see it in the list (UDP broadcast on port `20301`), or type the host's address (add `:port` if it is not the default `20300`) and the code.
-- For internet play, forward the host's TCP port `20300` and have guests join by its public address. A self-hosted session directory (`cargo run --bin matchmaker --release` from `rust/`) exists in the crate but has no screen in the client yet.
+- For internet play, everyone enters the same **match service** address (a small self-hosted server, see below). The host's lobby shows a room like `K7QM-2XPA`; guests type the room and the join code. No port forwarding needed: the guest tries a direct connection (including a port the game opens on the host's router by UPnP / NAT-PMP / PCP), then UDP hole punching, then a relay through the match service, and keeps the first that works. Hosts can also list the game publicly for **Find games**.
+- The match service is `rust/target/release/matchmaker [udp_port] [relay_tcp_port]` (both default to `20302`) on any machine with a public address; open UDP and TCP on that port. Run the relay on TCP 443 to get through strict office or school firewalls.
+- On Windows, the Multiplayer screen checks Windows Defender Firewall and offers **Allow in Windows Firewall…** (one admin prompt) when incoming games are blocked. Only LAN and direct connections need it; punched and relayed internet games work without it.
 - The host runs the authoritative lockstep simulation. Clients that drop reconnect by themselves and rejoin from a snapshot, a seat left empty for 60 seconds is taken over by a bot on every machine, and a checksum mismatch is repaired with one exact snapshot. Windows and macOS players can play together.
-- Join codes stop accidental joins; they are not encryption. Traffic is plain TCP/UDP, so only play on networks you trust.
+- Join codes stop accidental joins; they are not encryption. Traffic is plain TCP/UDP (a relayed game passes through the match service as is), so only play on networks you trust.
 
 ## Build from source
 
@@ -120,7 +122,7 @@ The browser reference has its own checks: `npm test`.
 
 - `rust/`: the `faultline-core` crate, a deterministic 30 Hz simulation with no rendering code.
   - `src/sim.rs` and `src/sim/`: the game rules, one module per system (`ai`, `naval`, `fieldworks`, `upgrades`, `elevation`, `vision`, `powers`, `defense`, `motion`, `garrison`, `logistics` and more).
-  - `src/lan.rs`, `src/network.rs`: LAN host and client, lockstep frames, snapshots and discovery. `src/bin/matchmaker.rs` is the internet directory.
+  - `src/lan.rs`, `src/network.rs`: LAN host and client, lockstep frames, snapshots and discovery. `src/matchmaker.rs` (run by `src/bin/matchmaker.rs`) is the match service: directory, rendezvous and relay. `src/traversal.rs` races direct / hole-punched / relayed paths, `src/transport.rs` is the reliable UDP stream, `src/portmap.rs` asks the router for a port. `tools/natlab.sh` checks all of it through simulated NATs.
   - `src/data.rs`, `src/terrain.rs`, `src/career.rs`: catalog loading, height and blocker grids, career rules.
   - `data/`: the exported catalog, terrain grids and Rust-only JSON additions.
   - `tests/`: one integration test file per system. `examples/`: the headless tools above.
