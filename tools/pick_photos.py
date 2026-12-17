@@ -27,19 +27,37 @@ PICKS = {
 'b_tunnel': (1, .5, .5, 1), 'b_market': (2, .5, .6, 1.1), 'c_cca': (0, .5, .5, 1), 'p_ewjam': (0, .62, .82, 2.4),
 'p_scraprun': (2, .5, .6, 1), 'b_ied': (1, .5, .5, 1), 'p_dongfeng': (0, .42, .55, 1.15),
 'c_f35': (0, .5, .52, 1),
+'c_medic': (6, .35, .5, 1.25), 'c_sniper': (1, .5, .5, 1), 'c_leonidas': (5, .27, .42, 1.35), 'c_switch': (1, .5, .5, 1.1),
+'c_valor': (13, .5, .5, 1, 'c_valor3'), 'c_altius': (0, .45, .5, 1), 'm_phl': (0, .5, .5, 1), 'm_medic': (2, .55, .45, 1.3),
+'m_sniper': (0, .4, .45, 1), 'm_wingloong': (1, .5, .6, 1.9), 'm_wolf': (0, .45, .5, 1), 'm_hive': (1, .5, .45, 1),
+'m_micro': (1, .2, .42, 2), 'a_sapper': (13, .5, .45, 1), 'a_medic': (5, .5, .5, 1), 'a_sniper': (7, .45, .5, 1),
+'a_vbied': (19, .6, .5, 1), 'a_van': (1, .5, .5, 1), 'a_wave': (6, .5, .5, 1), 'b_dropzone': (2, .5, .5, 1),
+'b_fb_cram': (6, .5, .5, 1), 'b_super': (22, .5, .5, 1), 'b_intel': (0, .5, .5, 1), 'b_bunker': (16, .5, .5, 1),
+'b_tower': (8, .4, .5, 1), 'b_traps': (0, .5, .55, 1), 'b_mine': (2, .5, .5, 1), 'b_sandbag': (21, .5, .5, 1),
+'b_wire': (2, .5, .5, 1), 'b_mgnest': (7, .5, .55, 1), 'b_wolfbay': (17, .5, .55, 1), 'b_decoy': (4, .5, .5, 1),
+'b_civ': (28, .36, .8, 1.75), 'b_navalyard': (0, .4, .55, 1), 'b_bonus_cache': (5, .5, .55, 1, 'b_dropzone'), 'b_bonus_hospital': (7, .5, .6, 1.3),
+'b_bonus_radar': (5, .5, .5, 1), 'b_bonus_armory': (4, .5, .5, 1), 'b_bonus_uplink': (5, .5, .5, 1), 'p_tomahawk': (5, .5, .45, 1),
+'p_airlift': (5, .5, .5, 1), 'p_levy': (0, .5, .45, 1, 'p_levy3'), 'p_heist': (20, .5, .55, 1.1, 'p_heist3'), 'p_mortars': (5, .4, .5, 1),
+'p_decoys': (1, .5, .5, 1, 'b_decoy'), 'p_mop': (4, .45, .5, 1), 'p_hgv': (7, .55, .5, 1, 'm_parade'), 'p_shahedwave': (11, .22, .38, 1.7, 'a_wave'),
+'p_harm': (1, .55, .5, 1), 'p_decoysalvo': (9, .5, .5, 1), 'p_terror': (11, .5, .5, 1), 'c_mkvi': (1, .5, .55, 1.15),
+'c_burke': (7, .5, .6, 1.1), 'c_virginia': (9, .45, .55, 1), 'c_zumwalt': (2, .6, .55, 1.15), 'm_militia': (2, .45, .4, 1.1),
+'m_houbei': (0, .5, .55, 1.2), 'm_renhai': (9, .55, .5, 1), 'm_buyan': (6, .5, .5, 1), 'a_skiff': (17, .5, .55, 1.3, 'a_skiff2'),
+'a_flakdhow': (2, .5, .5, 1), 'a_dboat': (1, .5, .6, 1), 'a_rocketdhow': (11, .5, .55, 1, 'a_flakdhow'),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+raw = os.environ.get('PHOTO_RAW') or os.path.join(root, 'tools', 'raw')  # candidate folder; PHOTO_RAW overrides tools/raw
 meta = json.load(open(os.path.join(root, 'tools', 'meta.json')))
 rows = []
 for slot, (n, fx, fy, zoom, *alt) in PICKS.items():
-    fn = f'{alt[0] if alt else slot}_{n}.jpg'; src = os.path.join(root, 'tools', 'raw', fn)
-    if not os.path.exists(src) or fn not in meta:
+    fn = f'{alt[0] if alt else slot}_{n}.jpg'; src = os.path.join(raw, fn); dst = os.path.join(root, 'art', slot + '.jpg')
+    if fn not in meta or not (os.path.exists(src) or os.path.exists(dst)):
         print('missing', fn); continue
-    im = Image.open(src).convert('RGB'); iw, ih = im.size
-    cw = min(iw, ih * W / H) / zoom; ch = cw * H / W
-    x0 = min(max(fx * iw - cw / 2, 0), iw - cw); y0 = min(max(fy * ih - ch / 2, 0), ih - ch)
-    im.crop((round(x0), round(y0), round(x0 + cw), round(y0 + ch))).resize((W, H), Image.LANCZOS).save(os.path.join(root, 'art', slot + '.jpg'), quality=84, optimize=True)
+    if os.path.exists(src):  # candidate not on disk: keep the portrait already in art/ and still credit it
+        im = Image.open(src).convert('RGB'); iw, ih = im.size
+        cw = min(iw, ih * W / H) / zoom; ch = cw * H / W
+        x0 = min(max(fx * iw - cw / 2, 0), iw - cw); y0 = min(max(fy * ih - ch / 2, 0), ih - ch)
+        im.crop((round(x0), round(y0), round(x0 + cw), round(y0 + ch))).resize((W, H), Image.LANCZOS).save(dst, quality=84, optimize=True)
     m = meta[fn]; rows.append((slot, m['title'].replace('File:', ''), m['page'], m['lic'], m['credit']))
 
 keep = {s + '.jpg' for s in PICKS}

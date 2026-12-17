@@ -10,4 +10,4 @@ Run from the repository root after `npm install`. The browser scripts use Playwr
 - `node tools/fxgallery.cjs <out> [page.html] [quality]`: weapon-effects contact sheet. Stages shooters and targets, fires them through the renderer's sim hooks without stepping the sim, and screenshots each effect at a few moments into `.shots/<out>_<row>_<col>.png`. Pass an older build's page to compare.
 - `node tools/mapdump.mjs <map>`: ASCII dump of a map's terrain and blocking grid.
 - `python3 tools/fetch_photos.py`: search Wikimedia Commons for public-domain and CC BY photo candidates into `tools/raw/` (rate-limited, slow).
-- `python3 tools/pick_photos.py`: crop the chosen candidates into `art/` and rewrite `CREDITS.md`.
+- `python3 tools/pick_photos.py`: crop the chosen candidates into `art/` and rewrite `CREDITS.md`. Set `PHOTO_RAW` to read candidates from a folder other than `tools/raw/`; a slot whose candidate file is not on disk keeps the portrait already in `art/`.
