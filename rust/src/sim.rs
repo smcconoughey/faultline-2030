@@ -12,7 +12,7 @@ mod field;
 mod bonus;
 mod doctrine;
 mod fieldworks;
-pub use fieldworks::{Dig, DigStage};
+pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
 mod autonomy;
 mod cargo;
@@ -987,6 +987,9 @@ pub struct Game {
     /// Vehicle wrecks worth scrap to salvagers.
     #[serde(default)]
     pub wrecks: Vec<Wreck>,
+    /// Trench lines dug by infantry (see `fieldworks.rs`).
+    #[serde(default)]
+    pub trenches: Vec<Trench>,
     /// Artillery and rocket rounds in the air.
     #[serde(default)]
     pub rounds: Vec<Round>,
@@ -1339,6 +1342,7 @@ impl Game {
             rubble: Vec::new(),
             civ: Vec::new(),
             wrecks: Vec::new(),
+            trenches: Vec::new(),
             rounds: Vec::new(),
             round_seq: 0,
             next_id: 1,
@@ -1769,6 +1773,19 @@ impl Game {
                     Command::Stop { ids } => (ids, Order::Idle),
                     Command::Spawn { .. } => unreachable!(),
                 };
+                // Sent somewhere on purpose: stay there, don't drift into a
+                // nearby trench for a while (unless sent right onto one).
+                if let Order::Move { x, z } | Order::AttackMove { x, z } = order {
+                    let onto = self.trenches.iter().flat_map(|t| t.slots.iter()).any(|s| {
+                        (i64::from(s.0 - x)).pow(2) + (i64::from(s.1 - z)).pow(2) < 6000_i64.pow(2)
+                    });
+                    let until = if onto { 0 } else { self.tick + 45 * u64::from(TICKS_PER_SECOND) };
+                    for id in &ids {
+                        if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
+                            e.dig.out_until = until;
+                        }
+                    }
+                }
                 if ids.is_empty() || ids.len() > 80 {
                     return Err(GameError::InvalidCommand);
                 }
@@ -2425,6 +2442,8 @@ impl Game {
             // (search centre, search radius, leash, order to resume)
             let (cx, cz, reach, leash, resume) = match e.order {
                 Order::Idle if e.inside.is_some() => (e.x, e.z, range, None, Order::Idle),
+                // Manning a trench: fire from it, don't leave it to chase.
+                Order::Idle if e.dig.trench.is_some() => (e.x, e.z, range, None, Order::Idle),
                 Order::AttackMove { x, z } => (
                     e.x,
                     e.z,
@@ -3033,6 +3052,17 @@ impl Game {
                         range = range * spot.link_range(entity, other) / 1000;
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(entity.spec.min_range_milli));
+                        if entity.dig.trench.is_some()
+                            && entity.resume.is_some()
+                            && dx * dx + dz * dz > range * range
+                        {
+                            // Out of reach from the trench: stay in it.
+                            entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                            entity.leash = None;
+                            entity.path.clear();
+                            entity.path_target = None;
+                            continue;
+                        }
                         if dx * dx + dz * dz <= range * range
                             && elevation::clear_shot(terrain, entity, other)
                         {
@@ -3807,6 +3837,9 @@ impl Game {
         mix(&mut h, self.rubble.len() as u64);
         for w in &self.wrecks {
             mix(&mut h, u64::from(w.id) ^ (w.amount as u64) << 32);
+        }
+        for t in &self.trenches {
+            mix(&mut h, u64::from(t.id) ^ (t.owner as u64) << 16 ^ u64::from(t.secs) << 32 ^ (t.slots.len() as u64) << 48);
         }
         for r in &self.rounds {
             mix(&mut h, u64::from(r.id) ^ (r.to.0 as u32 as u64) << 20 ^ (r.to.1 as u32 as u64) << 40);

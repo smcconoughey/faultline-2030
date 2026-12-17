@@ -1,15 +1,15 @@
-//! Dug-in infantry positions (`faultline_core::Dig`): the models are built
-//! here in code, not exported from the browser game, and drawn around every
-//! dug-in soldier. Each stage adds to the one before:
+//! Trench lines (`faultline_core::Trench`), drawn the way trenches are
+//! dug on the Ukrainian front today: one continuous narrow trench that
+//! zigzags across the front between firing bays, with the spoil thrown up
+//! on the enemy side. The models are built here in code, not exported from
+//! the browser game. Each stage adds to the one before:
 //!
-//! 1. a foxhole with an earth parapet, linked to its neighbours by trench
-//!    runs, so a group shows as one zig-zag trench line;
-//! 2. woven wattle walls revetting the front;
-//! 3. two courses of sandbags on the parapet;
-//! 4. a coil of razor wire on pickets a few metres out;
-//! 5. a camouflage net on poles over the position.
-//!
-//! Model frame: origin on the ground at the soldier, +z toward the front.
+//! 1. the zigzag trench, its firing bays and front parapet;
+//! 2. plank and wattle revetment along the trench walls, and a log-roofed
+//!    dugout behind the line;
+//! 3. sandbagged parapets at the firing bays;
+//! 4. a belt of razor wire well out in front, wrapping the flanks;
+//! 5. camouflage nets over the bays, the dugout and stretches of trench.
 use glam::{Mat4, Vec3};
 use serde_json::Value;
 
@@ -21,6 +21,10 @@ pub const WATTLE: &str = "dig:wattle";
 pub const BAGS: &str = "dig:bags";
 pub const WIRE: &str = "dig:wire";
 pub const NET: &str = "dig:net";
+pub const SPOIL: &str = "dig:spoil";
+pub const REVET: &str = "dig:revet";
+pub const BAGROW: &str = "dig:bagrow";
+pub const DUGOUT: &str = "dig:dugout";
 
 const EARTH_DARK: u32 = 0x1c1610;
 const EARTH: u32 = 0x4a3a28;
@@ -259,6 +263,64 @@ fn net() -> Mesh {
     m
 }
 
+/// The spoil bank on the enemy side of a trench run, one unit long along z.
+fn spoil() -> Mesh {
+    let mut m = Mesh::default();
+    m.berm(Vec3::new(0.0, 0.0, -0.55), Vec3::new(0.0, 0.0, 0.55), 1.0, 0.36, EARTH);
+    m
+}
+
+/// Revetment lining both trench walls, one unit long along z: planks held
+/// by posts on one side, woven wattle on the other.
+fn revet() -> Mesh {
+    let mut m = Mesh::default();
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.36;
+        for row in 0..3 {
+            let y = 0.05 + row as f32 * 0.1;
+            let col = if side < 0.0 { if row % 2 == 0 { WEAVE } else { STAKE } } else { 0x4c3a24 };
+            m.cube(Vec3::new(x, y, 0.0), Vec3::new(0.05, 0.08, 1.0), 0.0, 0.0, col, 235, 0);
+        }
+        for z in [-0.45f32, 0.0, 0.45] {
+            m.cube(Vec3::new(x, 0.16, z), Vec3::new(0.07, 0.42, 0.07), 0.0, 0.0, STAKE, 230, 0);
+        }
+    }
+    m
+}
+
+/// Two courses of sandbags, 1.8 m along x.
+fn bagrow() -> Mesh {
+    let mut m = Mesh::default();
+    for course in 0..2 {
+        let n = if course == 0 { 6 } else { 5 };
+        for k in 0..n {
+            let x = -0.75 + (k as f32 + if course == 0 { 0.0 } else { 0.5 }) * 0.3;
+            let p = Vec3::new(x, 0.3 + course as f32 * 0.13, 0.0);
+            let col = if (k + course) % 3 == 0 { BAG_DARK } else { BAG };
+            m.cube(p, Vec3::new(0.29, 0.1, 0.2), 0.0, 0.0, col, 245, 0);
+            m.cube(p + Vec3::Y * 0.05, Vec3::new(0.23, 0.05, 0.15), 0.0, 0.0, col, 245, 0);
+        }
+    }
+    m
+}
+
+/// A dugout: a low earth mound roofed with logs, its entrance facing +z
+/// (toward the trench).
+fn dugout() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..8 {
+        let x = -1.05 + k as f32 * 0.3;
+        m.cube(Vec3::new(x, 0.32, 0.0), Vec3::new(0.24, 0.2, 2.2), 0.0, 0.0, if k % 2 == 0 { STAKE } else { 0x3a2a1a }, 230, 0);
+    }
+    m.berm(Vec3::new(-1.3, 0.0, -1.0), Vec3::new(-1.3, 0.0, 1.0), 0.9, 0.42, EARTH);
+    m.berm(Vec3::new(1.3, 0.0, -1.0), Vec3::new(1.3, 0.0, 1.0), 0.9, 0.42, EARTH);
+    m.berm(Vec3::new(-1.3, 0.0, -1.1), Vec3::new(1.3, 0.0, -1.1), 0.8, 0.42, EARTH);
+    // Earth over the logs, and the dark doorway.
+    m.cube(Vec3::new(0.0, 0.46, -0.1), Vec3::new(2.3, 0.12, 1.8), 0.0, 0.0, EARTH, 250, 0);
+    m.quad(Vec3::new(-0.35, 0.02, 1.12), Vec3::new(0.35, 0.02, 1.12), Vec3::new(0.35, 0.38, 1.12), Vec3::new(-0.35, 0.38, 1.12), EARTH_DARK, 250, 0);
+    m
+}
+
 /// Append the dig models to the exported ones.
 pub fn add_models(out: &mut Models) {
     pit().into_model(out, PIT);
@@ -267,85 +329,94 @@ pub fn add_models(out: &mut Models) {
     bags().into_model(out, BAGS);
     wire().into_model(out, WIRE);
     net().into_model(out, NET);
+    spoil().into_model(out, SPOIL);
+    revet().into_model(out, REVET);
+    bagrow().into_model(out, BAGROW);
+    dugout().into_model(out, DUGOUT);
 }
 
-/// Trench runs for a group of dug-in soldiers (x, z): a minimum spanning
-/// tree over neighbours less than 6 m apart, so the foxholes join up into
-/// one trench line without a lattice of crossing runs. Returns index pairs.
-pub fn trench_runs(at: &[(f32, f32)]) -> Vec<(usize, usize)> {
-    let n = at.len();
-    let mut done = vec![false; n];
-    let mut best: Vec<(f32, usize)> = vec![(f32::INFINITY, usize::MAX); n];
+/// Every model of one trench line: (model, transform). `stage` 1..5,
+/// `slots` the firing positions in order (metres), `front` toward the
+/// enemy, `belt` the wire belt (metres), `ground` the terrain height.
+pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, f32)], ground: impl Fn(f32, f32) -> f32) -> Vec<(&'static str, Mat4)> {
     let mut out = Vec::new();
-    for start in 0..n {
-        if done[start] {
-            continue;
-        }
-        best[start] = (0.0, usize::MAX);
-        loop {
-            let Some(i) = (0..n).filter(|&i| !done[i] && best[i].0.is_finite()).min_by(|&a, &b| best[a].0.total_cmp(&best[b].0)) else {
-                break;
-            };
-            done[i] = true;
-            if best[i].1 != usize::MAX {
-                out.push((best[i].1, i));
-            }
-            for j in 0..n {
-                if !done[j] {
-                    let d = (at[i].0 - at[j].0).hypot(at[i].1 - at[j].1);
-                    if d < 6.0 && d < best[j].0 {
-                        best[j] = (d, i);
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Where to draw the works of one dug-in soldier: (model, transform).
-/// `me` is the soldier's ground position and stage; `friends` the other
-/// dug-in soldiers of the same owner (x, z, ground y); `runs` the friends
-/// to dig a trench run to.
-pub fn layout(me: (f32, f32, f32, u8), heading: f32, friends: &[(f32, f32, f32)], runs: &[(f32, f32, f32)]) -> Vec<(&'static str, Mat4)> {
-    let (x, z, y, stage) = me;
-    let mut out = Vec::new();
-    if stage == 0 {
+    if stage == 0 || slots.len() < 2 {
         return out;
     }
-    // Front: away from the middle of the group, or the way it faces.
-    let near: Vec<&(f32, f32, f32)> = friends.iter().filter(|f| (f.0 - x).hypot(f.1 - z) < 11.0).collect();
-    let (mut cx, mut cz) = (x, z);
-    if !near.is_empty() {
-        cx = (x + near.iter().map(|f| f.0).sum::<f32>()) / (near.len() + 1) as f32;
-        cz = (z + near.iter().map(|f| f.1).sum::<f32>()) / (near.len() + 1) as f32;
-    }
-    let (ox, oz) = (x - cx, z - cz);
-    let out_len = ox.hypot(oz);
-    let yaw = if out_len > 1.2 { ox.atan2(oz) } else { heading };
-    let at = Mat4::from_translation(Vec3::new(x, y, z)) * Mat4::from_rotation_y(yaw);
-    out.push((PIT, at));
-    for f in runs {
-        let d = (f.0 - x).hypot(f.1 - z);
-        if d > 1.6 {
-            let mid = Vec3::new((x + f.0) * 0.5, (y + f.2) * 0.5, (z + f.1) * 0.5);
-            let a = (f.0 - x).atan2(f.1 - z);
-            out.push((LINK, Mat4::from_translation(mid) * Mat4::from_rotation_y(a) * Mat4::from_scale(Vec3::new(1.0, 1.0, (d - 1.4).max(0.2)))));
+    let f = Vec3::new(front.0, 0.0, front.1).normalize_or(Vec3::Z);
+    let face = f.x.atan2(f.z);
+    let at = |x: f32, z: f32| Vec3::new(x, ground(x, z), z);
+    // A straight piece from a to b (yaw along it, z scaled to its length).
+    let piece = |a: Vec3, b: Vec3, extra: f32| {
+        let d = b - a;
+        let len = (d.x * d.x + d.z * d.z).sqrt();
+        let mid = (a + b) * 0.5;
+        (Mat4::from_translation(mid) * Mat4::from_rotation_y(d.x.atan2(d.z)) * Mat4::from_scale(Vec3::new(1.0, 1.0, len + extra)), mid)
+    };
+    let pts: Vec<Vec3> = slots.iter().map(|s| at(s.0, s.1)).collect();
+    // The line runs on past both end positions.
+    let lat = (pts[pts.len() - 1] - pts[0]).with_y(0.0).normalize_or(Vec3::X);
+    let mut line = vec![at(pts[0].x - lat.x * 1.6, pts[0].z - lat.z * 1.6)];
+    line.extend(pts.iter().copied());
+    let last = pts[pts.len() - 1];
+    line.push(at(last.x + lat.x * 1.6, last.z + lat.z * 1.6));
+    for (k, w) in line.windows(2).enumerate() {
+        let (m, mid) = piece(w[0], w[1], 0.5);
+        out.push((LINK, m));
+        let spoil = Mat4::from_translation(at(mid.x + f.x * 0.85, mid.z + f.z * 0.85))
+            * Mat4::from_rotation_y((w[1] - w[0]).x.atan2((w[1] - w[0]).z))
+            * Mat4::from_scale(Vec3::new(1.0, 1.0, (w[1] - w[0]).with_y(0.0).length() + 0.4));
+        out.push((SPOIL, spoil));
+        if stage >= 2 {
+            out.push((REVET, m));
+        }
+        if stage >= 5 && k % 2 == 1 {
+            out.push((NET, Mat4::from_translation(mid) * Mat4::from_rotation_y(face + 0.3 * (k as f32 % 3.0 - 1.0))));
         }
     }
+    let (cx, cz) = (pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32, pts.iter().map(|p| p.z).sum::<f32>() / pts.len() as f32);
+    let ahead = |p: Vec3| (p.x - cx) * f.x + (p.z - cz) * f.z > 0.0;
+    for p in &pts {
+        let turn = Mat4::from_translation(*p) * Mat4::from_rotation_y(face);
+        out.push((PIT, turn * Mat4::from_scale(Vec3::splat(0.72))));
+        if ahead(*p) {
+            if stage >= 3 {
+                out.push((BAGROW, turn * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.95))));
+            }
+            if stage >= 5 {
+                out.push((NET, turn * Mat4::from_scale(Vec3::new(0.8, 0.9, 0.8))));
+            }
+        }
+    }
+    // Dugout behind the middle of the line, joined to it by a short run.
     if stage >= 2 {
-        out.push((WATTLE, at));
+        let back = pts.iter().enumerate().filter(|(_, p)| !ahead(**p)).min_by(|a, b| {
+            let da = (a.1.x - cx).powi(2) + (a.1.z - cz).powi(2);
+            let db = (b.1.x - cx).powi(2) + (b.1.z - cz).powi(2);
+            da.total_cmp(&db)
+        });
+        if let Some((_, p)) = back {
+            let d = at(p.x - f.x * 3.6, p.z - f.z * 3.6);
+            out.push((LINK, piece(*p, d, 0.0).0));
+            out.push((DUGOUT, Mat4::from_translation(d - f * 0.9) * Mat4::from_rotation_y(face)));
+            if stage >= 5 {
+                out.push((NET, Mat4::from_translation(d - f * 0.9) * Mat4::from_rotation_y(face + 0.5)));
+            }
+        }
     }
-    if stage >= 3 {
-        out.push((BAGS, at));
-    }
-    // Wire a few metres out in front of every soldier on the outside of
-    // the group, so it forms a belt round the position.
-    if stage >= 4 && (out_len > 1.2 || near.len() < 6) {
-        out.push((WIRE, at * Mat4::from_translation(Vec3::new(0.0, 0.0, 4.2))));
-    }
-    if stage >= 5 {
-        out.push((NET, at * Mat4::from_rotation_y((x * 1.7 + z) % 0.6 - 0.3)));
+    // Wire belt: coils on pickets all along it.
+    if stage >= 4 {
+        for w in belt.windows(2) {
+            let (a, b) = (Vec3::new(w[0].0, 0.0, w[0].1), Vec3::new(w[1].0, 0.0, w[1].1));
+            let d = b - a;
+            let len = d.length();
+            let n = (len / 3.0).ceil().max(1.0) as usize;
+            let yaw = (-d.z).atan2(d.x);
+            for k in 0..n {
+                let c = a + d * ((k as f32 + 0.5) / n as f32);
+                out.push((WIRE, Mat4::from_translation(at(c.x, c.z)) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::new(len / n as f32 / 3.0, 1.0, 1.0))));
+            }
+        }
     }
     out
 }

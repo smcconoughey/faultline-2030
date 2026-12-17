@@ -422,22 +422,31 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ => {}
         }
     }
-    // Dug-in infantry, for the trench lines drawn round them.
-    let dug: Vec<(usize, EntityId, f32, f32, f32)> = g
-        .entities
-        .values()
-        .filter(|e| e.inside.is_none() && e.dig.stage() > faultline_core::DigStage::None)
-        .map(|e| {
-            let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-            (e.owner, e.id, x, z, ground(g, x, z))
-        })
-        .collect();
-    let mut runs: std::collections::HashMap<EntityId, Vec<(f32, f32, f32)>> = std::collections::HashMap::new();
-    for owner in dug.iter().map(|d| d.0).collect::<std::collections::BTreeSet<_>>() {
-        let mine: Vec<&(usize, EntityId, f32, f32, f32)> = dug.iter().filter(|d| d.0 == owner).collect();
-        let at: Vec<(f32, f32)> = mine.iter().map(|d| (d.2, d.3)).collect();
-        for (a, b) in crate::trenches::trench_runs(&at) {
-            runs.entry(mine[a].1).or_default().push((mine[b].2, mine[b].3, mine[b].4));
+    // Trench lines: the owner's always; the enemy's once seen (camouflaged
+    // ones only while someone in them can be seen).
+    {
+        let mut inst = mats.neutral();
+        inst.tint = [1.0, 1.0, 1.0, 0.0];
+        for t in &g.trenches {
+            let stage = t.stage() as u8;
+            let (cx, cz) = t.centre();
+            let mine = g.players.get(t.owner).is_some_and(|p| p.team == team);
+            let crew_seen = t.manned.iter().flatten().filter_map(|id| g.entities.get(id)).any(|e| sees(e));
+            let shown = mine
+                || !fogged
+                || (g.sees_point(team, cx, cz) && (stage < 5 || crew_seen))
+                || (stage < 5 && g.explored(team, cx, cz));
+            if !shown {
+                continue;
+            }
+            let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
+            let belt: Vec<(f32, f32)> = t.wire_belt().iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
+            let front = (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0);
+            for (id, at) in crate::trenches::layout(stage, &slots, front, &belt, |x, z| ground(g, x, z)) {
+                if let Some(mi) = models.get(id) {
+                    push_model(&mut draws, &models.list[mi], at, inst, |_| None);
+                }
+            }
         }
     }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
@@ -520,17 +529,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let sunk = if e.dig.stage() > faultline_core::DigStage::None { 0.32 } else { 0.0 };
             gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 } - sunk
         };
-        if e.dig.stage() > faultline_core::DigStage::None {
-            let friends: Vec<(f32, f32, f32)> =
-                dug.iter().filter(|d| d.0 == e.owner && d.1 != e.id).map(|d| (d.2, d.3, d.4)).collect();
-            let mut inst = mats.neutral();
-            inst.tint = [1.0, 1.0, 1.0, 0.0];
-            for (id, at) in crate::trenches::layout((x, z, gy, e.dig.stage() as u8), rot, &friends, runs.get(&e.id).map_or(&[][..], |v| v.as_slice())) {
-                if let Some(mi) = models.get(id) {
-                    push_model(&mut draws, &models.list[mi], at, inst, |_| None);
-                }
-            }
-        }
         // Ground units tilt with the slope; ships pitch and roll with the waves.
         let (pitch, roll) = if ship {
             let p = (time * 0.9 + e.id as f32 * 1.3).sin() * 0.025 + moving * 0.03;
