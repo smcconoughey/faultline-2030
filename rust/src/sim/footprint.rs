@@ -131,6 +131,32 @@ impl Footprint {
     }
 }
 
+impl Footprint {
+    /// A body at `at` is being pushed out to `out` while heading for `aim`.
+    /// When it is driving into that wall (and `aim` is not this building),
+    /// the step along the wall, `pace` long, toward the side `aim` is on,
+    /// or the nearer corner when `aim` is straight through.
+    pub fn slide(&self, at: (i32, i32), out: (i32, i32), aim: (i32, i32), r: i64, pace: i64) -> Option<(i32, i32)> {
+        if self.contains(aim.0, aim.1, r) {
+            return None;
+        }
+        let (lx, lz) = self.local(at.0, at.1);
+        let (ox, oz) = self.local(out.0, out.1);
+        let (tx, tz) = self.local(aim.0, aim.1);
+        let along_z = (ox - lx).abs() >= (oz - lz).abs();
+        let (push, want, there, here) = if along_z { (ox - lx, tx - lx, tz, lz) } else { (oz - lz, tz - lz, tx, lx) };
+        if push * want >= 0 {
+            return None;
+        }
+        // Past the end of this wall: go that way. Behind it: the nearer corner.
+        let span = i64::from(self.half) + r;
+        let sign = if there.abs() >= span { there.signum() } else if here >= 0 { 1 } else { -1 };
+        let (dx, dz) = if along_z { (0, sign * pace) } else { (sign * pace, 0) };
+        let (s, c) = trig(self.facing);
+        Some((((dx * c + dz * s) / 1000) as i32, ((-dx * s + dz * c) / 1000) as i32))
+    }
+}
+
 /// Half-width of a building's footprint (0 for none) and whether units
 /// walk over it (mines, wire, sandbags).
 pub fn half_of(def: &serde_json::Value) -> i32 {
@@ -198,22 +224,32 @@ impl Game {
                     .iter()
                     .all(|&j| j == skip || !feet[j].contains(x, z, r - 100))
         };
-        let mut moves: Vec<(super::EntityId, Option<(i32, i32)>, Option<(i32, i32)>)> = Vec::new();
+        let mut moves: Vec<(super::EntityId, Option<(i32, i32)>, Option<(i32, i32)>, Option<(i32, i32)>)> = Vec::new();
         for e in self.entities.values().filter(|e| grounded(e)) {
             let r = super::motion::radius(e) * 85 / 100;
             let inf = e.spec.class == UnitClass::Infantry;
             let mut to = None;
+            let goal = match e.order {
+                super::Order::Move { x, z } | super::Order::AttackMove { x, z } => Some((x, z)),
+                _ => None,
+            };
+            let mut slide = None;
             if let Some(&i) = near(e.x, e.z).iter().find(|&&i| feet[i].contains(e.x, e.z, r)) {
                 to = feet[i]
                     .exits(e.x, e.z, r)
                     .into_iter()
                     .find(|&(x, z)| open(x, z, inf, r, i));
+                // Driving at the wall: slide along it toward the corner on
+                // the way, so being pushed straight back is not a standstill.
+                let aim = e.path.get(e.path_index).copied().or(goal);
+                if let (Some(out), Some(aim)) = (to, aim) {
+                    let pace = i64::from(e.spec.speed_milli) / i64::from(super::TICKS_PER_SECOND);
+                    slide = feet[i]
+                        .slide((e.x, e.z), out, aim, r, pace)
+                        .filter(|&(dx, dz)| open(out.0 + dx, out.1 + dz, inf, r, i));
+                }
             }
             // Orders that end under a roof end at its edge.
-            let goal = match e.order {
-                super::Order::Move { x, z } | super::Order::AttackMove { x, z } => Some((x, z)),
-                _ => None,
-            };
             let mut regoal = None;
             if let Some((gx, gz)) = goal {
                 if let Some(&i) = near(gx, gz).iter().find(|&&i| feet[i].contains(gx, gz, r)) {
@@ -224,10 +260,10 @@ impl Game {
                 }
             }
             if to.is_some() || regoal.is_some() {
-                moves.push((e.id, to, regoal));
+                moves.push((e.id, to, regoal, slide));
             }
         }
-        for (id, to, regoal) in moves {
+        for (id, to, regoal, slide) in moves {
             let Some(e) = self.entities.get_mut(&id) else {
                 continue;
             };
@@ -238,6 +274,10 @@ impl Game {
                 let k = l.min(600);
                 e.x += (dx * k / l) as i32;
                 e.z += (dz * k / l) as i32;
+                if let Some((sx, sz)) = slide {
+                    e.x += sx;
+                    e.z += sz;
+                }
             }
             if let Some((x, z)) = regoal {
                 match &mut e.order {

@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
 /// Experience needed for ranks 1 and 2 (JS `RANK_XP`), in thousandths.
-pub const RANK_XP: [i64; 2] = [1_200_000, 4_000_000];
+pub const RANK_XP: [i64; 2] = [2_000_000, 8_000_000];
 /// Buildings the Ashfall intelligence power cannot turn (JS `NOTURN`).
 const NO_TURN: &[&str] = &["hq", "super", "intel", "airfield", "derrick"];
 
@@ -78,6 +78,27 @@ pub enum Effect {
         /// Power mark (2 or 3 breach defenses); 0 or 1 for none.
         #[serde(default)]
         mk: u8,
+        /// Point-defense hits it takes to shoot it down on the way in
+        /// (0: cannot be intercepted).
+        #[serde(default)]
+        pd: u8,
+    },
+    /// A missile that follows its target and bursts on it if it still stands.
+    Homing {
+        target: EntityId,
+        r: i32,
+        dmg: i32,
+        kind: DamageKind,
+        team: u8,
+        #[serde(default)]
+        mk: u8,
+    },
+    /// A sapper's tunnel charge under `target`, lost if the sapper is.
+    Dig {
+        by: EntityId,
+        target: EntityId,
+        dmg: i32,
+        team: u8,
     },
     Credits {
         owner: usize,
@@ -284,7 +305,9 @@ impl Game {
         match catalog().power(&slot.id).and_then(|d| d["gate"].as_str()) {
             Some(gate) => !self.has_completed_role(owner, gate),
             None => {
-                !p.researched_powers.get(&slot.id).copied().unwrap_or(false) || slot.tier > p.rank
+                !p.researched_powers.get(&slot.id).copied().unwrap_or(false)
+                    || slot.tier > p.rank
+                    || (slot.tier >= 2 && !self.has_completed_role(owner, "tech"))
             }
         }
     }
@@ -411,6 +434,7 @@ impl Game {
             let d = catalog().power(id).ok_or(GameError::PowerUnavailable)?;
             if p.researched_powers.get(id).copied().unwrap_or(false)
                 || slot.tier > p.rank
+                || (slot.tier >= 2 && !self.has_completed_role(owner, "tech"))
                 || d["bld"] != role
                 || d["res"].as_f64().is_none()
             {
@@ -441,6 +465,7 @@ impl Game {
 
     /// Experience, ranks, power recharge, research and delayed effects.
     pub(crate) fn update_generals(&mut self) {
+        self.pd_vs_strikes();
         let relay: Vec<bool> = (0..self.players.len())
             .map(|i| self.has_completed_role(i, "relay"))
             .collect();
@@ -449,7 +474,10 @@ impl Game {
             if self.players[i].defeated {
                 continue;
             }
-            self.players[i].xp += 50; // 1.5 a second
+            // Half a point a second for time served; the rest is earned in combat.
+            if self.tick % 3 == 0 {
+                self.players[i].xp += 50;
+            }
             while (self.players[i].rank as usize) < RANK_XP.len()
                 && self.players[i].xp >= RANK_XP[self.players[i].rank as usize]
             {
@@ -561,6 +589,84 @@ impl Game {
         self.pending.push(Pending { at, effect });
     }
 
+    /// A sapper set a tunnel charge: it goes off after `secs` if the sapper lives.
+    pub(super) fn dig_charge(&mut self, by: EntityId, target: EntityId, dmg: i32, team: u8, secs: f64) {
+        self.later(secs, Effect::Dig { by, target, dmg, team });
+    }
+
+    /// How much a HARM wants this target: air defense and point defense
+    /// first, then radars and jammers; a silenced building hardly shows.
+    fn harm_value(&self, t: &Entity) -> i32 {
+        let Some(d) = abilities::unit_def(t) else { return 0 };
+        let has = |k: &str| d[k].is_object() || json_truthy(&d[k]);
+        let w = &d["w"];
+        let tags = |k: &str| d["tags"].as_array().is_some_and(|a| a.iter().any(|v| v == k));
+        let ad = w.is_object() && json_truthy(&w["aa"]) && (w["ag"] == false || tags("aa"));
+        let v = if ad || has("pd") {
+            50
+        } else if has("cbr") || has("radar") || has("spoof") || has("cloak") || has("jam") {
+            40
+        } else {
+            0
+        };
+        if t.kind == EntityKind::Building {
+            if t.construction.is_some() {
+                return 0;
+            }
+            if t.emp_ticks > 0 {
+                return v / 5;
+            }
+        }
+        v
+    }
+
+    /// Whether a building `team` has marked stands within `r` of (x, z).
+    fn marked_near(&self, team: u8, x: i32, z: i32, r: i32) -> bool {
+        self.entities.values().any(|t| {
+            t.kind == EntityKind::Building
+                && t.hp > 0
+                && self.players[t.owner].team != team
+                && t.tac.painted_by(team, self.tick)
+                && hypot(i64::from(t.x - x), i64::from(t.z - z)) < i64::from(r + radius_of(t))
+        })
+    }
+
+    /// Point defense against bombardment from powers in its last moments of
+    /// flight: each ready site takes one shot, a magazine at a time.
+    pub(super) fn pd_vs_strikes(&mut self) {
+        if !self.pending.iter().any(|p| matches!(p.effect, Effect::Blast { pd, .. } if pd > 0)) {
+            return;
+        }
+        let tick = self.tick;
+        let mut sites = self.pd_sites();
+        let mut fired = Vec::new();
+        let mut down = Vec::new();
+        for (i, p) in self.pending.iter_mut().enumerate() {
+            let Effect::Blast { x, z, team, pd, .. } = &mut p.effect else { continue };
+            let window = if *pd > 1 { 75 } else { 36 };
+            if *pd == 0 || p.at <= tick || p.at > tick + window {
+                continue;
+            }
+            let Some(k) = sites.iter().position(|s| s.1 != *team && distance_sq(s.2, s.3, *x, *z) <= i64::from(s.4).pow(2)) else {
+                continue;
+            };
+            let s = sites.swap_remove(k);
+            fired.push((s.0, (*x, *z)));
+            *pd -= 1;
+            if *pd == 0 {
+                down.push(i);
+            }
+        }
+        for i in down.into_iter().rev() {
+            if let Effect::Blast { x, z, .. } = self.pending.remove(i).effect {
+                self.events.push(GameEvent::RoundDown { round: 0, at: (x, z) });
+            }
+        }
+        for (id, at) in fired {
+            self.pd_fired(id, at);
+        }
+    }
+
     fn random(&mut self) -> f64 {
         f64::from(self.rng.next_u32()) / 4_294_967_296.0
     }
@@ -624,6 +730,7 @@ impl Game {
                 falloff,
                 burn,
                 mk,
+                pd: _,
             } => {
                 self.blast(x, z, r, dmg, kind, team, falloff);
                 self.breach(team, x, z, r, mk);
@@ -637,6 +744,22 @@ impl Game {
                         until: self.tick + secs as u64 * TPS,
                         team,
                     });
+                }
+            }
+            Effect::Homing { target, r, dmg, kind, team, mk } => {
+                if let Some((x, z)) = self.entities.get(&target).filter(|t| t.hp > 0).map(|t| (t.x, t.z)) {
+                    self.apply_effect(Effect::Blast { x, z, r, dmg, kind, team, falloff: 600, burn: None, mk, pd: 0 });
+                }
+            }
+            Effect::Dig { by, target, dmg, team } => {
+                let alive = |id: &EntityId| self.entities.get(id).is_some_and(|e| e.hp > 0);
+                if alive(&by) && alive(&target) {
+                    let t = &self.entities[&target];
+                    let (x, z) = (t.x, t.z);
+                    let plant = abilities::unit_def(t).is_some_and(|d| d["role"] == "power");
+                    let dmg = if plant { dmg * 3 / 2 } else { dmg };
+                    let r = radius_of(t).max(2000);
+                    self.apply_effect(Effect::Blast { x, z, r, dmg, kind: DamageKind::Charge, team, falloff: 0, burn: None, mk: 0, pd: 0 });
                 }
             }
             Effect::Credits { owner, amount } => {
@@ -696,17 +819,43 @@ impl Game {
                             falloff: 600,
                             burn: None,
                             mk: 0,
+                            pd: 0,
                         },
                     );
                 }
             }
             Effect::Jam { team, x, z, r } => {
                 let until = self.tick + 30 * TPS;
-                for t in self.entities.values_mut().filter(|t| {
-                    t.kind == EntityKind::Unit && distance_sq(t.x, t.z, x, z) < i64::from(r).pow(2)
-                }) {
-                    if self.players[t.owner].team != team {
-                        t.jam_until = until;
+                let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+                for t in self.entities.values_mut() {
+                    if teams[t.owner] == team || t.hp <= 0 {
+                        continue;
+                    }
+                    let d = abilities::unit_def(t);
+                    let has = |k: &str| d.is_some_and(|d| d[k].is_object() || json_truthy(&d[k]));
+                    if t.kind == EntityKind::Unit {
+                        if distance_sq(t.x, t.z, x, z) >= i64::from(r).pow(2) {
+                            continue;
+                        }
+                        let drone = d.is_some_and(|d| {
+                            d["w"]["type"] == "kamikaze"
+                                && d["tags"].as_array().is_some_and(|a| a.iter().any(|v| v == "drone"))
+                        });
+                        if drone {
+                            t.hp = 0;
+                        } else {
+                            t.jam_until = until;
+                        }
+                    } else if t.construction.is_none()
+                        && d.is_some_and(|d| d["neutral"].is_null())
+                        && hypot(i64::from(t.x - x), i64::from(t.z - z)) < i64::from(r + radius_of(t))
+                    {
+                        if has("w") || has("pd") || has("cbr") || has("radar") {
+                            t.emp_ticks = t.emp_ticks.max(15 * TICKS_PER_SECOND);
+                        }
+                        if d.is_some_and(|d| d["role"] == "tech") {
+                            t.slow_until = until;
+                        }
                     }
                 }
             }
@@ -889,6 +1038,7 @@ impl Game {
         };
         let mk = slot.mk.max(1);
         let bomb = |bx: f64, bz: f64, dmg: i32, r: f64, kind: DamageKind, burn| Effect::Blast {
+            pd: 1,
             mk,
             x: (bx * 1000.0) as i32,
             z: (bz * 1000.0) as i32,
@@ -969,6 +1119,7 @@ impl Game {
                     _ => (8, 0.0, 0.0, 0.35, 3.5, 950, 8.0, Some((8000, 50, 16))),
                 };
                 let rr = f64::from(r) / 1000.0;
+                let guided = id == "tomahawk" && self.marked_near(team, x, z, r);
                 for i in 0..n {
                     let (dx, dz) = self.random_dir();
                     let d = if i == 0 {
@@ -978,7 +1129,10 @@ impl Game {
                     } else {
                         base + self.random() * rnd
                     };
-                    let e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Arty, burn);
+                    let mut e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Arty, burn);
+                    if let Effect::Blast { pd, .. } = &mut e {
+                        *pd = if id == "hgv" || guided { 0 } else { 3 };
+                    }
                     self.later(f64::from(i) * gap + flight, e);
                 }
             }
@@ -1009,6 +1163,7 @@ impl Game {
                         falloff: 650,
                         burn: None,
                         mk,
+                        pd: 0,
                     },
                 );
                 for i in 1..=8 {
@@ -1024,6 +1179,7 @@ impl Game {
                             falloff: 600,
                             burn: None,
                             mk,
+                            pd: 0,
                         },
                     );
                 }
@@ -1107,6 +1263,43 @@ impl Game {
                 }
             }
             "ewjam" => self.later(2.0, Effect::Jam { team, x, z, r }),
+            "harm" => {
+                let mut ts: Vec<(i32, EntityId)> = self
+                    .entities
+                    .values()
+                    .filter(|t| {
+                        t.hp > 0
+                            && self.players[t.owner].team != team
+                            && t.inside.is_none()
+                            && !airborne(t)
+                            && hypot(i64::from(t.x - x), i64::from(t.z - z)) <= i64::from(r + radius_of(t))
+                    })
+                    .filter_map(|t| {
+                        let v = self.harm_value(t);
+                        (v > 0).then_some((v, t.id))
+                    })
+                    .collect();
+                if ts.is_empty() {
+                    return Err(GameError::PowerUnavailable);
+                }
+                ts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+                for i in 0..6 {
+                    let target = ts[i % ts.len()].1;
+                    self.later(
+                        1.2 + i as f64 * 0.4 + 0.6,
+                        Effect::Homing { target, r: 3000, dmg: 700, kind: DamageKind::Missile, team, mk },
+                    );
+                }
+            }
+            "decoysalvo" => {
+                let rr = f64::from(r) / 1000.0;
+                for i in 0..16 {
+                    let (dx, dz) = self.random_dir();
+                    let d = self.random().sqrt() * rr;
+                    let e = bomb(fx + dx * d, fz + dz * d, 25, 2.5, DamageKind::Bomb, None);
+                    self.later(1.0 + f64::from(i) * 0.4 + 1.1, e);
+                }
+            }
             "airlift" => self.later(
                 4.0,
                 Effect::Credits {

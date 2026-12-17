@@ -168,6 +168,15 @@ fn difficulty(level: u8) -> Difficulty {
     }
 }
 
+/// (production, hauled income) multipliers of a difficulty, thousandths
+/// (`prod` and `inc` in `DIFF`, data.js).
+pub(crate) fn handicap(level: u8) -> (i64, i64) {
+    let key = ["easy", "medium", "hard", "brutal"][usize::from(level.min(3))];
+    let d = &crate::data::GameCatalog::embedded().raw()["difficulties"][key];
+    let n = |k: &str| (d[k].as_f64().unwrap_or(1.0) * 1000.0).round() as i64;
+    (n("prod"), n("inc"))
+}
+
 /// A unit or building as the bot sees it, in map units.
 #[derive(Clone)]
 struct Seen {
@@ -395,6 +404,7 @@ impl Game {
         if self.bots.contains_key(&owner) {
             return;
         }
+        self.players[owner].bot = Some(level);
         let catalog = crate::data::GameCatalog::embedded();
         let d = difficulty(level);
         let faction = self.players[owner].faction.key();

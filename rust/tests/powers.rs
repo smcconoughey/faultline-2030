@@ -219,6 +219,8 @@ fn powers_are_deterministic() {
         g.players[0].general = "c_air".into();
         let _ = g.set_general(0, "c_air");
         g.players[0].researched_powers.insert("carpet".into(), true);
+        // Third powers need the Joint Ops Center.
+        spawn(&mut g, 0, "coalition_tech", x + 40_000, z);
         power(&mut g, 0, "carpet", x, z).unwrap();
         steps(&mut g, 30 * 8);
         g.fingerprint()

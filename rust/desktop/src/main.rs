@@ -194,6 +194,8 @@ pub struct Match {
     pub hud: hud::HudState,
     pub status: String,
     pub started: Instant,
+    /// Frame rate and how fast the simulation runs against the clock (F10).
+    pub perf: Perf,
     /// Credits a moment ago, to count income.
     pub prev_credits: Vec<i32>,
     /// Kills this frame for the career tracker.
@@ -203,6 +205,55 @@ pub struct Match {
     /// My promotions (new rank) and crates since the career tracker last looked.
     pub promos: Vec<u8>,
     pub crates: Vec<usize>,
+}
+
+/// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
+/// also appends each reading to a file.
+pub struct Perf {
+    since: Instant,
+    frames: u32,
+    ticks: u32,
+    worst: f32,
+    sim: f32,
+    pub show: bool,
+    pub line: String,
+    log: Option<std::path::PathBuf>,
+    started: Instant,
+}
+
+impl Perf {
+    fn new() -> Self {
+        let log = std::env::var_os("FL_PERF").map(std::path::PathBuf::from);
+        Self { since: Instant::now(), frames: 0, ticks: 0, worst: 0.0, sim: 0.0, show: log.is_some(), line: String::new(), log, started: Instant::now() }
+    }
+    fn frame(&mut self, dt: f32) {
+        self.frames += 1;
+        self.worst = self.worst.max(dt);
+    }
+    fn ticks(&mut self, n: u32, secs: f32, speed: f32, entities: usize) {
+        self.ticks += n;
+        self.sim += secs;
+        let span = self.since.elapsed().as_secs_f32();
+        if span < 2.0 {
+            return;
+        }
+        let rate = self.ticks as f32 / (span * faultline_core::TICKS_PER_SECOND as f32 * speed.max(0.01));
+        self.line = format!(
+            "{:.0} fps  game clock {:.0}%  slowest frame {:.0} ms  sim {:.1} ms/frame  {} things",
+            self.frames as f32 / span,
+            rate * 100.0,
+            self.worst * 1000.0,
+            self.sim * 1000.0 / self.frames.max(1) as f32,
+            entities
+        );
+        if let Some(path) = &self.log {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{:.0}s  {}", self.started.elapsed().as_secs_f32(), self.line);
+            }
+        }
+        *self = Self { since: Instant::now(), frames: 0, ticks: 0, worst: 0.0, sim: 0.0, show: self.show, line: std::mem::take(&mut self.line), log: self.log.take(), started: self.started };
+    }
 }
 
 impl Match {
@@ -288,8 +339,10 @@ impl Match {
     /// Advance the simulation by real time, running bots for computer seats.
     pub fn step(&mut self) {
         let now = Instant::now();
-        let dt = now.duration_since(self.last).as_secs_f32().min(0.1);
+        let raw = now.duration_since(self.last).as_secs_f32();
+        let dt = raw.min(0.1);
         self.last = now;
+        self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
         let mut to_ai: Vec<usize> = Vec::new();
         let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
@@ -393,6 +446,7 @@ impl Match {
         self.acc += dt * self.speed;
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
         let mut n = 0;
+        let sim_start = Instant::now();
         while self.acc >= tick && n < 8 {
             self.acc -= tick;
             n += 1;
@@ -410,6 +464,8 @@ impl Match {
             }
             self.after_tick();
         }
+        let units = self.src.game().entities.len();
+        self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
     }
     /// Run `ticks` simulation steps at once (developer hook).
     pub fn fast_forward(&mut self, ticks: u32) {
@@ -1049,6 +1105,7 @@ impl Match {
             hud: hud::HudState::default(),
             status: String::new(),
             started: Instant::now(),
+            perf: Perf::new(),
             prev_credits,
             kills: Vec::new(),
             captures: Vec::new(),
@@ -1092,6 +1149,15 @@ impl eframe::App for App {
                 m.step();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 hud::draw(ui, m, &mut self.art);
+                if ui.input(|i| i.key_pressed(egui::Key::F10)) {
+                    m.perf.show = !m.perf.show;
+                }
+                if m.perf.show {
+                    let at = screen.left_bottom() + egui::vec2(12.0, -10.0);
+                    let font = egui::FontId::monospace(12.0);
+                    ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
+                    ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
+                }
                 let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career);
                 match act {
                     menu::MatchAct::None => {}
