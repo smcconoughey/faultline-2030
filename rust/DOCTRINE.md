@@ -1,0 +1,109 @@
+# Nation doctrine notes
+
+How each nation's real-world way of war is meant to show up in the game, the
+same way on land, in the air, at sea, in its buildings and tech, and in how
+its bot plays. When you add a unit, upgrade or power for a nation, check it
+against its line here. Sources are at the end.
+
+## United States (`coalition`)
+
+**Doctrine.** Multi-domain operations: see first through networked sensors,
+strike at range with precision fires and air power, then close with armor.
+The 2026 "How the Army Fights" guidance names convergence, long-range strike,
+close battle and endurance over long distances.
+**Weakness.** Everything is expensive, so losses hurt.
+
+| Domain | How it shows |
+| --- | --- |
+| Faction | Everything sees 10% farther (ISR network); aircraft build 15% faster (sortie generation). |
+| Land | Datalinked marking, Excalibur and guided rockets; Abrams now carries Trophy active protection (M1A2 SEPv3). |
+| Air | Raptor is now stealthy like every other 5th-gen fighter in the game; widest aircraft roster. |
+| Sea | Aegis Burke, Virginia, Zumwalt shore fire. |
+| Logistics | Chinook lift raised 80 to 95; second depot comes earlier in every bot build order. |
+| Bot | Leans on Precision Strike doctrine (3 : 1.5 : 1). |
+
+## China (`meridian`)
+
+**Doctrine.** Systems confrontation and systems-destruction warfare: blind
+and paralyse the enemy's network with information-firepower strikes, the
+Rocket Force, and a dense integrated air defense, backed by the largest
+shipbuilding industry in the world.
+**Weakness.** No combat since 1979 and a centralised command culture.
+
+| Domain | How it shows |
+| --- | --- |
+| Faction | Ships build 20% faster; air defense vehicles and ships reach 10% farther; units gain veterancy 25% slower. |
+| Land | Command Track aura, PHL-16 weighted higher in the bot's mix, fewer pure tank spam picks (Type 96B weight 6 to 4.5, ZBL-08 2 to 2.5). |
+| Powers | Rocket Force general now speeds Dongfeng and hypersonic strikes too, no longer a copy of Russia's artillery general. |
+| Sea | Maritime militia swarms, Houbei packs, Renhai. |
+
+## Middle East (`ashfall`)
+
+**Doctrine.** The Iran-aligned network: decentralised militias, drones and
+missiles as the main striking arm, tunnels, ATGMs and anti-ship harassment.
+**Weakness.** No air force and little air defense.
+
+| Domain | How it shows |
+| --- | --- |
+| Faction | No grid, rubble rebuilds, scrap, tunnels (unchanged). |
+| Buildings | Inflatable decoys no longer block movement. Bots used to ring their own base with them and wall their own vehicles in. |
+| Bot | Attacks earlier with smaller waves (first wave x0.85, wave size x0.9); prefers AP Rockets and Camo Netting over EMP. |
+
+## United Kingdom (`uk`)
+
+**Doctrine.** A small, highly trained professional force. The 2025 Strategic
+Defence Review's 20-40-40 model puts 20% of combat power in crewed platforms,
+40% in reusable drones and 40% in expendable ones, to make the army ten
+times more lethal.
+**Weakness.** Very little mass.
+
+| Domain | How it shows |
+| --- | --- |
+| Faction | Veterans with 10% more health (unchanged); now counted as a drone user. |
+| Land | New 20-40-40 Strike Drones upgrade at the Signals Hub: every M270 salvo launches two loitering munitions and drones see 25% farther. |
+| Logistics | MAN SV lift 100 to 110 (it was the weakest truck among the conventional armies). |
+| Bot | Fewer Challengers (5 to 4), more Archer, M270 and Protector; prefers RAF Precision doctrine. |
+
+## Russia (`russia`)
+
+**Doctrine.** Reconnaissance-fires: drones find targets, massed artillery,
+glide bombs and loitering munitions strike, then small infiltration and
+assault groups take the ground. Armor use has fallen sharply since 2023.
+**Weakness.** Under-trained infantry and heavy losses; poor combined arms.
+
+| Domain | How it shows |
+| --- | --- |
+| Faction | Infantry 15% cheaper (was 10%) but now 10% less health; artillery fires 15% faster; units gain veterancy 20% faster (battle-hardened). |
+| Generals | Guards Tank Army is now cope cages and ERA (tanks +15% health, 10% cheaper) and Rocket Troops add Iskander recharge, no longer copies of China's. |
+| Bot | Counts as a mass army; more Shturm, Msta, Lancet, Orlan and Krasukha, fewer tanks; prefers Fire Superiority, then Glide Bombs. |
+
+## North Korea (`korea`)
+
+**Doctrine.** Military-first mass: the world's densest artillery and rocket
+belt, missiles, a huge special operations force, infiltration tunnels and a
+large coastal submarine fleet. Kursk taught it small-team tactics and drones.
+**Weakness.** Old vehicles and aircraft, fuel and logistics shortages.
+
+| Domain | How it shows |
+| --- | --- |
+| Faction | Cheaper and faster infantry, weaker vehicles and aircraft (unchanged); submarines build 20% faster. |
+| Bot | Counts as a mass army; attacks earlier with smaller waves; prefers Artillery Belt. |
+
+## Engine pieces this added
+
+* `factions.<f>.ai.first` / `.wave`: bot tempo multipliers for the first
+  attack time and wave size.
+* `choices.<f>.opts[].bot`: how likely the bot is to commit to that doctrine.
+* `factions.<f>.mods.xp`: how fast kills turn into veterancy.
+* Trait `mass`: the bot keeps the large standing army floor of a mass army.
+
+## Sources
+
+* US Army, "Army releases 'How the Army Fights' operational warfighting guidance": https://www.army.mil/article/295971
+* NIDS China Security Report 2025, chapter 1: https://www.nids.mod.go.jp/english/publication/perspectives/pdf/2025/3_eChapter01.pdf
+* SCMP, PLA shift to systems warfare: https://www.scmp.com/news/china/military/article/3365761/pla-shift-systems-warfare-means-taiwans-defences-need-change-experts
+* MEI, Axis of Resistance backgrounder: https://mei.edu/backgrounder/axis-of-resistance/
+* Forces News, 20-40-40 explainer: https://www.forcesnews.com/services/army/explainer-what-20-40-40-and-how-will-it-transform-battlefield
+* RUSI, Emergent Approaches to Combined Arms Manoeuvre in Ukraine: https://www.rusi.org/explore-our-research/publications/insights-papers/emergent-approaches-combined-arms-manoeuvre-ukraine
+* 38 North, North Korea's intervention in Kursk: https://www.38north.org/2025/02/north-koreas-military-intervention-in-kursk-a-high-casualty-learning-curve/
+* RUSI, How North Korea is modernising its defence: https://www.rusi.org/explore-our-research/publications/commentary/how-north-korea-modernising-its-defence

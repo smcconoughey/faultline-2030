@@ -28,28 +28,30 @@ export const F = {
   coalition: {
     key: 'coalition', traits: ['kits', 'logi'], powers: ['tomahawk', 'ewjam', 'harm', 'airlift', 'mop'], name: 'United States', short: 'USA', ui: '#6fa8dc', usesPower: true,
     paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
-    blurb: 'US Army, Marines and Air Force. Networked precision. Scouts mark targets for artillery and aircraft, the airfield comes early, and every vehicle can take a field kit.',
+    blurb: 'US Army, Marines and Air Force. Networked precision: everything sees 10% farther, aircraft build 15% faster, scouts mark targets for artillery and aircraft, and every vehicle can take a field kit. Expensive, so every loss hurts.',
     names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
     builder: 'c_dozer', hauler: 'c_chinook',
+    mods: { sight: { all: 1.1 }, time: { air: .85 } },
     trains: { hq: ['c_dozer', 'c_chinook'], barracks: ['c_ranger', 'c_javelin', 'c_engineer', 'c_medic', 'c_sniper'], factory: ['c_humvee', 'c_avenger', 'c_guardian', 'c_bradley', 'c_abrams', 'c_paladin', 'c_himars', 'c_jammer', 'c_leonidas'], airfield: ['c_apache', 'c_valor', 'c_raptor', 'c_reaper', 'c_cca', 'c_gunship', 'c_f35'], tech: ['c_altius'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'dropzone', 'relay', 'super', 'intel', 'bunker', 'tower', 'traps'],
     eng: ['mine', 'sandbag', 'wire', 'mgnest'],
     armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_medic: .6, c_sniper: .8, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_leonidas: .4, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8, c_cca: 1, c_altius: 1, c_f35: .9 },
     bos: [
-      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'depot', 'turret', 'relay', 'aa', 'factory'],
-      ['power', 'depot', 'airfield', 'barracks', 'power', 'tech', 'dropzone', 'factory', 'aa', 'turret', 'power', 'depot', 'relay', 'turret', 'aa'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'tech', 'dropzone', 'turret', 'aa', 'airfield', 'power', 'depot', 'turret', 'relay', 'factory'],
+      ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'turret', 'relay', 'aa', 'factory'],
+      ['power', 'depot', 'barracks', 'airfield', 'power', 'depot', 'tech', 'dropzone', 'factory', 'aa', 'turret', 'power', 'relay', 'turret', 'aa'],
+      ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'tech', 'dropzone', 'turret', 'aa', 'airfield', 'power', 'turret', 'relay', 'factory'],
     ],
   },
   meridian: {
     key: 'meridian', traits: ['dark', 'grid'], powers: ['dongfeng', 'levy', 'heist', 'hgv'], name: 'China', short: 'China', ui: '#d9544a', usesPower: true,
     paint: [0x5c6a44, 0x3f4a30, 0x2a3122], dark: 0x23281d, accent: 0xb9382c,
-    blurb: 'People\'s Liberation Army. Industrial mass. Formations fight harder together, the grid can be overcharged, and the economy snowballs if left alone.',
+    blurb: 'People\'s Liberation Army. Industrial mass and systems warfare. Shipyards build 20% faster and air defense reaches 10% farther, but an army untested in war gains veterancy 25% slower. Command Tracks make the formations around them fight harder, the grid can be overcharged, and the economy snowballs if left alone.',
     names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'm_dozer', hauler: 'm_truck',
+    mods: { time: { naval: .8 }, range: { aa: 1.1 }, xp: { all: .75 } },
     trains: { hq: ['m_dozer', 'm_truck'], barracks: ['m_conscript', 'm_kornet', 'm_hacker', 'm_medic', 'm_sniper'], factory: ['m_btr', 'm_command', 'm_tunguska', 'm_t90', 'm_brem', 'm_msta', 'm_phl', 'm_armata', 'm_smerch'], airfield: ['m_wingloong', 'm_hind', 'm_flanker', 'm_j20', 'm_hive'], wolfbay: ['m_wolf'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'pillbox', 'heavy', 'cyber', 'wolfbay', 'super', 'intel', 'tower', 'traps'],
-    armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_medic: .6, m_sniper: .8, m_btr: 2, m_command: .6, m_tunguska: 1, m_t90: 6, m_brem: .5, m_msta: 1.5, m_phl: 1.2, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
+    armyW: { m_conscript: 2, m_kornet: 2, m_hacker: .4, m_medic: .6, m_sniper: .8, m_btr: 2.5, m_command: .6, m_tunguska: 1, m_t90: 4.5, m_brem: .5, m_msta: 1.5, m_phl: 1.5, m_armata: 3, m_smerch: 1, m_wingloong: 2, m_hind: 2, m_flanker: 1, m_j20: .8, m_wolf: 3, m_hive: .6 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'SPLIT', 'aa', 'power', 'airfield', 'factory', 'turret', 'aa', 'wolfbay'],
       ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'turret', 'tech', 'SPLIT', 'aa', 'factory', 'power', 'airfield', 'turret', 'wolfbay'],
@@ -57,7 +59,7 @@ export const F = {
     ],
   },
   ashfall: {
-    key: 'ashfall', traits: ['rubble', 'scrap', 'drones', 'droneshop'], powers: ['mortars', 'scraprun', 'decoys', 'decoysalvo', 'shahedwave', 'terror'], name: 'Middle East', short: 'Mid East', ui: '#d8b04a', usesPower: false,
+    key: 'ashfall', traits: ['rubble', 'scrap', 'drones', 'droneshop'], ai: { first: .85, wave: .9 }, powers: ['mortars', 'scraprun', 'decoys', 'decoysalvo', 'shahedwave', 'terror'], name: 'Middle East', short: 'Mid East', ui: '#d8b04a', usesPower: false,
     paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Militias, smugglers and missile brigades from across the region. Hidden and everywhere. Tunnels link the map, wrecks become upgrades, a building that falls is rebuilt on its own rubble at half price, and cheap tools trade against expensive hardware.',
     names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
@@ -72,16 +74,16 @@ export const F = {
     ],
   },
   uk: {
-    key: 'uk', powers: ['stormshadow', 'chinook', 'ukjam', 'stormsalvo'], name: 'United Kingdom', short: 'UK', ui: '#4fb8a8', usesPower: true, style: 'coalition',
+    key: 'uk', traits: ['drones'], powers: ['stormshadow', 'chinook', 'ukjam', 'stormsalvo'], name: 'United Kingdom', short: 'UK', ui: '#4fb8a8', usesPower: true, style: 'coalition',
     paint: [0x5f6847, 0x41482f, 0x2b2f22], dark: 0x272b20, accent: 0xc8102e,
-    blurb: 'British Army, Royal Marines and RAF. A small professional force: every soldier, vehicle and aircraft arrives a Veteran. Heavy Challenger armor, SAS raids and long-reach precision fires.',
+    blurb: 'British Army, Royal Marines and RAF. A small professional force: every soldier, vehicle and aircraft arrives a Veteran with 10% more health, but there are never many of them. Heavy Challenger armor, SAS raids, long-reach precision fires and, once the Signals Hub fields 20-40-40, loitering munitions with every rocket salvo.',
     names: { hq: 'Joint Headquarters', power: 'Gas Turbine Plant', depot: 'Logistics Depot', barracks: 'Regimental Barracks', factory: 'Vehicle Depot', airfield: 'RAF Station', tech: 'Dstl Laboratory', turret: 'Firebase', aa: 'Sky Sabre Battery', relay: 'Signals Hub', super: 'Strategic Strike Cell', intel: 'Skynet Ground Station', bunker: 'Sangar', tower: 'Watchtower', traps: 'Anti-Tank Blocks', mine: 'Bar Mine', sandbag: 'HESCO Line', wire: 'Razor Wire', mgnest: 'GPMG Nest' },
     builder: 'b_terrier', hauler: 'b_man',
     trains: { hq: ['b_terrier', 'b_man'], barracks: ['b_rifle', 'b_nlaw', 'b_sapper', 'b_medic', 'b_sniper', 'b_sas'], factory: ['b_jackal', 'b_stormer', 'b_ajax', 'b_warrior', 'b_challenger', 'b_dragonfire', 'b_archer', 'b_mlrs'], airfield: ['b_wildcat', 'b_apache', 'b_typhoon', 'b_protector', 'b_f35b'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'relay', 'super', 'intel', 'bunker', 'tower', 'traps'],
     eng: ['mine', 'sandbag', 'wire', 'mgnest'],
     mods: { vet: { inf: 1, veh: 1, air: 1, naval: 1 }, hp: { all: 1.1 } },
-    armyW: { b_rifle: 2.5, b_nlaw: 2, b_sapper: .5, b_medic: .6, b_sniper: .7, b_sas: .8, b_jackal: 1.5, b_stormer: 1, b_ajax: 1.2, b_warrior: 2.5, b_challenger: 5, b_dragonfire: .5, b_archer: 1.5, b_mlrs: 1, b_wildcat: 1, b_apache: 2, b_typhoon: 1.5, b_protector: 1, b_f35b: .8 },
+    armyW: { b_rifle: 2.5, b_nlaw: 2, b_sapper: .5, b_medic: .6, b_sniper: .7, b_sas: .8, b_jackal: 1.5, b_stormer: 1, b_ajax: 1.2, b_warrior: 2.5, b_challenger: 4, b_dragonfire: .5, b_archer: 2, b_mlrs: 1.3, b_wildcat: 1, b_apache: 2, b_typhoon: 1.5, b_protector: 1.4, b_f35b: .8 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'aa', 'power', 'airfield', 'turret', 'relay', 'aa', 'factory'],
       ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'tech', 'turret', 'aa', 'power', 'airfield', 'turret', 'relay', 'factory'],
@@ -89,15 +91,15 @@ export const F = {
     ],
   },
   russia: {
-    key: 'russia', traits: ['drones'], powers: ['iskander', 'kalibr', 'shturmwave', 'oreshnik'], name: 'Russia', short: 'Russia', ui: '#9a86d8', usesPower: true, style: 'meridian',
+    key: 'russia', traits: ['drones', 'mass'], powers: ['iskander', 'kalibr', 'shturmwave', 'oreshnik'], name: 'Russia', short: 'Russia', ui: '#9a86d8', usesPower: true, style: 'meridian',
     paint: [0x58623f, 0x3b432c, 0x23281b], dark: 0x1f2419, accent: 0xe2e2da,
-    blurb: 'Massed artillery, thick reactive armor and swarms of drones. Infantry costs 10% less and every gun, howitzer and launcher fires 15% faster. The Defence Plant makes the armor cheaper still.',
+    blurb: 'Reconnaissance-fires: drones find, massed artillery and glide bombs strike, small assault groups take the ground. Infantry costs 15% less but has 10% less health, every gun, howitzer and launcher fires 15% faster, and a battle-hardened army gains veterancy 20% faster. The Defence Plant makes the armor cheaper still.',
     names: { hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'r_imr', hauler: 'r_kamaz',
     trains: { hq: ['r_imr', 'r_kamaz'], barracks: ['r_motor', 'r_shturm', 'r_kornet', 'r_medic', 'r_sniper', 'r_spetsnaz'], factory: ['r_tigr', 'r_btr', 'r_bmp3', 'r_pantsir', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tos', 'r_tornado', 'r_t14'], airfield: ['r_orlan', 'r_lancet', 'r_geran', 'r_ka52', 'r_su34', 'r_su57'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'heavy', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { inf: .9 }, rof: { arty: 1.15 } },
-    armyW: { r_motor: 2.5, r_shturm: 2, r_kornet: 2, r_medic: .6, r_sniper: .7, r_spetsnaz: .6, r_tigr: 1, r_btr: 2, r_bmp3: 2, r_pantsir: 1, r_t72: 4, r_t90m: 3, r_msta: 2, r_krasukha: .5, r_tos: 1, r_tornado: 1, r_t14: 1.5, r_orlan: .8, r_lancet: 2, r_geran: 1, r_ka52: 1.5, r_su34: 1, r_su57: .7 },
+    mods: { cost: { inf: .85 }, hp: { inf: .9 }, rof: { arty: 1.15 }, xp: { all: 1.2 } },
+    armyW: { r_motor: 2.5, r_shturm: 3, r_kornet: 2, r_medic: .6, r_sniper: .7, r_spetsnaz: .6, r_tigr: 1, r_btr: 2, r_bmp3: 2, r_pantsir: 1, r_t72: 3.5, r_t90m: 2.5, r_msta: 2.5, r_krasukha: .8, r_tos: 1, r_tornado: 1, r_t14: 1.5, r_orlan: 1.2, r_lancet: 2.5, r_geran: 1, r_ka52: 1.5, r_su34: 1, r_su57: .7 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'aa', 'power', 'airfield', 'heavy', 'turret', 'aa'],
       ['power', 'depot', 'factory', 'barracks', 'power', 'turret', 'tech', 'heavy', 'aa', 'power', 'airfield', 'depot', 'turret'],
@@ -105,14 +107,14 @@ export const F = {
     ],
   },
   korea: {
-    key: 'korea', traits: ['drones'], powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', ui: '#e8873a', usesPower: true, style: 'meridian',
+    key: 'korea', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', ui: '#e8873a', usesPower: true, style: 'meridian',
     paint: [0x6b6a45, 0x4d4b31, 0x2d2b1e], dark: 0x272519, accent: 0xc8102e,
-    blurb: 'Korean People\'s Army. Military-first: everything costs 10% less and infantry trains 20% faster, but dated vehicles and aircraft have 10% less health. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
+    blurb: 'Korean People\'s Army. Military-first: everything costs 10% less and infantry trains 20% faster, but dated vehicles and aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
     names: { hq: 'Supreme Command', power: 'Thermal Power Plant', depot: 'Supply Depot', barracks: 'KPA Barracks', factory: 'Tank Factory', airfield: 'Air Base', tech: 'Academy of Defence Science', turret: 'Hardened Artillery Site', aa: 'Pongae-5 Battery', tunnel: 'Infiltration Tunnel', pillbox: 'Fortified Bunker', super: 'Missile Base', intel: 'Sohae Launching Station', bunker: 'Dugout', tower: 'Lookout', traps: 'Concrete Barriers' },
     builder: 'k_worker', hauler: 'k_truck',
     trains: { hq: ['k_worker', 'k_truck'], barracks: ['k_rifle', 'k_rpg', 'k_mortar', 'k_medic', 'k_sniper', 'k_storm'], factory: ['k_m2010', 'k_spaag', 'k_pokpung', 'k_bulsae', 'k_koksan', 'k_chonma', 'k_kn25', 'k_hwasong'], airfield: ['k_kamikaze', 'k_saetbyol', 'k_an2', 'k_mig29'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'tunnel', 'pillbox', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { all: .9 }, time: { inf: .8 }, hp: { veh: .9, air: .9 } },
+    mods: { cost: { all: .9 }, time: { inf: .8, sub: .8 }, hp: { veh: .9, air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'depot', 'tech', 'aa', 'turret', 'power', 'airfield', 'pillbox', 'aa'],
@@ -128,7 +130,7 @@ export const GENERALS = {
   c_armor: { f: 'coalition', name: 'Gen. Eli Brandt', title: 'Armored Cavalry', desc: 'Tanks and IFVs gain 20% armor and build 15% faster.', mods: { hp: { tank: 1.2, ifv: 1.2 }, time: { tank: .85, ifv: .85 } }, powers: ['recon', 'strike', 'airdrop'] },
   c_ops: { f: 'coalition', name: 'Gen. Noor Halden', title: 'Special Operations', desc: 'Infantry is trained as veterans. Drones cost 25% less and see farther.', mods: { cost: { drone: .75 }, sight: { drone: 1.25 }, vet: { inf: 1 } }, powers: ['recon', 'dronestrike', 'airdrop'] },
   m_tank: { f: 'meridian', name: 'Gen. Zhao Wenli', title: 'Tank Army', desc: 'Tanks cost 15% less and hit 10% harder.', mods: { cost: { tank: .85 }, dmg: { tank: 1.1 } }, powers: ['repair', 'barrage', 'reserve'] },
-  m_arty: { f: 'meridian', name: 'Gen. Lin Qiaoyu', title: 'Rocket Force', desc: 'Artillery fires 20% farther and barrages recharge faster.', mods: { range: { arty: 1.2 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
+  m_arty: { f: 'meridian', name: 'Gen. Lin Qiaoyu', title: 'PLA Rocket Force', desc: 'Artillery fires 20% farther. Barrages, Dongfeng and hypersonic strikes recharge 25% faster.', mods: { range: { arty: 1.2 }, cd: { barrage: .75, dongfeng: .75, hgv: .75 } }, powers: ['repair', 'barrage', 'firestorm'] },
   m_air: { f: 'meridian', name: 'Gen. Chen Hailan', title: 'Air Assault', desc: 'Helicopters cost 20% less and all aircraft gain 20% armor.', mods: { cost: { heli: .8 }, hp: { air: 1.2 } }, powers: ['repair', 'gunships', 'reserve'] },
   a_swarm: { f: 'ashfall', name: 'Kessa "Nomad" Rahl', title: 'Swarm Tactics', desc: 'Infantry and drones cost 20% less and train 25% faster.', mods: { cost: { inf: .8, drone: .8 }, time: { inf: .75, drone: .75 } }, powers: ['ambush', 'blackout', 'swarm'] },
   a_demo: { f: 'ashfall', name: 'Idris "The Engineer" Kahn', title: 'Demolitions', desc: 'Rockets and missiles deal 20% more damage. Buildings cost 15% less.', mods: { dmg: { arty: 1.2, at: 1.2 }, cost: { bld: .85 } }, powers: ['ambush', 'blackout', 'scudstrike'] },
@@ -136,8 +138,8 @@ export const GENERALS = {
   b_armour: { f: 'uk', name: 'Maj. Gen. Alistair Crane', title: '3rd (UK) Division', desc: 'Tanks and IFVs gain 15% armor and build 15% faster.', mods: { hp: { tank: 1.15, ifv: 1.15 }, time: { tank: .85, ifv: .85 } }, powers: ['recon', 'barrage', 'ukcolumn'] },
   b_air: { f: 'uk', name: 'Air Marshal Priya Sandhu', title: 'Royal Air Force', desc: 'Aircraft cost 15% less and jets carry two extra weapons.', mods: { cost: { air: .85 }, ammo: { jet: 2 } }, powers: ['recon', 'paveway', 'brimstone'] },
   b_sf: { f: 'uk', name: 'Brig. Fiona Hale', title: 'Special Forces', desc: 'Infantry arrives Elite instead of Veteran and sees 15% farther.', mods: { vet: { inf: 2 }, sight: { inf: 1.15 } }, powers: ['recon', 'paradrop', 'brimstone'] },
-  r_tank: { f: 'russia', name: 'Col. Gen. Pavel Orlov', title: 'Guards Tank Army', desc: 'Tanks cost 15% less and hit 10% harder.', mods: { cost: { tank: .85 }, dmg: { tank: 1.1 } }, powers: ['repair', 'barrage', 'rucolumn'] },
-  r_arty: { f: 'russia', name: 'Gen. Irina Volkova', title: 'Rocket Troops and Artillery', desc: 'Artillery fires 20% farther and barrages recharge faster.', mods: { range: { arty: 1.2 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
+  r_tank: { f: 'russia', name: 'Col. Gen. Pavel Orlov', title: 'Guards Tank Army', desc: 'Tanks cost 10% less and gain 15% health: cope cages and reactive armor on everything.', mods: { cost: { tank: .9 }, hp: { tank: 1.15 } }, powers: ['repair', 'barrage', 'rucolumn'] },
+  r_arty: { f: 'russia', name: 'Gen. Irina Volkova', title: 'Rocket Troops and Artillery', desc: 'Artillery deals 15% more damage. Barrages and Iskander strikes recharge 30% faster.', mods: { dmg: { arty: 1.15 }, cd: { barrage: .7, iskander: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
   r_vdv: { f: 'russia', name: 'Col. Gen. Timur Bekov', title: 'Airborne Troops', desc: 'Infantry gains 15% health. Helicopters and drones cost 20% less.', mods: { hp: { inf: 1.15 }, cost: { heli: .8, drone: .8 } }, powers: ['repair', 'vdvdrop', 'lancets'] },
   k_arty: { f: 'korea', name: 'Gen. Ri Song-gun', title: 'Artillery Corps', desc: 'Artillery deals 20% more damage and barrages recharge faster.', mods: { dmg: { arty: 1.2 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'kn25salvo'] },
   k_storm: { f: 'korea', name: 'Col. Gen. Kang Myong-ho', title: '11th Storm Corps', desc: 'Infantry is trained as veterans and moves 10% faster.', mods: { vet: { inf: 1 }, speed: { inf: 1.1 } }, powers: ['repair', 'an2drop', 'kamikazes'] },
@@ -150,17 +152,17 @@ const u = (id, f, name, cls, desc, o) => (U[id] = { id, f, name, cls, desc, kind
 
 /* ---- United States (internal key: coalition) ---- */
 u('c_dozer', 'coalition', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 320, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 80, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
+u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 95, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
 u('c_ranger', 'coalition', 'Raider', 'Raid infantry', 'Marine Raiders: small teams that hit behind the line. Can capture oil derricks. Infiltration: hidden from enemies more than 12 away, moving or not, until 3 s after they fire. Direct action: +50% damage to haulers, builders, artillery and support units, and captures derricks twice as fast. Frag grenade: every 14 s, lobs a grenade at nearby enemy infantry or into an enemy-held building, flushing the garrison.', { infil: 12, raid: 1.5, nade: 1, paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft. Top attack: +40% damage against heavy armor.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { top: 1.4, aa: true, proj: 'missile' }) });
 u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery. Four infantry can ride inside and fire out. Smoke launchers: when badly damaged it pops smoke, and direct fire at it and anything close by does half damage for 6 s (every 30 s).', { smoke: 1, ride: 4, paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee', gun: 'mg' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
 u('c_avenger', 'coalition', 'Avenger', 'Mobile air defense', 'Humvee with twin Stinger pods. Cannot engage ground targets. Sentinel radar: tracks every aircraft within 36, stealth jets included, and shows them to your whole side. With Expeditionary C-RAM it also shoots down five rockets or one Scud before a 15 s reload.', { radar: 36, pdUp: { up: 'u_c_cram', range: 20, reload: .5, mag: 5, rearm: 15, scud: 1 }, hp: 300, speed: 13, cost: 700, time: 10, mk: 'car', mo: { type: 'humvee', gun: 'sam' }, tags: ['veh', 'aa'], w: W('sam', 60, 30, 1.3, { aa: true, ag: false, proj: 'missile' }) });
 u('c_bradley', 'coalition', 'Bradley', 'Infantry fighting vehicle', '25mm chain gun shreds infantry and light vehicles. TOW launcher: while halted, fires a wire-guided missile at the nearest enemy vehicle every 15 s, on top of the chain gun.', { tow: { dmg: 70, range: 25, cd: 15 }, hp: 520, speed: 11, cost: 750, time: 11, r: 1.6, mk: 'ifv', mo: { type: 'bradley' }, tags: ['veh', 'ifv'], w: W('autocannon', 22, 20, .3, { aa: true, proj: 'tracer', heavy: 1 }) });
-u('c_abrams', 'coalition', 'Abrams', 'Main battle tank', 'The toughest line tank on the field. Frontal armor: tank shells and missiles that hit it from the front do 20% less damage. Flank it.', { front: 1, hp: 950, speed: 9, cost: 1100, time: 14, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'abrams' }, tags: ['veh', 'tank'], w: W('cannon', 105, 22, 2, { proj: 'shell' }) });
+u('c_abrams', 'coalition', 'Abrams', 'Main battle tank', 'The toughest line tank on the field. Frontal armor: tank shells and missiles that hit it from the front do 20% less damage. Flank it. Trophy active protection: shoots down one missile or drone every 14 s.', { front: 1, aps: 14, hp: 950, speed: 9, cost: 1100, time: 14, armor: 'heavy', r: 1.9, mk: 'tank', mo: { type: 'abrams' }, tags: ['veh', 'tank'], w: W('cannon', 105, 22, 2, { proj: 'shell' }) });
 u('c_paladin', 'coalition', 'Paladin', 'Self-propelled howitzer', '155mm gun. Outranges base defenses, helpless up close. Excalibur: every third shell is GPS-guided and lands on its target even if it is moving. Needs a Joint Ops Center.', { excal: 3, link: 1, req: 'tech', hp: 380, speed: 7.5, cost: 1200, time: 15, r: 1.8, mk: 'spg', mo: { type: 'paladin' }, tags: ['veh', 'arty'], w: W('arty', 150, 50, 5.5, { splash: 5, minRange: 12, proj: 'arc' }) });
 u('c_himars', 'coalition', 'HIMARS', 'Rocket artillery', 'Six guided rockets in a salvo, then a long reload. Guided salvo: the six rockets spread across every enemy near the target, one each in turn.', { split: 1, link: 1, swb: { up: 'u_c_replicator', id: 'c_switch', n: 2 }, hp: 300, speed: 11, cost: 1600, time: 18, r: 1.8, req: 'tech', mk: 'truck', mo: { type: 'himars' }, tags: ['veh', 'arty'], w: W('rocket', 95, 58, 9, { splash: 5, minRange: 14, burst: 6, burstGap: .28, proj: 'rocket' }) });
 u('c_apache', 'coalition', 'Apache', 'Attack helicopter', 'Hellfire missiles and a 30mm chain gun. Hunts tanks.', { link: 1, hp: 420, speed: 15, cost: 1400, time: 16, fly: true, alt: 10, armor: 'air', r: 2.2, mk: 'heli', mo: { type: 'apache' }, tags: ['air', 'heli'], w: W('missile', 80, 22, 1.8, { proj: 'missile' }), w2: W('autocannon', 14, 18, .25, { aa: true, proj: 'tracer' }) });
-u('c_raptor', 'coalition', 'Raptor', 'Stealth fighter', 'Rules the sky and drops guided bombs on ground targets. Pops flares against missiles. Rearms at an airfield.', { req: 'tech', link: 1, hp: 380, speed: 38, cost: 1600, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 4, armor: 'air', r: 2.4, turn: 1.5, sight: 40, mk: 'jet', mo: { type: 'raptor' }, tags: ['air', 'jet'], w: W('sam', 180, 34, .35, { aa: true, ag: false, proj: 'missile' }), w2: W('bomb', 260, 27, .3, { proj: 'missile', splash: 5 }) });
+u('c_raptor', 'coalition', 'Raptor', 'Stealth fighter', 'Rules the sky and drops guided bombs on ground targets. Stealth: unseen until it fires, then shows for 4 s. Pops flares against missiles. Rearms at an airfield.', { req: 'tech', link: 1, stealth: 1, show: 4, hp: 380, speed: 38, cost: 1600, time: 18, fly: true, fw: true, jet: true, alt: 16, ammo: 4, armor: 'air', r: 2.4, turn: 1.5, sight: 40, mk: 'jet', mo: { type: 'raptor' }, tags: ['air', 'jet'], w: W('sam', 180, 34, .35, { aa: true, ag: false, proj: 'missile' }), w2: W('bomb', 260, 27, .3, { proj: 'missile', splash: 5 }) });
 u('c_reaper', 'coalition', 'Reaper', 'Hunter-killer drone', 'Loiters overhead and fires Hellfires. Sees a long way.', { paint: 1, det: 36, link: 1, hp: 220, speed: 16, cost: 1100, time: 14, fly: true, fw: true, alt: 14, armor: 'air', r: 1.8, turn: 1.6, sight: 44, req: 'tech', mk: 'drone', mo: { type: 'reaper' }, tags: ['air', 'drone'], w: W('missile', 90, 24, 3.2, { proj: 'missile' }) });
 u('c_engineer', 'coalition', 'Combat Engineer', 'Support infantry', 'Captures derricks, repairs nearby vehicles and finds hidden charges. Dig in: while standing still, infantry within 6 take 25% less damage and entrench in 2 s. Field works: lays anti-tank mines and builds sandbag lines, concertina wire and MG nests. Sweep: clears enemy mines, charges, wire and tank traps from an area.', { eng: 1, fort: 6, hp: 140, speed: 5.5, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, capt: true, det: 16, paint: 1, heal: { r: 7, rate: .02, tag: 'veh' }, mk: 'inf', mo: { kit: 'engineer' }, tags: ['inf'], w: W('bullet', 9, 15, .36, { proj: 'tracer' }) });
 u('c_medic', 'coalition', 'Combat Medic', 'Support infantry', 'Unarmed. Heals infantry around them, twice as fast when they are badly hurt, and treats the squad sharing their building or vehicle. Field revive: once every 30 s, a soldier who falls nearby is only down, and the medic gets them back up.', { hp: 120, speed: 5.8, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, heal: { r: 8, rate: .04, tag: 'inf', triage: 1 }, revive: 12, mk: 'inf', mo: { kit: 'ranger', medic: 1 }, tags: ['inf'] });
@@ -227,7 +229,7 @@ u('a_wave', 'ashfall', 'Shahed', 'Swarm munition', 'Launched in a wave by the Sw
 
 /* ---- United Kingdom (key: uk) ---- British Army, Royal Marines and RAF. A small professional force: every unit arrives a Veteran. */
 u('b_terrier', 'uk', 'Terrier', 'Builder', 'Armoured engineer digger with a front bucket and an excavator arm. Constructs and repairs buildings.', { hp: 380, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('b_man', 'uk', 'MAN SV', 'Supply truck', 'Support Vehicle 6x6 cargo truck with a crane on the bed. Carries big loads.', { hp: 360, speed: 12.5, cost: 550, time: 8, role: 'hauler', cap: 100, r: 1.7, mk: 'truck', mo: { type: 'supply', cab: 'man' }, tags: ['veh'] });
+u('b_man', 'uk', 'MAN SV', 'Supply truck', 'Support Vehicle 6x6 cargo truck with a crane on the bed. Carries big loads.', { hp: 360, speed: 12.5, cost: 550, time: 8, role: 'hauler', cap: 110, r: 1.7, mk: 'truck', mo: { type: 'supply', cab: 'man' }, tags: ['veh'] });
 u('b_rifle', 'uk', 'Rifle Section', 'Rifle infantry', 'Professional riflemen with L85A3 rifles and an underslung grenade launcher. Can capture oil derricks. Fire and manoeuvre: every 14 s, lobs a 40 mm grenade at nearby enemy infantry or into an enemy-held building, flushing the garrison.', { nade: 1, hp: 130, speed: 5.5, cost: 180, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'tommy' }, tags: ['inf'], w: W('bullet', 12, 17, .34, { proj: 'tracer' }) });
 u('b_nlaw', 'uk', 'NLAW Team', 'Anti-tank infantry', 'Next-generation light anti-tank weapon. Predicted line of sight and an overfly-top-attack warhead: +40% damage against heavy armor. Short range, fast to reload.', { hp: 120, speed: 5.2, cost: 260, time: 6, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'tommy', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 66, 19, 2.2, { top: 1.4, proj: 'missile' }) });
 u('b_sapper', 'uk', 'Royal Engineer', 'Support infantry', 'Captures derricks, repairs nearby vehicles and finds hidden charges. Dig in: while standing still, infantry within 6 take 25% less damage and entrench in 2 s. Field works: lays bar mines and builds HESCO lines, razor wire and GPMG nests. Sweep: clears enemy mines, charges, wire and tank traps from an area.', { eng: 1, fort: 6, hp: 140, speed: 5.5, cost: 250, time: 6, armor: 'inf', r: .6, turn: 12, capt: true, det: 16, heal: { r: 7, rate: .02, tag: 'veh' }, mk: 'inf', mo: { kit: 'tommy' }, tags: ['inf'], w: W('bullet', 9, 15, .36, { proj: 'tracer' }) });
@@ -240,7 +242,7 @@ u('b_ajax', 'uk', 'Ajax', 'Recon vehicle', 'Tracked reconnaissance vehicle with 
 u('b_warrior', 'uk', 'Warrior', 'Infantry fighting vehicle', 'Tracked IFV with a 30 mm RARDEN cannon. Firing from the back: four infantry can ride inside and fire out.', { ride: 4, smoke: 1, hp: 560, speed: 10.5, cost: 750, time: 11, r: 1.7, mk: 'ifv', mo: { type: 'warrior' }, tags: ['veh', 'ifv'], w: W('autocannon', 24, 20, .34, { aa: true, proj: 'tracer', heavy: 1 }) });
 u('b_challenger', 'uk', 'Challenger 3', 'Main battle tank', 'Heavily armored, with a new 120 mm smoothbore. Dorchester armor: tank shells and missiles that hit it from the front do 20% less damage. Trophy active protection: shoots down one missile or drone every 12 s.', { front: 1, aps: 12, hp: 980, speed: 8.5, cost: 1100, time: 15, armor: 'heavy', r: 2, mk: 'tank', mo: { type: 'challenger' }, tags: ['veh', 'tank'], w: W('cannon', 108, 23, 2.1, { proj: 'shell' }) });
 u('b_archer', 'uk', 'Archer', 'Self-propelled howitzer', 'Wheeled 155 mm gun with a fully automatic loader. Fires a salvo and is gone before the reply lands. Shoot and scoot: after firing it drives 40% faster for 8 s and counter-battery radar cannot track it. Needs a Dstl Laboratory.', { scoot: 8, link: 1, req: 'tech', hp: 360, speed: 11, cost: 1250, time: 15, r: 1.9, mk: 'truck', mo: { type: 'archer' }, tags: ['veh', 'arty'], w: W('arty', 95, 50, 7, { splash: 5, minRange: 12, burst: 3, burstGap: .7, proj: 'arc' }) });
-u('b_mlrs', 'uk', 'M270 MLRS', 'Rocket artillery', 'Tracked launcher with twelve GMLRS guided rockets. Guided salvo: the rockets spread across every enemy near the target, one each in turn. Needs a Dstl Laboratory.', { split: 1, link: 1, req: 'tech', hp: 360, speed: 9.5, cost: 1800, time: 20, r: 1.9, mk: 'spg', mo: { type: 'mlrs' }, tags: ['veh', 'arty'], w: W('rocket', 90, 58, 12, { splash: 5, minRange: 14, burst: 8, burstGap: .26, proj: 'rocket' }) });
+u('b_mlrs', 'uk', 'M270 MLRS', 'Rocket artillery', 'Tracked launcher with twelve GMLRS guided rockets. Guided salvo: the rockets spread across every enemy near the target, one each in turn. Needs a Dstl Laboratory.', { split: 1, link: 1, swb: { up: 'u_b_2040', id: 'c_switch', n: 2 }, req: 'tech', hp: 360, speed: 9.5, cost: 1800, time: 20, r: 1.9, mk: 'spg', mo: { type: 'mlrs' }, tags: ['veh', 'arty'], w: W('rocket', 90, 58, 12, { splash: 5, minRange: 14, burst: 8, burstGap: .26, proj: 'rocket' }) });
 u('b_dragonfire', 'uk', 'DragonFire', 'Laser air defense', 'Truck-mounted laser directed-energy weapon. Burns drones out of the sky and shoots down rockets, shells and mortar rounds. Costs pennies a shot. Thermal lock: each hit on the same target heats it up, +15% damage per hit up to +60%. Needs a Dstl Laboratory.', { ramp: 4, req: 'tech', hp: 420, speed: 11, cost: 1000, time: 13, r: 1.8, pd: { range: 24, reload: 1 }, mk: 'truck', mo: { type: 'dragonfire' }, tags: ['veh', 'aa'], w: W('laser', 28, 26, .35, { aa: true, proj: 'beam' }) });
 u('b_wildcat', 'uk', 'Wildcat', 'Light attack helicopter', 'Fast scout helicopter carrying Martlet lightweight missiles that hit drones, helicopters and light vehicles. Sees far and detects hidden units.', { det: 26, paint: 1, hp: 320, speed: 18, cost: 900, time: 12, fly: true, alt: 10, armor: 'air', r: 1.9, sight: 40, mk: 'heli', mo: { type: 'wildcat' }, tags: ['air', 'heli'], w: W('missile', 40, 22, 1.2, { aa: true, proj: 'missile' }) });
 u('b_apache', 'uk', 'Apache AH-64E', 'Attack helicopter', 'Army Air Corps Apache with Longbow radar. Hellfire missiles and a 30 mm chain gun. Hunts tanks.', { link: 1, hp: 440, speed: 15, cost: 1450, time: 16, fly: true, alt: 10, armor: 'air', r: 2.2, mk: 'heli', mo: { type: 'apache' }, tags: ['air', 'heli'], w: W('missile', 82, 23, 1.8, { proj: 'missile' }), w2: W('autocannon', 14, 18, .25, { aa: true, proj: 'tracer' }) });
@@ -318,7 +320,7 @@ const BR = {
   tunnel: { size: 2, hp: 1800, cost: 450, time: 9, power: 0, sight: 22, req: 'barracks', stealth: 1, net: 12 },
   market: { size: 4, hp: 3200, cost: 1500, time: 20, power: 0, req: 'tech', income: 32 },
   wolfbay: { size: 4, hp: 3800, cost: 2200, time: 28, power: -4, req: 'tech', bw: 6 },
-  decoy: { size: 2, hp: 160, cost: 100, time: 4, power: 0, sight: 6, bait: 1 },
+  decoy: { size: 2, hp: 160, cost: 100, time: 4, power: 0, sight: 6, soft: 1, bait: 1 },
   super: { size: 6, hp: 6000, cost: 5000, time: 60, power: -8, req: 'tech', sight: 30, uniq: 1 },
   intel: { size: 5, hp: 4500, cost: 4200, time: 45, power: -6, req: 'tech', sight: 30, uniq: 1 },
   ied: { size: 1, hp: 60, cost: 120, time: 3, power: 0, sight: 8, stealth: 1, soft: 1, mine: { r: 2.6, dmg: 380, splash: 4.5 } },
@@ -505,28 +507,28 @@ for (const k in RES) [POW[k].bld, POW[k].res, POW[k].rt] = RES[k];
 /* One-of-N commitments. swap = seconds before it can be changed again, 0 = permanent. */
 export const CHOICE = {
   coalition: { req: 'tech', swap: 60, title: 'Doctrine', opts: [
-    { id: 'arms', name: 'Combined Arms', desc: 'Units take 13% less damage and ground units move 10% faster.' },
-    { id: 'prec', name: 'Precision Strike', desc: 'All weapons reach 12% farther. Marked targets take 35% extra instead of 20%.' },
-    { id: 'log', name: 'Expeditionary', desc: 'Units out of combat repair themselves. Chinooks carry 25% more and the Valor lifts two extra teams.' }] },
+    { id: 'arms', bot: 1.5, name: 'Combined Arms', desc: 'Units take 13% less damage and ground units move 10% faster.' },
+    { id: 'prec', bot: 3, name: 'Precision Strike', desc: 'All weapons reach 12% farther. Marked targets take 35% extra instead of 20%.' },
+    { id: 'log', bot: 1, name: 'Expeditionary', desc: 'Units out of combat repair themselves. Chinooks carry 25% more and the Valor lifts two extra teams.' }] },
   meridian: { req: 'power', swap: 8, title: 'Grid', opts: [
     { id: 'oc', name: 'Overcharge', desc: 'Production and base defenses run 25% faster. Power Blocks slowly burn down and blackouts last twice as long.' },
     { id: 'safe', name: 'Normal Load', desc: 'Run the grid within limits.' }] },
   ashfall: { req: 'market', swap: 0, title: 'Contraband', opts: [
-    { id: 'ap', name: 'AP Rockets', desc: 'RPG teams, T-55s and Technicals deal 25% more damage to heavy armor.' },
-    { id: 'camo', name: 'Camo Netting', desc: 'Gun Nests, Flak Nests, Mortar Teams and Scuds stay hidden until they fire.' },
-    { id: 'emp', name: 'EMP Warheads', desc: 'Grad, Scud and Shahed hits knock out buildings for 6 seconds and vehicles for 3.' }] },
+    { id: 'ap', bot: 2, name: 'AP Rockets', desc: 'RPG teams, T-55s and Technicals deal 25% more damage to heavy armor.' },
+    { id: 'camo', bot: 2, name: 'Camo Netting', desc: 'Gun Nests, Flak Nests, Mortar Teams and Scuds stay hidden until they fire.' },
+    { id: 'emp', bot: 1, name: 'EMP Warheads', desc: 'Grad, Scud and Shahed hits knock out buildings for 6 seconds and vehicles for 3.' }] },
   uk: { req: 'tech', swap: 0, title: 'Regimental Focus', opts: [
-    { id: 'rac', name: 'Royal Armoured Corps', desc: 'Tanks and IFVs gain 15% health and deal 10% more damage.', fx: [{ tags: ['tank', 'ifv'], hp: 1.15, dmg: 1.1 }] },
-    { id: 'air_assault', name: 'Air Assault', desc: 'Infantry moves 15% faster and helicopters gain 20% health.', fx: [{ tags: ['inf'], speed: 1.15 }, { tags: ['heli'], hp: 1.2 }] },
-    { id: 'raf', name: 'RAF Precision', desc: 'Aircraft and artillery deal 15% more damage and reach 10% farther.', fx: [{ tags: ['air', 'arty'], dmg: 1.15, range: 1.1 }] }] },
+    { id: 'rac', bot: 1.5, name: 'Royal Armoured Corps', desc: 'Tanks and IFVs gain 15% health and deal 10% more damage.', fx: [{ tags: ['tank', 'ifv'], hp: 1.15, dmg: 1.1 }] },
+    { id: 'air_assault', bot: 1, name: 'Air Assault', desc: 'Infantry moves 15% faster and helicopters gain 20% health.', fx: [{ tags: ['inf'], speed: 1.15 }, { tags: ['heli'], hp: 1.2 }] },
+    { id: 'raf', bot: 3, name: 'RAF Precision', desc: 'Aircraft and artillery deal 15% more damage and reach 10% farther.', fx: [{ tags: ['air', 'arty'], dmg: 1.15, range: 1.1 }] }] },
   russia: { req: 'tech', swap: 0, title: 'Doctrine', opts: [
-    { id: 'fires', name: 'Fire Superiority', desc: 'Artillery reaches 15% farther and fires 10% faster.', fx: [{ tags: ['arty'], range: 1.15, rof: 1.1 }] },
-    { id: 'echelon', name: 'Deep Battle', desc: 'Tanks and IFVs move 12% faster and gain 10% health.', fx: [{ tags: ['tank', 'ifv'], speed: 1.12, hp: 1.1 }] },
-    { id: 'glide', name: 'Glide Bombs', desc: 'Jets and drones deal 25% more damage and reach 15% farther.', fx: [{ tags: ['jet', 'drone'], dmg: 1.25, range: 1.15 }] }] },
+    { id: 'fires', bot: 3, name: 'Fire Superiority', desc: 'Artillery reaches 15% farther and fires 10% faster.', fx: [{ tags: ['arty'], range: 1.15, rof: 1.1 }] },
+    { id: 'echelon', bot: 0.7, name: 'Deep Battle', desc: 'Tanks and IFVs move 12% faster and gain 10% health.', fx: [{ tags: ['tank', 'ifv'], speed: 1.12, hp: 1.1 }] },
+    { id: 'glide', bot: 2, name: 'Glide Bombs', desc: 'Jets and drones deal 25% more damage and reach 15% farther.', fx: [{ tags: ['jet', 'drone'], dmg: 1.25, range: 1.15 }] }] },
   korea: { req: 'tech', swap: 0, title: 'Songun Line', opts: [
-    { id: 'human', name: 'Human Wave', desc: 'Infantry gains 20% health and fires 15% faster.', fx: [{ tags: ['inf'], hp: 1.2, rof: 1.15 }] },
-    { id: 'barrage', name: 'Artillery Belt', desc: 'Artillery deals 20% more damage.', fx: [{ tags: ['arty'], dmg: 1.2 }] },
-    { id: 'armor', name: 'Armored Fist', desc: 'Tanks and IFVs gain 15% health and move 10% faster.', fx: [{ tags: ['tank', 'ifv'], hp: 1.15, speed: 1.1 }] }] },
+    { id: 'human', bot: 1.5, name: 'Human Wave', desc: 'Infantry gains 20% health and fires 15% faster.', fx: [{ tags: ['inf'], hp: 1.2, rof: 1.15 }] },
+    { id: 'barrage', bot: 3, name: 'Artillery Belt', desc: 'Artillery deals 20% more damage.', fx: [{ tags: ['arty'], dmg: 1.2 }] },
+    { id: 'armor', bot: 0.7, name: 'Armored Fist', desc: 'Tanks and IFVs gain 15% health and move 10% faster.', fx: [{ tags: ['tank', 'ifv'], hp: 1.15, speed: 1.1 }] }] },
 };
 /* Unit upgrades, bought at a production building for money and time. Each applies to every unit carrying one of its tags, existing and future. */
 const up = (id, bld, name, cost, time, desc, tags, o) => ({ id, bld, name, cost, time, desc, tags, ...o });
@@ -572,6 +574,7 @@ export const UPG = {
     up('u_b_brimstone3', 'airfield', 'Brimstone 3', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_b_praetorian', 'airfield', 'Praetorian DASS', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25 }),
   ],
   russia: [
     up('u_r_ratnik', 'barracks', 'Ratnik Armour', 700, 30, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),

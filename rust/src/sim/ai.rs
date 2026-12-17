@@ -442,28 +442,39 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        // One doctrine for the match, never the safe one (JS `A.pick`).
-        let opts: Vec<String> = catalog.raw()["choices"][faction]["opts"]
+        // One doctrine for the match, never the safe one (JS `A.pick`),
+        // weighted by each option's `bot` value so a nation's bot leans on
+        // its real-world doctrine (missing weight = 1).
+        let opts: Vec<(String, f64)> = catalog.raw()["choices"][faction]["opts"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|o| o["id"].as_str())
-            .filter(|id| *id != "safe")
-            .map(str::to_owned)
+            .filter_map(|o| Some((o["id"].as_str()?, o["bot"].as_f64().unwrap_or(1.0).max(0.0))))
+            .filter(|(id, _)| *id != "safe")
+            .map(|(id, w)| (id.to_owned(), w))
             .collect();
-        let roll = self.bot_random();
+        let total: f64 = opts.iter().map(|(_, w)| w).sum();
+        let mut roll = self.bot_random() * total;
         let doctrine = opts
-            .get(((roll * opts.len() as f64) as usize).min(opts.len().saturating_sub(1)))
-            .cloned();
+            .iter()
+            .find(|(_, w)| {
+                roll -= w;
+                roll < 0.0
+            })
+            .or(opts.last())
+            .map(|(id, _)| id.clone());
+        // Tempo: mass armies attack sooner with smaller waves, professional
+        // ones later with bigger ones (`factions.<f>.ai`).
+        let tempo = |k: &str| f["ai"][k].as_f64().unwrap_or(1.0);
         // Every bot keeps its own first-wave clock (JS `A.first`).
-        let first = d.first * (0.5 + self.bot_random() * 0.5);
+        let first = d.first * (0.5 + self.bot_random() * 0.5) * tempo("first");
         self.bots.insert(
             owner,
             BotMemory {
                 build_order,
                 supply0: self.supply_share(),
                 wave: d.wave,
-                wave_value: 2600.0 * f64::from(d.wave) / 12.0,
+                wave_value: 2600.0 * f64::from(d.wave) / 12.0 * tempo("wave"),
                 capture_at: 20.0 + owner as f64 * 3.0,
                 misc_at: 30.0,
                 recall_at: never(),
@@ -1040,6 +1051,7 @@ impl Game {
         });
         // Factions of cheap masses (no grid, or a standing cost cut) keep a bigger floor.
         let masses = self.players[owner].faction.has_trait("rubble")
+            || self.players[owner].faction.has_trait("mass")
             || super::powers::faction_mod(self.players[owner].faction, "cost", &serde_json::json!({ "tags": ["inf"] }), None) < 0.9;
         let army_floor = if masses {
             30.min(12 + (t / 40.0) as usize)

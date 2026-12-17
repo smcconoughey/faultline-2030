@@ -505,7 +505,8 @@ fn comms_relay_hears_artillery_it_cannot_see() {
         );
     }
     let victim = spawn(&mut g, 0, "c_engineer", x, z);
-    let msta = spawn(&mut g, 1, "a_mortar", x, z + 33_000);
+    // Well outside US sight (+10% for its sensor network), in Scud range.
+    let msta = spawn(&mut g, 1, "a_scud", x, z + 50_000);
     g.reveals.push(Reveal {
         team: 1,
         x,
