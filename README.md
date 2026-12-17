@@ -1,88 +1,128 @@
 # Faultline 2030
 
-An original 3D modern-warfare RTS that runs in the browser. Skirmish against bots or other players on fourteen maps with three factions fielding real-world hardware: Raptors, Abrams, Apaches, T-90s, Hinds, Grads, Shaheds and more.
+An original modern-warfare RTS with a native desktop client written in Rust. Three factions field real-world hardware (Abrams, Apaches, Raptors, T-90s, Hinds, Grads, Shaheds, Zumwalts and more) across fifteen maps, against bots or other players on your network.
 
-## Play
-**Online:** the `Deploy to GitHub Pages` workflow publishes the game on every push to `main`. One-time setup: Settings → Pages → Source: GitHub Actions. The site is then at `https://<owner>.github.io/faultline-2030/`.
+This branch (`rust-rewrite`) holds the Rust desktop game in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
 
-**Locally:** serve the folder and open http://localhost:8000:
+## Download
 
+Test builds are published from every push to `rust-rewrite` on the [desktop-latest release](https://github.com/smcconoughey/faultline-2030/releases/tag/desktop-latest):
+
+| Platform | File | Run |
+| --- | --- | --- |
+| Windows 10/11 (x64) | [Faultline2030-windows-x64.zip](https://github.com/smcconoughey/faultline-2030/releases/download/desktop-latest/Faultline2030-windows-x64.zip) | Unzip and start `Faultline2030.exe` |
+| macOS 11+ (Apple silicon and Intel) | [Faultline2030-macos-universal.zip](https://github.com/smcconoughey/faultline-2030/releases/download/desktop-latest/Faultline2030-macos-universal.zip) | Unzip and open `Faultline 2030.app` |
+
+Everything (models, maps, textures, photos and sound) is inside the one executable; there is nothing to install.
+
+The builds are not signed with a paid certificate, so the operating system warns the first time:
+
+- **Windows:** SmartScreen says "Windows protected your PC" and names an unknown publisher. Choose **More info**, then **Run anyway**.
+- **macOS:** the app is only ad-hoc signed. Right-click (or Control-click) the app, choose **Open**, then **Open** again. On macOS 15 and later, if that only offers to move it to the Trash, open **System Settings > Privacy & Security** and click **Open Anyway** under the Faultline message.
+
+Allow the app through the firewall prompt (private networks) if you want to host or join LAN games.
+
+Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `~/Library/Application Support/Faultline2030` on macOS and `~/.local/share/Faultline2030` on Linux (`career.json` and `prefs.json`).
+
+## The game
+
+- **Three factions**, each with three generals and its own rules.
+  - *Atlantic Coalition*: networked precision. Scouts and drones mark targets for artillery and aircraft, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts.
+  - *Iron Meridian*: industrial mass. Formations fight harder together, the power grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
+  - *Ashfall Network*: hidden and cheap. No power grid, tunnels across the map, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
+- **Fifteen maps**: Dust Devil, Frostline, Breakwater Terminal, Serpent Pass and Tidewater Strait (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin and Polar Manifold (5), Six Winds (6), Iron Circuit and Twin Fronts (8).
+- **Terrain and high ground**: every map has hills. Firing down hits up to 15% harder and reaches up to 12% farther, crests block direct fire, climbing is slow and height adds sight. Selected units on a hill show a HIGH GROUND chip.
+- **Naval warfare**: every faction builds a naval yard on the coast and trains four ships of its own (Coalition Mark VI, Arleigh Burke, Virginia and Zumwalt; Meridian militia trawler, Type 022, Type 055 and Buyan-M; Ashfall Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow). Torpedoes and drone boats only hit ships, deck guns shell the shore, yards repair ships at the dock, and Pirate Skiffs board and capture damaged boats. Tidewater Strait is a two-island map built for it, and bots send fleets when both bases share a sea.
+- **Trenches and field works**: idle infantry dig in, and a group of six or more digs a trench in stages. Bases dig zigzag trench lines toward the nearest enemy that barracks units man on their own, with a wire belt further out. Engineers lay mines, sandbags, wire and MG nests.
+- **Upgrades**: faction upgrades plus two upgrades for every unit. Tier I is bought at the building that makes the unit; tier II also needs tier I and the faction's advanced building. They change stats and add perks such as armour, reactive armour, active protection, detection and self-repair.
+- **Powers, doctrines and late game**: each general has three researched powers and each faction three more, with command rank gating the stronger ones. One doctrine commitment per faction, superweapons, point defense and C-RAM magazines, counter-battery radar, SEAD and jamming, kill-chain marking, logistics strain and an optional strategic-points victory.
+- **Autonomous units**: Fury wingmen, the F-35 Lightning, Altius hunters, Robot Wolves and the Jiu Tian carrier take a zone and a standing order (Escort, Raid, Hunt, Strike, Swarm) and draw on bandwidth from command buildings.
+- **Battlefield**: garrisonable civilian buildings and strongpoints, Humvee and BTR riders, medics who revive, snipers, veterancy with named veterans, supply crates (cash, promotions, repairs, intel, reinforcements, ammunition and bonus Outpost buildings), field repair, haulers and oil derricks.
+- **Bots**: Easy, Medium, Hard and Brutal, ported from the browser AI. They pick openings, expand, defend, garrison, dig trenches, use powers, upgrades and autonomous units, and attack in growing waves.
+- **3D view**: the browser game's models, terrain and textures drawn with wgpu (Direct3D 12 or Vulkan on Windows, Metal on macOS), with shadows, ambient occlusion, bloom, battle effects, fog of war and an x-ray outline for units behind buildings. Buildings can be turned while placing them.
+- **Career**: command levels and titles, medals, contracts, records by faction and an after-action report with a battle timeline and MVP.
+- **Options and audio**: fullscreen or windowed, interface size, unit size, battle effects, scroll speed and edge scrolling, and master, effects, interface and music volumes (with mute in the background). Sound is mixed in stereo from recorded effects with a looping music bed.
+
+### Menus
+
+The main menu has **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick battle**, **Multiplayer**, **How to play**, **Service record**, **Options** and **Photo credits**.
+
+### Controls
+
+- Left click selects, drag box-selects, double-click selects every unit of that type. Right click moves, attacks, gathers, captures, repairs or sets a rally point.
+- Right-drag with units selected aims a formation: press where it should stand, drag the way it should face, release to deploy. Hold Ctrl on release for attack-move.
+- Right-drag with nothing selected (or Alt + right-drag), the arrow keys or the screen edge scroll. Middle-drag or `[` `]` rotate, the wheel or `+` `-` zoom toward the cursor.
+- `A` attack-move, `G` guard, `S` stop, `` ` `` every unit, `Ctrl+A` whole army, `.` next idle builder, `H` headquarters, `Space` last alert, `Esc` cancel or menu.
+- `Q W E R T Y` and `Z X C V B N` are the command grid, `F1`–`F9` fire powers.
+- `Ctrl` or `Shift` + `1-9` sets a control group, `1-9` recalls it, twice jumps to it.
+- While placing a building: Shift queues it behind the builder's current job (up to four), hold the right button still to turn it.
+- `F10` shows frame rate and game speed.
+
+## Multiplayer
+
+Up to 16 players (any mix of humans and bots) over LAN or the internet, with no account and no central server.
+
+- The host opens a game on the **Multiplayer** screen and reads out the join code. Guests on the same network see it in the list (UDP broadcast on port `20301`), or type the host's address, TCP port (default `20300`) and the code.
+- For internet play, forward the host's TCP port `20300`. An optional self-hosted directory lists public sessions: `cargo run --bin matchmaker --release` from `rust/`, UDP port `20302` by default. It does not relay traffic.
+- The host runs the authoritative lockstep simulation. Clients that drop reconnect by themselves and rejoin from a snapshot, a seat left empty for 60 seconds is taken over by a bot on every machine, and a checksum mismatch is repaired with one exact snapshot. Windows and macOS players can play together.
+- Join codes stop accidental joins; they are not encryption. Traffic is plain TCP/UDP, so only play on networks you trust.
+
+## Build from source
+
+You need stable Rust (edition 2021) via [rustup](https://rustup.rs). From the repository root:
+
+```sh
+npm run desktop          # release build and run (same as below)
+cargo run --manifest-path rust/desktop/Cargo.toml --release
+npm run desktop:debug    # debug build
 ```
-python3 -m http.server 8000
+
+On Linux, install the ALSA headers first (`sudo apt-get install libasound2-dev`). Linux builds work but are not published.
+
+The build embeds the photos in `art/`, rendered portraits in `rust/desktop/assets/portraits/`, textures in `tex/`, sounds in `audio/` and the exported models and maps in `rust/desktop/assets/` (see `rust/desktop/build.rs`). All of these are committed, so a plain `cargo run` needs nothing else.
+
+### Regenerating data and assets
+
+Only needed after changing the JavaScript reference in `src/`. Run from the repository root after `npm install`:
+
+- `npm run catalog:rust` rewrites `rust/data/catalog.json` (factions, generals, units, buildings, powers, upgrades, maps) and the height and blocker grids in `rust/data/terrain/` from `src/data.js` and `src/maps.js`.
+- `node tools/export-rust-assets.mjs` rewrites `rust/desktop/assets/models.bin.gz`, `maps/<id>.world.gz`, `maps/<id>.mini` and `tex/*.rgba.gz` using the browser game's own model and map code. It needs Playwright's Chromium for the canvas-painted textures. Do not pipe its output into `head`, which cuts the gzip files short.
+- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo.
+
+Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers) and `bonus.json` (crate Outpost buildings).
+
+## Tests
+
+```sh
+cd rust
+cargo test --locked                                       # simulation, bots, LAN, every system
+cargo check --locked --manifest-path desktop/Cargo.toml   # desktop client compiles
 ```
 
-or `npx http-server -p 8000`. Opening `index.html` straight from disk also works, but browsers block local textures that way, so terrain and models fall back to flat colours. three.js loads from a CDN, so the first load needs a connection.
+CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `rust-rewrite`.
 
-- **Skirmish** lets you pick the map, each slot's faction, general, team, colour and bot difficulty, plus starting cash, fog of war and graphics quality.
-- **Quick Battle** drops you into a random small map.
-- **Multiplayer** is peer to peer with no server. The host creates an invite code per guest, each guest sends back a reply code, and the host then sets up the match (remote players, bots and teams in any mix, up to the map's player count). Everyone should use the same browser engine; a checksum warns if games drift apart. A bot takes over for anyone who disconnects.
-- **How to Play** lists the controls. Short version: left-drag selects, right-click orders, `A` attack-moves, `` ` `` selects every unit (`Ctrl+A` the army; the row of buttons above the minimap does the same and lists your control groups), `Q W E R T Y` / `Z X C V B N` are the command grid, `F1`–`F6` fire powers, `Ctrl+1..9` sets control groups.
+Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 
-## Native frontend preview
+- `botmatch [map] [level]`: bot against bot for every faction pairing, with the winner.
+- `navalmatch [map] [level] [minutes] [pairing]`: bot matches with a naval report.
+- `pace [map] [level] [minutes] [seed] [f0,f1]`: build-order timings, income, army value and milliseconds per tick (`node tools/pace.mjs` prints the same report from the browser sim).
+- `pathscan [map] [minutes] [seed]`: how long ground units spend stuck or stacked.
+- `netprobe`: LAN round-trip and throughput probe.
+- `catalog`: lists the imported content.
 
-A Rust desktop tactical-client prototype now lives in `rust/desktop/`. On a
-machine with the Rust toolchain installed, run `npm run desktop` for a release
-build or `npm run desktop:debug` while developing. It currently provides a
-native skirmish and multiplayer launch controls plus a 2D tactical command
-view backed by the Rust simulation. The Rust multiplayer host supports up to
-16 total players, LAN discovery, direct public-address joins, an optional
-self-hosted lobby directory and checksum snapshot recovery. Public internet
-matches need a reachable forwarded host TCP port. The browser Three.js client
-remains the full game while the native frontend is developed.
+The browser reference has its own checks: `npm test`.
 
-## What is in it
-- **Factions**, each with its own rules and three generals:
-  - *Atlantic Coalition*: networked precision. Scouts and drones mark targets so artillery and aircraft hit harder, the airfield comes straight after power, vehicles take field kits (active protection, scout mast, repair), Firebases upgrade to C-RAM, TOW or counter-battery radar, and a Supply Drop Zone brings cargo flights.
-  - *Iron Meridian*: industrial mass. Ground units fight harder in formation and near a Command Track, the power grid can be overcharged for faster production at a risk, and you pick Heavy Industry (cheaper, faster builds) or a Cyber Operations Hub (income and EMP specialists).
-  - *Ashfall Network*: hidden and cheap. No power grid, tunnels that link the map, buildings that repair themselves, wrecks that turn into veterancy upgrades, roadside charges, decoys and a Black Market.
-- **Field repair**: units that have not been hit for 8 seconds slowly repair near their own headquarters, vehicle building or supply depot.
-- **Opening forks**: the tech chain is not linear. Several buildings accept any one of two or three prerequisites, so each faction has more than one opening.
-- **Researched powers**: each general has three powers and each faction three more (Tomahawk Salvo, Growler Jamming, Supply Airlift; Dongfeng Strike, Conscription Drive, Cyber Heist; Mortar Rain, Scrap Run, Decoy Field). Every power is researched once at a specific building, so strikes arrive only after the base can support them. A general's second and third powers also need command rank, earned by destroying enemy units and buildings and capturing derricks, and the third needs the faction's technology building standing.
-- **Commitments**: one doctrine choice per faction commits you to a style.
-- **Electronic warfare and point defense**: jammers shorten enemy sight and ground drones, C-RAM and lasers shoot down rockets and drones, stealth units need detectors. A C-RAM Firebase holds eight intercepts and then reloads for 8 seconds, so a salvo bigger than the magazine gets through.
-- **Breaking a defended base**: the late game has tools built for it.
-  - *Kill chain*: Satellite Scan and Coalition satellite passes mark the buildings they show for 30 seconds. Datalinked fire hits marked buildings harder, and guided rockets and Tomahawks aimed at them cannot be shot down.
-  - *Counter-battery*: artillery that fires in range of a radar Firebase, or anywhere on the map while the other side runs a Comms Relay, is shown and marked for 15 seconds, and idle Paladins and HIMARS in range fire back.
-  - *SEAD*: Growler Jamming silences air defenses, gun positions, C-RAM and radars for 15 seconds, crashes FPVs and Shaheds and slows Drone Workshops. HARM Strike sends six missiles at whatever is emitting.
-  - *Leonidas*: a Coalition microwave escort that burns out every small drone in a cone and gives its position away each time it fires.
-  - *Expeditionary C-RAM*: an upgrade that lets Avengers shoot down five rockets or one Scud before a 15 second reload.
-  - *Strike missions and Replicator*: autonomous units take a Strike order that goes for power plants, air defenses, radars and marked artillery. Replicator adds bandwidth and gives every HIMARS salvo two Switchblades.
-  - *Ashfall*: the Sapper digs a charge in under a building from 30 away, where no point defense can reach it; the Decoy Salvo empties C-RAM magazines before the real one lands; the Car Bomb passes for a supply pickup until it is close; and a building that falls can be rebuilt on its rubble at half price and twice the speed.
-  - *Power Marks*: past minute 15, a researched strike or disruption power can be marked up twice for cash and command rank. Each mark recharges it 15% faster, widens jamming and blackouts by 20%, and makes every hit take 5% of the maximum health of base defenses and power plants.
-- **Logistics strain**: an army worth more than the supply chain carries ($16,000, plus $3,000 per supply depot and $5,000 for the Coalition's Logistics AI) costs upkeep every second, in three bands shown beside the cash counter. Sitting on a huge army is expensive; using it is not.
-- **Strategic points**: optional, on by default. Derricks count 1, refineries 3 and a held strongpoint 2. From minute 12 the side that holds the most fills a meter by its lead every second, and a full meter wins the match. Derrick upgrades at the supply depot raise what they pay by 40%.
-- **Autonomous units**: Fury wingmen, the F-35 Lightning, Altius hunters, Robot Wolves and the Jiu Tian drone carrier take a zone and a standing order (Escort, Raid, Hunt, Strike, Swarm, Free hunt, Suppress) instead of direct control. They cost more than crewed units and draw on a bandwidth cap that comes from command buildings, so killing the building idles the robots. They avoid defenses they have seen, chase decoys and stall inside a Jammer Van's field. Meridian buildings can run as a Dark Factory that queues its own units; the Coalition can buy a Logistics AI for its supply chain.
-- **F-35 Lightning**: the Coalition's late-game strike fighter (needs a Comms Relay, 2 bandwidth). It hunts air defenses, gun positions and garrisons by itself, map-wide or inside a painted zone: it takes the least-covered site first, fires its two AARGM-ER missiles, flies home to rearm and goes out again, and scouts enemy bases when it knows of no target. It is stealthy: nothing can see or shoot it until it fires (then for 4 seconds) unless a detector, an Avenger's radar or an air-defense battery close by is tracking it.
-- **Cyber Specialists** (Meridian): besides shutting things down and siphoning cash, a specialist keeps the link on a building it has shut down and takes it over after 14 seconds (headquarters, air bases and strategic buildings excepted), and enemy units near it occasionally defect. The Deep Cover upgrade at the Cyber Operations Hub ($3,000) turns specialists into spies that stay unseen until they hack a building or turn a unit.
-- **Maps**: Dust Devil, Frostline, Breakwater Terminal and Serpent Pass (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin and Polar Manifold (5), Six Winds (6), Iron Circuit and Twin Fronts (8). Whiteout Pass and Twin Fronts default to teams.
-- **Objectives**: oil refineries pay $90 every 2 seconds and take 10 seconds to capture. Strongpoints are sandbagged blockhouses on key ground: they garrison like any civilian building, with the tall-building sight and range bonus and three times a house's hit points. Ground units shoot 15% farther at targets well below them and see 20% farther from high ground.
-- **Supply drops**: from 1:15, a crate parachutes onto contested ground about once a minute and shows on the minimap. The first ground unit to reach it opens it for $800, a field promotion for nearby units, a full repair, or an intel sweep that shows the enemy headquarters. Bots send their nearest fighter. Switch it off under Supply drops in the skirmish setup.
-- **Career**: every match earns career XP towards a command level and title (Recruit to General of the Army), saved in the browser. There are 14 medals (First Blood, Rampage, Tank Buster, Fortress, Giant Slayer and more), three standing contracts that pay bonus XP (for example "Destroy 25 enemy vehicles" or "Win on Frostline"), win streaks and personal records. The main menu shows your level and contracts; click it for the full service record. Leaving a match early counts as a loss.
-- **Battle feedback**: a live score in the top bar, announcements for first blood, multi-kills, medals and finished contracts, and named veterans: a unit promoted in the field gets a callsign, is announced at Elite and Heroic, and is mourned when it falls. The after-action report shows the score, an army-strength graph for every player, the most valuable unit, medals, records and the XP bar filling.
-- **Strategic buildings**: each faction has a superweapon (five minutes to charge; the impact area keeps burning afterwards). The Coalition and Meridian can build a launch complex: the rocket goes up 90 seconds after it is finished, and from then on every enemy headquarters is revealed for 3 seconds once a minute. Ashfall builds a Propaganda Tower instead, which unlocks Panic Broadcast: an enemy building shuts down and changes sides 8 seconds later unless its owner sells it first.
-- **Power**: Coalition Turbine Plants are cheap and quick, Meridian Power Blocks are big and slow. Each can research a reactor at its technology building that replaces the plant in the build menu with one that gives a third more power for a little more money.
-- **Economy**: haulers carry supplies from piles to a depot or the headquarters; rifle infantry capture oil derricks and refineries for steady income.
-- **Bots**: easy, medium, hard and brutal. They pick one of three openings, train a second builder inside the first minute and a half, start attacking on their own clock rather than all at once, build a base, defend it, capture derricks, garrison strongpoints and buildings near their base, keep driving lanes between their buildings, use powers, commitments, upgrades and autonomous units, and attack in waves that get bigger and more expensive as the game goes on. They favour tech units more as time passes, pull a beaten wave back to regroup, and send badly damaged vehicles home to repair.
+## Project layout
 
-## Layout
-- `index.html`: the built game (generated, do not edit by hand)
-- `src/`: the source, as ES modules
-  - `sim.js`: deterministic 30 Hz simulation with no rendering code. Every player input goes through `G.cmd(player, command)`, which is what multiplayer replays on every computer.
-  - `net.js`: WebRTC data-channel sessions with hand-swapped invite codes; the lockstep turn loop is in `main.js`
-  - `ai.js`: bot opponents
-  - `data.js`: factions, generals, units, buildings, powers, difficulty
-  - `maps.js`: map definitions and terrain generation
-  - `render.js`, `fx.js`, `kit.js`, `models_*.js`: renderer, particles and procedural models
-  - `ui.js`, `audio.js`, `main.js`, `index.tpl.html`: menus, HUD, sound, main loop, page template
-- `art/`: portrait photos (400x300), loaded by the HUD; a rendered cameo is used when one is missing
-- `CREDITS.md`: photo sources and licenses
-- `tools/`: build and test scripts (see `tools/README.md`)
+- `rust/`: the `faultline-core` crate, a deterministic 30 Hz simulation with no rendering code.
+  - `src/sim.rs` and `src/sim/`: the game rules, one module per system (`ai`, `naval`, `fieldworks`, `upgrades`, `elevation`, `vision`, `powers`, `defense`, `motion`, `garrison`, `logistics` and more).
+  - `src/lan.rs`, `src/network.rs`: LAN host and client, lockstep frames, snapshots and discovery. `src/bin/matchmaker.rs` is the internet directory.
+  - `src/data.rs`, `src/terrain.rs`, `src/career.rs`: catalog loading, height and blocker grids, career rules.
+  - `data/`: the exported catalog, terrain grids and Rust-only JSON additions.
+  - `tests/`: one integration test file per system. `examples/`: the headless tools above.
+  - `desktop/`: the `faultline-desktop` client (eframe + wgpu). `main.rs` (app and screens), `menu.rs`, `hud.rs`, `world.rs` (camera and input), `view3d.rs`, `assets3d.rs`, `shader.wgsl` and `blit.wgsl` (3D renderer and post pass), `fx.rs`, `trenches.rs`, `audio.rs`, `prefs.rs`, `career.rs`. `assets/` holds the exported models, maps, textures, portraits, fonts and help text.
+- `src/`: the browser game (JavaScript ES modules) that the Rust port follows.
+- `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the browser build and test scripts (see `tools/README.md`).
+- `art/`, `tex/`, `audio/`: unit photos, ground textures and sound effects. `CREDITS.md` lists photo sources and licenses.
 
-## Build
-```bash
-npm install
-```
-```bash
-npm run build
-```
-`npm run build:single` also embeds the portraits, giving one self-contained file.
+`rust/README.md` goes deeper into the simulation, data merging and the multiplayer protocol.
