@@ -570,6 +570,9 @@ pub struct Entity {
     /// Jammed workshop: research and production at half speed until this tick.
     #[serde(default)]
     pub slow_until: u64,
+    /// Where the stuck check last saw this unit (see `motion.rs`).
+    #[serde(default)]
+    pub stuck_from: (i32, i32),
     /// Jets: sitting on pad `home.1` of airfield `home.0`.
     #[serde(default)]
     pub parked: bool,
@@ -1628,6 +1631,7 @@ impl Game {
                 research: None,
                 jam_until: 0,
                 slow_until: 0,
+                stuck_from: (0, 0),
                 parked: false,
                 home: None,
                 ammo: ammo,
@@ -1894,14 +1898,25 @@ impl Game {
                         .get_mut(&id)
                         .filter(|e| e.inside.is_none())
                     {
+                        let was = entity.order.clone();
                         entity.order = match (&order, slots.get(&id)) {
                             (Order::Move { .. }, Some(&(x, z))) => Order::Move { x, z },
                             (Order::AttackMove { .. }, Some(&(x, z))) => Order::AttackMove { x, z },
                             (Order::Guard { radius, .. }, Some(&(x, z))) => Order::Guard { x, z, radius: *radius },
                             _ => order.clone(),
                         };
-                        entity.stuck = 0;
-                        entity.stuck_tries = 0;
+                        // The same order again (bots repeat theirs) keeps the stuck count.
+                        let same = match (&was, &entity.order) {
+                            (Order::Move { x: a, z: b }, Order::Move { x, z })
+                            | (Order::AttackMove { x: a, z: b }, Order::AttackMove { x, z }) => {
+                                i64::from(x - a).pow(2) + i64::from(z - b).pow(2) < 3000i64.pow(2)
+                            }
+                            _ => false,
+                        };
+                        if !same {
+                            entity.stuck = 0;
+                            entity.stuck_tries = 0;
+                        }
                         entity.sweep = None;
                         entity.tac.hold_face = (0, 0);
                         entity.tac.queue.clear();
@@ -2206,6 +2221,7 @@ impl Game {
                 research: None,
                 jam_until: 0,
                 slow_until: 0,
+                stuck_from: (0, 0),
                 parked: false,
                 home: None,
                 ammo: 0,
@@ -4245,7 +4261,7 @@ fn distance_sq(x1: i32, z1: i32, x2: i32, z2: i32) -> i64 {
     dx * dx + dz * dz
 }
 
-fn catalog_unit_capacity(id: Option<&str>) -> i32 {
+pub(crate) fn catalog_unit_capacity(id: Option<&str>) -> i32 {
     let Some(def) = id.and_then(|id| crate::data::GameCatalog::embedded().unit(id)) else {
         return 0;
     };
@@ -4351,8 +4367,9 @@ fn move_unit(
         return;
     }
     let infantry = entity.spec.class == UnitClass::Infantry;
+    let need = path_clearance(entity);
     if ground_line_clear(
-        terrain, snapshot, entity.id, entity.x, entity.z, x, z, infantry,
+        terrain, snapshot, need, entity.x, entity.z, x, z, infantry,
     ) {
         entity.path.clear();
         entity.path_index = 0;
@@ -4366,13 +4383,13 @@ fn move_unit(
     let goal_cell = terrain.world_cell(x, z);
     let next_blocked = entity.path.get(entity.path_index).is_some_and(|(wx, wz)| {
         let (cx, cz) = terrain.world_cell(*wx, *wz);
-        !walkable_with_buildings(terrain, snapshot, entity.id, cx, cz, infantry)
+        !walkable_with_buildings(terrain, snapshot, need, cx, cz, infantry)
     });
     if entity.path_target != Some(goal_cell) || next_blocked {
         entity.path = find_path(
             terrain,
             snapshot,
-            entity.id,
+            need,
             (entity.x, entity.z),
             (x, z),
             infantry,
@@ -4388,7 +4405,7 @@ fn move_unit(
         entity.path = find_path(
             terrain,
             snapshot,
-            entity.id,
+            need,
             (entity.x, entity.z),
             (x, z),
             infantry,
@@ -4418,7 +4435,7 @@ fn move_unit(
 fn ground_line_clear(
     terrain: &crate::terrain::TerrainMap,
     entities: &BuildingGrid,
-    mover: EntityId,
+    need: i64,
     x0: i32,
     z0: i32,
     x1: i32,
@@ -4436,7 +4453,7 @@ fn ground_line_clear(
         let x = (i64::from(x0) + dx * i / samples) as i32;
         let z = (i64::from(z0) + dz * i / samples) as i32;
         let (cx, cz) = terrain.world_cell(x, z);
-        if !walkable_with_buildings(terrain, entities, mover, cx, cz, infantry) {
+        if !walkable_with_buildings(terrain, entities, need, cx, cz, infantry) {
             return false;
         }
     }
@@ -4446,12 +4463,12 @@ fn ground_line_clear(
 fn walkable_with_buildings(
     terrain: &crate::terrain::TerrainMap,
     buildings: &BuildingGrid,
-    _mover: EntityId,
+    need: i64,
     cx: i32,
     cz: i32,
     infantry: bool,
 ) -> bool {
-    terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, infantry)
+    terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
 }
 
 /// Cells whose centre lies inside a building footprint, built once per tick
@@ -4459,13 +4476,25 @@ fn walkable_with_buildings(
 pub(crate) struct BuildingGrid {
     n: usize,
     cells: Vec<bool>,
-    /// The same with a vehicle's half-width of clearance: gaps between
-    /// buildings that only infantry fit through are closed to vehicles.
-    wide: Vec<bool>,
+    /// Distance from each cell's centre to the nearest wall, milli-units
+    /// (capped), so a path only uses gaps the mover's body fits through.
+    gap: Vec<u16>,
 }
 
-/// Clearance vehicles keep from walls when they plan a path, milli-units.
+/// Least clearance vehicles keep from walls when they plan a path, and the
+/// farthest from a wall the grid measures, milli-units.
 const VEHICLE_CLEARANCE: i64 = 1600;
+const GAP_REACH: i64 = 4500;
+
+/// Clearance from walls a unit's paths keep: its body, as buildings push
+/// it out (`keep_off_buildings`), and a little room to steer.
+fn path_clearance(e: &Entity) -> i64 {
+    if e.spec.class == UnitClass::Infantry {
+        500
+    } else {
+        (motion::radius(e) * 85 / 100 + 300).clamp(VEHICLE_CLEARANCE, GAP_REACH - 100)
+    }
+}
 
 impl BuildingGrid {
     fn new(
@@ -4476,39 +4505,41 @@ impl BuildingGrid {
             return Self {
                 n: 0,
                 cells: Vec::new(),
-                wide: Vec::new(),
+                gap: Vec::new(),
             };
         };
         let n = terrain.n;
         let mut cells = vec![false; n * n];
-        let mut wide = vec![false; n * n];
+        let mut gap = vec![u16::MAX; n * n];
         for f in entities.values().filter_map(footprint::of) {
             // Half a metre of clearance round the walls, so paths keep a
             // vehicle's body off them, not just its centre.
-            let reach = (f.extent() + VEHICLE_CLEARANCE) as i32;
+            let reach = (f.extent() + GAP_REACH) as i32;
             let (x0, z0) = terrain.world_cell(f.x - reach, f.z - reach);
             let (x1, z1) = terrain.world_cell(f.x + reach, f.z + reach);
             for cz in z0.max(0)..=z1.min(n as i32 - 1) {
                 for cx in x0.max(0)..=x1.min(n as i32 - 1) {
                     let (wx, wz) = terrain.cell_center(cx, cz);
-                    if f.contains(wx, wz, VEHICLE_CLEARANCE) {
-                        wide[cz as usize * n + cx as usize] = true;
-                        if f.contains(wx, wz, 500) {
-                            cells[cz as usize * n + cx as usize] = true;
+                    let d = f.gap(wx, wz);
+                    if d < GAP_REACH {
+                        let at = cz as usize * n + cx as usize;
+                        gap[at] = gap[at].min(d as u16);
+                        if d < 500 {
+                            cells[at] = true;
                         }
                     }
                 }
             }
         }
-        Self { n, cells, wide }
+        Self { n, cells, gap }
     }
 
-    fn blocked_for(&self, cx: i32, cz: i32, infantry: bool) -> bool {
+    fn blocked_for(&self, cx: i32, cz: i32, need: i64) -> bool {
         cx >= 0
             && cz >= 0
             && (cx as usize) < self.n
             && (cz as usize) < self.n
-            && if infantry { &self.cells } else { &self.wide }[cz as usize * self.n + cx as usize]
+            && i64::from(self.gap[cz as usize * self.n + cx as usize]) < need
     }
 
     fn blocked(&self, cx: i32, cz: i32) -> bool {
@@ -4538,7 +4569,7 @@ thread_local! {
 fn find_path(
     terrain: &crate::terrain::TerrainMap,
     entities: &BuildingGrid,
-    mover: EntityId,
+    need: i64,
     start: (i32, i32),
     target: (i32, i32),
     infantry: bool,
@@ -4546,7 +4577,7 @@ fn find_path(
     let (scx, scz) = terrain.world_cell(start.0, start.1);
     let (tcx, tcz) = terrain.world_cell(target.0, target.1);
     let nearest = |cx: i32, cz: i32, radius: i32| -> Option<(i32, i32)> {
-        if walkable_with_buildings(terrain, entities, mover, cx, cz, infantry) {
+        if walkable_with_buildings(terrain, entities, need, cx, cz, infantry) {
             return Some((cx, cz));
         }
         for r in 1..=radius {
@@ -4557,7 +4588,7 @@ fn find_path(
                         continue;
                     }
                     let q = (cx + dx, cz + dz);
-                    if walkable_with_buildings(terrain, entities, mover, q.0, q.1, infantry) {
+                    if walkable_with_buildings(terrain, entities, need, q.0, q.1, infantry) {
                         // Closest by straight-line distance, not scan order.
                         let d = i64::from(dx * dx + dz * dz);
                         if best.is_none_or(|(bd, _)| d < bd) {
@@ -4621,7 +4652,7 @@ fn find_path(
                 1 => true,
                 2 => false,
                 _ => {
-                    let ok = walkable_with_buildings(terrain, entities, mover, x, z, infantry);
+                    let ok = walkable_with_buildings(terrain, entities, need, x, z, infantry);
                     open_mask[i] = if ok { 1 } else { 2 };
                     ok
                 }
@@ -4724,13 +4755,13 @@ fn find_path(
     if found {
         if let Some(&(lx, lz)) = points.last() {
             if ground_line_clear(
-                terrain, entities, mover, lx, lz, target.0, target.1, infantry,
+                terrain, entities, need, lx, lz, target.0, target.1, infantry,
             ) {
                 points.push(target);
             }
         }
     }
-    smooth_path(terrain, entities, mover, start_point(terrain, start), points, infantry)
+    smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry)
 }
 
 fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, i32) {
@@ -4744,7 +4775,7 @@ fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, 
 fn smooth_path(
     terrain: &crate::terrain::TerrainMap,
     entities: &BuildingGrid,
-    mover: EntityId,
+    need: i64,
     from: (i32, i32),
     points: Vec<(i32, i32)>,
     infantry: bool,
@@ -4763,7 +4794,7 @@ fn smooth_path(
             if ground_line_clear(
                 terrain,
                 entities,
-                mover,
+                need,
                 anchor.0,
                 anchor.1,
                 points[k].0,
