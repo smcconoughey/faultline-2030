@@ -89,10 +89,7 @@ fn path() -> Option<std::path::PathBuf> {
 pub fn get() -> Prefs {
     let mut g = PREFS.lock().unwrap_or_else(|e| e.into_inner());
     *g.get_or_insert_with(|| {
-        let mut p: Prefs = path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let mut p: Prefs = path().and_then(|p| crate::career::read_json(&p)).unwrap_or_default();
         // FL_UI_SCALE / FL_UNIT_SCALE override for testing.
         if let Some(v) = std::env::var("FL_UI_SCALE")
             .ok()
@@ -119,11 +116,8 @@ pub fn set(mut p: Prefs) {
     crate::audio::apply(p.levels());
     *PREFS.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
     if let Some(path) = path() {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).ok();
-        }
         if let Ok(s) = serde_json::to_string_pretty(&p) {
-            std::fs::write(path, s).ok();
+            let _ = crate::career::write_atomic(&path, s.as_bytes());
         }
     }
 }

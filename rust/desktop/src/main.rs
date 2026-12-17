@@ -8,7 +8,7 @@
 use eframe::egui::{self, Color32, Pos2, Vec2};
 use faultline_core::{
     Command, Config, EntityId, Faction, Game, LanAdvertisement, LanClient, LanEvent,
-    LanHost, PlayerConfig,
+    PlayerConfig,
 };
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,7 @@ mod assets3d;
 mod career;
 mod cat;
 mod fx;
+mod hosting;
 mod hud;
 mod icons;
 mod menu;
@@ -60,21 +61,21 @@ fn main() -> eframe::Result {
 /// Where the match runs: on this machine, hosted for LAN guests, or joined.
 pub enum Source {
     Local(Box<Game>),
-    Host(Box<LanHost>),
+    Host(Box<hosting::HostRun>),
     Client(Box<LanClient>),
 }
 impl Source {
     pub fn game(&self) -> &Game {
         match self {
             Source::Local(g) => g,
-            Source::Host(h) => &h.game,
+            Source::Host(h) => h.view(),
             Source::Client(c) => &c.game,
         }
     }
     pub fn game_mut(&mut self) -> &mut Game {
         match self {
             Source::Local(g) => g,
-            Source::Host(h) => &mut h.game,
+            Source::Host(h) => h.view_mut(),
             Source::Client(c) => &mut c.game,
         }
     }
@@ -282,7 +283,7 @@ impl Match {
         let queueing = matches!(c, Command::QueueBuild { .. });
         let r = match &mut self.src {
             Source::Local(g) => g.command(me, c),
-            Source::Host(h) => h.submit_local(c).map(|_| ()),
+            Source::Host(h) => h.lock().host.submit_local(c).map(|_| ()),
             Source::Client(cl) => cl.submit(c).map(|_| ()),
         };
         match r {
@@ -348,10 +349,22 @@ impl Match {
         self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
         let mut to_ai: Vec<usize> = Vec::new();
+        let mut host_moved = false;
         let seat_name = |seats: &[Seat], p: usize| seats.get(p).map_or_else(|| format!("Player {}", p + 1), |s| s.name.clone());
         match &mut self.src {
-            Source::Host(h) => {
-                h.poll();
+            Source::Host(run) => {
+                if run.sync() {
+                    host_moved = true;
+                }
+                let mut guard = run.lock();
+                let h = &mut guard.host;
+                for (p, name) in h.names() {
+                    if let Some(s) = self.seats.get_mut(p) {
+                        if s.ai.is_none() && p != 0 {
+                            s.name = name;
+                        }
+                    }
+                }
                 for ev in h.drain_events() {
                     match ev {
                         LanEvent::PeerJoined { player, name } => {
@@ -393,6 +406,13 @@ impl Match {
             }
             Source::Client(c) => {
                 c.poll();
+                for (&p, name) in c.names() {
+                    if let Some(s) = self.seats.get_mut(p) {
+                        if s.ai.is_none() && p != c.player {
+                            s.name = name.clone();
+                        }
+                    }
+                }
                 for ev in c.drain_events() {
                     match ev {
                         LanEvent::Reconnected => notes.push(("Reconnected to the host.".into(), MsgKind::Good)),
@@ -440,6 +460,10 @@ impl Match {
         for (text, kind) in notes {
             self.msg(&text, kind, None);
         }
+        if host_moved {
+            // The clock thread ran while the window was away.
+            self.after_tick();
+        }
         let frozen = (self.paused || self.overlay != Overlay::None || self.ended.as_ref().is_some_and(|e| !e.can_watch))
             && !self.src.online();
         if frozen {
@@ -462,7 +486,9 @@ impl Match {
                     }
                     g.step();
                 }
-                Source::Host(h) => h.step(),
+                Source::Host(h) => {
+                    h.step();
+                }
                 Source::Client(c) => c.step(),
             }
             self.after_tick();
@@ -490,7 +516,9 @@ impl Match {
         let g = self.src.game();
         // Income: credits gained between ticks (spending shows as a drop).
         let creds: Vec<i32> = g.players.iter().map(|p| p.credits).collect();
-        let values: Option<Vec<i64>> = (g.tick % (faultline_core::TICKS_PER_SECOND as u64 * 10) == 0).then(|| {
+        // Every 10 s of game time (also when several ticks arrive at once).
+        let samples = self.stats.first().map_or(0, |s| s.hist.len() as u64);
+        let values: Option<Vec<i64>> = (g.tick / (faultline_core::TICKS_PER_SECOND as u64 * 10) > samples).then(|| {
             (0..g.players.len())
                 .map(|p| {
                     g.entities
@@ -622,6 +650,8 @@ pub struct App {
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
     pub loading: Option<(menu::Setup, u8)>,
+    /// The setup page is setting up a LAN game (from Multiplayer).
+    pub lan_setup: bool,
 }
 
 impl App {
@@ -674,6 +704,7 @@ impl App {
             discovered: Vec::new(),
             gpu_3d,
             loading: None,
+            lan_setup: false,
         };
         // FL_OPTIONS=1 opens the Options screen (screenshots).
         if std::env::var_os("FL_OPTIONS").is_some() {
@@ -1049,11 +1080,13 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
             name: match s.kind {
                 menu::SlotKind::You => "You".into(),
                 menu::SlotKind::Ai(l) => format!("{} AI {}", cat::difficulty_names()[l as usize].1, i + 1),
-                menu::SlotKind::Closed => String::new(),
+                menu::SlotKind::Guest | menu::SlotKind::Closed => String::new(),
             },
             color: s.color,
             ai: match s.kind {
                 menu::SlotKind::Ai(l) => Some(l),
+                // A LAN seat left over from the LAN setup plays as a bot here.
+                menu::SlotKind::Guest => Some(1),
                 _ => None,
             },
         })
@@ -1155,6 +1188,11 @@ impl eframe::App for App {
                 m.step();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 hud::draw(ui, m, &mut self.art);
+                if menu::lobby(ui, m) {
+                    self.quit_match();
+                    ctx.request_repaint();
+                    return;
+                }
                 if ui.input(|i| i.key_pressed(egui::Key::F10)) {
                     m.perf.show = !m.perf.show;
                 }
