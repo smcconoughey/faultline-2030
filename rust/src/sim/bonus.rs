@@ -93,6 +93,9 @@ impl Game {
                     e.hp = 0;
                 }
                 self.players[owner].credits = self.players[owner].credits.saturating_add(take);
+                if take > 0 {
+                    self.events.push(GameEvent::Cash { owner, at: (x, z), amount: take });
+                }
             }
             let r = (b["r"].as_f64().unwrap_or(0.0) * 1000.0) as i64;
             if r <= 0 {

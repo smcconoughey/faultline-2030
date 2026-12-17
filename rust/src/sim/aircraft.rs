@@ -365,11 +365,7 @@ fn jet(
                         && t.inside.is_none()
                         && teams[t.owner] != team
                         && (!fog || vision.visible(team, t.x, t.z))
-                        && if airborne(t) {
-                            e.spec.aa
-                        } else {
-                            e.spec.can_target_ground
-                        }
+                        && e.spec.can_hit(t)
                 })
                 .filter_map(|t| {
                     let d = hypot(t.x - b.x, t.z - b.z);

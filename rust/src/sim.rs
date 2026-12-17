@@ -48,6 +48,8 @@ fn fog_default() -> bool {
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
+/// Most units one order may move: a whole late-game army fits.
+pub const MAX_ORDER_IDS: usize = 400;
 pub const TICKS_PER_SECOND: u32 = 30;
 pub type EntityId = u32;
 
@@ -213,6 +215,10 @@ pub struct UnitSpec {
     pub secondary_reload_ticks: u32,
     pub secondary_damage_kind: DamageKind,
     pub secondary_splash_milli: i32,
+    #[serde(default)]
+    pub secondary_aa: bool,
+    #[serde(default)]
+    pub secondary_ag: bool,
     pub splash_milli: i32,
     pub min_range_milli: i32,
     pub burst: u16,
@@ -245,6 +251,8 @@ impl UnitSpec {
             secondary_reload_ticks: 1,
             secondary_damage_kind: DamageKind::None,
             secondary_splash_milli: 0,
+            secondary_aa: false,
+            secondary_ag: false,
             splash_milli: 0,
             min_range_milli: 0,
             burst: 1,
@@ -276,6 +284,8 @@ impl UnitSpec {
             secondary_reload_ticks: 1,
             secondary_damage_kind: DamageKind::None,
             secondary_splash_milli: 0,
+            secondary_aa: false,
+            secondary_ag: false,
             splash_milli: 0,
             min_range_milli: 0,
             burst: 1,
@@ -299,6 +309,57 @@ impl UnitSpec {
             && self.range_milli >= 0
             && self.reload_ticks > 0
             && self.cost >= 0
+    }
+
+    fn mount_hits(aa: bool, ag: bool, kind: DamageKind, t: &Entity) -> bool {
+        kind != DamageKind::None
+            && if airborne(t) { aa } else { ag }
+            && damage_multiplier_milli(kind, t.spec.class) > 0
+    }
+
+    pub(crate) fn main_hits(&self, t: &Entity) -> bool {
+        self.damage > 0 && Self::mount_hits(self.aa, self.can_target_ground, self.damage_kind, t)
+    }
+
+    pub(crate) fn second_hits(&self, t: &Entity) -> bool {
+        self.secondary_damage > 0
+            && Self::mount_hits(self.secondary_aa, self.secondary_ag, self.secondary_damage_kind, t)
+    }
+
+    pub fn can_hit(&self, t: &Entity) -> bool {
+        self.main_hits(t) || self.second_hits(t)
+    }
+
+    /// The mount to use on `t`: the main weapon, unless only the second one
+    /// can hurt it or reach it from here.
+    pub(crate) fn armed_for(&self, t: &Entity, dist_sq: i64) -> Self {
+        let main = self.main_hits(t);
+        let beyond = dist_sq > i64::from(self.range_milli).pow(2)
+            && self.secondary_range_milli > self.range_milli;
+        if !self.second_hits(t) || (main && !beyond) {
+            return *self;
+        }
+        Self {
+            damage: self.secondary_damage,
+            range_milli: self.secondary_range_milli,
+            reload_ticks: self.secondary_reload_ticks,
+            damage_kind: self.secondary_damage_kind,
+            splash_milli: self.secondary_splash_milli,
+            min_range_milli: 0,
+            burst: 1,
+            burst_gap_ticks: 0,
+            aa: self.secondary_aa,
+            ag: self.secondary_ag,
+            can_target_ground: self.secondary_ag,
+            vs_inf_milli: 1000,
+            heavy_milli: 1000,
+            top_milli: 1000,
+            bld_bonus_milli: 1000,
+            emp_ticks: 0,
+            burn_damage: 0,
+            burn_ticks: 0,
+            ..*self
+        }
     }
 
     /// Build the simulation's basic combat/movement stats from an authored
@@ -412,6 +473,8 @@ impl UnitSpec {
                 .and_then(DamageKind::from_catalog)
                 .unwrap_or(DamageKind::None),
             secondary_splash_milli: (alt["splash"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
+            secondary_aa: alt["aa"].as_bool().unwrap_or(false),
+            secondary_ag: alt["ag"].as_bool().unwrap_or(true),
         };
         spec.valid().then_some(spec)
     }
@@ -1737,7 +1800,7 @@ impl Game {
                 if pile.is_some_and(|id| !self.piles.iter().any(|p| p.id == id && p.amount > 0)) {
                     return Err(GameError::InvalidCommand);
                 }
-                if ids.is_empty() || ids.len() > 80 {
+                if ids.is_empty() || ids.len() > MAX_ORDER_IDS {
                     return Err(GameError::InvalidCommand);
                 }
                 for id in &ids {
@@ -1873,7 +1936,7 @@ impl Game {
                         }
                     }
                 }
-                if ids.is_empty() || ids.len() > 80 {
+                if ids.is_empty() || ids.len() > MAX_ORDER_IDS {
                     return Err(GameError::InvalidCommand);
                 }
                 // Validate the entire batch before mutating any entity.
@@ -2526,7 +2589,11 @@ impl Game {
             {
                 continue;
             }
-            let mut range = f64::from(e.spec.range_milli);
+            let mut range = f64::from(e.spec.range_milli.max(if e.spec.secondary_damage > 0 {
+                e.spec.secondary_range_milli
+            } else {
+                0
+            }));
             if let Some(c) = e.inside {
                 let firing = e.fire_from > 0
                     && matches!(e.order, Order::Idle)
@@ -2587,11 +2654,7 @@ impl Game {
                 {
                     continue;
                 }
-                let hittable = if airborne(t) {
-                    e.spec.aa
-                } else {
-                    e.spec.can_target_ground
-                };
+                let hittable = e.spec.can_hit(t);
                 if !hittable || !naval::may_hit(e, t) {
                     continue;
                 }
@@ -2626,7 +2689,7 @@ impl Game {
                 // Threats first: whatever can hurt us, and above all whatever
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
-                    && if airborne(e) { t.spec.aa } else { t.spec.can_target_ground };
+                    && t.spec.can_hit(e);
                 if t.kind == EntityKind::Building {
                     score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
                 } else if t.spec.damage <= 0 {
@@ -2679,13 +2742,16 @@ impl Game {
             }
             let can_hit = t.spec.damage > 0
                 && t.emp_ticks == 0
-                && if airborne(src) { t.spec.aa } else { t.spec.can_target_ground }
+                && t.spec.can_hit(src)
                 && naval::may_hit(t, src);
             let seen = self.sees(team, src);
             let (sx, sz, range) = (src.x, src.z, t.spec.range_milli);
             let order = t.order.clone();
             let cur_harmless = match t.order {
-                Order::Attack { target } if target != by => self.entities.get(&target).is_none_or(|c| c.hp <= 0 || c.spec.damage <= 0),
+                // Only targets it picked itself; an attack you ordered stands.
+                Order::Attack { target } if target != by && t.resume.is_some() => {
+                    self.entities.get(&target).is_none_or(|c| c.hp <= 0 || c.spec.damage <= 0)
+                }
                 _ => false,
             };
             let Some(t) = self.entities.get_mut(&id) else { continue };
@@ -2957,6 +3023,14 @@ impl Game {
                     } else {
                         entity.cooldown = entity.cooldown.max(15);
                     }
+                }
+            }
+            // Stunned, EMP'd or hacked: guns and tracks stop mid-fight.
+            if entity.emp_ticks > 0 && !airborne(entity) {
+                entity.cooldown = entity.cooldown.max(1);
+                if entity.kind == EntityKind::Unit {
+                    entity.path.clear();
+                    continue;
                 }
             }
             if let Some(carrier) = entity.inside {
@@ -3243,13 +3317,24 @@ impl Game {
                     if let Some(other) = snapshot.get(&target) {
                         let dx = i64::from(entity.x) - i64::from(other.x);
                         let dz = i64::from(entity.z) - i64::from(other.z);
-                        let mut range = i64::from(entity.spec.range_milli);
+                        if other.kind != EntityKind::Building
+                            && entity.spec.damage > 0
+                            && !entity.spec.can_hit(other)
+                        {
+                            entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                            entity.leash = None;
+                            entity.path.clear();
+                            entity.path_target = None;
+                            continue;
+                        }
+                        let arm = entity.spec.armed_for(other, dx * dx + dz * dz);
+                        let mut range = i64::from(arm.range_milli);
                         if entity.inside.is_some() {
                             range = range * i64::from(entity.fire_from) / 1000;
                         }
                         range = range * spot.link_range(entity, other) / 1000;
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
-                        let range = range.max(i64::from(entity.spec.min_range_milli));
+                        let range = range.max(i64::from(arm.min_range_milli));
                         if entity.dig.trench.is_some()
                             && entity.resume.is_some()
                             && dx * dx + dz * dz > range * range
@@ -3266,7 +3351,7 @@ impl Game {
                         {
                             if entity.cooldown == 0 {
                                 let target_class = snapshot[&target].spec.class;
-                                let weapon = entity.spec;
+                                let weapon = arm;
                                 let valid_class = if airborne(&snapshot[&target]) {
                                     weapon.aa
                                 } else {
@@ -3520,7 +3605,7 @@ impl Game {
                                             }
                                         }
                                     }
-                                    entity.cooldown = entity.spec.reload_ticks;
+                                    entity.cooldown = arm.reload_ticks;
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
                                         by: entity.id,
@@ -3563,11 +3648,7 @@ impl Game {
                                     distance_sq(entity.x, entity.z, e.x, e.z) <= range * range
                                 })
                                 .filter(|e| {
-                                    if airborne(e) {
-                                        entity.spec.aa
-                                    } else {
-                                        entity.spec.can_target_ground
-                                    }
+                                    entity.spec.can_hit(e)
                                 })
                                 .min_by_key(|e| distance_sq(entity.x, entity.z, e.x, e.z))
                             {
@@ -3583,7 +3664,10 @@ impl Game {
                     let low_power = power_snapshot
                         .get(entity.owner)
                         .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
-                    if entity.emp_ticks == 0 && !low_power && !(entity.slow_until > tick && tick % 2 == 0) {
+                    if entity.emp_ticks == 0
+                        && !(low_power && tick % 2 == 1)
+                        && !(entity.slow_until > tick && tick % 2 == 0)
+                    {
                         // A computer player builds at its difficulty's pace.
                         let k = handicap.get(entity.owner).map_or(1000, |h| h.0) as u64;
                         let steps = ((tick + 1) * k / 1000 - tick * k / 1000) as u32;
@@ -3992,14 +4076,6 @@ impl Game {
             player.power = 0;
             player.power_use = 0;
         }
-        for (owner, player) in self.players.iter().enumerate() {
-            if previous.get(owner).copied().unwrap_or(false) != player.low_power {
-                self.events.push(GameEvent::LowPower {
-                    owner,
-                    active: player.low_power,
-                });
-            }
-        }
         let catalog = crate::data::GameCatalog::embedded();
         for entity in self.entities.values() {
             if entity.kind != EntityKind::Building
@@ -4026,6 +4102,14 @@ impl Game {
         for player in &mut self.players {
             player.low_power =
                 player.faction != Faction::Ashfall && player.power_use > player.power;
+        }
+        for (owner, player) in self.players.iter().enumerate() {
+            if previous.get(owner).copied().unwrap_or(false) != player.low_power {
+                self.events.push(GameEvent::LowPower {
+                    owner,
+                    active: player.low_power,
+                });
+            }
         }
     }
 
@@ -4060,6 +4144,8 @@ impl Game {
                 u64::from(spec.secondary_reload_ticks),
                 spec.secondary_damage_kind as u64,
                 spec.secondary_splash_milli as u64,
+                u64::from(spec.secondary_aa),
+                u64::from(spec.secondary_ag),
                 spec.splash_milli as u64,
                 spec.min_range_milli as u64,
                 u64::from(spec.burst),

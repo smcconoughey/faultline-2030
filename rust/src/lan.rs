@@ -2665,6 +2665,8 @@ fn parse_any_command(v: &Value) -> Option<Command> {
                     secondary_reload_ticks: 1,
                     secondary_damage_kind: DamageKind::None,
                     secondary_splash_milli: 0,
+                    secondary_aa: false,
+                    secondary_ag: false,
                 },
             }
         }

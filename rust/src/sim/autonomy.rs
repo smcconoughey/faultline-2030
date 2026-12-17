@@ -394,11 +394,7 @@ impl Game {
             {
                 continue;
             }
-            let hittable = if super::airborne(t) {
-                e.spec.aa
-            } else {
-                e.spec.can_target_ground
-            };
+            let hittable = e.spec.can_hit(t);
             if !hittable {
                 continue;
             }
