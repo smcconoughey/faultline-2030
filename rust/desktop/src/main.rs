@@ -682,11 +682,7 @@ impl App {
             for (i, sl) in s.slots.iter_mut().enumerate() {
                 if i == 0 && upg.is_some() {
                     sl.kind = menu::SlotKind::You;
-                    sl.faction = Some(match upg.as_deref() {
-                        Some("meridian") => Faction::Meridian,
-                        Some("ashfall") => Faction::Ashfall,
-                        _ => Faction::Coalition,
-                    });
+                    sl.faction = Some(upg.as_deref().and_then(Faction::from_key).unwrap_or(Faction::Coalition));
                 } else if play.is_none() || i > 0 {
                     sl.kind = menu::SlotKind::Ai(2);
                 }
@@ -694,7 +690,7 @@ impl App {
             // FL_FACTIONS=coalition,ashfall: pick the sides (screenshots).
             if let Ok(v) = std::env::var("FL_FACTIONS") {
                 for (sl, f) in s.slots.iter_mut().zip(v.split(',')) {
-                    sl.faction = [Faction::Coalition, Faction::Meridian, Faction::Ashfall].into_iter().find(|x| x.key() == f);
+                    sl.faction = Faction::from_key(f);
                 }
             }
             // FL_NOFOG: watch with fog of war off.
@@ -1002,7 +998,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     }
     let factions: Vec<Faction> = active
         .iter()
-        .map(|s| s.faction.unwrap_or_else(|| cat::FACTIONS[roll(3)]))
+        .map(|s| s.faction.unwrap_or_else(|| cat::PLAYABLE[roll(cat::PLAYABLE.len())]))
         .collect();
     let generals: Vec<String> = active
         .iter()
@@ -1012,7 +1008,8 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
             s.general
                 .clone()
                 .filter(|g| gens.contains(g))
-                .unwrap_or_else(|| gens[roll(gens.len())].clone())
+                // France has no generals: it never gets that far.
+                .unwrap_or_else(|| if gens.is_empty() { String::new() } else { gens[roll(gens.len())].clone() })
         })
         .collect();
     let cfg = Config {

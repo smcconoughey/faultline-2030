@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { S } from '../kit.js';
 import { HP } from '../util.js';
-import { uvOf } from '../skins.js';
+import { uvOf, LIKE } from '../skins.js';
+/* the national kit whose texture this figure wears (its shape follows LIKE[kit]) */
+let TK = null;
 
 /* Infantry: a simple low-poly figure whose detail comes from the painted atlas in skins.js.
    Each piece is unwrapped by projecting the kit's front / back / side / top paintings onto it. */
@@ -17,7 +19,7 @@ function skin(b, kit) {
     const ax = P[1][0] - P[0][0], ay = P[1][1] - P[0][1], az = P[1][2] - P[0][2], bx = P[2][0] - P[0][0], by = P[2][1] - P[0][1], bz = P[2][2] - P[0][2];
     let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     for (let k = 0; k < 3; k++) {
-      const q = P[k], t = ny > .6 ? uvOf(kit, 'top', (q[0] + .45) / .9, (q[2] + .55) / .9) : Math.abs(nz) >= Math.abs(nx) * .8 ? (nz >= 0 ? uvOf(kit, 'front', (q[0] + .45) / .9, q[1] / 1.98) : uvOf(kit, 'back', (.45 - q[0]) / .9, q[1] / 1.98)) : uvOf(kit, 'side', (q[2] + .55) / .9, q[1] / 1.98);
+      const q = P[k], t = ny > .6 ? uvOf(TK || kit, 'top', (q[0] + .45) / .9, (q[2] + .55) / .9) : Math.abs(nz) >= Math.abs(nx) * .8 ? (nz >= 0 ? uvOf(TK || kit, 'front', (q[0] + .45) / .9, q[1] / 1.98) : uvOf(TK || kit, 'back', (.45 - q[0]) / .9, q[1] / 1.98)) : uvOf(TK || kit, 'side', (q[2] + .55) / .9, q[1] / 1.98);
       uv.setXY(i + k, t[0], t[1]);
     }
   }
@@ -27,13 +29,13 @@ const boxed = (b, kit, w, h, d, x, y, z) => { b.box(w, h, d, x, y, z, WH, { beve
 function seg(b, kit, p, q, r0, r1, v0, v1) {
   const d = new THREE.Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]), L = d.length(), g = new THREE.CylinderGeometry(r1, r0, L, 7, 1).toNonIndexed(), uv = g.attributes.uv;
   g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(p[0], p[1], p[2]);
-  for (let i = 0; i < uv.count; i++) { const t = uvOf(kit, 'sleeve', uv.getX(i), v0 + (v1 - v0) * uv.getY(i)); uv.setXY(i, t[0], t[1]); }
+  for (let i = 0; i < uv.count; i++) { const t = uvOf(TK || kit, 'sleeve', uv.getX(i), v0 + (v1 - v0) * uv.getY(i)); uv.setXY(i, t[0], t[1]); }
   b._add(g, WH, 0, 0, 0, 1, 1, 1, { uv: true });
 }
-function arm(b, kit, a, c, d) { seg(b, kit, a, c, .07, .054, .98, .5); seg(b, kit, c, d, .054, .04, .5, .16); b.box(.06, .07, .095, d[0], d[1], d[2], WH, { bevel: 0 }); const u = last(b).attributes.uv, t = uvOf(kit, 'sleeve', .5, .05); for (let i = 0; i < u.count; i++) u.setXY(i, t[0], t[1]); }
+function arm(b, kit, a, c, d) { seg(b, kit, a, c, .07, .054, .98, .5); seg(b, kit, c, d, .054, .04, .5, .16); b.box(.06, .07, .095, d[0], d[1], d[2], WH, { bevel: 0 }); const u = last(b).attributes.uv, t = uvOf(TK || kit, 'sleeve', .5, .05); for (let i = 0; i < u.count; i++) u.setXY(i, t[0], t[1]); }
 function rifle(b, kit, x, y, z0, carbine) {
   const L = .9, H = L * 100 / 320, yb = y - H * .6, pos = [], uv = [];
-  for (const s of [-1, 1]) { const C = [[z0, yb, 0, 0], [z0 + L, yb, 1, 0], [z0 + L, yb + H, 1, 1], [z0, yb + H, 0, 1]]; for (const i of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(x + s * .026, C[i][1], C[i][0]); const t = uvOf(kit, 'gun', C[i][2], C[i][3]); uv.push(t[0], t[1]); } }
+  for (const s of [-1, 1]) { const C = [[z0, yb, 0, 0], [z0 + L, yb, 1, 0], [z0 + L, yb + H, 1, 1], [z0, yb + H, 0, 1]]; for (const i of s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(x + s * .026, C[i][1], C[i][0]); const t = uvOf(TK || kit, 'gun', C[i][2], C[i][3]); uv.push(t[0], t[1]); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); b._add(g, WH, 0, 0, 0, 1, 1, 1, { uv: true });
   if (carbine) { b.box(.05, .06, .44, x, y - .005, z0 + .37, [0x1e1f21, 0, 0, .4, 0, .5], { bevel: 0 }); b.box(.045, .045, .1, x, y + .005, z0 + .65, [0x2c2e31, 0, 0, .5, 0, .45], { bevel: 0 }); b.meta.muzzle = [x, y, z0 + .7]; return; }
   b.box(.05, .06, .5, x, y - .005, z0 + .4, [0x1e1f21, 0, 0, .4, 0, .5], { bevel: 0 }); b.box(.03, .03, .36, x, y + .005, z0 + .71, [0x1e1f21, 0, 0, .5, 0, .45], { bevel: 0 });
@@ -66,7 +68,8 @@ function flex(b, name, x, hip, [th, kn, ft, yaw, lat], G) {
   }
 }
 export function infantry(b, o) {
-  const kit = o.kit in { ranger: 1, conscript: 1, militia: 1, worker: 1, engineer: 1, hacker: 1, saboteur: 1 } ? o.kit : 'ranger', eng = kit === 'engineer', hk = kit === 'hacker', sab = kit === 'saboteur', mortar = kit === 'militia' && !!o.mortar, med = !!o.medic, snp = !!o.sniper;
+  TK = LIKE[o.kit] ? o.kit : null;
+  const kit = TK ? LIKE[TK] : o.kit in { ranger: 1, conscript: 1, militia: 1, worker: 1, engineer: 1, hacker: 1, saboteur: 1 } ? o.kit : 'ranger', eng = kit === 'engineer', hk = kit === 'hacker', sab = kit === 'saboteur', mortar = (kit === 'militia' || TK === 'kpa') && !!o.mortar, med = !!o.medic, snp = !!o.sniper;
   const armed = !o.launcher && kit !== 'worker' && !med, tw = kit === 'worker' || hk || mortar || med ? 0 : sab ? -.25 : o.launcher ? .22 : .38, sw = sab ? .225 : .255;
   /* the saboteur stalks in a crouch, the mortar man kneels beside his tube: hip height, forward lean, where the figure stands, and each leg's fold */
   const deep = mortar ? { hy: .5, lean: .2, G: M4(-.2, 0, -.06, 0, .35), leg: { [-1]: [...ik(.36, -.33), 0, -.3, -.03], 1: [.12, 1.62, 1.74, .1, .04] } }
@@ -157,7 +160,7 @@ export function infantry(b, o) {
     /* ruggedised tablet in both hands, screen tipped up to his face; the pulse leaves from its top edge */
     const tm = M4(0, 1.11, .36, -.75), sc = [[.15, -.1, 0, 0], [-.15, -.1, 1, 0], [-.15, .1, 1, 1], [.15, .1, 0, 1]], pos = [], uv = [];
     b.box(.34, .026, .25, 0, 1.11, .36, [0x2b2e2c, 0, 0, .3, 0, .55], { bevel: 0, rx: -.75 }); for (const s of [-1, 1]) b.box(.034, .04, .27, s * .176, 1.11, .36, [0x4a5540, 0, 0, 0, 0, .8], { bevel: 0, rx: -.75 });
-    for (const i of [0, 1, 2, 0, 2, 3]) { const v = new THREE.Vector3(sc[i][0], .0145, sc[i][1]).applyMatrix4(tm), t = uvOf(kit, 'gun', sc[i][2] * .465, sc[i][3]); pos.push(v.x, v.y, v.z); uv.push(t[0], t[1]); }
+    for (const i of [0, 1, 2, 0, 2, 3]) { const v = new THREE.Vector3(sc[i][0], .0145, sc[i][1]).applyMatrix4(tm), t = uvOf(TK || kit, 'gun', sc[i][2] * .465, sc[i][3]); pos.push(v.x, v.y, v.z); uv.push(t[0], t[1]); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); b._add(g, [0xffffff, 0, 0, 0, .45, .3], 0, 0, 0, 1, 1, 1, { uv: true });
     arm(b, kit, SH(1), [.32, 1.13, .1], [.2, 1.1, .34]); arm(b, kit, SH(-1), [-.32, 1.13, .1], [-.2, 1.1, .34]);
     b.meta.muzzle = [0, 1.2, .46];

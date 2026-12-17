@@ -232,7 +232,7 @@ impl CareerFile {
             let c = pool[rand(pool.len())];
             let goal = c.n[rand(c.n.len())];
             let arg = match c.id {
-                "winf" => Some(cat::FACTIONS[rand(3)].key().to_owned()),
+                "winf" => Some(cat::PLAYABLE[rand(cat::PLAYABLE.len())].key().to_owned()),
                 "winmap" => {
                     let small: Vec<_> = cat::maps()
                         .into_iter()

@@ -139,7 +139,7 @@ impl Game {
             let owner = e.owner;
             let d = abilities::unit_def(e).expect("salvager");
             let mut boosted = false;
-            if d["f"] == "ashfall" && tactics::has(&d["w"]) {
+            if d["f"].as_str().and_then(super::Faction::from_key).is_some_and(|f| f.has_trait("scrap")) && tactics::has(&d["w"]) {
                 e.tac.scrap = e.tac.scrap.saturating_add(1);
                 if e.tac.scrap == 1 || e.tac.scrap == 3 {
                     e.spec.damage = e.spec.damage * 112 / 100;

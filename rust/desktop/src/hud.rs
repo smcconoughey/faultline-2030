@@ -336,6 +336,14 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{n} can no longer rebuild. Their remaining buildings are revealed."), MsgKind::Good, None);
             }
         }
+        GameEvent::Surrendered { owner } => {
+            let name = m.seats.get(owner).map_or(String::new(), |s| s.name.clone());
+            if mine(owner) {
+                m.msg("You surrendered. Your army laid down its arms before the first shot.", MsgKind::Warn, None);
+            } else {
+                m.msg(&format!("{name} surrendered before the first shot."), MsgKind::Good, None);
+            }
+        }
         GameEvent::Defeated { owner } => {
             let name = m.seats.get(owner).map_or(String::new(), |s| s.name.clone());
             if mine(owner) {
@@ -1296,7 +1304,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.on = busy;
                 out.push(btn);
             }
-            if role == "tech" && g.players[me].faction.key() == "coalition" {
+            if role == "tech" && g.players[me].faction.has_trait("logi") {
                 let pl = &g.players[me];
                 let mut btn = Btn::txt(
                     "logi",
@@ -1341,7 +1349,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     out.push(btn);
                 }
             }
-            if matches!(role, "factory" | "airfield" | "barracks") && g.players[me].faction.key() == "meridian" {
+            if matches!(role, "factory" | "airfield" | "barracks") && g.players[me].faction.has_trait("dark") {
                 let tech = g.has_completed_role(me, "tech");
                 let mut btn = Btn::txt(
                     "auto",
@@ -1362,7 +1370,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             if ch["req"].as_str() == Some(role) {
                 let pl = &g.players[me];
                 let swap = ch["swap"].as_f64().unwrap_or(0.0);
-                let cur = pl.choice.as_deref().or(if pl.faction.key() == "meridian" { Some("safe") } else { None });
+                let cur = pl.choice.as_deref().or(if pl.faction.has_trait("grid") { Some("safe") } else { None });
                 for o in ch["opts"].as_array().into_iter().flatten() {
                     let id = cat::s(o, "id");
                     let mut btn = Btn::txt(
@@ -1572,7 +1580,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             && cat::role_of(e).is_empty()
             && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))
     };
-    if g.players[me].faction.key() == "coalition" && units.iter().any(|e| cat::role_of(e).is_empty() && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))) {
+    if g.players[me].faction.has_trait("kits") && units.iter().any(|e| cat::role_of(e).is_empty() && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))) {
         let ids: Vec<EntityId> = units.iter().filter(|e| kit_ok(e)).map(|e| e.id).collect();
         for kid in ["aps", "scout", "fix"] {
             let kd = &cat::cat().raw()["kits"][kid];

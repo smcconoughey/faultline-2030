@@ -104,6 +104,16 @@ const EMBLEM: &[(&str, &str, &str)] = &[
 /// glowing line glyph in its accent colour.
 fn emblem_svg(id: &str) -> String {
     let key = id.strip_prefix("p_").unwrap_or(id);
+    // The national strike and reinforcement powers share the older glyphs.
+    let key = match key {
+        "stormshadow" | "stormsalvo" | "kalibr" => "tomahawk",
+        "iskander" | "oreshnik" | "hwasong" | "hwasongsalvo" | "kn25salvo" => "hgv",
+        "shturmwave" | "masslevy" | "ukcolumn" | "rucolumn" | "tunnelraid" => "levy",
+        "lancets" | "kamikazes" | "brimstone" => "shahedwave",
+        "paradrop" | "vdvdrop" | "an2drop" | "chinook" => "airlift",
+        "ukjam" => "ewjam",
+        k => k,
+    };
     let (acc, art) = EMBLEM
         .iter()
         .find(|(n, _, _)| *n == key)

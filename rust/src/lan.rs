@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 4;
+pub const LAN_PROTOCOL: u32 = 5;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -2353,12 +2353,7 @@ fn decode_frame(v: &Value) -> Option<CommandFrame> {
     })
 }
 fn parse_faction(s: &str) -> Result<Faction, String> {
-    match s {
-        "coalition" => Ok(Faction::Coalition),
-        "meridian" => Ok(Faction::Meridian),
-        "ashfall" => Ok(Faction::Ashfall),
-        _ => Err("unknown faction".into()),
-    }
+    Faction::from_key(s).ok_or_else(|| "unknown faction".into())
 }
 fn make_join_code() -> String {
     const A: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

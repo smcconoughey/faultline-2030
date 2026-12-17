@@ -707,3 +707,5 @@ function imr(b) {
   b.box(.1, .7, .1, -.3, 1.6, -1.75, 'p'); b.box(.4, .08, .14, -.3, 1.98, -1.75, 'p'); antenna(b, .7, 1.76, -.6, 1.6);
 }
 export function dozer(b, f) { (f === 'coalition' ? d9 : imr)(b); b.meta.mh = 3.1; }
+/* shared with the national vehicles in nations.js */
+export { cb, shell, hatch, cupola, lamp, slats, drum, smoke, hmg, log, t72 as t72Hull, stryker as strykerHull, LAMP, TAIL, OD };

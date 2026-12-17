@@ -19,7 +19,7 @@ const SHELL = { type: 'cannon', dmg: 1 }, RPG = { type: 'missile', dmg: 1 }, MG 
 function dmgTo(G, t, w, src, dmg = 100) { const hp = t.hp; t.hp = 1e6; G.hurt(t, dmg, w, src); const d = 1e6 - t.hp; t.hp = hp; return d; }
 
 test('every motor pool vehicle in every faction has a signature ability in its description', () => {
-  const words = ['Smoke launchers', 'Sentinel radar', 'Thermal lock', 'TOW launcher', 'Frontal armor', 'Excalibur', 'Guided salvo', 'Missile spoofing', 'Firing ports', 'Fire direction', 'Proximity fuze', 'Kontakt-5', 'Triage', 'Suppression', 'Scorched earth', 'Afghanit', 'Saturation', 'Full throttle', 'Gun bed', 'Ground mode', 'Shockwave', 'Hull down', 'Shoot and scoot', 'GPS spoofing', 'Fuel fire', 'Microwave pulse', 'Disguise', 'Fire Dragon'];
+  const words = ['Smoke launchers', 'Sentinel radar', 'Thermal lock', 'TOW launcher', 'Frontal armor', 'Excalibur', 'Guided salvo', 'Missile spoofing', 'Firing ports', 'Fire direction', 'Proximity fuze', 'Kontakt-5', 'Reactive armor', 'Triage', 'Suppression', 'Scorched earth', 'Afghanit', 'Active protection', 'Saturation', 'Full throttle', 'Gun bed', 'Ground mode', 'Shockwave', 'Hull down', 'Shoot and scoot', 'GPS spoofing', 'Fuel fire', 'Microwave pulse', 'Disguise', 'Fire Dragon'];
   for (const f of FS) for (const id of F[f].trains.factory) assert.ok(words.some(w => U[id].desc.includes(w + ':')), `${id} has no ability`);
 });
 
@@ -115,7 +115,7 @@ test('Msta shells pin infantry; Armata shrugs off a missile; Smerch rockets igno
 });
 
 test('TOS-1A and Scud leave burning ground', () => {
-  const G = game(), tos = G.addUnit('m_tos', 1, 0, 0, 0), t = G.addUnit('c_engineer', 0, 20, 0, 0); quiet(t); t.hp = t.maxHp = 1e5;
+  const G = game(), tos = G.addUnit('r_tos', 1, 0, 0, 0), t = G.addUnit('c_engineer', 0, 20, 0, 0); quiet(t); t.hp = t.maxHp = 1e5;
   steps(G, 200); assert.ok(G.zones.length >= 1, 'fires lit');
 });
 

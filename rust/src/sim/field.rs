@@ -604,17 +604,22 @@ impl Game {
             return;
         };
         let catalog = crate::data::GameCatalog::embedded();
-        let Some(vet) = catalog
-            .general(&self.players[e.owner].general)
-            .map(|g| &g["mods"]["vet"])
-        else {
-            return;
-        };
-        let to = def["tags"]
-            .as_array()
+        let p = &self.players[e.owner];
+        // The general's `mods.vet` and the faction's own (UK: everyone).
+        let vets = [
+            catalog.general(&p.general).map(|g| &g["mods"]["vet"]),
+            catalog.faction(p.faction.key()).map(|f| &f["mods"]["vet"]),
+        ];
+        let to = vets
             .into_iter()
             .flatten()
-            .filter_map(|t| t.as_str().and_then(|t| vet[t].as_u64()))
+            .flat_map(|vet| {
+                def["tags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| t.as_str().and_then(|t| vet[t].as_u64()))
+            })
             .max()
             .unwrap_or(0) as u8;
         if to > 0 {

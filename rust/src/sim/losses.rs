@@ -68,7 +68,7 @@ impl Game {
             let Some(def) = e.catalog_id.as_deref().and_then(|id| catalog.building(id)) else {
                 return;
             };
-            if self.players[e.owner].faction.key() == "ashfall"
+            if self.players[e.owner].faction.has_trait("rubble")
                 && e.construction.is_none()
                 && !has(&def["field"])
                 && !has(&def["soft"])
@@ -241,7 +241,7 @@ impl Game {
                     .is_some_and(|r| matches!(r, "factory" | "airfield" | "barracks"))
         };
         if !role_ok
-            || self.players[owner].faction.key() != "meridian"
+            || !self.players[owner].faction.has_trait("dark")
             || !self.has_completed_role(owner, "tech")
         {
             return Err(GameError::InvalidCommand);

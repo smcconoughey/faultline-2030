@@ -2,10 +2,13 @@ import * as THREE from 'three';
 
 /* Painted texture atlas for characters: each kit owns a 512×512 block holding front, back, side and top views of the
    whole figure plus a sleeve strip and a weapon profile. Magenta marks team colour, pure green is cut out.
-   The sheet is 4×2 blocks; the first four kits keep the left half, later kits fill the right. */
-const SW = 2048, SZ = 1024, PX = 160 / .9;
-const KITS = ['ranger', 'conscript', 'militia', 'worker', 'engineer', 'hacker', 'saboteur'];
-const ORG = i => [((i & 1) + (i >> 2) * 2) * 512, ((i >> 1) & 1) * 512];
+   The sheet is 4×4 blocks; the first four kits keep the top-left quarter, the next four the top-right, the national
+   kits (each drawn over the figure of its `like` kit) fill the lower half. */
+const SW = 2048, SZ = 2048, PX = 160 / .9;
+const KITS = ['ranger', 'conscript', 'militia', 'worker', 'engineer', 'hacker', 'saboteur', 'tommy', 'sas', 'ratnik', 'spetsnaz', 'kpa', 'stormcorps'];
+const ORG = i => [((i & 1) + ((i >> 2) & 1) * 2) * 512, (((i >> 1) & 1) + (i >> 3) * 2) * 512];
+/* the figure each kit is modelled on (infantry.js shapes follow it) */
+export const LIKE = { tommy: 'ranger', sas: 'engineer', ratnik: 'ranger', spetsnaz: 'engineer', kpa: 'conscript', stormcorps: 'conscript' };
 export const REG = { front: [0, 0, 160, 352], back: [160, 0, 160, 352], side: [320, 0, 160, 352], sleeve: [480, 0, 32, 352], top: [0, 352, 160, 160], gun: [160, 352, 320, 100] };
 export const uvOf = (kit, reg, u, v) => { const o = ORG(Math.max(0, KITS.indexOf(kit))), r = REG[reg]; return [(o[0] + r[0] + 1.5 + Math.min(1, Math.max(0, u)) * (r[2] - 3)) / SW, 1 - (o[1] + r[1] + 1.5 + (1 - Math.min(1, Math.max(0, v))) * (r[3] - 3)) / SZ]; };
 
@@ -16,6 +19,18 @@ const LOOK = {
   worker: { base: '#7c766a', camo: ['#746e62', '#868074'], vest: '#e88a1c', vestD: '#b86810', boot: '#2e2a26', skin: '#c49670', head: 'cap', hc: ['#e8b820', '#f0c838', '#c89810'], glove: '#d07818', eyes: 'eyes', pack: null, gun: null },
   engineer: { base: '#a39266', camo: ['#94865a', '#b0a074', '#877c52', '#9a9468'], vest: '#666b45', vestD: '#4b5133', boot: '#6e5e44', skin: '#c49670', head: 'helmet', hc: ['#74784f', '#5c6240', '#888a5e', '#666b45'], glove: '#b8923c', eyes: 'eyes', pack: '#5d623f', gun: 'mk18', knee: '#25262a' },
   hacker: { base: '#72845a', camo: ['#46593a', '#98a678', '#2e3a2a', '#5c7046'], digi: 1, vest: '#39432f', vestD: '#2a3224', boot: '#1e1e1c', skin: '#d2aa88', head: 'pcap', hc: ['#72845a', '#46593a', '#98a678', '#2e3a2a', '#5c7046'], glove: null, eyes: 'glasses', pack: null, radio: '#3a4432', gun: 'tablet', knee: 0 },
+  /* British Army MTP, Osprey vest, Mk7 helmet */
+  tommy: { base: '#a39a72', camo: ['#7a6e4c', '#5c6440', '#c4b88e', '#4a4232'], vest: '#857a56', vestD: '#675e40', boot: '#6e5c44', skin: '#d2a684', head: 'helmet', hc: ['#8c8460', '#6a6044', '#5c6440', '#b0a47c'], glove: '#3c3a32', eyes: 'eyes', pack: '#7c7250', gun: 'm4' },
+  /* SAS: Crye multicam, plate carrier, ops-core helmet with NVG mount */
+  sas: { base: '#8f8a6a', camo: ['#6c6448', '#a39c78', '#4f5038', '#b8ae8a'], vest: '#5c5a40', vestD: '#45442f', boot: '#4a4034', skin: '#c99a78', head: 'helmet', hc: ['#6e6a50', '#504c38', '#8c8664', '#5c5a40'], glove: '#26262a', eyes: 'shades', pack: '#5c5a40', gun: 'mk18', knee: '#2a2a26' },
+  /* Ratnik: EMR digital flora, 6B45 vest, 6B47 helmet cover */
+  ratnik: { base: '#6a7452', camo: ['#3e4a30', '#8a8e64', '#2c3424', '#5a5038'], digi: 1, vest: '#4c5638', vestD: '#38402a', boot: '#1e1e1c', skin: '#d0a888', head: 'helmet', hc: ['#5c664a', '#3e4a30', '#8a8e64', '#2c3424'], glove: '#2a2c26', eyes: 'eyes', pack: '#4c5638', gun: 'ak' },
+  /* Spetsnaz: brown-green Gorka smock, balaclava under the helmet */
+  spetsnaz: { base: '#5e5a40', camo: ['#4a4630', '#6e6848', '#3a3a28'], vest: '#3c3e2c', vestD: '#2c2e20', boot: '#1c1c1a', skin: '#2a2a28', head: 'helmet', hc: ['#4a4c38', '#3a3c2c', '#5c5e46', '#2e3024'], glove: '#1e1e1c', eyes: 'shades', pack: '#3c3e2c', gun: 'ak', knee: '#262620' },
+  /* Korean People's Army: plain olive tunic, chest rig, steel helmet */
+  kpa: { base: '#6c6c44', camo: ['#62623e', '#74744a'], vest: '#5a5232', vestD: '#463e24', boot: '#24201a', skin: '#d4ae8a', head: 'helmet', hc: ['#585a36', '#4a4c2e', '#666842', '#52542f'], glove: null, eyes: 'eyes', pack: null, gun: 'ak' },
+  /* KPA storm troops: leaf-pattern camouflage, light rig */
+  stormcorps: { base: '#6e6a48', camo: ['#3e4a2c', '#8a7a4e', '#2e3420', '#9a9464'], vest: '#4a4630', vestD: '#38341f', boot: '#24201a', skin: '#d4ae8a', head: 'helmet', hc: ['#4e5a34', '#3e4a2c', '#8a7a4e', '#2e3420'], glove: null, eyes: 'eyes', pack: null, gun: 'ak' },
   saboteur: { base: '#2d3037', camo: ['#272a30', '#353941', '#22242a'], vest: '#8a7a52', vestD: '#6a5c3c', boot: '#191817', skin: '#b98a64', head: 'hood', hc: ['#33363e', '#3d414a', '#26282e'], glove: '#17181a', eyes: 'eyes', pack: null, gun: null, legs: '#3f3a32', knee: 0, wrap: '#6e2a28' },
 };
 const HIVIS = '#d8e020', CORD = '#e87a1a';
@@ -38,8 +53,8 @@ function paint(cv) {
   g.fillStyle = '#7a756a'; g.fillRect(0, 0, SW, SZ); let sd4 = 0;
   const region = (r, fn) => { g.save(); g.beginPath(); g.rect(r[0], r[1], r[2], r[3]); g.clip(); g.translate(r[0], r[1]); fn(r[2], r[3]); g.restore(); };
 
-  KITS.forEach((kit, ki) => {
-    const L = LOOK[kit], legsCol = L.legs;
+  KITS.forEach((name, ki) => {
+    const L = LOOK[name], kit = LIKE[name] || name, legsCol = L.legs;
     g.save(); g.translate(...ORG(ki));
     const fabric = (w, h) => { if (L.digi) digi(w, h, L.base, L.camo); else camo(w, h, L.base, L.camo, kit === 'ranger' || kit === 'conscript' ? 1 : .35, kit === 'conscript' ? .8 : 1); if (legsCol) { g.fillStyle = legsCol; g.fillRect(0, Y(.9), w, h); for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(${i & 1 ? '255,255,255,.05' : '0,0,0,.1'})`; g.fillRect(R() * w, Y(.9) + R() * D(.9), rr(2, 5), rr(10, 40)); } } };
     const headgear = (cx, rx, view) => {
@@ -323,10 +338,8 @@ function paint(cv) {
   });
   /* cloth grain everywhere except the key colours (the first four kits keep the noise they always had) */
   const im = g.getImageData(0, 0, SW, SZ), d = im.data, sd8 = sd; sd = sd4;
-  for (const x0 of [0, SZ]) {
-    for (let y = 0; y < SZ; y++) for (let i = (y * SW + x0) * 4, e = i + SZ * 4; i < e; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2]; if ((gg > 200 && r < 60 && b < 60) || (Math.min(r, b) - gg > 70)) continue; const n = .9 + .2 * R(); d[i] = r * n; d[i + 1] = gg * n; d[i + 2] = b * n; }
-    sd = sd8;
-  }
+  const grain = (x0, y0, w, h) => { for (let y = y0; y < y0 + h; y++) for (let i = (y * SW + x0) * 4, e = i + w * 4; i < e; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2]; if ((gg > 200 && r < 60 && b < 60) || (Math.min(r, b) - gg > 70)) continue; const n = .9 + .2 * R(); d[i] = r * n; d[i + 1] = gg * n; d[i + 2] = b * n; } };
+  grain(0, 0, 1024, 1024); sd = sd8; grain(1024, 0, 1024, 1024); grain(0, 1024, SW, SZ - 1024);
   g.putImageData(im, 0, 0);
 }
 

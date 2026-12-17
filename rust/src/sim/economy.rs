@@ -65,7 +65,7 @@ impl Game {
     /// Coalition Logistics AI: more supply capacity, needs a Joint Ops Center.
     pub(crate) fn buy_logistics(&mut self, owner: usize) -> Result<(), GameError> {
         let p = &self.players[owner];
-        if p.faction.key() != "coalition"
+        if !p.faction.has_trait("logi")
             || p.logi
             || p.credits < LOGI_COST
             || !self.has_completed_role(owner, "tech")

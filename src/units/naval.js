@@ -13,7 +13,9 @@ const WOOD = [0x8a6a44, 0, 0, 0, 0, .9], WOOD2 = [0x5e4630, 0, 0, 0, 0, .92], WH
 const BOOT = [0x1c1e20, 0, 0, .1, 0, .7], PANEL = [0x4f5a63, 0, 0, .35, 0, .38], FLIGHT = [0x34383c, 0, 0, 0, 0, .95], RHIB = [0x3a3d40, 0, 0, 0, 0, .8];
 const ORANGE = [0xd8662a, 0, 0, 0, 0, .7], LINE = [0xe8e4d6, 0, 0, 0, 0, .6], YEL = [0xd8b43a, 0, 0, 0, 0, .6];
 const GLASS = 'g', BLACK = 'k', METAL = 'm', TEAMC = 't';
-const NAVY = { coalition: [HAZE, HAZE2], meridian: [BLUE, HAZE2], ashfall: [WHITE, TEAL] };
+const RN = [0x8a9096, 0, 0, .25, 0, .58], RN2 = [0x6f767c, 0, 0, .25, 0, .6], VMF = [0x7c858a, 0, 0, .25, 0, .58], VMF2 = [0x5d666c, 0, 0, .25, 0, .6];
+const KPN = [0x6d7468, 0, 0, .2, 0, .7], KPN2 = [0x575d52, 0, 0, .2, 0, .72];
+const NAVY = { coalition: [HAZE, HAZE2], meridian: [BLUE, HAZE2], ashfall: [WHITE, TEAL], uk: [RN, RN2], russia: [VMF, VMF2], korea: [KPN, KPN2] };
 
 /* ------------------------------------------------------------- helpers */
 /* Hull lofted stern to bow. stations: [zFrac, deckHalfBeam, waterHalfBeam, deckY, keel] (fractions of L / B / fb / dr).
@@ -156,6 +158,29 @@ const SHIPS = {
     ciws(b, 0, fb + .55, -3.3, p2, PI);
     helodeck(b, fb, -4.65, 1.25, 1.0);
     marks(b, dk, 3.0, 87); ensign(b, 0, fb, -5.25, .5);
+  },
+  /* Type 45: tall Sampson radar spire over a slab-sided bridge, 4.5 in gun, Sylver cells for Aster, flight deck aft */
+  type45(b, f) {
+    const [p, p2] = NAVY[f], L = 10.8, B = 1.5, fb = .5;
+    const dk = hull(b, L, B, fb, .5, p, { edge: p2 });
+    gun(b, 0, dk(4.0)[1], 3.95, .28, 1.1, p2);
+    vls(b, .62, 1.0, 0, dk(2.9)[1] - .01, 2.9, 8, 6);
+    const y0 = fb + .02;
+    house(b, plan(1.2, 2.6, .9, .4, .1), plan(1.0, 2.2, .85, .3, .06), y0, y0 + .8, p);
+    house(b, plan(.9, 1.6, .9, .3, .06), plan(.7, 1.2, .85, .2, .04), y0 + .8, y0 + 1.3, p2);
+    panes(b, .46, y0 + 1.1, 1.62, 6, .5, .1);
+    /* the spire: a tapering tower carrying the spherical Sampson radome */
+    house(b, plan(.6, .7, .7, .12, .12), plan(.34, .4, .7, .08, .08), y0 + 1.3, y0 + 2.6, p);
+    b.part('radar', [0, y0 + 2.95, .7]); b.sph(.36, 0, y0 + 2.95, .7, p2, { seg: 14 }); b.box(.5, .5, .02, 0, y0 + 2.95, .99, PANEL); b.box(.5, .5, .02, 0, y0 + 2.95, .41, PANEL);
+    b.part('body');
+    mast(b, 0, y0 + 1.3, -.4, 1.2, p2, { tripod: 1 }); ensign(b, 0, y0 + 2.2, -.4);
+    house(b, plan(1.0, 2.4, -1.6, .1, .1), plan(.9, 2.3, -1.6, .08, .08), y0, y0 + .55, p);
+    house(b, plan(.5, .7, -1.2, .14, .14), plan(.42, .56, -1.28, .12, .12), y0 + .55, y0 + 1.05, p2); b.box(.36, .03, .4, 0, y0 + 1.06, -1.28, BLACK);
+    b.sym(s => { boat(b, s * .6, y0 + .1, -1.6); rafts(b, s * .58, y0 + .55, -2.4, 3); });
+    house(b, plan(1.3, 1.2, -3.5, .05, 0), plan(1.24, 1.15, -3.5, .04, 0), fb - .02, fb + .6, p);
+    ciws(b, 0, fb + .6, -3.2, p2, PI);
+    helodeck(b, fb, -4.65, 1.25, 1.0);
+    marks(b, dk, 3.0, 33); ensign(b, 0, fb, -5.35, .5);
   },
   /* Zumwalt: tumblehome hull, wave-piercing bow, one great faceted deckhouse, two AGS turrets forward, flight deck aft */
   zumwalt(b, f) {
@@ -335,7 +360,7 @@ export function shipModel(def) {
 export function navalYardModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const fk = def.f, f = F[fk], b = new MB(f.dark, 2.4), S = def.size * 2, h = S / 2;
-  const ash = fk === 'ashfall', mer = fk === 'meridian';
+  const st = f.style || fk, ash = st === 'ashfall', mer = st === 'meridian';
   const CONC = [0x9a968c, 0, 0, 0, 0, .95], ROOF = ash ? RUSTY : mer ? [0x6b3f34, 0, 0, .1, 0, .8] : [0x5f6a74, 0, 0, .3, 0, .6];
   const WALL = ash ? [0xa08c6c, 0, 0, 0, 0, .9] : mer ? [0xb8ae98, 0, 0, 0, 0, .85] : [0xc2c6c8, 0, 0, .1, 0, .7];
   b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, ash ? [0x8a7a5e, 0, 0, 0, 0, .95] : CONC, { rough: .95 });

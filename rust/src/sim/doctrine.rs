@@ -80,6 +80,8 @@ impl Game {
         let p = &mut self.players[owner];
         p.choice = Some(id.to_owned());
         p.choice_until = self.tick + (swap * TPS as f64) as u64;
+        // Data-driven doctrines (`fx`) are permanent picks: apply once.
+        self.apply_choice_fx(owner);
         self.events.push(GameEvent::DoctrineChosen {
             owner,
             id: id.to_owned(),
@@ -106,7 +108,7 @@ impl Game {
         id: &str,
     ) -> Result<(), GameError> {
         let kit = &catalog().raw()["kits"][id];
-        if !kit.is_object() || self.players[owner].faction.key() != "coalition" {
+        if !kit.is_object() || !self.players[owner].faction.has_trait("kits") {
             return Err(GameError::InvalidCommand);
         }
         let cost = kit["cost"].as_f64().unwrap_or(0.0) as i32;

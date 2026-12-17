@@ -29,6 +29,15 @@ fn tagged(d: &serde_json::Value, tag: &str) -> bool {
         .as_array()
         .is_some_and(|t| t.iter().any(|v| v == tag))
 }
+/// A tech building that is also the faction's drone works (Middle East
+/// Drone Workshop): autonomous strikes go for it like a relay.
+fn droneshop(d: &serde_json::Value) -> bool {
+    d["f"]
+        .as_str()
+        .and_then(super::Faction::from_key)
+        .is_some_and(|f| f.has_trait("droneshop"))
+}
+
 fn truthy(v: &serde_json::Value) -> bool {
     match v {
         serde_json::Value::Bool(b) => *b,
@@ -189,7 +198,7 @@ impl Game {
             5.0
         } else if is_ad(d) || truthy(&d["pd"]) {
             4.0
-        } else if truthy(&d["cbr"]) || role == "relay" || (role == "tech" && d["f"] == "ashfall") {
+        } else if truthy(&d["cbr"]) || role == "relay" || (role == "tech" && droneshop(d)) {
             4.0
         } else if role == "depot" {
             2.0
