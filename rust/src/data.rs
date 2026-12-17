@@ -297,6 +297,7 @@ impl GameCatalog {
             let bonus: Value =
                 serde_json::from_str(EMBEDDED_BONUS).expect("bonus.json must be valid JSON");
             merge_bonus(&mut c.raw, &bonus);
+            add_france(&mut c.raw);
             c
         })
     }
@@ -362,6 +363,18 @@ impl GameCatalog {
     }
 }
 
+/// France, the easter-egg pick: listed with the nations but it brings no
+/// base, no army and no powers. A France player surrenders at once.
+fn add_france(raw: &mut Value) {
+    raw["factions"]["france"] = serde_json::json!({
+        "key": "france", "name": "France", "short": "France", "ui": "#5b7fd6",
+        "usesPower": true, "surrender": true,
+        "paint": [0x6a7050, 0x4a5038, 0x30342a], "dark": 0x2a2e26, "accent": 0x2f5fd0,
+        "blurb": "Liberté, égalité, capitulation. Pick it and see.",
+        "names": {}, "trains": {}, "builds": [], "powers": [], "armyW": {}, "traits": []
+    });
+}
+
 /// Merge the Rust-side naval file into a parsed catalog: each faction gets a
 /// naval yard (role `navalyard`) on its build list that trains the
 /// faction's ships, the ships themselves, the naval upgrades researched at
@@ -372,7 +385,8 @@ pub fn merge_naval(raw: &mut Value, naval: &Value) {
         .map(|o| o.keys().cloned().collect())
         .unwrap_or_default();
     for f in &factions {
-        let ashfall = f == "ashfall";
+        // Factions without a power grid build a fifth cheaper and weaker.
+        let ashfall = raw["factions"][f.as_str()]["usesPower"] == false;
         let mut b = naval["building"].as_object().cloned().unwrap_or_default();
         let id = format!("{f}_navalyard");
         let size = b.get("size").and_then(Value::as_f64).unwrap_or(5.0);

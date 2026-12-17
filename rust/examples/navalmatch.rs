@@ -7,7 +7,7 @@ fn main() {
     let level: u8 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(2);
     let minutes: u64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(30);
     let only: Option<usize> = args.get(4).and_then(|s| s.parse().ok());
-    let fs = [Faction::Coalition, Faction::Meridian, Faction::Ashfall];
+    let fs = Faction::PLAYABLE;
     let catalog = data::GameCatalog::embedded();
     let naval = |e: &Entity| {
         e.catalog_id
@@ -15,7 +15,7 @@ fn main() {
             .and_then(|id| catalog.unit(id))
             .is_some_and(|d| d["naval"] == true)
     };
-    for (k, (a, b)) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)]
+    for (k, (a, b)) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2), (3, 4), (4, 5), (5, 3)]
         .into_iter()
         .enumerate()
     {

@@ -68,11 +68,12 @@ fn coalition_barracks(game: &mut Game) -> EntityId {
 #[test]
 fn catalog_has_all_authored_content() {
     let c = GameCatalog::embedded().counts();
-    assert_eq!(c.factions, 3);
+    // Six playable nations plus France, which only ever surrenders.
+    assert_eq!(c.factions, 7);
     assert_eq!(c.maps, 15);
     assert!(c.units >= 60, "units: {}", c.units);
     assert!(c.buildings >= 60, "buildings: {}", c.buildings);
-    for f in ["coalition", "meridian", "ashfall"] {
+    for f in Faction::PLAYABLE.map(Faction::key) {
         let def = GameCatalog::embedded().faction(f).expect("faction");
         let builder = def["builder"].as_str().expect("builder id");
         assert!(
@@ -92,13 +93,13 @@ fn every_map_starts_for_its_authored_player_counts() {
         let terrain = TerrainMap::embedded(id).unwrap();
         assert!(terrain.n > 0);
         for players in [2, layout.starts.len().max(2)] {
-            let factions = [Faction::Coalition, Faction::Meridian, Faction::Ashfall];
+            let factions = Faction::PLAYABLE;
             let cfg = Config {
                 seed: 9,
                 half_extent_milli: 1,
                 players: (0..players)
                     .map(|i| PlayerConfig {
-                        faction: factions[i % 3],
+                        faction: factions[i % factions.len()],
                         team: (i % 2) as u8,
                         starting_credits: 5000,
                     })

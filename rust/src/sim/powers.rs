@@ -187,11 +187,17 @@ fn has_tag(def: &serde_json::Value, tag: &str) -> bool {
 
 /// General modifier `kind` for a unit or building (JS `mod`).
 pub fn general_mod(general: &str, kind: &str, def: &serde_json::Value, extra: Option<&str>) -> f64 {
-    let Some(m) = catalog()
-        .general(general)
-        .map(|g| &g["mods"][kind])
-        .filter(|m| m.is_object())
-    else {
+    mods_value(catalog().general(general).map(|g| &g["mods"][kind]), def, extra)
+}
+
+/// The faction's own standing modifier `kind` (`factions.<f>.mods`, the
+/// same shape as a general's): the national specialty.
+pub fn faction_mod(faction: Faction, kind: &str, def: &serde_json::Value, extra: Option<&str>) -> f64 {
+    mods_value(catalog().faction(faction.key()).map(|f| &f["mods"][kind]), def, extra)
+}
+
+fn mods_value(m: Option<&serde_json::Value>, def: &serde_json::Value, extra: Option<&str>) -> f64 {
+    let Some(m) = m.filter(|m| m.is_object()) else {
         return 1.0;
     };
     let mut v = m["all"].as_f64().unwrap_or(1.0);
@@ -272,7 +278,9 @@ impl Game {
             .into_iter()
             .filter_map(|(id, tier)| {
                 let p = c.power(&id)?;
-                let cd = p["cd"].as_f64()? * general_mod(general, "cd", &empty, Some(&id));
+                let cd = p["cd"].as_f64()?
+                    * general_mod(general, "cd", &empty, Some(&id))
+                    * faction_mod(faction, "cd", &empty, Some(&id));
                 let max = (cd * TPS as f64 * 4.0).round() as u32;
                 let gate = p.get("gate").is_some_and(|v| !v.is_null());
                 Some(PowerSlot {
@@ -325,6 +333,7 @@ impl Game {
         let heavy = self.heavy_discount(owner, def, 0.85);
         let c = def["cost"].as_f64().unwrap_or(0.0)
             * general_mod(&p.general, "cost", def, None)
+            * faction_mod(p.faction, "cost", def, None)
             * heavy;
         ((c / 10.0).round() * 10.0) as i32
     }
@@ -337,7 +346,10 @@ impl Game {
         } else {
             self.heavy_discount(owner, def, 0.8)
         };
-        def["time"].as_f64().unwrap_or(0.0) * general_mod(&p.general, "time", def, None) * heavy
+        def["time"].as_f64().unwrap_or(0.0)
+            * general_mod(&p.general, "time", def, None)
+            * faction_mod(p.faction, "time", def, None)
+            * heavy
     }
 
     fn heavy_discount(&self, owner: usize, def: &serde_json::Value, k: f64) -> f64 {
@@ -354,7 +366,7 @@ impl Game {
     /// Sight multiplier from the general and upgrades.
     pub(crate) fn sight_mult(&self, owner: usize, def: &serde_json::Value) -> f64 {
         let p = &self.players[owner];
-        let mut m = general_mod(&p.general, "sight", def, None);
+        let mut m = general_mod(&p.general, "sight", def, None) * faction_mod(p.faction, "sight", def, None);
         for id in &p.upgrades {
             if let Some(u) = catalog().raw()["upgradesById"].get(id) {
                 if super::upgrades::applies(u, def) {
@@ -371,11 +383,19 @@ impl Game {
             return spec;
         };
         let g = self.players[owner].general.clone();
+        let f = self.players[owner].faction;
         let scale = |v: i32, k: f64| (f64::from(v) * k).round() as i32;
-        let hp = general_mod(&g, "hp", def, None);
-        let dmg = general_mod(&g, "dmg", def, None);
-        let range = general_mod(&g, "range", def, None);
-        let speed = general_mod(&g, "speed", def, None);
+        let m = |kind: &str| general_mod(&g, kind, def, None) * faction_mod(f, kind, def, None);
+        let hp = m("hp");
+        let dmg = m("dmg");
+        let range = m("range");
+        let speed = m("speed");
+        let rof = m("rof");
+        if rof != 1.0 {
+            spec.reload_ticks = ((f64::from(spec.reload_ticks) / rof).round() as u32).max(1);
+            spec.secondary_reload_ticks =
+                ((f64::from(spec.secondary_reload_ticks) / rof).round() as u32).max(1);
+        }
         spec.hp = scale(spec.hp, hp);
         spec.damage = scale(spec.damage, dmg);
         spec.secondary_damage = scale(spec.secondary_damage, dmg);
@@ -387,7 +407,39 @@ impl Game {
                 apply_upgrade(&mut spec, None, def, u);
             }
         }
+        for fx in self.choice_fx(owner) {
+            apply_upgrade(&mut spec, None, def, fx);
+        }
         spec
+    }
+
+    /// Stat effects of the doctrine a player committed to (`choices.<f>.opts[].fx`,
+    /// each shaped like a tag upgrade).
+    pub(crate) fn choice_fx(&self, owner: usize) -> Vec<&'static serde_json::Value> {
+        let p = &self.players[owner];
+        let Some(id) = p.choice.as_deref() else {
+            return Vec::new();
+        };
+        catalog().raw()["choices"][p.faction.key()]["opts"]
+            .as_array()
+            .and_then(|o| o.iter().find(|o| o["id"] == id))
+            .and_then(|o| o["fx"].as_array())
+            .map(|fx| fx.iter().collect())
+            .unwrap_or_default()
+    }
+
+    /// Apply doctrine stat effects to every unit `owner` already has.
+    pub(crate) fn apply_choice_fx(&mut self, owner: usize) {
+        let fx = self.choice_fx(owner);
+        if fx.is_empty() {
+            return;
+        }
+        for e in self.entities.values_mut().filter(|e| e.owner == owner && e.kind == EntityKind::Unit) {
+            let Some(def) = abilities::unit_def(e) else { continue };
+            for u in &fx {
+                apply_upgrade(&mut e.spec, Some(&mut e.hp), def, u);
+            }
+        }
     }
 
     pub(crate) fn order_research(
@@ -1074,13 +1126,13 @@ impl Game {
                 });
                 self.mark_area(team, x, z, r, 30);
             }
-            "strike" | "carpet" => {
-                let (n, step, jitter, dmg, start) = if id == "strike" {
+            "strike" | "paveway" | "carpet" => {
+                let (n, step, jitter, dmg, start) = if id != "carpet" {
                     (4, 4.0, 3.0, 300, 2.6)
                 } else {
                     (14, 4.6, 6.0, 260, 3.2)
                 };
-                let gap = if id == "strike" { 0.12 } else { 0.13 };
+                let gap = if id != "carpet" { 0.12 } else { 0.13 };
                 for i in 0..n {
                     let off = (f64::from(i) - f64::from(n - 1) / 2.0) * step;
                     let jx = (self.random() - 0.5) * jitter;
@@ -1096,11 +1148,12 @@ impl Game {
                     self.later(start + f64::from(i) * gap + 1.1, e);
                 }
             }
-            "barrage" | "mortars" => {
-                let (n, dmg, br, start, gap) = if id == "barrage" {
-                    (16, 260, 5.5, 2.0, 0.38)
-                } else {
-                    (20, 110, 4.0, 1.5, 0.3)
+            "barrage" | "mortars" | "kn25salvo" => {
+                let (n, dmg, br, start, gap) = match id {
+                    "barrage" => (16, 260, 5.5, 2.0, 0.38),
+                    // eight 600 mm rockets
+                    "kn25salvo" => (8, 320, 6.5, 2.4, 0.6),
+                    _ => (20, 110, 4.0, 1.5, 0.3),
                 };
                 let rr = f64::from(r) / 1000.0;
                 for i in 0..n {
@@ -1110,28 +1163,45 @@ impl Game {
                     self.later(start + f64::from(i) * gap + 1.1, e);
                 }
             }
-            "scudstrike" | "tomahawk" | "dongfeng" | "hgv" => {
+            "scudstrike" | "tomahawk" | "dongfeng" | "hgv" | "stormshadow" | "kalibr" | "iskander"
+            | "hwasong" | "oreshnik" | "stormsalvo" | "hwasongsalvo" => {
                 // (count, base offset, random offset, delay gap, flight, dmg, radius, burn)
                 let (n, base, rnd, gap, flight, dmg, br, burn) = match id {
                     "scudstrike" => (3, 3.0, 5.0, 0.8, 5.0, 520, 9.0, None),
                     "tomahawk" => (4, 2.0, 6.0, 0.45, 3.2, 340, 6.0, None),
                     "dongfeng" => (2, 3.0, 4.0, 1.1, 5.0, 750, 10.0, None),
-                    _ => (8, 0.0, 0.0, 0.35, 3.5, 950, 8.0, Some((8000, 50, 16))),
+                    "stormshadow" => (3, 2.0, 5.0, 0.5, 3.4, 380, 6.0, None),
+                    "kalibr" => (4, 2.0, 6.0, 0.45, 3.4, 320, 6.0, None),
+                    "iskander" => (2, 3.0, 4.0, 1.0, 4.5, 700, 9.5, None),
+                    "hwasong" => (3, 4.0, 6.0, 0.9, 5.0, 540, 9.0, None),
+                    "stormsalvo" => (8, 0.0, 0.0, 0.3, 3.6, 900, 7.0, None),
+                    "hwasongsalvo" => (6, 0.0, 0.0, 0.5, 5.0, 850, 9.0, Some((7000, 40, 14))),
+                    // hgv, oreshnik
+                    _ => (if id == "hgv" { 8 } else { 6 }, 0.0, 0.0, 0.35, 3.5, 950, 8.0, Some((8000, 50, 16))),
                 };
                 let rr = f64::from(r) / 1000.0;
-                let guided = id == "tomahawk" && self.marked_near(team, x, z, r);
+                let wide = matches!(id, "hgv" | "oreshnik" | "stormsalvo" | "hwasongsalvo");
+                // Cruise missiles aimed at a marked building fly a route point defense can't stop.
+                let guided = matches!(id, "tomahawk" | "stormshadow") && self.marked_near(team, x, z, r);
+                // Storm Shadow's BROACH warhead is a bunker-buster: bomb damage against buildings.
+                let kind = if matches!(id, "stormshadow" | "stormsalvo") {
+                    DamageKind::Bomb
+                } else {
+                    DamageKind::Arty
+                };
                 for i in 0..n {
                     let (dx, dz) = self.random_dir();
                     let d = if i == 0 {
                         0.0
-                    } else if id == "hgv" {
+                    } else if wide {
                         self.random().sqrt() * rr * 0.85
                     } else {
                         base + self.random() * rnd
                     };
-                    let mut e = bomb(fx + dx * d, fz + dz * d, dmg, br, DamageKind::Arty, burn);
+                    let mut e = bomb(fx + dx * d, fz + dz * d, dmg, br, kind, burn);
                     if let Effect::Blast { pd, .. } = &mut e {
-                        *pd = if id == "hgv" || guided { 0 } else { 3 };
+                        // pd: interceptor hits it takes to stop one; 0 = nothing can.
+                        *pd = if matches!(id, "hgv" | "oreshnik" | "iskander") || guided { 0 } else { 3 };
                     }
                     self.later(f64::from(i) * gap + flight, e);
                 }
@@ -1184,7 +1254,7 @@ impl Game {
                     );
                 }
             }
-            "dronestrike" => self.later(
+            "dronestrike" | "brimstone" => self.later(
                 1.2,
                 Effect::DroneStrike {
                     owner,
@@ -1211,6 +1281,43 @@ impl Game {
                 self.apply_effect(reinforce(units(&[("m_t90", 3), ("m_btr", 2)]), None, true))
             }
             "gunships" => self.apply_effect(reinforce(units(&[("m_hind", 3)]), None, true)),
+            "ukcolumn" => self.apply_effect(reinforce(
+                units(&[("b_challenger", 2), ("b_warrior", 2)]),
+                None,
+                true,
+            )),
+            "rucolumn" => {
+                self.apply_effect(reinforce(units(&[("r_t72", 3), ("r_bmp3", 2)]), None, true))
+            }
+            "shturmwave" => self.apply_effect(reinforce(
+                units(&[("r_shturm", 10), ("r_kornet", 2)]),
+                None,
+                true,
+            )),
+            "masslevy" => self.apply_effect(reinforce(
+                units(&[("k_rifle", 12), ("k_rpg", 3)]),
+                None,
+                true,
+            )),
+            "lancets" => self.apply_effect(reinforce(units(&[("r_lancet", 6)]), None, true)),
+            "kamikazes" => self.apply_effect(reinforce(units(&[("k_kamikaze", 8)]), None, true)),
+            "paradrop" => {
+                let list = units(&[("b_rifle", 4), ("b_nlaw", 2)]);
+                self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "vdvdrop" => {
+                let list = units(&[("r_motor", 6), ("r_kornet", 2)]);
+                self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "an2drop" => {
+                let list = units(&[("k_storm", 6)]);
+                self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "tunnelraid" => self.apply_effect(reinforce(
+                units(&[("k_storm", 4), ("k_rifle", 4)]),
+                Some((x, z)),
+                false,
+            )),
             "convoy" => self.apply_effect(reinforce(
                 units(&[("a_technical", 5), ("a_flak", 1)]),
                 None,
@@ -1262,7 +1369,7 @@ impl Game {
                     self.players[owner].credits += got;
                 }
             }
-            "ewjam" => self.later(2.0, Effect::Jam { team, x, z, r }),
+            "ewjam" | "ukjam" => self.later(2.0, Effect::Jam { team, x, z, r }),
             "harm" => {
                 let mut ts: Vec<(i32, EntityId)> = self
                     .entities
@@ -1300,7 +1407,7 @@ impl Game {
                     self.later(1.0 + f64::from(i) * 0.4 + 1.1, e);
                 }
             }
-            "airlift" => self.later(
+            "airlift" | "chinook" => self.later(
                 4.0,
                 Effect::Credits {
                     owner,

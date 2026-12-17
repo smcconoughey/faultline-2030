@@ -30,7 +30,10 @@ pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 pub fn n(v: &Value, k: &str) -> f64 {
     v[k].as_f64().unwrap_or(0.0)
 }
-pub const FACTIONS: [Faction; 3] = [Faction::Coalition, Faction::Meridian, Faction::Ashfall];
+/// Every pick on the setup screen, France (the easter egg) last.
+pub const FACTIONS: [Faction; 7] = Faction::ALL;
+/// The six that fight: random picks and AI seats.
+pub const PLAYABLE: [Faction; 6] = Faction::PLAYABLE;
 
 /// Player colours (`COLORS` in data.js).
 pub fn colors() -> Vec<(String, Color32)> {

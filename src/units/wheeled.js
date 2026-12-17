@@ -538,3 +538,5 @@ export const TRUCK = {
     b.meta.mh = 2.6;
   },
 };
+/* shared with the national vehicles in nations.js */
+export { bar, rail, crew, m2, carGun, chassis, spare, ural, fmtv, maz, mazCab };

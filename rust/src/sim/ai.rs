@@ -421,10 +421,14 @@ impl Game {
         let d = difficulty(level);
         let faction = self.players[owner].faction.key();
         let f = catalog.faction(faction).expect("known faction");
-        let split = if self.bot_random() < 0.5 {
-            "heavy"
-        } else {
-            "cyber"
+        // SPLIT in a build order is the heavy-or-cyber commitment, between
+        // the ones the faction can build.
+        let can = |r: &str| f["builds"].as_array().is_some_and(|b| b.iter().any(|v| v == r));
+        let split = match (can("heavy"), can("cyber")) {
+            (true, true) if self.bot_random() < 0.5 => "heavy",
+            (true, true) => "cyber",
+            (false, true) => "cyber",
+            _ => "heavy",
         };
         let orders = f["bos"].as_array().cloned().unwrap_or_default();
         let pick = (self.bot_random() * orders.len() as f64) as usize;
@@ -477,7 +481,7 @@ impl Game {
         if owner >= self.players.len() {
             return Err(GameError::InvalidPlayer);
         }
-        if self.over || self.players[owner].defeated {
+        if self.over || self.players[owner].defeated || self.players[owner].faction.surrenders() {
             return Ok(());
         }
         if (self.tick + owner as u64 * 4) % 15 != 0 {
@@ -1025,7 +1029,7 @@ impl Game {
             + (t / 150.0).floor() as usize * 2
             + (((credits - 4000).max(0) / 2500) as usize * 2).min(16);
         let enemy_drones = enemies.iter().any(|&q| {
-            self.players[q].faction.key() == "ashfall" || self.has_completed_role(q, "wolfbay")
+            self.players[q].faction.has_trait("drones") || self.has_completed_role(q, "wolfbay")
         });
         let enemy_air = self.entities.values().any(|e| {
             enemies.contains(&e.owner)
@@ -1034,7 +1038,10 @@ impl Game {
                     .and_then(|id| catalog.unit(id))
                     .is_some_and(|u| json_truthy(&u["fly"]) && u["w"].is_object())
         });
-        let army_floor = if faction == "ashfall" {
+        // Factions of cheap masses (no grid, or a standing cost cut) keep a bigger floor.
+        let masses = self.players[owner].faction.has_trait("rubble")
+            || super::powers::faction_mod(self.players[owner].faction, "cost", &serde_json::json!({ "tags": ["inf"] }), None) < 0.9;
+        let army_floor = if masses {
             30.min(12 + (t / 40.0) as usize)
         } else {
             14.min(4 + (t / 100.0) as usize)
@@ -1564,7 +1571,7 @@ impl Game {
         let req = ch["req"].as_str().unwrap_or("");
         if self.has_completed_role(owner, req) && self.players[owner].choice_until <= self.tick {
             let p = &self.players[owner];
-            let want = if faction == "meridian" {
+            let want = if self.players[owner].faction.has_trait("grid") {
                 let weak = inv
                     .buildings
                     .iter()
@@ -1624,7 +1631,7 @@ impl Game {
         }
 
         // Coalition fits kits to tanks and spotters when flush.
-        if faction == "coalition" && self.players[owner].credits > 900 {
+        if self.players[owner].faction.has_trait("kits") && self.players[owner].credits > 900 {
             let pick = army
                 .iter()
                 .find(|u| !u.kit && tagged(u.def, "tank"))
@@ -1754,7 +1761,9 @@ impl Game {
                 },
             );
         }
-        if faction == "coalition" && !self.players[owner].logi && self.players[owner].credits > 2600
+        if self.players[owner].faction.has_trait("logi")
+            && !self.players[owner].logi
+            && self.players[owner].credits > 2600
         {
             let _ = self.command(owner, Command::BuyLogistics);
         }
@@ -1804,7 +1813,8 @@ impl Game {
                 1.0,
             )
         };
-        if faction == "ashfall" && credits(self) > 700 && builder.is_some() && inv.sites == 0 {
+        let builds_role = |r: &str| f["builds"].as_array().is_some_and(|b| b.iter().any(|v| v == r));
+        if builds_role("decoy") && builds_role("ied") && credits(self) > 700 && builder.is_some() && inv.sites == 0 {
             // Decoys at the rally point, roadside charges out in front.
             let r = if count_role(self, "decoy") < 2 {
                 Some("decoy")
@@ -1831,11 +1841,11 @@ impl Game {
                         0,
                         1.0,
                     );
-                    build(self, &mut builder, &format!("ashfall_{r}"), sp);
+                    build(self, &mut builder, &format!("{faction}_{r}"), sp);
                 }
             }
         }
-        if faction == "ashfall" && !self.rubble.is_empty() && builder.is_some() && inv.sites == 0 {
+        if self.players[owner].faction.has_trait("rubble") && !self.rubble.is_empty() && builder.is_some() && inv.sites == 0 {
             // Rebuild on rubble near the base at half price.
             let builds: Vec<&str> = f["builds"]
                 .as_array()
@@ -1867,7 +1877,7 @@ impl Game {
             }
         }
         let can_build = t > 200.0 && credits(self) > 900 && inv.sites == 0;
-        if faction == "meridian"
+        if builds_role("pillbox")
             && can_build
             && builder.is_some()
             && self.has_completed_role(owner, "tech")
@@ -1875,9 +1885,9 @@ impl Game {
         {
             let k = 26.0 + self.bot_random() * 8.0;
             let sp = near2(self, "pillbox", k);
-            build(self, &mut builder, "meridian_pillbox", sp);
+            build(self, &mut builder, &format!("{faction}_pillbox"), sp);
         }
-        if faction == "ashfall" {
+        if builds_role("tunnel") {
             // Two tunnels: one at home, one most of the way to the enemy;
             // the wave's infantry ride through.
             let mut ts: Vec<(EntityId, f64, f64, bool)> = self
@@ -1904,7 +1914,7 @@ impl Game {
                     dist(foe_home.0, foe_home.1, start.0, start.1) * 0.42
                 };
                 let sp = near2(self, "tunnel", k);
-                build(self, &mut builder, "ashfall_tunnel", sp);
+                build(self, &mut builder, &format!("{faction}_tunnel"), sp);
             }
             if ts.len() > 1 && ts[0].3 && ts[1].3 {
                 let (t0, t1) = (ts[0], ts[ts.len() - 1]);
@@ -2209,6 +2219,7 @@ impl Game {
 /// Powers that hurt whatever is around the target (JS `DMGPOW`).
 const DAMAGE_POWERS: &[&str] = &[
     "strike",
+    "paveway",
     "carpet",
     "dronestrike",
     "barrage",
@@ -2221,6 +2232,15 @@ const DAMAGE_POWERS: &[&str] = &[
     "mop",
     "hgv",
     "shahedwave",
+    "stormshadow",
+    "brimstone",
+    "stormsalvo",
+    "iskander",
+    "kalibr",
+    "oreshnik",
+    "hwasong",
+    "hwasongsalvo",
+    "kn25salvo",
 ];
 
 impl Game {
@@ -2558,9 +2578,9 @@ impl Game {
                 at = al_at.or(target.map(|_| gather));
             } else if id == "blackout" {
                 at = target.filter(|_| attackers.len() > 3);
-            } else if id == "ewjam" {
+            } else if id == "ewjam" || id == "ukjam" {
                 at = al_src.or(target.filter(|_| attackers.len() > 3));
-            } else if id == "airlift" || id == "scraprun" {
+            } else if id == "airlift" || id == "chinook" || id == "scraprun" {
                 at = Some(base);
             } else if id == "decoys" {
                 at = Some((gather.0 + fdir.0 * 14.0, gather.1 + fdir.1 * 14.0));

@@ -1548,8 +1548,11 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
         }
         GameEvent::PowerActivated { id, x, z, .. } => {
             let s = match id.as_str() {
-                "carpet" | "mop" | "airdrop" | "strike" | "gunships" => Some(Sfx::Jet),
-                "scudstrike" | "firestorm" | "hgv" | "shahedwave" | "tomahawk" | "dongfeng" => {
+                "carpet" | "mop" | "airdrop" | "strike" | "paveway" | "gunships" | "brimstone" | "paradrop"
+                | "vdvdrop" | "an2drop" => Some(Sfx::Jet),
+                "scudstrike" | "firestorm" | "hgv" | "shahedwave" | "tomahawk" | "dongfeng"
+                | "stormshadow" | "stormsalvo" | "iskander" | "kalibr" | "oreshnik" | "hwasong"
+                | "hwasongsalvo" | "kn25salvo" | "lancets" | "kamikazes" => {
                     Some(Sfx::Missile)
                 }
                 _ => None,

@@ -6,6 +6,12 @@
     { "id": "u_m_containers", "f": "meridian", "bld": "depot", "name": "Container Racks", "cost": 750, "time": 25, "desc": "Supply haulers carry 25% more per trip and load and unload 30% faster.", "tags": ["hauler"], "cap": 1.25, "load": 1.3 },
     { "id": "u_m_escort", "f": "meridian", "bld": "depot", "name": "Armored Cabs", "cost": 900, "time": 30, "desc": "Supply haulers gain 35% health and move 10% faster.", "tags": ["hauler"], "hp": 1.35, "speed": 1.1 },
     { "id": "u_a_straps", "f": "ashfall", "bld": "depot", "name": "Ratchet Straps", "cost": 550, "time": 22, "desc": "Supply haulers carry 30% more per trip and load and unload 30% faster.", "tags": ["hauler"], "cap": 1.3, "load": 1.3 },
-    { "id": "u_a_haulnitro", "f": "ashfall", "bld": "depot", "name": "Nitrous Kits", "cost": 700, "time": 25, "desc": "Supply haulers move 18% faster and gain 15% health.", "tags": ["hauler"], "hp": 1.15, "speed": 1.18 }
+    { "id": "u_a_haulnitro", "f": "ashfall", "bld": "depot", "name": "Nitrous Kits", "cost": 700, "time": 25, "desc": "Supply haulers move 18% faster and gain 15% health.", "tags": ["hauler"], "hp": 1.15, "speed": 1.18 },
+    { "id": "u_b_pallets", "f": "uk", "bld": "depot", "name": "EPLS Flatracks", "cost": 700, "time": 25, "desc": "Supply haulers carry 25% more per trip and load and unload 30% faster.", "tags": ["hauler"], "cap": 1.25, "load": 1.3 },
+    { "id": "u_b_convoy", "f": "uk", "bld": "depot", "name": "Armoured Cabs", "cost": 900, "time": 30, "desc": "Supply haulers gain 30% health and move 12% faster.", "tags": ["hauler"], "hp": 1.3, "speed": 1.12 },
+    { "id": "u_r_rail", "f": "russia", "bld": "depot", "name": "Railhead Logistics", "cost": 750, "time": 25, "desc": "Supply haulers carry 25% more per trip and load and unload 30% faster.", "tags": ["hauler"], "cap": 1.25, "load": 1.3 },
+    { "id": "u_r_cages", "f": "russia", "bld": "depot", "name": "Anti-Drone Screens", "cost": 900, "time": 30, "desc": "Supply haulers gain 35% health and move 10% faster.", "tags": ["hauler"], "hp": 1.35, "speed": 1.1 },
+    { "id": "u_k_labor", "f": "korea", "bld": "depot", "name": "Labor Mobilization", "cost": 550, "time": 22, "desc": "Supply haulers carry 30% more per trip and load and unload 30% faster.", "tags": ["hauler"], "cap": 1.3, "load": 1.3 },
+    { "id": "u_k_tires", "f": "korea", "bld": "depot", "name": "Spare Parts Drive", "cost": 650, "time": 25, "desc": "Supply haulers gain 25% health and move 10% faster.", "tags": ["hauler"], "hp": 1.25, "speed": 1.1 }
   ]
 }

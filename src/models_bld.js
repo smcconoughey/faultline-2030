@@ -1222,6 +1222,8 @@ export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS;
   if (!NOSLAB.includes(def.role)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC, { rough: .95 });
-  (ROLE[def.mdl || def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, def.f);
+  /* the UK builds in the US style, Russia and North Korea in the Chinese one; paint and colours stay their own */
+  const st = def.f && F[def.f] && F[def.f].style || def.f;
+  (ROLE[def.mdl || def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, st);
   m = b.build(); cache.set(def.id, m); return m;
 }

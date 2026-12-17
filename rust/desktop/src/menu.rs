@@ -805,9 +805,9 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         });
     });
     if start_host {
-        let factions = cat::FACTIONS;
+        let factions = cat::PLAYABLE;
         let players: Vec<PlayerConfig> = (0..f.players)
-            .map(|i| PlayerConfig { faction: factions[i % 3], team: (i % 2) as u8, starting_credits: app.setup.credits })
+            .map(|i| PlayerConfig { faction: factions[i % factions.len()], team: (i % 2) as u8, starting_credits: app.setup.credits })
             .collect();
         match LanHost::bind(&app.setup.map, seed_now(), players, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT) {
             Ok(mut host) => {
@@ -1030,6 +1030,8 @@ fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     // Head: verdict and subtitle.
     let verdict = if m.spectate {
         "Battle over"
+    } else if m.me_player().faction.surrenders() {
+        "You Surrendered"
     } else if win {
         "Victory"
     } else {

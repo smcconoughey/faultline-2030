@@ -10,8 +10,14 @@ downloads, features and building the game.
 ## Imported game catalog
 
 `data/catalog.json` is generated from `src/data.js` and `src/maps.js`. It
-contains the authored definitions for three factions, nine generals, 65 units,
-68 buildings, upgrades, powers, five biomes and all 14 map layouts. Rust exposes
+contains the authored definitions for six nations (United States, China,
+Middle East, United Kingdom, Russia, North Korea), eighteen generals, 136 units,
+118 buildings, upgrades, powers, five biomes and all 15 map layouts.
+`data::add_france` adds the seventh: France, which surrenders at once
+(`Faction::surrenders`, `GameEvent::Surrendered`) and counts as a loss.
+Faction rules are data: `traits` (kits, logi, dark, grid, rubble, scrap,
+drones, droneshop) switch the older faction mechanics on, `mods` scale cost,
+time, health and so on like a general's, and doctrine options carry `fx`. Rust exposes
 lookups through `GameCatalog`, expands map symmetry into starting/objective
 coordinates, and maps a catalog unit's base stats and first weapon into
 `UnitSpec`. The combat resolver reads the original weapon-versus-armor damage
@@ -86,9 +92,10 @@ and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
 - Naval warfare (Rust only, `data/naval.json` merged at load by
   `data::merge_naval`, rules in `src/sim/naval.rs`): every faction builds a
   naval yard on the coast (its pier must reach the sea) and trains four
-  ships of its own: Coalition Mark VI, Arleigh Burke, Virginia and Zumwalt;
-  Meridian maritime militia trawler, Type 022, Type 055 and Buyan-M;
-  Ashfall Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow. Ships path
+  ships of its own (US Mark VI, Arleigh Burke, Virginia and Zumwalt;
+  Chinese maritime militia trawler, Type 022, Type 055 and Type 052D;
+  Middle East Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow, plus
+  four each for the UK, Russia and North Korea). Ships path
   over connected water (A* with a shore penalty), ground units never enter
   it. Torpedoes and drone boats (`w.sea`) only hit ships, `w.ship` is an
   anti-ship damage bonus, ships with `w2` fire deck guns at shore targets,

@@ -608,3 +608,5 @@ export const PLANE = {
     b.meta.muzzle = [0, -.3, .5]; b.meta.mh = 2.5;
   },
 };
+/* shared with the national aircraft in nations.js */
+export { naca, foil, fin, fus, slab, tyre, missile, rocketPod, rotor, tailRotor, prop, spl, lens, mix, BLD, glow };

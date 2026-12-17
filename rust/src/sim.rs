@@ -53,18 +53,74 @@ pub type EntityId = u32;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Faction {
+    /// United States.
     Coalition,
+    /// China.
     Meridian,
+    /// Middle East.
     Ashfall,
+    /// United Kingdom.
+    Uk,
+    /// Russia.
+    Russia,
+    /// North Korea.
+    Korea,
+    /// The easter egg: a France player surrenders before the first shot and
+    /// counts as beaten (see [`Faction::surrenders`]).
+    France,
 }
 
 impl Faction {
+    /// Every faction a player can pick, France included.
+    pub const ALL: [Faction; 7] = [
+        Self::Coalition,
+        Self::Meridian,
+        Self::Ashfall,
+        Self::Uk,
+        Self::Russia,
+        Self::Korea,
+        Self::France,
+    ];
+    /// The six factions that actually fight (bots, random picks).
+    pub const PLAYABLE: [Faction; 6] = [
+        Self::Coalition,
+        Self::Meridian,
+        Self::Ashfall,
+        Self::Uk,
+        Self::Russia,
+        Self::Korea,
+    ];
+
+    /// Catalog key (`factions.<key>`, building ids `<key>_<role>`).
     pub fn key(self) -> &'static str {
         match self {
             Self::Coalition => "coalition",
             Self::Meridian => "meridian",
             Self::Ashfall => "ashfall",
+            Self::Uk => "uk",
+            Self::Russia => "russia",
+            Self::Korea => "korea",
+            Self::France => "france",
         }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.key() == key)
+    }
+
+    /// France gives up before the match starts: no base, no army, and the
+    /// player is beaten on the first defeat check.
+    pub fn surrenders(self) -> bool {
+        self == Self::France
+    }
+
+    /// Whether this faction's catalog entry lists `trait_` under `traits`
+    /// (faction-only mechanics: `kits`, `logi`, `rubble`, `dark`, `scrap`).
+    pub fn has_trait(self, trait_: &str) -> bool {
+        crate::data::GameCatalog::embedded()
+            .faction(self.key())
+            .and_then(|f| f["traits"].as_array())
+            .is_some_and(|t| t.iter().any(|v| v == trait_))
     }
 }
 
@@ -1255,6 +1311,10 @@ pub enum GameEvent {
     Exposed {
         owner: usize,
     },
+    /// A France player gave up before the first shot (the easter egg).
+    Surrendered {
+        owner: usize,
+    },
     Defeated {
         owner: usize,
     },
@@ -1419,6 +1479,13 @@ impl Game {
                 .collect::<std::collections::BTreeSet<_>>(),
         );
         for (player, start) in starts.iter().take(game.players.len()).enumerate() {
+            if game.players[player].faction.surrenders() {
+                // France: the seat stays empty and gives up on the first check.
+                let hx = snap_map_coord((start.x * 1000.0).round() as i32);
+                let hz = snap_map_coord((start.z * 1000.0).round() as i32);
+                game.starts.push((hx, hz));
+                continue;
+            }
             let faction = game.players[player].faction.key();
             let hq_id = format!("{faction}_hq");
             let hq_spec =
@@ -2385,6 +2452,9 @@ impl Game {
         for owner in out {
             self.players[owner].defeated = true;
             self.players[owner].exposed = false;
+            if self.players[owner].faction.surrenders() {
+                self.events.push(GameEvent::Surrendered { owner });
+            }
             self.events.push(GameEvent::Defeated { owner });
             let doomed: Vec<EntityId> = self
                 .entities
