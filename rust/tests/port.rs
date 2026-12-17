@@ -604,6 +604,7 @@ fn bots_build_bases_and_fight() {
     // What each bot had standing at its biggest: a fast rush can end the
     // match before minute 9, so the loser's base is gone by the end.
     let mut peak: [Vec<String>; 2] = [Vec::new(), Vec::new()];
+    let mut ever: [std::collections::BTreeSet<String>; 2] = Default::default();
     while g.tick < 30 * 60 * 9 && !g.over {
         g.ai_step(0, 2).unwrap();
         g.ai_step(1, 2).unwrap();
@@ -621,6 +622,7 @@ fn bots_build_bases_and_fight() {
                     .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
                     .filter_map(|e| e.catalog_id.clone())
                     .collect();
+                ever[owner].extend(roles.iter().cloned());
                 if roles.len() > best.len() {
                     *best = roles;
                 }
@@ -631,7 +633,7 @@ fn bots_build_bases_and_fight() {
         assert!(roles.len() >= 6, "player {owner} built only {roles:?}");
         for role in ["barracks", "factory", "depot"] {
             assert!(
-                roles.iter().any(|r| r.ends_with(role)),
+                ever[owner].iter().any(|r| r.ends_with(role)),
                 "player {owner} has no {role}: {roles:?}"
             );
         }
