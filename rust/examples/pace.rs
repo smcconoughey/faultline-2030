@@ -6,7 +6,13 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 fn faction(s: &str) -> Faction {
+    if let Some(f) = Faction::from_key(s) {
+        return f;
+    }
     match s.chars().next() {
+        Some('u') => Faction::Uk,
+        Some('r') => Faction::Russia,
+        Some('k') => Faction::Korea,
         Some('m') => Faction::Meridian,
         Some('a') => Faction::Ashfall,
         _ => Faction::Coalition,
