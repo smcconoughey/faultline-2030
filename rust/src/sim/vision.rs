@@ -174,7 +174,7 @@ impl Game {
     pub fn sees(&self, team: u8, e: &Entity) -> bool {
         self.players.get(e.owner).is_some_and(|p| p.team == team)
             || (e.inside.is_none()
-                && (!self.fog || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
+                && (!self.fog || self.vision.size == 0 || self.vision.visible(team, e.x, e.z)) && !self.hidden(team, e))
     }
 
     /// Whether `team` sees the point now. Always true with fog off.

@@ -24,6 +24,8 @@ pub struct WorldCache {
     follow: Option<(f32, f32)>,
     /// Shots and deaths since the last frame, for effects.
     pub fx_events: Vec<faultline_core::GameEvent>,
+    /// "+$32" over whatever just earned us money: where, text, born at.
+    floats: Vec<(Vec3, String, f32)>,
     /// Box-select start (screen) while the left button is held.
     pub drag: Option<Pos2>,
     /// Right-drag pan: where it started and the camera then.
@@ -330,9 +332,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
             faultline_core::GameEvent::MineBlast { id, .. } => sold.push(id),
-            faultline_core::GameEvent::CargoDropped { at, .. } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::CargoDropped { owner, amount, at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
+                if owner == m.me && !m.spectate {
+                    m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), format!("+${amount}"), time));
+                }
+            }
+            faultline_core::GameEvent::Cash { owner, amount, at } if owner == m.me && !m.spectate && amount > 0 => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.floats.push((Vec3::new(x, ground(g, x, z) + 3.0, z), format!("+${amount}"), time));
             }
             faultline_core::GameEvent::CrateOpened { x, z, .. } => {
                 let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
@@ -356,9 +365,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.flare(Vec3::new(x, ground(g, x, z), z));
             }
-            faultline_core::GameEvent::Salvaged { at, .. } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::Salvaged { owner, amount, at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.salvage(Vec3::new(x, ground(g, x, z), z));
+                if owner == m.me && !m.spectate && amount > 0 {
+                    m.world.floats.push((Vec3::new(x, ground(g, x, z) + 3.0, z), format!("+${amount}"), time));
+                }
             }
             faultline_core::GameEvent::Healed { id } => {
                 if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z) && e.inside.is_none()) {
@@ -801,6 +813,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.add(Shape::line(pts, Stroke::new(w, color)));
         }
     };
+    // Money floats up and fades over a second and a half.
+    m.world.floats.retain(|f| time - f.2 < 1.6);
+    for (at, text, born) in &m.world.floats {
+        let k = (time - born) / 1.6;
+        if let Some(p) = camera.project(*at + Vec3::Y * k * 2.5) {
+            let a = (1.0 - k * k).clamp(0.0, 1.0);
+            let font = egui::FontId::proportional(15.0);
+            painter.text(p + egui::vec2(1.0, 1.0), egui::Align2::CENTER_CENTER, text, font.clone(), theme::alpha(theme::hex(0x000000), a * 0.7));
+            painter.text(p, egui::Align2::CENTER_CENTER, text, font, theme::alpha(theme::hex(0xffe066), a));
+        }
+    }
     for mk in &marks {
         if sel.contains(&mk.id) || hover == Some(mk.id) {
             let own = mk.owner == me && !m.spectate;
@@ -1027,11 +1050,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 m.world.drag = None;
                 if r.width() > 4.0 || r.height() > 4.0 {
-                    let inside: Vec<EntityId> = marks
+                    let mut inside: Vec<EntityId> = marks
                         .iter()
                         .filter(|mk| mk.owner == me && mk.kind == EntityKind::Unit && r.contains(mk.at))
                         .map(|mk| mk.id)
                         .collect();
+                    // Builders, haulers and other support stay out of a box
+                    // that also catches fighting units.
+                    let army: Vec<EntityId> = inside
+                        .iter()
+                        .copied()
+                        .filter(|id| g.entities.get(id).and_then(cat::def_of).is_none_or(|d| cat::s(d, "role").is_empty()))
+                        .collect();
+                    if !army.is_empty() {
+                        inside = army;
+                    }
                     let list = if inside.is_empty() {
                         marks.iter().filter(|mk| mk.owner == me && r.contains(mk.at)).map(|mk| mk.id).take(1).collect()
                     } else {
