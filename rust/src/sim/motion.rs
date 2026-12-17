@@ -335,6 +335,11 @@ impl Game {
                 continue;
             };
             let e = self.entities.get_mut(&id).expect("checked");
+            // The same order again (bots repeat theirs) keeps the stuck count.
+            let same = match e.order {
+                Order::Move { x, z } | Order::AttackMove { x, z } => (i64::from(x - sx)).pow(2) + (i64::from(z - sz)).pow(2) < 3000i64.pow(2),
+                _ => false,
+            };
             e.order = if attack {
                 Order::AttackMove { x: sx, z: sz }
             } else {
@@ -342,8 +347,10 @@ impl Game {
             };
             e.tac.hold_face = face;
             e.tac.queue.clear();
-            e.stuck = 0;
-            e.stuck_tries = 0;
+            if !same {
+                e.stuck = 0;
+                e.stuck_tries = 0;
+            }
             e.sweep = None;
             e.resume = None;
             e.leash = None;
@@ -669,8 +676,11 @@ impl Game {
                 continue;
             }
             // Plain and attack moves (a unit fighting has an attack order).
+            // Haulers on the road count too; they repath but never give up.
+            let hauling = matches!(e.order, Order::Haul { phase: HaulPhase::ToPile | HaulPhase::ToDropoff, .. });
             let (gx, gz) = match e.order {
                 Order::Move { x, z } | Order::AttackMove { x, z } => (x, z),
+                Order::Haul { .. } if hauling && !e.path.is_empty() => *e.path.last().expect("path"),
                 _ => {
                     e.stuck = 0;
                     e.stuck_tries = 0;
@@ -688,7 +698,13 @@ impl Game {
                     let near = (i64::from(gx - e.x)).pow(2) + (i64::from(gz - e.z)).pow(2)
                         < (3500 + 2 * r).pow(2);
                     e.stuck_tries = e.stuck_tries.saturating_add(1);
-                    if near || e.stuck_tries > 10 {
+                    if hauling {
+                        let (dx, dz) = (i64::from(gx - e.x), i64::from(gz - e.z));
+                        let l = isqrt((dx * dx + dz * dz) as u64).max(1) as i64;
+                        let sgn = if e.stuck_tries % 2 == 1 { 1 } else { -1 };
+                        let step = ((r + 600) / 2).min(900);
+                        stuck_steps.push((e.id, sgn * dz * step / l, -sgn * dx * step / l));
+                    } else if near || e.stuck_tries > 10 {
                         // Close enough, or truly walled in: stop here.
                         e.stuck_tries = 0;
                         e.order = Order::Idle;

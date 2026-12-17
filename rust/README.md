@@ -110,6 +110,16 @@ differs from JavaScript `G.hash()`.
 Run `cargo run --release --example botmatch [map] [level]` to play bot
 against bot for every faction pairing and print who won.
 
+Run `cargo run --release --example pace [map] [level] [minutes] [seed] [f0,f1]`
+for a pace report of one bot match (build order times, second builder, first
+attack, rank, income, hauler trips, army value and milliseconds per tick);
+`node tools/pace.mjs` prints the same report from the browser sim so the two
+can be compared. `cargo run --release --example pathscan [map] [minutes]
+[seed] [f0,f1,..]` reports how much time ground units spend stuck, under a
+roof, on blocked ground or stacked. In the desktop app F10 shows frame rate
+and how fast the game clock runs against the wall clock (`FL_PERF=<file>`
+also logs it).
+
 Run `cargo run --example catalog` to list imported content and expanded map
 starts/objectives, then see a skirmish build a barracks and train a Raider.
 
