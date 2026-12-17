@@ -151,3 +151,77 @@ fn france_surrenders_and_loses() {
     assert!(g.over);
     assert_eq!(g.win_team, Some(1));
 }
+
+/// Each nation's real-world doctrine shows up in its data the same way on
+/// land, in the air, at sea and in how its bot plays (see the PR notes).
+#[test]
+fn doctrine_shows_up_across_domains() {
+    let catalog = GameCatalog::embedded();
+    let unit = |id: &str| catalog.unit(id).unwrap_or_else(|| panic!("{id}"));
+    // USA: stealth air superiority and Trophy-equipped armor.
+    assert!(
+        unit("c_raptor")["stealth"].as_f64().is_some(),
+        "F-22 is stealthy"
+    );
+    assert!(
+        unit("c_abrams")["aps"].as_f64().is_some(),
+        "Abrams carries Trophy"
+    );
+    // UK 20-40-40: the M270 launches loitering munitions once a UK upgrade is in.
+    let up = unit("b_mlrs")["swb"]["up"]
+        .as_str()
+        .expect("M270 drone launch");
+    assert!(
+        catalog.raw()["upgrades"]["uk"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == up),
+        "{up} is a UK upgrade"
+    );
+    // Bots lean on their nation's doctrine: every non-safe choice has a weight,
+    // and the favourite is the one the doctrine notes name.
+    for (f, fav) in [
+        ("coalition", "prec"),
+        ("uk", "raf"),
+        ("russia", "fires"),
+        ("korea", "barrage"),
+    ] {
+        let opts = catalog.raw()["choices"][f]["opts"].as_array().unwrap();
+        let best = opts
+            .iter()
+            .max_by(|a, b| a["bot"].as_f64().partial_cmp(&b["bot"].as_f64()).unwrap())
+            .unwrap();
+        assert_eq!(best["id"], fav, "{f} bot doctrine");
+    }
+}
+
+#[test]
+fn china_out_builds_at_sea_and_north_korea_under_it() {
+    let catalog = GameCatalog::embedded();
+    let g = duel(Faction::Meridian, Faction::Coalition);
+    let (cn, us) = (
+        catalog.unit("m_renhai").unwrap(),
+        catalog.unit("c_burke").unwrap(),
+    );
+    let list = |d: &serde_json::Value| d["time"].as_f64().unwrap();
+    assert!(g.time_for(0, cn) / list(cn) < g.time_for(1, us) / list(us));
+    let g = duel(Faction::Korea, Faction::Coalition);
+    let (sango, nongo) = (
+        catalog.unit("k_sango").unwrap(),
+        catalog.unit("k_nongo").unwrap(),
+    );
+    assert!(g.time_for(0, sango) / list(sango) < g.time_for(0, nongo) / list(nongo));
+}
+
+#[test]
+fn veterancy_comes_faster_to_veterans_of_war() {
+    let catalog = GameCatalog::embedded();
+    let xp = |f: &str| {
+        catalog.faction(f).unwrap()["mods"]["xp"]["all"]
+            .as_f64()
+            .unwrap_or(1.0)
+    };
+    assert!(xp("russia") > 1.0, "Russia is battle-hardened");
+    assert!(xp("meridian") < 1.0, "the PLA has not fought since 1979");
+}

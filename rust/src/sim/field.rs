@@ -140,6 +140,12 @@ impl Game {
 
     /// Credit a kill to the unit that fired the last shot.
     pub(crate) fn credit_kill(&mut self, shooter: EntityId, victim: &Entity) {
+        // Faction `mods.xp`: how fast combat experience turns into rank.
+        let xp_mult = self
+            .entities
+            .get(&shooter)
+            .and_then(|e| Some((self.players.get(e.owner)?.faction, unit_def(e)?)))
+            .map_or(1.0, |(f, d)| super::powers::faction_mod(f, "xp", d, None));
         let Some(src) = self.entities.get_mut(&shooter) else {
             return;
         };
@@ -147,7 +153,7 @@ impl Game {
             return;
         }
         let cost = |e: &Entity| unit_def(e).and_then(|d| d["cost"].as_f64()).unwrap_or(0.0);
-        let gain = (cost(victim) / cost(src).max(300.0)).max(0.25);
+        let gain = (cost(victim) / cost(src).max(300.0)).max(0.25) * xp_mult;
         src.kills += 1;
         src.xp = src.xp.saturating_add((gain * 1000.0).round() as u32);
         let mut to = src.vet;
