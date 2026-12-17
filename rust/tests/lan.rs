@@ -672,3 +672,163 @@ fn a_busy_port_falls_back_instead_of_failing() {
     .expect("second host on the same computer");
     assert_ne!(second.tcp_port, first.tcp_port);
 }
+
+#[test]
+fn a_player_spamming_resync_cannot_hold_the_match_and_loses_the_seat() {
+    let mut host = LanHost::bind("dustdevil", 41, three_players(), 0, 0).unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut good = connect(&mut host, addr);
+    let code = host.join_code().to_owned();
+    // A raw peer that joins properly, then asks for the state over and over.
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let griefer = thread::spawn(move || {
+        let s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut w = s.try_clone().unwrap();
+        let mut send = move |v: serde_json::Value| {
+            let _ = w.write_all(format!("{v}\n").as_bytes());
+        };
+        send(serde_json::json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":"Griefer","resume":""}));
+        let mut reader = BufReader::new(s.try_clone().unwrap());
+        // Join properly and wait for the match to start.
+        let joined = Instant::now();
+        loop {
+            assert!(joined.elapsed() < Duration::from_secs(10), "never started");
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+                continue;
+            }
+            let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if v["type"] == "replay-end" {
+                send(serde_json::json!({"type":"ready","protocol":LAN_PROTOCOL,"tick":v["tick"],"hash":v["hash"]}));
+            }
+            if v["type"] == "start" {
+                break;
+            }
+        }
+        let mut kicked = false;
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(25) && !kicked {
+            send(serde_json::json!({"type":"resync","protocol":LAN_PROTOCOL}));
+            let until = Instant::now() + Duration::from_millis(2100);
+            while Instant::now() < until {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) => {
+                        kicked = true;
+                        break;
+                    }
+                    Ok(_) => {
+                        if line.contains("too-many-resyncs") {
+                            kicked = true;
+                            break;
+                        }
+                        // Answer each snapshot with a bad ready, as a broken
+                        // client would.
+                        if line.contains("snapshot-end") {
+                            send(serde_json::json!({"type":"ready","protocol":LAN_PROTOCOL,"tick":0,"hash":1}));
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+        let _ = tx.send(());
+        kicked
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while rx.try_recv().is_err() {
+        assert!(Instant::now() < deadline, "griefer thread hung");
+        host.step();
+        good.poll();
+        good.step();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(griefer.join().unwrap(), "the griefer was never cut off");
+    // Their seat went to the computer and the match runs again.
+    run_all(&mut host, &mut [&mut good], 15, |h, c| h.is_started() && c[0].is_started());
+    assert!(host.ai_seats().contains(&2), "seats {:?}", host.ai_seats());
+    let t = host.game.tick + 60;
+    run_all(&mut host, &mut [&mut good], 15, |h, _| h.game.tick >= t);
+    settle(&mut host, &mut [&mut good]);
+    assert_eq!(good.game.fingerprint(), host.game.fingerprint());
+}
+
+#[test]
+fn guests_pick_their_own_faction_and_general_in_the_lobby() {
+    let seats = vec![
+        SeatSetup::human(Faction::Coalition, 1, 6000),
+        SeatSetup::human(Faction::Meridian, 2, 6000),
+        SeatSetup { ai: Some(1), ..SeatSetup::human(Faction::Ashfall, 2, 6000) },
+    ];
+    let mut host = LanHost::open("dustdevil", 52, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    host.set_host_name("Alice");
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    // The computer seat is not open to people: one guest fills the match.
+    assert_eq!(host.player_capacity(), 2);
+    let mut guest = connect(&mut host, addr);
+    assert_eq!(guest.player, 1);
+    let uk_general = Game::generals_of(Faction::Uk)[1].clone();
+    guest.pick(Some(Faction::Uk), Some(&uk_general)).unwrap();
+    host.configure_seat(0, Faction::Russia, None, 1).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| {
+        h.everyone_ready()
+            && c[0].game.players[1].faction == Faction::Uk
+            && c[0].game.players[0].faction == Faction::Russia
+    });
+    assert_eq!(guest.names().get(&0).map(String::as_str), Some("Alice"));
+    // Nothing starts until the host says so.
+    for _ in 0..20 {
+        host.step();
+        guest.poll();
+        guest.step();
+    }
+    assert!(!host.has_started());
+    host.start();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.is_started() && c[0].is_started());
+    assert_eq!(host.game.players[1].general, uk_general);
+    assert_eq!(guest.game.players[1].general, uk_general);
+    // The computer seat plays on both peers from the first tick.
+    let t = host.game.tick + 900;
+    run_all(&mut host, &mut [&mut guest], 20, |h, _| h.game.tick >= t);
+    settle(&mut host, &mut [&mut guest]);
+    assert_eq!(guest.game.fingerprint(), host.game.fingerprint());
+    assert!(host.game.entities.values().filter(|e| e.owner == 2).count() > 4, "the AI seat never built");
+    // Too late to change seats now.
+    assert!(guest.pick(Some(Faction::Korea), None).is_err());
+}
+
+#[test]
+fn strangers_cannot_fill_the_host_with_idle_connections() {
+    use std::io::Read;
+    let (mut host, addr) = host();
+    let mut idle: Vec<TcpStream> = (0..10).filter_map(|_| TcpStream::connect(addr).ok()).collect();
+    for _ in 0..50 {
+        host.poll();
+        thread::sleep(Duration::from_millis(2));
+    }
+    // Only a few silent sockets from one address are kept; the rest are cut at once.
+    let cut = idle
+        .iter_mut()
+        .filter(|s| {
+            s.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+            let mut b = [0u8; 16];
+            match (&**s).read(&mut b) {
+                Ok(0) => true,
+                Err(e) => e.kind() == std::io::ErrorKind::ConnectionReset,
+                Ok(_) => false,
+            }
+        })
+        .count();
+    assert!(cut >= 6, "only {cut} of 10 idle sockets were refused");
+    // The kept ones time out without a hello, and a real player gets in.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(6) {
+        host.poll();
+        thread::sleep(Duration::from_millis(5));
+    }
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| h.is_started() && c.is_started());
+    drop(idle);
+}

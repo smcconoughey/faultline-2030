@@ -14,7 +14,7 @@ pub mod terrain;
 pub use career::{Career, MatchAward};
 pub use data::{CatalogCounts, GameCatalog, MapLayout, MapPoint};
 pub use lan::{
-    LanAdvertisement, LanClient, LanEvent, LanHost, LanScanner, MatchRules, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT,
+    LanAdvertisement, LanClient, LanEvent, LanHost, LanScanner, MatchRules, SeatSetup, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT, DIRECTORY_PAD,
     SEAT_RESERVATION, TAKEOVER_LEVEL,
     LAN_PROTOCOL,
 };
