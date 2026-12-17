@@ -26,6 +26,8 @@ pub struct Prefs {
     pub scroll: f32,
     /// Scroll when the pointer touches the screen edge.
     pub edge_scroll: bool,
+    /// Graphics Low: no ambient occlusion or bloom (older or weaker GPUs).
+    pub low_graphics: bool,
 }
 
 impl Default for Prefs {
@@ -41,6 +43,7 @@ impl Default for Prefs {
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
+            low_graphics: false,
         }
     }
 }
@@ -309,6 +312,15 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         }
     });
 
+    row(ui, "Graphics", |ui| {
+        if ui.selectable_label(!p.low_graphics, "High").clicked() {
+            p.low_graphics = false;
+        }
+        if ui.selectable_label(p.low_graphics, "Low").clicked() {
+            p.low_graphics = true;
+        }
+    });
+
     heading(ui, "Camera");
     row(ui, "Scroll speed", |ui| {
         let mut v = (p.scroll * 100.0).round();
@@ -354,5 +366,32 @@ fn preview(s: crate::audio::Sfx) {
     if l.is_none_or(|t| t.elapsed().as_secs_f32() > 0.35) {
         *l = Some(std::time::Instant::now());
         crate::audio::play(s);
+    }
+}
+
+/// Crash guard (the browser game's `fl_gfx` fallback): a marker file exists
+/// while the game runs and is removed on a clean exit. If it is still there
+/// at start, the last session ended unexpectedly (often the graphics driver),
+/// so graphics drop to Low and the player is told. Returns the note to show.
+pub fn crash_guard() -> Option<String> {
+    let marker = crate::career::data_dir()?.join("running.flag");
+    let crashed = marker.exists();
+    let _ = std::fs::create_dir_all(marker.parent()?);
+    let _ = std::fs::write(&marker, b"running");
+    if crashed {
+        let mut p = get();
+        if !p.low_graphics {
+            p.low_graphics = true;
+            set(p);
+            return Some("The last session ended unexpectedly, so graphics are now on Low. You can change this in Options.".into());
+        }
+    }
+    None
+}
+
+/// A clean exit: forget the crash marker.
+pub fn clean_exit() {
+    if let Some(dir) = crate::career::data_dir() {
+        let _ = std::fs::remove_file(dir.join("running.flag"));
     }
 }

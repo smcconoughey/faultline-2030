@@ -34,8 +34,10 @@ fn main() -> eframe::Result {
         setup.power_preference = eframe::egui_wgpu::wgpu::PowerPreference::HighPerformance;
         #[cfg(target_os = "windows")]
         {
-            setup.instance_descriptor.backends =
-                eframe::egui_wgpu::wgpu::Backends::DX12 | eframe::egui_wgpu::wgpu::Backends::VULKAN;
+            // GL last, for machines whose driver has neither DX12 nor Vulkan.
+            setup.instance_descriptor.backends = eframe::egui_wgpu::wgpu::Backends::DX12
+                | eframe::egui_wgpu::wgpu::Backends::VULKAN
+                | eframe::egui_wgpu::wgpu::Backends::GL;
         }
         #[cfg(target_os = "macos")]
         {
@@ -51,11 +53,18 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     audio::init(prefs::get().levels());
-    eframe::run_native(
+    let note = prefs::crash_guard();
+    let result = eframe::run_native(
         "Faultline 2030",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    )
+        Box::new(move |cc| {
+            let mut app = App::new(cc);
+            app.gfx_note = note;
+            Ok(Box::new(app))
+        }),
+    );
+    prefs::clean_exit();
+    result
 }
 
 /// Where the match runs: on this machine, hosted for LAN guests, or joined.
@@ -652,6 +661,8 @@ pub struct App {
     pub loading: Option<(menu::Setup, u8)>,
     /// The setup page is setting up a LAN game (from Multiplayer).
     pub lan_setup: bool,
+    /// Shown once on the menu after a crash dropped graphics to Low.
+    pub gfx_note: Option<String>,
 }
 
 impl App {
@@ -705,10 +716,23 @@ impl App {
             gpu_3d,
             loading: None,
             lan_setup: false,
+            gfx_note: None,
         };
         // FL_OPTIONS=1 opens the Options screen (screenshots).
         if std::env::var_os("FL_OPTIONS").is_some() {
             app.screen = Screen::Options;
+        }
+        // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
+        // player seat, one medium AI) straight into the lobby.
+        if let Ok(map) = std::env::var("FL_LAN_HOST") {
+            let mut s = menu::Setup::new(&map);
+            if let Some(sl) = s.slots.get_mut(1) {
+                sl.kind = menu::SlotKind::Guest;
+            }
+            app.lan.load_saved();
+            if let Err(e) = menu::open_lan(&mut app, s) {
+                eprintln!("FL_LAN_HOST: {e}");
+            }
         }
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
@@ -1240,6 +1264,18 @@ impl eframe::App for App {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }
         menu::screens(ui, self);
+        if let Some(note) = self.gfx_note.clone() {
+            egui::Window::new("Graphics")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 16.0))
+                .show(&ctx, |ui| {
+                    ui.label(note);
+                    if ui.button("OK").clicked() {
+                        self.gfx_note = None;
+                    }
+                });
+        }
         ctx.request_repaint_after(Duration::from_millis(16));
     }
 }

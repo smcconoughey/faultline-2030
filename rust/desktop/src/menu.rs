@@ -993,7 +993,7 @@ fn resolve(text: &str, default_port: u16) -> Result<std::net::SocketAddr, String
 
 /// Open the LAN game the setup page describes: you take seat 0, "LAN
 /// player" seats wait for guests, AI seats play from the start.
-fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
+pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let mut active: Vec<Slot> = setup.slots.iter().filter(|s| s.kind != SlotKind::Closed).cloned().collect();
     let Some(you) = active.iter().position(|s| s.kind == SlotKind::You) else {
         return Err("Take a seat yourself (You) to host.".into());
