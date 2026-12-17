@@ -352,31 +352,6 @@ impl Game {
                 e.hp = (e.hp + (e.spec.hp * 8 / 3000).max(1)).min(e.spec.hp);
             }
         }
-        // Meridian: five or more armed ground units within 14 m reload 12% faster.
-        let massed: Vec<(EntityId, i32, i32, usize)> = self
-            .entities
-            .values()
-            .filter(|e| {
-                e.kind == EntityKind::Unit
-                    && e.hp > 0
-                    && e.inside.is_none()
-                    && e.spec.damage > 0
-                    && e.spec.class != UnitClass::Aircraft
-                    && self.players[e.owner].faction == Faction::Meridian
-            })
-            .map(|e| (e.id, e.x, e.z, e.owner))
-            .collect();
-        for &(id, x, z, owner) in &massed {
-            let near = massed
-                .iter()
-                .filter(|o| o.0 != id && o.3 == owner && hypot(i64::from(o.1 - x), i64::from(o.2 - z)) < 14_000)
-                .count();
-            if near >= 5 {
-                if let Some(e) = self.entities.get_mut(&id) {
-                    e.tac.form_until = tick + 15;
-                }
-            }
-        }
         let till = tick + 12;
         let tps = u64::from(TICKS_PER_SECOND);
         let mut cover = Vec::new();

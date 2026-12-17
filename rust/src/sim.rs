@@ -3022,9 +3022,6 @@ impl Game {
             if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
                 entity.cooldown -= 1;
             }
-            if entity.cooldown > 0 && entity.tac.form_until > tick && tick % 8 == 0 {
-                entity.cooldown -= 1;
-            }
             // Last stand: 40% faster below 35% health.
             if entity.cooldown > 0
                 && tick % 5 < 2

@@ -29,7 +29,7 @@ fn play(map: &str, mins: u64, seed: u32, level: u8, a: usize, b: usize) -> Strin
         .collect();
     let mut g = Game::new_on_map(Config { seed, half_extent_milli: 1, players }, map).unwrap();
     let mut seats: Vec<Seat> = (0..2).map(|_| Seat { first: BTreeMap::new(), general: String::new(), out: None }).collect();
-    let mut note = |seats: &mut Vec<Seat>, owner: usize, key: String, t: u64| {
+    let note = |seats: &mut Vec<Seat>, owner: usize, key: String, t: u64| {
         if let Some(s) = seats.get_mut(owner) {
             s.first.entry(key).or_insert(t);
         }
@@ -92,10 +92,12 @@ fn main() {
     let mins: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(25);
     let seeds: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(2);
     let level: u8 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(2);
+    // FL_ONLY=<key> keeps only the pairings that include that faction.
+    let only = std::env::var("FL_ONLY").ok();
     let mut jobs = Vec::new();
     for a in 0..FACTIONS.len() {
         for b in 0..FACTIONS.len() {
-            if a < b {
+            if a < b && only.as_deref().map_or(true, |k| FACTIONS[a].1 == k || FACTIONS[b].1 == k) {
                 for seed in 1..=seeds {
                     // Alternate who takes the first seat.
                     jobs.push(if seed % 2 == 0 { (seed, b, a) } else { (seed, a, b) });
