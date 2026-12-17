@@ -2,6 +2,7 @@
 //! somewhere and do not, stand in a building, stand on blocked ground or sit
 //! on top of each other.
 //! `cargo run --release --example pathscan [map] [minutes] [seed] [f0,f1,..]`
+//! (`FL_MAX_STUCK=<percent>` makes it fail above that share of stuck time)
 use faultline_core::sim::footprint::{half_of, Footprint};
 use faultline_core::*;
 use std::collections::BTreeMap;
@@ -139,5 +140,12 @@ fn main() {
     w.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
     for (n, s) in w.iter().take(10) {
         println!("  stuck {n:>4}s  {s}");
+    }
+    // FL_MAX_STUCK=<percent>: fail (for CI) when units spend more time stuck.
+    if let Some(max) = std::env::var("FL_MAX_STUCK").ok().and_then(|v| v.parse::<f64>().ok()) {
+        if pct(stuck_secs) > max {
+            eprintln!("FAIL: stuck {:.2}% is over {max}%", pct(stuck_secs));
+            std::process::exit(1);
+        }
     }
 }
