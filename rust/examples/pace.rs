@@ -149,4 +149,24 @@ fn main() {
         slow,
         ps.join(",")
     );
+    // FL_GATE=1 (CI): every side gets its second builder, first unit and a
+    // working economy in time.
+    if std::env::var_os("FL_GATE").is_some() {
+        let mut bad = Vec::new();
+        for (i, r) in rows.iter().enumerate() {
+            if r.b2.is_none_or(|t| t > 100) {
+                bad.push(format!("{:?} second builder at {}", fs[i], o(r.b2)));
+            }
+            if r.unit1.is_none_or(|t| t > 120) {
+                bad.push(format!("{:?} first unit at {}", fs[i], o(r.unit1)));
+            }
+            if r.income.get(1).is_some_and(|&e| e < 12_000) {
+                bad.push(format!("{:?} earned only {} by 5 min", fs[i], r.income[1]));
+            }
+        }
+        if !bad.is_empty() {
+            eprintln!("FAIL: {}", bad.join("; "));
+            std::process::exit(1);
+        }
+    }
 }
