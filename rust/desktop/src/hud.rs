@@ -444,6 +444,47 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Pirates boarded our {name}!"), MsgKind::Warn, Some("defect"));
             }
         }
+        GameEvent::Hacking { victim, id, at, secs, .. } => {
+            if mine(victim) {
+                let name = m
+                    .src
+                    .game()
+                    .entities
+                    .get(&id)
+                    .and_then(cat::def_of)
+                    .map_or("unit", |d| cat::s(d, "name"))
+                    .to_owned();
+                m.msg(
+                    &format!("Your {name} is being hacked! It changes sides in {secs} seconds unless you stop the specialist or sell it."),
+                    MsgKind::Warn,
+                    Some("hack"),
+                );
+                crate::audio::play(crate::audio::Sfx::Alert);
+                m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+            }
+        }
+        GameEvent::Built { owner, catalog_id, at, .. } => {
+            if let Some(d) = cat::cat().building(&catalog_id) {
+                let name = cat::s(d, "name").to_owned();
+                if d["role"] == "super" {
+                    if mine(owner) {
+                        m.msg(&format!("{name} online. It is charging."), MsgKind::Good, None);
+                    } else if !spec {
+                        let g = m.src.game();
+                        let ally = g.players.get(owner).is_some_and(|p| p.team == m.team());
+                        let who = m.seats.get(owner).map_or(String::new(), |s| s.name.clone());
+                        m.msg(&format!("Warning: {who} has built a {name}!"), if ally { MsgKind::Good } else { MsgKind::Warn }, None);
+                        if !ally {
+                            crate::audio::play(crate::audio::Sfx::Alert);
+                            m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+                        }
+                    }
+                }
+                if mine(owner) && !d["sat"].is_null() {
+                    m.msg(&format!("{name} ready. The rocket launches in 90 seconds."), MsgKind::Good, None);
+                }
+            }
+        }
         GameEvent::Siphoned { owner, victim, amount } => {
             if mine(owner) {
                 m.msg(&format!("Siphoned ${amount} from the enemy."), MsgKind::Good, Some("siphon"));

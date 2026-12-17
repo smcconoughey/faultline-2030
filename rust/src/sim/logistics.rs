@@ -54,6 +54,12 @@ impl Game {
         let Some(def) = b.catalog_id.as_deref().and_then(|c| catalog.building(c)) else {
             return;
         };
+        self.events.push(GameEvent::Built {
+            owner: b.owner,
+            id,
+            catalog_id: b.catalog_id.clone().unwrap_or_default(),
+            at: (b.x, b.z),
+        });
         if def["role"].as_str() != Some("depot") {
             return;
         }

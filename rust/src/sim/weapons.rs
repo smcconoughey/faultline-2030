@@ -255,12 +255,19 @@ impl Game {
                         });
                     }
                 }
-                if sd["hack"].as_f64().is_some()
-                    && self
-                        .entities
-                        .get(&target)
-                        .is_some_and(|t| self.can_turn(t, team))
-                {
+                if let Some(secs) = sd["hack"].as_f64().filter(|_| {
+                    self.entities.get(&target).is_some_and(|t| self.can_turn(t, team))
+                }) {
+                    let t = &self.entities[&target];
+                    if self.tick.saturating_sub(t.tac.hk_at) > u64::from(TICKS_PER_SECOND) * 3 / 2 {
+                        self.events.push(GameEvent::Hacking {
+                            by: owner,
+                            victim: t.owner,
+                            id: target,
+                            at: (t.x, t.z),
+                            secs: secs.round() as u32,
+                        });
+                    }
                     if let Some(s) = self.entities.get_mut(&by) {
                         s.tac.hk = target;
                     }

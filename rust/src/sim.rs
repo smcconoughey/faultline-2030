@@ -1169,6 +1169,10 @@ pub enum GameEvent {
     Boarded { by: EntityId, id: EntityId, from: usize, to: usize, at: (i32, i32) },
     /// A cyber specialist drained credits from a building it shut down.
     Siphoned { owner: usize, victim: usize, amount: i32 },
+    /// A cyber specialist started turning `id`; it changes sides in `secs`.
+    Hacking { by: usize, victim: usize, id: EntityId, at: (i32, i32), secs: u32 },
+    /// A building finished going up.
+    Built { owner: usize, id: EntityId, catalog_id: String, at: (i32, i32) },
     /// A medic, repair vehicle or base patched a unit up.
     Healed { id: EntityId },
     /// A sniper or barrage pinned infantry, or an ATGM shocked a crew.
@@ -3014,6 +3018,14 @@ impl Game {
             if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
                 entity.cooldown -= 1;
             }
+            // Last stand: 40% faster below 35% health.
+            if entity.cooldown > 0
+                && tick % 5 < 2
+                && entity.hp * 100 < entity.spec.hp * 35
+                && abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["last"]))
+            {
+                entity.cooldown -= 1;
+            }
             // Overdrive: a third faster.
             if entity.cooldown > 0 && entity.tac.rush_until > tick && tick % 3 == 0 {
                 entity.cooldown -= 1;
@@ -3472,9 +3484,6 @@ impl Game {
                                     if era {
                                         era_events.push(target);
                                     }
-                                    if weapon.burst > 1 {
-                                        amount *= i64::from(weapon.burst);
-                                    }
                                     let tgt = &snapshot[&target];
                                     let tgt_air = airborne(tgt);
                                     let sdef = abilities::unit_def(entity);
@@ -3676,7 +3685,13 @@ impl Game {
                                             }
                                         }
                                     }
-                                    entity.cooldown = arm.reload_ticks;
+                                    entity.cooldown = if arm.burst > 1 && entity.tac.salvo + 1 < arm.burst {
+                                        entity.tac.salvo += 1;
+                                        arm.burst_gap_ticks.max(1)
+                                    } else {
+                                        entity.tac.salvo = 0;
+                                        arm.reload_ticks
+                                    };
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
                                         by: entity.id,
@@ -3843,6 +3858,19 @@ impl Game {
                     if !u.parked {
                         // Dark factories send armed units on attack-move.
                         u.order = if dark && u.spec.damage > 0 { Order::AttackMove { x: rx, z: rz } } else { Order::Move { x: rx, z: rz } };
+                    }
+                } else if !catalog.unit(&unit_id).is_some_and(naval::def_is_naval) {
+                    // No rally point: step clear of the door.
+                    let out = 8000 + (self.bot_random() * 4000.0) as i32;
+                    let side = ((self.bot_random() - 0.5) * 6000.0) as i32;
+                    if let Some(u) = self.entities.get_mut(&id).filter(|u| !u.parked && !airborne(u)) {
+                        u.order = Order::Move { x: x + out, z: z + side };
+                    }
+                }
+                if let Some(d) = catalog.unit(&unit_id).filter(|d| json_truthy(&d["auto"]) && d["w"].is_object()) {
+                    let life = d["life"].as_f64().unwrap_or(70.0);
+                    if let Some(u) = self.entities.get_mut(&id).filter(|u| u.tac.expires == 0) {
+                        u.tac.expires = tick + (life * f64::from(TICKS_PER_SECOND)) as u64;
                     }
                 }
             }

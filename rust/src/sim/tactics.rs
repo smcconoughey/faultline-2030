@@ -64,6 +64,9 @@ pub struct Tactics {
     /// Jets: when the next flare is ready.
     #[serde(default)]
     pub flare_ready: u64,
+    /// Shots of the current burst already fired.
+    #[serde(default)]
+    pub salvo: u16,
     /// Heading as a unit vector in thousandths; (0, 0) until it moves.
     pub face: (i16, i16),
     /// Satellite: 0 not started, 1 waiting to launch, 2 in orbit; ticks
