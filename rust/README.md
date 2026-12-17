@@ -1,7 +1,11 @@
 # Faultline 2030 Rust rewrite
 
-This crate is an incremental port of the browser game. The JavaScript version
-in `src/` remains the behavioral reference; this is not yet a replacement app.
+This crate is the simulation behind the Faultline 2030 desktop game: every
+game rule, the bots and LAN multiplayer, with no rendering code. The desktop
+client in `desktop/` draws it. The JavaScript game in `src/` is the
+behavioral reference the port is checked against, and the catalog, maps and
+3D assets are exported from it. The repository's root `README.md` covers
+downloads, features and building the game.
 
 ## Imported game catalog
 
@@ -59,14 +63,15 @@ and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
   blackout, jamming and thermobaric damage
 - Computer opponent ported from `src/ai.js` (`src/sim/ai.rs`): faction build
   orders, base layout search, depots by supply, builders and haulers, weighted
-  army production, attack waves with retreat, base defence and derrick capture.
-  Powers, upgrades, kits, garrisons and field works are not used yet.
+  army production, attack waves with retreat, base defence and derrick capture,
+  plus powers, doctrines, upgrades, kits, garrisons, field works, trench
+  lines, autonomous units and fleets, matching `src/ai.js`.
 - Idle, attack-moving and guarding units pick up targets on their own and
   return to their order afterwards
 - Fog of war per team (`src/sim/vision.rs`): 4-unit vision cells refreshed
   every 8 ticks, height sight bonus, explored memory; units only acquire
   visible targets and buildings need explored ground. `Game::set_fog(false)`
-  turns it off. Jamming, stealth and timed reveals are not ported yet.
+  turns it off. Jamming, stealth, detectors and timed reveals are included.
 - Unit abilities that change combat and visibility (`src/sim/abilities.rs`):
   entrenching, last stand, hull down, evasion, reactive armour, Raider bonus
   damage, medic/engineer/BREM healing, and concealment for stealth,
@@ -97,15 +102,26 @@ and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
 - Portable career levels, titles, match grades, XP and basic records
 - State fingerprint includes unit stats, orders, cargo and fractional motion
 
-This is not yet a complete replacement. Many special unit abilities,
-upgrades, general modifiers, individual power effects, garrisons, supply
-crates, stealth and the bot's use of powers and upgrades remain. The
-career module does not yet port contracts, medals or persistence. Lockstep is
-only the deterministic command layer. The native LAN path below supports up to
-16 total seats; the original WebRTC signaling path is not ported. The original
-Three.js renderer, browser interface and audio remain in
-JavaScript and have not been rewritten in Rust. The Rust fingerprint also
-differs from JavaScript `G.hash()`.
+Systems added since the first port, one module each under `src/sim/`:
+veterancy, rally points, selling and supply crates (`field.rs`), doctrines
+and field kits (`doctrine.rs`), field works and trench lines with wire belts
+(`fieldworks.rs`), logistics strain and strategic points (`economy.rs`),
+autonomous missions and bandwidth (`autonomy.rs`), transports and riders
+(`cargo.rs`), garrisons and civilian buildings (`garrison.rs`, `civ.rs`),
+medic revives and rubble rebuilds (`losses.rs`), point defense, C-RAM and
+counter-battery (`defense.rs`), artillery rounds in flight (`rounds.rs`),
+wrecks and salvage (`scrap.rs`), painting, jamming, smoke and power marks
+(`tactics.rs`, `weapons.rs`, `tow.rs`), formations and steering
+(`motion.rs`), fixed-wing flight (`aircraft.rs`), high ground
+(`elevation.rs`), turnable building footprints (`footprint.rs`), per-unit
+upgrades (`upgrades.rs`), crate bonus buildings (`bonus.rs`), depot haulers
+(`logistics.rs`) and naval warfare (`naval.rs`). Each has an integration test
+in `tests/`.
+
+Lockstep is the deterministic command layer; the native LAN path below
+supports up to 16 seats. The browser's WebRTC signaling is not ported, and
+the Rust state fingerprint differs from JavaScript `G.hash()`, so the two
+builds cannot play each other.
 
 Run `cargo run --release --example botmatch [map] [level]` to play bot
 against bot for every faction pairing and print who won.
@@ -132,38 +148,39 @@ cargo check
 
 Toolchain: stable Rust, edition 2021.
 
-## Native frontend prototype
+## Desktop client
 
-`desktop/` contains a native tactical UI prototype backed by this shared
-simulation crate. It uses eframe's wgpu renderer, requesting the high
-performance adapter, Direct3D 12 or Vulkan on Windows, and Metal on macOS.
-Start it with:
+`desktop/` is the game's desktop client, built on this crate with eframe and
+wgpu (the high performance adapter; Direct3D 12 or Vulkan on Windows, Metal
+on macOS). Start it with:
 
 ```sh
 cargo run --manifest-path desktop/Cargo.toml --release
 ```
 
-The local verification was done on the Windows target. Metal compilation and
-runtime behavior still need a macOS machine for verification.
+It draws the browser game's 3D models, terrain, water and scenery with
+shadows, a post pass (ambient occlusion, bloom, grading), battle effects, fog
+of war and an x-ray outline for units behind buildings, and has the full
+menus, HUD, career and after-action report, an options screen and mixed
+stereo sound. Photos, portraits, textures, sounds, models and maps are
+embedded in the binary by `desktop/build.rs`. The simulation advances at a
+fixed 30 Hz while the UI renders independently. CI publishes Windows and
+macOS builds to the `desktop-latest` release.
 
-The current client is a 2D command map (terrain shaded by height, under fog
-of war) with skirmish launch, camera controls,
-selection, movement orders, force status and inspection panels. It is the
-first step in replacing the browser surface; 3D terrain, procedural units,
-full input/command panels, audio, settings and a centrally operated public
-lobby directory are still pending. The simulation advances at fixed 30 Hz
-while the UI renders independently.
+Development hooks are read from environment variables in `desktop/src/main.rs`,
+for example `FL_OBSERVE=<map>` (watch bots play), `FL_PLAY=<map>` (you
+against a bot), `FL_SKIP=<seconds>`, `FL_CAM=x,z,dist[,yaw]`,
+`FL_SHOW=<ids>` (unit parade) and `FL_NOFOG=1`.
 
 ## Multiplayer on LAN and the internet
 
 Run the desktop client on each computer. The host selects a map and player
-count, then shares the invite code. Other players can use **SCAN LAN** and
-select a discovered session, or enter the host's IP/DNS address and TCP port
-(default `20300`) with the invite code. Discovery uses UDP broadcast on port
+count, then shares the invite code. Other players pick the session from the
+list of games found on the network, or enter the host's IP/DNS address (add `:port` if it is not the default
+`20300`) with the invite code. Discovery uses UDP broadcast on port
 `20301`; direct address joining works when broadcast is blocked. Allow the app
 through the operating system's private-network firewall prompt. No router port
-forwarding is needed for computers on the same reachable LAN. The self-hosted
-internet directory uses UDP `20302` by default.
+forwarding is needed for computers on the same reachable LAN.
 
 The lobby supports up to 16 total players. Maps with fewer authored starts get
 additional deterministic positions distributed across walkable terrain. The
@@ -208,17 +225,14 @@ do not use this build on untrusted networks or send sensitive credentials.
 
 For internet play, forward the host's TCP port (default `20300`) through its
 router/firewall, then have invitees enter a public IPv4 address or DNS name,
-the port and invite code. UDP discovery remains LAN-only. For a public session
-list, run the included directory service on a reachable server and enter its
-`host:20302` address before hosting or selecting **FIND INTERNET MATCHES**.
-The directory shares public session metadata only; players still exchange the
-invite code separately and connect directly to the host. The directory does
-not relay traffic or traverse NAT, so internet connections need a reachable
-host endpoint.
+the port and invite code. UDP discovery remains LAN-only.
 
-Start the self-hosted directory with `cargo run --bin matchmaker --release`
-from `rust/`. It listens on UDP port `20302` by default and can take a custom
-port as its first argument. Keep that port reachable from the internet.
+`src/bin/matchmaker.rs` is a self-hosted public session directory
+(`cargo run --bin matchmaker --release` from `rust/`, UDP port `20302` by
+default or the first argument), with publish and query support in `lan.rs`.
+The current desktop client has no screen for it yet, so internet players join
+by address. The directory only shares session metadata; it does not relay
+traffic or traverse NAT.
 
 The authoritative host currently runs inside the desktop client rather than a
 separate dedicated server, so the match ends if the host quits (there is no

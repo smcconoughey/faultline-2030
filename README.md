@@ -62,8 +62,8 @@ The main menu has **Skirmish** (map, each slot's faction, general, team and diff
 
 Up to 16 players (any mix of humans and bots) over LAN or the internet, with no account and no central server.
 
-- The host opens a game on the **Multiplayer** screen and reads out the join code. Guests on the same network see it in the list (UDP broadcast on port `20301`), or type the host's address, TCP port (default `20300`) and the code.
-- For internet play, forward the host's TCP port `20300`. An optional self-hosted directory lists public sessions: `cargo run --bin matchmaker --release` from `rust/`, UDP port `20302` by default. It does not relay traffic.
+- The host picks the player count on the **Multiplayer** screen, opens a LAN game and reads out the join code. Guests on the same network see it in the list (UDP broadcast on port `20301`), or type the host's address (add `:port` if it is not the default `20300`) and the code.
+- For internet play, forward the host's TCP port `20300` and have guests join by its public address. A self-hosted session directory (`cargo run --bin matchmaker --release` from `rust/`) exists in the crate but has no screen in the client yet.
 - The host runs the authoritative lockstep simulation. Clients that drop reconnect by themselves and rejoin from a snapshot, a seat left empty for 60 seconds is taken over by a bot on every machine, and a checksum mismatch is repaired with one exact snapshot. Windows and macOS players can play together.
 - Join codes stop accidental joins; they are not encryption. Traffic is plain TCP/UDP, so only play on networks you trust.
 
