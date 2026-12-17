@@ -48,6 +48,7 @@ fn coalition_barracks(game: &mut Game) -> EntityId {
             building_id: "coalition_barracks".into(),
             x: -80_000,
             z: -108_000,
+            rot: 0,
         },
     )
     .expect("barracks placement");
@@ -241,6 +242,7 @@ fn construction_cannot_overlap_the_headquarters() {
                 building_id: "coalition_barracks".into(),
                 x,
                 z,
+                rot: 0,
             }
         )
         .is_err());
@@ -737,6 +739,7 @@ fn buildings_need_explored_ground_unless_fog_is_off() {
                 building_id: "coalition_barracks".into(),
                 x,
                 z,
+                rot: 0,
             };
             if probe.command(0, cmd.clone()).is_ok() {
                 assert_eq!(g.command(0, cmd), Err(GameError::InvalidCommand));

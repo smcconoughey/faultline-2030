@@ -65,6 +65,10 @@ const KEY: &[&str] = &[
     "hq", "power", "depot", "factory", "airfield", "tech", "super", "intel", "heavy", "cyber",
     "market", "wolfbay", "dropzone", "relay", "barracks",
 ];
+fn building_def_by_id(id: &str) -> Option<&'static Value> {
+    crate::data::GameCatalog::embedded().building(id)
+}
+
 const GUN: &[&str] = &[
     "turret", "aa", "pillbox", "fb_cram", "fb_tow", "fb_radar", "bunker", "tower", "traps",
 ];
@@ -295,6 +299,24 @@ impl Game {
             .or_else(|| mine().find(|e| e.kind == EntityKind::Building))
             .or_else(|| mine().next())?;
         Some((f64::from(any.x) / 1000.0, f64::from(any.z) / 1000.0))
+    }
+
+    /// Which way the bot turns a building it puts down at (x, z): its
+    /// front toward the enemy. Defences turn straight at the threat when
+    /// that still fits; everything else squares up to the nearest quarter
+    /// turn, which keeps the footprint [`Self::bot_find_spot`] checked.
+    pub(super) fn bot_facing(&self, def: &Value, x: i32, z: i32, fdir: (f64, f64)) -> u8 {
+        let f = super::footprint::facing_toward(
+            (fdir.0 * 1000.0).round() as i64,
+            (fdir.1 * 1000.0).round() as i64,
+        );
+        let quarter = ((f + 3) / 6 % 4) * 6;
+        let gun = GUN.contains(&def["role"].as_str().unwrap_or(""));
+        if gun && self.placement_facing(def, x, z, f) == Some(f) {
+            f
+        } else {
+            quarter
+        }
     }
 
     /// Search rings around (cx, cz) for a spot where `def` can be built and
@@ -847,6 +869,7 @@ impl Game {
                         }
                         if let Some((x, z)) = spot {
                             let id = dd["id"].as_str().unwrap_or_default().to_owned();
+                            let rot = self.bot_facing(dd, x, z, fdir);
                             let ok = self
                                 .command(
                                     owner,
@@ -855,6 +878,7 @@ impl Game {
                                         building_id: id,
                                         x,
                                         z,
+                                        rot,
                                     },
                                 )
                                 .is_ok();
@@ -1709,6 +1733,7 @@ impl Game {
             let (Some(by), Some((x, z))) = (*b, at) else {
                 return;
             };
+            let rot = building_def_by_id(id).map_or(0, |d| g.bot_facing(d, x, z, fdir));
             let ok = g
                 .command(
                     owner,
@@ -1717,6 +1742,7 @@ impl Game {
                         building_id: id.to_owned(),
                         x,
                         z,
+                        rot,
                     },
                 )
                 .is_ok();

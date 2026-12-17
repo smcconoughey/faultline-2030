@@ -106,9 +106,9 @@ fn shift_queued_sites_are_built_in_turn() {
     'outer: for dx in [12_000, -14_000, 24_000, -26_000, 36_000] {
         for dz in [-12_000, 0, 12_000] {
             let cmd = if placed.is_empty() {
-                Command::Construct { builders: vec![dozer], building_id: "coalition_power".into(), x: x + dx, z: z + dz }
+                Command::Construct { builders: vec![dozer], building_id: "coalition_power".into(), x: x + dx, z: z + dz, rot: 0 }
             } else {
-                Command::QueueBuild { builders: vec![dozer], building_id: "coalition_power".into(), x: x + dx, z: z + dz }
+                Command::QueueBuild { builders: vec![dozer], building_id: "coalition_power".into(), x: x + dx, z: z + dz, rot: 0 }
             };
             if g.command(0, cmd).is_ok() {
                 placed.push(*g.entities.keys().max().unwrap());
@@ -138,7 +138,7 @@ fn shift_queued_sites_are_built_in_turn() {
     let mut ok = 0;
     for k in 0..12 {
         if g
-            .command(0, Command::QueueBuild { builders: vec![dozer], building_id: "coalition_power".into(), x: x - 40_000 + k * 9000, z: z + 30_000 })
+            .command(0, Command::QueueBuild { builders: vec![dozer], building_id: "coalition_power".into(), x: x - 40_000 + k * 9000, z: z + 30_000, rot: 0 })
             .is_ok()
         {
             ok += 1;

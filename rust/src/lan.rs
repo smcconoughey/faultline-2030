@@ -2410,7 +2410,8 @@ fn command_value(c: &Command) -> Value {
             building_id,
             x,
             z,
-        } => json!({"k":"construct","builders":builders,"building_id":building_id,"x":x,"z":z}),
+            rot,
+        } => json!({"k":"construct","builders":builders,"building_id":building_id,"x":x,"z":z,"rot":rot}),
         Command::Work { builders, building } => {
             json!({"k":"work","builders":builders,"building":building})
         }
@@ -2440,8 +2441,8 @@ fn command_value(c: &Command) -> Value {
         Command::Aim { ids, x, z, fx, fz, width, attack } => {
             json!({"k":"aim","ids":ids,"x":x,"z":z,"fx":fx,"fz":fz,"w":width,"a":attack})
         }
-        Command::QueueBuild { builders, building_id, x, z } => {
-            json!({"k":"qbuild","builders":builders,"building_id":building_id,"x":x,"z":z})
+        Command::QueueBuild { builders, building_id, x, z, rot } => {
+            json!({"k":"qbuild","builders":builders,"building_id":building_id,"x":x,"z":z,"rot":rot})
         }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
@@ -2521,6 +2522,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             building_id: v["building_id"].as_str()?.to_owned(),
             x: x()?,
             z: z()?,
+            rot: v["rot"].as_u64().unwrap_or(0).min(255) as u8,
         },
         "work" => Command::Work {
             builders: builders()??,
@@ -2571,6 +2573,7 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             building_id: v["building_id"].as_str()?.to_owned(),
             x: x()?,
             z: z()?,
+            rot: v["rot"].as_u64().unwrap_or(0).min(255) as u8,
         },
         "mission" => Command::Mission {
             ids: ids()??,
@@ -2710,6 +2713,7 @@ mod tests {
                 building_id: "coalition_power".into(),
                 x: 10,
                 z: 12,
+                rot: 18,
             },
             Command::Guard {
                 ids: vec![6],
@@ -2739,6 +2743,7 @@ mod tests {
                 building_id: "coalition_barracks".into(),
                 x: 1,
                 z: 2,
+                rot: 7,
             },
             Command::Work {
                 builders: vec![9],

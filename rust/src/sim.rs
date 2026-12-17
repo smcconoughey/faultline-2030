@@ -29,6 +29,7 @@ mod scrap;
 mod tow;
 mod weapons;
 mod upgrades;
+pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
 pub use scrap::Wreck;
@@ -634,6 +635,9 @@ pub struct Entity {
     /// Effects from finished upgrades that are not stats (see `upgrades.rs`).
     #[serde(default)]
     pub perks: Perks,
+    /// Buildings: turned `facing * 15` degrees (see [`footprint`]).
+    #[serde(default)]
+    pub facing: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -752,6 +756,9 @@ pub enum Command {
         building_id: String,
         x: i32,
         z: i32,
+        /// Facing step, 0..[`footprint::FACINGS`] (15 degrees each).
+        #[serde(default)]
+        rot: u8,
     },
     Work {
         builders: Vec<EntityId>,
@@ -861,6 +868,8 @@ pub enum Command {
         building_id: String,
         x: i32,
         z: i32,
+        #[serde(default)]
+        rot: u8,
     },
 }
 
@@ -1491,6 +1500,15 @@ impl Game {
         };
         let cargo_capacity = catalog_unit_capacity(catalog_id.as_deref());
         let cargo_capacity = if perks.cap > 0 { cargo_capacity * i32::from(perks.cap) / 1000 } else { cargo_capacity };
+        // Naval yards turn their pier out to the water.
+        let facing = match (&catalog_id, kind, &self.terrain) {
+            (Some(id), EntityKind::Building, Some(t)) => crate::data::GameCatalog::embedded()
+                .building(id)
+                .filter(|d| naval::is_yard(d))
+                .and_then(|d| naval::yard_facing(t, d, x, z, 0))
+                .unwrap_or(0),
+            _ => 0,
+        };
         let ammo = match (&catalog_id, kind) {
             (Some(id), EntityKind::Unit) => self.max_ammo(owner, id),
             _ => 0,
@@ -1573,6 +1591,7 @@ impl Game {
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks,
+                facing,
             },
         );
         Ok(id)
@@ -1616,7 +1635,8 @@ impl Game {
                 building_id,
                 x,
                 z,
-            } => self.construct(owner, &builders, &building_id, x, z),
+                rot,
+            } => self.construct(owner, &builders, &building_id, x, z, rot),
             Command::Work { builders, building } => self.assign_work(owner, &builders, building),
             Command::Train { building, unit_id } => self.train(owner, building, &unit_id),
             Command::CancelProduction { building, index } => {
@@ -1682,8 +1702,8 @@ impl Game {
             Command::Aim { ids, x, z, fx, fz, width, attack } => {
                 self.order_aim(owner, &ids, x, z, (fx, fz), width, attack)
             }
-            Command::QueueBuild { builders, building_id, x, z } => {
-                self.queue_build(owner, &builders, &building_id, x, z)
+            Command::QueueBuild { builders, building_id, x, z, rot } => {
+                self.queue_build(owner, &builders, &building_id, x, z, rot)
             }
             cmd => {
                 let (ids, order) = match cmd {
@@ -1850,8 +1870,9 @@ impl Game {
         building_id: &str,
         x: i32,
         z: i32,
+        rot: u8,
     ) -> Result<(), GameError> {
-        let (target, eligible) = self.place_site(owner, builders, building_id, x, z)?;
+        let (target, eligible) = self.place_site(owner, builders, building_id, x, z, rot)?;
         let (x, z) = (self.entities[&target].x, self.entities[&target].z);
         let builder = eligible
             .into_iter()
@@ -1885,6 +1906,7 @@ impl Game {
         building_id: &str,
         x: i32,
         z: i32,
+        rot: u8,
     ) -> Result<(), GameError> {
         let open: Vec<EntityId> = builders
             .iter()
@@ -1898,7 +1920,7 @@ impl Game {
         if open.is_empty() {
             return Err(GameError::InvalidCommand);
         }
-        let (target, eligible) = self.place_site(owner, &open, building_id, x, z)?;
+        let (target, eligible) = self.place_site(owner, &open, building_id, x, z, rot)?;
         let (x, z) = (self.entities[&target].x, self.entities[&target].z);
         let busy = |e: &Entity| matches!(e.order, Order::Build { .. });
         let builder = eligible
@@ -1933,6 +1955,7 @@ impl Game {
         building_id: &str,
         x: i32,
         z: i32,
+        rot: u8,
     ) -> Result<(EntityId, Vec<EntityId>), GameError> {
         let catalog = crate::data::GameCatalog::embedded();
         let def = catalog
@@ -2015,9 +2038,12 @@ impl Game {
         }
         let x = snap_map_coord(x);
         let z = snap_map_coord(z);
-        if !self.can_place_building(def, x, z) {
+        if rot >= footprint::FACINGS {
             return Err(GameError::InvalidCommand);
         }
+        let Some(facing) = self.placement_facing(def, x, z, rot) else {
+            return Err(GameError::InvalidCommand);
+        };
         // Like canPlace(def, x, z, team) in sim.js: only on explored ground.
         if !self.explored(self.players[owner].team, x, z) {
             return Err(GameError::InvalidCommand);
@@ -2129,6 +2155,7 @@ impl Game {
                 tac: Tactics::default(),
                 sea: naval::Sea::default(),
                 perks: Perks::default(),
+                facing,
             },
         );
         Ok((target, eligible))
@@ -2524,31 +2551,68 @@ impl Game {
         })
     }
 
-    /// Whether a building fits at (x, z): on the map, on walkable ground,
-    /// clear of other buildings and not on supply piles or oil sites.
+    /// Whether a building fits at (x, z) unturned: on the map, on walkable
+    /// ground, clear of other buildings and not on supply piles or oil sites.
     pub fn can_place_building(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
-        if !naval::coast_ok(self, def, x, z) {
-            return false;
-        }
+        self.placement_facing(def, x, z, 0).is_some()
+    }
+
+    /// The facing a building put down at (x, z) asking for facing `rot`
+    /// ends up with, or `None` where it cannot stand. Naval yards turn so
+    /// their pier runs out over the water: `rot`'s side when it can.
+    pub fn placement_facing(&self, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<u8> {
+        let rot = rot % footprint::FACINGS;
+        let facing = if naval::is_yard(def) {
+            naval::yard_facing(self.terrain.as_ref()?, def, x, z, rot)?
+        } else {
+            rot
+        };
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        !self.blocks_resources(half, x, z) && self.fits_ground(def, x, z)
+        (!self.blocks_resources(half, x, z) && self.fits_ground_facing(def, x, z, facing))
+            .then_some(facing)
     }
 
     /// [`Self::can_place_building`] without the resource check (start bases).
     fn fits_ground(&self, def: &serde_json::Value, x: i32, z: i32) -> bool {
+        self.fits_ground_facing(def, x, z, 0)
+    }
+
+    fn fits_ground_facing(&self, def: &serde_json::Value, x: i32, z: i32, facing: u8) -> bool {
         let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        if x.abs().saturating_add(half) > self.half_extent_milli
-            || z.abs().saturating_add(half) > self.half_extent_milli
+        let foot = footprint::Footprint::new(x, z, half, facing);
+        let reach = foot.extent().min(i64::from(i32::MAX)) as i32;
+        if x.abs().saturating_add(reach) > self.half_extent_milli
+            || z.abs().saturating_add(reach) > self.half_extent_milli
         {
             return false;
         }
         if let Some(terrain) = &self.terrain {
-            let (cx, cz) = terrain.world_cell(x, z);
-            let radius = ((half + 1999) / 2000).max(1);
-            for dz in -radius..=radius {
-                for dx in -radius..=radius {
-                    if !terrain.walkable_cell(cx + dx, cz + dz, false) {
-                        return false;
+            if naval::is_yard(def) {
+                if !naval::yard_ground_ok(terrain, &foot) {
+                    return false;
+                }
+            } else if foot.square() {
+                let (cx, cz) = terrain.world_cell(x, z);
+                let radius = ((half + 1999) / 2000).max(1);
+                for dz in -radius..=radius {
+                    for dx in -radius..=radius {
+                        if !terrain.walkable_cell(cx + dx, cz + dz, false) {
+                            return false;
+                        }
+                    }
+                }
+            } else {
+                // Turned: every cell the footprint (and a metre round it) touches.
+                let r = ((reach + 1000) / 2000 + 1).max(1);
+                let (cx, cz) = terrain.world_cell(x, z);
+                for dz in -r..=r {
+                    for dx in -r..=r {
+                        let (wx, wz) = terrain.cell_center(cx + dx, cz + dz);
+                        if foot.contains(wx, wz, 1000)
+                            && !terrain.walkable_cell(cx + dx, cz + dz, false)
+                        {
+                            return false;
+                        }
                     }
                 }
             }
@@ -2565,8 +2629,7 @@ impl Game {
                     .and_then(|b| b["size"].as_f64())
                     .map(|s| (s * 1000.0).round() as i32)
                     .unwrap_or(0);
-                (i64::from(x) - i64::from(e.x)).abs() >= i64::from(half + other_half)
-                    || (i64::from(z) - i64::from(e.z)).abs() >= i64::from(half + other_half)
+                !foot.overlaps(&footprint::Footprint::new(e.x, e.z, other_half, e.facing))
             })
     }
 
@@ -3305,6 +3368,7 @@ impl Game {
         self.board(arrivals);
         self.update_occupants();
         self.separate(&snapshot, &blocked);
+        self.keep_off_buildings();
         self.evict_footprints(&blocked);
         let mut finished = Vec::new();
         for (_builder, target) in builders_working {
@@ -3902,6 +3966,7 @@ impl Game {
                 }
             }
             mix(&mut h, e.kind as u64);
+            mix(&mut h, u64::from(e.facing));
             mix(&mut h, e.cargo as u64);
             mix(&mut h, e.cargo_capacity as u64);
             if let Some(id) = &e.catalog_id {
@@ -4260,24 +4325,16 @@ impl BuildingGrid {
         };
         let n = terrain.n;
         let mut cells = vec![false; n * n];
-        let catalog = crate::data::GameCatalog::embedded();
-        for e in entities.values().filter(|e| e.kind == EntityKind::Building) {
-            let Some(def) = e.catalog_id.as_deref().and_then(|id| catalog.building(id)) else {
-                continue;
-            };
-            let half = (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
-            // Mines, wire and sandbags do not block the ground.
-            if half <= 0 || json_truthy(&def["soft"]) {
-                continue;
-            }
-            let (x0, z0) = terrain.world_cell(e.x - half as i32, e.z - half as i32);
-            let (x1, z1) = terrain.world_cell(e.x + half as i32, e.z + half as i32);
-            for cz in (z0 - 1).max(0)..=(z1 + 1).min(n as i32 - 1) {
-                for cx in (x0 - 1).max(0)..=(x1 + 1).min(n as i32 - 1) {
+        for f in entities.values().filter_map(footprint::of) {
+            // Half a metre of clearance round the walls, so paths keep a
+            // vehicle's body off them, not just its centre.
+            let reach = (f.extent() + 500) as i32;
+            let (x0, z0) = terrain.world_cell(f.x - reach, f.z - reach);
+            let (x1, z1) = terrain.world_cell(f.x + reach, f.z + reach);
+            for cz in z0.max(0)..=z1.min(n as i32 - 1) {
+                for cx in x0.max(0)..=x1.min(n as i32 - 1) {
                     let (wx, wz) = terrain.cell_center(cx, cz);
-                    if (i64::from(wx) - i64::from(e.x)).abs() < half
-                        && (i64::from(wz) - i64::from(e.z)).abs() < half
-                    {
+                    if f.contains(wx, wz, 500) {
                         cells[cz as usize * n + cx as usize] = true;
                     }
                 }

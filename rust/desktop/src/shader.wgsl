@@ -538,6 +538,18 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   return vec4(i.tint.rgb * l, 0.45);
 }
 
+// Hidden behind a building: a flat team-coloured silhouette with a
+// brighter rim, so the unit's shape reads through the roof.
+@fragment fn fs_xray(i: MV) -> @location(0) vec4<f32> {
+  if (i.obj.y > i.team.w) {
+    discard;
+  }
+  let v = normalize(g.eye.xyz - i.w.xyz);
+  let rim = 1.0 - abs(dot(normalize(i.n), v));
+  let c = mix(i.team.rgb * 1.15 + vec3(0.06), vec3(1.0), rim * rim * 0.6);
+  return vec4(c, 0.5 + rim * 0.4);
+}
+
 /* ---------- sun shadow map ---------- */
 
 struct SV {

@@ -45,6 +45,22 @@ pub struct WorldCache {
     pub camera: Option<view3d::Camera>,
     pub rect: Option<Rect>,
     pub demo_t: f32,
+    /// Placement: the turn (15 degree steps) the next building gets.
+    pub place_rot: u8,
+    /// Placement: a right-drag that started on the ghost pins it here and
+    /// turns it; once let go it stays pinned until the pointer moves away
+    /// (from where the button came up), so a left click puts it down there.
+    pub place_pin: Option<PlacePin>,
+    /// Placing: where and when the right button went down, until it is
+    /// either held still long enough to turn the ghost or dragged to pan.
+    place_press: Option<(Pos2, Instant)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PlacePin {
+    pub at: (f32, f32),
+    /// Where the right button came up (None while it is still held).
+    pub released: Option<Pos2>,
 }
 
 /// Minimap colours from `tools/export-rust-assets.mjs` (N*N RGB).
@@ -79,13 +95,14 @@ fn to_f(c: Color32) -> [f32; 4] {
 /// Ground height in map units.
 /// A naval yard's pier (+z in the model) points at its dock water, in
 /// quarter turns so the footprint stays square. Other buildings face +z.
-fn yard_facing(g: &Game, e: &faultline_core::Entity) -> f32 {
-    if !e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_navalyard")) {
-        return 0.0;
-    }
-    let Some((dx, dz)) = g.dock_of(e.id) else { return 0.0 };
-    let a = ((dx - e.x) as f32).atan2((dz - e.z) as f32);
-    (a / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2
+/// A building's turn in radians (`Entity::facing`, 15 degree steps; naval
+/// yards are turned so the pier meets the water).
+fn building_yaw(e: &faultline_core::Entity) -> f32 {
+    facing_yaw(e.facing)
+}
+
+pub fn facing_yaw(f: u8) -> f32 {
+    f32::from(f % faultline_core::sim::footprint::FACINGS) * std::f32::consts::PI / 12.0
 }
 
 /// Height under a point; over water this is the surface, not the seabed.
@@ -157,7 +174,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Screen-edge scrolling, 10 px band, while nothing is being dragged
             // and only while the pointer is actually in the window.
             if let (Some(p), true) = (i.pointer.latest_pos(), i.pointer.has_pointer()) {
-                if m.world.drag.is_none() && m.world.rdrag.is_none() && i.viewport().focused.unwrap_or(true) && crate::prefs::edge_scroll() {
+                if m.world.drag.is_none() && m.world.rdrag.is_none() && m.world.place_pin.is_none_or(|p| p.released.is_some()) && i.viewport().focused.unwrap_or(true) && crate::prefs::edge_scroll() {
                     let e = 10.0;
                     if p.x <= rect.left() + e {
                         dx -= 1.0;
@@ -223,6 +240,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let over_hud = pointer.is_some_and(|p| p.y > rect.bottom() - bar_h);
     let gh = |x: f32, z: f32| ground(g, x, z);
     m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| camera.pick(p, gh));
+    if !matches!(m.mode, Some(Mode::Place { .. })) {
+        m.world.place_pin = None;
+    } else if let (Some(PlacePin { released: Some(r), .. }), Some(p)) = (m.world.place_pin, pointer) {
+        if (p - r).length() > 30.0 {
+            m.world.place_pin = None;
+        }
+    }
 
     /* ---------- scene ---------- */
     let team = if m.spectate { u8::MAX } else { m.team() };
@@ -240,6 +264,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mats = Mats::new(m, m.world.map3d.as_ref().map(|w| &*w.1));
     let mut draws: Vec<view3d::Draw> = Vec::new();
     let mut ghosts: Vec<view3d::Draw> = Vec::new();
+    // Ground units, drawn after the buildings so the ones hidden behind or
+    // under a building show through it as a team-coloured silhouette.
+    let mut units: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
@@ -518,7 +545,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (0.0, bank)
         };
         let base = Mat4::from_translation(Vec3::new(x, y, z))
-            * Mat4::from_euler(glam::EulerRot::YXZ, if building { yard_facing(g, e) } else { rot }, pitch, roll)
+            * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll)
             * Mat4::from_scale(Vec3::splat(scale));
         let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
         if let Some(c) = &e.construction {
@@ -526,7 +553,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.team[3] = k * 1.05 * model.top + 0.25;
         }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
-        push_model(&mut draws, model, base, inst, |name| match name {
+        let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
+        push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
             "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
@@ -665,25 +693,34 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             });
         }
     }
-    // Placement ghost.
+    // Placement ghost: pinned while being turned, else under the pointer.
     let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
-    if let (Some(Mode::Place { def, .. }), Some((gx, gz))) = (&m.mode, m.world.ground) {
-        if let Some(d) = cat::cat().building(def) {
+    if let Some(Mode::Place { def, .. }) = &m.mode {
+        let at = place_at(m);
+        if let (Some(d), Some((sx, sz))) = (cat::cat().building(def), at) {
             let s = cat::n(d, "size") as f32;
-            let (sx, sz) = snap(s, gx, gz);
-            let ok = g.can_place_building(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32)
+            let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
+            let ok = facing.is_some()
                 && (m.spectate || !g.fog || g.sees_point(team, (sx * 1000.0) as i32, (sz * 1000.0) as i32))
                 && m.me_player().credits >= g.cost_for(m.me, d);
+            // Yards show the side their pier would take; off the coast, the
+            // asked-for turn.
+            let yaw = facing_yaw(facing.unwrap_or(m.world.place_rot));
             let y = ground(g, sx, sz);
             if let Some(mi) = models.get(&format!("b:{def}")) {
                 let mut inst = view3d::Inst::new(Mat4::IDENTITY);
                 let c = if ok { 0x66ff99 } else { 0xff5544 };
                 inst.tint = [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 0.0];
-                push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)), inst, |_| None);
+                push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)) * Mat4::from_rotation_y(yaw), inst, |_| None);
             }
+            let (sn, cs) = yaw.sin_cos();
             let foot: Vec<Pos2> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
                 .iter()
-                .filter_map(|(a, b)| camera.project(Vec3::new(sx + a * s, y + 0.25, sz + b * s)))
+                .filter_map(|(a, b)| {
+                    // Model x axis is (cos, -sin), z axis (sin, cos).
+                    let (lx, lz) = (a * s, b * s);
+                    camera.project(Vec3::new(sx + lx * cs + lz * sn, y + 0.25, sz - lx * sn + lz * cs))
+                })
                 .collect();
             ghost = Some((Rect::NOTHING, ok, foot));
         }
@@ -736,6 +773,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 map_id: m.map_id.clone(),
                 fow,
                 draws,
+                units,
                 ghosts,
                 sprites,
                 time,
@@ -1017,11 +1055,43 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Middle drag turns the camera.
     if ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) && resp.hovered() && !over_hud {
         m.world.rdown = pointer;
+        // Placing: hold the button still for a moment to turn the ghost;
+        // drag straight away to pan, click to cancel, as always.
+        if matches!(m.mode, Some(Mode::Place { .. })) {
+            m.world.place_press = pointer.map(|p| (p, Instant::now()));
+        }
+    }
+    if let Some((p0, t0)) = m.world.place_press {
+        let held = ui.input(|i| i.pointer.secondary_down());
+        let moved = pointer.is_some_and(|p| (p - p0).length() > 6.0) || m.world.rdrag.is_some();
+        if !held || moved || !matches!(m.mode, Some(Mode::Place { .. })) {
+            m.world.place_press = None;
+        } else if t0.elapsed().as_secs_f32() >= HOLD_TO_TURN {
+            m.world.place_press = None;
+            if let Some(at) = place_at(m) {
+                m.world.place_pin = Some(PlacePin { at, released: None });
+            }
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    let turning = matches!(m.mode, Some(Mode::Place { .. })) && m.world.place_pin.is_some_and(|p| p.released.is_none());
+    if turning {
+        if let (Some(pin), Some((gx, gz))) = (m.world.place_pin, m.world.ground) {
+            let (dx, dz) = (gx - pin.at.0, gz - pin.at.1);
+            // Past a metre and a half from the centre the front swings to
+            // face the pointer, in 15 degree steps.
+            if dx * dx + dz * dz > 2.25 {
+                let steps = (dx.atan2(dz) / (std::f32::consts::PI / 12.0)).round() as i32;
+                m.world.place_rot = steps.rem_euclid(24) as u8;
+            }
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Alias);
     }
     // With units of ours selected, a right drag aims the formation instead
     // (Alt + right drag still pans). Nothing selected: it pans.
     let aiming_ok = m.mode.is_none() && !own_units(m).is_empty() && !ui.input(|i| i.modifiers.alt);
-    if resp.drag_started_by(egui::PointerButton::Secondary) {
+    if resp.drag_started_by(egui::PointerButton::Secondary) && !turning {
         if let Some(p) = m.world.rdown.or(resp.interact_pointer_pos()) {
             match camera.pick(p, |x, z| ground(g, x, z)).filter(|_| aiming_ok) {
                 Some(at) => m.world.aim = Some((at, None)),
@@ -1077,7 +1147,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             m.world.rdown = None;
         }
         m.world.aim = None;
-        let panned = m.world.rdrag.is_some_and(|r| r.2);
+        // Let go of a turned ghost: it stays pinned, placement goes on.
+        let turned = turning;
+        if let Some(pin) = m.world.place_pin.as_mut().filter(|p| p.released.is_none()) {
+            pin.released = pointer.or(Some(Pos2::ZERO));
+        }
+        let panned = m.world.rdrag.is_some_and(|r| r.2) || turned;
         if let (Some(p0), false) = (m.world.rdown.take(), panned) {
             rorder = Some(camera.pick(p0, |x, z| ground(g, x, z)).map(|(x, z)| (x, z, pick(&marks, p0, |_| true))));
         }
@@ -1087,9 +1162,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if resp.clicked_by(egui::PointerButton::Primary) {
         let p = resp.interact_pointer_pos().unwrap_or_default();
         if let Some(mode) = m.mode.clone() {
-            if let Some((x, z)) = m.world.ground {
+            let at = if matches!(mode, Mode::Place { .. }) { m.world.place_pin.map(|p| p.at).or(m.world.ground) } else { m.world.ground };
+            if let Some((x, z)) = at {
                 click_mode(m, mode, x, z, pick(&marks, p, |_| true), shift);
             }
+            m.world.place_pin = None;
         } else if let Some(id) = pick(&marks, p, |mk| g.entities.contains_key(&mk.id)) {
             let e = &g.entities[&id];
             let def_id = e.catalog_id.clone().unwrap_or_default();
@@ -1158,6 +1235,44 @@ fn pick(marks: &[Mark], p: Pos2, ok: impl Fn(&Mark) -> bool) -> Option<EntityId>
         .map(|(_, mk)| mk.id)
 }
 
+/// Where the building being placed would go: the pinned spot while it is
+/// being turned (or was just turned and the pointer has not moved off),
+/// otherwise the grid square under the pointer.
+fn place_at(m: &Match) -> Option<(f32, f32)> {
+    let Some(Mode::Place { def, .. }) = &m.mode else {
+        return None;
+    };
+    if let Some(pin) = m.world.place_pin {
+        return Some(pin.at);
+    }
+    let d = cat::cat().building(def)?;
+    let s = cat::n(d, "size") as f32;
+    let (x, z) = snap(s, m.world.ground?.0, m.world.ground?.1);
+    // Naval yards slide onto the nearest stretch of shore they fit, within
+    // a few metres of the pointer.
+    if d["role"] == "navalyard" {
+        let g = m.game();
+        let fits = |x: f32, z: f32| g.placement_facing(d, (x * 1000.0) as i32, (z * 1000.0) as i32, m.world.place_rot).is_some();
+        if !fits(x, z) {
+            for r in 1..=4 {
+                let ring = (-r..=r).flat_map(|i| [(i, -r), (i, r), (-r, i), (r, i)]);
+                let best = ring
+                    .map(|(i, j)| (x + i as f32 * 2.0, z + j as f32 * 2.0))
+                    .filter(|&(a, b)| fits(a, b))
+                    .min_by(|a, b| ((a.0 - x).hypot(a.1 - z)).total_cmp(&(b.0 - x).hypot(b.1 - z)));
+                if best.is_some() {
+                    return best;
+                }
+            }
+        }
+    }
+    Some((x, z))
+}
+
+/// Seconds the right button must be held still, while placing, before the
+/// ghost turns instead of the camera panning.
+const HOLD_TO_TURN: f32 = 0.22;
+
 /// Building centre snapped to the 2-unit grid (`G.snapB`).
 pub fn snap(size: f32, x: f32, z: f32) -> (f32, f32) {
     let cs = 2.0;
@@ -1183,13 +1298,14 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             let s = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
             let (sx, sz) = snap(s, x, z);
             let ok = m.submit(if shift {
-                Command::QueueBuild { builders, building_id: def, x: milli(sx), z: milli(sz) }
+                Command::QueueBuild { builders, building_id: def, x: milli(sx), z: milli(sz), rot: m.world.place_rot }
             } else {
                 Command::Construct {
                 builders,
                 building_id: def,
                 x: milli(sx),
                 z: milli(sz),
+                rot: m.world.place_rot,
                 }
             });
             if ok && !shift {
