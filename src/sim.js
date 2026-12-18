@@ -362,7 +362,7 @@ export function createGame(cfg, fx) {
     if (k === 'shell' || k === 'missile') {
       const p = shoot({ k, vis: w.proj, x: mx, y: my, z: mz, tgt: T.id, tx: T.x, ty, tz: T.z, spd: PSPD[k] * (d.jet ? 1.5 : 1), dmg, w, src: e.id, p: e.p, team: e.team, air });
       if (k === 'missile' && !air && T.ecmT > G.t && !w.tandem && rng() < .3) { p.tgt = 0; p.tx = T.x + (rng() - .5) * 14; p.tz = T.z + (rng() - .5) * 14; p.ty = gy(p.tx, p.tz); G.fx.flare(T); }   /* spoofed by a TLS jammer */
-      else if (k === 'missile' && T.def.jet && T.st !== 'park' && !(T.flT > G.t)) { T.flT = G.t + (G.players[T.p] && G.players[T.p].flare ? 1.6 : 3.2); p.tgt = 0; p.air = true; p.tx = T.x + (rng() - .5) * 16; p.tz = T.z + (rng() - .5) * 16; p.ty = ty - 5; G.fx.flare(T); }
+      else if (k === 'missile' && !w.noflare && T.def.jet && T.st !== 'park' && !(T.flT > G.t)) { T.flT = G.t + (G.players[T.p] && G.players[T.p].flare ? 1.6 : 3.2); p.tgt = 0; p.air = true; p.tx = T.x + (rng() - .5) * 16; p.tz = T.z + (rng() - .5) * 16; p.ty = ty - 5; G.fx.flare(T); }
     }
     else {
       if (d.split && w.burst && !air) T = splitTarget(e, T, w.burst - e.bl);

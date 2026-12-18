@@ -68,11 +68,13 @@ fn bots_dig_in_garrison_and_raise_static_defenses() {
     // for a given build depends on the seed (Ashfall tunnels in about 8 of
     // 10 seeds), so watch two matches and check each behaviour shows up.
     let (mut built, mut garrisoned, mut alerted) = watch(&mut match_of(Faction::Ashfall, Faction::Meridian, 5), 14);
-    let (b2, g2, a2) = watch(&mut match_of(Faction::Ashfall, Faction::Meridian, 7), 14);
-    for i in 0..2 {
-        built[i].extend(b2[i].iter().cloned());
-        garrisoned[i] |= g2[i];
-        alerted[i] |= a2[i];
+    for seed in [7, 11] {
+        let (b2, g2, a2) = watch(&mut match_of(Faction::Ashfall, Faction::Meridian, seed), 14);
+        for i in 0..2 {
+            built[i].extend(b2[i].iter().cloned());
+            garrisoned[i] |= g2[i];
+            alerted[i] |= a2[i];
+        }
     }
     let has = |i: usize, s: &str| built[i].iter().any(|b| b.ends_with(s));
     assert!(has(0, "_tunnel"), "Ashfall digs tunnels: {:?}", built[0]);

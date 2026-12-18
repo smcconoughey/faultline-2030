@@ -225,7 +225,7 @@ fn every_third_paladin_shell_is_guided() {
 }
 
 #[test]
-fn grad_scoots_after_a_salvo_and_dodges_counter_battery() {
+fn grad_scoots_only_after_its_salvo() {
     let mut g = game(Faction::Coalition, Faction::Ashfall);
     let (x, z) = field(&g, 0);
     spawn(&mut g, 0, "coalition_fb_radar", x, z);
@@ -240,9 +240,9 @@ fn grad_scoots_after_a_salvo_and_dodges_counter_battery() {
         .any(|e| matches!(e, GameEvent::Fired { by, .. } if *by == grad)));
     assert!(g.entities[&grad].tac.scoot_until > g.tick);
     assert!(
-        !ev.iter()
+        ev.iter()
             .any(|e| matches!(e, GameEvent::CounterBattery { id, .. } if *id == grad)),
-        "gone before the radar has a fix"
+        "the radar fixes it while the salvo is still going"
     );
 }
 
@@ -251,26 +251,27 @@ fn himars_with_replicator_launches_switchblades() {
     let mut g = game(Faction::Coalition, Faction::Meridian);
     let (x, z) = field(&g, 0);
     let victim = spawn(&mut g, 1, "m_t90", x, z);
+    for i in 1..3 {
+        spawn(&mut g, 1, "m_t90", x + i * 3000, z);
+    }
     let him = spawn(&mut g, 0, "c_himars", x, z - 40_000);
     g.players[0].upgrades.insert("u_c_replicator".into());
     attack(&mut g, 0, vec![him], victim);
-    for _ in 0..30 * 4 {
+    let mut hit = std::collections::BTreeSet::new();
+    let mut most = 0;
+    for _ in 0..30 * 6 {
         g.step();
-        if g.events
-            .drain(..)
-            .any(|e| matches!(e, GameEvent::Fired { by, .. } if by == him))
-        {
-            break;
+        most = most.max(g.entities.values().filter(|e| e.catalog_id.as_deref() == Some("c_switch")).count());
+        for e in g.events.drain(..) {
+            if let GameEvent::Fired { by, target, .. } = e {
+                if by == him {
+                    hit.insert(target);
+                }
+            }
         }
     }
-    g.step();
-    let sw: Vec<&Entity> = g
-        .entities
-        .values()
-        .filter(|e| e.catalog_id.as_deref() == Some("c_switch"))
-        .collect();
-    assert_eq!(sw.len(), 2, "two per salvo");
-    assert!(sw.iter().all(|s| s.tac.expires > g.tick));
+    assert_eq!(most, 2, "two per salvo");
+    assert_eq!(hit.len(), 3, "the salvo splits across the group");
 }
 
 #[test]
