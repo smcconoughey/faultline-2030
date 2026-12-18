@@ -329,3 +329,31 @@ fn covert_state_survives_a_snapshot() {
         g.entities[&agent].tac.covert
     );
 }
+
+#[test]
+fn back_to_back_charges_cannot_flatten_a_building() {
+    let mut g = game(Faction::Ashfall, Faction::Coalition);
+    let a = recruit(&mut g, 0, "a_militia");
+    let b = recruit(&mut g, 0, "a_militia");
+    let (x, z) = (g.entities[&a].x, g.entities[&a].z);
+    let target = spawn(&mut g, 1, "coalition_barracks", x + 18_000, z);
+    let full = g.entities[&target].spec.hp;
+    g.players[1].alert = None;
+    g.command(0, Command::Sabotage { ids: vec![a, b], target }).unwrap();
+    let mut charges = 0;
+    for _ in 0..30 * 40 {
+        charges += run(&mut g, 1)
+            .iter()
+            .filter(|e| matches!(e, GameEvent::Sabotaged { target: t, .. } if *t == target))
+            .count();
+        if charges >= 2 {
+            break;
+        }
+    }
+    assert_eq!(charges, 2, "both agents planted");
+    let t = &g.entities[&target];
+    let charge = (f64::from(full) * 0.35).round() as i32;
+    assert_eq!(full - t.hp, charge, "only the first charge did damage");
+    assert!(t.emp_ticks > 0, "still knocked offline");
+    assert!(g.players[1].alert.is_some(), "the victim heard about it");
+}
