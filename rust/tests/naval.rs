@@ -144,8 +144,9 @@ fn every_faction_has_a_yard_and_a_balanced_fleet() {
                 "{} maps to a spec",
                 s["id"]
             );
+            // Landing craft are built by the bot's landing logic, not by fleet weight.
             assert!(
-                fd["navyW"][s["id"].as_str().unwrap()].as_f64().is_some(),
+                s["deck"] == 1 || fd["navyW"][s["id"].as_str().unwrap()].as_f64().is_some(),
                 "bot weight for {}",
                 s["id"]
             );
