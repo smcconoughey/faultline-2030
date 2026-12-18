@@ -97,10 +97,10 @@ export class MB {
   }
   /* Skin stretched through cross-sections. Each station is { at, pts }: `at` is the position along the axis and
      `pts` a closed outline of [u, v] points, the same count in every station.
-     axis 'z': [u,v] = [x,y] · axis 'x': [u,v] = [z,y] · axis 'y': [u,v] = [x,z] */
+     axis 'z': [u,v] = [x,y] · axis 'x': [u,v] = [z,y] · axis 'y': [u,v] = [x,z]. o.warp(x, y, z) -> [x, y, z] bends every point. */
   loft(st, x, y, z, col, o = {}) {
     const ax = o.axis || 'z', n = st[0].pts.length, pos = [];
-    const P = (s, i) => { const q = s.pts[i % n]; return ax === 'z' ? [q[0], q[1], s.at] : ax === 'x' ? [s.at, q[1], q[0]] : [q[0], s.at, q[1]]; };
+    const P0 = (s, i) => { const q = s.pts[i % n]; return ax === 'z' ? [q[0], q[1], s.at] : ax === 'x' ? [s.at, q[1], q[0]] : [q[0], s.at, q[1]]; }, P = o.warp ? (s, i) => o.warp(...P0(s, i)) : P0;
     const tri = (a, b, c) => pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     for (let k = 0; k < st.length - 1; k++) for (let i = 0; i < n; i++) { const a = P(st[k], i), b = P(st[k], i + 1), c = P(st[k + 1], i + 1), d = P(st[k + 1], i); tri(a, b, c); tri(a, c, d); }
     if (!o.open) [st[0], st[st.length - 1]].forEach((s, e) => {
