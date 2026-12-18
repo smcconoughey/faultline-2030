@@ -29,6 +29,7 @@ mod scrap;
 mod tow;
 mod weapons;
 pub mod covert;
+mod airships;
 pub use covert::{Covert, Person, Role};
 mod upgrades;
 pub mod footprint;
@@ -1211,6 +1212,17 @@ pub enum GameEvent {
     Converted { by: EntityId, agent: EntityId, at: (i32, i32), role: Role },
     /// A saboteur's charge went off on `target`.
     Sabotaged { by: EntityId, target: EntityId, at: (i32, i32) },
+    /// A spy balloon `by` hacked enemy building `target`: shut it down
+    /// for `stun` ticks and/or drained `stolen` credits from `victim`.
+    Uplinked {
+        by: EntityId,
+        owner: usize,
+        victim: usize,
+        target: EntityId,
+        at: (i32, i32),
+        stun: u32,
+        stolen: i32,
+    },
     /// A lookout started spotting.
     Spotting { id: EntityId, at: (i32, i32) },
     /// A Humvee popped smoke.
@@ -4353,6 +4365,7 @@ impl Game {
         self.update_dark();
         self.update_civ();
         self.update_covert();
+        self.update_spy_balloons();
         self.update_hpm();
         self.update_tactics();
         self.update_auras();
@@ -4410,6 +4423,7 @@ impl Game {
                     at: (entity.x, entity.z),
                 });
                 self.on_death(&entity);
+                self.airship_down(&entity);
                 self.leave_wreck(&entity, hit_by.get(&id).map(|h| h.1));
                 self.dead_mans_switch(&entity);
                 if entity.kind == EntityKind::Building {

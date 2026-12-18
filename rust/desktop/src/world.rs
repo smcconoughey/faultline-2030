@@ -403,6 +403,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.blast(Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0);
             }
+            faultline_core::GameEvent::Uplinked { at, stolen, owner, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.stun(Vec3::new(x, ground(g, x, z) + 2.0, z));
+                if owner == m.me && !m.spectate && stolen > 0 {
+                    m.world.floats.push((Vec3::new(x, ground(g, x, z) + 4.0, z), format!("+${stolen}"), time));
+                }
+            }
             faultline_core::GameEvent::Smoke { at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.smoke_screen(Vec3::new(x, ground(g, x, z), z));
@@ -598,10 +605,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             None => format!("u:{cid}"),
         };
         let mk = def.map_or("", |d| cat::s(d, "mk"));
-        let flies = matches!(mk, "heli" | "jet" | "plane" | "drone");
+        let flies = matches!(mk, "heli" | "jet" | "plane" | "drone" | "blimp");
         let airborne = flies && !e.parked;
+        // Airships ride higher than helicopters: the spy balloon far above the guns.
+        let fly_alt = if mk == "blimp" { def.map_or(14.0, |d| cat::n(d, "alt") as f32 * 0.85) } else { 9.0 };
         // View state: heading from movement, smoothed like the browser's lerps.
-        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { 9.0 } else { 0.0 }, moving: 0.0, aim: None, bank: 0.0 });
+        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { fly_alt } else { 0.0 }, moving: 0.0, aim: None, bank: 0.0 });
         let (dx, dz) = (x - v.x, z - v.z);
         let moved = (dx * dx + dz * dz).sqrt();
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
@@ -639,7 +648,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         .map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32));
         let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
         v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
-        v.alt += ((if airborne { 9.0 } else { 0.0 }) - v.alt) * (dt * 2.5).min(1.0);
+        v.alt += ((if airborne { fly_alt } else { 0.0 }) - v.alt) * (dt * 2.5).min(1.0);
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
         let Some(mi) = models.get(&model_id) else { continue };
         let model = &models.list[mi];
@@ -648,7 +657,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "jet" => 0.85,
             _ => 1.0,
         } * if building { 1.0 } else { crate::prefs::unit_scale() };
-        let bob = if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
+        let bob = if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
         let ship = mk == "ship";
         let y = if ship {
             // Ships ride the swell at the waterline; submarines run awash.

@@ -17,6 +17,8 @@ const EMBEDDED_LOGISTICS: &str = include_str!("../data/logistics.json");
 /// Per-unit upgrades, extra faction upgrades and tech-tree patches that the
 /// Rust game adds on top of the generated catalog (see [`merge_tech`]).
 const EMBEDDED_BONUS: &str = include_str!("../data/bonus.json");
+/// Rust-only airships: Russian bombardment blimp, Chinese spy balloon (see [`merge_airships`]).
+const EMBEDDED_AIRSHIPS: &str = include_str!("../data/airships.json");
 const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 /// Civilians and covert assets (see [`merge_covert`]).
 const EMBEDDED_COVERT: &str = include_str!("../data/covert.json");
@@ -293,6 +295,9 @@ impl GameCatalog {
             let extra: Value =
                 serde_json::from_str(EMBEDDED_LOGISTICS).expect("logistics.json is valid JSON");
             merge_logistics(&mut c.raw, &extra);
+            let air: Value =
+                serde_json::from_str(EMBEDDED_AIRSHIPS).expect("airships.json must be valid JSON");
+            merge_airships(&mut c.raw, &air);
             let tech: Value =
                 serde_json::from_str(EMBEDDED_TECH).expect("unit_upgrades.json must be valid JSON");
             merge_tech(&mut c.raw, &tech);
@@ -467,6 +472,40 @@ pub fn merge_naval(raw: &mut Value, naval: &Value) {
 /// (Logistics Hub), and the file's hauler upgrades are added to the
 /// faction's upgrade list, researched at the depot.
 /// Bonus buildings (rust/data/bonus.json): nobody's to build, deployed by
+/// Merge the airships file: its units join the catalog, the trains lists
+/// it names and the faction's bot `armyW`. Runs before `merge_tech`, so
+/// per-unit upgrades in unit_upgrades.json find the training building.
+pub fn merge_airships(raw: &mut Value, air: &Value) {
+    for (id, u) in air["units"].as_object().into_iter().flatten() {
+        let mut u = u.clone();
+        u["id"] = id.clone().into();
+        if let Some(o) = raw["units"].as_object_mut() {
+            o.insert(id.clone(), u);
+        }
+    }
+    for (f, roles) in air["trains"].as_object().into_iter().flatten() {
+        for (role, ids) in roles.as_object().into_iter().flatten() {
+            if let Some(trains) = raw["factions"][f.as_str()]["trains"].as_object_mut() {
+                let list = trains.entry(role.clone()).or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(list) = list.as_array_mut() {
+                    for id in ids.as_array().into_iter().flatten() {
+                        if !list.contains(id) {
+                            list.push(id.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (f, w) in air["armyW"].as_object().into_iter().flatten() {
+        if let Some(army) = raw["factions"][f.as_str()]["armyW"].as_object_mut() {
+            for (id, v) in w.as_object().into_iter().flatten() {
+                army.insert(id.clone(), v.clone());
+            }
+        }
+    }
+}
+
 /// Outpost supply crates.
 /// Merge the civilians and covert assets file: its `units` join the unit
 /// list (no faction, role `agent`); the rest is kept as `covert`.
