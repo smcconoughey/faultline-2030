@@ -176,11 +176,16 @@ impl Spot {
     /// Range multiplier (thousandths) for a datalinked shooter.
     pub fn link_range(&self, src: &Entity, t: &Entity) -> i64 {
         let team = self.teams[src.owner];
-        if abilities::unit_def(src).is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
+        let d = abilities::unit_def(src);
+        let mut r = if d.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
             1200
         } else {
             1000
+        };
+        if d.is_some_and(|d| has(&d["hull"])) && self.tick.saturating_sub(src.still_since) > 3 * TPS {
+            r = r * 1100 / 1000;
         }
+        r
     }
 
     /// Extra damage (thousandths) and stun ticks for one hit, on top of

@@ -77,7 +77,10 @@ pub(crate) fn damage_multiplier(
         if infantry && target.dig.stage() > super::DigStage::None {
             // Dug in with the group: trenches, walls, sandbags.
             m = m * target.dig.taken() / 1000;
-        } else if infantry && has(td, "dig") && still_secs(target, tick) >= 8.0 {
+        } else if infantry
+            && has(td, "dig")
+            && still_secs(target, tick) >= if target.tac.cover_until > tick { 2.0 } else { 8.0 }
+        {
             m = m * 800 / 1000;
         }
         if infantry && has(td, "last") && target.hp * 100 < target.spec.hp * 35 {

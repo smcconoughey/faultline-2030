@@ -1663,6 +1663,9 @@ impl Game {
         } else {
             spec.hp
         };
+        let auto = (kind == EntityKind::Unit)
+            .then(|| catalog_id.as_deref().and_then(abilities::unit_def_id))
+            .flatten();
         let perks = match (&catalog_id, kind) {
             (Some(id), EntityKind::Unit) => self.unit_perks(owner, id),
             _ => Perks::default(),
@@ -1774,6 +1777,14 @@ impl Game {
                 facing,
             },
         );
+        {
+            if let Some(d) = auto.filter(|d| json_truthy(&d["auto"]) && d["w"].is_object()) {
+                let life = d["life"].as_f64().unwrap_or(70.0);
+                if let Some(u) = self.entities.get_mut(&id) {
+                    u.tac.expires = self.tick + (life * f64::from(TICKS_PER_SECOND)) as u64;
+                }
+            }
+        }
         Ok(id)
     }
 
@@ -3520,6 +3531,13 @@ impl Game {
                                     amount = amount * weapons::ramp(entity, target) / 1000;
                                     let mods = doctrine::hit_mods(&choices, entity, &snapshot[&target], weapon.damage_kind, tick);
                                     amount = amount * mods.milli / 1000;
+                                    // Ambush: the first shot from hiding hits twice as hard.
+                                    if abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["ghillie"]))
+                                        && tick.saturating_sub(entity.still_since) >= 8 * u64::from(TICKS_PER_SECOND)
+                                        && entity.fired_at.is_none_or(|f| tick.saturating_sub(f) >= 8 * u64::from(TICKS_PER_SECOND))
+                                    {
+                                        amount *= 2;
+                                    }
                                     if let Some(t) = terrain.filter(|_| elevation::applies(entity, &snapshot[&target])) {
                                         let dh = elevation::height_edge(t, entity, &snapshot[&target]);
                                         amount = amount * elevation::damage_milli(weapon.damage_kind, dh) / 1000;
@@ -3537,6 +3555,7 @@ impl Game {
                                             amount = amount * 55 / 100;
                                         }
                                         if matches!(weapon.damage_kind, DamageKind::Missile | DamageKind::Sam)
+                                            && !abilities::unit_def(entity).is_some_and(|d| tactics::has(&d["w"]["noflare"]))
                                             && tick >= tj.tac.flare_ready
                                             && !flares.contains(&target)
                                         {
@@ -3601,6 +3620,39 @@ impl Game {
                                             }
                                         }
                                     }
+                                    // Guided salvo: each rocket takes the next enemy near the target.
+                                    let target = if proj.is_some()
+                                        && !tgt_air
+                                        && arm.burst > 1
+                                        && sdef.is_some_and(|d| tactics::has(&d["split"]))
+                                    {
+                                        let team = self.players[entity.owner].team;
+                                        let mut near: Vec<&Entity> = snapshot
+                                            .values()
+                                            .filter(|e| {
+                                                e.id != target
+                                                    && e.kind == EntityKind::Unit
+                                                    && e.inside.is_none()
+                                                    && !airborne(e)
+                                                    && self.players[e.owner].team != team
+                                                    && distance_sq(e.x, e.z, tgt.x, tgt.z) <= 9000_i64.pow(2)
+                                                    && (!self.fog || self.vision.size == 0 || self.vision.visible(team, e.x, e.z))
+                                            })
+                                            .collect();
+                                        near.sort_by_key(|e| e.id);
+                                        let pick = entity.tac.salvo as usize % (near.len() + 1);
+                                        if pick == 0 {
+                                            target
+                                        } else {
+                                            let n = near[pick - 1];
+                                            let k = damage_multiplier_milli(weapon.damage_kind, n.spec.class);
+                                            amount = amount * i64::from(k) / i64::from(scale.max(1));
+                                            n.id
+                                        }
+                                    } else {
+                                        target
+                                    };
+                                    let tgt = &snapshot[&target];
                                     let mut flight = 0u32;
                                     let mut round_id = 0u32;
                                     let mut aim_at = (tgt.x, tgt.z);
@@ -3658,7 +3710,11 @@ impl Game {
                                     } else {
                                         *damage.entry(target).or_default() += amount as i32;
                                         hit_by.insert(target, (entity.owner, entity.id));
-                                        if weapon.emp_ticks > 0 && amount > 0 && !tgt_air {
+                                        if weapon.emp_ticks > 0
+                                            && (amount > 0 || weapon.damage == 0)
+                                            && !tgt_air
+                                            && target_class != UnitClass::Infantry
+                                        {
                                             let k = if target_class == UnitClass::Building { 10 } else { 6 };
                                             emp_events.push((target, weapon.emp_ticks * k / 10));
                                         }
@@ -3672,7 +3728,11 @@ impl Game {
                                                 team: self.players[entity.owner].team,
                                             });
                                         }
-                                        if weapon.burn_ticks > 0 && amount > 0 {
+                                        if weapon.burn_ticks > 0
+                                            && amount > 0
+                                            && (weapon.burn_damage < 0
+                                                || matches!(target_class, UnitClass::LightVehicle | UnitClass::HeavyVehicle))
+                                        {
                                             burn_events.push((
                                                 target,
                                                 weapon.burn_damage,
@@ -3700,12 +3760,13 @@ impl Game {
                                     }
                                     if let Some(d) = sdef {
                                         // Shoot and scoot.
-                                        if let Some(sc) = d["scoot"].as_f64() {
+                                        if let Some(sc) = d["scoot"].as_f64().filter(|_| arm.burst <= 1 || entity.tac.salvo + 1 >= arm.burst) {
                                             entity.tac.scoot_until = tick + (sc * f64::from(TICKS_PER_SECOND)) as u64;
                                         }
                                         // HIMARS with Replicator launches Switchblades at the target.
                                         let swb = &d["swb"];
                                         if swb.is_object()
+                                            && entity.tac.salvo == 0
                                             && !tgt_air
                                             && swb["up"].as_str().is_some_and(|u| self.players[entity.owner].upgrades.contains(u))
                                         {
@@ -3740,6 +3801,10 @@ impl Game {
                                                 ) <= i64::from(weapon.splash_milli).pow(2)
                                         }) {
                                             if other.id != target {
+                                                if weapon.emp_ticks > 0 && other.spec.class != UnitClass::Infantry && !airborne(other) {
+                                                    let k = if other.spec.class == UnitClass::Building { 10 } else { 6 };
+                                                    emp_events.push((other.id, weapon.emp_ticks * k / 10));
+                                                }
                                                 let splash_scale = damage_multiplier_milli(
                                                     weapon.damage_kind,
                                                     other.spec.class,
@@ -3935,12 +4000,6 @@ impl Game {
                     let side = ((self.bot_random() - 0.5) * 6000.0) as i32;
                     if let Some(u) = self.entities.get_mut(&id).filter(|u| !u.parked && !airborne(u)) {
                         u.order = Order::Move { x: x + out, z: z + side };
-                    }
-                }
-                if let Some(d) = catalog.unit(&unit_id).filter(|d| json_truthy(&d["auto"]) && d["w"].is_object()) {
-                    let life = d["life"].as_f64().unwrap_or(70.0);
-                    if let Some(u) = self.entities.get_mut(&id).filter(|u| u.tac.expires == 0) {
-                        u.tac.expires = tick + (life * f64::from(TICKS_PER_SECOND)) as u64;
                     }
                 }
             }

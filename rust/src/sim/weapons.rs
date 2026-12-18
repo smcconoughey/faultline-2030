@@ -195,8 +195,33 @@ impl Game {
                 continue;
             };
             let t_unit = t.kind == EntityKind::Unit;
-            let t_inf = t.spec.class == UnitClass::Infantry;
             let t_owner = t.owner;
+            // Blast effects reach everything in the radius, not just the aimed target.
+            let (rank, src_kind) = (field::rank_damage(src), src.spec.damage_kind);
+            let mut victims = vec![target];
+            if let Some(r) = w["splash"].as_f64().filter(|r| *r > 0.0) {
+                let r = (r * 1000.0) as i64;
+                let mut near: Vec<EntityId> = self
+                    .entities
+                    .values()
+                    .filter(|e| {
+                        e.id != target
+                            && e.inside.is_none()
+                            && !airborne(e)
+                            && self.players[e.owner].team != team
+                            && distance_sq(e.x, e.z, at.0, at.1) <= r * r
+                    })
+                    .map(|e| e.id)
+                    .collect();
+                near.sort();
+                victims.extend(near);
+            }
+            for &target in &victims {
+            let Some(t) = self.entities.get(&target) else {
+                continue;
+            };
+            let t_unit = t.kind == EntityKind::Unit;
+            let t_inf = t.spec.class == UnitClass::Infantry;
             // Flush: thermobarics and grenades reach the units inside.
             if json_truthy(&w["flush"]) || nade {
                 let base = if nade {
@@ -204,14 +229,14 @@ impl Game {
                 } else {
                     num(w, "dmg")
                 };
-                let dmg = base * field::rank_damage(src) as f64 / 1000.0 * 0.6;
+                let dmg = base * rank as f64 / 1000.0 * 0.6;
                 for id in self.occupants(t) {
                     if let Some(u) = self.entities.get(&id) {
                         let k = f64::from(damage_multiplier_milli(
                             if nade {
                                 DamageKind::Arty
                             } else {
-                                src.spec.damage_kind
+                                src_kind
                             },
                             u.spec.class,
                         )) / 1000.0;
@@ -239,6 +264,7 @@ impl Game {
                         self.events.push(GameEvent::Suppressed { id: target });
                     }
                 }
+            }
             }
             // Cyber specialist on a building: siphon credits, open the link.
             if !t_unit && self.players[t_owner].team != team {
