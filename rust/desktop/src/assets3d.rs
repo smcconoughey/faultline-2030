@@ -222,6 +222,8 @@ pub struct World {
     pub civ: Vec<Civ>,
     /// Bridge decks.
     pub decks: Vec<Deck>,
+    /// Start positions (x, z), where bases grow: ground cover keeps off them.
+    pub starts: Vec<(f32, f32)>,
 }
 
 /// Length of the ramp from each end of a bridge down to the ground, metres.
@@ -397,7 +399,7 @@ pub fn world(id: &str) -> Option<World> {
     let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
-    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new() };
+    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new(), starts: Vec::new() };
     w.decks = bridges.iter().map(|b| Deck::new(&w, b)).collect();
     Some(w)
 }
