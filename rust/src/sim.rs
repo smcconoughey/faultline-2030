@@ -1023,6 +1023,25 @@ impl Command {
     }
 }
 
+
+/// What stops a building going down where the player asked
+/// ([`Game::placement_blocker`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlaceBlock {
+    /// Supply still lies within a few metres.
+    Supply,
+    /// A capture site is within a few metres.
+    Site,
+    /// Another building, field work or mine stands in the footprint.
+    Building(EntityId),
+    /// Too close to the edge of the map.
+    Edge,
+    /// Water, cliffs or other ground nothing can be built on.
+    Ground,
+    /// The team has never seen that ground.
+    Unexplored,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GameError {
     InvalidPlayer,
@@ -2952,11 +2971,15 @@ impl Game {
                 }
             }
         }
+        self.overlapping_building(&foot).is_none()
+    }
+
+    fn overlapping_building(&self, foot: &footprint::Footprint) -> Option<EntityId> {
         let catalog = crate::data::GameCatalog::embedded();
         self.entities
             .values()
             .filter(|e| e.kind == EntityKind::Building)
-            .all(|e| {
+            .find(|e| {
                 let other_half = e
                     .catalog_id
                     .as_deref()
@@ -2964,8 +2987,40 @@ impl Game {
                     .and_then(|b| b["size"].as_f64())
                     .map(|s| (s * 1000.0).round() as i32)
                     .unwrap_or(0);
-                !foot.overlaps(&footprint::Footprint::new(e.x, e.z, other_half, e.facing))
+                foot.overlaps(&footprint::Footprint::new(e.x, e.z, other_half, e.facing))
             })
+            .map(|e| e.id)
+    }
+
+    /// Why a building cannot go down at (x, z) facing `rot` for `team`, or
+    /// `None` where it can: the same checks a build order makes, named.
+    pub fn placement_blocker(&self, team: u8, def: &serde_json::Value, x: i32, z: i32, rot: u8) -> Option<PlaceBlock> {
+        if self.placement_facing(def, x, z, rot).is_some() {
+            return (!self.explored(team, x, z)).then_some(PlaceBlock::Unexplored);
+        }
+        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
+        let reach = i64::from(half) + 4000;
+        let near = |px: i32, pz: i32| {
+            (i64::from(px) - i64::from(x)).abs() < reach && (i64::from(pz) - i64::from(z)).abs() < reach
+        };
+        if self.piles.iter().any(|p| p.amount > 0 && near(p.x, p.z)) {
+            return Some(PlaceBlock::Supply);
+        }
+        if self.objectives.iter().any(|o| near(o.x, o.z)) {
+            return Some(PlaceBlock::Site);
+        }
+        let facing = rot % footprint::FACINGS;
+        let foot = footprint::Footprint::new(x, z, half, facing);
+        if let Some(id) = self.overlapping_building(&foot) {
+            return Some(PlaceBlock::Building(id));
+        }
+        let reach = foot.extent().min(i64::from(i32::MAX)) as u32;
+        if x.unsigned_abs().saturating_add(reach) > self.half_extent_milli as u32
+            || z.unsigned_abs().saturating_add(reach) > self.half_extent_milli as u32
+        {
+            return Some(PlaceBlock::Edge);
+        }
+        Some(PlaceBlock::Ground)
     }
 
     /// Integer-only integration prevents platform-specific floating point drift.

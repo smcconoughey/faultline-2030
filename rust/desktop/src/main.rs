@@ -290,6 +290,12 @@ impl Match {
         let me = self.me;
         let placing = matches!(c, Command::Construct { .. } | Command::QueueBuild { .. });
         let queueing = matches!(c, Command::QueueBuild { .. });
+        let site = match &c {
+            Command::Construct { building_id, x, z, rot, .. } | Command::QueueBuild { building_id, x, z, rot, .. } => {
+                Some((building_id.clone(), *x, *z, *rot))
+            }
+            _ => None,
+        };
         let r = match &mut self.src {
             Source::Local(g) => g.command(me, c),
             Source::Host(h) => h.lock().host.submit_local(c).map(|_| ()),
@@ -304,7 +310,20 @@ impl Match {
             }
             Err(e) => {
                 audio::play(audio::Sfx::Deny);
+                let why = site.as_ref().and_then(|(id, x, z, rot)| {
+                    let g = self.game();
+                    let d = cat::cat().building(id)?;
+                    let at = |v: i32| ((f64::from(v) / 2000.0).round() * 2000.0) as i32;
+                    let block = g.placement_blocker(self.team(), d, at(*x), at(*z), *rot);
+                    block.map(|b| world::block_text(g, self.team(), b)).or_else(|| {
+                        let up = d["needUp"].as_str()?;
+                        (!g.players[me].upgrades.contains(up)).then(|| {
+                            format!("Research {} first.", cat::upgrade(up).map_or(up, |u| cat::s(u, "name")))
+                        })
+                    })
+                });
                 let text = match e {
+                    _ if why.is_some() => why.unwrap_or_default(),
                     faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "Cannot build there.".to_owned(),
