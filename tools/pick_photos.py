@@ -120,6 +120,9 @@ PICKS = {
 'k_chaho': (0, 0.4, 0.55, 1.1),
 'k_kongbang': (0, 0.6, 0.38, 1.5),
 'k_medic': (0, 0.55, 0.5, 1.1),
+'r_dyugon': (0, 0.55, 0.6, 1.05),
+'r_motor': (0, 0.45, 0.45, 1.0),
+'r_shturm': (0, 0.5, 0.5, 1.0),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')

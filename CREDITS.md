@@ -233,6 +233,9 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | k_chaho | [UA 36th brigade BM-21 Grad 01.jpg](https://commons.wikimedia.org/wiki/File%3AUA_36th_brigade_BM-21_Grad_01.jpg) | CC BY 4.0 | https://armyinform.com.ua/2022/10/28/shhob-nakryvaty-pozycziyi-voroga-vluchnym-vognem-samo |
 | k_kongbang | [Republic of Korea's LSF 631 operations 150329-N-EI510-039.jpg](https://commons.wikimedia.org/wiki/File%3ARepublic_of_Korea%27s_LSF_631_operations_150329-N-EI510-039.jpg) | Public domain | https://www.dvidshub.net/image/1847834 |
 | k_medic | ["Quarterhorse" medics conduct blood transfusion training (7158387).jpg](https://commons.wikimedia.org/wiki/File%3A%22Quarterhorse%22_medics_conduct_blood_transfusion_training_%287158387%29.jpg) | Public domain | U.S. Army National Guard photo by Spc. Hassani Ribera Soto |
+| r_dyugon | [Indra-2017-05.jpg](https://commons.wikimedia.org/wiki/File%3AIndra-2017-05.jpg) | CC BY 4.0 | http://мультимедиа.минобороны.рф/multimedia/photo/gallery.htm?id=47294@cmsPhotoGallery |
+| r_motor | [FieldTraining2019-04.jpg](https://commons.wikimedia.org/wiki/File%3AFieldTraining2019-04.jpg) | CC BY 4.0 | https://function.mil.ru/news_page/country/more.htm?id=12211276@egNews |
+| r_shturm | [SpecialExercise2018-11.jpg](https://commons.wikimedia.org/wiki/File%3ASpecialExercise2018-11.jpg) | CC BY 4.0 | http://мультимедиа.минобороны.рф/multimedia/photo/gallery.htm?id=61263@cmsPhotoGallery |
 
 ## Ground and surface textures
 
