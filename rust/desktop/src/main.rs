@@ -28,6 +28,7 @@ mod looks;
 mod menu;
 mod prefs;
 mod theme;
+mod people;
 mod trenches;
 mod update;
 mod view3d;
@@ -122,6 +123,10 @@ pub enum Mode {
     Sweep,
     Mission(String),
     Power(String),
+    /// Recruiters: pick a civilian to win over.
+    Recruit,
+    /// Saboteur agents: pick an enemy building or vehicle.
+    Sabotage,
 }
 
 pub struct Msg {
@@ -1060,6 +1065,49 @@ impl App {
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
                         }
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    }
+                    // FL_COVERT=1 (with FL_PLAY): your recruiter wins over the civilian
+                    // nearest your base, more recruiters and disguised soldiers stand by,
+                    // all selected, camera on them (screenshots).
+                    if std::env::var("FL_COVERT").is_ok() {
+                        let me = m.me;
+                        let mut spot = None;
+                        if let Source::Local(g) = &mut m.src {
+                            let fk = g.players[me].faction.key().to_owned();
+                            let n = faultline_core::covert::nation(&fk).cloned().unwrap_or_default();
+                            let (sx, sz) = g.starts.get(me).copied().unwrap_or((0, 0));
+                            let p = g.people.iter().min_by_key(|p| (i64::from(p.x - sx)).pow(2) + (i64::from(p.z - sz)).pow(2)).cloned();
+                            if let Some(p) = p {
+                                g.players[me].credits += 100_000;
+                                let mut put = |g: &mut faultline_core::Game, id: &str, dx: i32, dz: i32| {
+                                    g.command(me, Command::SpawnCatalogUnit { unit_id: id.into(), x: p.x + dx, z: p.z + dz }).ok().map(|_| *g.entities.keys().max().unwrap())
+                                };
+                                let rec = n["recruiters"][0].as_str().unwrap_or("").to_owned();
+                                let mut sel = Vec::new();
+                                if let Some(r) = put(g, &rec, 2500, 0) {
+                                    g.command(me, Command::Convert { ids: vec![r], person: p.id }).ok();
+                                    sel.push(r);
+                                }
+                                if let Some(d) = n["disguise"][0].as_str() {
+                                    // On open ground: where the recruit stands, a step to each side.
+                                    let ds: Vec<EntityId> = (0..3).filter_map(|k| put(g, d, -1500 - k * 1600, 1200 * (k - 1))).collect();
+                                    g.command(me, Command::Disguise { ids: ds.clone(), on: true }).ok();
+                                    sel.extend(ds);
+                                }
+                                spot = Some((p.x, p.z, sel));
+                            }
+                        }
+                        if let Some((x, z, mut sel)) = spot {
+                            m.fast_forward(8 * faultline_core::TICKS_PER_SECOND);
+                            if let Source::Local(g) = &m.src {
+                                sel.extend(g.entities.values().filter(|e| e.owner == me && e.tac.covert.agent.is_some()).map(|e| e.id));
+                                sel.retain(|id| g.entities.contains_key(id));
+                            }
+                            m.sel = sel;
+                            m.cam.x = x as f32 / 1000.0;
+                            m.cam.z = z as f32 / 1000.0;
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
+                        }
                     }
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {

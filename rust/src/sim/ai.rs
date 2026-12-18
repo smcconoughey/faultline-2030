@@ -521,6 +521,7 @@ impl Game {
         let mut memory = self.bots.remove(&owner).unwrap_or_default();
         let result = self.bot_think(owner, level, &mut memory);
         self.bots.insert(owner, memory);
+        self.bot_covert(owner);
         result
     }
 
@@ -635,7 +636,7 @@ impl Game {
         let mut earners: Vec<&Seen> = Vec::new();
         let mut subverters = 0;
         for u in units.iter().copied() {
-            if matches!(u.role, "builder" | "hauler") || u.flag("naval") {
+            if matches!(u.role, "builder" | "hauler" | "agent") || u.flag("naval") {
                 continue;
             }
             if u.def["auton"].is_array() {

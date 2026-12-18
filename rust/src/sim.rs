@@ -28,6 +28,8 @@ mod rounds;
 mod scrap;
 mod tow;
 mod weapons;
+pub mod covert;
+pub use covert::{Covert, Person, Role};
 mod upgrades;
 pub mod footprint;
 pub use upgrades::Perks;
@@ -974,6 +976,26 @@ pub enum Command {
     Dark {
         building: EntityId,
     },
+    /// Win a civilian over with one of the recruiters among `ids` (the
+    /// nearest ready one goes); see `covert.rs`.
+    Convert {
+        ids: Vec<EntityId>,
+        person: u32,
+    },
+    /// Put on or take off a civilian disguise.
+    Disguise {
+        ids: Vec<EntityId>,
+        on: bool,
+    },
+    /// Lookout agents start spotting.
+    Spot {
+        ids: Vec<EntityId>,
+    },
+    /// Saboteur agents go for an enemy building or ground vehicle.
+    Sabotage {
+        ids: Vec<EntityId>,
+        target: EntityId,
+    },
     /// Rebuild a Firebase as a C-RAM, TOW or radar firebase.
     Firebase {
         building: EntityId,
@@ -1148,6 +1170,11 @@ pub struct Game {
     pub rounds: Vec<Round>,
     #[serde(default)]
     pub round_seq: u32,
+    /// Civilians walking the map (see `covert.rs`).
+    #[serde(default)]
+    pub people: Vec<Person>,
+    #[serde(default)]
+    pub people_seq: u32,
     next_id: EntityId,
 }
 
@@ -1180,6 +1207,12 @@ pub enum GameEvent {
     },
     /// A power's bomb or charge went off.
     Blast { at: (i32, i32), r: i32, kind: DamageKind },
+    /// A civilian was won over and became `agent`.
+    Converted { by: EntityId, agent: EntityId, at: (i32, i32), role: Role },
+    /// A saboteur's charge went off on `target`.
+    Sabotaged { by: EntityId, target: EntityId, at: (i32, i32) },
+    /// A lookout started spotting.
+    Spotting { id: EntityId, at: (i32, i32) },
     /// A Humvee popped smoke.
     Smoke { id: EntityId, at: (i32, i32) },
     /// A missile was spoofed by a jammer and missed.
@@ -1510,6 +1543,8 @@ impl Game {
             trenches: Vec::new(),
             rounds: Vec::new(),
             round_seq: 0,
+            people: Vec::new(),
+            people_seq: 0,
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1638,6 +1673,7 @@ impl Game {
             )?;
         }
         game.init_civ();
+        game.init_people();
         game.update_detection();
         game.update_vision();
         Ok(game)
@@ -1888,9 +1924,14 @@ impl Game {
             Command::BuyLogistics => self.buy_logistics(owner),
             Command::Dark { building } => self.toggle_dark(owner, building),
             Command::Firebase { building, to } => self.upgrade_firebase(owner, building, &to),
+            Command::Convert { ids, person } => self.order_convert(owner, &ids, person),
+            Command::Disguise { ids, on } => self.order_disguise(owner, &ids, on),
+            Command::Spot { ids } => self.order_spot(owner, &ids),
+            Command::Sabotage { ids, target } => self.order_sabotage(owner, &ids, target),
             Command::MarkPower { power_id } => self.mark_power(owner, &power_id),
             Command::Mission { ids, doc, x, z } => self.order_mission(owner, &ids, &doc, x, z),
             Command::Aim { ids, x, z, fx, fz, width, attack } => {
+                self.cancel_covert_jobs(&ids);
                 self.order_aim(owner, &ids, x, z, (fx, fz), width, attack)
             }
             Command::QueueBuild { builders, building_id, x, z, rot } => {
@@ -1941,6 +1982,10 @@ impl Game {
                     | Command::BuyLogistics
                     | Command::Dark { .. }
                     | Command::Firebase { .. }
+                    | Command::Convert { .. }
+                    | Command::Disguise { .. }
+                    | Command::Spot { .. }
+                    | Command::Sabotage { .. }
                     | Command::MarkPower { .. }
                     | Command::Aim { .. }
                     | Command::QueueBuild { .. }
@@ -1970,13 +2015,15 @@ impl Game {
                         Some(e) if e.owner != owner => return Err(GameError::Unauthorized),
                         Some(entity)
                             if matches!(&order, Order::Capture { .. })
-                                && entity.spec.class != UnitClass::Infantry =>
+                                && (entity.spec.class != UnitClass::Infantry
+                                    || entity.tac.covert.agent.is_some()) =>
                         {
                             return Err(GameError::InvalidCommand)
                         }
                         Some(_) => {}
                     }
                 }
+                self.cancel_covert_jobs(&ids);
                 // A loaded landing craft sent to a point ashore lands there.
                 let ashore = match order {
                     Order::Move { x, z } => self.terrain.as_ref().is_some_and(|t| {
@@ -2662,6 +2709,7 @@ impl Game {
                 || (self.tick + u64::from(e.id)) % 9 != 0
                 || e.parked
                 || e.sweep.is_some()
+                || e.tac.covert.disguised
                 || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
             {
                 continue;
@@ -4304,6 +4352,7 @@ impl Game {
         self.update_losses();
         self.update_dark();
         self.update_civ();
+        self.update_covert();
         self.update_hpm();
         self.update_tactics();
         self.update_auras();
@@ -4865,6 +4914,9 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
     let mut speed = if e.wired { e.spec.speed_milli * 2 / 5 } else { e.spec.speed_milli };
     if e.tac.scooting {
         speed = speed * 7 / 5;
+    }
+    if e.tac.covert.disguised {
+        speed = speed.min(covert::disguise_speed());
     }
     let speed = (i64::from(speed) * elevation::speed_milli(e.grade_milli) / 1000) as i32;
     if length > 0 {

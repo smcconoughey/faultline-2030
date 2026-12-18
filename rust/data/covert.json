@@ -1,0 +1,53 @@
+{
+  "about": "Rust-only civilians and covert assets, merged into the catalog at load (data::merge_covert): `units` join the unit list, everything else is kept as catalog.covert for sim/covert.rs. Civilians wander near the map's civilian buildings and run from gunfire. A nation's `recruiters` (select infantry) can turn one into an agent of the nation's `role`: lookouts (spot: reveal enemies within spot_r for spot_secs, painting them when `paint`) or saboteurs (walk up to an enemy building or vehicle, plant for plant_secs, then the charge takes `charge` of its health and knocks it offline for `offline` seconds). A dormant agent cannot be found by any sensor, detector or scout: it is only exposed while active and for `exposed` seconds after. Infantry on the nation's `disguise` list can pass as civilians: unarmed-looking, walking pace, invisible to sensors; an enemy soldier within `unmask_r` sees through it, and firing drops it. Distances are map units, times seconds.",
+  "people": { "per_site": 1, "extra_every": 2, "max": 40, "walk": 2.2, "run": 5.0, "wander": 16, "flee_r": 22 },
+  "recruit": { "range": 3, "secs": 5, "cooldown": 30, "cap": 4 },
+  "disguise": { "speed": 3.2, "unmask_r": 6, "rearm": 3 },
+  "nations": {
+    "coalition": {
+      "role": "lookout", "agent": "Local Partner", "recruiters": ["c_ranger"], "disguise": [],
+      "spot_r": 36, "spot_secs": 20, "cooldown": 40, "exposed": 4, "paint": true,
+      "why": "By, with and through: Marine Raiders build a partner network that feeds the ISR picture, and what a partner reports is marked for precision fires."
+    },
+    "meridian": {
+      "role": "lookout", "agent": "Informant", "recruiters": ["m_hacker", "m_conscript"], "disguise": [],
+      "spot_r": 44, "spot_secs": 25, "cooldown": 45, "exposed": 4, "paint": false,
+      "why": "Systems confrontation starts with information: a wide informant network that sees more ground than anyone else's, run by political and cyber workers."
+    },
+    "uk": {
+      "role": "lookout", "agent": "Local Source", "recruiters": ["b_sas"], "disguise": [],
+      "spot_r": 34, "spot_secs": 20, "cooldown": 40, "exposed": 3, "paint": true,
+      "why": "A small professional force finds targets for its drones: SAS-run human sources mark what they see for the 20-40-40 strike drones."
+    },
+    "ashfall": {
+      "role": "saboteur", "agent": "Sleeper Cell", "recruiters": ["a_militia", "a_saboteur"],
+      "disguise": ["a_militia", "a_rpg", "a_saboteur", "a_sapper"],
+      "plant_secs": 3, "charge": 0.35, "offline": 20, "cooldown": 45, "exposed": 6,
+      "why": "A decentralised militia network that lives among the people: fighters blend into the crowd and sleeper cells strike from inside it."
+    },
+    "russia": {
+      "role": "saboteur", "agent": "DRG Agent", "recruiters": ["r_spetsnaz"], "disguise": ["r_spetsnaz"],
+      "plant_secs": 3, "charge": 0.25, "offline": 30, "cooldown": 45, "exposed": 6,
+      "why": "Hybrid war: GRU sabotage-reconnaissance groups in civilian clothes and recruited locals burn rail, power and depots behind the line."
+    },
+    "korea": {
+      "role": "saboteur", "agent": "Sleeper Agent", "recruiters": ["k_storm"], "disguise": ["k_storm"],
+      "plant_secs": 3, "charge": 0.3, "offline": 25, "cooldown": 45, "exposed": 6,
+      "why": "The largest special operations force in the world, trained to infiltrate in civilian dress and wreck the enemy's rear."
+    }
+  },
+  "units": {
+    "agent_lookout": {
+      "name": "Lookout", "cls": "Covert asset", "role": "agent",
+      "desc": "A converted civilian. Looks like any other civilian and cannot be detected by any sensor while dormant. Spot: for a short time sees far and reveals enemies around it, but is exposed while it does.",
+      "kind": "unit", "armor": "inf", "r": 0.5, "sight": 16, "turn": 12, "tags": ["inf", "agent"],
+      "hp": 60, "speed": 4.0, "cost": 0, "time": 0, "mk": "inf"
+    },
+    "agent_saboteur": {
+      "name": "Saboteur", "cls": "Covert asset", "role": "agent",
+      "desc": "A converted civilian. Looks like any other civilian and cannot be detected by any sensor while dormant. Sabotage: walks up to an enemy building or vehicle, plants a charge and knocks it offline; exposed while planting and for a few seconds after.",
+      "kind": "unit", "armor": "inf", "r": 0.5, "sight": 12, "turn": 12, "tags": ["inf", "agent"],
+      "hp": 60, "speed": 4.0, "cost": 0, "time": 0, "mk": "inf"
+    }
+  }
+}

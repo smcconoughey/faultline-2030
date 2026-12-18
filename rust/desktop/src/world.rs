@@ -15,6 +15,8 @@ pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
     views: std::collections::HashMap<EntityId, View>,
+    /// Civilians: smoothed position, heading and stride, by person id.
+    people: std::collections::HashMap<u32, View>,
     fow: Vec<f32>,
     fow_out: Arc<Vec<u8>>,
     fow_ver: u64,
@@ -506,9 +508,77 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    // Civilians, where the player can see them.
+    {
+        let mut inst = mats.neutral();
+        inst.tint = [1.0, 1.0, 1.0, 0.0];
+        let scale = crate::prefs::unit_scale();
+        let mut alive = std::collections::HashSet::new();
+        for p in &g.people {
+            if !in_sight(p.x, p.z) {
+                continue;
+            }
+            alive.insert(p.id);
+            let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
+            let v = m.world.people.entry(p.id).or_insert(View { x, z, rot: (p.id as f32 * 2.1) % std::f32::consts::TAU, turret: 0.0, alt: 0.0, moving: 0.0, aim: None, bank: 0.0 });
+            let (dx, dz) = (x - v.x, z - v.z);
+            if dx * dx + dz * dz > 1e-6 {
+                v.rot = turn(v.rot, dx.atan2(dz), (dt * 8.0).min(1.0));
+                v.moving = 1.0;
+            } else {
+                v.moving = (v.moving - dt * 4.0).max(0.0);
+            }
+            (v.x, v.z) = (x, z);
+            let Some(mi) = models.get(&crate::people::model_id(p.look)) else { continue };
+            let walk = (time * 9.0 + p.id as f32).sin() * 0.55 * v.moving;
+            let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
+            push_model(&mut units, &models.list[mi], base, inst, |n| match n {
+                "legL" => Some(Mat4::from_rotation_x(walk)),
+                "legR" => Some(Mat4::from_rotation_x(-walk)),
+                _ => None,
+            });
+        }
+        m.world.people.retain(|id, _| alive.contains(id));
+    }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        // Dormant agents and soldiers in disguise look like any civilian to
+        // the enemy: drawn as one, with no ring, health bar or pick.
+        let posing = !m.spectate && !own_team && g.poses_as_civilian(team, e);
+        let civ_look = if e.tac.covert.agent.is_some() {
+            Some(e.tac.covert.look)
+        } else if e.tac.covert.disguised && (own_team || posing || m.spectate) {
+            Some((e.id % u32::from(crate::people::LOOKS)) as u8)
+        } else {
+            None
+        };
+        if posing {
+            let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: 0.0, moving: 0.0, aim: None, bank: 0.0 });
+            let (dx, dz) = (x - v.x, z - v.z);
+            if dx * dx + dz * dz > 1e-6 {
+                v.rot = turn(v.rot, dx.atan2(dz), (dt * 8.0).min(1.0));
+                v.moving = 1.0;
+            } else {
+                v.moving = (v.moving - dt * 4.0).max(0.0);
+            }
+            (v.x, v.z) = (x, z);
+            seen.insert(e.id);
+            let (rot, moving) = (v.rot, v.moving);
+            if let Some(mi) = models.get(&crate::people::model_id(civ_look.unwrap_or(0))) {
+                let mut inst = mats.neutral();
+                inst.tint = [1.0, 1.0, 1.0, 0.0];
+                let walk = (time * 9.0 + e.id as f32).sin() * 0.55 * moving;
+                let base = crate::people::place(x, ground(g, x, z), z, rot, crate::prefs::unit_scale());
+                push_model(&mut units, &models.list[mi], base, inst, |n| match n {
+                    "legL" => Some(Mat4::from_rotation_x(walk)),
+                    "legR" => Some(Mat4::from_rotation_x(-walk)),
+                    _ => None,
+                });
+            }
+            continue;
+        }
         let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) } else { sees(e) };
         if !visible {
             continue;
@@ -522,7 +592,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let gy = ground(g, x, z);
         let def = cat::def_of(e);
         let cid = e.catalog_id.clone().unwrap_or_default();
-        let model_id = if building { format!("b:{cid}") } else { format!("u:{cid}") };
+        let model_id = match civ_look {
+            Some(k) => crate::people::model_id(k),
+            None if building => format!("b:{cid}"),
+            None => format!("u:{cid}"),
+        };
         let mk = def.map_or("", |d| cat::s(d, "mk"));
         let flies = matches!(mk, "heli" | "jet" | "plane" | "drone");
         let airborne = flies && !e.parked;
@@ -1499,6 +1573,27 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::GOLD);
             m.mode = None;
         }
+        Mode::Recruit => {
+            if let Some(p) = person_at(m.game(), x, z) {
+                if m.submit(Command::Convert { ids: units, person: p }) {
+                    m.ping(milli(x), milli(z), theme::hex(0xe8d27a));
+                }
+            } else {
+                m.msg("Choose a civilian.", crate::MsgKind::Warn, None);
+                return;
+            }
+            m.mode = None;
+        }
+        Mode::Sabotage => {
+            let Some(t) = target.filter(|t| is_enemy(m, *t)) else {
+                m.msg("Choose an enemy building or vehicle.", crate::MsgKind::Warn, None);
+                return;
+            };
+            if m.submit(Command::Sabotage { ids: units, target: t }) {
+                m.ping(milli(x), milli(z), theme::hex(0xff6040));
+            }
+            m.mode = None;
+        }
         Mode::AttackMove => {
             let enemy = target.filter(|t| is_enemy(m, *t));
             if let Some(t) = enemy {
@@ -1510,6 +1605,19 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.mode = None;
         }
     }
+}
+
+/// The civilian nearest a ground point, within reach of a click.
+pub fn person_at(g: &Game, x: f32, z: f32) -> Option<u32> {
+    g.people
+        .iter()
+        .map(|p| {
+            let (dx, dz) = (p.x as f32 / 1000.0 - x, p.z as f32 / 1000.0 - z);
+            (dx * dx + dz * dz, p.id)
+        })
+        .filter(|(d, _)| *d < 2.6 * 2.6)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id)
 }
 
 pub fn own_units(m: &Match) -> Vec<EntityId> {
@@ -1550,6 +1658,23 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             m.ping(milli(x), milli(z), theme::hex(0x66ff99));
         }
         return;
+    }
+    // Recruiters on a civilian: win them over.
+    let fk = g.players[me].faction.key();
+    if target.is_none() && units.iter().any(|u| u.catalog_id.as_deref().is_some_and(|c| faultline_core::covert::recruits(fk, c))) {
+        if let Some(p) = person_at(g, x, z) {
+            m.submit(Command::Convert { ids, person: p });
+            m.ping(milli(x), milli(z), theme::hex(0xe8d27a));
+            return;
+        }
+    }
+    // Saboteur agents on an enemy building or vehicle: plant a charge.
+    if let Some(t) = target.filter(|_| units.iter().all(|u| u.tac.covert.agent == Some(faultline_core::Role::Saboteur))) {
+        if g.entities.get(&t).is_some_and(|t| g.players[t.owner].team != m.team()) {
+            m.submit(Command::Sabotage { ids, target: t });
+            m.ping(milli(x), milli(z), theme::hex(0xff6040));
+            return;
+        }
     }
     // An empty civilian building: whoever fits moves in.
     if let Some(v) = target.and_then(|id| g.civ_vacant(id)) {

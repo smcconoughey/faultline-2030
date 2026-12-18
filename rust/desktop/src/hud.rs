@@ -106,6 +106,104 @@ impl Btn {
     }
 }
 
+/// Recruit, Disguise, Spot and Sabotage for the units that have them.
+fn covert_buttons(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Entity], out: &mut Vec<Btn>) {
+    use faultline_core::{covert, Command, Role};
+    let fk = g.players[me].faction.key();
+    let Some(n) = covert::nation(fk) else { return };
+    let tick = g.tick;
+    let secs_left = |at: u64| (at.saturating_sub(tick)).div_ceil(u64::from(faultline_core::TICKS_PER_SECOND));
+    let agent = cat::s(n, "agent").to_owned();
+    let has = |e: &&&Entity, f: fn(&str, &str) -> bool| e.catalog_id.as_deref().is_some_and(|c| f(fk, c));
+    let recruiters: Vec<&&Entity> = units.iter().filter(|e| has(e, covert::recruits)).collect();
+    if !recruiters.is_empty() {
+        let (have, cap) = (g.agents_of(me), covert::agent_cap());
+        let wait = recruiters.iter().map(|e| e.tac.covert.recruit_ready).min().unwrap_or(0);
+        let role = if covert::role_of(fk) == Some(Role::Lookout) { "lookout" } else { "saboteur" };
+        let mut b = Btn::txt(
+            "recruit",
+            "Recruit",
+            Tip {
+                title: "Recruit a civilian".into(),
+                cls: format!("{agent} · {have} / {cap} agents{}", if wait > tick { format!(" · ready in {} s", secs_left(wait)) } else { String::new() }),
+                desc: format!(
+                    "Walk up to a civilian and talk them round (5 s). They become a {agent}, a {role} for your side. Asleep, an agent looks like any civilian and no sensor, radar or scout can find it; it is only exposed while it acts. {} Right-click a civilian to do the same.",
+                    cat::s(n, "why")
+                ),
+                ..Default::default()
+            },
+            Act::Mode(Mode::Recruit),
+        );
+        b.on = m.mode == Some(Mode::Recruit) || (m.mode.is_none() && recruiters.iter().any(|e| e.tac.covert.recruit.is_some()));
+        b.off = have >= cap || wait > tick;
+        out.push(b);
+    }
+    let disguisers: Vec<EntityId> = units.iter().filter(|e| has(e, covert::disguises)).map(|e| e.id).collect();
+    if !disguisers.is_empty() {
+        let all_on = units.iter().filter(|e| disguisers.contains(&e.id)).all(|e| e.tac.covert.disguised);
+        let mut b = Btn::txt(
+            "disguise",
+            if all_on { "Drop disguise" } else { "Disguise" },
+            Tip {
+                title: if all_on { "Drop the disguise".into() } else { "Pass as civilians".into() },
+                cls: "Covert".into(),
+                desc: "Civilian clothes, weapons hidden. Enemies see civilians: no sensor, radar or scout can pick them out, though an enemy soldier within 6 m sees through it. They hold fire and walk at a civilian pace; an attack order or a shot drops the disguise.".into(),
+                ..Default::default()
+            },
+            Act::Cmd(Command::Disguise { ids: disguisers, on: !all_on }),
+        );
+        b.on = all_on;
+        out.push(b);
+    }
+    let agents = |r: Role| -> Vec<&&Entity> { units.iter().filter(|e| e.tac.covert.agent == Some(r)).collect() };
+    let lookouts = agents(Role::Lookout);
+    if !lookouts.is_empty() {
+        let ready = lookouts.iter().map(|e| e.tac.covert.ready_at).min().unwrap_or(0);
+        let mut b = Btn::txt(
+            "spot",
+            "Spot",
+            Tip {
+                title: "Spot".into(),
+                cls: format!("{agent}{}", if ready > tick { format!(" · ready in {} s", secs_left(ready)) } else { String::new() }),
+                desc: format!(
+                    "For {} s the lookout sees {} m around and reveals hidden enemies there{}. While spotting and for a few seconds after, the lookout is exposed and can be shot.",
+                    cat::n(n, "spot_secs"),
+                    cat::n(n, "spot_r"),
+                    if n["paint"] == true { ", marking them for precision fires" } else { "" }
+                ),
+                ..Default::default()
+            },
+            Act::Cmd(Command::Spot { ids: lookouts.iter().map(|e| e.id).collect() }),
+        );
+        b.on = lookouts.iter().any(|e| e.tac.covert.spot_until > tick);
+        b.off = ready > tick;
+        out.push(b);
+    }
+    let saboteurs = agents(Role::Saboteur);
+    if !saboteurs.is_empty() {
+        let ready = saboteurs.iter().map(|e| e.tac.covert.ready_at).min().unwrap_or(0);
+        let mut b = Btn::txt(
+            "sabotage",
+            "Sabotage",
+            Tip {
+                title: "Sabotage".into(),
+                cls: format!("{agent}{}", if ready > tick { format!(" · ready in {} s", secs_left(ready)) } else { String::new() }),
+                desc: format!(
+                    "Walk up to an enemy building or vehicle, still looking like a civilian, and plant a charge ({} s). It takes {}% of the target's health and knocks it offline for {} s. Exposed while planting and for a few seconds after. Right-click an enemy to do the same.",
+                    cat::n(n, "plant_secs"),
+                    (cat::n(n, "charge") * 100.0).round(),
+                    cat::n(n, "offline")
+                ),
+                ..Default::default()
+            },
+            Act::Mode(Mode::Sabotage),
+        );
+        b.on = m.mode == Some(Mode::Sabotage) || saboteurs.iter().any(|e| e.tac.covert.sabotage.is_some());
+        b.off = ready > tick;
+        out.push(b);
+    }
+}
+
 pub fn acc(m: &Match) -> Color32 {
     cat::faction_ui(m.me_player().faction)
 }
@@ -148,6 +246,37 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::Downed { .. } => {}
+        GameEvent::Converted { agent, role, at, .. } => {
+            let g = m.game();
+            let owner = g.entities.get(&agent).map(|e| e.owner);
+            if owner.is_some_and(mine) {
+                let fk = g.players[me].faction.key();
+                let name = faultline_core::covert::nation(fk).map_or("Agent", |n| cat::s(n, "agent")).to_owned();
+                let job = match role {
+                    faultline_core::Role::Lookout => "a lookout. Use Spot to reveal enemies around them",
+                    faultline_core::Role::Saboteur => "a saboteur. Send them at an enemy building or vehicle",
+                };
+                m.msg(&format!("{name} recruited: a civilian now works for you as {job}."), MsgKind::Good, Some("conv"));
+                m.ping(at.0, at.1, theme::hex(0xe8d27a));
+            }
+        }
+        GameEvent::Sabotaged { by, target, at } => {
+            let g = m.game();
+            let attacker = g.entities.get(&by).map(|e| e.owner);
+            let victim = g.entities.get(&target).map(|e| e.owner);
+            let my_team = g.players.get(me).map(|p| p.team);
+            if attacker.is_some_and(mine) {
+                m.msg("Saboteur: charge went off. The target is knocked offline.", MsgKind::Good, Some("sabo"));
+            } else if !spec && victim.is_some_and(|v| g.players.get(v).map(|p| p.team) == my_team) {
+                m.msg("Sabotage! A charge went off inside our lines. Look for the saboteur among the civilians.", MsgKind::Warn, Some("sabo"));
+                m.alert_ping(at.0, at.1, theme::hex(0xff6040));
+            }
+        }
+        GameEvent::Spotting { id, .. } => {
+            if m.game().entities.get(&id).is_some_and(|e| mine(e.owner)) {
+                m.msg("Lookout reporting: enemies around them are revealed. They are exposed while they watch.", MsgKind::Info, Some("spot"));
+            }
+        }
         GameEvent::Upgraded { owner, old, new, catalog_id } => {
             for s in m.sel.iter_mut().filter(|s| **s == old) {
                 *s = new;
@@ -517,6 +646,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Sweep => "Sweep for mines · choose an area".into(),
             Mode::Mission(doc) => format!("{} zone · choose where", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")),
             Mode::AttackMove => "Attack move · choose a destination".into(),
+            Mode::Recruit => "Recruit · choose a civilian".into(),
+            Mode::Sabotage => "Sabotage · choose an enemy building or vehicle".into(),
         };
         let tt = txt(&t, font(W::Regular, 12.0), theme::GOLD).spaced(0.1).upper();
         let s = tt.size(&ctx);
@@ -1583,6 +1714,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         b.on = m.mode == Some(Mode::Sweep) || (m.mode.is_none() && units.iter().any(|e| e.sweep.is_some()));
         out.push(b);
     }
+    covert_buttons(m, g, me, &units, &mut out);
     let armed = units.iter().any(|e| e.spec.damage > 0);
     if armed {
         let mut b = Btn::txt(
