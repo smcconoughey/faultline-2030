@@ -70,7 +70,7 @@ fn catalog_has_all_authored_content() {
     let c = GameCatalog::embedded().counts();
     // Six playable nations plus France, which only ever surrenders.
     assert_eq!(c.factions, 7);
-    assert_eq!(c.maps, 15);
+    assert_eq!(c.maps, 16);
     assert!(c.units >= 60, "units: {}", c.units);
     assert!(c.buildings >= 60, "buildings: {}", c.buildings);
     for f in Faction::PLAYABLE.map(Faction::key) {
