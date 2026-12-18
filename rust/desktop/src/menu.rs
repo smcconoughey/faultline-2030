@@ -279,6 +279,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     if resp.clicked() {
         app.screen = Screen::Record;
     }
+    crate::update::menu_badge(ui, p, screen);
 }
 
 fn career_card(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, c: &career::CareerFile, r: Rect, acc: Color32, hov: bool) {
@@ -1361,6 +1362,9 @@ fn options_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect) -> bool {
     let r = Rect::from_center_size(screen.center(), Vec2::new(w, h));
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Options", Align2::LEFT_TOP);
+    if theme::tb_button(ui, Rect::from_min_size(pos2(r.right() - 30.0 - 96.0, r.top() + 23.0), Vec2::new(96.0, 26.0)), "Updates") {
+        crate::update::open();
+    }
     let body = Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 66.0), pos2(r.right() - 30.0, r.bottom() - 24.0 - 48.0 - 12.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
     egui::ScrollArea::vertical().id_salt("options").show(&mut child, |ui| {

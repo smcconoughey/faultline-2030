@@ -26,6 +26,7 @@ mod menu;
 mod prefs;
 mod theme;
 mod trenches;
+mod update;
 mod view3d;
 mod world;
 
@@ -61,6 +62,7 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = App::new(cc);
             app.gfx_note = note;
+            update::start();
             Ok(Box::new(app))
         }),
     );
@@ -1223,6 +1225,7 @@ impl eframe::App for App {
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
         let screen = ctx.content_rect();
+        update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
         if let Some((setup, frames)) = self.loading.take() {
             let p = ui.painter();

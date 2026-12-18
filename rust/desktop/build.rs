@@ -1,9 +1,33 @@
 //! Embeds the portrait photos from the repository's `art/` folder, so the
 //! desktop binary shows the same unit, building and power pictures as the
 //! browser game without shipping loose files.
-use std::{env, fs, path::PathBuf};
+use std::{env, fs, path::PathBuf, process::Command};
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).output().ok()?;
+    let s = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (out.status.success() && !s.is_empty()).then_some(s)
+}
+
+/// The commit this binary is built from, for the in-game updater.
+fn build_id() {
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    let ci = env::var("GITHUB_SHA").ok().filter(|s| !s.trim().is_empty());
+    let sha = ci.clone().or_else(|| git(&["rev-parse", "HEAD"])).unwrap_or_default();
+    let sha = sha.trim();
+    let ok = sha.len() >= 7 && sha.bytes().all(|b| b.is_ascii_hexdigit());
+    println!("cargo:rustc-env=FL_BUILD={}", if ok { sha } else { "" });
+    println!("cargo:rustc-env=FL_BUILD_CI={}", if ci.is_some() && ok { "1" } else { "" });
+    if ci.is_none() {
+        let log = git(&["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]);
+        if let Some(log) = log.filter(|l| PathBuf::from(l).is_file()) {
+            println!("cargo:rerun-if-changed={log}");
+        }
+    }
+}
 
 fn main() {
+    build_id();
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../art");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut names: Vec<String> = fs::read_dir(&root)
