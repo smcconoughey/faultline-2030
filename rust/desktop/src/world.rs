@@ -5,7 +5,7 @@
 
 use crate::{cat, theme, view3d, Cam, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
-use faultline_core::{Command, EntityId, EntityKind, Game, ObjectiveKind};
+use faultline_core::{Command, EntityId, EntityKind, Game, ObjectiveKind, PlaceBlock};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
 use std::time::Instant;
@@ -705,14 +705,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // Placement ghost: pinned while being turned, else under the pointer.
     let mut ghost: Option<(Rect, bool, Vec<Pos2>)> = None;
+    let mut hint: Option<String> = None;
     if let Some(Mode::Place { def, .. }) = &m.mode {
         let at = place_at(m);
         if let (Some(d), Some((sx, sz))) = (cat::cat().building(def), at) {
             let s = cat::n(d, "size") as f32;
             let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
-            let ok = facing.is_some()
-                && (m.spectate || !g.fog || g.sees_point(team, (sx * 1000.0) as i32, (sz * 1000.0) as i32))
-                && m.me_player().credits >= g.cost_for(m.me, d);
+            let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
+            let seen = m.spectate || !g.fog || g.sees_point(team, mx, mz);
+            let paid = m.me_player().credits >= g.cost_for(m.me, d);
+            let ok = facing.is_some() && seen && paid;
+            hint = if ok {
+                None
+            } else if let Some(b) = g.placement_blocker(team, d, mx, mz, m.world.place_rot) {
+                Some(block_text(g, team, b))
+            } else if !seen {
+                Some("Only on ground your forces can see.".to_owned())
+            } else {
+                Some("Insufficient funds.".to_owned())
+            };
             // Yards show the side their pier would take; off the coast, the
             // asked-for turn.
             let yaw = facing_yaw(facing.unwrap_or(m.world.place_rot));
@@ -951,6 +962,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if foot.len() == 4 {
             let c = if *ok { theme::hex(0x66ff99) } else { theme::hex(0xff5544) };
             painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+            if let Some(h) = &hint {
+                let top = foot.iter().copied().fold(Pos2::new(0.0, f32::MAX), |a, p| if p.y < a.y { p } else { a });
+                let cx = foot.iter().map(|p| p.x).sum::<f32>() / 4.0;
+                painter.text(
+                    Pos2::new(cx, top.y - 8.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    h,
+                    egui::FontId::proportional(13.0),
+                    theme::hex(0xffd2c8),
+                );
+            }
         }
     }
     // Reticles for powers and guard.
@@ -1302,6 +1324,28 @@ fn pick(marks: &[Mark], p: Pos2, ok: impl Fn(&Mark) -> bool) -> Option<EntityId>
 /// Where the building being placed would go: the pinned spot while it is
 /// being turned (or was just turned and the pointer has not moved off),
 /// otherwise the grid square under the pointer.
+/// Player-facing words for what blocks a building site.
+pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
+    match b {
+        PlaceBlock::Supply => "Too close to a supply pile.".into(),
+        PlaceBlock::Site => "Too close to a capture site.".into(),
+        PlaceBlock::Edge => "Too close to the map edge.".into(),
+        PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
+        PlaceBlock::Unexplored => "Scout that ground first.".into(),
+        PlaceBlock::Building(id) => match g.entities.get(&id) {
+            Some(e) if g.sees(team, e) => {
+                let name = cat::def_of(e).map_or("building", |d| cat::s(d, "name"));
+                if g.players.get(e.owner).is_some_and(|p| p.team == team) {
+                    format!("Your {name} is in the way.")
+                } else {
+                    format!("An enemy {name} is in the way.")
+                }
+            }
+            _ => "Something you can't see is in the way.".into(),
+        },
+    }
+}
+
 fn place_at(m: &Match) -> Option<(f32, f32)> {
     let Some(Mode::Place { def, .. }) = &m.mode else {
         return None;
