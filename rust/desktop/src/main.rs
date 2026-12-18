@@ -17,6 +17,7 @@ mod audio;
 mod assets3d;
 mod career;
 mod cat;
+mod debrief;
 mod firewall;
 mod fx;
 mod hosting;
@@ -155,6 +156,7 @@ pub struct Stats {
     pub lost: u32,
     pub razed: u32,
     pub earned: i64,
+    pub spent: i64,
     /// Army value on the field, sampled every 10 seconds.
     pub hist: Vec<i64>,
 }
@@ -219,6 +221,8 @@ pub struct Match {
     /// My promotions (new rank) and crates since the career tracker last looked.
     pub promos: Vec<u8>,
     pub crates: Vec<usize>,
+    /// The rest of what the after-action report counts.
+    pub feed: Vec<career::Feed>,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -575,6 +579,8 @@ impl Match {
             if let (Some(prev), Some(st)) = (self.prev_credits.get(i), self.stats.get_mut(i)) {
                 if c > prev {
                     st.earned += i64::from(c - prev);
+                } else {
+                    st.spent += i64::from(prev - c);
                 }
             }
         }
@@ -797,7 +803,29 @@ impl App {
             if app.launch(s).is_ok() {
                 let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
                 if let Some(m) = &mut app.m {
-                    m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    // FL_DEBRIEF=win|lose: the match is called after FL_SKIP seconds and the
+                    // after-action report opens; with FL_PLAY a bot plays your seat until then.
+                    // FL_DEBRIEF_TIP=<key> pins one of its hover cards open.
+                    if let Ok(how) = std::env::var("FL_DEBRIEF") {
+                        if !m.spectate {
+                            m.seats[m.me].ai = Some(2);
+                        }
+                        for _ in 0..secs {
+                            if m.ended.is_some() {
+                                break;
+                            }
+                            m.fast_forward(faultline_core::TICKS_PER_SECOND);
+                            menu::feed_tracker(m, &mut app.career);
+                        }
+                        m.msgs.clear();
+                        m.hud.anns.clear();
+                        if m.ended.is_none() {
+                            m.ended = Some(Ended { win: how != "lose", can_watch: false, at: Instant::now() });
+                        }
+                        eprintln!("FL_DEBRIEF: report at {}", theme::clock(m.seconds()));
+                    } else {
+                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    }
                     // FL_CRATE: look at the first supply crate.
                     if std::env::var("FL_CRATE").is_ok() {
                         if let Some(c) = m.game().drops.crates.first().cloned() {
@@ -1207,6 +1235,7 @@ impl Match {
             captures: Vec::new(),
             promos: Vec::new(),
             crates: Vec::new(),
+            feed: Vec::new(),
         };
         if !m.spectate {
             let gen = m.me_player().general.clone();
