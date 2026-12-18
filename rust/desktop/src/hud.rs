@@ -113,6 +113,7 @@ pub fn acc(m: &Match) -> Color32 {
 /* ---------- events -> messages ---------- */
 
 pub fn on_event(m: &mut Match, ev: GameEvent) {
+    crate::career::observe(m, &ev);
     let me = m.me;
     let spec = m.spectate;
     let mine = |o: usize| o == me && !spec;
@@ -280,27 +281,6 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                     }
                 }
             }
-            m.kills.push(crate::career::Kill {
-                victim: owner,
-                by: by.map_or(usize::MAX, |b| b.0),
-                building,
-                hq: def.is_some_and(|d| cat::s(d, "role") == "hq"),
-                cost: def.map_or(0, |d| cat::n(d, "cost") as i32),
-                class: def.map_or('v', |d| {
-                    if building {
-                        'b'
-                    } else if cat::s(d, "armor") == "inf" {
-                        'i'
-                    } else if d["fly"].as_bool() == Some(true) || cat::s(d, "armor") == "air" {
-                        'a'
-                    } else {
-                        'v'
-                    }
-                }),
-                shooter: by.and_then(|(_, sid)| {
-                    m.src.game().entities.get(&sid).and_then(|e| e.catalog_id.clone()).map(|c| (sid, c))
-                }),
-            });
         }
         GameEvent::ObjectiveCaptured { owner, .. } => {
             if mine(owner) {
