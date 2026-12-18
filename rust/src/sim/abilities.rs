@@ -123,6 +123,9 @@ pub(crate) fn damage_multiplier(
 impl Game {
     /// Whether `e` is concealed from `team` right now (JS `hidden`).
     pub fn hidden(&self, team: u8, e: &Entity) -> bool {
+        if let Some(h) = self.covert_hidden(team, e) {
+            return h;
+        }
         let def = unit_def(e);
         let still = e.still_since + 1 < self.tick;
         let camo = has(def, "camo") && self.choice(e.owner) == Some("camo");
@@ -204,6 +207,7 @@ impl Game {
                 }
             }
         }
+        self.covert_detection(&mut found);
         for e in self.entities.values_mut() {
             e.detected.retain(|&(_, t)| t > self.tick);
         }

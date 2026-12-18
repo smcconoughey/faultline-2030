@@ -89,6 +89,28 @@ large coastal submarine fleet. Kursk taught it small-team tactics and drones.
 | Faction | Cheaper and faster infantry, weaker vehicles and aircraft (unchanged); submarines build 20% faster. |
 | Bot | Counts as a mass army; attacks earlier with smaller waves; prefers Artillery Belt. |
 
+## Civilians and covert assets
+
+Civilians walk the towns of every map with civilian buildings
+(`data/covert.json`, `src/sim/covert.rs`). Select infantry can talk one
+round into an agent; what the agent does follows the nation's doctrine.
+A dormant agent looks like any civilian and no detector, radar, scout or
+infiltrator can find it; it shows only while it acts and a few seconds
+after. Up to 4 agents per player.
+
+| Nation | Recruiters | Agent | Role | Disguise |
+| --- | --- | --- | --- | --- |
+| USA | Raiders | Local Partner | Lookout: Spot reveals 36 m for 20 s and marks targets for precision fires (by, with and through; partners feed the ISR net) | No |
+| China | Cyber Specialist, Conscript | Informant | Lookout: widest net, 44 m for 25 s, no marking (information-first systems warfare) | No |
+| UK | SAS Patrol | Local Source | Lookout: 34 m for 20 s, marks targets for the 20-40-40 drones | No |
+| Middle East | Militia, Saboteur | Sleeper Cell | Saboteur: charge takes 35% health, 20 s offline | Militia, RPG, Saboteur, Sapper |
+| Russia | Spetsnaz | DRG Agent | Saboteur: 25% health, 30 s offline (rail and power sabotage) | Spetsnaz |
+| North Korea | Storm Corps | Sleeper Agent | Saboteur: 30% health, 25 s offline | Storm Corps |
+
+Disguised soldiers hold fire, walk at a civilian pace and are invisible to
+sensors; an enemy soldier within 6 m sees through it, and an attack order
+or a shot drops it. France has no army, so no agents.
+
 ## Engine pieces this added
 
 * `factions.<f>.ai.first` / `.wave`: bot tempo multipliers for the first

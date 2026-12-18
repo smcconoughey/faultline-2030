@@ -159,6 +159,9 @@ impl Game {
             if e.jam_until > self.tick {
                 sight *= 0.6;
             }
+            if let Some(s) = self.covert_sight(e) {
+                sight = sight.max(s);
+            }
             stamps.push((team, e.x, e.z, sight));
         }
         for r in &self.reveals {

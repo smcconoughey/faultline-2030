@@ -116,6 +116,9 @@ pub struct Tactics {
     /// Overdrive (supply crate, Ammo Dump): reloads a third faster.
     #[serde(default)]
     pub rush_until: u64,
+    /// Agents, recruiters and disguises (see `covert.rs`).
+    #[serde(default)]
+    pub covert: super::covert::Covert,
 }
 
 impl Tactics {

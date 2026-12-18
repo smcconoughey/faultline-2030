@@ -18,6 +18,8 @@ const EMBEDDED_LOGISTICS: &str = include_str!("../data/logistics.json");
 /// Rust game adds on top of the generated catalog (see [`merge_tech`]).
 const EMBEDDED_BONUS: &str = include_str!("../data/bonus.json");
 const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
+/// Civilians and covert assets (see [`merge_covert`]).
+const EMBEDDED_COVERT: &str = include_str!("../data/covert.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
@@ -297,6 +299,9 @@ impl GameCatalog {
             let bonus: Value =
                 serde_json::from_str(EMBEDDED_BONUS).expect("bonus.json must be valid JSON");
             merge_bonus(&mut c.raw, &bonus);
+            let covert: Value =
+                serde_json::from_str(EMBEDDED_COVERT).expect("covert.json must be valid JSON");
+            merge_covert(&mut c.raw, &covert);
             add_france(&mut c.raw);
             c
         })
@@ -463,6 +468,25 @@ pub fn merge_naval(raw: &mut Value, naval: &Value) {
 /// faction's upgrade list, researched at the depot.
 /// Bonus buildings (rust/data/bonus.json): nobody's to build, deployed by
 /// Outpost supply crates.
+/// Merge the civilians and covert assets file: its `units` join the unit
+/// list (no faction, role `agent`); the rest is kept as `covert`.
+pub fn merge_covert(raw: &mut Value, covert: &Value) {
+    for (id, u) in covert["units"].as_object().into_iter().flatten() {
+        let mut u = u.clone();
+        u["id"] = id.clone().into();
+        u["f"] = Value::Null;
+        if let Some(o) = raw["units"].as_object_mut() {
+            o.insert(id.clone(), u);
+        }
+    }
+    let mut rest = covert.clone();
+    if let Some(o) = rest.as_object_mut() {
+        o.remove("units");
+        o.remove("about");
+    }
+    raw["covert"] = rest;
+}
+
 pub fn merge_bonus(raw: &mut Value, bonus: &Value) {
     let Some(list) = bonus["buildings"].as_object() else {
         return;

@@ -21,6 +21,10 @@ pub const ICON: &[(&str, &str)] = &[
     ("logi", r##"<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 8.2l3.6 7.6M16.8 8.2l-3.6 7.6M8.5 6h7"/>"##),
     ("doctrine", r##"<path d="M5 21V4M5 4h12l-2.5 4.5L17 13H5"/>"##),
     ("sweep", r##"<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5L21 21M7.5 10h5M10 7.5v5"/>"##),
+    ("recruit", r##"<circle cx="9" cy="7" r="3"/><path d="M3 20c0-4 2.7-6.5 6-6.5s6 2.5 6 6.5M17 8v6M14 11h6"/>"##),
+    ("disguise", r##"<path d="M3 10c2-1 4-1.5 9-1.5S19 9 21 10l-1.5 4.5c-1 2-3 2.5-4.5 1L12 14l-3 1.5c-1.5 1.5-3.5 1-4.5-1z"/><path d="M9 4.5h6l1 4H8z"/>"##),
+    ("spot", r##"<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>"##),
+    ("sabotage", r##"<circle cx="10" cy="14" r="6.5"/><path d="M14.5 9.5L17 7M17 7l1.5-1.5M19.5 3.5l.8.8M21 6.5h1.2M17.5 2v1.2"/>"##),
 ];
 
 #[derive(Default)]

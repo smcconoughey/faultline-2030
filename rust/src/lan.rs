@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 7;
+pub const LAN_PROTOCOL: u32 = 8;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3020,6 +3020,10 @@ fn command_value(c: &Command) -> Value {
         Command::Sell { building } => json!({"k":"sell","building":building}),
         Command::Dark { building } => json!({"k":"dark","building":building}),
         Command::Firebase { building, to } => json!({"k":"firebase","building":building,"to":to}),
+        Command::Convert { ids, person } => json!({"k":"convert","ids":ids,"person":person}),
+        Command::Disguise { ids, on } => json!({"k":"disguise","ids":ids,"on":on}),
+        Command::Spot { ids } => json!({"k":"spot","ids":ids}),
+        Command::Sabotage { ids, target } => json!({"k":"sabotage","ids":ids,"target":target}),
         Command::MarkPower { power_id } => json!({"k":"pmark","id":power_id}),
         Command::Choose { id } => json!({"k":"choose","id":id}),
         Command::BuyLogistics => json!({"k":"buy-logi"}),
@@ -3179,6 +3183,19 @@ fn parse_any_command(v: &Value) -> Option<Command> {
         },
         "dark" => Command::Dark {
             building: u32_value(&v["building"])?,
+        },
+        "convert" => Command::Convert {
+            ids: ids()??,
+            person: u32_value(&v["person"])?,
+        },
+        "disguise" => Command::Disguise {
+            ids: ids()??,
+            on: v["on"].as_bool()?,
+        },
+        "spot" => Command::Spot { ids: ids()?? },
+        "sabotage" => Command::Sabotage {
+            ids: ids()??,
+            target: u32_value(&v["target"])?,
         },
         "firebase" => Command::Firebase {
             building: u32_value(&v["building"])?,
