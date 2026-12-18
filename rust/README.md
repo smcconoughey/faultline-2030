@@ -247,21 +247,46 @@ as encryption or protection against a malicious network participant. Game
 traffic and directory publishes currently use unauthenticated plain TCP/UDP;
 do not use this build on untrusted networks or send sensitive credentials.
 
-For internet play, forward the host's TCP port (default `20300`) through its
-router/firewall, then have invitees enter a public IPv4 address or DNS name,
-the port and invite code. UDP discovery remains LAN-only.
+### Internet play through NATs and firewalls
 
-`src/bin/matchmaker.rs` is a self-hosted public session directory
-(`cargo run --bin matchmaker --release` from `rust/`, UDP port `20302` by
-default or the first argument). Enter its address in the Multiplayer screen's
-"Directory" box: hosts publish their game there and players can search it.
-A host is only listed after it answers a challenge sent to its own address, so
-nobody can list games for someone else's address, and list replies are never
-larger than the request (no amplification). The directory only shares session
-metadata; it does not relay traffic or traverse NAT, so the host still needs
-the port forward above (or a VPN such as Tailscale or ZeroTier). Join codes are
-only shown on the directory if the host ticks "Show code". LAN discovery
-answers only addresses on the local network. The protocol version is 6.
+`src/bin/matchmaker.rs` runs the **match service** (`cargo run --bin
+matchmaker --release -- [udp_port] [relay_tcp_port]`, both `20302` by
+default; open UDP and TCP on the server's firewall). It is a directory, a
+rendezvous and a relay in one process. Enter its address in the Multiplayer
+screen's "Match service" box.
+
+- A host registers a random **room** (`K7QM-2XPA`) there, listed publicly or
+  not. Registration is only accepted after the host echoes a token sent to its
+  own address, so nobody can register a game for someone else's address. With
+  "Open the game port on my router" the host also asks the router for a port
+  (PCP, then NAT-PMP, then UPnP IGD), renews it, and removes it on close.
+- A guest types the room and the join code. The client
+  (`traversal::dial`) races: direct TCP to the typed address, the router
+  port, the host's public port and its LAN address (each checked with a
+  "knock" the host answers with its room), then **UDP hole punching** after
+  600 ms (`transport::UdpStream`: a reliable ordered stream with selective
+  acks, RTT-based retransmit and an AIMD window, under the 1280-byte MTU), and
+  the **TCP relay** after the punch fails or 2.5 s pass. The first path that
+  connects carries the usual hello/welcome and lockstep. Reconnects take the
+  same route again.
+- Host firewalls (Windows Defender, macOS) only matter for direct
+  connections: punched and relayed traffic always answers traffic the game
+  sent first. The Windows client checks the firewall and offers to add an
+  allow rule for all network profiles (one UAC prompt; it also removes the
+  block rules Windows creates when the first prompt is cancelled).
+- Abuse limits on the service: UDP answers are never larger than the request
+  (no amplification); per-address rate limits on lists, introductions and
+  punches; 30 introductions per room per minute (the host enforces the same);
+  128-bit single-use relay tickets that expire after 30 s and are only valid
+  from the two addresses the service introduced; 1 MiB/s per relay direction,
+  60 s idle cut, 256 relays and 16 relay connections per address.
+- `tools/natlab.sh <cone|symmetric|cgnat|pmp>` (Linux, root) builds two homes
+  behind NAT routers with drop-everything host firewalls and plays a match
+  between them. Expected: cone and carrier-grade NAT punch through, symmetric
+  NAT on both ends is relayed, a NAT-PMP router gives a direct connection.
+
+Join codes are only shown on LAN adverts if the host allows it. LAN discovery
+answers only addresses on the local network. The protocol version is 7.
 
 The authoritative host currently runs inside the desktop client rather than a
 separate dedicated server, so the match ends if the host quits (there is no

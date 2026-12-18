@@ -22,14 +22,16 @@ use serde_json::{json, Value};
 use std::collections::{hash_map::RandomState, BTreeMap, VecDeque};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::transport::{read_line, Conn};
+use crate::traversal::{self, PathKind, Route};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, UdpSocket};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 6;
+pub const LAN_PROTOCOL: u32 = 7;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -64,6 +66,7 @@ const WRITE_STALL: Duration = Duration::from_secs(10);
 const RECONNECT_WINDOW: Duration = Duration::from_secs(55);
 const RECONNECT_EVERY: Duration = Duration::from_millis(1500);
 const RECONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const ROOM_RECONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_LOBBY_HISTORY_BYTES: usize = 1024 * 1024;
 const MAX_QUEUED_BYTES: usize = 48 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: usize = 24 * 1024 * 1024;
@@ -226,6 +229,9 @@ pub struct LanAdvertisement {
     pub tcp_port: u16,
     pub code: String,
     pub address: SocketAddr,
+    /// Room on the match service (directory entries only): join with it to
+    /// get through NATs and firewalls.
+    pub room: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -241,14 +247,13 @@ struct Link {
     out: Option<Sender<Vec<u8>>>,
     inbox: Receiver<Wire>,
     queued: Arc<AtomicUsize>,
-    stream: TcpStream,
+    stream: Conn,
 }
 
 impl Link {
-    fn spawn(stream: TcpStream) -> io::Result<Self> {
-        stream.set_nonblocking(false)?;
-        // Lockstep sends many small messages; Nagle would hold them back.
-        stream.set_nodelay(true)?;
+    fn spawn(stream: Conn) -> io::Result<Self> {
+        // Blocking, and no Nagle: lockstep sends many small messages.
+        stream.prepare()?;
         stream.set_read_timeout(Some(Duration::from_millis(250)))?;
         stream.set_write_timeout(Some(WRITE_STALL))?;
         let mut reader = stream.try_clone()?;
@@ -553,6 +558,21 @@ pub struct LanHost {
     host_name: String,
     /// Bumped each time the game is set up again before the start.
     pub setup_generation: u64,
+    /// This game's room on the match service (guests on the internet join
+    /// with it and the join code).
+    room: String,
+    /// Show the game in the service's public list (else invite only).
+    pub listed: bool,
+    /// Our address as the match service sees it.
+    public_address: Option<SocketAddr>,
+    traversal_tx: mpsc::Sender<(Conn, IpAddr)>,
+    traversal_rx: Receiver<(Conn, IpAddr)>,
+    /// Ends helper threads (punches, relay legs) when the host closes.
+    traversal_stop: Arc<AtomicBool>,
+    /// Introductions answered lately (rate limit).
+    introductions: VecDeque<Instant>,
+    portmap: Option<crate::portmap::PortMapper>,
+    advertised_ext_port: u16,
 }
 
 impl LanHost {
@@ -619,6 +639,7 @@ impl LanHost {
             .map_or(0, |a| a.port());
         let now = Instant::now();
         let seat_count = game.players.len();
+        let (traversal_tx, traversal_rx) = mpsc::channel();
         Ok(Self {
             game,
             seed,
@@ -663,6 +684,15 @@ impl LanHost {
             launch: false,
             host_name: "Host".into(),
             setup_generation: 0,
+            room: make_room(),
+            listed: true,
+            public_address: None,
+            traversal_tx,
+            traversal_rx,
+            traversal_stop: Arc::new(AtomicBool::new(false)),
+            introductions: VecDeque::new(),
+            portmap: None,
+            advertised_ext_port: 0,
         })
     }
 
@@ -859,6 +889,31 @@ impl LanHost {
             .map(|(i, s)| (i, s.reserved_until.saturating_duration_since(now)))
             .collect()
     }
+    /// This game's room code on the match service, like `K7QM-2XPA`.
+    pub fn room(&self) -> String {
+        format!("{}-{}", &self.room[..4], &self.room[4..])
+    }
+    /// The match service this game is registered on, if any.
+    pub fn match_service(&self) -> Option<SocketAddr> {
+        self.directory
+    }
+    /// Our address as the match service sees it, once it has answered.
+    pub fn public_address(&self) -> Option<SocketAddr> {
+        self.public_address
+    }
+    /// Ask the home router to forward our TCP port (UPnP / NAT-PMP / PCP)
+    /// for as long as the game is open. Guests then connect directly.
+    pub fn open_router_port(&mut self) {
+        if self.portmap.is_none() {
+            self.portmap = Some(crate::portmap::PortMapper::start(self.tcp_port));
+        }
+    }
+    pub fn router_port(&self) -> Option<crate::portmap::MapState> {
+        self.portmap.as_ref().map(|m| m.state())
+    }
+    /// Register on the match service (and list the game there if
+    /// [`listed`](Self::listed)). Guests on the internet can then join with
+    /// the [`room`](Self::room) and join code, through NATs and firewalls.
     pub fn publish_to_directory(&mut self, address: SocketAddr) -> io::Result<()> {
         self.directory = Some(address);
         self.publish_directory()
@@ -894,10 +949,14 @@ impl LanHost {
     /// Accept new peers, answer discovery probes, validate commands and queue
     /// writes. Call this frequently from the host event loop.
     pub fn poll(&mut self) {
+        // A router mapping that just came up is worth telling guests at once.
+        let ext = self.portmap.as_ref().and_then(|m| m.state().public_port()).unwrap_or(0);
+        let mapping_changed = ext != self.advertised_ext_port;
         if self.directory.is_some()
-            && self
-                .last_directory_publish
-                .is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
+            && (mapping_changed
+                || self
+                    .last_directory_publish
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(10)))
         {
             if let Err(error) = self.publish_directory() {
                 self.record_event(LanEvent::Disconnected(format!(
@@ -951,10 +1010,17 @@ impl LanHost {
         let Some(directory) = self.directory else {
             return Ok(());
         };
+        let local: Vec<String> = crate::portmap::local_ipv4()
+            .map(|ip| SocketAddr::from((ip, self.tcp_port)).to_string())
+            .into_iter()
+            .collect();
+        let ext_port = self.portmap.as_ref().and_then(|m| m.state().public_port()).unwrap_or(0);
+        self.advertised_ext_port = ext_port;
         let message = json!({
             "type":"publish", "protocol":LAN_PROTOCOL, "name":self.lobby,
             "map":self.map_id, "players":self.connected_players(), "capacity":self.player_capacity(),
             "started":self.started, "tcp_port":self.tcp_port, "token":self.directory_token,
+            "room":self.room, "listed":self.listed, "local":local, "ext_port":ext_port,
         });
         self.last_directory_publish = Some(Instant::now());
         if self.directory_socket.is_none() {
@@ -969,23 +1035,44 @@ impl LanHost {
     }
 
     /// Read the directory's answers: a challenge carries the token that
-    /// proves we receive at our address; publish again with it at once.
+    /// proves we receive at our address (publish again with it at once); a
+    /// guest notice starts hole punching and a relay leg for that guest.
     fn poll_directory(&mut self) {
         let (Some(socket), Some(directory)) = (&self.directory_socket, self.directory) else {
             return;
         };
-        let mut buf = [0u8; 1024];
+        let mut buf = [0u8; 2048];
         let mut token = None;
-        for _ in 0..16 {
+        let mut republish = false;
+        let mut guests = Vec::new();
+        for _ in 0..32 {
             match socket.recv_from(&mut buf) {
                 Ok((n, from)) if from == directory => {
                     let Ok(msg) = serde_json::from_slice::<Value>(&buf[..n]) else {
                         continue;
                     };
-                    if msg["type"] == "challenge" {
-                        if let Some(t) = msg["token"].as_str().filter(|t| t.len() <= 64) {
-                            token = Some(t.to_owned());
+                    match msg["type"].as_str() {
+                        Some("challenge") => {
+                            if let Some(t) = msg["token"].as_str().filter(|t| t.len() <= 64) {
+                                token = Some(t.to_owned());
+                            }
                         }
+                        Some("listed") => {
+                            self.public_address = msg["public"].as_str().and_then(|s| s.parse().ok());
+                        }
+                        Some("room-taken") => {
+                            self.room = make_room();
+                            republish = true;
+                        }
+                        Some("guest") => {
+                            let ticket = msg["ticket"].as_str().unwrap_or("");
+                            let ip = msg["ip"].as_str().and_then(|s| s.parse::<IpAddr>().ok());
+                            let relay = msg["relay"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(0);
+                            if let (false, Some(ip)) = (ticket.is_empty() || ticket.len() > 64, ip) {
+                                guests.push((ticket.to_owned(), ip, relay));
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 Ok(_) => continue,
@@ -993,11 +1080,26 @@ impl LanHost {
                 Err(_) => continue,
             }
         }
+        for (ticket, ip, relay) in guests {
+            while self.introductions.front().is_some_and(|t| t.elapsed() > Duration::from_secs(60)) {
+                self.introductions.pop_front();
+            }
+            // Same budget as the service gives a room; helper threads end on
+            // their own within half a minute.
+            if self.introductions.len() >= 30 {
+                continue;
+            }
+            self.introductions.push_back(Instant::now());
+            traversal::answer_guest(directory, ticket, ip, relay, self.traversal_tx.clone(), self.traversal_stop.clone());
+        }
         if let Some(token) = token {
             if token != self.directory_token {
                 self.directory_token = token;
-                let _ = self.publish_directory();
+                republish = true;
             }
+        }
+        if republish {
+            let _ = self.publish_directory();
         }
     }
 
@@ -1125,38 +1227,10 @@ impl LanHost {
     }
 
     fn accept_peers(&mut self) {
+        let mut fresh: Vec<(Conn, IpAddr)> = Vec::new();
         loop {
             match self.listener.accept() {
-                Ok((stream, address)) => {
-                    // Sockets that have not joined yet get their own small
-                    // allowance (and a smaller one per address), so strangers
-                    // can't fill the host and lock out players coming back.
-                    let ip = address.ip();
-                    let unjoined = self.peers.iter().filter(|p| p.player.is_none());
-                    let (all, same) = unjoined.fold((0, 0), |(a, s), p| (a + 1, s + usize::from(p.ip == ip)));
-                    if self.peers.len() >= MAX_PENDING_PEERS
-                        || all >= MAX_UNJOINED
-                        || same >= MAX_UNJOINED_PER_IP
-                    {
-                        let _ = stream.shutdown(Shutdown::Both);
-                        continue;
-                    }
-                    let Ok(link) = Link::spawn(stream) else {
-                        continue;
-                    };
-                    let now = Instant::now();
-                    self.peers.push(Peer {
-                        link,
-                        ip,
-                        player: None,
-                        name: String::new(),
-                        joined: now,
-                        last_heartbeat: now,
-                        closing: false,
-                        tokens: COMMAND_BURST,
-                        refilled: now,
-                    });
-                }
+                Ok((stream, address)) => fresh.push((Conn::Tcp(stream), address.ip())),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => {
@@ -1164,6 +1238,39 @@ impl LanHost {
                     break;
                 }
             }
+        }
+        // Hole-punched and relayed guests (see `traversal`).
+        while let Ok(item) = self.traversal_rx.try_recv() {
+            fresh.push(item);
+        }
+        for (stream, ip) in fresh {
+            // Sockets that have not joined yet get their own small
+            // allowance (and a smaller one per address), so strangers
+            // can't fill the host and lock out players coming back.
+            let unjoined = self.peers.iter().filter(|p| p.player.is_none());
+            let (all, same) = unjoined.fold((0, 0), |(a, s), p| (a + 1, s + usize::from(p.ip == ip)));
+            if self.peers.len() >= MAX_PENDING_PEERS
+                || all >= MAX_UNJOINED
+                || same >= MAX_UNJOINED_PER_IP
+            {
+                let _ = stream.shutdown(Shutdown::Both);
+                continue;
+            }
+            let Ok(link) = Link::spawn(stream) else {
+                continue;
+            };
+            let now = Instant::now();
+            self.peers.push(Peer {
+                link,
+                ip,
+                player: None,
+                name: String::new(),
+                joined: now,
+                last_heartbeat: now,
+                closing: false,
+                tokens: COMMAND_BURST,
+                refilled: now,
+            });
         }
     }
 
@@ -1302,6 +1409,12 @@ impl LanHost {
             host.queue(index, json!({"type":"error","reason":reason}));
             host.peers[index].closing = true;
         };
+        if value["type"] == "knock" {
+            // A guest racing several addresses checks it found this game.
+            let reply = json!({"type":"knock","room":self.room});
+            self.queue(index, reply);
+            return;
+        }
         if value["type"] != "hello" || value["protocol"].as_u64() != Some(u64::from(LAN_PROTOCOL)) {
             return refuse(self, "protocol-mismatch");
         }
@@ -1591,6 +1704,7 @@ impl LanHost {
 
 impl Drop for LanHost {
     fn drop(&mut self) {
+        self.traversal_stop.store(true, Ordering::Relaxed);
         // Tell everyone the match is over so they do not try to reconnect.
         self.broadcast(json!({"type":"host-left"}));
     }
@@ -1683,44 +1797,31 @@ fn roster_names(v: &Value) -> BTreeMap<usize, String> {
         .collect()
 }
 
-/// Connect, say hello and read the welcome line. Blocking.
+/// Connect (racing every allowed path), say hello and read the welcome
+/// line. Blocking.
 fn handshake(
-    address: SocketAddr,
+    route: &Route,
     code: &str,
     name: &str,
     resume: Option<&str>,
     timeout: Duration,
-) -> Result<(TcpStream, Value), String> {
-    let mut stream = TcpStream::connect_timeout(&address, timeout).map_err(|e| e.to_string())?;
-    stream.set_nodelay(true).map_err(|e| e.to_string())?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
+) -> Result<(Conn, Value, PathKind), String> {
+    let (mut stream, path) = traversal::dial(route, timeout)?;
+    stream.prepare().map_err(|e| e.to_string())?;
+    let wait = timeout.max(Duration::from_secs(4));
+    stream.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
     let hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or("")});
     stream
         .write_all(format!("{hello}\n").as_bytes())
         .map_err(|e| e.to_string())?;
     // Byte by byte, so nothing after the welcome is read away from the link.
-    let mut line = Vec::new();
-    loop {
-        let mut byte = [0u8; 1];
-        stream.read_exact(&mut byte).map_err(|e| e.to_string())?;
-        if byte[0] == b'\n' {
-            if line.is_empty() {
-                continue;
-            }
-            break;
-        }
-        if line.len() >= MAX_LINE {
-            return Err("oversized welcome frame".into());
-        }
-        line.push(byte[0]);
-    }
+    let line = read_line(&mut stream, MAX_LINE).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidData => "oversized welcome frame".to_owned(),
+        _ => e.to_string(),
+    })?;
     let welcome: Value = serde_json::from_slice(&line).map_err(|e| e.to_string())?;
-    Ok((stream, welcome))
+    Ok((stream, welcome, path))
 }
 
 /// Join refusals that another try will not fix.
@@ -1741,7 +1842,7 @@ struct Reconnect {
     since: Instant,
     attempt: u32,
     next_at: Instant,
-    pending: Option<Receiver<Result<(TcpStream, Value), String>>>,
+    pending: Option<Receiver<Result<(Conn, Value, PathKind), String>>>,
 }
 
 pub struct LanClient {
@@ -1752,7 +1853,12 @@ pub struct LanClient {
     names: BTreeMap<usize, String>,
     pub player: usize,
     pub name: String,
+    /// The host as first reached (for a room join: its public address).
     pub address: SocketAddr,
+    /// How to reach the host again after a drop.
+    pub route: Route,
+    /// How the current connection was made.
+    pub path: PathKind,
     pub invite_code: String,
     pub resume_token: String,
     link: Option<Link>,
@@ -1840,23 +1946,24 @@ impl LanClient {
     /// themselves when the connection drops; this is for callers that want
     /// to force it.
     pub fn reconnect(&mut self, timeout: Duration) -> Result<(), String> {
-        let (stream, welcome) = handshake(
-            self.address,
+        let (stream, welcome, path) = handshake(
+            &self.route,
             &self.invite_code,
             &self.name,
             Some(&self.resume_token),
             timeout,
         )?;
-        self.rejoin(stream, &welcome)
+        self.rejoin(stream, &welcome, path)
     }
 
     /// Take a fresh connection and welcome for our seat.
-    fn rejoin(&mut self, stream: TcpStream, welcome: &Value) -> Result<(), String> {
+    fn rejoin(&mut self, stream: Conn, welcome: &Value, path: PathKind) -> Result<(), String> {
         let w = parse_welcome(welcome)?;
         if w.player != self.player || w.map != self.map_id {
             return Err("your seat was given to someone else".into());
         }
         let link = Link::spawn(stream).map_err(|e| e.to_string())?;
+        self.path = path;
         if let Some(mut old) = self.link.replace(link) {
             old.kill();
         }
@@ -1979,6 +2086,7 @@ impl LanClient {
                             tcp_port: port,
                             code: String::new(),
                             address: SocketAddr::new(ip, port),
+                            room: crate::matchmaker::clean_room(item["room"].as_str().unwrap_or("")),
                         });
                     }
                     let next = value["next_offset"]
@@ -2003,6 +2111,7 @@ impl LanClient {
         Ok(found)
     }
 
+    /// Join a host at a known address (LAN, port forward, VPN).
     pub fn connect(
         address: SocketAddr,
         code: &str,
@@ -2010,11 +2119,42 @@ impl LanClient {
         resume: Option<&str>,
         timeout: Duration,
     ) -> Result<Self, String> {
-        let (stream, welcome) = handshake(address, code, name, resume, timeout)?;
+        Self::connect_route(Route::direct(address), code, name, resume, timeout)
+    }
+
+    /// Join a host by its room on the match service: direct if possible,
+    /// else hole-punched UDP, else relayed.
+    pub fn connect_room(
+        service: SocketAddr,
+        room: &str,
+        code: &str,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        Self::connect_route(Route::room(service, room), code, name, None, timeout)
+    }
+
+    /// Join a host by any [`Route`].
+    pub fn connect_route(
+        route: Route,
+        code: &str,
+        name: &str,
+        resume: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        let (stream, welcome, path) = handshake(&route, code, name, resume, timeout)?;
         let w = parse_welcome(&welcome)?;
+        let address = match &stream {
+            Conn::Tcp(s) => s.peer_addr().ok(),
+            Conn::Udp(s) => Some(s.peer_addr()),
+        }
+        .or(route.address)
+        .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)));
         let link = Link::spawn(stream).map_err(|e| e.to_string())?;
         let now = Instant::now();
         Ok(Self {
+            route,
+            path,
             game: w.game,
             map_id: w.map,
             seed: w.seed,
@@ -2192,9 +2332,9 @@ impl LanClient {
         };
         if let Some(rx) = &r.pending {
             match rx.try_recv() {
-                Ok(Ok((stream, welcome))) => {
+                Ok(Ok((stream, welcome, path))) => {
                     r.pending = None;
-                    if let Err(reason) = self.rejoin(stream, &welcome) {
+                    if let Err(reason) = self.rejoin(stream, &welcome, path) {
                         if final_refusal(&reason) {
                             self.disconnect(reason);
                         } else if let Some(r) = self.reconnect.as_mut() {
@@ -2226,21 +2366,23 @@ impl LanClient {
         let attempt = r.attempt;
         let (tx, rx) = mpsc::channel();
         r.pending = Some(rx);
-        let (address, code, name, token) = (
-            self.address,
+        let (route, code, name, token) = (
+            self.route.clone(),
             self.invite_code.clone(),
             self.name.clone(),
             self.resume_token.clone(),
         );
+        // Through the match service the relay may be needed: allow for it.
+        let wait = if route.service.is_some() { ROOM_RECONNECT_TIMEOUT } else { RECONNECT_TIMEOUT };
         let spawned = thread::Builder::new()
             .name("lan-reconnect".into())
             .spawn(move || {
                 let _ = tx.send(handshake(
-                    address,
+                    &route,
                     &code,
                     &name,
                     Some(&token),
-                    RECONNECT_TIMEOUT,
+                    wait,
                 ));
             });
         if spawned.is_err() {
@@ -2638,6 +2780,7 @@ fn parse_advert(bytes: &[u8], from: SocketAddr) -> Option<LanAdvertisement> {
         tcp_port: port,
         code: v["code"].as_str().unwrap_or("").chars().take(16).collect(),
         address: SocketAddr::new(from.ip(), port),
+        room: String::new(),
     })
 }
 
@@ -2786,6 +2929,11 @@ fn decode_frame(v: &Value) -> Option<CommandFrame> {
 fn parse_faction(s: &str) -> Result<Faction, String> {
     Faction::from_key(s).ok_or_else(|| "unknown faction".into())
 }
+fn make_room() -> String {
+    let mut code = make_join_code();
+    code.truncate(8);
+    code
+}
 fn make_join_code() -> String {
     const A: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let n = random_u64();
@@ -2800,7 +2948,7 @@ fn make_join_code() -> String {
     out
 }
 /// Loopback, private (RFC 1918 / unique local) or link-local addresses.
-fn is_local(ip: IpAddr) -> bool {
+pub(crate) fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
         IpAddr::V6(v6) => {
@@ -2811,10 +2959,10 @@ fn is_local(ip: IpAddr) -> bool {
     }
 }
 
-fn make_token() -> String {
+pub(crate) fn make_token() -> String {
     format!("{:016x}{:016x}", random_u64(), random_u64())
 }
-fn random_u64() -> u64 {
+pub(crate) fn random_u64() -> u64 {
     let state = RandomState::new();
     let mut hasher = state.build_hasher();
     SystemTime::now()

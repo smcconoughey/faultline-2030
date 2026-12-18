@@ -17,6 +17,7 @@ mod audio;
 mod assets3d;
 mod career;
 mod cat;
+mod firewall;
 mod fx;
 mod hosting;
 mod hud;
@@ -424,8 +425,16 @@ impl Match {
                         None => "Paused.".into(),
                     }
                 } else {
+                    let internet = if h.match_service().is_none() {
+                        String::new()
+                    } else if h.public_address().is_none() {
+                        " Registering with the match service…".into()
+                    } else {
+                        let router = h.router_port().map(|r| format!(" ({})", r.describe())).unwrap_or_default();
+                        format!(" Internet room {}{router}.", h.room())
+                    };
                     format!(
-                        "LAN game open. Join code {}. Players {}/{}. Waiting for players…",
+                        "Game open. Join code {}.{internet} Players {}/{}. Waiting for players…",
                         h.join_code(),
                         h.connected_players(),
                         h.player_capacity()

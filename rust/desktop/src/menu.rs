@@ -85,8 +85,14 @@ pub struct LanForm {
     pub last_scan: Option<Instant>,
     /// Listens for LAN games without blocking the frame.
     pub scanner: Option<faultline_core::LanScanner>,
-    /// Match directory address (optional), kept in `lan.json`.
+    /// Match service address (optional), kept in `lan.json`: lists games
+    /// and gets internet guests through NATs and firewalls.
     pub directory: String,
+    /// Ask the router to forward the game port (UPnP / NAT-PMP / PCP).
+    pub open_router: bool,
+    /// Windows Firewall state, and a check or fix in progress.
+    pub firewall: crate::firewall::Rule,
+    pub firewall_job: Option<std::sync::mpsc::Receiver<crate::firewall::Rule>>,
     /// Put the join code in LAN adverts.
     pub show_code: bool,
     /// Publish a hosted game on the match directory.
@@ -106,6 +112,7 @@ struct LanSaved {
     directory: String,
     hide_code: bool,
     list_online: bool,
+    no_router: bool,
 }
 
 impl LanForm {
@@ -126,6 +133,11 @@ impl LanForm {
         self.directory = saved.directory;
         self.show_code = !saved.hide_code;
         self.list_online = saved.list_online;
+        self.open_router = !saved.no_router;
+        if cfg!(windows) {
+            self.firewall = crate::firewall::Rule::Checking;
+            self.firewall_job = Some(crate::firewall::check_async());
+        }
     }
     pub fn save(&self) {
         let saved = LanSaved {
@@ -133,6 +145,7 @@ impl LanForm {
             directory: self.directory.clone(),
             hide_code: !self.show_code,
             list_online: self.list_online,
+            no_router: !self.open_router,
         };
         if let (Some(p), Ok(s)) = (Self::path(), serde_json::to_string_pretty(&saved)) {
             let _ = career::write_atomic(&p, s.as_bytes());
@@ -797,7 +810,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Multiplayer", Align2::LEFT_TOP);
     txt(
-        "Play with no server on the same network: the host opens a game and reads out the join code; guests pick it from the list, or type the host address and the code. Over the internet, the host forwards TCP port 20300 on their router (or uses a VPN such as Tailscale) and can list the game on a match directory.",
+        "On the same network: the host opens a game and reads out the join code; guests pick it from the list, or type the host address and the code. Over the internet: set a match service, and the host reads out the room (like K7QM-2XPA) and the join code. Guests type both. The game finds a way through routers and firewalls by itself: direct, peer-to-peer, or relayed by the match service.",
         font(W::Regular, 13.0),
         theme::TX,
     )
@@ -813,14 +826,32 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             f.save();
         }
         ui.add_space(20.0);
-        ui.label(egui::RichText::new("Match directory").color(theme::DIM));
+        ui.label(egui::RichText::new("Match service").color(theme::DIM));
         if ui
-            .add(egui::TextEdit::singleline(&mut f.directory).desired_width(200.0).hint_text("optional, host:20302"))
+            .add(egui::TextEdit::singleline(&mut f.directory).desired_width(200.0).hint_text("for internet games, host:20302"))
             .lost_focus()
         {
             f.save();
         }
     });
+    // Windows Firewall: only direct connections need it, so say so plainly.
+    if let Some(rx) = &f.firewall_job {
+        if let Ok(rule) = rx.try_recv() {
+            f.firewall = rule;
+            f.firewall_job = None;
+        }
+    }
+    let fw = f.firewall.describe();
+    if !fw.is_empty() {
+        child.horizontal(|ui| {
+            let ok = f.firewall == crate::firewall::Rule::Allowed;
+            ui.label(egui::RichText::new(&fw).color(if ok { theme::DIM } else { theme::GOLD }));
+            if f.firewall.can_fix() && f.firewall_job.is_none() && ui.button("Allow in Windows Firewall…").clicked() {
+                f.firewall = crate::firewall::Rule::Checking;
+                f.firewall_job = Some(crate::firewall::allow_async());
+            }
+        });
+    }
     child.add_space(10.0);
     let col_w = (r.width() - 60.0 - 22.0) / 2.0;
     let mut host_setup = false;
@@ -833,7 +864,8 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 ui.label(egui::RichText::new("Pick the map, your faction and the seats: LAN player seats wait for guests, AI seats are played by the computer.").color(theme::DIM));
                 ui.add_space(4.0);
                 ui.checkbox(&mut f.show_code, "Guests on this network can join without typing the code");
-                ui.checkbox(&mut f.list_online, "List the game on the match directory");
+                ui.checkbox(&mut f.list_online, "List the game publicly on the match service");
+                ui.checkbox(&mut f.open_router, "Open the game port on my router automatically (UPnP)");
                 ui.add_space(6.0);
                 if ui.button("Set up seats and open…").clicked() {
                     host_setup = true;
@@ -889,16 +921,16 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                     f.finding = Some(rx);
                 }
                 for a in f.online.clone() {
-                    let label = format!("{} · {} · {}/{} · {}", a.name, a.map, a.players, a.capacity, a.address);
+                    let label = format!("{} · {} · {}/{}", a.name, a.map, a.players, a.capacity);
                     if ui.add_enabled(f.joining.is_none(), egui::Button::new(label)).clicked() {
-                        f.address = a.address.to_string();
+                        f.address = if a.room.len() == 8 { format!("{}-{}", &a.room[..4], &a.room[4..]) } else { a.address.to_string() };
                         f.status = "Type the join code the host gave you, then Join.".into();
                     }
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Address").color(theme::DIM));
-                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(180.0).hint_text("192.168.1.20"));
+                    ui.label(egui::RichText::new("Room or address").color(theme::DIM));
+                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(180.0).hint_text("K7QM-2XPA or 192.168.1.20"));
                 });
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Code").color(theme::DIM));
@@ -925,12 +957,23 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     if let Some(text) = join {
         // Connecting (name lookup and handshake) runs off the UI thread.
         f.save();
-        let (code, name) = (f.code.trim().to_owned(), f.name.clone());
+        let (code, name, service) = (f.code.trim().to_owned(), f.name.clone(), f.directory.trim().to_owned());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let r = resolve(&text, faultline_core::DEFAULT_TCP_PORT)
-                .map_err(|_| "That address did not work.".to_owned())
-                .and_then(|addr| LanClient::connect(addr, &code, &name, None, Duration::from_secs(4)));
+            let r = if is_room(&text) {
+                // Internet: through the match service, whatever the routers do.
+                if service.is_empty() {
+                    Err("Set the match service the host uses to join by room.".to_owned())
+                } else {
+                    resolve(&service, faultline_core::DEFAULT_SERVICE_PORT)
+                        .map_err(|_| "The match service address did not work.".to_owned())
+                        .and_then(|svc| LanClient::connect_room(svc, &text, &code, &name, Duration::from_secs(10)))
+                }
+            } else {
+                resolve(&text, faultline_core::DEFAULT_TCP_PORT)
+                    .map_err(|_| "That address did not work.".to_owned())
+                    .and_then(|addr| LanClient::connect(addr, &code, &name, None, Duration::from_secs(4)))
+            };
             let _ = tx.send(r);
         });
         f.joining = Some(rx);
@@ -953,8 +996,9 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                         ai: ai.contains(&i).then_some(faultline_core::TAKEOVER_LEVEL),
                     })
                     .collect();
+                let path = c.path.label();
                 let mut m = Match::new(crate::Source::Client(Box::new(c)), seats, Some(me), s);
-                m.status = "Connected. Waiting for the host to start the match.".into();
+                m.status = format!("Connected ({path}). Waiting for the host to start the match.");
                 app.career.trk = Some(career::Tracker::new(me));
                 app.m = Some(m);
                 app.screen = Screen::Match;
@@ -975,6 +1019,13 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
 
 /// "host", "host:port", "1.2.3.4", "[v6]:port" to a socket address (may
 /// look the name up, so call it off the UI thread).
+/// A match service room code like `K7QM-2XPA` (not a host name or address).
+fn is_room(text: &str) -> bool {
+    let t = text.trim();
+    let parts: Vec<&str> = t.split('-').collect();
+    parts.len() == 2 && parts.iter().all(|p| p.len() == 4 && p.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
 fn resolve(text: &str, default_port: u16) -> Result<std::net::SocketAddr, String> {
     use std::net::ToSocketAddrs;
     let text = text.trim();
@@ -1040,10 +1091,15 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     host.set_host_name(&f.name);
     host.advertise_code = f.show_code;
     let mut note = String::new();
-    if f.list_online && !f.directory.trim().is_empty() {
-        match resolve(&f.directory, 20302).map_err(|e| std::io::Error::other(e)).and_then(|a| host.publish_to_directory(a)) {
-            Ok(()) => {}
-            Err(e) => note = format!(" (directory: {e})"),
+    if !f.directory.trim().is_empty() {
+        // Registered for internet guests always; listed only if asked.
+        host.listed = f.list_online;
+        if f.open_router {
+            host.open_router_port();
+        }
+        match resolve(&f.directory, faultline_core::DEFAULT_SERVICE_PORT).map_err(std::io::Error::other).and_then(|a| host.publish_to_directory(a)) {
+            Ok(()) => note = format!(" Internet room {}.", host.room()),
+            Err(e) => note = format!(" (match service: {e})"),
         }
     }
     let code = host.join_code().to_owned();

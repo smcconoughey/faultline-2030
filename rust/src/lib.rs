@@ -8,9 +8,13 @@
 pub mod career;
 pub mod data;
 pub mod lan;
+pub mod matchmaker;
 pub mod network;
+pub mod portmap;
 pub mod sim;
 pub mod terrain;
+pub mod transport;
+pub mod traversal;
 pub use career::{Career, MatchAward};
 pub use data::{CatalogCounts, GameCatalog, MapLayout, MapPoint};
 pub use lan::{
@@ -19,6 +23,9 @@ pub use lan::{
     LAN_PROTOCOL,
 };
 pub use network::{CommandFrame, Lockstep};
+pub use portmap::{MapState, PortMapper};
+pub use traversal::{PathKind, Paths, Route};
+pub use matchmaker::DEFAULT_SERVICE_PORT;
 pub use sim::{
     airborne,
     BotMemory, Command, Config, DamageKind, Entity, EntityId, EntityKind, Faction, Game, GameError,
