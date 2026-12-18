@@ -14,6 +14,11 @@ on:
 permissions:
   contents: write
 
+# A newer push replaces a build still running for an older one.
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -22,6 +27,9 @@ jobs:
         working-directory: rust/desktop
     steps:
       - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/desktop -> target
       - run: cargo build --release --locked
       - name: Package
         shell: pwsh
@@ -50,16 +58,15 @@ jobs:
         working-directory: rust/desktop
     steps:
       - uses: actions/checkout@v7
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: cargo build --release --locked --target aarch64-apple-darwin
-      - run: cargo build --release --locked --target x86_64-apple-darwin
-      - name: Package universal app
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/desktop -> target
+      - run: cargo build --release --locked
+      - name: Package app
         run: |
           APP="Faultline 2030.app"
           mkdir -p "$APP/Contents/MacOS"
-          lipo -create -output "$APP/Contents/MacOS/faultline-desktop" \
-            target/aarch64-apple-darwin/release/faultline-desktop \
-            target/x86_64-apple-darwin/release/faultline-desktop
+          cp target/release/faultline-desktop "$APP/Contents/MacOS/faultline-desktop"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -75,11 +82,11 @@ jobs:
           PLIST
           sed -i '' 's/^          //' "$APP/Contents/Info.plist"
           codesign --force --deep --sign - "$APP"
-          ditto -c -k --keepParent "$APP" Faultline2030-macos-universal.zip
+          ditto -c -k --keepParent "$APP" Faultline2030-macos-arm64.zip
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: rust/desktop/Faultline2030-macos-universal.zip
+          path: rust/desktop/Faultline2030-macos-arm64.zip
       - name: Publish to desktop-latest
         if: github.event_name != 'pull_request'
         shell: bash
@@ -88,7 +95,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
-          gh release upload desktop-latest Faultline2030-macos-universal.zip --clobber
+          gh release upload desktop-latest Faultline2030-macos-arm64.zip --clobber
+          gh release delete-asset desktop-latest Faultline2030-macos-universal.zip -y || true
 
   release:
     if: github.event_name != 'pull_request'
