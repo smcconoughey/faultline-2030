@@ -102,7 +102,7 @@ export const F = {
     armyW: { r_motor: 2.5, r_shturm: 3, r_kornet: 2, r_medic: .6, r_sniper: .7, r_spetsnaz: 1, r_tigr: 1, r_btr: 2, r_bmp3: 2, r_pantsir: 1, r_t72: 3.5, r_t90m: 2.5, r_msta: 2.5, r_krasukha: .8, r_tos: 1, r_tornado: 1, r_t14: 1.5, r_orlan: 1.2, r_lancet: 2.5, r_geran: 1, r_ka52: 1.5, r_su34: 1, r_su57: .7 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'aa', 'power', 'airfield', 'heavy', 'turret', 'aa'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'turret', 'tech', 'heavy', 'aa', 'power', 'airfield', 'depot', 'turret'],
+      ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'turret', 'tech', 'heavy', 'aa', 'power', 'airfield', 'turret'],
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'tech', 'turret', 'airfield', 'aa', 'power', 'heavy', 'aa'],
     ],
   },
@@ -117,9 +117,9 @@ export const F = {
     mods: { cost: { all: .9 }, time: { inf: .8, sub: .8 }, hp: { veh: .9, air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
-      ['power', 'depot', 'barracks', 'factory', 'power', 'turret', 'depot', 'tech', 'aa', 'turret', 'power', 'airfield', 'pillbox', 'aa'],
-      ['power', 'depot', 'barracks', 'barracks', 'factory', 'power', 'turret', 'tech', 'aa', 'depot', 'power', 'turret', 'airfield'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'turret', 'tech', 'depot', 'aa', 'airfield', 'power', 'turret', 'aa'],
+      ['power', 'depot', 'barracks', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'turret', 'power', 'airfield', 'pillbox', 'aa'],
+      ['power', 'depot', 'barracks', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'aa', 'power', 'turret', 'airfield'],
+      ['power', 'depot', 'factory', 'barracks', 'depot', 'power', 'turret', 'tech', 'aa', 'airfield', 'power', 'turret', 'aa'],
     ],
   },
 };
