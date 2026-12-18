@@ -35,6 +35,28 @@ function crateModel() {
   const chute = solid([[dome, 0xe9e2cf], [back, 0xe9e2cf], ...lines]);
   return { parts: [{ name: 'body', geo: body }, { name: 'chute', geo: chute }] };
 }
+/* one 6 m bay of a low two-lane concrete causeway bridge, 9 m wide, deck top at y = 0, running along x:
+   slab on four precast girders, kerbs with a post-and-rail parapet, a pipeline slung along one side;
+   'pier' is a pile bent (cap beam on four piles, the outer pair battered) stained below the tide line */
+function bridgeModel() {
+  const CONC = 0xb9b5aa, CONC2 = 0xa29e93, ASPH = 0x4b4c50, RAIL = 0xd4d1c6, WEED = 0x4f5747, bx = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const L = [[bx(6.04, .3, 9), CONC, 0, -.15], [bx(6.04, .05, 7.4), ASPH, 0, .015], [bx(.1, .02, 7.4), 0x2c2d30, -2.95, .045]];
+  for (const z of [-3.5, -1.2, 1.2, 3.5]) L.push([bx(6.04, .5, .5), CONC2, 0, -.55, z]);
+  for (const s of [-1, 1]) {
+    L.push([bx(6.04, .22, .8), CONC, 0, .11, s * 4.1], [bx(6.04, .14, .16), RAIL, 0, .95, s * 4.28], [bx(6.04, .12, .14), RAIL, 0, .6, s * 4.28]);
+    for (const x of [-2, 0, 2]) L.push([bx(.26, .82, .26), RAIL, x, .63, s * 4.28]);
+    L.push([bx(6.04, .012, .12), 0xe4e0d2, 0, .046, s * 3.45], [bx(6.04, .012, .1), 0xd9b43a, 0, .046, s * .13]);
+  }
+  const pipe = new THREE.CylinderGeometry(.13, .13, 6.04, 8); pipe.rotateZ(Math.PI / 2);
+  L.push([pipe, 0x7f8a8c, 0, -.52, 4.32], [bx(.12, .5, .3), 0x5a5e60, 2, -.5, 4.36], [bx(.12, .5, .3), 0x5a5e60, -2, -.5, 4.36]);
+  const P = [[bx(1.0, .5, 8.8), CONC, 0, -1.05]];
+  for (const [z, tilt] of [[-3.6, .09], [-1.25, 0], [1.25, 0], [3.6, -.09]]) {
+    const up = new THREE.CylinderGeometry(.3, .3, .4, 8), low = new THREE.CylinderGeometry(.33, .33, 5.5, 8);
+    up.translate(0, -.2, 0); low.translate(0, -3.1, 0); up.rotateX(tilt); low.rotateX(tilt);
+    P.push([up, CONC2, 0, -1.25, z], [low, WEED, 0, -1.25, z]);
+  }
+  return { parts: [{ name: 'body', geo: solid(L) }, { name: 'pier', geo: solid(P) }] };
+}
 /* rally flag (rallyM in render.js) */
 function rallyModel() {
   const pole = solid([[new THREE.CylinderGeometry(.06, .06, 3.4, 5), 0xdddddd, 0, 1.7]]);
@@ -135,6 +157,7 @@ export function exportModels() {
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
+  model('prop:bridge', bridgeModel());
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
   for (const [id, [style, type, v, snow, cw, cd]] of CIV) {
@@ -160,7 +183,7 @@ export function exportMaps() {
     const means = lids.map(id => MEANS[id] || [.5, .5, .5]);
     const trees = [...new Set(M.trees.map(t => t.type))];
     const cl = CLUTTER[def.biome] || [['grass', 0x7aa84a, 1]];
-    const info = { id: def.id, biome: def.biome, sea: !!def.sea, N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
+    const info = { id: def.id, biome: def.biome, sea: !!(def.sea || def.ocean), N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
     w.raw(Buffer.from('FLW1')); w.str(JSON.stringify(info));
     const ht = new Int16Array(V * V); for (let i = 0; i < V * V; i++) ht[i] = Math.round(clamp(M.HT[i], -300, 300) * 100); w.raw(ht);
     const sp = M.buildSplat(); w.u32(sp.SP); w.raw(sp.data);
@@ -185,6 +208,9 @@ export function exportMaps() {
       if (!CIV.has(ruin)) CIV.set(ruin, [bio.civ, 'ruin', v, snow, c.w, c.d]);
       w.str(id); for (const v of [c.x, c.y, c.z, c.rot, c.w, c.d]) w.f32(v);
     }
+    /* bridge spans: straight runs of deck, end to end and width */
+    const spans = []; for (const b of M.bridges || []) for (let i = 1; i < b.pts.length; i++) spans.push([...b.pts[i - 1], ...b.pts[i], b.w]);
+    w.u32(spans.length); for (const sp of spans) for (const v of sp) w.f32(v);
     /* minimap colours */
     const rgba = M.miniColors(), mini = Buffer.alloc(N * N * 3);
     for (let i = 0; i < N * N; i++) { mini[i * 3] = rgba[i * 4]; mini[i * 3 + 1] = rgba[i * 4 + 1]; mini[i * 3 + 2] = rgba[i * 4 + 2]; }

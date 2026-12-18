@@ -294,7 +294,7 @@ impl Game {
             let (xm, zm) = ((x * 1000.0).round() as i32, (z * 1000.0).round() as i32);
             if let Some(t) = &self.terrain {
                 let (cx, cz) = t.world_cell(xm, zm);
-                if !t.walkable_cell(cx, cz, false) {
+                if !t.buildable_cell(cx, cz) {
                     continue;
                 }
             }

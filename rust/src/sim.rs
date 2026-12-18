@@ -1977,6 +1977,21 @@ impl Game {
                         Some(_) => {}
                     }
                 }
+                // A loaded landing craft sent to a point ashore lands there.
+                let ashore = match order {
+                    Order::Move { x, z } => self.terrain.as_ref().is_some_and(|t| {
+                        let (cx, cz) = t.world_cell(x, z);
+                        !t.navigable_cell(cx, cz) || t.shore_distance(cx, cz) <= 3
+                    }),
+                    _ => false,
+                };
+                for id in &ids {
+                    let loaded = ashore
+                        && self.entities.get(id).is_some_and(|e| naval::is_naval(e) && garrison::is_carrier(e) && !self.occupants(e).is_empty());
+                    if let Some(e) = self.entities.get_mut(id) {
+                        e.sea.land = loaded;
+                    }
+                }
                 // Sent somewhere on purpose: stay there, don't drift into a
                 // nearby trench for a while (unless sent right onto one).
                 if let Order::Move { x, z } | Order::AttackMove { x, z } = order {
@@ -2950,7 +2965,7 @@ impl Game {
                 let radius = ((half + 1999) / 2000).max(1);
                 for dz in -radius..=radius {
                     for dx in -radius..=radius {
-                        if !terrain.walkable_cell(cx + dx, cz + dz, false) {
+                        if !terrain.buildable_cell(cx + dx, cz + dz) {
                             return false;
                         }
                     }
@@ -2963,7 +2978,7 @@ impl Game {
                     for dx in -r..=r {
                         let (wx, wz) = terrain.cell_center(cx + dx, cz + dz);
                         if foot.contains(wx, wz, 1000)
-                            && !terrain.walkable_cell(cx + dx, cz + dz, false)
+                            && !terrain.buildable_cell(cx + dx, cz + dz)
                         {
                             return false;
                         }
@@ -3200,6 +3215,7 @@ impl Game {
                 Order::Enter { target } => match snapshot.get(&target) {
                     Some(c) if c.owner == entity.owner => {
                         let catalog = crate::data::GameCatalog::embedded();
+                        let mut afloat = false;
                         let close = if c.kind == EntityKind::Building {
                             let r = c
                                 .catalog_id
@@ -3211,14 +3227,12 @@ impl Game {
                             (i64::from(c.x) - i64::from(entity.x)).abs() <= reach
                                 && (i64::from(c.z) - i64::from(entity.z)).abs() <= reach
                         } else {
-                            let r = c
-                                .catalog_id
-                                .as_deref()
-                                .and_then(|id| catalog.unit(id))
-                                .and_then(|d| d["r"].as_f64())
-                                .unwrap_or(1.5);
-                            distance_sq(entity.x, entity.z, c.x, c.z)
-                                < ((r * 1000.0 + 3500.0) as i64).pow(2)
+                            let cd = c.catalog_id.as_deref().and_then(|id| catalog.unit(id));
+                            let r = cd.and_then(|d| d["r"].as_f64()).unwrap_or(1.5);
+                            // A landing craft takes troops over its ramp from the beach.
+                            afloat = cd.is_some_and(naval::def_is_naval);
+                            let reach = if afloat { f64::from(naval::RAMP_CELLS) * 2000.0 + 1500.0 } else { 3500.0 };
+                            distance_sq(entity.x, entity.z, c.x, c.z) < ((r * 1000.0 + reach) as i64).pow(2)
                         };
                         if close {
                             arrivals.push((entity.id, target));
@@ -3229,7 +3243,17 @@ impl Game {
                                 entity.path.clear();
                                 entity.path_target = None;
                             }
-                            move_unit(entity, c.x, c.z, terrain, &blocked);
+                            let (tx, tz) = if afloat {
+                                terrain
+                                    .and_then(|t| {
+                                        let (cx, cz) = t.world_cell(c.x, c.z);
+                                        t.nearest_walkable(cx, cz, false, naval::RAMP_CELLS + 4).map(|(a, b)| t.cell_center(a, b))
+                                    })
+                                    .unwrap_or((c.x, c.z))
+                            } else {
+                                (c.x, c.z)
+                            };
+                            move_unit(entity, tx, tz, terrain, &blocked);
                         }
                     }
                     None if civ_spots.contains_key(&target) => {

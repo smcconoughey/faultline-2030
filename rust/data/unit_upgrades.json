@@ -2062,6 +2062,84 @@
     "desc": "Choe Hyons gain 20% health.",
     "hp": 1.2
    }
+  ],
+  "c_lcac": [
+   {
+    "name": "Deep Skirt",
+    "desc": "LCACs gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "SLEP Engines",
+    "desc": "LCACs move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
+  ],
+  "m_yuyi": [
+   {
+    "name": "Reinforced Skirt",
+    "desc": "Type 726s gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "QC-70 Gas Turbines",
+    "desc": "Type 726s move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
+  ],
+  "a_barge": [
+   {
+    "name": "Steel Plating",
+    "desc": "Landing Dhows gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Twin Diesels",
+    "desc": "Landing Dhows move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
+  ],
+  "b_lcu": [
+   {
+    "name": "Armoured Wheelhouse",
+    "desc": "LCU Mk10s gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Waterjet Refit",
+    "desc": "LCU Mk10s move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
+  ],
+  "r_dyugon": [
+   {
+    "name": "Hull Refit",
+    "desc": "Dyugons gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "M507 Diesels",
+    "desc": "Dyugons move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
+  ],
+  "k_kongbang": [
+   {
+    "name": "Reinforced Skirt",
+    "desc": "Kongbangs gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Uprated Engines",
+    "desc": "Kongbangs move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
   ]
  },
  "faction": [

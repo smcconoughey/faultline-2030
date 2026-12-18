@@ -297,6 +297,10 @@ impl Match {
             }
             _ => None,
         };
+        // A loaded landing craft can only refuse to unload for want of a beach.
+        let afloat = matches!(&c, Command::Unload { carrier, .. } if self.game().entities.get(carrier).is_some_and(|e| {
+            faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
+        }));
         let r = match &mut self.src {
             Source::Local(g) => g.command(me, c),
             Source::Host(h) => h.lock().host.submit_local(c).map(|_| ()),
@@ -328,6 +332,7 @@ impl Match {
                     faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
                     faultline_core::GameError::InvalidBuilding => "Cannot build there.".to_owned(),
+                    faultline_core::GameError::InvalidCommand if afloat => "No beach in reach.".to_owned(),
                     faultline_core::GameError::InvalidCommand if queueing => {
                         format!("Cannot build there, or the builder's queue is full ({} sites).", faultline_core::BUILD_QUEUE)
                     }

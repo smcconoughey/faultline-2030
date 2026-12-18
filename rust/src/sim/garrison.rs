@@ -55,6 +55,26 @@ fn slots(d: &serde_json::Value) -> i32 {
     }
 }
 
+/// Seats a unit takes on a landing craft's deck: any ground vehicle fits.
+fn deck_slots(d: &serde_json::Value) -> i32 {
+    let n = slots(d);
+    if n > 0 {
+        n
+    } else if !json_truthy(&d["fly"]) && !naval::def_is_naval(d) && tagged(d, "veh") {
+        6
+    } else {
+        0
+    }
+}
+
+fn seat_cost(carrier: Option<&serde_json::Value>, d: &serde_json::Value) -> i32 {
+    if carrier.is_some_and(|c| json_truthy(&c["deck"])) {
+        deck_slots(d)
+    } else {
+        slots(d)
+    }
+}
+
 /// Whether the entity can hold units at all.
 pub(crate) fn is_carrier(e: &Entity) -> bool {
     let d = def(e);
@@ -110,7 +130,7 @@ impl Game {
                 continue;
             }
             let Some(d) = def(u) else { continue };
-            n += if net && !is_inf(d) { 2 } else { slots(d) };
+            n += if net && !is_inf(d) { 2 } else { seat_cost(def(carrier), d) };
             if num(Some(d), "ride") > 0 && !ride {
                 n += self.seats_used(u);
             }
@@ -137,7 +157,7 @@ impl Game {
         let (Some(d), cd) = (def(e), def(c)) else {
             return false;
         };
-        if json_truthy(&d["fly"]) {
+        if json_truthy(&d["fly"]) || naval::def_is_naval(d) {
             return false;
         }
         let need = if num(cd, "net") > 0 {
@@ -156,7 +176,7 @@ impl Game {
         } else if num(cd, "ride") > 0 {
             i32::from(is_inf(d))
         } else if num(cd, "carry") > 0 {
-            slots(d)
+            seat_cost(cd, d)
                 + if num(Some(d), "ride") > 0 {
                     self.seats_used(e)
                 } else {
@@ -234,8 +254,16 @@ impl Game {
         if !is_carrier(c) || c.inside.is_some() {
             return Err(GameError::InvalidCommand);
         }
-        let (cx, cz) = (c.x, c.z);
-        let r = (def(c).and_then(|d| d["r"].as_f64()).unwrap_or(2.0) * 1000.0) as i32;
+        let (mut cx, mut cz) = (c.x, c.z);
+        let mut r = (def(c).and_then(|d| d["r"].as_f64()).unwrap_or(2.0) * 1000.0) as i32;
+        if naval::is_naval(c) {
+            // A landing craft lowers its ramp onto the beach beside it.
+            let Some(beach) = self.beach_near(cx, cz) else {
+                return Err(GameError::InvalidCommand);
+            };
+            (cx, cz) = beach;
+            r = -1000;
+        }
         let out: Vec<EntityId> = self
             .occupants(c)
             .into_iter()
@@ -251,6 +279,14 @@ impl Game {
             self.events.push(GameEvent::Exited { id, carrier });
         }
         Ok(())
+    }
+
+    /// Dry ground within a ramp's reach of a boat at (x, z).
+    pub(crate) fn beach_near(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        let t = self.terrain.as_ref()?;
+        let (cx, cz) = t.world_cell(x, z);
+        let (bx, bz) = t.nearest_walkable(cx, cz, false, naval::RAMP_CELLS)?;
+        (!t.bridge_cell(bx, bz)).then(|| t.cell_center(bx, bz))
     }
 
     /// Put a unit back on the map at the nearest free cell to (x, z) (JS

@@ -1,0 +1,76 @@
+//! Eight bots on Wake Island with a landing report:
+//! `cargo run --release --example wakeprobe [level] [minutes] [seed]`.
+use faultline_core::*;
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let level: u8 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2);
+    let minutes: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
+    let seed: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let fs = Faction::PLAYABLE;
+    let catalog = data::GameCatalog::embedded();
+    let n = 8;
+    let mut g = Game::new_on_map(
+        Config {
+            seed,
+            half_extent_milli: 1,
+            players: (0..n).map(|i| PlayerConfig { faction: fs[i % fs.len()], team: i as u8, starting_credits: 6000 }).collect(),
+        },
+        "wake",
+    )
+    .unwrap();
+    let start = std::time::Instant::now();
+    let (mut craft, mut loaded, mut landed) = ([0; 8], [0; 8], [0; 8]);
+    let mut ships: std::collections::BTreeSet<EntityId> = Default::default();
+    while !g.over && g.tick < 30 * 60 * minutes {
+        for p in 0..n {
+            g.ai_step(p, level).unwrap();
+        }
+        g.step();
+        for e in g.drain_events() {
+            match e {
+                GameEvent::UnitProduced { owner, unit_id, .. } if catalog.unit(&unit_id).is_some_and(|d| d["deck"] == 1) => craft[owner] += 1,
+                GameEvent::Exited { id, carrier } if ships.contains(&carrier) => {
+                    if let Some(u) = g.entities.get(&id) {
+                        landed[u.owner] += 1
+                    }
+                }
+                _ => {}
+            }
+        }
+        if g.tick % 30 == 0 {
+            for e in g.entities.values() {
+                if e.catalog_id.as_deref().and_then(|id| catalog.unit(id)).is_some_and(|d| d["deck"] == 1) {
+                    ships.insert(e.id);
+                }
+            }
+            for e in g.entities.values() {
+                if e.inside.is_some_and(|c| ships.contains(&c)) {
+                    loaded[e.owner] = loaded[e.owner].max(g.entities.values().filter(|u| u.inside == e.inside).count());
+                }
+            }
+        }
+        if std::env::var("FL_SEAT").is_ok() && g.tick % (30 * 30) == 0 {
+            let p: usize = std::env::var("FL_SEAT").unwrap().parse().unwrap();
+            let mut names: std::collections::BTreeMap<String, usize> = Default::default();
+            for e in g.entities.values().filter(|e| e.owner == p) {
+                *names.entry(e.catalog_id.clone().unwrap_or_default()).or_default() += 1;
+            }
+            println!("{:.1} credits {} {:?}", g.tick as f64 / 1800.0, g.players[p].credits, names);
+        }
+        if g.tick % (30 * 300) == 0 {
+            let count = |f: &dyn Fn(&Entity) -> bool| (0..n).map(|p| g.entities.values().filter(|e| e.owner == p && f(e)).count()).collect::<Vec<_>>();
+            println!(
+                "{:>4.1} min ({:.0} s real) units {:?} bld {:?} ships {:?} craft built {:?} most aboard {:?} landed {:?}",
+                g.tick as f64 / 1800.0,
+                start.elapsed().as_secs_f64(),
+                count(&|e| e.kind == EntityKind::Unit),
+                count(&|e| e.kind == EntityKind::Building),
+                count(&|e| e.catalog_id.as_deref().and_then(|id| catalog.unit(id)).is_some_and(|d| d["naval"] == true)),
+                craft,
+                loaded,
+                landed
+            );
+        }
+    }
+    println!("winner {:?} at {:.1} min, {:.0} s real", g.win_team, g.tick as f64 / 1800.0, start.elapsed().as_secs_f64());
+}

@@ -160,3 +160,7 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 ## Ground and surface textures
 
 Terrain, rock, road and concrete materials in `tex/` are packed from photo-scanned sets published by Poly Haven (polyhaven.com) under CC0. `tools/fetch_textures.py` lists the set ids and rebuilds the files.
+
+## Map shorelines
+
+- Wake Island (`src/coasts/wake.js`): traced from "Wake Island from ISS" (ISS033-E-7873), NASA Expedition 33 crew, public domain, https://commons.wikimedia.org/wiki/File:Wake_Island_from_ISS.jpg

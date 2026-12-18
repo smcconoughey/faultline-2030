@@ -219,7 +219,57 @@ pub struct World {
     pub clutter: Vec<(String, Vec<Place>)>,
     /// Civilian buildings: model id and placement.
     pub civ: Vec<Civ>,
+    /// Bridge decks.
+    pub decks: Vec<Deck>,
 }
+
+/// Length of the ramp from each end of a bridge down to the ground, metres.
+pub const RAMP: f32 = 8.0;
+
+/// A bridge deck: the level span between its two ends and a ramp from each
+/// end down to the ground beyond it.
+#[derive(Clone, Copy)]
+pub struct Deck {
+    /// First end (x, z), the unit direction along the span and its length.
+    pub a: (f32, f32),
+    pub dir: (f32, f32),
+    pub len: f32,
+    /// Half the deck's width.
+    pub half: f32,
+    /// Height at the foot of the ramp before the first end and after the last.
+    pub feet: [f32; 2],
+}
+
+impl Deck {
+    fn new(w: &World, b: &[f32; 5]) -> Self {
+        let (dx, dz) = (b[2] - b[0], b[3] - b[1]);
+        let len = dx.hypot(dz).max(1.0);
+        let (dir, half) = ((dx / len, dz / len), b[4] / 2.0);
+        // A ramp's foot sinks just into the lowest ground across it; ground
+        // already above the deck needs no ramp.
+        let foot = |s: f32| {
+            let low = [-0.8, 0.0, 0.8]
+                .iter()
+                .map(|k| w.height(b[0] + dir.0 * s - dir.1 * k * half, b[1] + dir.1 * s + dir.0 * k * half))
+                .fold(f32::MAX, f32::min);
+            (low - 0.05).clamp(0.0, DECK_TOP)
+        };
+        Self { a: (b[0], b[1]), dir, len, half, feet: [foot(-RAMP), foot(len + RAMP)] }
+    }
+    /// Deck height `s` metres along from the first end (ramps lie outside the span).
+    pub fn level(&self, s: f32) -> f32 {
+        let (foot, k) = if s < 0.0 { (self.feet[0], -s / RAMP) } else { (self.feet[1], (s - self.len) / RAMP) };
+        DECK_TOP + (foot - DECK_TOP) * k.clamp(0.0, 1.0)
+    }
+    /// Deck height over a point, if the span or one of its ramps is there.
+    pub fn at(&self, x: f32, z: f32) -> Option<f32> {
+        let (px, pz) = (x - self.a.0, z - self.a.1);
+        let (s, off) = (px * self.dir.0 + pz * self.dir.1, pz * self.dir.0 - px * self.dir.1);
+        (off.abs() <= self.half && s >= -RAMP && s <= self.len + RAMP).then(|| self.level(s))
+    }
+}
+
+const DECK_TOP: f32 = faultline_core::terrain::DECK_HEIGHT as f32;
 
 /// Whether a civilian model is one of the garrisonable buildings (the core
 /// sim has a `civ_<type>` entity for it).
@@ -303,7 +353,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     }
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
-        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater"
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake"
     )
 }
 
@@ -336,8 +386,17 @@ pub fn world(id: &str) -> Option<World> {
     } else {
         Vec::new()
     };
+    // Bridge spans: both ends (x, z) and the deck width.
+    let bridges: Vec<[f32; 5]> = if r.at + 4 <= r.b.len() {
+        let nb = r.u32() as usize;
+        (0..nb).map(|_| [r.f32(), r.f32(), r.f32(), r.f32(), r.f32()]).collect()
+    } else {
+        Vec::new()
+    };
     let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
-    Some(World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ })
+    let mut w = World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, decks: Vec::new() };
+    w.decks = bridges.iter().map(|b| Deck::new(&w, b)).collect();
+    Some(w)
 }

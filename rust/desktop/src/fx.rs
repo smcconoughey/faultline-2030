@@ -580,8 +580,8 @@ impl Fx {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.8, size * 0.5, size * 2.2, [1.0, 0.82, 0.25], 0.7, 0.0, 0.0);
     }
 
-    /// Advance everything by `dt`; `ground` gives terrain height.
-    pub fn update(&mut self, dt: f32, ground: impl Fn(f32, f32) -> f32) {
+    /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
+    pub fn update(&mut self, dt: f32, ground: impl Fn(Vec3) -> f32) {
         // Shots in flight: tracer streaks and trails, impacts on arrival.
         let mut landed = Vec::new();
         let mut trails = Vec::new();
@@ -616,7 +616,7 @@ impl Fx {
             }
         }
         for (p, kind, splash, air) in landed {
-            let gy = ground(p.x, p.z);
+            let gy = ground(p);
             let q = if air { p } else { Vec3::new(p.x, gy.max(p.y.min(gy + 2.0)), p.z) };
             // Open water (the renderer's ground never dips below the surface).
             if !air && gy <= 0.0 && q.y < 0.6 {
@@ -634,7 +634,7 @@ impl Fx {
             p.v.y += p.lift * dt;
             p.p += p.v * dt;
             if p.kind == Kind::Smoke || p.kind == Kind::Glow {
-                let gy = ground(p.p.x, p.p.z);
+                let gy = ground(p.p);
                 if p.p.y < gy + 0.1 {
                     p.p.y = gy + 0.1;
                     p.v.y = p.v.y.abs() * 0.2;
