@@ -1,90 +1,141 @@
 /* Airships for the Rust desktop game (rust/data/airships.json): the Russian Atlant-B armored bombardment
    airship and the Chinese high-altitude spy balloon. Exported by tools/rust-geo-entry.js; the browser
    game has no airships. Model frame: +z is the nose, y = 0 the centre of the envelope. */
-import { MB } from '../kit.js';
+import { MB, S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { F } from '../data.js';
-import { prop, glow } from './air.js';
+import { prop, glow, fin, fus, spl, BLD } from './air.js';
 
 const TAU = PI * 2;
 const cache = new Map();
 
 /* paints: [hex, team, camo, metal, emissive, rough] */
-const ARMOR = [0x3b3f3c, 0, 0, .55, 0, .5], ARMOR2 = [0x2c302e, 0, 0, .6, 0, .48], PLATE = [0x4a4f4a, 0, 0, .6, 0, .44];
-const SKIN = [0x45494a, 0, 0, .35, 0, .55], RIB = [0x24272a, 0, 0, .7, 0, .45], BAY = [0x101112, 0, 0, .2, 0, .9];
-const BOMB = [0x3f4636, 0, 0, .3, 0, .6], RED = glow(0xff2a18), GRN = glow(0x20e050), LAMP = glow(0xfff2c8), SOOT = [0x1b1c1d, 0, 0, .3, 0, .85];
+const RED = glow(0xff2a18);
 const WHITE = [0xeeeeea, 0, 0, 0, 0, .7], WHITE2 = [0xd9d9d3, 0, 0, 0, 0, .74], CELL = [0x1d2c4a, 0, 0, .7, .05, .18], FRAME = [0xb8bcc0, 0, 0, .6, 0, .4];
 
-/* envelope radius at fraction u (0 tail .. 1 nose) of a streamlined hull */
-const hullR = (u, R) => R * Math.pow(Math.sin(PI * Math.min(1, Math.max(0, u)) * .98 + .02), .62) * (u > .5 ? 1 : .92 + .16 * u);
 
-function atlant(b, f) {
-  const L = 17, R = 2.5;
-  /* the envelope: a long steel-skinned hull with armour belts */
-  const prof = [[.001, -L / 2 - .05]]; for (let i = 1; i < 24; i++) { const u = i / 24; prof.push([hullR(u, R), -L / 2 + u * L]); } prof.push([.35, L / 2 - .08], [.001, L / 2]);
-  b.lathe(prof, 0, 0, 0, SKIN, { seg: 24, crease: .9 });
-  for (const u of [.24, .38, .52, .66, .8]) { const r = hullR(u, R) + .05; b.torus(r, .09, 0, 0, -L / 2 + u * L, RIB, { seg: 24, rx: 0 }); }
-  /* overlapping armour plates over the upper half, riveted strips along the spine */
-  for (let i = 0; i < 9; i++) {
-    const u = .16 + i * .085, r = hullR(u, R), z = -L / 2 + u * L;
-    for (const a of [-.95, -.48, 0, .48, .95]) b.box(.9, .07, 1.35, Math.sin(a) * (r + .02), Math.cos(a) * (r + .02), z, i % 2 ? PLATE : ARMOR, { rz: -a, bevel: .02 });
-  }
-  b.box(.22, .1, L * .66, 0, R + .07, -.3, ARMOR2);
-  /* red-star roundel and team bands on the flanks */
-  b.sym(s => {
-    b.cyl(.62, .04, s * (R + .02), .15, 2.6, 't', { rz: HP, seg: 18 });
-    b.cyl(.42, .05, s * (R + .03), .15, 2.6, [0xb52218, 0, 0, .1, 0, .6], { rz: HP, seg: 5 });
-    b.box(.05, .34, 3.2, s * (hullR(.36, R) + .02), -.2, -L / 2 + .36 * L, 't', { rz: s * .08 });
+/* superellipse arc w x (yt - yb) between section angles a0..a1 (0 = +X, HP = top), pushed out by d */
+const arc = (w, yb, yt, e, a0, a1, d = 0, m = 8) => { const out = []; for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m, c = Math.cos(a), s = Math.sin(a); out.push([Math.sign(c) * Math.abs(c) ** (2 / e) * (w / 2 + d), (yt + yb) / 2 + Math.sign(s) * Math.abs(s) ** (2 / e) * ((yt - yb) / 2 + d)]); } return out; };
+/* closed strip over an arc: outer arc out, inner arc back */
+const strip2 = (w, yb, yt, e, a0, a1, d, t) => arc(w, yb, yt, e, a0, a1, d + t).concat(arc(w, yb, yt, e, a0, a1, d).reverse());
+/* five-point star in the [z, y] plane */
+const star = (r, cz, cy) => { const p = []; for (let i = 0; i < 10; i++) { const a = HP + i * PI / 5, q = i % 2 ? r * .4 : r; p.push([cz + Math.cos(a) * q, cy + Math.sin(a) * q]); } return p; };
+/* 7-segment numerals on a flank (plane x = const, reading toward +z on the right side) */
+const SEG7 = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+function numerals(b, str, x, y, z, s, h, col) {
+  const w = h * .52, t = h * .13, step = w + t * 2.2;
+  [...str].forEach((ch, i) => {
+    const cz = z + s * (i - (str.length - 1) / 2) * step * -1;
+    const P = { a: [0, h / 2, w, t], g: [0, 0, w, t], d: [0, -h / 2, w, t], f: [-w / 2, h / 4, t, h / 2], b: [w / 2, h / 4, t, h / 2], e: [-w / 2, -h / 4, t, h / 2], c: [w / 2, -h / 4, t, h / 2] };
+    for (const g of SEG7[ch] || '') { const [dz, dy, lz, ly] = P[g]; b.box(.03, ly, lz, x, y + dy, cz - s * dz, col); }
   });
-  /* cruciform X tail with team-colour tips */
-  for (const a of [PI / 4, -PI / 4, PI * 3 / 4, -PI * 3 / 4]) {
-    b.ext([[-L / 2 + .2, R * .3], [-L / 2 + 3.6, R * .62], [-L / 2 + 2.6, R + 1.7], [-L / 2 + .6, R + 1.9]], .14, 0, 0, 0, ARMOR, { rz: a, bevel: .03 });
-    b.ext([[-L / 2 + .6, R + 1.55], [-L / 2 + 2.75, R + 1.38], [-L / 2 + 2.6, R + 1.7], [-L / 2 + .6, R + 1.9]], .16, 0, 0, 0, 't', { rz: a, bevel: .02 });
+}
+
+/* Atlant-B: a 2030 military build of a large non-rigid airship. Streamlined envelope with nose battens and gore seams,
+   countershaded belly, cruciform X tail with hinged control surfaces, an armoured streamlined gondola with a glazed
+   flight deck, side vectoring ducted fans and a stern pusher (Zeppelin NT layout), a dorsal gun position and a bomb bay. */
+function atlant(b) {
+  const L = 19, R = 2.35, nz = L * .5;
+  const ENV = [0x6a7075, 0, 0, .12, 0, .78], ENV2 = [0x4d5358, 0, 0, .12, 0, .8], SEAM = [0x585e63, 0, 0, .1, 0, .82], CAP = [0x8d9296, 0, 0, .7, 0, .35];
+  const CAR = [0x50564f, 0, 0, .45, 0, .55], CAR2 = [0x3d423c, 0, 0, .5, 0, .5], FIN = [0x5d6368, 0, 0, .15, 0, .7], CTRL = [0x464c51, 0, 0, .15, 0, .72];
+  const WHITEP = [0xe6e6e0, 0, 0, .05, 0, .6], STAR = [0xc4221a, 0, 0, .05, 0, .55], STARB = [0xf2f2ec, 0, 0, .05, 0, .55];
+  /* envelope radius at u (0 nose .. 1 tail): elliptic bow to the maximum at 38%, then a long parabolic run aft */
+  const rAt = u => u < .38 ? R * Math.sqrt(Math.max(0, 1 - ((.38 - u) / .38) ** 2)) : R * Math.max(.06, 1 - ((u - .38) / .62) ** 2) ** .78;
+  const zAt = u => nz - u * L;
+  const prof = [[.001, nz + .02]]; for (let i = 1; i <= 44; i++) { const u = (i / 44) ** 1.15 * .985; prof.push([rAt(u), zAt(u)]); } prof.push([.001, zAt(.985) - .02]);
+  b.lathe(prof.slice().reverse(), 0, 0, 0, ENV, { seg: 36, crease: 1.2 });
+  /* countershaded belly: a darker skin over the lower third */
+  const st = []; for (let i = 1; i < 30; i++) { const u = .03 + i / 30 * .9, r = rAt(u); st.push({ at: zAt(u), pts: strip2(2 * r, -r, r, 2, PI * 1.22, PI * 1.78, .004, .006) }); }
+  b.loft(st, 0, 0, 0, ENV2, { crease: 1.2 });
+  /* gore seams running nose to tail, and the nose cone battens of the mooring cap */
+  for (let k = 0; k < 16; k++) {
+    const a = k * TAU / 16, pts = []; for (let i = 1; i < 24; i++) { const u = .02 + i / 24 * .95, r = rAt(u) + .012; pts.push([Math.cos(a) * r, Math.sin(a) * r, zAt(u)]); }
+    b.tube(pts, .014, SEAM, { seg: 4, n: 46 });
   }
-  /* armoured gondola slung along the belly: slab sides, slit windows, glazed nose */
-  const gy = -R - .55, gz = 1.0, GL = 7.6;
-  b.box(1.9, 1.15, GL, 0, gy, gz, ARMOR, { bevel: .1 });
-  b.box(1.5, .5, GL * .9, 0, gy + .7, gz, ARMOR2, { bevel: .06 });
-  b.loft([{ at: gz + GL / 2 - .02, pts: [[.95, -.57], [.95, .57], [-.95, .57], [-.95, -.57]] }, { at: gz + GL / 2 + 1.0, pts: [[.55, -.45], [.62, .35], [-.62, .35], [-.55, -.45]] }, { at: gz + GL / 2 + 1.35, pts: [[.2, -.3], [.24, .1], [-.24, .1], [-.2, -.3]] }], 0, gy, 0, ARMOR, { crease: .6 });
-  b.loft([{ at: gz + GL / 2 + .3, pts: [[.86, .05], [.9, .45], [-.9, .45], [-.86, .05]] }, { at: gz + GL / 2 + 1.05, pts: [[.5, -.05], [.56, .3], [-.56, .3], [-.5, -.05]] }], 0, gy, 0, 'g', { crease: .6 });
+  for (let k = 0; k < 12; k++) {
+    const a = k * TAU / 12, pts = []; for (const u of [.004, .02, .04, .065]) { const r = rAt(u) + .02; pts.push([Math.cos(a) * r, Math.sin(a) * r, zAt(u)]); }
+    b.tube(pts, .035, CAP, { seg: 4, n: 8 });
+  }
+  b.lathe([[.28, nz - .08], [.2, nz], [.001, nz + .06]], 0, 0, 0, CAP, { seg: 16 });
+  /* markings: red stars with white borders and a bort number on both flanks, a team band aft */
   b.sym(s => {
-    for (let i = 0; i < 6; i++) b.box(.03, .14, .55, s * .96, gy + .22, gz + GL / 2 - .9 - i * 1.05, 'g');
-    b.box(.04, .12, GL * .96, s * .97, gy - .2, gz, 't');
-    /* add-on armour skirts with bolt heads */
-    for (let i = 0; i < 4; i++) b.box(.08, .62, 1.7, s * 1.0, gy - .05, gz - GL / 2 + 1.0 + i * 1.85, PLATE, { bevel: .03 });
-    /* nav lights */
-    b.sph(.09, s * .98, gy + .3, gz + GL / 2 + .1, s > 0 ? GRN : RED, { seg: 6 });
+    const zs = zAt(.62), rs = rAt(.62);
+    b.ext(star(.72, zs, .35), .05, s * (Math.sqrt(rs * rs - .35 * .35) - .01), 0, 0, STARB, { bevel: .005 });
+    b.ext(star(.6, zs, .35), .05, s * (Math.sqrt(rs * rs - .35 * .35) + .015), 0, 0, STAR, { bevel: .005 });
+    const zn = zAt(.33), rn = rAt(.33);
+    numerals(b, '07', s * (Math.sqrt(rn * rn - .45 * .45) + .03), .1, zn, s, .9, WHITEP);
+    const tb = []; for (const u of [.705, .73]) { const r = rAt(u); tb.push({ at: zAt(u), pts: strip2(2 * r, -r, r, 2, s > 0 ? -.55 : PI - .55, s > 0 ? .55 : PI + .55, .006, .01) }); }
+    b.loft(tb, 0, 0, 0, 't', { crease: 1.2 });
   });
-  /* bomb bay doors hanging open with a stick of bombs */
-  b.box(1.2, .06, 3.6, 0, gy - .6, gz - 1.2, BAY);
-  b.sym(s => b.box(.05, .5, 3.5, s * .62, gy - .82, gz - 1.2, ARMOR2, { rz: s * .35 }));
-  for (let i = 0; i < 4; i++) for (const x of [-.28, .28]) {
-    const z = gz - 2.6 + i * .95;
-    b.lathe([[.001, -.45], [.12, -.38], [.16, -.1], [.16, .25], [.1, .42], [.001, .48]], x, gy - .78, z, BOMB, { seg: 10 });
-  }
-  /* searchlight and sensor ball under the nose */
-  b.cyl(.2, .12, 0, gy - .62, gz + GL / 2 + .3, ARMOR2, { seg: 10 }); b.sph(.24, 0, gy - .78, gz + GL / 2 + .3, ARMOR2, { seg: 10 }); b.cyl(.12, .04, 0, gy - .8, gz + GL / 2 + .52, 'g', { rx: HP, seg: 10 });
-  b.cyl(.16, .1, .6, gy - .64, gz + GL / 2 - .3, LAMP, { rx: HP, seg: 10 });
-  /* four engine pods on outriggers, the props spinning */
-  const pods = [[1, -1.2], [-1, -1.2], [1, 3.6], [-1, 3.6]];
-  pods.forEach(([s, z], i) => {
-    const px = s * (R + 1.5), py = -R * .45;
+  /* cruciform X tail: thick airfoil fins with hinged rudders and elevators, team-colour tips and nav lights */
+  const fz = zAt(.83);
+  for (const [a, k] of [[PI / 4, 0], [PI * 3 / 4, 1], [-PI / 4, 2], [-PI * 3 / 4, 3]]) {
+    const Rt = { y: .55, x: 0, z: fz + 1.5, c: 3.5, t: .14 }, Tp = { y: 3.15, x: 0, z: fz + .2, c: 2.0, t: .1 }, Tc = { y: 3.35, x: 0, z: fz + .05, c: 1.75, t: .09 };
+    const o = { rz: a - HP };
     b.part('body');
-    b.box(1.6, .18, .5, s * (R + .55), py, z, ARMOR2, { rz: -s * .22 });
-    b.lathe([[.001, -1.2], [.22, -1.05], [.36, -.6], [.38, .3], [.3, .8], [.16, 1.0], [.001, 1.04]], px, py, z, ARMOR, { seg: 12 });
-    b.torus(.62, .06, px, py, z + 1.18, RIB, { seg: 16 });
-    b.cyl(.07, .1, px, py + .4, z - .9, SOOT, { seg: 6 });
-    prop(b, px, py, z + 1.2, .58, 4, .22, RIB, i ? 'prop' + (i + 1) : 'prop');
-  });
-  /* dorsal 30 mm turret (tracks aircraft) and the ventral one fixed in the body */
-  b.part('turret', [0, R + .1, 3.4]);
-  b.cyl(.55, .3, 0, R + .25, 3.4, ARMOR2, { seg: 12 }); b.box(.7, .32, .8, 0, R + .52, 3.4, ARMOR, { bevel: .05 });
-  b.sym(s => b.cyl(.05, 1.4, s * .14, R + .55, 4.3, 'm', { rx: HP, seg: 6 }));
+    fin(b, [Rt, Tp], FIN, { ...o, r: [0, .72] }); fin(b, [Rt, Tp], CTRL, { ...o, r: [.74, 1] });
+    fin(b, [Tp, Tc], 't', o);
+    /* the Russian tricolour on the two upper fins */
+    if (a > 0) [[.62, .74, WHITEP], [.5, .62, [0x1c48a8, 0, 0, .05, 0, .6]], [.38, .5, STAR]].forEach(([u0, u1, c]) => {
+      const m = (A, B, t) => { const q = {}; for (const k in A) q[k] = A[k] + (B[k] - A[k]) * t; q.t += .012; return q; };
+      fin(b, [m(Rt, Tp, u0), m(Rt, Tp, u1)], c, { ...o, r: [.18, .52] });
+    });
+    const tx = Math.cos(a) * 3.36, ty = Math.sin(a) * 3.36;
+    b.sph(.07, tx, ty, fz + .05, k % 2 ? glow(0x20e050) : glow(0xff2a18), { seg: 6 });
+  }
+  /* stern pusher in a ring duct */
+  const tz = zAt(.985);
+  b.lathe([[.08, tz - .45], [.2, tz - .2], [.22, tz + .2], [.001, tz + .4]], 0, 0, 0, CAP, { seg: 14 });
+  b.lathe([[.88, tz - .2], [.88, tz - .7], [.93, tz - .95], [1.0, tz - .8], [1.0, tz - .3], [.95, tz - .05], [.88, tz - .2]].reverse(), 0, 0, 0, CAR2, { seg: 28, crease: .9 });
+  for (const a of [PI / 4, -PI / 4, PI * 3 / 4, -PI * 3 / 4]) b.box(.06, 1.0, .5, Math.cos(a) * .55, Math.sin(a) * .55, tz - .5, CAR2, { rz: a - HP });
+  prop(b, 0, 0, tz - .55, .82, 5, .26, BLD, 'prop3');
   b.part('body');
-  b.cyl(.42, .28, 0, gy - .7, gz + 2.4, ARMOR2, { seg: 12 }); b.sym(s => b.cyl(.05, 1.1, s * .12, gy - .8, gz + 3.0, 'm', { rx: HP, seg: 6 }));
-  /* warning beacons on the spine and fin tips */
-  b.sph(.12, 0, R + .2, -L / 2 + 3.2, RED, { seg: 6 }); b.sph(.1, 0, R + .2, L / 2 - 4, RED, { seg: 6 });
-  b.meta.muzzle = [0, gy - .9, gz - 1.2]; b.meta.mh = R + 1;
+  /* the gondola: an armoured streamlined car slung under the bow, glazed flight deck forward */
+  const gy = -R - .38, rows = spl([[4.9, .16, -.15, .12, 2], [4.6, .95, -.5, .42, 2.2], [4.0, 1.5, -.72, .6, 2.6], [3.0, 1.7, -.8, .64, 2.9], [-.4, 1.7, -.8, .66, 2.9], [-1.8, 1.55, -.72, .66, 2.7], [-2.6, 1.1, -.48, .62, 2.4], [-3.0, .35, -.1, .5, 2]], 3);
+  b.loft(rows.map(q => fus(q[0], q[1], q[2], q[3], q[4], 0, 24)), 0, gy, 0, CAR, { crease: 1.2 });
+  const glass = rows.filter(q => q[0] > 3.25 && q[0] < 4.75);
+  b.loft(glass.map(q => ({ at: q[0], pts: strip2(q[1], q[2], q[3], q[4], .05, PI - .05, .006, .008) })), 0, gy, 0, 'g', { crease: 1.2 });
+  b.loft(glass.map(q => ({ at: q[0], pts: strip2(q[1], q[2], q[3], q[4], -.7, -.15, .006, .008) })), 0, gy, 0, 'g', { crease: 1.2 });
+  b.loft(glass.map(q => ({ at: q[0], pts: strip2(q[1], q[2], q[3], q[4], PI + .15, PI + .7, .006, .008) })), 0, gy, 0, 'g', { crease: 1.2 });
+  b.sym(s => {
+    /* window strip, armour panel lines, boarding door, team stripe */
+    for (let i = 0; i < 7; i++) b.box(.03, .2, .42, s * .85, gy + .24, 2.75 - i * .62, 'g', { rz: s * .12 });
+    for (let i = 0; i < 6; i++) b.box(.02, .7, .02, s * .855, gy - .2, 2.9 - i * .9, CAR2);
+    b.box(.03, .95, .7, s * .85, gy - .1, -1.4, CAR2);
+    b.box(.03, .08, 5.6, s * .857, gy - .45, .3, 't');
+    /* side vectoring ducted fans on outriggers aft of the car */
+    const ex = s * 2.15, ey = gy + .05, ez = -1.1;
+    b.part('body');
+    b.box(1.3, .16, .55, s * 1.4, ey, ez, CAR2, { bevel: .04 });
+    b.lathe([[.54, ez + .3], [.54, ez - .25], [.6, ez - .42], [.66, ez - .3], [.66, ez + .25], [.62, ez + .45], [.54, ez + .3]].reverse(), ex, ey, 0, CAR, { seg: 24, crease: .9 });
+    b.lathe([[.001, ez - .34], [.1, ez - .3], [.15, ez - .1], [.13, ez + .28], [.001, ez + .36]], ex, ey, 0, CAR2, { seg: 12 });
+    b.box(1.1, .05, .05, ex, ey, ez - .32, CAR2); b.box(.05, 1.1, .05, ex, ey, ez - .32, CAR2);
+    prop(b, ex, ey, ez + .12, .52, 5, .2, BLD, s > 0 ? 'prop' : 'prop2');
+    b.part('body');
+    /* nav lights on the car */
+    b.sph(.06, s * .8, gy + .5, 3.6, s > 0 ? glow(0x20e050) : glow(0xff2a18), { seg: 6 });
+  });
+  /* bomb bay: open doors and a stick of bombs on racks; sensor turret and searchlight under the nose */
+  b.box(1.0, .06, 3.0, 0, gy - .78, .3, [0x111214, 0, 0, .2, 0, .9]);
+  b.sym(s => b.box(.04, .55, 2.9, s * .55, gy - 1.0, .3, CAR2, { rz: s * .4 }));
+  for (let i = 0; i < 4; i++) for (const x of [-.24, .24]) b.lathe([[.001, -.42], [.1, -.36], [.14, -.1], [.14, .22], [.08, .38], [.001, .44]], x, gy - .95, -.9 + i * .8, [0x3f4636, 0, 0, .3, 0, .6], { seg: 10 });
+  b.cyl(.16, .12, 0, gy - .78, 3.9, CAR2, { seg: 10 }); b.sph(.21, 0, gy - .93, 3.9, CAR2, { seg: 12 }); b.cyl(.1, .03, 0, gy - .97, 4.09, 'g', { rx: HP, seg: 10 });
+  b.cyl(.13, .08, .55, gy - .7, 3.3, glow(0xfff2c8), { rx: HP, seg: 10 });
+  /* ventral 30 mm mount under the car tail */
+  b.cyl(.34, .22, 0, gy - .86, -2.0, CAR2, { seg: 12 }); b.sym(s => b.cyl(.04, 1.0, s * .1, gy - .95, -1.4, 'm', { rx: HP, seg: 6 }));
+  /* dorsal gun position: a faired cupola on the envelope crown with twin 30 mm cannon (turns to its target) */
+  const dz = zAt(.24), dy = rAt(.24);
+  b.loft([{ at: dz + 1.0, pts: arc(.2, dy - .1, dy + .02, 2, 0, TAU, 0, 16) }, { at: dz + .4, pts: arc(.9, dy - .2, dy + .28, 2.2, 0, TAU, 0, 16) }, { at: dz - .5, pts: arc(.9, dy - .25, dy + .28, 2.2, 0, TAU, 0, 16) }, { at: dz - 1.2, pts: arc(.2, dy - .2, dy + .02, 2, 0, TAU, 0, 16) }], 0, 0, 0, ENV2, { crease: 1.1 });
+  b.part('turret', [0, dy + .3, dz]);
+  b.cyl(.36, .16, 0, dy + .36, dz, CAR2, { seg: 14 });
+  b.loft([{ at: dz - .35, pts: S.rr(.6, .3, .08, dy + .58) }, { at: dz + .3, pts: S.rr(.5, .26, .08, dy + .56) }], 0, 0, 0, CAR, { crease: .8 });
+  b.sym(s => b.cyl(.035, 1.3, s * .1, dy + .58, dz + .9, 'm', { rx: HP, seg: 6 }));
+  b.cyl(.06, .08, 0, dy + .75, dz + .15, 'g', { seg: 8 });
+  b.part('body');
+  /* anti-collision beacons and whip antennas */
+  b.sph(.09, 0, rAt(.5) + .03, zAt(.5), glow(0xff2a18), { seg: 6 }); b.sph(.09, 0, -rAt(.6) - .03, zAt(.6), glow(0xff2a18), { seg: 6 });
+  b.cyl(.012, .9, .3, gy - .95, 1.5, 'm', { seg: 4 }); b.cyl(.012, .6, -.3, gy - .9, 2.2, 'm', { seg: 4 });
+  b.meta.muzzle = [0, gy - 1.0, .3]; b.meta.mh = R + .6;
 }
 
 function balloon(b) {
