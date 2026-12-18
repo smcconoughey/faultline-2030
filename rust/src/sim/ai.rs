@@ -1138,6 +1138,10 @@ impl Game {
                     if def["w"]["proj"] == "tunnel" && n >= 3 {
                         continue;
                     }
+                    // Two spy balloons are enough to keep an enemy base offline.
+                    if def["spy"].is_object() && n >= 2 {
+                        continue;
+                    }
                     let bw = def["bw"].as_i64().unwrap_or(0) as i32;
                     if bw > 0 && bw_used + bw > bw_cap {
                         continue;

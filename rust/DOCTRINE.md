@@ -36,6 +36,7 @@ shipbuilding industry in the world.
 | Land | Command Track aura, PHL-16 weighted higher in the bot's mix, fewer pure tank spam picks (Type 96B weight 6 to 4.5, ZBL-08 2 to 2.5). |
 | Powers | Rocket Force general now speeds Dongfeng and hypersonic strikes too, no longer a copy of Russia's artillery general. |
 | Sea | Maritime militia swarms, Houbei packs, Renhai. |
+| Air | High-Altitude Balloon (`data/airships.json`), after the balloon that crossed North America in 2023: unarmed, slow and high, its payload hacks enemy buildings it drifts over (shut down, or with upgrades drain credits, or both). Information-first systems warfare from the stratosphere. |
 
 ## Middle East (`ashfall`)
 
@@ -76,6 +77,7 @@ assault groups take the ground. Armor use has fallen sharply since 2023.
 | Faction | Infantry 15% cheaper (was 10%) but now 10% less health; artillery fires 15% faster; units gain veterancy 20% faster (battle-hardened). |
 | Generals | Guards Tank Army is now cope cages and ERA (tanks +15% health, 10% cheaper) and Rocket Troops add Iskander recharge, no longer copies of China's. |
 | Bot | Counts as a mass army; more Shturm, Msta, Lancet, Orlan and Krasukha, fewer tanks; prefers Fire Superiority, then Glide Bombs. |
+| Air | Atlant-B armored bombardment airship (`data/airships.json`), a fictional 2030 military build of RosAeroSystems' Atlant heavy-lift airship: crawls in at 4.5 m/s, armor plate cuts rifle and autocannon damage by 65%, carpet-bombs the ground beneath (pins infantry) and falls in a fireball. Massed fires, delivered from the sky. |
 
 ## North Korea (`korea`)
 

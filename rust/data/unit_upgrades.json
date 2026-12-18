@@ -619,6 +619,19 @@
     "speed": 1.2
    }
   ],
+  "m_balloon": [
+   {
+    "name": "Financial Intrusion",
+    "desc": "Spy balloons drain up to $250 from each enemy building they hack instead of shutting it down.",
+    "spy": 1
+   },
+   {
+    "name": "Full-Spectrum Payload",
+    "desc": "Spy balloons both shut down and drain each building they hack, every 8 s instead of 12, and gain 25% health.",
+    "spy": 2,
+    "hp": 1.25
+   }
+  ],
   "m_wolf": [
    {
     "name": "Armored Chassis",
@@ -1726,6 +1739,20 @@
     "desc": "Su-57s fly 10% faster and gain 15% health.",
     "speed": 1.1,
     "hp": 1.15
+   }
+  ],
+  "r_atlant": [
+   {
+    "name": "Kevlar-Steel Envelope",
+    "desc": "Atlant-B airships gain 30% health and take 20% less damage from splash.",
+    "hp": 1.3,
+    "blast": 0.8
+   },
+   {
+    "name": "KAB-500 Payload",
+    "desc": "Atlant-B bombs deal 25% more damage over 15% more ground.",
+    "dmg": 1.25,
+    "splash": 1.15
    }
   ],
   "r_raptor": [

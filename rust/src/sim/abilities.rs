@@ -100,6 +100,7 @@ pub(crate) fn damage_multiplier(
             m = m * 600 / 1000;
         }
         m = m * target.perks.taken(weapon_kind, source.spec.splash_milli > 0) / 1000;
+        m = m * super::airships::plate(target, weapon_kind) / 1000;
         if (has(td, "era") || target.perks.era)
             && matches!(weapon_kind, DamageKind::Missile | DamageKind::Rocket)
             && tick >= target.era_ready

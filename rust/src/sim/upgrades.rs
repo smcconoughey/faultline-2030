@@ -15,6 +15,7 @@
 //! - `era`: reactive armour (as the T-90), `aps`: active protection (as the
 //!   Armata), `regen`: repairs itself out of combat.
 //! - `cap`: hauler capacity multiplier.
+//! - `spy`: spy balloon payload level (see `airships.rs`).
 //!
 //! Tier II upgrades name a `needs` upgrade and a `req` building role.
 use super::*;
@@ -41,6 +42,8 @@ pub struct Perks {
     pub aps: bool,
     #[serde(default)]
     pub regen: bool,
+    #[serde(default)]
+    pub spy: u8,
 }
 
 impl Perks {
@@ -93,6 +96,9 @@ impl Perks {
         self.era |= json_truthy(&u["era"]);
         self.aps |= json_truthy(&u["aps"]);
         self.regen |= json_truthy(&u["regen"]);
+        if let Some(l) = u["spy"].as_u64() {
+            self.spy = self.spy.max(l.min(9) as u8);
+        }
     }
 }
 

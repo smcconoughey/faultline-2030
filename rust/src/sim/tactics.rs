@@ -119,6 +119,9 @@ pub struct Tactics {
     /// Agents, recruiters and disguises (see `covert.rs`).
     #[serde(default)]
     pub covert: super::covert::Covert,
+    /// Spy balloon: tick its payload is ready to hack again.
+    #[serde(default)]
+    pub spy_ready: u64,
 }
 
 impl Tactics {

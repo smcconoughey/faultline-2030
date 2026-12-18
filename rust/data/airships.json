@@ -1,0 +1,61 @@
+{
+  "about": "Rust-only lighter-than-air craft merged into the catalog at load (data::merge_airships). Units join the catalog, the faction's airfield trains list and its bot armyW. Unit fields follow catalog.json; airship-only fields: mk 'blimp' (hovers, drawn at its own alt), plate (damage taken from bullets and autocannon, as a multiplier), boom {dmg, r} (blows up where it falls: hits enemy ground units and buildings below), spy {r, cd, stun, steal, cd2} (floats over enemy buildings and hacks the nearest one within r every cd seconds: level 0 shuts it down for stun seconds, level 1 (upgrade perk spy 1) drains up to steal credits instead, level 2 does both every cd2 seconds).",
+  "units": {
+    "r_atlant": {
+      "f": "russia",
+      "name": "Atlant-B",
+      "cls": "Armored bombardment airship",
+      "desc": "A slab-sided armored airship the length of a city block, droning in at walking pace. Its steel gondola shrugs off rifles and autocannon (65% less damage from them), so only missiles, cannon and fighters bring it down. Carpet bombing: a stick of eight heavy bombs on everything beneath it, and the blast pins infantry for 2 s. Twin 30 mm turrets keep aircraft off it. When it is shot down it falls burning and explodes on whatever lies below. Needs a Research Institute.",
+      "kind": "unit",
+      "armor": "air",
+      "r": 4.2,
+      "sight": 40,
+      "turn": 0.6,
+      "tags": ["air", "blimp"],
+      "req": "tech",
+      "hp": 2600,
+      "speed": 4.5,
+      "cost": 3200,
+      "time": 34,
+      "fly": true,
+      "alt": 15,
+      "mk": "blimp",
+      "mo": {"type": "atlant"},
+      "plate": 0.35,
+      "boom": {"dmg": 260, "r": 9},
+      "w": {"type": "bomb", "dmg": 130, "range": 9, "reload": 7, "burst": 8, "burstGap": 0.22, "splash": 5.5, "spread": 4, "pin": 2, "bldBonus": 1.3, "proj": "arc"},
+      "w2": {"type": "autocannon", "dmg": 14, "range": 22, "reload": 0.3, "aa": true, "ag": false, "proj": "tracer"}
+    },
+    "m_balloon": {
+      "f": "meridian",
+      "name": "High-Altitude Balloon",
+      "cls": "Spy balloon",
+      "desc": "A white envelope the size of three buses, drifting high with a solar-powered payload of antennas slung beneath, like the one that crossed North America in 2023. Unarmed and slow. Cyber payload: when it floats within 14 of an enemy building it hacks the nearest one every 12 s and shuts it down for 8 s (no production, no fire). Upgrades turn the intrusion into theft: Financial Intrusion drains up to $250 instead, Full-Spectrum Payload does both every 8 s. Its hydrogen goes up in a fireball when it is shot down, hurting enemies below.",
+      "kind": "unit",
+      "armor": "air",
+      "r": 3.2,
+      "sight": 44,
+      "turn": 0.8,
+      "tags": ["air", "blimp", "cyber"],
+      "paint": 1,
+      "hp": 220,
+      "speed": 5,
+      "cost": 900,
+      "time": 14,
+      "fly": true,
+      "alt": 22,
+      "mk": "blimp",
+      "mo": {"type": "balloon"},
+      "boom": {"dmg": 90, "r": 6},
+      "spy": {"r": 14, "cd": 12, "cd2": 8, "stun": 8, "steal": 250}
+    }
+  },
+  "trains": {
+    "russia": {"airfield": ["r_atlant"]},
+    "meridian": {"airfield": ["m_balloon"]}
+  },
+  "armyW": {
+    "russia": {"r_atlant": 1.2},
+    "meridian": {"m_balloon": 1.5}
+  }
+}

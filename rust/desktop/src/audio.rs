@@ -1500,6 +1500,13 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play(Sfx::Cash);
             }
         }
+        GameEvent::Uplinked { owner, victim, stolen, .. } => {
+            if mine(*owner) && *stolen > 0 {
+                play(Sfx::Cash);
+            } else if mine(*victim) {
+                play(Sfx::Alert);
+            }
+        }
         GameEvent::Salvaged { owner, .. } | GameEvent::Siphoned { owner, .. } => {
             if mine(*owner) {
                 play(Sfx::Cash);

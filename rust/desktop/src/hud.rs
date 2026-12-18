@@ -272,6 +272,21 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.alert_ping(at.0, at.1, theme::hex(0xff6040));
             }
         }
+        GameEvent::Uplinked { owner, victim, target, at, stun, stolen, .. } => {
+            let name = m.game().entities.get(&target).and_then(cat::def_of).map_or("building", |d| cat::s(d, "name")).to_owned();
+            let secs = stun / faultline_core::TICKS_PER_SECOND;
+            let what = match (stun > 0, stolen > 0) {
+                (true, true) => format!("{name} offline for {secs} s and ${stolen} drained"),
+                (false, true) => format!("${stolen} drained from the {name}"),
+                _ => format!("{name} offline for {secs} s"),
+            };
+            if mine(owner) {
+                m.msg(&format!("Spy balloon uplink: {what}."), MsgKind::Good, Some("spyb"));
+            } else if mine(victim) {
+                m.msg(&format!("Spy balloon overhead! It hacked us: {what}. Shoot it down."), MsgKind::Warn, Some("spyb"));
+                m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+            }
+        }
         GameEvent::Spotting { id, .. } => {
             if m.game().entities.get(&id).is_some_and(|e| mine(e.owner)) {
                 m.msg("Lookout reporting: enemies around them are revealed. They are exposed while they watch.", MsgKind::Info, Some("spot"));

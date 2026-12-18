@@ -929,16 +929,18 @@ impl App {
                         }
                     }
                     // FL_DUEL=<side 0 ids>;<side 1 ids>: drop those units near the map centre
-                    // (or near FL_DUEL_AT=<x>,<z>).
+                    // (or near FL_DUEL_AT=<x>,<z>), FL_DUEL_GAP metres either side of it.
                     let at: Vec<i32> = std::env::var("FL_DUEL_AT").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|f| (f * 1000.0) as i32).collect()).unwrap_or_default();
                     let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
+                    // FL_DUEL_GAP=<m>: how far each side starts from the centre line (12).
+                    let gap = std::env::var("FL_DUEL_GAP").ok().and_then(|v| v.parse::<f32>().ok()).map_or(12000, |m| (m * 1000.0) as i32);
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
                                     let x = (k as i32 % 4 - 2) * 3000;
                                     let dir = if side == 0 { -1 } else { 1 };
-                                    let z = dir * (12000 + (k as i32 / 4) * 3000);
+                                    let z = dir * (gap + (k as i32 / 4) * 3000);
                                     g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
                                 }
                             }
