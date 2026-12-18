@@ -49,7 +49,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
-          gh release upload desktop-latest Faultline2030-windows-x64.zip --clobber
+          # The label carries the commit; the in-game updater compares it with its own.
+          gh release upload desktop-latest "Faultline2030-windows-x64.zip#Faultline2030-windows-x64.zip (build $GITHUB_SHA)" --clobber
 
   macos:
     runs-on: macos-latest
@@ -95,7 +96,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
-          gh release upload desktop-latest Faultline2030-macos-arm64.zip --clobber
+          # The label carries the commit; the in-game updater compares it with its own.
+          gh release upload desktop-latest "Faultline2030-macos-arm64.zip#Faultline2030-macos-arm64.zip (build $GITHUB_SHA)" --clobber
           gh release delete-asset desktop-latest Faultline2030-macos-universal.zip -y || true
 
   release:

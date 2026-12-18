@@ -15,6 +15,8 @@ Test builds are published from every push to `rust-rewrite` on the [desktop-late
 
 Everything (models, maps, textures, photos and sound) is inside the one executable; there is nothing to install.
 
+After that the game updates itself. It looks at this release once when it starts; when a newer build is there the main menu shows **Update available**, and **Install and restart** in that box (also under Options, Updates) downloads the build, checks it against the SHA-256 GitHub publishes, swaps it in and reopens the game. If the game sits somewhere it cannot write to, it downloads the new build and opens the folder instead.
+
 The builds are not signed with a paid certificate, so the operating system warns the first time:
 
 - **Windows:** SmartScreen says "Windows protected your PC" and names an unknown publisher. Choose **More info**, then **Run anyway**.
