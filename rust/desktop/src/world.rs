@@ -177,7 +177,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let g = m.src.game();
     let half = g.half_extent_milli as f32 / 1000.0;
     if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
-        m.world.map3d = crate::assets3d::world(&m.map_id).map(|w| (m.map_id.clone(), Arc::new(w)));
+        m.world.map3d = crate::assets3d::world(&m.map_id).map(|mut w| {
+            w.starts = g.starts.iter().map(|&(x, z)| (x as f32 / 1000.0, z as f32 / 1000.0)).collect();
+            (m.map_id.clone(), Arc::new(w))
+        });
         m.world.views.clear();
         m.world.fow.clear();
     }
@@ -828,7 +831,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(p) * Mat4::from_rotation_y(rot), inst, |_| None);
         }
     }
-    let sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
+    let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
+    if let Some((_, w)) = &m.world.map3d {
+        let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+        sprites.extend(crate::looks::weather(&look, camera.target, m.cam.dist, time, |x, z| w.height(x, z), crate::prefs::get().low_graphics));
+    }
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu, &m.world.map3d) {
