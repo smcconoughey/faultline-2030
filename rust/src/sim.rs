@@ -2542,20 +2542,38 @@ impl Game {
             let trains = catalog
                 .faction(self.players[owner].faction.key())
                 .and_then(|f| f.get("trains"));
-            let mut rebuild = false;
-            let mut produce = false;
+            let (mut hq, mut builder, mut produce) = (false, false, false);
+            let mut marks = Vec::new();
             for e in self.entities.values().filter(|e| e.owner == owner) {
                 let Some(id) = e.catalog_id.as_deref() else {
                     continue;
                 };
                 if e.kind == EntityKind::Unit {
-                    rebuild |= catalog.unit(id).and_then(|d| d["role"].as_str()) == Some("builder");
-                } else if let Some(role) = catalog.building(id).and_then(|d| d["role"].as_str()) {
-                    rebuild |= role == "hq";
-                    produce |= trains.is_some_and(|t| t.get(role).is_some());
+                    if catalog.unit(id).and_then(|d| d["role"].as_str()) == Some("builder") {
+                        builder = true;
+                        marks.push((e.x, e.z, 8000));
+                    }
+                } else if !civ::is_civ(e) {
+                    if let Some(role) = catalog.building(id).and_then(|d| d["role"].as_str()) {
+                        hq |= role == "hq";
+                        produce |= trains.is_some_and(|t| t.get(role).is_some());
+                    }
+                    marks.push((e.x, e.z, powers::radius_of(e) + 8000));
                 }
             }
-            let exposed = !rebuild && produce;
+            let rebuild = hq || builder;
+            // Lost the means to carry on: what is left shows up for everyone.
+            let exposed = !hq && (builder || produce) && !(builder && produce);
+            if exposed {
+                let team = self.players[owner].team;
+                let foes: std::collections::BTreeSet<u8> =
+                    self.players.iter().map(|p| p.team).filter(|t| *t != team).collect();
+                for t in foes {
+                    for &(x, z, r) in &marks {
+                        self.reveals.push(powers::Reveal { team: t, x, z, r, until: self.tick + 48 });
+                    }
+                }
+            }
             if exposed && !self.players[owner].exposed {
                 self.events.push(GameEvent::Exposed { owner });
             }
@@ -4024,26 +4042,37 @@ impl Game {
                 }
             }
         }
-        let mut rate: BTreeMap<(u32, usize), u32> = BTreeMap::new();
+        // Each site: the best rate per team. Two teams on it hold it contested.
+        let mut rate: BTreeMap<u32, BTreeMap<u8, (u32, usize)>> = BTreeMap::new();
         for (objective, owner, k) in captures {
-            let r = rate.entry((objective, owner)).or_default();
-            *r = (*r).max(k);
-        }
-        for ((objective, owner), k) in rate {
             let team = self.players[owner].team;
+            let r = rate.entry(objective).or_default().entry(team).or_insert((0, owner));
+            if k > r.0 || (k == r.0 && owner < r.1) {
+                *r = (k, owner);
+            }
+        }
+        for (objective, teams) in rate {
+            if teams.len() != 1 {
+                continue;
+            }
+            let (&team, &(k, owner)) = teams.iter().next().expect("one");
             let held = self.objectives[objective as usize]
                 .owner
                 .is_some_and(|o| self.players[o].team == team);
-            let site = &mut self.objectives[objective as usize];
             if held {
                 continue;
             }
-            if site.capture_by != Some(owner) {
+            let by_team = self.objectives[objective as usize]
+                .capture_by
+                .is_some_and(|o| self.players[o].team == team);
+            let site = &mut self.objectives[objective as usize];
+            if !by_team {
                 site.capture_by = Some(owner);
                 site.capture_ticks = 0;
             }
             site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
+                let owner = site.capture_by.unwrap_or(owner);
                 site.owner = Some(owner);
                 site.capture_ticks = 0;
                 self.players[owner].xp += 300_000;

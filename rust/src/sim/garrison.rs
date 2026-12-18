@@ -396,6 +396,25 @@ impl Game {
             u.z = z;
         }
         if heal {
+            // Nobody stays inside a carrier that is gone or changed hands.
+            let stranded: Vec<(EntityId, i32, i32)> = self
+                .entities
+                .values()
+                .filter(|u| {
+                    let Some(c) = u.inside else { return false };
+                    if c == TUNNEL_NETWORK {
+                        !self.entities.values().any(|t| {
+                            t.owner == u.owner && t.construction.is_none() && t.kind == EntityKind::Building && key(t) == TUNNEL_NETWORK
+                        })
+                    } else {
+                        self.entities.get(&c).is_none_or(|c| c.owner != u.owner)
+                    }
+                })
+                .map(|u| (u.id, u.x, u.z))
+                .collect();
+            for (id, x, z) in stranded {
+                self.place_out(id, x, z, false);
+            }
             for u in self.entities.values_mut() {
                 if u.inside == Some(TUNNEL_NETWORK) && u.hp < u.spec.hp {
                     u.hp = (u.hp + (u.spec.hp * 3 / 100).max(1)).min(u.spec.hp);
