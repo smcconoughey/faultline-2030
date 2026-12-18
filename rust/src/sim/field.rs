@@ -221,15 +221,22 @@ impl Game {
             id: building,
             owner,
             building: true,
-            catalog_id: b.catalog_id,
+            catalog_id: b.catalog_id.clone(),
             by: None,
             at: (b.x, b.z),
         });
-        // Anyone inside walks out.
+        // Anyone inside walks out, and the tunnel network empties with its last tunnel.
+        let last_tunnel = super::garrison::key(&b) == super::garrison::TUNNEL_NETWORK
+            && !self.entities.values().any(|t| {
+                t.owner == owner && t.construction.is_none() && super::garrison::key(t) == super::garrison::TUNNEL_NETWORK
+            });
         let out: Vec<EntityId> = self
             .entities
             .values()
-            .filter(|e| e.inside == Some(building))
+            .filter(|e| {
+                e.inside == Some(building)
+                    || (last_tunnel && e.owner == owner && e.inside == Some(super::garrison::TUNNEL_NETWORK))
+            })
             .map(|e| e.id)
             .collect();
         let r = def.and_then(|d| d["size"].as_f64()).unwrap_or(3.0) as i32 * 1000;

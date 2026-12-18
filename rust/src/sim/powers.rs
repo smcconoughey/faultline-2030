@@ -312,6 +312,13 @@ impl Game {
     /// Whether a power cannot be used yet (JS `pl.locked`).
     pub fn power_locked(&self, owner: usize, slot: &PowerSlot) -> bool {
         let p = &self.players[owner];
+        // No base, no fire support.
+        let based = self.entities.values().any(|e| {
+            e.owner == owner && e.kind == EntityKind::Building && e.construction.is_none() && !civ::is_civ(e)
+        });
+        if !based {
+            return true;
+        }
         match catalog().power(&slot.id).and_then(|d| d["gate"].as_str()) {
             Some(gate) => !self.has_completed_role(owner, gate),
             None => {
