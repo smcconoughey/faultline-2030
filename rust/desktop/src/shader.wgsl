@@ -21,6 +21,11 @@ struct G {
   deep: vec4<f32>,
   tri: vec4<f32>,      // 1 / mean colour of the building photo texture, scale
   tints: array<vec4<f32>, 6>, // terrain layer tint, w = uv scale
+  grade_a: vec4<f32>,  // shadow tint (sRGB), saturation
+  grade_b: vec4<f32>,  // highlight tint (sRGB), contrast
+  cloud: vec4<f32>,    // coverage, darkness, 1 / size, wind speed
+  haze: vec4<f32>,     // low mist colour (sRGB), strength
+  patches: vec4<f32>,  // ground colour patches (linear), strength
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -127,11 +132,48 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   return col;
 }
 
-// tone map, sRGB, distance fog, fog of war
-fn finish(c: vec3<f32>, depth: f32, fow_k: f32) -> vec3<f32> {
+// Drifting cloud shadows: 1 in sunlight, down to 1 - darkness under cloud.
+fn clouds(wp: vec3<f32>) -> f32 {
+  if (g.cloud.x < 0.01) {
+    return 1.0;
+  }
+  // Clouds sit high above, so their shadow lands along the sun's direction.
+  let q = (wp.xz - g.sun.xz / max(g.sun.y, 0.2) * (60.0 - wp.y)) * g.cloud.z;
+  let wind = vec2(0.8, 0.45) * g.eye.w * g.cloud.w * g.cloud.z;
+  let a = textureSampleLevel(t_noise, s_rep, q * 0.11 + wind * 0.11, 0.0).r;
+  let b = textureSampleLevel(t_noise, s_rep, q * 0.27 + wind * 0.2 + vec2(0.37, 0.71), 0.0).g;
+  let c = textureSampleLevel(t_noise, s_rep, q * 0.7 + wind * 0.3 + vec2(0.13, 0.29), 0.0).b;
+  let n = a * 0.6 + b * 0.3 + c * 0.1;
+  let t = 1.0 - g.cloud.x;
+  let k = smoothstep(t * 0.9 + 0.05 - 0.07, t * 0.9 + 0.05 + 0.09, n);
+  return 1.0 - k * g.cloud.y;
+}
+
+fn lumi(c: vec3<f32>) -> f32 {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// tone map, sRGB, distance fog, low mist, colour grade, fog of war
+fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   var o = to_srgb(aces(c));
+  // Mist pools in the low ground and thickens with distance.
+  if (g.haze.w > 0.0) {
+    let n = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.002, 0.0), 0.0).g;
+    let low = smoothstep(4.5, -0.5, wp.y) * (0.55 + 0.45 * n);
+    let far = smoothstep(60.0, 420.0, depth);
+    o = mix(o, g.haze.rgb, clamp(g.haze.w * (low * 0.55 + far * 0.6), 0.0, 0.8));
+  }
   o = mix(o, g.fog.rgb, smoothstep(g.fog.w, g.misc.x, depth));
-  return o * fow_k;
+  // Grade: tint the shadows and highlights, then saturation and contrast.
+  let l = lumi(o);
+  let st = g.grade_a.rgb / max(lumi(g.grade_a.rgb), 0.02);
+  let ht = g.grade_b.rgb / max(lumi(g.grade_b.rgb), 0.02);
+  o = o * mix(vec3(1.0), st, (1.0 - l) * (1.0 - l) * 0.2);
+  o = o * mix(vec3(1.0), ht, l * l * 0.2);
+  let l2 = lumi(o);
+  o = mix(vec3(l2), o, g.grade_a.w);
+  o = (o - 0.45) * g.grade_b.w + 0.45;
+  return clamp(o, vec3(0.0), vec3(1.0)) * fow_k;
 }
 fn fow_at(xz: vec2<f32>) -> f32 {
   let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
@@ -189,6 +231,11 @@ fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
   }
   return (h - near / 8.0) * 0.65 + (h - far / 8.0) * 0.35;
 }
+// Sedimentary banding on cliffs and steep rock.
+fn strata(wp: vec3<f32>, n: f32) -> f32 {
+  let y = wp.y + n * 1.4 + sin(wp.x * 0.05 + wp.z * 0.04) * 0.8;
+  return 0.9 + 0.1 * sin(y * 3.3) + 0.06 * sin(y * 8.1 + 1.3);
+}
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let suv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
@@ -230,7 +277,7 @@ fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
     let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
     let pr = vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z;
     let w = hb(sp.g, n3 * 0.5 + n2 * 0.5);
-    col = mix(col, a2 * (0.82 + 0.36 * n2), w);
+    col = mix(col, a2 * (0.82 + 0.36 * n2) * strata(wp, n2), w);
     pert = mix(pert, pr * 1.5, w);
     rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
   }
@@ -273,9 +320,17 @@ fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
     let qy = lay(2, p, gx.xz, gy.xz);
     let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
     let w = hb(steep, n3 * 0.5 + n2 * 0.5);
-    col = mix(col, a2 * (0.82 + 0.36 * n2), w);
+    col = mix(col, a2 * (0.82 + 0.36 * n2) * strata(wp, n2), w);
     pert = mix(pert, (vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z) * 1.5, w);
     rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
+  }
+  // Big soft colour patches (meadow and bare earth, lichen, soot...) so the
+  // ground never reads as one flat tile.
+  if (g.patches.w > 0.0) {
+    let pn = nz(p + vec2(71.0, 13.0), gx.xz, gy.xz, 0.0045).g * 0.6 + n1 * 0.4;
+    let pk = g.patches.w * smoothstep(0.42, 0.7, pn) * open;
+    let hue = mix(vec3(1.0), g.patches.rgb / max(lumi(g.patches.rgb), 0.01), 0.55);
+    col = mix(col, lumi(col) * hue * 0.92, pk);
   }
   // Elevation: sun-bleached, drier ground up high, deeper colour in the lows.
   let hi = smoothstep(3.6, 9.0, wp.y) * (1.0 - i.skirt);
@@ -288,17 +343,25 @@ fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
   let ao = clamp(1.0 + pr * 0.075, 0.72, 1.15);
   col = col * ao;
   col = col * (0.9 + 0.2 * n4);
-  let wet = smoothstep(0.7, 0.05, wp.y);
-  col = mix(col, col * vec3(0.55, 0.56, 0.56), wet);
+  let wet = smoothstep(0.55, 0.0, wp.y);
+  col = mix(col, col * vec3(0.66, 0.68, 0.68), wet);
   rg = mix(rg, 0.25, wet * 0.8);
+  // Caustics dance over the shallow bed.
+  if (wp.y < 0.04 && g.misc.w < 0.5) {
+    let t = g.eye.w;
+    let ca = textureSampleLevel(t_noise, s_rep, p * 0.045 + vec2(t * 0.011, t * 0.007), 0.0).r;
+    let cb = textureSampleLevel(t_noise, s_rep, p * 0.052 - vec2(t * 0.009, -t * 0.012), 0.0).g;
+    let caus = pow(1.0 - abs(ca - cb), 10.0);
+    col += col * caus * 1.4 * smoothstep(0.04, -0.6, wp.y) * smoothstep(-4.5, -1.2, wp.y);
+  }
   // Light the ground as if its slopes were steeper than they are, so gentle
   // hills still show a lit and a shaded side from the high RTS camera.
   let wl = normalize(vec3(wn.x * 1.9, wn.y, wn.z * 1.9));
   let n = normalize(wl + pert * 1.7);
   let v = normalize(g.eye.xyz - wp);
-  let c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.35, shadow(wp));
+  let c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.35, shadow(wp) * clouds(wp));
   let fw = fow_at(wp.xz);
-  return vec4(finish(c, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6)), 1.0);
+  return vec4(finish(c, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), 1.0);
 }
 
 /* ---------- water ---------- */
@@ -320,36 +383,64 @@ fn ns(uv: vec2<f32>) -> vec4<f32> {
   let wp = i.w.xyz;
   let uv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   let depth = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
+  if (depth < -0.12) {
+    discard;
+  }
   let ice = g.misc.w;
   let p = wp.xz;
   let t = g.eye.w * (1.0 - ice);
+  // Two swells crossing, and a fine chop on top.
   let a = ns(p * 0.035 + t * 0.012).r;
   let b = ns(p * 0.09 - t * 0.017).g;
   let ax = ns(p * 0.035 + vec2(0.012, 0.0) + t * 0.012).r;
   let az = ns(p * 0.035 + vec2(0.0, 0.012) + t * 0.012).r;
   let bx = ns(p * 0.09 + vec2(0.012, 0.0) - t * 0.017).g;
   let bz = ns(p * 0.09 + vec2(0.0, 0.012) - t * 0.017).g;
-  let n = normalize(vec3((a - ax) * 5.0 + (b - bx) * 3.0, 1.0, (a - az) * 5.0 + (b - bz) * 3.0));
+  let c0 = ns(p * 0.31 + vec2(t * 0.04, -t * 0.03)).b;
+  let cx = ns(p * 0.31 + vec2(0.012, 0.0) + vec2(t * 0.04, -t * 0.03)).b;
+  let cz = ns(p * 0.31 + vec2(0.0, 0.012) + vec2(t * 0.04, -t * 0.03)).b;
+  let n = normalize(vec3((a - ax) * 5.0 + (b - bx) * 3.0 + (c0 - cx) * 1.2, 1.0, (a - az) * 5.0 + (b - bz) * 3.0 + (c0 - cz) * 1.2));
   let vd = normalize(g.eye.xyz - wp);
-  let fr = pow(1.0 - max(dot(n, vd), 0.0), 3.0);
-  var col = mix(g.shallow.rgb, g.deep.rgb, smoothstep(0.0, 2.8, depth));
-  col = mix(col, g.env_top.rgb, fr * 0.55 + 0.06);
-  let spec = pow(max(dot(reflect(-g.sun.xyz, n), vd), 0.0), 90.0);
-  col += vec3(1.0, 0.95, 0.85) * spec * 1.6;
-  let foam = smoothstep(0.42, 0.02, depth) * (0.45 + 0.55 * smoothstep(0.35, 0.7, b + sin(g.eye.w * 1.3 + a * 8.0) * 0.12));
-  col = mix(col, vec3(0.95), foam * 0.75);
-  var al = max(mix(0.5, 0.93, smoothstep(0.0, 1.6, depth)), foam);
+  let ndv = max(dot(n, vd), 0.0);
+  let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+  let cl = clouds(wp);
+  let sky_l = (0.55 + 0.45 * cl);
+  // Water colour: turquoise over sand, deepening to the ocean colour.
+  var col = mix(g.shallow.rgb * 1.12, g.shallow.rgb, smoothstep(0.0, 0.5, depth));
+  col = mix(col, g.deep.rgb, smoothstep(0.25, 2.4, depth));
+  col = col * (0.82 + 0.18 * a) * mix(1.0, 0.75, (1.0 - cl));
+  // Light scattering up through the near side of each swell.
+  col += g.shallow.rgb * 0.1 * smoothstep(0.55, 0.75, a + b * 0.3) * smoothstep(0.3, 2.5, depth);
+  // Sky reflection.
+  let r = reflect(-vd, n);
+  let refl = mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y * 1.4, 0.0, 1.0)) * sky_l;
+  col = mix(col, refl, clamp(fr * 1.3 + 0.05, 0.0, 0.6));
+  // Sun glint and glitter on the chop.
+  let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
+  let spec = pow(rs, 90.0) * 1.4 + pow(rs, 600.0) * 6.0 * smoothstep(0.55, 0.8, c0);
+  col += g.sun_col.rgb * 0.38 * spec * cl;
+  // Surf: a band where the water meets the shore and lines rolling in.
+  let brk = smoothstep(0.35, 0.75, b + c0 * 0.5);
+  let edge = smoothstep(0.3, 0.0, depth);
+  let roll = smoothstep(0.75, 1.0, sin(depth * 7.0 - g.eye.w * 1.6 + a * 7.0)) * smoothstep(1.1, 0.15, depth) * brk;
+  let foam = clamp(edge * (0.55 + 0.45 * brk) + roll * 0.8, 0.0, 1.0);
+  col = mix(col, vec3(0.92, 0.95, 0.96) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.9, foam * 0.8);
+  var al = max(mix(0.42, 0.95, smoothstep(0.0, 2.2, depth)), foam);
   if (ice > 0.5) {
-    let cr = smoothstep(0.012, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.5;
-    col = mix(vec3(0.80, 0.88, 0.93), vec3(0.62, 0.76, 0.86), a) + spec * 0.3 - cr * 0.22;
-    col = mix(col, vec3(0.93), smoothstep(0.5, 0.0, depth));
+    // Frozen water: wind-polished blue ice, cracks, and snow drifted across it.
+    let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.7 + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.4;
+    let drift = smoothstep(0.4, 0.72, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3);
+    let clear = mix(vec3(0.36, 0.56, 0.7), vec3(0.52, 0.7, 0.82), b);
+    col = mix(clear, vec3(0.86, 0.91, 0.96), drift);
+    col = mix(col, vec3(0.9, 0.93, 0.96), smoothstep(0.6, 0.0, depth));
+    col -= crack * vec3(0.16, 0.12, 0.08) * (1.0 - drift);
+    let gl = pow(max(dot(reflect(-g.sun.xyz, vec3(0.0, 1.0, 0.0)), vd), 0.0), 18.0);
+    col += g.sun_col.rgb * 0.06 * gl * (1.0 - drift) * cl;
+    col = col * mix(1.0, 0.8, 1.0 - cl);
     al = 1.0;
   }
-  if (depth < -0.12) {
-    discard;
-  }
   let fw = fow_at(wp.xz);
-  return vec4(finish(col, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6)), al);
+  return vec4(finish(col, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), al);
 }
 
 /* ---------- models (makeMat) ---------- */
@@ -463,6 +554,13 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     diff = diff * lf.rgb;
     tn = vec3(1.0);
   }
+  // Foliage recoloured for the map's season (autumn woods, dry grass...),
+  // keeping its light and dark: leaves only, never trunks.
+  if (fol && i.dust.w > 0.0) {
+    let leafy = select(smoothstep(0.004, 0.035, diff.g - max(diff.r, diff.b)), 1.0, i.kind == 2u);
+    let rc = i.dust.rgb * (lumi(diff) / max(lumi(i.dust.rgb), 0.01));
+    diff = mix(diff, rc, leafy * i.dust.w);
+  }
   let wr = vn3(i.obj * 7.0) * 0.5 + vn3(i.obj * 23.0) * 0.5;
   let card = i.kind == 2u;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
@@ -520,7 +618,7 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
   }
-  var c = shade(albedo, n, v, rough, metal, 1.0, shadow(i.w.xyz));
+  var c = shade(albedo, n, v, rough, metal, 1.0, shadow(i.w.xyz) * clouds(i.w.xyz));
   c += albedo * emis * 3.5 + vec3(1.0, 0.85, 0.6) * i.pc.w;
   // Rim light: silhouettes pick up the sky so units read against the ground.
   if (!fol) {
@@ -529,7 +627,7 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   }
   c = min(c, vec3(30.0));
   let fw = fow_at(i.w.xz);
-  return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw)), 1.0);
+  return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw), i.w.xyz), 1.0);
 }
 
 // placement ghost: flat translucent tint

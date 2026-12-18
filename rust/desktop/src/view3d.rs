@@ -16,10 +16,6 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const MSAA: u32 = 4;
 const SHADOW: u32 = 2048;
-/// Direction to the sun (SUN in render.js).
-pub fn sun_dir() -> Vec3 {
-    Vec3::new(0.5, 0.78, 0.38).normalize()
-}
 
 /// One model part drawn once: its transform and material.
 #[repr(C)]
@@ -173,6 +169,15 @@ struct Globals {
     deep: [f32; 4],
     tri: [f32; 4],
     tints: [[f32; 4]; 6],
+    /// Colour grade: shadow tint (sRGB) + saturation, highlight tint + contrast.
+    grade_a: [f32; 4],
+    grade_b: [f32; 4],
+    /// Cloud shadows: coverage, darkness, 1 / size, wind speed.
+    cloud: [f32; 4],
+    /// Low mist: sRGB colour, strength.
+    haze: [f32; 4],
+    /// Ground colour patches: linear colour, strength.
+    patch: [f32; 4],
 }
 
 #[repr(C)]
@@ -347,11 +352,6 @@ fn noise_rgba() -> Vec<u8> {
         }
     }
     d
-}
-
-fn hex4(h: u32, k: f32) -> [f32; 4] {
-    let c = assets3d::hex_linear(h);
-    [c[0] * k, c[1] * k, c[2] * k, 0.0]
 }
 
 /* ---------- pipelines ---------- */
@@ -683,7 +683,7 @@ pub fn civ_inst() -> Inst {
 }
 
 /// Scenery instances (trees, rocks, clutter) for a map, as draws.
-pub fn scenery(w: &World) -> Vec<Draw> {
+pub fn scenery(w: &World, look: &crate::looks::Look) -> Vec<Draw> {
     let models = assets3d::models();
     let mut out = Vec::new();
     let place = |out: &mut Vec<Draw>, id: &str, p: &assets3d::Place, sy: f32, dy: f32, tint: [f32; 4], dust: f32| {
@@ -699,9 +699,22 @@ pub fn scenery(w: &World) -> Vec<Draw> {
     };
     // Nothing grows up through a bridge deck.
     let open = |p: &assets3d::Place| !w.decks.iter().any(|d| d.at(p.x, p.z).is_some());
+    // Foliage takes one of the look's two leaf colours, or a blend of them,
+    // per tree (white keeps the model's own green).
+    let (la, lb) = (crate::looks::hue(look.leaf_a), crate::looks::hue(look.leaf_b));
     for (i, (t, p)) in w.trees.iter().enumerate().filter(|(_, (_, p))| open(p)) {
         let ty = w.tree_types.get(*t as usize).map_or("oak", String::as_str);
-        place(&mut out, &format!("tree:{ty}"), p, 0.9 + (i % 5) as f32 * 0.05, -0.1, [1.0, 1.0, 1.0, 1.0], 0.0);
+        let k = crate::dressing::hash(p.x, p.z, 7);
+        let mut hue = if k < 0.45 { la } else { lb };
+        if k > 0.8 {
+            hue = [(la[0] + lb[0]) * 0.5, (la[1] + lb[1]) * 0.5, (la[2] + lb[2]) * 0.5, (la[3] + lb[3]) * 0.5];
+        }
+        let v = 0.88 + crate::dressing::hash(p.x, p.z, 8) * 0.24;
+        let before = out.len();
+        place(&mut out, &format!("tree:{ty}"), p, 0.9 + (i % 5) as f32 * 0.05, -0.1, [v, v, v, 1.0], 0.0);
+        for d in &mut out[before..] {
+            d.inst.dust = hue;
+        }
     }
     let rock = w.bio_rgb("rock");
     for (i, p) in w.rocks.iter().enumerate().filter(|(_, p)| open(p)) {
@@ -844,7 +857,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let la = texture(device, queue, "layers a", size, size, 6, &a, srgb, true, true);
     let ln = texture(device, queue, "layers n", size, size, 6, &nn, lin, true, true);
 
-    let bio = &w.info["bio"];
     let colors: Vec<[f32; 3]> = (0..6)
         .map(|k| {
             let c = &w.info["layerColors"][k];
@@ -861,26 +873,39 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         tints[k][3] = scales[k];
     }
     let base_rgb = w.bio_rgb("base");
-    let sky = bio["sky"].as_array().cloned().unwrap_or_default();
-    let fog_hex = bio["fog"].as_u64().unwrap_or(0xc0c0c0) as u32;
-    let hemi = bio["hemi"].as_array().cloned().unwrap_or_default();
+    let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
+    for k in 0..6 {
+        for c in 0..3 {
+            tints[k][c] *= look.layers[k][c];
+        }
+    }
+    let lin4 = |h: u32, k: f32| {
+        let c = crate::looks::lin(h);
+        [c[0] * k, c[1] * k, c[2] * k, 0.0]
+    };
+    let srgb4 = |h: u32, w: f32| [((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0, w];
     let base = Globals {
         vp: Mat4::IDENTITY.to_cols_array_2d(),
         svp: Mat4::IDENTITY.to_cols_array_2d(),
         eye: [0.0; 4],
-        sun: { let s = sun_dir(); [s.x, s.y, s.z, 1.02] },
-        sun_col: { let c = hex4(bio["sun"].as_u64().unwrap_or(0xffffff) as u32, w.bio_f("sunI")); [c[0], c[1], c[2], 0.0] },
-        hemi_sky: hex4(hemi.first().and_then(|v| v.as_u64()).unwrap_or(0xffffff) as u32, w.bio_f("ambI")),
-        hemi_gnd: hex4(hemi.get(1).and_then(|v| v.as_u64()).unwrap_or(0x444444) as u32, w.bio_f("ambI")),
-        env_top: hex4(sky.first().and_then(|v| v.as_u64()).unwrap_or(0xa0c0e0) as u32, 1.0),
-        env_hor: hex4(sky.get(1).and_then(|v| v.as_u64()).unwrap_or(0xe0e0e0) as u32, 1.0),
+        sun: { let s = look.sun_dir(); [s.x, s.y, s.z, look.exposure] },
+        sun_col: lin4(look.sun, look.sun_i),
+        hemi_sky: lin4(look.hemi_sky, look.amb_i),
+        hemi_gnd: lin4(look.hemi_gnd, look.amb_i),
+        env_top: lin4(look.env_top, 1.0),
+        env_hor: lin4(look.env_hor, 1.0),
         env_gnd: [base_rgb[0], base_rgb[1], base_rgb[2], 0.0],
-        fog: [((fog_hex >> 16) & 255) as f32 / 255.0, ((fog_hex >> 8) & 255) as f32 / 255.0, (fog_hex & 255) as f32 / 255.0, 160.0],
-        misc: [620.0, 1.0 / (half * 2.0), half, if w.ice { 1.0 } else { 0.0 }],
-        shallow: { let c = w.bio_rgb("shallow"); [c[0], c[1], c[2], 0.0] },
-        deep: { let c = w.bio_rgb("deep"); [c[0], c[1], c[2], 0.0] },
+        fog: srgb4(look.fog, look.fog_near),
+        misc: [look.fog_far, 1.0 / (half * 2.0), half, if w.ice { 1.0 } else { 0.0 }],
+        shallow: lin4(look.shallow, 1.0),
+        deep: lin4(look.deep, 1.0),
         tri: [res.tri_k[0], res.tri_k[1], res.tri_k[2], 0.22],
         tints,
+        grade_a: srgb4(look.shade_tint, look.sat),
+        grade_b: srgb4(look.light_tint, look.contrast),
+        cloud: [look.clouds, look.cloud_dark, 1.0 / look.cloud_size.max(1.0), 1.6],
+        haze: srgb4(look.haze, look.haze_k),
+        patch: { let c = crate::looks::lin(look.patch); [c[0], c[1], c[2], look.patch_k] },
     };
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("battlefield"),
@@ -904,7 +929,11 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&res.tri_a.view) },
         ],
     });
-    let mut sc = scenery(&w);
+    let mut sc = scenery(&w, &look);
+    sc.extend(crate::dressing::ground_cover(&w, &look));
+    if std::env::var_os("FL_COUNT").is_some() {
+        eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
+    }
     let scenery = (!sc.is_empty()).then(|| {
         let (insts, ranges) = pack(&mut sc);
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&insts), usage: wgpu::BufferUsages::VERTEX }), ranges)
@@ -1066,7 +1095,7 @@ impl CallbackTrait for Frame {
         gl.vp = self.camera.view_proj.to_cols_array_2d();
         let eye = self.camera.eye();
         gl.eye = [eye.x, eye.y, eye.z, self.time];
-        let sun = sun_dir();
+        let sun = Vec3::new(gl.sun[0], gl.sun[1], gl.sun[2]);
         let c = self.camera.target;
         let r = self.camera.distance * 1.15 + 36.0;
         // Snap the shadow camera to its texels so shadows don't shimmer as the camera pans.
