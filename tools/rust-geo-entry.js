@@ -35,6 +35,14 @@ function crateModel() {
   const chute = solid([[dome, 0xe9e2cf], [back, 0xe9e2cf], ...lines]);
   return { parts: [{ name: 'body', geo: body }, { name: 'chute', geo: chute }] };
 }
+/* one 6 m bay of a two-lane concrete causeway bridge, 9 m wide, deck top at y = 0, running along x */
+function bridgeModel() {
+  const CONC = 0xb9b5aa, DECKC = 0x55565a, L = [[new THREE.BoxGeometry(6.04, .5, 9), CONC, 0, -.25], [new THREE.BoxGeometry(6.04, .06, 7), DECKC, 0, .02], [new THREE.BoxGeometry(6.04, .7, .5), CONC, 0, -.85, 3.2], [new THREE.BoxGeometry(6.04, .7, .5), CONC, 0, -.85, -3.2]];
+  for (const z of [-4.3, 4.3]) { L.push([new THREE.BoxGeometry(6.04, .45, .3), CONC, 0, .22, z], [new THREE.BoxGeometry(6.04, .08, .1), 0xd8d8d8, 0, .95, z]); for (const x of [-2, 0, 2]) L.push([new THREE.BoxGeometry(.1, .55, .1), 0xd8d8d8, x, .7, z]); }
+  L.push([new THREE.BoxGeometry(1.2, .08, .16), 0xe8d87a, 0, .06, 0]);
+  const pier = solid([[new THREE.BoxGeometry(1, .6, 8.2), CONC, 0, -.8], [new THREE.CylinderGeometry(.55, .6, 6, 10), CONC, 0, -4, 2.6], [new THREE.CylinderGeometry(.55, .6, 6, 10), CONC, 0, -4, -2.6]]);
+  return { parts: [{ name: 'body', geo: solid(L) }, { name: 'pier', geo: pier }] };
+}
 /* rally flag (rallyM in render.js) */
 function rallyModel() {
   const pole = solid([[new THREE.CylinderGeometry(.06, .06, 3.4, 5), 0xdddddd, 0, 1.7]]);
@@ -135,6 +143,7 @@ export function exportModels() {
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
+  model('prop:bridge', bridgeModel());
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
   for (const [id, [style, type, v, snow, cw, cd]] of CIV) {
@@ -160,7 +169,7 @@ export function exportMaps() {
     const means = lids.map(id => MEANS[id] || [.5, .5, .5]);
     const trees = [...new Set(M.trees.map(t => t.type))];
     const cl = CLUTTER[def.biome] || [['grass', 0x7aa84a, 1]];
-    const info = { id: def.id, biome: def.biome, sea: !!def.sea, N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
+    const info = { id: def.id, biome: def.biome, sea: !!(def.sea || def.ocean), N, V, HALF, bio, layers: lids, layerColors: lcol, layerMeans: means, trees, clutter: cl.map(c => c[0] + ':' + c[1].toString(16)) };
     w.raw(Buffer.from('FLW1')); w.str(JSON.stringify(info));
     const ht = new Int16Array(V * V); for (let i = 0; i < V * V; i++) ht[i] = Math.round(clamp(M.HT[i], -300, 300) * 100); w.raw(ht);
     const sp = M.buildSplat(); w.u32(sp.SP); w.raw(sp.data);
@@ -185,6 +194,9 @@ export function exportMaps() {
       if (!CIV.has(ruin)) CIV.set(ruin, [bio.civ, 'ruin', v, snow, c.w, c.d]);
       w.str(id); for (const v of [c.x, c.y, c.z, c.rot, c.w, c.d]) w.f32(v);
     }
+    /* bridge spans: straight runs of deck, end to end and width */
+    const spans = []; for (const b of M.bridges || []) for (let i = 1; i < b.pts.length; i++) spans.push([...b.pts[i - 1], ...b.pts[i], b.w]);
+    w.u32(spans.length); for (const sp of spans) for (const v of sp) w.f32(v);
     /* minimap colours */
     const rgba = M.miniColors(), mini = Buffer.alloc(N * N * 3);
     for (let i = 0; i < N * N; i++) { mini[i * 3] = rgba[i * 4]; mini[i * 3 + 1] = rgba[i * 4 + 1]; mini[i * 3 + 2] = rgba[i * 4 + 2]; }

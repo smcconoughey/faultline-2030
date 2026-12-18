@@ -544,7 +544,7 @@ impl Game {
             }
             let ok = grid.as_ref().is_none_or(|(t, g)| {
                 let (a, b) = t.world_cell(x as i32, z as i32);
-                t.walkable_cell(a, b, true) && !g.blocked(a, b)
+                t.walkable_cell(a, b, true) && !t.bridge_cell(a, b) && !g.blocked(a, b)
             });
             if ok {
                 slots.push((x as i32, z as i32));

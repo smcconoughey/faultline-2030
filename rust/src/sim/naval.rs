@@ -22,7 +22,7 @@
 
 use serde_json::Value;
 
-use super::ai::{BotMemory, Stance};
+use super::ai::{BotMemory, Landing, Stance};
 use super::powers::{hypot, radius_of};
 use super::rounds::Round;
 use super::*;
@@ -38,6 +38,9 @@ const DOCK_RUN: i32 = 12_000;
 /// Ships keep this much water either side on a straight run, milli-units.
 const HULL: i32 = 900;
 
+/// How far a landing craft's ramp reaches to dry ground, in cells.
+pub const RAMP_CELLS: i32 = 8;
+
 /// Per-unit naval state.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sea {
@@ -48,6 +51,9 @@ pub struct Sea {
     pub board_ticks: u16,
     /// Militia trawlers: other trawlers close by.
     pub swarm: u8,
+    /// Landing craft: sent to a point ashore, it unloads when it beaches.
+    #[serde(default)]
+    pub land: bool,
 }
 
 pub fn def_is_naval(d: &Value) -> bool {
@@ -417,6 +423,30 @@ impl Game {
         }
         if self.tick % 30 == 0 {
             self.dock_repairs();
+        }
+        if self.tick % 10 == 0 {
+            self.beach_landings();
+        }
+    }
+
+    /// Landing craft sent ashore unload once they stop at the beach.
+    fn beach_landings(&mut self) {
+        let ready: Vec<(EntityId, usize)> = self
+            .entities
+            .values()
+            .filter(|e| {
+                e.sea.land
+                    && e.path_index >= e.path.len()
+                    && distance_sq(e.x, e.z, e.sea.goal.0, e.sea.goal.1) < 3000_i64.pow(2)
+            })
+            .map(|e| (e.id, e.owner))
+            .collect();
+        for (id, owner) in ready {
+            let _ = self.unload(owner, id, None);
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.sea.land = false;
+                e.order = Order::Idle;
+            }
         }
     }
 
@@ -809,7 +839,8 @@ impl Game {
                 e.kind == EntityKind::Building && abilities::unit_def(e).is_some_and(is_yard)
             })
             .collect();
-        let ships: Vec<&Entity> = mine.iter().filter(|e| is_naval(e)).collect();
+        let craft: Vec<&Entity> = mine.iter().filter(|e| is_naval(e) && garrison::is_carrier(e)).collect();
+        let ships: Vec<&Entity> = mine.iter().filter(|e| is_naval(e) && !garrison::is_carrier(e)).collect();
         let fleet_value: f64 = ships
             .iter()
             .map(|e| f64::from(e.spec.cost) * f64::from(e.hp) / f64::from(e.spec.hp.max(1)))
@@ -877,6 +908,7 @@ impl Game {
         if self.tick % 60 >= 15 {
             return;
         }
+        self.bot_landing(owner, level, a, &mine, &craft, &yards, ships.len(), home_sea, target_sea, t);
         // Fleet orders.
         let attackers: Vec<&Entity> = ships
             .iter()
@@ -993,5 +1025,153 @@ impl Game {
         }
         // Skiffs go for whatever enemy vessel is limping nearby (update_boarding
         // does the rest); drone boats ride with the fleet.
+    }
+
+    /// Bot landings: build a landing craft, load a squad from the home army,
+    /// put it ashore beside the enemy base and keep it attacking.
+    #[allow(clippy::too_many_arguments)]
+    fn bot_landing(
+        &mut self,
+        owner: usize,
+        level: u8,
+        a: &mut BotMemory,
+        mine: &[Entity],
+        craft: &[&Entity],
+        yards: &[&Entity],
+        warships: usize,
+        home_sea: (i32, i32),
+        target_sea: (i32, i32),
+        t: f64,
+    ) {
+        let catalog = crate::data::GameCatalog::embedded();
+        let team = self.players[owner].team;
+        // The enemy building nearest the fleet's objective is where troops go.
+        let goal = self
+            .entities
+            .values()
+            .filter(|b| b.kind == EntityKind::Building && b.owner < self.players.len() && self.players[b.owner].team != team)
+            .filter(|b| !abilities::unit_def(b).is_some_and(|d| json_truthy(&d["civ"])))
+            .map(|b| (distance_sq(b.x, b.z, target_sea.0, target_sea.1), (b.x, b.z)))
+            .min()
+            .map(|b| b.1);
+        // Troops already ashore keep pushing.
+        if let Some(goal) = goal {
+            let ashore: Vec<EntityId> = mine
+                .iter()
+                .filter(|e| {
+                    a.stance.get(&e.id) == Some(&Stance::Landing)
+                        && e.inside.is_none()
+                        && matches!(e.order, Order::Idle)
+                        && a.landing.as_ref().is_none_or(|l| !l.squad.contains(&e.id))
+                })
+                .map(|e| e.id)
+                .collect();
+            if !ashore.is_empty() {
+                let _ = self.command(owner, Command::AttackMove { ids: ashore, x: goal.0, z: goal.1 });
+            }
+        }
+        if let Some(l) = a.landing.clone() {
+            let Some(c) = craft.iter().find(|c| c.id == l.craft) else {
+                // Sunk: whoever was not aboard goes back to the home army.
+                for id in &l.squad {
+                    a.stance.remove(id);
+                }
+                a.landing = None;
+                return;
+            };
+            let aboard = self.occupants(c).len();
+            let waiting = l.squad.iter().filter(|id| mine.iter().any(|e| e.id == **id && e.inside.is_none())).count();
+            if !l.sailed {
+                let late = t - l.since > 45.0;
+                if aboard > 0 && (waiting == 0 || late) {
+                    let Some(goal) = goal else { return };
+                    for id in &l.squad {
+                        if mine.iter().any(|e| e.id == *id && e.inside.is_none()) {
+                            a.stance.remove(id);
+                            let _ = self.command(owner, Command::Stop { ids: vec![*id] });
+                        }
+                    }
+                    let _ = self.command(owner, Command::Move { ids: vec![c.id], x: goal.0, z: goal.1 });
+                    a.landing = Some(Landing { sailed: true, since: t, ..l });
+                } else if late {
+                    for id in &l.squad {
+                        a.stance.remove(id);
+                    }
+                    let _ = self.command(owner, Command::Stop { ids: l.squad.clone() });
+                    a.landing = None;
+                }
+            } else if aboard == 0 {
+                let _ = self.command(owner, Command::Move { ids: vec![c.id], x: home_sea.0, z: home_sea.1 });
+                a.landing = None;
+            } else if matches!(c.order, Order::Idle) || t - l.since > 150.0 {
+                // Stopped short of a beach: land wherever it can, or come home.
+                if self.command(owner, Command::Unload { carrier: c.id, one: None }).is_err() && t - l.since > 150.0 {
+                    let _ = self.command(owner, Command::Move { ids: vec![c.id], x: home_sea.0, z: home_sea.1 });
+                    a.landing = Some(Landing { since: t, ..l });
+                }
+            }
+            return;
+        }
+        let Some(c) = craft.iter().find(|c| c.hp * 2 > c.spec.hp && self.occupants(c).is_empty()) else {
+            // No craft: build one once a few warships are out.
+            let faction = self.players[owner].faction.key();
+            let wanted = warships >= 2 && craft.is_empty() && level >= 1 && goal.is_some();
+            let id = catalog.faction(faction).and_then(|f| {
+                f["trains"]["navalyard"].as_array()?.iter().filter_map(Value::as_str).find(|id| {
+                    catalog.unit(id).is_some_and(|d| json_truthy(&d["deck"]))
+                })
+            });
+            if let (true, Some(id)) = (wanted, id) {
+                let cost = catalog.unit(id).map_or(0, |d| self.cost_for(owner, d));
+                if self.players[owner].credits >= cost + 300 {
+                    if let Some(y) = yards.iter().find(|y| y.construction.is_none() && y.production.is_empty()) {
+                        let _ = self.command(owner, Command::Train { building: y.id, unit_id: id.to_owned() });
+                    }
+                }
+            }
+            return;
+        };
+        // Load at the home dock: the craft must be back and the beach in reach.
+        if distance_sq(c.x, c.z, home_sea.0, home_sea.1) > 26_000i64.pow(2) {
+            if matches!(c.order, Order::Idle) {
+                let _ = self.command(owner, Command::Move { ids: vec![c.id], x: home_sea.0, z: home_sea.1 });
+            }
+            return;
+        }
+        if goal.is_none() || !matches!(c.order, Order::Idle) || self.beach_near(c.x, c.z).is_none() {
+            return;
+        }
+        let mut pool: Vec<&Entity> = mine
+            .iter()
+            .filter(|e| {
+                e.kind == EntityKind::Unit
+                    && !a.stance.contains_key(&e.id)
+                    && e.inside.is_none()
+                    && matches!(e.order, Order::Idle)
+                    && abilities::unit_def(e).is_some_and(|d| d["w"].is_object() && !json_truthy(&d["role"]))
+                    && distance_sq(e.x, e.z, c.x, c.z) < 90_000i64.pow(2)
+                    && self.can_enter(e, c)
+            })
+            .collect();
+        pool.sort_by_key(|e| (std::cmp::Reverse(e.spec.cost), e.id));
+        let seats = self.seats(c);
+        let mut used = 0;
+        let mut squad = Vec::new();
+        for e in pool {
+            let need = abilities::unit_def(e).map_or(0, |d| if d["armor"] == "inf" { 1 } else if d["armor"] != "heavy" && d["r"].as_f64().unwrap_or(9.0) <= 1.5 { 3 } else { 6 });
+            if used + need <= seats {
+                used += need;
+                squad.push(e.id);
+            }
+        }
+        if used * 2 < seats {
+            return;
+        }
+        if self.command(owner, Command::Enter { ids: squad.clone(), target: c.id }).is_ok() {
+            for id in &squad {
+                a.stance.insert(*id, Stance::Landing);
+            }
+            a.landing = Some(Landing { craft: c.id, squad, sailed: false, since: t });
+        }
     }
 }

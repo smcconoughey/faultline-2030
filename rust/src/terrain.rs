@@ -6,6 +6,11 @@ mod generated {
     include!("generated_terrain.rs");
 }
 
+/// Blocker code of a bridge deck cell.
+pub const BRIDGE: u8 = 5;
+/// Height of a bridge deck above the water, metres.
+pub const DECK_HEIGHT: f64 = 1.8;
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct TerrainMap {
     pub n: usize,
@@ -116,16 +121,31 @@ impl TerrainMap {
             return false;
         }
         let blocker = self.blockers[cz as usize * self.n + cx as usize];
-        blocker == 0 || (infantry && blocker == 3)
+        blocker == 0 || blocker == BRIDGE || (infantry && blocker == 3)
     }
 
-    /// Open water a ship can sail through (blocker code 1).
+    /// A bridge deck: ground units cross on top, boats pass underneath.
+    pub fn bridge_cell(&self, cx: i32, cz: i32) -> bool {
+        cx >= 0
+            && cz >= 0
+            && cx < self.n as i32
+            && cz < self.n as i32
+            && self.blockers[cz as usize * self.n + cx as usize] == BRIDGE
+    }
+
+    /// Open ground a building may stand on (not a bridge deck).
+    pub fn buildable_cell(&self, cx: i32, cz: i32) -> bool {
+        self.walkable_cell(cx, cz, false) && !self.bridge_cell(cx, cz)
+    }
+
+    /// Water a ship can sail through: open water (blocker code 1) or the
+    /// channel under a bridge.
     pub fn navigable_cell(&self, cx: i32, cz: i32) -> bool {
         cx >= 0
             && cz >= 0
             && cx < self.n as i32
             && cz < self.n as i32
-            && self.blockers[cz as usize * self.n + cx as usize] == 1
+            && matches!(self.blockers[cz as usize * self.n + cx as usize], 1 | BRIDGE)
     }
 
     /// Connected bodies of water and distance to shore.
@@ -300,6 +320,9 @@ impl TerrainMap {
         let iz = fz.floor() as usize;
         let u = fx - ix as f64;
         let v = fz - iz as f64;
+        if self.blockers[iz * self.n + ix] == BRIDGE {
+            return DECK_HEIGHT;
+        }
         let stride = self.n + 1;
         let i = iz * stride + ix;
         let a = f64::from(self.heights[i]);

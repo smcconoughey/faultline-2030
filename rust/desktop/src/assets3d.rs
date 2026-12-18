@@ -219,6 +219,8 @@ pub struct World {
     pub clutter: Vec<(String, Vec<Place>)>,
     /// Civilian buildings: model id and placement.
     pub civ: Vec<Civ>,
+    /// Bridge spans: both ends (x, z) and the deck width.
+    pub bridges: Vec<[f32; 5]>,
 }
 
 /// Whether a civilian model is one of the garrisonable buildings (the core
@@ -303,7 +305,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     }
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
-        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater"
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake"
     )
 }
 
@@ -336,8 +338,14 @@ pub fn world(id: &str) -> Option<World> {
     } else {
         Vec::new()
     };
+    let bridges = if r.at + 4 <= r.b.len() {
+        let nb = r.u32() as usize;
+        (0..nb).map(|_| [r.f32(), r.f32(), r.f32(), r.f32(), r.f32()]).collect()
+    } else {
+        Vec::new()
+    };
     let tree_types = info["trees"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sea = info["sea"].as_bool().unwrap_or(false);
     let ice = info["bio"]["ice"].as_bool().unwrap_or(false);
-    Some(World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ })
+    Some(World { info, n, v, half, sea, ice, ht, splat_size, splat, tree_types, trees, rocks, clutter, civ, bridges })
 }

@@ -77,7 +77,7 @@ pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
     }
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
-        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater"
+        "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake"
     )
 }
 

@@ -16,6 +16,7 @@ pub(super) fn bytes(id: &str) -> Option<&'static [u8]> {
     "sixwinds" => Some(include_bytes!("../data/terrain/sixwinds.bin")),
     "circuit" => Some(include_bytes!("../data/terrain/circuit.bin")),
     "twinfronts" => Some(include_bytes!("../data/terrain/twinfronts.bin")),
+    "wake" => Some(include_bytes!("../data/terrain/wake.bin")),
     _ => None,
   }
 }

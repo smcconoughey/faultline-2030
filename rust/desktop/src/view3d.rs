@@ -725,6 +725,30 @@ pub fn scenery(w: &World) -> Vec<Draw> {
             out.push(Draw { part: model.first + k as u32, inst });
         }
     }
+    // Bridges: 6 m deck bays end to end, a pier under every second joint.
+    if let Some(mi) = models.get("prop:bridge") {
+        let model = &models.list[mi];
+        let deck = faultline_core::terrain::DECK_HEIGHT as f32;
+        for b in &w.bridges {
+            let (dx, dz) = (b[2] - b[0], b[3] - b[1]);
+            let len = dx.hypot(dz).max(1.0);
+            let bays = (len / 6.0).ceil().max(1.0) as usize;
+            let (sx, sz) = (len / (bays as f32 * 6.0), b[4] / 9.0);
+            let rot = glam::Quat::from_rotation_y(-dz.atan2(dx));
+            for i in 0..bays {
+                let t = (i as f32 + 0.5) / bays as f32;
+                let m = Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), rot, Vec3::new(b[0] + dx * t, deck, b[1] + dz * t));
+                for (k, part) in model.parts.iter().enumerate() {
+                    if part.name == "pier" && i % 2 == 1 {
+                        continue;
+                    }
+                    let mut inst = civ_inst();
+                    inst.m = m.to_cols_array_2d();
+                    out.push(Draw { part: model.first + k as u32, inst });
+                }
+            }
+        }
+    }
     out
 }
 

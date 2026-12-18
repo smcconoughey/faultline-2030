@@ -345,6 +345,49 @@ const SHIPS = {
   },
 };
 
+SHIPS.lcac = function (b, f) {
+  /* air-cushion landing craft: black skirt, open cargo deck between two side houses, bow and stern ramps, two ducted propellers aft */
+  const [p, p2] = NAVY[f], L = 4.6, B = 2.5, dk = .42;
+  b.rbox(B, .34, L, 0, .15, 0, RHIB, { r: .15 }); b.rbox(B * .94, .1, L * .95, 0, .36, 0, p2, { r: .04 });
+  b.box(B * .5, .02, L * .9, 0, dk + .01, 0, DECK);
+  for (let i = 0; i < 5; i++) b.box(B * .46, .008, .03, 0, dk + .024, -1.5 + i * .75, LINE);
+  b.sym(s => {
+    house(b, plan(.6, L * .74, -.1, .12, .06, s * (B / 2 - .36)), plan(.5, L * .7, -.12, .08, .04, s * (B / 2 - .38)), dk, dk + .42, p);
+    b.box(.012, .06, L * .6, s * (B / 2 - .06), dk + .3, -.1, TEAMC);
+    b.cyl(.2, .1, s * (B / 2 - .38), dk + .47, .1, p2, { seg: 14 }); b.cyl(.15, .02, s * (B / 2 - .38), dk + .53, .1, BLACK, { seg: 14 });
+    /* ducted propeller, hub, blades and twin rudders */
+    const fx = s * .72, fy = dk + 1.0, fz = -L / 2 + .5;
+    b.torus(.44, .07, fx, fy, fz, p, { seg: 20 }); b.cyl(.09, .3, fx, fy, fz, p2, { rx: HP, seg: 8 });
+    for (let k = 0; k < 4; k++) b.box(.8, .1, .02, fx, fy, fz, BLACK, { rz: k * Math.PI / 4 });
+    b.box(.14, .5, .5, fx, dk + .28, fz + .1, p); for (const r of [-.2, .2]) b.box(.03, .8, .22, fx + r, fy, fz - .3, p2);
+    b.box(.5, .03, .7, s * .32, dk + .1, -L / 2 + .2, p2, { rx: .35 });
+  });
+  /* pilot house forward on the starboard side house */
+  house(b, plan(.5, .62, 1.05, .08, .04, -(B / 2 - .38)), plan(.42, .5, 1.02, .05, .03, -(B / 2 - .38)), dk + .42, dk + .72, p);
+  panes(b, .4, dk + .6, 1.32, 3, .3, .12, -(B / 2 - .38)); mast(b, -(B / 2 - .38), dk + .72, .85, .45, p2);
+  b.box(B * .5, .04, .7, 0, dk + .14, L / 2 - .1, p2, { rx: -.5 });
+  b.part('turret', [B / 2 - .38, dk + .42, 1.2]); b.cyl(.05, .1, B / 2 - .38, dk + .47, 1.2, METAL, { seg: 6 }); b.box(.05, .06, .36, B / 2 - .38, dk + .56, 1.3, BLACK);
+  b.meta.muzzle = [B / 2 - .38, dk + .56, 1.5]; b.part('body');
+  ensign(b, 0, dk + .1, -L / 2 + .15, .5);
+};
+SHIPS.lcu = function (b, f, o) {
+  /* landing craft utility: flat-bottomed box hull, open tank deck behind a bow ramp, wheelhouse and funnel aft */
+  const [p, p2] = NAVY[f], L = o.len || 4.8, B = 1.5, fb = .34, wood = o.wood;
+  const BARGE = [[-.5, .94, .9, 1, .85], [-.36, 1, .98, 1, 1], [.3, 1, .98, 1, 1], [.42, .98, .9, 1.02, .8], [.5, .9, .8, 1.04, .45]];
+  hull(b, L, B, fb, .16, wood ? WOOD2 : p, { st: BARGE, edge: wood ? WOOD : p2, deck: wood ? WOOD : DECK });
+  b.sym(s => { b.box(.07, .26, L * .66, s * (B / 2 - .05), fb + .13, .35, wood ? WOOD2 : p); b.box(.02, .05, L * .5, s * (B / 2 - .005), fb + .16, .35, TEAMC); });
+  for (let i = 0; i < 4; i++) b.box(B * .8, .01, .03, 0, fb + .03, -.4 + i * .7, wood ? WOOD2 : LINE);
+  b.box(B * .78, .05, .85, 0, fb + .36, L / 2 - .22, wood ? WOOD : p2, { rx: -1.0 });
+  b.sym(s => b.cyl(.012, .7, s * B * .36, fb + .5, L / 2 - .45, METAL, { rx: .5, seg: 4 }));
+  house(b, plan(B * .86, 1.0, -L / 2 + .72, .1, .05), plan(B * .76, .86, -L / 2 + .7, .06, .03), fb, fb + .5, wood ? WHITE : p);
+  house(b, plan(B * .6, .6, -L / 2 + .8, .08, .04), plan(B * .5, .48, -L / 2 + .78, .05, .03), fb + .5, fb + .84, wood ? TEAL : p2);
+  panes(b, B * .46, fb + .7, -L / 2 + 1.08, 4, .25, .12);
+  mast(b, 0, fb + .84, -L / 2 + .7, .5, wood ? WOOD2 : p2); if (!wood) radar(b, 0, fb + 1.2, -L / 2 + .7, .4, p2);
+  b.cyl(.1, .36, B * .26, fb + .68, -L / 2 + .36, BLACK, { seg: 10 });
+  b.part('turret', [0, fb + .26, L / 2 - .95]); b.cyl(.04, .2, 0, fb + .36, L / 2 - .95, METAL, { seg: 6 }); b.box(.05, .06, .36, 0, fb + .5, L / 2 - .85, BLACK);
+  b.meta.muzzle = [0, fb + .5, L / 2 - .65]; b.part('body');
+  ensign(b, 0, fb + .1, -L / 2 + .1, .5);
+};
 const cache = new Map();
 /* the model for a naval unit definition from rust/data/naval.json */
 export function shipModel(def) {

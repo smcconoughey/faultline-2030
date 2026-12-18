@@ -85,6 +85,19 @@ pub enum Stance {
     Capture,
     /// Pulled back to base to recover.
     Fall,
+    /// Part of an amphibious landing: aboard a landing craft or put ashore by one.
+    Landing,
+}
+
+/// A bot's landing in progress.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Landing {
+    pub craft: EntityId,
+    pub squad: Vec<EntityId>,
+    /// Whether the craft has left for the enemy shore.
+    pub sailed: bool,
+    /// Seconds: when this step began.
+    pub since: f64,
 }
 
 /// Per-player bot memory, as `pl.A` in `src/ai.js`. Kept in the game state
@@ -121,6 +134,9 @@ pub struct BotMemory {
     /// Fleet value when the last naval sortie sailed.
     #[serde(default)]
     pub navy_launch: f64,
+    /// Landing craft being loaded or on its way.
+    #[serde(default)]
+    pub landing: Option<Landing>,
     /// The doctrine this bot commits to (JS `A.pick`).
     #[serde(default)]
     pub doctrine: Option<String>,
@@ -1238,7 +1254,7 @@ impl Game {
                 let ids: Vec<EntityId> = army
                     .iter()
                     .filter(|e| {
-                        a.stance.get(&e.id) != Some(&Stance::Attack)
+                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing))
                             && !e.targeting()
                             && (e.idle()
                                 || (matches!(e.order, Order::Move { .. })
@@ -2105,7 +2121,7 @@ impl Game {
                 .iter()
                 .copied()
                 .filter(|e| {
-                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture))
+                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing))
                         && e.def["armor"] == "inf"
                         && e.armed()
                         && !matches!(e.order, Order::Enter { .. } | Order::Capture { .. })
