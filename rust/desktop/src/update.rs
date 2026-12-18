@@ -661,6 +661,43 @@ fn open_folder(dir: &Path) {
     let _ = c.arg(dir).spawn();
 }
 
+/// Earlier copies of the game left by installing builds by hand: folders
+/// such as `~/Downloads/faultline-desktop-<build>` or `/tmp/fl2030-<build>`
+/// holding the downloaded zip, the unpacked app and the replaced one.
+/// A folder is removed only if everything in it is one of those.
+fn stale_copies(live: &Path) {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
+    let live = fs::canonicalize(live).unwrap_or(live.to_path_buf());
+    let roots = [(home.join("Downloads"), "faultline-desktop-"), (PathBuf::from("/private/tmp"), "fl2030-")];
+    for (root, prefix) in roots {
+        for e in fs::read_dir(&root).into_iter().flatten().flatten() {
+            let p = e.path();
+            let named = e.file_name().to_string_lossy().starts_with(prefix);
+            let is_dir = fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir());
+            if named && is_dir && !live.starts_with(&p) && only_game_files(&p, true) {
+                discard(&p);
+            }
+        }
+    }
+}
+
+fn is_game_app(name: &str) -> bool {
+    name.ends_with(".app") && (name.starts_with("Faultline 2030") || name == "previous.app")
+}
+
+fn only_game_files(dir: &Path, top: bool) -> bool {
+    let Ok(rd) = fs::read_dir(dir) else { return false };
+    rd.flatten().all(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(m) = fs::symlink_metadata(e.path()) else { return false };
+        if m.is_dir() {
+            is_game_app(&name) || (top && (name == "app" || name == "extracted") && only_game_files(&e.path(), false))
+        } else {
+            m.is_file() && (name == ".DS_Store" || top && ((name.starts_with("Faultline2030-") && name.ends_with(".zip")) || name == "perf.log"))
+        }
+    })
+}
+
 /// Leftovers of the last update: the previous version kept for rollback.
 fn cleanup() {
     let Ok(exe) = std::env::current_exe() else { return };
@@ -670,6 +707,9 @@ fn cleanup() {
         Os::Other => None,
     };
     let Some(live) = live else { return };
+    if OS == Os::Mac {
+        stale_copies(&live);
+    }
     for tag in ["old", "new"] {
         let p = aside(&live, tag);
         // The previous process may still be closing on Windows.
@@ -1112,6 +1152,26 @@ mod tests {
         assert!(swap(&staged, &missing).is_err());
         assert!(!missing.exists() && !aside(&missing, "new").exists() && !aside(&missing, "old").exists());
         assert_eq!(fs::read_to_string(live.join("v")).unwrap(), "new");
+        discard(&dir);
+    }
+
+    #[test]
+    fn stale_copy_matching() {
+        let dir = scratch("stale");
+        let mk = |rel: &str| {
+            let p = dir.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            if rel.ends_with(".app") { fs::create_dir_all(p.join("Contents")).unwrap() } else { fs::write(p, "x").unwrap() }
+        };
+        for f in ["a/Faultline2030-macos-arm64.zip", "a/app/Faultline 2030.app", "a/previous.app", "a/perf.log",
+                  "b/Faultline 2030 (previous).app", "b/extracted/Faultline 2030.app",
+                  "c/Faultline 2030.app", "c/notes.txt", "d/app/Other.app"] {
+            mk(f);
+        }
+        assert!(only_game_files(&dir.join("a"), true));
+        assert!(only_game_files(&dir.join("b"), true));
+        assert!(!only_game_files(&dir.join("c"), true));
+        assert!(!only_game_files(&dir.join("d"), true));
         discard(&dir);
     }
 
