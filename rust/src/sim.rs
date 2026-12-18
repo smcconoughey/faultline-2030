@@ -4364,7 +4364,26 @@ impl Game {
         self.update_losses();
         self.update_dark();
         self.update_civ();
-        self.update_covert();
+        for (target, owner, agent) in self.update_covert() {
+            // Charges count like any other hit: kill credit, and the victim's
+            // bot hears about it.
+            hit_by.insert(target, (owner, agent));
+            let src = self.entities.get(&agent).map(|a| (a.x, a.z));
+            if let (Some(t), Some((sx, sz))) = (self.entities.get(&target), src) {
+                let alert = Alert {
+                    x: t.x,
+                    z: t.z,
+                    tick,
+                    building: t.kind == EntityKind::Building,
+                    sx,
+                    sz,
+                };
+                let victim = t.owner;
+                if let Some(p) = self.players.get_mut(victim) {
+                    p.alert = Some(alert);
+                }
+            }
+        }
         self.update_spy_balloons();
         self.update_hpm();
         self.update_tactics();
@@ -4577,6 +4596,11 @@ impl Game {
         for bot in self.bots.values() {
             mix_text(&mut h, &format!("{bot:?}"));
         }
+        for p in &self.people {
+            for v in [u64::from(p.id), p.x as u64, p.z as u64, u64::from(p.wait), p.run_until, p.held_until] {
+                mix(&mut h, v);
+            }
+        }
         mix(&mut h, self.half_extent_milli as u64);
         mix(&mut h, self.players.len() as u64);
         mix(&mut h, self.next_id as u64);
@@ -4656,6 +4680,11 @@ impl Game {
             mix(&mut h, u64::from(e.loiter));
             mix(&mut h, u64::from(e.dig.secs) << 32 | u64::from(e.wing.0 as u16) << 16 | u64::from(e.wing.1 as u16));
             mix_text(&mut h, &format!("{:?}{:?}", e.egress, e.orbit));
+            // Covert state and spy-balloon timers steer later ticks too.
+            if e.tac.covert != covert::Covert::default() {
+                mix_text(&mut h, &format!("{:?}", e.tac.covert));
+            }
+            mix(&mut h, e.tac.spy_ready);
             for v in [
                 u64::from(e.kills),
                 e.slow_until,

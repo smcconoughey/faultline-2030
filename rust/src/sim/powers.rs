@@ -339,7 +339,12 @@ impl Game {
     /// Cost of a unit or building for a player (JS `costOf`).
     pub fn cost_for(&self, owner: usize, def: &serde_json::Value) -> i32 {
         let p = &self.players[owner];
-        let heavy = self.heavy_discount(owner, def, 0.85);
+        // Heavy industry discount: the faction's `heavyCost`, 0.85 by default.
+        let k = catalog()
+            .faction(p.faction.key())
+            .and_then(|f| f["heavyCost"].as_f64())
+            .unwrap_or(0.85);
+        let heavy = self.heavy_discount(owner, def, k);
         let c = def["cost"].as_f64().unwrap_or(0.0)
             * general_mod(&p.general, "cost", def, None)
             * faction_mod(p.faction, "cost", def, None)

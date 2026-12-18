@@ -8,8 +8,9 @@
 //!   `spy.cd2` seconds.
 //! - **Armored airships** (`plate`): bullets and autocannon do `plate` of
 //!   their damage (applied in `abilities::damage_multiplier`).
-//! - **Shot down** (`boom`): the craft explodes where it falls, hurting
-//!   enemy ground units and buildings below.
+//! - **Shot down** (`boom`): the burning wreck falls where it was hit,
+//!   hurting ground units of either side below (never buildings, so
+//!   shooting one down over your own base doesn't wreck it).
 use super::abilities::unit_def;
 use super::*;
 
@@ -21,8 +22,14 @@ pub(super) fn plate(target: &Entity, kind: DamageKind) -> i64 {
     if !matches!(kind, DamageKind::Bullet | DamageKind::Autocannon) {
         return 1000;
     }
+    // `plate` is one multiplier, or {"bullet": k, "autocannon": k}.
     unit_def(target)
-        .and_then(|d| d["plate"].as_f64())
+        .and_then(|d| {
+            let p = &d["plate"];
+            p.as_f64().or_else(|| {
+                p[if kind == DamageKind::Bullet { "bullet" } else { "autocannon" }].as_f64()
+            })
+        })
         .map_or(1000, |k| (k * 1000.0).round() as i64)
 }
 
@@ -150,20 +157,23 @@ impl Game {
             {
                 continue;
             }
+            // Only what the bot has scouted; otherwise the nearest enemy
+            // start (start positions are public), never a fogged building.
             let known = self
                 .entities
                 .values()
                 .filter(enemy)
                 .filter(|t| !self.fog || self.explored(team, t.x, t.z))
                 .min_by_key(|t| (near(t), t.id))
+                .map(|t| (t.x, t.z))
                 .or_else(|| {
-                    self.entities
-                        .values()
-                        .filter(enemy)
-                        .min_by_key(|t| (near(t), t.id))
+                    (0..self.players.len())
+                        .filter(|&q| self.players[q].team != team && !self.players[q].defeated)
+                        .filter_map(|q| self.starts.get(q).copied())
+                        .min_by_key(|&(x, z)| distance_sq(e.x, e.z, x, z))
                 });
-            if let Some(t) = known {
-                orders.push((e.owner, e.id, t.x, t.z));
+            if let Some((x, z)) = known {
+                orders.push((e.owner, e.id, x, z));
             }
         }
         for (owner, id, x, z) in orders {
@@ -191,8 +201,31 @@ impl Game {
         if dmg <= 0 || r <= 0 {
             return;
         }
-        let team = self.players[e.owner].team;
-        self.blast(e.x, e.z, r, dmg, DamageKind::Bomb, team, 500);
+        // A burning wreck falls on whoever is underneath, either side, but
+        // only on troops and vehicles: shooting one down over your own base
+        // must not wreck the base.
+        let hits: Vec<(EntityId, i32)> = self
+            .entities
+            .values()
+            .filter(|t| {
+                t.kind == EntityKind::Unit && t.hp > 0 && t.inside.is_none() && !airborne(t)
+            })
+            .filter_map(|t| {
+                let d = super::powers::hypot(i64::from(t.x - e.x), i64::from(t.z - e.z));
+                if d > i64::from(r) {
+                    return None;
+                }
+                let edge = 1000 - 500 * d / i64::from(r);
+                let armor = i64::from(damage_multiplier_milli(DamageKind::Bomb, t.spec.class));
+                Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000) as i32))
+            })
+            .collect();
+        for (id, amount) in hits {
+            if let Some(t) = self.entities.get_mut(&id) {
+                t.hp = t.hp.saturating_sub(amount);
+                t.hit_at = self.tick;
+            }
+        }
         self.events.push(GameEvent::Blast {
             at: (e.x, e.z),
             r,
