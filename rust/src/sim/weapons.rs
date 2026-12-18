@@ -118,6 +118,7 @@ impl Game {
                 emp: 0,
                 stun: 0,
                 burn: (0, 0),
+                fire: (0, 0, 0),
             });
             if let Some(e) = self.entities.get_mut(&by) {
                 e.tac.nade_ready = tick + NADE_CD * tps;
@@ -254,12 +255,19 @@ impl Game {
                         });
                     }
                 }
-                if sd["hack"].as_f64().is_some()
-                    && self
-                        .entities
-                        .get(&target)
-                        .is_some_and(|t| self.can_turn(t, team))
-                {
+                if let Some(secs) = sd["hack"].as_f64().filter(|_| {
+                    self.entities.get(&target).is_some_and(|t| self.can_turn(t, team))
+                }) {
+                    let t = &self.entities[&target];
+                    if self.tick.saturating_sub(t.tac.hk_at) > u64::from(TICKS_PER_SECOND) * 3 / 2 {
+                        self.events.push(GameEvent::Hacking {
+                            by: owner,
+                            victim: t.owner,
+                            id: target,
+                            at: (t.x, t.z),
+                            secs: secs.round() as u32,
+                        });
+                    }
                     if let Some(s) = self.entities.get_mut(&by) {
                         s.tac.hk = target;
                     }
@@ -320,7 +328,7 @@ impl Game {
             return;
         };
         let (x, z, r) = (c.x, c.z, powers::radius_of(c));
-        self.bail_out(ids, x, z, r);
+        self.turn_out(ids, x, z, r);
     }
 
     /// Auras (every 10 ticks) and cyber takeovers (every tick).
@@ -329,6 +337,20 @@ impl Game {
         self.update_hacks();
         if tick % 10 != 0 {
             return;
+        }
+        let tps = u64::from(TICKS_PER_SECOND);
+        // Ashfall buildings left alone for 8 s patch up 0.8% a second.
+        let ashfall: Vec<bool> = self.players.iter().map(|p| p.faction == Faction::Ashfall).collect();
+        for e in self.entities.values_mut() {
+            if e.kind == EntityKind::Building
+                && ashfall.get(e.owner).copied().unwrap_or(false)
+                && e.construction.is_none()
+                && e.hp > 0
+                && e.hp < e.spec.hp
+                && tick.saturating_sub(e.hit_at) > 8 * tps
+            {
+                e.hp = (e.hp + (e.spec.hp * 8 / 3000).max(1)).min(e.spec.hp);
+            }
         }
         let till = tick + 12;
         let tps = u64::from(TICKS_PER_SECOND);

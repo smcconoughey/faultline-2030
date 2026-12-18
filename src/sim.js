@@ -1279,7 +1279,6 @@ export function createGame(cfg, fx) {
         if (d.role === 'hauler') { if (G.t - e.hitT < 1 && e.hp < e.maxHp * .55 && !e.fleeT) { const b = dropFor(e); if (b) { e.fleeT = G.t + 14; e.o = { t: 'move', x: b.x, z: b.z + b.r + 3 }; goto(e, b.x, b.z + b.r + 3); } } else if (e.fleeT && G.t > e.fleeT) { e.fleeT = 0; if (e.o.t === 'idle' || e.o.t === 'move') e.o = { t: 'haul', st: e.carry > 0 ? 2 : 0, pile: -1 }; } }
         else if (d.role === 'builder' && e.o.t === 'idle') { let b = null, bd = 60; for (const x of pl.blds) if (x.done && x.hp < x.maxHp * .9 && d2(e, x) < bd) { bd = d2(e, x); b = x; } if (b) e.o = { t: 'repair', tgt: b.id }; }
       }
-      if (d.f === 'meridian' && d.w && !d.fly) { let n = 0; near(e.x, e.z, 14, t => { if (t.p === e.p && t.kind === 'unit' && t.def.w && !t.def.fly && d2(e, t) < 14) n++; }); if (n >= 5) e.formT = till; }
       if ((e.kit === 'fix' || pl.ch === 'log') && e.hp < e.maxHp && G.t - e.hitT > 6 && G.t - e.fireT > 4) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .012 * dt);
       if (d.income && e.o.t === 'idle' && !moving(e) && (e.incA = (e.incA || 0) + dt) >= 2) { e.incA = 0; pl.credits += d.income; pl.stats.earned += d.income; G.fx.cash(e, d.income); }
       if (d.salv) for (const w of G.wrecks) if (w.amt > 0 && hyp(w.x - e.x, w.z - e.z) < e.r + 2.4) {
@@ -1470,7 +1469,7 @@ export function createGame(cfg, fx) {
       e.px = e.x; e.pz = e.z; e.prot = e.rot; e.ph = e.h; e.ptrot = e.trot;
       const d = e.def;
       if (e.in) { const c = e.in > 0 ? G.byId.get(e.in) : null; if (c) { e.x = c.x; e.z = c.z; } if (e.in < 0 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .03 * DT); continue; }
-      const rate = DT * (e.jamT > G.t ? .8 : 1) * (e.formT > G.t ? 1.12 : 1) * (e.cmdT > G.t ? 1.15 : 1);
+      const rate = DT * (e.jamT > G.t ? .8 : 1) * (e.cmdT > G.t ? 1.15 : 1);
       if (e.cd > 0) e.cd -= rate; if (e.cd2 > 0) e.cd2 -= rate;
       if (d.ride) garFire(e);
       if (e.jamT > G.t && d.w && d.tags.includes('drone')) { if (d.w.type === 'kamikaze') { e.hp -= 45 * DT; if (e.hp <= 0) { kill(e, null); continue; } } else e.cd = Math.max(e.cd, .5); }

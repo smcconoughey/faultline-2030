@@ -95,6 +95,9 @@ pub struct BotMemory {
     /// This seat's share of the map's supply when the match began.
     #[serde(default)]
     pub supply0: i64,
+    /// Saving for a production building it has none of yet.
+    #[serde(default)]
+    pub save_core: bool,
     pub foe: Option<usize>,
     /// Map units (not milli-units), like the JS reference.
     pub gather: Option<(f64, f64)>,
@@ -720,6 +723,7 @@ impl Game {
             .filter(|b| b.idle() && !assigned.contains(&b.id))
             .collect();
         a.save = 0;
+        a.save_core = false;
         let uses_power = json_truthy(&f["usesPower"]);
         if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
@@ -862,6 +866,7 @@ impl Game {
                     let allowed = self.requirements_met(owner, dd.get("req"));
                     if allowed && credits < cost {
                         a.save = cost;
+                        a.save_core = has(&role) == 0 && matches!(role.as_str(), "barracks" | "factory" | "depot");
                     }
                     if allowed && credits >= cost {
                         let mut spot = None;
@@ -1059,7 +1064,11 @@ impl Game {
             14.min(4 + (t / 100.0) as usize)
         };
         let want_cash = a.save.max(a.rsave);
-        let reserve = if want_cash > 0 && (!hot || army.len() >= 14) && army.len() >= army_floor {
+        // A missing factory or barracks is saved for even with a thin army:
+        // otherwise the money all goes into units that die and it never comes.
+        let reserve = if want_cash > 0
+            && ((!hot || army.len() >= 14) && army.len() >= army_floor || a.save_core && army.len() >= 4)
+        {
             want_cash
         } else if sites.is_empty() {
             200

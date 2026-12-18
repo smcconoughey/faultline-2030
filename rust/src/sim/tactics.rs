@@ -58,6 +58,15 @@ pub struct Tactics {
     pub scav: u8,
     /// Wrecks an armed Ashfall salvager has stripped.
     pub scrap: u8,
+    /// Shooting from a move order: keeps driving to the move point.
+    #[serde(default)]
+    pub on_move: bool,
+    /// Jets: when the next flare is ready.
+    #[serde(default)]
+    pub flare_ready: u64,
+    /// Shots of the current burst already fired.
+    #[serde(default)]
+    pub salvo: u16,
     /// Heading as a unit vector in thousandths; (0, 0) until it moves.
     pub face: (i16, i16),
     /// Satellite: 0 not started, 1 waiting to launch, 2 in orbit; ticks

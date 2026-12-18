@@ -233,6 +233,9 @@ pub struct UnitSpec {
     pub burn_damage: i32,
     pub burn_ticks: u32,
     pub can_target_ground: bool,
+    /// Fire left where it lands: (radius milli, dps, seconds).
+    #[serde(default)]
+    pub fire: (i32, i32, u32),
 }
 
 impl UnitSpec {
@@ -267,6 +270,7 @@ impl UnitSpec {
             burn_damage: 0,
             burn_ticks: 0,
             can_target_ground: true,
+            fire: (0, 0, 0),
         }
     }
     pub const fn tank() -> Self {
@@ -300,6 +304,7 @@ impl UnitSpec {
             burn_damage: 0,
             burn_ticks: 0,
             can_target_ground: true,
+            fire: (0, 0, 0),
         }
     }
     pub fn valid(&self) -> bool {
@@ -358,6 +363,7 @@ impl UnitSpec {
             emp_ticks: 0,
             burn_damage: 0,
             burn_ticks: 0,
+            fire: (0, 0, 0),
             ..*self
         }
     }
@@ -443,25 +449,18 @@ impl UnitSpec {
             heavy_milli: (weapon["heavy"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
             top_milli: (weapon["top"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
             bld_bonus_milli: (weapon["bldBonus"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32,
-            emp_ticks: (burn
-                .and_then(|b| b.get(0))
-                .and_then(serde_json::Value::as_f64)
-                .or_else(|| weapon["stun"].as_f64())
-                .unwrap_or(0.0)
-                * f64::from(TICKS_PER_SECOND))
-            .round() as u32,
-            burn_damage: burn
-                .and_then(|b| b.get(1))
-                .and_then(serde_json::Value::as_f64)
-                .unwrap_or_else(|| weapon["burn"].as_f64().unwrap_or(0.0))
-                .round() as i32,
-            burn_ticks: (burn
-                .and_then(|b| b.get(2))
-                .and_then(serde_json::Value::as_f64)
-                .unwrap_or(0.0)
+            emp_ticks: (weapon["stun"].as_f64().unwrap_or(0.0) * f64::from(TICKS_PER_SECOND))
+                .round() as u32,
+            // A number is how long a hit vehicle burns, at 3% of its hp a second.
+            burn_damage: if burn.is_some_and(|b| b.is_number()) { -3 } else { 0 },
+            burn_ticks: (burn.and_then(serde_json::Value::as_f64).unwrap_or(0.0)
                 * f64::from(TICKS_PER_SECOND))
             .round() as u32,
             can_target_ground: weapon_bool("ag", true),
+            fire: burn.and_then(|b| b.as_array()).map_or((0, 0, 0), |b| {
+                let n = |i: usize| b.get(i).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                ((n(0) * 1000.0).round() as i32, n(1).round() as i32, n(2).round() as u32)
+            }),
             secondary_damage: alt["dmg"].as_f64().unwrap_or(0.0).round() as i32,
             secondary_range_milli: (alt["range"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             secondary_reload_ticks: (alt["reload"].as_f64().unwrap_or(1.0)
@@ -555,6 +554,9 @@ pub struct Objective {
     pub radius: i32,
     pub capture_ticks: u32,
     pub capture_ticks_required: u32,
+    /// Whose capture `capture_ticks` counts.
+    #[serde(default)]
+    pub capture_by: Option<usize>,
     pub income: i32,
     pub income_ticks: u32,
     pub owner: Option<usize>,
@@ -1170,6 +1172,10 @@ pub enum GameEvent {
     Boarded { by: EntityId, id: EntityId, from: usize, to: usize, at: (i32, i32) },
     /// A cyber specialist drained credits from a building it shut down.
     Siphoned { owner: usize, victim: usize, amount: i32 },
+    /// A cyber specialist started turning `id`; it changes sides in `secs`.
+    Hacking { by: usize, victim: usize, id: EntityId, at: (i32, i32), secs: u32 },
+    /// A building finished going up.
+    Built { owner: usize, id: EntityId, catalog_id: String, at: (i32, i32) },
     /// A medic, repair vehicle or base patched a unit up.
     Healed { id: EntityId },
     /// A sniper or barrage pinned infantry, or an ATGM shocked a crew.
@@ -1523,6 +1529,7 @@ impl Game {
                     radius: if refinery { 6600 } else { 2200 },
                     capture_ticks: 0,
                     capture_ticks_required: TICKS_PER_SECOND * if refinery { 10 } else { 5 },
+                    capture_by: None,
                     income: if refinery { 90 } else { 25 },
                     income_ticks: 0,
                     owner: None,
@@ -2172,8 +2179,10 @@ impl Game {
         if !(buildable || field_work || (role == "hq" && !has_hq)) {
             return Err(GameError::InvalidBuilding);
         }
-        if def.get("needUp").is_some() {
-            return Err(GameError::InvalidBuilding);
+        if let Some(up) = def.get("needUp") {
+            if !up.as_str().is_some_and(|u| self.players[owner].upgrades.contains(u)) {
+                return Err(GameError::InvalidBuilding);
+            }
         }
         if json_truthy(&def["uniq"])
             && self.entities.values().any(|e| {
@@ -2232,21 +2241,23 @@ impl Game {
         // Ashfall rubble: half price, twice as fast.
         let rubble = self.rubble_at(owner, building_id, x, z);
         let half = if rubble.is_some() { 2.0 } else { 1.0 };
-        let cost = (def["cost"]
-            .as_f64()
-            .ok_or(GameError::InvalidBuilding)?
-            / half)
-            .round() as i32;
-        let ticks_required = (def["time"].as_f64().ok_or(GameError::InvalidBuilding)?
-            * f64::from(TICKS_PER_SECOND)
-            / half)
-        .round()
-        .max(1.0) as u32;
+        def["cost"].as_f64().ok_or(GameError::InvalidBuilding)?;
+        def["time"].as_f64().ok_or(GameError::InvalidBuilding)?;
+        let cost = (f64::from(self.cost_for(owner, def)) / half).round() as i32;
+        let ticks_required = (self.time_for(owner, def) * f64::from(TICKS_PER_SECOND) / half)
+            .round()
+            .max(1.0) as u32;
         if self.players[owner].credits < cost {
             return Err(GameError::InsufficientCredits);
         }
-        let spec =
+        let mut spec =
             UnitSpec::from_building_catalog(building_id).ok_or(GameError::InvalidBuilding)?;
+        {
+            let p = &self.players[owner];
+            let k = powers::general_mod(&p.general, "hp", def, None)
+                * powers::faction_mod(p.faction, "hp", def, None);
+            spec.hp = (f64::from(spec.hp) * k).round() as i32;
+        }
         let target = self.next_id;
         let next = target.checked_add(1).ok_or(GameError::IdExhausted)?;
         self.players[owner].credits -= cost;
@@ -2642,6 +2653,9 @@ impl Game {
                     Some((x, z, radius)),
                     Order::Guard { x, z, radius },
                 ),
+                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) => {
+                    (e.x, e.z, f64::from(e.spec.range_milli), None, Order::Move { x, z })
+                }
                 _ => continue,
             };
             let team = self.players[e.owner].team;
@@ -2693,7 +2707,9 @@ impl Game {
                 // is already shooting at us (`thr` in sim.js acquire).
                 let threat = t.spec.damage > 0
                     && t.spec.can_hit(e);
-                if t.kind == EntityKind::Building {
+                if abilities::unit_def(t).is_some_and(|d| json_truthy(&d["bait"])) {
+                    score *= 0.5;
+                } else if t.kind == EntityKind::Building {
                     score *= if t.spec.damage <= 0 { 2.2 } else if threat { 1.0 } else { 1.5 };
                 } else if t.spec.damage <= 0 {
                     score *= 1.4;
@@ -2950,6 +2966,7 @@ impl Game {
         let spot = self.spot();
         for (id, target, resume, leash) in self.acquire_targets(&snapshot, &spot) {
             if let Some(e) = self.entities.get_mut(&id) {
+                e.tac.on_move = matches!(e.order, Order::Move { .. });
                 e.order = Order::Attack { target };
                 e.resume = Some(resume);
                 e.leash = leash;
@@ -2969,6 +2986,8 @@ impl Game {
         let mut pd_used: Vec<(EntityId, (i32, i32))> = Vec::new();
         let mut era_events: Vec<EntityId> = Vec::new();
         let mut aps_events: Vec<EntityId> = Vec::new();
+        let mut flares: Vec<EntityId> = Vec::new();
+        let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
         let tick = self.tick;
         let handicap: Vec<(i64, i64)> = self.players.iter().map(|p| p.bot.map_or((1000, 1000), ai::handicap)).collect();
@@ -2998,7 +3017,12 @@ impl Game {
             if entity.burn_ticks > 0 {
                 entity.burn_ticks -= 1;
                 if entity.burn_ticks % TICKS_PER_SECOND == 0 {
-                    entity.hp = entity.hp.saturating_sub(entity.burn_damage);
+                    let dmg = if entity.burn_damage < 0 {
+                        (entity.spec.hp * -entity.burn_damage / 100).max(1)
+                    } else {
+                        entity.burn_damage
+                    };
+                    entity.hp = entity.hp.saturating_sub(dmg);
                 }
             }
             let jammed = entity.jam_until > tick;
@@ -3006,6 +3030,14 @@ impl Game {
                 entity.cooldown -= 1;
             }
             if entity.cooldown > 0 && entity.tac.cmd_until > tick && tick % 7 == 0 {
+                entity.cooldown -= 1;
+            }
+            // Last stand: 40% faster below 35% health.
+            if entity.cooldown > 0
+                && tick % 5 < 2
+                && entity.hp * 100 < entity.spec.hp * 35
+                && abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["last"]))
+            {
                 entity.cooldown -= 1;
             }
             // Overdrive: a third faster.
@@ -3035,6 +3067,14 @@ impl Game {
                     }
                 }
             }
+            if entity.kind == EntityKind::Building
+                && power_snapshot
+                    .get(entity.owner)
+                    .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall)
+                && !abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["field"]))
+            {
+                entity.cooldown = entity.cooldown.max(1);
+            }
             // Stunned, EMP'd or hacked: guns and tracks stop mid-fight.
             if entity.emp_ticks > 0 && !airborne(entity) {
                 entity.cooldown = entity.cooldown.max(1);
@@ -3057,6 +3097,9 @@ impl Game {
                     entity.order = Order::Idle;
                     continue;
                 }
+            }
+            if !matches!(entity.order, Order::Attack { .. }) {
+                entity.tac.on_move = false;
             }
             if let aircraft::Flight::Done = aircraft::fly(
                 entity,
@@ -3137,7 +3180,8 @@ impl Game {
                         let dz = i64::from(site.z) - i64::from(entity.z);
                         let reach = i64::from(site.radius + 4500);
                         if dx * dx + dz * dz <= reach * reach {
-                            captures.push((objective, entity.owner));
+                            let raid = abilities::unit_def(entity).is_some_and(|d| json_truthy(&d["raid"]));
+                            captures.push((objective, entity.owner, if raid { 2 } else { 1 }));
                         } else {
                             move_unit(entity, site.x, site.z, terrain, &blocked);
                         }
@@ -3317,7 +3361,11 @@ impl Game {
                             distance_sq(ax, az, t.x, t.z) > (i64::from(limit) + 4000).pow(2)
                         })
                     });
-                    if leashed || !snapshot.contains_key(&target) {
+                    let team = self.players[entity.owner].team;
+                    let unseen = entity.resume.is_some()
+                        && self.fog
+                        && snapshot.get(&target).is_some_and(|t| !self.vision.visible(team, t.x, t.z));
+                    if leashed || unseen || !snapshot.contains_key(&target) {
                         entity.order = entity.resume.take().unwrap_or(Order::Idle);
                         entity.leash = None;
                         entity.path.clear();
@@ -3345,7 +3393,9 @@ impl Game {
                         range = range * spot.link_range(entity, other) / 1000;
                         let range = elevation::range_vs(terrain, entity, other, range as f64) as i64;
                         let range = range.max(i64::from(arm.min_range_milli));
-                        if entity.dig.trench.is_some()
+                        if (entity.dig.trench.is_some()
+                            || (entity.spec.min_range_milli > 0
+                                && matches!(entity.resume, Some(Order::Move { .. }))))
                             && entity.resume.is_some()
                             && dx * dx + dz * dz > range * range
                         {
@@ -3355,6 +3405,19 @@ impl Game {
                             entity.path.clear();
                             entity.path_target = None;
                             continue;
+                        }
+                        if let Some(Order::Move { x: mx, z: mz }) =
+                            entity.resume.clone().filter(|_| entity.tac.on_move)
+                        {
+                            let lost = dx * dx + dz * dz > range * range
+                                || !elevation::clear_shot(terrain, entity, other);
+                            if lost || distance_sq(entity.x, entity.z, mx, mz) < 2000_i64.pow(2) {
+                                entity.order = entity.resume.take().unwrap_or(Order::Idle);
+                                entity.tac.on_move = false;
+                                entity.leash = None;
+                                continue;
+                            }
+                            move_unit(entity, mx, mz, terrain, &blocked);
                         }
                         if dx * dx + dz * dz <= range * range
                             && elevation::clear_shot(terrain, entity, other)
@@ -3381,7 +3444,7 @@ impl Game {
                                         * i64::from(if target_class == UnitClass::Infantry {
                                             weapon.vs_inf_milli
                                         } else if target_class == UnitClass::HeavyVehicle {
-                                            weapon.heavy_milli
+                                            weapon.heavy_milli * weapon.top_milli / 1000
                                         } else {
                                             1000
                                         })
@@ -3413,6 +3476,19 @@ impl Game {
                                     let (tm, tstun) =
                                         spot.hit(entity, &snapshot[&target], weapon.damage_kind);
                                     amount = amount * tm / 1000;
+                                    let tj = &snapshot[&target];
+                                    if aircraft::is_jet(tj) && airborne(tj) {
+                                        if matches!(weapon.damage_kind, DamageKind::Bullet | DamageKind::Autocannon) {
+                                            amount = amount * 55 / 100;
+                                        }
+                                        if matches!(weapon.damage_kind, DamageKind::Missile | DamageKind::Sam)
+                                            && tick >= tj.tac.flare_ready
+                                            && !flares.contains(&target)
+                                        {
+                                            flares.push(target);
+                                            amount = 0;
+                                        }
+                                    }
                                     if mods.stun == 0 && tstun > 0 {
                                         emp_events.push((target, tstun));
                                     }
@@ -3422,9 +3498,6 @@ impl Game {
                                     }
                                     if era {
                                         era_events.push(target);
-                                    }
-                                    if weapon.burst > 1 {
-                                        amount *= i64::from(weapon.burst);
                                     }
                                     let tgt = &snapshot[&target];
                                     let tgt_air = airborne(tgt);
@@ -3524,13 +3597,25 @@ impl Game {
                                             emp: weapon.emp_ticks,
                                             stun,
                                             burn: (weapon.burn_damage, weapon.burn_ticks),
+                                            fire: weapon.fire,
                                         });
                                         intercepted = true;
                                     } else {
                                         *damage.entry(target).or_default() += amount as i32;
                                         hit_by.insert(target, (entity.owner, entity.id));
-                                        if weapon.emp_ticks > 0 && amount > 0 {
-                                            emp_events.push((target, weapon.emp_ticks));
+                                        if weapon.emp_ticks > 0 && amount > 0 && !tgt_air {
+                                            let k = if target_class == UnitClass::Building { 10 } else { 6 };
+                                            emp_events.push((target, weapon.emp_ticks * k / 10));
+                                        }
+                                        if weapon.fire.0 > 0 && !tgt_air {
+                                            new_zones.push(FireZone {
+                                                x: tgt.x,
+                                                z: tgt.z,
+                                                r: weapon.fire.0,
+                                                dps: weapon.fire.1,
+                                                until: tick + u64::from(weapon.fire.2) * u64::from(TICKS_PER_SECOND),
+                                                team: self.players[entity.owner].team,
+                                            });
                                         }
                                         if weapon.burn_ticks > 0 && amount > 0 {
                                             burn_events.push((
@@ -3615,7 +3700,13 @@ impl Game {
                                             }
                                         }
                                     }
-                                    entity.cooldown = arm.reload_ticks;
+                                    entity.cooldown = if arm.burst > 1 && entity.tac.salvo + 1 < arm.burst {
+                                        entity.tac.salvo += 1;
+                                        arm.burst_gap_ticks.max(1)
+                                    } else {
+                                        entity.tac.salvo = 0;
+                                        arm.reload_ticks
+                                    };
                                     entity.fired_at = Some(tick);
                                     shot_events.push(GameEvent::Fired {
                                         by: entity.id,
@@ -3783,6 +3874,19 @@ impl Game {
                         // Dark factories send armed units on attack-move.
                         u.order = if dark && u.spec.damage > 0 { Order::AttackMove { x: rx, z: rz } } else { Order::Move { x: rx, z: rz } };
                     }
+                } else if !catalog.unit(&unit_id).is_some_and(naval::def_is_naval) {
+                    // No rally point: step clear of the door.
+                    let out = 8000 + (self.bot_random() * 4000.0) as i32;
+                    let side = ((self.bot_random() - 0.5) * 6000.0) as i32;
+                    if let Some(u) = self.entities.get_mut(&id).filter(|u| !u.parked && !airborne(u)) {
+                        u.order = Order::Move { x: x + out, z: z + side };
+                    }
+                }
+                if let Some(d) = catalog.unit(&unit_id).filter(|d| json_truthy(&d["auto"]) && d["w"].is_object()) {
+                    let life = d["life"].as_f64().unwrap_or(70.0);
+                    if let Some(u) = self.entities.get_mut(&id).filter(|u| u.tac.expires == 0) {
+                        u.tac.expires = tick + (life * f64::from(TICKS_PER_SECOND)) as u64;
+                    }
                 }
             }
             self.events.push(GameEvent::UnitProduced {
@@ -3806,12 +3910,25 @@ impl Game {
                 }
             }
         }
-        for (objective, owner) in captures {
+        let mut rate: BTreeMap<(u32, usize), u32> = BTreeMap::new();
+        for (objective, owner, k) in captures {
+            let r = rate.entry((objective, owner)).or_default();
+            *r = (*r).max(k);
+        }
+        for ((objective, owner), k) in rate {
+            let team = self.players[owner].team;
+            let held = self.objectives[objective as usize]
+                .owner
+                .is_some_and(|o| self.players[o].team == team);
             let site = &mut self.objectives[objective as usize];
-            if site.owner == Some(owner) {
+            if held {
                 continue;
             }
-            site.capture_ticks = site.capture_ticks.saturating_add(1);
+            if site.capture_by != Some(owner) {
+                site.capture_by = Some(owner);
+                site.capture_ticks = 0;
+            }
+            site.capture_ticks = site.capture_ticks.saturating_add(k);
             if site.capture_ticks >= site.capture_ticks_required {
                 site.owner = Some(owner);
                 site.capture_ticks = 0;
@@ -3959,6 +4076,17 @@ impl Game {
             }
         }
         self.react_to_fire(&fired_on);
+        self.zones.extend(new_zones);
+        for id in flares {
+            let owner = self.entities.get(&id).map_or(0, |e| e.owner);
+            let quick = self.players[owner].upgrades.iter().any(|u| {
+                json_truthy(&crate::data::GameCatalog::embedded().raw()["upgradesById"][u.as_str()]["flare"])
+            });
+            if let Some(e) = self.entities.get_mut(&id) {
+                e.tac.flare_ready = tick + if quick { 48 } else { 96 };
+                self.events.push(GameEvent::Intercepted { id, at: (e.x, e.z) });
+            }
+        }
         for id in aps_events {
             if let Some(e) = self.entities.get_mut(&id) {
                 e.aps_ready = tick + doctrine::aps_cooldown(e);
@@ -4013,8 +4141,9 @@ impl Game {
         self.update_tactics();
         self.update_auras();
         self.update_salvage();
+        self.rehome_jets();
         for (id, amount, duration) in burn_events {
-            if let Some(e) = self.entities.get_mut(&id) {
+            if let Some(e) = self.entities.get_mut(&id).filter(|e| e.kind == EntityKind::Unit) {
                 e.burn_damage = amount;
                 e.burn_ticks = e.burn_ticks.max(duration);
             }
@@ -4088,10 +4217,7 @@ impl Game {
         }
         let catalog = crate::data::GameCatalog::embedded();
         for entity in self.entities.values() {
-            if entity.kind != EntityKind::Building
-                || entity.construction.is_some()
-                || entity.emp_ticks > 0
-            {
+            if entity.kind != EntityKind::Building || entity.construction.is_some() {
                 continue;
             }
             let Some(def) = entity
@@ -4595,6 +4721,15 @@ fn advance_step(e: &mut Entity, x: i32, z: i32) -> bool {
         e.z = (i64::from(e.z) + dz * max_step / length) as i32;
         false
     }
+}
+
+/// Tanks, IFVs, self-propelled guns and armed cars and trucks can shoot on the move.
+fn turreted(e: &Entity) -> bool {
+    abilities::unit_def(e).is_some_and(|d| match d["mk"].as_str() {
+        Some("tank" | "ifv" | "spg") => true,
+        Some("car" | "truck") => d["w"].is_object(),
+        _ => false,
+    })
 }
 
 fn move_unit(

@@ -129,7 +129,9 @@ impl Game {
         if !(has(def, "stealth") || has(def, "infil") || camo_still || cloaked || netted) {
             return false;
         }
-        let quiet = if has(def, "ghillie") {
+        let quiet = if let Some(s) = def.and_then(|d| d["show"].as_f64()) {
+            (s * TPS as f64) as u64
+        } else if has(def, "ghillie") {
             5 * TPS
         } else if has(def, "infil") {
             3 * TPS

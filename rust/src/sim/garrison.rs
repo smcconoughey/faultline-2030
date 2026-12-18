@@ -451,6 +451,13 @@ impl Game {
             self.place_out(id, x, z + r + 1500, true);
         }
     }
+
+    /// Put out unhurt: the building changed hands or was sold.
+    pub(crate) fn turn_out(&mut self, ids: Vec<EntityId>, x: i32, z: i32, r: i32) {
+        for id in ids {
+            self.place_out(id, x, z + r + 1500, false);
+        }
+    }
 }
 
 /// Eight unit directions (thousandths), used to spread unloaded units.

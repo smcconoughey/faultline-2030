@@ -19,7 +19,7 @@ close battle and endurance over long distances.
 | Land | Datalinked marking, Excalibur and guided rockets; Abrams now carries Trophy active protection (M1A2 SEPv3). |
 | Air | Raptor is now stealthy like every other 5th-gen fighter in the game; widest aircraft roster. |
 | Sea | Aegis Burke, Virginia, Zumwalt shore fire. |
-| Logistics | Chinook lift raised 80 to 95; second depot comes earlier in every bot build order. |
+| Logistics | Chinook lift raised 80 to 110; second depot comes earlier in every bot build order. At 95 the US bot still won 5 of 20 scan seats (8 of 20 at 110). |
 | Bot | Leans on Precision Strike doctrine (3 : 1.5 : 1). |
 
 ## China (`meridian`)

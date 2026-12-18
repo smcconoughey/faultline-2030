@@ -976,7 +976,7 @@ impl Game {
         let out = self.occupants(b);
         let (x, z, r) = (b.x, b.z, radius_of(b));
         self.players[from].credits = self.players[from].credits.saturating_add(refund);
-        self.bail_out(out, x, z, r);
+        self.turn_out(out, x, z, r);
         let team = self.players[to].team;
         let _ = team;
         let b = self.entities.get_mut(&id).expect("checked");
