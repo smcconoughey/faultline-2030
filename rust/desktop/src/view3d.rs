@@ -697,16 +697,18 @@ pub fn scenery(w: &World) -> Vec<Draw> {
             out.push(Draw { part: model.first + k as u32, inst });
         }
     };
-    for (i, (t, p)) in w.trees.iter().enumerate() {
+    // Nothing grows up through a bridge deck.
+    let open = |p: &assets3d::Place| !w.decks.iter().any(|d| d.at(p.x, p.z).is_some());
+    for (i, (t, p)) in w.trees.iter().enumerate().filter(|(_, (_, p))| open(p)) {
         let ty = w.tree_types.get(*t as usize).map_or("oak", String::as_str);
         place(&mut out, &format!("tree:{ty}"), p, 0.9 + (i % 5) as f32 * 0.05, -0.1, [1.0, 1.0, 1.0, 1.0], 0.0);
     }
     let rock = w.bio_rgb("rock");
-    for (i, p) in w.rocks.iter().enumerate() {
+    for (i, p) in w.rocks.iter().enumerate().filter(|(_, p)| open(p)) {
         place(&mut out, &format!("rock:{}", i % 3), p, 1.0, -0.2, [rock[0], rock[1], rock[2], 0.0], 0.0);
     }
     for (kind, list) in &w.clutter {
-        for p in list {
+        for p in list.iter().filter(|p| open(p)) {
             place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
         }
     }
@@ -725,27 +727,37 @@ pub fn scenery(w: &World) -> Vec<Draw> {
             out.push(Draw { part: model.first + k as u32, inst });
         }
     }
-    // Bridges: 6 m deck bays end to end, a pier under every second joint.
+    // Bridges: 6 m deck bays end to end with a pier under every second one,
+    // and a ramp bay from each end down into the ground.
     if let Some(mi) = models.get("prop:bridge") {
         let model = &models.list[mi];
         let deck = faultline_core::terrain::DECK_HEIGHT as f32;
-        for b in &w.bridges {
-            let (dx, dz) = (b[2] - b[0], b[3] - b[1]);
-            let len = dx.hypot(dz).max(1.0);
-            let bays = (len / 6.0).ceil().max(1.0) as usize;
-            let (sx, sz) = (len / (bays as f32 * 6.0), b[4] / 9.0);
-            let rot = glam::Quat::from_rotation_y(-dz.atan2(dx));
-            for i in 0..bays {
-                let t = (i as f32 + 0.5) / bays as f32;
-                let m = Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), rot, Vec3::new(b[0] + dx * t, deck, b[1] + dz * t));
+        for b in &w.decks {
+            let bays = (b.len / 6.0).ceil().max(1.0) as usize;
+            let (sx, sz) = (b.len / (bays as f32 * 6.0), b.half / 4.5);
+            let yaw = glam::Quat::from_rotation_y(-b.dir.1.atan2(b.dir.0));
+            let at = |s: f32, y: f32| Vec3::new(b.a.0 + b.dir.0 * s, y, b.a.1 + b.dir.1 * s);
+            let mut bay = |m: Mat4, pier: bool| {
                 for (k, part) in model.parts.iter().enumerate() {
-                    if part.name == "pier" && i % 2 == 1 {
+                    if part.name == "pier" && !pier {
                         continue;
                     }
                     let mut inst = civ_inst();
                     inst.m = m.to_cols_array_2d();
                     out.push(Draw { part: model.first + k as u32, inst });
                 }
+            };
+            for i in 0..bays {
+                let s = (i as f32 + 0.5) * b.len / bays as f32;
+                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw, at(s, deck)), i % 2 == 0);
+            }
+            for (foot, s, rise) in [(b.feet[0], -assets3d::RAMP / 2.0, 1.0), (b.feet[1], b.len + assets3d::RAMP / 2.0, -1.0)] {
+                let drop = deck - foot;
+                if drop < 0.02 {
+                    continue;
+                }
+                let pitch = glam::Quat::from_rotation_z((drop * rise).atan2(assets3d::RAMP));
+                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false);
             }
         }
     }

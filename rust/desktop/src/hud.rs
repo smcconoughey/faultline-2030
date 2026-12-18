@@ -1673,13 +1673,19 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         ));
     }
     if units.iter().any(|e| g.seats(e) > 0) {
+        let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
         out.push(Btn::txt(
             "unload",
             "Unload",
             Tip {
                 title: "Unload".into(),
-                cls: "Transport".into(),
-                desc: "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board.".into(),
+                cls: if craft { "Landing craft" } else { "Transport" }.into(),
+                desc: if craft {
+                    "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
+                } else {
+                    "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
+                }
+                .into(),
                 ..Default::default()
             },
             Act::UnloadAll,

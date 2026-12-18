@@ -107,11 +107,49 @@ pub fn facing_yaw(f: u8) -> f32 {
     f32::from(f % faultline_core::sim::footprint::FACINGS) * std::f32::consts::PI / 12.0
 }
 
-/// Height under a point; over water this is the surface, not the seabed.
+thread_local! {
+    /// The map being drawn: `ground` needs its bridge decks.
+    static MAP: std::cell::RefCell<Option<Arc<crate::assets3d::World>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Height of the bridge deck (or its end ramp) over a point, if one is there.
+fn deck(x: f32, z: f32) -> Option<f32> {
+    MAP.with(|m| m.borrow().as_ref().and_then(|w| w.decks.iter().find_map(|d| d.at(x, z))))
+}
+
+/// Height under a point; over water this is the surface, not the seabed,
+/// and on a bridge the deck.
 pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
-    g.terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
+    let h = g
+        .terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
         .unwrap_or(0.0)
-        .max(0.0) as f32
+        .max(0.0) as f32;
+    deck(x, z).map_or(h, |d| h.max(d))
+}
+
+/// The surface below a point: `ground`, except that under a bridge deck it
+/// is the water or shore beneath.
+fn floor(g: &Game, p: Vec3) -> f32 {
+    let top = ground(g, p.x, p.z);
+    let under = MAP.with(|m| m.borrow().as_ref().map_or(top, |w| w.height(p.x, p.z).max(0.0)));
+    if p.y < top - 0.6 && under < top - 0.6 {
+        under
+    } else {
+        top
+    }
+}
+
+/// Whether a point is on a bridge: its deck, a ramp, or a bridge cell.
+fn on_bridge(g: &Game, x: f32, z: f32) -> bool {
+    deck(x, z).is_some()
+        || g.terrain.as_ref().is_some_and(|t| {
+            let (cx, cz) = t.world_cell((x * 1000.0) as i32, (z * 1000.0) as i32);
+            t.bridge_cell(cx, cz)
+        })
+}
+
+fn is_ship(e: &faultline_core::Entity) -> bool {
+    cat::def_of(e).is_some_and(|d| cat::s(d, "mk") == "ship")
 }
 
 /// What the cursor is over, in priority: units then buildings.
@@ -138,6 +176,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let dt = ui.input(|i| i.stable_dt).min(0.1);
     let g = m.src.game();
     let half = g.half_extent_milli as f32 / 1000.0;
+    if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
+        m.world.map3d = crate::assets3d::world(&m.map_id).map(|w| (m.map_id.clone(), Arc::new(w)));
+        m.world.views.clear();
+        m.world.fow.clear();
+    }
+    MAP.with(|w| *w.borrow_mut() = m.world.map3d.as_ref().map(|w| w.1.clone()));
 
     /* ---------- camera ---------- */
     if demo {
@@ -255,11 +299,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let fogged = g.fog && !m.spectate;
     let sees = |e: &faultline_core::Entity| !fogged || g.sees(team, e);
     let px_per_u = rect.height() / (2.0 * (34f32.to_radians() / 2.0).tan());
-    if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
-        m.world.map3d = crate::assets3d::world(&m.map_id).map(|w| (m.map_id.clone(), Arc::new(w)));
-        m.world.views.clear();
-        m.world.fow.clear();
-    }
     m.world.time += dt;
     let time = m.world.time;
     let models = crate::assets3d::models();
@@ -283,6 +322,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if std::env::var("FL_DEBUG_FX").is_ok() && !m.world.fx_events.is_empty() {
         eprintln!("fx events {}", m.world.fx_events.len());
     }
+    // Where a thing stands: a ship floats at the waterline, even under a bridge.
+    let stand = |id: EntityId, x: f32, z: f32| if g.entities.get(&id).is_some_and(is_ship) { 0.0 } else { ground(g, x, z) };
     let mut sold: Vec<EntityId> = Vec::new();
     for ev in std::mem::take(&mut m.world.fx_events) {
         match ev {
@@ -375,13 +416,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             faultline_core::GameEvent::Healed { id } => {
                 if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z) && e.inside.is_none()) {
                     let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-                    m.world.fx.heal(Vec3::new(x, ground(g, x, z), z));
+                    m.world.fx.heal(Vec3::new(x, stand(id, x, z), z));
                 }
             }
             faultline_core::GameEvent::Suppressed { id } => {
                 if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z)) {
                     let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-                    m.world.fx.stun(Vec3::new(x, ground(g, x, z), z));
+                    m.world.fx.stun(Vec3::new(x, stand(id, x, z), z));
                 }
             }
             faultline_core::GameEvent::Defected { at, .. } if in_sight(at.0, at.1) => {
@@ -395,7 +436,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             faultline_core::GameEvent::Boosted { id } => {
                 if let Some(e) = g.entities.get(&id).filter(|e| in_sight(e.x, e.z)) {
                     let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-                    m.world.fx.promote(Vec3::new(x, ground(g, x, z), z));
+                    m.world.fx.promote(Vec3::new(x, stand(id, x, z), z));
                 }
             }
             faultline_core::GameEvent::Fired { by, target, kind, splash_milli, from, to, flight, round } => {
@@ -406,8 +447,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (th, _, air) = height_of(target, &m.world.views);
                 let f = Vec3::new(from.0 as f32 / 1000.0, 0.0, from.1 as f32 / 1000.0);
                 let t = Vec3::new(to.0 as f32 / 1000.0, 0.0, to.1 as f32 / 1000.0);
-                let f = Vec3::new(f.x, ground(g, f.x, f.z), f.z);
-                let t = Vec3::new(t.x, ground(g, t.x, t.z), t.z);
+                let f = Vec3::new(f.x, stand(by, f.x, f.z), f.z);
+                let t = Vec3::new(t.x, stand(target, t.x, t.z), t.z);
                 // FL_FOLLOW=sea follows only shots fired by ships.
                 let sea_only = std::env::var("FL_FOLLOW").is_ok_and(|v| v == "sea");
                 if !sea_only || g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") {
@@ -429,7 +470,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let v = m.world.views.get(&id);
                 let rot = v.map_or(0.0, |v| v.rot);
                 let alt = v.map_or(0.0, |v| v.alt);
-                m.world.fx.died(Vec3::new(x, ground(g, x, z) + alt, z), building, inf, size, rot);
+                let gy = if d.is_some_and(|d| cat::s(d, "mk") == "ship") { 0.0 } else { ground(g, x, z) };
+                m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot);
             }
             _ => {}
         }
@@ -548,8 +590,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else if !building && !flies && mk != "inf" {
             let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.8) as f32;
             let (s, c) = (rot.sin(), rot.cos());
-            let hx = ground(g, x + r, z) - ground(g, x - r, z);
-            let hz = ground(g, x, z + r) - ground(g, x, z - r);
+            // The edge of a bridge deck is a drop, not a slope: a vehicle
+            // on it follows the deck, one beside it the ground.
+            let on = on_bridge(g, x, z);
+            let h = |px: f32, pz: f32| if on_bridge(g, px, pz) == on { ground(g, px, pz) } else { gy };
+            let hx = h(x + r, z) - h(x - r, z);
+            let hz = h(x, z + r) - h(x, z - r);
             (-(hx * s + hz * c).atan2(2.0 * r), (hx * c - hz * s).atan2(2.0 * r))
         } else {
             (0.0, bank)
@@ -746,7 +792,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ghost = Some((Rect::NOTHING, ok, foot));
         }
     }
-    m.world.fx.update(dt, |x, z| ground(g, x, z));
+    m.world.fx.update(dt, |p| floor(g, p));
     if let Some(mi) = models.get("scrap") {
         // Wrecks salvagers can strip: rusty scrap that stays until taken.
         for w in &g.wrecks {
@@ -885,9 +931,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 _ => continue,
             };
             let (gx, gz) = (goal.0 as f32 / 1000.0, goal.1 as f32 / 1000.0);
+            let gy = if is_ship(e) { 0.0 } else { ground(g, gx, gz) };
             let (Some(a), Some(b)) = (
                 camera.project(Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2)),
-                camera.project(Vec3::new(gx, ground(g, gx, gz) + 0.3, gz)),
+                camera.project(Vec3::new(gx, gy + 0.3, gz)),
             ) else {
                 continue;
             };

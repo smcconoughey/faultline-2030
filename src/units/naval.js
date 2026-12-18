@@ -345,48 +345,128 @@ const SHIPS = {
   },
 };
 
-SHIPS.lcac = function (b, f) {
-  /* air-cushion landing craft: black skirt, open cargo deck between two side houses, bow and stern ramps, two ducted propellers aft */
-  const [p, p2] = NAVY[f], L = 4.6, B = 2.5, dk = .42;
-  b.rbox(B, .34, L, 0, .15, 0, RHIB, { r: .15 }); b.rbox(B * .94, .1, L * .95, 0, .36, 0, p2, { r: .04 });
-  b.box(B * .5, .02, L * .9, 0, dk + .01, 0, DECK);
-  for (let i = 0; i < 5; i++) b.box(B * .46, .008, .03, 0, dk + .024, -1.5 + i * .75, LINE);
+/* hinged ramp raised by `a` from the deck: dir 1 at the bow, -1 at the stern; the inner face is non-skid */
+function ramp(b, w, len, x, y, z, a, dir, col, face = DECK) {
+  const cy = y + Math.sin(a) * len / 2, cz = z + dir * Math.cos(a) * len / 2, rx = -dir * a;
+  b.box(w, .05, len, x, cy, cz, col, { rx, bevel: .012 }); b.box(w * .88, .012, len * .9, x, cy + Math.cos(a) * .028, cz - dir * Math.sin(a) * .028, face, { rx });
+  for (let i = 1; i < 5; i++) { const t = (i / 5 - .5) * len * .9; b.box(w * .8, .012, .02, x, cy + Math.cos(a) * .036 + Math.sin(a) * t, cz - dir * Math.sin(a) * .036 + dir * Math.cos(a) * t, col, { rx }); }
+}
+/* pintle machine gun with a shield on the 'turret' part */
+function mg(b, x, y, z, h = .16) {
+  b.part('turret', [x, y, z]);
+  b.cyl(.02, h, x, y + h / 2, z, METAL, { seg: 5 }); b.box(.05, .06, .3, x, y + h + .03, z + .04, BLACK); b.cyl(.012, .24, x, y + h + .04, z + .3, METAL, { rx: HP, seg: 5 });
+  b.box(.2, .15, .015, x, y + h + .05, z + .12, [0x4a4f54, 0, 0, .3, 0, .6]); b.box(.07, .07, .1, x + .06, y + h + .01, z + .02, [0x4a5a3a, 0, 0, .1, 0, .8]);
+  b.meta.muzzle = [x, y + h + .04, z + .42]; b.part('body');
+}
+/* Air-cushion landing craft (LCAC, Type 726, Kongbang): black skirt bag over its fingers, an open cargo deck between two side
+   structures, a wide bow ramp and a narrow stern ramp, pilot cabin forward to starboard (to port on the Type 726), bow thruster
+   nozzles, and two shrouded propellers aft with twin rudders. o.kind 'kongbang' is a smaller craft with an enclosed troop cabin. */
+SHIPS.lcac = function (b, f, o) {
+  const [p, p2] = NAVY[f], kb = o.kind === 'kongbang', L = kb ? 4.2 : 4.7, B = kb ? 2.1 : 2.5, dk = .44, hb = B / 2 - .08, cs = o.kind === 'yuyi' ? 1 : -1;
+  const SKIRT = [0x232527, 0, 0, 0, 0, .85], GRILL = [0x33383c, 0, 0, .3, 0, .6];
+  const slab = (w, y0, y1, r, col) => b.loft([[-.5, .94], [-.46, 1], [.36, 1], [.45, .95], [.5, .82]].map(([t, k]) => ({ at: t * L, pts: S.rr(w * k, y1 - y0, r, (y0 + y1) / 2) })), 0, 0, 0, col, { crease: .6 });
+  slab(B, .12, .42, .14, SKIRT); slab(B - .12, -.03, .2, .04, BOOT); slab(hb * 2, .36, dk, .02, p2);
+  b.sym(s => { for (let i = 0; i < 12; i++) b.box(.02, .15, .03, s * (B / 2 - .052), .06, (-.44 + i * .07) * L, SKIRT); });
+  /* shrouded four-blade propeller on its pylon with twin rudders behind */
+  const R = kb ? .34 : .38, fx = hb - R, fy = dk + .2 + R, fz = -L / 2 + .3;
   b.sym(s => {
-    house(b, plan(.6, L * .74, -.1, .12, .06, s * (B / 2 - .36)), plan(.5, L * .7, -.12, .08, .04, s * (B / 2 - .38)), dk, dk + .42, p);
-    b.box(.012, .06, L * .6, s * (B / 2 - .06), dk + .3, -.1, TEAMC);
-    b.cyl(.2, .1, s * (B / 2 - .38), dk + .47, .1, p2, { seg: 14 }); b.cyl(.15, .02, s * (B / 2 - .38), dk + .53, .1, BLACK, { seg: 14 });
-    /* ducted propeller, hub, blades and twin rudders */
-    const fx = s * .72, fy = dk + 1.0, fz = -L / 2 + .5;
-    b.torus(.44, .07, fx, fy, fz, p, { seg: 20 }); b.cyl(.09, .3, fx, fy, fz, p2, { rx: HP, seg: 8 });
-    for (let k = 0; k < 4; k++) b.box(.8, .1, .02, fx, fy, fz, BLACK, { rz: k * Math.PI / 4 });
-    b.box(.14, .5, .5, fx, dk + .28, fz + .1, p); for (const r of [-.2, .2]) b.box(.03, .8, .22, fx + r, fy, fz - .3, p2);
-    b.box(.5, .03, .7, s * .32, dk + .1, -L / 2 + .2, p2, { rx: .35 });
+    const x = s * fx;
+    b.lathe([[R * .86, 0], [R, .05], [R, .2], [R * .95, .3], [R * .84, .3], [R * .82, .12], [R * .86, 0]], x, fy, fz, p, { seg: 20 });
+    b.cyl(R * .17, .36, x, fy, fz + .2, p2, { rx: HP, seg: 8 }); b.sph(R * .17, x, fy, fz + .38, p2, { seg: 8 });
+    for (let k = 0; k < 4; k++) { const a = k * HP + .5; b.box(R * .7, R * .26, .014, x + Math.cos(a) * R * .47, fy + Math.sin(a) * R * .47, fz + .16, BLACK, { rz: a }); }
+    b.box(.1, fy - dk, .3, x, (fy + dk) / 2, fz + .17, p2); b.box(kb ? .5 : .46, .2, 1.0, s * (hb - .25), dk + .1, -L / 2 + .58, p2);
+    for (const r of kb ? [0] : [-1, 1]) b.box(.024, R * (kb ? 2.3 : 1.84), .22, x + r * R * .4, fy + (kb ? R * .2 : 0), fz - .1, p2);
   });
-  /* pilot house forward on the starboard side house */
-  house(b, plan(.5, .62, 1.05, .08, .04, -(B / 2 - .38)), plan(.42, .5, 1.02, .05, .03, -(B / 2 - .38)), dk + .42, dk + .72, p);
-  panes(b, .4, dk + .6, 1.32, 3, .3, .12, -(B / 2 - .38)); mast(b, -(B / 2 - .38), dk + .72, .85, .45, p2);
-  b.box(B * .5, .04, .7, 0, dk + .14, L / 2 - .1, p2, { rx: -.5 });
-  b.part('turret', [B / 2 - .38, dk + .42, 1.2]); b.cyl(.05, .1, B / 2 - .38, dk + .47, 1.2, METAL, { seg: 6 }); b.box(.05, .06, .36, B / 2 - .38, dk + .56, 1.3, BLACK);
-  b.meta.muzzle = [B / 2 - .38, dk + .56, 1.5]; b.part('body');
-  ensign(b, 0, dk + .1, -L / 2 + .15, .5);
+  if (kb) {
+    /* enclosed troop cabin across the beam, wheelhouse on top, lift-fan intake, bow door, tailplane across the fins */
+    const z0 = -L / 2 + 1.05, z1 = L / 2 - .55, hl = z1 - z0, hz = (z0 + z1) / 2, top = dk + .36, w = hb * 2 - .12;
+    house(b, plan(w, hl, hz, .3, .08), plan(w - .2, hl - .2, hz - .04, .22, .06), dk, top, p);
+    b.sym(s => { for (let i = 0; i < 5; i++) b.box(.02, .08, .16, s * (w / 2 - .064), dk + .23, hz - .7 + i * .3, GLASS, { rz: s * .27 }); b.box(.02, .06, hl * .6, s * (w / 2 - .022), dk + .08, hz - .1, TEAMC, { rz: s * .27 }); });
+    house(b, plan(.8, .72, z1 - .62, .14, .05), plan(.68, .54, z1 - .67, .09, .04), top, top + .26, p2);
+    panes(b, .46, top + .16, z1 - .322, 4, -.4, .1); b.sym(s => b.box(.03, .1, .36, s * .363, top + .16, z1 - .66, GLASS));
+    b.cyl(.34, .08, 0, top + .04, hz - .45, p2, { seg: 16 }); b.cyl(.28, .02, 0, top + .085, hz - .45, GRILL, { seg: 16 });
+    b.cyl(.012, .4, .2, top + .46, z1 - .85, METAL, { seg: 4 }); radar(b, -.1, top + .26, z1 - .8, .3, p);
+    ramp(b, .8, .42, 0, dk, L / 2 - .2, 1.15, 1, p2);
+    b.box(fx * 2 + .4, .03, .24, 0, fy + R * 1.35, fz - .1, p2);
+    mg(b, 0, top + .26, z1 - .55, .12); ensign(b, 0, top, z0 + .1, .4);
+    return;
+  }
+  const sw = .46, sx = hb - sw / 2 - .02, cw = (sx - sw / 2) * 2, z0 = -L / 2 + 1.0, z1 = L / 2 - .5, hl = z1 - z0, hz = (z0 + z1) / 2, top = dk + .36;
+  b.box(cw, .012, L - .4, 0, dk + .006, -.05, DECK); b.sym(s => b.box(.025, .006, L - .9, s * (cw / 2 - .05), dk + .016, -.05, YEL));
+  ramp(b, cw + .06, .62, 0, dk, L / 2 - .16, 1.0, 1, p2); ramp(b, fx * 2 - R * 2 - .04, .46, 0, dk, -L / 2 + .14, 1.2, -1, p2);
+  b.sym(s => {
+    const x = s * sx, xo = s * (sx + sw / 2 + .004), cab = s === cs, zc = z1 - .42, ch = cab ? .3 : .13;
+    house(b, plan(sw, hl, hz, .08, .04, x), plan(sw, hl - .14, hz - .03, .05, .03, x), dk, top, p);
+    b.box(.012, .05, hl * .55, xo, dk + .27, hz + .1, TEAMC); digits(b, o.num || 91, xo + s * .002, dk + .15, z0 + .5, s, .16);
+    /* lift-fan intake grilles, engine exhausts */
+    b.box(sw * .7, .03, .6, x, top + .015, hz - .35, GRILL); for (let i = 0; i < 5; i++) b.box(sw * .7, .012, .02, x, top + .034, hz - .59 + i * .12, p2);
+    b.box(.012, .14, .5, xo, dk + .13, z0 + 1.3, GRILL);
+    for (const q of [-.1, .1]) { b.cyl(.065, .09, x + q, top + .045, z0 + .22, p2, { seg: 8 }); b.cyl(.05, .012, x + q, top + .092, z0 + .22, BLACK, { seg: 8 }); }
+    /* cabin (the control cabin is the tall one) and the bow thruster nozzle behind it */
+    house(b, plan(sw, .8, zc, .06, .04, x), plan(sw - .06, .62, zc - .05, .04, .03, x), top, top + ch, p);
+    panes(b, .32, top + ch * .58, zc + .4 - .14 * .58 + .012, 3, -Math.atan2(.14, ch), ch * .42, x);
+    for (const q of [-1, 1]) b.box(.03, ch * .4, .42, x + q * (sw / 2 - .02), top + ch * .58, zc - .06, GLASS);
+    b.cyl(.1, .2, x, top + .1, zc - .68, p2, { seg: 10 }); b.sph(.105, x, top + .22, zc - .68, p2, { seg: 10 }); b.cyl(.095, .22, x, top + .23, zc - .8, p2, { rx: HP, seg: 10 }); b.cyl(.08, .012, x, top + .23, zc - .912, BLACK, { rx: HP, seg: 10 });
+  });
+  const cx = cs * sx, zc = z1 - .42;
+  radar(b, cx, top + .3, zc - .12, .3, p2); b.cyl(.01, .45, cx + .14, top + .52, zc - .3, METAL, { seg: 4 }); b.sph(.05, cx - .12, top + .34, zc - .28, WHITE, { seg: 8 });
+  ensign(b, cx, top + .3, zc - .32, .4);
+  mg(b, -cx, top + .13, zc + .05, .12);
 };
+/* Displacement landing craft. LCU Mk10: scow bow with a tall ramp, drive-through tank deck between high bulwarks, wheelhouse offset
+   to starboard aft and a stern ramp on the port lane. o.kind 'dyugon': a finer bow, red deck and a full-width two-deck superstructure
+   aft. o.wood: a cargo dhow with its stem cut away for a steel ramp. */
 SHIPS.lcu = function (b, f, o) {
-  /* landing craft utility: flat-bottomed box hull, open tank deck behind a bow ramp, wheelhouse and funnel aft */
-  const [p, p2] = NAVY[f], L = o.len || 4.8, B = 1.5, fb = .34, wood = o.wood;
-  const BARGE = [[-.5, .94, .9, 1, .85], [-.36, 1, .98, 1, 1], [.3, 1, .98, 1, 1], [.42, .98, .9, 1.02, .8], [.5, .9, .8, 1.04, .45]];
-  hull(b, L, B, fb, .16, wood ? WOOD2 : p, { st: BARGE, edge: wood ? WOOD : p2, deck: wood ? WOOD : DECK });
-  b.sym(s => { b.box(.07, .26, L * .66, s * (B / 2 - .05), fb + .13, .35, wood ? WOOD2 : p); b.box(.02, .05, L * .5, s * (B / 2 - .005), fb + .16, .35, TEAMC); });
-  for (let i = 0; i < 4; i++) b.box(B * .8, .01, .03, 0, fb + .03, -.4 + i * .7, wood ? WOOD2 : LINE);
-  b.box(B * .78, .05, .85, 0, fb + .36, L / 2 - .22, wood ? WOOD : p2, { rx: -1.0 });
-  b.sym(s => b.cyl(.012, .7, s * B * .36, fb + .5, L / 2 - .45, METAL, { rx: .5, seg: 4 }));
-  house(b, plan(B * .86, 1.0, -L / 2 + .72, .1, .05), plan(B * .76, .86, -L / 2 + .7, .06, .03), fb, fb + .5, wood ? WHITE : p);
-  house(b, plan(B * .6, .6, -L / 2 + .8, .08, .04), plan(B * .5, .48, -L / 2 + .78, .05, .03), fb + .5, fb + .84, wood ? TEAL : p2);
-  panes(b, B * .46, fb + .7, -L / 2 + 1.08, 4, .25, .12);
-  mast(b, 0, fb + .84, -L / 2 + .7, .5, wood ? WOOD2 : p2); if (!wood) radar(b, 0, fb + 1.2, -L / 2 + .7, .4, p2);
-  b.cyl(.1, .36, B * .26, fb + .68, -L / 2 + .36, BLACK, { seg: 10 });
-  b.part('turret', [0, fb + .26, L / 2 - .95]); b.cyl(.04, .2, 0, fb + .36, L / 2 - .95, METAL, { seg: 6 }); b.box(.05, .06, .36, 0, fb + .5, L / 2 - .85, BLACK);
-  b.meta.muzzle = [0, fb + .5, L / 2 - .65]; b.part('body');
-  ensign(b, 0, fb + .1, -L / 2 + .1, .5);
+  const [p, p2] = NAVY[f], wood = o.wood, dy = o.kind === 'dyugon', L = o.len || 4.8, B = wood ? 1.5 : dy ? 1.4 : 1.36, fb = wood ? .3 : .26, bh = wood ? .2 : .34;
+  const hc = wood ? [0x7a5634, 0, 0, 0, 0, .88] : p, trim = wood ? TEAL : p2;
+  const st = wood ? [[-.5, .72, .5, 1.7, .4], [-.4, .92, .8, 1.35, .75], [-.2, 1, .98, 1.05, 1], [.2, 1, .92, 1, 1], [.38, .88, .62, 1.1, .8], [.5, .66, .34, 1.3, .3]]
+    : dy ? [[-.5, .96, .92, 1, .7], [-.3, 1, .98, 1, 1], [.15, 1, .96, 1, 1], [.34, .9, .7, 1.04, .85], [.45, .7, .4, 1.1, .5], [.5, .56, .2, 1.14, .15]]
+      : [[-.5, .94, .86, 1, .6], [-.42, 1, .98, 1, 1], [.34, 1, .98, 1, 1], [.44, .96, .82, 1, .6], [.5, .88, .56, 1.02, .1]];
+  const dk = hull(b, L, B, fb, wood ? .32 : .2, hc, { st, noedge: 1, deck: wood ? WOOD2 : dy ? [0x7c4438, 0, 0, .05, 0, .9] : DECK });
+  /* bulwarks and a cap rail following the deck edge */
+  const rail = (y0, y1, t, out, col) => b.sym(s => b.loft(st.map(q => { const x = q[1] * B / 2 + out, y = fb * q[3]; return { at: q[0] * L, pts: [[s * x, y + y0], [s * x, y + y1], [s * (x - t), y + y1], [s * (x - t), y + y0]] }; }), 0, 0, 0, col, { crease: .9 }));
+  rail(-.03, bh, .05, 0, hc); rail(bh, bh + .025, .08, .015, trim);
+  b.sym(s => b.box(.014, .06, L * (dy ? .26 : .38), s * (B / 2 + .003), fb + bh * .6, dy ? -.14 * L : 0, TEAMC));
+  if (!wood) b.sym(s => b.box(.02, .006, L * .5, s * (B / 2 - .16), fb + .024, .05 * L, YEL));
+  /* bow ramp between two horns, held by wires */
+  const e = st[st.length - 1], e0 = st[st.length - 2], xb = e[1] * B / 2, yb = fb * e[3], ang = Math.atan2((e0[1] - e[1]) * B / 2, (e[0] - e0[0]) * L), ra = wood ? 1.0 : 1.15, rl = wood ? .62 : .78;
+  ramp(b, xb * 1.8, rl, 0, yb, L / 2 - .03, ra, 1, wood ? RUSTY : p2, wood ? WOOD : DECK);
+  b.sym(s => { b.box(.06, bh + .2, .3, s * (xb + Math.tan(ang) * .15 - .03), yb + (bh + .2) / 2 - .02, L / 2 - .15, hc, { ry: -s * ang }); b.tube([[s * (xb - .03), yb + bh + .16, L / 2 - .08], [s * xb * .86, yb + Math.sin(ra) * rl * .92, L / 2 - .03 + Math.cos(ra) * rl * .92]], .008, METAL); });
+  if (wood) {
+    /* poop deckhouse, stub mast with a furled lateen yard, tyre fenders, drums and a hand at the tiller */
+    const zh = -L / 2 + .8, yh = dk(zh)[1];
+    house(b, plan(.96, .9, zh, .05, .05), plan(.92, .86, zh, .04, .04), yh - .08, yh + .42, WHITE);
+    b.box(1.06, .05, 1.04, 0, yh + .44, zh, TEAL); b.sym(s => b.box(.02, .1, .6, s * .47, yh + .27, zh, GLASS)); b.box(.6, .1, .02, 0, yh + .27, zh + .445, GLASS);
+    b.cyl(.04, 1.7, 0, yh + .85, zh + .62, WOOD2, { seg: 6, rx: -.05 }); b.cyl(.022, 2.6, 0, yh + 1.5, zh + .9, WOOD2, { rx: 1.2, seg: 5 }); b.cyl(.06, 2.1, 0, yh + 1.46, zh + .9, [0xd8d0b8, 0, 0, 0, 0, .9], { rx: 1.2, seg: 7 });
+    b.sym(s => { for (const z of [-.9, .1, 1.0]) b.torus(.1, .04, s * (dk(z)[0] + .03), fb * .62, z, [0x1a1a1b, 0, 0, 0, 0, .9], { ry: HP, seg: 10 }); });
+    b.cyl(.1, .22, -.5, fb + .13, -.55, [0x3060a0, 0, 0, 0, 0, .8], { seg: 8 }); b.cyl(.1, .22, -.5, fb + .13, -.3, [0xb03a2a, 0, 0, 0, 0, .8], { seg: 8 }); b.box(.3, .2, .4, .5, fb + .12, -.5, WOOD);
+    crew(b, .25, dk(zh + .75)[1], zh + .75, [0x6a6050, 0, 0, 0, 0, .9], [0xd8d0b8, 0, 0, 0, 0, .9]);
+    mg(b, -.4, dk(1.5)[1] + .02, 1.5, .2); ensign(b, 0, dk(-L / 2 + .2)[1], -L / 2 + .2, .5);
+  } else if (dy) {
+    const zc = -L / 2 + 1.05, w = B * .96, y1 = fb + .54;
+    house(b, plan(w, 1.5, zc, .1, .05), plan(w - .06, 1.36, zc - .05, .08, .04), fb, y1, p);
+    house(b, plan(w * .7, .8, zc + .1, .14, .04), plan(w * .62, .62, zc + .04, .1, .03), y1, y1 + .32, p2);
+    panes(b, w * .62 - .22, y1 + .19, zc + .5 - .15 * .6 + .012, 6, -.44, .11); b.sym(s => b.box(.03, .11, .4, s * (w * .35 - .034), y1 + .19, zc + .04, GLASS));
+    b.sym(s => { for (let i = 0; i < 4; i++) b.box(.02, .07, .12, s * (w / 2 - .02), fb + .38, zc - .45 + i * .3, GLASS); });
+    b.box(w * .74, .03, .7, 0, y1 + .335, zc + .04, p);
+    mast(b, 0, y1 + .35, zc - .1, .7, p2); radar(b, 0, y1 + .35 + .5, zc - .1, .42, p2);
+    house(b, plan(.44, .4, zc - .48, .1, .1), plan(.36, .3, zc - .52, .08, .08), y1, y1 + .3, p2); b.box(.28, .02, .22, 0, y1 + .305, zc - .52, BLACK);
+    b.sym(s => rafts(b, s * (w / 2 - .12), y1, zc - .5, 2));
+    b.sym(s => digits(b, o.num || 748, s * (B / 2 + .004), fb + bh * .5, L * .08, s, .15));
+    mg(b, w / 2 - .14, y1, zc + .55, .14); ensign(b, 0, fb, -L / 2 + .1, .45);
+  } else {
+    const zc = -L / 2 + .9, w = B * .56, xc = -B / 2 + .02 + w / 2, y1 = fb + .52;
+    house(b, plan(w, 1.25, zc, .06, .04, xc), plan(w - .04, 1.2, zc - .01, .05, .03, xc), fb, y1, p);
+    house(b, plan(w - .1, .66, zc + .2, .08, .03, xc), plan(w - .18, .54, zc + .17, .05, .02, xc), y1, y1 + .3, p2);
+    panes(b, w - .3, y1 + .18, zc + .53 - .09 * .6 + .012, 4, -.29, .11, xc); for (const q of [-1, 1]) b.box(.03, .11, .36, xc + q * ((w - .1) / 2 - .022), y1 + .18, zc + .2, GLASS);
+    b.box(w - .1, .03, .64, xc, y1 + .315, zc + .18, p);
+    b.cyl(.025, .5, xc, y1 + .58, zc + .05, p2, { seg: 6 }); b.box(.44, .03, .03, xc, y1 + .7, zc + .05, p2); radar(b, xc, y1 + .83, zc + .05, .34, p2); b.sph(.05, xc + .16, y1 + .76, zc + .05, WHITE, { seg: 8 });
+    b.box(.2, .32, .26, xc - .1, y1 + .16, zc - .42, p2); b.box(.15, .02, .2, xc - .1, y1 + .325, zc - .42, BLACK); rafts(b, xc + .2, y1, zc - .52, 2);
+    for (let i = 0; i < 3; i++) b.box(.02, .08, .14, xc + w / 2 - .008, fb + .36, zc - .35 + i * .35, GLASS);
+    ramp(b, B - w - .14, .42, (xc + w / 2 + B / 2 - .05) / 2, fb, -L / 2 + .04, 1.25, -1, p2);
+    b.sym(s => digits(b, o.num || 1004, s * (B / 2 + .004), fb + bh * .5, L * .28, s, .15));
+    b.box(.24, .025, .3, B / 2 - .1, fb + bh + .03, L / 2 - 1.1, p2); mg(b, B / 2 - .1, fb + bh + .04, L / 2 - 1.1, .14); ensign(b, xc, fb, -L / 2 + .1, .45);
+  }
 };
 const cache = new Map();
 /* the model for a naval unit definition from rust/data/naval.json */

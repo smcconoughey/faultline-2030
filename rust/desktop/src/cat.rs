@@ -145,6 +145,10 @@ pub fn stat_line(d: &Value) -> String {
     if n(d, "cap") > 0.0 {
         p.push(format!("Carries ${}", n(d, "cap")));
     }
+    // Transports, rider vehicles, garrisons and tunnels.
+    if let Some(seats) = ["carry", "ride", "gar", "net"].iter().map(|k| n(d, k)).find(|v| *v > 0.0) {
+        p.push(format!("Seats {seats}"));
+    }
     let pw = n(d, "power");
     if pw > 0.0 {
         p.push(format!("Power +{pw}"));

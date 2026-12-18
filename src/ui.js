@@ -107,7 +107,7 @@ export function createUI(R, app) {
   function renderSetup() {
     $('#stitle').textContent = online ? 'Multiplayer setup' : 'Skirmish setup';
     const maps = $('#maps'); maps.innerHTML = '';
-    for (const d of MAPS) { const c = el('div', 'mc' + (d.id === S.map ? ' on' : ''), `<b>${d.name}</b><small>${d.players} players · ${d.biome}</small>`); c.onclick = () => { S.map = d.id; defaultSlots(); renderSetup(); sfx('click'); }; maps.appendChild(c); }
+    for (const d of MAPS.filter(m => !m.desktop)) { const c = el('div', 'mc' + (d.id === S.map ? ' on' : ''), `<b>${d.name}</b><small>${d.players} players · ${d.biome}</small>`); c.onclick = () => { S.map = d.id; defaultSlots(); renderSetup(); sfx('click'); }; maps.appendChild(c); }
     const tb = $('#stb'); tb.innerHTML = '';
     const sel = (opts, val, on) => { const s = el('select'); for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; if (String(v) === String(val)) o.selected = true; s.appendChild(o); } s.onchange = () => { on(s.value); renderSetup(); }; return s; };
     S.slots.forEach((sl, i) => {
@@ -139,7 +139,7 @@ export function createUI(R, app) {
   }
   const show = id => { for (const s of document.querySelectorAll('.scr')) s.style.display = s.id === id ? 'flex' : 'none'; };
   $('#bskirm').onclick = () => { initAudio(); sfx('click'); if (online) { online = false; net.leave(); S.slots = []; } if (!S.slots.length) defaultSlots(); renderSetup(); show('setup'); };
-  $('#bquick').onclick = () => { initAudio(); online = false; net.leave(); const two = MAPS.filter(m => m.players <= 4); S.map = two[Math.floor(Math.random() * two.length)].id; defaultSlots(); launch(); };
+  $('#bquick').onclick = () => { initAudio(); online = false; net.leave(); const two = MAPS.filter(m => m.players <= 4 && !m.desktop); S.map = two[Math.floor(Math.random() * two.length)].id; defaultSlots(); launch(); };
   $('#bcred').onclick = () => {
     const l = $('#credl');
     if (!l.firstChild) for (const [t, pg, lic, cr] of window.__CREDITS || []) { const d = document.createElement('div'), a = document.createElement('a'); a.href = pg; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t; d.append(a, ` · ${lic} · ${cr}`); l.append(d); }
