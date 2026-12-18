@@ -11,7 +11,7 @@ Test builds are published from every push to `rust-rewrite` on the [desktop-late
 | Platform | File | Run |
 | --- | --- | --- |
 | Windows 10/11 (x64) | [Faultline2030-windows-x64.zip](https://github.com/smcconoughey/faultline-2030/releases/download/desktop-latest/Faultline2030-windows-x64.zip) | Unzip and start `Faultline2030.exe` |
-| macOS 11+ (Apple silicon and Intel) | [Faultline2030-macos-universal.zip](https://github.com/smcconoughey/faultline-2030/releases/download/desktop-latest/Faultline2030-macos-universal.zip) | Unzip and open `Faultline 2030.app` |
+| macOS 11+ (Apple silicon) | [Faultline2030-macos-arm64.zip](https://github.com/smcconoughey/faultline-2030/releases/download/desktop-latest/Faultline2030-macos-arm64.zip) | Unzip and open `Faultline 2030.app` |
 
 Everything (models, maps, textures, photos and sound) is inside the one executable; there is nothing to install.
 
