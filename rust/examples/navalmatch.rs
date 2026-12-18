@@ -1,5 +1,7 @@
 //! Bot matches on a sea map with a running naval report:
-//! `cargo run --release --example navalmatch [map] [level] [minutes]`.
+//! `cargo run --release --example navalmatch [map] [level] [minutes] [only]`.
+//! `only` is a pairing index (0-8), or a comma list of any nations like
+//! `uk-ashfall,korea-coalition`.
 use faultline_core::*;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -8,6 +10,20 @@ fn main() {
     let minutes: u64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(30);
     let only: Option<usize> = args.get(4).and_then(|s| s.parse().ok());
     let fs = Faction::PLAYABLE;
+    let idx = |f: Faction| fs.iter().position(|&x| x == f);
+    let listed: Vec<(usize, usize)> = args
+        .get(4)
+        .filter(|s| s.contains('-'))
+        .map(|list| {
+            list.split(',')
+                .filter_map(|p| {
+                    let (x, y) = p.split_once('-')?;
+                    Some((idx(Faction::from_key(x)?)?, idx(Faction::from_key(y)?)?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let default = vec![(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2), (3, 4), (4, 5), (5, 3)];
     let catalog = data::GameCatalog::embedded();
     let naval = |e: &Entity| {
         e.catalog_id
@@ -15,11 +31,9 @@ fn main() {
             .and_then(|id| catalog.unit(id))
             .is_some_and(|d| d["naval"] == true)
     };
-    for (k, (a, b)) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2), (3, 4), (4, 5), (5, 3)]
-        .into_iter()
-        .enumerate()
-    {
-        if only.is_some_and(|o| o != k) {
+    let pairs = if listed.is_empty() { default } else { listed };
+    for (k, (a, b)) in pairs.into_iter().enumerate() {
+        if only.is_some_and(|o| o != k) && !args.get(4).is_some_and(|s| s.contains('-')) {
             continue;
         }
         for seed in [1u32, 2] {

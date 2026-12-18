@@ -385,6 +385,40 @@ fn add_france(raw: &mut Value) {
     });
 }
 
+/// Merge the airships file: its units join the catalog, the trains lists
+/// it names and the faction's bot `armyW`. Runs before `merge_tech`, so
+/// per-unit upgrades in unit_upgrades.json find the training building.
+pub fn merge_airships(raw: &mut Value, air: &Value) {
+    for (id, u) in air["units"].as_object().into_iter().flatten() {
+        let mut u = u.clone();
+        u["id"] = id.clone().into();
+        if let Some(o) = raw["units"].as_object_mut() {
+            o.insert(id.clone(), u);
+        }
+    }
+    for (f, roles) in air["trains"].as_object().into_iter().flatten() {
+        for (role, ids) in roles.as_object().into_iter().flatten() {
+            if let Some(trains) = raw["factions"][f.as_str()]["trains"].as_object_mut() {
+                let list = trains.entry(role.clone()).or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(list) = list.as_array_mut() {
+                    for id in ids.as_array().into_iter().flatten() {
+                        if !list.contains(id) {
+                            list.push(id.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (f, w) in air["armyW"].as_object().into_iter().flatten() {
+        if let Some(army) = raw["factions"][f.as_str()]["armyW"].as_object_mut() {
+            for (id, v) in w.as_object().into_iter().flatten() {
+                army.insert(id.clone(), v.clone());
+            }
+        }
+    }
+}
+
 /// Merge the Rust-side naval file into a parsed catalog: each faction gets a
 /// naval yard (role `navalyard`) on its build list that trains the
 /// faction's ships, the ships themselves, the naval upgrades researched at
@@ -467,46 +501,6 @@ pub fn merge_naval(raw: &mut Value, naval: &Value) {
     }
 }
 
-/// Merge the Rust-side logistics file into a parsed catalog: every
-/// faction's hauler gets the `hauler` tag and is also trained at the depot
-/// (Logistics Hub), and the file's hauler upgrades are added to the
-/// faction's upgrade list, researched at the depot.
-/// Bonus buildings (rust/data/bonus.json): nobody's to build, deployed by
-/// Merge the airships file: its units join the catalog, the trains lists
-/// it names and the faction's bot `armyW`. Runs before `merge_tech`, so
-/// per-unit upgrades in unit_upgrades.json find the training building.
-pub fn merge_airships(raw: &mut Value, air: &Value) {
-    for (id, u) in air["units"].as_object().into_iter().flatten() {
-        let mut u = u.clone();
-        u["id"] = id.clone().into();
-        if let Some(o) = raw["units"].as_object_mut() {
-            o.insert(id.clone(), u);
-        }
-    }
-    for (f, roles) in air["trains"].as_object().into_iter().flatten() {
-        for (role, ids) in roles.as_object().into_iter().flatten() {
-            if let Some(trains) = raw["factions"][f.as_str()]["trains"].as_object_mut() {
-                let list = trains.entry(role.clone()).or_insert_with(|| Value::Array(Vec::new()));
-                if let Some(list) = list.as_array_mut() {
-                    for id in ids.as_array().into_iter().flatten() {
-                        if !list.contains(id) {
-                            list.push(id.clone());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for (f, w) in air["armyW"].as_object().into_iter().flatten() {
-        if let Some(army) = raw["factions"][f.as_str()]["armyW"].as_object_mut() {
-            for (id, v) in w.as_object().into_iter().flatten() {
-                army.insert(id.clone(), v.clone());
-            }
-        }
-    }
-}
-
-/// Outpost supply crates.
 /// Merge the civilians and covert assets file: its `units` join the unit
 /// list (no faction, role `agent`); the rest is kept as `covert`.
 pub fn merge_covert(raw: &mut Value, covert: &Value) {
@@ -526,6 +520,8 @@ pub fn merge_covert(raw: &mut Value, covert: &Value) {
     raw["covert"] = rest;
 }
 
+/// Bonus buildings (rust/data/bonus.json): nobody's to build, deployed by
+/// Outpost supply crates.
 pub fn merge_bonus(raw: &mut Value, bonus: &Value) {
     let Some(list) = bonus["buildings"].as_object() else {
         return;
@@ -549,6 +545,10 @@ pub fn merge_bonus(raw: &mut Value, bonus: &Value) {
     }
 }
 
+/// Merge the Rust-side logistics file into a parsed catalog: every
+/// faction's hauler gets the `hauler` tag and is also trained at the depot
+/// (Logistics Hub), and the file's hauler upgrades are added to the
+/// faction's upgrade list, researched at the depot.
 pub fn merge_logistics(raw: &mut Value, extra: &Value) {
     let factions: Vec<(String, String)> = raw["factions"]
         .as_object()

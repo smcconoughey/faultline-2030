@@ -29,7 +29,7 @@ fn main() {
     .unwrap();
     g.set_fog(false);
     let t = g.terrain.clone().unwrap();
-    let mut spot = |dx: i32, i: i32| {
+    let spot = |dx: i32, i: i32| {
         let (cx, cz) = t.world_cell(dx, 40_000 + (i % 6) * 2500);
         let (cx, cz) = t.nearest_walkable(cx, cz, false, 30).unwrap();
         t.cell_center(cx, cz)

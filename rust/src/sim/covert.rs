@@ -16,6 +16,8 @@
 //!   `paint`, marks them for precision fires. A saboteur's Sabotage walks up
 //!   to an enemy building or ground vehicle, plants a charge for
 //!   `plant_secs` and takes `charge` of its health, knocking it offline.
+//!   A target takes no more charge damage for `sabotage_guard` seconds
+//!   after one goes off; charges credit kills and alert the victim.
 //! - **Disguise**: infantry on a nation's `disguise` list can pass as
 //!   civilians: they hold fire, walk at `disguise.speed` and no sensor can
 //!   find them. An enemy ground unit within `disguise.unmask_r` sees through
@@ -91,6 +93,10 @@ pub struct Covert {
     pub disguise_ready: u64,
     /// (team, until tick) for teams whose soldiers see through the disguise.
     pub unmasked: Vec<(u8, u64)>,
+    /// Target of a charge: shrugs off further charges until this tick (so a
+    /// few agents can't flatten a building in one go).
+    #[serde(default)]
+    pub charged_until: u64,
 }
 
 impl Covert {
@@ -349,12 +355,15 @@ impl Game {
     }
 
     /// Civilians walk, recruiters talk, saboteurs plant, disguises slip.
-    pub(crate) fn update_covert(&mut self) {
+    /// Returns the charges that went off this tick as (target, owner of
+    /// the agent, agent), so the caller credits kills and alerts the victim.
+    pub(crate) fn update_covert(&mut self) -> Vec<(EntityId, usize, EntityId)> {
         self.step_people();
         self.step_recruiting();
-        self.step_sabotage();
+        let charges = self.step_sabotage();
         self.step_spotting();
         self.step_disguises();
+        charges
     }
 
     fn step_people(&mut self) {
@@ -579,8 +588,9 @@ impl Game {
         }
     }
 
-    fn step_sabotage(&mut self) {
+    fn step_sabotage(&mut self) -> Vec<(EntityId, usize, EntityId)> {
         let tick = self.tick;
+        let mut charges = Vec::new();
         let jobs: Vec<(EntityId, EntityId)> = self
             .entities
             .values()
@@ -644,12 +654,19 @@ impl Game {
             e.tac.covert.ready_at = tick + secs(&n["cooldown"], 45.0);
             let charge = num(&n["charge"], 0.3);
             let offline = secs(&n["offline"], 20.0) as u32;
+            let guard = secs(&cfg()["sabotage_guard"], 30.0);
             if let Some(t) = self.entities.get_mut(&target) {
-                let dmg = ((f64::from(t.spec.hp) * charge).round() as i32).max(1);
-                t.hp = t.hp.saturating_sub(dmg);
+                // A target still shaken by a recent charge only goes offline
+                // again; it takes no more damage until the guard runs out.
+                if t.tac.covert.charged_until <= tick {
+                    let dmg = ((f64::from(t.spec.hp) * charge).round() as i32).max(1);
+                    t.hp = t.hp.saturating_sub(dmg);
+                    t.tac.covert.charged_until = tick + guard;
+                }
                 t.emp_ticks = t.emp_ticks.max(offline);
                 t.hit_at = tick;
             }
+            charges.push((target, owner, id));
             self.events.push(GameEvent::Blast {
                 at,
                 r: 3000,
@@ -658,6 +675,7 @@ impl Game {
             self.events
                 .push(GameEvent::Sabotaged { by: id, target, at });
         }
+        charges
     }
 
     fn step_spotting(&mut self) {

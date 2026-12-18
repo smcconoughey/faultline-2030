@@ -1,4 +1,5 @@
-//! What the bots do with airships: `airprobe [map] [secs] [seeds]`.
+//! What the bots do with airships: `airprobe [map] [secs] [seeds] [pairs]`.
+//! `pairs` is a comma list like `russia-ashfall,meridian-uk`; by default
 //! Russia and China against each other and against the USA, counting
 //! Atlant-B and spy balloons built, balloon hacks, credits stolen and
 //! airships lost.
@@ -8,11 +9,20 @@ fn main() {
     let map = a.get(1).cloned().unwrap_or_else(|| "dustdevil".into());
     let secs: u64 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(1500);
     let seeds: u32 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
-    let pairs = [
-        (Faction::Russia, Faction::Meridian),
-        (Faction::Russia, Faction::Coalition),
-        (Faction::Meridian, Faction::Coalition),
-    ];
+    let pairs: Vec<(Faction, Faction)> = match a.get(4).filter(|s| !s.is_empty()) {
+        Some(list) => list
+            .split(',')
+            .filter_map(|p| {
+                let (x, y) = p.split_once('-')?;
+                Some((Faction::from_key(x)?, Faction::from_key(y)?))
+            })
+            .collect(),
+        None => vec![
+            (Faction::Russia, Faction::Meridian),
+            (Faction::Russia, Faction::Coalition),
+            (Faction::Meridian, Faction::Coalition),
+        ],
+    };
     for (fa, fb) in pairs {
         for seed in 1..=seeds {
             let mut g = Game::new_on_map(
