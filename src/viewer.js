@@ -45,7 +45,7 @@ const cols = Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] 
 list.forEach((d, i) => {
   const f = F[d.f] || F.coalition, mat = makeMat({ paint: f.paint, team: COLORS[Math.max(0, Object.keys(F).indexOf(d.f))].hex });
   const g = d.kind === 'x' ? d.mk(mat) : assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = .6;
-  if (which[0] === 'ships' || which[0] === 'airships') { g.rotation.y = which[7] ? +which[7] : 2.2; if (list.length === 1) g.position.set(0, 0, 0); if (which[0] === 'airships') g.position.y = 9; }
+  if (which[0] === 'ships' || which[0] === 'airships') { g.rotation.y = which[6] ? +which[6] : 2.2; if (list.length === 1) g.position.set(0, 0, 0); if (which[0] === 'airships') g.position.y = 9; }
   const p = g.userData.parts, el = g.userData.meta.elev; if (el && p.barrel) p.barrel.rotation.x = -el;
   if (p.cargo && which[3] !== 'cargo') p.cargo.visible = false;
   let t = 0; g.traverse(o => { if (o.geometry) t += o.geometry.attributes.position.count / 3; }); (window.__tris ||= {})[d.id] = t;
