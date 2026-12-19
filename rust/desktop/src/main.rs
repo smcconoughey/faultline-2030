@@ -32,6 +32,7 @@ mod people;
 mod trenches;
 mod update;
 mod view3d;
+mod weather;
 mod world;
 
 fn main() -> eframe::Result {

@@ -5,16 +5,19 @@
 use faultline_core::DamageKind;
 use glam::Vec3;
 
-/// One particle as the GPU draws it (48 bytes).
+/// One particle as the GPU draws it (64 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Sprite {
     /// Centre, size.
     pub pos: [f32; 4],
-    /// Premultiplied colour: rgb*a, a (0 alpha adds light).
+    /// Premultiplied colour: rgb*a, a (0 alpha adds light). Weather the
+    /// shader lights itself (see `weather.rs`) gives its own colour and alpha.
     pub col: [f32; 4],
     /// Stretch axis for streaks (zero for billboards), kind.
     pub axis: [f32; 4],
+    /// Second axis of a flat card, noise seed.
+    pub side: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -29,6 +32,10 @@ enum Kind {
     Ring,
     /// Flat soft disc on the ground (scorch: dark, blended; glow: added).
     Disc,
+    /// Soft puff lit by the scene (snow, sand or soot thrown up from the ground).
+    Lit,
+    /// A leaf tumbling through the air.
+    Leaf,
 }
 
 #[derive(Clone, Copy)]
@@ -454,6 +461,42 @@ impl Fx {
         }
     }
 
+    /// A ground unit crossing loose ground throws it up behind: powder
+    /// snow, dry leaves, sand, soot or chaff. `r` is the unit's radius,
+    /// `speed` 0-1, `cols` the loose stuff's colours.
+    pub fn kick(&mut self, p: Vec3, fwd: Vec3, r: f32, speed: f32, cover: crate::weather::Cover, cols: &[[f32; 3]; 3], dt: f32) {
+        use crate::weather::Cover;
+        if speed <= 0.08 || cover == Cover::Bare {
+            return;
+        }
+        let side = Vec3::new(fwd.z, 0.0, -fwd.x);
+        let heavy = (r / 1.6).clamp(0.3, 1.6);
+        let (rate, c, a, grow, life) = match cover {
+            Cover::Snow => (18.0, cols[0], 0.7, 1.0, 1.0),
+            Cover::Sand => (14.0, cols[0], 0.5, 1.7, 1.6),
+            Cover::Ash => (10.0, cols[0], 0.4, 1.3, 1.3),
+            Cover::Grass => (6.0, cols[0], 0.28, 1.2, 1.2),
+            Cover::Leaves => (5.0, cols[2], 0.22, 1.0, 1.0),
+            Cover::Bare => return,
+        };
+        if self.rnd(0.0, 1.0) < dt * rate * speed * heavy {
+            let at = p - fwd * r * 0.8 + side * self.rnd(-0.6, 0.6) * r + Vec3::Y * 0.25;
+            let v = -fwd * self.rnd(0.5, 2.0) * speed + side * self.rnd(-0.8, 0.8) + Vec3::Y * self.rnd(0.8, 2.2) * heavy;
+            let l = self.rnd(0.7, 1.2) * life;
+            self.emit(Kind::Lit, at, v, l, 0.5 * heavy, (1.6 + self.rnd(0.0, 0.8)) * heavy * grow, c, a, -1.2, 1.4);
+        }
+        if cover == Cover::Leaves && self.rnd(0.0, 1.0) < dt * 26.0 * speed * heavy {
+            let at = p + fwd * self.rnd(-0.9, 0.6) * r + side * self.rnd(-0.8, 0.8) * r + Vec3::Y * 0.15;
+            let out = side * if self.rnd(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+            let v = out * self.rnd(0.8, 3.2) - fwd * self.rnd(0.0, 1.5) + Vec3::Y * self.rnd(1.6, 4.2) * heavy.max(0.6);
+            let c = cols[(self.rnd(0.0, 2.99)) as usize];
+            let k = self.rnd(0.75, 1.2);
+            let s = self.rnd(0.34, 0.5);
+            let l = self.rnd(3.0, 6.0);
+            self.emit(Kind::Leaf, at, v, l, s, s, [c[0] * k, c[1] * k, c[2] * k], 1.0, -6.5, 1.1);
+        }
+    }
+
     /// A shell or bullet hitting open water: a white plume.
     fn splash(&mut self, p: Vec3, size: f32) {
         let s = size.clamp(0.6, 4.0);
@@ -633,11 +676,17 @@ impl Fx {
             p.v *= (1.0 - p.drag * dt).max(0.0);
             p.v.y += p.lift * dt;
             p.p += p.v * dt;
-            if p.kind == Kind::Smoke || p.kind == Kind::Glow {
+            if matches!(p.kind, Kind::Smoke | Kind::Glow | Kind::Lit | Kind::Leaf) {
                 let gy = ground(p.p);
-                if p.p.y < gy + 0.1 {
-                    p.p.y = gy + 0.1;
+                let rest = if p.kind == Kind::Leaf { 0.05 } else { 0.1 };
+                if p.p.y < gy + rest {
+                    p.p.y = gy + rest;
                     p.v.y = p.v.y.abs() * 0.2;
+                    if p.kind == Kind::Leaf {
+                        // Leaves that come down stay down.
+                        p.v = Vec3::ZERO;
+                        p.lift = 0.0;
+                    }
                 }
             }
         }
@@ -676,11 +725,27 @@ impl Fx {
             }
             let t = (p.age / p.life).clamp(0.0, 1.0);
             let size = p.s0 + (p.s1 - p.s0) * t;
+            // Scene-lit kinds are drawn like the weather.
+            let seed = (p.life * 977.0).fract();
+            if p.kind == Kind::Lit {
+                let a = p.a * (t / 0.12).min(1.0) * (1.0 - t);
+                out.push(crate::weather::puff(p.p, size, [p.c[0], p.c[1], p.c[2], a], seed * 9.0));
+                continue;
+            }
+            if p.kind == Kind::Leaf {
+                // It turns as it travels and lies still once it lands.
+                let ph = seed * 20.0 + (p.p.x + p.p.z) * 1.7 + p.p.y * 4.0;
+                let along = Vec3::new(ph.cos(), (ph * 1.7).sin() * if p.lift == 0.0 { 0.1 } else { 0.8 }, ph.sin());
+                let a = p.a * (1.0 - ((t - 0.8) / 0.2).max(0.0));
+                out.push(crate::weather::card(p.p, along, ph * 1.3, size, size * 0.6, [p.c[0], p.c[1], p.c[2], a]));
+                continue;
+            }
             let (fade, kind) = match p.kind {
                 Kind::Smoke => ((t / 0.12).min(1.0) * (1.0 - t), 0.0),
                 Kind::Glow => ((1.0 - t) * (1.0 - t), 1.0),
                 Kind::Streak => (1.0 - t, 2.0),
                 Kind::Ring => ((1.0 - t) * (1.0 - t), 3.0),
+                Kind::Lit | Kind::Leaf => unreachable!(),
                 Kind::Disc => (if p.add { 1.0 - t } else { (1.0 - ((t - 0.75) / 0.25).max(0.0)).min(1.0) }, if p.add { 4.0 } else { 5.0 }),
             };
             let a = p.a * fade;
@@ -693,7 +758,7 @@ impl Fx {
             } else {
                 [0.0, 0.0, 0.0, kind]
             };
-            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis });
+            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [0.0; 4] });
         }
         out
     }

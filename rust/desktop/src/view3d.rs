@@ -86,6 +86,23 @@ impl Camera {
         self.eye
     }
 
+    /// Where the four corners of the view meet the level `y`: (x, z) each,
+    /// in order round the edge.
+    pub fn footprint(&self, y: f32) -> [glam::Vec2; 4] {
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(nx, ny)| {
+            let at = |z: f32| {
+                let p = self.inverse * Vec4::new(nx, ny, z, 1.0);
+                p.truncate() / p.w
+            };
+            let (near, far) = (at(0.0), at(1.0));
+            let dir = far - near;
+            // A ray at or above the horizon never lands: stop it far out.
+            let t = if dir.y < -1e-4 { ((y - near.y) / dir.y).clamp(0.0, 1.0) } else { 1.0 };
+            let p = near + dir * t;
+            glam::Vec2::new(p.x, p.z)
+        })
+    }
+
     /// Screen position of a world point, if it is in front of the camera.
     pub fn project(&self, p: Vec3) -> Option<Pos2> {
         let c = self.view_proj * p.extend(1.0);
@@ -140,6 +157,10 @@ pub struct Frame {
     pub map_id: String,
     /// Fog-of-war brightness grid (size x size), with a version to skip uploads.
     pub fow: (u64, Arc<Vec<u8>>, u32),
+    /// Tracks pressed into the ground, the same way.
+    pub trail: (u64, Arc<Vec<u8>>, u32),
+    /// Where loose ground cover piles up.
+    pub drift: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
     /// Ground units: also drawn as an x-ray silhouette where a building or
     /// scenery hides them.
@@ -178,6 +199,11 @@ struct Globals {
     haze: [f32; 4],
     /// Ground colour patches: linear colour, strength.
     patch: [f32; 4],
+    /// Loose ground cover: kind (`weather::Cover`), amount.
+    cover: [f32; 4],
+    /// Fallen-leaf colours (linear).
+    leaf_a: [f32; 4],
+    leaf_b: [f32; 4],
 }
 
 #[repr(C)]
@@ -241,6 +267,8 @@ pub struct Resources {
     tri_a: Tex,
     tri_k: [f32; 3],
     fow: Option<(u32, u64, wgpu::Texture, wgpu::TextureView)>,
+    trail: (u64, wgpu::Texture, wgpu::TextureView),
+    drift: (u64, wgpu::Texture, wgpu::TextureView),
     map: Option<MapRes>,
     instances: Option<(wgpu::Buffer, u64)>,
     ranges: Vec<(u32, u32, u32)>,
@@ -406,6 +434,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             tex_entry(13, D2Array),
             tex_entry(14, D2Array),
             tex_entry(15, D2),
+            tex_entry(16, D2),
+            tex_entry(17, D2),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -502,8 +532,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         cache: None,
     });
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
-    let fx_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
-    let fx_buf = [Some(wgpu::VertexBufferLayout { array_stride: 48, step_mode: wgpu::VertexStepMode::Instance, attributes: &fx_attrs })];
+    let fx_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+    let fx_buf = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &fx_attrs })];
     let premul = [Some(wgpu::ColorTargetState {
         format: COLOR,
         blend: Some(wgpu::BlendState {
@@ -576,6 +606,23 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let noise = texture(device, queue, "noise", 256, 256, 1, &noise_rgba(), lin, true, false);
     let t = assets3d::rgba(assets3d::SKIN_GZ);
     let skin = texture(device, queue, "skin", t.w, t.h, 1, &t.data, srgb, true, false);
+    // Map-wide grids the game fills in: unit tracks, and drifts of loose cover.
+    let grid = |label: &str, n: u32, format: wgpu::TextureFormat| {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        (u64::MAX, tex, view)
+    };
+    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
+    let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(assets3d::LEAF_GZ);
     let leaf = texture(device, queue, "leaf", t.w, t.h, 1, &t.data, srgb, true, false);
     let t = assets3d::rgba(assets3d::SURF_A_GZ);
@@ -646,6 +693,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         tri_a,
         tri_k,
         fow: None,
+        trail,
+        drift,
         map: None,
         instances: None,
         ranges: Vec::new(),
@@ -906,6 +955,9 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         cloud: [look.clouds, look.cloud_dark, 1.0 / look.cloud_size.max(1.0), 1.6],
         haze: srgb4(look.haze, look.haze_k),
         patch: { let c = crate::looks::lin(look.patch); [c[0], c[1], c[2], look.patch_k] },
+        cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, 0.0, 0.0],
+        leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
+        leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
     };
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("battlefield"),
@@ -927,6 +979,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&res.surf_a.view) },
             wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&res.surf_n.view) },
             wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&res.tri_a.view) },
+            wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
+            wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&res.drift.2) },
         ],
     });
     let mut sc = scenery(&w, &look);
@@ -1035,6 +1089,17 @@ impl CallbackTrait for Frame {
                     wgpu::Extent3d { width: *fsize, height: *fsize, depth_or_array_layers: 1 },
                 );
                 f.1 = *fv;
+            }
+        }
+        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 2), (&mut res.drift, &self.drift, 1)] {
+            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() == *size {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    data,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*size * bytes), rows_per_image: Some(*size) },
+                    wgpu::Extent3d { width: *size, height: *size, depth_or_array_layers: 1 },
+                );
+                grid.0 = *ver;
             }
         }
         if fow_new || res.map.as_ref().is_none_or(|m| m.id != self.map_id || !Arc::ptr_eq(&m.world, &self.world)) {
