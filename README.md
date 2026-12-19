@@ -2,11 +2,11 @@
 
 An original modern-warfare RTS with a native desktop client written in Rust. Three factions field real-world hardware (Abrams, Apaches, Raptors, T-90s, Hinds, Grads, Shaheds, Zumwalts and more) across fifteen maps, against bots or other players on your network.
 
-This branch (`rust-rewrite`) holds the Rust desktop game in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
+The Rust desktop game is in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
 
 ## Download
 
-Test builds are published from every push to `rust-rewrite` on the [desktop-latest release](https://github.com/smcconoughey/faultline-2030/releases/tag/desktop-latest):
+Test builds are published from every push to `main` on the [desktop-latest release](https://github.com/smcconoughey/faultline-2030/releases/tag/desktop-latest):
 
 | Platform | File | Run |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ cargo test --locked                                       # simulation, bots, LA
 cargo check --locked --manifest-path desktop/Cargo.toml   # desktop client compiles
 ```
 
-CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `rust-rewrite`.
+CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 

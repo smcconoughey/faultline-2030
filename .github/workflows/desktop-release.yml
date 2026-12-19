@@ -1,11 +1,11 @@
 name: desktop-release
 
 # Builds the Rust desktop app for Windows and macOS. Pull requests only
-# build; pushes to rust-rewrite also publish the files to the
+# build; pushes to main also publish the files to the
 # `desktop-latest` pre-release (each build job uploads its own file).
 on:
   push:
-    branches: [rust-rewrite]
+    branches: [main]
     paths: ['rust/**', '.github/workflows/desktop-release.yml']
   pull_request:
     paths: ['rust/**', '.github/workflows/desktop-release.yml']
@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest build)" --notes "Desktop test builds." || true
           # The label carries the commit; the in-game updater compares it with its own.
           gh release upload desktop-latest "Faultline2030-windows-x64.zip#Faultline2030-windows-x64.zip (build $GITHUB_SHA)" --clobber
 
@@ -95,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest rust-rewrite build)" --notes "Desktop test builds." || true
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest build)" --notes "Desktop test builds." || true
           # The label carries the commit; the in-game updater compares it with its own.
           gh release upload desktop-latest "Faultline2030-macos-arm64.zip#Faultline2030-macos-arm64.zip (build $GITHUB_SHA)" --clobber
           gh release delete-asset desktop-latest Faultline2030-macos-universal.zip -y || true
@@ -112,5 +112,5 @@ jobs:
         run: |
           gh api -X PATCH "repos/$GH_REPO/git/refs/tags/desktop-latest" -f sha="$GITHUB_SHA" -F force=true
           gh release edit desktop-latest --prerelease \
-            --title "Faultline 2030 desktop (latest rust-rewrite build)" \
-            --notes "Built from ${GITHUB_SHA::7} on rust-rewrite. Unsigned test builds: on Windows choose More info > Run anyway; on macOS right-click the app and choose Open the first time."
+            --title "Faultline 2030 desktop (latest build)" \
+            --notes "Built from ${GITHUB_SHA::7} on main. Unsigned test builds: on Windows choose More info > Run anyway; on macOS right-click the app and choose Open the first time."
