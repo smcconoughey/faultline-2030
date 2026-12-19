@@ -383,6 +383,13 @@ fn boardable(game: &Game, team: u8, t: &Entity, light: f64, heavy: f64) -> bool 
 }
 
 impl Game {
+    /// Whether the map has water big enough for a naval yard to launch into.
+    pub fn has_sea(&self) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(|t| (1..t.water().size.len() as u16).any(|b| t.water_body_size(b) >= MIN_SEA))
+    }
+
     /// Ship launch point for a unit finished at `building`, if it is a ship.
     pub(super) fn naval_spawn(&self, building: EntityId, unit_id: &str) -> Option<(i32, i32)> {
         let def = crate::data::GameCatalog::embedded().unit(unit_id)?;
