@@ -1616,6 +1616,10 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
             .unwrap_or_default();
+        // No sea on this map: a naval yard could never be placed.
+        if !g.has_sea() {
+            roles.retain(|r| r != "navalyard");
+        }
         let has_hq = g.entities.values().any(|e| e.owner == me && cat::role_of(e) == "hq");
         if !has_hq {
             roles.insert(0, "hq".into());
