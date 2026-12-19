@@ -59,15 +59,29 @@ impl Setup {
             .and_then(|d| d["teams"].as_array())
             .map(|a| a.iter().map(|v| v.as_u64().unwrap_or(0) as u8).collect())
             .unwrap_or_default();
+        // You get your saved colour; the others take the rest in order.
+        let mine = crate::prefs::color().min(cat::colors().len().saturating_sub(1));
+        let mut others = (0..).filter(|c| *c != mine);
         self.slots = (0..n)
             .map(|i| Slot {
                 kind: if i == 0 { SlotKind::You } else { SlotKind::Ai(1) },
                 faction: None,
                 general: None,
                 team: teams.get(i).copied().unwrap_or(0),
-                color: i,
+                color: if i == 0 { mine } else { others.next().unwrap_or(i) },
             })
             .collect();
+    }
+    /// Give slot `i` colour `c`; a slot that had it takes `i`'s old one.
+    pub fn set_color(&mut self, i: usize, c: usize) {
+        let Some(old) = self.slots.get(i).map(|s| s.color) else { return };
+        if let Some(j) = self.slots.iter().position(|s| s.color == c) {
+            self.slots[j].color = old;
+        }
+        self.slots[i].color = c;
+        if self.slots[i].kind == SlotKind::You {
+            crate::prefs::set_color(c);
+        }
     }
 }
 fn seed_now() -> u32 {
@@ -381,6 +395,72 @@ fn combo<T: Clone + PartialEq>(ui: &mut egui::Ui, r: Rect, id: impl std::hash::H
     changed
 }
 
+/// Who else holds a colour, for the palette: a short label, and whether
+/// picking it is refused (another person's colour in a network game).
+pub struct Holder {
+    /// Shown on hover ("swap with …").
+    pub label: String,
+    /// Up to three letters drawn on the swatch.
+    pub badge: String,
+    pub locked: bool,
+}
+
+/// Paint a player-colour swatch in `r`.
+fn swatch(p: &egui::Painter, r: Rect, c: Color32, hovered: bool) {
+    p.rect_filled(r, 3.0, c);
+    theme::ring(p, r, 3.0, 2.0, Color32::BLACK);
+    theme::outline(p, r, 3.0, 1.0, if hovered { Color32::WHITE } else { theme::LINE });
+}
+
+/// The colour palette under a swatch: one click picks a colour. `held[c]`
+/// says who else has colour `c` (picking it swaps, unless locked).
+/// Returns the colour picked.
+pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holder>]) -> Option<usize> {
+    let colors = cat::colors();
+    let mut picked = None;
+    egui::Popup::menu(resp).show(|ui| {
+        ui.set_min_width(4.0 * 38.0);
+        ui.label(egui::RichText::new("Player color").size(12.0).color(theme::DIM));
+        ui.add_space(2.0);
+        let mut hover_text: Option<String> = None;
+        for row in colors.chunks(4).enumerate() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (k, (name, col)) in row.1.iter().enumerate() {
+                    let c = row.0 * 4 + k;
+                    let holder = held.get(c).and_then(Option::as_ref);
+                    let locked = c != current && holder.is_some_and(|h| h.locked);
+                    let (r, sr) = ui.allocate_exact_size(Vec2::splat(32.0), if locked { Sense::hover() } else { Sense::click() });
+                    let p = ui.painter();
+                    let fill = if locked { col.gamma_multiply(0.35) } else { *col };
+                    swatch(p, r.shrink(2.0), fill, sr.hovered() && !locked);
+                    if c == current {
+                        p.rect_stroke(r, 4.0, Stroke::new(2.5, Color32::WHITE), egui::StrokeKind::Inside);
+                        txt("✓", font(W::Heavy, 15.0), Color32::WHITE).paint(p, r.center(), Align2::CENTER_CENTER);
+                    } else if let Some(h) = holder {
+                        let t = if h.locked { "🔒".to_owned() } else { h.badge.chars().take(3).collect() };
+                        txt(&t, font(W::Bold, 11.0), Color32::BLACK).paint(p, r.center() + Vec2::new(1.0, 1.0), Align2::CENTER_CENTER);
+                        txt(&t, font(W::Bold, 11.0), Color32::WHITE).paint(p, r.center(), Align2::CENTER_CENTER);
+                    }
+                    if sr.hovered() {
+                        hover_text = Some(match holder {
+                            _ if c == current => format!("{name} (yours)"),
+                            Some(h) if h.locked => format!("{name}: taken by {}", h.label),
+                            Some(h) => format!("{name}: swap with {}", h.label),
+                            None => name.clone(),
+                        });
+                    }
+                    if sr.clicked() && !locked {
+                        picked = Some(c);
+                    }
+                }
+            });
+        }
+        ui.label(egui::RichText::new(hover_text.unwrap_or_else(|| colors.get(current).map_or(String::new(), |c| c.0.clone()))).size(12.0).color(theme::TX));
+    });
+    picked.filter(|c| *c != current)
+}
+
 fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x070b10e6));
@@ -457,7 +537,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         *acc += w * tw;
         Some(x)
     }).collect();
-    for (i, h) in ["", "Player", "Faction", "General", "Team", ""].iter().enumerate() {
+    for (i, h) in ["", "Player", "Faction", "General", "Team", "Color"].iter().enumerate() {
         txt(h, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper().paint(p, pos2(xs[i] + 5.0, row_top + 4.0), Align2::LEFT_TOP);
     }
     let mut ry = row_top + 26.0;
@@ -507,21 +587,27 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             if combo(ui, cell(4), ("team", i), &mut team, &to) {
                 sl.team = team;
             }
-            let sw = Rect::from_min_size(cell(5).left_center() - Vec2::new(0.0, 11.0), Vec2::splat(22.0));
-            let resp = ui.interact(sw, ui.scope_id().with(("sw", i)), Sense::click());
-            p.rect_filled(sw, 0.0, colors.get(sl.color).map_or(Color32::GRAY, |c| c.1));
-            theme::ring(p, sw, 0.0, 2.0, Color32::BLACK);
-            theme::outline(p, sw, 0.0, 1.0, theme::LINE);
-            if resp.clicked() {
-                let used: Vec<usize> = s.slots.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| o.color).collect();
-                let mut c = s.slots[i].color;
-                for _ in 0..colors.len() {
-                    c = (c + 1) % colors.len().max(1);
-                    if !used.contains(&c) {
-                        break;
-                    }
-                }
-                s.slots[i].color = c;
+            let sw = Rect::from_min_size(cell(5).left_center() - Vec2::new(0.0, 12.0), Vec2::new(44.0, 24.0));
+            let resp = ui.interact(sw, ui.scope_id().with(("sw", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let name = colors.get(sl.color).map_or("", |c| c.0.as_str());
+            swatch(p, sw, colors.get(sl.color).map_or(Color32::GRAY, |c| c.1), resp.hovered());
+            txt("▾", font(W::Bold, 12.0), Color32::WHITE).paint(p, pos2(sw.right() - 9.0, sw.center().y), Align2::CENTER_CENTER);
+            let resp = resp.on_hover_text(format!("{name}: click to change color"));
+            let held: Vec<Option<Holder>> = (0..colors.len())
+                .map(|c| {
+                    s.slots.iter().enumerate().find(|(j, o)| *j != i && o.color == c && o.kind != SlotKind::Closed).map(|(j, o)| {
+                        let you = o.kind == SlotKind::You;
+                        Holder {
+                            label: if you { "you".into() } else { format!("player {}", j + 1) },
+                            badge: if you { "You".into() } else { format!("{}", j + 1) },
+                            locked: false,
+                        }
+                    })
+                })
+                .collect();
+            let cur = s.slots[i].color;
+            if let Some(c) = color_palette(&resp, cur, &held) {
+                s.set_color(i, c);
             }
         }
         ry += row_h;
@@ -995,7 +1081,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     }
     if let Some(rx) = &f.joining {
         match rx.try_recv() {
-            Ok(Ok(c)) => {
+            Ok(Ok(mut c)) => {
                 f.joining = None;
                 f.status.clear();
                 let me = c.player;
@@ -1003,10 +1089,18 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 s.map = c.map_id.clone();
                 let n = c.game.players.len();
                 let ai = c.ai_seats();
+                let colors = c.colors().to_vec();
+                // Ask for your saved colour if no other person has it.
+                let fav = crate::prefs::color();
+                let holder = colors.iter().position(|&k| usize::from(k) == fav);
+                let person = |j: usize| j == 0 || (!ai.contains(&j) && c.names().contains_key(&j));
+                if holder != Some(me) && !holder.is_some_and(person) && fav < cat::colors().len() {
+                    let _ = c.pick_color(fav as u8);
+                }
                 let seats = (0..n)
                     .map(|i| crate::Seat {
                         name: if i == me { f.name.clone() } else if ai.contains(&i) { format!("AI {}", i + 1) } else { format!("Player {}", i + 1) },
-                        color: i,
+                        color: colors.get(i).map_or(i, |&k| usize::from(k)),
                         ai: ai.contains(&i).then_some(faultline_core::TAKEOVER_LEVEL),
                     })
                     .collect();
@@ -1120,6 +1214,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
                     _ => None,
                 },
                 start: u8::try_from(*row).ok(),
+                color: u8::try_from(s.color).ok(),
             }
         })
         .collect();
@@ -1240,8 +1335,12 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                 crate::Source::Local(_) => (Vec::new(), 0, Vec::new()),
             };
             let mut start_pick: Option<(usize, u8)> = None;
-            egui::Grid::new("lobby-seats").num_columns(6).spacing([14.0, 6.0]).show(ui, |ui| {
+            let mut color_pick: Option<(usize, usize)> = None;
+            let seat_colors: Vec<usize> = m.seats.iter().map(|s| s.color).collect();
+            let palette = cat::colors();
+            egui::Grid::new("lobby-seats").num_columns(7).spacing([14.0, 6.0]).show(ui, |ui| {
                 ui.label(egui::RichText::new("Start").color(theme::DIM));
+                ui.label(egui::RichText::new("Color").color(theme::DIM));
                 ui.label(egui::RichText::new("Player").color(theme::DIM));
                 ui.label(egui::RichText::new("Faction").color(theme::DIM));
                 ui.label(egui::RichText::new("General").color(theme::DIM));
@@ -1273,9 +1372,37 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     } else {
                         ui.label(egui::RichText::new(label(here)).color(theme::DIM));
                     }
-                    ui.label(egui::RichText::new(if i == me { format!("{name} (you)") } else { name }).strong());
                     // Your own seat, or (host) the computer seats.
                     let mine = i == me || (host && ai.get(i).copied().unwrap_or(false));
+                    {
+                        let cur = seat_colors.get(i).copied().unwrap_or(i);
+                        let col = palette.get(cur).map_or(Color32::GRAY, |c| c.1);
+                        let cname = palette.get(cur).map_or("", |c| c.0.as_str()).to_owned();
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(44.0, 22.0), Sense::hover());
+                        // A fixed id keeps the palette open across frames.
+                        let resp = ui.interact(r, egui::Id::new(("lobby-color", i)), if mine { Sense::click() } else { Sense::hover() });
+                        swatch(ui.painter(), r, col, mine && resp.hovered());
+                        if mine {
+                            txt("▾", font(W::Bold, 12.0), Color32::WHITE).paint(ui.painter(), pos2(r.right() - 9.0, r.center().y), Align2::CENTER_CENTER);
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{cname}: click to change color"));
+                            let held: Vec<Option<Holder>> = (0..palette.len())
+                                .map(|c| {
+                                    let j = seat_colors.iter().enumerate().find(|(j, k)| *j != i && **k == c)?.0;
+                                    let is_ai = ai.get(j).copied().unwrap_or(false);
+                                    let label = if j == me { "you".to_owned() } else { names.get(j).cloned().unwrap_or_else(|| format!("Player {}", j + 1)) };
+                                    let badge = if is_ai { "AI".to_owned() } else { label.chars().take(3).collect() };
+                                    // A guest can't take another person's colour.
+                                    Some(Holder { label, badge, locked: !host && !is_ai && present.get(j).copied().unwrap_or(j == 0) })
+                                })
+                                .collect();
+                            if let Some(c) = color_palette(&resp, cur, &held) {
+                                color_pick = Some((i, c));
+                            }
+                        } else {
+                            resp.on_hover_text(cname);
+                        }
+                    }
+                    ui.label(egui::RichText::new(if i == me { format!("{name} (you)") } else { name }).strong());
                     let mut fsel = pl.faction;
                     let mut gsel = pl.general.clone();
                     if mine {
@@ -1345,6 +1472,19 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                             m.status = e;
                         }
                     }
+                    if let Some((seat, c)) = color_pick {
+                        match h.host.set_seat_color(seat, c as u8, None) {
+                            Ok(()) => {
+                                for (s, &k) in m.seats.iter_mut().zip(h.host.colors()) {
+                                    s.color = usize::from(k);
+                                }
+                                if seat == me {
+                                    crate::prefs::set_color(c);
+                                }
+                            }
+                            Err(e) => m.status = e,
+                        }
+                    }
                     let filled = h.host.everyone_ready();
                     let all = h.host.all_ready();
                     ui.horizontal(|ui| {
@@ -1367,6 +1507,11 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     }
                     if let Some((_, k)) = start_pick {
                         let _ = c.pick_start(k);
+                    }
+                    if let Some((_, k)) = color_pick {
+                        if c.pick_color(k as u8).is_ok() {
+                            crate::prefs::set_color(k);
+                        }
                     }
                     let mine = c.is_ready(me);
                     ui.horizontal(|ui| {
