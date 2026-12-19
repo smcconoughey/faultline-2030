@@ -316,6 +316,77 @@ MAPS.push({
     forts: wks([[528.2, 287.1], [549.5, 304.7], [436.1, 449.4], [463.3, 440.8]]),
   },
 });
+/* Frozen Isles: eight bases on snowbound islands, four a side, chained to each other and to a great ring island
+   by bridges. The ring wraps a sheltered lake with a fortified islet and refinery in the middle, reached by one
+   bridge from the north shore and one from the south. Sea stacks and skerries break up the channels; the two
+   oil islands far to the north and south have no bridge at all. The sea is always open water. */
+const FI_RING = Array.from({ length: 33 }, (_, i) => { const a = i / 32 * TAU; return [Math.round(Math.cos(a) * 140), Math.round(Math.sin(a) * 104)]; });
+/* sea stacks: a skerry ([x, z, r]) with a rock pillar on it */
+const FI_STACKS = [[-214, -96, 9], [-226, -44, 7], [-96, -196, 8], [-48, -168, 6], [-338, -248, 10], [-252, -282, 8], [-200, -330, 9], [-336, 66, 8], [-114, -300, 7], [-170, -128, 6], [56, -200, 7]];
+MAPS.push({
+  id: 'frozenisles', name: 'Frozen Isles', players: 8, N: 384, biome: 'winter', sym: 2, seed: 157, ocean: true, desktop: true, teams: [1, 1, 1, 1, 2, 2, 2, 2],
+  desc: 'Eight bases on snowbound islands in a cold open sea, four a side, chained together by bridges. Two bridges a side lead onto the great ring island, where the oil, the high ground and the villages are. Inside the ring a fortified islet holds the richest refinery on the map, reached by one bridge from the north shore and one from the south. Sea stacks crowd the channels, and the oil islands far to the north and south have no bridge: take them by boat or by air.',
+  trees: [['snowpine', 7], ['dead', 1]], scatter: .006,
+  sector: {
+    starts: [[-272, -150], [-168, -214], [-272, 150], [-168, 214]],
+    isles: [
+      /* north-west outer base: main lobe, a headland to the north-west and a point to the east */
+      [-272, -150, 52, 60], [-306, -196, 30, 24], [-238, -110, 22, 18], [-318, -122, 18, 30], [-262, -208, 22, 16],
+      /* north inner base */
+      [-168, -214, 48, 40], [-136, -240, 26, 18], [-206, -246, 22, 18], [-148, -186, 18, 14],
+      /* south-west outer and south inner, mirrored */
+      [-272, 150, 52, 60], [-306, 196, 30, 24], [-238, 110, 22, 18], [-318, 122, 18, 30], [-262, 208, 22, 16],
+      [-168, 214, 48, 40], [-136, 240, 26, 18], [-206, 246, 22, 18], [-148, 186, 18, 14],
+      /* the fishing island between the outer bases */
+      [-274, 0, 40, 46], [-298, -28, 20, 24], [-252, 26, 20, 16],
+      /* the oil island: a crescent round a little bay */
+      [0, -300, 62, 22], [-64, -288, 30, 20], [64, -284, 30, 18], [-96, -270, 16, 14],
+      ...FI_STACKS.map(([x, z, r]) => [x, z, r, r * .8]),
+    ],
+    mesas: [
+      /* sea cliffs on the outer coasts and a rock spine on each base island's back */
+      [-328, -158, 7, 22, 8], [-200, -258, 18, 6, 7], [-328, 158, 7, 22, 8], [-200, 258, 18, 6, 7], [-306, 20, 6, 14, 6],
+      [-150, -296, 10, 6, 6],
+      ...FI_STACKS.map(([x, z, r]) => [x, z, r * .55, r * .45, 9]),
+    ],
+    hills: [
+      /* high ground on the ring that looks down on the bridgeheads */
+      [-150, 0, 22, 34, 6], [-84, -88, 20, 14, 4.5], [-84, 88, 20, 14, 4.5],
+    ],
+    bridges: [
+      { pts: [[-232, -178], [-204, -192]], w: 9 }, { pts: [[-232, 178], [-204, 192]], w: 9 },
+      { pts: [[-268, -92], [-270, -54]], w: 9 }, { pts: [[-268, 92], [-270, 54]], w: 9 },
+      { pts: [[-138, -184], [-110, -124]], w: 9 }, { pts: [[-138, 184], [-110, 124]], w: 9 },
+      /* ring to the citadel islet */
+      { pts: [[0, -82], [0, -26]], w: 9 },
+    ],
+    roads: [
+      { pts: [[-272, -150], [-250, -170], [-232, -178]], w: 6 }, { pts: [[-204, -192], [-184, -206], [-168, -214]], w: 6 },
+      { pts: [[-168, -214], [-150, -200], [-138, -184]], w: 6 }, { pts: [[-272, -150], [-268, -120], [-268, -92]], w: 6 },
+      { pts: [[-272, 150], [-250, 170], [-232, 178]], w: 6 }, { pts: [[-204, 192], [-184, 206], [-168, 214]], w: 6 },
+      { pts: [[-168, 214], [-150, 200], [-138, 184]], w: 6 }, { pts: [[-272, 150], [-268, 120], [-268, 92]], w: 6 },
+      { pts: [[-270, -54], [-276, -20], [-272, 0], [-276, 20], [-270, 54]], w: 6 },
+      { pts: [[-110, -124], [-100, -96]], w: 5 }, { pts: [[-110, 124], [-100, 96]], w: 5 }, { pts: [[0, -82], [0, -100]], w: 6 },
+    ],
+    forests: [[-306, -196, 18, .55], [-238, -110, 14, .45], [-136, -240, 16, .5], [-306, 196, 18, .55], [-238, 110, 14, .45], [-136, 240, 16, .5],
+      [-298, -28, 12, .5], [-64, -288, 16, .5], [64, -284, 14, .45], [-124, -52, 16, .5], [-56, -112, 14, .45], [-124, 52, 16, .5], [-56, 112, 14, .45],
+      [-318, -122, 12, .5], [-318, 122, 12, .5]],
+    towns: [[-260, 18, 11, 4, 'port'], [-40, -98, 12, 4]],
+    piles: [[-292, -170], [-246, -134], [-296, -124], [-178, -192], [-150, -230], [-192, -226],
+      [-292, 170], [-246, 134], [-296, 124], [-178, 192], [-150, 230], [-192, 226], [-120, -76], [-120, 76], [-34, -302]],
+    derricks: [[-252, -196], [-130, -238], [-252, 196], [-130, 238], [-256, -26], [-286, 30], [-176, -30], [-176, 30], [-70, -106], [-70, 106], [-46, -292], [50, -286]],
+    refineries: [[0, -300]],
+    forts: [[-104, -64], [-104, 64], [-290, -8], [-150, 0]],
+  },
+  center: {
+    strips: [{ pts: FI_RING, w: 62 }],
+    isles: [[0, -112, 46, 24], [0, 112, 46, 24], [0, 0, 34, 24], [-26, 8, 14, 12], [26, -8, 14, 12]],
+    roads: [{ pts: FI_RING.map(([x, z]) => [Math.round(x * .97), Math.round(z * .97)]), w: 5 }],
+    hills: [[0, -116, 62, 24, 1.8], [0, 116, 62, 24, 1.8], [0, 0, 22, 14, 2.5]],
+    refineries: [[0, 0]],
+    forts: [[-28, 10], [28, -10]],
+  },
+});
 /* Walkable high ground (sector frame, [x, z, rx, rz, h]) placed beside the lanes between bases and the
    middle. Every hill is gentle enough to stay passable (no slope over the 1.55-per-cell cliff limit) and is
    rotated with the sector, so each side gets the same hills. Units on top fight with the elevation rules. */
@@ -402,7 +473,8 @@ function coastFields(def, X, N, HALF) {
 const beachH = d => { const t = Math.min(d / 12, 1); return .42 + 1.35 * t * (2 - t); };
 
 export function buildMap(def) {
-  const N = def.N, HALF = N * CS / 2, V = N + 1, bio = BIOMES[def.biome], X = expand(def), rng = mkRng(def.seed * 7919 + 13);
+  /* the open sea of an ocean map never freezes, whatever the biome */
+  const N = def.N, HALF = N * CS / 2, V = N + 1, bio = def.ocean ? { ...BIOMES[def.biome], ice: false } : BIOMES[def.biome], X = expand(def), rng = mkRng(def.seed * 7919 + 13);
   const coast = def.coast ? coastFields(def, X, N, HALF) : null;
   const HT = new Float32Array(V * V), fRoad = new Float32Array(V * V), fRock = new Float32Array(V * V), fPad = new Float32Array(V * V);
   const blk = new Uint8Array(N * N), fReef = def.ocean ? new Float32Array(V * V) : null;

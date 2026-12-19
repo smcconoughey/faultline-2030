@@ -720,6 +720,38 @@ pub fn of(map: &str, biome: &str) -> Look {
             deep: 0x063c88,
             ..b
         },
+        // Polar afternoon: a low amber sun skimming the snow, long blue shadows, a black-blue open sea.
+        "frozenisles" => Look {
+            sun_az: 32.0,
+            sun_el: 22.0,
+            sun: 0xffd6a8,
+            sun_i: 3.2,
+            hemi_sky: 0xa6c0ec,
+            hemi_gnd: 0x4a5670,
+            amb_i: 0.9,
+            env_top: 0x4e72a8,
+            env_hor: 0xd8c4b4,
+            fog: 0xc4cede,
+            exposure: 1.02,
+            shade_tint: 0x2e4a86,
+            light_tint: 0xffe2c4,
+            sat: 1.08,
+            contrast: 1.1,
+            clouds: 0.22,
+            cloud_dark: 0.4,
+            haze: 0xd4d8e8,
+            haze_k: 0.12,
+            layers: [[0.93, 0.96, 1.0], ONE, [0.86, 0.9, 1.0], ONE, ONE, ONE],
+            patch: 0x9cb2d0,
+            patch_k: 0.2,
+            leaf_a: 0xffffff,
+            leaf_b: 0x36604e,
+            shallow: 0x1a426c,
+            deep: 0x04143a,
+            weather: Weather::Snow,
+            weather_k: 0.12,
+            ..b
+        },
         _ => b,
     }
 }
