@@ -596,6 +596,13 @@ impl Fx {
             self.smoke(p + Vec3::Y * 0.4, v, self.rnd(1.0, 1.8), 0.6, 1.8, [0.62, 0.57, 0.48], 0.5, 0.2, 0.8);
         }
     }
+    /// Dust kicked up by a dozer blade at work (call each frame).
+    pub fn dozing(&mut self, p: Vec3, dt: f32) {
+        if self.rnd(0.0, 1.0) < dt * 6.0 {
+            let v = Vec3::new(self.rnd(-0.6, 0.6), self.rnd(0.4, 1.1), self.rnd(-0.6, 0.6));
+            self.smoke(p + Vec3::Y * 0.3, v, self.rnd(0.7, 1.3), 0.5, 1.4, [0.6, 0.54, 0.44], 0.45, 0.2, 0.8);
+        }
+    }
     /// Rings when a crate is claimed.
     pub fn crate_open(&mut self, p: Vec3) {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, 0.9, 1.5, 5.0, [1.0, 0.82, 0.25], 0.9, 0.0, 0.0);

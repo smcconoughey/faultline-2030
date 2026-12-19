@@ -3035,6 +3035,7 @@ fn command_value(c: &Command) -> Value {
             json!({"k":"qbuild","builders":builders,"building_id":building_id,"x":x,"z":z,"rot":rot})
         }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
+        Command::Clear { ids, x, z } => json!({"k":"clear","ids":ids,"x":x,"z":z}),
         Command::Queue { cmd } => json!({"k":"queue","cmd":command_value(cmd)}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
@@ -3145,6 +3146,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             z: z()?,
         },
         "sweep" => Command::Sweep {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+        },
+        "clear" => Command::Clear {
             ids: ids()??,
             x: x()?,
             z: z()?,

@@ -14,6 +14,9 @@ use std::time::Instant;
 pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
+    /// Building sites seen, and their ids.
+    sites: Arc<Vec<[f32; 4]>>,
+    sites_seen: std::collections::HashSet<EntityId>,
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
@@ -47,6 +50,8 @@ pub struct WorldCache {
     /// Seconds the pointer has rested on a screen edge (scroll speeds up).
     edge_t: f32,
     pub hover: Option<EntityId>,
+    /// The match's ground as last handed to the renderer.
+    terrain3d: Option<Arc<crate::ground::Ground>>,
     last_click: Option<(Instant, String)>,
     /// Ground point under the mouse.
     pub ground: Option<(f32, f32)>,
@@ -189,6 +194,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (m.map_id.clone(), Arc::new(w))
         });
         m.world.views.clear();
+        m.world.sites = Arc::default();
+        m.world.sites_seen.clear();
         m.world.fow.clear();
     }
     MAP.with(|w| *w.borrow_mut() = m.world.map3d.as_ref().map(|w| w.1.clone()));
@@ -333,6 +340,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut units: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Building sites we know of, for the worn ground round them.
+    let mut new_sites = Vec::new();
+    for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
+        if m.world.sites_seen.contains(&e.id) || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+            continue;
+        }
+        let Some(d) = cat::def_of(e).filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
+        let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) {
+            m.world.sites_seen.insert(e.id);
+            new_sites.push([e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32]);
+        }
+    }
+    if !new_sites.is_empty() {
+        let mut all = (*m.world.sites).clone();
+        all.extend(new_sites);
+        m.world.sites = Arc::new(all);
+    }
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
     let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
         let e = g.entities.get(&id);
@@ -396,6 +421,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
             faultline_core::GameEvent::MineBlast { id, .. } => sold.push(id),
+            faultline_core::GameEvent::GroundCleared { at, .. } => {
+                if in_sight(at.0, at.1) {
+                    let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                    m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
+                }
+            }
             faultline_core::GameEvent::CargoDropped { owner, amount, at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
@@ -692,6 +723,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
             v.moving = 1.0;
+        } else if let (faultline_core::Order::Clear { .. }, Some(at), None) = (&e.order, e.tac.clear_at, e.tac.clear_go) {
+            // A dozer at work: blade to the tree or rock, dust flying.
+            let (ax, az) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+            let want = (ax - x).atan2(az - z);
+            v.rot = turn(v.rot, want, (dt * 4.0).min(1.0));
+            v.moving = (v.moving - dt * 4.0).max(0.0);
+            let blade = Vec3::new(x + (ax - x) * 0.55, 0.0, z + (az - z) * 0.55);
+            if visible {
+                m.world.fx.dozing(Vec3::new(blade.x, ground(g, blade.x, blade.z), blade.z), dt);
+            }
         } else if !building && e.tac.hold_face != (0, 0) && matches!(e.order, faultline_core::Order::Idle) {
             // Aimed formation: turn to face the way it was aimed.
             let want = (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32);
@@ -1065,6 +1106,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 heat,
                 time,
                 shadows: true,
+                ground: Some(m.world.ground_of(g)),
+                sites: m.world.sites.clone(),
             },
         )));
     } else {
@@ -1287,6 +1330,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             Mode::Guard => (30.0, theme::hex(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
+            Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
             _ => (0.0, Color32::WHITE),
         };
@@ -1645,6 +1689,7 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Site => "Too close to a capture site.".into(),
         PlaceBlock::Edge => "Too close to the map edge.".into(),
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
+        PlaceBlock::Clearable => "Trees or rock in the way: right-click them with a dozer to clear the ground first.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
             Some(e) if g.sees(team, e) => {
@@ -1755,6 +1800,16 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));
             m.mode = None;
         }
+        Mode::Clear => {
+            let ids: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).is_some_and(|e| cat::role_of(e) == "builder")).collect();
+            if !clearable_near(m.game(), x, z) {
+                m.msg("Nothing to clear there: choose trees or rock.", crate::MsgKind::Warn, None);
+                return;
+            }
+            m.submit(Command::Clear { ids, x: milli(x), z: milli(z) });
+            m.ping(milli(x), milli(z), theme::hex(0xc8a060));
+            m.mode = None;
+        }
         Mode::Sweep => {
             let engs: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).and_then(cat::def_of).is_some_and(|d| d["eng"] == true || d["eng"] == 1)).collect();
             m.submit(Command::Sweep { ids: engs, x: milli(x), z: milli(z) });
@@ -1801,6 +1856,15 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
 }
 
 /// The civilian nearest a ground point, within reach of a click.
+/// Whether a dozer sent to (x, z) would find trees, fallen trees or rock
+/// to clear: on the cell under the pointer or one beside it (trees stand
+/// taller than their cell).
+pub fn clearable_near(g: &Game, x: f32, z: f32) -> bool {
+    let Some(t) = g.terrain.as_ref() else { return false };
+    let (cx, cz) = t.world_cell(milli(x), milli(z));
+    (-1..=1).any(|dz| (-1..=1).any(|dx| t.clearable(cx + dx, cz + dz).is_some()))
+}
+
 pub fn person_at(g: &Game, x: f32, z: f32) -> Option<u32> {
     g.people
         .iter()
@@ -1880,6 +1944,12 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             m.ping(tx, tz, theme::hex(0x6fc3ff));
             return;
         }
+    }
+    // Builders on trees, fallen trees or rock: clear the ground there.
+    if target.is_none() && units.iter().all(|u| cat::def_of(u).is_some_and(|d| cat::s(d, "role") == "builder")) && clearable_near(g, x, z) {
+        m.submit(Command::Clear { ids, x: milli(x), z: milli(z) });
+        m.ping(milli(x), milli(z), theme::hex(0xc8a060));
+        return;
     }
     let t = target.and_then(|id| g.entities.get(&id));
     // Autonomous units on a zone: right click moves the zone.
@@ -2221,6 +2291,23 @@ fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base:
 static FOW_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Fog-of-war brightness per vision cell, blurred and eased like `updFow`.
+impl WorldCache {
+    /// The match's ground for the renderer, copied again only when the sim
+    /// has changed it (a pad graded, a tree felled or cleared).
+    pub fn ground_of(&mut self, g: &Game) -> Arc<crate::ground::Ground> {
+        let rev = g.terrain.as_ref().map(|t| t.revision);
+        match (&self.terrain3d, rev, g.terrain.as_ref()) {
+            (Some(gr), Some(r), _) if gr.rev == r => gr.clone(),
+            (_, _, Some(t)) => {
+                let gr = Arc::new(crate::ground::Ground::of(t, g.tick));
+                self.terrain3d = Some(gr.clone());
+                gr
+            }
+            _ => self.terrain3d.clone().unwrap_or_else(|| Arc::new(crate::ground::Ground { rev: 0, tick: 0, heights: Vec::new(), blockers: Vec::new(), fallen: Default::default() })),
+        }
+    }
+}
+
 fn fow_grid(g: &Game, w: &mut WorldCache, team: u8, fogged: bool, dt: f32) -> (u64, Arc<Vec<u8>>, u32) {
     let n = g.vision.size.max(1);
     if !fogged {

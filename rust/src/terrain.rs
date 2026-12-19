@@ -10,6 +10,35 @@ mod generated {
 pub const BRIDGE: u8 = 5;
 /// Height of a bridge deck above the water, metres.
 pub const DECK_HEIGHT: f64 = 1.8;
+/// Blocker code of a cell of forest: one standing tree. Infantry walks
+/// through; vehicles and buildings need it cleared.
+pub const FOREST: u8 = 3;
+/// Blocker code of a cell whose tree a blast knocked down: passable to
+/// everything, but nothing is built on it until a dozer clears it.
+pub const FELLED: u8 = 6;
+
+/// A tree that came down (knocked over by a blast, or pushed over by a
+/// dozer). `gone` once a dozer has cleared it away.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fall {
+    /// Direction it fell, thousandths (not normalised).
+    pub dx: i32,
+    pub dz: i32,
+    /// Tick it fell (or was cleared away, once `gone`).
+    pub tick: u64,
+    pub gone: bool,
+}
+
+/// What a dozer can clear from a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clearable {
+    /// A standing tree.
+    Tree,
+    /// A knocked-down tree.
+    Log,
+    /// Rock or a steep bank (not the map border).
+    Rock,
+}
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct TerrainMap {
@@ -24,6 +53,13 @@ pub struct TerrainMap {
     /// (see [`TerrainMap::water`]).
     #[serde(skip)]
     water: std::sync::OnceLock<Water>,
+    /// Bumped on every change to heights or blockers (graded pads,
+    /// cleared or felled trees), so a renderer knows to look again.
+    #[serde(default)]
+    pub revision: u32,
+    /// Trees that came down, by cell index (`cz * n + cx`).
+    #[serde(default)]
+    pub fallen: std::collections::BTreeMap<u32, Fall>,
 }
 
 /// Water cells grouped into connected bodies (8-way), for ship pathing.
@@ -106,6 +142,8 @@ impl TerrainMap {
             blockers,
             civ,
             water: std::sync::OnceLock::new(),
+            revision: 0,
+            fallen: std::collections::BTreeMap::new(),
         })
     }
 
@@ -121,7 +159,7 @@ impl TerrainMap {
             return false;
         }
         let blocker = self.blockers[cz as usize * self.n + cx as usize];
-        blocker == 0 || blocker == BRIDGE || (infantry && blocker == 3)
+        blocker == 0 || blocker == BRIDGE || blocker == FELLED || (infantry && blocker == FOREST)
     }
 
     /// A bridge deck: ground units cross on top, boats pass underneath.
@@ -135,7 +173,76 @@ impl TerrainMap {
 
     /// Open ground a building may stand on (not a bridge deck).
     pub fn buildable_cell(&self, cx: i32, cz: i32) -> bool {
-        self.walkable_cell(cx, cz, false) && !self.bridge_cell(cx, cz)
+        self.walkable_cell(cx, cz, false)
+            && !self.bridge_cell(cx, cz)
+            && self.blockers[cz as usize * self.n + cx as usize] != FELLED
+    }
+
+    /// All blocker codes, row by row (`cz * n + cx`).
+    pub fn blockers(&self) -> &[u8] {
+        &self.blockers
+    }
+
+    /// All vertex heights, row by row (`iz * (n + 1) + ix`).
+    pub fn heights(&self) -> &[f32] {
+        &self.heights
+    }
+
+    /// Height of grid vertex (ix, iz), 0..=n each way.
+    pub fn vertex(&self, ix: usize, iz: usize) -> f32 {
+        self.heights[iz.min(self.n) * (self.n + 1) + ix.min(self.n)]
+    }
+
+    /// Set a vertex height (grading). Bumps the revision.
+    pub fn set_vertex(&mut self, ix: usize, iz: usize, h: f32) {
+        if ix > self.n || iz > self.n {
+            return;
+        }
+        let i = iz * (self.n + 1) + ix;
+        if self.heights[i] != h {
+            self.heights[i] = h;
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
+    /// Set a cell's blocker code. Water is never changed (the cached
+    /// water bodies depend on it). Bumps the revision.
+    pub fn set_blocker(&mut self, cx: i32, cz: i32, code: u8) {
+        if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
+            return;
+        }
+        let i = cz as usize * self.n + cx as usize;
+        if self.blockers[i] != code && self.blockers[i] != 1 && code != 1 {
+            self.blockers[i] = code;
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
+    /// Within the three-cell band round the map that is always walled off.
+    pub fn border_cell(&self, cx: i32, cz: i32) -> bool {
+        let n = self.n as i32;
+        cx < 3 || cz < 3 || cx > n - 4 || cz > n - 4
+    }
+
+    /// Lowest and highest corner of a cell, metres.
+    pub fn cell_relief(&self, cx: i32, cz: i32) -> (f32, f32) {
+        let (x, z) = (cx.max(0) as usize, cz.max(0) as usize);
+        let c = [self.vertex(x, z), self.vertex(x + 1, z), self.vertex(x, z + 1), self.vertex(x + 1, z + 1)];
+        (c.iter().copied().fold(f32::MAX, f32::min), c.iter().copied().fold(f32::MIN, f32::max))
+    }
+
+    /// What a dozer could clear from a cell, if anything: trees, fallen
+    /// trees, and rock or steep banks inside the map border.
+    pub fn clearable(&self, cx: i32, cz: i32) -> Option<Clearable> {
+        if cx < 0 || cz < 0 || cx >= self.n as i32 || cz >= self.n as i32 {
+            return None;
+        }
+        match self.blockers[cz as usize * self.n + cx as usize] {
+            FOREST => Some(Clearable::Tree),
+            FELLED => Some(Clearable::Log),
+            2 if !self.border_cell(cx, cz) => Some(Clearable::Rock),
+            _ => None,
+        }
     }
 
     /// Water a ship can sail through: open water (blocker code 1) or the
