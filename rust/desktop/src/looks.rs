@@ -720,6 +720,37 @@ pub fn of(map: &str, biome: &str) -> Look {
             deep: 0x063c88,
             ..b
         },
+        // Overcast arctic noon: flat silver light on the snow, dark slate sea, light snowfall.
+        "frozenisles" => Look {
+            sun_az: 40.0,
+            sun_el: 38.0,
+            sun: 0xfff0e4,
+            sun_i: 2.9,
+            hemi_sky: 0xb4cbf0,
+            hemi_gnd: 0x56627a,
+            amb_i: 1.0,
+            env_top: 0x5c7eb0,
+            env_hor: 0xb4c4d8,
+            fog: 0xc8d4e4,
+            shade_tint: 0x3a5282,
+            light_tint: 0xfff0e6,
+            sat: 1.04,
+            contrast: 1.07,
+            clouds: 0.28,
+            cloud_dark: 0.38,
+            haze: 0xdce6f2,
+            haze_k: 0.14,
+            layers: [[0.93, 0.96, 1.0], ONE, [0.88, 0.91, 1.0], ONE, ONE, ONE],
+            patch: 0x9cb2d0,
+            patch_k: 0.2,
+            leaf_a: 0xffffff,
+            leaf_b: 0x3e6a5c,
+            shallow: 0x2a5684,
+            deep: 0x061a44,
+            weather: Weather::Snow,
+            weather_k: 0.25,
+            ..b
+        },
         _ => b,
     }
 }
