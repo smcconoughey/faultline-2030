@@ -16,6 +16,11 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MSAA: u32 = 4;
 const SHADOW: u32 = 4096;
+const SHADOW_FAR: u32 = 2048;
+const REFL_W: u32 = 1280;
+const REFL_H: u32 = 720;
+const GRASS_SIDE: u32 = 116;
+const WATER_Y: f32 = 0.04;
 
 /// One model part drawn once: its transform and material.
 #[repr(C)]
@@ -169,6 +174,8 @@ pub struct Frame {
     pub sprites: Vec<crate::fx::Sprite>,
     /// Active thermal shimmer plumes `(x, y, z, radius)` from fires/blasts.
     pub heat: Vec<[f32; 4]>,
+    /// Active real-time PBR dynamic point lights: `([x, y, z, radius], [r, g, b, intensity])`.
+    pub lights: Vec<([f32; 4], [f32; 4])>,
     pub time: f32,
     pub shadows: bool,
     /// The match's ground (graded pads, cleared and fallen trees), when
@@ -183,7 +190,10 @@ pub struct Frame {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     vp: [[f32; 4]; 4],
+    inv_vp: [[f32; 4]; 4],
+    prev_vp: [[f32; 4]; 4],
     svp: [[f32; 4]; 4],
+    svp_far: [[f32; 4]; 4],
     eye: [f32; 4],
     sun: [f32; 4],
     sun_col: [f32; 4],
@@ -214,8 +224,16 @@ struct Globals {
     leaf_b: [f32; 4],
     /// Projected screen-space heat shimmer plumes: (u, v, uv_radius, strength).
     heat: [[f32; 4]; 16],
-    /// Active heat plume count in x.
+    /// x: heat plume count, y: taa blend weight, z: planar reflection enabled, w: clip_y.
     heat_n: [f32; 4],
+    /// Active dynamic PBR point lights: xyz = world pos, w = radius.
+    lights: [[f32; 4]; 32],
+    /// Linear HDR point light colour * intensity.
+    light_col: [[f32; 4]; 32],
+    /// x: light count, y: target width, z: target height, w: camera distance.
+    light_n: [f32; 4],
+    /// GPU-instanced 3D grass carpet: x: origin_x, y: origin_z, z: cell step, w: enabled.
+    grass_cfg: [f32; 4],
 }
 
 #[repr(C)]
@@ -225,12 +243,28 @@ struct TerrVertex {
     nrm: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct GrassVertex {
+    pos: [f32; 3],
+    nrm: [f32; 3],
+    tip: f32,
+}
+
 struct Target {
     size: [u32; 2],
     msaa: wgpu::TextureView,
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
-    blit: wgpu::BindGroup,
+    taa_out: wgpu::Texture,
+    taa_out_view: wgpu::TextureView,
+    taa_hist: wgpu::Texture,
+    taa_bind: wgpu::BindGroup,
+    blit_taa: wgpu::BindGroup,
+    blit_raw: wgpu::BindGroup,
+    prev_vp: Mat4,
+    prev_eye: Vec3,
+    frame_idx: u32,
 }
 
 struct MapRes {
@@ -240,8 +274,13 @@ struct MapRes {
     skirt: (wgpu::Buffer, u32),
     water: (wgpu::Buffer, u32),
     group: wgpu::BindGroup,
+    refl_group: wgpu::BindGroup,
     /// Trees, rocks and clutter: one instance buffer, drawn by part ranges.
     scenery: Option<(wgpu::Buffer, Vec<(u32, u32, u32)>)>,
+    /// Static warm streetlamp luminaire positions `(x, y, z, radius)` from world dressing.
+    lamps: Vec<[f32; 4]>,
+    has_water: bool,
+    has_grass: bool,
     base: Globals,
     /// What the match has done to the ground, mirrored here.
     live: Live,
@@ -281,6 +320,7 @@ struct Tex {
 
 pub struct Resources {
     terrain_pipe: wgpu::RenderPipeline,
+    grass_pipe: wgpu::RenderPipeline,
     water_pipe: wgpu::RenderPipeline,
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
@@ -288,6 +328,10 @@ pub struct Resources {
     shadow_pipe: wgpu::RenderPipeline,
     terrain_shadow_pipe: wgpu::RenderPipeline,
     fx_pipe: wgpu::RenderPipeline,
+    refl_terrain_pipe: wgpu::RenderPipeline,
+    refl_model_pipe: wgpu::RenderPipeline,
+    refl_fx_pipe: wgpu::RenderPipeline,
+    taa_pipe: wgpu::RenderPipeline,
     sprites: Option<(wgpu::Buffer, u64)>,
     sprite_count: u32,
     blit_pipe: wgpu::RenderPipeline,
@@ -298,8 +342,18 @@ pub struct Resources {
     s_clamp: wgpu::Sampler,
     s_cmp: wgpu::Sampler,
     uniform: wgpu::Buffer,
+    shadow_far_uniform: wgpu::Buffer,
+    refl_uniform: wgpu::Buffer,
     shadow_group: wgpu::BindGroup,
+    shadow_far_group: wgpu::BindGroup,
     shadow_view: wgpu::TextureView,
+    shadow_far_view: wgpu::TextureView,
+    refl_view: wgpu::TextureView,
+    refl_depth: wgpu::TextureView,
+    dummy_refl: Tex,
+    grass_vb: wgpu::Buffer,
+    grass_ib: wgpu::Buffer,
+    grass_idx_count: u32,
     model_vb: wgpu::Buffer,
     model_ib: wgpu::Buffer,
     noise: Tex,
@@ -577,6 +631,51 @@ fn noise_rgba() -> Vec<u8> {
     d
 }
 
+/// Build a lush 5-blade curved, tapered 3D grass tuft mesh (35 vertices, 75 indices)
+/// instanced 116x116 times around the camera as a living wind-swaying meadow carpet.
+fn build_grass_mesh() -> (Vec<GrassVertex>, Vec<u16>) {
+    let mut verts = Vec::with_capacity(35);
+    let mut idx = Vec::with_capacity(75);
+    let blades: [(f32, f32, f32, f32, f32); 5] = [
+        // (angle_rad, base_offset, height, width, arch_lean)
+        (0.12, 0.10, 0.86, 0.128, 0.38),
+        (1.38, 0.16, 0.72, 0.118, 0.32),
+        (2.62, 0.13, 0.94, 0.132, 0.44),
+        (3.88, 0.18, 0.66, 0.112, 0.29),
+        (5.12, 0.11, 0.82, 0.124, 0.36),
+    ];
+    for (ang, off, h, w0, lean) in blades {
+        let base = verts.len() as u16;
+        let (sa, ca) = ang.sin_cos();
+        let dir = Vec3::new(ca, 0.0, sa);
+        let side = Vec3::new(-sa, 0.0, ca);
+        let root = dir * off;
+        let rings: [(f32, f32); 3] = [(0.0, 1.0), (0.45, 0.72), (0.80, 0.36)];
+        for &(t, wf) in &rings {
+            let arch = t * t * lean;
+            let ctr = root + dir * arch + Vec3::Y * (t * h);
+            let hw = w0 * 0.5 * wf;
+            let n_mid = (dir * (0.38 + t * 0.32) + Vec3::Y * 0.88).normalize();
+            let nl = (n_mid - side * 0.28).normalize();
+            let nr = (n_mid + side * 0.28).normalize();
+            verts.push(GrassVertex { pos: (ctr - side * hw).to_array(), nrm: nl.to_array(), tip: t });
+            verts.push(GrassVertex { pos: (ctr + side * hw).to_array(), nrm: nr.to_array(), tip: t });
+        }
+        let tip_p = root + dir * lean + Vec3::Y * h;
+        let tip_n = (dir * 0.65 + Vec3::Y * 0.76).normalize();
+        verts.push(GrassVertex { pos: tip_p.to_array(), nrm: tip_n.to_array(), tip: 1.0 });
+        // 2 quads + 1 pointed tip triangle = 5 triangles.
+        idx.extend_from_slice(&[
+            base, base + 1, base + 2,
+            base + 1, base + 3, base + 2,
+            base + 2, base + 3, base + 4,
+            base + 3, base + 5, base + 4,
+            base + 4, base + 5, base + 6,
+        ]);
+    }
+    (verts, idx)
+}
+
 /* ---------- pipelines ---------- */
 
 pub fn install(render_state: &egui_wgpu::RenderState) {
@@ -631,6 +730,13 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             tex_entry(15, D2),
             tex_entry(16, D2),
             tex_entry(17, D2),
+            tex_entry(18, D2),
+            wgpu::BindGroupLayoutEntry {
+                binding: 19,
+                visibility: all,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: D2, multisampled: false },
+                count: None,
+            },
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -657,6 +763,24 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
                 binding: 3,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: D2, multisampled: false },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: D2, multisampled: false },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 count: None,
             },
         ],
@@ -709,11 +833,24 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         })
     };
     let terrain_pipe = pipe("terrain", &main_pl, "vs_terrain", Some("fs_terrain"), &terr_buf, &opaque, true, wgpu::PrimitiveState::default(), ms, false);
+    let grass_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32];
+    let grass_buf = [Some(wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<GrassVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &grass_attrs,
+    })];
+    let grass_pipe = pipe("grass", &main_pl, "vs_grass", Some("fs_grass"), &grass_buf, &opaque, true, wgpu::PrimitiveState::default(), ms, false);
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms_a2c, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
+    // Single-sample planar water reflection pipelines (flipped winding on models
+    // because mirroring across y = WATER_Y inverts triangle handedness).
+    let no_ms = wgpu::MultisampleState::default();
+    let refl_cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Front), ..Default::default() };
+    let refl_terrain_pipe = pipe("refl terrain", &main_pl, "vs_terrain", Some("fs_terrain"), &terr_buf, &opaque, true, wgpu::PrimitiveState::default(), no_ms, false);
+    let refl_model_pipe = pipe("refl models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, refl_cull, no_ms, false);
     // X-ray: only where something already drawn (buildings, scenery) lies
     // in front of the unit.
     let xray_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -762,6 +899,23 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         write_mask: wgpu::ColorWrites::ALL,
     })];
     let fx_pipe = pipe("effects", &main_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), ms, false);
+    let refl_fx_pipe = pipe("refl effects", &main_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), no_ms, false);
+    let taa_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("taa"),
+        layout: Some(&blit_pl),
+        vertex: wgpu::VertexState { module: &blit_module, entry_point: Some("vs_blit"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &blit_module,
+            entry_point: Some("fs_taa"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
     // Two versions of the post pass: full, and Low graphics (no AO/bloom).
     let blit_with = |full: f64, label: &'static str| {
         let constants = [("full", full)];
@@ -815,6 +969,30 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         size: std::mem::size_of::<Globals>() as u64,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
+    });
+    let shadow_far_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("battlefield shadow far globals"),
+        size: std::mem::size_of::<Globals>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let refl_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("battlefield refl globals"),
+        size: std::mem::size_of::<Globals>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let (grass_verts, grass_indices) = build_grass_mesh();
+    let grass_idx_count = grass_indices.len() as u32;
+    let grass_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("grass tuft vb"),
+        contents: bytemuck::cast_slice(&grass_verts),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    let grass_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("grass tuft ib"),
+        contents: bytemuck::cast_slice(&grass_indices),
+        usage: wgpu::BufferUsages::INDEX,
     });
 
     let models: &Models = assets3d::models();
@@ -881,9 +1059,53 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&leaf.view) },
         ],
     });
+    let shadow_far_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sun shadow far"),
+        size: wgpu::Extent3d { width: SHADOW_FAR, height: SHADOW_FAR, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let shadow_far_view = shadow_far_tex.create_view(&Default::default());
+    let shadow_far_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("shadow far"),
+        layout: &shadow_layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: shadow_far_uniform.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&s_rep) },
+            wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&leaf.view) },
+        ],
+    });
+    let refl_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("water reflection"),
+        size: wgpu::Extent3d { width: REFL_W, height: REFL_H, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COLOR,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let refl_view = refl_tex.create_view(&Default::default());
+    let refl_depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("water reflection depth"),
+        size: wgpu::Extent3d { width: REFL_W, height: REFL_H, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let refl_depth = refl_depth_tex.create_view(&Default::default());
+    let dummy_refl = texture(device, queue, "dummy refl", 1, 1, 1, &[0, 0, 0, 0], lin, false, false);
 
     render_state.renderer.write().callback_resources.insert(Resources {
         terrain_pipe,
+        grass_pipe,
         water_pipe,
         model_pipe,
         ghost_pipe,
@@ -891,6 +1113,10 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         shadow_pipe,
         terrain_shadow_pipe,
         fx_pipe,
+        refl_terrain_pipe,
+        refl_model_pipe,
+        refl_fx_pipe,
+        taa_pipe,
         sprites: None,
         sprite_count: 0,
         blit_pipe,
@@ -901,8 +1127,18 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         s_clamp,
         s_cmp,
         uniform,
+        shadow_far_uniform,
+        refl_uniform,
         shadow_group,
+        shadow_far_group,
         shadow_view,
+        shadow_far_view,
+        refl_view,
+        refl_depth,
+        dummy_refl,
+        grass_vb,
+        grass_ib,
+        grass_idx_count,
         model_vb,
         model_ib,
         noise,
@@ -1288,6 +1524,10 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
                 if sd < 3.4 {
                     let k = sstep(-0.35, 3.2, sd);
                     ao[iz * sv + ix] *= 0.44 + 0.56 * k;
+                    if sd < -0.15 {
+                        // Keep GPU-instanced 3D grass carpet strictly outside building footprints.
+                        ao[iz * sv + ix] = ao[iz * sv + ix].min(0.25);
+                    }
                     let w_k = 1.0 - sstep(0.15, 2.7, sd);
                     wear[iz * sv + ix] = wear[iz * sv + ix].max(w_k * 0.92);
                 }
@@ -1436,7 +1676,10 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let srgb4 = |h: u32, w: f32| [((h >> 16) & 255) as f32 / 255.0, ((h >> 8) & 255) as f32 / 255.0, (h & 255) as f32 / 255.0, w];
     let base = Globals {
         vp: Mat4::IDENTITY.to_cols_array_2d(),
+        inv_vp: Mat4::IDENTITY.to_cols_array_2d(),
+        prev_vp: Mat4::IDENTITY.to_cols_array_2d(),
         svp: Mat4::IDENTITY.to_cols_array_2d(),
+        svp_far: Mat4::IDENTITY.to_cols_array_2d(),
         eye: [0.0; 4],
         sun: { let s = look.sun_dir(); [s.x, s.y, s.z, look.exposure] },
         sun_col: lin4(look.sun, look.sun_i),
@@ -1460,36 +1703,50 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
         leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
         heat: [[0.0; 4]; 16],
-        heat_n: [0.0; 4],
+        heat_n: [0.0, 0.0, 0.0, -1e5],
+        lights: [[0.0; 4]; 32],
+        light_col: [[0.0; 4]; 32],
+        light_n: [0.0; 4],
+        grass_cfg: [0.0, 0.0, 0.85, 0.0],
     };
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("battlefield"),
-        layout: &res.main_layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: res.uniform.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&res.s_rep) },
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&res.s_clamp) },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&res.s_cmp) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&res.noise.view) },
-            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(fow) },
-            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&res.shadow_view) },
-            wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&splat.view) },
-            wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&la.view) },
-            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&ln.view) },
-            wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&htex.view) },
-            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&res.skin.view) },
-            wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&res.leaf.view) },
-            wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&res.surf_a.view) },
-            wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&res.surf_n.view) },
-            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&res.tri_a.view) },
-            wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
-            wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&res.drift.2) },
-        ],
-    });
+    let make_group = |label: &str, uni_buf: &wgpu::Buffer, refl_v: &wgpu::TextureView| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &res.main_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uni_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&res.s_rep) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&res.s_clamp) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&res.s_cmp) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&res.noise.view) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(fow) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&res.shadow_view) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&splat.view) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&la.view) },
+                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&ln.view) },
+                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&htex.view) },
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&res.skin.view) },
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&res.leaf.view) },
+                wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&res.surf_a.view) },
+                wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&res.surf_n.view) },
+                wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&res.tri_a.view) },
+                wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
+                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&res.drift.2) },
+                wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(refl_v) },
+                wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
+            ],
+        })
+    };
+    let group = make_group("battlefield", &res.uniform, &res.refl_view);
+    let refl_group = make_group("battlefield refl", &res.refl_uniform, &res.dummy_refl.view);
     let (mut sc, mut meta, mut trees) = scenery(&w, &look);
     let cover = crate::dressing::ground_cover(&w, &look);
-    meta.resize(sc.len() + cover.len(), crate::ground::Meta::Shift);
-    sc.extend(cover);
+    let lamps = cover.lamps;
+    meta.resize(sc.len() + cover.draws.len(), crate::ground::Meta::Shift);
+    sc.extend(cover.draws);
+    let biome = w.info["biome"].as_str().unwrap_or("temperate");
+    let has_water = !w.ice && (w.sea || w.ht.iter().any(|&h| h < 0.0));
+    let has_grass = !matches!(biome, "winter" | "desert");
     if std::env::var_os("FL_COUNT").is_some() {
         eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
     }
@@ -1583,7 +1840,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let scenery = (!live.insts.is_empty()).then(|| {
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), ranges)
     });
-    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, scenery, base, live }
+    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, refl_group, scenery, lamps, has_water, has_grass, base, live }
 }
 
 /// Set tree `i`'s instances to its pose `age` seconds into going from
@@ -1836,37 +2093,62 @@ impl CallbackTrait for Frame {
         let Some(res) = resources.get_mut::<Resources>() else {
             return Vec::new();
         };
+        let low = crate::prefs::get().low_graphics;
         let ppp = screen.pixels_per_point;
         let size = [((self.camera.rect.width() * ppp).round() as u32).max(1), ((self.camera.rect.height() * ppp).round() as u32).max(1)];
         if res.target.as_ref().is_none_or(|t| t.size != size) {
-            let make = |format, usage, samples, label| {
-                device
-                    .create_texture(&wgpu::TextureDescriptor {
-                        label: Some(label),
-                        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-                        mip_level_count: 1,
-                        sample_count: samples,
-                        dimension: wgpu::TextureDimension::D2,
-                        format,
-                        usage,
-                        view_formats: &[],
-                    })
-                    .create_view(&wgpu::TextureViewDescriptor::default())
+            let make_tex = |format, usage, samples, label| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                })
             };
-            let msaa = make(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT, MSAA, "battlefield msaa");
-            let color = make(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, 1, "battlefield color");
-            let depth = make(DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, MSAA, "battlefield depth");
-            let blit = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("blit"),
-                layout: &res.blit_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&res.s_clamp) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
-                    wgpu::BindGroupEntry { binding: 3, resource: res.uniform.as_entire_binding() },
-                ],
+            let msaa = make_tex(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT, MSAA, "battlefield msaa").create_view(&Default::default());
+            let color = make_tex(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, 1, "battlefield color").create_view(&Default::default());
+            let depth = make_tex(DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, MSAA, "battlefield depth").create_view(&Default::default());
+            let taa_out = make_tex(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC, 1, "battlefield taa out");
+            let taa_out_view = taa_out.create_view(&Default::default());
+            let taa_hist = make_tex(COLOR, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, 1, "battlefield taa hist");
+            let taa_hist_view = taa_hist.create_view(&Default::default());
+            let make_blit_bg = |label: &str, src_view: &wgpu::TextureView| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &res.blit_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src_view) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&res.s_clamp) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
+                        wgpu::BindGroupEntry { binding: 3, resource: res.uniform.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&taa_hist_view) },
+                        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
+                        wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&res.s_cmp) },
+                    ],
+                })
+            };
+            let taa_bind = make_blit_bg("taa", &color);
+            let blit_taa = make_blit_bg("blit taa", &taa_out_view);
+            let blit_raw = make_blit_bg("blit raw", &color);
+            res.target = Some(Target {
+                size,
+                msaa,
+                color,
+                depth,
+                taa_out,
+                taa_out_view,
+                taa_hist,
+                taa_bind,
+                blit_taa,
+                blit_raw,
+                prev_vp: self.camera.view_proj,
+                prev_eye: self.camera.eye(),
+                frame_idx: 0,
             });
-            res.target = Some(Target { size, msaa, color, depth, blit });
         }
         // Fog-of-war texture.
         let (fv, fdata, fsize) = &self.fow;
@@ -1970,30 +2252,66 @@ impl CallbackTrait for Frame {
                 queue.write_buffer(b, 0, bytes);
             }
         }
-        // Globals.
-        let map = res.map.as_ref().expect("built above");
-        let mut gl = map.base;
-        gl.vp = self.camera.view_proj.to_cols_array_2d();
+        // Globals: Halton 8-sample TAA jitter, 2-Cascade CSM, 32 dynamic PBR lights,
+        // planar water reflections, and GPU-instanced 3D grass carpet configuration.
+        let vp_unjit = self.camera.view_proj;
+        let inv_vp_unjit = vp_unjit.inverse();
         let eye = self.camera.eye();
+        let (prev_vp, prev_eye, frame_idx) = {
+            let t = res.target.as_mut().expect("created above");
+            let out = (t.prev_vp, t.prev_eye, t.frame_idx);
+            t.prev_vp = vp_unjit;
+            t.prev_eye = eye;
+            t.frame_idx = t.frame_idx.wrapping_add(1);
+            out
+        };
+        const HALTON_X: [f32; 8] = [0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875, 0.0625];
+        const HALTON_Y: [f32; 8] = [0.33333334, 0.6666667, 0.11111111, 0.44444445, 0.7777778, 0.22222222, 0.5555556, 0.8888889];
+        let vp_main = if low {
+            vp_unjit
+        } else {
+            let j = (frame_idx % 8) as usize;
+            let jx = (HALTON_X[j] - 0.5) * 2.0 / size[0] as f32;
+            let jy = (HALTON_Y[j] - 0.5) * 2.0 / size[1] as f32;
+            Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * vp_unjit
+        };
+        let taa_blend = if low || frame_idx == 0 || (eye - prev_eye).length() > 25.0 { 0.0 } else { 0.80 };
+
+        let map = res.map.as_ref().expect("built above");
+        let refl_on = !low && map.has_water;
+        let grass_on = !low && map.has_grass;
+        let mut gl = map.base;
+        gl.vp = vp_main.to_cols_array_2d();
+        gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
+        gl.prev_vp = prev_vp.to_cols_array_2d();
         gl.eye = [eye.x, eye.y, eye.z, self.time];
         let sun = Vec3::new(gl.sun[0], gl.sun[1], gl.sun[2]);
         let c = self.camera.target;
-        let r = self.camera.distance * 1.15 + 36.0;
-        // Snap the shadow camera to its texels so shadows don't shimmer as the camera pans.
-        let light_view = Mat4::look_at_rh(c + sun * 400.0, c, Vec3::Y);
-        let texel = 2.0 * r / SHADOW as f32;
-        let lc = light_view.transform_point3(c);
-        let snapped = Vec3::new((lc.x / texel).round() * texel, (lc.y / texel).round() * texel, lc.z);
-        let fix = Mat4::from_translation(Vec3::new(snapped.x - lc.x, snapped.y - lc.y, 0.0));
-        let svp = Mat4::orthographic_rh(-r, r, -r, r, 1.0, 900.0) * fix * light_view;
-        gl.svp = svp.to_cols_array_2d();
+        let shadow_vp = |rad: f32, res_px: u32| -> Mat4 {
+            let light_view = Mat4::look_at_rh(c + sun * 420.0, c, Vec3::Y);
+            let texel = 2.0 * rad / res_px as f32;
+            let lc = light_view.transform_point3(c);
+            let snapped = Vec3::new((lc.x / texel).round() * texel, (lc.y / texel).round() * texel, lc.z);
+            let fix = Mat4::from_translation(Vec3::new(snapped.x - lc.x, snapped.y - lc.y, 0.0));
+            Mat4::orthographic_rh(-rad, rad, -rad, rad, 1.0, 960.0) * fix * light_view
+        };
+        let r_near = if low {
+            self.camera.distance * 1.15 + 36.0
+        } else {
+            (self.camera.distance * 0.65 + 16.0).clamp(24.0, 76.0)
+        };
+        let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0);
+        let svp_near = shadow_vp(r_near, SHADOW);
+        let svp_far = shadow_vp(r_far, SHADOW_FAR);
+        gl.svp = svp_near.to_cols_array_2d();
+        gl.svp_far = svp_far.to_cols_array_2d();
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
         let mut hn = 0usize;
         for h in &self.heat {
             if hn >= 16 {
                 break;
             }
-            let hc = self.camera.view_proj * Vec4::new(h[0], h[1] + h[3] * 0.4, h[2], 1.0);
+            let hc = vp_unjit * Vec4::new(h[0], h[1] + h[3] * 0.4, h[2], 1.0);
             if hc.w <= 2.0 {
                 continue;
             }
@@ -2008,43 +2326,145 @@ impl CallbackTrait for Frame {
             gl.heat[hn] = [u, v, r_uv, strength];
             hn += 1;
         }
-        gl.heat_n = [hn as f32, 0.0, 0.0, 0.0];
+        gl.heat_n = [hn as f32, taa_blend, if refl_on { 1.0 } else { 0.0 }, -1e5];
+        // Pack up to 32 real-time PBR dynamic point lights: live combat lights first,
+        // then the nearest warm town streetlamp luminaires around the camera target.
+        let mut ln = 0usize;
+        for &(lp, lc) in &self.lights {
+            if ln >= 32 {
+                break;
+            }
+            gl.lights[ln] = lp;
+            gl.light_col[ln] = lc;
+            ln += 1;
+        }
+        if ln < 32 && !map.lamps.is_empty() {
+            let max_d2 = (self.camera.distance + 65.0).powi(2);
+            let mut near_lamps: Vec<(f32, [f32; 4])> = map
+                .lamps
+                .iter()
+                .filter_map(|&lp| {
+                    let d2 = (lp[0] - c.x).powi(2) + (lp[2] - c.z).powi(2);
+                    (d2 < max_d2).then_some((d2, lp))
+                })
+                .collect();
+            near_lamps.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, lp) in near_lamps {
+                if ln >= 32 {
+                    break;
+                }
+                gl.lights[ln] = [lp[0], lp[1], lp[2], lp[3].max(19.0)];
+                gl.light_col[ln] = [13.5, 8.2, 2.8, 13.5];
+                ln += 1;
+            }
+        }
+        gl.light_n = [ln as f32, size[0] as f32, size[1] as f32, self.camera.distance];
+        gl.grass_cfg = [c.x, c.z, 1.00, if grass_on { 1.0 } else { 0.0 }];
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
 
-        // Shadow pass.
+        if self.shadows && !low {
+            let mut gl_far = gl;
+            gl_far.svp = svp_far.to_cols_array_2d();
+            queue.write_buffer(&res.shadow_far_uniform, 0, bytemuck::bytes_of(&gl_far));
+        }
+        if refl_on {
+            let mut gl_refl = gl;
+            let m_refl = Mat4::from_translation(Vec3::new(0.0, 2.0 * WATER_Y, 0.0)) * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0));
+            gl_refl.vp = (vp_unjit * m_refl).to_cols_array_2d();
+            gl_refl.eye = [eye.x, 2.0 * WATER_Y - eye.y, eye.z, self.time];
+            gl_refl.heat_n[2] = 0.0;
+            gl_refl.heat_n[3] = WATER_Y - 0.02;
+            gl_refl.grass_cfg[3] = 0.0;
+            queue.write_buffer(&res.refl_uniform, 0, bytemuck::bytes_of(&gl_refl));
+        }
+
+        // Pass 1 & Pass 2: 2-Cascade Shadow Maps (4096x4096 tight near + 2048x2048 wide far).
         if self.shadows {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("sun shadow"),
-                color_attachments: &[],
+            let mut render_shadow = |label: &str, view: &wgpu::TextureView, group: &wgpu::BindGroup, draw_all: bool| {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(label),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if !draw_all {
+                    return;
+                }
+                pass.set_pipeline(&res.terrain_shadow_pipe);
+                pass.set_bind_group(0, group, &[]);
+                pass.set_vertex_buffer(0, map.terrain.0.slice(..));
+                pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..map.terrain.2, 0, 0..1);
+
+                pass.set_pipeline(&res.shadow_pipe);
+                pass.set_bind_group(0, group, &[]);
+                pass.set_vertex_buffer(0, res.model_vb.slice(..));
+                pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
+                if let Some((b, ranges)) = &map.scenery {
+                    pass.set_vertex_buffer(1, b.slice(..));
+                    draw_ranges(&mut pass, ranges);
+                }
+                if let Some((b, _)) = &res.instances {
+                    pass.set_vertex_buffer(1, b.slice(..));
+                    draw_ranges(&mut pass, &res.ranges);
+                    draw_ranges(&mut pass, &res.unit_ranges);
+                }
+            };
+            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true);
+            render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, !low);
+        }
+
+        // Pass 3: Real-time Planar Water Reflection (1280x720 mirrored across y = WATER_Y).
+        if refl_on {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("water reflection"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &res.refl_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &res.shadow_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    view: &res.refl_depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            // Real terrain-on-terrain shadow casting: hills, alpine mesas, canyon
-            // walls and sculpted rock ledges cast true 4096x4096 soft shadows!
-            pass.set_pipeline(&res.terrain_shadow_pipe);
-            pass.set_bind_group(0, &res.shadow_group, &[]);
-            pass.set_vertex_buffer(0, map.terrain.0.slice(..));
-            pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..map.terrain.2, 0, 0..1);
-
-            pass.set_pipeline(&res.shadow_pipe);
-            pass.set_bind_group(0, &res.shadow_group, &[]);
-            pass.set_vertex_buffer(0, res.model_vb.slice(..));
-            pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
+            rpass.set_bind_group(0, &map.refl_group, &[]);
+            rpass.set_pipeline(&res.refl_model_pipe);
+            rpass.set_vertex_buffer(0, res.model_vb.slice(..));
+            rpass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             if let Some((b, ranges)) = &map.scenery {
-                pass.set_vertex_buffer(1, b.slice(..));
-                draw_ranges(&mut pass, ranges);
+                rpass.set_vertex_buffer(1, b.slice(..));
+                draw_ranges(&mut rpass, ranges);
             }
             if let Some((b, _)) = &res.instances {
-                pass.set_vertex_buffer(1, b.slice(..));
-                draw_ranges(&mut pass, &res.ranges);
-                draw_ranges(&mut pass, &res.unit_ranges);
+                rpass.set_vertex_buffer(1, b.slice(..));
+                draw_ranges(&mut rpass, &res.ranges);
+                draw_ranges(&mut rpass, &res.unit_ranges);
+            }
+            rpass.set_pipeline(&res.refl_terrain_pipe);
+            rpass.set_vertex_buffer(0, map.terrain.0.slice(..));
+            rpass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
+            rpass.draw_indexed(0..map.terrain.2, 0, 0..1);
+            rpass.set_vertex_buffer(0, map.skirt.0.slice(..));
+            rpass.draw(0..map.skirt.1, 0..1);
+            if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
+                rpass.set_pipeline(&res.refl_fx_pipe);
+                rpass.set_vertex_buffer(0, b.slice(..));
+                rpass.draw(0..6, 0..res.sprite_count);
             }
         }
 
@@ -2100,6 +2520,12 @@ impl CallbackTrait for Frame {
         pass.draw_indexed(0..map.terrain.2, 0, 0..1);
         pass.set_vertex_buffer(0, map.skirt.0.slice(..));
         pass.draw(0..map.skirt.1, 0..1);
+        if grass_on {
+            pass.set_pipeline(&res.grass_pipe);
+            pass.set_vertex_buffer(0, res.grass_vb.slice(..));
+            pass.set_index_buffer(res.grass_ib.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..res.grass_idx_count, 0, 0..GRASS_SIDE * GRASS_SIDE);
+        }
         if let (Some((b, _)), false) = (&res.instances, res.unit_ranges.is_empty()) {
             pass.set_pipeline(&res.model_pipe);
             pass.set_vertex_buffer(0, res.model_vb.slice(..));
@@ -2123,6 +2549,33 @@ impl CallbackTrait for Frame {
             draw_ranges(&mut pass, &res.ghost_ranges);
         }
         drop(pass);
+
+        // Pass 5: Linear HDR Temporal Anti-Aliasing (reprojects world depth + 3x3 YCoCg clamp).
+        if !low {
+            {
+                let mut tpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("taa"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &target.taa_out_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                tpass.set_pipeline(&res.taa_pipe);
+                tpass.set_bind_group(0, &target.taa_bind, &[]);
+                tpass.draw(0..3, 0..1);
+            }
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo { texture: &target.taa_out, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo { texture: &target.taa_hist, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::Extent3d { width: target.size[0], height: target.size[1], depth_or_array_layers: 1 },
+            );
+        }
         Vec::new()
     }
 
@@ -2133,8 +2586,9 @@ impl CallbackTrait for Frame {
         let Some(target) = &res.target else {
             return;
         };
-        render_pass.set_pipeline(if crate::prefs::get().low_graphics { &res.blit_low } else { &res.blit_pipe });
-        render_pass.set_bind_group(0, &target.blit, &[]);
+        let low = crate::prefs::get().low_graphics;
+        render_pass.set_pipeline(if low { &res.blit_low } else { &res.blit_pipe });
+        render_pass.set_bind_group(0, if low { &target.blit_raw } else { &target.blit_taa }, &[]);
         render_pass.draw(0..3, 0..1);
     }
 }

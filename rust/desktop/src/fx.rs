@@ -766,6 +766,100 @@ impl Fx {
         out
     }
 
+    /// Dynamic real-time PBR point lights from active explosions, muzzle flashes,
+    /// burning wrecks, and bright tracers: `( [x, y, z, radius], [r, g, b, intensity] )`.
+    pub fn lights(&self, vis: impl Fn(f32, f32) -> bool, time: f32) -> Vec<([f32; 4], [f32; 4])> {
+        let mut out: Vec<([f32; 4], [f32; 4])> = Vec::with_capacity(32);
+        let push_merge = |out: &mut Vec<([f32; 4], [f32; 4])>, pos: Vec3, rad: f32, col: [f32; 3], intensity: f32, max_n: usize| {
+            if intensity < 0.08 {
+                return;
+            }
+            // Merge nearby overlapping fireballs/flashes so one blast doesn't consume all light slots.
+            for (lp, lc) in out.iter_mut() {
+                let d2 = (lp[0] - pos.x).powi(2) + (lp[1] - pos.y).powi(2) + (lp[2] - pos.z).powi(2);
+                if d2 < 9.0 {
+                    lp[3] = lp[3].max(rad);
+                    lc[0] = (lc[0] + col[0] * intensity * 0.35).min(20.0);
+                    lc[1] = (lc[1] + col[1] * intensity * 0.35).min(11.0);
+                    lc[2] = (lc[2] + col[2] * intensity * 0.35).min(5.0);
+                    lc[3] = (lc[3] + intensity * 0.35).min(20.0);
+                    return;
+                }
+            }
+            if out.len() < max_n {
+                out.push((
+                    [pos.x, pos.y, pos.z, rad],
+                    [col[0] * intensity, col[1] * intensity, col[2] * intensity, intensity],
+                ));
+            }
+        };
+
+        // 1. Burning vehicle wrecks: warm flickering amber firelight onto snow, roads & hulls.
+        for (idx, w) in self.wrecks.iter().enumerate() {
+            if w.age < 26.0 && vis(w.p.x, w.p.z) {
+                let fade = (1.0 - ((w.age - 16.0) / 10.0).max(0.0)).clamp(0.0, 1.0);
+                let flick = 0.82
+                    + 0.18 * (time * 13.7 + idx as f32 * 2.3).sin()
+                    + 0.10 * (time * 23.1 + idx as f32 * 5.1).cos();
+                push_merge(
+                    &mut out,
+                    w.p + Vec3::Y * 1.4,
+                    19.0 * (0.78 + 0.22 * fade),
+                    [1.0, 0.34, 0.05],
+                    10.5 * fade * flick,
+                    32,
+                );
+            }
+        }
+
+        // 2. Active explosion cores, fireballs, muzzle flashes & bright tracers.
+        for p in &self.parts {
+            if !vis(p.p.x, p.p.z) {
+                continue;
+            }
+            let t = (p.age / p.life).clamp(0.0, 1.0);
+            let size = p.s0 + (p.s1 - p.s0) * t;
+            match p.kind {
+                Kind::Disc if p.add => {
+                    let fade = (1.0 - t) * (1.0 - t);
+                    push_merge(
+                        &mut out,
+                        p.p + Vec3::Y * 1.6,
+                        (size * 4.2).clamp(16.0, 40.0),
+                        [1.0, 0.38, 0.07],
+                        16.5 * fade * p.a,
+                        32,
+                    );
+                }
+                Kind::Glow => {
+                    let fade = (1.0 - t) * (1.0 - t);
+                    if size >= 0.20 && fade * p.a > 0.05 {
+                        let rad = (size * 5.8 + 10.5).clamp(13.0, 34.0);
+                        let lum = p.c[0].max(p.c[1]).max(p.c[2]).max(0.1);
+                        let col = [p.c[0] / lum, (p.c[1] / lum) * 0.68, (p.c[2] / lum) * 0.35];
+                        let strength = (size * 4.6 + 4.2).min(14.5) * fade * p.a;
+                        push_merge(&mut out, p.p + Vec3::Y * 1.0, rad, col, strength, 32);
+                    }
+                }
+                Kind::Streak if p.add && size >= 0.08 => {
+                    let fade = 1.0 - t;
+                    if fade > 0.20 {
+                        push_merge(
+                            &mut out,
+                            p.p + Vec3::Y * 0.5,
+                            11.5,
+                            [1.0, 0.48, 0.12],
+                            5.2 * fade * p.a,
+                            28,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// Sprites to draw; `vis` says whether a point is in sight.
     pub fn sprites(&self, vis: impl Fn(f32, f32) -> bool) -> Vec<Sprite> {
         let mut out = Vec::with_capacity(self.parts.len());

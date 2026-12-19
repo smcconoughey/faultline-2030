@@ -7,7 +7,10 @@
 
 struct G {
   vp: mat4x4<f32>,
+  inv_vp: mat4x4<f32>,
+  prev_vp: mat4x4<f32>,
   svp: mat4x4<f32>,
+  svp_far: mat4x4<f32>,
   eye: vec4<f32>,      // xyz, time
   sun: vec4<f32>,      // direction to the sun, exposure
   sun_col: vec4<f32>,  // colour * intensity, shadows on
@@ -31,7 +34,11 @@ struct G {
   leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
   leaf_b: vec4<f32>,
   heat: array<vec4<f32>, 16>,
-  heat_n: vec4<f32>,
+  heat_n: vec4<f32>,   // x: heat count, y: taa_blend, z: refl_enabled, w: clip_y
+  lights: array<vec4<f32>, 32>,    // xyz = world pos, w = radius
+  light_col: array<vec4<f32>, 32>, // rgb = linear hdr color * intensity
+  light_n: vec4<f32>,  // x: light count, y: target_w, z: target_h, w: cam_dist
+  grass_cfg: vec4<f32>, // x: origin_x, y: origin_z, z: step, w: enabled (0/1)
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -52,6 +59,8 @@ struct G {
 @group(0) @binding(15) var t_ta: texture_2d<f32>;
 @group(0) @binding(16) var t_trail: texture_2d<f32>;
 @group(0) @binding(17) var t_drift: texture_2d<f32>;
+@group(0) @binding(18) var t_refl: texture_2d<f32>;
+@group(0) @binding(19) var t_shadow_far: texture_depth_2d;
 
 var<private> SURF_S: array<f32, 11> = array<f32, 11>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5);
 const PI: f32 = 3.14159265;
@@ -114,24 +123,47 @@ fn shadow_point(wp: vec3<f32>) -> f32 {
   );
 }
 
-// 12-tap rotated Vogel-disk PCF soft shadows with normal-offset bias
-// (prevents both acne and detached Peter-Panning under tank treads).
-fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
-  if (g.sun_col.w < 0.5) {
-    return 1.0;
-  }
+// 2-Cascade CSM soft shadows: tight 4096x4096 near cascade (12-tap IGN Vogel PCF)
+// seamlessly cross-fading into wide 2048x2048 far mountain/ridge cascade (4-tap PCF).
+fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   let slope = 1.0 - clamp(dot(n, g.sun.xyz), 0.0, 1.0);
-  let biased = wp + n * (0.07 + 0.14 * slope) + g.sun.xyz * 0.04;
-  let c = g.svp * vec4(biased, 1.0);
+  let biased = wp + n * (0.14 + 0.28 * slope) + g.sun.xyz * 0.08;
+  let c = g.svp_far * vec4(biased, 1.0);
   let p = c.xyz / c.w;
   let uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 || p.z > 1.0) {
     return 1.0;
   }
+  let texel = 1.0 / f32(textureDimensions(t_shadow_far).x);
+  let rot = ign(frag_xy) * 6.2831853;
+  let rad = 1.75 * texel;
+  let z = p.z - (0.00055 + 0.00075 * slope);
+  var s = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let a = rot + f32(k) * 1.5707963;
+    s += textureSampleCompareLevel(t_shadow_far, s_cmp, uv + vec2(cos(a), sin(a)) * rad, z);
+  }
+  let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+  return mix(1.0, s * 0.25, edge);
+}
+
+fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  if (g.sun_col.w < 0.5) {
+    return 1.0;
+  }
+  let slope = 1.0 - clamp(dot(n, g.sun.xyz), 0.0, 1.0);
+  let biased = wp + n * (0.06 + 0.13 * slope) + g.sun.xyz * 0.035;
+  let c = g.svp * vec4(biased, 1.0);
+  let p = c.xyz / c.w;
+  let uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  let m_near = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  if (m_near <= 0.0 || p.z > 1.0) {
+    return shadow_far(wp, n, frag_xy);
+  }
   let texel = 1.0 / f32(textureDimensions(t_shadow).x);
   let rot = ign(frag_xy) * 6.2831853;
-  let radius = 1.85 * texel;
-  let z = p.z - (0.00040 + 0.00055 * slope);
+  let radius = 1.95 * texel;
+  let z = p.z - (0.00036 + 0.00050 * slope);
   var s = 0.0;
   for (var k = 0; k < 12; k++) {
     let fk = f32(k);
@@ -139,8 +171,75 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     let th = fk * 2.3999632 + rot;
     s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(cos(th), sin(th)) * r, z);
   }
-  let edge = smoothstep(0.0, 0.045, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-  return mix(1.0, s / 12.0, edge);
+  let sh_near = s / 12.0;
+  if (m_near < 0.14) {
+    let sh_f = shadow_far(wp, n, frag_xy);
+    return mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
+  }
+  return sh_near;
+}
+
+// Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
+// burning wrecks, and warm town streetlamps).
+fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, rough: f32, metal: f32) -> vec3<f32> {
+  let cnt = min(u32(g.light_n.x), 32u);
+  if (cnt == 0u) {
+    return vec3(0.0);
+  }
+  let diff = albedo * (1.0 - metal);
+  let f0 = mix(vec3(0.04), albedo, metal);
+  let a = max(rough * rough, 0.02);
+  let a2 = a * a;
+  let ndv = max(dot(n, v), 1e-3);
+  var acc = vec3(0.0);
+  for (var k = 0u; k < cnt; k++) {
+    let lp = g.lights[k];
+    let to_l = lp.xyz - wp;
+    let d2 = dot(to_l, to_l);
+    let r2 = lp.w * lp.w;
+    if (d2 >= r2) {
+      continue;
+    }
+    let d = sqrt(max(d2, 1e-4));
+    let l = to_l / d;
+    let ndl = max(dot(n, l), 0.0);
+    if (ndl <= 0.001) {
+      continue;
+    }
+    let ratio = d2 / r2;
+    let win = max(1.0 - ratio * ratio, 0.0);
+    let atten = (win * win) / (d2 * 0.085 + 1.0);
+    let rad = g.light_col[k].rgb * atten;
+    let h = normalize(l + v);
+    let ndh = max(dot(n, h), 0.0);
+    let vdh = max(dot(v, h), 0.0);
+    let dd = ndh * ndh * (a2 - 1.0) + 1.0;
+    let spec_d = a2 / (PI * dd * dd);
+    let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-4);
+    let fr = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+    acc += (diff / PI + fr * spec_d * vis * 0.85) * rad * ndl;
+  }
+  return acc;
+}
+
+// Omnidirectional scattering of nearby fire/explosion lights inside volumetric smoke clouds.
+fn point_lights_smoke(wp: vec3<f32>, alb: vec3<f32>) -> vec3<f32> {
+  let cnt = min(u32(g.light_n.x), 32u);
+  var acc = vec3(0.0);
+  for (var k = 0u; k < cnt; k++) {
+    let lp = g.lights[k];
+    let to_l = lp.xyz - wp;
+    let d2 = dot(to_l, to_l);
+    let r2 = lp.w * lp.w;
+    if (d2 >= r2) {
+      continue;
+    }
+    let ratio = d2 / r2;
+    let win = max(1.0 - ratio * ratio, 0.0);
+    let atten = (win * win) / (d2 * 0.16 + 1.2);
+    acc += g.light_col[k].rgb * atten;
+  }
+  return (alb * 0.65 + vec3(0.08)) * min(acc, vec3(3.0)) * 0.52;
 }
 
 // Physically balanced PBR lighting: Lambert + GGX sun, hemisphere fill,
@@ -786,6 +885,7 @@ fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: v
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
   let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
+  c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
   // Subtle crystalline ice micro-sparkle glints on sunlit snow.
   if (is_snow && sh > 0.35 && open > 0.5 && wp.y > 0.15) {
     let cell = floor(wp.xz * 2.8);
@@ -795,6 +895,9 @@ fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: v
     let spark = pow(max(dot(glint_dir, hvec), 0.0), 140.0) * step(0.84, rnd);
     let snow_k = smoothstep(0.35, 0.65, lumi(col)) * smoothstep(140.0, 35.0, i.w.w);
     c += g.sun_col.rgb * spark * 0.55 * sh * snow_k;
+  }
+  if (g.heat_n.w > -1000.0 && wp.y < g.heat_n.w) {
+    discard;
   }
   let fw = fow_at(wp.xz);
   return vec4(finish(c, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), 1.0);
@@ -845,11 +948,31 @@ fn ns(uv: vec2<f32>) -> vec4<f32> {
   col = col * (0.82 + 0.18 * a) * mix(1.0, 0.75, (1.0 - cl));
   col += g.shallow.rgb * 0.1 * smoothstep(0.55, 0.75, a + b * 0.3) * smoothstep(0.3, 2.5, depth);
   let r = reflect(-vd, n);
-  let refl = mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y * 1.4, 0.0, 1.0)) * sky_l;
-  col = mix(col, refl, clamp(fr * 1.3 + 0.05, 0.0, 0.6));
+  var refl = mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y * 1.4, 0.0, 1.0)) * sky_l;
+  var obj_refl = 0.0;
+  // Real-time planar water reflections (palms, cliffs, bridges, buildings, ships & blasts!).
+  if (g.heat_n.z > 0.5 && ice < 0.5) {
+    let base_uv = vec2(i.p.x / max(g.light_n.y, 1.0), i.p.y / max(g.light_n.z, 1.0));
+    let distort = vec2(n.x * 0.016, n.z * 0.026) * smoothstep(0.0, 0.70, depth);
+    let r_uv = clamp(base_uv + distort, vec2(0.003), vec2(0.997));
+    let pr = textureSampleLevel(t_refl, s_clamp, r_uv, 0.0);
+    // Premultiplied-over composite: opaque reflections (a=1) replace sky cleanly,
+    // smoke (0<a<1) blends smoothly, and additive HDR fireballs (a=0, rgb>0) glow on top!
+    let pa = clamp(pr.a, 0.0, 1.0);
+    let pr_rgb = clamp(pr.rgb, vec3(0.0), vec3(8.0));
+    let fire_p = clamp(max(pr_rgb.r, max(pr_rgb.g, pr_rgb.b)) * 0.5, 0.0, 1.0);
+    obj_refl = max(pa, fire_p) * smoothstep(0.04, 0.52, depth);
+    refl = refl * (1.0 - pa) + pr_rgb * 0.96;
+  }
+  // Keep open-sky lagoons translucent for seabed caustics, while letting reflected
+  // cliffs, palms, bridges, buildings & explosions read clearly at RTS camera pitch.
+  let sky_ref_k = clamp(fr * 1.40 + 0.14, 0.0, 0.72);
+  let refl_k = mix(sky_ref_k, max(sky_ref_k, 0.64), smoothstep(0.06, 0.45, obj_refl));
+  col = mix(col, refl, refl_k);
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
   let spec = pow(rs, 95.0) * 1.4 + pow(rs, 600.0) * 6.5 * smoothstep(0.55, 0.8, c0);
   col += g.sun_col.rgb * 0.42 * spec * cl;
+  col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
   let brk = smoothstep(0.35, 0.75, b + c0 * 0.5);
   let edge = smoothstep(0.3, 0.0, depth);
   let roll = smoothstep(0.75, 1.0, sin(depth * 7.0 - g.eye.w * 1.6 + a * 7.0)) * smoothstep(1.1, 0.15, depth) * brk;
@@ -866,7 +989,9 @@ fn ns(uv: vec2<f32>) -> vec4<f32> {
     ice_alb = mix(ice_alb, vec3(0.76, 0.81, 0.87), smoothstep(0.55, 0.0, depth));
     ice_alb -= crack * vec3(0.14, 0.10, 0.06) * (1.0 - drift);
     let sh = shadow(wp, vec3(0.0, 1.0, 0.0), i.p.xy) * cl;
-    col = shade(max(ice_alb, vec3(0.05)), vec3(0.0, 1.0, 0.0), vd, mix(0.18, 0.78, drift), 0.0, 0.75, sh);
+    let ice_r = mix(0.18, 0.78, drift);
+    col = shade(max(ice_alb, vec3(0.05)), vec3(0.0, 1.0, 0.0), vd, ice_r, 0.0, 0.75, sh);
+    col += point_lights(wp, vec3(0.0, 1.0, 0.0), vd, max(ice_alb, vec3(0.05)), ice_r, 0.0);
     al = 1.0;
   }
   let fw = fow_at(wp.xz);
@@ -991,10 +1116,10 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let lf = textureSampleGrad(t_leaf, s_clamp, suv, duvx, duvy);
     // Sharpened alpha-to-coverage for silky 4x MSAA anti-aliased needles and twigs.
     let cov = clamp((lf.a - 0.38) / max(fwidth(lf.a), 0.001) + 0.5, 0.0, 1.0);
-    if (cov < 0.04) {
+    if (cov < select(0.04, 0.35, g.heat_n.w > -1000.0)) {
       discard;
     }
-    out_alpha = cov;
+    out_alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
     var lc = lf.rgb;
     if (is_snow_card) {
       // Soften needle hue inside snow-covered pine cards and calibrate linear snow brightness.
@@ -1142,7 +1267,84 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   }
   let sh = shadow(i.w.xyz, wn, i.p.xy) * clouds(i.w.xyz);
   var c = shade(albedo, n, v, rough, metal, select(0.92, 0.58, fol), sh);
-  if (is_glass) {
+  c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
+
+  // Shader-based 3D Interior Parallax Windows on civilian buildings:
+  // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
+  // floors, curtains, warm interior lamps & crisp reflective glass!
+  let is_civ_wall = mode > 2.5 && mode < 3.5 && i.kind == 0u && abs(i.on.y) < 0.35;
+  let is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
+  let is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
+  if (is_civ_win_dark || is_civ_win_lit) {
+    let tx_w = normalize(i.tx);
+    let tz_w = normalize(i.tz);
+    let ty_w = normalize(cross(tz_w, tx_w));
+    let on_n = normalize(i.on);
+    let w_out = normalize(tx_w * on_n.x + ty_w * on_n.y + tz_w * on_n.z);
+    let w_up = vec3(0.0, 1.0, 0.0);
+    let w_right = normalize(cross(w_up, w_out));
+    // View direction INTO the room in local window tangent coordinates.
+    let ray_in = -v;
+    let vu = dot(ray_in, w_right);
+    let vv = dot(ray_in, w_up);
+    let vd_in = max(dot(ray_in, -w_out), 0.12);
+    // Project object coordinates into repeating 3D room cells (~1.5m wide x 2.65m floor height).
+    let u_obj = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), on_n)));
+    let room_u = u_obj / 1.55;
+    let room_v = (i.obj.y - 0.35) / 2.65;
+    let cell = floor(vec2(room_u, room_v));
+    let fuv = fract(vec2(room_u, room_v));
+    let r_seed = h31(vec3(cell, floor(i.w.x * 0.1 + i.w.z * 0.1)));
+    // Ray-box intersection against room depth (0..1.1), side walls (0..1), floor/ceiling (0..1).
+    let depth_r = 1.15;
+    let t_back = depth_r / vd_in;
+    let t_side = select((1.0 - fuv.x) / max(vu, 1e-4), -fuv.x / min(vu, -1e-4), vu < 0.0);
+    let t_vert = select((1.0 - fuv.y) / max(vv, 1e-4), -fuv.y / min(vv, -1e-4), vv < 0.0);
+    let t_hit = min(t_back, min(t_side, t_vert));
+    let hit_u = clamp(fuv.x + vu * t_hit, 0.0, 1.0);
+    let hit_v = clamp(fuv.y + vv * t_hit, 0.0, 1.0);
+    let hit_d = clamp(vd_in * t_hit / depth_r, 0.0, 1.0);
+    // Room surface colours: warm plaster walls, sunlit timber/rug floor, ceiling lamp.
+    var room_col = mix(vec3(0.56, 0.49, 0.40), vec3(0.42, 0.47, 0.52), r_seed);
+    if (t_hit == t_vert && vv > 0.0) {
+      let lamp_d = length(vec2(hit_u - 0.5, hit_d - 0.50));
+      let lamp = exp(-lamp_d * lamp_d * 14.0);
+      room_col = vec3(0.68, 0.64, 0.58) + select(vec3(0.0), vec3(3.4, 2.2, 0.95) * lamp, is_civ_win_lit);
+    } else if (t_hit == t_vert && vv < 0.0) {
+      // Warm hardwood floor with subtle sunlit rug / plank tone near window sill.
+      let sill_sun = smoothstep(0.65, 0.04, hit_d) * 0.55;
+      let rug = smoothstep(0.20, 0.28, hit_u) * smoothstep(0.80, 0.72, hit_u) * smoothstep(0.18, 0.30, hit_d);
+      room_col = mix(vec3(0.32, 0.23, 0.15), vec3(0.48, 0.36, 0.26), rug * 0.55) * (0.85 + sill_sun);
+    } else if (t_hit == t_back) {
+      // Back wall with recessed doorway / cabinet / framed wall accent + warm lamp halo!
+      let furn = smoothstep(0.48, 0.42, hit_v) * smoothstep(0.14, 0.20, hit_u) * smoothstep(0.86, 0.80, hit_u);
+      let glow_d = length(vec2(hit_u - 0.5, hit_v - 0.68));
+      let wall_lamp = exp(-glow_d * glow_d * 9.0);
+      room_col = mix(room_col * 0.92, vec3(0.15, 0.12, 0.10), furn * 0.72);
+      room_col += select(vec3(0.0), vec3(1.85, 1.15, 0.45) * wall_lamp, is_civ_win_lit);
+    } else {
+      // Side walls slightly shaded with sunlit gradient toward outer glass.
+      room_col *= 0.62 + 0.36 * (1.0 - hit_d);
+    }
+    // Depth attenuation + recessed side drapes / upper Venetian blinds + subtle glass pane crossbar.
+    let curtain_w = 0.16 + r_seed * 0.11;
+    let curtain = (1.0 - smoothstep(curtain_w * 0.55, curtain_w, min(fuv.x, 1.0 - fuv.x))) * 0.72;
+    let blind = smoothstep(0.74 + r_seed * 0.12, 0.80 + r_seed * 0.12, fuv.y) * 0.62;
+    let depth_ao = mix(1.0, 0.38, hit_d);
+    let room_lit = select(0.38 + 0.18 * r_seed, 1.55 + 0.55 * r_seed, is_civ_win_lit);
+    let tint_in = select(vec3(0.88, 0.92, 0.98), vec3(1.0, 0.68, 0.28), is_civ_win_lit);
+    var interior = room_col * tint_in * depth_ao * room_lit;
+    let drape_col = select(vec3(0.42, 0.45, 0.48) * 0.55, vec3(1.0, 0.78, 0.44) * 1.15, is_civ_win_lit);
+    interior = mix(interior, drape_col, max(curtain, blind));
+    // Crisp glossy outer glass Fresnel reflection + subtle diagonal glass sheen!
+    let ndv_w = max(dot(w_out, v), 0.0);
+    let fr_w = 0.06 + 0.82 * pow(1.0 - ndv_w, 3.6);
+    let ref_w = reflect(-v, w_out);
+    let sky_w = mix(g.env_hor.rgb, g.env_top.rgb, clamp(ref_w.y * 1.4, 0.0, 1.0));
+    let sun_w = pow(max(dot(ref_w, g.sun.xyz), 0.0), 120.0) * sh;
+    let glass_k = select(fr_w * 0.62, fr_w * 0.32, is_civ_win_lit);
+    c = interior * (1.0 - glass_k * 0.58) + sky_w * glass_k + g.sun_col.rgb * sun_w * 1.85;
+  } else if (is_glass) {
     let ndv_g = max(dot(n, v), 0.0);
     let fr_g = 0.06 + 0.94 * pow(1.0 - ndv_g, 4.0);
     let ref_g = reflect(-v, n);
@@ -1160,13 +1362,18 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let sss_k = select(1.0, 0.45, is_snow_card);
     c += albedo * g.sun_col.rgb * (back * 0.55 * sss_k * sh / PI);
   }
-  // Jewel-crisp HDR headlights, taillights, aircraft nav strobes, windows & muzzle flashes.
+  // Jewel-crisp HDR headlights, taillights, aircraft nav strobes & muzzle flashes
+  // (lit civilian windows already carry calibrated 3D interior radiance above).
   let em_boost = select(4.5, 4.9, mode < 0.5);
-  c += albedo * emis * em_boost + vec3(1.0, 0.80, 0.48) * i.pc.w * 2.5;
+  let em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
+  c += albedo * em_k + vec3(1.0, 0.80, 0.48) * i.pc.w * 2.5;
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
     c += rim * (g.env_top.rgb * 0.38 + g.sun_col.rgb * 0.05) * (0.3 + 0.5 * albedo);
+  }
+  if (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w) {
+    discard;
   }
   c = min(c, vec3(24.0));
   let fw = fow_at(i.w.xz);
@@ -1343,10 +1550,10 @@ struct FxV {
       (g.sun_col.rgb * (ndl * 0.92 + rim_s * 0.45) * i.lit_sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, sn.y * 0.5 + 0.5) * 0.95) / PI
       + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * (0.35 / PI)
     );
-    // Subtle internal orange heat glow on fresh dark blast smoke.
+    // Subtle internal orange heat glow on fresh dark blast smoke + live dynamic firelight!
     let dark_smoke = 1.0 - smoothstep(0.18, 0.52, lumi(base_srgb));
     let heat = dark_smoke * (1.0 - smoothstep(0.0, 0.26, age)) * pow(max(1.0 - r, 0.0), 1.8) * (0.4 + 0.6 * n2);
-    let smoked = lit + vec3(2.2, 0.65, 0.12) * heat * 0.55;
+    let smoked = lit + vec3(2.2, 0.65, 0.12) * heat * 0.55 + point_lights_smoke(i.w.xyz, alb);
     let fw = fow_at(i.w.xz);
     let out_c = finish(smoked, i.w.w, mix(0.12, 1.0, fw), i.w.xyz);
     return vec4(out_c * a, a);
@@ -1448,4 +1655,110 @@ struct FxV {
   let n = textureSampleLevel(t_noise, s_rep, vec2(i.uv.x * 0.4 + seed * 0.37, i.uv.y * 0.07 + seed * 0.11), 0.0).r;
   let a = smoothstep(1.0, 0.1, r) * clamp(0.2 + 1.4 * n, 0.0, 1.0);
   return i.col * a;
+}
+
+/* ---------- GPU-instanced 3D curved wind-swaying grass blade carpet ---------- */
+
+struct GrassV {
+  @builtin(position) p: vec4<f32>,
+  @location(0) w: vec4<f32>,
+  @location(1) n: vec3<f32>,
+  @location(2) col: vec3<f32>,
+  @location(3) tip: f32,
+};
+
+@vertex fn vs_grass(
+  @location(0) local_pos: vec3<f32>,
+  @location(1) local_nrm: vec3<f32>,
+  @location(2) tip_t: f32,
+  @builtin(instance_index) iid: u32,
+) -> GrassV {
+  var o: GrassV;
+  let side_n = 116u;
+  let ix = i32(iid % side_n) - i32(side_n / 2u);
+  let iz = i32(iid / side_n) - i32(side_n / 2u);
+  let gstep = g.grass_cfg.z;
+  // Snap cell indices to world-space grid so grass NEVER swims when panning!
+  let cell_x = floor(g.grass_cfg.x / gstep) + f32(ix);
+  let cell_z = floor(g.grass_cfg.y / gstep) + f32(iz);
+  let r1 = h31(vec3(cell_x, cell_z, 1.3));
+  let r2 = h31(vec3(cell_x, cell_z, 5.7));
+  let r3 = h31(vec3(cell_x, cell_z, 9.1));
+  let r4 = h31(vec3(cell_x, cell_z, 13.7));
+  let wx = (cell_x + 0.12 + r1 * 0.76) * gstep;
+  let wz = (cell_z + 0.12 + r2 * 0.76) * gstep;
+  let suv = clamp(vec2(wx, wz) * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0);
+  let h4 = textureSampleLevel(t_h, s_clamp, suv, 0.0);
+  let wy = h4.g * 24.0 - 6.0;
+  let ao = h4.b;
+  let dist_c = length(vec2(wx - g.grass_cfg.x, wz - g.grass_cfg.y));
+  let ring_fade = 1.0 - smoothstep(42.0, 56.0, dist_c);
+  // Keep 100% off map border, roads, cliffs, bare sand/dirt, heavy concrete, water, and building footprints (ao < 0.36)!
+  let in_map = step(abs(wx), g.misc.z - 5.0) * step(abs(wz), g.misc.z - 5.0);
+  let meadow = textureSampleLevel(t_noise, s_rep, vec2(wx, wz) * 0.025, 0.0).r;
+  let allow = g.grass_cfg.w
+    * in_map
+    * ring_fade
+    * (1.0 - smoothstep(0.06, 0.20, sp.b))
+    * (1.0 - smoothstep(0.18, 0.36, sp.g))
+    * (1.0 - smoothstep(0.16, 0.42, sp.r))
+    * (1.0 - smoothstep(0.68, 0.98, sp.a) * 0.55)
+    * smoothstep(0.25, 0.65, wy)
+    * smoothstep(0.36, 0.52, ao)
+    * smoothstep(0.12, 0.52, meadow + r3 * 0.34);
+  let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow);
+  if (h_scale < 0.08) {
+    o.p = vec4(2.0, 2.0, 2.0, 1.0);
+    o.w = vec4(0.0);
+    o.n = vec3(0.0, 1.0, 0.0);
+    o.col = vec3(0.0);
+    o.tip = 0.0;
+    return o;
+  }
+  let ang = r4 * 6.2831853;
+  let ca = cos(ang);
+  let sa = sin(ang);
+  let w_scale = 0.95 + r1 * 0.62;
+  var lp = vec3(
+    (local_pos.x * ca - local_pos.z * sa) * w_scale,
+    local_pos.y * h_scale,
+    (local_pos.x * sa + local_pos.z * ca) * w_scale
+  );
+  // Smooth traveling wind waves across the entire grass field!
+  let wind_ph = g.eye.w * 2.1 + wx * 0.16 + wz * 0.11;
+  let gust = sin(wind_ph) * 0.55 + sin(wind_ph * 1.9 + wx * 0.09 - wz * 0.13) * 0.30 + 0.22;
+  let sway = tip_t * tip_t * gust * 0.30 * h_scale;
+  lp.x += sway * 0.85;
+  lp.z += sway * 0.52;
+  lp.y -= abs(sway) * 0.20;
+  let wp = vec3(wx, wy - 0.05, wz) + lp;
+  o.p = g.vp * vec4(wp, 1.0);
+  o.w = vec4(wp, o.p.w);
+  let rn = vec3(local_nrm.x * ca - local_nrm.z * sa, local_nrm.y, local_nrm.x * sa + local_nrm.z * ca);
+  o.n = normalize(mix(rn, vec3(0.0, 1.0, 0.0), 0.42));
+  // Rich dark grounded roots transitioning to lush golden-emerald sunlit tips!
+  let turf = textureSampleLevel(t_la, s_rep, vec2(wx, wz) * g.tints[0].w, 0, 2.0).rgb * g.tints[0].rgb;
+  let shade_v = 0.78 + r2 * 0.46;
+  let root_to_tip = mix(0.22, 1.48, tip_t);
+  let warm_tip = mix(vec3(0.84, 0.98, 0.76), vec3(1.18, 1.14, 0.78), tip_t * (0.35 + 0.65 * r3));
+  o.col = turf * shade_v * root_to_tip * warm_tip * mix(0.45, 1.0, ao);
+  o.tip = tip_t;
+  return o;
+}
+
+@fragment fn fs_grass(i: GrassV) -> @location(0) vec4<f32> {
+  if (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w) {
+    discard;
+  }
+  let v = normalize(g.eye.xyz - i.w.xyz);
+  let n = normalize(i.n);
+  let sh = shadow(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy) * clouds(i.w.xyz);
+  var c = shade(i.col, n, v, 0.62, 0.0, 0.58, sh);
+  // Warm backlit subsurface translucency through sunlit grass tips!
+  let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 2.5) * 0.45 + 0.22;
+  c += i.col * g.sun_col.rgb * (back * i.tip * 0.72 * sh / PI);
+  c += point_lights(i.w.xyz, n, v, i.col, 0.62, 0.0);
+  let fw = fow_at(i.w.xz);
+  return vec4(finish(c, i.w.w, mix(0.06, 1.0, fw), i.w.xyz), 1.0);
 }

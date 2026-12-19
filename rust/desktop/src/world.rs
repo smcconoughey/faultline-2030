@@ -1100,6 +1100,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
     let heat = m.world.fx.heat_plumes(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
+    let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu, &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
@@ -1116,6 +1117,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 ghosts,
                 sprites,
                 heat,
+                lights,
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),

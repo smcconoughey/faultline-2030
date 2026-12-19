@@ -101,8 +101,15 @@ fn near_road(w: &World, x: f32, z: f32, r: f32, thresh: f32) -> bool {
     false
 }
 
+/// Ground cover + static world light bulbs returned by `ground_cover`.
+pub struct Cover {
+    pub draws: Vec<Draw>,
+    /// Warm streetlamp luminaire bulbs `(x, y, z, radius)` for dynamic PBR lighting.
+    pub lamps: Vec<[f32; 4]>,
+}
+
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
-pub fn ground_cover(w: &World, look: &Look) -> Vec<Draw> {
+pub fn ground_cover(w: &World, look: &Look) -> Cover {
     let models = assets3d::models();
     let low = crate::prefs::get().low_graphics;
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
@@ -111,6 +118,8 @@ pub fn ground_cover(w: &World, look: &Look) -> Vec<Draw> {
     let leaf_b = crate::looks::hue(look.leaf_b);
     let rock = w.bio_rgb("rock");
     let mut out = Vec::with_capacity(8192);
+    let mut lamps: Vec<[f32; 4]> = Vec::with_capacity(128);
+    let mut poles: Vec<(Vec3, Vec3)> = Vec::with_capacity(128);
 
     // Spatial keepout list `(x, z, radius)` for placed solid props so walls,
     // stalls, crates, woodpiles, yard trees, lamps & poles never overlap.
@@ -648,6 +657,8 @@ pub fn ground_cover(w: &World, look: &Look) -> Vec<Draw> {
 
                 if near_town && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
                     put(&mut out, "env:lamp", fx, y - 0.06, fz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                    // Register warm luminaire bulb position directly over road edge for dynamic lighting.
+                    lamps.push([fx + tx * 1.32, y + 5.25, fz + tz * 1.32, 16.5]);
                     road_fixtures.push((fx, fz, 0));
                     placed.push((fx, fz, 1.1));
                 } else if drop_behind && !near_fixture(&road_fixtures, fx, fz, 1, 13.0) {
@@ -673,13 +684,63 @@ pub fn ground_cover(w: &World, look: &Look) -> Vec<Draw> {
                             }
                         }
                     }
-                } else if !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 32.0) {
+                } else if !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {
                     put(&mut out, "env:pole", fx, y - 0.08, fz, 1.0, 1.0, yaw_to_road + FRAC_PI_2, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                    poles.push((Vec3::new(fx, y + 5.72, fz), Vec3::new(tx, 0.0, tz)));
                     road_fixtures.push((fx, fz, 0));
                     placed.push((fx, fz, 1.1));
                 } else if biome == "winter" && !near_fixture(&road_fixtures, fx, fz, 2, 16.0) {
                     put(&mut out, "env:snow_stake", fx, y - 0.05, fz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 0.0], [0.0; 4]);
                     road_fixtures.push((fx, fz, 2));
+                }
+            }
+        }
+        // Connect adjacent roadside utility poles with sagging catenary power lines!
+        if !low && poles.len() >= 2 {
+            for i in 0..poles.len() {
+                let (pa, na) = poles[i];
+                let mut best: Option<(usize, f32)> = None;
+                for j in (i + 1)..poles.len() {
+                    let (pb, nb) = poles[j];
+                    // Same side of road (normals agree) and reasonable highway span (16..46 m).
+                    if na.dot(nb) < 0.65 {
+                        continue;
+                    }
+                    let d = pb - pa;
+                    let horiz = d.x.hypot(d.z);
+                    if !(16.0..=46.0).contains(&horiz) {
+                        continue;
+                    }
+                    // Wire should run roughly along the road tangent (perpendicular to road normal).
+                    let dir = Vec3::new(d.x / horiz, 0.0, d.z / horiz);
+                    if dir.dot(na).abs() > 0.35 {
+                        continue;
+                    }
+                    // Don't string cables across buildings.
+                    let mid = (pa + pb) * 0.5;
+                    if hits_civ(w, mid.x, mid.z, 1.0) {
+                        continue;
+                    }
+                    if best.is_none_or(|(_, bd)| horiz < bd) {
+                        best = Some((j, horiz));
+                    }
+                }
+                if let Some((j, horiz)) = best {
+                    let pb = poles[j].0;
+                    let d = pb - pa;
+                    let yaw = d.x.atan2(d.z);
+                    let pitch = -d.y.atan2(horiz);
+                    let span = d.length();
+                    let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+                    put_xform(
+                        &mut out,
+                        "env:wire",
+                        pa,
+                        Vec3::new(1.0, (span * 0.14).clamp(1.2, 3.8), span),
+                        rot,
+                        [1.0, 1.0, 1.0, 0.0],
+                        [0.0; 4],
+                    );
                 }
             }
         }
@@ -919,5 +980,5 @@ pub fn ground_cover(w: &World, look: &Look) -> Vec<Draw> {
         }
     }
 
-    out
+    Cover { draws: out, lamps }
 }

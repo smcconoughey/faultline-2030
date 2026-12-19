@@ -323,6 +323,37 @@ fn snow_stake() -> Mesh {
     m
 }
 
+/// Unit-length (`z = 0..1`) twin sagging catenary power cables stretched between
+/// adjacent roadside `env:pole` crossarms (`x = ±0.70 m`).
+fn power_wire() -> Mesh {
+    let mut m = Mesh::default();
+    let segs = 8usize;
+    let r = 0.022f32;
+    let sag = 0.048f32; // scales nicely with span length via Mat4 Z-scale
+    for &x in &[-0.70f32, 0.70] {
+        for k in 0..segs {
+            let t0 = k as f32 / segs as f32;
+            let t1 = (k + 1) as f32 / segs as f32;
+            let y0 = -sag * 4.0 * t0 * (1.0 - t0);
+            let y1 = -sag * 4.0 * t1 * (1.0 - t1);
+            let a = Vec3::new(x - r, y0, t0);
+            let b = Vec3::new(x + r, y0, t0);
+            let c = Vec3::new(x + r, y1, t1);
+            let d = Vec3::new(x - r, y1, t1);
+            // Top & bottom thin cable ribbon (visible from overhead RTS camera).
+            m.quad(a, d, c, b, 0x1c1e22, 180, 120, 0, KIND_PLAIN);
+            m.quad(a, b, c, d, 0x1c1e22, 180, 120, 0, KIND_PLAIN);
+            let a2 = Vec3::new(x, y0 - r, t0);
+            let b2 = Vec3::new(x, y0 + r, t0);
+            let c2 = Vec3::new(x, y1 + r, t1);
+            let d2 = Vec3::new(x, y1 - r, t1);
+            m.quad(a2, d2, c2, b2, 0x1c1e22, 180, 120, 0, KIND_PLAIN);
+            m.quad(a2, b2, c2, d2, 0x1c1e22, 180, 120, 0, KIND_PLAIN);
+        }
+    }
+    m
+}
+
 /* ---------- 3. Lived-In Town, Village & Courtyard Props ---------- */
 
 fn fence_wood() -> Mesh {
@@ -435,6 +466,7 @@ pub fn add_models(out: &mut Models) {
     guardrail().into_model(out, "env:guardrail");
     jersey_barrier().into_model(out, "env:barrier");
     snow_stake().into_model(out, "env:snow_stake");
+    power_wire().into_model(out, "env:wire");
     fence_wood().into_model(out, "env:fence_wood");
     wall_adobe().into_model(out, "env:wall_adobe");
     wall_stone().into_model(out, "env:wall_stone");
