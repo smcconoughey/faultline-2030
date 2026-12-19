@@ -982,7 +982,23 @@ impl App {
                         }
                         m.cam.x = ox as f32 / 1000.0;
                         m.cam.z = oz as f32 / 1000.0;
-                        m.cam.dist = 60.0;
+                        m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
+                        // FL_RINGS=1: select every duel unit, both sides, so the
+                        // friendly and enemy highlight rings show side by side.
+                        if std::env::var("FL_RINGS").is_ok() {
+                            let g = m.game();
+                            let reach = (gap + 12000) as i64;
+                            m.sel = g
+                                .entities
+                                .values()
+                                .filter(|e| e.kind == faultline_core::EntityKind::Unit)
+                                .filter(|e| {
+                                    let (dx, dz) = ((e.x - ox) as i64, (e.z - oz) as i64);
+                                    dx * dx + dz * dz < reach * reach
+                                })
+                                .map(|e| e.id)
+                                .collect();
+                        }
                     }
                     // FL_SHOW=<ids>: a parade of those units (player 0) on open
                     // ground in front of its base, camera on them (screenshots).

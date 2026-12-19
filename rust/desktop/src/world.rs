@@ -1144,25 +1144,63 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.text(p, egui::Align2::CENTER_CENTER, text, font, theme::alpha(theme::hex(0xffe066), a));
         }
     }
+    // Selection and hover rings: one weight for every side, so an enemy
+    // ring reads as boldly as a friendly one. A dark halo cuts the ring out
+    // of any ground, a saturated core carries the side's colour, a light
+    // inner rim catches the eye (no fill: rings draw over the models).
+    // Hostile rings add four outward ticks, so they read by shape too.
+    let unit_ring = |painter: &egui::Painter, (x, y, z): (f32, f32, f32), r: f32, px: f32, c: Color32, picked: bool, hostile: bool| {
+        const N: usize = 48;
+        let at = |a: f32, rr: f32| camera.project(Vec3::new(x + a.cos() * rr, y + 0.25, z + a.sin() * rr));
+        let pts: Vec<Pos2> = (0..N).filter_map(|i| at(i as f32 / N as f32 * std::f32::consts::TAU, r)).collect();
+        if pts.len() < N {
+            return;
+        }
+        // Stroke grows a little with the ring's size on screen.
+        let core = (2.6 + px * 0.03).clamp(2.8, 4.6) * if picked { 1.0 } else { 0.85 };
+        let closed = |w: f32, col: Color32, p: Vec<Pos2>| {
+            painter.add(Shape::Path(egui::epaint::PathShape::closed_line(p, Stroke::new(w, col))));
+        };
+        closed(core + 4.0, theme::hexa(0x000000b0), pts.clone());
+        if hostile {
+            for k in 0..4 {
+                let a = (k as f32 + 0.5) * std::f32::consts::FRAC_PI_2;
+                if let (Some(a0), Some(a1)) = (at(a, r), at(a, r * 1.16 + 0.25)) {
+                    painter.line_segment([a0, a1], Stroke::new(core + 4.0, theme::hexa(0x000000b0)));
+                    painter.line_segment([a0, a1], Stroke::new(core, c));
+                }
+            }
+        }
+        closed(core, theme::alpha(c, if picked { 1.0 } else { 0.85 }), pts);
+        // Inner light rim, a touch inside the core.
+        let lit = Color32::from_rgb(
+            (c.r() as u16 + (255 - c.r() as u16) * 3 / 5) as u8,
+            (c.g() as u16 + (255 - c.g() as u16) * 3 / 5) as u8,
+            (c.b() as u16 + (255 - c.b() as u16) * 3 / 5) as u8,
+        );
+        let k = (1.0 - core * 0.35 / px.max(8.0)).max(0.8);
+        let inner: Vec<Pos2> = (0..N).filter_map(|i| at(i as f32 / N as f32 * std::f32::consts::TAU, r * k)).collect();
+        if inner.len() == N {
+            closed((core * 0.3).max(1.0), theme::alpha(lit, if picked { 0.9 } else { 0.6 }), inner);
+        }
+    };
     for mk in &marks {
-        if sel.contains(&mk.id) || hover == Some(mk.id) {
+        let picked = sel.contains(&mk.id);
+        if picked || hover == Some(mk.id) {
             let own = mk.owner == me && !m.spectate;
             let tm = g.players.get(mk.owner).map_or(255, |p| p.team);
+            let neutral = g.players.get(mk.owner).is_none();
+            let hostile = !own && !neutral && tm != my_team;
             let c = if own {
-                theme::hex(0x55ff88)
-            } else if g.players.get(mk.owner).is_none() {
-                theme::hex(0xffd24a)
-            } else if tm == my_team {
-                theme::hex(0x66bbff)
+                theme::hex(0x3dff7a)
+            } else if neutral {
+                theme::hex(0xffd23a)
+            } else if !hostile {
+                theme::hex(0x4db8ff)
             } else {
-                theme::hex(0xff5544)
+                theme::hex(0xff3b2f)
             };
-            if sel.contains(&mk.id) {
-                ring(&painter, mk.world, mk.ring, theme::hexa(0x00000070), 4.5);
-                ring(&painter, mk.world, mk.ring, theme::alpha(c, 0.95), 2.2);
-            } else {
-                ring(&painter, mk.world, mk.ring, theme::alpha(c, 0.55), 1.4);
-            }
+            unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate);
         }
     }
     // Where the selected units are headed: a faint line to each goal.
