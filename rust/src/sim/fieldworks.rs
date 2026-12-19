@@ -134,6 +134,9 @@ pub struct Trench {
     /// Who holds each position right now.
     #[serde(default)]
     pub manned: Vec<Option<EntityId>>,
+    /// Tick it was laid out.
+    #[serde(default)]
+    pub laid_at: u64,
 }
 
 impl Trench {
@@ -297,9 +300,8 @@ impl Game {
                     e.dig.idle = e.dig.idle.saturating_add(1);
                 }
             } else {
-                if e.dig.trench.is_some() && e.hp > 0 {
-                    e.dig.out_until = tick + OUT_SECS * TPS;
-                }
+                // (Ordered away on purpose sets `out_until` in `command`;
+                // being jostled or chasing a target briefly does not.)
                 e.dig = Dig {
                     out_until: e.dig.out_until,
                     ..Dig::default()
@@ -412,22 +414,71 @@ impl Game {
             let Some(e) = self.entities.get(&id) else {
                 continue;
             };
-            if e.dig.idle < 2 || tick < e.dig.out_until {
+            if e.dig.idle < 2 {
                 continue;
             }
+            // Sent somewhere on purpose a moment ago: not pulled into a
+            // trench that was already there, but free to fill one its own
+            // group lays out where it was sent (or to dig in itself).
+            let ordered_at = e.dig.out_until.saturating_sub(OUT_SECS * TPS);
+            let recalled = tick < e.dig.out_until;
             let mut best: Option<(i64, (i32, i32))> = None;
-            for t in &self.trenches {
+            for t in self
+                .trenches
+                .iter()
+                .filter(|t| !recalled || t.laid_at > ordered_at)
+            {
                 let held = t.manned.iter().flatten().count() > 0;
                 if held && teams[t.owner] != teams[owner] {
                     continue;
                 }
+                // Close to the line: any free position along it will do.
+                let d2 = |s: &(i32, i32)| (i64::from(s.0 - x)).pow(2) + (i64::from(s.1 - z)).pow(2);
+                if t.slots
+                    .iter()
+                    .map(d2)
+                    .min()
+                    .is_none_or(|d| d >= MAN_REACH * MAN_REACH)
+                {
+                    continue;
+                }
                 for &s in &t.slots {
-                    let d = (i64::from(s.0 - x)).pow(2) + (i64::from(s.1 - z)).pow(2);
-                    if d < MAN_REACH * MAN_REACH
-                        && !taken.contains(&s)
-                        && best.is_none_or(|b| d < b.0)
-                    {
+                    let d = d2(&s);
+                    if !taken.contains(&s) && best.is_none_or(|b| d < b.0) {
                         best = Some((d, s));
+                    }
+                }
+            }
+            // Every position in reach is held: lengthen the nearest line of
+            // its own side at the end closest to it (latecomers to a squad
+            // that has already dug in join the line).
+            if best.is_none() {
+                let near = self
+                    .trenches
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| !recalled || t.laid_at > ordered_at)
+                    .filter(|(_, t)| teams[t.owner] == teams[owner] && t.slots.len() < 24)
+                    .filter_map(|(ti, t)| {
+                        let d = t
+                            .slots
+                            .iter()
+                            .map(|s| (i64::from(s.0 - x)).pow(2) + (i64::from(s.1 - z)).pow(2))
+                            .min()?;
+                        (d < MAN_REACH * MAN_REACH).then_some((d, ti))
+                    })
+                    .min();
+                if let Some((_, ti)) = near {
+                    if let Some((s, at_start)) = self.trench_extension(ti, (x, z)) {
+                        let t = &mut self.trenches[ti];
+                        if at_start {
+                            t.slots.insert(0, s);
+                            t.manned.insert(0, None);
+                        } else {
+                            t.slots.push(s);
+                            t.manned.push(None);
+                        }
+                        best = Some((0, s));
                     }
                 }
             }
@@ -437,7 +488,7 @@ impl Game {
                     sends.push((id, s));
                 }
                 None => {
-                    if e.dig.idle >= 4 && tick >= e.dig.out_until {
+                    if e.dig.idle >= 4 {
                         loose.push((id, owner, i64::from(x), i64::from(z)));
                     }
                 }
@@ -451,33 +502,60 @@ impl Game {
                 e.path_target = None;
             }
         }
-        // Groups with no trench to hand dig a new line.
+        // Groups with no trench to hand dig a new line. A group is everyone
+        // linked by chains of diggers standing within `DIG_REACH` of each
+        // other, so a big squad spread over a formation digs as one.
         let mut used: std::collections::BTreeSet<EntityId> = std::collections::BTreeSet::new();
         for i in 0..loose.len() {
-            let (seed, owner, x, z) = loose[i];
+            let (seed, owner, _, _) = loose[i];
             if used.contains(&seed) {
                 continue;
             }
+            let mut member = vec![false; loose.len()];
+            member[i] = true;
+            let mut queue = vec![i];
+            while let Some(j) = queue.pop() {
+                let (_, _, jx, jz) = loose[j];
+                for (k, o) in loose.iter().enumerate() {
+                    if !member[k]
+                        && o.1 == owner
+                        && !used.contains(&o.0)
+                        && (o.2 - jx).pow(2) + (o.3 - jz).pow(2) <= DIG_REACH * DIG_REACH
+                    {
+                        member[k] = true;
+                        queue.push(k);
+                    }
+                }
+            }
             let group: Vec<(EntityId, i64, i64)> = loose
                 .iter()
-                .filter(|o| o.1 == owner && !used.contains(&o.0))
-                .filter(|o| (o.2 - x).pow(2) + (o.3 - z).pow(2) <= DIG_REACH * DIG_REACH)
-                .map(|o| (o.0, o.2, o.3))
+                .zip(&member)
+                .filter(|(_, m)| **m)
+                .map(|(o, _)| (o.0, o.2, o.3))
                 .collect();
             if group.len() < DIG_GROUP {
                 continue;
             }
-            if let Some(t) = self.lay_trench(owner, &group) {
-                used.extend(group.iter().map(|g| g.0));
+            // A line too short for everyone (broken ground): the rest dig a
+            // second line of their own next to it.
+            let mut rest = group;
+            let mut min = DIG_GROUP;
+            while rest.len() >= min {
+                let Some(t) = self.lay_trench(owner, &rest, min) else {
+                    break;
+                };
                 // Each digger to the nearest free position, in id order.
                 let mut free: Vec<(i32, i32)> = t.slots.clone();
-                for &(id, gx, gz) in &group {
+                let mut left = Vec::new();
+                for &(id, gx, gz) in &rest {
                     let Some((k, _)) = free.iter().enumerate().min_by_key(|(_, s)| {
                         (i64::from(s.0) - gx).pow(2) + (i64::from(s.1) - gz).pow(2)
                     }) else {
-                        break;
+                        left.push((id, gx, gz));
+                        continue;
                     };
                     let s = free.remove(k);
+                    used.insert(id);
                     if let Some(e) = self.entities.get_mut(&id) {
                         e.order = Order::Move { x: s.0, z: s.1 };
                         e.path.clear();
@@ -486,16 +564,95 @@ impl Game {
                     }
                 }
                 self.trenches.push(t);
+                rest = left;
+                min = 3;
             }
         }
         self.events.extend(events);
+    }
+
+    /// One more firing position for trench `ti`, at the end nearer
+    /// `toward`, carrying on the line and its zigzag: (position, at the
+    /// start). None when the ground there is not open.
+    fn trench_extension(&self, ti: usize, toward: (i32, i32)) -> Option<((i32, i32), bool)> {
+        let t = &self.trenches[ti];
+        let (&first, &last) = (t.slots.first()?, t.slots.last()?);
+        let d2 =
+            |p: (i32, i32)| (i64::from(p.0 - toward.0)).pow(2) + (i64::from(p.1 - toward.1)).pow(2);
+        let near_start = d2(first) < d2(last);
+        [near_start, !near_start]
+            .into_iter()
+            .find_map(|at_start| self.trench_end_step(ti, at_start).map(|p| (p, at_start)))
+    }
+
+    /// The next position past one end of trench `ti`, if the ground is open.
+    fn trench_end_step(&self, ti: usize, at_start: bool) -> Option<(i32, i32)> {
+        let t = &self.trenches[ti];
+        let end = if at_start {
+            *t.slots.first()?
+        } else {
+            *t.slots.last()?
+        };
+        let (fx, fz) = (i64::from(t.front.0), i64::from(t.front.1));
+        let (cx, cz) = t.centre();
+        // Lateral, pointing out past this end.
+        let (mut lx, mut lz) = (fz, -fx);
+        if (i64::from(end.0 - cx)) * lx + (i64::from(end.1 - cz)) * lz < 0 {
+            (lx, lz) = (-lx, -lz);
+        }
+        // The end position sits forward or back of the line; the next one
+        // goes the other way.
+        let fwd_end = (i64::from(end.0 - cx)) * fx + (i64::from(end.1 - cz)) * fz > 0;
+        let (zig_end, zig_new) = if fwd_end {
+            (i64::from(SLOT_ZIG), -i64::from(SLOT_ZIG))
+        } else {
+            (-i64::from(SLOT_ZIG), i64::from(SLOT_ZIG))
+        };
+        let step = i64::from(SLOT_STEP);
+        let x = i64::from(end.0) + (lx * step + fx * (zig_new - zig_end)) / 1000;
+        let z = i64::from(end.1) + (lz * step + fz * (zig_new - zig_end)) / 1000;
+        let lim = i64::from(self.half_extent_milli) - 6000;
+        if x.abs() > lim || z.abs() > lim {
+            return None;
+        }
+        let p = (x as i32, z as i32);
+        let clash = self.trenches.iter().enumerate().any(|(k, o)| {
+            o.slots.iter().any(|s| {
+                let d = (i64::from(s.0 - p.0)).pow(2) + (i64::from(s.1 - p.1)).pow(2);
+                d < if k == ti {
+                    1500_i64.pow(2)
+                } else {
+                    2200_i64.pow(2)
+                }
+            })
+        });
+        if clash {
+            return None;
+        }
+        if let Some(terrain) = self.terrain.as_ref() {
+            let grid = super::BuildingGrid::new(Some(terrain), &self.entities);
+            let (a, b) = terrain.world_cell(p.0, p.1);
+            if !terrain.walkable_cell(a, b, true)
+                || terrain.bridge_cell(a, b)
+                || grid.blocked(a, b)
+                || !terrain.line_clear(end.0, end.1, p.0, p.1, true)
+            {
+                return None;
+            }
+        }
+        Some(p)
     }
 
     /// Lay out a trench line for `group` (id, x, z): across the way to the
     /// nearest enemy start, through the group's middle, one firing position
     /// per digger and four spare, zigzagging, on open ground clear of
     /// buildings and other trenches.
-    fn lay_trench(&self, owner: usize, group: &[(EntityId, i64, i64)]) -> Option<Trench> {
+    fn lay_trench(
+        &self,
+        owner: usize,
+        group: &[(EntityId, i64, i64)],
+        min: usize,
+    ) -> Option<Trench> {
         let n = group.len() as i64;
         let (cx, cz) = (
             group.iter().map(|g| g.1).sum::<i64>() / n,
@@ -516,9 +673,8 @@ impl Game {
         } else {
             (dx * 1000 / l, dz * 1000 / l)
         };
-        // Lateral: right of the front.
-        let (lx, lz) = (fz, -fx);
-        let count = (group.len() + 4).min(24) as i64;
+        let want = (group.len() + 4).min(24);
+        let need = group.len().clamp(min, 24);
         let grid = self
             .terrain
             .as_ref()
@@ -529,28 +685,115 @@ impl Game {
             })
         };
         let lim = i64::from(self.half_extent_milli) - 6000;
-        let mut slots = Vec::new();
-        for k in 0..count {
-            let along = (2 * k - (count - 1)) * i64::from(SLOT_STEP) / 2;
-            let fwd = if k % 2 == 0 {
-                i64::from(SLOT_ZIG)
-            } else {
-                -i64::from(SLOT_ZIG)
-            };
-            let x = cx + (lx * along + fx * fwd) / 1000;
-            let z = cz + (lz * along + fz * fwd) / 1000;
-            if x.abs() > lim || z.abs() > lim || near_other(x, z) {
-                continue;
-            }
-            let ok = grid.as_ref().is_none_or(|(t, g)| {
-                let (a, b) = t.world_cell(x as i32, z as i32);
-                t.walkable_cell(a, b, true) && !t.bridge_cell(a, b) && !g.blocked(a, b)
-            });
-            if ok {
-                slots.push((x as i32, z as i32));
+        let open = |x: i64, z: i64| {
+            x.abs() <= lim
+                && z.abs() <= lim
+                && !near_other(x, z)
+                && grid.as_ref().is_none_or(|(t, g)| {
+                    let (a, b) = t.world_cell(x as i32, z as i32);
+                    t.walkable_cell(a, b, true) && !t.bridge_cell(a, b) && !g.blocked(a, b)
+                })
+        };
+        // Try the line square to the front through the group's middle first,
+        // then turned a little and set back or forward, and keep the first
+        // that fits everyone in one unbroken run of open ground (the longest
+        // otherwise): a line broken by a building or water would be drawn
+        // straight through it.
+        const TURNS: [(i64, i64); 7] = [
+            (1000, 0),
+            (940, 342),
+            (940, -342),
+            (766, 643),
+            (766, -643),
+            (500, 866),
+            (500, -866),
+        ];
+        const SHIFTS: [i64; 4] = [0, -4000, 4000, -8000];
+        // Positions either side of the middle to search for a run.
+        let reach = want as i64 + 6;
+        let mut best: Option<(Vec<(i32, i32)>, (i64, i64))> = None;
+        'search: for shift in SHIFTS {
+            for (c, s) in TURNS {
+                let (gx, gz) = ((fx * c - fz * s) / 1000, (fx * s + fz * c) / 1000);
+                // Lateral: right of the front.
+                let (lx, lz) = (gz, -gx);
+                let (ox, oz) = (cx + gx * shift / 1000, cz + gz * shift / 1000);
+                let spots: Vec<Option<(i32, i32)>> = (-reach..=reach)
+                    .map(|k| {
+                        let along = k * i64::from(SLOT_STEP);
+                        let fwd = if k.rem_euclid(2) == 0 {
+                            i64::from(SLOT_ZIG)
+                        } else {
+                            -i64::from(SLOT_ZIG)
+                        };
+                        let x = ox + (lx * along + gx * fwd) / 1000;
+                        let z = oz + (lz * along + gz * fwd) / 1000;
+                        open(x, z).then_some((x as i32, z as i32))
+                    })
+                    .collect();
+                // Neighbouring positions joined by open ground (no cliff,
+                // water or wood between them).
+                let terrain = self.terrain.as_ref();
+                let joined = |a: (i32, i32), b: (i32, i32)| {
+                    terrain.is_none_or(|t| t.line_clear(a.0, a.1, b.0, b.1, true))
+                };
+                // Someone in the group can walk straight to it.
+                let reachable = |p: (i32, i32)| {
+                    terrain.is_none_or(|t| {
+                        group
+                            .iter()
+                            .any(|g| t.line_clear(g.1 as i32, g.2 as i32, p.0, p.1, true))
+                    })
+                };
+                // The run of `want` (or as many as there are) joined open
+                // positions nearest the middle.
+                let mut pick: Option<(usize, usize, i64)> = None;
+                let mut i = 0;
+                while i < spots.len() {
+                    if spots[i].is_none() {
+                        i += 1;
+                        continue;
+                    }
+                    let mut j = i + 1;
+                    while j < spots.len()
+                        && spots[j]
+                            .zip(spots[j - 1])
+                            .is_some_and(|(b, a)| joined(a, b))
+                    {
+                        j += 1;
+                    }
+                    if !(i..j).filter_map(|k| spots[k]).any(reachable) {
+                        i = j;
+                        continue;
+                    }
+                    let len = (j - i).min(want);
+                    for start in i..=(j - len) {
+                        let mid = (start + len / 2) as i64 - reach;
+                        let score = (len as i64) * 1000 - mid.abs();
+                        if pick.is_none_or(|p| score > p.2) {
+                            pick = Some((start, len, score));
+                        }
+                    }
+                    i = j;
+                }
+                let Some((start, len, _)) = pick else {
+                    continue;
+                };
+                if best.as_ref().is_none_or(|b| len > b.0.len()) {
+                    let slots = spots[start..start + len]
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .collect();
+                    best = Some((slots, (gx, gz)));
+                }
+                if len >= need {
+                    break 'search;
+                }
             }
         }
-        if slots.len() < DIG_GROUP {
+        let (slots, (fx, fz)) = best?;
+        if slots.len() < min {
             return None;
         }
         Some(Trench {
@@ -559,6 +802,7 @@ impl Game {
             secs: 0,
             front: (fx as i16, fz as i16),
             manned: vec![None; slots.len()],
+            laid_at: self.tick,
             slots,
         })
     }
