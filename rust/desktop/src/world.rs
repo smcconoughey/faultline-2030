@@ -1375,7 +1375,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if resp.clicked_by(egui::PointerButton::Primary) {
         let p = resp.interact_pointer_pos().unwrap_or_default();
         if let Some(mode) = m.mode.clone() {
-            let at = if matches!(mode, Mode::Place { .. }) { m.world.place_pin.map(|p| p.at).or(m.world.ground) } else { m.world.ground };
+            // Build where the ghost stands: a yard may have slid onto the shore.
+            let at = if matches!(mode, Mode::Place { .. }) { place_at(m).or(m.world.ground) } else { m.world.ground };
             if let Some((x, z)) = at {
                 click_mode(m, mode, x, z, pick(&marks, p, |_| true), shift);
             }
