@@ -57,6 +57,12 @@ fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
     ]
 }
 
+/// Road or concrete pad underfoot.
+pub fn paved(w: &World, x: f32, z: f32) -> bool {
+    let s = splat(w, x, z);
+    s[2] + s[3] > 0.5
+}
+
 /// Ground cover for a map, as scenery draws.
 pub fn ground_cover(w: &World, look: &Look) -> Vec<Draw> {
     let models = assets3d::models();

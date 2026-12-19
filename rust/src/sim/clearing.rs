@@ -1,14 +1,12 @@
 //! Ground work: dozers clearing trees and rock, blasts knocking trees
-//! down, and building pads graded flat so nothing sits half sunk into a
-//! slope.
+//! down. (Building pads are levelled by the renderer, `desktop/src/pads.rs`.)
 //!
 //! Everything here changes the match's own [`TerrainMap`] (heights and
 //! blocker codes), so it travels in snapshots and every peer does the
 //! same work from the same ticks. Integer maths only, apart from heights,
 //! which are plain f32 means (no transcendental functions).
 use super::{
-    footprint, Entity, EntityId, EntityKind, Game, GameError, GameEvent, Order, UnitClass,
-    TICKS_PER_SECOND,
+    Entity, EntityId, EntityKind, Game, GameError, GameEvent, Order, UnitClass, TICKS_PER_SECOND,
 };
 use crate::terrain::{Clearable, Fall, TerrainMap, FELLED, FOREST};
 use crate::DamageKind;
@@ -72,39 +70,6 @@ fn pinned(t: &TerrainMap, ix: i32, iz: i32) -> bool {
     false
 }
 
-/// Flatten the vertices `verts` to their mean height (pinned ones stay).
-/// Returns the pad height.
-fn flatten(t: &mut TerrainMap, verts: &[(i32, i32)]) -> Option<f32> {
-    let free: Vec<(i32, i32)> = verts
-        .iter()
-        .copied()
-        .filter(|&(x, z)| !pinned(t, x, z))
-        .collect();
-    if free.is_empty() {
-        return None;
-    }
-    let sum: f64 = free
-        .iter()
-        .map(|&(x, z)| f64::from(t.vertex(x as usize, z as usize)))
-        .sum();
-    let pad = (sum / free.len() as f64) as f32;
-    for &(x, z) in &free {
-        t.set_vertex(x as usize, z as usize, pad);
-    }
-    Some(pad)
-}
-
-/// The corner vertices of a set of cells, each once, in order.
-fn corners(cells: &[(i32, i32)]) -> Vec<(i32, i32)> {
-    let mut v: Vec<(i32, i32)> = cells
-        .iter()
-        .flat_map(|&(cx, cz)| [(cx, cz), (cx + 1, cz), (cx, cz + 1), (cx + 1, cz + 1)])
-        .collect();
-    v.sort_unstable_by_key(|&(x, z)| (z, x));
-    v.dedup();
-    v
-}
-
 impl Game {
     /// Send builders to clear the ground round (x, z). Fails unless at
     /// least one of them is a builder of `owner`'s and there is something
@@ -147,135 +112,6 @@ impl Game {
             Ok(())
         } else {
             Err(GameError::InvalidCommand)
-        }
-    }
-
-    /// Grade the ground under every civilian building flat (map start).
-    pub(crate) fn grade_civ_sites(&mut self) {
-        let Some(t) = self.terrain.as_mut() else {
-            return;
-        };
-        let sites: Vec<(i32, i32, i32)> = t.civ.iter().map(|c| (c.x, c.z, c.w.max(c.d))).collect();
-        for (x, z, size) in sites {
-            let (cx, cz) = t.world_cell(x, z);
-            let r = size / 2000 + 2;
-            let mut cells = Vec::new();
-            for dz in -r..=r {
-                for dx in -r..=r {
-                    let (a, b) = (cx + dx, cz + dz);
-                    if a < 0 || b < 0 || a >= t.n as i32 || b >= t.n as i32 {
-                        continue;
-                    }
-                    let (wx, wz) = t.cell_center(a, b);
-                    let near = i64::from(wx - x).pow(2) + i64::from(wz - z).pow(2)
-                        <= (i64::from(size) / 2 + 1500).pow(2);
-                    if near && t.blocker(a as usize, b as usize) == Some(4) {
-                        cells.push((a, b));
-                    }
-                }
-            }
-            if !cells.is_empty() {
-                flatten(t, &corners(&cells));
-            }
-        }
-    }
-
-    /// Grade a building's pad: every grid cell its footprint touches is
-    /// levelled to the mean height of the ground it covers, so the model
-    /// sits flat and flush instead of half sunk into a slope. Naval yards
-    /// (built out over the shore), mines and civilian buildings are left.
-    pub(crate) fn grade_pad(&mut self, id: EntityId) {
-        let Some(e) = self.entities.get(&id) else {
-            return;
-        };
-        if e.kind != EntityKind::Building {
-            return;
-        }
-        let Some(cid) = e.catalog_id.as_deref() else {
-            return;
-        };
-        if cid.starts_with("civ_") {
-            return;
-        }
-        let Some(def) = crate::data::GameCatalog::embedded().building(cid) else {
-            return;
-        };
-        if super::naval::is_yard(def) {
-            return;
-        }
-        let size = def["size"].as_f64().unwrap_or(1.0);
-        if size <= 1.0 {
-            return;
-        }
-        let half = (size * 1000.0).round() as i32;
-        let foot = footprint::Footprint::new(e.x, e.z, half, e.facing);
-        // Other buildings' pads stay as they are.
-        let catalog = crate::data::GameCatalog::embedded();
-        let others: Vec<footprint::Footprint> = self
-            .entities
-            .values()
-            .filter(|o| o.id != id && o.kind == EntityKind::Building)
-            .filter_map(|o| {
-                let d = catalog.building(o.catalog_id.as_deref()?)?;
-                let h = (d["size"].as_f64()? * 1000.0).round() as i32;
-                (h > 1000).then(|| footprint::Footprint::new(o.x, o.z, h, o.facing))
-            })
-            .collect();
-        let Some(t) = self.terrain.as_mut() else {
-            return;
-        };
-        let (cx, cz) = t.world_cell(e.x, e.z);
-        let r = half / 2000 + 3;
-        let mut cells = Vec::new();
-        for dz in -r..=r {
-            for dx in -r..=r {
-                let (a, b) = (cx + dx, cz + dz);
-                if a < 0 || b < 0 || a >= t.n as i32 || b >= t.n as i32 {
-                    continue;
-                }
-                let (wx, wz) = t.cell_center(a, b);
-                // Cell centre within half a diagonal of the footprint.
-                if foot.contains(wx, wz, 1_400) {
-                    cells.push((a, b));
-                }
-            }
-        }
-        let verts: Vec<(i32, i32)> = corners(&cells)
-            .into_iter()
-            .filter(|&(ix, iz)| {
-                let (vx, vz) = (
-                    ix * 2000 - t.half_extent_milli,
-                    iz * 2000 - t.half_extent_milli,
-                );
-                !others.iter().any(|o| o.contains(vx, vz, 600))
-            })
-            .collect();
-        // Level to the footprint's own ground, not the skirt round it.
-        let inner: Vec<(i32, i32)> = verts
-            .iter()
-            .copied()
-            .filter(|&(ix, iz)| {
-                foot.contains(
-                    ix * 2000 - t.half_extent_milli,
-                    iz * 2000 - t.half_extent_milli,
-                    0,
-                )
-            })
-            .filter(|&(ix, iz)| !pinned(t, ix, iz))
-            .collect();
-        let pad = if inner.is_empty() {
-            t.height_at(e.x, e.z) as f32
-        } else {
-            (inner
-                .iter()
-                .map(|&(x, z)| f64::from(t.vertex(x as usize, z as usize)))
-                .sum::<f64>()
-                / inner.len() as f64) as f32
-        };
-        for (ix, iz) in verts {
-            if !pinned(t, ix, iz) {
-                t.set_vertex(ix as usize, iz as usize, pad);
-            }
         }
     }
 

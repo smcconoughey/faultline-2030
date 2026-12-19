@@ -14,12 +14,18 @@ use std::time::Instant;
 pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
+    /// Ground levelled under buildings.
+    pub pads: crate::pads::Pads,
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
     fow: Vec<f32>,
     fow_out: Arc<Vec<u8>>,
     fow_ver: u64,
+    /// Tracks units press into loose ground.
+    trail: crate::weather::Trail,
+    /// Where loose ground cover piles up.
+    drifts: crate::weather::Drifts,
     time: f32,
     pub fx: crate::fx::Fx,
     /// Last shot seen, for the FL_FOLLOW developer camera.
@@ -114,6 +120,7 @@ pub fn facing_yaw(f: u8) -> f32 {
 thread_local! {
     /// The map being drawn: `ground` needs its bridge decks.
     static MAP: std::cell::RefCell<Option<Arc<crate::assets3d::World>>> = const { std::cell::RefCell::new(None) };
+    static RELIEF: std::cell::RefCell<Option<Arc<crate::pads::Relief>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Height of the bridge deck (or its end ramp) over a point, if one is there.
@@ -128,6 +135,10 @@ pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
         .terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
         .unwrap_or(0.0)
         .max(0.0) as f32;
+    let h = h + MAP.with(|m| RELIEF.with(|r| match (m.borrow().as_ref(), r.borrow().as_ref()) {
+        (Some(w), Some(r)) => crate::pads::delta(w, r, x, z),
+        _ => 0.0,
+    }));
     deck(x, z).map_or(h, |d| h.max(d))
 }
 
@@ -317,6 +328,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut units: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Level the ground under every building we know of before anything stands on it.
+    if let Some((_, w)) = &m.world.map3d {
+        m.world.pads.reset(w);
+    }
+    let gr = m.world.ground_of(g);
+    m.world.pads.sync(&gr, &m.map_id);
+    for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
+        let Some(d) = cat::def_of(e).filter(|d| !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
+        if e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+            continue;
+        }
+        let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) {
+            m.world.pads.building(e.id, e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32, d["role"] == "navalyard");
+        }
+    }
+    let relief = m.world.pads.publish();
+    RELIEF.with(|r| *r.borrow_mut() = relief.clone());
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
     let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
         let e = g.entities.get(&id);
@@ -555,6 +584,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
+    // What lies loose on this map's ground, and its colours when kicked up.
+    let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
+    let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
+    let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
+    let map_paved = map_look.as_ref().map(|(_, w)| {
+        let w = w.clone();
+        move |x: f32, z: f32| crate::dressing::paved(&w, x, z)
+    });
+    m.world.trail.begin(&m.map_id);
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -652,6 +690,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let want_bank = if winged { (-yaw_rate * 0.45).clamp(-0.8, 0.8) } else { 0.0 };
         v.bank += (want_bank - v.bank) * (dt * 3.0).min(1.0);
         let bank = v.bank;
+        let (from_x, from_z) = (v.x, v.z);
         v.x = x;
         v.z = z;
         // Turret toward the attack target.
@@ -728,6 +767,32 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
             _ => None,
         });
+        if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
+            // Loose ground remembers who crossed it: two ruts under a
+            // vehicle, a footpath under infantry, and the stuff itself
+            // thrown up behind.
+            let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.5) as f32;
+            let (fwd, side) = (Vec3::new(rot.sin(), 0.0, rot.cos()), Vec3::new(rot.cos(), 0.0, -rot.sin()));
+            // Every step of the way since the last frame, however long that was.
+            let gone = ((x - from_x).powi(2) + (z - from_z).powi(2)).sqrt();
+            let steps = if gone < 6.0 { (gone / 0.35).ceil().max(1.0) as u32 } else { 1 };
+            for i in 1..=steps {
+                let t = i as f32 / steps as f32;
+                let (cx, cz) = (from_x + (x - from_x) * t, from_z + (z - from_z) * t);
+                if mk == "inf" {
+                    m.world.trail.press(half, cx, cz, 0.45, 0.55);
+                } else {
+                    for k in [-1.0, 1.0] {
+                        let p = Vec3::new(cx, 0.0, cz) - fwd * r * 0.3 + side * k * r * 0.5;
+                        m.world.trail.press(half, p.x, p.z, r * 0.24, 1.0);
+                    }
+                }
+            }
+            let paved = map_paved.as_ref().is_some_and(|f| f(x, z));
+            if !paved && gy > 0.3 {
+                m.world.fx.kick(Vec3::new(x, gy, z), fwd, if mk == "inf" { r * 0.5 } else { r }, moving.min(1.0), cover, &cover_cols, dt);
+            }
+        }
         if ship && (!fogged || g.sees(team, e)) {
             let len = def.map_or(2.0, |d| cat::n(d, "r")).max(1.0) as f32 * 1.6;
             m.world.fx.wake(Vec3::new(x, 0.0, z), Vec3::new(rot.sin(), 0.0, rot.cos()), len, moving, dt);
@@ -935,9 +1000,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
-        sprites.extend(crate::looks::weather(&look, camera.target, m.cam.dist, time, |x, z| w.height(x, z), crate::prefs::get().low_graphics));
+        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low_graphics));
     }
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
+    let trail = m.world.trail.frame(dt);
+    // Cover piles against the buildings this side knows of.
+    let drift = match &map_look {
+        Some((look, w)) => {
+            let known = |e: &&faultline_core::Entity| e.kind == EntityKind::Building && e.construction.is_none() && (!fogged || g.explored(team, e.x, e.z));
+            let stamp = g.entities.values().filter(known).fold(0u64, |a, e| a.wrapping_mul(31).wrapping_add(u64::from(e.id) + 1));
+            m.world.drifts.frame(&m.map_id, w, look, stamp, || {
+                g.entities
+                    .values()
+                    .filter(known)
+                    .map(|e| {
+                        let s = e.catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(2.0, |d| cat::n(d, "size")) as f32;
+                        crate::weather::Block { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, hx: s, hz: s, rot: building_yaw(e) }
+                    })
+                    .collect()
+            })
+        }
+        None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
+    };
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu, &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
@@ -947,13 +1031,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 world: w.clone(),
                 map_id: m.map_id.clone(),
                 fow,
+                trail,
+                drift,
                 draws,
                 units,
                 ghosts,
                 sprites,
                 time,
                 shadows: true,
-                ground: Some(m.world.ground_of(g)),
+                ground: Some(gr.clone()),
+                relief: m.world.pads.out.clone(),
             },
         )));
     } else {
@@ -1395,7 +1482,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if resp.clicked_by(egui::PointerButton::Primary) {
         let p = resp.interact_pointer_pos().unwrap_or_default();
         if let Some(mode) = m.mode.clone() {
-            let at = if matches!(mode, Mode::Place { .. }) { m.world.place_pin.map(|p| p.at).or(m.world.ground) } else { m.world.ground };
+            // Build where the ghost stands: a yard may have slid onto the shore.
+            let at = if matches!(mode, Mode::Place { .. }) { place_at(m).or(m.world.ground) } else { m.world.ground };
             if let Some((x, z)) = at {
                 click_mode(m, mode, x, z, pick(&marks, p, |_| true), shift);
             }

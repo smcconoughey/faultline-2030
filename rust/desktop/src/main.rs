@@ -28,11 +28,13 @@ mod looks;
 mod menu;
 mod prefs;
 mod theme;
+mod pads;
 mod people;
 mod trenches;
 mod update;
 mod view3d;
 mod ground;
+mod weather;
 mod world;
 
 fn main() -> eframe::Result {

@@ -174,19 +174,6 @@ pub fn animate_fall(t: &Tree, from: Pose, to: Pose, fall: Option<&Fall>, age: f3
     animate(t, from, to, age)
 }
 
-/// Bilinear height of a vertex grid (v x v, 2 m cells, centred).
-pub fn sample(h: &[f32], v: usize, half: f32, x: f32, z: f32) -> f32 {
-    let n = v - 1;
-    let fx = ((x + half) / 2.0).clamp(0.0, n as f32 - 0.001);
-    let fz = ((z + half) / 2.0).clamp(0.0, n as f32 - 0.001);
-    let (ix, iz) = (fx as usize, fz as usize);
-    let (u, w) = (fx - ix as f32, fz - iz as f32);
-    let i = iz * v + ix;
-    let a = h[i] + (h[i + 1] - h[i]) * u;
-    let b = h[i + v] + (h[i + v + 1] - h[i + v]) * u;
-    a + (b - a) * w
-}
-
 /// Tint a fallen tree's foliage a little toward dead brown.
 pub fn wilt(inst: &mut Inst, k: f32) {
     let brown = [0.42, 0.33, 0.18, inst.dust[3]];
@@ -232,7 +219,7 @@ pub fn dev_hook(g: &mut faultline_core::Game, me: usize, what: &str) -> Option<(
     let mut cam = None;
     for w in what.split(',') {
         match w {
-            "slope" | "slope-raw" => {
+            "slope" => {
                 let id = format!("{fk}_barracks");
                 let def = cat.building(&id)?;
                 let mut best: Option<(f32, i32, i32)> = None;
@@ -259,16 +246,8 @@ pub fn dev_hook(g: &mut faultline_core::Game, me: usize, what: &str) -> Option<(
                 }
                 let (fall, x, z) = best?;
                 eprintln!("FL_GROUND slope: barracks at {x},{z} on ground falling {fall:.2} m");
-                let before = g.terrain.clone();
                 g.command(me, Command::SpawnCatalogUnit { unit_id: id, x, z })
                     .ok();
-                if w == "slope-raw" {
-                    // As it used to be: the slope left as it was (before/after shots).
-                    if let (Some(mut t), Some(now)) = (before, g.terrain.as_ref()) {
-                        t.revision = now.revision.wrapping_add(1);
-                        g.terrain = Some(t);
-                    }
-                }
                 cam = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             }
             "clear" => {
