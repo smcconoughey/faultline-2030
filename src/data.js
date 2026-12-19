@@ -93,12 +93,12 @@ export const F = {
   russia: {
     key: 'russia', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['iskander', 'kalibr', 'shturmwave', 'oreshnik'], name: 'Russia', short: 'Russia', ui: '#9a86d8', usesPower: true, style: 'meridian',
     paint: [0x58623f, 0x3b432c, 0x23281b], dark: 0x1f2419, accent: 0xe2e2da,
-    blurb: 'Reconnaissance-fires: drones find, massed artillery and glide bombs strike, small assault groups take the ground. Infantry costs 15% less but has 10% less health, every gun, howitzer and launcher fires 15% faster, and a battle-hardened army gains veterancy 20% faster. The Defence Plant makes the armor cheaper still.',
+    blurb: 'Reconnaissance-fires: drones find, massed artillery and glide bombs strike, small assault groups take the ground. Infantry costs 15% less, every gun, howitzer and launcher fires 15% faster, and a battle-hardened army gains veterancy 20% faster. The Defence Plant makes the armor cheaper still.',
     names: { hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'r_imr', hauler: 'r_kamaz',
     trains: { hq: ['r_imr', 'r_kamaz'], barracks: ['r_motor', 'r_shturm', 'r_kornet', 'r_medic', 'r_sniper', 'r_spetsnaz'], factory: ['r_tigr', 'r_btr', 'r_bmp3', 'r_pantsir', 'r_t72', 'r_t90m', 'r_msta', 'r_krasukha', 'r_tos', 'r_tornado', 'r_t14'], airfield: ['r_orlan', 'r_lancet', 'r_geran', 'r_ka52', 'r_su34', 'r_su57'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'heavy', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { inf: .85 }, hp: { inf: .9 }, rof: { arty: 1.15 }, xp: { all: 1.2 } },
+    mods: { cost: { inf: .85 }, rof: { arty: 1.15 }, xp: { all: 1.2 } },
     armyW: { r_motor: 2.5, r_shturm: 3, r_kornet: 2, r_medic: .6, r_sniper: .7, r_spetsnaz: 1, r_tigr: 1, r_btr: 2, r_bmp3: 2, r_pantsir: 1, r_t72: 3.5, r_t90m: 2.5, r_msta: 2.5, r_krasukha: .8, r_tos: 1, r_tornado: 1, r_t14: 1.5, r_orlan: 1.2, r_lancet: 2.5, r_geran: 1, r_ka52: 1.5, r_su34: 1, r_su57: .7 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'factory', 'aa', 'power', 'heavy', 'airfield', 'turret', 'aa'],
@@ -109,12 +109,12 @@ export const F = {
   korea: {
     key: 'korea', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', ui: '#e8873a', usesPower: true, style: 'meridian',
     paint: [0x6b6a45, 0x4d4b31, 0x2d2b1e], dark: 0x272519, accent: 0xc8102e,
-    blurb: 'Korean People\'s Army. Military-first: everything costs 10% less and infantry trains 20% faster, but dated vehicles and aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
+    blurb: 'Korean People\'s Army. Military-first: everything costs 10% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
     names: { hq: 'Supreme Command', power: 'Thermal Power Plant', depot: 'Supply Depot', barracks: 'KPA Barracks', factory: 'Tank Factory', airfield: 'Air Base', tech: 'Academy of Defence Science', turret: 'Hardened Artillery Site', aa: 'Pongae-5 Battery', tunnel: 'Infiltration Tunnel', pillbox: 'Fortified Bunker', super: 'Missile Base', intel: 'Sohae Launching Station', bunker: 'Dugout', tower: 'Lookout', traps: 'Concrete Barriers' },
     builder: 'k_worker', hauler: 'k_truck',
     trains: { hq: ['k_worker', 'k_truck'], barracks: ['k_rifle', 'k_rpg', 'k_mortar', 'k_medic', 'k_sniper', 'k_storm'], factory: ['k_m2010', 'k_spaag', 'k_pokpung', 'k_bulsae', 'k_koksan', 'k_chonma', 'k_kn25', 'k_hwasong'], airfield: ['k_kamikaze', 'k_saetbyol', 'k_an2', 'k_mig29'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'tunnel', 'pillbox', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { all: .9 }, time: { inf: .8, sub: .8 }, hp: { veh: .9, air: .9 } },
+    mods: { cost: { all: .9 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
       ['power', 'depot', 'barracks', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'turret', 'power', 'airfield', 'pillbox', 'aa'],
