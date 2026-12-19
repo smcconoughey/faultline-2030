@@ -1444,7 +1444,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 p.1,
             );
         }
-        GameEvent::BridgeDown { at: p, .. } => at(Sfx::BigBoom, p.0, p.1),
+        GameEvent::BridgeDown { at: p, .. } | GameEvent::CivRuined { at: p, .. } => at(Sfx::BigBoom, p.0, p.1),
         GameEvent::RoundDown { at: p, .. } | GameEvent::Blast { at: p, .. } => {
             at(Sfx::Boom, p.0, p.1)
         }

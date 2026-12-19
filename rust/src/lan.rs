@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 11;
+pub const LAN_PROTOCOL: u32 = 12;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3385,6 +3385,7 @@ fn command_value(c: &Command) -> Value {
         }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Clear { ids, x, z } => json!({"k":"clear","ids":ids,"x":x,"z":z}),
+        Command::FireAt { ids, x, z } => json!({"k":"fire-at","ids":ids,"x":x,"z":z}),
         Command::Bridge { ids, bridge, repair } => json!({"k":"bridge","ids":ids,"bridge":bridge,"repair":repair}),
         Command::Queue { cmd } => json!({"k":"queue","cmd":command_value(cmd)}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
@@ -3501,6 +3502,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             z: z()?,
         },
         "clear" => Command::Clear {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+        },
+        "fire-at" => Command::FireAt {
             ids: ids()??,
             x: x()?,
             z: z()?,
@@ -3671,6 +3677,11 @@ mod tests {
                 z: 2,
             },
             Command::Stop { ids: vec![5] },
+            Command::FireAt {
+                ids: vec![6],
+                x: -3,
+                z: 8,
+            },
             Command::Aim {
                 ids: vec![1, 2],
                 x: 4,
