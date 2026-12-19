@@ -2,7 +2,7 @@
 
 An original modern-warfare RTS with a native desktop client written in Rust. Three factions field real-world hardware (Abrams, Apaches, Raptors, T-90s, Hinds, Grads, Shaheds, Zumwalts and more) across fifteen maps, against bots or other players on your network.
 
-The Rust desktop game is in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
+All work merges to `main`, the only long-lived branch. The Rust desktop game is in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
 
 ## Download
 
