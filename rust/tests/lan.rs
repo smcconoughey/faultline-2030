@@ -265,6 +265,32 @@ fn joining_players_get_the_hosts_match_rules() {
     assert_eq!(client.game.fingerprint(), host.game.fingerprint());
 }
 
+#[test]
+fn lobby_rule_changes_reach_guests_before_the_start() {
+    let (mut host, addr) = host();
+    host.set_manual_start(true);
+    let on = MatchRules {
+        fog: true,
+        drops: false,
+        vp: true,
+    };
+    host.set_rules(on).unwrap();
+    let mut client = connect(&mut host, addr);
+    assert!(client.game.vp.on && client.rules().vp);
+    // The host turns strategic victory off in the lobby.
+    host.set_rules(MatchRules { vp: false, ..on }).unwrap();
+    assert!(!host.game.vp.on);
+    run_until(&mut host, &mut client, |_, c| !c.rules().vp);
+    assert!(!client.game.vp.on);
+    assert!(!client.is_started());
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+    // And back on.
+    host.set_rules(on).unwrap();
+    run_until(&mut host, &mut client, |_, c| c.rules().vp);
+    assert!(client.game.vp.on);
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+}
+
 // ---------------------------------------------------------------------------
 // Fault recovery
 

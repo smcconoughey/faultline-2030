@@ -678,7 +678,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     opt_label(p, ox, "Supply drops");
     combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "odrop", &mut s.drops, &onoff);
     ox += 156.0;
-    opt_label(p, ox, "Strategic points");
+    opt_label(p, ox, "Strategic victory");
     combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ovp", &mut s.vp, &onoff);
     // Buttons.
     let by = oy + 17.0 + 30.0 + 16.0;
@@ -1459,9 +1459,40 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                 }
             });
             ui.add_space(8.0);
+            // Match rules: the host changes them here; guests see them.
+            let rules = match &m.src {
+                crate::Source::Host(run) => Some(run.lock().host.rules),
+                crate::Source::Client(c) => Some(c.rules()),
+                crate::Source::Local(_) => None,
+            };
+            let mut new_rules = None;
+            if let Some(r) = rules {
+                let mut edit = r;
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Rules:").color(theme::DIM));
+                    if host {
+                        ui.checkbox(&mut edit.vp, "Strategic victory")
+                            .on_hover_text("Hold strategic points to fill your meter; a full meter wins the match. Off: only knocking every enemy out wins.");
+                        ui.checkbox(&mut edit.fog, "Fog of war");
+                        ui.checkbox(&mut edit.drops, "Supply drops");
+                    } else {
+                        let on = |b: bool| if b { "on" } else { "off" };
+                        ui.label(format!("Strategic victory {} · Fog of war {} · Supply drops {}", on(r.vp), on(r.fog), on(r.drops)));
+                    }
+                });
+                if edit != r {
+                    new_rules = Some(edit);
+                }
+                ui.add_space(6.0);
+            }
             match &mut m.src {
                 crate::Source::Host(run) => {
                     let mut h = run.lock();
+                    if let Some(r) = new_rules {
+                        if let Err(e) = h.host.set_rules(r) {
+                            m.status = e;
+                        }
+                    }
                     if let Some((seat, f, g, t)) = change {
                         if let Err(e) = h.host.configure_seat(seat, f, g, t) {
                             m.status = e;
