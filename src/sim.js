@@ -848,7 +848,7 @@ export function createGame(cfg, fx) {
     const d = e.def, pl = G.players[e.p];
     if (d.civ) { updCiv(e); return; }
     e.ptrot = e.trot;
-    if (e.cd > 0) e.cd -= DT * (pl && pl.ch === 'oc' ? 1.25 : 1);
+    if (e.cd > 0) e.cd -= DT * (pl && pl.ch === 'oc' ? 1.2 : 1);
     if (e.rs && e.done && pl && !(e.off > G.t) && !(pl.lowPower && F[pl.f].usesPower) && (e.rs.t -= DT) <= 0) { if (e.rs.up) { const u = UPGS[e.rs.id]; pl.up[u.id] = 1; if (u.flare) pl.flare = 1; for (const x of pl.units) applyUp(x, u); } else pl.res[e.rs.id] = 1; G.ev.push({ k: 'researched', p: e.p, id: e.rs.id, up: e.rs.up }); e.rs = null; }
     if (!e.done) { if (e.auto) { const k = DT / d.time; e.bp += k; e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .9 * k); if (e.bp >= 1) finish(e); } return; }
     if (d.sat && pl && !(e.off > G.t) && !pl.lowPower && (e.satT -= DT) <= 0) {
@@ -878,7 +878,7 @@ export function createGame(cfg, fx) {
       if (best) G.cmd(pl.i, { k: 'train', b: e.id, u: best.id });
     }
     if (e.q.length && !dark) {
-      const it = e.q[0]; it.t -= DT * (pl.lowPower ? .5 : 1) * (e.slowT > G.t ? .5 : 1) * (pl.ch === 'oc' ? 1.25 : 1) * (pl.ai ? DIFF[pl.ai].prod : 1);
+      const it = e.q[0]; it.t -= DT * (pl.lowPower ? .5 : 1) * (e.slowT > G.t ? .5 : 1) * (pl.ch === 'oc' ? 1.2 : 1) * (pl.ai ? DIFF[pl.ai].prod : 1);
       if (it.t <= 0) { e.q.shift(); spawnFrom(e, U[it.id], it.slot); }
     }
   }

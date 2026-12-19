@@ -411,9 +411,12 @@ impl Game {
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
                 let clear = own.iter().all(|&(bx, bz, br, brole)| {
-                    let lane = (wx - bx).abs() < br + radius + 1.0
-                        && wz > bz
-                        && wz - bz < br + radius + 9.0;
+                    // Keep the exit lane in front of each building clear.
+                    let (fx, fz) = super::front_dir(milli(bx), milli(bz));
+                    let (ox, oz) = (wx - bx, wz - bz);
+                    let ahead = ox * fx + oz * fz;
+                    let side = (ox * fz - oz * fx).abs();
+                    let lane = side < br + radius + 1.0 && ahead > 0.0 && ahead < br + radius + 9.0;
                     !lane && dist(wx, wz, bx, bz) >= br + radius + gap(brole)
                 });
                 if clear {

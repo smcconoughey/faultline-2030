@@ -4,7 +4,9 @@
 //!
 //! `pairings` is a comma list like `uk-russia,korea-coalition` (default: every
 //! pair of the six factions); `seeds` is how many seeds per pairing (default
-//! 2, sides swapped on odd seeds). Pairings run on all cores.
+//! 2, sides swapped on odd seeds). Pairings run on all cores. FL_SWAP=1 puts
+//! player 0 on the map's second start, to tell a start-spot edge from a
+//! player-order one; the summary also counts wins by side.
 use faultline_core::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -39,13 +41,16 @@ fn main() {
         .collect();
     let jobs = Arc::new(Mutex::new(jobs));
     let tally: Arc<Mutex<BTreeMap<&'static str, (u32, u32, u32)>>> = Arc::default();
+    let sides: Arc<Mutex<[u32; 2]>> = Arc::default();
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let handles: Vec<_> = (0..threads)
         .map(|_| {
-            let (jobs, tally, map) = (jobs.clone(), tally.clone(), map.clone());
+            let (jobs, tally, sides, map) = (jobs.clone(), tally.clone(), sides.clone(), map.clone());
             std::thread::spawn(move || loop {
                 let Some((a, b, seed)) = jobs.lock().unwrap().pop() else { break };
-                let mut g = Game::new_on_map(
+                let swap = std::env::var("FL_SWAP").is_ok();
+                let spots = if swap { vec![Some(1), Some(0)] } else { vec![] };
+                let mut g = Game::new_on_map_at(
                     Config {
                         seed,
                         half_extent_milli: 1,
@@ -55,12 +60,18 @@ fn main() {
                         ],
                     },
                     &map,
+                    &spots,
                 )
                 .unwrap();
                 let (mut powers, mut research) = ([0; 2], [0; 2]);
                 while !g.over && g.tick < 30 * 60 * 30 {
-                    g.ai_step(0, level).unwrap();
-                    g.ai_step(1, level).unwrap();
+                    if std::env::var("FL_AIREV").is_ok() {
+                        g.ai_step(1, level).unwrap();
+                        g.ai_step(0, level).unwrap();
+                    } else {
+                        g.ai_step(0, level).unwrap();
+                        g.ai_step(1, level).unwrap();
+                    }
                     g.step();
                     if g.tick % 300 == 0 {
                         for e in g.drain_events() {
@@ -74,9 +85,12 @@ fn main() {
                 }
                 let win = g.win_team.filter(|_| g.over).map(|t| [a, b][t as usize]);
                 println!(
-                    "{:?} vs {:?} seed {seed}: winner {:?} at {:.1} min, powers used {:?}, researched {:?}",
-                    a, b, win, g.tick as f64 / 1800.0, powers, research
+                    "{:?} vs {:?} seed {seed}: winner {:?} at {:.1} min, powers used {:?}, researched {:?}, team {:?}",
+                    a, b, win, g.tick as f64 / 1800.0, powers, research, g.win_team.filter(|_| g.over)
                 );
+                if let Some(t) = g.win_team.filter(|_| g.over) {
+                    sides.lock().unwrap()[t as usize] += 1;
+                }
                 let mut t = tally.lock().unwrap();
                 for f in [a, b] {
                     let e = t.entry(f.key()).or_default();
@@ -96,4 +110,6 @@ fn main() {
     for (f, (w, l, u)) in tally.lock().unwrap().iter() {
         println!("  {f}: {w}-{l}-{u}");
     }
+    let s = sides.lock().unwrap();
+    println!("wins by side: player 0 {}, player 1 {}", s[0], s[1]);
 }
