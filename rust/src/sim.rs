@@ -4948,7 +4948,7 @@ impl Game {
 /// Which map start each player takes: the asked-for ones first, then the
 /// lowest free start for everyone else. Two players on one start, or a
 /// start past the 16-player limit, is an error.
-fn assign_starts(players: usize, spots: &[Option<usize>]) -> Result<Vec<usize>, GameError> {
+pub(crate) fn assign_starts(players: usize, spots: &[Option<usize>]) -> Result<Vec<usize>, GameError> {
     let asked: Vec<Option<usize>> = (0..players).map(|i| spots.get(i).copied().flatten()).collect();
     let mut taken = std::collections::BTreeSet::new();
     for &s in asked.iter().flatten() {

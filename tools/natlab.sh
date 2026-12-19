@@ -2,7 +2,9 @@
 # NAT traversal lab (Linux, root): two homes behind NAT routers with
 # stateful host firewalls that drop all unsolicited inbound traffic, plus a
 # match service on the "internet". Usage:
-#   tools/natlab.sh <cone|symmetric|cgnat> [rust target dir]
+#   tools/natlab.sh <cone|symmetric|cgnat|pmp> [rust target dir]
+#   P2P=1 tools/natlab.sh <mode>   no match service: the guest joins from an
+#            invite through stand-in public boards and STUN on the internet
 # cone:      both routers are Linux MASQUERADE (port-restricted cone)
 # symmetric: both routers randomize ports per destination (punching fails,
 #            the relay must carry the game)
@@ -65,12 +67,22 @@ if [ "$MODE" = pmp ]; then
 fi
 hostfw homeA; hostfw homeB
 LOG=$(mktemp -d)
+if [ -n "${P2P:-}" ]; then
+  export FL_SIGNAL=ntfy:203.0.113.10:80 FL_STUN=203.0.113.10:3478
+  x inet "$BIN/examples/natlab" boards 203.0.113.10 >"$LOG/boards.log" 2>&1 </dev/null & SVC=$!
+  sleep 0.5
+  x homeA "$BIN/examples/natlab" host-invite "$LOG/invite" >"$LOG/host.log" 2>&1 </dev/null & HOST=$!
+  for _ in $(seq 100); do [ -s "$LOG/invite" ] && break; sleep 0.1; done
+  RESULT=$(x homeB timeout 45 "$BIN/examples/natlab" guest-invite "$(cat "$LOG/invite")" </dev/null 2>"$LOG/guest.log" || true)
+  MODE="$MODE p2p"
+else
 x inet "$BIN/matchmaker" 20302 20302 >"$LOG/service.log" 2>&1 </dev/null & SVC=$!
 sleep 0.5
 x homeA "$BIN/examples/natlab" host 203.0.113.10:20302 "$LOG/room" >"$LOG/host.log" 2>&1 </dev/null & HOST=$!
 for _ in $(seq 100); do [ -s "$LOG/room" ] && break; sleep 0.1; done
 read -r ROOM CODE < "$LOG/room" || true
 RESULT=$(x homeB timeout 45 "$BIN/examples/natlab" guest 203.0.113.10:20302 "$ROOM" "$CODE" </dev/null 2>"$LOG/guest.log" || true)
+fi
 echo "[$MODE] $RESULT"
 kill $HOST $SVC ${PMP:-} 2>/dev/null || true
 wait 2>/dev/null || true

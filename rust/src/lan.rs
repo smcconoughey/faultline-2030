@@ -27,7 +27,7 @@ use crate::traversal::{self, PathKind, Route};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -446,6 +446,8 @@ struct Seat {
     connected: bool,
     reserved_until: Instant,
     ready: bool,
+    /// The player pressed Ready in the lobby (the host starts once all have).
+    lobby_ready: bool,
     /// A computer opponent plays this seat from the given tick.
     ai: Option<(u64, u8)>,
 }
@@ -584,6 +586,12 @@ pub struct LanHost {
     traversal_stop: Arc<AtomicBool>,
     /// Introductions answered lately (rate limit).
     introductions: VecDeque<Instant>,
+    /// Answering guests on the public boards (no-server internet play).
+    signal_stop: Option<Arc<AtomicBool>>,
+    /// The match service as the host typed it, put in invites.
+    pub invite_service: Option<String>,
+    /// Our public IPv4 address, once a STUN server has told us.
+    public_ip: Arc<Mutex<Option<IpAddr>>>,
     portmap: Option<crate::portmap::PortMapper>,
     advertised_ext_port: u16,
 }
@@ -618,6 +626,14 @@ impl LanHost {
         }
         if seats[0].ai.is_some() {
             return Err("seat 0 is the host".into());
+        }
+        // Every seat gets an explicit start, so the lobby can show and swap
+        // them.
+        let mut seats = seats;
+        let asked: Vec<Option<usize>> = seats.iter().map(|s| s.start.map(usize::from)).collect();
+        let given = crate::sim::assign_starts(seats.len(), &asked).map_err(|e| format!("start positions: {e:?}"))?;
+        for (s, g) in seats.iter_mut().zip(given) {
+            s.start = u8::try_from(g).ok();
         }
         let resolved: Vec<SeatPlayer> = seats
             .iter()
@@ -673,6 +689,7 @@ impl LanHost {
                     connected: false,
                     reserved_until: now,
                     ready: false,
+                    lobby_ready: false,
                     ai: s.ai.map(|level| (0, level.min(3))),
                 })
                 .collect(),
@@ -704,6 +721,9 @@ impl LanHost {
             traversal_rx,
             traversal_stop: Arc::new(AtomicBool::new(false)),
             introductions: VecDeque::new(),
+            signal_stop: None,
+            invite_service: None,
+            public_ip: Arc::new(Mutex::new(None)),
             portmap: None,
             advertised_ext_port: 0,
         })
@@ -728,6 +748,46 @@ impl LanHost {
     /// Start the match once every seat is in and in sync.
     pub fn start(&mut self) {
         self.launch = true;
+    }
+    /// True when every seat is filled and in sync and every guest has
+    /// pressed Ready: the host may start.
+    pub fn all_ready(&self) -> bool {
+        self.everyone_ready() && self.seats.iter().skip(1).all(|s| !s.connected || s.lobby_ready)
+    }
+    /// Which seats have pressed Ready (the host's own seat always has).
+    pub fn lobby_ready(&self) -> Vec<bool> {
+        self.seats.iter().enumerate().map(|(i, s)| i == 0 || (s.connected && s.lobby_ready)).collect()
+    }
+    /// How many map starts there are to choose from.
+    pub fn start_count(&self) -> usize {
+        self.game.map.as_ref().map_or(0, |m| m.starts.len()).max(self.setups.len())
+    }
+    /// Put `seat` on map start `start` (0-based), before the start. A seat
+    /// already there swaps onto `seat`'s old start. With `by` set (a guest
+    /// asking for itself), a start held by another person is refused.
+    pub fn set_seat_start(&mut self, seat: usize, start: u8, by: Option<usize>) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        if seat >= self.setups.len() || usize::from(start) >= self.start_count() {
+            return Err("no such start".into());
+        }
+        let old = self.setups[seat].start;
+        if old == Some(start) {
+            return Ok(());
+        }
+        let other = self.setups.iter().position(|s| s.start == Some(start));
+        if let (Some(j), Some(_)) = (other, by) {
+            let person = j == 0 || (self.seats[j].connected && self.seats[j].ai.is_none());
+            if person && j != seat {
+                return Err("another player has that start".into());
+            }
+        }
+        if let Some(j) = other {
+            self.setups[j].start = old;
+        }
+        self.setups[seat].start = Some(start);
+        self.rebuild()
     }
     /// True when every person's seat is filled and in sync.
     pub fn everyone_ready(&self) -> bool {
@@ -808,11 +868,14 @@ impl LanHost {
             if seat.connected {
                 seat.ready = false;
             }
+            // The setup changed: everyone looks again before saying ready.
+            seat.lobby_ready = false;
         }
         self.record_event(LanEvent::SetupChanged);
         let hash = self.game.fingerprint();
         self.broadcast(json!({"type":"setup","players":players_json(&self.setup_players),"rules":self.rules.json(),"ai":ai_json(&self.ai_list()),"setup_hash":hash}));
         self.broadcast(json!({"type":"replay-end","tick":0,"hash":hash}));
+        self.send_roster();
         Ok(())
     }
 
@@ -920,6 +983,67 @@ impl LanHost {
         if self.portmap.is_none() {
             self.portmap = Some(crate::portmap::PortMapper::start(self.tcp_port));
         }
+    }
+    /// Let guests on the internet join with the [`invite`](Self::invite)
+    /// and no match service: they trade addresses with us on public
+    /// message boards and punch through both routers. Also learns our
+    /// public address (for the router port in the invite, see
+    /// [`open_router_port`](Self::open_router_port)).
+    pub fn open_internet(&mut self) {
+        if let Some(old) = self.signal_stop.take() {
+            old.store(true, Ordering::Relaxed);
+        }
+        if !crate::signal::enabled() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        crate::signal::serve(
+            crate::signal::Rendezvous::new(&self.room, &self.code),
+            self.traversal_tx.clone(),
+            stop.clone(),
+        );
+        self.signal_stop = Some(stop);
+        let public = self.public_ip.clone();
+        thread::spawn(move || {
+            if let Ok(s) = UdpSocket::bind(("0.0.0.0", 0)) {
+                if let Some(a) = crate::signal::reflexive(&s, Duration::from_secs(3)) {
+                    *public.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.ip());
+                }
+            }
+        });
+    }
+
+    /// The line guests paste to join: works on this network, and over the
+    /// internet with no server (and through [`invite_service`]
+    /// (Self::invite_service), the match service as typed, when set).
+    pub fn invite(&self) -> crate::traversal::Invite {
+        let service = self.invite_service.as_deref();
+        let mut addresses = Vec::new();
+        if let Some(ip) = crate::portmap::local_ipv4() {
+            addresses.push(SocketAddr::from((ip, self.tcp_port)));
+        }
+        if let Some(crate::portmap::MapState::Mapped { external_ip, external_port, double_nat: false, .. }) = self.router_port() {
+            let ip = external_ip
+                .map(IpAddr::V4)
+                .or(*self.public_ip.lock().unwrap_or_else(|e| e.into_inner()))
+                .or(self.public_address.map(|a| a.ip()));
+            if let Some(ip) = ip {
+                let a = SocketAddr::new(ip, external_port);
+                if !addresses.contains(&a) {
+                    addresses.push(a);
+                }
+            }
+        }
+        crate::traversal::Invite {
+            room: self.room.clone(),
+            code: self.code.clone(),
+            addresses,
+            service: service.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+        }
+    }
+    /// Our public address as a STUN server saw it (no-server internet play).
+    pub fn public_ip(&self) -> Option<IpAddr> {
+        *self.public_ip.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn router_port(&self) -> Option<crate::portmap::MapState> {
         self.portmap.as_ref().map(|m| m.state())
@@ -1057,6 +1181,7 @@ impl LanHost {
         let mut buf = [0u8; 2048];
         let mut token = None;
         let mut republish = false;
+        let mut reopen = false;
         let mut guests = Vec::new();
         for _ in 0..32 {
             match socket.recv_from(&mut buf) {
@@ -1076,6 +1201,7 @@ impl LanHost {
                         Some("room-taken") => {
                             self.room = make_room();
                             republish = true;
+                            reopen = self.signal_stop.is_some();
                         }
                         Some("guest") => {
                             let ticket = msg["ticket"].as_str().unwrap_or("");
@@ -1113,6 +1239,9 @@ impl LanHost {
         }
         if republish {
             let _ = self.publish_directory();
+        }
+        if reopen {
+            self.open_internet();
         }
     }
 
@@ -1311,6 +1440,31 @@ impl LanHost {
             ),
             Some("command") => self.handle_command(index, player, &value),
             Some("pick") => self.handle_pick(index, player, &value),
+            Some("lobby-ready") => {
+                if !self.started {
+                    let ready = value["ready"].as_bool().unwrap_or(false);
+                    if self.seats[player].lobby_ready != ready {
+                        self.seats[player].lobby_ready = ready;
+                        self.send_roster();
+                    }
+                }
+            }
+            Some("pick-start") => {
+                let tokens = &mut self.peers[index].tokens;
+                if *tokens < 1.0 {
+                    self.queue(index, json!({"type":"error","reason":"rate-limited","recoverable":true}));
+                    return;
+                }
+                *tokens -= 1.0;
+                let start = value["start"].as_u64().and_then(|n| u8::try_from(n).ok());
+                let result = match start {
+                    Some(start) => self.set_seat_start(player, start, Some(player)),
+                    None => Err("invalid start".into()),
+                };
+                if let Err(reason) = result {
+                    self.queue(index, json!({"type":"error","reason":reason,"recoverable":true}));
+                }
+            }
             Some("ready") => {
                 // A seat that is already in sync has nothing to confirm; a
                 // repeated or stale "ready" must not pause the match.
@@ -1408,13 +1562,17 @@ impl LanHost {
     }
 
     fn roster(&self) -> Vec<Value> {
-        std::iter::once(json!({"player":0,"name":self.host_name}))
+        std::iter::once(json!({"player":0,"name":self.host_name,"ready":true}))
             .chain(
                 self.peers
                     .iter()
-                    .filter_map(|p| p.player.map(|i| json!({"player":i,"name":p.name}))),
+                    .filter_map(|p| p.player.map(|i| json!({"player":i,"name":p.name,"ready":self.seats[i].lobby_ready}))),
             )
             .collect()
+    }
+    fn send_roster(&mut self) {
+        let roster = self.roster();
+        self.broadcast(json!({"type":"roster","roster":roster}));
     }
 
     fn handle_hello(&mut self, index: usize, value: &Value) {
@@ -1625,6 +1783,7 @@ impl LanHost {
         let seat = &mut self.seats[player];
         seat.connected = false;
         seat.ready = false;
+        seat.lobby_ready = false;
         let now = Instant::now();
         seat.reserved_until = if self.started { now + hold } else { now };
         let takeover = self.started && abandon;
@@ -1718,6 +1877,9 @@ impl LanHost {
 impl Drop for LanHost {
     fn drop(&mut self) {
         self.traversal_stop.store(true, Ordering::Relaxed);
+        if let Some(s) = &self.signal_stop {
+            s.store(true, Ordering::Relaxed);
+        }
         // Tell everyone the match is over so they do not try to reconnect.
         self.broadcast(json!({"type":"host-left"}));
     }
@@ -1741,6 +1903,7 @@ struct Welcome {
     seed: u32,
     rules: MatchRules,
     names: BTreeMap<usize, String>,
+    lobby_ready: std::collections::BTreeSet<usize>,
     map: String,
     player: usize,
     resume: String,
@@ -1788,6 +1951,7 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         seed,
         rules,
         names: roster_names(&welcome["roster"]),
+        lobby_ready: roster_ready(&welcome["roster"]),
         map: map.to_owned(),
         player,
         resume: welcome["resume"].as_str().unwrap_or("").to_owned(),
@@ -1796,6 +1960,16 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         ai: parse_ai(&welcome["ai"], count),
         snapshot: welcome["snapshot"].as_bool().unwrap_or(false),
     })
+}
+
+fn roster_ready(v: &Value) -> std::collections::BTreeSet<usize> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .take(MAX_PLAYERS)
+        .filter(|e| e["ready"].as_bool() == Some(true))
+        .filter_map(|e| usize::try_from(e["player"].as_u64()?).ok())
+        .collect()
 }
 
 fn roster_names(v: &Value) -> BTreeMap<usize, String> {
@@ -1864,6 +2038,8 @@ pub struct LanClient {
     seed: u32,
     rules: MatchRules,
     names: BTreeMap<usize, String>,
+    /// Seats that pressed Ready in the lobby (from the host's roster).
+    lobby_ready: std::collections::BTreeSet<usize>,
     pub player: usize,
     pub name: String,
     /// The host as first reached (for a room join: its public address).
@@ -2147,6 +2323,18 @@ impl LanClient {
         Self::connect_route(Route::room(service, room), code, name, None, timeout)
     }
 
+    /// Join with an invite: direct addresses, the public boards and the
+    /// match service (already looked up, if the invite names one) all at
+    /// once; the first path that works wins.
+    pub fn connect_invite(
+        invite: &crate::traversal::Invite,
+        service: Option<SocketAddr>,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        Self::connect_route(invite.route(service), &invite.code, name, None, timeout)
+    }
+
     /// Join a host by any [`Route`].
     pub fn connect_route(
         route: Route,
@@ -2173,6 +2361,7 @@ impl LanClient {
             seed: w.seed,
             rules: w.rules,
             names: w.names,
+            lobby_ready: w.lobby_ready,
             player: w.player,
             name: name.to_owned(),
             address,
@@ -2220,6 +2409,33 @@ impl LanClient {
         }
         self.enqueue(json!({"type":"pick","faction":faction.map_or("random", Faction::key),"general":general.unwrap_or("")}));
         Ok(())
+    }
+
+    /// Say we're ready (or not) in the lobby; the host starts once
+    /// everyone is.
+    pub fn set_ready(&mut self, ready: bool) -> Result<(), String> {
+        if self.started || self.game.tick > 0 || self.disconnected || self.link.is_none() {
+            return Err("the match has already started".into());
+        }
+        self.enqueue(json!({"type":"lobby-ready","ready":ready}));
+        Ok(())
+    }
+    /// Ask to begin at map start `start` (0-based). A start another person
+    /// holds is refused; a computer seat on it swaps with us.
+    pub fn pick_start(&mut self, start: u8) -> Result<(), String> {
+        if self.started || self.game.tick > 0 || self.disconnected || self.link.is_none() {
+            return Err("the match has already started".into());
+        }
+        self.enqueue(json!({"type":"pick-start","start":start}));
+        Ok(())
+    }
+    /// Has this seat pressed Ready in the lobby? (The host always has.)
+    pub fn is_ready(&self, seat: usize) -> bool {
+        seat == 0 || self.lobby_ready.contains(&seat)
+    }
+    /// How many map starts there are to choose from.
+    pub fn start_count(&self) -> usize {
+        self.game.map.as_ref().map_or(0, |m| m.starts.len()).max(self.game.players.len())
     }
 
     pub fn submit(&mut self, command: Command) -> Result<u64, GameError> {
@@ -2386,7 +2602,13 @@ impl LanClient {
             self.resume_token.clone(),
         );
         // Through the match service the relay may be needed: allow for it.
-        let wait = if route.service.is_some() { ROOM_RECONNECT_TIMEOUT } else { RECONNECT_TIMEOUT };
+        let wait = if route.signal.is_some() {
+            crate::signal::PUNCH_TIME
+        } else if route.service.is_some() {
+            ROOM_RECONNECT_TIMEOUT
+        } else {
+            RECONNECT_TIMEOUT
+        };
         let spawned = thread::Builder::new()
             .name("lan-reconnect".into())
             .spawn(move || {
@@ -2577,6 +2799,7 @@ impl LanClient {
                     .as_array()
                     .map_or(self.connected_players, Vec::len);
                 self.names = roster_names(&v["roster"]);
+                self.lobby_ready = roster_ready(&v["roster"]);
             }
             Some("setup") => {
                 // The lobby changed: same map and seed, new seats.

@@ -17,6 +17,11 @@
 //!    behind symmetric/carrier-grade NAT and strict firewalls.
 //!
 //! The host never needs an inbound firewall rule for paths 2 and 3.
+//!
+//! With no match service at all, an [`Invite`] still gets through most
+//! routers: its direct addresses are raced as above, and the two sides
+//! trade addresses on public message boards and punch (see
+//! [`signal`](crate::signal)).
 use crate::lan::LAN_PROTOCOL;
 use crate::matchmaker::clean_room;
 use crate::transport::{self, read_line, Conn, UdpStream, KIND_PROBE, KIND_PROBE_ACK};
@@ -65,6 +70,10 @@ pub struct Route {
     /// The match service and the host's room on it.
     pub service: Option<SocketAddr>,
     pub room: Option<String>,
+    /// More addresses to try directly (from an invite).
+    pub addresses: Vec<SocketAddr>,
+    /// Trade addresses on the public boards and punch (no server needed).
+    pub signal: Option<crate::signal::Rendezvous>,
     pub paths: Paths,
 }
 
@@ -80,6 +89,118 @@ impl Route {
             service: Some(service),
             room: Some(clean_room(room)),
             ..Self::default()
+        }
+    }
+}
+
+/// Everything a guest needs to join, in one line to copy and paste: the
+/// room and join code, the host's direct addresses (its network address
+/// and any port its router opened), and the match service if the host uses
+/// one. Looks like `FL7K3QM2XPAAB4CD2345R4F...@play.example.com`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Invite {
+    pub room: String,
+    pub code: String,
+    pub addresses: Vec<SocketAddr>,
+    /// The match service as the host typed it (`host[:port]`).
+    pub service: Option<String>,
+}
+
+const B32: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+impl Invite {
+    pub fn encode(&self) -> String {
+        let mut bytes = Vec::new();
+        for a in self.addresses.iter().take(6) {
+            match a {
+                SocketAddr::V4(v) => {
+                    bytes.push(4);
+                    bytes.extend_from_slice(&v.ip().octets());
+                }
+                SocketAddr::V6(v) => {
+                    bytes.push(6);
+                    bytes.extend_from_slice(&v.ip().octets());
+                }
+            }
+            bytes.extend_from_slice(&a.port().to_be_bytes());
+        }
+        let mut out = format!("FL{}{}", self.room, self.code);
+        let (mut acc, mut bits) = (0u32, 0u32);
+        for b in bytes {
+            acc = (acc << 8) | u32::from(b);
+            bits += 8;
+            while bits >= 5 {
+                bits -= 5;
+                out.push(B32[((acc >> bits) & 31) as usize] as char);
+            }
+        }
+        if bits > 0 {
+            out.push(B32[((acc << (5 - bits)) & 31) as usize] as char);
+        }
+        if let Some(s) = self.service.as_ref().filter(|s| !s.trim().is_empty()) {
+            out.push('@');
+            out.push_str(s.trim());
+        }
+        out
+    }
+
+    /// Reads an invite, forgiving spaces, dashes and lower case.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (body, service) = match text.split_once('@') {
+            Some((b, s)) => (b, Some(s.trim().to_owned()).filter(|s| !s.is_empty())),
+            None => (text, None),
+        };
+        let body: String = body.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
+        let rest = body.strip_prefix("FL")?;
+        if rest.len() < 16 || !rest.bytes().all(|b| B32.contains(&b)) {
+            return None;
+        }
+        let (room, rest) = rest.split_at(8);
+        let (code, rest) = rest.split_at(8);
+        let mut bytes = Vec::new();
+        let (mut acc, mut bits) = (0u32, 0u32);
+        for c in rest.bytes() {
+            acc = (acc << 5) | B32.iter().position(|b| *b == c)? as u32;
+            bits += 5;
+            if bits >= 8 {
+                bits -= 8;
+                bytes.push((acc >> bits) as u8);
+            }
+        }
+        let mut addresses = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            let len = match bytes[i] {
+                4 => 4,
+                6 => 16,
+                _ => break,
+            };
+            let Some(chunk) = bytes.get(i + 1..i + 1 + len + 2) else { break };
+            let port = u16::from_be_bytes([chunk[len], chunk[len + 1]]);
+            let ip: IpAddr = if len == 4 {
+                IpAddr::from(<[u8; 4]>::try_from(&chunk[..4]).ok()?)
+            } else {
+                IpAddr::from(<[u8; 16]>::try_from(&chunk[..16]).ok()?)
+            };
+            if port != 0 && !ip.is_unspecified() {
+                addresses.push(SocketAddr::new(ip, port));
+            }
+            i += 1 + len + 2;
+        }
+        Some(Self { room: room.to_owned(), code: code.to_owned(), addresses, service })
+    }
+
+    /// The route to the host. `service` is the match service, already
+    /// looked up (it may need DNS, so the caller does it off the UI thread).
+    pub fn route(&self, service: Option<SocketAddr>) -> Route {
+        Route {
+            address: None,
+            service,
+            room: Some(clean_room(&self.room)),
+            addresses: self.addresses.clone(),
+            signal: Some(crate::signal::Rendezvous::new(&self.room, &self.code)),
+            paths: Paths::default(),
         }
     }
 }
@@ -406,6 +527,29 @@ pub(crate) fn dial(route: &Route, timeout: Duration) -> Result<(Conn, PathKind),
             });
         });
     }
+    if route.paths.direct {
+        for &address in route.addresses.iter().filter(|a| Some(**a) != route.address) {
+            outstanding += 1;
+            let (tx, room) = (tx.clone(), room.clone());
+            thread::spawn(move || {
+                let _ = tx.send(match direct(address, room.as_deref(), connect_each) {
+                    Ok(c) => Attempt::Won(c, PathKind::Direct),
+                    Err(e) => Attempt::Lost(format!("{address}: {e}")),
+                });
+            });
+        }
+    }
+    if let (true, Some(rv)) = (route.paths.punch, route.signal.clone()) {
+        outstanding += 1;
+        let (tx, done) = (tx.clone(), done.clone());
+        let time = timeout.max(crate::signal::PUNCH_TIME);
+        thread::spawn(move || {
+            let _ = tx.send(match crate::signal::dial(&rv, time, &done) {
+                Ok(s) => Attempt::Won(Conn::Udp(s), PathKind::Punched),
+                Err(e) => Attempt::Lost(e),
+            });
+        });
+    }
     if let (Some(service), Some(room)) = (route.service, room.clone()) {
         outstanding += 1;
         let (tx, done, paths, typed) = (tx.clone(), done.clone(), route.paths, route.address);
@@ -498,7 +642,9 @@ pub(crate) fn dial(route: &Route, timeout: Duration) -> Result<(Conn, PathKind),
     if outstanding == 0 {
         return Err("no address or room to connect to".into());
     }
-    let deadline = Instant::now() + timeout + Duration::from_secs(2);
+    let deadline = Instant::now()
+        + if route.signal.is_some() { timeout.max(crate::signal::PUNCH_TIME) } else { timeout }
+        + Duration::from_secs(2);
     let mut errors: Vec<String> = Vec::new();
     while outstanding > 0 {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -522,6 +668,7 @@ pub(crate) fn dial(route: &Route, timeout: Duration) -> Result<(Conn, PathKind),
     Err(errors
         .iter()
         .find(|e| e.starts_with("No game") || e.starts_with("The match service"))
+        .or_else(|| errors.iter().find(|e| e.starts_with("Both routers") || e.starts_with("the host did not answer")))
         .or(errors.first())
         .cloned()
         .unwrap_or_else(|| "could not reach the host".into()))
