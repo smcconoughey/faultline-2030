@@ -2134,8 +2134,12 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
     }
     if b.off {
         if let Some(lk) = art.icons.lock(ctx) {
-            let c = pos2(r.center().x, if b.icon.is_some() { r.center().y } else { r.top() + r.height() * 0.4 });
-            let lr = Rect::from_center_size(c, Vec2::splat(18.0));
+            // On text buttons the lock sits in the corner so the name stays readable.
+            let lr = if b.pic.is_some() {
+                Rect::from_center_size(pos2(r.center().x, r.top() + r.height() * 0.4), Vec2::splat(18.0))
+            } else {
+                Rect::from_center_size(pos2(r.right() - 10.0, r.top() + 10.0), Vec2::splat(13.0))
+            };
             p.image(lk.id(), lr.translate(Vec2::new(0.0, 1.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hexa(0x000000cc));
             p.image(lk.id(), lr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hex(0xd8e0e8));
         }
