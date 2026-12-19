@@ -13,7 +13,8 @@ import NAVAL from '../rust/data/naval.json';
 import BONUS from '../rust/data/bonus.json';
 import AIRSHIPS from '../rust/data/airships.json';
 import { airshipModel } from '../src/units/airships.js';
-import { shipModel, navalYardModel } from '../src/units/naval.js';
+import { shipModel } from '../src/units/naval.js';
+import { navalYardModel } from '../src/units/ports.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 

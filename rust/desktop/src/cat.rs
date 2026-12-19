@@ -80,7 +80,15 @@ pub fn bld_for(game: &Game, owner: usize, role: &str) -> Option<&'static Value> 
 /// Picture id: units by id, buildings `b_<role>`, powers `p_<id>`.
 pub fn pic_id(def: &Value) -> String {
     match s(def, "kind") {
-        "bld" => format!("b_{}", s(def, "role")),
+        "bld" => {
+            // Each faction's port has its own photo.
+            let own = format!("b_{}_{}", s(def, "role"), s(def, "f"));
+            if crate::art::embedded::ART.iter().any(|(n, _)| *n == own) {
+                own
+            } else {
+                format!("b_{}", s(def, "role"))
+            }
+        }
         "unit" => s(def, "id").to_owned(),
         _ => format!("p_{}", s(def, "id")),
     }
