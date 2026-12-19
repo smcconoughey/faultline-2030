@@ -146,27 +146,36 @@ pub struct SeatSetup {
     pub credits: i32,
     /// A computer opponent plays this seat from the first tick.
     pub ai: Option<u8>,
+    /// The map start (0-based, as numbered on the setup screen) this seat
+    /// begins at. `None` takes the first start no other seat asked for.
+    pub start: Option<u8>,
 }
 
 impl SeatSetup {
     pub fn human(faction: Faction, team: u8, credits: i32) -> Self {
-        Self { faction, general: None, team, credits, ai: None }
+        Self { faction, general: None, team, credits, ai: None, start: None }
     }
 }
 
+/// A seat as every peer builds it: its config, general, and the map start
+/// it was given (`None` takes the first free one).
+type SeatPlayer = (PlayerConfig, String, Option<u8>);
+
 /// Build the match every peer plays: same map, seed, seats and rules give
 /// the same game (checked against the host's fingerprint).
-fn setup_game(map: &str, seed: u32, players: &[(PlayerConfig, String)], rules: MatchRules) -> Result<Game, String> {
-    let mut game = Game::new_on_map(
+fn setup_game(map: &str, seed: u32, players: &[SeatPlayer], rules: MatchRules) -> Result<Game, String> {
+    let spots: Vec<Option<usize>> = players.iter().map(|(_, _, s)| s.map(usize::from)).collect();
+    let mut game = Game::new_on_map_at(
         Config {
             seed,
             half_extent_milli: 120_000,
-            players: players.iter().map(|(p, _)| p.clone()).collect(),
+            players: players.iter().map(|(p, _, _)| p.clone()).collect(),
         },
         map,
+        &spots,
     )
     .map_err(|e| format!("game setup: {e:?}"))?;
-    for (i, (_, general)) in players.iter().enumerate() {
+    for (i, (_, general, _)) in players.iter().enumerate() {
         if !general.is_empty() && *general != game.players[i].general {
             game.set_general(i, general)
                 .map_err(|_| format!("general {general} does not fit seat {i}"))?;
@@ -176,16 +185,16 @@ fn setup_game(map: &str, seed: u32, players: &[(PlayerConfig, String)], rules: M
     Ok(game)
 }
 
-fn players_json(players: &[(PlayerConfig, String)]) -> Value {
+fn players_json(players: &[SeatPlayer]) -> Value {
     Value::Array(
         players
             .iter()
-            .map(|(p, g)| json!({"faction":p.faction.key(),"team":p.team,"credits":p.starting_credits,"general":g}))
+            .map(|(p, g, start)| json!({"faction":p.faction.key(),"team":p.team,"credits":p.starting_credits,"general":g,"start":start}))
             .collect(),
     )
 }
 
-fn parse_players(v: &Value) -> Result<Vec<(PlayerConfig, String)>, String> {
+fn parse_players(v: &Value) -> Result<Vec<SeatPlayer>, String> {
     let list = v.as_array().ok_or("host omitted player setup")?;
     if list.len() > MAX_PLAYERS {
         return Err("too many players".into());
@@ -205,6 +214,10 @@ fn parse_players(v: &Value) -> Result<Vec<(PlayerConfig, String)>, String> {
                         .ok_or("invalid credits")?,
                 },
                 p["general"].as_str().unwrap_or("").chars().take(48).collect(),
+                match &p["start"] {
+                    Value::Null => None,
+                    v => Some(v.as_u64().and_then(|n| u8::try_from(n).ok()).ok_or("invalid start")?),
+                },
             ))
         })
         .collect()
@@ -519,7 +532,7 @@ pub struct LanHost {
     pub game: Game,
     pub seed: u32,
     pub rules: MatchRules,
-    setup_players: Vec<(PlayerConfig, String)>,
+    setup_players: Vec<SeatPlayer>,
     listener: TcpListener,
     discovery: Option<UdpSocket>,
     pub code: String,
@@ -606,16 +619,16 @@ impl LanHost {
         if seats[0].ai.is_some() {
             return Err("seat 0 is the host".into());
         }
-        let resolved: Vec<(PlayerConfig, String)> = seats
+        let resolved: Vec<SeatPlayer> = seats
             .iter()
-            .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default()))
+            .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default(), s.start))
             .collect();
         let game = setup_game(map_id, seed, &resolved, MatchRules::default())?;
-        let setup_players: Vec<(PlayerConfig, String)> = game
+        let setup_players: Vec<SeatPlayer> = game
             .players
             .iter()
             .zip(&resolved)
-            .map(|(p, (cfg, _))| (cfg.clone(), p.general.clone()))
+            .map(|(p, (cfg, _, start))| (cfg.clone(), p.general.clone(), *start))
             .collect();
         // A busy port (another game open on this computer) falls back to
         // any free port; the advert carries the real one.
@@ -773,17 +786,17 @@ impl LanHost {
         if self.started || self.game.tick > 0 {
             return Err("the match has already started".into());
         }
-        let resolved: Vec<(PlayerConfig, String)> = self
+        let resolved: Vec<SeatPlayer> = self
             .setups
             .iter()
-            .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default()))
+            .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default(), s.start))
             .collect();
         let game = setup_game(&self.map_id, self.seed, &resolved, self.rules)?;
         self.setup_players = game
             .players
             .iter()
             .zip(&resolved)
-            .map(|(p, (cfg, _))| (cfg.clone(), p.general.clone()))
+            .map(|(p, (cfg, _, start))| (cfg.clone(), p.general.clone(), *start))
             .collect();
         self.game = game;
         self.lockstep = Lockstep::default();
