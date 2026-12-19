@@ -1,4 +1,6 @@
-//! Ground work: dozers clearing trees and rock, blasts knocking trees down.
+//! Ground work: building pads graded flat, dozers clearing trees and rock,
+//! blasts knocking trees down.
+use faultline_core::sim::footprint::Footprint;
 use faultline_core::terrain::{Clearable, FELLED, FOREST};
 use faultline_core::*;
 
@@ -57,6 +59,23 @@ fn hq(g: &Game, owner: usize) -> (i32, i32) {
         .unwrap()
 }
 
+/// Heights of every grid vertex inside a footprint.
+fn pad_heights(t: &terrain::TerrainMap, foot: &Footprint) -> Vec<f32> {
+    let mut out = Vec::new();
+    for iz in 0..=t.n {
+        for ix in 0..=t.n {
+            let (x, z) = (
+                ix as i32 * 2000 - t.half_extent_milli,
+                iz as i32 * 2000 - t.half_extent_milli,
+            );
+            if foot.contains(x, z, 0) {
+                out.push(t.vertex(ix, iz));
+            }
+        }
+    }
+    out
+}
+
 /// Nearest forest cell to a point that a dozer can drive up to.
 fn forest_near(g: &Game, x: i32, z: i32) -> (i32, i32) {
     let t = g.terrain.as_ref().unwrap();
@@ -78,6 +97,103 @@ fn forest_near(g: &Game, x: i32, z: i32) -> (i32, i32) {
         }
     }
     best.expect("a forest on the map").1
+}
+
+#[test]
+fn buildings_sit_on_a_flat_pad_even_on_a_slope() {
+    // Tripoint has hills: find the slope a barracks fits on with the most
+    // fall across its footprint.
+    for map in ["tripoint", "dustdevil"] {
+        let mut g = game(map);
+        let def = data::GameCatalog::embedded()
+            .building("coalition_barracks")
+            .unwrap();
+        let t = g.terrain.as_ref().unwrap().clone();
+        let mut best: Option<(f32, i32, i32)> = None;
+        for cz in 4..t.n as i32 - 4 {
+            for cx in 4..t.n as i32 - 4 {
+                let (x, z) = t.cell_center(cx, cz);
+                let (x, z) = (x / 2000 * 2000, z / 2000 * 2000);
+                if g.placement_facing(def, x, z, 0).is_none() {
+                    continue;
+                }
+                let hs = pad_heights(&t, &Footprint::new(x, z, 4000, 0));
+                let fall = hs.iter().copied().fold(f32::MIN, f32::max)
+                    - hs.iter().copied().fold(f32::MAX, f32::min);
+                if best.is_none_or(|(bf, ..)| fall > bf) {
+                    best = Some((fall, x, z));
+                }
+            }
+        }
+        let (fall, x, z) = best.unwrap();
+        assert!(
+            fall > 0.5,
+            "{map}: wanted a real slope, steepest pad falls {fall} m"
+        );
+        let b = spawn(&mut g, "coalition_barracks", x, z);
+        let t = g.terrain.as_ref().unwrap();
+        let e = &g.entities[&b];
+        let hs = pad_heights(t, &Footprint::new(e.x, e.z, 4000, e.facing));
+        let (lo, hi) = (
+            hs.iter().copied().fold(f32::MAX, f32::min),
+            hs.iter().copied().fold(f32::MIN, f32::max),
+        );
+        assert!(
+            hi - lo < 1e-4,
+            "{map}: pad not flat ({lo}..{hi}, fell {fall} before)"
+        );
+        // Ground along every edge of the footprint is the pad height too.
+        let pad = t.height_at(x, z);
+        for k in -4..=4 {
+            for (px, pz) in [
+                (x + k * 1000, z - 3990),
+                (x + k * 1000, z + 3990),
+                (x - 3990, z + k * 1000),
+                (x + 3990, z + k * 1000),
+            ] {
+                let h = t.height_at(px, pz);
+                assert!(
+                    (h - pad).abs() < 1e-3,
+                    "{map}: edge ({px},{pz}) at {h}, pad {pad}"
+                );
+            }
+        }
+        assert!(t.revision > 0);
+    }
+}
+
+#[test]
+fn start_bases_and_civilian_buildings_stand_flat() {
+    let g = game("crossroads");
+    let t = g.terrain.as_ref().unwrap();
+    for e in g
+        .entities
+        .values()
+        .filter(|e| e.kind == EntityKind::Building)
+    {
+        let id = e.catalog_id.as_deref().unwrap();
+        let def = data::GameCatalog::embedded().building(id).unwrap();
+        let half = (def["size"].as_f64().unwrap() * 1000.0) as i32;
+        let hs = pad_heights(t, &Footprint::new(e.x, e.z, half, e.facing));
+        let (lo, hi) = (
+            hs.iter().copied().fold(f32::MAX, f32::min),
+            hs.iter().copied().fold(f32::MIN, f32::max),
+        );
+        assert!(hi - lo < 1e-4, "{id} pad {lo}..{hi}");
+    }
+    // Every civilian site: the corners of its cells agree.
+    for c in &t.civ {
+        let (cx, cz) = t.world_cell(c.x, c.z);
+        let (lo, hi) = t.cell_relief(cx, cz);
+        assert!(
+            hi - lo < 1e-4,
+            "{} at ({}, {}) relief {}",
+            c.kind,
+            c.x,
+            c.z,
+            hi - lo
+        );
+    }
 }
 
 #[test]

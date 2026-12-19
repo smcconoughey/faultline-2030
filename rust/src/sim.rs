@@ -1635,6 +1635,7 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        game.grade_civ_sites();
         game.vision = Vision::new(
             terrain.half_extent_milli,
             game.players
@@ -1854,6 +1855,9 @@ impl Game {
                     u.tac.expires = self.tick + (life * f64::from(TICKS_PER_SECOND)) as u64;
                 }
             }
+        }
+        if kind == EntityKind::Building {
+            self.grade_pad(id);
         }
         Ok(id)
     }
@@ -2481,6 +2485,7 @@ impl Game {
                 facing,
             },
         );
+        self.grade_pad(target);
         Ok((target, eligible))
     }
 

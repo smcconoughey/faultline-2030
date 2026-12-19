@@ -169,9 +169,7 @@ pub struct Frame {
     pub sprites: Vec<crate::fx::Sprite>,
     pub time: f32,
     pub shadows: bool,
-    /// Ground levelled under buildings, when any is.
-    pub relief: Option<Arc<crate::pads::Relief>>,
-    /// The match's ground (fallen and cleared trees, broken rock), when
+    /// The match's ground (graded pads, cleared and fallen trees), when
     /// there is a match.
     pub ground: Option<Arc<crate::ground::Ground>>,
 }
@@ -235,34 +233,37 @@ struct MapRes {
     group: wgpu::BindGroup,
     /// Trees, rocks and clutter: one instance buffer, drawn by part ranges.
     scenery: Option<(wgpu::Buffer, Vec<(u32, u32, u32)>)>,
-    /// Scenery as the map placed it, and which of it may be cleared or
-    /// moved when the ground under it is levelled (not the town).
-    scenery_src: Vec<(Inst, bool)>,
-    /// Trees and rocks as the match has left them (see `ground.rs`).
-    live: Live,
-    heights: Tex,
-    splat: Tex,
-    relief: u64,
     base: Globals,
+    /// What the match has done to the ground, mirrored here.
+    live: Live,
 }
 
-/// What each scenery instance is, trees as placed and how they now stand.
+/// The ground as drawn, kept in step with the sim's (see `ground.rs`).
 struct Live {
-    meta: Vec<crate::ground::Meta>,
-    trees: Vec<crate::ground::Tree>,
-    poses: Vec<crate::ground::Pose>,
-    /// The map's own blocker codes (rock a dozer broke up is hidden).
-    orig: Vec<u8>,
+    htex: Tex,
+    /// Ground layer weights (RGBA: earth, rock, road, paving), painted with
+    /// churned earth where dozers and blasts have been.
+    splat: Tex,
+    splat_px: Vec<u8>,
+    /// Heights as drawn (eased to the rim at the edge), v x v.
+    hts: Vec<f32>,
     rev: Option<u32>,
     blk: Vec<u8>,
     fallen: std::collections::BTreeMap<u32, faultline_core::terrain::Fall>,
+    /// The scenery buffer's instances and what each is.
+    insts: Vec<Inst>,
+    meta: Vec<crate::ground::Meta>,
+    trees: Vec<crate::ground::Tree>,
+    poses: Vec<crate::ground::Pose>,
+    /// Foliage hue of each tree as placed.
+    hue: Vec<[f32; 4]>,
     /// Trees coming down: tree, from, to, start time.
     anims: Vec<(u32, crate::ground::Pose, crate::ground::Pose, f32)>,
 }
 
 struct Tex {
-    tex: wgpu::Texture,
     view: wgpu::TextureView,
+    tex: wgpu::Texture,
 }
 
 pub struct Resources {
@@ -373,7 +374,7 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, w: u32, h: u
         dimension: Some(if array { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }),
         ..Default::default()
     });
-    Tex { tex, view }
+    Tex { view, tex }
 }
 
 /// The browser's `noiseTex()`: four channels of tiling value-noise fBm.
@@ -759,10 +760,9 @@ pub fn civ_inst() -> Inst {
     inst
 }
 
-/// Scenery instances (trees, rocks, clutter) for a map, as draws.
-/// The map's scenery, and how many of the draws at the front are trees,
-/// rocks and clutter (the rest, town and bridges, stay where they are).
-pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, usize, Vec<crate::ground::Meta>, Vec<crate::ground::Tree>) {
+/// Scenery instances (trees, rocks, clutter) for a map, as draws, with
+/// what each is (parallel to the draws) and the trees as placed.
+pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::ground::Meta>, Vec<crate::ground::Tree>) {
     use crate::ground::Meta;
     let models = assets3d::models();
     let mut out = Vec::new();
@@ -816,7 +816,6 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, usize, Vec<c
             place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
         }
     }
-    let loose = out.len();
     meta.resize(out.len(), Meta::Shift);
     // Civilian buildings nobody can enter (silos, tanks, container stacks,
     // ruins) are scenery; the garrisonable ones are drawn each frame.
@@ -833,6 +832,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, usize, Vec<c
             out.push(Draw { part: model.first + k as u32, inst });
         }
     }
+    meta.resize(out.len(), Meta::Shift);
     // Bridges: 6 m deck bays end to end with a pier under every second one,
     // and a ramp bay from each end down into the ground.
     if let Some(mi) = models.get("prop:bridge") {
@@ -868,23 +868,27 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, usize, Vec<c
         }
     }
     meta.resize(out.len(), Meta::Fixed);
-    (out, loose, meta, trees)
+    (out, meta, trees)
 }
 
-/// Terrain vertices for a height grid, eased down to the rim at the edge,
-/// and the height texture: R water depth (-6..6), G land (-6..18) for relief shading.
-fn terrain_mesh(w: &World, ht: &[f32]) -> (Vec<TerrVertex>, Vec<u8>) {
-    let (n, v, half) = (w.n, w.v, w.half);
-    let cs = 2.0f32;
+/// Heights as drawn: the grid `src` (v x v), eased down to the rim height
+/// over the outermost cells.
+fn eased_heights(w: &World, src: &[f32]) -> Vec<f32> {
+    let (n, v) = (w.n, w.v);
     let edge = edge_height(w);
     let mut hts = vec![0f32; v * v];
     for iz in 0..v {
         for ix in 0..v {
             let e = ix.min(iz).min(n - ix).min(n - iz) as f32;
-            let h = ht[iz * v + ix];
+            let h = src[iz * v + ix];
             hts[iz * v + ix] = edge + (h - edge) * sstep(0.0, 3.0, e);
         }
     }
+    hts
+}
+
+fn terrain_verts(hts: &[f32], v: usize, half: f32) -> Vec<TerrVertex> {
+    let cs = 2.0f32;
     let mut verts = Vec::with_capacity(v * v);
     for iz in 0..v {
         for ix in 0..v {
@@ -895,38 +899,30 @@ fn terrain_mesh(w: &World, ht: &[f32]) -> (Vec<TerrVertex>, Vec<u8>) {
             verts.push(TerrVertex { pos: [ix as f32 * cs - half, hts[iz * v + ix], iz as f32 * cs - half, 0.0], nrm: [nrm.x, nrm.y, nrm.z, 0.0] });
         }
     }
-    let hd: Vec<u8> = hts.iter().flat_map(|h| {
-        let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
-        let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-        [c, l, c, 255]
-    }).collect();
-    (verts, hd)
+    verts
 }
 
-/// Scenery where the ground was levelled: cleared off building sites,
-/// moved up or down with the banks round them.
-fn reseat(w: &World, r: &crate::pads::Relief, src: &[(Inst, bool)]) -> Vec<Inst> {
-    src.iter()
-        .map(|(inst, movable)| {
-            let mut i = *inst;
-            if !movable {
-                return i;
-            }
-            let (x, z) = (i.m[3][0], i.m[3][2]);
-            if r.clear.iter().any(|p| (p.x - x).abs() < 40.0 && (p.z - z).abs() < 40.0 && p.out(x, z) <= 0.0) {
-                i.m = [[0.0; 4]; 4];
-            } else {
-                i.m[3][1] += crate::pads::delta(w, r, x, z);
-            }
-            i
+/// R: water depth range (-6..6), G: full land range (-6..18) for relief shading.
+fn height_texels(hts: &[f32]) -> Vec<u8> {
+    hts.iter()
+        .flat_map(|h| {
+            let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
+            let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+            [c, l, c, 255]
         })
         .collect()
 }
 
-fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView) -> MapRes {
+fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView, ground: Option<&crate::ground::Ground>) -> MapRes {
     let (n, v, half) = (w.n, w.v, w.half);
     let edge = edge_height(&w);
-    let (verts, hd) = terrain_mesh(&w, &w.ht);
+    // The match's own heights when there is one (graded pads), else the map's.
+    let src: &[f32] = match ground {
+        Some(g) if g.heights.len() == v * v => &g.heights,
+        _ => &w.ht,
+    };
+    let hts = eased_heights(&w, src);
+    let verts = terrain_verts(&hts, v, half);
     let mut idx = Vec::with_capacity(n * n * 6);
     for z in 0..n as u32 {
         for x in 0..n as u32 {
@@ -958,6 +954,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let sp = w.splat_size;
     let splat = texture(device, queue, "splat", sp, sp, 1, &w.splat, lin, false, false);
+    let hd = height_texels(&hts);
     let htex = texture(device, queue, "heights", v as u32, v as u32, 1, &hd, lin, false, false);
     let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let size = 1024u32;
@@ -1056,142 +1053,289 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&res.drift.2) },
         ],
     });
-    let (mut sc, loose, mut meta, mut trees) = scenery(&w, &look);
-    let fixed: std::collections::HashSet<u32> = sc[loose..].iter().map(|d| d.part).collect();
-    sc.extend(crate::dressing::ground_cover(&w, &look));
-    meta.resize(sc.len(), crate::ground::Meta::Shift);
-    // Sorted by part (as `pack` sorts, stably), each instance's meta beside it.
-    let mut paired: Vec<(Draw, crate::ground::Meta)> = sc.drain(..).zip(meta).collect();
-    paired.sort_by_key(|(d, _)| d.part);
-    let (s2, meta): (Vec<Draw>, Vec<crate::ground::Meta>) = paired.into_iter().unzip();
-    sc = s2;
-    for (k, m) in meta.iter().enumerate() {
+    let (mut sc, mut meta, mut trees) = scenery(&w, &look);
+    let cover = crate::dressing::ground_cover(&w, &look);
+    meta.resize(sc.len() + cover.len(), crate::ground::Meta::Shift);
+    sc.extend(cover);
+    if std::env::var_os("FL_COUNT").is_some() {
+        eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
+    }
+    // Sort by part, keeping each instance's meta beside it.
+    let mut order: Vec<usize> = (0..sc.len()).collect();
+    order.sort_by_key(|&i| sc[i].part);
+    let mut ranges: Vec<(u32, u32, u32)> = Vec::new();
+    let mut insts = Vec::with_capacity(sc.len());
+    let mut metas = Vec::with_capacity(sc.len());
+    for &i in &order {
+        let d = &sc[i];
+        match ranges.last_mut() {
+            Some(r) if r.0 == d.part => r.2 += 1,
+            _ => ranges.push((d.part, insts.len() as u32, 1)),
+        }
+        insts.push(d.inst);
+        metas.push(meta[i]);
+    }
+    drop(sc);
+    // Onto the match's ground: everything rides from the map's heights to
+    // the drawn ones (graded civilian pads at the start).
+    let base_hts = eased_heights(&w, &w.ht);
+    for (k, m) in metas.iter().enumerate() {
         if let crate::ground::Meta::Tree(t) = m {
             trees[*t as usize].insts.push(k as u32);
         }
     }
-    let live = Live {
-        meta,
-        poses: vec![crate::ground::Pose::Standing; trees.len()],
-        trees,
-        orig: faultline_core::terrain::TerrainMap::embedded(id).map(|t| t.blockers().to_vec()).unwrap_or_default(),
+    for t in &mut trees {
+        t.y += crate::ground::sample(&hts, v, half, t.x, t.z) - crate::ground::sample(&base_hts, v, half, t.x, t.z);
+    }
+    for (inst, m) in insts.iter_mut().zip(&metas) {
+        if matches!(m, crate::ground::Meta::Shift | crate::ground::Meta::Rock(_)) {
+            let (x, z) = (inst.m[3][0], inst.m[3][2]);
+            inst.m[3][1] += crate::ground::sample(&hts, v, half, x, z) - crate::ground::sample(&base_hts, v, half, x, z);
+        }
+    }
+    let hue: Vec<[f32; 4]> = trees.iter().map(|t| t.insts.first().map_or([1.0; 4], |&k| insts[k as usize].dust)).collect();
+    let mut live = Live {
+        htex,
+        splat,
+        splat_px: w.splat.clone(),
+        hts,
         rev: None,
         blk: Vec::new(),
         fallen: Default::default(),
+        insts,
+        meta: metas,
+        poses: vec![crate::ground::Pose::Standing; trees.len()],
+        trees,
+        hue,
         anims: Vec::new(),
     };
-    if std::env::var_os("FL_COUNT").is_some() {
-        eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
-    }
-    let scenery = (!sc.is_empty()).then(|| {
-        let (insts, ranges) = pack(&mut sc);
-        (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), ranges)
-    });
-    sc.sort_by_key(|d| d.part);
-    let scenery_src = sc.iter().map(|d| (d.inst, !fixed.contains(&d.part))).collect();
-    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, scenery, scenery_src, live, heights: htex, splat, relief: 0, base }
-}
-
-/// The scenery buffer as it stands now: levelled ground (`reseat`), trees
-/// in their poses, rock that was broken up gone.
-fn compose(map: &MapRes, r: Option<&crate::pads::Relief>, time: f32) -> Vec<Inst> {
-    let w = &map.world;
-    let mut out = match r {
-        Some(r) => reseat(w, r, &map.scenery_src),
-        None => map.scenery_src.iter().map(|(i, _)| *i).collect(),
-    };
-    let live = &map.live;
-    for i in 0..live.trees.len() {
-        let pose = live.poses[i];
-        let anim = live.anims.iter().find(|a| a.0 == i as u32);
-        if pose == crate::ground::Pose::Standing && anim.is_none() {
-            continue;
-        }
-        for (k, inst) in tree_insts(map, r, i, time) {
-            out[k as usize] = inst;
-        }
-    }
-    for (k, m) in live.meta.iter().enumerate() {
-        if let crate::ground::Meta::Rock(c) = m {
-            let c = *c as usize;
-            if live.orig.get(c) == Some(&2) && live.blk.get(c) == Some(&0) {
-                out[k].m = [[0.0; 4]; 4];
-            }
-        }
-    }
-    out
-}
-
-/// Tree `i`'s instances for its pose now (mid-fall if it is coming down).
-fn tree_insts(map: &MapRes, r: Option<&crate::pads::Relief>, i: usize, time: f32) -> Vec<(u32, Inst)> {
-    use crate::ground::Pose;
-    let live = &map.live;
-    let mut t = live.trees[i].clone();
-    // Levelled away for a building: stays gone.
-    if let Some(r) = r {
-        if r.clear.iter().any(|p| (p.x - t.x).abs() < 40.0 && (p.z - t.z).abs() < 40.0 && p.out(t.x, t.z) <= 0.0) {
-            return t.insts.iter().map(|&k| (k, Inst { m: [[0.0; 4]; 4], ..map.scenery_src[k as usize].0 })).collect();
-        }
-        t.y += crate::pads::delta(&map.world, r, t.x, t.z);
-    }
-    let fall = live.fallen.get(&t.cell);
-    let (from, to, age) = match live.anims.iter().find(|a| a.0 == i as u32) {
-        Some(&(_, from, to, start)) => (from, to, (time - start).max(0.0)),
-        None => (live.poses[i], live.poses[i], 1e3),
-    };
-    let from = if from == to { Pose::Standing } else { from };
-    let m = crate::ground::animate_fall(&t, from, to, fall, age).to_cols_array_2d();
-    let down = matches!(to, Pose::Down { .. });
-    t.insts
-        .iter()
-        .map(|&k| {
-            let mut inst = map.scenery_src[k as usize].0;
-            inst.m = m;
-            if down {
-                crate::ground::wilt(&mut inst, 0.35);
-            }
-            (k, inst)
-        })
-        .collect()
-}
-
-/// Start trees coming down as the match fells or clears them, break up
-/// rock, and move falls in progress on a frame.
-fn update_trees(map: &mut MapRes, queue: &wgpu::Queue, r: Option<&crate::pads::Relief>, g: Option<&crate::ground::Ground>, time: f32) {
-    let mut rewrite = false;
-    if let Some(g) = g.filter(|g| map.live.rev != Some(g.rev)) {
-        let live = &mut map.live;
-        let first = live.rev.is_none();
-        live.fallen = g.fallen.clone();
+    // Trees already down when the map is built lie where they fell.
+    if let Some(g) = ground {
         for i in 0..live.trees.len() {
-            let now = crate::ground::pose(g, live.trees[i].cell);
+            let p = crate::ground::pose(g, live.trees[i].cell);
+            if p != crate::ground::Pose::Standing {
+                live.poses[i] = p;
+                let f = g.fallen.get(&live.trees[i].cell).copied();
+                pose_tree(&mut live, i, crate::ground::Pose::Standing, p, f.as_ref(), 1e3);
+            }
+        }
+        let orig = faultline_core::terrain::TerrainMap::embedded(id).ok();
+        if let Some(o) = &orig {
+            let mut any = false;
+            for (c, (&was, &now)) in o.blockers().iter().zip(&g.blockers).enumerate() {
+                let k = churn_of(was, now);
+                if k > 0.0 {
+                    churn(&mut live.splat_px, w.splat_size, n, c as u32, k);
+                    any = true;
+                }
+            }
+            if any {
+                upload_splat(queue, &live, w.splat_size);
+            }
+        }
+        for (i, m) in live.meta.iter().enumerate() {
+            if let crate::ground::Meta::Rock(c) = m {
+                let was = orig.as_ref().and_then(|t| t.blockers().get(*c as usize).copied());
+                if was == Some(2) && g.blockers.get(*c as usize) == Some(&0) {
+                    live.insts[i].m = [[0.0; 4]; 4];
+                }
+            }
+        }
+        live.rev = Some(g.rev);
+        live.blk = g.blockers.clone();
+        live.fallen = g.fallen.clone();
+    }
+    let scenery = (!live.insts.is_empty()).then(|| {
+        (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), ranges)
+    });
+    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, scenery, base, live }
+}
+
+/// Set tree `i`'s instances to its pose `age` seconds into going from
+/// `from` to `to` (CPU copy only).
+fn pose_tree(live: &mut Live, i: usize, from: crate::ground::Pose, to: crate::ground::Pose, fall: Option<&faultline_core::terrain::Fall>, age: f32) {
+    let t = &live.trees[i];
+    let m = crate::ground::animate_fall(t, from, to, fall, age);
+    let down = matches!(to, crate::ground::Pose::Down { .. });
+    for &k in &t.insts {
+        let inst = &mut live.insts[k as usize];
+        inst.m = m.to_cols_array_2d();
+        inst.dust = live.hue[i];
+        if down {
+            crate::ground::wilt(inst, 0.35);
+        }
+    }
+}
+
+/// Paint churned earth over map cell `cell` (n x n grid) into the splat:
+/// `k` of the way to bare earth, rock scraped off with it.
+fn churn(px: &mut [u8], size: u32, n: usize, cell: u32, k: f32) {
+    let (cx, cz) = ((cell as usize % n) as f32, (cell as usize / n) as f32);
+    let per = size as f32 / n as f32;
+    let (x0, z0) = ((cx + 0.5) * per, (cz + 0.5) * per);
+    let r = per * 1.25;
+    let (lo_x, hi_x) = ((x0 - r).floor().max(0.0) as u32, ((x0 + r).ceil() as u32).min(size - 1));
+    let (lo_z, hi_z) = ((z0 - r).floor().max(0.0) as u32, ((z0 + r).ceil() as u32).min(size - 1));
+    for tz in lo_z..=hi_z {
+        for tx in lo_x..=hi_x {
+            let (dx, dz) = (tx as f32 + 0.5 - x0, tz as f32 + 0.5 - z0);
+            let d = (dx * dx + dz * dz).sqrt() / r;
+            if d >= 1.0 {
+                continue;
+            }
+            // Ragged edge: a little hash noise on the falloff.
+            let h = ((tx.wrapping_mul(73_856_093) ^ tz.wrapping_mul(19_349_663)) % 1000) as f32 / 1000.0;
+            let w = (k * (1.0 - d * d) * (0.8 + 0.4 * h)).clamp(0.0, 1.0);
+            let i = ((tz * size + tx) * 4) as usize;
+            px[i] = (f32::from(px[i]) + (255.0 - f32::from(px[i])) * w) as u8;
+            px[i + 1] = (f32::from(px[i + 1]) * (1.0 - w)) as u8;
+        }
+    }
+}
+
+fn upload_splat(queue: &wgpu::Queue, live: &Live, size: u32) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &live.splat.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        &live.splat_px,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) },
+        wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+    );
+}
+
+/// How much churned earth a change of a cell's blocker code leaves: a
+/// dozer's work scrapes it bare, a tree blown down tears up a little.
+fn churn_of(was: u8, now: u8) -> f32 {
+    use faultline_core::terrain::{FELLED, FOREST};
+    match (was, now) {
+        (FOREST | FELLED | 2, 0) => 0.9,
+        (FOREST, FELLED) => 0.45,
+        _ => 0.0,
+    }
+}
+
+/// Upload scenery instances `idx` (sorted) to the GPU in contiguous runs.
+fn upload_insts(queue: &wgpu::Queue, buf: &wgpu::Buffer, insts: &[Inst], idx: &mut Vec<u32>) {
+    idx.sort_unstable();
+    idx.dedup();
+    let size = std::mem::size_of::<Inst>() as u64;
+    let mut i = 0;
+    while i < idx.len() {
+        let start = idx[i];
+        let mut end = start;
+        while i + 1 < idx.len() && idx[i + 1] == end + 1 {
+            i += 1;
+            end = idx[i];
+        }
+        queue.write_buffer(buf, u64::from(start) * size, bytemuck::cast_slice(&insts[start as usize..=end as usize]));
+        i += 1;
+    }
+}
+
+/// Bring the drawn ground in step with the match's: reshape the terrain
+/// where pads were graded or banks cut, move scenery with it, start trees
+/// falling or being dragged off, break up rock. Then advance the falls.
+fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::ground::Ground>, time: f32) {
+    use crate::ground::{Meta, Pose};
+    let (v, half) = (map.world.v, map.world.half);
+    let live = &mut map.live;
+    let mut dirty: Vec<u32> = Vec::new();
+    if let Some(g) = g.filter(|g| live.rev != Some(g.rev) && g.heights.len() == v * v) {
+        let hts = eased_heights(&map.world, &g.heights);
+        if hts != live.hts {
+            let verts = terrain_verts(&hts, v, half);
+            queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &height_texels(&hts),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(v as u32 * 4), rows_per_image: Some(v as u32) },
+                wgpu::Extent3d { width: v as u32, height: v as u32, depth_or_array_layers: 1 },
+            );
+            for (k, (inst, m)) in live.insts.iter_mut().zip(&live.meta).enumerate() {
+                if matches!(m, Meta::Shift | Meta::Rock(_)) && inst.m[3][3] != 0.0 {
+                    let (x, z) = (inst.m[3][0], inst.m[3][2]);
+                    let d = crate::ground::sample(&hts, v, half, x, z) - crate::ground::sample(&live.hts, v, half, x, z);
+                    if d.abs() > 1e-4 {
+                        inst.m[3][1] += d;
+                        dirty.push(k as u32);
+                    }
+                }
+            }
+            for i in 0..live.trees.len() {
+                let t = &live.trees[i];
+                let d = crate::ground::sample(&hts, v, half, t.x, t.z) - crate::ground::sample(&live.hts, v, half, t.x, t.z);
+                if d.abs() > 1e-4 {
+                    live.trees[i].y += d;
+                    let p = live.poses[i];
+                    let f = g.fallen.get(&live.trees[i].cell).copied();
+                    pose_tree(live, i, p, p, f.as_ref(), 1e3);
+                    dirty.extend(live.trees[i].insts.iter().copied());
+                }
+            }
+            live.hts = hts;
+        }
+        // Trees whose cell changed: start them coming down (a fall long
+        // ago, after a rejoin, is shown where it ended).
+        for i in 0..live.trees.len() {
+            let cell = live.trees[i].cell;
+            let now = crate::ground::pose(g, cell);
             let was = live.poses[i];
             if now == was {
                 continue;
             }
+            let recent = g.fallen.get(&cell).is_some_and(|f| g.tick.saturating_sub(f.tick) < 90);
             live.poses[i] = now;
-            let recent = !first && g.fallen.get(&live.trees[i].cell).is_some_and(|f| g.tick.saturating_sub(f.tick) < 90);
             if recent {
                 live.anims.retain(|a| a.0 != i as u32);
                 live.anims.push((i as u32, was, now, time));
+            } else {
+                pose_tree(live, i, was, now, g.fallen.get(&cell), 1e3);
+                dirty.extend(live.trees[i].insts.iter().copied());
             }
         }
-        live.blk = g.blockers.clone();
+        // Churned earth where trees came down or dozers worked.
+        let n = map.world.n;
+        let mut painted = false;
+        for (c, (&was, &now)) in live.blk.iter().zip(&g.blockers).enumerate() {
+            let k = churn_of(was, now);
+            if k > 0.0 {
+                churn(&mut live.splat_px, map.world.splat_size, n, c as u32, k);
+                painted = true;
+            }
+        }
+        if painted {
+            upload_splat(queue, live, map.world.splat_size);
+        }
+        // Rock a dozer broke up.
+        for (k, m) in live.meta.iter().enumerate() {
+            if let Meta::Rock(c) = m {
+                let c = *c as usize;
+                if live.blk.get(c) == Some(&2) && g.blockers.get(c) == Some(&0) {
+                    live.insts[k].m = [[0.0; 4]; 4];
+                    dirty.push(k as u32);
+                }
+            }
+        }
         live.rev = Some(g.rev);
-        rewrite = true;
+        live.blk = g.blockers.clone();
+        live.fallen = g.fallen.clone();
     }
-    let Some((buf, _)) = &map.scenery else { return };
-    if rewrite {
-        queue.write_buffer(buf, 0, bytemuck::cast_slice(&compose(map, r, time)));
-    } else {
-        let size = std::mem::size_of::<Inst>() as u64;
-        for &(i, ..) in &map.live.anims {
-            for (k, inst) in tree_insts(map, r, i as usize, time) {
-                queue.write_buffer(buf, u64::from(k) * size, bytemuck::bytes_of(&inst));
-            }
+    // Falls in progress.
+    let mut done = Vec::new();
+    for (n, (i, from, to, start)) in live.anims.clone().into_iter().enumerate() {
+        let age = (time - start).max(0.0);
+        let fall = live.fallen.get(&live.trees[i as usize].cell).copied();
+        pose_tree(live, i as usize, from, to, fall.as_ref(), age);
+        dirty.extend(live.trees[i as usize].insts.iter().copied());
+        if age > 3.0 || matches!((from, to), (Pose::Down { .. }, Pose::Down { .. })) {
+            done.push(n);
         }
     }
-    map.live.anims.retain(|a| time - a.3 < 3.0);
+    for n in done.into_iter().rev() {
+        live.anims.swap_remove(n);
+    }
+    if let (false, Some((buf, _))) = (dirty.is_empty(), &map.scenery) {
+        upload_insts(queue, buf, &live.insts, &mut dirty);
+    }
 }
 
 /// Sort draws by part and return the instance array with (part, start, count) ranges.
@@ -1303,32 +1447,11 @@ impl CallbackTrait for Frame {
         }
         if fow_new || res.map.as_ref().is_none_or(|m| m.id != self.map_id || !Arc::ptr_eq(&m.world, &self.world)) {
             let fow = &res.fow.as_ref().expect("made above").3;
-            let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow);
+            let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
             res.map = Some(map);
         }
-        if let (Some(map), Some(r)) = (res.map.as_mut(), &self.relief) {
-            if r.ver != map.relief && r.ht.len() == map.world.ht.len() && r.splat.len() == map.world.splat.len() {
-                map.relief = r.ver;
-                let w = map.world.clone();
-                let (verts, hd) = terrain_mesh(&w, &r.ht);
-                queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
-                let put = |t: &Tex, size: u32, data: &[u8]| {
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo { texture: &t.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                        data,
-                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) },
-                        wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
-                    );
-                };
-                put(&map.heights, w.v as u32, &hd);
-                put(&map.splat, w.splat_size, &r.splat);
-                if let Some((buf, _)) = &map.scenery {
-                    queue.write_buffer(buf, 0, bytemuck::cast_slice(&compose(map, Some(r), self.time)));
-                }
-            }
-        }
         if let Some(map) = res.map.as_mut() {
-            update_trees(map, queue, self.relief.as_deref(), self.ground.as_deref(), self.time);
+            refresh_ground(map, queue, self.ground.as_deref(), self.time);
         }
         // Instances.
         let mut draws = self.draws.clone();
