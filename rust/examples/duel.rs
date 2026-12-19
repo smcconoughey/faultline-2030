@@ -1,5 +1,7 @@
 //! Even-money skirmish: `duel <factionA> <unitA> <factionB> <unitB> [budget]`.
 //! Spawns as many of each as the budget buys, face to face, and fights to the end.
+//! The two spots are not equal ground (the east side wins mirror fights), so
+//! run both orders, or set FL_FLIP=1 to swap the spots.
 use faultline_core::*;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -35,12 +37,13 @@ fn main() {
         t.cell_center(cx, cz)
     };
     let mut ids = [vec![], vec![]];
-    for (p, unit, dx) in [(0usize, &a[2], -25_000), (1, &a[4], 25_000)] {
+    let flip = if std::env::var("FL_FLIP").is_ok() { -1 } else { 1 };
+    for (p, unit, dx) in [(0usize, &a[2], -25_000 * flip), (1, &a[4], 25_000 * flip)] {
         let def = cat.unit(unit).expect("unit");
         let cost = g.cost_for(p, def) as f64;
         let n = (budget / cost).round().max(1.0) as i32;
         for i in 0..n {
-            let (x, z) = spot(dx + (i / 6) * if p == 0 { -2500 } else { 2500 }, i);
+            let (x, z) = spot(dx + (i / 6) * if p == 0 { -2500 * flip } else { 2500 * flip }, i);
             g.players[p].credits += 100_000;
             g.command(
                 p,
