@@ -236,6 +236,11 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | r_dyugon | [Indra-2017-05.jpg](https://commons.wikimedia.org/wiki/File%3AIndra-2017-05.jpg) | CC BY 4.0 | http://мультимедиа.минобороны.рф/multimedia/photo/gallery.htm?id=47294@cmsPhotoGallery |
 | r_motor | [FieldTraining2019-04.jpg](https://commons.wikimedia.org/wiki/File%3AFieldTraining2019-04.jpg) | CC BY 4.0 | https://function.mil.ru/news_page/country/more.htm?id=12211276@egNews |
 | r_shturm | [SpecialExercise2018-11.jpg](https://commons.wikimedia.org/wiki/File%3ASpecialExercise2018-11.jpg) | CC BY 4.0 | http://мультимедиа.минобороны.рф/multimedia/photo/gallery.htm?id=61263@cmsPhotoGallery |
+| b_navalyard_meridian | [JiangnanShipyardChangxingIsland.jpg](https://commons.wikimedia.org/wiki/File%3AJiangnanShipyardChangxingIsland.jpg) | CC0 | Raysonho @ Open Grid Scheduler / Scalable Grid Engine |
+| b_navalyard_ashfall | [Contraband cargo on board to Iran (8722998497).jpg](https://commons.wikimedia.org/wiki/File%3AContraband_cargo_on_board_to_Iran_%288722998497%29.jpg) | CC BY 2.0 | Francisco Anzola |
+| b_navalyard_uk | [Semaphore Tower, Storehouse No. 1.jpg](https://commons.wikimedia.org/wiki/File%3ASemaphore_Tower%2C_Storehouse_No._1.jpg) | CC BY 4.0 | Tim Sheerman-Chase |
+| b_navalyard_russia | [Стоянка кораблей. Североморск.jpg](https://commons.wikimedia.org/wiki/File%3A%D0%A1%D1%82%D0%BE%D1%8F%D0%BD%D0%BA%D0%B0_%D0%BA%D0%BE%D1%80%D0%B0%D0%B1%D0%BB%D0%B5%D0%B9._%D0%A1%D0%B5%D0%B2%D0%B5%D1%80%D0%BE%D0%BC%D0%BE%D1%80%D1%81%D0%BA.jpg) | CC BY 3.0 | Лобанов Вячеслав |
+| b_navalyard_korea | [Wonsan Waterfront (5065739085).jpg](https://commons.wikimedia.org/wiki/File%3AWonsan_Waterfront_%285065739085%29.jpg) | CC BY 2.0 | David Stanley from Nanaimo, Canada |
 
 ## Ground and surface textures
 

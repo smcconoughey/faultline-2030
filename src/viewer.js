@@ -7,7 +7,8 @@ import { makeMat, assemble, fowU } from './kit.js';
 import { skinCanvas } from './skins.js';
 import { surfCanvas, SURF } from './surfaces.js';
 import { skyEnv } from './sky.js';
-import { shipModel, navalYardModel } from './units/naval.js';
+import { shipModel } from './units/naval.js';
+import { navalYardModel } from './units/ports.js';
 import NAVAL from '../rust/data/naval.json';
 import AIRSHIPS from '../rust/data/airships.json';
 import { airshipModel } from './units/airships.js';
@@ -37,7 +38,7 @@ const wm = makeMat({}), tm = makeMat({ wind: true });
 const extra = which[0] === 'civ' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : CIV).flatMap(t => (t === 'pile' ? [{ id: 'pile', kind: 'x', mk: () => assemble(pileModel(), wm) }] : [0, 1].map(v => { const big = ['apt', 'warehouse', 'station', 'ruin'].includes(t); return { id: t + v, kind: 'x', mk: () => assemble(civModel(which[6] || 'town', t, big ? 12 : 8, big ? 10 : 7, v + (which[7] ? 2 : 0), false), wm) }; })))
   : which[0] === 'trees' ? (which[1] && which[1] !== 'x' ? which[1].split('+') : TREE).map(t => ({ id: t, kind: 'x', mk: () => { const g = new THREE.Group(), m = new THREE.InstancedMesh(/^rock/.test(t) ? rockGeo(+t.slice(4)) : treeGeo(t), /^rock/.test(t) ? wm : tm, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; g.add(m); g.userData = { parts: {}, meta: {} }; return g; } }))
   : which[0] === 'ships' ? Object.entries(NAVAL.units).filter(([id]) => !which[1] || which[1] === 'x' || which[1].split('+').includes(id) || which[1] === NAVAL.units[id].f).map(([id, d]) => ({ id, f: d.f, kind: 'x', mk: m => assemble(shipModel({ ...d, id }), m) }))
-    .concat(which[1] === 'yards' ? ['coalition', 'meridian', 'ashfall'].map(f => ({ id: f + '_navalyard', f, kind: 'x', mk: m => assemble(navalYardModel({ id: f + '_navalyard', f, size: NAVAL.building.size }), m) })) : [])
+    .concat(which[1] === 'yards' ? Object.keys(NAVAL.names).filter(f => !which[7] || which[7] === f).map(f => ({ id: f + '_navalyard', f, kind: 'x', mk: m => assemble(navalYardModel({ id: f + '_navalyard', f, size: NAVAL.building.size }), m) })) : [])
   : which[0] === 'airships' ? Object.entries(AIRSHIPS.units).filter(([id]) => !which[1] || which[1] === 'x' || which[1].split('+').includes(id)).map(([id, d]) => ({ id, f: d.f, kind: 'x', mk: m => assemble(airshipModel({ ...d, id }), m) }))
   : which[0] === 'misc' ? [{ id: 'chute', kind: 'x', mk: () => assemble(chuteModel(), wm) }, { id: 'bomber', kind: 'x', mk: () => assemble(planeModel('bomber'), wm) }, { id: 'cargo', kind: 'x', mk: () => assemble(planeModel('cargo'), wm) }] : null;
 const list = extra || Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] || d.f === which[1] || which[1].split('+').includes(d.id) || (!d.f && which[1] === 'coalition'));

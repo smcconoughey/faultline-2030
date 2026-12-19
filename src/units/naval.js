@@ -805,46 +805,5 @@ export function shipModel(def) {
   m = b.build(); cache.set(def.id, m); return m;
 }
 
-/* ----------------------------------------------------------- naval yards */
-/* Built on the shore with +z toward the water (the desktop turns it to face its dock). Footprint S x S on land,
-   with a pier, a crane and a slipway running out over the water. */
-export function navalYardModel(def) {
-  let m = cache.get(def.id); if (m) return m;
-  const fk = def.f, f = F[fk], b = new MB(f.dark, 2.4), S = def.size * 2, h = S / 2;
-  const st = f.style || fk, ash = st === 'ashfall', mer = st === 'meridian';
-  const CONC = [0x9a968c, 0, 0, 0, 0, .95], ROOF = ash ? RUSTY : mer ? [0x6b3f34, 0, 0, .1, 0, .8] : [0x5f6a74, 0, 0, .3, 0, .6];
-  const WALL = ash ? [0xa08c6c, 0, 0, 0, 0, .9] : mer ? [0xb8ae98, 0, 0, 0, 0, .85] : [0xc2c6c8, 0, 0, .1, 0, .7];
-  b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, ash ? [0x8a7a5e, 0, 0, 0, 0, .95] : CONC, { rough: .95 });
-  /* quay wall along the water edge and the pier on piles */
-  b.box(S * .98, .5, .5, 0, -.05, h - .2, [0x7d7a72, 0, 0, 0, 0, .95]);
-  const pierL = 15, pw = 1.6, deck = ash ? WOOD : CONC;
-  b.box(pw, .2, pierL, -h * .45, .15, h + pierL / 2, deck);
-  for (let i = 0; i < 9; i++) b.sym(s => b.cyl(.09, 2.2, -h * .45 + s * pw * .42, -.9, h + .6 + i * (pierL - 1) / 8, ash ? WOOD2 : [0x6a6862, 0, 0, 0, 0, .9], { seg: 6 }));
-  for (let i = 0; i < 6; i++) b.cyl(.08, .2, -h * .45 + pw * .45, .33, h + 1.2 + i * 2.4, BLACK, { seg: 6 });
-  /* slipway with a hull on the cradle */
-  b.box(2.2, .12, S * .7, h * .38, .06, h * .1, [0x6e6a62, 0, 0, 0, 0, .95]);
-  b.box(2.4, .3, 5.5, h * .38, -.4, h + 2.6, [0x6e6a62, 0, 0, 0, 0, .95], { rx: .12 });
-  b.loft([{ at: -1.8, pts: S_hull(.55, .5) }, { at: .8, pts: S_hull(.6, .55) }, { at: 2.0, pts: S_hull(.08, .7) }], h * .38, .75, h * .05, ash ? WOOD : [0x8d959c, 0, 0, .2, 0, .6]);
-  b.sym(s => { for (let i = 0; i < 3; i++) b.box(.12, .5, .12, h * .38 + s * .55, .35, -1.2 + i * 1.3 + h * .05, WOOD2); });
-  /* boat shed */
-  b.box(S * .42, 2.0, S * .55, -h * .45, 1.0, -h * .3, WALL, { bevel: .06 });
-  b.ext([[-S * .3, 0], [S * .3, 0], [S * .3, .15], [0, .9], [-S * .3, .15]], S * .46, -h * .45 - S * .23, 2.0, -h * .3, ROOF, { bevel: .04 });
-  b.box(S * .3, 1.4, .06, -h * .45, .7, -h * .3 + S * .275 + .01, ash ? WOOD2 : [0x4a5057, 0, 0, .3, 0, .6]);
-  b.box(S * .44, .25, .05, -h * .45, 1.75, -h * .3 + S * .275 + .02, TEAMC);
-  /* crane on rails at the quay: legs, boom and hook */
-  const cx = h * .05, cz = h - .9, cc = ash ? RUSTY : mer ? [0xc0402a, 0, 0, .3, 0, .6] : [0xd9a520, 0, 0, .3, 0, .6];
-  b.sym(s => { b.box(.18, 3.2, .18, cx + s * .8, 1.6, cz - .5, cc); b.box(.18, 3.2, .18, cx + s * .8, 1.6, cz + .5, cc); });
-  b.box(1.9, .3, 1.3, cx, 3.25, cz, cc); b.box(.8, .6, .8, cx, 3.7, cz, cc, { bevel: .05 }); b.box(.6, .2, .02, cx, 3.75, cz + .41, GLASS);
-  b.part('radar', [cx, 3.6, cz]);
-  b.box(.25, .25, 5.5, cx, 3.95, cz + 2.0, cc, { rx: -.12 }); b.cyl(.015, 1.6, cx, 3.6, cz + 4.4, METAL, { seg: 4 }); b.box(.2, .2, .2, cx, 2.75, cz + 4.4, BLACK);
-  b.part('body');
-  /* bollards, fuel tanks, containers or crates */
-  for (let i = 0; i < 5; i++) b.cyl(.1, .25, -h + 1 + i * (S - 2) / 4, .12, h - .25, BLACK, { seg: 8 });
-  if (ash) { for (let i = 0; i < 4; i++) b.cyl(.25, .7, h * .7 - i * .55, .35, -h * .75, [[0x3060a0, 0xb03a2a, 0x3a6a3a, 0x8a8a8a][i], 0, 0, .1, 0, .8], { seg: 10 }); b.box(1.2, .6, .8, h * .75, .3, -h * .3, WOOD2); }
-  else { b.cyl(.8, 1.4, h * .62, .7, -h * .62, [0xd8d8d0, 0, 0, .2, 0, .6], { seg: 16 }); b.box(1.2, 1.0, 2.6, h * .8, .5, -h * .05, mer ? [0x8a3a2a, 0, 0, .2, 0, .7] : [0x2f5f8f, 0, 0, .2, 0, .7]); }
-  b.cyl(.04, 3.0, -h + .4, 1.5, h - .6, METAL, { seg: 5 }); b.box(.02, .45, .7, -h + .4, 2.7, h - .95, TEAMC);
-  b.meta.dock = 1;
-  m = b.build(); cache.set(def.id, m); return m;
-}
-function S_hull(w, hgt) { return [[w, hgt], [w * .95, 0], [w * .4, -hgt * .5], [-w * .4, -hgt * .5], [-w * .95, 0], [-w, hgt]]; }
 export const NAVAL_SHIPS = Object.keys(SHIPS);
+export { boat, crew };

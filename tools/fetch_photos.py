@@ -216,6 +216,11 @@ S={
 'r_dyugon':['file'],
 'r_motor':['file'],
 'r_shturm':['file'],
+'b_navalyard_meridian':['file'],
+'b_navalyard_ashfall':['file'],
+'b_navalyard_uk':['file'],
+'b_navalyard_russia':['file'],
+'b_navalyard_korea':['file'],
 }
 def api(q):
     g={'generator':'categorymembers','gcmtitle':'Category:'+q[4:],'gcmtype':'file','gcmlimit':60} if q.startswith('cat:') else {'generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap'}
