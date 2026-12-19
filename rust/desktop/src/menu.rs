@@ -1183,6 +1183,11 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
     let mut leave = false;
     let ctx = ui.ctx().clone();
     let me = m.me;
+    // Seats can move in the lobby: keep the camera on our own base.
+    if let Some(e) = m.src.game().entities.values().find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building) {
+        m.cam.x = e.x as f32 / 1000.0;
+        m.cam.z = e.z as f32 / 1000.0;
+    }
     let names: Vec<String> = m.seats.iter().map(|s| s.name.clone()).collect();
     let ai: Vec<bool> = m.seats.iter().map(|s| s.ai.is_some()).collect();
     let status = m.status.clone();
@@ -1220,10 +1225,54 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     dx * dx + dz * dz
                 }).map(|(k, _)| k)
             };
-            egui::Grid::new("lobby-seats").num_columns(5).spacing([14.0, 6.0]).show(ui, |ui| {
+            // Who pressed Ready, and how many starts the map has.
+            let (ready, start_n, present): (Vec<bool>, usize, Vec<bool>) = match &m.src {
+                crate::Source::Host(run) => {
+                    let h = run.lock();
+                    let who = h.host.names();
+                    (h.host.lobby_ready(), h.host.start_count(), (0..g.players.len()).map(|i| who.contains_key(&i)).collect())
+                }
+                crate::Source::Client(c) => (
+                    (0..g.players.len()).map(|i| c.is_ready(i)).collect(),
+                    c.start_count(),
+                    (0..g.players.len()).map(|i| c.names().contains_key(&i)).collect(),
+                ),
+                crate::Source::Local(_) => (Vec::new(), 0, Vec::new()),
+            };
+            let mut start_pick: Option<(usize, u8)> = None;
+            egui::Grid::new("lobby-seats").num_columns(6).spacing([14.0, 6.0]).show(ui, |ui| {
+                ui.label(egui::RichText::new("Start").color(theme::DIM));
+                ui.label(egui::RichText::new("Player").color(theme::DIM));
+                ui.label(egui::RichText::new("Faction").color(theme::DIM));
+                ui.label(egui::RichText::new("General").color(theme::DIM));
+                ui.label(egui::RichText::new("Team").color(theme::DIM));
+                ui.label(egui::RichText::new("Ready").color(theme::DIM));
+                ui.end_row();
                 for (i, pl) in g.players.iter().enumerate() {
                     let name = names.get(i).cloned().unwrap_or_else(|| format!("Player {}", i + 1));
-                    ui.label(egui::RichText::new(start_of(i).map_or("—".to_owned(), |k| format!("Start {}", k + 1))).color(theme::DIM));
+                    // The host moves any seat; a guest moves only their own.
+                    let here = start_of(i);
+                    let label = |k: Option<usize>| k.map_or("—".to_owned(), |k| format!("Start {}", k + 1));
+                    if (host || i == me) && start_n > 0 {
+                        let mut sel = here;
+                        egui::ComboBox::from_id_salt(("ls", i)).selected_text(label(sel)).width(80.0).show_ui(ui, |ui| {
+                            for k in 0..start_n {
+                                let taken = (0..g.players.len()).find(|&j| j != i && start_of(j) == Some(k));
+                                let text = match taken {
+                                    Some(j) => format!("Start {} ({})", k + 1, names.get(j).cloned().unwrap_or_else(|| format!("Player {}", j + 1))),
+                                    None => format!("Start {}", k + 1),
+                                };
+                                ui.selectable_value(&mut sel, Some(k), text);
+                            }
+                        });
+                        if sel != here {
+                            if let Some(k) = sel.and_then(|k| u8::try_from(k).ok()) {
+                                start_pick = Some((i, k));
+                            }
+                        }
+                    } else {
+                        ui.label(egui::RichText::new(label(here)).color(theme::DIM));
+                    }
                     ui.label(egui::RichText::new(if i == me { format!("{name} (you)") } else { name }).strong());
                     // Your own seat, or (host) the computer seats.
                     let mine = i == me || (host && ai.get(i).copied().unwrap_or(false));
@@ -1259,6 +1308,18 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     } else {
                         ui.label(if team >= 100 { "No team".to_owned() } else { format!("Team {team}") });
                     }
+                    let (text, col) = if ai.get(i).copied().unwrap_or(false) {
+                        ("Computer", theme::DIM)
+                    } else if i == 0 {
+                        ("Host", theme::DIM)
+                    } else if ready.get(i).copied().unwrap_or(false) {
+                        ("Ready", hex(0x7fd47f))
+                    } else if present.get(i).copied().unwrap_or(false) {
+                        ("Not ready", theme::GOLD)
+                    } else {
+                        ("Open seat", theme::DIM)
+                    };
+                    ui.label(egui::RichText::new(text).strong().color(col));
                     ui.end_row();
                     if fsel != pl.faction || gsel != pl.general || team != pl.team {
                         let general = if fsel != pl.faction { None } else { Some(gsel) };
@@ -1279,13 +1340,21 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                             m.status = e;
                         }
                     }
-                    let ready = h.host.everyone_ready();
+                    if let Some((seat, k)) = start_pick {
+                        if let Err(e) = h.host.set_seat_start(seat, k, None) {
+                            m.status = e;
+                        }
+                    }
+                    let filled = h.host.everyone_ready();
+                    let all = h.host.all_ready();
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(ready, egui::Button::new("Start match")).clicked() {
+                        if ui.add_enabled(all, egui::Button::new(egui::RichText::new("Start match").strong())).clicked() {
                             h.host.start();
                         }
-                        if !ready {
+                        if !filled {
                             ui.label(egui::RichText::new("Waiting for every seat to fill…").color(theme::DIM));
+                        } else if !all {
+                            ui.label(egui::RichText::new("Waiting for everyone to press Ready…").color(theme::DIM));
                         }
                         if ui.button("Close game").clicked() {
                             leave = true;
@@ -1296,8 +1365,16 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     if let Some((f, g)) = pick {
                         let _ = c.pick(f, g.as_deref());
                     }
+                    if let Some((_, k)) = start_pick {
+                        let _ = c.pick_start(k);
+                    }
+                    let mine = c.is_ready(me);
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("The host starts the match when everyone is in.").color(theme::DIM));
+                        let text = if mine { "Ready ✓ (click to cancel)" } else { "Ready" };
+                        if ui.add(egui::Button::new(egui::RichText::new(text).strong()).min_size(Vec2::new(120.0, 28.0))).clicked() {
+                            let _ = c.set_ready(!mine);
+                        }
+                        ui.label(egui::RichText::new(if mine { "The host starts the match once everyone is ready." } else { "Pick your start, faction and general, then press Ready." }).color(theme::DIM));
                         if ui.button("Leave").clicked() {
                             leave = true;
                         }
