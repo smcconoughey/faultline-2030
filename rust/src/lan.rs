@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 8;
+pub const LAN_PROTOCOL: u32 = 9;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3035,6 +3035,7 @@ fn command_value(c: &Command) -> Value {
             json!({"k":"qbuild","builders":builders,"building_id":building_id,"x":x,"z":z,"rot":rot})
         }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
+        Command::Clear { ids, x, z } => json!({"k":"clear","ids":ids,"x":x,"z":z}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
@@ -3144,6 +3145,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             z: z()?,
         },
         "sweep" => Command::Sweep {
+            ids: ids()??,
+            x: x()?,
+            z: z()?,
+        },
+        "clear" => Command::Clear {
             ids: ids()??,
             x: x()?,
             z: z()?,

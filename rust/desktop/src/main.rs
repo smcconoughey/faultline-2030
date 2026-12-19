@@ -32,6 +32,7 @@ mod people;
 mod trenches;
 mod update;
 mod view3d;
+mod ground;
 mod weather;
 mod world;
 
@@ -128,6 +129,8 @@ pub enum Mode {
     Recruit,
     /// Saboteur agents: pick an enemy building or vehicle.
     Sabotage,
+    /// Builders: pick trees, fallen trees or rock to clear.
+    Clear,
 }
 
 pub struct Msg {
@@ -1068,6 +1071,30 @@ impl App {
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
                         }
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    }
+                    // FL_GROUND=slope,clear,bomb: a barracks on the steepest ground near
+                    // seat 0's base, a dozer sent into the nearest wood, a bomb on the next
+                    // one along; camera on the last (screenshots, see ground.rs).
+                    if let Ok(v) = std::env::var("FL_GROUND") {
+                        let me = m.me;
+                        let mut at = None;
+                        if let Source::Local(g) = &mut m.src {
+                            at = ground::dev_hook(g, me, &v);
+                        }
+                        if let Some((x, z)) = at {
+                            m.cam.x = x;
+                            m.cam.z = z;
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(34.0);
+                        }
+                        // The dozer sent in is selected.
+                        if v.contains("clear") {
+                            let (cx, cz) = ((m.cam.x * 1000.0) as i64, (m.cam.z * 1000.0) as i64);
+                            m.sel = m.game().entities.values().filter(|e| e.owner == me && cat::role_of(e) == "builder" && (i64::from(e.x) - cx).pow(2) + (i64::from(e.z) - cz).pow(2) < 20_000i64.pow(2)).map(|e| e.id).collect();
+                        }
+                        // FL_GROUND_SECS=<n>: then let the match run that long.
+                        if let Some(secs) = std::env::var("FL_GROUND_SECS").ok().and_then(|v| v.parse::<u32>().ok()) {
+                            m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                        }
                     }
                     // FL_COVERT=1 (with FL_PLAY): your recruiter wins over the civilian
                     // nearest your base, more recruiters and disguised soldiers stand by,

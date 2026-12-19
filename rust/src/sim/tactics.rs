@@ -122,6 +122,19 @@ pub struct Tactics {
     /// Spy balloon: tick its payload is ready to hack again.
     #[serde(default)]
     pub spy_ready: u64,
+    /// Builders clearing ground: the cell centre being worked or walked to,
+    /// where to walk (None while working), ticks of work on the cell, and
+    /// ticks spent not closing in (with the closest distance yet, squared).
+    #[serde(default)]
+    pub clear_at: Option<(i32, i32)>,
+    #[serde(default)]
+    pub clear_go: Option<(i32, i32)>,
+    #[serde(default)]
+    pub clear_ticks: u32,
+    #[serde(default)]
+    pub clear_stall: u32,
+    #[serde(default)]
+    pub clear_best: i64,
 }
 
 impl Tactics {
