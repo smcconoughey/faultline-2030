@@ -394,7 +394,7 @@ pub fn of(map: &str, biome: &str) -> Look {
         // High summer: lush greens, soft morning light, big cloud shadows.
         "crossroads" => Look {
             sun_az: 34.0,
-            sun_el: 42.0,
+            sun_el: 32.0,
             sun: 0xffeccc,
             sun_i: 3.2,
             env_top: 0x7cb0e8,
@@ -423,7 +423,7 @@ pub fn of(map: &str, biome: &str) -> Look {
         // Lagoon at noon: white sand, glassy turquoise, deep green jungle.
         "atoll" => Look {
             sun_az: 40.0,
-            sun_el: 60.0,
+            sun_el: 39.0,
             sun_i: 3.3,
             env_top: 0x58a8f0,
             env_hor: 0xd8f0f0,

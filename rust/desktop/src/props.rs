@@ -1,0 +1,444 @@
+//! Procedural 3D world-dressing models built in code and registered into
+//! `assets3d::Models`: multi-layered 3D meadow grass clumps, wildflowers,
+//! woodland ferns & shrubs, fallen logs & cut stumps, roadside streetlamps,
+//! utility poles, highway guardrails, Jersey barriers, alpine snow-stakes,
+//! weathered wood/stone/adobe yard enclosures, curved sandbag barricades,
+//! firewood racks, village market stalls, and supply crates & fuel drums.
+//! Purely client-side visual scenery.
+use glam::{Mat4, Vec3};
+use serde_json::Value;
+use std::f32::consts::TAU;
+
+use crate::assets3d::{Model, ModelVertex, Models, Part};
+
+// Surface material kind codes matching `shader.wgsl` (3 + SURF index):
+const KIND_PLAIN: u8 = 0;
+const KIND_LEAF: u8 = 2;
+const KIND_STEEL: u8 = 3;      // SURF::steel = 0
+const KIND_CONCRETE: u8 = 5;   // SURF::concrete = 2
+const KIND_WOOD: u8 = 8;       // SURF::wood = 5
+const KIND_FABRIC: u8 = 11;    // SURF::fabric = 8
+const KIND_ADOBE: u8 = 12;     // SURF::adobe = 9
+const KIND_SANDBAG: u8 = 13;   // SURF::sandbag = 10
+
+// Exact UV rects inside `leaf.rgba.gz` (matching `models.bin.gz` flipped-V convention):
+const UV_OAK: [f32; 4] = [0.005, 0.506, 0.245, 0.994];
+const UV_GRASS: [f32; 4] = [0.505, 0.506, 0.745, 0.994];
+const UV_WEED: [f32; 4] = [0.755, 0.506, 0.995, 0.994];
+const UV_SPRIG: [f32; 4] = [0.255, 0.006, 0.495, 0.494];
+const UV_DRY: [f32; 4] = [0.505, 0.006, 0.745, 0.494];
+const UV_FERN: [f32; 4] = [0.755, 0.006, 0.995, 0.494];
+
+#[derive(Default)]
+struct Mesh {
+    v: Vec<ModelVertex>,
+    i: Vec<u32>,
+}
+
+impl Mesh {
+    #[allow(clippy::too_many_arguments)]
+    fn vert(&mut self, p: Vec3, n: Vec3, col: u32, rough: u8, metal: u8, emis: u8, uv: [f32; 2], kind: u8) -> u32 {
+        let n = n.normalize_or_zero();
+        let q = |x: f32| (x * 127.0).round().clamp(-127.0, 127.0) as i8;
+        let u16q = |x: f32| (x.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        self.v.push(ModelVertex {
+            pos: p.to_array(),
+            nrm: [q(n.x), q(n.y), q(n.z), 0],
+            col: [(col >> 16) as u8, (col >> 8) as u8, col as u8, rough],
+            mat: [0, 0, metal, emis],
+            uv: [u16q(uv[0]), u16q(uv[1])],
+            kind: [kind, 0, 0, 0],
+        });
+        (self.v.len() - 1) as u32
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8, metal: u8, emis: u8, kind: u8) {
+        let n = (b - a).cross(d - a);
+        let k = [a, b, c, d].map(|p| self.vert(p, n, col, rough, metal, emis, [0.0, 0.0], kind));
+        self.i.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
+    }
+
+    fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, col: u32, rough: u8, kind: u8) {
+        let n = (b - a).cross(c - a);
+        let k = [a, b, c].map(|p| self.vert(p, n, col, rough, 0, 0, [0.0, 0.0], kind));
+        self.i.extend(k);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cube(&mut self, c: Vec3, s: Vec3, yaw: f32, tilt: f32, col: u32, rough: u8, metal: u8, emis: u8, kind: u8) {
+        let m = Mat4::from_translation(c) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(tilt);
+        let h = s * 0.5;
+        let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x * h.x, y * h.y, z * h.z));
+        self.quad(p(-1., 1., -1.), p(-1., 1., 1.), p(1., 1., 1.), p(1., 1., -1.), col, rough, metal, emis, kind);
+        self.quad(p(-1., -1., 1.), p(-1., -1., -1.), p(1., -1., -1.), p(1., -1., 1.), col, rough, metal, emis, kind);
+        self.quad(p(-1., -1., 1.), p(1., -1., 1.), p(1., 1., 1.), p(-1., 1., 1.), col, rough, metal, emis, kind);
+        self.quad(p(1., -1., -1.), p(-1., -1., -1.), p(-1., 1., -1.), p(1., 1., -1.), col, rough, metal, emis, kind);
+        self.quad(p(1., -1., 1.), p(1., -1., -1.), p(1., 1., -1.), p(1., 1., 1.), col, rough, metal, emis, kind);
+        self.quad(p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.), col, rough, metal, emis, kind);
+    }
+
+    /// Tapered prism cylinder along Y (from y0 to y1) with `segs` sides.
+    #[allow(clippy::too_many_arguments)]
+    fn cyl(&mut self, x: f32, z: f32, y0: f32, y1: f32, r0: f32, r1: f32, segs: usize, col: u32, rough: u8, metal: u8, kind: u8) {
+        let ctr0 = Vec3::new(x, y0, z);
+        let ctr1 = Vec3::new(x, y1, z);
+        for k in 0..segs {
+            let a0 = k as f32 / segs as f32 * TAU;
+            let a1 = (k + 1) as f32 / segs as f32 * TAU;
+            let (c0, s0) = (a0.cos(), a0.sin());
+            let (c1, s1) = (a1.cos(), a1.sin());
+            let b0 = Vec3::new(x + c0 * r0, y0, z + s0 * r0);
+            let b1 = Vec3::new(x + c1 * r0, y0, z + s1 * r0);
+            let t0 = Vec3::new(x + c0 * r1, y1, z + s0 * r1);
+            let t1 = Vec3::new(x + c1 * r1, y1, z + s1 * r1);
+            self.quad(b1, b0, t0, t1, col, rough, metal, 0, kind);
+            if r1 > 0.01 {
+                self.tri(ctr1, t1, t0, col, rough, kind);
+            }
+            if r0 > 0.01 {
+                self.tri(ctr0, b0, b1, col, rough, kind);
+            }
+        }
+    }
+
+    /// Double-sided foliage card (`KIND_LEAF`) with bottom anchored at `base`,
+    /// tilted outward by `pitch`, rotated around Y by `yaw`, swaying at top.
+    #[allow(clippy::too_many_arguments)]
+    fn leaf_card(&mut self, base: Vec3, w: f32, h: f32, yaw: f32, pitch: f32, roll: f32, uv: [f32; 4], col: u32, sway: u8) {
+        let m = Mat4::from_translation(base)
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_z(roll)
+            * Mat4::from_rotation_x(pitch);
+        let hw = w * 0.5;
+        let a = m.transform_point3(Vec3::new(-hw, 0.0, 0.0));
+        let b = m.transform_point3(Vec3::new(hw, 0.0, 0.0));
+        let c = m.transform_point3(Vec3::new(hw, h, 0.0));
+        let d = m.transform_point3(Vec3::new(-hw, h, 0.0));
+        let n = (b - a).cross(d - a).normalize_or(Vec3::Y);
+        let nf = (n * 0.65 + Vec3::Y * 0.45).normalize();
+        let nb = (-n * 0.65 + Vec3::Y * 0.45).normalize();
+        let [u0, v0, u1, v1] = uv;
+        let f0 = self.vert(a, nf, col, 225, 0, sway / 4, [u0, v0], KIND_LEAF);
+        let f1 = self.vert(b, nf, col, 225, 0, sway / 4, [u1, v0], KIND_LEAF);
+        let f2 = self.vert(c, nf, col, 225, 0, sway, [u1, v1], KIND_LEAF);
+        let f3 = self.vert(d, nf, col, 225, 0, sway, [u0, v1], KIND_LEAF);
+        self.i.extend([f0, f1, f2, f0, f2, f3]);
+        let b0 = self.vert(a, nb, col, 225, 0, sway / 4, [u0, v0], KIND_LEAF);
+        let b1 = self.vert(b, nb, col, 225, 0, sway / 4, [u1, v0], KIND_LEAF);
+        let b2 = self.vert(c, nb, col, 225, 0, sway, [u1, v1], KIND_LEAF);
+        let b3 = self.vert(d, nb, col, 225, 0, sway, [u0, v1], KIND_LEAF);
+        self.i.extend([b0, b3, b2, b0, b2, b1]);
+    }
+
+    fn into_model(self, out: &mut Models, id: &str) {
+        let base = out.vertices.len() as i32;
+        let first = out.indices.len() as u32;
+        let (mut top, mut radius) = (0.0f32, 0.0f32);
+        for v in &self.v {
+            top = top.max(v.pos[1]);
+            radius = radius.max(v.pos[0].hypot(v.pos[2]));
+        }
+        out.vertices.extend(self.v);
+        out.indices.extend(&self.i);
+        let first_part = out.flat.len() as u32;
+        out.flat.push((first, self.i.len() as u32, base));
+        let part = Part { name: "body".into(), pivot: Vec3::ZERO, parent: None, first, count: self.i.len() as u32, base };
+        out.by_id.insert(id.to_owned(), out.list.len());
+        out.list.push(Model { parts: vec![part], first: first_part, meta: Value::Null, top, radius });
+    }
+}
+
+/* ---------- 1. Multi-Layered 3D Vegetation ---------- */
+
+fn bush() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..3 {
+        let a = k as f32 * 2.094 + 0.3;
+        m.cube(Vec3::new(a.cos() * 0.16, 0.24, a.sin() * 0.16), Vec3::new(0.08, 0.56, 0.08), a, 0.36, 0x483828, 240, 0, 0, KIND_WOOD);
+    }
+    for k in 0..6 {
+        let a = k as f32 / 6.0 * TAU + 0.2;
+        let col = [0x4c7834, 0x5c8a3e, 0x446d2e][k % 3];
+        let base = Vec3::new(a.cos() * 0.36, 0.04, a.sin() * 0.36);
+        m.leaf_card(base, 1.48, 1.20, a + 1.57, 0.48, 0.08, UV_OAK, col, 95);
+    }
+    for k in 0..4 {
+        let a = k as f32 / 4.0 * TAU + 0.65;
+        let base = Vec3::new(a.cos() * 0.18, 0.26, a.sin() * 0.18);
+        let uv = if k % 2 == 0 { UV_OAK } else { UV_SPRIG };
+        let col = if k % 2 == 0 { 0x6a9a48 } else { 0x5a883c };
+        m.leaf_card(base, 1.32, 1.08, a + 1.57, 0.30, -0.10, uv, col, 115);
+    }
+    m
+}
+
+fn desert_bush() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..5 {
+        let a = k as f32 / 5.0 * TAU + 0.35;
+        let base = Vec3::new(a.cos() * 0.26, 0.02, a.sin() * 0.26);
+        let uv = if k % 2 == 0 { UV_SPRIG } else { UV_DRY };
+        let col = if k % 2 == 0 { 0x6a7c46 } else { 0x8e865c };
+        m.leaf_card(base, 1.40, 1.05, a + 1.57, 0.44, 0.06, uv, col, 85);
+    }
+    for k in 0..3 {
+        let a = k as f32 / 3.0 * TAU + 0.8;
+        let base = Vec3::new(a.cos() * 0.12, 0.14, a.sin() * 0.12);
+        m.leaf_card(base, 1.15, 0.88, a + 1.2, 0.24, -0.08, UV_DRY, 0x868458, 95);
+    }
+    m
+}
+
+fn grass_patch() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..6 {
+        let a = k as f32 / 6.0 * TAU + (k as f32 * 0.19);
+        let rad = 0.42 + (k % 2) as f32 * 0.18;
+        let base = Vec3::new(a.cos() * rad, -0.03, a.sin() * rad);
+        let uv = if k == 5 { UV_WEED } else { UV_GRASS };
+        let col = [0x689a3e, 0x568834, 0x76a648][k % 3];
+        m.leaf_card(base, 1.28, 0.78 + (k % 2) as f32 * 0.20, a + 1.57, 0.44, 0.06, uv, col, 135);
+    }
+    for k in 0..4 {
+        let a = k as f32 / 4.0 * TAU + 0.42;
+        let base = Vec3::new(a.cos() * 0.20, -0.02, a.sin() * 0.20);
+        let uv = if k % 2 == 0 { UV_GRASS } else { UV_WEED };
+        let col = if k % 2 == 0 { 0x62963c } else { 0x72a246 };
+        m.leaf_card(base, 1.18, 0.88, a + 1.1, 0.30, -0.05, uv, col, 145);
+    }
+    m
+}
+
+fn wildflowers() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..5 {
+        let a = k as f32 / 5.0 * TAU + 0.15;
+        let base = Vec3::new(a.cos() * 0.34, -0.02, a.sin() * 0.34);
+        m.leaf_card(base, 1.20, 0.80, a + 1.57, 0.45, 0.04, UV_GRASS, 0x5c9038, 130);
+    }
+    for k in 0..4 {
+        let a = k as f32 / 4.0 * TAU + 0.55;
+        let base = Vec3::new(a.cos() * 0.24, 0.04, a.sin() * 0.24);
+        let col = if k % 2 == 0 { 0xc8b44c } else { 0xc8c8a4 };
+        m.leaf_card(base, 0.92, 0.84, a + 1.3, 0.34, 0.0, UV_WEED, col, 140);
+    }
+    m
+}
+
+fn fern_cluster() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..8 {
+        let a = k as f32 / 8.0 * TAU + 0.15;
+        let col = if k % 2 == 0 { 0x428434 } else { 0x549840 };
+        let base = Vec3::new(a.cos() * 0.18, 0.02, a.sin() * 0.18);
+        let pitch = if k % 2 == 0 { 0.66 } else { 0.42 };
+        m.leaf_card(base, 1.38, 1.08, a + 1.57, pitch, 0.04, UV_FERN, col, 115);
+    }
+    m
+}
+
+fn fallen_log() -> Mesh {
+    let mut m = Mesh::default();
+    let segs = 7usize;
+    let (x0, x1) = (-1.55f32, 1.55f32);
+    let (r0, r1) = (0.28f32, 0.19f32);
+    let cy = 0.21f32;
+    for k in 0..segs {
+        let a0 = k as f32 / segs as f32 * TAU;
+        let a1 = (k + 1) as f32 / segs as f32 * TAU;
+        let p00 = Vec3::new(x0, cy + a0.sin() * r0, a0.cos() * r0);
+        let p01 = Vec3::new(x0, cy + a1.sin() * r0, a1.cos() * r0);
+        let p10 = Vec3::new(x1, cy + a0.sin() * r1, a0.cos() * r1);
+        let p11 = Vec3::new(x1, cy + a1.sin() * r1, a1.cos() * r1);
+        m.quad(p00, p10, p11, p01, 0x5c4a38, 240, 0, 0, KIND_WOOD);
+        m.tri(Vec3::new(x0, cy, 0.0), p00, p01, 0x9c8260, 230, KIND_WOOD);
+        m.tri(Vec3::new(x1, cy, 0.0), p11, p10, 0x8e7656, 230, KIND_WOOD);
+    }
+    m.cube(Vec3::new(0.35, 0.42, 0.16), Vec3::new(0.11, 0.56, 0.11), 0.4, 0.55, 0x524232, 240, 0, 0, KIND_WOOD);
+    m
+}
+
+fn stump() -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.06, 0.46, 0.36, 0.25, 8, 0x584634, 240, 0, KIND_WOOD);
+    m.cyl(0.0, 0.0, 0.45, 0.475, 0.23, 0.23, 8, 0xa88c66, 225, 0, KIND_WOOD);
+    for k in 0..4 {
+        let a = k as f32 / 4.0 * TAU + 0.3;
+        m.cube(Vec3::new(a.cos() * 0.32, 0.08, a.sin() * 0.32), Vec3::new(0.16, 0.22, 0.32), a + 1.57, 0.45, 0x503e2e, 242, 0, 0, KIND_WOOD);
+    }
+    m
+}
+
+/* ---------- 2. Roadside Infrastructure ---------- */
+
+fn streetlamp() -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.05, 0.32, 0.22, 0.17, 6, 0x8a8c8e, 220, 0, KIND_CONCRETE);
+    m.cyl(0.0, 0.0, 0.3, 5.4, 0.085, 0.052, 6, 0x565c62, 110, 175, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 5.52, 0.65), Vec3::new(0.07, 0.07, 1.38), 0.0, -0.14, 0x565c62, 110, 175, 0, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 5.62, 1.32), Vec3::new(0.28, 0.10, 0.48), 0.0, 0.0, 0x464c52, 120, 160, 0, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 5.55, 1.32), Vec3::new(0.22, 0.05, 0.36), 0.0, 0.0, 0xffd898, 40, 0, 220, KIND_PLAIN);
+    m
+}
+
+fn utility_pole() -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.1, 6.2, 0.14, 0.095, 6, 0x544434, 230, 0, KIND_WOOD);
+    m.cube(Vec3::new(0.0, 5.65, 0.0), Vec3::new(2.1, 0.11, 0.11), 0.0, 0.0, 0x5c4c3a, 230, 0, 0, KIND_WOOD);
+    m.cube(Vec3::new(0.0, 4.95, 0.0), Vec3::new(1.5, 0.10, 0.10), 0.0, 0.0, 0x5c4c3a, 230, 0, 0, KIND_WOOD);
+    for s in [-1.0f32, 1.0] {
+        m.cube(Vec3::new(s * 0.42, 5.38, 0.0), Vec3::new(0.75, 0.035, 0.035), 0.0, 0.0, 0x585c60, 130, 180, 0, KIND_STEEL);
+        m.cyl(s * 0.9, 0.0, 5.7, 5.88, 0.045, 0.035, 5, 0xc8d2d8, 60, 0, KIND_PLAIN);
+        m.cyl(s * 0.5, 0.0, 5.7, 5.88, 0.045, 0.035, 5, 0xc8d2d8, 60, 0, KIND_PLAIN);
+    }
+    m.cyl(0.24, 0.0, 4.05, 4.65, 0.18, 0.18, 6, 0x6c7278, 120, 150, KIND_STEEL);
+    m
+}
+
+fn guardrail() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.62, 0.0), Vec3::new(3.6, 0.28, 0.08), 0.0, 0.0, 0x9aa0a6, 95, 190, 0, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 0.62, 0.04), Vec3::new(3.6, 0.10, 0.05), 0.0, 0.0, 0x7e848a, 105, 190, 0, KIND_STEEL);
+    for x in [-1.5f32, 0.0, 1.5] {
+        m.cube(Vec3::new(x, 0.36, -0.06), Vec3::new(0.10, 0.78, 0.10), 0.0, 0.0, 0x686e74, 130, 175, 0, KIND_STEEL);
+    }
+    m.cube(Vec3::new(0.0, 0.79, 0.02), Vec3::new(0.10, 0.07, 0.03), 0.0, 0.0, 0xe86828, 70, 0, 40, KIND_PLAIN);
+    m
+}
+
+fn jersey_barrier() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.16, 0.0), Vec3::new(2.4, 0.32, 0.62), 0.0, 0.0, 0x9ea0a2, 225, 0, 0, KIND_CONCRETE);
+    m.cube(Vec3::new(0.0, 0.56, 0.0), Vec3::new(2.4, 0.52, 0.32), 0.0, 0.0, 0xa8aaac, 220, 0, 0, KIND_CONCRETE);
+    m.cube(Vec3::new(0.0, 0.84, 0.0), Vec3::new(0.18, 0.05, 0.18), 0.0, 0.0, 0xd8a030, 80, 0, 20, KIND_PLAIN);
+    m
+}
+
+fn snow_stake() -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.08, 1.35, 0.035, 0.028, 5, 0x62503e, 220, 0, KIND_WOOD);
+    m.cyl(0.0, 0.0, 1.02, 1.36, 0.034, 0.032, 5, 0xdc5824, 90, 0, KIND_PLAIN);
+    m.cyl(0.0, 0.0, 1.15, 1.24, 0.036, 0.036, 5, 0xe8ecf0, 70, 0, KIND_PLAIN);
+    m
+}
+
+/* ---------- 3. Lived-In Town, Village & Courtyard Props ---------- */
+
+fn fence_wood() -> Mesh {
+    let mut m = Mesh::default();
+    for x in [-1.35f32, 0.0, 1.35] {
+        m.cube(Vec3::new(x, 0.54, 0.0), Vec3::new(0.11, 1.14, 0.11), 0.0, 0.0, 0x6a5640, 232, 0, 0, KIND_WOOD);
+    }
+    for y in [0.34f32, 0.72, 1.0] {
+        m.cube(Vec3::new(0.0, y, 0.05), Vec3::new(2.96, 0.10, 0.045), 0.0, 0.0, 0x7c6850, 230, 0, 0, KIND_WOOD);
+    }
+    m
+}
+
+fn wall_adobe() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.62, 0.0), Vec3::new(3.1, 1.3, 0.34), 0.0, 0.0, 0xcab494, 238, 0, 0, KIND_ADOBE);
+    m.cube(Vec3::new(0.0, 1.29, 0.0), Vec3::new(3.16, 0.10, 0.40), 0.0, 0.0, 0xd4c0a0, 235, 0, 0, KIND_ADOBE);
+    for x in [-1.52f32, 1.52] {
+        m.cube(Vec3::new(x, 0.72, 0.0), Vec3::new(0.46, 1.48, 0.46), 0.0, 0.0, 0xc2ac8c, 238, 0, 0, KIND_ADOBE);
+    }
+    m
+}
+
+fn wall_stone() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.44, 0.0), Vec3::new(3.0, 0.94, 0.42), 0.0, 0.0, 0x8e8c84, 238, 0, 0, KIND_CONCRETE);
+    for (k, x) in [-1.15f32, -0.38, 0.38, 1.15].into_iter().enumerate() {
+        let h = 0.14 + (k % 2) as f32 * 0.04;
+        let col = if k % 2 == 0 { 0x9a9890 } else { 0x84827a };
+        m.cube(Vec3::new(x, 0.94 + h * 0.35, 0.0), Vec3::new(0.74, h, 0.48), (k as f32 - 1.5) * 0.03, 0.0, col, 234, 0, 0, KIND_CONCRETE);
+    }
+    for x in [-1.46f32, 1.46] {
+        m.cube(Vec3::new(x, 0.56, 0.0), Vec3::new(0.52, 1.16, 0.52), 0.0, 0.0, 0x96948c, 236, 0, 0, KIND_CONCRETE);
+    }
+    m
+}
+
+fn sandbags() -> Mesh {
+    let mut m = Mesh::default();
+    for row in 0..3 {
+        let y = 0.13 + row as f32 * 0.24;
+        let count = 5 - row;
+        for k in 0..count {
+            let t = (k as f32 - (count - 1) as f32 * 0.5) / 2.2;
+            let x = t * 1.38;
+            let z = t * t * 0.38;
+            let yaw = -t * 0.42;
+            let col = if (k + row) % 2 == 0 { 0xbaaa88 } else { 0xad9d7c };
+            m.cube(Vec3::new(x, y, z), Vec3::new(0.64, 0.24, 0.38), yaw, 0.0, col, 240, 0, 0, KIND_SANDBAG);
+        }
+    }
+    m
+}
+
+fn woodpile() -> Mesh {
+    let mut m = Mesh::default();
+    for (x, z) in [(-1.05, -0.45), (1.05, -0.45), (-1.05, 0.45), (1.05, 0.45)] {
+        m.cube(Vec3::new(x, 0.68, z), Vec3::new(0.09, 1.38, 0.09), 0.0, 0.0, 0x5c4834, 232, 0, 0, KIND_WOOD);
+    }
+    m.cube(Vec3::new(0.0, 1.42, 0.0), Vec3::new(2.38, 0.08, 1.24), 0.0, 0.16, 0x6a5640, 230, 0, 0, KIND_WOOD);
+    for row in 0..4 {
+        let y = 0.14 + row as f32 * 0.22;
+        for col in 0..7 {
+            let x = -0.84 + col as f32 * 0.28 + if row % 2 == 1 { 0.08 } else { 0.0 };
+            let shade = if (row + col) % 2 == 0 { 0x8e7250 } else { 0x765c3e };
+            m.cube(Vec3::new(x, y, 0.0), Vec3::new(0.22, 0.19, 0.82), 0.0, 0.0, shade, 235, 0, 0, KIND_WOOD);
+        }
+    }
+    m
+}
+
+fn market_stall() -> Mesh {
+    let mut m = Mesh::default();
+    for (x, z, h) in [(-1.25, -0.85, 2.25), (1.25, -0.85, 2.25), (-1.25, 0.85, 1.9), (1.25, 0.85, 1.9)] {
+        m.cube(Vec3::new(x, h * 0.5, z), Vec3::new(0.09, h, 0.09), 0.0, 0.0, 0x6c543c, 230, 0, 0, KIND_WOOD);
+    }
+    m.cube(Vec3::new(0.0, 2.12, 0.0), Vec3::new(2.76, 0.08, 2.02), 0.0, 0.18, 0xc49c68, 240, 0, 0, KIND_FABRIC);
+    m.cube(Vec3::new(0.0, 2.16, 0.0), Vec3::new(0.85, 0.05, 2.0), 0.0, 0.18, 0x9c4836, 240, 0, 0, KIND_FABRIC);
+    m.cube(Vec3::new(0.0, 0.74, -0.2), Vec3::new(2.25, 0.10, 0.92), 0.0, 0.0, 0x7c6246, 228, 0, 0, KIND_WOOD);
+    m.cube(Vec3::new(-0.62, 0.36, -0.2), Vec3::new(0.75, 0.68, 0.68), 0.08, 0.0, 0x8e7250, 232, 0, 0, KIND_WOOD);
+    m.cube(Vec3::new(0.45, 0.34, -0.15), Vec3::new(0.68, 0.64, 0.62), -0.12, 0.0, 0x806848, 232, 0, 0, KIND_WOOD);
+    m.cyl(0.65, 0.45, 0.0, 0.56, 0.24, 0.20, 7, 0xb68c58, 238, 0, KIND_FABRIC);
+    m
+}
+
+fn crates_and_barrels() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(-0.35, 0.08, 0.0), Vec3::new(1.35, 0.14, 1.15), 0.0, 0.0, 0x725a40, 235, 0, 0, KIND_WOOD);
+    m.cube(Vec3::new(-0.45, 0.50, -0.12), Vec3::new(0.82, 0.74, 0.74), 0.06, 0.0, 0x8a7052, 228, 0, 0, KIND_WOOD);
+    m.cube(Vec3::new(-0.12, 0.42, 0.46), Vec3::new(0.56, 0.58, 0.52), -0.18, 0.0, 0x7a6246, 230, 0, 0, KIND_WOOD);
+    m.cube(Vec3::new(-0.48, 1.08, -0.14), Vec3::new(0.56, 0.44, 0.54), 0.22, 0.0, 0x947a5a, 226, 0, 0, KIND_WOOD);
+    m.cyl(0.58, -0.25, 0.0, 0.88, 0.27, 0.27, 8, 0x4a5e6c, 120, 150, KIND_STEEL);
+    m.cyl(0.76, 0.30, 0.0, 0.88, 0.27, 0.27, 8, 0x7a4236, 130, 140, KIND_STEEL);
+    m.cyl(0.28, 0.62, 0.0, 0.88, 0.27, 0.27, 8, 0x5c6252, 125, 145, KIND_STEEL);
+    m
+}
+
+/// Register procedural environment props into `assets3d::Models`.
+pub fn add_models(out: &mut Models) {
+    bush().into_model(out, "env:bush");
+    desert_bush().into_model(out, "env:desert_bush");
+    grass_patch().into_model(out, "env:grass_patch");
+    wildflowers().into_model(out, "env:wildflowers");
+    fern_cluster().into_model(out, "env:fern_cluster");
+    woodpile().into_model(out, "env:woodpile");
+    fallen_log().into_model(out, "env:log");
+    stump().into_model(out, "env:stump");
+    streetlamp().into_model(out, "env:lamp");
+    utility_pole().into_model(out, "env:pole");
+    guardrail().into_model(out, "env:guardrail");
+    jersey_barrier().into_model(out, "env:barrier");
+    snow_stake().into_model(out, "env:snow_stake");
+    fence_wood().into_model(out, "env:fence_wood");
+    wall_adobe().into_model(out, "env:wall_adobe");
+    wall_stone().into_model(out, "env:wall_stone");
+    sandbags().into_model(out, "env:sandbags");
+    market_stall().into_model(out, "env:market_stall");
+    crates_and_barrels().into_model(out, "env:crates");
+}

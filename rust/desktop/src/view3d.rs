@@ -270,6 +270,8 @@ struct Live {
     hue: Vec<[f32; 4]>,
     /// Trees coming down: tree, from, to, start time.
     anims: Vec<(u32, crate::ground::Pose, crate::ground::Pose, f32)>,
+    /// Terrain visual subdivision factor (2 in Full -> 1.0 m sculpted mesh, 1 in Low -> 2.0 m).
+    sub: usize,
 }
 
 struct Tex {
@@ -284,6 +286,7 @@ pub struct Resources {
     ghost_pipe: wgpu::RenderPipeline,
     xray_pipe: wgpu::RenderPipeline,
     shadow_pipe: wgpu::RenderPipeline,
+    terrain_shadow_pipe: wgpu::RenderPipeline,
     fx_pipe: wgpu::RenderPipeline,
     sprites: Option<(wgpu::Buffer, u64)>,
     sprite_count: u32,
@@ -731,6 +734,23 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         cache: None,
     });
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
+    let terrain_shadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("terrain shadow"),
+        layout: Some(&shadow_pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_terrain_shadow"), compilation_options: Default::default(), buffers: &terr_buf },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState { constant: 3, slope_scale: 2.6, clamp: 0.0 },
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: None,
+        multiview_mask: None,
+        cache: None,
+    });
     let fx_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
     let fx_buf = [Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: wgpu::VertexStepMode::Instance, attributes: &fx_attrs })];
     let premul = [Some(wgpu::ColorTargetState {
@@ -869,6 +889,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         ghost_pipe,
         xray_pipe,
         shadow_pipe,
+        terrain_shadow_pipe,
         fx_pipe,
         sprites: None,
         sprite_count: 0,
@@ -959,26 +980,47 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
     // Foliage takes one of the look's two leaf colours, or a blend of them,
     // per tree (white keeps the model's own green).
     let (la, lb) = (crate::looks::hue(look.leaf_a), crate::looks::hue(look.leaf_b));
-    for (i, (t, p)) in w.trees.iter().enumerate().filter(|(_, (_, p))| open(p)) {
+    for (_i, (t, p)) in w.trees.iter().enumerate().filter(|(_, (_, p))| open(p)) {
         let ty = w.tree_types.get(*t as usize).map_or("oak", String::as_str);
         let k = crate::dressing::hash(p.x, p.z, 7);
         let mut hue = if k < 0.45 { la } else { lb };
         if k > 0.8 {
             hue = [(la[0] + lb[0]) * 0.5, (la[1] + lb[1]) * 0.5, (la[2] + lb[2]) * 0.5, (la[3] + lb[3]) * 0.5];
         }
-        let v = 0.88 + crate::dressing::hash(p.x, p.z, 8) * 0.24;
-        let before = out.len();
-        let sy = 0.9 + (i % 5) as f32 * 0.05;
-        place(&mut out, &format!("tree:{ty}"), p, sy, -0.1, [v, v, v, 1.0], 0.0);
-        for d in &mut out[before..] {
-            d.inst.dust = hue;
+        let v = 0.86 + crate::dressing::hash(p.x, p.z, 8) * 0.28;
+        let lean_x = (crate::dressing::hash(p.x, p.z, 9) - 0.5) * 0.14;
+        let lean_z = (crate::dressing::hash(p.x, p.z, 10) - 0.5) * 0.14;
+        let sx = p.s * (0.88 + crate::dressing::hash(p.x, p.z, 28) * 0.26);
+        let sz = p.s * (0.88 + crate::dressing::hash(p.x, p.z, 29) * 0.26);
+        let sy_mul = 0.84 + crate::dressing::hash(p.x, p.z, 30) * 0.38;
+        let Some(mi) = models.get(&format!("tree:{ty}")) else { continue };
+        let model = &models.list[mi];
+        let rot = glam::Quat::from_rotation_y(p.rot) * glam::Quat::from_rotation_x(lean_x) * glam::Quat::from_rotation_z(lean_z);
+        let m = Mat4::from_scale_rotation_translation(Vec3::new(sx, p.s * sy_mul, sz), rot, Vec3::new(p.x, p.y - 0.14, p.z));
+        for k in 0..model.parts.len() {
+            let mut inst = Inst::new(m);
+            inst.tint = [v, v, v, 1.0];
+            inst.dust = hue;
+            out.push(Draw { part: model.first + k as u32, inst });
         }
         meta.resize(out.len(), Meta::Tree(trees.len() as u32));
-        trees.push(crate::ground::Tree { x: p.x, y: p.y, z: p.z, s: p.s, sy, rot: p.rot, cell: cell_of(p.x, p.z), insts: Vec::new() });
+        trees.push(crate::ground::Tree { x: p.x, y: p.y, z: p.z, s: p.s, sy: sy_mul, rot: p.rot, cell: cell_of(p.x, p.z), insts: Vec::new() });
     }
     let rock = w.bio_rgb("rock");
     for (i, p) in w.rocks.iter().enumerate().filter(|(_, p)| open(p)) {
-        place(&mut out, &format!("rock:{}", i % 3), p, 1.0, -0.2, [rock[0], rock[1], rock[2], 0.0], 0.0);
+        let v = 0.85 + crate::dressing::hash(p.x, p.z, 31) * 0.3;
+        let tilt_x = (crate::dressing::hash(p.x, p.z, 32) - 0.5) * 0.26;
+        let tilt_z = (crate::dressing::hash(p.x, p.z, 33) - 0.5) * 0.26;
+        let Some(mi) = models.get(&format!("rock:{}", i % 3)) else { continue };
+        let model = &models.list[mi];
+        let rot = glam::Quat::from_rotation_y(p.rot) * glam::Quat::from_rotation_x(tilt_x) * glam::Quat::from_rotation_z(tilt_z);
+        let m = Mat4::from_scale_rotation_translation(Vec3::new(p.s, p.s * (0.85 + (i % 4) as f32 * 0.1), p.s), rot, Vec3::new(p.x, p.y - 0.25, p.z));
+        for k in 0..model.parts.len() {
+            let mut inst = Inst::new(m);
+            // mode 3.0 + dust.w = 0.0 -> map boulders gather winter snow / desert sand seamlessly.
+            inst.tint = [rock[0] * v, rock[1] * v, rock[2] * v, 3.0];
+            out.push(Draw { part: model.first + k as u32, inst });
+        }
         meta.resize(out.len(), Meta::Rock(cell_of(p.x, p.z)));
     }
     for (kind, list) in &w.clutter {
@@ -1057,34 +1099,252 @@ fn eased_heights(w: &World, src: &[f32]) -> Vec<f32> {
     hts
 }
 
-fn terrain_verts(hts: &[f32], v: usize, half: f32) -> Vec<TerrVertex> {
-    let cs = 2.0f32;
-    let mut verts = Vec::with_capacity(v * v);
-    for iz in 0..v {
-        for ix in 0..v {
-            let h = |x: usize, z: usize| hts[z.min(v - 1) * v + x.min(v - 1)];
+fn catmull(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+}
+
+fn bicubic_h(hts: &[f32], v: usize, fx: f32, fz: f32) -> f32 {
+    let ix = (fx.floor() as isize).clamp(0, (v - 1) as isize);
+    let iz = (fz.floor() as isize).clamp(0, (v - 1) as isize);
+    let tx = (fx - ix as f32).clamp(0.0, 1.0);
+    let tz = (fz - iz as f32).clamp(0.0, 1.0);
+    let at = |x: isize, z: isize| -> f32 {
+        let cx = x.clamp(0, (v - 1) as isize) as usize;
+        let cz = z.clamp(0, (v - 1) as isize) as usize;
+        hts[cz * v + cx]
+    };
+    let mut row = [0.0f32; 4];
+    for rz in 0..4 {
+        let zz = iz + rz as isize - 1;
+        row[rz] = catmull(at(ix - 1, zz), at(ix, zz), at(ix + 1, zz), at(ix + 2, zz), tx);
+    }
+    catmull(row[0], row[1], row[2], row[3], tz)
+}
+
+/// Upsample the 2 m sim heightfield by `sub` (2 -> 1.0 m visual mesh) using
+/// Catmull-Rom smooth interpolation and sculpt genuine geological cliff
+/// buttresses, horizontal strata ledges, rim fractures & subtle open-plain
+/// wind-drift contours directly into the terrain mesh (zero error on flat
+/// walkable ground, roads, pads & bases).
+fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
+    let (n, v, half) = (w.n, w.v, w.half);
+    let sn = n * sub;
+    let sv = sn + 1;
+    let scs = 2.0 / sub as f32;
+    let mut base = vec![0.0f32; sv * sv];
+    for iz in 0..sv {
+        let fz = iz as f32 / sub as f32;
+        for ix in 0..sv {
+            let fx = ix as f32 / sub as f32;
+            base[iz * sv + ix] = if sub == 1 {
+                hts[iz * v + ix]
+            } else {
+                bicubic_h(hts, v, fx, fz)
+            };
+        }
+    }
+    if sub == 1 {
+        return base;
+    }
+    let sp_sz = w.splat_size as f32;
+    let sp_at = |x: f32, z: f32| -> [f32; 4] {
+        let px = (((x + half) / (half * 2.0)) * sp_sz).clamp(0.0, sp_sz - 1.0) as usize;
+        let pz = (((z + half) / (half * 2.0)) * sp_sz).clamp(0.0, sp_sz - 1.0) as usize;
+        let i = (pz * w.splat_size as usize + px) * 4;
+        let s = &w.splat[i..i + 4];
+        [s[0] as f32 / 255.0, s[1] as f32 / 255.0, s[2] as f32 / 255.0, s[3] as f32 / 255.0]
+    };
+    let mut out = base.clone();
+    for iz in 0..sv {
+        let wz = iz as f32 * scs - half;
+        for ix in 0..sv {
+            let wx = ix as f32 * scs - half;
+            let e = ix.min(iz).min(sn - ix).min(sn - iz) as f32;
+            let edge_fade = sstep(0.0, 4.0 * sub as f32, e);
+            if edge_fade < 0.001 {
+                continue;
+            }
+            let h0 = base[iz * sv + ix];
+            let hx0 = base[iz * sv + ix.saturating_sub(1)];
+            let hx1 = base[iz * sv + (ix + 1).min(sv - 1)];
+            let hz0 = base[iz.saturating_sub(1) * sv + ix];
+            let hz1 = base[(iz + 1).min(sv - 1) * sv + ix];
+            let sl = ((hx1 - hx0) / (2.0 * scs)).hypot((hz1 - hz0) / (2.0 * scs));
+            let sp = sp_at(wx, wz);
+            let road_clear = (1.0 - sstep(0.04, 0.24, sp[2])) * (1.0 - sstep(0.22, 0.60, sp[3]));
+            if road_clear < 0.01 {
+                continue;
+            }
+            // Sculpt jagged rock strata ledges, buttresses & rim crags into steep cliffs/mesas.
+            let cliff_m = sstep(0.36, 0.85, sl) * road_clear * edge_fade;
+            if cliff_m > 0.002 && !w.decks.iter().any(|d| d.at(wx, wz).is_some()) {
+                let n1 = crate::dressing::vnoise(wx * 0.085, wz * 0.085, 701);
+                let n2 = crate::dressing::vnoise(wx * 0.19 + n1 * 1.35, wz * 0.19 - n1 * 1.15, 702);
+                let n3 = crate::dressing::vnoise(wx * 0.42, wz * 0.42, 703);
+                let r1 = 1.0 - (n1 * 2.0 - 1.0).abs();
+                let r2 = 1.0 - (n2 * 2.0 - 1.0).abs();
+                let buttress = (r1 * r1 * 0.65 + r2 * r2 * 0.35 - 0.42) * 1.35;
+                let hw = h0 + (n1 - 0.5) * 1.8 + (n2 - 0.5) * 0.65;
+                let terrace = (hw * 2.15).sin() * 0.34 + (hw * 4.6).sin() * 0.10;
+                let rim_m = sstep(0.28, 0.70, sl) * (1.0 - sstep(0.95, 1.6, sl));
+                let rim_crag = ((n1 - 0.5) * 1.15 + (n2 - 0.5) * 0.65 + (n3 - 0.5) * 0.25) * rim_m;
+                let mut h = h0 + (buttress * 0.82 + terrace + rim_crag * 0.62) * cliff_m;
+                if h0 > 0.35 {
+                    h = h.max(0.25);
+                }
+                out[iz * sv + ix] = h;
+            } else if sl < 0.28 && sp[2] < 0.02 && sp[3] < 0.05 && h0 > 0.75 {
+                // Ultra-subtle natural wind-drift / meadow micro-undulation (±0.08 m)
+                // on untouched open plains so raking sun sculpts gentle ground contours.
+                let near_start = w.starts.iter().any(|&(sx, sz)| (wx - sx).hypot(wz - sz) < 52.0);
+                let near_civ = w.civ.iter().any(|c| (wx - c.x).hypot(wz - c.z) < c.w.max(c.d) * 0.9 + 4.0);
+                if !near_start && !near_civ && !w.decks.iter().any(|d| d.at(wx, wz).is_some()) {
+                    let d1 = crate::dressing::vnoise(wx * 0.055, wz * 0.055, 711) - 0.5;
+                    let d2 = crate::dressing::vnoise(wx * 0.14, wz * 0.14, 712) - 0.5;
+                    out[iz * sv + ix] = h0 + (d1 * 0.16 + d2 * 0.05) * edge_fade;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn terrain_verts_grid(hts: &[f32], sv: usize, half: f32, scs: f32) -> Vec<TerrVertex> {
+    let mut verts = Vec::with_capacity(sv * sv);
+    for iz in 0..sv {
+        for ix in 0..sv {
+            let h = |x: usize, z: usize| hts[z.min(sv - 1) * sv + x.min(sv - 1)];
             let dx = h(ix + 1, iz) - h(ix.saturating_sub(1), iz);
             let dz = h(ix, iz + 1) - h(ix, iz.saturating_sub(1));
-            let nrm = Vec3::new(-dx, 2.0 * cs, -dz).normalize();
-            verts.push(TerrVertex { pos: [ix as f32 * cs - half, hts[iz * v + ix], iz as f32 * cs - half, 0.0], nrm: [nrm.x, nrm.y, nrm.z, 0.0] });
+            let nrm = Vec3::new(-dx, 2.0 * scs, -dz).normalize();
+            verts.push(TerrVertex { pos: [ix as f32 * scs - half, hts[iz * sv + ix], iz as f32 * scs - half, 0.0], nrm: [nrm.x, nrm.y, nrm.z, 0.0] });
         }
     }
     verts
 }
 
-/// R: water depth range (-6..6), G: full land range (-6..18) for relief shading.
-fn height_texels(hts: &[f32]) -> Vec<u8> {
-    hts.iter()
-        .flat_map(|h| {
-            let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
-            let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-            [c, l, c, 255]
-        })
-        .collect()
+/// R: water depth (-6..6), G: sculpted land height (-6..18),
+/// B: baked multi-scale horizon sky-AO + building/tree/rock ground contact AO,
+/// A: organic building foundation collar & woodland floor mulch mask.
+fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
+    let half = w.half;
+    let mut ao = vec![1.0f32; sv * sv];
+    let mut wear = vec![0.0f32; sv * sv];
+
+    // 1. Multi-radius terrain horizon sky-visibility AO (cliff feet, canyons, gullies).
+    let dirs: [(isize, isize, f32); 8] = [
+        (1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
+        (1, 1, 1.414), (-1, 1, 1.414), (1, -1, 1.414), (-1, -1, 1.414),
+    ];
+    let radii: [isize; 3] = [
+        (2.0 / scs).round().max(1.0) as isize,
+        (5.5 / scs).round().max(2.0) as isize,
+        (12.0 / scs).round().max(4.0) as isize,
+    ];
+    for iz in 0..sv {
+        for ix in 0..sv {
+            let h0 = hts[iz * sv + ix];
+            let mut occ = 0.0f32;
+            for &r in &radii {
+                for &(dx, dz, len) in &dirs {
+                    let sx = (ix as isize + dx * r).clamp(0, (sv - 1) as isize) as usize;
+                    let sz = (iz as isize + dz * r).clamp(0, (sv - 1) as isize) as usize;
+                    let dh = hts[sz * sv + sx] - h0;
+                    if dh > 0.0 {
+                        occ += (dh / (r as f32 * len * scs)).clamp(0.0, 1.25);
+                    }
+                }
+            }
+            ao[iz * sv + ix] = (1.0 - (occ / 24.0) * 1.45).clamp(0.42, 1.0);
+        }
+    }
+
+    let span = |center: f32, rad: f32| -> std::ops::RangeInclusive<usize> {
+        let lo = (((center - rad + half) / scs).floor().max(0.0) as usize).min(sv - 1);
+        let hi = (((center + rad + half) / scs).ceil().max(0.0) as usize).min(sv - 1);
+        lo..=hi
+    };
+
+    // 2. Civilian building rotated-OBB ground contact shadow & foundation apron.
+    for c in &w.civ {
+        let q = glam::Quat::from_rotation_y(-c.rot);
+        let ux = q * Vec3::X;
+        let uz = q * Vec3::Z;
+        let (hw, hd) = (c.w * 0.5, c.d * 0.5);
+        let bound = hw.hypot(hd) + 4.0;
+        for iz in span(c.z, bound) {
+            let wz = iz as f32 * scs - half;
+            for ix in span(c.x, bound) {
+                let wx = ix as f32 * scs - half;
+                let d = Vec3::new(wx - c.x, 0.0, wz - c.z);
+                let ox = d.dot(ux).abs() - hw;
+                let oz = d.dot(uz).abs() - hd;
+                let sd = ox.max(0.0).hypot(oz.max(0.0)) + ox.max(oz).min(0.0);
+                if sd < 3.4 {
+                    let k = sstep(-0.35, 3.2, sd);
+                    ao[iz * sv + ix] *= 0.44 + 0.56 * k;
+                    let w_k = 1.0 - sstep(0.15, 2.7, sd);
+                    wear[iz * sv + ix] = wear[iz * sv + ix].max(w_k * 0.92);
+                }
+            }
+        }
+    }
+
+    // 3. Tree canopy/root contact shade & forest-floor mulch/needle bed.
+    for (_, p) in &w.trees {
+        let r_max = (2.8 * p.s.max(0.65)).min(5.2);
+        for iz in span(p.z, r_max) {
+            let wz = iz as f32 * scs - half;
+            for ix in span(p.x, r_max) {
+                let wx = ix as f32 * scs - half;
+                let d = (wx - p.x).hypot(wz - p.z) / r_max;
+                if d < 1.0 {
+                    let k = sstep(0.12, 1.0, d);
+                    ao[iz * sv + ix] *= 0.56 + 0.44 * k;
+                    wear[iz * sv + ix] = wear[iz * sv + ix].max((1.0 - k) * 0.72);
+                }
+            }
+        }
+    }
+
+    // 4. Map boulder ground contact shade.
+    for p in &w.rocks {
+        let r_max = (1.9 * p.s.max(0.5)).min(3.8);
+        for iz in span(p.z, r_max) {
+            let wz = iz as f32 * scs - half;
+            for ix in span(p.x, r_max) {
+                let wx = ix as f32 * scs - half;
+                let d = (wx - p.x).hypot(wz - p.z) / r_max;
+                if d < 1.0 {
+                    ao[iz * sv + ix] *= 0.50 + 0.50 * sstep(0.15, 1.0, d);
+                }
+            }
+        }
+    }
+
+    let mut px = Vec::with_capacity(sv * sv * 4);
+    for i in 0..(sv * sv) {
+        let h = hts[i];
+        let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
+        let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let b = (ao[i].clamp(0.0, 1.0) * 255.0).round() as u8;
+        let a = (wear[i].clamp(0.0, 1.0) * 255.0).round() as u8;
+        px.extend_from_slice(&[c, l, b, a]);
+    }
+    px
 }
 
 fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView, ground: Option<&crate::ground::Ground>) -> MapRes {
     let (n, v, half) = (w.n, w.v, w.half);
+    let sub: usize = if crate::prefs::get().low_graphics { 1 } else { 2 };
+    let sn = n * sub;
+    let sv = sn + 1;
+    let scs = 2.0 / sub as f32;
     let edge = edge_height(&w);
     // The match's own heights when there is one (graded pads), else the map's.
     let src: &[f32] = match ground {
@@ -1092,12 +1352,13 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         _ => &w.ht,
     };
     let hts = eased_heights(&w, src);
-    let verts = terrain_verts(&hts, v, half);
-    let mut idx = Vec::with_capacity(n * n * 6);
-    for z in 0..n as u32 {
-        for x in 0..n as u32 {
-            let a = z * v as u32 + x;
-            let (b, c) = (a + 1, a + v as u32);
+    let sculpted = sculpt_heights(&w, &hts, sub);
+    let verts = terrain_verts_grid(&sculpted, sv, half, scs);
+    let mut idx = Vec::with_capacity(sn * sn * 6);
+    for z in 0..sn as u32 {
+        for x in 0..sn as u32 {
+            let a = z * sv as u32 + x;
+            let (b, c) = (a + 1, a + sv as u32);
             let d = c + 1;
             idx.extend_from_slice(&[a, c, b, b, c, d]);
         }
@@ -1124,8 +1385,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let sp = w.splat_size;
     let splat = texture(device, queue, "splat", sp, sp, 1, &w.splat, lin, false, false);
-    let hd = height_texels(&hts);
-    let htex = texture(device, queue, "heights", v as u32, v as u32, 1, &hd, lin, false, false);
+    let hd = height_ao_texels(&w, &sculpted, sv, scs);
+    let htex = texture(device, queue, "heights", sv as u32, sv as u32, 1, &hd, lin, false, false);
     let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let size = 1024u32;
     let means: Vec<[f32; 3]> = (0..6)
@@ -1281,6 +1542,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         hue,
         anims: Vec::new(),
         sites: 0,
+        sub,
     };
     // Trees already down when the map is built lie where they fell.
     if let Some(g) = ground {
@@ -1439,13 +1701,16 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
     if let Some(g) = g.filter(|g| live.rev != Some(g.rev) && g.heights.len() == v * v) {
         let hts = eased_heights(&map.world, &g.heights);
         if hts != live.hts {
-            let verts = terrain_verts(&hts, v, half);
+            let sv = map.world.n * live.sub + 1;
+            let scs = 2.0 / live.sub as f32;
+            let sculpted = sculpt_heights(&map.world, &hts, live.sub);
+            let verts = terrain_verts_grid(&sculpted, sv, half, scs);
             queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                &height_texels(&hts),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(v as u32 * 4), rows_per_image: Some(v as u32) },
-                wgpu::Extent3d { width: v as u32, height: v as u32, depth_or_array_layers: 1 },
+                &height_ao_texels(&map.world, &sculpted, sv, scs),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 4), rows_per_image: Some(sv as u32) },
+                wgpu::Extent3d { width: sv as u32, height: sv as u32, depth_or_array_layers: 1 },
             );
             for (k, (inst, m)) in live.insts.iter_mut().zip(&live.meta).enumerate() {
                 if matches!(m, Meta::Shift | Meta::Rock(_)) && inst.m[3][3] != 0.0 {
@@ -1760,6 +2025,14 @@ impl CallbackTrait for Frame {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            // Real terrain-on-terrain shadow casting: hills, alpine mesas, canyon
+            // walls and sculpted rock ledges cast true 4096x4096 soft shadows!
+            pass.set_pipeline(&res.terrain_shadow_pipe);
+            pass.set_bind_group(0, &res.shadow_group, &[]);
+            pass.set_vertex_buffer(0, map.terrain.0.slice(..));
+            pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..map.terrain.2, 0, 0..1);
+
             pass.set_pipeline(&res.shadow_pipe);
             pass.set_bind_group(0, &res.shadow_group, &[]);
             pass.set_vertex_buffer(0, res.model_vb.slice(..));

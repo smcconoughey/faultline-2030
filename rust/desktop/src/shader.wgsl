@@ -131,7 +131,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   let texel = 1.0 / f32(textureDimensions(t_shadow).x);
   let rot = ign(frag_xy) * 6.2831853;
   let radius = 1.85 * texel;
-  let z = p.z - (0.00032 + 0.00045 * slope);
+  let z = p.z - (0.00040 + 0.00055 * slope);
   var s = 0.0;
   for (var k = 0; k < 12; k++) {
     let fk = f32(k);
@@ -732,10 +732,23 @@ fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: v
   let gc = ground_cover(col, rg, wp, sp, gx.xz, gy.xz, n2, n4, v);
   col = gc.col;
   rg = gc.rough;
-  // Relief prominence shading: sunlit crests catch warmth, hollows hold subtle cool shade.
+  // Baked 1 m world-contact AO (horizon sky visibility + building/tree/rock contact)
+  // and organic foundation/forest-floor mulch bed packed into t_h.ba.
+  let h_tex = textureSampleLevel(t_h, s_clamp, suv, 0.0);
+  let baked_ao = mix(1.0, h_tex.b, 1.0 - i.skirt);
+  let wear_bed = h_tex.a * (1.0 - i.skirt) * (1.0 - smoothstep(0.45, 0.55, sb)) * (1.0 - sp.g);
+  if (wear_bed > 0.01 && !is_snow) {
+    let qb = lay(1, p, gx.xz, gy.xz);
+    let wb = hb(wear_bed * 0.72, n3 * 0.55 + n2 * 0.45);
+    col = mix(col, qb.a * (0.76 + 0.16 * n2), wb * 0.75);
+    pert = mix(pert, vec3(qb.n.x - 0.5, 0.0, qb.n.y - 0.5) * 0.9, wb * 0.65);
+    rg = mix(rg, max(rg, qb.n.z), wb * 0.7);
+  }
+  // Relief prominence + baked horizon/contact AO: sunlit crests glow warm, cliff feet,
+  // hollows, building foundations & woodland floors sit heavily in cool ground shade.
   let pr = prominence(wp.xz, wp.y, 4.0) * (1.0 - i.skirt);
-  let ao = clamp(1.0 + pr * 0.072, 0.74, 1.13);
-  col = col * mix(vec3(0.95, 0.98, 1.04), vec3(1.02, 1.01, 0.99), smoothstep(-1.5, 1.5, pr)) * ao;
+  let ao = clamp(1.0 + pr * 0.072, 0.74, 1.13) * mix(0.44, 1.0, baked_ao);
+  col = col * mix(vec3(0.88, 0.93, 1.04), vec3(1.02, 1.01, 0.99), smoothstep(-1.5, 1.5, pr) * baked_ao) * ao;
   col = col * (0.91 + 0.18 * n4);
   let wet = smoothstep(0.55, 0.0, wp.y);
   col = mix(col, col * vec3(0.66, 0.68, 0.68), wet);
@@ -747,6 +760,27 @@ fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: v
     let cb = textureSampleLevel(t_noise, s_rep, p * 0.052 - vec2(t * 0.009, -t * 0.012), 0.0).g;
     let caus = pow(1.0 - abs(ca - cb), 10.0);
     col += col * caus * 1.4 * smoothstep(0.04, -0.6, wp.y) * smoothstep(-4.5, -1.2, wp.y);
+  }
+  // Subtle tactile biome micro-relief so open flats catch grazing sunlight instead of reading flat.
+  let micro_fade = smoothstep(185.0, 42.0, i.w.w) * open * (1.0 - sp.g) * smoothstep(0.05, 0.45, wp.y);
+  if (micro_fade > 0.01) {
+    if (is_snow) {
+      // Wind-carved alpine snow sastrugi micro-drifts.
+      let wd = vec2(0.82, 0.57);
+      let sw1 = sin(dot(p, wd) * 1.15 + n2 * 4.8 + n3 * 2.1);
+      let sw2 = sin(dot(p, vec2(-wd.y, wd.x)) * 0.65 + n1 * 5.0) * 0.5 + 0.5;
+      pert += vec3(wd.x, 0.0, wd.y) * (sw1 * (0.55 + 0.45 * sw2) * 0.14 * micro_fade);
+    } else if (is_sand) {
+      // Fine parallel wind-rippled desert sand ridges.
+      let sd = vec2(0.76, -0.65);
+      let sr = sin(dot(p, sd) * 3.8 + n2 * 5.4 + n3 * 2.4);
+      let patch_r = smoothstep(0.28, 0.72, n1 * 0.5 + n2 * 0.5);
+      pert += vec3(sd.x, 0.0, sd.y) * (sr * 0.16 * patch_r * micro_fade);
+    } else {
+      // Fine meadow tussock & earth micro-grain for velvety close-up turf.
+      let mg = nz(p, gx.xz, gy.xz, 0.42).rg - vec2(0.5);
+      pert += vec3(mg.x, 0.0, mg.y) * (0.18 * micro_fade);
+    }
   }
   let wl = normalize(vec3(wn.x * 1.45, wn.y, wn.z * 1.45));
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
@@ -1039,8 +1073,8 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65);
-  // Subtle frost dusting on upper tips of low winter ground clutter so twigs read as alpine scrub.
-  if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5) {
+  // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
+  if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {
     let frost = smoothstep(0.12, 0.85, i.obj.y) * (0.45 + 0.3 * wr);
     albedo = mix(albedo, vec3(0.56, 0.62, 0.69), frost * 0.58);
   }
@@ -1163,6 +1197,9 @@ struct SV {
   @location(0) uv: vec2<f32>,
   @location(1) @interpolate(flat) kind: u32,
 };
+@vertex fn vs_terrain_shadow(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> @builtin(position) vec4<f32> {
+  return g.svp * vec4(pos.xyz, 1.0);
+}
 @vertex fn vs_shadow(v: VIn) -> SV {
   let m = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
   var o: SV;

@@ -27,6 +27,7 @@ mod icons;
 mod looks;
 mod menu;
 mod prefs;
+mod props;
 mod theme;
 mod people;
 mod trenches;

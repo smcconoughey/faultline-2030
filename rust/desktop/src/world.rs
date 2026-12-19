@@ -191,6 +191,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
         m.world.map3d = crate::assets3d::world(&m.map_id).map(|mut w| {
             w.starts = g.starts.iter().map(|&(x, z)| (x as f32 / 1000.0, z as f32 / 1000.0)).collect();
+            w.keepouts = g
+                .objectives
+                .iter()
+                .map(|o| {
+                    (
+                        o.x as f32 / 1000.0,
+                        o.z as f32 / 1000.0,
+                        if o.kind == ObjectiveKind::Refinery { 11.5 } else { 8.5 },
+                    )
+                })
+                .chain(g.piles.iter().map(|p| (p.x as f32 / 1000.0, p.z as f32 / 1000.0, 9.0)))
+                .collect();
             (m.map_id.clone(), Arc::new(w))
         });
         m.world.views.clear();
