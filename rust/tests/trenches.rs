@@ -54,8 +54,8 @@ fn secs(g: &mut Game, n: u32) {
     }
 }
 
-fn squad(g: &mut Game, n: i32, x: i32, z: i32) -> Vec<EntityId> {
-    (0..n)
+fn squad(g: &mut Game, n: usize, x: i32, z: i32) -> Vec<EntityId> {
+    (0..n as i32)
         .map(|i| spawn(g, 0, "m_conscript", x + (i % 4) * 2200, z + (i / 4) * 2200))
         .collect()
 }
@@ -296,12 +296,162 @@ fn an_empty_trench_stays_for_the_next_group() {
     )
     .unwrap();
     secs(&mut g, 30);
-    assert!(first.iter().all(|id| g.entities[id].dig.trench.is_none()));
+    // (They may dig a line of their own where they were sent.)
+    let old = g.trenches[0].id;
+    assert!(first
+        .iter()
+        .all(|id| g.entities[id].dig.trench != Some(old)));
     assert_eq!(g.trenches[0].stage(), stage, "the works are still there");
     // A fresh squad close by moves straight into it.
     let fresh = squad(&mut g, 4, x - 8000, z + 8000);
     secs(&mut g, 12);
     for id in &fresh {
         assert!(g.entities[id].dig.stage() >= DigStage::Wattle, "unit {id}");
+    }
+}
+
+fn game_on(map: &str) -> Game {
+    let mut g = Game::new_on_map(
+        Config {
+            seed: 21,
+            half_extent_milli: 1,
+            players: vec![
+                PlayerConfig {
+                    faction: Faction::Meridian,
+                    team: 0,
+                    starting_credits: 6000,
+                },
+                PlayerConfig {
+                    faction: Faction::Ashfall,
+                    team: 1,
+                    starting_credits: 6000,
+                },
+            ],
+        },
+        map,
+    )
+    .expect("map loads");
+    g.set_fog(false);
+    g
+}
+
+/// A mixed squad of `n` trained near home, ordered (Move or, with
+/// `attack`, AttackMove) to a spot `f` thousandths of the way to the
+/// enemy. Returns the squad and how many seconds until all were idle.
+fn march(g: &mut Game, n: i32, f: i32, side: i32, attack: bool) -> (Vec<EntityId>, u32) {
+    let units = ["m_conscript", "m_kornet", "m_medic", "m_sniper", "m_hacker"];
+    let (st, foe) = (g.starts[0], g.starts[1]);
+    let (tx, tz) = field(
+        g,
+        st.0 + (foe.0 - st.0) * f / 1000 + side * 4000,
+        st.1 + (foe.1 - st.1) * f / 1000,
+    );
+    let (sx, sz) = field(g, st.0 + (foe.0 - st.0) / 8, st.1 + (foe.1 - st.1) / 8);
+    let ids: Vec<_> = (0..n)
+        .map(|i| {
+            spawn(
+                g,
+                0,
+                units[i as usize % units.len()],
+                sx + (i % 4) * 2200,
+                sz + (i / 4) * 2200,
+            )
+        })
+        .collect();
+    let cmd = if attack {
+        Command::AttackMove {
+            ids: ids.clone(),
+            x: tx,
+            z: tz,
+        }
+    } else {
+        Command::Move {
+            ids: ids.clone(),
+            x: tx,
+            z: tz,
+        }
+    };
+    g.command(0, cmd).unwrap();
+    for s in 1..=120 {
+        secs(g, 1);
+        if ids.iter().all(|id| {
+            g.entities
+                .get(id)
+                .is_none_or(|e| matches!(e.order, Order::Idle))
+        }) {
+            return (ids, s);
+        }
+    }
+    panic!("squad never arrived");
+}
+
+fn dug(g: &Game, ids: &[EntityId]) -> usize {
+    ids.iter()
+        .filter(|id| {
+            g.entities
+                .get(id)
+                .is_none_or(|e| e.dig.stage() >= DigStage::Trench)
+        })
+        .count()
+}
+
+#[test]
+fn a_squad_marched_somewhere_digs_in_soon_after_it_arrives() {
+    // Used to wait out the 45 s "ordered away from a trench" timer first.
+    let mut g = game_on("dustdevil");
+    let (ids, _) = march(&mut g, 8, 400, 0, false);
+    secs(&mut g, 16);
+    assert_eq!(dug(&g, &ids), ids.len(), "every one dug in");
+}
+
+#[test]
+fn whole_squads_dig_in_on_broken_ground() {
+    // Big squads arrive spread out and a bit at a time, on maps where the
+    // straight line through their middle runs into rock, water or
+    // buildings: before, a part of the squad was left standing about.
+    for (map, n, f, side, attack) in [
+        ("circuit", 12, 600, 0, true),
+        ("tripoint", 12, 600, 0, true),
+        ("tidewater", 12, 600, 0, true),
+        ("starfall", 10, 500, -1, false),
+        ("sixwinds", 12, 600, 0, true),
+        ("atoll", 12, 600, 0, true),
+        ("frostline", 10, 500, -1, false),
+    ] {
+        let mut g = game_on(map);
+        let (ids, _) = march(&mut g, n, f, side, attack);
+        secs(&mut g, 25);
+        assert_eq!(dug(&g, &ids), ids.len(), "{map}: every one dug in");
+        // No line is drawn across ground infantry can't cross.
+        let t = g.terrain.as_ref().unwrap();
+        for tr in &g.trenches {
+            for w in tr.slots.windows(2) {
+                assert!(
+                    t.line_clear(w[0].0, w[0].1, w[1].0, w[1].1, true),
+                    "{map}: trench {} broken between {:?} and {:?}",
+                    tr.id,
+                    w[0],
+                    w[1]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn latecomers_fill_and_then_lengthen_a_full_line() {
+    let mut g = game();
+    let (x, z) = field(&g, 0, 30_000);
+    squad(&mut g, 6, x, z);
+    secs(&mut g, 20);
+    assert_eq!(g.trenches.len(), 1);
+    let room = g.trenches[0].slots.len();
+    // More than the spare positions: the line grows to take them all.
+    let late = squad(&mut g, room - 6 + 3, x - 6000, z - 9000);
+    secs(&mut g, 25);
+    assert_eq!(g.trenches.len(), 1, "they joined the line already there");
+    assert!(g.trenches[0].slots.len() >= room + 3);
+    for id in &late {
+        assert!(g.entities[id].dig.trench.is_some(), "unit {id} left out");
     }
 }
