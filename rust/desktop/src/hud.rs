@@ -1656,7 +1656,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             let req = d.get("req");
             let excl = d["excl"].as_str();
             let has_excl = excl.is_some_and(|x| g.entities.values().any(|e| e.owner == me && cat::role_of(e) == x));
-            let uniq = d["uniq"].as_bool() == Some(true) && g.entities.values().any(|e| e.owner == me && cat::role_of(e) == r);
+            let uniq = (d["uniq"].as_bool() == Some(true) || d["uniq"].as_f64().is_some_and(|n| n != 0.0)) && g.entities.values().any(|e| e.owner == me && cat::role_of(e) == r);
             let ok = g.requirements_met(me, req);
             let mut btn = Btn::pic(
                 cat::pic_id(d),
