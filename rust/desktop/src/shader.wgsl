@@ -1,8 +1,9 @@
-// Battlefield shaders, ported from the browser game's three.js materials:
-// terrMat and the water material in render.js, makeMat in kit.js.
-// Lighting approximates MeshStandardMaterial (sun + hemisphere + sky
-// environment), then ACES filmic tone mapping and sRGB output like the
-// WebGL renderer, then distance fog and fog-of-war darkening.
+// Battlefield shaders: physically-balanced linear HDR lighting (sun + hemisphere
+// + energy-conserving sky IBL), 12-tap rotated Vogel PCF shadows with normal bias,
+// two-scale anti-tiling terrain with alpine snow ledges & snow sparkle, real
+// triplanar surface normal mapping on buildings/vehicles, alpha-to-coverage
+// backlit foliage, and 3D-lit billowing volumetric smoke. Tone mapping, linear
+// bilateral AO, physical HDR bloom and colour grading run once in blit.wgsl.
 
 struct G {
   vp: mat4x4<f32>,
@@ -73,23 +74,25 @@ fn fb3(p: vec3<f32>) -> f32 {
   return vn3(p) * 0.6 + vn3(p * 2.1 + 3.0) * 0.28 + vn3(p * 4.3 + 7.0) * 0.12;
 }
 
-fn aces(c0: vec3<f32>) -> vec3<f32> {
-  var c = c0 * g.sun.w / 0.6;
-  let mi = mat3x3<f32>(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-  let mo = mat3x3<f32>(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-  c = mi * c;
-  let a = c * (c + 0.0245786) - 0.000090537;
-  let b = c * (0.983729 * c + 0.4329510) + 0.238081;
-  return clamp(mo * (a / b), vec3(0.0), vec3(1.0));
+fn ign(px: vec2<f32>) -> f32 {
+  return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
-fn to_srgb(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
-}
+
 fn srgb_dec(c: vec3<f32>) -> vec3<f32> {
   return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
 }
 
-fn shadow(wp: vec3<f32>) -> f32 {
+// Convert an sRGB target palette colour (fog / mist) to linear HDR radiance
+// whose ACES-tonemapped output matches that sRGB colour seamlessly.
+fn srgb_to_hdr(s: vec3<f32>) -> vec3<f32> {
+  let y = min(srgb_dec(s), vec3(0.95));
+  let u = (0.433 * y + sqrt(max(0.1875 * y * y + 0.952 * y * (1.0 - 0.984 * y), vec3(0.0))))
+    / max(2.0 * (1.0 - 0.984 * y), vec3(0.05));
+  return u * 0.6 / max(g.sun.w, 0.1);
+}
+
+// Fast 4-tap shadow lookup for vertex shaders (weather / smoke).
+fn shadow_point(wp: vec3<f32>) -> f32 {
   if (g.sun_col.w < 0.5) {
     return 1.0;
   }
@@ -99,17 +102,47 @@ fn shadow(wp: vec3<f32>) -> f32 {
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 || p.z > 1.0) {
     return 1.0;
   }
-  let texel = 1.0 / f32(textureDimensions(t_shadow).x);
-  var s = 0.0;
-  for (var i = -1; i <= 1; i++) {
-    for (var j = -1; j <= 1; j++) {
-      s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(f32(i), f32(j)) * texel, p.z - 0.0012);
-    }
-  }
-  return s / 9.0;
+  let t = 1.0 / f32(textureDimensions(t_shadow).x);
+  let z = p.z - 0.0008;
+  return 0.25 * (
+    textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(-t, -t), z) +
+    textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(t, -t), z) +
+    textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(-t, t), z) +
+    textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(t, t), z)
+  );
 }
 
-// MeshStandardMaterial-like: Lambert + GGX sun, hemisphere light, sky environment.
+// 12-tap rotated Vogel-disk PCF soft shadows with normal-offset bias
+// (prevents both acne and detached Peter-Panning under tank treads).
+fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  if (g.sun_col.w < 0.5) {
+    return 1.0;
+  }
+  let slope = 1.0 - clamp(dot(n, g.sun.xyz), 0.0, 1.0);
+  let biased = wp + n * (0.07 + 0.14 * slope) + g.sun.xyz * 0.04;
+  let c = g.svp * vec4(biased, 1.0);
+  let p = c.xyz / c.w;
+  let uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 || p.z > 1.0) {
+    return 1.0;
+  }
+  let texel = 1.0 / f32(textureDimensions(t_shadow).x);
+  let rot = ign(frag_xy) * 6.2831853;
+  let radius = 1.85 * texel;
+  let z = p.z - (0.00032 + 0.00045 * slope);
+  var s = 0.0;
+  for (var k = 0; k < 12; k++) {
+    let fk = f32(k);
+    let r = sqrt((fk + 0.5) / 12.0) * radius;
+    let th = fk * 2.3999632 + rot;
+    s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(cos(th), sin(th)) * r, z);
+  }
+  let edge = smoothstep(0.0, 0.045, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+  return mix(1.0, s / 12.0, edge);
+}
+
+// Physically balanced PBR lighting: Lambert + GGX sun, hemisphere fill,
+// and energy-conserving diffuse/specular sky environment IBL.
 fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
   let l = g.sun.xyz;
   let ndl = max(dot(n, l), 0.0);
@@ -126,14 +159,18 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
   let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
   var col = (diff / PI + f * d * vis) * g.sun_col.rgb * ndl * sh;
+  // Hemisphere fill (cool sky above, warm/earthy bounce below).
   col += diff * mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5) / PI;
+  // Energy-conserving diffuse environment IBL (divided by PI so bright
+  // snow & buildings keep tonal separation and rich directional shadows).
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   let env = select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0);
-  col += diff * env * env_int;
+  col += diff * env * (env_int / PI);
+  // Glossy specular environment reflection (strongest on steel/paint/ice/wet surfaces).
   let r = reflect(-v, n);
   let envr = select(mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y, 0.0, 1.0)), g.env_gnd.rgb, r.y < 0.0);
   let fe = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-  col += fe * envr * env_int * (1.0 - rough * 0.75);
+  col += fe * envr * env_int * (1.0 - rough * 0.72) * 0.85;
   return col;
 }
 
@@ -142,7 +179,6 @@ fn clouds(wp: vec3<f32>) -> f32 {
   if (g.cloud.x < 0.01) {
     return 1.0;
   }
-  // Clouds sit high above, so their shadow lands along the sun's direction.
   let q = (wp.xz - g.sun.xz / max(g.sun.y, 0.2) * (60.0 - wp.y)) * g.cloud.z;
   let wind = vec2(0.8, 0.45) * g.eye.w * g.cloud.w * g.cloud.z;
   let a = textureSampleLevel(t_noise, s_rep, q * 0.11 + wind * 0.11, 0.0).r;
@@ -158,28 +194,30 @@ fn lumi(c: vec3<f32>) -> f32 {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// tone map, sRGB, distance fog, low mist, colour grade, fog of war
+// Linear HDR atmospheric haze, distance fog with sun in-scattering, and fog of war.
+// Tone mapping, sRGB conversion and map colour grade run once in blit.wgsl.
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
-  var o = to_srgb(aces(c));
+  var o = max(c, vec3(0.0));
+  let view_dir = normalize(wp - g.eye.xyz);
+  let sun_scat = pow(max(dot(view_dir, g.sun.xyz), 0.0), 5.0);
   // Mist pools in the low ground and thickens with distance.
   if (g.haze.w > 0.0) {
     let n = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.002, 0.0), 0.0).g;
     let low = smoothstep(4.5, -0.5, wp.y) * (0.55 + 0.45 * n);
-    let far = smoothstep(60.0, 420.0, depth);
-    o = mix(o, g.haze.rgb, clamp(g.haze.w * (low * 0.55 + far * 0.6), 0.0, 0.8));
+    let far = smoothstep(65.0, 420.0, depth);
+    let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
+    o = mix(o, hz_col, clamp(g.haze.w * (low * 0.5 + far * 0.55), 0.0, 0.78));
   }
-  o = mix(o, g.fog.rgb, smoothstep(g.fog.w, g.misc.x, depth));
-  // Grade: tint the shadows and highlights, then saturation and contrast.
-  let l = lumi(o);
-  let st = g.grade_a.rgb / max(lumi(g.grade_a.rgb), 0.02);
-  let ht = g.grade_b.rgb / max(lumi(g.grade_b.rgb), 0.02);
-  o = o * mix(vec3(1.0), st, (1.0 - l) * (1.0 - l) * 0.2);
-  o = o * mix(vec3(1.0), ht, l * l * 0.2);
-  let l2 = lumi(o);
-  o = mix(vec3(l2), o, g.grade_a.w);
-  o = (o - 0.45) * g.grade_b.w + 0.45;
-  return clamp(o, vec3(0.0), vec3(1.0)) * fow_k;
+  let fog_k = smoothstep(g.fog.w, g.misc.x, depth);
+  if (fog_k > 0.001) {
+    let fog_col = srgb_to_hdr(g.fog.rgb) + g.sun_col.rgb * 0.035 * sun_scat;
+    o = mix(o, fog_col, fog_k);
+  }
+  // Linear FOW attenuation calibrated to match perceived explored/shrouded contrast.
+  let fk = pow(clamp(fow_k, 0.0, 1.0), 1.85);
+  return o * fk;
 }
+
 fn fow_at(xz: vec2<f32>) -> f32 {
   let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   return textureSampleLevel(t_fow, s_clamp, uv, 0.0).r;
@@ -187,14 +225,10 @@ fn fow_at(xz: vec2<f32>) -> f32 {
 
 /* ---------- loose ground cover: leaf litter, drifting snow and sand, tracks ---------- */
 
-// The way the wind blows (weather.rs WIND) and the speed of its gusts.
 const WIND: vec2<f32> = vec2<f32>(-0.872, -0.49);
 const GUST_SPEED: f32 = 6.5;
 
-// One sheet of fallen leaves: a leaf to a cell, each turned its own way.
-// Returns its colour and how much of the ground it hides.
 fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4<f32> {
-  // Each sheet lies at its own angle and wanders, so no rows show.
   let ga = seed * 2.4;
   let bend = textureSampleLevel(t_noise, s_rep, p * 0.037 + seed * 0.21, 0.0).rg - 0.5;
   let q = vec2(p.x * cos(ga) - p.y * sin(ga), p.x * sin(ga) + p.y * cos(ga)) * cells + seed * 17.3 + bend * 2.2;
@@ -205,7 +239,6 @@ fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4
   let f = fract(q) - 0.5 - (vec2(r2, h31(vec3(id, seed + 5.3))) - 0.5) * 0.3;
   let a = r1 * 6.2832;
   let u = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
-  // Pointed at both ends, a dark rib down the middle.
   let d = abs(u.x) / 0.17 + (u.y / 0.34) * (u.y / 0.34);
   let shape = 1.0 - smoothstep(0.7, 1.0, d);
   let rib = 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.035, abs(u.x)));
@@ -213,13 +246,11 @@ fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4
   c = mix(c, (g.leaf_a.rgb + g.leaf_b.rgb) * 0.28 + vec3(0.05, 0.02, 0.0), step(0.72, r3));
   c = c * (0.6 + 0.7 * r1) * rib;
   let here = step(r3 * 0.999, amount);
-  // Too far off to tell leaf from leaf: an even litter instead.
   let far = smoothstep(0.3, 0.75, px * cells);
   let flat_c = mix(g.leaf_a.rgb, g.leaf_b.rgb, 0.5) * 0.85;
   return vec4(mix(c, flat_c, far), mix(shape * here, amount * 0.5, far));
 }
 
-// Gusts crossing the map in bands, as weather.rs has them (roughly).
 fn gust_at(p: vec2<f32>) -> f32 {
   let along = dot(p, WIND) - g.eye.w * GUST_SPEED;
   let across = dot(p, vec2(-WIND.y, WIND.x));
@@ -227,8 +258,6 @@ fn gust_at(p: vec2<f32>) -> f32 {
   return smoothstep(0.4, 0.68, n);
 }
 
-// Loose grains streaming over the ground with the wind: thin veins that
-// run downwind and never repeat. 0-1.
 fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
   let t = g.eye.w;
   let along = dot(p, WIND);
@@ -246,60 +275,55 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
 struct Ground {
   col: vec3<f32>,
   rough: f32,
+  rut_bump: vec2<f32>,
 };
 
-// Dress the ground at `wp`: `sp` is the splat (alt, rock, road, pad).
 fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
   var o: Ground;
   o.col = col0;
   o.rough = rough0;
+  o.rut_bump = vec2(0.0);
   let kind = g.cover.x;
   let p = wp.xz;
   let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   let trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
   let tr = trail.r;
-  // Desire paths: ground that armies keep crossing wears thin. Read wide
-  // and soft, so it shows as a beaten way and not as wheel marks.
   let e = 1.6 * g.misc.y;
+  let tr_x = textureSampleLevel(t_trail, s_clamp, uv + vec2(e * 0.55, 0.0), 0.0).r
+    - textureSampleLevel(t_trail, s_clamp, uv - vec2(e * 0.55, 0.0), 0.0).r;
+  let tr_z = textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * 0.55), 0.0).r
+    - textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e * 0.55), 0.0).r;
   let wide = (trail.g * 2.0 + textureSampleLevel(t_trail, s_clamp, uv + vec2(e, 0.0), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(e, 0.0), 0.0).g
     + textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e), 0.0).g) / 6.0;
   let worn = smoothstep(0.05, 0.7, wide) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y) * (0.75 + 0.5 * n_hi);
-  // Where something has just passed, and the lip it pushed up either side.
   let pressed = smoothstep(0.06, 0.5, tr);
   let lip = smoothstep(0.01, 0.07, tr) * (1.0 - smoothstep(0.07, 0.22, tr));
   let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
   let paved = max(sp.b, sp.a);
   let amt = g.cover.y;
-  // Where the wind leaves things: against walls, rocks and rises, under trees.
   let bank = textureSampleLevel(t_drift, s_clamp, uv, 0.0).r;
   let px = max(length(dx), length(dy));
   if (kind < 0.5) {
-    // Bare ground: a faint scuff.
     o.col = col0 * (1.0 - 0.14 * pressed * (1.0 - paved) * dry);
     o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
+    o.rut_bump = vec2(tr_x, tr_z) * 0.35 * (1.0 - paved) * dry;
   } else if (kind < 1.5) {
-    // Snow: powder streaming over the surface, tracks packed down to blue ice-shadow.
+    // Snow: calibrated luminous powder drifts, blue ice-shadow tracks with tactile rut walls.
     let g1 = gust_at(p);
     let veins = drift_veins(p, dx, dy) * (0.35 + 0.65 * g1) * amt * dry;
-    // Drifts banked up against whatever stands in the wind.
     let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry;
-    o.col = mix(o.col, vec3(0.97, 0.98, 1.0), drifted * 0.85 * (1.0 - pressed));
-    o.col = mix(o.col, vec3(1.0, 1.0, 1.0), veins * 0.75 * (1.0 - pressed * 0.7));
-    let rut = pressed * (1.0 - paved * 0.5) * dry * (0.8 + 0.4 * n_hi);
-    o.col = mix(o.col, o.col * vec3(0.52, 0.6, 0.76), rut * 0.85);
-    o.col = o.col + vec3(0.12) * lip * dry;
-    o.rough = mix(o.rough, 0.28, rut * 0.6);
-    // Trodden snow: grey, packed, a little of the ground showing.
-    o.col = mix(o.col, mix(col0, vec3(0.6, 0.63, 0.7), 0.6) * 0.82, worn * 0.42);
+    o.col = mix(o.col, vec3(0.75, 0.80, 0.87), drifted * 0.72 * (1.0 - pressed));
+    o.col = mix(o.col, vec3(0.83, 0.87, 0.93), veins * 0.62 * (1.0 - pressed * 0.7));
+    let rut = pressed * (1.0 - paved * 0.55) * dry * (0.8 + 0.4 * n_hi);
+    o.col = mix(o.col, o.col * vec3(0.46, 0.56, 0.75), rut * 0.82);
+    o.col = o.col + vec3(0.06, 0.065, 0.075) * lip * dry;
+    o.rough = mix(o.rough, 0.26, rut * 0.62);
+    o.col = mix(o.col, mix(col0, vec3(0.48, 0.53, 0.62), 0.62) * 0.82, worn * 0.44);
+    o.rut_bump = vec2(tr_x, tr_z) * 0.75 * (1.0 - paved * 0.6) * dry;
   } else if (kind < 2.5) {
-    // Fallen leaves. The wind sweeps open ground nearly clean and heaps
-    // them wherever something stops them; a gust sends the loose ones
-    // skittering on, and units plough lanes through the heaps.
     let g1 = gust_at(p);
     let ragged = bank * (0.55 + 0.9 * n_hi) + (n_lo - 0.5) * 0.12;
-    // A heap's edge creeps and frays as gusts work on it.
     let heap = smoothstep(0.16, 0.5, ragged - g1 * 0.05) * dry;
-    // Windrows: thin lines of leaves the last gust left behind.
     let along = dot(p, WIND);
     let across = dot(p, vec2(-WIND.y, WIND.x));
     let row = textureSampleLevel(t_noise, s_rep, vec2(along * 0.006, across * 0.055), 0.0).g;
@@ -307,7 +331,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     var amount = max(heap, strays) * (1.0 - pressed) * (1.0 - worn * 0.75);
     o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
     amount = clamp(amount + lip * 0.55 * dry * max(heap, 0.3), 0.0, 1.0);
-    // Deep litter mats down dark and damp underneath.
     o.col = mix(o.col, mix(o.col, g.leaf_b.rgb, 0.35) * vec3(0.62, 0.5, 0.4), heap * (1.0 - pressed) * 0.6);
     o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
     var acc = vec4(0.0);
@@ -316,41 +339,38 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
       let sh = leaf_sheet(p, cells, f32(k) + 1.0, amount, px);
       acc = vec4(mix(acc.rgb, sh.rgb, sh.a), max(acc.a, sh.a));
     }
-    // Loose leaves bowling along the ground with each gust.
     let run = leaf_sheet(p - WIND * g.eye.w * 5.0, 1.1, 9.0, g1 * 0.2 * amt * dry, px);
     acc = vec4(mix(acc.rgb, run.rgb, run.a), max(acc.a, run.a));
     o.col = mix(o.col, acc.rgb, acc.a);
     o.rough = mix(o.rough, 0.85, acc.a);
   } else if (kind < 3.5) {
-    // Sand: grains streaming downwind, ruts where wheels and tracks ran.
     let g1 = gust_at(p);
     let veins = drift_veins(p, dx, dy) * (0.25 + 0.75 * g1) * amt * dry * (1.0 - paved * 0.3);
     let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry * (1.0 - pressed);
-    o.col = mix(o.col, o.col * 1.18 + vec3(0.08, 0.065, 0.04), drifted * 0.7);
-    o.col = mix(o.col, o.col * 1.3 + vec3(0.1, 0.085, 0.06), veins * 0.6 * (1.0 - pressed * 0.6));
+    o.col = mix(o.col, o.col * 1.15 + vec3(0.06, 0.048, 0.03), drifted * 0.65);
+    o.col = mix(o.col, o.col * 1.24 + vec3(0.08, 0.065, 0.045), veins * 0.55 * (1.0 - pressed * 0.6));
     let rut = pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi);
-    o.col = mix(o.col, o.col * vec3(0.66, 0.62, 0.58), rut * 0.8);
-    o.col = o.col + o.col * 0.16 * lip * dry;
+    o.col = mix(o.col, o.col * vec3(0.64, 0.60, 0.55), rut * 0.8);
+    o.col = o.col + o.col * 0.12 * lip * dry;
     o.col = mix(o.col, o.col * vec3(0.8, 0.77, 0.74), worn * 0.5);
+    o.rut_bump = vec2(tr_x, tr_z) * 0.65 * (1.0 - paved * 0.7) * dry;
   } else if (kind < 4.5) {
-    // Ash: a grey dusting that wheels cut through, soot creeping downwind.
     let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
-    o.col = mix(o.col, vec3(0.2, 0.2, 0.21), fall);
+    o.col = mix(o.col, vec3(0.18, 0.18, 0.19), fall);
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry;
-    o.col = mix(o.col, vec3(0.1, 0.1, 0.11), veins * 0.4);
+    o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
     o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, o.col * vec3(1.25, 1.18, 1.1) + vec3(0.03), worn * 0.4);
+    o.col = mix(o.col, o.col * vec3(1.22, 1.16, 1.08) + vec3(0.025), worn * 0.4);
   } else {
-    // Grassland: the wind runs over it in pale waves; wheels flatten it.
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
-    o.col = mix(o.col, o.col * 1.22 + vec3(0.05, 0.05, 0.02), veins * 0.55);
+    o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
     o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
     o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.45);
   }
   return o;
 }
 
-/* ---------- terrain (terrMat) ---------- */
+/* ---------- terrain ---------- */
 
 struct TV {
   @builtin(position) p: vec4<f32>,
@@ -369,11 +389,21 @@ struct TV {
 }
 
 struct Lay { a: vec3<f32>, n: vec3<f32> };
+// Two-scale rotated anti-tiling sample: eliminates grid repetition across
+// broad snow plains, deserts, meadows and cliff faces while keeping detail crisp.
 fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> Lay {
   let sc = g.tints[l].w;
+  let a1 = textureSampleGrad(t_la, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
+  let n1 = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
+  let sc2 = sc * 0.29;
+  let uv2 = vec2(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8) * sc2 + vec2(0.37, 0.19);
+  let dx2 = vec2(dx.x * 0.8 - dx.y * 0.6, dx.x * 0.6 + dx.y * 0.8) * sc2;
+  let dy2 = vec2(dy.x * 0.8 - dy.y * 0.6, dy.x * 0.6 + dy.y * 0.8) * sc2;
+  let a2 = textureSampleGrad(t_la, s_rep, uv2, l, dx2, dy2).rgb;
+  let n2 = textureSampleGrad(t_ln, s_rep, uv2, l, dx2, dy2).rgb;
   var o: Lay;
-  o.a = textureSampleGrad(t_la, s_rep, uv * sc, l, dx * sc, dy * sc).rgb * g.tints[l].rgb;
-  o.n = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
+  o.a = mix(a1, a2, 0.34) * g.tints[l].rgb;
+  o.n = mix(n1, n2, 0.26);
   return o;
 }
 fn hb(w: f32, h: f32) -> f32 {
@@ -383,13 +413,10 @@ fn nz(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, k: f32) -> vec4<f32> {
   return textureSampleGrad(t_noise, s_rep, uv * k, dx * k, dy * k);
 }
 
-// Terrain height (map units) from the relief channel of the height texture.
 fn relief_h(xz: vec2<f32>) -> f32 {
   let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   return textureSampleLevel(t_h, s_clamp, uv, 0.0).g * 24.0 - 6.0;
 }
-// How far a point stands above (+) or sits below (-) the ground around it:
-// a ring at r and one at 2.6r, weighted toward the near one.
 fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
   var near = 0.0;
   var far = 0.0;
@@ -401,11 +428,11 @@ fn prominence(xz: vec2<f32>, h: f32, r: f32) -> f32 {
   }
   return (h - near / 8.0) * 0.65 + (h - far / 8.0) * 0.35;
 }
-// Sedimentary banding on cliffs and steep rock.
 fn strata(wp: vec3<f32>, n: f32) -> f32 {
-  let y = wp.y + n * 1.4 + sin(wp.x * 0.05 + wp.z * 0.04) * 0.8;
-  return 0.9 + 0.1 * sin(y * 3.3) + 0.06 * sin(y * 8.1 + 1.3);
+  let y = wp.y + n * 1.3 + sin(wp.x * 0.05 + wp.z * 0.04) * 0.8;
+  return 0.88 + 0.11 * sin(y * 3.3) + 0.07 * sin(y * 8.1 + 1.3);
 }
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let suv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
@@ -418,6 +445,7 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   let n3 = nz(p, gx.xz, gy.xz, 0.31).b;
   let n4 = nz(p, gx.xz, gy.xz, 1.7).a;
   let wn = normalize(i.n);
+  let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
   let l0 = lay(0, p, gx.xz, gy.xz);
   var col = l0.a;
   var pert = vec3(l0.n.x - 0.5, 0.0, l0.n.y - 0.5);
@@ -434,9 +462,18 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
     let q = lay(1, p, gx.xz, gy.xz);
     let er = sp.r * (1.0 - sp.r) * 4.0;
     let w = hb(clamp(sp.r + ((n2 - 0.5) * 0.7 + (n1 - 0.5) * 0.35) * er, 0.0, 1.0), dot(q.a, vec3(0.5)) - dot(col, vec3(0.5)) + 0.5 + (n3 - 0.5) * 0.6);
-    col = mix(col, q.a, w);
-    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
-    rg = mix(rg, q.n.z, w);
+    if (is_snow) {
+      // On winter snowfields, avoid cracked dry-mud normal maps; render wind-scoured
+      // crusted snow and frost-hardened tundra instead.
+      let frost = mix(l0.a * vec3(0.84, 0.89, 0.97), vec3(lumi(q.a)) * vec3(0.76, 0.82, 0.92), 0.36);
+      col = mix(col, frost, w * 0.68);
+      pert = mix(pert, vec3(l0.n.x - 0.5, 0.0, l0.n.y - 0.5) * 0.85 + vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.18, w);
+      rg = mix(rg, mix(l0.n.z, 0.42, 0.35), w);
+    } else {
+      col = mix(col, q.a, w);
+      pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
+      rg = mix(rg, q.n.z, w);
+    }
   }
   if (sp.g > 0.004) {
     var bw = pow(abs(wn), vec3(5.0));
@@ -447,14 +484,35 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
     let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
     let pr = vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z;
     let w = hb(sp.g, n3 * 0.5 + n2 * 0.5);
-    col = mix(col, a2 * (0.82 + 0.36 * n2) * strata(wp, n2), w);
-    pert = mix(pert, pr * 1.5, w);
-    rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
+    let st_v = strata(wp, n2);
+    var rock_c = a2 * (0.80 + 0.36 * n2) * st_v;
+    var rock_p = pr * 1.4;
+    var rock_r = qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z;
+    if (is_snow) {
+      // Alpine winter mesa: luminous cool granite cliffs, horizontal strata snow shelves,
+      // and drifted snow blanketing flat plateaus with dark rock rims poking through.
+      rock_c = mix(rock_c, vec3(lumi(rock_c)) * vec3(0.86, 0.92, 1.04), 0.42) * 1.24;
+      let strata_shelf = smoothstep(0.95, 1.04, st_v) * smoothstep(0.32, 0.72, wn.y) * smoothstep(0.35, 0.75, n3);
+      let snow_cap = smoothstep(0.64, 0.88, wn.y + (n2 - 0.5) * 0.28 + (n3 - 0.5) * 0.1)
+        * smoothstep(0.20, 0.60, n1 * 0.45 + n2 * 0.35 + n3 * 0.2);
+      let snow_all = clamp(snow_cap * 0.92 + strata_shelf * 0.45, 0.0, 0.94);
+      let cap_col = l0.a * (0.94 + 0.12 * n3);
+      rock_c = mix(rock_c, cap_col, snow_all);
+      rock_p = mix(rock_p, vec3(l0.n.x - 0.5, 0.0, l0.n.y - 0.5) * 0.55, snow_all * 0.85);
+      rock_r = mix(rock_r, l0.n.z, snow_all * 0.85);
+    } else {
+      // Non-winter plateaus collect a natural dusting of top biome soil/grass.
+      let top_cap = smoothstep(0.89, 0.97, wn.y + (n2 - 0.5) * 0.1) * smoothstep(0.35, 0.72, n1 * 0.5 + n2 * 0.5);
+      rock_c = mix(rock_c, col * 0.92, top_cap * 0.45);
+    }
+    col = mix(col, rock_c, w);
+    pert = mix(pert, rock_p, w);
+    rg = mix(rg, rock_r, w);
   }
   if (sp.a > 0.004) {
     let q = lay(5, p, gx.xz, gy.xz);
     let seam = min(1.0, step(0.975, fract(wp.x * 0.25)) + step(0.975, fract(wp.z * 0.25)));
-    let a2 = q.a * (0.9 + 0.2 * n2) * (1.0 - 0.3 * seam);
+    let a2 = q.a * (0.88 + 0.2 * n2) * (1.0 - 0.3 * seam);
     let w = smoothstep(0.3, 0.7, sp.a + (n3 - 0.5) * 0.3 * sp.a * (1.0 - sp.a) * 4.0);
     col = mix(col, a2, w);
     pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.7, w);
@@ -464,24 +522,48 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   let rb = smoothstep(0.47, 0.53, sb);
   if (sb > 0.4) {
     let q = lay(4, p, gx.xz, gy.xz);
-    var a2 = q.a * (0.86 + 0.2 * n2) * (0.92 + 0.16 * n1);
-    a2 = mix(a2, vec3(0.74, 0.72, 0.64), smoothstep(0.53, 0.55, sb) * smoothstep(0.61, 0.59, sb) * 0.55 * step(0.22, n2));
-    col = mix(col * mix(1.0, 0.82, smoothstep(0.4, 0.47, sb)), a2, rb);
-    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.8, rb);
-    rg = mix(rg, q.n.z * 0.9, rb);
+    var a2 = q.a * (0.85 + 0.22 * n2) * (0.92 + 0.16 * n1);
+    // Weathered lane paint and subtle road-edge dirt/snow shoulder blending.
+    let stripe = smoothstep(0.53, 0.55, sb) * smoothstep(0.61, 0.59, sb) * 0.48 * step(0.24, n2);
+    a2 = mix(a2, vec3(0.72, 0.70, 0.62), stripe);
+    // Snow or windblown sand softly creeps onto road verges so roads feel embedded.
+    let verge = smoothstep(0.66, 0.49, sb) * smoothstep(0.46, 0.55, sb);
+    if (is_snow) {
+      let edge_snow = verge * smoothstep(0.3, 0.72, n2 * 0.55 + n3 * 0.45);
+      a2 = mix(a2, l0.a * 0.95, edge_snow * 0.72);
+    } else if (g.cover.x > 2.5 && g.cover.x < 3.5) {
+      let edge_sand = verge * smoothstep(0.32, 0.74, n2 * 0.55 + n3 * 0.45);
+      a2 = mix(a2, l0.a * 0.96, edge_sand * 0.55);
+    }
+    col = mix(col * mix(1.0, 0.84, smoothstep(0.4, 0.47, sb)), a2, rb);
+    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.75, rb);
+    rg = mix(rg, q.n.z * 0.88, rb);
   }
-  // Slopes: worn earth on the flanks of hills, bare rock where it gets steep
-  // (the splat only marks mesa cliffs), broken up by noise and kept off roads.
+  // Slopes: on winter maps, transition gracefully through frosted alpine scree into
+  // striated granite (never beige-green mud!); on other biomes, eroded earth -> rock.
   let open = (1.0 - sp.a) * (1.0 - smoothstep(0.45, 0.55, sb)) * (1.0 - i.skirt);
-  let flank = smoothstep(0.975, 0.9, wn.y) * open * smoothstep(0.25, 0.6, n2 * 0.6 + n3 * 0.4 + 0.1);
-  if (flank > 0.004) {
-    let q = lay(1, p, gx.xz, gy.xz);
-    let w = hb(flank * 0.8, dot(q.a, vec3(0.5)) + (n3 - 0.5) * 0.5);
-    col = mix(col, q.a * (0.88 + 0.2 * n2), w);
-    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
-    rg = mix(rg, q.n.z, w);
+  if (is_snow) {
+    let scree = smoothstep(0.955, 0.83, wn.y) * open * (1.0 - sp.g * 0.7)
+      * smoothstep(0.28, 0.68, n2 * 0.55 + n3 * 0.45 + 0.08);
+    if (scree > 0.004) {
+      let q = lay(2, p, gx.xz, gy.xz);
+      let slate = mix(q.a, vec3(lumi(q.a)) * vec3(0.84, 0.91, 1.04), 0.45) * (0.9 + 0.2 * n2);
+      let w = hb(scree * 0.68, n3 * 0.55 + n2 * 0.45);
+      col = mix(col, slate, w * 0.72);
+      pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 1.1, w * 0.72);
+      rg = mix(rg, q.n.z, w * 0.72);
+    }
+  } else {
+    let flank = smoothstep(0.962, 0.885, wn.y) * open * smoothstep(0.26, 0.62, n2 * 0.6 + n3 * 0.4 + 0.1);
+    if (flank > 0.004) {
+      let q = lay(1, p, gx.xz, gy.xz);
+      let w = hb(flank * 0.78, dot(q.a, vec3(0.5)) + (n3 - 0.5) * 0.5);
+      col = mix(col, q.a * (0.88 + 0.2 * n2), w);
+      pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5), w);
+      rg = mix(rg, q.n.z, w);
+    }
   }
-  let steep = smoothstep(0.9, 0.78, wn.y) * open * (1.0 - sp.g);
+  let steep = smoothstep(select(0.9, 0.87, is_snow), select(0.78, 0.71, is_snow), wn.y) * open * (1.0 - sp.g);
   if (steep > 0.004) {
     var bw = pow(abs(wn), vec3(5.0));
     bw = bw / (bw.x + bw.y + bw.z);
@@ -490,35 +572,44 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
     let qy = lay(2, p, gx.xz, gy.xz);
     let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
     let w = hb(steep, n3 * 0.5 + n2 * 0.5);
-    col = mix(col, a2 * (0.82 + 0.36 * n2) * strata(wp, n2), w);
-    pert = mix(pert, (vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z) * 1.5, w);
+    var rock_c = a2 * (0.80 + 0.36 * n2) * strata(wp, n2);
+    if (is_snow) {
+      rock_c = mix(rock_c, vec3(lumi(rock_c)) * vec3(0.86, 0.92, 1.04), 0.42) * 1.24;
+      // Snow caught on narrow rocky ledges.
+      let ledge = smoothstep(0.72, 0.86, wn.y + (n3 - 0.5) * 0.16) * smoothstep(0.42, 0.75, n2);
+      rock_c = mix(rock_c, l0.a * 0.96, ledge * 0.68);
+    }
+    col = mix(col, rock_c, w);
+    pert = mix(pert, (vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z) * 1.45, w);
     rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
   }
-  // Big soft colour patches (meadow and bare earth, lichen, soot...) so the
-  // ground never reads as one flat tile.
+  // Big soft biome colour variation patches so terrain reads organically.
   if (g.patches.w > 0.0) {
     let pn = nz(p + vec2(71.0, 13.0), gx.xz, gy.xz, 0.0045).g * 0.6 + n1 * 0.4;
     let pk = g.patches.w * smoothstep(0.42, 0.7, pn) * open;
     let hue = mix(vec3(1.0), g.patches.rgb / max(lumi(g.patches.rgb), 0.01), 0.55);
-    col = mix(col, lumi(col) * hue * 0.92, pk);
+    col = mix(col, lumi(col) * hue * 0.93, pk);
   }
-  // Elevation: sun-bleached, drier ground up high, deeper colour in the lows.
+  // Elevation tinting (subtle sun-bleached ridges, richer cool/damp valleys).
   let hi = smoothstep(3.6, 9.0, wp.y) * (1.0 - i.skirt);
-  col = mix(col, col * vec3(1.1, 1.06, 0.95) + vec3(0.012, 0.01, 0.006), hi * 0.7);
+  if (is_snow) {
+    col = mix(col, col * vec3(1.04, 1.05, 1.07), hi * 0.45);
+  } else {
+    col = mix(col, col * vec3(1.08, 1.05, 0.96) + vec3(0.008, 0.007, 0.004), hi * 0.6);
+  }
   let lo = smoothstep(1.9, 0.8, wp.y) * smoothstep(0.1, 0.5, wp.y);
-  col = col * mix(1.0, 0.88, lo);
+  col = col * mix(1.0, 0.89, lo);
   let gc = ground_cover(col, rg, wp, sp, gx.xz, gy.xz, n2, n4);
   col = gc.col;
   rg = gc.rough;
-  // Relief: crests catch light, hollows and the feet of slopes fall into
-  // shade, so hills read at a glance from the RTS camera.
+  // Relief prominence shading: sunlit crests catch warmth, hollows hold subtle cool shade.
   let pr = prominence(wp.xz, wp.y, 4.0) * (1.0 - i.skirt);
-  let ao = clamp(1.0 + pr * 0.075, 0.72, 1.15);
-  col = col * ao;
-  col = col * (0.9 + 0.2 * n4);
+  let ao = clamp(1.0 + pr * 0.072, 0.74, 1.13);
+  col = col * mix(vec3(0.95, 0.98, 1.04), vec3(1.02, 1.01, 0.99), smoothstep(-1.5, 1.5, pr)) * ao;
+  col = col * (0.91 + 0.18 * n4);
   let wet = smoothstep(0.55, 0.0, wp.y);
   col = mix(col, col * vec3(0.66, 0.68, 0.68), wet);
-  rg = mix(rg, 0.25, wet * 0.8);
+  rg = mix(rg, 0.24, wet * 0.8);
   // Caustics dance over the shallow bed.
   if (wp.y < 0.04 && g.misc.w < 0.5) {
     let t = g.eye.w;
@@ -527,12 +618,21 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
     let caus = pow(1.0 - abs(ca - cb), 10.0);
     col += col * caus * 1.4 * smoothstep(0.04, -0.6, wp.y) * smoothstep(-4.5, -1.2, wp.y);
   }
-  // Light the ground as if its slopes were steeper than they are, so gentle
-  // hills still show a lit and a shaded side from the high RTS camera.
-  let wl = normalize(vec3(wn.x * 1.9, wn.y, wn.z * 1.9));
-  let n = normalize(wl + pert * 1.7);
+  let wl = normalize(vec3(wn.x * 1.45, wn.y, wn.z * 1.45));
+  let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
   let v = normalize(g.eye.xyz - wp);
-  let c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.35, shadow(wp) * clouds(wp));
+  let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
+  var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
+  // Subtle crystalline ice micro-sparkle glints on sunlit snow.
+  if (is_snow && sh > 0.35 && open > 0.5 && wp.y > 0.15) {
+    let cell = floor(wp.xz * 2.8);
+    let rnd = h31(vec3(cell, 3.7));
+    let glint_dir = normalize(vec3(h31(vec3(cell, 1.1)) - 0.5, 1.6, h31(vec3(cell, 5.9)) - 0.5));
+    let hvec = normalize(g.sun.xyz + v);
+    let spark = pow(max(dot(glint_dir, hvec), 0.0), 140.0) * step(0.84, rnd);
+    let snow_k = smoothstep(0.35, 0.65, lumi(col)) * smoothstep(140.0, 35.0, i.w.w);
+    c += g.sun_col.rgb * spark * 0.55 * sh * snow_k;
+  }
   let fw = fow_at(wp.xz);
   return vec4(finish(c, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), 1.0);
 }
@@ -562,7 +662,6 @@ fn ns(uv: vec2<f32>) -> vec4<f32> {
   let ice = g.misc.w;
   let p = wp.xz;
   let t = g.eye.w * (1.0 - ice);
-  // Two swells crossing, and a fine chop on top.
   let a = ns(p * 0.035 + t * 0.012).r;
   let b = ns(p * 0.09 - t * 0.017).g;
   let ax = ns(p * 0.035 + vec2(0.012, 0.0) + t * 0.012).r;
@@ -578,45 +677,40 @@ fn ns(uv: vec2<f32>) -> vec4<f32> {
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
   let cl = clouds(wp);
   let sky_l = (0.55 + 0.45 * cl);
-  // Water colour: turquoise over sand, deepening to the ocean colour.
   var col = mix(g.shallow.rgb * 1.12, g.shallow.rgb, smoothstep(0.0, 0.5, depth));
   col = mix(col, g.deep.rgb, smoothstep(0.25, 2.4, depth));
   col = col * (0.82 + 0.18 * a) * mix(1.0, 0.75, (1.0 - cl));
-  // Light scattering up through the near side of each swell.
   col += g.shallow.rgb * 0.1 * smoothstep(0.55, 0.75, a + b * 0.3) * smoothstep(0.3, 2.5, depth);
-  // Sky reflection.
   let r = reflect(-vd, n);
   let refl = mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y * 1.4, 0.0, 1.0)) * sky_l;
   col = mix(col, refl, clamp(fr * 1.3 + 0.05, 0.0, 0.6));
-  // Sun glint and glitter on the chop.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
-  let spec = pow(rs, 90.0) * 1.4 + pow(rs, 600.0) * 6.0 * smoothstep(0.55, 0.8, c0);
-  col += g.sun_col.rgb * 0.38 * spec * cl;
-  // Surf: a band where the water meets the shore and lines rolling in.
+  let spec = pow(rs, 95.0) * 1.4 + pow(rs, 600.0) * 6.5 * smoothstep(0.55, 0.8, c0);
+  col += g.sun_col.rgb * 0.42 * spec * cl;
   let brk = smoothstep(0.35, 0.75, b + c0 * 0.5);
   let edge = smoothstep(0.3, 0.0, depth);
   let roll = smoothstep(0.75, 1.0, sin(depth * 7.0 - g.eye.w * 1.6 + a * 7.0)) * smoothstep(1.1, 0.15, depth) * brk;
   let foam = clamp(edge * (0.55 + 0.45 * brk) + roll * 0.8, 0.0, 1.0);
-  col = mix(col, vec3(0.92, 0.95, 0.96) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.9, foam * 0.8);
+  col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.85, foam * 0.78);
   var al = max(mix(0.42, 0.95, smoothstep(0.0, 2.2, depth)), foam);
   if (ice > 0.5) {
-    // Frozen water: wind-polished blue ice, cracks, and snow drifted across it.
-    let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.7 + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.4;
-    let drift = smoothstep(0.4, 0.72, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3);
-    let clear = mix(vec3(0.36, 0.56, 0.7), vec3(0.52, 0.7, 0.82), b);
-    col = mix(clear, vec3(0.86, 0.91, 0.96), drift);
-    col = mix(col, vec3(0.9, 0.93, 0.96), smoothstep(0.6, 0.0, depth));
-    col -= crack * vec3(0.16, 0.12, 0.08) * (1.0 - drift);
-    let gl = pow(max(dot(reflect(-g.sun.xyz, vec3(0.0, 1.0, 0.0)), vd), 0.0), 18.0);
-    col += g.sun_col.rgb * 0.06 * gl * (1.0 - drift) * cl;
-    col = col * mix(1.0, 0.8, 1.0 - cl);
+    // Frozen water: wind-polished glacial blue ice, crisp fractures and drifted snow.
+    let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.72
+      + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.45;
+    let drift = smoothstep(0.4, 0.74, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3);
+    let clear = mix(vec3(0.28, 0.48, 0.65), vec3(0.44, 0.63, 0.78), b);
+    var ice_alb = mix(clear, vec3(0.72, 0.77, 0.84), drift);
+    ice_alb = mix(ice_alb, vec3(0.76, 0.81, 0.87), smoothstep(0.55, 0.0, depth));
+    ice_alb -= crack * vec3(0.14, 0.10, 0.06) * (1.0 - drift);
+    let sh = shadow(wp, vec3(0.0, 1.0, 0.0), i.p.xy) * cl;
+    col = shade(max(ice_alb, vec3(0.05)), vec3(0.0, 1.0, 0.0), vd, mix(0.18, 0.78, drift), 0.0, 0.75, sh);
     al = 1.0;
   }
   let fw = fow_at(wp.xz);
   return vec4(finish(col, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), al);
 }
 
-/* ---------- models (makeMat) ---------- */
+/* ---------- models ---------- */
 
 struct VIn {
   @location(0) pos: vec3<f32>,
@@ -652,6 +746,8 @@ struct MV {
   @location(11) tint: vec4<f32>,
   @location(12) dust: vec4<f32>,
   @location(13) on: vec3<f32>,
+  @location(14) tx: vec3<f32>,
+  @location(15) tz: vec3<f32>,
 };
 
 fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
@@ -673,6 +769,8 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   o.n = normalize((m * vec4(v.nrm.xyz, 0.0)).xyz);
   o.obj = v.pos;
   o.on = v.nrm.xyz;
+  o.tx = normalize(m[0].xyz);
+  o.tz = normalize(m[2].xyz);
   o.col = v.col;
   o.mat = v.mat;
   o.uv = v.uv;
@@ -693,6 +791,7 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
 @fragment fn fs_model(i: MV) -> @location(0) vec4<f32> {
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
+  let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
   let dox = dpdx(i.obj);
   let doy = dpdy(i.obj);
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
@@ -707,8 +806,9 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   var camo = mix(i.pa.rgb, i.pb.rgb, smoothstep(0.44, 0.5, cn));
   camo = mix(camo, i.pc.rgb, smoothstep(0.6, 0.66, fb3(i.obj * camo_s * 1.6 + 31.0)));
   var tn = mix(vec3(1.0), camo, i.mat.y);
-  // Team paint: a little deeper than the flat swatch, worn like the rest.
-  let tpaint = i.team.rgb * (0.78 + 0.3 * vn3(i.obj * 5.0 + 3.0));
+  // Team paint: slightly weathered military stencil finish, clearly readable without neon glare.
+  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.88);
+  let tpaint = t_base * (0.72 + 0.28 * vn3(i.obj * 5.0 + 3.0));
   tn = mix(tn, tpaint, i.mat.x);
   var skc = vec3(1.0);
   if (i.kind == 1u) {
@@ -717,32 +817,48 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
       discard;
     }
     let tk = clamp(min(s4.r, s4.b) - s4.g, 0.0, 1.0);
-    skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.15, tk);
+    skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.1, tk);
   }
-  if (i.kind == 2u) {
+  let card = i.kind == 2u;
+  // Detect white snow-laden bough cards on snowpines so they stay natural snow
+  // rather than getting recoloured teal/green by seasonal leaf tints.
+  let is_snow_card = fol && card && (min(i.col.r, min(i.col.g, i.col.b)) > 0.72);
+  var out_alpha = 1.0;
+  if (card) {
     let lf = textureSampleGrad(t_leaf, s_clamp, suv, duvx, duvy);
-    if (lf.a < 0.3) {
+    // Sharpened alpha-to-coverage for silky 4x MSAA anti-aliased needles and twigs.
+    let cov = clamp((lf.a - 0.38) / max(fwidth(lf.a), 0.001) + 0.5, 0.0, 1.0);
+    if (cov < 0.04) {
       discard;
     }
-    diff = diff * lf.rgb;
+    out_alpha = cov;
+    var lc = lf.rgb;
+    if (is_snow_card) {
+      // Soften needle hue inside snow-covered pine cards and calibrate linear snow brightness.
+      let ll = lumi(lc);
+      lc = mix(lc, vec3(ll * 1.04, ll * 1.06, ll * 1.10), 0.72) * 0.84;
+    } else if (fol && is_snow) {
+      // Cool evergreen pine needles slightly toward natural Nordic alpine spruce.
+      lc = mix(lc, lc * vec3(0.78, 0.92, 0.98), 0.38);
+    }
+    diff = diff * lc;
     tn = vec3(1.0);
   }
-  // Foliage recoloured for the map's season (autumn woods, dry grass...),
-  // keeping its light and dark: leaves only, never trunks.
-  if (fol && i.dust.w > 0.0) {
-    let leafy = select(smoothstep(0.004, 0.035, diff.g - max(diff.r, diff.b)), 1.0, i.kind == 2u);
+  // Seasonal foliage recolour (leaves only, never trunks or snow-covered boughs).
+  if (fol && i.dust.w > 0.0 && !is_snow_card) {
+    let leafy = select(smoothstep(0.004, 0.035, diff.g - max(diff.r, diff.b)), 1.0, card);
     let rc = i.dust.rgb * (lumi(diff) / max(lumi(i.dust.rgb), 0.01));
     diff = mix(diff, rc, leafy * i.dust.w);
   }
   let wr = vn3(i.obj * 7.0) * 0.5 + vn3(i.obj * 23.0) * 0.5;
-  let card = i.kind == 2u;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
   let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
-  var base = diff * tn * skc * i.tint.rgb * (0.84 + 0.3 * wr) * (1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y);
+  var base = diff * tn * skc * i.tint.rgb * (0.85 + 0.28 * wr) * (1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y);
   var g_sr = 0.5;
+  var surf_n_world = vec3(0.0);
   var an = abs(i.on);
   an = an / max(an.x + an.y + an.z, 1e-5);
-  // photo concrete projected along the object axes (buildings)
+  // Photo concrete projected along the object axes (buildings).
   if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
     var bw = pow(an, vec3(4.0));
     bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
@@ -751,7 +867,7 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
     base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
   }
-  // painted building surfaces (brick, tile, corrugated...)
+  // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
   if (i.kind >= 3u && !fol) {
     let l = min(i32(i.kind) - 3, 10);
     var bw = pow(an, vec3(6.0));
@@ -764,41 +880,56 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let ty = select(tp.xz, tp.zx, sx);
     let tdx = select(dx.xz, dx.zx, sx);
     let tdy = select(dy.xz, dy.zx, sx);
-    let sc = textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x + textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
-    let n1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).z;
-    let n2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).z;
-    let n3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).z;
-    base = mix(sc.rgb * i.tint.rgb * (0.84 + 0.3 * wr), base * sc.rgb * 2.19, sc.a);
-    g_sr = n1 * bw.x + n2 * bw.y + n3 * bw.z;
+    let sc = textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x
+      + textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y
+      + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
+    let sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+    let sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+    let sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+    // Calibrate bright architectural surfaces so white panels never clip highlights.
+    let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
+    base = mix(sc.rgb * i.tint.rgb * (0.85 + 0.28 * wr), base * sc.rgb * mult, sc.a);
+    g_sr = sn1.z * bw.x + sn2.z * bw.y + sn3.z * bw.z;
+    // Reconstruct object-space triplanar normal perturbation from t_sn.xy and rotate to world space.
+    let p1 = vec3(0.0, sn1.y - 0.5, sn1.x - 0.5) * bw.x;
+    let p2 = select(vec3(sn2.x - 0.5, 0.0, sn2.y - 0.5), vec3(sn2.y - 0.5, 0.0, sn2.x - 0.5), sx) * bw.y;
+    let p3 = vec3(sn3.x - 0.5, sn3.y - 0.5, 0.0) * bw.z;
+    let p_obj = (p1 + p2 + p3) * 1.15;
+    let tx = normalize(i.tx);
+    let tz = normalize(i.tz);
+    let ty_w = normalize(cross(tz, tx));
+    surf_n_world = tx * p_obj.x + ty_w * p_obj.y + tz * p_obj.z;
   }
-  let wn = normalize(i.n);
+  let wn = normalize(i.n + surf_n_world);
   let du = i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
   if (!fol) {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
-    base = mix(vec3(lm), base, mix(0.8, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
+    base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
-  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.7);
-  var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.95, du * 0.8), 0.08, 1.0);
-  // Team paint is glossier than bare armour.
-  rough = mix(rough, 0.32, i.mat.x * 0.7);
-  // Buildings wear the weather of their map: snow lying on roofs and
-  // ledges and banked against the walls, blown leaves caught on the flat
-  // parts, sand and ash settled on everything that faces up.
+  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65);
+  // Subtle frost dusting on upper tips of low winter ground clutter so twigs read as alpine scrub.
+  if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5) {
+    let frost = smoothstep(0.12, 0.85, i.obj.y) * (0.45 + 0.3 * wr);
+    albedo = mix(albedo, vec3(0.56, 0.62, 0.69), frost * 0.58);
+  }
+  var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.94, du * 0.8), 0.08, 1.0);
+  rough = mix(rough, 0.30, i.mat.x * 0.7);
+  // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   if (mode > 2.5 && mode < 3.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
     let kind = g.cover.x;
     let amt = g.cover.y;
-    let flat_up = smoothstep(0.3, 0.8, wn.y);
+    let flat_up = smoothstep(0.32, 0.82, wn.y);
     let lying = fb3(i.w.xyz * 0.55 + 3.0);
-    let foot = smoothstep(1.3, 0.0, i.obj.y) * (0.5 + 0.8 * fb3(i.w.xyz * 0.9));
+    let foot = smoothstep(1.2, 0.0, i.obj.y) * (0.5 + 0.75 * fb3(i.w.xyz * 0.9));
     if (kind < 1.5) {
-      let k = clamp(flat_up * smoothstep(0.34, 0.62, lying + 0.2 * amt) + foot * 0.45, 0.0, 1.0) * (0.6 + 0.4 * amt);
-      albedo = mix(albedo, vec3(0.93, 0.95, 1.0), k * 0.78);
-      rough = mix(rough, 0.8, k);
+      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
+      let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
+      albedo = mix(albedo, snow_col, k * 0.66);
+      rough = mix(rough, 0.78, k);
     } else if (kind < 2.5) {
-      // Single leaves, thicker where the roof is sheltered and at the foot of the walls.
       let q = i.w.xyz * 3.1;
       let id = floor(q);
       let r1 = h31(id);
@@ -808,11 +939,11 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
       albedo = mix(albedo, c, clamp(leaf * flat_up + foot * 0.25 * step(0.55, h31(floor(i.w.xyz * 4.0))), 0.0, 1.0));
     } else if (kind < 3.5) {
       let k = clamp(flat_up * (0.25 + 0.6 * lying) + foot * 0.75, 0.0, 1.0) * (0.5 + 0.5 * amt);
-      albedo = mix(albedo, g.env_gnd.rgb * 1.08, k * 0.6);
+      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.58);
       rough = mix(rough, 0.92, k);
     } else if (kind < 4.5) {
       let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;
-      albedo = mix(albedo, vec3(0.17, 0.17, 0.18), k * 0.55);
+      albedo = mix(albedo, vec3(0.16, 0.16, 0.17), k * 0.55);
     } else {
       albedo = mix(albedo, g.env_gnd.rgb, foot * 0.35);
     }
@@ -824,34 +955,54 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
   }
-  var c = shade(albedo, n, v, rough, metal, 1.0, shadow(i.w.xyz) * clouds(i.w.xyz));
-  c += albedo * emis * 3.5 + vec3(1.0, 0.85, 0.6) * i.pc.w;
-  // Rim light: silhouettes pick up the sky so units read against the ground.
-  if (!fol) {
-    let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * smoothstep(-0.2, 0.6, n.y + 0.4);
-    c += rim * (g.env_top.rgb * 0.9 + g.sun_col.rgb * 0.08) * (0.35 + 0.65 * albedo);
+  if (fol && card) {
+    // Soft spherical crown normal blend makes foliage clusters read as plump 3D canopies.
+    let crown = normalize(vec3(i.obj.x, max(i.obj.y * 0.45, 0.25), i.obj.z) + vec3(0.0, 0.001, 0.0));
+    let tx = normalize(i.tx);
+    let tz = normalize(i.tz);
+    let ty_w = normalize(cross(tz, tx));
+    let crown_w = normalize(tx * crown.x + ty_w * crown.y + tz * crown.z);
+    n = normalize(mix(n, crown_w, 0.36));
   }
-  c = min(c, vec3(30.0));
+  let sh = shadow(i.w.xyz, wn, i.p.xy) * clouds(i.w.xyz);
+  var c = shade(albedo, n, v, rough, metal, select(0.92, 0.58, fol), sh);
+  // Subtle near-ground cavity grounding on vehicles and buildings.
+  if (!fol) {
+    let gnd_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, i.obj.y)) * mix(0.84, 1.0, smoothstep(-0.5, 0.3, wn.y));
+    c *= mix(1.0, gnd_ao, 1.0 - emis);
+  } else {
+    // Warm sunlit subsurface scatter filtering through leaves and pine needles.
+    let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 3.0) * 0.24 + max(dot(-n, g.sun.xyz), 0.0) * 0.14;
+    let sss_k = select(1.0, 0.45, is_snow_card);
+    c += albedo * g.sun_col.rgb * (back * 0.55 * sss_k * sh / PI);
+  }
+  // True HDR emissive lights & muzzle flashes (trigger soft physical bloom in blit.wgsl).
+  c += albedo * emis * 4.6 + vec3(1.0, 0.80, 0.48) * i.pc.w * 2.4;
+  // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
+  if (!fol) {
+    let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
+    c += rim * (g.env_top.rgb * 0.38 + g.sun_col.rgb * 0.05) * (0.3 + 0.5 * albedo);
+  }
+  c = min(c, vec3(24.0));
   let fw = fow_at(i.w.xz);
-  return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw), i.w.xyz), 1.0);
+  return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw), i.w.xyz), out_alpha);
 }
 
-// placement ghost: flat translucent tint
+// Placement ghost: crisp translucent tint in linear HDR.
 @fragment fn fs_ghost(i: MV) -> @location(0) vec4<f32> {
   let l = max(dot(normalize(i.n), g.sun.xyz), 0.0) * 0.45 + 0.55;
-  return vec4(i.tint.rgb * l, 0.45);
+  return vec4(srgb_dec(i.tint.rgb) * l * 1.15, 0.45);
 }
 
-// Hidden behind a building: a flat team-coloured silhouette with a
-// brighter rim, so the unit's shape reads through the roof.
+// Hidden behind a building: team-coloured silhouette with crisp rim.
 @fragment fn fs_xray(i: MV) -> @location(0) vec4<f32> {
   if (i.obj.y > i.team.w) {
     discard;
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let rim = 1.0 - abs(dot(normalize(i.n), v));
-  let c = mix(i.team.rgb * 1.15 + vec3(0.06), vec3(1.0), rim * rim * 0.6);
-  return vec4(c, 0.5 + rim * 0.4);
+  let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.55);
+  return vec4(c, 0.48 + rim * 0.38);
 }
 
 /* ---------- sun shadow map ---------- */
@@ -871,26 +1022,26 @@ struct SV {
 }
 @fragment fn fs_shadow(i: SV) {
   if (i.kind == 2u) {
-    if (textureSampleLevel(t_leaf, s_rep, i.uv, 0.0).a < 0.3) {
+    if (textureSampleLevel(t_leaf, s_rep, i.uv, 0.0).a < 0.36) {
       discard;
     }
   }
 }
 
-
-/* ---------- effects: smoke, fire, sparks, tracers, rings, scorch, weather ---------- */
+/* ---------- effects: 3D-lit volumetric smoke, HDR fire, tracers, rings, scorch, weather ---------- */
 
 struct FxV {
   @builtin(position) p: vec4<f32>,
   @location(0) uv: vec2<f32>,
   @location(1) col: vec4<f32>,
   @location(2) @interpolate(flat) kind: f32,
-  @location(3) w: vec3<f32>,
-  @location(4) @interpolate(flat) seed: f32,
+  @location(3) w: vec4<f32>,
+  @location(4) @interpolate(flat) fxm: vec4<f32>, // rot, age_t, extra, seed
+  @location(5) @interpolate(flat) sun_b: vec3<f32>,
+  @location(6) @interpolate(flat) lit_sh: f32,
 };
-// Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather, which
-// belongs to the scene (lit, shadowed, fogged, hidden by the fog of war and
-// never drawn close to the lens): 6 mote, 7 flat card, 8 wisp, 9 glint.
+// Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
+// 6 mote, 7 flat card, 8 wisp, 9 glint.
 @vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>, @location(3) side: vec4<f32>) -> FxV {
   var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
   let c = corners[k];
@@ -899,6 +1050,8 @@ struct FxV {
   let s = pos.w;
   var wp: vec3<f32>;
   let f = normalize(ctr - g.eye.xyz);
+  let r_ax = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+  let u_ax = cross(r_ax, f);
   let weather = kind > 5.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let len = length(axis.xyz);
@@ -907,30 +1060,29 @@ struct FxV {
   } else if (kind > 2.5 && !weather) {
     wp = ctr + vec3(c.x * s * 0.5, 0.0, c.y * s * 0.5);
   } else if ((kind > 1.5 && !weather) || (weather && len > 1e-4)) {
-    // Weather is never drawn shorter along its path than it is wide.
     let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
     let across = normalize(cross(ax, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
     wp = ctr + ax * 0.5 * c.y + across * c.x;
   } else {
-    let r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
-    let u = cross(r, f);
-    wp = ctr + (r * c.x + u * c.y) * s * 0.5;
+    wp = ctr + (r_ax * c.x + u_ax * c.y) * s * 0.5;
   }
   var o: FxV;
   o.p = g.vp * vec4(wp, 1.0);
   o.uv = c;
   o.col = col;
   o.kind = kind;
-  o.w = ctr;
-  o.seed = side.w;
+  let depth = (g.vp * vec4(ctr, 1.0)).w;
+  o.w = vec4(ctr, depth);
+  o.fxm = side;
+  o.sun_b = vec3(dot(g.sun.xyz, r_ax), dot(g.sun.xyz, u_ax), dot(g.sun.xyz, -f));
+  o.lit_sh = shadow_point(ctr) * clouds(ctr);
   if (weather) {
     let fw = fow_at(ctr.xz);
     let show = smoothstep(0.03, 0.45, fw) * smoothstep(5.0, 14.0, distance(ctr, g.eye.xyz));
     if (kind > 8.5) {
-      o.col = vec4(col.rgb * show, 0.0);
+      // Diamond dust / windborne sparks: crisp HDR glints.
+      o.col = vec4(col.rgb * 1.8 * show, 0.0);
     } else {
-      // Lit once, at its centre: sun (through building, tree and cloud
-      // shadow) and sky, then the scene's own tone map, fog and grade.
       var facing = 0.6;
       var up = 0.8;
       if (card) {
@@ -938,40 +1090,136 @@ struct FxV {
         facing = abs(dot(n, g.sun.xyz)) * 0.8 + 0.2;
         up = abs(n.y) * 0.4 + 0.5;
       }
-      let sh = shadow(ctr) * clouds(ctr);
-      let light = (g.sun_col.rgb * facing * sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, up)) / PI + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35;
-      let depth = (g.vp * vec4(ctr, 1.0)).w;
+      let sh = o.lit_sh;
+      let light = (g.sun_col.rgb * facing * sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, up)) / PI
+        + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * (0.45 / PI);
       let a = col.a * show;
       o.col = vec4(finish(col.rgb * light, depth, mix(0.12, 1.0, fw), ctr) * a, a);
     }
   }
   return o;
 }
+
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
   let r = length(i.uv);
-  var a = 0.0;
+  let seed = i.fxm.w;
+  let age = i.fxm.y;
+  let rot = i.fxm.x;
+
   if (i.kind < 0.5) {
-    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.22 + i.w.xz * 0.031, 0.0).r;
-    a = clamp(smoothstep(1.0, 0.25, r) * (0.45 + 1.1 * n), 0.0, 1.0);
-  } else if (i.kind < 1.5 || i.kind > 8.5) {
-    let q = max(1.0 - r, 0.0);
-    a = q * q;
-  } else if (i.kind < 2.5) {
-    a = (1.0 - abs(i.uv.x)) * smoothstep(1.0, 0.5, abs(i.uv.y));
-  } else if (i.kind < 3.5) {
-    a = smoothstep(0.62, 0.86, r) * smoothstep(1.0, 0.9, r);
-  } else if (i.kind < 5.5) {
-    let q = smoothstep(1.0, 0.0, r);
-    a = q * q;
-  } else if (i.kind < 6.5) {
-    a = smoothstep(1.0, 0.4, r);
-  } else if (i.kind < 7.5) {
-    // A leaf: pointed at both ends.
-    a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
-  } else {
-    // A ragged ribbon: strands running along its length.
-    let n = textureSampleLevel(t_noise, s_rep, vec2(i.uv.x * 0.4 + i.seed * 0.37, i.uv.y * 0.07 + i.seed * 0.11), 0.0).r;
-    a = smoothstep(1.0, 0.1, r) * clamp(0.2 + 1.4 * n, 0.0, 1.0);
+    // Billowing 3D-lit volumetric smoke puff with noise erosion and sunlit rim.
+    if (r >= 1.0) {
+      discard;
+    }
+    let cr = cos(rot);
+    let sr = sin(rot);
+    let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
+    let off = vec2(seed * 7.31, seed * 3.17);
+    let s1 = ruv * 0.42 + off;
+    let s2 = ruv * 0.95 - off * 1.3 + vec2(0.19, 0.47);
+    let n1 = textureSampleLevel(t_noise, s_rep, s1, 0.0).r;
+    let n2 = textureSampleLevel(t_noise, s_rep, s2, 0.0).g;
+    let fbm = n1 * 0.65 + n2 * 0.35;
+    // Domain-perturbed billowing cloud contour that erodes cleanly as it ages.
+    let radial = 1.0 - smoothstep(0.18, 0.98, r + (0.5 - fbm) * 0.52);
+    let erode = smoothstep(0.12 + age * 0.34, 0.62 + age * 0.28, fbm * 0.85 + (1.0 - r) * 0.55);
+    let alpha_mask = clamp(radial * erode * 1.35, 0.0, 1.0);
+    let a = i.col.a * alpha_mask;
+    if (a < 0.004) {
+      discard;
+    }
+    // Pseudo-3D billowing lobe normal via finite difference of cloud noise.
+    let nx = textureSampleLevel(t_noise, s_rep, s1 + vec2(0.06, 0.0), 0.0).r - n1;
+    let ny = textureSampleLevel(t_noise, s_rep, s1 + vec2(0.0, 0.06), 0.0).r - n1;
+    let gx = nx * cr + ny * sr;
+    let gy = -nx * sr + ny * cr;
+    let nz_s = sqrt(max(1.0 - r * r, 0.08));
+    let sn = normalize(vec3(i.uv.x * 0.72 + gx * 2.4, i.uv.y * 0.72 + gy * 2.4, nz_s));
+    // Soft wrap sun lighting + sky/ground hemisphere scatter.
+    let ndl = clamp(dot(sn, i.sun_b) * 0.55 + 0.45, 0.0, 1.0);
+    let rim_s = pow(1.0 - nz_s, 1.8) * max(dot(normalize(vec3(i.uv, 0.2)), i.sun_b), 0.0);
+    let base_srgb = i.col.rgb / max(i.col.a, 1e-4);
+    let alb = srgb_dec(clamp(base_srgb, vec3(0.0), vec3(1.0)));
+    let lit = alb * (
+      (g.sun_col.rgb * (ndl * 0.92 + rim_s * 0.45) * i.lit_sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, sn.y * 0.5 + 0.5) * 0.95) / PI
+      + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * (0.35 / PI)
+    );
+    // Subtle internal orange heat glow on fresh dark blast smoke.
+    let dark_smoke = 1.0 - smoothstep(0.18, 0.52, lumi(base_srgb));
+    let heat = dark_smoke * (1.0 - smoothstep(0.0, 0.26, age)) * pow(max(1.0 - r, 0.0), 1.8) * (0.4 + 0.6 * n2);
+    let smoked = lit + vec3(2.2, 0.65, 0.12) * heat * 0.55;
+    let fw = fow_at(i.w.xz);
+    let out_c = finish(smoked, i.w.w, mix(0.12, 1.0, fw), i.w.xyz);
+    return vec4(out_c * a, a);
   }
+
+  if (i.kind < 1.5) {
+    // Turbulent HDR fireball / muzzle glow / spark (triggers soft physical bloom).
+    if (r >= 1.0) {
+      discard;
+    }
+    let cr = cos(rot);
+    let sr = sin(rot);
+    let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
+    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 5.1, seed * 2.9), 0.0).r;
+    let q = max(1.0 - r * (0.85 + 0.32 * n), 0.0);
+    let core = q * q;
+    let hot = pow(max(1.0 - r, 0.0), 4.0) * (1.0 - age * 0.6);
+    // Boost incandescent centre into linear HDR for cinematic bloom.
+    let col_hdr = i.col.rgb * (1.65 + 1.45 * hot) + vec3(0.9, 0.7, 0.35) * hot * i.col.r * 0.65;
+    return vec4(col_hdr * core, i.col.a * core);
+  }
+
+  if (i.kind < 2.5) {
+    // Crisp glowing HDR tracer / spark streak.
+    let a = pow(max(1.0 - abs(i.uv.x), 0.0), 1.4) * smoothstep(1.0, 0.35, abs(i.uv.y));
+    return vec4(i.col.rgb * (2.4 * a), i.col.a * a);
+  }
+
+  if (i.kind < 3.5) {
+    // Crisp expanding blast shockwave ring with subtle turbulent wisp variation.
+    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.65 + vec2(seed * 4.7, seed * 2.3), 0.0).r;
+    let a = smoothstep(0.62, 0.85, r) * smoothstep(1.0, 0.89, r) * (0.65 + 0.55 * n);
+    return vec4(i.col.rgb * (1.35 * a), i.col.a * a);
+  }
+
+  if (i.kind < 4.5) {
+    // Additive ground blast flash with smooth cubic falloff (no hard disc border).
+    let q = max(1.0 - r, 0.0);
+    let a = q * q * q;
+    return vec4(i.col.rgb * (2.2 * a), 0.0);
+  }
+
+  if (i.kind < 5.5) {
+    // Gritty ragged blast scorch crater on the ground.
+    if (r >= 1.0) {
+      discard;
+    }
+    let cr = cos(rot);
+    let sr = sin(rot);
+    let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
+    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.65 + vec2(seed * 6.3, seed * 4.1), 0.0).r;
+    let q = smoothstep(1.0, 0.08, r + (n - 0.5) * 0.35);
+    let a = q * q * i.col.a;
+    let base = srgb_dec(clamp(i.col.rgb / max(i.col.a, 1e-4), vec3(0.0), vec3(1.0)));
+    return vec4(base * a, a);
+  }
+
+  if (i.kind < 6.5) {
+    return i.col * smoothstep(1.0, 0.4, r);
+  }
+  if (i.kind < 7.5) {
+    // A windblown leaf: pointed at both ends.
+    let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
+    return i.col * a;
+  }
+  if (i.kind > 8.5) {
+    // Glint (diamond dust / ember sparkle).
+    let q = max(1.0 - r, 0.0);
+    return i.col * (q * q);
+  }
+  // Wisp (windblown snow / dust ribbon).
+  let n = textureSampleLevel(t_noise, s_rep, vec2(i.uv.x * 0.4 + seed * 0.37, i.uv.y * 0.07 + seed * 0.11), 0.0).r;
+  let a = smoothstep(1.0, 0.1, r) * clamp(0.2 + 1.4 * n, 0.0, 1.0);
   return i.col * a;
 }

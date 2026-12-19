@@ -2,19 +2,19 @@
 
 **Ground.** Every map has hills. Tanks, guns and rifles firing down from a hill hit up to 15% harder and reach up to 12% farther; firing up at one does up to 15% less. A crest blocks direct fire, so units behind a hill are safe from guns on the far side until someone climbs or goes around (artillery, rockets and aircraft fire over it). Climbing is slow, downhill a little quicker, and the higher a unit stands the farther it sees: selected units on a hill show ▲ HIGH GROUND. Right-click a civilian building or a strongpoint with infantry to garrison it: they fire out, cannot be hit until it falls, and get extra sight and range from tall buildings and strongpoints.
 
-⟦Left click⟧ select · ⟦drag⟧ box select · ⟦double click⟧ select all of a type · ⟦Right click⟧ move, attack, gather, capture, repair or set a rally point.
+⟦Left click⟧ select · ⟦drag⟧ box select · ⟦Shift⟧ + click or drag adds to (or click removes from) the selection · ⟦double click⟧ or ⟦Ctrl⟧ click select all of a type · ⟦Right click⟧ move, attack, gather, capture, repair or set a rally point. Hold ⟦Shift⟧ to queue it behind the current order instead (waypoints, then attack, garrison, repair...; up to 16, numbered on the map); ⟦Shift⟧ also queues ⟦A⟧ attack-move and ⟦G⟧ guard clicks and right-clicks on the minimap. Any order without ⟦Shift⟧ replaces the queue.
 
-⟦Right drag⟧ with units selected: aim the formation. Press where the force should stand, drag the way it should face, and release to deploy; ⟦Ctrl⟧ on release makes it an attack-move, ⟦Alt⟧ + right drag pans instead. ⟦Shift⟧ while placing a building queues it behind the builder's current job (up to 4 waiting).
+⟦Right drag⟧ with units selected: aim the formation. Press where the force should stand, drag the way it should face, and release to deploy; ⟦Ctrl⟧ on release makes it an attack-move. ⟦Shift⟧ while placing a building queues it behind the builder's current job (up to 4 waiting).
 
 **Supply drops.** Any unit within a few metres of a landed crate claims it, and your nearest idle unit within 28 m goes to fetch it; right-click a crate to send the nearest selected unit. Crates hold cash, field promotions, repairs, intel, a fire team of reinforcements, ammunition (reloads a third faster for 45 s) or an Outpost that deploys a bonus building: Supply Cache (pays $25 a second until $3000 is spent), Field Hospital (heals units around it), Radar Mast (sees 70, spots hidden units), Ammo Dump (faster reloads nearby) or Comms Uplink (powers recharge half again as fast).
 
 ⟦A⟧ then click: attack-move · ⟦G⟧ then click: guard an area · ⟦S⟧ stop · ⟦`⟧ select every unit · ⟦Ctrl A⟧ select whole army · ⟦.⟧ next idle builder · ⟦Q W E R T Y⟧ / ⟦Z X C V B N⟧ command buttons · ⟦F1⟧–⟦F9⟧ powers.
 
-⟦Shift 1-9⟧ or ⟦Ctrl 1-9⟧ set group, ⟦1-9⟧ recall, tap twice to jump there.
+⟦Ctrl 1-9⟧ set group, ⟦Shift 1-9⟧ add the selection to it, ⟦1-9⟧ recall, tap twice to jump there.
 
-⟦Right drag⟧ (nothing selected, or with ⟦Alt⟧), ⟦arrow keys⟧ or the screen edge to scroll · ⟦middle drag⟧ rotate · ⟦wheel⟧ or ⟦+⟧ ⟦-⟧ zoom · ⟦[⟧ ⟦]⟧ rotate · ⟦H⟧ headquarters · ⟦Space⟧ last alert · ⟦Esc⟧ cancel / menu.
+⟦Middle drag⟧, ⟦arrow keys⟧ or the screen edge to scroll · ⟦Alt⟧ + ⟦middle drag⟧ rotate · right-click the minimap to send units anywhere on the map · ⟦wheel⟧ or ⟦+⟧ ⟦-⟧ zoom · ⟦[⟧ ⟦]⟧ rotate · ⟦H⟧ headquarters · ⟦Space⟧ last alert · ⟦Esc⟧ cancel / menu.
 
-**Window.** The Fullscreen button in the top bar switches between fullscreen and a window. Ctrl 1-9 and Shift 1-9 both set control groups.
+**Window.** The Fullscreen button in the top bar switches between fullscreen and a window. Ctrl 1-9 sets a control group, Shift 1-9 adds to one.
 
 **Multiplayer.** The host opens a LAN game from the Multiplayer screen and reads out the join code; guests on the same network find it in the list, or type the host address and code. There is no pause.
 
