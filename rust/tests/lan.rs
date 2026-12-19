@@ -878,3 +878,50 @@ fn unassigned_players_take_the_free_starts_and_clashes_are_refused() {
     assert_eq!(moved.starts, vec![plain.starts[1], plain.starts[0], plain.starts[2]]);
     assert!(Game::new_on_map_at(cfg(2), "tripoint", &[Some(1), Some(1)]).is_err());
 }
+
+#[test]
+fn guests_pick_a_start_and_say_ready_before_the_host_starts() {
+    let seats = vec![
+        SeatSetup::human(Faction::Coalition, 1, 6000),
+        SeatSetup::human(Faction::Meridian, 2, 6000),
+        SeatSetup { ai: Some(1), ..SeatSetup::human(Faction::Ashfall, 3, 6000) },
+    ];
+    let mut host = LanHost::open("tripoint", 71, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    assert_eq!(host.seat_setups().iter().map(|s| s.start).collect::<Vec<_>>(), vec![Some(0), Some(1), Some(2)]);
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut guest = connect(&mut host, addr);
+    run_all(&mut host, &mut [&mut guest], 10, |h, _| h.everyone_ready());
+    // In sync is not enough: the guest hasn't said ready yet.
+    assert!(!host.all_ready());
+    assert_eq!(host.lobby_ready(), vec![true, false, false]);
+    // The guest takes the computer's start (they swap) but not the host's.
+    guest.pick_start(0).unwrap();
+    guest.pick_start(2).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.seat_setups()[1].start == Some(2) && c[0].game.starts == h.game.starts && h.everyone_ready());
+    assert_eq!(host.seat_setups()[0].start, Some(0));
+    assert_eq!(host.seat_setups()[2].start, Some(1));
+    guest.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.all_ready() && c[0].is_ready(1));
+    // A change to the setup asks everyone again.
+    host.configure_seat(0, Faction::Russia, None, 1).unwrap();
+    assert!(!host.all_ready());
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.everyone_ready() && !c[0].is_ready(1));
+    guest.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, _| h.all_ready());
+    // The host moves a seat too.
+    host.set_seat_start(0, 1, None).unwrap();
+    assert_eq!(host.seat_setups()[2].start, Some(0));
+    guest.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, _| h.all_ready());
+    host.start();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.is_started() && c[0].is_started());
+    let t = host.game.tick + 60;
+    run_all(&mut host, &mut [&mut guest], 10, |h, _| h.game.tick >= t);
+    settle(&mut host, &mut [&mut guest]);
+    assert_eq!(guest.game.fingerprint(), host.game.fingerprint());
+    let layout = GameCatalog::embedded().map_layout("tripoint").unwrap();
+    let at = |i: usize| ((layout.starts[i].x * 1000.0).round() as i32, (layout.starts[i].z * 1000.0).round() as i32);
+    let near = |got: (i32, i32), want: (i32, i32)| (got.0 - want.0).abs() < 2000 && (got.1 - want.1).abs() < 2000;
+    assert!(near(guest.game.starts[1], at(2)) && near(guest.game.starts[0], at(1)));
+}
