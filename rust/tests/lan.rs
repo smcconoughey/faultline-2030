@@ -265,6 +265,32 @@ fn joining_players_get_the_hosts_match_rules() {
     assert_eq!(client.game.fingerprint(), host.game.fingerprint());
 }
 
+#[test]
+fn lobby_rule_changes_reach_guests_before_the_start() {
+    let (mut host, addr) = host();
+    host.set_manual_start(true);
+    let on = MatchRules {
+        fog: true,
+        drops: false,
+        vp: true,
+    };
+    host.set_rules(on).unwrap();
+    let mut client = connect(&mut host, addr);
+    assert!(client.game.vp.on && client.rules().vp);
+    // The host turns strategic victory off in the lobby.
+    host.set_rules(MatchRules { vp: false, ..on }).unwrap();
+    assert!(!host.game.vp.on);
+    run_until(&mut host, &mut client, |_, c| !c.rules().vp);
+    assert!(!client.game.vp.on);
+    assert!(!client.is_started());
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+    // And back on.
+    host.set_rules(on).unwrap();
+    run_until(&mut host, &mut client, |_, c| c.rules().vp);
+    assert!(client.game.vp.on);
+    assert_eq!(client.game.fingerprint(), host.game.fingerprint());
+}
+
 // ---------------------------------------------------------------------------
 // Fault recovery
 
@@ -924,4 +950,44 @@ fn guests_pick_a_start_and_say_ready_before_the_host_starts() {
     let at = |i: usize| ((layout.starts[i].x * 1000.0).round() as i32, (layout.starts[i].z * 1000.0).round() as i32);
     let near = |got: (i32, i32), want: (i32, i32)| (got.0 - want.0).abs() < 2000 && (got.1 - want.1).abs() < 2000;
     assert!(near(guest.game.starts[1], at(2)) && near(guest.game.starts[0], at(1)));
+}
+
+#[test]
+fn players_pick_colours_in_the_lobby_without_clearing_ready() {
+    use faultline_core::lan::assign_colors;
+    // Asked-for colours stick, repeats and the rest take the lowest free.
+    assert_eq!(assign_colors(&[Some(3), None, Some(3), Some(0)]), vec![3, 1, 2, 0]);
+    let seats = vec![
+        SeatSetup { color: Some(5), ..SeatSetup::human(Faction::Coalition, 1, 6000) },
+        SeatSetup::human(Faction::Meridian, 2, 6000),
+        SeatSetup { ai: Some(1), ..SeatSetup::human(Faction::Ashfall, 3, 6000) },
+    ];
+    let mut host = LanHost::open("tripoint", 81, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    assert_eq!(host.colors(), &[5, 0, 1]);
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut guest = connect(&mut host, addr);
+    // The guest hears the colours in the welcome.
+    assert_eq!(guest.colors(), &[5, 0, 1]);
+    run_all(&mut host, &mut [&mut guest], 10, |h, _| h.everyone_ready());
+    guest.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.all_ready() && c[0].is_ready(1));
+    let fingerprint = host.game.fingerprint();
+    // A guest can't take the host's colour, but swaps with the computer.
+    guest.pick_color(5).unwrap();
+    guest.pick_color(1).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.colors() == [5, 1, 0] && c[0].colors() == [5, 1, 0]);
+    // A free colour just moves; colours are cosmetic, so nobody is asked
+    // to press Ready again and the game is unchanged.
+    guest.pick_color(7).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| c[0].colors() == [5, 7, 0] && h.colors() == [5, 7, 0]);
+    assert!(host.all_ready());
+    assert_eq!(host.game.fingerprint(), fingerprint);
+    // The host may give anyone any colour (swapping).
+    host.set_seat_color(0, 7, None).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |_, c| c[0].colors() == [7, 5, 0]);
+    assert!(host.set_seat_color(0, faultline_core::MAX_COLORS, None).is_err());
+    host.start();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.is_started() && c[0].is_started());
+    assert_eq!(guest.colors(), host.colors());
 }

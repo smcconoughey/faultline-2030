@@ -20,6 +20,7 @@ export const DMG = {
 export const COLORS = [
   { name: 'Blue', hex: 0x2f7de1 }, { name: 'Red', hex: 0xd8352a }, { name: 'Gold', hex: 0xe8b21e }, { name: 'Green', hex: 0x35b24a },
   { name: 'Orange', hex: 0xf07a1c }, { name: 'Cyan', hex: 0x27c2c9 }, { name: 'Purple', hex: 0x9a4fd8 }, { name: 'Pink', hex: 0xe86aa6 },
+  { name: 'Lime', hex: 0xa6d82a }, { name: 'Teal', hex: 0x16907e }, { name: 'Brown', hex: 0x94612f }, { name: 'Navy', hex: 0x2b3fa8 },
 ];
 
 const W = (type, dmg, range, reload, o = {}) => ({ type, dmg, range, reload, ...o });
