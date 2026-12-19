@@ -12,6 +12,7 @@ pub mod matchmaker;
 pub mod network;
 pub mod portmap;
 pub mod sim;
+pub mod signal;
 pub mod terrain;
 pub mod transport;
 pub mod traversal;
@@ -24,7 +25,7 @@ pub use lan::{
 };
 pub use network::{CommandFrame, Lockstep};
 pub use portmap::{MapState, PortMapper};
-pub use traversal::{PathKind, Paths, Route};
+pub use traversal::{Invite, PathKind, Paths, Route};
 pub use matchmaker::DEFAULT_SERVICE_PORT;
 pub use sim::{
     airborne,
