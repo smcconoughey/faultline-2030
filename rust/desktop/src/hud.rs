@@ -365,10 +365,15 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::StrategicPoints { team, pct } => {
+            let left = m.game().points_eta(team).map_or(String::new(), |s| format!(", about {} left at this rate", theme::clock(s as f64)));
             if team == m.team() && !spec {
-                m.msg(&format!("Strategic points: {pct}% of the way to victory."), MsgKind::Good, None);
+                m.msg(&format!("Strategic points: {pct}% of the way to victory{left}."), MsgKind::Good, None);
             } else {
-                m.msg(&format!("Warning: the enemy is {pct}% of the way to a strategic victory. Take their derricks and strongpoints."), MsgKind::Warn, None);
+                m.msg(
+                    &format!("Warning: the enemy is {pct}% of the way to a strategic victory{left}. The match ends when their meter fills, however the fighting goes. Capture their derricks with infantry, or park troops on them to stop their points."),
+                    MsgKind::Warn,
+                    None,
+                );
             }
         }
         GameEvent::CrateDropped { x, z, .. } => {
@@ -481,6 +486,13 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::MatchOver { team } => {
             let win = team == Some(m.team()) || m.spectate;
+            if m.game().won_on_points() && !spec {
+                m.msg(
+                    if win { "Strategic victory: your side held the oil long enough." } else { "Strategic defeat: the enemy held more oil and strongpoints long enough to win on points." },
+                    if win { MsgKind::Good } else { MsgKind::Warn },
+                    None,
+                );
+            }
             m.ended = Some(crate::Ended { win, can_watch: false, at: Instant::now() });
         }
         GameEvent::RankUp { owner, rank } => {
@@ -808,7 +820,12 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let k = |v: i64| (v as f32 / goal).clamp(0.0, 1.0) * 108.0;
         p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(k(mine), 3.5)), 0.0, hex(0x4ade80));
         p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 4.5), Vec2::new(k(foe), 3.5)), 0.0, hex(0xf05545));
-        txt("Points", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
+        let lb = txt("Points", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
+        // An enemy filling the meter wins whatever the armies look like: show the clock.
+        let lead = g.vp.lead.filter(|t| *t != team);
+        if let Some(s) = lead.and_then(|t| g.points_eta(t)).filter(|s| *s <= 300) {
+            txt(&format!("Enemy wins on points in {}", theme::clock(s as f64)), font(W::Semi, 11.0), theme::BAD).paint(p, pos2(lb.left() - 10.0, cy), Align2::RIGHT_CENTER);
+        }
     }
 }
 

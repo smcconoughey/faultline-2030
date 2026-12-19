@@ -22,6 +22,11 @@ const VP_FORT: i64 = 2;
 const VP_REFINERY: i64 = 3;
 const VP_START: u64 = 720;
 const VP_PER: i64 = 400;
+/// How far past a site's capture circle an army has to stand to cut off its
+/// points (milli-metres).
+const VP_CONTEST: i32 = 10_000;
+/// Meter levels that are announced.
+const VP_MARKS: [i64; 4] = [25, 50, 80, 90];
 
 /// One player's supply strain, refreshed every second.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -51,6 +56,10 @@ pub struct StrategicPoints {
     pub total: i64,
     pub goal: i64,
     pub lead: Option<u8>,
+    /// Sites whose holder gets no points right now: enemy troops stand on
+    /// them and none of the holder's do.
+    #[serde(default)]
+    pub contested: Vec<u32>,
 }
 
 impl Game {
@@ -152,10 +161,78 @@ impl Game {
         p.strain.acc -= (p.strain.acc / 1000) * 1000;
     }
 
+    /// Whether the match was decided by the strategic points meter rather
+    /// than by knocking every other team out.
+    pub fn won_on_points(&self) -> bool {
+        self.over
+            && self.vp.on
+            && self
+                .win_team
+                .is_some_and(|t| self.vp.score.get(&t).copied().unwrap_or(0) >= self.vp.goal)
+    }
+
+    /// Seconds until `team` wins on points at the current rate, if it is the
+    /// team filling the meter now.
+    pub fn points_eta(&self, team: u8) -> Option<i64> {
+        let v = &self.vp;
+        if !v.on || self.over || v.lead != Some(team) {
+            return None;
+        }
+        let a = v.held.get(&team).copied().unwrap_or(0);
+        let b = v
+            .held
+            .iter()
+            .filter(|(t, _)| **t != team)
+            .map(|(_, p)| *p)
+            .max()
+            .unwrap_or(0);
+        let left = v.goal - v.score.get(&team).copied().unwrap_or(0);
+        (a > b).then(|| (left.max(0) + (a - b) - 1) / (a - b))
+    }
+
+    /// Held derricks and refineries with enemy ground troops on them and
+    /// none of the holder's: the holder's points stop until they clear them.
+    /// Winning the fight around a site is enough to stop it counting.
+    fn contested_sites(&self) -> Vec<u32> {
+        let mut out = Vec::new();
+        for o in &self.objectives {
+            let Some(holder) = o.owner.filter(|p| !self.players[*p].defeated) else {
+                continue;
+            };
+            let team = self.players[holder].team;
+            let r = i64::from(o.radius + VP_CONTEST);
+            let (mut foes, mut friends) = (false, false);
+            for e in self.entities.values() {
+                if e.kind != EntityKind::Unit
+                    || e.hp <= 0
+                    || e.inside.is_some()
+                    || super::aircraft::airborne(e)
+                    || self.players.get(e.owner).is_none_or(|p| p.defeated)
+                {
+                    continue;
+                }
+                let (dx, dz) = (i64::from(e.x - o.x), i64::from(e.z - o.z));
+                if dx * dx + dz * dz > r * r {
+                    continue;
+                }
+                if self.players[e.owner].team == team {
+                    friends = true;
+                    break;
+                }
+                foes |= e.spec.damage > 0;
+            }
+            if foes && !friends {
+                out.push(o.id);
+            }
+        }
+        out
+    }
+
     fn update_vp(&mut self) {
         let teams: std::collections::BTreeSet<u8> = self.players.iter().map(|p| p.team).collect();
         let mut held: BTreeMap<u8, i64> = teams.iter().map(|t| (*t, 0)).collect();
         let mut total = 0;
+        let contested = self.contested_sites();
         for o in &self.objectives {
             let w = if o.kind == ObjectiveKind::Refinery {
                 VP_REFINERY
@@ -163,6 +240,9 @@ impl Game {
                 VP_DERRICK
             };
             total += w;
+            if contested.contains(&o.id) {
+                continue;
+            }
             if let Some(p) = o.owner.filter(|p| !self.players[*p].defeated) {
                 *held.entry(self.players[p].team).or_default() += w;
             }
@@ -178,6 +258,7 @@ impl Game {
         v.goal = (total * VP_PER).max(600);
         v.total = total;
         v.held = held.clone();
+        v.contested = contested;
         if self.tick < VP_START * u64::from(TICKS_PER_SECOND) || self.over {
             return;
         }
@@ -198,7 +279,7 @@ impl Game {
         let was = *s * 100 / goal;
         *s += a - b;
         let now = *s * 100 / goal;
-        for th in [50, 80] {
+        for th in VP_MARKS {
             if was < th && now >= th {
                 self.events.push(GameEvent::StrategicPoints {
                     team: lead,

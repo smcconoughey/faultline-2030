@@ -234,20 +234,41 @@ pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut
 fn header(ui: &mut egui::Ui, p: &egui::Painter, m: &Match, res: Option<&Res>, inner: Rect, res_col: Color32, win: bool, age: f32) {
     let ctx = ui.ctx().clone();
     let top = inner.top() + 16.0;
+    let g = m.game();
+    let points = g.won_on_points();
+    let draw = g.over && g.win_team.is_none();
     let verdict = if m.spectate {
         "Battle over"
     } else if m.me_player().faction.surrenders() {
         "You Surrendered"
     } else if win {
-        "Victory"
+        if points { "Strategic Victory" } else { "Victory" }
+    } else if draw {
+        "Draw"
+    } else if points {
+        "Strategic Defeat"
     } else {
         "Defeat"
     };
     let ease = 1.0 - (1.0 - age.clamp(0.0, 1.0)).powi(3);
     let vt = txt(verdict, font(W::Black, 38.0), theme::alpha(res_col, ease)).spaced(0.7 - 0.45 * ease).upper();
     theme::glow(p, Rect::from_min_size(pos2(inner.left(), top + 10.0), Vec2::new(vt.size(&ctx).x, 24.0)), 12.0, 26.0, theme::alpha(res_col, 0.2 * ease));
-    vt.paint(p, pos2(inner.left(), top), Align2::LEFT_TOP);
-    let g = m.game();
+    let vr = vt.paint(p, pos2(inner.left(), top), Align2::LEFT_TOP);
+    // Say why when it was not a straight knockout.
+    let why = if points && (win || m.spectate) {
+        Some("Won on strategic points: more oil and strongpoints held, for long enough.")
+    } else if points {
+        Some("Lost on strategic points: the enemy held more oil and strongpoints for long enough.")
+    } else if draw && !m.spectate {
+        Some("No side was left standing.")
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        // Between the verdict and the grade badge on the right.
+        let w = (inner.right() - 200.0 - vr.right() - 18.0).max(120.0);
+        txt(why, font(W::Regular, 13.0), theme::alpha(theme::TX, ease)).width(w).rows(2).paint(p, pos2(vr.right() + 18.0, top + 4.0), Align2::LEFT_TOP);
+    }
     let mapn = cat::map(&m.map_id).map_or("", |d| cat::s(d, "name"));
     let mut sub = format!("{mapn}  ·  {}", theme::clock(m.seconds()));
     let y = top + 47.0;
