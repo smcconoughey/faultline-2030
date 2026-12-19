@@ -24,6 +24,7 @@ pub mod naval;
 mod logistics;
 pub mod elevation;
 mod tactics;
+pub mod orders;
 mod rounds;
 mod scrap;
 mod tow;
@@ -1028,6 +1029,12 @@ pub enum Command {
         #[serde(default)]
         rot: u8,
     },
+    /// Shift + right click: put a unit order (move, attack-move, aim,
+    /// attack, guard, capture, enter, work, haul) behind each unit's current
+    /// one instead of replacing it; see `orders.rs`.
+    Queue {
+        cmd: Box<Command>,
+    },
 }
 
 /// Construction sites a builder can hold queued behind its current job.
@@ -1849,7 +1856,23 @@ impl Game {
         if owner >= self.players.len() {
             return Err(GameError::InvalidPlayer);
         }
+        if let Command::Queue { cmd } = cmd {
+            return self.queue_order(owner, *cmd);
+        }
+        // A plain order replaces the units' queued waypoints.
+        for id in cmd.replaces_queue_of() {
+            if let Some(e) = self.entities.get_mut(id).filter(|e| e.owner == owner) {
+                e.tac.orders.clear();
+            }
+        }
+        self.command_inner(owner, cmd)
+    }
+
+    /// [`Self::command`] without touching the order queue (the queue uses
+    /// it to start the next waypoint).
+    pub(super) fn command_inner(&mut self, owner: usize, cmd: Command) -> Result<(), GameError> {
         match cmd {
+            Command::Queue { .. } => Err(GameError::InvalidCommand),
             Command::Spawn { x, z, spec } => {
                 if !self.in_bounds(x, z) || !spec.valid() {
                     return Err(GameError::InvalidCommand);
@@ -2001,6 +2024,7 @@ impl Game {
                     | Command::MarkPower { .. }
                     | Command::Aim { .. }
                     | Command::QueueBuild { .. }
+                    | Command::Queue { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
@@ -4452,6 +4476,7 @@ impl Game {
                 }
             }
         }
+        self.advance_orders();
         self.tick += 1;
         if self.map.is_some() && self.tick % u64::from(TICKS_PER_SECOND) == 0 {
             self.check_victory();

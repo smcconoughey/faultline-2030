@@ -196,6 +196,9 @@ pub struct Match {
     pub setup: menu::Setup,
     pub cam: Cam,
     pub sel: Vec<EntityId>,
+    /// Shift held for this order: [`Match::submit`] queues unit orders
+    /// behind the current ones instead of replacing them.
+    pub queue_next: bool,
     pub groups: [Vec<EntityId>; 10],
     pub mode: Option<Mode>,
     pub msgs: Vec<Msg>,
@@ -303,6 +306,23 @@ impl Match {
             return false;
         }
         let me = self.me;
+        let c = if self.queue_next
+            && matches!(
+                c,
+                Command::Move { .. }
+                    | Command::AttackMove { .. }
+                    | Command::Attack { .. }
+                    | Command::Guard { .. }
+                    | Command::Capture { .. }
+                    | Command::Enter { .. }
+                    | Command::Work { .. }
+                    | Command::Haul { .. }
+                    | Command::Aim { .. }
+            ) {
+            Command::Queue { cmd: Box::new(c) }
+        } else {
+            c
+        };
         let placing = matches!(c, Command::Construct { .. } | Command::QueueBuild { .. });
         let queueing = matches!(c, Command::QueueBuild { .. });
         let site = match &c {
@@ -1265,6 +1285,7 @@ impl Match {
             },
             sel: Vec::new(),
             groups: Default::default(),
+            queue_next: false,
             mode: None,
             msgs: Vec::new(),
             msg_keys: Vec::new(),

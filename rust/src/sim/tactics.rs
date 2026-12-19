@@ -113,6 +113,9 @@ pub struct Tactics {
     /// Builders: construction sites queued after the current one.
     #[serde(default)]
     pub queue: Vec<EntityId>,
+    /// Queued orders (Shift + right click) after the current one.
+    #[serde(default)]
+    pub orders: Vec<super::orders::Waypoint>,
     /// Overdrive (supply crate, Ammo Dump): reloads a third faster.
     #[serde(default)]
     pub rush_until: u64,
