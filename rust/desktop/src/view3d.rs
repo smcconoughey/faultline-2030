@@ -462,7 +462,7 @@ fn texture_alpha(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, w: u32
         );
     }
     let view = tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), ..Default::default() });
-    Tex { view }
+    Tex { tex, view }
 }
 
 /// Box-filtered mip chain of an RGBA8 image.
