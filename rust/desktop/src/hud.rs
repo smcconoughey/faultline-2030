@@ -629,6 +629,16 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::Healed { .. } | GameEvent::Suppressed { .. } => {}
+        GameEvent::BridgeDown { at, .. } => {
+            if m.spectate || m.game().sees_point(m.team(), at.0, at.1) || m.game().explored(m.team(), at.0, at.1) {
+                m.msg("A bridge is down. Builders can rebuild it.", MsgKind::Warn, Some("bridge"));
+            }
+        }
+        GameEvent::BridgeRebuilt { owner, .. } => {
+            if owner.is_some_and(mine) {
+                m.msg("Bridge rebuilt.", MsgKind::Good, Some("bridge"));
+            }
+        }
         GameEvent::Entered { .. }
         | GameEvent::Exited { .. }
         | GameEvent::Fired { .. }

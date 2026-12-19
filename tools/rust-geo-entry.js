@@ -183,7 +183,7 @@ const CIV = new Map();
 export function exportMaps() {
   const out = [];
   for (const def of MAPS) {
-    const M = buildMap(def), bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, w = new W();
+    const M = buildMap(def, { decks: true }), bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, w = new W();
     const tx = bio.tex, lids = [tx.base, tx.alt, tx.rock, tx.grass, 'asphalt_02', 'concrete_floor_worn_001'], lcol = [bio.base, bio.alt, bio.rock, bio.grass, bio.road, bio.pad];
     const means = lids.map(id => MEANS[id] || [.5, .5, .5]);
     const trees = [...new Set(M.trees.map(t => t.type))];

@@ -33,7 +33,7 @@ const terrainDir = new URL('../rust/data/terrain/', import.meta.url);
 await mkdir(terrainDir, { recursive: true });
 const index = [];
 for (const def of MAPS) {
-  const map = buildMap(def);
+  const map = buildMap(def, { decks: true });
   const heights = Buffer.from(map.HT.buffer, map.HT.byteOffset, map.HT.byteLength);
   const blockers = Buffer.from(map.blk.buffer, map.blk.byteOffset, map.blk.byteLength);
   const head = Buffer.alloc(12 + heights.length + blockers.length);

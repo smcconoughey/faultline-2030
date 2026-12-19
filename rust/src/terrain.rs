@@ -10,6 +10,9 @@ mod generated {
 pub const BRIDGE: u8 = 5;
 /// Height of a bridge deck above the water, metres.
 pub const DECK_HEIGHT: f64 = 1.8;
+/// Blocker code of a fallen bridge's deck cell: open water (ground units
+/// can't cross, boats still pass) until builders put the bridge back.
+pub const BROKEN: u8 = 7;
 /// Blocker code of a cell of forest: one standing tree. Infantry walks
 /// through; vehicles and buildings need it cleared.
 pub const FOREST: u8 = 3;
@@ -252,7 +255,7 @@ impl TerrainMap {
             && cz >= 0
             && cx < self.n as i32
             && cz < self.n as i32
-            && matches!(self.blockers[cz as usize * self.n + cx as usize], 1 | BRIDGE)
+            && matches!(self.blockers[cz as usize * self.n + cx as usize], 1 | BRIDGE | BROKEN)
     }
 
     /// Connected bodies of water and distance to shore.

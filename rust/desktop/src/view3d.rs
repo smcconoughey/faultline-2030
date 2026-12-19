@@ -311,6 +311,8 @@ struct Live {
     anims: Vec<(u32, crate::ground::Pose, crate::ground::Pose, f32)>,
     /// Terrain visual subdivision factor (2 in Full -> 1.0 m sculpted mesh, 1 in Low -> 2.0 m).
     sub: usize,
+    /// Bridge span bays: instance, deck cell and its matrix standing.
+    bays: Vec<(u32, u32, [[f32; 4]; 4])>,
 }
 
 struct Tex {
@@ -1291,7 +1293,9 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
             let (sx, sz) = (b.len / (bays as f32 * 6.0), b.half / 4.5);
             let yaw = glam::Quat::from_rotation_y(-b.dir.1.atan2(b.dir.0));
             let at = |s: f32, y: f32| Vec3::new(b.a.0 + b.dir.0 * s, y, b.a.1 + b.dir.1 * s);
-            let mut bay = |m: Mat4, pier: bool| {
+            // `cell`: the deck cell under a span bay, whose parts (all but
+            // the pier) come down when the sim drops the bridge.
+            let mut bay = |m: Mat4, pier: bool, cell: Option<u32>| {
                 for (k, part) in model.parts.iter().enumerate() {
                     if part.name == "pier" && !pier {
                         continue;
@@ -1299,11 +1303,16 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
                     let mut inst = civ_inst();
                     inst.m = m.to_cols_array_2d();
                     out.push(Draw { part: model.first + k as u32, inst });
+                    meta.push(match cell {
+                        Some(c) if part.name != "pier" => Meta::Bay(c),
+                        _ => Meta::Fixed,
+                    });
                 }
             };
             for i in 0..bays {
                 let s = (i as f32 + 0.5) * b.len / bays as f32;
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw, at(s, deck)), i % 2 == 0);
+                let p = at(s, deck);
+                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw, p), i % 2 == 0, Some(cell_of(p.x, p.z)));
             }
             for (foot, s, rise) in [(b.feet[0], -assets3d::RAMP / 2.0, 1.0), (b.feet[1], b.len + assets3d::RAMP / 2.0, -1.0)] {
                 let drop = deck - foot;
@@ -1311,7 +1320,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
                     continue;
                 }
                 let pitch = glam::Quat::from_rotation_z((drop * rise).atan2(assets3d::RAMP));
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false);
+                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false, None);
             }
         }
     }
@@ -1800,7 +1809,12 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         anims: Vec::new(),
         sites: 0,
         sub,
+        bays: Vec::new(),
     };
+    live.bays = live.meta.iter().enumerate().filter_map(|(k, m)| match m {
+        crate::ground::Meta::Bay(c) => Some((k as u32, *c, live.insts[k].m)),
+        _ => None,
+    }).collect();
     // Trees already down when the map is built lie where they fell.
     if let Some(g) = ground {
         for i in 0..live.trees.len() {
@@ -1833,6 +1847,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
                 }
             }
         }
+        pose_bays(&mut live, &g.blockers);
         live.rev = Some(g.rev);
         live.blk = g.blockers.clone();
         live.fallen = g.fallen.clone();
@@ -1841,6 +1856,34 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), ranges)
     });
     MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, refl_group, scenery, lamps, has_water, has_grass, base, live }
+}
+
+/// Bridge bays standing or fallen as the sim's deck cells say: a fallen
+/// span's bays lie broken in the water between their piers, some gone
+/// altogether. Returns the instances changed.
+fn pose_bays(live: &mut Live, blockers: &[u8]) -> Vec<u32> {
+    let mut changed = Vec::new();
+    for &(k, cell, whole) in &live.bays {
+        let down = blockers.get(cell as usize) == Some(&faultline_core::terrain::BROKEN);
+        let m = if down {
+            let h = crate::dressing::hash(cell as f32, 0.0, 41);
+            if h < 0.3 {
+                [[0.0; 4]; 4]
+            } else {
+                // Down to the waterline, tipped so one end pokes out.
+                let drop = Mat4::from_translation(Vec3::new(0.0, -(faultline_core::terrain::DECK_HEIGHT as f32 - 0.1 + h * 0.5), 0.0));
+                let sag = Mat4::from_rotation_z((h - 0.65) * 0.5) * Mat4::from_rotation_x((h - 0.5) * 0.3);
+                (drop * Mat4::from_cols_array_2d(&whole) * sag).to_cols_array_2d()
+            }
+        } else {
+            whole
+        };
+        if live.insts[k as usize].m != m {
+            live.insts[k as usize].m = m;
+            changed.push(k);
+        }
+    }
+    changed
 }
 
 /// Set tree `i`'s instances to its pose `age` seconds into going from
@@ -2034,6 +2077,7 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
                 }
             }
         }
+        dirty.extend(pose_bays(live, &g.blockers));
         live.rev = Some(g.rev);
         live.blk = g.blockers.clone();
         live.fallen = g.fallen.clone();

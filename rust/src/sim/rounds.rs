@@ -263,6 +263,7 @@ impl Game {
                 kind: r.kind,
                 splash_milli: r.splash,
                 hit: struck,
+                damage: r.damage,
             });
         }
         out
