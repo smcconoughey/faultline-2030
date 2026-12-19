@@ -1044,7 +1044,15 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             _ => None,
         };
         if let Some(d) = digit {
-            if mods.ctrl || mods.command || mods.shift {
+            if mods.shift && !(mods.ctrl || mods.command) {
+                // Shift + number adds the selection to the group.
+                for id in m.sel.clone() {
+                    if !m.groups[d].contains(&id) {
+                        m.groups[d].push(id);
+                    }
+                }
+                m.msg(&format!("Added to group {d}."), MsgKind::Info, Some("grp"));
+            } else if mods.ctrl || mods.command {
                 m.groups[d] = m.sel.clone();
                 m.msg(&format!("Group {d} set."), MsgKind::Info, Some("grp"));
             } else {
@@ -2332,9 +2340,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
         y = nr.bottom() + 6.0;
         let hints: &[(&str, &str)] = if m.spectate {
-            &[("Right drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
+            &[("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan; with units, aim"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Shift right click", "queue"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());
@@ -2722,7 +2730,9 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             let (x, z) = at(pos);
             let ids = world::own_units(m);
             if !ids.is_empty() {
+                m.queue_next = ctx.input(|i| i.modifiers.shift);
                 m.submit(Command::Move { ids, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
+                m.queue_next = false;
                 m.ping((x * 1000.0) as i32, (z * 1000.0) as i32, hex(0x66ff99));
             }
         }

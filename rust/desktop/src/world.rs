@@ -34,9 +34,10 @@ pub struct WorldCache {
     floats: Vec<(Vec3, String, f32)>,
     /// Box-select start (screen) while the left button is held.
     pub drag: Option<Pos2>,
-    /// Right-drag pan: where it started and the camera then.
+    /// Middle-drag pan: where it started, the camera then, and whether it
+    /// has moved past the slop yet.
     rdrag: Option<(Pos2, Cam, bool)>,
-    /// Middle-drag rotate: start x and yaw then.
+    /// Alt + middle-drag rotate: start x and yaw then.
     mdrag: Option<(f32, f32)>,
     /// Right button went down here (orders fire on release if it didn't pan).
     rdown: Option<Pos2>,
@@ -1134,6 +1135,40 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 prev = Some(p);
             }
         }
+        // Queued orders (Shift + right click): a dashed path from the
+        // current goal through each waypoint; the first unit's are numbered.
+        let mut numbered = false;
+        for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
+            let Some(e) = g.entities.get(&mk.id) else { continue };
+            if e.tac.orders.is_empty() {
+                continue;
+            }
+            let at = |(x, z): (i32, i32)| {
+                let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+                camera.project(Vec3::new(x, if is_ship(e) { 0.0 } else { ground(g, x, z) } + 0.3, z))
+            };
+            use faultline_core::Order as O;
+            let first = match &e.order {
+                O::Move { x, z } | O::AttackMove { x, z } | O::Guard { x, z, .. } => Some((*x, *z)),
+                O::Attack { target } | O::Build { target } | O::Enter { target } => g.entities.get(target).map(|t| (t.x, t.z)),
+                O::Capture { objective } => g.objectives.get(*objective as usize).map(|o| (o.x, o.z)),
+                _ => None,
+            };
+            let mut prev = first.and_then(at).or_else(|| camera.project(Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2)));
+            for (k, w) in e.tac.orders.iter().enumerate() {
+                let Some(p) = w.at(g).and_then(at) else { continue };
+                let c = theme::hex(if w.hostile() { 0xff9944 } else { 0x66ff99 });
+                if let Some(a) = prev {
+                    dashed(&painter, a, p, theme::alpha(c, 0.6));
+                }
+                painter.circle_stroke(p, 4.0, Stroke::new(1.6, theme::alpha(c, 0.85)));
+                if !numbered {
+                    theme::paint_shadowed(&painter, &theme::txt(&format!("{}", k + 2), theme::font(theme::W::Bold, 13.0), c), p + Vec2::new(0.0, -13.0), Align2::CENTER_CENTER);
+                }
+                prev = Some(p);
+            }
+            numbered = true;
+        }
         // Right-drag aim: where each unit will stand, and the way they face.
         if let Some(((ax, az), Some((fx, fz)))) = m.world.aim {
             let ids = own_units(m);
@@ -1286,6 +1321,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Observers can still hover and click to inspect.
         if m.spectate {
             m.world.hover = pointer.and_then(|p| pick(&marks, p, |_| true));
+            middle_drag(ui, &resp, &mut m.world, &mut m.cam, pointer, rect);
         }
         if m.spectate && resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
@@ -1300,7 +1336,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let shift = ui.input(|i| i.modifiers.shift);
     // Box select.
     if resp.drag_started_by(egui::PointerButton::Primary) && m.mode.is_none() {
-        m.world.drag = resp.interact_pointer_pos();
+        // From where the button went down, not where the drag was noticed.
+        m.world.drag = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
     }
     if let Some(start) = m.world.drag {
         if let Some(p) = pointer {
@@ -1344,12 +1381,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    // Right drag pans; a right click without movement gives an order.
-    // Middle drag turns the camera.
+    // Standard RTS mouse: left click / drag selects, right click orders
+    // (right drag with units aims the formation), middle drag pans, Alt +
+    // middle drag turns the camera, the wheel zooms.
     if ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) && resp.hovered() && !over_hud {
         m.world.rdown = pointer;
         // Placing: hold the button still for a moment to turn the ghost;
-        // drag straight away to pan, click to cancel, as always.
+        // a click cancels, as always.
         if matches!(m.mode, Some(Mode::Place { .. })) {
             m.world.place_press = pointer.map(|p| (p, Instant::now()));
         }
@@ -1381,14 +1419,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Alias);
     }
-    // With units of ours selected, a right drag aims the formation instead
-    // (Alt + right drag still pans). Nothing selected: it pans.
-    let aiming_ok = m.mode.is_none() && !own_units(m).is_empty() && !ui.input(|i| i.modifiers.alt);
-    if resp.drag_started_by(egui::PointerButton::Secondary) && !turning {
+    // With units of ours selected, a right drag aims the formation.
+    let aiming_ok = m.mode.is_none() && !own_units(m).is_empty();
+    if resp.drag_started_by(egui::PointerButton::Secondary) && !turning && aiming_ok {
         if let Some(p) = m.world.rdown.or(resp.interact_pointer_pos()) {
-            match camera.pick(p, |x, z| ground(g, x, z)).filter(|_| aiming_ok) {
-                Some(at) => m.world.aim = Some((at, None)),
-                None => m.world.rdrag = Some((p, m.cam, false)),
+            if let Some(at) = camera.pick(p, |x, z| ground(g, x, z)) {
+                m.world.aim = Some((at, None));
             }
         }
     }
@@ -1400,33 +1436,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             m.world.aim = Some((at, face));
         }
     }
-    if resp.drag_started_by(egui::PointerButton::Middle) {
-        if let Some(p) = resp.interact_pointer_pos() {
-            m.world.mdrag = Some((p.x, m.cam.yaw));
-        }
-    }
-    if let (Some((x0, yaw0)), Some(p)) = (m.world.mdrag, pointer) {
-        if ui.input(|i| i.pointer.middle_down()) {
-            m.cam.yaw = yaw0 - (p.x - x0) * 0.006;
-        } else {
-            m.world.mdrag = None;
-        }
-    }
-    if let (Some((start, cam0, _)), Some(p)) = (m.world.rdrag, pointer) {
-        if ui.input(|i| i.pointer.secondary_down()) {
-            let d = p - start;
-            if d.length() > 4.0 {
-                let k = m.cam.dist / rect.height() * 1.25;
-                let (cs, sn) = (m.cam.yaw.cos(), m.cam.yaw.sin());
-                let (dx, dz) = (-d.x * k, -d.y * k * 1.2);
-                m.cam.x = cam0.x + dx * cs + dz * sn;
-                m.cam.z = cam0.z - dx * sn + dz * cs;
-                m.world.rdrag = Some((start, cam0, true));
-            }
-        } else if !ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
-            m.world.rdrag = None;
-        }
-    }
+    middle_drag(ui, &resp, &mut m.world, &mut m.cam, pointer, rect);
     let enemy_hover = hover_id.and_then(|id| g.entities.get(&id)).is_some_and(|e| g.players[e.owner].team != my_team);
     let armed_sel = m.sel.iter().any(|id| g.entities.get(id).is_some_and(|e| e.owner == me && e.spec.damage > 0));
     // Right click: (ground point, target) when the button came up unpanned.
@@ -1446,12 +1456,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if let Some(pin) = m.world.place_pin.as_mut().filter(|p| p.released.is_none()) {
             pin.released = pointer.or(Some(Pos2::ZERO));
         }
-        let panned = m.world.rdrag.is_some_and(|r| r.2) || turned;
+        let panned = turned;
         if let (Some(p0), false) = (m.world.rdown.take(), panned) {
             rorder = Some(camera.pick(p0, |x, z| ground(g, x, z)).map(|(x, z)| (x, z, pick(&marks, p0, |_| true))));
         }
         m.world.rdown = None;
-        m.world.rdrag = None;
     }
     if resp.clicked_by(egui::PointerButton::Primary) {
         let p = resp.interact_pointer_pos().unwrap_or_default();
@@ -1503,6 +1512,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // Orders fire when the right button comes up without having panned,
     // however long it was held.
+    // Shift + right click (or drag) queues the order behind the current one.
+    m.queue_next = shift;
     if let Some((ax, az, fx, fz, attack)) = aimed {
         let ids = own_units(m);
         m.submit(Command::Aim { ids, x: milli(ax), z: milli(az), fx, fz, width: 0, attack });
@@ -1515,6 +1526,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             context(m, x, z, target);
         }
     }
+    m.queue_next = false;
     // Cursor and boarding hint.
     if m.world.rdrag.is_some_and(|r| r.2) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -1526,6 +1538,41 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if hover_id.is_some() && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+}
+
+/// Middle drag pans (the ground follows the pointer, 4 px of slop);
+/// Alt + middle drag turns the camera.
+fn middle_drag(ui: &egui::Ui, resp: &egui::Response, world: &mut WorldCache, cam: &mut Cam, pointer: Option<Pos2>, rect: Rect) {
+    if resp.drag_started_by(egui::PointerButton::Middle) {
+        if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
+            if ui.input(|i| i.modifiers.alt) {
+                world.mdrag = Some((p.x, cam.yaw));
+            } else {
+                world.rdrag = Some((p, *cam, false));
+            }
+        }
+    }
+    let held = ui.input(|i| i.pointer.middle_down());
+    if let (Some((x0, yaw0)), Some(p)) = (world.mdrag, pointer) {
+        if held {
+            cam.yaw = yaw0 - (p.x - x0) * 0.006;
+        }
+    }
+    if let (Some((start, cam0, moved)), Some(p)) = (world.rdrag, pointer) {
+        let d = p - start;
+        if held && (moved || d.length() > 4.0) {
+            let k = cam.dist / rect.height() * 1.25;
+            let (cs, sn) = (cam.yaw.cos(), cam.yaw.sin());
+            let (dx, dz) = (-d.x * k, -d.y * k * 1.2);
+            cam.x = cam0.x + dx * cs + dz * sn;
+            cam.z = cam0.z - dx * sn + dz * cs;
+            world.rdrag = Some((start, cam0, true));
+        }
+    }
+    if !held {
+        world.mdrag = None;
+        world.rdrag = None;
     }
 }
 
@@ -1645,7 +1692,9 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.mode = None;
         }
         Mode::Guard => {
+            m.queue_next = shift;
             m.submit(Command::Guard { ids: units, x: milli(x), z: milli(z), radius: 30_000 });
+            m.queue_next = false;
             m.ping(milli(x), milli(z), theme::hex(0x66ff99));
             m.mode = None;
         }
@@ -1698,13 +1747,18 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         }
         Mode::AttackMove => {
             let enemy = target.filter(|t| is_enemy(m, *t));
+            // Shift: queue it, and stay in attack-move for the next point.
+            m.queue_next = shift;
             if let Some(t) = enemy {
                 m.submit(Command::Attack { ids: units, target: t });
             } else {
                 m.submit(Command::AttackMove { ids: units, x: milli(x), z: milli(z) });
             }
+            m.queue_next = false;
             m.ping(milli(x), milli(z), theme::hex(0xff9944));
-            m.mode = None;
+            if !shift {
+                m.mode = None;
+            }
         }
     }
 }
