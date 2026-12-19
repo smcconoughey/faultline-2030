@@ -275,3 +275,95 @@ fn planes_never_turn_on_the_spot() {
         prev = f;
     }
 }
+
+/// Fly `unit` for `ticks` after `order` and check every tick that it moved
+/// forward (no hovering) and that its track turned no faster than the
+/// airframe can (no flicking round on the spot). Returns the positions.
+fn fly_checked(unit: &str, seed: u32, order: &str, ticks: u32) -> Vec<(i32, i32)> {
+    let mut g = game(seed);
+    let (x, z) = field(&g);
+    let id = spawn(&mut g, 0, unit, x, z);
+    let target = spawn(&mut g, 1, "m_t90", x + 90_000, z + 30_000);
+    {
+        let t = g.entities.get_mut(&target).unwrap();
+        t.spec.hp = 10_000_000;
+        t.hp = 10_000_000;
+        t.spec.damage = 0;
+    }
+    match order {
+        "attack" => g.command(0, Command::Attack { ids: vec![id], target }).unwrap(),
+        "move" => g.command(0, Command::Move { ids: vec![id], x: x + 120_000, z: z - 40_000 }).unwrap(),
+        _ => {}
+    }
+    let speed = g.entities[&id].spec.speed_milli as f64 / 30.0;
+    let mut pts = vec![(g.entities[&id].x, g.entities[&id].z)];
+    for t in 0..ticks {
+        g.step();
+        let Some(e) = g.entities.get(&id) else { break };
+        let p = (e.x, e.z);
+        let q = *pts.last().unwrap();
+        let step = (((p.0 - q.0) as f64).powi(2) + ((p.1 - q.1) as f64).powi(2)).sqrt();
+        assert!(step > speed * 0.5, "{unit} {order}: stalled in the air at tick {t} ({step:.0} mm)");
+        if pts.len() >= 2 {
+            let o = pts[pts.len() - 2];
+            let (ax, az) = ((q.0 - o.0) as f64, (q.1 - o.1) as f64);
+            let (bx, bz) = ((p.0 - q.0) as f64, (p.1 - q.1) as f64);
+            let cos = (ax * bx + az * bz) / ((ax * ax + az * az).sqrt() * (bx * bx + bz * bz).sqrt());
+            // Turn rate: at most about 1/0.8 s at normal, 2.5x in a
+            // kamikaze's terminal dive; allow rounding on short steps.
+            assert!(cos > 0.97, "{unit} {order}: track snapped round at tick {t} (cos {cos:.3})");
+        }
+        pts.push(p);
+    }
+    pts
+}
+
+#[test]
+fn fixed_wing_aircraft_always_fly_nose_first() {
+    // The Orlan has no weapon, so its attack order flies it right over the
+    // target; the Typhoon makes air-to-air passes against a tank it can't
+    // hit; the Reaper circles to shoot; the cargo plane overflies.
+    for (seed, unit) in [(95, "r_orlan"), (96, "b_typhoon"), (97, "c_reaper"), (98, "c_cargo"), (99, "m_wingloong")] {
+        for order in ["idle", "move", "attack"] {
+            fly_checked(unit, seed, order, 30 * 40);
+        }
+    }
+}
+
+#[test]
+fn loitering_munitions_circle_while_they_wait() {
+    // A Shahed or Lancet left idle loiters over the spot instead of
+    // hanging still in the air.
+    for (seed, unit) in [(101, "a_shahed"), (102, "r_lancet"), (103, "c_switch")] {
+        let pts = fly_checked(unit, seed, "idle", 30 * 30);
+        let (x0, z0) = pts[0];
+        let far = pts
+            .iter()
+            .map(|p| (((p.0 - x0) as f64).powi(2) + ((p.1 - z0) as f64).powi(2)).sqrt() / 1000.0)
+            .fold(0.0, f64::max);
+        assert!(far > 10.0 && far < 70.0, "{unit} should circle near where it was left, went {far:.0} m");
+    }
+}
+
+#[test]
+fn neighbouring_drones_fly_apart() {
+    // Three drones left side by side circle on different rings.
+    let mut g = game(104);
+    let (x, z) = field(&g);
+    let ids: Vec<EntityId> = (0..3).map(|k| spawn(&mut g, 0, "c_reaper", x + k * 2000, z)).collect();
+    steps(&mut g, 30 * 30);
+    let mut close = 0;
+    for _ in 0..30 * 20 {
+        g.step();
+        let p: Vec<(i32, i32)> = ids.iter().map(|id| (g.entities[id].x, g.entities[id].z)).collect();
+        for i in 0..3 {
+            for j in i + 1..3 {
+                let d = (((p[i].0 - p[j].0) as f64).powi(2) + ((p[i].1 - p[j].1) as f64).powi(2)).sqrt();
+                if d < 3000.0 {
+                    close += 1;
+                }
+            }
+        }
+    }
+    assert!(close < 30 * 3, "drones flew on top of each other for {close} ticks");
+}

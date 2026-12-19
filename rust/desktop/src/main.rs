@@ -945,6 +945,17 @@ impl App {
                                 }
                             }
                         }
+                        // FL_DUEL_ATTACK=1: side 0 goes straight for side 1's first unit.
+                        if std::env::var("FL_DUEL_ATTACK").is_ok() {
+                            if let Source::Local(g) = &mut m.src {
+                                let duel: Vec<&str> = list.split([';', ',']).collect();
+                                let ids = |o: usize| g.entities.values().filter(|e| e.owner == o && e.catalog_id.as_deref().is_some_and(|c| duel.contains(&c))).map(|e| e.id).collect::<Vec<_>>();
+                                let (mine, theirs) = (ids(0), ids(1));
+                                if let Some(&target) = theirs.last() {
+                                    g.command(0, Command::Attack { ids: mine, target }).ok();
+                                }
+                            }
+                        }
                         m.cam.x = ox as f32 / 1000.0;
                         m.cam.z = oz as f32 / 1000.0;
                         m.cam.dist = 60.0;

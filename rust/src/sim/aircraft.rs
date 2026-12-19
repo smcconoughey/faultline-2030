@@ -62,6 +62,18 @@ pub(crate) fn turn_radius(e: &Entity) -> i32 {
     (e.spec.speed_milli * 4 / 5).clamp(14_000, 34_000)
 }
 
+/// Radius of an idle loiter: some 60% of the turn rate, so the aircraft
+/// circles in a gentle bank instead of chasing its own tail.
+/// Neighbours circling the same spot fly rings a little apart.
+pub(crate) fn loiter_r(e: &Entity) -> i32 {
+    (turn_radius(e) * 8 / 5).max(12_000) * (100 + stagger(e)) / 100
+}
+
+/// Per-aircraft ring spacing, percent: 0, 15 or 30.
+fn stagger(e: &Entity) -> i32 {
+    (e.id % 3) as i32 * 15
+}
+
 /// Orbit radius `r`, widened so the aircraft can actually fly it.
 fn orbit_r(e: &Entity, r: i32) -> i32 {
     r.max(turn_radius(e) * 13 / 10)
@@ -76,27 +88,40 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     let l = (dx * dx + dz * dz).sqrt();
     let speed = f64::from(e.spec.speed_milli.max(0));
     let step = speed / f64::from(TICKS_PER_SECOND);
-    if l <= step.max(1.0) {
-        e.x = x;
-        e.z = z;
-        return true;
-    }
-    let (wx, wz) = (dx / l, dz / l);
     let (mut hx, mut hz) = (f64::from(e.wing.0) / 1000.0, f64::from(e.wing.1) / 1000.0);
-    if hx * hx + hz * hz < 0.25 {
+    let fresh = hx * hx + hz * hz < 0.25;
+    if fresh {
         let f = (f64::from(e.tac.face.0), f64::from(e.tac.face.1));
         let n = (f.0 * f.0 + f.1 * f.1).sqrt();
         (hx, hz) = if n > 1.0 {
             (f.0 / n, f.1 / n)
+        } else if l > 0.0 {
+            (dx / l, dz / l)
         } else {
-            (wx, wz)
+            (0.0, 1.0)
         };
     }
+    if l <= step.max(1.0) {
+        // Over the point: a plane can't stop on it, so it flies on through
+        // along its heading (never snapping onto the point, which would
+        // make it hover or flick round on the spot).
+        fly_on(e, hx, hz, speed);
+        return true;
+    }
+    let (wx, wz) = (dx / l, dz / l);
     let r = f64::from(turn_radius(e));
     let kamikaze = e.spec.damage_kind == DamageKind::Kamikaze;
-    let tight = agile || (kamikaze && l < 3.0 * r);
+    // Final approach to a pad, or a kamikaze's terminal dive (which also
+    // pitches down onto the target, so it can pull a harder turn).
+    let k = if agile {
+        4.0
+    } else if kamikaze && l < 2.0 * r && matches!(e.order, Order::Attack { .. }) {
+        2.5
+    } else {
+        1.0
+    };
     // Radians per tick, as the small step along the turn circle.
-    let rate = step / r * if tight { 4.0 } else { 1.0 };
+    let rate = step / r * k;
     let dot = hx * wx + hz * wz;
     let cross = hx * wz - hz * wx;
     if dot >= 1.0 - rate * rate / 2.0 {
@@ -112,6 +137,12 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     // A point inside the turn circle can't be reached by turning: count it
     // reached once it is close and off to the side, rather than circling it.
     let beside = dot < 0.5 && l < r * 0.9;
+    fly_on(e, hx, hz, speed);
+    beside && !agile && !kamikaze
+}
+
+/// Set the heading to (hx, hz) and fly one tick along it at `speed`.
+fn fly_on(e: &mut Entity, hx: f64, hz: f64, speed: f64) {
     e.wing = ((hx * 1000.0).round() as i16, (hz * 1000.0).round() as i16);
     e.tac.face = e.wing;
     let num = speed + f64::from(e.movement_remainder);
@@ -119,7 +150,6 @@ pub(crate) fn wing_step(e: &mut Entity, x: i32, z: i32, agile: bool) -> bool {
     e.movement_remainder = (num - moved * f64::from(TICKS_PER_SECOND)) as u32;
     e.x += (hx * moved).round() as i32;
     e.z += (hz * moved).round() as i32;
-    beside && !agile && !kamikaze
 }
 
 /// Fly straight on along the heading for a tick (a plane can't hover).
@@ -307,19 +337,22 @@ pub(crate) fn fly(
     if is_jet(e) {
         return jet(e, snapshot, teams, vision, fog, tick, hq);
     }
-    if is_fixed_wing(e) && e.spec.damage_kind != DamageKind::Kamikaze {
+    if is_fixed_wing(e) {
+        let kamikaze = e.spec.damage_kind == DamageKind::Kamikaze;
         match e.order {
             Order::Idle => {
+                // Loiter in a lazy circle about where it was left, wide
+                // enough to fly in a gentle bank rather than at full rudder.
                 let (ax, az) = *e.orbit.get_or_insert((e.x, e.z));
-                let (x, z) = orbit_point(e, ax, az, 12_000);
+                let (x, z) = orbit_point(e, ax, az, loiter_r(e));
                 move_toward(e, x, z);
                 return Flight::Orders;
             }
-            Order::Attack { target } => {
+            Order::Attack { target } if !kamikaze => {
                 if let Some(t) = snapshot.get(&target) {
                     let r = e.spec.range_milli;
                     if hypot(e.x - t.x, e.z - t.z) <= i64::from(r) {
-                        let ring = (r * 62 / 100).max(turn_radius(e) * 6 / 5).min(r * 9 / 10);
+                        let ring = ((r * 62 / 100).max(turn_radius(e) * 6 / 5) * (100 + stagger(e) * 2 / 3) / 100).min(r * 9 / 10);
                         let (x, z) = orbit_point(e, t.x, t.z, ring);
                         e.orbit = None;
                         // Fire from where we are, then keep circling.

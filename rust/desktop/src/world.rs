@@ -273,6 +273,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             m.cam.dist = 80.0;
         }
     }
+    // FL_TRACK=<unit id>[:<n>]: keep the camera on the n-th unit of that
+    // type, or the n-th aircraft with `air` (developer hook for flight
+    // screenshots).
+    if let Ok(v) = std::env::var("FL_TRACK") {
+        let (id, n) = v.split_once(':').map_or((v.as_str(), 0), |(a, b)| (a, b.parse().unwrap_or(0)));
+        let pick = |e: &&faultline_core::Entity| if id == "air" { e.spec.class == faultline_core::UnitClass::Aircraft } else { e.catalog_id.as_deref() == Some(id) };
+        if let Some(e) = g.entities.values().filter(pick).nth(n) {
+            let (x, z, h) = m.world.views.get(&e.id).map_or((e.x as f32 / 1000.0, e.z as f32 / 1000.0, 0.0), |v| (v.x, v.z, v.alt));
+            // Aim at the aircraft, not the ground under it.
+            m.cam.x = x - m.cam.yaw.sin() * h;
+            m.cam.z = z - m.cam.yaw.cos() * h;
+        }
+    }
     // Keep at most about half the playfield off the map (clampView).
     {
         let c = &mut m.cam;
@@ -527,7 +540,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             alive.insert(p.id);
             let (x, z) = (p.x as f32 / 1000.0, p.z as f32 / 1000.0);
-            let v = m.world.people.entry(p.id).or_insert(View { x, z, rot: (p.id as f32 * 2.1) % std::f32::consts::TAU, turret: 0.0, alt: 0.0, moving: 0.0, aim: None, bank: 0.0 });
+            let v = m.world.people.entry(p.id).or_insert(View::new(x, z, (p.id as f32 * 2.1) % std::f32::consts::TAU, 0.0));
             let (dx, dz) = (x - v.x, z - v.z);
             if dx * dx + dz * dz > 1e-6 {
                 v.rot = turn(v.rot, dx.atan2(dz), (dt * 8.0).min(1.0));
@@ -562,7 +575,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         };
         if posing {
             let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-            let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: 0.0, moving: 0.0, aim: None, bank: 0.0 });
+            let v = m.world.views.entry(e.id).or_insert(View::new(x, z, (e.id as f32 * 2.4) % std::f32::consts::TAU, 0.0));
             let (dx, dz) = (x - v.x, z - v.z);
             if dx * dx + dz * dz > 1e-6 {
                 v.rot = turn(v.rot, dx.atan2(dz), (dt * 8.0).min(1.0));
@@ -607,16 +620,61 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let mk = def.map_or("", |d| cat::s(d, "mk"));
         let flies = matches!(mk, "heli" | "jet" | "plane" | "drone" | "blimp");
         let airborne = flies && !e.parked;
-        // Airships ride higher than helicopters: the spy balloon far above the guns.
-        let fly_alt = if mk == "blimp" { def.map_or(14.0, |d| cat::n(d, "alt") as f32 * 0.85) } else { 9.0 };
+        // Fixed-wing (jets, transports, winged drones) fly on their wings;
+        // helicopters, quadcopters and airships can hover.
+        let winged = matches!(mk, "jet" | "plane") || (mk == "drone" && def.is_some_and(|d| d["fw"].as_bool() == Some(true)));
+        let kamikaze = def.is_some_and(|d| d["w"]["type"] == "kamikaze");
+        // Airships ride higher than helicopters: the spy balloon far above
+        // the guns. Others stack by type: quadcopters low, jets high.
+        let fly_alt = if mk == "blimp" {
+            def.map_or(14.0, |d| cat::n(d, "alt") as f32 * 0.85)
+        } else {
+            // Stepped a little by unit so neighbours circling the same
+            // spot pass above and below each other.
+            5.0 + def.map_or(13.0, |d| cat::n(d, "alt")) as f32 * 0.3 + (e.id % 4) as f32 * 0.6
+        };
         // View state: heading from movement, smoothed like the browser's lerps.
-        let v = m.world.views.entry(e.id).or_insert(View { x, z, rot: (e.id as f32 * 2.4) % std::f32::consts::TAU, turret: 0.0, alt: if airborne { fly_alt } else { 0.0 }, moving: 0.0, aim: None, bank: 0.0 });
+        let v = m.world.views.entry(e.id).or_insert(View::new(x, z, (e.id as f32 * 2.4) % std::f32::consts::TAU, if airborne { fly_alt } else { 0.0 }));
         let (dx, dz) = (x - v.x, z - v.z);
         let moved = (dx * dx + dz * dz).sqrt();
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
         let steering = !matches!(e.order, faultline_core::Order::Idle | faultline_core::Order::Guard { .. }) || moved > 0.05;
         let was = v.rot;
-        if moved > 0.004 && !building && steering {
+        let (x, z) = if flies { v.fl.track(x, z, dx, dz, moved, time, airborne) } else { (x, z) };
+        // Turret toward the attack target, or whatever it last shot at.
+        let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
+        let aim_at = match &e.order {
+            faultline_core::Order::Attack { target } => Some(*target),
+            _ => None,
+        }
+        .or(recent)
+        .and_then(|t| g.entities.get(&t));
+        let aim = aim_at.map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32));
+        if airborne && winged {
+            // Nose along the flight path the sim keeps: a plane always
+            // points where it is going.
+            let want = if e.wing != (0, 0) { (e.wing.0 as f32).atan2(e.wing.1 as f32) } else if moved > 0.004 { dx.atan2(dz) } else { v.rot };
+            v.rot = turn(v.rot, want, (dt * 14.0).min(1.0));
+            v.moving = 1.0;
+        } else if airborne {
+            // Rotorcraft and airships yaw at their own rate: into the
+            // direction of travel, or onto what they are shooting at while
+            // they hover. Airships swing round slowly.
+            let rate = def.map_or(2.0, |d| cat::n(d, "turn")).clamp(0.3, 4.0) as f32 * if mk == "blimp" { 0.5 } else { 0.8 };
+            let (vx, vz) = v.fl.vel;
+            let speed = (vx * vx + vz * vz).sqrt();
+            let want = if speed > 1.5 && moved > 0.0005 || speed > 3.0 {
+                Some(vx.atan2(vz))
+            } else if mk != "blimp" {
+                aim.or_else(|| (e.tac.hold_face != (0, 0)).then(|| (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32)))
+            } else {
+                None
+            };
+            if let Some(want) = want {
+                v.rot = turn_at(v.rot, want, rate * dt);
+            }
+            v.moving = if speed > 0.5 { 1.0 } else { (v.moving - dt * 4.0).max(0.0) };
+        } else if moved > 0.004 && !building && steering {
             let want = dx.atan2(dz);
             v.rot = turn(v.rot, want, (dt * 8.0).min(1.0));
             v.moving = 1.0;
@@ -628,27 +686,35 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else {
             v.moving = (v.moving - dt * 4.0).max(0.0);
         }
-        // Planes bank into their turns.
-        let winged = airborne && matches!(mk, "jet" | "plane" | "drone");
-        let yaw_rate = if dt > 0.0 { turn(0.0, v.rot - was, 1.0) / dt } else { 0.0 };
-        let want_bank = if winged { (-yaw_rate * 0.45).clamp(-0.8, 0.8) } else { 0.0 };
-        v.bank += (want_bank - v.bank) * (dt * 3.0).min(1.0);
-        let bank = v.bank;
-        v.x = x;
-        v.z = z;
-        // Turret toward the attack target.
-        // Turret toward the attack target, or whatever it last shot at.
-        let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
-        let aim = match &e.order {
-            faultline_core::Order::Attack { target } => Some(*target),
-            _ => None,
+        // Altitude: climb out and settle on the pad smoothly; a kamikaze
+        // drone dives onto its target over its last 25 m.
+        let mut alt_goal = if airborne { fly_alt } else { 0.0 };
+        let mut climb = 2.5;
+        if airborne && kamikaze {
+            if let Some(t) = aim_at {
+                let d = (((t.x - e.x) as f32).powi(2) + ((t.z - e.z) as f32).powi(2)).sqrt() / 1000.0;
+                let th = if faultline_core::airborne(t) { fly_alt } else { 0.8 };
+                let k = ((d - 2.0) / 23.0).clamp(0.0, 1.0);
+                alt_goal = th + (fly_alt - th) * k * k.sqrt();
+                climb = 6.0;
+            }
         }
-        .or(recent)
-        .and_then(|t| g.entities.get(&t))
-        .map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32));
+        let alt0 = v.alt;
+        v.alt += (alt_goal - v.alt) * (dt * climb).min(1.0);
+        let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
+        v.bank += (bank - v.bank) * (dt * 3.5).min(1.0);
+        let bank = v.bank;
+        v.x = e.x as f32 / 1000.0;
+        v.z = e.z as f32 / 1000.0;
         let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
         v.turret = turn(v.turret, want_t, (dt * 5.0).min(1.0));
-        v.alt += ((if airborne { fly_alt } else { 0.0 }) - v.alt) * (dt * 2.5).min(1.0);
+        let air_pitch = pitch;
+        let gy = if flies {
+            let gr = ground(g, x, z);
+            if v.alt > 0.5 { v.fl.ground(gr, dt) } else { *v.fl.floor.insert(gr) }
+        } else {
+            gy
+        };
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
         let Some(mi) = models.get(&model_id) else { continue };
         let model = &models.list[mi];
@@ -657,7 +723,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "jet" => 0.85,
             _ => 1.0,
         } * if building { 1.0 } else { crate::prefs::unit_scale() };
-        let bob = if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && mk != "jet" && mk != "plane" { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
+        let bob = if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && !winged { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
         let ship = mk == "ship";
         let y = if ship {
             // Ships ride the swell at the waterline; submarines run awash.
@@ -684,7 +750,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hz = h(x, z + r) - h(x, z - r);
             (-(hx * s + hz * c).atan2(2.0 * r), (hx * c - hz * s).atan2(2.0 * r))
         } else {
-            (0.0, bank)
+            (air_pitch, bank)
         };
         let base = Mat4::from_translation(Vec3::new(x, y, z))
             * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll)
@@ -1829,6 +1895,127 @@ pub struct View {
     aim: Option<(EntityId, f32)>,
     /// Roll of a plane banking through a turn, radians.
     bank: f32,
+    /// Flight state of an aircraft (smoothed velocity, attitude).
+    fl: Flight,
+}
+
+impl View {
+    fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default() }
+    }
+}
+
+/// How an aircraft is drawn between simulation ticks and how it sits in
+/// the air: the sim moves it 30 times a second, so the view carries it on
+/// along its measured velocity in between, and derives bank and pitch from
+/// the turn rate, climb and acceleration like a real airframe.
+#[derive(Default, Clone, Copy)]
+struct Flight {
+    /// Measured ground velocity, units per second (wall clock).
+    vel: (f32, f32),
+    /// When the sim position last changed, and the interval before that.
+    seen: f32,
+    gap: f32,
+    /// Smoothed yaw rate (rad/s), forward speed and its rate of change.
+    yaw_rate: f32,
+    fwd: f32,
+    accel: f32,
+    pitch: f32,
+    /// Smoothed ground height under it, so it doesn't hop over every bump.
+    floor: Option<f32>,
+}
+
+impl Flight {
+    /// Note the sim position (x, z) that just moved by (dx, dz) and return
+    /// where to draw the aircraft now.
+    fn track(&mut self, x: f32, z: f32, dx: f32, dz: f32, moved: f32, time: f32, airborne: bool) -> (f32, f32) {
+        if moved > 1e-4 {
+            let gap = (time - self.seen).clamp(1.0 / 240.0, 0.25);
+            let inst = (dx / gap, dz / gap);
+            if moved > 30.0 || self.seen == 0.0 {
+                // A teleport (pad, spawn): no velocity to speak of.
+                self.vel = (0.0, 0.0);
+            } else {
+                self.vel = (self.vel.0 + (inst.0 - self.vel.0) * 0.6, self.vel.1 + (inst.1 - self.vel.1) * 0.6);
+            }
+            self.gap = gap;
+            self.seen = time;
+        } else if time - self.seen > self.gap * 2.0 + 0.05 {
+            // Stopped (a helicopter in a hover).
+            self.vel = (0.0, 0.0);
+        }
+        if !airborne {
+            return (x, z);
+        }
+        let since = time - self.seen;
+        let s = if since <= self.gap { since } else { (2.0 * self.gap - since).max(0.0) };
+        (x + self.vel.0 * s, z + self.vel.1 * s)
+    }
+
+    /// Ground height to fly over: eased, and never below the real ground.
+    fn ground(&mut self, gy: f32, dt: f32) -> f32 {
+        let f = self.floor.get_or_insert(gy);
+        *f += (gy - *f) * (dt * 1.5).min(1.0);
+        *f = f.max(gy - 2.0);
+        *f
+    }
+
+    /// Bank (roll) and pitch for this frame, radians. `dyaw` is how far the
+    /// heading turned this frame and `dalt` the change in height.
+    #[allow(clippy::too_many_arguments)]
+    fn attitude(&mut self, mk: &str, winged: bool, airborne: bool, dyaw: f32, rot: f32, dalt: f32, dt: f32, top: f32) -> (f32, f32) {
+        if dt <= 0.0 {
+            return (0.0, self.pitch);
+        }
+        let k = |r: f32| (dt * r).min(1.0);
+        let (vx, vz) = self.vel;
+        let speed = (vx * vx + vz * vz).sqrt();
+        self.yaw_rate += (dyaw / dt - self.yaw_rate) * k(6.0);
+        let fwd = vx * rot.sin() + vz * rot.cos();
+        self.accel += ((fwd - self.fwd) / dt - self.accel) * k(3.0);
+        self.fwd = fwd;
+        let climb = dalt / dt;
+        let (bank, pitch) = if !airborne {
+            (0.0, 0.0)
+        } else if winged {
+            // A coordinated turn: tan(bank) = v * omega / g (game-scale g,
+            // so a drone's loiter shows a clear but not knife-edge bank).
+            let bank = -(speed * self.yaw_rate / 14.0).atan().clamp(-1.15, 1.15);
+            // Nose up in a climb, down in a dive (positive pitch is nose down).
+            let pitch = -(climb / speed.max(4.0)).atan().clamp(-0.9, 0.5);
+            (bank, pitch)
+        } else if mk == "blimp" {
+            // An airship leans a touch into turns and noses down a little
+            // under way.
+            let bank = -(speed * self.yaw_rate / 9.8).atan().clamp(-0.08, 0.08);
+            (bank, (fwd / top.max(1.0)).clamp(-1.0, 1.0) * 0.04)
+        } else {
+            // Rotorcraft tilt the rotor disc the way they accelerate: nose
+            // down to fly forward, nose up to flare and stop, rolled into
+            // the turn. Quadcopters tilt harder.
+            let quad = mk == "drone";
+            let tilt = if quad { 0.4 } else { 0.2 };
+            let pitch = (fwd / top.max(1.0)).clamp(-0.5, 1.2) * tilt + (self.accel * 0.025).clamp(-0.22, 0.22) - (climb / speed.max(4.0)).atan() * 0.5;
+            let bank = -(speed * self.yaw_rate / 9.8).atan().clamp(-0.45, 0.45) * if quad { 1.0 } else { 0.7 };
+            (bank, pitch.clamp(-0.3, if quad { 0.55 } else { 0.32 }))
+        };
+        self.pitch += (pitch - self.pitch) * k(4.0);
+        // Hand the bank back eased, like the old roll.
+        (bank, self.pitch)
+    }
+}
+
+/// Turn angle `a` toward `b` by at most `step` radians.
+fn turn_at(a: f32, b: f32, step: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    let mut d = (b - a) % tau;
+    if d > std::f32::consts::PI {
+        d -= tau;
+    }
+    if d < -std::f32::consts::PI {
+        d += tau;
+    }
+    a + d.clamp(-step, step)
 }
 
 /// Turn angle `a` toward `b` by fraction `k`, the short way round.
