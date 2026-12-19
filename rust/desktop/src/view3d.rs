@@ -148,6 +148,8 @@ pub struct Frame {
     pub sprites: Vec<crate::fx::Sprite>,
     pub time: f32,
     pub shadows: bool,
+    /// Ground levelled under buildings, when any is.
+    pub relief: Option<Arc<crate::pads::Relief>>,
 }
 
 #[repr(C)]
@@ -204,10 +206,17 @@ struct MapRes {
     group: wgpu::BindGroup,
     /// Trees, rocks and clutter: one instance buffer, drawn by part ranges.
     scenery: Option<(wgpu::Buffer, Vec<(u32, u32, u32)>)>,
+    /// Scenery as the map placed it, and which of it may be cleared or
+    /// moved when the ground under it is levelled (not the town).
+    scenery_src: Vec<(Inst, bool)>,
+    heights: Tex,
+    splat: Tex,
+    relief: u64,
     base: Globals,
 }
 
 struct Tex {
+    tex: wgpu::Texture,
     view: wgpu::TextureView,
 }
 
@@ -317,7 +326,7 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, w: u32, h: u
         dimension: Some(if array { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }),
         ..Default::default()
     });
-    Tex { view }
+    Tex { tex, view }
 }
 
 /// The browser's `noiseTex()`: four channels of tiling value-noise fBm.
@@ -683,7 +692,9 @@ pub fn civ_inst() -> Inst {
 }
 
 /// Scenery instances (trees, rocks, clutter) for a map, as draws.
-pub fn scenery(w: &World, look: &crate::looks::Look) -> Vec<Draw> {
+/// The map's scenery, and how many of the draws at the front are trees,
+/// rocks and clutter (the rest, town and bridges, stay where they are).
+pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, usize) {
     let models = assets3d::models();
     let mut out = Vec::new();
     let place = |out: &mut Vec<Draw>, id: &str, p: &assets3d::Place, sy: f32, dy: f32, tint: [f32; 4], dust: f32| {
@@ -725,6 +736,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> Vec<Draw> {
             place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
         }
     }
+    let loose = out.len();
     // Civilian buildings nobody can enter (silos, tanks, container stacks,
     // ruins) are scenery; the garrisonable ones are drawn each frame.
     for c in &w.civ {
@@ -774,18 +786,20 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> Vec<Draw> {
             }
         }
     }
-    out
+    (out, loose)
 }
 
-fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView) -> MapRes {
+/// Terrain vertices for a height grid, eased down to the rim at the edge,
+/// and the height texture: R water depth (-6..6), G land (-6..18) for relief shading.
+fn terrain_mesh(w: &World, ht: &[f32]) -> (Vec<TerrVertex>, Vec<u8>) {
     let (n, v, half) = (w.n, w.v, w.half);
     let cs = 2.0f32;
-    let edge = edge_height(&w);
+    let edge = edge_height(w);
     let mut hts = vec![0f32; v * v];
     for iz in 0..v {
         for ix in 0..v {
             let e = ix.min(iz).min(n - ix).min(n - iz) as f32;
-            let h = w.ht[iz * v + ix];
+            let h = ht[iz * v + ix];
             hts[iz * v + ix] = edge + (h - edge) * sstep(0.0, 3.0, e);
         }
     }
@@ -799,6 +813,38 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             verts.push(TerrVertex { pos: [ix as f32 * cs - half, hts[iz * v + ix], iz as f32 * cs - half, 0.0], nrm: [nrm.x, nrm.y, nrm.z, 0.0] });
         }
     }
+    let hd: Vec<u8> = hts.iter().flat_map(|h| {
+        let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
+        let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+        [c, l, c, 255]
+    }).collect();
+    (verts, hd)
+}
+
+/// Scenery where the ground was levelled: cleared off building sites,
+/// moved up or down with the banks round them.
+fn reseat(w: &World, r: &crate::pads::Relief, src: &[(Inst, bool)]) -> Vec<Inst> {
+    src.iter()
+        .map(|(inst, movable)| {
+            let mut i = *inst;
+            if !movable {
+                return i;
+            }
+            let (x, z) = (i.m[3][0], i.m[3][2]);
+            if r.clear.iter().any(|p| (p.x - x).abs() < 40.0 && (p.z - z).abs() < 40.0 && p.out(x, z) <= 0.0) {
+                i.m = [[0.0; 4]; 4];
+            } else {
+                i.m[3][1] += crate::pads::delta(w, r, x, z);
+            }
+            i
+        })
+        .collect()
+}
+
+fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView) -> MapRes {
+    let (n, v, half) = (w.n, w.v, w.half);
+    let edge = edge_height(&w);
+    let (verts, hd) = terrain_mesh(&w, &w.ht);
     let mut idx = Vec::with_capacity(n * n * 6);
     for z in 0..n as u32 {
         for x in 0..n as u32 {
@@ -809,7 +855,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         }
     }
     let terrain = (
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX }),
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
         idx.len() as u32,
     );
@@ -830,12 +876,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let sp = w.splat_size;
     let splat = texture(device, queue, "splat", sp, sp, 1, &w.splat, lin, false, false);
-    // R: water depth range (-6..6), G: full land range (-6..18) for relief shading.
-    let hd: Vec<u8> = hts.iter().flat_map(|h| {
-        let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
-        let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-        [c, l, c, 255]
-    }).collect();
     let htex = texture(device, queue, "heights", v as u32, v as u32, 1, &hd, lin, false, false);
     let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let size = 1024u32;
@@ -929,16 +969,19 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&res.tri_a.view) },
         ],
     });
-    let mut sc = scenery(&w, &look);
+    let (mut sc, loose) = scenery(&w, &look);
+    let fixed: std::collections::HashSet<u32> = sc[loose..].iter().map(|d| d.part).collect();
     sc.extend(crate::dressing::ground_cover(&w, &look));
     if std::env::var_os("FL_COUNT").is_some() {
         eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
     }
     let scenery = (!sc.is_empty()).then(|| {
         let (insts, ranges) = pack(&mut sc);
-        (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&insts), usage: wgpu::BufferUsages::VERTEX }), ranges)
+        (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), ranges)
     });
-    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, scenery, base }
+    sc.sort_by_key(|d| d.part);
+    let scenery_src = sc.iter().map(|d| (d.inst, !fixed.contains(&d.part))).collect();
+    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, scenery, scenery_src, heights: htex, splat, relief: 0, base }
 }
 
 /// Sort draws by part and return the instance array with (part, start, count) ranges.
@@ -1041,6 +1084,27 @@ impl CallbackTrait for Frame {
             let fow = &res.fow.as_ref().expect("made above").3;
             let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow);
             res.map = Some(map);
+        }
+        if let (Some(map), Some(r)) = (res.map.as_mut(), &self.relief) {
+            if r.ver != map.relief && r.ht.len() == map.world.ht.len() && r.splat.len() == map.world.splat.len() {
+                map.relief = r.ver;
+                let w = map.world.clone();
+                let (verts, hd) = terrain_mesh(&w, &r.ht);
+                queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
+                let put = |t: &Tex, size: u32, data: &[u8]| {
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo { texture: &t.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                        data,
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) },
+                        wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+                    );
+                };
+                put(&map.heights, w.v as u32, &hd);
+                put(&map.splat, w.splat_size, &r.splat);
+                if let Some((buf, _)) = &map.scenery {
+                    queue.write_buffer(buf, 0, bytemuck::cast_slice(&reseat(&w, r, &map.scenery_src)));
+                }
+            }
         }
         // Instances.
         let mut draws = self.draws.clone();
