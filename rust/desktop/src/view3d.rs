@@ -13,9 +13,9 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MSAA: u32 = 4;
-const SHADOW: u32 = 2048;
+const SHADOW: u32 = 4096;
 
 /// One model part drawn once: its transform and material.
 #[repr(C)]
@@ -279,6 +279,158 @@ pub struct Resources {
 
 /* ---------- textures ---------- */
 
+fn linear_to_srgb(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Fill transparent (alpha == 0) RGB pixels from neighbouring opaque leaf pixels
+/// via a bounded BFS frontier so bilinear filtering and mipmaps never bleed
+/// black fringes onto foliage.
+fn dilate_alpha(w: u32, h: u32, data: &[u8]) -> Vec<u8> {
+    let (wi, hi) = (w as usize, h as usize);
+    let mut out = data.to_vec();
+    let mut dist = vec![u8::MAX; wi * hi];
+    let mut frontier = Vec::new();
+    for y in 0..hi {
+        for x in 0..wi {
+            let idx = y * wi + x;
+            if out[idx * 4 + 3] > 2 {
+                dist[idx] = 0;
+            }
+        }
+    }
+    for y in 0..hi {
+        for x in 0..wi {
+            let idx = y * wi + x;
+            if dist[idx] != u8::MAX {
+                continue;
+            }
+            let (mut r, mut g, mut b, mut cnt) = (0u32, 0u32, 0u32, 0u32);
+            for ny in y.saturating_sub(1)..=(y + 1).min(hi - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(wi - 1) {
+                    let ni = ny * wi + nx;
+                    if dist[ni] == 0 {
+                        r += out[ni * 4] as u32;
+                        g += out[ni * 4 + 1] as u32;
+                        b += out[ni * 4 + 2] as u32;
+                        cnt += 1;
+                    }
+                }
+            }
+            if cnt > 0 {
+                out[idx * 4] = (r / cnt) as u8;
+                out[idx * 4 + 1] = (g / cnt) as u8;
+                out[idx * 4 + 2] = (b / cnt) as u8;
+                dist[idx] = 1;
+                frontier.push((x, y));
+            }
+        }
+    }
+    for step in 1u8..12 {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut next = Vec::new();
+        for &(cx, cy) in &frontier {
+            let cidx = cy * wi + cx;
+            let (cr, cg, cb) = (out[cidx * 4], out[cidx * 4 + 1], out[cidx * 4 + 2]);
+            for ny in cy.saturating_sub(1)..=(cy + 1).min(hi - 1) {
+                for nx in cx.saturating_sub(1)..=(cx + 1).min(wi - 1) {
+                    let ni = ny * wi + nx;
+                    if dist[ni] == u8::MAX {
+                        out[ni * 4] = cr;
+                        out[ni * 4 + 1] = cg;
+                        out[ni * 4 + 2] = cb;
+                        dist[ni] = step + 1;
+                        next.push((nx, ny));
+                    }
+                }
+            }
+        }
+        frontier = next;
+    }
+    out
+}
+
+/// Alpha-weighted linear-RGB mip chain for cutout foliage cards: eliminates
+/// black edge halos and preserves fine needle/twig coverage across distances.
+fn mip_chain_alpha(w: u32, h: u32, data: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
+    let base = dilate_alpha(w, h, data);
+    let mut out = vec![(w, h, base)];
+    while out.last().is_some_and(|l| l.0 > 1 || l.1 > 1) {
+        let (pw, ph, prev) = out.last().unwrap();
+        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                let (mut wr, mut wg, mut wb, mut wa) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                let (mut fr, mut fg, mut fb) = (0.0f32, 0.0f32, 0.0f32);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let sx = (x * 2 + dx).min(pw - 1);
+                    let sy = (y * 2 + dy).min(ph - 1);
+                    let o = ((sy * pw + sx) * 4) as usize;
+                    let r = assets3d::srgb_to_linear(prev[o] as f32 / 255.0);
+                    let g = assets3d::srgb_to_linear(prev[o + 1] as f32 / 255.0);
+                    let b = assets3d::srgb_to_linear(prev[o + 2] as f32 / 255.0);
+                    let a = prev[o + 3] as f32 / 255.0;
+                    wr += r * a;
+                    wg += g * a;
+                    wb += b * a;
+                    wa += a;
+                    fr += r;
+                    fg += g;
+                    fb += b;
+                }
+                let (r, g, b) = if wa > 1e-4 { (wr / wa, wg / wa, wb / wa) } else { (fr * 0.25, fg * 0.25, fb * 0.25) };
+                let avg_a = wa * 0.25;
+                let a = if avg_a > 0.015 { (avg_a * 1.12).min(1.0) } else { avg_a };
+                let dst = ((y * nw + x) * 4) as usize;
+                next[dst] = (linear_to_srgb(r) * 255.0).round() as u8;
+                next[dst + 1] = (linear_to_srgb(g) * 255.0).round() as u8;
+                next[dst + 2] = (linear_to_srgb(b) * 255.0).round() as u8;
+                next[dst + 3] = (a * 255.0).round() as u8;
+            }
+        }
+        out.push((nw, nh, next));
+    }
+    out
+}
+
+fn texture_alpha(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, w: u32, h: u32, data: &[u8], format: wgpu::TextureFormat) -> Tex {
+    let chain = mip_chain_alpha(w, h, data);
+    let levels = chain.len() as u32;
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, (lw, lh, px)) in chain.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            px,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(*lh) },
+            wgpu::Extent3d { width: *lw, height: *lh, depth_or_array_layers: 1 },
+        );
+    }
+    let view = tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), ..Default::default() });
+    Tex { view }
+}
+
 /// Box-filtered mip chain of an RGBA8 image.
 fn mip_chain(w: u32, h: u32, data: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
     let mut out = vec![(w, h, data.to_vec())];
@@ -458,6 +610,12 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
                 ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: D2, multisampled: true },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
         ],
     });
     let layout = |l: &wgpu::BindGroupLayout| {
@@ -476,6 +634,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         })
     };
     let ms = wgpu::MultisampleState { count: MSAA, mask: !0, alpha_to_coverage_enabled: false };
+    let ms_a2c = wgpu::MultisampleState { count: MSAA, mask: !0, alpha_to_coverage_enabled: true };
     let opaque = [Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })];
     let blended = [Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
     let terr_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
@@ -491,7 +650,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let mut ds = depth(depth_write);
         if bias {
             if let Some(d) = &mut ds {
-                d.bias = wgpu::DepthBiasState { constant: 2, slope_scale: 2.5, clamp: 0.0 };
+                d.bias = wgpu::DepthBiasState { constant: 1, slope_scale: 1.8, clamp: 0.0 };
             }
         }
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -510,7 +669,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
-    let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
+    let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms_a2c, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
     // X-ray: only where something already drawn (buildings, scenery) lies
     // in front of the unit.
@@ -624,7 +783,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(assets3d::LEAF_GZ);
-    let leaf = texture(device, queue, "leaf", t.w, t.h, 1, &t.data, srgb, true, false);
+    let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
     let t = assets3d::rgba(assets3d::SURF_A_GZ);
     let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers, &t.data, srgb, true, true);
     let t = assets3d::rgba(assets3d::SURF_N_GZ);
@@ -1058,6 +1217,7 @@ impl CallbackTrait for Frame {
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&res.s_clamp) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
+                    wgpu::BindGroupEntry { binding: 3, resource: res.uniform.as_entire_binding() },
                 ],
             });
             res.target = Some(Target { size, msaa, color, depth, blit });
@@ -1205,6 +1365,12 @@ impl CallbackTrait for Frame {
 
         let target = res.target.as_ref().expect("created above");
         let fog = map.base.fog;
+        let exp = map.base.sun[3].max(0.1);
+        let fog_hdr = |s: f32| -> f64 {
+            let y = assets3d::srgb_to_linear(s).min(0.95);
+            let u = (0.433 * y + (0.1875 * y * y + 0.952 * y * (1.0 - 0.984 * y)).max(0.0).sqrt()) / (2.0 * (1.0 - 0.984 * y)).max(0.05);
+            (u * 0.6 / exp) as f64
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("battlefield"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1212,7 +1378,7 @@ impl CallbackTrait for Frame {
                 depth_slice: None,
                 resolve_target: Some(&target.color),
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r: fog[0] as f64, g: fog[1] as f64, b: fog[2] as f64, a: 1.0 }),
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r: fog_hdr(fog[0]), g: fog_hdr(fog[1]), b: fog_hdr(fog[2]), a: 1.0 }),
                     store: wgpu::StoreOp::Discard,
                 },
             })],

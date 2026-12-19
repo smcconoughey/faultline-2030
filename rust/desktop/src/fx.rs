@@ -758,7 +758,11 @@ impl Fx {
             } else {
                 [0.0, 0.0, 0.0, kind]
             };
-            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [0.0; 4] });
+            // Per-particle rotation, normalised age and unique noise seed so
+            // smoke plumes billow organically and blast scorch marks never repeat.
+            let spin = if seed > 0.5 { 0.42 } else { -0.42 };
+            let rot = seed * std::f32::consts::TAU + if p.kind == Kind::Smoke { p.age * spin } else { 0.0 };
+            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [rot, t, 0.0, seed] });
         }
         out
     }
