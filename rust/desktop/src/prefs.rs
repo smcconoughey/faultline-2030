@@ -26,9 +26,6 @@ pub struct Prefs {
     pub scroll: f32,
     /// Scroll when the pointer touches the screen edge.
     pub edge_scroll: bool,
-    /// Left click and hold pans the map (Shift/Ctrl + drag box-selects);
-    /// off: a plain left drag box-selects, as before.
-    pub left_drag_pans: bool,
     /// Graphics Low: no ambient occlusion or bloom (older or weaker GPUs).
     pub low_graphics: bool,
 }
@@ -46,7 +43,6 @@ impl Default for Prefs {
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
-            left_drag_pans: true,
             low_graphics: false,
         }
     }
@@ -136,11 +132,6 @@ pub fn scroll() -> f32 {
 
 pub fn edge_scroll() -> bool {
     get().edge_scroll
-}
-
-/// Left click and hold pans the map (else a plain left drag box-selects).
-pub fn left_drag_pans() -> bool {
-    get().left_drag_pans
 }
 
 /// Unit model scale for the battlefield.
@@ -350,25 +341,6 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         ui.checkbox(
             &mut p.edge_scroll,
             "Scroll when the pointer reaches the screen edge",
-        );
-    });
-    row(ui, "Left drag", |ui| {
-        if ui.selectable_label(p.left_drag_pans, "Pan the map").clicked() {
-            p.left_drag_pans = true;
-        }
-        if ui.selectable_label(!p.left_drag_pans, "Box select").clicked() {
-            p.left_drag_pans = false;
-        }
-    });
-    row(ui, "", |ui| {
-        ui.label(
-            egui::RichText::new(if p.left_drag_pans {
-                "Ctrl + drag draws a selection box, Shift + drag adds to the selection. Hold right on an order and drag with left to carry it across the map."
-            } else {
-                "Right drag pans. Hold right on an order and drag with left to carry it across the map."
-            })
-            .size(11.0)
-            .color(dim),
         );
     });
     ui.add_space(4.0);

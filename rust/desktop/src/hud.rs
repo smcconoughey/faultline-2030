@@ -2318,11 +2318,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
         y = nr.bottom() + 6.0;
         let hints: &[(&str, &str)] = if m.spectate {
-            &[("Drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
-        } else if crate::prefs::left_drag_pans() {
-            &[("Click", "select"), ("Drag", "pan"), ("Ctrl drag", "box select"), ("Shift drag", "box add"), ("Ctrl click", "all of a type"), ("Right drag", "with units, aim"), ("Hold right, drag left", "carry the order"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan; with units, aim"), ("Hold right, drag left", "carry the order"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());
