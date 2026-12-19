@@ -59,7 +59,7 @@ pub struct Look {
     /// Shallow and deep water colours.
     pub shallow: u32,
     pub deep: u32,
-    /// What drifts through the air, and how much of it (0-1).
+    /// What the wind carries across the map, and how much of it (0-1).
     pub weather: Weather,
     pub weather_k: f32,
 }
@@ -67,17 +67,17 @@ pub struct Look {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Weather {
     Clear,
-    /// Falling snow.
+    /// Snow falling on the wind and drifting along the ground.
     Snow,
-    /// Sparkling ice crystals hanging in the cold air.
+    /// Ice crystals glinting over wind-scoured snow.
     Diamond,
-    /// Grey ash and the odd ember.
+    /// Ash sinking through the air, soot and sparks on the wind.
     Ash,
-    /// Dust blowing low over the ground.
+    /// Sand streaming over the ground, and dust devils.
     Dust,
-    /// Falling autumn leaves.
+    /// Leaves dropping from the trees and blowing away.
     Leaves,
-    /// Seeds and pollen glinting in the light.
+    /// Seed fluff and chaff riding the wind.
     Seeds,
 }
 
@@ -734,137 +734,4 @@ pub fn lin(h: u32) -> [f32; 3] {
 pub fn hue(h: u32) -> [f32; 4] {
     let c = lin(h);
     [c[0], c[1], c[2], if h == 0xffffff { 0.0 } else { 0.85 }]
-}
-
-fn h(i: u32, k: u32) -> f32 {
-    crate::dressing::hash(i as f32, k as f32, 91)
-}
-
-/// Wrap `v` into [-b, b).
-fn wrap(v: f32, b: f32) -> f32 {
-    (v + b).rem_euclid(2.0 * b) - b
-}
-
-/// Weather sprites around the camera's ground point `at`, `dist` metres
-/// from the eye, at `time` seconds. `ground` gives the terrain height.
-pub fn weather(
-    look: &Look,
-    at: Vec3,
-    dist: f32,
-    time: f32,
-    ground: impl Fn(f32, f32) -> f32,
-    low: bool,
-) -> Vec<crate::fx::Sprite> {
-    use crate::fx::Sprite;
-    let k = look.weather_k * if low { 0.4 } else { 1.0 };
-    if look.weather == Weather::Clear || k <= 0.0 {
-        return Vec::new();
-    }
-    // The box the camera sees, and particles big enough to read at this zoom.
-    let b = dist * 0.85 + 18.0;
-    let zoom = (dist / 70.0).clamp(0.6, 2.6);
-    // Particles per square metre of ground, and how high they hang.
-    let (dens, top) = match look.weather {
-        Weather::Snow => (0.26, dist * 0.5 + 20.0),
-        Weather::Diamond => (0.07, 12.0),
-        Weather::Ash => (0.07, dist * 0.4 + 18.0),
-        Weather::Dust => (0.0035, 6.0),
-        Weather::Leaves => (0.07, 14.0),
-        Weather::Seeds => (0.05, 8.0),
-        Weather::Clear => (0.0, 1.0),
-    };
-    let n = (dens * k * 4.0 * b * b).min(9000.0) as u32;
-    let mut out = Vec::with_capacity(n as usize);
-    let wind = Vec3::new(1.6, 0.0, 0.7);
-    for i in 0..n {
-        let (r1, r2, r3, r4) = (h(i, 1), h(i, 2), h(i, 3), h(i, 4));
-        let (fall, drift, size, col, kind) = match look.weather {
-            Weather::Snow => (
-                1.1 + r4 * 0.9,
-                0.7,
-                (0.3 + r3 * 0.22) * zoom,
-                [0.95, 0.97, 1.0, 0.85],
-                1.0,
-            ),
-            Weather::Diamond => (
-                0.15,
-                0.3,
-                (0.22 + r3 * 0.2) * zoom,
-                [1.0, 0.95, 0.85, 0.0],
-                1.0,
-            ),
-            Weather::Ash => (
-                0.5 + r4 * 0.4,
-                1.0,
-                (0.22 + r3 * 0.18) * zoom,
-                if i % 9 == 0 {
-                    [1.0, 0.5, 0.15, 0.0]
-                } else {
-                    [0.32, 0.3, 0.3, 0.7]
-                },
-                1.0,
-            ),
-            Weather::Dust => (0.0, 2.6, 7.0 + r3 * 9.0, [0.86, 0.72, 0.52, 0.1], 0.0),
-            Weather::Leaves => (
-                0.9 + r4 * 0.5,
-                1.4,
-                (0.5 + r3 * 0.3) * zoom,
-                if i % 3 == 0 {
-                    [0.85, 0.32, 0.08, 0.95]
-                } else {
-                    [0.9, 0.62, 0.12, 0.95]
-                },
-                1.0,
-            ),
-            Weather::Seeds => (
-                0.08,
-                1.2,
-                (0.18 + r3 * 0.14) * zoom,
-                [1.0, 0.95, 0.8, 0.0],
-                1.0,
-            ),
-            Weather::Clear => unreachable!(),
-        };
-        let mut x = at.x + wrap(r1 * 2.0 * b - b + wind.x * drift * time, b);
-        let mut z = at.z + wrap(r2 * 2.0 * b - b + wind.z * drift * time, b);
-        let span = if fall > 0.0 { top } else { 1.0 };
-        let mut y = top - (r4 * span + time * fall).rem_euclid(span);
-        // Flutter.
-        let ph = r3 * 40.0 + time * (0.6 + r1);
-        x += ph.sin() * 0.5;
-        z += (ph * 1.3).cos() * 0.4;
-        let gy = ground(x, z);
-        if look.weather == Weather::Dust
-            || look.weather == Weather::Diamond
-            || look.weather == Weather::Seeds
-            || look.weather == Weather::Leaves
-        {
-            y = gy + 0.6 + y;
-        } else {
-            y += gy;
-        }
-        if y < gy {
-            continue;
-        }
-        // Twinkle for glints; fade near the top of the box.
-        let mut a = 1.0f32;
-        if col[3] == 0.0 {
-            a = (0.5 + 0.5 * (time * (3.0 + r2 * 5.0) + r1 * 30.0).sin()).powi(3);
-        }
-        if look.weather == Weather::Dust {
-            a = (time * 0.15 + r1 * 6.283).sin().max(0.0);
-        }
-        let al = col[3] * a;
-        let c = if col[3] == 0.0 {
-            [col[0] * a * 0.8, col[1] * a * 0.8, col[2] * a * 0.8, 0.0]
-        } else {
-            [col[0] * al, col[1] * al, col[2] * al, al]
-        };
-        out.push(Sprite {
-            pos: [x, y, z, size],
-            col: c,
-            axis: [0.0, 0.0, 0.0, kind],
-        });
-    }
-    out
 }

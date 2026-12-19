@@ -26,6 +26,9 @@ struct G {
   cloud: vec4<f32>,    // coverage, darkness, 1 / size, wind speed
   haze: vec4<f32>,     // low mist colour (sRGB), strength
   patches: vec4<f32>,  // ground colour patches (linear), strength
+  cover: vec4<f32>,    // loose ground cover: kind, amount
+  leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
+  leaf_b: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -44,6 +47,8 @@ struct G {
 @group(0) @binding(13) var t_sa: texture_2d_array<f32>;
 @group(0) @binding(14) var t_sn: texture_2d_array<f32>;
 @group(0) @binding(15) var t_ta: texture_2d<f32>;
+@group(0) @binding(16) var t_trail: texture_2d<f32>;
+@group(0) @binding(17) var t_drift: texture_2d<f32>;
 
 var<private> SURF_S: array<f32, 11> = array<f32, 11>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5);
 const PI: f32 = 3.14159265;
@@ -178,6 +183,157 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
 fn fow_at(xz: vec2<f32>) -> f32 {
   let uv = clamp(xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   return textureSampleLevel(t_fow, s_clamp, uv, 0.0).r;
+}
+
+/* ---------- loose ground cover: leaf litter, drifting snow and sand, tracks ---------- */
+
+// The way the wind blows (weather.rs WIND) and the speed of its gusts.
+const WIND: vec2<f32> = vec2<f32>(-0.872, -0.49);
+const GUST_SPEED: f32 = 6.5;
+
+// One sheet of fallen leaves: a leaf to a cell, each turned its own way.
+// Returns its colour and how much of the ground it hides.
+fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4<f32> {
+  // Each sheet lies at its own angle and wanders, so no rows show.
+  let ga = seed * 2.4;
+  let bend = textureSampleLevel(t_noise, s_rep, p * 0.037 + seed * 0.21, 0.0).rg - 0.5;
+  let q = vec2(p.x * cos(ga) - p.y * sin(ga), p.x * sin(ga) + p.y * cos(ga)) * cells + seed * 17.3 + bend * 2.2;
+  let id = floor(q);
+  let r1 = h31(vec3(id, seed));
+  let r2 = h31(vec3(id, seed + 3.7));
+  let r3 = h31(vec3(id, seed + 8.1));
+  let f = fract(q) - 0.5 - (vec2(r2, h31(vec3(id, seed + 5.3))) - 0.5) * 0.3;
+  let a = r1 * 6.2832;
+  let u = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
+  // Pointed at both ends, a dark rib down the middle.
+  let d = abs(u.x) / 0.17 + (u.y / 0.34) * (u.y / 0.34);
+  let shape = 1.0 - smoothstep(0.7, 1.0, d);
+  let rib = 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.035, abs(u.x)));
+  var c = mix(g.leaf_a.rgb, g.leaf_b.rgb, smoothstep(0.25, 0.75, r2));
+  c = mix(c, (g.leaf_a.rgb + g.leaf_b.rgb) * 0.28 + vec3(0.05, 0.02, 0.0), step(0.72, r3));
+  c = c * (0.6 + 0.7 * r1) * rib;
+  let here = step(r3 * 0.999, amount);
+  // Too far off to tell leaf from leaf: an even litter instead.
+  let far = smoothstep(0.3, 0.75, px * cells);
+  let flat_c = mix(g.leaf_a.rgb, g.leaf_b.rgb, 0.5) * 0.85;
+  return vec4(mix(c, flat_c, far), mix(shape * here, amount * 0.5, far));
+}
+
+// Gusts crossing the map in bands, as weather.rs has them (roughly).
+fn gust_at(p: vec2<f32>) -> f32 {
+  let along = dot(p, WIND) - g.eye.w * GUST_SPEED;
+  let across = dot(p, vec2(-WIND.y, WIND.x));
+  let n = textureSampleLevel(t_noise, s_rep, vec2(along / 420.0, across / 700.0), 0.0).r;
+  return smoothstep(0.4, 0.68, n);
+}
+
+// Loose grains streaming over the ground with the wind: thin veins that
+// run downwind and never repeat. 0-1.
+fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+  let t = g.eye.w;
+  let along = dot(p, WIND);
+  let across = dot(p, vec2(-WIND.y, WIND.x));
+  let da = vec2(dot(dx, WIND), dot(dx, vec2(-WIND.y, WIND.x)));
+  let db = vec2(dot(dy, WIND), dot(dy, vec2(-WIND.y, WIND.x)));
+  let s1 = vec2(0.012, 0.085);
+  let s2 = vec2(0.021, 0.16);
+  let a = textureSampleGrad(t_noise, s_rep, vec2(along - t * 7.5, across) * s1, da * s1, db * s1).r;
+  let b = textureSampleGrad(t_noise, s_rep, vec2(along - t * 11.0, across + 37.0) * s2, da * s2, db * s2).g;
+  let c = textureSampleGrad(t_noise, s_rep, vec2(along - t * 4.0, across - 11.0) * 0.006, da * 0.006, db * 0.006).b;
+  return smoothstep(0.5, 0.86, a * 0.6 + b * 0.4 + (c - 0.5) * 0.5);
+}
+
+struct Ground {
+  col: vec3<f32>,
+  rough: f32,
+};
+
+// Dress the ground at `wp`: `sp` is the splat (alt, rock, road, pad).
+fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
+  var o: Ground;
+  o.col = col0;
+  o.rough = rough0;
+  let kind = g.cover.x;
+  let p = wp.xz;
+  let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let tr = textureSampleLevel(t_trail, s_clamp, uv, 0.0).r;
+  // Where something has just passed, and the lip it pushed up either side.
+  let pressed = smoothstep(0.06, 0.5, tr);
+  let lip = smoothstep(0.01, 0.07, tr) * (1.0 - smoothstep(0.07, 0.22, tr));
+  let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
+  let paved = max(sp.b, sp.a);
+  let amt = g.cover.y;
+  // Where the wind leaves things: against walls, rocks and rises, under trees.
+  let bank = textureSampleLevel(t_drift, s_clamp, uv, 0.0).r;
+  let px = max(length(dx), length(dy));
+  if (kind < 0.5) {
+    // Bare ground: a faint scuff.
+    o.col = col0 * (1.0 - 0.14 * pressed * (1.0 - paved) * dry);
+  } else if (kind < 1.5) {
+    // Snow: powder streaming over the surface, tracks packed down to blue ice-shadow.
+    let g1 = gust_at(p);
+    let veins = drift_veins(p, dx, dy) * (0.35 + 0.65 * g1) * amt * dry;
+    // Drifts banked up against whatever stands in the wind.
+    let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry;
+    o.col = mix(o.col, vec3(0.97, 0.98, 1.0), drifted * 0.85 * (1.0 - pressed));
+    o.col = mix(o.col, vec3(1.0, 1.0, 1.0), veins * 0.75 * (1.0 - pressed * 0.7));
+    let rut = pressed * (1.0 - paved * 0.5) * dry * (0.8 + 0.4 * n_hi);
+    o.col = mix(o.col, o.col * vec3(0.52, 0.6, 0.76), rut * 0.85);
+    o.col = o.col + vec3(0.12) * lip * dry;
+    o.rough = mix(o.rough, 0.28, rut * 0.6);
+  } else if (kind < 2.5) {
+    // Fallen leaves. The wind sweeps open ground nearly clean and heaps
+    // them wherever something stops them; a gust sends the loose ones
+    // skittering on, and units plough lanes through the heaps.
+    let g1 = gust_at(p);
+    let ragged = bank * (0.55 + 0.9 * n_hi) + (n_lo - 0.5) * 0.12;
+    // A heap's edge creeps and frays as gusts work on it.
+    let heap = smoothstep(0.16, 0.5, ragged - g1 * 0.05) * dry;
+    // Windrows: thin lines of leaves the last gust left behind.
+    let along = dot(p, WIND);
+    let across = dot(p, vec2(-WIND.y, WIND.x));
+    let row = textureSampleLevel(t_noise, s_rep, vec2(along * 0.006, across * 0.055), 0.0).g;
+    let strays = (0.03 + 0.3 * smoothstep(0.62, 0.8, row)) * dry * (1.0 - paved * 0.5) * amt;
+    var amount = max(heap, strays) * (1.0 - pressed);
+    amount = clamp(amount + lip * 0.55 * dry * max(heap, 0.3), 0.0, 1.0);
+    // Deep litter mats down dark and damp underneath.
+    o.col = mix(o.col, mix(o.col, g.leaf_b.rgb, 0.35) * vec3(0.62, 0.5, 0.4), heap * (1.0 - pressed) * 0.6);
+    o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
+    var acc = vec4(0.0);
+    for (var k = 0; k < 4; k++) {
+      let cells = 1.25 + f32(k) * 0.5;
+      let sh = leaf_sheet(p, cells, f32(k) + 1.0, amount, px);
+      acc = vec4(mix(acc.rgb, sh.rgb, sh.a), max(acc.a, sh.a));
+    }
+    // Loose leaves bowling along the ground with each gust.
+    let run = leaf_sheet(p - WIND * g.eye.w * 5.0, 1.1, 9.0, g1 * 0.2 * amt * dry, px);
+    acc = vec4(mix(acc.rgb, run.rgb, run.a), max(acc.a, run.a));
+    o.col = mix(o.col, acc.rgb, acc.a);
+    o.rough = mix(o.rough, 0.85, acc.a);
+  } else if (kind < 3.5) {
+    // Sand: grains streaming downwind, ruts where wheels and tracks ran.
+    let g1 = gust_at(p);
+    let veins = drift_veins(p, dx, dy) * (0.25 + 0.75 * g1) * amt * dry * (1.0 - paved * 0.3);
+    let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry * (1.0 - pressed);
+    o.col = mix(o.col, o.col * 1.18 + vec3(0.08, 0.065, 0.04), drifted * 0.7);
+    o.col = mix(o.col, o.col * 1.3 + vec3(0.1, 0.085, 0.06), veins * 0.6 * (1.0 - pressed * 0.6));
+    let rut = pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi);
+    o.col = mix(o.col, o.col * vec3(0.66, 0.62, 0.58), rut * 0.8);
+    o.col = o.col + o.col * 0.16 * lip * dry;
+  } else if (kind < 4.5) {
+    // Ash: a grey dusting that wheels cut through, soot creeping downwind.
+    let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
+    o.col = mix(o.col, vec3(0.2, 0.2, 0.21), fall);
+    let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry;
+    o.col = mix(o.col, vec3(0.1, 0.1, 0.11), veins * 0.4);
+    o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
+  } else {
+    // Grassland: the wind runs over it in pale waves; wheels flatten it.
+    let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
+    o.col = mix(o.col, o.col * 1.22 + vec3(0.05, 0.05, 0.02), veins * 0.55);
+    o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
+  }
+  return o;
 }
 
 /* ---------- terrain (terrMat) ---------- */
@@ -337,6 +493,9 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   col = mix(col, col * vec3(1.1, 1.06, 0.95) + vec3(0.012, 0.01, 0.006), hi * 0.7);
   let lo = smoothstep(1.9, 0.8, wp.y) * smoothstep(0.1, 0.5, wp.y);
   col = col * mix(1.0, 0.88, lo);
+  let gc = ground_cover(col, rg, wp, sp, gx.xz, gy.xz, n2, n4);
+  col = gc.col;
+  rg = gc.rough;
   // Relief: crests catch light, hollows and the feet of slopes fall into
   // shade, so hills read at a glance from the RTS camera.
   let pr = prominence(wp.xz, wp.y, 4.0) * (1.0 - i.skirt);
@@ -672,7 +831,7 @@ struct SV {
 }
 
 
-/* ---------- effects: smoke, fire, sparks, tracers, rings, scorch ---------- */
+/* ---------- effects: smoke, fire, sparks, tracers, rings, scorch, weather ---------- */
 
 struct FxV {
   @builtin(position) p: vec4<f32>,
@@ -680,8 +839,12 @@ struct FxV {
   @location(1) col: vec4<f32>,
   @location(2) @interpolate(flat) kind: f32,
   @location(3) w: vec3<f32>,
+  @location(4) @interpolate(flat) seed: f32,
 };
-@vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>) -> FxV {
+// Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather, which
+// belongs to the scene (lit, shadowed, fogged, hidden by the fog of war and
+// never drawn close to the lens): 6 mote, 7 flat card, 8 wisp, 9 glint.
+@vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>, @location(3) side: vec4<f32>) -> FxV {
   var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
   let c = corners[k];
   let kind = axis.w;
@@ -689,11 +852,18 @@ struct FxV {
   let s = pos.w;
   var wp: vec3<f32>;
   let f = normalize(ctr - g.eye.xyz);
-  if (kind > 2.5) {
+  let weather = kind > 5.5;
+  let card = weather && kind < 7.5 && kind > 6.5;
+  let len = length(axis.xyz);
+  if (card) {
+    wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
+  } else if (kind > 2.5 && !weather) {
     wp = ctr + vec3(c.x * s * 0.5, 0.0, c.y * s * 0.5);
-  } else if (kind > 1.5) {
-    let side = normalize(cross(axis.xyz, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
-    wp = ctr + axis.xyz * 0.5 * c.y + side * c.x;
+  } else if ((kind > 1.5 && !weather) || (weather && len > 1e-4)) {
+    // Weather is never drawn shorter along its path than it is wide.
+    let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
+    let across = normalize(cross(ax, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
+    wp = ctr + ax * 0.5 * c.y + across * c.x;
   } else {
     let r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
     let u = cross(r, f);
@@ -705,6 +875,29 @@ struct FxV {
   o.col = col;
   o.kind = kind;
   o.w = ctr;
+  o.seed = side.w;
+  if (weather) {
+    let fw = fow_at(ctr.xz);
+    let show = smoothstep(0.03, 0.45, fw) * smoothstep(5.0, 14.0, distance(ctr, g.eye.xyz));
+    if (kind > 8.5) {
+      o.col = vec4(col.rgb * show, 0.0);
+    } else {
+      // Lit once, at its centre: sun (through building, tree and cloud
+      // shadow) and sky, then the scene's own tone map, fog and grade.
+      var facing = 0.6;
+      var up = 0.8;
+      if (card) {
+        let n = normalize(cross(axis.xyz, side.xyz));
+        facing = abs(dot(n, g.sun.xyz)) * 0.8 + 0.2;
+        up = abs(n.y) * 0.4 + 0.5;
+      }
+      let sh = shadow(ctr) * clouds(ctr);
+      let light = (g.sun_col.rgb * facing * sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, up)) / PI + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35;
+      let depth = (g.vp * vec4(ctr, 1.0)).w;
+      let a = col.a * show;
+      o.col = vec4(finish(col.rgb * light, depth, mix(0.12, 1.0, fw), ctr) * a, a);
+    }
+  }
   return o;
 }
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
@@ -713,16 +906,25 @@ struct FxV {
   if (i.kind < 0.5) {
     let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.22 + i.w.xz * 0.031, 0.0).r;
     a = clamp(smoothstep(1.0, 0.25, r) * (0.45 + 1.1 * n), 0.0, 1.0);
-  } else if (i.kind < 1.5) {
+  } else if (i.kind < 1.5 || i.kind > 8.5) {
     let q = max(1.0 - r, 0.0);
     a = q * q;
   } else if (i.kind < 2.5) {
     a = (1.0 - abs(i.uv.x)) * smoothstep(1.0, 0.5, abs(i.uv.y));
   } else if (i.kind < 3.5) {
     a = smoothstep(0.62, 0.86, r) * smoothstep(1.0, 0.9, r);
-  } else {
+  } else if (i.kind < 5.5) {
     let q = smoothstep(1.0, 0.0, r);
     a = q * q;
+  } else if (i.kind < 6.5) {
+    a = smoothstep(1.0, 0.4, r);
+  } else if (i.kind < 7.5) {
+    // A leaf: pointed at both ends.
+    a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
+  } else {
+    // A ragged ribbon: strands running along its length.
+    let n = textureSampleLevel(t_noise, s_rep, vec2(i.uv.x * 0.4 + i.seed * 0.37, i.uv.y * 0.07 + i.seed * 0.11), 0.0).r;
+    a = smoothstep(1.0, 0.1, r) * clamp(0.2 + 1.4 * n, 0.0, 1.0);
   }
   return i.col * a;
 }
