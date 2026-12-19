@@ -531,9 +531,11 @@ impl Cover {
 
 static TRAIL_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Where units have lately crossed the ground: a map-wide grid the terrain
-/// shader reads to press tracks into the snow, part the leaves and rut the
-/// sand. Marks fade over a couple of minutes as the wind fills them in.
+/// Where units have crossed the ground: a map-wide grid of two bytes a cell
+/// that the terrain shader reads. The first is fresh tracks, pressed into the
+/// snow, leaves or sand and filled in again by the wind over a couple of
+/// minutes. The second is wear: each pass adds a little and it mends very
+/// slowly, so the routes armies keep taking show as faint beaten paths.
 #[derive(Default)]
 pub struct Trail {
     map: String,
@@ -541,6 +543,7 @@ pub struct Trail {
     out: std::sync::Arc<Vec<u8>>,
     ver: u64,
     fade: f32,
+    mend: f32,
     since: f32,
     dirty: bool,
 }
@@ -552,7 +555,8 @@ impl Trail {
     pub fn begin(&mut self, map: &str) {
         if self.map != map || self.data.len() != Self::SIZE * Self::SIZE {
             self.map = map.to_owned();
-            self.data = vec![0; Self::SIZE * Self::SIZE];
+            self.data = vec![0; Self::SIZE * Self::SIZE * 2];
+            self.mend = 0.0;
             self.dirty = true;
             self.since = 1.0;
         }
@@ -572,9 +576,13 @@ impl Trail {
             for px in (cx - rr - 1.0).floor().max(0.0) as usize..=((cx + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
                 let d = ((px as f32 + 0.5 - cx).powi(2) + (pz as f32 + 0.5 - cz).powi(2)).sqrt();
                 let val = (top * (1.0 - sstep(rr * 0.55, rr + 0.7, d))) as u8;
-                let cell = &mut self.data[pz * Self::SIZE + px];
-                if val > *cell {
-                    *cell = val;
+                let at = (pz * Self::SIZE + px) * 2;
+                if val > self.data[at] {
+                    // A fresh pass over ground that had recovered wears it.
+                    if self.data[at] < 150 && val >= 150 {
+                        self.data[at + 1] = self.data[at + 1].saturating_add(if depth > 0.8 { 7 } else { 4 });
+                    }
+                    self.data[at] = val;
                     self.dirty = true;
                 }
             }
@@ -587,9 +595,18 @@ impl Trail {
         self.since += dt;
         if self.fade > 0.6 {
             self.fade = 0.0;
-            for c in &mut self.data {
-                if *c > 0 {
-                    *c -= 1;
+            self.mend += 0.6;
+            let mend = self.mend > 30.0;
+            if mend {
+                self.mend = 0.0;
+            }
+            for c in self.data.chunks_exact_mut(2) {
+                if c[0] > 0 {
+                    c[0] -= 1;
+                    self.dirty = true;
+                }
+                if mend && c[1] > 0 {
+                    c[1] -= 1;
                     self.dirty = true;
                 }
             }

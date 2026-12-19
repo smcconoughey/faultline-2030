@@ -607,22 +607,22 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let t = assets3d::rgba(assets3d::SKIN_GZ);
     let skin = texture(device, queue, "skin", t.w, t.h, 1, &t.data, srgb, true, false);
     // Map-wide grids the game fills in: unit tracks, and drifts of loose cover.
-    let grid = |label: &str, n: u32| {
+    let grid = |label: &str, n: u32, format: wgpu::TextureFormat| {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
         (u64::MAX, tex, view)
     };
-    let trail = grid("trails", crate::weather::Trail::SIZE as u32);
-    let drift = grid("drifts", crate::weather::Drifts::SIZE as u32);
+    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
+    let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(assets3d::LEAF_GZ);
     let leaf = texture(device, queue, "leaf", t.w, t.h, 1, &t.data, srgb, true, false);
     let t = assets3d::rgba(assets3d::SURF_A_GZ);
@@ -1091,12 +1091,12 @@ impl CallbackTrait for Frame {
                 f.1 = *fv;
             }
         }
-        for (grid, (ver, data, size)) in [(&mut res.trail, &self.trail), (&mut res.drift, &self.drift)] {
-            if grid.0 != *ver && data.len() as u32 == size * size && grid.1.width() == *size {
+        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 2), (&mut res.drift, &self.drift, 1)] {
+            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() == *size {
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
                     data,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*size), rows_per_image: Some(*size) },
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*size * bytes), rows_per_image: Some(*size) },
                     wgpu::Extent3d { width: *size, height: *size, depth_or_array_layers: 1 },
                 );
                 grid.0 = *ver;

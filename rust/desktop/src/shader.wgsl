@@ -256,7 +256,14 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let kind = g.cover.x;
   let p = wp.xz;
   let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
-  let tr = textureSampleLevel(t_trail, s_clamp, uv, 0.0).r;
+  let trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
+  let tr = trail.r;
+  // Desire paths: ground that armies keep crossing wears thin. Read wide
+  // and soft, so it shows as a beaten way and not as wheel marks.
+  let e = 1.6 * g.misc.y;
+  let wide = (trail.g * 2.0 + textureSampleLevel(t_trail, s_clamp, uv + vec2(e, 0.0), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(e, 0.0), 0.0).g
+    + textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e), 0.0).g) / 6.0;
+  let worn = smoothstep(0.05, 0.7, wide) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y) * (0.75 + 0.5 * n_hi);
   // Where something has just passed, and the lip it pushed up either side.
   let pressed = smoothstep(0.06, 0.5, tr);
   let lip = smoothstep(0.01, 0.07, tr) * (1.0 - smoothstep(0.07, 0.22, tr));
@@ -269,6 +276,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   if (kind < 0.5) {
     // Bare ground: a faint scuff.
     o.col = col0 * (1.0 - 0.14 * pressed * (1.0 - paved) * dry);
+    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
   } else if (kind < 1.5) {
     // Snow: powder streaming over the surface, tracks packed down to blue ice-shadow.
     let g1 = gust_at(p);
@@ -281,6 +289,8 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = mix(o.col, o.col * vec3(0.52, 0.6, 0.76), rut * 0.85);
     o.col = o.col + vec3(0.12) * lip * dry;
     o.rough = mix(o.rough, 0.28, rut * 0.6);
+    // Trodden snow: grey, packed, a little of the ground showing.
+    o.col = mix(o.col, mix(col0, vec3(0.6, 0.63, 0.7), 0.6) * 0.82, worn * 0.42);
   } else if (kind < 2.5) {
     // Fallen leaves. The wind sweeps open ground nearly clean and heaps
     // them wherever something stops them; a gust sends the loose ones
@@ -294,7 +304,8 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let across = dot(p, vec2(-WIND.y, WIND.x));
     let row = textureSampleLevel(t_noise, s_rep, vec2(along * 0.006, across * 0.055), 0.0).g;
     let strays = (0.03 + 0.3 * smoothstep(0.62, 0.8, row)) * dry * (1.0 - paved * 0.5) * amt;
-    var amount = max(heap, strays) * (1.0 - pressed);
+    var amount = max(heap, strays) * (1.0 - pressed) * (1.0 - worn * 0.75);
+    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
     amount = clamp(amount + lip * 0.55 * dry * max(heap, 0.3), 0.0, 1.0);
     // Deep litter mats down dark and damp underneath.
     o.col = mix(o.col, mix(o.col, g.leaf_b.rgb, 0.35) * vec3(0.62, 0.5, 0.4), heap * (1.0 - pressed) * 0.6);
@@ -320,6 +331,7 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let rut = pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi);
     o.col = mix(o.col, o.col * vec3(0.66, 0.62, 0.58), rut * 0.8);
     o.col = o.col + o.col * 0.16 * lip * dry;
+    o.col = mix(o.col, o.col * vec3(0.8, 0.77, 0.74), worn * 0.5);
   } else if (kind < 4.5) {
     // Ash: a grey dusting that wheels cut through, soot creeping downwind.
     let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
@@ -327,11 +339,13 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry;
     o.col = mix(o.col, vec3(0.1, 0.1, 0.11), veins * 0.4);
     o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
+    o.col = mix(o.col, o.col * vec3(1.25, 1.18, 1.1) + vec3(0.03), worn * 0.4);
   } else {
     // Grassland: the wind runs over it in pale waves; wheels flatten it.
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.22 + vec3(0.05, 0.05, 0.02), veins * 0.55);
     o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
+    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.45);
   }
   return o;
 }
@@ -766,10 +780,43 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
     base = mix(vec3(lm), base, mix(0.8, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
-  let albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.7);
+  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.7);
   var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.95, du * 0.8), 0.08, 1.0);
   // Team paint is glossier than bare armour.
   rough = mix(rough, 0.32, i.mat.x * 0.7);
+  // Buildings wear the weather of their map: snow lying on roofs and
+  // ledges and banked against the walls, blown leaves caught on the flat
+  // parts, sand and ash settled on everything that faces up.
+  if (mode > 2.5 && mode < 3.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
+    let kind = g.cover.x;
+    let amt = g.cover.y;
+    let flat_up = smoothstep(0.3, 0.8, wn.y);
+    let lying = fb3(i.w.xyz * 0.55 + 3.0);
+    let foot = smoothstep(1.3, 0.0, i.obj.y) * (0.5 + 0.8 * fb3(i.w.xyz * 0.9));
+    if (kind < 1.5) {
+      let k = clamp(flat_up * smoothstep(0.34, 0.62, lying + 0.2 * amt) + foot * 0.45, 0.0, 1.0) * (0.6 + 0.4 * amt);
+      albedo = mix(albedo, vec3(0.93, 0.95, 1.0), k * 0.78);
+      rough = mix(rough, 0.8, k);
+    } else if (kind < 2.5) {
+      // Single leaves, thicker where the roof is sheltered and at the foot of the walls.
+      let q = i.w.xyz * 3.1;
+      let id = floor(q);
+      let r1 = h31(id);
+      let f = fract(q) - 0.5;
+      let leaf = (1.0 - smoothstep(0.16, 0.3, length(f.xz * vec2(1.0 + r1, 2.0 - r1)))) * step(1.0 - (0.1 + 0.4 * smoothstep(0.45, 0.75, lying)) * amt, h31(id + 7.3));
+      let c = mix(g.leaf_a.rgb, g.leaf_b.rgb, r1) * (0.65 + 0.6 * h31(id + 2.1));
+      albedo = mix(albedo, c, clamp(leaf * flat_up + foot * 0.25 * step(0.55, h31(floor(i.w.xyz * 4.0))), 0.0, 1.0));
+    } else if (kind < 3.5) {
+      let k = clamp(flat_up * (0.25 + 0.6 * lying) + foot * 0.75, 0.0, 1.0) * (0.5 + 0.5 * amt);
+      albedo = mix(albedo, g.env_gnd.rgb * 1.08, k * 0.6);
+      rough = mix(rough, 0.92, k);
+    } else if (kind < 4.5) {
+      let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;
+      albedo = mix(albedo, vec3(0.17, 0.17, 0.18), k * 0.55);
+    } else {
+      albedo = mix(albedo, g.env_gnd.rgb, foot * 0.35);
+    }
+  }
   let metal = select(i.mat.z, 0.0, fol);
   let emis = select(i.mat.w, 0.0, fol);
   let v = normalize(g.eye.xyz - i.w.xyz);
