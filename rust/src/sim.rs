@@ -30,6 +30,7 @@ mod tow;
 mod weapons;
 pub mod covert;
 mod airships;
+pub mod clearing;
 pub use covert::{Covert, Person, Role};
 mod upgrades;
 pub mod footprint;
@@ -515,6 +516,12 @@ pub enum Order {
     /// Walk or drive to a building or vehicle and get in.
     Enter {
         target: EntityId,
+    },
+    /// Builders: clear the trees, fallen trees and rock round (x, z)
+    /// (see `clearing.rs`).
+    Clear {
+        x: i32,
+        z: i32,
     },
 }
 
@@ -1008,6 +1015,12 @@ pub enum Command {
     },
     /// Move a group into formation at (x, z) facing (fx, fz) (a direction,
     /// any length up to 1000 per axis), `width` milli-units wide (0 = auto).
+    /// Builders clear the trees, fallen trees and rock round (x, z).
+    Clear {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+    },
     /// The right-drag "aim the force" order.
     Aim {
         ids: Vec<EntityId>,
@@ -1061,6 +1074,8 @@ pub enum PlaceBlock {
     Edge,
     /// Water, cliffs or other ground nothing can be built on.
     Ground,
+    /// Trees, fallen trees or rock a dozer can clear first.
+    Clearable,
     /// The team has never seen that ground.
     Unexplored,
 }
@@ -1302,6 +1317,13 @@ pub enum GameEvent {
     Cleared {
         id: EntityId,
         at: (i32, i32),
+    },
+    /// A dozer cleared a cell: a tree (or fallen tree) dragged off, or
+    /// rock broken up and the bank cut down.
+    GroundCleared {
+        by: EntityId,
+        at: (i32, i32),
+        tree: bool,
     },
     /// A mine or roadside charge went off.
     MineBlast {
@@ -1613,6 +1635,7 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        game.grade_civ_sites();
         game.vision = Vision::new(
             terrain.half_extent_milli,
             game.players
@@ -1833,6 +1856,9 @@ impl Game {
                 }
             }
         }
+        if kind == EntityKind::Building {
+            self.grade_pad(id);
+        }
         Ok(id)
     }
 
@@ -1949,6 +1975,7 @@ impl Game {
             Command::QueueBuild { builders, building_id, x, z, rot } => {
                 self.queue_build(owner, &builders, &building_id, x, z, rot)
             }
+            Command::Clear { ids, x, z } => self.order_clear(owner, &ids, x, z),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -2001,6 +2028,7 @@ impl Game {
                     | Command::MarkPower { .. }
                     | Command::Aim { .. }
                     | Command::QueueBuild { .. }
+                    | Command::Clear { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
                         if !self.entities.contains_key(&target) {
@@ -2457,6 +2485,7 @@ impl Game {
                 facing,
             },
         );
+        self.grade_pad(target);
         Ok((target, eligible))
     }
 
@@ -3095,6 +3124,29 @@ impl Game {
         {
             return Some(PlaceBlock::Edge);
         }
+        // Only trees or rock in the way: a dozer can clear it first.
+        if let Some(t) = self.terrain.as_ref().filter(|_| !naval::is_yard(def)) {
+            let r = ((foot.extent().min(i64::from(i32::MAX)) as i32 + 1000) / 2000 + 1).max(1);
+            let (cx, cz) = t.world_cell(x, z);
+            let mut clearable = false;
+            let mut other = false;
+            for dz in -r..=r {
+                for dx in -r..=r {
+                    let (wx, wz) = t.cell_center(cx + dx, cz + dz);
+                    if !foot.contains(wx, wz, 1000) || t.buildable_cell(cx + dx, cz + dz) {
+                        continue;
+                    }
+                    if t.clearable(cx + dx, cz + dz).is_some() {
+                        clearable = true;
+                    } else {
+                        other = true;
+                    }
+                }
+            }
+            if clearable && !other {
+                return Some(PlaceBlock::Clearable);
+            }
+        }
         Some(PlaceBlock::Ground)
     }
 
@@ -3109,7 +3161,10 @@ impl Game {
         let mut hit_by: BTreeMap<EntityId, (usize, EntityId)> = BTreeMap::new();
         let mut captures = Vec::new();
         let mut builders_working = Vec::new();
+        // Blasts from this tick on knock trees down (see the end).
+        let events_from = self.events.len();
         if self.map.is_some() {
+            self.update_clearing();
             self.update_fieldworks();
             self.update_autonomy();
         }
@@ -3272,6 +3327,12 @@ impl Game {
                 continue;
             }
             match entity.order.clone() {
+                Order::Clear { .. } => {
+                    // update_clearing picks the cell; here it only walks.
+                    if let Some((gx, gz)) = entity.tac.clear_go {
+                        move_unit(entity, gx, gz, terrain, &blocked);
+                    }
+                }
                 Order::Enter { target } => match snapshot.get(&target) {
                     Some(c) if c.owner == entity.owner => {
                         let catalog = crate::data::GameCatalog::embedded();
@@ -4452,6 +4513,7 @@ impl Game {
                 }
             }
         }
+        self.fell_trees(events_from);
         self.tick += 1;
         if self.map.is_some() && self.tick % u64::from(TICKS_PER_SECOND) == 0 {
             self.check_victory();
@@ -4642,6 +4704,10 @@ impl Game {
                 mix(&mut h, u64::from(*complete));
             }
         }
+        if let Some(t) = &self.terrain {
+            mix(&mut h, u64::from(t.revision));
+            mix(&mut h, t.fallen.len() as u64);
+        }
         mix(&mut h, self.entities.len() as u64);
         for e in self.entities.values() {
             for v in [
@@ -4769,6 +4835,11 @@ impl Game {
                 Order::Enter { target } => {
                     mix(&mut h, 8);
                     mix(&mut h, u64::from(*target));
+                }
+                Order::Clear { x, z } => {
+                    mix(&mut h, 9);
+                    mix(&mut h, *x as u64);
+                    mix(&mut h, *z as u64);
                 }
             }
             mix(&mut h, e.kind as u64);
