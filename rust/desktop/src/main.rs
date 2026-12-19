@@ -643,7 +643,9 @@ impl Match {
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
                     | faultline_core::GameEvent::Cash { .. }
-                    | faultline_core::GameEvent::Boosted { .. }) {
+                    | faultline_core::GameEvent::Boosted { .. }
+                    | faultline_core::GameEvent::BridgeDown { .. }
+                    | faultline_core::GameEvent::BridgeRebuilt { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             if !self.quiet {
@@ -1150,6 +1152,62 @@ impl App {
                         // FL_GROUND_SECS=<n>: then let the match run that long.
                         if let Some(secs) = std::env::var("FL_GROUND_SECS").ok().and_then(|v| v.parse::<u32>().ok()) {
                             m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                        }
+                    }
+                    // FL_BRIDGE=<i>[,down][,rebuild] (with FL_PLAY): camera on bridge i; `down`
+                    // has your tanks shell it until it falls, `rebuild` then sends a builder
+                    // to put it back, FL_BRIDGE_SECS (default 8) into the work (screenshots).
+                    if let Ok(v) = std::env::var("FL_BRIDGE") {
+                        let me = m.me;
+                        let parts: Vec<&str> = v.split(',').collect();
+                        let i: usize = parts[0].parse().unwrap_or(0);
+                        let mut plan = None;
+                        if let Source::Local(g) = &mut m.src {
+                            if let (Some(b), Some(t)) = (g.bridges.get(i).cloned(), g.terrain.clone()) {
+                                let (cx, cz) = t.world_cell(b.at.0, b.at.1);
+                                // Open ground off the deck, beside the bridge.
+                                let bank = (1..40).flat_map(|r| (-r..=r).flat_map(move |a| [(cx + a, cz - r), (cx + a, cz + r), (cx - r, cz + a), (cx + r, cz + a)]))
+                                    .find(|&(x, z)| t.walkable_cell(x, z, false) && !t.bridge_cell(x, z))
+                                    .map(|(x, z)| t.cell_center(x, z));
+                                g.players[me].credits += 100_000;
+                                plan = bank.map(|bk| (b.at, bk));
+                            }
+                        }
+                        if let Some((at, bank)) = plan {
+                            let fk = m.game().players[me].faction.key().to_owned();
+                            let cat = faultline_core::data::GameCatalog::embedded();
+                            if parts.contains(&"down") {
+                                let tank = cat.faction(&fk).and_then(|f| f["trains"]["factory"].as_array().and_then(|a| a.iter().filter_map(|v| v.as_str()).find(|u| cat.unit(u).is_some_and(|d| d["w"]["type"] == "cannon")))).unwrap_or("c_abrams").to_owned();
+                                let mut ids = Vec::new();
+                                if let Source::Local(g) = &mut m.src {
+                                    for k in 0..6 {
+                                        if g.command(me, Command::SpawnCatalogUnit { unit_id: tank.clone(), x: bank.0 + (k % 3 - 1) * 3500, z: bank.1 + (k / 3) * 3500 }).is_ok() {
+                                            ids.push(*g.entities.keys().max().unwrap());
+                                        }
+                                    }
+                                    g.command(me, Command::Bridge { ids, bridge: i as u32, repair: false }).ok();
+                                }
+                                for _ in 0..240 {
+                                    if m.game().bridges[i].down {
+                                        break;
+                                    }
+                                    m.fast_forward(faultline_core::TICKS_PER_SECOND / 2);
+                                }
+                            }
+                            if parts.contains(&"rebuild") {
+                                let bid = cat.faction(&fk).and_then(|f| f["builder"].as_str()).unwrap_or("c_dozer").to_owned();
+                                if let Source::Local(g) = &mut m.src {
+                                    if g.command(me, Command::SpawnCatalogUnit { unit_id: bid, x: bank.0, z: bank.1 }).is_ok() {
+                                        let id = *g.entities.keys().max().unwrap();
+                                        g.command(me, Command::Bridge { ids: vec![id], bridge: i as u32, repair: true }).ok();
+                                    }
+                                }
+                                let secs = std::env::var("FL_BRIDGE_SECS").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(8);
+                                m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                            }
+                            m.cam.x = at.0 as f32 / 1000.0;
+                            m.cam.z = at.1 as f32 / 1000.0;
+                            m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
                         }
                     }
                     // FL_COVERT=1 (with FL_PLAY): your recruiter wins over the civilian
