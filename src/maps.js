@@ -470,9 +470,68 @@ function coastFields(def, X, N, HALF) {
   }
   return { shore, shelf };
 }
+/* Where each road runs over water (heights `HS`, before roads), a straight bridge span from dry bank to dry bank:
+   runs of at least 4 m of water, out over any low bank to dry ground and 3 m onto it, at most 100 m end to end.
+   Roads that cut the corner of a pond or only skirt a shore, and water an explicit bridge already crosses, are
+   left alone. */
+function roadBridges(X, HS, V, HALF) {
+  const at = (x, z) => {
+    const fx = clamp((x + HALF) / CS, 0, V - 1.001), fz = clamp((z + HALF) / CS, 0, V - 1.001), ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, i = iz * V + ix;
+    return lerp(lerp(HS[i], HS[i + 1], u), lerp(HS[i + V], HS[i + V + 1], u), v);
+  };
+  const out = [], STEP = .5, near = (p, q) => hyp(p[0] - q[0], p[1] - q[1]) < 1;
+  /* roads that meet end to end in the water (a road to the middle of a river from each side) are one crossing */
+  const roads = X.roads.map(r => ({ pts: r.pts.slice(), w: r.w }));
+  for (let k = 0; k < roads.length; k++) for (let m = k + 1; m < roads.length; m++) {
+    const A = roads[k], B = roads[m]; if (!A || !B) continue;
+    for (const [fa, fb] of [[1, 0], [0, 1], [1, 1], [0, 0]]) {
+      const ea = fa ? A.pts[A.pts.length - 1] : A.pts[0], eb = fb ? B.pts[B.pts.length - 1] : B.pts[0];
+      if (!near(ea, eb) || at(ea[0], ea[1]) >= .3) continue;
+      const a = fa ? A.pts : A.pts.slice().reverse(), b = fb ? B.pts.slice().reverse() : B.pts;
+      roads[k] = { pts: [...a, ...b.slice(1)], w: Math.max(A.w, B.w) }; roads[m] = null; m = k; break;
+    }
+  }
+  for (const r of roads.filter(Boolean)) {
+    /* the road as points every half metre */
+    const pts = [];
+    for (let k = 0; k < r.pts.length - 1; k++) {
+      const [ax, az] = r.pts[k], [bx, bz] = r.pts[k + 1], l = hyp(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / STEP));
+      for (let j = 0; j < n; j++) pts.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]);
+    }
+    pts.push(r.pts[r.pts.length - 1]);
+    const h = k => at(pts[k][0], pts[k][1]);
+    let i = 0;
+    while (i < pts.length) {
+      if (h(i) >= .3) { i++; continue; }
+      let j = i; while (j + 1 < pts.length && h(j + 1) < .3) j++;
+      const next = j + 1;
+      /* out across the low bank to dry ground (within 30 m), then 3 m onto it */
+      let a = i, b = j;
+      while (a > 0 && i - a < 60 && h(a) < .5) a--;
+      while (b < pts.length - 1 && b - j < 60 && h(b) < .5) b++;
+      const dry = h(a) >= .5 && h(b) >= .5;
+      a = Math.max(0, a - 6); b = Math.min(pts.length - 1, b + 6);
+      const len = (b - a) * STEP, wet = (j - i) * STEP;
+      /* the run must cross the water rather than follow it */
+      const straight = hyp(pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]) > len * .9;
+      const w = Math.max(r.w + 2, 8), mid = pts[(i + j) >> 1];
+      /* a crossing, not a road over a pond: the water runs on at least 20 m to either side */
+      const ux = (pts[b][0] - pts[a][0]) / (len || 1), uz = (pts[b][1] - pts[a][1]) / (len || 1);
+      let across = true;
+      for (let d = 2; d <= 20 && across; d += 2) for (const sgn of [-1, 1]) if (at(mid[0] - uz * d * sgn, mid[1] + ux * d * sgn) >= .42) across = false;
+      const taken = X.bridges.concat(out).some(o => polyDist(mid[0], mid[1], o.pts) < o.w / 2 + 4);
+      if (wet >= 4 && len <= 100 && dry && straight && across && !taken) out.push({ pts: [pts[a], pts[b]], w, road: 1 });
+      i = Math.max(next, b);
+    }
+  }
+  return out;
+}
+
 const beachH = d => { const t = Math.min(d / 12, 1); return .42 + 1.35 * t * (2 - t); };
 
-export function buildMap(def) {
+/* opts.decks (the desktop exporters): where a road runs over water it crosses on a bridge deck that can be blown
+   and rebuilt, instead of on an earth causeway. The browser game keeps the causeways. */
+export function buildMap(def, opts = {}) {
   /* the open sea of an ocean map never freezes, whatever the biome */
   const N = def.N, HALF = N * CS / 2, V = N + 1, bio = def.ocean ? { ...BIOMES[def.biome], ice: false } : BIOMES[def.biome], X = expand(def), rng = mkRng(def.seed * 7919 + 13);
   const coast = def.coast ? coastFields(def, X, N, HALF) : null;
@@ -496,14 +555,22 @@ export function buildMap(def) {
   const waterLevel = 0;
   /* each bridge end: [x, z, unit vector pointing off the span, half width]; bridgeRuns are the spans run on 20 m
      past both ends, kept clear of trees, rocks and buildings */
-  const bridgeEnds = [], bridgeRuns = X.bridges.map(b => {
-    const n = b.pts.length, end = (p, q) => { const l = hyp(p[0] - q[0], p[1] - q[1]) || 1, e = [p[0], p[1], (p[0] - q[0]) / l, (p[1] - q[1]) / l, b.w / 2]; bridgeEnds.push(e); return [p[0] + e[2] * 20, p[1] + e[3] * 20]; };
-    return { pts: [end(b.pts[0], b.pts[1]), ...b.pts, end(b.pts[n - 1], b.pts[n - 2])], w: b.w };
-  });
+  let bridgeEnds = [], bridgeRuns = [];
+  const setBridges = () => {
+    bridgeEnds = [];
+    bridgeRuns = X.bridges.map(b => {
+      const n = b.pts.length, end = (p, q) => { const l = hyp(p[0] - q[0], p[1] - q[1]) || 1, e = [p[0], p[1], (p[0] - q[0]) / l, (p[1] - q[1]) / l, b.w / 2]; bridgeEnds.push(e); return [p[0] + e[2] * 20, p[1] + e[3] * 20]; };
+      return { pts: [end(b.pts[0], b.pts[1]), ...b.pts, end(b.pts[n - 1], b.pts[n - 2])], w: b.w };
+    });
+  };
+  setBridges();
+  /* opts.decks: the height of every vertex before roads touch it, and the road bridges found from it */
+  const HS = opts.decks ? new Float32Array(V * V) : null;
+  let spans = [];
   const onBridgeLine = (x, z, r) => bridgeRuns.some(b => polyDist(x, z, b.pts) < b.w / 2 + 2 + r);
   const fortH = X.forts.map(f => { if (coast) return 2.4; let h = 2 + (kal(f[0], f[1], .011) - .5) * bio.amp * 2 + (kal(f[0], f[1], .045) - .5) * 1.1; for (const g of X.hills) { const d = ellD(f[0], f[1], g, true); if (d < 1) h += g[4] * (1 - d * d) * (1 - d * d); } return Math.max(h, 1.8); });
 
-  for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+  const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
     let h = 2 + (n1 - .5) * bio.amp * 2 + (n2 - .5) * 1.1, rock = 0;
@@ -537,7 +604,10 @@ export function buildMap(def) {
     if (def.strait) { const S = def.strait, d = Math.abs(z) + (kal(x, z, .016) - .5) * S.wob; h = lerp(-4, h, sstep(S.w, S.w + 18, d)); }
     const rd = roadSegs.length ? roadDist(x, z) : 99, hSea = h;
     fRoad[i] = rd;
-    if (rd < 9) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
+    if (HS) HS[i] = h;
+    /* a road bridge leaves the water under it alone */
+    const decked = spans.length && h < 1 && spans.some(b => polyDist(x, z, b.pts) < b.w / 2 + 5);
+    if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
     let pad = 0;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
@@ -550,7 +620,8 @@ export function buildMap(def) {
     /* nothing built on a traced coast moves its waterline or flattens its beach */
     if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = Math.min(h, beachH(-sd) - sd * .025); }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
-  }
+  } };
+  shape();
 
   const getH = (x, z) => {
     const fx = clamp((x + HALF) / CS, 0, N - .001), fz = clamp((z + HALF) / CS, 0, N - .001), ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, i = iz * V + ix;
@@ -697,6 +768,33 @@ export function buildMap(def) {
     }
   }
 
+  /* Road bridges go in last, once everything else is laid out exactly as on the causeway map: the water comes
+     back under each span, cells whose ground moved are re-graded, scenery that ended up in the water goes, and
+     the span's cells become deck. */
+  if (HS) {
+    spans = roadBridges(X, HS, V, HALF);
+    if (spans.length) {
+      const was = HT.slice();
+      X.bridges.push(...spans); setBridges(); shape();
+      const moved = new Uint8Array(N * N);
+      for (let cz = 3; cz < N - 3; cz++) for (let cx = 3; cx < N - 3; cx++) {
+        const v = [cz * V + cx, cz * V + cx + 1, (cz + 1) * V + cx, (cz + 1) * V + cx + 1];
+        if (v.every(k => HT[k] === was[k])) continue;
+        const i = cz * N + cx, h = v.map(k => HT[k]), mn = Math.min(...h), mx = Math.max(...h);
+        moved[i] = 1; slope[i] = mx - mn;
+        if ((h[0] + h[1] + h[2] + h[3]) / 4 < waterLevel + .42) blk[i] = 1;
+        else if (mx - mn > 1.55) blk[i] = 2;
+        else if (blk[i] === 1 || blk[i] === 2) blk[i] = 0;
+      }
+      const wet = (x, z) => blk[cellOf(x, z)] === 1 || spans.some(b => polyDist(x, z, b.pts) < b.w / 2 + 1);
+      M.trees = M.trees.filter(t => !wet(t.x, t.z));
+      M.rocks = M.rocks.filter(r => !wet(r.x, r.z));
+      for (const t of [...M.trees, ...M.rocks]) if (moved[cellOf(t.x, t.z)]) t.y = getH(t.x, t.z);
+      for (const b of spans) for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+        const i = cz * N + cx; if ((blk[i] === 1 || blk[i] === 2) && polyDist(cwx(cx), cwx(cz), b.pts) < b.w / 2) blk[i] = 5;
+      }
+    }
+  }
   M.roads = X.roads;
   M.buildSplat = () => buildSplat(M);
   M.miniColors = () => miniColors(M);

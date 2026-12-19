@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 10;
+pub const LAN_PROTOCOL: u32 = 11;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3385,6 +3385,7 @@ fn command_value(c: &Command) -> Value {
         }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
         Command::Clear { ids, x, z } => json!({"k":"clear","ids":ids,"x":x,"z":z}),
+        Command::Bridge { ids, bridge, repair } => json!({"k":"bridge","ids":ids,"bridge":bridge,"repair":repair}),
         Command::Queue { cmd } => json!({"k":"queue","cmd":command_value(cmd)}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
@@ -3503,6 +3504,11 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             ids: ids()??,
             x: x()?,
             z: z()?,
+        },
+        "bridge" => Command::Bridge {
+            ids: ids()??,
+            bridge: u32_value(&v["bridge"])?,
+            repair: v["repair"].as_bool()?,
         },
         "buy-logi" => Command::BuyLogistics,
         "aim" => Command::Aim {

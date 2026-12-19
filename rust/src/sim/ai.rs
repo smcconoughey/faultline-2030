@@ -292,6 +292,10 @@ fn tagged(def: &Value, tag: &str) -> bool {
         .is_some_and(|tags| tags.iter().any(|t| t == tag))
 }
 
+fn credits_now(g: &Game, owner: usize) -> i32 {
+    g.players[owner].credits
+}
+
 fn dist(ax: f64, az: f64, bx: f64, bz: f64) -> f64 {
     let (dx, dz) = (ax - bx, az - bz);
     (dx * dx + dz * dz).sqrt()
@@ -1815,6 +1819,25 @@ impl Game {
 
         // Base works below need a free builder and no open site.
         let mut builder = inv.idle.first().map(|b| b.id);
+        // A fallen (or badly hurt) bridge on our half of the map: send a
+        // builder to put it back, one at a time.
+        if let Some(by) = builder.filter(|_| inv.sites == 0 && credits_now(self, owner) > super::bridges::REBUILD_COST + 150) {
+            let busy = self.entities.values().any(|e| e.owner == owner && matches!(e.order, Order::Bridge { repair: true, .. }));
+            let reach = dist(base.0, base.1, foe_home.0, foe_home.1) * 0.6;
+            let pick = self
+                .bridges
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.down || b.hp * 5 < b.max_hp * 3)
+                .map(|(i, b)| (i, dist(base.0, base.1, f64::from(b.at.0) / 1000.0, f64::from(b.at.1) / 1000.0)))
+                .filter(|&(_, d)| d <= reach)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let (false, Some((i, _))) = (busy, pick) {
+                if self.command(owner, Command::Bridge { ids: vec![by], bridge: i as u32, repair: true }).is_ok() {
+                    builder = None;
+                }
+            }
+        }
         let count_role = |g: &Game, role: &str| {
             g.entities
                 .values()

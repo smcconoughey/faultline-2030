@@ -130,14 +130,25 @@ fn deck(x: f32, z: f32) -> Option<f32> {
     MAP.with(|m| m.borrow().as_ref().and_then(|w| w.decks.iter().find_map(|d| d.at(x, z))))
 }
 
+/// Whether a point is over the gap of a fallen bridge.
+fn gap(g: &Game, x: f32, z: f32) -> bool {
+    g.terrain.as_ref().is_some_and(|t| {
+        let (cx, cz) = t.world_cell((x * 1000.0) as i32, (z * 1000.0) as i32);
+        t.blocker(cx as usize, cz as usize) == Some(faultline_core::terrain::BROKEN)
+    })
+}
+
 /// Height under a point; over water this is the surface, not the seabed,
-/// and on a bridge the deck.
+/// and on a bridge the deck (unless it has fallen).
 pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
     let h = g
         .terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
         .unwrap_or(0.0)
         .max(0.0) as f32;
-    deck(x, z).map_or(h, |d| h.max(d))
+    match deck(x, z) {
+        Some(d) if !gap(g, x, z) => h.max(d),
+        _ => h,
+    }
 }
 
 /// The surface below a point: `ground`, except that under a bridge deck it
@@ -154,7 +165,7 @@ fn floor(g: &Game, p: Vec3) -> f32 {
 
 /// Whether a point is on a bridge: its deck, a ramp, or a bridge cell.
 fn on_bridge(g: &Game, x: f32, z: f32) -> bool {
-    deck(x, z).is_some()
+    (deck(x, z).is_some() && !gap(g, x, z))
         || g.terrain.as_ref().is_some_and(|t| {
             let (cx, cz) = t.world_cell((x * 1000.0) as i32, (z * 1000.0) as i32);
             t.bridge_cell(cx, cz)
@@ -460,6 +471,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             faultline_core::GameEvent::RoundLanded { round, at, kind, splash_milli, .. } if in_sight(at.0, at.1) && !m.world.fx.has_round(round) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.landed(Vec3::new(x, ground(g, x, z), z), kind, splash_milli as f32 / 1000.0);
+            }
+            faultline_core::GameEvent::BridgeDown { bridge, at } if in_sight(at.0, at.1) || g.explored(team, at.0, at.1) => {
+                // The span goes up in a string of blasts end to end.
+                if let (Some(b), Some(t)) = (g.bridges.get(bridge as usize), g.terrain.as_ref()) {
+                    let step = (b.cells.len() / 7).max(1);
+                    for &c in b.cells.iter().step_by(step) {
+                        let (x, z) = t.cell_center((c as usize % t.n) as i32, (c as usize / t.n) as i32);
+                        let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+                        m.world.fx.blast(Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32, z), 5.0);
+                    }
+                }
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.blast(Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32, z), 9.0);
+            }
+            faultline_core::GameEvent::BridgeRebuilt { at, .. } if in_sight(at.0, at.1) => {
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
             }
             faultline_core::GameEvent::Blast { at, r, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -1391,6 +1419,35 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ring(&painter, (gx, ground(g, gx, gz) + 0.4, gz), r, theme::alpha(c, 0.85), 2.0);
         }
     }
+    // Bridges: a health bar on any that is hurt, a rebuild bar on a fallen
+    // one, and a name tag under the pointer.
+    {
+        let at_ptr = pointer.and_then(|p| camera.pick(p, |x, z| ground(g, x, z))).and_then(|(x, z)| g.bridge_at(milli(x), milli(z)));
+        for (i, b) in g.bridges.iter().enumerate() {
+            let hovered = at_ptr == Some(i);
+            if !(hovered || b.needs_work()) || (fogged && !g.explored(team, b.at.0, b.at.1)) {
+                continue;
+            }
+            let (x, z) = (b.at.0 as f32 / 1000.0, b.at.1 as f32 / 1000.0);
+            let mid = Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32 + 2.5, z);
+            let Some(at) = camera.project(mid) else { continue };
+            let dist = (camera.eye() - mid).length().max(1.0);
+            let w = (14.0 * px_per_u / dist).clamp(40.0, 120.0);
+            let (bx, by) = (at.x - w / 2.0, at.y);
+            let k = (b.hp as f32 / b.max_hp.max(1) as f32).clamp(0.0, 1.0);
+            painter.rect_filled(Rect::from_min_size(pos2(bx - 1.0, by - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
+            let col = if b.down { theme::hex(0x6fc3ff) } else { theme::hp_col(k) };
+            painter.rect_filled(Rect::from_min_size(pos2(bx, by), Vec2::new(w * k, 4.0)), 0.0, col);
+            if hovered || b.down {
+                let label = if b.down {
+                    if b.hp > 0 { format!("BRIDGE DOWN · REBUILDING {}%", (k * 100.0) as i32) } else { "BRIDGE DOWN".to_owned() }
+                } else {
+                    format!("BRIDGE {}/{}", b.hp, b.max_hp)
+                };
+                theme::paint_shadowed(&painter, &theme::txt(&label, theme::font(theme::W::Bold, 10.0), if b.down { theme::hex(0xf0a545) } else { Color32::WHITE }), pos2(at.x, by - 3.0), Align2::CENTER_BOTTOM);
+            }
+        }
+    }
     for mk in &marks {
         let s = sel.contains(&mk.id);
         let h = hover == Some(mk.id);
@@ -1886,6 +1943,16 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         }
         Mode::AttackMove => {
             let enemy = target.filter(|t| is_enemy(m, *t));
+            // Attack on a standing bridge: whoever carries something heavy
+            // enough fires on it until it falls.
+            let bridge = m.game().bridge_at(milli(x), milli(z)).filter(|&b| enemy.is_none() && !m.game().bridges[b].down);
+            let strikers: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).is_some_and(faultline_core::sim::bridges::can_strike)).collect();
+            if let (Some(b), false) = (bridge, strikers.is_empty()) {
+                m.submit(Command::Bridge { ids: strikers, bridge: b as u32, repair: false });
+                m.ping(milli(x), milli(z), theme::hex(0xff9944));
+                m.mode = None;
+                return;
+            }
             // Shift: queue it, and stay in attack-move for the next point.
             m.queue_next = shift;
             if let Some(t) = enemy {
@@ -1989,6 +2056,14 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             let (tx, tz, tid) = (v.x, v.z, v.id);
             m.submit(Command::Enter { ids: fits, target: tid });
             m.ping(tx, tz, theme::hex(0x6fc3ff));
+            return;
+        }
+    }
+    // Builders on a fallen or damaged bridge: rebuild or patch it up.
+    if target.is_none() && units.iter().all(|u| cat::role_of(u) == "builder") {
+        if let Some(b) = g.bridge_at(milli(x), milli(z)).filter(|&b| g.bridges[b].needs_work()) {
+            m.submit(Command::Bridge { ids, bridge: b as u32, repair: true });
+            m.ping(milli(x), milli(z), theme::hex(0x6fc3ff));
             return;
         }
     }

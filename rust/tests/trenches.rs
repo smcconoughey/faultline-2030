@@ -412,7 +412,8 @@ fn whole_squads_dig_in_on_broken_ground() {
     for (map, n, f, side, attack) in [
         ("circuit", 12, 600, 0, true),
         ("tripoint", 12, 600, 0, true),
-        ("tidewater", 12, 600, 0, true),
+        // Tidewater: past the north bridge (nobody digs in on a deck).
+        ("tidewater", 12, 700, 0, true),
         ("starfall", 10, 500, -1, false),
         ("sixwinds", 12, 600, 0, true),
         ("atoll", 12, 600, 0, true),

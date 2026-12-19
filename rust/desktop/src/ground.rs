@@ -39,8 +39,10 @@ pub enum Meta {
     /// Rides the ground up and down (ground cover, clutter, civilian
     /// buildings).
     Shift,
-    /// Stays put (bridges).
+    /// Stays put (bridge piers and ramps).
     Fixed,
+    /// A bridge span bay over deck cell `n`: falls with the bridge.
+    Bay(u32),
 }
 
 /// A tree as placed: where it stands and how it is scaled and turned.
