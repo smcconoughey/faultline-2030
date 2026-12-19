@@ -1816,17 +1816,11 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         Mode::Place { def, builders } => {
             let s = cat::cat().building(&def).map_or(2.0, |d| cat::n(d, "size")) as f32;
             let (sx, sz) = snap(s, x, z);
-            let ok = m.submit(if shift {
-                Command::QueueBuild { builders, building_id: def, x: milli(sx), z: milli(sz), rot: m.world.place_rot }
-            } else {
-                Command::Construct {
-                builders,
-                building_id: def,
-                x: milli(sx),
-                z: milli(sz),
-                rot: m.world.place_rot,
-                }
-            });
+            // A new site never pulls a builder off the one it is on: an
+            // idle builder starts it now, a busy one finishes its current
+            // site first and then moves on (up to BUILD_QUEUE waiting).
+            // Shift keeps the placement open for the next site.
+            let ok = m.submit(Command::QueueBuild { builders, building_id: def, x: milli(sx), z: milli(sz), rot: m.world.place_rot });
             if ok && !shift {
                 m.mode = None;
             }
