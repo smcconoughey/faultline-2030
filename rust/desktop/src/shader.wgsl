@@ -30,6 +30,8 @@ struct G {
   cover: vec4<f32>,    // loose ground cover: kind, amount
   leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
   leaf_b: vec4<f32>,
+  heat: array<vec4<f32>, 16>,
+  heat_n: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -278,15 +280,26 @@ struct Ground {
   rut_bump: vec2<f32>,
 };
 
-fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
+fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32, v: vec3<f32>) -> Ground {
   var o: Ground;
   o.col = col0;
   o.rough = rough0;
   o.rut_bump = vec2(0.0);
   let kind = g.cover.x;
   let p = wp.xz;
-  let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
-  let trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
+  let uv0 = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  // 3-step shallow parallax offset on vehicle tracks so deep tank ruts visibly sink
+  // below the snow/sand surface as the camera orbits.
+  let v_off = v.xz / max(v.y, 0.35) * g.misc.y * 0.24;
+  var uv = uv0;
+  var trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
+  if (trail.r > 0.02 && (kind < 1.5 || (kind >= 2.5 && kind < 3.5))) {
+    for (var s = 0; s < 3; s++) {
+      let depth_k = trail.r * 0.33;
+      uv = clamp(uv0 - v_off * depth_k, vec2(0.0), vec2(1.0));
+      trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
+    }
+  }
   let tr = trail.r;
   let e = 1.6 * g.misc.y;
   let tr_x = textureSampleLevel(t_trail, s_clamp, uv + vec2(e * 0.55, 0.0), 0.0).r
@@ -433,6 +446,75 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   return 0.88 + 0.11 * sin(y * 3.3) + 0.07 * sin(y * 8.1 + 1.3);
 }
 
+struct PomRock {
+  a: vec3<f32>,
+  p: vec3<f32>,
+  r: f32,
+  occ: f32,
+};
+
+// 5-step triplanar Parallax Occlusion Mapping + micro-crevice self-shadowing
+// on steep rock faces & mesas, carving genuine craggy relief out of the 2 m grid.
+fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f32>, dist: f32, n2: f32) -> PomRock {
+  let pom_k = (1.0 - smoothstep(55.0, 145.0, dist)) * smoothstep(0.95, 0.55, abs(wn.y));
+  var wp_p = wp;
+  var occ = 1.0;
+  if (pom_k > 0.02) {
+    // Tangent-projected view ray along the rock face for parallax stepping.
+    let v_tan = v - wn * dot(v, wn);
+    let step_dir = v_tan / max(abs(dot(v, wn)), 0.32) * 0.38 * pom_k;
+    let sc = g.tints[2].w;
+    var best_t = 0.0;
+    var best_h = 0.0;
+    var prev_h = 0.5;
+    for (var s = 0; s < 5; s++) {
+      let ft = (f32(s) + 0.5) / 5.0;
+      let q = wp - step_dir * ft;
+      let h_tex = select(
+        textureSampleLevel(t_la, s_rep, q.xy * sc, 2, 0.0).g,
+        textureSampleLevel(t_la, s_rep, q.zy * sc, 2, 0.0).g,
+        abs(wn.x) > abs(wn.z)
+      );
+      let h = clamp(h_tex * 0.65 + (strata(q, n2) - 0.7) * 0.7, 0.0, 1.0);
+      let layer_h = 1.0 - ft;
+      if (h >= layer_h && best_t == 0.0) {
+        let frac = (layer_h - prev_h) / max(h - prev_h + 0.2, 1e-3);
+        best_t = max(ft - 0.2 * clamp(frac, 0.0, 1.0), 0.0);
+        best_h = h;
+      }
+      prev_h = h;
+    }
+    if (best_t == 0.0) {
+      best_t = 0.85;
+      best_h = prev_h;
+    }
+    wp_p = wp - step_dir * best_t;
+    // Sample height slightly toward the sun to self-shadow recessed rock crevices.
+    let l_tan = g.sun.xyz - wn * dot(g.sun.xyz, wn);
+    let ql = wp_p + l_tan * 0.45;
+    let h_sun = select(
+      textureSampleLevel(t_la, s_rep, ql.xy * sc, 2, 0.0).g,
+      textureSampleLevel(t_la, s_rep, ql.zy * sc, 2, 0.0).g,
+      abs(wn.x) > abs(wn.z)
+    );
+    let h_s = clamp(h_sun * 0.65 + (strata(ql, n2) - 0.7) * 0.7, 0.0, 1.0);
+    occ = 1.0 - clamp((h_s - best_h) * 1.1, 0.0, 0.42) * pom_k;
+  }
+  var bw = pow(abs(wn), vec3(5.0));
+  bw = bw / (bw.x + bw.y + bw.z);
+  let qx = lay(2, wp_p.zy, gx.zy, gy.zy);
+  let qz = lay(2, wp_p.xy, gx.xy, gy.xy);
+  let qy = lay(2, wp_p.xz, gx.xz, gy.xz);
+  var o: PomRock;
+  o.a = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
+  o.p = vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x
+    + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y
+    + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z;
+  o.r = qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z;
+  o.occ = occ;
+  return o;
+}
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let suv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
@@ -445,7 +527,9 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   let n3 = nz(p, gx.xz, gy.xz, 0.31).b;
   let n4 = nz(p, gx.xz, gy.xz, 1.7).a;
   let wn = normalize(i.n);
+  let v = normalize(g.eye.xyz - wp);
   let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
+  let is_sand = g.cover.x > 2.5 && g.cover.x < 3.5;
   let l0 = lay(0, p, gx.xz, gy.xz);
   var col = l0.a;
   var pert = vec3(l0.n.x - 0.5, 0.0, l0.n.y - 0.5);
@@ -476,18 +560,12 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
     }
   }
   if (sp.g > 0.004) {
-    var bw = pow(abs(wn), vec3(5.0));
-    bw = bw / (bw.x + bw.y + bw.z);
-    let qx = lay(2, wp.zy, gx.zy, gy.zy);
-    let qz = lay(2, wp.xy, gx.xy, gy.xy);
-    let qy = lay(2, p, gx.xz, gy.xz);
-    let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
-    let pr = vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z;
+    let rk = tri_rock_pom(wp, wn, gx, gy, v, i.w.w, n2);
     let w = hb(sp.g, n3 * 0.5 + n2 * 0.5);
     let st_v = strata(wp, n2);
-    var rock_c = a2 * (0.80 + 0.36 * n2) * st_v;
-    var rock_p = pr * 1.4;
-    var rock_r = qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z;
+    var rock_c = rk.a * (0.80 + 0.36 * n2) * st_v * rk.occ;
+    var rock_p = rk.p * 1.5;
+    var rock_r = rk.r;
     if (is_snow) {
       // Alpine winter mesa: luminous cool granite cliffs, horizontal strata snow shelves,
       // and drifted snow blanketing flat plateaus with dark rock rims poking through.
@@ -509,35 +587,92 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
     pert = mix(pert, rock_p, w);
     rg = mix(rg, rock_r, w);
   }
+  // Organic weathered town/base paving & compacted stone-concrete courtyards
+  // (zero artificial grid lines: photo-scanned worn concrete broken up organically
+  // by biome earth, cracks, sand/snow drifts & damp patches).
   if (sp.a > 0.004) {
     let q = lay(5, p, gx.xz, gy.xz);
-    let seam = min(1.0, step(0.975, fract(wp.x * 0.25)) + step(0.975, fract(wp.z * 0.25)));
-    let a2 = q.a * (0.88 + 0.2 * n2) * (1.0 - 0.3 * seam);
-    let w = smoothstep(0.3, 0.7, sp.a + (n3 - 0.5) * 0.3 * sp.a * (1.0 - sp.a) * 4.0);
-    col = mix(col, a2, w);
-    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.7, w);
-    rg = mix(rg, q.n.z * 0.92, w);
-  }
-  let sb = sp.b + (n3 - 0.5) * 0.035;
-  let rb = smoothstep(0.47, 0.53, sb);
-  if (sb > 0.4) {
-    let q = lay(4, p, gx.xz, gy.xz);
-    var a2 = q.a * (0.85 + 0.22 * n2) * (0.92 + 0.16 * n1);
-    // Weathered lane paint and subtle road-edge dirt/snow shoulder blending.
-    let stripe = smoothstep(0.53, 0.55, sb) * smoothstep(0.61, 0.59, sb) * 0.48 * step(0.24, n2);
-    a2 = mix(a2, vec3(0.72, 0.70, 0.62), stripe);
-    // Snow or windblown sand softly creeps onto road verges so roads feel embedded.
-    let verge = smoothstep(0.66, 0.49, sb) * smoothstep(0.46, 0.55, sb);
+    let crack = smoothstep(0.022, 0.0, abs(n3 - 0.5 + (n2 - 0.5) * 0.45)) * smoothstep(0.32, 0.78, n2);
+    // Broad organic wear patches so courtyards read as aged, irregular paving rather than a grid.
+    let wear = n1 * 0.5 + n2 * 0.35 + n3 * 0.15;
+    var a2 = q.a * (0.86 + 0.24 * n2) * (0.90 + 0.18 * n1) * (1.0 - 0.28 * crack);
+    var pr_c = vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.85;
+    var rg_c = q.n.z * (0.84 + 0.18 * n2);
     if (is_snow) {
-      let edge_snow = verge * smoothstep(0.3, 0.72, n2 * 0.55 + n3 * 0.45);
-      a2 = mix(a2, l0.a * 0.95, edge_snow * 0.72);
-    } else if (g.cover.x > 2.5 && g.cover.x < 3.5) {
-      let edge_sand = verge * smoothstep(0.32, 0.74, n2 * 0.55 + n3 * 0.45);
-      a2 = mix(a2, l0.a * 0.96, edge_sand * 0.55);
+      let drift_c = smoothstep(0.36, 0.74, wear) * (1.0 - smoothstep(0.75, 0.98, sp.a) * 0.55);
+      a2 = mix(a2, l0.a * 0.94, drift_c * 0.78);
+      rg_c = mix(rg_c, l0.n.z, drift_c * 0.7);
+    } else if (is_sand) {
+      // Windblown desert sand & dust sweeping across worn sandstone/concrete plazas.
+      let sand_c = smoothstep(0.34, 0.72, wear);
+      a2 = mix(a2, l0.a * 0.96, sand_c * 0.58);
+      a2 = mix(a2, l0.a * 0.9, crack * 0.65);
+    } else {
+      // Weathered tarmac/concrete patches with earth, subtle lichen & occasional damp puddles.
+      let grime = smoothstep(0.45, 0.82, n2 * 0.6 + n3 * 0.4);
+      a2 = mix(a2, a2 * vec3(0.84, 0.86, 0.78), grime * 0.35);
+      let puddle = smoothstep(0.68, 0.84, n1 * 0.55 + n2 * 0.45) * smoothstep(0.65, 0.95, sp.a) * smoothstep(0.4, 1.2, wp.y);
+      a2 = mix(a2, a2 * 0.68, puddle * 0.62);
+      rg_c = mix(rg_c, 0.10, puddle * 0.85);
+      pr_c = mix(pr_c, vec3(0.0), puddle * 0.8);
     }
-    col = mix(col * mix(1.0, 0.84, smoothstep(0.4, 0.47, sb)), a2, rb);
-    pert = mix(pert, vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.75, rb);
-    rg = mix(rg, q.n.z * 0.88, rb);
+    // Crisp organic breakup: grass/sand/snow grows naturally between buildings instead of
+    // turning the whole yard into semi-transparent grey concrete.
+    let pad_k = smoothstep(0.38, 0.88, sp.a + (wear - 0.5) * 0.42);
+    let w = hb(pad_k, n3 * 0.55 + n2 * 0.45);
+    col = mix(col, a2, w);
+    pert = mix(pert, pr_c, w);
+    rg = mix(rg, rg_c, w);
+  }
+  // Natural weathered asphalt roads: 5-tap filtered splat eliminates diagonal stairsteps,
+  // with gravel/earth verge transitions, dual tire-worn lanes, tar-seam cracks & faded lines.
+  let stx = 1.35 / f32(textureDimensions(t_splat).x);
+  let b_l = textureSampleLevel(t_splat, s_clamp, suv - vec2(stx, 0.0), 0.0).b * (1.0 - i.skirt);
+  let b_r = textureSampleLevel(t_splat, s_clamp, suv + vec2(stx, 0.0), 0.0).b * (1.0 - i.skirt);
+  let b_d = textureSampleLevel(t_splat, s_clamp, suv - vec2(0.0, stx), 0.0).b * (1.0 - i.skirt);
+  let b_u = textureSampleLevel(t_splat, s_clamp, suv + vec2(0.0, stx), 0.0).b * (1.0 - i.skirt);
+  let b_sm = (sp.b * 2.0 + b_l + b_r + b_d + b_u) / 6.0;
+  let sb = b_sm + (n3 - 0.5) * 0.022;
+  let rb = smoothstep(0.47, 0.54, sb);
+  if (sb > 0.34) {
+    let q = lay(4, p, gx.xz, gy.xz);
+    let rgrad = vec2(b_r - b_l, b_u - b_d);
+    let rlen = length(rgrad);
+    let r_across = select(vec2(1.0, 0.0), rgrad / max(rlen, 1e-4), rlen > 1e-4);
+    var a2 = q.a * (0.84 + 0.22 * n2) * (0.92 + 0.16 * n1);
+    var pr_r = vec3(q.n.x - 0.5, 0.0, q.n.y - 0.5) * 0.72;
+    var rg_r = q.n.z * 0.88;
+    // Dual rubber-polished tire-wear wheel tracks along each lane.
+    let wheel = smoothstep(0.58, 0.74, b_sm) * smoothstep(0.95, 0.78, b_sm);
+    a2 = mix(a2, a2 * 0.82, wheel * 0.52);
+    rg_r = mix(rg_r, 0.46, wheel * 0.5);
+    // Glossy dark bitumen crack-filler seams ("tar snakes") across aged asphalt.
+    let tar = smoothstep(0.017, 0.0, abs(n2 - 0.5 + (n3 - 0.5) * 0.28)) * smoothstep(0.56, 0.72, b_sm);
+    a2 = mix(a2, a2 * 0.46, tar * 0.72);
+    rg_r = mix(rg_r, 0.20, tar * 0.75);
+    // Single thin weathered shoulder line (subtle, worn by traffic and weather).
+    let edge_paint = smoothstep(0.555, 0.57, b_sm) * smoothstep(0.595, 0.58, b_sm) * smoothstep(0.25, 0.72, n2) * 0.34;
+    a2 = mix(a2, vec3(0.68, 0.66, 0.58), edge_paint);
+    // Natural dusty gravel / earth shoulder transition (no bright plastic double-curb).
+    let gravel_edge = smoothstep(0.36, 0.48, sb) * smoothstep(0.58, 0.49, sb);
+    let gravel_col = mix(col * 0.76, q.a * 1.15, 0.45) * (0.85 + 0.3 * n3);
+    col = mix(col, gravel_col, gravel_edge * (0.65 + 0.35 * n2));
+    // Subtle asphalt lip normal where tarmac meets shoulder gravel.
+    let lip_k = smoothstep(0.46, 0.50, sb) * smoothstep(0.55, 0.505, sb);
+    pr_r += vec3(r_across.x, 0.0, r_across.y) * lip_k * 0.22;
+    // Snow or windblown sand softly encroaches over frayed road shoulders.
+    let verge = smoothstep(0.68, 0.47, b_sm) * smoothstep(0.43, 0.54, b_sm);
+    if (is_snow) {
+      let edge_snow = verge * smoothstep(0.26, 0.68, n2 * 0.55 + n3 * 0.45);
+      a2 = mix(a2, l0.a * 0.95, edge_snow * 0.80);
+      rg_r = mix(rg_r, 0.74, edge_snow * 0.6);
+    } else if (is_sand) {
+      let edge_sand = verge * smoothstep(0.26, 0.68, n2 * 0.55 + n3 * 0.45);
+      a2 = mix(a2, l0.a * 0.96, edge_sand * 0.68);
+    }
+    col = mix(col, a2, rb);
+    pert = mix(pert, pr_r, rb);
+    rg = mix(rg, rg_r, rb);
   }
   // Slopes: on winter maps, transition gracefully through frosted alpine scree into
   // striated granite (never beige-green mud!); on other biomes, eroded earth -> rock.
@@ -565,14 +700,9 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   }
   let steep = smoothstep(select(0.9, 0.87, is_snow), select(0.78, 0.71, is_snow), wn.y) * open * (1.0 - sp.g);
   if (steep > 0.004) {
-    var bw = pow(abs(wn), vec3(5.0));
-    bw = bw / (bw.x + bw.y + bw.z);
-    let qx = lay(2, wp.zy, gx.zy, gy.zy);
-    let qz = lay(2, wp.xy, gx.xy, gy.xy);
-    let qy = lay(2, p, gx.xz, gy.xz);
-    let a2 = qx.a * bw.x + qy.a * bw.y + qz.a * bw.z;
+    let rk = tri_rock_pom(wp, wn, gx, gy, v, i.w.w, n2);
     let w = hb(steep, n3 * 0.5 + n2 * 0.5);
-    var rock_c = a2 * (0.80 + 0.36 * n2) * strata(wp, n2);
+    var rock_c = rk.a * (0.80 + 0.36 * n2) * strata(wp, n2) * rk.occ;
     if (is_snow) {
       rock_c = mix(rock_c, vec3(lumi(rock_c)) * vec3(0.86, 0.92, 1.04), 0.42) * 1.24;
       // Snow caught on narrow rocky ledges.
@@ -580,8 +710,8 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
       rock_c = mix(rock_c, l0.a * 0.96, ledge * 0.68);
     }
     col = mix(col, rock_c, w);
-    pert = mix(pert, (vec3(0.0, qx.n.y - 0.5, qx.n.x - 0.5) * bw.x + vec3(qy.n.x - 0.5, 0.0, qy.n.y - 0.5) * bw.y + vec3(qz.n.x - 0.5, qz.n.y - 0.5, 0.0) * bw.z) * 1.45, w);
-    rg = mix(rg, qx.n.z * bw.x + qy.n.z * bw.y + qz.n.z * bw.z, w);
+    pert = mix(pert, rk.p * 1.5, w);
+    rg = mix(rg, rk.r, w);
   }
   // Big soft biome colour variation patches so terrain reads organically.
   if (g.patches.w > 0.0) {
@@ -599,7 +729,7 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   }
   let lo = smoothstep(1.9, 0.8, wp.y) * smoothstep(0.1, 0.5, wp.y);
   col = col * mix(1.0, 0.89, lo);
-  let gc = ground_cover(col, rg, wp, sp, gx.xz, gy.xz, n2, n4);
+  let gc = ground_cover(col, rg, wp, sp, gx.xz, gy.xz, n2, n4, v);
   col = gc.col;
   rg = gc.rough;
   // Relief prominence shading: sunlit crests catch warmth, hollows hold subtle cool shade.
@@ -620,7 +750,6 @@ fn strata(wp: vec3<f32>, n: f32) -> f32 {
   }
   let wl = normalize(vec3(wn.x * 1.45, wn.y, wn.z * 1.45));
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
-  let v = normalize(g.eye.xyz - wp);
   let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
   // Subtle crystalline ice micro-sparkle glints on sunlit snow.
@@ -948,9 +1077,22 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
       albedo = mix(albedo, g.env_gnd.rgb, foot * 0.35);
     }
   }
-  let metal = select(i.mat.z, 0.0, fol);
+  var metal = select(i.mat.z, 0.0, fol);
   let emis = select(i.mat.w, 0.0, fol);
   let v = normalize(g.eye.xyz - i.w.xyz);
+  // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
+  // on painted military armor bevels, turret ridges, ERA blocks & hatches.
+  let geom_n = normalize(i.n);
+  let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
+  if (!fol && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
+    let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.30, 0.78, wr) * (1.0 - du * 0.7);
+    albedo = mix(albedo, vec3(0.46, 0.48, 0.52), chip * 0.52);
+    metal = mix(metal, 0.80, chip * 0.65);
+    rough = mix(rough, 0.22, chip * 0.65);
+  }
+  // Multi-coat armored optical glass & cockpit canopies (explicitly tagged low-roughness
+  // metallic dark-teal viewports on helicopters, tanks & vehicles).
+  let is_glass = !fol && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
   var n = wn;
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
@@ -966,6 +1108,14 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   }
   let sh = shadow(i.w.xyz, wn, i.p.xy) * clouds(i.w.xyz);
   var c = shade(albedo, n, v, rough, metal, select(0.92, 0.58, fol), sh);
+  if (is_glass) {
+    let ndv_g = max(dot(n, v), 0.0);
+    let fr_g = 0.06 + 0.94 * pow(1.0 - ndv_g, 4.0);
+    let ref_g = reflect(-v, n);
+    let sky_g = mix(g.env_hor.rgb, g.env_top.rgb, clamp(ref_g.y * 1.4, 0.0, 1.0));
+    let sun_g = pow(max(dot(ref_g, g.sun.xyz), 0.0), 160.0) * sh;
+    c += sky_g * vec3(0.68, 0.88, 1.08) * fr_g * 0.85 + g.sun_col.rgb * sun_g * 1.65;
+  }
   // Subtle near-ground cavity grounding on vehicles and buildings.
   if (!fol) {
     let gnd_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, i.obj.y)) * mix(0.84, 1.0, smoothstep(-0.5, 0.3, wn.y));
@@ -976,8 +1126,9 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let sss_k = select(1.0, 0.45, is_snow_card);
     c += albedo * g.sun_col.rgb * (back * 0.55 * sss_k * sh / PI);
   }
-  // True HDR emissive lights & muzzle flashes (trigger soft physical bloom in blit.wgsl).
-  c += albedo * emis * 4.6 + vec3(1.0, 0.80, 0.48) * i.pc.w * 2.4;
+  // Jewel-crisp HDR headlights, taillights, aircraft nav strobes, windows & muzzle flashes.
+  let em_boost = select(4.5, 4.9, mode < 0.5);
+  c += albedo * emis * em_boost + vec3(1.0, 0.80, 0.48) * i.pc.w * 2.5;
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
@@ -1055,10 +1206,17 @@ struct FxV {
   let weather = kind > 5.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let len = length(axis.xyz);
+  var is_ground_decal = false;
   if (card) {
     wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
   } else if (kind > 2.5 && !weather) {
-    wp = ctr + vec3(c.x * s * 0.5, 0.0, c.y * s * 0.5);
+    // Ground rings & blast craters conform to terrain elevation at each corner so
+    // sloped ground never hard-clips half a crater quad.
+    let gx = ctr.x + c.x * s * 0.5;
+    let gz = ctr.z + c.y * s * 0.5;
+    let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
+    wp = vec3(gx, gy, gz);
+    is_ground_decal = true;
   } else if ((kind > 1.5 && !weather) || (weather && len > 1e-4)) {
     let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
     let across = normalize(cross(ax, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
@@ -1068,6 +1226,10 @@ struct FxV {
   }
   var o: FxV;
   o.p = g.vp * vec4(wp, 1.0);
+  if (is_ground_decal) {
+    // Slight clip-space depth pull toward camera so ground decals never z-fight terrain.
+    o.p.z = max(o.p.z - 0.00045 * o.p.w, 0.0);
+  }
   o.uv = c;
   o.col = col;
   o.kind = kind;
@@ -1191,18 +1353,45 @@ struct FxV {
   }
 
   if (i.kind < 5.5) {
-    // Gritty ragged blast scorch crater on the ground.
+    // Persistent 3D normal-mapped blast crater decal: concave shadowed pit,
+    // sunlit raised jagged ejecta rim, radial scorch streaks & glowing fresh embers.
     if (r >= 1.0) {
       discard;
     }
     let cr = cos(rot);
     let sr = sin(rot);
     let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
-    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.65 + vec2(seed * 6.3, seed * 4.1), 0.0).r;
-    let q = smoothstep(1.0, 0.08, r + (n - 0.5) * 0.35);
-    let a = q * q * i.col.a;
-    let base = srgb_dec(clamp(i.col.rgb / max(i.col.a, 1e-4), vec3(0.0), vec3(1.0)));
-    return vec4(base * a, a);
+    let ang = atan2(ruv.y, ruv.x);
+    let rays = textureSampleLevel(t_noise, s_rep, vec2(ang * 0.6 + seed * 3.1, r * 0.35 + seed * 1.7), 0.0).r;
+    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.75 + vec2(seed * 6.3, seed * 4.1), 0.0).r;
+    let rr = r + (n - 0.5) * 0.24 + (rays - 0.5) * 0.18 * smoothstep(0.35, 0.95, r);
+    let mask = smoothstep(1.0, 0.18, rr);
+    let a = mask * mask * i.col.a;
+    if (a < 0.005) {
+      discard;
+    }
+    // World-space concave bowl + raised outer rim normal (quad lies flat in XZ).
+    let dir2 = i.uv / max(r, 1e-3);
+    // Inside r < 0.55 slopes downward into pit (-dir2); 0.55..0.82 forms raised ejecta lip (+dir2).
+    let bowl_slope = mix(-1.15 * smoothstep(0.08, 0.52, r), 0.85 * smoothstep(0.92, 0.64, r), smoothstep(0.46, 0.66, r));
+    let cn = normalize(vec3(dir2.x * bowl_slope + (n - 0.5) * 0.4, 1.0, dir2.y * bowl_slope + (rays - 0.5) * 0.4));
+    let ndl = max(dot(cn, g.sun.xyz), 0.0);
+    // Deep charred core transitioning to upturned earth/ash ejecta rim.
+    let pit = 1.0 - smoothstep(0.18, 0.58, rr);
+    let rim_band = smoothstep(0.42, 0.62, rr) * smoothstep(0.92, 0.66, rr);
+    let dirt_c = mix(g.env_gnd.rgb * 0.42, vec3(0.13, 0.11, 0.09), 0.55);
+    let char_c = vec3(0.025, 0.023, 0.022);
+    var alb = mix(dirt_c, char_c, clamp(pit * 0.92 + (1.0 - rim_band) * 0.45, 0.0, 1.0));
+    alb *= (0.72 + 0.55 * n);
+    let pit_ao = mix(1.0, 0.42, pit);
+    var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * pit_ao;
+    // Glowing hot cooling embers inside brand-new blast craters.
+    let fresh = 1.0 - smoothstep(0.0, 0.055, age);
+    let embers = fresh * pit * smoothstep(0.55, 0.88, n * 0.7 + rays * 0.3);
+    lit += vec3(3.2, 0.85, 0.14) * embers;
+    let fw = fow_at(i.w.xz);
+    let out_c = finish(lit, i.w.w, mix(0.08, 1.0, fw), i.w.xyz);
+    return vec4(out_c * a, a);
   }
 
   if (i.kind < 6.5) {
