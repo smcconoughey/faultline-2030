@@ -14,6 +14,9 @@ use std::time::Instant;
 pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
+    /// Building sites seen, and their ids.
+    sites: Arc<Vec<[f32; 4]>>,
+    sites_seen: std::collections::HashSet<EntityId>,
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
@@ -191,6 +194,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (m.map_id.clone(), Arc::new(w))
         });
         m.world.views.clear();
+        m.world.sites = Arc::default();
+        m.world.sites_seen.clear();
         m.world.fow.clear();
     }
     MAP.with(|w| *w.borrow_mut() = m.world.map3d.as_ref().map(|w| w.1.clone()));
@@ -335,6 +340,24 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut units: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Building sites we know of, for the worn ground round them.
+    let mut new_sites = Vec::new();
+    for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
+        if m.world.sites_seen.contains(&e.id) || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+            continue;
+        }
+        let Some(d) = cat::def_of(e).filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
+        let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) {
+            m.world.sites_seen.insert(e.id);
+            new_sites.push([e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32]);
+        }
+    }
+    if !new_sites.is_empty() {
+        let mut all = (*m.world.sites).clone();
+        all.extend(new_sites);
+        m.world.sites = Arc::new(all);
+    }
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
     let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
         let e = g.entities.get(&id);
@@ -1082,6 +1105,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
+                sites: m.world.sites.clone(),
             },
         )));
     } else {
