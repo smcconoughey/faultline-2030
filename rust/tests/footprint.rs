@@ -156,7 +156,9 @@ fn naval_yards_fit_most_of_the_shore_and_face_the_water() {
         let (mut coast, mut near) = (0, 0);
         for cz in 1..n - 1 {
             for cx in 1..n - 1 {
+                // A bridge deck over the water is not shore.
                 if !t.walkable_cell(cx, cz, false)
+                    || t.bridge_cell(cx, cz)
                     || ![(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| t.water_body(cx + a, cz + b) != 0)
                 {
                     continue;

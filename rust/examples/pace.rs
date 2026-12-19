@@ -49,7 +49,8 @@ fn main() {
     let fs: Vec<Faction> = a.get(5).map(String::as_str).unwrap_or("c,m").split(',').map(faction).collect();
     let cat = GameCatalog::embedded();
     let players = fs.iter().enumerate().map(|(i, f)| PlayerConfig { faction: *f, team: i as u8, starting_credits: 5000 }).collect();
-    let mut g = Game::new_on_map(Config { seed, half_extent_milli: 1, players }, map).unwrap();
+    let spots: Vec<Option<usize>> = if std::env::var("FL_SWAP").is_ok() { vec![Some(1), Some(0)] } else { vec![] };
+    let mut g = Game::new_on_map_at(Config { seed, half_extent_milli: 1, players }, map, &spots).unwrap();
     let mut rows: Vec<Row> = fs.iter().map(|_| Row { last: 5000, ..Row::default() }).collect();
     let (mut ms, mut worst, mut slow) = (Vec::new(), 0f64, 0u32);
     let mut bucket = (0f64, 0u32);

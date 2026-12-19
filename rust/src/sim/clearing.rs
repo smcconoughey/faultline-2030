@@ -64,7 +64,7 @@ fn pinned(t: &TerrainMap, ix: i32, iz: i32) -> bool {
         }
         if matches!(
             t.blocker(cx as usize, cz as usize),
-            Some(1 | crate::terrain::BRIDGE)
+            Some(1 | crate::terrain::BRIDGE | crate::terrain::BROKEN)
         ) {
             return true;
         }

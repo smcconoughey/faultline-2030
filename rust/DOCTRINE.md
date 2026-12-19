@@ -74,7 +74,7 @@ assault groups take the ground. Armor use has fallen sharply since 2023.
 
 | Domain | How it shows |
 | --- | --- |
-| Faction | Infantry 15% cheaper (was 10%) but now 10% less health; artillery fires 15% faster; units gain veterancy 20% faster (battle-hardened). |
+| Faction | Infantry 15% cheaper (was 10%); the 10% health cut was dropped in the Dec 19 balance pass; artillery fires 15% faster; units gain veterancy 20% faster (battle-hardened). |
 | Generals | Guards Tank Army is now cope cages and ERA (tanks +15% health, 10% cheaper) and Rocket Troops add Iskander recharge, no longer copies of China's. |
 | Bot | Counts as a mass army; more Shturm, Msta, Lancet, Orlan and Krasukha, fewer tanks; prefers Fire Superiority, then Glide Bombs. |
 | Air | Atlant-B armored bombardment airship (`data/airships.json`), a fictional 2030 military build of RosAeroSystems' Atlant heavy-lift airship: crawls in at 4.5 m/s, armor plate cuts rifle and autocannon damage by 65%, carpet-bombs the ground beneath (pins infantry) and falls in a fireball. Massed fires, delivered from the sky. |

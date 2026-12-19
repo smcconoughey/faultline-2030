@@ -28,6 +28,9 @@ pub struct Prefs {
     pub edge_scroll: bool,
     /// Graphics Low: no ambient occlusion or bloom (older or weaker GPUs).
     pub low_graphics: bool,
+    /// Your player colour (index into the palette): the setup screen and
+    /// multiplayer lobbies give it to your seat when it is free.
+    pub color: u8,
 }
 
 impl Default for Prefs {
@@ -44,6 +47,7 @@ impl Default for Prefs {
             scroll: 1.0,
             edge_scroll: true,
             low_graphics: false,
+            color: 0,
         }
     }
 }
@@ -59,6 +63,9 @@ impl Prefs {
         }
     }
     fn sanitize(&mut self) {
+        if self.color >= faultline_core::MAX_COLORS {
+            self.color = 0;
+        }
         let unit = |v: f32, d: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { d };
         let d = Self::default();
         self.unit_scale = if self.unit_scale.is_finite() {
@@ -121,6 +128,21 @@ pub fn set(mut p: Prefs) {
     if let Some(path) = path() {
         if let Ok(s) = serde_json::to_string_pretty(&p) {
             let _ = crate::career::write_atomic(&path, s.as_bytes());
+        }
+    }
+}
+
+/// Your favourite player colour.
+pub fn color() -> usize {
+    usize::from(get().color)
+}
+/// Remember `c` as your colour for the next games.
+pub fn set_color(c: usize) {
+    let mut p = get();
+    if let Ok(c) = u8::try_from(c) {
+        if p.color != c {
+            p.color = c;
+            set(p);
         }
     }
 }

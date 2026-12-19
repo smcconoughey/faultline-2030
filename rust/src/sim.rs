@@ -31,6 +31,7 @@ mod tow;
 mod weapons;
 pub mod covert;
 mod airships;
+pub mod bridges;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
 mod upgrades;
@@ -523,6 +524,12 @@ pub enum Order {
     Clear {
         x: i32,
         z: i32,
+    },
+    /// Builders: rebuild or patch up bridge `bridge` (`repair`); units with
+    /// heavy weapons: fire on it until it falls (see `bridges.rs`).
+    Bridge {
+        bridge: u32,
+        repair: bool,
     },
 }
 
@@ -1048,6 +1055,13 @@ pub enum Command {
     Queue {
         cmd: Box<Command>,
     },
+    /// Builders rebuild or patch up bridge `bridge` (`repair`), or units
+    /// with heavy weapons fire on it until it falls.
+    Bridge {
+        ids: Vec<EntityId>,
+        bridge: u32,
+        repair: bool,
+    },
 }
 
 /// Construction sites a builder can hold queued behind its current job.
@@ -1198,6 +1212,12 @@ pub struct Game {
     pub people: Vec<Person>,
     #[serde(default)]
     pub people_seq: u32,
+    /// The map's bridges (see `bridges.rs`).
+    #[serde(default)]
+    pub bridges: Vec<bridges::Bridge>,
+    /// Units that went down with a bridge, to die next tick.
+    #[serde(default)]
+    pub bridge_falls: Vec<EntityId>,
     next_id: EntityId,
 }
 
@@ -1227,7 +1247,14 @@ pub enum GameEvent {
         kind: DamageKind,
         splash_milli: i32,
         hit: bool,
+        /// The round's full damage (what a bridge it lands on takes a share of).
+        #[serde(default)]
+        damage: i32,
     },
+    /// A bridge fell (see `bridges.rs`).
+    BridgeDown { bridge: u32, at: (i32, i32) },
+    /// A bridge was rebuilt, by builders of `owner`'s.
+    BridgeRebuilt { bridge: u32, at: (i32, i32), owner: Option<usize> },
     /// A power's bomb or charge went off.
     Blast { at: (i32, i32), r: i32, kind: DamageKind },
     /// A civilian was won over and became `agent`.
@@ -1586,6 +1613,8 @@ impl Game {
             round_seq: 0,
             people: Vec::new(),
             people_seq: 0,
+            bridges: Vec::new(),
+            bridge_falls: Vec::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1658,6 +1687,7 @@ impl Game {
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
         game.grade_civ_sites();
+        game.init_bridges();
         game.vision = Vision::new(
             terrain.half_extent_milli,
             game.players
@@ -2014,6 +2044,7 @@ impl Game {
                 self.queue_build(owner, &builders, &building_id, x, z, rot)
             }
             Command::Clear { ids, x, z } => self.order_clear(owner, &ids, x, z),
+            Command::Bridge { ids, bridge, repair } => self.order_bridge(owner, &ids, bridge, repair),
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -2067,6 +2098,7 @@ impl Game {
                     | Command::Aim { .. }
                     | Command::QueueBuild { .. }
                     | Command::Clear { .. }
+                    | Command::Bridge { .. }
                     | Command::Queue { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
@@ -3202,8 +3234,10 @@ impl Game {
         let mut builders_working = Vec::new();
         // Blasts from this tick on knock trees down (see the end).
         let events_from = self.events.len();
+        self.take_bridge_falls(&mut damage);
         if self.map.is_some() {
             self.update_clearing();
+            self.update_bridges();
             self.update_fieldworks();
             self.update_autonomy();
         }
@@ -3297,10 +3331,10 @@ impl Game {
             if entity.cooldown > 0 && entity.tac.rush_until > tick && tick % 3 == 0 {
                 entity.cooldown -= 1;
             }
-            // Overcharge: base defenses reload 25% faster.
+            // Overcharge: base defenses reload 20% faster.
             if entity.cooldown > 0
                 && entity.kind == EntityKind::Building
-                && tick % 4 == 0
+                && tick % 5 == 0
                 && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
             {
                 entity.cooldown -= 1;
@@ -3366,8 +3400,8 @@ impl Game {
                 continue;
             }
             match entity.order.clone() {
-                Order::Clear { .. } => {
-                    // update_clearing picks the cell; here it only walks.
+                Order::Clear { .. } | Order::Bridge { .. } => {
+                    // update_clearing / update_bridges pick the spot; here it only walks.
                     if let Some((gx, gz)) = entity.tac.clear_go {
                         move_unit(entity, gx, gz, terrain, &blocked);
                     }
@@ -4095,8 +4129,8 @@ impl Game {
                         let k = handicap.get(entity.owner).map_or(1000, |h| h.0) as u64;
                         let steps = ((tick + 1) * k / 1000 - tick * k / 1000) as u32;
                         item.ticks_remaining = item.ticks_remaining.saturating_sub(steps);
-                        // Overcharge: production runs 25% faster.
-                        if tick % 4 == 0
+                        // Overcharge: production runs 20% faster.
+                        if tick % 5 == 0
                             && item.ticks_remaining > 1
                             && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
                         {
@@ -4164,8 +4198,12 @@ impl Game {
                 .and_then(|def| def["size"].as_f64())
                 .unwrap_or(2.0) as i32
                 * 1000;
-            let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
-            let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
+            // Out the front, toward the middle of the map, into the lane the
+            // bot's base layout keeps free (the same for every start spot).
+            let (fx, fz) = front_dir(x, z);
+            let out = f64::from(radius + 2500);
+            let x = (x + (fx * out) as i32).clamp(-self.half_extent_milli, self.half_extent_milli);
+            let z = (z + (fz * out) as i32).clamp(-self.half_extent_milli, self.half_extent_milli);
             let (x, z) = self.naval_spawn(building, &item.unit_id).unwrap_or((x, z));
             let rally = source.rally;
             let dark = source.dark;
@@ -4553,6 +4591,7 @@ impl Game {
             }
         }
         self.fell_trees(events_from);
+        self.bridge_blasts(events_from);
         self.advance_orders();
         self.tick += 1;
         if self.map.is_some() && self.tick % u64::from(TICKS_PER_SECOND) == 0 {
@@ -4748,6 +4787,11 @@ impl Game {
             mix(&mut h, u64::from(t.revision));
             mix(&mut h, t.fallen.len() as u64);
         }
+        for b in &self.bridges {
+            mix(&mut h, b.hp as u64);
+            mix(&mut h, b.paid as u64);
+            mix(&mut h, u64::from(b.down));
+        }
         mix(&mut h, self.entities.len() as u64);
         for e in self.entities.values() {
             for v in [
@@ -4881,6 +4925,11 @@ impl Game {
                     mix(&mut h, *x as u64);
                     mix(&mut h, *z as u64);
                 }
+                Order::Bridge { bridge, repair } => {
+                    mix(&mut h, 10);
+                    mix(&mut h, u64::from(*bridge));
+                    mix(&mut h, u64::from(*repair));
+                }
             }
             mix(&mut h, e.kind as u64);
             mix(&mut h, u64::from(e.facing));
@@ -4948,6 +4997,18 @@ impl Game {
 /// Which map start each player takes: the asked-for ones first, then the
 /// lowest free start for everyone else. Two players on one start, or a
 /// start past the 16-player limit, is an error.
+/// Unit vector from a building at (x, z) toward the middle of the map: the
+/// side its units come out of. +z for one at the centre.
+pub(crate) fn front_dir(x: i32, z: i32) -> (f64, f64) {
+    let (dx, dz) = (-f64::from(x), -f64::from(z));
+    let len = dx.hypot(dz);
+    if len < 1.0 {
+        (0.0, 1.0)
+    } else {
+        (dx / len, dz / len)
+    }
+}
+
 pub(crate) fn assign_starts(players: usize, spots: &[Option<usize>]) -> Result<Vec<usize>, GameError> {
     let asked: Vec<Option<usize>> = (0..players).map(|i| spots.get(i).copied().flatten()).collect();
     let mut taken = std::collections::BTreeSet::new();

@@ -19,7 +19,7 @@ pub mod traversal;
 pub use career::{Career, MatchAward};
 pub use data::{CatalogCounts, GameCatalog, MapLayout, MapPoint};
 pub use lan::{
-    LanAdvertisement, LanClient, LanEvent, LanHost, LanScanner, MatchRules, SeatSetup, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT, DIRECTORY_PAD,
+    LanAdvertisement, LanClient, LanEvent, LanHost, LanScanner, MatchRules, SeatSetup, MAX_COLORS, DEFAULT_DISCOVERY_PORT, DEFAULT_TCP_PORT, DIRECTORY_PAD,
     SEAT_RESERVATION, TAKEOVER_LEVEL,
     LAN_PROTOCOL,
 };
