@@ -100,9 +100,38 @@ jobs:
           gh release upload desktop-latest "Faultline2030-macos-arm64.zip#Faultline2030-macos-arm64.zip (build $GITHUB_SHA)" --clobber
           gh release delete-asset desktop-latest Faultline2030-macos-universal.zip -y || true
 
+  # The match service for tools/matchservice/install.sh (static Linux builds).
+  matchservice:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, arch: x64 }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked --bin matchmaker --target ${{ matrix.target }}
+      - run: cp target/${{ matrix.target }}/release/matchmaker faultline-matchmaker-linux-${{ matrix.arch }}
+      - name: Publish to desktop-latest
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest --prerelease --target "$GITHUB_SHA" --title "Faultline 2030 desktop (latest build)" --notes "Desktop test builds." || true
+          gh release upload desktop-latest "faultline-matchmaker-linux-${{ matrix.arch }}" --clobber
+
   release:
     if: github.event_name != 'pull_request'
-    needs: [windows, macos]
+    needs: [windows, macos, matchservice]
     runs-on: ubuntu-latest
     steps:
       - name: Point desktop-latest at this commit

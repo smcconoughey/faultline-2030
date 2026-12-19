@@ -27,7 +27,7 @@ use crate::traversal::{self, PathKind, Route};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -584,6 +584,12 @@ pub struct LanHost {
     traversal_stop: Arc<AtomicBool>,
     /// Introductions answered lately (rate limit).
     introductions: VecDeque<Instant>,
+    /// Answering guests on the public boards (no-server internet play).
+    signal_stop: Option<Arc<AtomicBool>>,
+    /// The match service as the host typed it, put in invites.
+    pub invite_service: Option<String>,
+    /// Our public IPv4 address, once a STUN server has told us.
+    public_ip: Arc<Mutex<Option<IpAddr>>>,
     portmap: Option<crate::portmap::PortMapper>,
     advertised_ext_port: u16,
 }
@@ -704,6 +710,9 @@ impl LanHost {
             traversal_rx,
             traversal_stop: Arc::new(AtomicBool::new(false)),
             introductions: VecDeque::new(),
+            signal_stop: None,
+            invite_service: None,
+            public_ip: Arc::new(Mutex::new(None)),
             portmap: None,
             advertised_ext_port: 0,
         })
@@ -921,6 +930,67 @@ impl LanHost {
             self.portmap = Some(crate::portmap::PortMapper::start(self.tcp_port));
         }
     }
+    /// Let guests on the internet join with the [`invite`](Self::invite)
+    /// and no match service: they trade addresses with us on public
+    /// message boards and punch through both routers. Also learns our
+    /// public address (for the router port in the invite, see
+    /// [`open_router_port`](Self::open_router_port)).
+    pub fn open_internet(&mut self) {
+        if let Some(old) = self.signal_stop.take() {
+            old.store(true, Ordering::Relaxed);
+        }
+        if !crate::signal::enabled() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        crate::signal::serve(
+            crate::signal::Rendezvous::new(&self.room, &self.code),
+            self.traversal_tx.clone(),
+            stop.clone(),
+        );
+        self.signal_stop = Some(stop);
+        let public = self.public_ip.clone();
+        thread::spawn(move || {
+            if let Ok(s) = UdpSocket::bind(("0.0.0.0", 0)) {
+                if let Some(a) = crate::signal::reflexive(&s, Duration::from_secs(3)) {
+                    *public.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.ip());
+                }
+            }
+        });
+    }
+
+    /// The line guests paste to join: works on this network, and over the
+    /// internet with no server (and through [`invite_service`]
+    /// (Self::invite_service), the match service as typed, when set).
+    pub fn invite(&self) -> crate::traversal::Invite {
+        let service = self.invite_service.as_deref();
+        let mut addresses = Vec::new();
+        if let Some(ip) = crate::portmap::local_ipv4() {
+            addresses.push(SocketAddr::from((ip, self.tcp_port)));
+        }
+        if let Some(crate::portmap::MapState::Mapped { external_ip, external_port, double_nat: false, .. }) = self.router_port() {
+            let ip = external_ip
+                .map(IpAddr::V4)
+                .or(*self.public_ip.lock().unwrap_or_else(|e| e.into_inner()))
+                .or(self.public_address.map(|a| a.ip()));
+            if let Some(ip) = ip {
+                let a = SocketAddr::new(ip, external_port);
+                if !addresses.contains(&a) {
+                    addresses.push(a);
+                }
+            }
+        }
+        crate::traversal::Invite {
+            room: self.room.clone(),
+            code: self.code.clone(),
+            addresses,
+            service: service.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+        }
+    }
+    /// Our public address as a STUN server saw it (no-server internet play).
+    pub fn public_ip(&self) -> Option<IpAddr> {
+        *self.public_ip.lock().unwrap_or_else(|e| e.into_inner())
+    }
     pub fn router_port(&self) -> Option<crate::portmap::MapState> {
         self.portmap.as_ref().map(|m| m.state())
     }
@@ -1057,6 +1127,7 @@ impl LanHost {
         let mut buf = [0u8; 2048];
         let mut token = None;
         let mut republish = false;
+        let mut reopen = false;
         let mut guests = Vec::new();
         for _ in 0..32 {
             match socket.recv_from(&mut buf) {
@@ -1076,6 +1147,7 @@ impl LanHost {
                         Some("room-taken") => {
                             self.room = make_room();
                             republish = true;
+                            reopen = self.signal_stop.is_some();
                         }
                         Some("guest") => {
                             let ticket = msg["ticket"].as_str().unwrap_or("");
@@ -1113,6 +1185,9 @@ impl LanHost {
         }
         if republish {
             let _ = self.publish_directory();
+        }
+        if reopen {
+            self.open_internet();
         }
     }
 
@@ -1718,6 +1793,9 @@ impl LanHost {
 impl Drop for LanHost {
     fn drop(&mut self) {
         self.traversal_stop.store(true, Ordering::Relaxed);
+        if let Some(s) = &self.signal_stop {
+            s.store(true, Ordering::Relaxed);
+        }
         // Tell everyone the match is over so they do not try to reconnect.
         self.broadcast(json!({"type":"host-left"}));
     }
@@ -2147,6 +2225,18 @@ impl LanClient {
         Self::connect_route(Route::room(service, room), code, name, None, timeout)
     }
 
+    /// Join with an invite: direct addresses, the public boards and the
+    /// match service (already looked up, if the invite names one) all at
+    /// once; the first path that works wins.
+    pub fn connect_invite(
+        invite: &crate::traversal::Invite,
+        service: Option<SocketAddr>,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        Self::connect_route(invite.route(service), &invite.code, name, None, timeout)
+    }
+
     /// Join a host by any [`Route`].
     pub fn connect_route(
         route: Route,
@@ -2386,7 +2476,13 @@ impl LanClient {
             self.resume_token.clone(),
         );
         // Through the match service the relay may be needed: allow for it.
-        let wait = if route.service.is_some() { ROOM_RECONNECT_TIMEOUT } else { RECONNECT_TIMEOUT };
+        let wait = if route.signal.is_some() {
+            crate::signal::PUNCH_TIME
+        } else if route.service.is_some() {
+            ROOM_RECONNECT_TIMEOUT
+        } else {
+            RECONNECT_TIMEOUT
+        };
         let spawned = thread::Builder::new()
             .name("lan-reconnect".into())
             .spawn(move || {
