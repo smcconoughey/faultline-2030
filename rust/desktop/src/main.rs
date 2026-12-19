@@ -477,8 +477,7 @@ impl Match {
                         format!(" Internet room {}{router}.", h.room())
                     };
                     format!(
-                        "Game open. Join code {}.{internet} Players {}/{}. Waiting for players…",
-                        h.join_code(),
+                        "Game open: send the invite below.{internet} Players {}/{}. Waiting for players…",
                         h.connected_players(),
                         h.player_capacity()
                     )
@@ -795,12 +794,21 @@ impl App {
         if std::env::var_os("FL_OPTIONS").is_some() {
             app.screen = Screen::Options;
         }
+        // FL_MULTI=1 opens the Multiplayer screen (screenshots).
+        if std::env::var_os("FL_MULTI").is_some() {
+            app.screen = Screen::Multi;
+        }
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
         // player seat, one medium AI) straight into the lobby.
+        // FL_LAN_YOU=<n> puts you on map start n instead of 1.
         if let Ok(map) = std::env::var("FL_LAN_HOST") {
             let mut s = menu::Setup::new(&map);
             if let Some(sl) = s.slots.get_mut(1) {
                 sl.kind = menu::SlotKind::Guest;
+            }
+            let you = std::env::var("FL_LAN_YOU").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1);
+            if you > 0 && you < s.slots.len() {
+                s.slots.swap(0, you);
             }
             app.lan.load_saved();
             if let Err(e) = menu::open_lan(&mut app, s) {
@@ -1280,7 +1288,16 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
             })
             .collect(),
     };
-    let mut game = Game::new_on_map(cfg, &setup.map).map_err(|e| format!("Could not load the map: {e:?}"))?;
+    // Row i of the setup table is start i on the map preview: closed rows
+    // leave their start empty instead of shifting everyone after them.
+    let spots: Vec<Option<usize>> = setup
+        .slots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.kind != menu::SlotKind::Closed)
+        .map(|(i, _)| Some(i))
+        .collect();
+    let mut game = Game::new_on_map_at(cfg, &setup.map, &spots).map_err(|e| format!("Could not load the map: {e:?}"))?;
     for (i, g) in generals.iter().enumerate() {
         game.set_general(i, g).ok();
     }

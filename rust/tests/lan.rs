@@ -832,3 +832,49 @@ fn strangers_cannot_fill_the_host_with_idle_connections() {
     run_until(&mut host, &mut client, |h, c| h.is_started() && c.is_started());
     drop(idle);
 }
+
+#[test]
+fn seats_start_where_the_host_put_them() {
+    // Host on map start 3, guest on start 1, start 2 left empty.
+    let seats = vec![
+        SeatSetup { start: Some(2), ..SeatSetup::human(Faction::Coalition, 1, 6000) },
+        SeatSetup { start: Some(0), ..SeatSetup::human(Faction::Meridian, 2, 6000) },
+    ];
+    let mut host = LanHost::open("tripoint", 61, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    let layout = GameCatalog::embedded().map_layout("tripoint").unwrap();
+    let at = |i: usize| ((layout.starts[i].x * 1000.0).round() as i32, (layout.starts[i].z * 1000.0).round() as i32);
+    let near = |got: (i32, i32), want: (i32, i32)| (got.0 - want.0).abs() < 2000 && (got.1 - want.1).abs() < 2000;
+    assert!(near(host.game.starts[0], at(2)), "host at {:?}, start 3 is {:?}", host.game.starts[0], at(2));
+    assert!(near(host.game.starts[1], at(0)), "guest at {:?}, start 1 is {:?}", host.game.starts[1], at(0));
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut guest = connect(&mut host, addr);
+    assert_eq!(guest.game.starts, host.game.starts);
+    // Still true after the lobby changes a seat.
+    host.configure_seat(0, Faction::Russia, None, 1).unwrap();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.everyone_ready() && c[0].game.players[0].faction == Faction::Russia);
+    assert!(near(host.game.starts[0], at(2)));
+    assert_eq!(guest.game.starts, host.game.starts);
+    host.start();
+    run_all(&mut host, &mut [&mut guest], 10, |h, c| h.is_started() && c[0].is_started());
+    let t = host.game.tick + 120;
+    run_all(&mut host, &mut [&mut guest], 10, |h, _| h.game.tick >= t);
+    settle(&mut host, &mut [&mut guest]);
+    assert_eq!(guest.game.fingerprint(), host.game.fingerprint());
+}
+
+#[test]
+fn unassigned_players_take_the_free_starts_and_clashes_are_refused() {
+    let cfg = |n: usize| Config {
+        seed: 3,
+        half_extent_milli: 1,
+        players: (0..n)
+            .map(|i| PlayerConfig { faction: Faction::Coalition, team: i as u8, starting_credits: 5000 })
+            .collect(),
+    };
+    let plain = Game::new_on_map(cfg(3), "tripoint").unwrap();
+    let moved = Game::new_on_map_at(cfg(3), "tripoint", &[None, Some(0), None]).unwrap();
+    // Player 1 asked for start 1, so player 0 takes start 2 and player 2 start 3.
+    assert_eq!(moved.starts, vec![plain.starts[1], plain.starts[0], plain.starts[2]]);
+    assert!(Game::new_on_map_at(cfg(2), "tripoint", &[Some(1), Some(1)]).is_err());
+}

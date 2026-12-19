@@ -79,8 +79,8 @@ fn seed_now() -> u32 {
 #[derive(Default)]
 pub struct LanForm {
     pub name: String,
+    /// The invite being typed or pasted (or a found game's address).
     pub address: String,
-    pub code: String,
     pub status: String,
     pub last_scan: Option<Instant>,
     /// Listens for LAN games without blocking the frame.
@@ -377,7 +377,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let inner = screen.shrink2(Vec2::new(34.0, 22.0));
     // The same page sets up a LAN game: "LAN player" seats wait for guests.
     let lan = app.lan_setup;
-    let title = if lan { "Host a LAN game" } else { "Skirmish setup" };
+    let title = if lan { "Host a game" } else { "Skirmish setup" };
     txt(title, font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
     let row_top = inner.top() + 24.0 + 14.0;
     // Map list.
@@ -589,7 +589,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
     let back = Rect::from_min_size(pos2(tl + 232.0, by), Vec2::new(220.0, 48.0));
     if lan {
-        if theme::big_button(ui, start, "Open LAN game", true) {
+        if theme::big_button(ui, start, "Open game", true) {
             s.error = None;
             let mut s2 = s.clone();
             s2.seed = seed_now();
@@ -799,31 +799,23 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Multiplayer", Align2::LEFT_TOP);
     txt(
-        "On the same network: the host opens a game and reads out the join code; guests pick it from the list, or type the host address and the code. Over the internet: set a match service, and the host reads out the room (like K7QM-2XPA) and the join code. Guests type both. The game finds a way through routers and firewalls by itself: direct, peer-to-peer, or relayed by the match service.",
+        "Host a game and send your friends the invite it shows. To join, click a game found on your network, or paste an invite and press Join.",
         font(W::Regular, 13.0),
         theme::TX,
     )
     .width(840.0)
-    .rows(3)
+    .rows(2)
     .paint(p, pos2(r.left() + 30.0, r.top() + 62.0), Align2::LEFT_TOP);
     let f = &mut app.lan;
     f.load_saved();
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 122.0), pos2(r.right() - 30.0, r.bottom() - 90.0))));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 108.0), pos2(r.right() - 30.0, r.bottom() - 90.0))));
     child.horizontal(|ui| {
         ui.label(egui::RichText::new("Your name").color(theme::DIM));
         if ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(180.0).char_limit(16)).lost_focus() {
             f.save();
         }
-        ui.add_space(20.0);
-        ui.label(egui::RichText::new("Match service").color(theme::DIM));
-        if ui
-            .add(egui::TextEdit::singleline(&mut f.directory).desired_width(200.0).hint_text("for internet games, host:20302"))
-            .lost_focus()
-        {
-            f.save();
-        }
     });
-    // Windows Firewall: only direct connections need it, so say so plainly.
+    // Windows Firewall: only shown when it is in the way.
     if let Some(rx) = &f.firewall_job {
         if let Ok(rule) = rx.try_recv() {
             f.firewall = rule;
@@ -831,10 +823,9 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         }
     }
     let fw = f.firewall.describe();
-    if !fw.is_empty() {
+    if !fw.is_empty() && f.firewall != crate::firewall::Rule::Allowed {
         child.horizontal(|ui| {
-            let ok = f.firewall == crate::firewall::Rule::Allowed;
-            ui.label(egui::RichText::new(&fw).color(if ok { theme::DIM } else { theme::GOLD }));
+            ui.label(egui::RichText::new(&fw).color(theme::GOLD));
             if f.firewall.can_fix() && f.firewall_job.is_none() && ui.button("Allow in Windows Firewall…").clicked() {
                 f.firewall = crate::firewall::Rule::Checking;
                 f.firewall_job = Some(crate::firewall::allow_async());
@@ -846,89 +837,101 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let mut host_setup = false;
     let mut join: Option<String> = None;
     child.horizontal_top(|ui| {
-        ui.allocate_ui(Vec2::new(col_w, 330.0), |ui| {
+        ui.allocate_ui(Vec2::new(col_w, 340.0), |ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("HOST A GAME").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
+                ui.label(egui::RichText::new("HOST").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("Pick the map, your faction and the seats: LAN player seats wait for guests, AI seats are played by the computer.").color(theme::DIM));
-                ui.add_space(4.0);
-                ui.checkbox(&mut f.show_code, "Guests on this network can join without typing the code");
-                ui.checkbox(&mut f.list_online, "List the game publicly on the match service");
-                ui.checkbox(&mut f.open_router, "Open the game port on my router automatically (UPnP)");
-                ui.add_space(6.0);
-                if ui.button("Set up seats and open…").clicked() {
+                ui.label(egui::RichText::new("Pick the map and seats, then open the game. Its lobby shows the invite to send.").color(theme::DIM));
+                ui.add_space(8.0);
+                if ui.add(egui::Button::new(egui::RichText::new("Host a game").size(16.0).strong()).min_size(Vec2::new(200.0, 40.0))).clicked() {
                     host_setup = true;
                 }
+                ui.add_space(10.0);
+                egui::CollapsingHeader::new("Internet play (optional)").id_salt("mp-net").show(ui, |ui| {
+                    ui.label(egui::RichText::new("For friends outside your network, both of you need a match service (host:20302). The invite carries it, so only the host sets it.").color(theme::DIM));
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Match service").color(theme::DIM));
+                        if ui.add(egui::TextEdit::singleline(&mut f.directory).desired_width(190.0).hint_text("host:20302")).lost_focus() {
+                            f.save();
+                        }
+                    });
+                    let mut changed = ui.checkbox(&mut f.list_online, "List my games publicly on the match service").changed();
+                    changed |= ui.checkbox(&mut f.open_router, "Open the game port on my router (UPnP)").changed();
+                    changed |= ui.checkbox(&mut f.show_code, "Players on my network join with one click").changed();
+                    if changed {
+                        f.save();
+                    }
+                });
             });
         });
         ui.add_space(22.0);
-        ui.allocate_ui(Vec2::new(col_w, 330.0), |ui| {
+        ui.allocate_ui(Vec2::new(col_w, 340.0), |ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("JOIN A GAME").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
+                ui.label(egui::RichText::new("JOIN").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
                 let scanner = f.scanner.get_or_insert_with(|| faultline_core::LanScanner::new(faultline_core::DEFAULT_DISCOVERY_PORT));
                 app.discovered = scanner.poll();
                 f.last_scan = Some(Instant::now());
                 ui.ctx().request_repaint_after(Duration::from_millis(250));
                 if app.discovered.is_empty() {
-                    ui.label(egui::RichText::new("Looking for games on this network…").color(theme::DIM));
+                    ui.label(egui::RichText::new("Looking for games on your network…").color(theme::DIM));
                 }
                 for a in app.discovered.clone() {
                     let full = a.started || a.players >= a.capacity;
-                    let label = format!("{} · {} · {}/{}{}", a.name, a.map, a.players, a.capacity, if a.started { " · in progress" } else { "" });
+                    let label = format!("Join {} · {} · {}/{}{}", a.name, a.map, a.players, a.capacity, if a.started { " · in progress" } else { "" });
                     if ui.add_enabled(!full && f.joining.is_none(), egui::Button::new(label)).clicked() {
-                        f.address = a.address.to_string();
-                        if !a.code.is_empty() {
-                            f.code = a.code.clone();
-                            join = Some(a.address.to_string());
+                        if a.code.is_empty() {
+                            f.address = format!("{} ", a.address);
+                            f.status = "Add the code from the host's invite, then Join.".into();
                         } else {
-                            f.status = "Type the join code the host reads out, then Join.".into();
+                            join = Some(format!("{} {}", a.address, a.code));
                         }
-                    }
-                }
-                // Games listed on the match directory (the internet).
-                if let Some(rx) = &f.finding {
-                    if let Ok(found) = rx.try_recv() {
-                        f.finding = None;
-                        match found {
-                            Ok(list) => {
-                                f.status = if list.is_empty() { "No open games on the directory.".into() } else { String::new() };
-                                f.online = list;
-                            }
-                            Err(e) => f.status = format!("Directory: {e}"),
-                        }
-                    }
-                }
-                let can_find = f.finding.is_none() && !f.directory.trim().is_empty();
-                if ui.add_enabled(can_find, egui::Button::new(if f.finding.is_some() { "Searching the directory…" } else { "Find games on the directory" })).clicked() {
-                    let dir = f.directory.trim().to_owned();
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let r = resolve(&dir, 20302).and_then(|a| LanClient::discover_directory(a, Duration::from_secs(3)).map_err(|e| e.to_string()));
-                        let _ = tx.send(r);
-                    });
-                    f.finding = Some(rx);
-                }
-                for a in f.online.clone() {
-                    let label = format!("{} · {} · {}/{}", a.name, a.map, a.players, a.capacity);
-                    if ui.add_enabled(f.joining.is_none(), egui::Button::new(label)).clicked() {
-                        f.address = if a.room.len() == 8 { format!("{}-{}", &a.room[..4], &a.room[4..]) } else { a.address.to_string() };
-                        f.status = "Type the join code the host gave you, then Join.".into();
                     }
                 }
                 ui.add_space(8.0);
+                ui.label(egui::RichText::new("Invite").color(theme::DIM));
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Room or address").color(theme::DIM));
-                    ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(180.0).hint_text("K7QM-2XPA or 192.168.1.20"));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Code").color(theme::DIM));
-                    ui.add(egui::TextEdit::singleline(&mut f.code).desired_width(100.0));
-                    if ui.add_enabled(f.joining.is_none(), egui::Button::new(if f.joining.is_some() { "Joining…" } else { "Join" })).clicked() {
+                    let edit = ui.add(egui::TextEdit::singleline(&mut f.address).desired_width(col_w - 90.0).hint_text("paste the host's invite"));
+                    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let can = f.joining.is_none() && !f.address.trim().is_empty();
+                    if ui.add_enabled(can, egui::Button::new(if f.joining.is_some() { "Joining…" } else { "Join" })).clicked() || (enter && can) {
                         join = Some(f.address.trim().to_owned());
                     }
                 });
                 ui.label(egui::RichText::new(&f.status).color(theme::DIM));
+                // Public games on the match service, when one is set.
+                if !f.directory.trim().is_empty() {
+                    ui.add_space(8.0);
+                    if let Some(rx) = &f.finding {
+                        if let Ok(found) = rx.try_recv() {
+                            f.finding = None;
+                            match found {
+                                Ok(list) => {
+                                    f.status = if list.is_empty() { "No public games right now.".into() } else { String::new() };
+                                    f.online = list;
+                                }
+                                Err(e) => f.status = format!("Match service: {e}"),
+                            }
+                        }
+                    }
+                    if ui.add_enabled(f.finding.is_none(), egui::Button::new(if f.finding.is_some() { "Searching…" } else { "Find public games" })).clicked() {
+                        let dir = f.directory.trim().to_owned();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = resolve(&dir, faultline_core::DEFAULT_SERVICE_PORT).and_then(|a| LanClient::discover_directory(a, Duration::from_secs(3)).map_err(|e| e.to_string()));
+                            let _ = tx.send(r);
+                        });
+                        f.finding = Some(rx);
+                    }
+                    for a in f.online.clone() {
+                        let label = format!("{} · {} · {}/{}", a.name, a.map, a.players, a.capacity);
+                        if ui.add_enabled(f.joining.is_none(), egui::Button::new(label)).clicked() {
+                            let room = if a.room.len() == 8 { format!("{}-{}", &a.room[..4], &a.room[4..]) } else { a.address.to_string() };
+                            f.address = format!("{room} ");
+                            f.status = "Add the code from the host's invite, then Join.".into();
+                        }
+                    }
+                }
             });
         });
     });
@@ -946,22 +949,26 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     if let Some(text) = join {
         // Connecting (name lookup and handshake) runs off the UI thread.
         f.save();
-        let (code, name, service) = (f.code.trim().to_owned(), f.name.clone(), f.directory.trim().to_owned());
+        let inv = Invite::parse(&text);
+        let name = f.name.clone();
+        let service = inv.service.clone().unwrap_or_else(|| f.directory.trim().to_owned());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let r = if is_room(&text) {
+            let r = if inv.code.is_empty() {
+                Err("The invite is missing its code: copy the whole invite from the host.".to_owned())
+            } else if is_room(&inv.target) {
                 // Internet: through the match service, whatever the routers do.
                 if service.is_empty() {
-                    Err("Set the match service the host uses to join by room.".to_owned())
+                    Err("That room needs the host's match service: paste the whole invite.".to_owned())
                 } else {
                     resolve(&service, faultline_core::DEFAULT_SERVICE_PORT)
-                        .map_err(|_| "The match service address did not work.".to_owned())
-                        .and_then(|svc| LanClient::connect_room(svc, &text, &code, &name, Duration::from_secs(10)))
+                        .map_err(|_| "The match service in the invite did not answer.".to_owned())
+                        .and_then(|svc| LanClient::connect_room(svc, &inv.target, &inv.code, &name, Duration::from_secs(10)))
                 }
             } else {
-                resolve(&text, faultline_core::DEFAULT_TCP_PORT)
+                resolve(&inv.target, faultline_core::DEFAULT_TCP_PORT)
                     .map_err(|_| "That address did not work.".to_owned())
-                    .and_then(|addr| LanClient::connect(addr, &code, &name, None, Duration::from_secs(4)))
+                    .and_then(|addr| LanClient::connect(addr, &inv.code, &name, None, Duration::from_secs(4)))
             };
             let _ = tx.send(r);
         });
@@ -1006,8 +1013,46 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     }
 }
 
-/// "host", "host:port", "1.2.3.4", "[v6]:port" to a socket address (may
-/// look the name up, so call it off the UI thread).
+/// What a guest pastes to join: where the game is and its code, in one
+/// line. `192.168.1.20 ABCD2345` on a network, `K7QM-2XPA@play.example:20302
+/// ABCD2345` over the internet (room at the host's match service).
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Invite {
+    pub target: String,
+    pub service: Option<String>,
+    pub code: String,
+}
+
+impl Invite {
+    pub fn parse(text: &str) -> Self {
+        let mut words = text.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|w| !w.is_empty());
+        let first = words.next().unwrap_or("");
+        let code: String = words.collect::<Vec<_>>().join("").to_ascii_uppercase();
+        match first.split_once('@') {
+            Some((room, svc)) if is_room(room) => Self { target: room.to_ascii_uppercase(), service: Some(svc.to_owned()), code },
+            _ if is_room(first) => Self { target: first.to_ascii_uppercase(), service: None, code },
+            _ => Self { target: first.to_owned(), service: None, code },
+        }
+    }
+
+    /// The invites for an open game: one for this network, one for the
+    /// internet once the match service has registered the room.
+    pub fn for_host(h: &LanHost) -> (String, Option<String>) {
+        static LOCAL: std::sync::OnceLock<Option<std::net::Ipv4Addr>> = std::sync::OnceLock::new();
+        let ip = LOCAL.get_or_init(faultline_core::portmap::local_ipv4).map_or("127.0.0.1".to_owned(), |ip| ip.to_string());
+        let lan = if h.tcp_port == faultline_core::DEFAULT_TCP_PORT {
+            format!("{ip} {}", h.join_code())
+        } else {
+            format!("{ip}:{} {}", h.tcp_port, h.join_code())
+        };
+        let net = h.match_service().filter(|_| h.public_address().is_some()).map(|svc| {
+            let svc = if svc.port() == faultline_core::DEFAULT_SERVICE_PORT { svc.ip().to_string() } else { svc.to_string() };
+            format!("{}@{svc} {}", h.room(), h.join_code())
+        });
+        (lan, net)
+    }
+}
+
 /// A match service room code like `K7QM-2XPA` (not a host name or address).
 fn is_room(text: &str) -> bool {
     let t = text.trim();
@@ -1015,6 +1060,8 @@ fn is_room(text: &str) -> bool {
     parts.len() == 2 && parts.iter().all(|p| p.len() == 4 && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
+/// "host", "host:port", "1.2.3.4", "[v6]:port" to a socket address (may
+/// look the name up, so call it off the UI thread).
 fn resolve(text: &str, default_port: u16) -> Result<std::net::SocketAddr, String> {
     use std::net::ToSocketAddrs;
     let text = text.trim();
@@ -1034,16 +1081,18 @@ fn resolve(text: &str, default_port: u16) -> Result<std::net::SocketAddr, String
 /// Open the LAN game the setup page describes: you take seat 0, "LAN
 /// player" seats wait for guests, AI seats play from the start.
 pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
-    let mut active: Vec<Slot> = setup.slots.iter().filter(|s| s.kind != SlotKind::Closed).cloned().collect();
-    let Some(you) = active.iter().position(|s| s.kind == SlotKind::You) else {
+    // Each open row keeps its row number as its map start, wherever its
+    // seat lands: the host always plays seat 0, but not always start 1.
+    let mut active: Vec<(usize, Slot)> = setup.slots.iter().cloned().enumerate().filter(|(_, s)| s.kind != SlotKind::Closed).collect();
+    let Some(you) = active.iter().position(|(_, s)| s.kind == SlotKind::You) else {
         return Err("Take a seat yourself (You) to host.".into());
     };
     let me = active.remove(you);
     active.insert(0, me);
-    if !active.iter().any(|s| s.kind == SlotKind::Guest) {
+    if !active.iter().any(|(_, s)| s.kind == SlotKind::Guest) {
         return Err("Set at least one seat to LAN player.".into());
     }
-    let teams: Vec<u8> = active.iter().enumerate().map(|(i, s)| if s.team == 0 { 100 + i as u8 } else { s.team }).collect();
+    let teams: Vec<u8> = active.iter().enumerate().map(|(i, (_, s))| if s.team == 0 { 100 + i as u8 } else { s.team }).collect();
     let mut distinct = teams.clone();
     distinct.sort();
     distinct.dedup();
@@ -1054,7 +1103,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
         .iter()
         .zip(&teams)
         .enumerate()
-        .map(|(i, (s, team))| {
+        .map(|(i, ((row, s), team))| {
             let faction = s.faction.unwrap_or_else(|| cat::PLAYABLE[faultline_core::lan::seat_roll(setup.seed, i, 1, cat::PLAYABLE.len())]);
             let gens = Game::generals_of(faction);
             let general = s.general.clone().filter(|g| gens.contains(g)).or_else(|| {
@@ -1069,6 +1118,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
                     SlotKind::Ai(l) => Some(l),
                     _ => None,
                 },
+                start: u8::try_from(*row).ok(),
             }
         })
         .collect();
@@ -1096,7 +1146,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let seats = active
         .iter()
         .enumerate()
-        .map(|(i, s)| crate::Seat {
+        .map(|(i, (_, s))| crate::Seat {
             name: match s.kind {
                 SlotKind::You => f.name.clone(),
                 SlotKind::Ai(l) => format!("{} AI {}", cat::difficulty_names()[usize::from(l.min(3))].1, i + 1),
@@ -1142,9 +1192,38 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
             let g = m.src.game().clone();
             let mut change: Option<(usize, Faction, Option<String>, u8)> = None;
             let mut pick: Option<(Option<Faction>, Option<String>)> = None;
-            egui::Grid::new("lobby-seats").num_columns(4).spacing([14.0, 6.0]).show(ui, |ui| {
+            // The invite to send, ready to copy (host only).
+            if let crate::Source::Host(run) = &m.src {
+                let (lan, net) = Invite::for_host(&run.lock().host);
+                let line = |ui: &mut egui::Ui, label: &str, inv: &str| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(label).color(theme::DIM));
+                        ui.label(egui::RichText::new(inv).monospace().strong().color(theme::TX));
+                        if ui.button("Copy").clicked() {
+                            ui.ctx().copy_text(inv.to_owned());
+                        }
+                    });
+                };
+                line(ui, "Invite (same network):", &lan);
+                if let Some(net) = &net {
+                    line(ui, "Invite (internet):", net);
+                }
+                ui.add_space(6.0);
+            }
+            // Which numbered map start each seat begins at.
+            let layout = g.map.as_ref();
+            let start_of = |i: usize| -> Option<usize> {
+                let (x, z) = *g.starts.get(i)?;
+                layout?.starts.iter().enumerate().min_by_key(|(_, s)| {
+                    let dx = (s.x * 1000.0) as i64 - i64::from(x);
+                    let dz = (s.z * 1000.0) as i64 - i64::from(z);
+                    dx * dx + dz * dz
+                }).map(|(k, _)| k)
+            };
+            egui::Grid::new("lobby-seats").num_columns(5).spacing([14.0, 6.0]).show(ui, |ui| {
                 for (i, pl) in g.players.iter().enumerate() {
                     let name = names.get(i).cloned().unwrap_or_else(|| format!("Player {}", i + 1));
+                    ui.label(egui::RichText::new(start_of(i).map_or("—".to_owned(), |k| format!("Start {}", k + 1))).color(theme::DIM));
                     ui.label(egui::RichText::new(if i == me { format!("{name} (you)") } else { name }).strong());
                     // Your own seat, or (host) the computer seats.
                     let mine = i == me || (host && ai.get(i).copied().unwrap_or(false));
@@ -1400,5 +1479,23 @@ fn announce(m: &mut Match, a: career::Announce) {
     }
     while m.hud.anns.len() > 3 {
         m.hud.anns.remove(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Invite;
+
+    #[test]
+    fn invites_parse_in_every_shape_people_paste() {
+        let lan = Invite::parse("  192.168.1.20 abcd2345 ");
+        assert_eq!(lan, Invite { target: "192.168.1.20".into(), service: None, code: "ABCD2345".into() });
+        let port = Invite::parse("192.168.1.20:20311 ABCD2345");
+        assert_eq!(port.target, "192.168.1.20:20311");
+        let net = Invite::parse("k7qm-2xpa@203.0.113.5 ABCD 2345");
+        assert_eq!(net, Invite { target: "K7QM-2XPA".into(), service: Some("203.0.113.5".into()), code: "ABCD2345".into() });
+        let room = Invite::parse("K7QM-2XPA,ABCD2345");
+        assert_eq!(room, Invite { target: "K7QM-2XPA".into(), service: None, code: "ABCD2345".into() });
+        assert!(Invite::parse("192.168.1.20").code.is_empty());
     }
 }

@@ -1597,7 +1597,19 @@ impl Game {
     /// Create a game using an authored map layout. `half_extent_milli` is
     /// derived from the map's grid dimensions, and player start/objective
     /// coordinates are expanded from its symmetry definition.
-    pub fn new_on_map(mut cfg: Config, map_id: &str) -> Result<Self, GameError> {
+    pub fn new_on_map(cfg: Config, map_id: &str) -> Result<Self, GameError> {
+        Self::new_on_map_at(cfg, map_id, &[])
+    }
+
+    /// [`Self::new_on_map`] with chosen start positions: `spots[i]` is the
+    /// map start (0-based, in the map's authored order) player `i` begins
+    /// at. Players without one (or past the end of `spots`) take the
+    /// lowest start nobody asked for, in player order.
+    pub fn new_on_map_at(
+        mut cfg: Config,
+        map_id: &str,
+        spots: &[Option<usize>],
+    ) -> Result<Self, GameError> {
         let map = crate::data::GameCatalog::embedded()
             .map_layout(map_id)
             .ok_or(GameError::UnknownMap)?;
@@ -1606,7 +1618,10 @@ impl Game {
         if cfg.players.len() > 16 {
             return Err(GameError::TooManyPlayersForMap);
         }
-        let starts = expanded_starts(&map.starts, cfg.players.len(), &terrain)?;
+        let order = assign_starts(cfg.players.len(), spots)?;
+        let needed = order.iter().map(|i| i + 1).max().unwrap_or(0);
+        let expanded = expanded_starts(&map.starts, needed.max(cfg.players.len()), &terrain)?;
+        let starts: Vec<crate::data::MapPoint> = order.iter().map(|&i| expanded[i]).collect();
         cfg.half_extent_milli = terrain.half_extent_milli;
         let mut game = Self::new(cfg)?;
         for (kind, points) in [
@@ -4928,6 +4943,32 @@ impl Game {
         }
         h
     }
+}
+
+/// Which map start each player takes: the asked-for ones first, then the
+/// lowest free start for everyone else. Two players on one start, or a
+/// start past the 16-player limit, is an error.
+fn assign_starts(players: usize, spots: &[Option<usize>]) -> Result<Vec<usize>, GameError> {
+    let asked: Vec<Option<usize>> = (0..players).map(|i| spots.get(i).copied().flatten()).collect();
+    let mut taken = std::collections::BTreeSet::new();
+    for &s in asked.iter().flatten() {
+        if s >= 16 || !taken.insert(s) {
+            return Err(GameError::TooManyPlayersForMap);
+        }
+    }
+    let mut next = 0usize;
+    Ok(asked
+        .iter()
+        .map(|a| {
+            a.unwrap_or_else(|| {
+                while taken.contains(&next) {
+                    next += 1;
+                }
+                taken.insert(next);
+                next
+            })
+        })
+        .collect())
 }
 
 fn expanded_starts(
