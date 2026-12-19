@@ -1055,6 +1055,40 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 prev = Some(p);
             }
         }
+        // Queued orders (Shift + right click): a dashed path from the
+        // current goal through each waypoint; the first unit's are numbered.
+        let mut numbered = false;
+        for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
+            let Some(e) = g.entities.get(&mk.id) else { continue };
+            if e.tac.orders.is_empty() {
+                continue;
+            }
+            let at = |(x, z): (i32, i32)| {
+                let (x, z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+                camera.project(Vec3::new(x, if is_ship(e) { 0.0 } else { ground(g, x, z) } + 0.3, z))
+            };
+            use faultline_core::Order as O;
+            let first = match &e.order {
+                O::Move { x, z } | O::AttackMove { x, z } | O::Guard { x, z, .. } => Some((*x, *z)),
+                O::Attack { target } | O::Build { target } | O::Enter { target } => g.entities.get(target).map(|t| (t.x, t.z)),
+                O::Capture { objective } => g.objectives.get(*objective as usize).map(|o| (o.x, o.z)),
+                _ => None,
+            };
+            let mut prev = first.and_then(at).or_else(|| camera.project(Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2)));
+            for (k, w) in e.tac.orders.iter().enumerate() {
+                let Some(p) = w.at(g).and_then(at) else { continue };
+                let c = theme::hex(if w.hostile() { 0xff9944 } else { 0x66ff99 });
+                if let Some(a) = prev {
+                    dashed(&painter, a, p, theme::alpha(c, 0.6));
+                }
+                painter.circle_stroke(p, 4.0, Stroke::new(1.6, theme::alpha(c, 0.85)));
+                if !numbered {
+                    theme::paint_shadowed(&painter, &theme::txt(&format!("{}", k + 2), theme::font(theme::W::Bold, 13.0), c), p + Vec2::new(0.0, -13.0), Align2::CENTER_CENTER);
+                }
+                prev = Some(p);
+            }
+            numbered = true;
+        }
         // Right-drag aim: where each unit will stand, and the way they face.
         if let Some(((ax, az), Some((fx, fz)))) = m.world.aim {
             let ids = own_units(m);
@@ -1396,6 +1430,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // Orders fire when the right button comes up without having panned,
     // however long it was held.
+    // Shift + right click (or drag) queues the order behind the current one.
+    m.queue_next = shift;
     if let Some((ax, az, fx, fz, attack)) = aimed {
         let ids = own_units(m);
         m.submit(Command::Aim { ids, x: milli(ax), z: milli(az), fx, fz, width: 0, attack });
@@ -1408,6 +1444,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             context(m, x, z, target);
         }
     }
+    m.queue_next = false;
     // Cursor and boarding hint.
     if m.world.rdrag.is_some_and(|r| r.2) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -1572,7 +1609,9 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.mode = None;
         }
         Mode::Guard => {
+            m.queue_next = shift;
             m.submit(Command::Guard { ids: units, x: milli(x), z: milli(z), radius: 30_000 });
+            m.queue_next = false;
             m.ping(milli(x), milli(z), theme::hex(0x66ff99));
             m.mode = None;
         }
@@ -1615,13 +1654,18 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
         }
         Mode::AttackMove => {
             let enemy = target.filter(|t| is_enemy(m, *t));
+            // Shift: queue it, and stay in attack-move for the next point.
+            m.queue_next = shift;
             if let Some(t) = enemy {
                 m.submit(Command::Attack { ids: units, target: t });
             } else {
                 m.submit(Command::AttackMove { ids: units, x: milli(x), z: milli(z) });
             }
+            m.queue_next = false;
             m.ping(milli(x), milli(z), theme::hex(0xff9944));
-            m.mode = None;
+            if !shift {
+                m.mode = None;
+            }
         }
     }
 }

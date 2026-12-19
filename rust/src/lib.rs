@@ -36,4 +36,5 @@ pub use sim::{
     Covert, Person, Role,
 };
 pub use sim::covert;
+pub use sim::orders;
 pub use terrain::TerrainMap;

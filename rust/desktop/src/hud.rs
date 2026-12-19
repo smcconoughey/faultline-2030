@@ -2320,7 +2320,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let hints: &[(&str, &str)] = if m.spectate {
             &[("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Shift right click", "queue"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());
@@ -2708,7 +2708,9 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             let (x, z) = at(pos);
             let ids = world::own_units(m);
             if !ids.is_empty() {
+                m.queue_next = ctx.input(|i| i.modifiers.shift);
                 m.submit(Command::Move { ids, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
+                m.queue_next = false;
                 m.ping((x * 1000.0) as i32, (z * 1000.0) as i32, hex(0x66ff99));
             }
         }

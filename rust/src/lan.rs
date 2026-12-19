@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 8;
+pub const LAN_PROTOCOL: u32 = 9;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -3035,6 +3035,7 @@ fn command_value(c: &Command) -> Value {
             json!({"k":"qbuild","builders":builders,"building_id":building_id,"x":x,"z":z,"rot":rot})
         }
         Command::Sweep { ids, x, z } => json!({"k":"sweep","ids":ids,"x":x,"z":z}),
+        Command::Queue { cmd } => json!({"k":"queue","cmd":command_value(cmd)}),
         Command::Kit { ids, id } => json!({"k":"kit","ids":ids,"id":id}),
         Command::SpawnCatalogUnit { unit_id, x, z } => {
             json!({"k":"spawn-catalog","unit_id":unit_id,"x":x,"z":z})
@@ -3157,6 +3158,10 @@ fn parse_any_command(v: &Value) -> Option<Command> {
             fz: i32_value(&v["fz"])?,
             width: i32_value(&v["w"])?,
             attack: v["a"].as_bool()?,
+        },
+        // One level only: a queued order is a plain unit order.
+        "queue" => Command::Queue {
+            cmd: Box::new(parse_any_command(&v["cmd"]).filter(|c| !matches!(c, Command::Queue { .. }) && !c.is_debug())?),
         },
         "qbuild" => Command::QueueBuild {
             builders: builders()??,
@@ -3320,6 +3325,13 @@ mod tests {
                 x: 10,
                 z: 12,
                 rot: 18,
+            },
+            Command::Queue {
+                cmd: Box::new(Command::AttackMove {
+                    ids: vec![1, 2],
+                    x: 3,
+                    z: -4,
+                }),
             },
             Command::Guard {
                 ids: vec![6],
