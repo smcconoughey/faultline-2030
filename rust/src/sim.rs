@@ -3331,10 +3331,10 @@ impl Game {
             if entity.cooldown > 0 && entity.tac.rush_until > tick && tick % 3 == 0 {
                 entity.cooldown -= 1;
             }
-            // Overcharge: base defenses reload 25% faster.
+            // Overcharge: base defenses reload 20% faster.
             if entity.cooldown > 0
                 && entity.kind == EntityKind::Building
-                && tick % 4 == 0
+                && tick % 5 == 0
                 && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
             {
                 entity.cooldown -= 1;
@@ -4129,8 +4129,8 @@ impl Game {
                         let k = handicap.get(entity.owner).map_or(1000, |h| h.0) as u64;
                         let steps = ((tick + 1) * k / 1000 - tick * k / 1000) as u32;
                         item.ticks_remaining = item.ticks_remaining.saturating_sub(steps);
-                        // Overcharge: production runs 25% faster.
-                        if tick % 4 == 0
+                        // Overcharge: production runs 20% faster.
+                        if tick % 5 == 0
                             && item.ticks_remaining > 1
                             && choices.get(entity.owner).and_then(|c| c.as_deref()) == Some("oc")
                         {
@@ -4198,8 +4198,12 @@ impl Game {
                 .and_then(|def| def["size"].as_f64())
                 .unwrap_or(2.0) as i32
                 * 1000;
-            let x = (x + radius + 2500).clamp(-self.half_extent_milli, self.half_extent_milli);
-            let z = z.clamp(-self.half_extent_milli, self.half_extent_milli);
+            // Out the front, toward the middle of the map, into the lane the
+            // bot's base layout keeps free (the same for every start spot).
+            let (fx, fz) = front_dir(x, z);
+            let out = f64::from(radius + 2500);
+            let x = (x + (fx * out) as i32).clamp(-self.half_extent_milli, self.half_extent_milli);
+            let z = (z + (fz * out) as i32).clamp(-self.half_extent_milli, self.half_extent_milli);
             let (x, z) = self.naval_spawn(building, &item.unit_id).unwrap_or((x, z));
             let rally = source.rally;
             let dark = source.dark;
@@ -4993,6 +4997,18 @@ impl Game {
 /// Which map start each player takes: the asked-for ones first, then the
 /// lowest free start for everyone else. Two players on one start, or a
 /// start past the 16-player limit, is an error.
+/// Unit vector from a building at (x, z) toward the middle of the map: the
+/// side its units come out of. +z for one at the centre.
+pub(crate) fn front_dir(x: i32, z: i32) -> (f64, f64) {
+    let (dx, dz) = (-f64::from(x), -f64::from(z));
+    let len = dx.hypot(dz);
+    if len < 1.0 {
+        (0.0, 1.0)
+    } else {
+        (dx / len, dz / len)
+    }
+}
+
 pub(crate) fn assign_starts(players: usize, spots: &[Option<usize>]) -> Result<Vec<usize>, GameError> {
     let asked: Vec<Option<usize>> = (0..players).map(|i| spots.get(i).copied().flatten()).collect();
     let mut taken = std::collections::BTreeSet::new();

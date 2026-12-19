@@ -149,12 +149,39 @@ pub struct SeatSetup {
     /// The map start (0-based, as numbered on the setup screen) this seat
     /// begins at. `None` takes the first start no other seat asked for.
     pub start: Option<u8>,
+    /// The player colour (an index into the game's palette). `None` takes
+    /// the first colour no other seat asked for.
+    pub color: Option<u8>,
 }
 
 impl SeatSetup {
     pub fn human(faction: Faction, team: u8, credits: i32) -> Self {
-        Self { faction, general: None, team, credits, ai: None, start: None }
+        Self { faction, general: None, team, credits, ai: None, start: None, color: None }
     }
+}
+
+/// How many player colours a seat may pick from (the palette itself lives
+/// with the client; colours are cosmetic and not part of the game state).
+pub const MAX_COLORS: u8 = 16;
+
+/// Give every seat a distinct colour: asked-for colours first (a repeat
+/// falls back), then the lowest free one for the rest.
+pub fn assign_colors(asked: &[Option<u8>]) -> Vec<u8> {
+    let mut out: Vec<Option<u8>> = vec![None; asked.len()];
+    for (i, a) in asked.iter().enumerate() {
+        if let Some(c) = a.filter(|c| *c < MAX_COLORS) {
+            if !out.contains(&Some(c)) {
+                out[i] = Some(c);
+            }
+        }
+    }
+    for i in 0..out.len() {
+        if out[i].is_none() {
+            let free = (0..MAX_COLORS).find(|c| !out.contains(&Some(*c))).unwrap_or(0);
+            out[i] = Some(free);
+        }
+    }
+    out.into_iter().map(|c| c.unwrap_or(0)).collect()
 }
 
 /// A seat as every peer builds it: its config, general, and the map start
@@ -566,6 +593,9 @@ pub struct LanHost {
     snapshot_cache: Option<(u64, Arc<Vec<u8>>)>,
     seat_hold: Duration,
     setups: Vec<SeatSetup>,
+    /// Each seat's colour, all different (cosmetic: changing one does not
+    /// set the game up again or clear anyone's Ready).
+    colors: Vec<u8>,
     /// Wait for [`LanHost::start`] instead of starting once everyone is in.
     manual_start: bool,
     launch: bool,
@@ -709,6 +739,7 @@ impl LanHost {
             advertise_code: true,
             snapshot_cache: None,
             seat_hold: SEAT_RESERVATION,
+            colors: assign_colors(&seats.iter().map(|s| s.color).collect::<Vec<_>>()),
             setups: seats,
             manual_start: false,
             launch: false,
@@ -789,6 +820,37 @@ impl LanHost {
         self.setups[seat].start = Some(start);
         self.rebuild()
     }
+    /// Each seat's colour.
+    pub fn colors(&self) -> &[u8] {
+        &self.colors
+    }
+    /// Give `seat` colour `color`. A seat that already has it swaps onto
+    /// `seat`'s old colour. With `by` set (a guest asking for itself), a
+    /// colour another person holds is refused. Colours are cosmetic, so this
+    /// works in the lobby and during the match alike, and nobody's Ready is
+    /// cleared.
+    pub fn set_seat_color(&mut self, seat: usize, color: u8, by: Option<usize>) -> Result<(), String> {
+        if seat >= self.colors.len() || color >= MAX_COLORS {
+            return Err("no such color".into());
+        }
+        let old = self.colors[seat];
+        if old == color {
+            return Ok(());
+        }
+        let other = self.colors.iter().position(|c| *c == color);
+        if let (Some(j), Some(_)) = (other, by) {
+            let person = j == 0 || (self.seats[j].connected && self.seats[j].ai.is_none());
+            if person && j != seat {
+                return Err("another player has that color".into());
+            }
+        }
+        if let Some(j) = other {
+            self.colors[j] = old;
+        }
+        self.colors[seat] = color;
+        self.send_roster();
+        Ok(())
+    }
     /// True when every person's seat is filled and in sync.
     pub fn everyone_ready(&self) -> bool {
         (1..self.seats.len()).all(|i| {
@@ -800,7 +862,7 @@ impl LanHost {
         self.host_name = clean_name(name);
         if !self.peers.is_empty() {
             let roster = self.roster();
-            self.broadcast(json!({"type":"roster","roster":roster}));
+            self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
         }
     }
     /// The seats as set up (factions, generals, teams, computer seats).
@@ -1449,6 +1511,22 @@ impl LanHost {
                     }
                 }
             }
+            Some("pick-color") => {
+                let tokens = &mut self.peers[index].tokens;
+                if *tokens < 1.0 {
+                    self.queue(index, json!({"type":"error","reason":"rate-limited","recoverable":true}));
+                    return;
+                }
+                *tokens -= 1.0;
+                let color = value["color"].as_u64().and_then(|n| u8::try_from(n).ok());
+                let result = match color {
+                    Some(color) => self.set_seat_color(player, color, Some(player)),
+                    None => Err("invalid color".into()),
+                };
+                if let Err(reason) = result {
+                    self.queue(index, json!({"type":"error","reason":reason,"recoverable":true}));
+                }
+            }
             Some("pick-start") => {
                 let tokens = &mut self.peers[index].tokens;
                 if *tokens < 1.0 {
@@ -1572,7 +1650,7 @@ impl LanHost {
     }
     fn send_roster(&mut self) {
         let roster = self.roster();
-        self.broadcast(json!({"type":"roster","roster":roster}));
+        self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
     }
 
     fn handle_hello(&mut self, index: usize, value: &Value) {
@@ -1644,7 +1722,7 @@ impl LanHost {
         let players = players_json(&self.setup_players);
         // Before the start, the client checks its own fresh game against this.
         let setup_hash = (!self.started && self.game.tick == 0).then(|| self.game.fingerprint());
-        self.queue(index, json!({"type":"welcome","player":seat,"resume":self.seats[seat].resume,"next_sequence":self.next_sequence[seat],"map":self.map_id,"seed":self.seed,"players":players,"tick":0,"roster":roster,"rules":self.rules.json(),"snapshot":self.started,"setup_hash":setup_hash,"ai":ai_json(&self.ai_list())}));
+        self.queue(index, json!({"type":"welcome","player":seat,"resume":self.seats[seat].resume,"next_sequence":self.next_sequence[seat],"map":self.map_id,"seed":self.seed,"players":players,"tick":0,"roster":roster,"rules":self.rules.json(),"snapshot":self.started,"setup_hash":setup_hash,"ai":ai_json(&self.ai_list()),"colors":self.colors}));
         if self.started {
             // Rejoining a running match: the current state, not a replay.
             if !self.charge_recovery(index, seat) {
@@ -1662,7 +1740,7 @@ impl LanHost {
             );
         }
         self.record_event(LanEvent::PeerJoined { player: seat, name });
-        self.broadcast(json!({"type":"roster","roster":roster}));
+        self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
     }
 
     /// The serialized current state, shared by every peer that needs it now.
@@ -1793,7 +1871,7 @@ impl LanHost {
         });
         self.broadcast(json!({"type":"peer-left","player":player,"resume-seconds":if takeover { 0 } else { hold.as_secs().max(1) }}));
         let roster = self.roster();
-        self.broadcast(json!({"type":"roster","roster":roster}));
+        self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
         if takeover {
             self.hand_to_ai(player);
         }
@@ -1904,6 +1982,7 @@ struct Welcome {
     rules: MatchRules,
     names: BTreeMap<usize, String>,
     lobby_ready: std::collections::BTreeSet<usize>,
+    colors: Vec<u8>,
     map: String,
     player: usize,
     resume: String,
@@ -1952,6 +2031,7 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         rules,
         names: roster_names(&welcome["roster"]),
         lobby_ready: roster_ready(&welcome["roster"]),
+        colors: parse_colors(&welcome["colors"], count),
         map: map.to_owned(),
         player,
         resume: welcome["resume"].as_str().unwrap_or("").to_owned(),
@@ -1960,6 +2040,14 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         ai: parse_ai(&welcome["ai"], count),
         snapshot: welcome["snapshot"].as_bool().unwrap_or(false),
     })
+}
+
+/// Seat colours from the host (an older host sends none: seat order).
+fn parse_colors(v: &Value, seats: usize) -> Vec<u8> {
+    let asked: Vec<Option<u8>> = (0..seats)
+        .map(|i| v.get(i).and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()))
+        .collect();
+    assign_colors(&asked)
 }
 
 fn roster_ready(v: &Value) -> std::collections::BTreeSet<usize> {
@@ -2040,6 +2128,8 @@ pub struct LanClient {
     names: BTreeMap<usize, String>,
     /// Seats that pressed Ready in the lobby (from the host's roster).
     lobby_ready: std::collections::BTreeSet<usize>,
+    /// Each seat's colour (from the host's roster).
+    colors: Vec<u8>,
     pub player: usize,
     pub name: String,
     /// The host as first reached (for a room join: its public address).
@@ -2162,6 +2252,8 @@ impl LanClient {
         self.next_sequence = w.next_sequence;
         self.connected_players = w.connected_players;
         self.names = w.names;
+        self.lobby_ready = w.lobby_ready;
+        self.colors = w.colors;
         self.ai_seats = w.ai;
         self.lockstep = Lockstep::default();
         self.state_hashes.clear();
@@ -2362,6 +2454,7 @@ impl LanClient {
             rules: w.rules,
             names: w.names,
             lobby_ready: w.lobby_ready,
+            colors: w.colors,
             player: w.player,
             name: name.to_owned(),
             address,
@@ -2427,6 +2520,23 @@ impl LanClient {
             return Err("the match has already started".into());
         }
         self.enqueue(json!({"type":"pick-start","start":start}));
+        Ok(())
+    }
+    /// Each seat's colour.
+    pub fn colors(&self) -> &[u8] {
+        &self.colors
+    }
+    /// Ask for colour `color` for our seat. A colour another person holds
+    /// is refused; a computer seat with it swaps with us. Works before and
+    /// during the match (colours are cosmetic).
+    pub fn pick_color(&mut self, color: u8) -> Result<(), String> {
+        if self.disconnected || self.link.is_none() {
+            return Err("not connected".into());
+        }
+        if color >= MAX_COLORS {
+            return Err("no such color".into());
+        }
+        self.enqueue(json!({"type":"pick-color","color":color}));
         Ok(())
     }
     /// Has this seat pressed Ready in the lobby? (The host always has.)
@@ -2800,6 +2910,9 @@ impl LanClient {
                     .map_or(self.connected_players, Vec::len);
                 self.names = roster_names(&v["roster"]);
                 self.lobby_ready = roster_ready(&v["roster"]);
+                if !v["colors"].is_null() {
+                    self.colors = parse_colors(&v["colors"], self.game.players.len());
+                }
             }
             Some("setup") => {
                 // The lobby changed: same map and seed, new seats.

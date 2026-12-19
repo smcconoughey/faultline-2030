@@ -1,11 +1,12 @@
 //! Eight bots on Wake Island with a landing report:
-//! `cargo run --release --example wakeprobe [level] [minutes] [seed]`.
+//! `cargo run --release --example wakeprobe [level] [minutes] [seed] [map]`.
 use faultline_core::*;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let level: u8 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2);
     let minutes: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
     let seed: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let map = args.get(4).map(String::as_str).unwrap_or("wake");
     let fs = Faction::PLAYABLE;
     let catalog = data::GameCatalog::embedded();
     let n = 8;
@@ -15,7 +16,7 @@ fn main() {
             half_extent_milli: 1,
             players: (0..n).map(|i| PlayerConfig { faction: fs[i % fs.len()], team: i as u8, starting_credits: 6000 }).collect(),
         },
-        "wake",
+        map,
     )
     .unwrap();
     let start = std::time::Instant::now();
