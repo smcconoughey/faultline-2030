@@ -1043,7 +1043,15 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             _ => None,
         };
         if let Some(d) = digit {
-            if mods.ctrl || mods.command || mods.shift {
+            if mods.shift && !(mods.ctrl || mods.command) {
+                // Shift + number adds the selection to the group.
+                for id in m.sel.clone() {
+                    if !m.groups[d].contains(&id) {
+                        m.groups[d].push(id);
+                    }
+                }
+                m.msg(&format!("Added to group {d}."), MsgKind::Info, Some("grp"));
+            } else if mods.ctrl || mods.command {
                 m.groups[d] = m.sel.clone();
                 m.msg(&format!("Group {d} set."), MsgKind::Info, Some("grp"));
             } else {
@@ -2310,9 +2318,11 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
         y = nr.bottom() + 6.0;
         let hints: &[(&str, &str)] = if m.spectate {
-            &[("Right drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
+            &[("Drag", "pan"), ("Wheel", "zoom"), ("Middle drag", "rotate"), ("Click", "inspect a unit")]
+        } else if crate::prefs::left_drag_pans() {
+            &[("Click", "select"), ("Drag", "pan"), ("Ctrl drag", "box select"), ("Shift drag", "box add"), ("Ctrl click", "all of a type"), ("Right drag", "with units, aim"), ("Hold right, drag left", "carry the order"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan; with units, aim"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Ctrl click", "all of a type"), ("Right drag", "pan; with units, aim"), ("Hold right, drag left", "carry the order"), ("Middle drag", "rotate"), ("Ctrl A", "whole army"), ("H", "headquarters")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());

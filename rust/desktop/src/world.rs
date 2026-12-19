@@ -32,6 +32,16 @@ pub struct WorldCache {
     pub drag: Option<Pos2>,
     /// Right-drag pan: where it started and the camera then.
     rdrag: Option<(Pos2, Cam, bool)>,
+    /// Left-drag pan (left click and hold moves the map): where it started,
+    /// the camera then, and whether it has moved past the slop yet.
+    ldrag: Option<(Pos2, Cam, bool)>,
+    /// Hold-and-pan deploy: the right button is held over our units' order
+    /// while the left button drags the map; the order goes where the pointer
+    /// is when the right button comes up.
+    pub deploy: bool,
+    /// The left button went down while the right was held: its release is
+    /// part of the chord, never a click that selects or deselects.
+    lchord: bool,
     /// Middle-drag rotate: start x and yaw then.
     mdrag: Option<(f32, f32)>,
     /// Right button went down here (orders fire on release if it didn't pan).
@@ -225,7 +235,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Screen-edge scrolling, 10 px band, while nothing is being dragged
             // and only while the pointer is actually in the window.
             if let (Some(p), true) = (i.pointer.latest_pos(), i.pointer.has_pointer()) {
-                if m.world.drag.is_none() && m.world.rdrag.is_none() && m.world.place_pin.is_none_or(|p| p.released.is_some()) && i.viewport().focused.unwrap_or(true) && crate::prefs::edge_scroll() {
+                if m.world.drag.is_none() && m.world.rdrag.is_none() && m.world.ldrag.is_none() && !m.world.deploy && m.world.place_pin.is_none_or(|p| p.released.is_some()) && i.viewport().focused.unwrap_or(true) && crate::prefs::edge_scroll() {
                     let e = 10.0;
                     if p.x <= rect.left() + e {
                         dx -= 1.0;
@@ -1054,6 +1064,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 prev = Some(p);
             }
         }
+        // Hold-and-pan deploy: the held order follows the pointer, with a
+        // line from each unit to it.
+        if m.world.deploy && m.mode.is_none() && !own_units(m).is_empty() {
+            if let Some((gx, gz)) = m.world.ground {
+                let c = theme::hex(if ui.input(|i| i.modifiers.command) { 0xff9944 } else { 0x66ff99 });
+                if let Some(tip) = camera.project(Vec3::new(gx, ground(g, gx, gz) + 0.2, gz)) {
+                    for id in own_units(m) {
+                        if let Some(p) = g.entities.get(&id).and_then(|e| {
+                            let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                            camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z))
+                        }) {
+                            dashed(&painter, p, tip, theme::alpha(c, 0.55));
+                        }
+                    }
+                }
+                let pulse = 0.5 + 0.5 * (m.world.time * 6.0).sin();
+                ring(&painter, (gx, ground(g, gx, gz) + 0.1, gz), 2.6, theme::hexa(0x00000070), 4.0);
+                ring(&painter, (gx, ground(g, gx, gz) + 0.1, gz), 2.6, c, 2.2);
+                ring(&painter, (gx, ground(g, gx, gz) + 0.1, gz), 1.2 + pulse * 0.6, theme::alpha(c, 0.8), 1.6);
+                ui.ctx().request_repaint();
+            }
+        }
         // Right-drag aim: where each unit will stand, and the way they face.
         if let Some(((ax, az), Some((fx, fz)))) = m.world.aim {
             let ids = own_units(m);
@@ -1205,6 +1237,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Observers can still hover and click to inspect.
         if m.spectate {
             m.world.hover = pointer.and_then(|p| pick(&marks, p, |_| true));
+            // Observers pan with the left button held too.
+            if resp.drag_started_by(egui::PointerButton::Primary) {
+                m.world.ldrag = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()).map(|p| (p, m.cam, false));
+            }
+            left_pan(ui, &mut m.world, &mut m.cam, pointer, rect);
         }
         if m.spectate && resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
@@ -1217,10 +1254,45 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let hover_id = pointer.filter(|_| !over_hud).and_then(|p| pick(&marks, p, |_| true));
     m.world.hover = hover_id;
     let shift = ui.input(|i| i.modifiers.shift);
-    // Box select.
-    if resp.drag_started_by(egui::PointerButton::Primary) && m.mode.is_none() {
-        m.world.drag = resp.interact_pointer_pos();
+    // Hold-and-pan deploy: with the right button held down (it went down on
+    // the battlefield), pressing the left button grabs the map instead of
+    // selecting. Drag to carry the view to wherever the units should go,
+    // let go of the left (pan again as often as needed), point, and let go
+    // of the right: the order lands under the pointer.
+    let right_held = ui.input(|i| i.pointer.secondary_down());
+    let right_went_down = ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) && resp.hovered() && !over_hud;
+    let pin_turning = m.world.place_pin.is_some_and(|p| p.released.is_none());
+    if ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary))
+        && right_held
+        && (m.world.rdown.is_some() || right_went_down)
+        && !pin_turning
+        && !over_hud
+    {
+        m.world.lchord = true;
+        m.world.deploy = true;
+        m.world.aim = None;
+        m.world.rdrag = None;
+        m.world.drag = None;
+        m.world.place_press = None;
+        m.world.ldrag = pointer.map(|p| (p, m.cam, false));
     }
+    if m.world.deploy && !right_held && !ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
+        // The release never arrived (focus lost): drop the held order.
+        m.world.deploy = false;
+    }
+    // Left click and hold pans the map. Shift or Ctrl + left drag (or every
+    // left drag, with "Left drag: Box select" in Options) draws a box.
+    if resp.drag_started_by(egui::PointerButton::Primary) && !m.world.lchord && !m.world.deploy {
+        let boxed = m.mode.is_none() && (!crate::prefs::left_drag_pans() || ui.input(|i| i.modifiers.shift || i.modifiers.command));
+        // From where the button went down, not where the drag was noticed.
+        let origin = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+        if boxed {
+            m.world.drag = origin;
+        } else {
+            m.world.ldrag = origin.map(|p| (p, m.cam, false));
+        }
+    }
+    left_pan(ui, &mut m.world, &mut m.cam, pointer, rect);
     if let Some(start) = m.world.drag {
         if let Some(p) = pointer {
             let r = Rect::from_two_pos(start, p);
@@ -1303,7 +1375,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // With units of ours selected, a right drag aims the formation instead
     // (Alt + right drag still pans). Nothing selected: it pans.
     let aiming_ok = m.mode.is_none() && !own_units(m).is_empty() && !ui.input(|i| i.modifiers.alt);
-    if resp.drag_started_by(egui::PointerButton::Secondary) && !turning {
+    if resp.drag_started_by(egui::PointerButton::Secondary) && !turning && !m.world.deploy {
         if let Some(p) = m.world.rdown.or(resp.interact_pointer_pos()) {
             match camera.pick(p, |x, z| ground(g, x, z)).filter(|_| aiming_ok) {
                 Some(at) => m.world.aim = Some((at, None)),
@@ -1335,11 +1407,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if ui.input(|i| i.pointer.secondary_down()) {
             let d = p - start;
             if d.length() > 4.0 {
-                let k = m.cam.dist / rect.height() * 1.25;
-                let (cs, sn) = (m.cam.yaw.cos(), m.cam.yaw.sin());
-                let (dx, dz) = (-d.x * k, -d.y * k * 1.2);
-                m.cam.x = cam0.x + dx * cs + dz * sn;
-                m.cam.z = cam0.z - dx * sn + dz * cs;
+                pan_cam(&mut m.cam, cam0, d, rect);
                 m.world.rdrag = Some((start, cam0, true));
             }
         } else if !ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
@@ -1351,7 +1419,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Right click: (ground point, target) when the button came up unpanned.
     let mut rorder: Option<Option<(f32, f32, Option<EntityId>)>> = None;
     let mut aimed: Option<(f32, f32, i32, i32, bool)> = None;
-    if ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
+    if m.world.deploy && ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
+        // Hold-and-pan deploy: the order goes under the pointer, where the
+        // map was carried to. Over the HUD, or in a targeting mode, the
+        // held order is simply dropped.
+        m.world.deploy = false;
+        if m.mode.is_none() && !over_hud && !own_units(m).is_empty() {
+            if let (Some(p), Some((x, z))) = (pointer, m.world.ground) {
+                rorder = Some(Some((x, z, pick(&marks, p, |_| true))));
+            }
+        }
+        m.world.rdown = None;
+        m.world.rdrag = None;
+        m.world.aim = None;
+    } else if ui.input(|i| i.pointer.button_released(egui::PointerButton::Secondary)) {
         // An aimed drag deploys the selection facing the way it was dragged.
         if let Some(((ax, az), Some((fx, fz)))) = m.world.aim.take() {
             let l = (fx * fx + fz * fz).sqrt().max(1e-3);
@@ -1372,7 +1453,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.rdown = None;
         m.world.rdrag = None;
     }
-    if resp.clicked_by(egui::PointerButton::Primary) {
+    let chorded = m.world.lchord;
+    if !ui.input(|i| i.pointer.primary_down()) {
+        m.world.lchord = false;
+    }
+    if resp.clicked_by(egui::PointerButton::Primary) && !chorded && !m.world.deploy {
         let p = resp.interact_pointer_pos().unwrap_or_default();
         if let Some(mode) = m.mode.clone() {
             let at = if matches!(mode, Mode::Place { .. }) { m.world.place_pin.map(|p| p.at).or(m.world.ground) } else { m.world.ground };
@@ -1434,8 +1519,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     // Cursor and boarding hint.
-    if m.world.rdrag.is_some_and(|r| r.2) {
+    if m.world.rdrag.is_some_and(|r| r.2) || m.world.ldrag.is_some_and(|r| r.2) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if m.world.deploy {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
     } else if m.world.mdrag.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::AllScroll);
     } else if m.mode.is_some()
@@ -1444,6 +1531,33 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
     } else if hover_id.is_some() && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+}
+
+/// Move the camera for a drag of `d` pixels that started with camera `cam0`:
+/// the ground follows the pointer.
+fn pan_cam(cam: &mut Cam, cam0: Cam, d: Vec2, rect: Rect) {
+    let k = cam.dist / rect.height() * 1.25;
+    let (cs, sn) = (cam.yaw.cos(), cam.yaw.sin());
+    let (dx, dz) = (-d.x * k, -d.y * k * 1.2);
+    cam.x = cam0.x + dx * cs + dz * sn;
+    cam.z = cam0.z - dx * sn + dz * cs;
+}
+
+/// Left click and hold: carry the map with the pointer until the button
+/// comes up (4 px of slop so a click stays a click).
+fn left_pan(ui: &egui::Ui, world: &mut WorldCache, cam: &mut Cam, pointer: Option<Pos2>, rect: Rect) {
+    let Some((start, cam0, moved)) = world.ldrag else { return };
+    if !ui.input(|i| i.pointer.primary_down()) {
+        world.ldrag = None;
+        return;
+    }
+    if let Some(p) = pointer {
+        let d = p - start;
+        if moved || d.length() > 4.0 {
+            pan_cam(cam, cam0, d, rect);
+            world.ldrag = Some((start, cam0, true));
+        }
     }
 }
 
