@@ -28,7 +28,6 @@ mod looks;
 mod menu;
 mod prefs;
 mod theme;
-mod pads;
 mod people;
 mod trenches;
 mod update;

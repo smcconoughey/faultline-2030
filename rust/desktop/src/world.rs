@@ -14,8 +14,6 @@ use std::time::Instant;
 pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
-    /// Ground levelled under buildings.
-    pub pads: crate::pads::Pads,
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
@@ -118,7 +116,6 @@ pub fn facing_yaw(f: u8) -> f32 {
 thread_local! {
     /// The map being drawn: `ground` needs its bridge decks.
     static MAP: std::cell::RefCell<Option<Arc<crate::assets3d::World>>> = const { std::cell::RefCell::new(None) };
-    static RELIEF: std::cell::RefCell<Option<Arc<crate::pads::Relief>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Height of the bridge deck (or its end ramp) over a point, if one is there.
@@ -133,10 +130,6 @@ pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
         .terrain_height_at((x * 1000.0) as i32, (z * 1000.0) as i32)
         .unwrap_or(0.0)
         .max(0.0) as f32;
-    let h = h + MAP.with(|m| RELIEF.with(|r| match (m.borrow().as_ref(), r.borrow().as_ref()) {
-        (Some(w), Some(r)) => crate::pads::delta(w, r, x, z),
-        _ => 0.0,
-    }));
     deck(x, z).map_or(h, |d| h.max(d))
 }
 
@@ -326,22 +319,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut units: Vec<view3d::Draw> = Vec::new();
     let mut marks: Vec<Mark> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    // Level the ground under every building we know of before anything stands on it.
-    if let Some((_, w)) = &m.world.map3d {
-        m.world.pads.reset(w);
-    }
-    for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
-        let Some(d) = cat::def_of(e).filter(|d| !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
-        if e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
-            continue;
-        }
-        let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
-        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) {
-            m.world.pads.building(e.id, e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32, d["role"] == "navalyard");
-        }
-    }
-    let relief = m.world.pads.publish();
-    RELIEF.with(|r| *r.borrow_mut() = relief.clone());
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
     let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
         let e = g.entities.get(&id);
@@ -1019,7 +996,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 sprites,
                 time,
                 shadows: true,
-                relief: m.world.pads.out.clone(),
             },
         )));
     } else {
