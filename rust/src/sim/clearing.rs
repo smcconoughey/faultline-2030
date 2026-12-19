@@ -182,8 +182,9 @@ impl Game {
 
     /// Grade a building's pad: every grid cell its footprint touches is
     /// levelled to the mean height of the ground it covers, so the model
-    /// sits flat and flush instead of half sunk into a slope. Naval yards
-    /// (built out over the shore), mines and civilian buildings are left.
+    /// sits flat and flush instead of half sunk into a slope. A naval yard
+    /// levels its land side to a low quay; the water it stands in stays.
+    /// Mines and civilian buildings are left.
     pub(crate) fn grade_pad(&mut self, id: EntityId) {
         let Some(e) = self.entities.get(&id) else {
             return;
@@ -200,9 +201,7 @@ impl Game {
         let Some(def) = crate::data::GameCatalog::embedded().building(cid) else {
             return;
         };
-        if super::naval::is_yard(def) {
-            return;
-        }
+        let yard = super::naval::is_yard(def);
         let size = def["size"].as_f64().unwrap_or(1.0);
         if size <= 1.0 {
             return;
@@ -272,6 +271,7 @@ impl Game {
                 .sum::<f64>()
                 / inner.len() as f64) as f32
         };
+        let pad = if yard { pad.clamp(0.15, 0.5) } else { pad };
         for (ix, iz) in verts {
             if !pinned(t, ix, iz) {
                 t.set_vertex(ix as usize, iz as usize, pad);

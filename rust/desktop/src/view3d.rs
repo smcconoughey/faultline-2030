@@ -172,6 +172,9 @@ pub struct Frame {
     /// The match's ground (graded pads, cleared and fallen trees), when
     /// there is a match.
     pub ground: Option<Arc<crate::ground::Ground>>,
+    /// Building sites seen so far (x, z, turn, half-width), for the
+    /// trodden earth round them.
+    pub sites: Arc<Vec<[f32; 4]>>,
 }
 
 #[repr(C)]
@@ -245,6 +248,8 @@ struct Live {
     /// churned earth where dozers and blasts have been.
     splat: Tex,
     splat_px: Vec<u8>,
+    /// How many of `Frame::sites` are painted in.
+    sites: usize,
     /// Heights as drawn (eased to the rim at the edge), v x v.
     hts: Vec<f32>,
     rev: Option<u32>,
@@ -1108,6 +1113,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         trees,
         hue,
         anims: Vec::new(),
+        sites: 0,
     };
     // Trees already down when the map is built lie where they fell.
     if let Some(g) = ground {
@@ -1189,6 +1195,30 @@ fn churn(px: &mut [u8], size: u32, n: usize, cell: u32, k: f32) {
             let i = ((tz * size + tx) * 4) as usize;
             px[i] = (f32::from(px[i]) + (255.0 - f32::from(px[i])) * w) as u8;
             px[i + 1] = (f32::from(px[i + 1]) * (1.0 - w)) as u8;
+        }
+    }
+}
+
+/// Trodden earth round a building site, ragged at the edge: where crews,
+/// trucks and the ones who come after have worn the ground bare.
+fn trodden(px: &mut [u8], w: &World, &[x, z, yaw, half]: &[f32; 4]) {
+    let sp = w.splat_size as usize;
+    let (s, c) = yaw.sin_cos();
+    let reach = half * std::f32::consts::SQRT_2;
+    let apron = (2.5 + reach * 0.35).min(7.0);
+    let to_px = |v: f32| (v + w.half) / (w.half * 2.0) * sp as f32;
+    let ext = reach + apron * 1.4;
+    let span = |v: f32| (to_px(v - ext).floor().max(0.0) as usize)..=((to_px(v + ext).ceil().max(0.0) as usize).min(sp - 1));
+    let to_world = |i: usize| (i as f32 + 0.5) / sp as f32 * w.half * 2.0 - w.half;
+    for iz in span(z) {
+        for ix in span(x) {
+            let (wx, wz) = (to_world(ix), to_world(iz));
+            let (dx, dz) = (wx - x, wz - z);
+            let (lx, lz) = (dx * c - dz * s, dx * s + dz * c);
+            let d = (lx.abs() - half).max(0.0).hypot((lz.abs() - half).max(0.0)) + (crate::dressing::vnoise(wx * 0.3, wz * 0.3, 11) - 0.5) * apron * 0.8;
+            let a = 1.0 - sstep(apron * 0.3, apron, d);
+            let i = (iz * sp + ix) * 4;
+            px[i] = px[i].max((a * 235.0) as u8);
         }
     }
 }
@@ -1452,6 +1482,13 @@ impl CallbackTrait for Frame {
         }
         if let Some(map) = res.map.as_mut() {
             refresh_ground(map, queue, self.ground.as_deref(), self.time);
+            if self.sites.len() > map.live.sites {
+                for s in &self.sites[map.live.sites..] {
+                    trodden(&mut map.live.splat_px, &map.world, s);
+                }
+                map.live.sites = self.sites.len();
+                upload_splat(queue, &map.live, map.world.splat_size);
+            }
         }
         // Instances.
         let mut draws = self.draws.clone();
