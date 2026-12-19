@@ -430,6 +430,9 @@ impl Match {
                 }
                 let mut guard = run.lock();
                 let h = &mut guard.host;
+                for (s, &c) in self.seats.iter_mut().zip(h.colors()) {
+                    s.color = usize::from(c);
+                }
                 for (p, name) in h.names() {
                     if let Some(s) = self.seats.get_mut(p) {
                         if s.ai.is_none() && p != 0 {
@@ -485,6 +488,9 @@ impl Match {
             }
             Source::Client(c) => {
                 c.poll();
+                for (s, &col) in self.seats.iter_mut().zip(c.colors()) {
+                    s.color = usize::from(col);
+                }
                 for (&p, name) in c.names() {
                     if let Some(s) = self.seats.get_mut(p) {
                         if s.ai.is_none() && p != c.player {
@@ -798,6 +804,11 @@ impl App {
         if std::env::var_os("FL_MULTI").is_some() {
             app.screen = Screen::Multi;
         }
+        // FL_SETUP=<map> opens the skirmish setup on that map (screenshots).
+        if let Ok(map) = std::env::var("FL_SETUP") {
+            app.setup = menu::Setup::new(&map);
+            app.screen = Screen::Setup;
+        }
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
         // player seat, one medium AI) straight into the lobby.
         // FL_LAN_YOU=<n> puts you on map start n instead of 1.
@@ -811,8 +822,15 @@ impl App {
                 s.slots.swap(0, you);
             }
             app.lan.load_saved();
-            if let Err(e) = menu::open_lan(&mut app, s) {
-                eprintln!("FL_LAN_HOST: {e}");
+            match menu::open_lan(&mut app, s) {
+                Err(e) => eprintln!("FL_LAN_HOST: {e}"),
+                // For a scripted guest (screenshots of the lobby).
+                Ok(()) => {
+                    if let Some(Source::Host(run)) = app.m.as_ref().map(|m| &m.src) {
+                        let h = run.lock();
+                        eprintln!("FL_LAN_HOST: port {} code {}", h.host.tcp_port, h.host.join_code());
+                    }
+                }
             }
         }
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
