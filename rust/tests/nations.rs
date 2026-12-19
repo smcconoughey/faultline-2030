@@ -225,3 +225,34 @@ fn veterancy_comes_faster_to_veterans_of_war() {
     assert!(xp("russia") > 1.0, "Russia is battle-hardened");
     assert!(xp("meridian") < 1.0, "the PLA has not fought since 1979");
 }
+
+#[test]
+fn russian_engineer_vehicle_repairs_vehicles_around_it() {
+    let mut g = duel(Faction::Russia, Faction::Coalition);
+    g.set_fog(false);
+    let (hx, hz) = g
+        .entities
+        .values()
+        .find(|e| e.owner == 0 && e.kind == EntityKind::Building)
+        .map(|e| (e.x, e.z))
+        .unwrap();
+    let mut spawn = |g: &mut Game, id: &str, x: i32, z: i32| {
+        g.players[0].credits += 100_000;
+        g.command(0, Command::SpawnCatalogUnit { unit_id: id.into(), x, z }).unwrap();
+        *g.entities.keys().max().unwrap()
+    };
+    // Well clear of the base, whose buildings patch up units on their own.
+    let (x, z) = (hx - hx.signum() * 45_000, hz - hz.signum() * 45_000);
+    spawn(&mut g, "r_imr", x, z);
+    let tank = spawn(&mut g, "r_t72", x + 4_000, z + 3_000);
+    for _ in 0..30 {
+        g.step();
+    }
+    let hp = g.entities[&tank].spec.hp / 2;
+    g.entities.get_mut(&tank).unwrap().hp = hp;
+    for _ in 0..30 * 15 {
+        g.step();
+        g.drain_events();
+    }
+    assert!(g.entities[&tank].hp > hp + hp / 4, "the IMR-3M crew mends the tank beside it unasked: {} of {}", g.entities[&tank].hp, hp * 2);
+}

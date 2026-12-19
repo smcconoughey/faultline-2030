@@ -1850,17 +1850,13 @@ fn place_at(m: &Match) -> Option<(f32, f32)> {
 /// ghost turns instead of the camera panning.
 const HOLD_TO_TURN: f32 = 0.22;
 
-/// Building centre snapped to the 2-unit grid (`G.snapB`).
-pub fn snap(size: f32, x: f32, z: f32) -> (f32, f32) {
-    let cs = 2.0;
-    let odd = (size as i32) % 2 == 1;
-    let f = |v: f32| {
-        if odd {
-            (v / cs).floor() * cs + cs / 2.0
-        } else {
-            (v / cs).round() * cs
-        }
-    };
+/// Building centre snapped to the 2-unit grid, exactly where the sim puts
+/// it (`snap_map_coord`). Odd sizes used to sit on odd metres like JS
+/// `G.snapB`, but the sim moves every site onto even metres, so a green
+/// ghost for a size-5 building (depot, cosmodrome, launch centre) could be
+/// refused one metre over and the click did nothing.
+pub fn snap(_size: f32, x: f32, z: f32) -> (f32, f32) {
+    let f = |v: f32| (v / 2.0).round() * 2.0;
     (f(x), f(z))
 }
 
