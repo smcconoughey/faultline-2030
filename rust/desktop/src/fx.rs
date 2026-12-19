@@ -149,9 +149,17 @@ impl Fx {
         }
     }
     fn scorch(&mut self, p: Vec3, size: f32) {
-        if self.parts.len() < MAX {
-            self.parts.push(P { p: p + Vec3::Y * 0.08, v: Vec3::ZERO, age: 0.0, life: 40.0, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.62, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false });
+        if self.parts.len() >= MAX {
+            return;
         }
+        // Keep persistent battle scars capped so long matches stay fast.
+        let scorches = self.parts.iter().filter(|q| q.kind == Kind::Disc && !q.add).count();
+        if scorches >= 260 {
+            if let Some(old) = self.parts.iter().position(|q| q.kind == Kind::Disc && !q.add) {
+                self.parts.swap_remove(old);
+            }
+        }
+        self.parts.push(P { p: p + Vec3::Y * 0.06, v: Vec3::ZERO, age: 0.0, life: 180.0, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.78, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false });
     }
     fn dirt(&mut self, p: Vec3, s: f32) {
         for _ in 0..4 {
@@ -294,11 +302,15 @@ impl Fx {
                 }
                 if splash > 1.8 {
                     self.he(p, splash, 0);
+                } else if !air {
+                    self.scorch(p, 2.1);
                 }
             }
             D::Missile | D::Rocket | D::Charge => {
                 if splash > 1.8 {
                     self.he(p, splash, 0);
+                } else if !air {
+                    self.scorch(p, 2.1);
                 } else {
                     self.heat(p, if kind == D::Rocket { 0.85 } else { 1.0 });
                 }
@@ -336,6 +348,7 @@ impl Fx {
         }
         self.ground_glow(p, 2.5 * s, 0.3);
         self.ring(p, 2.8 * s, 0.45, 0.35);
+        self.scorch(p, 2.5 * s);
     }
 
     fn flak(&mut self, p: Vec3, s: f32) {
@@ -397,7 +410,7 @@ impl Fx {
             self.burst(p + Vec3::Y * 0.5, metal * 6, 10.0, 1.4, 0.12, [0.5, 0.45, 0.4], 18.0, 0.9);
         }
         self.ring(p, s * 1.6, 0.5 + s * 0.03, 0.55);
-        self.scorch(p, s * 2.1);
+        self.scorch(p, s * 2.35);
         self.ground_glow(p, s * 1.4, 0.35 + s * 0.02);
         let n = (s * 3.0).clamp(8.0, 34.0) as usize;
         self.burst(p + Vec3::Y * 0.4, n, 12.0 + s * 1.5, 0.7, 0.07, [1.0, 0.75, 0.35], 20.0, 0.7);
@@ -721,6 +734,36 @@ impl Fx {
     /// Wreck positions and yaw, for the renderer.
     pub fn wrecks(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
         self.wrecks.iter().map(|w| (w.p, w.rot))
+    }
+
+    /// Active thermal shimmer plumes (burning wrecks and fresh blasts), as
+    /// `(x, y, z, world_radius)` for screen-space heat distortion.
+    pub fn heat_plumes(&self, vis: impl Fn(f32, f32) -> bool) -> Vec<[f32; 4]> {
+        let mut out = Vec::with_capacity(16);
+        for w in &self.wrecks {
+            if out.len() >= 16 {
+                break;
+            }
+            if w.age < 26.0 && vis(w.p.x, w.p.z) {
+                let fade = (1.0 - ((w.age - 18.0) / 8.0).max(0.0)).clamp(0.0, 1.0);
+                if fade > 0.05 {
+                    out.push([w.p.x, w.p.y + 0.6, w.p.z, 2.6 * fade]);
+                }
+            }
+        }
+        for p in &self.parts {
+            if out.len() >= 16 {
+                break;
+            }
+            if p.kind == Kind::Disc && p.add && p.s1 >= 2.2 && vis(p.p.x, p.p.z) {
+                let t = (p.age / p.life).clamp(0.0, 1.0);
+                let s = (p.s0 + (p.s1 - p.s0) * t) * 0.65 * (1.0 - t * 0.5);
+                if s > 0.8 {
+                    out.push([p.p.x, p.p.y + 0.4, p.p.z, s.min(5.0)]);
+                }
+            }
+        }
+        out
     }
 
     /// Sprites to draw; `vis` says whether a point is in sight.

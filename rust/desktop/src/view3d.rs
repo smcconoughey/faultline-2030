@@ -167,6 +167,8 @@ pub struct Frame {
     pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
+    /// Active thermal shimmer plumes `(x, y, z, radius)` from fires/blasts.
+    pub heat: Vec<[f32; 4]>,
     pub time: f32,
     pub shadows: bool,
     /// The match's ground (graded pads, cleared and fallen trees), when
@@ -210,6 +212,10 @@ struct Globals {
     /// Fallen-leaf colours (linear).
     leaf_a: [f32; 4],
     leaf_b: [f32; 4],
+    /// Projected screen-space heat shimmer plumes: (u, v, uv_radius, strength).
+    heat: [[f32; 4]; 16],
+    /// Active heat plume count in x.
+    heat_n: [f32; 4],
 }
 
 #[repr(C)]
@@ -1192,6 +1198,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, 0.0, 0.0],
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
         leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
+        heat: [[0.0; 4]; 16],
+        heat_n: [0.0; 4],
     };
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("battlefield"),
@@ -1715,6 +1723,27 @@ impl CallbackTrait for Frame {
         let svp = Mat4::orthographic_rh(-r, r, -r, r, 1.0, 900.0) * fix * light_view;
         gl.svp = svp.to_cols_array_2d();
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
+        let mut hn = 0usize;
+        for h in &self.heat {
+            if hn >= 16 {
+                break;
+            }
+            let hc = self.camera.view_proj * Vec4::new(h[0], h[1] + h[3] * 0.4, h[2], 1.0);
+            if hc.w <= 2.0 {
+                continue;
+            }
+            let ndc = hc.truncate() / hc.w;
+            let u = ndc.x * 0.5 + 0.5;
+            let v = 0.5 - ndc.y * 0.5;
+            if !(-0.15..=1.15).contains(&u) || !(-0.15..=1.15).contains(&v) {
+                continue;
+            }
+            let r_uv = (h[3] * 1.635 / hc.w).clamp(0.015, 0.14);
+            let strength = (1.0 - (hc.w / 240.0).clamp(0.0, 1.0)) * (h[3] * 0.35).clamp(0.2, 1.0);
+            gl.heat[hn] = [u, v, r_uv, strength];
+            hn += 1;
+        }
+        gl.heat_n = [hn as f32, 0.0, 0.0, 0.0];
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
 
         // Shadow pass.

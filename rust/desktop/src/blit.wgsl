@@ -34,6 +34,8 @@ struct G {
   cover: vec4<f32>,
   leaf_a: vec4<f32>,
   leaf_b: vec4<f32>,
+  heat: array<vec4<f32>, 16>,
+  heat_n: vec4<f32>,
 };
 
 struct Blit { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
@@ -134,14 +136,37 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
   let size = vec2<i32>(sizeu);
   let px = vec2<i32>(i.uv * vec2<f32>(sizeu));
   let tx = 1.0 / vec2<f32>(sizeu);
-  var hdr = max(textureSample(t_blit, s_blit, i.uv).rgb, vec3(0.0));
+  let aspect = f32(sizeu.x) / max(f32(sizeu.y), 1.0);
+  var uv = i.uv;
+  // Convective rising thermal heat-haze distortion above burning wrecks & blasts.
+  if (full > 0.5 && g.heat_n.x > 0.5) {
+    let t = g.eye.w;
+    let cnt = min(u32(g.heat_n.x), 16u);
+    var disp = vec2(0.0);
+    for (var h = 0u; h < cnt; h++) {
+      let hp = g.heat[h];
+      // Rising plume extends upward (-v in screen UV) above the fire source.
+      let d = uv - hp.xy;
+      let rx = d.x * aspect / hp.z;
+      let ry = (d.y + hp.z * 0.45) / (hp.z * 1.45);
+      let r2 = rx * rx + ry * ry;
+      if (r2 < 1.0) {
+        let mask = (1.0 - r2) * (1.0 - r2) * hp.w;
+        let w1 = sin(uv.y * 125.0 + t * 16.0 + f32(h) * 2.1);
+        let w2 = cos(uv.x * 95.0 - t * 11.5 + uv.y * 45.0 + f32(h) * 3.7);
+        disp += vec2(w1 + w2 * 0.5, w2 * 0.65) * 0.0022 * mask;
+      }
+    }
+    uv = clamp(uv + disp, tx, vec2(1.0) - tx);
+  }
+  var hdr = max(textureSample(t_blit, s_blit, uv).rgb, vec3(0.0));
 
   // Halo-free contrast-adaptive sharpen on subtle textures (clamped inside
   // local neighbour min/max so silhouettes never ring).
-  let cn = max(textureSample(t_blit, s_blit, i.uv + vec2(0.0, -tx.y)).rgb, vec3(0.0));
-  let cs = max(textureSample(t_blit, s_blit, i.uv + vec2(0.0, tx.y)).rgb, vec3(0.0));
-  let ce = max(textureSample(t_blit, s_blit, i.uv + vec2(tx.x, 0.0)).rgb, vec3(0.0));
-  let cw = max(textureSample(t_blit, s_blit, i.uv + vec2(-tx.x, 0.0)).rgb, vec3(0.0));
+  let cn = max(textureSample(t_blit, s_blit, uv + vec2(0.0, -tx.y)).rgb, vec3(0.0));
+  let cs = max(textureSample(t_blit, s_blit, uv + vec2(0.0, tx.y)).rgb, vec3(0.0));
+  let ce = max(textureSample(t_blit, s_blit, uv + vec2(tx.x, 0.0)).rgb, vec3(0.0));
+  let cw = max(textureSample(t_blit, s_blit, uv + vec2(-tx.x, 0.0)).rgb, vec3(0.0));
   let mn = min(hdr, min(min(cn, cs), min(ce, cw)));
   let mx = max(hdr, max(max(cn, cs), max(ce, cw)));
   let avg4 = (cn + cs + ce + cw) * 0.25;
@@ -168,7 +193,7 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
       let a = rot + fk * 2.3999632; // golden angle
       let ring = select(select(3.0, 7.5, k >= 4), 15.5, k >= 10) * br;
       let w = select(select(1.0, 0.65, k >= 4), 0.35, k >= 10);
-      let s = textureSample(t_blit, s_blit, i.uv + vec2(cos(a), sin(a)) * ring * tx).rgb;
+      let s = textureSample(t_blit, s_blit, uv + vec2(cos(a), sin(a)) * ring * tx).rgb;
       bloom += bloom_tap(max(s, vec3(0.0))) * w;
     }
     hdr += min(bloom * 0.048, vec3(1.4));
