@@ -329,7 +329,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("{name} fitted."), MsgKind::Good, Some("kit"));
             }
         }
-        GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } => {}
+        GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } | GameEvent::GroundCleared { .. } => {}
         GameEvent::DugIn { owner, stage, .. } => {
             if mine(owner) {
                 let text = match stage {
@@ -663,6 +663,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::AttackMove => "Attack move · choose a destination".into(),
             Mode::Recruit => "Recruit · choose a civilian".into(),
             Mode::Sabotage => "Sabotage · choose an enemy building or vehicle".into(),
+            Mode::Clear => "Clear ground · choose trees or rock".into(),
         };
         let tt = txt(&t, font(W::Regular, 12.0), theme::GOLD).spaced(0.1).upper();
         let s = tt.size(&ctx);
@@ -1666,6 +1667,19 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             btn.off = !ok || has_excl || uniq;
             out.push(btn);
         }
+        let mut b = Btn::txt(
+            "sweep",
+            "Clear ground",
+            Tip {
+                title: "Clear ground".into(),
+                cls: "Builder".into(),
+                desc: "Bulldoze an area: trees are pushed over and dragged off, trees blown down are cleared away, rock is broken up and steep banks cut into ramps, so vehicles can get through and buildings can go up there. Right-click trees or rock with builders selected to do the same.".into(),
+                ..Default::default()
+            },
+            Act::Mode(Mode::Clear),
+        );
+        b.on = m.mode == Some(Mode::Clear) || (m.mode.is_none() && own.iter().any(|e| matches!(e.order, faultline_core::Order::Clear { .. })));
+        out.push(b);
         return out;
     }
     let units: Vec<&Entity> = own.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
