@@ -241,6 +241,9 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | b_navalyard_uk | [Semaphore Tower, Storehouse No. 1.jpg](https://commons.wikimedia.org/wiki/File%3ASemaphore_Tower%2C_Storehouse_No._1.jpg) | CC BY 4.0 | Tim Sheerman-Chase |
 | b_navalyard_russia | [Стоянка кораблей. Североморск.jpg](https://commons.wikimedia.org/wiki/File%3A%D0%A1%D1%82%D0%BE%D1%8F%D0%BD%D0%BA%D0%B0_%D0%BA%D0%BE%D1%80%D0%B0%D0%B1%D0%BB%D0%B5%D0%B9._%D0%A1%D0%B5%D0%B2%D0%B5%D1%80%D0%BE%D0%BC%D0%BE%D1%80%D1%81%D0%BA.jpg) | CC BY 3.0 | Лобанов Вячеслав |
 | b_navalyard_korea | [Wonsan Waterfront (5065739085).jpg](https://commons.wikimedia.org/wiki/File%3AWonsan_Waterfront_%285065739085%29.jpg) | CC BY 2.0 | David Stanley from Nanaimo, Canada |
+| b_gas | [Kanchurinsko-Musinsky underground gas storage complex in Bashkortostan, Russia.jpg](https://commons.wikimedia.org/wiki/File%3AKanchurinsko-Musinsky_underground_gas_storage_complex_in_Bashkortostan%2C_Russia.jpg) | CC BY 4.0 | Централизованный информационный портал Республики Башкортостан |
+| b_pit | [Coal mine in Inner Mongolia 002.jpg](https://commons.wikimedia.org/wiki/File%3ACoal_mine_in_Inner_Mongolia_002.jpg) | CC BY 2.0 | Herry Lawford |
+| b_uor | [British Lance Cpl helps keep Army rolling along (6635149).jpg](https://commons.wikimedia.org/wiki/File%3ABritish_Lance_Cpl_helps_keep_Army_rolling_along_%286635149%29.jpg) | Public domain | U.S. Army photo by Sgt. Alexandra Shea |
 
 ## Ground and surface textures
 

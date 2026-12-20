@@ -7,6 +7,8 @@
 //!   towers, with 25% more range (35% from a tower);
 //! - transports (`carry`): the Valor lifts infantry and small vehicles (a
 //!   vehicle takes its riders' seats too); nobody fires from inside;
+//! - workings (`gar` with `work`): any infantry go down the Korean mine
+//!   and earn there; nobody fires from it, and if it falls they are buried;
 //! - tunnels (`net`): every Ashfall tunnel opens onto one shared network per
 //!   player; units inside heal 3% a second and die if the last tunnel falls.
 //!
@@ -172,7 +174,7 @@ impl Game {
                 0
             }
         } else if num(cd, "gar") > 0 {
-            i32::from(is_inf(d) && (d["w"].is_object() || d["heal"].is_object()))
+            i32::from(is_inf(d) && (num(cd, "work") > 0 || d["w"].is_object() || d["heal"].is_object()))
         } else if num(cd, "ride") > 0 {
             i32::from(is_inf(d))
         } else if num(cd, "carry") > 0 {
@@ -381,6 +383,8 @@ impl Game {
                 } else {
                     1100
                 }
+            } else if num(cd, "work") > 0 {
+                0
             } else if num(cd, "gar") > 0 {
                 if num(cd, "tall") > 0 {
                     1350
@@ -486,8 +490,8 @@ impl Game {
         if !is_carrier(dead) {
             return (out, die);
         }
-        let ejects =
-            dead.kind == EntityKind::Building || (num(d, "ride") > 0 && dead.inside.is_none());
+        let ejects = (dead.kind == EntityKind::Building && num(d, "work") == 0)
+            || (num(d, "ride") > 0 && dead.inside.is_none());
         for u in self.entities.values() {
             if u.inside == Some(dead.id) && u.owner == dead.owner {
                 if ejects {

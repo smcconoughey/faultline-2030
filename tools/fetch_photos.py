@@ -221,6 +221,9 @@ S={
 'b_navalyard_uk':['file'],
 'b_navalyard_russia':['file'],
 'b_navalyard_korea':['file'],
+'b_gas':['file'],
+'b_pit':['file'],
+'b_uor':['file'],
 }
 def api(q):
     g={'generator':'categorymembers','gcmtitle':'Category:'+q[4:],'gcmtype':'file','gcmlimit':60} if q.startswith('cat:') else {'generator':'search','gsrnamespace':6,'gsrlimit':30,'gsrsearch':q+' filetype:bitmap'}

@@ -128,6 +128,9 @@ PICKS = {
 'b_navalyard_uk': (0, 0.66, 0.58, 1.25),
 'b_navalyard_russia': (0, 0.47, 0.5, 1.2),
 'b_navalyard_korea': (0, 0.47, 0.55, 1.1),
+'b_gas': (0, 0.5, 0.45, 1.15),
+'b_pit': (0, 0.5, 0.55, 1.0),
+'b_uor': (0, 1.0, 0.45, 3.6),
 }
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
