@@ -15,6 +15,7 @@
 //!   same tick so the match goes on;
 //! - a desynced client asks for a snapshot; snapshots round-trip exactly.
 use crate::network::{CommandFrame, Lockstep};
+use crate::replay::Recorder;
 use crate::sim::{
     Command, Config, DamageKind, Faction, Game, GameError, PlayerConfig, UnitClass, UnitSpec,
 };
@@ -44,6 +45,8 @@ const MAX_LINE: usize = 16 * 1024;
 /// made instead of being dropped (with the connection) by a peer.
 const MAX_FRAME: usize = 12 * 1024;
 const MAX_PLAYERS: usize = 16;
+/// Observers one host takes (they get every order, so each costs upload).
+pub const MAX_OBSERVERS: usize = 8;
 const MAX_PENDING_PEERS: usize = 64;
 /// Sockets that have not said hello yet, in all and from one address.
 const MAX_UNJOINED: usize = 16;
@@ -133,6 +136,14 @@ pub enum LanEvent {
     /// Before the start: a faction, general or team changed and the game was
     /// set up again.
     SetupChanged,
+    /// Someone started watching (host only).
+    ObserverJoined {
+        name: String,
+    },
+    /// An observer left (host only).
+    ObserverLeft {
+        name: String,
+    },
 }
 
 /// One seat of a LAN match, as the host sets it up. Guests change their own
@@ -464,6 +475,17 @@ struct Peer {
     /// Command rate limit (token bucket).
     tokens: f64,
     refilled: Instant,
+    /// An observer: joined, but with no seat and no orders.
+    watching: bool,
+    /// An observer's last state recovery (they get at most one per
+    /// [`RESYNC_COOLDOWN`]; the match does not pause for them).
+    last_resync: Option<Instant>,
+}
+
+impl Peer {
+    fn joined(&self) -> bool {
+        self.player.is_some() || self.watching
+    }
 }
 
 struct Seat {
@@ -529,13 +551,21 @@ impl MatchRules {
 
 /// Run computer seats, then apply this tick's commands and step. Host and
 /// clients share this so every peer does the same thing in the same order.
-fn advance(game: &mut Game, lockstep: &mut Lockstep, ai: &[(usize, u64, u8)]) {
+///
+/// Every peer also records the match as it is applied (see [`Recorder`]).
+fn advance(game: &mut Game, lockstep: &mut Lockstep, ai: &[(usize, u64, u8)], rec: &mut Option<Recorder>) {
+    let rec = rec.get_or_insert_with(|| Recorder::start(game, true));
+    rec.ai(game.tick, ai);
+    for frame in lockstep.due(game.tick) {
+        rec.order(game.tick, frame.player, &frame.command);
+    }
     for &(player, from, level) in ai {
         if game.tick >= from {
             let _ = game.ai_step(player, level);
         }
     }
     let _ = lockstep.advance(game);
+    rec.stepped(game);
 }
 
 fn ai_json(ai: &[(usize, u64, u8)]) -> Value {
@@ -624,6 +654,8 @@ pub struct LanHost {
     public_ip: Arc<Mutex<Option<IpAddr>>>,
     portmap: Option<crate::portmap::PortMapper>,
     advertised_ext_port: u16,
+    /// The match as played so far, for a replay.
+    recorder: Option<Recorder>,
 }
 
 impl LanHost {
@@ -757,6 +789,7 @@ impl LanHost {
             public_ip: Arc::new(Mutex::new(None)),
             portmap: None,
             advertised_ext_port: 0,
+            recorder: None,
         })
     }
 
@@ -921,6 +954,7 @@ impl LanHost {
             .map(|(p, (cfg, _, start))| (cfg.clone(), p.general.clone(), *start))
             .collect();
         self.game = game;
+        self.recorder = None;
         self.lockstep = Lockstep::default();
         self.history.clear();
         self.history_bytes = 0;
@@ -1013,6 +1047,10 @@ impl LanHost {
         self.events.drain(..).collect()
     }
     /// Seats played by a computer opponent after their player left.
+    /// The match recorded so far (from the first tick that ran).
+    pub fn recording(&self) -> Option<&Recorder> {
+        self.recorder.as_ref()
+    }
     pub fn ai_seats(&self) -> Vec<usize> {
         self.ai_list().into_iter().map(|(p, _, _)| p).collect()
     }
@@ -1179,16 +1217,20 @@ impl LanHost {
                         if self.peers[i].player.is_some() {
                             self.record_event(LanEvent::Disconnected(format!("peer: {reason}")));
                         }
+                        if self.peers[i].watching {
+                            let name = self.peers[i].name.clone();
+                            self.record_event(LanEvent::ObserverLeft { name });
+                        }
                         self.peers[i].link.kill();
                         self.peers[i].closing = true;
                     }
                 }
             }
             let peer = &self.peers[i];
-            if peer.player.is_none() && peer.joined.elapsed() > HELLO_TIMEOUT {
+            if !peer.joined() && peer.joined.elapsed() > HELLO_TIMEOUT {
                 self.peers[i].closing = true;
             }
-            if self.peers[i].player.is_some()
+            if self.peers[i].joined()
                 && !self.peers[i].closing
                 && self.peers[i].last_heartbeat.elapsed() >= HEARTBEAT
             {
@@ -1388,7 +1430,7 @@ impl LanHost {
             self.paused = None;
         }
         let ai = self.ai_list();
-        advance(&mut self.game, &mut self.lockstep, &ai);
+        advance(&mut self.game, &mut self.lockstep, &ai, &mut self.recorder);
         self.broadcast(
             json!({"type":"state","tick":self.game.tick,"hash":self.game.fingerprint()}),
         );
@@ -1451,7 +1493,7 @@ impl LanHost {
             // Sockets that have not joined yet get their own small
             // allowance (and a smaller one per address), so strangers
             // can't fill the host and lock out players coming back.
-            let unjoined = self.peers.iter().filter(|p| p.player.is_none());
+            let unjoined = self.peers.iter().filter(|p| !p.joined());
             let (all, same) = unjoined.fold((0, 0), |(a, s), p| (a + 1, s + usize::from(p.ip == ip)));
             if self.peers.len() >= MAX_PENDING_PEERS
                 || all >= MAX_UNJOINED
@@ -1474,6 +1516,8 @@ impl LanHost {
                 closing: false,
                 tokens: COMMAND_BURST,
                 refilled: now,
+                watching: false,
+                last_resync: None,
             });
         }
     }
@@ -1486,6 +1530,10 @@ impl LanHost {
             );
             return;
         };
+        if self.peers[index].watching {
+            self.handle_watcher(index, &value);
+            return;
+        }
         let Some(player) = self.peers[index].player else {
             self.handle_hello(index, &value);
             return;
@@ -1670,6 +1718,9 @@ impl LanHost {
         if value["code"].as_str() != Some(&self.code) {
             return refuse(self, "join-rejected");
         }
+        if value["watch"].as_bool() == Some(true) {
+            return self.welcome_watcher(index, value);
+        }
         let now = Instant::now();
         let resume = value["resume"].as_str().unwrap_or("");
         let resumed = (!resume.is_empty())
@@ -1741,6 +1792,70 @@ impl LanHost {
         }
         self.record_event(LanEvent::PeerJoined { player: seat, name });
         self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
+    }
+
+    /// Someone who only watches: no seat, every order, and the current state
+    /// if the match is already on. The match never waits for them.
+    fn welcome_watcher(&mut self, index: usize, value: &Value) {
+        if self.peers.iter().filter(|p| p.watching).count() >= MAX_OBSERVERS {
+            self.queue(index, json!({"type":"error","reason":"observers-full"}));
+            self.peers[index].closing = true;
+            return;
+        }
+        let name = clean_name(value["name"].as_str().unwrap_or("Observer"));
+        self.peers[index].watching = true;
+        self.peers[index].name = name.clone();
+        let roster = self.roster();
+        let players = players_json(&self.setup_players);
+        let setup_hash = (!self.started && self.game.tick == 0).then(|| self.game.fingerprint());
+        self.queue(index, json!({"type":"welcome","observer":true,"player":0,"resume":"","next_sequence":0,"map":self.map_id,"seed":self.seed,"players":players,"tick":0,"roster":roster,"rules":self.rules.json(),"snapshot":self.started,"setup_hash":setup_hash,"ai":ai_json(&self.ai_list()),"colors":self.colors}));
+        if self.started {
+            self.send_watcher_state(index);
+        } else {
+            for frame in self.history.clone() {
+                self.queue(index, frame_value(&frame));
+            }
+            self.queue(index, json!({"type":"replay-end","tick":self.game.tick,"hash":self.game.fingerprint()}));
+        }
+        self.record_event(LanEvent::ObserverJoined { name });
+    }
+
+    /// The current state for an observer, and the clock if it runs.
+    fn send_watcher_state(&mut self, index: usize) {
+        self.peers[index].last_resync = Some(Instant::now());
+        if self.send_snapshot(index) && self.running {
+            self.queue(index, json!({"type":"start","tick":self.game.tick,"hash":self.game.fingerprint()}));
+        }
+    }
+
+    fn handle_watcher(&mut self, index: usize, value: &Value) {
+        if value["protocol"].as_u64() != Some(u64::from(LAN_PROTOCOL)) {
+            self.queue(index, json!({"type":"error","reason":"protocol-mismatch"}));
+            self.peers[index].closing = true;
+            return;
+        }
+        match value["type"].as_str() {
+            Some("ping") => self.queue(index, json!({"type":"pong","tick":self.game.tick,"t":value["t"]})),
+            Some("resync") => {
+                if self.peers[index].last_resync.is_some_and(|t| t.elapsed() < RESYNC_COOLDOWN) {
+                    self.queue(index, json!({"type":"error","reason":"resync-busy","recoverable":true}));
+                } else {
+                    self.send_watcher_state(index);
+                }
+            }
+            Some("leave") => {
+                self.peers[index].closing = true;
+                let name = self.peers[index].name.clone();
+                self.record_event(LanEvent::ObserverLeft { name });
+            }
+            // Orders, picks and ready checks are not theirs to send.
+            _ => {}
+        }
+    }
+
+    /// Observers watching now.
+    pub fn observers(&self) -> Vec<String> {
+        self.peers.iter().filter(|p| p.watching && !p.closing).map(|p| p.name.clone()).collect()
     }
 
     /// The serialized current state, shared by every peer that needs it now.
@@ -1844,7 +1959,7 @@ impl LanHost {
             self.paused = Some("syncing-player".into());
             let line = encode(json!({"type":"pause","tick":tick,"hash":hash,"reason":"syncing-player","players":waiting}));
             for (i, p) in self.peers.iter_mut().enumerate() {
-                if i != requester && p.player.is_some() && !p.closing && !p.link.send(line.clone()) {
+                if i != requester && p.joined() && !p.closing && !p.link.send(line.clone()) {
                     p.link.kill();
                     p.closing = true;
                 }
@@ -1942,7 +2057,7 @@ impl LanHost {
     fn broadcast(&mut self, value: Value) {
         let data = encode(value);
         for p in &mut self.peers {
-            if p.player.is_some() && !p.closing {
+            if p.joined() && !p.closing {
                 if data.len() > MAX_LINE + 1 || !p.link.send(data.clone()) {
                     p.link.kill();
                     p.closing = true;
@@ -1990,6 +2105,7 @@ struct Welcome {
     connected_players: usize,
     ai: Vec<(usize, u64, u8)>,
     snapshot: bool,
+    observer: bool,
 }
 
 fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
@@ -2039,6 +2155,7 @@ fn parse_welcome(welcome: &Value) -> Result<Welcome, String> {
         connected_players: welcome["roster"].as_array().map_or(1, Vec::len),
         ai: parse_ai(&welcome["ai"], count),
         snapshot: welcome["snapshot"].as_bool().unwrap_or(false),
+        observer: welcome["observer"].as_bool() == Some(true),
     })
 }
 
@@ -2079,6 +2196,7 @@ fn handshake(
     code: &str,
     name: &str,
     resume: Option<&str>,
+    watch: bool,
     timeout: Duration,
 ) -> Result<(Conn, Value, PathKind), String> {
     let (mut stream, path) = traversal::dial(route, timeout)?;
@@ -2086,7 +2204,10 @@ fn handshake(
     let wait = timeout.max(Duration::from_secs(4));
     stream.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(wait)).map_err(|e| e.to_string())?;
-    let hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or("")});
+    let mut hello = json!({"type":"hello","protocol":LAN_PROTOCOL,"code":code,"name":name,"resume":resume.unwrap_or("")});
+    if watch {
+        hello["watch"] = json!(true);
+    }
     stream
         .write_all(format!("{hello}\n").as_bytes())
         .map_err(|e| e.to_string())?;
@@ -2131,6 +2252,8 @@ pub struct LanClient {
     /// Each seat's colour (from the host's roster).
     colors: Vec<u8>,
     pub player: usize,
+    /// Watching only: no seat (`player` means nothing) and no orders.
+    pub observer: bool,
     pub name: String,
     /// The host as first reached (for a room join: its public address).
     pub address: SocketAddr,
@@ -2162,6 +2285,8 @@ pub struct LanClient {
     ai_seats: Vec<(usize, u64, u8)>,
     reconnect: Option<Reconnect>,
     events: VecDeque<LanEvent>,
+    /// The match as played so far, for a replay.
+    recorder: Option<Recorder>,
 }
 
 impl LanClient {
@@ -2190,6 +2315,10 @@ impl LanClient {
         self.host_tick.saturating_sub(self.game.tick)
     }
     /// Seats played by a computer opponent after their player left.
+    /// The match recorded so far (from the first tick that ran).
+    pub fn recording(&self) -> Option<&Recorder> {
+        self.recorder.as_ref()
+    }
     pub fn ai_seats(&self) -> Vec<usize> {
         self.ai_seats.iter().map(|(p, _, _)| *p).collect()
     }
@@ -2230,6 +2359,7 @@ impl LanClient {
             &self.invite_code,
             &self.name,
             Some(&self.resume_token),
+            self.observer,
             timeout,
         )?;
         self.rejoin(stream, &welcome, path)
@@ -2268,6 +2398,7 @@ impl LanClient {
             self.resync_requested = Some(Instant::now());
         } else {
             self.game = w.game;
+            self.recorder = None;
             self.host_tick = 0;
         }
         self.record_event(LanEvent::Reconnected);
@@ -2435,8 +2566,21 @@ impl LanClient {
         resume: Option<&str>,
         timeout: Duration,
     ) -> Result<Self, String> {
-        let (stream, welcome, path) = handshake(&route, code, name, resume, timeout)?;
+        Self::join(route, code, name, resume, false, timeout)
+    }
+
+    /// Watch a host's match without a seat (any [`Route`]). Observers can
+    /// join before or during the match; it never waits for them.
+    pub fn watch_route(route: Route, code: &str, name: &str, timeout: Duration) -> Result<Self, String> {
+        Self::join(route, code, name, None, true, timeout)
+    }
+
+    fn join(route: Route, code: &str, name: &str, resume: Option<&str>, watch: bool, timeout: Duration) -> Result<Self, String> {
+        let (stream, welcome, path) = handshake(&route, code, name, resume, watch, timeout)?;
         let w = parse_welcome(&welcome)?;
+        if watch && !w.observer {
+            return Err("the host runs an older version that cannot take observers".into());
+        }
         let address = match &stream {
             Conn::Tcp(s) => s.peer_addr().ok(),
             Conn::Udp(s) => Some(s.peer_addr()),
@@ -2456,6 +2600,7 @@ impl LanClient {
             lobby_ready: w.lobby_ready,
             colors: w.colors,
             player: w.player,
+            observer: w.observer,
             name: name.to_owned(),
             address,
             invite_code: code.to_owned(),
@@ -2481,6 +2626,7 @@ impl LanClient {
             ai_seats: w.ai,
             reconnect: None,
             events: VecDeque::new(),
+            recorder: None,
         })
     }
 
@@ -2550,6 +2696,7 @@ impl LanClient {
 
     pub fn submit(&mut self, command: Command) -> Result<u64, GameError> {
         if command.is_debug()
+            || self.observer
             || self.disconnected
             || self.link.is_none()
             || !self.started
@@ -2705,11 +2852,12 @@ impl LanClient {
         let attempt = r.attempt;
         let (tx, rx) = mpsc::channel();
         r.pending = Some(rx);
-        let (route, code, name, token) = (
+        let (route, code, name, token, watch) = (
             self.route.clone(),
             self.invite_code.clone(),
             self.name.clone(),
             self.resume_token.clone(),
+            self.observer,
         );
         // Through the match service the relay may be needed: allow for it.
         let wait = if route.signal.is_some() {
@@ -2727,6 +2875,7 @@ impl LanClient {
                     &code,
                     &name,
                     Some(&token),
+                    watch,
                     wait,
                 ));
             });
@@ -2930,6 +3079,7 @@ impl LanClient {
                 match built {
                     Ok((game, rules, count)) => {
                         self.game = game;
+                        self.recorder = None;
                         self.rules = rules;
                         self.ai_seats = parse_ai(&v["ai"], count);
                         self.lockstep = Lockstep::default();
@@ -3005,6 +3155,9 @@ impl LanClient {
             return;
         };
         self.game = game;
+        if let Some(r) = &mut self.recorder {
+            r.jumped(&self.game);
+        }
         self.lockstep = Lockstep::default();
         self.host_tick = snapshot.tick;
         self.state_hashes.clear();
@@ -3018,7 +3171,7 @@ impl LanClient {
     }
 
     fn advance_one(&mut self) {
-        advance(&mut self.game, &mut self.lockstep, &self.ai_seats);
+        advance(&mut self.game, &mut self.lockstep, &self.ai_seats, &mut self.recorder);
         if let Some(hash) = self.state_hashes.remove(&self.game.tick) {
             if self.game.fingerprint() != hash {
                 self.desync(self.game.tick, hash);
@@ -3038,7 +3191,7 @@ impl LanClient {
         if let Some((target_tick, target_hash)) = self.replay_target {
             let mut budget = REPLAY_BATCH;
             while self.game.tick < target_tick && budget > 0 {
-                advance(&mut self.game, &mut self.lockstep, &self.ai_seats);
+                advance(&mut self.game, &mut self.lockstep, &self.ai_seats, &mut self.recorder);
                 budget -= 1;
             }
             if self.game.tick < target_tick {

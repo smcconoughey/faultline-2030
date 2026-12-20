@@ -196,13 +196,24 @@ pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut
     // Buttons.
     let online = m.src.online();
     let mut labels: Vec<(&str, bool, u8)> = Vec::new();
-    if !online {
-        labels.push(("Play again", true, 0));
+    let next = m.camp.as_ref().map(|c| c.mission + 1).filter(|&n| n < faultline_core::campaign::MISSIONS.len());
+    if m.camp.is_some() {
+        if win && next.is_some() {
+            labels.push(("Next mission", true, 4));
+            labels.push(("Replay mission", false, 0));
+        } else {
+            labels.push((if win { "Replay mission" } else { "Retry mission" }, true, 0));
+        }
+        labels.push(("Campaign", false, 2));
+    } else {
+        if !online {
+            labels.push(("Play again", true, 0));
+        }
+        if can_watch {
+            labels.push(("Keep watching", false, 1));
+        }
+        labels.push(("Main menu", false, 2));
     }
-    if can_watch {
-        labels.push(("Keep watching", false, 1));
-    }
-    labels.push(("Main menu", false, 2));
     labels.push(("Exit game", false, 3));
     let bwid = 200.0;
     let total = labels.len() as f32 * bwid + (labels.len() - 1) as f32 * 12.0;
@@ -214,6 +225,7 @@ pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut
             match k {
                 0 => act = MatchAct::Restart,
                 3 => act = MatchAct::Exit,
+                4 => act = MatchAct::Mission(next.unwrap_or(0)),
                 1 => {
                     m.spectate = true;
                     if let Some(e) = &mut m.ended {
@@ -237,7 +249,10 @@ fn header(ui: &mut egui::Ui, p: &egui::Painter, m: &Match, res: Option<&Res>, in
     let g = m.game();
     let points = g.won_on_points();
     let draw = g.over && g.win_team.is_none();
-    let verdict = if m.spectate {
+    let mission = crate::campaign::verdict(m);
+    let verdict = if let Some((v, _)) = &mission {
+        *v
+    } else if m.spectate {
         "Battle over"
     } else if m.me_player().faction.surrenders() {
         "You Surrendered"
@@ -255,7 +270,9 @@ fn header(ui: &mut egui::Ui, p: &egui::Painter, m: &Match, res: Option<&Res>, in
     theme::glow(p, Rect::from_min_size(pos2(inner.left(), top + 10.0), Vec2::new(vt.size(&ctx).x, 24.0)), 12.0, 26.0, theme::alpha(res_col, 0.2 * ease));
     let vr = vt.paint(p, pos2(inner.left(), top), Align2::LEFT_TOP);
     // Say why when it was not a straight knockout.
-    let why = if points && (win || m.spectate) {
+    let why = if let Some((_, w)) = mission.as_ref().filter(|(_, w)| !w.is_empty()) {
+        Some(w.as_str())
+    } else if points && (win || m.spectate) {
         Some("Won on strategic points: more oil and strongpoints held, for long enough.")
     } else if points {
         Some("Lost on strategic points: the enemy held more oil and strongpoints for long enough.")

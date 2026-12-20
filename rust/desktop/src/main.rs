@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 mod art;
 mod audio;
 mod assets3d;
+mod campaign;
 mod career;
 mod cat;
 mod debrief;
@@ -26,6 +27,8 @@ mod hud;
 mod icons;
 mod looks;
 mod menu;
+mod observe;
+mod replays;
 mod prefs;
 mod props;
 mod soundtrack;
@@ -83,6 +86,8 @@ pub enum Source {
     Local(Box<Game>),
     Host(Box<hosting::HostRun>),
     Client(Box<LanClient>),
+    /// A saved match played back.
+    Replay(Box<faultline_core::Playback>),
 }
 impl Source {
     pub fn game(&self) -> &Game {
@@ -90,6 +95,7 @@ impl Source {
             Source::Local(g) => g,
             Source::Host(h) => h.view(),
             Source::Client(c) => &c.game,
+            Source::Replay(r) => &r.game,
         }
     }
     pub fn game_mut(&mut self) -> &mut Game {
@@ -97,10 +103,11 @@ impl Source {
             Source::Local(g) => g,
             Source::Host(h) => h.view_mut(),
             Source::Client(c) => &mut c.game,
+            Source::Replay(r) => &mut r.game,
         }
     }
     pub fn online(&self) -> bool {
-        !matches!(self, Source::Local(_))
+        matches!(self, Source::Host(_) | Source::Client(_))
     }
 }
 
@@ -243,6 +250,18 @@ pub struct Match {
     pub crates: Vec<usize>,
     /// The rest of what the after-action report counts.
     pub feed: Vec<career::Feed>,
+    /// Campaign mission script, its current hint, and whether a win was saved.
+    pub camp: Option<faultline_core::campaign::Run>,
+    pub camp_tip: Option<(String, Instant)>,
+    pub camp_saved: bool,
+    /// The skirmish recorded for a replay (LAN games record in the core).
+    pub rec: Option<faultline_core::Recorder>,
+    /// Where this match's replay was saved, to save over it later.
+    pub replay_file: Option<std::path::PathBuf>,
+    /// Observers: show everything (true) or what [`Match::me`] sees.
+    pub see_all: bool,
+    /// Replay playback controls, when watching a replay.
+    pub replay: Option<observe::ReplayCtl>,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -305,6 +324,10 @@ impl Match {
     pub fn team(&self) -> u8 {
         self.me_player().team
     }
+    /// Observing with the whole map revealed (not through one side's eyes).
+    pub fn sees_all(&self) -> bool {
+        self.spectate && self.see_all
+    }
     pub fn seconds(&self) -> f64 {
         self.game().tick as f64 / faultline_core::TICKS_PER_SECOND as f64
     }
@@ -343,9 +366,14 @@ impl Match {
             faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
         }));
         let r = match &mut self.src {
-            Source::Local(g) => g.command(me, c),
+            Source::Local(g) => {
+                let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
+                rec.order(g.tick, me, &c);
+                g.command(me, c)
+            }
             Source::Host(h) => h.lock().host.submit_local(c).map(|_| ()),
             Source::Client(cl) => cl.submit(c).map(|_| ()),
+            Source::Replay(_) => Err(faultline_core::GameError::InvalidCommand),
         };
         match r {
             Ok(()) => {
@@ -457,6 +485,8 @@ impl Match {
                         )),
                         LanEvent::SeatToAi { player } => to_ai.push(player),
                         LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
+                        LanEvent::ObserverJoined { name } => notes.push((format!("{name} is watching."), MsgKind::Info)),
+                        LanEvent::ObserverLeft { name } => notes.push((format!("{name} stopped watching."), MsgKind::Info)),
                         _ => {}
                     }
                 }
@@ -533,7 +563,7 @@ impl Match {
                     "Paused by the host. Waiting for every player to be in sync…".into()
                 };
             }
-            Source::Local(_) => {}
+            Source::Local(_) | Source::Replay(_) => {}
         }
         for p in to_ai {
             let name = seat_name(&self.seats, p);
@@ -558,6 +588,10 @@ impl Match {
             self.acc = 0.0;
             return;
         }
+        if observe::seeking(self) {
+            self.acc = 0.0;
+            return;
+        }
         self.acc += dt * self.speed;
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
         let mut n = 0;
@@ -567,19 +601,35 @@ impl Match {
             n += 1;
             match &mut self.src {
                 Source::Local(g) => {
-                    for (i, s) in self.seats.iter().enumerate() {
-                        if let Some(level) = s.ai {
-                            g.ai_step(i, level).ok();
-                        }
+                    let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
+                    if !self.quiet && self.camp.is_none() {
+                        self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
+                    }
+                    for &(i, _, level) in &ai {
+                        g.ai_step(i, level).ok();
                     }
                     g.step();
+                    if let Some(rec) = &mut self.rec {
+                        rec.stepped(g);
+                    }
+                    if let Some(c) = &mut self.camp {
+                        c.tick(g);
+                    }
                 }
                 Source::Host(h) => {
                     h.step();
                 }
                 Source::Client(c) => c.step(),
+                Source::Replay(r) => {
+                    if !r.step() {
+                        self.paused = true;
+                    }
+                }
             }
             self.after_tick();
+        }
+        if n > 0 && self.camp.is_some() {
+            campaign::sync(self);
         }
         let units = self.src.game().entities.len();
         self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
@@ -588,15 +638,26 @@ impl Match {
     pub fn fast_forward(&mut self, ticks: u32) {
         for _ in 0..ticks {
             if let Source::Local(g) = &mut self.src {
-                for (i, s) in self.seats.iter().enumerate() {
-                    if let Some(level) = s.ai {
-                        g.ai_step(i, level).ok();
-                    }
+                let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
+                if !self.quiet && self.camp.is_none() {
+                    self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
+                }
+                for &(i, _, level) in &ai {
+                    g.ai_step(i, level).ok();
                 }
                 g.step();
+                if let Some(rec) = &mut self.rec {
+                    rec.stepped(g);
+                }
+                if let Some(c) = &mut self.camp {
+                    c.tick(g);
+                }
             }
             self.after_tick();
             self.world.fx_events.clear();
+        }
+        if self.camp.is_some() {
+            campaign::sync(self);
         }
     }
     fn after_tick(&mut self) {
@@ -728,6 +789,8 @@ pub enum Screen {
     Record,
     Multi,
     Options,
+    Campaign,
+    Replays,
     Match,
 }
 
@@ -747,6 +810,14 @@ pub struct App {
     pub lan_setup: bool,
     /// Shown once on the menu after a crash dropped graphics to Low.
     pub gfx_note: Option<String>,
+    /// Campaign progress, the mission picked on its screen, and a launch error.
+    pub camp_save: campaign::Save,
+    pub camp_pick: usize,
+    pub camp_error: Option<String>,
+    /// Saved replays, read when the Replays screen opens.
+    pub replay_list: Option<Vec<replays::Entry>>,
+    /// Shown on the Replays screen (a replay that would not open).
+    pub replay_note: Option<String>,
 }
 
 impl App {
@@ -800,8 +871,34 @@ impl App {
             gpu_3d,
             loading: None,
             lan_setup: false,
+            replay_list: None,
+            replay_note: None,
             gfx_note: None,
+            camp_save: campaign::Save::load(),
+            camp_pick: 0,
+            camp_error: None,
         };
+        app.camp_pick = app.camp_save.next();
+        // FL_CAMPAIGN=<n>: open the campaign screen on mission n (1-6);
+        // FL_MISSION=<n> starts that mission (FL_SKIP fast-forwards it).
+        if let Some(n) = std::env::var("FL_CAMPAIGN").ok().and_then(|v| v.parse::<usize>().ok()) {
+            app.camp_pick = n.saturating_sub(1).min(faultline_core::campaign::MISSIONS.len() - 1);
+            app.screen = Screen::Campaign;
+        }
+        if let Some(n) = std::env::var("FL_MISSION").ok().and_then(|v| v.parse::<usize>().ok()) {
+            campaign::launch(&mut app, n.saturating_sub(1));
+            let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            if let Some(m) = &mut app.m {
+                m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                // FL_MISSION_END=win|lose: call the mission there (end screen shots).
+                if let (Ok(how), Some(run)) = (std::env::var("FL_MISSION_END"), m.camp.as_mut()) {
+                    let win = how != "lose";
+                    let why = if win { "Objectives complete." } else { "The position was lost." };
+                    run.outcome = Some(faultline_core::campaign::Outcome { win, why: why.into() });
+                }
+                campaign::sync(m);
+            }
+        }
         // FL_OPTIONS=1 opens the Options screen (screenshots).
         if std::env::var_os("FL_OPTIONS").is_some() {
             app.screen = Screen::Options;
@@ -809,6 +906,25 @@ impl App {
         // FL_MULTI=1 opens the Multiplayer screen (screenshots).
         if std::env::var_os("FL_MULTI").is_some() {
             app.screen = Screen::Multi;
+        }
+        // FL_REPLAYS=1 opens the Replays screen; FL_REPLAY=<file> plays one
+        // (FL_SEEK=<seconds> jumps into it, FL_VIEW=<seat> sees as that seat).
+        if std::env::var_os("FL_REPLAYS").is_some() {
+            app.screen = Screen::Replays;
+        }
+        if let Some(path) = std::env::var_os("FL_REPLAY") {
+            if let Err(e) = app.watch_replay(std::path::Path::new(&path)) {
+                eprintln!("replay: {e}");
+            } else if let Some(m) = &mut app.m {
+                if let Some(secs) = std::env::var("FL_SEEK").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    if let Some(c) = &mut m.replay {
+                        c.seek = Some(secs * faultline_core::TICKS_PER_SECOND as u64);
+                    }
+                }
+                if let Some(seat) = std::env::var("FL_VIEW").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    observe::view_as(m, Some(seat));
+                }
+            }
         }
         // FL_SETUP=<map> opens the skirmish setup on that map (screenshots).
         if let Ok(map) = std::env::var("FL_SETUP") {
@@ -1016,6 +1132,16 @@ impl App {
                         m.cam.x = ox as f32 / 1000.0;
                         m.cam.z = oz as f32 / 1000.0;
                         m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
+                        // FL_COMBAT=1: select your duel units and turn the
+                        // combat camera on (screenshots of the fight readout).
+                        if std::env::var("FL_COMBAT").is_ok() {
+                            let duel: Vec<&str> = list.split([';', ',']).collect();
+                            let g = m.game();
+                            let me = m.me;
+                            let sel: Vec<_> = g.entities.values().filter(|e| e.owner == me && e.kind == faultline_core::EntityKind::Unit && e.catalog_id.as_deref().is_some_and(|c| duel.contains(&c))).map(|e| e.id).collect();
+                            m.sel = sel;
+                            m.world.combat = true;
+                        }
                         // FL_RINGS=1: select every duel unit, both sides, so the
                         // friendly and enemy highlight rings show side by side.
                         if std::env::var("FL_RINGS").is_ok() {
@@ -1032,6 +1158,12 @@ impl App {
                                 .map(|e| e.id)
                                 .collect();
                         }
+                    }
+                    // FL_PICK=1: select only side 0's first duel unit (its HUD
+                    // card, high-ground chip and range ring in screenshots).
+                    if std::env::var("FL_PICK").is_ok() && std::env::var("FL_DUEL").is_ok() {
+                        let g = m.game();
+                        m.sel = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit && e.spec.damage > 0).map(|e| e.id).max().into_iter().collect();
                     }
                     // FL_SHOW=<ids>: a parade of those units (player 0) on open
                     // ground in front of its base, camera on them (screenshots).
@@ -1329,15 +1461,31 @@ impl App {
         self.screen = Screen::Match;
         Ok(())
     }
+    /// Watch a saved replay.
+    pub fn watch_replay(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let m = observe::open(path)?;
+        self.career.trk = None;
+        self.demo = None;
+        self.m = Some(m);
+        self.screen = Screen::Match;
+        Ok(())
+    }
     pub fn quit_match(&mut self) {
+        if let Some(m) = &mut self.m {
+            m.save_replay();
+        }
+        let mut back = Screen::Menu;
         if let Some(m) = &self.m {
             if m.ended.is_none() && !m.spectate {
                 // A match left early counts as a loss.
                 self.career.finish(m, false, true);
             }
+            if m.camp.is_some() {
+                back = Screen::Campaign;
+            }
         }
         self.m = None;
-        self.screen = Screen::Menu;
+        self.screen = back;
     }
 }
 
@@ -1489,6 +1637,13 @@ impl Match {
             promos: Vec::new(),
             crates: Vec::new(),
             feed: Vec::new(),
+            camp: None,
+            camp_tip: None,
+            camp_saved: false,
+            rec: None,
+            replay_file: None,
+            see_all: true,
+            replay: None,
         };
         if !m.spectate {
             let gen = m.me_player().general.clone();
@@ -1529,6 +1684,14 @@ impl eframe::App for App {
                 m.step();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 hud::draw(ui, m, &mut self.art);
+                campaign::panel(ui, m);
+                // A mission won is saved at once.
+                if let Some(run) = &m.camp {
+                    if !m.camp_saved && run.outcome.as_ref().is_some_and(|o| o.win) {
+                        m.camp_saved = true;
+                        self.camp_save.mark(run.info().id);
+                    }
+                }
                 if menu::lobby(ui, m) {
                     self.quit_match();
                     ctx.request_repaint();
@@ -1543,6 +1706,10 @@ impl eframe::App for App {
                     ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
                     ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
                 }
+                observe::draw(ui, m);
+                if m.ended.is_some() && m.replay_file.is_none() {
+                    m.save_replay();
+                }
                 let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career);
                 match act {
                     menu::MatchAct::None => {}
@@ -1551,7 +1718,17 @@ impl eframe::App for App {
                         self.quit_match();
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
+                    menu::MatchAct::Mission(i) => {
+                        self.m = None;
+                        campaign::launch(self, i);
+                    }
+                    menu::MatchAct::Restart if m.camp.is_some() => {
+                        let i = m.camp.as_ref().map_or(0, |c| c.mission);
+                        self.m = None;
+                        campaign::launch(self, i);
+                    }
                     menu::MatchAct::Restart => {
+                        m.save_replay();
                         let mut s = m.setup.clone();
                         if m.ended.is_none() && !m.spectate {
                             self.career.finish(m, false, true);

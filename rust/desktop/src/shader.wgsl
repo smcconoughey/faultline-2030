@@ -314,9 +314,20 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let fog_col = srgb_to_hdr(g.fog.rgb) + g.sun_col.rgb * 0.035 * sun_scat;
     o = mix(o, fog_col, fog_k);
   }
-  // Linear FOW attenuation calibrated to match perceived explored/shrouded contrast.
-  let fk = pow(clamp(fow_k, 0.0, 1.0), 1.85);
-  return o * fk;
+  // Fog of war darkens and remembers without blacking the map out: ground
+  // never scouted reads as a dim, cold relief map; ground scouted before
+  // keeps its shapes and buildings, greyed and dimmed (what you remember,
+  // not what is there now); only what is in sight has full colour.
+  // fow_k is the raw grid value: 0 never seen, ~0.41 seen before, 1 in sight.
+  let k = clamp(fow_k, 0.0, 1.0);
+  if (k < 0.995) {
+    let mem = smoothstep(0.02, 0.4, k);
+    let vis = smoothstep(0.43, 0.97, k);
+    let grey = mix(vec3(lumi(o)), o, mix(0.25, 0.5, mem)) * vec3(0.86, 0.93, 1.07);
+    let dim = grey * mix(0.16, 0.42, mem);
+    o = mix(dim, o, vis);
+  }
+  return o;
 }
 
 fn fow_at(xz: vec2<f32>) -> f32 {
@@ -900,7 +911,7 @@ fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: v
     discard;
   }
   let fw = fow_at(wp.xz);
-  return vec4(finish(c, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), 1.0);
+  return vec4(finish(c, i.w.w, fw, wp), 1.0);
 }
 
 /* ---------- water ---------- */
@@ -995,7 +1006,7 @@ fn ns(uv: vec2<f32>) -> vec4<f32> {
     al = 1.0;
   }
   let fw = fow_at(wp.xz);
-  return vec4(finish(col, i.w.w, mix(0.04, 1.0, fw * fw * 0.4 + fw * 0.6), wp), al);
+  return vec4(finish(col, i.w.w, fw, wp), al);
 }
 
 /* ---------- models ---------- */
@@ -1372,12 +1383,22 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
     c += rim * (g.env_top.rgb * 0.38 + g.sun_col.rgb * 0.05) * (0.3 + 0.5 * albedo);
   }
+  // Units (dust.w < 0) carry their side's colour on their outline: a
+  // team-coloured rim light that separates the hull from the ground and
+  // says whose it is at any zoom, plus a white hit flash in dust.w < -1.
+  if (i.dust.w < -0.5) {
+    let edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
+    c += edge * tc * 0.32 * (0.6 + 0.4 * sh);
+    let flash = clamp(-i.dust.w - 1.0, 0.0, 1.0);
+    c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
+  }
   if (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w) {
     discard;
   }
   c = min(c, vec3(24.0));
   let fw = fow_at(i.w.xz);
-  return vec4(finish(c, i.w.w, mix(0.12, 1.0, fw), i.w.xyz), out_alpha);
+  return vec4(finish(c, i.w.w, fw, i.w.xyz), out_alpha);
 }
 
 // Placement ghost: crisp translucent tint in linear HDR.
@@ -1500,7 +1521,7 @@ struct FxV {
       let light = (g.sun_col.rgb * facing * sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, up)) / PI
         + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * (0.45 / PI);
       let a = col.a * show;
-      o.col = vec4(finish(col.rgb * light, depth, mix(0.12, 1.0, fw), ctr) * a, a);
+      o.col = vec4(finish(col.rgb * light, depth, fw, ctr) * a, a);
     }
   }
   return o;
@@ -1555,7 +1576,7 @@ struct FxV {
     let heat = dark_smoke * (1.0 - smoothstep(0.0, 0.26, age)) * pow(max(1.0 - r, 0.0), 1.8) * (0.4 + 0.6 * n2);
     let smoked = lit + vec3(2.2, 0.65, 0.12) * heat * 0.55 + point_lights_smoke(i.w.xyz, alb);
     let fw = fow_at(i.w.xz);
-    let out_c = finish(smoked, i.w.w, mix(0.12, 1.0, fw), i.w.xyz);
+    let out_c = finish(smoked, i.w.w, fw, i.w.xyz);
     return vec4(out_c * a, a);
   }
 
@@ -1634,7 +1655,7 @@ struct FxV {
     let embers = fresh * pit * smoothstep(0.55, 0.88, n * 0.7 + rays * 0.3);
     lit += vec3(3.2, 0.85, 0.14) * embers;
     let fw = fow_at(i.w.xz);
-    let out_c = finish(lit, i.w.w, mix(0.08, 1.0, fw), i.w.xyz);
+    let out_c = finish(lit, i.w.w, fw, i.w.xyz);
     return vec4(out_c * a, a);
   }
 
@@ -1760,5 +1781,5 @@ struct GrassV {
   c += i.col * g.sun_col.rgb * (back * i.tip * 0.72 * sh / PI);
   c += point_lights(i.w.xyz, n, v, i.col, 0.62, 0.0);
   let fw = fow_at(i.w.xz);
-  return vec4(finish(c, i.w.w, mix(0.06, 1.0, fw), i.w.xyz), 1.0);
+  return vec4(finish(c, i.w.w, fw, i.w.xyz), 1.0);
 }
