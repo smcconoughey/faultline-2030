@@ -137,7 +137,9 @@ Run `cargo run --release --example pace [map] [level] [minutes] [seed] [f0,f1]`
 for a pace report of one bot match (build order times, second builder, first
 attack, rank, income, hauler trips, army value and milliseconds per tick);
 `node tools/pace.mjs` prints the same report from the browser sim so the two
-can be compared. `cargo run --release --example pathscan [map] [minutes]
+can be compared. `cargo run --release --example strainprobe [map] [level]
+[minutes] [seeds]` prints each nation's army value against its supply limit
+minute by minute and when logistics strain first bites. `cargo run --release --example pathscan [map] [minutes]
 [seed] [f0,f1,..]` reports how much time ground units spend stuck, under a
 roof, on blocked ground or stacked. In the desktop app F10 shows frame rate
 and how fast the game clock runs against the wall clock (`FL_PERF=<file>`

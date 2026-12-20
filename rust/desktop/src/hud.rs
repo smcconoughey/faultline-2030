@@ -358,7 +358,15 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             if mine(owner) {
                 let depot = cat::faction(m.game().players[owner].faction)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
                 m.msg(
-                    &format!("Logistics strain {}: the army is past what your supply chain carries. Upkeep is draining cash. Build {depot}s, or use the army.", "I".repeat(usize::from(band))),
+                    &format!(
+                        "Logistics strain {}: the army is past what your supply chain carries. Upkeep is draining cash{}. Build {depot}s, or use the army.",
+                        "I".repeat(usize::from(band)),
+                        match band {
+                            1 => "",
+                            2 => " and factories build 25% slower",
+                            _ => " and factories build at half speed",
+                        }
+                    ),
                     MsgKind::Warn,
                     Some("strain"),
                 );
@@ -746,16 +754,37 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let cash = format!("${}", theme::thousands(s.round() as i64));
         let cr = txt(&cash, font(W::Bold, 20.0), theme::GOLD).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
         x = (cr.right()).max(x + 110.0) + 18.0;
-        // Logistics strain.
+        // Logistics: the army against what the supply chain carries, always
+        // on screen so strain is seen coming, not discovered in the upkeep.
         let st = &pl.strain;
-        if st.band > 0 {
+        if st.free > 0 {
             let c = match st.band {
                 3 => hex(0xf05545),
                 2 => hex(0xf0a040),
-                _ => hex(0xd8c060),
+                1 => hex(0xd8c060),
+                _ if st.value * 10 >= st.free * 8 => hex(0xd8c060),
+                _ => theme::OK,
             };
-            let t = format!("Strain {}  −${}/min", "I".repeat(usize::from(st.band)), theme::thousands(st.per_min));
-            let sr = txt(&t, font(W::Semi, 11.0), c).spaced(0.06).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let l = txt("Supply", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let bar = Rect::from_min_size(pos2(l.right() + 8.0, cy - 4.5), Vec2::new(110.0, 9.0));
+            p.rect_filled(bar, 0.0, hex(0x05080b));
+            theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+            // The bar spans 1.5x the free limit; the tick is the limit.
+            let mx = st.free as f32 * 1.5;
+            let inner = bar.shrink(1.0);
+            let k = (st.value as f32 / mx).clamp(0.0, 1.0);
+            p.rect_filled(Rect::from_min_size(inner.min, Vec2::new(inner.width() * k, inner.height())), 0.0, c);
+            let ux = inner.left() + inner.width() / 1.5;
+            p.rect_filled(Rect::from_min_max(pos2(ux - 1.0, bar.top() - 3.0), pos2(ux + 1.0, bar.bottom() + 3.0)), 0.0, Color32::WHITE);
+            let k = |v: i64| format!("{:.1}k", v as f64 / 1000.0);
+            let mut t = format!("{} / {}", k(st.value), k(st.free));
+            if st.band > 0 {
+                t += &format!("   STRAIN {}  −${}/min", "I".repeat(usize::from(st.band)), theme::thousands(st.per_min));
+                if st.band >= 2 {
+                    t += &format!("  build −{}%", if st.band >= 3 { 50 } else { 25 });
+                }
+            }
+            let sr = txt(&t, font(W::Semi, 11.0), if st.band > 0 { c } else { theme::DIM }).spaced(0.06).paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
             x = sr.right() + 18.0;
         }
         // Power.
@@ -1532,7 +1561,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     Tip {
                         title: "Logistics AI".into(),
                         cls: if pl.logi { "Installed".into() } else { "Base upgrade · $800".into() },
-                        desc: "Your supply chain carries $5,000 more army before strain sets in. Builders and haulers repair themselves.".into(),
+                        desc: "Your supply chain carries $4,000 more army before strain sets in. Builders and haulers repair themselves.".into(),
                         ..Default::default()
                     },
                     Act::Cmd(Command::BuyLogistics),
@@ -2460,14 +2489,23 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     // in direct-fire fights with anything below it.
     if let Some(o) = one.filter(|o| o.kind == faultline_core::EntityKind::Unit && !faultline_core::airborne(o) && o.inside.is_none()) {
         if let Some(h) = g.terrain_height_at(o.x, o.z) {
-            let sight = faultline_core::sim::elevation::sight_mult(h);
-            if sight > 1.04 && hr.right() + 120.0 < data.right() {
-                let t = format!("▲ HIGH GROUND  +{:.0}% sight", (sight - 1.0) * 100.0);
-                txt(&t, font(W::Bold, 10.0), theme::GOLD).spaced(0.08).paint(p, pos2(hr.right() + 10.0, hr.center().y), Align2::LEFT_CENTER);
+            if let Some(edge) = crate::world::high_ground(o, h) {
+                let t = edge.chip_text();
+                let tt = txt(&t, font(W::Bold, 10.0), hex(0x1a1204)).spaced(0.08);
+                let sz = tt.size(&ctx);
+                // Beside the health bar when it fits, else on a row of its own.
+                let beside = hr.right() + 10.0 + sz.x + 16.0 < data.right();
+                let at = if beside { pos2(hr.right() + 10.0, hr.center().y - (sz.y + 6.0) / 2.0) } else { pos2(data.left(), hr.bottom() + 4.0) };
+                let chip = Rect::from_min_size(at, Vec2::new(sz.x + 16.0, sz.y + 6.0));
+                p.rect_filled(chip, chip.height() / 2.0, theme::GOLD);
+                tt.paint(p, chip.center(), Align2::CENTER_CENTER);
+                if !beside {
+                    y = chip.bottom();
+                }
             }
         }
     }
-    y = hr.bottom() + 4.0;
+    y = y.max(hr.bottom()) + 4.0;
     if let Some(o) = one {
         let d = cat::def_of(o);
         // Who is inside.
