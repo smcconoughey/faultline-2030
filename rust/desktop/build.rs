@@ -119,5 +119,21 @@ fn main() {
         out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".wav"), path.display().to_string());
     }
     out += "];\n";
+    // The match themes (audio/<name>.ogg), decoded when the game starts.
+    let mut mn: Vec<String> = fs::read_dir(&snd)
+        .map(|dir| {
+            dir.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".ogg"))
+                .collect()
+        })
+        .unwrap_or_default();
+    mn.sort();
+    out += "pub static MUSIC: &[(&str, &[u8])] = &[\n";
+    for n in &mn {
+        let path = snd.join(n).canonicalize().unwrap();
+        out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".ogg"), path.display().to_string());
+    }
+    out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("sounds.rs"), out).unwrap();
 }

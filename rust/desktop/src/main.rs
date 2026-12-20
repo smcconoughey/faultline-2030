@@ -28,6 +28,7 @@ mod looks;
 mod menu;
 mod prefs;
 mod props;
+mod soundtrack;
 mod theme;
 mod people;
 mod trenches;
@@ -1503,6 +1504,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
+        soundtrack::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         let screen = ctx.content_rect();
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.

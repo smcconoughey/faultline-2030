@@ -1,4 +1,4 @@
-//! Sound: the port of `src/audio.js`, recorded effects and the music loop.
+//! Sound: the port of `src/audio.js`, recorded effects and the music.
 //!
 //! Every effect is a recording from the repository's `audio/` folder (the
 //! files the browser fetches), embedded in the binary by `build.rs`. At start
@@ -19,14 +19,17 @@
 //! - each sound has a voice cap; when it is full the quietest voice of that
 //!   sound gives way to a louder newcomer (a near shot is never lost to a far
 //!   one), and the per-sound repeat gap lets a much louder shot through;
-//! - the 72 s ambient track loops with a crossfade (it fades in and out, so a
-//!   plain loop dips to silence), and ducks under big explosions;
+//! - the music bus plays one [`Track`] at a time: the 72 s ambient bed loops
+//!   with a crossfade (it fades in and out, so a plain loop dips to
+//!   silence), the match themes are cut to loop exactly, a change of track
+//!   crossfades, and all of it ducks under big explosions;
 //! - a stereo-linked compressor with the browser's settings, then a soft
 //!   ceiling, so the mix gets denser, not distorted.
 //!
 //! Gameplay code calls [`play`] / [`play_at`] (or [`on_event`] for sim
-//! events); [`apply`] takes the volume settings. With no audio device the
-//! game runs silent.
+//! events); [`apply`] takes the volume settings and [`set_music`] picks the
+//! track (`soundtrack.rs` decides which one a match wants). With no audio
+//! device the game runs silent.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -145,13 +148,68 @@ fn spec(s: Sfx) -> Spec {
     }
 }
 
-const MUSIC_FILE: &str = "faultline-ambient";
 /// Music level at 100% on the slider (audio.js plays it at 0.24 of master;
 /// the default 80% lands there).
 const MUSIC_BASE: f32 = 0.38;
-/// Seconds the end of one pass of the music overlaps the start of the next.
-const MUSIC_XFADE: f32 = 2.6;
+/// Seconds the outgoing track takes to fade when the music changes.
+const MUSIC_SWITCH: f32 = 2.5;
+/// Most music passes at once: the newest and the ones still fading out.
+const MAX_PASSES: usize = 6;
 const MAX_VOICES: usize = 64;
+
+/// What the music bus plays.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Track {
+    /// The ambient bed: menus and lobbies.
+    Ambient,
+    /// A match, from its first second until it tips either way.
+    EarlyGame,
+    /// Close to losing, and on through the defeat report.
+    Losing,
+    /// Close to winning, and on through the victory report.
+    Winning,
+}
+
+impl Track {
+    pub const ALL: [Track; 4] = [
+        Track::Ambient,
+        Track::EarlyGame,
+        Track::Losing,
+        Track::Winning,
+    ];
+    const N: usize = Self::ALL.len();
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// How one track is played.
+struct Score {
+    /// File in `audio/` without its extension: a `.wav` or an `.ogg`.
+    file: &'static str,
+    /// Level trim. The bed sits at -22 LUFS, the early game theme is
+    /// mastered 3 dB above it and the other two 3 dB above that, so one
+    /// trim puts the first at the bed's level and keeps the step up.
+    gain: f32,
+    /// Seconds the faded end of one pass overlaps the start of the next,
+    /// or `None` for a file cut to loop exactly.
+    overlap: Option<f32>,
+}
+
+fn score(t: Track) -> Score {
+    const THEME: f32 = 0.7;
+    let (file, gain, overlap) = match t {
+        Track::Ambient => ("faultline-ambient", 1.0, Some(2.6)),
+        Track::EarlyGame => ("faultline-early-game", THEME, None),
+        Track::Losing => ("faultline-losing", THEME, None),
+        Track::Winning => ("faultline-winning", THEME, None),
+    };
+    Score {
+        file,
+        gain,
+        overlap,
+    }
+}
 
 /* ---------- decoding ---------- */
 
@@ -295,8 +353,83 @@ fn synth(s: Sfx, i: usize) -> Clip {
     }
 }
 
-fn load_music() -> Option<Arc<Clip>> {
-    file(MUSIC_FILE).and_then(parse_wav).map(Arc::new)
+/// Decoded music. Kept as 16-bit samples: a three-minute theme is 30 MB
+/// this way and twice that as floats.
+struct Tune {
+    pcm: Box<[i16]>,
+    ch: usize,
+    rate: f32,
+}
+
+impl Tune {
+    fn frames(&self) -> usize {
+        self.pcm.len() / self.ch
+    }
+    #[cfg(test)]
+    fn seconds(&self) -> f32 {
+        self.frames() as f32 / self.rate
+    }
+    /// Channel `c` of frame `i`. Past either end a looping tune wraps
+    /// round; any other is silent there.
+    fn at(&self, i: isize, c: usize, wrap: bool) -> f32 {
+        let n = self.frames() as isize;
+        let i = if wrap {
+            i.rem_euclid(n)
+        } else if (0..n).contains(&i) {
+            i
+        } else {
+            return 0.0;
+        };
+        f32::from(self.pcm[i as usize * self.ch + c.min(self.ch - 1)]) / 32768.0
+    }
+}
+
+fn wav_tune(b: &[u8]) -> Option<Tune> {
+    let c = parse_wav(b)?;
+    Some(Tune {
+        pcm: c
+            .data
+            .iter()
+            .map(|v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
+            .collect(),
+        ch: c.ch,
+        rate: c.rate,
+    })
+}
+
+/// Ogg Vorbis, whole or not at all: a theme that came out short would
+/// click every time it looped.
+fn ogg_tune(b: &[u8]) -> Option<Tune> {
+    let mut r = lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(b)).ok()?;
+    let ch = usize::from(r.ident_hdr.audio_channels);
+    let rate = r.ident_hdr.audio_sample_rate as f32;
+    let mut pcm: Vec<i16> = Vec::new();
+    while let Some(packet) = r.read_dec_packet_itl().ok()? {
+        pcm.extend_from_slice(&packet);
+    }
+    if ch == 0 || pcm.len() < ch || !(4000.0..=384_000.0).contains(&rate) {
+        return None;
+    }
+    pcm.truncate(pcm.len() / ch * ch);
+    Some(Tune {
+        pcm: pcm.into_boxed_slice(),
+        ch,
+        rate,
+    })
+}
+
+/// A track's file: the bed is a `.wav` among the effects, the themes are
+/// `.ogg`.
+fn load_tune(t: Track) -> Option<Arc<Tune>> {
+    let name = score(t).file;
+    let tune = match file(name) {
+        Some(wav) => wav_tune(wav),
+        None => files::MUSIC
+            .iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, b)| ogg_tune(b)),
+    };
+    tune.map(Arc::new)
 }
 
 /* ---------- the browser's synth recipes (fallback) ---------- */
@@ -586,7 +719,42 @@ fn render(layers: &[Layer], rate: f32, seed: u32) -> Vec<f32> {
 
 /* ---------- mixer (audio thread) ---------- */
 
-const MUSIC_ID: u8 = u8::MAX;
+/// Catmull-Rom (cubic Hermite) between `y1` and `y2`, `t` of the way.
+fn cubic(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
+    let a = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
+    let b = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+    let c = -0.5 * y0 + 0.5 * y2;
+    ((a * t + b) * t + c) * t + y1
+}
+
+/// One pass of a track on the music bus.
+struct Pass {
+    tune: Arc<Tune>,
+    track: Track,
+    /// Read position in source frames, and its move per output frame.
+    pos: f64,
+    step: f64,
+    gain: f32,
+    /// A tune cut to loop wraps at its end instead of stopping.
+    wrap: bool,
+    /// Fade, 0..1, and its move per output frame: up as the pass starts,
+    /// down once another has taken over.
+    fade: f32,
+    ramp: f32,
+}
+
+impl Pass {
+    fn done(&self) -> bool {
+        (self.ramp < 0.0 && self.fade <= 0.0)
+            || (!self.wrap && self.pos >= self.tune.frames() as f64)
+    }
+    fn read(&self, c: usize) -> f32 {
+        let i = self.pos.floor() as isize;
+        let t = (self.pos - i as f64) as f32;
+        let at = |k: isize| self.tune.at(k, c, self.wrap);
+        cubic(at(i - 1), at(i), at(i + 1), at(i + 2), t)
+    }
+}
 
 struct Voice {
     clip: Arc<Clip>,
@@ -628,11 +796,7 @@ impl Voice {
                 0.0
             }
         };
-        let (y0, y1, y2, y3) = (at(i - 1), at(i), at(i + 1), at(i + 2));
-        let a = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
-        let b = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
-        let cc = -0.5 * y0 + 0.5 * y2;
-        ((a * t + b) * t + cc) * t + y1
+        cubic(at(i - 1), at(i), at(i + 1), at(i + 2), t)
     }
 }
 
@@ -648,11 +812,20 @@ struct Mixer {
     duck: f32,
     /// Compressor gain reduction, dB.
     env: f32,
-    music: Option<Arc<Clip>>,
+    /// Decoded music by track; a theme is `None` until it has decoded.
+    tunes: [Option<Arc<Tune>>; Track::N],
+    /// The track asked for, and a count that moves when it is to start
+    /// from the top again.
+    want: (Track, u32),
+    /// What the newest pass was started for.
+    on: Option<(Track, u32)>,
+    passes: Vec<Pass>,
 }
 
 impl Mixer {
-    fn new(rate: f32, music: Option<Arc<Clip>>) -> Self {
+    fn new(rate: f32, bed: Option<Arc<Tune>>) -> Self {
+        let mut tunes: [Option<Arc<Tune>>; Track::N] = Default::default();
+        tunes[Track::Ambient.index()] = bed;
         Self {
             rate,
             voices: Vec::with_capacity(MAX_VOICES + 4),
@@ -661,48 +834,87 @@ impl Mixer {
             cur: [0.0; 3],
             duck: 0.0,
             env: 0.0,
-            music,
+            tunes,
+            want: (Track::Ambient, 0),
+            on: None,
+            passes: Vec::with_capacity(MAX_PASSES + 1),
         }
     }
 
-    /// Keep the music going: a new pass starts while the last one fades,
-    /// and it all stops (and restarts from the top) when the bus is off.
+    /// Keep the music going. The track asked for starts from the top as
+    /// soon as it has decoded, while whatever played before fades out.
+    /// After that a new pass of the bed starts while the last one fades,
+    /// and a theme wraps round by itself. It all stops (and starts from the
+    /// top again) when the bus is off.
     fn tend_music(&mut self) {
-        let Some(clip) = &self.music else { return };
         let m = Bus::Music as usize;
-        if self.target[m] <= 1e-4 && self.cur[m] <= 1e-4 {
-            self.voices.retain(|v| v.sfx != MUSIC_ID);
-            return;
-        }
         if self.target[m] <= 1e-4 {
+            if self.cur[m] <= 1e-4 {
+                self.passes.clear();
+                self.on = None;
+            }
             return;
         }
-        let xf = (MUSIC_XFADE * clip.rate) as f64;
-        let fresh = self
-            .voices
-            .iter()
-            .any(|v| v.sfx == MUSIC_ID && clip.frames() as f64 - v.pos > xf);
-        if !fresh {
-            self.voices.push(Voice {
-                clip: clip.clone(),
-                pos: 0.0,
-                step: (clip.rate / self.rate) as f64,
-                gain: 1.0,
-                gl: 1.0,
-                gr: 1.0,
-                lp: 1.0,
-                z: [0.0; 2],
-                sfx: MUSIC_ID,
-                bus: Bus::Music,
-            });
+        if self.on != Some(self.want) {
+            let track = self.want.0;
+            if let Some(tune) = self.tunes[track.index()].clone() {
+                for p in &mut self.passes {
+                    // The same track starting over gives way faster: two
+                    // copies of one piece out of step only smear.
+                    let secs = if p.track == track { 0.4 } else { MUSIC_SWITCH };
+                    p.ramp = p.ramp.min(-1.0 / (secs * self.rate));
+                }
+                self.on = Some(self.want);
+                self.start_pass(track, tune);
+                return;
+            }
         }
+        // Nothing new, or the theme asked for is still decoding: what is on
+        // keeps looping.
+        let Some((track, _)) = self.on else { return };
+        let live = |p: &Pass| p.track == track && p.ramp >= 0.0;
+        let fresh = match score(track).overlap {
+            Some(secs) => self
+                .passes
+                .iter()
+                .any(|p| live(p) && p.tune.frames() as f64 - p.pos > f64::from(secs * p.tune.rate)),
+            None => self.passes.iter().any(live),
+        };
+        if !fresh {
+            if let Some(tune) = self.tunes[track.index()].clone() {
+                self.start_pass(track, tune);
+            }
+        }
+    }
+
+    fn start_pass(&mut self, track: Track, tune: Arc<Tune>) {
+        if self.passes.len() >= MAX_PASSES {
+            // Only when the track changes several times a second.
+            let quietest = (0..self.passes.len())
+                .min_by(|a, b| self.passes[*a].fade.total_cmp(&self.passes[*b].fade));
+            if let Some(i) = quietest {
+                self.passes.swap_remove(i);
+            }
+        }
+        let s = score(track);
+        self.passes.push(Pass {
+            step: f64::from(tune.rate) / f64::from(self.rate),
+            tune,
+            track,
+            pos: 0.0,
+            gain: s.gain,
+            wrap: s.overlap.is_none(),
+            // 30 ms in, so a pass never starts mid-wave.
+            fade: 0.0,
+            ramp: 1.0 / (0.03 * self.rate),
+        });
     }
 
     fn add(&mut self, v: Voice, max_same: usize) {
         let same = self.voices.iter().filter(|o| o.sfx == v.sfx).count();
         let full = same >= max_same || self.voices.len() >= MAX_VOICES;
         if full {
-            let pool = |o: &&Voice| o.sfx != MUSIC_ID && (same < max_same || o.sfx == v.sfx);
+            let pool = |o: &&Voice| same < max_same || o.sfx == v.sfx;
             let quietest = self
                 .voices
                 .iter()
@@ -754,6 +966,26 @@ impl Mixer {
             }
         }
         self.voices.retain(|v| !v.done());
+        let music = Bus::Music as usize;
+        for p in &mut self.passes {
+            let len = p.tune.frames() as f64;
+            for f in buf.iter_mut() {
+                if p.done() {
+                    break;
+                }
+                let g = p.gain * p.fade * p.fade;
+                let l = p.read(0) * g;
+                let r = if p.tune.ch > 1 { p.read(1) * g } else { l };
+                f[music][0] += l;
+                f[music][1] += r;
+                p.fade = (p.fade + p.ramp).clamp(0.0, 1.0);
+                p.pos += p.step;
+                if p.wrap && p.pos >= len {
+                    p.pos -= len;
+                }
+            }
+        }
+        self.passes.retain(|p| !p.done());
 
         // Per-sample smoothing: 25 ms for volume moves, ducking releases
         // over 1.4 s, compressor with audio.js' settings (-18 dB threshold,
@@ -808,6 +1040,8 @@ struct Audio {
     bank: Vec<Arc<Clip>>,
     rate: f32,
     state: Mutex<State>,
+    /// The music last asked for ([`set_music`]).
+    scene: Mutex<(Track, Option<Instant>)>,
 }
 
 struct State {
@@ -906,15 +1140,30 @@ pub fn init(levels: Levels) {
             rng: 0x2545_f491,
         };
         let bank = load_bank();
+        let bed = load_tune(Track::Ambient);
         if let Ok(mut m) = mixer.lock() {
-            m.music = load_music();
+            m.tunes[Track::Ambient.index()] = bed;
             m.target = state.targets();
         }
+        // The themes take a moment to decode: off the main thread, the one
+        // every match opens with first.
+        let themes = mixer.clone();
+        let _ = std::thread::Builder::new()
+            .name("music".into())
+            .spawn(move || {
+                for t in Track::ALL.into_iter().filter(|t| *t != Track::Ambient) {
+                    let tune = load_tune(t);
+                    if let Ok(mut m) = themes.lock() {
+                        m.tunes[t.index()] = tune;
+                    }
+                }
+            });
         Some(Audio {
             mixer,
             bank,
             rate,
             state: Mutex::new(state),
+            scene: Mutex::new((Track::Ambient, None)),
         })
     });
 }
@@ -1097,6 +1346,23 @@ pub fn set_focused(f: bool) {
     }
 }
 
+/// Choose what the music bus plays. `since` says when the scene began (a
+/// match's start): the same track asked for again under a new mark starts
+/// from the top. Cheap enough to call every frame.
+pub fn set_music(track: Track, since: Option<Instant>) {
+    let Some(Some(a)) = AUDIO.get() else { return };
+    let Ok(mut scene) = a.scene.lock() else {
+        return;
+    };
+    if *scene == (track, since) {
+        return;
+    }
+    *scene = (track, since);
+    if let Ok(mut m) = a.mixer.lock() {
+        m.want = (track, m.want.1.wrapping_add(1));
+    }
+}
+
 /// Whether an output device opened.
 pub fn available() -> bool {
     matches!(AUDIO.get(), Some(Some(_)))
@@ -1133,9 +1399,16 @@ mod tests {
             );
             assert!(c.data[0].abs() < 1e-3, "{name} starts at {}", c.data[0]);
         }
-        let m = load_music().expect("music loop");
-        assert_eq!(m.ch, 2);
-        assert!(m.seconds() > 30.0);
+    }
+
+    #[test]
+    fn every_track_is_embedded_and_decodes() {
+        for t in Track::ALL {
+            let name = score(t).file;
+            let tune = load_tune(t).unwrap_or_else(|| panic!("audio/{name} did not decode"));
+            assert_eq!(tune.ch, 2, "{name}");
+            assert!(tune.seconds() > 30.0, "{name}");
+        }
     }
 
     #[test]
@@ -1228,27 +1501,27 @@ mod tests {
 
     #[test]
     fn music_loops_with_a_crossfade_and_stops_when_off() {
-        let clip = Arc::new(Clip {
-            data: vec![0.1; 2 * 48_000 * 8].into_boxed_slice(),
+        let bed = Arc::new(Tune {
+            pcm: vec![3000; 2 * 48_000 * 8].into_boxed_slice(),
             ch: 2,
             rate: 48_000.0,
         });
-        let mut m = Mixer::new(48_000.0, Some(clip));
+        let mut m = Mixer::new(48_000.0, Some(bed));
         m.target = [0.0, 0.0, 1.0];
         let mut out = vec![[0.0f32; 2]; 4800];
         let mut most = 0;
         for _ in 0..200 {
             m.process(&mut out);
-            most = most.max(m.voices.len());
-            assert!(m.voices.iter().all(|v| v.sfx == MUSIC_ID));
-            assert!(!m.voices.is_empty());
+            most = most.max(m.passes.len());
+            assert!(m.voices.is_empty());
+            assert!(!m.passes.is_empty());
         }
         assert_eq!(most, 2, "next pass overlaps the end of the last");
         m.target = [0.0; 3];
         for _ in 0..20 {
             m.process(&mut out);
         }
-        assert!(m.voices.is_empty());
+        assert!(m.passes.is_empty());
     }
 
     /// `FL_MIX_OUT=demo.wav cargo test --release mix_demo -- --ignored`
@@ -1259,7 +1532,7 @@ mod tests {
     fn mix_demo() {
         let rate = 48_000.0;
         let bank = load_bank();
-        let mut m = Mixer::new(rate, load_music());
+        let mut m = Mixer::new(rate, load_tune(Track::Ambient));
         let st = State {
             last: [(None, 0.0); Sfx::N],
             listener: (0.0, 0.0, 80.0, 0.0),
