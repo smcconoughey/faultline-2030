@@ -39,7 +39,7 @@ fn every_nation_starts_with_its_own_force() {
     for f in Faction::PLAYABLE {
         let g = game(f, Faction::Coalition);
         let units = units_of(&g, 0);
-        assert!(units.len() >= 3, "{f:?} opening force: {units:?}");
+        assert!(units.len() >= 2, "{f:?} opening force: {units:?}");
         // Everything but the builder is the opening force, and no two
         // nations open with the same one.
         let builder = data::GameCatalog::embedded().faction(f.key()).unwrap()["builder"].as_str().unwrap().to_owned();
@@ -59,7 +59,7 @@ fn usa_opens_with_a_marking_humvee_and_cheap_scouts() {
         .find(|e| e.owner == 0 && e.catalog_id.as_deref() == Some("c_humvee"))
         .expect("starting Humvee");
     assert_eq!(humvee.kit.as_deref(), Some("scout"));
-    assert_eq!(cost(&g, 0, "c_humvee"), 300);
+    assert_eq!(cost(&g, 0, "c_humvee"), 350);
     assert!(cost(&g, 0, "c_abrams") > 1100, "tanks cost more in the opening");
     assert!(cost(&g, 0, "coalition_airfield") < 1800);
 }
@@ -82,7 +82,10 @@ fn uk_opening_units_are_elite() {
     let mut g = game(Faction::Uk, Faction::Russia);
     let elite = g.entities.values().filter(|e| e.owner == 0 && e.kind == EntityKind::Unit && e.vet == 2).count();
     assert!(elite >= 2, "Jackal and Rifle Section start Elite");
-    g.players[0].credits += 10_000;
-    let barracks = data::GameCatalog::embedded().unit("b_rifle").unwrap();
-    assert!(g.cost_for(0, barracks) > 180);
+    let rifle = data::GameCatalog::embedded().unit("b_rifle").unwrap();
+    let slow = g.time_for(0, rifle);
+    for _ in 0..(331 * TICKS_PER_SECOND) {
+        g.step();
+    }
+    assert!(g.time_for(0, rifle) < slow, "few units: training is slower in the opening");
 }

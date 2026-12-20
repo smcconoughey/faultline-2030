@@ -103,12 +103,16 @@ same way.
 
 | Nation | Line | Starts with | First five minutes | Bot opens with |
 | --- | --- | --- | --- | --- |
-| USA | You win by marking. | Humvee with a recon drone kit, Raider | Humvees -40%, drones -30%, Airfield -25% cost and 30% faster; tanks +15% | Airfield right after the first production building; Humvees, Apaches, few Abrams |
-| China | You win by staying together. | Command Track, two conscript squads | Infantry -15% cost and 30% faster; air defense (vehicles and HQ-9 sites) -20% | Conscripts around Command Tracks, PGL-625s |
+| USA | You win by marking. | Humvee with a recon drone kit, Raider | Humvees -30%, drones -30%, Airfield -25% cost and 30% faster; tanks +20% | Airfield right after the first production building; Humvees, Apaches, few Abrams |
+| China | You win by staying together. | Command Track | Infantry -10% cost and 30% faster; air defense (vehicles and HQ-9 sites) -20% | Conscripts around Command Tracks, PGL-625s |
 | Middle East | You win by being everywhere. | Three militia, FPV drone | Tunnel Entrances half price, drones -25%, infantry 25% faster; no grid (standing) | Quads, Technicals, FPVs; tunnels as before |
-| UK | Every loss is a decision. | Jackal, Rifle Section (Elite) | Everything trained arrives Elite instead of Veteran and costs 25% more (30 s grace for late queues) | Jackals and Ajax, fewer riflemen |
-| Russia | You win by fires. | Orlan-10, two motor riflemen | Orlans -40%, artillery -15% cost and 20% faster | Air base before the second depot; Orlans, Msta-S, Tornado; few tanks |
-| North Korea | You win by weight of fire. | Three riflemen, mortar team | Hardened Artillery Sites -30%, Infiltration Tunnels -40%, mortar teams -30% | A dug-in gun before (or right after) the factory; mortars, Koksan |
+| UK | Every loss is a decision. | Jackal, Rifle Section (Elite) | Everything trained arrives Elite instead of Veteran but takes 25% longer to train (30 s grace for late queues) | Jackals and Ajax, fewer riflemen |
+| Russia | You win by fires. | Orlan-10, two motor riflemen | Orlans -40%, artillery -15% cost and 20% faster | Orlans, Msta-S, Tornado (build order unchanged: an earlier air base cost the bot its second depot) |
+| North Korea | You win by weight of fire. | Three riflemen, mortar team | Hardened Artillery Sites -25%, Infiltration Tunnels -40%, mortar teams -20% | A dug-in gun before (or right after) the factory; mortars, Koksan |
+
+Tuned on 8-seed Dust Devil bot matches (hard): a 25% UK price rise left the UK
+bot at 9 wins in 40, so its cost became training time. Win rates span 37-61%,
+the same spread as before the openings (38-61%).
 
 Russia and North Korea both win with artillery, so they open apart: Russia's
 fires are mobile and found by drones, North Korea's are dug in, fed by mass

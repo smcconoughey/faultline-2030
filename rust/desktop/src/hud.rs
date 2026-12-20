@@ -776,7 +776,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             let t = format!("Opening {} · {}", theme::clock(left as f64), cat::s(op, "win"));
             let or = txt(&t, font(W::Semi, 11.0), acc).spaced(0.06).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
             let plan = cat::s(op, "plan").to_owned();
-            ui.interact(or.expand(4.0), ui.id().with("opening_chip"), egui::Sense::hover()).on_hover_text(plan);
+            ui.interact(or.expand(4.0), ui.scope_id().with("opening_chip"), egui::Sense::hover()).on_hover_text(plan);
             x = or.right() + 18.0;
         }
         // Power.

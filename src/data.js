@@ -102,9 +102,9 @@ export const F = {
     mods: { cost: { inf: .85 }, rof: { arty: 1.15 }, xp: { all: 1.2 } },
     armyW: { r_motor: 2.5, r_shturm: 3, r_kornet: 2, r_medic: .6, r_sniper: .7, r_spetsnaz: 1, r_tigr: 1, r_btr: 2, r_bmp3: 2, r_pantsir: 1, r_t72: 3.5, r_t90m: 2.5, r_msta: 2.5, r_krasukha: .8, r_tos: 1, r_tornado: 1, r_t14: 1.5, r_orlan: 1.2, r_lancet: 2.5, r_geran: 1, r_ka52: 1.5, r_su34: 1, r_su57: .7 },
     bos: [
-      ['power', 'depot', 'barracks', 'factory', 'power', 'airfield', 'depot', 'turret', 'tech', 'factory', 'aa', 'power', 'heavy', 'turret', 'aa'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'airfield', 'turret', 'tech', 'factory', 'heavy', 'aa', 'power', 'turret'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'airfield', 'depot', 'tech', 'factory', 'turret', 'aa', 'power', 'heavy', 'aa'],
+      ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'tech', 'factory', 'aa', 'power', 'heavy', 'airfield', 'turret', 'aa'],
+      ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'turret', 'tech', 'factory', 'heavy', 'aa', 'power', 'airfield', 'turret'],
+      ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'tech', 'factory', 'turret', 'aa', 'power', 'heavy', 'airfield', 'aa'],
     ],
   },
   korea: {
@@ -133,16 +133,16 @@ export const F = {
 export const OPENING = {
   coalition: {
     secs: 300, win: 'You win by marking.',
-    plan: 'A Humvee with a recon drone is already in the field. For the first five minutes Humvees cost 40% less, drones 30% less, and the Airfield goes up 30% faster for 25% less, but tanks cost 15% more. See first, mark, then strike.',
+    plan: 'A Humvee with a recon drone is already in the field. For the first five minutes Humvees cost 30% less, drones 30% less, and the Airfield goes up 30% faster for 25% less, but tanks cost 20% more. See first, mark, then strike.',
     units: [{ id: 'c_humvee', kit: 'scout' }, { id: 'c_ranger' }],
-    mods: { cost: { c_humvee: .6, drone: .7, airfield: .75, tank: 1.15 }, time: { airfield: .7 } },
+    mods: { cost: { c_humvee: .7, drone: .7, airfield: .75, tank: 1.2 }, time: { airfield: .7 } },
     armyW: { c_humvee: 3, c_ranger: 1.3, c_abrams: .4, c_apache: 1.6, c_reaper: 1.5 },
   },
   meridian: {
     secs: 300, win: 'You win by staying together.',
-    plan: 'A Command Track rolls out with two conscript squads. For the first five minutes infantry trains 30% faster for 15% less, and air defense, guns and HQ-9 sites alike, costs 20% less. Keep the mass around the Command Track and under the umbrella.',
-    units: [{ id: 'm_command' }, { id: 'm_conscript' }, { id: 'm_conscript' }],
-    mods: { cost: { inf: .85, aa: .8 }, time: { inf: .7 } },
+    plan: 'A Command Track rolls out with your builder. For the first five minutes infantry trains 30% faster for 10% less, and air defense, guns and HQ-9 sites alike, costs 20% less. Keep the mass around the Command Track and under the umbrella.',
+    units: [{ id: 'm_command' }],
+    mods: { cost: { inf: .9, aa: .8 }, time: { inf: .7 } },
     armyW: { m_conscript: 2, m_command: 2.5, m_tunguska: 1.6, m_t90: .7 },
   },
   ashfall: {
@@ -154,9 +154,9 @@ export const OPENING = {
   },
   uk: {
     secs: 300, win: 'Every loss is a decision.',
-    plan: 'A Jackal and a Rifle Section start with you, both Elite. For the first five minutes everything you train arrives Elite instead of Veteran and costs 25% more. Few units, every one worth bringing home.',
+    plan: 'A Jackal and a Rifle Section start with you, both Elite. For the first five minutes everything you train arrives Elite instead of Veteran, but takes 25% longer to train. Few units, every one worth bringing home.',
     units: [{ id: 'b_jackal' }, { id: 'b_rifle' }],
-    mods: { cost: { inf: 1.25, veh: 1.25, air: 1.25 }, vet: { all: 2 } },
+    mods: { time: { inf: 1.25, veh: 1.25, air: 1.25 }, vet: { all: 2 } },
     armyW: { b_jackal: 1.5, b_ajax: 1.5, b_rifle: .8 },
   },
   russia: {
@@ -164,13 +164,13 @@ export const OPENING = {
     plan: 'An Orlan-10 is already up with two motor riflemen under it. For the first five minutes Orlans cost 40% less, and artillery costs 15% less and builds 20% faster. Drones find, guns finish, the infantry walks in after.',
     units: [{ id: 'r_orlan' }, { id: 'r_motor' }, { id: 'r_motor' }],
     mods: { cost: { r_orlan: .6, arty: .85 }, time: { arty: .8 } },
-    armyW: { r_orlan: 3, r_msta: 2.5, r_tornado: 1.5, r_t72: .5, r_t90m: .5 },
+    armyW: { r_orlan: 2, r_msta: 2, r_tornado: 1.3 },
   },
   korea: {
     secs: 300, win: 'You win by weight of fire.',
-    plan: 'Three riflemen and a mortar team start with you. For the first five minutes Hardened Artillery Sites cost 30% less, Infiltration Tunnels 40% less and mortar teams 30% less. Dig the guns in, then bury the enemy in shells.',
+    plan: 'Three riflemen and a mortar team start with you. For the first five minutes Hardened Artillery Sites cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less. Dig the guns in, then bury the enemy in shells.',
     units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_mortar' }],
-    mods: { cost: { turret: .7, tunnel: .6, k_mortar: .7 } },
+    mods: { cost: { turret: .75, tunnel: .6, k_mortar: .8 } },
     armyW: { k_rifle: 1.4, k_mortar: 2.5, k_koksan: 1.6, k_pokpung: .6 },
   },
 };
