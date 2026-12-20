@@ -29,7 +29,7 @@ fn tagged(d: &serde_json::Value, tag: &str) -> bool {
         .as_array()
         .is_some_and(|t| t.iter().any(|v| v == tag))
 }
-/// A tech building that is also the faction's drone works (Middle East
+/// A tech building that is also the faction's drone works (Ashfall Front
 /// Drone Workshop): autonomous strikes go for it like a relay.
 fn droneshop(d: &serde_json::Value) -> bool {
     d["f"]

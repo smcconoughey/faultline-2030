@@ -20,7 +20,7 @@ Every nation is a different answer to the same sentence:
 - **China, PLA Western Expeditionary Group.** Stay together. Formations, an air-defense umbrella that reaches and industry that outbuilds. You win by staying together.
 - **Ashfall Front (Jabhat al-Ramad), out of the Sabkha Rift.** Be everywhere. No grid to bomb, tunnels under every town, cheap fighters and drones. You win by being everywhere.
 - **United Kingdom, UK Strike Group Talisman.** Lose nothing. Few units, all veterans, precision from long range. Every loss is a decision.
-- **Russia, Southern Expeditionary Corps.** Fires. Drones find, massed guns and rockets strike. You win by fires.
+- **Russia, 9th Expeditionary Corps.** Fires. Drones find, massed guns and rockets strike. You win by fires.
 - **North Korea, KPA Expeditionary Corps.** Weight of fire. Cheap everything, old vehicles, tunnels and the longest guns. You win by weight of fire.
 
 ## Features

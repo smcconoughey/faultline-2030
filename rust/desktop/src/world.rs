@@ -31,6 +31,13 @@ pub struct WorldCache {
     pub fx: crate::fx::Fx,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
+    /// Combat camera (L): keeps the selected units' fight in frame, or for
+    /// a spectator (or with nothing selected) the biggest fight going.
+    pub combat: bool,
+    /// Shots seen lately, for finding the fight: ground point, time.
+    shots: Vec<(f32, f32, f32)>,
+    /// The fight the combat camera frames, and who is winning it.
+    pub fight: Option<Fight>,
     /// Shots and deaths since the last frame, for effects.
     pub fx_events: Vec<faultline_core::GameEvent>,
     /// "+$32" over whatever just earned us money: where, text, born at.
@@ -68,6 +75,16 @@ pub struct WorldCache {
     /// Placing: where and when the right button went down, until it is
     /// either held still long enough to turn the ghost or dragged to pan.
     place_press: Option<(Pos2, Instant)>,
+}
+
+/// A fight the combat camera is framing: where, how wide, and the strength
+/// still standing on each side in it (cost weighted by health), strongest
+/// first.
+#[derive(Clone, Debug, Default)]
+pub struct Fight {
+    pub at: (f32, f32),
+    pub r: f32,
+    pub sides: Vec<(u8, Color32, f32)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -191,6 +208,53 @@ struct Mark {
     building: bool,
 }
 
+/// What standing on a hill gives a ground unit over one on the plain: the
+/// edge the HUD chip and the range ring show.
+pub struct HighGround {
+    /// Percent more damage, range and sight against a target on the plain
+    /// (damage and range only for direct-fire weapons).
+    pub dmg: i64,
+    pub range: i64,
+    pub sight: i64,
+}
+
+impl HighGround {
+    pub fn chip_text(&self) -> String {
+        let mut t = String::from("▲ HIGH GROUND");
+        if self.dmg > 0 {
+            t += &format!("  +{}% DMG", self.dmg);
+        }
+        if self.range > 0 {
+            t += &format!("  +{}% RANGE", self.range);
+        }
+        if self.sight > 0 {
+            t += &format!("  +{}% SIGHT", self.sight);
+        }
+        t
+    }
+}
+
+/// Height of the usual plain on the maps (as `elevation::sight_mult` counts it).
+const PLAIN: f64 = 3.0;
+
+/// The high-ground edge of a ground unit standing at height `h`, if any.
+pub fn high_ground(e: &faultline_core::Entity, h: f64) -> Option<HighGround> {
+    use faultline_core::sim::elevation as el;
+    if e.kind != EntityKind::Unit || faultline_core::airborne(e) || e.inside.is_some() {
+        return None;
+    }
+    let dh = h.max(0.0) - PLAIN;
+    if dh < 1.0 {
+        return None;
+    }
+    let direct = e.spec.damage > 0 && el::direct_fire(e.spec.damage_kind) && e.spec.min_range_milli == 0;
+    Some(HighGround {
+        dmg: if direct { (el::damage_milli(e.spec.damage_kind, dh) - 1000) / 10 } else { 0 },
+        range: if direct { ((el::range_mult(dh) - 1.0) * 100.0).round() as i64 } else { 0 },
+        sight: ((el::sight_mult(h) - 1.0) * 100.0).round() as i64,
+    })
+}
+
 pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::Art, demo: bool) {
     let rect = ui.ctx().content_rect();
     let resp = ui.interact(rect, ui.scope_id().with("world"), Sense::click_and_drag());
@@ -302,6 +366,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         c.dist = c.dist.clamp(if std::env::var("FL_ZOOM").is_ok() { 8.0 } else { 30.0 }, 190.0);
     }
+    if m.world.combat && !demo {
+        // Hands on the camera take it back.
+        if m.world.edge_t > 0.0 || m.world.rdrag.is_some_and(|r| r.2) {
+            m.world.combat = false;
+            m.world.fight = None;
+        } else {
+            let team = g.players.get(m.me).map_or(u8::MAX, |p| p.team);
+            combat_camera(g, &mut m.world, &mut m.cam, &m.sel, m.me, m.spectate, team, &m.seats, dt);
+        }
+    } else {
+        m.world.fight = None;
+    }
     if m.spectate && std::env::var("FL_FOLLOW").is_ok() {
         if let Some((fx_, fz)) = m.world.follow {
             m.cam.x += (fx_ - m.cam.x) * (dt * 1.5).min(1.0);
@@ -349,8 +425,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
 
     /* ---------- scene ---------- */
-    let team = if m.spectate { u8::MAX } else { m.team() };
-    let fogged = g.fog && !m.spectate;
+    let team = if m.sees_all() { u8::MAX } else { m.team() };
+    let fogged = g.fog && !m.sees_all();
     let sees = |e: &faultline_core::Entity| !fogged || g.sees(team, e);
     let px_per_u = rect.height() / (2.0 * (34f32.to_radians() / 2.0).tan());
     m.world.time += dt;
@@ -372,7 +448,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let Some(d) = cat::def_of(e).filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
         let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
-        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) {
+        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.sees_all() && g.hidden(team, e))) {
             m.world.sites_seen.insert(e.id);
             new_sites.push([e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32]);
         }
@@ -488,7 +564,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             faultline_core::GameEvent::CivRuined { catalog_id, at, .. } if in_sight(at.0, at.1) => {
                 let size = catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(6.0, |d| cat::n(d, "size")) as f32;
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
-                m.world.fx.died(Vec3::new(x, ground(g, x, z), z), true, false, size.max(4.0), 0.0);
+                m.world.fx.died(Vec3::new(x, ground(g, x, z), z), true, false, size.max(4.0), 0.0, None, false);
             }
             faultline_core::GameEvent::BridgeRebuilt { at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -561,8 +637,36 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if !sea_only || g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") {
                     m.world.follow = Some((t.x, t.z));
                 }
+                if m.world.shots.len() < 600 {
+                    m.world.shots.push((f.x, f.z, time));
+                    m.world.shots.push((t.x, t.z, time));
+                }
                 if let Some(v) = m.world.views.get_mut(&by) {
                     v.aim = Some((target, time));
+                    if matches!(kind, faultline_core::DamageKind::Cannon | faultline_core::DamageKind::Arty) {
+                        v.recoil_at = time;
+                    }
+                }
+                // The target flinches when the shot gets there: a white
+                // flash on the hull, a jolt away from the shot.
+                if flight == 0 {
+                    use faultline_core::DamageKind as D;
+                    let gone = (t - f).length();
+                    let delay = gone / if matches!(kind, D::Missile | D::Rocket | D::Sam) { 90.0 } else { 600.0 };
+                    if let Some(v) = m.world.views.get_mut(&target) {
+                        let d = Vec3::new(t.x - f.x, 0.0, t.z - f.z).normalize_or(Vec3::Z);
+                        let k = match kind {
+                            D::Cannon | D::Missile | D::Rocket | D::Thermo | D::Sam => 1.0,
+                            D::Autocannon => 0.6,
+                            _ => 0.35,
+                        };
+                        // A bigger hit isn't overwritten by a bullet right behind it.
+                        if time + delay - v.hit_at > 0.25 || k >= v.hit_k {
+                            v.hit_at = time + delay;
+                            v.hit_dir = (d.x, d.z);
+                            v.hit_k = k;
+                        }
+                    }
                 }
                 m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air, flight as f32 / 30.0, round);
             }
@@ -577,14 +681,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let v = m.world.views.get(&id);
                 let rot = v.map_or(0.0, |v| v.rot);
                 let alt = v.map_or(0.0, |v| v.alt);
-                let gy = if d.is_some_and(|d| cat::s(d, "mk") == "ship") { 0.0 } else { ground(g, x, z) };
-                m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot);
+                let ship = d.is_some_and(|d| cat::s(d, "mk") == "ship");
+                let gy = if ship { 0.0 } else { ground(g, x, z) };
+                let model = catalog_id.as_deref().map(|c| format!("u:{c}")).filter(|k| !building && !inf && models.get(k).is_some());
+                m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model, ship);
+                // Aircraft come down: the wreck lies on the ground below.
+                if alt > 0.5 {
+                    if let Some(w) = m.world.fx.wrecks_mut().last_mut().filter(|w| (w.p.x - x).abs() < 0.01 && (w.p.z - z).abs() < 0.01) {
+                        w.p.y = gy;
+                    }
+                }
             }
             _ => {}
         }
     }
     // Trench lines: the owner's always; the enemy's once seen (camouflaged
     // ones only while someone in them can be seen).
+    let mut trench_cover: Vec<u32> = Vec::new();
     {
         let mut inst = mats.neutral();
         inst.tint = [1.0, 1.0, 1.0, 0.0];
@@ -600,6 +713,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if !shown {
                 continue;
             }
+            trench_cover.push(t.id);
             let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let belt: Vec<(f32, f32)> = t.wire_belt().iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let front = (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0);
@@ -656,10 +770,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
         // Dormant agents and soldiers in disguise look like any civilian to
         // the enemy: drawn as one, with no ring, health bar or pick.
-        let posing = !m.spectate && !own_team && g.poses_as_civilian(team, e);
+        let posing = !m.sees_all() && !own_team && g.poses_as_civilian(team, e);
         let civ_look = if e.tac.covert.agent.is_some() {
             Some(e.tac.covert.look)
-        } else if e.tac.covert.disguised && (own_team || posing || m.spectate) {
+        } else if e.tac.covert.disguised && (own_team || posing || m.sees_all()) {
             Some((e.id % u32::from(crate::people::LOOKS)) as u8)
         } else {
             None
@@ -690,7 +804,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             continue;
         }
-        let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) } else { sees(e) };
+        let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.sees_all() && g.hidden(team, e))) } else { sees(e) };
         if !visible {
             continue;
         }
@@ -823,6 +937,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             gy
         };
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
+        // Hit reaction and gun recoil.
+        let since = time - v.hit_at;
+        let (flash, jolt) = if (0.0..0.35).contains(&since) { (v.hit_k * (1.0 - since / 0.12).max(0.0), v.hit_k * (1.0 - since / 0.35)) } else { (0.0, 0.0) };
+        let rs = time - v.recoil_at;
+        let recoil = if (0.0..0.4).contains(&rs) { (1.0 - rs / 0.4).powi(2) } else { 0.0 };
+        let shove = if mk == "inf" { 0.22 } else { 0.14 } * jolt;
+        let back = rot + if building { 0.0 } else { turret };
+        let (jx, jz) = (v.hit_dir.0 * shove - back.sin() * recoil * 0.3, v.hit_dir.1 * shove - back.cos() * recoil * 0.3);
         let Some(mi) = models.get(&model_id) else { continue };
         let model = &models.list[mi];
         let scale = match mk {
@@ -859,10 +981,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else {
             (air_pitch, bank)
         };
-        let base = Mat4::from_translation(Vec3::new(x, y, z))
-            * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll)
+        let (jx, jz) = if building || airborne { (0.0, 0.0) } else { (jx, jz) };
+        let base = Mat4::from_translation(Vec3::new(x + jx, y, z + jz))
+            * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll + jolt * 0.05 * v_sign(e.id))
             * Mat4::from_scale(Vec3::splat(scale));
         let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
+        if !building {
+            // Team-coloured outline, and the hit flash (see fs_model).
+            inst.dust[3] = -1.0 - flash.min(1.0);
+        }
         if let Some(c) = &e.construction {
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
             inst.team[3] = k * 1.05 * model.top + 0.25;
@@ -1043,7 +1170,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let s = cat::n(d, "size") as f32;
             let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
-            let seen = m.spectate || !g.fog || g.sees_point(team, mx, mz);
+            let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid;
             hint = if ok {
@@ -1078,12 +1205,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     m.world.fx.update(dt, |p| floor(g, p));
-    if let Some(mi) = models.get("scrap") {
-        // Wrecks salvagers can strip: rusty scrap that stays until taken.
+    {
+        // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
+        // A hull lying on scrap stands for it (no pile drawn on top), and
+        // goes when the scrap is stripped.
+        let near = |w: &crate::fx::Wreck, sx: i32, sz: i32| (sx as f32 / 1000.0 - w.p.x).powi(2) + (sz as f32 / 1000.0 - w.p.z).powi(2) < 6.0;
+        m.world.fx.wrecks_mut().retain_mut(|w| {
+            let on = g.wrecks.iter().any(|s| near(w, s.x, s.z));
+            if on {
+                w.scrap = true;
+                return true;
+            }
+            !w.scrap
+        });
+        let scrap = models.get("scrap");
         for w in &g.wrecks {
             if !in_sight(w.x, w.z) && !(fogged && g.explored(team, w.x, w.z)) {
                 continue;
             }
+            if m.world.fx.wrecks().iter().any(|h| h.model.is_some() && near(h, w.x, w.z)) {
+                continue;
+            }
+            let Some(mi) = scrap else { continue };
             let (x, z) = (w.x as f32 / 1000.0, w.z as f32 / 1000.0);
             let mut inst = view3d::Inst::new(Mat4::IDENTITY);
             let (a, b, c) = (lin(0x7a5236), lin(0x4a4d50), lin(0x5a4636));
@@ -1097,20 +1240,38 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let rot = (w.id as f32 * 2.3) % std::f32::consts::TAU;
             push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.03, z)) * Mat4::from_rotation_y(rot), inst, |_| None);
         }
-        for (p, rot) in m.world.fx.wrecks() {
-            if g.wrecks.iter().any(|w| ((w.x as f32 / 1000.0 - p.x).powi(2) + (w.z as f32 / 1000.0 - p.z).powi(2)) < 2.5) {
-                continue;
-            }
+        let scale = crate::prefs::unit_scale();
+        for w in m.world.fx.wrecks() {
+            let (mi, sc) = match w.model.as_deref().and_then(|k| models.get(k)) {
+                Some(mi) => (mi, scale),
+                None => match scrap {
+                    Some(mi) => (mi, 1.0),
+                    None => continue,
+                },
+            };
+            // Charred: soot-black paint over the camo, no team colour left,
+            // a little rust coming through as it cools.
             let mut inst = view3d::Inst::new(Mat4::IDENTITY);
-            let (a, b, c) = (lin(0x5a4a3c), lin(0x3e352e), lin(0x2c2622));
+            let cool = (w.age / 60.0).min(1.0);
+            let (a, b, c) = (lin(0x2e2924), lin(0x221e1b), lin(0x3c2a1e));
             inst.pa = [a[0], a[1], a[2], 0.55];
-            inst.pb = [b[0], b[1], b[2], 0.5];
+            inst.pb = [b[0], b[1], b[2], 0.35 + 0.3 * cool];
             inst.pc = [c[0], c[1], c[2], 0.0];
-            let t = lin(0x2a2624);
+            let t = lin(0x1e1b19);
             inst.team = [t[0], t[1], t[2], 1e4];
-            let k = lin(0x9a8e84);
-            inst.tint = [k[0], k[1], k[2], 0.0];
-            push_model(&mut draws, &models.list[mi], Mat4::from_translation(p) * Mat4::from_rotation_y(rot), inst, |_| None);
+            let k = 0.42 + 0.12 * cool;
+            inst.tint = [k, k * 0.95, k * 0.9, 0.0];
+            inst.dust = [0.33, 0.27, 0.2, 0.0];
+            let tilt = if w.ship { (w.age * 0.02).min(0.35) } else { 0.04 };
+            let base = Mat4::from_translation(w.p + Vec3::Y * if w.ship { 0.0 } else { -0.06 })
+                * Mat4::from_euler(glam::EulerRot::YXZ, w.rot, tilt, w.skew * 0.06)
+                * Mat4::from_scale(Vec3::splat(sc));
+            let skew = w.skew;
+            push_model(&mut draws, &models.list[mi], base, inst, |n| match n {
+                "turret" => Some(Mat4::from_rotation_y(skew) * Mat4::from_rotation_x(-0.08 * skew.signum())),
+                "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+                _ => None,
+            });
         }
     }
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
@@ -1197,6 +1358,60 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.text(p, egui::Align2::CENTER_CENTER, text, font, theme::alpha(theme::hex(0xffe066), a));
         }
     }
+    // Combat camera: a tag saying it is on, and the strength bar of the
+    // fight it frames (each side's share of what is still standing there,
+    // in its colour), so anyone watching can tell who is winning.
+    if m.world.combat {
+        let top = rect.top() + 64.0;
+        let mid = rect.center().x;
+        let font = egui::FontId::proportional(12.0);
+        let label = "COMBAT CAMERA  ·  L";
+        painter.text(pos2(mid + 1.0, top + 1.0), Align2::CENTER_TOP, label, font.clone(), theme::alpha(Color32::BLACK, 0.7));
+        painter.text(pos2(mid, top), Align2::CENTER_TOP, label, font, theme::GOLD);
+        if let Some(f) = &m.world.fight {
+            let total: f32 = f.sides.iter().map(|s| s.2).sum::<f32>().max(1.0);
+            let (w, h) = (300.0, 12.0);
+            let bar = Rect::from_min_size(pos2(mid - w / 2.0, top + 18.0), egui::vec2(w, h));
+            painter.rect_filled(bar.expand(2.0), 3.0, theme::alpha(Color32::BLACK, 0.65));
+            let mut x = bar.left();
+            for (_, c, v) in &f.sides {
+                let ww = w * v / total;
+                painter.rect_filled(Rect::from_min_size(pos2(x, bar.top()), egui::vec2(ww, h)), 0.0, *c);
+                x += ww;
+            }
+            let lead = f.sides[0].2 / total;
+            let ours = !m.spectate && f.sides[0].0 == m.team();
+            let txt = if lead < 0.56 {
+                "Even fight".to_string()
+            } else if m.spectate {
+                format!("{:.0}% of the strength here", lead * 100.0)
+            } else if ours {
+                format!("Winning here: {:.0}% of the strength", lead * 100.0)
+            } else {
+                format!("Losing here: enemy holds {:.0}%", lead * 100.0)
+            };
+            let font = egui::FontId::proportional(12.0);
+            let at = pos2(mid, bar.bottom() + 4.0);
+            painter.text(at + egui::vec2(1.0, 1.0), Align2::CENTER_TOP, &txt, font.clone(), theme::alpha(Color32::BLACK, 0.7));
+            painter.text(at, Align2::CENTER_TOP, &txt, font, if m.spectate || lead < 0.56 { theme::TX } else if ours { theme::OK } else { theme::BAD });
+            // The framed fight's edge on the ground.
+            let (fx, fz) = f.at;
+            let rr = f.r + 6.0;
+            let pts: Vec<Pos2> = (0..40)
+                .filter_map(|i| {
+                    let a = i as f32 / 40.0 * std::f32::consts::TAU;
+                    camera.project(Vec3::new(fx + a.cos() * rr, ground(g, fx + a.cos() * rr, fz + a.sin() * rr) + 0.3, fz + a.sin() * rr))
+                })
+                .collect();
+            if pts.len() == 40 {
+                for (i, p) in pts.iter().enumerate() {
+                    if i % 2 == 0 {
+                        painter.line_segment([*p, pts[(i + 1) % 40]], Stroke::new(1.5, theme::alpha(theme::GOLD, 0.45)));
+                    }
+                }
+            }
+        }
+    }
     // Selection and hover rings: one weight for every side, so an enemy
     // ring reads as boldly as a friendly one. A dark halo cuts the ring out
     // of any ground, a saturated core carries the side's colour, a light
@@ -1254,6 +1469,182 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 theme::hex(0xff3b2f)
             };
             unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate);
+        }
+    }
+    // Trench cover, drawn on the ground: a band along each line in its
+    // side's colour and what it takes off incoming fire. Infantry inside
+    // take that much less damage, so a trench reads as a place to hold.
+    for t in g.trenches.iter().filter(|t| trench_cover.contains(&t.id)) {
+        let stage = t.stage();
+        if stage == faultline_core::sim::DigStage::None || t.slots.len() < 2 {
+            continue;
+        }
+        let tm = g.players.get(t.owner).map_or(255, |p| p.team);
+        let friendly = tm == my_team && !m.spectate;
+        let c = if m.spectate {
+            player_color(m, t.owner)
+        } else if friendly {
+            theme::hex(0x66ff99)
+        } else {
+            theme::hex(0xff5a40)
+        };
+        // The firing positions zigzag; the band follows the line between
+        // them (midpoints of neighbours, ends on the end positions).
+        let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
+        let mut pts: Vec<(f32, f32)> = vec![slots[0]];
+        pts.extend(slots.windows(2).map(|w| ((w[0].0 + w[1].0) / 2.0, (w[0].1 + w[1].1) / 2.0)));
+        pts.push(slots[slots.len() - 1]);
+        let half = 2.2;
+        let lift = |x: f32, z: f32| Vec3::new(x, ground(g, x, z) + 0.18, z);
+        let n = pts.len();
+        let mut left: Vec<Pos2> = Vec::new();
+        let mut right: Vec<Pos2> = Vec::new();
+        for i in 0..n {
+            let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(n - 1)]);
+            let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+            let l = (dx * dx + dz * dz).sqrt().max(1e-3);
+            let (nx, nz) = (-dz / l * half, dx / l * half);
+            let p = pts[i];
+            if let (Some(l), Some(r)) = (camera.project(lift(p.0 + nx, p.1 + nz)), camera.project(lift(p.0 - nx, p.1 - nz))) {
+                left.push(l);
+                right.push(r);
+            }
+        }
+        if left.len() != n {
+            continue;
+        }
+        for i in 0..n - 1 {
+            painter.add(Shape::convex_polygon(vec![left[i], left[i + 1], right[i + 1], right[i]], theme::alpha(c, 0.2), Stroke::NONE));
+        }
+        // Closed outline: one side, then back along the other.
+        let mut rim = left.clone();
+        rim.extend(right.iter().rev());
+        rim.push(left[0]);
+        painter.add(Shape::line(rim.clone(), Stroke::new(3.2, theme::hexa(0x00000080))));
+        painter.add(Shape::line(rim, Stroke::new(1.4, theme::alpha(c, 0.85))));
+        let cut = (1000 - faultline_core::sim::Dig { secs: t.secs, ..Default::default() }.taken()) / 10;
+        let (cx, cz) = t.centre();
+        let (cx, cz) = (cx as f32 / 1000.0, cz as f32 / 1000.0);
+        if let Some(at) = camera.project(Vec3::new(cx, ground(g, cx, cz) + 0.4, cz)) {
+            let manned = t.manned.iter().flatten().count();
+            let what = match stage {
+                faultline_core::sim::DigStage::Trench => "TRENCH",
+                faultline_core::sim::DigStage::Wattle => "TRENCH + WALLS",
+                faultline_core::sim::DigStage::Sandbags => "SANDBAGGED",
+                faultline_core::sim::DigStage::Wire => "WIRED IN",
+                _ => "CAMOUFLAGED",
+            };
+            let label = format!("{what} · COVER −{cut}% · {manned}/{}", t.slots.len());
+            let tt = theme::txt(&label, theme::font(theme::W::Bold, 10.0), Color32::WHITE).spaced(0.08);
+            let sz = tt.size(ui.ctx());
+            let r = Rect::from_center_size(at + Vec2::new(0.0, 16.0), sz + Vec2::new(12.0, 5.0));
+            painter.rect_filled(r, 3.0, theme::hexa(0x05080bc8));
+            painter.rect_stroke(r, 3.0, Stroke::new(1.0, theme::alpha(c, 0.8)), egui::StrokeKind::Inside);
+            tt.paint(&painter, r.center(), Align2::CENTER_CENTER);
+        }
+    }
+    // Weapon reach of the selected units (and a hovered enemy), drawn over
+    // the ground: a unit on a hill reaches further downhill, so the ring
+    // bulges toward lower ground and turns gold where it does.
+    {
+        let mut shown = 0;
+        let ring_for: Vec<EntityId> = sel.iter().copied().chain(hover.filter(|h| !sel.contains(h))).collect();
+        for id in ring_for {
+            let Some(e) = g.entities.get(&id) else { continue };
+            if shown >= 10
+                || e.kind != EntityKind::Unit
+                || e.spec.damage == 0
+                || e.spec.range_milli <= 0
+                || faultline_core::airborne(e)
+                || e.inside.is_some()
+                || !marks.iter().any(|mk| mk.id == id)
+            {
+                continue;
+            }
+            shown += 1;
+            use faultline_core::sim::elevation as el;
+            let direct = el::direct_fire(e.spec.damage_kind) && e.spec.min_range_milli == 0;
+            let h0 = g.terrain_height_at(e.x, e.z).unwrap_or(0.0).max(0.0);
+            let (ux, uz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            let base = e.spec.range_milli as f32 / 1000.0;
+            const N: usize = 72;
+            let mut pts: Vec<(Pos2, bool)> = Vec::with_capacity(N);
+            let mut furthest: Option<(f32, Pos2)> = None;
+            for i in 0..N {
+                let a = i as f32 / N as f32 * std::f32::consts::TAU;
+                let (bx, bz) = (ux + a.cos() * base, uz + a.sin() * base);
+                let k = if direct {
+                    let dh = h0 - g.terrain_height_at(milli(bx), milli(bz)).unwrap_or(0.0).max(0.0);
+                    el::range_mult(dh) as f32
+                } else {
+                    1.0
+                };
+                let r = base * k;
+                let (x, z) = (ux + a.cos() * r, uz + a.sin() * r);
+                if let Some(p) = camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)) {
+                    pts.push((p, k > 1.02));
+                    if k > 1.02 && furthest.is_none_or(|f| k > f.0) {
+                        furthest = Some((k, p));
+                    }
+                }
+            }
+            if pts.len() < N {
+                continue;
+            }
+            let own = e.owner == me && !m.spectate;
+            let plain = if own { theme::hexa(0xffffffa0) } else { theme::hexa(0xff8070a0) };
+            let all: Vec<Pos2> = pts.iter().map(|p| p.0).collect();
+            painter.add(Shape::Path(egui::epaint::PathShape::closed_line(all, Stroke::new(3.0, theme::hexa(0x00000070)))));
+            for i in 0..N {
+                let (a, up_a) = pts[i];
+                let (b, up_b) = pts[(i + 1) % N];
+                let col = if up_a || up_b { theme::GOLD } else { plain };
+                painter.line_segment([a, b], Stroke::new(if up_a || up_b { 2.2 } else { 1.4 }, col));
+            }
+            if let Some((k, p)) = furthest {
+                // The reach it would have on flat ground, dashed, to compare.
+                let flat: Vec<Pos2> = (0..N)
+                    .filter_map(|i| {
+                        let a = i as f32 / N as f32 * std::f32::consts::TAU;
+                        let (x, z) = (ux + a.cos() * base, uz + a.sin() * base);
+                        camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z))
+                    })
+                    .collect();
+                if flat.len() == N {
+                    for i in (0..N).step_by(2) {
+                        painter.line_segment([flat[i], flat[(i + 1) % N]], Stroke::new(1.2, theme::hexa(0xffffff70)));
+                    }
+                }
+                let t = format!("▲ +{:.0}% RANGE", (k - 1.0) * 100.0);
+                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), theme::GOLD).spaced(0.08), p + Vec2::new(0.0, -8.0), Align2::CENTER_BOTTOM);
+            }
+        }
+    }
+    // Targets your side has marked: orange corner brackets that pulse, and
+    // the damage bonus every weapon gets against them on the hovered one.
+    if !m.spectate {
+        let pulse = 1.0 + 0.08 * ((time * 5.0).sin() * 0.5 + 0.5);
+        let c = theme::hex(0xff8a1f);
+        let bonus = (faultline_core::sim::MARKED_TAKEN - 1000) / 10;
+        for mk in &marks {
+            let Some(e) = g.entities.get(&mk.id) else { continue };
+            let tm = g.players.get(e.owner).map_or(255, |p| p.team);
+            if tm == my_team || g.players.get(e.owner).is_none() || !e.tac.painted_by(my_team, g.tick) || e.tac.gps_until > g.tick {
+                continue;
+            }
+            let s = (mk.r * 1.05 + 6.0) * pulse;
+            let arm = (s * 0.45).clamp(5.0, 16.0);
+            let o = mk.at;
+            for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let corner = o + Vec2::new(sx * s, sy * s);
+                let path = vec![corner - Vec2::new(sx * arm, 0.0), corner, corner - Vec2::new(0.0, sy * arm)];
+                painter.add(Shape::line(path.clone(), Stroke::new(4.6, theme::hexa(0x000000a0))));
+                painter.add(Shape::line(path, Stroke::new(2.4, c)));
+            }
+            if hover == Some(mk.id) || sel.contains(&mk.id) {
+                let t = format!("◆ MARKED · +{bonus}% DAMAGE TAKEN");
+                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), o + Vec2::new(0.0, s + 4.0), Align2::CENTER_TOP);
+            }
         }
     }
     // Where the selected units are headed: a faint line to each goal.
@@ -1385,6 +1776,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    // Campaign markers: a slow dashed pulse with a label.
+    if let Some(run) = &m.camp {
+        let pulse = 0.65 + 0.35 * (time * 2.4).sin();
+        for mk in &run.markers {
+            let (x, z) = (mk.x as f32 / 1000.0, mk.z as f32 / 1000.0);
+            let c = if mk.hostile { theme::hex(0xff6a50) } else { theme::GOLD };
+            let y = ground(g, x, z);
+            ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(theme::hex(0x000000), 0.55), 4.5);
+            ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(c, pulse), 2.2);
+            if let Some(p) = camera.project(Vec3::new(x, y + 3.0, z)) {
+                let font = egui::FontId::proportional(14.0);
+                let label = mk.label.to_uppercase();
+                painter.text(p + egui::vec2(1.0, 1.0), egui::Align2::CENTER_BOTTOM, &label, font.clone(), theme::alpha(theme::hex(0x000000), 0.8));
+                painter.text(p, egui::Align2::CENTER_BOTTOM, &label, font, c);
+            }
+        }
+    }
     let now = Instant::now();
     m.pings.retain(|p| now.duration_since(p.at).as_secs_f32() < 6.0);
     for p in &m.pings {
@@ -1473,6 +1881,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if bar {
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+            // On high ground: a gold chip at the left of the bar.
+            if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h)).is_some() {
+                let chip = Rect::from_center_size(pos2(x - 9.0, y + 2.0), Vec2::new(13.0, 11.0));
+                painter.rect_filled(chip, 3.0, theme::GOLD);
+                painter.text(chip.center(), Align2::CENTER_CENTER, "▲", egui::FontId::proportional(9.0), theme::hex(0x1a1204));
+            }
         }
         if e.vet > 0 && !mk.building {
             for i in 0..e.vet {
@@ -2251,11 +2665,18 @@ pub struct View {
     bank: f32,
     /// Flight state of an aircraft (smoothed velocity, attitude).
     fl: Flight,
+    /// Last hit: when it lands (seconds of `time`), the shot's ground
+    /// direction and how hard (1 = shell or missile, less for bullets).
+    hit_at: f32,
+    hit_dir: (f32, f32),
+    hit_k: f32,
+    /// When it last fired a big gun (recoil).
+    recoil_at: f32,
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default() }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0 }
     }
 }
 
@@ -2432,6 +2853,103 @@ impl Mats {
         let t = lin(0xa0a0a0);
         i.team = [t[0], t[1], t[2], 1e4];
         i
+    }
+}
+
+/// The combat camera: frame the selected units and whatever they are
+/// fighting, or (spectating, or nothing selected) the busiest fight of the
+/// last few seconds; pull out to fit it all, glide rather than jump, and
+/// weigh up who is winning it for the strength bar.
+#[allow(clippy::too_many_arguments)]
+fn combat_camera(g: &Game, w: &mut WorldCache, cam: &mut Cam, sel: &[EntityId], me: usize, spectate: bool, my_team: u8, seats: &[crate::Seat], dt: f32) {
+    let time = w.time;
+    w.shots.retain(|s| time - s.2 < 4.0);
+    let team = if spectate { u8::MAX } else { my_team };
+    let fogged = g.fog && !spectate;
+    let sees = |e: &faultline_core::Entity| !fogged || g.sees(team, e);
+    let pos = |id: &EntityId| -> Option<(f32, f32)> {
+        let e = g.entities.get(id).filter(|e| e.inside.is_none() && sees(e))?;
+        Some(w.views.get(id).map_or((e.x as f32 / 1000.0, e.z as f32 / 1000.0), |v| (v.x, v.z)))
+    };
+    let mut pts: Vec<(f32, f32)> = Vec::new();
+    let mine: Vec<EntityId> = if spectate { Vec::new() } else { sel.iter().filter(|id| g.entities.get(id).is_some_and(|e| e.owner == me && e.kind == EntityKind::Unit)).copied().collect() };
+    for id in &mine {
+        let Some(p) = pos(id) else { continue };
+        pts.push(p);
+        let e = &g.entities[id];
+        let target = match &e.order {
+            faultline_core::Order::Attack { target } => Some(*target),
+            _ => None,
+        }
+        .or(w.views.get(id).and_then(|v| v.aim).filter(|a| time - a.1 < 3.0).map(|a| a.0));
+        if let Some(t) = target.and_then(|t| pos(&t)) {
+            // Only what is within reach of the fight, not a far-off strike.
+            if (t.0 - p.0).hypot(t.1 - p.1) < 70.0 {
+                pts.push(t);
+            }
+        }
+    }
+    if pts.is_empty() {
+        // The busiest 40 m square of recent shots, with its neighbours.
+        let cell = |x: f32| (x / 40.0).floor() as i32;
+        let mut count: std::collections::HashMap<(i32, i32), u32> = std::collections::HashMap::new();
+        for s in &w.shots {
+            *count.entry((cell(s.0), cell(s.1))).or_default() += 1;
+        }
+        let best = count.keys().map(|&(cx, cz)| {
+            let n: u32 = (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (cx + dx, cz + dz))).filter_map(|k| count.get(&k)).sum();
+            (n, (cx, cz))
+        }).max();
+        if let Some((n, (cx, cz))) = best.filter(|b| b.0 >= 4) {
+            let _ = n;
+            pts.extend(w.shots.iter().filter(|s| (cell(s.0) - cx).abs() <= 1 && (cell(s.1) - cz).abs() <= 1).map(|s| (s.0, s.1)));
+        }
+    }
+    if pts.is_empty() {
+        w.fight = None;
+        return;
+    }
+    let n = pts.len() as f32;
+    let (cx, cz) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
+    let r = pts.iter().map(|p| (p.0 - cx).hypot(p.1 - cz)).fold(0.0f32, f32::max);
+    let want = (r * 2.5 + 50.0).clamp(55.0, 160.0);
+    let k = (dt * 2.2).min(1.0);
+    // The HUD covers the bottom of the screen: aim a little past the middle.
+    let cz_aim = cz + want * 0.06;
+    cam.x += (cx - cam.x) * k;
+    cam.z += (cz_aim - cam.z) * k;
+    cam.dist += (want - cam.dist) * (dt * 1.2).min(1.0);
+    // Who is winning: what each side still has standing in the fight.
+    let colors = cat::colors();
+    let reach = r + 18.0;
+    let mut sides: Vec<(u8, Color32, f32)> = Vec::new();
+    for e in g.entities.values() {
+        if e.kind != EntityKind::Unit || e.inside.is_some() || !sees(e) || e.owner >= g.players.len() {
+            continue;
+        }
+        let (x, z) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+        if (x - cx).hypot(z - cz) > reach || e.spec.damage <= 0 {
+            continue;
+        }
+        let cost = cat::def_of(e).map_or(300.0, |d| cat::n(d, "cost").max(50.0)) as f32;
+        let v = cost * (e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0);
+        let t = g.players[e.owner].team;
+        let col = seats.get(e.owner).and_then(|s| colors.get(s.color)).map_or(Color32::GRAY, |c| c.1);
+        match sides.iter_mut().find(|s| s.0 == t) {
+            Some(s) => s.2 += v,
+            None => sides.push((t, col, v)),
+        }
+    }
+    sides.sort_by(|a, b| b.2.total_cmp(&a.2));
+    w.fight = (sides.len() >= 2).then(|| Fight { at: (cx, cz), r, sides });
+}
+
+/// A per-unit ±1, so hits rock neighbours different ways.
+fn v_sign(id: EntityId) -> f32 {
+    if id % 2 == 0 {
+        1.0
+    } else {
+        -1.0
     }
 }
 

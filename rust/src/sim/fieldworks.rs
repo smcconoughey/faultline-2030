@@ -87,7 +87,7 @@ impl Dig {
         }
     }
     /// Damage taken, thousandths, for each stage.
-    pub(crate) fn taken(&self) -> i64 {
+    pub fn taken(&self) -> i64 {
         match self.stage() {
             DigStage::None => 1000,
             DigStage::Trench => 780,

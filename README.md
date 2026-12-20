@@ -41,7 +41,7 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
   - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
   - *Ashfall Front* (Jabhat al-Ramad), a militia, drone and missile network dug into the Sabkha Rift, a fictional oil coast where the 2027 refinery fires never went out. **Be everywhere. You win by being everywhere.** No power grid to bomb, tunnels under every town, cheap fighters, Shaheds and FPV drones, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
   - *United Kingdom*, UK Strike Group Talisman. **Lose nothing. Every loss is a decision.** Every soldier, vehicle and aircraft arrives a Veteran with 10% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
-  - *Russia*, the Southern Expeditionary Corps. **Fires. You win by fires.** Drones find, guns that fire 15% faster strike, cheaper assault infantry take what is left; T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
+  - *Russia*, the 9th Expeditionary Corps. **Fires. You win by fires.** Drones find, guns that fire 15% faster strike, cheaper assault infantry take what is left; T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
   - *North Korea*, the KPA Expeditionary Corps. **Weight of fire. You win by weight of fire.** Everything costs 10% less and infantry trains faster, but older vehicles are weaker; Koksan guns, KN-25 rockets, Hwasong missiles, tunnels and An-2 night drops.
 - **Fifteen maps**: Dust Devil, Frostline, Breakwater Terminal, Serpent Pass and Tidewater Strait (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin and Polar Manifold (5), Six Winds (6), Iron Circuit and Twin Fronts (8).
 - **Terrain and high ground**: every map has hills. Firing down hits up to 15% harder and reaches up to 12% farther, crests block direct fire, climbing is slow and height adds sight. Selected units on a hill show a HIGH GROUND chip.
@@ -58,7 +58,11 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 
 ### Menus
 
-The main menu has **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick battle**, **Multiplayer**, **How to play**, **Service record**, **Options** and **Photo credits**.
+The main menu has **Campaign**, **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick 1v1** (you against a medium bot on a map from the 1v1 pool), **Multiplayer**, **Replays**, **How to play**, **Service record**, **Options** and **Photo credits**.
+
+### Campaign
+
+Six short missions as Task Force Kestrel, each introducing one system and then demanding it: **First Light** (build a base and capture oil), **The Crest** (take a hill and hold it against a larger force), **Spade and Wire** (dig a trench line, hold it, then break the enemy's), **Eyes Forward** (mark targets for artillery, lose the scouts, finish without them), **Tidewater** (build a fleet and sink theirs) and **Two Fronts** (an army past what its supply chain carries, against two enemies). Finishing a mission opens the next; progress is saved in `campaign.json` beside the career file. The scripts live in `rust/src/campaign.rs`; `cargo run --release --example campaignprobe [mission] [wrong]` plays them with an autopilot.
 
 ### Controls
 
@@ -70,6 +74,18 @@ The main menu has **Skirmish** (map, each slot's faction, general, team and diff
 - `Ctrl` or `Shift` + `1-9` sets a control group, `1-9` recalls it, twice jumps to it.
 - While placing a building: Shift queues it behind the builder's current job (up to four), hold the right button still to turn it.
 - `F10` shows frame rate and game speed.
+
+### Replays and observers
+
+- Every match (skirmish, Quick 1v1, LAN or internet, hosting or joining) is recorded and saved when it ends or you leave it. **Replays** on the main menu lists them, newest first, with the map, players, length and winner; **Watch** plays one, **Delete** removes it. Files are `*.flreplay` in the game's data folder (`%APPDATA%\Faultline2030\replays` on Windows); `FL_REPLAY_DIR` points elsewhere.
+- A replay is the starting state plus every order in the order it ran, so it rebuilds the match exactly. Checksums taken while recording flag a replay made by a different build (the timeline marks where it starts to differ).
+- Replay controls: play/pause (`Space`), back and forward 10 seconds (`,` `.`, Shift for a minute), speed ½× to 16× (`+` `-`), and a timeline you click or drag to jump anywhere, back or forward.
+- Observers (replays, all-bot skirmishes, a beaten player who keeps watching, and live observers) get a panel with each player's cash, army value, units, buildings and strategic points. Click a player (or press `1`-`8`) to see only what that player sees, with their fog of war; `0` or **All vision** shows everything.
+- **Live observers**: paste a game's invite on the **Multiplayer** screen and press **Watch** instead of Join. Observers can join in the lobby or in the middle of a match, see every player, give no orders, and the match never waits for them (up to 8 per game).
+
+### 1v1 map pool
+
+The public 1v1 pool is Frostline, Serpent Pass, Tidewater Strait, and Slagworks played corner to corner (starts 1 and 3). Pool maps carry a **1v1 pool** tag in Skirmish setup, where **Set up the pool 1v1** fills in the two starts. The list lives in `rust/src/pool.rs`; `cargo run --release --example poolcheck` runs the bot balance lab over it (every pairing of the six nations from both starts) and checks that each match replays identically.
 
 ## Multiplayer
 
@@ -124,6 +140,7 @@ CI (`.github/workflows/rust.yml`) runs both on every push and pull request that 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 
 - `botmatch [map] [level]`: bot against bot for every faction pairing, with the winner.
+- `poolcheck [maps] [level] [seeds]`: the balance lab for the 1v1 map pool (Markdown report: wins by start and nation, match length, replays identical). `FL_REPLAYS=<dir>` keeps every match's replay.
 - `navalmatch [map] [level] [minutes] [pairing]`: bot matches with a naval report.
 - `pace [map] [level] [minutes] [seed] [f0,f1]`: build-order timings, income, army value and milliseconds per tick (`node tools/pace.mjs` prints the same report from the browser sim).
 - `pathscan [map] [minutes] [seed]`: how long ground units spend stuck or stacked.
