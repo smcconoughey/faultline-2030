@@ -47,7 +47,7 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 - **Bots**: Easy, Medium, Hard and Brutal, ported from the browser AI. They pick openings, expand, defend, garrison, dig trenches, use powers, upgrades and autonomous units, and attack in growing waves.
 - **3D view**: the browser game's models, terrain and textures drawn with wgpu (Direct3D 12 or Vulkan on Windows, Metal on macOS), with shadows, ambient occlusion, bloom, battle effects, fog of war and an x-ray outline for units behind buildings. Buildings can be turned while placing them.
 - **Career**: command levels and titles, medals, contracts, records by faction and an after-action report with a battle timeline and MVP.
-- **Options and audio**: fullscreen or windowed, interface size, unit size, battle effects, scroll speed and edge scrolling, and master, effects, interface and music volumes (with mute in the background). Sound is mixed in stereo from recorded effects with a looping music bed.
+- **Options and audio**: fullscreen or windowed, interface size, unit size, battle effects, scroll speed and edge scrolling, and master, effects, interface and music volumes (with mute in the background). Sound is mixed in stereo from recorded effects. A music bed plays in the menus, and a match has three themes: early game from its first second, crossfading toward losing or winning as the end gets closer (your buildings lost, how much of the enemy is left, the strategic points meter), with the result's theme on through the after-action report. Music comes in and goes out over eight seconds or more.
 
 ### Menus
 
@@ -137,9 +137,9 @@ The browser reference has its own checks: `npm test`.
   - `src/data.rs`, `src/terrain.rs`, `src/career.rs`: catalog loading, height and blocker grids, career rules.
   - `data/`: the exported catalog, terrain grids and Rust-only JSON additions.
   - `tests/`: one integration test file per system. `examples/`: the headless tools above.
-  - `desktop/`: the `faultline-desktop` client (eframe + wgpu). `main.rs` (app and screens), `menu.rs`, `hud.rs`, `world.rs` (camera and input), `view3d.rs`, `assets3d.rs`, `shader.wgsl` and `blit.wgsl` (3D renderer and post pass), `fx.rs`, `trenches.rs`, `audio.rs`, `prefs.rs`, `career.rs`. `assets/` holds the exported models, maps, textures, portraits, fonts and help text.
+  - `desktop/`: the `faultline-desktop` client (eframe + wgpu). `main.rs` (app and screens), `menu.rs`, `hud.rs`, `world.rs` (camera and input), `view3d.rs`, `assets3d.rs`, `shader.wgsl` and `blit.wgsl` (3D renderer and post pass), `fx.rs`, `trenches.rs`, `audio.rs`, `soundtrack.rs` (which music a match plays), `prefs.rs`, `career.rs`. `assets/` holds the exported models, maps, textures, portraits, fonts and help text.
 - `src/`: the browser game (JavaScript ES modules) that the Rust port follows.
 - `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the browser build and test scripts (see `tools/README.md`).
-- `art/`, `tex/`, `audio/`: unit photos, ground textures and sound effects. `CREDITS.md` lists photo sources and licenses.
+- `art/`, `tex/`, `audio/`: unit photos, ground textures, sound effects and music. `CREDITS.md` lists photo sources and licenses.
 
 `rust/README.md` goes deeper into the simulation, data merging and the multiplayer protocol.
