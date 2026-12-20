@@ -8,13 +8,19 @@ use super::{EntityKind, Game, GameError, GameEvent, ObjectiveKind, TICKS_PER_SEC
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const STRAIN_FREE: i64 = 16_000;
-const STRAIN_DEPOT: i64 = 3_000;
-const STRAIN_LOGI: i64 = 5_000;
-const STRAIN_HEAD: i64 = 150;
-const STRAIN_STEP: i64 = 10_000;
+// Strain is meant to bite early: one depot carries a first wave (about
+// $9k of army), and every army past that pays for it in cash and in slower
+// factories. More depots (or the Coalition Logistics AI) push it back, so
+// an army that wants to grow has to grow its supply chain with it.
+pub const STRAIN_FREE: i64 = 7_000;
+pub const STRAIN_DEPOT: i64 = 2_000;
+pub const STRAIN_LOGI: i64 = 4_000;
+pub const STRAIN_HEAD: i64 = 150;
+pub const STRAIN_STEP: i64 = 6_000;
 /// Per-minute upkeep rate by band, in thousandths of the overage.
-const STRAIN_RATE: [i64; 3] = [40, 70, 100];
+pub const STRAIN_RATE: [i64; 3] = [60, 100, 150];
+/// Production slowdown by band, in percent (band I pays cash only).
+pub const STRAIN_SLOW: [u32; 4] = [0, 0, 25, 50];
 const LOGI_COST: i32 = 800;
 
 const VP_DERRICK: i64 = 1;
@@ -60,6 +66,16 @@ pub struct StrategicPoints {
     /// them and none of the holder's do.
     #[serde(default)]
     pub contested: Vec<u32>,
+}
+
+/// Whether a production line skips this tick under strain `band`
+/// (`STRAIN_SLOW` percent of ticks, spread evenly).
+pub(crate) fn strain_skips(band: u8, tick: u64) -> bool {
+    match STRAIN_SLOW[usize::from(band.min(3))] {
+        0 => false,
+        25 => tick % 4 == 3,
+        _ => tick % 2 == 1,
+    }
 }
 
 impl Game {

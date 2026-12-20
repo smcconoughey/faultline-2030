@@ -6,7 +6,8 @@
 //! or more later. While it flies, enemy point defense can shoot it down;
 //! Scud missiles take several hits. Every third Paladin shell is an
 //! Excalibur: no scatter, and it steers onto a vehicle that moves. GPS
-//! jamming around the target doubles the scatter.
+//! jamming around the target doubles the scatter; a target the shooter's
+//! side marked halves it.
 
 use serde::{Deserialize, Serialize};
 
@@ -97,6 +98,7 @@ pub(super) fn aim(
     shooter: &Entity,
     t: &Entity,
     guided: bool,
+    marked: bool,
     tick: u64,
     r1: u32,
     r2: u32,
@@ -110,6 +112,10 @@ pub(super) fn aim(
         w.and_then(|w| w["spread"].as_f64())
             .unwrap_or(if proj == "scud" { 0.0 } else { 1.6 })
     };
+    // A target its side marked: the guns know exactly where it is.
+    if marked {
+        sp *= 0.5;
+    }
     if t.tac.gps_until > tick && !igps {
         sp = sp * 2.0 + 3.0;
     }

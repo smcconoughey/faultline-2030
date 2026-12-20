@@ -53,13 +53,71 @@ fn a_big_army_pays_upkeep() {
         g.drain_events();
     }
     assert_eq!(
-        g.players[0].strain.band, 2,
-        "24 Abrams is $30k of army against $16k free: {:?}",
+        g.players[0].strain.band, 3,
+        "24 Abrams is $30k of army against $7k free: {:?}",
         g.players[0].strain
     );
     assert!(warned);
     assert!(g.players[0].upkeep > 0);
     assert_eq!(g.players[1].strain.band, 0);
+}
+
+#[test]
+fn strain_bites_a_first_wave_and_slows_factories_past_band_one() {
+    let mut g = game();
+    let (x, z) = g.starts[0];
+    g.players[0].credits = 1_000_000;
+    // About $12k of army: a typical first wave. One depot does not carry it.
+    for k in 0..12 {
+        g.command(
+            0,
+            Command::SpawnCatalogUnit {
+                unit_id: "c_bradley".into(),
+                x: x + (k % 6) * 4000 - 10_000,
+                z: z + 20_000 + (k / 6) * 4000,
+            },
+        )
+        .unwrap();
+    }
+    for _ in 0..40 {
+        g.step();
+    }
+    assert!(
+        g.players[0].strain.band >= 1,
+        "a first wave already strains one depot: {:?}",
+        g.players[0].strain
+    );
+    // Production: the same item takes longer under strain III than under none.
+    let time_it = |band: u8| {
+        let mut g = game();
+        let hq = g
+            .entities
+            .values()
+            .find(|e| e.owner == 0 && e.kind == EntityKind::Building && e.construction.is_none())
+            .map(|e| e.id)
+            .unwrap();
+        g.players[0].credits = 100_000;
+        g.command(
+            0,
+            Command::Train {
+                building: hq,
+                unit_id: "c_dozer".into(),
+            },
+        )
+        .unwrap();
+        let mut t = 0;
+        while !g.entities[&hq].production.is_empty() && t < 2000 {
+            g.players[0].strain.band = band;
+            g.step();
+            t += 1;
+        }
+        t
+    };
+    let (free, slow) = (time_it(0), time_it(3));
+    assert!(
+        slow > free * 18 / 10,
+        "strain III {slow} ticks vs none {free}"
+    );
 }
 
 #[test]

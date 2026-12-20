@@ -40,7 +40,7 @@ pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
 pub use scrap::Wreck;
-pub use tactics::{Tactics, MARK_AFTER_SECS, MARK_COST};
+pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
 pub use autonomy::Mission;
@@ -3298,6 +3298,8 @@ impl Game {
         let mut flares: Vec<EntityId> = Vec::new();
         let mut new_zones: Vec<FireZone> = Vec::new();
         let choices: Vec<Option<String>> = self.players.iter().map(|p| p.choice.clone()).collect();
+        // Logistics strain II and III slow every production line.
+        let strain_bands: Vec<u8> = self.players.iter().map(|p| p.strain.band).collect();
         let tick = self.tick;
         let handicap: Vec<(i64, i64)> = self.players.iter().map(|p| p.bot.map_or((1000, 1000), ai::handicap)).collect();
         let mut burn_events = Vec::new();
@@ -3922,7 +3924,8 @@ impl Game {
                                             entity.tac.shells % excal == 0
                                         };
                                         let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
-                                        aim_at = rounds::aim(entity, tgt, guided, tick, r1, r2);
+                                        let marked = spot.marked(tgt.id, self.players[entity.owner].team);
+                                        aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
                                         let lands = tick + rounds::flight_ticks(proj, (entity.x, entity.z), aim_at);
                                         let my_team = self.players[entity.owner].team;
                                         let link_arty = sdef.is_some_and(|d| {
@@ -4143,9 +4146,14 @@ impl Game {
                     let low_power = power_snapshot
                         .get(entity.owner)
                         .is_some_and(|(low, faction)| *low && *faction != Faction::Ashfall);
+                    let strained = economy::strain_skips(
+                        strain_bands.get(entity.owner).copied().unwrap_or(0),
+                        tick,
+                    );
                     if entity.emp_ticks == 0
                         && !(low_power && tick % 2 == 1)
                         && !(entity.slow_until > tick && tick % 2 == 0)
+                        && !strained
                     {
                         // A computer player builds at its difficulty's pace.
                         let k = handicap.get(entity.owner).map_or(1000, |h| h.0) as u64;

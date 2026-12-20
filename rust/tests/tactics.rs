@@ -553,3 +553,33 @@ fn halted_bradley_fires_tow_at_vehicles_on_top_of_its_gun() {
     let ev = run(&mut g, 5 * TICKS_PER_SECOND);
     assert!(!ev.iter().any(|e| matches!(e, GameEvent::Fired { by, kind: DamageKind::Missile, .. } if *by == b)), "15 s cooldown");
 }
+
+#[test]
+fn a_marked_target_takes_more_damage_from_any_weapon() {
+    // The same Abrams fires on the same T-90 twice, once marked and once
+    // not. The Abrams is not datalinked, so the gap is the mark alone.
+    let duel = |marked: bool| {
+        let mut g = game(Faction::Coalition, Faction::Meridian);
+        let (x, z) = field(&g, 0);
+        let a = spawn(&mut g, 0, "c_abrams", x, z);
+        let t = spawn(&mut g, 1, "m_t90", x, z + 15_000);
+        let e = g.entities.get_mut(&t).unwrap();
+        e.spec.damage = 0;
+        e.spec.hp = 100_000;
+        e.hp = 100_000;
+        e.tac.face = (0, 1000);
+        if marked {
+            e.tac.painted.push((0, 30 * 600));
+        }
+        attack(&mut g, 0, vec![a], t);
+        run(&mut g, 30 * 8);
+        i64::from(100_000 - g.entities[&t].hp)
+    };
+    let (marked, plain) = (duel(true), duel(false));
+    assert!(plain > 0);
+    let k = marked * 1000 / plain;
+    assert!(
+        (sim::MARKED_TAKEN - 10..=sim::MARKED_TAKEN + 10).contains(&k),
+        "marked {marked} vs plain {plain}"
+    );
+}
