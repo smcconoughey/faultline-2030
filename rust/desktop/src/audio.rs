@@ -19,17 +19,17 @@
 //! - each sound has a voice cap; when it is full the quietest voice of that
 //!   sound gives way to a louder newcomer (a near shot is never lost to a far
 //!   one), and the per-sound repeat gap lets a much louder shot through;
-//! - the music bus plays one [`Track`] at a time: the 72 s ambient bed loops
-//!   with a crossfade (it fades in and out, so a plain loop dips to
-//!   silence), the match themes are cut to loop exactly, a change of track
-//!   crossfades, and all of it ducks under big explosions;
+//! - the music bus plays a [`Mix`] of tracks: the 72 s ambient bed loops with
+//!   a crossfade (it fades in and out, so a plain loop dips to silence), the
+//!   match themes are cut to loop exactly, every track comes in and goes out
+//!   over eight seconds, and all of it ducks under big explosions;
 //! - a stereo-linked compressor with the browser's settings, then a soft
 //!   ceiling, so the mix gets denser, not distorted.
 //!
 //! Gameplay code calls [`play`] / [`play_at`] (or [`on_event`] for sim
-//! events); [`apply`] takes the volume settings and [`set_music`] picks the
-//! track (`soundtrack.rs` decides which one a match wants). With no audio
-//! device the game runs silent.
+//! events); [`apply`] takes the volume settings and [`set_music`] the mix
+//! (`soundtrack.rs` decides what a match wants). With no audio device the
+//! game runs silent.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -151,22 +151,24 @@ fn spec(s: Sfx) -> Spec {
 /// Music level at 100% on the slider (audio.js plays it at 0.24 of master;
 /// the default 80% lands there).
 const MUSIC_BASE: f32 = 0.38;
-/// Seconds the outgoing track takes to fade when the music changes.
-const MUSIC_SWITCH: f32 = 2.5;
-/// Most music passes at once: the newest and the ones still fading out.
-const MAX_PASSES: usize = 6;
+/// Seconds a track takes to come all the way in or go all the way out.
+const MUSIC_FADE: f32 = 8.0;
+/// Seconds the last match's themes take to clear when a new match starts.
+const MUSIC_CUT: f32 = 1.5;
+/// Most music passes at once: one or two a track, and those cut loose.
+const MAX_PASSES: usize = 10;
 const MAX_VOICES: usize = 64;
 
-/// What the music bus plays.
+/// The music there is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Track {
     /// The ambient bed: menus and lobbies.
     Ambient,
-    /// A match, from its first second until it tips either way.
+    /// A match, from its first second.
     EarlyGame,
-    /// Close to losing, and on through the defeat report.
+    /// Comes in as a defeat gets closer, and stays for its report.
     Losing,
-    /// Close to winning, and on through the victory report.
+    /// Comes in as a victory gets closer, and stays for its report.
     Winning,
 }
 
@@ -180,6 +182,26 @@ impl Track {
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// How much of each track the music bus plays, 0..1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Mix([f32; Track::N]);
+
+impl Mix {
+    pub fn only(t: Track) -> Self {
+        let mut m = [0.0; Track::N];
+        m[t.index()] = 1.0;
+        Self(m)
+    }
+    /// `x` of the way from `a` to `b`, at even loudness.
+    pub fn blend(a: Track, b: Track, x: f32) -> Self {
+        let (sin, cos) = (x.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+        let mut m = [0.0; Track::N];
+        m[a.index()] = cos.max(0.0);
+        m[b.index()] = sin;
+        Self(m)
     }
 }
 
@@ -737,15 +759,14 @@ struct Pass {
     gain: f32,
     /// A tune cut to loop wraps at its end instead of stopping.
     wrap: bool,
-    /// Fade, 0..1, and its move per output frame: up as the pass starts,
-    /// down once another has taken over.
-    fade: f32,
-    ramp: f32,
+    /// A pass plays at its track's level until it is cut loose. Then this
+    /// is its own level, and that level's fall per output frame.
+    loose: Option<(f32, f32)>,
 }
 
 impl Pass {
     fn done(&self) -> bool {
-        (self.ramp < 0.0 && self.fade <= 0.0)
+        self.loose.is_some_and(|(level, _)| level <= 0.0)
             || (!self.wrap && self.pos >= self.tune.frames() as f64)
     }
     fn read(&self, c: usize) -> f32 {
@@ -814,11 +835,11 @@ struct Mixer {
     env: f32,
     /// Decoded music by track; a theme is `None` until it has decoded.
     tunes: [Option<Arc<Tune>>; Track::N],
-    /// The track asked for, and a count that moves when it is to start
-    /// from the top again.
-    want: (Track, u32),
-    /// What the newest pass was started for.
-    on: Option<(Track, u32)>,
+    /// How much of each track is wanted, and how much of it is on.
+    want: [f32; Track::N],
+    level: [f32; Track::N],
+    /// The bus is just back on: what starts now starts at its level.
+    resumed: bool,
     passes: Vec<Pass>,
 }
 
@@ -835,66 +856,66 @@ impl Mixer {
             duck: 0.0,
             env: 0.0,
             tunes,
-            want: (Track::Ambient, 0),
-            on: None,
+            want: Mix::only(Track::Ambient).0,
+            level: [0.0; Track::N],
+            resumed: false,
             passes: Vec::with_capacity(MAX_PASSES + 1),
         }
     }
 
-    /// Keep the music going. The track asked for starts from the top as
-    /// soon as it has decoded, while whatever played before fades out.
-    /// After that a new pass of the bed starts while the last one fades,
-    /// and a theme wraps round by itself. It all stops (and starts from the
-    /// top again) when the bus is off.
+    /// Keep the music going. A track that is wanted starts from its top and
+    /// comes in over [`MUSIC_FADE`]; one that no longer is goes out as slowly
+    /// and then stops. A new pass of the bed starts while the last one
+    /// fades, and a theme wraps round by itself. It all stops when the bus
+    /// is off, and starts from the top when it comes back.
     fn tend_music(&mut self) {
         let m = Bus::Music as usize;
         if self.target[m] <= 1e-4 {
             if self.cur[m] <= 1e-4 {
                 self.passes.clear();
-                self.on = None;
+                self.level = [0.0; Track::N];
+                self.resumed = true;
             }
             return;
         }
-        if self.on != Some(self.want) {
-            let track = self.want.0;
-            if let Some(tune) = self.tunes[track.index()].clone() {
-                for p in &mut self.passes {
-                    // The same track starting over gives way faster: two
-                    // copies of one piece out of step only smear.
-                    let secs = if p.track == track { 0.4 } else { MUSIC_SWITCH };
-                    p.ramp = p.ramp.min(-1.0 / (secs * self.rate));
+        for t in Track::ALL {
+            let i = t.index();
+            let live = |p: &Pass| p.track == t && p.loose.is_none();
+            if self.want[i] <= 0.0 {
+                if self.level[i] <= 0.0 {
+                    self.passes.retain(|p| !live(p));
                 }
-                self.on = Some(self.want);
-                self.start_pass(track, tune);
-                return;
+                continue;
             }
-        }
-        // Nothing new, or the theme asked for is still decoding: what is on
-        // keeps looping.
-        let Some((track, _)) = self.on else { return };
-        let live = |p: &Pass| p.track == track && p.ramp >= 0.0;
-        let fresh = match score(track).overlap {
-            Some(secs) => self
-                .passes
-                .iter()
-                .any(|p| live(p) && p.tune.frames() as f64 - p.pos > f64::from(secs * p.tune.rate)),
-            None => self.passes.iter().any(live),
-        };
-        if !fresh {
-            if let Some(tune) = self.tunes[track.index()].clone() {
-                self.start_pass(track, tune);
+            let on = self.passes.iter().any(live);
+            let fresh = match score(t).overlap {
+                Some(secs) => self.passes.iter().any(|p| {
+                    live(p) && p.tune.frames() as f64 - p.pos > f64::from(secs * p.tune.rate)
+                }),
+                None => on,
+            };
+            if fresh {
+                continue;
             }
+            // A theme still decoding: what else is on carries on meanwhile.
+            let Some(tune) = self.tunes[i].clone() else {
+                continue;
+            };
+            if !on {
+                self.level[i] = if self.resumed { self.want[i] } else { 0.0 };
+            }
+            self.start_pass(t, tune);
         }
+        self.resumed = false;
     }
 
     fn start_pass(&mut self, track: Track, tune: Arc<Tune>) {
         if self.passes.len() >= MAX_PASSES {
-            // Only when the track changes several times a second.
-            let quietest = (0..self.passes.len())
-                .min_by(|a, b| self.passes[*a].fade.total_cmp(&self.passes[*b].fade));
-            if let Some(i) = quietest {
-                self.passes.swap_remove(i);
-            }
+            // Only when matches start several times a second.
+            let Some(i) = self.passes.iter().position(|p| p.loose.is_some()) else {
+                return;
+            };
+            self.passes.swap_remove(i);
         }
         let s = score(track);
         self.passes.push(Pass {
@@ -904,10 +925,24 @@ impl Mixer {
             pos: 0.0,
             gain: s.gain,
             wrap: s.overlap.is_none(),
-            // 30 ms in, so a pass never starts mid-wave.
-            fade: 0.0,
-            ramp: 1.0 / (0.03 * self.rate),
+            loose: None,
         });
+    }
+
+    /// A new match: the themes of the last one clear quickly, and what this
+    /// one wants comes in from the top.
+    fn cut_music(&mut self) {
+        let fall = 1.0 / (MUSIC_CUT * self.rate);
+        for p in &mut self.passes {
+            if p.track != Track::Ambient && p.loose.is_none() {
+                p.loose = Some((self.level[p.track.index()], fall));
+            }
+        }
+        for t in Track::ALL {
+            if t != Track::Ambient {
+                self.level[t.index()] = 0.0;
+            }
+        }
     }
 
     fn add(&mut self, v: Voice, max_same: usize) {
@@ -967,22 +1002,47 @@ impl Mixer {
         }
         self.voices.retain(|v| !v.done());
         let music = Bus::Music as usize;
+        let (from, want) = (self.level, self.want);
+        let slew = 1.0 / (MUSIC_FADE * self.rate);
+        // A track's level `k` frames into this block.
+        let level_at = |i: usize, k: usize| {
+            let d = slew * k as f32;
+            if want[i] > from[i] {
+                (from[i] + d).min(want[i])
+            } else {
+                (from[i] - d).max(want[i])
+            }
+        };
+        let mut live = [false; Track::N];
         for p in &mut self.passes {
+            let i = p.track.index();
+            live[i] |= p.loose.is_none();
             let len = p.tune.frames() as f64;
-            for f in buf.iter_mut() {
+            for (k, f) in buf.iter_mut().enumerate() {
                 if p.done() {
                     break;
                 }
-                let g = p.gain * p.fade * p.fade;
+                let level = match &mut p.loose {
+                    Some((level, fall)) => {
+                        *level -= *fall;
+                        level.max(0.0)
+                    }
+                    None => level_at(i, k),
+                };
+                let g = p.gain * level;
                 let l = p.read(0) * g;
                 let r = if p.tune.ch > 1 { p.read(1) * g } else { l };
                 f[music][0] += l;
                 f[music][1] += r;
-                p.fade = (p.fade + p.ramp).clamp(0.0, 1.0);
                 p.pos += p.step;
                 if p.wrap && p.pos >= len {
                     p.pos -= len;
                 }
+            }
+        }
+        for (i, on) in live.into_iter().enumerate() {
+            if on {
+                self.level[i] = level_at(i, n);
             }
         }
         self.passes.retain(|p| !p.done());
@@ -1040,8 +1100,9 @@ struct Audio {
     bank: Vec<Arc<Clip>>,
     rate: f32,
     state: Mutex<State>,
-    /// The music last asked for ([`set_music`]).
-    scene: Mutex<(Track, Option<Instant>)>,
+    /// The mix last asked for, and the match it was last asked for
+    /// ([`set_music`]).
+    scene: Mutex<(Mix, Option<Instant>)>,
 }
 
 struct State {
@@ -1163,7 +1224,7 @@ pub fn init(levels: Levels) {
             bank,
             rate,
             state: Mutex::new(state),
-            scene: Mutex::new((Track::Ambient, None)),
+            scene: Mutex::new((Mix::only(Track::Ambient), None)),
         })
     });
 }
@@ -1346,20 +1407,27 @@ pub fn set_focused(f: bool) {
     }
 }
 
-/// Choose what the music bus plays. `since` says when the scene began (a
-/// match's start): the same track asked for again under a new mark starts
-/// from the top. Cheap enough to call every frame.
-pub fn set_music(track: Track, since: Option<Instant>) {
+/// Choose what the music bus plays. `since` is the start of the match on
+/// screen, if there is one: a new match starts its themes from the top.
+/// Cheap enough to call every frame.
+pub fn set_music(mix: Mix, since: Option<Instant>) {
     let Some(Some(a)) = AUDIO.get() else { return };
     let Ok(mut scene) = a.scene.lock() else {
         return;
     };
-    if *scene == (track, since) {
+    let new_match = since.is_some() && since != scene.1;
+    if !new_match && scene.0 == mix {
         return;
     }
-    *scene = (track, since);
+    scene.0 = mix;
+    if new_match {
+        scene.1 = since;
+    }
     if let Ok(mut m) = a.mixer.lock() {
-        m.want = (track, m.want.1.wrapping_add(1));
+        if new_match {
+            m.cut_music();
+        }
+        m.want = mix.0;
     }
 }
 
