@@ -1,6 +1,14 @@
 # Faultline 2030
 
-An original modern-warfare RTS with a native desktop client written in Rust. Three factions field real-world hardware (Abrams, Apaches, Raptors, T-90s, Hinds, Grads, Shaheds, Zumwalts and more) across fifteen maps, against bots or other players on your network.
+**Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground.**
+
+It is an original modern-warfare RTS with a native desktop client written in Rust. Six nations field real 2030 hardware (Abrams, Challenger 3, Type 96B, T-14 Armata, Apaches, Raptors, Shaheds, Zumwalts and more) across fifteen maps, against bots or other players on your network, and each one is a different answer to that sentence.
+
+## The war
+
+2030. The arms-control treaties lapsed in 2028, and the great powers' spheres now meet along the Faultline: a belt of straits, mountain passes, oil coasts and Arctic ice where nobody will back down and nobody will declare war. Each power sends a named task force to hold what it can, and the Ashfall Front fights all of them for the burned coast it calls home.
+
+The forces, commanders, places and events are fiction. The nations are real, and so is the hardware, in service or announced for 2030. Store and press copy is in [`STORE.md`](STORE.md).
 
 All work merges to `main`, the only long-lived branch. The Rust desktop game is in `rust/`. The original browser version is still in `src/` and is the reference the Rust port is checked against: its catalog, maps, models and textures are exported from that code.
 
@@ -28,17 +36,16 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 
 ## The game
 
-- **Six nations**, each with three generals, its own units, powers, doctrine and rules.
-  - *United States*: networked precision. Scouts and drones mark targets for artillery and aircraft, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts.
-  - *China*: industrial mass. Formations fight harder together, the power grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
-  - *Middle East*: hidden and cheap. No power grid, tunnels across the map, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
-  - *United Kingdom*: a small professional force. Every soldier, vehicle and aircraft arrives a Veteran with 10% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
-  - *Russia*: massed artillery, reactive armor and drones. Cheaper infantry, guns that fire 15% faster, T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
-  - *North Korea*: military first. Everything costs 10% less and infantry trains faster, but older vehicles are 10% weaker; Koksan guns, KN-25 rockets, Hwasong missiles, tunnels and An-2 night drops.
-  - *France* is on the list too. Pick it and see.
+- **Six nations**, each a different answer to the same sentence, with three generals, its own units, powers, doctrine and rules.
+  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
+  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
+  - *Ashfall Front* (Jabhat al-Ramad), a militia, drone and missile network dug into the Sabkha Rift, a fictional oil coast where the 2027 refinery fires never went out. **Be everywhere. You win by being everywhere.** No power grid to bomb, tunnels under every town, cheap fighters, Shaheds and FPV drones, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
+  - *United Kingdom*, UK Strike Group Talisman. **Lose nothing. Every loss is a decision.** Every soldier, vehicle and aircraft arrives a Veteran with 10% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
+  - *Russia*, the Southern Expeditionary Corps. **Fires. You win by fires.** Drones find, guns that fire 15% faster strike, cheaper assault infantry take what is left; T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
+  - *North Korea*, the KPA Expeditionary Corps. **Weight of fire. You win by weight of fire.** Everything costs 10% less and infantry trains faster, but older vehicles are weaker; Koksan guns, KN-25 rockets, Hwasong missiles, tunnels and An-2 night drops.
 - **Fifteen maps**: Dust Devil, Frostline, Breakwater Terminal, Serpent Pass and Tidewater Strait (2 players), Tripoint (3), Crossroads, Kessler Atoll, Whiteout Pass and Slagworks (4), Starfall Basin and Polar Manifold (5), Six Winds (6), Iron Circuit and Twin Fronts (8).
 - **Terrain and high ground**: every map has hills. Firing down hits up to 15% harder and reaches up to 12% farther, crests block direct fire, climbing is slow and height adds sight. Selected units on a hill show a HIGH GROUND chip.
-- **Naval warfare**: every faction builds a naval yard on the coast and trains four ships of its own (US Mark VI, Arleigh Burke, Virginia and Zumwalt; Chinese militia trawler, Type 022, Type 055 and Type 052D; Middle East Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow; British Archer, Type 45, Astute and Type 26; Russian Raptor, Admiral Gorshkov, Improved Kilo and Buyan-M; North Korean Nongo, Chaho, Sang-O and Choe Hyon). Torpedoes and drone boats only hit ships, deck guns shell the shore, yards repair ships at the dock, and Pirate Skiffs board and capture damaged boats. Tidewater Strait is a two-island map built for it, and bots send fleets when both bases share a sea.
+- **Naval warfare**: every faction builds a naval yard on the coast and trains four ships of its own (US Mark VI, Arleigh Burke, Virginia and Zumwalt; Chinese militia trawler, Type 022, Type 055 and Type 052D; Ashfall Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow; British Archer, Type 45, Astute and Type 26; Russian Raptor, Admiral Gorshkov, Improved Kilo and Buyan-M; North Korean Nongo, Chaho, Sang-O and Choe Hyon). Torpedoes and drone boats only hit ships, deck guns shell the shore, yards repair ships at the dock, and Pirate Skiffs board and capture damaged boats. Tidewater Strait is a two-island map built for it, and bots send fleets when both bases share a sea.
 - **Trenches and field works**: idle infantry dig in, and a group of six or more digs a trench in stages. Bases dig zigzag trench lines toward the nearest enemy that barracks units man on their own, with a wire belt further out. Engineers lay mines, sandbags, wire and MG nests.
 - **Upgrades**: faction upgrades plus two upgrades for every unit. Tier I is bought at the building that makes the unit; tier II also needs tier I and the faction's advanced building. They change stats and add perks such as armour, reactive armour, active protection, detection and self-repair.
 - **Powers, doctrines and late game**: each general has three researched powers and each faction three more, with command rank gating the stronger ones. One doctrine commitment per faction, superweapons, point defense and C-RAM magazines, counter-battery radar, SEAD and jamming, kill-chain marking, logistics strain and an optional strategic-points victory.

@@ -66,7 +66,7 @@ pub enum Faction {
     Coalition,
     /// China.
     Meridian,
-    /// Middle East.
+    /// The Ashfall Front (Jabhat al-Ramad), the Sabkha Rift militia network.
     Ashfall,
     /// United Kingdom.
     Uk,

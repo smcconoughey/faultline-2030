@@ -30,10 +30,40 @@ pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 pub fn n(v: &Value, k: &str) -> f64 {
     v[k].as_f64().unwrap_or(0.0)
 }
-/// Every pick on the setup screen, France (the easter egg) last.
-pub const FACTIONS: [Faction; 7] = Faction::ALL;
-/// The six that fight: random picks and AI seats.
+/// The six that fight: the faction lists, random picks and AI seats.
 pub const PLAYABLE: [Faction; 6] = Faction::PLAYABLE;
+
+/// The one sentence the game is built around. It opens the title screen,
+/// the README, the store copy and every match briefing.
+pub const PITCH: &str = "Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground.";
+
+/// A nation's answer to `PITCH` ("See first. ... You win by marking.").
+pub fn answer(f: Faction) -> &'static str {
+    s(faction(f), "answer")
+}
+/// The named force a nation sends to the Faultline ("Joint Task Force Lancer").
+pub fn force(f: Faction) -> &'static str {
+    s(faction(f), "force")
+}
+
+static FRANCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// France is a hidden joke, not an army: it stays off the faction lists
+/// until someone types its name on a menu screen (`menu::secret_typing`).
+pub fn france_found() -> bool {
+    FRANCE.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn find_france() {
+    FRANCE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+/// The factions a picker lists: the six nations, then France once found
+/// (or when `current` already is France, so a guest's pick still shows).
+pub fn pickable(current: Option<Faction>) -> Vec<Faction> {
+    let mut v = PLAYABLE.to_vec();
+    if france_found() || current == Some(Faction::France) {
+        v.push(Faction::France);
+    }
+    v
+}
 
 /// Player colours (`COLORS` in data.js).
 pub fn colors() -> Vec<(String, Color32)> {

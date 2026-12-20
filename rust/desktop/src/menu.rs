@@ -218,8 +218,34 @@ pub(crate) fn block_input(ui: &mut egui::Ui, r: Rect, id: &str) {
     ui.interact(r, ui.scope_id().with(("block", id)), Sense::click_and_drag());
 }
 
+/// Typing "france" on a menu screen (anywhere, even in a text box) puts the
+/// hidden joke nation on the faction lists for the rest of the session.
+pub(crate) fn secret_typing(ctx: &egui::Context) {
+    static TYPED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    if cat::france_found() {
+        return;
+    }
+    let typed: String = ctx.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| if let egui::Event::Text(t) = e { Some(t.as_str()) } else { None })
+            .collect()
+    });
+    if typed.is_empty() {
+        return;
+    }
+    let mut buf = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+    buf.push_str(&typed.to_lowercase());
+    if buf.ends_with("france") {
+        cat::find_france();
+    }
+    let keep = buf.len().saturating_sub(6);
+    buf.drain(..keep);
+}
+
 pub fn screens(ui: &mut egui::Ui, app: &mut App) {
     let screen = ui.ctx().content_rect();
+    secret_typing(ui.ctx());
     block_input(ui, screen, "scr");
     let p = ui.painter().clone();
     match app.screen {
@@ -248,7 +274,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
     // Title block centred with the buttons.
-    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 7.0 * (48.0 + 14.0);
+    let h_total = 64.0 + 8.0 + 16.0 + 14.0 + 40.0 + 24.0 + 7.0 * (48.0 + 14.0);
     let mut y = screen.center().y - h_total / 2.0;
     let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
     let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
@@ -257,11 +283,18 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     t1.paint(p, pos2(x0, y), Align2::LEFT_TOP);
     t2.paint(p, pos2(x0 + w1, y), Align2::LEFT_TOP);
     y += 64.0 + 8.0;
-    txt("2030  ·  modern warfare skirmish", font(W::Regular, 12.0), theme::DIM)
+    txt("2030  ·  the Faultline War", font(W::Regular, 12.0), theme::DIM)
         .spaced(0.34)
         .upper()
         .paint(p, pos2(screen.center().x, y), Align2::CENTER_TOP);
-    y += 16.0 + 34.0;
+    y += 16.0 + 14.0;
+    // The one sentence the game is built around.
+    // Broken after "win by" so both halves sit centred under the title.
+    let cut = cat::PITCH.find(" seeing").unwrap_or(cat::PITCH.len());
+    for (k, line) in [&cat::PITCH[..cut], cat::PITCH[cut..].trim()].iter().enumerate() {
+        theme::paint_shadowed(p, &txt(line, font(W::Regular, 15.0), theme::TX), pos2(screen.center().x, y + 20.0 * k as f32), Align2::CENTER_TOP);
+    }
+    y += 40.0 + 24.0;
     let items = [("Skirmish", true), ("Quick battle", false), ("Multiplayer", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
         let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
@@ -566,7 +599,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         if sl.kind != SlotKind::Closed {
             let mut f = sl.faction;
             let mut fo = vec![(None, "Random".to_string())];
-            fo.extend(cat::FACTIONS.iter().map(|f| (Some(*f), cat::faction_name(*f).to_string())));
+            fo.extend(cat::pickable(sl.faction).into_iter().map(|f| (Some(f), cat::faction_name(f).to_string())));
             if combo(ui, cell(2), ("fac", i), &mut f, &fo) {
                 sl.faction = f;
                 sl.general = None;
@@ -641,6 +674,9 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 Some(f) => {
                     let fd = cat::faction(f);
                     job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(cat::faction_ui(f), W::Bold));
+                    if !cat::answer(f).is_empty() {
+                        job.append(&format!(" {}", cat::answer(f)), 0.0, fmt(theme::TX, W::Bold));
+                    }
                     job.append(&format!(" {}", cat::s(fd, "blurb")), 0.0, fmt(theme::DIM, W::Regular));
                     match you.general.as_ref().and_then(|g| cat::general(g)) {
                         Some(g) => {
@@ -782,13 +818,18 @@ pub fn help_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect, _acc: Color3
     let r = Rect::from_center_size(screen.center(), Vec2::new(w, h.min(screen.height() - 20.0)));
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "How to play", Align2::LEFT_TOP);
-    let mut y = r.top() + 24.0 + 24.0 + 14.0;
-    for g in gals {
-        let gh = g.size().y;
-        p.galley(pos2(r.left() + 30.0, y), g, theme::TX);
-        y += gh + 13.0;
-    }
-    let back = Rect::from_min_size(pos2(r.center().x - 150.0, (r.bottom() - 24.0 - 48.0).min(y + 7.0)), Vec2::new(300.0, 48.0));
+    let top = r.top() + 24.0 + 24.0 + 14.0;
+    let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
+    // The text scrolls when it is taller than the window.
+    let list = Rect::from_min_max(pos2(r.left() + 30.0, top), pos2(r.right() - 16.0, back.top() - 10.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
+    egui::ScrollArea::vertical().id_salt("helpl").show(&mut child, |ui| {
+        ui.spacing_mut().item_spacing.y = 13.0;
+        ui.set_width(list.width());
+        for g in gals {
+            ui.label(g);
+        }
+    });
     theme::big_button(ui, back, "Back", false)
 }
 
@@ -858,8 +899,9 @@ fn record_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Re
         .paint(p, pos2(ir.right() + 12.0, y + 22.0), Align2::LEFT_TOP);
     }
     y += 50.0;
-    let fr: Vec<String> = cat::FACTIONS
+    let fr: Vec<String> = cat::pickable(None)
         .iter()
+        .filter(|f| **f != Faction::France || c.by_f.contains_key(f.key()))
         .map(|f| {
             let wl = c.by_f.get(f.key()).cloned().unwrap_or_default();
             format!("{}: {}–{}", cat::s(cat::faction(*f), "short"), wl.w, wl.l)
@@ -1275,6 +1317,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
     if !m.src.online() || m.src.game().tick > 0 {
         return false;
     }
+    secret_typing(ui.ctx());
     let mut leave = false;
     let ctx = ui.ctx().clone();
     let me = m.me;
@@ -1407,7 +1450,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     let mut gsel = pl.general.clone();
                     if mine {
                         egui::ComboBox::from_id_salt(("lf", i)).selected_text(cat::faction_name(fsel)).show_ui(ui, |ui| {
-                            for f in Faction::ALL {
+                            for f in cat::pickable(Some(fsel)) {
                                 ui.selectable_value(&mut fsel, f, cat::faction_name(f));
                             }
                         });
