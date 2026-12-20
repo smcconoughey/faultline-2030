@@ -164,6 +164,8 @@ fn debug_spawns_are_refused_locally() {
 fn host_rejects_spawn_commands_sent_over_the_wire() {
     let (mut host, addr) = host();
     let code = host.join_code().to_owned();
+    // HQs, builders and each nation's opening force.
+    let before = host.game.entities.len();
     let replies = with_host(&mut host, move || {
         let mut s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -198,7 +200,7 @@ fn host_rejects_spawn_commands_sent_over_the_wire() {
         errors
     });
     assert_eq!(replies, vec!["invalid-command", "invalid-command"]);
-    assert_eq!(host.game.entities.len(), 4);
+    assert_eq!(host.game.entities.len(), before);
 }
 
 #[test]

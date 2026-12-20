@@ -642,6 +642,11 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                     let fd = cat::faction(f);
                     job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(cat::faction_ui(f), W::Bold));
                     job.append(&format!(" {}", cat::s(fd, "blurb")), 0.0, fmt(theme::DIM, W::Regular));
+                    let op = &fd["opening"];
+                    if op.is_object() {
+                        job.append(&format!("\nOpening: {}", cat::s(op, "win")), 0.0, fmt(theme::TX, W::Bold));
+                        job.append(&format!(" {}", cat::s(op, "plan")), 0.0, fmt(theme::DIM, W::Regular));
+                    }
                     match you.general.as_ref().and_then(|g| cat::general(g)) {
                         Some(g) => {
                             job.append(&format!("\n{}, {}.", cat::s(g, "name"), cat::s(g, "title")), 0.0, fmt(theme::TX, W::Bold));

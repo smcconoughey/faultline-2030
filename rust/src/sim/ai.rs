@@ -1118,6 +1118,8 @@ impl Game {
                     let Some(weight) = f["armyW"][id].as_f64().filter(|w| *w > 0.0) else {
                         continue;
                     };
+                    // Each nation's opening leans the mix its own way.
+                    let weight = weight * self.opening_army_w(owner, id);
                     if !self.requirements_met(owner, def.get("req")) {
                         continue;
                     }

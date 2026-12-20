@@ -636,6 +636,8 @@ impl Game {
             })
             .max()
             .unwrap_or(0) as u8;
+        // The opening (UK: everything Elite for five minutes).
+        let to = to.max(self.opening_vet(e.owner, def));
         if to > 0 {
             let e = self.entities.get_mut(&id).expect("checked");
             let (o, n) = (RANKS[usize::from(e.vet)].3, RANKS[usize::from(to.min(3))].3);

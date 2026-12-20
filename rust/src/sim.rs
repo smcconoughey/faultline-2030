@@ -36,6 +36,7 @@ pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
 mod upgrades;
+mod opening;
 pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
@@ -1774,6 +1775,10 @@ impl Game {
                 Some(builder_id),
                 None,
             )?;
+            // The nation's opening force falls in beside the builder.
+            let (ox, oz) = (f64::from(bx - hx), f64::from(bz - hz));
+            let ol = (ox * ox + oz * oz).sqrt().max(1.0);
+            game.spawn_opening(player, bx, bz, ox / ol, oz / ol);
         }
         game.init_civ();
         game.init_people();
