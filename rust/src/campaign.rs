@@ -112,7 +112,7 @@ pub const MISSIONS: [MissionInfo; 6] = [
         foes: &[Faction::Russia, Faction::Korea],
         brief: &[
             "Tripoint. The corps has arrived and the war has two fronts: Russian forces on one flank, North Korean forces on the other.",
-            "You have more army than your supply chain carries. Past the limit, upkeep drains your cash every minute; Logistics Hubs carry more, and losses carry less. You cannot be strong everywhere.",
+            "You have more army than your supply chain carries. Past the limit, upkeep drains your cash every minute, and from Strain II your factories slow down too; Logistics Hubs carry more, and losses carry less. You cannot be strong everywhere.",
             "Bring the strain down, then pick one front and knock it out, then the other. The front you are not attacking will not wait.",
         ],
     },
@@ -1112,7 +1112,7 @@ mod strain {
         squad(
             g,
             0,
-            &[("c_abrams", 6), ("c_bradley", 8), ("c_paladin", 2), ("c_himars", 2), ("c_ranger", 12), ("c_javelin", 6)],
+            &[("c_abrams", 4), ("c_bradley", 4), ("c_paladin", 1), ("c_himars", 1), ("c_ranger", 8), ("c_javelin", 4)],
             at,
             centre,
         );
@@ -1121,9 +1121,9 @@ mod strain {
             let s = g.starts[p];
             enemy_base(g, p, &["barracks", "factory"], 4, home);
             let list: &[(&str, usize)] = if g.players[p].faction == Faction::Korea {
-                &[("k_rifle", 10), ("k_rpg", 4), ("k_chonma", 3), ("k_m2010", 2), ("k_koksan", 2)]
+                &[("k_rifle", 8), ("k_rpg", 3), ("k_chonma", 2), ("k_m2010", 1), ("k_koksan", 1)]
             } else {
-                &[("r_motor", 10), ("r_kornet", 4), ("r_t72", 3), ("r_bmp3", 2), ("r_msta", 2)]
+                &[("r_motor", 8), ("r_kornet", 3), ("r_t72", 2), ("r_bmp3", 1), ("r_msta", 1)]
             };
             let guard = squad(g, p, list, toward(s, home, 0.2), home);
             hold(g, p, &guard, 25_000);
@@ -1137,7 +1137,7 @@ mod strain {
             .collect();
         run.focus = Some(at);
         run.say(Tone::Warn, "Your army is past what the supply chain carries. Upkeep is draining your cash.");
-        run.say(Tone::Tip, "The strain meter on the top bar shows upkeep per minute. Each Logistics Hub carries $3,000 more army. Spending the army in a decisive attack works too.");
+        run.say(Tone::Tip, format!("The strain meter on the top bar shows upkeep per minute; from Strain II production slows too. Each {hub} carries ${},{:03} more army. Spending the army in a decisive attack works too.", crate::sim::STRAIN_DEPOT / 1000, crate::sim::STRAIN_DEPOT % 1000));
     }
 
     pub fn tick(g: &mut Game, run: &mut Run) {
