@@ -15,6 +15,10 @@ pub struct Prefs {
     pub ui_scale: f32,
     /// Multiplier on unit models (not buildings), 1.0 to 2.0.
     pub unit_scale: f32,
+    /// Settings file revision, for one-off migrations of old defaults
+    /// (0 = a file written before revisions existed).
+    #[serde(default)]
+    pub rev: u8,
     /// Sound levels, 0..1.
     pub master: f32,
     pub effects: f32,
@@ -38,7 +42,8 @@ impl Default for Prefs {
         let l = crate::audio::Levels::default();
         Self {
             ui_scale: 0.0,
-            unit_scale: 1.0,
+            unit_scale: UNIT_SCALE,
+            rev: REV,
             master: l.master,
             effects: l.effects,
             interface: l.interface,
@@ -92,6 +97,23 @@ impl Prefs {
 
 static PREFS: Mutex<Option<Prefs>> = Mutex::new(None);
 
+/// Default unit size: units read larger than true scale so a soldier, a
+/// tank and a truck are told apart at a glance from battle height.
+pub const UNIT_SCALE: f32 = 1.25;
+/// Current settings revision. 1: unit size default raised from 100% to
+/// [`UNIT_SCALE`] (a file still at the old default gets the new one).
+const REV: u8 = 1;
+
+impl Prefs {
+    fn migrate(mut self) -> Self {
+        if self.rev < 1 && (self.unit_scale - 1.0).abs() < 0.001 {
+            self.unit_scale = UNIT_SCALE;
+        }
+        self.rev = REV;
+        self
+    }
+}
+
 fn path() -> Option<std::path::PathBuf> {
     crate::career::data_dir().map(|d| d.join("prefs.json"))
 }
@@ -99,7 +121,7 @@ fn path() -> Option<std::path::PathBuf> {
 pub fn get() -> Prefs {
     let mut g = PREFS.lock().unwrap_or_else(|e| e.into_inner());
     *g.get_or_insert_with(|| {
-        let mut p: Prefs = path().and_then(|p| crate::career::read_json(&p)).unwrap_or_default();
+        let mut p: Prefs = path().and_then(|p| crate::career::read_json::<Prefs>(&p)).map(Prefs::migrate).unwrap_or_default();
         // FL_UI_SCALE / FL_UNIT_SCALE override for testing.
         if let Some(v) = std::env::var("FL_UI_SCALE")
             .ok()
@@ -415,5 +437,27 @@ pub fn crash_guard() -> Option<String> {
 pub fn clean_exit() {
     if let Some(dir) = crate::career::data_dir() {
         let _ = std::fs::remove_file(dir.join("running.flag"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_files_get_the_new_unit_size_once() {
+        // Written before revisions, at the old 100% default: moves up.
+        let old: Prefs = serde_json::from_str(r#"{"unit_scale":1.0,"master":0.5}"#).unwrap();
+        assert_eq!(old.rev, 0);
+        let p = old.migrate();
+        assert_eq!(p.unit_scale, UNIT_SCALE);
+        assert_eq!(p.master, 0.5);
+        // A size the player chose stays.
+        let chose: Prefs = serde_json::from_str(r#"{"unit_scale":1.6}"#).unwrap();
+        assert_eq!(chose.migrate().unit_scale, 1.6);
+        // Already migrated, then set back to 100% on purpose: stays at 100%.
+        let back: Prefs = serde_json::from_str(r#"{"unit_scale":1.0,"rev":1}"#).unwrap();
+        assert_eq!(back.migrate().unit_scale, 1.0);
+        assert_eq!(Prefs::default().unit_scale, UNIT_SCALE);
     }
 }

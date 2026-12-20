@@ -71,12 +71,26 @@ struct Shot {
     arc: f32,
 }
 
-/// A burning wreck left where a vehicle died.
-struct Wreck {
-    p: Vec3,
-    rot: f32,
-    age: f32,
+/// A wreck left where a vehicle died: the burnt-out hull of what it was,
+/// burning at first, then smouldering, then cold, and it stays on the
+/// field (the oldest go once there are too many) so the ground shows where
+/// the fighting was.
+pub struct Wreck {
+    pub p: Vec3,
+    pub rot: f32,
+    pub age: f32,
+    /// Model of the vehicle that died (`u:<id>`), drawn burnt.
+    pub model: Option<String>,
+    /// Turret knocked askew, radians.
+    pub skew: f32,
+    /// A ship: it settles and goes under.
+    pub ship: bool,
+    /// A salvageable scrap wreck lay here (so it goes when that is stripped).
+    pub scrap: bool,
 }
+
+/// Most wrecks kept on the field at once.
+const MAX_WRECKS: usize = 90;
 
 #[derive(Default)]
 pub struct Fx {
@@ -417,7 +431,8 @@ impl Fx {
     }
 
     /// Something died at `p`: vehicle, infantry or building of `size`.
-    pub fn died(&mut self, p: Vec3, building: bool, infantry: bool, size: f32, rot: f32) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn died(&mut self, p: Vec3, building: bool, infantry: bool, size: f32, rot: f32, model: Option<String>, ship: bool) {
         if infantry {
             self.smoke(p + Vec3::Y * 0.6, Vec3::Y * 0.5, 0.9, 0.4, 1.2, [0.5, 0.42, 0.34], 0.45, 0.0, 1.5);
             return;
@@ -435,17 +450,35 @@ impl Fx {
             return;
         }
         self.he(p, 3.0, 3);
-        self.wrecks.push(Wreck { p, rot, age: 0.0 });
+        // A turret blown off its ring or askew, a hull slewed in its last
+        // moment: no two wrecks lie the same.
+        let skew = self.rnd(-0.9, 0.9);
+        let rot = rot + self.rnd(-0.25, 0.25);
+        if self.wrecks.len() >= MAX_WRECKS {
+            self.wrecks.remove(0);
+        }
+        self.wrecks.push(Wreck { p, rot, age: 0.0, model, skew, ship, scrap: false });
     }
 
-    /// Damage smoke: call per frame for a hurt vehicle or building.
+    /// Damage smoke: call per frame for a hurt vehicle or building. Its
+    /// colour says how badly: thin pale wisps when scratched (under 2/3),
+    /// grey smoke when hurt (under 2/5), a black column with flames when
+    /// it is about to go (under 1/5), so health reads without a bar.
     pub fn hurt(&mut self, p: Vec3, hp: f32, building: bool, dt: f32) {
-        let rate = if building { if hp < 0.3 { 9.0 } else { 4.0 } } else if hp < 0.2 { 7.0 } else { 5.0 };
+        let (crit, bad) = if building { (0.3, 0.55) } else { (0.2, 0.4) };
+        let (rate, col, a, grow) = if hp < crit {
+            (if building { 10.0 } else { 9.0 }, [0.1, 0.095, 0.09], 0.55, 3.2)
+        } else if hp < bad {
+            (if building { 5.0 } else { 6.0 }, [0.36, 0.35, 0.34], 0.4, 2.6)
+        } else {
+            (3.0, [0.72, 0.71, 0.69], 0.22, 1.8)
+        };
         if self.rnd(0.0, 1.0) < dt * rate {
             let (s, l) = if building { (1.5, 2.6) } else { (1.0, 1.6) };
+            let l = if hp < crit { l * 1.6 } else { l };
             let o = Vec3::new(self.rnd(-0.5, 0.5), 0.0, self.rnd(-0.5, 0.5)) * s;
-            self.smoke(p + o, Vec3::new(self.rnd(-0.4, 0.4), 1.5, self.rnd(-0.4, 0.4)), l * self.rnd(0.8, 1.2), s, s * 2.6, [0.4, 0.39, 0.38], 0.32, 0.4, 0.8);
-            if hp < if building { 0.3 } else { 0.2 } {
+            self.smoke(p + o, Vec3::new(self.rnd(-0.4, 0.4), 1.5, self.rnd(-0.4, 0.4)), l * self.rnd(0.8, 1.2), s * if hp < bad { 1.0 } else { 0.6 }, s * grow, col, a, 0.4, 0.8);
+            if hp < crit {
                 let v = Vec3::new(self.rnd(-0.3, 0.3), self.rnd(1.5, 3.5), self.rnd(-0.3, 0.3));
                 let l = self.rnd(0.35, 0.65);
                 self.fireball(p + o, v, l, s * 0.9, s * 0.35, 0.85);
@@ -715,6 +748,9 @@ impl Fx {
         let mut smoke = Vec::new();
         for w in &mut self.wrecks {
             w.age += dt;
+            if w.ship {
+                w.p.y -= dt * 0.12;
+            }
             smoke.push((w.p, w.age));
         }
         for (p, age) in smoke {
@@ -728,12 +764,18 @@ impl Fx {
                 }
             }
         }
-        self.wrecks.retain(|w| w.age < 40.0);
+        // Hulls stay; sunk ships go once under.
+        self.wrecks.retain(|w| !w.ship || w.p.y > -4.0);
     }
 
-    /// Wreck positions and yaw, for the renderer.
-    pub fn wrecks(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
-        self.wrecks.iter().map(|w| (w.p, w.rot))
+    /// Wrecks on the field, for the renderer.
+    pub fn wrecks(&self) -> &[Wreck] {
+        &self.wrecks
+    }
+
+    /// Wrecks, to mark which lie on salvageable scrap or drop stripped ones.
+    pub fn wrecks_mut(&mut self) -> &mut Vec<Wreck> {
+        &mut self.wrecks
     }
 
     /// Active thermal shimmer plumes (burning wrecks and fresh blasts), as

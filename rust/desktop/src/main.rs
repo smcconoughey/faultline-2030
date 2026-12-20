@@ -1015,6 +1015,16 @@ impl App {
                         m.cam.x = ox as f32 / 1000.0;
                         m.cam.z = oz as f32 / 1000.0;
                         m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
+                        // FL_COMBAT=1: select your duel units and turn the
+                        // combat camera on (screenshots of the fight readout).
+                        if std::env::var("FL_COMBAT").is_ok() {
+                            let duel: Vec<&str> = list.split([';', ',']).collect();
+                            let g = m.game();
+                            let me = m.me;
+                            let sel: Vec<_> = g.entities.values().filter(|e| e.owner == me && e.kind == faultline_core::EntityKind::Unit && e.catalog_id.as_deref().is_some_and(|c| duel.contains(&c))).map(|e| e.id).collect();
+                            m.sel = sel;
+                            m.world.combat = true;
+                        }
                         // FL_RINGS=1: select every duel unit, both sides, so the
                         // friendly and enemy highlight rings show side by side.
                         if std::env::var("FL_RINGS").is_ok() {

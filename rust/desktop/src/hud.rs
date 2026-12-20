@@ -1113,6 +1113,22 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             }
             _ => {}
         }
+        if key == K::L {
+            // Combat camera: follow the selected units' fight (or, with
+            // nothing selected or spectating, the biggest fight on).
+            m.world.combat = !m.world.combat;
+            let t = if m.world.combat {
+                if m.spectate || world::own_units(m).is_empty() {
+                    "Combat camera on: following the biggest fight. L or pan to stop."
+                } else {
+                    "Combat camera on: keeping your units' fight in view. L or pan to stop."
+                }
+            } else {
+                "Combat camera off."
+            };
+            m.msg(t, MsgKind::Info, Some("ccam"));
+            continue;
+        }
         let fkey = [K::F1, K::F2, K::F3, K::F4, K::F5, K::F6, K::F7, K::F8, K::F9].iter().position(|k| *k == key);
         if let Some(i) = fkey {
             if let Some(s) = m.me_player().powers.get(i).map(|s| s.id.clone()) {
@@ -2388,9 +2404,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
         y = nr.bottom() + 6.0;
         let hints: &[(&str, &str)] = if m.spectate {
-            &[("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit")]
+            &[("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit"), ("L", "combat camera")]
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Shift right click", "queue"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters")]
+            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Shift right click", "queue"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters"), ("L", "combat camera")]
         };
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());

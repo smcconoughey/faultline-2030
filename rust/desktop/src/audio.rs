@@ -58,10 +58,23 @@ pub enum Sfx {
     Medal,
     Multi,
     Alert,
+    Mg,
+    Sniper,
+    AaGun,
+    TankGun,
+    Mortar,
+    Rocket,
+    Atgm,
+    Sam,
+    JetPass,
+    Hit,
+    ArmorHit,
+    Incoming,
+    Kill,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 18] = [
+    pub const ALL: [Sfx; 31] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -80,6 +93,19 @@ impl Sfx {
         Sfx::Medal,
         Sfx::Multi,
         Sfx::Alert,
+        Sfx::Mg,
+        Sfx::Sniper,
+        Sfx::AaGun,
+        Sfx::TankGun,
+        Sfx::Mortar,
+        Sfx::Rocket,
+        Sfx::Atgm,
+        Sfx::Sam,
+        Sfx::JetPass,
+        Sfx::Hit,
+        Sfx::ArmorHit,
+        Sfx::Incoming,
+        Sfx::Kill,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -133,6 +159,21 @@ fn spec(s: Sfx) -> Spec {
         Sfx::Medal => (None, Interface, 0.6, 1.0, 0.0, 1, false),
         Sfx::Multi => (None, Interface, 0.4, 1.0, 0.0, 1, false),
         Sfx::Alert => (Some("alert"), Interface, 2.0, 1.3, 0.0, 1, false),
+        // Weapon signatures from tools/sfxgen.py: every class of gun has
+        // its own voice, so a fight can be read by ear.
+        Sfx::Mg => (Some("mg"), Effects, 0.05, 0.75, 0.06, 8, false),
+        Sfx::Sniper => (Some("sniper"), Effects, 0.2, 0.95, 0.03, 3, false),
+        Sfx::AaGun => (Some("aa-gun"), Effects, 0.12, 0.8, 0.04, 4, false),
+        Sfx::TankGun => (Some("tank-gun"), Effects, 0.1, 1.0, 0.04, 4, true),
+        Sfx::Mortar => (Some("mortar"), Effects, 0.1, 0.85, 0.05, 4, false),
+        Sfx::Rocket => (Some("rocket"), Effects, 0.06, 0.8, 0.07, 8, false),
+        Sfx::Atgm => (Some("atgm"), Effects, 0.1, 0.85, 0.05, 4, false),
+        Sfx::Sam => (Some("sam"), Effects, 0.15, 0.85, 0.04, 4, false),
+        Sfx::JetPass => (Some("jet-pass"), Effects, 2.5, 0.95, 0.05, 2, false),
+        Sfx::Hit => (Some("hit"), Effects, 0.05, 0.55, 0.12, 6, false),
+        Sfx::ArmorHit => (Some("armor-hit"), Effects, 0.1, 0.85, 0.06, 4, true),
+        Sfx::Incoming => (Some("incoming"), Effects, 0.25, 0.7, 0.06, 3, false),
+        Sfx::Kill => (Some("vehicle-kill"), Effects, 0.15, 1.0, 0.05, 4, true),
     };
     Spec {
         file,
@@ -358,11 +399,11 @@ use Wave::*;
 /// (minimum seconds between two plays, layers), straight from audio.js.
 fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
     match s {
-        Sfx::Gun => (
+        Sfx::Gun | Sfx::Mg | Sfx::Sniper | Sfx::Hit => (
             0.05,
             const { &[noise(0.07, 2600.0, 900.0, 0.22, true, 1.2)] },
         ),
-        Sfx::Auto => (
+        Sfx::Auto | Sfx::AaGun => (
             0.06,
             const {
                 &[
@@ -371,7 +412,7 @@ fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
                 ]
             },
         ),
-        Sfx::Cannon => (
+        Sfx::Cannon | Sfx::TankGun | Sfx::ArmorHit => (
             0.08,
             const {
                 &[
@@ -380,7 +421,7 @@ fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
                 ]
             },
         ),
-        Sfx::Arty => (
+        Sfx::Arty | Sfx::Mortar => (
             0.1,
             const {
                 &[
@@ -389,7 +430,7 @@ fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
                 ]
             },
         ),
-        Sfx::Missile => (
+        Sfx::Missile | Sfx::Rocket | Sfx::Atgm | Sfx::Sam | Sfx::Incoming => (
             0.08,
             const { &[noise(0.7, 500.0, 2600.0, 0.22, true, 1.5)] },
         ),
@@ -402,7 +443,7 @@ fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
                 ]
             },
         ),
-        Sfx::BigBoom => (
+        Sfx::BigBoom | Sfx::Kill => (
             0.12,
             const {
                 &[
@@ -411,7 +452,7 @@ fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
                 ]
             },
         ),
-        Sfx::Jet => (0.6, const { &[noise(2.6, 300.0, 1600.0, 0.25, true, 0.7)] }),
+        Sfx::Jet | Sfx::JetPass => (0.6, const { &[noise(2.6, 300.0, 1600.0, 0.25, true, 0.7)] }),
         Sfx::Click => (
             0.03,
             const { &[tone(0.0, 0.05, 900.0, 700.0, 0.12, Square)] },
@@ -1064,6 +1105,7 @@ pub fn set_listener(x: f32, z: f32, dist: f32, yaw: f32) {
             st.listener = (x, z, dist, yaw);
         }
     }
+    play_due();
 }
 
 fn push_targets(a: &Audio, st: &State) {
@@ -1283,24 +1325,33 @@ mod tests {
             if t > 4.0 && t < 17.0 {
                 // A firefight drifting across the screen, guns mostly.
                 let fx = -120.0 + (t - 4.0) * 18.0;
-                let pick = rnd();
-                let s = if pick < 0.035 {
-                    Sfx::Gun
-                } else if pick < 0.045 {
-                    Sfx::Auto
-                } else if pick < 0.05 {
-                    Sfx::Cannon
-                } else if pick < 0.053 {
-                    Sfx::Boom
-                } else if pick < 0.0545 {
-                    Sfx::Arty
-                } else if pick < 0.0555 {
-                    Sfx::Missile
-                } else if pick < 0.0558 {
-                    Sfx::BigBoom
-                } else {
-                    Sfx::Click
-                };
+                // Each frame-block has this chance of each sound starting.
+                const MIX: [(Sfx, f32); 15] = [
+                    (Sfx::Gun, 0.03),
+                    (Sfx::Mg, 0.012),
+                    (Sfx::Sniper, 0.0012),
+                    (Sfx::Auto, 0.007),
+                    (Sfx::AaGun, 0.002),
+                    (Sfx::TankGun, 0.003),
+                    (Sfx::Cannon, 0.002),
+                    (Sfx::Mortar, 0.0015),
+                    (Sfx::Rocket, 0.003),
+                    (Sfx::Atgm, 0.0012),
+                    (Sfx::Hit, 0.006),
+                    (Sfx::ArmorHit, 0.0015),
+                    (Sfx::Boom, 0.0025),
+                    (Sfx::Kill, 0.0006),
+                    (Sfx::JetPass, 0.0002),
+                ];
+                let mut pick = rnd();
+                let mut s = Sfx::Click;
+                for (k, p) in MIX {
+                    if pick < p {
+                        s = k;
+                        break;
+                    }
+                    pick -= p;
+                }
                 if s != Sfx::Click {
                     let (g, pan, far) =
                         place(fx + rnd() * 80.0 - 40.0, rnd() * 160.0 - 80.0, 80.0, 0.0);
@@ -1395,18 +1446,124 @@ mod tests {
 
 use faultline_core::{DamageKind, GameEvent};
 
-/// Shot sound by weapon (`shoot()` in render.js).
-fn shot(kind: DamageKind) -> Option<Sfx> {
+/// Shot sound by weapon, and by who carries it: a rifleman, a gun truck's
+/// machine gun and a marksman all fire `Bullet`, but they must not sound
+/// alike, nor a tank's main gun like a light cannon, nor a mortar like a
+/// howitzer.
+fn shot(kind: DamageKind, shooter: Option<&serde_json::Value>) -> Option<Sfx> {
     use DamageKind as D;
+    let mk = shooter.map_or("", |d| crate::cat::s(d, "mk"));
+    let w = shooter.map(|d| &d["w"]);
+    let wn = |k: &str| w.and_then(|w| w[k].as_f64()).unwrap_or(0.0);
+    let ws = |k: &str| w.and_then(|w| w[k].as_str()).unwrap_or("");
     Some(match kind {
-        D::Missile | D::Rocket | D::Sam | D::Thermo => Sfx::Missile,
-        D::Cannon => Sfx::Cannon,
-        D::Arty => Sfx::Arty,
-        D::Autocannon => Sfx::Auto,
-        D::Bullet | D::None => Sfx::Gun,
+        D::Bullet | D::None => {
+            if wn("dmg") >= 60.0 {
+                Sfx::Sniper
+            } else if mk == "inf" || mk.is_empty() {
+                Sfx::Gun
+            } else {
+                Sfx::Mg
+            }
+        }
+        // Air defence guns (fast, proximity-fused) rip; IFV cannons thud.
+        D::Autocannon => {
+            if wn("prox") > 0.0 || (wn("reload") > 0.0 && wn("reload") <= 0.2) {
+                Sfx::AaGun
+            } else {
+                Sfx::Auto
+            }
+        }
+        D::Cannon => {
+            if mk == "tank" {
+                Sfx::TankGun
+            } else {
+                Sfx::Cannon
+            }
+        }
+        D::Arty => match (mk, ws("proj")) {
+            ("inf", _) => Sfx::Mortar,
+            (_, "scud") => Sfx::Sam,
+            ("plane", _) => Sfx::Cannon,
+            _ => Sfx::Arty,
+        },
+        D::Rocket => {
+            if mk == "inf" {
+                Sfx::Atgm
+            } else {
+                Sfx::Rocket
+            }
+        }
+        D::Missile => {
+            if ws("proj") == "rocket" {
+                Sfx::Rocket
+            } else if matches!(mk, "inf" | "heli" | "drone" | "ifv" | "car") {
+                Sfx::Atgm
+            } else {
+                Sfx::Missile
+            }
+        }
+        D::Sam => Sfx::Sam,
+        D::Thermo => Sfx::Rocket,
         D::Bomb | D::Kamikaze => return None,
         _ => Sfx::Gun,
     })
+}
+
+/// What a hit sounds like on what it struck: bullets ping off armour, a
+/// shell or missile rings the whole hull. Soldiers and buildings have no
+/// hit sound of their own (the impact's blast covers them).
+fn hit(kind: DamageKind, target: Option<&serde_json::Value>) -> Option<Sfx> {
+    use DamageKind as D;
+    let armor = target.map_or("", |d| crate::cat::s(d, "armor"));
+    if !matches!(armor, "light" | "medium" | "heavy" | "armor" | "naval") {
+        return None;
+    }
+    match kind {
+        D::Bullet | D::None | D::Autocannon => Some(Sfx::Hit),
+        D::Cannon | D::Missile | D::Rocket | D::Thermo => Some(Sfx::ArmorHit),
+        _ => None,
+    }
+}
+
+/// Sounds waiting for their moment: a hit when the shot gets there, the
+/// whistle just before a shell comes down.
+static LATER: Mutex<Vec<(Instant, Sfx, f32, f32)>> = Mutex::new(Vec::new());
+
+/// [`play_at`] after `delay` seconds (played from [`set_listener`], which
+/// runs every frame).
+pub fn play_at_later(s: Sfx, x: f32, z: f32, delay: f32) {
+    if delay <= 0.0 {
+        play_at(s, x, z);
+        return;
+    }
+    if let Ok(mut l) = LATER.lock() {
+        if l.len() < 256 {
+            l.push((Instant::now() + std::time::Duration::from_secs_f32(delay), s, x, z));
+        }
+    }
+}
+
+fn play_due() {
+    let now = Instant::now();
+    let due: Vec<(Sfx, f32, f32)> = match LATER.lock() {
+        Ok(mut l) if !l.is_empty() => {
+            let mut d = Vec::new();
+            l.retain(|&(t, s, x, z)| {
+                if t <= now {
+                    d.push((s, x, z));
+                    false
+                } else {
+                    true
+                }
+            });
+            d
+        }
+        _ => return,
+    };
+    for (s, x, z) in due {
+        play_at(s, x, z);
+    }
 }
 
 /// Play what an event sounds like. Battle sounds need the spot to be in
@@ -1424,9 +1581,40 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
         }
     };
     match ev {
-        GameEvent::Fired { kind, from, .. } => {
-            if let Some(s) = shot(*kind) {
+        GameEvent::Fired {
+            by,
+            target,
+            kind,
+            from,
+            to,
+            flight,
+            ..
+        } => {
+            let shooter = g.entities.get(by).and_then(crate::cat::def_of);
+            if let Some(s) = shot(*kind, shooter) {
                 at(s, from.0, from.1);
+            }
+            // A jet making its attack run roars over the spot.
+            if shooter.is_some_and(|d| crate::cat::s(d, "mk") == "jet") {
+                at(Sfx::JetPass, from.0, from.1);
+            }
+            let (tx, tz) = (to.0 as f32 / 1000.0, to.1 as f32 / 1000.0);
+            let d = ((to.0 - from.0) as f32).hypot((to.1 - from.1) as f32) / 1000.0;
+            if *flight > 0 {
+                // Shells and rockets in the air: the whistle comes down
+                // with them where the player can see the impact point.
+                let secs = *flight as f32 / 30.0;
+                if secs > 1.4 && seen(to.0, to.1) {
+                    play_at_later(Sfx::Incoming, tx, tz, secs - 1.15);
+                }
+            } else if seen(to.0, to.1) {
+                let struck = g.entities.get(target).and_then(crate::cat::def_of);
+                if let Some(s) = hit(*kind, struck) {
+                    // About when the shot arrives (fx.rs flies it at a
+                    // few hundred metres a second).
+                    let speed = if matches!(kind, DamageKind::Missile | DamageKind::Rocket) { 90.0 } else { 600.0 };
+                    play_at_later(s, tx, tz, d / speed);
+                }
             }
         }
         GameEvent::RoundLanded {
@@ -1478,7 +1666,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                     .and_then(|id| crate::cat::cat().unit(id))
                     .is_some_and(|d| crate::cat::s(d, "armor") == "inf");
             if !infantry {
-                at(if *building { Sfx::BigBoom } else { Sfx::Boom }, p.0, p.1);
+                at(if *building { Sfx::BigBoom } else { Sfx::Kill }, p.0, p.1);
             }
         }
         GameEvent::CargoDropped { owner, .. } => {
