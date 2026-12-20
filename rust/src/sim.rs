@@ -44,7 +44,7 @@ pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
 pub use losses::{Downed, Rubble};
 pub use autonomy::Mission;
-pub use economy::{Strain, StrategicPoints};
+pub use economy::{Strain, StrategicPoints, STRAIN_DEPOT};
 pub use field::{Crate, CrateKind, Drops, RANKS};
 pub use ai::{BotMemory, Stance};
 pub use vision::{TeamVision, Vision, VISION_CELL, VISION_TICKS};

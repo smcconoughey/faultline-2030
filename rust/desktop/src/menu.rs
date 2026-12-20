@@ -108,7 +108,7 @@ impl Setup {
         }
     }
 }
-fn seed_now() -> u32 {
+pub(crate) fn seed_now() -> u32 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| (d.as_nanos() as u32) | 1)
@@ -255,6 +255,7 @@ pub fn screens(ui: &mut egui::Ui, app: &mut App) {
             }
         }
         Screen::Credits => credits_screen(ui, &p, app, screen),
+        Screen::Campaign => crate::campaign::screen(ui, &p, app, screen),
         Screen::Record => record_screen(ui, &p, app, screen),
         Screen::Replays => replays_screen(ui, &p, app, screen),
         Screen::Multi => multi_screen(ui, &p, app, screen),
@@ -273,7 +274,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
     // Title block centred with the buttons.
-    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 8.0 * (48.0 + 14.0);
+    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 9.0 * (48.0 + 14.0);
     let mut y = screen.center().y - h_total / 2.0;
     let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
     let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
@@ -287,12 +288,17 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         .upper()
         .paint(p, pos2(screen.center().x, y), Align2::CENTER_TOP);
     y += 16.0 + 34.0;
-    let items = [("Skirmish", true), ("Quick 1v1", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
+    let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
         let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
         if theme::big_button(ui, r, label, *go) {
             match i {
                 0 => {
+                    app.camp_error = None;
+                    app.camp_pick = app.camp_save.next();
+                    app.screen = Screen::Campaign;
+                }
+                1 => {
                     app.lan_setup = false;
                     for sl in &mut app.setup.slots {
                         if sl.kind == SlotKind::Guest {
@@ -301,7 +307,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                     }
                     app.screen = Screen::Setup;
                 }
-                1 => {
+                2 => {
                     // A 1v1 against a medium bot on a map from the public pool.
                     let pool = faultline_core::MAP_POOL_1V1;
                     let pm = pool[seed_now() as usize % pool.len()];
@@ -309,15 +315,15 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                     s.seed = seed_now();
                     app.loading = Some((s, 0));
                 }
-                2 => app.screen = Screen::Multi,
-                3 => {
+                3 => app.screen = Screen::Multi,
+                4 => {
                     app.replay_list = None;
                     app.replay_note = None;
                     app.screen = Screen::Replays;
                 }
-                4 => app.screen = Screen::Options,
-                5 => app.screen = Screen::Help,
-                6 => app.screen = Screen::Credits,
+                5 => app.screen = Screen::Options,
+                6 => app.screen = Screen::Help,
+                7 => app.screen = Screen::Credits,
                 _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
@@ -1764,6 +1770,8 @@ pub enum MatchAct {
     None,
     Quit,
     Restart,
+    /// Start campaign mission n (the next one, from the end screen).
+    Mission(usize),
     /// Leave the match and close the game.
     Exit,
 }
