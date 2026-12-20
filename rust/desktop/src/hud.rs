@@ -682,13 +682,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     let p = ui.painter().clone();
     top_bar(ui, &p, m, screen, acc, dt);
     messages(&p, m, screen, acc);
-    // Each nation opens differently: say how, once, as the match starts.
+    briefing(&p, m, screen);
+    // Each nation opens differently: the briefing card says the line, this
+    // says what the first five minutes give you.
     if !m.spectate && !m.hud.opening_said && m.seconds() > 1.0 {
         m.hud.opening_said = true;
         let op = &cat::faction(m.me_player().faction)["opening"];
         if op.is_object() {
-            let (win, plan) = (cat::s(op, "win").to_owned(), cat::s(op, "plan").to_owned());
-            m.hud.anns.push((win, "Your opening · first five minutes".into(), "hero", Instant::now()));
+            let plan = format!("Your opening: {}", cat::s(op, "plan"));
             m.msg(&plan, MsgKind::Info, Some("opening"));
         }
     }
@@ -911,6 +912,38 @@ fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
         t.paint(p, pos2(r.left() + 13.0, r.top() + 4.0), Align2::LEFT_TOP);
         y = r.bottom() + 3.0;
     }
+}
+
+/// The opening briefing: the game's one sentence, your force, and your
+/// nation's answer to it, held for the first seconds of the match.
+fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
+    const HOLD: f32 = 14.0;
+    let Some((f, start)) = &mut m.brief else { return };
+    let now = Instant::now();
+    let age = now.duration_since(*start.get_or_insert(now)).as_secs_f32();
+    if age > HOLD || m.ended.is_some() {
+        m.brief = None;
+        return;
+    }
+    let f = *f;
+    let a = (age / 0.4).min(1.0).min((HOLD - age) / 1.5).clamp(0.0, 1.0);
+    let w = 640.0f32.min(screen.width() - 40.0);
+    let pitch = txt(cat::PITCH, font(W::Regular, 12.5), theme::alpha(theme::DIM, a)).width(w - 40.0).rows(2);
+    let head = txt(&format!("{}  ·  {}", cat::faction_name(f), cat::force(f)), font(W::Bold, 12.0), theme::alpha(cat::faction_ui(f), a))
+        .spaced(0.12)
+        .upper();
+    let ans = txt(cat::answer(f), font(W::Semi, 16.0), theme::alpha(theme::TX, a)).width(w - 40.0).rows(3);
+    let (ps, hs, as_) = (pitch.size(p.ctx()), head.size(p.ctx()), ans.size(p.ctx()));
+    let h = 16.0 + ps.y + 10.0 + hs.y + 6.0 + as_.y + 16.0;
+    let r = Rect::from_center_size(pos2(screen.center().x, screen.top() + 150.0 + h / 2.0), Vec2::new(w, h));
+    p.rect_filled(r, 0.0, theme::alpha(hexa(0x0b1016dd), a));
+    p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width(), 3.0)), 0.0, theme::alpha(cat::faction_ui(f), a));
+    let mut y = r.top() + 16.0;
+    pitch.paint(p, pos2(r.left() + 20.0, y), Align2::LEFT_TOP);
+    y += ps.y + 10.0;
+    head.paint(p, pos2(r.left() + 20.0, y), Align2::LEFT_TOP);
+    y += hs.y + 6.0;
+    ans.paint(p, pos2(r.left() + 20.0, y), Align2::LEFT_TOP);
 }
 
 fn announcer(p: &egui::Painter, m: &mut Match, screen: Rect) {

@@ -1,5 +1,10 @@
 # Nation doctrine notes
 
+Every nation is a different answer to the game's one sentence: *Faultline
+2030 is the RTS where you win by seeing first, striking at range, and
+holding the ground.* Each faction's `answer` and `force` in `src/data.js`
+say which answer, and which named task force it sends to the Faultline.
+
 How each nation's real-world way of war is meant to show up in the game, the
 same way on land, in the air, at sea, in its buildings and tech, and in how
 its bot plays. When you add a unit, upgrade or power for a nation, check it
@@ -38,10 +43,17 @@ shipbuilding industry in the world.
 | Sea | Maritime militia swarms, Houbei packs, Renhai. |
 | Air | High-Altitude Balloon (`data/airships.json`), after the balloon that crossed North America in 2023: unarmed, slow and high, its payload hacks enemy buildings it drifts over (shut down, or with upgrades drain credits, or both). Information-first systems warfare from the stratosphere. |
 
-## Middle East (`ashfall`)
+## Ashfall Front (`ashfall`)
 
-**Doctrine.** The Iran-aligned network: decentralised militias, drones and
-missiles as the main striking arm, tunnels, ATGMs and anti-ship harassment.
+**Who.** Jabhat al-Ramad, the Ashfall Front: a fictional militia, drone and
+missile network dug into the Sabkha Rift, a fictional stretch of Gulf oil
+coast where the 2027 refinery fires never went out. It is one named
+network with one home, not a stand-in for a region, and it fights every
+task force that comes to the Faultline. Its playbook is modelled on how
+real militia-and-missile networks fight (see the MEI source), not on any
+one group.
+**Doctrine.** Be everywhere: decentralised militias, drones and missiles as
+the main striking arm, tunnels, ATGMs and anti-ship harassment.
 **Weakness.** No air force and little air defense.
 
 | Domain | How it shows |
@@ -96,16 +108,16 @@ large coastal submarine fleet. Kursk taught it small-team tactics and drones.
 Every nation opens differently (`factions.<f>.opening`, data.js `OPENING`,
 `src/sim/opening.rs`). A few units start beside the builder, and for the
 first 300 s opening prices and ranks apply on top of the standing national
-traits. The player is told the nation's line as the match starts, sees it with
-a countdown in the top bar (hover for the plan) and reads it on the setup
-screen. The bot leans its army mix (`armyW` multipliers) and build order the
+traits. The briefing card gives the nation's line as the match starts, a
+message gives the plan, the top bar shows the line with a countdown (hover for
+the plan), and the setup screen shows both. The bot leans its army mix (`armyW` multipliers) and build order the
 same way.
 
 | Nation | Line | Starts with | First five minutes | Bot opens with |
 | --- | --- | --- | --- | --- |
 | USA | You win by marking. | Humvee with a recon drone kit, Raider | Humvees -30%, drones -30%, Airfield -25% cost and 30% faster; tanks +20% | Airfield right after the first production building; Humvees, Apaches, few Abrams |
 | China | You win by staying together. | Command Track | Infantry -10% cost and 30% faster; air defense (vehicles and HQ-9 sites) -20% | Conscripts around Command Tracks, PGL-625s |
-| Middle East | You win by being everywhere. | Three militia, FPV drone | Tunnel Entrances half price, drones -25%, infantry 25% faster; no grid (standing) | Quads, Technicals, FPVs; tunnels as before |
+| Ashfall Front | You win by being everywhere. | Three militia, FPV drone | Tunnel Entrances half price, drones -25%, infantry 25% faster; no grid (standing) | Quads, Technicals, FPVs; tunnels as before |
 | UK | Every loss is a decision. | Jackal, Rifle Section (Elite) | Everything trained arrives Elite instead of Veteran but takes 25% longer to train (30 s grace for late queues) | Jackals and Ajax, fewer riflemen |
 | Russia | You win by fires. | Orlan-10, two motor riflemen | Orlans -40%, artillery -15% cost and 20% faster | Orlans, Msta-S, Tornado (build order unchanged: an earlier air base cost the bot its second depot) |
 | North Korea | You win by weight of fire. | Three riflemen, mortar team | Hardened Artillery Sites -25%, Infiltration Tunnels -40%, mortar teams -20% | A dug-in gun before (or right after) the factory; mortars, Koksan |
@@ -132,13 +144,13 @@ after. Up to 4 agents per player.
 | USA | Raiders | Local Partner | Lookout: Spot reveals 36 m for 20 s and marks targets for precision fires (by, with and through; partners feed the ISR net) | No |
 | China | Cyber Specialist, Conscript | Informant | Lookout: widest net, 44 m for 25 s, no marking (information-first systems warfare) | No |
 | UK | SAS Patrol | Local Source | Lookout: 34 m for 20 s, marks targets for the 20-40-40 drones | No |
-| Middle East | Militia, Saboteur | Sleeper Cell | Saboteur: charge takes 35% health, 20 s offline | Militia, RPG, Saboteur, Sapper |
+| Ashfall Front | Militia, Saboteur | Sleeper Cell | Saboteur: charge takes 35% health, 20 s offline | Militia, RPG, Saboteur, Sapper |
 | Russia | Spetsnaz | DRG Agent | Saboteur: 25% health, 30 s offline (rail and power sabotage) | Spetsnaz |
 | North Korea | Storm Corps | Sleeper Agent | Saboteur: 30% health, 25 s offline | Storm Corps |
 
 Disguised soldiers hold fire, walk at a civilian pace and are invisible to
 sensors; an enemy soldier within 6 m sees through it, and an attack order
-or a shot drops it. France has no army, so no agents.
+or a shot drops it. France (hidden, not on the faction lists) has no army, so no agents.
 
 ## Engine pieces this added
 
