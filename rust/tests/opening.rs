@@ -89,3 +89,9 @@ fn uk_opening_units_are_elite() {
     }
     assert!(g.time_for(0, rifle) < slow, "few units: training is slower in the opening");
 }
+
+#[test]
+fn campaign_missions_have_no_openings() {
+    let (g, _) = campaign::start(0, 1).expect("mission starts");
+    assert!(g.opening_left(0).is_none());
+}

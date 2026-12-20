@@ -1233,6 +1233,9 @@ pub struct Game {
     /// Units that went down with a bridge, to die next tick.
     #[serde(default)]
     pub bridge_falls: Vec<EntityId>,
+    /// Scripted missions turn the nations' openings off (`clear_openings`).
+    #[serde(default)]
+    pub no_openings: bool,
     next_id: EntityId,
 }
 
@@ -1632,6 +1635,7 @@ impl Game {
             people_seq: 0,
             bridges: Vec::new(),
             bridge_falls: Vec::new(),
+            no_openings: false,
             next_id: 1,
         })
         .map(|mut g: Game| {

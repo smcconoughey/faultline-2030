@@ -22,6 +22,9 @@ impl Game {
     /// Seconds left in `owner`'s opening, `None` once it is over (or the
     /// nation has none).
     pub fn opening_left(&self, owner: usize) -> Option<u64> {
+        if self.no_openings {
+            return None;
+        }
         let o = opening(self.players.get(owner)?.faction)?;
         let secs = o["secs"].as_u64().unwrap_or(300);
         let end = secs * u64::from(TICKS_PER_SECOND);
@@ -58,7 +61,7 @@ impl Game {
     /// A unit queued in the last seconds of the opening (and paid for at
     /// opening prices) still arrives at that rank: 30 s of grace.
     pub(crate) fn opening_vet(&self, owner: usize, def: &serde_json::Value) -> u8 {
-        let Some(o) = opening(self.players[owner].faction) else {
+        let Some(o) = opening(self.players[owner].faction).filter(|_| !self.no_openings) else {
             return 0;
         };
         let grace = (o["secs"].as_u64().unwrap_or(300) + 30) * u64::from(TICKS_PER_SECOND);
@@ -125,5 +128,28 @@ impl Game {
                 e.kit = Some(kit.to_owned());
             }
         }
+    }
+
+    /// Turn the openings off for a scripted mission: no opening prices or
+    /// ranks, and the opening forces are taken off the map (call right
+    /// after the game is made, before the mission places its own units).
+    pub fn clear_openings(&mut self) {
+        self.no_openings = true;
+        let force: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit)
+            .filter(|e| {
+                let builder = crate::data::GameCatalog::embedded()
+                    .faction(self.players[e.owner].faction.key())
+                    .and_then(|f| f["builder"].as_str());
+                e.catalog_id.as_deref() != builder
+            })
+            .map(|e| e.id)
+            .collect();
+        for id in force {
+            self.entities.remove(&id);
+        }
+        self.update_vision();
     }
 }
