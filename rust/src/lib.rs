@@ -5,6 +5,7 @@
 //! layers are implemented. Simulation state is independent of rendering.
 //!
 //! No OS clocks, threads, randomness from the host, or renderer calls are used.
+pub mod campaign;
 pub mod career;
 pub mod data;
 pub mod lan;

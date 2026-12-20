@@ -51,7 +51,11 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 
 ### Menus
 
-The main menu has **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick battle**, **Multiplayer**, **How to play**, **Service record**, **Options** and **Photo credits**.
+The main menu has **Campaign**, **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick battle**, **Multiplayer**, **How to play**, **Service record**, **Options** and **Photo credits**.
+
+### Campaign
+
+Six short missions as Task Force Kestrel, each introducing one system and then demanding it: **First Light** (build a base and capture oil), **The Crest** (take a hill and hold it against a larger force), **Spade and Wire** (dig a trench line, hold it, then break the enemy's), **Eyes Forward** (mark targets for artillery, lose the scouts, finish without them), **Tidewater** (build a fleet and sink theirs) and **Two Fronts** (an army past what its supply chain carries, against two enemies). Finishing a mission opens the next; progress is saved in `campaign.json` beside the career file. The scripts live in `rust/src/campaign.rs`; `cargo run --release --example campaignprobe [mission] [wrong]` plays them with an autopilot.
 
 ### Controls
 

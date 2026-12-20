@@ -1385,6 +1385,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    // Campaign markers: a slow dashed pulse with a label.
+    if let Some(run) = &m.camp {
+        let pulse = 0.65 + 0.35 * (time * 2.4).sin();
+        for mk in &run.markers {
+            let (x, z) = (mk.x as f32 / 1000.0, mk.z as f32 / 1000.0);
+            let c = if mk.hostile { theme::hex(0xff6a50) } else { theme::GOLD };
+            let y = ground(g, x, z);
+            ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(theme::hex(0x000000), 0.55), 4.5);
+            ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(c, pulse), 2.2);
+            if let Some(p) = camera.project(Vec3::new(x, y + 3.0, z)) {
+                let font = egui::FontId::proportional(14.0);
+                let label = mk.label.to_uppercase();
+                painter.text(p + egui::vec2(1.0, 1.0), egui::Align2::CENTER_BOTTOM, &label, font.clone(), theme::alpha(theme::hex(0x000000), 0.8));
+                painter.text(p, egui::Align2::CENTER_BOTTOM, &label, font, c);
+            }
+        }
+    }
     let now = Instant::now();
     m.pings.retain(|p| now.duration_since(p.at).as_secs_f32() < 6.0);
     for p in &m.pings {

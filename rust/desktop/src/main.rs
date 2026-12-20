@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 mod art;
 mod audio;
 mod assets3d;
+mod campaign;
 mod career;
 mod cat;
 mod debrief;
@@ -242,6 +243,10 @@ pub struct Match {
     pub crates: Vec<usize>,
     /// The rest of what the after-action report counts.
     pub feed: Vec<career::Feed>,
+    /// Campaign mission script, its current hint, and whether a win was saved.
+    pub camp: Option<faultline_core::campaign::Run>,
+    pub camp_tip: Option<(String, Instant)>,
+    pub camp_saved: bool,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -572,6 +577,9 @@ impl Match {
                         }
                     }
                     g.step();
+                    if let Some(c) = &mut self.camp {
+                        c.tick(g);
+                    }
                 }
                 Source::Host(h) => {
                     h.step();
@@ -579,6 +587,9 @@ impl Match {
                 Source::Client(c) => c.step(),
             }
             self.after_tick();
+        }
+        if n > 0 && self.camp.is_some() {
+            campaign::sync(self);
         }
         let units = self.src.game().entities.len();
         self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
@@ -593,9 +604,15 @@ impl Match {
                     }
                 }
                 g.step();
+                if let Some(c) = &mut self.camp {
+                    c.tick(g);
+                }
             }
             self.after_tick();
             self.world.fx_events.clear();
+        }
+        if self.camp.is_some() {
+            campaign::sync(self);
         }
     }
     fn after_tick(&mut self) {
@@ -727,6 +744,7 @@ pub enum Screen {
     Record,
     Multi,
     Options,
+    Campaign,
     Match,
 }
 
@@ -746,6 +764,10 @@ pub struct App {
     pub lan_setup: bool,
     /// Shown once on the menu after a crash dropped graphics to Low.
     pub gfx_note: Option<String>,
+    /// Campaign progress, the mission picked on its screen, and a launch error.
+    pub camp_save: campaign::Save,
+    pub camp_pick: usize,
+    pub camp_error: Option<String>,
 }
 
 impl App {
@@ -800,7 +822,31 @@ impl App {
             loading: None,
             lan_setup: false,
             gfx_note: None,
+            camp_save: campaign::Save::load(),
+            camp_pick: 0,
+            camp_error: None,
         };
+        app.camp_pick = app.camp_save.next();
+        // FL_CAMPAIGN=<n>: open the campaign screen on mission n (1-6);
+        // FL_MISSION=<n> starts that mission (FL_SKIP fast-forwards it).
+        if let Some(n) = std::env::var("FL_CAMPAIGN").ok().and_then(|v| v.parse::<usize>().ok()) {
+            app.camp_pick = n.saturating_sub(1).min(faultline_core::campaign::MISSIONS.len() - 1);
+            app.screen = Screen::Campaign;
+        }
+        if let Some(n) = std::env::var("FL_MISSION").ok().and_then(|v| v.parse::<usize>().ok()) {
+            campaign::launch(&mut app, n.saturating_sub(1));
+            let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            if let Some(m) = &mut app.m {
+                m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                // FL_MISSION_END=win|lose: call the mission there (end screen shots).
+                if let (Ok(how), Some(run)) = (std::env::var("FL_MISSION_END"), m.camp.as_mut()) {
+                    let win = how != "lose";
+                    let why = if win { "Objectives complete." } else { "The position was lost." };
+                    run.outcome = Some(faultline_core::campaign::Outcome { win, why: why.into() });
+                }
+                campaign::sync(m);
+            }
+        }
         // FL_OPTIONS=1 opens the Options screen (screenshots).
         if std::env::var_os("FL_OPTIONS").is_some() {
             app.screen = Screen::Options;
@@ -1329,14 +1375,18 @@ impl App {
         Ok(())
     }
     pub fn quit_match(&mut self) {
+        let mut back = Screen::Menu;
         if let Some(m) = &self.m {
             if m.ended.is_none() && !m.spectate {
                 // A match left early counts as a loss.
                 self.career.finish(m, false, true);
             }
+            if m.camp.is_some() {
+                back = Screen::Campaign;
+            }
         }
         self.m = None;
-        self.screen = Screen::Menu;
+        self.screen = back;
     }
 }
 
@@ -1488,6 +1538,9 @@ impl Match {
             promos: Vec::new(),
             crates: Vec::new(),
             feed: Vec::new(),
+            camp: None,
+            camp_tip: None,
+            camp_saved: false,
         };
         if !m.spectate {
             let gen = m.me_player().general.clone();
@@ -1527,6 +1580,14 @@ impl eframe::App for App {
                 m.step();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 hud::draw(ui, m, &mut self.art);
+                campaign::panel(ui, m);
+                // A mission won is saved at once.
+                if let Some(run) = &m.camp {
+                    if !m.camp_saved && run.outcome.as_ref().is_some_and(|o| o.win) {
+                        m.camp_saved = true;
+                        self.camp_save.mark(run.info().id);
+                    }
+                }
                 if menu::lobby(ui, m) {
                     self.quit_match();
                     ctx.request_repaint();
@@ -1548,6 +1609,15 @@ impl eframe::App for App {
                     menu::MatchAct::Exit => {
                         self.quit_match();
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    menu::MatchAct::Mission(i) => {
+                        self.m = None;
+                        campaign::launch(self, i);
+                    }
+                    menu::MatchAct::Restart if m.camp.is_some() => {
+                        let i = m.camp.as_ref().map_or(0, |c| c.mission);
+                        self.m = None;
+                        campaign::launch(self, i);
                     }
                     menu::MatchAct::Restart => {
                         let mut s = m.setup.clone();
