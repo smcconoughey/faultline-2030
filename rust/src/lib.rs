@@ -11,7 +11,9 @@ pub mod data;
 pub mod lan;
 pub mod matchmaker;
 pub mod network;
+pub mod pool;
 pub mod portmap;
+pub mod replay;
 pub mod sim;
 pub mod signal;
 pub mod terrain;
@@ -25,6 +27,8 @@ pub use lan::{
     LAN_PROTOCOL,
 };
 pub use network::{CommandFrame, Lockstep};
+pub use pool::{PoolMap, MAP_POOL_1V1};
+pub use replay::{Playback, Recorder, Replay, ReplayInfo, ReplaySeat};
 pub use portmap::{MapState, PortMapper};
 pub use traversal::{Invite, PathKind, Paths, Route};
 pub use matchmaker::DEFAULT_SERVICE_PORT;

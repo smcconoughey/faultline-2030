@@ -51,7 +51,7 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 
 ### Menus
 
-The main menu has **Campaign**, **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick battle**, **Multiplayer**, **How to play**, **Service record**, **Options** and **Photo credits**.
+The main menu has **Campaign**, **Skirmish** (map, each slot's faction, general, team and difficulty, starting cash, speed, fog of war, supply drops and strategic points), **Quick 1v1** (you against a medium bot on a map from the 1v1 pool), **Multiplayer**, **Replays**, **How to play**, **Service record**, **Options** and **Photo credits**.
 
 ### Campaign
 
@@ -67,6 +67,18 @@ Six short missions as Task Force Kestrel, each introducing one system and then d
 - `Ctrl` or `Shift` + `1-9` sets a control group, `1-9` recalls it, twice jumps to it.
 - While placing a building: Shift queues it behind the builder's current job (up to four), hold the right button still to turn it.
 - `F10` shows frame rate and game speed.
+
+### Replays and observers
+
+- Every match (skirmish, Quick 1v1, LAN or internet, hosting or joining) is recorded and saved when it ends or you leave it. **Replays** on the main menu lists them, newest first, with the map, players, length and winner; **Watch** plays one, **Delete** removes it. Files are `*.flreplay` in the game's data folder (`%APPDATA%\Faultline2030\replays` on Windows); `FL_REPLAY_DIR` points elsewhere.
+- A replay is the starting state plus every order in the order it ran, so it rebuilds the match exactly. Checksums taken while recording flag a replay made by a different build (the timeline marks where it starts to differ).
+- Replay controls: play/pause (`Space`), back and forward 10 seconds (`,` `.`, Shift for a minute), speed ½× to 16× (`+` `-`), and a timeline you click or drag to jump anywhere, back or forward.
+- Observers (replays, all-bot skirmishes, a beaten player who keeps watching, and live observers) get a panel with each player's cash, army value, units, buildings and strategic points. Click a player (or press `1`-`8`) to see only what that player sees, with their fog of war; `0` or **All vision** shows everything.
+- **Live observers**: paste a game's invite on the **Multiplayer** screen and press **Watch** instead of Join. Observers can join in the lobby or in the middle of a match, see every player, give no orders, and the match never waits for them (up to 8 per game).
+
+### 1v1 map pool
+
+The public 1v1 pool is Frostline, Serpent Pass, Tidewater Strait, and Slagworks played corner to corner (starts 1 and 3). Pool maps carry a **1v1 pool** tag in Skirmish setup, where **Set up the pool 1v1** fills in the two starts. The list lives in `rust/src/pool.rs`; `cargo run --release --example poolcheck` runs the bot balance lab over it (every pairing of the six nations from both starts) and checks that each match replays identically.
 
 ## Multiplayer
 
@@ -121,6 +133,7 @@ CI (`.github/workflows/rust.yml`) runs both on every push and pull request that 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 
 - `botmatch [map] [level]`: bot against bot for every faction pairing, with the winner.
+- `poolcheck [maps] [level] [seeds]`: the balance lab for the 1v1 map pool (Markdown report: wins by start and nation, match length, replays identical). `FL_REPLAYS=<dir>` keeps every match's replay.
 - `navalmatch [map] [level] [minutes] [pairing]`: bot matches with a naval report.
 - `pace [map] [level] [minutes] [seed] [f0,f1]`: build-order timings, income, army value and milliseconds per tick (`node tools/pace.mjs` prints the same report from the browser sim).
 - `pathscan [map] [minutes] [seed]`: how long ground units spend stuck or stacked.

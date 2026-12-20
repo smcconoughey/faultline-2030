@@ -73,6 +73,30 @@ impl Setup {
             .collect();
     }
     /// Give slot `i` colour `c`; a slot that had it takes `i`'s old one.
+    /// A 1v1 on a pool map: you and a medium bot on the pool's two starts,
+    /// every other start closed.
+    pub fn pool_1v1(map: &str) -> Self {
+        let mut s = Self::new(map);
+        s.make_1v1();
+        s
+    }
+    /// Close every start but the pool's two (does nothing off the pool).
+    pub fn make_1v1(&mut self) {
+        let Some(pm) = faultline_core::pool::pool_map(&self.map) else {
+            return;
+        };
+        for (i, sl) in self.slots.iter_mut().enumerate() {
+            if i == pm.starts[0] {
+                sl.kind = SlotKind::You;
+                sl.team = 1;
+            } else if i == pm.starts[1] {
+                sl.kind = SlotKind::Ai(1);
+                sl.team = 2;
+            } else {
+                sl.kind = SlotKind::Closed;
+            }
+        }
+    }
     pub fn set_color(&mut self, i: usize, c: usize) {
         let Some(old) = self.slots.get(i).map(|s| s.color) else { return };
         if let Some(j) = self.slots.iter().position(|s| s.color == c) {
@@ -233,6 +257,7 @@ pub fn screens(ui: &mut egui::Ui, app: &mut App) {
         Screen::Credits => credits_screen(ui, &p, app, screen),
         Screen::Campaign => crate::campaign::screen(ui, &p, app, screen),
         Screen::Record => record_screen(ui, &p, app, screen),
+        Screen::Replays => replays_screen(ui, &p, app, screen),
         Screen::Multi => multi_screen(ui, &p, app, screen),
         Screen::Options => {
             let esc = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
@@ -249,7 +274,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
     // Title block centred with the buttons.
-    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 8.0 * (48.0 + 14.0);
+    let h_total = 64.0 + 8.0 + 16.0 + 34.0 + 9.0 * (48.0 + 14.0);
     let mut y = screen.center().y - h_total / 2.0;
     let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
     let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
@@ -263,7 +288,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         .upper()
         .paint(p, pos2(screen.center().x, y), Align2::CENTER_TOP);
     y += 16.0 + 34.0;
-    let items = [("Campaign", true), ("Skirmish", false), ("Quick battle", false), ("Multiplayer", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
+    let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
         let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
         if theme::big_button(ui, r, label, *go) {
@@ -283,20 +308,22 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                     app.screen = Screen::Setup;
                 }
                 2 => {
-                    let small: Vec<&str> = cat::maps()
-                        .into_iter()
-                        .filter(|m| m["players"].as_u64().unwrap_or(9) <= 4)
-                        .filter_map(|m| m["id"].as_str())
-                        .collect();
-                    let map = small[seed_now() as usize % small.len().max(1)];
-                    let mut s = Setup::new(map);
+                    // A 1v1 against a medium bot on a map from the public pool.
+                    let pool = faultline_core::MAP_POOL_1V1;
+                    let pm = pool[seed_now() as usize % pool.len()];
+                    let mut s = Setup::pool_1v1(pm.id);
                     s.seed = seed_now();
                     app.loading = Some((s, 0));
                 }
                 3 => app.screen = Screen::Multi,
-                4 => app.screen = Screen::Options,
-                5 => app.screen = Screen::Help,
-                6 => app.screen = Screen::Credits,
+                4 => {
+                    app.replay_list = None;
+                    app.replay_note = None;
+                    app.screen = Screen::Replays;
+                }
+                5 => app.screen = Screen::Options,
+                6 => app.screen = Screen::Help,
+                7 => app.screen = Screen::Credits,
                 _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
@@ -488,6 +515,9 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         theme::ring(p, r, 0.0, 1.0, if on || resp.hovered() { theme::ACC } else { theme::LINE });
         txt(cat::s(d, "name"), font(W::Bold, 14.0), theme::TX).spaced(0.04).paint(p, pos2(r.left() + 11.0, r.top() + 7.0), Align2::LEFT_TOP);
         txt(&format!("{} players · {}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
+        if faultline_core::pool::pool_map(&id).is_some() {
+            txt("1v1 pool", font(W::Bold, 9.5), theme::GOLD).spaced(0.1).upper().paint(p, pos2(r.right() - 9.0, r.top() + 8.0), Align2::RIGHT_TOP);
+        }
         if resp.clicked() && !on {
             s.map = id.clone();
             s.default_slots();
@@ -530,9 +560,24 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let fmt = |c: Color32, w: W| egui::TextFormat { font_id: font(w, 13.0), color: c, ..Default::default() };
         job.append(cat::s(d, "name"), 0.0, fmt(theme::TX, W::Bold));
         job.append(&format!(" · {} players · {biome}\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
+        let pool = faultline_core::pool::pool_map(&s.map);
+        if let Some(pm) = pool {
+            job.append(&format!("\n1v1 pool map, starts {} and {}. {}", pm.starts[0] + 1, pm.starts[1] + 1, pm.note), 0.0, fmt(theme::GOLD, W::Regular));
+        }
         job.wrap.max_width = 330.0;
         let g = ctx.fonts_mut(|f| f.layout_job(job));
+        let below = pv.bottom() + 8.0 + g.size().y + 10.0;
         p.galley(pos2(pv.left(), pv.bottom() + 8.0), g, theme::DIM);
+        if pool.is_some() && !lan {
+            let br = Rect::from_min_size(pos2(pv.left(), below), Vec2::new(200.0, 30.0));
+            let resp = ui.interact(br, ui.scope_id().with("pool-1v1"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            p.rect_filled(br, 0.0, if resp.hovered() { hex(0x1e2c3a) } else { theme::PAN });
+            theme::ring(p, br, 0.0, 1.0, if resp.hovered() { theme::ACC } else { theme::LINE });
+            txt("Set up the pool 1v1", font(W::Bold, 12.0), theme::TX).paint(p, br.center(), Align2::CENTER_CENTER);
+            if resp.clicked() {
+                s.make_1v1();
+            }
+        }
     }
     // Slots table.
     let tl = pv.right() + 22.0;
@@ -894,6 +939,112 @@ fn record_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Re
     }
 }
 
+/// Saved replays: watch or delete.
+fn replays_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
+    p.rect_filled(screen, 0.0, hexa(0x05080bd9));
+    let r = Rect::from_center_size(screen.center(), Vec2::new(900.0f32.min(screen.width() - 40.0), 640.0f32.min(screen.height() - 20.0)));
+    box_frame(p, r);
+    h2(p, r.min + Vec2::new(30.0, 24.0), "Replays", Align2::LEFT_TOP);
+    if app.replay_list.is_none() {
+        app.replay_list = Some(crate::replays::list());
+    }
+    let folder = crate::replays::dir().map_or_else(|| "no replay folder".to_owned(), |d| d.display().to_string());
+    let count = app.replay_list.as_ref().map_or(0, Vec::len);
+    txt(
+        &format!("Every match you play or watch is saved when it ends or you leave it. {count} saved in {folder}"),
+        font(W::Regular, 11.5),
+        theme::DIM,
+    )
+    .paint(p, pos2(r.left() + 30.0, r.top() + 60.0), Align2::LEFT_TOP);
+    if let Some(note) = &app.replay_note {
+        txt(note, font(W::Bold, 12.0), theme::BAD).paint(p, pos2(r.left() + 30.0, r.top() + 80.0), Align2::LEFT_TOP);
+    }
+    let list_r = Rect::from_min_max(pos2(r.left() + 24.0, r.top() + 104.0), pos2(r.right() - 24.0, r.bottom() - 24.0 - 48.0 - 12.0));
+    p.rect_filled(list_r, 0.0, hexa(0x0a0f14cc));
+    theme::ring(p, list_r, 0.0, 1.0, theme::LINE);
+    let mut watch: Option<std::path::PathBuf> = None;
+    let mut delete: Option<usize> = None;
+    let confirm_id = egui::Id::new("replay-delete-confirm").with(0);
+    let confirm: Option<usize> = ui.ctx().data(|d| d.get_temp(confirm_id));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list_r.shrink(8.0)));
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut child, |ui| {
+        let list = app.replay_list.as_ref().map_or(&[][..], Vec::as_slice);
+        if list.is_empty() {
+            ui.add_space(20.0);
+            ui.label(egui::RichText::new("No replays yet. Play a skirmish, a Quick 1v1 or a LAN game and it will show up here.").color(theme::DIM));
+        }
+        for (i, e) in list.iter().enumerate() {
+            let w = ui.available_width();
+            let (row, resp) = ui.allocate_exact_size(Vec2::new(w, 58.0), Sense::click());
+            let p = ui.painter();
+            p.rect_filled(row, 0.0, if resp.hovered() { hex(0x18222d) } else { theme::PAN });
+            theme::ring(p, row, 0.0, 1.0, if resp.hovered() { theme::ACC } else { theme::LINE });
+            let map = cat::map(&e.info.map).map_or(e.info.map.as_str(), |d| cat::s(d, "name"));
+            let len = crate::replays::clock(e.info.ticks);
+            txt(map, font(W::Bold, 14.0), theme::TX).paint(p, pos2(row.left() + 12.0, row.top() + 8.0), Align2::LEFT_TOP);
+            let pool = if faultline_core::pool::pool_map(&e.info.map).is_some() { " · 1v1 pool" } else { "" };
+            let winner = match e.info.win_team {
+                Some(t) => {
+                    let names: Vec<&str> = e.info.seats.iter().filter(|s| s.team == t).map(|s| s.name.as_str()).collect();
+                    format!(" · won by {}", names.join(" + "))
+                }
+                None => String::new(),
+            };
+            txt(
+                &format!("{} · {} · {len}{pool}{winner}", crate::replays::date_text(e.info.saved), crate::replays::age_text(e.info.saved)),
+                font(W::Regular, 11.0),
+                theme::DIM,
+            )
+            .paint(p, pos2(row.left() + 200.0, row.top() + 10.0), Align2::LEFT_TOP);
+            txt(&format!("{}  ·  {}", e.info.kind, crate::replays::matchup(&e.info)), font(W::Regular, 11.5), theme::TX)
+                .paint(p, pos2(row.left() + 12.0, row.top() + 33.0), Align2::LEFT_TOP);
+            let wb = Rect::from_min_size(pos2(row.right() - 196.0, row.top() + 14.0), Vec2::new(92.0, 30.0));
+            let db = Rect::from_min_size(pos2(row.right() - 98.0, row.top() + 14.0), Vec2::new(86.0, 30.0));
+            let wr = ui.interact(wb, ui.scope_id().with(("watch", i)), Sense::click());
+            let dr = ui.interact(db, ui.scope_id().with(("del", i)), Sense::click());
+            let p = ui.painter();
+            p.rect_filled(wb, 0.0, if wr.hovered() { theme::ACC } else { hex(0x1e2c3a) });
+            txt("Watch", font(W::Bold, 12.0), theme::TX).paint(p, wb.center(), Align2::CENTER_CENTER);
+            let asking = confirm == Some(i);
+            p.rect_filled(db, 0.0, if dr.hovered() || asking { hex(0x5a2620) } else { theme::PAN });
+            theme::ring(p, db, 0.0, 1.0, theme::LINE);
+            txt(if asking { "Sure?" } else { "Delete" }, font(W::Bold, 12.0), theme::TX).paint(p, db.center(), Align2::CENTER_CENTER);
+            if wr.clicked() || resp.double_clicked() {
+                watch = Some(e.path.clone());
+            }
+            if dr.clicked() {
+                if asking {
+                    delete = Some(i);
+                } else {
+                    ui.ctx().data_mut(|d| d.insert_temp(confirm_id, i));
+                }
+            }
+            ui.add_space(6.0);
+        }
+    });
+    if let Some(i) = delete {
+        ui.ctx().data_mut(|d| d.remove::<usize>(confirm_id));
+        if let Some(e) = app.replay_list.as_ref().and_then(|l| l.get(i)) {
+            if let Err(err) = std::fs::remove_file(&e.path) {
+                app.replay_note = Some(format!("Could not delete it: {err}"));
+            }
+        }
+        app.replay_list = None;
+    }
+    if let Some(path) = watch {
+        ui.ctx().data_mut(|d| d.remove::<usize>(confirm_id));
+        if let Err(e) = app.watch_replay(&path) {
+            app.replay_note = Some(e);
+        }
+        return;
+    }
+    let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
+    if theme::big_button(ui, back, "Back", false) {
+        ui.ctx().data_mut(|d| d.remove::<usize>(confirm_id));
+        app.screen = Screen::Menu;
+    }
+}
+
 fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x05080bd9));
@@ -938,6 +1089,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let col_w = (r.width() - 60.0 - 22.0) / 2.0;
     let mut host_setup = false;
     let mut join: Option<String> = None;
+    let mut watch = false;
     child.horizontal_top(|ui| {
         ui.allocate_ui(Vec2::new(col_w, 340.0), |ui| {
             ui.vertical(|ui| {
@@ -998,6 +1150,14 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                     let can = f.joining.is_none() && !f.address.trim().is_empty();
                     if ui.add_enabled(can, egui::Button::new(if f.joining.is_some() { "Joining…" } else { "Join" })).clicked() || (enter && can) {
                         join = Some(f.address.trim().to_owned());
+                    }
+                    if ui
+                        .add_enabled(can, egui::Button::new("Watch"))
+                        .on_hover_text("Watch the match as an observer: no seat, the whole map revealed. You can watch a match that has already started.")
+                        .clicked()
+                    {
+                        join = Some(f.address.trim().to_owned());
+                        watch = true;
                     }
                 });
                 ui.label(egui::RichText::new(&f.status).color(theme::DIM));
@@ -1063,7 +1223,11 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 // boards, and the match service's relay if there is one.
                 let svc = invite.service.clone().or_else(|| (!typed_service.is_empty()).then_some(typed_service));
                 let svc = svc.and_then(|s| resolve(&s, faultline_core::DEFAULT_SERVICE_PORT).ok());
-                LanClient::connect_invite(&invite, svc, &name, Duration::from_secs(10))
+                if watch {
+                    LanClient::watch_route(invite.route(svc), &invite.code, &name, Duration::from_secs(10))
+                } else {
+                    LanClient::connect_invite(&invite, svc, &name, Duration::from_secs(10))
+                }
             } else if inv.code.is_empty() {
                 Err("The invite is missing its code: copy the whole invite from the host.".to_owned())
             } else if is_room(&inv.target) {
@@ -1073,17 +1237,29 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 } else {
                     resolve(&service, faultline_core::DEFAULT_SERVICE_PORT)
                         .map_err(|_| "The match service in the invite did not answer.".to_owned())
-                        .and_then(|svc| LanClient::connect_room(svc, &inv.target, &inv.code, &name, Duration::from_secs(10)))
+                        .and_then(|svc| {
+                            if watch {
+                                LanClient::watch_route(faultline_core::Route::room(svc, &inv.target), &inv.code, &name, Duration::from_secs(10))
+                            } else {
+                                LanClient::connect_room(svc, &inv.target, &inv.code, &name, Duration::from_secs(10))
+                            }
+                        })
                 }
             } else {
                 resolve(&inv.target, faultline_core::DEFAULT_TCP_PORT)
                     .map_err(|_| "That address did not work.".to_owned())
-                    .and_then(|addr| LanClient::connect(addr, &inv.code, &name, None, Duration::from_secs(4)))
+                    .and_then(|addr| {
+                        if watch {
+                            LanClient::watch_route(faultline_core::Route::direct(addr), &inv.code, &name, Duration::from_secs(4))
+                        } else {
+                            LanClient::connect(addr, &inv.code, &name, None, Duration::from_secs(4))
+                        }
+                    })
             };
             let _ = tx.send(r);
         });
         f.joining = Some(rx);
-        f.status = "Joining…".into();
+        f.status = if watch { "Connecting to watch…".into() } else { "Joining…".into() };
     }
     if let Some(rx) = &f.joining {
         match rx.try_recv() {
@@ -1091,6 +1267,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 f.joining = None;
                 f.status.clear();
                 let me = c.player;
+                let observer = c.observer;
                 let mut s = app.setup.clone();
                 s.map = c.map_id.clone();
                 let n = c.game.players.len();
@@ -1100,20 +1277,25 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 let fav = crate::prefs::color();
                 let holder = colors.iter().position(|&k| usize::from(k) == fav);
                 let person = |j: usize| j == 0 || (!ai.contains(&j) && c.names().contains_key(&j));
-                if holder != Some(me) && !holder.is_some_and(person) && fav < cat::colors().len() {
+                if !observer && holder != Some(me) && !holder.is_some_and(person) && fav < cat::colors().len() {
                     let _ = c.pick_color(fav as u8);
                 }
                 let seats = (0..n)
                     .map(|i| crate::Seat {
-                        name: if i == me { f.name.clone() } else if ai.contains(&i) { format!("AI {}", i + 1) } else { format!("Player {}", i + 1) },
+                        name: if i == me && !observer { f.name.clone() } else if ai.contains(&i) { format!("AI {}", i + 1) } else { format!("Player {}", i + 1) },
                         color: colors.get(i).map_or(i, |&k| usize::from(k)),
                         ai: ai.contains(&i).then_some(faultline_core::TAKEOVER_LEVEL),
                     })
                     .collect();
                 let path = c.path.label();
-                let mut m = Match::new(crate::Source::Client(Box::new(c)), seats, Some(me), s);
-                m.status = format!("Connected ({path}). Waiting for the host to start the match.");
-                app.career.trk = Some(career::Tracker::new(me));
+                let started = c.game.tick > 0;
+                let mut m = Match::new(crate::Source::Client(Box::new(c)), seats, (!observer).then_some(me), s);
+                m.status = if observer && started {
+                    format!("Watching ({path}). Loading the match…")
+                } else {
+                    format!("Connected ({path}). Waiting for the host to start the match.")
+                };
+                app.career.trk = (!observer).then(|| career::Tracker::new(me));
                 app.m = Some(m);
                 app.screen = Screen::Match;
             }
@@ -1283,6 +1465,22 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
     }
     let mut leave = false;
     let ctx = ui.ctx().clone();
+    if m.spectate {
+        // Observers have no seat to set up: they wait for the start.
+        let status = m.status.clone();
+        egui::Window::new("Watching")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(&ctx, |ui| {
+                ui.label(egui::RichText::new("You are an observer: you will see the whole map and every player, and give no orders.").color(theme::TX));
+                ui.label(egui::RichText::new(&status).color(theme::DIM));
+                if ui.button("Leave").clicked() {
+                    leave = true;
+                }
+            });
+        return leave;
+    }
     let me = m.me;
     // Seats can move in the lobby: keep the camera on our own base.
     if let Some(e) = m.src.game().entities.values().find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building) {
@@ -1338,7 +1536,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     c.start_count(),
                     (0..g.players.len()).map(|i| c.names().contains_key(&i)).collect(),
                 ),
-                crate::Source::Local(_) => (Vec::new(), 0, Vec::new()),
+                crate::Source::Local(_) | crate::Source::Replay(_) => (Vec::new(), 0, Vec::new()),
             };
             let mut start_pick: Option<(usize, u8)> = None;
             let mut color_pick: Option<(usize, usize)> = None;
@@ -1469,7 +1667,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
             let rules = match &m.src {
                 crate::Source::Host(run) => Some(run.lock().host.rules),
                 crate::Source::Client(c) => Some(c.rules()),
-                crate::Source::Local(_) => None,
+                crate::Source::Local(_) | crate::Source::Replay(_) => None,
             };
             let mut new_rules = None;
             if let Some(r) = rules {
@@ -1562,7 +1760,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                         }
                     });
                 }
-                crate::Source::Local(_) => {}
+                crate::Source::Local(_) | crate::Source::Replay(_) => {}
             }
         });
     leave
@@ -1640,7 +1838,7 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             block_input(ui, screen, "pause");
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
-            let n_btn = if online { 5 } else { 6 };
+            let n_btn = if online || m.replay.is_some() { 5 } else { 6 };
             let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 };
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
@@ -1655,7 +1853,7 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             if item(ui, "Resume", true) {
                 m.overlay = Overlay::None;
             }
-            if !online && item(ui, "Restart", false) {
+            if !online && m.replay.is_none() && item(ui, "Restart", false) {
                 act = MatchAct::Restart;
             }
             if item(ui, "Options", false) {
