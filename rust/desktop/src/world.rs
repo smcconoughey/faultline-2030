@@ -349,8 +349,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
 
     /* ---------- scene ---------- */
-    let team = if m.spectate { u8::MAX } else { m.team() };
-    let fogged = g.fog && !m.spectate;
+    let team = if m.sees_all() { u8::MAX } else { m.team() };
+    let fogged = g.fog && !m.sees_all();
     let sees = |e: &faultline_core::Entity| !fogged || g.sees(team, e);
     let px_per_u = rect.height() / (2.0 * (34f32.to_radians() / 2.0).tan());
     m.world.time += dt;
@@ -372,7 +372,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let Some(d) = cat::def_of(e).filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
         let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
-        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) {
+        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.sees_all() && g.hidden(team, e))) {
             m.world.sites_seen.insert(e.id);
             new_sites.push([e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32]);
         }
@@ -656,10 +656,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
         // Dormant agents and soldiers in disguise look like any civilian to
         // the enemy: drawn as one, with no ring, health bar or pick.
-        let posing = !m.spectate && !own_team && g.poses_as_civilian(team, e);
+        let posing = !m.sees_all() && !own_team && g.poses_as_civilian(team, e);
         let civ_look = if e.tac.covert.agent.is_some() {
             Some(e.tac.covert.look)
-        } else if e.tac.covert.disguised && (own_team || posing || m.spectate) {
+        } else if e.tac.covert.disguised && (own_team || posing || m.sees_all()) {
             Some((e.id % u32::from(crate::people::LOOKS)) as u8)
         } else {
             None
@@ -690,7 +690,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             continue;
         }
-        let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.spectate && g.hidden(team, e))) } else { sees(e) };
+        let visible = if building { own_team || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.sees_all() && g.hidden(team, e))) } else { sees(e) };
         if !visible {
             continue;
         }
@@ -1043,7 +1043,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let s = cat::n(d, "size") as f32;
             let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
-            let seen = m.spectate || !g.fog || g.sees_point(team, mx, mz);
+            let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
             let paid = m.me_player().credits >= g.cost_for(m.me, d);
             let ok = facing.is_some() && seen && paid;
             hint = if ok {

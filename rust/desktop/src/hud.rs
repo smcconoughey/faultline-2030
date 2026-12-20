@@ -630,7 +630,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::Healed { .. } | GameEvent::Suppressed { .. } => {}
         GameEvent::BridgeDown { at, .. } => {
-            if m.spectate || m.game().sees_point(m.team(), at.0, at.1) || m.game().explored(m.team(), at.0, at.1) {
+            if m.sees_all() || m.game().sees_point(m.team(), at.0, at.1) || m.game().explored(m.team(), at.0, at.1) {
                 m.msg("A bridge is down. Builders can rebuild it.", MsgKind::Warn, Some("bridge"));
             }
         }
@@ -1058,6 +1058,9 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             continue;
         }
         if m.overlay != Overlay::None || m.ended.as_ref().is_some_and(|e| !e.can_watch) {
+            continue;
+        }
+        if crate::observe::key(m, key, mods) {
             continue;
         }
         let digit = match key {
@@ -2660,7 +2663,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
     let half = g.half_extent_milli as f32;
     let to = |x: i32, z: i32| pos2(r.left() + (x as f32 + half) / (2.0 * half) * side, r.top() + (z as f32 + half) / (2.0 * half) * side);
     let team = m.team();
-    let fog = g.fog && !m.spectate;
+    let fog = g.fog && !m.sees_all();
     if fog {
         let ver = g.tick / 4;
         let stale = m.hud.mini_fog.as_ref().is_none_or(|(v, _)| *v != ver);

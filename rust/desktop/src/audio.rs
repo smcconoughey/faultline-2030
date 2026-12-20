@@ -1417,7 +1417,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
     let me = m.me;
     let team = g.players.get(me).map_or(0, |p| p.team);
     let mine = |o: usize| o == me && !m.spectate;
-    let seen = |x: i32, z: i32| m.spectate || !g.fog || g.vision.visible(team, x, z);
+    let seen = |x: i32, z: i32| m.sees_all() || !g.fog || g.vision.visible(team, x, z);
     let at = |s: Sfx, x: i32, z: i32| {
         if seen(x, z) {
             play_at(s, x as f32 / 1000.0, z as f32 / 1000.0);

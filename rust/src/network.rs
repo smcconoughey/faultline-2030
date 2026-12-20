@@ -70,6 +70,13 @@ impl Lockstep {
         Ok(rejected)
     }
 
+    /// The frames [`Self::advance`] will apply at `tick`, in that order.
+    pub fn due(&self, tick: u64) -> Vec<CommandFrame> {
+        let mut frames = self.frames.get(&tick).cloned().unwrap_or_default();
+        frames.sort_by_key(|f| (f.player, f.sequence));
+        frames
+    }
+
     pub fn pending_frames(&self) -> usize {
         self.frames.values().map(Vec::len).sum()
     }
