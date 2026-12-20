@@ -27,6 +27,8 @@ pub struct HudState {
     pub anns: Vec<(String, String, &'static str, Instant)>,
     /// Production building whose console shows its unit upgrades.
     pub upg_page: Option<EntityId>,
+    /// The nation's opening line was announced.
+    pub opening_said: bool,
 }
 
 #[derive(Clone, Default)]
@@ -681,6 +683,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     top_bar(ui, &p, m, screen, acc, dt);
     messages(&p, m, screen, acc);
     briefing(&p, m, screen);
+    // Each nation opens differently: the briefing card says the line, this
+    // says what the first five minutes give you.
+    if !m.spectate && !m.hud.opening_said && m.seconds() > 1.0 {
+        m.hud.opening_said = true;
+        let op = &cat::faction(m.me_player().faction)["opening"];
+        if op.is_object() {
+            let plan = format!("Your opening: {}", cat::s(op, "plan"));
+            m.msg(&plan, MsgKind::Info, Some("opening"));
+        }
+    }
     announcer(&p, m, screen);
     if let Some(mode) = &m.mode {
         let t = match mode {
@@ -788,6 +800,15 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             let sr = txt(&t, font(W::Semi, 11.0), if st.band > 0 { c } else { theme::DIM }).spaced(0.06).paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
             x = sr.right() + 18.0;
         }
+        // The nation's opening window: its line and the clock; hover for the plan.
+        if let Some(left) = m.src.game().opening_left(m.me) {
+            let op = &cat::faction(pl.faction)["opening"];
+            let t = format!("Opening {} · {}", theme::clock(left as f64), cat::s(op, "win"));
+            let or = txt(&t, font(W::Semi, 11.0), acc).spaced(0.06).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let plan = cat::s(op, "plan").to_owned();
+            ui.interact(or.expand(4.0), ui.scope_id().with("opening_chip"), egui::Sense::hover()).on_hover_text(plan);
+            x = or.right() + 18.0;
+        }
         // Power.
         let uses_power = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
         if uses_power {
@@ -883,7 +904,7 @@ fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
             MsgKind::Good => (theme::OK, theme::TX),
             MsgKind::Warn => (theme::BAD, theme::WARN_TX),
         };
-        let t = txt(&msg.text, font(W::Regular, 13.0), theme::alpha(color, a)).width(360.0).rows(3);
+        let t = txt(&msg.text, font(W::Regular, 13.0), theme::alpha(color, a)).width(360.0).rows(5);
         let s = t.size(p.ctx());
         let r = Rect::from_min_size(pos2(screen.left() + 14.0, y), Vec2::new(s.x + 23.0, s.y + 8.0));
         p.rect_filled(r, 0.0, theme::alpha(hexa(0x0b1016cc), a));

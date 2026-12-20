@@ -38,9 +38,9 @@ export const F = {
     eng: ['mine', 'sandbag', 'wire', 'mgnest'],
     armyW: { c_ranger: 2, c_javelin: 2, c_engineer: .5, c_medic: .6, c_sniper: .8, c_humvee: 1.5, c_avenger: 1, c_guardian: 1, c_bradley: 2.5, c_abrams: 5, c_paladin: 1.5, c_himars: 1, c_jammer: .5, c_leonidas: .4, c_apache: 2, c_raptor: 1.5, c_reaper: 1, c_gunship: .8, c_cca: 1, c_altius: 1, c_f35: .9 },
     bos: [
-      ['power', 'depot', 'barracks', 'factory', 'power', 'depot', 'turret', 'airfield', 'tech', 'dropzone', 'aa', 'power', 'turret', 'relay', 'aa', 'factory'],
-      ['power', 'depot', 'barracks', 'airfield', 'power', 'depot', 'tech', 'dropzone', 'factory', 'aa', 'turret', 'power', 'relay', 'turret', 'aa'],
-      ['power', 'depot', 'factory', 'barracks', 'power', 'depot', 'tech', 'dropzone', 'turret', 'aa', 'airfield', 'power', 'turret', 'relay', 'factory'],
+      ['power', 'depot', 'barracks', 'factory', 'airfield', 'power', 'depot', 'turret', 'tech', 'dropzone', 'aa', 'power', 'turret', 'relay', 'aa', 'factory'],
+      ['power', 'depot', 'barracks', 'airfield', 'power', 'depot', 'factory', 'tech', 'dropzone', 'aa', 'turret', 'power', 'relay', 'turret', 'aa'],
+      ['power', 'depot', 'factory', 'airfield', 'barracks', 'power', 'depot', 'tech', 'dropzone', 'turret', 'aa', 'power', 'turret', 'relay', 'factory'],
     ],
   },
   meridian: {
@@ -118,12 +118,63 @@ export const F = {
     mods: { cost: { all: .9 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
-      ['power', 'depot', 'barracks', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'turret', 'power', 'airfield', 'pillbox', 'aa'],
-      ['power', 'depot', 'barracks', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'aa', 'power', 'turret', 'airfield'],
-      ['power', 'depot', 'factory', 'barracks', 'depot', 'power', 'turret', 'tech', 'aa', 'airfield', 'power', 'turret', 'aa'],
+      ['power', 'depot', 'barracks', 'turret', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'power', 'airfield', 'pillbox', 'aa'],
+      ['power', 'depot', 'barracks', 'turret', 'depot', 'barracks', 'factory', 'power', 'turret', 'tech', 'aa', 'power', 'airfield'],
+      ['power', 'depot', 'barracks', 'factory', 'turret', 'depot', 'power', 'turret', 'tech', 'aa', 'airfield', 'power', 'aa'],
     ],
   },
 };
+
+/* The first five minutes. Each nation opens a different way (rust/DOCTRINE.md, "Openings"):
+   `units` start beside the builder (`kit` fits a vehicle kit), and for `secs` the opening `mods`
+   apply on top of the standing ones. Opening mods match a unit tag, a building role or an exact
+   unit id; `vet` raises everything trained to that rank ('all' counts). `armyW` multiplies the
+   bot's army weights during the opening. `win` is the one line the player is told. */
+export const OPENING = {
+  coalition: {
+    secs: 300, win: 'You win by marking.',
+    plan: 'A Humvee with a recon drone is already in the field. For the first five minutes Humvees cost 30% less, drones 30% less, and the Airfield goes up 30% faster for 25% less, but tanks cost 20% more. See first, mark, then strike.',
+    units: [{ id: 'c_humvee', kit: 'scout' }, { id: 'c_ranger' }],
+    mods: { cost: { c_humvee: .7, drone: .7, airfield: .75, tank: 1.2 }, time: { airfield: .7 } },
+    armyW: { c_humvee: 3, c_ranger: 1.3, c_abrams: .4, c_apache: 1.6, c_reaper: 1.5 },
+  },
+  meridian: {
+    secs: 300, win: 'You win by staying together.',
+    plan: 'A Command Track rolls out with your builder. For the first five minutes infantry trains 30% faster for 10% less, and air defense, guns and HQ-9 sites alike, costs 20% less. Keep the mass around the Command Track and under the umbrella.',
+    units: [{ id: 'm_command' }],
+    mods: { cost: { inf: .9, aa: .8 }, time: { inf: .7 } },
+    armyW: { m_conscript: 2, m_command: 2.5, m_tunguska: 1.6, m_t90: .7 },
+  },
+  ashfall: {
+    secs: 300, win: 'You win by being everywhere.',
+    plan: 'Three militia cells and an FPV drone start in the field, and there is no power grid to hit. For the first five minutes Tunnel Entrances cost half, drones 25% less, and infantry trains 25% faster. Spread out, dig tunnels, strike where they are not.',
+    units: [{ id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_militia' }, { id: 'a_fpv' }],
+    mods: { cost: { tunnel: .5, drone: .75 }, time: { inf: .75 } },
+    armyW: { a_militia: 1.5, a_technical: 1.5, a_quad: 2, a_fpv: 2, a_t55: .6 },
+  },
+  uk: {
+    secs: 300, win: 'Every loss is a decision.',
+    plan: 'A Jackal and a Rifle Section start with you, both Elite. For the first five minutes everything you train arrives Elite instead of Veteran, but takes 25% longer to train. Few units, every one worth bringing home.',
+    units: [{ id: 'b_jackal' }, { id: 'b_rifle' }],
+    mods: { time: { inf: 1.25, veh: 1.25, air: 1.25 }, vet: { all: 2 } },
+    armyW: { b_jackal: 1.5, b_ajax: 1.5, b_rifle: .8 },
+  },
+  russia: {
+    secs: 300, win: 'You win by fires.',
+    plan: 'An Orlan-10 is already up with two motor riflemen under it. For the first five minutes Orlans cost 40% less, and artillery costs 15% less and builds 20% faster. Drones find, guns finish, the infantry walks in after.',
+    units: [{ id: 'r_orlan' }, { id: 'r_motor' }, { id: 'r_motor' }],
+    mods: { cost: { r_orlan: .6, arty: .85 }, time: { arty: .8 } },
+    armyW: { r_orlan: 2, r_msta: 2, r_tornado: 1.3 },
+  },
+  korea: {
+    secs: 300, win: 'You win by weight of fire.',
+    plan: 'Three riflemen and a mortar team start with you. For the first five minutes Hardened Artillery Sites cost 25% less, Infiltration Tunnels 40% less and mortar teams 20% less. Dig the guns in, then bury the enemy in shells.',
+    units: [{ id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_rifle' }, { id: 'k_mortar' }],
+    mods: { cost: { turret: .75, tunnel: .6, k_mortar: .8 } },
+    armyW: { k_rifle: 1.4, k_mortar: 2.5, k_koksan: 1.6, k_pokpung: .6 },
+  },
+};
+for (const k in OPENING) F[k].opening = OPENING[k];
 
 /* Generals: each tweaks stats by unit tag and carries its own three powers. */
 export const GENERALS = {

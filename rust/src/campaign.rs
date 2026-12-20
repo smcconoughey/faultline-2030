@@ -200,6 +200,8 @@ pub fn start(index: usize, seed: u32) -> Result<(Game, Run), GameError> {
         _ => Vec::new(),
     };
     let mut g = Game::new_on_map_at(Config { seed, half_extent_milli: 1, players }, info.map, &spots)?;
+    // Each mission teaches one system on its own terms: no national openings.
+    g.clear_openings();
     for p in 0..g.players.len() {
         let gens = Game::generals_of(g.players[p].faction);
         if let Some(first) = gens.first() {

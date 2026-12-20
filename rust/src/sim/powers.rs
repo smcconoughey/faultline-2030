@@ -348,6 +348,7 @@ impl Game {
         let c = def["cost"].as_f64().unwrap_or(0.0)
             * general_mod(&p.general, "cost", def, None)
             * faction_mod(p.faction, "cost", def, None)
+            * self.opening_mod(owner, "cost", def)
             * heavy;
         ((c / 10.0).round() * 10.0) as i32
     }
@@ -363,6 +364,7 @@ impl Game {
         def["time"].as_f64().unwrap_or(0.0)
             * general_mod(&p.general, "time", def, None)
             * faction_mod(p.faction, "time", def, None)
+            * self.opening_mod(owner, "time", def)
             * heavy
     }
 

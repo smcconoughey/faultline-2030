@@ -36,6 +36,7 @@ pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
 mod upgrades;
+mod opening;
 pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
@@ -1232,6 +1233,9 @@ pub struct Game {
     /// Units that went down with a bridge, to die next tick.
     #[serde(default)]
     pub bridge_falls: Vec<EntityId>,
+    /// Scripted missions turn the nations' openings off (`clear_openings`).
+    #[serde(default)]
+    pub no_openings: bool,
     next_id: EntityId,
 }
 
@@ -1631,6 +1635,7 @@ impl Game {
             people_seq: 0,
             bridges: Vec::new(),
             bridge_falls: Vec::new(),
+            no_openings: false,
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1774,6 +1779,10 @@ impl Game {
                 Some(builder_id),
                 None,
             )?;
+            // The nation's opening force falls in beside the builder.
+            let (ox, oz) = (f64::from(bx - hx), f64::from(bz - hz));
+            let ol = (ox * ox + oz * oz).sqrt().max(1.0);
+            game.spawn_opening(player, bx, bz, ox / ol, oz / ol);
         }
         game.init_civ();
         game.init_people();

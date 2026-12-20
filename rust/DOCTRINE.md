@@ -103,6 +103,33 @@ large coastal submarine fleet. Kursk taught it small-team tactics and drones.
 | Faction | Cheaper and faster infantry, weaker vehicles and aircraft (unchanged); submarines build 20% faster. |
 | Bot | Counts as a mass army; attacks earlier with smaller waves; prefers Artillery Belt. |
 
+## Openings: the first five minutes
+
+Every nation opens differently (`factions.<f>.opening`, data.js `OPENING`,
+`src/sim/opening.rs`). A few units start beside the builder, and for the
+first 300 s opening prices and ranks apply on top of the standing national
+traits. The briefing card gives the nation's line as the match starts, a
+message gives the plan, the top bar shows the line with a countdown (hover for
+the plan), and the setup screen shows both. The bot leans its army mix (`armyW` multipliers) and build order the
+same way.
+
+| Nation | Line | Starts with | First five minutes | Bot opens with |
+| --- | --- | --- | --- | --- |
+| USA | You win by marking. | Humvee with a recon drone kit, Raider | Humvees -30%, drones -30%, Airfield -25% cost and 30% faster; tanks +20% | Airfield right after the first production building; Humvees, Apaches, few Abrams |
+| China | You win by staying together. | Command Track | Infantry -10% cost and 30% faster; air defense (vehicles and HQ-9 sites) -20% | Conscripts around Command Tracks, PGL-625s |
+| Ashfall Front | You win by being everywhere. | Three militia, FPV drone | Tunnel Entrances half price, drones -25%, infantry 25% faster; no grid (standing) | Quads, Technicals, FPVs; tunnels as before |
+| UK | Every loss is a decision. | Jackal, Rifle Section (Elite) | Everything trained arrives Elite instead of Veteran but takes 25% longer to train (30 s grace for late queues) | Jackals and Ajax, fewer riflemen |
+| Russia | You win by fires. | Orlan-10, two motor riflemen | Orlans -40%, artillery -15% cost and 20% faster | Orlans, Msta-S, Tornado (build order unchanged: an earlier air base cost the bot its second depot) |
+| North Korea | You win by weight of fire. | Three riflemen, mortar team | Hardened Artillery Sites -25%, Infiltration Tunnels -40%, mortar teams -20% | A dug-in gun before (or right after) the factory; mortars, Koksan |
+
+Tuned on 8-seed Dust Devil bot matches (hard): a 25% UK price rise left the UK
+bot at 9 wins in 40, so its cost became training time. Win rates span 37-61%,
+the same spread as before the openings (38-61%).
+
+Russia and North Korea both win with artillery, so they open apart: Russia's
+fires are mobile and found by drones, North Korea's are dug in, fed by mass
+infantry and tunnels.
+
 ## Civilians and covert assets
 
 Civilians walk the towns of every map with civilian buildings
