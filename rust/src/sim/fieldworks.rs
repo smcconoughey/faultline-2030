@@ -635,7 +635,11 @@ impl Game {
             if !terrain.walkable_cell(a, b, true)
                 || terrain.bridge_cell(a, b)
                 || grid.blocked(a, b)
+                // line_clear walks cells from its first point, so it can
+                // differ by direction: a position added at the start is read
+                // p -> end along the line, one at the end end -> p.
                 || !terrain.line_clear(end.0, end.1, p.0, p.1, true)
+                || !terrain.line_clear(p.0, p.1, end.0, end.1, true)
             {
                 return None;
             }
