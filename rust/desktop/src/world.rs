@@ -485,6 +485,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.blast(Vec3::new(x, faultline_core::terrain::DECK_HEIGHT as f32, z), 9.0);
             }
+            faultline_core::GameEvent::CivRuined { catalog_id, at, .. } if in_sight(at.0, at.1) => {
+                let size = catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(6.0, |d| cat::n(d, "size")) as f32;
+                let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
+                m.world.fx.died(Vec3::new(x, ground(g, x, z), z), true, false, size.max(4.0), 0.0);
+            }
             faultline_core::GameEvent::BridgeRebuilt { at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
@@ -735,7 +740,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         .or(recent)
         .and_then(|t| g.entities.get(&t));
-        let aim = aim_at.map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32));
+        let aim = match (&e.order, e.tac.clear_at) {
+            // Force attack or a bridge strike: onto the spot being shelled.
+            (faultline_core::Order::FireAt { x: ax, z: az }, _) => Some(((ax - e.x) as f32).atan2((az - e.z) as f32)),
+            (faultline_core::Order::Bridge { repair: false, .. }, Some((ax, az))) => Some(((ax - e.x) as f32).atan2((az - e.z) as f32)),
+            _ => aim_at.map(|t| ((t.x - e.x) as f32).atan2((t.z - e.z) as f32)),
+        };
         if airborne && winged {
             // Nose along the flight path the sim keeps: a plane always
             // points where it is going.
@@ -1268,6 +1278,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (goal, c) = match &e.order {
                 faultline_core::Order::Move { x, z } => ((*x, *z), theme::hex(0x66ff99)),
                 faultline_core::Order::AttackMove { x, z } => ((*x, *z), theme::hex(0xff9944)),
+                faultline_core::Order::FireAt { x, z } => ((*x, *z), theme::hex(0xff5544)),
                 faultline_core::Order::Attack { target } => match g.entities.get(target) {
                     Some(t) => ((t.x, t.z), theme::hex(0xff5544)),
                     None => continue,
@@ -1725,7 +1736,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if m.mode.is_some() {
             m.mode = None;
         } else if let Some((x, z, target)) = order {
-            context(m, x, z, target);
+            // Ctrl + right click: force attack whatever is there.
+            if ui.input(|i| i.modifiers.command) && !own_units(m).is_empty() {
+                force_attack(m, x, z, target);
+            } else {
+                context(m, x, z, target);
+            }
         }
     }
     m.queue_next = false;
@@ -1937,6 +1953,10 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             }
             m.mode = None;
         }
+        Mode::FireAt => {
+            force_attack(m, x, z, target);
+            m.mode = None;
+        }
         Mode::AttackMove => {
             let enemy = target.filter(|t| is_enemy(m, *t));
             // Attack on a standing bridge: whoever carries something heavy
@@ -1962,6 +1982,34 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
                 m.mode = None;
             }
         }
+    }
+}
+
+/// Force attack: an enemy under the pointer is attacked as usual; anything
+/// else (open ground, a bridge, an empty building, scenery) is shelled where
+/// it stands until the units get another order.
+fn force_attack(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
+    let g = m.game();
+    let ids: Vec<EntityId> = own_units(m)
+        .into_iter()
+        .filter(|id| g.entities.get(id).is_some_and(faultline_core::sim::fireat::can_fire_at))
+        .collect();
+    if ids.is_empty() {
+        m.msg("Nothing selected can fire on the ground.", crate::MsgKind::Warn, None);
+        crate::audio::play(crate::audio::Sfx::Deny);
+        return;
+    }
+    if let Some(t) = target.filter(|t| is_enemy(m, *t)) {
+        let (tx, tz) = g.entities.get(&t).map_or((milli(x), milli(z)), |e| (e.x, e.z));
+        m.submit(Command::Attack { ids, target: t });
+        m.ping(tx, tz, theme::hex(0xff5544));
+        return;
+    }
+    // On an empty civilian building: aim at its middle.
+    let (ax, az) = target.and_then(|id| g.civ_vacant(id)).map_or((milli(x), milli(z)), |v| (v.x, v.z));
+    if m.submit(Command::FireAt { ids, x: ax, z: az }) {
+        m.ping(ax, az, theme::hex(0xff5544));
+        crate::audio::play(crate::audio::Sfx::Click);
     }
 }
 

@@ -32,6 +32,7 @@ mod weapons;
 pub mod covert;
 mod airships;
 pub mod bridges;
+pub mod fireat;
 pub mod clearing;
 pub use covert::{Covert, Person, Role};
 mod upgrades;
@@ -530,6 +531,12 @@ pub enum Order {
     Bridge {
         bridge: u32,
         repair: bool,
+    },
+    /// Force attack: walk into range of (x, z) and fire on the ground
+    /// there until told otherwise (see `fireat.rs`).
+    FireAt {
+        x: i32,
+        z: i32,
     },
 }
 
@@ -1062,6 +1069,13 @@ pub enum Command {
         bridge: u32,
         repair: bool,
     },
+    /// Force attack: fire on the ground at (x, z), to bring down a bridge
+    /// or an empty building there, or shell a spot.
+    FireAt {
+        ids: Vec<EntityId>,
+        x: i32,
+        z: i32,
+    },
 }
 
 /// Construction sites a builder can hold queued behind its current job.
@@ -1255,6 +1269,8 @@ pub enum GameEvent {
     BridgeDown { bridge: u32, at: (i32, i32) },
     /// A bridge was rebuilt, by builders of `owner`'s.
     BridgeRebuilt { bridge: u32, at: (i32, i32), owner: Option<usize> },
+    /// An empty civilian building was shelled into a ruin (see `fireat.rs`).
+    CivRuined { id: EntityId, at: (i32, i32), catalog_id: Option<String> },
     /// A power's bomb or charge went off.
     Blast { at: (i32, i32), r: i32, kind: DamageKind },
     /// A civilian was won over and became `agent`.
@@ -2045,6 +2061,10 @@ impl Game {
             }
             Command::Clear { ids, x, z } => self.order_clear(owner, &ids, x, z),
             Command::Bridge { ids, bridge, repair } => self.order_bridge(owner, &ids, bridge, repair),
+            Command::FireAt { ids, x, z } => {
+                self.cancel_covert_jobs(&ids);
+                self.order_fire_at(owner, &ids, x, z)
+            }
             cmd => {
                 let (ids, order) = match cmd {
                     Command::Move { ids, x, z } => {
@@ -2099,6 +2119,7 @@ impl Game {
                     | Command::QueueBuild { .. }
                     | Command::Clear { .. }
                     | Command::Bridge { .. }
+                    | Command::FireAt { .. }
                     | Command::Queue { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
@@ -3238,6 +3259,7 @@ impl Game {
         if self.map.is_some() {
             self.update_clearing();
             self.update_bridges();
+            self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
         }
@@ -3400,7 +3422,7 @@ impl Game {
                 continue;
             }
             match entity.order.clone() {
-                Order::Clear { .. } | Order::Bridge { .. } => {
+                Order::Clear { .. } | Order::Bridge { .. } | Order::FireAt { .. } => {
                     // update_clearing / update_bridges pick the spot; here it only walks.
                     if let Some((gx, gz)) = entity.tac.clear_go {
                         move_unit(entity, gx, gz, terrain, &blocked);
@@ -4929,6 +4951,11 @@ impl Game {
                     mix(&mut h, 10);
                     mix(&mut h, u64::from(*bridge));
                     mix(&mut h, u64::from(*repair));
+                }
+                Order::FireAt { x, z } => {
+                    mix(&mut h, 11);
+                    mix(&mut h, *x as u64);
+                    mix(&mut h, *z as u64);
                 }
             }
             mix(&mut h, e.kind as u64);

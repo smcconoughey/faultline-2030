@@ -646,6 +646,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::RoundDown { .. }
         | GameEvent::RoundLanded { .. }
         | GameEvent::Blast { .. }
+        | GameEvent::CivRuined { .. }
         | GameEvent::Smoke { .. }
         | GameEvent::Spoofed { .. }
         | GameEvent::Boosted { .. } => {}
@@ -683,6 +684,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Sweep => "Sweep for mines · choose an area".into(),
             Mode::Mission(doc) => format!("{} zone · choose where", cat::s(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "name")),
             Mode::AttackMove => "Attack move · choose a destination".into(),
+            Mode::FireAt => "Force attack · choose ground, a bridge or a building".into(),
             Mode::Recruit => "Recruit · choose a civilian".into(),
             Mode::Sabotage => "Sabotage · choose an enemy building or vehicle".into(),
             Mode::Clear => "Clear ground · choose trees or rock".into(),
@@ -1146,6 +1148,9 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
         let armed = units.iter().any(|id| m.game().entities.get(id).is_some_and(|e| e.spec.damage > 0));
         match key {
             K::A if armed => m.mode = Some(Mode::AttackMove),
+            K::F if units.iter().any(|id| m.game().entities.get(id).is_some_and(faultline_core::sim::fireat::can_fire_at)) => {
+                m.mode = Some(Mode::FireAt)
+            }
             K::G if armed => m.mode = Some(Mode::Guard),
             K::S if !units.is_empty() => {
                 m.submit(Command::Stop { ids: units });
@@ -1794,6 +1799,22 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         b.key = Some("A".into());
         b.on = m.mode == Some(Mode::AttackMove);
         out.push(b);
+        if units.iter().any(|e| faultline_core::sim::fireat::can_fire_at(e)) {
+            let mut b = Btn::txt(
+                "fireat",
+                "Force attack",
+                Tip {
+                    title: "Force attack".into(),
+                    cls: "Hotkey F · or Ctrl + right click".into(),
+                    desc: "Fire on a spot of ground until told otherwise: bring down a bridge, flatten an empty building, or shell a spot the enemy has to cross. Rifles hurt only people; it takes cannon, rockets or shells to drop a bridge or a building.".into(),
+                    ..Default::default()
+                },
+                Act::Mode(Mode::FireAt),
+            );
+            b.key = Some("F".into());
+            b.on = m.mode == Some(Mode::FireAt) || (m.mode.is_none() && units.iter().any(|e| matches!(e.order, faultline_core::Order::FireAt { .. })));
+            out.push(b);
+        }
         let mut b = Btn::txt(
             "guard",
             "Guard area",

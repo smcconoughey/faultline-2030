@@ -122,6 +122,8 @@ pub enum Placing {
 pub enum Mode {
     Place { def: String, builders: Vec<EntityId> },
     AttackMove,
+    /// Force attack: fire on a spot of ground, a bridge or an empty building.
+    FireAt,
     Guard,
     Sweep,
     Mission(String),
@@ -651,7 +653,8 @@ impl Match {
                     | faultline_core::GameEvent::Cash { .. }
                     | faultline_core::GameEvent::Boosted { .. }
                     | faultline_core::GameEvent::BridgeDown { .. }
-                    | faultline_core::GameEvent::BridgeRebuilt { .. }) {
+                    | faultline_core::GameEvent::BridgeRebuilt { .. }
+                    | faultline_core::GameEvent::CivRuined { .. }) {
                 self.world.fx_events.push(ev.clone());
             }
             if !self.quiet {
@@ -1270,6 +1273,31 @@ impl App {
                             m.cam.z = z as f32 / 1000.0;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
                         }
+                    }
+                    // FL_FIREAT=<secs> with FL_CIV=<n>: three tanks force-attack
+                    // that empty building, selected, after <secs> seconds.
+                    if let (Some(secs), Some(n)) = (
+                        std::env::var("FL_FIREAT").ok().and_then(|v| v.parse::<u32>().ok()),
+                        std::env::var("FL_CIV").ok().and_then(|v| v.parse::<usize>().ok()),
+                    ) {
+                        let me = m.me;
+                        let mut sel = Vec::new();
+                        if let Source::Local(g) = &mut m.src {
+                            let slot = g.civ.iter().position(|s| s.site as usize >= n).unwrap_or(0);
+                            if let Some((x, z)) = g.civ.get(slot).and_then(|s| s.vacant.as_ref().map(|v| (v.x, v.z))) {
+                                g.players[me].credits += 100_000;
+                                for k in 0..3 {
+                                    if g.command(me, Command::SpawnCatalogUnit { unit_id: "c_abrams".into(), x: x + 26_000, z: z + k * 4000 - 4000 }).is_ok() {
+                                        sel.push(*g.entities.keys().max().unwrap());
+                                    }
+                                }
+                                g.command(me, Command::FireAt { ids: sel.clone(), x, z }).ok();
+                                m.cam.x = (x as f32 + 13_000.0) / 1000.0;
+                                m.cam.z = z as f32 / 1000.0;
+                            }
+                        }
+                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                        m.sel = sel;
                     }
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {
