@@ -48,7 +48,8 @@ pub const MISSIONS: [MissionInfo; 6] = [
         you: Faction::Coalition,
         foes: &[Faction::Russia],
         brief: &[
-            "Spring 2030. The ceasefire along the Faultline has broken. Task Force Kestrel, a US Army brigade, lands ahead of the main force with orders to hold the oil fields at Dust Devil until the corps arrives.",
+            "Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground. This campaign teaches all three.",
+            "Spring 2030. The ceasefire along the Faultline has broken. Task Force Kestrel, the lead brigade of Joint Task Force Lancer, lands ahead of the main force with orders to hold the oil fields at Dust Devil until the corps arrives.",
             "There is no base yet. Your Dozer builds; Raiders capture. Oil derricks pay for everything that follows, so the side that holds the oil sets the pace of the war.",
             "Build a Barracks, train Raiders, take three derricks, and put up a Motor Pool. Expect the 9th Expeditionary Corps to test you once you hold the oil.",
         ],

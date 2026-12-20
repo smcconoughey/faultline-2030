@@ -250,6 +250,9 @@ pub struct Match {
     pub crates: Vec<usize>,
     /// The rest of what the after-action report counts.
     pub feed: Vec<career::Feed>,
+    /// The opening briefing card (your nation's answer to `cat::PITCH`)
+    /// and when it was first drawn; `hud::briefing` clears it.
+    pub brief: Option<(faultline_core::Faction, Option<Instant>)>,
     /// Campaign mission script, its current hint, and whether a win was saved.
     pub camp: Option<faultline_core::campaign::Run>,
     pub camp_tip: Option<(String, Instant)>,
@@ -929,6 +932,12 @@ impl App {
         // FL_SETUP=<map> opens the skirmish setup on that map (screenshots).
         if let Ok(map) = std::env::var("FL_SETUP") {
             app.setup = menu::Setup::new(&map);
+            // With FL_FACTIONS=ashfall,...: the slots' factions.
+            if let Ok(v) = std::env::var("FL_FACTIONS") {
+                for (sl, f) in app.setup.slots.iter_mut().zip(v.split(',')) {
+                    sl.faction = Faction::from_key(f);
+                }
+            }
             app.screen = Screen::Setup;
         }
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
@@ -1637,6 +1646,7 @@ impl Match {
             promos: Vec::new(),
             crates: Vec::new(),
             feed: Vec::new(),
+            brief: None,
             camp: None,
             camp_tip: None,
             camp_saved: false,
@@ -1649,6 +1659,11 @@ impl Match {
             let gen = m.me_player().general.clone();
             let name = cat::general(&gen).map_or("Your general", |g| cat::s(g, "name")).to_owned();
             m.msg(&format!("{name} reporting. Build a base and destroy the enemy."), MsgKind::Good, None);
+            // The briefing card: the game's one sentence, then this nation's answer to it.
+            let f = m.me_player().faction;
+            if !cat::answer(f).is_empty() {
+                m.brief = Some((f, None));
+            }
         }
         m
     }

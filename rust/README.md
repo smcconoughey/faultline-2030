@@ -11,10 +11,15 @@ downloads, features and building the game.
 
 `data/catalog.json` is generated from `src/data.js` and `src/maps.js`. It
 contains the authored definitions for six nations (United States, China,
-Middle East, United Kingdom, Russia, North Korea), eighteen generals, 136 units,
+Ashfall Front, United Kingdom, Russia, North Korea), eighteen generals, 136 units,
 118 buildings, upgrades, powers, five biomes and all 15 map layouts.
-`data::add_france` adds the seventh: France, which surrenders at once
-(`Faction::surrenders`, `GameEvent::Surrendered`) and counts as a loss.
+Each faction also carries `force` (the named task force it sends) and
+`answer` (its answer to the game's one sentence, `cat::PITCH` in the desktop),
+shown on the setup screen and in the opening briefing.
+`data::add_france` adds a hidden seventh: France, which surrenders at once
+(`Faction::surrenders`, `GameEvent::Surrendered`) and counts as a loss. It is
+not on the faction lists; typing "france" on a menu screen reveals it
+(`cat::pickable`).
 Faction rules are data: `traits` (kits, logi, dark, grid, rubble, scrap,
 drones, droneshop) switch the older faction mechanics on, `mods` scale cost,
 time, health and so on like a general's, and doctrine options carry `fx`. Rust exposes
@@ -94,7 +99,7 @@ and `regen` (see `src/sim/upgrades.rs`). The JavaScript game does not use it.
   naval yard on the coast (its pier must reach the sea) and trains four
   ships of its own (US Mark VI, Arleigh Burke, Virginia and Zumwalt;
   Chinese maritime militia trawler, Type 022, Type 055 and Type 052D;
-  Middle East Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow, plus
+  Ashfall Pirate Skiff, Flak Dhow, Drone Boat and Rocket Dhow, plus
   four each for the UK, Russia and North Korea). Ships path
   over connected water (A* with a shore penalty), ground units never enter
   it. Torpedoes and drone boats (`w.sea`) only hit ships, `w.ship` is an

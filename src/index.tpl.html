@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Faultline 2030</title>
 <meta name="claude:search" content="Faultline 2030 is an original 3D real-time strategy game that runs in the browser. You pick a map, a faction and a general, build a base, gather supplies and fight bot opponents with modern military hardware such as tanks, helicopters, jets and drones. It has ten maps for two to eight players, three factions, fog of war and a top-down battlefield view with a command bar and minimap. Also describable as a modern-warfare RTS skirmish game.">
-<meta name="description" content="Faultline 2030: an original modern-warfare real-time strategy game. Three factions, nine generals, bot skirmishes on 2, 4, 5 and 8 player maps.">
+<meta name="description" content="Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground. Real 2030 hardware, fictional war: six forces, each a different answer to the same question.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <style>
 :root{--acc:#6fa8dc;--bg:#0b0f14;--pan:#131a22;--pan2:#1b2530;--line:#2c3a48;--tx:#dfe7ee;--dim:#8a9aaa;--gold:#ffd040}
@@ -98,7 +98,7 @@ canvas{display:block}button,select{font:inherit;color:inherit}
 #tip h4{margin:0 0 2px;font-size:15px}#tip .c{color:var(--gold);font-weight:700;float:right;font-variant-numeric:tabular-nums}#tip .k{color:var(--acc);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}#tip p{margin:6px 0 0;color:var(--dim)}#tip .st{color:var(--tx);font-size:12px}#tip .r{color:#f08070;margin-top:6px;padding-top:6px;border-top:1px solid #f0807033}
 #mode{position:absolute;left:50%;top:52px;transform:translateX(-50%);background:#0b1016e6;border:1px solid var(--gold);color:var(--gold);padding:5px 16px;letter-spacing:.1em;text-transform:uppercase;font-size:12px;display:none;pointer-events:none}
 .scr{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 30%,#1a263359,#06090de0 78%);z-index:20}
-#menu{display:flex;flex-direction:column}#menu h1{font:800 64px/1 "Segoe UI",system-ui;letter-spacing:.2em;margin:0;text-transform:uppercase}#menu h1 span{color:var(--acc)}#menu .sub{color:var(--dim);letter-spacing:.34em;text-transform:uppercase;margin:8px 0 34px;font-size:12px}
+#menu{display:flex;flex-direction:column}#menu h1{font:800 64px/1 "Segoe UI",system-ui;letter-spacing:.2em;margin:0;text-transform:uppercase}#menu h1 span{color:var(--acc)}#menu .sub{color:var(--dim);letter-spacing:.34em;text-transform:uppercase;margin:8px 0 10px;font-size:12px}#menu .pitch{color:var(--tx,#dfe6ec);font-size:15px;margin:0 0 30px;max-width:560px;text-align:center;line-height:1.4}
 .big{display:block;width:300px;margin:7px auto;padding:13px;background:var(--pan2);border:1px solid var(--line);cursor:pointer;font-size:15px;letter-spacing:.2em;text-transform:uppercase;text-align:center}.big:hover{border-color:var(--acc);background:#22303d;color:#fff}.big.go{background:#1f4a2c;border-color:#3f8f55}.big.go:hover{background:#27603a}
 #setup{background:#070b10e6;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:22px 34px;overflow:auto}#setup h2,.scr h2{font:800 24px/1 "Segoe UI",system-ui;letter-spacing:.18em;text-transform:uppercase;margin:0 0 14px}
 #srow{display:flex;gap:22px;flex:1;min-height:0}#maps{width:250px;flex:none;display:flex;flex-direction:column;gap:6px;overflow:auto}
@@ -191,7 +191,7 @@ select{background:var(--pan2);border:1px solid var(--line);padding:5px 6px;width
     <div id="powsw" class="sec"><div id="pows"></div></div>
   </div>
 </div>
-<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; modern warfare skirmish</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bmulti">Multiplayer</button><button class="big" id="bhelp">How to play</button><button class="big" id="bcred">Photo credits</button><div id="career"></div></div>
+<div class="scr" id="menu"><h1>Fault<span>line</span></h1><div class="sub">2030 &nbsp;·&nbsp; the Faultline War</div><div class="pitch">Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground.</div><button class="big go" id="bskirm">Skirmish</button><button class="big" id="bquick">Quick battle</button><button class="big" id="bmulti">Multiplayer</button><button class="big" id="bhelp">How to play</button><button class="big" id="bcred">Photo credits</button><div id="career"></div></div>
 <div class="scr" id="setup"><h2 id="stitle">Skirmish setup</h2>
   <div id="srow"><div id="maps"></div><div id="mprev"><canvas id="mcan" width="330" height="330"></canvas><div id="mdesc"></div></div>
   <div id="slots"><table><thead><tr><th></th><th>Player</th><th>Faction</th><th>General</th><th>Team</th><th></th></tr></thead><tbody id="stb"></tbody></table><div id="gdesc"></div>

@@ -373,14 +373,15 @@ impl GameCatalog {
     }
 }
 
-/// France, the easter-egg pick: listed with the nations but it brings no
-/// base, no army and no powers. A France player surrenders at once.
+/// France, the hidden joke: not on the faction lists (the desktop shows it
+/// once someone types its name on a menu screen), and it brings no base, no
+/// army and no powers. A France player surrenders at once.
 fn add_france(raw: &mut Value) {
     raw["factions"]["france"] = serde_json::json!({
         "key": "france", "name": "France", "short": "France", "ui": "#5b7fd6",
         "usesPower": true, "surrender": true,
         "paint": [0x6a7050, 0x4a5038, 0x30342a], "dark": 0x2a2e26, "accent": 0x2f5fd0,
-        "blurb": "Liberté, égalité, capitulation. Pick it and see.",
+        "blurb": "Liberté, égalité, capitulation. You found it; now see what it does.",
         "names": {}, "trains": {}, "builds": [], "powers": [], "armyW": {}, "traits": []
     });
 }
