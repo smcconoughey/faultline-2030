@@ -991,3 +991,55 @@ fn players_pick_colours_in_the_lobby_without_clearing_ready() {
     run_all(&mut host, &mut [&mut guest], 10, |h, c| h.is_started() && c[0].is_started());
     assert_eq!(guest.colors(), host.colors());
 }
+
+#[test]
+fn an_observer_joins_mid_match_follows_it_and_cannot_order() {
+    let (mut host, addr) = host();
+    let mut client = connect(&mut host, addr);
+    run_until(&mut host, &mut client, |h, c| h.is_started() && c.is_started() && h.game.tick > 60);
+    let d1 = client.game.entities.values().find(|e| e.owner == 1 && e.kind == EntityKind::Unit).unwrap().id;
+    client.submit(Command::Move { ids: vec![d1], x: 0, z: 0 }).expect("client order");
+    let code = host.join_code().to_owned();
+    let mut watcher = with_host(&mut host, move || {
+        LanClient::watch_route(Route::direct(addr), &code, "Watcher", Duration::from_secs(5)).expect("watch")
+    });
+    assert!(watcher.observer);
+    assert!(host.drain_events().iter().any(|e| matches!(e, LanEvent::ObserverJoined { name } if name == "Watcher")));
+    assert_eq!(host.observers(), vec!["Watcher".to_owned()]);
+    assert!(watcher.submit(Command::Stop { ids: vec![d1] }).is_err(), "observers give no orders");
+    // The match keeps running while the observer loads the state.
+    let target = host.game.tick + 150;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !(host.game.tick >= target && client.game.tick >= target && watcher.game.tick >= target) {
+        assert!(Instant::now() < deadline, "observer never caught up: host {} watcher {}", host.game.tick, watcher.game.tick);
+        host.step();
+        for c in [&mut client, &mut watcher] {
+            c.poll();
+            c.step();
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    // Let both catch up with the host, then compare.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while client.game.tick < host.game.tick || watcher.game.tick < host.game.tick {
+        assert!(Instant::now() < deadline, "peers never caught up");
+        host.poll();
+        for c in [&mut client, &mut watcher] {
+            c.poll();
+            c.step();
+        }
+    }
+    assert_eq!(watcher.game.tick, host.game.tick);
+    assert_eq!(watcher.game.fingerprint(), host.game.fingerprint());
+    assert!(watcher.drain_events().iter().all(|e| !matches!(e, LanEvent::Desync { .. } | LanEvent::Disconnected(_))));
+    // Every peer recorded the match; each recording replays to its state.
+    for (rec, g) in [(host.recording().unwrap(), &host.game), (client.recording().unwrap(), &client.game), (watcher.recording().unwrap(), &watcher.game)] {
+        let r = rec.snapshot(ReplayInfo::default(), g);
+        let r = Replay::from_json(&r.to_json().unwrap()).unwrap();
+        let mut pb = Playback::new(r);
+        while pb.step() {}
+        assert_eq!(pb.desync, None);
+        assert_eq!(pb.game.tick, g.tick);
+        assert_eq!(pb.game.fingerprint(), g.fingerprint());
+    }
+}

@@ -26,6 +26,8 @@ mod hud;
 mod icons;
 mod looks;
 mod menu;
+mod observe;
+mod replays;
 mod prefs;
 mod props;
 mod soundtrack;
@@ -83,6 +85,8 @@ pub enum Source {
     Local(Box<Game>),
     Host(Box<hosting::HostRun>),
     Client(Box<LanClient>),
+    /// A saved match played back.
+    Replay(Box<faultline_core::Playback>),
 }
 impl Source {
     pub fn game(&self) -> &Game {
@@ -90,6 +94,7 @@ impl Source {
             Source::Local(g) => g,
             Source::Host(h) => h.view(),
             Source::Client(c) => &c.game,
+            Source::Replay(r) => &r.game,
         }
     }
     pub fn game_mut(&mut self) -> &mut Game {
@@ -97,10 +102,11 @@ impl Source {
             Source::Local(g) => g,
             Source::Host(h) => h.view_mut(),
             Source::Client(c) => &mut c.game,
+            Source::Replay(r) => &mut r.game,
         }
     }
     pub fn online(&self) -> bool {
-        !matches!(self, Source::Local(_))
+        matches!(self, Source::Host(_) | Source::Client(_))
     }
 }
 
@@ -243,6 +249,14 @@ pub struct Match {
     pub crates: Vec<usize>,
     /// The rest of what the after-action report counts.
     pub feed: Vec<career::Feed>,
+    /// The skirmish recorded for a replay (LAN games record in the core).
+    pub rec: Option<faultline_core::Recorder>,
+    /// Where this match's replay was saved, to save over it later.
+    pub replay_file: Option<std::path::PathBuf>,
+    /// Observers: show everything (true) or what [`Match::me`] sees.
+    pub see_all: bool,
+    /// Replay playback controls, when watching a replay.
+    pub replay: Option<observe::ReplayCtl>,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -305,6 +319,10 @@ impl Match {
     pub fn team(&self) -> u8 {
         self.me_player().team
     }
+    /// Observing with the whole map revealed (not through one side's eyes).
+    pub fn sees_all(&self) -> bool {
+        self.spectate && self.see_all
+    }
     pub fn seconds(&self) -> f64 {
         self.game().tick as f64 / faultline_core::TICKS_PER_SECOND as f64
     }
@@ -343,9 +361,14 @@ impl Match {
             faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
         }));
         let r = match &mut self.src {
-            Source::Local(g) => g.command(me, c),
+            Source::Local(g) => {
+                let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
+                rec.order(g.tick, me, &c);
+                g.command(me, c)
+            }
             Source::Host(h) => h.lock().host.submit_local(c).map(|_| ()),
             Source::Client(cl) => cl.submit(c).map(|_| ()),
+            Source::Replay(_) => Err(faultline_core::GameError::InvalidCommand),
         };
         match r {
             Ok(()) => {
@@ -457,6 +480,8 @@ impl Match {
                         )),
                         LanEvent::SeatToAi { player } => to_ai.push(player),
                         LanEvent::Resumed => notes.push(("Match resumed.".into(), MsgKind::Info)),
+                        LanEvent::ObserverJoined { name } => notes.push((format!("{name} is watching."), MsgKind::Info)),
+                        LanEvent::ObserverLeft { name } => notes.push((format!("{name} stopped watching."), MsgKind::Info)),
                         _ => {}
                     }
                 }
@@ -533,7 +558,7 @@ impl Match {
                     "Paused by the host. Waiting for every player to be in sync…".into()
                 };
             }
-            Source::Local(_) => {}
+            Source::Local(_) | Source::Replay(_) => {}
         }
         for p in to_ai {
             let name = seat_name(&self.seats, p);
@@ -558,6 +583,10 @@ impl Match {
             self.acc = 0.0;
             return;
         }
+        if observe::seeking(self) {
+            self.acc = 0.0;
+            return;
+        }
         self.acc += dt * self.speed;
         let tick = 1.0 / faultline_core::TICKS_PER_SECOND as f32;
         let mut n = 0;
@@ -567,17 +596,27 @@ impl Match {
             n += 1;
             match &mut self.src {
                 Source::Local(g) => {
-                    for (i, s) in self.seats.iter().enumerate() {
-                        if let Some(level) = s.ai {
-                            g.ai_step(i, level).ok();
-                        }
+                    let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
+                    if !self.quiet {
+                        self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
+                    }
+                    for &(i, _, level) in &ai {
+                        g.ai_step(i, level).ok();
                     }
                     g.step();
+                    if let Some(rec) = &mut self.rec {
+                        rec.stepped(g);
+                    }
                 }
                 Source::Host(h) => {
                     h.step();
                 }
                 Source::Client(c) => c.step(),
+                Source::Replay(r) => {
+                    if !r.step() {
+                        self.paused = true;
+                    }
+                }
             }
             self.after_tick();
         }
@@ -588,12 +627,17 @@ impl Match {
     pub fn fast_forward(&mut self, ticks: u32) {
         for _ in 0..ticks {
             if let Source::Local(g) = &mut self.src {
-                for (i, s) in self.seats.iter().enumerate() {
-                    if let Some(level) = s.ai {
-                        g.ai_step(i, level).ok();
-                    }
+                let ai: Vec<(usize, u64, u8)> = self.seats.iter().enumerate().filter_map(|(i, s)| s.ai.map(|l| (i, 0, l))).collect();
+                if !self.quiet {
+                    self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false)).ai(g.tick, &ai);
+                }
+                for &(i, _, level) in &ai {
+                    g.ai_step(i, level).ok();
                 }
                 g.step();
+                if let Some(rec) = &mut self.rec {
+                    rec.stepped(g);
+                }
             }
             self.after_tick();
             self.world.fx_events.clear();
@@ -728,6 +772,7 @@ pub enum Screen {
     Record,
     Multi,
     Options,
+    Replays,
     Match,
 }
 
@@ -747,6 +792,10 @@ pub struct App {
     pub lan_setup: bool,
     /// Shown once on the menu after a crash dropped graphics to Low.
     pub gfx_note: Option<String>,
+    /// Saved replays, read when the Replays screen opens.
+    pub replay_list: Option<Vec<replays::Entry>>,
+    /// Shown on the Replays screen (a replay that would not open).
+    pub replay_note: Option<String>,
 }
 
 impl App {
@@ -800,6 +849,8 @@ impl App {
             gpu_3d,
             loading: None,
             lan_setup: false,
+            replay_list: None,
+            replay_note: None,
             gfx_note: None,
         };
         // FL_OPTIONS=1 opens the Options screen (screenshots).
@@ -809,6 +860,25 @@ impl App {
         // FL_MULTI=1 opens the Multiplayer screen (screenshots).
         if std::env::var_os("FL_MULTI").is_some() {
             app.screen = Screen::Multi;
+        }
+        // FL_REPLAYS=1 opens the Replays screen; FL_REPLAY=<file> plays one
+        // (FL_SEEK=<seconds> jumps into it, FL_VIEW=<seat> sees as that seat).
+        if std::env::var_os("FL_REPLAYS").is_some() {
+            app.screen = Screen::Replays;
+        }
+        if let Some(path) = std::env::var_os("FL_REPLAY") {
+            if let Err(e) = app.watch_replay(std::path::Path::new(&path)) {
+                eprintln!("replay: {e}");
+            } else if let Some(m) = &mut app.m {
+                if let Some(secs) = std::env::var("FL_SEEK").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    if let Some(c) = &mut m.replay {
+                        c.seek = Some(secs * faultline_core::TICKS_PER_SECOND as u64);
+                    }
+                }
+                if let Some(seat) = std::env::var("FL_VIEW").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    observe::view_as(m, Some(seat));
+                }
+            }
         }
         // FL_SETUP=<map> opens the skirmish setup on that map (screenshots).
         if let Ok(map) = std::env::var("FL_SETUP") {
@@ -1335,7 +1405,19 @@ impl App {
         self.screen = Screen::Match;
         Ok(())
     }
+    /// Watch a saved replay.
+    pub fn watch_replay(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let m = observe::open(path)?;
+        self.career.trk = None;
+        self.demo = None;
+        self.m = Some(m);
+        self.screen = Screen::Match;
+        Ok(())
+    }
     pub fn quit_match(&mut self) {
+        if let Some(m) = &mut self.m {
+            m.save_replay();
+        }
         if let Some(m) = &self.m {
             if m.ended.is_none() && !m.spectate {
                 // A match left early counts as a loss.
@@ -1495,6 +1577,10 @@ impl Match {
             promos: Vec::new(),
             crates: Vec::new(),
             feed: Vec::new(),
+            rec: None,
+            replay_file: None,
+            see_all: true,
+            replay: None,
         };
         if !m.spectate {
             let gen = m.me_player().general.clone();
@@ -1549,6 +1635,10 @@ impl eframe::App for App {
                     ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
                     ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
                 }
+                observe::draw(ui, m);
+                if m.ended.is_some() && m.replay_file.is_none() {
+                    m.save_replay();
+                }
                 let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career);
                 match act {
                     menu::MatchAct::None => {}
@@ -1558,6 +1648,7 @@ impl eframe::App for App {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     menu::MatchAct::Restart => {
+                        m.save_replay();
                         let mut s = m.setup.clone();
                         if m.ended.is_none() && !m.spectate {
                             self.career.finish(m, false, true);
