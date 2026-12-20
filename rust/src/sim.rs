@@ -4371,8 +4371,34 @@ impl Game {
                         if e.construction.is_some() || e.emp_ticks > 0 {
                             return None;
                         }
+                        let d = catalog.building(id)?;
+                        let n = |k: &str| d[k].as_f64().unwrap_or(0.0);
+                        // Mines pay for each worker underground.
+                        // Gas stations share one bonus for every oil site
+                        // held, however many stations there are.
+                        let sites = if n("site") > 0.0 {
+                            let held = self.objectives.iter().filter(|o| o.owner == Some(e.owner)).count();
+                            let stations = self
+                                .entities
+                                .values()
+                                .filter(|b| b.owner == e.owner && b.catalog_id == e.catalog_id && b.construction.is_none() && b.hp > 0)
+                                .count()
+                                .max(1);
+                            held as f64 / stations as f64
+                        } else {
+                            0.0
+                        };
+                        let workers = if n("worker") > 0.0 {
+                            self.entities.values().filter(|u| u.inside == Some(e.id) && u.owner == e.owner).count()
+                        } else {
+                            0
+                        };
+                        let pay = n("income") + n("site") * sites + n("worker") * workers as f64;
+                        if pay <= 0.0 {
+                            return None;
+                        }
                         let k = handicap.get(e.owner).map_or(1000, |h| h.1);
-                        catalog.building(id)?["income"].as_f64()? * k as f64 / 1000.0
+                        pay * k as f64 / 1000.0
                     } else {
                         if !matches!(e.order, Order::Idle) || !e.path.is_empty() || e.emp_ticks > 0 {
                             return None;
@@ -4587,6 +4613,7 @@ impl Game {
             if let Some(entity) = self.entities.remove(&id) {
                 if let Some(&(killer, shooter)) = hit_by.get(&id) {
                     if self.players[killer].team != self.players[entity.owner].team {
+                        self.refund_loss(&entity);
                         self.credit_kill(shooter, &entity);
                         self.scavenge(shooter, &entity);
                         let cost = abilities::unit_def(&entity)
@@ -4635,6 +4662,27 @@ impl Game {
         self.tick += 1;
         if self.map.is_some() && self.tick % u64::from(TICKS_PER_SECOND) == 0 {
             self.check_victory();
+        }
+    }
+
+    /// Urgent operational requirements: while an Equipment Support Park
+    /// stands, the Treasury pays back a share (`refund`, thousandths) of
+    /// whatever the enemy destroys.
+    fn refund_loss(&mut self, dead: &Entity) {
+        let catalog = crate::data::GameCatalog::embedded();
+        let share = self
+            .entities
+            .values()
+            .filter(|b| b.owner == dead.owner && b.kind == EntityKind::Building && b.construction.is_none() && b.hp > 0)
+            .filter_map(|b| catalog.building(b.catalog_id.as_deref()?)?["refund"].as_i64())
+            .max()
+            .unwrap_or(0);
+        let cost = abilities::unit_def(dead).and_then(|d| d["cost"].as_i64()).unwrap_or(0);
+        let amount = (cost * share / 1000) as i32;
+        if amount > 0 {
+            let owner = dead.owner;
+            self.players[owner].credits = self.players[owner].credits.saturating_add(amount);
+            self.events.push(GameEvent::Cash { owner, at: (dead.x, dead.z), amount });
         }
     }
 

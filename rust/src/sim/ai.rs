@@ -66,7 +66,7 @@ const HAUL_MINUTES: i64 = 16;
 /// sit closer. Mirrors `KEY` and `GUN` in `src/ai.js`.
 const KEY: &[&str] = &[
     "hq", "power", "depot", "factory", "airfield", "tech", "super", "intel", "heavy", "cyber",
-    "market", "wolfbay", "dropzone", "relay", "barracks",
+    "market", "wolfbay", "dropzone", "relay", "barracks", "gas", "pit", "uor",
 ];
 fn building_def_by_id(id: &str) -> Option<&'static Value> {
     crate::data::GameCatalog::embedded().building(id)
@@ -769,7 +769,7 @@ impl Game {
             if want.is_none() && a.supply0 > 0 {
                 let left = self.supply_share() * 100 / a.supply0;
                 let wanted = 1 + usize::from(left < 60) + usize::from(left < 30);
-                let role = ["market", "dropzone", "cyber"].into_iter().find(|r| {
+                let role = ["market", "dropzone", "cyber", "gas", "pit", "uor"].into_iter().find(|r| {
                     has(r) > 0 && f["builds"].as_array().is_some_and(|b| b.iter().any(|x| x == r))
                 });
                 if let Some(role) = role.filter(|r| has(r) < wanted) {
