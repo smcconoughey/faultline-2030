@@ -3,9 +3,11 @@
 //! - painting (`pT`): painters (`paint`, the scout kit) mark every enemy they
 //!   see, a sniper's hit marks its target for 10 s, recon scans and
 //!   satellite passes mark buildings, and a team running a Comms Relay counts
-//!   everything it sees as painted. Datalinked units (`link`) do 20% more
-//!   damage to painted targets (35% with Precision Strike) and reach 20%
-//!   further; a GPS-jammed unit cannot be painted;
+//!   everything it sees as painted. A target its side marked itself takes
+//!   15% more damage from every weapon (`MARKED_TAKEN`; relay sight alone
+//!   does not count). Datalinked units (`link`) do 20% more on top against
+//!   anything painted (35% with Precision Strike) and reach 20% further; a
+//!   GPS-jammed unit cannot be painted;
 //! - datalinked artillery aimed at a marked building flies under point
 //!   defense;
 //! - the Cyber Operations Hub: artillery hits stun vehicles 2 s and
@@ -34,6 +36,9 @@ use super::*;
 const TPS: u64 = TICKS_PER_SECOND as u64;
 /// Auras refresh every this many ticks (JS runs them every 10 frames).
 pub(super) const AURA_TICKS: u64 = 10;
+/// Damage taken (thousandths) by a target its attacker's side has marked,
+/// from any weapon; datalinked units add their own bonus on top.
+pub const MARKED_TAKEN: i64 = 1150;
 /// Seconds before a power can be marked, and the price of Mark II and III.
 pub const MARK_AFTER_SECS: u64 = 900;
 pub const MARK_COST: [i32; 2] = [2500, 4000];
@@ -230,6 +235,11 @@ impl Spot {
             }
         }
         let team = self.teams[src.owner];
+        // Anything your side marked itself (scouts, snipers, scans) is
+        // easier for everyone to hit: they know where it is and what it is.
+        if self.marked(t.id, team) {
+            m = m * MARKED_TAKEN / 1000;
+        }
         if sd.is_some_and(|d| has(&d["link"])) && self.painted(t.id, team) {
             m = m * if self.prec[src.owner] { 1350 } else { 1200 } / 1000;
         }

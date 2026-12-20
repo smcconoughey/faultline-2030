@@ -208,6 +208,53 @@ struct Mark {
     building: bool,
 }
 
+/// What standing on a hill gives a ground unit over one on the plain: the
+/// edge the HUD chip and the range ring show.
+pub struct HighGround {
+    /// Percent more damage, range and sight against a target on the plain
+    /// (damage and range only for direct-fire weapons).
+    pub dmg: i64,
+    pub range: i64,
+    pub sight: i64,
+}
+
+impl HighGround {
+    pub fn chip_text(&self) -> String {
+        let mut t = String::from("▲ HIGH GROUND");
+        if self.dmg > 0 {
+            t += &format!("  +{}% DMG", self.dmg);
+        }
+        if self.range > 0 {
+            t += &format!("  +{}% RANGE", self.range);
+        }
+        if self.sight > 0 {
+            t += &format!("  +{}% SIGHT", self.sight);
+        }
+        t
+    }
+}
+
+/// Height of the usual plain on the maps (as `elevation::sight_mult` counts it).
+const PLAIN: f64 = 3.0;
+
+/// The high-ground edge of a ground unit standing at height `h`, if any.
+pub fn high_ground(e: &faultline_core::Entity, h: f64) -> Option<HighGround> {
+    use faultline_core::sim::elevation as el;
+    if e.kind != EntityKind::Unit || faultline_core::airborne(e) || e.inside.is_some() {
+        return None;
+    }
+    let dh = h.max(0.0) - PLAIN;
+    if dh < 1.0 {
+        return None;
+    }
+    let direct = e.spec.damage > 0 && el::direct_fire(e.spec.damage_kind) && e.spec.min_range_milli == 0;
+    Some(HighGround {
+        dmg: if direct { (el::damage_milli(e.spec.damage_kind, dh) - 1000) / 10 } else { 0 },
+        range: if direct { ((el::range_mult(dh) - 1.0) * 100.0).round() as i64 } else { 0 },
+        sight: ((el::sight_mult(h) - 1.0) * 100.0).round() as i64,
+    })
+}
+
 pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::Art, demo: bool) {
     let rect = ui.ctx().content_rect();
     let resp = ui.interact(rect, ui.scope_id().with("world"), Sense::click_and_drag());
@@ -650,6 +697,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // Trench lines: the owner's always; the enemy's once seen (camouflaged
     // ones only while someone in them can be seen).
+    let mut trench_cover: Vec<u32> = Vec::new();
     {
         let mut inst = mats.neutral();
         inst.tint = [1.0, 1.0, 1.0, 0.0];
@@ -665,6 +713,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if !shown {
                 continue;
             }
+            trench_cover.push(t.id);
             let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let belt: Vec<(f32, f32)> = t.wire_belt().iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let front = (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0);
@@ -1422,6 +1471,182 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate);
         }
     }
+    // Trench cover, drawn on the ground: a band along each line in its
+    // side's colour and what it takes off incoming fire. Infantry inside
+    // take that much less damage, so a trench reads as a place to hold.
+    for t in g.trenches.iter().filter(|t| trench_cover.contains(&t.id)) {
+        let stage = t.stage();
+        if stage == faultline_core::sim::DigStage::None || t.slots.len() < 2 {
+            continue;
+        }
+        let tm = g.players.get(t.owner).map_or(255, |p| p.team);
+        let friendly = tm == my_team && !m.spectate;
+        let c = if m.spectate {
+            player_color(m, t.owner)
+        } else if friendly {
+            theme::hex(0x66ff99)
+        } else {
+            theme::hex(0xff5a40)
+        };
+        // The firing positions zigzag; the band follows the line between
+        // them (midpoints of neighbours, ends on the end positions).
+        let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
+        let mut pts: Vec<(f32, f32)> = vec![slots[0]];
+        pts.extend(slots.windows(2).map(|w| ((w[0].0 + w[1].0) / 2.0, (w[0].1 + w[1].1) / 2.0)));
+        pts.push(slots[slots.len() - 1]);
+        let half = 2.2;
+        let lift = |x: f32, z: f32| Vec3::new(x, ground(g, x, z) + 0.18, z);
+        let n = pts.len();
+        let mut left: Vec<Pos2> = Vec::new();
+        let mut right: Vec<Pos2> = Vec::new();
+        for i in 0..n {
+            let (a, b) = (pts[i.saturating_sub(1)], pts[(i + 1).min(n - 1)]);
+            let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+            let l = (dx * dx + dz * dz).sqrt().max(1e-3);
+            let (nx, nz) = (-dz / l * half, dx / l * half);
+            let p = pts[i];
+            if let (Some(l), Some(r)) = (camera.project(lift(p.0 + nx, p.1 + nz)), camera.project(lift(p.0 - nx, p.1 - nz))) {
+                left.push(l);
+                right.push(r);
+            }
+        }
+        if left.len() != n {
+            continue;
+        }
+        for i in 0..n - 1 {
+            painter.add(Shape::convex_polygon(vec![left[i], left[i + 1], right[i + 1], right[i]], theme::alpha(c, 0.2), Stroke::NONE));
+        }
+        // Closed outline: one side, then back along the other.
+        let mut rim = left.clone();
+        rim.extend(right.iter().rev());
+        rim.push(left[0]);
+        painter.add(Shape::line(rim.clone(), Stroke::new(3.2, theme::hexa(0x00000080))));
+        painter.add(Shape::line(rim, Stroke::new(1.4, theme::alpha(c, 0.85))));
+        let cut = (1000 - faultline_core::sim::Dig { secs: t.secs, ..Default::default() }.taken()) / 10;
+        let (cx, cz) = t.centre();
+        let (cx, cz) = (cx as f32 / 1000.0, cz as f32 / 1000.0);
+        if let Some(at) = camera.project(Vec3::new(cx, ground(g, cx, cz) + 0.4, cz)) {
+            let manned = t.manned.iter().flatten().count();
+            let what = match stage {
+                faultline_core::sim::DigStage::Trench => "TRENCH",
+                faultline_core::sim::DigStage::Wattle => "TRENCH + WALLS",
+                faultline_core::sim::DigStage::Sandbags => "SANDBAGGED",
+                faultline_core::sim::DigStage::Wire => "WIRED IN",
+                _ => "CAMOUFLAGED",
+            };
+            let label = format!("{what} · COVER −{cut}% · {manned}/{}", t.slots.len());
+            let tt = theme::txt(&label, theme::font(theme::W::Bold, 10.0), Color32::WHITE).spaced(0.08);
+            let sz = tt.size(ui.ctx());
+            let r = Rect::from_center_size(at + Vec2::new(0.0, 16.0), sz + Vec2::new(12.0, 5.0));
+            painter.rect_filled(r, 3.0, theme::hexa(0x05080bc8));
+            painter.rect_stroke(r, 3.0, Stroke::new(1.0, theme::alpha(c, 0.8)), egui::StrokeKind::Inside);
+            tt.paint(&painter, r.center(), Align2::CENTER_CENTER);
+        }
+    }
+    // Weapon reach of the selected units (and a hovered enemy), drawn over
+    // the ground: a unit on a hill reaches further downhill, so the ring
+    // bulges toward lower ground and turns gold where it does.
+    {
+        let mut shown = 0;
+        let ring_for: Vec<EntityId> = sel.iter().copied().chain(hover.filter(|h| !sel.contains(h))).collect();
+        for id in ring_for {
+            let Some(e) = g.entities.get(&id) else { continue };
+            if shown >= 10
+                || e.kind != EntityKind::Unit
+                || e.spec.damage == 0
+                || e.spec.range_milli <= 0
+                || faultline_core::airborne(e)
+                || e.inside.is_some()
+                || !marks.iter().any(|mk| mk.id == id)
+            {
+                continue;
+            }
+            shown += 1;
+            use faultline_core::sim::elevation as el;
+            let direct = el::direct_fire(e.spec.damage_kind) && e.spec.min_range_milli == 0;
+            let h0 = g.terrain_height_at(e.x, e.z).unwrap_or(0.0).max(0.0);
+            let (ux, uz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            let base = e.spec.range_milli as f32 / 1000.0;
+            const N: usize = 72;
+            let mut pts: Vec<(Pos2, bool)> = Vec::with_capacity(N);
+            let mut furthest: Option<(f32, Pos2)> = None;
+            for i in 0..N {
+                let a = i as f32 / N as f32 * std::f32::consts::TAU;
+                let (bx, bz) = (ux + a.cos() * base, uz + a.sin() * base);
+                let k = if direct {
+                    let dh = h0 - g.terrain_height_at(milli(bx), milli(bz)).unwrap_or(0.0).max(0.0);
+                    el::range_mult(dh) as f32
+                } else {
+                    1.0
+                };
+                let r = base * k;
+                let (x, z) = (ux + a.cos() * r, uz + a.sin() * r);
+                if let Some(p) = camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z)) {
+                    pts.push((p, k > 1.02));
+                    if k > 1.02 && furthest.is_none_or(|f| k > f.0) {
+                        furthest = Some((k, p));
+                    }
+                }
+            }
+            if pts.len() < N {
+                continue;
+            }
+            let own = e.owner == me && !m.spectate;
+            let plain = if own { theme::hexa(0xffffffa0) } else { theme::hexa(0xff8070a0) };
+            let all: Vec<Pos2> = pts.iter().map(|p| p.0).collect();
+            painter.add(Shape::Path(egui::epaint::PathShape::closed_line(all, Stroke::new(3.0, theme::hexa(0x00000070)))));
+            for i in 0..N {
+                let (a, up_a) = pts[i];
+                let (b, up_b) = pts[(i + 1) % N];
+                let col = if up_a || up_b { theme::GOLD } else { plain };
+                painter.line_segment([a, b], Stroke::new(if up_a || up_b { 2.2 } else { 1.4 }, col));
+            }
+            if let Some((k, p)) = furthest {
+                // The reach it would have on flat ground, dashed, to compare.
+                let flat: Vec<Pos2> = (0..N)
+                    .filter_map(|i| {
+                        let a = i as f32 / N as f32 * std::f32::consts::TAU;
+                        let (x, z) = (ux + a.cos() * base, uz + a.sin() * base);
+                        camera.project(Vec3::new(x, ground(g, x, z) + 0.3, z))
+                    })
+                    .collect();
+                if flat.len() == N {
+                    for i in (0..N).step_by(2) {
+                        painter.line_segment([flat[i], flat[(i + 1) % N]], Stroke::new(1.2, theme::hexa(0xffffff70)));
+                    }
+                }
+                let t = format!("▲ +{:.0}% RANGE", (k - 1.0) * 100.0);
+                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), theme::GOLD).spaced(0.08), p + Vec2::new(0.0, -8.0), Align2::CENTER_BOTTOM);
+            }
+        }
+    }
+    // Targets your side has marked: orange corner brackets that pulse, and
+    // the damage bonus every weapon gets against them on the hovered one.
+    if !m.spectate {
+        let pulse = 1.0 + 0.08 * ((time * 5.0).sin() * 0.5 + 0.5);
+        let c = theme::hex(0xff8a1f);
+        let bonus = (faultline_core::sim::MARKED_TAKEN - 1000) / 10;
+        for mk in &marks {
+            let Some(e) = g.entities.get(&mk.id) else { continue };
+            let tm = g.players.get(e.owner).map_or(255, |p| p.team);
+            if tm == my_team || g.players.get(e.owner).is_none() || !e.tac.painted_by(my_team, g.tick) || e.tac.gps_until > g.tick {
+                continue;
+            }
+            let s = (mk.r * 1.05 + 6.0) * pulse;
+            let arm = (s * 0.45).clamp(5.0, 16.0);
+            let o = mk.at;
+            for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let corner = o + Vec2::new(sx * s, sy * s);
+                let path = vec![corner - Vec2::new(sx * arm, 0.0), corner, corner - Vec2::new(0.0, sy * arm)];
+                painter.add(Shape::line(path.clone(), Stroke::new(4.6, theme::hexa(0x000000a0))));
+                painter.add(Shape::line(path, Stroke::new(2.4, c)));
+            }
+            if hover == Some(mk.id) || sel.contains(&mk.id) {
+                let t = format!("◆ MARKED · +{bonus}% DAMAGE TAKEN");
+                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), o + Vec2::new(0.0, s + 4.0), Align2::CENTER_TOP);
+            }
+        }
+    }
     // Where the selected units are headed: a faint line to each goal.
     if !m.spectate {
         let dashed = |painter: &egui::Painter, a: Pos2, b: Pos2, c: Color32| {
@@ -1639,6 +1864,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if bar {
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+            // On high ground: a gold chip at the left of the bar.
+            if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h)).is_some() {
+                let chip = Rect::from_center_size(pos2(x - 9.0, y + 2.0), Vec2::new(13.0, 11.0));
+                painter.rect_filled(chip, 3.0, theme::GOLD);
+                painter.text(chip.center(), Align2::CENTER_CENTER, "▲", egui::FontId::proportional(9.0), theme::hex(0x1a1204));
+            }
         }
         if e.vet > 0 && !mk.building {
             for i in 0..e.vet {

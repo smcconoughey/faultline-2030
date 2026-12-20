@@ -28,6 +28,7 @@ mod looks;
 mod menu;
 mod prefs;
 mod props;
+mod soundtrack;
 mod theme;
 mod people;
 mod trenches;
@@ -1042,6 +1043,12 @@ impl App {
                                 .collect();
                         }
                     }
+                    // FL_PICK=1: select only side 0's first duel unit (its HUD
+                    // card, high-ground chip and range ring in screenshots).
+                    if std::env::var("FL_PICK").is_ok() && std::env::var("FL_DUEL").is_ok() {
+                        let g = m.game();
+                        m.sel = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit && e.spec.damage > 0).map(|e| e.id).max().into_iter().collect();
+                    }
                     // FL_SHOW=<ids>: a parade of those units (player 0) on open
                     // ground in front of its base, camera on them (screenshots).
                     if let Ok(list) = std::env::var("FL_SHOW") {
@@ -1513,6 +1520,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
+        soundtrack::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         let screen = ctx.content_rect();
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
