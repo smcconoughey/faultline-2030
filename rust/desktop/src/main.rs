@@ -1032,6 +1032,12 @@ impl App {
                                 .collect();
                         }
                     }
+                    // FL_PICK=1: select only side 0's first duel unit (its HUD
+                    // card, high-ground chip and range ring in screenshots).
+                    if std::env::var("FL_PICK").is_ok() && std::env::var("FL_DUEL").is_ok() {
+                        let g = m.game();
+                        m.sel = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit && e.spec.damage > 0).map(|e| e.id).max().into_iter().collect();
+                    }
                     // FL_SHOW=<ids>: a parade of those units (player 0) on open
                     // ground in front of its base, camera on them (screenshots).
                     if let Ok(list) = std::env::var("FL_SHOW") {
