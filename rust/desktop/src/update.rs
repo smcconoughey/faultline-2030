@@ -725,8 +725,22 @@ fn cleanup() {
 
 /* ---------- threads ---------- */
 
+/// A copy that Steam installs and updates: built for the Steam depot
+/// (`FL_STEAM=1` at build time) or started by the Steam client, which sets
+/// `SteamAppId`. Such a copy never looks for or installs builds itself.
+pub fn steam() -> bool {
+    const BUILT_FOR_STEAM: bool = match option_env!("FL_STEAM") {
+        Some(v) => !v.is_empty() && !matches!(v.as_bytes(), b"0"),
+        None => false,
+    };
+    BUILT_FOR_STEAM || std::env::var_os("SteamAppId").is_some() || std::env::var_os("SteamGameId").is_some()
+}
+
 /// Once per launch: tidy up after an update and look for a newer build.
 pub fn start() {
+    if steam() {
+        return;
+    }
     let (toast, installed) = read_marker();
     {
         let mut s = st();
@@ -785,6 +799,9 @@ fn start_install(manual: bool) {
 /* ---------- GUI ---------- */
 
 pub fn open() {
+    if steam() {
+        return;
+    }
     let blocked = if platform().is_some() { target().err() } else { None };
     let mut s = st();
     s.open = true;
@@ -795,6 +812,10 @@ pub fn open() {
 }
 
 fn build_label() -> String {
+    if steam() {
+        let v = env!("CARGO_PKG_VERSION");
+        return if BUILD.is_empty() { format!("Version {v}") } else { format!("Version {v} · {}", short(BUILD)) };
+    }
     match (BUILD.is_empty(), CI) {
         (true, _) => "Development build".into(),
         (false, true) => format!("Build {}", short(BUILD)),
@@ -812,8 +833,8 @@ pub fn menu_badge(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect) {
     let at = pos2(screen.left() + 34.0, screen.bottom() - 28.0);
     let label = txt(&build_label(), font(W::Regular, 11.0), theme::DIM).spaced(0.1);
     let r = Align2::LEFT_BOTTOM.anchor_size(at, label.size(ui.ctx()));
-    let resp = ui.interact(r.expand(6.0), ui.scope_id().with("build"), Sense::click());
-    if resp.hovered() {
+    let resp = ui.interact(r.expand(6.0), ui.scope_id().with("build"), if steam() { Sense::hover() } else { Sense::click() });
+    if resp.hovered() && !steam() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     txt(&label.text, label.font.clone(), if resp.hovered() { theme::TX } else { theme::DIM }).spaced(0.1).paint(p, at, Align2::LEFT_BOTTOM);

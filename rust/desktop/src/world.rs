@@ -1180,7 +1180,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             } else if !seen {
                 Some("Only on ground your forces can see.".to_owned())
             } else {
-                Some("Insufficient funds.".to_owned())
+                Some("Not enough cash.".to_owned())
             };
             // Yards show the side their pier would take; off the coast, the
             // asked-for turn.
@@ -2229,7 +2229,7 @@ pub fn block_text(g: &Game, team: u8, b: PlaceBlock) -> String {
         PlaceBlock::Site => "Too close to a capture site.".into(),
         PlaceBlock::Edge => "Too close to the map edge.".into(),
         PlaceBlock::Ground => "Nothing can be built on that ground.".into(),
-        PlaceBlock::Clearable => "Trees or rock in the way: right-click them with a dozer to clear the ground first.".into(),
+        PlaceBlock::Clearable => "Trees or rock in the way. Right-click them with a builder to clear the ground first.".into(),
         PlaceBlock::Unexplored => "Scout that ground first.".into(),
         PlaceBlock::Building(id) => match g.entities.get(&id) {
             Some(e) if g.sees(team, e) => {

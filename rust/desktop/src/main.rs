@@ -401,14 +401,17 @@ impl Match {
                 });
                 let text = match e {
                     _ if why.is_some() => why.unwrap_or_default(),
-                    faultline_core::GameError::InsufficientCredits => "Insufficient funds.".to_owned(),
+                    faultline_core::GameError::InsufficientCredits => "Not enough cash.".to_owned(),
                     faultline_core::GameError::PowerUnavailable => "That power is not ready.".to_owned(),
-                    faultline_core::GameError::InvalidBuilding => "Cannot build there.".to_owned(),
-                    faultline_core::GameError::InvalidCommand if afloat => "No beach in reach.".to_owned(),
+                    faultline_core::GameError::InvalidBuilding => "You can't build there.".to_owned(),
+                    faultline_core::GameError::InvalidCommand if afloat => "No beach close enough to land on.".to_owned(),
                     faultline_core::GameError::InvalidCommand if queueing => {
-                        format!("Cannot build there, or the builder's queue is full ({} sites).", faultline_core::BUILD_QUEUE)
+                        format!("You can't build there, or the builder already has {} sites waiting.", faultline_core::BUILD_QUEUE)
                     }
-                    other => format!("Order refused: {other:?}."),
+                    other => {
+                        eprintln!("order refused: {other:?}");
+                        "That order can't be carried out.".to_owned()
+                    }
                 };
                 self.msg(&text, MsgKind::Warn, Some("deny"));
                 false
@@ -499,11 +502,11 @@ impl Match {
                     let waiting = h.waiting_for();
                     match waiting.first() {
                         Some((p, left)) if !left.is_zero() => format!(
-                            "Paused: waiting for {} to reconnect ({} s, then a computer takes over).",
+                            "Paused: waiting for {} to reconnect ({} s, then the AI takes over).",
                             seat_name(&self.seats, *p),
                             left.as_secs()
                         ),
-                        Some((p, _)) => format!("Paused: syncing {}.", seat_name(&self.seats, *p)),
+                        Some((p, _)) => format!("Paused: bringing {} back in sync.", seat_name(&self.seats, *p)),
                         None => "Paused.".into(),
                     }
                 } else {
@@ -570,7 +573,7 @@ impl Match {
         }
         for p in to_ai {
             let name = seat_name(&self.seats, p);
-            notes.push((format!("{name} left. A computer player takes over."), MsgKind::Warn));
+            notes.push((format!("{name} left. The AI takes over their forces."), MsgKind::Warn));
             if let Some(s) = self.seats.get_mut(p) {
                 s.ai = Some(faultline_core::TAKEOVER_LEVEL);
                 if !s.name.ends_with(" (AI)") {
@@ -758,7 +761,7 @@ impl Match {
         }
     }
 
-    /// "We are under attack!" when one of our buildings or support units
+    /// "Under attack!" when one of our buildings or support units
     /// is hit, at most every 12 s (the JS `attacked` event).
     fn under_attack(&mut self) {
         let tick = self.src.game().tick;
@@ -776,7 +779,7 @@ impl Match {
         if let Some((x, z)) = hit.map(|e| (e.x, e.z)) {
             self.warned = Some(tick);
             self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
-            self.msg("We are under attack! (Space)", MsgKind::Warn, None);
+            self.msg("Under attack! Press Space to look.", MsgKind::Warn, None);
             self.alert_ping(x, z, theme::hex(0xff4030));
             audio::play(audio::Sfx::Alert);
         }
@@ -832,6 +835,7 @@ impl App {
         theme::install_fonts(&cc.egui_ctx);
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
+            theme::install_text_styles(style);
             let v = &mut style.visuals;
             v.panel_fill = theme::BG;
             v.window_fill = theme::PAN;
@@ -905,6 +909,16 @@ impl App {
         // FL_OPTIONS=1 opens the Options screen (screenshots).
         if std::env::var_os("FL_OPTIONS").is_some() {
             app.screen = Screen::Options;
+        }
+        // FL_SCREEN=help|credits|record|campaign opens that menu screen (screenshots).
+        if let Ok(s) = std::env::var("FL_SCREEN") {
+            match s.as_str() {
+                "help" => app.screen = Screen::Help,
+                "credits" => app.screen = Screen::Credits,
+                "record" => app.screen = Screen::Record,
+                "campaign" => app.screen = Screen::Campaign,
+                _ => {}
+            }
         }
         // FL_MULTI=1 opens the Multiplayer screen (screenshots).
         if std::env::var_os("FL_MULTI").is_some() {
@@ -1503,7 +1517,7 @@ impl App {
 pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     let active: Vec<&menu::Slot> = setup.slots.iter().filter(|s| s.kind != menu::SlotKind::Closed).collect();
     if active.len() < 2 {
-        return Err("Need at least two players on different teams.".into());
+        return Err("You need at least two players on different teams.".into());
     }
     let mut seed = setup.seed;
     let mut roll = |n: usize| {
@@ -1519,7 +1533,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
     distinct.sort();
     distinct.dedup();
     if distinct.len() < 2 {
-        return Err("Need at least two players on different teams.".into());
+        return Err("You need at least two players on different teams.".into());
     }
     let factions: Vec<Faction> = active
         .iter()
@@ -1559,7 +1573,7 @@ pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
         .filter(|(_, s)| s.kind != menu::SlotKind::Closed)
         .map(|(i, _)| Some(i))
         .collect();
-    let mut game = Game::new_on_map_at(cfg, &setup.map, &spots).map_err(|e| format!("Could not load the map: {e:?}"))?;
+    let mut game = Game::new_on_map_at(cfg, &setup.map, &spots).map_err(|e| format!("This map could not be loaded ({e:?}). Try another map."))?;
     for (i, g) in generals.iter().enumerate() {
         game.set_general(i, g).ok();
     }
@@ -1774,7 +1788,7 @@ impl eframe::App for App {
         }
         menu::screens(ui, self);
         if let Some(note) = self.gfx_note.clone() {
-            egui::Window::new("Graphics")
+            egui::Window::new("Graphics set to Low")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 16.0))

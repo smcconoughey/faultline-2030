@@ -299,13 +299,13 @@ pub fn lv_pct(xp: u64) -> Lv {
 pub fn title(lv: u32) -> &'static str {
     title_for_level(lv)
 }
-/// "Sergeant at level 4": the next title up.
+/// "Next: Sergeant at level 4": the next title up.
 pub fn next_title(lv: u32) -> String {
     let mut k = lv + 1;
     while title(k) == title(lv) && k < lv + 12 {
         k += 1;
     }
-    format!("{} at level {k}", title(k))
+    format!("Next: {} at level {k}", title(k))
 }
 
 fn rand(n: usize) -> usize {

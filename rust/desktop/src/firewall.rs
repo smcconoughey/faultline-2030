@@ -28,7 +28,7 @@ impl Rule {
             Rule::NotNeeded => String::new(),
             Rule::Checking => "Windows Firewall: checking…".into(),
             Rule::Allowed => "Windows Firewall: Faultline may accept incoming games.".into(),
-            Rule::Blocked(why) => format!("Windows Firewall: {why}. Internet games still connect; LAN and direct guests may not."),
+            Rule::Blocked(why) => format!("Windows Firewall: {why}. Internet games still connect; players on your network may not."),
             Rule::Unknown(why) => format!("Windows Firewall: could not check ({why})."),
         }
     }

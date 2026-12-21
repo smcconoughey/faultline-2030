@@ -6,7 +6,7 @@ The one sentence leads every page, listing and trailer card, word for word:
 
 ## Short description (up to 300 characters)
 
-Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground. Six nations, real 2030 hardware, fifteen maps, bots and online play.
+Faultline 2030 is the RTS where you win by seeing first, striking at range, and holding the ground. Six nations, real 2030 hardware, a six-mission campaign, seventeen maps, four AI levels and online play.
 
 ## About the game
 
@@ -30,7 +30,9 @@ Every nation is a different answer to the same sentence:
 - **The kill chain.** Scouts, drones and agents mark targets for artillery, rockets and aircraft; jammers, decoys and point defense break the chain.
 - **Logistics bite.** An army bigger than its supply chain costs upkeep.
 - **Land, sea and air.** Four ships per nation, airships, drones, autonomous wingmen and superweapons.
-- **Fifteen maps** for 2 to 8 players, four bot levels, LAN and internet multiplayer, a career with medals and after-action reports.
+- **A six-mission campaign** with Task Force Kestrel that teaches the kill chain one piece at a time: build and capture, high ground, trenches, marking for artillery, the fleet, and logistics.
+- **Seventeen maps** for 2 to 8 players, four AI levels, LAN and internet multiplayer with invites that need no setup, replays with every player's view, and a career with medals, contracts and after-action reports.
+- **Easy to read.** Interface size, text size and unit size options, a paged How to play with every control, and tooltips that give ranges in metres and times in seconds.
 
 ## Fiction note
 

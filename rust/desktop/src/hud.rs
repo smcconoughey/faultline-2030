@@ -268,9 +268,9 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             let victim = g.entities.get(&target).map(|e| e.owner);
             let my_team = g.players.get(me).map(|p| p.team);
             if attacker.is_some_and(mine) {
-                m.msg("Saboteur: charge went off. The target is knocked offline.", MsgKind::Good, Some("sabo"));
+                m.msg("Saboteur: the charge went off. The target is knocked offline.", MsgKind::Good, Some("sabo"));
             } else if !spec && victim.is_some_and(|v| g.players.get(v).map(|p| p.team) == my_team) {
-                m.msg("Sabotage! A charge went off inside our lines. Look for the saboteur among the civilians.", MsgKind::Warn, Some("sabo"));
+                m.msg("Sabotage! A charge went off inside your lines. Look for the saboteur among the civilians.", MsgKind::Warn, Some("sabo"));
                 m.alert_ping(at.0, at.1, theme::hex(0xff6040));
             }
         }
@@ -285,7 +285,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             if mine(owner) {
                 m.msg(&format!("Spy balloon uplink: {what}."), MsgKind::Good, Some("spyb"));
             } else if mine(victim) {
-                m.msg(&format!("Spy balloon overhead! It hacked us: {what}. Shoot it down."), MsgKind::Warn, Some("spyb"));
+                m.msg(&format!("Enemy spy balloon overhead: {what}. Shoot it down!"), MsgKind::Warn, Some("spyb"));
                 m.alert_ping(at.0, at.1, theme::hex(0xff4030));
             }
         }
@@ -380,7 +380,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Strategic points: {pct}% of the way to victory{left}."), MsgKind::Good, None);
             } else {
                 m.msg(
-                    &format!("Warning: the enemy is {pct}% of the way to a strategic victory{left}. The match ends when their meter fills, however the fighting goes. Capture their derricks with infantry, or park troops on them to stop their points."),
+                    &format!("Warning: the enemy is {pct}% of the way to a strategic victory{left}. A full meter ends the match. Take their derricks with infantry, or put troops on them, to stop the count."),
                     MsgKind::Warn,
                     None,
                 );
@@ -458,7 +458,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::LowPower { owner, active } => {
             if mine(owner) && active {
-                m.msg("Low power. Production slowed, defenses offline.", MsgKind::Warn, Some("lp"));
+                m.msg("Low power: production is slowed and defenses are offline. Build more power.", MsgKind::Warn, Some("lp"));
             }
         }
         GameEvent::UnitProduced { owner, unit_id, .. } => {
@@ -574,7 +574,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 .map_or(if building { "Building" } else { "Unit" }, |d| cat::s(d, "name"))
                 .to_owned();
             if mine(to) {
-                m.msg(&format!("{name} has come over to our side."), MsgKind::Good, Some("defect"));
+                m.msg(&format!("{name} has come over to your side."), MsgKind::Good, Some("defect"));
                 m.alert_ping(at.0, at.1, theme::hex(0x7fd0ff));
             } else if mine(from) {
                 m.msg(&format!("{name} has been turned by the enemy!"), MsgKind::Warn, Some("defect"));
@@ -585,9 +585,9 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             let name = m.src.game().entities.get(&id).and_then(|e| e.catalog_id.clone());
             let name = name.as_deref().and_then(|c| cat::cat().unit(c)).map_or("Ship", |d| cat::s(d, "name")).to_owned();
             if mine(to) {
-                m.msg(&format!("Boarders took the {name}! She sails under our flag now."), MsgKind::Good, Some("defect"));
+                m.msg(&format!("Boarders took the {name}. She sails under your flag now."), MsgKind::Good, Some("defect"));
             } else if mine(from) {
-                m.msg(&format!("Pirates boarded our {name}!"), MsgKind::Warn, Some("defect"));
+                m.msg(&format!("Pirates boarded your {name}!"), MsgKind::Warn, Some("defect"));
             }
         }
         GameEvent::Hacking { victim, id, at, secs, .. } => {
@@ -739,6 +739,14 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     let r = Rect::from_min_size(screen.min, Vec2::new(screen.width(), 38.0));
     theme::vgrad(p, r, 0.0, &[(0.0, hexa(0x10161dee)), (0.7, hexa(0x10161dbb)), (1.0, hexa(0x10161d00))]);
     let cy = r.center().y;
+    // The right side first (menu, window, clock, points), so the left side
+    // knows where it has to stop and can drop its least useful parts.
+    let limit = top_bar_right(ui, p, m, r);
+    // Whatever still does not fit is cut at the limit rather than drawn
+    // over the clock and the points meter.
+    let clipped = p.with_clip_rect(Rect::from_min_max(r.min, pos2(limit + 12.0, r.bottom())));
+    let p = &clipped;
+    let ts = theme::text_scale();
     let mut x = r.left() + 14.0;
     let pl = m.me_player().clone();
     if m.spectate {
@@ -756,8 +764,13 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             gen.map_or("", |g| cat::s(g, "title")),
             pl.rank
         );
-        let w2 = txt(&small, font(W::Regular, 10.5), theme::DIM).spaced(0.04).paint(p, pos2(w.right() + 8.0, cy + 0.5), Align2::LEFT_CENTER);
-        x = w2.right() + 18.0;
+        // The general's line is the first thing to go on a narrow screen.
+        let gen_t = txt(&small, font(W::Regular, 10.5), theme::DIM).spaced(0.04);
+        x = w.right() + 18.0;
+        if w.right() + 8.0 + gen_t.size(&ctx).x + 560.0 * ts < limit {
+            let w2 = gen_t.paint(p, pos2(w.right() + 8.0, cy + 0.5), Align2::LEFT_CENTER);
+            x = w2.right() + 18.0;
+        }
         // Cash, easing toward the real figure.
         let s = &mut m.hud.shown_cash;
         *s += (pl.credits as f32 - *s) * (dt * 10.0).min(1.0);
@@ -800,10 +813,14 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             let sr = txt(&t, font(W::Semi, 11.0), if st.band > 0 { c } else { theme::DIM }).spaced(0.06).paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
             x = sr.right() + 18.0;
         }
+        let uses_power_now = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
         // The nation's opening window: its line and the clock; hover for the plan.
         if let Some(left) = m.src.game().opening_left(m.me) {
             let op = &cat::faction(pl.faction)["opening"];
-            let t = format!("Opening {} · {}", theme::clock(left as f64), cat::s(op, "win"));
+            let long = format!("Opening {} · {}", theme::clock(left as f64), cat::s(op, "win"));
+            let short = format!("Opening {}", theme::clock(left as f64));
+            let room = limit - x - if uses_power_now { 300.0 * ts } else { 120.0 * ts };
+            let t = if txt(&long, font(W::Semi, 11.0), acc).spaced(0.06).size(&ctx).x <= room { long } else { short };
             let or = txt(&t, font(W::Semi, 11.0), acc).spaced(0.06).paint(p, pos2(x, cy), Align2::LEFT_CENTER);
             let plan = cat::s(op, "plan").to_owned();
             ui.interact(or.expand(4.0), ui.scope_id().with("opening_chip"), egui::Sense::hover()).on_hover_text(plan);
@@ -832,7 +849,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         }
         // Bandwidth for autonomous units.
         let (cap, used) = m.src.game().bandwidth(m.me);
-        if cap > 0 || used > 0 {
+        if (cap > 0 || used > 0) && x + 150.0 < limit {
             let l = txt("Bandwidth", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
             let c = if used > cap { hex(0xf05545) } else { theme::TX };
             let t = txt(&format!("{used} / {cap}"), font(W::Regular, 11.0), c).paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
@@ -844,13 +861,20 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             let step = (((sc as f32 - m.hud.score_shown as f32) * (dt * 6.0).min(1.0)).ceil() as u32).max(1);
             m.hud.score_shown = (m.hud.score_shown + step).min(sc);
         }
-        let l = txt("Score", font(W::Semi, 10.0), theme::DIM).spaced(0.14).upper().paint(p, pos2(x, cy + 1.0), Align2::LEFT_CENTER);
-        txt(&theme::thousands(m.hud.score_shown as i64), font(W::Bold, 15.0), theme::GOLD)
-            .spaced(0.04)
-            .paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
+        if x + 130.0 < limit {
+            let l = txt("Score", font(W::Semi, 10.0), theme::DIM).spaced(0.14).upper().paint(p, pos2(x, cy + 1.0), Align2::LEFT_CENTER);
+            txt(&theme::thousands(m.hud.score_shown as i64), font(W::Bold, 15.0), theme::GOLD)
+                .spaced(0.04)
+                .paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
+        }
     }
-    let _ = x;
-    // Right side: clock, fullscreen, menu.
+}
+
+/// Right end of the top bar: menu, fullscreen, clock and the strategic
+/// points meter. Returns the x where the left side must stop.
+fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect) -> f32 {
+    let ctx = ui.ctx().clone();
+    let cy = r.center().y;
     let mut rx = r.right() - 14.0;
     let menu_w = theme::tb_width(&ctx, "Menu");
     let mr = Rect::from_min_size(pos2(rx - menu_w, cy - 12.0), Vec2::new(menu_w, 24.0));
@@ -867,6 +891,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     }
     rx = fr.left() - 18.0;
     let ck = txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), theme::DIM).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
+    let mut limit = ck.left() - 24.0;
     // Strategic points meter: our bar above, the strongest enemy's below.
     let g = m.src.game();
     if g.vp.on {
@@ -884,12 +909,18 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(k(mine), 3.5)), 0.0, hex(0x4ade80));
         p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 4.5), Vec2::new(k(foe), 3.5)), 0.0, hex(0xf05545));
         let lb = txt("Points", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
+        limit = lb.left() - 24.0;
         // An enemy filling the meter wins whatever the armies look like: show the clock.
         let lead = g.vp.lead.filter(|t| *t != team);
         if let Some(s) = lead.and_then(|t| g.points_eta(t)).filter(|s| *s <= 300) {
-            txt(&format!("Enemy wins on points in {}", theme::clock(s as f64)), font(W::Semi, 11.0), theme::BAD).paint(p, pos2(lb.left() - 10.0, cy), Align2::RIGHT_CENTER);
+            let warn = txt(&format!("Enemy wins on points in {}", theme::clock(s as f64)), font(W::Semi, 11.0), theme::BAD);
+            if lb.left() - 10.0 - warn.size(&ctx).x > r.center().x {
+                let wr = warn.paint(p, pos2(lb.left() - 10.0, cy), Align2::RIGHT_CENTER);
+                limit = wr.left() - 24.0;
+            }
         }
     }
+    limit
 }
 
 fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
@@ -1309,12 +1340,12 @@ fn lock_text(m: &Match, s: &faultline_core::PowerSlot) -> String {
     if let Some(b) = g.entities.values().find(|b| b.owner == m.me && b.research.as_ref().is_some_and(|r| r.id == s.id)) {
         let r = b.research.as_ref().unwrap();
         return format!(
-            "Researching at the {bn}: {}s left.",
+            "Researching at the {bn}: {} s left.",
             (r.ticks_left as f64 / faultline_core::TICKS_PER_SECOND as f64).ceil()
         );
     }
     let rt = p.map_or(0.0, |p| cat::n(p, "rt"));
-    format!("Research it at the {bn} for ${} ({rt}s).", theme::thousands(res))
+    format!("Research it at the {bn} for ${} ({rt} s).", theme::thousands(res))
 }
 
 fn press(m: &mut Match, b: &Btn, shift: bool) {
@@ -1399,13 +1430,13 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
             cost,
             Tip {
                 title: format!("{} · {}", cat::s(d, "name"), cat::s(u, "name")),
-                cls: format!("Unit upgrade {tier} · ${} · {}s", theme::thousands(cost as i64), cat::n(u, "time")),
+                cls: format!("Unit upgrade {tier} · ${} · {} sec", theme::thousands(cost as i64), cat::n(u, "time")),
                 desc: format!("{} Applies to {} already in the field and every one built afterwards.", cat::s(u, "desc"), cat::s(d, "name")),
                 cost: Some(cost),
                 req: if let Some(why) = blocker.clone() {
                     why
                 } else if b.research.is_some() && !here {
-                    "This building is already researching".into()
+                    "This building is already researching something.".into()
                 } else {
                     String::new()
                 },
@@ -1511,14 +1542,14 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     cat::s(p, "name"),
                     Tip {
                         title: format!("Research {}", cat::s(p, "name")),
-                        cls: format!("Power · ${} · {}s", theme::thousands(res as i64), cat::n(p, "rt")),
+                        cls: format!("Power · ${} · {} sec", theme::thousands(res as i64), cat::n(p, "rt")),
                         desc: cat::s(p, "desc").into(),
                         req: if s.tier > pl.rank {
                             format!("Needs command rank {}", s.tier)
                         } else if s.tier >= 2 && !has_tech {
                             format!("Needs a {}", cat::role_name(f, "tech"))
                         } else if b.research.is_some() && !here {
-                            "This building is already researching".into()
+                            "This building is already researching something.".into()
                         } else {
                             String::new()
                         },
@@ -1585,12 +1616,12 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     cat::s(u, "name"),
                     Tip {
                         title: cat::s(u, "name").into(),
-                        cls: format!("Faction upgrade · ${} · {}s", theme::thousands(cost as i64), cat::n(u, "time")),
+                        cls: format!("Faction upgrade · ${} · {} sec", theme::thousands(cost as i64), cat::n(u, "time")),
                         desc: format!("{} Applies to units already in the field and everything built afterwards.", cat::s(u, "desc")),
                         req: if let Some(why) = blocker.clone() {
                             why
                         } else if b.research.is_some() && !here {
-                            "This building is already researching".into()
+                            "This building is already researching something.".into()
                         } else {
                             String::new()
                         },
@@ -1700,7 +1731,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                             cls: format!(
                                 "{}{}",
                                 cat::s(ch, "title"),
-                                if swap > 0.0 { format!(" · switch every {swap}s") } else { " · permanent, pick one".into() }
+                                if swap > 0.0 { format!(" · switch every {swap} sec") } else { " · permanent, pick one".into() }
                             ),
                             desc: cat::s(o, "desc").into(),
                             ..Default::default()
@@ -2173,7 +2204,7 @@ fn bottom_bar(
                     Tip {
                         title: name.into(),
                         cls: format!("{cls} · F{}", i + 1),
-                        desc: format!("{} Recharge {rech}s.", pdef.map_or("", |d| cat::s(d, "desc"))),
+                        desc: format!("{} Recharge time {rech} s.", pdef.map_or("", |d| cat::s(d, "desc"))),
                         req: if locked { lock_text(m, s) } else { String::new() },
                         ..Default::default()
                     },
@@ -2221,7 +2252,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             pie(p, r, rad, b.progress, Color32::TRANSPARENT, hexa(0x000000a0));
         }
         // Name with a dark fade under it.
-        let nt = txt(&b.label, font(W::Semi, 10.0), if b.off { hex(0x8a96a2) } else { hex(0xeef3f7) }).width(r.width() - 6.0).rows(2);
+        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else { hex(0xeef3f7) }, r.width() - 6.0, ctx);
         let ns = nt.size(ctx);
         let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 15.0), r.max);
         theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
@@ -2400,14 +2431,15 @@ fn draw_power(
     } else if !ready {
         pie(p, r, rad, frac, hexa(0x000000c0), hexa(0x00000040));
     }
-    let nt = txt(name, font(W::Semi, 9.5), Color32::WHITE).width(r.width() - 6.0).rows(2);
+    let nt = theme::caption(name, W::Semi, 9.5, Color32::WHITE, r.width() - 6.0, ctx);
     let ns = nt.size(ctx);
     let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 13.0), r.max);
     theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
     theme::paint_shadowed(p, &nt, pos2(r.center().x, r.bottom() - 3.0), Align2::CENTER_BOTTOM);
-    let mid = pos2(r.center().x, r.top() + (r.height() - 16.0) / 2.0);
+    // Centre the status in the picture above the name band, below the F-key badge.
+    let mid = pos2(r.center().x, ((r.top() + 16.0 + band.top()) / 2.0).min(r.top() + (r.height() - 16.0) / 2.0));
     if locked {
-        let lt = txt(label, font(W::Bold, 8.5), hex(0xcfd8e0)).spaced(0.08).upper();
+        let lt = theme::fit_line(txt(label, font(W::Bold, 8.5), hex(0xcfd8e0)).spaced(0.08).upper(), r.width() - 6.0, ctx);
         if let Some(lk) = art.icons.lock(ctx) {
             let lr = Rect::from_center_size(mid + Vec2::new(0.0, -4.0), Vec2::splat(11.0));
             p.image(lk.id(), lr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), hex(0xcfd8e0));

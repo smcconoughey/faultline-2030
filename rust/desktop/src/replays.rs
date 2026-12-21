@@ -185,8 +185,8 @@ impl Match {
             recorded_by: human.then_some(self.me),
             kind: match &self.src {
                 Source::Local(_) => "Skirmish",
-                Source::Host(_) => "LAN host",
-                Source::Client(_) => "LAN guest",
+                Source::Host(_) => "Multiplayer host",
+                Source::Client(_) => "Multiplayer guest",
                 Source::Replay(_) => "Replay",
             }
             .into(),
