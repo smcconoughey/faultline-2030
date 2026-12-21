@@ -115,6 +115,8 @@ npm run desktop:debug    # debug build
 
 On Linux, install the ALSA headers first (`sudo apt-get install libasound2-dev`). Linux builds work but are not published.
 
+**Steam builds.** Set `FL_STEAM=1` when building the copy that goes into a Steam depot (`FL_STEAM=1 cargo build --manifest-path rust/desktop/Cargo.toml --release`). A Steam copy never checks GitHub for updates or offers to install one, hides the Updates button, and shows "Version x.y.z" (from `rust/desktop/Cargo.toml`) on the main menu. Any copy started by the Steam client (which sets `SteamAppId`) behaves the same way, so a normal build launched from Steam is safe too.
+
 The build embeds the photos in `art/`, rendered portraits in `rust/desktop/assets/portraits/`, textures in `tex/`, sounds in `audio/` and the exported models and maps in `rust/desktop/assets/` (see `rust/desktop/build.rs`). All of these are committed, so a plain `cargo run` needs nothing else.
 
 ### Regenerating data and assets

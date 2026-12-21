@@ -13,6 +13,8 @@ use std::sync::Mutex;
 pub struct Prefs {
     /// Interface zoom; 0 = automatic from the screen's resolution.
     pub ui_scale: f32,
+    /// Text size on top of the interface size: 1.0 standard, up to 1.3.
+    pub text_scale: f32,
     /// Multiplier on unit models (not buildings), 1.0 to 2.0.
     pub unit_scale: f32,
     /// Settings file revision, for one-off migrations of old defaults
@@ -42,6 +44,7 @@ impl Default for Prefs {
         let l = crate::audio::Levels::default();
         Self {
             ui_scale: 0.0,
+            text_scale: 1.0,
             unit_scale: UNIT_SCALE,
             rev: REV,
             master: l.master,
@@ -82,6 +85,11 @@ impl Prefs {
             self.ui_scale.clamp(0.0, 2.0)
         } else {
             0.0
+        };
+        self.text_scale = if self.text_scale.is_finite() && self.text_scale > 0.0 {
+            self.text_scale.clamp(1.0, 1.3)
+        } else {
+            1.0
         };
         self.master = unit(self.master, d.master);
         self.effects = unit(self.effects, d.effects);
@@ -134,6 +142,9 @@ pub fn get() -> Prefs {
             .and_then(|v| v.parse().ok())
         {
             p.unit_scale = v;
+        }
+        if let Some(v) = std::env::var("FL_TEXT_SCALE").ok().and_then(|v| v.parse().ok()) {
+            p.text_scale = v;
         }
         if let Some(v) = std::env::var("FL_VOLUME").ok().and_then(|v| v.parse().ok()) {
             p.master = v;
@@ -215,7 +226,13 @@ pub fn apply(ctx: &egui::Context) {
     if (ctx.zoom_factor() - z).abs() > 0.01 {
         ctx.set_zoom_factor(z);
     }
+    if (crate::theme::text_scale() - p.text_scale).abs() > 0.001 {
+        crate::theme::set_text_scale(p.text_scale);
+        ctx.style_mut_of(egui::Theme::Dark, crate::theme::install_text_styles);
+    }
 }
+
+const TEXT_STEPS: [(f32, &str); 3] = [(1.0, "Standard"), (1.15, "Large"), (1.3, "Largest")];
 
 const UI_STEPS: [(f32, &str); 8] = [
     (0.0, "Auto"),
@@ -232,7 +249,7 @@ fn heading(ui: &mut egui::Ui, t: &str) {
     ui.add_space(6.0);
     ui.label(
         egui::RichText::new(t.to_uppercase())
-            .size(12.0)
+            .size(crate::theme::readable(12.0))
             .strong()
             .color(crate::theme::ACC),
     );
@@ -273,8 +290,8 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     heading(ui, "Sound");
     if !crate::audio::available() {
         ui.label(
-            egui::RichText::new("No sound device found; the game is running silent.")
-                .size(12.0)
+            egui::RichText::new("No sound device found, so the game is silent.")
+                .size(crate::theme::readable(12.0))
                 .color(crate::theme::MID),
         );
     }
@@ -326,6 +343,22 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
                         .clicked()
                     {
                         p.ui_scale = v;
+                    }
+                }
+            });
+    });
+    row(ui, "Text size", |ui| {
+        let shown = TEXT_STEPS
+            .iter()
+            .find(|(v, _)| (v - p.text_scale).abs() < 0.01)
+            .map_or_else(|| format!("{:.0}%", p.text_scale * 100.0), |(_, l)| (*l).to_owned());
+        egui::ComboBox::from_id_salt("prefs_text_scale")
+            .width((w - 200.0).max(140.0))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (v, l) in TEXT_STEPS {
+                    if ui.selectable_label((v - p.text_scale).abs() < 0.01, l).clicked() {
+                        p.text_scale = v;
                     }
                 }
             });
@@ -394,7 +427,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         }
         ui.label(
             egui::RichText::new("Saved automatically.")
-                .size(11.0)
+                .size(crate::theme::readable(11.0))
                 .color(dim),
         );
     });

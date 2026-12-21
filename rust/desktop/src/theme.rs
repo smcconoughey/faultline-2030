@@ -15,7 +15,9 @@ pub const PAN: Color32 = hex(0x131a22);
 pub const PAN2: Color32 = hex(0x1b2530);
 pub const LINE: Color32 = hex(0x2c3a48);
 pub const TX: Color32 = hex(0xdfe7ee);
-pub const DIM: Color32 = hex(0x8a9aaa);
+/// Secondary text. Lifted from the CSS #8a9aaa so small print keeps a
+/// 7:1 contrast on the panels.
+pub const DIM: Color32 = hex(0x9fafbf);
 pub const GOLD: Color32 = hex(0xffd040);
 pub const OK: Color32 = hex(0x4ade80);
 pub const MID: Color32 = hex(0xfacc15);
@@ -53,7 +55,10 @@ pub fn hp_col(k: f32) -> Color32 {
     }
 }
 
-/// Font weights the CSS uses. Segoe UI on Windows, bundled Inter elsewhere.
+/// Font weights. The game always draws with its bundled Inter (and
+/// JetBrains Mono for key caps), so text looks the same on every platform
+/// and every Steam machine. Body text is Inter Medium: light text on dark
+/// panels reads thin at Regular weight.
 #[derive(Clone, Copy)]
 pub enum W {
     Regular,
@@ -63,7 +68,28 @@ pub enum W {
     Black,
     Mono,
 }
+
+/// Player's text size from Options, in thousandths (1000 = standard).
+static TEXT_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1000);
+pub fn set_text_scale(k: f32) {
+    let k = if k.is_finite() { k.clamp(0.9, 1.4) } else { 1.0 };
+    TEXT_SCALE.store((k * 1000.0).round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn text_scale() -> f32 {
+    TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+}
+
+/// Point size actually drawn for a design size. Small print is lifted
+/// toward 13 px (9 px labels draw at about 10.7, 12 px body at 12.6), so
+/// nothing in the game is set below a comfortable reading size; then the
+/// player's Text size option scales everything.
+pub fn readable(size: f32) -> f32 {
+    let lifted = if size < 13.0 { size + (13.0 - size) * 0.42 } else { size };
+    (lifted * text_scale() * 2.0).round() / 2.0
+}
+
 pub fn font(w: W, size: f32) -> FontId {
+    let size = readable(size);
     let name = match w {
         W::Regular => return FontId::proportional(size),
         W::Mono => "mono",
@@ -77,41 +103,15 @@ pub fn font(w: W, size: f32) -> FontId {
 
 pub fn install_fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
-    let mut add = |name: &str, data: FontData| {
-        defs.font_data.insert(name.into(), Arc::new(data));
+    let mut add = |name: &str, bytes: &'static [u8]| {
+        defs.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     };
-    let system = |files: &[&str]| -> Option<Vec<u8>> {
-        files.iter().find_map(|f| std::fs::read(f).ok())
-    };
-    let win = |f: &str| format!("C:\\Windows\\Fonts\\{f}");
-    let pick = |files: &[String], bundled: &'static [u8]| -> FontData {
-        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
-        system(&refs).map_or(FontData::from_static(bundled), FontData::from_owned)
-    };
-    add(
-        "w400",
-        pick(&[win("segoeui.ttf")], include_bytes!("../assets/fonts/Inter-Regular.otf")),
-    );
-    add(
-        "w600",
-        pick(&[win("seguisb.ttf")], include_bytes!("../assets/fonts/Inter-SemiBold.otf")),
-    );
-    add(
-        "w700",
-        pick(&[win("segoeuib.ttf")], include_bytes!("../assets/fonts/Inter-Bold.otf")),
-    );
-    add(
-        "w800",
-        pick(&[win("segoeuib.ttf")], include_bytes!("../assets/fonts/Inter-ExtraBold.otf")),
-    );
-    add(
-        "w900",
-        pick(&[win("seguibl.ttf")], include_bytes!("../assets/fonts/Inter-Black.otf")),
-    );
-    add(
-        "mono",
-        pick(&[win("consolab.ttf")], include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf")),
-    );
+    add("w500", include_bytes!("../assets/fonts/Inter-Medium.otf"));
+    add("w600", include_bytes!("../assets/fonts/Inter-SemiBold.otf"));
+    add("w700", include_bytes!("../assets/fonts/Inter-Bold.otf"));
+    add("w800", include_bytes!("../assets/fonts/Inter-ExtraBold.otf"));
+    add("w900", include_bytes!("../assets/fonts/Inter-Black.otf"));
+    add("mono", include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"));
     let fallback: Vec<String> = defs
         .families
         .get(&FontFamily::Proportional)
@@ -122,11 +122,26 @@ pub fn install_fonts(ctx: &egui::Context) {
         v.extend(fallback.iter().cloned());
         v
     };
-    defs.families.insert(FontFamily::Proportional, fam("w400"));
+    defs.families.insert(FontFamily::Proportional, fam("w500"));
+    defs.families.insert(FontFamily::Monospace, fam("mono"));
     for n in ["w600", "w700", "w800", "w900", "mono"] {
         defs.families.insert(FontFamily::Name(n.into()), fam(n));
     }
     ctx.set_fonts(defs);
+}
+
+/// Sizes for egui's own widgets (sliders, combo boxes, text fields and
+/// dialogs), matched to the hand-drawn screens and the Text size option.
+pub fn install_text_styles(style: &mut egui::Style) {
+    use egui::TextStyle as T;
+    style.text_styles = [
+        (T::Small, FontId::proportional(readable(12.0))),
+        (T::Body, FontId::proportional(readable(14.5))),
+        (T::Button, FontId::proportional(readable(14.5))),
+        (T::Heading, FontId::new(readable(20.0), FontFamily::Name("w800".into()))),
+        (T::Monospace, FontId::monospace(readable(13.0))),
+    ]
+    .into();
 }
 
 /// `--u`, `--gap` and `--bar` from the media queries.
@@ -179,8 +194,17 @@ pub fn txt(text: &str, font: FontId, color: Color32) -> Txt {
     }
 }
 impl Txt {
+    /// Letter spacing in em. Wide tracking makes small capitals hard to
+    /// read, so it is capped by size: 0.06 em under 13 px, 0.1 em under 22.
     pub fn spaced(mut self, em: f32) -> Self {
-        self.spacing = em;
+        let cap = if self.font.size < 13.0 {
+            0.06
+        } else if self.font.size < 22.0 {
+            0.1
+        } else {
+            em
+        };
+        self.spacing = em.min(cap);
         self
     }
     pub fn upper(mut self) -> Self {
@@ -207,6 +231,9 @@ impl Txt {
                 font_id: self.font.clone(),
                 extra_letter_spacing: self.spacing * self.font.size,
                 color: self.color,
+                // Wrapped paragraphs get open leading; single lines and
+                // two-line captions in buttons and tiles keep a tight box.
+                line_height: (self.rows > 1 && self.max_width >= 160.0).then_some(self.font.size * 1.38),
                 ..Default::default()
             },
         );
@@ -239,6 +266,36 @@ impl Txt {
         s
     }
 }
+/// A caption for a button or tile `w` wide, wrapped to two lines: the
+/// size steps down (to 80% at most) until its longest word fits, so a name
+/// like "Switchblade 600" is never split inside a word.
+pub fn caption(text: &str, weight: W, size: f32, color: Color32, w: f32, ctx: &egui::Context) -> Txt {
+    let mut s = size;
+    loop {
+        let widest = text
+            .split_whitespace()
+            .map(|word| txt(word, font(weight, s), color).size(ctx).x)
+            .fold(0.0, f32::max);
+        // With a larger Text size the tiles stay the same size, so the
+        // caption may give back what the option added.
+        if widest <= w || s <= size * 0.8 / text_scale() {
+            return txt(text, font(weight, s), color).width(w).rows(2);
+        }
+        s -= 0.5;
+    }
+}
+
+/// One line of text no wider than `w`: steps the size down (as far as
+/// 60%) until it fits.
+pub fn fit_line(t: Txt, w: f32, ctx: &egui::Context) -> Txt {
+    let design = t.font.size;
+    let mut t = t;
+    while t.size(ctx).x > w && t.font.size > design * 0.6 {
+        t.font.size -= 0.5;
+    }
+    t
+}
+
 /// Text with a soft dark outline (`text-shadow: 0 1px 3px #000`).
 pub fn paint_shadowed(p: &Painter, t: &Txt, pos: Pos2, align: Align2) -> Rect {
     let s = Txt {

@@ -27,7 +27,7 @@ pub struct ReplayCtl {
 pub fn open(path: &Path) -> Result<Match, String> {
     let r = replays::load(path)?;
     if cat::map(&r.info.map).is_none() {
-        return Err(format!("This replay is on a map this build does not have ({}).", r.info.map));
+        return Err(format!("This replay is on a map this version does not have ({}).", r.info.map));
     }
     let seats: Vec<Seat> = r.info.seats.iter().map(|s| Seat { name: s.name.clone(), color: s.color, ai: s.ai }).collect();
     let mut setup = crate::menu::Setup::new(&r.info.map);
@@ -283,9 +283,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
         pick = Some(None);
     }
     let hint = if all {
-        "Click a player (or 1-8) to see what they see · 0 all".to_owned()
+        "Click a player (or press 1-8) to see what they see · 0 for everyone".to_owned()
     } else {
-        format!("Seeing what {} sees · 0 for all", rows.get(m.me).map_or("", |l| l.name.as_str()))
+        format!("Seeing what {} sees · 0 for everyone", rows.get(m.me).map_or("", |l| l.name.as_str()))
     };
     txt(&hint, font(W::Regular, 10.0), theme::DIM).paint(&p, pos2(all_r.right() + 10.0, all_r.center().y), Align2::LEFT_CENTER);
     let _ = ctx;
@@ -319,7 +319,7 @@ fn replay_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect,
     txt(&format!("Replay · {}", ctl.title), font(W::Bold, 11.0), theme::ACC).spaced(0.08).upper().paint(p, pos2(r.left() + 12.0, r.top() + 7.0), Align2::LEFT_TOP);
     let status = match (target, desync) {
         (Some(_), _) => "Seeking…".to_owned(),
-        (None, Some(t)) => format!("Plays differently from {} on (recorded by another build)", replays::clock(t)),
+        (None, Some(t)) => format!("Plays differently from {} on (recorded by another version)", replays::clock(t)),
         _ if now >= end => "End of the recording".to_owned(),
         _ if m.paused => "Paused".to_owned(),
         _ => String::new(),

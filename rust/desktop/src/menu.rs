@@ -321,7 +321,7 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         theme::paint_shadowed(p, &txt(line, font(W::Regular, 15.0), theme::TX), pos2(screen.center().x, y + 20.0 * k as f32), Align2::CENTER_TOP);
     }
     y += 40.0 + 24.0;
-    let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Photo credits", false), ("Exit game", false)];
+    let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
         let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
         if theme::big_button(ui, r, label, *go) {
@@ -448,11 +448,11 @@ fn combo<T: Clone + PartialEq>(ui: &mut egui::Ui, r: Rect, id: impl std::hash::H
     let cur = opts.iter().find(|o| o.0 == *value).map_or(String::new(), |o| o.1.clone());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
     egui::ComboBox::from_id_salt(id)
-        .selected_text(egui::RichText::new(cur).size(13.0))
+        .selected_text(egui::RichText::new(cur).size(theme::readable(13.0)))
         .width(r.width() - 8.0)
         .show_ui(&mut child, |ui| {
             for (v, label) in opts {
-                if ui.selectable_label(*v == *value, egui::RichText::new(label).size(13.0)).clicked() {
+                if ui.selectable_label(*v == *value, egui::RichText::new(label).size(theme::readable(13.0))).clicked() {
                     *value = v.clone();
                     changed = true;
                 }
@@ -486,7 +486,7 @@ pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holde
     let mut picked = None;
     egui::Popup::menu(resp).show(|ui| {
         ui.set_min_width(4.0 * 38.0);
-        ui.label(egui::RichText::new("Player color").size(12.0).color(theme::DIM));
+        ui.label(egui::RichText::new("Player color").size(theme::readable(12.0)).color(theme::DIM));
         ui.add_space(2.0);
         let mut hover_text: Option<String> = None;
         for row in colors.chunks(4).enumerate() {
@@ -522,7 +522,7 @@ pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holde
                 }
             });
         }
-        ui.label(egui::RichText::new(hover_text.unwrap_or_else(|| colors.get(current).map_or(String::new(), |c| c.0.clone()))).size(12.0).color(theme::TX));
+        ui.label(egui::RichText::new(hover_text.unwrap_or_else(|| colors.get(current).map_or(String::new(), |c| c.0.clone()))).size(theme::readable(12.0)).color(theme::TX));
     });
     picked.filter(|c| *c != current)
 }
@@ -635,7 +635,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let mut kind = sl.kind;
         let mut kinds = vec![(SlotKind::You, "You".to_string())];
         if lan && i > 0 {
-            kinds.push((SlotKind::Guest, "LAN player".to_string()));
+            kinds.push((SlotKind::Guest, "Human player".to_string()));
         }
         for (k, (_, name)) in cat::difficulty_names().iter().enumerate() {
             kinds.push((SlotKind::Ai(k as u8), format!("{name} AI")));
@@ -715,12 +715,12 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         match s.slots.iter().find(|o| o.kind == SlotKind::You) {
             None => {
                 job.append("Observer mode.", 0.0, fmt(theme::TX, W::Bold));
-                job.append(" No human player: you will watch the bots fight with the whole map revealed.", 0.0, fmt(theme::DIM, W::Regular));
+                job.append(" No seat for you: watch the AI fight it out with the whole map revealed.", 0.0, fmt(theme::DIM, W::Regular));
             }
             Some(you) => match you.faction {
                 None => {
-                    job.append("Random faction.", 0.0, fmt(theme::TX, W::Bold));
-                    job.append(" Pick a faction to choose your general.", 0.0, fmt(theme::DIM, W::Regular));
+                    job.append("Random nation.", 0.0, fmt(theme::TX, W::Bold));
+                    job.append(" Pick a nation to choose your general.", 0.0, fmt(theme::DIM, W::Regular));
                 }
                 Some(f) => {
                     let fd = cat::faction(f);
@@ -819,7 +819,7 @@ fn h2(p: &egui::Painter, at: Pos2, t: &str, align: Align2) -> Rect {
 /// Rich paragraph: **bold** and ⟦key⟧ markup from assets/help.txt.
 fn rich(ctx: &egui::Context, text: &str, width: f32, size: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::default();
-    let plain = egui::TextFormat { font_id: font(W::Regular, size), color: theme::TX, line_height: Some(size * 1.6), ..Default::default() };
+    let plain = egui::TextFormat { font_id: font(W::Regular, size), color: theme::TX, line_height: Some(size * 1.55), ..Default::default() };
     let bold = egui::TextFormat { font_id: font(W::Bold, size), ..plain.clone() };
     let kbd = egui::TextFormat {
         font_id: font(W::Mono, size - 1.0),
@@ -857,35 +857,113 @@ fn rich(ctx: &egui::Context, text: &str, width: f32, size: f32) -> std::sync::Ar
     ctx.fonts_mut(|f| f.layout_job(job))
 }
 
-/// How to play. Returns true when Back is pressed.
-pub fn help_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect, _acc: Color32) -> bool {
+/// One page of How to play: a `# Title` line and the paragraphs under it.
+struct HelpPage {
+    title: &'static str,
+    paras: Vec<&'static str>,
+}
+fn help_pages() -> Vec<HelpPage> {
+    let mut pages: Vec<HelpPage> = Vec::new();
+    for block in include_str!("../assets/help.txt").split("\n\n") {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let body = match block.strip_prefix("# ") {
+            Some(rest) => {
+                let (t, b) = rest.split_once('\n').unwrap_or((rest, ""));
+                pages.push(HelpPage { title: t.trim(), paras: Vec::new() });
+                b.trim()
+            }
+            None => block,
+        };
+        if !body.is_empty() {
+            if pages.is_empty() {
+                pages.push(HelpPage { title: "How to play", paras: Vec::new() });
+            }
+            pages.last_mut().unwrap().paras.push(body);
+        }
+    }
+    pages
+}
+
+/// How to play: a list of pages on the left, the open page on the right.
+/// Lines written `keys :: what they do` are laid out as a two-column table.
+/// Returns true when Back is pressed.
+pub fn help_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect, acc: Color32) -> bool {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x05080bd9));
-    let w = 860.0f32.min(screen.width() - 40.0);
-    let paras: Vec<&str> = include_str!("../assets/help.txt").split("\n\n").collect();
-    let mut gals = Vec::new();
-    let mut h = 24.0 + 24.0 + 14.0;
-    for t in &paras {
-        let g = rich(&ctx, t.trim(), w - 60.0, 13.0);
-        h += g.size().y + 13.0;
-        gals.push(g);
-    }
-    h += 48.0 + 14.0 + 24.0;
-    let r = Rect::from_center_size(screen.center(), Vec2::new(w, h.min(screen.height() - 20.0)));
+    let pages = help_pages();
+    let id = egui::Id::new("fl-help-page");
+    // FL_HELP_PAGE=<n> opens on that page (screenshots).
+    let mut open: usize = ctx
+        .data(|d| d.get_temp(id))
+        .or_else(|| std::env::var("FL_HELP_PAGE").ok()?.parse().ok())
+        .unwrap_or(0).min(pages.len().saturating_sub(1));
+    let w = 1040.0f32.min(screen.width() - 40.0);
+    let h = 720.0f32.min(screen.height() - 40.0);
+    let r = Rect::from_center_size(screen.center(), Vec2::new(w, h));
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "How to play", Align2::LEFT_TOP);
-    let top = r.top() + 24.0 + 24.0 + 14.0;
-    let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
-    // The text scrolls when it is taller than the window.
-    let list = Rect::from_min_max(pos2(r.left() + 30.0, top), pos2(r.right() - 16.0, back.top() - 10.0));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
-    egui::ScrollArea::vertical().id_salt("helpl").show(&mut child, |ui| {
-        ui.spacing_mut().item_spacing.y = 13.0;
-        ui.set_width(list.width());
-        for g in gals {
-            ui.label(g);
+    let top = r.top() + 76.0;
+    let back = Rect::from_min_size(pos2(r.left() + 30.0, r.bottom() - 24.0 - 48.0), Vec2::new(210.0, 48.0));
+    // Page list.
+    let nav_w = 210.0;
+    let mut y = top;
+    for (i, pg) in pages.iter().enumerate() {
+        let row = Rect::from_min_size(pos2(r.left() + 30.0, y), Vec2::new(nav_w, 40.0));
+        let resp = ui.interact(row, ui.id().with(("help-nav", i)), Sense::click());
+        let on = i == open;
+        if on || resp.hovered() {
+            p.rect_filled(row, 0.0, if on { theme::PAN2 } else { theme::alpha(theme::PAN2, 0.6) });
         }
-    });
+        if on {
+            p.rect_filled(Rect::from_min_size(row.min, Vec2::new(3.0, row.height())), 0.0, acc);
+        }
+        if resp.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        txt(pg.title, font(if on { W::Bold } else { W::Regular }, 15.0), if on || resp.hovered() { theme::TX } else { theme::DIM })
+            .paint(p, pos2(row.left() + 16.0, row.center().y), Align2::LEFT_CENTER);
+        if resp.clicked() {
+            open = i;
+            ctx.data_mut(|d| d.insert_temp(id, open));
+        }
+        y += 44.0;
+    }
+    // The open page.
+    let page_r = Rect::from_min_max(pos2(r.left() + 30.0 + nav_w + 30.0, top), pos2(r.right() - 16.0, r.bottom() - 24.0));
+    p.line_segment([pos2(page_r.left() - 15.0, top), pos2(page_r.left() - 15.0, r.bottom() - 24.0)], egui::Stroke::new(1.0, theme::LINE));
+    let text_w = page_r.width() - 24.0;
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(page_r));
+    if let Some(pg) = pages.get(open) {
+        egui::ScrollArea::vertical().id_salt(("helpl", open)).show(&mut child, |ui| {
+            ui.set_width(text_w);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.label(txt(pg.title, font(W::Heavy, 22.0), theme::TX).galley(&ctx));
+            ui.add_space(14.0);
+            for para in &pg.paras {
+                let lines: Vec<&str> = para.lines().collect();
+                if lines.iter().all(|l| l.contains(" :: ")) {
+                    let key_w = (text_w * 0.3).clamp(170.0, 250.0);
+                    for l in lines {
+                        let (k, d) = l.split_once(" :: ").unwrap_or((l, ""));
+                        let kg = rich(&ctx, k.trim(), key_w - 12.0, 14.0);
+                        let dg = rich(&ctx, d.trim(), text_w - key_w, 14.0);
+                        let row_h = kg.size().y.max(dg.size().y) + 6.0;
+                        let (row, _) = ui.allocate_exact_size(Vec2::new(text_w, row_h), Sense::hover());
+                        let painter = ui.painter();
+                        painter.line_segment([pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom())], egui::Stroke::new(1.0, theme::alpha(theme::LINE, 0.6)));
+                        painter.galley(pos2(row.left(), row.top() + 2.0), kg, theme::TX);
+                        painter.galley(pos2(row.left() + key_w, row.top() + 2.0), dg, theme::TX);
+                    }
+                } else {
+                    ui.label(rich(&ctx, para, text_w, 14.0));
+                }
+                ui.add_space(14.0);
+            }
+        });
+    }
     theme::big_button(ui, back, "Back", false)
 }
 
@@ -896,9 +974,9 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
     let h = (screen.height() * 0.46 + 260.0).min(screen.height() - 20.0);
     let r = Rect::from_center_size(screen.center(), Vec2::new(w, h));
     box_frame(p, r);
-    h2(p, r.min + Vec2::new(30.0, 24.0), "Photo credits", Align2::LEFT_TOP);
+    h2(p, r.min + Vec2::new(30.0, 24.0), "Credits", Align2::LEFT_TOP);
     let intro = txt(
-        "Portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Unit names are those of the real vehicles; this game is not affiliated with or endorsed by any manufacturer or armed force.",
+        "Forces, commanders, places and events in Faultline 2030 are fiction. Unit names are those of the real vehicles; this game is not affiliated with or endorsed by any manufacturer or armed force.",
         font(W::Regular, 13.0),
         theme::TX,
     )
@@ -910,11 +988,33 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list.shrink2(Vec2::new(12.0, 8.0))));
     egui::ScrollArea::vertical().id_salt("credl").show(&mut child, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
+        let head = |ui: &mut egui::Ui, t: &str| {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(t.to_uppercase()).size(theme::readable(12.0)).strong().color(theme::ACC));
+            ui.add_space(2.0);
+        };
+        let line = |ui: &mut egui::Ui, what: &str, who: &str| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.label(egui::RichText::new(what).size(theme::readable(12.5)).color(theme::TX));
+                ui.label(egui::RichText::new(format!(" · {who}")).size(theme::readable(12.5)).color(theme::DIM));
+            });
+        };
+        head(ui, "Typefaces");
+        line(ui, "Inter", "The Inter Project Authors · SIL Open Font License 1.1");
+        line(ui, "JetBrains Mono", "JetBrains s.r.o. · SIL Open Font License 1.1");
+        head(ui, "Terrain");
+        line(ui, "Ground, rock, road and concrete textures", "Poly Haven (polyhaven.com) · CC0");
+        line(ui, "Wake Island shoreline", "traced from ISS033-E-7873, NASA Expedition 33 crew · public domain");
+        head(ui, "Photographs");
+        ui.label(egui::RichText::new("Unit, building and power portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY.").size(theme::readable(12.5)).color(theme::DIM));
+        ui.add_space(4.0);
         for [title, page, lic, credit] in crate::art::credits() {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                ui.hyperlink_to(egui::RichText::new(&title).size(12.0).color(theme::ACC), &page);
-                ui.label(egui::RichText::new(format!(" · {lic} · {credit}")).size(12.0).color(theme::DIM));
+                ui.hyperlink_to(egui::RichText::new(&title).size(theme::readable(12.0)).color(theme::ACC), &page);
+                let tail = if credit.trim().is_empty() { format!(" · {lic}") } else { format!(" · {lic} · {credit}") };
+                ui.label(egui::RichText::new(tail).size(theme::readable(12.0)).color(theme::DIM));
             });
         }
     });
@@ -1018,7 +1118,7 @@ fn replays_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
         let list = app.replay_list.as_ref().map_or(&[][..], Vec::as_slice);
         if list.is_empty() {
             ui.add_space(20.0);
-            ui.label(egui::RichText::new("No replays yet. Play a skirmish, a Quick 1v1 or a LAN game and it will show up here.").color(theme::DIM));
+            ui.label(egui::RichText::new("No replays yet. Play a skirmish, a Quick 1v1 or a multiplayer game and it will show up here.").color(theme::DIM));
         }
         for (i, e) in list.iter().enumerate() {
             let w = ui.available_width();
@@ -1055,7 +1155,7 @@ fn replays_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
             let asking = confirm == Some(i);
             p.rect_filled(db, 0.0, if dr.hovered() || asking { hex(0x5a2620) } else { theme::PAN });
             theme::ring(p, db, 0.0, 1.0, theme::LINE);
-            txt(if asking { "Sure?" } else { "Delete" }, font(W::Bold, 12.0), theme::TX).paint(p, db.center(), Align2::CENTER_CENTER);
+            txt(if asking { "Confirm" } else { "Delete" }, font(W::Bold, 12.0), theme::TX).paint(p, db.center(), Align2::CENTER_CENTER);
             if wr.clicked() || resp.double_clicked() {
                 watch = Some(e.path.clone());
             }
@@ -1099,7 +1199,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Multiplayer", Align2::LEFT_TOP);
     txt(
-        "Host a game and send your friends the invite it shows: it works on your network and over the internet, with nothing to set up. To join, paste an invite and press Join, or click a game found on your network.",
+        "Host a game and send your friends the invite it shows. It works on your network and over the internet, with nothing to set up. To join, paste an invite and press Join, or click a game found on your network.",
         font(W::Regular, 13.0),
         theme::TX,
     )
@@ -1140,16 +1240,16 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     child.horizontal_top(|ui| {
         ui.allocate_ui(Vec2::new(col_w, 340.0), |ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("HOST").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
+                ui.label(egui::RichText::new("HOST").size(theme::readable(13.0)).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new("Pick the map and seats, then open the game. Its lobby shows the invite to send.").color(theme::DIM));
                 ui.add_space(8.0);
-                if ui.add(egui::Button::new(egui::RichText::new("Host a game").size(16.0).strong()).min_size(Vec2::new(200.0, 40.0))).clicked() {
+                if ui.add(egui::Button::new(egui::RichText::new("Host a game").size(theme::readable(16.0)).strong()).min_size(Vec2::new(200.0, 40.0))).clicked() {
                     host_setup = true;
                 }
                 ui.add_space(10.0);
                 egui::CollapsingHeader::new("Internet play (optional)").id_salt("mp-net").show(ui, |ui| {
-                    ui.label(egui::RichText::new("Internet games need no setup. If a friend's network is too strict to get through, set a match service (host:20302): it relays the game, and the invite carries it, so only the host sets it.").color(theme::DIM));
+                    ui.label(egui::RichText::new("Internet games need no setup. If a friend's network is too strict to get through, enter a match service (host:20302). It relays the game, and the invite carries it, so only the host needs to set it.").color(theme::DIM));
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new("Match service").color(theme::DIM));
                         if ui.add(egui::TextEdit::singleline(&mut f.directory).desired_width(190.0).hint_text("host:20302")).lost_focus() {
@@ -1168,7 +1268,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         ui.add_space(22.0);
         ui.allocate_ui(Vec2::new(col_w, 340.0), |ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("JOIN").size(13.0).color(theme::ACC).extra_letter_spacing(1.5));
+                ui.label(egui::RichText::new("JOIN").size(theme::readable(13.0)).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
                 let scanner = f.scanner.get_or_insert_with(|| faultline_core::LanScanner::new(faultline_core::DEFAULT_DISCOVERY_PORT));
                 app.discovered = scanner.poll();
@@ -1420,14 +1520,14 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     let me = active.remove(you);
     active.insert(0, me);
     if !active.iter().any(|(_, s)| s.kind == SlotKind::Guest) {
-        return Err("Set at least one seat to LAN player.".into());
+        return Err("Set at least one seat to Human player so a friend can join.".into());
     }
     let teams: Vec<u8> = active.iter().enumerate().map(|(i, (_, s))| if s.team == 0 { 100 + i as u8 } else { s.team }).collect();
     let mut distinct = teams.clone();
     distinct.sort();
     distinct.dedup();
     if distinct.len() < 2 {
-        return Err("Need at least two players on different teams.".into());
+        return Err("You need at least two players on different teams.".into());
     }
     let seats: Vec<faultline_core::SeatSetup> = active
         .iter()
@@ -1455,7 +1555,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
         .collect();
     let f = &mut app.lan;
     let mut host = LanHost::open(&setup.map, setup.seed, seats, faultline_core::DEFAULT_TCP_PORT, faultline_core::DEFAULT_DISCOVERY_PORT)
-        .map_err(|e| format!("Could not open a LAN game: {e}"))?;
+        .map_err(|e| format!("Could not open the game: {e}"))?;
     host.set_rules(faultline_core::MatchRules { fog: setup.fog, drops: setup.drops, vp: setup.vp })?;
     host.set_manual_start(true);
     host.set_host_name(&f.name);
@@ -1495,7 +1595,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
         })
         .collect();
     let mut m = Match::new(crate::Source::Host(Box::new(crate::hosting::HostRun::new(host))), seats, Some(0), setup);
-    m.status = format!("LAN game open on port {port}. Join code {code}.{note}");
+    m.status = format!("Game open on port {port}. Join code {code}.{note}");
     app.career.trk = Some(career::Tracker::new(0));
     app.m = Some(m);
     app.lan_setup = false;
@@ -1936,11 +2036,11 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
 fn options_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect) -> bool {
     p.rect_filled(screen, 0.0, hexa(0x05080bd9));
     let w = 620.0f32.min(screen.width() - 40.0);
-    let h = 640.0f32.min(screen.height() - 20.0);
+    let h = 720.0f32.min(screen.height() - 20.0);
     let r = Rect::from_center_size(screen.center(), Vec2::new(w, h));
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Options", Align2::LEFT_TOP);
-    if theme::tb_button(ui, Rect::from_min_size(pos2(r.right() - 30.0 - 96.0, r.top() + 23.0), Vec2::new(96.0, 26.0)), "Updates") {
+    if !crate::update::steam() && theme::tb_button(ui, Rect::from_min_size(pos2(r.right() - 30.0 - 96.0, r.top() + 23.0), Vec2::new(96.0, 26.0)), "Updates") {
         crate::update::open();
     }
     let body = Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 66.0), pos2(r.right() - 30.0, r.bottom() - 24.0 - 48.0 - 12.0));

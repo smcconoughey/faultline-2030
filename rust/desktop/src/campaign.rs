@@ -50,7 +50,7 @@ impl Save {
 /// Build the match for mission `index`.
 pub fn start(index: usize) -> Result<Match, String> {
     let seed = crate::menu::seed_now();
-    let (game, run) = campaign::start(index, seed).map_err(|e| format!("Could not start the mission: {e:?}"))?;
+    let (game, run) = campaign::start(index, seed).map_err(|e| format!("This mission could not be started ({e:?})."))?;
     let info = run.info();
     let mut setup = crate::menu::Setup::new(info.map);
     setup.seed = seed;

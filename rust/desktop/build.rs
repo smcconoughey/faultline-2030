@@ -28,6 +28,8 @@ fn build_id() {
 
 fn main() {
     build_id();
+    // FL_STEAM=1 builds the Steam depot copy (no in-game updater).
+    println!("cargo:rerun-if-env-changed=FL_STEAM");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../art");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut names: Vec<String> = fs::read_dir(&root)
