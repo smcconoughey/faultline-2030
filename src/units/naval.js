@@ -4,7 +4,8 @@
 import { MB, S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { F } from '../data.js';
-import { SKIN, RUB, STEEL } from './common.js';
+import { RUB, STEEL } from './common.js';
+import { deckhand } from './people.js';
 
 /* naval paints: [hex, team, camo, metal, emissive, rough] */
 const HAZE = [0x8f979e, 0, 0, .25, 0, .58], HAZE2 = [0x7b838a, 0, 0, .25, 0, .6], DECK = [0x45494e, 0, 0, .1, 0, .92];
@@ -117,7 +118,7 @@ function boat(b, x, y, z, s = 1) { b.rbox(.32 * s, .12 * s, .8 * s, x, y + .1, z
 function rafts(b, x, y, z, n) { b.box(.04, .02, n * .2, x, y + .01, z + (n - 1) * .1, METAL); for (let i = 0; i < n; i++) b.cyl(.055, .14, x, y + .07, z + i * .2, [0xd6d4cc, 0, 0, .05, 0, .6], { rx: HP, seg: 10 }); }
 /* helicopter deck markings */
 function helodeck(b, y, z, w, l) { b.box(w, .012, l, 0, y + .006, z, FLIGHT); b.box(.03, .006, l * .9, 0, y + .016, z, LINE); b.torus(Math.min(w, l) * .3, .012, 0, y + .018, z, YEL, { rx: HP, seg: 24 }); b.box(w * .6, .006, .03, 0, y + .016, z + l * .25, LINE); }
-function crew(b, x, y, z, col = [0x55606a, 0, 0, 0, 0, .9], hat = [0x2a3440, 0, 0, 0, 0, .9]) { b.rbox(.13, .2, .09, x, y + .2, z, col, { r: .03 }); b.box(.1, .12, .08, x, y + .05, z, [0x2a2c30, 0, 0, 0, 0, .9]); b.sph(.045, x, y + .34, z, SKIN, { seg: 8 }); b.sph(.05, x, y + .36, z, hat, { half: 1, seg: 8 }); }
+const crew = (b, x, y, z, col = 0x55606a, hat = 0x2a3440) => deckhand(b, x, y, z, col, hat);
 
 /* deckhouse block: plan w x d centred at z (chamfers cf front, cb back), y0 up h, the top inset by k (fraction) on each side */
 function block(b, w, d, z, y0, h, col, o = {}) {

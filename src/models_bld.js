@@ -1,3 +1,4 @@
+import { gunner as crewGunner, rider as crewRider } from './units/people.js';
 import { MB, S as K, surf } from './kit.js';
 import { F, CS } from './data.js';
 import { HP, PI, TAU } from './util.js';
@@ -343,11 +344,7 @@ function fbPit(b, o = {}) {
   /* marker panel in the owner's colour hung on the front wall */
   b.box(.8, .55, .03, -.9, G + .6, 1.925, 't', { rough: .9 }); b.box(.8, .03, .3, -.9, G + .915, 1.78, 't', { rough: .9 });
 }
-function crewman(b) {
-  const U = 0x8a7f62, V = 0x6e6850;
-  for (const s of [-1, 1]) { rod(b, [s * .1, .06, 0], [s * .1, .68, 0], .065, U, 5); b.box(.12, .08, .26, s * .1, .04, .04, 'k'); rod(b, [s * .21, 1.14, 0], [s * .06, 1.1, .3], .045, U, 5); }
-  rb(b, .42, .54, .26, 0, .92, 0, V, .1); b.sph(.12, 0, 1.31, .02, 0xc9a27e, { seg: 6 }); b.sph(.15, 0, 1.33, 0, 0x7c7458, { seg: 6, half: 1 });
-}
+const crewman = b => crewGunner(b, b.fac === 'uk' ? 'b_rifle' : 'c_ranger', 0, 0, 0, [1.1, .33]);
 function gensetS(b, col = TAND) {
   b.box(1.1, .1, .66, 0, .05, 0, 'm'); rb(b, 1.05, .7, .6, 0, .45, 0, col, .06, { metal: .3 }); for (let i = 0; i < 4; i++) b.box(.44, .03, .02, -.22, .28 + i * .1, .305, 'k'); b.box(.3, .26, .02, .3, .48, .305, 'm'); b.box(.06, .06, .02, .3, .5, .32, lamp(0x60ff90));
   b.cyl(.04, .36, .36, .98, -.12, 'm', { seg: 5 }); b.box(.5, .04, .3, -.2, .82, 0, 'd');
@@ -604,10 +601,7 @@ function husk(b, col = RUST) {
   const s = (z, w, h, y) => ({ at: z, pts: K.rr(w, h, .12, y, 0, 2) }); b.loft([s(-1.9, 1.4, .5, .62), s(-1.0, 1.5, .6, .68), s(-.85, 1.36, 1.1, .93), s(.4, 1.36, 1.1, .93), s(.85, 1.5, .6, .68), s(1.9, 1.4, .5, .6)], 0, 0, 0, col, { rough: .9, crease: .7 });
   b.box(1.38, .36, 1.1, 0, 1.2, -.22, 'k'); b.box(1.2, .34, 1.3, 0, 1.22, -.22, 'k'); for (const sx of [-1, 1]) for (const z of [-1.2, 1.2]) { b.box(.3, .36, .4, sx * .55, .18, z, CIND); b.cyl(.3, .1, sx * .72, .5, z, 'k', { rz: HP, seg: 8 }); }
 }
-function gunner(b) {
-  rb(b, .4, .55, .24, 0, .82, 0, 0x5a5040, .1); b.sph(.14, 0, 1.26, .02, 0xc9a27e, { seg: 8 }); b.sph(.155, 0, 1.29, 0, 't', { seg: 8, half: 1 }); b.box(.12, .28, .05, .04, 1.12, -.14, 't');
-  for (const s of [-1, 1]) { rod(b, [s * .22, 1.02, 0], [s * .16, .82, .42], .05, 0x5a5040, 5); rod(b, [s * .12, .58, .05], [s * .16, .5, .42], .06, 0x4a4438, 5); rod(b, [s * .16, .5, .42], [s * .16, .1, .5], .055, 0x4a4438, 5); }
-}
+const gunner = b => crewRider(b, 'a_militia', 0, 0, 0, [.16, .84, .42], [.16, .04, .48], { seat: .62, back: -.02, lean: .06 });
 function quad(b, x, y, z, ry = .4) { b.at(x, y, z, ry, () => { b.box(.14, .06, .2, 0, .06, 0, 'k'); for (const s of [-1, 1]) { b.box(.5, .02, .04, 0, .06, 0, 'k', { ry: s * .78 }); for (const t of [-1, 1]) b.cyl(.1, .012, s * .17, .09, t * .17, 0x8a8f8c, { seg: 8 }); } b.box(.08, .08, .12, 0, .0, .0, OLV); }); }
 const pennants = (b, a, c, n = 8) => { rod(b, a, c, .008, 'k', 3); for (let i = 1; i < n; i++) { const t = i / n, sag = Math.sin(t * PI) * .25; b.box(.02, .22, .18, a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t - .1 - sag * .0, a[2] + (c[2] - a[2]) * t, i % 3 === 1 ? WHT : 't', { ry: Math.atan2(c[0] - a[0], c[2] - a[2]) }); } };
 HQ.ashfall = b => {
@@ -1392,7 +1386,7 @@ const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy', 'civ', 'traps', 'mine', 'sa
 const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS;
+  const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS; b.fac = def.f;
   if (!NOSLAB.includes(def.role)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC, { rough: .95 });
   /* the UK builds in the US style, Russia and North Korea in the Chinese one; paint and colours stay their own */
   const st = def.f && F[def.f] && F[def.f].style || def.f;

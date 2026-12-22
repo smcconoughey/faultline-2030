@@ -216,7 +216,7 @@ impl Game {
                     home: (hx, hz),
                     goal: None,
                     wait: (h % (4 * TPS)) as u32,
-                    look: (h >> 40) as u8 % 6,
+                    look: (h >> 40) as u8 % 12,
                     run_until: 0,
                     held_until: 0,
                     remainder: 0,
