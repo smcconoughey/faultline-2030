@@ -15,6 +15,7 @@ import AIRSHIPS from '../rust/data/airships.json';
 import { airshipModel } from '../src/units/airships.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
+import { personModel, NPEOPLE } from '../src/units/people.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -162,6 +163,7 @@ export function exportModels() {
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
+  for (let k = 0; k < NPEOPLE; k++) model('civ:person' + k, personModel(k));
   model('prop:bridge', bridgeModel());
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */

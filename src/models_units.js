@@ -10,11 +10,11 @@ const T = { tank: TANK, ifv: IFV, car: CAR, truck: TRUCK, spg: SPG, heli: AIR.HE
 const cache = new Map();
 export function unitModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  const f = F[def.f], mk = () => new MB(f.dark, def.armor === 'inf' ? 1.6 : def.fly ? 0 : 1.2), o = { ...(def.mo || {}), role: def.role };
+  const f = F[def.f], mk = () => new MB(f.dark, def.armor === 'inf' ? 1.6 : def.fly ? 0 : 1.2), o = { ...(def.mo || {}), role: def.role, id: def.id };
   let b = mk(); const fn = T[def.mk] && T[def.mk][o.type];
   if (def.mk === 'dozer') dozer(b, f.style || def.f);
   else if (fn) { if (o.type === 'apache') b.pov = 0x565c4e; fn(b, o); }
   else if (def.mk && def.mk !== 'inf') { const r = def.r || 1.4; b.box(r * 1.1, r * .7, r * 2, 0, r * .5, 0, 'p'); b.box(r * .7, r * .3, r * .8, 0, r, 0, 't'); }
-  else { try { infantry(b, o); } catch (e) { b = mk(); infantry(b, { ...o, kit: { coalition: 'ranger', meridian: 'conscript', ashfall: 'militia', uk: 'tommy', russia: 'ratnik', korea: 'kpa' }[def.f], mortar: 0 }); } }
+  else infantry(b, o);
   m = b.build(); cache.set(def.id, m); return m;
 }
