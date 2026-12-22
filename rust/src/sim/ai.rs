@@ -162,6 +162,10 @@ pub struct BotMemory {
     /// When each autonomous unit gets its next zone (JS `e.msT`).
     #[serde(default)]
     pub mission_at: BTreeMap<EntityId, f64>,
+    /// Units and buildings a mission script commands itself: the bot
+    /// neither counts nor orders them (see [`Game::bot_reserve`]).
+    #[serde(default)]
+    pub scripted: std::collections::BTreeSet<EntityId>,
 }
 
 fn never() -> f64 {
@@ -532,6 +536,20 @@ impl Game {
         result
     }
 
+    /// Hand `ids` to a mission script: the computer player of seat `owner`
+    /// (started at `level` if it has not run yet) leaves them alone, so
+    /// scripted squads keep their orders while the bot runs the rest of
+    /// the side.
+    pub fn bot_reserve(&mut self, owner: usize, level: u8, ids: &[EntityId]) {
+        if owner >= self.players.len() {
+            return;
+        }
+        self.bot_init(owner, level);
+        if let Some(a) = self.bots.get_mut(&owner) {
+            a.scripted.extend(ids.iter().copied());
+        }
+    }
+
     /// Where player `q` started (JS `pl.sx, pl.sz`), map units.
     fn bot_start(&self, q: usize) -> Option<(f64, f64)> {
         self.starts
@@ -593,10 +611,11 @@ impl Game {
         };
 
         // Inventory.
+        a.scripted.retain(|id| self.entities.contains_key(id));
         let mine: Vec<Seen> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !a.scripted.contains(&e.id))
             .filter_map(Seen::new)
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));

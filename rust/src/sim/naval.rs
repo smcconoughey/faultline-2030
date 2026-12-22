@@ -834,10 +834,11 @@ impl Game {
         let Some((home_sea, target_sea)) = self.navy_lane(owner, base, foe_home) else {
             return;
         };
+        // Ships a mission script commands itself are not the bot's to sail.
         let mine: Vec<Entity> = self
             .entities
             .values()
-            .filter(|e| e.owner == owner)
+            .filter(|e| e.owner == owner && !a.scripted.contains(&e.id))
             .cloned()
             .collect();
         let yards: Vec<&Entity> = mine
