@@ -1145,7 +1145,8 @@ struct FxV {
   }
 
   if (i.kind < 6.5) {
-    return i.col * smoothstep(1.0, 0.4, r);
+    let q = max(1.0 - r * r, 0.0);
+    return i.col * (q * q);
   }
   if (i.kind < 7.5) {
     // A windblown leaf: pointed at both ends.

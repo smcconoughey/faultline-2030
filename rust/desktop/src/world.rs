@@ -3117,9 +3117,11 @@ impl Mats {
         let dust = w.map_or([0.5, 0.45, 0.38], |w| {
             let mm = &w.info["layerMeans"][0];
             let c = |i: usize| crate::assets3d::srgb_to_linear(mm[i].as_f64().unwrap_or(0.6) as f32) * 1.15;
-            [c(0), c(1), c(2)]
+            // What settles on walls is soil, whatever grows on it: only a third of the ground's own hue.
+            let l = c(0) * 0.3 + c(1) * 0.59 + c(2) * 0.11;
+            [(c(0) + l * 2.2) / 3.0, (c(1) + l * 1.98) / 3.0, (c(2) + l * 1.66) / 3.0]
         });
-        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.5 } }
+        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.4 } }
     }
     fn paint(f: Option<&str>) -> [[f32; 3]; 3] {
         let p = f.and_then(|f| cat::cat().faction(f)).map(|f| f["paint"].clone());
