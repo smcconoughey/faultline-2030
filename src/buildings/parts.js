@@ -15,7 +15,7 @@ export function mast(b, h, w0, w1, n, col, t = .07) {
 export function golf(b, r, y, col = 0xf0efe8) {
   const p = []; for (let i = 0; i <= 10; i++) { const a = -.95 + (HP + .95) * i / 10; p.push([Math.max(.001, Math.cos(a) * r), Math.sin(a) * r]); } b.lathe(p, 0, y, 0, col, { axis: 'y', seg: 26, rough: .4, crease: 1 });
   for (const a of [-.45, .1, .62, 1.08]) b.torus(Math.cos(a) * r + .004, .018, 0, y + Math.sin(a) * r, 0, 0xb2b6b4, { rx: HP, seg: 26 });
-  for (let k = 0; k < 10; k++) { const q = k * TAU / 10; for (let i = 0; i < 4; i++) { const A = [-.9, -.45, .1, .62, 1.08], a0 = A[i], a1 = A[i + 1], o = (i % 2) * .5 * TAU / 10; for (const d of [-.5, .5]) rod(b, [Math.cos(q + o) * Math.cos(a0) * r * 1.004, y + Math.sin(a0) * r * 1.004, Math.sin(q + o) * Math.cos(a0) * r * 1.004], [Math.cos(q + o + d * TAU / 10) * Math.cos(a1) * r * 1.004, y + Math.sin(a1) * r * 1.004, Math.sin(q + o + d * TAU / 10) * Math.cos(a1) * r * 1.004], .014, 0xb2b6b4, 3); } }
+  for (let k = 0; k < 5; k++) b.torus(r + .004, .016, 0, y, 0, 0xb2b6b4, { ry: k * PI / 5 + .2, seg: 30 });
 }
 export function wheelOf(b, r, w, x, y, z, col = 'p') { tyre(b, x, y, z, r, w); b.cyl(r * .5, w * .9, x, y, z, col, { rz: HP, seg: 10 }); b.cyl(r * .16, w * 1.05, x, y, z, 'm', { rz: HP, seg: 6 }); }
 /* runway, taxi line and the four stands: the places the aircraft park must not move */
@@ -30,7 +30,7 @@ export function runway(b, S) {
 export function camnet(b, w, d, h, o = {}) {
   const e = o.edge ?? .5, hf = (u, v) => { const m = Math.max(Math.abs(u), Math.abs(v)); return e + (h - e) * (1 - m ** 4) * (.94 + .06 * Math.cos(u * 6.3) * Math.cos(v * 5.2)) + .02 * Math.sin(u * 11 + v * 7); };
   sheet(b, w, d, hf, [0xffffff, 0, 1, 0, 0, 1, 8], { nx: 12, nz: 9, jag: .03, surf: 'fabric' });
-  for (let i = 0, n = Math.round(w * d * 2.2); i < n; i++) { const u = -.9 + (i * 37 % 29) / 15.6, v = -.9 + (i * 53 % 31) / 16.6; b.box(.2 + (i % 3) * .1, .02, .13 + (i % 2) * .1, u * w / 2, hf(u, v) + .025, v * d / 2, [0x55673a, 0x2c3320, 0x6d7a45, 0x3f4f2b][i % 4], { ry: i * 1.3, rx: v * .3, rz: -u * .3, rough: 1, bevel: 0 }); }
+  for (let i = 0, n = Math.round(w * d * 2.2); i < n; i++) { const u = -.78 + (i * 37 % 29) / 18, v = -.78 + (i * 53 % 31) / 19.2; b.box(.2 + (i % 3) * .1, .02, .13 + (i % 2) * .1, u * w / 2, hf(u, v) + .025, v * d / 2, [0x55673a, 0x2c3320, 0x6d7a45, 0x3f4f2b][i % 4], { ry: i * 1.3, rx: v * .3, rz: -u * .3, rough: 1, bevel: 0 }); }
   for (const [x, z] of [[-.42, -.4], [.42, -.4], [-.42, .4], [.42, .4]]) { b.cyl(.035, h * .86, x * w, h * .43, z * d, WOOD, { seg: 5 }); rod(b, [x * w, h * .7, z * d], [x * w * 1.24, 0, z * d * 1.24], .01, 0xcfc8a8, 3); }
 }
 /* white railing: posts, top rail, one lower rail */
