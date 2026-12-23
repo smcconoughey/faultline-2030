@@ -574,12 +574,12 @@ impl Strikes {
                 fx.beam(p - along * 2.6, p - along * 0.7, 0.24, v.dt * 3.0, [2.2, 1.25, 0.5], 1.2);
                 let was = path(((t - dt) / UP).clamp(0.0, 1.0));
                 let mut run = o.run.unwrap_or(0.0) + (p - was).length();
-                while run >= 0.45 {
-                    run -= 0.45;
+                while run >= 0.8 {
+                    run -= 0.8;
                     let at = p - along * (run + 0.9) + side * fx.rnd(-0.12, 0.12);
                     let l = fx.rnd(1.6, 2.8);
                     let j = side * fx.rnd(-0.5, 0.5) + Vec3::Y * fx.rnd(-0.2, 0.4);
-                    fx.smoke(at, j, l, 0.5, fx.rnd(1.6, 2.5), [0.84, 0.81, 0.75], 0.5, 0.1, 1.0);
+                    fx.smoke(at, j, l, 0.35, fx.rnd(1.1, 1.8), [0.84, 0.81, 0.75], 0.34, 0.1, 1.0);
                 }
                 o.run = Some(run);
             }
@@ -1478,8 +1478,11 @@ impl Kit<'_> {
     fn flash(&mut self, p: Vec3, r: f32, c: [f32; 3]) {
         let g = self.glare;
         self.fx.star(p + Vec3::Y * r * 0.12, r * (0.5 + 0.6 * g), 0.1, c.map(|v| v * (0.4 + 0.6 * g)));
-        self.fx.glow(p + Vec3::Y * r * 0.15, Vec3::ZERO, 0.18, r * 0.9, r * (1.1 + 0.9 * g), c, 0.25 + 0.5 * g);
-        self.fx.ground_glow(p, r * 0.95, 0.35 + r * 0.02);
+        if g > 0.0 {
+            // One of a string lights the place well enough.
+            self.fx.glow(p + Vec3::Y * r * 0.15, Vec3::ZERO, 0.18, r * 0.9, r * (1.1 + 0.9 * g), c, 0.25 + 0.5 * g);
+            self.fx.ground_glow(p, r * 0.95, 0.35 + r * 0.02);
+        }
     }
 
     /// The pressure front racing out over the ground: it stops at the
@@ -1546,7 +1549,8 @@ impl Kit<'_> {
             let v = self.round() * r * self.rnd(0.05, 0.4) + Vec3::new(0.5, self.rnd(0.22, 0.62) * r + 1.0, 0.2);
             let (l, s1) = (life * self.rnd(0.7, 1.3), r * self.rnd(1.2, 1.9));
             let y = self.rnd(0.1, 0.5) * r;
-            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [shade, shade * 0.97, shade * 0.94], 1.25, 0.05, 0.75);
+            let c = 0.17 + shade * 0.95 + self.rnd(-0.03, 0.03);
+            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [c, c * 0.95, c * 0.89], 1.0, 0.05, 0.75);
         }
     }
 
@@ -1801,7 +1805,7 @@ impl Strikes {
                 k.column(p, r * 0.36, r * 2.3, 11);
                 k.wall(p, r * 1.1, 12, 2.4, 0.5);
                 k.clods(p, r * 1.3, 8);
-                k.smoke(p, r * 0.85, 6, 0.1, 5.5);
+                k.smoke(p, r * 0.85, 5, 0.16, 5.0);
                 k.haze(p, r * 1.3, 3);
                 k.sparks(p, r, 7, EMBER);
                 k.scorch(p, r);
@@ -2096,8 +2100,13 @@ pub mod dev {
                     continue;
                 }
                 if let (Source::Local(g), &[x, z], "launch") = (&mut m.src, &at[..], id) {
-                    for (what, dx, dz) in [("coalition_intel", 0, 0), ("coalition_power", 40_000, 0), ("coalition_power", 40_000, 14_000), ("coalition_power", 40_000, -14_000)] {
-                        g.command(seat, Command::SpawnCatalogUnit { unit_id: what.into(), x: x + dx, z: z + dz }).ok();
+                    if let Some(p) = g.players.get_mut(seat) {
+                        p.credits += 50_000;
+                    }
+                    g.command(seat, Command::SpawnCatalogUnit { unit_id: "coalition_intel".into(), x, z }).ok();
+                    let hq = g.entities.values().find(|e| e.owner == seat && e.catalog_id.as_deref() == Some("coalition_hq")).map_or((0, 0), |e| (e.x, e.z));
+                    for (dx, dz) in [(14_000, 0), (-14_000, 0), (0, 14_000), (0, -14_000)] {
+                        g.command(seat, Command::SpawnCatalogUnit { unit_id: "coalition_power".into(), x: hq.0 + dx, z: hq.1 + dz }).ok();
                     }
                     for e in g.entities.values_mut().filter(|e| e.catalog_id.as_deref() == Some("coalition_intel")) {
                         (e.tac.sat, e.tac.sat_left) = (1, 210);

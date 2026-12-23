@@ -863,12 +863,13 @@ struct ModelOut {
   }
   // Units (dust.w < 0) carry their side's colour on their outline: a
   // team-coloured rim light that separates the hull from the ground and
-  // says whose it is at any zoom, plus a white hit flash in dust.w < -1.
+  // says whose it is at any zoom, plus a white hit flash in dust.w < -1
+  // (below -3 for aircraft, which fs_xray leaves alone).
   if (i.dust.w < -0.5) {
     let edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
     c += edge * tc * 0.32 * (0.6 + 0.4 * sh);
-    let flash = clamp(-i.dust.w - 1.0, 0.0, 1.0);
+    let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
   }
   if (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w) {
@@ -888,7 +889,7 @@ struct ModelOut {
 
 // Hidden behind a building: team-coloured silhouette with crisp rim.
 @fragment fn fs_xray(i: MV) -> @location(0) vec4<f32> {
-  if (i.obj.y > i.team.w || i.tint.w > 4.5) {
+  if (i.obj.y > i.team.w || i.tint.w > 4.5 || i.dust.w < -2.5) {
     discard;
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
@@ -1129,7 +1130,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
       way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
     }
   }
-  o.glow = min(acc, vec3(6.0));
+  // Capped as a whole: cut channel by channel, orange light turns brown
+  // smoke green.
+  o.glow = acc * min(1.0, 6.0 / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
