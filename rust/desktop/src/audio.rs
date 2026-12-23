@@ -370,6 +370,9 @@ const MUSIC_CUT: f32 = 1.5;
 /// Most music passes at once: one or two a track, and those cut loose.
 const MAX_PASSES: usize = 10;
 const MAX_VOICES: usize = 72;
+/// Share of the effects' sub-bass taken out. A dozen blasts at once are
+/// mostly that, and it would push everything else down.
+const SUB: f32 = 0.6;
 
 /// The music there is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -831,6 +834,8 @@ struct Mixer {
     cur: [f32; 3],
     /// Music duck amount, 0..1.
     duck: f32,
+    /// The effects bus' sub-bass, which is held back (see [`SUB`]).
+    sub: [f32; 2],
     /// Compressor gain reduction, dB.
     env: f32,
     /// Decoded music by track; a theme is `None` until it has decoded.
@@ -856,6 +861,7 @@ impl Mixer {
             target: [0.0; 3],
             cur: [0.0; 3],
             duck: 0.0,
+            sub: [0.0; 2],
             env: 0.0,
             tunes,
             want: Mix::only(Track::Ambient).0,
@@ -1065,7 +1071,12 @@ impl Mixer {
         const KNEE: f32 = 12.0;
         const SLOPE: f32 = 1.0 - 1.0 / 3.0;
         const MAKEUP: f32 = 6.0;
-        for (o, f) in out.iter_mut().zip(buf.iter()) {
+        let k_sub = 1.0 - (-std::f32::consts::TAU * 90.0 / self.rate).exp();
+        for (o, f) in out.iter_mut().zip(buf.iter_mut()) {
+            for c in 0..2 {
+                self.sub[c] += k_sub * (f[0][c] - self.sub[c]);
+                f[0][c] -= SUB * self.sub[c];
+            }
             for b in 0..3 {
                 self.cur[b] += k_vol * (self.target[b] - self.cur[b]);
             }
@@ -1344,6 +1355,8 @@ struct Spot {
     reach: f32,
     /// How well small sounds carry up to the camera, 0..1.
     low: f32,
+    /// Everything is a little quieter from high up.
+    high: f32,
 }
 
 /// Cast a sound as voices: the near take and the distant one, each with its
@@ -1373,14 +1386,14 @@ fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: I
     let (mut near, mut far, mut pan, mut dull) = (1.0, 0.0, 0.0, 0.0);
     if let Some(p) = at {
         dull = (p.d / (p.reach * sp.carry)).min(1.0);
-        near = (1.0 - dull).powi(2) * if sp.carry < 0.7 { p.low } else { 1.0 };
+        near = (1.0 - dull).powi(2) * p.high * if sp.carry < 0.7 { p.low } else { 1.0 };
         pan = p.pan;
         if sp.far.is_some() {
             // How much of it is the distant take, at even power.
             let x = ((p.ear - 55.0) / 170.0).clamp(0.0, 1.0);
             let x = x * x * (3.0 - 2.0 * x) * std::f32::consts::FRAC_PI_2;
             near *= x.cos();
-            far = (1.0 - p.d / (p.reach * sp.carry * 1.9)).max(0.0).powf(1.5) * x.sin();
+            far = (1.0 - p.d / (p.reach * sp.carry * 1.9)).max(0.0).powf(1.5) * x.sin() * p.high;
         }
     }
     let pitch = 1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch;
@@ -1464,6 +1477,7 @@ fn place(dx: f32, dz: f32, dist: f32, yaw: f32) -> Spot {
         pan,
         reach: dist * 2.0 + 50.0,
         low: (1.35 - dist / 110.0).clamp(0.0, 1.0),
+        high: (80.0 / dist.max(80.0)).sqrt(),
     }
 }
 
