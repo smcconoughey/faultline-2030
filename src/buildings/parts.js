@@ -45,11 +45,18 @@ export function wrail(b, pts, h = .7, col = WF) {
 }
 /* a real unit standing in a bay: scale k, turn a, without crew, aerials, flags or fittings smaller than `min`; only: which parts, tur/el: gun lay */
 const parked = new Map();
+/* a wheel or hub remade with few faces: tyres keep both walls, the rest only the outer face */
+function wheelLow(g, tyre) {
+  const B = g.boundingBox, c = B.getCenter(new THREE.Vector3()), h = (B.max.x - B.min.x) / 2, r = (B.max.y - B.min.y) / 2, p = g.attributes.position; let i0 = r; for (let i = 0; i < p.count; i++) i0 = Math.min(i0, Math.hypot(p.getY(i) - c.y, p.getZ(i) - c.z)); if (i0 < r * .25) i0 = 0;
+  const L = new THREE.LatheGeometry([...(tyre ? [[i0, -h], [r * .9, -h], [r, -h * .7], [r, h * .7], [r * .9, h]] : [[r, -h], [r, h]]), [i0, h]].map(v => new THREE.Vector2(...v)), tyre ? 14 : 12).rotateZ(c.x > 0 ? -HP : HP).toNonIndexed(), n = L.attributes.position.count; if (!tyre) L.computeVertexNormals(); L.translate(c.x, c.y, c.z);
+  for (const k in g.attributes) if (k !== 'position' && k !== 'normal') { const A = g.attributes[k], z = A.itemSize, d = new A.array.constructor(n * z); for (let i = 0; i < n * z; i++) d[i] = A.array[i % z]; L.setAttribute(k, new THREE.BufferAttribute(d, z, A.normalized)); }
+  return L;
+}
 export function park(b, id, k, x, y, z, a = 0, o = {}) {
   if (!parked.has(id)) parked.set(id, unitMB(U[id])); const q = parked.get(id), out = b.parts.get(b.cur), M0 = new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationY(a)).multiply(new THREE.Matrix4().makeScale(k, k, k)), s = new THREE.Vector3(), T = p => new THREE.Matrix4().makeTranslation(...p), hub = q.info.turret?.pivot;
   for (const [X, Y, Z, ry, rx, rz] of (b.xf || []).slice().reverse()) M0.premultiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).setPosition(X, Y, Z));
   for (const [n, l] of q.parts) { if (o.only && !o.only.includes(n) || o.skip?.includes(n)) continue; const p = q.info[n].pivot, M = M0.clone(); if (hub && o.tur && (n === 'turret' || q.info[n].parent === 'turret')) M.multiply(T(hub)).multiply(new THREE.Matrix4().makeRotationY(o.tur)).multiply(T(hub.map(v => -v))); M.multiply(T(p)); if (o.spin && /rotor|prop/.test(n)) M.multiply(new THREE.Matrix4().makeRotationY(o.spin));
-    for (const g of l) { const w = g.attributes.uv, t = g.attributes.position.count / 3; if (w && w.getX(0) >= 0 && g.attributes.aMat.getZ(0) < .05) continue; g.computeBoundingBox(); g.boundingBox.getSize(s); const v = [s.x, s.y, s.z].sort((c, d) => d - c), m = (o.min ?? .3) / k * (t <= 44 ? .6 : 1); if (v[0] < m || v[1] < m * .22 || v[1] < .06 || s.y > .7 && s.x < .16 && s.z < .16) continue; out.push(g.clone().applyMatrix4(M)); } }
+    for (const g of l) { const w = g.attributes.uv, t = g.attributes.position.count / 3; if (w && w.getX(0) >= 0 && g.attributes.aMat.getZ(0) < .05) continue; g.computeBoundingBox(); g.boundingBox.getSize(s); const v = [s.x, s.y, s.z].sort((c, d) => d - c), disc = t > 60 && s.x < .75 * s.y && Math.abs(s.y - s.z) < .05 * s.y && s.y > .2, m = (o.min ?? .3) / k * (disc ? .5 : t <= 44 ? .6 : 1); if (t <= 12 && v[1] * k < .055 && v[0] * k < .5) continue; if (v[0] < m || v[1] < m * .22 || v[1] < .06 || s.y > .7 && s.x < .16 && s.z < .16) continue; out.push((disc ? wheelLow(g, t > 280) : g.clone()).applyMatrix4(M)); } }
 }
 /* undercarriage for a parked jet: half track, main and nose wheel stations, leg length, wheel radius */
 export function legs(b, x, zm, zn, h, r) {
