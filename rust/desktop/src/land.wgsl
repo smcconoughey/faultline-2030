@@ -671,12 +671,15 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let ndv = max(dot(n, vd), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
   // Pale over the sand, the biome's own colour, then dark where it drops off.
-  let band = depth + (c1.r - 0.5) * 0.5;
+  let sb = textureSampleLevel(t_land, s_clamp, p / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0);
+  let off = smoothstep(0.45, 1.1, bed) * step(sb.z, -30.0);
+  let band = mix(depth, sb.x + max(out_m, 0.0) * 0.1, off) + (c1.r - 0.5) * 0.5;
   var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * 1.35, g.shallow.rgb, smoothstep(0.0, 0.9, band));
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
-  col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band + (big.g - 0.5) * 2.4));
+  col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band));
+  col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), sb.y * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
-  col = col * (1.0 + 0.07 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
+  col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   let r = reflect(-vd, n);
   var refl = sky_at(r, 0.12) * (0.6 + 0.4 * cl);
   var obj_refl = 0.0;
@@ -696,9 +699,16 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
-  let cell = floor(p * 1.7);
-  let tw = fract(h31(vec3(cell, 4.0)) + t * 0.6);
-  let glint = step(0.9, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.24, 0.06, length(fract(p * 1.7) - 0.5)) * smoothstep(0.55, 0.9, rs);
+  // Flecks along the wave crests, only where a small tilt of the water would
+  // throw the sun at the camera, and gone before they shrink to dots.
+  let hv = normalize(g.sun.xyz + vd);
+  let path = exp(-dot(hv.xz, hv.xz) / (hv.y * hv.y) * 9.0);
+  let fq = vec2(dot(p, vec2(-0.49, 0.872)) * 0.8, dot(p, vec2(0.872, 0.49)) * 4.2 + (c1.g - 0.5) * 6.0);
+  let cell = floor(fq);
+  let tw = fract(h31(vec3(cell, 4.0)) + t * 0.45);
+  let fc = abs(fract(fq) - 0.5);
+  let fleck = step(0.8, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.46, 0.2, fc.x) * smoothstep(0.34, 0.1, fc.y);
+  let glint = fleck * path * smoothstep(0.2, 0.09, length(fwidth(p)));
   let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * sea * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * 0.42 * spec * cl;
   col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);

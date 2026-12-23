@@ -16,6 +16,7 @@ pub struct Land {
     /// and how much of the second turf grows; then the roads: metres across
     /// (signed), metres along (folded at 64), metres in from the edge, and
     /// kind (-1 dirt, 0-1 asphalt by how much is painted on it, 2 runway).
+    /// Over water the second layer holds the depth to colour by, and weed.
     pub texels: Vec<u16>,
     /// The map's splat with ragged borders, cut banks and scree.
     pub splat: Vec<u8>,
@@ -516,10 +517,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let row = |len: f32| (p.across * std::f32::consts::TAU / len).sin();
                 let t = match p.under {
                     Under::Rough => [1.0; 3],
-                    Under::Mown => mix3([1.12, 1.1, 0.96], [1.42, 1.26, 1.0], sstep(-0.5, 0.5, row(6.4))),
+                    Under::Mown => mix3([0.86, 1.08, 0.78], [1.06, 1.24, 0.9], sstep(-0.5, 0.5, row(6.4))),
                     Under::Corn => mix3([1.62, 1.22, 0.72], [1.95, 1.44, 0.86], row(1.9) * 0.5 + 0.5),
                     Under::Plough => mix3([0.72, 0.69, 0.67], [0.98, 0.93, 0.89], row(1.7) * 0.5 + 0.5),
-                    Under::Clover => [0.7, 0.86, 0.72],
+                    Under::Clover => [0.6, 0.88, 0.62],
                 };
                 let own = if p.under == Under::Rough { c } else { let v = 0.9 + m3 * 0.2; [t[0] * v, t[1] * v, t[2] * v] };
                 c = mix3(c, own, k * 0.88);
@@ -571,8 +572,32 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let edge = (0..(size / 2) * (size / 2)).map(|i| { let r = &field[i / (size / 2) * 2 * size + i % (size / 2) * 2]; r.e.max(r.other) }).collect();
     let mut texels = Vec::with_capacity(size * size * 8);
     texels.extend(tints.iter().flat_map(|t| t.map(half_float)));
+    // Under water: a softer, bent version of the sea bed with sandbars and
+    // beds of weed, which the water takes its colour from.
+    let h9 = hg.blurred(4);
+    let bed = rows(size, &|iz| {
+        (0..size)
+            .map(|ix| {
+                let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
+                if hg.at(x, z) > -0.3 {
+                    return [0.0; 4];
+                }
+                let bend = |s: usize| (no.fbm(x / 46.0, z / 46.0, s) - 0.5) * 44.0 + (no.at(x / 9.0, z / 9.0, s + 4) - 0.5) * 5.0;
+                let (bx, bz) = (x + bend(111), z + bend(121));
+                let deep = -h9.at(bx, bz);
+                // Bars lie along the depth lines, broken here and there.
+                let ridge = 1.0 - (no.fbm(bx / 24.0, bz / 24.0, 131) * 2.0 - 1.0).abs() * 3.4;
+                let bar = sstep(0.45, 0.95, ridge) * sstep(0.35, 0.6, no.fbm(x / 33.0, z / 33.0, 135)) * sstep(0.8, 1.8, deep);
+                let weed = sstep(0.53, 0.66, no.fbm(x / 21.0, z / 21.0, 141) * 0.75 + no.at(x / 4.2, z / 4.2, 145) * 0.25) * (1.0 - bar);
+                [(deep + (no.fbm(x / 60.0, z / 60.0, 151) - 0.5) * 2.6 - bar * 1.3).max(0.2), weed, FAR, 1.0]
+            })
+            .collect()
+    });
     let lengths: Vec<f32> = list.iter().map(|r| r.pts.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum()).collect();
-    texels.extend(field.iter().flat_map(|r| {
+    texels.extend(field.iter().zip(&bed).flat_map(|(r, b)| {
+        if b[3] > 0.0 {
+            return b.map(half_float);
+        }
         // Edges flow together where roads meet; paint stops short of it.
         let (a, b) = (r.e, r.other);
         let k = (2.6 - (a - b).abs()).max(0.0) / 2.6;
