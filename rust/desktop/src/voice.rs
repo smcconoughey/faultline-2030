@@ -218,9 +218,12 @@ struct Desk {
     rng: u32,
 }
 
-const BREATH: f32 = 3.0;
-/// Seconds to get one reply back.
-const BREATH_BACK: f32 = 3.2;
+/// Replies a rested army has in it, and seconds to get one back.
+const BREATH: f32 = 4.0;
+const BREATH_BACK: f32 = 1.9;
+/// What a click costs that got no answer, so that hammering the mouse
+/// brings silence sooner.
+const NAG: f32 = 0.4;
 
 static DESK: Mutex<Option<Desk>> = Mutex::new(None);
 
@@ -370,10 +373,12 @@ impl Desk {
         self.breath = (self.breath + now.duration_since(self.breath_at).as_secs_f32() / BREATH_BACK).min(BREATH);
         self.breath_at = now;
         if self.breath < 1.0 {
+            self.breath = (self.breath - NAG).max(-1.0);
             return;
         }
         if let Some(s) = self.now.as_ref().filter(|s| s.rank.is_none() && now < s.until + Duration::from_millis(400)) {
             if s.when == when || when == "select" {
+                self.breath -= NAG;
                 return;
             }
         }
