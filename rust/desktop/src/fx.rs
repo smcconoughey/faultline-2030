@@ -38,8 +38,6 @@ pub(crate) enum Kind {
     Ring,
     /// Flat soft disc on the ground (scorch: dark, blended; glow: added).
     Disc,
-    /// Soft puff lit by the scene (snow, sand or soot thrown up from the ground).
-    Lit,
     /// A leaf tumbling through the air.
     Leaf,
     /// Burning gas going from white heat to soot (colour: heat, soot shade).
@@ -636,7 +634,7 @@ impl Fx {
                 self.later.push((0.32, Cue::Soot(p + Vec3::Y * 0.8, 1.9)));
                 self.ground_glow(p, 3.6, 0.3);
                 self.skirt(p, 1.0, 4.6, 1.1, 0.6, dust);
-                self.scorch(p, 3.2);
+                self.scorch(p, 4.2);
             }
             D::Arty => self.fountain(p, v.splash.max(2.4), 1.0, land, dust),
             D::Cannon | D::Missile | D::Rocket | D::Charge | D::Bomb => self.he(p, v.splash.max(2.2), 0),
@@ -685,7 +683,7 @@ impl Fx {
                 self.smoke(p + Vec3::Y * s * 0.4, v, l, s * 1.0, s1, mix(dust, [0.3, 0.28, 0.26], 0.45), 0.5, -0.05, 0.6);
             }
         }
-        self.scorch(p, s * (1.0 + boom * 0.7));
+        self.scorch(p, s * (1.9 + boom * 0.7));
     }
 
     /// Bursting in the air: a dirty round puff and splinters.
@@ -713,7 +711,7 @@ impl Fx {
             self.splash(p, s);
         } else {
             self.emit(Kind::Earth, p, Vec3::ZERO, 0.8 + s * 0.1, s * 2.7, s * 3.0, mul(dust, 0.78), 0.95, 0.0, 0.0);
-            self.scorch(p, s * 1.6);
+            self.scorch(p, s * 2.5);
         }
         self.skirt(p, s * 0.8, s * 2.6, 1.2 + s * 0.14, if land == Land::Paved { 0.6 } else { 0.8 }, dust);
         if s > 3.5 {
@@ -784,7 +782,7 @@ impl Fx {
                     let v = Vec3::Y * self.rnd(1.6, 2.7) + self.out() * 0.7;
                     let (l, s1) = (self.rnd(2.2, 3.4) + s * 0.25, s * self.rnd(2.1, 2.7));
                     let o = self.any() * s * 0.35 + Vec3::Y * k as f32 * s * 0.35;
-                    self.put(Kind::Smoke, p + o, v, l, s * 1.2, s1, [0.155, 0.148, 0.142], 0.72, 0.2, 0.7, 0.8);
+                    self.put(Kind::Smoke, p + o, v, l, s * 1.2, s1, [0.25, 0.24, 0.23], 0.7, 0.2, 0.7, 0.8);
                 }
             }
             Cue::Cook(p, s) => {
@@ -792,7 +790,7 @@ impl Fx {
                 self.jet(p, d, 5.0 * s, 1.9 * s, 0.34, 1.25);
                 self.star(p + Vec3::Y * 0.5, 2.6 * s, 0.1, [1.0, 0.72, 0.36]);
                 self.shower(p, d, 9.0, 16.0, 0.35);
-                self.put(Kind::Smoke, p + d * 1.5 * s, d * 5.0, 2.0, 1.2 * s, 3.4 * s, [0.2, 0.19, 0.18], 0.6, 0.6, 1.6, 1.0);
+                self.put(Kind::Smoke, p + d * 1.5 * s, d * 5.0, 2.0, 1.2 * s, 3.4 * s, [0.27, 0.26, 0.25], 0.6, 0.6, 1.6, 1.0);
             }
             Cue::Cave(p, s) => {
                 let dust = [0.66, 0.625, 0.57];
@@ -1234,7 +1232,7 @@ impl Fx {
             }
             p.v.y += p.lift * dt;
             p.p += p.v * dt;
-            let loose = matches!(p.kind, Kind::Smoke | Kind::Glow | Kind::Lit | Kind::Leaf | Kind::Fire | Kind::Chunk) || p.kind == Kind::Streak && p.lift < -8.0;
+            let loose = matches!(p.kind, Kind::Smoke | Kind::Glow | Kind::Leaf | Kind::Fire | Kind::Chunk) || p.kind == Kind::Streak && p.lift < -8.0;
             if loose && p.v.y <= 0.5 {
                 let rest = match p.kind {
                     Kind::Leaf => 0.05,
@@ -1591,7 +1589,19 @@ impl Fx {
         let key = |s: &Sprite| {
             let k = s.axis[3];
             let flat = (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || k > 19.5;
-            row.dot(Vec3::new(s.pos[0], s.pos[1], s.pos[2]).extend(1.0)) + if (4.5..5.5).contains(&k) { 2e5 } else if flat { 1e5 } else { 0.0 }
+            let over = if (4.5..5.5).contains(&k) {
+                2e5
+            } else if flat {
+                1e5
+            } else if (12.5..13.5).contains(&k) {
+                // Fire bursts through the earth it lifts; sparks fly clear of both.
+                -s.pos[3] * 0.4
+            } else if (0.5..2.5).contains(&k) || (18.5..19.5).contains(&k) {
+                -3.0
+            } else {
+                0.0
+            };
+            row.dot(Vec3::new(s.pos[0], s.pos[1], s.pos[2]).extend(1.0)) + over
         };
         let mut order: Vec<(f32, u32)> = out.iter().enumerate().map(|(i, s)| (key(s), i as u32)).collect();
         order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
@@ -1634,8 +1644,6 @@ impl P {
         let over = |a: f32| [r * a, g * a, b * a, a];
         let turn = seed * TAU;
         match p.kind {
-            // Scene-lit kinds are drawn like the weather.
-            Kind::Lit => crate::weather::puff(p.p, size, [r, g, b, p.a * (t / 0.12).min(1.0) * (1.0 - t)], seed * 9.0),
             Kind::Leaf => {
                 // It turns as it travels and lies still once it lands.
                 let ph = seed * 20.0 + (p.p.x + p.p.z) * 1.7 + p.p.y * 4.0;

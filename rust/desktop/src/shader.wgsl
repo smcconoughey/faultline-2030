@@ -1664,7 +1664,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   o.fog_k = finish(vec3(1.0), depth, fw, ctr) - o.fog_c;
   // Fires nearby, as one light from where most of it comes from.
   var acc = vec3(0.0);
-  var from = vec3(0.0);
+  var way = vec3(0.0);
   let cnt = min(u32(g.light_n.x), 32u);
   for (var n = 0u; n < cnt; n++) {
     let to_l = g.lights[n].xyz - ctr;
@@ -1674,11 +1674,11 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
       let win = 1.0 - d2 * d2 / (r2 * r2);
       let e = g.light_col[n].rgb * (win * win / (d2 * 0.16 + 1.2));
       acc += e;
-      from += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
+      way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
     }
   }
   o.glow = min(acc, vec3(6.0));
-  let to = from / max(acc.r + acc.g, 1e-4);
+  let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
     let b = book_of(kind, fract(seed * 7.31));
@@ -1765,11 +1765,17 @@ fn burning(t: f32) -> vec3<f32> {
       discard;
     }
     let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.42 + vec2(seed * 6.13, seed * 3.71 - age * 0.2), 0.0);
-    let al = smoothstep(0.0, 0.62, t.a + (n.g - 0.5) * 0.5 * (1.0 - t.a) * smoothstep(0.0, 0.3, t.a));
+    // Hard-edged while it burns, softer as it goes to smoke.
+    let wear = 0.4 * smoothstep(0.45, 1.0, age) * f32(i.kind < 13.5);
+    var al = smoothstep(wear * 0.5, 0.62 + wear, t.a + (n.g - 0.5) * 0.5 * (1.0 - t.a) * smoothstep(0.0, 0.3, t.a));
+    if (i.kind > 16.5) {
+      // Narrow where it leaves the muzzle.
+      al *= smoothstep(0.0, 0.16, i.uv.x * 0.45 + 0.60 - abs(i.uv.y));
+    }
     let a = min(al * i.col.a * 1.15, 1.0);
     // Some parts burn out before others.
     let heat = t.b * i.col.r * (0.86 + 0.42 * (n.r - 0.42)) + (n.b - 0.5) * 0.14 - i.fxm.z;
-    let soot = srgb_dec(vec3(0.24, 0.225, 0.21) * (0.6 + i.col.b)) ;
+    let soot = srgb_dec(vec3(0.33, 0.315, 0.30) * (0.8 + i.col.b));
     let d = t.rg * 2.0 - 1.0;
     let lit = cloud_lit(i, soot, 0.5 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
     let hot = burning(heat) * (0.75 + 0.5 * clamp(0.5 + d.y, 0.0, 1.0));
@@ -1835,10 +1841,10 @@ fn burning(t: f32) -> vec3<f32> {
     let rays = textureSampleLevel(t_noise, s_rep, e * (0.62 + r * 0.05) + vec2(seed * 3.1, seed * 1.7), 0.0).g;
     let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
     let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
-    let soot = smoothstep(0.92, 0.22, rr);
+    let soot = smoothstep(1.0, 0.20, rr);
     let pit = 1.0 - smoothstep(0.13, 0.30, r + (n.g - 0.5) * 0.16);
     let lip = smoothstep(0.17, 0.28, r + (n.g - 0.5) * 0.14) * smoothstep(0.46, 0.30, r + (n.r - 0.5) * 0.2);
-    let a = max(soot * soot * (0.62 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
+    let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
     if (a < 0.005) {
       discard;
     }
@@ -1854,7 +1860,7 @@ fn burning(t: f32) -> vec3<f32> {
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
     let fresh = 1.0 - smoothstep(0.0, 0.03, age);
-    lit += burning(fresh * (n.g * 1.5 - 0.52) * smoothstep(0.42, 0.1, r)) * 0.5;
+    lit += burning(fresh * (n.b * n.g * 2.6 - 0.62) * smoothstep(0.40, 0.1, r)) * 0.3;
     return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
 
