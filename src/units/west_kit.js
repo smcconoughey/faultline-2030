@@ -234,9 +234,9 @@ export function sitter(b, x, y, z, cloth, vest, hands, o = {}) {
 export const skirt = (b, x, y0, y1, list) => b.sym(s => list.forEach(([z, l, t, c = 'p', d = .1]) => cv(b, [z, z - l + .035].flatMap(Z => [[s * x, y0 + d, Z], [s * (x + t), y0 + d + .02, Z], [s * x, y0, Z], [s * (x + t * .6), y0, Z], [s * x, y1, Z], [s * (x + t * .7), y1, Z], [s * (x + t), y1 - .1, Z]]), c, { bv: .02 })));
 /* models drawn in real metres: bring the finished one to game size in one go, named points included */
 export const M_TANK = .79, M_LORRY = .7;
-export function grow(b, k) {
-  const f = v => Array.isArray(v[0]) ? v.map(f) : v.map(q => q * k), m = b.meta;
-  for (const [n, l] of b.parts) { b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
+export function grow(b, k, dy = 0) {
+  const f = v => Array.isArray(v[0]) ? v.map(f) : v.map((q, i) => (q + (i === 1 ? dy : 0)) * k), m = b.meta;
+  for (const [n, l] of b.parts) { if (n === 'body') for (const g of l) g.translate(0, dy, 0); else b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
   for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'exhaust2']) if (m[q]) m[q] = f(m[q]); for (const q of ['mh', 'recoil']) if (m[q]) m[q] *= k;
 }
 /* flat bar screen between two plan points [x, z], bars from y0 to y1, posts every o.gap metres */
