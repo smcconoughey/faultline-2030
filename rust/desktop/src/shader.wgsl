@@ -888,7 +888,7 @@ struct ModelOut {
 
 // Hidden behind a building: team-coloured silhouette with crisp rim.
 @fragment fn fs_xray(i: MV) -> @location(0) vec4<f32> {
-  if (i.obj.y > i.team.w) {
+  if (i.obj.y > i.team.w || i.tint.w > 4.5) {
     discard;
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
