@@ -5,6 +5,7 @@ import {
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail } from './parts.js';
 import { stand, patriot, centurion, q53 } from './launchers.js';
+import { starship } from './starship.js';
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
@@ -313,17 +314,7 @@ function dropzone(b) {
 }
 
 /* ---------- space launch complex ---------- */
-function launch(b) {
-  /* white two-stage rocket against a tan service tower, propellant spheres, control block and a tracking dish */
-  const px = 1.9, pz = -1.3; gravel(b, 9.8, 9.8, 0, 0); b.cyl(2.35, .5, px, G + .25, pz, PAD, { seg: 32 }); b.lathe([[1.9, 0], [2.15, 0], [2.15, .03], [1.9, .03]], px, G + .5, pz, 't', { axis: 'y', seg: 36 }); b.cyl(1.1, .16, px, G + .58, pz, 'd', { seg: 20 }); b.box(1.5, .36, 2.6, px, G + .18, pz + 3.1, 0x4c4a45, FLAT); for (const s of [-1, 1]) b.box(.24, .56, 2.7, px + s * .86, G + .28, pz + 3.1, PAD, { bevel: .03 });
-  P(b, px + 1.95, pz, 0, () => { const H = 9.4; for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(.18, H, .18, sx * .52, H / 2, sz * .52, SHL, FLAT); for (let i = 0; i < 7; i++) { const y = .3 + i * 1.3; b.box(1.24, .12, 1.24, 0, y + 1.2, 0, i % 2 ? PND : SHL, FLAT); for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => bar(b, [i % 2 ? -.52 : .52, y, .52], [i % 2 ? .52 : -.52, y + 1.2, .52], .08, .08, SHL)); } b.box(.7, H - .4, .7, .06, H / 2, 0, PNL, FLAT); for (const y of [3.0, 5.6, 7.9]) { b.box(1.45, .24, .36, -1.0, y, 0, y > 7 ? 't' : SHL, { bevel: .02 }); b.box(.2, .5, .7, -1.45, y, 0, 'd', { bevel: .02 }); } b.box(1.4, .12, 1.4, 0, H + .02, 0, PND); mast2w(b, H); });
-  b.part('rocket'); const SK = 0xf0efe9, DR = 0x33373b; b.lathe([[.5, .55], [.58, .8], [.58, 4.9], [.5, 5.15], [.5, 5.45], [.58, 5.6], [.66, 5.95], [.66, 7.1], [.56, 7.8], [.34, 8.4], [.12, 8.75], [.001, 8.82]], px, G + .1, pz, SK, { axis: 'y', seg: 24, rough: .4, crease: .5 }); b.cyl(.595, .7, px, G + 3.4, pz, 't', { seg: 24 }); b.cyl(.59, .3, px, G + 4.85, pz, DR, { seg: 24 }); b.cyl(.6, .24, px, G + 1.0, pz, DR, { seg: 24 }); b.cyl(.51, .28, px, G + 5.4, pz, DR, { seg: 24 }); b.box(.12, 1.7, .04, px, G + 2.0, pz + .58, DR, FLAT); for (let k = 0; k < 4; k++) b.at(px, G + 1.0, pz, k * HP + .78, () => b.ext([[.55, -.35], [1.05, -.45], [1.05, .0], [.55, .75]], .06, 0, 0, 0, DR, FLAT)); for (let k = 0; k < 5; k++) { const a = k * TAU / 5; b.cyl(.13, .3, px + Math.cos(a) * .3, G + .66, pz + Math.sin(a) * .3, 'm', { seg: 8, rt: .7 }); }
-  b.part('body');
-  P(b, -2.6, 2.75, 0, () => { pblock(b, 4.0, 2.2, 2.8, 0, 0, 0, { skirt: 1 }); b.at(0, 0, 1.4, 0, () => { b.box(2.1, .74, .06, -.6, 1.32, .02, SHL, FLAT); b.box(1.96, .6, .06, -.6, 1.32, .035, LIT); for (const x of [-1.1, -.6, -.1]) b.box(.05, .6, .08, x, 1.32, .04, SHL, FLAT); b.box(.9, 1.75, .06, 1.2, .88, .02, SHL, FLAT); b.box(.7, 1.6, .06, 1.2, .8, .04, PND, FLAT); }); b.box(1.5, .06, 1.9, 1.0, 2.44, 0, 't', { bevel: .02 }); b.at(-.9, 2.4, -.2, 0, () => { b.cyl(.5, .24, 0, .12, 0, PND, { seg: 14 }); golf(b, .78, .8, SHL); }); whip(b, 1.7, 2.4, -1.1, 1.8); });
-  P(b, -3.0, -2.7, 0, () => { b.cyl(1.6, .3, 0, .15, 0, PAD, { seg: 24 }); b.at(0, .3, 0, .6, () => dish(b, 1.9, .85, SHL)); }); for (const x of [-4.1, -2.4]) P(b, x, .15, 0, () => { b.sph(.78, 0, 1.25, 0, SHL, { seg: 20, rough: .4 }); b.cyl(.795, .2, 0, 1.25, 0, 't', { seg: 22 }); for (let k = 0; k < 5; k++) { const a = k * TAU / 5; rod(b, [Math.cos(a) * .72, 0, Math.sin(a) * .72], [Math.cos(a) * .72, 1.2, Math.sin(a) * .72], .06, PND, 6); } }); b.tube([[-2.4, G + .4, .15], [-1.4, G + .2, .1], [-.3, G + .3, -.4], [.2, G + .5, -.8]], .09, SHL, { seg: 7 });
-  for (const [x, z] of [[-.75, -4.3], [4.6, 1.7]]) { b.cyl(.07, 11.6, x, G + 5.8, z, SHL, { seg: 6, rt: .4 }); b.box(.5, .2, .5, x, G + .1, z, PAD); } P(b, 4.4, 4.2, -2.4, () => ledMast(b, 4)); P(b, 3.2, 4.4, 0, () => solar(b, 2, 1.0, 1.0));
-  b.meta.h = 9; b.meta.pad = [px, G + .66, pz];
-}
-const mast2w = (b, H) => { b.cyl(.05, 1.6, 0, H + .8, 0, SHL, { seg: 5 }); b.box(.16, .16, .16, .3, H + .16, .3, lamp(0xff3020), FLAT); };
+/* Starship pad at .12 units a metre: the stack stands 14.9 units, the tower 17.7 */
+const launch = b => stand(b, G, .12, 0, starship, { fixed: true });
 
 export const US = { slab: PAD, hq, power, depot, factory, turret: gun, barracks, airfield, tech, relay, power2, aa, fb_cram: cram, fb_tow: tow, fb_radar: radar, super: uplink, dropzone, intel: launch, bunker, tower, traps };
