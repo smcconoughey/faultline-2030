@@ -499,11 +499,6 @@ fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
     }
 }
 
-/// A soft lit puff (kicked-up snow, sand or soot).
-pub fn puff(p: Vec3, size: f32, col: [f32; 4], seed: f32) -> Sprite {
-    sprite(p, size, col, Vec3::ZERO, Vec3::ZERO, seed, WISP)
-}
-
 /// What lies loose on a map's ground, for the terrain shader and for what
 /// units throw up as they cross it.
 #[derive(Clone, Copy, PartialEq, Debug)]
