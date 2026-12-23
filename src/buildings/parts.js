@@ -1,6 +1,9 @@
 /* pieces shared by the building sets of the different sides */
 import { G, WHT, YEL, ASPH, WOOD, lamp, rod, bar, sheet, tyre } from '../models_bld.js';
+import * as THREE from 'three';
 import { HP, PI, TAU } from '../util.js';
+import { U } from '../data.js';
+import { unitMB } from '../models_units.js';
 
 export const WF = 0xf1eee4, FLAT = { bevel: 0 }, rect = (w, d) => [[w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [-w / 2, -d / 2]];
 export const oct = r => { const p = []; for (let k = 0; k < 8; k++) { const a = (k + .5) * TAU / 8, q = r / Math.cos(TAU / 16); p.push([Math.cos(a) * q, Math.sin(a) * q]); } return p; };
@@ -39,4 +42,16 @@ export function wrail(b, pts, h = .7, col = WF) {
     const p = pts[i - 1], q = pts[i], L = Math.hypot(q[0] - p[0], q[2] - p[2]), a = Math.atan2(q[2] - p[2], q[0] - p[0]), n = Math.max(1, Math.round(L / .75));
     b.at((p[0] + q[0]) / 2, p[1], (p[2] + q[2]) / 2, -a, () => { b.box(L + .08, .07, .09, 0, h, 0, col, FLAT); for (const k of [.36, .68]) b.box(L, .035, .04, 0, h * k, 0, col, FLAT); for (let j = 0; j <= n; j++) b.box(.06, h, .06, (j / n - .5) * L, h / 2, 0, col, FLAT); });
   }
+}
+/* a real unit standing in a bay: scale k, turn a, without crew, aerials, flags or fittings smaller than `min`; only: which parts, tur/el: gun lay */
+const parked = new Map();
+export function park(b, id, k, x, y, z, a = 0, o = {}) {
+  if (!parked.has(id)) parked.set(id, unitMB(U[id])); const q = parked.get(id), out = b.parts.get(b.cur), M0 = new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationY(a)).multiply(new THREE.Matrix4().makeScale(k, k, k)), s = new THREE.Vector3(), T = p => new THREE.Matrix4().makeTranslation(...p), hub = q.info.turret?.pivot;
+  for (const [X, Y, Z, ry, rx, rz] of (b.xf || []).slice().reverse()) M0.premultiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).setPosition(X, Y, Z));
+  for (const [n, l] of q.parts) { if (o.only && !o.only.includes(n) || o.skip?.includes(n)) continue; const p = q.info[n].pivot, M = M0.clone(); if (hub && o.tur && (n === 'turret' || q.info[n].parent === 'turret')) M.multiply(T(hub)).multiply(new THREE.Matrix4().makeRotationY(o.tur)).multiply(T(hub.map(v => -v))); M.multiply(T(p)); if (o.spin && /rotor|prop/.test(n)) M.multiply(new THREE.Matrix4().makeRotationY(o.spin));
+    for (const g of l) { const w = g.attributes.uv, t = g.attributes.position.count / 3; if (w && w.getX(0) >= 0 && g.attributes.aMat.getZ(0) < .05) continue; g.computeBoundingBox(); g.boundingBox.getSize(s); const v = [s.x, s.y, s.z].sort((c, d) => d - c), m = (o.min ?? .3) / k * (t <= 44 ? .6 : 1); if (v[0] < m || v[1] < m * .22 || v[1] < .06 || s.y > .7 && s.x < .16 && s.z < .16) continue; out.push(g.clone().applyMatrix4(M)); } }
+}
+/* undercarriage for a parked jet: half track, main and nose wheel stations, leg length, wheel radius */
+export function legs(b, x, zm, zn, h, r) {
+  const L = [0xd9dcda, 0, 0, .2, 0, .5]; for (const [X, Z, k] of [[x, zm, 1], [-x, zm, 1], [0, zn, .72]]) { b.cyl(r * k, r * .62, X, r * k, Z, 'k', { rz: HP, seg: 12 }); b.cyl(r * k * .5, r * .66, X, r * k, Z, L, { rz: HP, seg: 8 }); rod(b, [X * .86, h, Z], [X, r * k, Z], r * .16, L, 6); rod(b, [X * .86, h, Z + r * 1.6], [X, r * k * 1.6, Z], r * .09, L, 4); b.box(r * .12, r * 1.5, r * 1.9, X * 1.0 + (X ? Math.sign(X) * r * .55 : r * .6), h - r * .5, Z, 0x8f969b, { bevel: 0 }); }
 }
