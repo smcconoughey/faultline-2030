@@ -5,7 +5,7 @@ import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK } from './wheeled.js';
 import { gunner } from './people.js';
 import {
-  TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter,
+  TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter, skirt,
 } from './west_kit.js';
 
 const SAND = 0xb39a68, NET = 0x6a6f45, SLATE = [0x6d7672, 0, 0, .3, 0, .6], PALE = [0xa9a78a, 0, 0, .1, 0, .65], ICE = [0x2f9cf0, 0, 0, .2, .55, .2], CRANE = [0xc4860c, 0, 0, .15, 0, .55];
@@ -203,8 +203,6 @@ Object.assign(SPG, {
 function bumperBar(b, z, y, w) { cvm(b, [[w, y - .1, z - .05], [w, y + .1, z - .05], [w - .1, y + .08, z + .08], [w - .1, y - .08, z + .08]], 'd', { bv: .015 }); }
 
 /* ---------------------------------------------------------------- British armour */
-/* skirt of separate armour blocks down one flank: list of [z front, length, thickness, colour] */
-const skirt = (b, x, y0, y1, list) => b.sym(s => list.forEach(([z, l, t, c = 'p', d = .1]) => cv(b, [z, z - l + .035].flatMap(Z => [[s * x, y0 + d, Z], [s * (x + t), y0 + d + .02, Z], [s * x, y0, Z], [s * (x + t * .6), y0, Z], [s * x, y1, Z], [s * (x + t * .7), y1, Z], [s * (x + t), y1 - .1, Z]]), c, { bv: .02 })));
 Object.assign(TANK, {
   /* Challenger 3: long arrow-nosed turret on a wide low hull, drums across the tail, active protection boxes on the cheeks */
   challenger3(b) {
