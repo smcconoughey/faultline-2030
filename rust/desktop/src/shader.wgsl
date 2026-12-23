@@ -64,7 +64,7 @@ struct G {
 // mirrored scene.
 @group(1) @binding(0) var t_frame: texture_2d<f32>;
 
-var<private> SURF_S: array<f32, 11> = array<f32, 11>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5);
+var<private> SURF_S: array<f32, 12> = array<f32, 12>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38);
 const PI: f32 = 3.14159265;
 
 /* ---------- shared ---------- */
@@ -642,7 +642,7 @@ struct ModelOut {
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
   if (i.kind >= 3u && !fol) {
-    let l = min(i32(i.kind) - 3, 10);
+    let l = min(i32(i.kind) - 3, 11);
     var bw = pow(an, vec3(6.0));
     bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
     let s = SURF_S[l];

@@ -619,7 +619,7 @@ fn set(map: &str, biome: &str) -> Look {
             sun_i: 3.3,
             env_top: 0x78a8e0,
             env_hor: 0xe6e6dc,
-            sat: 1.0,
+            sat: 0.92,
             contrast: 1.06,
             clouds: 0.42,
             cloud_dark: 0.42,
