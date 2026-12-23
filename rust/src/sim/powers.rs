@@ -234,7 +234,76 @@ pub(super) fn hypot(dx: i64, dz: i64) -> i64 {
     isqrt((dx * dx + dz * dz) as u64) as i64
 }
 
+/// A stick of bombs walked across the target, or a line charge thrown out in
+/// front (`from`): blasts `step` apart along the line of flight, `gap` seconds
+/// between them, the first after `fall`.
+pub(super) fn line_of_blasts(
+    e: &Entity,
+    t: &Entity,
+    line: &serde_json::Value,
+    w: UnitSpec,
+    team: u8,
+    tick: u64,
+) -> Vec<Pending> {
+    let num = |k: &str, d: f64| line[k].as_f64().unwrap_or(d);
+    let (n, step) = (line["n"].as_u64().unwrap_or(8) as i32, num("step", 3.0) * 1000.0);
+    let (dx, dz) = (f64::from(t.x - e.x), f64::from(t.z - e.z));
+    let l = (dx * dx + dz * dz).sqrt().max(1.0);
+    let (ux, uz) = (dx / l, dz / l);
+    // Centred on the target, unless it starts at the vehicle.
+    let first = match line["from"].as_f64() {
+        Some(f) => f * 1000.0,
+        None => l - step * f64::from(n - 1) / 2.0,
+    };
+    let dmg = (i64::from(w.damage) * i64::from(field::rank_damage(e)) / 1000) as i32;
+    (0..n)
+        .map(|i| {
+            let d = first + step * f64::from(i);
+            Pending {
+                at: tick + seconds(num("fall", 1.0) + f64::from(i) * num("gap", 0.1)).max(1),
+                effect: Effect::Blast {
+                    x: e.x + (ux * d) as i32,
+                    z: e.z + (uz * d) as i32,
+                    r: w.splash_milli,
+                    dmg,
+                    kind: w.damage_kind,
+                    team,
+                    falloff: 600,
+                    burn: None,
+                    mk: 0,
+                    pd: 0,
+                },
+            }
+        })
+        .collect()
+}
+
 impl Game {
+    /// Airborne vehicles skip the drive: an aircraft takes them to the rally
+    /// point and they come down on parachutes, if their side can see it and
+    /// there is ground to land on.
+    pub(super) fn drop_in(&mut self, owner: usize, unit: &str, rally: Option<(i32, i32)>) -> bool {
+        const FLIGHT: f64 = 6.0;
+        let Some((x, z)) = rally else { return false };
+        if !crate::data::GameCatalog::embedded().unit(unit).is_some_and(|d| json_truthy(&d["para"])) {
+            return false;
+        }
+        let team = self.players[owner].team;
+        let seen = !self.fog || self.vision.size == 0 || self.vision.visible(team, x, z);
+        let land = self.terrain.as_ref().is_none_or(|t| {
+            let (cx, cz) = t.world_cell(x, z);
+            t.walkable_cell(cx, cz, false) && !t.bridge_cell(cx, cz)
+        });
+        if !seen || !land {
+            return false;
+        }
+        self.later(
+            FLIGHT,
+            Effect::Reinforce { owner, units: vec![unit.to_owned()], x, z, at: Some((x, z)), attack_move: false },
+        );
+        self.events.push(GameEvent::Dropping { owner, unit_id: unit.to_owned(), at: (x, z), secs: FLIGHT as u32 });
+        true
+    }
     /// Generals of a faction, in catalog order.
     pub fn generals_of(faction: Faction) -> Vec<String> {
         let g = catalog().raw()["generals"].as_object();

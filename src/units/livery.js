@@ -67,7 +67,7 @@ const AERIAL = {
   k_chonma: ['turret', .55, -.74, 1.2, .74], k_pokpung: ['turret', .55, -.72, 1.1, .7], a_technical: ['body', .72, -.62, 1.5, .8], a_t55: ['turret', .55, -.7, 1.2, .8], a_scud: ['body', .7, .55, 1.0, .6],
 };
 /* flags painted on doors and sides: [z share, y share, width] */
-const DOOR = { c_himars: [.5, .46, .34], c_paladin: [-.55, .5, .46], c_avenger: [.12, .55, .34], b_archer: [.72, .6, .46], b_ajax: [-.62, .55, .42], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.6, .33, .46], m_phl: [.6, .33, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
+const DOOR = { c_himars: [.5, .46, .34], c_paladin: [-.55, .5, .46], c_avenger: [-.17, .28, .36], b_archer: [.72, .6, .46], b_ajax: [-.2, .255, .46], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.6, .33, .46], m_phl: [.6, .33, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
 /* big transports wear the flag on the fin */
 const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7 };
 

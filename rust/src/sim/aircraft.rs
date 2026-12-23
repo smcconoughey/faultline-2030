@@ -397,7 +397,8 @@ fn jet(
         e.path.clear();
         if e.ammo < e.max_ammo {
             e.rearm += 1;
-            if e.rearm >= 42 {
+            let need = def(e).and_then(|d| d["rearm"].as_f64()).map_or(42, |s| (s * TPS as f64) as u16);
+            if e.rearm >= need {
                 e.rearm = 0;
                 e.ammo += 1;
             }

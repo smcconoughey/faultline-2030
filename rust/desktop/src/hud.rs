@@ -656,6 +656,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::RoundLanded { .. }
         | GameEvent::Blast { .. }
         | GameEvent::CivRuined { .. }
+        | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }
         | GameEvent::Spoofed { .. }
         | GameEvent::Boosted { .. } => {}
@@ -1488,7 +1489,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let Some(d) = cat::cat().unit(id) else { continue };
                 let cost = g.cost_for(me, d);
                 let req = d.get("req");
-                let ok = g.requirements_met(me, req);
+                if !g.commands(me, d) {
+                    continue;
+                }
+                let full = !g.may_field(me, d);
+                let ok = !full && g.requirements_met(me, req);
                 let queued = b.production.iter().filter(|q| q.unit_id == *id).count() as u32;
                 let progress = b
                     .production
@@ -1505,7 +1510,13 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                         desc: cat::s(d, "desc").into(),
                         cost: Some(cost),
                         stats: cat::stat_line(d),
-                        req: if ok { String::new() } else { cat::req_text(f, req.unwrap_or(&serde_json::Value::Null)) },
+                        req: if ok {
+                            String::new()
+                        } else if full {
+                            "You may only have one".into()
+                        } else {
+                            cat::req_text(f, req.unwrap_or(&serde_json::Value::Null))
+                        },
                     },
                     Act::Train(b.id, id.clone()),
                 );
