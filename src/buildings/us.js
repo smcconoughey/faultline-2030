@@ -4,7 +4,7 @@ import {
   rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, trolley, comms,
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail } from './parts.js';
-import { stand, patriot, centurion, q53 } from './launchers.js';
+import { stand, patriot, centurion, q53, itas, towRound } from './launchers.js';
 import { starship } from './starship.js';
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
@@ -138,22 +138,19 @@ const aa = Object.assign(b => { stand(b, .05, .48, 0, patriot); for (const s of 
 /* ---------- firebases ---------- */
 /* HESCO box open at the back, gravel floor, one painted corner in the owner's colour */
 function pit(b, o = {}) {
-  gravel(b, 2.9, 3.6, 0, -.1); for (const s of [-1, 1]) P(b, s * 1.62, 0, HP, () => basket(b, 3.8, .86, .6)); P(b, 0, 1.62, 0, () => basket(b, 2.6, .86, .6)); for (const s of [-1, 1]) P(b, s * .98, -1.68, 0, () => { if (s < 0 ? o.left !== 0 : o.right !== 0) bagWall(b, 1.0, 4); });
-  b.box(1.3, .05, .66, 0, G + .92, 1.62, 't', { bevel: .015, rough: .9 }); b.box(1.3, .6, .04, 0, G + .6, 1.945, 't', { bevel: .01, rough: .9 }); for (const s of [-1, 1]) b.at(s * 1.05, G + .88, 1.62, 0, () => bagWall(b, .8, 1)); for (const s of [-1, 1]) b.at(s * 1.62, G + .88, .2, HP, () => bagWall(b, 1.7, 1));
+  const H = o.h || .86;
+  gravel(b, 2.9, 3.6, 0, -.1); for (const s of [-1, 1]) P(b, s * 1.62, 0, HP, () => basket(b, 3.8, H, .6)); P(b, 0, 1.62, 0, () => basket(b, 2.6, H, .6)); for (const s of [-1, 1]) P(b, s * .98, -1.68, 0, () => { if (s < 0 ? o.left !== 0 : o.right !== 0) bagWall(b, 1.0, 4); });
+  b.box(1.3, .05, .66, 0, G + H + .06, 1.62, 't', { bevel: .015, rough: .9 }); b.box(1.3, .6, .04, 0, G + .6, 1.945, 't', { bevel: .01, rough: .9 }); if (!o.h) for (const s of [-1, 1]) { b.at(s * 1.05, G + .88, 1.62, 0, () => bagWall(b, .8, 1)); b.at(s * 1.62, G + .88, .2, HP, () => bagWall(b, 1.7, 1)); }
 }
 /* filled wire baskets with a visible liner fold and soil on top */
 function basket(b, len, h, d) { const n = Math.max(1, Math.round(len / .95)), u = len / n; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * u; b.box(u - .05, h, d, x, h / 2, 0, CNV, { rough: .95, bevel: .05 }); b.box(u - .2, .07, d - .16, x, h, 0, 0x8d7650, { rough: 1, bevel: 0 }); } for (let i = 0; i <= n; i++) for (const s of [-1, 1]) b.box(.045, h + .04, .045, (i - n / 2) * u, h / 2, s * d / 2, ZN, FLAT); for (const s of [-1, 1]) for (const k of [.05, .35, .67, 1]) b.box(len, .025, .025, 0, h * k, s * (d / 2 + .01), ZN, FLAT); }
 /* C-RAM and counter-battery radar drawn up across their sites on ground matting */
 const mats = (b, n, w = .72) => b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < n; i++) b.box(w, .05, .98, s * (w / 2 + .02), .025, (i - (n - 1) / 2) * 1.02, i % 2 ? PAD : TSL, { bevel: .01, rough: .95 }); });
 const cram = Object.assign(b => { stand(b, .05, .48, PI / 4, centurion); mats(b, 7, .8); }, { bare: true });
+/* M41 TOW at life size, like its gunner, in a low basket pit the tube can sweep over */
 function tow(b) {
-  /* hammerhead: a wide missile head raised on two arms over an armoured drum */
-  pit(b); b.box(2.0, .14, 2.0, 0, G + .07, -.1, PAD); b.loft([{ at: 0, pts: oct(.98) }, { at: .42, pts: oct(.86) }, { at: .72, pts: oct(.62) }], 0, G + .14, -.1, 'p', { axis: 'y', crease: .3 }); b.box(.56, .5, .06, 0, G + .42, -1.02, 'd', { rx: -.2 });
-  b.at(-1.02, G + .04, -.5, 0, () => { for (let i = 0; i < 5; i++) { const x = i < 3 ? (i - 1) * .25 : (i - 3.5) * .25, y = i < 3 ? .14 : .36; b.cyl(.115, 1.35, x, y, 0, 0x5d6a42, { rx: HP, seg: 10 }); b.cyl(.122, .1, x, y, .4, YEL, { rx: HP, seg: 10 }); b.cyl(.09, .02, x, y, .685, 'k', { rx: HP, seg: 8 }); } }); b.at(1.02, G + .04, -.5, .06, () => { b.box(.44, .32, 1.4, 0, .16, 0, 0x5d6a42); b.box(.44, .32, 1.4, .02, .5, .05, 0x5d6a42, { ry: .08 }); });
-  b.part('turret', [0, G + .86, -.1]); b.cyl(.66, .1, 0, G + .9, -.1, 'd', { seg: 18 }); rb(b, 1.05, .46, 1.3, 0, G + 1.17, -.15, 'p', .09); b.cyl(.24, .06, -.24, G + 1.43, -.35, 'd', { seg: 12 }); for (const s of [-1, 1]) { bar(b, [s * .36, G + 1.3, -.4], [s * .36, G + 2.18, .05], .12, .28, 'p'); b.box(.08, .24, .5, s * .56, G + 1.17, 0, 'd', FLAT); } whip(b, .42, G + 1.4, -.66, 1.3);
-  b.part('barrel', [0, G + 2.2, .05], 'turret'); b.at(0, G + 2.2, .05, 0, () => { b.cyl(.09, 1.9, 0, 0, 0, 'd', { rz: HP, seg: 10 }); rb(b, .56, .58, 1.05, 0, .05, .1, 'p', .07); b.box(.4, .26, .04, 0, .16, .64, GL); for (const s of [-1, 1]) b.cyl(.08, .05, s * .12, -.12, .63, GL, { rx: HP, seg: 10 }); b.box(.6, .05, .4, 0, .37, .42, 'd', { rx: -.08, bevel: 0 });
-    for (const s of [-1, 1]) { rb(b, .54, .56, 2.0, s * .62, .03, .08, 'p', .08); for (const z of [-.62, .1, .82]) b.box(.58, .6, .07, s * .62, .03, z, PND, { bevel: .015 }); for (const z of [1.09, -.93]) { b.cyl(.2, .03, s * .62, .03, z, 'k', { rx: HP, seg: 16 }); b.torus(.21, .03, s * .62, .03, z, 'd', { seg: 16 }); } b.box(.5, .04, .56, s * .62, .33, .46, 't', { bevel: .01 }); b.box(.5, .04, .56, s * .62, .33, -.26, 't', { bevel: .01 }); } });
-  b.meta.muzzle = [.62, G + 2.23, 1.2]; b.meta.muzzle2 = [-.62, G + 2.23, 1.2]; b.meta.recoil = 0; b.meta.h = 3;
+  pit(b, { h: .72 }); stand(b, G + .02, 1, 0, itas, { dz: -.1 }); b.part('turret'); b.at(0, G + .02, -.1, 0, () => crewGunner(b, 'c_ranger', .32, 0, -.6, [.97, .32])); b.part('body');
+  for (const [x, z] of [[-1.12, .62], [1.12, .62]]) P(b, x, z, 0, () => { for (const s of [-1, 1]) b.box(.03, .24, 1.44, s * .15, .14, 0, WOOD, { bevel: 0 }); for (const s of [-1, 1]) b.box(.33, .24, .03, 0, .14, s * .72, WOOD, { bevel: 0 }); b.box(.3, .03, 1.4, 0, .05, 0, WOOD, { bevel: 0 }); towRound(b, 0, .2, 0); });
 }
 const radar = Object.assign(b => { stand(b, .05, .48, PI / 4, q53, { dz: 1.85 }); mats(b, 5); }, { bare: true });
 
