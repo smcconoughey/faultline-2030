@@ -48,12 +48,24 @@ function hull(b, L, B, fb, dr, col, o = {}) {
   return deckAt;
 }
 /* tapered block: plan outlines [[x,z]...] at the bottom and top (same point count) */
-function house(b, bot, top, y0, y1, col, o = {}) { b.loft([{ at: y0, pts: bot }, { at: y1, pts: top }], o.x || 0, 0, o.z || 0, col, { axis: 'y', crease: .45 }); }
+function house(b, bot, top, y0, y1, col, o = {}) {
+  b.loft([{ at: y0, pts: bot }, { at: y1, pts: top }], o.x || 0, 0, o.z || 0, col, { axis: 'y', crease: .45 });
+  /* remember the front wall, for the windows that go on it */
+  const face = p => { const z = Math.max(...p.map(q => q[1])), xs = p.filter(q => z - q[1] < 1e-4).map(q => q[0]), a = Math.min(...xs), c = Math.max(...xs); return { z: z + (o.z || 0), x: (a + c) / 2 + (o.x || 0), w: c - a }; };
+  (b.walls ||= []).push({ y0, y1, a: face(bot), c: face(top) });
+}
 /* plan outline: rectangle w x d centred on z with chamfered front corners (cf) and back corners (cb) */
 function plan(w, d, z = 0, cf = 0, cb = 0, x = 0) { const hw = w / 2, hd = d / 2; return [[x + hw, z - hd + cb], [x + hw, z + hd - cf], [x + hw - cf, z + hd], [x - hw + cf, z + hd], [x - hw, z + hd - cf], [x - hw, z - hd + cb], [x - hw + cb, z - hd], [x + hw - cb, z - hd]]; }
 const shrink = (p, k, kz = k, zc = 0) => p.map(q => [q[0] * k, zc + (q[1] - zc) * kz]);
-/* window band across the front of a block: n panes on a raked face */
-function panes(b, w, y, z, n, rake = .35, h = .1, x = 0) { for (let i = 0; i < n; i++) b.box(w / n * .78, h, .02, x - w / 2 + w / n * (i + .5), y, z, GLASS, { rx: rake }); }
+/* window band across the front of a block, n panes laid flush on the nearest wall at that height; a negative rake places them by hand */
+function panes(b, w, y, z, n, rake = .35, h = .1, x = 0) {
+  if (rake >= 0) {
+    let best = null, off = .4;
+    for (const f of b.walls || []) { if (y < f.y0 || y > f.y1 || Math.abs(f.a.x - x) > .2) continue; const t = (y - f.y0) / (f.y1 - f.y0), zz = f.a.z + (f.c.z - f.a.z) * t; if (Math.abs(zz - z) < off) { off = Math.abs(zz - z); best = { zz, w: f.a.w + (f.c.w - f.a.w) * t, r: Math.atan2(f.c.z - f.a.z, f.y1 - f.y0) }; } }
+    if (best) { z = best.zz + .004; rake = best.r; if (best.w > .12) w = Math.min(w, best.w * .94); } else rake = -rake;
+  }
+  for (let i = 0; i < n; i++) b.box(w / n * .8, h, .02, x - w / 2 + w / n * (i + .5), y, z, GLASS, { rx: rake });
+}
 /* team stripe near the bow, white hull number, ensign on a staff */
 function marks(b, deckAt, z, num) {
   const [x, y] = deckAt(z);
@@ -61,15 +73,16 @@ function marks(b, deckAt, z, num) {
 }
 /* 7-segment digits painted on the hull side (s = side) */
 const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
-function digits(b, num, x, y, z, s, hgt = .2) {
-  const w = hgt * .5, t = hgt * .14, dir = s > 0 ? -1 : 1, step = w + t * 2;
+/* lean: how far the wall falls outboard per unit down */
+function digits(b, num, x, y, z, s, hgt = .2, lean = 0) {
+  const X = dy => x - s * lean * dy, o = { rz: s * Math.atan(lean) }, w = hgt * .5, t = hgt * .14, dir = s > 0 ? -1 : 1, step = w + t * 2;
   String(num).split('').forEach((ch, i) => {
     const zz = z + dir * (i - (String(num).length - 1) / 2) * step;
     for (const g of SEG[ch] || '') {
       const hy = { a: hgt / 2, d: -hgt / 2, g: 0 }[g];
-      if (hy != null) { b.box(.01, t, w + t, x, y + hy, zz, LINE); continue; }
+      if (hy != null) { b.box(.01, t, w + t, X(hy), y + hy, zz, LINE, o); continue; }
       const [side, vy] = { b: [1, hgt / 4], c: [1, -hgt / 4], e: [-1, -hgt / 4], f: [-1, hgt / 4] }[g];
-      b.box(.01, hgt / 2, t, x, y + vy, zz + dir * side * w / 2, LINE);
+      b.box(.01, hgt / 2, t, X(vy), y + vy, zz + dir * side * w / 2, LINE, o);
     }
   });
 }

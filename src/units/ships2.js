@@ -196,7 +196,7 @@ function houbei(b, f) {
   const deck = (x, z, r, k, c) => b.extUp(poly(r, k), .008, x, fb + .034 + Math.max(0, z + 1.2) * .011, z, c, { bevel: 0 });
   for (const [x, z, r, k, c] of [[-.5, 1.1, .26, 1.5, c3], [.42, 1.3, .24, 1.4, c2], [.02, 1.85, .2, 1.3, c3], [.72, .5, .15, 2.2, c3], [-.74, .3, .14, 2.4, c2], [.74, -.6, .14, 2.6, c2], [-.74, -.9, .14, 2.4, c3], [0, -2.15, .26, .7, c3]]) deck(x, z, r, k, c);
   const side = (s, z, y, r, k, c) => b.extUp(poly(r, k), .008, s * (z > .7 ? lerp(.93, .62, (z - .7) / 1.1) : .945), y, z, c, { bevel: 0, rz: s * -(HP - .06), ry: z > .7 ? s * -.28 : 0 });
-  b.sym(s => { for (const [z, y, r, k, c] of [[-1.95, .36, .12, 2.6, c3], [-1.2, .38, .11, 2.8, c2], [-.45, .37, .12, 2.6, c3], [.35, .38, .11, 2.6, c2]]) side(s, z, y, r, k, c); });
+  b.sym(s => { for (const [z, y, r, k, c] of [[-1.95, .36, .12, 2.6, c3], [-1.2, .38, .11, 2.8, c2], [-.45, .37, .12, 2.6, c3]]) side(s, z, y, r, k, c); });
   /* low faceted deckhouse: a wide lower tier, the raked bridge, an enclosed mast */
   const y0 = fb + .02;
   house(b, plan(1.2, 1.9, -.1, .5, .1), plan(.92, 1.45, -.16, .36, .08), y0, y0 + .34, c2);
@@ -218,7 +218,7 @@ function houbei(b, f) {
   b.part('turret', [0, y0 + .02, 1.5]); b.cyl(.17, .1, 0, y0 + .07, 1.5, c1, { seg: 16 }); b.lathe([[.15, 0], [.155, .1], [.12, .2], [.05, .25], [.001, .255]], 0, y0 + .1, 1.5, c2, { axis: 'y', seg: 16 });
   b.part('barrel', [0, y0 + .22, 1.6], 'turret'); b.cyl(.05, .3, 0, y0 + .22, 1.76, METAL, { rx: HP, seg: 12 }); b.cyl(.04, .2, 0, y0 + .22, 1.98, BLACK, { rx: HP, seg: 12 }); b.part('body');
   b.meta.muzzle = [.5, y0 + .35, -1.0];
-  b.sym(s => digits(b, 2208, s * .3, .3, 1.98, s, .15)); rails(b, z => [.9, fb + .02], -h + .05, -1.9 + .7, { h: .1 }); ensign(b, 0, y0, -h + .1, .5); crew(b, 0, y0, -1.35); crew(b, .12, y0, 1.1);
+  b.sym(s => digits(b, 2208, s * .934, .39, .55, s, .16)); rails(b, z => [.9, fb + .02], -h + .05, -1.9 + .7, { h: .1 }); ensign(b, 0, y0, -h + .1, .5); crew(b, 0, y0, -1.35); crew(b, .12, y0, 1.1);
 }
 
 /* Nongo: surface-effect missile craft - a broad flat-bowed hull with a skirt between its sidewalls, facets all round,
@@ -252,7 +252,7 @@ function nongo(b, f) {
   b.box(1.05, .04, .09, 0, y0 + .24, -1.02, p2);
   b.cyl(.13, .1, 0, y0 + .06, -2.02, p2, { seg: 14 }); b.lathe([[.115, 0], [.12, .08], [.09, .16], [.001, .2]], 0, y0 + .1, -2.02, lt, { axis: 'y', seg: 14 }); b.cyl(.035, .36, 0, y0 + .19, -2.26, METAL, { rx: HP, seg: 10 });
   b.meta.muzzle = [.3, y0 + .5, -.8];
-  b.sym(s => { digits(b, 451, s * .672, fb * .56, 1.05, s, .2); b.sym(q => 0); rafts(b, s * .46, y0, -.62, 2); });
+  b.sym(s => { digits(b, 451, s * .709, .28, 1.0, s, .2, .35); rafts(b, s * .46, y0, -.62, 2); });
   rails(b, z => [.62, fb], -h + .05, -1.75, { h: .1 }); rails(b, z => [lerp(.6, .3, Math.max(0, (z - 1.5) / .9)), fb + .02 + Math.max(0, z - .8) * .1], 1.2, 2.25, { h: .1 });
   crew(b, -.45, y0, -.85); ensign(b, 0, y0, -h + .06, .46);
 }

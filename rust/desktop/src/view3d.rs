@@ -243,6 +243,8 @@ struct Globals {
     light_n: [f32; 4],
     /// GPU-instanced 3D grass carpet: x: origin_x, y: origin_z, z: cell step, w: enabled.
     grass_cfg: [f32; 4],
+    /// x: scene size over window size.
+    fine: [f32; 4],
 }
 
 #[repr(C)]
@@ -349,6 +351,11 @@ pub struct Resources {
     post: Post,
     prev_vp: Mat4,
     prev_eye: Vec3,
+    /// The wide shadow map: the matrix it was last drawn with, whether it
+    /// holds anything, and whether the last frame went without a redraw.
+    far_vp: Mat4,
+    far_drawn: bool,
+    far_kept: bool,
     main_layout: wgpu::BindGroupLayout,
     s_rep: wgpu::Sampler,
     s_clamp: wgpu::Sampler,
@@ -1045,6 +1052,9 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         sprite_count: 0,
         prev_vp: Mat4::IDENTITY,
         prev_eye: Vec3::ZERO,
+        far_vp: Mat4::IDENTITY,
+        far_drawn: false,
+        far_kept: false,
         main_layout,
         s_rep,
         s_clamp,
@@ -1627,6 +1637,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_col: [[0.0; 4]; 32],
         light_n: [0.0; 4],
         grass_cfg: [0.0, 0.0, 0.85, 0.0],
+        fine: [1.0; 4],
     };
     let make_group = |label: &str, uni_buf: &wgpu::Buffer| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2085,6 +2096,7 @@ impl CallbackTrait for Frame {
             let fow = &res.fow.as_ref().expect("made above").3;
             let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
             res.map = Some(map);
+            res.far_drawn = false;
             res.lists.patches_was.clear();
         }
         if let Some(map) = res.map.as_mut() {
@@ -2145,7 +2157,16 @@ impl CallbackTrait for Frame {
         };
         let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0);
         let svp_near = shadow_vp(r_near, SHADOW);
-        let svp_far = shadow_vp(r_far, SHADOW_FAR);
+        // The wide map is redrawn every other frame; in between, both it and
+        // the matrix it was drawn with are kept.
+        let far_due = self.shadows && !low && (cut || res.far_kept);
+        if far_due || !res.far_drawn {
+            res.far_vp = shadow_vp(r_far, SHADOW_FAR);
+        }
+        let far_due = far_due || (self.shadows && !low && !res.far_drawn);
+        res.far_drawn = !low && (res.far_drawn || far_due);
+        res.far_kept = !far_due;
+        let svp_far = res.far_vp;
         let m_refl = Mat4::from_translation(Vec3::new(0.0, 2.0 * WATER_Y, 0.0)) * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0));
         // Sort out what each pass draws, and upload the instances any does.
         let t1 = std::time::Instant::now();
@@ -2157,7 +2178,7 @@ impl CallbackTrait for Frame {
             sun,
             map.floor,
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
-            (self.shadows && !low).then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
+            far_due.then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
             (!low && map.has_water).then_some(vp_unjit * m_refl),
         );
         // No water in view, nothing to reflect.
@@ -2257,19 +2278,21 @@ impl CallbackTrait for Frame {
         }
         gl.light_n = [ln as f32, size[0] as f32, size[1] as f32, self.camera.distance];
         gl.grass_cfg = [c.x, c.z, 1.00, if grass_on { 1.0 } else { 0.0 }];
+        // Textures are picked for the window's sharpness, which the upscaler restores.
+        gl.fine[0] = (size[0] as f32 / window[0].max(1) as f32).clamp(0.6, 1.0);
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
         let haze = gl.haze[3];
         res.post.params(queue, self.camera.lens, cut, haze, hn > 0 && !low);
         res.post.time(Slot::Near);
         res.post.time(Slot::Main);
-        if self.shadows && !low {
+        if far_due {
             res.post.time(Slot::Far);
         }
         if refl_on {
             res.post.time(Slot::Refl);
         }
 
-        if self.shadows && !low {
+        if far_due {
             let mut gl_far = gl;
             gl_far.svp = svp_far.to_cols_array_2d();
             queue.write_buffer(&res.shadow_far_uniform, 0, bytemuck::bytes_of(&gl_far));
@@ -2321,7 +2344,9 @@ impl CallbackTrait for Frame {
                 }
             };
             render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true, meter::Pass::Near, cull::NEAR, Slot::Near);
-            render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, !low, meter::Pass::Far, cull::FAR, Slot::Far);
+            if far_due || low {
+                render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, far_due, meter::Pass::Far, cull::FAR, Slot::Far);
+            }
         }
 
         // Pass 3: Real-time Planar Water Reflection (1280x720 mirrored across y = WATER_Y).

@@ -39,6 +39,7 @@ struct G {
   light_col: array<vec4<f32>, 32>, // rgb = linear hdr color * intensity
   light_n: vec4<f32>,  // x: light count, y: target_w, z: target_h, w: cam_dist
   grass_cfg: vec4<f32>, // x: origin_x, y: origin_z, z: step, w: enabled (0/1)
+  fine: vec4<f32>,     // x: scene size / window size, to pick texture detail for the window
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -660,8 +661,8 @@ fn tri_rock_pom(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: v
   let suv = clamp(wp.xz * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * (1.0 - i.skirt);
   let p = wp.xz;
-  let gx = dpdx(wp);
-  let gy = dpdy(wp);
+  let gx = dpdx(wp) * g.fine.x;
+  let gy = dpdy(wp) * g.fine.x;
   let n1 = nz(p, gx.xz, gy.xz, 0.011).r;
   let n2 = nz(p + vec2(0.3 / 0.06), gx.xz, gy.xz, 0.06).g;
   let n3 = nz(p, gx.xz, gy.xz, 0.31).b;
@@ -1151,11 +1152,11 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
   let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
-  let dox = dpdx(i.obj);
-  let doy = dpdy(i.obj);
+  let dox = dpdx(i.obj) * g.fine.x;
+  let doy = dpdy(i.obj) * g.fine.x;
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
-  let duvx = dpdx(suv);
-  let duvy = dpdy(suv);
+  let duvx = dpdx(suv) * g.fine.x;
+  let duvy = dpdy(suv) * g.fine.x;
   if (i.obj.y > i.team.w) {
     discard;
   }
