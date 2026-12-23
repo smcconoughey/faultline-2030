@@ -1,6 +1,6 @@
 # Photo credits
 
-Unit, building and power portraits are cropped from photographs on Wikimedia Commons. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release.
+Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release.
 
 | Portrait | File on Commons | License | Credit |
 |---|---|---|---|
@@ -210,7 +210,7 @@ Unit, building and power portraits are cropped from photographs on Wikimedia Com
 | b_rifle | [EXERCISE SABER STRIKE 2026 (9740448).jpg](https://commons.wikimedia.org/wiki/File%3AEXERCISE_SABER_STRIKE_2026_%289740448%29.jpg) | Public domain | U.S. Army Reserve photo by 1st Sgt. Austin Berner |
 | b_typhoon | [B-52 executes strategic mission over CENTCOM (8904926).jpg](https://commons.wikimedia.org/wiki/File%3AB-52_executes_strategic_mission_over_CENTCOM_%288904926%29.jpg) | Public domain | U.S. Air Force photo by Master Sgt. Chris Hibben |
 | b_archer | [Dynamic Front 25 - British Army Archer Self-Propelled Howitzer (8761377).jpg](https://commons.wikimedia.org/wiki/File%3ADynamic_Front_25_-_British_Army_Archer_Self-Propelled_Howitzer_%288761377%29.jpg) | Public domain | U.S. Army photo by Spc. Elijah Magana |
-| b_dragonfire | [Laser Weapon System aboard USS Ponce (ASB(I)-15) in November 2014 (01).JPG](https://commons.wikimedia.org/wiki/File%3ALaser_Weapon_System_aboard_USS_Ponce_%28ASB%28I%29-15%29_in_November_2014_%2801%29.JPG) | Public domain | U.S. Navy photo by John F. Williams |
+| b_dragonfire | [DragonFire laser directed energy weapon, dragon_fire.jpg](https://www.gov.uk/government/news/advanced-future-military-laser-achieves-uk-first) | Open Government Licence v3.0 | Ministry of Defence, Crown copyright |
 | b_sniper | [British Sniper (8052016).jpg](https://commons.wikimedia.org/wiki/File%3ABritish_Sniper_%288052016%29.jpg) | Public domain | U.S. Army photo by Cpl. Eric Perez |
 | b_sas | [US Navy 020413-N-5362A-013 U.S. Navy SEALs (SEa, Air, Land) operate Desert Patrol Vehicles (DPV) while preparing for an upcoming mission.jpg](https://commons.wikimedia.org/wiki/File%3AUS_Navy_020413-N-5362A-013_U.S._Navy_SEALs_%28SEa%2C_Air%2C_Land%29_operate_Desert_Patrol_Vehicles_%28DPV%29_while_preparing_for_an_upcoming_mission.jpg) | Public domain | U.S. Navy photo by Photographer's Mate 1st Class Arlo Abrahamson. |
 | b_protector | [210421-N-FC670-106.jpg](https://commons.wikimedia.org/wiki/File%3A210421-N-FC670-106.jpg) | Public domain | https://www.navy.mil/Resources/Photo-Gallery/igphoto/2002626533/ |
