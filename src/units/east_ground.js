@@ -6,11 +6,10 @@ import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK, bar, rail } from './wheeled.js';
 import './east_ru.js';
 import './east_ru_wheels.js';
-import { TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow, shift } from './east_kit.js';
+import './east_cn.js';
+import { flash, TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow, shift } from './east_kit.js';
 
 const CG = flat(0x525d47, .5, .35), RG = flat(0x5d6a4f, .5, .3), KG = flat(0x646040, .5, .35), OCH = flat(0x94845a, .7, .1), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
-/* panel of team paint let into a flat top */
-const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .012, z, 't', .01, o);
 
 /* ================= China ================= */
 /* ZBL-08 hull: long wedge nose, sides leaning in above the wheels, wheels in two pairs */
@@ -243,47 +242,7 @@ Object.assign(CAR, {
 Object.assign(TRUCK, {
 });
 /* engineer vehicles; models_units.js looks these up for units with mk 'dozer' */
-export const DOZER = {
-  /* IMR-3M: T-90 hull, two-winged blade, armoured operator's tower and a telescoping boom with a grab */
-  imr3(b) {
-    t72h(b, { drums: 0 }); for (const s of [-1, 1]) { skirt(b, s, 1.5, .5, 1.06, -2.4, 1.95, 7, PD, .05); const o = { ry: s * .3 };
-      /* blade wing, its cutting edge and arms */
-      chunk(b, [[s * .0, .1, 3.5], [s * 1.78, .1, 2.98], [s * .0, 1.0, 3.36], [s * 1.78, .92, 2.86], [s * .0, .1, 3.4], [s * 1.78, .1, 2.88], [s * .0, 1.0, 3.26], [s * 1.78, .92, 2.76]], 'p', .025); chunk(b, [[s * .0, .02, 3.56], [s * 1.8, .02, 3.04], [s * .0, .24, 3.52], [s * 1.8, .24, 3.0], [s * .0, .02, 3.46], [s * 1.8, .02, 2.94], [s * .0, .24, 3.42], [s * 1.8, .24, 2.9]], IRON, .015);
-      for (const x of [.5, 1.2]) b.box(.1, .7, .22, s * x, .55, 3.2 - x * .26, 'd', o); bar(b, [s * .72, .62, 2.3], [s * .72, .5, 3.2], .09, 'd', 8); bar(b, [s * .5, 1.05, 2.0], [s * .5, .86, 3.18], .06, 's', 8); bin(b, .5, .3, 1.5, s * 1.2, 1.28, -1.4, s); }
-    lid(b, 0, 1.12, 1.08, .23); bx(b, 1.8, .3, .7, 0, 1.28, -2.2, PD, .04); flash(b, 1.6, .56, 0, 1.425, -2.2);
-    /* operator's tower on a turntable, boom laid forward over the left side */
-    b.lathe([[.98, 0], [.98, .14], [.86, .2], [.001, .2]], 0, 1.12, -.15, 'd', { axis: 'y', seg: 20 }); blk(b, [[.3, 1.3, .5], [.46, 1.3, -.7], [.24, 2.16, .3], [.36, 2.2, -.6]], 'p', .05, { x: .42 }); b.box(.42, .4, .04, .42, 1.86, .41, 'g', { rx: -.2, bevel: 0 }); for (const s of [-1, 1]) b.box(.03, .34, .5, .42 + s * .345, 1.88, -.12, 'g', { rz: s * .11, bevel: 0 }); lid(b, .42, 2.19, -.25, .22); flash(b, .5, .22, .42, 2.19, .1);
-    blk(b, [[.26, 1.3, .2], [.26, 1.3, -1.0], [.22, 1.86, -.2], [.22, 1.86, -1.0]], PD, .05, { x: -.44 });
-    raise(b, .13, 1.86, -.9, () => { bx(b, .36, .4, 2.7, -.44, 2.02, .2, 'p', .04); bx(b, .28, .32, 1.7, -.44, 2.02, 1.9, PD, .03); b.box(.4, .44, .12, -.44, 2.02, 1.52, 'd'); bar(b, [-.44, 1.72, -.4], [-.44, 1.84, .9], .08, 's', 8); b.cyl(.16, .34, -.44, 1.9, 2.86, 'd', { seg: 10 }); for (const s of [-1, 1]) { chunk(b, [[-.44 + s * .1, 1.7, 2.7], [-.44 + s * .1, 1.7, 3.0], [-.44 + s * .5, 1.34, 2.7], [-.44 + s * .5, 1.34, 3.0], [-.44 + s * .42, 1.5, 2.7], [-.44 + s * .42, 1.5, 3.0], [-.44 + s * .1, 1.84, 2.7], [-.44 + s * .1, 1.84, 3.0]], IRON, .02); chunk(b, [[-.44 + s * .5, 1.36, 2.74], [-.44 + s * .5, 1.36, 2.96], [-.44 + s * .22, .98, 2.74], [-.44 + s * .22, .98, 2.96], [-.44 + s * .42, 1.36, 2.74], [-.44 + s * .42, 1.36, 2.96]], IRON, .02); } });
-    beam(b, .1, 1.42, .72, .09); b.cyl(.1, .16, .42, 2.34, -.52, AMBER, { seg: 10 }); whip(b, -.9, 1.3, -1.9, 1.5); b.meta.mh = 2.9;
-  },
-  /* armoured bulldozer: tall engine at the back, cab with thick glass, one wide straight blade, folding arm on the right, ripper astern */
-  gjt112(b) {
-    trk(b, 2.36, 4.5, .94, 6, .6, { r: .3 });
-    blk(b, [[.9, .46, -2.2], [.9, .46, 1.5], [.9, .8, 1.95], [.9, 1.2, -2.3], [.9, 1.2, 1.9]], PD, .05); blk(b, [[1.5, 1.0, -2.3], [1.5, 1.0, 1.7], [1.5, 1.2, -2.3], [1.5, 1.2, 1.6]], 'p', .05); blk(b, [[1.14, 1.18, -.55], [1.14, 1.18, -2.3], [.98, 1.86, -.6], [.98, 1.76, -2.2]], 'p', .06); deck(b, 1.4, .9, 0, 1.82, -1.5, 6, { rx: -.062 }); for (const s of [-1, 1]) vent(b, s * 1.08, 1.5, -1.4, .36, 1.0, s, 5); pipe(b, .8, 1.96, 0, .01, .1, IRON, { z: -.7 }); b.cyl(.09, .8, .8, 2.1, -.76, IRON, { seg: 10 }); b.cyl(.12, .1, .8, 2.5, -.76, 'k', { seg: 10 });
-    cabin(b, { w: .94, wt: .82, y0: 1.18, yb: 1.6, y1: 2.42, z0: -.5, zb: 1.06, zf: 1.06, zt: .8, win: [[.1, .46], [.58, .9]], split: 1 }); flash(b, 1.2, .8, 0, 2.42, .12); lid(b, .36, 2.43, -.26, .2); b.cyl(.09, .15, -.5, 2.52, -.3, AMBER, { seg: 10 }); for (const s of [-1, 1]) { beam(b, s * .6, 2.5, .72, .08); beam(b, s * 1.2, 1.34, 1.6, .1); bin(b, .4, .34, 1.1, s * 1.26, 1.38, .6, s); tail(b, s * 1.3, 1.1, -2.34); b.box(.4, .04, .5, s * 1.26, 1.22, 1.35, 'd', { bevel: 0 }); }
-    /* blade: curved face in three plates, end cheeks, push arms, lift rams */
-    for (const [y0, z0, y1, z1] of [[.04, 2.92, .4, 2.72], [.4, 2.72, .82, 2.68], [.82, 2.68, 1.24, 2.86]]) blk(b, [[1.78, y0, z0], [1.78, y1, z1], [1.78, y0, z0 - .09], [1.78, y1, z1 - .09]], y0 > .8 ? 't' : 'p', .015); blk(b, [[1.82, .0, 3.0], [1.82, .2, 2.88], [1.82, .0, 2.88], [1.82, .2, 2.78]], IRON, .015);
-    for (const s of [-1, 1]) { chunk(b, [[s * 1.76, .04, 2.96], [s * 1.76, 1.24, 2.92], [s * 1.76, 1.2, 2.6], [s * 1.76, .1, 2.6], [s * 1.84, .04, 2.96], [s * 1.84, 1.24, 2.92], [s * 1.84, 1.2, 2.6], [s * 1.84, .1, 2.6]], PD, .015); bar(b, [s * 1.62, .5, -.3], [s * 1.62, .42, 2.66], .11, 'd', 8); b.cyl(.2, .2, s * 1.62, .5, -.3, 'd', { rz: HP, seg: 10 }); bar(b, [s * .62, 1.12, 1.8], [s * .62, .92, 2.62], .08, 's', 8); for (const x of [.4, 1.1]) b.box(.08, .9, .16, s * x, .6, 2.6, 'd'); }
-    /* ripper and folded arm */
-    b.box(1.1, .2, .5, 0, .84, -2.55, 'd'); for (const x of [-.4, 0, .4]) chunk(b, [[x - .05, .9, -2.7], [x + .05, .9, -2.7], [x - .05, .9, -2.9], [x + .05, .9, -2.9], [x - .04, .12, -2.62], [x + .04, .12, -2.62], [x - .04, .4, -2.9], [x + .04, .4, -2.9]], IRON, .015);
-    b.cyl(.22, .5, -1.18, 1.44, -.5, 'd', { seg: 12 }); raise(b, .06, 1.8, -.6, () => { bx(b, .26, .32, 2.1, -1.2, 1.86, -1.35, 'p', .03); b.box(.32, .4, .2, -1.2, 1.88, -2.4, 'd'); bx(b, .22, .26, 1.9, -1.2, 2.2, -1.6, PD, .03); bar(b, [-1.2, 2.04, -.4], [-1.2, 2.06, -1.4], .055, 's', 8); chunk(b, [[-1.42, 2.02, -.62], [-.98, 2.02, -.62], [-1.42, 2.4, -.66], [-.98, 2.4, -.66], [-1.42, 2.06, -.2], [-.98, 2.06, -.2], [-1.42, 2.22, -.24], [-.98, 2.22, -.24]], IRON, .02); });
-    whip(b, .86, 1.8, -2.0, 1.4); b.meta.mh = 2.9;
-  },
-};
-Object.assign(IFV, {
-  /* command track on the ZBD-04A: boxy hull with armour modules, small twin-gun turret forward, radar head on a tall mast behind */
-  zbd04c(b) {
-    trk(b, 2.42, 5.2, .88, 6, .54, { sk: 1 });
-    const g = tub(b, { w: 1.5, wi: .93, y0: .44, y1: 1.3, fy: 1.0, zb: -2.7, zg: 1.35, zn: 2.8, yn: .8, zf: 2.1 }); { const [y, z] = g.P(.7, .03); deck(b, .8, .8, .42, y, z, 6, { rx: g.a }); } g.put(b, .8, .05, .8, -.46, .75, .04, PD, .02); lid(b, -.6, 1.3, .98, .25); b.box(.34, .08, .06, -.6, 1.35, 1.28, 'g', { bevel: 0 });
-    for (const s of [-1, 1]) { tiles(b, [[s * 1.48, .52, 2.05], [s * 1.62, .58, 2.05], [s * 1.62, 1.16, 2.05], [s * 1.48, 1.28, 2.05]], [[s * 1.48, .52, -2.55], [s * 1.62, .58, -2.55], [s * 1.62, 1.16, -2.55], [s * 1.48, 1.28, -2.55]], 7, i => i % 2 ? PD : 'p', .03); beam(b, s * 1.16, 1.12, 2.24, .1); hook(b, s * .62, .66, 2.8); tail(b, s * 1.34, 1.1, -2.78); }
-    blk(b, [[1.4, 1.28, -1.1], [1.4, 1.28, -2.68], [1.26, 1.74, -1.2], [1.26, 1.74, -2.6]], 'p', .05); b.box(1.0, .8, .05, 0, 1.1, -2.74, PD); lid(b, .8, 1.74, -1.6, .24); lid(b, .8, 1.74, -2.2, .24); flash(b, .86, 1.2, -.7, 1.74, -1.9); whip(b, 1.1, 1.72, -2.45, 2.2); whip(b, -1.1, 1.72, -2.45, 2.2); b.cyl(.2, .1, .3, 1.79, -2.4, 'd', { seg: 14 }); b.sph(.18, .3, 1.84, -2.4, flat(0x9aa28e, .5, 0), { seg: 12 });
-    b.part('turret', [0, 1.3, .0]); b.lathe([[.96, 0], [.96, .08]], 0, 1.28, .0, 'd', { axis: 'y', seg: 20 }); blk(b, [[.34, 1.36, .98], [.92, 1.36, .4], [.94, 1.36, -.6], [.7, 1.36, -.88], [.3, 1.78, .62], [.68, 1.84, .2], [.7, 1.84, -.54], [.54, 1.82, -.78]], 'p', .045); for (const s of [-1, 1]) { smk(b, s * .92, 1.72, .22, 4, s, { dz: -.13 }); bin(b, .18, .3, .6, s * .96, 1.58, -.3, s, PD); } lid(b, -.32, 1.84, -.3, .24); eye(b, .32, 2.0, .12, .3, .3, .36, { gl: LENS }); lid(b, .34, 1.84, -.42, .22); eye(b, -.34, 1.98, .2, .22, .22, .28, { gl: LENS });
-    b.part('radar', [0, 1.74, -1.5]); b.cyl(.17, .3, 0, 1.88, -1.5, 'd', { seg: 12 }); b.lathe([[.12, 0], [.12, .75], [.09, .78], [.09, 1.35], [.001, 1.35]], 0, 2.0, -1.5, 's', { axis: 'y', seg: 10, crease: .5 }); bx(b, .5, .2, .4, 0, 3.36, -1.5, 'd', .04); bx(b, 1.24, .74, .16, 0, 3.78, -1.44, 'p', .05, { rx: -.1 }); b.box(1.1, .6, .03, 0, 3.785, -1.35, AESA, { rx: -.1, bevel: 0 }); for (let i = 1; i < 5; i++) b.box(.02, .6, .012, -.55 + i * .22, 3.787, -1.33, 'k', { rx: -.1, bevel: 0 }); b.box(.8, .4, .1, 0, 3.78, -1.56, 'd', { bevel: 0 }); eye(b, 0, 4.3, -1.46, .3, .24, .3, { gl: LENS });
-    b.part('barrel', [0, 1.6, .7], 'turret'); blk(b, [[.26, 1.44, .5], [.26, 1.78, .5], [.18, 1.5, 1.08], [.18, 1.72, 1.08]], PD, .03); b.lathe([[.12, 0], [.12, .3], [.075, .36], [.075, 1.75], [.095, 1.77], [.095, 1.87], [.058, 1.88], [.05, 1.7]], -.06, 1.6, 1.0, CG, { seg: 14, crease: .5 }); auto(b, .14, 1.62, 1.0, 2.2, .034);
-    b.meta.muzzle = [.14, 1.62, 3.2]; b.meta.recoil = .06; b.meta.mh = 3.4;
-  },
-});
+export { DOZER } from './east_kit.js';
 
 /* ================= North Korea ================= */
 Object.assign(TANK, {

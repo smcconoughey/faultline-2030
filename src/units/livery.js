@@ -62,11 +62,11 @@ const bounds = (b, part) => { const B = new THREE.Box3(), q = new THREE.Box3(), 
 /* aerials with a flag: [x, z] as shares of the part's half-width and half-length from its middle, staff height, flag width */
 const AERIAL = {
   c_abrams: ['turret', .62, -.72, 1.25, .8], c_humvee: ['body', .7, -.86, 1.3, .6], c_bradley: ['turret', .55, -.6, 1.0, .62], b_challenger: ['turret', -.6, -.74, 1.25, .8], b_jackal: ['body', .6, -.86, 1.35, .62], b_warrior: ['turret', .5, -.6, 1.0, .62],
-  m_armata: ['turret', .55, -.72, 1.2, .74], m_command: ['body', .6, -.8, 1.3, .66], m_t90: ['turret', .6, -.7, 1.1, .7], r_t14: ['turret', .5, -.8, 1.2, .74], r_t90m: ['turret', .55, -.72, 1.1, .7], r_tigr: ['body', .65, -.86, 1.3, .6], r_t72: ['turret', .5, -.7, 1.0, .62],
+  m_armata: ['turret', .55, -.72, 1.2, .74], m_command: ['body', -.6, -.8, 1.3, .66], m_t90: ['turret', .6, -.7, 1.1, .7], r_t14: ['turret', .5, -.8, 1.2, .74], r_t90m: ['turret', .55, -.72, 1.1, .7], r_tigr: ['body', .65, -.86, 1.3, .6], r_t72: ['turret', .5, -.7, 1.0, .62],
   k_chonma: ['turret', .55, -.74, 1.2, .74], k_pokpung: ['turret', .55, -.72, 1.1, .7], a_technical: ['body', .72, -.62, 1.5, .8], a_t55: ['turret', .55, -.7, 1.2, .8], a_scud: ['body', .7, .55, 1.0, .6],
 };
 /* flags painted on doors and sides: [z share, y share, width] */
-const DOOR = { c_himars: [.72, .62, .42], c_paladin: [-.55, .5, .46], c_avenger: [.12, .55, .34], b_archer: [.72, .6, .46], b_ajax: [-.62, .55, .42], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.74, .6, .46], m_phl: [.74, .6, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
+const DOOR = { c_himars: [.72, .62, .42], c_paladin: [-.55, .5, .46], c_avenger: [.12, .55, .34], b_archer: [.72, .6, .46], b_ajax: [-.62, .55, .42], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.6, .33, .46], m_phl: [.6, .33, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
 /* big transports wear the flag on the fin */
 const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7 };
 
