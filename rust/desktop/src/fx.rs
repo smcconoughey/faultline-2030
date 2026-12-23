@@ -21,7 +21,7 @@ pub struct Sprite {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     /// Soft cloudy puff, blended over (smoke, dust).
     Smoke,
     /// Soft radial light, added (fire, glow, flash).
@@ -36,6 +36,14 @@ enum Kind {
     Lit,
     /// A leaf tumbling through the air.
     Leaf,
+    /// Burning gas going from white heat to soot (colour: heat, soot shade).
+    Fire,
+    /// Pressure front over the ground, drawn past small rises.
+    Shock,
+    /// The same standing up in the air: a thin shell facing the camera.
+    Dome,
+    /// A fixed line of light along the velocity, which does not move it.
+    Beam,
 }
 
 #[derive(Clone, Copy)]
@@ -103,26 +111,26 @@ pub struct Fx {
 const MAX: usize = 9000;
 
 impl Fx {
-    fn rnd(&self, a: f32, b: f32) -> f32 {
+    pub(crate) fn rnd(&self, a: f32, b: f32) -> f32 {
         let s = self.seed.get().wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.seed.set(s);
         a + (b - a) * ((s >> 8) as f32 / (1u32 << 24) as f32)
     }
     #[allow(clippy::too_many_arguments)]
-    fn emit(&mut self, kind: Kind, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
+    pub(crate) fn emit(&mut self, kind: Kind, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
         if self.parts.len() >= MAX {
             return;
         }
-        let add = matches!(kind, Kind::Glow | Kind::Streak);
+        let add = matches!(kind, Kind::Glow | Kind::Streak | Kind::Beam);
         self.parts.push(P { p, v, age: 0.0, life: life.max(0.02), s0, s1, c, a, kind, lift, drag, add });
     }
-    fn smoke(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
+    pub(crate) fn smoke(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
         self.emit(Kind::Smoke, p, v, life, s0, s1, c, a, lift, drag);
     }
-    fn glow(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32) {
+    pub(crate) fn glow(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32) {
         self.emit(Kind::Glow, p, v, life, s0, s1, c, a, 0.0, 2.0);
     }
-    fn star(&mut self, p: Vec3, s: f32, life: f32, c: [f32; 3]) {
+    pub(crate) fn star(&mut self, p: Vec3, s: f32, life: f32, c: [f32; 3]) {
         self.emit(Kind::Glow, p, Vec3::ZERO, life, s, s * 1.25, [c[0] * 2.0, c[1] * 2.0, c[2] * 2.0], 0.85, 0.0, 0.0);
     }
     fn fireball(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32) {
@@ -138,7 +146,7 @@ impl Fx {
             self.emit(Kind::Streak, p, v, life, 0.07, 0.05, [1.0, g, 0.35], 1.0, -16.0, 0.6);
         }
     }
-    fn burst(&mut self, p: Vec3, n: usize, sp: f32, life: f32, w: f32, c: [f32; 3], grav: f32, up: f32) {
+    pub(crate) fn burst(&mut self, p: Vec3, n: usize, sp: f32, life: f32, w: f32, c: [f32; 3], grav: f32, up: f32) {
         for _ in 0..n {
             let a = self.rnd(0.0, std::f32::consts::TAU);
             let h = self.rnd(-0.2, 1.0) * up + (1.0 - up) * self.rnd(-1.0, 1.0);
@@ -155,14 +163,34 @@ impl Fx {
     fn ring(&mut self, p: Vec3, size: f32, dur: f32, a: f32) {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, dur, size * 0.3, size * 2.0, [0.72, 0.64, 0.52], a, 0.0, 0.0);
     }
-    fn ground_glow(&mut self, p: Vec3, size: f32, dur: f32) {
+    pub(crate) fn ground_glow(&mut self, p: Vec3, size: f32, dur: f32) {
         let mut q = P { p: p + Vec3::Y * 0.2, v: Vec3::ZERO, age: 0.0, life: dur, s0: size * 2.0, s1: size * 2.6, c: [1.0, 0.5, 0.16], a: 0.6, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: true };
         if self.parts.len() < MAX {
             q.c = [q.c[0] * 1.4, q.c[1] * 1.4, q.c[2] * 1.4];
             self.parts.push(q);
         }
     }
+    /// How full the particle pool is, 0-1.
+    pub(crate) fn load(&self) -> f32 {
+        self.parts.len() as f32 / MAX as f32
+    }
+    /// How many times something happens that should happen `n` times on average.
+    pub(crate) fn often(&self, n: f32) -> usize {
+        (n + self.rnd(0.0, 1.0)) as usize
+    }
+    /// A ball of burning gas: `heat` 1 starts white hot, `soot` how soon it darkens.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fire(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32, soot: f32, a: f32) {
+        self.emit(Kind::Fire, p, v, life, s0, s1, [heat, soot, 0.0], a, 0.8, 2.6);
+    }
+    /// A straight line of light from `a` to `b`.
+    pub(crate) fn beam(&mut self, a: Vec3, b: Vec3, w: f32, life: f32, c: [f32; 3], alpha: f32) {
+        self.emit(Kind::Beam, (a + b) * 0.5, b - a, life, w, w * 0.5, c, alpha, 0.0, 0.0);
+    }
     fn scorch(&mut self, p: Vec3, size: f32) {
+        self.scorch_for(p, size, 180.0);
+    }
+    pub(crate) fn scorch_for(&mut self, p: Vec3, size: f32, life: f32) {
         if self.parts.len() >= MAX {
             return;
         }
@@ -173,7 +201,7 @@ impl Fx {
                 self.parts.swap_remove(old);
             }
         }
-        self.parts.push(P { p: p + Vec3::Y * 0.06, v: Vec3::ZERO, age: 0.0, life: 180.0, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.78, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false });
+        self.parts.push(P { p: p + Vec3::Y * 0.06, v: Vec3::ZERO, age: 0.0, life, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.78, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false });
     }
     fn dirt(&mut self, p: Vec3, s: f32) {
         for _ in 0..4 {
@@ -331,7 +359,8 @@ impl Fx {
             }
             D::Thermo => self.he(p, splash.max(3.0) * 1.2, 0),
             D::Sam => self.flak(p, 1.4),
-            D::Arty | D::Bomb | D::Kamikaze => self.he(p, splash.max(2.4), 0),
+            D::Arty | D::Bomb => self.he(p, splash.max(2.4), 0),
+            D::Kamikaze => self.drone_hit(p, splash.max(2.4)),
             D::Emp => {
                 self.emit(Kind::Ring, p + Vec3::Y * 0.3, Vec3::ZERO, 0.6, 1.0, splash.max(4.0) * 2.0, [0.5, 0.8, 1.0], 0.8, 0.0, 0.0);
                 self.glow(p, Vec3::ZERO, 0.3, 2.0, 5.0, [0.4, 0.8, 1.4], 1.0);
@@ -735,10 +764,13 @@ impl Fx {
         // Particles.
         for p in &mut self.parts {
             p.age += dt;
+            if p.kind == Kind::Beam {
+                continue;
+            }
             p.v *= (1.0 - p.drag * dt).max(0.0);
             p.v.y += p.lift * dt;
             p.p += p.v * dt;
-            if matches!(p.kind, Kind::Smoke | Kind::Glow | Kind::Lit | Kind::Leaf) {
+            if matches!(p.kind, Kind::Smoke | Kind::Glow | Kind::Lit | Kind::Leaf | Kind::Fire) {
                 let gy = ground(p.p);
                 let rest = if p.kind == Kind::Leaf { 0.05 } else { 0.1 };
                 if p.p.y < gy + rest {
@@ -935,12 +967,26 @@ impl Fx {
                 out.push(crate::weather::card(p.p, along, ph * 1.3, size, size * 0.6, [p.c[0], p.c[1], p.c[2], a]));
                 continue;
             }
+            if matches!(p.kind, Kind::Fire | Kind::Shock | Kind::Dome) {
+                // The shader lights these; they burst out and then slow.
+                let ease = 1.0 - (1.0 - t) * (1.0 - t);
+                let size = p.s0 + (p.s1 - p.s0) * ease;
+                let (a, kind) = match p.kind {
+                    Kind::Fire => ((t / 0.05).min(1.0) * (1.0 - ((t - 0.5) / 0.5).max(0.0)), 10.0),
+                    Kind::Shock => (1.0 - t * t, 11.0),
+                    _ => (1.0 - t, 12.0),
+                };
+                let turn = seed * std::f32::consts::TAU + if p.kind == Kind::Fire { p.age * (seed - 0.5) * 1.6 } else { 0.0 };
+                out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col: [p.c[0], p.c[1], p.c[2], p.a * a], axis: [0.0, 0.0, 0.0, kind], side: [turn, t, 0.0, seed] });
+                continue;
+            }
             let (fade, kind) = match p.kind {
                 Kind::Smoke => ((t / 0.12).min(1.0) * (1.0 - t), 0.0),
                 Kind::Glow => ((1.0 - t) * (1.0 - t), 1.0),
                 Kind::Streak => (1.0 - t, 2.0),
                 Kind::Ring => ((1.0 - t) * (1.0 - t), 3.0),
-                Kind::Lit | Kind::Leaf => unreachable!(),
+                Kind::Beam => ((1.0 - t) * (1.0 - t), 2.0),
+                Kind::Lit | Kind::Leaf | Kind::Fire | Kind::Shock | Kind::Dome => unreachable!(),
                 Kind::Disc => (if p.add { 1.0 - t } else { (1.0 - ((t - 0.75) / 0.25).max(0.0)).min(1.0) }, if p.add { 4.0 } else { 5.0 }),
             };
             let a = p.a * fade;
@@ -950,6 +996,8 @@ impl Fx {
                 let l = v.length().max(size * 2.0);
                 let d = p.v.normalize_or(Vec3::Y) * l;
                 [d.x, d.y, d.z, kind]
+            } else if p.kind == Kind::Beam {
+                [p.v.x, p.v.y, p.v.z, kind]
             } else {
                 [0.0, 0.0, 0.0, kind]
             };
@@ -957,6 +1005,8 @@ impl Fx {
             // smoke plumes billow organically and blast scorch marks never repeat.
             let spin = if seed > 0.5 { 0.42 } else { -0.42 };
             let rot = seed * std::f32::consts::TAU + if p.kind == Kind::Smoke { p.age * spin } else { 0.0 };
+            // Embers in a crater die down in the same time however long it lasts.
+            let t = if p.kind == Kind::Disc && !p.add { (p.age / 180.0).min(1.0) } else { t };
             out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [rot, t, 0.0, seed] });
         }
         out

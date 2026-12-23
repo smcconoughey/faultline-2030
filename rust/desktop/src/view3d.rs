@@ -180,6 +180,8 @@ pub struct Frame {
     pub heat: Vec<[f32; 4]>,
     /// Active real-time PBR dynamic point lights: `([x, y, z, radius], [r, g, b, intensity])`.
     pub lights: Vec<([f32; 4], [f32; 4])>,
+    /// Extra exposure from a big explosion, as a fraction.
+    pub flash: f32,
     pub time: f32,
     pub shadows: bool,
     /// The match's ground (graded pads, cleared and fallen trees), when
@@ -2367,6 +2369,7 @@ impl CallbackTrait for Frame {
         let lists = &res.lists;
         gl.svp = svp_near.to_cols_array_2d();
         gl.svp_far = svp_far.to_cols_array_2d();
+        gl.sun[3] *= 1.0 + self.flash;
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
         let mut hn = 0usize;
         for h in &self.heat {

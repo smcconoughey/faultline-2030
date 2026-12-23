@@ -366,6 +366,7 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
+        crate::strikes::add_models(&mut out);
         // Levels for the ones made here, then the joined figures and their spheres.
         out.balls();
         out.join_figures();

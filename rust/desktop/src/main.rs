@@ -38,6 +38,7 @@ mod props;
 mod saves;
 mod soundscape;
 mod soundtrack;
+mod strikes;
 mod theme;
 mod people;
 mod trenches;
@@ -486,7 +487,7 @@ impl Match {
     pub fn step(&mut self) {
         let now = Instant::now();
         let raw = now.duration_since(self.last).as_secs_f32();
-        let dt = raw.min(0.1);
+        let dt = strikes::dev::dt(raw.min(0.1));
         self.last = now;
         self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
@@ -751,6 +752,7 @@ impl Match {
                     | faultline_core::GameEvent::RoundDown { .. }
                     | faultline_core::GameEvent::RoundLanded { .. }
                     | faultline_core::GameEvent::Blast { .. }
+                    | faultline_core::GameEvent::PowerActivated { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
@@ -1045,6 +1047,7 @@ impl App {
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
         // FL_PLAY=<map> does the same with seat 0 played by you.
+        // FL_POWER=<id>@<x>,<z> calls a commander power there (see strikes::dev, with FL_STEP and FL_FILM).
         let play = std::env::var("FL_PLAY").ok();
         if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
             let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
@@ -1803,6 +1806,7 @@ impl eframe::App for App {
         }
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
+                strikes::dev::frame(&ctx, m);
                 m.step();
                 saves::tend(m, &self.career);
                 let t = Instant::now();
