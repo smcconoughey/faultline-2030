@@ -1,4 +1,4 @@
-import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, CHOICE, KIT, DOCS, RANK_XP, DIG, STRAIN, MARK_COST, VP, hasReq, mod, costOf, timeOf, UPGS } from './data.js';
+import { CS, DMG, F, GENERALS, U, B, POW, DIFF, RANKS, CHOICE, KIT, DOCS, RANK_XP, DIG, STRAIN, MARK_COST, VP, hasReq, mayField, mod, costOf, timeOf, UPGS } from './data.js';
 import { buildMap, mapById } from './maps.js';
 import { TAU, HP, clamp, angDiff, turnTo, mkRng, Heap, hyp, hyp3 } from './util.js';
 import { aiInit, aiStep } from './ai.js';
@@ -874,7 +874,7 @@ export function createGame(cfg, fx) {
     if (e.dark && !dark && !e.q.length && pl.has.tech && (G.tick + e.id) % 30 === 0) {
       const f = F[pl.f]; let best = null, bs = 0, air = false;
       for (const q of G.players) if (q.team !== pl.team && q.alive) for (const u of q.units) if (u.def.fly && u.def.w && G.sees(pl.team, u)) { air = true; break; }
-      for (const id of f.trains[d.role] || []) { const ud = U[id], w = f.armyW[id]; if (!w || !ud.w || ud.auton || ud.sup || !hasReq(pl, ud.req) || pl.credits < costOf(pl, ud) + 400) continue; const s = w * (air && ud.tags.includes('aa') ? 3 : 1) / ((pl.cnt[id] || 0) + 1) * (.8 + rng() * .4); if (s > bs) { bs = s; best = ud; } }
+      for (const id of f.trains[d.role] || []) { const ud = U[id], w = f.armyW[id]; if (!w || !ud.w || ud.auton || ud.sup || !mayField(pl, ud) || !hasReq(pl, ud.req) || pl.credits < costOf(pl, ud) + 400) continue; const s = w * (air && ud.tags.includes('aa') ? 3 : 1) / ((pl.cnt[id] || 0) + 1) * (.8 + rng() * .4); if (s > bs) { bs = s; best = ud; } }
       if (best) G.cmd(pl.i, { k: 'train', b: e.id, u: best.id });
     }
     if (e.q.length && !dark) {
@@ -1010,7 +1010,7 @@ export function createGame(cfg, fx) {
       case 'train': {
         const b = G.byId.get(c.b), def = U[c.u]; if (!b || b.p !== pi || !b.done || !def) return false;
         const list = F[pl.f].trains[b.def.role]; if (!list || !list.includes(def.id) || b.q.length >= 9) return false;
-        if (!hasReq(pl, def.req)) return false;
+        if (!mayField(pl, def) || !hasReq(pl, def.req)) return false;
         if (def.bw) { let q = 0; for (const x of pl.blds) for (const it of x.q) q += U[it.id].bw || 0; if (pl.bwUse + q + def.bw > pl.bwCap) { G.ev.push({ k: 'nobw', p: pi }); return false; } }
         const cost = costOf(pl, def); if (pl.credits < cost) { G.ev.push({ k: 'funds', p: pi }); return false; }
         let slot; if (def.jet) { const fs = freeSlot(pl, b); if (!fs || fs[0] !== b) { G.ev.push({ k: 'noslot', p: pi }); return false; } slot = fs[1]; }
@@ -1271,7 +1271,7 @@ export function createGame(cfg, fx) {
       }
       if (d.fort && !(e.v > .5) && !dark) near(e.x, e.z, d.fort, t => { if (t.team === e.team && t.kind === 'unit' && t.def.armor === 'inf' && d2(e, t) < d.fort) t.covT = till; });
       if (e.burnT > G.t && unit) { e.hp -= e.maxHp * .03 * dt; if (e.hp <= 0) { kill(e, G.byId.get(e.burnBy) || null); continue; } }
-      if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
+      if (d.aura) near(e.x, e.z, d.aura, t => { if (t.p === e.p && (!d.auraAir || t.def.fly) && t.kind === 'unit' && d2(e, t) < d.aura) t.cmdT = till; });
       if (d.heal && !dark) near(e.x, e.z, d.heal.r, t => { if (t.team === e.team && t !== e && t.kind === 'unit' && t.hp < t.maxHp && t.def.tags.includes(d.heal.tag) && d2(e, t) < d.heal.r) { t.hp = Math.min(t.maxHp, t.hp + t.maxHp * d.heal.rate * (d.heal.triage && t.hp < t.maxHp * .4 ? 2 : 1) * dt); G.fx.heal(t); } });
       if (!unit) { if (d.f === 'ashfall' && e.hp < e.maxHp && G.t - e.hitT > 8) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .008 * dt); continue; }
       if (pl.logi && d.role) {

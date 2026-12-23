@@ -100,7 +100,7 @@ export function gear(b, o) {
 export function tyre(b, x, y, z, r = .56, w = .44, o = {}) {
   const s = Math.sign(x) || 1, n = o.lugs || 20, rim = o.rim ?? P2, q = o.q ?? .56;
   lat(b, [[r * q, -w * .46], [r * .72, -w / 2], [r * .9, -w * .48], [r * .975, -w * .38], [r * .975, w * .38], [r * .9, w * .48], [r * .72, w / 2], [r * q, w * .46]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .7 });
-  for (let i = 0; i < n; i++) for (const k of [-1, 1]) { const a = (i + (k > 0 ? .5 : 0)) / n * TAU; b.box(w * .41, r * .05, r * 3.4 / n, x + k * w * .21, y + Math.sin(a) * r * .97, z + Math.cos(a) * r * .97, RUB, { rx: -a, ry: 0, bevel: 0 }); }
+  for (let i = 0; i < n; i++) for (const k of [-1, 1]) { const a = (i + (k > 0 ? .5 : 0)) / n * TAU; b.box(w * .41, r * .05, r * 3.4 / n, x + k * w * .21, y + Math.sin(a) * r * .97, z + Math.cos(a) * r * .97, RUB, { rx: HP - a, bevel: 0 }); }
   lat(b, [[r * q, -w * .4], [r * q, w * .42], [r * (q - .06), w * .44], [r * (q - .12), w * .2], [r * .3, w * .12], [r * .26, w * .34], [r * .16, w * .4], [.001, w * .4]].map(([a, t]) => [a, t * s]), x, y, z, rim, { axis: 'x', seg: 18, crease: .5 });
   for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; b.cyl(r * .04, .04, x + s * w * .17, y + Math.sin(a) * r * .36, z + Math.cos(a) * r * .36, 'm', { rz: HP, seg: 5 }); }
 }
@@ -234,9 +234,9 @@ export function sitter(b, x, y, z, cloth, vest, hands, o = {}) {
 export const skirt = (b, x, y0, y1, list) => b.sym(s => list.forEach(([z, l, t, c = 'p', d = .1]) => cv(b, [z, z - l + .035].flatMap(Z => [[s * x, y0 + d, Z], [s * (x + t), y0 + d + .02, Z], [s * x, y0, Z], [s * (x + t * .6), y0, Z], [s * x, y1, Z], [s * (x + t * .7), y1, Z], [s * (x + t), y1 - .1, Z]]), c, { bv: .02 })));
 /* models drawn in real metres: bring the finished one to game size in one go, named points included */
 export const M_TANK = .79, M_LORRY = .7;
-export function grow(b, k) {
-  const f = v => Array.isArray(v[0]) ? v.map(f) : v.map(q => q * k), m = b.meta;
-  for (const [n, l] of b.parts) { b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
+export function grow(b, k, dy = 0) {
+  const f = v => Array.isArray(v[0]) ? v.map(f) : v.map((q, i) => (q + (i === 1 ? dy : 0)) * k), m = b.meta;
+  for (const [n, l] of b.parts) { if (n === 'body') for (const g of l) g.translate(0, dy, 0); else b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
   for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'exhaust2']) if (m[q]) m[q] = f(m[q]); for (const q of ['mh', 'recoil']) if (m[q]) m[q] *= k;
 }
 /* flat bar screen between two plan points [x, z], bars from y0 to y1, posts every o.gap metres */

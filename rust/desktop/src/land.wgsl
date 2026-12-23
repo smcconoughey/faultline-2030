@@ -242,8 +242,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let hard = step(0.45, h31(vec3(id, 9.0, 2.0)));
   let px = (abs(gx.y) + abs(gy.y)) / thick;
   let fine = 1.0 - smoothstep(0.25, 0.8, px);
-  let shelf = smoothstep(0.7, 0.92, f) * hard * fine;
-  let under = smoothstep(0.24, 0.0, f) * fine;
+  // Beds come and go along the face.
+  let run = smoothstep(0.36, 0.62, na.r * 0.6 + na.a * 0.4);
+  let shelf = smoothstep(0.7, 0.92, f) * hard * fine * (0.35 + 0.65 * run);
+  let under = smoothstep(0.3, 0.0, f) * fine * run;
   let face = 1.0 - smoothstep(0.55, 0.9, wn.y);
   // Hard beds stand forward: shift the photo with the view.
   let vt = v - wn * dot(v, wn);
@@ -281,7 +283,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   var o: Rock;
   let bed = mix(vec3(0.7, 0.67, 0.66), vec3(1.24, 1.16, 1.06), tone);
   let runnel = 0.86 + 0.28 * na.b;
-  o.a = a * mix(vec3(1.0), bed, 0.35 + 0.65 * face) * mix(1.0, runnel, face) * (1.0 - 0.5 * under * face) * (1.0 + 0.32 * shelf * face);
+  o.a = a * mix(vec3(1.0), bed, 0.35 + 0.65 * face) * mix(1.0, runnel, face) * (1.0 - 0.36 * under * face) * (1.0 + 0.32 * shelf * face);
   o.p = p * 1.35 + vec3(0.0, (shelf * 0.9 - under * 0.55) * face, 0.0);
   o.r = r;
   o.shelf = shelf * face;
@@ -298,9 +300,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let out_m = max(abs(p.x), abs(p.y)) - hm;
   let inside = 1.0 - i.skirt;
   let edge = smoothstep(9.0, 0.0, out_m);
-  let suv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  // The land past the border mirrors the land inside it.
+  let suv = 1.0 - abs(1.0 - abs(p * g.misc.y + 0.5));
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
-  let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(edge, edge, inside, inside);
+  let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
   let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
   // Which way the nearest road runs across, before any branching.
@@ -332,7 +335,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   }
   var bare = 0.0;
   let mulch = textureSampleLevel(t_h, s_clamp, suv, 0.0);
-  let bed = mulch.a * edge * 0.8 * f32(!is_snow);
+  let bed = mulch.a * inside * 0.8 * f32(!is_snow);
   let earth = max(sp.r, bed);
   if (earth > 0.01) {
     let q = lay(1, p, gx.xz, gy.xz, near);
@@ -393,6 +396,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       r = mix(r, l0.r, drift * 0.7);
     } else if (is_sand) {
       let blown = smoothstep(0.42, 0.62, wear);
+      // Dusted over, so it takes the colour of the sand.
+      c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6);
       c = mix(c, l0.a * 0.96, max(blown * 0.62, crack * 0.6));
     } else {
       let grime = smoothstep(0.45, 0.7, na.a * 0.6 + nb.r * 0.4);
@@ -452,11 +457,11 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let q = lay(4, p, gx.xz, gy.xz, near);
       let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y);
       let ditch = smoothstep(-3.7, -2.7, e0) * smoothstep(-1.5, -2.3, e0) * open * (0.5 + 0.7 * na.b);
-      col = col * mix(vec3(1.0), select(vec3(0.72, 0.76, 0.66), vec3(0.8, 0.8, 0.82), !green), ditch * 0.75);
+      col = col * mix(vec3(1.0), select(vec3(0.72, 0.76, 0.66), vec3(0.8, 0.8, 0.82), !green), ditch * 0.75 * smoothstep(0.3, 0.6, na.a));
       let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
       pert += vec3(ax.x, 0.0, ax.y) * fall * 0.3;
       let grit = smoothstep(-1.75, -0.7, ragged) * (1.0 - town);
-      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), 0.45) * (0.62 + 0.8 * nb.a);
+      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.45, 0.85, is_sand)) * (0.62 + 0.8 * nb.a);
       col = mix(col, stone, grit * (0.6 + 0.4 * nb.b));
       pert = mix(pert, vec3(nb.r - 0.5, 0.0, nb.a - 0.5) * 0.9, grit * 0.7);
       rg = mix(rg, 0.9, grit);
@@ -470,6 +475,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let kerb = smoothstep(-0.42 - aa, -0.42 + aa, e0);
         c = mix(c, c * 1.22, kerb);
         c = c * (1.0 - 0.45 * smoothstep(-0.14, 0.02, e0));
+        if (is_sand) {
+          c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.55);
+        }
         if (!green) {
           c = mix(c, l0.a * 0.95, smoothstep(0.46, 0.62, wear) * 0.7);
         }
@@ -522,7 +530,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
         pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.35;
       } else if (is_sand) {
-        let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6) + smoothstep(0.62, 0.72, na.r * 0.6 + na.g * 0.4) * 0.8;
+        // Tongues of sand blown across, thickest at the edges.
+        let tongue = textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.022, dot(p, vec2(-WIND.y, WIND.x)) * 0.13), 0.0).b;
+        let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6)
+          + smoothstep(0.56, 0.74, tongue * 0.72 + nb.g * 0.28 + 0.06 * smoothstep(3.0, 0.5, e0)) * 0.7;
         c = mix(c, l0.a * land.rgb * 0.95, clamp(creep, 0.0, 0.85) * (1.0 - wheel * 0.45));
         r = mix(r, 0.85, clamp(creep, 0.0, 1.0));
       }
@@ -669,12 +680,15 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let ndv = max(dot(n, vd), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
   // Pale over the sand, the biome's own colour, then dark where it drops off.
-  let band = depth + (c1.r - 0.5) * 0.5;
+  let sb = textureSampleLevel(t_land, s_clamp, p / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0);
+  let off = smoothstep(0.45, 1.1, bed) * step(sb.z, -30.0);
+  let band = mix(depth, sb.x + max(out_m, 0.0) * 0.1, off) + (c1.r - 0.5) * 0.5;
   var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * 1.35, g.shallow.rgb, smoothstep(0.0, 0.9, band));
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
-  col = mix(col, g.deep.rgb * 0.82, smoothstep(1.9, 4.6, band));
+  col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band));
+  col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), sb.y * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
-  col = col * (1.0 + 0.07 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
+  col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   let r = reflect(-vd, n);
   var refl = sky_at(r, 0.12) * (0.6 + 0.4 * cl);
   var obj_refl = 0.0;
@@ -694,10 +708,17 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
-  let cell = floor(p * 1.7);
-  let tw = fract(h31(vec3(cell, 4.0)) + t * 0.6);
-  let glint = step(0.93, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.42, 0.1, length(fract(p * 1.7) - 0.5));
-  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * mix(0.25, 0.9, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
+  // Flecks along the wave crests, only where a small tilt of the water would
+  // throw the sun at the camera, and gone before they shrink to dots.
+  let hv = normalize(g.sun.xyz + vd);
+  let path = exp(-dot(hv.xz, hv.xz) / (hv.y * hv.y) * 9.0);
+  let fq = vec2(dot(p, vec2(-0.49, 0.872)) * 0.8, dot(p, vec2(0.872, 0.49)) * 4.2 + (c1.g - 0.5) * 6.0);
+  let cell = floor(fq);
+  let tw = fract(h31(vec3(cell, 4.0)) + t * 0.45);
+  let fc = abs(fract(fq) - 0.5);
+  let fleck = step(0.8, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.46, 0.2, fc.x) * smoothstep(0.34, 0.1, fc.y);
+  let glint = fleck * path * smoothstep(0.2, 0.09, length(fwidth(p)));
+  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * sea * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * 0.42 * spec * cl;
   col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
   // Foam: thin lines that follow the beach as they come in, then the wash.

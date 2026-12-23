@@ -3,7 +3,7 @@ import { S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { RUB } from './common.js';
 import { HELI, JET, DRONE, naca, foil, fin, fus, slab, missile, prop, spl, lens, mix, glow } from './air.js';
-import { TAU, lat, P2, P3, LAMP, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, bar, rail, ball, whip, pane } from './west_kit.js';
+import { TAU, lat, P2, P3, LAMP, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, bar, rail, ball, whip, pane, grow } from './west_kit.js';
 
 /* ---------------- skinning helpers ---------------- */
 const A = (hex, m = .35, r = .5) => [hex, 0, 0, m, 0, r], RED = [0xff2a18, 0, 0, 0, .8, .4], GRN = [0x20e050, 0, 0, 0, .8, .4], WHT = [0xfff2c0, 0, 0, 0, 1, .3];
@@ -25,7 +25,7 @@ const seam = (b, rows, z, a0, a1, col = INK, w = .012) => skin(b, rows, z + w, z
 /* painted patch on a wing or fin: span a..c of root to tip, chord range r */
 const patch = (f, b, R, T, a, c, r, col, k = .006) => f(b, [a, c].map(u => { const q = mix(R, T, u); q.t += k; return q; }), col, { r });
 /* chordwise line at span u, spanwise line at chord c */
-const rib = (f, b, R, T, u, r = [.02, .98], col = INK) => patch(f, b, R, T, u - .004, u + .004, r, col, .003);
+const rib = (f, b, R, T, u, r = [.02, .98], col = INK, k = .003) => patch(f, b, R, T, u - .004, u + .004, r, col, k);
 const spar = (f, b, R, T, c, a, e, col = INK, w = .004) => patch(f, b, R, T, a, e, [c - w, c + w], col, .003);
 /* disc painted on top of a wing, centred at span u and chord c; rings listed from the outside in */
 const disc = (b, R, T, u, c, rings) => rings.forEach(([rad, col], k) => { const w = mix(R, T, u), zc = w.z - w.c * c, L = []; for (let i = 0; i <= 8; i++) { const a = PI * (i * .96 + .16) / 8, q = mix(R, T, u + Math.cos(a) * rad / Math.abs(T.x - R.x)), h = Math.sin(a) * rad; L.push({ at: q.x, pts: naca(q.z, q.c, q.t + .0095 + k * .003, q.y, -1, 0, (q.z - zc - h) / q.c, (q.z - zc + h) / q.c) }); } b.loft(L, 0, 0, 0, col, { axis: 'x', crease: 1.1 }); });
@@ -201,43 +201,43 @@ Object.assign(JET, {
 
 /* ---------------------------------------------------------------- helicopters */
 /* AH-64E: stepped flat-glass cockpits, shoulder engines, stub wings. uk = mast radar, sixteen missiles, striped paint; else rocket pods and air-to-air tips */
+/* Apache, metres from the ground up: 14.6 m rotor, 15 m from sight to tailplane, 5.2 m stub wings. uk = E with the mast radar; without it the common radar-less fit */
 function ah64(b, uk) {
-  const OD2 = A(0x565d46, .1, .6), DK = A(0x2b2f2c, .3, .5), CAP = A(0xb9b08a, .1, .5);
-  const fr = spl([[2.98, .3, .14, .14, .42, 3], [2.72, .64, .34, .3, .44, 3.4], [2.2, .92, .48, .46, .46, 4], [1.4, 1.02, .54, .5, .48, 4], [.5, 1.08, .74, .5, .5, 4], [0, 1.1, 1.0, .5, .52, 3.6], [-1.0, 1.06, 1.0, .46, .54, 3.4], [-1.7, .86, .86, .3, .6, 3], [-2.4, .58, .5, .2, .86, 2.8], [-3.8, .44, .34, .2, .94, 2.6], [-5.2, .34, .24, .14, 1.0, 2.6], [-5.7, .2, .16, .1, 1.04, 2.4]], 2); hull(b, fr, 'p');
-  /* cockpits: flat panes in a heavy frame */
-  const C = [[[.37, .84, 2.46], [.25, 1.34, 1.9]], [[.48, .94, 1.86], [.26, 1.46, 1.8]], [[.49, 1.0, 1.24], [.27, 1.5, 1.24]], [[.5, 1.08, .8], [.28, 1.8, .78]], [[.52, 1.24, .06], [.29, 1.84, .06]]]; for (let i = 0; i < 4; i++) cvm(b, [...C[i], ...C[i + 1]].concat([[.3, .7, C[i][0][2] - .1], [.3, .7, C[i + 1][0][2]]]), SENS, { bv: .006 });
-  b.sym(s => { const q = p => [s * p[0], p[1], p[2]]; for (const k of [0, 1]) rail(b, C.map(c => q(c[k])), .032, 'p', 6); C.forEach(c => bar(b, q(c[0]), q(c[1]), .03, 'p', 6)); }); for (const c of C) bar(b, [-c[1][0], c[1][1], c[1][2]], [c[1][0], c[1][1], c[1][2]], .03, 'p', 6); bar(b, [-.37, .84, 2.46], [.37, .84, 2.46], .035, 'p', 6);
-  /* nose sight: rotating drum with two big windows, pilot's ball on top */
-  lat(b, [[.001, -.3], [.2, -.3], [.24, -.22], [.24, .22], [.2, .3], [.001, .3]], 0, .4, 3.0, DK, { axis: 'x', seg: 18 }); b.sym(s => { b.box(.2, .26, .05, s * .14, .4, 3.22, SENS, { bevel: .015 }); b.box(.08, .5, .34, s * .35, .56, 2.88, 'p', { bevel: .025 }); }); ball(b, .15, 0, .84, 2.92, 'd', { ball: DK });
+  const OD2 = A(0x565d46, .1, .6), DK = A(0x2b2f2c, .3, .5), CAP = A(0xb9b08a, .1, .5), C1 = 1.72;
+  const fr = spl([[4.8, .46, .18, .2, C1, 3, 3], [4.5, .74, .34, .36, C1, 3.4, 3.4], [3.9, .92, .4, .55, C1, 4, 4], [3.0, 1.06, .48, .64, C1, 4, 4], [1.5, 1.12, .6, .68, C1, 4, 4], [.6, 1.12, .62, .68, C1, 3.2, 4], [-1.5, 1.08, .62, .66, C1, 2.6, 3.6], [-2.8, 1.06, .72, .64, 1.7, 2.6, 3], [-3.8, .98, .66, .6, 1.62, 2.6, 2.8], [-5.8, .74, .43, .44, 1.51, 2.6, 2.6], [-7.8, .48, .27, .25, 1.45, 2.6, 2.6], [-8.7, .3, .2, .15, 1.44, 2.4, 2.4]], 2); hull(b, fr, 'p');
+  /* cockpits: flat panes in a heavy frame, rear seat higher */
+  const C = [[[.42, 2.1, 3.72], [.35, 2.2, 3.62]], [[.54, 2.14, 2.95], [.31, 2.84, 2.5]], [[.56, 2.2, 1.78], [.32, 3.0, 1.74]], [[.57, 2.24, 1.5], [.33, 3.1, 1.4]], [[.58, 2.34, .6], [.34, 3.2, .62]]]; for (let i = 0; i < 4; i++) cvm(b, [...C[i], ...C[i + 1]].concat([[.36, 1.95, C[i][0][2] - .1], [.36, 1.95, C[i + 1][0][2]]]), SENS, { bv: .008 });
+  b.sym(s => { const q = p => [s * p[0], p[1], p[2]]; for (const k of [0, 1]) rail(b, C.map(c => q(c[k])), .038, 'p', 6); C.forEach(c => bar(b, q(c[0]), q(c[1]), .036, 'p', 6)); bar(b, q([.55, 2.17, 2.4]), q([.315, 2.92, 2.1]), .022, 'p', 6); }); for (const c of C) bar(b, [-c[1][0], c[1][1], c[1][2]], [c[1][0], c[1][1], c[1][2]], .036, 'p', 6); bar(b, [-.42, 2.1, 3.72], [.42, 2.1, 3.72], .042, 'p', 6);
+  /* target sight drum with day and night windows, pilot's turret above it */
+  lat(b, [[.001, -.36], [.24, -.36], [.3, -.28], [.3, .28], [.24, .36], [.001, .36]], 0, 1.7, 4.88, DK, { axis: 'x', seg: 20 }); b.box(.24, .34, .05, .17, 1.7, 5.165, SENS, { bevel: .015 }); b.box(.22, .2, .05, -.17, 1.76, 5.165, SENS, { bevel: .015 }); b.sym(s => b.box(.1, .56, .46, s * .43, 1.78, 4.7, 'p', { bevel: .03 })); b.cyl(.2, .16, 0, 2.06, 4.66, 'p', { seg: 16 }); b.box(.34, .22, .28, 0, 2.2, 4.68, DK, { bevel: .05 }); b.box(.2, .13, .02, 0, 2.21, 4.83, SENS);
   b.sym(s => {
-    /* cheek bays, step plates */
-    cv(b, [[s * .5, .14, 2.3], [s * .5, .62, 2.3], [s * .6, .1, 2.0], [s * .8, .2, 1.8], [s * .8, .6, 1.8], [s * .6, .68, 1.9], [s * .5, .1, -1.2], [s * .8, .2, -.8], [s * .8, .6, -.8], [s * .5, .68, -1.3], [s * .6, .1, -.9], [s * .6, .68, -.9]], 'p', { bv: .035 }); for (const z of [1.3, .6, -.1]) b.box(.02, .36, .5, s * .805, .4, z, P2, { bevel: .006 });
-    /* engine nacelles, intakes, outward-kicked cooler boxes */
-    b.loft(spl([[.5, .3, 1.08, 1.4], [.38, .5, 1.0, 1.5], [0, .62, .96, 1.56], [-1.0, .64, .96, 1.58], [-1.55, .56, .98, 1.52]], 2).map(([z, w, y0, y1]) => fus(z, w, y0, y1, 3, s * .86, 18)), 0, 0, 0, 'p', { crease: 1.0 }); b.cyl(.17, .03, s * .86, 1.25, .49, HOLE, { rx: HP, seg: 14 }); b.sph(.09, s * .86, 1.25, .5, 'd', { seg: 10, sz: 1.3 }); b.box(.46, .025, .8, s * .86, 1.585, -.5, P2, { bevel: .01 }); for (let i = 0; i < 4; i++) b.box(.02, .24, .06, s * 1.175, 1.27, -.2 - i * .14, HOLE);
-    cv(b, [[s * .64, 1.02, -1.45], [s * .64, 1.52, -1.45], [s * 1.18, 1.02, -1.35], [s * 1.18, 1.52, -1.35], [s * .84, 1.04, -2.2], [s * .84, 1.5, -2.2], [s * 1.42, 1.04, -1.95], [s * 1.42, 1.5, -1.95]], 'd', { bv: .04 }); for (let i = 0; i < 3; i++) { const u = .16 + i * .2; b.box(.13, .36, .03, s * (.84 + u * .9 + .02), 1.27, -2.2 + u * .4, HOLE, { ry: s * -.42 }); }
-    /* stub wing, pylons */
-    foil(b, [{ x: s * .5, y: .72, z: .22, c: 1.15, t: .13 }, { x: s * 2.14, y: .68, z: .06, c: .84, t: .12 }], 'p'); patch(foil, b, { x: s * .5, y: .72, z: .22, c: 1.15, t: .13 }, { x: s * 2.14, y: .68, z: .06, c: .84, t: .12 }, .62, .97, [.12, .8], 't', .012); for (const px of [1.14, 1.76]) pylon(b, s * px, .62, -.3, .72, .18, 'p', .06); b.box(.03, .04, .08, s * 2.18, .7, -.1, s > 0 ? RED : GRN);
-    const quad = (x, m, cap) => { b.box(.44, .07, .96, x, .4, -.28, 'd', { bevel: .015 }); b.box(.07, .5, .7, x, .18, -.28, 'd', { bevel: .015 }); for (const [dx, dy] of [[-.17, .27], [.17, .27], [-.17, .02], [.17, .02]]) { missile(b, x + dx, dy, -.9, 1.35, .078, m, [[.02, 2.2, .12], [.5, 2.0, .1]], cap); } };
-    quad(s * 1.14, OD2, uk ? CAP : 'g');
-    if (uk) quad(s * 1.78, OD2, CAP);
-    else { lat(b, [[.001, -.75], [.14, -.75], [.26, -.5], [.26, .68], [.23, .74], [.001, .74]], s * 1.78, .2, -.24, OD2, { seg: 18, crease: .7 }); b.cyl(.225, .02, s * 1.78, .2, .505, GUNM, { rx: HP, seg: 16 }); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; b.cyl(.045, .03, s * 1.78 + Math.cos(a) * .165, .2 + Math.sin(a) * .165, .515, HOLE, { rx: HP, seg: 8 }); } for (let i = 0; i < 4; i++) { const a = i / 4 * TAU; b.cyl(.045, .03, s * 1.78 + Math.cos(a) * .07, .2 + Math.sin(a) * .07, .515, HOLE, { rx: HP, seg: 8 }); } }
-    /* wingtip: countermeasure pod or twin air-to-air tubes */
-    if (uk) { b.loft([[.3, .12, .6, .76], [.1, .22, .54, .8], [-.7, .22, .54, .8], [-1.0, .1, .62, .74]].map(q => fus(...q, 3, s * 2.2, 14)), 0, 0, 0, DK, { crease: .8 }); b.sph(.08, s * 2.2, .67, .3, SENS, { seg: 10 }); } else for (const dy of [.0, .2]) { b.cyl(.065, 1.3, s * 2.22, .6 + dy, -.3, DK, { rx: HP, seg: 10 }); b.sph(.06, s * 2.22, .6 + dy, .36, CAP, { seg: 8 }); }
-    /* landing gear */
-    bar(b, [s * .5, .3, 1.55], [s * .98, -.42, 1.0], .055, 'p', 8); bar(b, [s * .56, .6, 1.1], [s * .92, -.3, 1.08], .04, CHROME, 8); wheel(b, s * 1.06, -.44, .98, .25, .17);
-    b.sph(.08, s * .5, .92, 2.05, 'd', { seg: 8 }); b.sph(.09, s * .3, 1.1, -3.0, 'd', { seg: 8 });
+    /* avionics bays along the lower flanks */
+    cv(b, [[s * .4, 1.2, 4.3], [s * .42, 1.78, 4.3], [s * .8, 1.12, 3.7], [s * .82, 1.88, 3.6], [s * 1.12, 1.2, 2.9], [s * 1.12, 1.78, 2.9], [s * 1.12, 1.2, -1.2], [s * 1.12, 1.78, -1.2], [s * .85, 1.08, 2.6], [s * .85, 1.08, -1.2], [s * .9, 1.92, 2.6], [s * .9, 1.92, -1.2], [s * .5, 1.2, -2.5], [s * .5, 1.88, -2.5]], 'p', { bv: .04 }); for (const z of [2.3, 1.5, .7]) b.box(.02, .44, .7, s * 1.125, 1.48, z, P2, { bevel: .006 }); b.box(.3, .5, .62, s * .8, 1.55, -1.95, P2, { bevel: .04, ry: s * -.3 });
+    /* engine nacelle on its short stub, round intake, suppressor box kicked outward */
+    b.loft(spl([[-.1, .4, 2.18, 2.58], [-.25, .58, 2.06, 2.7], [-.7, .7, 1.96, 2.76], [-1.9, .72, 1.94, 2.78], [-2.5, .66, 1.96, 2.74]], 2).map(([z, w, y0, y1]) => fus(z, w, y0, y1, 3, s * 1.08, 20)), 0, 0, 0, 'p', { crease: 1.0 }); b.cyl(.19, .03, s * 1.08, 2.38, -.09, HOLE, { rx: HP, seg: 16 }); b.sph(.1, s * 1.08, 2.38, -.08, 'd', { seg: 10, sz: 1.3 }); b.box(.46, .2, .9, s * .58, 2.08, -1.45, P2, { bevel: .04 }); for (const z of [-.95, -1.75]) b.box(.03, .44, .66, s * 1.435, 2.36, z, P2, { bevel: .01 });
+    cv(b, [[s * .76, 2.08, -2.4], [s * .76, 2.72, -2.4], [s * 1.42, 2.08, -2.3], [s * 1.42, 2.74, -2.3], [s * .96, 2.02, -3.05], [s * .9, 2.74, -3.3], [s * 1.5, 2.02, -2.9], [s * 1.76, 2.76, -3.05]], P2, { bv: .035 }); cv(b, [[s * .98, 2.72, -2.62], [s * 1.5, 2.72, -2.56], [s * .98, 2.79, -3.2], [s * 1.66, 2.79, -2.98], [s * 1.0, 2.79, -2.66], [s * 1.48, 2.79, -2.6]], HOLE, { bv: .006 }); for (let i = 0; i < 3; i++) bar(b, [s * (1.02 + i * .2), 2.8, -2.62], [s * (1.06 + i * .22), 2.8, -3.14 + i * .06], .02, 'd', 5);
+    /* stub wing and pylons */
+    const R = { x: s * .5, y: 1.8, z: .3, c: 1.5, t: .15 }, T = { x: s * 2.62, y: 1.76, z: .06, c: 1.12, t: .13 }; foil(b, [R, T], 'p'); patch(foil, b, R, T, .5, .99, [.1, .82], 't', .012); rib(foil, b, R, T, .46); for (const px of [1.62, 2.4]) pylon(b, s * px, 1.74, -.42, 1.0, .24, 'p', .07); b.box(.07, .1, .5, s * 2.66, 1.76, -.4, 'd', { bevel: .02 }); b.box(.05, .06, .1, s * 2.7, 1.76, -.12, s > 0 ? RED : GRN); b.box(.1, .12, .16, s * 2.62, 1.9, -.6, 'd', { bevel: .02 });
+    const quad = (x, m) => { b.box(.46, .09, 1.2, x, 1.47, -.4, 'd', { bevel: .015 }); b.box(.09, .46, 1.05, x, 1.24, -.42, 'd', { bevel: .015 }); for (const dx of [-.19, .19]) for (const y of [1.33, .99]) missile(b, x + dx, y, -1.2, 1.63, .089, m, [[.02, 1.85, .12], [.5, 1.7, .1]], uk ? CAP : 'g'); };
+    const pod = x => { lat(b, [[.001, -.84], [.13, -.84], [.205, -.66], [.205, .76], [.19, .82], [.001, .82]], x, 1.27, -.36, OD2, { seg: 20, crease: .7 }); b.cyl(.185, .02, x, 1.27, .465, GUNM, { rx: HP, seg: 18 }); for (const [n, q] of [[11, .145], [6, .078], [1, 0]]) for (let i = 0; i < n; i++) { const a = i / n * TAU; b.cyl(.027, .03, x + Math.cos(a) * q, 1.27 + Math.sin(a) * q, .475, HOLE, { rx: HP, seg: 6 }); } };
+    quad(s * 1.62, OD2); if (uk) quad(s * 2.4, OD2); else pod(s * 2.4);
+    /* trailing-arm main gear */
+    bar(b, [s * .6, 1.15, 2.25], [s * .98, .4, 1.42], .07, 'p', 8); bar(b, [s * .62, 1.3, 1.75], [s * .92, .55, 1.5], .05, CHROME, 8); wheel(b, s * 1.03, .36, 1.4, .36, .25);
+    b.sph(.09, s * .5, 2.02, 3.3, 'd', { seg: 8 }); bar(b, [s * 1.1, 2.75, -.7], [s * 1.62, 2.84, -.62], .022, 'd', 5); b.sph(.05, s * 1.64, 2.84, -.62, 'd', { seg: 8 });
   });
-  /* gearbox housing behind the canopy, team panel, tail boom band */
-  const dg = spl([[.12, .5, .14, .3, 1.7, 3], [-.1, .7, .28, .3, 1.68, 3], [-1.0, .7, .26, .3, 1.66, 3], [-1.8, .44, .12, .3, 1.56, 3], [-2.3, .24, .02, .3, 1.4, 2.6]]); hull(b, dg, 'p'); skin(b, dg, -.62, -1.5, HP - .9, HP + .9, 't', { d: .012 }); skin(b, fr, -3.2, -3.9, -.6, PI + .6, 't', { d: .012 }); for (const z of [-2.6, -4.5]) seam(b, fr, z, 0, TAU - .01); for (let i = 0; i < 4; i++) b.box(.02, .16, .06, .36, 1.78, -.3 - i * .1, HOLE);
-  /* swept fin, stabilator, tail wheel */
-  cvm(b, [[.1, 1.0, -4.8], [.1, 1.0, -5.8], [.08, 1.6, -5.15], [.05, 2.6, -5.85], [.04, 2.62, -6.2], [.08, 1.5, -5.98]], 'p', { bv: .03 }); b.box(.13, .1, .7, 0, 2.62, -6.05, 'd', { bevel: .03 }); b.box(.13, .34, .5, 0, 2.3, -5.9, 't', { rx: .45, bevel: .02 }); foil(b, [{ x: -1.3, y: .92, z: -5.5, c: .52, t: .1 }, { x: 0, y: .92, z: -5.4, c: .7, t: .1 }, { x: 1.3, y: .92, z: -5.5, c: .52, t: .1 }], P2); bar(b, [0, .95, -5.3], [0, .42, -5.7], .045, 'p', 7); wheel(b, 0, .36, -5.74, .16, .11);
-  b.box(.03, .2, .3, 0, 1.44, -3.0, 'd'); whip(b, 0, 1.28, -4.35, .7, -.5); b.box(.03, .16, .24, 0, .62, -3.2, 'd'); b.box(.04, .04, .08, 0, 2.7, -6.4, WHT);
-  b.part('turret', [0, -.02, 1.6]); lat(b, [[.001, 0], [.2, 0], [.2, -.07], [.12, -.12], [.001, -.12]], 0, 0, 1.6, 'd', { axis: 'y', seg: 14 }); b.sym(s => b.box(.05, .34, .2, s * .14, -.22, 1.6, 'd', { bevel: .012 }));
-  b.part('barrel', [0, -.32, 1.6], 'turret'); b.box(.2, .2, .66, 0, -.32, 1.55, GUNM, { bevel: .04 }); lat(b, [[.055, 0], [.055, .55], [.036, .58], [.036, 1.05], [.055, 1.08], [.055, 1.2], [.02, 1.2]], 0, -.32, 1.8, GUNM, { seg: 12 });
-  if (uk) { b.part('body'); b.cyl(.06, .7, 0, 2.5, -.3, 'd', { seg: 10 }); lat(b, [[.001, 0], [.36, 0], [.56, .1], [.6, .22], [.54, .36], [.3, .46], [.001, .48]], 0, 2.64, -.3, A(0x6f7768, .1), { axis: 'y', seg: 26, crease: 1 }); lat(b, [[.595, .17], [.612, .19], [.612, .25], [.59, .27]], 0, 2.64, -.3, 't', { axis: 'y', seg: 26 }); }
-  blades(b, 'rotor', 0, 2.12, -.3, 4.8, 4, .32, [[.6, 1, 0], [.9, 1, 0, .1], [.905, 1, 0, .1], [1, .55, -.55, .08]], { hub: .27, mast: .5, tip: uk ? 0xd0c89a : 0xd8a020, cap: 2 }); if (!uk) { lat(b, [[.001, .2], [.14, .2], [.14, .28], [.001, .32]], 0, 2.12, -.3, 't', { axis: 'y', seg: 14 }); }
-  tailBlades(b, .24, 2.12, -5.86, .92, 4, .17, 1, { angs: [0, .96, PI, PI + .96] });
-  b.meta.muzzle = [1.14, .24, .5]; b.meta.muzzle2 = [-1.14, .24, .5]; b.meta.muzzleB = [0, -.32, 3.0]; b.meta.mh = uk ? 3.3 : 2.8;
+  /* transmission housing sloping down into the boom */
+  const dg = spl([[.75, .56, .24, .75, 2.94, 3], [.4, .8, .42, .9, 2.86, 3], [-.8, .82, .42, .9, 2.84, 3], [-2.0, .66, .2, .8, 2.7, 3], [-3.3, .42, .04, .5, 2.42, 2.6], [-4.7, .18, .01, .2, 2.12, 2.4]]); hull(b, dg, 'p'); seam(b, dg, -.5, .3, PI - .3); seam(b, dg, -1.8, .3, PI - .3); for (let i = 0; i < 4; i++) b.box(.02, .2, .08, .44, 2.98, -.55 - i * .14, HOLE);
+  for (const z of [-3.6, -7.2]) seam(b, fr, z, 0, TAU - .01); skin(b, fr, -5.5, -6.9, -.5, PI + .5, 't', { d: .014 }); b.sym(s => { b.box(.02, .22, .3, s * .465, 1.62, -4.1, P2); b.sph(.09, s * .33, 1.42, -6.9, 'd', { seg: 8 }); }); b.box(.05, .26, .3, 0, .92, -3.9, 'd'); b.box(.6, .18, 1.3, 0, 1.0, -2.6, P2, { bevel: .06 }); b.box(.05, .2, .2, 0, 2.16, -4.7, 'd');
+  /* swept fin, tailplane, tail wheel */
+  cvm(b, [[.13, 1.45, -7.4], [.13, 1.45, -8.7], [.1, 2.05, -7.8], [.1, 2.05, -8.8], [.06, 3.76, -8.3], [.06, 3.76, -9.16]], 'p', { bv: .035 }); b.box(.16, .12, .84, 0, 3.78, -8.74, 'd', { bevel: .04 }); b.box(.05, .02, .02, 0, 3.82, -9.2, WHT); whip(b, 0, 3.84, -8.5, 1.1, 0); for (const k of [-1, 1]) { foil(b, [{ x: 0, y: 1.6, z: -8.5, c: 1.25, t: .1 }, { x: k * 1.7, y: 1.6, z: -8.72, c: .92, t: .09 }], 'p', { r: [0, .72] }); foil(b, [{ x: k * .2, y: 1.6, z: -8.52, c: 1.22, t: .1 }, { x: k * 1.7, y: 1.6, z: -8.72, c: .92, t: .09 }], P2, { r: [.735, 1] }); }
+  bar(b, [0, 1.36, -8.3], [0, .8, -9.06], .06, 'p', 8); bar(b, [0, 1.4, -8.72], [0, .92, -9.0], .035, CHROME, 7); wheel(b, 0, .74, -9.14, .2, .14); b.box(.5, .3, .24, .22, 3.54, -8.95, 'd', { bevel: .06 });
+  /* chain gun under the front seat */
+  b.part('turret', [0, 1.06, 2.5]); lat(b, [[.001, 0], [.3, 0], [.3, -.1], [.18, -.17], [.001, -.17]], 0, 1.08, 2.5, 'd', { axis: 'y', seg: 16 }); b.sym(s => b.box(.07, .48, .28, s * .2, .78, 2.5, 'd', { bevel: .015 }));
+  b.part('barrel', [0, .64, 2.5], 'turret'); b.box(.26, .28, .95, 0, .64, 2.45, GUNM, { bevel: .05 }); lat(b, [[.07, 0], [.07, .5], [.042, .54], [.042, 1.2], [.065, 1.24], [.065, 1.36], [.02, 1.36]], 0, .64, 2.85, GUNM, { seg: 12 });
+  if (uk) { b.part('body'); b.cyl(.13, .5, 0, 4.0, .2, 'd', { seg: 12 }); b.cyl(.2, .12, 0, 4.12, .2, 'p', { seg: 14 }); lat(b, [[.001, 0], [.42, 0], [.6, .12], [.67, .34], [.64, .56], [.5, .72], [.3, .78], [.001, .8]], 0, 4.14, .2, A(0x5f6758, .1), { axis: 'y', seg: 28, crease: 1 }); lat(b, [[.664, .28], [.682, .3], [.682, .4], [.66, .42]], 0, 4.14, .2, 't', { axis: 'y', seg: 28 }); }
+  blades(b, 'rotor', 0, 3.72, .2, 7.31, 4, .53, [[.6, 1, 0], [.92, 1, 0, .1], [.925, 1, 0, .1], [1, .7, -.42, .08]], { hub: .36, mast: .74, tip: uk ? 0xd0c89a : 0xd8a020, cap: 2 });
+  tailBlades(b, .4, 3.54, -8.95, 1.4, 4, .25, 1, { angs: [0, .96, PI, PI + .96] });
+  b.meta.muzzle = [1.62, 1.2, .5]; b.meta.muzzle2 = [-1.62, 1.2, .5]; b.meta.muzzleB = [0, .64, 4.3]; b.meta.mh = uk ? 4.95 : 4.1; grow(b, .7, -1.25);
 }
 
 Object.assign(HELI, {
@@ -283,48 +283,43 @@ Object.assign(HELI, {
   },
 });
 
+/* the MQ-9 pair in metres, y 0 on the paint break along the flank: bulged nose, flat-bellied body, straight tapered wing, wide V tail with a belly fin, pusher propeller */
+function mq9(b, B) {
+  const UP = B ? A(0x8a959d, .2, .5) : A(0xa9b3ba, .2, .48), LO = B ? A(0x4a5761, .2, .52) : A(0x75818b, .2, .5), W3 = A(0x3b4348, .3, .5), HNG = B ? A(0x7c8890, .2, .5) : A(0x99a4ab, .2, .5), OL = A(0x59614a, .1, .6), SIL = A(0xb9bdc0, .85, .3), BR = A(0x3b423a, .1, .5), LT = A(0xc3c7c4, .1, .5), D = B ? -.35 : 0, H = B ? .09 : 0;
+  const nose = B ? .35 : 0, fr = spl([[5.5, .05, .03, .03, -.07, 2, 2], [5.36, .42, .2, .14, -.05, 2, 2.2], [5.0, .82, .45, .27, -.03, 2, 2.5], [4.6, 1.06, .69 + H * .6, .36, 0, 2, 2.1], [4.05, 1.16, .83 + H, .41, 0, 2, 2.1], [3.45, 1.13, .77 + H, .42, 0, 2, 2.1], [2.75, 1.02, .62 + H * .5, .42, 0, 2.1, 2.1], [2.05, .97, .53, .42, 0, 2.2, 2.1], [0, .97, .52, .42, 0, 2.2, 2.1], [-1.6, .97, .52, .4, 0, 2.2, 2.1], [-2.7, .95, .52, .34, 0, 2.2, 2.1], [-3.5, .9, .5, .31, .08, 2.3, 2.4], [-4.3, .84, .42, .36, .22, 2.1, 2.1], [-4.86, .74, .37, .37, .3, 2, 2]].map(q => [q[0] + (q[0] > 1 ? nose : q[0] < -1 ? D : 0), ...q.slice(1)]));
+  hull(b, fr, UP); skin(b, fr, 5.42 + nose, -4.84 + D, PI + .02, TAU - .02, LO, { d: .012 }); for (const z of [3.0 + nose, 1.2, -2.0]) seam(b, fr, z, .06, PI - .06); b.sph(.05, 0, .2, 5.36 + nose, SENS, { seg: 8 }); b.cyl(.014, .62, 0, -.06, 5.75 + nose, 'm', { rx: HP, seg: 6 });
+  /* silver spinner behind the pusher propeller; intake hump on the back */
+  lat(b, [[.36, 0], [.33, -.14], [.2, -.46], [.001, -.68]], 0, .3, -4.94 + D, SIL, { seg: 20, crease: 1 });
+  b.loft(spl([[-2.2, .44, .5, .94], [-2.36, .56, .44, 1.0], [-2.9, .78, .34, 1.03], [-3.5, .86, .26, 1.0], [-4.2, .82, .2, .88], [-4.84, .72, .1, .69]], 3).map(([z, ...q]) => fus(z + D, ...q, 2.2, 0, 24)), 0, 0, 0, UP, { crease: 1 }); b.cyl(.185, .02, 0, .72, -2.2 + D, HOLE, { rx: HP, seg: 20 }); b.box(.035, .36, .03, 0, .72, -2.185 + D, UP); b.box(.22, .02, .2, 0, 1.03, -2.62 + D, HOLE);
+  b.sym(s => { cv(b, [[s * .24, .62, -4.3 + D], [s * .4, .5, -4.3 + D], [s * .2, .6, -4.78 + D], [s * .37, .44, -4.78 + D], [s * .3, .72, -4.4 + D], [s * .27, .66, -4.78 + D]], GUNM, { bv: .015 }); });
+  /* aerials: satcom dome or disc, swept blade, belly aerial, sight ball */
+  if (B) lat(b, [[.36, 0], [.36, .16], [.31, .3], [.18, .39], [.001, .41]], 0, .5, 1.72, UP, { axis: 'y', seg: 22, crease: 1.1 }); else { b.cyl(.05, .2, 0, .6, 2.25, W3, { seg: 8 }); lat(b, [[.001, 0], [.12, .02], [.21, .1], [.12, .17], [.001, .18]], 0, .66, 2.25, UP, { axis: 'y', seg: 18, crease: 1 }); cvm(b, [[.03, .5, 1.75], [.03, .5, 1.3], [.02, .92, 1.45], [.02, .92, 1.2]], UP, { bv: .008 }); b.box(.05, .03, .62, 0, .94, 1.28, UP, { bevel: .01 }); }
+  if (B) { cvm(b, [[.03, .5, .75], [.03, .5, .45], [.02, .74, .55], [.02, .74, .38]], W3, { bv: .008 }); } lat(b, [[.001, -.36], [.05, -.34], [.18, -.2], [.2, -.12], [.08, 0], [.001, 0]], 0, -.4, 2.7 + nose, LO, { axis: 'y', seg: 16, crease: .9 }); ball(b, .27, 0, -.66, 4.45 + nose, LO, { ball: W3, tilt: .2 });
+  b.sym(s => {
+    /* skins in two tones: a pale top and a darker copy a hair lower */
+    const two = (f, S, r, c = UP) => { f(b, S, c, { r }); f(b, S.map(q => ({ ...q, y: q.y - .024, t: q.t * .9 })), LO, { r: [r[0] ? r[0] : .02, r[1] === 1 ? .985 : r[1]] }); };
+    const X = B ? 11.62 : 10.05, R0 = { x: 0, y: .14, z: B ? .4 : .76, c: B ? 1.98 : 1.88, t: .15 }, T = { x: s * X, y: B ? .5 : .62, z: B ? -.28 : .12, c: .62, t: .12 }, q = u => mix(R0, T, u), e = B ? .93 : .85;
+    foil(b, [{ ...R0, x: s * .36, z: R0.z + .22, c: R0.c + .4, t: .19 }, { ...q(.05), z: q(.05).z + .06, c: q(.05).c + .1, t: .16 }, q(.09)], UP); two(foil, [R0, q(e)], [.0, .735]); two(foil, [R0, q(.07)], [.735, 1]); two(foil, [q(.072), q(.48)], [.75, 1], HNG); two(foil, [q(.485), q(.55)], [.735, 1]); two(foil, [q(.555), q(e)], [.75, 1], HNG); foil(b, [q(e + .002), T], 't'); for (const u of [.2, .55, .75]) rib(foil, b, R0, T, u, [.03, .73], INK, .02);
+    for (const u of [.12, .3, .44, .6, .78]) { const w = q(u), z = w.z - w.c * .74; cv(b, [[w.x - .035, w.y - .05, z + .34], [w.x + .035, w.y - .05, z + .34], [w.x - .035, w.y - .04, z - .3], [w.x + .035, w.y - .04, z - .3], [w.x - .03, w.y - .2, z + .1], [w.x + .03, w.y - .2, z + .1], [w.x - .03, w.y - .19, z - .16], [w.x + .03, w.y - .19, z - .16]], LO, { bv: .01 }); }
+    if (B) { const F = [{ y: T.y - .01, x: T.x, z: T.z, c: .62, t: .1 }, { y: T.y + .1, x: s * 11.78, z: -.36, c: .57, t: .1 }, { y: T.y + .4, x: s * 11.88, z: -.58, c: .45, t: .1 }, { y: T.y + 1.26, x: s * 12.0, z: -1.02, c: .27, t: .1 }]; fin(b, F, 't'); } else { b.box(.05, .06, .3, s * (X + .02), T.y, T.z - .16, UP, { bevel: .015 }); } b.box(.05, .05, .1, s * (X + .04), T.y, T.z - .04, s > 0 ? RED : GRN);
+    /* V tail 30 degrees up, with rudders and hinge blisters */
+    const V0 = { x: s * .22, y: .46, z: -2.75 + D, c: 1.42, t: .11 }, V1 = { x: s * 2.78, y: 1.98, z: -3.42 + D, c: .7, t: .1 }, v = u => mix(V0, V1, u); two(foil, [V0, v(.72)], [0, .64]); two(foil, [v(.06), v(.72)], [.655, 1], HNG); foil(b, [v(.722), V1], 't'); for (const u of [.2, .62]) { const w = v(u); b.box(.05, .1, .5, w.x, w.y - .06, w.z - w.c * .62, LO, { bevel: .02, rz: s * .53 }); }
+    /* bomb inboard, missiles outboard */
+    const w1 = q(B ? .19 : .195), w2 = q(B ? .34 : .32), zc = w1.z - w1.c * .4; pylon(b, w1.x, w1.y - .06, zc, 1.3, .3, UP, .06); pylon(b, w2.x, w2.y - .05, zc, 1.0, .24, UP, .05);
+    { const y = w1.y - .5; if (B) { lat(b, [[.001, -1.5], [.09, -1.5], [.135, -1.1], [.14, .8], [.12, 1.1], [.07, 1.42], [.001, 1.55]], w1.x, y, zc, BR, { seg: 16, crease: .8 }); for (const a of [PI / 4, -PI / 4]) { b.box(.62, .02, .3, w1.x, y, zc - 1.3, BR, { rz: a }); b.box(.4, .02, 1.1, w1.x, y, zc + .1, BR, { rz: a }); } } else { lat(b, [[.001, -1.6], [.09, -1.55], [.1, -.95], [.137, -.55], [.137, .55], [.09, .95], [.075, 1.02], [.075, 1.35], [.05, 1.4], [.055, 1.6], [.001, 1.66]], w1.x, y, zc, OL, { seg: 16, crease: .8 }); lat(b, [[.077, 1.05], [.079, 1.05], [.079, 1.34], [.077, 1.34]], w1.x, y, zc, LT, { seg: 16 }); for (const a of [PI / 4, -PI / 4]) { b.box(.62, .022, .5, w1.x, y, zc - 1.28, LT, { rz: a }); b.box(.42, .022, .24, w1.x, y, zc + 1.2, LT, { rz: a }); } } }
+    { const y = w2.y - .3; b.box(.5, .07, 1.1, w2.x, y, zc, W3, { bevel: .015 }); for (const [dx, dy] of B ? [[-.24, -.12], [.24, -.12], [0, -.24]] : [[-.22, -.13], [.22, -.13]]) missile(b, w2.x + dx, y + dy, zc - (B ? 1.0 : .85), B ? 1.8 : 1.63, .09, B ? BR : OL, [[.02, 1.85, .12], [.5, 1.7, .1]], B ? LT : 'g'); }
+  });
+  const V = [{ y: -.2, x: 0, z: -2.72 + D, c: B ? 1.24 : 1.36, t: .11 }, { y: -1.38, x: 0, z: -3.28 + D, c: .74, t: .1 }]; fin(b, V, LO, { r: [0, .66] }); fin(b, [mix(...V, .16), V[1]], W3, { r: [.675, 1] });
+  prop(b, 0, .3, -4.96 + D, 1.4, 3, .2, [0x2c2f31, 0, 0, .3, 0, .5]);
+  b.meta.muzzle = [3.4, -.4, 1.2]; b.meta.muzzle2 = [-3.4, -.4, 1.2]; b.meta.mh = 2.2; grow(b, .46);
+}
+
 /* ---------------------------------------------------------------- drones */
 Object.assign(DRONE, {
-  /* MQ-9A Reaper: bulbous satcom nose, straight glider wing hung with missiles and bombs, upswept V tail over a belly fin */
-  reaper2(b) {
-    const W1 = A(0xaeb5ba, .25, .42), W2 = A(0x868f96, .25, .45), W3 = A(0x4c555b, .3, .5), OL = A(0x59614a, .1, .6), GB = A(0x8a8f86, .1, .5);
-    const fr = spl([[2.95, .06, .03, .03, -.04, 2.1], [2.75, .4, .22, .18, 0, 2.2], [2.35, .64, .42, .32, 0, 2.2], [1.8, .72, .54, .36, 0, 2.3], [1.2, .68, .46, .36, 0, 2.4], [.5, .62, .33, .35, 0, 2.6], [-.6, .62, .31, .35, 0, 2.6], [-1.6, .58, .31, .32, 0, 2.4], [-2.35, .48, .27, .25, 0, 2.2], [-2.85, .32, .18, .16, 0, 2]]); hull(b, fr, W1);
-    skin(b, fr, 2.7, 1.3, .5, PI - .5, W2, { d: .01 }); seam(b, fr, 1.0, 0, TAU - .01, W3); seam(b, fr, -1.0, 0, TAU - .01, W3); skin(b, fr, .1, -.55, -.35, PI + .35, 't', { d: .012 }); skin(b, fr, -2.0, -2.6, .2, PI - .2, W2, { d: .01 }); b.sph(.05, 0, .12, 2.84, SENS, { seg: 8 });
-    /* engine scoop on the back, exhaust stubs, aerials */
-    b.loft([[-1.0, .2, .22, .4], [-1.15, .3, .22, .48], [-2.0, .26, .2, .4], [-2.5, .1, .2, .28]].map(q => fus(...q, 3, 0, 16)), 0, 0, 0, W2, { crease: 1 }); b.box(.2, .13, .02, 0, .32, -.99, HOLE); b.sym(s => { b.cyl(.045, .24, s * .27, -.06, -2.3, GUNM, { rz: s * 1.1, rx: -.4, seg: 8 }); b.box(.02, .14, .18, s * .14, .56, 1.3, W3); }); b.box(.02, .16, .2, 0, .4, -.75, W3); b.box(.02, .14, .18, 0, -.42, .6, W3); b.cyl(.01, .36, 0, -.04, 3.1, 'm', { rx: HP, seg: 5 });
-    ball(b, .24, 0, -.52, 1.95, W2, { ball: W3, tilt: .25 });
-    const R0 = { x: 0, y: -.08, z: .56, c: 1.0, t: .13 }, W = s => ({ x: s * 4.4, y: .12, z: .3, c: .42, t: .11 });
-    b.sym(s => {
-      const T = W(s), K = mix(R0, T, .84), K0 = mix(R0, T, .08), K1 = mix(R0, T, .5); foil(b, [R0, K], W1, { r: [.06, .73] }); foil(b, [R0, K], W3, { r: [0, .055] }); foil(b, [R0, K0], W1, { r: [.73, 1] }); foil(b, [K0, mix(R0, T, .49)], W2, { r: [.74, 1] }); foil(b, [K1, K], W2, { r: [.74, 1] }); foil(b, [mix(R0, T, .842), T], 't'); for (const u of [.25, .5, .68]) rib(foil, b, R0, T, u, [.06, .73], W3);
-      const VR = { x: s * .12, y: .16, z: -1.75, c: .86, t: .1 }, VT = { x: s * 1.5, y: 1.3, z: -2.35, c: .46, t: .1 }, VK = mix(VR, VT, .74); foil(b, [VR, VK], W1, { r: [0, .66] }); foil(b, [mix(VR, VT, .1), VK], W2, { r: [.67, 1] }); foil(b, [VK, VT], 't');
-      /* Hellfire pairs outboard, guided bomb inboard */
-      { const w = mix(R0, T, .27); pylon(b, w.x, w.y - .03, .1, .6, .16, W2, .04); lat(b, [[.001, -.75], [.06, -.72], [.115, -.5], [.12, .3], [.08, .52], [.055, .58], [.055, .7], [.001, .74]], w.x, w.y - .32, .06, OL, { seg: 14, crease: .9 }); for (const a of [PI / 4, -PI / 4]) b.box(.52, .02, .2, w.x, w.y - .32, -.58, OL, { rz: a }); }
-      { const w = mix(R0, T, .48); pylon(b, w.x, w.y - .03, .06, .5, .12, W2, .04); b.box(.46, .05, .66, w.x, w.y - .17, .02, W3, { bevel: .012 }); for (const dx of [-.18, .18]) missile(b, w.x + dx, w.y - .29, -.52, 1.15, .07, OL, [[.02, 2.4, .12], [.5, 2.2, .1]], 'g'); }
-    });
-    fin(b, [{ y: -.98, x: 0, z: -2.3, c: .4, t: .1 }, { y: -.24, x: 0, z: -1.85, c: .8, t: .1 }], W2); prop(b, 0, 0, -2.98, .78, 3, .15, GUNM); lat(b, [[.17, .12], [.16, 0], [.1, -.2], [.001, -.3]], 0, 0, -2.96, W3, { seg: 14, crease: 1.2 });
-    b.meta.muzzle = [2.1, -.3, .6]; b.meta.muzzle2 = [-2.1, -.3, .6]; b.meta.mh = 1.5;
-  },
-  /* Protector MQ-9B: longer wing with tall split winglets, belly radar drum, upright twin fins on a level tailplane, Brimstone racks */
-  protector2(b) {
-    const W1 = A(0x79848c, .25, .44), W2 = A(0x59646c, .25, .48), W3 = A(0x363d42, .3, .5), LT = A(0xb4bbbd, .2, .45), BR = A(0x3b423a, .1, .5);
-    const fr = spl([[3.2, .06, .03, .03, .02, 2], [3.0, .34, .17, .15, .02, 2.1], [2.6, .56, .34, .28, .02, 2.2], [2.1, .64, .44, .34, .02, 2.4], [1.5, .64, .42, .36, .02, 2.6], [.6, .62, .34, .36, .02, 2.8], [-.8, .62, .33, .36, .02, 2.8], [-1.8, .56, .32, .32, .02, 2.5], [-2.6, .44, .26, .24, .02, 2.2], [-3.1, .3, .17, .15, .02, 2]]); hull(b, fr.filter(q => q[0] >= 2.59), LT); hull(b, fr.filter(q => q[0] <= 2.61), W1);
-    skin(b, fr, 2.45, 1.6, .7, PI - .7, LT, { d: .012 }); seam(b, fr, 1.2, 0, TAU - .01, W3); seam(b, fr, -1.2, 0, TAU - .01, W3); skin(b, fr, -.5, -1.1, -.3, PI + .3, 't', { d: .012 }); skin(b, fr, 1.0, .75, .4, PI - .4, W2, { d: .01 });
-    b.loft([[-1.3, .2, .24, .42], [-1.45, .3, .24, .5], [-2.2, .26, .22, .42], [-2.7, .1, .22, .3]].map(q => fus(...q, 3, 0, 16)), 0, 0, 0, W2, { crease: 1 }); b.box(.2, .13, .02, 0, .34, -1.29, HOLE); b.cyl(.01, .4, 0, .02, 3.36, 'm', { rx: HP, seg: 5 }); for (const z of [1.35, -.1]) b.box(.02, .18, .22, 0, .46, z, W3);
-    ball(b, .22, 0, -.46, 2.3, W2, { ball: W3, tilt: .2 });
-    /* belly radar */
-    lat(b, [[.001, -.3], [.3, -.3], [.4, -.22], [.42, 0], [.36, .08], [.001, .08]], 0, -.4, .45, LT, { axis: 'y', seg: 24, crease: .8 }); lat(b, [[.418, -.1], [.428, -.09], [.428, -.03], [.418, -.02]], 0, -.4, .45, W3, { axis: 'y', seg: 24 });
-    const R0 = { x: 0, y: .16, z: .72, c: .98, t: .13 }, T0 = s => ({ x: s * 5.3, y: .36, z: .4, c: .42, t: .11 });
-    b.sym(s => {
-      const T = T0(s), K = mix(R0, T, .87), K0 = mix(R0, T, .07), K1 = mix(R0, T, .5); foil(b, [R0, K], W1, { r: [.06, .73] }); foil(b, [R0, K], LT, { r: [0, .055] }); foil(b, [R0, K0], W1, { r: [.73, 1] }); foil(b, [K0, mix(R0, T, .49)], W2, { r: [.74, 1] }); foil(b, [K1, K], W2, { r: [.74, 1] }); foil(b, [mix(R0, T, .872), T], 't'); for (const u of [.3, .58]) rib(foil, b, R0, T, u, [.06, .73], W3); 
-      fin(b, [{ y: .34, x: T.x, z: .4, c: .42, t: .1 }, { y: .62, x: s * 5.42, z: .24, c: .34, t: .1 }, { y: 1.12, x: s * 5.62, z: -.04, c: .18, t: .1 }], 't'); fin(b, [{ y: .02, x: s * 5.44, z: .06, c: .16, t: .1 }, { y: .36, x: T.x, z: .32, c: .34, t: .1 }], W3);
-      /* H tail */
-      const SR = { x: 0, y: .16, z: -2.1, c: .74, t: .1 }, ST = { x: s * 1.5, y: .3, z: -2.25, c: .54, t: .1 }; foil(b, [SR, ST], W1, { r: [0, .66] }); foil(b, [mix(SR, ST, .16), ST], W2, { r: [.67, 1] });
-      const FM = { y: .3, x: s * 1.52, z: -2.12, c: .78, t: .1 }, FT = { y: 1.24, x: s * 1.66, z: -2.6, c: .42, t: .1 }; fin(b, [{ y: -.16, x: s * 1.46, z: -2.4, c: .44, t: .1 }, FM, mix(FM, FT, .55)], W1, { r: [0, .68] }); fin(b, [FM, mix(FM, FT, .55)], W2, { r: [.69, 1] }); fin(b, [mix(FM, FT, .55), FT], 't');
-      for (const u of [.24, .43]) { const w = mix(R0, T, u); pylon(b, w.x, w.y - .04, .2, .6, .15, W2, .04); b.box(.36, .06, .8, w.x, w.y - .22, .16, W3, { bevel: .012 }); for (const [dx, dy] of [[-.17, -.33], [.17, -.33], [0, -.45]]) missile(b, w.x + dx, w.y + dy, -.45, 1.25, .062, BR, [[.02, 2.6, .12], [.6, 2.2, .1]], LT); }
-    });
-    prop(b, 0, .02, -3.24, .76, 3, .15, GUNM); lat(b, [[.16, .12], [.15, 0], [.1, -.18], [.001, -.28]], 0, .02, -3.22, LT, { seg: 14, crease: 1.2 });
-    b.meta.muzzle = [2.3, -.2, .7]; b.meta.muzzle2 = [-2.3, -.2, .7]; b.meta.mh = 1.5;
-  },
+  /* MQ-9A Reaper: 11.0 x 20.1 m */
+  reaper2(b) { mq9(b, 0); },
+  /* Protector RG1 (MQ-9B): 11.7 x 24 m, tall upturned tips, satcom dome behind the nose, dark undersides */
+  protector2(b) { mq9(b, 1); },
   /* Switchblade 600: square-shouldered tube with two pairs of straight wings in tandem, front low and rear high */
   switchblade(b) {
     const B1 = A(0x5c6250, .1, .6), WG = A(0xa9a890, .1, .6), B2 = A(0x3c4236, .1, .6), CF = A(0x1e2022, .3, .45);
@@ -341,25 +336,20 @@ Object.assign(DRONE, {
     prop(b, 0, 0, -1.34, .38, 2, .09, CF); lat(b, [[.07, .06], [.07, -.03], [.035, -.1], [.001, -.12]], 0, 0, -1.34, B2, { seg: 12, crease: 1 });
     b.meta.muzzle = [0, 0, 1.4]; b.meta.mh = .6;
   },
-  /* Altius: slim round tube under one long glider wing, big sensor ball, drooped V tail */
+  /* Altius-600M in decimetres: 1.0 x 2.54 m. Fat nose tube waisting to a thin boom, two swung-out wings stacked on the back, drooped tail pair right ahead of the folding propeller */
   altius2(b) {
-    const A1 = A(0xb8beba, .15), A2 = A(0x8f979a, .2), A3 = A(0x4a5054, .3), CF = A(0x202225, .35, .4);
-    lat(b, [[.001, 1.95], [.09, 1.92], [.17, 1.8], [.21, 1.6], [.215, 1.4], [.215, -1.3], [.19, -1.55], [.13, -1.72], [.08, -1.75]], 0, 0, 0, A1, { seg: 24, crease: .8 });
-    lat(b, [[.001, 1.955], [.092, 1.925], [.174, 1.803], [.214, 1.603], [.219, 1.4], [.215, 1.38]], 0, 0, 0, A3, { seg: 24, crease: .8 });
-    for (const [z, w, c, k = .006] of [[1.0, .02, INK], [.5, .02, INK], [-.44, .34, 't', .01], [-1.02, .02, INK], [-1.26, .14, CF, .008]]) lat(b, [[.21, z], [.215 + k, z], [.215 + k, z - w], [.21, z - w]], 0, 0, 0, c, { seg: 24, crease: .5 });
-    /* sensor ball, satcom blister, aerials */
-    ball(b, .15, 0, -.31, 1.2, A2, { ball: CF, tilt: .3 }); b.loft([[.98, .04, .16, .2], [.8, .22, .14, .3], [.42, .22, .14, .3], [.22, .06, .16, .22]].map(q => fus(...q, 2.6, 0, 14)), 0, 0, 0, A2, { crease: 1 }); b.box(.018, .16, .16, 0, .28, -.86, A3); b.box(.018, .12, .14, 0, -.26, -.2, A3); b.cyl(.007, .26, 0, 0, 2.06, 'm', { rx: HP, seg: 5 });
-    /* wing on a pivot saddle */
-    cvm(b, [[.13, .16, .42], [.13, .16, -.32], [.09, .33, .32], [.09, .33, -.24]], A2, { bv: .02 }); b.cyl(.08, .05, 0, .39, .06, CF, { seg: 14 });
-    const W = x => ({ x, y: .33 + Math.abs(x) * .035, z: .3 - Math.abs(x) * .03, c: .46 - Math.abs(x) * .075, t: .13 });
-    foil(b, [-2.9, 0, 2.9].map(W), A1, { r: [0, .72] });
+    const A1 = A(0xc9cdca, .12), A2 = A(0x9aa1a3, .15), A3 = A(0x43494c, .3), CF = A(0x24272a, .35, .45), CF2 = A(0x34383b, .35, .5);
+    lat(b, [[.001, 5.0], [.32, 4.98], [.5, 4.9], [.62, 4.72], [.7, 4.4], [.76, 3.9], [.76, 3.2], [.001, 3.2]], 0, 0, 0, A3, { seg: 26, crease: .6 }); b.cyl(.2, .04, 0, 0, 5.0, SENS, { rx: HP, seg: 16 }); for (let i = 0; i < 4; i++) { const a = i * HP + .78; b.box(.16, .04, .4, Math.cos(a) * .7, Math.sin(a) * .7, 4.5, CF, { rz: a + HP }); } lat(b, [[.76, 3.5], [.775, 3.5], [.775, 3.36], [.76, 3.36]], 0, 0, 0, 0xc8a832, { seg: 26 });
+    const fr = spl([[3.2, 1.5, -.75, .75, 2], [.9, 1.5, -.75, .75, 2], [.2, 1.36, -.6, .75, 2.1], [-.6, 1.02, -.22, .75, 2.3], [-1.2, .86, -.08, .74, 2.4], [-3.0, .84, -.06, .72, 2.4], [-4.1, .82, -.06, .7, 2.2], [-4.4, .74, -.02, .66, 2]], 3); b.loft(fr.map(q => fus(...q, 0, 24)), 0, 0, 0, A1, { crease: 1 });
+    b.loft([[2.75, 1.53, -.765, .765, 2], [1.95, 1.53, -.765, .765, 2]].map(q => fus(...q, 0, 24)), 0, 0, 0, 't', { crease: .5 }); b.loft([[-1.9, .88, -.08, .74, 2.4], [-1.96, .88, -.08, .74, 2.4]].map(q => fus(...q, 0, 20)), 0, 0, 0, INK, { crease: .5 });
+    lat(b, [[.36, 0], [.36, -.16], [.24, -.42], [.001, -.62]], 0, .32, -4.42, CF, { seg: 18, crease: .8 });
+    /* wing pivots, left half riding over the right */
+    b.box(.9, .2, 1.5, 0, .82, 1.1, A2, { bevel: .06 }); b.cyl(.24, .34, 0, .98, 1.1, CF, { seg: 16 }); b.box(.14, .4, .34, 0, 1.0, .1, A2, { bevel: .03 }); 
     b.sym(s => {
-      foil(b, [W(0), W(s * .5)], A1, { r: [.72, 1] }); foil(b, [W(s * .52), W(s * 1.7)], A2, { r: [.735, 1] }); foil(b, [W(s * 1.74), W(s * 2.6)], A3, { r: [.735, 1] }); foil(b, [W(s * 2.62), W(s * 2.9)], A1, { r: [.72, 1] });
-      foil(b, [2.42, 2.9].map(x => ({ ...W(s * x), t: .17 })), 't'); fin(b, [{ y: .42, x: s * 2.91, z: .22, c: .26, t: .1 }, { y: .74, x: s * 2.98, z: .08, c: .13, t: .1 }], 't'); rib(foil, b, W(0), W(s * 2.9), .3, [.02, .72]);
-      const VR = { x: s * .1, y: .06, z: -1.02, c: .5, t: .1 }, VT = { x: s * 1.0, y: .78, z: -1.24, c: .28, t: .1 }; foil(b, [VR, VT], A1, { r: [0, .62] }); foil(b, [mix(VR, VT, .1), VT], A3, { r: [.63, 1] }); foil(b, [mix(VR, VT, .8), VT].map(q => ({ ...q, t: .13 })), 't');
+      const h = s > 0 ? 1.1 : .96, R = { x: s * -.3, y: h, z: 1.72, c: 1.2, t: .13 }, T = { x: s * 12.7, y: h + .4, z: 1.3, c: .84, t: .11 }, q = u => mix(R, T, u); foil(b, [R, q(.8)], CF, { r: [0, .72] }); foil(b, [R, q(.35)], CF, { r: [.72, 1] }); foil(b, [q(.355), q(.8)], CF2, { r: [.745, 1] }); foil(b, [q(.802), T], 't'); rib(foil, b, R, T, .35, [.02, .72], A2);
+      const V0 = { x: s * .22, y: .22, z: -3.42, c: .78, t: .1 }, V1 = { x: s * 2.05, y: -2.55, z: -3.95, c: .64, t: .1 }, v = u => mix(V0, V1, u); fin(b, [V1, V0].map(z => ({ ...z })), A1, { r: [0, .66] }); fin(b, [v(.96), v(.12)], CF2, { r: [.68, 1] }); fin(b, [{ ...V1, t: .14 }, { ...v(.72), t: .14 }], 't'); b.box(.2, .24, .8, s * .3, .2, -3.8, A2, { bevel: .05 });
     });
-    fin(b, [{ y: -.56, x: 0, z: -1.3, c: .22, t: .1 }, { y: -.1, x: 0, z: -1.08, c: .46, t: .1 }], A2);
-    prop(b, 0, 0, -1.84, .5, 3, .11, CF); lat(b, [[.1, .1], [.1, -.02], [.06, -.12], [.001, -.17]], 0, 0, -1.84, A3, { seg: 14, crease: 1 });
-    b.meta.muzzle = [0, -.12, 1.3]; b.meta.mh = .8;
+    prop(b, 0, .32, -4.72, 1.2, 2, .3, CF);
+    b.meta.muzzle = [0, 0, 5.2]; b.meta.mh = 2; grow(b, .26);
   },
 });

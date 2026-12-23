@@ -1235,7 +1235,7 @@ function gas(b) {
   rod(b, [-4.8, G + 1.3, 2.85], [1.6, G + 1.3, 2.85], .1, GZY, 8);
   /* control building, flag */
   P(b, 3.6, 2.6, 0, () => { block(b, 2.2, 2.0, 2.2, 0, 0, 0, 0xe4e2da, { par: .2, parCol: GZB, roof: 0x55585a }); b.box(2.24, .26, 2.24, 0, 1.6, 0, GZB); b.at(0, 0, 1.1, 0, () => { wins(b, 1.8, 3, 1.05, { h: .55, w: .4, lit: 2 }); b.at(.7, 0, .01, 0, () => mdoor(b, .5, 1.0, 0x4a5a6a)); }); b.at(1.1, 0, 0, HP, () => wins(b, 1.6, 2, 1.05, { h: .55, w: .45 })); b.at(-.4, 2.2, -.4, 0, () => ac(b, .7)); b.cyl(.02, 1.4, .7, 2.9, .5, 'k', { seg: 3 }); });
-  P(b, 4.55, 4.4, 0, () => flag(b, 4.0, 1.2));
+  P(b, 3.1, 4.6, 0, () => flag(b, 4.0, 1.1));
   /* pig receiver: a fat barrel with a quick-opening closure on a skid */
   P(b, .4, 4.35, 0, () => { b.box(2.6, .12, .7, 0, .06, 0, CONC2); rod(b, [-1.4, .55, 0], [.6, .55, 0], .2, GZY, 10); b.cyl(.3, .7, .9, .55, 0, GZY, { rz: HP, seg: 12, metal: .4 }); b.cyl(.36, .12, 1.28, .55, 0, GZY2, { rz: HP, seg: 12 }); b.torus(.2, .03, 1.37, .55, 0, RED, { ry: HP, seg: 10 }); for (const x of [-.8, .2, .9]) b.box(.12, .45, .3, x, .26, 0, 'm'); b.at(-.4, .75, 0, 0, () => valve(b, .12)); });
   /* flare: white-red striped vent stack, guyed */
@@ -1308,7 +1308,7 @@ function pit(b) {
   /* red slogan board on the bank */
   P(b, -1.6, -3.8, 0, () => { for (const x of [-1.2, 0, 1.2]) b.box(.08, 1.1, .08, x, 2.6 + .55, 0, 'm'); b.box(3.0, .7, .06, 0, 3.55, .04, RED); for (let i = 0; i < 7; i++) b.box(.26, .3, .02, -1.08 + i * .36, 3.55, .08, WHT); });
   P(b, 4.5, .9, -HP, () => light(b, 3.6)); P(b, -4.6, 1.2, HP, () => light(b, 3.4));
-  P(b, 4.45, 4.5, 0, () => flag(b, 3.4, 1.0));
+  P(b, 3.15, 4.6, 0, () => flag(b, 3.8, 1.05));
   b.meta.h = 7;
 }
 
@@ -1411,7 +1411,7 @@ export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS; b.fac = def.f;
   const role = def.mdl || def.role, own = (OWN[def.f] || {})[role] || FIELD[role], slab = (OWN[def.f] || {}).slab;
-  if (!NOSLAB.includes(def.role) && slab !== false) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, slab ?? (def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC), { rough: .95 });
+  if (!NOSLAB.includes(def.role) && slab !== false && !(own && own.bare)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, slab ?? (def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC), { rough: .95 });
   /* the UK builds in the US style, Russia and North Korea in the Chinese one; paint and colours stay their own */
   const st = def.f && F[def.f] && F[def.f].style || def.f;
   if (own) own(b, S, def.f); else (ROLE[role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, st);

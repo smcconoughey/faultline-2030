@@ -257,7 +257,7 @@ fn glints(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], per: f32, budget: f32,
 
 /// Seed fluff: pale tufts riding the wind at grass height.
 fn fluff(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
-    v.field(64.0, 0.22 * k, budget, |i, ox, oz, fade| {
+    v.field(64.0, 0.2 * k, budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let vel = WIND * (2.4 + r3 * 1.8);
         let (lx, lz) = drift(i, 64.0, vel, v.time);
@@ -267,8 +267,14 @@ fn fluff(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
         if !v.sees(p) {
             return;
         }
-        let a = fade * (0.3 + 0.7 * gust(x, z, v.time)) * 0.85;
-        out.push(sprite(p, v.at_least(0.13 + r3 * 0.08, 2.0), [1.3, 1.25, 1.05, a], Vec3::ZERO, Vec3::ZERO, 0.0, MOTE));
+        // Only where a gust is passing, drawn out along the wind.
+        let g = gust(x, z, v.time);
+        let a = fade * (0.04 + 0.62 * g * g);
+        if a < 0.03 {
+            return;
+        }
+        let blow = Vec3::new(vel.x, (ph * 1.7).cos() * 0.5, vel.y) * (0.05 + 0.05 * r4);
+        out.push(sprite(p, v.at_least(0.1 + r3 * 0.07, 2.0), [1.05, 0.97, 0.74, a], blow, Vec3::ZERO, 0.0, MOTE));
     });
 }
 

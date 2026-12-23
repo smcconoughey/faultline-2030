@@ -885,8 +885,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && faultline_core::airborne(e) == air && sees(e))
             .filter_map(|e| {
                 let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
-                let r = cat::n(d, "r") as f32 * crate::prefs::unit_scale() * if air { 1.25 } else { 0.95 };
-                Some((e.id, crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r }))
+                let k = crate::prefs::unit_scale();
+                let r = cat::n(d, "r") as f32 * k * if air { 1.25 } else { 0.95 };
+                let mut h = crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r, half: 0.0, ux: 0.0, uz: 1.0 };
+                // On the ground, the outline of the hull the way it stands.
+                if let (false, Some(f), Some(v)) = (air, e.catalog_id.as_deref().and_then(|c| models.get(&format!("u:{c}"))).map(|i| models.list[i].foot), m.world.views.get(&e.id)) {
+                    if f[0] > 0.3 {
+                        (h.uz, h.ux) = (v.rot.cos(), v.rot.sin());
+                        h.r = f[0] * k * 1.06;
+                        h.half = ((f[2] - f[1]) * 0.5 * k - h.r * 0.7).max(0.0);
+                    }
+                }
+                Some((e.id, h))
             })
             .unzip();
         steps.extend(ids.into_iter().zip(crate::spread::apart(&hulls)));
@@ -972,7 +982,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let walks = mk == "inf" && models.get(&model_id).is_some_and(|mi| crate::gait::rig(mi).is_some());
         let foot_was = v.gait.shown();
         if !walks && !building {
-            let to = steps.get(&e.id).copied().unwrap_or_default();
+            let mut to = steps.get(&e.id).copied().unwrap_or_default();
+            if !flies && to != (0.0, 0.0) {
+                // Never off the side of a bridge or up a cliff: forward or back only, or not at all.
+                let off = |t: (f32, f32)| (ground(g, x + t.0, z + t.1) - gy).abs() > 0.6;
+                if off(to) {
+                    let (uz, ux) = (v.rot.cos(), v.rot.sin());
+                    let k = to.0 * ux + to.1 * uz;
+                    to = (ux * k, uz * k);
+                    if off(to) {
+                        to = (0.0, 0.0);
+                    }
+                }
+            }
             let k = (dt * if flies { 1.2 } else { 2.5 }).min(1.0);
             v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
         }
@@ -3095,9 +3117,11 @@ impl Mats {
         let dust = w.map_or([0.5, 0.45, 0.38], |w| {
             let mm = &w.info["layerMeans"][0];
             let c = |i: usize| crate::assets3d::srgb_to_linear(mm[i].as_f64().unwrap_or(0.6) as f32) * 1.15;
-            [c(0), c(1), c(2)]
+            // What settles on walls is soil, whatever grows on it: only a third of the ground's own hue.
+            let l = c(0) * 0.3 + c(1) * 0.59 + c(2) * 0.11;
+            [(c(0) + l * 2.2) / 3.0, (c(1) + l * 1.98) / 3.0, (c(2) + l * 1.66) / 3.0]
         });
-        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.5 } }
+        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.4 } }
     }
     fn paint(f: Option<&str>) -> [[f32; 3]; 3] {
         let p = f.and_then(|f| cat::cat().faction(f)).map(|f| f["paint"].clone());

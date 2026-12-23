@@ -313,6 +313,7 @@ impl Game {
                     || !has(&ud["w"])
                     || has(&ud["auton"])
                     || has(&ud["sup"])
+                    || !self.may_field(owner, ud)
                     || !self.requirements_met(owner, ud.get("req"))
                     || credits < cost + 400
                 {

@@ -333,8 +333,10 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   let sun_scat = pow(max(dot(view_dir, g.sun.xyz), 0.0), 5.0);
   // Mist pools in the low ground and thickens with distance.
   if (g.haze.w > 0.0) {
-    let n = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.002, 0.0), 0.0).g;
-    let low = smoothstep(4.5, -0.5, wp.y) * (0.55 + 0.45 * n);
+    // Two sheets sliding over each other, so banks form, drift and tear.
+    let banks = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.006, g.eye.w * 0.0015), 0.0).g;
+    let wisps = textureSampleLevel(t_noise, s_rep, wp.xz * vec2(0.013, 0.021) - vec2(g.eye.w * 0.009, 0.0), 0.0).g;
+    let low = smoothstep(5.5, -0.5, wp.y) * smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
     o = mix(o, hz_col, clamp(g.haze.w * (low * 0.5 + far * 0.55), 0.0, 0.78));
@@ -1143,7 +1145,8 @@ struct FxV {
   }
 
   if (i.kind < 6.5) {
-    return i.col * smoothstep(1.0, 0.4, r);
+    let q = max(1.0 - r * r, 0.0);
+    return i.col * (q * q);
   }
   if (i.kind < 7.5) {
     // A windblown leaf: pointed at both ends.
