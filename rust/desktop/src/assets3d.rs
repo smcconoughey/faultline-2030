@@ -135,6 +135,24 @@ pub struct Models {
     pub errs: Vec<[f32; 2]>,
     /// A sphere round each part.
     pub balls: Vec<(Vec3, f32)>,
+    /// Figures split at the joints, and which one starts at each part.
+    pub figures: Vec<Figure>,
+    pub figure_at: Vec<Option<u16>>,
+}
+
+/// A person in several parts, with stand-ins for some of them joined up in
+/// the pose as modelled: for anyone small on screen who is close to it.
+pub struct Figure {
+    pub parts: usize,
+    /// Widest join first.
+    pub joins: Vec<Join>,
+}
+pub struct Join {
+    /// Entry in `Models::flat`, drawn with the transform of the first member.
+    pub part: u32,
+    /// Its parts, counted from the figure's first, and where each sits from
+    /// the first member.
+    pub members: Vec<(usize, Vec3)>,
 }
 impl Models {
     /// Index range and base vertex of a part at a level of detail (0 full).
@@ -158,7 +176,59 @@ impl Models {
             lods: Vec::new(),
             errs: Vec::new(),
             balls: Vec::new(),
+            figures: Vec::new(),
+            figure_at: Vec::new(),
         }
+    }
+    /// Join up the parts of every figure, from their smallest versions.
+    fn join_figures(&mut self) {
+        self.figure_at.resize(self.flat.len(), None);
+        for k in 0..self.list.len() {
+            let m = &self.list[k];
+            if m.meta.get("rig").is_none() {
+                continue;
+            }
+            // What a crew carries comes and goes: never joined.
+            let whole: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).filter(|n| !matches!(*n, "gear" | "slung")).collect();
+            let upper: Vec<&str> = whole.iter().copied().filter(|n| !n.starts_with("leg") && !n.starts_with("shin")).collect();
+            let sets: Vec<Vec<(usize, Vec3)>> = [whole, upper, vec!["legL", "shinL"], vec!["legR", "shinR"]]
+                .iter()
+                .filter_map(|names| {
+                    let at: Vec<usize> = names.iter().filter_map(|n| m.part(n)).collect();
+                    let root = m.parts[*at.first()?].pivot;
+                    (at.len() > 1).then(|| at.iter().map(|&i| (i, m.parts[i].pivot - root)).collect())
+                })
+                .collect();
+            let (first, parts) = (m.first, m.parts.len());
+            let joins = sets
+                .into_iter()
+                .map(|members| {
+                    let (from, base) = (self.indices.len() as u32, self.vertices.len() as i32);
+                    let mut new: HashMap<i32, u32> = HashMap::new();
+                    for &(i, off) in &members {
+                        let (at, n, b) = self.mesh(first + i as u32, 2);
+                        for j in at..at + n {
+                            let v = b + self.indices[j as usize] as i32;
+                            let to = *new.entry(v).or_insert_with(|| {
+                                let mut c = self.vertices[v as usize];
+                                c.pos = (Vec3::from(c.pos) + off).into();
+                                self.vertices.push(c);
+                                (self.vertices.len() as i32 - 1 - base) as u32
+                            });
+                            self.indices.push(to);
+                        }
+                    }
+                    let n = self.indices.len() as u32 - from;
+                    self.flat.push((from, n, base));
+                    self.lods.push([(from, n); 2]);
+                    self.errs.push(self.errs[first as usize]);
+                    Join { part: self.flat.len() as u32 - 1, members }
+                })
+                .collect();
+            self.figure_at[first as usize] = Some(self.figures.len() as u16);
+            self.figures.push(Figure { parts, joins });
+        }
+        self.figure_at.resize(self.flat.len(), None);
     }
     /// Take over the models of another pack.
     fn append(&mut self, m: Models) {
@@ -296,6 +366,9 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
+        // Levels for the ones made here, then the joined figures and their spheres.
+        out.balls();
+        out.join_figures();
         out.balls();
         if crate::meter::on() {
             eprintln!("models: {} vertices, {} indices, {:.0} ms", out.vertices.len(), out.indices.len(), t0.elapsed().as_secs_f32() * 1000.0);

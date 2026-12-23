@@ -281,7 +281,7 @@ normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01)*smooths
 export function assemble(model, mat, shadows = true) {
   const root = new THREE.Group(), by = {};
   for (const p of model.parts) {
-    const mesh = new THREE.Mesh(p.geo, mat); mesh.castShadow = shadows; mesh.receiveShadow = true; by[p.name] = mesh; mesh.userData.pivot = p.pivot;
+    const mesh = new THREE.Mesh(p.geo, mat); mesh.castShadow = shadows; mesh.receiveShadow = true; by[p.name] = mesh; mesh.userData.pivot = p.pivot; if (p.name === 'slung') mesh.visible = false;
   }
   for (const p of model.parts) {
     const mesh = by[p.name], par = p.parent && by[p.parent], pp = par ? par.userData.pivot : [0, 0, 0];

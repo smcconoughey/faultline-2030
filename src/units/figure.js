@@ -160,6 +160,21 @@ export function skeleton(q) {
   return J;
 }
 
+/* Figures that move are split so they can bend: body, thighs (legL/R) and shins with the boots (shinL/R), then either one
+   piece for both arms and the weapon they hold plus a loose head (`arms`, 'both'), or an arm each side with the head left on
+   the body (`armL/R`, 'pair'). Neighbouring pieces share a ball at the joint, so nothing opens up when they turn about it.
+   Crews on vehicles have no rig and stay in one piece. meta.rig tells the client how the figure was standing. */
+export function rig(b, J, kind, o = {}) {
+  const q = J.q, sh = mixv(J.L.sh, J.R.sh, .5), r1 = v => v.map(x => +x.toFixed(4)), turn = f => { const k = f.knee || [0, 0, 1]; return +Math.atan2(k[0], k[2]).toFixed(4); };
+  J.parts = { body: ['body'] };
+  for (const [n, s] of [['L', 1], ['R', -1]]) { const S = J[n]; J.parts['leg' + n] = ['leg' + n, S.hip]; J.parts['shin' + n] = ['shin' + n, S.knee, 'leg' + n]; J.parts['arm' + n] = kind === 'both' ? ['arms', sh, 'body'] : ['arm' + n, S.sh, 'body']; q.feet[n] = { ...q.feet[n], knee: q.feet[n].knee || [s * .15 + Math.sin(q.feet[n].yaw || 0) * .6, 0, 1] }; }
+  J.parts.head = kind === 'both' ? ['head', J.neck, 'body'] : ['body'];
+  for (const k of ['legL', 'shinL', 'legR', 'shinR', 'armL', 'armR', 'head', 'body']) on(b, J, k);
+  b.meta.rig = { hip: r1(q.hip || [0, .955, 0]), lean: +((q.lean || 0) + (q.bend || 0)).toFixed(4), turn: +((q.yaw || 0) + (q.twist || 0)).toFixed(4), ankle: [r1(J.L.ankle), r1(J.R.ankle)], foot: ['L', 'R'].map(n => [+(q.feet[n].yaw || 0).toFixed(4), +(q.feet[n].pitch || 0).toFixed(4)]), knee: ['L', 'R'].map(n => turn(q.feet[n])), ...o };
+}
+/* switch to the part that carries this piece of the body */
+export function on(b, J, k) { const r = J.parts && J.parts[k]; if (r) b.part(r[0], r[1] && r[1].slice(), r[2] || null); else if (k.startsWith('leg') || k.startsWith('shin')) { const n = k.slice(-1); b.part('leg' + n, J[n].hip.slice()); } else b.part('body'); }
+
 /* ---------------- body ---------------- */
 export function torso(J, o = {}) {
   const { pelvis: p, chest: c } = J.F, g = o.girth || 1, f = J.q.fem, I = 1;
@@ -168,24 +183,33 @@ export function torso(J, o = {}) {
   for (const s of ['L', 'R']) { const S = J[s], x = s === 'L' ? 1 : -1; fs.push(ell(p, [x * .068, -.065, -.045], [.088 * g, .095, .085 * g]), cone(at(c, x * .07, .335, -.018), S.sh, .066, f ? .054 : .066), cone(at(c, 0, .415, -.016), at(c, x * .12, .35, -.022), .048, .042), ell(c, [x * .085, .22, -.055], [.085, .13, .055])); }
   return blend(fs, .045 * I);
 }
-const sleeve = (S, o) => { const l = o.loose ?? .006, a = o.arm || 1, w = o.cuff ?? .034; return [Object.assign(cone(S.sh, S.elbow, .06 * a + l, .044 * a + l), { k: .035 }), Object.assign(cone(S.elbow, add(S.wrist, unit(sub(S.wrist, S.elbow)), o.short ? 0 : -.012), .045 * a + l, w + l * .5), { k: .02 })]; };
+const sleeve = (S, o, r = .06) => { const l = o.loose ?? .006, a = o.arm || 1, w = o.cuff ?? .034; return [Object.assign(cone(S.sh, S.elbow, r * a + l, .044 * a + l), { k: .035 }), Object.assign(cone(S.elbow, add(S.wrist, unit(sub(S.wrist, S.elbow)), o.short ? 0 : -.012), .045 * a + l, w + l * .5), { k: .02 })]; };
 /* jacket or shirt with its sleeves; opts: girth, loose, arm, hem (metres below the hip joint line), flare, short sleeves */
 export function jacketField(J, o = {}) {
   const t = torso(J, o), L = o.short ? null : 0, fs = [wrap(t, (x, y, z) => t(x, y, z) - (o.loose ?? .006))];
-  for (const s of ['L', 'R']) { const S = J[s]; if (o.short) { const m = mixv(S.sh, S.elbow, .72); fs.push(Object.assign(cone(S.sh, m, .066, .06), { k: .035 })); } else fs.push(...sleeve(S, o)); }
-  if (o.stub !== 0) for (const n of ['L', 'R']) { const S = J[n]; fs.push(Object.assign(cone(S.hip, mixv(S.hip, S.knee, .2), .087 * (o.girth || 1) + .008, .078 * (o.girth || 1) + .006), { k: .035 })); }
+  if (!J.parts) for (const s of ['L', 'R']) { const S = J[s]; if (o.short) { const m = mixv(S.sh, S.elbow, .72); fs.push(Object.assign(cone(S.sh, m, .066, .06), { k: .035 })); } else fs.push(...sleeve(S, o)); }
+  if (o.stub !== 0) for (const n of ['L', 'R']) { const S = J[n]; fs.push(Object.assign(cone(S.hip, mixv(S.hip, S.knee, J.parts ? .06 : .2), .087 * (o.girth || 1) + .008, .078 * (o.girth || 1) + .006), { k: .035 })); }
+  if (J.parts && o.hem > .12) o = { ...o, hem: .12, cut: 1 };
   if (o.hem != null) { const p = J.F.pelvis, w = o.flare || 1, g = o.girth || 1, e = inv(p), H = Math.max(.06, (o.hem + .12) / 2), y0 = .1 - H; const sk = (x, y, z) => { const X = e[0] * x + e[4] * y + e[8] * z + e[12], Y = e[1] * x + e[5] * y + e[9] * z + e[13], Z = e[2] * x + e[6] * y + e[10] * z + e[14], t = 1 + (w - 1) * sstep(.08, -o.hem, Y), a = .17 * g * t, c = .134 * g * t, r = Math.hypot(X / a, Z / c); return Math.max((r - 1) * Math.min(a, c), Math.abs(Y - y0) - H); }; const q = at(p, 0, y0, 0), R = Math.max(H, .2 * w * g); sk.lo = q.map(v => v - R); sk.hi = q.map(v => v + R); sk.k = .03; fs.push(sk);
-    if (o.hem > .15 || o.cut) { for (const n of ['L', 'R']) { const S = J[n]; fs.push(Object.assign(cone(S.hip, mixv(S.hip, S.knee, Math.min(1, o.hem / .42 + .12)), .1 * g + .012, (o.drape || .098) * g * Math.sqrt(w)), { k: .06 })); } let f = blend(fs, .03); if (o.neck) { const q = f, k = cone(at(J.F.chest, 0, .425, .004), at(J.F.chest, 0, .56, .05), .062, .09); f = wrap(q, (x, y, z) => Math.max(q(x, y, z), -k(x, y, z))); } return clipped(f, [[at(p, 0, -o.hem, 0), dirOf(p, 0, -1, 0)]]); } }
+    if (o.hem > .15 || o.cut) { if (!J.parts) for (const n of ['L', 'R']) { const S = J[n]; fs.push(Object.assign(cone(S.hip, mixv(S.hip, S.knee, Math.min(1, o.hem / .42 + .12)), .1 * g + .012, (o.drape || .098) * g * Math.sqrt(w)), { k: .06 })); } let f = blend(fs, .03); if (o.neck) { const q = f, k = cone(at(J.F.chest, 0, .425, .004), at(J.F.chest, 0, .56, .05), .062, .09); f = wrap(q, (x, y, z) => Math.max(q(x, y, z), -k(x, y, z))); } return clipped(f, [[at(p, 0, -o.hem, 0), dirOf(p, 0, -1, 0)]]); } }
   return blend(fs, .03);
 }
+/* one sleeve on its own, for arms that move */
+export function sleeveField(J, n, o = {}) { const S = J[n]; return o.short ? cone(S.sh, mixv(S.sh, S.elbow, .72), .066 + (o.loose ?? .006), .06) : blend(sleeve(S, o, J.q.fem ? .06 : .066), .03); }
+/* the skirt of a long coat, half on each thigh */
+export function flapField(J, n, o = {}) { const S = J[n], p = J.F.pelvis, g = o.girth || 1, s = n === 'L' ? 1 : -1, m = mixv(J.L.hip, J.R.hip, .5), e = mixv(S.hip, S.knee, Math.min(1, o.hem / .42 + .12)), f = blend([cone(S.hip, e, .1 * g + .012, .112 * g * Math.sqrt(o.flare || 1)), Object.assign(cone(add(m, [s * .03, 0, 0]), add(m, sub(e, S.hip)), .1 * g, .1 * g), { k: .07 })], .06); return clipped(f, [[at(p, 0, -o.hem, 0), dirOf(p, 0, -1, 0)]]); }
 export const bunch = J => [[...J.L.elbow, .12, .009], [...J.R.elbow, .12, .009], [...at(J.F.chest, .13, .27, .03), .12, .006], [...at(J.F.chest, -.13, .27, .03), .12, .006], [...at(J.F.pelvis, 0, .1, .05), .17, .006]];
-/* one trouser leg, cut at `cut` metres above the ankle; blouse > 0 gathers it over the boot */
+/* one trouser leg, cut at `cut` metres above the ankle; blouse > 0 gathers it over the boot; seg: only the thigh or the shin */
 export function legField(J, n, o = {}) {
   const S = J[n], g = o.girth || 1, l = o.loose ?? .008, up = unit(sub(S.knee, S.ankle)), th = mixv(S.hip, S.knee, .45), cf = mixv(S.knee, S.ankle, .32), s = n === 'L' ? 1 : -1, cut = o.cut ?? .1;
+  const up2 = o.seg === 'thigh', lo2 = o.seg === 'shin', kn = .053 * g + l;
+  if (o.robe && o.seg) { const m = mixv(J.L.hip, J.R.hip, .5), a = mixv(J.L.ankle, J.R.ankle, .5), k = mixv(m, a, .5), r = lerp(.115 * g, o.robe, .5), F = up2 ? blend([cone(S.hip, S.knee, .115 * g, r), Object.assign(cone(m, k, .1 * g, r * .95), { k: .09 })], .02) : clipped(blend([cone(S.knee, S.ankle, r, o.robe), Object.assign(cone(k, a, r * .95, o.robe * .92), { k: .09 })], .02), [[add(S.ankle, up, cut), up.map(v => -v)]]); return F; }
+  if (up2) { const fs = [cone(S.hip, S.knee, .083 * g + l, kn)]; if (o.pocket !== 0) fs.push(pocketOf()); return blend(fs, .02); }
+  function pocketOf() { const F = aim(mixv(S.hip, S.knee, .56), unit(sub(S.hip, S.knee)), [s, 0, 0]); return Object.assign(slab(F, [0, .068, 0], [.055, .024, .075], .018), { k: .012 }); }
   const fs = [cone(S.hip, S.knee, .083 * g + l, .053 * g + l), cone(S.knee, cf, .053 * g + l, .053 * g + l), cone(cf, add(S.ankle, up, cut), .053 * g + l, (o.leg || .043) + l)];
   if (o.blouse) fs.push(cone(add(S.ankle, up, cut + .035), add(S.ankle, up, cut + .07), .05 + l * .5, .054 + l));
   if (o.robe) { fs.length = 0; fs.push(cone(S.hip, S.ankle, .115 * g, o.robe), Object.assign(cone(mixv(J.L.hip, J.R.hip, .5), mixv(J.L.ankle, J.R.ankle, .5), .1 * g, o.robe * .92), { k: .09 })); }
-  if (o.pocket !== 0) { const F = aim(mixv(S.hip, S.knee, .56), unit(sub(S.hip, S.knee)), [s, 0, 0]); fs.push(Object.assign(slab(F, [0, .068, 0], [.055, .024, .075], .018), { k: .012 })); }
+  if (lo2) fs.shift(); else if (o.pocket !== 0) fs.push(pocketOf());
   const f = blend(fs, .02), c = add(S.ankle, up, cut); return clipped(f, [[c, up.map(v => -v)]]);
 }
 /* boot or shoe on the foot frame: `shaft` metres of leg above the ankle */
@@ -201,15 +225,19 @@ const shadeOf = all => (p, n) => { let o = 0; for (const [t, w] of [[.03, .5], [
 
 /* the clothed body: J skeleton; o: { kit, legTile, top, legs (hex tints), jacket, leg, boot: {hex, sole, shaft}, h } */
 export function body(b, J, o) {
-  const jk = jacketField(J, o.jacket), lf = { L: legField(J, 'L', o.leg), R: legField(J, 'R', o.leg) }, all = blend([jk, lf.L, lf.R], .02), ao = J.ao = shadeOf(wrap(all, all)); J.skin = jk; J.all = all; J.leg = lf; J.trunk = wrap(torso(J, o.jacket), ((t, q) => (x, y, z) => t(x, y, z) - q)(torso(J, o.jacket), o.jacket.loose ?? .006));
+  const jk = jacketField(J, o.jacket), lf = { L: legField(J, 'L', o.leg), R: legField(J, 'R', o.leg) }, sl = J.sleeve = J.parts ? { L: sleeveField(J, 'L', o.jacket), R: sleeveField(J, 'R', o.jacket) } : { L: jk, R: jk }, all = blend(J.parts ? [jk, sl.L, sl.R, lf.L, lf.R] : [jk, lf.L, lf.R], .02), ao = J.ao = shadeOf(wrap(all, all)); J.skin = jk; J.all = all; J.leg = lf; J.trunk = wrap(torso(J, o.jacket), ((t, q) => (x, y, z) => t(x, y, z) - q)(torso(J, o.jacket), o.jacket.loose ?? .006));
   const h = o.h || .036, topC = lin(o.top ?? 0xffffff), legC = lin(o.legs ?? 0xffffff), e = inv(J.F.pelvis), low = o.jacket.hem != null ? -9 : .02;
   const shade = (c, p, n) => { const a = ao(p, n), d = lerp(.8, 1, sstep(0, .6, p[1])); return [c[0] * a * d, c[1] * a * d, c[2] * a * d]; };
   b.part('body'); const jf = creased(jk, bunch(J), o.crease ?? .0045, o.seed || 0), py = p => e[1] * p[0] + e[5] * p[1] + e[9] * p[2] + e[13];
   put(b, mesh(jf, h), (p, n) => shade(o.paint ? o.paint(p, n, topC, py(p)) : py(p) < low ? legC : topC, p, n), { tile: p => (py(p) < low ? o.legTile || o.tile : o.tile), rough: o.rough });
   if (o.jacket.cut) { const p = J.F.pelvis, g = (o.leg && o.leg.girth) || 1, st = blend([ell(p, [0, -.03, 0], [.146 * g, .11, .11 * g]), ...['L', 'R'].map(n => cone(J[n].hip, mixv(J[n].hip, J[n].knee, .16), .088 * g, .086 * g))], .04); put(b, mesh(st, h * 1.1), (p, n) => shade(legC, p, n), { tile: () => o.legTile || o.tile }); }
   for (const n of ['L', 'R']) {
-    const S = J[n]; b.part('leg' + n, S.hip.slice());
-    put(b, mesh(creased(lf[n], [[...S.knee, .13, .009], [...S.hip, .15, .005], [...add(S.ankle, unit(sub(S.knee, S.ankle)), .14), .1, .008]], o.crease ?? .0045, 7), h), (p, q) => shade(legC, p, q), { tile: () => o.legTile || o.tile, rough: o.rough });
+    const S = J[n], bends = [[...S.knee, .13, .009], [...S.hip, .15, .005], [...add(S.ankle, unit(sub(S.knee, S.ankle)), .14), .1, .008]], cloth = f => put(b, mesh(creased(f, bends, o.crease ?? .0045, 7), h), (p, q) => shade(legC, p, q), { tile: () => o.legTile || o.tile, rough: o.rough });
+    if (J.parts) {
+      on(b, J, 'arm' + n); put(b, mesh(creased(sl[n], bunch(J), o.crease ?? .0045, o.seed || 0), h), (p, q) => shade(topC, p, q), { tile: () => o.tile, rough: o.rough });
+      on(b, J, 'leg' + n); cloth(legField(J, n, { ...o.leg, seg: 'thigh' })); if (o.jacket.hem > .15 && !(o.leg && o.leg.robe)) put(b, mesh(creased(flapField(J, n, o.jacket), bends, o.crease ?? .0045, 3), h), (p, q) => shade(topC, p, q), { tile: () => o.tile, rough: o.rough });
+      on(b, J, 'shin' + n); cloth(legField(J, n, { ...o.leg, seg: 'shin' }));
+    } else { on(b, J, 'leg' + n); cloth(lf[n]); }
     if (!o.boot) continue; const lite = o.lite;
     const bc = lin(o.boot.hex); put(b, mesh(bootField(J, n, o.boot), o.boot.h || .031), (p, q) => shade(bc, p, q), { rough: o.boot.rough ?? .7 });
     if (!lite) carry(b, S.foot, () => { b.extUp(SOLE.map(q => [q[0] * (n === 'L' ? 1 : -1) * 1.12, q[1] * (o.boot.size || 1)]), .03, 0, -.09, 0, o.boot.sole ?? 0x1c1a18, { bevel: 0, rough: .95 }); if (o.boot.lace) for (let i = 0; i < 4; i++) b.box(.05, .006, .008, 0, -.012 + i * .017, .078 - i * .021, o.boot.lace, { rx: -.75, bevel: 0 }); });

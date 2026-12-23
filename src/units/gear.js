@@ -1,5 +1,5 @@
 import { HP, lerp, sstep } from '../util.js';
-import { add, sub, unit, at, dirOf, aim, frame, leave, wrap, mesh, put, carry, cone, ell, blend, dome, shell, rimAt, torso, lin, pillow, cord, tubeMesh, noise, skullOf, ring, clipped } from './figure.js';
+import { add, sub, unit, at, dirOf, aim, frame, leave, wrap, mesh, put, carry, cone, ell, blend, dome, shell, rimAt, torso, lin, pillow, cord, tubeMesh, noise, skullOf, ring, clipped, on } from './figure.js';
 
 /* Things worn on a figure: J is the posed skeleton with J.skin, the surface of the clothing. */
 const BK = 0x1b1c1e, TEAM = [0xffffff, 1, 0, .1, 0, .7], T4 = [1, 0, 0, 0];
@@ -50,9 +50,9 @@ export function pack(b, J, f, tile, o = {}) {
   for (const s of [-1, 1]) strap(b, J, f, s * .1, s * .1, .045, .012, o.strap || 0x4a4636, { a0: .1, a1: 2.7 });
   return z - d;
 }
-export const armband = (b, J, n, t0 = .3, t1 = .52, o = {}) => { const S = J[n]; ring(b, J.skin, mixv(S.sh, S.elbow, t0), mixv(S.sh, S.elbow, t1), o.hex || 0xffffff, { mat: o.hex ? null : T4, rough: .75, cap: .086, off: o.off }); };
-export const kneepad = (b, J, n, hex) => { const S = J[n], up = unit(sub(S.hip, S.knee)), fw = unit(sub(S.knee, mixv(S.hip, S.ankle, .5))), z = Math.hypot(...sub(S.knee, mixv(S.hip, S.ankle, .5))) < .03 ? dirOf(S.foot, 0, 0, 1) : fw; b.part('leg' + n, S.hip.slice()); carry(b, aim(S.knee, z, unit(add(up, unit(sub(S.knee, S.ankle))))), () => { pillow(b, .1, .135, .036, 0, -.01, .05, hex, { e: 3, n: 10 }); pillow(b, .066, .075, .028, 0, 0, .066, 0x35352f, { e: 3 }); }); for (const y of [.045, -.06]) { const c = add(S.knee, y > 0 ? up : unit(sub(S.ankle, S.knee)), Math.abs(y)); ring(b, J.leg[n], add(c, up, .011), add(c, up, -.011), 0x2a2a28, { n: 10, off: .007 }); } b.part('body'); };
-export const holster = (b, J, n, hex) => { const S = J[n], s = n === 'L' ? 1 : -1, y = unit(sub(S.hip, S.knee)); b.part('leg' + n, S.hip.slice()); carry(b, aim(mixv(S.hip, S.knee, .34), [s, 0, .05], y), () => { pillow(b, .07, .15, .035, 0, 0, .088, hex, { e: 5 }); b.box(.026, .06, .028, -.01, .09, .09, BK, { bevel: 0, rx: -.1 }); }); b.part('body'); };
+export const armband = (b, J, n, t0 = .3, t1 = .52, o = {}) => { const S = J[n]; on(b, J, 'arm' + n); ring(b, J.sleeve[n], mixv(S.sh, S.elbow, t0), mixv(S.sh, S.elbow, t1), o.hex || 0xffffff, { mat: o.hex ? null : T4, rough: .75, cap: .086, off: o.off }); on(b, J, 'body'); };
+export const kneepad = (b, J, n, hex) => { const S = J[n], up = unit(sub(S.hip, S.knee)), fw = unit(sub(S.knee, mixv(S.hip, S.ankle, .5))), z = Math.hypot(...sub(S.knee, mixv(S.hip, S.ankle, .5))) < .03 ? dirOf(S.foot, 0, 0, 1) : fw; on(b, J, 'shin' + n); carry(b, aim(S.knee, z, unit(add(up, unit(sub(S.knee, S.ankle))))), () => { pillow(b, .1, .135, .036, 0, -.01, .05, hex, { e: 3, n: 10 }); pillow(b, .066, .075, .028, 0, 0, .066, 0x35352f, { e: 3 }); }); for (const y of [.045, -.06]) { const c = add(S.knee, y > 0 ? up : unit(sub(S.ankle, S.knee)), Math.abs(y)); ring(b, J.leg[n], add(c, up, .011), add(c, up, -.011), 0x2a2a28, { n: 10, off: .007 }); } b.part('body'); };
+export const holster = (b, J, n, hex) => { const S = J[n], s = n === 'L' ? 1 : -1, y = unit(sub(S.hip, S.knee)); on(b, J, 'leg' + n); carry(b, aim(mixv(S.hip, S.knee, .34), [s, 0, .05], y), () => { pillow(b, .07, .15, .035, 0, 0, .088, hex, { e: 5 }); b.box(.026, .06, .028, -.01, .09, .09, BK, { bevel: 0, rx: -.1 }); }); b.part('body'); };
 
 /* ---------------- headgear ---------------- */
 const HC = [0, .012, -.008];
@@ -86,8 +86,9 @@ function carryRibbon(b, F, pts, w, off, hex, mat, rough = .7) { ribbon(b, pts.ma
 function tuft(b, F, p, n, L, w, c, a) { const t = unit([Math.cos(a), 0, Math.sin(a)]), q = [p, add(p, t, w), add(add(p, n, L * .45), [0, -1, 0], L), add(add(add(p, n, L * .35), t, w * .8), [0, -1, 0], L * .85)].map(v => (F ? at(F, ...v) : v)), nn = unit(add(F ? dirOf(F, ...n) : n, [0, .7, 0])); put(b, { P: q, N: [nn, nn, nn, nn], I: [0, 1, 2, 1, 3, 2, 0, 2, 1, 1, 2, 3] }, (v, m, i) => c.map(k => k * (i > 1 ? .8 : 1.1)), { rough: .95, both: 1 }); }
 /* ghillie cape: strips of jute and scrim over the head, shoulders and back */
 export function ghillie(b, J, cols, count = 300) {
-  const c = J.F.chest, C = cols.map(lin), f = skullOf({}); let k = 0;
-  for (let i = 0; k < count && i < count * 3; i++) { const h = v => noise(i * 5.31 + v * 17.7, i * 2.93 + .5, v * 3.1) * 1.24 - .12, hd = i % 3 === 0, th = h(1) * 6.3 * 1.5, y = h(2); if (hd) { const d = unit([Math.sin(th), .15 + y * 1.5, Math.cos(th)]); if (d[2] > .55 && d[1] < .55) continue; const l = leave(f, [0, .012, -.008], d, .2); tuft(b, J.F.head, add(l.p, d, .012), d, .06 + h(3) * .05, .02, C[i % C.length], h(4) * 6); } else { const d = dirOf(c, Math.sin(th), (y - .3) * 1.1, Math.cos(th)), l = leave(J.skin, at(c, 0, .26, 0), d, .5); if (dirOf(c, 0, 0, 1)[2] * d[2] > .55 && y < .75) continue; tuft(b, null, add(l.p, l.n, .006), l.n, .08 + h(3) * .09, .026, C[i % C.length], h(4) * 6); } k++; }
+  const c = J.F.chest, C = cols.map(lin), f = skullOf({}), over = J.parts ? blend([J.skin, J.sleeve.L, J.sleeve.R], .03) : J.skin; let k = 0;
+  for (let i = 0; k < count && i < count * 3; i++) { const h = v => noise(i * 5.31 + v * 17.7, i * 2.93 + .5, v * 3.1) * 1.24 - .12, hd = i % 3 === 0, th = h(1) * 6.3 * 1.5, y = h(2); if (hd) { const d = unit([Math.sin(th), .15 + y * 1.5, Math.cos(th)]); if (d[2] > .55 && d[1] < .55) continue; const l = leave(f, [0, .012, -.008], d, .2); on(b, J, 'head'); tuft(b, J.F.head, add(l.p, d, .012), d, .06 + h(3) * .05, .02, C[i % C.length], h(4) * 6); } else { const d = dirOf(c, Math.sin(th), (y - .3) * 1.1, Math.cos(th)), l = leave(over, at(c, 0, .26, 0), d, .5); if (dirOf(c, 0, 0, 1)[2] * d[2] > .55 && y < .75) continue; const sd = J.sleeve.L(...l.p), se = J.sleeve.R(...l.p), bo = J.skin(...l.p); on(b, J, sd < bo && sd < se ? 'armL' : se < bo ? 'armR' : 'body'); tuft(b, null, add(l.p, l.n, .006), l.n, .08 + h(3) * .09, .026, C[i % C.length], h(4) * 6); } k++; }
+  on(b, J, 'body');
 }
 export function cap(b, J, o) {
   /* patrol cap, flat cap or hard hat: crown plus a peak */

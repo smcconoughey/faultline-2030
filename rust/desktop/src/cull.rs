@@ -2,7 +2,7 @@
 //! small ones use the simplified models made at export (`tools/lods.js`).
 //! Every visible instance is uploaded once, grouped so that each pass can
 //! draw it as a few runs.
-use crate::assets3d::Models;
+use crate::assets3d::{Join, Models};
 use crate::view3d::{Draw, Inst};
 use glam::{Mat4, Vec3, Vec4};
 
@@ -150,6 +150,19 @@ impl Views {
     }
 }
 
+impl Views {
+    /// How far, metres, a limb may be from its place in each pass unnoticed.
+    fn stray(&self, b: &Bounds) -> [f32; 4] {
+        let px = self.tol * (self.eye - b.c).length() / self.px;
+        let mut ok = [0.0; 4];
+        ok[MAIN] = px * 1.5;
+        ok[NEAR] = (px * 1.5).max(self.texel[0]);
+        ok[FAR] = self.texel[1] * 0.7;
+        ok[REFL] = px * 3.0;
+        ok
+    }
+}
+
 fn scale_of(m: &[[f32; 4]; 4]) -> f32 {
     let l = |c: [f32; 4]| c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
     l(m[0]).max(l(m[1])).max(l(m[2])).sqrt()
@@ -180,7 +193,28 @@ fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), star
 pub struct Memory {
     last: Vec<Vec<(Vec3, u8)>>,
     count: Vec<u32>,
+    todo: Vec<Todo>,
     keys: Vec<u64>,
+}
+
+/// Where one draw is wanted.
+#[derive(Clone, Copy)]
+struct Todo {
+    mask: u8,
+    lv: (u8, u8),
+    b: Bounds,
+}
+
+/// Furthest any point of a part is from where it would be if it had kept its
+/// modelled place `off` from the part `root`.
+fn strays(root: &[[f32; 4]; 4], m: &[[f32; 4]; 4], off: Vec3, (ball, r): (Vec3, f32)) -> f32 {
+    let mut turn = 0.0;
+    for c in 0..3 {
+        for i in 0..3 {
+            turn += (m[c][i] - root[c][i]).powi(2);
+        }
+    }
+    (centre(m, ball) - centre(root, off + ball)).length() + turn.sqrt() * r
 }
 
 impl Memory {
@@ -190,30 +224,43 @@ impl Memory {
         self.last.resize(models.flat.len(), Vec::new());
         self.count.clear();
         self.count.resize(models.flat.len(), 0);
-        self.keys.clear();
-        for (i, d) in draws.iter().enumerate() {
+        self.todo.clear();
+        for d in draws {
             let p = d.part as usize;
-            let Some(&(ball, r)) = models.balls.get(p) else { continue };
+            let (ball, r) = models.balls[p];
             let nth = self.count[p] as usize;
             self.count[p] += 1;
             let s = scale_of(&d.inst.m);
-            if s < 1e-5 {
-                continue;
-            }
             let b = Bounds { c: centre(&d.inst.m, ball), h: Vec3::ZERO, r: r * s };
-            let mask = v.passes(&b, b.r * 2.0);
+            // Scaled away: a part that is off for now.
+            let mask = if s < 1e-5 { 0 } else { v.passes(&b, b.r * 2.0) };
             if mask == 0 {
+                self.todo.push(Todo { mask, lv: (0, 0), b });
                 continue;
             }
             let e = models.errs[p];
             let last = &mut self.last[p];
             let was = last.get(nth).filter(|l| l.0.distance_squared(b.c) < 9.0).map(|l| l.1);
-            let (main, near) = v.levels(&b, [e[0] * s, e[1] * s], was);
+            let lv = v.levels(&b, [e[0] * s, e[1] * s], was);
             if last.len() <= nth {
                 last.resize(nth + 1, (Vec3::MAX, 0));
             }
-            last[nth] = (b.c, main);
-            self.keys.push(u64::from(d.part) << 40 | u64::from(!mask & 15) << 36 | u64::from(main) << 34 | u64::from(near) << 32 | i as u64);
+            last[nth] = (b.c, lv.0);
+            self.todo.push(Todo { mask, lv, b });
+        }
+        self.keys.clear();
+        let key = |part: u32, mask: u8, lv: (u8, u8), i: usize| u64::from(part) << 40 | u64::from(!mask & 15) << 36 | u64::from(lv.0) << 34 | u64::from(lv.1) << 32 | i as u64;
+        for i in 0..draws.len() {
+            if let Some(f) = models.figure_at[draws[i].part as usize].filter(|_| !crate::meter::full()) {
+                let f = &models.figures[f as usize];
+                for j in f.joins.iter().filter(|_| i + f.parts <= draws.len()) {
+                    self.join(models, j, draws, i, v, &key);
+                }
+            }
+            let t = self.todo[i];
+            if t.mask != 0 {
+                self.keys.push(key(draws[i].part, t.mask, t.lv, i));
+            }
         }
         self.keys.sort_unstable();
         for g in self.keys.chunk_by(|a, b| a >> 32 == b >> 32) {
@@ -222,6 +269,40 @@ impl Memory {
             insts.extend(g.iter().map(|&k| draws[k as u32 as usize].inst));
             add(runs, models, k >> 8, !(k >> 4) as u8 & 15, ((k >> 2 & 3) as u8, (k & 3) as u8), start, g.len() as u32);
         }
+    }
+
+    /// Draw some parts of the figure at `at` as one, in the passes that
+    /// can't tell the difference.
+    fn join(&mut self, models: &Models, j: &Join, draws: &[Draw], at: usize, v: &Views, key: &impl Fn(u32, u8, (u8, u8), usize) -> u64) {
+        let wanted = j.members.iter().fold(0, |a, m| a | self.todo[at + m.0].mask);
+        if wanted == 0 {
+            return;
+        }
+        let head = at + j.members[0].0;
+        let mut off = 0.0f32;
+        let (mut mid, mut near) = (2, 2);
+        for &(k, to) in &j.members {
+            let (d, t) = (&draws[at + k], &self.todo[at + k]);
+            off = off.max(strays(&draws[head].inst.m, &d.inst.m, to, models.balls[d.part as usize]));
+            if t.mask != 0 {
+                (mid, near) = (mid.min(t.lv.0), near.min(t.lv.1));
+            }
+        }
+        let ok = v.stray(&self.todo[head].b);
+        let mut same = 0;
+        for (pass, fits) in [(MAIN, mid == 2), (NEAR, near == 2), (FAR, true), (REFL, true)] {
+            if fits && off <= ok[pass] {
+                same |= 1 << pass;
+            }
+        }
+        let mask = wanted & same;
+        if mask == 0 {
+            return;
+        }
+        for &(k, _) in &j.members {
+            self.todo[at + k].mask &= !same;
+        }
+        self.keys.push(key(j.part, mask, (2, 2), head));
     }
 }
 

@@ -29,6 +29,8 @@ pub struct WorldCache {
     drifts: crate::weather::Drifts,
     time: f32,
     pub fx: crate::fx::Fx,
+    /// Soldiers who have been killed, falling or lying there.
+    fallen: crate::gait::Bodies,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
     /// Combat camera (L): keeps the selected units' fight in frame, or for
@@ -282,6 +284,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (m.map_id.clone(), Arc::new(w))
         });
         m.world.views.clear();
+        m.world.fallen.clear();
         m.world.sites = Arc::default();
         m.world.sites_seen.clear();
         m.world.fow.clear();
@@ -476,6 +479,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Where a thing stands: a ship floats at the waterline, even under a bridge.
     let stand = |id: EntityId, x: f32, z: f32| if g.entities.get(&id).is_some_and(is_ship) { 0.0 } else { ground(g, x, z) };
     let mut sold: Vec<EntityId> = Vec::new();
+    // What went off just now, and how far it throws people.
+    let blasts: Vec<(f32, f32, f32)> = m
+        .world
+        .fx_events
+        .iter()
+        .filter_map(|ev| match ev {
+            faultline_core::GameEvent::RoundLanded { at, splash_milli, .. } | faultline_core::GameEvent::MineBlast { at, splash_milli, .. } if *splash_milli > 500 => Some((at.0, at.1, *splash_milli as i64)),
+            faultline_core::GameEvent::Fired { to, splash_milli, flight: 0, .. } if *splash_milli > 500 => Some((to.0, to.1, *splash_milli as i64)),
+            faultline_core::GameEvent::Blast { at, r, .. } => Some((at.0, at.1, *r as i64)),
+            _ => None,
+        })
+        .map(|(x, z, r)| (x as f32 / 1000.0, z as f32 / 1000.0, r as f32 / 1000.0 + 1.5))
+        .collect();
     for ev in std::mem::take(&mut m.world.fx_events) {
         match ev {
             faultline_core::GameEvent::Sold { id, catalog_id, at, .. } => {
@@ -671,9 +687,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         }
                     }
                 }
-                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air, flight as f32 / 30.0, round);
+                // A soldier's shot leaves the weapon where it was last drawn.
+                let mz = m.world.views.get(&by).filter(|v| inf && v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0);
+                let (f, sh) = mz.map_or((f, if inf { 1.1 } else { sh }), |p| (Vec3::new(p.x, f.y, p.z), (p.y - f.y).max(0.15)));
+                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, sh, th.max(0.4), air, flight as f32 / 30.0, round);
             }
-            faultline_core::GameEvent::EntityDestroyed { id, building, catalog_id, at, .. } => {
+            faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
                     continue;
                 }
@@ -687,6 +706,23 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let ship = d.is_some_and(|d| cat::s(d, "mk") == "ship");
                 let gy = if ship { 0.0 } else { ground(g, x, z) };
                 let model = catalog_id.as_deref().map(|c| format!("u:{c}")).filter(|k| !building && !inf && models.get(k).is_some());
+                if let Some(v) = v.filter(|_| inf) {
+                    // Which way it was hit: by a blast close by, else from
+                    // where the killer stands.
+                    let near = blasts.iter().filter(|b| (b.0 - x).hypot(b.1 - z) < b.2).min_by(|a, b| (a.0 - x).hypot(a.1 - z).total_cmp(&(b.0 - x).hypot(b.1 - z)));
+                    let killer = by.and_then(|(_, k)| g.entities.get(&k));
+                    let away = |fx: f32, fz: f32| Some((x - fx, z - fz)).filter(|d| d.0.hypot(d.1) > 0.05);
+                    let blow = crate::gait::Blow {
+                        dir: near.and_then(|b| away(b.0, b.1)).or(killer.and_then(|k| away(k.x as f32 / 1000.0, k.z as f32 / 1000.0))).or(Some(v.hit_dir).filter(|_| v.hit_at > 0.0)),
+                        blast: near.is_some() || killer.is_some_and(|k| crate::gait::throws(k.spec.damage_kind)),
+                        wait: (v.hit_at - time).clamp(0.0, 1.0),
+                    };
+                    let feet = Vec3::new(x, ground(g, x, z), z);
+                    let look = d.and_then(|d| d["f"].as_str()).map(String::from);
+                    if let Some(b) = crate::gait::Fallen::new(&v.gait, id, feet, v.rot, crate::prefs::unit_scale(), owner, look, blow, |x, z| ground(g, x, z)) {
+                        m.world.fallen.add(b);
+                    }
+                }
                 m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model, ship);
                 // Aircraft come down: the wreck lies on the ground below.
                 if alt > 0.5 {
@@ -749,13 +785,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             (v.x, v.z) = (x, z);
             let Some(mi) = models.get(&crate::people::model_id(p.look)) else { continue };
-            let walk = (time * 9.0 + p.id as f32).sin() * 0.55 * v.moving;
+            let (x, z) = v.gait.glide(x, z, time);
             let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
-            push_model(&mut units, &models.list[mi], base, inst, |n| match n {
-                "legL" => Some(Mat4::from_rotation_x(walk)),
-                "legR" => Some(Mat4::from_rotation_x(-walk)),
-                _ => None,
-            });
+            let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(p.id, v.rot, scale), time, dt));
+            push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
@@ -794,17 +827,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             (v.x, v.z) = (x, z);
             seen.insert(e.id);
-            let (rot, moving) = (v.rot, v.moving);
             if let Some(mi) = models.get(&crate::people::model_id(civ_look.unwrap_or(0))) {
                 let mut inst = mats.neutral();
                 inst.tint = [1.0, 1.0, 1.0, 0.0];
-                let walk = (time * 9.0 + e.id as f32).sin() * 0.55 * moving;
-                let base = crate::people::place(x, ground(g, x, z), z, rot, crate::prefs::unit_scale());
-                push_model(&mut units, &models.list[mi], base, inst, |n| match n {
-                    "legL" => Some(Mat4::from_rotation_x(walk)),
-                    "legR" => Some(Mat4::from_rotation_x(-walk)),
-                    _ => None,
-                });
+                let scale = crate::prefs::unit_scale();
+                let (x, z) = v.gait.glide(x, z, time);
+                let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
+                let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(e.id, v.rot, scale), time, dt));
+                push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
             }
             continue;
         }
@@ -849,7 +879,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
         let steering = !matches!(e.order, faultline_core::Order::Idle | faultline_core::Order::Guard { .. }) || moved > 0.05;
         let was = v.rot;
-        let (x, z) = if flies { v.fl.track(x, z, dx, dz, moved, time, airborne) } else { (x, z) };
+        let walks = mk == "inf" && models.get(&model_id).is_some_and(|mi| crate::gait::rig(mi).is_some());
+        let foot_was = v.gait.shown();
+        let (x, z) = if flies {
+            v.fl.track(x, z, dx, dz, moved, time, airborne)
+        } else if walks {
+            v.gait.glide(x, z, time)
+        } else {
+            (x, z)
+        };
         // Turret toward the attack target, or whatever it last shot at.
         let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim_at = match &e.order {
@@ -902,7 +940,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if visible {
                 m.world.fx.dozing(Vec3::new(blade.x, ground(g, blade.x, blade.z), blade.z), dt);
             }
-        } else if !building && e.tac.hold_face != (0, 0) && matches!(e.order, faultline_core::Order::Idle) {
+        } else if !building && e.tac.hold_face != (0, 0) && matches!(e.order, faultline_core::Order::Idle) && !(walks && aim.is_some()) {
             // Aimed formation: turn to face the way it was aimed.
             let want = (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32);
             v.rot = turn(v.rot, want, (dt * 4.0).min(1.0));
@@ -928,7 +966,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
         v.bank += (bank - v.bank) * (dt * 3.5).min(1.0);
         let bank = v.bank;
-        let (from_x, from_z) = (v.x, v.z);
+        let (from_x, from_z) = foot_was.filter(|_| walks).unwrap_or((v.x, v.z));
         v.x = e.x as f32 / 1000.0;
         v.z = e.z as f32 / 1000.0;
         let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
@@ -937,9 +975,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let gy = if flies {
             let gr = ground(g, x, z);
             if v.alt > 0.5 { v.fl.ground(gr, dt) } else { *v.fl.floor.insert(gr) }
+        } else if walks {
+            ground(g, x, z)
         } else {
             gy
         };
+        if let Some(r) = models.get(&model_id).filter(|_| walks).and_then(crate::gait::rig) {
+            v.rot = v.gait.face(v.rot, aim, r.crew(), dt);
+        }
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
         // Hit reaction and gun recoil.
         let since = time - v.hit_at;
@@ -998,9 +1041,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
             inst.team[3] = k * 1.05 * model.top + 0.25;
         }
+        let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
+            use faultline_core::Order;
+            let what = crate::gait::Doing {
+                id: e.id,
+                rot,
+                aim,
+                fired: v.aim.map_or(1e3, |a| time - a.1),
+                hit: if since < 0.0 { 1e3 } else { since },
+                pinned: e.tac.pin_until > g.tick,
+                dug: e.dig.stage() > faultline_core::DigStage::None,
+                sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
+                busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
+                scale,
+            };
+            let p = v.gait.pose(r, &what, time, dt);
+            (v.gait.model, v.gait.muzzle) = (mi, base.transform_point3(p.muzzle));
+            p
+        });
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
+            _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
             "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
@@ -1206,6 +1268,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 })
                 .collect();
             ghost = Some((Rect::NOTHING, ok, foot));
+        }
+    }
+    {
+        // The dead, until they sink away.
+        let WorldCache { fallen, fx, .. } = &mut m.world;
+        fallen.update(dt, |p, hard| fx.thud(Vec3::new(p.x, ground(g, p.x, p.z), p.z), hard));
+        for b in fallen.iter() {
+            let at = b.place();
+            if !in_sight((at.x * 1000.0) as i32, (at.z * 1000.0) as i32) {
+                continue;
+            }
+            if let Some((base, pose)) = b.frame(|x, z| ground(g, x, z)) {
+                push_model(&mut draws, &models.list[b.model], base, mats.inst(b.owner, b.faction.as_deref(), false), |n| pose.part(n));
+            }
         }
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
@@ -2679,11 +2755,13 @@ pub struct View {
     hit_k: f32,
     /// When it last fired a big gun (recoil).
     recoil_at: f32,
+    /// How someone on foot is moving.
+    gait: crate::gait::Gait,
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default() }
     }
 }
 

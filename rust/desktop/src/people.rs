@@ -1,8 +1,8 @@
 //! Civilian figures (`faultline_core::Person`). The twelve looks are modelled
 //! in `src/units/people.js` and exported with the rest as `civ:person0`
 //! onwards. Converted agents and soldiers in disguise use the same figures,
-//! so an enemy can't tell them from the crowd. Each has `legL` / `legR`
-//! parts that swing like the soldiers' legs.
+//! so an enemy can't tell them from the crowd. They bend and walk the way the
+//! soldiers do (see `gait.rs`).
 use glam::{Mat4, Vec3};
 
 use crate::assets3d::Models;

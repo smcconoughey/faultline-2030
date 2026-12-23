@@ -2319,7 +2319,7 @@ impl CallbackTrait for Frame {
             &vp_unjit,
             eye,
             size[1] as f32,
-            if low { LOD_PX * 1.6 } else { LOD_PX },
+            LOD_PX * ppp.max(1.0).sqrt() * if low { 1.6 } else { 1.0 },
             sun,
             map.floor,
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
