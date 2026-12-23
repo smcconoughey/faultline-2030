@@ -454,13 +454,10 @@ struct Clip {
     rate: f32,
 }
 
+#[cfg(test)]
 impl Clip {
     fn frames(&self) -> usize {
         self.data.len() / self.ch
-    }
-    #[cfg(test)]
-    fn seconds(&self) -> f32 {
-        self.frames() as f32 / self.rate
     }
 }
 
