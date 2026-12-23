@@ -31,8 +31,6 @@ pub struct Plane {
     pub home: Vec3,
     /// Where it is when, in match seconds.
     pub way: Vec<(f32, Vec3)>,
-    /// Rolls flown for show: from, to, how far round.
-    pub spins: Vec<(f32, f32, f32)>,
     /// Steepest bank, and how little it takes to get there.
     pub lean: f32,
     pub weight: f32,
@@ -157,7 +155,6 @@ impl Plane {
             own,
             home,
             way: Vec::new(),
-            spins: Vec::new(),
             lean: 1.25,
             weight: 13.0,
             face: None,
@@ -175,18 +172,18 @@ impl Plane {
         };
         match model {
             "u:c_raptor" => {
-                (p.k, p.mid, p.jets, p.tips) = (1.25, 0.62, pair(0.54, 0.62, -4.1), pair(3.4, 0.55, -1.5));
-                p.bay = Some(v(0.0, 0.3, 0.3));
+                (p.k, p.mid, p.jets, p.tips) = (1.25, 0.64, pair(0.58, 0.64, -4.35), pair(3.58, 0.56, -1.7));
+                p.bay = Some(v(0.0, 0.26, 0.05));
             }
-            "u:b_typhoon" => (p.k, p.mid, p.jets, p.tips) = (1.15, 0.9, pair(0.4, 0.75, -4.7), pair(4.6, 0.65, -3.6)),
-            "pw:growler" => (p.jets, p.tips, p.lean) = (pair(0.42, 0.03, -5.3), pair(4.1, 0.25, -2.0), 0.85),
+            "u:b_typhoon" => (p.k, p.mid, p.jets, p.tips) = (1.15, 0.74, pair(0.37, 0.74, -4.8), pair(3.52, 0.65, -3.0)),
+            "pw:growler" => (p.jets, p.tips, p.lean) = (pair(0.38, 0.02, -5.3), pair(4.07, 0.25, -2.0), 0.85),
             "pw:b52" => {
-                (p.lean, p.weight, p.tips) = (0.5, 26.0, pair(14.1, 1.4, -6.0));
-                p.soot = [5.3, 9.3].iter().flat_map(|&x| pair(x, -0.1, 0.4 - (x - 5.3) * 0.75)).collect();
+                (p.lean, p.weight, p.tips) = (0.5, 26.0, pair(14.1, 1.4, -5.5));
+                p.soot = [5.3, 9.3].iter().flat_map(|&x| pair(x, -0.1, 2.7 - (x - 5.3) * 0.76)).collect();
             }
-            "pw:b21" => (p.lean, p.weight, p.tips) = (0.6, 24.0, pair(11.5, 0.1, -4.0)),
+            "pw:b21" => (p.lean, p.weight, p.tips) = (0.6, 24.0, pair(11.5, 0.14, -4.2)),
             "pw:c17" | "pw:a400m" | "pw:il76" => (p.lean, p.weight) = (0.5, 26.0),
-            "u:c_reaper" => (p.k, p.mid, p.lean, p.weight) = (1.25, 0.6, 0.6, 18.0),
+            "u:c_reaper" => (p.k, p.lean, p.weight) = (1.25, 0.6, 18.0),
             "u:k_an2" => (p.k, p.mid, p.lean, p.weight) = (0.75, 1.6, 0.6, 18.0),
             "u:c_chinook" => (p.k, p.mid) = (1.15, 1.2),
             "pw:ewdrone" => (p.lean, p.weight) = (0.7, 14.0),
@@ -228,10 +225,7 @@ impl Plane {
                 let side = Vec3::Y.cross(f).normalize_or(Vec3::X);
                 let up = f.cross(side);
                 let g = (self.weight + a.dot(up)).max(self.weight * 0.35);
-                let mut roll = a.dot(side).atan2(g).clamp(-self.lean, self.lean);
-                for &(from, to, turn) in &self.spins {
-                    roll += turn * ease(from, to, t);
-                }
+                let roll = a.dot(side).atan2(g).clamp(-self.lean, self.lean);
                 let (s, c) = roll.sin_cos();
                 let up = up * c + side * s;
                 // Slow flight hangs a little on the wing.
@@ -324,8 +318,8 @@ impl Plane {
                 self.run = 0.0;
                 for &s in &self.soot {
                     let p = base.transform_point3(s) - f * 1.2;
-                    let l = fx.rnd(1.0, 1.5);
-                    fx.smoke(p, Vec3::ZERO, l, 0.7, 2.6, [0.24, 0.23, 0.22], 0.2, 0.0, 0.0);
+                    let l = fx.rnd(1.6, 2.4);
+                    fx.smoke(p, Vec3::ZERO, l, 0.7, 2.8, [0.2, 0.19, 0.18], 0.34, 0.0, 0.0);
                 }
             }
         }
@@ -340,7 +334,8 @@ pub fn part(name: &str, pose: f32, time: f32) -> Option<Mat4> {
     Some(match name {
         "rotor" => Mat4::from_rotation_y(time * 31.0),
         "rotor2" => Mat4::from_rotation_y(-time * 31.0),
-        "prop" | "prop2" | "prop3" | "prop4" => Mat4::from_rotation_z(time * 42.0),
+        "prop" | "prop2" | "prop3" | "prop4" => Mat4::from_rotation_z(-time * 42.0),
+        "revprop" | "revprop2" => Mat4::from_rotation_z(time * 42.0),
         "cargo" if pose >= 0.0 => Mat4::from_scale(Vec3::ZERO),
         "chute" if pose > 0.0 => Mat4::from_scale(Vec3::ZERO),
         "doorL" => Mat4::from_rotation_z(open * 1.65),
