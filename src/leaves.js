@@ -12,16 +12,21 @@ export function leafCanvas() {
     g.fillStyle = col(L * .86); g.beginPath(); g.moveTo(-l, 0); g.quadraticCurveTo(-l * .1, w * 1.25, l, 0); g.closePath(); g.fill();
     g.restore();
   };
-  /* leaves in tufts, each dark underneath and light on top, the upper tufts over the lower */
-  const clump = (tufts, per, l, w, spread, tr) => {
-    for (let i = 0; i < per * 3.4; i++) { const a = R() * TAU, d = Math.sqrt(R()) * spread * .92; lf(Math.cos(a) * d, Math.sin(a) * d, R() * TAU, l * rr(.8, 1.2), w * rr(.8, 1.2), rr(26, 42)); }
-    const T = []; for (let i = 0; i < tufts; i++) { const a = i * 2.39996 + rr(-.3, .3), d = Math.sqrt((i + .4) / tufts) * (spread - tr * .55); T.push([Math.cos(a) * d, Math.sin(a) * d, tr * rr(.75, 1.2)]); }
+  /* twigs of leaves fanned out from the middle, so the edge is ragged and shows sky */
+  const spray = (n, per, l, w, q0) => {
+    const T = [], tw = [];
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.39996 + rr(-.35, .35), L = 118 * rr(.6, 1), b = rr(-.4, .4), at = t => [Math.cos(a + b * t) * L * t, Math.sin(a + b * t) * L * t]; tw.push([at(.5), at(1)]);
+      for (const [t, q] of [[.28, 1], [.58, .8], [.84, .5]]) T.push([...at(t), q0 * q * rr(.8, 1.2)]);
+    }
+    for (const [x, y, q] of T) for (let i = 0; i < per; i++) { const a = R() * TAU, d = Math.sqrt(R()) * q * 1.05; lf(x + Math.cos(a) * d, y + Math.sin(a) * d + 3, R() * TAU, l * rr(.8, 1.2), w * rr(.8, 1.2), rr(20, 36)); }
+    g.strokeStyle = 'rgb(92,80,64)'; g.lineWidth = 1.8; for (const [m, e] of tw) { g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(...m, ...e); g.stroke(); }
     T.sort((p, q) => q[1] - p[1]);
-    for (const [x, y, q] of T) for (let i = 0; i < per; i++) { const t = i / per, a = R() * TAU, d = q * Math.sqrt(1 - t) * rr(.75, 1.05), up = -Math.sin(a) * d / q; lf(x + Math.cos(a) * d, y + Math.sin(a) * d * .85 - t * q * .22, a + rr(-.7, .7), l * rr(.8, 1.2), w * rr(.8, 1.2), 44 + t * 34 + up * 9 + rr(-5, 7)); }
+    for (const [x, y, q] of T) for (let i = 0; i < per; i++) { const t = i / per, a = R() * TAU, d = q * Math.sqrt(1 - t) * rr(.7, 1.1), up = -Math.sin(a) * d / q; lf(x + Math.cos(a) * d, y + Math.sin(a) * d * .85 - t * q * .22, a + rr(-.8, .8), l * rr(.8, 1.2), w * rr(.8, 1.2), 40 + t * 40 + up * 10 + rr(-6, 8)); }
   };
-  tile(0, () => clump(13, 30, 11, 5.2, 112, 38));
-  tile(15, () => clump(17, 34, 7.5, 3.6, 114, 32));
-  tile(9, () => clump(8, 15, 25, 11, 100, 44));
+  tile(0, () => spray(11, 17, 11.5, 5.4, 33));
+  tile(15, () => spray(13, 24, 8, 3.9, 30));
+  tile(9, () => spray(8, 8, 24, 11, 40));
   tile(3, () => {
     g.strokeStyle = 'rgb(118,104,86)'; for (let i = 0; i < 9; i++) { const a = i * .7 + R(); g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(Math.cos(a + .4) * 50, Math.sin(a + .4) * 50, Math.cos(a) * 104, Math.sin(a) * 104); g.stroke(); }
     for (let i = 0; i < 15; i++) { const a = i * 2.4, d = Math.sqrt((i + .5) / 15) * 92, x = Math.cos(a) * d, y = Math.sin(a) * d; for (let j = 0; j < 17; j++) { const b = R() * TAU, e = Math.sqrt(R()) * 27; lf(x + Math.cos(b) * e, y + Math.sin(b) * e, R() * TAU, rr(7, 11), rr(4, 6), 40 + j * 2.6 - Math.sin(b) * 6); } }

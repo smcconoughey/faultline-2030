@@ -411,6 +411,13 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
   let l2 = lum(c);
   c = mix(vec3(l2), c, g.grade_a.w * 1.04);
   c = (c - 0.46) * (g.grade_b.w * 1.02) + 0.46;
+  // Printed deeper: true darks, an S through the middle, and more colour in
+  // what has some already (snow stays white, desert rock is rich enough).
+  c = clamp((c - 0.05) / 0.95, vec3(0.0), vec3(1.0));
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
+  let hi = max(c.r, max(c.g, c.b));
+  let chroma = (hi - min(c.r, min(c.g, c.b))) / (hi + 0.001);
+  c = mix(vec3(lum(c)), c, 1.0 + 0.45 * smoothstep(0.08, 0.3, chroma) * (1.0 - smoothstep(0.3, 0.8, chroma)));
 
   let v = i.uv - 0.5;
   c *= 1.0 - 0.17 * smoothstep(0.28, 0.9, dot(v, v) * 2.1);

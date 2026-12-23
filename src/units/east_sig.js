@@ -6,7 +6,7 @@ import { TANK, IFV, SPG } from './armor.js';
 import { frame, tire, tiles, arch, jack, AMBER, TAU, PD, PDD, IRON, LENS, LAMP, S2, side, flash, flat, chunk, blk, bx, pipe, trk, lid, cup, eye, deck, vent, beam, tail, hook, whip, cable, barrel2, kord, cannon, auto, mouth, raise, pane, plate, skirt, onq, tub, grow, slats, rod } from './east_kit.js';
 import { h72 } from './east_ru.js';
 import { waves } from './east_cn.js';
-import { HELI, PLANE, foil, fin, fus, spl, rotor, tailRotor, prop, tyre } from './air.js';
+import { HELI, PLANE, foil, fin, fus, lens, spl, rotor, tailRotor, prop, tyre } from './air.js';
 import { hull, body, paint, panel, post, part, lift, seams, met, NZ2, GLASS } from './east_jets.js';
 import { TRUCK, bar } from './wheeled.js';
 import { ram } from './east_kr.js';
@@ -307,7 +307,7 @@ Object.assign(HELI, {
     for (let i = 0; i < 9; i++) { const a = i * TAU / 9; b.box(.17, .3, .24, Math.sin(a) * .4, H + Math.cos(a) * .4, z0 - 1.0, IRON, { rz: -a, bevel: 0 }); b.box(.035, .34, .035, Math.sin(a + .17) * .38, H + Math.cos(a + .17) * .38, z0 - .84, 0x8d8f90, { rz: -a - .17, bevel: 0 }); } b.lathe([[.27, 0], [.25, .22], [.14, .36], [.001, .36]], 0, H, z0 - 1.0, IRON, { seg: 14, crease: .6 });
     for (let i = 0; i < 11; i++) { const a = -2.35 + i * .47; b.box(.33, .025, .3, Math.sin(a) * .79, H + Math.cos(a) * .79, z0 - 1.78, PD, { rz: -a, bevel: 0 }); }
     chunk(b, [-.17, .17].flatMap(x => [[x, H + .66, z0 - .78], [x, H + .83, z0 - .84], [x, H + .83, z0 - 1.35], [x, H + .7, z0 - 1.65]]), 'p', .02); b.box(.26, .09, .02, 0, H + .765, z0 - .805, 'k', { bevel: 0 });
-    b.lathe([[.12, -.5], [.2, -.25], [.21, .1], [.18, .14], [.15, .1]], 0, 1.56, z0 - 1.72, 'p', { seg: 14, crease: .7 }); b.cyl(.16, .02, 0, 1.56, z0 - 1.63, 'k', { rx: HP, seg: 12 }); b.tube([[-.7, H - .1, z0 - 1.6], [-.92, H - .1, z0 - 1.85], [-.98, H - .1, z0 - 2.3]], .12, IRON, { seg: 9 }); b.cyl(.1, .02, -.985, H - .1, z0 - 2.31, 'k', { rx: HP, seg: 9 });
+    b.lathe([[.12, -.5], [.2, -.25], [.21, .1], [.18, .14], [.15, .1]], 0, 1.56, z0 - 1.72, 'p', { seg: 14, crease: .7 }); b.cyl(.16, .02, 0, 1.56, z0 - 1.63, 'k', { rx: HP, seg: 12 }); b.tube([[-.7, H - .1, z0 - 1.6], [-.92, H - .1, z0 - 1.85], [-.98, H - .1, z0 - 2.3]], .12, IRON, { seg: 9 }); b.loft([[1.5, .02, .1], [1.75, .16, .19], [2.15, .2, .2], [2.45, .12, .17], [2.8, .02, .1]].map(([q, w, y]) => ({ at: z0 - q, pts: lens(w * 2, y, y, H - .1, 2.4, 2.4, -.84, 6) })), 0, 0, 0, 'p', { crease: .9 }); b.cyl(.1, .02, -.985, H - .1, z0 - 2.31, 'k', { rx: HP, seg: 9 });
     /* glasshouse */
     const V = (x, y, s) => [x, y, z0 - s]; blk(b, [[.46, 3.24, 1.95], [.93, 2.98, 2.36], [.93, 2.98, 3.6], [.42, 3.7, 2.24], [.68, 3.74, 2.52], [.72, 3.87, 3.25], [.72, 3.87, 3.5], [.46, 3.92, 3.3]].map(([x, y, s]) => V(x, y, s)), 'p', .02);
     const band = (q, n) => { for (let i = 0; i < n; i++) pane(b, onq(q, (i + .06) / n, (i + .94) / n, .1, .92), .008, GLASS, [Math.sign(q[1][0] + q[0][0]) || 0, .6, .5]); };
@@ -317,21 +317,21 @@ Object.assign(HELI, {
     S2(s => {
       const U = [[0, 3.18, 5.57], [8.36, 3.18, 5.57], [8.66, 3.24, 5.36], [8.9, 3.4, 5.02], [9.05, 3.63, 4.58], [9.09, 3.9, 4.24]].map(([x, a, c]) => ({ x: s * x, y: 3.92 + x * .0385, z: z0 - a, c: c - a, t: .135 }));
       const L = [[.6, 3.3, 5.3], [6.5, 3.3, 5.3], [6.76, 3.36, 5.12], [6.97, 3.5, 4.82], [7.08, 3.7, 4.48], [7.12, 3.92, 4.2]].map(([x, a, c]) => ({ x: s * x, y: 1.6 + x * .066, z: z0 - a, c: c - a, t: .135 }));
-      foil(b, part(U, 0, .62), 'p'); foil(b, part(U, .62, .8), 't'); foil(b, part(U, .8, 1), 'p'); foil(b, L, 'p'); seams(b, foil, U, [[.125, .08, .92], [.775, .1, .92]]); seams(b, foil, L, [[.76, .1, .9]]);
+      foil(b, part(U, 0, .62), PLAIN); foil(b, part(U, .62, .8), 't'); foil(b, part(U, .8, 1), PLAIN); foil(b, L, PLAIN); seams(b, foil, U, [[.125, .08, .92], [.775, .1, .92]]); seams(b, foil, L, [[.76, .1, .9]]);
       for (let x = 1.5; x < 8.4; x += .76) { const u = x / 9.09; foil(b, lift(part(U, u, u + .003), .006), RIB, { r: [.14, .77] }); } for (let x = 1.6; x < 6.4; x += .95) { const u = (x - .6) / 6.52; foil(b, lift(part(L, u, u + .004), .006), RIB, { r: [.05, .75] }); } b.box(.03, 1.45, .02, s * 4.55, 4.0, z0 - 5.05, 'k', { bevel: 0, rx: HP });
       /* splayed strut and bracing wires */
       const P = (k, d) => [s * (4.94 + .33 * k), 2.05 + 1.86 * k, z0 - 4.15 + d], col = (k0, k1, d0, d1) => chunk(b, [[k0, d0], [k1, d1]].flatMap(([k, d]) => [-1, 1].flatMap(e => { const p = P(k, e * d); return [[p[0] - .055, p[1], p[2]], [p[0] + .055, p[1], p[2]]]; })), 'p', .01); col(0, .16, .55, .17); col(.16, .8, .17, .17); col(.8, 1, .17, .6);
       for (const d of [.45, -.45]) { bar(b, [s * .95, 1.75, z0 - 4.15 + d], P(.97, d), .016, IRON, 5); bar(b, [s * .8, 3.8, z0 - 4.15 + d], P(.03, d), .016, IRON, 5); }
       /* gear */
-      bar(b, [s * 1.12, 1.66, z0 - 3.2], [s * 1.52, .5, z0 - 3.0], .075, 'p', 9); bar(b, [s * 1.12, 1.66, z0 - 3.2], [s * 1.36, .97, z0 - 3.08], .1, 'p', 9); for (const q of [2.35, 3.75]) bar(b, [s * .1, 1.6, z0 - q], [s * 1.5, .46, z0 - 3.0], .045, 'p', 7); tyre(b, s * 1.72, .42, z0 - 3.0, .42, .26);
+      bar(b, [s * 1.12, 1.66, z0 - 3.2], [s * 1.52, .5, z0 - 3.0], .075, 'p', 9); bar(b, [s * 1.12, 1.66, z0 - 3.2], [s * 1.36, .97, z0 - 3.08], .1, 'p', 9); for (const q of [2.35, 3.75]) bar(b, [s * .1, 1.6, z0 - q], [s * 1.5, .46, z0 - 3.0], .045, 'p', 7); tyre(b, s * 1.72, .44, z0 - 3.0, .4, .26);
       for (const q of [3.92, 4.36, 4.8, 5.24]) { b.cyl(.2, .03, s * (F.at(q).w - .002), H + .38, z0 - q, PD, { rz: HP, seg: 16 }); b.cyl(.165, .035, s * (F.at(q).w + .002), H + .38, z0 - q, GLASS, { rz: HP, seg: 16 }); }
       /* tailplane with its strut */
-      const T = [[.05, 10.24, 12.05], [3.0, 10.24, 12.05], [3.3, 10.34, 11.96], [3.5, 10.54, 11.74], [3.6, 10.85, 11.4]].map(([x, a, c]) => ({ x: s * x, y: 4.12, z: z0 - a, c: c - a, t: .1 })); foil(b, T, 'p'); seams(b, foil, T, [[.585, .05, .93]]); for (const x of [.8, 1.5, 2.2, 2.9]) foil(b, lift(part(T, x / 3.6, x / 3.6 + .006), .006), RIB, { r: [.05, .57] }); bar(b, [s * 1.55, 4.07, z0 - 10.95], [s * .22, 2.5, z0 - 11.0], .04, 'p', 6);
+      const T = [[.05, 10.24, 12.05], [3.0, 10.24, 12.05], [3.3, 10.34, 11.96], [3.5, 10.54, 11.74], [3.6, 10.85, 11.4]].map(([x, a, c]) => ({ x: s * x, y: 4.12, z: z0 - a, c: c - a, t: .1 })); foil(b, T, PLAIN); seams(b, foil, T, [[.585, .05, .93]]); for (const x of [.8, 1.5, 2.2, 2.9]) foil(b, lift(part(T, x / 3.6, x / 3.6 + .006), .006), RIB, { r: [.05, .57] }); bar(b, [s * 1.55, 4.07, z0 - 10.95], [s * .22, 2.5, z0 - 11.0], .04, 'p', 6);
     });
     { const q = (s, y) => [F.at(s).w + .004, y, z0 - s]; pane(b, [q(5.6, 1.98), q(7.0, 1.98), q(7.0, 3.4), q(5.6, 3.4)], .012, PD, [1, 0, 0]); }
-    const R = (rows, c) => fin(b, rows.map(([y, a, e]) => ({ x: 0, y, z: z0 - a, c: e - a, t: .085 })), c); R([[3.5, 9.3, 11.75], [4.05, 9.86, 11.72], [5.1, 10.36, 11.62], [5.68, 10.66, 11.6], [5.95, 10.88, 11.58], [6.05, 11.1, 11.5]], 'p'); chunk(b, [-.03, .03].flatMap(x => [[x, 3.6, z0 - 8.6], [x, 3.6, z0 - 9.9], [x, 4.05, z0 - 9.92], [x, 3.74, z0 - 9.1]]), 'p', .01); R([[2.72, 11.98, 12.2], [2.95, 11.88, 12.48], [3.4, 11.72, 12.66], [4.2, 11.67, 12.7], [5.1, 11.58, 12.46], [5.7, 11.56, 12.05], [5.98, 11.53, 11.75]], 't');
+    const R = (rows, c) => fin(b, rows.map(([y, a, e]) => ({ x: 0, y, z: z0 - a, c: e - a, t: .085 })), c); R([[3.5, 9.3, 11.75], [4.05, 9.86, 11.72], [5.1, 10.36, 11.62], [5.68, 10.66, 11.6], [5.95, 10.88, 11.58], [6.05, 11.1, 11.5]], PLAIN); chunk(b, [-.03, .03].flatMap(x => [[x, 3.6, z0 - 8.6], [x, 3.6, z0 - 9.9], [x, 4.05, z0 - 9.92], [x, 3.74, z0 - 9.1]]), 'p', .01); R([[2.72, 11.98, 12.2], [2.95, 11.88, 12.48], [3.4, 11.72, 12.66], [4.2, 11.67, 12.7], [5.1, 11.58, 12.46], [5.7, 11.56, 12.05], [5.98, 11.53, 11.75]], 't');
     bar(b, [0, 2.45, z0 - 11.0], [0, 2.0, z0 - 11.14], .05, IRON, 7); tyre(b, 0, 1.97, z0 - 11.16, .22, .13); whip(b, 0, 3.78, z0 - 8.0, .55); bar(b, [0, 4.1, z0 - 3.35], [0, 4.9, z0 - 3.28], .02, IRON, 5); bar(b, [0, 4.88, z0 - 3.28], [0, 5.98, z0 - 11.0], .009, 'k', 4);
-    prop(b, 0, H, z0 - .33, 1.8, 4, .28, met(0x2a2c30, .3, .5)); b.lathe([[.2, -.12], [.17, .05], [.16, .16], [.1, .29], [.001, .33]], 0, H, z0 - .33, IRON, { seg: 14, crease: 1 }); for (let i = 0; i < 4; i++) b.box(.2, .16, .035, Math.sin(i * HP) * 1.7, H + Math.cos(i * HP) * 1.7, z0 - .32, AMBER, { rz: -i * HP, bevel: 0 });
+    prop(b, 0, H, z0 - .33, 1.8, 4, .33, met(0x83888a, .5, .42)); b.lathe([[.15, -.12], [.16, .04], [.13, .1], [.09, .12], [.085, .2], [.05, .24], [.001, .245]], 0, H, z0 - .33, IRON, { seg: 14, crease: .6 });
     b.part('body'); b.meta.muzzle = [0, H, z0]; b.meta.mh = 4.6; grow(b, .759);
   },
 });

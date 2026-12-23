@@ -31,6 +31,11 @@ class Leaves {
     for (const i of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) { this.pos.push(...P[i]); this.uv.push(...uv[i]); this.nrm.push(...(n.length === 4 ? n[i] : n)); this.rgb.push(...C[i]); this.sw.push(typeof sw === 'number' ? sw : sw[i]); }
   }
   card(c, U, V, tile, n, C, sw) { this.quad([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, d]) => [0, 1, 2].map(k => c[k] + U[k] * a + V[k] * d)), TILE(tile), n, C, sw); }
+  /* one side only, facing U x V: for the outside of a crown */
+  face(c, U, V, T, n, C, sw) {
+    const P = [[-1, -1], [1, -1], [1, 1], [-1, 1]], uv = [[T[0], T[1]], [T[2], T[1]], [T[2], T[3]], [T[0], T[3]]];
+    for (const i of [0, 1, 2, 0, 2, 3]) { this.pos.push(...[0, 1, 2].map(k => c[k] + U[k] * P[i][0] + V[k] * P[i][1])); this.uv.push(...uv[i]); this.nrm.push(...n); this.rgb.push(...C[i]); this.sw.push(sw); }
+  }
   put(b) {
     const g = new THREE.BufferGeometry(), N = this.sw.length;
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
@@ -61,16 +66,23 @@ function canopy(b, r, K, cols, o = {}) {
       const c = last(b).attributes.color, nn = last(b).attributes.normal;
       for (let i = 0; i < c.count; i++) { const t = tone(base, Math.max(.05, l0 * (.45 + .4 * nn.getY(i))), .62); c.setXYZ(i, ...t); }
     }
-    const m = Math.max(4, Math.round(n * Math.pow(R / mr, 1.3))), a0 = r() * TAU;
-    for (let i = 0; i < m; i++) {
-      const e = 1 - (i + .5) / m * (1 - (o.low ?? -.45)), a = a0 + i * 2.39996, q = Math.sqrt(1 - e * e), d = [Math.cos(a) * q, e, Math.sin(a) * q], at = .62 * R, c = [x + d[0] * at, y + d[1] * at * sy, z + d[2] * at];
-      if (K.some((k, kj) => kj !== ki && Math.hypot(c[0] - k[0], (c[1] - k[1]) / (k[4] ?? .8), c[2] - k[2]) < k[3] * .5)) continue;
-      const f = nz([d[0] + r.range(-.4, .4), d[1] + r.range(-.1, .55), d[2] + r.range(-.4, .4)]);
-      let U = nz(crs([.02, 1, .03], f)); const V = nz(crs(f, U)), s = R * r.range(.6, .78) * (o.cs ?? 1), sp = r.range(.9, 1.12), sm = o.flip && r() < .5 ? -1 : 1;
-      U = U.map(v => v * s * sp * sm); const W = V.map(v => v * s / sp);
-      const out = nz([c[0] - mid[0], (c[1] - mid[1]) * .8, c[2] - mid[2]]), nr = nz([d[0] * .7 + out[0] * .45, d[1] * .7 + out[1] * .45 + .28, d[2] * .7 + out[2] * .45]);
-      const lt = v => sky([c[0] + d[0] * R * .12 + V[0] * s * v, c[1] + d[1] * R * .12 + V[1] * s * v, c[2] + d[2] * R * .12 + V[2] * s * v], K, thick), hi = lt(.55), lo = lt(-.55), k = r.range(.86, 1.14), col = C[(ki + (r() < .35 ? 1 : 0)) % C.length], th = tone(col, hi, k), tl = tone(col, lo * .85, k);
-      F.card(c, U, W, o.tile ?? 0, nr, [tl, tl, th, th], sway(c[1]));
+    /* two shells: a few wide sprays deep in the shade, many small ones over them */
+    const w = Math.pow(R / mr, 1.3), T = TILE(o.tile ?? 0), a0 = r() * TAU, hid = (c, q) => K.some((k, kj) => kj !== ki && Math.hypot(c[0] - k[0], (c[1] - k[1]) / (k[4] ?? .8), c[2] - k[2]) < k[3] * q);
+    for (const [m, at, size, wob, dim] of [[Math.max(3, Math.round(n * .55 * w)), .52, .66, .3, .72], [Math.max(6, Math.round(n * 1.7 * w)), .8, .47, .55, 1]]) for (let i = 0; i < m; i++) {
+      const e = 1 - (i + .5) / m * (1 - (o.low ?? -.45)), a = a0 + at * 9 + i * 2.39996, q = Math.sqrt(1 - e * e), d = [Math.cos(a) * q, e, Math.sin(a) * q], D = at * R * r.range(.9, 1.1), c = [x + d[0] * D, y + d[1] * D * sy, z + d[2] * D];
+      if (hid(c, .56)) continue;
+      const f = nz([d[0] + r.range(-wob, wob), d[1] + r.range(-.1, .5), d[2] + r.range(-wob, wob)]), s = R * size * r.range(.85, 1.2) * (o.cs ?? 1), sp = r.range(.88, 1.14);
+      const U = nz(crs([.02, 1, .03], f)), V = nz(crs(f, U)), roll = r.range(-.6, .6), cr = Math.cos(roll), sr = Math.sin(roll), U1 = U.map((v, k) => (v * cr + V[k] * sr) * s * sp), V1 = V.map((v, k) => (v * cr - U[k] * sr) * s / sp);
+      const out = nz([c[0] - mid[0], (c[1] - mid[1]) * .8, c[2] - mid[2]]), nr = nz([d[0] * .75 + out[0] * .35 + r.range(-.12, .12), d[1] * .75 + out[1] * .35 + .26, d[2] * .75 + out[2] * .35 + r.range(-.12, .12)]);
+      const lt = v => sky([c[0] + d[0] * R * .12, c[1] + d[1] * R * .12 + s * v, c[2] + d[2] * R * .12], K, thick), k = r.range(.8, 1.18) * dim, col = C[(ki + (r() < .35 ? 1 : 0)) % C.length], th = tone(col, lt(.5), k), tl = tone(col, lt(-.5) * .82, k);
+      F.face(c, U1, V1, r() < .5 ? T : [T[2], T[1], T[0], T[3]], nr, [tl, tl, th, th], sway(c[1]));
+    }
+    /* sprigs that stand out past the rest and break the outline */
+    for (let i = 0, m = Math.max(2, Math.round(n * .5 * w)); i < m; i++) {
+      const e = 1 - (i + .5) / m * (.9 - (o.low ?? -.45) * .5), a = a0 + 2 + i * 2.39996 + r.range(-.4, .4), q = Math.sqrt(Math.max(0, 1 - e * e)), d = nz([Math.cos(a) * q, e + .15, Math.sin(a) * q]), c = [x + d[0] * R * .92, y + d[1] * R * .92 * sy, z + d[2] * R * .92];
+      if (hid(c, .8)) continue;
+      const tg = nz(crs(d, [r.range(-.5, .5), 1, r.range(-.5, .5)])), s = R * r.range(.3, .42) * (o.cs ?? 1), l = sky(c, K, thick), k = r.range(.9, 1.2), col = C[(ki + i) % C.length], tl = tone(col, l * .6, k), th = tone(col, l, k);
+      F.card(c, tg.map(v => v * s * .85), d.map(v => v * s), o.tile ?? 0, nz([d[0], d[1] + .3, d[2]]), [tl, tl, th, th], sway(c[1]));
     }
   });
   F.put(b);
@@ -159,11 +171,20 @@ export const TREES = {
     for (let i = 0; i < 12; i++) { const t = i / 11, a = i * 2.4 + r() * .5, d = (1 - Math.pow(t, 1.5) * .85) * r.range(.6, 1.05); K.push([Math.cos(a) * d + .1, 2.5 + t * 3.2, Math.sin(a) * d + .05, r.range(.6, .8) * (1.08 - t * .3), 1.1]); }
     boughs(b, K.slice(0, 7), 1.7, .05, W, { min: .3 }); canopy(b, r, K, G.birch, { n: 8, tile: 3, core: .45, cs: 1.12, low: -.6 });
   },
-  /* weeping crown with hanging strands */
+  /* weeping crown: strands fall in tiers from every bough, uneven at the hem */
   willow(b) {
-    const r = mkRng(97), K = rings(r, [[3.3, 1.5, .95, 6], [4.1, .75, 1.05, 4], [4.7, 0, .85, 1]]), F = new Leaves(), C = G.willow.map(lin);
-    trunk(b, [[0, .55], [.2, .38], [1.2, .32, .06], [2.4, .24, .12, .04]], 0x6e6355); boughs(b, K.slice(0, 6), 1.5, .13, 0x6e6355); canopy(b, r, K, G.willow, { n: 7, tile: 12, cs: 1.05 });
-    for (let i = 0; i < 30; i++) { const a = i * 2.4 + r() * .3, d = r.range(1.7, 2.5), y = r.range(3.0, 3.7), L = r.range(1.3, 2.3), w = r.range(.45, .7), ca = Math.cos(a), sa = Math.sin(a), out = .22, k = r.range(.85, 1.12), hi = tone(C[i % 3], .85, k), lo = tone(C[i % 3], .5, k), nr = nz([ca, .55, sa]), S = [-sa * w, 0, ca * w], q = (s, t) => [ca * (d + out * t) + S[0] * s, y - L * t, sa * (d + out * t) + S[2] * s]; F.quad([q(-1, 1), q(1, 1), q(1, 0), q(-1, 0)], TILE(8), nr, [lo, lo, hi, hi], [.75, .75, .3, .3]); }
+    const r = mkRng(97), K = [[1.25, 4.0, .3, .85, .75], [-1.0, 4.3, .85, .9, .75], [-.55, 4.0, -1.25, .85, .75], [.65, 4.75, -.7, .95, .75], [-.2, 5.15, .25, .9, .75], [.45, 4.2, 1.35, .75, .75], [-1.6, 3.7, -.3, .7, .75]], F = new Leaves(), C = G.willow.map(lin);
+    trunk(b, [[0, .55], [.2, .38], [1.2, .32, .06], [2.4, .24, .12, .04]], 0x6e6355); for (const [x, y, z] of K) { limb(b, [.1, 1.9, .03], [x * .5, y * .78, z * .5], .15, .1, 0x6e6355, 5); limb(b, [x * .5, y * .78, z * .5], [x, y + .1, z], .1, .04, 0x6e6355, 4); }
+    canopy(b, r, K, G.willow, { n: 6, tile: 12, cs: 1.05, core: .5, low: -.2 });
+    const T = TILE(8);
+    K.forEach(([x, y, z, R], ki) => {
+      for (let i = 0; i < 11; i++) {
+        const a = i * 2.4 + ki + r.range(-.3, .3), d = R * r.range(.55, 1.12), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, o = nz([px * .7 + Math.cos(a) * .6, 0, pz * .7 + Math.sin(a) * .6]), top = y + r.range(-.05, .35) - d * .25, L = Math.min(top - .35, r.range(1.1, 2.9)), w = r.range(.2, .34), S = [-o[2] * w, 0, o[0] * w], k = r.range(.78, 1.16), cut = r.range(.55, .8);
+        const l = Math.min(1, .5 + Math.hypot(px, pz) * .22), hi = tone(C[(i + ki) % 3], l, k), lo = tone(C[(i + ki) % 3], l * .62, k), P = (s, t) => [px + o[0] * (.3 * Math.sin(t * 1.9)) + S[0] * s, top - L * t, pz + o[2] * (.3 * Math.sin(t * 1.9)) + S[2] * s], u0 = T[0] + (T[2] - T[0]) * r.range(0, .5), u1 = u0 + (T[2] - T[0]) * .5, vt = T[3], vm = T[3] - (T[3] - T[1]) * cut * .5, vb = T[3] - (T[3] - T[1]) * cut;
+        const n0 = nz([o[0], .8, o[2]]), n1 = nz([o[0], .3, o[2]]), md = hi.map((v, q) => (v + lo[q]) / 2);
+        F.quad([P(-1, .5), P(1, .5), P(1, 0), P(-1, 0)], [u0, vm, u1, vt], n0, [md, md, hi, hi], [.45, .45, .2, .2]); F.quad([P(-1, 1), P(1, 1), P(1, .5), P(-1, .5)], [u0, vb, u1, vm], n1, [lo, lo, md, md], [.85, .85, .45, .45]);
+      }
+    });
     F.put(b);
   },
   pine(b) { spire(b, mkRng(17), { h: 7.0, y0: .75, R: 2.05, whorls: 11, n: 8, cols: G.spruce }); },
@@ -211,6 +232,14 @@ export const TREES = {
     }
     F.put(b);
   },
+  /* hazel or hawthorn: many stems from one root, leafy to the ground */
+  bush(b) { shrub(b, 101, [[0, .74, 0, .44], [.42, .5, .12, .38], [-.36, .52, .26, .4], [-.1, .46, -.42, .38], [.3, .4, -.36, .32], [.12, .38, .48, .34]], G.beech, 15); },
+  /* taller and looser */
+  bush2(b) { shrub(b, 103, [[.05, 1.05, 0, .4], [.36, .74, -.2, .36], [-.32, .8, .16, .38], [.1, .62, .38, .36], [-.2, .5, -.36, .36], [.46, .42, .26, .3], [-.48, .4, -.02, .32]], G.ash, 3); },
+  /* low and spreading */
+  bush3(b) { shrub(b, 107, [[.1, .42, .06, .4], [-.46, .34, .2, .36], [.52, .32, -.16, .34], [-.1, .32, -.48, .34], [.26, .3, .5, .32]], G.oak, 12); },
+  /* sagebrush: grey, twiggy, open underneath */
+  sage(b) { shrub(b, 109, [[0, .5, 0, .34], [.3, .4, .16, .3], [-.28, .42, .14, .3], [.05, .38, -.32, .28]], [0x949670, 0x8a8c68, 0xa09f7a], 12, { core: .34, stems: 9, bark: 0x7d6e58 }); },
   scrub(b) {
     const r = mkRng(5), K = []; for (let i = 0; i < 6; i++) { const a = i * 1.9, d = i ? r.range(.35, .72) : 0; K.push([Math.cos(a) * d, r.range(.34, .55), Math.sin(a) * d, r.range(.42, .6), .8]); limb(b, [0, 0, 0], [Math.cos(a) * d, .5, Math.sin(a) * d], .035, .015, 0x6b5d4c, 3); }
     canopy(b, r, K, G.scrub, { n: 7, tile: 12, core: .5, cs: 1.1 });
@@ -231,6 +260,12 @@ export const TREES = {
   /* broken off short */
   dead2(b) { snag(b, [[1.3, .4, -.1, 1.1], [1.7, 3.3, .1, 1.3], [2.1, 5.0, .3, .7]], 2.3, 0x857868); },
 };
+
+function shrub(b, seed, L, cols, tile, o = {}) {
+  const r = mkRng(seed), K = L.map(k => [...k, .9]), N = o.stems ?? K.length;
+  for (let i = 0; i < N; i++) { const k = K[i % K.length], j = i < K.length ? 0 : .22; limb(b, [k[0] * .12, -.05, k[2] * .12], [k[0] * .95 + r.range(-j, j), k[1] * .95, k[2] * .95 + r.range(-j, j)], .035, .012, o.bark ?? 0x5f5444, 3); }
+  canopy(b, r, K, cols, { n: 6, tile, core: o.core ?? .6, cs: 1.12, low: -.75 });
+}
 
 function snag(b, br, H, K) {
   trunk(b, [[0, .42], [.2, .24], [H * .4, .2, .06], [H * .75, .15, .16, .05], [H, .08, .2, .1]], K, 6);

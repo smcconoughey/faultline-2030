@@ -64,7 +64,7 @@ struct G {
 // mirrored scene.
 @group(1) @binding(0) var t_frame: texture_2d<f32>;
 
-var<private> SURF_S: array<f32, 11> = array<f32, 11>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5);
+var<private> SURF_S: array<f32, 12> = array<f32, 12>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38);
 const PI: f32 = 3.14159265;
 
 /* ---------- shared ---------- */
@@ -339,7 +339,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let low = smoothstep(5.5, -0.5, wp.y) * smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
-    o = mix(o, hz_col, clamp(g.haze.w * (low * 0.5 + far * 0.55), 0.0, 0.78));
+    o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
   }
   let fog_k = smoothstep(g.fog.w, g.misc.x, depth);
   if (fog_k > 0.001) {
@@ -356,7 +356,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
     let grey = mix(vec3(lumi(o)), o, mix(0.25, 0.5, mem)) * vec3(0.86, 0.93, 1.07);
-    let dim = grey * mix(0.16, 0.42, mem);
+    let dim = grey * mix(0.21, 0.47, mem);
     o = mix(dim, o, vis);
   }
   return o;
@@ -642,7 +642,7 @@ struct ModelOut {
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
   if (i.kind >= 3u && !fol) {
-    let l = min(i32(i.kind) - 3, 10);
+    let l = min(i32(i.kind) - 3, 11);
     var bw = pow(an, vec3(6.0));
     bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
     let s = SURF_S[l];
@@ -868,7 +868,8 @@ struct ModelOut {
   if (i.dust.w < -0.5) {
     let edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
-    c += edge * tc * 0.32 * (0.6 + 0.4 * sh);
+    // Faint up close, where it scribbles on open truck beds; full from afar.
+    c += edge * tc * mix(0.13, 0.36, smoothstep(55.0, 125.0, distance(g.eye.xyz, i.w.xyz))) * (0.6 + 0.4 * sh);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
   }

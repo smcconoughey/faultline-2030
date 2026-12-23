@@ -8,11 +8,11 @@ const STY = {
   adobe: { wall: [0xcbb08a, 0xd9c29c, 0xb99a70, 0xc4a57c], roof: [0xb89a72, 0xa88a62, 0xc4a880], trim: 0xe8d8b8, flat: 0xb89a72, base: 0xa89070, door: [0x2f7f8f, 0x6a4a30, 0x3f6f4f, 0x35508a], sh: [0x6a4a30, 0x2f7f8f, 0x6a4a30, 0x3f6f4f], pave: 0xb8a27c },
   resort: { wall: [0xf2efe6, 0xf6e6c8, 0xdff0ee, 0xffe2cc], roof: [0xc8603a, 0x2f8f8a, 0xb88a4a], trim: 0xffffff, flat: 0xd8d4c8, base: 0xcfc8b8, door: [0x2f8f8a, 0x3a6fa8, 0x7a5a3a, 0xd0704a], sh: [0x2f8f8a, 0x3a6fa8, 0x8a6a40, 0xd0704a], pave: 0xd6c8a4 },
 };
-const GY = .17, SNOW = 0xe6ecf0, GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], SHOPL = [0xb8a888, 0, 0, 0, .22, .3], AQUA = [0x8ab8c8, 0, 0, .5, 0, .12], WOOD = 0x6a4a30, IRON = 0x3a3d40, GRN = 0x4f7a3a;
+const GY = .17, SNOW = 0xe6ecf0, THA = 0x9b8354, GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], SHOPL = [0xb8a888, 0, 0, 0, .22, .3], AQUA = [0x8ab8c8, 0, 0, .5, 0, .12], WOOD = 0x6a4a30, LAMP = [0xffd890, 0, 0, 0, .6, .3], IRON = 0x3a3d40, GRN = 0x4f7a3a;
 /* a shade of a colour keeps that colour's surface texture */
 const sh = (c, f) => { const r = (Math.min(255, (c >> 16 & 255) * f) | 0) << 16 | (Math.min(255, (c >> 8 & 255) * f) | 0) << 8 | (Math.min(255, (c & 255) * f) | 0); surfLike(r, c); return r; };
 for (const k in STY) { const P = STY[k]; surf([...P.door, ...P.sh], 'wood'); surf([P.flat, P.base, P.pave], 'concrete'); surf(P.wall, k === 'adobe' ? 'adobe' : 'plaster'); surf(P.roof, k === 'adobe' ? 'adobe' : 'tile'); }
-surf([WOOD, 0x8a6a40, 0x7a5a34, 0x4a3a2c, 0x5a4028, 0x7a5a3a, 0x7a5a38, 0x9a7a48, 0x7a5236, 0x983a2c], 'wood'); surf([0x8f5a44, 0x8a3a2a, 0x9a5a48, 0x8f5444, 0x9a3a2a, 0x8a4a3a, 0x8a5a48], 'brick'); surf([0x8a8478, 0xd8d4c8], 'concrete');
+surf([WOOD, 0x8a6a40, 0x7a5a34, 0x4a3a2c, 0x5a4028, 0x7a5a3a, 0x7a5a38, 0x9a7a48, 0x7a5236, 0x983a2c], 'wood'); surf([0x8f5a44, 0x8a3a2a, 0x9a5a48, 0x8f5444, 0x9a3a2a, 0x8a4a3a, 0x8a5a48], 'brick'); surf([0x8a8478, 0xd8d4c8], 'concrete'); surf([THA], 'thatch');
 const rect = (a, c) => [[a, -c], [a, c], [-a, c], [-a, -c]];
 /* local frame: kit calls in (u along, y up, n outward) coordinates of a point rotated th about Y */
 const FX = { box: 3, rbox: 3, cyl: 2, sph: 1, ext: 2, extUp: 2, loft: 1, lathe: 1, torus: 2 };
@@ -36,10 +36,13 @@ function ctx(b, style, v, snow, ox = 0, oz = 0, fw = 0, fd = 0) {
   const K = { b, P, v, snow, style, G, Y: G.sub(0, GY, 0), R, RC, W: P.wall[v % P.wall.length], Rf: RC(P.roof[v % P.roof.length]) };
   const bar = K.bar = (F, p, q, r, col, o) => F.tube([p, q], r, col, { n: 1, seg: 4, ...o });
   /* ---- roofs ---- */
+  /* straw hanging ragged off an eave from p to q (x, z), out over the edge */
+  const fringe = (F, p, q, y) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.round(L / .24), a = Math.atan2(q[0] - p[0], q[1] - p[1]) + HP; for (let i = 0; i < n; i++) { const u = (i + .5) / n, l = .22 + ((i * 7919) % 13) / 13 * .22; F.box(.27, l, .05, p[0] + (q[0] - p[0]) * u, y - l * .36, p[1] + (q[1] - p[1]) * u, i % 3 ? THA : sh(THA, .84), { ry: a, rz: ((i * 31) % 7 - 3) * .05, bevel: 0 }); } };
   const gable = K.gable = (F, L, span, h, col, o = {}) => {
     const ov = o.over ?? .3, vg = o.verge ?? .22, th = o.th ?? .08, t = o.t ?? .05, hs = span / 2, k = h / hs, s = hs + ov, ye = -ov * k, Ls = Math.hypot(s, h - ye), al = Math.atan(k), n = o.n ?? Math.max(2, Math.round(Ls / .4)), W = L + vg * 2, yr = h + th * Math.hypot(hs, h) / hs, mat = o.mat || {};
     F.ext([[s, ye - .04], ...saw(s, ye, 0, h, n, t, th), [0, yr], ...saw(-s, ye, 0, h, n, t, th).reverse(), [-s, ye - .04], [0, h - .04]], W, 0, 0, 0, col, { bevel: 0, crease: .3, ...mat });
     if (o.wall != null) F.ext([[-hs, -.01], [hs, -.01], [0, h - .01]], L, 0, 0, 0, o.wall, { bevel: 0 });
+    if (col === THA) for (const g of [-1, 1]) fringe(F, [-W / 2, g * (s + .02)], [W / 2, g * (s + .02)], ye + .06);
     if (o.ridge !== 0) F.cyl(o.rib ? .11 : .085, W + .04, 0, yr - (o.rib ? .03 : 0), 0, o.ridge ?? sh(col, .82), { rz: HP, seg: o.rib ? 4 : 6, ...mat });
     if (o.rib) for (let i = 0, m = Math.round(W / o.rib); i <= m; i++) for (const g of [-1, 1]) F.box(.05, .05, Ls, -W / 2 + .03 + (W - .06) * i / m, (ye + h) / 2 + Math.cos(al) * (th + .02), g * (s / 2 + Math.sin(al) * (th + .02)), sh(col, .9), { rx: g * al, ...mat });
     if (o.barge !== 0) for (const e of [-1, 1]) for (const g of [-1, 1]) F.box(.05, .18, Ls + .04, e * (W / 2 + .02), (ye + h) / 2 + .03, g * s / 2, o.barge ?? P.trim, { rx: g * al });
@@ -51,6 +54,7 @@ function ctx(b, style, v, snow, ox = 0, oz = 0, fw = 0, fd = 0) {
     const ov = o.over ?? .3, m = Math.min(w, d) / 2, k = h / m, y0 = -ov * k, t = o.t ?? .05, n = o.n ?? Math.max(2, Math.round(Math.hypot(m + ov, h - y0) / .42)), st = [], Rr = y => rect(Math.max(w / 2 - y / k, .012), Math.max(d / 2 - y / k, .012));
     for (let i = 0; i <= n; i++) { const y = y0 + (h - y0) * i / n; st.push({ at: i ? y : y - (o.fa ?? .1), pts: Rr(y) }); if (i < n) st.push({ at: y + t, pts: Rr(y) }); }
     F.loft(st, 0, 0, 0, col, { axis: 'y', crease: o.crease ?? .3, ...o.mat });
+    if (col === THA) { const x = w / 2 + ov + .02, z = d / 2 + ov + .02; fringe(F, [-x, z], [x, z], y0 + .04); fringe(F, [x, -z], [-x, -z], y0 + .04); fringe(F, [x, z], [x, -z], y0 + .04); fringe(F, [-x, -z], [-x, z], y0 + .04); }
     const a = w / 2 - m, c = d / 2 - m, rc = o.ridge ?? sh(col, .82);
     if (o.ridge !== 0) { for (const e of [-1, 1]) for (const g of [-1, 1]) bar(F, [e * (w / 2 + ov), y0 + t, g * (d / 2 + ov)], [e * a, h + .03, g * c], .06, rc, { seg: 5 }); if (a + c > .1) bar(F, [-a, h + .03, -c], [a, h + .03, c], .07, rc, { seg: 5 }); }
     if (o.gut) for (const [e, g] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) bar(F, [e * (w / 2 + ov + .05), y0 - .04, g * (d / 2 + ov + .05)], [(e * g > 0 ? -e : e) * (w / 2 + ov + .05), y0 - .04, (e * g > 0 ? g : -g) * (d / 2 + ov + .05)], .055, 0x565b60, { seg: 5, metal: .5 });
@@ -300,7 +304,7 @@ function adobeHouse(K, w, d, S) {
 
 /* tropical-coast houses: veranda cottage, stilted beach house, thatched bure, whitewashed cube villa */
 function resortHouse(K, w, d, S) {
-  const { G, Y, P, v, snow, W, Rf, win, door, gable, hip, lean, block, rail, bar, R, lounger, parasol, board, palmpot } = K, hw = w / 2, hd = d / 2, sH = 2.6, dc = P.door[v], shc = P.sh[v], TH = snow ? SNOW : 0xb08a4a, BAM = 0x9a7a44;
+  const { G, Y, P, v, snow, W, Rf, win, door, gable, hip, lean, block, rail, bar, R, lounger, parasol, board, palmpot } = K, hw = w / 2, hd = d / 2, sH = 2.6, dc = P.door[v], shc = P.sh[v], TH = snow ? SNOW : THA, BAM = 0x9a7a44;
   const wins = (F, us, o = {}, fy, s0 = 0, s1 = S) => { for (let s = s0; s < s1; s++) for (const u of us) win(F, u, fy + s * sH + .85, o.w ?? .75, o.h ?? 1.2, { sh: shc, tran: .5, ...o }); };
   if (v === 0 || v === 3 && 0) {
     const fy = .42, H = fy + S * sH + .1, vd = 1.3, bw = w - 1.3, bd = d - 1.3 - vd, zb = -hd + .55, B = G.sub(0, 0, zb + bd / 2), f = block(B, bw, bd, H, W, { pl: fy, plC: P.base }), rh = Math.min(bw, bd) * .34, vw = bw + .5;
@@ -426,7 +430,7 @@ function shop(K, w, d) {
       Y.box(sw - .5, .7, sd - .6, sx + sw / 2, .35, sz, 0x7a5a38); for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) Y.box(.4, .14, .4, sx + sw / 2 - .25 + j * .5, .77, sz - sd * .25 + i * sd * .25, [0xe08a20, 0x7aa83a, 0xc8302a, 0xd8c040][(i + j * 2) % 4]); K.sack(Y, sx + .3, zb + .6, 0, 0xc8a020); K.gas(Y, hw - .5, zb + .5); pole(hw - .3, hd - .3, x0 + bw - .3, H + .3, zb + bd - .2);
     }
   } else {
-    const TH = snow ? SNOW : 0xb08a4a, BAM = 0x9a7a44, bottle = (F, u, y, n) => F.box(.07, .22, .07, u, y + .11, n, [0x3a7a4a, 0x8a5a2a, 0xd8d8d0, 0x2a5a8a][Math.floor(R() * 4)], { rough: .2 });
+    const TH = snow ? SNOW : THA, BAM = 0x9a7a44, bottle = (F, u, y, n) => F.box(.07, .22, .07, u, y + .11, n, [0x3a7a4a, 0x8a5a2a, 0xd8d8d0, 0x2a5a8a][Math.floor(R() * 4)], { rough: .2 });
     if (v === 0) {
       const pw = Math.min(w - 3.0, 4.6), pd = d - 1.9, x0 = -hw + .7, zb = -hd + .7, cx = x0 + pw / 2, cz = zb + pd / 2, B = G.sub(cx, 0, cz), fy = .3;
       B.box(pw + .5, fy, pd + .5, 0, fy / 2, 0, 0x9a7a52); for (const e of [-1, 0, 1]) for (const g of [-1, 1]) B.cyl(.09, 2.5, e * (pw / 2 - .05), fy + 1.25, g * (pd / 2 - .05), BAM, { seg: 6 });
@@ -575,7 +579,7 @@ function apt(K, w, d) {
       hip(Tw.sub(0, Ht, 0), tw, bd * .7, 1.3, snow ? SNOW : TE, { over: .3 }); ft[0].box(.9, Ht - 3.4, .06, 0, 3.2 + (Ht - 3.4) / 2, 0, GL); for (let j = 1; j <= nF; j++) ft[0].box(1.0, .1, .08, 0, fy + j * fH, .02, P.trim); entrance(ft[0], 0, 2.3, 1.2);
       for (const g of [-1, 1]) { const B = G.sub(g * (tw / 2 + ww / 2 - .05), 0, zb + bd / 2), f = block(B, ww, bd, H, W, { pl: fy }), T = B.sub(0, H, 0); flat(T, ww, bd, { ph: .4, cope: P.trim, deck: 0xc8b89a });
         grid([0], (u, y, j) => balc(f[0], u, y + .02, ww - .5, 1.0, TE, { k: 'pick', sp: .16 }), 1); win(f[0], 0, fy + .7, 1.4, 1.4, { lod: 0 }); grid(cols(bd, 3, 1.3), cw(f[g > 0 ? 1 : 3], { w: .8, sh: P.sh[v] })); grid(cols(ww, 2, .8), cw(f[2], { w: .8 }));
-        const D = T.sub(0, .15, 0); if (g > 0) { hip(D.sub(0, 2.2, bd * .15), ww - .8, 2.4, 1.1, snow ? SNOW : 0xb08a4a, { over: .35, t: .1, n: 3, fa: .2, ridge: 0 }); for (const e of [-1, 1]) for (const k of [-1, 1]) D.cyl(.07, 2.2, e * (ww / 2 - .6), 1.1, bd * .15 + k * 1.0, 0x9a7a44, { seg: 6 }); D.box(ww - 1.4, 1.0, .5, 0, .5, bd * .15, 0x7a5a34); D.box(ww - 1.2, .06, .7, 0, 1.03, bd * .15, 0xb08a58); K.table(D, 0, -bd * .25, 0, 3); }
+        const D = T.sub(0, .15, 0); if (g > 0) { hip(D.sub(0, 2.2, bd * .15), ww - .8, 2.4, 1.1, snow ? SNOW : THA, { over: .35, t: .1, n: 3, fa: .2, ridge: 0 }); for (const e of [-1, 1]) for (const k of [-1, 1]) D.cyl(.07, 2.2, e * (ww / 2 - .6), 1.1, bd * .15 + k * 1.0, 0x9a7a44, { seg: 6 }); D.box(ww - 1.4, 1.0, .5, 0, .5, bd * .15, 0x7a5a34); D.box(ww - 1.2, .06, .7, 0, 1.03, bd * .15, 0xb08a58); K.table(D, 0, -bd * .25, 0, 3); }
         else { K.pv(D, 0, bd * .25, 0, ww - .8, PI); K.pv(D, 0, bd * .25 - 1.5, 0, ww - .8, PI); K.tank(D, 0, -bd * .28, 0, .5, .9); K.hvac(D, 0, -bd * .05, 0, .8); } }
       K.palmpot(Y, -1.7, hd - .5); K.palmpot(Y, 1.7, hd - .5); K.lounger(Y, -hw + .7, hd - 1.2, 0); K.parasol(Y, -hw + 1.4, hd - 1.0, 0, 0xe06a3a, .9); K.bike(Y, hw - .9, hd - .5, 0, TE); K.bench(Y, hw - 1.2, hd - 1.2, 0);
     }
@@ -649,7 +653,7 @@ function warehouse(K, w, d) {
       K.jar(Y, -.5, hd - .5, 1.3); K.jar(Y, .1, hd - .45, 1.1); K.jar(Y, .6, hd - .55, .9); for (let i = 0; i < 4; i++) K.sack(Y, -hw + .9 + (i % 2) * .5, hd - .5 - (i >> 1) * .42, 0, i === 1 ? 0xc8a020 : null, 1.1); K.crate(Y, hw - .9, hd - .6, .7); K.crate(Y, hw - .9, hd - .6, .5, .56, .4); K.bench(Y, hw - 2.2, hd - .5, 0, WD);
     }
   } else {
-    const TE = 0x2f8f8a, TH = snow ? SNOW : 0xb08a4a, BAM = 0x9a7a44, buoy = (F, u, n, y = 0, c = 0xe0502a) => { F.sph(.26, u, y + .26, n, c, { seg: 7 }); F.cyl(.04, .2, u, y + .58, n, 0x3a3a3a, { seg: 4 }); };
+    const TE = 0x2f8f8a, TH = snow ? SNOW : THA, BAM = 0x9a7a44, buoy = (F, u, n, y = 0, c = 0xe0502a) => { F.sph(.26, u, y + .26, n, c, { seg: 7 }); F.cyl(.04, .2, u, y + .58, n, 0x3a3a3a, { seg: 4 }); };
     if (v === 0) {
       const bw = w - 2.6, bd = d - 3.6, zb = -hd + .5, x0 = -hw + .5, H = 3.9, B = G.sub(x0 + bw / 2, 0, zb + bd / 2), f = block(B, bw, bd, H, W, { pl: .5 }), rh = bw * .3;
       K.clap(f, H, sh(W, .86), .7, .32); gable(B.sub(0, H, 0, HP), bd, bw, rh, Rf, { wall: W, rib: .5, over: .35, verge: .3, mat: { metal: .35, rough: .5 } });
@@ -736,14 +740,14 @@ function tower(K, w, d) {
     rail(Y, -hw + .2, hw - .2, -.8, hw - .2, 0, .8, W2, { k: 'wall', t: .22, cope: sh(W, 1.12) }); rail(Y, -hw + .2, hw - .2, -hw + .2, .3, 0, .8, W2, { k: 'wall', t: .22, cope: sh(W, 1.12) }); K.jar(Y, hw - .4, hw - .4, .9);
   } else {
     const RD = 0xc8452e, WH = 0xf2efe6, CAP = [RD, RD, 0x2f8f8a, 0x2a2c2e][v];
-    const lantern = (y, r, col) => { G.cyl(r + .5, .12, 0, y + .06, 0, 0x3a3d40, { seg: 12 }); K.ring(G, y + .12, r + .45, .8, 0x3a3d40, 10); G.cyl(r, .35, 0, y + .3, 0, col, { seg: 10 }); G.cyl(r - .04, 1.15, 0, y + 1.05, 0, [0xfff2c0, 0, 0, 0, .55, .2], { seg: 10 }); for (let i = 0; i < 10; i++) { const a = i * TAU / 10 + TAU / 20; G.box(.05, 1.15, .05, Math.sin(a) * r, y + 1.05, Math.cos(a) * r, 0x2a2c2e, { ry: a }); }
+    const lantern = (y, r, col) => { G.cyl(r + .5, .12, 0, y + .06, 0, 0x3a3d40, { seg: 12 }); K.ring(G, y + .12, r + .45, .8, 0x3a3d40, 10); G.cyl(r, .35, 0, y + .3, 0, col, { seg: 10 }); G.cyl(r - .04, 1.15, 0, y + 1.05, 0, GL, { seg: 10 }); for (let i = 0; i < 10; i++) { const a = i * TAU / 10 + TAU / 20, k = a + TAU / 20; G.box(.05, 1.15, .05, Math.sin(a) * r, y + 1.05, Math.cos(a) * r, 0x2a2c2e, { ry: a }); G.box(r * .6, .04, .05, Math.sin(k) * r * .95, y + 1.05, Math.cos(k) * r * .95, 0x2a2c2e, { ry: k }); for (let j = 0; j < 5; j++) G.box(r * (.16 + .1 * Math.sin((j + .5) / 5 * PI)), .1, .02, Math.sin(k) * r * .955, y + .74 + j * .155, Math.cos(k) * r * .955, LAMP, { ry: k }); }
       G.cyl(r + .08, .1, 0, y + 1.66, 0, 0x2a2c2e, { seg: 10 }); G.lathe([[0, 0], [r + .12, 0], [r + .1, .08], [r * .75, .4], [r * .3, .62], [.12, .7], [.12, .82], [0, .82]], 0, y + 1.7, 0, snow ? SNOW : col, { axis: 'y', seg: 10, crease: .9, metal: .3, rough: .4 }); G.sph(.13, 0, y + 2.62, 0, 0x2a2c2e, { seg: 6 }); G.cyl(.02, .7, 0, y + 3.0, 0, 0x2a2c2e, { seg: 4 }); };
     const ports = (ys, rf, a0 = .6) => { ys.forEach((y, i) => { const a = a0 + i * 1.3, r = rf(y); G.box(.3, .55, .1, Math.sin(a) * r, y, Math.cos(a) * r, 0x1a2a36, { ry: a }); G.box(.4, .08, .14, Math.sin(a) * r, y - .32, Math.cos(a) * r, 0xd8d4c8, { ry: a }); }); };
     const hut = (x, z, hw2, hd2) => { const B = G.sub(x, 0, z), f = K.block(B, hw2, hd2, 2.5, WH, { pl: .35 }); K.gable(B.sub(0, 2.5, 0), hw2, hd2, hd2 * .42, snow ? SNOW : RD, { wall: WH, over: .2, verge: .15, n: 3 }); door(f[0], -hw2 * .2, .7, 1.8, 0x2f6f9f, { y: .35, step: 1 }); win(f[0], hw2 * .25, 1.1, .5, .8, { sh: 0x2f6f9f }); win(f[2], 0, 1.1, .5, .8, {}); K.chim(B, hw2 * .25, 0, 2.5 + hd2 * .2, hd2 * .3 + .5, { s: .35, col: WH }); };
     if (v < 2) {
-      const r0 = hw - .55, r1 = r0 * .62, h = 8.4, rf = y => r0 + (r1 - r0) * (y - .5) / (h - .5) + .0; G.cyl(r0 + .25, .5, 0, .25, 0, 0xb8b4a8, { seg: 14 });
-      if (v === 0) K.bands(G, [[r0, .5], [rf(3), 3], [rf(4.6), 4.6], [r1, h]], [WH, RD, WH], { seg: 14 }); else K.bands(G, [.5, 2.1, 3.7, 5.3, 6.9, h].map(y => [rf(y), y]), [RD, WH], { seg: 14 });
-      G.lathe([[0, h - .1], [r1, h - .1], [r1 + .12, h + .15], [r1 + .5, h + .4], [r1 + .5, h + .5], [0, h + .5]], 0, 0, 0, 0xd8d4c8, { axis: 'y', seg: 14, crease: .5 }); lantern(h + .5, r1 - .12, CAP); ports([2.4, 4.3, 6.2], rf);
+      const r0 = hw - .55, r1 = r0 * .62, h = 8.4, rf = y => r0 + (r1 - r0) * (y - .5) / (h - .5) + .0; G.cyl(r0 + .25, .5, 0, .25, 0, 0xb8b4a8, { seg: 26 });
+      if (v === 0) K.bands(G, [[r0, .5], [rf(3), 3], [rf(4.6), 4.6], [r1, h]], [WH, RD, WH], { seg: 26 }); else K.bands(G, [.5, 2.1, 3.7, 5.3, 6.9, h].map(y => [rf(y), y]), [RD, WH], { seg: 26 });
+      G.lathe([[0, h - .1], [r1, h - .1], [r1 + .12, h + .15], [r1 + .5, h + .4], [r1 + .5, h + .5], [0, h + .5]], 0, 0, 0, 0xd8d4c8, { axis: 'y', seg: 26, crease: .5 }); lantern(h + .5, r1 - .12, CAP); ports([2.4, 4.3, 6.2], rf);
       const q = G.sub(0, 0, 0, .6); q.box(.9, 2.0, .5, 0, 1.0, r0 - .05, WH); door(q.sub(0, 0, r0 + .2), 0, .65, 1.7, 0x2f6f9f, { y: .25, step: 1, tr: 0xd8d4c8 }); q.ext([[-.35, 0], [.35, 0], [0, .35]], .9, 0, 2.0, r0 - .05, snow ? SNOW : RD, { bevel: 0 });
       Y.box(.6, .7, .4, -hw + .5, .35, hw - .4, 0x8a9096, MR); K.drum(Y, hw - .4, -hw + .4, 0, RD); rail(Y, -hw + .15, hw - .15, -.6, hw - .15, 0, .7, WH, { sp: .25 });
     } else if (v === 2) {
@@ -803,7 +807,7 @@ function silo(K, w, d) {
       const f = B.sub(0, 0, r - .1); f.box(1.4, 1.5, .7, 0, .75, .1, W); K.arch(f, 0, 1.5, 1.4, .7, .1, W); f.box(.8, 1.1, .1, 0, .65, .45, 0x1a1612); K.arch(f, 0, 1.2, .8, .1, .45, 0x1a1612); K.arch(f, 0, 1.2, 1.0, .06, .45, P.trim); f.box(1.0, .16, .26, 0, .08 + GY, .6, 0x9a8a70); K.jar(Y, hw - .35, hw - .4); K.jar(Y, -hw + .35, hw - .4, .8);
     }
   } else {
-    const TH = snow ? SNOW : 0xb08a4a, BAM = 0x9a7a44, thatch = (F, r, h, y, n = 4) => { const pr = [[0, y - .05], [r * .9, y - .05]]; for (let i = 0; i < n; i++) { const a = i / n, c = (i + 1) / n; pr.push([r * (1 - a), y + h * a + .14], [r * (1 - c) + .02, y + h * c + .04]); } pr.push([0, y + h + .1]); F.lathe(pr, 0, 0, 0, TH, { axis: 'y', seg: 12, crease: .5 }); F.cyl(.12, .3, 0, y + h + .15, 0, sh(TH, .8), { seg: 6, rt: .4 }); };
+    const TH = snow ? SNOW : THA, BAM = 0x9a7a44, thatch = (F, r, h, y, n = 4) => { const pr = [[0, y - .05], [r * .9, y - .05]]; for (let i = 0; i < n; i++) { const a = i / n, c = (i + 1) / n; pr.push([r * (1 - a), y + h * a + .14], [r * (1 - c) + .02, y + h * c + .04]); } pr.push([0, y + h + .1]); F.lathe(pr, 0, 0, 0, TH, { axis: 'y', seg: 12, crease: .5 }); F.cyl(.12, .3, 0, y + h + .15, 0, sh(TH, .8), { seg: 6, rt: .4 }); };
     if (v === 0) {
       const s = hw * 2 - 1.6; for (const e of [-1, 1]) for (const g of [-1, 1]) { G.cyl(.09, 1.6, e * s * .42, .8, g * s * .42, 0x7a5a3a, { seg: 6 }); G.cyl(.3, .08, e * s * .42, 1.56, g * s * .42, 0x6a4a2a, { seg: 8 }); } G.box(s + .3, .14, s + .3, 0, 1.67, 0, 0x8a6a40); const f = K.block(G.sub(0, 1.74, 0), s, s, 1.6, 0xc8a868, {}); for (const q of f) { for (let i = 0; i <= 4; i++) q.box(.07, 1.6, .05, (i / 4 - .5) * (s - .07), .8, .01, BAM); q.box(s, .07, .05, 0, .8, .01, BAM); } f[0].box(.6, .9, .08, 0, .6, .02, 0x6a4a30);
       thatch(G, s * .5 + .75, 2.2, 3.3); const q = G.sub(0, 0, s / 2 + .1); for (const g of [-1, 1]) bar(q, [g * .25, 0, .65], [g * .25, 1.8, .05], .04, BAM); for (let i = 1; i < 6; i++) bar(q, [-.25, i * .3, .65 - i * .1], [.25, i * .3, .65 - i * .1], .03, BAM); K.sack(Y, hw - .4, hw - .4); K.sack(Y, hw - .45, -hw + .45, 0, 0xe8e0c8); K.palmpot(Y, -hw + .8, hw - .8);
@@ -882,7 +886,7 @@ function station(K, w, d) {
       const cx = (x0 + kw + hw) / 2 + .1, cw = hw - .4 - (x0 + kw) - .5, cd = d * .5; for (const e of [-1, 1]) for (const g of [-1, 1]) Y.cyl(.05, 3.0 - g * .25, cx + e * cw / 2, (3.0 - g * .25) / 2, g * cd / 2, WD, { seg: 5 }); G.box(cw + .3, .04, cd + .5, cx, 3.2, 0, snow ? SNOW : FAD, { rx: .12 }); island(cx, 0, 1, 0, FAD); junk(hw - 2.2, -hd + .4); K.jar(Y, hw - .5, hd - .5, 1.1); Y.box(.4, .55, .4, x0 + kw + .35, .28, hd - .5, 0xe8e8e8); Y.cyl(.24, .5, x0 + kw + .35, .8, hd - .5, 0x9ac0d8, { seg: 8, rough: .3 });
     }
   } else {
-    const TE = [0x2f8f8a, 0xd0704a, 0xe8607a, 0x3a6fa8][v], TH = snow ? SNOW : 0xb08a4a, BAM = 0x9a7a44;
+    const TE = [0x2f8f8a, 0xd0704a, 0xe8607a, 0x3a6fa8][v], TH = snow ? SNOW : THA, BAM = 0x9a7a44;
     const kiosk = (x0, zb, kw, kd, H) => { const B = G.sub(x0 + kw / 2, 0, zb + kd / 2), f = block(B, kw, kd, H, W, { pl: .35, plC: P.base }), T = B.sub(0, H, 0); flat(T, kw, kd, { ph: .3, cope: P.trim, deck: 0xc8beaa }); B.box(kw + .14, .4, kd + .14, 0, H - .1, 0, TE); K.shopfront(f[1], 0, .35, kd - 1.6, 2.1, P.trim, { lit: 1 }); win(f[0], 0, 1.1, 1.4, 1.2, { sh: P.sh[v] }); win(f[3], 0, 1.3, .8, .9, {}); door(f[2], 0, .8, 2.0, P.door[v], { y: .35, step: 1 }); K.sign(T.sub(0, 0, kd / 2 - .15), 0, .75, kw * .7, .6, TE, { n: 0, m: 4, txt: 0xffffff }); K.hvac(T, 0, -kd * .2, .15, .7); return { B, f, T }; };
     const scooter = (F, u, n, a, col) => { const Q = F.sub(u, 0, n, a); for (const g of [-1, 1]) Q.torus(.17, .07, g * .5, .22, 0, 'k', { seg: 7 }); Q.box(.7, .1, .26, -.05, .3, 0, col); Q.box(.5, .3, .28, -.3, .5, 0, col); Q.box(.5, .08, .26, -.3, .7, 0, 0x2a2a2a); Q.box(.1, .6, .26, .42, .55, 0, col, { rz: -.2 }); Q.box(.05, .05, .5, .36, .95, 0, 0x2a2a2a); };
     if (v === 0 || v === 2) {
@@ -978,11 +982,27 @@ function ruin(K, w, d) {
 
 const HOUSE = { town: townHouse, adobe: adobeHouse, resort: resortHouse };
 /* port and industrial props */
+/* 20 ft ISO boxes (6.06 x 2.44 x 2.59 m): corrugated walls and roof in a frame of posts, rails and corner castings */
+function iso(b, x, y, z, L, c, k, flip) {
+  const W = 2.36, H = 2.5, m = { metal: .3, rough: .62, bevel: 0 }, fr = sh(c, .72), n = Math.round(L / .42), WHT = 0xdcd9ce;
+  b = b.sub(x, y, z, flip ? PI : 0);
+  b.box(W - .06, H - .06, L - .06, 0, H / 2, 0, sh(c, .82), m);
+  for (let i = 0; i < n; i++) b.box(W, H, L / n * .56, 0, H / 2, (i - (n - 1) / 2) * (L - .3) / n, c, m);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) { b.box(.16, H + .04, .16, sx * (W / 2 - .05), H / 2, sz * (L / 2 - .06), fr, m); for (const q of [.07, H]) b.box(.2, .14, .22, sx * (W / 2 - .06), q, sz * (L / 2 - .08), 0x3a3d40, m); }
+    for (const q of [.07, H]) b.box(.09, .12, L, sx * (W / 2 - .01), q, 0, fr, m);
+    if (k % 3) b.box(.02, k % 3 === 1 ? .5 : .9, k % 3 === 1 ? L * .56 : .9, sx * (W / 2 + .03), H * .62, k % 3 === 1 ? 0 : -L * .24, WHT, { ...m, rough: .8 });
+    b.box(.02, .26, .5, sx * (W / 2 + .035), H - .34, L / 2 - .55, WHT, { ...m, rough: .8 });
+  }
+  for (const q of [.07, H]) for (const sz of [-1, 1]) b.box(W, .13, .12, 0, q, sz * (L / 2 - .04), fr, m);
+  b.box(W - .28, H - .2, .05, 0, H / 2, L / 2 - .02, sh(c, .92), m); b.box(.035, H - .2, .06, 0, H / 2, L / 2, 0x1c1e20, m);
+  for (const q of [-.84, -.32, .32, .84]) { b.box(.045, H - .16, .05, q, H / 2, L / 2 + .04, 0xaeb2b5, m); b.box(.24, .05, .04, q + (q > 0 ? -.1 : .1), .98, L / 2 + .07, 0xaeb2b5, m); }
+}
 function containers(K, w, d) {
-  const { G, R } = K, cols = [0xb5462e, 0x2f6fa8, 0x3e7d4a, 0xc9a23a, 0x8a8f94, 0xd8d4c8, 0x7a3b2a, 0x274a66], n = Math.max(1, Math.floor((w - .3) / 2.55)), rows = d >= 12 ? [-3.15, 3.15] : [0], L = Math.min(6.05, d - .5);
+  const { G, R } = K, cols = [0xa8432c, 0x2f6190, 0x3e7350, 0xb48f36, 0x7f868b, 0xb9b5a8, 0x6c3528, 0x274a66, 0x9c5a2a], n = Math.max(1, Math.floor((w - .3) / 2.55)), rows = d >= 12 ? [-3.15, 3.15] : [0], L = Math.min(6.05, d - .5);
   for (const z of rows) for (let i = 0; i < n; i++) {
     const x = (i - (n - 1) / 2) * 2.55, st = 1 + Math.floor(R() * 3);
-    for (let j = 0; j < st; j++) { const c = cols[Math.floor(R() * cols.length)]; G.box(2.4, 2.5, L, x, 1.25 + j * 2.56, z, c, { metal: .35, rough: .6 }); G.box(2.2, 2.2, .04, x, 1.25 + j * 2.56, z + L / 2 + .01, sh(c, .8), { bevel: 0 }); for (const s of [-.55, .55]) G.box(.05, 2.2, .06, x + s, 1.25 + j * 2.56, z + L / 2 + .04, 0xb8bcc0, { bevel: 0 }); }
+    for (let j = 0; j < st; j++) { const c = cols[Math.floor(R() * cols.length)], k = Math.floor(R() * 9); iso(G, x + (R() - .5) * .07, j * 2.56, z + (R() - .5) * .12, L, c, k, k > 5); }
   }
 }
 function tank(K, w, d) {
