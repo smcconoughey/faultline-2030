@@ -178,7 +178,7 @@ impl Pad {
         // Thirty-three engines up, thirteen then three on the way down.
         let (power, wide, long) = if t < STAGE && t > LIGHT {
             let k = ease(LIGHT, LIGHT + 0.7, t);
-            (k, 0.52, 3.0 + 4.0 * ease(0.0, 5.0, t))
+            (k, 0.52, 3.5 + 5.5 * ease(0.0, 5.0, t))
         } else if landing && s > 0.0 && s < 7.0 {
             let few = ease(3.2, 2.6, s);
             (1.0, 0.4 - 0.22 * few, 5.4 - 2.4 * few)
@@ -193,9 +193,9 @@ impl Pad {
             let flick = 0.92 + 0.08 * (v.now * 61.0).sin();
             let (a, l) = (hull(0.05), long * flick);
             let hold = v.dt * 2.2;
-            fx.beam(a, a + tail * l * 0.42, wide * 1.7, hold, [2.6, 2.0, 1.35], 0.95 * power);
-            fx.beam(a + tail * l * 0.2, a + tail * l * 0.75, wide * 1.5, hold, [2.1, 1.05, 0.6], 0.7 * power);
-            fx.beam(a + tail * l * 0.5, a + tail * l * 1.25, wide * 1.25, hold, [1.0, 0.5, 0.95], 0.4 * power);
+            fx.beam(a, a + tail * l * 0.5, wide * 3.0, hold, [2.6, 2.0, 1.35], 0.95 * power);
+            fx.beam(a + tail * l * 0.2, a + tail * l * 0.85, wide * 2.7, hold, [2.1, 1.05, 0.6], 0.7 * power);
+            fx.beam(a + tail * l * 0.5, a + tail * l * 1.35, wide * 2.4, hold, [1.0, 0.5, 0.95], 0.5 * power);
             fx.glow(a + tail * 0.3, Vec3::ZERO, hold, wide * 3.0, wide * 2.6, [2.2, 1.5, 0.9], 0.8 * power);
             for _ in 0..fx.often(dt * 34.0 * power) {
                 let j = to(Vec3::new(fx.rnd(-0.4, 0.4), 0.0, fx.rnd(-0.4, 0.4))) * wide;
@@ -215,13 +215,13 @@ impl Pad {
         if wet > 0.0 {
             let hot = near * power;
             for side in [-1.0, 1.0] {
-                for _ in 0..fx.often(dt * 24.0 * wet) {
+                for _ in 0..fx.often(dt * 26.0 * wet) {
                     let mouth = at(Vec3::new(BOOSTER.x + fx.rnd(-0.6, 0.6), fx.rnd(0.3, 1.0), BOOSTER.z + side * fx.rnd(1.6, 2.4)));
-                    let push = to(Vec3::new(fx.rnd(-2.6, 2.6), fx.rnd(0.3, 2.4), side * fx.rnd(4.0, 11.0))) * (0.4 + 0.6 * hot);
-                    let life = fx.rnd(3.5, 6.5);
+                    let push = to(Vec3::new(fx.rnd(-2.6, 2.6), fx.rnd(0.3, 2.4), side * fx.rnd(5.0, 15.0))) * (0.35 + 0.65 * hot);
+                    let life = fx.rnd(4.5, 8.5);
                     let warm = hot * fx.rnd(0.0, 0.8);
                     let c = [0.95, 0.93 - 0.14 * warm, 0.91 - 0.38 * warm];
-                    fx.smoke(mouth, push, life, 0.9, fx.rnd(3.6, 5.8), c, 0.62, 0.45, 0.95);
+                    fx.smoke(mouth, push, life, 1.0, fx.rnd(4.4, 7.6), c, 0.66, 0.5, 0.9);
                 }
                 for _ in 0..fx.often(dt * 13.0 * hot) {
                     let mouth = at(Vec3::new(BOOSTER.x, 0.5, BOOSTER.z + side * 1.4));
@@ -234,7 +234,7 @@ impl Pad {
                 let a = fx.rnd(0.0, std::f32::consts::TAU);
                 let r = Vec3::new(a.cos(), 0.0, a.sin());
                 let life = fx.rnd(3.0, 5.5);
-                fx.smoke(at(BOOSTER - Vec3::Y * 0.4) + r * 1.1, r * fx.rnd(1.5, 4.5) + Vec3::Y * fx.rnd(0.4, 2.0), life, 0.8, fx.rnd(3.0, 4.6), [0.95, 0.92, 0.89], 0.55, 0.4, 0.9);
+                fx.smoke(at(BOOSTER - Vec3::Y * 0.4) + r * 1.1, r * fx.rnd(1.5, 4.5) + Vec3::Y * fx.rnd(0.4, 2.0), life, 0.9, fx.rnd(3.6, 5.6), [0.95, 0.92, 0.89], 0.58, 0.4, 0.9);
             }
             if hot > 0.05 && fx.often(dt * 9.0) > 0 {
                 fx.ground_glow(at(Vec3::new(BOOSTER.x, 0.0, BOOSTER.z)), 5.0 + 5.0 * hot, 0.3);
