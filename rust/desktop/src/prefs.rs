@@ -36,8 +36,13 @@ pub struct Prefs {
     pub scroll: f32,
     /// Scroll when the pointer touches the screen edge.
     pub edge_scroll: bool,
-    /// Graphics Low: no ambient occlusion or bloom (older or weaker GPUs).
-    pub low_graphics: bool,
+    /// Graphics: 0 Low, 1 Medium, 2 High, 3 Ultra (see `post::Quality`).
+    pub graphics: u8,
+    /// The old two-way setting, still read from older files.
+    #[serde(skip_serializing)]
+    low_graphics: bool,
+    /// Class badges over units when the camera is high.
+    pub badges: bool,
     /// Shake the camera when something big goes off near it.
     pub shake: bool,
     /// Brighten the picture for a moment on the biggest hits.
@@ -70,7 +75,9 @@ impl Default for Prefs {
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
+            graphics: 2,
             low_graphics: false,
+            badges: true,
             shake: true,
             flashes: true,
             color: 0,
@@ -82,6 +89,10 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    /// Graphics on Low: fewer props and particles, plainer ground.
+    pub fn low(&self) -> bool {
+        self.graphics == 0
+    }
     pub fn levels(&self) -> crate::audio::Levels {
         crate::audio::Levels {
             master: self.master,
@@ -93,6 +104,7 @@ impl Prefs {
         }
     }
     fn sanitize(&mut self) {
+        self.graphics = self.graphics.min(3);
         if self.color >= faultline_core::MAX_COLORS {
             self.color = 0;
         }
@@ -135,14 +147,19 @@ static PREFS: Mutex<Option<Prefs>> = Mutex::new(None);
 /// tank and a truck are told apart at a glance from battle height.
 pub const UNIT_SCALE: f32 = 1.25;
 /// Current settings revision. 1: unit size default raised from 100% to
-/// [`UNIT_SCALE`] (a file still at the old default gets the new one).
-const REV: u8 = 1;
+/// [`UNIT_SCALE`] (a file still at the old default gets the new one). 2: graphics
+/// have four levels, not two.
+const REV: u8 = 2;
 
 impl Prefs {
     fn migrate(mut self) -> Self {
         if self.rev < 1 && (self.unit_scale - 1.0).abs() < 0.001 {
             self.unit_scale = UNIT_SCALE;
         }
+        if self.rev < 2 && self.low_graphics {
+            self.graphics = 0;
+        }
+        self.low_graphics = false;
         self.rev = REV;
         self
     }
@@ -174,6 +191,9 @@ pub fn get() -> Prefs {
         }
         if let Some(v) = std::env::var("FL_VOLUME").ok().and_then(|v| v.parse().ok()) {
             p.master = v;
+        }
+        if let Some(v) = std::env::var("FL_GRAPHICS").ok().and_then(|v| v.parse().ok()) {
+            p.graphics = v;
         }
         if let Some(v) = std::env::var("FL_VISION").ok().and_then(|v| v.parse().ok()) {
             p.vision = v;
@@ -429,11 +449,10 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
 
     row(ui, "Graphics", |ui| {
-        if ui.selectable_label(!p.low_graphics, "High").clicked() {
-            p.low_graphics = false;
-        }
-        if ui.selectable_label(p.low_graphics, "Low").clicked() {
-            p.low_graphics = true;
+        for (k, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(p.graphics) == k, name).clicked() {
+                p.graphics = k as u8;
+            }
         }
     });
 
@@ -494,6 +513,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         );
     });
     row(ui, "", |ui| {
+        ui.checkbox(&mut p.badges, "Class badges over units when zoomed out");
         ui.checkbox(&mut p.shake, "Shake the camera on big explosions");
     });
     row(ui, "", |ui| {
@@ -536,8 +556,8 @@ pub fn crash_guard() -> Option<String> {
     let _ = std::fs::write(&marker, b"running");
     if crashed {
         let mut p = get();
-        if !p.low_graphics {
-            p.low_graphics = true;
+        if p.graphics > 0 {
+            p.graphics = 0;
             set(p);
             return Some("The last session ended unexpectedly, so graphics are now on Low. You can change this in Options.".into());
         }

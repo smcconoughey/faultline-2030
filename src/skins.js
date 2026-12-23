@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { flagAt, paintFlags } from './flagart.js';
 
 /* Painted atlas for people. Each kit owns a 512×512 block of tiling materials: uniform cloth, trousers, webbing, helmet cover
    and a screen. Two shared blocks hold faces (multiplied by the skin colour) and civilian cloth (multiplied by the dye).
@@ -11,6 +12,9 @@ const REG = { cloth: [0, 0, 352, 352], legs: [0, 352, 352, 160], web: [352, 0, 1
 ['denim', 'knit', 'check', 'weave', 'hair', 'stripe'].forEach((n, i) => { REG[n] = [(i % 3) * 170, (i / 3 | 0) * 170, 170, 170]; });
 FACES.forEach((n, i) => { REG[n] = [(i & 3) * FW, (i >> 2) * FH, FW, FH]; });
 export const uvOf = (kit, reg, u, v) => { const o = ORG(Math.max(0, KITS.indexOf(kit))), r = REG[reg]; return [(o[0] + r[0] + 2 + Math.min(1, Math.max(0, u)) * (r[2] - 4)) / SW, 1 - (o[1] + r[1] + 2 + (1 - Math.min(1, Math.max(0, v))) * (r[3] - 4)) / SZ]; };
+
+/* u along the fly, v up from the foot of the flag */
+export const flagUV = (n, u, v) => { const o = flagAt(n); return [(o[0] + 2 + u * 252) / SW, 1 - (o[1] + 2 + (1 - v) * 124) / SZ]; };
 
 /* pat: multi = brushed multi-terrain, digi = pixel, flora = Russian pixel flora, leaf = leaf print, plain */
 const LOOK = {
@@ -94,6 +98,7 @@ function paint(cv) {
   region(REG.hair, (w, h) => { g.fillStyle = '#b8b4b0'; g.fillRect(0, 0, w, h); for (let i = 0; i < 520; i++) { const x = R() * w, y = R() * h; line([[x, y], [x + rr(-5, 5), y + rr(22, 60)]], i & 1 ? 'rgba(255,255,255,.3)' : 'rgba(0,0,0,.26)', rr(.8, 2)); } });
   region(REG.stripe, (w, h) => { g.fillStyle = '#e2e0dc'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 14) { g.fillStyle = 'rgba(30,40,80,.32)'; g.fillRect(x, 0, 4, h); } worn(w, h, .7); });
   g.restore();
+  paintFlags(g);
   /* thread grain on the cloth, coarse steps so the sheet still packs well */
   const im = g.getImageData(0, 0, SW, SZ), d = im.data, fx = ORG(13);
   for (let y = 0; y < SZ; y++) for (let x = 0; x < SW; x++) { if (y >= fx[1] && x >= fx[0] && x < fx[0] + 512) continue; const i = (y * SW + x) * 4, n = [.94, 1, 1.05][R() * 3 | 0]; d[i] *= n; d[i + 1] *= n; d[i + 2] *= n; }

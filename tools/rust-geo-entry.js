@@ -4,7 +4,8 @@
 import { gzipSync } from 'node:zlib';
 import { unitModel } from '../src/models_units.js';
 import { bldModel } from '../src/models_bld.js';
-import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel, planeModel } from '../src/models_world.js';
+import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel } from '../src/models_world.js';
+import { TREES } from '../src/trees.js';
 import { U, B } from '../src/data.js';
 import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
@@ -16,6 +17,8 @@ import { airshipModel } from '../src/units/airships.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
 import { personModel, NPEOPLE } from '../src/units/people.js';
+import { POWERS, powersModel } from '../src/units/powers_models.js';
+import { birdModel, BIRDKINDS } from '../src/units/wildlife.js';
 import { lodErrors, simplify, packVerts, packFull, packLod } from './lods.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -167,12 +170,12 @@ export function exportModels() {
   /* airships (rust/data/airships.json): Atlant-B bombardment airship, spy balloon */
   for (const [id, d] of Object.entries(AIRSHIPS.units)) model('u:' + id, airshipModel({ ...d, id }));
   for (const f of Object.keys(NAVAL.names)) model(`b:${f}_navalyard`, navalYardModel({ id: `${f}_navalyard`, f, size: NAVAL.building.size }));
-  const trees = new Set(); for (const b of Object.values(BIOMES)) for (const [t] of b.trees) trees.add(t);
-  for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
+  for (const t of Object.keys(TREES)) geo('tree:' + t, treeGeo(t), kindTree);
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);
   for (const L of Object.values(CLUTTER)) for (const [k, hex] of L) geo('clutter:' + k + ':' + hex.toString(16), clutterGeo(k, hex), kindTree);
   for (const [id, d] of Object.entries(BONUS.buildings)) model('b:' + id, bonusModel(id, d.size));
   for (let k = 0; k < NPEOPLE; k++) model('civ:person' + k, personModel(k));
+  for (const k of BIRDKINDS) model('life:' + k, birdModel(k));
   model('prop:bridge', bridgeModel());
   model('pile', pileModel()); model('scrap', scrapPile()); model('chute', chuteModel()); model('crate', crateModel()); model('rally', rallyModel());
   /* civilian buildings used by the maps (exportMaps runs first and lists them), each with its grey foundation slab */
@@ -180,7 +183,8 @@ export function exportModels() {
     const m = civModel(style, type, cw, cd, v, snow), slab = solid([[new THREE.BoxGeometry(cw - .6, 3, cd - .6), 0x77736a, 0, -1.4]]);
     model(id, { meta: m.meta, parts: [...m.parts, { name: 'found', geo: slab }] });
   }
-  for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
+  /* aircraft and weapons of the commander powers */
+  for (const k of Object.keys(POWERS)) model('pw:' + k, powersModel(k));
   /* packed as a few separate gzip streams of whole models, so the game can unpack them side by side */
   const tris = [0, 0, 0], done = [];
   for (const [id, meta, parts, kind] of list) {

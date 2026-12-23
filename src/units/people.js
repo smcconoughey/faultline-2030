@@ -82,7 +82,7 @@ export function personModel(k) {
 const made = new Map();
 function stamp(b, key, build, M, legs = true) {
   let L = made.get(key); if (!L) { const m = new MB(); m.grime = -1e9; build(m); L = []; for (const [n, gs] of m.parts) for (const g of gs) { const c = g.clone(); c.translate(...m.info[n].pivot); c.userData.leg = n.startsWith('leg'); L.push(c); } made.set(key, L); }
-  const pv = b.info[b.cur].pivot, T = new THREE.Matrix4().makeTranslation(-pv[0], -pv[1], -pv[2]).multiply(M); for (const g of L) if (legs || !g.userData.leg) { const c = g.clone(); c.applyMatrix4(T); b.parts.get(b.cur).push(c); }
+  const pv = b.info[b.cur].pivot, T = new THREE.Matrix4().makeTranslation(-pv[0], -pv[1], -pv[2]).multiply(M); for (const g of L) if (legs || !g.userData.leg) { const c = g.clone(); c.applyMatrix4(T); c.userData = { whole: 1 }; b.parts.get(b.cur).push(c); }
 }
 /* gunner standing with both hands on the grips, which are at `grip` with the feet at the origin */
 export function gunner(b, id, x, y, z, grip, o = {}) {
