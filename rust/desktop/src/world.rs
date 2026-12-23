@@ -864,6 +864,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     });
     m.world.trail.begin(&m.map_id);
     let t_push = Instant::now();
+    let (ids, hulls): (Vec<EntityId>, Vec<crate::spread::Hull>) = g
+        .entities
+        .values()
+        .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && sees(e))
+        .filter_map(|e| {
+            let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
+            let r = cat::n(d, "r") as f32 * crate::prefs::unit_scale() * 0.95;
+            Some((e.id, crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r }))
+        })
+        .unzip();
+    let steps: std::collections::HashMap<EntityId, (f32, f32)> = ids.into_iter().zip(crate::spread::apart(&hulls)).collect();
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -947,9 +958,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             v.fl.track(x, z, dx, dz, moved, time, airborne)
         } else if walks {
             v.gait.glide(x, z, time)
-        } else {
+        } else if building {
             (x, z)
+        } else {
+            let to = steps.get(&e.id).copied().unwrap_or_default();
+            let k = (dt * 2.5).min(1.0);
+            v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
+            (x + v.step.0, z + v.step.1)
         };
+        let gy = if v.step == (0.0, 0.0) { gy } else { ground(g, x, z) };
         // Turret toward the attack target, or whatever it last shot at.
         let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim_at = match &e.order {
@@ -1641,9 +1658,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Trench cover, drawn on the ground: a band along each line in its
     // side's colour and what it takes off incoming fire. Infantry inside
     // take that much less damage, so a trench reads as a place to hold.
+    // Shown while it matters: the pointer is on it, or soldiers who could
+    // use it are selected.
+    let foot_picked = !m.spectate && sel.iter().filter_map(|id| g.entities.get(id)).any(|e| cat::def_of(e).is_some_and(|d| cat::s(d, "mk") == "inf"));
+    let pointed = m.world.ground;
     for t in g.trenches.iter().filter(|t| trench_cover.contains(&t.id)) {
         let stage = t.stage();
         if stage == faultline_core::sim::DigStage::None || t.slots.len() < 2 {
+            continue;
+        }
+        let on_it = pointed.is_some_and(|(px, pz)| t.slots.iter().any(|s| (s.0 as f32 / 1000.0 - px).hypot(s.1 as f32 / 1000.0 - pz) < 4.0));
+        if !on_it && !foot_picked {
             continue;
         }
         let tm = g.players.get(t.owner).map_or(255, |p| p.team);
@@ -2884,11 +2909,13 @@ pub struct View {
     recoil_at: f32,
     /// How someone on foot is moving.
     gait: crate::gait::Gait,
+    /// Sideways step out of its neighbours (see spread.rs).
+    step: (f32, f32),
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default() }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default(), step: (0.0, 0.0) }
     }
 }
 

@@ -335,14 +335,16 @@ fn down(uv: vec2<f32>, first: bool) -> vec3<f32> {
 
 /* ---------- to the screen ---------- */
 
-fn aces(c0: vec3<f32>) -> vec3<f32> {
-  var c = max(c0, vec3(0.0)) * g.sun.w / 0.6;
-  let mi = mat3x3<f32>(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-  let mo = mat3x3<f32>(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-  c = mi * c;
-  let a = c * (c + 0.0245786) - 0.000090537;
-  let b = c * (0.983729 * c + 0.4329510) + 0.238081;
-  return clamp(mo * (a / b), vec3(0.0), vec3(1.0));
+// Film response: straight through the middle so colours stay as lit, a soft
+// toe that keeps shapes in the shade, a long shoulder for fire and glare.
+// shader.wgsl's srgb_to_hdr undoes it.
+fn film(c0: vec3<f32>) -> vec3<f32> {
+  let x = max(c0, vec3(0.0)) * g.sun.w * 1.25;
+  let toe = 0.2 * pow(x / 0.2, vec3(1.3));
+  let over = 1.0 + (x - 0.376) / 1.248;
+  let top = 1.0 - 0.624 / (over * over);
+  let low = mix(toe, x, smoothstep(vec3(0.0), vec3(0.2), x));
+  return clamp(select(low, top, x > vec3(0.376)), vec3(0.0), vec3(1.0));
 }
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
@@ -391,7 +393,7 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     hdr += g.sun_col.rgb * textureSampleLevel(t_c, s_lin, uv, 0.0).r * p.on.z;
   }
 
-  var c = to_srgb(aces(hdr));
+  var c = to_srgb(film(hdr));
 
   // The map's own grade: shadow and highlight tint, saturation, contrast.
   let l = lum(c);

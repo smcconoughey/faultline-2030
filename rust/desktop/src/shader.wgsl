@@ -96,12 +96,11 @@ fn srgb_dec(c: vec3<f32>) -> vec3<f32> {
 }
 
 // Convert an sRGB target palette colour (fog / mist) to linear HDR radiance
-// whose ACES-tonemapped output matches that sRGB colour seamlessly.
+// that the film curve in post.wgsl turns back into that colour.
 fn srgb_to_hdr(s: vec3<f32>) -> vec3<f32> {
   let y = min(srgb_dec(s), vec3(0.95));
-  let u = (0.433 * y + sqrt(max(0.1875 * y * y + 0.952 * y * (1.0 - 0.984 * y), vec3(0.0))))
-    / max(2.0 * (1.0 - 0.984 * y), vec3(0.05));
-  return u * 0.6 / max(g.sun.w, 0.1);
+  let u = select(y, 0.376 + (sqrt(0.624 / (1.0 - y)) - 1.0) * 1.248, y > vec3(0.376));
+  return u / (1.25 * max(g.sun.w, 0.1));
 }
 
 // Fast 4-tap shadow lookup for vertex shaders (weather / smoke).
@@ -1136,8 +1135,8 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
     return mix(a.rgb, b, smoothstep(0.12, 0.2, sin(o.z * 1.55 + o.x * 0.75 + o.y * 0.9 + w * 2.0)));
   }
   if (pat < 3.5) {
-    let m = mix(a.rgb, c, smoothstep(0.55, 0.57, fb3(o * k * 0.8 + 47.0)));
-    return mix(m, b, smoothstep(0.5, 0.52, fb3(o * k * 0.75 + 11.0)));
+    let m = mix(a.rgb, c, smoothstep(0.52, 0.54, fb3(o * k * 1.9 + 77.0)));
+    return mix(m, b, smoothstep(0.5, 0.52, fb3(o * k * 1.73 + 80.0)));
   }
   if (pat < 4.5) {
     let m = mix(a.rgb, b, smoothstep(0.47, 0.5, fb3(o * k * 1.3 + 11.0)));
