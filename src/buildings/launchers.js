@@ -8,7 +8,7 @@ const RAM = [0xb9bfc4, 0, 0, .9, 0, .28], HOSE = 0x17181a, PALE = flat(0xcfc7ae,
 /* draws fn at k units a metre, turned by a, its origin on the pad at height y; parts that aim keep facing +z */
 export function stand(b, y, k, a, fn, o = {}) {
   const n = new Map([...b.parts].map(([q, l]) => [q, l.length])), g0 = b.grime; b.grime = .5; fn(b); b.grime = g0; b.part('body');
-  const S = new THREE.Matrix4().makeScale(k, k, k), R = new THREE.Matrix4().makeRotationY(a), at = p => new THREE.Vector3(p[0], p[1], p[2] + (o.dz || 0)).multiplyScalar(k).applyMatrix4(R).add(new THREE.Vector3(0, y, 0)).toArray();
+  const S = new THREE.Matrix4().makeScale(k, k, k), R = new THREE.Matrix4().makeRotationY(a), at = p => new THREE.Vector3(p[0], p[1], p[2] + (o.dz || 0)).multiplyScalar(k).applyMatrix4(R).add(new THREE.Vector3(o.x || 0, y, o.z || 0)).toArray();
   for (const [q, l] of b.parts) {
     const i = b.info[q], fresh = !n.has(q), aim = fresh && !o.fixed; let M;
     if (fresh) { const root = i.parent && b.info[i.parent] && !o.fixed ? i.parent : null; i.raw = i.pivot; i.pivot = root ? i.raw.map((v, j) => b.info[root].pivot[j] + (v - b.info[root].raw[j]) * k) : at(i.raw); M = aim ? S : R.clone().multiply(S); }
@@ -277,4 +277,19 @@ export function lightgun(b) {
       for (let i = 0; i < 9; i++) b.lathe([[.066, -.03], [.092, -.012], [.092, .012], [.066, .03]], s * .31, .05, -.04 + i * .06, BLK, { seg: 12, crease: .9 }); b.cyl(.07, .05, s * .31, .05, -.1, GN, { rx: HP, seg: 12 }); b.cyl(.075, .05, s * .31, .05, .5, GN, { rx: HP, seg: 12 }); b.cyl(.026, .56, s * .31, .05, .8, STL, { rx: HP, seg: 8 }); bx(b, .2, .06, .06, s * .24, .05, 1.08, GN, .01); });
   });
   b.meta.muzzle = [0, 1.15 + 4.25 * Math.sin(.35), -.05 + 4.25 * Math.cos(.35)]; b.meta.recoil = .5; b.meta.h = 2.6;
+}
+
+/* ---------- Storm Shadow on its container base: 5.1 m long, body 0.63 x 0.48 m, wings folded back along the top ---------- */
+const SSG = flat(0x687078, .5, .15), SSD = flat(0x545b62, .55, .15), ALU = [0xc3c6c6, 0, 0, .55, 0, .4], OLV = flat(0x4d5140, .7, .1), STC = flat(0xd8b53a, .6, 0);
+export function stormshadow(b) {
+  /* olive base with its stencils, aluminium cradle, two saddles */
+  bx(b, 1.0, .2, 4.7, 0, .14, 0, OLV, .02); bx(b, 1.1, .04, 4.8, 0, .03, 0, OLV, .008); S2(s => { for (const z of [-1.7, -.6, .6, 1.5]) b.box(.012, .09, .22, s * .503, .15, z, STC, { bevel: 0 }); for (const z of [-2.0, -1.2, 0, 1.0, 2.0]) b.box(.03, .16, .05, s * .505, .14, z, 'd', { bevel: 0 }); bx(b, .07, .14, 4.0, s * .27, .32, 0, ALU, .01); }); for (const x of [-.33, -.11, .11, .33]) b.cyl(.05, .02, x, .15, 2.36, BLK, { rx: HP, seg: 8 }); for (const z of [-1.9, -.9, 0, .9, 1.9]) bx(b, .5, .08, .1, 0, .32, z, ALU, .008);
+  for (const z of [-.95, .75]) { bx(b, .66, .07, .16, 0, .42, z, ALU, .01); S2(s => chunk(b, [[s * .2, .44, z - .07], [s * .34, .44, z - .07], [s * .2, .44, z + .07], [s * .34, .44, z + .07], [s * .29, .74, z - .05], [s * .35, .74, z - .05], [s * .29, .74, z + .05], [s * .35, .74, z + .05]], flat(0x9a8a62, .6, .2), .006)); }
+  b.at(0, .74, .02, 0, () => {
+    const sec = (z, w, h, y) => ({ at: z, pts: [[-.39, .5], [.39, .5], [.5, .16], [.42, -.22], [.28, -.5], [-.28, -.5], [-.42, -.22], [-.5, .16]].map(q => [q[0] * w, y + q[1] * h]) });
+    b.loft([sec(-2.55, .26, .24, .05), sec(-2.15, .46, .38, .04), sec(-1.6, .62, .48, 0), sec(1.25, .63, .48, 0), sec(1.7, .54, .42, -.01), sec(2.2, .28, .24, -.03), sec(2.5, .06, .05, -.05)], 0, 0, 0, SSG, { crease: .3 }); b.loft([sec(1.24, .645, .495, 0), sec(1.21, .645, .495, 0)], 0, 0, 0, STC, { crease: .3 }); b.sph(.03, 0, -.05, 2.5, BLK, { seg: 8 }); b.cyl(.1, .03, 0, .05, -2.55, BLK, { rx: HP, seg: 12 });
+    S2(s => { plate(b, [[-1.95, .245], [-.35, .245], [-.35, .28], [-1.95, .28]], s * .02, s * .25, SSD, .006); b.box(.012, .03, 1.2, s * .315, .09, -.1, SSD, { bevel: 0 });
+      b.at(s * .24, .2, -1.95, [0, 0, -s * .2], () => plate(b, [[-.24, 0], [.24, 0], [.02, .33], [-.2, .33]], -.012, .012, SSD, .004)); b.at(s * .24, 0, -1.95, [0, 0, -s * 1.75], () => plate(b, [[-.24, 0], [.24, 0], [0, .38], [-.2, .38]], -.012, .012, SSD, .004)); });
+    b.cyl(.09, .012, 0, .285, -.45, 'd', { seg: 10 }); b.box(.2, .02, .34, 0, .25, .35, SSD, { bevel: 0 }); b.box(.012, .06, .05, .325, .06, .1, [0xc0392b, 0, 0, 0, 0, .6], { bevel: 0 });
+  });
 }
