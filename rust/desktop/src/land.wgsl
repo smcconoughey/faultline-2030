@@ -357,7 +357,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   col = col * land.rgb;
 
   // Rock, wherever it is steep too.
-  let steep = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
+  let steep0 = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
+  // Pond banks are earth, not rock.
+  let steep = steep0 * mix(smoothstep(1.4, 2.4, wp.y), 1.0, max(g.deep.w, f32(!green)));
   let rocky = max(sp.g, steep);
   var pert = vec3(pn.x, 0.0, pn.y);
   if (rocky > 0.01) {

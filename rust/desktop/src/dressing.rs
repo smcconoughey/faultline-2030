@@ -104,7 +104,7 @@ fn near_road(w: &World, x: f32, z: f32, r: f32, thresh: f32) -> bool {
 /// Ground cover + static world light bulbs returned by `ground_cover`.
 pub struct Cover {
     pub draws: Vec<Draw>,
-    /// Warm streetlamp luminaire bulbs `(x, y, z, radius)` for dynamic PBR lighting.
+    /// Warm streetlamp luminaire bulbs `(x, y, z, brightness)` for dynamic PBR lighting.
     pub lamps: Vec<[f32; 4]>,
 }
 
@@ -120,6 +120,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     let rock = w.bio_rgb("rock");
     let mut out = Vec::with_capacity(8192);
     let mut lamps: Vec<[f32; 4]> = Vec::with_capacity(128);
+    // Street lamps show only where the sun is low or weak.
+    let lit = sstep(1.35, 0.7, look.sun_i * look.sun_el.to_radians().sin());
     let mut poles: Vec<(Vec3, Vec3)> = Vec::with_capacity(128);
 
     // Spatial keepout list `(x, z, radius)` for placed solid props so walls,
@@ -585,7 +587,12 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             ok
         };
         for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
-            put_xform(&mut out, p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
+        let tree = |x: f32, z: f32| pick_tree(hash(x, z, 611), x, z);
+        let hedges = land.country.hedges(w, look, &tree, &mut free);
+        for p in hedges.into_iter().chain(crate::roadside::shore(w, look, rock, &mut free)) {
+            put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
     }
 
@@ -658,7 +665,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 if near_town && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
                     put(&mut out, "env:lamp", fx, y - 0.06, fz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                     // Register warm luminaire bulb position directly over road edge for dynamic lighting.
-                    lamps.push([fx + tx * 1.32, y + 5.25, fz + tz * 1.32, 16.5]);
+                    if lit > 0.02 {
+                        lamps.push([fx + tx * 1.32, y + 5.25, fz + tz * 1.32, lit]);
+                    }
                     road_fixtures.push((fx, fz, 0));
                     placed.push((fx, fz, 1.1));
                 } else if drop_behind && !near_fixture(&road_fixtures, fx, fz, 1, 13.0) {
@@ -758,14 +767,16 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 let (gx, gz) = (ix as f32 * step - w.half, iz as f32 * step - w.half);
                 let thicket = vnoise(gx / 18.0, gz / 18.0, 601) * 0.65
                     + vnoise(gx / 7.0, gz / 7.0, 602) * 0.35;
-                let base_p = match biome {
-                    "desert" => 0.16,
-                    "tropical" => 0.44,
-                    _ => 0.32,
+                // Copses with open ground between them, not an even scatter.
+                let p = match biome {
+                    "desert" => 0.3 * sstep(0.26, 0.70, thicket),
+                    "tropical" => 0.05 + 0.72 * sstep(0.48, 0.66, thicket),
+                    _ => 0.02 + 0.74 * sstep(0.54, 0.68, thicket),
                 };
-                if hash(gx, gz, 603) > base_p * sstep(0.26, 0.70, thicket) * 1.9 {
+                if hash(gx, gz, 603) > p {
                     continue;
                 }
+                let copse = thicket > 0.6;
                 let x = gx + (hash(gx, gz, 604) - 0.5) * step * 0.85;
                 let z = gz + (hash(gx, gz, 605) - 0.5) * step * 0.85;
                 if !in_bounds(x, z, 6.0)
@@ -790,13 +801,18 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
                 let r = hash(gx, gz, 608);
                 // Natural scattered park/countryside saplings & coastal palms!
-                let tree_thresh = if biome == "tropical" { 0.88 } else if biome == "temperate" { 0.93 } else { 1.1 };
+                let tree_thresh = match biome {
+                    "desert" => 1.1,
+                    _ if copse => 0.52,
+                    "tropical" => 0.9,
+                    _ => 0.95,
+                };
                 if !low
                     && r > tree_thresh
                     && !near_road(w, x, z, 3.2, 0.12)
                     && !hits_civ(w, x, z, 2.8)
                     && !in_keepout(x, z, 4.5)
-                    && !placed.iter().any(|&(qx, qz, _)| (x - qx).hypot(z - qz) < 8.5)
+                    && !placed.iter().any(|&(qx, qz, _)| (x - qx).hypot(z - qz) < if copse { 3.6 } else { 8.5 })
                 {
                     if let Some(tid) = pick_tree(hash(gx, gz, 611), gx, gz) {
                         let sc = 0.56 + hash(gx, gz, 612) * 0.34;
@@ -881,6 +897,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     if s4[1] > 0.36 || s4[2] > 0.22 {
                         continue;
                     }
+                    if s4[3] > 0.55 || land.trodden(w, x, z, s4[3]) {
+                        continue;
+                    }
                     let verge_boost = if s4[2] > 0.008 { 1.65 } else { 1.0 };
                     let pad_fade = 1.0 - sstep(0.55, 0.98, s4[3]) * 0.35;
                     let dens = sstep(0.18, 0.62, drift) * 1.85 * verge_boost * pad_fade;
@@ -931,6 +950,29 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         hue,
                     );
                 }
+            }
+        }
+    }
+
+    // Fallen rock at the foot of cliffs.
+    {
+        let step = if low { 4.6f32 } else { 2.9f32 };
+        let n = (w.half * 2.0 / step) as i32;
+        for iz in 0..n {
+            for ix in 0..n {
+                let (gx, gz) = (ix as f32 * step - w.half, iz as f32 * step - w.half);
+                let x = gx + (hash(gx, gz, 641) - 0.5) * step;
+                let z = gz + (hash(gx, gz, 642) - 0.5) * step;
+                let y = w.height(x, z);
+                let rise = (0..8).map(|k| { let (s, c) = (k as f32 * TAU / 8.0).sin_cos(); w.height(x + c * 4.0, z + s * 4.0) - y }).fold(0.0, f32::max);
+                let p = sstep(1.8, 3.6, rise) * sstep(0.3, 0.62, vnoise(gx / 11.0, gz / 11.0, 643)) * 0.62;
+                if hash(gx, gz, 644) > p || y < 0.5 || slope(x, z) > 1.9 || !in_bounds(x, z, 5.0) || in_start(x, z, 40.0) || in_keepout(x, z, 1.5) || on_deck(x, z) || hits_civ(w, x, z, 1.4) || near_road(w, x, z, 1.8, 0.12) {
+                    continue;
+                }
+                let s = 0.28 + hash(gx, gz, 645).powi(3) * 1.15;
+                let v = 0.84 + hash(gx, gz, 646) * 0.3;
+                let id = ["rock:0", "rock:1", "rock:2"][(hash(gx, gz, 647) * 3.0) as usize % 3];
+                put(&mut out, id, x, y - s * 0.32, z, s, 0.78, hash(gx, gz, 648) * TAU, [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
             }
         }
     }
