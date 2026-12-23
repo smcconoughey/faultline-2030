@@ -3,7 +3,7 @@ import { S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { HELI, JET, DRONE, PLANE, foil, fin, fus, slab, tyre, missile, rocketPod, rotor, tailRotor, prop, spl, lens, mix, BLD, glow } from './air.js';
 import { bar } from './wheeled.js';
-import { TAU, PD, PDD, IRON, LAMP, blk, chunk, plate, bx, pane, mouth, auto, whip, flat } from './east_kit.js';
+import { TAU, PD, PDD, IRON, LAMP, blk, chunk, plate, bx, pane, mouth, auto, whip, flat, grow } from './east_kit.js';
 
 const NZ = [0x5c5f60, 0, 0, .8, 0, .42], NZ2 = [0x2a2c2e, 0, 0, .8, 0, .45], WH = [0xd8dde2, 0, 0, .2, 0, .5], SMOKE = [0x3a4a52, 0, 0, .95, 0, .08], RED = [0xff2a18, 0, 0, 0, .8, .4], GRN = [0x20e050, 0, 0, 0, .8, .4];
 const met = (hex, m = .35, r = .5) => [hex, 0, 0, m, 0, r, 0];
@@ -124,8 +124,8 @@ Object.assign(HELI, {
     blk(b, [[.42, 1.7, 1.0], [.5, 1.7, -1.7], [.34, 2.34, .5], [.34, 2.4, -.7], [.24, 2.0, -1.9]], H2, .06); b.lathe([[.36, 0], [.28, .16], [.2, .32], [.001, .32]], 0, 2.34, -.1, 'd', { axis: 'y', seg: 14 }); deck2(b);
     b.cyl(.2, .14, 0, .42, 3.0, 'd', { seg: 12 }); b.sph(.24, 0, .26, 3.0, 'd', { seg: 14 }); b.box(.2, .16, .03, 0, .25, 3.235, 'g', { bevel: 0 }); b.tube([[0, .4, 2.0], [0, .16, 2.1]], .05, 'm', { seg: 6, n: 1 }); b.sym(s => tyre(b, s * .11, .06, 2.1, .2, .12));
     b.part('turret', [-.9, .66, .5]); bx(b, .34, .36, 1.0, -.95, .66, .35, 'd', .05); b.part('barrel', [-.95, .66, .8], 'turret'); auto(b, -.95, .66, .8, 1.75, .045);
-    rotor(b, 'rotor', 0, 2.98, -.1, 5.0, 3, null, { hub: .26, mast: .5, c: .33 }); rotor(b, 'rotor2', 0, 3.86, -.1, 5.0, 3, null, { dir: -1, mast: .9, a0: PI / 3, hub: .26, c: .33 });
-    b.meta.muzzle = [2.1, .74, .9]; b.meta.muzzle2 = [-2.1, .74, .9]; b.meta.muzzleB = [-.95, .66, 2.5]; b.meta.mh = 4.0;
+    rotor(b, 'rotor', 0, 2.98, -.1, 5.4, 3, null, { hub: .26, mast: .5, c: .33 }); rotor(b, 'rotor2', 0, 3.86, -.1, 5.4, 3, null, { dir: -1, mast: .9, a0: PI / 3, hub: .26, c: .33 });
+    b.meta.muzzle = [2.1, .74, .9]; b.meta.muzzle2 = [-2.1, .74, .9]; b.meta.muzzleB = [-.95, .66, 2.5]; b.meta.mh = 4.0; grow(b, 1.12);
   },
   /* An-2: fat radial-engined biplane, greenhouse cockpit, one strut a side, fixed gear; band across the upper wing */
   colt(b) {
@@ -154,7 +154,7 @@ Object.assign(HELI, {
     const FS = [[1.66, -2.55, 1.9], [2.3, -2.9, 1.6], [2.85, -3.14, 1.3], [3.15, -3.4, .95], [3.28, -3.62, .55]].map(([y, z, c]) => ({ y, x: 0, z, c, t: .09 })); fin(b, FS, 'p', { r: [0, .56] }); fin(b, FS.map(q => ({ ...q, t: .1 })), 't', { r: [.575, 1] });
     b.box(.03, .9, .72, .705, 1.2, -.9, PD, { bevel: 0 }); bar(b, [0, 1.36, -3.9], [0, .92, -4.2], .04, 'm', 6); tyre(b, 0, .78, -4.24, .2, .12); whip(b, 0, 2.62, .3, .6); b.box(.02, .02, 1, 0, 2.66, .9, 'k', { bevel: 0 });
     prop(b, 0, y0, 3.86, 1.36, 4, .3, [0x2a2c2e, 0, 0, .5, 0, .45]); b.lathe([[.13, -.12], [.13, .08], [.08, .2], [.001, .22]], 0, y0, 3.86, IRON, { seg: 10, crease: 1 }); for (let i = 0; i < 4; i++) b.box(.16, .16, .03, Math.sin(i * HP) * 1.24, y0 + Math.cos(i * HP) * 1.24, 3.87, 0xd9a520, { bevel: 0 });
-    b.part('body'); b.meta.muzzle = [0, 1.3, 3.0]; b.meta.mh = 3.4;
+    b.part('body'); b.meta.muzzle = [0, 1.3, 3.0]; b.meta.mh = 3.4; grow(b, 1.2);
   },
 });
 /* cooling louvres on the Ka-52's flank and mast fairing */

@@ -210,3 +210,8 @@ export function cabin(b, o) {
 }
 /* bumper with lamps and tow hooks */
 export const bumper = (b, w, y, z, col = 'd', h = .24) => { blk(b, [[w, y - h / 2, z - .12], [w, y + h / 2, z - .12], [w - .14, y - h / 2, z + .08], [w - .14, y + h / 2, z + .08]], col, .03); for (const s of [-1, 1]) { beam(b, s * (w - .3), y + .01, z + .08, .1); b.box(.1, .07, .03, s * (w - .52), y + .02, z + .085, AMBER, { bevel: 0 }); hook(b, s * .42, y - .02, z + .1); } };
+/* size the finished model by k: call last, after the meta fields are set */
+export const grow = (b, k) => {
+  for (const [n, l] of b.parts) { b.info[n].pivot = b.info[n].pivot.map(v => v * k); for (const g of l) g.scale(k, k, k); }
+  const m = b.meta, f = v => Array.isArray(v) ? v.map(f) : v * k; for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'mh']) if (m[q] != null) m[q] = f(m[q]);
+};
