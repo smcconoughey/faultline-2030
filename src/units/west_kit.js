@@ -183,7 +183,7 @@ export function cannon(b, r, L, y, z, o = {}) {
 }
 /* long autocannon barrel with a muzzle brake */
 export function autogun(b, r, L, x, y, z, o = {}) {
-  const T = o.tilt || 0; lat(b, [[r * 1.9, 0], [r * 1.9, L * .1], [r * 1.35, L * .13], [r * 1.25, L * .34], [r, L * .37], [r * .92, L - r * 6], [r * 1.5, L - r * 5.6], [r * 1.5, L - r * 4], [r * 1.05, L - r * 3.8], [r * 1.05, L - r * 2.6], [r * 1.5, L - r * 2.4], [r * 1.5, L], [r * .6, L]], x, y, z, o.col || GUNM, { rx: -T, seg: 14, crease: .5 });
+  const T = o.tilt || 0; lat(b, [[.001, 0], [r * 1.9, 0], [r * 1.9, L * .1], [r * 1.35, L * .13], [r * 1.25, L * .34], [r, L * .37], [r * .92, L - r * 6], [r * 1.5, L - r * 5.6], [r * 1.5, L - r * 4], [r * 1.05, L - r * 3.8], [r * 1.05, L - r * 2.6], [r * 1.5, L - r * 2.4], [r * 1.5, L], [r * .6, L]], x, y, z, o.col || GUNM, { rx: -T, seg: 14, crease: .5 });
   b.meta.muzzle = [x, y + Math.sin(T) * L, z + Math.cos(T) * L]; b.meta.recoil = o.recoil ?? .1;
 }
 /* machine gun on a pintle: receiver, ammunition box, jacketed barrel */
