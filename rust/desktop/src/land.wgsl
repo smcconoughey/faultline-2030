@@ -435,7 +435,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let body = smoothstep(-0.5, 0.9, ragged) * k;
       let rut = smoothstep(0.62, 0.12, abs(lat - 0.95 + (na.r - 0.5) * 0.3));
       let crown = smoothstep(0.55, 0.15, lat + (nb.r - 0.5) * 0.5);
-      var c = q.a * land.rgb * mix(vec3(1.12, 1.09, 1.04), vec3(0.74, 0.71, 0.69), rut * (0.55 + 0.45 * na.a));
+      // Trodden earth in green country is grey-brown, not ochre.
+      let clay = select(q.a, mix(q.a, vec3(lumi(q.a)) * vec3(1.13, 1.0, 0.85), 0.6), green);
+      var c = clay * mix(land.rgb, vec3(lumi(land.rgb)), 0.5 * f32(green)) * mix(vec3(1.12, 1.09, 1.04), vec3(0.74, 0.71, 0.69), rut * (0.55 + 0.45 * na.a));
       var r = q.r;
       if (is_snow) {
         c = mix(l0.a * vec3(0.8, 0.85, 0.93), mix(q.a * 0.75, l0.a * vec3(0.6, 0.67, 0.78), 0.55), rut);
@@ -461,7 +463,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
       pert += vec3(ax.x, 0.0, ax.y) * fall * 0.3;
       let grit = smoothstep(-1.75, -0.7, ragged) * (1.0 - town);
-      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.45, 0.85, is_sand)) * (0.62 + 0.8 * nb.a);
+      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.22, 0.85, is_sand)) * (0.62 + 0.8 * nb.a);
       col = mix(col, stone, grit * (0.6 + 0.4 * nb.b));
       pert = mix(pert, vec3(nb.r - 0.5, 0.0, nb.a - 0.5) * 0.9, grit * 0.7);
       rg = mix(rg, 0.9, grit);

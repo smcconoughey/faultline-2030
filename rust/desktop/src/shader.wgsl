@@ -923,7 +923,12 @@ struct SV {
   }
 }
 
-/* ---------- effects: 3D-lit volumetric smoke, HDR fire, tracers, rings, scorch, weather ---------- */
+/* ---------- effects: smoke, fire, tracers, trails, debris, decals, weather ---------- */
+
+// Moving pictures of small gas and dust simulations (tools/fxbooks.c), eight
+// frames to a row: r, g light from the right and from above, b heat or how
+// much light gets in, a opacity.
+@group(0) @binding(20) var t_book: texture_2d_array<f32>;
 
 struct FxV {
   @builtin(position) p: vec4<f32>,
@@ -931,26 +936,73 @@ struct FxV {
   @location(1) col: vec4<f32>,
   @location(2) @interpolate(flat) kind: f32,
   @location(3) w: vec4<f32>,
-  @location(4) @interpolate(flat) fxm: vec4<f32>, // rot, age_t, lit whatever the fog of war, seed
-  @location(5) @interpolate(flat) sun_b: vec3<f32>,
+  @location(4) @interpolate(flat) fxm: vec4<f32>, // rot, age_t, extra, seed
+  @location(5) @interpolate(flat) sun_b: vec3<f32>, // sunward, in the picture's own axes
   @location(6) @interpolate(flat) lit_sh: f32,
+  @location(7) @interpolate(flat) cells: vec4<f32>, // corners of this frame and the next
+  @location(8) @interpolate(flat) book: vec4<f32>, // layer, blend, mip level, cell height
+  @location(9) @interpolate(flat) fog_k: vec3<f32>,
+  @location(10) @interpolate(flat) fog_c: vec3<f32>,
+  @location(11) @interpolate(flat) glow: vec3<f32>, // fire nearby, lighting smoke
+  @location(12) @interpolate(flat) glow_b: vec3<f32>, // which way it is
 };
 // Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
-// 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour shell.
+// 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
+// shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column, 17 jet of
+// flame, 18 trail, 19 chunk, 20 dust skirt.
+struct Book {
+  at: vec3<f32>,  // layer, first row, frames
+  high: f32,      // cell height
+};
+fn book_of(kind: f32, pick: f32) -> Book {
+  if (kind < 0.5) {
+    return Book(vec3(1.0, floor(pick * 4.0) * 2.0, 16.0), 0.125);
+  }
+  if (kind < 13.5) {
+    return Book(vec3(0.0, floor(pick * 2.0) * 4.0, 32.0), 0.125);
+  }
+  if (kind < 14.5) {
+    return Book(vec3(2.0, floor(pick * 2.0) * 2.0, 16.0), 0.125);
+  }
+  if (kind < 15.5) {
+    return Book(vec3(2.0, 4.0, 24.0), 0.125);
+  }
+  if (kind < 16.5) {
+    return Book(vec3(3.0, 0.0, 32.0), 0.25);
+  }
+  return Book(vec3(2.0, 7.0, 8.0), 0.125);
+}
+fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
+  let y = floor(f / 8.0);
+  return vec2((f - y * 8.0) * 0.125, row * 0.125 + y * high);
+}
+
 @vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>, @location(3) side: vec4<f32>) -> FxV {
   var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
   let c = corners[k];
   let kind = axis.w;
-  let ctr = pos.xyz;
-  let s = pos.w;
+  var ctr = pos.xyz;
+  var s = pos.w;
   var wp: vec3<f32>;
-  let f = normalize(ctr - g.eye.xyz);
+  let to_c = ctr - g.eye.xyz;
+  let f = normalize(to_c);
   let r_ax = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
   let u_ax = cross(r_ax, f);
   let weather = kind > 5.5 && kind < 9.5;
-  let front = kind > 10.5 && kind < 11.5;
+  let open = !weather && side.w >= 1.0;
+  let seed = select(fract(side.w), side.w, weather);
+  let front = (kind > 10.5 && kind < 11.5) || kind > 19.5;
   let card = weather && kind < 7.5 && kind > 6.5;
+  let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
+  let depth = max((g.vp * vec4(ctr, 1.0)).w, 0.1);
+  // Metres to a pixel out there.
+  let px = 2.0 * depth / (length(vec3(g.vp[0].y, g.vp[1].y, g.vp[2].y)) * max(g.light_n.z, 1.0));
+  // The picture's right and up.
+  var ex = r_ax;
+  var ey = u_ax;
+  var tint = col;
+  var pull = 0.0;
   var is_ground_decal = false;
   if (card) {
     wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
@@ -962,12 +1014,52 @@ struct FxV {
     let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
     wp = vec3(gx, gy, gz);
     is_ground_decal = true;
+  } else if (kind > 17.5 && kind < 18.5) {
+    // A length of trail: each end has its own width and strength.
+    let far_end = c.y * 0.5 + 0.5;
+    ey = axis.xyz / max(len, 1e-4);
+    ex = normalize(cross(ey, f) + vec3(1e-5, 0.0, 0.0));
+    let wide = max(mix(s, side.x, far_end), px * 1.5);
+    wp = ctr + axis.xyz * 0.5 * c.y + ex * wide * 0.5 * c.x;
+    tint.a = col.a * mix(1.0, side.y, far_end) * min(mix(s, side.x, far_end) / wide, 1.0);
+  } else if (kind > 16.5 && kind < 17.5) {
+    // A jet leaves its muzzle at the left of the picture.
+    ex = axis.xyz / max(len, 1e-4);
+    ey = normalize(cross(ex, f) + vec3(1e-5, 0.0, 0.0)) * -1.0;
+    wp = ctr + axis.xyz * (c.x * 0.5 + 0.47) + ey * s * 0.5 * c.y;
+    pull = s * 0.3;
+  } else if (kind > 15.5 && kind < 16.5) {
+    // A column stands up from the ground and leans with the wind.
+    ey = normalize(vec3(axis.x, 1.0, axis.z));
+    ex = normalize(cross(f, ey));
+    wp = ctr + ex * s * 0.5 * c.x + vec3(axis.x, 1.0, axis.z) * axis.y * (c.y * 0.5 + 0.47);
+    pull = s * 0.25;
   } else if ((kind > 1.5 && kind < 5.5) || (weather && len > 1e-4)) {
     let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
-    let across = normalize(cross(ax, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
+    var wide = s;
+    if (!weather) {
+      // Never thinner than a pixel: dimmer instead, so sparks don't flicker.
+      wide = max(s, px * 1.6);
+      tint = col * (0.25 + 0.75 * s / wide);
+    }
+    let across = normalize(cross(ax, f) + vec3(1e-5, 0.0, 0.0)) * wide * 0.5;
     wp = ctr + ax * 0.5 * c.y + across * c.x;
   } else {
-    wp = ctr + (r_ax * c.x + u_ax * c.y) * s * 0.5;
+    // Upright pictures are turned a little, smoke any way round.
+    var turn = side.x;
+    if (kind > 12.5 && kind < 15.5) {
+      turn = (seed - 0.5) * 0.5;
+      ctr += u_ax * s * select(0.2, 0.3, kind > 14.5);
+    }
+    let cr = cos(turn);
+    let sr = sin(turn);
+    ex = r_ax * cr + u_ax * sr;
+    ey = u_ax * cr - r_ax * sr;
+    wp = ctr + (ex * c.x + ey * c.y) * s * 0.5;
+    if (paged) {
+      // In front of whatever it wraps, so ground and hulls don't slice it.
+      pull = min(s * select(0.32, 0.5, kind > 12.5), 6.0);
+    }
   }
   var o: FxV;
   o.p = g.vp * vec4(wp, 1.0);
@@ -978,19 +1070,26 @@ struct FxV {
   if (front) {
     // A pressure front is wide: test it as if a few metres nearer, so
     // rolling ground doesn't bite pieces out of it.
-    let q = g.vp * vec4(wp - normalize(wp - g.eye.xyz) * 5.0, 1.0);
+    pull = 5.0;
+  }
+  if (pull > 0.0) {
+    let q = g.vp * vec4(wp - normalize(wp - g.eye.xyz) * min(pull, depth * 0.5), 1.0);
     o.p.z = q.z / q.w * o.p.w;
   }
   o.uv = c;
-  o.col = col;
   o.kind = kind;
-  let depth = (g.vp * vec4(ctr, 1.0)).w;
   o.w = vec4(ctr, depth);
-  o.fxm = side;
-  o.sun_b = vec3(dot(g.sun.xyz, r_ax), dot(g.sun.xyz, u_ax), dot(g.sun.xyz, -f));
+  if (kind > 17.5 && kind < 18.5) {
+    o.w.x = (side.z + len * (c.y * 0.5 + 0.5)) * 0.09;
+  }
+  o.fxm = vec4(side.xyz, seed);
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
+  // Mirror half of the pictures, light and all.
+  let flip = select(1.0, -1.0, paged && fract(seed * 13.7) > 0.5 && !(kind > 16.5));
+  o.uv.x *= flip;
+  o.sun_b = vec3(dot(g.sun.xyz, ex) * flip, dot(g.sun.xyz, ey), dot(g.sun.xyz, -f));
+  let fw = select(fow_at(ctr.xz), 1.0, open);
   if (weather) {
-    let fw = fow_at(ctr.xz);
     let show = smoothstep(0.03, 0.45, fw) * smoothstep(5.0, 14.0, distance(ctr, g.eye.xyz));
     if (kind > 8.5) {
       // Diamond dust / windborne sparks: crisp HDR glints.
@@ -1009,8 +1108,76 @@ struct FxV {
       let a = col.a * show;
       o.col = vec4(finish(col.rgb * light, depth, fw, ctr) * a, a);
     }
+    return o;
+  }
+  o.col = tint;
+  // Haze and fog are straight mixes: work them out once for the sprite.
+  o.fog_c = finish(vec3(0.0), depth, fw, ctr);
+  o.fog_k = finish(vec3(1.0), depth, fw, ctr) - o.fog_c;
+  // Fires nearby, as one light from where most of it comes from.
+  var acc = vec3(0.0);
+  var way = vec3(0.0);
+  let cnt = min(u32(g.light_n.x), 32u);
+  for (var n = 0u; n < cnt; n++) {
+    let to_l = g.lights[n].xyz - ctr;
+    let d2 = dot(to_l, to_l);
+    let r2 = g.lights[n].w * g.lights[n].w;
+    if (d2 < r2) {
+      let win = 1.0 - d2 * d2 / (r2 * r2);
+      let e = g.light_col[n].rgb * (win * win / (d2 * 0.16 + 1.2));
+      acc += e;
+      way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
+    }
+  }
+  o.glow = min(acc, vec3(6.0));
+  let to = way / max(acc.r + acc.g, 1e-4);
+  o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
+  if (paged) {
+    let b = book_of(kind, fract(seed * 7.31));
+    // Generic burning gas skips the first instants, which are tiny.
+    let first = select(0.0, 9.0, kind > 9.5 && kind < 10.5);
+    let last = b.at.z - 1.0;
+    let looped = kind > 14.5 && kind < 16.5;
+    let at = select(mix(first, last, clamp(side.y, 0.0, 1.0)), fract(side.y) * b.at.z, looped);
+    let fa = min(floor(at), last);
+    let fb = select(min(fa + 1.0, last), (fa + 1.0) % b.at.z, looped);
+    o.cells = vec4(cell_at(b.at.y, b.high, fa), cell_at(b.at.y, b.high, fb));
+    let texel = f32(textureDimensions(t_book).x) * 0.125 / max(s / px, 1.0);
+    o.book = vec4(b.at.x, at - fa, clamp(log2(texel), 0.0, 4.0), b.high);
   }
   return o;
+}
+
+// This moment of the sprite's picture.
+fn page(i: FxV) -> vec4<f32> {
+  let edge = exp2(i.book.z) * 0.5 / f32(textureDimensions(t_book).x);
+  let q = clamp(vec2(i.uv.x * 0.5 + 0.5, 0.5 - i.uv.y * 0.5) * vec2(0.125, i.book.w), vec2(edge), vec2(0.125, i.book.w) - edge);
+  let l = i32(i.book.x);
+  let a = textureSampleLevel(t_book, s_clamp, i.cells.xy + q, l, i.book.z);
+  let b = textureSampleLevel(t_book, s_clamp, i.cells.zw + q, l, i.book.z);
+  // Mixed by opacity, so clear texels lend no light.
+  let al = mix(a.a, b.a, i.book.y);
+  return vec4(mix(a.rgb * a.a, b.rgb * b.a, i.book.y) / max(al, 1e-3), al);
+}
+
+// Light through a cloud: `m` how much gets in on average, `d` which side is lit.
+fn cloud_lit(i: FxV, alb: vec3<f32>, m: f32, d: vec2<f32>, a: f32) -> vec3<f32> {
+  let sun = clamp(m * 1.05 + 1.25 * dot(d, i.sun_b.xy) + 0.30 * a * i.sun_b.z, 0.03, 1.5);
+  let fire = clamp(m * 0.8 + 1.2 * dot(d, i.glow_b.xy) + 0.25 * a * i.glow_b.z, 0.0, 1.5);
+  // Thin rims against the sun shine through.
+  let rim = pow(max(-i.sun_b.z, 0.0), 2.0) * (1.0 - a) * 1.2;
+  return alb * (g.sun_col.rgb * ((sun + rim) * i.lit_sh * 1.15)
+    + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.62 + 0.38 * d.y) * (0.5 + 0.7 * m)
+    + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35) / PI
+    + (alb * 0.75 + vec3(0.03)) * i.glow * (fire * 0.55);
+}
+
+// What burning gas looks like as it cools: white, yellow, orange, dull red, out.
+fn burning(t: f32) -> vec3<f32> {
+  var c = vec3(0.85, 0.12, 0.012) * smoothstep(0.08, 0.30, t);
+  c = mix(c, vec3(4.2, 1.05, 0.09), smoothstep(0.24, 0.48, t));
+  c = mix(c, vec3(8.5, 3.6, 0.65), smoothstep(0.42, 0.72, t));
+  return mix(c, vec3(15.0, 11.0, 6.0), smoothstep(0.70, 1.0, t));
 }
 
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
@@ -1019,52 +1186,56 @@ struct FxV {
   let age = i.fxm.y;
   let rot = i.fxm.x;
 
-  if (i.kind < 0.5) {
-    // Billowing 3D-lit volumetric smoke puff with noise erosion and sunlit rim.
-    if (r >= 1.0) {
+  if (i.kind < 0.5 || (i.kind > 13.5 && i.kind < 14.5) || (i.kind > 15.5 && i.kind < 16.5)) {
+    // Smoke, thrown earth, a standing column.
+    let t = page(i);
+    if (t.a * i.col.a < 0.004) {
       discard;
     }
-    let cr = cos(rot);
-    let sr = sin(rot);
-    let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
-    let off = vec2(seed * 7.31, seed * 3.17);
-    let s1 = ruv * 0.42 + off;
-    let s2 = ruv * 0.95 - off * 1.3 + vec2(0.19, 0.47);
-    let n1 = textureSampleLevel(t_noise, s_rep, s1, 0.0).r;
-    let n2 = textureSampleLevel(t_noise, s_rep, s2, 0.0).g;
-    let fbm = n1 * 0.65 + n2 * 0.35;
-    // Domain-perturbed billowing cloud contour that erodes cleanly as it ages.
-    let radial = 1.0 - smoothstep(0.18, 0.98, r + (0.5 - fbm) * 0.52);
-    let erode = smoothstep(0.12 + age * 0.34, 0.62 + age * 0.28, fbm * 0.85 + (1.0 - r) * 0.55);
-    let alpha_mask = clamp(radial * erode * 1.35, 0.0, 1.0);
-    // Thick earth and soot come in above 1.
-    let a = min(i.col.a * alpha_mask, 1.0);
-    if (a < 0.004) {
+    // Break up the edges finer than the picture can.
+    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.31 + vec2(seed * 7.31, seed * 3.17 + age * 0.12), 0.0);
+    let wear = select(age * 0.42, 0.0, i.kind > 13.5);
+    var al = smoothstep(wear, wear + 0.72, t.a + (n.g - 0.5) * 0.55 * (1.0 - t.a) * smoothstep(0.0, 0.3, t.a));
+    if (i.kind > 15.5) {
+      // It thins out towards the top.
+      al *= smoothstep(1.0, 0.3, i.uv.y);
+    }
+    let a = min(i.col.a * al, 1.0);
+    let base = i.col.rgb / max(i.col.a, 1e-4);
+    let alb = srgb_dec(clamp(base, vec3(0.0), vec3(1.0))) * (0.8 + 0.4 * n.r);
+    let d = t.rg * 2.0 - 1.0;
+    var lit = cloud_lit(i, alb, t.b, d, t.a);
+    // Fresh soot still glows deep in the folds.
+    lit += burning(i.fxm.z * (1.0 - t.b) * 1.1 - age * 1.5) * step(0.01, i.fxm.z);
+    return vec4((lit * i.fog_k + i.fog_c) * a, a);
+  }
+
+  if ((i.kind > 9.5 && i.kind < 10.5) || (i.kind > 12.5 && i.kind < 13.5) || (i.kind > 14.5 && i.kind < 15.5) || (i.kind > 16.5 && i.kind < 17.5)) {
+    // Fire: a free ball, a ground burst, standing flames, a jet.
+    let t = page(i);
+    if (t.a < 0.012) {
       discard;
     }
-    // Pseudo-3D billowing lobe normal via finite difference of cloud noise.
-    let nx = textureSampleLevel(t_noise, s_rep, s1 + vec2(0.06, 0.0), 0.0).r - n1;
-    let ny = textureSampleLevel(t_noise, s_rep, s1 + vec2(0.0, 0.06), 0.0).r - n1;
-    let gx = nx * cr + ny * sr;
-    let gy = -nx * sr + ny * cr;
-    let nz_s = sqrt(max(1.0 - r * r, 0.08));
-    let sn = normalize(vec3(i.uv.x * 0.72 + gx * 2.4, i.uv.y * 0.72 + gy * 2.4, nz_s));
-    // Soft wrap sun lighting + sky/ground hemisphere scatter.
-    let ndl = clamp(dot(sn, i.sun_b) * 0.55 + 0.45, 0.0, 1.0);
-    let rim_s = pow(1.0 - nz_s, 1.8) * max(dot(normalize(vec3(i.uv, 0.2)), i.sun_b), 0.0);
-    let base_srgb = i.col.rgb / max(i.col.a, 1e-4);
-    let alb = srgb_dec(clamp(base_srgb, vec3(0.0), vec3(1.0)));
-    let lit = alb * (
-      (g.sun_col.rgb * (ndl * 0.92 + rim_s * 0.45) * i.lit_sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, sn.y * 0.5 + 0.5) * 0.95) / PI
-      + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * (0.35 / PI)
-    );
-    // Subtle internal orange heat glow on fresh dark blast smoke + live dynamic firelight!
-    let dark_smoke = 1.0 - smoothstep(0.18, 0.52, lumi(base_srgb));
-    let heat = dark_smoke * (1.0 - smoothstep(0.0, 0.26, age)) * pow(max(1.0 - r, 0.0), 1.8) * (0.4 + 0.6 * n2);
-    let smoked = lit + vec3(2.2, 0.65, 0.12) * heat * 0.55 + point_lights_smoke(i.w.xyz, alb);
-    let fw = max(fow_at(i.w.xz), i.fxm.z);
-    let out_c = finish(smoked, i.w.w, fw, i.w.xyz);
-    return vec4(out_c * a, a);
+    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.42 + vec2(seed * 6.13, seed * 3.71 - age * 0.2), 0.0);
+    // Hard-edged while it burns, softer as it goes to smoke.
+    let wear = 0.4 * smoothstep(0.45, 1.0, age) * f32(i.kind < 13.5);
+    var al = smoothstep(wear * 0.5, 0.62 + wear, t.a + (n.g - 0.5) * 0.5 * (1.0 - t.a) * smoothstep(0.0, 0.3, t.a));
+    if (i.kind > 16.5) {
+      // Narrow where it leaves the muzzle.
+      al *= smoothstep(0.0, 0.16, i.uv.x * 0.45 + 0.60 - abs(i.uv.y));
+    }
+    if (i.kind > 14.5 && i.kind < 15.5) {
+      // Flames lick up out of what burns rather than stand on it.
+      al *= smoothstep(-0.92, -0.35, i.uv.y + (n.r - 0.5) * 0.9);
+    }
+    let a = min(al * i.col.a * 1.15, 1.0);
+    // Some parts burn out before others.
+    let heat = t.b * i.col.r * (0.86 + 0.42 * (n.r - 0.42)) + (n.b - 0.5) * 0.14 - i.fxm.z;
+    let soot = srgb_dec(vec3(0.42, 0.395, 0.37) * (0.8 + i.col.b));
+    let d = t.rg * 2.0 - 1.0;
+    let lit = cloud_lit(i, soot, 0.6 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
+    let hot = burning(heat) * (0.75 + 0.5 * clamp(0.5 + d.y, 0.0, 1.0));
+    return vec4((lit + hot * i.fog_k) * a, a * mix(1.0, 0.8, smoothstep(0.5, 0.9, heat)));
   }
 
   if (i.kind < 1.5) {
@@ -1075,19 +1246,28 @@ struct FxV {
     let cr = cos(rot);
     let sr = sin(rot);
     let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
-    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 5.1, seed * 2.9), 0.0).r;
-    let q = max(1.0 - r * (0.85 + 0.32 * n), 0.0);
-    let core = q * q;
-    let hot = pow(max(1.0 - r, 0.0), 4.0) * (1.0 - age * 0.6);
+    var rr = r;
+    if (i.fxm.z > 0.0) {
+      // A flash: tongues of light reaching out unevenly.
+      let e = ruv / max(r, 1e-3);
+      let k = textureSampleLevel(t_noise, s_rep, e * 0.24 + vec2(seed * 5.1, seed * 2.9), 0.0).g;
+      rr = min(r / mix(1.0, 0.34 + 0.95 * smoothstep(0.3, 0.72, k), i.fxm.z), 1.0);
+    }
+    let q = 1.0 - rr;
+    let hot = q * q * q * q * (1.0 - age * 0.6);
+    let core = q * q * (1.0 - r * r);
     // Boost incandescent centre into linear HDR for cinematic bloom.
-    let col_hdr = i.col.rgb * (1.65 + 1.45 * hot) + vec3(0.9, 0.7, 0.35) * hot * i.col.r * 0.65;
-    return vec4(col_hdr * core, i.col.a * core);
+    let col_hdr = i.col.rgb * (1.65 + 3.2 * hot) + vec3(0.9, 0.7, 0.35) * hot * i.col.r * 0.9;
+    return vec4(col_hdr * core * i.fog_k, i.col.a * core);
   }
 
   if (i.kind < 2.5) {
-    // Crisp glowing HDR tracer / spark streak.
-    let a = pow(max(1.0 - abs(i.uv.x), 0.0), 1.4) * smoothstep(1.0, 0.35, abs(i.uv.y));
-    return vec4(i.col.rgb * (2.4 * a), i.col.a * a);
+    // A tracer or a spark: brightest at the head, with a tail when it flies.
+    let tail = mix(smoothstep(1.0, 0.35, abs(i.uv.y)), smoothstep(-1.0, 0.75, i.uv.y) * smoothstep(1.0, 0.88, i.uv.y), i.fxm.z);
+    let x = 1.0 - abs(i.uv.x);
+    let a = x * x * tail * tail;
+    let core = smoothstep(0.55, 1.0, x) * tail;
+    return vec4((i.col.rgb * (2.6 * a) + vec3(dot(i.col.rgb, vec3(0.6))) * core * a) * i.fog_k, i.col.a * a);
   }
 
   if (i.kind < 3.5) {
@@ -1105,45 +1285,42 @@ struct FxV {
   }
 
   if (i.kind < 5.5) {
-    // Persistent 3D normal-mapped blast crater decal: concave shadowed pit,
-    // sunlit raised jagged ejecta rim, radial scorch streaks & glowing fresh embers.
+    // A crater: a dark bowl, a lip of thrown-up earth, soot streaked outwards.
     if (r >= 1.0) {
       discard;
     }
     let cr = cos(rot);
     let sr = sin(rot);
     let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
-    let ang = atan2(ruv.y, ruv.x);
-    let rays = textureSampleLevel(t_noise, s_rep, vec2(ang * 0.6 + seed * 3.1, r * 0.35 + seed * 1.7), 0.0).r;
-    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.75 + vec2(seed * 6.3, seed * 4.1), 0.0).r;
-    let rr = r + (n - 0.5) * 0.24 + (rays - 0.5) * 0.18 * smoothstep(0.35, 0.95, r);
-    let mask = smoothstep(1.0, 0.18, rr);
-    let a = mask * mask * i.col.a;
+    let e = ruv / max(r, 1e-3);
+    // Streaks: noise read round a circle, so it has no seam.
+    let rays = textureSampleLevel(t_noise, s_rep, e * (0.62 + r * 0.05) + vec2(seed * 3.1, seed * 1.7), 0.0).g;
+    let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
+    let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
+    let soot = smoothstep(1.0, 0.20, rr);
+    // Never a true circle: thrown further one way than another.
+    let lob = textureSampleLevel(t_noise, s_rep, e * 0.21 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
+    let rl = r * mix(0.66, 1.45, lob);
+    let pit = 1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18);
+    let lip = smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
+    let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
     if (a < 0.005) {
       discard;
     }
     // World-space concave bowl + raised outer rim normal (quad lies flat in XZ).
     let dir2 = i.uv / max(r, 1e-3);
-    // Inside r < 0.55 slopes downward into pit (-dir2); 0.55..0.82 forms raised ejecta lip (+dir2).
-    let bowl_slope = mix(-1.15 * smoothstep(0.08, 0.52, r), 0.85 * smoothstep(0.92, 0.64, r), smoothstep(0.46, 0.66, r));
-    let cn = normalize(vec3(dir2.x * bowl_slope + (n - 0.5) * 0.4, 1.0, dir2.y * bowl_slope + (rays - 0.5) * 0.4));
+    let slope = 1.3 * lip * smoothstep(0.40, 0.27, r) * -1.0 + 1.1 * lip * smoothstep(0.27, 0.40, r) - 0.9 * pit * smoothstep(0.04, 0.2, r);
+    let cn = normalize(vec3(dir2.x * slope + (n.r - 0.5) * 0.9, 1.0, dir2.y * slope + (n.g - 0.5) * 0.9));
     let ndl = max(dot(cn, g.sun.xyz), 0.0);
-    // Deep charred core transitioning to upturned earth/ash ejecta rim.
-    let pit = 1.0 - smoothstep(0.18, 0.58, rr);
-    let rim_band = smoothstep(0.42, 0.62, rr) * smoothstep(0.92, 0.66, rr);
-    let dirt_c = mix(g.env_gnd.rgb * 0.42, vec3(0.13, 0.11, 0.09), 0.55);
-    let char_c = vec3(0.025, 0.023, 0.022);
-    var alb = mix(dirt_c, char_c, clamp(pit * 0.92 + (1.0 - rim_band) * 0.45, 0.0, 1.0));
-    alb *= (0.72 + 0.55 * n);
-    let pit_ao = mix(1.0, 0.42, pit);
-    var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * pit_ao;
-    // Glowing hot cooling embers inside brand-new blast craters.
-    let fresh = 1.0 - smoothstep(0.0, 0.055, age);
-    let embers = fresh * pit * smoothstep(0.55, 0.88, n * 0.7 + rays * 0.3);
-    lit += vec3(3.2, 0.85, 0.14) * embers;
-    let fw = max(fow_at(i.w.xz), i.fxm.z);
-    let out_c = finish(lit, i.w.w, fw, i.w.xyz);
-    return vec4(out_c * a, a);
+    let dirt_c = g.env_gnd.rgb * 0.30 + vec3(0.075, 0.062, 0.048);
+    let char_c = vec3(0.016, 0.0145, 0.0135);
+    var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
+    alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
+    var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
+    // A few embers in the bowl, gone within seconds.
+    let fresh = 1.0 - smoothstep(0.0, 0.018, age);
+    lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * smoothstep(0.34, 0.1, rl)) * 0.3;
+    return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
 
   if (i.kind < 6.5) {
@@ -1155,34 +1332,63 @@ struct FxV {
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
   }
-  if (i.kind > 9.5 && i.kind < 10.5) {
-    // Burning gas: a ragged lit ball, white hot inside, cooling through
-    // orange and dull red to soot as it ages, from the rim inward.
+  if (i.kind > 19.5) {
+    // Dust racing out along the ground, or churned round under a rotor.
     if (r >= 1.0) {
       discard;
     }
-    let cr = cos(rot);
-    let sr = sin(rot);
-    let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
-    let off = vec2(seed * 6.13, seed * 3.71 - age * 0.16);
-    let n1 = textureSampleLevel(t_noise, s_rep, ruv * 0.36 + off, 0.0).r;
-    let n2 = textureSampleLevel(t_noise, s_rep, ruv * 0.9 - off * 1.4, 0.0).g;
-    let fbm = n1 * 0.62 + n2 * 0.38;
-    let edge = 1.0 - smoothstep(0.32, 0.98, r + (0.5 - fbm) * 0.75);
-    let a = clamp(edge * smoothstep(0.1 + age * 0.4, 0.5 + age * 0.35, fbm * 0.9 + (1.0 - r) * 0.5) * 1.5, 0.0, 1.0) * i.col.a;
+    let e = i.uv / max(r, 1e-3);
+    let sw = i.fxm.x * r;
+    let q = vec2(e.x * cos(sw) - e.y * sin(sw), e.x * sin(sw) + e.y * cos(sw));
+    let flow = i.fxm.z;
+    // Streaks along the flow, read round a circle so they have no seam, broken by lumps.
+    let n1 = textureSampleLevel(t_noise, s_rep, q * (0.30 + 0.05 * r) + vec2(seed * 4.7, seed * 2.3) - e * flow * 0.05, 0.0).g;
+    let n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
+    let n = n1 * 0.55 + n2 * 0.45;
+    let edge = r + (0.5 - n1) * 0.35;
+    let body = smoothstep(0.98, 0.72, edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
+    let a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
+    let hump = (n - 0.5) * 2.2;
+    let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
+    let alb = srgb_dec(i.col.rgb);
+    let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35;
+    return vec4((lit * i.fog_k + i.fog_c) * a, a);
+  }
+  if (i.kind > 18.5) {
+    // A tumbling lump: a rough polygon with lit facets.
+    let ang = atan2(i.uv.y, i.uv.x) + rot;
+    let sides = 5.0 + floor(seed * 3.0);
+    let w = ang / 6.2831853 * sides;
+    let id = floor(w + 0.5);
+    let bite = 0.62 + 0.34 * fract(sin((id - sides * floor(id / sides)) * 12.9 + seed * 78.2) * 43758.5);
+    let edge = r * cos((w - id) * 6.2831853 / sides) / bite;
+    let a = smoothstep(1.0, 0.86, edge) * i.col.a;
+    if (a < 0.01) {
+      discard;
+    }
+    let facet = fract(sin((id - sides * floor(id / sides)) * 7.7 + seed * 31.7 + floor(rot * 1.6)) * 9137.3);
+    let alb = srgb_dec(i.col.rgb);
+    let lit = alb * (g.sun_col.rgb * (0.15 + 0.95 * facet) * i.lit_sh + g.hemi_sky.rgb) / PI + alb * i.glow * 0.4;
+    let hot = burning(i.fxm.z * (1.15 - 0.5 * edge) - age * 0.7);
+    return vec4(((lit + hot) * i.fog_k + i.fog_c) * a, a);
+  }
+  if (i.kind > 17.5) {
+    // A length of rocket trail: a rope of smoke, lit along its side.
+    let x = i.uv.x;
+    let n = textureSampleLevel(t_noise, s_rep, vec2(x * 0.16 + seed, i.w.x), 0.0);
+    let m = textureSampleLevel(t_noise, s_rep, vec2(x * 0.07 + seed * 3.0, i.w.x * 0.37), 0.0);
+    // The rope wavers inside its strip and is lumpy along its length.
+    let y = x * 1.3 + (m.g - 0.5) * 1.1;
+    let body = max(1.0 - y * y, 0.0) * smoothstep(1.0, 0.7, abs(x));
+    let a = clamp(smoothstep(0.02, 0.95, body - (0.66 - n.g) * 1.35) * i.col.a, 0.0, 1.0);
     if (a < 0.004) {
       discard;
     }
-    let temp = i.col.r * (0.52 + (1.0 - r) * 0.42 + (fbm - 0.5) * 1.5) - age * (0.55 + i.col.g * 0.75);
-    let nz_s = sqrt(max(1.0 - r * r, 0.08));
-    let ndl = clamp(dot(normalize(vec3(i.uv * 0.8, nz_s)), i.sun_b) * 0.55 + 0.45, 0.0, 1.0);
-    let soot = vec3(0.045, 0.04, 0.036) * (0.7 + 0.9 * n2)
-      * (g.sun_col.rgb * ndl * i.lit_sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.6)) / PI;
-    var c = mix(soot, vec3(0.75, 0.085, 0.012), smoothstep(0.02, 0.3, temp));
-    c = mix(c, vec3(2.5, 0.62, 0.07), smoothstep(0.24, 0.55, temp));
-    c = mix(c, vec3(5.2, 2.7, 0.75), smoothstep(0.55, 0.98, temp));
-    let fw = max(fow_at(i.w.xz), i.fxm.z);
-    return vec4(finish(c, i.w.w, fw, i.w.xyz) * a, a);
+    let nz = sqrt(max(body, 0.02));
+    let ndl = clamp((x * i.sun_b.x + nz * i.sun_b.z) * 0.6 + 0.42 + (n.r - 0.5) * 0.9, 0.05, 1.2);
+    let alb = srgb_dec(i.col.rgb);
+    let lit = alb * (g.sun_col.rgb * ndl * i.lit_sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.7)) / PI + alb * i.glow * 0.4;
+    return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
   if (i.kind > 10.5) {
     if (r >= 1.0) {
@@ -1200,8 +1406,7 @@ struct FxV {
     }
     a = clamp(a, 0.0, 1.0) * i.col.a;
     let lit = srgb_dec(i.col.rgb) * (g.sun_col.rgb * 0.85 * mix(0.35, 1.0, i.lit_sh) + g.hemi_sky.rgb) / PI;
-    let fw = max(fow_at(i.w.xz), i.fxm.z);
-    return vec4(finish(lit, i.w.w, fw, i.w.xyz) * a, a);
+    return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
   if (i.kind > 8.5) {
     // Glint (diamond dust / ember sparkle).

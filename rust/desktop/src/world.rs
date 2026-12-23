@@ -6,7 +6,7 @@
 use crate::{cat, theme, view3d, Cam, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use faultline_core::{Command, EntityId, EntityKind, Game, ObjectiveKind, PlaceBlock};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -534,6 +534,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             [c(0) * 0.75 + 0.13, c(1) * 0.75 + 0.115, c(2) * 0.75 + 0.09]
         });
     }
+    if m.world.fx.world.as_ref().map(Arc::as_ptr) != m.world.map3d.as_ref().map(|w| Arc::as_ptr(&w.1)) {
+        m.world.fx.world = m.world.map3d.as_ref().map(|w| w.1.clone());
+        m.world.fx.soil = m.world.strikes.soil;
+        m.world.fx.cover = m.world.map3d.as_ref().map(|(_, w)| {
+            let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+            (crate::weather::Cover::of(&look), crate::weather::kick_colours(&look, w)[0])
+        });
+    }
+    m.world.fx.watch(&camera);
     {
         let views = &m.world.views;
         let view = crate::strikes::View {
@@ -566,18 +575,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let burst = Vec3::new(x, ground(g, x, z) + 14.0, z);
                 if let Some(e) = g.entities.get(&by) {
                     let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
-                    m.world.fx.fired(Vec3::new(bx, ground(g, bx, bz), bz), burst - Vec3::Y * 0.5, faultline_core::DamageKind::Autocannon, 0.0, false, 2.2, 0.5, true, 0.0, 0);
+                    let feet = Vec3::new(bx, ground(g, bx, bz), bz);
+                    let from = m.world.views.get(&by).and_then(|v| v.muzzle).unwrap_or(feet + Vec3::Y * 2.2);
+                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0 });
                 }
                 m.world.fx.intercept(burst);
             }
             faultline_core::GameEvent::Microwave { at, dir, .. } if in_sight(at.0, at.1) => {
-                // A shimmer down the pulse's bearing.
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
-                let d = Vec3::new(dir.0 as f32, 0.0, dir.1 as f32).normalize_or(Vec3::Z);
-                for k in 1..6 {
-                    let p = Vec3::new(x, 0.0, z) + d * (k as f32 * 4.0);
-                    m.world.fx.promote(Vec3::new(p.x, ground(g, p.x, p.z) + 1.5, p.z));
-                }
+                m.world.fx.microwave(Vec3::new(x, ground(g, x, z) + 2.0, z), Vec3::new(dir.0 as f32, 0.0, dir.1 as f32), 24.0);
             }
             faultline_core::GameEvent::Intercepted { id, at } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -707,7 +713,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     continue;
                 }
                 let (sh, inf, _) = height_of(by, &m.world.views);
-                let (th, _, air) = height_of(target, &m.world.views);
+                let (th, t_inf, air) = height_of(target, &m.world.views);
                 let f = Vec3::new(from.0 as f32 / 1000.0, 0.0, from.1 as f32 / 1000.0);
                 let t = Vec3::new(to.0 as f32 / 1000.0, 0.0, to.1 as f32 / 1000.0);
                 let f = Vec3::new(f.x, stand(by, f.x, f.z), f.z);
@@ -726,6 +732,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     if matches!(kind, faultline_core::DamageKind::Cannon | faultline_core::DamageKind::Arty) {
                         v.recoil_at = time;
                     }
+                    v.shots += 1;
                 }
                 // The target flinches when the shot gets there: a white
                 // flash on the hull, a jolt away from the shot.
@@ -748,10 +755,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         }
                     }
                 }
-                // A soldier's shot leaves the weapon where it was last drawn.
-                let mz = m.world.views.get(&by).filter(|v| inf && v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0);
-                let (f, sh) = mz.map_or((f, if inf { 1.1 } else { sh }), |p| (Vec3::new(p.x, f.y, p.z), (p.y - f.y).max(0.15)));
-                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, sh, th.max(0.4), air, flight as f32 / 30.0, round);
+                // A shot leaves the weapon where it was last drawn.
+                let v = m.world.views.get(&by);
+                let mz = if inf { v.filter(|v| v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0) } else { v.and_then(|v| v.muzzle) };
+                let from = mz.map_or(f + Vec3::Y * if inf { 1.1 } else { sh }, |p| Vec3::new(p.x, p.y.max(f.y + 0.15), p.z));
+                let hit = match g.entities.get(&target) {
+                    Some(_) if air => crate::fx::Hit::Air,
+                    Some(e) if e.kind == EntityKind::Building => crate::fx::Hit::Masonry,
+                    // Rounds at soldiers mostly hit the ground around them.
+                    Some(_) if t_inf => crate::fx::Hit::Ground,
+                    Some(_) => crate::fx::Hit::Armour,
+                    None => crate::fx::Hit::Ground,
+                };
+                // On the near face of it, not in the middle.
+                let deep = g.entities.get(&target).and_then(cat::def_of).map_or(0.0, |d| if t_inf || air { 0.0 } else { cat::n(d, "size").max(cat::n(d, "r") * 0.8) }) as f32;
+                let to = t + Vec3::Y * if hit == crate::fx::Hit::Ground { 0.1 } else { th.max(0.4) } - (t - f).normalize_or(Vec3::ZERO) * if hit == crate::fx::Hit::Ground { 0.0 } else { deep.min((t - f).length() * 0.7) };
+                m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash: splash_milli as f32 / 1000.0, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round });
             }
             faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
@@ -792,6 +811,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if alt > 0.5 {
                     if let Some(w) = m.world.fx.wrecks_mut().last_mut().filter(|w| (w.p.x - x).abs() < 0.01 && (w.p.z - z).abs() < 0.01) {
                         w.p.y = gy;
+                        w.fall = alt;
                     }
                 }
             }
@@ -1156,7 +1176,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let now = [x + jx, y, z + jz, rot, turret];
         let went = (now[0] - v.drawn[0]).hypot(now[2] - v.drawn[2]) + (now[1] - v.drawn[1]).abs() + 1.5 * ((now[3] - v.drawn[3]).abs() + (now[4] - v.drawn[4]).abs());
         v.drawn = now;
-        inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne { 0.5 } else { 0.0 });
+        inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
         if !building {
             // Team-coloured outline, and the hit flash (see fs_model).
             inst.dust[3] = -1.0 - flash.min(1.0);
@@ -1183,11 +1203,35 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (v.gait.model, v.gait.muzzle) = (mi, base.transform_point3(p.muzzle));
             p
         });
+        // The barrel comes up to fire and runs back in its cradle.
+        let m3 = |k: &str| model.meta[k].as_f64().unwrap_or(0.0) as f32;
+        let want = if aim.is_some() { m3("elev") } else { m3("elev") * 0.5 };
+        v.elev += (want - v.elev) * (dt * 4.0).min(1.0);
+        let elev = v.elev;
+        let slide = if (0.0..0.5).contains(&rs) { (1.0 - rs / 0.5).powi(2) } else { 0.0 } * m3("recoil");
+        v.muzzle = muzzle_of(model, base, turret, elev, v.shots);
+        if airborne && (!fogged || g.sees(team, e)) {
+            if mk == "heli" {
+                m.world.fx.downwash(Vec3::new(x, gy, z), alt, model.radius * scale * 0.75, dt);
+            }
+            let back = base.transform_vector3(-Vec3::Z).normalize_or(-Vec3::Z);
+            let push = (0.45 + v.fl.accel.max(0.0) * 0.06 + v.bank.abs() * 0.4).min(1.0);
+            for q in model.meta["exhaust"].as_array().into_iter().flatten() {
+                m.world.fx.exhaust(base.transform_point3(point(q)), back, push, dt);
+            }
+            if mk == "jet" && v.bank.abs() > 0.4 {
+                for k in [-1.0, 1.0] {
+                    let tip = base.transform_point3(Vec3::new(k * model.radius * 0.62, model.top * 0.4, -model.radius * 0.3));
+                    m.world.fx.wingtip(3 << 40 | u64::from(e.id) << 1 | u64::from(k > 0.0), tip, (v.bank.abs() - 0.4) * 2.5);
+                }
+            }
+        }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
+            "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
             "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
             "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
             "tailrotor" => Some(Mat4::from_rotation_x(time * 40.0)),
@@ -1431,6 +1475,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();
+    crate::fx::dev::stage(&mut m.world.fx, dt, |x, z| ground(g, x, z));
     m.world.fx.update(dt, |p| floor(g, p));
     {
         // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
@@ -1479,6 +1524,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Charred: soot-black paint over the camo, no team colour left,
             // a little rust coming through as it cools.
             let mut inst = view3d::Inst::new(Mat4::IDENTITY);
+            inst.m[0][3] = w.moving();
             let cool = (w.age / 60.0).min(1.0);
             let (a, b, c) = (lin(0x2e2924), lin(0x221e1b), lin(0x3c2a1e));
             inst.pa = [a[0], a[1], a[2], 0.55];
@@ -1490,12 +1536,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.tint = [k, k * 0.95, k * 0.9, 0.0];
             inst.dust = [0.33, 0.27, 0.2, 0.0];
             let tilt = if w.ship { (w.age * 0.02).min(0.35) } else { 0.04 };
-            let base = Mat4::from_translation(w.p + Vec3::Y * if w.ship { 0.0 } else { -0.06 })
-                * Mat4::from_euler(glam::EulerRot::YXZ, w.rot, tilt, w.skew * 0.06)
+            let (yaw, dive, roll) = w.tumble();
+            let base = Mat4::from_translation(w.p + Vec3::Y * if w.ship { 0.0 } else { w.fall - 0.06 })
+                * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, tilt - dive, w.skew * 0.06 + roll)
                 * Mat4::from_scale(Vec3::splat(sc));
-            let skew = w.skew;
             push_model(&mut draws, &models.list[mi], base, inst, |n| match n {
-                "turret" => Some(Mat4::from_rotation_y(skew) * Mat4::from_rotation_x(-0.08 * skew.signum())),
+                "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
                 _ => None,
             });
@@ -1504,8 +1550,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
-        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
+        // Over the marks on the ground, under smoke and fire.
+        let at = sprites.iter().position(|s| !s.grounded()).unwrap_or(sprites.len());
+        sprites.splice(at..at, crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
     }
+    crate::fx::dev::cost(&sprites, &camera);
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let trail = m.world.trail.frame(dt);
@@ -2930,6 +2979,37 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
 
 /* ---------- 3D scene helpers ---------- */
 
+fn point(v: &serde_json::Value) -> Vec3 {
+    let c = |i: usize| v[i].as_f64().unwrap_or(0.0) as f32;
+    Vec3::new(c(0), c(1), c(2))
+}
+
+/// Where a vehicle's or building's gun ends, the way it is aimed now; those
+/// with two fire them in turn.
+fn muzzle_of(model: &crate::assets3d::Model, base: Mat4, turret: f32, elev: f32, shots: u32) -> Option<Vec3> {
+    let two = shots % 2 == 1 && model.meta["muzzle2"].is_array();
+    let mz = &model.meta[if two { "muzzle2" } else { "muzzle" }];
+    if !mz.is_array() {
+        return None;
+    }
+    let mut p = point(mz);
+    if let Some(b) = model.part("barrel") {
+        let at = model.parts[b].pivot;
+        p = at + Quat::from_rotation_x(-elev) * (p - at);
+    }
+    if let Some(t) = model.part("turret") {
+        let at = model.parts[t].pivot;
+        p = at + Quat::from_rotation_y(turret) * (p - at);
+    }
+    Some(base.transform_point3(p))
+}
+
+/// Tracer colour: green in the east, red in the west.
+fn tracer(g: &Game, by: EntityId) -> [f32; 3] {
+    let east = g.entities.get(&by).and_then(|e| e.catalog_id.as_deref()).is_some_and(|c| ["m_", "r_", "k_", "meridian_", "russia_", "korea_"].iter().any(|k| c.starts_with(k)));
+    if east { [0.42, 1.55, 0.40] } else { [1.75, 0.66, 0.22] }
+}
+
 /// Per-entity drawing state the simulation doesn't keep: heading, turret,
 /// flight height, walk cycle.
 pub struct View {
@@ -2952,6 +3032,11 @@ pub struct View {
     hit_k: f32,
     /// When it last fired a big gun (recoil).
     recoil_at: f32,
+    /// Shots so far, how far its barrel is raised, and where its muzzle was
+    /// last drawn.
+    shots: u32,
+    elev: f32,
+    muzzle: Option<Vec3>,
     /// How someone on foot is moving.
     gait: crate::gait::Gait,
     /// Sideways step out of its neighbours (see spread.rs).
@@ -2962,7 +3047,7 @@ pub struct View {
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0] }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0] }
     }
 }
 
