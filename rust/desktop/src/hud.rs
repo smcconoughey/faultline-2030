@@ -66,6 +66,8 @@ pub struct Btn {
     pub on: bool,
     pub queued: u32,
     pub progress: f32,
+    /// Only this general has it.
+    pub own: bool,
     pub tip: Tip,
     pub act: Act,
     pub alt: Option<Act>,
@@ -83,6 +85,7 @@ impl Btn {
             on: false,
             queued: 0,
             progress: 0.0,
+            own: false,
             tip,
             act,
             alt: None,
@@ -100,6 +103,7 @@ impl Btn {
             on: false,
             queued: 0,
             progress: 0.0,
+            own: false,
             tip,
             act,
             alt: None,
@@ -1506,7 +1510,10 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     cost,
                     Tip {
                         title: cat::s(d, "name").into(),
-                        cls: cat::s(d, "cls").into(),
+                        cls: match cat::general(cat::s(d, "gen")) {
+                            Some(q) => format!("{} · only under {}", cat::s(d, "cls"), cat::s(q, "name")),
+                            None => cat::s(d, "cls").into(),
+                        },
                         desc: cat::s(d, "desc").into(),
                         cost: Some(cost),
                         stats: cat::stat_line(d),
@@ -1524,6 +1531,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.off = !ok;
                 btn.queued = queued;
                 btn.progress = progress;
+                btn.own = d["gen"].is_string();
                 let last = b.production.iter().rposition(|q| q.unit_id == *id);
                 btn.alt = last.map(|i| Act::Cmd(Command::CancelProduction { building: b.id, index: i }));
                 out.push(btn);
@@ -2252,7 +2260,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             pie(p, r, rad, b.progress, Color32::TRANSPARENT, hexa(0x000000a0));
         }
         // Name with a dark fade under it.
-        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else { hex(0xeef3f7) }, r.width() - 6.0, ctx);
+        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else if b.own { theme::GOLD } else { hex(0xeef3f7) }, r.width() - 6.0, ctx);
         let ns = nt.size(ctx);
         let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 15.0), r.max);
         theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
