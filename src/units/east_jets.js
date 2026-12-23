@@ -6,28 +6,29 @@ import { JET, foil, fin, fus, missile, spl, lens, mix } from './air.js';
 import { chunk, plate, flat, grow, S2 } from './east_kit.js';
 
 const TAU = PI * 2, Y = 1.55, JK = .54, N = 28;
-const met = (hex, m = .3, r = .52) => [hex, 0, 0, m, 0, r, 0];
-const NZ = met(0x5c5f60, .8, .42), NZ2 = met(0x2a2c2e, .8, .45), WH = met(0xd8dde2, .2, .5), RED = [0xff2a18, 0, 0, 0, .8, .4], GRN = [0x20e050, 0, 0, 0, .8, .4], GLASS = [0x35434b, 0, 0, .95, 0, .09], EYE = [0x1c2226, 0, 0, .8, 0, .12];
+export const met = (hex, m = .3, r = .52) => [hex, 0, 0, m, 0, r, 0];
+const NZ = met(0x5c5f60, .8, .42);
+export const NZ2 = met(0x2a2c2e, .8, .45), WH = met(0xd8dde2, .2, .5), RED = [0xff2a18, 0, 0, 0, .8, .4], GRN = [0x20e050, 0, 0, 0, .8, .4], GLASS = [0x35434b, 0, 0, .95, 0, .09], EYE = [0x1c2226, 0, 0, .8, 0, .12];
 
 /* value at s of keys [[s, v]…]: straight for plan outlines, eased for heights */
 const lin = (K, s) => { if (s <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (s <= K[i][0]) { const [a, p] = K[i - 1], [c, q] = K[i]; return p + (q - p) * (s - a) / (c - a); } return K.at(-1)[1]; };
 /* body from keyed curves: w half width, u and l height above and below the widest line, c its height, e / f roundness above and below */
-const hull = (z0, o) => { const D = {}; for (const k of ['u', 'l', 'c', 'e', 'f']) D[k] = typeof o[k] === 'number' ? [[0, o[k]]] : o[k] ? spl(o[k], 5) : k === 'c' ? [[0, 0]] : D.e; D.w = o.round ? spl(o.w, 5) : o.w; return { z0, D, at: s => Object.fromEntries(Object.entries(D).map(([k, v]) => [k, lin(v, s)])) }; };
+export const hull = (z0, o) => { const D = {}; for (const k of ['u', 'l', 'c', 'e', 'f']) D[k] = typeof o[k] === 'number' ? [[0, o[k]]] : o[k] ? spl(o[k], 5) : k === 'c' ? [[0, 0]] : D.e; D.w = o.round ? spl(o.w, 5) : o.w; return { z0, D, at: s => Object.fromEntries(Object.entries(D).map(([k, v]) => [k, lin(v, s)])) }; };
 const cuts = (H, s0, s1, step) => { const q = [s0, s1, ...H.D.w.map(k => k[0])]; for (let s = s0 + step; s < s1; s += step) q.push(s); return q.filter(s => s >= s0 && s <= s1).sort((a, c) => a - c).filter((s, i, a) => !i || s - a[i - 1] > .02 || s === s1); };
-const body = (b, H, s0, s1, col, step = .6) => b.loft(cuts(H, s0, s1, step).map(s => { const q = H.at(s); return { at: H.z0 - s, pts: lens(q.w * 2, q.u, q.l, Y + q.c, q.e, q.f, 0, N) }; }), 0, 0, 0, col, { crease: .9 });
+export const body = (b, H, s0, s1, col, step = .6) => b.loft(cuts(H, s0, s1, step).map(s => { const q = H.at(s); return { at: H.z0 - s, pts: lens(q.w * 2, q.u, q.l, Y + q.c, q.e, q.f, 0, N) }; }), 0, 0, 0, col, { crease: .9 });
 /* paint on such a body: edge(s) gives the two section angles, HP is the top */
-const paint = (b, H, s0, s1, edge, col, d = .014, step = .5) => b.loft(cuts(H, s0, s1, step).map(s => {
+export const paint = (b, H, s0, s1, edge, col, d = .014, step = .5) => b.loft(cuts(H, s0, s1, step).map(s => {
   const q = H.at(s), [a0, a1] = edge(s), up = [], dn = [], m = 9; for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m, c = Math.cos(a), n = Math.sin(a), e = 2 / (n >= 0 ? q.e : q.f), P = k => [Math.sign(c) * Math.abs(c) ** e * (q.w + k), Y + q.c + Math.sign(n) * Math.abs(n) ** e * ((n >= 0 ? q.u : q.l) + k)]; up.push(P(d)); dn.push(P(-.03)); } return { at: H.z0 - s, pts: up.concat(dn.reverse()) };
 }), 0, 0, 0, col, { crease: .9 });
 /* wing sections from [half span, height, leading edge, trailing edge, thickness] */
-const panel = (z0, s, rows) => rows.map(([x, y, a, c, t = .042]) => ({ x: s * x, y: Y + y, z: z0 - a, c: c - a, t }));
+export const panel = (z0, s, rows) => rows.map(([x, y, a, c, t = .042]) => ({ x: s * x, y: Y + y, z: z0 - a, c: c - a, t }));
 /* upright surface sections from [height, half span, leading edge, trailing edge, thickness] */
-const post = (z0, s, rows) => rows.map(([y, x, a, c, t = .05]) => ({ x: s * x, y: Y + y, z: z0 - a, c: c - a, t }));
+export const post = (z0, s, rows) => rows.map(([y, x, a, c, t = .05]) => ({ x: s * x, y: Y + y, z: z0 - a, c: c - a, t }));
 /* sections of a surface between shares u0..u1 of its height or span, cut at every section in between */
-const part = (R, u0, u1) => { const k = R[0].x === R.at(-1).x || Math.abs(R[0].y - R.at(-1).y) > Math.abs(R[0].x - R.at(-1).x) ? 'y' : 'x', a = R[0][k], L = R.at(-1)[k] - a, f = u => { let i = 0; while (i < R.length - 2 && (R[i + 1][k] - a) / L < u) i++; const p = (R[i][k] - a) / L, q = (R[i + 1][k] - a) / L; return mix(R[i], R[i + 1], (u - p) / (q - p)); }; return [f(u0), ...R.filter(q => { const u = (q[k] - a) / L; return u > u0 + .01 && u < u1 - .01; }), f(u1)]; };
-const lift = (R, d = .004) => R.map(q => ({ ...q, t: q.t + d }));
+export const part = (R, u0, u1) => { const k = R[0].x === R.at(-1).x || Math.abs(R[0].y - R.at(-1).y) > Math.abs(R[0].x - R.at(-1).x) ? 'y' : 'x', a = R[0][k], L = R.at(-1)[k] - a, f = u => { let i = 0; while (i < R.length - 2 && (R[i + 1][k] - a) / L < u) i++; const p = (R[i][k] - a) / L, q = (R[i + 1][k] - a) / L; return mix(R[i], R[i + 1], (u - p) / (q - p)); }; return [f(u0), ...R.filter(q => { const u = (q[k] - a) / L; return u > u0 + .01 && u < u1 - .01; }), f(u1)]; };
+export const lift = (R, d = .004) => R.map(q => ({ ...q, t: q.t + d }));
 /* thin dark lines across the span at shares of the chord, the seams of slats and flaps */
-const seams = (b, f, R, rs, col = NZ2) => { for (const [r, u0, u1] of rs) f(b, lift(part(R, u0, u1), .0025), col, { r: [r, r + .006] }); };
+export const seams = (b, f, R, rs, col = NZ2) => { for (const [r, u0, u1] of rs) f(b, lift(part(R, u0, u1), .0025), col, { r: [r, r + .006] }); };
 
 /* engine bay from rows [s, half width, bottom, top, roundness, centre x] */
 const bay = (b, z0, s, rows, col, k = 3) => b.loft(spl(rows, k).map(([a, w, yb, yt, e, x]) => fus(z0 - a, w * 2, Y + yb, Y + yt, e, s * x, 22)), 0, 0, 0, col, { crease: .9 });
@@ -41,8 +42,8 @@ const inlet = (b, z0, x0, x1, P, col, lip = .06) => {
   chunk(b, P.flatMap(([a, y]) => [[x0 + d, Y + m + (y - m) * (1 - lip / h), z0 - a + (a < cs ? .035 : -.2)], [x1 - d, Y + m + (y - m) * (1 - lip / h), z0 - a + (a < cs ? .035 : -.2)]]), 'k', .01);
 };
 /* canopy bow: the glass outline at s, from rows [s, width, bottom, top] */
-const bow = (b, z0, R, s, col, r = .035) => { const q = R.reduce((a, c) => Math.abs(c[0] - s) < Math.abs(a[0] - s) ? c : a), w = q[1] / 2, h = q[3] - q[2]; b.tube([-1.25, -.95, -.6, -.3, 0, .3, .6, .95, 1.25].map(a => [Math.sin(a) * (w + .008), Y + q[2] + h / 2 + Math.cos(a) * (h / 2 + .008), z0 - q[0]]), r, col, { seg: 5, n: 16 }); };
-const glass = (b, z0, rows, col) => { const R = spl(rows, 4); b.loft(R.map(([s, w, yb, yt]) => fus(z0 - s, w, Y + yb, Y + yt, 2, 0, 26)), 0, 0, 0, col, { crease: 1.2 }); return R; };
+export const bow = (b, z0, R, s, col, r = .035) => { const q = R.reduce((a, c) => Math.abs(c[0] - s) < Math.abs(a[0] - s) ? c : a), w = q[1] / 2, h = q[3] - q[2]; b.tube([-1.25, -.95, -.6, -.3, 0, .3, .6, .95, 1.25].map(a => [Math.sin(a) * (w + .008), Y + q[2] + h / 2 + Math.cos(a) * (h / 2 + .008), z0 - q[0]]), r, col, { seg: 5, n: 16 }); };
+export const glass = (b, z0, rows, col) => { const R = spl(rows, 4); b.loft(R.map(([s, w, yb, yt]) => fus(z0 - s, w, Y + yb, Y + yt, 2, 0, 26)), 0, 0, 0, col, { crease: 1.2 }); return R; };
 const pylon = (b, x, y, z, L, col, d = .3) => plate(b, [[z + L / 2, y], [z - L / 2, y], [z - L * .38, y - d], [z + L * .3, y - d]], x - .055, x + .055, col, .015);
 const lamps = (b, s, x, y, z) => b.box(.05, .05, .14, s * x, Y + y, z, s > 0 ? RED : GRN);
 
