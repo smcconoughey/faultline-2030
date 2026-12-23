@@ -464,9 +464,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let joint = fract(vec2(rd.y / 1.6, e0 / 1.25));
         let line = max(smoothstep(0.045 + px, 0.02, min(joint.x, 1.0 - joint.x)), smoothstep(0.05 + px, 0.02, min(joint.y, 1.0 - joint.y)));
         let slab = h31(vec3(floor(rd.y / 1.6), floor(e0 / 1.25), sign(rd.x)));
-        var c = vec3(lumi(g.tints[5].rgb) * 0.34) * vec3(1.04, 1.0, 0.94) * (0.86 + 0.24 * slab) * (0.85 + 0.3 * na.b) * (1.0 - 0.3 * line * smoothstep(0.5, 0.1, px));
+        var c = vec3(0.235, 0.226, 0.208) * (0.86 + 0.24 * slab) * (0.85 + 0.3 * na.b) * (1.0 - 0.3 * line * smoothstep(0.5, 0.1, px));
         let kerb = smoothstep(-0.42 - aa, -0.42 + aa, e0);
-        c = mix(c, c * 1.35, kerb);
+        c = mix(c, c * 1.22, kerb);
         c = c * (1.0 - 0.45 * smoothstep(-0.14, 0.02, e0));
         if (!green) {
           c = mix(c, l0.a * 0.95, smoothstep(0.46, 0.62, wear) * 0.7);

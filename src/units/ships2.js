@@ -224,7 +224,7 @@ function houbei(b, f) {
 /* Nongo: surface-effect missile craft - a broad flat-bowed hull with a skirt between its sidewalls, facets all round,
    four big canisters splayed aft, a gun house forward and a gatling at the stern */
 function nongo(b, f) {
-  const [p, p2] = NAVY[f], L = 4.8, h = L / 2, fb = .46, lt = [0x76838f, 0, 0, .15, 0, .6], deckc = [0x7a4438, 0, 0, .02, 0, .92], skirt = [0x191b1d, 0, 0, 0, 0, .9];
+  const [p, p2] = NAVY[f], L = 4.8, h = L / 2, fb = .46, lt = [0x76838f, 0, 0, .15, 0, .6], deckc = [0x4a7350, 0, 0, .02, 0, .92], skirt = [0x191b1d, 0, 0, 0, 0, .9];
   const O = [[-h, .62, .7, fb], [-1.4, .64, .72, fb], [.8, .64, .72, fb + .02], [1.6, .58, .66, fb + .08], [2.1, .44, .52, fb + .13], [h, .26, .34, fb + .17]];
   b.loft(O.map(([z, w, k, y]) => ({ at: z, pts: S.mirror([[k * .86, -.16], [k, .06], [k * 1.02, y * .45], [w, y]]) })), 0, 0, 0, p, { crease: .35 });
   b.loft(O.map(([z, w, k]) => ({ at: z * 1.004, pts: S.mirror([[k * .9, -.17], [k * 1.02, .0], [k * 1.02, .08]]) })), 0, 0, 0, skirt, { crease: .5 });
