@@ -885,14 +885,11 @@ def chime(s, notes, bright=0.35):
     return y
 
 
-def tick(s, f, tau, g=1.0):
-    return (bp(white(s), f * 0.7, f * 1.5) * 1.2 + np.sin(2 * np.pi * f * 0.5 * tt(s)) * 0.5) * dec(s, tau) * np.clip(tt(s) / 0.0006, 0, 1) * g
-
-
 def ui_click(i):
-    s = 0.07
-    f = [2300, 2150, 2450][i]
-    return tick(s, f, 0.006) + np.sin(2 * np.pi * 420 * tt(s)) * dec(s, 0.010) * 0.4
+    # A real switch, with a soft body under it.
+    s = 0.09
+    x = fall(clip(["misc:sfx100v2_switch_01", "misc:sfx100v2_switch_02", "misc:sfx100v2_switch_01"][i], s, [1.0, 1.0, 1.12][i]), 0.006, 0.012)
+    return lp(x, 9000) + np.sin(2 * np.pi * 420 * tt(s)) * dec(s, 0.010) * 0.3
 
 
 def ui_deny(i):
