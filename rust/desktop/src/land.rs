@@ -404,7 +404,12 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let earth = if winter { 0.5 } else { 1.0 };
                 let patchy = sstep(0.38, 0.62, alt.at(wx, wz) + (n1 - 0.5) * 0.7 + (n2 - 0.5) * 0.22);
                 let till = tilled(x, z).map_or(0.0, |k| k.0 * 0.95);
-                let till = till.max(country.at(x, z).map_or(0.0, |p| if p.under == Under::Plough { sstep(0.6, 1.9, p.edge + (n2 - 0.5) * 0.9) * 0.92 * sstep(0.02, 0.0, r) } else { 0.0 }));
+                // Whole parcels are one thing or the other, whatever lay there.
+                let (mut till, mut patchy) = (till, patchy);
+                if let Some(p) = country.at(x, z).filter(|p| p.under != Under::Rough) {
+                    let k = sstep(0.4, 1.3, p.edge + (n2 - 0.5) * 0.7);
+                    if p.under == Under::Plough { till = till.max(k * 0.95) } else { patchy *= 1.0 - k * 0.9 }
+                }
                 let a = patchy.max(till).max(trodden(x, z) * if winter { 0.5 } else { 0.9 }).max(foot * 0.95 * earth).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
                 [a * (1.0 - r), r, road, pave]
             })
@@ -486,7 +491,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mul3(c, mix3([1.0; 3], [0.86, 0.92, 1.0], run * 0.6));
             turf = 0.0;
         } else {
-            let (lush, sere) = if steppe || look.weather == crate::looks::Weather::Leaves { ([0.8, 0.9, 0.72], [1.2, 1.07, 0.9]) } else { ([0.74, 0.86, 0.72], [1.24, 1.08, 0.86]) };
+            let (lush, sere) = if steppe || look.weather == crate::looks::Weather::Leaves { ([0.8, 0.9, 0.72], [1.2, 1.07, 0.9]) } else { ([0.76, 0.86, 0.76], [1.16, 1.06, 0.9]) };
             let dry = (1.0 - damp) * 0.75 + (m1 - 0.5) * 1.3 + (m3 - 0.5) * 0.35;
             c = mul3(c, mix3(lush, sere, dry.clamp(0.0, 1.0)));
             c = mul3(c, mix3([1.0; 3], [0.86, 0.84, 0.8], run * 0.5));
@@ -497,7 +502,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let wob = (m3 - 0.5) * 0.16;
             c = mul3(c, mix3([1.0; 3], [1.16, 1.12, 0.98], sstep(0.53, 0.63, p1 + wob)));
             c = mul3(c, mix3([1.0; 3], [0.78, 0.8, 0.74], sstep(0.46, 0.37, p1 + wob)));
-            c = mul3(c, mix3([1.0; 3], [1.36, 1.1, 0.86], sstep(0.56, 0.68, p2 + wob) * (1.0 - damp * 0.6)));
+            c = mul3(c, mix3([1.0; 3], [1.22, 1.08, 0.92], sstep(0.56, 0.68, p2 + wob) * (1.0 - damp * 0.6)));
             c = mul3(c, mix3([1.0; 3], [0.8, 0.92, 0.94], sstep(0.42, 0.33, p2 + wob) * 0.8));
             // Bare earth keeps to its own brown.
             let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;
@@ -507,25 +512,25 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             // Parcels of mown grass, corn, clover and ploughland, longer and
             // darker along their edges.
             if let Some(p) = country.at(x, z) {
-                let k = sstep(0.7, 2.2, p.edge + (m3 - 0.5) * 1.6) * open;
+                let k = sstep(0.4, 1.3, p.edge + (m3 - 0.5) * 0.9) * open;
                 let row = |len: f32| (p.across * std::f32::consts::TAU / len).sin();
                 let t = match p.under {
                     Under::Rough => [1.0; 3],
                     Under::Mown => mix3([1.12, 1.1, 0.96], [1.42, 1.26, 1.0], sstep(-0.5, 0.5, row(6.4))),
                     Under::Corn => mix3([1.62, 1.22, 0.72], [1.95, 1.44, 0.86], row(1.9) * 0.5 + 0.5),
-                    Under::Plough => mix3([0.74, 0.7, 0.66], [1.12, 1.05, 0.98], row(1.7) * 0.5 + 0.5),
+                    Under::Plough => mix3([0.72, 0.69, 0.67], [0.98, 0.93, 0.89], row(1.7) * 0.5 + 0.5),
                     Under::Clover => [0.7, 0.86, 0.72],
                 };
                 let own = if p.under == Under::Rough { c } else { let v = 0.9 + m3 * 0.2; [t[0] * v, t[1] * v, t[2] * v] };
-                c = mix3(c, own, k * 0.85);
-                c = mul3(c, mix3([0.8, 0.84, 0.78], [1.0; 3], sstep(0.2, 2.4, p.edge)));
+                c = mix3(c, own, k * 0.88);
+                c = mul3(c, mix3([0.66, 0.74, 0.62], [1.0; 3], sstep(0.3, 1.9, p.edge)));
                 if p.under != Under::Rough {
                     turf_k = 1.0 - k;
                 }
             }
             // Kept short round the houses.
             let yard = w.civ.iter().map(|k| (k.x - x).hypot(k.z - z) - k.w.max(k.d) * 0.5).fold(99.0, f32::min);
-            c = mul3(c, mix3([1.0; 3], [1.1, 1.05, 0.94], sstep(9.0, 4.0, yard + wob * 12.0)));
+            c = mul3(c, mix3([1.0; 3], [1.05, 1.03, 0.96], sstep(9.0, 4.0, yard + wob * 12.0)));
         }
         if tropical || w.sea {
             // Bleached sand above the tide line.
@@ -566,6 +571,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let edge = (0..(size / 2) * (size / 2)).map(|i| { let r = &field[i / (size / 2) * 2 * size + i % (size / 2) * 2]; r.e.max(r.other) }).collect();
     let mut texels = Vec::with_capacity(size * size * 8);
     texels.extend(tints.iter().flat_map(|t| t.map(half_float)));
+    let lengths: Vec<f32> = list.iter().map(|r| r.pts.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum()).collect();
     texels.extend(field.iter().flat_map(|r| {
         // Edges flow together where roads meet; paint stops short of it.
         let (a, b) = (r.e, r.other);
@@ -573,7 +579,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let e = a.max(b) + k * k * 0.65;
         // 1.3 asks for a crossing: a stripe's length before a junction in town.
         let marks = sstep(-0.4, -3.2, b);
-        let kind = if r.kind < 0.0 || r.kind > 1.5 {
+        let kind = if r.kind < 0.0 {
+            // A track peters out where it leads nowhere.
+            let end = lengths.get(r.road as usize).map_or(0.0, |l| r.along.min(l - r.along));
+            r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b))
+        } else if r.kind > 1.5 {
             r.kind
         } else if r.cross && b < -1.6 && b > -4.8 {
             1.3

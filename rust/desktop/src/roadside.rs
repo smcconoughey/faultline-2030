@@ -256,18 +256,18 @@ impl Country {
                     for (j, p) in pts.iter().enumerate() {
                         let r = hash(p[0], p[1], 948);
                         // Gaps, where the hedge has died back.
-                        if vnoise(p[0] / 9.0, p[1] / 9.0, 949) > 0.66 || r < 0.06 || (low && j % 2 == 1) || !free(p[0], p[1], 0.4) {
+                        if vnoise(p[0] / 9.0, p[1] / 9.0, 949) > 0.72 || r < 0.04 || (low && j % 2 == 1) || !free(p[0], p[1], 0.4) {
                             continue;
                         }
-                        if r > 0.93 {
+                        if r > 0.9 {
                             if let Some(t) = tree(p[0], p[1]) {
                                 let s = 0.6 + hash(p[0], p[1], 950) * 0.28;
                                 put(format!("tree:{t}"), *p, Vec3::splat(s), r * 90.0, [1.0; 4], crate::flora::leaf(look, t, p[0], p[1]));
                                 continue;
                             }
                         }
-                        let s = 0.82 + r * 0.4;
-                        put("env:bush".into(), *p, Vec3::new(s, s * 0.85, s), r * 50.0, [1.0; 4], crate::flora::leaf(look, "bush", p[0], p[1]));
+                        let s = 1.12 + r * 0.42;
+                        put("env:bush".into(), *p, Vec3::new(s, s * 0.92, s), r * 50.0, [1.0; 4], crate::flora::leaf(look, "bush", p[0], p[1]));
                     }
                 }
                 Line::Fence => {
