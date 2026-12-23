@@ -3111,7 +3111,7 @@ impl Game {
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
         let Some(g) = def["gen"].as_str() else { return true };
         let mine = self.players[owner].general.as_str();
-        let signature = || data::GameCatalog::embedded().general(g).is_some_and(|g| g["sig"] == def["id"]);
+        let signature = || crate::data::GameCatalog::embedded().general(g).is_some_and(|g| g["sig"] == def["id"]);
         mine == g || ((mine.is_empty() || self.no_openings) && !signature())
     }
 
