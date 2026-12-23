@@ -114,6 +114,8 @@ pub struct Model {
     pub top: f32,
     /// Horizontal radius.
     pub radius: f32,
+    /// Its body from above, without turret or gun: half width, back, front.
+    pub foot: [f32; 3],
 }
 impl Model {
     pub fn part(&self, name: &str) -> Option<usize> {
@@ -286,6 +288,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
         let first_part = out.flat.len() as u32;
         let mut parts = Vec::with_capacity(np);
         let (mut top, mut radius) = (0.0f32, 0.0f32);
+        let mut foot = [0.0f32; 3];
         for _ in 0..np {
             let name = r.str();
             let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
@@ -307,6 +310,9 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 let pos = [q(0), q(2), q(4)];
                 top = top.max(pos[1] + pivot.y);
                 radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
+                if name == "body" {
+                    foot = [foot[0].max(pos[0].abs()), foot[1].min(pos[2]), foot[2].max(pos[2])];
+                }
                 ModelVertex {
                     pos,
                     nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
@@ -341,7 +347,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
         }
         let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
         out.by_id.insert(id, out.list.len());
-        out.list.push(Model { parts, first: first_part, meta, top, radius });
+        out.list.push(Model { parts, first: first_part, meta, top, radius, foot });
     }
     out.balls();
     out
