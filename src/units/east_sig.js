@@ -13,6 +13,8 @@ import { ram } from './east_kr.js';
 
 /* fuselage read off a side view: rows [station, half width, bottom, widest line, top, roundness] */
 const side2 = (z0, R) => { const k = f => R.map(q => [q[0], f(q)]); return hull(z0, { round: 1, w: k(q => q[1]), l: k(q => q[3] - q[2]), c: k(q => q[3] - 1.55), u: k(q => q[4] - q[3]), e: k(q => q[5]) }); };
+/* camouflage without the panel texture, for plates that are plain on the real thing */
+const PLAIN = [0xffffff, 0, 1, .15, 0, .62, -1];
 const WHITE = flat(0xc9cbc0, .5, .1);
 const K = .79, KL = .7, KH = .6, RG = flat(0x5d6a4f, .5, .3), CG = flat(0x525d47, .5, .35), BLK = flat(0x24282d, .5, .1), BONE = flat(0xd2cfc3, .55, .05);
 /* armour modules round a low collar: outline lo at height y0, hi at y1, one piece for every stretch, a dark joint between */
@@ -193,26 +195,44 @@ Object.assign(TRUCK, {
   },
 });
 Object.assign(SPG, {
-  /* AFT-10: ZBD-04A family hull with a long sloping bow and ribbed scalloped skirts; behind the middle a turntable with two blocks of
-     four square canisters, tipped up to fire, and the guidance mast run up between them */
+  /* AFT-10, 7.2 x 3.2 m: slab-sided ZBD-04A family hull with a tall flat front plate and ribbed scalloped skirts; behind the middle a
+     turntable with eight square canisters in two level blocks, the guidance sight stowed between them */
   aft10(b) {
-    const zs = [2.0, 1.12, .3, -.6, -1.5, -2.35]; trk(b, 2.68, 6.5, .97, 6, .48, { r: .32, sk: 1, zs });
-    blk(b, [[1.06, .46, 2.9], [1.06, .46, -3.3], [1.1, 1.05, 3.2], [1.1, 1.05, -3.6]], PD, .04); blk(b, [[1.1, 1.48, 3.62], [1.1, .52, 3.34], [1.1, .5, 2.6], [1.1, 1.2, 2.8]], 'p', .02);
-    blk(b, [[1.58, 1.02, 3.05], [1.58, 1.02, -3.66], [1.58, 1.52, -3.7], [1.58, 1.52, 2.4], [1.56, 1.46, 3.6], [1.56, 1.36, 3.64], [1.36, 2.0, -3.62], [1.36, 2.0, .7], [1.42, 1.86, 1.9]], 'p', .03);
-    waves(b, 1.585, zs, 1.06, .74, .57, -3.15, 2.75); const sl = (2.0 - 1.47) / 2.9, rx = Math.atan(sl), f = z => z < .7 ? 2.0 : 2.0 - (z - .7) * sl;
+    const zs = [2.0, 1.14, .3, -.56, -1.42, -2.28]; trk(b, 2.72, 6.5, .92, 6, .42, { r: .33, sk: 1, zs });
+    /* slab-sided hull: front plate leaning back 25 degrees, short sloped deck, flat roof */
+    const fz = y => 3.6 - (1.3 - y) * .47, X = y => 1.6 - (y - .96) * .07, sl = .52 / 1.9, rx = Math.atan(sl), f = z => z < 1.55 ? 1.9 : 1.9 - (z - 1.55) * sl;
+    blk(b, [[1.6, .96, -3.6], [1.6, .96, fz(.96)], [X(1.3), 1.3, 3.6], [X(1.38), 1.38, 3.45], [X(1.9), 1.9, 1.55], [X(1.9), 1.9, -3.6]], 'p', .02); blk(b, [[1.12, .42, -3.2], [1.12, .42, fz(.42)], [1.12, 1.24, fz(1.24)], [1.12, 1.0, -3.55]].map(([x, y, z]) => [x, y, z > 0 ? z + .02 : z]), PLAIN, .015);
+    waves(b, 1.605, zs, .98, .79, .54, -3.3, 2.42, .05, PLAIN, 3);
     S2(s => {
-      tiles(b, side(s, [[1.585, 1.05, 3.0], [1.64, 1.05, 3.0], [1.64, 1.38, 3.0], [1.585, 1.4, 3.0]]), side(s, [[1.585, 1.05, -3.6], [1.64, 1.05, -3.6], [1.64, 1.38, -3.6], [1.585, 1.4, -3.6]]), 6, 'p', .01); for (let i = 0; i < 9; i++) { const z = 2.45 - i * .62; rod(b, [s * 1.645, 1.02, z], [s * 1.645, .82, z - .34], .035, .03, PD); }
-      chunk(b, [1.12, 1.6].flatMap(x => side(s, [[x, 1.36, 3.0], [x, 1.38, 3.62], [x, .82, 3.7], [x, .8, 3.64], [x, 1.05, 3.0]])), 'p', .02); b.lathe([[.001, 0], [.09, 0], [.1, .05], [.085, .06]], s * 1.36, 1.14, 3.66, 'd', { seg: 12 }); b.cyl(.08, .02, s * 1.36, 1.14, 3.725, LAMP, { rx: HP, seg: 12 }); hook(b, s * .75, .72, 3.38); tail(b, s * 1.35, 1.3, -3.74);
-      const Q = side(s, [[1.58, 1.54, 1.6], [1.58, 1.54, -3.5], [1.365, 1.98, -3.5], [1.365, 1.98, 1.0]]); for (const u of [.3, .56, .8]) pane(b, onq(Q, u, u + .004, .04, .96), .006, PDD, [s, .4, 0]); pane(b, onq(Q, .12, .17, .4, .7), .015, 'g', [s, .4, 0]); pane(b, onq(Q, .84, .95, .3, .8), .015, PD, [s, .4, 0]); });
-    b.box(2.0, .7, .03, 0, 1.0, 3.49, PD, { rx: .285, bevel: 0 }); b.box(2.9, .05, .1, 0, 1.49, 3.56, PDD, { bevel: 0 }); b.box(1.5, .025, 1.3, -.55, f(2.6) + .012, 2.6, PD, { rx, bevel: 0 }); deck(b, 1.1, .8, -.7, f(1.4) + .012, 1.4, 7, { rx }); lid(b, .72, f(1.75), 1.75, .28, 'p', { rx }); for (const k of [-.2, 0, .2]) b.box(.16, .09, .06, .72 + k, f(2.15) + .05, 2.15, 'g', { bevel: 0 }); lid(b, .72, f(.95), .95, .25, 'p', { rx }); eye(b, .2, 2.12, .55, .26, .22, .26, { gl: LENS }); vent(b, -1.5, 1.74, .4, .24, .9, -1, 4);
-    b.box(1.3, .9, .04, 0, 1.3, -3.7, PD, { bevel: 0 }); flash(b, 1.6, .9, 0, 2.0, -3.0); for (const x of [-1, 1]) lid(b, x * .95, 2.0, .15, .2);
-    const Y = 2.0, T = -1.05, G = 2.68; b.part('turret', [0, Y, T]); b.lathe([[.95, 0], [.95, .08], [.86, .1], [.86, .16], [.001, .16]], 0, Y, T, PD, { axis: 'y', seg: 24, crease: .5 }); blk(b, [[1.1, 2.14, T + .72], [1.1, 2.14, T - .8], [1.04, 2.42, T + .58], [1.04, 2.42, T - .8]], 'p', .03);
-    S2(s => { for (let r = 0; r < 2; r++) for (let i = 0; i < 6; i++) b.cyl(.042, .16, s * (.16 + i * .155), 2.21 + r * .13, T + .72 - r * .06, 'k', { rx: 1.25, seg: 8 }); for (const x of [.12, 1.3]) plate(b, [[T + .3, 2.36], [T - .55, 2.36], [T - .35, G + .16], [T - .02, G + .16]], s * x, s * (x + .09), 'd', .015); whip(b, s * 1.02, 2.4, T - .95, 2.3); }); eye(b, 0, 2.58, T + .3, .3, .28, .34, { gl: LENS });
-    b.lathe([[.13, 0], [.13, .75], [.1, .78], [.1, 1.5], [.075, 1.53], [.075, 2.25], [.001, 2.25]], 0, 2.4, T - .3, 'd', { axis: 'y', seg: 12, crease: .5 }); { const c = []; for (let i = 0; i <= 44; i++) { const a = i * .9; c.push([Math.cos(a) * .165, 2.56 + i * .046, T - .3 + Math.sin(a) * .165]); } b.tube(c, .017, 'k', { seg: 4, n: 88 }); } b.lathe([[.001, 0], [.25, 0], [.27, .04], [.27, .4], [.24, .5], [.14, .58], [.001, .6]], 0, 4.62, T - .3, PDD, { axis: 'y', seg: 16, crease: .7 }); b.box(.3, .2, .04, 0, 4.86, T - .045, LENS, { bevel: 0 });
-    const muz = raise(b, .42, G, T - .2, () => {
-      b.part('barrel', [0, G, T - .2], 'turret'); S2(s => { b.box(1.08, .06, 1.5, s * .75, G - .06, T, 'd', { bevel: 0 });
-        for (const x of [.51, .99]) for (const y of [G + .2, G + .625]) { bx(b, .46, .405, 1.96, s * x, y, T, 'p', .025); for (const z of [-.72, -.24, .24, .72]) bx(b, .475, .42, .05, s * x, y, T + z, PD, .008); for (const [z, d] of [[.98, .05], [-.98, -.05]]) { b.box(.44, .385, .02, s * x, y, T + z, 'k', { bevel: 0 }); chunk(b, [[-.2, -.175, 0], [.2, -.175, 0], [-.2, .175, 0], [.2, .175, 0], [0, 0, d]].map(p => [s * x + p[0], y + p[1], T + z + p[2] + Math.sign(d) * .01]), PD, .001); } } b.box(.05, .9, .16, s * .26, G + .41, T - .2, 'd', { bevel: 0 }); }); });
-    b.meta.muzzle = muz([.75, G + .6, T + 1.15]); b.meta.muzzle2 = muz([-.75, G + .6, T + 1.15]); b.meta.elev = .12; b.meta.recoil = 0; b.meta.mh = 5.3; grow(b, K);
+      chunk(b, side(s, [[1.605, .79, 2.42], [1.655, .79, 2.42], [1.605, .55, 2.9], [1.655, .55, 2.9], [1.605, .7, 3.32], [1.655, .7, 3.32], [1.605, .98, 3.4], [1.655, .98, 3.4], [1.605, .98, 2.42], [1.655, .98, 2.42]]), PLAIN, .006); b.box(.03, .035, 6.9, s * 1.62, .995, -.1, PDD, { bevel: 0 });
+      for (let i = 0; i < 6; i++) for (const d of [0, .2, .4]) { const z = 2.72 - i * .86 - d; rod(b, [s * 1.665, .94, z], [s * 1.665, .8, z - .13], .03, .025, PD); }
+      /* lamp recess and fender block at each front corner */
+      const at = (x0, x1, y0, y1, o) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [s * x, y, fz(y) + o]); pane(b, at(1.17, 1.55, 1.05, 1.24, .004), .012, PDD, [0, 0, 1]); b.lathe([[.001, 0], [.075, 0], [.085, .05], [.07, .06]], s * 1.42, 1.145, fz(1.145), 'd', { seg: 12 }); b.cyl(.068, .02, s * 1.42, 1.145, fz(1.145) + .06, LAMP, { rx: HP, seg: 12 }); b.cyl(.03, .03, s * 1.27, 1.19, fz(1.19) + .02, AMBER, { rx: HP, seg: 8 });
+      chunk(b, [1.17, 1.6].flatMap(x => [[s * x, 1.0, 3.2], [s * x, 1.0, fz(1.0) + .07], [s * x, .74, fz(.74) + .1], [s * x, .62, fz(.62) + .04], [s * x, .62, 3.0]]), 'p', .012); b.box(.42, .1, .02, s * 1.385, .69, fz(.69) + .085, PD, { bevel: 0, rx: .5 }); hook(b, s * .78, .8, fz(.8) + .05); tail(b, s * 1.38, 1.25, -3.64);
+      /* flanks: plate joints, window, port, exhaust grille at the back of the right side */
+      const q = (z0, z1, y0, y1) => [[s * X(y0), y0, z0], [s * X(y0), y0, z1], [s * X(y1), y1, z1], [s * X(y1), y1, z0]]; for (const z of [1.55, -.95, -2.6]) pane(b, q(z, z + .025, 1.02, 1.88), .005, PDD, [s, 0, 0]); pane(b, q(-1.3, -1.02, 1.42, 1.64), .014, 'g', [s, 0, 0]); b.cyl(.11, .04, s * (X(1.66) + .005), 1.66, 1.02, 'k', { rz: HP, seg: 12 }); if (s < 0) pane(b, q(-3.42, -2.8, 1.46, 1.82), .02, 'k', [s, 0, 0]);
+      for (const x of [.34, 1.03]) pane(b, [[s * (x - .24), 1.318, 3.575], [s * (x + .24), 1.318, 3.575], [s * (x + .24), 1.372, 3.475], [s * (x - .24), 1.372, 3.475]], .012, WHITE, [0, 1, 1]);
+    });
+    /* deck: engine cover, driver's hatch on the left, camera box and mirrors at the corners */
+    b.box(1.5, .02, 1.45, -.4, f(2.55) + .008, 2.55, PD, { rx, bevel: 0 }); b.box(1.46, .02, 1.41, -.4, f(2.55) + .012, 2.55, 'p', { rx, bevel: 0 }); lid(b, .72, f(2.28), 2.28, .32, 'p', { rx }); for (const k of [-.22, 0, .22]) b.box(.17, .09, .08, .72 + k, f(2.62) + .06, 2.62, 'g', { bevel: 0 }); b.box(.36, .24, .3, -1.22, f(2.75) + .14, 2.75, 'd', { bevel: .02 }); b.box(.3, .15, .02, -1.22, f(2.75) + .15, 2.91, 'k', { bevel: 0 }); rod(b, [1.42, 1.45, 3.1], [1.52, 1.8, 3.2], .03, .03, 'd'); b.box(.22, .28, .04, 1.54, 1.9, 3.2, 'd', { rz: .3, bevel: .01 }); b.cyl(.1, .05, .98, 1.44, 3.32, PD, { rx, seg: 10 });
+    b.box(.72, .05, 1.0, -1.1, 1.925, .8, 'p', { bevel: .012 }); for (let i = 0; i < 6; i++) b.box(.6, .02, .05, -1.1, 1.955, .42 + i * .15, PDD, { bevel: 0 }); lid(b, .9, 1.9, .55, .27, 'p'); b.lathe([[.26, 0], [.26, .05], [.2, .11], [.08, .15], [.001, .155]], -1.15, 1.9, -.45, PDD, { axis: 'y', seg: 16, crease: .8 }); lid(b, .98, 1.9, -.4, .24, 'p'); b.box(1.3, .9, .04, 0, 1.3, -3.62, PD, { bevel: 0 }); flash(b, 2.2, .9, 0, 1.9, -3.05);
+    /* turret: ring, low body, stowage box and seven dischargers in front */
+    const Y = 1.9, T = -1.3, B = 2.51; b.part('turret', [0, Y, T]); b.lathe([[.95, 0], [.95, .06], [.001, .06]], 0, Y, T, PD, { axis: 'y', seg: 24, crease: .5 }); blk(b, [[.92, 1.95, T + .75], [.92, 1.95, T - .85], [.88, 2.2, T + .7], [.88, 2.2, T - .85]], 'p', .025); bx(b, .52, .36, .7, -.72, 2.12, T + .62, PLAIN, .02); b.box(.2, .06, .02, -.72, 2.16, T + .98, PDD, { bevel: 0 }); b.box(.03, .3, .02, -.95, 2.12, T + .975, WHITE, { bevel: 0 });
+    for (let i = 0; i < 7; i++) { b.cyl(.062, .2, -.3 + i * .16, 2.07, T + .84, 'd', { rx: HP - .15, seg: 10 }); b.cyl(.05, .02, -.3 + i * .16, 2.083, T + .945, PDD, { rx: HP - .15, seg: 10 }); } bx(b, .2, .36, .05, 1.06, 2.14, T + .6, 'p', .01); b.box(.3, .1, .3, 1.02, 1.97, T + .45, PD, { bevel: 0 });
+    b.lathe([[.5, 0], [.5, .06], [.4, .1], [.4, .22], [.001, .22]], 0, 2.18, T - .1, 'd', { axis: 'y', seg: 18, crease: .5 });
+    /* stowed sight head between the blocks, its cable wound under it */
+    for (const y of [2.42, 2.47, 2.52]) b.torus(.17, .02, 0, y, T - .3, 'k', { rx: HP }); b.lathe([[.001, 0], [.23, 0], [.25, .04], [.25, .36], [.22, .46], [.13, .53], [.001, .55]], 0, 2.52, T - .3, PDD, { axis: 'y', seg: 18, crease: .7 }); b.box(.3, .2, .04, 0, 2.76, T - .06, LENS, { bevel: 0 });
+    b.part('barrel', [0, 2.4, T - .1], 'turret'); bx(b, 2.3, .07, .22, 0, 2.45, T + .55, 'p', .01); bx(b, 2.3, .07, .22, 0, 2.45, T - .8, 'p', .01); const C = T - .1;
+    S2(s => {
+      /* tray, raked legs, four launch boxes in ribbed collars with pyramid covers */
+      plate(b, [[C + .98, 2.5], [C - .98, 2.5], [C - .85, 2.4], [C + .8, 2.4]], s * .28, s * 1.18, 'd', .01); for (const z of [.5, -.55]) chunk(b, [-.08, .08].flatMap(d => [[s * .32, 2.24, C + z + d], [s * .5, 2.24, C + z + d], [s * .75, 2.41, C + z + d], [s * 1.0, 2.41, C + z + d]]), 'd', .01);
+      b.box(.86, .79, 1.9, s * .73, B + .405, C, 'k', { bevel: 0 });
+      for (const x of [.485, .975]) for (const y of [B + .193, B + .617]) { bx(b, .41, .385, 1.98, s * x, y, C, PLAIN, .012); for (const e of [1, -1]) { b.box(.42, .395, .035, s * x, y, C + e * .985, PDD, { bevel: 0 }); chunk(b, [[.198, .185, 0], [.1, .085, .05]].flatMap(([w, h, d]) => [[-w, -h], [w, -h], [w, h], [-w, h]].map(([p, q]) => [s * x + p, y + q, C + e * (1.0 + d)])), PLAIN, .003); b.cyl(.022, .03, s * x, y + .15, C + e * 1.02, 'k', { rx: HP, seg: 6 }); } }
+      for (const o of [s * 1.18, s * .28]) { const d = Math.sign(o - s * .73) * .02; for (const z of [.78, .3, -.2, -.72]) b.box(.05, .82, .055, o + d * .4, B + .405, C + z, PD, { bevel: 0 }); for (const z of [.55, .05, -.46]) for (const y of [.2, .62]) b.box(.035, .1, .07, o + d, B + y, C + z, 'k', { bevel: 0 }); }
+      b.box(.26, .05, .2, s * 1.24, 2.42, C - .95, 'd', { bevel: 0 }); b.cyl(.07, .22, s * 1.29, 2.55, C - .97, 'k', { seg: 8 }); whip(b, s * 1.29, 2.6, C - .97, 2.3);
+    });
+    rod(b, [.2, 2.46, T + .5], [.2, 2.95, T + .5], .03, .03, 'd'); b.sph(.04, .2, 2.97, T + .5, 'k');
+    b.meta.muzzle = [.73, B + .6, C + 1.1]; b.meta.muzzle2 = [-.73, B + .6, C + 1.1]; b.meta.recoil = 0; b.meta.mh = 4.2; grow(b, K);
   },
 });
 Object.assign(PLANE, {
