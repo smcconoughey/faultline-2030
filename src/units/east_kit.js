@@ -90,7 +90,7 @@ export function trk(b, W, L, h = .84, n = 6, tw = .58, o = {}) {
 /* off-road truck wheel: fat lugged tyre, painted dished rim with a deep hub; s is the side it shows */
 export function tire(b, x, y, z, r = .5, w = .4, s = Math.sign(x) || 1, rim = PD) {
   b.lathe([[r * .5, -w / 2], [r * .84, -w / 2], [r * .98, -w * .34], [r * .98, w * .34], [r * .84, w / 2], [r * .5, w / 2]], x, y, z, RUB, { axis: 'x', seg: 18, crease: .6 });
-  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .5, r * .09, r * .17, x + k * w * .25, y + Math.sin(a + k * .13) * r * .98, z + Math.cos(a + k * .13) * r * .98, RUB, { rx: -a - k * .13, bevel: 0 }); }
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .5, r * .09, r * .17, x + k * w * .25, y + Math.sin(a + k * .13) * r * .955, z + Math.cos(a + k * .13) * r * .955, RUB, { rx: -a - k * .13, bevel: 0 }); }
   b.lathe(face([[.001, .02], [r * .16, .02], [r * .2, -.03], [r * .24, -w * .2], [r * .42, -w * .22], [r * .52, -.02], [r * .57, 0], [r * .57, -w * .3]], s, w * .5), x, y, z, rim, { axis: 'x', seg: 14, crease: .5 });
   for (let i = 0; i < 6; i++) { const a = i * TAU / 6; b.box(.03, r * .08, r * .08, x + s * (w * .3), y + Math.sin(a) * r * .33, z + Math.cos(a) * r * .33, 'm', { rx: -a, bevel: 0 }); }
 }
