@@ -18,18 +18,18 @@ export const flagUV = (n, u, v) => { const o = flagAt(n); return [(o[0] + 2 + u 
 
 /* pat: multi = brushed multi-terrain, digi = pixel, flora = Russian pixel flora, leaf = leaf print, plain */
 const LOOK = {
-  ranger: { pat: 'multi', base: '#b09f78', camo: ['#8b7a55', '#7f8560', '#cbbd97', '#5d4e38', '#e0d6b8'], web: '#8f7f5a' },
-  conscript: { pat: 'digi', base: '#75805a', camo: ['#4b5a3a', '#93976c', '#2f3a28', '#6b5a40'], web: '#4f5a3e' },
+  ranger: { pat: 'multi', base: '#b9a67c', camo: ['#9c8a62', '#83845c', '#cfc19a', '#6b5840', '#ded3b4'], web: '#9a875c' },
+  conscript: { pat: 'digi', base: '#76795c', camo: ['#56633f', '#a9a588', '#3f4630', '#6a4a37'], web: '#5a5f46' },
   militia: { pat: 'plain', base: '#a08c66', camo: ['#94805a', '#ad9a74'], web: '#5e472f', legs: '#544c40' },
   worker: { pat: 'plain', base: '#55657a', camo: ['#4c5b70', '#5f7086'], web: '#e07a1a', legs: '#4a4a48' },
-  engineer: { pat: 'multi', base: '#a69670', camo: ['#857750', '#7a805a', '#c4b78f', '#5a4c36', '#d8cdae'], web: '#6d6f4c' },
-  hacker: { pat: 'digi', base: '#7c8a70', camo: ['#53644e', '#a0aa8c', '#38453a', '#66775e'], web: '#3e4838' },
-  tommy: { pat: 'multi', base: '#a59a72', camo: ['#6f6a48', '#5d6640', '#c6ba90', '#4a3f2e', '#8a8458'], web: '#867b57' },
-  sas: { pat: 'multi', base: '#948e6c', camo: ['#6e6848', '#565c3e', '#b0a680', '#463c2c', '#7c7a54'], web: '#5f5d43' },
-  ratnik: { pat: 'flora', base: '#707a55', camo: ['#40502f', '#8f9168', '#2a3322', '#5c5038'], web: '#4f5a3c' },
-  spetsnaz: { pat: 'plain', base: '#686247', camo: ['#5e5940', '#736d50'], web: '#3e402e', legs: '#5a553c' },
-  kpa: { pat: 'plain', base: '#6d6a42', camo: ['#64613c', '#77744a'], web: '#5c5030' },
-  stormcorps: { pat: 'leaf', base: '#7a7450', camo: ['#46542f', '#968656', '#2f3722', '#5e4c32'], web: '#4c4830' },
+  engineer: { pat: 'multi', base: '#b9a67c', camo: ['#9c8a62', '#83845c', '#cfc19a', '#6b5840', '#ded3b4'], web: '#8d7a50' },
+  hacker: { pat: 'digi', base: '#76795c', camo: ['#56633f', '#a9a588', '#3f4630', '#6a4a37'], web: '#4c5140' },
+  tommy: { pat: 'multi', base: '#8f8a62', camo: ['#57603a', '#5f4c36', '#b3a67c', '#38331f', '#c6bb92'], web: '#797058' },
+  sas: { pat: 'multi', base: '#857f5a', camo: ['#525a38', '#594833', '#a89c74', '#34301e', '#b9ae86'], web: '#4b4a36' },
+  ratnik: { pat: 'flora', base: '#616a40', camo: ['#434a2a', '#828b58', '#2c3020', '#574632'], web: '#4a4d34' },
+  spetsnaz: { pat: 'plain', base: '#857647', camo: ['#7a6b3f', '#918251'], web: '#292b25', legs: '#6f6340' },
+  kpa: { pat: 'plain', base: '#6f6040', camo: ['#645636', '#7a6b48'], web: '#4f4326' },
+  stormcorps: { pat: 'leaf', base: '#5c6440', camo: ['#2a3020', '#7d7a52', '#1c1e17', '#574631'], web: '#6f6d66' },
   saboteur: { pat: 'plain', base: '#33363d', camo: ['#2c2f35', '#3b3f47'], web: '#7d6e4a', legs: '#4a4238' },
 };
 

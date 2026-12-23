@@ -1036,6 +1036,7 @@ impl App {
                     sl.faction = Faction::from_key(f);
                 }
             }
+            app.setup.slots[0].general = std::env::var("FL_GEN").ok();
             app.screen = Screen::Setup;
         }
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
@@ -1072,6 +1073,8 @@ impl App {
             // FL_UPG=<faction>: play seat 0 yourself as that faction, with
             // a factory and tech building, its unit-upgrade page open.
             let upg = std::env::var("FL_UPG").ok();
+            // FL_GEN=<general>: seat 0's general.
+            s.slots[0].general = std::env::var("FL_GEN").ok();
             for (i, sl) in s.slots.iter_mut().enumerate() {
                 if i == 0 && upg.is_some() {
                     sl.kind = menu::SlotKind::You;
