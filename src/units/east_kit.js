@@ -7,7 +7,7 @@ import { RUB, STEEL } from './common.js';
 export const TAU = PI * 2;
 /* darker and lighter coats of the camouflage: skirts and undersides, raised lids */
 export const PD = [0xa8a8a8, 0, 1, .15, 0, .72], PDD = [0x787878, 0, 1, .15, 0, .78], IRON = [0x4a4d50, 0, 0, .75, 0, .45];
-export const LAMP = [0xd8cfae, 0, 0, 0, .22, .25], TAIL = [0xff2a18, 0, 0, 0, .6, .4], AMBER = [0xffa030, 0, 0, 0, .5, .4], LENS = [0x2c1913, 0, 0, .6, 0, .12];
+export const LAMP = [0xd8cfae, 0, 0, 0, .22, .25], TAIL = [0x7c1510, 0, 0, 0, .1, .35], AMBER = [0xb4641e, 0, 0, 0, .08, .4], LENS = [0x2c1913, 0, 0, .6, 0, .12];
 export const flat = (hex, rough = .62, metal = .15) => [hex, 0, 0, metal, 0, rough];
 
 /* ---------------- faceted armour: a convex solid through a handful of points, its edges chamfered by c.
@@ -89,8 +89,8 @@ export function trk(b, W, L, h = .84, n = 6, tw = .58, o = {}) {
 }
 /* off-road truck wheel: fat lugged tyre, painted dished rim with a deep hub; s is the side it shows */
 export function tire(b, x, y, z, r = .5, w = .4, s = Math.sign(x) || 1, rim = PD) {
-  b.lathe([[r * .5, -w / 2], [r * .84, -w / 2], [r * .98, -w * .34], [r * .98, w * .34], [r * .84, w / 2], [r * .5, w / 2]], x, y, z, RUB, { axis: 'x', seg: 18, crease: .6 });
-  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .5, r * .09, r * .17, x + k * w * .25, y + Math.sin(a + k * .13) * r * .955, z + Math.cos(a + k * .13) * r * .955, RUB, { rx: -a - k * .13, bevel: 0 }); }
+  b.lathe([[r * .5, -w / 2], [r * .88, -w / 2], [r * .985, -w * .4], [r * .985, w * .4], [r * .88, w / 2], [r * .5, w / 2]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .6 });
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .47, r * .08, r * .2, x + k * w * .25, y + Math.sin(a + k * .13) * r * .963, z + Math.cos(a + k * .13) * r * .963, RUB, { rx: -a - k * .13, bevel: 0 }); }
   b.lathe(face([[.001, .02], [r * .16, .02], [r * .2, -.03], [r * .24, -w * .2], [r * .42, -w * .22], [r * .52, -.02], [r * .57, 0], [r * .57, -w * .3]], s, w * .5), x, y, z, rim, { axis: 'x', seg: 14, crease: .5 });
   for (let i = 0; i < 6; i++) { const a = i * TAU / 6; b.box(.03, r * .08, r * .08, x + s * (w * .3), y + Math.sin(a) * r * .33, z + Math.cos(a) * r * .33, 'm', { rx: -a, bevel: 0 }); }
 }
@@ -188,7 +188,20 @@ export function tub(b, { w = 1.5, wi = .92, y0 = .42, y1 = 1.12, fy = .94, zb = 
 /* bustle basket: rail frame open at the front, from half width w at z0 back to z1, y0 to y1 */
 export const basket = (b, w, z0, z1, y0, y1, n = 3) => { for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / (n - 1); b.tube([[-w, y, z0], [-w, y, z1 + .06], [-w + .06, y, z1], [w - .06, y, z1], [w, y, z1 + .06], [w, y, z0]], .022, 'd', { seg: 5, tension: .05, n: 14 }); } for (let i = 0; i < 6; i++) b.box(.03, y1 - y0, .03, -w + .1 + i * (2 * w - .2) / 5, (y0 + y1) / 2, z1, 'd', { bevel: 0 }); for (const s of [-1, 1]) b.box(.03, y1 - y0, .03, s * w, (y0 + y1) / 2, (z0 + z1) / 2, 'd', { bevel: 0 }); b.box(2 * w, .03, z0 - z1, 0, y0, (z0 + z1) / 2, 'd', { bevel: 0 }); };
 
+/* both sides */
+export const S2 = f => { for (const s of [-1, 1]) f(s); };
+/* points mirrored to side s */
+export const side = (s, P) => P.map(p => [s * p[0], p[1], p[2]]);
+/* panel of team paint let into a flat top */
+export const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .015, z, 't', .01, o);
+
 /* ---------------- trucks ---------------- */
+/* rolled mudguard over a wheel, from angle a0 to a1 behind and ahead of the top */
+export const arch = (b, x, y, z, R, w, col = 'k', a0 = -1.35, a1 = 1.35, n = 7) => { const d = (a1 - a0) / n; for (let i = 0; i < n; i++) { const a = a0 + (i + .5) * d; b.box(w, .04, R * d * 1.06, x, y + Math.cos(a) * R, z + Math.sin(a) * R, col, { rx: a, bevel: 0 }); } };
+/* levelling jack: a square leg housing with its foot on the ground */
+export const jack = (b, x, y0, y1, z, col = PD) => { bx(b, .17, y1 - y0, .19, x, (y0 + y1) / 2, z, col, .02); b.cyl(.055, y0, x, y0 / 2, z, 's', { seg: 8 }); b.cyl(.17, .05, x, .03, z, 'd', { seg: 10 }); };
+/* spare wheel, flat side to +Z, or to the side with ax */
+export const spare = (b, x, y, z, ax = 0) => { b.lathe([[.3, -.2], [.55, -.2], [.62, -.13], [.62, .13], [.55, .2], [.3, .2]], x, y, z, RUB, { axis: ax ? 'x' : 'z', seg: 18, crease: .6 }); b.lathe([[.001, -.05], [.3, -.05], [.34, .12]], x, y, z, PD, { axis: ax ? 'x' : 'z', seg: 14, crease: .5 }); };
 /* arched mudguard over a wheel */
 export const guard = (b, x, y, z, r, w, col = PD) => { const R = r + .1; for (const a of [-.85, 0, .85]) b.box(w, .035, R * .86, x, y + Math.cos(a) * R, z + Math.sin(a) * R, col, { rx: a, bevel: 0 }); };
 /* ladder frame with wheels: axles at zs, track half width x, tyres r by w */
