@@ -4,7 +4,7 @@ import { G, P, rod, bar, rb, arc, corr, vault, shell, spanel, wins, mdoor, roll,
 import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, PADS } from './eastkit.js';
 
 /* white panels, blue glass, red bands, grey tile, light strips */
-const WP = [0xe8ecee, 0, 0, .12, 0, .42], WP2 = [0xc3cbd0, 0, 0, .15, 0, .5], WP3 = [0x8d979d, 0, 0, .2, 0, .5], BG = [0x2b6db0, 0, 0, .6, 0, .13], BG2 = [0x1d4c80, 0, 0, .6, 0, .13], CR = [0xc3261c, 0, 0, .1, 0, .42], TG = 0x59636b, TR = 0x3c454b, PAV = 0xb4babb, PAV2 = 0x8f9799, TAR = 0x45494d, LED = [0x66d0ff, 0, 0, 0, 1.5, .3], ORNG = 0xe07a20;
+const WP = [0xe8ecee, 0, 0, .12, 0, .42], WP2 = [0xc3cbd0, 0, 0, .15, 0, .5], WP3 = [0x8d979d, 0, 0, .2, 0, .5], BG = [0x2b6db0, 0, 0, .6, 0, .13], BG2 = [0x1d4c80, 0, 0, .6, 0, .13], CR = [0xc3261c, 0, 0, .1, 0, .42], TG = 0x59636b, TR = 0x3c454b, PAV = 0xb4babb, PAV2 = 0x8f9799, TAR = 0x45494d, LED = [0x2aa6f0, 0, 0, 0, .8, .3], ORNG = 0xe07a20;
 surf([TG], 'tile'); surf([PAV, PAV2], 'concrete'); surf([TAR], 'tarmac');
 /* panel with softly rounded edges, long axis z */
 const pod = (b, w, h, d, x, y, z, col, r = .3, o = {}) => b.loft([{ at: -d / 2, pts: K.rr(w, h, r, 0, 0, 4) }, { at: d / 2, pts: K.rr(w, h, r, 0, 0, 4) }], x, y + h / 2, z, col, { crease: .6, ...o });
