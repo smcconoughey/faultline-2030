@@ -877,17 +877,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     });
     m.world.trail.begin(&m.map_id);
     let t_push = Instant::now();
-    let (ids, hulls): (Vec<EntityId>, Vec<crate::spread::Hull>) = g
-        .entities
-        .values()
-        .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && sees(e))
-        .filter_map(|e| {
-            let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
-            let r = cat::n(d, "r") as f32 * crate::prefs::unit_scale() * 0.95;
-            Some((e.id, crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r }))
-        })
-        .unzip();
-    let steps: std::collections::HashMap<EntityId, (f32, f32)> = ids.into_iter().zip(crate::spread::apart(&hulls)).collect();
+    let mut steps: std::collections::HashMap<EntityId, (f32, f32)> = std::collections::HashMap::new();
+    for air in [false, true] {
+        let (ids, hulls): (Vec<EntityId>, Vec<crate::spread::Hull>) = g
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && faultline_core::airborne(e) == air && sees(e))
+            .filter_map(|e| {
+                let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
+                let r = cat::n(d, "r") as f32 * crate::prefs::unit_scale() * if air { 1.25 } else { 0.95 };
+                Some((e.id, crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r }))
+            })
+            .unzip();
+        steps.extend(ids.into_iter().zip(crate::spread::apart(&hulls)));
+    }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -968,19 +971,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let was = v.rot;
         let walks = mk == "inf" && models.get(&model_id).is_some_and(|mi| crate::gait::rig(mi).is_some());
         let foot_was = v.gait.shown();
+        if !walks && !building {
+            let to = steps.get(&e.id).copied().unwrap_or_default();
+            let k = (dt * if flies { 1.2 } else { 2.5 }).min(1.0);
+            v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
+        }
         let (x, z) = if flies {
-            v.fl.track(x, z, dx, dz, moved, time, airborne)
+            let (x, z) = v.fl.track(x, z, dx, dz, moved, time, airborne);
+            (x + v.step.0, z + v.step.1)
         } else if walks {
             v.gait.glide(x, z, time)
-        } else if building {
-            (x, z)
         } else {
-            let to = steps.get(&e.id).copied().unwrap_or_default();
-            let k = (dt * 2.5).min(1.0);
-            v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
             (x + v.step.0, z + v.step.1)
         };
-        let gy = if v.step == (0.0, 0.0) { gy } else { ground(g, x, z) };
+        let gy = if flies || v.step == (0.0, 0.0) { gy } else { ground(g, x, z) };
         // Turret toward the attack target, or whatever it last shot at.
         let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim_at = match &e.order {

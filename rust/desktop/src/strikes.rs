@@ -1797,6 +1797,22 @@ pub mod dev {
     static N: AtomicU64 = AtomicU64::new(0);
     static SKIP: AtomicU64 = AtomicU64::new(0);
 
+    /// The k-th place of FL_CAM's list.
+    pub fn look_from(m: &mut Match, k: usize) {
+        let Ok(v) = std::env::var("FL_CAM") else { return };
+        let Some(at) = v.split(';').nth(k) else { return };
+        let f: Vec<f32> = at.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if let &[x, z, ..] = &f[..] {
+            (m.cam.x, m.cam.z) = (x, z);
+        }
+        if let Some(d) = f.get(2) {
+            m.cam.dist = *d;
+        }
+        if let Some(y) = f.get(3) {
+            m.cam.yaw = *y;
+        }
+    }
+
     /// FL_POWER=<id>@<x>,<z>[@<seat>][;...]: call those powers a few frames in.
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
@@ -1833,6 +1849,9 @@ pub mod dev {
         }
         let Some((dir, every, count)) = film else { return };
         let start = LEAD + SKIP.load(Relaxed);
+        if n > start && (n - start - 1).is_multiple_of(*every) {
+            look_from(m, ((n - start - 1) / every) as usize + 1);
+        }
         if n >= start && (n - start).is_multiple_of(*every) {
             let k = (n - start) / every;
             if k > *count {

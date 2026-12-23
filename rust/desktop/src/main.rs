@@ -1540,20 +1540,9 @@ impl App {
                     }
                     // FL_PAUSE: start paused (with FL_SKIP, the same scene every run).
                     m.paused |= std::env::var_os("FL_PAUSE").is_some();
-                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
-                    if let Ok(v) = std::env::var("FL_CAM") {
-                        let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
-                        if f.len() >= 2 {
-                            m.cam.x = f[0];
-                            m.cam.z = f[1];
-                        }
-                        if let Some(d) = f.get(2) {
-                            m.cam.dist = *d;
-                        }
-                        if let Some(y) = f.get(3) {
-                            m.cam.yaw = *y;
-                        }
-                    }
+                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]][;...]: put the camera there; with
+                    // FL_FILM, each frame saved is from the next place in the list.
+                    strikes::dev::look_from(m, 0);
                 }
             }
         }
