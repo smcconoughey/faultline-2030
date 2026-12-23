@@ -6,6 +6,7 @@ import {
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, runway, camnet, wrail, park, legs, basketOf } from './parts.js';
 import { stand, sabre, lightgun, stormshadow } from './launchers.js';
+import { t150 } from './airdrop.js';
 import { skyDish, skyDome, skyRange, skyFence } from './satcom.js';
 import { cell, concertina, groundSangar, highSangar } from './fieldworks.js';
 import { S as K, surf } from '../kit.js';
@@ -270,8 +271,9 @@ function tech(b) {
   const ry = R + H + .22; b.part('radar', [mx, ry, mz]); b.at(mx, ry, mz, 0, () => { b.cyl(.34, .22, 0, .1, 0, 'd', { seg: 14 }); b.sph(.86, 0, .98, 0, 0xdfe3e2, { seg: 20, rough: .4 }); for (const s of [-1, 1]) { b.cyl(.66, .12, 0, .98, s * .62, 0xb4bcc0, { rx: HP, seg: 18 }); b.cyl(.56, .05, 0, .98, s * .69, 0x4a545a, { rx: HP, seg: 18 }); } b.torus(.865, .02, 0, .98, 0, 0x9aa4a8, { rx: HP, seg: 20 }); b.cyl(.2, .12, 0, 1.84, 0, 0xb4bcc0, { seg: 10 }); }); b.part('body');
   /* roof plant, laboratory flues, small dome */
   for (let i = 0; i < 3; i++) b.at(2.3, R, -3.05 + i * .75, 0, () => { b.cyl(.13, 1.5, 0, .75, 0, 0xc4c9c8, { seg: 8, metal: .6, rough: .35 }); b.cyl(.2, .16, 0, 1.52, 0, 0xc4c9c8, { seg: 8, rt: .5, metal: .6 }); }); b.at(-3.0, R, -2.9, 0, () => ac(b, .9)); b.at(-2.9, R, -.9, 0, () => { b.cyl(.36, .24, 0, .12, 0, STN, { seg: 12 }); b.sph(.46, 0, .5, 0, WF, { seg: 14, rough: .35 }); });
-  /* proving pad with a drone on it, lawn */
-  P(b, -2.1, 2.45, 0, () => { b.box(2.6, .06, 2.2, 0, .03, 0, ASPH); b.lathe([[.78, 0], [.95, 0], [.95, .02], [.78, .02]], 0, .065, 0, 't', { axis: 'y', seg: 24 }); b.box(.5, .16, .8, 0, .45, 0, 'p', { bevel: .04 }); for (const s of [-1, 1]) { b.box(.05, .3, .5, s * .2, .2, 0, 'm', FLAT); for (const t of [-1, 1]) { rod(b, [s * .2, .47, t * .25], [s * .62, .52, t * .56], .035, 'd', 4); b.cyl(.05, .12, s * .62, .56, t * .56, 'm', { seg: 6 }); b.cyl(.36, .012, s * .62, .63, t * .56, 0x3a3e40, { seg: 12 }); } } });
+  /* proving pad with a T-150 cargo drone on it, lawn */
+  P(b, -2.1, 2.45, 0, () => { b.box(2.6, .06, 2.2, 0, .03, 0, ASPH); b.lathe([[.78, 0], [.95, 0], [.95, .02], [.78, .02]], 0, .065, 0, 't', { axis: 'y', seg: 24 }); });
+  stand(b, G + .07, .82, -.35, t150, { fixed: 1, x: -2.1, z: 2.45 });
   lawn(b, 3.0, 1.9, 2.25, 2.6); hedge(b, 2.9, 2.25, 3.75, 0, .5); P(b, 2.9, 2.5, 0, () => { b.cyl(.09, .9, 0, .45, 0, WOOD, { seg: 6 }); b.sph(.62, 0, 1.35, 0, 0x4a6b2a, { seg: 9, rough: 1, sy: 1.15 }); }); P(b, 3.7, -.2, 0, () => light(b, 3.2)); P(b, -3.7, .7, 0, () => { b.box(.5, .7, .4, 0, .35, 0, DGN); });
   b.meta.h = 9.5;
 }

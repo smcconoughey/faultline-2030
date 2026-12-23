@@ -1,6 +1,6 @@
 /* Crew-served guns at life size, like the men who serve them; thin parts drawn a shade thick so they read. Muzzle at +z,
    pintle on the y axis. The tripod goes into the current part, the gun into 'barrel' under 'turret'. */
-import { HP, PI } from '../util.js';
+import { HP, PI, TAU } from '../util.js';
 import { flat, S2, bx, chunk, plate, rod } from '../units/east_kit.js';
 import { bar } from '../units/wheeled.js';
 
@@ -43,4 +43,24 @@ export function mag(b, y, us) {
     else { bx(b, .055, .075, .06, 0, 0, -.35, POLY, .012); bx(b, .045, .09, .06, .062, .04, -.1, PARK, .006); b.cyl(.02, .16, .062, .15, -.1, PARK, { seg: 8 }); b.cyl(.03, .05, .062, .25, -.1, PARK, { rx: HP, seg: 10 }); b.cyl(.024, .06, .062, .255, -.14, RUB, { rx: HP, seg: 8 }); }
   });
   b.meta.muzzle = [0, Y + .022, .72];
+}
+/* DShKM on its tall tripod: 1.63 m gun, 1.07 m finned barrel, bore 1.36 m up; the head stands on three tube legs */
+export function dshkTripod(b, y = 0) {
+  b.cyl(.075, .05, 0, y + 1.05, 0, PARK, { seg: 12 }); b.cyl(.05, .12, 0, y + .97, 0, PARK, { seg: 10 }); for (const a of [.0, TAU / 3, -TAU / 3]) b.at(0, 0, 0, a + PI, () => { bar(b, [0, y + 1.0, .04], [0, y + .5, .36], .031, PARK, 8); bar(b, [0, y + .52, .345], [0, y + .03, .66], .024, GM2, 8); b.cyl(.038, .05, 0, y + .51, .352, GM2, { rx: .57, seg: 8 }); bx(b, .09, .035, .11, 0, y + .02, .67, PARK, .006); bx(b, .06, .09, .08, 0, y + .99, .05, PARK, .01); });
+}
+export function dshkm(b, y = 0) {
+  const Y = y + 1.36; b.part('barrel', [0, Y, 0], 'turret'); b.at(0, Y, 0, 0, () => {
+    /* cradle: fork on the pintle and the curved elevating plates */
+    b.cyl(.062, .08, 0, -.24, 0, PARK, { seg: 12 }); S2(s => plate(b, [[-.2, -.07], [.1, -.07], [.09, -.13], [.03, -.21], [-.06, -.21], [-.17, -.14]], s * .06 - .007, s * .06 + .007, PARK, .003)); b.box(.13, .03, .1, 0, -.205, -.01, PARK, { bevel: .004 }); b.cyl(.02, .16, 0, -.09, .0, GM2, { rz: HP, seg: 8 }); b.tube([[-.075, -.12, -.12], [-.1, -.22, -.14], [-.1, -.32, -.09]], .009, GM2, { seg: 5 });
+    /* receiver, domed feed cover, rear sight ladder, twin spade grips */
+    bx(b, .1, .1, .44, 0, -.02, -.24, GM, .008); bx(b, .13, .07, .2, 0, .05, -.13, GM2, .018); b.cyl(.05, .13, 0, .05, -.05, GM2, { rz: HP, seg: 10 }); bx(b, .07, .04, .16, 0, -.085, -.3, GM, .006); b.box(.05, .014, .1, 0, .062, -.3, GM, { bevel: 0 }); S2(s => b.box(.007, .13, .012, s * .02, .12, -.27, GM, { bevel: 0 })); b.box(.05, .012, .012, 0, .185, -.27, GM, { bevel: 0 });
+    b.box(.13, .05, .03, 0, 0, -.47, GM2, { bevel: .005 }); S2(s => { bar(b, [s * .06, .03, -.47], [s * .065, .035, -.545], .011, GM2, 6); bar(b, [s * .06, -.055, -.47], [s * .065, -.06, -.545], .011, GM2, 6); b.cyl(.018, .11, s * .065, -.012, -.545, POLY, { seg: 8 }); });
+    /* finned barrel, gas tube below, sight post, round muzzle brake */
+    const F = [[.001, -.02], [.034, -.02]]; for (let i = 0; i < 13; i++) { const z = .0 + i * .046; F.push([.04, z], [.04, z + .024], [.031, z + .026], [.031, z + .044]); } F.push([.03, .6], [.022, .64], [.019, .93], [.026, .935], [.05, .95], [.054, .985], [.052, 1.04], [.034, 1.07], [.008, 1.07]);
+    b.lathe(F, 0, .02, 0, GM, { seg: 10, crease: .4 }); b.cyl(.017, .62, 0, -.04, .32, GM, { rx: HP, seg: 8 }); b.cyl(.024, .07, 0, -.04, .62, GM2, { rx: HP, seg: 8 }); for (const z of [.36, .6]) b.box(.04, .08, .03, 0, -.01, z, GM2, { bevel: .004 });
+    b.cyl(.03, .05, 0, .02, .69, GM2, { rx: HP, seg: 8 }); b.box(.018, .1, .03, 0, .09, .69, GM, { bevel: 0 }); b.box(.034, .05, .03, 0, .15, .69, GM, { bevel: .003 });
+    /* fifty-round can on the left, belt over the lip */
+    b.at(.2, -.17, -.13, 0, () => { b.box(.1, .02, .1, -.1, .05, 0, GM2, { bevel: 0 }); ammoCan(b, .15, .2, .33, CAN, 1); }); belt(b, [[.06, .04, -.13], [.12, .075, -.13], [.18, .06, -.13], [.2, .0, -.13]], 8, .15, .013);
+  });
+  b.meta.muzzle = [0, Y + .02, 1.09];
 }
