@@ -404,7 +404,7 @@ function ashfall(b) {
   b.box(1.15, .08, 1.15, wx, G + 2.5, wz, TIMBER, { bevel: 0 });
   for (const [x, z, w, d] of [[0, .5, 1.1, .2], [0, -.5, 1.1, .2], [.5, 0, .2, .9], [-.5, 0, .2, .9]]) for (let j = 0; j < 2; j++) b.box(w, .17, d, wx + x, G + 2.63 + j * .16, wz + z, SACK, { bevel: .05 });
   for (const s of [-1, 1]) for (const k of [-1, 1]) b.cyl(.025, .95, wx + s * .5, G + 3.0, wz + k * .5, TIMBER2, { seg: 4 });
-  b.box(1.4, .04, 1.4, wx, G + 3.5, wz, TINB, { rx: .1, bevel: 0 }); b.cyl(.02, 1.0, wx - .5, G + 4.0, wz - .5, TIMBER2, { seg: 4 }); b.box(.55, .32, .02, wx - .22, G + 4.3, wz - .5, 't', { bevel: 0 });
+  b.box(1.4, .04, 1.4, wx, G + 3.5, wz, TINB, { rx: .1, bevel: 0 }); flag(b, wx - .5, wz - .5, 2.0, G + 3.45);
   beam(b, [wx + .75, G, wz - .2], [wx + .58, G + 2.5, wz - .2], .03, .03, TIMBER); beam(b, [wx + .75, G, wz + .1], [wx + .58, G + 2.5, wz + .1], .03, .03, TIMBER);
   for (let i = 1; i < 8; i++) b.box(.03, .03, .3, wx + .75 - i * .021, G + i * .31, wz - .05, TIMBER, { bevel: 0 });
   /* nets drying, pickup with cargo, loose stores */
