@@ -516,7 +516,7 @@ impl Strikes {
                 }
             }
             "ewjam" => {
-                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 33.0, 28.0, 21.0));
+                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 25.0, 25.0, 20.0));
                 spell_from = 0..1;
             }
             "ukjam" => {

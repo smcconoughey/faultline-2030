@@ -29,7 +29,7 @@ function fan(b, x, y, z, r, L, col, core = .55) {
   lat(b, [[r * .84, 0], [r * .9, .06 * L], [r, -.05 * L], [r * 1.04, -.3 * L], [r * .96, -.62 * L], [r * .8, -.8 * L]], x, y, z, col, { seg: 16, crease: .9 });
   lat(b, [[r * .955, .03 * L], [r * .915, .068 * L], [r * .825, .02 * L], [r * .79, -.06 * L]], x, y, z, LIP, { seg: 16, crease: 1, raw: 1 });
   lat(b, [[r * .82, 0], [r * .8, -.22 * L]], x, y, z, 'k', { seg: 16, raw: 1 }); b.cyl(r * .8, .04, x, y, z - .2 * L, [0x25292d, 0, 0, .6, 0, .4], { rx: HP, seg: 16 }); lat(b, [[.001, 0], [r * .16, -.05 * L], [r * .24, -.18 * L]], x, y, z - .02 * L, 'm', { seg: 8, crease: 1.2 });
-  if (core) { lat(b, [[r * core * 1.15, -.74 * L], [r * core, -.96 * L], [r * core * .86, -L]], x, y, z, NZ, { seg: 14 }); b.cyl(r * core * .84, .03, x, y, z - .97 * L, 'k', { rx: HP, seg: 12 }); b.cyl(r * .8, .02, x, y, z - .79 * L, 'k', { rx: HP, seg: 14 }); lat(b, [[r * core * .5, -.94 * L], [.001, -1.16 * L]], x, y, z, NZ, { seg: 10, crease: 1.2 }); }
+  if (core) { lat(b, [[r * Math.min(.8, core * 1.15), -.74 * L], [r * core, -.96 * L], [r * core * .86, -L]], x, y, z, NZ, { seg: 14 }); b.cyl(r * core * .84, .03, x, y, z - .97 * L, 'k', { rx: HP, seg: 12 }); b.cyl(r * .8, .02, x, y, z - .79 * L, 'k', { rx: HP, seg: 14 }); lat(b, [[r * core * .5, -.94 * L], [.001, -1.16 * L]], x, y, z, NZ, { seg: 10, crease: 1.2 }); }
 }
 /* bomb bay: black hold behind two doors hinged on its sides ('doorL', 'doorR' swing open in the game) */
 function bay(b, z0, z1, w, y, col, n = '') {
@@ -55,7 +55,7 @@ function prop(b, name, x, y, z, R, n, c, col, sp, h = 1) {
 export const POWERS = {
   /* B-52H: long slab-sided body, huge swept wing bowed up at the tips, eight engines in pairs, tall fin */
   b52: [.5, b => {
-    const G = paint(0x646b70), G2 = paint(0x4c5257), G3 = paint(0x3a3f43), TK = paint(0x5a6166);
+    const G = paint(0x596065), G2 = paint(0x474d52), G3 = paint(0x3a3f43), TK = paint(0x5a6166);
     const fs = [[24.3, .5, -1.05, -.35, 2], [23.7, 1.5, -1.45, .15, 2.2], [22.6, 2.3, -1.68, .8, 2.4], [21.3, 2.75, -1.8, 1.5, 2.7], [19.8, 2.95, -1.85, 1.95, 3], [17.6, 3.0, -1.85, 2.0, 3.6], [-6, 3.0, -1.85, 2.0, 3.6], [-12, 2.7, -1.4, 2.0, 3], [-18, 2.0, -.6, 1.95, 2.6], [-22.4, 1.3, .2, 1.8, 2.3], [-23.6, .95, .5, 1.6, 2.2]];
     body(b, fs, G);
     /* cockpit panes, chin sensor blisters, dark radome and belly, spine walkway */
@@ -95,7 +95,7 @@ export const POWERS = {
      narrow cockpit hump with four dark panes, thin buried intakes, black strips behind the engines */
   b21: [.54, b => {
     const G = paint(0xb0b5b7, .05, .6), G2 = paint(0x8f959a, .05, .6), G3 = paint(0x3a3d40, .1, .7);
-    const LE = x => 9.3 - .7 * x, TE = x => (x < 8.2 ? -7.8 + .7 * x : -2.06 - .5 * (x - 8.2)), sec = x => { const a = Math.abs(x), th = 1.0 + .9 * Math.exp(-((a / 4.4) ** 2)) - .033 * a, z = LE(a), c = z - TE(a); return { x, y: .012 * a, z, c, t: Math.min(.3, th / c) }; };
+    const LE = x => 9.3 - .7 * x, TE = x => (x < 8.2 ? -7.8 + .7 * x : -2.06 - .5 * (x - 8.2)), sec = x => { const a = Math.abs(x), th = (1.0 + .9 * Math.exp(-((a / 4.4) ** 2)) - .033 * a) * (1 - .5 * Math.exp(-((a / 1.1) ** 2))), z = LE(a), c = z - TE(a); return { x, y: .012 * a, z, c, t: Math.min(.3, th / c) }; };
     const xs = [0, .8, 1.7, 2.6, 3.6, 4.7, 6, 7.2, 8.2, 10, 12.5, 15.5, 18, 19.6], span = (u, v) => [...new Set([u, ...xs.filter(x => x > u && x < v), v])];
     b.sym(s => {
       const P = (u, v, r, col) => foil(b, span(u, v).map(x => sec(s * x)), col, { r }), Q = (u, v, r, col) => foil(b, span(u, v).map(x => { const q = sec(s * x); q.t += .012; return q; }), col, { r });
@@ -134,7 +134,7 @@ export const POWERS = {
       /* tip receiver pod: slim box with raked ends and little blades above and below, the mark of a Growler */
       b.ext([[.4, .22], [.1, .56], [-3.0, .56], [-3.3, .4], [-3.1, .22], [.15, .2]], .32, s * 6.56, 0, 0, POD, { bevel: .05 }); for (const z of [-.5, -2.5]) for (const y of [.68, .1]) b.ext([[z + .3, .39 + (y - .39) * .45], [z - .3, .39 + (y - .39) * .45], [z - .28, y]], .05, s * 6.56, 0, 0, G3, { bevel: 0 }); b.box(.08, .1, .3, s * 6.74, .4, -.6, s > 0 ? RED : GRN);
       /* a HARM on the outer station */
-      const hx = s * 5.35; b.box(.1, .3, 1.3, hx, .22, -1.0, G2); lat(b, [[.001, 1.5], [.05, 1.3], [.127, .6], [.127, -2.6], [.001, -2.66]], hx, -.08, -.3, MIS, { seg: 8, crease: 1 }); for (const a of [PI / 4, -PI / 4]) { b.box(1.0, .03, .5, hx, -.08, -.9, MIS, { rz: a }); b.box(.7, .03, .35, hx, -.08, -2.7, MIS, { rz: a }); }
+      const hx = s * 5.35; b.box(.1, .3, 1.3, hx, .22, -1.0, G2); lat(b, [[.001, 1.5], [.05, 1.3], [.127, .6], [.127, -2.6], [.001, -2.66]], hx, -.08, -.3, MIS, { seg: 8, crease: 1 }); for (const a of [PI / 4, -PI / 4]) { b.box(1.0, .03, .3, hx, -.08, -.95, MIS, { rz: a }); b.box(.7, .03, .3, hx, -.08, -2.7, MIS, { rz: a }); }
       /* jamming pod under each wing, a ram-air turbine on its nose; fuel tank inboard */
       const pod = (x, y, z, nm) => { b.box(.12, .5, 1.8, x, y + .62, z - .2, G2); b.loft(spl([[2.35, .2, .0, .24, 2], [1.9, .56, -.24, .36, 2.6], [1.0, .7, -.46, .4, 3], [-1.3, .7, -.46, .4, 3], [-2.0, .5, -.2, .38, 2.4], [-2.4, .1, .2, .3, 2]]).map(q => fus(q[0] + z, q[1], q[2] + y, q[3] + y, q[4], x, 14)), 0, 0, 0, POD, { crease: 1 }); b.box(.44, .05, 1.8, x, y - .47, z, G3); b.part(nm, [x, y + .12, z + 2.45]); for (let i = 0; i < 4; i++) b.box(.08, .66, .03, x, y + .12, z + 2.45, 'k', { rz: i * PI / 4 }); lat(b, [[.12, -.1], [.08, .16], [.001, .26]], x, y + .12, z + 2.45, 'm', { seg: 8, crease: 1.1 }); b.part('body'); };
       pod(s * 4.3, -.45, .2, s > 0 ? 'prop' : 'prop2'); if (s > 0) pod(0, -1.5, .9, 'prop3');
@@ -151,7 +151,7 @@ export const POWERS = {
 
   /* C-17: fat body under a high swept wing, winglets, four big fans, broad T-tail, ramp that opens */
   c17: [.5, b => {
-    const G = paint(0x7a838a, .2), G2 = paint(0x5d666d, .2), G3 = paint(0x474e55, .2);
+    const G = paint(0x6b737a, .2), G2 = paint(0x545c63, .2), G3 = paint(0x3f454b, .2);
     const fs = [[26.4, .5, -1.7, -1.0, 2], [25.6, 2.2, -2.5, -.1, 2.1], [24.0, 4.0, -3.0, 1.3, 2.2], [21.8, 5.6, -3.25, 2.6, 2.3], [18.6, 6.7, -3.35, 3.3, 2.4], [15, 6.85, -3.35, 3.45, 2.5], [-1, 6.85, -3.35, 3.45, 2.5], [-6, 6.6, -2.35, 3.45, 2.5], [-12, 5.3, -.6, 3.4, 2.4], [-17, 3.2, .95, 3.3, 2.2], [-20.6, 1.1, 2.1, 3.1, 2]];
     body(b, fs, G, 24); skin(b, fs, 26.3, 24.9, -PI, PI - .001, G3, .02);
     skin(b, fs, 23.6, 21.6, .48, PI - .48, 'g', .05); for (const a of [HP, HP - .36, HP + .36, HP - .72, HP + .72]) skin(b, fs, 23.7, 21.55, a - .025, a + .025, G, .09); skin2(b, fs, 21.2, 20.2, .85, 1.15, 'g');
@@ -174,7 +174,7 @@ export const POWERS = {
   a400m: [.56, b => {
     const G = paint(0x7f888d, .2), G2 = paint(0x626a70, .2), G3 = paint(0x4a5157, .2), BL = [0x23262a, 0, 0, .3, 0, .5];
     const fs = [[21.8, .5, -1.1, -.5, 2], [21.2, 1.7, -1.7, .1, 2], [20.2, 3.0, -2.15, 1.1, 2.1], [18.6, 4.3, -2.5, 1.9, 2.2], [16.0, 5.3, -2.75, 2.25, 2.4], [12.5, 5.6, -2.8, 2.5, 2.6], [-1.8, 5.6, -2.8, 2.55, 2.6], [-6, 5.3, -1.75, 2.6, 2.5], [-11, 4.4, -.05, 2.6, 2.4], [-15, 2.9, 1.3, 2.6, 2.2], [-17.4, 1.0, 2.0, 2.5, 2]];
-    body(b, fs, G, 24); skin(b, fs, 21.75, 20.3, -PI, PI - .001, G3, .02);
+    body(b, fs, G, 24); skin(b, fs, 21.75, 20.3, -PI, PI - .001, [0x26292c, 0, 0, .1, 0, .5], .02);
     /* flight-deck panes, refuelling probe over the nose */
     skin(b, fs, 20.1, 18.9, .72, PI - .72, 'g', .05); for (const a of [HP, HP - .42, HP + .42]) skin(b, fs, 20.2, 18.85, a - .03, a + .03, G, .09); skin2(b, fs, 19.6, 18.4, .42, .64, 'g');
     b.cyl(.11, 6.4, -1.0, 1.95, 18.8, G2, { rx: HP + .09, seg: 6 }); for (const z of [14.6, 11.4, -2.4, -7, -12]) seam(b, fs, z, -.2, PI + .2, G2); skin2(b, fs, 16.2, 15.0, -.6, .3, G2, .03); skin2(b, fs, -.6, -2.0, -.4, .35, G2, .03);
@@ -262,13 +262,13 @@ export const POWERS = {
   }],
   /* GBU-57: six metres of steel, stub wings amidships, lattice tail */
   mop: [.85, b => {
-    const G = paint(0x9a9f9b, .25), D = paint(0x5a605d, .25); shell(b, [[.001, 3.15], [.1, 3.0], [.24, 2.4], [.38, 1.4], [.4, .7], [.4, -2.2], [.34, -2.9], [.001, -2.95]], G, 18); for (const z of [1.3, -.4, -2.1]) ring(b, z, z > 1 ? .39 : .4, 0x3d4340); ring(b, 1.75, .335, 0xd9b23a, .1); cross(b, -.2, 1.5, .39, .98, .5, D);
+    const G = paint(0x666a4c, .1), D = paint(0x4b4f39, .1); shell(b, [[.001, 3.15], [.06, 3.15], [.075, 3.0], [.2, 2.66], [.32, 2.2], [.385, 1.7], [.4, 1.3], [.4, -2.2], [.34, -2.9], [.001, -2.95]], G, 18); for (const z of [1.2, -.4, -2.1]) ring(b, z, .4, 0x3c3f2c); ring(b, 1.85, .358, 0xd9b23a, .05); for (let i = 0; i < 4; i++) { const a = i * HP; b.box(.05, .08, 2.6, Math.cos(a) * .42, Math.sin(a) * .42, .1, D, { rz: a + HP }); } cross(b, -.2, 1.5, .39, .98, .5, D);
     for (let i = 0; i < 4; i++) { const a = i * HP + PI / 4, c = Math.cos(a), s = Math.sin(a); b.box(.7, .5, .07, c * .72, s * .72, -2.7, D, { rz: a }); for (const k of [-.2, 0, .2]) b.box(.72, .03, .1, c * .72 - s * k, s * .72 + c * k, -2.7, G, { rz: a }); }
   }],
   /* AGM-88: pointed seeker, big cranked wings half way back */
   harm: [.95, b => {
     const G = paint(0xc9cdca), D = paint(0x8f958f); shell(b, [[.001, 2.1], [.05, 1.9], [.13, 1.2], [.13, -2.0], [.1, -2.06], [.001, -2.06]], G); cap(b, [[.001, 2.11], [.052, 1.9], [.115, 1.35]], paint(0x6b706b)); ring(b, .9, .13, 0xd9b23a); ring(b, -.9, .13, 0x7a4a30);
-    for (let i = 0; i < 4; i++) plate(b, i * HP + PI / 4, [[.12, .75], [.36, .3], [.56, -.12], [.56, -.34], [.12, -.34]], D); cross(b, -2.04, .42, .12, .36, .5, D);
+    for (let i = 0; i < 4; i++) plate(b, i * HP + PI / 4, [[.12, .4], [.26, .24], [.55, -.16], [.55, -.36], [.12, -.36]], D); cross(b, -2.04, .42, .12, .36, .5, D);
   }],
   /* AGM-114: stubby black tube, glass dome, square fins */
   hellfire: [1.15, b => { const G = paint(0x2f3432); shell(b, [[.001, .84], [.06, .8], [.09, .68], [.09, -.8], [.001, -.8]], G); b.sph(.075, 0, 0, .76, 'g', { seg: 10 }); ring(b, .4, .092, 0xd9b23a); ring(b, -.2, .092, 0x7a4a30); cross(b, -.78, .4, .09, .17, .5, 0x4a504d); cross(b, .5, .1, .09, .15, .5, 0x4a504d); }],
