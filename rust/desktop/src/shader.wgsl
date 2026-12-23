@@ -1163,7 +1163,7 @@ fn cloud_lit(i: FxV, alb: vec3<f32>, m: f32, d: vec2<f32>, a: f32) -> vec3<f32> 
   // Thin rims against the sun shine through.
   let rim = pow(max(-i.sun_b.z, 0.0), 2.0) * (1.0 - a) * 1.2;
   return alb * (g.sun_col.rgb * ((sun + rim) * i.lit_sh * 1.15)
-    + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.62 + 0.38 * d.y) * (0.35 + 0.85 * m)
+    + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.62 + 0.38 * d.y) * (0.5 + 0.7 * m)
     + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35) / PI
     + (alb * 0.75 + vec3(0.03)) * i.glow * (fire * 0.55);
 }
@@ -1227,9 +1227,9 @@ fn burning(t: f32) -> vec3<f32> {
     let a = min(al * i.col.a * 1.15, 1.0);
     // Some parts burn out before others.
     let heat = t.b * i.col.r * (0.86 + 0.42 * (n.r - 0.42)) + (n.b - 0.5) * 0.14 - i.fxm.z;
-    let soot = srgb_dec(vec3(0.33, 0.315, 0.30) * (0.8 + i.col.b));
+    let soot = srgb_dec(vec3(0.42, 0.395, 0.37) * (0.8 + i.col.b));
     let d = t.rg * 2.0 - 1.0;
-    let lit = cloud_lit(i, soot, 0.5 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
+    let lit = cloud_lit(i, soot, 0.6 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
     let hot = burning(heat) * (0.75 + 0.5 * clamp(0.5 + d.y, 0.0, 1.0));
     return vec4((lit + hot * i.fog_k) * a, a * mix(1.0, 0.8, smoothstep(0.5, 0.9, heat)));
   }
@@ -1294,8 +1294,11 @@ fn burning(t: f32) -> vec3<f32> {
     let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
     let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
     let soot = smoothstep(1.0, 0.20, rr);
-    let pit = 1.0 - smoothstep(0.13, 0.30, r + (n.g - 0.5) * 0.16);
-    let lip = smoothstep(0.17, 0.28, r + (n.g - 0.5) * 0.14) * smoothstep(0.46, 0.30, r + (n.r - 0.5) * 0.2);
+    // Never a true circle: thrown further one way than another.
+    let lob = textureSampleLevel(t_noise, s_rep, e * 0.21 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
+    let rl = r * mix(0.66, 1.45, lob);
+    let pit = 1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18);
+    let lip = smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
     let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
     if (a < 0.005) {
       discard;
@@ -1307,12 +1310,12 @@ fn burning(t: f32) -> vec3<f32> {
     let ndl = max(dot(cn, g.sun.xyz), 0.0);
     let dirt_c = g.env_gnd.rgb * 0.30 + vec3(0.075, 0.062, 0.048);
     let char_c = vec3(0.016, 0.0145, 0.0135);
-    var alb = mix(char_c, dirt_c, lip * (0.35 + 0.65 * n.b));
+    var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
-    let fresh = 1.0 - smoothstep(0.0, 0.03, age);
-    lit += burning(fresh * (n.b * n.g * 2.6 - 0.62) * smoothstep(0.40, 0.1, r)) * 0.3;
+    let fresh = 1.0 - smoothstep(0.0, 0.018, age);
+    lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * smoothstep(0.34, 0.1, rl)) * 0.3;
     return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
 

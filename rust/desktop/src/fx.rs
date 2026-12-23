@@ -26,6 +26,14 @@ pub struct Sprite {
     pub side: [f32; 4],
 }
 
+impl Sprite {
+    /// Whether it lies on the ground: marks, rings and dust.
+    pub fn grounded(&self) -> bool {
+        let k = self.axis[3];
+        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || k > 19.5
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
     /// A billowing puff, blended over (smoke, dust).
@@ -788,7 +796,7 @@ impl Fx {
                     let v = Vec3::Y * self.rnd(1.6, 2.7) + self.out() * 0.7;
                     let (l, s1) = (self.rnd(2.2, 3.4) + s * 0.25, s * self.rnd(2.1, 2.7));
                     let o = self.any() * s * 0.35 + Vec3::Y * k as f32 * s * 0.35;
-                    self.put(Kind::Smoke, p + o, v, l, s * 1.2, s1, [0.25, 0.24, 0.23], 0.7, 0.2, 0.7, 0.8);
+                    self.put(Kind::Smoke, p + o, v, l, s * 1.5, s1 * 1.25, [0.40, 0.375, 0.35], 0.6, 0.2, 0.7, 0.8);
                 }
             }
             Cue::Cook(p, s) => {
@@ -1597,10 +1605,9 @@ impl Fx {
         let row = self.view.row(3);
         let key = |s: &Sprite| {
             let k = s.axis[3];
-            let flat = (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || k > 19.5;
             let over = if (4.5..5.5).contains(&k) {
                 2e5
-            } else if flat {
+            } else if s.grounded() {
                 1e5
             } else if (12.5..13.5).contains(&k) {
                 // Fire bursts through the earth it lifts; sparks fly clear of both.

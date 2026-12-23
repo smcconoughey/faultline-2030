@@ -1529,7 +1529,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
-        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
+        // Over the marks on the ground, under smoke and fire.
+        let at = sprites.iter().position(|s| !s.grounded()).unwrap_or(sprites.len());
+        sprites.splice(at..at, crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
     }
     crate::fx::dev::cost(&sprites, &camera);
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
