@@ -117,7 +117,7 @@ function hq(b) {
   /* grounds: lawns, flag, gate and an operations hut under a net */
   lawn(b, 4.0, 3.1, -3.5, 2.55); P(b, -3.5, 2.55, 0, () => { b.at(-.9, 0, .5, 0, () => { flag(b, 5.4, 1.5); b.cyl(.5, .16, 0, .1, 0, WF, { seg: 12 }); }); b.cyl(.42, .3, 1.1, .1, -.5, STN, { seg: 10 }); b.sph(.36, 1.1, .32, -.5, HEDGE, { seg: 8, rough: 1 }); }); for (const x of [-5.2, -1.8]) hedge(b, 2.7, x, 2.55, HP, .5);
   P(b, 4.1, 2.35, 0, () => nissen(b, 2.7, 4.6, { sky: 2 })); b.at(4.1, G, .95, 0, () => camnet(b, 3.5, 2.3, 1.95, { edge: 1.0 }));
-  bwall(b, 3.6, -3.75, 5.55); bwall(b, 3.6, 3.75, 5.55); P(b, 1.55, 5.0, PI, () => sentry(b)); P(b, -1.5, 5.15, 0, () => barrier(b, 2.5)); park(b, 'b_jackal', .6, 1.1, G + .05, 2.6, .25); for (const s of [-1, 1]) P(b, s * 5.6, 5.0, s * -.6, () => light(b, 4.2));
+  bwall(b, 3.6, -3.75, 5.55); bwall(b, 3.6, 3.75, 5.55); P(b, 1.55, 5.0, PI, () => sentry(b)); P(b, -1.5, 5.15, 0, () => barrier(b, 2.5)); park(b, 'b_jackal', .6, 1.1, G + .05, 2.6, .25, { skip: ['barrel'] }); for (const s of [-1, 1]) P(b, s * 5.6, 5.0, s * -.6, () => light(b, 4.2));
   b.meta.h = 9;
 }
 
@@ -157,7 +157,7 @@ function factory(b) {
       b.box(.3, .42, .16, 0, dh + ah + .16, .06, STN, { bevel: .03 }); for (const s of [-1, 1]) b.box(w / 2 - dw / 2 - .28, .16, .1, s * (w / 4 + dw / 4 + .14), 2.5, .03, STN, FLAT);
       b.cyl(.5, .1, 0, he + .55, .02, STN, { rx: HP, seg: 18 }); b.cyl(.38, .06, 0, he + .55, .06, LIT, { rx: HP, seg: 18 }); for (const r of [0, HP]) b.box(.74, .05, .04, 0, he + .55, .09, WF, { rz: r, bevel: 0 });
       const leaf = (x, ry, col) => b.at(x, 0, .16, ry, () => { b.box(.76, dh + .1, .07, 0, dh / 2 + .05, 0, col, { bevel: 0, metal: .1 }); b.box(.56, .5, .03, 0, dh * .74, .03, LIT); for (const y of [.35, 1.25]) b.box(.7, .08, .03, 0, y, .045, WF, FLAT); b.box(.05, .5, .04, 0, dh * .74, .04, WF, FLAT); });
-      if (i) for (let k = 0; k < 4; k++) leaf((k - 1.5) * .76, k % 2 ? .12 : -.12, k === 0 || k === 3 ? DGN : DGN); else { for (const s of [-1, 1]) { leaf(s * (dw / 2 + .08), s * 1.35, DGN); leaf(s * (dw / 2 + .3), s * 1.75, DGN); } b.box(dw - .3, .1, .05, 0, dh - .1, .1, lamp(0xffe6b0)); park(b, 'b_challenger', .56, 0, .06, -.75, 0, { only: ['body'] }); b.cyl(.52, .05, 0, .8, -.68, 'k', { seg: 20 }); }
+      if (i) for (let k = 0; k < 4; k++) leaf((k - 1.5) * .76, k % 2 ? .12 : -.12, k === 0 || k === 3 ? DGN : DGN); else { for (const s of [-1, 1]) { leaf(s * (dw / 2 + .08), s * 1.35, DGN); leaf(s * (dw / 2 + .3), s * 1.75, DGN); } b.box(dw - .3, .1, .05, 0, dh - .1, .1, lamp(0xffe6b0)); park(b, 'b_challenger', .56, 0, .06, -.75, 0, { only: ['body'], min: .4 }); b.cyl(.52, .05, 0, .8, -.68, 'k', { seg: 20 }); }
     });
   }));
   /* owner's colour across both roofs */
@@ -374,12 +374,12 @@ function uor(b) {
   P(b, -2.0, -2.3, 0, () => {
     const w = 5.4, h = 3.0, L = 4.9; nissen(b, w, L, { h, open: 0, end: BRK, sky: 3, ribs: 1, door: DGN }); b.at(0, .1, -.6, HP, () => b.ext(arc(w + .16, h + .08, 18).concat(arc(w - .02, h - .01, 18).reverse()), 1.1, 0, 0, 0, 't', { bevel: 0, crease: .9 }));
     b.at(0, .1, L / 2 - .1, 0, () => { b.box(3.3, 2.44, .1, 0, 1.22, 0, STN, FLAT); b.box(2.9, 2.2, .1, 0, 1.1, .03, 'k', FLAT); b.box(2.7, .1, .05, 0, 2.0, .09, lamp(0xffe6b0), FLAT); for (const s of [-1, 1]) { b.box(1.4, 2.16, .08, s * 2.0, 1.1, .14, DGN, FLAT); b.box(1.0, .44, .03, s * 2.0, 1.68, .19, LIT, FLAT); b.box(.05, .46, .05, s * 2.0, 1.68, .2, WF, FLAT); b.box(1.3, .1, .03, s * 2.0, .5, .19, WF, FLAT); } b.box(4.7, .14, .2, 0, 2.26, .14, WF, FLAT); });
-    for (const s of [-1, 1]) for (const z of [L / 2 + .2, L / 2 + 1.9]) b.box(.16, 1.2, .16, s * .84, .6, z, YEL); park(b, 'b_bush', .58, 0, .6, L / 2 + .95); for (const s of [-1, 1]) b.box(.26, .1, 2.6, s * .5, .54, L / 2 + .9, 'm');
+    for (const s of [-1, 1]) for (const z of [L / 2 + .2, L / 2 + 1.9]) b.box(.16, 1.2, .16, s * .84, .6, z, YEL); park(b, 'b_bush', .58, 0, .6, L / 2 + .95, 0, { min: .5 }); for (const s of [-1, 1]) b.box(.26, .1, 2.6, s * .5, .54, L / 2 + .9, 'm');
   });
   /* ranks */
-  b.box(4.0, .04, 8.4, 2.95, G + .02, -.55, ASPH, { rough: .9 }); for (const x of [2.0, 3.78]) park(b, 'b_jackal', .62, x, G + .05, -3.0, 0, { min: .34 }); P(b, 2.0, .6, 0, () => { b.at(-.3, 0, -.9, 0, () => pallet(b, 0x6b7a4a, .8)); b.at(.1, 0, .5, .1, () => pallet(b, CRATE, .7)); }); for (const x of [1.1, 2.88, 4.66]) for (const z of [-3.0, .6]) b.box(.08, .02, 3.2, x, G + .06, z, WHT, FLAT);
-  /* a truck with its loading crane, spares, netted stores */
-  park(b, 'b_man', .54, .35, G + .05, 3.0, -1.0, { min: .5 });
+  b.box(4.0, .04, 8.4, 2.95, G + .02, -.55, ASPH, { rough: .9 }); for (const x of [2.0, 3.78]) park(b, 'b_jackal', .62, x, G + .05, -3.0, 0, { min: .32, skip: ['barrel'] }); P(b, 2.0, .6, 0, () => { b.at(-.3, 0, -.9, 0, () => pallet(b, 0x6b7a4a, .8)); b.at(.1, 0, .5, .1, () => pallet(b, CRATE, .7)); }); for (const x of [1.1, 2.88, 4.66]) for (const z of [-3.0, .6]) b.box(.08, .02, 3.2, x, G + .06, z, WHT, FLAT);
+  /* spares, netted stores */
+  P(b, .5, 3.0, -.3, () => { b.at(-.55, 0, 0, 0, () => pallet(b, CRATE, .8)); b.at(.55, 0, .1, .08, () => pallet(b, 0x6b7a4a, .7)); });
   P(b, -3.3, 3.5, 0, () => { b.at(-.6, 0, -.3, 0, () => pallet(b, CRATE, .8)); b.at(.6, 0, -.3, .1, () => pallet(b, 0x6b7a4a, .9)); b.at(-.5, 0, .85, 0, () => tires(b, 4, .36)); b.at(.6, 0, .85, 0, () => tires(b, 3, .36)); camnet(b, 3.0, 2.6, 2.2, { edge: 1.5 }); });
   P(b, 3.4, 3.95, HP, () => { container(b, 0x3f5a3a, 3.0); b.box(1.1, .05, 1.8, 0, 1.63, 0, 't', { bevel: .015 }); }); P(b, 4.6, 2.75, 0, () => flag(b, 4.2, 1.3)); P(b, -4.75, .8, HP, () => light(b, 4.0)); P(b, 1.0, 4.7, PI, () => light(b, 4.0)); bwall(b, 2.2, -1.0, 4.8, 0, .5); P(b, 1.5, -4.6, 0, () => { drum(b, 0, 0, RED); drum(b, .64, 0, 0x4c5d33); });
   b.meta.h = 3.6;
