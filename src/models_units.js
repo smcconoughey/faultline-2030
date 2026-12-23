@@ -8,6 +8,8 @@ import './units/nations.js';
 import { DOZER as WDOZER } from './units/west.js';
 import { DOZER as EDOZER } from './units/east_ground.js';
 import './units/east_air.js';
+import './units/real_air.js';
+import './units/real_ground.js';
 
 const T = { tank: TANK, ifv: IFV, car: CAR, truck: TRUCK, spg: SPG, heli: AIR.HELI, jet: AIR.JET, drone: AIR.DRONE, plane: AIR.PLANE || {} };
 const cache = new Map();

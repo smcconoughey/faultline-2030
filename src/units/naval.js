@@ -8,6 +8,7 @@ import { RUB, STEEL } from './common.js';
 import { deckhand } from './people.js';
 import { SHIPS2 } from './ships2.js';
 import { SMALLCRAFT } from './smallcraft.js';
+import { LANDING } from './landing.js';
 import { WARSHIPS } from './warships.js';
 
 /* naval paints: [hex, team, camo, metal, emissive, rough] */
@@ -479,7 +480,7 @@ const cache = new Map();
 export function shipModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {};
-  (WARSHIPS[o.type] || SMALLCRAFT[o.type] || SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
+  (WARSHIPS[o.type] || SMALLCRAFT[o.type] || LANDING[o.type] || SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
   m = b.build(); cache.set(def.id, m); return m;
 }
 

@@ -462,8 +462,8 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
     return mix(a.rgb, b, smoothstep(0.12, 0.2, sin(o.z * 1.55 + o.x * 0.75 + o.y * 0.9 + w * 2.0)));
   }
   if (pat < 3.5) {
-    let m = mix(a.rgb, c, smoothstep(0.52, 0.54, fb3(o * k * 1.9 + 77.0)));
-    return mix(m, b, smoothstep(0.5, 0.52, fb3(o * k * 1.73 + 80.0)));
+    let m = mix(a.rgb, c, smoothstep(0.55, 0.565, fb3(o * vec3(1.1, 1.4, 0.75) * k + 77.0)));
+    return mix(m, b, smoothstep(0.535, 0.55, fb3(o * vec3(1.3, 1.5, 0.8) * k + 80.0)));
   }
   if (pat < 4.5) {
     let m = mix(a.rgb, b, smoothstep(0.47, 0.5, fb3(o * k * 1.3 + 11.0)));
