@@ -607,7 +607,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let kind = if r.kind < 0.0 {
             // A track peters out where it leads nowhere.
             let end = lengths.get(r.road as usize).map_or(0.0, |l| r.along.min(l - r.along));
-            r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b))
+            (r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b))).min(-0.02)
         } else if r.kind > 1.5 {
             r.kind
         } else if r.cross && b < -1.6 && b > -4.8 {
