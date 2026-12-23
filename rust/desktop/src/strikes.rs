@@ -536,7 +536,7 @@ fn trail(w: W) -> Trail {
         W::Scud => Trail { streak: (0.6, 0.06, [2.0, 1.0, 0.3]), smoke: (2.2, 2.2, 7.5, 3.8, [0.72, 0.69, 0.64], 0.95), glow: 3.0, body: Some(("wpn:missile", 1.35)) },
         W::Hwasong => Trail { streak: (0.8, 0.07, [2.2, 1.3, 0.5]), smoke: (2.4, 2.0, 7.0, 3.4, WHITE, 0.9), glow: 3.4, body: Some(("wpn:missile", 1.3)) },
         W::Glide => Trail { streak: (1.3, 0.2, [2.4, 1.0, 0.75]), smoke: (4.0, 1.2, 4.0, 1.6, WHITE, 0.32), glow: 5.0, body: Some(("wpn:glider", 1.2)) },
-        W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: (1.6, 0.7, 2.4, 1.1, [0.8, 0.79, 0.77], 0.3), glow: 0.9, body: Some(("wpn:cruise", 1.25)) },
+        W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.9, body: Some(("wpn:cruise", 1.25)) },
         W::Paveway => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.9)) },
         W::Stick => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.7)) },
         W::Bunker => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 1.7)) },
