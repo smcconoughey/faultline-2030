@@ -24,6 +24,7 @@ mod dressing;
 mod flora;
 mod land;
 mod life;
+mod roadside;
 mod firewall;
 mod fx;
 mod glyph;

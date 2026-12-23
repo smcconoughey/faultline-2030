@@ -109,11 +109,14 @@ pub struct Cover {
 }
 
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
-pub fn ground_cover(w: &World, look: &Look) -> Cover {
+pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
+    let roads = crate::land::roads(id);
+    let fields = crate::roadside::fields(w, &roads);
+    let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
     let low = crate::prefs::get().low();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let grass_hue = |x: f32, z: f32| crate::flora::grass(look, x, z);
+    let grass_hue = |x: f32, z: f32| crate::flora::tuft(look, land.ground(w, x, z), x, z);
     let rock = w.bio_rgb("rock");
     let mut out = Vec::with_capacity(8192);
     let mut lamps: Vec<[f32; 4]> = Vec::with_capacity(128);
@@ -175,6 +178,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         w.keepouts
             .iter()
             .any(|&(kx, kz, kr)| (x - kx).hypot(z - kz) < kr + pad)
+            || tilled(x, z)
     };
     let on_deck = |x: f32, z: f32| -> bool {
         w.decks.iter().any(|d| d.at(x, z).is_some())
@@ -564,6 +568,27 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         }
     }
 
+    // Fields, parked cars, boats on the beach.
+    {
+        let mut free = |x: f32, z: f32, rad: f32| {
+            let ok = in_bounds(x, z, 7.0)
+                && !in_start(x, z, 50.0)
+                && !in_keepout(x, z, rad + 0.5)
+                && !on_deck(x, z)
+                && !hits_civ(w, x, z, rad * 0.75)
+                && !near_tree(x, z, rad + 0.3)
+                && slope(x, z) < 0.6
+                && placed.iter().all(|&(px, pz, pr)| (x - px).hypot(z - pz) > pr + rad * 0.8);
+            if ok {
+                placed.push((x, z, rad));
+            }
+            ok
+        };
+        for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
+            put_xform(&mut out, p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+        }
+    }
+
     // =========================================================================
     // 3. ROADSIDE INFRASTRUCTURE (snapped cleanly to `t_splat.b` road edges!)
     //    Warm-lit town streetlamps, rural wooden utility poles, straight-run
@@ -876,8 +901,8 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     let bare = s4[0] > 0.62;
                     let list = if bare { dry } else { lush };
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
-                    let id = if id == "env:grass_patch" { crate::flora::meadow(biome, bare, x, z) } else { id };
-                    let s = if id.starts_with("env:grass") || id.starts_with("env:flowers") {
+                    let id = if id == "env:grass_patch" { crate::flora::meadow(bare, x, z) } else { id };
+                    let s = if id.starts_with("env:grass") {
                         0.78 + hash(gx, gz, 16) * 0.68
                     } else if id == "env:desert_bush" {
                         0.55 + hash(gx, gz, 16) * 0.45
@@ -885,7 +910,10 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                         0.60 + hash(gx, gz, 16) * 0.62
                     };
                     let v = 0.88 + hash(gx, gz, 17) * 0.32;
-                    let hue = if id == "env:desert_bush" || id.starts_with("env:flowers") {
+                    if let Some(f) = crate::flora::bloom(biome, x, z).filter(|_| !bare && id.starts_with("env:grass")) {
+                        put(&mut out, f, x, y - 0.03, z, 1.0, 0.9 + r0, r0 * 40.0, [1.0; 4], [0.0; 4]);
+                    }
+                    let hue = if id == "env:desert_bush" {
                         [0.0; 4]
                     } else {
                         grass_hue(x, z)

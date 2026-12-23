@@ -1141,7 +1141,7 @@ fn beyond(id: &str, w: &World, look: &crate::looks::Look, out: &mut Vec<Draw>) {
     }
 }
 
-pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::ground::Meta>, Vec<crate::ground::Tree>) {
+pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -> (Vec<Draw>, Vec<crate::ground::Meta>, Vec<crate::ground::Tree>) {
     use crate::ground::Meta;
     let models = assets3d::models();
     let mut out = Vec::new();
@@ -1207,7 +1207,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
         for p in list.iter().filter(|p| open(p)) {
             let at = out.len();
             place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
-            out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::grass(look, p.x, p.z));
+            out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::tuft(look, land.ground(w, p.x, p.z), p.x, p.z));
         }
     }
     meta.resize(out.len(), Meta::Shift);
@@ -1382,7 +1382,11 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 let terrace = (hw * 2.15).sin() * 0.34 + (hw * 4.6).sin() * 0.10;
                 let rim_m = sstep(0.28, 0.70, sl) * (1.0 - sstep(0.95, 1.6, sl));
                 let rim_crag = ((n1 - 0.5) * 1.15 + (n2 - 0.5) * 0.65 + (n3 - 0.5) * 0.25) * rim_m;
-                let mut h = h0 + (buttress * 0.82 + terrace + rim_crag * 0.62) * cliff_m;
+                // Gullies and spurs down banks too steep to climb, so no hill
+                // keeps the round outline it was drawn with.
+                let spur = crate::dressing::vnoise(wx * 0.135 + n1 * 2.2, wz * 0.135 - n2 * 1.4, 704);
+                let spur = ((spur * 2.0 - 1.0).abs() - 0.38) * 2.5 * sstep(0.62, 1.0, sl);
+                let mut h = h0 + (buttress * 0.82 + terrace + rim_crag * 0.62 + spur) * cliff_m;
                 if h0 > 0.35 {
                     h = h.max(0.25);
                 }
@@ -1647,7 +1651,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         fog: srgb4(look.fog, look.fog_near),
         misc: [look.fog_far, 1.0 / (half * 2.0), half, if w.ice { 1.0 } else { 0.0 }],
         shallow: lin4(look.shallow, 1.0),
-        deep: lin4(look.deep, 1.0),
+        // w: open sea, with surf.
+        deep: { let c = lin4(look.deep, 1.0); [c[0], c[1], c[2], if w.sea { 1.0 } else { 0.0 }] },
         tri: [res.tri_k[0], res.tri_k[1], res.tri_k[2], 0.22],
         tints,
         grade_a: srgb4(look.shade_tint, look.sat),
@@ -1695,9 +1700,9 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     };
     let group = make_group("battlefield", &res.uniform);
     let refl_group = make_group("battlefield refl", &res.refl_uniform);
-    let (mut sc, mut meta, mut trees) = scenery(&w, &look);
+    let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
     beyond(id, &w, &look, &mut sc);
-    let cover = crate::dressing::ground_cover(&w, &look);
+    let cover = crate::dressing::ground_cover(id, &w, &look, &land);
     let lamps = cover.lamps;
     meta.resize(sc.len() + cover.draws.len(), crate::ground::Meta::Shift);
     sc.extend(cover.draws);

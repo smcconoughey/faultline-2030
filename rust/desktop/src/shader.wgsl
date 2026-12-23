@@ -478,8 +478,8 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
 // their vertex colours, and normals that swell with the crown, not the card.
 fn foliage(i: MV) -> vec4<f32> {
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
-  let duvx = dpdx(suv);
-  let duvy = dpdy(suv);
+  let duvx = dpdx(suv) * g.fine.x;
+  let duvy = dpdy(suv) * g.fine.x;
   let card = i.kind == 2u;
   let snowy = card && min(i.col.r, min(i.col.g, i.col.b)) > 0.72;
   var albedo = srgb_dec(i.col.rgb);
@@ -491,7 +491,7 @@ fn foliage(i: MV) -> vec4<f32> {
       discard;
     }
     alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
-    albedo = albedo * select(lf.rgb, vec3(1.02, 1.05, 1.10) * (0.35 + 0.55 * lumi(lf.rgb)), snowy);
+    albedo = albedo * select(lf.rgb * 1.75, vec3(1.02, 1.05, 1.10) * (0.35 + 0.55 * lumi(lf.rgb)), snowy);
   }
   if ((i.obj.y > i.team.w) || (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w)) {
     discard;
@@ -511,6 +511,8 @@ fn foliage(i: MV) -> vec4<f32> {
   let n = normalize(i.n);
   let l = g.sun.xyz;
   let sh = shadow(i.w.xyz, n, i.p.xy) * clouds(i.w.xyz);
+  // Leaves let light through, so a crown never closes up completely.
+  p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
   // Light through the leaves: yellower, and strongest looking into the sun.
   if (leafy) {

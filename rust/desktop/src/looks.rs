@@ -122,8 +122,8 @@ impl Look {
             grass: 0xffffff,
             tufts: 0.0,
             pebbles: 0.0,
-            shallow: 0x3a7880,
-            deep: 0x143c54,
+            shallow: 0x56664c,
+            deep: 0x18261f,
             weather: Weather::Clear,
             weather_k: 0.0,
         };
@@ -140,8 +140,8 @@ impl Look {
                 tufts: 1.6,
                 pebbles: 0.9,
                 grass: 0xc8b070,
-                shallow: 0x469696,
-                deep: 0x164e64,
+                shallow: 0x587a62,
+                deep: 0x183a34,
                 ..base
             },
             "winter" => Look {
@@ -185,8 +185,8 @@ impl Look {
                 fog: 0xdcd2b4,
                 tufts: 6.5,
                 pebbles: 0.5,
-                shallow: 0x487e8a,
-                deep: 0x1a425c,
+                shallow: 0x5e6a52,
+                deep: 0x1b2a26,
                 ..base
             },
             // temperate

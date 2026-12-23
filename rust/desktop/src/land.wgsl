@@ -304,8 +304,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
   let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
   // Which way the nearest road runs across, before any branching.
-  let dlx = dpdx(rd.x);
-  let dly = dpdy(rd.x);
+  let dlx = dpdx(rd.x) * g.fine.x;
+  let dly = dpdy(rd.x) * g.fine.x;
   // Two looks at the noise serve everything: four patterns a few metres wide,
   // four a few hands wide.
   let na = nz(p + vec2(5.0), gx.xz, gy.xz, 0.06);
@@ -464,9 +464,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let joint = fract(vec2(rd.y / 1.6, e0 / 1.25));
         let line = max(smoothstep(0.045 + px, 0.02, min(joint.x, 1.0 - joint.x)), smoothstep(0.05 + px, 0.02, min(joint.y, 1.0 - joint.y)));
         let slab = h31(vec3(floor(rd.y / 1.6), floor(e0 / 1.25), sign(rd.x)));
-        var c = vec3(lumi(g.tints[5].rgb) * 0.34) * vec3(1.04, 1.0, 0.94) * (0.86 + 0.24 * slab) * (0.85 + 0.3 * na.b) * (1.0 - 0.3 * line * smoothstep(0.5, 0.1, px));
+        var c = vec3(0.235, 0.226, 0.208) * (0.86 + 0.24 * slab) * (0.85 + 0.3 * na.b) * (1.0 - 0.3 * line * smoothstep(0.5, 0.1, px));
         let kerb = smoothstep(-0.42 - aa, -0.42 + aa, e0);
-        c = mix(c, c * 1.35, kerb);
+        c = mix(c, c * 1.22, kerb);
         c = c * (1.0 - 0.45 * smoothstep(-0.14, 0.02, e0));
         if (!green) {
           c = mix(c, l0.a * 0.95, smoothstep(0.46, 0.62, wear) * 0.7);
@@ -505,7 +505,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
       let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind);
       let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * chip * smoothstep(0.7, 0.25, aa);
-      c = mix(c, vec3(0.62, 0.6, 0.53), paint * 0.8);
+      // Bars to cross on, in towns (land.rs marks the place).
+      let bars = smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
+        * smoothstep(0.24 - aa * 0.5, 0.24 + aa * 0.5, abs(fract(rd.x / 1.05) - 0.5));
+      c = mix(c, vec3(0.62, 0.6, 0.53), max(paint * (1.0 - smoothstep(1.05, 1.2, kind) * step(kind, 1.5)), bars * chip * 0.9) * 0.8);
       // Snow banks thrown up by the plough; sand creeping in from the side.
       if (is_snow) {
         let slush = smoothstep(0.3, 0.62, na.g * 0.5 + nb.b * 0.5) * (1.0 - wheel * 0.8);
@@ -514,8 +517,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         r = mix(r, 0.35, (1.0 - slush) * 0.5);
         let bank = smoothstep(-2.2, -1.1, e0) * smoothstep(0.2, -0.7, e0) * open;
         col = mix(col, l0.a * 1.05, bank * 0.85);
-        let up = smoothstep(-2.3, -1.6, e0) - smoothstep(-0.9, -0.1, e0) * 1.0;
-        pert += vec3(ax.x, 0.0, ax.y) * (up * 2.0 - 1.0) * bank * 0.35;
+        let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
+        pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.35;
       } else if (is_sand) {
         let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6) + smoothstep(0.62, 0.72, na.r * 0.6 + na.g * 0.4) * 0.8;
         c = mix(c, l0.a * land.rgb * 0.95, clamp(creep, 0.0, 0.85) * (1.0 - wheel * 0.45));
@@ -613,11 +616,15 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let p = wp.xz;
   let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   let out_m = max(abs(p.x), abs(p.y)) - g.misc.z;
-  let depth = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0 + max(out_m, 0.0) * 0.12 * step(0.4, 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0);
+  let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
+  // The sea floor goes on falling past the border.
+  let depth = bed + max(out_m, 0.0) * 0.12 * step(0.4, bed);
   if (depth < -0.12) {
     discard;
   }
   let ice = g.misc.w;
+  // Surf, swell and whitecaps belong to the open sea; lakes lie still.
+  let sea = g.deep.w;
   let vd = normalize(g.eye.xyz - wp);
   let cl = clouds(wp);
   let fw = fow_at(p);
@@ -655,7 +662,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let d1 = vec2(c1.g - ns(q1 + vec2(e, 0.0)).g, c1.g - ns(q1 + vec2(0.0, e)).g);
   let d2 = vec2(c2.b - ns(q2 + vec2(e, 0.0)).b, c2.b - ns(q2 + vec2(0.0, e)).b);
   let gustk = 0.55 + 0.9 * smoothstep(0.4, 0.62, big.b);
-  let slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) + (d1 * 2.2 + d2 * 1.5) * gustk;
+  let slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.3, 1.0, sea);
   let n = normalize(vec3(slope.x, 1.0, slope.y));
   let ndv = max(dot(n, vd), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -664,10 +671,10 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * 1.35, g.shallow.rgb, smoothstep(0.0, 0.9, band));
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
   col = mix(col, g.deep.rgb * 0.82, smoothstep(1.9, 4.6, band));
-  let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2;
+  let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.07 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   let r = reflect(-vd, n);
-  var refl = mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y * 1.4, 0.0, 1.0)) * (0.55 + 0.45 * cl);
+  var refl = sky_at(r, 0.12) * (0.6 + 0.4 * cl);
   var obj_refl = 0.0;
   if (g.heat_n.z > 0.5) {
     let base_uv = vec2(i.p.x / max(g.light_n.y, 1.0), i.p.y / max(g.light_n.z, 1.0));
@@ -681,14 +688,14 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     obj_refl = max(pa, fire_p) * smoothstep(0.04, 0.52, depth);
     refl = refl * (1.0 - pa) + pr_rgb * 0.96;
   }
-  let sky_ref_k = clamp(fr * 1.4 + 0.1, 0.0, 0.72);
+  let sky_ref_k = clamp(fr * 1.4 + mix(0.16, 0.1, sea), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
   let cell = floor(p * 1.7);
   let tw = fract(h31(vec3(cell, 4.0)) + t * 0.6);
   let glint = step(0.93, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.42, 0.1, length(fract(p * 1.7) - 0.5));
-  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 0.9 * deep_k * smoothstep(200.0, 90.0, i.w.w);
+  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * mix(0.25, 0.9, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * 0.42 * spec * cl;
   col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
   // Foam: thin lines that follow the beach as they come in, then the wash.
@@ -699,9 +706,9 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let runs = line * (0.35 + 0.65 * lace) * smoothstep(1.55, 0.5, depth) * smoothstep(0.3, 0.5, big.g + 0.12);
   let swash = 0.16 + 0.1 * sin(t * 0.8 + big.r * 40.0);
   let edge = smoothstep(swash + 0.1, swash - 0.06, depth + (c2.b - 0.5) * 0.16);
-  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.75, 0.0, 1.0) * (1.0 - haze);
+  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.75, 0.0, 1.0) * (1.0 - haze) * sea;
   col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8, foam * 0.8);
-  let al = max(mix(0.3, 0.96, smoothstep(0.0, 1.9, depth)), foam);
+  let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)), foam);
   return vec4(mix(finish(col, i.w.w, fw, wp), border_haze(), haze), max(al, haze));
 }
 
