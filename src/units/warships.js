@@ -143,6 +143,11 @@ function phalanx(b, x, y, z, dir, v) {
   b.cyl(.17, .06, x, y + .03, z, v.trim, { seg: 14 }); b.sym(s => b.box(.05, .24, .16, x + s * .13, y + .17, z, v.up)); b.cyl(.105, .3, x, y + .34, z, DOME, { seg: 16 }); b.sph(.105, x, y + .49, z, DOME, { half: 1, seg: 16 });
   b.box(.16, .13, .2, x, y + .17, z + dir * .06, v2); b.cyl(.034, .34, x, y + .19, z + dir * .28, METAL, { rx: HP, seg: 8 }); b.cyl(.044, .03, x, y + .19, z + dir * .4, METAL, { rx: HP, seg: 8 });
 }
+/* H/PJ-11: squat faceted mount, one fat eleven-barrel gun, tracking dish on top */
+function goalkeeper(b, x, y, z, dir, v) {
+  b.cyl(.17, .06, x, y + .03, z, v.trim, { seg: 16 }); b.box(.3, .2, .32, x, y + .17, z - dir * .03, v.up, { bevel: .05 }); b.box(.2, .1, .2, x, y + .31, z - dir * .06, v.up, { bevel: .03 }); b.cyl(.06, .05, x, y + .36, z + dir * .06, v.trim, { rx: HP, seg: 12 });
+  b.cyl(.05, .16, x, y + .18, z + dir * .2, v.trim, { rx: HP, seg: 12 }); b.cyl(.036, .34, x, y + .18, z + dir * .4, METAL, { rx: HP, seg: 11 }); b.cyl(.044, .04, x, y + .18, z + dir * .54, METAL, { rx: HP, seg: 11 });
+}
 /* boxy missile launcher or gun mount on a pedestal: r x k tubes */
 function rack(b, x, y, z, dir, r, k, v, tip = RED) {
   b.cyl(.1, .1, x, y + .05, z, v.trim, { seg: 12 }); const o = { rx: -dir * .3 }; b.box(k * .085 + .05, r * .085 + .05, .4, x, y + .2 + r * .03, z, v.up, o);
@@ -236,7 +241,7 @@ function renhai(b, f) {
   b.sym(s => { face(b, D, s, 1, C.y1 + .36, .5, v.trim, P); face(b, D, s, -1, C.y1 + .36, .5, v.trim, P); face(b, E, s, 1, D.y1 + .42, .3, v.trim, P); face(b, E, s, -1, D.y1 + .42, .3, v.trim, P); }); E.seam(D.y1 + .78, RED);
   b.sym(s => { b.box(.2, .03, .16, s * .34, D.y1 + .5, zf, v.trim); dome(b, s * .39, D.y1 + .51, zf, .09); });
   b.box(.5, .04, .54, 0, E.y1 + .01, zf, v.trim); b.part('radar', [0, E.y1 + .04, zf]); b.cyl(.14, .1, 0, E.y1 + .08, zf, v.trim, { seg: 14 }); b.box(.62, .16, .08, 0, E.y1 + .22, zf, P, { bevel: .02 }); b.part('body'); whip(b, .2, E.y1 + .02, zf - .2, .6); whip(b, -.2, E.y1 + .02, zf - .2, .6); ensign(b, 0, E.y1, zf - .26, .55);
-  b.box(.8, .02, .2, 0, C.y1 + .02, zf + .78, TEAMC); rack(b, 0, A.y1, zf + 1.1, 1, 2, 4, v, RED);
+  b.box(.8, .02, .2, 0, C.y1 + .02, zf + .78, TEAMC); goalkeeper(b, 0, A.y1, zf + 1.08, 1, v);
   for (const s of [1, -1]) A.door(s, 0, .2, v.trim).door(s, 0, -.7, v.trim).ring(s, 0, y0 + .28, -.1), C.door(s, 0, -.5, v.trim);
   const W = tier(b, { w: 1.34, d: 3.1, z: -.75, y: y0, h: .42, k: .03, kz: .01 }, v.up); W.roof(v.deck); b.sym(s => bay(b, W, s, y0 + .07, .32, .95, .92, v, ORANGE)); for (const s of [1, -1]) W.door(s, 0, -.2, v.trim).ring(s, 0, y0 + .26, -.4);
   const Q = tier(b, { w: 1.04, d: 1.4, z: -.95, y: W.y1, h: .36, k: .07, cf: .14, cb: .14 }, v.up); Q.roof(v.deck).rail(); stack(b, -1.0, .72, .98, Q.y1, .56, v, { rake: .14 }); b.sym(s => { for (let i = 0; i < 2; i++) b.cyl(.06, .56, s * (.24 + i * .14), W.y1 + .16, .3, v.lid, { rx: HP - .28, ry: s * .5, seg: 10 }); }); canisters(b, .57, W.y1, -1.95, 4);

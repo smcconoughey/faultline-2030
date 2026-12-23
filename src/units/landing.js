@@ -2,6 +2,7 @@
    +z is the bow, y = 0 the waterline. */
 import { HP, PI, TAU } from '../util.js';
 import { hull, ensign, crew, yard, rail, rails, radar } from './naval.js';
+import { dhow } from './dhows.js';
 import { LIV, tier, number, canisters, ball, whip } from './warships.js';
 
 const METAL = 'm', TEAMC = 't', BLACK = 'k', GLASS = 'g';
@@ -105,4 +106,4 @@ function lcu(b, f, o) {
 /* narrow stern ramp beside the bridge */
 function ramp2(b, w, v, x, y, z) { b.box(w, .5, .05, x, y + .24, z - .06, v.up, { rx: -.16, bevel: .012 }); for (let i = 0; i < 4; i++) b.box(w * .86, .014, .03, x, y + .08 + i * .11, z - .02 - i * .018, v.trim, { rx: -.16 }); }
 
-export const LANDING = { lcac, lcu };
+export const LANDING = { lcac, lcu, dhow };
