@@ -2253,7 +2253,7 @@ pub fn match_overlays(
 fn options_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect) -> bool {
     p.rect_filled(screen, 0.0, hexa(0x05080bd9));
     let w = 620.0f32.min(screen.width() - 40.0);
-    let h = 720.0f32.min(screen.height() - 20.0);
+    let h = 900.0f32.min(screen.height() - 20.0);
     let r = Rect::from_center_size(screen.center(), Vec2::new(w, h));
     box_frame(p, r);
     h2(p, r.min + Vec2::new(30.0, 24.0), "Options", Align2::LEFT_TOP);
@@ -2262,6 +2262,8 @@ fn options_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect) -> bool {
     }
     let body = Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 66.0), pos2(r.right() - 30.0, r.bottom() - 24.0 - 48.0 - 12.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+    child.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+    child.style_mut().spacing.scroll.bar_width = 6.0;
     egui::ScrollArea::vertical().id_salt("options").show(&mut child, |ui| {
         ui.set_width(body.width() - 12.0);
         crate::prefs::options(ui, body.width() - 12.0);

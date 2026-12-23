@@ -530,6 +530,11 @@ pub fn save_box(ui: &mut egui::Ui, screen: Rect, m: &mut Match) -> Option<bool> 
     if m.save_new {
         m.save_new = false;
         edit.request_focus();
+        // Selected, so typing replaces the suggestion.
+        let mut st = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(m.save_name.chars().count()));
+        st.cursor.set_char_range(Some(all));
+        st.store(ui.ctx(), id);
     }
     let empty = m.save_name.trim().is_empty();
     let taken = !empty && dir().is_some_and(|d| d.join(file_name(&m.save_name)).exists());

@@ -283,9 +283,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
         pick = Some(None);
     }
     let hint = if all {
-        "Click a player (or press 1-8) to see what they see · 0 for everyone".to_owned()
+        "Click a player or press 1-8 for their view · 0 for all".to_owned()
     } else {
-        format!("Seeing what {} sees · 0 for everyone", rows.get(m.me).map_or("", |l| l.name.as_str()))
+        format!("Seeing as {} · 0 for all", rows.get(m.me).map_or("", |l| l.name.as_str()))
     };
     txt(&hint, font(W::Regular, 10.0), theme::DIM).paint(&p, pos2(all_r.right() + 10.0, all_r.center().y), Align2::LEFT_CENTER);
     let _ = ctx;
