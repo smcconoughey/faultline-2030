@@ -91,8 +91,8 @@ export function portal(b, w, h, L, o = {}) {
   b.at(0, 0, 0, HP, () => b.ext([[-W / 2, 0], [-r, 0], ...a.slice().reverse(), [r, 0], [W / 2, 0], [W / 2 - .12, H], [-W / 2 + .12, H]], T, 0, 0, 0, c, { bevel: .04, rough: .95, crease: .5 }));
   b.box(W + .3, .26, T + .3, 0, H + .1, 0, o.cap ?? c, { rough: .95 });
   /* dark lining with a string of lamps, floor */
-  const p = [[r - .02, 0], ...a.map(q => [q[0] * .99, q[1] - .01]), [-r + .02, 0]], tri = []; for (let i = 0; i < p.length - 1; i++) { const [x0, y0] = p[i], [x1, y1] = p[i + 1]; tri.push(x0, y0, 0, x1, y1, -L, x1, y1, 0, x0, y0, 0, x0, y0, -L, x1, y1, -L); } raw(b, tri, [0x3c3a34, 0, 0, 0, 0, .95]);
-  b.at(0, 0, -L, HP, () => b.ext([[-r, 0], ...a.slice().reverse(), [r, 0]], .06, 0, 0, 0, 'k', { bevel: 0 })); b.box(w - .06, .03, L, 0, .02, -L / 2, 0x2b2a27, { bevel: 0 });
+  const p = [[r - .02, 0], ...a.map(q => [q[0] * .99, q[1] - .01]), [-r + .02, 0]], tri = []; for (let i = 0; i < p.length - 1; i++) { const [x0, y0] = p[i], [x1, y1] = p[i + 1]; tri.push(x0, y0, 0, x1, y1, -L, x1, y1, 0, x0, y0, 0, x0, y0, -L, x1, y1, -L); } raw(b, tri, [0x24221f, 0, 0, 0, 0, .95]); b.box(W, .4, L - T / 2, 0, h + .24, -T / 2 - (L - T / 2) / 2, o.cap ?? c, { bevel: 0 });
+  b.at(0, 0, -L, HP, () => b.ext([[-r, 0], ...a.slice().reverse(), [r, 0]], .06, 0, 0, 0, 'k', { bevel: 0 })); if (o.floor !== 0) b.box(w - .06, .03, L - .3, 0, .075, -L / 2 - .2, 0x1d1c1a, { bevel: 0 });
   for (let z = -.7; z > -L + .3; z -= .9) b.box(.5, .06, .14, 0, sp + r * .7 - .1, z, lamp(0xffd08a), { bevel: 0 });
   /* leaves: thick steel, ribbed inside, hinged on the jambs */
   const op = o.open ?? 1.9, dc = o.door ?? 0x5b6150; if (o.doors !== 0) for (const s of [-1, 1]) b.at(s * (r + .06), 0, T / 2 + .06, s * op, () => { b.box(r, h - .06, .26, -s * r / 2, h / 2, .1, dc, { metal: .4, rough: .6 }); for (const y of [.18, .5, .82]) b.box(r - .1, .1, .1, -s * r / 2, h * y, -.06, 'd', { bevel: 0 }); for (const y of [.3, .7]) b.cyl(.09, .3, 0, h * y, .1, 'm', { seg: 6 }); if (o.stripe) b.box(r - .1, .3, .03, -s * r / 2, h * .62, .245, o.stripe, { bevel: 0 }); b.torus(.16, .03, -s * r * .7, h * .48, .28, 'm', { seg: 8 }); });
