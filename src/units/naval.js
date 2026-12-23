@@ -7,16 +7,20 @@ import { F } from '../data.js';
 import { RUB, STEEL } from './common.js';
 import { deckhand } from './people.js';
 import { SHIPS2 } from './ships2.js';
+import { SMALLCRAFT } from './smallcraft.js';
+import { WARSHIPS } from './warships.js';
 
 /* naval paints: [hex, team, camo, metal, emissive, rough] */
-const HAZE = [0x8f979e, 0, 0, .25, 0, .58], HAZE2 = [0x7b838a, 0, 0, .25, 0, .6], DECK = [0x45494e, 0, 0, .1, 0, .92];
-const BLUE = [0x8c969c, 0, 0, .25, 0, .56], RUSTY = [0x6e4a34, 0, 0, .2, 0, .85], FOUL = [0x7a2f2a, 0, 0, .05, 0, .8];
+const HAZE = [0x818c96, 0, 0, .2, 0, .55], HAZE2 = [0x6d7882, 0, 0, .25, 0, .6], DECK = [0x45494e, 0, 0, .1, 0, .92];
+const BLUE = [0xbcc5c9, 0, 0, .1, 0, .5], RUSTY = [0x6e4a34, 0, 0, .2, 0, .85], FOUL = [0x7a2f2a, 0, 0, .05, 0, .8];
 const WOOD = [0x8a6a44, 0, 0, 0, 0, .9], WOOD2 = [0x5e4630, 0, 0, 0, 0, .92], WHITE = [0xe8e6df, 0, 0, .05, 0, .55], TEAL = [0x2f8a8c, 0, 0, .05, 0, .6];
 const BOOT = [0x1c1e20, 0, 0, .1, 0, .7], PANEL = [0x4f5a63, 0, 0, .35, 0, .38], FLIGHT = [0x34383c, 0, 0, 0, 0, .95], RHIB = [0x3a3d40, 0, 0, 0, 0, .8];
 const ORANGE = [0xd8662a, 0, 0, 0, 0, .7], LINE = [0xe8e4d6, 0, 0, 0, 0, .6], YEL = [0xd8b43a, 0, 0, 0, 0, .6];
 const GLASS = 'g', BLACK = 'k', METAL = 'm', TEAMC = 't';
-const RN = [0x8a9096, 0, 0, .25, 0, .58], RN2 = [0x6f767c, 0, 0, .25, 0, .6], VMF = [0x7c858a, 0, 0, .25, 0, .58], VMF2 = [0x5d666c, 0, 0, .25, 0, .6];
+const RN = [0xb3bbbb, 0, 0, .12, 0, .55], RN2 = [0x8d9894, 0, 0, .15, 0, .6], VMF = [0x74807c, 0, 0, .12, 0, .6], VMF2 = [0x59645f, 0, 0, .15, 0, .62];
 const KPN = [0x55606c, 0, 0, .2, 0, .66], KPN2 = [0x434d58, 0, 0, .2, 0, .68];
+/* deck paint follows the hull colour */
+const DECKS = new Map([[HAZE, 0x39424c], [RN, 0x33493f], [BLUE, 0x4d6c80], [VMF, 0x813f31], [KPN, 0x4a7350]].map(([h, d]) => [h, [d, 0, 0, .03, 0, .92]]));
 const NAVY = { coalition: [HAZE, HAZE2], meridian: [BLUE, HAZE2], ashfall: [WHITE, TEAL], uk: [RN, RN2], russia: [VMF, VMF2], korea: [KPN, KPN2] };
 
 /* ------------------------------------------------------------- helpers */
@@ -42,9 +46,12 @@ function hull(b, L, B, fb, dr, col, o = {}) {
   lw(stations.map(s => ({ at: s.at * .996, pts: s.pts.map(q => [q[0] * 1.006, Math.min(q[1], -.02)]) })), FOUL, { crease: .5 });
   /* deck slab and a lighter deck-edge line */
   const edge = s => [s.pts[5][0], s.pts[5][1]];
-  b.loft(stations.map(s => { const [x, y] = edge(s); return { at: s.at * .99, pts: [[x * .97, y + .02], [-x * .97, y + .02], [-x * .97, y - .05], [x * .97, y - .05]] }; }), 0, 0, 0, o.deck || DECK, { crease: .9 });
+  b.loft(stations.map(s => { const [x, y] = edge(s); return { at: s.at * .99, pts: [[x * .97, y + .02], [-x * .97, y + .02], [-x * .97, y - .05], [x * .97, y - .05]] }; }), 0, 0, 0, o.deck || DECKS.get(col) || DECK, { crease: .9 });
   if (!o.noedge) b.sym(sg => b.loft(stations.slice(0, -1).map(s => { const [x, y] = edge(s); return { at: s.at * .99, pts: [[sg * x * .985, y + .045], [sg * x * .94, y + .045], [sg * x * .94, y + .015], [sg * x * .985, y + .015]] }; }), 0, 0, 0, o.edge || HAZE2, { crease: .9 }));
   const deckAt = z => { const f = z / L; for (let i = 0; i < st.length - 1; i++) if (f >= st[i][0] && f <= st[i + 1][0]) { const t = (f - st[i][0]) / (st[i + 1][0] - st[i][0]); return [h * (st[i][1] + (st[i + 1][1] - st[i][1]) * t), fb * (st[i][3] + (st[i + 1][3] - st[i][3]) * t)]; } return [0, fb]; };
+  /* half-breadth of the finished plating at (z, y) */
+  const flat = (z, y) => { const f = Math.max(st[0][0], Math.min(st[st.length - 1][0], z / L)); let i = 0; while (i < st.length - 2 && st[i + 1][0] < f) i++; const t = (f - st[i][0]) / (st[i + 1][0] - st[i][0]), A = stations[i].pts, B2 = stations[i + 1].pts, at = k => [A[k][0] + (B2[k][0] - A[k][0]) * t, A[k][1] + (B2[k][1] - A[k][1]) * t]; let k = 3; while (k < 4 && at(k + 1)[1] < y) k++; const p = at(k), q = at(k + 1); return p[0] + (q[0] - p[0]) * Math.min(1, (y - p[1]) / (q[1] - p[1])); };
+  deckAt.side = (z, y) => { let q = z; for (let i = 0; i < 4; i++) q = z - (warp(0, y, q)[2] - q); return flat(q, y); };
   return deckAt;
 }
 /* tapered block: plan outlines [[x,z]...] at the bottom and top (same point count) */
@@ -207,52 +214,6 @@ const SHIPS = {
     rails(b, dk, -2.2, -.85, { h: .09 }); rails(b, dk, 1.15, 2.0, { h: .08 });
     marks(b, dk, 1.2, 6); ensign(b, 0, y0 + .58, -.05, .4);
   },
-  /* Arleigh Burke Flight IIA (DDG-51): high flared bow, Mk 45 5-inch, 32 cells forward, the tall bridge block with four SPY-1D
-     faces on its chamfered corners, a raked tripod mast with SPS-67 and yardarms, two boxy funnels, boats amidships,
-     64 cells aft, twin hangars and the flight deck on the low quarterdeck */
-  burke(b, f) {
-    const [p, p2] = NAVY[f], L = 10.6, B = 1.42, fb = .6;
-    const dk = hull(b, L, B, fb, .52, p, { edge: p2, st: [[-.5, .86, .82, .9, .45], [-.42, .94, .9, .9, .8], [-.2, 1, .98, .93, 1], [.05, 1, .97, .98, 1], [.2, .95, .82, 1.06, .96], [.32, .8, .55, 1.16, .82], [.41, .58, .27, 1.27, .6], [.46, .36, .1, 1.35, .38], [.5, .05, .01, 1.42, .14]] });
-    const y0 = fb - .01, P = p, D = p2;
-    /* foredeck: breakwater, gun, forward cells */
-    b.box(1.1, .1, .05, 0, dk(3.35)[1] + .05, 3.62, P, { ry: 0 }); b.sym(s => b.box(.4, .1, .05, s * .62, dk(3.5)[1] + .05, 3.45, P, { ry: s * .6 }));
-    gun(b, 0, dk(4.05)[1], 4.05, .3, 1.15, P);
-    vls(b, .62, .9, 0, dk(3.05)[1] - .005, 3.05, 4, 4);
-    anchors(b, dk, 4.35); rails(b, dk, 3.7, 5.0); b.cyl(.012, .45, 0, dk(5.1)[1] + .22, 5.1, METAL, { seg: 4 });
-    /* 01 level: the long deckhouse from the bridge to the hangar */
-    block(b, 1.24, 4.4, -.05, y0, .41, P, { cf: .3, cb: .1, k: .02 });
-    /* forward block: SPY faces on the chamfers, bridge, wings, directors */
-    const zf = 1.32, y1 = y0 + .41;
-    const y2 = block(b, 1.14, 1.8, zf, y1, .55, P, { cf: .42, cb: .38, k: .05 });
-    b.sym(s => { array(b, s * .42, y1 + .3, zf + .74, .4, s * .785, -.1); array(b, s * .42, y1 + .3, zf - .74, .4, s * 2.356, -.1); });
-    const y3 = block(b, .98, 1.05, zf + .2, y2, .29, P, { cf: .18, cb: .05, k: .03 });
-    panes(b, .66, y2 + .15, zf + .715, 8, .3, .08); b.sym(s => { b.box(.18, .02, .34, s * .6, y2 + .1, zf + .52, P); rail(b, s * .5, zf + .7, s * .69, zf + .52, y2 + .11, .06); });
-    block(b, .56, .62, zf, y3, .19, P, { k: .05 }); b.box(.5, .02, .55, 0, y3 + .17, zf, D);
-    b.cyl(.06, .08, 0, y3 + .2, zf + .2, D, { seg: 8 }); b.cyl(.12, .04, 0, y3 + .29, zf + .24, WHITE, { rx: -1.2, seg: 14 });
-    /* tripod mast raked aft: SPS-67 platform, two yardarms, top pole */
-    const mz = zf - .3, my = y3 + .16, mh = 2.0, rk = .14;
-    b.tube([[0, my, mz], [0, my + mh, mz - rk * mh]], .055, D, { n: 2, seg: 6 });
-    b.sym(s => b.tube([[s * .26, my, mz - .25], [0, my + mh * .62, mz - rk * mh * .62]], .035, D, { n: 2, seg: 5 }));
-    b.box(.3, .03, .3, 0, my + .55, mz - .1, D); b.box(.38, .05, .05, 0, my + .66, mz - .03, D); b.part('radar', [0, my + .72, mz]); b.box(.42, .06, .025, 0, my + .74, mz + .02, D); b.part('body');
-    yard(b, 0, my + 1.0, mz - .14, 1.2, D); yard(b, 0, my + 1.4, mz - .2, .8, D); b.box(.36, .03, .3, 0, my + 1.0, mz - .1, D);
-    b.box(.18, .14, .16, 0, my + 1.62, mz - .23, D); b.sph(.08, 0, my + 1.78, mz - .25, WHITE, { seg: 10 });
-    b.cyl(.012, .5, 0, my + mh + .2, mz - rk * mh, METAL, { seg: 4 }); ensign(b, 0, my + .9, mz - .2, .4);
-    /* funnels with the boats and life rafts between them */
-    funnel(b, 0, y1, .3, .56, .55, .52, P, { rake: .1 }); funnel(b, 0, y1, -.95, .56, .55, .52, P, { rake: .1 });
-    b.box(.7, .26, .6, 0, y1 + .13, -.33, P);
-    b.sym(s => { boat(b, s * .5, y1 - .05, -.35, 1.05); b.box(.03, .3, .03, s * .62, y1 + .2, -.05, D); b.box(.03, .3, .03, s * .62, y1 + .2, -.65, D); rafts(b, s * .52, y1, -1.55, 3); });
-    /* aft block with the after director and CIWS, then the after cells */
-    const y4 = block(b, .9, .8, -1.6, y1, .26, P, { cf: .1, cb: .1 });
-    b.cyl(.06, .08, 0, y4 + .04, -1.6, D, { seg: 8 }); b.cyl(.12, .04, 0, y4 + .13, -1.64, WHITE, { rx: 1.2, seg: 14 });
-    ciws(b, 0, y4, -1.85, P, PI);
-    vls(b, .72, 1.05, 0, dk(-2.55)[1] - .005, -2.55, 8, 4);
-    /* hangars, quarterdeck, flight deck with net and markings */
-    block(b, 1.3, .9, -3.45, y0 - .02, .54, P, { k: .01, kd: 0 });
-    b.sym(s => { b.box(.46, .38, .02, s * .3, y0 + .2, -3.905, D); for (let i = 0; i < 6; i++) b.box(.44, .008, .015, s * .3, y0 + .04 + i * .065, -3.91, P); });
-    b.box(1.32, .03, .92, 0, y0 + .52, -3.45, D); rail(b, -.6, -3.0, .6, -3.0, y0 + .52, .06);
-    helodeck(b, fb * .93, -4.6, 1.2, 1.1); rails(b, dk, -5.25, -3.95, { h: .06 });
-    marks(b, dk, 3.3, 87); ensign(b, 0, fb * .92, -5.25, .45);
-  },
   /* Zumwalt: tumblehome hull, wave-piercing bow, one great faceted deckhouse, two AGS turrets forward, flight deck aft */
   zumwalt(b, f) {
     const [, p2] = NAVY[f], dark = [0x7f878d, 0, 0, .3, 0, .55], dark2 = [0x6c747a, 0, 0, .3, 0, .55], L = 11.5, B = 1.75, fb = .44;
@@ -288,191 +249,6 @@ const SHIPS = {
     gun(b, 0, dk(2.0)[1], 1.95, .14, .55, [0x4a5a3a, 0, 0, .2, 0, .7]);
     b.sym(s => { for (const z of [-1.0, -.2, .6]) b.torus(.09, .035, s * (dk(z)[0] + .03), fb * .7, z, [0x1a1a1b, 0, 0, 0, 0, .9], { ry: HP, seg: 10 }); }); anchors(b, dk, 2.2, .7);
     marks(b, dk, 1.3, 31); ensign(b, 0, fb + .92, -.75, .4);
-  },
-  /* Type 45 Daring: high flared bow, 4.5-inch Mk 8, 48 Sylver cells, a slab-sided bridge under the tall Sampson spire, a black
-     foremast, the S1850M on its own sloped tower, a broad low funnel, hangar and a long flight deck */
-  type45(b, f) {
-    const [p, p2] = NAVY[f], L = 10.8, B = 1.46, fb = .64, P = p, D = p2;
-    const dk = hull(b, L, B, fb, .52, P, { edge: D, st: [[-.5, .9, .86, .9, .45], [-.42, .96, .92, .9, .8], [-.2, 1, .98, .92, 1], [.05, 1, .97, .97, 1], [.2, .94, .8, 1.05, .96], [.32, .78, .52, 1.16, .82], [.41, .56, .25, 1.27, .6], [.46, .34, .09, 1.35, .38], [.5, .05, .01, 1.42, .14]] });
-    const y0 = fb - .01;
-    gun(b, 0, dk(3.8)[1], 3.8, .28, 1.05, P); b.box(1.0, .1, .05, 0, dk(3.3)[1] + .05, 3.3, P);
-    vls(b, .8, .85, 0, dk(2.85)[1] - .005, 2.85, 6, 8);
-    anchors(b, dk, 4.4); rails(b, dk, 3.4, 5.1);
-    block(b, 1.3, 4.9, -.15, y0, .43, P, { cf: .25, cb: .1, k: .02 });
-    const y1 = y0 + .43, zb = 1.55;
-    const y2 = block(b, 1.2, 1.3, zb, y1, .50, P, { cf: .3, cb: .1, k: .08 });
-    const y3 = block(b, 1.06, .8, zb + .12, y2, .29, P, { cf: .22, cb: .05, k: .05 });
-    panes(b, .6, y2 + .14, zb + .47, 7, .45, .09); b.sym(s => b.box(.04, .09, .5, s * .51, y2 + .14, zb + .1, GLASS));
-    /* Sampson spire and its radome */
-    house(b, plan(.62, .62, zb - .1, .14, .14), plan(.3, .32, zb - .14, .07, .07), y3, y3 + 1.25, P);
-    b.sym(s => b.box(.3, .025, .06, s * .26, y3 + .75, zb - .1, D)); b.box(.4, .03, .4, 0, y3 + 1.25, zb - .14, D);
-    b.sph(.32, 0, y3 + 1.56, zb - .14, WHITE, { seg: 18 });
-    b.sph(.08, .22, y3 + .45, zb - .2, WHITE, { seg: 10 }); b.sph(.08, -.22, y3 + .45, zb - .2, WHITE, { seg: 10 });
-    /* black foremast */
-    const BL = [0x2a2c2e, 0, 0, .3, 0, .6];
-    b.cyl(.05, 1.75, 0, y2 + .87, .72, BL, { seg: 8, rt: .5 }); yard(b, 0, y2 + 1.2, .72, .7, BL); yard(b, 0, y2 + 1.5, .72, .45, BL); ensign(b, 0, y2 + .9, .62, .4);
-    /* S1850M tower */
-    house(b, plan(.8, .9, .05, .1, .25), plan(.5, .52, -.02, .06, .12), y1, y1 + .95, P);
-    b.part('radar', [0, y1 + 1.1, 0]); b.box(.7, .26, .1, 0, y1 + 1.13, 0, [0x3a3e42, 0, 0, .3, 0, .5], { rx: -.15 }); b.box(.66, .02, .16, 0, y1 + .99, 0, D); b.part('body');
-    /* funnel, boats, aft structure */
-    house(b, plan(.78, .9, -1.15, .3, .15), plan(.62, .64, -1.25, .2, .1), y1, y1 + .48, P); b.box(.56, .03, .55, 0, y1 + .49, -1.25, BOOT);
-    b.sym(s => { boat(b, s * .54, y1 - .06, -.5, 1.05); rafts(b, s * .55, y1, -1.95, 3); });
-    block(b, .9, .6, -2.25, y1, .24, P, { k: .05 }); ciws(b, 0, y1 + .2, -2.25, P, PI);
-    block(b, 1.34, 1.1, -3.1, y0 - .02, .58, P, { k: .01, kd: 0 });
-    b.box(.9, .4, .02, 0, y0 + .22, -3.655, D); b.box(1.36, .03, 1.12, 0, y0 + .56, -3.1, D);
-    helodeck(b, fb * .93, -4.5, 1.25, 1.4); rails(b, dk, -5.3, -3.7, { h: .06 });
-    marks(b, dk, 3.3, 35); ensign(b, 0, fb * .92, -5.35, .45);
-  },
-  /* Type 055 Renhai: very long flush deck with a sharp flare, H/PJ-45 130 mm, the great forward block with four flat arrays
-     under a tall integrated mast and its radome, a broad funnel block, 48 cells aft, hangar with HQ-10, flight deck */
-  renhai(b, f) {
-    const [p, p2] = NAVY[f], L = 12, B = 1.4, fb = .62, P = p, D = p2;
-    const dk = hull(b, L, B, fb, .52, P, { edge: D, st: [[-.5, .92, .88, .9, .45], [-.42, .97, .93, .9, .8], [-.2, 1, .98, .92, 1], [.05, 1, .97, .96, 1], [.2, .95, .8, 1.03, .96], [.32, .8, .52, 1.12, .82], [.41, .58, .24, 1.22, .6], [.46, .36, .08, 1.3, .38], [.5, .05, .01, 1.36, .14]] });
-    const y0 = fb - .01;
-    gun(b, 0, dk(4.6)[1], 4.6, .3, 1.15, P);
-    vls(b, .9, 1.25, 0, dk(3.55)[1] - .005, 3.55, 8, 6); b.box(1.0, .1, .05, 0, dk(4.15)[1] + .05, 4.15, P);
-    anchors(b, dk, 5.1); rails(b, dk, 4.2, 5.85);
-    /* forward block: three tiers, bridge windows, four arrays on the mast faces */
-    const zf = 1.95;
-    const y1 = block(b, 1.3, 2.4, zf, y0, .50, P, { cf: .35, cb: .1, k: .04 });
-    const y2 = block(b, 1.18, 1.7, zf + .15, y1, .43, P, { cf: .4, cb: .1, k: .1 });
-    panes(b, .74, y1 + .29, zf + .95, 9, .55, .09);
-    const y3 = block(b, .86, 1.0, zf + .05, y2, .60, P, { cf: .22, cb: .1, k: .12 });
-    house(b, plan(.66, .74, zf, .14, .14), plan(.36, .4, zf - .05, .08, .08), y3, y3 + .9, P);
-    b.sym(s => { array(b, s * .28, y2 + .3, zf + .38, .36, s * .6, -.22); array(b, s * .3, y2 + .3, zf - .4, .36, s * 2.55, -.22); array(b, s * .2, y3 + .45, zf + .19, .22, s * .6, -.3); array(b, s * .2, y3 + .45, zf - .26, .22, s * 2.55, -.3); });
-    b.box(.4, .03, .44, 0, y3 + .91, zf - .05, D); b.part('radar', [0, y3 + 1.08, zf - .05]); b.sph(.17, 0, y3 + 1.1, zf - .05, WHITE, { seg: 14 }); b.part('body');
-    b.cyl(.014, .55, 0, y3 + 1.4, zf - .05, METAL, { seg: 4 }); ensign(b, .14, y3 + .9, zf - .2, .45);
-    ciws(b, 0, y1, zf + 1.05, P);
-    /* waist, funnel block, boats */
-    block(b, 1.24, 3.0, -.6, y0, .38, P, { k: .02 });
-    const y4 = block(b, 1.0, 1.3, -.75, y0 + .38, .41, P, { cf: .12, cb: .12, k: .06 });
-    house(b, plan(.66, 1.0, -.8, .2, .12), plan(.5, .74, -.9, .14, .08), y4, y4 + .45, P); b.box(.46, .03, .66, 0, y4 + .46, -.9, BOOT);
-    b.sym(s => { boat(b, s * .58, y0 + .22, .6, 1.1); rafts(b, s * .58, y0 + .38, -1.8, 4); });
-    canisters(b, .2, y0 + .38, .35, 2, .45, .06, D, .2);
-    vls(b, .9, .95, 0, dk(-2.6)[1] - .005, -2.6, 4, 6);
-    block(b, 1.32, 1.1, -3.65, y0 - .02, .60, P, { k: .01, kd: 0 }); b.box(.95, .42, .02, 0, y0 + .22, -4.205, D);
-    b.box(1.34, .03, 1.12, 0, y0 + .58, -3.65, D); ciws(b, 0, y0 + .58, -3.4, P, PI);
-    helodeck(b, fb * .93, -5.0, 1.3, 1.5); rails(b, dk, -5.9, -4.25, { h: .06 });
-    marks(b, dk, 3.9, 101);
-  },
-  /* Type 052D Luyang III: 130 mm forward, 32 cells, the bridge block with four flat arrays and a pole mast with a radome,
-     one big funnel, 32 more cells aft, hangar with HQ-10, flight deck */
-  type052d(b, f) {
-    const [p, p2] = NAVY[f], L = 9.4, B = 1.18, fb = .56, P = p, D = p2;
-    const dk = hull(b, L, B, fb, .46, P, { edge: D, st: [[-.5, .9, .86, .9, .45], [-.42, .96, .92, .9, .8], [-.2, 1, .98, .93, 1], [.05, 1, .97, .97, 1], [.2, .94, .8, 1.05, .96], [.32, .78, .52, 1.15, .82], [.41, .56, .25, 1.25, .6], [.46, .34, .08, 1.33, .38], [.5, .05, .01, 1.4, .14]] });
-    const y0 = fb - .01;
-    gun(b, 0, dk(3.45)[1], 3.45, .26, .95, P);
-    vls(b, .7, .8, 0, dk(2.6)[1] - .005, 2.6, 4, 8);
-    anchors(b, dk, 3.9, .85); rails(b, dk, 3.0, 4.6);
-    const zf = 1.35;
-    const y1 = block(b, 1.06, 1.8, zf, y0, .43, P, { cf: .3, cb: .08, k: .04 });
-    const y2 = block(b, .96, 1.3, zf + .1, y1, .50, P, { cf: .34, cb: .3, k: .1 });
-    b.sym(s => { array(b, s * .36, y1 + .26, zf + .58, .32, s * .785, -.18); array(b, s * .36, y1 + .26, zf - .38, .32, s * 2.356, -.18); });
-    panes(b, .5, y1 + .36, zf + .66, 7, .6, .08);
-    const y3 = block(b, .6, .7, zf, y2, .24, P, { k: .08 });
-    b.cyl(.05, 1.0, 0, y3 + .5, zf - .05, D, { seg: 8, rt: .6 }); yard(b, 0, y3 + .55, zf - .05, .7, D); yard(b, 0, y3 + .8, zf - .05, .45, D);
-    b.part('radar', [0, y3 + 1.08, zf - .05]); b.sph(.13, 0, y3 + 1.1, zf - .05, WHITE, { seg: 12 }); b.part('body'); ensign(b, 0, y3 + .55, zf - .15, .4);
-    block(b, 1.1, 2.4, -.65, y0, .36, P, { k: .02 });
-    house(b, plan(.62, 1.0, -.55, .22, .12), plan(.46, .7, -.65, .14, .08), y0 + .36, y0 + .84, P); b.box(.42, .03, .6, 0, y0 + .85, -.65, BOOT);
-    b.sym(s => { boat(b, s * .5, y0 + .2, .3); rafts(b, s * .5, y0 + .36, -1.5, 3); });
-    vls(b, .7, .8, 0, dk(-2.15)[1] - .005, -2.15, 4, 8);
-    block(b, 1.1, .95, -3.0, y0 - .02, .53, P, { k: .01, kd: 0 }); b.box(.8, .36, .02, 0, y0 + .2, -3.475, D);
-    b.box(1.12, .03, .97, 0, y0 + .51, -3.0, D); ciws(b, 0, y0 + .51, -2.75, P, PI);
-    helodeck(b, fb * .93, -4.1, 1.05, 1.1); rails(b, dk, -4.65, -3.5, { h: .06 });
-    marks(b, dk, 3.0, 172);
-  },
-  /* Type 26 City: long forecastle with the Mk 45, 24 Mk 41 cells and Sea Ceptor silos, a tall bridge tower with the Artisan
-     radar box, a flat mission-bay block amidships, the lattice mainmast and funnel, hangar and flight deck */
-  type26(b, f) {
-    const [p, p2] = NAVY[f], L = 11.2, B = 1.56, fb = .68, P = p, D = p2;
-    const dk = hull(b, L, B, fb, .54, P, { edge: D, st: [[-.5, .92, .88, .9, .45], [-.42, .97, .93, .9, .8], [-.2, 1, .98, .92, 1], [.05, 1, .97, .96, 1], [.2, .94, .8, 1.04, .96], [.32, .78, .52, 1.14, .82], [.41, .56, .25, 1.24, .6], [.46, .34, .08, 1.32, .38], [.5, .05, .01, 1.38, .14]] });
-    const y0 = fb - .01;
-    gun(b, 0, dk(4.0)[1], 4.0, .3, 1.15, P); b.box(1.1, .1, .05, 0, dk(3.5)[1] + .05, 3.5, P);
-    vls(b, .74, .7, 0, dk(3.0)[1] - .005, 3.0, 4, 6); vls(b, .6, .4, 0, dk(2.5)[1] - .005, 2.5, 3, 8);
-    anchors(b, dk, 4.6); rails(b, dk, 3.55, 5.3);
-    const zb = 1.6;
-    const y1 = block(b, 1.36, 5.0, -.25, y0, .46, P, { cf: .3, cb: .1, k: .02 });
-    const y2 = block(b, 1.24, 1.4, zb, y1, .48, P, { cf: .28, cb: .1, k: .06 });
-    panes(b, .8, y2 - .12, zb + .66, 8, .45, .09);
-    const y3 = block(b, .74, .7, zb - .1, y2, 1.08, P, { cf: .14, cb: .08, k: .2 });
-    b.part('radar', [0, y3 + .18, zb - .14]); b.box(.62, .3, .16, 0, y3 + .2, zb - .14, [0x5a6168, 0, 0, .3, 0, .5], { bevel: .03 }); b.box(.1, .06, .1, 0, y3 + .03, zb - .14, D); b.part('body');
-    b.sym(s => b.sph(.07, s * .22, y2 + .55, zb + .1, WHITE, { seg: 10 })); b.cyl(.02, .5, .2, y3 + .45, zb - .3, METAL, { seg: 4 });
-    /* mission bay */
-    block(b, 1.2, 1.8, -.4, y1, .53, P, { cf: .06, cb: .06, k: .03 });
-    b.sym(s => b.box(.02, .3, .8, s * .605, y1 + .25, -.3, D)); b.box(1.0, .02, 1.5, 0, y1 + .535, -.4, D);
-    /* lattice mainmast and funnel */
-    lattice(b, 0, y1 + .53, -1.55, .2, .08, 1.0, D, { n: 4 }); b.sph(.09, 0, y1 + 1.64, -1.55, WHITE, { seg: 10 }); yard(b, 0, y1 + 1.3, -1.55, .6, D); ensign(b, 0, y1 + 1.0, -1.65, .4);
-    funnel(b, 0, y1, -2.2, .56, .6, .44, P, { rake: .12 });
-    b.sym(s => { boat(b, s * .55, y1 - .06, -1.5, 1.05); rafts(b, s * .6, y1, -2.6, 3); });
-    block(b, 1.36, 1.1, -3.2, y0 - .02, .60, P, { k: .01, kd: 0 }); b.box(.95, .42, .02, 0, y0 + .22, -3.755, D); b.box(1.38, .03, 1.12, 0, y0 + .58, -3.2, D);
-    helodeck(b, fb * .93, -4.7, 1.3, 1.6); rails(b, dk, -5.55, -3.8, { h: .06 });
-    marks(b, dk, 3.6, 26); ensign(b, 0, fb * .92, -5.55, .45);
-  },
-  /* Admiral Gorshkov (22350): A-192 130 mm, Redut hatches and two UKSK cells before a pyramid superstructure whose
-     tower carries the four Poliment faces and the Furke radome, a squat funnel, Palash CIWS, hangar and flight deck */
-  gorshkov(b, f) {
-    const [p, p2] = NAVY[f], L = 10.4, B = 1.32, fb = .6, P = p, D = p2;
-    const dk = hull(b, L, B, fb, .48, P, { edge: D, st: [[-.5, .88, .84, .9, .45], [-.42, .95, .92, .9, .8], [-.2, 1, .98, .93, 1], [.05, 1, .97, .97, 1], [.2, .94, .8, 1.05, .96], [.32, .78, .52, 1.16, .82], [.41, .56, .25, 1.26, .6], [.46, .34, .08, 1.34, .38], [.5, .05, .01, 1.4, .14]] });
-    const y0 = fb - .01;
-    gun(b, 0, dk(3.75)[1], 3.75, .3, 1.05, P);
-    vls(b, .7, .55, 0, dk(3.05)[1] - .005, 3.05, 4, 8);
-    b.box(.78, .18, .95, 0, dk(2.4)[1] + .08, 2.4, P, { bevel: .03 }); vls(b, .7, .85, 0, dk(2.4)[1] + .17, 2.4, 2, 8);
-    anchors(b, dk, 4.3); rails(b, dk, 3.3, 4.95);
-    const zf = 1.15;
-    const y1 = block(b, 1.22, 3.6, -.15, y0, .43, P, { cf: .35, cb: .1, k: .02 });
-    const y2 = block(b, 1.1, 1.6, zf, y1, .53, P, { cf: .45, cb: .12, k: .14 });
-    panes(b, .56, y1 + .38, zf + .7, 7, .65, .08);
-    house(b, plan(.66, .72, zf - .1, .2, .1), plan(.36, .4, zf - .12, .1, .05), y2, y2 + 1.0, P);
-    b.sym(s => { array(b, s * .23, y2 + .45, zf + .12, .26, s * .785, -.25); array(b, s * .23, y2 + .45, zf - .32, .26, s * 2.356, -.25); });
-    b.part('radar', [0, y2 + 1.25, zf - .12]); b.sph(.24, 0, y2 + 1.24, zf - .12, WHITE, { seg: 16 }); b.cyl(.13, .14, 0, y2 + 1.04, zf - .12, D, { seg: 12 }); b.part('body');
-    b.cyl(.014, .45, 0, y2 + 1.65, zf - .12, METAL, { seg: 4 }); ensign(b, 0, y2 + .8, zf - .45, .4);
-    house(b, plan(.6, .85, -.85, .2, .1), plan(.46, .6, -.95, .14, .08), y1, y1 + .4, P); b.box(.42, .03, .5, 0, y1 + .41, -.95, BOOT);
-    b.sym(s => { boat(b, s * .5, y1 - .06, -.25); rafts(b, s * .52, y1, -1.6, 3); b.box(.2, .2, .26, s * .35, y1 + .1, -1.95, D, { bevel: .03 }); b.cyl(.02, .3, s * .35, y1 + .2, -1.8, METAL, { rx: HP, seg: 6 }); });
-    block(b, 1.24, 1.05, -2.75, y0 - .02, .55, P, { k: .01, kd: 0 }); b.box(.85, .38, .02, 0, y0 + .2, -3.275, D); b.box(1.26, .03, 1.07, 0, y0 + .53, -2.75, D);
-    helodeck(b, fb * .93, -4.15, 1.15, 1.3); rails(b, dk, -5.15, -3.3, { h: .06 });
-    marks(b, dk, 3.2, 417);
-  },
-  /* Choe Hyon: dark slate hull, a light 127 mm-class gun and rows of cells forward, a tall slab-sided tower carrying flat arrays,
-     a second mast amidships, a long cell-studded waist, hangar and a broad flight deck */
-  choe(b, f) {
-    const [p, p2] = NAVY[f], L = 11, B = 1.42, fb = .6, P = p, D = p2;
-    const dk = hull(b, L, B, fb, .5, P, { edge: D, st: [[-.5, .94, .9, .9, .45], [-.42, .97, .94, .9, .8], [-.2, 1, .98, .93, 1], [.05, 1, .97, .97, 1], [.2, .94, .8, 1.04, .96], [.32, .78, .52, 1.12, .82], [.41, .56, .25, 1.2, .6], [.46, .34, .08, 1.26, .38], [.5, .05, .01, 1.3, .14]] });
-    const y0 = fb - .01;
-    gun(b, 0, dk(4.0)[1], 4.0, .26, 1.0, P);
-    vls(b, .8, 1.1, 0, dk(3.05)[1] - .005, 3.05, 6, 8);
-    anchors(b, dk, 4.5); rails(b, dk, 3.6, 5.2);
-    const zf = 1.85;
-    const y1 = block(b, 1.3, 4.6, .05, y0, .41, P, { cf: .3, cb: .1, k: .02 });
-    const y2 = block(b, 1.16, 1.3, zf, y1, .48, P, { cf: .3, cb: .1, k: .08 });
-    panes(b, .66, y1 + .34, zf + .6, 8, .45, .08);
-    house(b, plan(.7, .7, zf - .1, .12, .12), plan(.46, .46, zf - .12, .08, .08), y2, y2 + 1.15, P);
-    b.sym(s => { array(b, s * .26, y2 + .55, zf + .14, .3, s * .785, -.12); array(b, s * .26, y2 + .55, zf - .34, .3, s * 2.356, -.12); });
-    b.cyl(.045, .8, 0, y2 + 1.55, zf - .12, D, { seg: 8, rt: .5 }); yard(b, 0, y2 + 1.4, zf - .12, .6, D);
-    b.part('radar', [0, y2 + 1.22, zf - .12]); b.box(.5, .07, .07, 0, y2 + 1.22, zf - .12, D); b.part('body'); ensign(b, 0, y2 + 1.15, zf - .22, .45);
-    house(b, plan(.5, .5, .35, .1, .1), plan(.3, .3, .33, .06, .06), y1, y1 + 1.0, P); b.sph(.1, 0, y1 + 1.08, .33, WHITE, { seg: 10 }); yard(b, 0, y1 + .82, .33, .5, D);
-    vls(b, .9, 1.2, 0, y1 - .005, -.9, 6, 6); house(b, plan(.5, .6, -.2, .12, .1), plan(.4, .46, -.28, .08, .06), y1, y1 + .32, P); b.box(.36, .03, .4, 0, y1 + .33, -.28, BOOT);
-    b.sym(s => { rafts(b, s * .58, y1, -1.9, 4); });
-    block(b, 1.3, 1.1, -2.85, y0 - .02, .55, P, { k: .01, kd: 0 }); b.box(.9, .38, .02, 0, y0 + .2, -3.405, D); b.box(1.32, .03, 1.12, 0, y0 + .53, -2.85, D); ciws(b, 0, y0 + .53, -2.6, P, PI);
-    helodeck(b, fb * .93, -4.45, 1.3, 1.7); rails(b, dk, -5.45, -3.45, { h: .06 });
-    marks(b, dk, 3.4, 51);
-  },
-  /* Buyan-M: small river-sea corvette, A-190 100 mm forward, 8-cell Kalibr VLS behind the bridge, AK-630 aft */
-  buyan(b, f) {
-    const [p, p2] = NAVY[f], L = 6.8, B = 1.3, fb = .44;
-    const dk = hull(b, L, B, fb, .36, p, { st: BOAT, edge: p2 });
-    gun(b, 0, dk(2.4)[1], 2.35, .24, .8, p2);
-    const y0 = fb + .02;
-    house(b, plan(1.0, 2.6, .1, .4, .1), plan(.84, 2.3, .05, .3, .08), y0, y0 + .62, p);
-    house(b, plan(.7, .9, .9, .25, .06), plan(.56, .7, .86, .18, .05), y0 + .62, y0 + .98, p2);
-    panes(b, .5, y0 + .86, 1.32, 5, .5, .1);
-    vls(b, .62, .62, 0, y0 + .62, -.5, 2, 4);
-    mast(b, 0, y0 + .98, .7, 1.1, p2); radar(b, 0, y0 + 1.95, .7, .42, p2); b.sph(.1, 0, y0 + 1.45, .55, WHITE, { seg: 10 });
-    b.box(.4, .4, .5, 0, y0 + .82, -1.05, p2, { bevel: .05 }); b.box(.3, .03, .36, 0, y0 + 1.03, -1.05, BLACK);
-    ciws(b, 0, y0 + .62, -1.45, p2, PI);
-    b.sym(s => rafts(b, s * .46, y0, -2.1, 3)); b.box(.8, .3, .5, 0, y0 + .15, -2.6, p);
-    anchors(b, dk, 2.9, .8); rails(b, dk, -3.3, -1.75, { h: .08 }); rails(b, dk, 2.75, 3.3, { h: .08 });
-    marks(b, dk, 1.6, 52); ensign(b, 0, fb, -3.3, .45);
-    b.meta.muzzle = [0, y0 + .7, -.5];
   },
 
   /* Archer P2000: short beamy GRP hull, a high wheelhouse with big windows and a flying bridge on top, open aft deck */
@@ -703,9 +479,9 @@ const cache = new Map();
 export function shipModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {};
-  (SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
+  (WARSHIPS[o.type] || SMALLCRAFT[o.type] || SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
   m = b.build(); cache.set(def.id, m); return m;
 }
 
-export const NAVAL_SHIPS = [...Object.keys(SHIPS), ...Object.keys(SHIPS2)];
-export { boat, crew, hull, house, plan, panes, digits, ensign, array, vls, rail, rails, yard, radar, gun, ciws, rafts, NAVY, BOAT };
+export const NAVAL_SHIPS = [...Object.keys(SHIPS), ...Object.keys(SHIPS2), ...Object.keys(WARSHIPS), ...Object.keys(SMALLCRAFT)];
+export { anchors, lattice, boat, crew, hull, house, plan, panes, digits, ensign, array, vls, rail, rails, yard, radar, gun, ciws, rafts, NAVY, BOAT };

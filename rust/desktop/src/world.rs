@@ -25,6 +25,8 @@ pub struct WorldCache {
     fow_ver: u64,
     /// Tracks units press into loose ground.
     trail: crate::weather::Trail,
+    /// Birds in the air.
+    life: crate::life::Life,
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
     time: f32,
@@ -858,6 +860,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
+    if let Some((l, w)) = &map_look {
+        let inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 0.0], ..mats.neutral() };
+        let bangs = std::mem::take(&mut m.world.fx.bangs);
+        for b in m.world.life.birds(&m.map_id, w, l.weather == crate::looks::Weather::Ash, dt, &bangs, crate::prefs::get().low()) {
+            if let Some(mi) = models.get(b.model) {
+                push_model(&mut draws, &models.list[mi], b.base, inst, |n| b.part(n));
+            }
+        }
+    }
     let map_paved = map_look.as_ref().map(|(_, w)| {
         let w = w.clone();
         move |x: f32, z: f32| crate::dressing::paved(&w, x, z)

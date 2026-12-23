@@ -13,6 +13,7 @@ import NAVAL from '../rust/data/naval.json';
 import AIRSHIPS from '../rust/data/airships.json';
 import { airshipModel } from './units/airships.js';
 import { personModel } from './units/people.js';
+import { birdModel, BIRDKINDS } from './units/wildlife.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -41,7 +42,7 @@ const extra = which[0] === 'civ' ? (which[1] && which[1] !== 'x' ? which[1].spli
   : which[0] === 'ships' ? Object.entries(NAVAL.units).filter(([id]) => !which[1] || which[1] === 'x' || which[1].split('+').includes(id) || which[1] === NAVAL.units[id].f).map(([id, d]) => ({ id, f: d.f, kind: 'x', mk: m => assemble(shipModel({ ...d, id }), m) }))
     .concat(which[1] === 'yards' ? Object.keys(NAVAL.names).filter(f => !which[7] || which[7] === f).map(f => ({ id: f + '_navalyard', f, kind: 'x', mk: m => assemble(navalYardModel({ id: f + '_navalyard', f, size: NAVAL.building.size }), m) })) : [])
   : which[0] === 'airships' ? Object.entries(AIRSHIPS.units).filter(([id]) => !which[1] || which[1] === 'x' || which[1].split('+').includes(id)).map(([id, d]) => ({ id, f: d.f, kind: 'x', mk: m => assemble(airshipModel({ ...d, id }), m) }))
-  : which[0] === 'people' ? which[1].split('+').map(id => U[id] || B[id] || (NAVAL.units[id] ? { id, f: NAVAL.units[id].f, kind: 'x', mk: m => assemble(shipModel({ id, ...NAVAL.units[id] }), m) } : NAVAL.names[id] ? { id, f: id, kind: 'x', mk: m => assemble(navalYardModel({ id: id + '_navalyard', f: id }), m) } : { id, kind: 'x', mk: () => assemble(personModel(+id), wm) }))
+  : which[0] === 'people' ? which[1].split('+').map(id => U[id] || B[id] || (NAVAL.units[id] ? { id, f: NAVAL.units[id].f, kind: 'x', mk: m => assemble(shipModel({ id, ...NAVAL.units[id] }), m) } : NAVAL.names[id] ? { id, f: id, kind: 'x', mk: m => assemble(navalYardModel({ id: id + '_navalyard', f: id }), m) } : BIRDKINDS.includes(id) ? { id, kind: 'x', mk: () => assemble(birdModel(id), wm) } : { id, kind: 'x', mk: () => assemble(personModel(+id), wm) }))
   : which[0] === 'misc' ? [{ id: 'chute', kind: 'x', mk: () => assemble(chuteModel(), wm) }, { id: 'bomber', kind: 'x', mk: () => assemble(planeModel('bomber'), wm) }, { id: 'cargo', kind: 'x', mk: () => assemble(planeModel('cargo'), wm) }] : null;
 const list = extra || Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] || d.f === which[1] || which[1].split('+').includes(d.id) || (!d.f && which[1] === 'coalition'));
 const PPL = which[0] === 'people', cols = PPL ? list.length : Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] : 10;
