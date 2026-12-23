@@ -526,7 +526,7 @@ impl Strikes {
         if rope {
             // From the launcher at the back of the hull.
             let p = (v.drawn)(by).unwrap_or(Vec3::new(a.x, (v.ground)(a.x, a.y), a.y));
-            self.ropes.push(Rope { from: p - flat(dir) * 1.0 + Vec3::Y * 1.7, dir, reach: first + long + 2.6, t0: v.now, first: first + 1.0, fall, step, gap, own, run: None });
+            self.ropes.push(Rope { from: p - flat(dir) * 2.5 + Vec3::Y * 2.0, dir, reach: first + long + 4.1, t0: v.now, first: first + 2.5, fall, step, gap, own, run: None });
         }
     }
 
