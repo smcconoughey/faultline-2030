@@ -163,6 +163,7 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
+        crate::strikes::add_models(&mut out);
         out
     })
 }

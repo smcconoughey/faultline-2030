@@ -1457,7 +1457,7 @@ struct FxV {
   @location(6) @interpolate(flat) lit_sh: f32,
 };
 // Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
-// 6 mote, 7 flat card, 8 wisp, 9 glint.
+// 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour shell.
 @vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>, @location(3) side: vec4<f32>) -> FxV {
   var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
   let c = corners[k];
@@ -1468,13 +1468,14 @@ struct FxV {
   let f = normalize(ctr - g.eye.xyz);
   let r_ax = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
   let u_ax = cross(r_ax, f);
-  let weather = kind > 5.5;
+  let weather = kind > 5.5 && kind < 9.5;
+  let front = kind > 10.5 && kind < 11.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let len = length(axis.xyz);
   var is_ground_decal = false;
   if (card) {
     wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
-  } else if (kind > 2.5 && !weather) {
+  } else if ((kind > 2.5 && kind < 5.5) || front) {
     // Ground rings & blast craters conform to terrain elevation at each corner so
     // sloped ground never hard-clips half a crater quad.
     let gx = ctr.x + c.x * s * 0.5;
@@ -1482,7 +1483,7 @@ struct FxV {
     let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
     wp = vec3(gx, gy, gz);
     is_ground_decal = true;
-  } else if ((kind > 1.5 && !weather) || (weather && len > 1e-4)) {
+  } else if ((kind > 1.5 && kind < 5.5) || (weather && len > 1e-4)) {
     let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
     let across = normalize(cross(ax, f) + vec3(1e-5, 0.0, 0.0)) * s * 0.5;
     wp = ctr + ax * 0.5 * c.y + across * c.x;
@@ -1494,6 +1495,12 @@ struct FxV {
   if (is_ground_decal) {
     // Slight clip-space depth pull toward camera so ground decals never z-fight terrain.
     o.p.z = max(o.p.z - 0.00045 * o.p.w, 0.0);
+  }
+  if (front) {
+    // A pressure front is wide: test it as if a few metres nearer, so
+    // rolling ground doesn't bite pieces out of it.
+    let q = g.vp * vec4(wp - normalize(wp - g.eye.xyz) * 5.0, 1.0);
+    o.p.z = q.z / q.w * o.p.w;
   }
   o.uv = c;
   o.col = col;
@@ -1666,6 +1673,54 @@ struct FxV {
     // A windblown leaf: pointed at both ends.
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
+  }
+  if (i.kind > 9.5 && i.kind < 10.5) {
+    // Burning gas: a ragged lit ball, white hot inside, cooling through
+    // orange and dull red to soot as it ages, from the rim inward.
+    if (r >= 1.0) {
+      discard;
+    }
+    let cr = cos(rot);
+    let sr = sin(rot);
+    let ruv = vec2(i.uv.x * cr - i.uv.y * sr, i.uv.x * sr + i.uv.y * cr);
+    let off = vec2(seed * 6.13, seed * 3.71 - age * 0.16);
+    let n1 = textureSampleLevel(t_noise, s_rep, ruv * 0.36 + off, 0.0).r;
+    let n2 = textureSampleLevel(t_noise, s_rep, ruv * 0.9 - off * 1.4, 0.0).g;
+    let fbm = n1 * 0.62 + n2 * 0.38;
+    let edge = 1.0 - smoothstep(0.32, 0.98, r + (0.5 - fbm) * 0.75);
+    let a = clamp(edge * smoothstep(0.1 + age * 0.4, 0.5 + age * 0.35, fbm * 0.9 + (1.0 - r) * 0.5) * 1.5, 0.0, 1.0) * i.col.a;
+    if (a < 0.004) {
+      discard;
+    }
+    let temp = i.col.r * (0.52 + (1.0 - r) * 0.42 + (fbm - 0.5) * 1.5) - age * (0.55 + i.col.g * 0.75);
+    let nz_s = sqrt(max(1.0 - r * r, 0.08));
+    let ndl = clamp(dot(normalize(vec3(i.uv * 0.8, nz_s)), i.sun_b) * 0.55 + 0.45, 0.0, 1.0);
+    let soot = vec3(0.045, 0.04, 0.036) * (0.7 + 0.9 * n2)
+      * (g.sun_col.rgb * ndl * i.lit_sh + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.6)) / PI;
+    var c = mix(soot, vec3(0.75, 0.085, 0.012), smoothstep(0.02, 0.3, temp));
+    c = mix(c, vec3(2.5, 0.62, 0.07), smoothstep(0.24, 0.55, temp));
+    c = mix(c, vec3(5.2, 2.7, 0.75), smoothstep(0.55, 0.98, temp));
+    let fw = fow_at(i.w.xz);
+    return vec4(finish(c, i.w.w, fw, i.w.xyz) * a, a);
+  }
+  if (i.kind > 10.5) {
+    if (r >= 1.0) {
+      discard;
+    }
+    let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.7 + vec2(seed * 4.7, seed * 2.3), 0.0).r;
+    var a = 0.0;
+    if (i.kind < 11.5) {
+      // A hard bright lip with dust dragged along behind it.
+      let lip = smoothstep(0.82, 0.945, r) * smoothstep(1.0, 0.955, r);
+      let wake = smoothstep(0.3, 0.92, r) * smoothstep(1.0, 0.92, r);
+      a = lip * (0.5 + 0.7 * n) + wake * wake * 0.42 * smoothstep(0.25, 0.75, n);
+    } else {
+      a = pow(smoothstep(0.5, 0.97, r), 3.0) * smoothstep(1.0, 0.972, r) * (0.6 + 0.6 * n);
+    }
+    a = clamp(a, 0.0, 1.0) * i.col.a;
+    let lit = srgb_dec(i.col.rgb) * (g.sun_col.rgb * 0.85 * mix(0.35, 1.0, i.lit_sh) + g.hemi_sky.rgb) / PI;
+    let fw = fow_at(i.w.xz);
+    return vec4(finish(lit, i.w.w, fw, i.w.xyz) * a, a);
   }
   if (i.kind > 8.5) {
     // Glint (diamond dust / ember sparkle).

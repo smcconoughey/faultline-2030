@@ -34,6 +34,10 @@ pub struct Prefs {
     pub edge_scroll: bool,
     /// Graphics Low: no ambient occlusion or bloom (older or weaker GPUs).
     pub low_graphics: bool,
+    /// Shake the camera when something big goes off near it.
+    pub shake: bool,
+    /// Brighten the picture for a moment on the biggest hits.
+    pub flashes: bool,
     /// Your player colour (index into the palette): the setup screen and
     /// multiplayer lobbies give it to your seat when it is free.
     pub color: u8,
@@ -55,6 +59,8 @@ impl Default for Prefs {
             scroll: 1.0,
             edge_scroll: true,
             low_graphics: false,
+            shake: true,
+            flashes: true,
             color: 0,
         }
     }
@@ -419,6 +425,12 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
             &mut p.edge_scroll,
             "Scroll when the pointer reaches the screen edge",
         );
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.shake, "Shake the camera on big explosions");
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.flashes, "Brief flash of light on the biggest explosions");
     });
     ui.add_space(4.0);
     ui.horizontal(|ui| {

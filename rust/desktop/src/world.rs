@@ -29,6 +29,8 @@ pub struct WorldCache {
     drifts: crate::weather::Drifts,
     time: f32,
     pub fx: crate::fx::Fx,
+    /// Commander powers on their way in and going off.
+    strikes: crate::strikes::Strikes,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
     /// Combat camera (L): keeps the selected units' fight in frame, or for
@@ -261,7 +263,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let sizes = theme::sizes(rect.width());
     let bar_h = if demo { 0.0 } else { sizes.bar };
     m.world.rect = Some(rect);
-    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let dt = crate::strikes::dev::dt(ui.input(|i| i.stable_dt).min(0.1));
     let g = m.src.game();
     let half = g.half_extent_milli as f32 / 1000.0;
     if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
@@ -410,12 +412,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if !demo {
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
     }
-    let camera = view3d::Camera::orbit(rect, Vec3::new(m.cam.x, m.cam.y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
-    m.world.camera = Some(camera);
+    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, 0.98, 34.0);
+    let look_at = Vec3::new(m.cam.x, m.cam.y, m.cam.z);
+    let steady = orbit(look_at);
+    // Only the picture shakes; clicks go where they would without it.
+    let camera = orbit(look_at + m.world.strikes.sway(m.cam.dist));
+    m.world.camera = Some(steady);
     let pointer = ui.input(|i| i.pointer.latest_pos());
     let over_hud = pointer.is_some_and(|p| p.y > rect.bottom() - bar_h);
     let gh = |x: f32, z: f32| ground(g, x, z);
-    m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| camera.pick(p, gh));
+    m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| steady.pick(p, gh));
     if !matches!(m.mode, Some(Mode::Place { .. })) {
         m.world.place_pin = None;
     } else if let (Some(PlacePin { released: Some(r), .. }), Some(p)) = (m.world.place_pin, pointer) {
@@ -473,7 +479,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Where a thing stands: a ship floats at the waterline, even under a bridge.
     let stand = |id: EntityId, x: f32, z: f32| if g.entities.get(&id).is_some_and(is_ship) { 0.0 } else { ground(g, x, z) };
     let mut sold: Vec<EntityId> = Vec::new();
-    for ev in std::mem::take(&mut m.world.fx_events) {
+    let events = std::mem::take(&mut m.world.fx_events);
+    if m.world.strikes.soil.is_none() {
+        m.world.strikes.soil = m.world.map3d.as_ref().map(|(_, w)| {
+            let c = |i: usize| w.info["layerMeans"][0][i].as_f64().unwrap_or(0.5) as f32;
+            [c(0) * 0.75 + 0.13, c(1) * 0.75 + 0.115, c(2) * 0.75 + 0.09]
+        });
+    }
+    {
+        let views = &m.world.views;
+        let view = crate::strikes::View {
+            g,
+            now: (g.tick as f32 + m.acc * faultline_core::TICKS_PER_SECOND as f32) / faultline_core::TICKS_PER_SECOND as f32,
+            dt,
+            cam: (m.cam.x, m.cam.z, m.cam.dist),
+            team,
+            sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32),
+            ground: &|x, z| ground(g, x, z),
+            drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, ground(g, v.x, v.z) + v.alt, v.z)),
+        };
+        m.world.strikes.frame(&mut m.world.fx, &view, &events);
+    }
+    for ev in events {
         match ev {
             faultline_core::GameEvent::Sold { id, catalog_id, at, .. } => {
                 sold.push(id);
@@ -543,6 +570,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
             }
             faultline_core::GameEvent::EntityDestroyed { id, .. } if sold.contains(&id) => {}
+            // A power's round has no number of its own.
+            faultline_core::GameEvent::RoundDown { round: 0, at } => m.world.strikes.downed(&mut m.world.fx, at, in_sight(at.0, at.1)),
             faultline_core::GameEvent::RoundDown { round, .. } => m.world.fx.round_down(round),
             faultline_core::GameEvent::RoundLanded { round, at, kind, splash_milli, .. } if in_sight(at.0, at.1) && !m.world.fx.has_round(round) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -570,9 +599,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
             }
-            faultline_core::GameEvent::Blast { at, r, .. } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::Blast { at, r, .. } => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
-                m.world.fx.blast(Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0);
+                let (p, r, seen) = (Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0, in_sight(at.0, at.1));
+                if !m.world.strikes.landed(&mut m.world.fx, at, r, p, seen) && seen {
+                    m.world.fx.blast(p, r);
+                }
             }
             faultline_core::GameEvent::Uplinked { at, stolen, owner, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -685,6 +717,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let gy = if ship { 0.0 } else { ground(g, x, z) };
                 let model = catalog_id.as_deref().map(|c| format!("u:{c}")).filter(|k| !building && !inf && models.get(k).is_some());
                 m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model, ship);
+                if building {
+                    m.world.strikes.felt(x, z, size * 1.6);
+                }
                 // Aircraft come down: the wreck lies on the ground below.
                 if alt > 0.5 {
                     if let Some(w) = m.world.fx.wrecks_mut().last_mut().filter(|w| (w.p.x - x).abs() < 0.01 && (w.p.z - z).abs() < 0.01) {
@@ -1204,6 +1239,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ghost = Some((Rect::NOTHING, ok, foot));
         }
     }
+    // Rounds, aircraft and canopies of the powers under way.
+    for b in &m.world.strikes.bodies {
+        let Some(mi) = models.get(&b.model) else { continue };
+        let owner = g.players.get(b.owner);
+        let mut inst = match owner {
+            Some(p) => mats.inst(b.owner, Some(p.faction.key()), false),
+            None => mats.neutral(),
+        };
+        if owner.is_none() || b.model == "chute" || b.model == "crate" {
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+        }
+        push_model(&mut draws, &models.list[mi], b.base, inst, |name| match name {
+            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
+            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
+            "prop" => Some(Mat4::from_rotation_z(time * 42.0)),
+            "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+            _ => None,
+        });
+    }
     m.world.fx.update(dt, |p| floor(g, p));
     {
         // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
@@ -1318,6 +1372,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 sprites,
                 heat,
                 lights,
+                flash: m.world.strikes.exposure(),
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
