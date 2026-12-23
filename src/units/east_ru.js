@@ -5,9 +5,9 @@ import { CANVAS } from './common.js';
 import { TANK } from './armor.js';
 import { PD, PDD, IRON, LENS, flat, chunk, blk, bx, pipe, trk, lid, cup, eye, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, tiles, skirt, onq, tub, grow, slats, rod, net, bank } from './east_kit.js';
 
-const RG = flat(0x606b65, .5, .35), LOG = [0x5b4a34, 0, 0, 0, 0, .95];
-/* game units per metre, shared with every other army: tracked vehicles, wheeled vehicles */
-const K = .79, KW = .7;
+const RG = flat(0x5d6a4f, .5, .3), LOG = [0x5b4a34, 0, 0, 0, 0, .95];
+/* game units per metre, shared with every other army: fighting vehicles, then lorries and truck launchers */
+const K = .79, KL = .7;
 const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .012, z, 't', .01, o);
 
 /* T-72 and T-90 hull: 6.86 m long, six 750 mm wheels, wide fenders, shallow glacis, driver in the middle */
@@ -21,6 +21,8 @@ function h72(b, o = {}) {
     /* flat bins and fuel cells along the fenders, their lids barely proud of the deck */
     for (const [z, d] of [[1.35, 1.1], [.1, 1.25], [-1.2, 1.2], [-2.45, 1.1]]) { bx(b, .6, .07, d, s * 1.37, 1.42, z, 'p', .02); for (const q of [-.3, .3]) b.box(.05, .05, .09, s * 1.67, 1.44, z + q * d, 'd', { bevel: 0 }); }
   }
+  /* front mudguards: down over the idler, closed at the side */
+  for (const s of [-1, 1]) chunk(b, [1.06, 1.71].flatMap(x => [[s * x, 1.385, 2.6], [s * x, 1.1, 2.6], [s * x, 1.3, 3.0], [s * x, .98, 3.42], [s * x, .84, 3.42], [s * x, .9, 3.1]]), 'p', .02);
   deck(b, 2.0, .55, 0, 1.41, -2.78, 6); deck(b, 1.7, .3, 0, 1.41, -2.12, 3); b.box(1.9, .03, .5, 0, 1.415, -1.62, PD, { bevel: 0 }); vent(b, 1.72, 1.28, -1.75, .16, .7, 1, 4);
   b.cyl(.11, 2.7, 0, 1.0, -3.44, LOG, { rz: HP, seg: 10 }); for (const s of [-.85, .85]) b.box(.05, .3, .3, s, 1.0, -3.4, 'd', { bevel: 0 }); cable(b, [[-1.0, 1.44, -2.4], [-1.05, 1.44, -1.0], [-.95, 1.44, .3]], .022);
   return g;
@@ -69,7 +71,7 @@ Object.assign(TANK, {
     blk(b, [[1.22, Y + .18, -1.5], [1.22, Y + .18, -2.5], [1.22, Y + .72, -1.5], [1.22, Y + .72, -2.5]], PD, .04); flash(b, 2.1, .84, 0, Y + .72, -2.0); const c = [[-1.62, -1.15], [-1.62, -2.72], [0, -2.72], [1.62, -2.72], [1.62, -1.15]]; slats(b, c, Y + .4, Y + .8, 5); net(b, [[-1.62, Y + .4, -1.6], [-1.62, Y + .4, -2.72], [1.62, Y + .4, -2.72], [1.62, Y + .4, -1.6]], .28); for (const s of [-1, 1]) for (const z of [-1.7, -2.5]) rod(b, [s * 1.2, Y + .6, z], [s * 1.62, Y + .6, z]);
     /* roof: commander's drum with the remote gun on the right, gunner's sight and hatch on the left, wind mast */
     b.lathe([[.4, 0], [.4, .1], [.33, .14], [.33, .24], [.29, .26], [.29, .72], [.25, .78], [.001, .78]], -.52, Y + .8, T - .42, 'p', { axis: 'y', seg: 18, crease: .5 }); for (let i = 0; i < 6; i++) { const a = -1.3 + i * .52; b.box(.15, .09, .04, -.52 + Math.sin(a) * .39, Y + .87, T - .42 + Math.cos(a) * .39, 'g', { ry: a, bevel: 0 }); }
-    b.box(.22, .26, .05, -.52, Y + 1.42, T - .13, 'k', { bevel: 0 }); b.box(.17, .2, .06, -.52, Y + 1.42, T - .125, LENS, { bevel: 0 }); bx(b, .2, .3, .62, -.94, Y + 1.5, T - .4, 'p', .03); b.lathe([[.045, 0], [.045, .3], [.028, .34], [.028, .98], [.05, 1.0], [.05, 1.12], [.02, 1.12]], -.94, Y + 1.54, T - .1, IRON, { seg: 8, crease: .5 });
+    b.box(.22, .26, .05, -.52, Y + 1.42, T - .13, 'k', { bevel: 0 }); b.box(.17, .2, .06, -.52, Y + 1.42, T - .125, LENS, { bevel: 0 }); bx(b, .2, .3, .62, -.1, Y + 1.46, T - .4, 'p', .03); bx(b, .3, .1, .2, -.3, Y + 1.5, T - .42, 'p', .02); b.lathe([[.045, 0], [.045, .3], [.028, .34], [.028, .98], [.05, 1.0], [.05, 1.12], [.02, 1.12]], -.1, Y + 1.5, T - .1, IRON, { seg: 8, crease: .5 });
     lid(b, .52, Y + .8, T - .5, .27); eye(b, .56, Y + .96, T + .02, .56, .3, .56, { gl: LENS }); b.cyl(.07, .3, .05, Y + .95, T - .85, 'd', { seg: 8 }); b.cyl(.045, .34, .05, Y + 1.25, T - .85, 'd', { seg: 6 }); whip(b, -.95, Y + .74, -2.36, 1.7); whip(b, .95, Y + .74, -2.36, 1.7);
     cannon(b, .088, 5.1, Y + .36, 1.0, { m: [.5, .44, .5], sl: [[.16, .44], [.6, .78], [.8, .96]], ev: [.46, .59], col: RG, mc: PD }); bx(b, .14, .1, .16, 0, Y + .5, 6.0, 'd', .02); b.meta.mh = 3.1; grow(b, K);
   },

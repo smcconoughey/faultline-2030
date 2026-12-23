@@ -7,7 +7,7 @@ import { CAR, TRUCK, bar, rail } from './wheeled.js';
 import './east_ru.js';
 import { TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow, shift } from './east_kit.js';
 
-const CG = flat(0x525d47, .5, .35), RG = flat(0x606b65, .5, .35), KG = flat(0x646040, .5, .35), OCH = flat(0x94845a, .7, .1), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
+const CG = flat(0x525d47, .5, .35), RG = flat(0x5d6a4f, .5, .3), KG = flat(0x646040, .5, .35), OCH = flat(0x94845a, .7, .1), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
 /* panel of team paint let into a flat top */
 const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .012, z, 't', .01, o);
 
