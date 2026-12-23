@@ -7,7 +7,7 @@ import { RUB, STEEL } from './common.js';
 export const TAU = PI * 2;
 /* darker and lighter coats of the camouflage: skirts and undersides, raised lids */
 export const PD = [0xa8a8a8, 0, 1, .15, 0, .72], PDD = [0x787878, 0, 1, .15, 0, .78], IRON = [0x4a4d50, 0, 0, .75, 0, .45];
-export const LAMP = [0xfff2c0, 0, 0, 0, 1, .3], TAIL = [0xff2a18, 0, 0, 0, .6, .4], AMBER = [0xffa030, 0, 0, 0, .5, .4], LENS = [0x7a2414, 0, 0, .6, .25, .15];
+export const LAMP = [0xd8cfae, 0, 0, 0, .22, .25], TAIL = [0xff2a18, 0, 0, 0, .6, .4], AMBER = [0xffa030, 0, 0, 0, .5, .4], LENS = [0x7a2414, 0, 0, .6, .25, .15];
 export const flat = (hex, rough = .62, metal = .15) => [hex, 0, 0, metal, 0, rough];
 
 /* ---------------- faceted armour: a convex solid through a handful of points, its edges chamfered by c.
