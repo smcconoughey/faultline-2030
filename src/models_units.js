@@ -5,6 +5,8 @@ import { CAR, TRUCK } from './units/wheeled.js';
 import * as AIR from './units/air.js';
 import { infantry } from './units/infantry.js';
 import './units/nations.js';
+import './units/east_ground.js';
+import './units/east_air.js';
 
 const T = { tank: TANK, ifv: IFV, car: CAR, truck: TRUCK, spg: SPG, heli: AIR.HELI, jet: AIR.JET, drone: AIR.DRONE, plane: AIR.PLANE || {} };
 const cache = new Map();
