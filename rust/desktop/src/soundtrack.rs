@@ -101,23 +101,26 @@ fn lean(g: &Game, team: u8, peaks: &mut Peaks) -> f32 {
 
 /// How hard the fighting is where the player is concerned: everything that
 /// is fired, lands or dies adds to it and it halves every four seconds.
-/// Each step up has a threshold, and the way back a lower one that only
-/// counts once the level has held for a while.
+/// Each step up has a threshold, and the way back a lower one that has to
+/// last a while. What makes a battle rises with what there has been of late,
+/// so a long war still has its lulls.
 #[derive(Default)]
 struct Heat {
     heat: f32,
+    /// The heat of the last minute or two.
+    usual: f32,
     /// 0 calm, 1 tension, 2 battle.
     level: usize,
-    /// Game seconds since it was last hot enough for this level.
+    /// Game seconds it has been too cool for this level.
     cool: f32,
 }
 
 impl Heat {
     const HALF: f32 = 4.0;
     const UP: [f32; 2] = [3.0, 26.0];
-    const KEEP: [f32; 2] = [1.5, 12.0];
+    const KEEP: [f32; 2] = [1.5, 10.0];
     /// How long it must stay under `KEEP` to step down.
-    const HOLD: [f32; 2] = [14.0, 9.0];
+    const HOLD: [f32; 2] = [14.0, 13.0];
 
     fn add(&mut self, w: f32) {
         self.heat = (self.heat + w).min(120.0);
@@ -125,12 +128,14 @@ impl Heat {
 
     /// Let `dt` game seconds pass.
     fn tend(&mut self, dt: f32) {
-        while self.level < 2 && self.heat >= Self::UP[self.level] {
+        let up = [Self::UP[0], Self::UP[1] + 0.4 * self.usual];
+        let keep = [Self::KEEP[0], Self::KEEP[1] + 0.25 * self.usual];
+        while self.level < 2 && self.heat >= up[self.level] {
             self.level += 1;
             self.cool = 0.0;
         }
         if self.level > 0 {
-            if self.heat >= Self::KEEP[self.level - 1] {
+            if self.heat >= keep[self.level - 1] {
                 self.cool = 0.0;
             } else {
                 self.cool += dt;
@@ -140,6 +145,7 @@ impl Heat {
                 }
             }
         }
+        self.usual += (self.heat - self.usual) * (1.0 - 0.5f32.powf(dt / 60.0));
         self.heat *= 0.5f32.powf(dt / Self::HALF);
     }
 }
