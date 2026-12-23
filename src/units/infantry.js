@@ -10,22 +10,22 @@ const BK = 0x1b1c1e, RED = 0xc4201a, WHT = 0xe8e6de;
 const TAN = 0x84704e, BRN = 0x54422e, BLK = 0x232220, OLV = 0x4a4f35;
 
 /* ---------------- what each army wears ----------------
-   mark is the one place where an army shows its team colour: pack lid, shoulders, helmet crown, harness, blanket roll or headcloth */
+   nat: a regular army, with its flag on the shoulder and recognition tape and signal panel in the team colour; Ashfall wears it as a headcloth */
 const SCRIM = [0x3a4526, 0x6b6a3c, 0x2a2f1c, 0x4f4428, 0x55632f], CLAY = 0xa08860;
 const KIT = {
-  ranger: { tex: 'ranger', mark: 'pack', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0x5f573f, belt: 0x6e6244, hel: ['high', { nvg: 2, rails: 1, box: 1, light: 1 }], eyes: 1, cups: 0x2b2c2a, vest: 1, knee: 1 },
-  tommy: { tex: 'tommy', mark: 'shoulder', boot: { hex: BRN, sole: 0x2a231c, lace: 0x3a2e20 }, glove: 0x2e2e26, belt: 0x3c402b, hel: ['mk7', { nvg: 1 }], net: SCRIM, vest: 1 },
-  sas: { tex: 'sas', mark: 'shoulder', boot: { hex: 0x3a3226, sole: 0x1e1a16, lace: 0x2e2820 }, glove: 0x1f2022, belt: 0x25271f, beret: 0xc3ad7c, ears: 0x23241f, vest: 1, knee: 1 },
-  conscript: { tex: 'conscript', mark: 'crown', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2e3029, belt: 0x5d6748, hel: ['qgf', { tile: 0, hex: 0x8f9c76 }], vest: 1 },
-  hacker: { tex: 'hacker', mark: 'crown', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, belt: 0x343b30 },
-  ratnik: { tex: 'ratnik', mark: 'yoke', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2c2e27, belt: 0x343a2b, hel: ['b47', { nvg: 1, goggles: 1 }], vest: 1, knee: 1, heavy: 1 },
-  spetsnaz: { tex: 'spetsnaz', mark: 'yoke', boot: { hex: BLK, sole: 0x141312 }, glove: 0x1f201e, belt: 0x23251f, hel: ['high', { nvg: 2, rails: 1, box: 1, tile: 0, hex: 0x2c2f28 }], cups: 0x3a3c30, vest: 1, knee: 1 },
-  kpa: { tex: 'kpa', mark: 'roll', boot: { hex: 0x26221c, sole: 0x14120f, shaft: .2 }, belt: 0x4e3a22, hel: ['steel', { star: 1, tile: 0, hex: 0x4c4829 }], tunic: 1, hem: .3, flare: 1.2 },
-  stormcorps: { tex: 'stormcorps', mark: 'roll', boot: { hex: 0x2c2820, sole: 0x14120f }, belt: 0x3e3a26, hel: ['steel', {}], net: [0x434c28, 0xa18c4e, 0x2c321c, 0x6d6b34], glove: 0x33302a },
-  militia: { tex: 'militia', mark: 'wrap', wrap: {}, boot: { hex: 0x4c3a28, sole: 0x241c14, shaft: .05, top: .05 }, belt: 0x3c2c1c, tunic: 1, civ: 1, cloth: ['civ', 'weave'], trou: ['civ', 'weave'], hem: .38, flare: 1.3 },
-  engineer: { tex: 'engineer', mark: 'pack', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0xa8843c, belt: 0x5a5a3e, hel: ['high', { nvg: 1, rails: 1, goggles: 0x9a7a34 }], cups: 0x2b2c2a, vest: 1, knee: 1 },
-  worker: { tex: 'worker', mark: 'wrap', boot: { hex: 0x5a4028, sole: 0x201a14, lace: 0x2c2018 }, glove: 0xb89048, belt: 0x3a2a1a },
-  saboteur: { tex: 'saboteur', mark: 'wrap', wrap: {}, boot: { hex: 0x211f1d, sole: 0x3a3835, shaft: .05, top: .046 }, glove: 0x18191b, belt: 0 },
+  ranger: { tex: 'ranger', nat: 'usa', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0x5f573f, belt: 0x6e6244, hel: ['high', { nvg: 2, rails: 1, box: 1, light: 1 }], eyes: 1, cups: 0x2b2c2a, vest: 1, knee: 1 },
+  tommy: { tex: 'tommy', nat: 'uk', boot: { hex: BRN, sole: 0x2a231c, lace: 0x3a2e20 }, glove: 0x2e2e26, belt: 0x3c402b, hel: ['mk7', { nvg: 1 }], net: SCRIM, vest: 1 },
+  sas: { tex: 'sas', nat: 'uk', boot: { hex: 0x3a3226, sole: 0x1e1a16, lace: 0x2e2820 }, glove: 0x1f2022, belt: 0x25271f, beret: 0xc3ad7c, ears: 0x23241f, vest: 1, knee: 1 },
+  conscript: { tex: 'conscript', nat: 'china', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2e3029, belt: 0x5d6748, hel: ['qgf', {}], vest: 1 },
+  hacker: { tex: 'hacker', nat: 'china', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, belt: 0x343b30 },
+  ratnik: { tex: 'ratnik', nat: 'russia', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2c2e27, belt: 0x343a2b, hel: ['b47', { nvg: 1, goggles: 1 }], vest: 1, knee: 1, heavy: 1 },
+  spetsnaz: { tex: 'spetsnaz', nat: 'russia', boot: { hex: BLK, sole: 0x141312 }, glove: 0x1f201e, belt: 0x23251f, hel: ['high', { nvg: 2, rails: 1, box: 1, tile: 0, hex: 0x2c2f28 }], cups: 0x3a3c30, vest: 1, knee: 1 },
+  kpa: { tex: 'kpa', nat: 'korea', boot: { hex: 0x26221c, sole: 0x14120f, shaft: .2 }, belt: 0x4e3a22, hel: ['steel', { star: 1, tile: 0, hex: 0x4a4d2c }], tabs: 1, tunic: 1, hem: .14, flare: 1.12 },
+  stormcorps: { tex: 'stormcorps', nat: 'korea', boot: { hex: 0x201f1c, sole: 0x14120f }, belt: 0x33342b, hel: ['ach', { nvg: 2, rails: 1 }], glove: 0x1d1d1c, vest: 1, knee: 1 },
+  militia: { tex: 'militia', wrap: {}, boot: { hex: 0x4c3a28, sole: 0x241c14, shaft: .05, top: .05 }, belt: 0x3c2c1c, tunic: 1, civ: 1, cloth: ['civ', 'weave'], trou: ['civ', 'weave'], hem: .38, flare: 1.3 },
+  engineer: { tex: 'engineer', nat: 'usa', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0xa8843c, belt: 0x5a5a3e, hel: ['high', { nvg: 1, rails: 1, goggles: 0x9a7a34 }], cups: 0x2b2c2a, vest: 1, knee: 1 },
+  worker: { tex: 'worker', boot: { hex: 0x5a4028, sole: 0x201a14, lace: 0x2c2018 }, glove: 0xb89048, belt: 0x3a2a1a },
+  saboteur: { tex: 'saboteur', wrap: {}, boot: { hex: 0x211f1d, sole: 0x3a3835, shaft: .05, top: .046 }, glove: 0x18191b, belt: 0 },
 };
 const S = (kit, o = {}) => ({ kit, ...o });
 const SAND = [0xa89468, 0xc2ad80, 0x84724c, 0xd2c19a, 0x6e6040], FERN = [0x3f4b2a, 0x5a6236, 0x2b331e, 0x7a7444, 0x4a3f28];
@@ -36,10 +36,10 @@ const UNIT = {
   c_medic: S('ranger', { medic: 1, skin: 0xd6a884, face: 'f1', fem: 1, side: 0x9c8458 }),
   c_sniper: S('ranger', { gun: 'mk22', aim: 1, skin: 0xb98662, face: 'paint', hel: 0, cups: 0, cape: SAND, vest: 0, eyes: 0 }),
   m_conscript: S('conscript', { gun: 'qbz', skin: 0xd2a57e, face: 'young', pack: { w: .28, h: .3, d: .12, side: 0 } }),
-  m_kornet: S('conscript', { launch: 'hj12', skin: 0xc8996f, face: 'm1', pack: { w: .28, h: .36, roll: 1 } }),
+  m_kornet: S('conscript', { launch: 'hj12', skin: 0xc8996f, face: 'm1', pack: { w: .28, h: .36, roll: -1 } }),
   m_hacker: S('hacker', { tablet: 1, skin: 0xd8b08c, face: 'm1', vest: 0, deep: .16 }),
   m_medic: S('conscript', { medic: 1, skin: 0xd6ac88, face: 'f2', fem: 1, side: 0x7c8763 }),
-  m_sniper: S('conscript', { gun: 'cs5', aim: 1, skin: 0xcca078, face: 'paint', hel: 0, boonie: 1, cape: [0x9aa67e, 0xb8c09a, 0x6f7d58, 0x8c7f56, 0x7d8a68], vest: 0 }),
+  m_sniper: S('conscript', { gun: 'cs5', aim: 1, skin: 0xcca078, face: 'paint', hel: 0, boonie: 1, cape: [0x5c6645, 0x8b8b68, 0x434d32, 0x6a4c38, 0x707a54], vest: 0 }),
   a_worker: S('worker', { work: 1, skin: 0xa8744c, face: 'm3', load: X.planks, deep: .12 }),
   a_militia: S('militia', { gun: 'akm', skin: 0xa8744c, face: 'beard', rig: 0x5c4228, tint: 0xb59f74, legs: 0x5a4a38, shawl: [0x9a3a34, 0xd8cdb8] }),
   a_rpg: S('militia', { launch: 'rpg', skin: 0x93623e, face: 'm3', rounds: 1, wrap: { long: 1 }, tint: 0x5f7c8c, legs: 0x4c4a44, shawl: 0 }),
@@ -50,7 +50,7 @@ const UNIT = {
   a_sniper: S('militia', { gun: 'mosin', aim: 1, skin: 0xa06c48, face: 'beard', wrap: { long: 1 }, tint: 0x8c7650, legs: 0x5e5240, cape: [0x9a7f52, 0xb59a68, 0x7a5f3a, 0x8c4a2c, 0xc0aa7c], rig: 0x5a442c }),
   b_rifle: S('tommy', { gun: 'l85', skin: 0xd8ac8a, face: 'm2', pack: { w: .36, h: .5, d: .24, y: .2, big: 1 }, radio: 1 }),
   b_nlaw: S('tommy', { launch: 'nlaw', skin: 0x6e452e, face: 'm1', pack: { w: .32, h: .4, d: .18, roll: -1 } }),
-  b_sapper: S('tommy', { gun: 'l85', skin: 0xcf9f7c, face: 'm3', deep: .24, hel: ['mk7', { goggles: 0x9a8a5c }], load: (b, J, on) => { X.digger(b, J, on, X.hardcase(b, J, on, { strap: 0x3c402b })); X.detector(b, J, on); } }),
+  b_sapper: S('tommy', { gun: 'l85', skin: 0xcf9f7c, face: 'm3', deep: .24, hel: ['mk7', { goggles: 0x9a8a5c }], load: (b, J, on) => { X.digger(b, J, on, X.hardcase(b, J, on, { panel: 1, strap: 0x3c402b })); X.detector(b, J, on); } }),
   b_medic: S('tommy', { medic: 1, skin: 0xdab292, face: 'f2', fem: 1, side: 0x474c33 }),
   b_sniper: S('tommy', { gun: 'l115', aim: 1, skin: 0xd2a684, face: 'paint', hel: 0, net: 0, cape: FERN, vest: 0 }),
   b_sas: S('sas', { gun: 'c8', skin: 0xcf9f7c, face: 'beard', eyes: 1, holster: 1, radio: 1, shemN: 0xa8966a, pack: { w: .4, h: .58, d: .26, y: .24, big: 1, roll: -1 } }),
@@ -59,12 +59,12 @@ const UNIT = {
   r_kornet: S('ratnik', { kornet: 1, skin: 0xd8ac8a, face: 'm2', pack: { w: .24, h: .28, d: .12, side: 0 } }),
   r_spetsnaz: S('spetsnaz', { gun: 'as', skin: 0xd2a684, face: 'bala', holster: 1, radio: 1, gorka: 1, pack: { w: .26, h: .32, d: .13, side: 0 } }),
   r_medic: S('ratnik', { medic: 1, skin: 0xdcb494, face: 'f1', fem: 1, side: 0x474e3c }),
-  r_sniper: S('ratnik', { gun: 't5000', aim: 1, skin: 0xd2a684, face: 'bala', hel: 0, cape: [0x6d775f, 0x54604a, 0x9aa18a, 0x3a4334, 0x7c7560], vest: 0, heavy: 0 }),
-  k_worker: S('worker', { work: 2, mark: 'roll', skin: 0xd2a57e, face: 'm1', tint: 0xf4dca0, legs: 0xf0e4c0, load: X.aframe, deep: .3 }),
-  k_rifle: S('kpa', { gun: 't88h', skin: 0xd2a57e, face: 'young', rig: 0x5c5030, sash: 1 }),
+  r_sniper: S('ratnik', { gun: 't5000', aim: 1, skin: 0xd2a684, face: 'bala', hel: 0, cape: [0x5a6440, 0x454c2a, 0x8f9860, 0x2c3020, 0x6e6444], vest: 0, heavy: 0 }),
+  k_worker: S('worker', { work: 2, tape: 1, skin: 0xd2a57e, face: 'm1', tint: 0xf4dca0, legs: 0xf0e4c0, load: X.aframe, deep: .3 }),
+  k_rifle: S('kpa', { gun: 't88', skin: 0xd2a57e, face: 'young', rig: 0x5c5030, sash: 1 }),
   k_rpg: S('kpa', { launch: 'rpg', dark: 1, skin: 0xc8996f, face: 'm1', rounds: 1, sash: 1 }),
   k_mortar: S('kpa', { mortar: 1, skin: 0xc8996f, face: 'm3', sash: 1, hel: 0, ushanka: 1 }),
-  k_storm: S('stormcorps', { gun: 't88', skin: 0xc8996f, face: 'paint', rig: 0x4c4830, holster: 1, knee: 1, cape: [0x857848, 0x434c28, 0xa18c4e, 0x2c321c], capeN: 40 }),
+  k_storm: S('stormcorps', { gun: 't88h', skin: 0xc8996f, face: 'paint', holster: 1, radio: 1 }),
   k_medic: S('kpa', { medic: 1, skin: 0xd8b08c, face: 'f1', fem: 1, hel: 0, visor: 1, side: 0x4f4326 }),
   k_sniper: S('kpa', { gun: 't78', aim: 1, skin: 0xc8996f, face: 'paint', hel: 0, cape: [0x5f6a32, 0x7d8a3c, 0x3f4a24, 0x8a7a44, 0x4c4228] }),
 };
@@ -78,8 +78,8 @@ const KNEEL = { hip: [0, .53, -.05], yaw: -.15, lean: .1, twist: -.05, bend: .12
 const CROUCH = { hip: [0, .76, -.06], yaw: -.2, lean: .42, twist: -.1, bend: .22, feet: { L: { p: [.16, .105, .24], yaw: .2, pitch: .12 }, R: { p: [-.15, .135, -.2], yaw: -.45, pitch: .45 } }, look: { pitch: .08 } };
 
 export function infantry(b, o) {
-  const u0 = UNIT[o.id] || UNIT[FALL[o.kit]] || UNIT.c_ranger, u = o.crew ? { ...u0, ...BARE, ...o.wear } : u0, K = { ...KIT[u.kit], ...u }, tex = K.tex, T = r => [tex, r], fem = K.fem, CL = K.cloth || T('cloth'), mark = o.crew && K.mark !== 'wrap' ? 'arm' : K.mark;
-  /* weapons are drawn a little over size, or they vanish from the height of the game camera */
+  const u0 = UNIT[o.id] || UNIT[FALL[o.kit]] || UNIT.c_ranger, u = o.crew ? { ...u0, ...BARE, ...o.wear } : u0, K = { ...KIT[u.kit], ...u }, tex = K.tex, T = r => [tex, r], fem = K.fem, CL = K.cloth || T('cloth'), real = !o.crew && (K.nat || K.tape);
+  /* weapons are drawn a shade over life size to stay visible from the height of the game camera */
   const big = (M, k) => M.scale({ x: k, y: k, z: k });
   /* ---------- pose: the weapon is placed first, then the hands go to it ---------- */
   let q, G = null, H = {}, post;
@@ -87,9 +87,9 @@ export function infantry(b, o) {
   const hold = (side, M, p, f, n, curl) => { const P = at(M, ...p), Fw = dirOf(M, ...unit(f)), Nw = dirOf(M, ...unit(n)); H[side] = { w: wrist(P, Fw, Nw), f: Fw, n: Nw, curl }; };
   if (o.crew) q = { ...STAND, ...o.crew.q };
   else if (K.gun) {
-    q = { ...STAND }; G = K.aim ? big(frame([-.088, 1.388, .25], 0, 0), 1.2) : big(frame([-.105, 1.258, .21], .03, .1), 1.16);
+    q = { ...STAND }; G = K.aim ? big(frame([-.088, 1.388, .25], 0, 0), 1.07) : big(frame([-.105, 1.258, .21], .03, .1), 1.06);
     if (K.aim) { q = { ...STAND, look: { pitch: .06, roll: -.16 }, bend: .06 }; }
-  } else if (K.launch) { q = { ...STAND, look: { pitch: .02, roll: .1 }, lean: .04, twist: -.05, yaw: -.25 }; G = big(frame([-.195, 1.575, .02], .02, -.03), 1.22); }
+  } else if (K.launch) { q = { ...STAND, look: { pitch: .02, roll: .1 }, lean: .04, twist: -.05, yaw: -.25 }; G = big(frame([-.195, 1.575, .02], .02, -.03), 1.07); }
   else if (K.mortar) { q = { ...KNEEL, look: { pitch: .0, yaw: -.35 }, yaw: -.35 }; }
   else if (K.kornet) { q = { ...KNEEL, look: { pitch: .16, yaw: -.12 }, bend: .22 }; }
   else if (K.sab || K.sapper) q = { ...CROUCH };
@@ -156,34 +156,37 @@ export function infantry(b, o) {
   }
   if (K.rig) { belt(b, J, sk, F.chest, .1, .11, .014, K.rig, { n: 22 }); on = sk; for (const s of [-1, 1]) strap(b, J, sk, s * .1, s * .06, .04, .012, K.rig, { a1: 3.9 }); mags(b, J, sk, null, { n: 4, y: .1, sp: .33, show: 0, h: .15, hex: K.rig }); }
   if (K.sash) { bandolier(b, J, sk, .035, .012, 0x4a3820, { s: -1 }); pouch(b, J, sk, .05, 1.9, .13, .13, .06, null, { hex: 0x5c5030, F: F.pelvis }); belt(b, J, sk, F.pelvis, .078, .045, .013, 0x4a3018); patch2(b, J, sk, F.pelvis, .078, 0, .05, .04, 0xb09848); }
-  if (K.pack) { const q = K.pack, y = q.y ?? .2; pack(b, J, on, T('web'), { ...q, panel: 0, strap: K.belt || 0x4a4636 }); if (q.big) rucksides(b, J, on, q, T('web')); if (mark === 'pack') X.drape(b, J, X.backZ(J, on) + .012, q.d * 1.03, y + q.h * .53, q.w * .84); }
+  if (K.pack) { const q = K.pack, y = q.y ?? .2; pack(b, J, on, T('web'), { ...q, panel: 0, strap: K.belt || 0x4a4636 }); if (q.big) rucksides(b, J, on, q, T('web')); if (real) X.drape(b, J, X.backZ(J, on) + .012, q.d * 1.05, y + q.h * .535, q.w * .96, Math.min(.2, q.h * .5)); }
   if (K.load) K.load(b, J, on, K);
   if (K.radio) radio(b, J, on);
   if (K.knee && !K.kornet) { kneepad(b, J, 'L', 0x3a3a34); kneepad(b, J, 'R', 0x3a3a34); }
   if (K.holster) holster(b, J, 'R', 0x33332d);
   if (K.grenades) for (const a of [-.75, .8]) carry(b, spot(J, on, F.chest, .2, a, .03), () => { b.sph(.026, 0, 0, 0, 0x4a5238, { seg: 8, sy: 1.15 }); b.cyl(.008, .03, 0, .035, 0, 0x8a8c8e, { seg: 6, metal: .7 }); b.box(.006, .05, .012, .012, .02, .008, 0x8a8c8e, { bevel: 0, rz: .2 }); });
-  /* team colour */
-  if (mark === 'arm') { armband(b, J, 'L'); armband(b, J, 'R'); } else if (mark === 'shoulder') X.caps(b, J, { off: K.cape ? .045 : .012 }); else if (mark === 'yoke') X.yoke(b, J, on); else if (mark === 'roll') X.roll(b, J);
+  /* recognition marks */
+  if (o.crew && !K.wrap) { armband(b, J, 'L'); armband(b, J, 'R'); }
+  if (real) { X.tapes(b, J, K.medic ? [.32, .5] : K.pads ? [.66, .86] : undefined); if (!K.pack && !K.load && !K.medic && !K.cape && !K.tablet && !K.rounds) X.signal(b, J, on); }
+  if (K.nat && !K.pads) X.flagPatch(b, J, K.nat, K.nat === 'usa');
+  if (K.tabs) for (const s of [-1, 1]) carry(b, spot(J, sk, F.chest, .37, s * .42, .014), () => b.box(.05, .026, .006, 0, 0, 0, 0xa8241c, { bevel: 0, rz: s * .5 }));
 
   /* ---------- head ---------- */
-  const helm = K.hel, bare = !helm && !K.wrap && !K.ushanka && !K.boonie && !K.beret && !K.visor && !K.work && !K.tablet && !K.cape, band = o.crew ? 1 : mark === 'crown' ? 1 : 0;
+  const helm = K.hel, bare = !helm && !K.wrap && !K.ushanka && !K.boonie && !K.beret && !K.visor && !K.work && !K.tablet && !K.cape, band = o.crew || real ? 1 : 0;
   piece(b, J, 'head'); head(b, J, { skin: K.skin, face: K.head && u.kit !== 'ranger' ? K.head : K.face, fem, top: bare ? null : .085, noears: !!(K.ears || K.cups || K.wrap || K.face === 'bala' || K.cape) }); piece(b, J, 'head');
   if (K.face === 'bala') balaclava(b, J, 0x2c2c2a);
-  if (helm) { const H = helmet(b, J, helm[0], { tile: helm[1].tile === 0 ? null : T('cover'), hex: helm[1].hex, ...helm[1], band }); if (K.net) X.scrim(b, J, H, K.net); if (mark === 'crown') X.crown(b, J, [.116, .137, .131]); piece(b, J, 'head'); }
+  if (helm) { const H = helmet(b, J, helm[0], { tile: helm[1].tile === 0 ? null : T('cover'), hex: helm[1].hex, ...helm[1], band }); if (K.net) X.scrim(b, J, H, K.net); piece(b, J, 'head'); }
   if (fem) bun(b, J, 0x3a261a);
   if (K.eyes) glasses(b, J); if (K.ears) headset(b, J, K.ears); if (K.cups) X.cups(b, J, K.cups);
   if (K.shield) X.visor(b, J, K.shield); if (K.beret) { X.beret(b, J, K.beret); wear(() => hairline(b, J, 0x2c2016)); } if (K.visor) X.visorCap(b, J, 0x665a35, 0x3e2a1a);
   if (K.wrap) X.wrapHead(b, J, K.wrap);
   piece(b, J, 'body'); if (K.shawl) scarf(b, J, K.shawl[0], { alt: K.shawl[1], bib: 1, k: 1.15, tail: 1 }); if (K.shemN) scarf(b, J, K.shemN, { alt: 0x7d6e48, k: 1.05, bib: 1 });
   if (K.ushanka) wear(() => { ushanka(b, J); if (!fem) hairline(b, J, 0x17120e); });
-  if (K.tablet) { piece(b, J, 'head'); cap(b, J, { hex: 0xffffff, tile: T('cover'), flat: .134, peak: .058 }); X.crown(b, J, [.0855, .122, .109], .07, .085, .012); piece(b, J, 'head'); glasses(b, J, { hex: 0x2a3438, h: .016 }); headset(b, J, 0x25272a, { band: 1 }); hairline(b, J, 0x17120e); piece(b, J, 'body'); hackpack(b, J, T('web')); X.aerial(b, J, sk); }
+  if (K.tablet) { piece(b, J, 'head'); cap(b, J, { hex: 0xffffff, tile: T('cover'), flat: .134, peak: .058, band: 1 }); glasses(b, J, { hex: 0x2a3438, h: .016 }); headset(b, J, 0x25272a, { band: 1 }); hairline(b, J, 0x17120e); piece(b, J, 'body'); hackpack(b, J, T('web')); X.drape(b, J, -.14, .135, .372, .24, .1); X.aerial(b, J, sk); }
   if (K.work) { const g = () => TM; cap(b, J, K.work === 2 ? { hex: 0x5c5a3a, flat: .128, peak: .06 } : { hex: 0xffffff, mat: g, peakHex: 0x2c2d2e, hard: 1, peak: .045 }); hairline(b, J, 0x1c1510); hivis(b, J, K.work); }
   if (K.sab || K.sapper) wear(() => veil(b, J, K.shawl[0]));
   if (K.sab) { bandolier(b, J, sk, .04, .012, 0x7d6e4a, { s: -1 }); belt(b, J, sk, F.chest, .06, .05, .012, 0x2a2824); for (const a of [-.5, .1, 1.1]) pouch(b, J, sk, .06, a, .08, .08, .04, null, { hex: 0x3a3833 }); }
   if (K.sapper) charge(b, J, T('web'));
-  if (K.boonie) wear(() => { cap(b, J, { hex: 0xffffff, tile: T('cover'), peak: 0, h: .125 }); brim(b, J, T('cover')); X.crown(b, J, [.0855, .125, .109], .07, .085, .012); });
-  if (K.cape) { if (!K.boonie && !K.wrap && !helm) wear(() => hood(b, J, K.cape[0])); X.cape(b, J, K.cape, { n: K.capeN, clear: mark === 'pack' }); if (K.capeN == null) ghillie(b, J, K.cape, K.wrap ? 60 : 130); if (mark === 'pack') X.panel(b, J, [[-.14, .455], [-.215, .412], [-.285, .33], [-.312, .16]], .27); }
-  if (K.rounds) quiver(b, J, sk, K.dark); if (K.waist) belt(b, J, sk, F.pelvis, .08, .12, .02, K.waist, { n: 22 });
+  if (K.boonie) wear(() => { cap(b, J, { hex: 0xffffff, tile: T('cover'), peak: 0, h: .125 }); brim(b, J, T('cover')); });
+  if (K.cape) { if (!K.boonie && !K.wrap && !helm) wear(() => hood(b, J, K.cape[0])); X.cape(b, J, K.cape, { n: K.capeN, clear: real }); if (K.capeN == null) ghillie(b, J, K.cape, K.wrap ? 60 : 130); if (real) X.panel(b, J, [[-.14, .455], [-.215, .412], [-.285, .33], [-.312, .16]], .27); }
+  if (K.rounds) { quiver(b, J, sk, K.dark); if (real) X.panel(b, J, [[-.262, .335], [-.282, .29], [-.284, .02]], .25); } if (K.waist) belt(b, J, sk, F.pelvis, .08, .12, .02, K.waist, { n: 22 });
   if (K.nippers) nippers(b, J, on); if (K.medic) medicKit(b, J, on, K, T('web'));
   if (K.gorka) hoodDown(b, J, T('cloth')); if (K.pads) X.pads(b, J, 0xffffff, T('web'));
   for (const p of parts) p();
@@ -223,7 +226,7 @@ function aidbag(b, p) {
 }
 function medicKit(b, J, on, K, tile) {
   for (const n of ['L', 'R']) { const S = J[n], d = unit(sub(S.elbow, S.sh)), o = unit([n === 'L' ? .9 : -.9, .25, .3]); armband(b, J, n, .5, .86, { hex: 0xd6d3c8 }); piece(b, J, 'arm' + n); X.redCross(b, aim(add(add(S.sh, d, .194), o, .064), o, [0, 1, 0]), .066); piece(b, J, 'body'); }
-  X.medpack(b, J, on, { hex: K.civ || K.tunic ? K.side : 0xffffff, tile: K.civ || K.tunic ? null : tile, strap: K.belt || 0x4a4636, panel: K.mark === 'pack' });
+  X.medpack(b, J, on, { hex: K.civ || K.tunic ? K.side : 0xffffff, tile: K.civ || K.tunic ? null : tile, strap: K.belt || 0x4a4636, panel: !!K.nat });
   if (K.vest) for (const a of [-.4, 0, .4]) pouch(b, J, on, .09, a, .095, .13, .05, tile); else for (const a of [-.5, .5]) pouch(b, J, on, .06, a, .1, .12, .05, null, { hex: K.belt || 0x5a4a30, F: J.F.pelvis });
 }
 const nippers = (b, J, on) => carry(b, spot(J, on, J.F.chest, .19, .85, .02), () => { const st = [0x3d4042, 0, 0, .6, 0, .4]; b.box(.012, .13, .01, -.008, 0, 0, 0xb83a28, { bevel: 0, rz: .06 }); b.box(.012, .13, .01, .008, 0, 0, 0xb83a28, { bevel: 0, rz: -.06 }); b.box(.02, .05, .01, 0, .08, 0, st, { bevel: 0 }); });
@@ -255,6 +258,6 @@ function tablet(b, M) {
   const P = [[-.132, -.085, -.0125], [.132, -.085, -.0125], [.132, .085, -.0125], [-.132, .085, -.0125]].map(p => at(M, ...p)), n = dirOf(M, 0, 0, -1), uv = new Map([[P[0], [1, 0]], [P[1], [0, 0]], [P[2], [0, 1]], [P[3], [1, 1]]]); put(b, { P, N: [n, n, n, n], I: [0, 2, 1, 0, 3, 2] }, () => [1, 1, 1], { rough: .3, mat: () => [0, 0, 0, .45], tile: () => ({ uv: p => uvOf('hacker', 'gun', ...uv.get(p)) }) });
 }
 function hackpack(b, J, tile) {
-  const c = J.F.chest, f = J.skin; carry(b, c, () => { b.box(.3, .4, .13, 0, .17, -.205, 0x3e4838, { bevel: .012, rough: .7 }); b.box(.28, .07, .012, 0, .31, -.275, 0x1d211b, { bevel: 0 }); for (let i = 0; i < 6; i++) b.box(.25, .008, .008, 0, .08 + i * .024, -.273, 0x23281f, { bevel: 0 }); for (let i = 0; i < 3; i++) b.cyl(.014, .012, -.09 + i * .045, .312, -.285, BK, { rx: HP, seg: 8 }); b.box(.014, .01, .006, .06, .325, -.283, [0x58f078, 0, 0, 0, 1, .4], { bevel: 0 }); b.box(.014, .01, .006, .085, .325, -.283, [0xf0a030, 0, 0, 0, 1, .4], { bevel: 0 }); b.cyl(.009, 1.05, .11, .88, -.2, BK, { seg: 6, rt: .4 }); b.cyl(.014, .1, .11, .4, -.2, 0x2c2e30, { seg: 7 }); b.cyl(.011, .24, -.11, .47, -.2, BK, { seg: 6 }); });
+  const c = J.F.chest, f = J.skin; carry(b, c, () => { b.box(.3, .4, .13, 0, .17, -.205, 0x3e4838, { bevel: .012, rough: .7 }); b.box(.28, .07, .012, 0, .31, -.275, 0x1d211b, { bevel: 0 }); for (let i = 0; i < 6; i++) b.box(.25, .008, .008, 0, .08 + i * .024, -.273, 0x23281f, { bevel: 0 }); for (let i = 0; i < 3; i++) b.cyl(.014, .012, -.09 + i * .045, .312, -.285, BK, { rx: HP, seg: 8 }); b.box(.014, .01, .006, .06, .325, -.283, [0x58f078, 0, 0, 0, 1, .4], { bevel: 0 }); b.box(.014, .01, .006, .085, .325, -.283, [0xf0a030, 0, 0, 0, 1, .4], { bevel: 0 }); b.cyl(.009, 1.05, .135, .88, -.2, BK, { seg: 6, rt: .4 }); b.cyl(.014, .1, .135, .4, -.2, 0x2c2e30, { seg: 7 }); b.cyl(.011, .24, -.135, .47, -.2, BK, { seg: 6 }); });
   for (const s of [-1, 1]) strap(b, J, f, s * .1, s * .1, .045, .012, 0x343b30, { a0: -.5, a1: 2.7 }); for (const a of [-.35, .35]) pouch(b, J, f, .1, a, .09, .1, .035, tile); belt(b, J, f, J.F.chest, .06, .05, .01, 0x343b30); cord(b, [at(c, .11, .28, -.14), at(c, .2, .2, .05), at(c, .12, .06, .22), [.08, 1.1, .32]], .006, BK, 5);
 }

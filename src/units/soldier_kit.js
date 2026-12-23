@@ -1,8 +1,10 @@
 import { HP, lerp } from '../util.js';
-import { add, sub, unit, dot, cross, at, dirOf, aim, frame, leave, put, noise, tubeMesh, shell, rimAt, pillow, carry, lin, on } from './figure.js';
-import { strap, T4, TEAM } from './gear.js';
+import { add, sub, unit, dot, cross, at, dirOf, aim, frame, leave, put, noise, tubeMesh, shell, rimAt, ring, pillow, carry, lin, on } from './figure.js';
+import { armband, strap, T4 } from './gear.js';
+import { aspect } from './flags.js';
+import { flagUV } from '../skins.js';
 
-/* What tells soldiers apart from above: one big load for each job, and the one place where each army wears its team colour.
+/* What tells soldiers apart from above: one big load for each job, and the recognition marks of each army.
    J is the posed skeleton, f the surface the load rests on; loads return how far they stand off the back. */
 const BK = 0x1b1c1e, RED = 0xb81c16, WHT = 0xd6d3c8, HC = [0, .012, -.008], ID = frame([0, 0, 0]);
 const box = (b, w, h, d, x, y, z, col, o) => b.box(w, h, d, x, y, z, col, { bevel: 0, ...o });
@@ -18,25 +20,30 @@ function sheet(b, F, nu, nv, fn, hex, o = {}) {
 }
 const redCross = (b, M, k, plate) => carry(b, M, () => { if (plate) box(b, k * 1.35, k * 1.35, .008, 0, 0, 0, WHT); box(b, k, k * .32, .01, 0, 0, .004, RED); box(b, k * .32, k, .01, 0, 0, .004, RED); });
 
-/* ---------------- team colour ---------------- */
-/* recognition panel over the top of a pack: z its front face, d deep, yt the lid, w wide, hanging L down the back */
-export const panel = (b, J, q, w) => { const n = q.length - 1; sheet(b, J.F.chest, 6, n, (u, v) => { const t = Math.min(n - .001, Math.max(0, v * n)), i = t | 0, k = t - i; return [(u - .5) * w, lerp(q[i][1], q[i + 1][1], k) - .012 * (2 * u - 1) ** 4, lerp(q[i][0], q[i + 1][0], k)]; }, 0xffffff, { mat: T4, c: [0, q[0][1] - .3, (q[0][0] + q[n][0]) / 2], shade: (u, v) => 1 - .1 * noise(u * 9, v * 5, 1), rough: .75, back: 1 }); };
-export const drape = (b, J, z, d, yt, w, L = .13) => panel(b, J, [[z - .005, yt - .01], [z - .03, yt + .008], [z - d * .9, yt + .006], [z - d - .012, yt - .035], [z - d - .022, yt - .03 - L]], w);
-/* patches lying over both shoulders */
-export function caps(b, J, o = {}) {
-  for (const [n, s] of [['L', 1], ['R', -1]]) { const F = J.F.chest, S = J[n], ax = unit(add(dirOf(F, s * .8, .75, 0), unit(sub(S.elbow, S.sh)), .3)), e1 = unit(cross(ax, dirOf(F, 0, 0, 1))), e2 = cross(ax, e1); on(b, J, 'arm' + n);
-    sheet(b, ID, 12, 4, (u, v) => { const a = u * Math.PI * 2, t = .04 + v * (o.r || 1.2), d = add(add([ax[0] * Math.cos(t), ax[1] * Math.cos(t), ax[2] * Math.cos(t)], e1, Math.cos(a) * Math.sin(t)), e2, Math.sin(a) * Math.sin(t)); return add(leave(J.sleeve[n], S.sh, d, .3).p, d, v > .97 ? -.004 : o.off || .012); }, 0xffffff, { mat: T4, c: S.sh, rough: .75 }); }
-  on(b, J, 'body');
+/* ---------------- recognition marks ----------------
+   the things real soldiers wear so that their own side knows them: tape on the arms, one thigh and the helmet, and a bright
+   signal panel tied flat over the pack or across the shoulders. They carry the team colour. */
+const cloth = { mat: T4, rough: .75 };
+/* panel over the top of a load: q the outline from front to back as [z, y], w wide */
+export const panel = (b, J, q, w) => {
+  const n = q.length - 1, S = (x, k, o) => (u, v) => { const t = Math.min(n - .001, Math.max(0, v * n)), i = t | 0, f = t - i; return [x + (u - .5) * k, lerp(q[i][1], q[i + 1][1], f) + o - .012 * (2 * (x + (u - .5) * k) / w) ** 4, lerp(q[i][0], q[i + 1][0], f) - (i ? o : 0)]; }, c = [0, q[0][1] - .3, (q[0][0] + q[n][0]) / 2];
+  sheet(b, J.F.chest, 6, n * 2, S(0, w, 0), 0xffffff, { ...cloth, c, shade: (u, v) => 1 - .1 * noise(u * 9, v * 5, 1), back: 1 }); for (const x of [-.3, .3]) sheet(b, J.F.chest, 1, n * 2, S(x * w, .02, .005), 0x2c2b26, { c });
+};
+export const drape = (b, J, z, d, yt, w, L = .2) => panel(b, J, [[z - .005, yt - .01], [z - .03, yt + .008], [z - d * .9, yt + .006], [z - d - .012, yt - .035], [z - d - .022, yt - .03 - L]], w);
+/* the same panel worn without a pack: across both shoulder blades, cut back round the neck */
+export function signal(b, J, f, o = {}) {
+  if (f === J.skin) f = J.trunk; const F = J.F.chest, w = o.w || .36, off = o.off || .02, S = (x, k, q) => (u, v) => { const X = x + (u - .5) * k, a = lerp(lerp(2.05, 1.5, Math.min(1, Math.abs(X) / .13)), o.a1 || 3.35, v), h = leave(f, at(F, X * .92, .22, 0), dirOf(F, 0, Math.sin(a), Math.cos(a)), .45); return add(h.p, h.n, q); }, c = at(F, 0, .2, .02);
+  sheet(b, ID, 10, 8, S(0, w, off), 0xffffff, { ...cloth, c, back: 1 }); for (const x of [-.3, .3]) sheet(b, ID, 1, 8, S(x * w, .02, off + .005), 0x2c2b26, { c });
 }
-/* panel on the crown of a helmet or cap with the half axes r */
-export const crown = (b, J, r, hw = .08, hl = .105, off = .008) => { on(b, J, 'head'); sheet(b, J.F.head, 6, 8, (u, v) => { const d = unit([(u - .5) * 2 * Math.tan(hw / .12), 1, (v - .5) * 2 * Math.tan(hl / .13)]), k = 1 / Math.hypot(d[0] / r[0], d[1] / r[1], d[2] / r[2]) + (u < .02 || u > .98 || v < .02 || v > .98 ? -.004 : off); return add(HC, d, k); }, 0xffffff, { mat: T4, c: HC, rough: .7 }); on(b, J, 'body'); };
-/* two broad bands from the chest over the shoulders and down the back */
-export const yoke = (b, J, f, w = .085) => { for (const s of [-1, 1]) strap(b, J, f, s * .105, s * .1, w, .021, 0xffffff, { a0: .3, a1: 2.75, mat: T4, rough: .75 }); };
-/* blanket roll over the left shoulder, tied at the right hip */
-export function roll(b, J, r = .05) {
-  const F = J.F.chest, pts = [], n = 24; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, d = dirOf(F, ...unit([-Math.sin(a) * .8, Math.sin(a) * -.95, Math.cos(a)])), h = leave(J.trunk, at(F, 0, .16, 0), d, .5); pts.push(add(h.p, h.n, r * .8 + .008)); }
-  put(b, tubeMesh(pts, pts.map((p, i) => r * (.94 + .1 * noise(i * 2.3, 1, 4))), 8), (p, q) => { const k = .74 + .3 * noise(p[0] * 40, p[1] * 40, p[2] * 40); return [k, k, k]; }, { mat: () => T4, rough: .9 });
-  for (const i of [3, 9, 15, 21]) { const d = unit(sub(pts[i + 1], pts[i - 1])); put(b, tubeMesh([add(pts[i], d, -.012), add(pts[i], d, .012)], [r * 1.07, r * 1.07], 8), () => lin(0x2e2618), { rough: .9 }); }
+/* tape round both upper arms and the left thigh */
+export function tapes(b, J, arm = [.5, .74], leg = [.46, .62]) {
+  for (const n of ['L', 'R']) armband(b, J, n, ...arm); if (!leg) return; const S = J.L, m = k => add(S.hip, sub(S.knee, S.hip), k); on(b, J, 'legL'); ring(b, J.leg.L, m(leg[0]), m(leg[1]), 0xffffff, { mat: T4, rough: .75, cap: .13 }); on(b, J, 'body');
+}
+/* national flag on the right shoulder; rev: the American way, stars leading */
+export function flagPatch(b, J, nat, rev, w = .1) {
+  const S = J.R, L = sub(S.elbow, S.sh), d = unit(L), s = dirOf(J.F.chest, -1, .1, 0), o = unit(add(s, d, -dot(s, d))), f = cross(o, d), h = w / aspect(nat), P = [], N = [], I = [], uv = new Map(), n = 4;
+  for (let j = 0; j < 2; j++) for (let i = 0; i <= n; i++) { const a = (i / n - .5) * w / .068, q = add([o[0] * Math.cos(a), o[1] * Math.cos(a), o[2] * Math.cos(a)], f, Math.sin(a)), p = add(leave(J.sleeve.R, add(S.sh, d, .085 + (j - .5) * h), q, .3).p, q, .007); P.push(p); N.push(q); uv.set(p, flagUV(nat, rev ? 1 - i / n : i / n, 1 - j)); }
+  for (let i = 0; i < n; i++) I.push(i, i + 1, i + n + 2, i, i + n + 2, i + n + 1); on(b, J, 'armR'); put(b, { P, N, I }, () => lin(0xb4b4b2), { rough: .8, mat: () => [0, 0, .2, 0], tile: () => ({ uv: p => uv.get(p) }) }); on(b, J, 'body');
 }
 /* cloth wound round the head in the team colour; long: hangs over the neck and shoulders */
 export function wrapHead(b, J, o = {}) {
@@ -58,7 +65,7 @@ export function medpack(b, J, f, o = {}) {
   });
   carry(b, F, () => { for (const s of [-1, 1]) pillow(b, .1, .3, .17, s * (w / 2 + .035), .07, z - .11, h, { e: 5, n: 12 }); pillow(b, .24, .16, .06, 0, .045, z - .245, h, { e: 5 }); }, o.tile);
   const n = unit([0, .12, -.26]); redCross(b, aim(at(F, 0, .3 + n[1] * .004, z - .17 + n[2] * .004), dirOf(F, ...n), dirOf(F, 0, .26, .12)), .25);
-  slings(b, J, f, o.strap); if (o.panel) drape(b, J, z, .1, .438, .36, .02); return .23;
+  slings(b, J, f, o.strap); if (o.panel) drape(b, J, z, .1, .44, .36, .03); return .23;
 }
 /* moulded equipment case on a pack frame, the engineer's mark */
 export function hardcase(b, J, f, o = {}) {
@@ -69,14 +76,14 @@ export function hardcase(b, J, f, o = {}) {
     for (const x of [-.13, .13]) box(b, .05, .02, .05, x, y + h / 2 + .006, Z + .02, 0x3a3b3d); b.tube([[-.08, y + h / 2, Z + .02], [-.06, y + h / 2 + .05, Z + .02], [.06, y + h / 2 + .05, Z + .02], [.08, y + h / 2, Z + .02]], .011, BK, { seg: 5, n: 8, tension: .2 });
     box(b, .2, .1, .006, 0, y + .06, Z - d / 2 - .012, BK); box(b, .17, .03, .006, 0, y + .075, Z - d / 2 - .014, WHT); box(b, .11, .02, .006, -.03, y + .035, Z - d / 2 - .014, WHT);
   });
-  slings(b, J, f, o.strap); if (o.panel) drape(b, J, z - .012, d, y + h / 2 + .012, .26, .1); return d + .04;
+  slings(b, J, f, o.strap); if (o.panel) drape(b, J, z - .012, d, y + h / 2 + .012, .4, .12); return d + .04;
 }
 /* folding spade and a coil of firing cable hung on a load that stands d off the back */
 export const digger = (b, J, f, d) => { const F = J.F.chest, z = backZ(J, f) - .1, st = [0x3d4042, 0, 0, .6, 0, .4]; carry(b, aim(at(F, -.28, .12, z), dirOf(F, -.3, 0, -1), dirOf(F, 0, 1, 0)), () => { box(b, .17, .22, .014, 0, .2, 0, st); b.box(.12, .12, .014, 0, .09, 0, st, { bevel: 0, rz: Math.PI / 4 }); b.cyl(.016, .42, 0, -.1, .008, 0x23241f, { seg: 7 }); box(b, .12, .024, .026, 0, -.31, .008, 0x23241f); }); carry(b, aim(at(F, .275, .1, z), dirOf(F, 1, 0, -.2), dirOf(F, 0, 1, 0)), () => { for (const [r, q] of [[.075, 0], [.09, .014], [.08, .03]]) b.torus(r, .013, 0, 0, q, 0xc8641a, { seg: 12 }); }); };
 /* mine detector stowed upright on the left of the load, search ring above the head */
 export function detector(b, J, f) {
   const F = J.F.chest, z = backZ(J, f), c = [0xb4a878, 0, 0, 0, 0, .7];
-  carry(b, aim(at(F, .27, .1, z - .1), dirOf(F, .06, 1, -.12), dirOf(F, 0, 0, -1)), () => { b.cyl(.014, .95, 0, 0, .1, 0x2f302d, { rx: HP, seg: 7 }); b.torus(.16, .022, 0, .02, .6, c, { seg: 18, rx: .55 }); b.torus(.075, .012, 0, .02, .6, BK, { seg: 14, rx: .55 }); box(b, .3, .022, .02, 0, .02, .6, BK, { rx: .55 }); box(b, .022, .3, .02, 0, .02, .6, BK, { rx: .55 }); box(b, .07, .08, .16, 0, .03, -.16, 0x4a5238); box(b, .02, .06, .03, 0, .02, -.36, BK); });
+  carry(b, aim(at(F, .27, .1, z - .1), dirOf(F, .06, 1, -.12), dirOf(F, 0, 0, -1)), () => { b.cyl(.014, .78, 0, 0, 0, 0x2f302d, { rx: HP, seg: 7 }); b.torus(.12, .02, 0, .02, .42, c, { seg: 18, rx: .3 }); b.torus(.056, .011, 0, .02, .42, BK, { seg: 14, rx: .3 }); box(b, .22, .02, .018, 0, .02, .42, BK, { rx: .3 }); box(b, .02, .22, .018, 0, .02, .42, BK, { rx: .3 }); box(b, .07, .08, .16, 0, .03, -.16, 0x4a5238); box(b, .02, .06, .03, 0, .02, -.36, BK); });
 }
 /* flat aerial on a short mast beside the hacker's head */
 export function aerial(b, J, f) {
@@ -97,7 +104,7 @@ export function planks(b, J, f) {
 /* wooden carrying frame with a load of cement sacks */
 export function aframe(b, J, f) {
   const F = J.F.chest, z = backZ(J, f) - .03, w = 0x7a5a34; for (const s of [-1, 1]) { carry(b, aim(at(F, s * .16, .2, z), dirOf(F, -s * .09, 1, -.05), dirOf(F, 0, 0, -1)), () => b.cyl(.019, 1.15, 0, 0, .02, w, { rx: HP, seg: 7, rough: .8 })); carry(b, F, () => b.cyl(.016, .36, s * .17, -.1, z - .17, w, { rx: HP + .25, seg: 6, rough: .8 })); }
-  carry(b, F, () => { for (const y of [-.02, .3, .62]) b.cyl(.013, .34 - y * .14, 0, y, z, w, { rz: HP, seg: 6 }); [[0, 0xb5ab93], [.13, 0xa99e84], [.26, 0xc0b69e], [.385, 0xafa48b]].forEach(([y, c], i) => pillow(b, .46 - i * .012, .135, .27, (i % 2 - .5) * .03, y, z - .17, c, { e: 3.4, n: 12, ry: (i % 2 - .5) * .12 })); for (const x of [-.12, .12]) box(b, .016, .56, .29, x, .18, z - .17, 0x8a7a50); }); slings(b, J, f, 0x4e3a22); return .32;
+  carry(b, F, () => { for (const y of [-.02, .3, .62]) b.cyl(.013, .34 - y * .14, 0, y, z, w, { rz: HP, seg: 6 }); [[0, 0xb5ab93], [.13, 0xa99e84], [.26, 0xc0b69e], [.385, 0xafa48b]].forEach(([y, c], i) => pillow(b, .46 - i * .012, .135, .27, (i % 2 - .5) * .03, y, z - .17, c, { e: 3.4, n: 12, ry: (i % 2 - .5) * .12 })); for (const x of [-.12, .12]) box(b, .016, .56, .29, x, .18, z - .17, 0x8a7a50); }); slings(b, J, f, 0x4e3a22); drape(b, J, z - .03, .27, .462, .4, .16); return .32;
 }
 
 /* ---------------- clothing ---------------- */
@@ -112,11 +119,15 @@ export function cape(b, J, cols, o = {}) {
   if (n) put(b, { P, N, I }, (p, m, i) => K[i].map(c => Math.min(1, c)), { rough: .95, both: 1 });
 }
 /* strips of cloth tied into a helmet net; H is what helmet() returned */
-export function scrim(b, J, H, cols, n = 44) { on(b, J, 'head'); const F = J.F.head, C = cols.map(lin), P = [], N = [], I = [], K = []; for (let i = 0; i < n; i++) { const h = v => noise(i * 7.13 + v * 31, i * 3.7, v) * 1.2 - .1, m = H.P(i * 2.4, .004 + Math.sqrt(Math.max(0, h(2))) * .115, .001), a = h(4) * 6, t = unit([Math.cos(a), 0, Math.sin(a)]), l = .045 + h(3) * .035, w = .026, e = add(add(m.p, m.n, l * .55), [0, -1, 0], l * .8), j = P.length; for (const x of [m.p, add(m.p, t, w), e, add(e, t, w)]) { P.push(at(F, ...x)); N.push(dirOf(F, ...unit(add(m.n, [0, .6, 0])))); K.push(C[i % C.length].map(c => c * (P.length - j > 2 ? .85 : 1.1))); } I.push(j, j + 1, j + 2, j + 1, j + 3, j + 2, j, j + 2, j + 1, j + 1, j + 2, j + 3); } put(b, { P, N, I }, (p, m, i) => K[i], { rough: .95, both: 1 }); on(b, J, 'body'); }
+export function scrim(b, J, H, cols, n = 44) { on(b, J, 'head'); const F = J.F.head, C = cols.map(lin), P = [], N = [], I = [], K = []; for (let i = 0; i < n; i++) { const h = v => noise(i * 7.13 + v * 31, i * 3.7, v) * 1.2 - .1, m = H.P(i * 2.4, .004 + Math.sqrt(Math.max(0, h(2))) * .115, .001), a = h(4) * 6, t = unit([Math.cos(a), 0, Math.sin(a)]), l = .02 + h(3) * .02, w = .022, e = add(add(m.p, m.n, l * .55), [0, -1, 0], l * .8), j = P.length; for (const x of [m.p, add(m.p, t, w), e, add(e, t, w)]) { P.push(at(F, ...x)); N.push(dirOf(F, ...unit(add(m.n, [0, .6, 0])))); K.push(C[i % C.length].map(c => c * (P.length - j > 2 ? .85 : 1.1))); } I.push(j, j + 1, j + 2, j + 1, j + 3, j + 2, j, j + 2, j + 1, j + 1, j + 2, j + 3); } put(b, { P, N, I }, (p, m, i) => K[i], { rough: .95, both: 1 }); on(b, J, 'body'); }
 /* big ear defenders worn under a cut-away helmet */
 export const cups = (b, J, hex) => { on(b, J, 'head'); carry(b, J.F.head, () => { for (const s of [-1, 1]) { b.lathe([[.001, -.02], [.036, -.02], [.046, -.004], [.043, .016], [.028, .03], [.001, .031]], s * .092, -.01, -.008, hex, { axis: 'x', seg: 12, crease: .8, rough: .6, rz: s < 0 ? Math.PI : 0 }); box(b, .012, .05, .02, s * .106, .045, -.008, BK); } }); const p = [[.1, -.022, .012], [.08, -.06, .066], [.026, -.072, .104]].map(q => at(J.F.head, ...q)); put(b, tubeMesh(p, p.map(() => .004), 4), () => lin(BK), {}); on(b, J, 'body'); };
-/* beret pulled down to the right */
-export function beret(b, J, hex, badge) { on(b, J, 'head'); const f = J.F.head, M = f.clone().multiply(frame([-.012, .062, -.008], 0, -.06, .2)).scale({ x: 1, y: 1, z: 1.12 }); carry(b, M, () => { b.lathe([[.098, -.02], [.101, -.004], [.13, .018], [.136, .034], [.115, .052], [.06, .06], [.001, .061]], 0, 0, 0, [hex, 0, 0, 0, 0, .95], { axis: 'y', seg: 18, crease: 1 }); b.lathe([[.097, -.026], [.103, -.026], [.103, -.006], [.097, -.006]], 0, 0, 0, 0x2a2620, { axis: 'y', seg: 18, crease: .5 }); }); carry(b, f, () => box(b, .03, .035, .008, .04, .078, .118, badge || 0x3a4a6a, { rx: -.1, ry: .3 })); on(b, J, 'body'); }
+/* beret: leather band level round the head, crown pulled down to the right, badge over the left eye */
+export function beret(b, J, hex, badge) {
+  on(b, J, 'head'); const f = J.F.head, K = [[.0865, .112, 0, .034, 0], [.0895, .115, 0, .058, 0], [.113, .137, -.016, .083, .05], [.112, .134, -.019, .098, .05], [.07, .086, -.016, .12, .03], [.004, .004, -.012, .126, .02]];
+  const S = (u, v) => { const t = Math.min(4.999, Math.max(0, v * 5)), i = t | 0, k = t - i, m = K[i].map((q, j) => lerp(q, K[i + 1][j], k)), a = -u * Math.PI * 2, x = Math.sin(a), z = Math.cos(a); return [m[2] + x * m[0], m[3] + m[4] * (x > 0 ? x * .45 : x * 1.1) + (i > 1 ? .004 * Math.sin(a * 5 + v * 9) : 0), -.006 + z * m[1]]; };
+  sheet(b, f, 26, 12, S, hex, { c: [0, .05, 0], rough: .95, shade: (u, v) => (v < .2 ? .32 : .8 + .3 * noise(u * 14, v * 6, 2)) }); carry(b, f, () => box(b, .03, .036, .008, .036, .078, .121, badge || 0x3a4a6a, { rx: -.25, ry: .3 })); on(b, J, 'body');
+}
 /* peaked service cap: wide flat crown, dark band, black peak */
 export function visorCap(b, J, hex, band) {
   on(b, J, 'head'); const f = J.F.head, M = f.clone().scale({ x: 1, y: 1, z: 1.18 }); carry(b, M, () => { b.lathe([[.099, .034], [.1, .072], [.142, .112], [.144, .122], [.128, .134], [.001, .14]], 0, 0, -.006, [hex, 0, 0, 0, 0, .92], { axis: 'y', seg: 20, crease: .6 }); b.lathe([[.1005, .036], [.103, .037], [.103, .068], [.1005, .07]], 0, 0, -.006, band, { axis: 'y', seg: 20, crease: .5 }); });
