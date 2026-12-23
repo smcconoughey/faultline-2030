@@ -4,7 +4,7 @@
 import { gzipSync } from 'node:zlib';
 import { unitModel } from '../src/models_units.js';
 import { bldModel } from '../src/models_bld.js';
-import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel, planeModel } from '../src/models_world.js';
+import { treeGeo, rockGeo, clutterGeo, civModel, pileModel, scrapPile, chuteModel } from '../src/models_world.js';
 import { U, B } from '../src/data.js';
 import { MAPS, BIOMES, buildMap } from '../src/maps.js';
 import { mkRng, clamp } from '../src/util.js';
@@ -16,6 +16,7 @@ import { airshipModel } from '../src/units/airships.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
 import { personModel, NPEOPLE } from '../src/units/people.js';
+import { POWERS, powersModel } from '../src/units/powers_models.js';
 import { lodErrors, simplify, packVerts, packFull, packLod } from './lods.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -180,7 +181,8 @@ export function exportModels() {
     const m = civModel(style, type, cw, cd, v, snow), slab = solid([[new THREE.BoxGeometry(cw - .6, 3, cd - .6), 0x77736a, 0, -1.4]]);
     model(id, { meta: m.meta, parts: [...m.parts, { name: 'found', geo: slab }] });
   }
-  for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
+  /* aircraft and weapons of the commander powers */
+  for (const k of Object.keys(POWERS)) model('pw:' + k, powersModel(k));
   /* packed as a few separate gzip streams of whole models, so the game can unpack them side by side */
   const tris = [0, 0, 0], done = [];
   for (const [id, meta, parts, kind] of list) {

@@ -22,6 +22,7 @@ mod cull;
 mod debrief;
 mod dressing;
 mod firewall;
+mod flights;
 mod fx;
 mod gait;
 mod hosting;
