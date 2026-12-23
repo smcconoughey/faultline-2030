@@ -340,6 +340,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let fields = crate::roadside::fields(w, &list);
     let paths = paths(w, &list);
     let country = crate::roadside::Country::new(w, &list);
+    // Past the border the land goes on as its own mirror image.
+    let inn = |v: f32| if v.abs() > half && !w.sea { v.signum() * 2.0 * half - v } else { v };
     let trodden = |x: f32, z: f32| {
         let near = |p: &&([f32; 2], [f32; 2])| (x - p.0[0].min(p.1[0]) > -3.0) && (x - p.0[0].max(p.1[0]) < 3.0) && (z - p.0[1].min(p.1[1]) > -3.0) && (z - p.0[1].max(p.1[1]) < 3.0);
         let d = paths.iter().filter(near).map(|p| seg(x, z, p.0, p.1)).fold(9.0, f32::min);
@@ -371,7 +373,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let slope = |x: f32, z: f32| ((w.height(x + 1.0, z) - w.height(x - 1.0, z)) / 2.0).hypot((w.height(x, z + 1.0) - w.height(x, z - 1.0)) / 2.0);
     let wash = |x: f32, z: f32| {
         let (ox, oz) = ((no.at(x / 6.0, z / 6.0, 11) - 0.5) * 4.0, (no.at(x / 6.0, z / 6.0, 12) - 0.5) * 4.0);
-        flow.at(x + ox, z + oz)
+        flow.at(inn(x) + ox, inn(z) + oz)
     };
 
     let rows = |n: usize, f: &(dyn Fn(usize) -> Vec<[f32; 4]> + Sync)| -> Vec<[f32; 4]> {
@@ -421,7 +423,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     // Forms too small for the terrain mesh, as heights in metres.
     let open_at = |x: f32, z: f32| {
         let inside = sstep(half + 6.0, half - 2.0, x.abs().max(z.abs())).max(0.6);
-        inside * sstep(-0.2, -2.2, at_road(x, z)) * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.height(x, z))
+        let (x, z, road) = (inn(x), inn(z), at_road(x, z));
+        inside * sstep(-0.2, -2.2, road) * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.height(x, z))
     };
     let form = |x: f32, z: f32| -> f32 {
         let open = open_at(x, z);
@@ -437,7 +440,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             if t < 0.72 { sstep(0.0, 0.72, t) } else { 1.0 - sstep(0.72, 1.0, t) }
         };
         let f = if desert {
-            let sand = 1.0 - alt.at(x, z);
+            let sand = 1.0 - alt.at(inn(x), inn(z));
             let dunes = sstep(0.4, 0.66, no.fbm(x / 62.0, z / 62.0, 41)) * sand;
             let small = sstep(0.35, 0.6, no.fbm(x / 27.0, z / 27.0, 44)) * (0.35 + 0.65 * sand);
             ridge(15.0, 26.0, 46) * 1.05 * dunes + ridge(2.3, 5.0, 52) * 0.13 * small + lumps * (1.0 - dunes * 0.7) * 0.7 - run * 0.75
@@ -468,8 +471,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let f = |a: usize, b: usize| forms[b.min(size - 1) * size + a.min(size - 1)];
         let (dx, dz) = ((f(ix + 1, iz) - f(ix.saturating_sub(1), iz)) / (2.0 * ts), (f(ix, iz + 1) - f(ix, iz.saturating_sub(1))) / (2.0 * ts));
         let lit = ((sun.y - dx * sun.x - dz * sun.z) / (1.0 + dx * dx + dz * dz).sqrt() / sun.y).clamp(0.4, 1.75);
-        let h = w.height(x, z);
-        let pr = (h - h4.at(x, z)) * 0.65 + (h - h11.at(x, z)) * 0.35;
+        let (u, t) = (inn(x), inn(z));
+        let h = w.height(u, t);
+        let pr = (h - h4.at(u, t)) * 0.65 + (h - h11.at(u, t)) * 0.35;
         let open = open_at(x, z);
         let (m1, m2, m3) = (no.fbm(x / 74.0, z / 74.0, 61), no.fbm(x / 23.0, z / 23.0, 65), no.fbm(x / 6.5, z / 6.5, 69));
         let water = wash(x, z);
@@ -507,12 +511,12 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mul3(c, mix3([1.0; 3], [0.8, 0.92, 0.94], sstep(0.42, 0.33, p2 + wob) * 0.8));
             // Bare earth keeps to its own brown.
             let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;
-            let bare = f32::from(splat[(k(z) * sp + k(x)) * 4]) / 255.0;
+            let bare = f32::from(splat[(k(t) * sp + k(u)) * 4]) / 255.0;
             let l = lum(c);
             c = mix3(c, [l * 0.95, l * 0.92, l * 0.88], bare * 0.75);
             // Parcels of mown grass, corn, clover and ploughland, longer and
             // darker along their edges.
-            if let Some(p) = country.at(x, z) {
+            if let Some(p) = country.at(u, t) {
                 let k = sstep(0.4, 1.3, p.edge + (m3 - 0.5) * 0.9) * open;
                 let row = |len: f32| (p.across * std::f32::consts::TAU / len).sin();
                 let t = match p.under {

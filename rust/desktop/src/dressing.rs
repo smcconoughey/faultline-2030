@@ -859,7 +859,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     {
         let (lush, dry): (&[&str], &[&str]) = match biome {
             "desert" => (
-                &["env:grass_patch", "env:desert_bush", "env:grass_patch"],
+                &["env:grass_patch", "env:desert_bush"],
                 &["env:grass_patch"],
             ),
             "winter" => (&["env:grass_tall"], &["env:grass_tall"]),
@@ -922,7 +922,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
                     let id = if id == "env:grass_patch" { crate::flora::meadow(bare, x, z) } else { id };
                     let s = if id.starts_with("env:grass") {
-                        0.78 + hash(gx, gz, 16) * 0.68
+                        (0.78 + hash(gx, gz, 16) * 0.68) * if biome == "desert" { 0.66 } else { 1.0 }
                     } else if id == "env:desert_bush" {
                         0.55 + hash(gx, gz, 16) * 0.45
                     } else {

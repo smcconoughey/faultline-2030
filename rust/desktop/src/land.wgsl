@@ -300,9 +300,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let out_m = max(abs(p.x), abs(p.y)) - hm;
   let inside = 1.0 - i.skirt;
   let edge = smoothstep(9.0, 0.0, out_m);
-  let suv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  // The land past the border mirrors the land inside it.
+  let suv = 1.0 - abs(1.0 - abs(p * g.misc.y + 0.5));
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
-  let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(edge, edge, inside, inside);
+  let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
   let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
   // Which way the nearest road runs across, before any branching.
@@ -334,7 +335,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   }
   var bare = 0.0;
   let mulch = textureSampleLevel(t_h, s_clamp, suv, 0.0);
-  let bed = mulch.a * edge * 0.8 * f32(!is_snow);
+  let bed = mulch.a * inside * 0.8 * f32(!is_snow);
   let earth = max(sp.r, bed);
   if (earth > 0.01) {
     let q = lay(1, p, gx.xz, gy.xz, near);
@@ -395,6 +396,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       r = mix(r, l0.r, drift * 0.7);
     } else if (is_sand) {
       let blown = smoothstep(0.42, 0.62, wear);
+      // Dusted over, so it takes the colour of the sand.
+      c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6);
       c = mix(c, l0.a * 0.96, max(blown * 0.62, crack * 0.6));
     } else {
       let grime = smoothstep(0.45, 0.7, na.a * 0.6 + nb.r * 0.4);
@@ -458,7 +461,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
       pert += vec3(ax.x, 0.0, ax.y) * fall * 0.3;
       let grit = smoothstep(-1.75, -0.7, ragged) * (1.0 - town);
-      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), 0.45) * (0.62 + 0.8 * nb.a);
+      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.45, 0.85, is_sand)) * (0.62 + 0.8 * nb.a);
       col = mix(col, stone, grit * (0.6 + 0.4 * nb.b));
       pert = mix(pert, vec3(nb.r - 0.5, 0.0, nb.a - 0.5) * 0.9, grit * 0.7);
       rg = mix(rg, 0.9, grit);
@@ -472,6 +475,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let kerb = smoothstep(-0.42 - aa, -0.42 + aa, e0);
         c = mix(c, c * 1.22, kerb);
         c = c * (1.0 - 0.45 * smoothstep(-0.14, 0.02, e0));
+        if (is_sand) {
+          c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.55);
+        }
         if (!green) {
           c = mix(c, l0.a * 0.95, smoothstep(0.46, 0.62, wear) * 0.7);
         }
