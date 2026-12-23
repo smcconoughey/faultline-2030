@@ -242,8 +242,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let hard = step(0.45, h31(vec3(id, 9.0, 2.0)));
   let px = (abs(gx.y) + abs(gy.y)) / thick;
   let fine = 1.0 - smoothstep(0.25, 0.8, px);
-  let shelf = smoothstep(0.7, 0.92, f) * hard * fine;
-  let under = smoothstep(0.24, 0.0, f) * fine;
+  // Beds come and go along the face.
+  let run = smoothstep(0.36, 0.62, na.r * 0.6 + na.a * 0.4);
+  let shelf = smoothstep(0.7, 0.92, f) * hard * fine * (0.35 + 0.65 * run);
+  let under = smoothstep(0.3, 0.0, f) * fine * run;
   let face = 1.0 - smoothstep(0.55, 0.9, wn.y);
   // Hard beds stand forward: shift the photo with the view.
   let vt = v - wn * dot(v, wn);
@@ -281,7 +283,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   var o: Rock;
   let bed = mix(vec3(0.7, 0.67, 0.66), vec3(1.24, 1.16, 1.06), tone);
   let runnel = 0.86 + 0.28 * na.b;
-  o.a = a * mix(vec3(1.0), bed, 0.35 + 0.65 * face) * mix(1.0, runnel, face) * (1.0 - 0.5 * under * face) * (1.0 + 0.32 * shelf * face);
+  o.a = a * mix(vec3(1.0), bed, 0.35 + 0.65 * face) * mix(1.0, runnel, face) * (1.0 - 0.36 * under * face) * (1.0 + 0.32 * shelf * face);
   o.p = p * 1.35 + vec3(0.0, (shelf * 0.9 - under * 0.55) * face, 0.0);
   o.r = r;
   o.shelf = shelf * face;
@@ -452,7 +454,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let q = lay(4, p, gx.xz, gy.xz, near);
       let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y);
       let ditch = smoothstep(-3.7, -2.7, e0) * smoothstep(-1.5, -2.3, e0) * open * (0.5 + 0.7 * na.b);
-      col = col * mix(vec3(1.0), select(vec3(0.72, 0.76, 0.66), vec3(0.8, 0.8, 0.82), !green), ditch * 0.75);
+      col = col * mix(vec3(1.0), select(vec3(0.72, 0.76, 0.66), vec3(0.8, 0.8, 0.82), !green), ditch * 0.75 * smoothstep(0.3, 0.6, na.a));
       let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
       pert += vec3(ax.x, 0.0, ax.y) * fall * 0.3;
       let grit = smoothstep(-1.75, -0.7, ragged) * (1.0 - town);
@@ -672,7 +674,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let band = depth + (c1.r - 0.5) * 0.5;
   var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * 1.35, g.shallow.rgb, smoothstep(0.0, 0.9, band));
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
-  col = mix(col, g.deep.rgb * 0.82, smoothstep(1.9, 4.6, band));
+  col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band + (big.g - 0.5) * 2.4));
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.07 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   let r = reflect(-vd, n);
@@ -696,8 +698,8 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
   let cell = floor(p * 1.7);
   let tw = fract(h31(vec3(cell, 4.0)) + t * 0.6);
-  let glint = step(0.93, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.42, 0.1, length(fract(p * 1.7) - 0.5));
-  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * mix(0.25, 0.9, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
+  let glint = step(0.9, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.24, 0.06, length(fract(p * 1.7) - 0.5)) * smoothstep(0.55, 0.9, rs);
+  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * sea * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * 0.42 * spec * cl;
   col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
   // Foam: thin lines that follow the beach as they come in, then the wash.

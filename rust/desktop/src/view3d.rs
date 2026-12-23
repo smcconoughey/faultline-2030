@@ -1401,8 +1401,8 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 continue;
             }
             let n = |l: f32, s: u32| crate::dressing::vnoise(x / l, z / l, s);
-            let gully = 1.0 - (n(11.0, 707) * 1.5 + n(4.7, 708) * 0.5 - 1.0).abs();
-            let back = (sstep(0.5, 0.95, gully) * 4.6 + n(5.3, 709) * 2.2) * k;
+            let gully = sstep(0.5, 0.74, n(9.5, 707) * 0.72 + n(4.3, 708) * 0.28);
+            let back = (gully * 7.5 + n(3.9, 709) * 1.6) * k;
             cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back));
         }
     }
@@ -1447,7 +1447,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 let r2 = 1.0 - (n2 * 2.0 - 1.0).abs();
                 let buttress = (r1 * r1 * 0.65 + r2 * r2 * 0.35 - 0.42) * 1.35;
                 let hw = h0 + (n1 - 0.5) * 1.8 + (n2 - 0.5) * 0.65;
-                let terrace = ((hw * 2.15).sin() * 0.3 + (hw * 4.6).sin() * 0.10) * (0.25 + n2);
+                let terrace = ((hw * 2.15).sin() * 0.26 + (hw * 4.6).sin() * 0.08) * sstep(0.35, 0.75, n2);
                 let rim_m = sstep(0.28, 0.70, sl) * (1.0 - sstep(0.95, 1.6, sl));
                 let rim_crag = ((n1 - 0.5) * 1.15 + (n2 - 0.5) * 0.65 + (n3 - 0.5) * 0.25) * rim_m;
                 // Gullies and spurs down banks too steep to climb, so no hill
