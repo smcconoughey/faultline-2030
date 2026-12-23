@@ -1713,7 +1713,7 @@ struct FxV {
       // A hard bright lip with dust dragged along behind it.
       let lip = smoothstep(0.82, 0.945, r) * smoothstep(1.0, 0.955, r);
       let wake = smoothstep(0.3, 0.92, r) * smoothstep(1.0, 0.92, r);
-      a = lip * (0.5 + 0.7 * n) + wake * wake * 0.42 * smoothstep(0.25, 0.75, n);
+      a = lip * smoothstep(0.15, 0.7, n) + wake * wake * 0.5 * smoothstep(0.25, 0.75, n);
     } else {
       a = pow(smoothstep(0.5, 0.97, r), 3.0) * smoothstep(1.0, 0.972, r) * (0.6 + 0.6 * n);
     }
