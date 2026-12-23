@@ -5,7 +5,7 @@ import { TANK, IFV, SPG } from './armor.js';
 import { TRUCK } from './wheeled.js';
 import { DOZER, frame, blade, PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, spare, flat, chunk, blk, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, barrel2, kord, cannon, auto, pane, raise, tiles, skirt, onq, tub, grow, rod, net, bank, slats } from './east_kit.js';
 
-const CG = flat(0x525d47, .5, .35), K = .79, CAP = flat(0xb9bbb2, .5, .1), FACE = flat(0x3b423b, .45, .25);
+const CG = flat(0x566138, .5, .35), K = .79, CAP = flat(0xb9bbb2, .5, .1), FACE = flat(0x3b423b, .45, .25);
 /* cluster of capped launch tubes: rows by cols at x, y, z, length l, aimed forward and slightly up */
 const tubes = (b, x, y, z, rows, cols, r, l, o = {}) => { for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const X = x + (j - (cols - 1) / 2) * r * 2.35, Y = y + (i - (rows - 1) / 2) * r * 2.35; b.lathe([[.001, -l / 2], [r * .9, -l / 2], [r, -l * .44], [r, l * .44], [r * .92, l / 2], [.001, l / 2]], X, Y, z, o.col || 'p', { seg: o.seg || 10, crease: .5 }); b.cyl(r * .86, .02, X, Y, z + l / 2 + .006, o.cap || CAP, { rx: HP, seg: o.seg || 10 }); for (const q of [-.25, .25]) b.lathe([[r, -.02], [r * 1.08, -.015], [r * 1.08, .015], [r, .02]], X, Y, z + q * l, PDD, { seg: 10, crease: .5 }); } };
 /* six barrels in a ring with their clamps, pointing +Z */

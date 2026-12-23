@@ -482,7 +482,7 @@ impl Game {
         };
         let orders = f["bos"].as_array().cloned().unwrap_or_default();
         let pick = (self.bot_random() * orders.len() as f64) as usize;
-        let build_order = orders
+        let mut build_order: Vec<String> = orders
             .get(pick)
             .and_then(Value::as_array)
             .map(|o| {
@@ -492,6 +492,26 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
+        // A general's bot opens towards the machines only that general has:
+        // whatever trains them comes right after the first factory, and what
+        // the signature machine still needs right after the tech building.
+        if let Some(sig) = catalog.general(&self.players[owner].general).and_then(|g| g["sig"].as_str()) {
+            let home = ["airfield", "factory", "barracks"].into_iter().find(|r| {
+                f["trains"][*r].as_array().is_some_and(|l| l.iter().any(|v| v == sig))
+            });
+            let need = catalog.unit(sig).and_then(|u| u["req"].as_str());
+            for (role, after) in home.map(|r| (r, "factory")).into_iter().chain(need.map(|r| (r, "tech"))) {
+                let place = |b: &[String], r: &str| b.iter().position(|x| x == r);
+                let at = place(&build_order, after).map_or(1, |i| i + 1);
+                match place(&build_order, role) {
+                    Some(i) if i <= at => continue,
+                    Some(i) => _ = build_order.remove(i),
+                    None if !can(role) => continue,
+                    None => {}
+                }
+                build_order.insert(at.min(build_order.len()), role.to_owned());
+            }
+        }
         // One doctrine for the match, never the safe one (JS `A.pick`),
         // weighted by each option's `bot` value so a nation's bot leans on
         // its real-world doctrine (missing weight = 1).
@@ -1137,6 +1157,7 @@ impl Game {
         let (bw_cap, bw_used) = self.bandwidth(owner);
         if army.len() + jets.len() < cap {
             let per_building = if d.prod > 1.0 { 2 } else { 1 };
+            let general = self.players[owner].general.clone();
             for b in &buildings {
                 if !b.done || b.queue.len() >= per_building || b.role == "hq" {
                     continue;
@@ -1155,6 +1176,9 @@ impl Game {
                     };
                     // Each nation's opening leans the mix its own way.
                     let weight = weight * self.opening_army_w(owner, id);
+                    // And each general leans on the machines nobody else has.
+                    let own = !general.is_empty() && def["gen"] == general.as_str();
+                    let weight = if own { weight * 2.5 } else { weight };
                     if !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) {
                         continue;
                     }
@@ -2482,10 +2506,11 @@ impl Game {
                         let n = fielded.get(unit).copied().unwrap_or(0);
                         let worth = n as f64 * catalog.unit(unit)?["cost"].as_f64()?;
                         if !unit_turn
-                            || worth < 2000.0 + f64::from(cost)
+                            || n < 2
+                            || worth < 2.0 * f64::from(cost)
                             || self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + 1200
+                            || self.players[owner].credits <= cost + 500
                             || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;

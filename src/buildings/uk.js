@@ -6,6 +6,7 @@ import {
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, runway, camnet, wrail } from './parts.js';
 import { stand, sabre, lightgun, stormshadow } from './launchers.js';
+import { skyDish, skyDome, skyRange, skyFence } from './satcom.js';
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
@@ -339,17 +340,10 @@ function strike(b) {
 
 /* ---------- satellite ground station ---------- */
 function intel(b) {
-  /* one very large dish on a brick drum, three radomes on a berm, a control range */
-  const px = 1.75, pz = -1.35; b.at(px, G, pz, 0, () => { b.cyl(2.15, 1.7, 0, .85, 0, BRK, { seg: 24 }); b.cyl(2.22, .3, 0, .15, 0, BRK2, { seg: 24 }); b.cyl(2.3, .16, 0, 1.75, 0, STN, { seg: 24 }); for (let k = 0; k < 8; k++) b.at(0, 0, 0, k * TAU / 8 + .2, () => { b.box(.5, .8, .06, 0, .95, 2.14, WF, FLAT); b.box(.38, .68, .05, 0, .95, 2.17, k % 3 ? GL : WARM); }); b.cyl(1.6, .4, 0, 1.95, 0, 'm', { seg: 20 });
-    const Rr = 3.15; for (const s of [-1, 1]) { bar(b, [s * 1.15, 2.1, -.75], [s * .85, 3.7, -.1], .22, .22, WF); bar(b, [s * 1.15, 2.1, .75], [s * .85, 3.7, -.1], .22, .22, WF); b.cyl(.3, .24, s * .85, 3.7, -.1, 'm', { rz: HP, seg: 12 }); } b.box(1.6, .3, 1.7, 0, 2.2, 0, 'd');
-    b.at(0, 3.7, -.1, [-.82, .5, 0], () => { const d = .95, pr = [[.3, -.1]]; for (let i = 1; i <= 7; i++) pr.push([Rr * i / 7, d * (i / 7) ** 2 - .1]); for (let i = 7; i >= 0; i--) pr.push([Math.max(.001, Rr * i / 7), d * (i / 7) ** 2]); b.lathe(pr, 0, 0, .5, 0xeceae2, { seg: 32, rough: .45 }); b.torus(Rr, .05, 0, 0, .5 + d - .04, 't', { seg: 32 }); b.lathe([[.001, .02], [.62, .045], [.62, .055], [.001, .055]], 0, 0, .5, 't', { seg: 24 }); b.lathe([[.001, -.5], [.8, -.5], [1.0, .1], [.95, .42], [.001, .42]], 0, 0, 0, 0xb4bab8, { seg: 16 });
-      for (let k = 0; k < 12; k++) { const a = k * TAU / 12; bar(b, [Math.cos(a) * .85, Math.sin(a) * .85, .2], [Math.cos(a) * Rr * .92, Math.sin(a) * Rr * .92, .5 + d * .76], .06, .12, 0xb4bab8); } for (let k = 0; k < 4; k++) { const a = k * HP + .78; rod(b, [Math.cos(a) * Rr * .62, Math.sin(a) * Rr * .62, .5 + d * .38], [0, 0, 2.75], .045, 0xb4bab8, 5); } b.cyl(.36, .12, 0, 0, 2.75, 0xeceae2, { rx: HP, seg: 14 }); b.cyl(.2, .5, 0, 0, .78, 'm', { rx: HP, seg: 10, rt: .6 }); b.box(.9, .8, .6, 0, 0, -.55, 'm'); });
-  });
-  /* golf balls */
-  b.at(-3.0, G, -2.9, 0, () => { b.loft([{ at: 0, pts: K.rr(3.8, 3.9, .8, 0, 0, 3) }, { at: .8, pts: K.rr(2.9, 3.0, .6, 0, 0, 3) }], 0, 0, 0, LAWN, { axis: 'y', crease: .9, rough: 1 }); }); b.at(-3.1, G + .75, -3.2, 0, () => { b.cyl(1.05, .4, 0, .15, 0, BRK, { seg: 20 }); b.cyl(1.12, .08, 0, .38, 0, STN, { seg: 20 }); golf(b, 1.32, 1.35); }); b.at(-3.55, G, .05, 0, () => { b.cyl(.85, .5, 0, .25, 0, BRK, { seg: 18 }); b.cyl(.92, .08, 0, .52, 0, STN, { seg: 18 }); golf(b, 1.05, 1.3); }); 
-  /* control range */
-  P(b, -2.3, 3.0, 0, () => { gable(b, 4.4, 2.3, 2.0, 1.0); b.at(-.4, 0, 1.15, 0, () => sash(b, 3.0, 4, 1.15, { w: .44, h: .74, lit: 1, lin: 0 })); b.at(1.6, 0, 1.15, 0, () => { b.box(.86, 1.7, .08, 0, .85, .02, WF, FLAT); b.box(.66, 1.54, .06, 0, .78, .06, DGN); }); for (const s of [-1, 1]) b.at(s * 2.2, 0, 0, s * HP, () => sash(b, 1.6, 2, 1.15, { w: .4, h: .7, lin: 0 })); pots(b, -1.9, 2.8, 0, .9, 2, HP); const [y, z, rx] = slope(2.3, 2.0, 1.0, .72); b.box(1.7, .05, .8, .3, y + .05, z, 't', { rx, bevel: .015 }); });
-  P(b, 2.6, 3.4, 0, () => genset(b)); P(b, 4.0, 3.2, .5, () => dish(b, .75, .8, WF)); lawn(b, 2.0, .9, 1.4, 4.4); b.tube([[2.2, G + .06, 2.4], [2.0, G + .06, 1.6], [1.8, G + .3, .7]], .05, 'k', { seg: 4 }); P(b, 4.6, 4.6, -2.4, () => light(b, 3.8)); P(b, -4.6, 1.5, 1.6, () => light(b, 3.8)); hedge(b, 2.6, 4.7, .6, HP, .5);
+  /* Oakhanger: the 14 m dish, a radome behind it, brick range and cranked-post fence */
+  const k = .4, px = 1.2, pz = -1.35, st = (fn, x, z, a, o) => stand(b, G + .03, k, a, fn, { x, z, grime: .2, ...o }); lawn(b, 9.6, 1.0, 0, 4.35); b.box(2.6, .05, 8.4, 3.5, G + .03, -.5, ASPH, { rough: .95, bevel: 0 }); b.box(6.9, .05, 8.2, -1.25, G + .025, -.6, GRVL, { rough: 1, bevel: 0 });
+  st(skyDish, px, pz, .5, { fixed: true }); st(skyDome, -2.65, -2.6, 0); st(skyRange, -2.3, 2.35, 0); st(b => skyFence(b, 23.4), 0, 4.0, 0);
+  P(b, 3.85, -4.1, HP, () => genset(b)); P(b, 4.6, 3.2, -2.4, () => light(b, 2.9)); P(b, -4.7, .4, 1.6, () => light(b, 2.9)); hedge(b, 2.4, 4.75, .2, HP, .4);
   b.meta.h = 7; b.meta.pad = [px, G + .66, pz];
 }
 

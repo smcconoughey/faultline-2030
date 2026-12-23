@@ -45,7 +45,7 @@ export const F = {
   },
   meridian: {
     key: 'meridian', traits: ['dark', 'grid'], heavyCost: .9, powers: ['dongfeng', 'levy', 'heist', 'hgv'], name: 'China', short: 'China', force: 'PLA Western Expeditionary Group', answer: 'Stay together. Formations, an air-defense umbrella that reaches and industry that outbuilds. You win by staying together.', ui: '#d9544a', usesPower: true,
-    paint: [0x8d9c62, 0xc9bb8a, 0x4c5c3e], pat: 1, dark: 0x23281d, accent: 0xb9382c,
+    paint: [0x596834, 0x3a4e37, 0x8f6f4d], pat: 1, dark: 0x23281d, accent: 0xb9382c,
     blurb: 'People\'s Liberation Army. Industrial mass and systems warfare. Vehicles cost 10% less, shipyards build 20% faster and air defense reaches 10% farther, but an army untested in war gains veterancy 25% slower. Command Tracks make the formations around them fight harder, the grid can be overcharged once a Design Bureau stands, and the economy snowballs if left alone.',
     names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'm_dozer', hauler: 'm_truck',
