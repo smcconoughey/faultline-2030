@@ -1398,7 +1398,7 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
     let mut ups: Vec<&serde_json::Value> = cat::cat()
         .unit_upgrades(f.key())
         .iter()
-        .filter(|u| cat::s(u, "bld") == role && !pl.upgrades.contains(cat::s(u, "id")))
+        .filter(|u| cat::s(u, "bld") == role && !pl.upgrades.contains(cat::s(u, "id")) && g.only_under(me, u).is_none())
         .collect();
     ups.sort_by_key(|u| {
         let unit = cat::s(u, "unit");

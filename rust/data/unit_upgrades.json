@@ -12,7 +12,8 @@
   "c_switch": "factory",
   "m_micro": "wolfbay",
   "a_wave": "tech",
-  "c_cargo": "airfield"
+  "c_cargo": "airfield",
+  "a_hornet": "factory"
  },
  "units": {
   "c_dozer": [
@@ -1249,7 +1250,7 @@
    {
     "name": "Vallon Detectors",
     "desc": "Royal Engineers detect hidden units 40% farther.",
-    "det": 1.4
+    "det": 22
    },
    {
     "name": "Field Repair Kit",
@@ -1326,7 +1327,7 @@
     "name": "Orion Sensor Upgrade",
     "desc": "Ajax see 20% farther and detect hidden units 25% farther.",
     "sight": 1.2,
-    "det": 1.25
+    "det": 32
    },
    {
     "name": "40 mm Programmable Rounds",
@@ -1457,7 +1458,7 @@
     "name": "SeaSearch Radar",
     "desc": "Protectors see 20% farther and detect hidden units 20% farther.",
     "sight": 1.2,
-    "det": 1.2
+    "det": 43
    }
   ],
   "b_p2000": [
@@ -1655,7 +1656,7 @@
     "name": "Wideband Emitters",
     "desc": "Krasukhas see 25% farther and detect hidden units 25% farther.",
     "sight": 1.25,
-    "det": 1.25
+    "det": 30
    },
    {
     "name": "Hardened Shelters",
@@ -1673,7 +1674,7 @@
    {
     "name": "Laser Designator",
     "desc": "Orlans detect hidden units 30% farther.",
-    "det": 1.3
+    "det": 39
    }
   ],
   "r_lancet": [
@@ -2166,6 +2167,255 @@
     "desc": "Kongbangs move 15% faster and take 15% less damage.",
     "speed": 1.15,
     "armor": 0.85
+   }
+  ],
+  "c_b21": [
+   {
+    "name": "BLU-137 Penetrators",
+    "desc": "Raider bombs deal 20% more damage, and 20% more again against buildings.",
+    "dmg": 1.2,
+    "vsBld": 1.2
+   },
+   {
+    "name": "Full Weapons Bay",
+    "desc": "Raiders carry a second stick of bombs per sortie.",
+    "ammo": 1
+   }
+  ],
+  "c_abv": [
+   {
+    "name": "Fast Reload Hoist",
+    "desc": "Shredders ready the next line charge 30% faster.",
+    "rof": 1.3
+   },
+   {
+    "name": "ARAT Reactive Tiles",
+    "desc": "Shredders get reactive armor: one missile or rocket hit in 12 s does a quarter of its damage (not tandem or top attack).",
+    "era": 1
+   }
+  ],
+  "c_dap": [
+   {
+    "name": "AGM-179 JAGM",
+    "desc": "Black Hawk missiles deal 15% more damage and reach 10% farther.",
+    "dmg": 1.15,
+    "range": 1.1
+   },
+   {
+    "name": "Ballistic Floor Panels",
+    "desc": "Black Hawks gain 15% health and take 30% less damage from bullets.",
+    "hp": 1.15,
+    "bullet": 0.7
+   }
+  ],
+  "m_99a": [
+   {
+    "name": "DTC10-125 Sabot",
+    "desc": "Type 99As deal 10% more damage, and 15% more again against heavy armor.",
+    "dmg": 1.1,
+    "vsHeavy": 1.15
+   },
+   {
+    "name": "GL-6 Active Protection",
+    "desc": "Type 99As get an active protection system that shoots down one missile or drone every 10 s.",
+    "aps": 1
+   }
+  ],
+  "m_aft10": [
+   {
+    "name": "Longer Fiber Spool",
+    "desc": "Red Arrow-10 missiles reach 12% farther.",
+    "range": 1.12
+   },
+   {
+    "name": "Practiced Crews",
+    "desc": "Red Arrow-10s reload 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "m_kj500": [
+   {
+    "name": "Refueling Probe",
+    "desc": "KJ-500s fly 15% faster and gain 15% health.",
+    "speed": 1.15,
+    "hp": 1.15
+   },
+   {
+    "name": "Digital Array Radar",
+    "desc": "KJ-500s see 20% farther and find hidden units within 54.",
+    "sight": 1.2,
+    "det": 54
+   }
+  ],
+  "a_hive": [
+   {
+    "name": "Welded Container",
+    "desc": "Hive Trucks gain 25% health.",
+    "hp": 1.25
+   },
+   {
+    "name": "Rooftop Antenna",
+    "desc": "Hive Trucks see 30% farther and move 10% faster.",
+    "sight": 1.3,
+    "speed": 1.1
+   }
+  ],
+  "a_hornet": [
+   {
+    "name": "Overclocked Motors",
+    "desc": "Hornets fly 15% faster and see 15% farther.",
+    "speed": 1.15,
+    "sight": 1.15
+   },
+   {
+    "name": "Shaped Charges",
+    "desc": "Hornets deal 20% more damage, and 20% more again against heavy armor.",
+    "dmg": 1.2,
+    "vsHeavy": 1.2
+   }
+  ],
+  "a_iram": [
+   {
+    "name": "Bigger Cylinders",
+    "desc": "Lob Truck rockets deal 15% more damage over 10% more ground.",
+    "dmg": 1.15,
+    "splash": 1.1
+   },
+   {
+    "name": "Longer Rails",
+    "desc": "Lob Trucks reach 15% farther.",
+    "range": 1.15
+   }
+  ],
+  "a_bike": [
+   {
+    "name": "PG-7VR Tandem Rounds",
+    "desc": "Raider Bikes deal 15% more damage, and 20% more again against heavy armor.",
+    "dmg": 1.15,
+    "vsHeavy": 1.2
+   },
+   {
+    "name": "Tuned Engines",
+    "desc": "Raider Bikes move 15% faster and gain 15% health.",
+    "speed": 1.15,
+    "hp": 1.15
+   }
+  ],
+  "b_rch": [
+   {
+    "name": "Vulcano 155 Rounds",
+    "desc": "RCH 155s reach 15% farther.",
+    "range": 1.15
+   },
+   {
+    "name": "Uprated Autoloader",
+    "desc": "RCH 155s reload 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "b_shroud": [
+   {
+    "name": "Passive Emitter Locator",
+    "desc": "StormShrouds see 25% farther and find hidden units within 36.",
+    "sight": 1.25,
+    "det": 36
+   },
+   {
+    "name": "Low-Signature Skin",
+    "desc": "StormShrouds gain 40% health and fly 10% faster.",
+    "hp": 1.4,
+    "speed": 1.1
+   }
+  ],
+  "b_bush": [
+   {
+    "name": "Spall Liners",
+    "desc": "Bushmasters gain 15% health and take 20% less damage from explosions.",
+    "hp": 1.15,
+    "blast": 0.8
+   },
+   {
+    "name": ".50 Cal SLAP Rounds",
+    "desc": "Bushmasters deal 25% more damage.",
+    "dmg": 1.25
+   }
+  ],
+  "r_bmpt": [
+   {
+    "name": "3UBR11 Sabot Rounds",
+    "desc": "Terminators deal 12% more damage, and 15% more again against heavy armor.",
+    "dmg": 1.12,
+    "vsHeavy": 1.15
+   },
+   {
+    "name": "Relikt Reactive Armor",
+    "desc": "Terminators get reactive armor: one missile or rocket hit in 12 s does a quarter of its damage (not tandem or top attack).",
+    "era": 1
+   }
+  ],
+  "r_tyulpan": [
+   {
+    "name": "Smelchak Laser Rounds",
+    "desc": "Tyulpans deal 15% more damage, and 15% more again against buildings.",
+    "dmg": 1.15,
+    "vsBld": 1.15
+   },
+   {
+    "name": "Gagara Rocket Mines",
+    "desc": "Tyulpans reach 20% farther.",
+    "range": 1.2
+   }
+  ],
+  "r_bmd4": [
+   {
+    "name": "Arkan Gun Missiles",
+    "desc": "BMD-4Ms reach 10% farther and deal 10% more damage.",
+    "range": 1.1,
+    "dmg": 1.1
+   },
+   {
+    "name": "Add-On Armor",
+    "desc": "BMD-4Ms gain 25% health.",
+    "hp": 1.25
+   }
+  ],
+  "k_m1991": [
+   {
+    "name": "Guided 240 mm Rockets",
+    "desc": "M-1991 rockets deal 12% more damage and reach 8% farther.",
+    "dmg": 1.12,
+    "range": 1.08
+   },
+   {
+    "name": "Reload Trucks",
+    "desc": "M-1991s reload 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "k_md500": [
+   {
+    "name": "Tandem Warheads",
+    "desc": "MD 500 missiles deal 20% more damage.",
+    "dmg": 1.2
+   },
+   {
+    "name": "Low-Level Crews",
+    "desc": "MD 500s fly 15% faster and gain 20% health.",
+    "speed": 1.15,
+    "hp": 1.2
+   }
+  ],
+  "k_hs17": [
+   {
+    "name": "Hardened Transporter",
+    "desc": "Hwasong-17s gain 35% health.",
+    "hp": 1.35
+   },
+   {
+    "name": "Heavy Reentry Vehicle",
+    "desc": "Hwasong-17s deal 15% more damage over 15% more ground.",
+    "dmg": 1.15,
+    "splash": 1.15
    }
   ]
  },
