@@ -828,7 +828,8 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         // Power.
         let uses_power = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
         if uses_power {
-            let l = txt("Power", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
+            let short = pl.low_power && theme::shapes();
+            let l = txt(if short { "Low power" } else { "Power" }, font(W::Regular, 11.0), if short { theme::TX } else { theme::DIM }).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
             let bar = Rect::from_min_size(pos2(l.right() + 8.0, cy - 4.5), Vec2::new(130.0, 9.0));
             p.rect_filled(bar, 0.0, hex(0x05080b));
             theme::ring(p, bar, 0.0, 1.0, theme::LINE);
@@ -841,7 +842,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             );
             let ux = inner.left() + inner.width() * pl.power_use as f32 / mx;
             p.rect_filled(Rect::from_min_max(pos2(ux - 1.0, bar.top() - 3.0), pos2(ux + 1.0, bar.bottom() + 3.0)), 0.0, Color32::WHITE);
-            let t = txt(&format!("{} / {}{}", pl.power_use, pl.power, if pl.low_power && theme::shapes() { "  LOW" } else { "" }), font(W::Regular, 11.0), theme::DIM)
+            let t = txt(&format!("{} / {}", pl.power_use, pl.power), font(W::Regular, 11.0), theme::DIM)
                 .spaced(0.08)
                 .paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
             x = t.right() + 18.0;

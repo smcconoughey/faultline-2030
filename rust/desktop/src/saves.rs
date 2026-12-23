@@ -457,14 +457,8 @@ pub fn load_screen(ui: &mut egui::Ui, screen: Rect, entries: &mut Option<Vec<Ent
             let clip = p.with_clip_rect(Rect::from_min_max(row.min, pos2(row.right() - 200.0, row.bottom())));
             let tc = if old.is_some() { theme::DIM } else { theme::TX };
             let nr = txt(&h.name, font(W::Bold, 14.5), tc).paint(&clip, pos2(row.left() + 12.0, row.top() + 9.0), Align2::LEFT_TOP);
-            let tag = match (&old, h.kind) {
-                (Some(_), _) => Some(("Another version", theme::bad())),
-                (None, Kind::Auto) => Some(("Automatic", theme::DIM)),
-                (None, Kind::Quick) => Some(("Quick", theme::DIM)),
-                _ => None,
-            };
-            if let Some((t, c)) = tag {
-                txt(t, font(W::Bold, 10.0), c).spaced(0.12).upper().paint(&clip, pos2(nr.right() + 12.0, nr.center().y), Align2::LEFT_CENTER);
+            if old.is_some() {
+                txt("Another version", font(W::Bold, 10.0), theme::bad()).spaced(0.12).upper().paint(&clip, pos2(nr.right() + 12.0, nr.center().y), Align2::LEFT_CENTER);
             }
             let foes = h.foes.iter().map(|f| side_name(f)).collect::<Vec<_>>().join(", ");
             let who = if h.side.is_empty() { format!("Observing {foes}") } else { format!("{} vs {foes}", side_name(&h.side)) };
