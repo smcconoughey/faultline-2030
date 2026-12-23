@@ -2506,10 +2506,11 @@ impl Game {
                         let n = fielded.get(unit).copied().unwrap_or(0);
                         let worth = n as f64 * catalog.unit(unit)?["cost"].as_f64()?;
                         if !unit_turn
-                            || worth < 2000.0 + f64::from(cost)
+                            || n < 2
+                            || worth < 2.0 * f64::from(cost)
                             || self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + 1200
+                            || self.players[owner].credits <= cost + 500
                             || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;
