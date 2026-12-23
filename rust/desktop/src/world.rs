@@ -1367,6 +1367,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();
+    crate::fx::dev::stage(&mut m.world.fx, dt, |x, z| ground(g, x, z));
     m.world.fx.update(dt, |p| floor(g, p));
     {
         // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
@@ -1442,6 +1443,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low_graphics));
     }
+    crate::fx::dev::cost(&sprites, &camera);
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let trail = m.world.trail.frame(dt);

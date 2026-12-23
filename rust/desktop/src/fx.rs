@@ -1012,3 +1012,119 @@ impl Fx {
         out
     }
 }
+
+/// Developer hooks: effects on their own, and what a fight's effects cost.
+pub mod dev {
+    use super::{Fx, Sprite};
+    use crate::view3d::Camera;
+    use faultline_core::DamageKind as D;
+    use glam::Vec3;
+    use std::sync::{Mutex, OnceLock};
+
+    struct Cue {
+        name: String,
+        /// x, z, size, seconds in, heading in degrees.
+        v: [f32; 5],
+        done: bool,
+    }
+
+    /// FL_FX=<name>@<x>,<z>[,<size>[,<secs>[,<heading>]]];...: play those
+    /// effects there, for filming with FL_STEP and FL_FILM.
+    pub fn stage(fx: &mut Fx, dt: f32, ground: impl Fn(f32, f32) -> f32) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        static CUES: Mutex<(Vec<Cue>, f32, u32)> = Mutex::new((Vec::new(), 0.0, 0));
+        if !*ON.get_or_init(|| {
+            let Ok(list) = std::env::var("FL_FX") else { return false };
+            for s in list.split(';') {
+                let (name, at) = s.split_once('@').unwrap_or((s, "0,0"));
+                let mut v = [0.0, 0.0, 3.0, 0.0, 90.0];
+                for (o, t) in v.iter_mut().zip(at.split(',')) {
+                    *o = t.trim().parse().unwrap_or(*o);
+                }
+                CUES.lock().unwrap().0.push(Cue { name: name.trim().into(), v, done: false });
+            }
+            true
+        }) {
+            return;
+        }
+        let mut c = CUES.lock().unwrap();
+        c.2 += 1;
+        if c.2 <= 12 {
+            return;
+        }
+        c.1 += dt;
+        let now = c.1;
+        for q in c.0.iter_mut().filter(|q| !q.done && q.v[3] <= now) {
+            let [x, z, s, at, turn] = q.v;
+            let p = Vec3::new(x, ground(x, z), z);
+            let d = Vec3::new(turn.to_radians().sin(), 0.0, turn.to_radians().cos());
+            let to = |k: f32| Vec3::new(x + d.x * k, ground(x + d.x * k, z + d.z * k), z + d.z * k);
+            let mut shot = |k: f32, kind, splash, inf, h, th, air, fly, round| fx.fired(p, to(k), kind, splash, inf, h, th, air, fly, round);
+            q.done = true;
+            match q.name.as_str() {
+                "gun" => shot(s.max(6.0), D::Cannon, 0.0, false, 1.9, 0.4, false, 0.0, 0),
+                "arty" => shot(60.0, D::Arty, 5.0, false, 2.4, 0.0, false, 4.0, 90_001),
+                "atgm" => shot(s.max(12.0), D::Missile, 0.0, false, 1.6, 0.8, false, 0.0, 0),
+                "rocket" => shot(60.0, D::Rocket, 5.0, false, 2.6, 0.0, false, 3.2, 90_002),
+                "sam" => shot(s.max(10.0), D::Sam, 0.0, false, 2.0, 9.0, true, 0.0, 0),
+                "auto" => shot(s.max(10.0), D::Autocannon, 0.0, false, 1.7, 0.6, false, 0.0, 0),
+                "mg" => shot(s.max(10.0), D::Bullet, 0.0, false, 1.7, 0.2, false, 0.0, 0),
+                "rifle" => shot(s.max(8.0), D::Bullet, 0.0, true, 1.1, 0.2, false, 0.0, 0),
+                "laser" => shot(s.max(10.0), D::Laser, 0.0, false, 2.2, 8.0, true, 0.0, 0),
+                "hit" => fx.landed(p + Vec3::Y * 0.8, D::Cannon, 0.0),
+                "he" => fx.landed(p, D::Arty, s),
+                "emp" => fx.landed(p, D::Emp, s),
+                "drone" => fx.landed(p, D::Kamikaze, s),
+                "blast" => fx.blast(p, s),
+                "tank" => fx.died(p, false, false, s, 0.6, None, false),
+                "house" => fx.died(p, true, false, s, 0.0, None, false),
+                "screen" => fx.smoke_screen(p),
+                _ => {
+                    // Things that go on: hurt vehicles and buildings.
+                    q.done = now > at + 20.0;
+                    match q.name.as_str() {
+                        "hurt1" => fx.hurt(p + Vec3::Y * 1.6, 0.35, false, dt),
+                        "hurt2" => fx.hurt(p + Vec3::Y * 1.6, 0.1, false, dt),
+                        "burn" => fx.hurt(p + Vec3::Y * s, 0.15, true, dt),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// FL_FX_COST: every 20th frame, how many sprites are drawn and how many
+    /// screens' worth of pixels they fill between them.
+    pub fn cost(sprites: &[Sprite], cam: &Camera) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        static N: Mutex<(u32, usize, f32, f32)> = Mutex::new((0, 0, 0.0, 0.0));
+        if !*ON.get_or_init(|| std::env::var_os("FL_FX_COST").is_some()) {
+            return;
+        }
+        let tall = (cam.view_proj.row(1).truncate()).length();
+        let wide = (cam.view_proj.row(0).truncate()).length();
+        let fill: f32 = sprites
+            .iter()
+            .map(|s| {
+                let c = cam.view_proj * Vec3::new(s.pos[0], s.pos[1], s.pos[2]).extend(1.0);
+                if c.w < 2.0 {
+                    return 0.0;
+                }
+                let long = Vec3::new(s.axis[0], s.axis[1], s.axis[2]).length().max(s.pos[3]);
+                let (w, h) = (s.pos[3] * 0.5 * wide / c.w, long * 0.5 * tall / c.w);
+                let (x, y) = (c.x / c.w, c.y / c.w);
+                let span = |a: f32, r: f32| ((a + r).min(1.0) - (a - r).max(-1.0)).max(0.0);
+                span(x, w) * span(y, h) * 0.25
+            })
+            .sum();
+        let mut n = N.lock().unwrap();
+        n.0 += 1;
+        n.1 += sprites.len();
+        n.2 += fill;
+        n.3 = n.3.max(fill);
+        if n.0 == 20 {
+            eprintln!("fx cost: {} sprites, {:.2} screens filled (worst {:.2})", n.1 / 20, n.2 / 20.0, n.3);
+            *n = (0, 0, 0.0, 0.0);
+        }
+    }
+}
