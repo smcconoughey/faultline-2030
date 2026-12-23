@@ -293,3 +293,31 @@ export function stormshadow(b) {
     b.cyl(.09, .012, 0, .285, -.45, 'd', { seg: 10 }); b.box(.2, .02, .34, 0, .25, .35, SSD, { bevel: 0 }); b.box(.012, .06, .05, .325, .06, .1, [0xc0392b, 0, 0, 0, 0, .6], { bevel: 0 });
   });
 }
+
+/* ---------- PTDS aerostat (2,100 cubic metres, 35 m) riding at the mast of its mobile mooring platform; nose at +z ---------- */
+const ENV = [0xf1f1ee, 0, 0, 0, 0, .5], ENV2 = flat(0xd9d9d4, .6, 0), TAN = flat(0xa89266, .75, .05), TAND = flat(0x7d6c4b, .8, .05), LINE = flat(0x5a5a56, .8, 0);
+export function aerostat(b) {
+  const M = 15.5, H = 10.4, A = .065;
+  /* envelope: fat forward, long fine tail, three ribbed fins as an upside-down Y */
+  b.at(0, H, M - .9, [-A, 0, 0], () => {
+    b.lathe([[.001, 0], [1.5, -.5], [2.7, -1.5], [3.9, -3.0], [4.9, -5.0], [5.6, -7.7], [5.8, -10.2], [5.6, -13.5], [5.0, -17.2], [4.05, -21.2], [2.9, -25.2], [2.0, -28.2], [1.2, -30.6], [.6, -31.4], [.001, -31.6]].reverse(), 0, 0, 0, ENV, { seg: 32, crease: 1.2 });
+    for (const [z, r] of [[-5.0, 4.93], [-10.2, 5.83], [-17.2, 5.03], [-23.2, 3.52]]) b.torus(r, .03, 0, 0, z, ENV2, { seg: 32 });
+    for (let k = 0; k < 3; k++) b.at(0, 0, 0, [0, 0, k * PI * 2 / 3], () => { const n = 14, st = (r, z0, z1, t) => { const L = [], R = []; for (let i = 0; i <= n; i++) { const u = i / n, z = z0 + (z1 - z0) * u, w = t * (i === 0 || i === n ? .25 : i % 2 ? 1 : .74); L.push([w / 2, z]); R.push([-w / 2, z]); } return { at: r, pts: L.concat(R.reverse()) }; };
+      b.loft([st(1.2, -31.3, -22.4, 1.3), st(4.0, -31.2, -25.6, 1.05), st(6.5, -31.0, -28.0, .75), st(6.75, -30.7, -28.5, .35)], 0, 0, 0, ENV, { axis: 'y', crease: .9 }); });
+    /* load patches, lines gathering under the belly, valve boxes */
+    for (const s of [-1, 1]) for (const z of [-7, -11, -15]) { const r = z === -15 ? 5.35 : 5.6, a = .25, p = [s * Math.cos(a) * r, -Math.sin(a) * r, z]; bar(b, p, [s * 1.2, -6.4, -10.5], .035, LINE, 4); b.cyl(.28, .06, p[0], p[1], p[2], ENV2, { rz: HP, seg: 8 }); } S2(s => bx(b, .3, .6, .4, s * 5.72, .4, -8.2, ENV2, .04));
+  });
+  /* nose cone frame on its swivel, counterweight ahead of the mast */
+  for (let i = 0; i < 14; i++) { const a = i * PI / 7, c = Math.cos(a) * 2.95, s = Math.sin(a) * 2.95; bar(b, [Math.cos(a) * .3, H + Math.sin(a) * .3, M - .1], [c, H + s, M - 2.55], .07, TAN, 5); } b.torus(2.97, .1, 0, H, M - 2.6, TAN, { seg: 26 }); b.torus(1.6, .06, 0, H, M - 1.35, TAN, { seg: 20 }); b.cyl(.42, .6, 0, H, M, TAN, { rx: HP, seg: 12 }); bx(b, .7, .7, .9, 0, H, M + .5, TAND, .05); chunk(b, [[-.2, H - .1, M + .9], [.2, H - .1, M + .9], [-.2, H + .15, M + .9], [.2, H + .15, M + .9], [-.7, H - .5, M + 2.2], [.7, H - .5, M + 2.2], [-.7, H - .1, M + 2.2], [.7, H - .1, M + 2.2]], TAN, .03);
+  /* lattice mast */
+  for (const x of [-.42, .42]) for (const z of [-.42, .42]) rod(b, [x, 3.1, M + z], [x, H - .3, M + z], .14, .14, TAN); for (let i = 0; i < 7; i++) { const y = 3.4 + i * .95; for (let k = 0; k < 4; k++) b.at(0, y, M, k * HP, () => { rod(b, [-.42, 0, .42], [.42, .95, .42], .07, .07, TAN); rod(b, [-.42, 0, .42], [.42, 0, .42], .07, .07, TAN); }); }
+  /* platform: closed girder with the winch, open front and tail decks, rails, ladder */
+  bx(b, 3.0, 2.0, 7.4, 0, 2.05, 7.7, TAN, .06); for (const s of [-1, 1]) for (const z of [4.4, 6.6, 8.8, 11.0]) b.box(.05, 1.9, .16, s * 1.52, 2.05, z, TAND, { bevel: 0 }); bx(b, 3.4, .16, 13.2, 0, 3.12, 10.2, TAND, .02); bx(b, 3.0, .5, 5.0, 0, 2.75, 13.9, TAN, .04); S2(s => { for (const z of [12.2, 14.2, 16.2]) rod(b, [s * 1.3, 2.6, z], [s * 1.3, 1.2, z - .9], .18, .18, TAN); }); bx(b, 3.2, .16, 7.2, 0, 2.2, .3, TAND, .02); bx(b, 2.6, .5, 6.8, 0, 1.9, .3, TAN, .04);
+  const rail = (x0, z0, x1, z1, y, n) => { for (const h of [.55, 1.05]) rod(b, [x0, y + h, z0], [x1, y + h, z1], .07, .07, TAN); for (let i = 0; i <= n; i++) b.box(.07, 1.05, .07, x0 + (x1 - x0) * i / n, y + .52, z0 + (z1 - z0) * i / n, TAN, { bevel: 0 }); }; S2(s => { rail(s * 1.65, 3.7, s * 1.65, 16.7, 3.2, 7); rail(s * 1.55, -3.2, s * 1.55, 3.6, 2.28, 4); }); rail(-1.65, 16.7, 1.65, 16.7, 3.2, 2); rail(-1.55, -3.2, 1.55, -3.2, 2.28, 2);
+  S2(s => rod(b, [2.0 + s * .22, 0, 15.2], [1.74 + s * .22, 4.1, 15.2], .07, .07, TAND)); for (let i = 0; i < 8; i++) b.box(.44, .05, .06, 1.98 - i * .03, .35 + i * .46, 15.2, TAND, { bevel: 0 });
+  b.cyl(.85, 1.7, 0, 3.95, 7.4, LINE, { rz: HP, seg: 16 }); S2(s => b.cyl(1.05, .12, s * .92, 3.95, 7.4, TAN, { rz: HP, seg: 18 })); bx(b, 1.8, 1.3, 1.3, 0, 3.85, 9.6, TAND, .05);
+  /* two-axle dolly under the front, jacks, sensor under its white cover at the tail, sensor frame below the belly */
+  bx(b, 2.0, .4, 4.0, 0, 1.0, 13.6, TAND, .04); S2(s => { for (const z of [12.7, 14.4]) for (const q of [0, 1]) { b.cyl(.5, .34, s * (1.2 - q * .4), .5, z, BLK, { rz: HP, seg: 14 }); if (!q) b.cyl(.24, .04, s * 1.38, .5, z, TAND, { rz: HP, seg: 10 }); } }); S2(s => { for (const z of [10.6, 4.6, -1.6]) { bar(b, [s * 1.35, .15, z], [s * 1.35, 1.8, z], .14, TAND, 8); bx(b, .8, .14, .8, s * 1.35, .07, z, TAND, .02); } });
+  b.lathe([[.001, 0], [.7, .1], [1.05, .7], [1.1, 1.5], [.85, 2.2], [.001, 2.45]], 0, 2.3, -3.9, ENV2, { axis: 'y', seg: 12, crease: .5 }); bx(b, 1.8, .35, 2.4, 0, 5.05, 3.4, TAND, .04); b.sph(.5, 0, 4.7, 4.1, BLK, { seg: 12 }); bx(b, .9, .7, .9, 0, 4.7, 2.7, ENV2, .05);
+  b.meta.h = 18;
+}
