@@ -109,13 +109,14 @@ pub struct Cover {
 }
 
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
-pub fn ground_cover(w: &World, look: &Look) -> Cover {
+pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
+    let roads = crate::land::roads(id);
+    let fields = crate::roadside::fields(w, &roads);
+    let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
-    let low = crate::prefs::get().low_graphics;
+    let low = crate::prefs::get().low();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let grass_hue = crate::looks::hue(look.grass);
-    let leaf_a = crate::looks::hue(look.leaf_a);
-    let leaf_b = crate::looks::hue(look.leaf_b);
+    let grass_hue = |x: f32, z: f32| crate::flora::tuft(look, land.ground(w, x, z), x, z);
     let rock = w.bio_rgb("rock");
     let mut out = Vec::with_capacity(8192);
     let mut lamps: Vec<[f32; 4]> = Vec::with_capacity(128);
@@ -177,6 +178,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         w.keepouts
             .iter()
             .any(|&(kx, kz, kr)| (x - kx).hypot(z - kz) < kr + pad)
+            || tilled(x, z)
     };
     let on_deck = |x: f32, z: f32| -> bool {
         w.decks.iter().any(|d| d.at(x, z).is_some())
@@ -198,38 +200,15 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         .map(String::as_str)
         .filter(|t| *t != "dead")
         .collect();
-    let pick_tree = |k: f32| -> Option<String> {
+    let pick_tree = |k: f32, x: f32, z: f32| -> Option<&'static str> {
         if living_trees.is_empty() {
             return None;
         }
         let ty = living_trees[(k * living_trees.len() as f32) as usize % living_trees.len()];
-        Some(format!("tree:{ty}"))
+        Some(crate::flora::species(w, ty, x, z))
     };
-    let tree_hue = |k: f32| -> [f32; 4] {
-        if k < 0.45 {
-            leaf_a
-        } else if k < 0.82 {
-            leaf_b
-        } else {
-            [
-                (leaf_a[0] + leaf_b[0]) * 0.5,
-                (leaf_a[1] + leaf_b[1]) * 0.5,
-                (leaf_a[2] + leaf_b[2]) * 0.5,
-                (leaf_a[3] + leaf_b[3]) * 0.5,
-            ]
-        }
-    };
-    let bush_hue = |seed_k: f32| -> [f32; 4] {
-        match biome {
-            "desert" => [0.0; 4],
-            _ => {
-                if seed_k < 0.5 {
-                    leaf_a
-                } else {
-                    leaf_b
-                }
-            }
-        }
+    let bush_hue = |k: f32| -> [f32; 4] {
+        if biome == "desert" { [0.0; 4] } else { crate::flora::leaf(look, "bush", k * 900.0, k * 370.0) }
     };
 
     // =========================================================================
@@ -249,7 +228,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
             }
             // Young sapling beside ~45% of adult trees for multi-age forest canopies.
             if !low && hash(tp.x, tp.z, 197) < 0.45 {
-                if let Some(tid) = pick_tree(hash(tp.x, tp.z, 198)) {
+                if let Some(tid) = pick_tree(hash(tp.x, tp.z, 198), tp.x, tp.z) {
                     let ang = hash(tp.x, tp.z, 199) * TAU;
                     let dist = 2.4 + hash(tp.x, tp.z, 200) * 2.5;
                     let sx = tp.x + ang.cos() * dist;
@@ -273,12 +252,12 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                             * Quat::from_rotation_z(lean_z);
                         put_xform(
                             &mut out,
-                            &tid,
+                            &format!("tree:{tid}"),
                             Vec3::new(sx, sy - 0.12, sz),
                             Vec3::new(sc, sc * (0.9 + hash(sx, sz, 207) * 0.25), sc),
                             rot,
                             [v, v, v, 1.0],
-                            tree_hue(hash(sx, sz, 208)),
+                            crate::flora::leaf(look, tid, sx, sz),
                         );
                     }
                 }
@@ -325,7 +304,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     "tropical" => {
                         if r < 0.55 {
                             let s = 0.95 + hash(tp.x, tp.z, seed + 5) * 0.65;
-                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.92 + hash(tp.x, tp.z, seed + 6) * 0.35, yaw, [v, v, v, 1.0], grass_hue);
+                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.92 + hash(tp.x, tp.z, seed + 6) * 0.35, yaw, [v, v, v, 1.0], grass_hue(x, z));
                         } else if r < 0.88 {
                             let s = 0.88 + hash(tp.x, tp.z, seed + 5) * 0.65;
                             put(&mut out, "env:bush", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.4, yaw, [v, v, v, 1.0], bush_hue(r));
@@ -340,10 +319,10 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                             put(&mut out, "env:bush", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.38, yaw, [v, v, v, 1.0], bush_hue(r));
                         } else if r < 0.64 {
                             let s = 0.82 + hash(tp.x, tp.z, seed + 5) * 0.54;
-                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.3, yaw, [v, v, v, 1.0], grass_hue);
+                            put(&mut out, "env:fern_cluster", x, y - 0.04, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.3, yaw, [v, v, v, 1.0], grass_hue(x, z));
                         } else if r < 0.86 {
                             let s = 0.92 + hash(tp.x, tp.z, seed + 5) * 0.58;
-                            put(&mut out, "env:grass_patch", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.4, yaw, [v, v, v, 1.0], grass_hue);
+                            put(&mut out, "env:grass_patch", x, y - 0.05, z, s, 0.88 + hash(tp.x, tp.z, seed + 6) * 0.4, yaw, [v, v, v, 1.0], grass_hue(x, z));
                         } else {
                             let s = 0.70 + hash(tp.x, tp.z, seed + 5) * 0.42;
                             let id = if r < 0.93 { "env:stump" } else { "env:log" };
@@ -411,7 +390,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
 
             // (a) Ornamental town yard trees (real map tree models at 0.55..0.85 scale!)
             if residential && !low && hash(c.x, c.z, 359) < 0.85 {
-                if let Some(tid) = pick_tree(hash(c.x, c.z, 360)) {
+                if let Some(tid) = pick_tree(hash(c.x, c.z, 360), c.x, c.z) {
                     for corner in 0..4 {
                         let k_c = ((ci + corner) % 4) as i32;
                         let sx = if k_c % 2 == 0 { 1.0 } else { -1.0 };
@@ -429,12 +408,12 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                                 * Quat::from_rotation_z(lean_z);
                             put_xform(
                                 &mut out,
-                                &tid,
+                                &format!("tree:{tid}"),
                                 Vec3::new(pos.x, y - 0.12, pos.z),
                                 Vec3::new(sc, sc * (0.92 + hash(pos.x, pos.z, 376) * 0.22), sc),
                                 rot,
                                 [v, v, v, 1.0],
-                                tree_hue(hash(pos.x, pos.z, 377)),
+                                crate::flora::leaf(look, tid, pos.x, pos.z),
                             );
                             break;
                         }
@@ -586,6 +565,27 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     }
                 }
             }
+        }
+    }
+
+    // Fields, parked cars, boats on the beach.
+    {
+        let mut free = |x: f32, z: f32, rad: f32| {
+            let ok = in_bounds(x, z, 7.0)
+                && !in_start(x, z, 50.0)
+                && !in_keepout(x, z, rad + 0.5)
+                && !on_deck(x, z)
+                && !hits_civ(w, x, z, rad * 0.75)
+                && !near_tree(x, z, rad + 0.3)
+                && slope(x, z) < 0.6
+                && placed.iter().all(|&(px, pz, pr)| (x - px).hypot(z - pz) > pr + rad * 0.8);
+            if ok {
+                placed.push((x, z, rad));
+            }
+            ok
+        };
+        for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
+            put_xform(&mut out, p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
     }
 
@@ -798,13 +798,13 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     && !in_keepout(x, z, 4.5)
                     && !placed.iter().any(|&(qx, qz, _)| (x - qx).hypot(z - qz) < 8.5)
                 {
-                    if let Some(tid) = pick_tree(hash(gx, gz, 611)) {
+                    if let Some(tid) = pick_tree(hash(gx, gz, 611), gx, gz) {
                         let sc = 0.56 + hash(gx, gz, 612) * 0.34;
                         let v = 0.88 + hash(gx, gz, 613) * 0.24;
                         let rot = Quat::from_rotation_y(hash(gx, gz, 610) * TAU)
                             * Quat::from_rotation_x((hash(gx, gz, 614) - 0.5) * 0.18)
                             * Quat::from_rotation_z((hash(gx, gz, 615) - 0.5) * 0.18);
-                        put_xform(&mut out, &tid, Vec3::new(x, y - 0.12, z), Vec3::splat(sc), rot, [v, v, v, 1.0], tree_hue(r));
+                        put_xform(&mut out, &format!("tree:{tid}"), Vec3::new(x, y - 0.12, z), Vec3::splat(sc), rot, [v, v, v, 1.0], crate::flora::leaf(look, tid, x, z));
                         placed.push((x, z, 2.2));
                         continue;
                     }
@@ -817,7 +817,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     bid
                 };
                 let hue = if id == "env:fern_cluster" {
-                    grass_hue
+                    grass_hue(x, z)
                 } else {
                     bush_hue(r)
                 };
@@ -843,21 +843,21 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
     {
         let (lush, dry): (&[&str], &[&str]) = match biome {
             "desert" => (
-                &["clutter:dry:a89a68", "env:desert_bush", "clutter:weed:86b050"],
+                &["clutter:dry:a89a68", "env:desert_bush", "env:grass_patch"],
                 &["clutter:dry:a89a68"],
             ),
             "winter" => (&["clutter:dry:9a9a8a"], &["clutter:dry:9a9a8a"]),
             "tropical" => (
-                &["env:grass_patch", "env:fern_cluster", "env:wildflowers"],
-                &["env:grass_patch", "clutter:grass:5aa844"],
+                &["env:grass_patch", "env:fern_cluster", "env:grass_patch"],
+                &["env:grass_patch"],
             ),
             "steppe" => (
-                &["env:grass_patch", "env:wildflowers", "clutter:dry:a09060"],
-                &["clutter:dry:a09060"],
+                &["env:grass_patch"],
+                &["env:grass_patch", "clutter:dry:a09060"],
             ),
             _ => (
-                &["env:grass_patch", "env:grass_patch", "env:wildflowers"],
-                &["env:wildflowers", "clutter:dry:a89a68"],
+                &["env:grass_patch"],
+                &["env:grass_patch", "clutter:dry:a89a68"],
             ),
         };
         let step = if low { 3.0f32 } else { 2.05f32 };
@@ -901,7 +901,8 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     let bare = s4[0] > 0.62;
                     let list = if bare { dry } else { lush };
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
-                    let s = if id == "env:grass_patch" || id == "env:wildflowers" {
+                    let id = if id == "env:grass_patch" { crate::flora::meadow(bare, x, z) } else { id };
+                    let s = if id.starts_with("env:grass") {
                         0.78 + hash(gx, gz, 16) * 0.68
                     } else if id == "env:desert_bush" {
                         0.55 + hash(gx, gz, 16) * 0.45
@@ -909,10 +910,13 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                         0.60 + hash(gx, gz, 16) * 0.62
                     };
                     let v = 0.88 + hash(gx, gz, 17) * 0.32;
-                    let hue = if id == "env:desert_bush" || id == "env:wildflowers" {
+                    if let Some(f) = crate::flora::bloom(biome, x, z).filter(|_| !bare && id.starts_with("env:grass")) {
+                        put(&mut out, f, x, y - 0.03, z, 1.0, 0.9 + r0, r0 * 40.0, [1.0; 4], [0.0; 4]);
+                    }
+                    let hue = if id == "env:desert_bush" {
                         [0.0; 4]
                     } else {
-                        grass_hue
+                        grass_hue(x, z)
                     };
                     put(
                         &mut out,

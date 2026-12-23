@@ -103,6 +103,8 @@ const MAX_WRECKS: usize = 90;
 
 #[derive(Default)]
 pub struct Fx {
+    /// Where things blew up since the last frame, for the birds.
+    pub bangs: Vec<Vec3>,
     parts: Vec<P>,
     shots: Vec<Shot>,
     wrecks: Vec<Wreck>,
@@ -640,6 +642,7 @@ impl Fx {
     }
     /// A power's bomb or a saboteur's charge.
     pub fn blast(&mut self, p: Vec3, r: f32) {
+        self.bangs.push(p);
         self.he(p, r.clamp(2.0, 9.0), 2);
     }
     /// Smoke screen around a vehicle.
