@@ -4,7 +4,7 @@ import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, ORG, OD, CRATE,
   rod, bar, rb, arc, shell, ac, vent, ladder, lattice, whip, dish, tank, genset, tyre, bagWall, bagRing, hesco, crewGunner, jersey, container, pallet, drum, tires, flag, light, sheet, trolley, xfmr,
 } from '../models_bld.js';
-import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, runway, camnet, wrail, park, legs } from './parts.js';
+import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, runway, camnet, wrail, park, legs, basketOf } from './parts.js';
 import { stand, sabre, lightgun, stormshadow } from './launchers.js';
 import { skyDish, skyDome, skyRange, skyFence } from './satcom.js';
 import { cell, concertina, groundSangar, highSangar } from './fieldworks.js';
@@ -169,7 +169,7 @@ function factory(b) {
   b.box(11.4, .05, 4.2, 0, G + .025, 3.65, 0x5b5c5a, { rough: .9 }); P(b, 3.2, 3.5, 0, () => {
     const Y = 0xd8a828, H = 4.5; for (const s of [-1, 1]) { b.box(.16, .1, 4.0, s * 2.2, .05, 0, 'm'); b.box(.34, .3, 2.6, s * 2.2, .32, 0, Y); for (const z of [-1, 1]) { bar(b, [s * 2.2, .4, z * 1.15], [s * 2.2, H, z * .34], .24, .2, Y); b.cyl(.16, .16, s * 2.2, .2, z * 1.0, 'k', { rz: HP, seg: 10 }); } b.box(.16, .14, 1.4, s * 2.2, 1.9, 0, Y); for (let i = 0; i < 4; i++) b.box(.36, .32, .2, s * 2.2, .32, -.9 + i * .6, i % 2 ? 'k' : Y, FLAT); }
     for (const z of [-.32, .32]) b.box(5.3, .42, .2, 0, H + .1, z, Y, { bevel: .03 }); b.box(.9, .4, .9, -.1, H + .5, 0, 0x5a6068); b.cyl(.2, .7, -.1, H + .55, 0, 'm', { rz: HP, seg: 8 }); for (const x of [-.25, .05]) rod(b, [x, H, 0], [x, 2.75, 0], .018, 'k', 3); b.box(.4, .3, .24, -.1, 2.65, 0, Y); for (const s of [-1, 1]) for (const t of [-1, 1]) rod(b, [-.1, 2.55, 0], [-.1 + s * .4, 2.12, t * .45], .014, 'k', 3);
-    b.box(.7, .75, .7, 1.75, H - .5, .1, Y); b.box(.72, .4, .5, 1.75, H - .42, .22, GL); park(b, 'b_challenger', .56, -.1, .06, 0, 0, { only: ['body'] }); park(b, 'b_challenger', .56, -.1, .95, 0, 0, { only: ['turret', 'barrel'] }); b.cyl(.52, .05, -.1, .8, .07, 'k', { seg: 20 });
+    b.box(.7, .75, .7, 1.75, H - .5, .1, Y); b.box(.72, .4, .5, 1.75, H - .42, .22, GL); park(b, 'b_challenger', .56, -.1, .06, 0, 0, { only: ['body'] }); park(b, 'b_challenger', .56, -.1, .95, 0, 0, { only: ['turret', 'barrel'] }); b.cyl(.52, .05, -.1, .8, .07, 'k', { seg: 20 }); basketOf(b, -.1, .07, .47, 1.05, 1.64);
   });
   P(b, -1.9, 4.1, 0, () => { for (let i = 0; i < 4; i++) b.cyl(.17, .5, (i % 2) * .4, .25, (i >> 1) * .4, 'k', { seg: 8 }); }); P(b, -4.9, 4.2, 0, () => tires(b, 4, .4)); P(b, -4.0, 4.5, .3, () => pallet(b, 0x6b7a4a, .7)); P(b, -5.2, 5.4, 0, () => { drum(b, 0, 0, 0x4c5d33); drum(b, .64, 0, RED); });
   for (let i = 0; i < 3; i++) b.box(.1, .02, 3.6, -5.2 + i * 2.6, G + .06, 3.7, WHT, FLAT); P(b, -5.7, 1.9, 2.4, () => light(b, 4.6, 3)); P(b, 5.7, 5.7, -2.5, () => light(b, 4.4, 3));
@@ -187,7 +187,7 @@ function airfield(b, S) {
     /* gable over the doors with a strip of lights, then the leaves on their rail */
     b.loft([{ at: d / 2 - .34, pts: pt }, { at: d / 2 - .24, pts: pt }], 0, 0, 0, NIS2, { crease: .6 }); b.box(3.6, .4, .06, 0, he + .5, d / 2 - .2, LIT); for (let k = 0; k <= 6; k++) b.box(.07, .44, .08, -1.8 + k * .6, he + .5, d / 2 - .19, WF, FLAT); b.box(w + .5, .24, .5, 0, he, d / 2 - .05, WF, { bevel: .03 }); b.box(w + .5, .06, .44, 0, .04, d / 2, 'm', FLAT);
     for (const [x, r] of [[-2.75, 0], [-2.1, 1], [2.1, 1], [2.75, 0], [-3.1, 2], [3.1, 2]]) { b.box(1.2, he - .16, .09, x, he / 2, d / 2 - .14 + r * .13, DGN, FLAT); b.box(.96, .44, .03, x, he * .74, d / 2 - .09 + r * .13, LIT); for (const k of [-.24, 0, .24]) b.box(.04, .46, .04, x + k, he * .74, d / 2 - .08 + r * .13, WF, FLAT); b.box(1.2, .14, .03, x, .5, d / 2 - .09 + r * .13, WF, FLAT); }
-    for (let k = -1; k <= 1; k++) b.box(.6, .06, .16, k * 1.2, he + .1, 0, lamp(0xffe8b8), FLAT); park(b, 'b_typhoon', .44, 0, .33, .1); legs(b, .52, -.3, 1.15, .5, .12);
+    for (let k = -1; k <= 1; k++) b.box(.6, .06, .16, k * 1.2, he + .1, 0, lamp(0xffe8b8), FLAT); park(b, 'b_typhoon', .44, 0, .36, .1); legs(b, .61, -.3, 1.15, .54, .12);
   });
   /* white watch office with its balcony and square glass room */
   P(b, 6.35, 5.35, -HP, () => {

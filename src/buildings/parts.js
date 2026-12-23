@@ -55,3 +55,7 @@ export function park(b, id, k, x, y, z, a = 0, o = {}) {
 export function legs(b, x, zm, zn, h, r) {
   const L = [0xd9dcda, 0, 0, .2, 0, .5]; for (const [X, Z, k] of [[x, zm, 1], [-x, zm, 1], [0, zn, .72]]) { b.cyl(r * k, r * .62, X, r * k, Z, 'k', { rz: HP, seg: 12 }); b.cyl(r * k * .5, r * .66, X, r * k, Z, L, { rz: HP, seg: 8 }); rod(b, [X * .86, h, Z], [X, r * k, Z], r * .16, L, 6); rod(b, [X * .86, h, Z + r * 1.6], [X, r * k * 1.6, Z], r * .09, L, 4); b.box(r * .12, r * 1.5, r * 1.9, X * 1.0 + (X ? Math.sign(X) * r * .55 : r * .6), h - r * .5, Z, 0x8f969b, { bevel: 0 }); }
 }
+/* white turret basket under a lifted turret: y0 its floor, y1 the ring */
+export function basketOf(b, x, z, r, y0, y1) {
+  const W = [0xe4e3dc, 0, 0, .1, 0, .6]; b.cyl(r * 1.12, .05, x, y1, z, 'd', { seg: 20 }); b.cyl(r * .92, .05, x, y0, z, W, { seg: 18 }); for (let i = 0; i < 7; i++) { const a = i * TAU / 7; b.box(.05, y1 - y0, .05, x + Math.cos(a) * r * .86, (y0 + y1) / 2, z + Math.sin(a) * r * .86, W, FLAT); } for (const [u, v, w, h] of [[-.3, .2, .42, .8], [.35, -.1, .36, .62], [.05, -.4, .5, .9]]) b.box(w * r, (y1 - y0) * h, .4 * r, x + u * r, y0 + (y1 - y0) * h / 2, z + v * r, W, FLAT);
+}

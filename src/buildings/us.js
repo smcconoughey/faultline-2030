@@ -3,7 +3,7 @@ import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, BAG, ORG, OD, CRATE,
   rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, bagRing, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, trolley, comms,
 } from '../models_bld.js';
-import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail, park, legs } from './parts.js';
+import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail, park, legs, basketOf } from './parts.js';
 import { stand, patriot, centurion, q53, itas, towRound, aerostat } from './launchers.js';
 import { starship } from './starship.js';
 import { bundle, p463, spilled } from './airdrop.js';
@@ -242,7 +242,7 @@ function factory(b) {
   /* yard with a gantry setting a turret on a tank */
   b.box(11.5, .03, 4.5, 0, G + .055, 3.45, ASPH, { rough: .9, bevel: 0 }); for (let i = 0; i < 4; i++) b.box(.12, .02, 4.0, -5.65 + i * 2.75, G + .08, 3.4, YEL, FLAT); P(b, 3.35, 3.4, 0, () => {
     const Y = 0xe0ab2e, H = 4.1; for (const s of [-1, 1]) { b.box(.3, .3, 3.0, s * 2.0, .32, 0, Y, { bevel: .03 }); for (const z of [-1, 1]) { bar(b, [s * 2.0, .4, z * 1.25], [s * 2.0, H, z * .2], .24, .2, Y); b.cyl(.17, .2, s * 2.0, .17, z * 1.2, 'k', { rz: HP, seg: 10 }); } b.box(.16, .16, 1.5, s * 2.0, 1.9, 0, Y, FLAT); } b.box(4.7, .44, .34, 0, H + .1, 0, Y, { bevel: .03 }); for (let i = 0; i < 6; i++) b.box(.36, .1, .36, -1.75 + i * .7, H - .08, 0, 'k', FLAT); b.box(.7, .5, .7, 0, H + .02, 0, 'd', { bevel: .04 }); for (const x of [-.12, .12]) rod(b, [x, H, 0], [x, 2.75, 0], .02, 'k', 4); b.box(.36, .26, .24, 0, 2.68, 0, Y); for (const s of [-1, 1]) for (const t of [-1, 1]) rod(b, [0, 2.58, 0], [s * .45, 2.1, t * .5], .016, 'k', 3);
-    park(b, 'c_abrams', .62, 0, .07, -.1, 0, { only: ['body'] }); park(b, 'c_abrams', .62, 0, .92, -.1, 0, { only: ['turret', 'barrel'] }); b.cyl(.56, .05, 0, .8, -.1, 'k', { seg: 20 });
+    park(b, 'c_abrams', .62, 0, .07, -.1, 0, { only: ['body'] }); park(b, 'c_abrams', .62, 0, .94, -.1, 0, { only: ['turret', 'barrel'] }); b.cyl(.56, .05, 0, .8, -.1, 'k', { seg: 20 }); basketOf(b, 0, -.1, .5, 1.02, 1.62);
   });
   park(b, 'c_humvee', .72, -4.3, G + .07, 3.3); P(b, -1.5, 3.4, 0, () => { for (const s of [-1, 1]) b.box(.3, .12, 1.3, s * .3, .06, 0, WOOD, FLAT); rb(b, .8, .7, 1.4, 0, .5, 0, 0x8d9490, .1, { metal: .4 }); b.cyl(.3, .3, 0, .5, .8, 'd', { rx: HP, seg: 14 }); for (const s of [-1, 1]) b.tube([[s * .4, .7, -.4], [s * .56, .8, 0], [s * .4, .7, .4]], .07, IRONS, { seg: 6 }); }); P(b, 5.3, .9, 0, () => { tires(b, 4, .42); b.at(-.95, 0, .1, 0, () => tires(b, 3, .42)); }); P(b, -5.3, 5.3, 0, () => { drum(b, 0, 0, 0x8c7a52); drum(b, .64, 0, RED); }); P(b, -5.7, 1.4, 2.2, () => ledMast(b, 4.8)); P(b, 5.7, 5.7, -2.5, () => ledMast(b, 4.4));
   b.meta.h = 5;
