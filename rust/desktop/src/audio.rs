@@ -920,6 +920,8 @@ struct Mixer {
     /// The stinger playing, and how open the rest of the music is under it.
     sting: Option<Pass>,
     open: f32,
+    /// Speech, over all of it.
+    booth: crate::voice::Booth,
 }
 
 impl Mixer {
@@ -945,6 +947,7 @@ impl Mixer {
             bar: None,
             sting: None,
             open: 1.0,
+            booth: crate::voice::Booth::new(),
         }
     }
 
@@ -1241,9 +1244,10 @@ impl Mixer {
                 self.cur[b] += k_vol * (self.target[b] - self.cur[b]);
             }
             self.duck *= k_duck;
-            let music = self.cur[2] * (1.0 - 0.5 * self.duck.min(1.0));
-            let l = f[0][0] * self.cur[0] + f[1][0] * self.cur[1] + f[2][0] * music;
-            let r = f[0][1] * self.cur[0] + f[1][1] * self.cur[1] + f[2][1] * music;
+            let (say, under, music) = self.booth.next(self.rate);
+            let music = self.cur[2] * music * (1.0 - 0.5 * self.duck.min(1.0));
+            let l = (f[0][0] * self.cur[0] + f[1][0] * self.cur[1]) * under + f[2][0] * music;
+            let r = (f[0][1] * self.cur[0] + f[1][1] * self.cur[1]) * under + f[2][1] * music;
             let peak = l.abs().max(r.abs());
             let over = 20.0 * (peak + 1e-9).log10() - THR;
             let want = if over <= -KNEE / 2.0 {
@@ -1256,7 +1260,7 @@ impl Mixer {
             let k = if want > self.env { k_att } else { k_rel };
             self.env = want + k * (self.env - want);
             let g = 10f32.powf((MAKEUP - self.env) / 20.0);
-            *o = [ceiling(l * g), ceiling(r * g)];
+            *o = [ceiling(l * g + say), ceiling(r * g + say)];
         }
     }
 }
@@ -1316,6 +1320,7 @@ pub struct Levels {
     pub effects: f32,
     pub interface: f32,
     pub music: f32,
+    pub voice: f32,
     /// Fade everything out while the window is in the background.
     pub mute_unfocused: bool,
 }
@@ -1327,6 +1332,7 @@ impl Default for Levels {
             effects: 1.0,
             interface: 1.0,
             music: 0.8,
+            voice: 0.9,
             mute_unfocused: false,
         }
     }
@@ -1370,6 +1376,26 @@ impl State {
     }
 }
 
+impl State {
+    /// Gain of the voice bus, which joins after the compressor.
+    fn voice(&self) -> f32 {
+        let l = &self.levels;
+        let on = self.focused || !l.mute_unfocused;
+        VOICE_BASE * (l.master.clamp(0.0, 1.0) * l.voice.clamp(0.0, 1.0)).powi(2) * f32::from(on)
+    }
+}
+
+/// Speech level at 100% on the sliders.
+const VOICE_BASE: f32 = 2.0;
+
+/// Put something on the voice bus: `f` gets it and the output rate.
+pub fn with_booth<R: Send>(f: impl FnOnce(&mut crate::voice::Booth, f32) -> R) {
+    if let Some(Some(a)) = AUDIO.get() {
+        // What it returns is dropped here, once the mixer is free again.
+        let _done = a.mixer.lock().ok().map(|mut m| f(&mut m.booth, a.rate));
+    }
+}
+
 static AUDIO: OnceLock<Option<Audio>> = OnceLock::new();
 
 /// Open the default output device on a thread of its own (the stream must
@@ -1404,6 +1430,7 @@ pub fn init(levels: Levels) {
         load_effects(&bank, &mixer);
         if let Ok(mut m) = mixer.lock() {
             m.target = state.targets();
+            m.booth.level = state.voice();
         }
         let (orders, inbox) = std::sync::mpsc::channel();
         let shelf = mixer.clone();
@@ -1665,6 +1692,7 @@ fn push_targets(a: &Audio, st: &State) {
     let t = st.targets();
     if let Ok(mut m) = a.mixer.lock() {
         m.target = t;
+        m.booth.level = st.voice();
     }
 }
 

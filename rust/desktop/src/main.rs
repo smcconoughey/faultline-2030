@@ -44,6 +44,7 @@ mod trenches;
 mod update;
 mod view3d;
 mod ground;
+mod voice;
 mod weather;
 mod world;
 
@@ -393,6 +394,7 @@ impl Match {
         let afloat = matches!(&c, Command::Unload { carrier, .. } if self.game().entities.get(carrier).is_some_and(|e| {
             faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
         }));
+        let asked = voice::ask(self.game(), me, &c);
         let r = match &mut self.src {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
@@ -408,6 +410,7 @@ impl Match {
                 if placing {
                     audio::play(audio::Sfx::Place);
                 }
+                voice::ordered(self, asked);
                 true
             }
             Err(e) => {
@@ -439,6 +442,11 @@ impl Match {
                     }
                 };
                 self.msg(&text, MsgKind::Warn, Some("deny"));
+                if matches!(e, faultline_core::GameError::InsufficientCredits) {
+                    voice::refused(self, true);
+                } else if site.is_some() && !text.starts_with("Research") {
+                    voice::refused(self, false);
+                }
                 false
             }
         }
@@ -756,12 +764,14 @@ impl Match {
             if !self.quiet {
                 audio::on_event(self, &ev);
                 soundtrack::on_event(self, &ev);
+                voice::on_event(self, &ev);
             }
             hud::on_event(self, ev);
         }
         if !self.quiet {
             self.under_attack();
             self.watch_builds();
+            voice::watch(self);
         }
     }
 
@@ -805,13 +815,14 @@ impl Match {
                 && tick > 0
                 && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
         });
-        if let Some((x, z)) = hit.map(|e| (e.x, e.z)) {
+        if let Some((x, z, building)) = hit.map(|e| (e.x, e.z, e.kind == faultline_core::EntityKind::Building)) {
             self.warned = Some(tick);
             self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
             let look = keys::cap(keys::Action::LastAlert).map_or(String::new(), |k| format!(" Press {k} to look."));
             self.msg(&format!("Under attack!{look}"), MsgKind::Warn, None);
             self.alert_ping(x, z, theme::alarm());
             audio::play(audio::Sfx::Alert);
+            voice::base_attack(self, building);
         }
     }
 }
@@ -1770,6 +1781,7 @@ impl eframe::App for App {
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
         soundtrack::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
+        voice::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         let screen = ctx.content_rect();
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.

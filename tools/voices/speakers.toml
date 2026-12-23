@@ -1,0 +1,343 @@
+# Who speaks and how they sound.
+#
+# [speaker.<name>]
+#   voice    Kokoro voices, blended by weight
+#   british  read with British pronunciation
+#   speed    pace, 1.0 is Kokoro's own
+#   pitch    the whole voice up or down, size of the speaker included
+#
+# [colour.<name>], everything between the mouth and the ear
+#   band     Hz let through; eq = [[Hz, dB, Q], ...]; body = dB at the bottom
+#   ratio    how hard the compressor holds it (thr = dB it starts at)
+#   drive    saturation, 0..1; room = [seconds, share]; key = the radio
+#            keying off after the last word
+
+[cast]
+neutral = { announcer = "observer" }
+
+[cast.coalition]
+announcer = "lancer"
+inf = "us_a"
+sniper = "us_b"
+eng = "us_c"
+veh = "us_d"
+tank = "us_a"
+arty = "us_e"
+heli = "us_c"
+jet = "us_f"
+drone = "us_d"
+ship = "us_e"
+
+[cast.meridian]
+announcer = "group"
+inf = "cn_a"
+sniper = "cn_c"
+eng = "cn_b"
+veh = "cn_b"
+tank = "cn_a"
+arty = "cn_c"
+heli = "cn_d"
+jet = "cn_b"
+drone = "cn_d"
+ship = "cn_a"
+
+[cast.ashfall]
+announcer = "rift"
+inf = "af_a"
+sniper = "af_c"
+eng = "af_b"
+veh = "af_b"
+tank = "af_a"
+arty = "af_d"
+drone = "af_c"
+ship = "af_d"
+
+[cast.uk]
+announcer = "talisman"
+inf = "uk_a"
+sniper = "uk_d"
+eng = "uk_d"
+veh = "uk_c"
+tank = "uk_b"
+arty = "uk_c"
+heli = "uk_b"
+jet = "uk_e"
+drone = "uk_e"
+ship = "uk_a"
+
+[cast.russia]
+announcer = "corps"
+inf = "ru_a"
+sniper = "ru_c"
+eng = "ru_b"
+veh = "ru_b"
+tank = "ru_d"
+arty = "ru_a"
+heli = "ru_c"
+jet = "ru_b"
+drone = "ru_c"
+ship = "ru_d"
+
+[cast.korea]
+announcer = "regiment"
+inf = "kp_a"
+sniper = "kp_c"
+eng = "kp_b"
+veh = "kp_b"
+tank = "kp_a"
+arty = "kp_b"
+heli = "kp_d"
+jet = "kp_a"
+drone = "kp_c"
+ship = "kp_d"
+
+# How each class of unit reaches you.
+[link]
+inf = "field"
+sniper = "close"
+eng = "field"
+veh = "net"
+tank = "net"
+arty = "net"
+heli = "cockpit"
+jet = "cockpit"
+drone = "net"
+ship = "bridge"
+
+# Under fire they talk faster and higher.
+[mood]
+attack = { speed = 1.03, pitch = 1.0 }
+fire = { speed = 1.1, pitch = 1.035 }
+
+# ---- announcers
+
+[speaker.observer]
+voice = { af_heart = 1.0 }
+colour = "clean"
+
+[speaker.lancer]
+voice = { am_michael = 1.0 }
+speed = 1.08
+colour = "ops"
+
+[speaker.group]
+voice = { af_kore = 1.0 }
+speed = 1.02
+colour = "hall"
+
+[speaker.rift]
+voice = { af_bella = 1.0 }
+speed = 1.02
+pitch = 0.96
+colour = "handheld"
+
+[speaker.talisman]
+voice = { bf_emma = 1.0 }
+british = true
+colour = "warroom"
+
+[speaker.corps]
+voice = { am_onyx = 0.6, am_michael = 0.4 }
+pitch = 0.97
+colour = "bunker"
+
+[speaker.regiment]
+voice = { am_puck = 0.55, bm_fable = 0.45 }
+speed = 1.0
+colour = "tannoy"
+
+# ---- units
+
+[speaker.us_a]
+voice = { am_puck = 1.0 }
+speed = 1.1
+[speaker.us_b]
+voice = { am_michael = 0.6, am_echo = 0.4 }
+speed = 0.98
+pitch = 1.03
+[speaker.us_c]
+voice = { af_sarah = 1.0 }
+speed = 1.08
+[speaker.us_d]
+voice = { am_eric = 0.7, am_michael = 0.3 }
+speed = 1.02
+[speaker.us_e]
+voice = { am_liam = 0.6, am_fenrir = 0.4 }
+speed = 1.05
+pitch = 0.97
+[speaker.us_f]
+voice = { af_aoede = 0.6, af_heart = 0.4 }
+speed = 1.1
+
+[speaker.cn_a]
+voice = { am_liam = 0.5, am_puck = 0.5 }
+speed = 1.06
+pitch = 1.03
+[speaker.cn_b]
+voice = { am_echo = 0.5, bm_fable = 0.5 }
+speed = 1.06
+[speaker.cn_c]
+voice = { af_alloy = 0.4, af_sarah = 0.6 }
+speed = 1.0
+[speaker.cn_d]
+voice = { af_aoede = 0.6, bf_isabella = 0.4 }
+speed = 1.06
+
+[speaker.af_a]
+voice = { am_fenrir = 1.0 }
+speed = 1.08
+pitch = 0.96
+[speaker.af_b]
+voice = { am_puck = 0.5, bm_lewis = 0.5 }
+speed = 1.08
+[speaker.af_c]
+voice = { af_nova = 0.5, af_sky = 0.5 }
+speed = 1.0
+[speaker.af_d]
+voice = { am_eric = 0.4, bm_george = 0.6 }
+speed = 1.04
+pitch = 0.95
+
+[speaker.uk_a]
+voice = { bm_george = 1.0 }
+british = true
+speed = 1.08
+[speaker.uk_b]
+voice = { bm_fable = 1.0 }
+british = true
+speed = 1.06
+[speaker.uk_c]
+voice = { bm_daniel = 0.6, bm_george = 0.4 }
+british = true
+speed = 1.04
+pitch = 0.98
+[speaker.uk_d]
+voice = { bm_lewis = 0.7, bm_fable = 0.3 }
+british = true
+speed = 1.06
+[speaker.uk_e]
+voice = { bf_isabella = 0.7, bf_emma = 0.3 }
+british = true
+speed = 1.06
+
+[speaker.ru_a]
+voice = { am_onyx = 0.5, am_fenrir = 0.5 }
+speed = 1.05
+pitch = 0.98
+[speaker.ru_b]
+voice = { bm_daniel = 0.4, am_michael = 0.6 }
+speed = 1.08
+pitch = 0.96
+[speaker.ru_c]
+voice = { af_kore = 0.6, bf_emma = 0.4 }
+speed = 1.02
+pitch = 0.97
+[speaker.ru_d]
+voice = { bm_lewis = 0.5, am_onyx = 0.5 }
+speed = 1.08
+
+[speaker.kp_a]
+voice = { am_liam = 0.4, bm_daniel = 0.3, am_fenrir = 0.3 }
+speed = 1.06
+pitch = 1.02
+[speaker.kp_b]
+voice = { am_eric = 0.4, am_michael = 0.6 }
+speed = 1.08
+pitch = 1.04
+[speaker.kp_c]
+voice = { af_sarah = 0.5, bf_alice = 0.5 }
+speed = 1.0
+pitch = 0.97
+[speaker.kp_d]
+voice = { am_puck = 0.6, am_echo = 0.4 }
+speed = 1.06
+pitch = 0.98
+
+# ---- colours
+
+[colour.clean]
+band = [90, 11000]
+ratio = 2.0
+
+# A headset in a quiet operations centre.
+[colour.ops]
+band = [150, 7200]
+eq = [[2800, 3.0, 0.9], [380, -2.0, 1.0]]
+ratio = 3.0
+drive = 0.08
+room = [0.12, 0.07]
+
+# A public address set in a large room.
+[colour.hall]
+band = [110, 8500]
+eq = [[1900, 2.0, 0.8]]
+ratio = 2.5
+room = [0.55, 0.15]
+
+# A cheap handheld set.
+[colour.handheld]
+band = [310, 3700]
+eq = [[1500, 4.0, 0.9]]
+ratio = 4.0
+drive = 0.3
+key = 0.25
+
+# A good microphone, close, in a panelled room.
+[colour.warroom]
+band = [85, 10500]
+body = 1.5
+eq = [[3200, 1.5, 0.8]]
+ratio = 2.2
+room = [0.18, 0.09]
+
+# Concrete walls and a tired amplifier.
+[colour.bunker]
+band = [130, 5200]
+eq = [[950, 2.5, 0.8], [2600, 2.0, 1.0]]
+ratio = 4.0
+drive = 0.16
+room = [0.32, 0.14]
+
+# Horn loudspeakers over a yard.
+[colour.tannoy]
+band = [250, 4800]
+eq = [[1800, 3.5, 0.8]]
+ratio = 3.0
+drive = 0.12
+room = [0.4, 0.17]
+
+# In the open, a few steps away.
+[colour.field]
+band = [120, 8000]
+eq = [[2500, 2.0, 0.8]]
+ratio = 3.0
+drive = 0.05
+
+[colour.close]
+band = [140, 7000]
+eq = [[250, 2.0, 0.8], [3000, 2.0, 0.8]]
+ratio = 3.5
+
+# A vehicle set.
+[colour.net]
+band = [280, 4200]
+eq = [[1700, 3.0, 0.8]]
+ratio = 4.0
+drive = 0.16
+key = 0.2
+
+# A helmet microphone.
+[colour.cockpit]
+band = [340, 3500]
+eq = [[1900, 4.0, 0.8]]
+ratio = 5.0
+drive = 0.22
+key = 0.28
+
+# An intercom on a steel bridge.
+[colour.bridge]
+band = [210, 5200]
+eq = [[1300, 2.5, 0.8]]
+ratio = 3.0
+drive = 0.1
+room = [0.2, 0.14]

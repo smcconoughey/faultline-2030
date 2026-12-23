@@ -26,6 +26,10 @@ pub struct Prefs {
     pub effects: f32,
     pub interface: f32,
     pub music: f32,
+    /// The announcer and the units.
+    pub voice: f32,
+    /// Units answer when selected and ordered.
+    pub replies: bool,
     /// Fade the sound out while the window is in the background.
     pub mute_unfocused: bool,
     /// Camera scroll speed multiplier (arrow keys and screen edge), 0.5..2.
@@ -57,6 +61,8 @@ impl Default for Prefs {
             effects: l.effects,
             interface: l.interface,
             music: l.music,
+            voice: l.voice,
+            replies: true,
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
@@ -76,6 +82,7 @@ impl Prefs {
             effects: self.effects,
             interface: self.interface,
             music: self.music,
+            voice: self.voice,
             mute_unfocused: self.mute_unfocused,
         }
     }
@@ -107,6 +114,7 @@ impl Prefs {
         self.effects = unit(self.effects, d.effects);
         self.interface = unit(self.interface, d.interface);
         self.music = unit(self.music, d.music);
+        self.voice = unit(self.voice, d.voice);
         self.scroll = if self.scroll.is_finite() {
             self.scroll.clamp(0.5, 2.0)
         } else {
@@ -327,6 +335,14 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
     row(ui, "Music", |ui| {
         level(ui, &mut p.music, w);
+    });
+    row(ui, "Voices", |ui| {
+        if level(ui, &mut p.voice, w) {
+            crate::voice::preview();
+        }
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.replies, "Units answer when selected and ordered");
     });
     row(ui, "", |ui| {
         ui.checkbox(
