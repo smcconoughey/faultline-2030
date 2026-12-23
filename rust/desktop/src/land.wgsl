@@ -517,8 +517,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         r = mix(r, 0.35, (1.0 - slush) * 0.5);
         let bank = smoothstep(-2.2, -1.1, e0) * smoothstep(0.2, -0.7, e0) * open;
         col = mix(col, l0.a * 1.05, bank * 0.85);
-        let up = smoothstep(-2.3, -1.6, e0) - smoothstep(-0.9, -0.1, e0) * 1.0;
-        pert += vec3(ax.x, 0.0, ax.y) * (up * 2.0 - 1.0) * bank * 0.35;
+        let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
+        pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.35;
       } else if (is_sand) {
         let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6) + smoothstep(0.62, 0.72, na.r * 0.6 + na.g * 0.4) * 0.8;
         c = mix(c, l0.a * land.rgb * 0.95, clamp(creep, 0.0, 0.85) * (1.0 - wheel * 0.45));
