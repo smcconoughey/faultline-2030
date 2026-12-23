@@ -4,6 +4,7 @@ import {
   rod, bar, rb, arc, shell, ac, vent, ladder, lattice, whip, dish, tank, genset, tyre, bagWall, bagRing, hesco, crewGunner, jersey, container, pallet, drum, tires, flag, light, sheet, trolley, xfmr,
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, hex, slope, mast, golf, wheelOf, runway, camnet, wrail } from './parts.js';
+import { stand, sabre } from './launchers.js';
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
@@ -329,22 +330,7 @@ function turret(b) {
 const crewer = b => crewGunner(b, 'b_rifle', 0, 0, 0, [1.05, .3]);
 
 /* ---------- Sky Sabre battery ---------- */
-function aa(b) {
-  /* lorry-bed launcher: a square block of eight vertical canisters on a slewing base, lattice brace and rear jacks */
-  bwall(b, 2.9, 0, 1.86, 0, .42); for (const s of [-1, 1]) P(b, s * 1.86, 0, HP, () => bagWall(b, 2.9, 3)); b.box(3.3, .05, 3.3, 0, G + .025, -.1, GRVL, { rough: 1, bevel: 0 });
-  b.box(1.35, .2, 3.3, 0, G + .62, -.1, 'p', { bevel: .03 }); b.box(1.5, .07, 2.4, 0, G + .75, -.4, 'd'); for (const s of [-1, 1]) for (const z of [-1.3, -.62, .9]) wheelOf(b, .33, .24, s * .66, G + .33, z); for (const s of [-1, 1]) for (const z of [-1.55, .35]) { b.box(.75, .1, .12, s * .95, G + .56, z, 'p'); b.cyl(.05, .5, s * 1.3, G + .3, z, 's', { seg: 6 }); b.box(.32, .06, .32, s * 1.3, G + .05, z, 'm'); }
-  rb(b, 1.3, .72, .62, 0, G + 1.06, 1.2, 'p', .06); b.box(1.12, .36, .04, 0, G + 1.18, 1.52, GL); for (const s of [-1, 1]) b.cyl(.07, .04, s * .46, G + .84, 1.52, lamp(0xfff0c8), { rx: HP, seg: 6 }); b.box(1.34, .06, .5, 0, G + 1.45, 1.16, 't', { bevel: .02 }); b.box(.9, .3, .4, 0, G + .95, .68, 'd'); whip(b, -.52, G + 1.42, .98, 1.3);
-  b.part('turret', [0, G + .8, -.62]); b.lathe([[.001, 0], [.62, 0], [.62, .1], [.5, .16], [.001, .16]], 0, G + .8, -.62, 'm', { axis: 'y', seg: 18 });
-  for (const s of [-1, 1]) b.ext([[-1.24, .92], [-.05, .92], [-.38, 1.42], [-.9, 1.42]].map(q => [q[0], q[1] + G]), .1, s * .62, 0, 0, 'p', { bevel: .02 });
-  b.part('barrel', [0, G + 1.25, -.62], 'turret'); b.at(0, G + 1.0, -.62, 0, () => {
-    b.box(1.12, .14, 1.12, 0, .1, 0, 'd', { bevel: .03 }); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (i === 1 && j === 1) continue; const x = (i - 1) * .355, z = (j - 1) * .355; b.box(.32, 2.35, .32, x, 1.35, z, 'p', { bevel: .03 }); b.box(.26, .06, .26, x, 2.55, z, 0xd9d4c4, { bevel: .02 }); b.cyl(.09, .03, x, 2.59, z, 'k', { seg: 8 }); }
-    b.box(.3, 2.1, .3, 0, 1.2, 0, 'k', FLAT); for (const y of [.5, 1.3, 2.2]) for (const k of [0, 1, 2, 3]) b.at(0, y, 0, k * HP, () => b.box(1.14, .1, .05, 0, 0, .55, 'd', FLAT)); for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => b.box(1.06, .34, .03, 0, 1.76, .55, 't', FLAT));
-  });
-  /* radar mast on the bed behind the pack */
-  b.part('body'); P(b, -1.32, -1.32, 0, () => { b.box(.56, .5, .56, 0, .25, 0, DGN); b.cyl(.05, 2.7, 0, 1.6, 0, 'm', { seg: 6 }); }); b.part('radar', [-1.32, G + 2.95, -1.32]); b.at(-1.32, G + 2.95, -1.32, 0, () => { b.cyl(.12, .14, 0, .02, 0, 'd', { seg: 10 }); b.box(.86, .46, .13, 0, .34, 0, WF, { bevel: .04, rx: -.12 }); b.box(.76, .36, .02, 0, .34, .08, 'd', { rx: -.12, bevel: 0 }); }); b.part('body');
-  P(b, 1.35, -1.4, .2, () => { b.box(.36, .36, 1.0, 0, .18, 0, 0x5b6a3e); b.box(.36, .36, 1.0, 0, .55, 0, 0x5b6a3e, { ry: .08 }); });
-  b.meta.muzzle = [.35, G + 3.65, -.27]; b.meta.muzzle2 = [-.35, G + 3.65, -.97]; b.meta.elev = 0; b.meta.recoil = 0; b.meta.h = 3.9;
-}
+const aa = Object.assign(b => { stand(b, .05, .48, PI / 4, sabre); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b.box(.72, .05, 1.0, s * .52, .025, -2.08 + i * 1.04, i % 2 ? CONC2 : 0x8d8f88, { bevel: .01, rough: .95 }); }); }, { bare: true });
 
 /* ---------- strategic strike cell ---------- */
 /* long-range cruise missile: boxy body, folding wings, twin tails */

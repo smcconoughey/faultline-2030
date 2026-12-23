@@ -276,6 +276,8 @@ pub struct Strikes {
     drones: HashMap<EntityId, f32>,
     /// Burning ground and when it caught.
     lit: Vec<((i32, i32), f32)>,
+    /// Where bunker bombs went in: these burn from inside the hole.
+    holes: Vec<Vec2>,
     /// Colour of this map's earth when it flies (sRGB).
     pub soil: Option<[f32; 3]>,
     now: f32,
@@ -943,6 +945,9 @@ impl Strikes {
     fn fires(&mut self, fx: &mut Fx, v: &View, dt: f32) {
         self.lit.retain(|l| v.g.zones.iter().any(|z| (z.x, z.z) == l.0));
         self.ours.retain(|o| v.now < o.2);
+        if v.g.zones.is_empty() && self.holes.len() > 12 {
+            self.holes.clear();
+        }
         let mine = |x: f32, z: f32| self.ours.iter().any(|o| o.0.distance(Vec2::new(x, z)) < o.1);
         let seen: Vec<_> = v.g.zones.iter().map(|z| (z, z.x as f32 / 1000.0, z.z as f32 / 1000.0)).filter(|&(_, x, z)| (v.sees)(x, z) || mine(x, z)).map(|(z, x, y)| (z, mine(x, y))).collect();
         let share = (10.0 / seen.len().max(1) as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
@@ -960,6 +965,24 @@ impl Strikes {
                 }
             };
             let k = share * (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
+            if self.holes.iter().any(|h| h.distance(Vec2::new(x, zz)) < 1.0) {
+                let at = Vec3::new(x, (v.ground)(x, zz) + 0.1, zz);
+                for _ in 0..fx.often(k * 16.0) {
+                    let p = at + Vec3::new(fx.rnd(-1.5, 1.5), 0.0, fx.rnd(-1.5, 1.5));
+                    let (l, s) = (fx.rnd(0.6, 1.1), fx.rnd(1.6, 2.6));
+                    let up = Vec3::new(fx.rnd(0.2, 0.8), fx.rnd(1.6, 3.0), fx.rnd(-0.2, 0.3));
+                    fx.fire(p + Vec3::Y * s * 0.2, up, l, s, s * 0.4, 0.55, 0.3, 0.75);
+                }
+                for _ in 0..fx.often(k * 6.0) {
+                    let (l, w) = (fx.rnd(4.5, 7.0), fx.rnd(6.0, 9.0));
+                    let up = Vec3::new(fx.rnd(1.4, 2.4), fx.rnd(4.0, 5.6), fx.rnd(0.2, 0.9));
+                    fx.smoke(at + Vec3::Y * 1.2, up, l, 1.5, w, [0.1, 0.095, 0.09], 0.75, 0.25, 0.3);
+                }
+                for _ in 0..fx.often(k * 3.0) {
+                    fx.ground_glow(at, 3.6, 1.3);
+                }
+                continue;
+            }
             // Fixed hot spots, each feeding its own flame, so it burns in
             // patches that stay put instead of sparkling all over.
             let n = ((r * 1.1) as usize).clamp(5, 12);
@@ -1570,6 +1593,7 @@ impl Strikes {
                 k.shock(p, r, 0.65, 0.8);
                 k.wall(p, r * 0.9, 14, 2.4, 0.42);
                 self.acts.push((now + 0.24, Act::Erupt, p, r, s.dir, s.own));
+                self.holes.push(Vec2::new(p.x, p.z));
             }
             W::Shell => {
                 k.flash(p, r, WARM);
