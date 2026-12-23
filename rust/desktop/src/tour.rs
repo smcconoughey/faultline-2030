@@ -1,5 +1,5 @@
 //! Developer hooks for looking at the maps on a slow machine.
-//! FL_TOUR=<dir>[,<frames>];<x>,<z>[,<dist>[,<yaw>]];...: with FL_OBSERVE, go
+//! FL_VIEWS=<dir>[,<frames>];<x>,<z>[,<dist>[,<yaw>]];...: with FL_OBSERVE, go
 //! round those cameras without the HUD, save one picture of each and quit.
 //! FL_ASSETS=<dir>: read shader.wgsl, models.bin.gz, leaf.rgba.gz and
 //! <map>.world.gz from there when they exist, instead of the built-in ones.
@@ -18,7 +18,7 @@ struct Plan {
 fn plan() -> Option<&'static Plan> {
     static P: OnceLock<Option<Plan>> = OnceLock::new();
     P.get_or_init(|| {
-        let v = std::env::var("FL_TOUR").ok()?;
+        let v = std::env::var("FL_VIEWS").ok()?;
         let mut f = v.split(';');
         let (dir, wait) = f.next()?.split_once(',').map(|(d, n)| (d.to_owned(), n.parse().unwrap_or(9)))?;
         let cams = f.map(|c| c.split(',').filter_map(|s| s.trim().parse().ok()).collect()).collect();
@@ -43,6 +43,7 @@ pub fn frame(ctx: &egui::Context, m: &mut Match) {
         }
         return;
     };
+    m.quiet = true;
     m.cam.x = c.first().copied().unwrap_or(0.0);
     m.cam.z = c.get(1).copied().unwrap_or(0.0);
     m.cam.dist = c.get(2).copied().unwrap_or(90.0);
