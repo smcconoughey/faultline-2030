@@ -530,7 +530,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
         pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.35;
       } else if (is_sand) {
-        let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6) + smoothstep(0.62, 0.72, na.r * 0.6 + na.g * 0.4) * 0.8;
+        // Tongues of sand blown across, thickest at the edges.
+        let tongue = textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.022, dot(p, vec2(-WIND.y, WIND.x)) * 0.13), 0.0).b;
+        let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6)
+          + smoothstep(0.56, 0.74, tongue * 0.72 + nb.g * 0.28 + 0.06 * smoothstep(3.0, 0.5, e0)) * 0.7;
         c = mix(c, l0.a * land.rgb * 0.95, clamp(creep, 0.0, 0.85) * (1.0 - wheel * 0.45));
         r = mix(r, 0.85, clamp(creep, 0.0, 1.0));
       }
