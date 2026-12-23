@@ -981,8 +981,9 @@ fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect
             theme::vgrad(p, foot, 0.0, &[(0.0, hexa(0x070b1000)), (0.6, hexa(0x070b10d0)), (1.0, hexa(0x070b10f0))]);
             let name = line(cat::s(u, "name"), W::Bold, size, theme::TX, at.width() - 12.0).paint(p, pos2(at.left() + 7.0, at.bottom() - 5.0), Align2::LEFT_BOTTOM);
             let left = at.right() - name.right() - 16.0;
-            if left > 60.0 {
-                line(cat::s(u, "cls"), W::Regular, size - 2.0, theme::DIM, left).paint(p, pos2(name.right() + 8.0, at.bottom() - 6.0), Align2::LEFT_BOTTOM);
+            let cls = txt(cat::s(u, "cls"), font(W::Regular, size - 2.0), theme::DIM);
+            if left > cls.size(&ctx).x {
+                cls.paint(p, pos2(name.right() + 8.0, at.bottom() - 6.0), Align2::LEFT_BOTTOM);
             }
         };
         let mut y = r.top() + 34.0;

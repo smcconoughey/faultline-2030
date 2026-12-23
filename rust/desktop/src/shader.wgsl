@@ -868,7 +868,8 @@ struct ModelOut {
   if (i.dust.w < -0.5) {
     let edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
-    c += edge * tc * 0.32 * (0.6 + 0.4 * sh);
+    // Faint up close, where it scribbles on open truck beds; full from afar.
+    c += edge * tc * mix(0.13, 0.36, smoothstep(55.0, 125.0, distance(g.eye.xyz, i.w.xyz))) * (0.6 + 0.4 * sh);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
   }

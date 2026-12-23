@@ -255,7 +255,12 @@ fn glints(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], per: f32, budget: f32,
 
 /// Seed fluff: pale tufts riding the wind at grass height.
 fn fluff(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
-    v.field(64.0, 0.2 * k, budget, |i, ox, oz, fade| {
+    // From high up they would only be white noise on the ground.
+    let k = k * sstep(120.0, 60.0, v.cam.distance);
+    if k < 0.02 {
+        return;
+    }
+    v.field(64.0, 0.13 * k, budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let vel = WIND * (2.4 + r3 * 1.8);
         let (lx, lz) = drift(i, 64.0, vel, v.time);
@@ -267,7 +272,7 @@ fn fluff(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
         }
         // Only where a gust is passing, drawn out along the wind.
         let g = gust(x, z, v.time);
-        let a = fade * (0.04 + 0.62 * g * g);
+        let a = fade * k.min(1.0) * 0.45 * g * g;
         if a < 0.03 {
             return;
         }
