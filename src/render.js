@@ -353,7 +353,7 @@ float fw=texture2D(fowTex,uv).r;gl_FragColor=vec4(col*mix(.04,1.,fw*fw*.4+fw*.6)
       if (!v.inf) { v.pitch = lerp(v.pitch, -Math.atan2(hx * s + hz * c, 2 * r), Math.min(1, dt * 8)); v.roll = lerp(v.roll, Math.atan2(hx * c - hz * s, 2 * r), Math.min(1, dt * 8)); }
       g.position.set(x, ground + h, z); g.rotation.set(v.pitch, rot, v.roll, 'YXZ');
       if (e.drop) { if (!v.chute) { v.chute = assemble(chuteModel(), matFor(e.p, d.f)); g.add(v.chute); } } else if (v.chute) { g.remove(v.chute); v.chute = null; }
-      if (v.inf) { const w = e.v > .5 ? Math.sin(t * 11 + v.anim) * .6 : 0; P.legL.rotation.x = w; P.legR.rotation.x = -w; const dg = G.dug(e); if (dg && !v.dig) g.add(v.dig = digMesh()); else if (!dg && v.dig) { g.remove(v.dig); v.dig = null; } }
+      if (v.inf) { const go = e.v > .5 ? 1 : 0, ph = t * 11 + v.anim, w = Math.sin(ph) * .6 * go, bend = Math.cos(ph) * .9 * go; P.legL.rotation.x = w; P.legR.rotation.x = -w; if (P.shinL) { P.shinL.rotation.x = Math.max(0, -bend); P.shinR.rotation.x = Math.max(0, bend); } if (P.armL) { P.armL.rotation.x = -w * .7 * m.rig.swing[0]; P.armR.rotation.x = w * .7 * m.rig.swing[1]; } const dg = G.dug(e); if (dg && !v.dig) g.add(v.dig = digMesh()); else if (!dg && v.dig) { g.remove(v.dig); v.dig = null; } }
       else if (e.v > 5 && Math.random() < dt * 5 && M.fieldAt(M.fRoad, x, z) > 1) { const b = M.bio.base; fx.puff(x - s * r, ground + .3, z - c * r, 1.2, b[0] / 255, b[1] / 255, b[2] / 255, .22, 1.1, .5); }
       if (e.work && Math.random() < dt * 4) fx.spark(x + s * (r + .6), ground + .8, z + c * (r + .6), 2);
     }

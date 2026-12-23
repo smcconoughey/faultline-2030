@@ -434,7 +434,7 @@ impl Fx {
     #[allow(clippy::too_many_arguments)]
     pub fn died(&mut self, p: Vec3, building: bool, infantry: bool, size: f32, rot: f32, model: Option<String>, ship: bool) {
         if infantry {
-            self.smoke(p + Vec3::Y * 0.6, Vec3::Y * 0.5, 0.9, 0.4, 1.2, [0.5, 0.42, 0.34], 0.45, 0.0, 1.5);
+            // The body falls (gait.rs); its dust comes up when it lands.
             return;
         }
         if building {
@@ -458,6 +458,15 @@ impl Fx {
             self.wrecks.remove(0);
         }
         self.wrecks.push(Wreck { p, rot, age: 0.0, model, skew, ship, scrap: false });
+    }
+
+    /// A body hits the ground.
+    pub fn thud(&mut self, p: Vec3, hard: bool) {
+        for _ in 0..if hard { 5 } else { 2 } {
+            let v = Vec3::new(self.rnd(-0.8, 0.8), self.rnd(0.1, 0.4), self.rnd(-0.8, 0.8));
+            let l = self.rnd(0.5, 1.0);
+            self.smoke(p + Vec3::Y * 0.1, v, l, 0.2, if hard { 1.1 } else { 0.7 }, [0.56, 0.5, 0.41], 0.26, 0.0, 2.0);
+        }
     }
 
     /// Damage smoke: call per frame for a hurt vehicle or building. Its

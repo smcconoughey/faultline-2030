@@ -22,6 +22,7 @@ mod debrief;
 mod dressing;
 mod firewall;
 mod fx;
+mod gait;
 mod hosting;
 mod hud;
 mod icons;

@@ -1,4 +1,4 @@
-import { add, sub, unit, at, dirOf, aim, frame, skeleton, body, collar, hand, head, shell, rimAt, cord, pillow, carry, lin } from './figure.js';
+import { add, sub, unit, at, dirOf, aim, frame, skeleton, body, collar, hand, head, shell, rimAt, cord, pillow, carry, lin, rig, on as piece } from './figure.js';
 import { GUN, LAUNCH, pistol, kornet, mortar, bomb, warhead } from './arms.js';
 import { spot, belt, strap, bandolier, vest, mags, pouch, patch, radio, pack, armband, kneepad, holster, helmet, cap, scarf, turban, hood, glasses, headset, ghillie } from './gear.js';
 import { uvOf } from '../skins.js';
@@ -70,8 +70,8 @@ const BARE = { gun: 0, launch: 0, mortar: 0, kornet: 0, sab: 0, sapper: 0, table
 /* ---------------- stances ---------------- */
 const RAD = Math.PI / 180, F1 = (x, z, yaw) => ({ p: [x, .088, z], yaw });
 const STAND = { hip: [0, .915, 0], yaw: -.32, lean: .06, twist: -.18, bend: .1, feet: { L: F1(.105, .16, .1), R: F1(-.115, -.15, -.6) }, look: { pitch: .06 } };
-const KNEEL = { hip: [0, .53, -.05], yaw: -.15, lean: .1, twist: -.05, bend: .12, feet: { L: { p: [.15, .088, .27], yaw: .15 }, R: { p: [-.15, .13, -.43], yaw: -.1, pitch: .95, knee: [-.1, -.6, 1] } }, look: { pitch: .1 } };
-const CROUCH = { hip: [0, .76, -.06], yaw: -.2, lean: .42, twist: -.1, bend: .22, feet: { L: F1(.16, .24, .2), R: { p: [-.15, .1, -.2], yaw: -.45, pitch: .12 } }, look: { pitch: .08 } };
+const KNEEL = { hip: [0, .53, -.05], yaw: -.15, lean: .1, twist: -.05, bend: .12, feet: { L: { p: [.15, .088, .27], yaw: .15 }, R: { p: [-.15, .155, -.42], yaw: -.1, pitch: 1.3, knee: [-.1, -.6, 1] } }, look: { pitch: .1 } };
+const CROUCH = { hip: [0, .76, -.06], yaw: -.2, lean: .42, twist: -.1, bend: .22, feet: { L: { p: [.16, .105, .24], yaw: .2, pitch: .12 }, R: { p: [-.15, .135, -.2], yaw: -.45, pitch: .45 } }, look: { pitch: .08 } };
 
 export function infantry(b, o) {
   const u0 = UNIT[o.id] || UNIT[FALL[o.kit]] || UNIT.c_ranger, u = o.crew ? { ...u0, ...BARE, ...o.wear } : u0, K = { ...KIT[u.kit], ...u }, tex = K.tex, T = r => [tex, r], fem = K.fem;
@@ -98,36 +98,38 @@ export function infantry(b, o) {
     /* builders report where the support hand goes, so measure on a scratch model first */
     gun = GUN[K.gun](scratch(b)); const s = gun.support; hold('R', G, [-.004, -.04, -.006], [.2, -.22, 1], [1, 0, -.12], .95); hold('L', G, [.004, s[1], K.aim ? s[2] - .02 : s[2]], [-.72, -.1, .72], [-.35, .93, .05], .72);
     H.R.elbow = K.aim ? [-.6, -.9, -.1] : [-.28, -1, -.35]; H.L.elbow = [.16, -1, .02];
-    parts.push(() => carry(b, G, () => GUN[K.gun](b))); b.meta.muzzle = at(G, 0, .05, gun.muzzle);
+    parts.push(() => { A('R')(); carry(b, G, () => GUN[K.gun](b)); }); b.meta.muzzle = at(G, 0, .05, gun.muzzle);
   } else if (K.launch) {
     const L = LAUNCH[K.launch], r = L(scratch(b), K); hold('R', G, r.hands[0], [.25, .5, .85], [1, 0, -.1], .95); hold('L', G, r.hands[1], [-.35, .55, .75], [-1, .1, .1], .9); H.R.elbow = [-.6, -1, .1]; H.L.elbow = [.5, -1, .2];
-    parts.push(() => carry(b, G, () => L(b, K))); b.meta.muzzle = at(G, 0, 0, r.muzzle);
+    parts.push(() => { A('R')(); carry(b, G, () => L(b, K)); }); b.meta.muzzle = at(G, 0, 0, r.muzzle);
   } else if (K.mortar) {
     const M = frame([-.3, 0, .16], -.06), m = mortar(scratch(b)), top = m.at(1.2), P = at(M, ...top), ax = dirOf(M, 0, Math.sin(1.2), Math.cos(1.2)), B = aim(P, ax.map(v => -v), [0, 0, 1]);
-    parts.push(() => { carry(b, M, () => mortar(b)); carry(b, B, () => bomb(b)); carry(b, frame([.36, .045, .08], .5), () => bomb(b)); carry(b, frame([.47, .045, .1], .32), () => bomb(b)); carry(b, frame([.42, .06, -.2], .2), () => { b.box(.24, .12, .42, 0, 0, 0, 0x4c5638, { bevel: .012 }); b.box(.245, .02, .03, 0, .03, .12, BK, { bevel: 0 }); b.box(.245, .02, .03, 0, .03, -.12, BK, { bevel: 0 }); }); });
+    parts.push(() => { A('R')(); carry(b, B, () => bomb(b)); b.part('gear'); carry(b, M, () => mortar(b)); carry(b, frame([.36, .045, .08], .5), () => bomb(b)); carry(b, frame([.47, .045, .1], .32), () => bomb(b)); carry(b, frame([.42, .06, -.2], .2), () => { b.box(.24, .12, .42, 0, 0, 0, 0x4c5638, { bevel: .012 }); b.box(.245, .02, .03, 0, .03, .12, BK, { bevel: 0 }); b.box(.245, .02, .03, 0, .03, -.12, BK, { bevel: 0 }); }); });
     H.R = { f: unit([-.1, .55, .8]), n: unit([-1, .1, .1]), curl: .7, elbow: [-.8, -.6, 0] }; H.R.w = wrist(add(P, [.045, .02, -.02]), H.R.f, H.R.n, .07, .01); H.L = { f: unit([.05, -.45, .9]), n: unit([0, -1, -.4]), curl: .35, elbow: [.9, -.4, 0], w: [.14, .64, .2] }; b.meta.muzzle = at(M, ...m.muzzle);
   } else if (K.kornet) {
-    const M = frame([-.08, 0, .52], 0), r = kornet(scratch(b)); parts.push(() => carry(b, M, () => kornet(b))); for (const [n, s] of [['L', 1], ['R', -1]]) { const g = at(M, s * .055 + .04, .47, -.17), f = unit([-s * .3, .25, 1]), nn = unit([-s, 0, -.2]); H[n] = { w: wrist(g, f, nn), f, n: nn, curl: .9, elbow: [s, -.6, 0] }; } b.meta.muzzle = at(M, ...r.muzzle);
+    const M = frame([-.08, 0, .52], 0), r = kornet(scratch(b)); parts.push(() => { b.part('gear'); carry(b, M, () => kornet(b)); }); for (const [n, s] of [['L', 1], ['R', -1]]) { const g = at(M, s * .055 + .04, .47, -.17), f = unit([-s * .3, .25, 1]), nn = unit([-s, 0, -.2]); H[n] = { w: wrist(g, f, nn), f, n: nn, curl: .9, elbow: [s, -.6, 0] }; } b.meta.muzzle = at(M, ...r.muzzle);
   } else if (K.sab) {
     const P = frame([-.1, 1.02, .52], .05, .05); H.R = { f: dirOf(P, .1, -.1, 1), n: dirOf(P, 1, 0, 0), curl: .92, elbow: [-.6, -1, .2] }; H.R.w = wrist(at(P, 0, -.035, 0), H.R.f, H.R.n); H.L = { f: unit([-.1, -1, .25]), n: unit([-1, 0, .1]), curl: .8, elbow: [.7, -.3, -.5], w: [.3, .74, .06] };
-    parts.push(() => { carry(b, P, () => pistol(b)); satchel(b, [.31, .48, .09], 1); }); b.meta.muzzle = at(P, 0, .034, .28);
+    parts.push(() => { A('R')(); carry(b, P, () => pistol(b)); A('L')(); satchel(b, [.31, .48, .09], 1); }); b.meta.muzzle = at(P, 0, .034, .28);
   } else if (K.sapper) {
     /* entrenching pick across the body, charge on the back */
     const P = aim([-.02, .74, .4], unit([.82, -.38, .3])), h = (t, s, f, n) => ({ f: unit(f), n: unit(n), curl: .95, w: wrist(at(P, 0, 0, t), f, n) }); H.R = { ...h(-.17, 0, [.1, -.5, .8], [.4, -.8, -.4]), elbow: [-.8, -.4, -.3] }; H.L = { ...h(.16, 0, [-.1, -.4, .9], [-.3, .8, .4]), elbow: [.9, -.5, -.2] };
-    parts.push(() => carry(b, P, () => { b.cyl(.0135, .86, 0, 0, .02, 0x8a6238, { rx: HP, seg: 8, rough: .7 }); b.ext([[-.02, 0], [.025, 0], [.02, .2], [.0, .3], [-.016, .2]], .03, 0, 0, .43, [0x4a4c4e, 0, 0, .7, 0, .4], { bevel: 0 }); b.ext([[-.02, 0], [.02, 0], [.014, -.18], [-.014, -.18]], .06, 0, 0, .43, [0x4a4c4e, 0, 0, .7, 0, .4], { bevel: 0 }); })); b.meta.muzzle = [.2, .5, .6];
+    parts.push(() => { A('R')(); carry(b, P, () => { b.cyl(.0135, .86, 0, 0, .02, 0x8a6238, { rx: HP, seg: 8, rough: .7 }); b.ext([[-.02, 0], [.025, 0], [.02, .2], [.0, .3], [-.016, .2]], .03, 0, 0, .43, [0x4a4c4e, 0, 0, .7, 0, .4], { bevel: 0 }); b.ext([[-.02, 0], [.02, 0], [.014, -.18], [-.014, -.18]], .06, 0, 0, .43, [0x4a4c4e, 0, 0, .7, 0, .4], { bevel: 0 }); }); }); b.meta.muzzle = [.2, .5, .6];
   } else if (K.tablet) {
     const M = frame([0, 1.15, .33], 0, -.85 + HP); for (const [n, s] of [['L', 1], ['R', -1]]) { const g = at(M, s * .15, -.02, .012), f = unit([-s * .25, .35, .9]), nn = unit([-s * .55, .8, -.1]); H[n] = { w: wrist(g, f, nn, .06, .03), f, n: nn, curl: .55, elbow: [s * .7, -1, -.1] }; }
-    parts.push(() => tablet(b, frame([0, 1.15, .33], 0, .72))); b.meta.muzzle = [0, 1.24, .42];
+    parts.push(() => { A('R')(); tablet(b, frame([0, 1.15, .33], 0, .72)); }); b.meta.muzzle = [0, 1.24, .42];
   } else if (K.medic) {
     H.L = { f: unit([.05, -1, .08]), n: unit([-1, 0, .1]), curl: .95, elbow: [.6, -.2, -.8], w: [.29, .88, .02] }; const f = unit([.35, .75, .6]), n = unit([.6, .2, .8]); H.R = { f, n, curl: .18, elbow: [-.7, -1, 0], w: [-.27, 1.22, .3] };
-    parts.push(() => aidbag(b, [.3, .62, .03], T('web'))); b.meta.muzzle = [-.24, 1.32, .38];
+    parts.push(() => { A('L')(); aidbag(b, [.3, .62, .03], T('web')); }); b.meta.muzzle = [-.24, 1.32, .38];
   } else {
     const f0 = unit([.02, -1, .12]); H.L = { f: f0, n: unit([-1, 0, .1]), curl: .95, elbow: [.6, -.2, -.8], w: [.29, .88, .04] };
-    if (K.work === 2) { const P = aim([-.17, 1.5, -.02], unit([-.06, .52, -.85])); const g = at(P, 0, 0, -.3), f = unit([.2, .25, .95]), n = unit([.5, .5, -.4]); H.R = { f, n, curl: .95, elbow: [-.5, -1, -.2], w: wrist(g, f, n) }; parts.push(() => { carry(b, P, () => { b.cyl(.015, .95, 0, 0, 0, 0x8a6238, { rx: HP, seg: 8, rough: .7 }); b.ext([[-.03, -.27], [.0, -.2], [.022, -.03], [.022, .03], [.0, .2], [-.03, .27], [-.02, .17], [-.02, 0], [-.02, -.17]], .03, 0, 0, .45, [0x55585a, 0, 0, .7, 0, .4], { bevel: 0 }); }); toolbox(b, [.3, .66, .06], 0x5a6a4a); }); }
-    else { const P = aim([-.31, .72, .19], [0, 1, -.03], [0, 0, 1]), f = unit([.25, .15, 1]), n = unit([.4, 0, -.2]); H.R = { f: unit([.5, .05, .9]), n: unit([.8, 0, -.5]), curl: .95, elbow: [-.7, -1, -.1] }; H.R.w = wrist([-.31, 1.16, .175], H.R.f, H.R.n); parts.push(() => { carry(b, P, () => shovel(b)); toolbox(b, [.3, .66, .06], 0xb03a2a); }); }
+    if (K.work === 2) { const P = aim([-.17, 1.5, -.02], unit([-.06, .52, -.85])); const g = at(P, 0, 0, -.3), f = unit([.2, .25, .95]), n = unit([.5, .5, -.4]); H.R = { f, n, curl: .95, elbow: [-.5, -1, -.2], w: wrist(g, f, n) }; parts.push(() => { A('R')(); carry(b, P, () => { b.cyl(.015, .95, 0, 0, 0, 0x8a6238, { rx: HP, seg: 8, rough: .7 }); b.ext([[-.03, -.27], [.0, -.2], [.022, -.03], [.022, .03], [.0, .2], [-.03, .27], [-.02, .17], [-.02, 0], [-.02, -.17]], .03, 0, 0, .45, [0x55585a, 0, 0, .7, 0, .4], { bevel: 0 }); }); A('L')(); toolbox(b, [.3, .66, .06], 0x5a6a4a); }); }
+    else { const P = aim([-.31, .72, .19], [0, 1, -.03], [0, 0, 1]), f = unit([.25, .15, 1]), n = unit([.4, 0, -.2]); H.R = { f: unit([.5, .05, .9]), n: unit([.8, 0, -.5]), curl: .95, elbow: [-.7, -1, -.1] }; H.R.w = wrist([-.31, 1.16, .175], H.R.f, H.R.n); parts.push(() => { A('R')(); carry(b, P, () => shovel(b)); A('L')(); toolbox(b, [.3, .66, .06], 0xb03a2a); }); }
   }
   q.hands = { L: H.L, R: H.R };
-  const J = skeleton(q); J.miss = Math.max(J.L.miss, J.R.miss);
+  const J = skeleton(q), A = n => () => piece(b, J, 'arm' + n), wear = f => { piece(b, J, 'head'); f(); piece(b, J, 'body'); };
+  /* two hands on a weapon move as one; anyone else swings each arm */
+  if (!o.crew) rig(b, J, K.medic || K.work || K.sab || K.mortar || K.kornet ? 'pair' : 'both', { hold: K.aim ? 'scope' : K.gun ? 'gun' : K.launch ? 'tube' : 'tool', ...(K.pack || K.tools ? { pack: +(((K.pack && K.pack.d) || .17) * 1.7).toFixed(2) } : {}), ...(K.mortar || K.kornet ? { kneel: 1, swing: [1, K.mortar ? .8 : 1] } : K.sab ? { swing: [.5, .15] } : K.medic ? { swing: [.45, .7] } : K.work ? { swing: [.4, K.work === 2 ? .1 : .3] } : {}) }); J.miss = Math.max(J.L.miss, J.R.miss);
 
   /* ---------- clothes ---------- */
   const baggy = K.civ || K.tunic, tint = K.tint || 0xffffff;
@@ -137,7 +139,8 @@ export function infantry(b, o) {
   const F = J.F, sk = J.skin; let on = sk;
   if (!K.shem && !K.sab && !K.sapper && !K.turb) collar(b, J, tint, { tile: T('cloth'), open: .35 });
   /* hands */
-  for (const n of ['L', 'R']) hand(b, n, J[n].wrist, H[n].f, H[n].n, H[n].curl, K.glove || K.skin, { glove: !!K.glove, cuff: K.glove ? K.glove : null });
+  for (const n of ['L', 'R']) { piece(b, J, 'arm' + n); hand(b, n, J[n].wrist, H[n].f, H[n].n, H[n].curl, K.glove || K.skin, { glove: !!K.glove, cuff: K.glove ? K.glove : null }); }
+  piece(b, J, 'body');
 
   /* ---------- load-bearing kit ---------- */
   if (K.belt) belt(b, J, sk, F.pelvis, .075, .042, .012, K.belt);
@@ -157,26 +160,28 @@ export function infantry(b, o) {
 
   /* ---------- head ---------- */
   const helm = K.hel, bare = !helm && !K.turb && !K.shem && !K.ushanka && !K.boonie && !K.cap && !K.work && !K.tablet && !K.sab && !K.sapper && !K.ghil;
-  head(b, J, { skin: K.skin, face: K.head && u.kit !== 'ranger' ? K.head : K.face, fem, top: bare ? null : .085, noears: !!(K.ears || K.turb || K.sab || K.sapper || K.shem || K.face === 'bala' || K.ghil) });
+  piece(b, J, 'head'); head(b, J, { skin: K.skin, face: K.head && u.kit !== 'ranger' ? K.head : K.face, fem, top: bare ? null : .085, noears: !!(K.ears || K.turb || K.sab || K.sapper || K.shem || K.face === 'bala' || K.ghil) }); piece(b, J, 'head');
   if (K.face === 'bala') balaclava(b, J, 0x2c2c2a);
   if (helm) helmet(b, J, helm[0], { tile: helm[1].tile === 0 ? null : T('cover'), hex: helm[1].hex, ...helm[1] });
   if (fem) bun(b, J, 0x3a261a);
   if (K.eyes) glasses(b, J); if (K.ears) headset(b, J, K.ears);
-  if (K.turb) turban(b, J, K.turb[0], { veil: K.turb[1] }); if (K.shem) { turban(b, J, K.shem[0], { veil: 0 }); scarf(b, J, K.shem[0], { alt: K.shem[1], bib: 1, k: 1.05 }); } if (K.shemN) scarf(b, J, K.shemN, { alt: 0x4c4634, k: .85 });
-  if (K.turb || K.shem) headband(b, J); if (K.turb) scarf(b, J, K.turb[0], { k: .9, tail: 1 });
-  if (K.ushanka) { ushanka(b, J); if (!fem) hairline(b, J, 0x17120e); } if (K.cap) { cap(b, J, { hex: 0x6e6248, peak: .055, band: 1 }); scarf(b, J, 0xb8ab8a, { k: .85 }); }
-  if (K.tablet) { cap(b, J, { hex: 0xffffff, tile: T('cover'), flat: .134, peak: .058, band: 1 }); glasses(b, J, { hex: 0x2a3438, h: .016 }); headset(b, J, 0x25272a, { band: 1 }); hackpack(b, J, T('web')); hairline(b, J, 0x17120e); }
+  if (K.turb) turban(b, J, K.turb[0], { veil: K.turb[1] }); if (K.shem) turban(b, J, K.shem[0], { veil: 0 }); if (K.turb || K.shem) headband(b, J);
+  piece(b, J, 'body'); if (K.shem) scarf(b, J, K.shem[0], { alt: K.shem[1], bib: 1, k: 1.05 }); if (K.shemN) scarf(b, J, K.shemN, { alt: 0x4c4634, k: .85 });
+  if (K.turb) scarf(b, J, K.turb[0], { k: .9, tail: 1 });
+  if (K.ushanka) wear(() => { ushanka(b, J); if (!fem) hairline(b, J, 0x17120e); }); if (K.cap) { wear(() => cap(b, J, { hex: 0x6e6248, peak: .055, band: 1 })); scarf(b, J, 0xb8ab8a, { k: .85 }); }
+  if (K.tablet) { piece(b, J, 'head'); cap(b, J, { hex: 0xffffff, tile: T('cover'), flat: .134, peak: .058, band: 1 }); glasses(b, J, { hex: 0x2a3438, h: .016 }); headset(b, J, 0x25272a, { band: 1 }); hairline(b, J, 0x17120e); piece(b, J, 'body'); hackpack(b, J, T('web')); }
   if (K.work) { cap(b, J, K.work === 2 ? { hex: 0xd8d4c4, hard: 1, peak: .045, band: 1 } : { hex: 0xe0a81c, hard: 1, peak: .045, band: 1 }); hairline(b, J, 0x1c1510); hivis(b, J, K.work); }
-  if (K.sab || K.sapper) { hood(b, J, 0xffffff, { tile: T('cloth') }); scarf(b, J, K.sapper ? 0x6a5a40 : 0x6e2a28, { k: 1, y: .035 }); veil(b, J, K.sapper ? 0x6a5a40 : 0x6e2a28); headband(b, J, 1); }
+  if (K.sab || K.sapper) { const c = K.sapper ? 0x6a5a40 : 0x6e2a28; wear(() => { hood(b, J, 0xffffff, { tile: T('cloth') }); veil(b, J, c); headband(b, J, 1); }); scarf(b, J, c, { k: 1, y: .035 }); }
   if (K.sab) { bandolier(b, J, sk, .04, .012, 0x7d6e4a, { s: -1 }); belt(b, J, sk, F.chest, .06, .05, .012, 0x2a2824); for (const a of [-.5, .1, 1.1]) pouch(b, J, sk, .06, a, .08, .08, .04, null, { hex: 0x3a3833 }); }
   if (K.sapper) charge(b, J, T('web'));
-  if (K.boonie) { cap(b, J, { hex: 0xffffff, tile: T('cover'), peak: 0, h: .125, band: 1 }); brim(b, J, T('cover')); }
-  if (K.ghil) { if (!K.boonie) hood(b, J, K.ghil[1]); ghillie(b, J, K.ghil, K.ghilN || 300); }
+  if (K.boonie) wear(() => { cap(b, J, { hex: 0xffffff, tile: T('cover'), peak: 0, h: .125, band: 1 }); brim(b, J, T('cover')); });
+  if (K.ghil) { if (!K.boonie) wear(() => hood(b, J, K.ghil[1])); ghillie(b, J, K.ghil, K.ghilN || 300); }
   if (K.cape) { ghillie(b, J, [0xa89468, 0x8a7850, 0xbcab80], 120); }
   if (K.rounds) quiver(b, J, sk, K.dark); if (K.waist) belt(b, J, sk, F.pelvis, .08, .12, .02, K.waist, { n: 22 });
   if (K.tools) engineerKit(b, J, on, K); if (K.medic) medicKit(b, J, on, K, T('web'));
   if (K.gorka) hoodDown(b, J, T('cloth')); if (K.kpaCape) hoodDown(b, J, T('cloth'));
   for (const p of parts) p();
+  piece(b, J, 'body'); if (!o.crew && (K.mortar || K.kornet)) { b.part('slung', [0, 0, 0], 'body'); carry(b, aim(at(J.F.chest, 0, .2, K.kornet ? -.43 : -.27), dirOf(J.F.chest, .16, 1, -.02), dirOf(J.F.chest, 0, 0, -1)), () => (K.mortar ? mortarPack(b) : kornetPack(b))); b.part('body'); }
   b.meta.mh = K.mortar || K.kornet ? 1.5 : K.sab || K.sapper ? 1.7 : 2; b.meta.inf = true;
   if (J.miss > .012) b.meta.reach = +J.miss.toFixed(3);
 }
@@ -215,7 +220,7 @@ function aidbag(b, p, tile) {
 function medicKit(b, J, on, K, tile) {
   const c = J.F.chest, cross = (M, k, off = .008) => carry(b, M, () => { b.box(k, k, off, 0, 0, 0, WHT, { bevel: 0 }); b.box(k * .72, k * .24, off + .004, 0, 0, 0, RED, { bevel: 0 }); b.box(k * .24, k * .72, off + .004, 0, 0, 0, RED, { bevel: 0 }); });
   /* white armband below the team band */
-  const S = J.L, d = unit(sub(S.elbow, S.sh)); armband(b, J, 'L', .56, .84, { hex: 0xe8e6de, r: .0645 }); cross(aim(add(add(S.sh, d, .2), unit([.9, .2, .35]), .066), [.9, .1, .35], [0, 1, 0]), .058, .004);
+  const S = J.L, d = unit(sub(S.elbow, S.sh)); armband(b, J, 'L', .56, .84, { hex: 0xe8e6de, r: .0645 }); piece(b, J, 'armL'); cross(aim(add(add(S.sh, d, .2), unit([.9, .2, .35]), .066), [.9, .1, .35], [0, 1, 0]), .058, .004); piece(b, J, 'body');
   const z = pack(b, J, on, tile, { w: .32, h: .38, d: .17, side: 1, front: 0, panel: 0, strap: K.belt || 0x4a4636 }); cross(aim(at(c, 0, .17, z - .006), dirOf(c, 0, 0, -1), dirOf(c, 0, 1, 0)), .15); carry(b, aim(at(c, 0, .345, z + .02), dirOf(c, 0, .3, -1), dirOf(c, 0, 1, 0)), () => b.box(.2, .05, .02, 0, 0, 0, [0xffffff, 1, 0, .1, 0, .7], { bevel: 0 }));
   if (K.vest) for (const a of [-.4, 0, .4]) pouch(b, J, on, .09, a, .095, .13, .05, tile); else for (const a of [-.5, .5]) pouch(b, J, on, .06, a, .1, .12, .05, null, { hex: K.belt || 0x5a4a30, F: J.F.pelvis });
   carry(b, spot(J, on, c, .2, .05, .02), () => { b.cyl(.004, .075, .02, .01, 0, 0xb8babc, { seg: 5, metal: .8 }); for (const x of [.008, .032]) b.torus(.011, .003, x, -.036, 0, 0xc4702a, { seg: 8 }); });
@@ -233,6 +238,15 @@ function quiver(b, J, f, dark) {
   for (const s of [-1, 1]) strap(b, J, f, s * .1, s * .08, .036, .012, 0x4a3820, { a0: .0, a1: 2.8 }); carry(b, c, () => b.box(.14, .06, .008, 0, .1, -.268, [0xffffff, 1, 0, .1, 0, .7], { bevel: 0 }));
 }
 function satchel(b, p, tag) { carry(b, frame(p, .12, .05), () => { pillow(b, .11, .24, .28, 0, 0, 0, 0x7d6e4a, { e: 5, n: 14 }); b.box(.118, .1, .285, .002, .062, 0, 0x6a5c3c, { bevel: .01, rough: .95 }); for (const z of [-.08, .08]) { b.box(.122, .15, .022, .003, .02, z, 0x43371f, { bevel: 0 }); b.box(.126, .02, .026, .004, -.03, z, 0xb8b0a0, { bevel: 0, metal: .6 }); } b.tube([[0, .11, -.08], [0, .19, -.04], [0, .19, .04], [0, .11, .08]], .008, 0x43371f, { seg: 5, n: 8, tension: .2 }); if (tag) { b.box(.128, .035, .05, .002, .07, 0, [0xffffff, 1, 0, 0, 0, .7], { bevel: 0 }); b.tube([[.04, .1, .12], [.07, .16, .1], [.03, .17, .05]], .005, 0xc83228, { seg: 4, n: 8 }); } }); }
+/* crew weapons folded for the march, z up the wearer's back and y away from it */
+function kornetPack(b) {
+  const g = [0x4f5a3a, 0, 0, .15, 0, .65], st = [0x2c2e31, 0, 0, .5, 0, .42]; b.lathe([[.001, -.5], [.082, -.49], [.086, -.44], [.076, -.41], [.076, .54], [.088, .56], [.088, .64], [.07, .65], [.001, .64]], 0, .02, 0, g, { seg: 14, crease: .5 }); for (const z of [-.2, .28]) b.cyl(.081, .03, 0, .02, z, BK, { rx: HP, seg: 12 });
+  for (const [x, y] of [[-.13, -.02], [.13, -.02], [-.12, .05]]) { b.cyl(.017, .6, x, y, -.12, st, { rx: HP, seg: 7 }); b.cyl(.04, .02, x, y, -.43, BK, { rx: HP, seg: 8 }); } b.box(.16, .2, .11, .16, .07, .22, g, { bevel: .008 }); b.box(.34, .02, .05, 0, -.03, .02, 0x3a3a30, { bevel: 0 });
+}
+function mortarPack(b) {
+  const c = [0x3f4a34, 0, 0, .35, 0, .5], st = [0x4c4f53, 0, 0, .75, 0, .35]; b.lathe([[.03, -.5], [.05, -.46], [.047, -.4], [.047, .5], [.054, .51], [.054, .56], [.041, .56], [.041, .42], [.001, .42]], 0, .02, 0, c, { seg: 12, crease: .5 });
+  b.cyl(.2, .02, 0, .085, -.16, [0x4a5040, 0, 0, .4, 0, .55], { seg: 14 }); for (const x of [-.09, .09]) { b.cyl(.014, .62, x, .03, .06, st, { rx: HP, seg: 6 }); b.cyl(.035, .015, x, .03, -.25, BK, { rx: HP, seg: 8 }); } for (const z of [-.02, .3]) b.box(.24, .012, .035, 0, .0, z, 0x3a3224, { bevel: 0 });
+}
 /* block charge on a carrying frame with a reel of firing cable */
 function charge(b, J, tile) {
   const c = J.F.chest, f = J.skin; carry(b, c, () => { for (let i = 0; i < 6; i++) b.box(.125, .1, .09, (i % 2 - .5) * .135, .05 + (i / 2 | 0) * .108, -.2, 0x8a8a58, { bevel: .008, rough: .7 }); for (const y of [.03, .16, .27]) b.box(.285, .018, .104, 0, y, -.2, 0x2a2a28, { bevel: 0 }); b.box(.09, .06, .03, .04, .3, -.255, 0x2a2c2e, { bevel: 0 }); b.box(.012, .012, .006, .06, .31, -.272, [0xff3020, 0, 0, 0, 1, .4], { bevel: 0 }); b.box(.14, .05, .006, -.02, .19, -.255, [0xffffff, 1, 0, 0, 0, .7], { bevel: 0 }); b.tube([[.04, .27, -.27], [-.04, .22, -.275], [-.06, .1, -.27], [.02, .04, -.265]], .006, 0xc83228, { seg: 4, n: 12 }); });
