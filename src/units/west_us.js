@@ -183,7 +183,7 @@ Object.assign(CAR, {
       b.cyl(.12, 1.7, 0, 2.24, -1.35, 'm', { rz: HP, seg: 12 });
       b.sym(s => { pod(b, s * .9, 2.32, -2.2, -.34, .74, .74, 2, 2, 'p', [0xa9a78a, 0, 0, .1, 0, .65], { ribs: 4, rib: 'd' }); b.box(.56, .035, .96, s * .9, 2.735, -1.26, 't', { bevel: .012 }); });
       /* heavy machine gun slung under one box, infrared eye under the other */
-      mg(b, -.9, 1.78, -.9, { len: 1.1, r: .032 }); b.box(.34, .3, .44, .9, 1.78, -.72, 'd', { bevel: .04 }); b.cyl(.11, .04, .9, 1.78, -.48, OPT, { rx: HP, seg: 14 });
+      mg(b, -.9, 1.76, -.9, { len: 1.2, r: .036 }); b.box(.14, .24, .5, -.9, 1.88, -1.0, 'd', { bevel: .03 }); b.box(.34, .06, .5, -.9, 1.62, -.95, 'd', { bevel: .015 }); b.box(.34, .3, .44, .9, 1.78, -.72, 'd', { bevel: .04 }); b.cyl(.11, .04, .9, 1.78, -.48, OPT, { rx: HP, seg: 14 });
     }); b.meta.muzzle = up([.9, 2.32, -.2]); b.meta.muzzle2 = up([-.9, 2.32, -.2]); b.meta.recoil = 0; b.meta.mh = 3.4;
   },
 });
