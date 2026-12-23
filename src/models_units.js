@@ -5,6 +5,12 @@ import { CAR, TRUCK } from './units/wheeled.js';
 import * as AIR from './units/air.js';
 import { infantry } from './units/infantry.js';
 import './units/nations.js';
+import { DOZER as WDOZER } from './units/west.js';
+import { DOZER as EDOZER } from './units/east_ground.js';
+import './units/east_air.js';
+import './units/real_air.js';
+import './units/real_ground.js';
+import { livery } from './units/livery.js';
 
 const T = { tank: TANK, ifv: IFV, car: CAR, truck: TRUCK, spg: SPG, heli: AIR.HELI, jet: AIR.JET, drone: AIR.DRONE, plane: AIR.PLANE || {} };
 const cache = new Map();
@@ -12,9 +18,9 @@ export function unitModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], mk = () => new MB(f.dark, def.armor === 'inf' ? 1.6 : def.fly ? 0 : 1.2), o = { ...(def.mo || {}), role: def.role, id: def.id };
   let b = mk(); const fn = T[def.mk] && T[def.mk][o.type];
-  if (def.mk === 'dozer') dozer(b, f.style || def.f);
+  if (def.mk === 'dozer') WDOZER[o.type] ? WDOZER[o.type](b, o) : (EDOZER[o.type] || dozer)(b, f.style || def.f);
   else if (fn) { if (o.type === 'apache') b.pov = 0x565c4e; fn(b, o); }
   else if (def.mk && def.mk !== 'inf') { const r = def.r || 1.4; b.box(r * 1.1, r * .7, r * 2, 0, r * .5, 0, 'p'); b.box(r * .7, r * .3, r * .8, 0, r, 0, 't'); }
   else infantry(b, o);
-  m = b.build(); cache.set(def.id, m); return m;
+  b.fac = def.f; livery(b, def); m = b.build(); cache.set(def.id, m); return m;
 }

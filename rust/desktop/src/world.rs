@@ -25,6 +25,8 @@ pub struct WorldCache {
     fow_ver: u64,
     /// Tracks units press into loose ground.
     trail: crate::weather::Trail,
+    /// Birds in the air.
+    life: crate::life::Life,
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
     time: f32,
@@ -61,6 +63,8 @@ pub struct WorldCache {
     /// Seconds the pointer has rested on a screen edge (scroll speeds up).
     edge_t: f32,
     pub hover: Option<EntityId>,
+    /// What each unit's class badge shows.
+    signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// The match's ground as last handed to the renderer.
     terrain3d: Option<Arc<crate::ground::Ground>>,
     last_click: Option<(Instant, String)>,
@@ -856,12 +860,32 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
+    if let Some((l, w)) = &map_look {
+        let inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 0.0], ..mats.neutral() };
+        let bangs = std::mem::take(&mut m.world.fx.bangs);
+        for b in m.world.life.birds(&m.map_id, w, l.weather == crate::looks::Weather::Ash, dt, &bangs, crate::prefs::get().low()) {
+            if let Some(mi) = models.get(b.model) {
+                push_model(&mut draws, &models.list[mi], b.base, inst, |n| b.part(n));
+            }
+        }
+    }
     let map_paved = map_look.as_ref().map(|(_, w)| {
         let w = w.clone();
         move |x: f32, z: f32| crate::dressing::paved(&w, x, z)
     });
     m.world.trail.begin(&m.map_id);
     let t_push = Instant::now();
+    let (ids, hulls): (Vec<EntityId>, Vec<crate::spread::Hull>) = g
+        .entities
+        .values()
+        .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && sees(e))
+        .filter_map(|e| {
+            let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
+            let r = cat::n(d, "r") as f32 * crate::prefs::unit_scale() * 0.95;
+            Some((e.id, crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r }))
+        })
+        .unzip();
+    let steps: std::collections::HashMap<EntityId, (f32, f32)> = ids.into_iter().zip(crate::spread::apart(&hulls)).collect();
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -945,9 +969,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             v.fl.track(x, z, dx, dz, moved, time, airborne)
         } else if walks {
             v.gait.glide(x, z, time)
-        } else {
+        } else if building {
             (x, z)
+        } else {
+            let to = steps.get(&e.id).copied().unwrap_or_default();
+            let k = (dt * 2.5).min(1.0);
+            v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
+            (x + v.step.0, z + v.step.1)
         };
+        let gy = if v.step == (0.0, 0.0) { gy } else { ground(g, x, z) };
         // Turret toward the attack target, or whatever it last shot at.
         let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim_at = match &e.order {
@@ -1352,18 +1382,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             Some(p) => mats.inst(b.owner, Some(p.faction.key()), false),
             None => mats.neutral(),
         };
-        if owner.is_none() || b.model == "wpn:wing" || b.model == "chute" || b.model == "crate" {
-            inst.tint = [1.0, 1.0, 1.0, 0.0];
+        if owner.is_none() || b.model == "chute" || b.model == "crate" {
+            inst.tint = [1.0; 4];
+        } else {
+            inst.dust[3] = -1.0;
         }
-        // No road dust up there.
+        // Clear of the fog of war, and no road dust up there.
+        inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
-        push_model(&mut draws, &models.list[mi], b.base, inst, |name| match name {
-            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
-            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
-            "prop" => Some(Mat4::from_rotation_z(time * 42.0)),
-            "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
-            _ => None,
-        });
+        push_model(&mut draws, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();
@@ -1440,7 +1467,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
-        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low_graphics));
+        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
     }
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
@@ -1639,9 +1666,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Trench cover, drawn on the ground: a band along each line in its
     // side's colour and what it takes off incoming fire. Infantry inside
     // take that much less damage, so a trench reads as a place to hold.
+    // Shown while it matters: the pointer is on it, or soldiers who could
+    // use it are selected.
+    let foot_picked = !m.spectate && sel.iter().filter_map(|id| g.entities.get(id)).any(|e| cat::def_of(e).is_some_and(|d| cat::s(d, "mk") == "inf"));
+    let pointed = m.world.ground;
     for t in g.trenches.iter().filter(|t| trench_cover.contains(&t.id)) {
         let stage = t.stage();
         if stage == faultline_core::sim::DigStage::None || t.slots.len() < 2 {
+            continue;
+        }
+        let on_it = pointed.is_some_and(|(px, pz)| t.slots.iter().any(|s| (s.0 as f32 / 1000.0 - px).hypot(s.1 as f32 / 1000.0 - pz) < 4.0));
+        if !on_it && !foot_picked {
             continue;
         }
         let tm = g.players.get(t.owner).map_or(255, |p| p.team);
@@ -2111,6 +2146,30 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if blink {
                 theme::paint_shadowed(&painter, &theme::txt("⚡", theme::font(theme::W::Bold, 18.0), theme::GOLD), mk.at, Align2::CENTER_CENTER);
             }
+        }
+    }
+
+    // From high up, class badges: near neighbours of one kind share one.
+    let high = ((m.cam.dist - 84.0) / 14.0).clamp(0.0, 1.0);
+    if high > 0.0 && crate::prefs::get().badges {
+        let r = 9.5 + 3.0 * ((m.cam.dist - 84.0) / 100.0).clamp(0.0, 1.0);
+        let mut groups: Vec<(crate::glyph::Sign, usize, Vec2, f32, usize)> = Vec::new();
+        for mk in marks.iter().filter(|mk| !mk.building && rect.expand(20.0).contains(mk.at)) {
+            let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of) else { continue };
+            let sign = *m.world.signs.entry(mk.id).or_insert_with(|| crate::glyph::of(def));
+            let at = mk.at.to_vec2() - Vec2::new(0.0, mk.top.max(8.0) + r + 9.0);
+            match groups.iter_mut().find(|t| t.0 == sign && t.1 == mk.owner && (t.2 / t.4 as f32 - at).length() < r * 3.0) {
+                Some(t) => {
+                    t.2 += at;
+                    t.3 = t.3.min(at.y);
+                    t.4 += 1;
+                }
+                None => groups.push((sign, mk.owner, at, at.y, 1)),
+            }
+        }
+        groups.sort_by(|a, b| a.3.total_cmp(&b.3));
+        for (sign, owner, sum, top, n) in groups {
+            crate::glyph::badge(&painter, pos2(sum.x / n as f32, top), r, sign, player_color(m, owner), n, high);
         }
     }
 
@@ -2858,11 +2917,13 @@ pub struct View {
     recoil_at: f32,
     /// How someone on foot is moving.
     gait: crate::gait::Gait,
+    /// Sideways step out of its neighbours (see spread.rs).
+    step: (f32, f32),
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default() }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default(), step: (0.0, 0.0) }
     }
 }
 
