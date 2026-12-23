@@ -290,6 +290,8 @@ pub struct Strikes {
     /// Bay doors of bombers on the field, 0 shut to 1 open.
     bays: HashMap<EntityId, f32>,
     spells: Vec<Spell>,
+    /// Starship pads and what is going on at them.
+    pub pads: crate::launch::Pads,
     acts: Vec<(f32, Act, Vec3, f32, Vec2, bool)>,
     /// Aircraft so far.
     flown: u32,
@@ -442,6 +444,10 @@ impl Strikes {
         self.fly(fx, v, sdt);
         self.overhead(fx, v, sdt);
         self.unroll(fx, v, sdt);
+        if let Some((p, k)) = self.pads.frame(fx, v, events, sdt) {
+            let near = 1.0 - (p.x - v.cam.0).hypot(p.z - v.cam.1) / (v.cam.2 * 1.6 + 30.0);
+            self.shake = self.shake.max(0.5 * k * near.max(0.0));
+        }
         let mut due = Vec::new();
         self.acts.retain(|a| {
             let go = a.0 <= v.now;
@@ -2058,7 +2064,8 @@ pub mod dev {
     }
 
     /// FL_POWER=<id>@<x>,<z>[@<seat>][;...]: call those powers a few frames in
-    /// (`drop:<unit>` shows that vehicle being parachuted in).
+    /// (`drop:<unit>` shows that vehicle being parachuted in, `launch` a
+    /// Starship going up seven seconds later).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
     pub fn frame(ctx: &egui::Context, m: &mut Match) {
@@ -2086,6 +2093,15 @@ pub mod dev {
                 let seat = f.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0usize);
                 if let (Some(unit), &[x, z]) = (id.strip_prefix("drop:"), &at[..]) {
                     m.world.fx_events.push(faultline_core::GameEvent::Dropping { owner: seat, unit_id: unit.into(), at: (x, z), secs: 6 });
+                    continue;
+                }
+                if let (Source::Local(g), &[x, z], "launch") = (&mut m.src, &at[..], id) {
+                    for (what, dx, dz) in [("coalition_intel", 0, 0), ("coalition_power", 40_000, 0), ("coalition_power", 40_000, 14_000), ("coalition_power", 40_000, -14_000)] {
+                        g.command(seat, Command::SpawnCatalogUnit { unit_id: what.into(), x: x + dx, z: z + dz }).ok();
+                    }
+                    for e in g.entities.values_mut().filter(|e| e.catalog_id.as_deref() == Some("coalition_intel")) {
+                        (e.tac.sat, e.tac.sat_left) = (1, 210);
+                    }
                     continue;
                 }
                 if let (Source::Local(g), &[x, z]) = (&mut m.src, &at[..]) {
