@@ -16,7 +16,7 @@ const side2 = (z0, R) => { const k = f => R.map(q => [q[0], f(q)]); return hull(
 /* camouflage without the panel texture, for plates that are plain on the real thing */
 const PLAIN = [0xffffff, 0, 1, .15, 0, .62, -1];
 const WHITE = flat(0xc9cbc0, .5, .1);
-const K = .79, KL = .7, KH = .6, RG = flat(0x5d6a4f, .5, .3), CG = flat(0x525d47, .5, .35), BLK = flat(0x24282d, .5, .1), BONE = flat(0xd2cfc3, .55, .05);
+const K = .79, KL = .7, KH = .6, RG = flat(0x5d6a4f, .5, .3), CG = flat(0x566138, .5, .35), BLK = flat(0x24282d, .5, .1), BONE = flat(0xd2cfc3, .55, .05);
 /* armour modules round a low collar: outline lo at height y0, hi at y1, one piece for every stretch, a dark joint between */
 const collar = (b, lo, hi, y0, y1, lip = .1, gap = .012) => {
   const m = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], f = .9;
