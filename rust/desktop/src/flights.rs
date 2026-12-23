@@ -103,6 +103,9 @@ pub struct Run {
     /// over hills in the way.
     pub low: f32,
     pub lift: f32,
+    /// Shifted this far towards the camera, which looks up at things in the
+    /// air from the south: it keeps them over the place on screen.
+    pub near: f32,
 }
 
 impl Run {
@@ -110,7 +113,7 @@ impl Run {
         Vec3::new(-self.d.z, 0.0, self.d.x)
     }
     pub fn at(&self, a: f32, s: f32, h: f32) -> Vec3 {
-        self.here + self.d * a + self.side() * s + Vec3::Y * (h * self.low + self.lift)
+        self.here + self.d * a + self.side() * s + Vec3::new(0.0, h * self.low + self.lift, self.near * self.low)
     }
     /// Points as (seconds after the call, along, across, up); `m` mirrors,
     /// `late` and `off` set a wingman back and aside.

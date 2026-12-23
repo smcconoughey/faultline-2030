@@ -104,8 +104,8 @@ fn flight(w: W) -> f32 {
 /// The real thing a power sends: model, scale and half its length.
 fn arms(id: &str) -> (&'static str, f32, f32) {
     match id {
-        "strike" => ("pw:jdam", 1.3, 1.9),
-        "paveway" => ("pw:paveway", 1.3, 2.0),
+        "strike" => ("pw:jdam", 1.5, 2.2),
+        "paveway" => ("pw:paveway", 1.5, 2.3),
         "carpet" => ("pw:slick", 1.1, 1.3),
         "mop" => ("pw:mop", 0.8, 2.1),
         "dronestrike" => ("pw:hellfire", 1.4, 1.3),
@@ -444,9 +444,9 @@ impl Strikes {
         let own = v.team == u8::MAX || v.team == team;
         // Lower for a camera close to the ground; over any hill in the way.
         let hill = (-7..=7).flat_map(|i| [-14.0, 0.0, 14.0].map(|s| at + dir * i as f32 * 10.0 + dir.perp() * s)).map(|q| (v.ground)(q.x, q.y)).fold(f32::MIN, f32::max);
-        let run = Run { t0, here, d: flat(dir), low: (v.cam.2 / 95.0).clamp(0.68, 1.12), lift: (hill - here.y - 2.0).clamp(0.0, 30.0) };
-        // Aircraft come in from the far side of the screen, where they are in view longest.
-        let far = if run.side().z > 0.0 { -1.0 } else { 1.0 };
+        let run = Run { t0, here, d: flat(dir), low: (v.cam.2 / 95.0).clamp(0.68, 1.12), lift: (hill - here.y - 2.0).clamp(0.0, 30.0), near: 6.0 };
+        // The turn onto the run is flown on the side that keeps them on screen.
+        let far = if dir.x * dir.y < 0.0 { -1.0 } else { 1.0 };
         let mut fly: Vec<Plane> = Vec::new();
         let mut from = Vec::new();
         let mut spell_from = 0..0;
@@ -464,15 +464,15 @@ impl Strikes {
                 // In off the turn as a pair, slow over the release, then
                 // burners, up, and break apart.
                 let us = id == "strike";
-                let come = [(0.0, -172.0, 62.0, 40.0), (0.9, -118.0, 38.0, 33.0), (1.7, -74.0, 15.0, 27.5), (2.4, -43.0, 3.5, 24.5), (3.0, -20.0, 0.0, 23.5), (3.7, 8.0, 0.0, 23.5)];
-                let part = [(4.2, 30.0, 4.0, 25.0), (4.8, 64.0, 19.0, 31.0), (5.4, 101.0, 49.0, 40.0), (6.2, 150.0, 112.0, 52.0), (7.2, 206.0, 204.0, 64.0)];
+                let come = [(0.0, -150.0, 96.0, 36.0), (0.9, -102.0, 62.0, 29.0), (1.7, -64.0, 34.0, 23.0), (2.3, -41.0, 17.0, 20.0), (2.9, -21.5, 5.0, 19.0), (3.4, -7.5, 0.5, 19.0), (3.8, 6.0, 0.0, 19.5)];
+                let part = [(4.4, 27.0, 2.0, 21.5), (5.0, 52.0, 13.0, 27.5), (5.5, 75.0, 33.0, 34.0), (6.2, 108.0, 78.0, 43.0), (7.2, 156.0, 160.0, 54.0)];
                 for (k, m) in [1.0, -1.0].into_iter().enumerate() {
                     let pts: Vec<_> = come.iter().map(|&(t, a, s, h)| (t, a, s * far, h)).chain(part.iter().map(|&(t, a, s, h)| (t, a, s * m, h))).collect();
                     let i = go(&mut fly, if us { "u:c_raptor" } else { "u:b_typhoon" }, run.way(&pts, 1.0, 0.0, v3(-8.0 * k as f32, 7.0 * m, 1.8 * k as f32)));
                     let p = &mut fly[i];
                     p.burn = (t0 + 3.75 + 0.12 * k as f32, f32::MAX);
                     p.flares = t0 + 4.3 + 0.15 * k as f32;
-                    p.spins = vec![(t0 + 4.9, t0 + 5.7, TAU * m)];
+                    p.spins = vec![(t0 + 4.15, t0 + 4.95, TAU * m)];
                     p.doors = (t0 + 1.7, t0 + 3.2);
                     let (mdl, s, _) = arms(id);
                     for x in [1.0, -1.0] {
@@ -482,7 +482,7 @@ impl Strikes {
                 from = (0..4).map(|i| (first + i as u32 % 2, i / 2, 1.2)).collect();
             }
             "carpet" => {
-                let i = go(&mut fly, "pw:b52", run.way(&[(0.0, -160.0, 34.0, 33.0), (1.5, -106.0, 11.0, 29.0), (2.6, -66.0, 1.5, 27.0), (3.3, -41.0, 0.0, 26.5), (4.3, -6.0, 0.0, 26.0), (6.0, 54.0, 0.0, 26.0), (7.0, 90.0, 3.0, 27.0), (8.4, 138.0, 18.0, 33.0), (10.0, 186.0, 55.0, 43.0), (12.0, 236.0, 118.0, 55.0)], far, 0.0, Vec3::ZERO));
+                let i = go(&mut fly, "pw:b52", run.way(&[(0.0, -152.0, 52.0, 30.0), (1.5, -103.0, 17.0, 26.0), (2.6, -65.0, 2.0, 23.5), (3.3, -41.0, 0.0, 23.0), (4.3, -6.0, 0.0, 22.5), (6.0, 54.0, 0.0, 22.5), (7.0, 90.0, 3.0, 24.0), (8.4, 138.0, 18.0, 31.0), (10.0, 186.0, 55.0, 43.0), (12.0, 236.0, 118.0, 55.0)], far, 0.0, Vec3::ZERO));
                 fly[i].doors = (t0 + 2.2, t0 + 6.2);
                 for k in 0..14 {
                     let x = if k % 2 == 0 { 0.35 } else { -0.35 };
@@ -491,7 +491,7 @@ impl Strikes {
                 }
             }
             "mop" => {
-                let i = go(&mut fly, "pw:b21", run.way(&[(0.0, -138.0, 34.0, 42.0), (1.4, -82.0, 11.0, 36.0), (2.4, -42.0, 1.0, 33.0), (2.9, -25.0, 0.0, 32.5), (3.5, -7.0, 0.0, 32.0), (4.4, 21.0, 0.0, 32.0), (5.4, 54.0, 3.0, 33.0), (6.6, 98.0, 16.0, 38.0), (8.0, 150.0, 48.0, 47.0), (9.8, 214.0, 112.0, 58.0)], far, 0.0, Vec3::ZERO));
+                let i = go(&mut fly, "pw:b21", run.way(&[(0.0, -128.0, 62.0, 38.0), (1.4, -77.0, 24.0, 31.0), (2.4, -42.0, 3.0, 28.0), (2.9, -25.0, 0.0, 27.5), (3.5, -7.0, 0.0, 27.0), (4.4, 21.0, 0.0, 27.0), (5.4, 54.0, 3.0, 28.5), (6.6, 98.0, 16.0, 38.0), (8.0, 150.0, 48.0, 47.0), (9.8, 214.0, 112.0, 58.0)], far, 0.0, Vec3::ZERO));
                 fly[i].doors = (t0 + 1.9, t0 + 4.0);
                 for k in 0..3 {
                     fly[i].load.push(Load { model: "pw:mop", k: 0.8, at: v3([0.0, 0.42, -0.42][k], -0.62, 0.2), until: f32::MAX, inside: true });
@@ -501,13 +501,13 @@ impl Strikes {
             "dronestrike" => {
                 // Three of them wheel over the place from three sides.
                 for k in 0..3 {
-                    let i = go(&mut fly, "u:c_reaper", run.turned(k as f32 * TAU / 3.0 + 0.5).orbit(66.0, 1.3, 7.5, 27.0, 21.0, 23.0 + 2.0 * k as f32));
+                    let i = go(&mut fly, "u:c_reaper", run.turned(k as f32 * TAU / 3.0 + 0.5).orbit(66.0, 1.3, 7.5, 25.0, 20.0, 20.0 + 1.5 * k as f32));
                     fly[i].load.push(Load { model: "pw:hellfire", k: 1.4, at: v3(1.3, 0.35, 0.1), until: f32::MAX, inside: false });
                     from.push((first + k as u32, 0, 0.72));
                 }
             }
             "brimstone" => {
-                let i = go(&mut fly, "u:b_typhoon", run.way(&[(0.0, -142.0, 52.0, 38.0), (0.7, -92.0, 32.0, 30.0), (1.2, -62.0, 21.0, 26.5), (1.8, -36.0, 14.0, 25.0), (2.4, -14.0, 12.0, 24.5), (3.0, 10.0, 14.0, 26.0), (3.6, 40.0, 24.0, 30.0), (4.3, 82.0, 50.0, 38.0), (5.2, 138.0, 102.0, 50.0), (6.2, 196.0, 180.0, 62.0)], far, 0.0, Vec3::ZERO));
+                let i = go(&mut fly, "u:b_typhoon", run.way(&[(0.0, -122.0, 78.0, 34.0), (0.6, -84.0, 54.0, 26.0), (1.2, -54.0, 34.0, 21.5), (1.8, -31.0, 20.0, 20.0), (2.4, -12.0, 13.0, 19.5), (3.0, 9.0, 14.0, 20.5), (3.6, 36.0, 24.0, 25.0), (4.3, 82.0, 50.0, 38.0), (5.2, 138.0, 102.0, 50.0), (6.2, 196.0, 180.0, 62.0)], far, 0.0, Vec3::ZERO));
                 fly[i].burn = (t0 + 3.05, f32::MAX);
                 fly[i].flares = t0 + 3.3;
                 for k in 0..6 {
@@ -517,7 +517,7 @@ impl Strikes {
                 }
             }
             "ewjam" => {
-                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 36.0, 30.0, 25.0));
+                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 33.0, 28.0, 21.0));
                 spell_from = 0..1;
             }
             "ukjam" => {
@@ -534,7 +534,7 @@ impl Strikes {
                     "vdvdrop" => "pw:il76",
                     _ => "pw:c17",
                 };
-                let i = go(&mut fly, model, run.way(&[(0.0, -74.0, 4.0, 27.0), (1.0, -27.0, 0.5, 25.5), (1.7, 2.0, 0.0, 25.0), (2.6, 37.0, 0.0, 25.5), (3.6, 78.0, 4.0, 28.0), (5.0, 136.0, 24.0, 36.0), (6.8, 204.0, 74.0, 48.0)], far, if id == "airlift" { 0.3 } else { 0.0 }, Vec3::ZERO));
+                let i = go(&mut fly, model, run.way(&[(0.0, -70.0, 14.0, 24.5), (1.0, -26.0, 1.5, 22.5), (1.7, 2.0, 0.0, 22.0), (2.6, 37.0, 0.0, 22.5), (3.6, 78.0, 4.0, 25.0), (5.0, 136.0, 24.0, 36.0), (6.8, 204.0, 74.0, 48.0)], far, if id == "airlift" { 0.3 } else { 0.0 }, Vec3::ZERO));
                 fly[i].doors = (t0 - 0.5, t0 + 2.6);
             }
             "an2drop" => {
@@ -544,7 +544,7 @@ impl Strikes {
             }
             "chinook" => {
                 // In low with the load slung, set it down, and away.
-                let low = Run { low: 1.0, lift: 0.0, ..run };
+                let low = Run { low: 1.0, lift: 0.0, near: 0.0, ..run };
                 let i = go(&mut fly, "u:c_chinook", low.way(&[(0.0, -92.0, 26.0, 24.0), (1.2, -48.0, 9.0, 16.0), (2.4, -15.0, 1.0, 9.0), (3.3, -1.5, 0.0, 5.4), (4.0, 0.0, 0.0, 4.25), (4.7, 0.5, 0.0, 5.2), (5.7, 7.0, 0.0, 9.0), (7.0, 34.0, 6.0, 15.0), (9.0, 100.0, 30.0, 26.0)], far, 0.0, Vec3::ZERO));
                 fly[i].face = Some(run.d);
                 fly[i].sling = t0 + 4.0;
