@@ -71,8 +71,8 @@ const DOOR = { k_hs17: [.25, .47, .62], c_himars: [.5, .46, .34], c_paladin: [-.
 /* big transports wear the flag on the fin */
 const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7 };
 
-/* where the mark goes on a helicopter's side when the usual spot is no good: [z share, y share] */
-const SIDE = { k_md500: [.58, .43] };
+/* where the mark goes on a helicopter's side when the usual spot is no good: [z share, y share, bend allowed, search] */
+const SIDE = { k_md500: [.555, .46, .7, .015] };
 
 export function livery(b, def) {
   if (def.armor === 'inf' || !b.parts.has('body')) return; const id = def.id, n = nation(def.f);
@@ -93,7 +93,7 @@ export function livery(b, def) {
       const q = fit(L, x, lo + ch * .5, r * wide, r * 2, half * .12, ch * .14, .12); if (q) badge(b, 'body', L, 1, 1, q[0], q[1], r * q[2], M);
     }
   } else for (const s of [1, -1]) {
-    const [sz, sy] = SIDE[id] || [.36, .5];
-    const L = facing(b, 'body', 0, s), r = Math.min(H * .1, .26), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2, q = fit(L, B.min.z + len * sz, B.min.y + H * sy, r * wide, r * 2, len * .14, H * .14, .16); if (q) badge(b, 'body', L, 0, s, q[0], q[1], r * q[2], M);
+    const [sz, sy, bend, go] = SIDE[id] || [.36, .5, .16, .14];
+    const L = facing(b, 'body', 0, s), r = Math.min(H * .1, .26), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2, q = fit(L, B.min.z + len * sz, B.min.y + H * sy, r * wide, r * 2, len * go, H * go, bend); if (q) badge(b, 'body', L, 0, s, q[0], q[1], r * q[2], M);
   }
 }
