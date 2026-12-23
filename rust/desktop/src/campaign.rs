@@ -155,7 +155,7 @@ pub fn panel(ui: &mut egui::Ui, m: &Match) {
             let col = match g.state {
                 GoalState::Open => theme::TX,
                 GoalState::Done => theme::DIM,
-                GoalState::Failed => theme::bad(),
+                GoalState::Failed => theme::BAD,
             };
             (txt(&text, font(W::Regular, 12.5), col).width(w - 44.0).rows(3), g.state)
         })
@@ -177,15 +177,12 @@ pub fn panel(ui: &mut egui::Ui, m: &Match) {
         match st {
             GoalState::Open => theme::ring(&p, bx, 2.0, 1.5, theme::TX),
             GoalState::Done => {
-                p.rect_filled(bx, 2.0, theme::ok());
+                p.rect_filled(bx, 2.0, theme::OK);
                 p.line_segment([bx.left_center() + Vec2::new(2.0, 0.0), bx.center_bottom() + Vec2::new(0.0, -2.5)], Stroke::new(1.8, theme::BG));
                 p.line_segment([bx.center_bottom() + Vec2::new(0.0, -2.5), bx.right_top() + Vec2::new(-2.0, 2.0)], Stroke::new(1.8, theme::BG));
             }
             GoalState::Failed => {
-                p.rect_filled(bx, 2.0, theme::bad());
-                for d in [Vec2::splat(3.0), Vec2::new(3.0, -3.0)] {
-                    p.line_segment([bx.center() - d, bx.center() + d], Stroke::new(1.8, theme::BG));
-                }
+                p.rect_filled(bx, 2.0, theme::BAD);
             }
         }
         y = t.paint(&p, pos2(x + 32.0, y), Align2::LEFT_TOP).bottom() + 6.0;

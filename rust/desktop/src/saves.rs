@@ -1,6 +1,7 @@
-//! Saved games (`*.flsave`) for skirmishes and campaign missions: the whole
-//! simulation state, the replay recorded so far, the mission script, and what
-//! the player had set up around it (camera, groups, statistics).
+//! Saved games (`*.flsave`) for skirmishes: the whole simulation state, the
+//! replay recorded so far, and what the player had set up around it (camera,
+//! groups, statistics). Campaign missions can't be saved: their scripts keep
+//! state of their own.
 //!
 //! The state itself is stored rather than the orders: reading it takes
 //! milliseconds, where playing a 40-minute match again takes minutes.
@@ -11,7 +12,7 @@
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{career, cat, menu, App, Cam, Match, MsgKind, Overlay, Screen, Seat, Source, Stats};
 use eframe::egui::{self, pos2, Align2, Rect, Sense, Vec2};
-use faultline_core::{campaign as missions, EntityId, Game, Recorder, TICKS_PER_SECOND};
+use faultline_core::{EntityId, Game, Recorder, TICKS_PER_SECOND};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -48,8 +49,6 @@ pub struct Head {
     /// Your faction's key, or empty when observing.
     pub side: String,
     pub foes: Vec<String>,
-    /// Campaign mission index.
-    pub mission: Option<usize>,
     pub ticks: u64,
     /// Seconds since 1970.
     pub saved: u64,
@@ -76,8 +75,6 @@ impl Head {
 struct Body {
     game: Game,
     rec: Option<Recorder>,
-    /// The mission script, as `campaign::Run::to_json` writes it.
-    run: Option<String>,
     seats: Vec<Seat>,
     me: usize,
     spectate: bool,
@@ -90,7 +87,6 @@ struct Body {
     speed: f32,
     alert_at: Option<(f32, f32)>,
     warned: Option<u64>,
-    tip: Option<String>,
     opening_said: bool,
     replay_file: Option<PathBuf>,
     tracker: Option<career::Tracker>,
@@ -105,9 +101,12 @@ pub fn dir() -> Option<PathBuf> {
     career::data_dir().map(|d| d.join("saves"))
 }
 
-/// Whether this match can be saved: local, and still being played.
+/// Shown in place of saving in a campaign mission.
+pub const NO_MISSIONS: &str = "Campaign missions can't be saved.";
+
+/// Whether this match can be saved: a skirmish still being played.
 pub fn can_save(m: &Match) -> bool {
-    matches!(m.src, Source::Local(_)) && !m.quiet && m.ended.is_none() && !m.game().over
+    matches!(m.src, Source::Local(_)) && m.camp.is_none() && !m.quiet && m.ended.is_none() && !m.game().over
 }
 
 /// Whether the last named or quick save is recent enough to leave on.
@@ -202,7 +201,7 @@ pub fn flush() -> Option<Done> {
 /// Save the match. The state is copied here and written on another thread.
 pub fn save(m: &mut Match, career: &career::CareerFile, kind: Kind, name: &str) -> Result<(), String> {
     if !can_save(m) {
-        return Err("This match can't be saved.".into());
+        return Err(if m.camp.is_some() { NO_MISSIONS } else { "This match can't be saved." }.into());
     }
     let folder = dir().ok_or("There is no folder to save in.")?;
     if let Some(d) = flush() {
@@ -222,15 +221,13 @@ pub fn save(m: &mut Match, career: &career::CareerFile, kind: Kind, name: &str) 
         map: m.map_id.clone(),
         side: if m.spectate { String::new() } else { key(m.me) },
         foes: (0..game.players.len()).filter(|&i| m.spectate || game.players[i].team != team).map(key).collect(),
-        mission: m.camp.as_ref().map(|c| c.mission),
         ticks: tick,
         saved,
         id: m.id,
         print: game.fingerprint(),
     };
     let body = Body {
-        rec: if m.camp.is_some() { None } else { m.rec.clone() },
-        run: m.camp.as_ref().map(|c| c.to_json()).transpose()?.map(|b| String::from_utf8_lossy(&b).into_owned()),
+        rec: m.rec.clone(),
         seats: m.seats.clone(),
         me: m.me,
         spectate: m.spectate,
@@ -243,7 +240,6 @@ pub fn save(m: &mut Match, career: &career::CareerFile, kind: Kind, name: &str) 
         speed: m.speed,
         alert_at: m.alert_at,
         warned: m.warned,
-        tip: m.camp_tip.as_ref().map(|t| t.0.clone()),
         opening_said: m.hud.opening_said,
         replay_file: m.replay_file.clone(),
         tracker: career.trk.clone(),
@@ -302,8 +298,7 @@ pub fn tend(m: &mut Match, career: &career::CareerFile) {
 
 /* ---------- loading ---------- */
 
-fn build(head: &Head, b: Body) -> Result<(Match, Option<career::Tracker>, Vec<career::Contract>), String> {
-    let run = b.run.map(|r| missions::Run::from_json(r.as_bytes())).transpose().map_err(|_| format!("\"{}\" is damaged and can't be opened.", head.name))?;
+fn build(head: &Head, b: Body) -> (Match, Option<career::Tracker>, Vec<career::Contract>) {
     let me = (!b.spectate).then_some(b.me);
     let mut m = Match::new(Source::Local(Box::new(b.game)), b.seats, me, b.setup);
     m.id = head.id;
@@ -320,15 +315,13 @@ fn build(head: &Head, b: Body) -> Result<(Match, Option<career::Tracker>, Vec<ca
     m.warned = b.warned;
     m.rec = b.rec;
     m.replay_file = b.replay_file;
-    m.camp = run;
-    m.camp_tip = b.tip.map(|t| (t, std::time::Instant::now()));
     m.hud.opening_said = b.opening_said;
     m.hud.shown_cash = m.me_player().credits as f32;
     m.brief = None;
     m.msgs.clear();
     m.auto_at = head.ticks;
     m.saved_at = (head.kind != Kind::Auto).then_some(head.ticks);
-    Ok((m, b.tracker, b.contracts))
+    (m, b.tracker, b.contracts)
 }
 
 impl App {
@@ -336,19 +329,16 @@ impl App {
     pub fn load_save(&mut self, path: &Path) -> Result<(), String> {
         let _ = flush();
         let (head, body) = read(path)?;
-        let (mut m, trk, contracts) = build(&head, body)?;
+        let (mut m, trk, contracts) = build(&head, body);
         // Leaving another match for this one ends it, as Restart does.
         if self.m.as_ref().is_some_and(|old| old.id != head.id) {
-            self.leave(false);
+            self.leave();
         }
         let counted = self.career.counted(head.id);
         self.career.resume(trk.filter(|_| !counted), &contracts);
         m.msg(&format!("Loaded: {}, {}.", head.name, crate::replays::clock(head.ticks)), MsgKind::Good, None);
         if counted && !m.spectate {
             m.msg("This match is already in your record, so it will not count again.", MsgKind::Info, None);
-        }
-        if let Some(c) = &m.camp {
-            self.camp_pick = c.mission;
         }
         self.demo = None;
         self.save_note = None;
@@ -363,6 +353,10 @@ impl App {
         }
     }
     pub fn quick_load(&mut self) {
+        if let Some(m) = self.m.as_mut().filter(|m| m.camp.is_some()) {
+            m.msg(NO_MISSIONS, MsgKind::Warn, Some("load"));
+            return;
+        }
         let _ = flush();
         let path = dir().map(|d| d.join(format!("quick.{EXT}"))).filter(|p| p.exists());
         let r = match path {
@@ -375,10 +369,9 @@ impl App {
     }
     /// Finish with the match on screen: keep its replay, and count it as a
     /// loss if it was given up. A match just saved carries on another day.
-    pub fn leave(&mut self, saved: bool) {
+    pub fn leave(&mut self) {
         let Some(m) = &mut self.m else { return };
-        let keep = saved || (m.ended.is_none() && fresh(m));
-        if keep {
+        if m.ended.is_none() && fresh(m) {
             self.career.suspend();
             return;
         }
@@ -400,8 +393,7 @@ fn side_name(key: &str) -> String {
 
 /// The name offered for a new save.
 pub fn suggest(m: &Match) -> String {
-    let what = m.camp.as_ref().map_or_else(|| map_name(&m.map_id), |c| c.info().title.to_owned());
-    format!("{what} {}", crate::replays::clock(m.game().tick)).replace(':', "-")
+    format!("{} {}", map_name(&m.map_id), crate::replays::clock(m.game().tick)).replace(':', "-")
 }
 
 fn button(ui: &mut egui::Ui, r: Rect, label: &str, hot: bool, bad: bool, id: impl std::hash::Hash + std::fmt::Debug) -> bool {
@@ -453,7 +445,7 @@ pub fn load_screen(ui: &mut egui::Ui, screen: Rect, entries: &mut Option<Vec<Ent
         let rows = entries.as_deref().unwrap_or(&[]);
         if rows.is_empty() {
             ui.add_space(20.0);
-            ui.label(egui::RichText::new("No saved games yet. Save from the menu during a skirmish or a campaign mission.").color(theme::DIM));
+            ui.label(egui::RichText::new("No saved games yet. Save from the menu during a skirmish.").color(theme::DIM));
         }
         for (i, e) in rows.iter().enumerate() {
             let h = &e.head;
@@ -476,10 +468,7 @@ pub fn load_screen(ui: &mut egui::Ui, screen: Rect, entries: &mut Option<Vec<Ent
             }
             let foes = h.foes.iter().map(|f| side_name(f)).collect::<Vec<_>>().join(", ");
             let who = if h.side.is_empty() { format!("Observing {foes}") } else { format!("{} vs {foes}", side_name(&h.side)) };
-            let place = match h.mission.and_then(|i| Some((i, missions::MISSIONS.get(i)?))) {
-                Some((i, mi)) => format!("Mission {}: {}, {}", i + 1, mi.title, map_name(&h.map)),
-                None => map_name(&h.map),
-            };
+            let place = map_name(&h.map);
             txt(&format!("{place}  ·  {who}"), font(W::Regular, 12.0), tc).paint(&clip, pos2(row.left() + 12.0, row.top() + 35.0), Align2::LEFT_TOP);
             // Time and date in their own columns.
             let cx = row.right() - 206.0;
@@ -587,9 +576,7 @@ pub fn leave_box(ui: &mut egui::Ui, screen: Rect, m: &Match) -> Option<Leave> {
     p.rect_filled(r, 0.0, theme::PAN);
     theme::ring(&p, r, 0.0, 1.0, theme::ACC);
     txt("Leave the match", font(W::Heavy, 22.0), theme::TX).spaced(0.14).upper().paint(&p, pos2(r.center().x, r.top() + 24.0), Align2::CENTER_TOP);
-    let what = if m.camp.is_some() {
-        "The mission has progress that is not saved."
-    } else if m.spectate {
+    let what = if m.spectate {
         "The match has progress that is not saved."
     } else {
         "Leaving without saving counts as a loss."

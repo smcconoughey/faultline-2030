@@ -2076,7 +2076,7 @@ pub fn match_overlays(
             let online = m.src.online();
             let savable = saves::can_save(m);
             let n_btn = if online || m.replay.is_some() { 5 } else { 6 } + if savable { 2 } else { 0 };
-            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 };
+            let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 } + if m.camp.is_some() { 24.0 } else { 0.0 };
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
             h2(&p, pos2(r.center().x, r.top() + 24.0), "Paused", Align2::CENTER_TOP);
@@ -2117,6 +2117,9 @@ pub fn match_overlays(
                 m.leaving = Some(matches!(act, MatchAct::Exit));
                 m.overlay = Overlay::Leave;
                 act = MatchAct::None;
+            }
+            if m.camp.is_some() {
+                txt(saves::NO_MISSIONS, font(W::Regular, 12.0), theme::DIM).paint(&p, pos2(r.center().x, r.bottom() - 16.0), Align2::CENTER_BOTTOM);
             }
             if !online {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, y + 4.0), Vec2::new(260.0, 30.0))));

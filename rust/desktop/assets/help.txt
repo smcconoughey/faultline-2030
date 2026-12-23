@@ -56,7 +56,7 @@ Any order given without ⟦Shift⟧ replaces the queue. ⟦Shift⟧ also queues 
 
 Every key but ⟦Esc⟧ can be changed: open Options, then Change keys.
 
-**Saving.** Skirmishes and campaign missions can be saved from the menu, and the game saves by itself every three minutes, keeping the last three. Open Load game to carry on. A saved game only opens in the version of the game that made it.
+**Saving.** A skirmish can be saved from the menu, and the game saves by itself every three minutes, keeping the last three. Open Load game to carry on. Campaign missions and multiplayer matches can't be saved. A saved game only opens in the version of the game that made it.
 
 The Fullscreen button in the top bar switches between fullscreen and a window. Matches against the computer can be paused from the menu; multiplayer matches cannot.
 

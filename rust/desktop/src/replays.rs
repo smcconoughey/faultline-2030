@@ -155,8 +155,7 @@ impl Match {
     /// Save (or save again) this match's replay. Quiet: a failure only
     /// shows as a message.
     pub fn save_replay(&mut self) {
-        // Campaign scripts act outside the orders, so a mission can't be replayed.
-        if self.quiet || self.replay.is_some() || self.camp.is_some() {
+        if self.quiet || self.replay.is_some() {
             return;
         }
         let g = self.src.game();

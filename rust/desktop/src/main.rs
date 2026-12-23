@@ -1563,7 +1563,7 @@ impl App {
     }
     pub fn quit_match(&mut self) {
         // A match left early counts as a loss, unless it was just saved.
-        self.leave(false);
+        self.leave();
         let mut back = Screen::Menu;
         if let Some(m) = &self.m {
             if m.camp.is_some() {
@@ -1870,7 +1870,7 @@ impl eframe::App for App {
                     }
                     menu::MatchAct::Restart => {
                         let mut s = m.setup.clone();
-                        self.leave(false);
+                        self.leave();
                         s.seed = s.seed.wrapping_add(7919);
                         self.m = None;
                         self.loading = Some((s, 0));
