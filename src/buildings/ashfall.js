@@ -8,7 +8,7 @@ import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
 const MUD = 0xc79e68, MUD2 = 0xad7648, LIM = 0xeae1ca, RST = 0x9e5232, RST2 = 0x6f402c, TN = 0x918e84, YLW = 0xd99e2b, TEAL = 0x4b918d, OCH = 0xd2a340, PLUM = 0x84485a, SOIL = 0x9a7b51, SOIL2 = 0x6d563b, BERM = 0x8f7047, STEEL = 0x5b5f61, LOG = 0x75583c, PV = [0x142a4e, 0, 0, .75, 0, .16];
-const CARS = [0x9a4a36, 0x4d7f8c, 0xc9a84e, 0xb9b4a6, 0x6d7a52, 0x7c5a6e, 0x3f5f7a], CL = { surf: 'fabric' };
+const CARS = [0x8a4632, 0x56747a, 0xb8995a, 0xaea594, 0x69734f, 0x74596a, 0x4a6274], CL = { surf: 'fabric' };
 surf([MUD, MUD2, SOIL, BERM], 'adobe'); surf([RST, TN], 'corrugated'); surf(SOIL2, 'plaster'); surf(LOG, 'wood'); surf([TEAL, OCH, PLUM], 'fabric');
 
 /* ---------- ground, mud brick ---------- */
@@ -54,7 +54,7 @@ function banner(b, w, h, col = 't', band = 1) {
 }
 function bulbs(b, a, c, sag = .4) {
   const L = Math.hypot(c[0] - a[0], c[2] - a[2]), n = Math.max(4, Math.round(L / .55)), at = t => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t - Math.sin(t * PI) * sag, a[2] + (c[2] - a[2]) * t]; for (let i = 0; i < 5; i++) rod(b, at(i / 5), at((i + 1) / 5), .012, 'k', 3);
-  for (let i = 1; i < n; i++) { const p = at(i / n); b.box(.1, .13, .1, p[0], p[1] - .08, p[2], lamp([0xffd890, 0xffd890, 0xff7a4a, 0xffd890, 0x7ad8b0][i % 5]), FLAT); }
+  for (let i = 1; i < n; i++) { const p = at(i / n); b.box(.085, .115, .085, p[0], p[1] - .08, p[2], [[0xffb850, 0xffb850, 0xff6a34, 0xffb850, 0x58c898][i % 5], 0, 0, 0, .75, .4], FLAT); }
 }
 
 /* ---------- scrapyard pieces ---------- */
@@ -234,12 +234,12 @@ function foundry(b, S) {
   /* ramp */
   const A = .4, L = 9.4, k = 2.3; P(b, 0, 0, 0, () => { b.at(0, .5, -4.1, [-A, 0, 0], () => { for (const s of [-1, 1]) { b.box(.26, .34, L, s * .62, 0, L / 2, YLW, { bevel: .03 }); b.box(.12, .12, L, s * .62, .23, L / 2, STEEL, FLAT); } for (let i = 0; i < 9; i++) b.box(1.1, .12, .2, 0, -.05, .4 + i * 1.07, STEEL, FLAT);
       const add = b._add; b._add = function (g, col, x, y, z, sx, sy, sz, o) { return add.call(this, g, col, x * k, y * k + .72, z * k + 5.2, sx * k, sy * k, sz * k, o); }; delta(b, 0xd9d3c0); delete b._add; for (const z of [4.0, 6.0]) b.box(.8, .4, .3, 0, .4, z, 'd'); });
-    for (const [t, w] of [[.42, 1.15], [.9, 1.6]]) { const y = .4 + Math.sin(A) * L * t, z = -4.1 + Math.cos(A) * L * t; for (const s of [-1, 1]) { rod(b, [s * .62, y, z], [s * w, 0, z + .5], .11, STEEL, 6); rod(b, [s * .62, y, z], [s * w, 0, z - .8], .08, STEEL, 6); } rod(b, [-w * .8, y * .45, z + .25], [w * .8, y * .45, z + .25], .07, STEEL, 5); } b.box(2.2, 1.5, .18, 0, .75, -4.0, 0x2c2723, { rx: -.3 }); b.at(0, .5 + Math.sin(A) * L, -4.1 + Math.cos(A) * L, 0, () => { for (const s of [-1, 1]) { b.cyl(.05, 1.6, s * .8, .5, -.1, LOG, { seg: 5 }); b.box(.05, .85, 1.0, s * .8, .85, -.62, 't', { ...CL, rough: 1, bevel: 0 }); } }); });
+    for (const [t, w] of [[.42, 1.15], [.9, 1.6]]) { const y = .4 + Math.sin(A) * L * t, z = -4.1 + Math.cos(A) * L * t; for (const s of [-1, 1]) { rod(b, [s * .62, y, z], [s * w, 0, z + .5], .085, STEEL, 6); rod(b, [s * .62, y, z], [s * w, 0, z - .8], .06, STEEL, 6); } rod(b, [-w * .8, y * .45, z + .25], [w * .8, y * .45, z + .25], .07, STEEL, 5); } b.box(2.2, 1.5, .18, 0, .75, -4.0, 0x2c2723, { rx: -.3 }); b.at(0, .5 + Math.sin(A) * L, -4.1 + Math.cos(A) * L, 0, () => { for (const s of [-1, 1]) { b.cyl(.05, 1.6, s * .8, .5, -.1, LOG, { seg: 5 }); b.box(.05, .85, 1.0, s * .8, .85, -.62, 't', { ...CL, rough: 1, bevel: 0 }); } }); });
   /* loaded racks */
   for (const s of [-1, 1]) for (let j = 0; j < 2; j++) P(b, s * 2.75, -1.6 + j * 2.8, s * -.1, () => { for (const x of [-1.0, 1.0]) for (const z of [-.95, .95]) b.box(.1, z < 0 ? 1.0 : 2.0, .1, x, z < 0 ? .5 : 1.0, z, STEEL, FLAT); for (let i = 0; i < 3; i++) { b.at(0, .5 + i * .55, 0, [-.45, 0, 0], () => { for (const x of [-.35, .35]) b.box(.07, .07, 2.1, x, -.08, 0, STEEL, FLAT); b.at(0, .1, 0, 0, () => delta(b)); }); } });
   /* assembly shed cut into the bank, net over the fuel */
   P(b, -3.75, -4.35, .1, () => { mud(b, 3.4, 2.2, 1.9, MUD2, { par: 0, horn: 0 }); corr(b, 3.9, 2.8, 0, 2.18, .05, RST, { rx: .1 }); sail(b, [-1.6, 2.2, 1.3], [.6, 2.2, 1.35], [.7, 2.44, -1.2], [-1.6, 2.44, -1.2], ['t'], .0); b.box(1.7, 1.5, .08, .4, .75, 1.1, 'k', FLAT); b.box(1.5, .09, .06, .4, 1.4, 1.15, lamp(0xffd08a), FLAT); b.at(-1.45, .2, -1.0, 0, () => flue(b, 4, .24)); });
-  sail(b, [2.4, G + 2.2, -2.9], [5.0, G + 2.0, -3.0], [5.2, G + 1.9, -5.2], [2.2, G + 2.4, -5.2], ['t', LIM, 't'], .3, '0123'); P(b, 3.7, -4.1, 0, () => { for (let i = 0; i < 5; i++) drum(b, -1.0 + i * .62, (i % 2) * .3, [RST, 0x3f6f80, OLV][i % 3]); }); P(b, -4.75, 4.6, 0, () => { scaff(b, .8, .8, 4.4, 3, STEEL, .05); for (const y of [3.6, 4.6]) b.at(0, y, 0, .6, () => { b.box(.05, .05, 1.8, 0, 0, .4, STEEL, FLAT); for (let k = 0; k < 6; k++) b.box(.9 - k * .1, .04, .04, 0, 0, -.35 + k * .3, STEEL, FLAT); }); }); P(b, 4.2, 4.85, 0, () => flag(b, 5.0, 1.5)); bulbs(b, [-4.4, G + 4.2, 4.3], [-1.3, G + 2.2, -3.2], .5);
+  sail(b, [2.4, G + 2.2, -2.9], [5.0, G + 2.0, -3.0], [5.2, G + 1.9, -5.2], [2.2, G + 2.4, -5.2], ['t', LIM, 't'], .3, '0123'); P(b, 3.7, -4.1, 0, () => { for (let i = 0; i < 5; i++) drum(b, -1.0 + i * .62, (i % 2) * .3, [RST, 0x3f6f80, OLV][i % 3]); }); P(b, .3, -4.95, 0, () => { scaff(b, .8, .8, 4.4, 3, STEEL, .05); for (const y of [3.6, 4.6]) b.at(0, y, 0, .6, () => { b.box(.05, .05, 1.8, 0, 0, .4, STEEL, FLAT); for (let k = 0; k < 6; k++) b.box(.9 - k * .1, .04, .04, 0, 0, -.35 + k * .3, STEEL, FLAT); }); }); P(b, 4.2, 4.85, 0, () => flag(b, 5.0, 1.5)); bulbs(b, [.3, G + 4.2, -4.8], [-2.2, G + 2.3, -3.2], .3);
   b.meta.h = 5;
 }
 
