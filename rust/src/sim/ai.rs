@@ -87,6 +87,8 @@ pub enum Stance {
     Fall,
     /// Part of an amphibious landing: aboard a landing craft or put ashore by one.
     Landing,
+    /// Out hunting haulers with a few others (`waves.rs`).
+    Raid,
 }
 
 /// A bot's landing in progress.
@@ -162,6 +164,28 @@ pub struct BotMemory {
     /// When each autonomous unit gets its next zone (JS `e.msT`).
     #[serde(default)]
     pub mission_at: BTreeMap<EntityId, f64>,
+    /// The building the current wave is after.
+    #[serde(default)]
+    pub goal: Option<EntityId>,
+    /// Where the wave is closing up, and the second it goes in regardless.
+    #[serde(default)]
+    pub stage: Option<(f64, f64, f64)>,
+    /// Raids: the next one's time, when this one turns back, and its target.
+    #[serde(default)]
+    pub raid_next: f64,
+    #[serde(default)]
+    pub raid_until: f64,
+    /// Enemy army seen lately, by value: infantry, light, heavy, aircraft.
+    #[serde(default)]
+    pub seen_army: [f64; 4],
+    /// When each pulled-back unit left the fight.
+    #[serde(default)]
+    pub fell_at: BTreeMap<EntityId, f64>,
+    /// Next time it may march to an ally's defence.
+    #[serde(default)]
+    pub help_at: f64,
+    #[serde(default)]
+    pub raid_at: Option<(f64, f64)>,
 }
 
 fn never() -> f64 {
@@ -204,15 +228,15 @@ pub(crate) fn handicap(level: u8) -> (i64, i64) {
 
 /// A unit or building as the bot sees it, in map units.
 #[derive(Clone)]
-struct Seen {
-    id: EntityId,
-    x: f64,
-    z: f64,
-    hp: i32,
-    max_hp: i32,
-    def: &'static Value,
+pub(super) struct Seen {
+    pub(super) id: EntityId,
+    pub(super) x: f64,
+    pub(super) z: f64,
+    pub(super) hp: i32,
+    pub(super) max_hp: i32,
+    pub(super) def: &'static Value,
     role: &'static str,
-    order: Order,
+    pub(super) order: Order,
     done: bool,
     queue: Vec<String>,
     /// Inside a vehicle, building or tunnel.
@@ -259,19 +283,19 @@ impl Seen {
             towing: e.cargo_run.is_some(),
         })
     }
-    fn cost(&self) -> f64 {
+    pub(super) fn cost(&self) -> f64 {
         self.def["cost"].as_f64().unwrap_or(0.0)
     }
     fn armed(&self) -> bool {
         self.def["w"].is_object()
     }
-    fn flag(&self, key: &str) -> bool {
+    pub(super) fn flag(&self, key: &str) -> bool {
         truthy(&self.def[key])
     }
-    fn idle(&self) -> bool {
+    pub(super) fn idle(&self) -> bool {
         self.order == Order::Idle
     }
-    fn targeting(&self) -> bool {
+    pub(super) fn targeting(&self) -> bool {
         matches!(self.order, Order::Attack { .. })
     }
 }
@@ -323,7 +347,7 @@ impl Game {
 
     /// Where a player started: their headquarters, else any building, else
     /// any unit. Map units.
-    fn bot_home(&self, owner: usize) -> Option<(f64, f64)> {
+    pub(super) fn bot_home(&self, owner: usize) -> Option<(f64, f64)> {
         let catalog = crate::data::GameCatalog::embedded();
         let mine = || self.entities.values().filter(move |e| e.owner == owner);
         let hq = mine().find(|e| {
@@ -543,6 +567,8 @@ impl Game {
     fn bot_think(&mut self, owner: usize, level: u8, a: &mut BotMemory) -> Result<(), GameError> {
         let catalog = crate::data::GameCatalog::embedded();
         let d = difficulty(level);
+        // Easy walks at the nearest building and never raids.
+        let smart = level > 0;
         let t = self.tick as f64 / f64::from(TICKS_PER_SECOND);
         let team = self.players[owner].team;
         let faction = self.players[owner].faction.key();
@@ -578,7 +604,12 @@ impl Game {
             } else {
                 (self.bot_random() * sorted.len() as f64) as usize
             };
-            a.foe = Some(sorted[pick.min(sorted.len() - 1)]);
+            // Allies mostly gang up: take an ally's enemy over a random one.
+            let shared = (0..self.players.len())
+                .filter(|&q| q != owner && self.players[q].team == team && !self.players[q].defeated)
+                .find_map(|q| self.bots.get(&q)?.foe)
+                .filter(|q| smart && sorted.contains(q) && self.bot_random() < 0.7);
+            a.foe = Some(shared.unwrap_or(sorted[pick.min(sorted.len() - 1)]));
         }
         let foe = a.foe.expect("chosen above");
         let foe_home = homes[&foe];
@@ -601,6 +632,7 @@ impl Game {
             .collect();
         a.stance.retain(|id, _| self.entities.contains_key(id));
         a.mission_at.retain(|id, _| self.entities.contains_key(id));
+        a.fell_at.retain(|id, _| self.entities.contains_key(id));
         let buildings: Vec<&Seen> = mine.iter().filter(|s| s.def["kind"] == "bld").collect();
         let hq = buildings.iter().find(|b| b.role == "hq").copied();
         let base = hq.map_or(start, |h| (h.x, h.z));
@@ -1099,6 +1131,9 @@ impl Game {
         } else {
             0
         };
+        if smart {
+            self.bot_watch(team, a);
+        }
         let (bw_cap, bw_used) = self.bandwidth(owner);
         if army.len() + jets.len() < cap {
             let per_building = if d.prod > 1.0 { 2 } else { 1 };
@@ -1182,6 +1217,9 @@ impl Game {
                     } else {
                         1.0
                     };
+                    if smart {
+                        score *= super::waves::counters(def, &a.seen_army);
+                    }
                     if list_cost < 250.0 && !has_k("capt") && n >= 4 {
                         continue;
                     }
@@ -1268,7 +1306,7 @@ impl Game {
                 let ids: Vec<EntityId> = army
                     .iter()
                     .filter(|e| {
-                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing))
+                        !matches!(a.stance.get(&e.id), Some(Stance::Attack | Stance::Landing | Stance::Raid))
                             && !e.targeting()
                             && (e.idle()
                                 || (matches!(e.order, Order::Move { .. })
@@ -1390,6 +1428,7 @@ impl Game {
             a.wave as usize
         };
         let gap = d.gap * if strained { 0.6 } else { 1.0 };
+        let mut launched = false;
         if t > a.first
             && ((defenders.len() >= wave_size && ready && t - a.last_wave > gap)
                 || (foe_army < 4 && defenders.len() >= 5))
@@ -1407,7 +1446,9 @@ impl Game {
             if enemies.len() > 1 && self.bot_random() < 0.35 {
                 let i = (self.bot_random() * enemies.len() as f64) as usize;
                 a.foe = Some(enemies[i.min(enemies.len() - 1)]);
+                a.goal = None;
             }
+            launched = true;
         }
         if !attackers.is_empty() && self.tick % 60 < 15 {
             // A beaten wave falls back to regroup (unless the base is under
@@ -1437,23 +1478,43 @@ impl Game {
                 );
                 if beaten {
                     a.last_wave = t;
+                    a.stage = None;
                 }
                 attackers.retain(|e| !back.contains(&e.id));
             }
-            for e in &army {
-                if a.stance.get(&e.id) == Some(&Stance::Fall) && e.hp * 100 > e.max_hp * 85 {
+        }
+        // Pulled-back units rejoin once mended. A base without power or a
+        // headquarters mends nobody, so they don't wait forever.
+        for e in &army {
+            if a.stance.get(&e.id) == Some(&Stance::Fall) {
+                let since = *a.fell_at.entry(e.id).or_insert(t);
+                if e.hp * 100 > e.max_hp * 85 || smart && t - since > 120.0 {
                     a.stance.remove(&e.id);
+                    a.fell_at.remove(&e.id);
                 }
             }
         }
-        if !attackers.is_empty() && self.tick % 60 < 15 {
+        if smart && !launched && !attackers.is_empty() && self.tick % 60 < 15 && self.bot_staging(owner, a, &attackers, t) {
+            // Still closing up short of the target.
+        } else if !attackers.is_empty() && (launched || self.tick % 60 < 15) {
             let n = attackers.len() as f64;
             let cx = attackers.iter().map(|e| e.x).sum::<f64>() / n;
             let cz = attackers.iter().map(|e| e.z).sum::<f64>() / n;
-            let target = self
-                .nearest_enemy_building(&enemies, Some(foe), cx, cz)
-                .or_else(|| self.nearest_enemy_building(&enemies, None, cx, cz));
-            if let Some((tx, tz, tid)) = target {
+            let current = a.goal.and_then(|id| self.entities.get(&id)).filter(|e| enemies.contains(&e.owner));
+            let target = if let Some(e) = current {
+                Some((f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, e.id))
+            } else if !smart {
+                self.nearest_enemy_building(&enemies, Some(foe), cx, cz)
+                    .or_else(|| self.nearest_enemy_building(&enemies, None, cx, cz))
+            } else {
+                self.bot_objective(team, &enemies, Some(foe), (cx, cz))
+                    .or_else(|| self.bot_objective(team, &enemies, None, (cx, cz)))
+            };
+            a.goal = target.map(|t| t.2).filter(|_| smart);
+            if let Some((tx, tz, _)) = target.filter(|_| launched && smart) {
+                self.bot_muster(owner, a, &attackers, (tx, tz), t);
+            }
+            if let Some((tx, tz, tid)) = target.filter(|_| a.stage.is_none()) {
                 a.target = Some((tx, tz));
                 let lagging: Vec<EntityId> = attackers
                     .iter()
@@ -1488,6 +1549,14 @@ impl Game {
             }
         } else if attackers.is_empty() {
             a.target = None;
+            a.goal = None;
+            a.stage = None;
+        }
+        if smart && self.tick % 30 < 15 {
+            self.bot_raid(owner, level, a, &army, &enemies, base, t);
+            if !hot {
+                self.bot_help(owner, a, &army, base, t);
+            }
         }
         if self.tick % 90 < 15 {
             let far: Vec<EntityId> = defenders
@@ -2154,7 +2223,7 @@ impl Game {
                 .iter()
                 .copied()
                 .filter(|e| {
-                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing))
+                    !matches!(stance(a, e.id), Some(Stance::Attack | Stance::Capture | Stance::Landing | Stance::Raid))
                         && e.def["armor"] == "inf"
                         && e.armed()
                         && !matches!(e.order, Order::Enter { .. } | Order::Capture { .. })

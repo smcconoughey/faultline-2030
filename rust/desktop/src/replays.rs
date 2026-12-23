@@ -97,7 +97,7 @@ pub fn save(r: &Replay, path: Option<&Path>) -> Result<PathBuf, String> {
     let bytes = encode(r)?;
     crate::career::write_atomic(&path, &bytes).map_err(|e| e.to_string())?;
     // write_atomic keeps the previous version; a replay does not need it.
-    let _ = std::fs::remove_file(path.with_extension(format!("{EXT}.bak")));
+    let _ = std::fs::remove_file(path.with_extension("bak"));
     Ok(path)
 }
 
