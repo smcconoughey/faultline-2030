@@ -22,10 +22,10 @@
 //!   one), and the per-sound repeat gap lets a much louder shot through;
 //! - loops (engines, wind, surf) have one voice a kind, which
 //!   `soundscape.rs` steers;
-//! - the music bus plays a [`Mix`] of tracks: the 72 s ambient bed loops with
-//!   a crossfade (it fades in and out, so a plain loop dips to silence), the
-//!   match themes are cut to loop exactly, every track comes in and goes out
-//!   over eight seconds, and all of it ducks under big explosions;
+//! - the music bus plays a [`Mix`] of tracks. All but the ambient bed are cut
+//!   to loop exactly and share one grid (108 bpm), so changes wait for a bar
+//!   line and a faction's three layers run in step. It ducks under big
+//!   explosions, and goes quiet for the stinger at the end of a match;
 //! - a stereo-linked compressor with the browser's settings, then a soft
 //!   ceiling, so the mix gets denser, not distorted.
 //!
@@ -363,10 +363,14 @@ impl Default for Steer {
 /// Music level at 100% on the slider (audio.js plays it at 0.24 of master;
 /// the default 80% lands there).
 const MUSIC_BASE: f32 = 0.38;
-/// Seconds a track takes to come all the way in or go all the way out.
-const MUSIC_FADE: f32 = 8.0;
-/// Seconds the last match's themes take to clear when a new match starts.
-const MUSIC_CUT: f32 = 1.5;
+/// Seconds the music that was on takes to clear when a match starts or is left.
+const MUSIC_CUT: f32 = 2.0;
+/// Source frames in a bar of every looping track: 108 bpm at 44.1 kHz.
+const BAR: f64 = 98_000.0;
+/// Seconds the music takes to make way for a stinger, and how long before
+/// the stinger's end it starts to come back.
+const HUSH: f32 = 0.6;
+const STING_TAIL: f64 = 3.5;
 /// Most music passes at once: one or two a track, and those cut loose.
 const MAX_PASSES: usize = 10;
 const MAX_VOICES: usize = 72;
@@ -377,26 +381,44 @@ const SUB: f32 = 0.6;
 /// The music there is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Track {
-    /// The ambient bed: menus and lobbies.
+    /// The menu theme.
+    Menu,
+    /// The ambient bed: lobbies, and after a match that was only watched.
     Ambient,
-    /// A match, from its first second.
+    /// The faction's score in three layers: each plays over the ones before.
+    Calm,
+    Tension,
+    Battle,
+    /// A change of scene when a match stays quiet for long.
     EarlyGame,
     /// Comes in as a defeat gets closer, and stays for its report.
     Losing,
     /// Comes in as a victory gets closer, and stays for its report.
     Winning,
+    /// Stingers: played once by [`sting`], never part of a [`Mix`].
+    Victory,
+    Defeat,
 }
 
 impl Track {
-    pub const ALL: [Track; 4] = [
+    pub const ALL: [Track; 10] = [
+        Track::Menu,
         Track::Ambient,
+        Track::Calm,
+        Track::Tension,
+        Track::Battle,
         Track::EarlyGame,
         Track::Losing,
         Track::Winning,
+        Track::Victory,
+        Track::Defeat,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
         self as usize
+    }
+    fn layer(self) -> bool {
+        matches!(self, Track::Calm | Track::Tension | Track::Battle)
     }
 }
 
@@ -406,28 +428,26 @@ pub struct Mix([f32; Track::N]);
 
 impl Mix {
     pub fn only(t: Track) -> Self {
-        let mut m = [0.0; Track::N];
-        m[t.index()] = 1.0;
-        Self(m)
+        Self::of(&[(t, 1.0)])
     }
-    /// `x` of the way from `a` to `b`, at even loudness.
-    pub fn blend(a: Track, b: Track, x: f32) -> Self {
-        let (sin, cos) = (x.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+    pub fn of(parts: &[(Track, f32)]) -> Self {
         let mut m = [0.0; Track::N];
-        m[a.index()] = cos.max(0.0);
-        m[b.index()] = sin;
+        for (t, level) in parts {
+            m[t.index()] = *level;
+        }
         Self(m)
     }
 }
 
 /// How one track is played.
 struct Score {
-    /// File in `audio/` without its extension: a `.wav` or an `.ogg`.
-    file: &'static str,
-    /// Level trim. The bed sits at -22 LUFS, the early game theme is
-    /// mastered 3 dB above it and the other two 3 dB above that, so one
-    /// trim puts the first at the bed's level and keeps the step up.
+    /// Level trim. The bed sits at -22 LUFS and the early game theme is
+    /// mastered 3 dB above it, the other two and a full battle 3 dB above
+    /// that; one trim puts them all in line with the bed and keeps the steps.
     gain: f32,
+    /// Seconds to come all the way in, and to go all the way out.
+    rise: f32,
+    fall: f32,
     /// Seconds the faded end of one pass overlaps the start of the next,
     /// or `None` for a file cut to loop exactly.
     overlap: Option<f32>,
@@ -435,17 +455,44 @@ struct Score {
 
 fn score(t: Track) -> Score {
     const THEME: f32 = 0.7;
-    let (file, gain, overlap) = match t {
-        Track::Ambient => ("faultline-ambient", 1.0, Some(2.6)),
-        Track::EarlyGame => ("faultline-early-game", THEME, None),
-        Track::Losing => ("faultline-losing", THEME, None),
-        Track::Winning => ("faultline-winning", THEME, None),
+    let (gain, rise, fall, overlap) = match t {
+        Track::Menu => (THEME, 4.0, 4.0, None),
+        Track::Ambient => (1.0, 8.0, 8.0, Some(2.6)),
+        Track::Calm => (THEME, 4.0, 5.0, None),
+        Track::Tension => (THEME, 2.2, 9.0, None),
+        Track::Battle => (THEME, 1.1, 7.0, None),
+        Track::EarlyGame => (THEME, 6.0, 3.0, None),
+        Track::Losing | Track::Winning => (THEME, 8.0, 8.0, None),
+        Track::Victory | Track::Defeat => (0.85, 0.0, 0.0, None),
     };
     Score {
-        file,
         gain,
+        rise,
+        fall,
         overlap,
     }
+}
+
+/// A track's file in `audio/` or `audio/music/`, without its extension.
+/// `house` is the faction whose layers to play (`us`, `china`...).
+fn tune_file(t: Track, house: &str) -> &'static str {
+    let layer = match t {
+        Track::Menu => return "menu",
+        Track::Ambient => return "faultline-ambient",
+        Track::EarlyGame => return "faultline-early-game",
+        Track::Losing => return "faultline-losing",
+        Track::Winning => return "faultline-winning",
+        Track::Victory => return "victory",
+        Track::Defeat => return "defeat",
+        Track::Calm => "calm",
+        Track::Tension => "tension",
+        Track::Battle => "battle",
+    };
+    let name = format!("{house}-{layer}");
+    files::MUSIC
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or("", |(n, _)| n)
 }
 
 /* ---------- decoding ---------- */
@@ -521,13 +568,6 @@ fn parse_wav(b: &[u8]) -> Option<Clip> {
         ch,
         rate,
     })
-}
-
-fn file(name: &str) -> Option<&'static [u8]> {
-    files::SOUNDS
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, b)| *b)
 }
 
 /// A decoded effect. 16-bit, like the music, to keep the bank small.
@@ -628,19 +668,6 @@ impl Tune {
     }
 }
 
-fn wav_tune(b: &[u8]) -> Option<Tune> {
-    let c = parse_wav(b)?;
-    Some(Tune {
-        pcm: c
-            .data
-            .iter()
-            .map(|v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
-            .collect(),
-        ch: c.ch,
-        rate: c.rate,
-    })
-}
-
 /// Ogg Vorbis, whole or not at all: a theme that came out short would
 /// click every time it looped.
 fn ogg_tune(b: &[u8]) -> Option<Tune> {
@@ -651,6 +678,11 @@ fn ogg_tune(b: &[u8]) -> Option<Tune> {
     while let Some(packet) = r.read_dec_packet_itl().ok()? {
         pcm.extend_from_slice(&packet);
     }
+    // The last page says how many frames there are; the decoder can leave
+    // the padding of the last packet on, which would put a loop out of step.
+    let page = b.windows(4).rposition(|w| w == b"OggS")?;
+    let frames = u64::from_le_bytes(b.get(page + 6..page + 14)?.try_into().ok()?);
+    pcm.truncate(usize::try_from(frames).ok()?.saturating_mul(ch));
     if ch == 0 || pcm.len() < ch || !(4000.0..=384_000.0).contains(&rate) {
         return None;
     }
@@ -662,18 +694,52 @@ fn ogg_tune(b: &[u8]) -> Option<Tune> {
     })
 }
 
-/// A track's file: the bed is a `.wav` among the effects, the themes are
-/// `.ogg`.
-fn load_tune(t: Track) -> Option<Arc<Tune>> {
-    let name = score(t).file;
-    let tune = match file(name) {
-        Some(wav) => wav_tune(wav),
-        None => files::MUSIC
-            .iter()
-            .find(|(n, _)| *n == name)
-            .and_then(|(_, b)| ogg_tune(b)),
-    };
-    tune.map(Arc::new)
+fn load_tune(name: &str) -> Option<Arc<Tune>> {
+    let (_, b) = files::MUSIC.iter().find(|(n, _)| *n == name)?;
+    ogg_tune(b).map(Arc::new)
+}
+
+/// Decodes what the mixer has been told to have ready, on a thread of its
+/// own, and frees what it no longer needs: a theme is 15 to 30 MB decoded,
+/// so only the current scene's music is in memory. It holds on to a tune
+/// until the last pass of it is over, so the audio thread never frees one.
+fn librarian(mixer: Arc<Mutex<Mixer>>, orders: std::sync::mpsc::Receiver<[&'static str; Track::N]>) {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut want = [""; Track::N];
+    let mut have: [Option<(&'static str, Arc<Tune>)>; Track::N] = Default::default();
+    let mut old: Vec<Arc<Tune>> = Vec::new();
+    loop {
+        // While there is something to decode only look; otherwise wait.
+        let next = Track::ALL.map(Track::index).into_iter().find(|&i| {
+            !want[i].is_empty() && have[i].as_ref().is_none_or(|(n, _)| *n != want[i])
+        });
+        let wait = if next.is_some() { 0 } else if old.is_empty() { 3_600_000 } else { 1000 };
+        match orders.recv_timeout(std::time::Duration::from_millis(wait)) {
+            Ok(w) => {
+                want = w;
+                for (h, w) in have.iter_mut().zip(want) {
+                    if h.as_ref().is_some_and(|(n, _)| *n != w) {
+                        old.extend(h.take().map(|(_, t)| t));
+                    }
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        old.retain(|t| Arc::strong_count(t) > 1);
+        let Some(i) = next else { continue };
+        let Some(tune) = load_tune(want[i]) else {
+            want[i] = "";
+            continue;
+        };
+        if let Ok(mut m) = mixer.lock() {
+            if m.names[i] == want[i] {
+                m.tunes[i] = Some(tune.clone());
+            }
+        }
+        have[i] = Some((want[i], tune));
+    }
 }
 
 /* ---------- mixer (audio thread) ---------- */
@@ -838,20 +904,26 @@ struct Mixer {
     sub: [f32; 2],
     /// Compressor gain reduction, dB.
     env: f32,
-    /// Decoded music by track; a theme is `None` until it has decoded.
+    /// The files the scene needs, and their music once it has decoded.
+    names: [&'static str; Track::N],
     tunes: [Option<Arc<Tune>>; Track::N],
-    /// How much of each track is wanted, and how much of it is on.
+    /// How much of each track is wanted, how much it is headed for (what was
+    /// wanted at the last bar line), and how much of it is on.
     want: [f32; Track::N],
+    aim: [f32; Track::N],
     level: [f32; Track::N],
     /// The bus is just back on: what starts now starts at its level.
     resumed: bool,
     passes: Vec<Pass>,
+    /// The bar the music is in; a new scene does not wait for the next.
+    bar: Option<i64>,
+    /// The stinger playing, and how open the rest of the music is under it.
+    sting: Option<Pass>,
+    open: f32,
 }
 
 impl Mixer {
-    fn new(rate: f32, bed: Option<Arc<Tune>>) -> Self {
-        let mut tunes: [Option<Arc<Tune>>; Track::N] = Default::default();
-        tunes[Track::Ambient.index()] = bed;
+    fn new(rate: f32) -> Self {
         Self {
             rate,
             voices: Vec::with_capacity(MAX_VOICES + 4),
@@ -863,33 +935,69 @@ impl Mixer {
             duck: 0.0,
             sub: [0.0; 2],
             env: 0.0,
-            tunes,
-            want: Mix::only(Track::Ambient).0,
+            names: [""; Track::N],
+            tunes: Default::default(),
+            want: [0.0; Track::N],
+            aim: [0.0; Track::N],
             level: [0.0; Track::N],
             resumed: false,
             passes: Vec::with_capacity(MAX_PASSES + 1),
+            bar: None,
+            sting: None,
+            open: 1.0,
         }
     }
 
-    /// Keep the music going. A track that is wanted starts from its top and
-    /// comes in over [`MUSIC_FADE`]; one that no longer is goes out as slowly
-    /// and then stops. A new pass of the bed starts while the last one
-    /// fades, and a theme wraps round by itself. It all stops when the bus
-    /// is off, and starts from the top when it comes back.
+    /// The pass the bar lines are read from: a faction layer first, then
+    /// any other track on the grid.
+    fn lead(&self) -> Option<&Pass> {
+        let on = |p: &&Pass| p.loose.is_none() && p.wrap;
+        let mut grid = self.passes.iter().filter(on);
+        let first = grid.next()?;
+        Some(if first.track.layer() { first } else { grid.find(|p| p.track.layer()).unwrap_or(first) })
+    }
+
+    /// Keep the music going. A change in what is wanted takes effect at the
+    /// next bar line. A track then comes in, a faction layer in step with
+    /// the others and anything else from its top, and one that is no longer
+    /// wanted goes out and stops. A new pass of the bed starts while the
+    /// last one fades; the rest wrap round by themselves. It all stops when
+    /// the bus is off, and starts from the top when it comes back.
     fn tend_music(&mut self) {
         let m = Bus::Music as usize;
         if self.target[m] <= 1e-4 {
             if self.cur[m] <= 1e-4 {
                 self.passes.clear();
+                self.sting = None;
+                self.open = 1.0;
                 self.level = [0.0; Track::N];
                 self.resumed = true;
             }
             return;
         }
+        // Under a stinger the rest falls silent, then starts over.
+        if let Some(s) = &self.sting {
+            if self.open <= 0.0 {
+                self.passes.clear();
+                self.level = [0.0; Track::N];
+            }
+            let left = (s.tune.frames() as f64 - s.pos) / f64::from(s.tune.rate);
+            if left > STING_TAIL {
+                return;
+            }
+        }
+        if self.passes.is_empty() {
+            self.open = 1.0;
+        }
+        let bar = self.lead().map(|p| (p.pos / BAR) as i64);
+        if bar.is_none() || bar != self.bar {
+            self.aim = self.want;
+        }
+        self.bar = bar;
         for t in Track::ALL {
             let i = t.index();
             let live = |p: &Pass| p.track == t && p.loose.is_none();
-            if self.want[i] <= 0.0 {
+            if self.aim[i] <= 0.0 {
                 if self.level[i] <= 0.0 {
                     self.passes.retain(|p| !live(p));
                 }
@@ -910,7 +1018,7 @@ impl Mixer {
                 continue;
             };
             if !on {
-                self.level[i] = if self.resumed { self.want[i] } else { 0.0 };
+                self.level[i] = if self.resumed { self.aim[i] } else { 0.0 };
             }
             self.start_pass(t, tune);
         }
@@ -918,6 +1026,14 @@ impl Mixer {
     }
 
     fn start_pass(&mut self, track: Track, tune: Arc<Tune>) {
+        let s = score(track);
+        let pos = match self.lead() {
+            Some(p) if s.overlap.is_none() => {
+                let len = tune.frames() as f64;
+                if track.layer() { p.pos % len } else { p.pos % BAR }
+            }
+            _ => 0.0,
+        };
         if self.passes.len() >= MAX_PASSES {
             // Only when matches start several times a second.
             let Some(i) = self.passes.iter().position(|p| p.loose.is_some()) else {
@@ -925,32 +1041,56 @@ impl Mixer {
             };
             self.passes.swap_remove(i);
         }
-        let s = score(track);
         self.passes.push(Pass {
             step: f64::from(tune.rate) / f64::from(self.rate),
             tune,
             track,
-            pos: 0.0,
+            pos,
             gain: s.gain,
             wrap: s.overlap.is_none(),
             loose: None,
         });
     }
 
-    /// A new match: the themes of the last one clear quickly, and what this
-    /// one wants comes in from the top.
+    /// A new scene: what is on clears quickly, and what is wanted now comes
+    /// in from the top.
     fn cut_music(&mut self) {
         let fall = 1.0 / (MUSIC_CUT * self.rate);
         for p in &mut self.passes {
-            if p.track != Track::Ambient && p.loose.is_none() {
-                p.loose = Some((self.level[p.track.index()], fall));
+            if p.loose.is_none() {
+                p.loose = Some((self.level[p.track.index()] * self.open, fall));
             }
         }
-        for t in Track::ALL {
-            if t != Track::Ambient {
-                self.level[t.index()] = 0.0;
-            }
+        if let Some(mut p) = self.sting.take() {
+            p.loose = Some((1.0, fall));
+            self.passes.push(p);
         }
+        self.level = [0.0; Track::N];
+        self.open = 1.0;
+        self.bar = None;
+    }
+
+    /// Whether the music is making way for a stinger.
+    fn hushing(&self) -> bool {
+        self.sting.as_ref().is_some_and(|s| {
+            s.tune.frames() as f64 - s.pos > STING_TAIL * f64::from(s.tune.rate)
+        })
+    }
+
+    /// Play a stinger over the music, which makes way for it.
+    fn sting(&mut self, track: Track) {
+        let Some(tune) = self.tunes[track.index()].clone() else {
+            return;
+        };
+        self.sting = Some(Pass {
+            step: f64::from(tune.rate) / f64::from(self.rate),
+            tune,
+            track,
+            pos: 0.0,
+            gain: score(track).gain,
+            wrap: false,
+            loose: None,
+        });
     }
 
     fn add(&mut self, v: Voice, max_same: usize) {
@@ -982,6 +1122,7 @@ impl Mixer {
             // Only if the device asks for a bigger block than we planned for.
             self.scratch.resize(n, [[0.0; 2]; 3]);
         }
+        let hushing = self.hushing();
         let buf = &mut self.scratch[..n];
         buf.fill([[0.0; 2]; 3]);
         for v in &mut self.voices {
@@ -1015,17 +1156,22 @@ impl Mixer {
             l.mix(buf, self.rate, awake, self.duck);
         }
         let music = Bus::Music as usize;
-        let (from, want) = (self.level, self.want);
-        let slew = 1.0 / (MUSIC_FADE * self.rate);
+        let (from, aim, rate) = (self.level, self.aim, self.rate);
         // A track's level `k` frames into this block.
+        let slew = Track::ALL.map(|t| {
+            let s = score(t);
+            (1.0 / (s.rise.max(0.01) * rate), 1.0 / (s.fall.max(0.01) * rate))
+        });
         let level_at = |i: usize, k: usize| {
-            let d = slew * k as f32;
-            if want[i] > from[i] {
-                (from[i] + d).min(want[i])
+            if aim[i] > from[i] {
+                (from[i] + slew[i].0 * k as f32).min(aim[i])
             } else {
-                (from[i] - d).max(want[i])
+                (from[i] - slew[i].1 * k as f32).max(aim[i])
             }
         };
+        // How far a stinger still lets the rest through.
+        let shut = if hushing { 1.0 / (HUSH * rate) } else { 0.0 };
+        let open = self.open;
         let mut live = [false; Track::N];
         for p in &mut self.passes {
             let i = p.track.index();
@@ -1040,7 +1186,7 @@ impl Mixer {
                         *level -= *fall;
                         level.max(0.0)
                     }
-                    None => level_at(i, k),
+                    None => level_at(i, k) * (open - shut * k as f32).max(0.0),
                 };
                 let g = p.gain * level;
                 let l = p.read(0) * g;
@@ -1059,6 +1205,20 @@ impl Mixer {
             }
         }
         self.passes.retain(|p| !p.done());
+        self.open = (open - shut * n as f32).max(0.0);
+        if let Some(p) = &mut self.sting {
+            for f in buf.iter_mut() {
+                if p.done() {
+                    break;
+                }
+                f[music][0] += p.read(0) * p.gain;
+                f[music][1] += p.read(1) * p.gain;
+                p.pos += p.step;
+            }
+            if p.done() {
+                self.sting = None;
+            }
+        }
 
         // Per-sample smoothing: 25 ms for volume moves, ducking releases
         // over 1.4 s, compressor with audio.js' settings (-18 dB threshold,
@@ -1130,9 +1290,9 @@ struct Audio {
     bank: Arc<Bank>,
     rate: f32,
     state: Mutex<State>,
-    /// The mix last asked for, and the match it was last asked for
-    /// ([`set_music`]).
-    scene: Mutex<(Mix, Option<Instant>)>,
+    /// The music last asked for ([`set_music`]).
+    scene: Mutex<Option<Scene>>,
+    orders: std::sync::mpsc::Sender<[&'static str; Track::N]>,
 }
 
 struct State {
@@ -1242,30 +1402,21 @@ pub fn init(levels: Levels) {
         let state = State::new(levels);
         let bank = Arc::new(Bank::new());
         load_effects(&bank, &mixer);
-        let bed = load_tune(Track::Ambient);
         if let Ok(mut m) = mixer.lock() {
-            m.tunes[Track::Ambient.index()] = bed;
             m.target = state.targets();
         }
-        // The themes take a moment to decode: off the main thread, the one
-        // every match opens with first.
-        let themes = mixer.clone();
+        let (orders, inbox) = std::sync::mpsc::channel();
+        let shelf = mixer.clone();
         let _ = std::thread::Builder::new()
             .name("music".into())
-            .spawn(move || {
-                for t in Track::ALL.into_iter().filter(|t| *t != Track::Ambient) {
-                    let tune = load_tune(t);
-                    if let Ok(mut m) = themes.lock() {
-                        m.tunes[t.index()] = tune;
-                    }
-                }
-            });
+            .spawn(move || librarian(shelf, inbox));
         Some(Audio {
             mixer,
             bank,
             rate,
             state: Mutex::new(state),
-            scene: Mutex::new((Mix::only(Track::Ambient), None)),
+            scene: Mutex::new(None),
+            orders,
         })
     });
 }
@@ -1299,7 +1450,7 @@ fn open_stream() -> Option<(cpal::Stream, f32, Arc<Mutex<Mixer>>)> {
     let config: cpal::StreamConfig = supported.into();
     let channels = usize::from(config.channels.max(1));
     let rate = config.sample_rate.0 as f32;
-    let mixer = Arc::new(Mutex::new(Mixer::new(rate, None)));
+    let mixer = Arc::new(Mutex::new(Mixer::new(rate)));
     let err = |e| eprintln!("audio: {e}");
     macro_rules! build {
         ($t:ty) => {{
@@ -1541,27 +1692,62 @@ pub fn set_focused(f: bool) {
     }
 }
 
-/// Choose what the music bus plays. `since` is the start of the match on
-/// screen, if there is one: a new match starts its themes from the top.
-/// Cheap enough to call every frame.
-pub fn set_music(mix: Mix, since: Option<Instant>) {
+/// What the music bus is to play.
+#[derive(Clone, PartialEq)]
+pub struct Scene {
+    pub mix: Mix,
+    /// The start of the match on screen, if there is one: when it changes,
+    /// what was on clears and the new music starts from the top.
+    pub since: Option<Instant>,
+    /// Whose layers [`Track::Calm`] and the others are.
+    pub house: &'static str,
+    /// Tracks to have ready besides those in the mix.
+    pub ready: Vec<Track>,
+}
+
+/// Choose what the music bus plays. Cheap enough to call every frame.
+pub fn set_music(next: Scene) {
     let Some(Some(a)) = AUDIO.get() else { return };
     let Ok(mut scene) = a.scene.lock() else {
         return;
     };
-    let new_match = since.is_some() && since != scene.1;
-    if !new_match && scene.0 == mix {
-        return;
+    if scene.as_ref() != Some(&next) {
+        let names = stage(&a.mixer, scene.as_ref(), &next);
+        let _ = a.orders.send(names);
+        *scene = Some(next);
     }
-    scene.0 = mix;
-    if new_match {
-        scene.1 = since;
-    }
-    if let Ok(mut m) = a.mixer.lock() {
-        if new_match {
+}
+
+/// Tell the mixer about a new scene; returns the files it needs.
+fn stage(mixer: &Mutex<Mixer>, last: Option<&Scene>, next: &Scene) -> [&'static str; Track::N] {
+    let names = Track::ALL.map(|t| {
+        if next.mix.0[t.index()] > 0.0 || next.ready.contains(&t) {
+            tune_file(t, next.house)
+        } else {
+            ""
+        }
+    });
+    if let Ok(mut m) = mixer.lock() {
+        if last.is_some_and(|s| s.since != next.since) {
             m.cut_music();
         }
-        m.want = mix.0;
+        m.want = next.mix.0;
+        for i in 0..Track::N {
+            // The librarian still holds the tune, so nothing is freed here.
+            if m.names[i] != names[i] {
+                m.tunes[i] = None;
+            }
+        }
+        m.names = names;
+    }
+    names
+}
+
+/// Play the stinger for a match won or lost over the music.
+pub fn sting(win: bool) {
+    let Some(Some(a)) = AUDIO.get() else { return };
+    if let Ok(mut m) = a.mixer.lock() {
+        m.sting(if win { Track::Victory } else { Track::Defeat });
     }
 }
 
@@ -1595,11 +1781,19 @@ mod tests {
 
     #[test]
     fn every_track_is_embedded_and_decodes() {
-        for t in Track::ALL {
-            let name = score(t).file;
-            let tune = load_tune(t).unwrap_or_else(|| panic!("audio/{name} did not decode"));
-            assert_eq!(tune.ch, 2, "{name}");
-            assert!(tune.seconds() > 30.0, "{name}");
+        for house in crate::soundtrack::HOUSES {
+            for t in Track::ALL {
+                if !t.layer() && house != crate::soundtrack::HOUSES[0] {
+                    continue;
+                }
+                let name = tune_file(t, house);
+                let tune = load_tune(name).unwrap_or_else(|| panic!("{house} {t:?} did not decode"));
+                assert_eq!(tune.ch, 2, "{name}");
+                assert!(tune.seconds() > 5.0, "{name}");
+                if score(t).overlap.is_none() && score(t).rise > 0.0 {
+                    assert_eq!(tune.frames() as f64 % BAR, 0.0, "{name} is not whole bars");
+                }
+            }
         }
     }
 
@@ -1656,7 +1850,7 @@ mod tests {
     #[test]
     fn mixer_stays_bounded_under_a_barrage() {
         let bank = full_bank();
-        let mut m = Mixer::new(48_000.0, None);
+        let mut m = Mixer::new(48_000.0);
         m.target = [1.0, 1.0, 0.0];
         m.cur = m.target;
         for (i, set) in bank.near.iter().enumerate() {
@@ -1676,7 +1870,7 @@ mod tests {
             ch: 1,
             rate: 48_000.0,
         });
-        let mut m = Mixer::new(48_000.0, None);
+        let mut m = Mixer::new(48_000.0);
         m.add(voice(&c, 0.2, 0), 2);
         m.add(voice(&c, 0.5, 0), 2);
         m.add(voice(&c, 0.1, 0), 2); // quieter than both: dropped
@@ -1693,7 +1887,9 @@ mod tests {
             ch: 2,
             rate: 48_000.0,
         });
-        let mut m = Mixer::new(48_000.0, Some(bed));
+        let mut m = Mixer::new(48_000.0);
+        m.tunes[Track::Ambient.index()] = Some(bed);
+        m.want = Mix::only(Track::Ambient).0;
         m.target = [0.0, 0.0, 1.0];
         let mut out = vec![[0.0f32; 2]; 4800];
         let mut most = 0;
@@ -1720,7 +1916,9 @@ mod tests {
     fn mix_demo() {
         let rate = 48_000.0;
         let bank = full_bank();
-        let mut m = Mixer::new(rate, load_tune(Track::Ambient));
+        let mut m = Mixer::new(rate);
+        m.tunes[Track::Ambient.index()] = load_tune("faultline-ambient");
+        m.want = Mix::only(Track::Ambient).0;
         for (l, i) in m.loops.iter_mut().zip(&bank.loops) {
             l.take = bank.takes[*i].get().cloned();
         }

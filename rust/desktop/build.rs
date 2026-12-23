@@ -126,24 +126,21 @@ fn main() {
     out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("art.rs"), out).unwrap();
 
-    // The music (audio/<name>.wav and .ogg) and the sound effects
-    // (audio/fx/<name>_<n>.ogg, built by tools/sfxbuild.py). The other .wav
-    // files there are the old effects, kept for the browser.
+    // The music (audio/<name>.ogg and audio/music) and the sound effects
+    // (audio/fx/<name>_<n>.ogg, built by tools/sfxbuild.py). The .wav files are the old effects, kept for the browser.
     let snd = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../audio");
     println!("cargo:rerun-if-changed={}", snd.display());
-    let list = |dir: PathBuf, ext: &str, name: &str| {
-        let mut v: Vec<PathBuf> = fs::read_dir(&dir).map(|d| d.filter_map(|e| Some(e.ok()?.path())).collect()).unwrap_or_default();
-        v.retain(|p| p.extension().is_some_and(|e| e == ext));
+    let list = |dirs: &[PathBuf], name: &str| {
+        let mut v: Vec<PathBuf> = dirs.iter().filter_map(|d| fs::read_dir(d).ok()).flat_map(|d| d.filter_map(|e| Some(e.ok()?.path()))).collect();
+        v.retain(|p| p.extension().is_some_and(|e| e == "ogg"));
         v.sort();
         let mut out = format!("pub static {name}: &[(&str, &[u8])] = &[\n");
         for p in v {
             let stem = p.file_stem().unwrap().to_string_lossy().into_owned();
-            if ext != "wav" || stem.starts_with("faultline-") {
-                out += &format!("    ({stem:?}, include_bytes!({:?})),\n", p.canonicalize().unwrap().display().to_string());
-            }
+            out += &format!("    ({stem:?}, include_bytes!({:?})),\n", p.canonicalize().unwrap().display().to_string());
         }
         out + "];\n"
     };
-    let out = list(snd.clone(), "wav", "SOUNDS") + &list(snd.clone(), "ogg", "MUSIC") + &list(snd.join("fx"), "ogg", "EFFECTS");
+    let out = list(&[snd.clone(), snd.join("music")], "MUSIC") + &list(&[snd.join("fx")], "EFFECTS");
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("sounds.rs"), out).unwrap();
 }
