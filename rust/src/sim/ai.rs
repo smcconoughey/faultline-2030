@@ -1155,7 +1155,7 @@ impl Game {
                     };
                     // Each nation's opening leans the mix its own way.
                     let weight = weight * self.opening_army_w(owner, id);
-                    if !self.requirements_met(owner, def.get("req")) {
+                    if !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) {
                         continue;
                     }
                     let n = count(id);

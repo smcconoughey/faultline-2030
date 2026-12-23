@@ -852,6 +852,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (x, z) = v.gait.glide(x, z, time);
             let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
             let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(p.id, v.rot, scale), time, dt));
+            inst.m[0][3] = 0.35 + 0.65 * v.moving;
             push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
         }
         m.world.people.retain(|id, _| alive.contains(id));
@@ -861,7 +862,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {
-        let inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 0.0], ..mats.neutral() };
+        let mut inst = view3d::Inst { tint: [1.0, 1.0, 1.0, 0.0], ..mats.neutral() };
+        inst.m[0][3] = 0.8;
         let bangs = std::mem::take(&mut m.world.fx.bangs);
         for b in m.world.life.birds(&m.map_id, w, l.weather == crate::looks::Weather::Ash, dt, &bangs, crate::prefs::get().low()) {
             if let Some(mi) = models.get(b.model) {
@@ -875,17 +877,30 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     });
     m.world.trail.begin(&m.map_id);
     let t_push = Instant::now();
-    let (ids, hulls): (Vec<EntityId>, Vec<crate::spread::Hull>) = g
-        .entities
-        .values()
-        .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && sees(e))
-        .filter_map(|e| {
-            let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
-            let r = cat::n(d, "r") as f32 * crate::prefs::unit_scale() * 0.95;
-            Some((e.id, crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r }))
-        })
-        .unzip();
-    let steps: std::collections::HashMap<EntityId, (f32, f32)> = ids.into_iter().zip(crate::spread::apart(&hulls)).collect();
+    let mut steps: std::collections::HashMap<EntityId, (f32, f32)> = std::collections::HashMap::new();
+    for air in [false, true] {
+        let (ids, hulls): (Vec<EntityId>, Vec<crate::spread::Hull>) = g
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && faultline_core::airborne(e) == air && sees(e))
+            .filter_map(|e| {
+                let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
+                let k = crate::prefs::unit_scale();
+                let r = cat::n(d, "r") as f32 * k * if air { 1.25 } else { 0.95 };
+                let mut h = crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r, half: 0.0, ux: 0.0, uz: 1.0 };
+                // On the ground, the outline of the hull the way it stands.
+                if let (false, Some(f), Some(v)) = (air, e.catalog_id.as_deref().and_then(|c| models.get(&format!("u:{c}"))).map(|i| models.list[i].foot), m.world.views.get(&e.id)) {
+                    if f[0] > 0.3 {
+                        (h.uz, h.ux) = (v.rot.cos(), v.rot.sin());
+                        h.r = f[0] * k * 1.06;
+                        h.half = ((f[2] - f[1]) * 0.5 * k - h.r * 0.7).max(0.0);
+                    }
+                }
+                Some((e.id, h))
+            })
+            .unzip();
+        steps.extend(ids.into_iter().zip(crate::spread::apart(&hulls)));
+    }
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -918,6 +933,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = v.gait.glide(x, z, time);
                 let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
                 let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(e.id, v.rot, scale), time, dt));
+                inst.m[0][3] = 0.35 + 0.65 * v.moving;
                 push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
             }
             continue;
@@ -965,19 +981,32 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let was = v.rot;
         let walks = mk == "inf" && models.get(&model_id).is_some_and(|mi| crate::gait::rig(mi).is_some());
         let foot_was = v.gait.shown();
+        if !walks && !building {
+            let mut to = steps.get(&e.id).copied().unwrap_or_default();
+            if !flies && to != (0.0, 0.0) {
+                // Never off the side of a bridge or up a cliff: forward or back only, or not at all.
+                let off = |t: (f32, f32)| (ground(g, x + t.0, z + t.1) - gy).abs() > 0.6;
+                if off(to) {
+                    let (uz, ux) = (v.rot.cos(), v.rot.sin());
+                    let k = to.0 * ux + to.1 * uz;
+                    to = (ux * k, uz * k);
+                    if off(to) {
+                        to = (0.0, 0.0);
+                    }
+                }
+            }
+            let k = (dt * if flies { 1.2 } else { 2.5 }).min(1.0);
+            v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
+        }
         let (x, z) = if flies {
-            v.fl.track(x, z, dx, dz, moved, time, airborne)
+            let (x, z) = v.fl.track(x, z, dx, dz, moved, time, airborne);
+            (x + v.step.0, z + v.step.1)
         } else if walks {
             v.gait.glide(x, z, time)
-        } else if building {
-            (x, z)
         } else {
-            let to = steps.get(&e.id).copied().unwrap_or_default();
-            let k = (dt * 2.5).min(1.0);
-            v.step = (v.step.0 + (to.0 - v.step.0) * k, v.step.1 + (to.1 - v.step.1) * k);
             (x + v.step.0, z + v.step.1)
         };
-        let gy = if v.step == (0.0, 0.0) { gy } else { ground(g, x, z) };
+        let gy = if flies || v.step == (0.0, 0.0) { gy } else { ground(g, x, z) };
         // Turret toward the attack target, or whatever it last shot at.
         let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim_at = match &e.order {
@@ -1123,6 +1152,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll + jolt * 0.05 * v_sign(e.id))
             * Mat4::from_scale(Vec3::splat(scale));
         let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
+        // How far any of it moved since the last frame, in ground units.
+        let now = [x + jx, y, z + jz, rot, turret];
+        let went = (now[0] - v.drawn[0]).hypot(now[2] - v.drawn[2]) + (now[1] - v.drawn[1]).abs() + 1.5 * ((now[3] - v.drawn[3]).abs() + (now[4] - v.drawn[4]).abs());
+        v.drawn = now;
+        inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne { 0.5 } else { 0.0 });
         if !building {
             // Team-coloured outline, and the hit flash (see fs_model).
             inst.dust[3] = -1.0 - flash.min(1.0);
@@ -1386,6 +1420,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.tint = [1.0; 4];
         } else {
             inst.dust[3] = -1.0;
+        }
+        if b.model == "u:c_raptor" {
+            // Plain greys, no side's colour on its wings.
+            inst.team = [0.17, 0.2, 0.225, inst.team[3]];
         }
         // Clear of the fog of war, and no road dust up there.
         inst.tint[3] = 5.0;
@@ -2919,11 +2957,13 @@ pub struct View {
     gait: crate::gait::Gait,
     /// Sideways step out of its neighbours (see spread.rs).
     step: (f32, f32),
+    /// Where it was last drawn: x, y, z, heading, turret.
+    drawn: [f32; 5],
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default(), step: (0.0, 0.0) }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0] }
     }
 }
 
@@ -3077,9 +3117,11 @@ impl Mats {
         let dust = w.map_or([0.5, 0.45, 0.38], |w| {
             let mm = &w.info["layerMeans"][0];
             let c = |i: usize| crate::assets3d::srgb_to_linear(mm[i].as_f64().unwrap_or(0.6) as f32) * 1.15;
-            [c(0), c(1), c(2)]
+            // What settles on walls is soil, whatever grows on it: only a third of the ground's own hue.
+            let l = c(0) * 0.3 + c(1) * 0.59 + c(2) * 0.11;
+            [(c(0) + l * 2.2) / 3.0, (c(1) + l * 1.98) / 3.0, (c(2) + l * 1.66) / 3.0]
         });
-        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.5 } }
+        Self { team, dust, dusty: if w.is_some_and(|w| w.ice) { 0.35 } else { 0.4 } }
     }
     fn paint(f: Option<&str>) -> [[f32; 3]; 3] {
         let p = f.and_then(|f| cat::cat().faction(f)).map(|f| f["paint"].clone());
@@ -3220,6 +3262,7 @@ fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base:
         world.push(w);
         let mut i = inst;
         i.m = w.to_cols_array_2d();
+        i.m[0][3] = inst.m[0][3];
         out.push(view3d::Draw { part: model.first + k as u32, inst: i });
     }
 }

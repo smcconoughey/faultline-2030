@@ -104,12 +104,12 @@ fn flight(w: W) -> f32 {
 /// The real thing a power sends: model, scale and half its length.
 fn arms(id: &str) -> (&'static str, f32, f32) {
     match id {
-        "strike" => ("pw:jdam", 1.5, 2.2),
-        "paveway" => ("pw:paveway", 1.5, 2.3),
+        "strike" => ("pw:jdam", 1.15, 1.7),
+        "paveway" => ("pw:paveway", 1.2, 1.9),
         "carpet" => ("pw:slick", 1.1, 1.3),
         "mop" => ("pw:mop", 0.8, 2.1),
-        "dronestrike" => ("pw:hellfire", 1.4, 1.3),
-        "brimstone" => ("pw:brimstone", 1.3, 1.4),
+        "dronestrike" => ("pw:hellfire", 1.0, 0.9),
+        "brimstone" => ("pw:brimstone", 1.05, 1.1),
         "harm" => ("pw:harm", 1.4, 2.7),
         "tomahawk" => ("pw:tomahawk", 1.4, 3.7),
         "stormshadow" | "stormsalvo" => ("pw:stormshadow", 1.45, 3.5),
@@ -461,22 +461,21 @@ impl Strikes {
         let v3 = Vec3::new;
         match id {
             "strike" | "paveway" => {
-                // In off the turn as a pair, slow over the release, then
+                // In off the turn as a pair, steady over the release, then
                 // burners, up, and break apart.
                 let us = id == "strike";
-                let come = [(0.0, -150.0, 96.0, 36.0), (0.9, -102.0, 62.0, 29.0), (1.7, -64.0, 34.0, 23.0), (2.3, -41.0, 17.0, 20.0), (2.9, -21.5, 5.0, 19.0), (3.4, -7.5, 0.5, 19.0), (3.8, 6.0, 0.0, 19.5)];
-                let part = [(4.4, 27.0, 2.0, 21.5), (5.0, 52.0, 13.0, 27.5), (5.5, 75.0, 33.0, 34.0), (6.2, 108.0, 78.0, 43.0), (7.2, 156.0, 160.0, 54.0)];
+                let come = [(0.0, -152.0, 98.0, 36.0), (0.9, -114.0, 58.0, 29.0), (1.7, -81.0, 28.0, 23.5), (2.3, -55.0, 11.0, 20.5), (2.9, -29.0, 2.5, 19.0), (3.4, -8.0, 0.0, 19.0), (3.8, 9.0, 0.0, 19.5)];
+                let part = [(4.4, 36.0, 1.5, 21.5), (5.0, 66.0, 11.0, 27.5), (5.5, 93.0, 29.0, 34.0), (6.2, 130.0, 70.0, 43.0), (7.2, 180.0, 150.0, 54.0)];
                 for (k, m) in [1.0, -1.0].into_iter().enumerate() {
                     let pts: Vec<_> = come.iter().map(|&(t, a, s, h)| (t, a, s * far, h)).chain(part.iter().map(|&(t, a, s, h)| (t, a, s * m, h))).collect();
                     let i = go(&mut fly, if us { "u:c_raptor" } else { "u:b_typhoon" }, run.way(&pts, 1.0, 0.0, v3(-8.0 * k as f32, 7.0 * m, 1.8 * k as f32)));
                     let p = &mut fly[i];
                     p.burn = (t0 + 3.75 + 0.12 * k as f32, f32::MAX);
                     p.flares = t0 + 4.3 + 0.15 * k as f32;
-                    p.spins = vec![(t0 + 4.15, t0 + 4.95, TAU * m)];
                     p.doors = (t0 + 1.7, t0 + 3.2);
                     let (mdl, s, _) = arms(id);
                     for x in [1.0, -1.0] {
-                        p.load.push(Load { model: mdl, k: s, at: if us { v3(0.24 * x, 0.12, 0.3) } else { v3(1.7 * x, 0.28, -0.7) }, until: f32::MAX, inside: us });
+                        p.load.push(Load { model: mdl, k: s, at: if us { v3(0.24 * x, 0.1, 0.05) } else { v3(1.8 * x, 0.3, -0.9) }, until: f32::MAX, inside: us });
                     }
                 }
                 from = (0..4).map(|i| (first + i as u32 % 2, i / 2, 1.2)).collect();
@@ -486,7 +485,7 @@ impl Strikes {
                 fly[i].doors = (t0 + 2.2, t0 + 6.2);
                 for k in 0..14 {
                     let x = if k % 2 == 0 { 0.35 } else { -0.35 };
-                    fly[i].load.push(Load { model: "pw:slick", k: 1.1, at: v3(x, -1.0, 3.2 - (k / 2) as f32 * 0.55), until: f32::MAX, inside: true });
+                    fly[i].load.push(Load { model: "pw:slick", k: 1.1, at: v3(x, -0.8, 4.8 - (k / 2) as f32 * 0.6), until: f32::MAX, inside: true });
                     from.push((first, k, 1.25));
                 }
             }
@@ -494,7 +493,7 @@ impl Strikes {
                 let i = go(&mut fly, "pw:b21", run.way(&[(0.0, -128.0, 62.0, 38.0), (1.4, -77.0, 24.0, 31.0), (2.4, -42.0, 3.0, 28.0), (2.9, -25.0, 0.0, 27.5), (3.5, -7.0, 0.0, 27.0), (4.4, 21.0, 0.0, 27.0), (5.4, 54.0, 3.0, 28.5), (6.6, 98.0, 16.0, 38.0), (8.0, 150.0, 48.0, 47.0), (9.8, 214.0, 112.0, 58.0)], far, 0.0, Vec3::ZERO));
                 fly[i].doors = (t0 + 1.9, t0 + 4.0);
                 for k in 0..3 {
-                    fly[i].load.push(Load { model: "pw:mop", k: 0.8, at: v3([0.0, 0.42, -0.42][k], -0.62, 0.2), until: f32::MAX, inside: true });
+                    fly[i].load.push(Load { model: "pw:mop", k: 0.8, at: v3([0.0, 0.42, -0.42][k], -0.6, 0.95), until: f32::MAX, inside: true });
                     from.push((first, k, 1.9));
                 }
             }
@@ -502,29 +501,28 @@ impl Strikes {
                 // Three of them wheel over the place from three sides.
                 for k in 0..3 {
                     let i = go(&mut fly, "u:c_reaper", run.turned(k as f32 * TAU / 3.0 + 0.5).orbit(66.0, 1.3, 7.5, 25.0, 20.0, 20.0 + 1.5 * k as f32));
-                    fly[i].load.push(Load { model: "pw:hellfire", k: 1.4, at: v3(1.3, 0.35, 0.1), until: f32::MAX, inside: false });
+                    fly[i].load.push(Load { model: "pw:hellfire", k: 1.0, at: v3(1.95, -0.3, 0.1), until: f32::MAX, inside: false });
                     from.push((first + k as u32, 0, 0.72));
                 }
             }
             "brimstone" => {
-                let i = go(&mut fly, "u:b_typhoon", run.way(&[(0.0, -122.0, 78.0, 34.0), (0.6, -84.0, 54.0, 26.0), (1.2, -54.0, 34.0, 21.5), (1.8, -31.0, 20.0, 20.0), (2.4, -12.0, 13.0, 19.5), (3.0, 9.0, 14.0, 20.5), (3.6, 36.0, 24.0, 25.0), (4.3, 82.0, 50.0, 38.0), (5.2, 138.0, 102.0, 50.0), (6.2, 196.0, 180.0, 62.0)], far, 0.0, Vec3::ZERO));
+                let i = go(&mut fly, "u:b_typhoon", run.way(&[(0.0, -136.0, 86.0, 36.0), (0.6, -100.0, 59.0, 28.0), (1.2, -68.0, 37.0, 23.0), (1.8, -40.0, 21.5, 20.5), (2.4, -13.0, 13.5, 20.0), (3.0, 14.0, 14.0, 21.0), (3.6, 43.0, 24.0, 26.0), (4.3, 84.0, 50.0, 37.0), (5.2, 140.0, 102.0, 49.0), (6.2, 200.0, 180.0, 62.0)], far, 0.0, Vec3::ZERO));
                 fly[i].burn = (t0 + 3.05, f32::MAX);
                 fly[i].flares = t0 + 3.3;
                 for k in 0..6 {
-                    let x = [1.45, -1.45, 1.8, -1.8, 2.15, -2.15][k];
-                    fly[i].load.push(Load { model: "pw:brimstone", k: 1.3, at: v3(x, 0.32, 0.2 - 0.25 * (k / 2) as f32), until: f32::MAX, inside: false });
+                    let x = [1.23, -1.23, 1.63, -1.63, 1.43, -1.43][k];
+                    fly[i].load.push(Load { model: "pw:brimstone", k: 1.05, at: v3(x, if k < 4 { 0.26 } else { 0.1 }, -0.4), until: f32::MAX, inside: false });
                     from.push((first, k, 0.72));
                 }
             }
             "ewjam" => {
-                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 33.0, 28.0, 21.0));
+                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 25.0, 25.0, 20.0));
                 spell_from = 0..1;
             }
             "ukjam" => {
                 // The teams' own drones, up from their side of the field.
                 for k in 0..3 {
-                    let i = go(&mut fly, "pw:ewdrone", run.turned(k as f32 * 0.5 - 0.5).orbit(105.0, 2.0 + 0.25 * k as f32, 30.0, 17.0 + 3.0 * k as f32, 13.0, 14.0 + 2.5 * k as f32));
-                    fly[i].spins.clear();
+                    go(&mut fly, "pw:ewdrone", run.turned(k as f32 * 0.5 - 0.5).orbit(105.0, 2.0 + 0.25 * k as f32, 30.0, 17.0 + 3.0 * k as f32, 13.0, 14.0 + 2.5 * k as f32));
                 }
                 spell_from = 0..3;
             }
@@ -1550,8 +1548,8 @@ impl Strikes {
                 let one = s.w == W::Paveway;
                 k.flash(p, r * 0.9, WARM);
                 k.shock(p, r, 0.38, if one { 0.8 } else { 0.6 });
-                k.fire(p, r * 0.46, if one { 9 } else { 6 }, 0.8, 1.2, 0.98, Vec3::ZERO);
-                k.column(p, r * 0.24, r * 1.35, if one { 10 } else { 8 });
+                k.fire(p, r * 0.56, if one { 11 } else { 9 }, 0.9, 1.35, 0.98, Vec3::ZERO);
+                k.column(p, r * 0.26, r * 1.55, if one { 11 } else { 9 });
                 k.wall(p, r, if one { 16 } else { 11 }, 2.4, 0.5);
                 k.clods(p, r, if one { 10 } else { 6 });
                 k.smoke(p, r * 0.62, if one { 7 } else { 5 }, 0.16, if one { 5.0 } else { 6.5 });
@@ -1799,6 +1797,22 @@ pub mod dev {
     static N: AtomicU64 = AtomicU64::new(0);
     static SKIP: AtomicU64 = AtomicU64::new(0);
 
+    /// The k-th place of FL_CAM's list.
+    pub fn look_from(m: &mut Match, k: usize) {
+        let Ok(v) = std::env::var("FL_CAM") else { return };
+        let Some(at) = v.split(';').nth(k) else { return };
+        let f: Vec<f32> = at.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if let &[x, z, ..] = &f[..] {
+            (m.cam.x, m.cam.z) = (x, z);
+        }
+        if let Some(d) = f.get(2) {
+            m.cam.dist = *d;
+        }
+        if let Some(y) = f.get(3) {
+            m.cam.yaw = *y;
+        }
+    }
+
     /// FL_POWER=<id>@<x>,<z>[@<seat>][;...]: call those powers a few frames in.
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
@@ -1835,6 +1849,9 @@ pub mod dev {
         }
         let Some((dir, every, count)) = film else { return };
         let start = LEAD + SKIP.load(Relaxed);
+        if n > start && (n - start - 1).is_multiple_of(*every) {
+            look_from(m, ((n - start - 1) / every) as usize + 1);
+        }
         if n >= start && (n - start).is_multiple_of(*every) {
             let k = (n - start) / every;
             if k > *count {

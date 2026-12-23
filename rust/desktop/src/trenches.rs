@@ -124,7 +124,7 @@ impl Mesh {
         out.flat.push((first, self.i.len() as u32, base));
         let part = Part { name: "body".into(), pivot: Vec3::ZERO, parent: None, first, count: self.i.len() as u32, base };
         out.by_id.insert(id.to_owned(), out.list.len());
-        out.list.push(Model { parts: vec![part], first: first_part, meta: Value::Null, top, radius });
+        out.list.push(Model { parts: vec![part], first: first_part, meta: Value::Null, top, foot: [0.0; 3], radius });
     }
 }
 

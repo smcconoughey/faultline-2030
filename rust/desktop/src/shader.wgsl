@@ -333,8 +333,10 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   let sun_scat = pow(max(dot(view_dir, g.sun.xyz), 0.0), 5.0);
   // Mist pools in the low ground and thickens with distance.
   if (g.haze.w > 0.0) {
-    let n = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.002, 0.0), 0.0).g;
-    let low = smoothstep(4.5, -0.5, wp.y) * (0.55 + 0.45 * n);
+    // Two sheets sliding over each other, so banks form, drift and tear.
+    let banks = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.006, g.eye.w * 0.0015), 0.0).g;
+    let wisps = textureSampleLevel(t_noise, s_rep, wp.xz * vec2(0.013, 0.021) - vec2(g.eye.w * 0.009, 0.0), 0.0).g;
+    let low = smoothstep(5.5, -0.5, wp.y) * smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
     o = mix(o, hz_col, clamp(g.haze.w * (low * 0.5 + far * 0.55), 0.0, 0.78));
@@ -402,7 +404,7 @@ struct MV {
   @location(12) dust: vec4<f32>,
   @location(13) on: vec3<f32>,
   @location(14) tx: vec3<f32>,
-  @location(15) tz: vec3<f32>,
+  @location(15) tz: vec4<f32>, // w: how far it moved since the last frame, 0..1
 };
 
 // Flags: shift along the cloth's front normal and the slope of the ripple there.
@@ -433,7 +435,7 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
 }
 
 @vertex fn vs_model(v: VIn) -> MV {
-  let m = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+  let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   let wp = m * vec4(swayed(v, m), 1.0);
   var o: MV;
   o.p = g.vp * wp;
@@ -445,7 +447,7 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   o.obj = v.pos;
   o.on = v.nrm.xyz;
   o.tx = normalize(m[0].xyz);
-  o.tz = normalize(m[2].xyz);
+  o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)));
   o.col = v.col;
   o.mat = v.mat;
   o.uv = v.uv;
@@ -543,11 +545,27 @@ fn foliage(i: MV) -> vec4<f32> {
   return vec4(finish(min(c, vec3(24.0)), i.w.w, fow_at(i.w.xz), i.w.xyz), alpha);
 }
 
-@fragment fn fs_model(i: MV) -> @location(0) vec4<f32> {
+// Which of the four samples a leaf edge covers, turned from pixel to pixel.
+fn covered(a: f32, p: vec4<f32>) -> u32 {
+  let n = u32(clamp(a, 0.0, 1.0) * 4.0 + 0.5);
+  if (n > 3u) {
+    return 15u;
+  }
+  let r = (u32(p.x) + 2u * u32(p.y)) & 3u;
+  let b = (1u << n) - 1u;
+  return ((b << r) | (b >> (4u - r))) & 15u;
+}
+struct ModelOut {
+  @location(0) c: vec4<f32>, // a: 1 still .. 0 moving, for the upscaler
+  @builtin(sample_mask) cover: u32,
+};
+
+@fragment fn fs_model(i: MV) -> ModelOut {
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
-    return foliage(i);
+    let leaf = foliage(i);
+    return ModelOut(vec4(leaf.rgb, 1.0), covered(leaf.a, i.p));
   }
   let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
   let dox = dpdx(i.obj) * g.fine.x;
@@ -651,7 +669,7 @@ fn foliage(i: MV) -> vec4<f32> {
     let p3 = vec3(sn3.x - 0.5, sn3.y - 0.5, 0.0) * bw.z;
     let p_obj = (p1 + p2 + p3) * 1.15;
     let tx = normalize(i.tx);
-    let tz = normalize(i.tz);
+    let tz = normalize(i.tz.xyz);
     let ty_w = normalize(cross(tz, tx));
     surf_n_world = tx * p_obj.x + ty_w * p_obj.y + tz * p_obj.z;
   }
@@ -727,7 +745,7 @@ fn foliage(i: MV) -> vec4<f32> {
     // Soft spherical crown normal blend makes foliage clusters read as plump 3D canopies.
     let crown = normalize(vec3(i.obj.x, max(i.obj.y * 0.45, 0.25), i.obj.z) + vec3(0.0, 0.001, 0.0));
     let tx = normalize(i.tx);
-    let tz = normalize(i.tz);
+    let tz = normalize(i.tz.xyz);
     let ty_w = normalize(cross(tz, tx));
     let crown_w = normalize(tx * crown.x + ty_w * crown.y + tz * crown.z);
     n = normalize(mix(n, crown_w, 0.36));
@@ -746,7 +764,7 @@ fn foliage(i: MV) -> vec4<f32> {
   let is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
   if (is_civ_win_dark || is_civ_win_lit) {
     let tx_w = normalize(i.tx);
-    let tz_w = normalize(i.tz);
+    let tz_w = normalize(i.tz.xyz);
     let ty_w = normalize(cross(tz_w, tx_w));
     let on_n = normalize(i.on);
     let w_out = normalize(tx_w * on_n.x + ty_w * on_n.y + tz_w * on_n.z);
@@ -857,7 +875,7 @@ fn foliage(i: MV) -> vec4<f32> {
   c = min(c, vec3(24.0));
   // Mode 5: a power's own aircraft and weapons, clear of the fog of war.
   let fw = select(fow_at(i.w.xz), 1.0, mode > 4.5);
-  return vec4(finish(c, i.w.w, fw, i.w.xyz), out_alpha);
+  return ModelOut(vec4(finish(c, i.w.w, fw, i.w.xyz), select(1.0 - i.tz.w, 1.0, g.heat_n.w > -1000.0)), covered(out_alpha, i.p));
 }
 
 // Placement ghost: crisp translucent tint in linear HDR.
@@ -888,7 +906,7 @@ struct SV {
   return g.svp * vec4(pos.xyz, 1.0);
 }
 @vertex fn vs_shadow(v: VIn) -> SV {
-  let m = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+  let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
   o.p = g.svp * (m * vec4(swayed(v, m), 1.0));
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
@@ -1127,7 +1145,8 @@ struct FxV {
   }
 
   if (i.kind < 6.5) {
-    return i.col * smoothstep(1.0, 0.4, r);
+    let q = max(1.0 - r * r, 0.0);
+    return i.col * (q * q);
   }
   if (i.kind < 7.5) {
     // A windblown leaf: pointed at both ends.

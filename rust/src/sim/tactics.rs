@@ -348,6 +348,10 @@ impl Game {
         {
             return false;
         }
+        // Opening fire gives it away for a while.
+        if t.fired_at.is_some_and(|f| tick.saturating_sub(f) < 5 * TPS) {
+            return false;
+        }
         distance_sq(sx, sz, t.x, t.z) > ((r * 1000.0) as i64).pow(2)
     }
 
@@ -379,6 +383,7 @@ impl Game {
         enum Aura {
             Paint,
             Ecm,
+            AirEcm,
             Gps,
             Radar,
         }
@@ -411,6 +416,9 @@ impl Game {
             }
             if let Some(r) = d["ecm"].as_f64() {
                 auras.push((Aura::Ecm, team, e.x, e.z, (r * 1000.0) as i64));
+            }
+            if let Some(r) = d["airecm"].as_f64() {
+                auras.push((Aura::AirEcm, team, e.x, e.z, (r * 1000.0) as i64));
             }
             if let Some(r) = d["gps"].as_f64() {
                 auras.push((Aura::Gps, team, e.x, e.z, (r * 1000.0) as i64));
@@ -459,9 +467,10 @@ impl Game {
                     continue;
                 }
                 match kind {
-                    Aura::Ecm if tt == *team && t.kind == EntityKind::Unit => {
+                    Aura::Ecm if tt == *team && t.kind == EntityKind::Unit && !airborne(t) => {
                         t.tac.ecm_until = till
                     }
+                    Aura::AirEcm if tt == *team && airborne(t) => t.tac.ecm_until = till,
                     Aura::Gps if tt == *team && t.kind == EntityKind::Unit && !airborne(t) => {
                         t.tac.gps_until = till
                     }

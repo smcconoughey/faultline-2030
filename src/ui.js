@@ -1,4 +1,4 @@
-import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf, CHOICE, KIT, DOCS, hasReq, reqText, UPG, UPGS, bldFor, MARK_COST, STRAIN } from './data.js';
+import { F, U, B, POW, GENERALS, COLORS, DIFF, RANKS, gensOf, costOf, CHOICE, KIT, DOCS, hasReq, mayField, reqText, UPG, UPGS, bldFor, MARK_COST, STRAIN } from './data.js';
 import { MAPS, mapById, buildMap } from './maps.js';
 import { $, fmtTime, clamp } from './util.js';
 import { sfx, initAudio, setVolume, setListener } from './audio.js';
@@ -289,10 +289,10 @@ export function createUI(R, app) {
     if (spectate || !own.length) return;
     const k = n => HOT[n] || '';
     if (one && one.kind === 'bld') {
-      if (one.done) (f.trains[one.def.role] || []).forEach((id, i) => {
+      if (one.done) (f.trains[one.def.role] || []).filter(id => !U[id].gen || U[id].gen === pl.gen).forEach((id, i) => {
         const d = U[id];
         addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), unit: d, bld: one, act: ev => { const n = ev && ev.shiftKey ? 5 : 1; let ok = false; for (let j = 0; j < n; j++) ok = cmd({ k: 'train', b: one.id, u: id }) || ok; sfx(ok ? 'click' : 'deny'); }, alt: () => { for (let j = one.q.length - 1; j >= 0; j--) if (one.q[j].id === id) { cmd({ k: 'cancel', b: one.id, i: j }); sfx('click'); break; } },
-          tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : '' }), off: () => !hasReq(pl, d.req) });
+          tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : '' }), off: () => !mayField(pl, d) || !hasReq(pl, d.req) });
       });
       if (one.done) for (const to of one.def.ups || []) { const d = B[pl.f + '_' + to]; addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), act: () => { const ok = cmd({ k: 'up', b: one.id, to }); sfx(ok ? 'click' : 'deny'); if (ok) { R.sel.clear(); panelSig = ''; } }, tip: () => ({ title: d.name, cls: 'Upgrade · ' + d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d) }) }); }
       const C = CHOICE[pl.f]; if (one.done && C && one.def.role === C.req) for (const o of C.opts) addBtn(c, { txt: 1, icon: 'doctrine', label: o.name, on: () => (pl.ch || (pl.f === 'meridian' ? 'safe' : null)) === o.id, off: () => pl.ch !== o.id && (pl.chT > G.t || (!C.swap && !!pl.ch)), act: () => sfx(cmd({ k: 'choose', id: o.id }) ? 'click' : 'deny'), tip: () => ({ title: o.name, cls: C.title + (C.swap ? ` · switch every ${C.swap}s` : ' · permanent, pick one'), desc: o.desc }) });
@@ -306,7 +306,7 @@ export function createUI(R, app) {
       if (one.def.role !== 'derrick' && !one.def.civ) addBtn(c, { txt: 1, icon: 'sell', label: 'Sell', act: () => { cmd({ k: 'sell', b: one.id }); R.sel.clear(); panelSig = ''; }, tip: () => ({ title: 'Sell', cls: 'Structure', desc: 'Demolish this building and recover half its value.' }) });
     } else if (own.some(e => e.def.role === 'builder')) {
       const ids = own.filter(e => e.def.role === 'builder').map(e => e.id);
-      (pl.blds.some(b => b.def.role === 'hq') ? f.builds : ['hq', ...f.builds]).forEach((r, i) => { const d = bldFor(pl, r); addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : d.excl && pl.blds.some(b => b.def.role === d.excl) ? 'Not available with a ' + f.names[d.excl] : d.uniq && pl.blds.some(b => b.def.role === r) ? 'Only one can be built' : '' }), off: () => !hasReq(pl, d.req) || (d.excl && pl.blds.some(b => b.def.role === d.excl)) || (d.uniq && pl.blds.some(b => b.def.role === r)) }); });
+      (pl.blds.some(b => b.def.role === 'hq') ? f.builds : ['hq', ...f.builds]).forEach((r, i) => { const d = bldFor(pl, r); addBtn(c, { def: d, label: d.name, cost: costOf(pl, d), hot: k(i), bdef: d, act: () => { sfx('click'); setMode({ t: 'place', def: d, ids }); }, tip: () => ({ title: d.name, cls: d.cls, desc: d.desc, cost: costOf(pl, d), stats: statLine(d), req: !hasReq(pl, d.req) ? reqText(pl.f, d.req) : d.excl && pl.blds.some(b => b.def.role === d.excl) ? 'Not available with a ' + f.names[d.excl] : d.uniq && pl.blds.some(b => b.def.role === r) ? 'Only one can be built' : '' }), off: () => !mayField(pl, d) || !hasReq(pl, d.req) || (d.excl && pl.blds.some(b => b.def.role === d.excl)) || (d.uniq && pl.blds.some(b => b.def.role === r)) }); });
     } else {
       const ids = own.filter(e => e.kind === 'unit').map(e => e.id); if (!ids.length) return;
       { const docs = []; for (const e of own) for (const dc of e.def.auton || []) if (!docs.includes(dc)) docs.push(dc); for (const dc of docs) addBtn(c, { txt: 1, icon: 'zone', label: DOCS[dc].name + (DOCS[dc].all ? '' : ' zone'), on: () => (mode && mode.t === 'mission' && mode.doc === dc) || (!mode && own.some(e => e.alive && e.ms && e.ms.doc === dc)), act: () => { if (DOCS[dc].all) { sfx(cmd({ k: 'mission', ids: own.filter(e => e.alive && e.def.auton && e.def.auton.includes(dc)).map(e => e.id), doc: dc, x: 0, z: 0 }) ? 'click' : 'deny'); setMode(null); } else { sfx('click'); setMode({ t: 'mission', doc: dc }); } }, tip: () => ({ title: DOCS[dc].name, cls: 'Standing order · autonomous', desc: DOCS[dc].desc + (DOCS[dc].all ? ' Right click the map to hold it to a zone instead.' : ' Click the map to set the zone. Right click moves the zone.') }) }); }

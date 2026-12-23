@@ -3,15 +3,9 @@
 import { HP, PI } from '../util.js';
 import { IFV } from './armor.js';
 import { CAR, TRUCK } from './wheeled.js';
-import { PD, PDD, IRON, LENS, LAMP, TAU, flat, chunk, blk, bx, pipe, tire, lid, deck, vent, beam, tail, hook, whip, bin, kord, auto, eye, smk, cup, pane, raise, onq, frame, cabin, grow, slats, rod } from './east_kit.js';
+import { PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, spare, flat, chunk, blk, bx, pipe, tire, lid, deck, vent, beam, tail, hook, whip, bin, kord, auto, eye, smk, cup, pane, raise, onq, frame, cabin, grow, slats, rod } from './east_kit.js';
 
 const RG = flat(0x5d6a4f, .5, .3), K = .79, KL = .7, DARK = flat(0x24282a, .7, .2), FACE = flat(0x434a42, .45, .25);
-const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .015, z, 't', .01, o);
-const S2 = f => { for (const s of [-1, 1]) f(s); };
-/* rolled mudguard over a wheel, from angle a0 to a1 behind and ahead of the top */
-const arch = (b, x, y, z, R, w, col = 'k', a0 = -1.35, a1 = 1.35, n = 7) => { const d = (a1 - a0) / n; for (let i = 0; i < n; i++) { const a = a0 + (i + .5) * d; b.box(w, .04, R * d * 1.06, x, y + Math.cos(a) * R, z + Math.sin(a) * R, col, { rx: a, bevel: 0 }); } };
-/* levelling jack: a square leg housing with its foot on the ground */
-const jack = (b, x, y0, y1, z, col = PD) => { bx(b, .17, y1 - y0, .19, x, (y0 + y1) / 2, z, col, .02); b.cyl(.055, y0, x, y0 / 2, z, 's', { seg: 8 }); b.cyl(.17, .05, x, .03, z, 'd', { seg: 10 }); };
 /* wire basket panel on the body side: frame, bars and dark mesh behind them */
 const mesh = (b, s, x, y0, y1, z0, z1, n = 9) => { b.box(.02, y1 - y0, z1 - z0, s * x, (y0 + y1) / 2, (z0 + z1) / 2, FACE, { bevel: 0 }); for (let i = 0; i <= n; i++) b.box(.03, y1 - y0, .03, s * (x + .02), (y0 + y1) / 2, z0 + (z1 - z0) * i / n, 'p', { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(.03, .028, z1 - z0, s * (x + .025), y0 + (y1 - y0) * i / 4, (z0 + z1) / 2, 'p', { bevel: 0 }); };
 
@@ -23,10 +17,9 @@ function kcab(b, z, o = {}) {
   blk(b, [[1.24, .98, z - .5], [1.24, .98, z - .05], [1.24, 1.46, z - .02], [1.24, 1.46, z - .58]], 'p', .04);
   S2(s => { arch(b, s * 1.05, .63, z - 1.29, .82, .46, o.neu ? 'p' : 'k'); beam(b, s * .93, 1.33, z + .01, .12); b.box(.06, .5, .2, s * 1.23, 1.2, z - 1.98 + (o.neu ? -.1 : .2), 'd', { bevel: 0 }); for (const k of [-.55, .05]) b.box(.04, .5, .025, s * k + .25, 2.32, z - .1, 'k', { rx: -.26, rz: .9, bevel: 0 }); });
   b.box(o.neu ? 1.5 : 1.2, .3, .04, 0, 1.33, z - .02, 'k', { bevel: 0 }); for (let i = 0; i < 4; i++) b.box(o.neu ? 1.46 : 1.16, .035, .05, 0, 1.22 + i * .075, z, PD, { bevel: 0 });
-  if (o.neu) { b.box(.56, .075, .03, 0, 1.56, z - .005, 'd', { bevel: 0 }); blk(b, [[1.26, .68, z - .3], [1.26, 1.12, z - .3], [1.14, .68, z + .06], [1.2, .74, z + .1], [1.22, 1.12, z + .1]], 'p', .05); b.box(1.7, .1, .03, 0, .93, z + .1, 'k', { bevel: 0 }); S2(s => { b.box(.24, .11, .03, s * .98, .8, z + .1, LAMP, { bevel: 0 }); b.box(.1, .1, .03, s * 1.0, 1.0, z + .11, [0xc86a24, 0, 0, 0, .1, .4], { bevel: 0 }); hook(b, s * .45, .8, z + .13); }); bx(b, 2.1, .06, .5, 0, 3.0, z - .5, 'p', .02); }
-  else { bx(b, 2.42, .3, .2, 0, .88, z + .1, 'k', .04); S2(s => { b.box(.11, .1, .03, s * 1.03, .92, z + .21, [0xc86a24, 0, 0, 0, .1, .4], { bevel: 0 }); hook(b, s * .45, .84, z + .22); }); bx(b, 1.9, .05, .7, 0, 2.93, z - .75, 'p', .02); }
+  if (o.neu) { b.box(.56, .075, .03, 0, 1.56, z - .005, 'd', { bevel: 0 }); blk(b, [[1.26, .68, z - .3], [1.26, 1.12, z - .3], [1.14, .68, z + .06], [1.2, .74, z + .1], [1.22, 1.12, z + .1]], 'p', .05); b.box(1.7, .1, .03, 0, .93, z + .1, 'k', { bevel: 0 }); S2(s => { b.box(.24, .11, .03, s * .98, .8, z + .1, LAMP, { bevel: 0 }); b.box(.1, .1, .03, s * 1.0, 1.0, z + .11, AMBER, { bevel: 0 }); hook(b, s * .45, .8, z + .13); }); bx(b, 2.1, .06, .5, 0, 3.0, z - .5, 'p', .02); }
+  else { bx(b, 2.42, .3, .2, 0, .88, z + .1, 'k', .04); S2(s => { b.box(.11, .1, .03, s * 1.03, .92, z + .21, AMBER, { bevel: 0 }); hook(b, s * .45, .84, z + .22); }); bx(b, 1.9, .05, .7, 0, 2.93, z - .75, 'p', .02); }
 }
-const spare = (b, x, y, z, ax = 0) => { b.lathe([[.3, -.2], [.55, -.2], [.62, -.13], [.62, .13], [.55, .2], [.3, .2]], x, y, z, [0x1b1c1d, 0, 0, 0, 0, .95], { axis: ax ? 'x' : 'z', seg: 18, crease: .6 }); b.lathe([[.001, -.05], [.3, -.05], [.34, .12], [.34, -.1]].slice(0, 3), x, y, z, PD, { axis: ax ? 'x' : 'z', seg: 14, crease: .5 }); };
 
 Object.assign(TRUCK, {
   /* KamAZ-5350: 7.85 m, axles 3.34 + 1.32 m apart, spare wheel upright behind the cab, drop-side body under a tilt rolled back at the tail */
@@ -100,7 +93,7 @@ Object.assign(TRUCK, {
     const zs = [3.85, 1.65, -1.65, -3.85], R = .75; frame(b, -4.5, 5.6, zs, 1.2, R, .58); S2(s => { b.box(.3, .5, 1.4, s * .5, 1.35, 0, 'd', { bevel: 0 }); });
     /* nose: chin, bumper with caged lamps, radiator bars, engine cover */
     blk(b, [[1.5, 1.2, 6.12], [1.5, 1.3, 6.12], [1.5, 1.2, 4.95], [1.5, 1.72, 4.55], [1.5, 1.72, 6.1]], 'p', .04); blk(b, [[1.3, .82, 5.0], [1.3, .82, 5.5], [1.48, 1.24, 6.1], [1.48, 1.24, 4.95]], PDD, .03); blk(b, [[1.52, .98, 5.9], [1.52, 1.3, 5.9], [1.42, .98, 6.28], [1.46, 1.3, 6.32]], 'k', .04);
-    S2(s => { beam(b, s * 1.22, 1.15, 6.33, .11); b.box(.12, .1, .03, s * .98, 1.15, 6.33, [0xc86a24, 0, 0, 0, .1, .4], { bevel: 0 }); }); hook(b, 0, 1.05, 6.34);
+    S2(s => { beam(b, s * 1.22, 1.15, 6.33, .11); b.box(.12, .1, .03, s * .98, 1.15, 6.33, AMBER, { bevel: 0 }); }); hook(b, 0, 1.05, 6.34);
     chunk(b, [[-1.5, 1.6, 6.05], [.42, 1.6, 6.05], [-1.46, 2.22, 5.98], [.42, 2.22, 5.98], [-1.5, 1.6, 3.6], [.42, 1.6, 3.6], [-1.46, 2.3, 3.6], [.42, 2.3, 3.6]], 'p', .05); b.box(1.76, .62, .05, -.53, 1.86, 6.05, 'k', { rx: -.1, bevel: 0 }); for (let i = 0; i < 19; i++) b.box(.028, .56, .05, -1.36 + i * .092, 1.88, 6.075, PD, { rx: -.1, bevel: 0 }); S2(s => rod(b, [-.53 + s * .4, 2.27, 5.7], [-.53 + s * .4 + .3, 2.27, 5.7], .03, .03, 'm'));
     vent(b, -1.52, 1.62, 5.35, .5, .42, -1, 8); chunk(b, [[-1.44, 2.26, 4.45], [.4, 2.26, 4.45], [-1.36, 2.56, 4.2], [.4, 2.56, 4.2], [-1.44, 2.26, 3.6], [.4, 2.26, 3.6], [-1.36, 2.7, 3.6], [.4, 2.7, 3.6]], 'p', .04); vent(b, -1.44, 2.42, 4.0, .24, .5, -1, 4);
     /* driver's cab */
@@ -153,7 +146,7 @@ Object.assign(CAR, {
     blk(b, [[W - .05, .45, .72], [W, .6, .95], [W, 1.48, .95], [W - .05, .45, -.8], [W, .6, -.88], [W, 1.48, -.94]], 'p', .04); blk(b, [[W, 1.24, -.9], [W, 1.48, -.9], [W, 1.24, -2.3], [W, 1.48, -2.36]], 'p', .03); blk(b, [[.8, .62, -.8], [.8, 1.5, -.8], [.8, .62, -2.34], [.8, 1.5, -2.36]], PD, .03); blk(b, [[W, .8, -2.3], [W, 1.3, -2.24], [W, .8, -2.38], [W, 1.48, -2.38]], 'p', .02);
     S2(s => { for (const z of zs) arch(b, s * 1.0, R, z, .74, .42, 'p', -1.25, 1.25, 8); /* fender top, flat and square-edged */ chunk(b, [[.72, 1.2, 2.42], [W, 1.2, 2.3], [.72, 1.36, 2.4], [W, 1.32, 2.24], [.72, 1.2, .94], [W, 1.2, .94], [.72, 1.5, .94], [W, 1.48, .94]].map(p => [s * p[0], p[1], p[2]]), 'p', .035); });
     blk(b, [[.74, .84, 2.42], [.74, 1.33, 2.4], [.78, .84, .95], [.78, 1.6, .95]], 'p', .05); blk(b, [[.5, 1.38, 2.2], [.62, 1.36, 2.1], [.46, 1.55, 1.95], [.56, 1.68, 1.0], [.7, 1.56, 1.0]], 'p', .03); S2(s => rod(b, [s * .42, 1.6, 1.8], [s * .5, 1.7, 1.05], .015, .03, 'k'));
-    b.box(1.02, .32, .04, 0, 1.1, 2.41, 'k', { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(1.0, .022, .05, 0, .98 + i * .06, 2.42, PD, { bevel: 0 }); S2(s => { b.box(.34, .3, .1, s * .88, 1.08, 2.34, PD, { bevel: 0 }); beam(b, s * .86, 1.1, 2.42, .11); b.box(.1, .1, .04, s * 1.08, 1.12, 2.34, [0xc86a24, 0, 0, 0, .1, .4], { bevel: 0 }); });
+    b.box(1.02, .32, .04, 0, 1.1, 2.41, 'k', { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(1.0, .022, .05, 0, .98 + i * .06, 2.42, PD, { bevel: 0 }); S2(s => { b.box(.34, .3, .1, s * .88, 1.08, 2.34, PD, { bevel: 0 }); beam(b, s * .86, 1.1, 2.42, .11); b.box(.1, .1, .04, s * 1.08, 1.12, 2.34, AMBER, { bevel: 0 }); });
     bx(b, 1.9, .16, .16, 0, .66, 2.54, 'k', .03); b.cyl(.09, .5, 0, .8, 2.5, IRON, { rz: HP, seg: 10 }); for (const y of [.86, 1.36]) b.tube([[-1.05, y, 2.36], [-.95, y, 2.62], [-.4, y + .02, 2.68], [.4, y + .02, 2.68], [.95, y, 2.62], [1.05, y, 2.36]], .032, 'p', { seg: 6, n: 18, tension: .3 }); for (const x of [-.95, -.4, .4, .95]) b.tube([[x, .66, 2.58], [x, .9, 2.66], [x, 1.37, 2.65]], .032, 'p', { seg: 6, n: 6, tension: .3 }); S2(s => hook(b, s * .62, .6, 2.62));
     blk(b, [[W, 1.46, .98], [W, 1.46, -2.38], [1.0, 1.66, .97], [.95, 2.16, .68], [.95, 2.18, -2.3]], 'p', .045);
     S2(s => {
