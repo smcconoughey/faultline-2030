@@ -21,12 +21,12 @@
       "solar": "Solar Farm",
       "factory": "Robotics Factory",
       "barracks": "Robotics Factory",
-      "datacenter": "Data Center", "navalyard": "Autonomous Shipyard"
+      "datacenter": "Data Center"
     },
     "bld": { "power": "coalition_reactor", "factory": "coalition_robotics" },
     "hauler": "c_uhawk",
     "powers": ["tomahawk", "ewjam", "harm", "mop"],
-    "noUp": ["u_c_reactor", "u_c_plates", "u_c_optics", "u_c_sabot", "u_c_cram"],
+    "noUp": ["u_c_reactor", "u_c_plates", "u_c_optics", "u_c_sabot", "u_c_cram", "u_c_aegis", "u_c_damagecon"],
     "trains": {
       "hq": ["c_dozer", "c_uhawk"],
       "depot": ["c_uhawk"],
