@@ -609,4 +609,4 @@ export const PLANE = {
   },
 };
 /* shared with the national aircraft in nations.js */
-export { naca, foil, fin, fus, slab, tyre, missile, rocketPod, rotor, tailRotor, prop, spl, lens, mix, BLD, glow };
+export { naca, foil, fin, fus, slab, skin, skin2, tyre, missile, rocketPod, rotor, tailRotor, prop, spl, lens, mix, BLD, glow };

@@ -240,10 +240,7 @@ impl Game {
                     .and_then(|d| d["role"].as_str())
                     .is_some_and(|r| matches!(r, "factory" | "airfield" | "barracks"))
         };
-        if !role_ok
-            || !self.players[owner].faction.has_trait("dark")
-            || !self.has_completed_role(owner, "tech")
-        {
+        if !role_ok || !self.can_run_dark(owner) {
             return Err(GameError::InvalidCommand);
         }
         let b = self
@@ -258,6 +255,12 @@ impl Game {
             on,
         });
         Ok(())
+    }
+
+    /// Factories can queue their own units: Meridian with a Tech Center, and
+    /// any robotic force.
+    pub fn can_run_dark(&self, owner: usize) -> bool {
+        self.smart(owner) || (self.players[owner].faction.has_trait("dark") && self.has_completed_role(owner, "tech"))
     }
 
     /// Dark factories pick and queue a unit about once a second when idle.
@@ -284,9 +287,11 @@ impl Game {
             })
             .collect();
         for (bid, owner, role) in due {
-            if self.players[owner].low_power || !self.has_completed_role(owner, "tech") {
+            if self.players[owner].low_power || !self.can_run_dark(owner) {
                 continue;
             }
+            let smart = self.smart(owner);
+            let (cap, used) = self.bandwidth(owner);
             let team = self.players[owner].team;
             let air = self.entities.values().any(|u| {
                 self.players[u.owner].team != team
@@ -294,9 +299,7 @@ impl Game {
                     && unit_def(u).is_some_and(|d| has(&d["fly"]) && has(&d["w"]))
                     && self.sees(team, u)
             });
-            let Some(f) = catalog.faction(self.players[owner].faction.key()) else {
-                continue;
-            };
+            let f = self.force(owner);
             let credits = self.players[owner].credits;
             let mut best: Option<(f64, String)> = None;
             for id in f["trains"][role.as_str()]
@@ -308,11 +311,10 @@ impl Game {
                 let (Some(ud), Some(w)) = (catalog.unit(id), f["armyW"][id].as_f64()) else {
                     continue;
                 };
-                let cost = ud["cost"].as_f64().unwrap_or(0.0) as i32;
+                let cost = if smart { self.cost_for(owner, ud) } else { ud["cost"].as_f64().unwrap_or(0.0) as i32 };
                 if w <= 0.0
-                    || !has(&ud["w"])
-                    || has(&ud["auton"])
-                    || has(&ud["sup"])
+                    || (!smart && (!has(&ud["w"]) || has(&ud["auton"]) || has(&ud["sup"])))
+                    || (smart && used + ud["bw"].as_i64().unwrap_or(0) as i32 > cap)
                     || !self.requirements_met(owner, ud.get("req"))
                     || credits < cost + 400
                 {

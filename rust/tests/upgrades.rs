@@ -76,7 +76,8 @@ fn every_unit_has_two_upgrades_bought_where_it_is_made() {
             .filter_map(|b| b["role"].as_str())
             .collect();
         for (id, u) in c.raw()["units"].as_object().unwrap() {
-            if u["f"] != f || u["kind"] != "unit" {
+            // Kit variants share the upgrades of the unit they are made from.
+            if u["f"] != f || u["kind"] != "unit" || u["variant"].is_string() {
                 continue;
             }
             let ups: Vec<_> = c

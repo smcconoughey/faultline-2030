@@ -1,0 +1,223 @@
+{
+  "about": "Gen. Hegseth's robotic force, Rust-only, merged into the catalog at load (data::merge_autonomous). `general` joins the generals; `force` is laid over a copy of the faction's entry and becomes catalog.force(faction, general): every roster lookup (trains, builds, bos, names, opening, hauler) reads it. force.bld maps a role to the building this general puts up for it; force.noUp are faction upgrades that make no sense here. Units with `base` copy another unit first. `addDocs` gives existing aircraft extra standing orders, which only this general can use (autonomousOrders.<doc>.gen).",
+  "general": {
+    "c_auto": {
+      "f": "coalition",
+      "name": "Gen. Hegseth",
+      "title": "Autonomous Systems Command",
+      "desc": "No infantry and no crews: a Robotics Factory builds everything that fights on the ground. New units join an automatic strike plan that attacks only where it has the edge, sends no more than the job needs and pulls out when it is losing. Every unit of a type built makes the next one 3% cheaper, down to 15%. Runs on power: reactors you upgrade in place, solar farms, and data centers that turn electricity into cash and bandwidth. Units never gain rank.",
+      "mods": {},
+      "powers": ["firmware", "barracuda", "arsenal"]
+    }
+  },
+  "force": {
+    "smart": 1,
+    "bw": 8,
+    "scale": { "step": 0.03, "max": 0.15 },
+    "answer": "See first. The fleet picks the fights it can win and leaves the rest. You win by trading well.",
+    "blurb": "Crewless force. Robots find, plan and strike on their own, and every one of them needs power and bandwidth.",
+    "names": {
+      "power": "Microreactor",
+      "solar": "Solar Farm",
+      "factory": "Robotics Factory",
+      "barracks": "Robotics Factory",
+      "datacenter": "Data Center", "navalyard": "Autonomous Shipyard"
+    },
+    "bld": { "power": "coalition_reactor", "factory": "coalition_robotics" },
+    "hauler": "c_uhawk",
+    "powers": ["tomahawk", "ewjam", "harm", "mop"],
+    "noUp": ["u_c_reactor", "u_c_plates", "u_c_optics", "u_c_sabot", "u_c_cram"],
+    "trains": {
+      "hq": ["c_dozer", "c_uhawk"],
+      "depot": ["c_uhawk"],
+      "factory": ["c_codiaq", "c_ghostx", "c_ripsaw", "c_optimus", "c_ultra", "c_roadrunner", "c_boltm", "c_pulsar", "c_caml"],
+      "airfield": ["c_xbat", "c_cca"],
+      "tech": ["c_altius"],
+      "navalyard": ["c_corsair", "c_marauder", "c_divexl", "c_alpv"]
+    },
+    "navyW": { "c_corsair": 2.4, "c_marauder": 1.5, "c_divexl": 1.1 },
+    "builds": ["power", "solar", "depot", "factory", "datacenter", "airfield", "tech", "turret", "aa", "relay", "super", "intel", "bunker", "tower", "traps", "navalyard"],
+    "armyW": {
+      "c_codiaq": 1.6, "c_ghostx": 0.9, "c_ripsaw": 5, "c_optimus": 2.6, "c_ultra": 0.9, "c_roadrunner": 1.1,
+      "c_boltm": 1.2, "c_pulsar": 0.5, "c_caml": 1.3, "c_xbat": 1.6, "c_cca": 1.2, "c_altius": 1
+    },
+    "bos": [
+      ["power", "factory", "depot", "datacenter", "power", "turret", "airfield", "depot", "tech", "aa", "power", "datacenter", "relay", "turret", "factory", "aa"],
+      ["power", "depot", "factory", "solar", "datacenter", "power", "tech", "turret", "aa", "airfield", "power", "relay", "datacenter", "turret", "aa"],
+      ["power", "factory", "depot", "solar", "power", "airfield", "datacenter", "turret", "tech", "power", "aa", "relay", "datacenter", "factory", "aa"]
+    ],
+    "opening": {
+      "secs": 300,
+      "win": "You win by trading well.",
+      "plan": "An Optimus and a Ghost-X are already in the field: the Optimus takes the nearest derrick by itself while the Ghost-X looks for the enemy. For the first five minutes reactors cost 25% less and the Robotics Factory 15% less, but aircraft cost 20% more. Power first, then robots, then let them work.",
+      "units": [{ "id": "c_optimus" }, { "id": "c_ghostx" }],
+      "mods": { "cost": { "power": 0.75, "factory": 0.85, "air": 1.2 } },
+      "armyW": { "c_codiaq": 1.6, "c_ripsaw": 1.4, "c_caml": 0.2, "c_pulsar": 0.2 }
+    }
+  },
+  "docs": {
+    "fleet": {
+      "name": "Auto-strike", "r": 0, "all": 1, "zone": "hold", "gen": "c_auto",
+      "desc": "Joins the strike plan. The network picks a target it can beat, sends just enough units, forms them up out of range, attacks together and pulls out if the fight turns. Damaged units go home to repair and come back, unless their group is winning. Defends your buildings first."
+    },
+    "hold": {
+      "name": "Hold", "r": 30, "gen": "c_auto",
+      "desc": "Stays in the zone and engages whatever enters it. Pulls back to repair when badly damaged, then returns."
+    },
+    "nest": {
+      "name": "Nest", "r": 0, "all": 1, "zone": "hold", "gen": "c_auto",
+      "desc": "Takes free and enemy oil sites, then climbs into the empty building, bunker, tower or trench with the best view of the enemy and shoots from there. Leaves before the building comes down and finds another."
+    },
+    "scout": {
+      "name": "Recon", "r": 0, "all": 1, "zone": "hold", "gen": "c_auto",
+      "desc": "Watches oil sites, supply and enemy bases in turn, hovers over the strike group's target to mark it, and keeps out of reach of known air defenses."
+    }
+  },
+  "addDocs": { "c_cca": ["fleet"], "c_altius": ["fleet"] },
+  "kits": {
+    "o_at": { "name": "Javelin Kit", "cost": 250, "for": "c_optimus", "to": "c_optimus_at", "desc": "Swaps the rifle for a top-attack missile that reaches 30 m: +40% against heavy armor." },
+    "o_sap": { "name": "Sapper Kit", "cost": 200, "for": "c_optimus", "to": "c_optimus_sap", "desc": "Carbine and tools: repairs robots nearby, lays mines, wire, sandbags and MG nests, and clears the enemy's." },
+    "o_ew": { "name": "Signals Kit", "cost": 300, "for": "c_optimus", "to": "c_optimus_ew", "desc": "Carbine, jammer and sensors: slows enemy fire within 14 m, finds hidden units and marks targets." }
+  },
+  "doctrine": {
+    "id": "auto",
+    "gen": "c_auto",
+    "bot": 6,
+    "name": "Full Autonomy",
+    "desc": "Robots step out from under incoming shells and rockets, keep working when they are jammed, and units past your bandwidth still join the strike plan. No unit hits harder or takes less damage."
+  },
+  "powers": {
+    "firmware": { "name": "Firmware Push", "desc": "Every robot of yours in the area shrugs off jamming and reloads a third faster for 20 seconds, and robots shut down by EMP restart.", "cd": 120, "init": 90, "r": 24, "bld": "hq", "res": 500, "rt": 20 },
+    "barracuda": { "name": "Barracuda Salvo", "desc": "Six low-cost cruise missiles sort the targets in the area among themselves, most valuable first, and never send more than a target needs. A missile whose target is already dead takes the next one.", "cd": 180, "init": 240, "r": 18, "dmg": true, "mark": 1, "bld": "tech", "res": 1700, "rt": 35 },
+    "arsenal": { "name": "Arsenal Drop", "desc": "A C-17 parachutes four Ripsaws and an ULTRA onto the target. They join the strike plan when they land.", "cd": 270, "init": 320, "r": 9, "bld": "airfield", "res": 2000, "rt": 40 }
+  },
+  "units": {
+    "c_uhawk": {
+      "f": "coalition", "name": "U-Hawk", "cls": "Autonomous cargo helicopter",
+      "desc": "A Black Hawk with the cockpit taken out and clamshell doors in its place. Flies supplies straight over terrain and needs no bandwidth.",
+      "kind": "unit", "armor": "air", "r": 2.2, "sight": 28, "turn": 4, "tags": ["air", "heli", "hauler"],
+      "hp": 320, "speed": 15, "cost": 700, "time": 9, "role": "hauler", "cap": 110, "fly": true, "alt": 9, "mk": "heli", "mo": { "type": "uhawk" }
+    },
+    "c_codiaq": {
+      "f": "coalition", "name": "CODiAQ", "cls": "Armed robot dog",
+      "desc": "Quadruped with a carbine on its back. Cheap, quick and good at swatting infantry and small drones. Dies easily, which is what it is for.",
+      "kind": "unit", "armor": "light", "r": 0.9, "sight": 28, "turn": 9, "tags": ["veh", "bot"],
+      "hp": 190, "speed": 10, "cost": 300, "time": 5, "auton": ["fleet", "hold", "escort"], "bw": 1, "mk": "car", "mo": { "type": "codiaq" },
+      "w": { "type": "bullet", "dmg": 12, "range": 16, "reload": 0.24, "aa": true, "proj": "tracer" }
+    },
+    "c_ghostx": {
+      "f": "coalition", "name": "Ghost-X", "cls": "Reconnaissance drone",
+      "desc": "Quiet single-rotor scout. Unarmed. Sees far, finds hidden units and marks targets for artillery and aircraft. The strike plan can only hit what somebody has seen.",
+      "kind": "unit", "armor": "air", "r": 1, "sight": 44, "turn": 4, "tags": ["air", "drone", "bot"],
+      "paint": 1, "det": 28, "sup": 1, "hp": 90, "speed": 16, "cost": 350, "time": 6, "fly": true, "alt": 11, "auton": ["scout", "hold", "escort"], "bw": 1, "mk": "drone", "mo": { "type": "ghostx" }
+    },
+    "c_ripsaw": {
+      "f": "coalition", "name": "Ripsaw M5", "cls": "Robotic combat vehicle",
+      "desc": "Fast tracked robot with a 30 mm cannon. It does the Abrams' job by numbers: a pack circles and swaps out its damaged members where a tank would stand and trade. Guided missile: while halted, fires at the nearest enemy vehicle every 14 s. Light armor, so tank guns kill it in four hits.",
+      "kind": "unit", "armor": "light", "r": 1.5, "sight": 28, "turn": 5, "tags": ["veh", "ifv", "bot"], "tow": { "dmg": 70, "range": 24, "cd": 14 },
+      "hp": 460, "speed": 14, "cost": 620, "time": 9, "auton": ["fleet", "hold", "raid", "escort"], "bw": 1, "mk": "ifv", "mo": { "type": "ripsaw" },
+      "w": { "type": "autocannon", "dmg": 22, "range": 20, "reload": 0.32, "aa": true, "proj": "tracer", "heavy": 1 }
+    },
+    "c_optimus": {
+      "f": "coalition", "name": "Optimus", "cls": "Humanoid marksman",
+      "desc": "Goes anywhere a soldier can: buildings, bunkers, towers, trenches and transports. Captures oil sites. Precision rifle drops infantry in two shots from beyond their range, and its first shot from hiding does double damage. Hidden while standing still until it fires. Takes one kit in the field: Javelin, Sapper or Signals. Expensive and thinly built. Entrenches after 8 s in place: 20% less damage until it moves.",
+      "kind": "unit", "armor": "inf", "r": 0.6, "sight": 36, "turn": 12, "tags": ["bot", "humanoid"],
+      "ghillie": 1, "dig": 1, "capt": true, "hp": 120, "speed": 6, "cost": 900, "time": 11, "auton": ["nest", "hold"], "bw": 1, "mk": "inf", "mo": { "type": "optimus" },
+      "w": { "type": "bullet", "dmg": 90, "range": 34, "reload": 2.7, "proj": "tracer" }
+    },
+    "c_optimus_at": {
+      "base": "c_optimus", "name": "Optimus (Javelin)", "cls": "Humanoid tank hunter", "variant": "c_optimus",
+      "desc": "Optimus with a Javelin. Goes anywhere a soldier can and captures oil sites. Hidden while standing still until it fires. Top attack: +40% damage against heavy armor.",
+      "tags": ["bot", "humanoid", "at"], "cost": 1150, "mo": { "type": "optimus", "kit": "at" },
+      "w": { "type": "missile", "dmg": 100, "range": 30, "reload": 4.2, "top": 1.4, "proj": "missile" }
+    },
+    "c_optimus_sap": {
+      "base": "c_optimus", "name": "Optimus (Sapper)", "cls": "Humanoid engineer", "variant": "c_optimus",
+      "desc": "Optimus with a carbine and tools. Repairs robots nearby, lays mines, wire, sandbags and MG nests, and clears the enemy's. Captures oil sites.",
+      "cost": 1100, "eng": 1, "fort": 6, "det": 16, "heal": { "r": 8, "rate": 0.025, "tag": "bot" }, "mo": { "type": "optimus", "kit": "sap" },
+      "w": { "type": "bullet", "dmg": 14, "range": 20, "reload": 0.34, "proj": "tracer" }
+    },
+    "c_optimus_ew": {
+      "base": "c_optimus", "name": "Optimus (Signals)", "cls": "Humanoid signals", "variant": "c_optimus",
+      "desc": "Optimus with a carbine, a jammer and sensors. Enemies within 14 m see less and fire slower. Finds hidden units and marks targets. Captures oil sites.",
+      "cost": 1200, "jam": 14, "det": 24, "paint": 1, "mo": { "type": "optimus", "kit": "ew" },
+      "w": { "type": "bullet", "dmg": 14, "range": 20, "reload": 0.34, "proj": "tracer" }
+    },
+    "c_ultra": {
+      "f": "coalition", "name": "ULTRA", "cls": "Repair and resupply",
+      "desc": "Off-road logistics robot that follows the strike group and repairs robots around it, twice as fast when they are badly hurt. Unarmed.",
+      "kind": "unit", "armor": "light", "r": 1.4, "sight": 26, "turn": 4, "tags": ["veh", "bot"], "sup": 1, "heal": { "r": 10, "rate": 0.025, "tag": "bot", "triage": 1 },
+      "hp": 340, "speed": 13, "cost": 500, "time": 8, "auton": ["fleet", "hold", "escort"], "bw": 1, "mk": "car", "mo": { "type": "ultra" }
+    },
+    "c_roadrunner": {
+      "f": "coalition", "name": "Roadrunner", "cls": "Mobile air defense",
+      "desc": "Two launch boxes of jet-powered interceptors on a robotic truck. Cannot engage ground targets. Tracks aircraft within 34 m, stealth jets included, and shows them to your whole side.",
+      "kind": "unit", "armor": "light", "r": 1.6, "sight": 28, "turn": 4, "tags": ["veh", "aa", "bot"], "radar": 34,
+      "hp": 300, "speed": 12, "cost": 750, "time": 10, "auton": ["fleet", "hold", "escort"], "bw": 1, "mk": "car", "mo": { "type": "roadrunner" },
+      "w": { "type": "sam", "dmg": 95, "range": 31, "reload": 1.9, "aa": true, "ag": false, "proj": "missile" }
+    },
+    "c_boltm": {
+      "f": "coalition", "name": "Bolt-M", "cls": "Loitering munition",
+      "desc": "Backpack-sized quadcopter with a warhead. One use. On Auto-strike it waits near the strike group and dives only on a target worth more than it costs, in the number it takes to finish it.",
+      "kind": "unit", "armor": "air", "r": 0.7, "sight": 26, "turn": 4, "tags": ["air", "drone", "bot"],
+      "hp": 40, "speed": 19, "cost": 250, "time": 5, "fly": true, "alt": 8, "auton": ["fleet", "hold"], "mk": "drone", "mo": { "type": "boltm" },
+      "w": { "type": "kamikaze", "dmg": 200, "range": 2.4, "reload": 1, "splash": 2.5, "top": 1.3 }
+    },
+    "c_pulsar": {
+      "f": "coalition", "name": "Pulsar", "cls": "Electronic warfare",
+      "desc": "Software-defined jammer on an ULTRA chassis. Enemies within 22 m see less and fire slower, and drones fall out of the sky. Finds hidden units.",
+      "kind": "unit", "armor": "light", "r": 1.4, "sight": 28, "turn": 4, "tags": ["veh", "bot"], "jam": 22, "det": 24, "sup": 1, "req": "tech",
+      "hp": 340, "speed": 13, "cost": 900, "time": 13, "auton": ["fleet", "hold", "escort"], "bw": 1, "mk": "car", "mo": { "type": "pulsar" }
+    },
+    "c_caml": {
+      "f": "coalition", "name": "CAML", "cls": "Autonomous launcher",
+      "desc": "Cabless heavy truck with a containerised launcher. Four guided rockets a salvo, spread across the enemies near the target. Stays behind the strike group and fires on what the others mark.",
+      "kind": "unit", "armor": "light", "r": 1.9, "sight": 28, "turn": 3.5, "tags": ["veh", "arty", "bot"], "split": 1, "link": 1, "req": "tech",
+      "hp": 300, "speed": 10, "cost": 1400, "time": 17, "auton": ["fleet", "hold"], "bw": 2, "mk": "truck", "mo": { "type": "caml" },
+      "w": { "type": "rocket", "dmg": 110, "range": 58, "reload": 9, "splash": 5, "minRange": 14, "burst": 4, "burstGap": 0.35, "proj": "rocket" }
+    },
+    "c_xbat": {
+      "f": "coalition", "name": "X-BAT", "cls": "Autonomous fighter",
+      "desc": "Tailless jet that takes off and lands standing on its exhaust, so it takes no airfield pad and is never caught parked. Air-to-air missiles and guided bombs. Stealth: unseen until it fires, then shows for 4 s. It reloads in the air between shots instead of rearming, so it hits less per pass than a Raptor.",
+      "kind": "unit", "armor": "air", "r": 2.2, "sight": 40, "turn": 1.6, "tags": ["air", "drone", "bot"], "req": "tech", "stealth": 1, "show": 4,
+      "hp": 400, "speed": 30, "cost": 1700, "time": 19, "fly": true, "fw": true, "alt": 15, "auton": ["fleet", "strike", "escort"], "bw": 2, "mk": "jet", "mo": { "type": "xbat" },
+      "w": { "type": "sam", "dmg": 130, "range": 32, "reload": 4.5, "aa": true, "ag": false, "proj": "missile" },
+      "w2": { "type": "bomb", "dmg": 210, "range": 26, "reload": 7, "proj": "missile", "splash": 4.5 }
+    },
+    "c_corsair": {
+      "f": "coalition", "kind": "unit", "naval": true, "name": "Corsair", "cls": "Drone boat",
+      "desc": "24-foot autonomous boat with a remote 25 mm gun. Quick, cheap and thinly built: made to be sent in packs and lost. On Auto-strike the pack scouts, screens and goes for whatever it can overwhelm. Sonar: detects submarines and hidden boats within 24.",
+      "armor": "light", "r": 1.5, "sight": 38, "turn": 3.4, "tags": ["naval", "boat", "bot"], "det": 24, "paint": 1,
+      "hp": 260, "speed": 21, "cost": 450, "time": 7, "auton": ["fleet", "hold", "escort"], "bw": 1, "mk": "ship", "mo": { "type": "corsair" },
+      "w": { "type": "autocannon", "dmg": 14, "range": 23, "reload": 0.25, "aa": true, "proj": "tracer", "ship": 1.3 }
+    },
+    "c_marauder": {
+      "f": "coalition", "kind": "unit", "naval": true, "name": "Marauder", "cls": "Autonomous missile ship",
+      "desc": "180-foot ship with no crew aboard and missile containers on its open deck. The same launcher fires at ships, aircraft and targets ashore, two missiles at a time. It has no point defense and half a destroyer's hull, so it stays behind the boats.",
+      "armor": "heavy", "r": 2.9, "sight": 40, "turn": 1.4, "tags": ["naval", "ship", "aa", "bot"], "radar": 38, "link": 1,
+      "hp": 850, "speed": 11, "cost": 1800, "time": 22, "auton": ["fleet", "hold", "escort"], "bw": 2, "mk": "ship", "mo": { "type": "marauder" },
+      "w": { "type": "missile", "dmg": 95, "range": 44, "reload": 5.5, "burst": 2, "burstGap": 0.6, "aa": true, "proj": "missile", "ship": 1.5 }
+    },
+    "c_divexl": {
+      "f": "coalition", "kind": "unit", "naval": true, "name": "Dive-XL", "cls": "Autonomous submarine",
+      "desc": "Extra-large underwater drone that releases Copperhead torpedoes from its payload bay. Submerged: unseen until it fires, then shows for a few seconds unless sonar is tracking it, and pirates cannot board it. Two thirds of a Virginia's price for about half its punch. Cannot touch the shore.",
+      "armor": "light", "r": 1.9, "sight": 32, "turn": 1.8, "tags": ["naval", "ship", "sub", "bot"], "stealth": 1, "sub": 1,
+      "hp": 460, "speed": 9, "cost": 1300, "time": 16, "auton": ["fleet", "hold", "escort"], "bw": 1, "mk": "ship", "mo": { "type": "divexl" },
+      "w": { "type": "missile", "dmg": 170, "range": 27, "reload": 5.5, "sea": 1, "proj": "missile", "ship": 1.2, "nopd": 1 }
+    },
+    "c_alpv": {
+      "f": "coalition", "kind": "unit", "naval": true, "name": "ALPV", "cls": "Low-profile cargo boat",
+      "desc": "Autonomous Low-Profile Vessel. Runs almost awash and unarmed, so nobody sees it without sonar. Carries 6 Optimus or 2 small robots. Order them to board from the beach; send it to a point ashore and it lands them there. Everyone aboard is lost if it sinks.",
+      "armor": "light", "r": 1.9, "sight": 26, "turn": 2, "tags": ["naval", "boat", "transport", "bot"], "carry": 6, "deck": 1, "stealth": 1,
+      "hp": 320, "speed": 13, "cost": 550, "time": 9, "mk": "ship", "mo": { "type": "alpv" }
+    }
+  },
+  "buildings": {
+    "coalition_robotics": { "size": 6, "hp": 4600, "cost": 1700, "time": 22, "power": -4, "role": "factory", "name": "Robotics Factory", "cls": "Robots", "desc": "Builds every ground robot, Optimus included. Lights-out running: switched on, it queues what the force is short of by itself and replaces losses, within your bandwidth." },
+    "coalition_reactor": { "size": 4, "hp": 2600, "cost": 700, "time": 12, "power": 8, "role": "power", "name": "Microreactor", "cls": "Power plant", "ups": ["reactor2"], "desc": "One containerised reactor. Upgrade it where it stands: 8 power, then 16, then 30. A bigger reactor is cheaper per unit of power and a bigger loss. Low power halves production and bandwidth and shuts down defenses and data centers." },
+    "coalition_reactor2": { "size": 4, "hp": 3400, "cost": 650, "time": 12, "power": 16, "role": "power", "up": 1, "name": "Reactor Block", "cls": "Power plant", "ups": ["reactor3"], "desc": "A larger core in a steel containment vessel, with its own coolers and turbine house. 16 power. Can be upgraded once more." },
+    "coalition_reactor3": { "size": 4, "hp": 4400, "cost": 1000, "time": 12, "power": 30, "role": "power", "up": 1, "name": "Reactor Complex", "cls": "Power plant", "desc": "Containment dome and cooling towers. 30 power in one place, and every enemy strike planner knows it." },
+    "coalition_solar": { "size": 4, "hp": 1300, "cost": 350, "time": 7, "power": 3, "role": "solar", "name": "Solar Farm", "cls": "Power plant", "desc": "Tracking panels and a battery. 3 power for little money, easy to spread out so no single strike turns the lights off. Fragile." },
+    "coalition_datacenter": { "size": 4, "hp": 2600, "cost": 1500, "time": 20, "power": -5, "req": "factory", "income": 26, "grid": 1, "bw": 3, "role": "datacenter", "name": "Data Center", "cls": "Economy and network", "desc": "Sells compute: $26 every 2 seconds, day and night, for 5 power. Supplies 3 bandwidth. Earns nothing while your base is short of power." }
+  }
+}
