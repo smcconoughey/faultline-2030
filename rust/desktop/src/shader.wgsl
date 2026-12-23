@@ -405,8 +405,25 @@ struct MV {
   @location(15) tz: vec3<f32>,
 };
 
+// Flags: shift along the cloth's front normal and the slope of the ripple there.
+// Roughness carries the width, and which side of the cloth this is.
+fn flutter(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
+  if (v.kind.x != 1u || v.uv.x < 0.5 || v.uv.y > select(0.08, 0.25, v.uv.x > 0.75) || v.mat.z > 0.05) {
+    return vec3(0.0);
+  }
+  let back = v.col.a >= 0.745;
+  let w = (v.col.a - select(0.5, 0.75, back)) * 9.0;
+  let t = fract(v.uv.x * 8.0);
+  let ph = m[3].x * 0.7 + m[3].z * 0.9;
+  let a = 6.0 * t - g.eye.w * (3.6 + 1.6 / (w + 0.3)) + ph;
+  let b = 10.0 * t - g.eye.w * 7.9 + ph * 1.7;
+  let q = sin(a) + 0.35 * sin(b);
+  return vec3(w * 0.07 * t * q, 0.07 * (q + t * (6.0 * cos(a) + 3.5 * cos(b))), select(1.0, -1.0, back));
+}
 fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   var pos = v.pos;
+  let fl = flutter(v, m);
+  pos += v.nrm.xyz * (fl.x * fl.z);
   if (v.tint.w > 0.5 && v.tint.w < 1.5) {
     let sw = v.mat.w * (sin(g.eye.w * 1.7 + pos.x * 3.0 + m[3].x * 0.7) + sin(g.eye.w * 2.3 + m[3].z * 0.9) * 0.6);
     pos.x += sw * 0.12;
@@ -421,7 +438,10 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   var o: MV;
   o.p = g.vp * wp;
   o.w = vec4(wp.xyz, o.p.w);
-  o.n = normalize((m * vec4(v.nrm.xyz, 0.0)).xyz);
+  let fl = flutter(v, m);
+  let front = v.nrm.xyz * fl.z;
+  let rn = select(v.nrm.xyz, (front - cross(vec3(0.0, 1.0, 0.0), front) * fl.y) * fl.z, fl.z != 0.0);
+  o.n = normalize((m * vec4(rn, 0.0)).xyz);
   o.obj = v.pos;
   o.on = v.nrm.xyz;
   o.tx = normalize(m[0].xyz);

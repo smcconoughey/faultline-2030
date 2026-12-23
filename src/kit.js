@@ -223,6 +223,7 @@ export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xfffff
       .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;uniform float uFowS;uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vMat=aMat;vRough=aRough;vObj=position;vON=normal;vSk=uv;vSf=uv.x<-.5?uv.y:-1.;
+${wind ? '' : `if(uv.x>.5&&uv.y<(uv.x>.75?.25:.08)&&aMat.z<.05){float bk=step(.745,aRough),fw=(aRough-.5-bk*.25)*9.,ft=fract(uv.x*8.),fa=6.*ft-uTime*(3.6+1.6/(fw+.3)),fb=10.*ft-uTime*7.9;transformed+=normal*(1.-2.*bk)*fw*.07*ft*(sin(fa)+.35*sin(fb));}`}
 ${wind ? 'float sw=aMat.w*(sin(uTime*1.7+position.x*3.+instanceMatrix[3].x*.7)+sin(uTime*2.3+instanceMatrix[3].z*.9)*.6);transformed.x+=sw*.12;transformed.z+=sw*.08;' : ''}
 vec4 fwp=vec4(transformed,1.0);
 #ifdef USE_INSTANCING

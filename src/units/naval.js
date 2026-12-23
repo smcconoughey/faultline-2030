@@ -10,6 +10,7 @@ import { SHIPS2 } from './ships2.js';
 import { SMALLCRAFT } from './smallcraft.js';
 import { LANDING } from './landing.js';
 import { WARSHIPS } from './warships.js';
+import { staff, nation } from './flags.js';
 
 /* naval paints: [hex, team, camo, metal, emissive, rough] */
 const HAZE = [0x818c96, 0, 0, .2, 0, .55], HAZE2 = [0x6d7882, 0, 0, .25, 0, .6], DECK = [0x45494e, 0, 0, .1, 0, .92];
@@ -94,7 +95,8 @@ function digits(b, num, x, y, z, s, hgt = .2, lean = 0) {
     }
   });
 }
-function ensign(b, x, y, z, h = .5) { b.cyl(.012, h, x, y + h / 2, z, METAL, { seg: 4 }); b.box(.015, h * .36, h * .58, x, y + h * .78, z - h * .3, TEAMC); }
+const teamflag = (b, x, y, z, h = .5) => staff(b, null, x, y, z, h, h * .78);
+function ensign(b, x, y, z, h = .5) { staff(b, nation(b.fac, 1), x, y, z, h * 1.25, h * 1.1, { ball: 1 }); }
 /* stealth-shaped gun turret (5-inch / 130 mm / 100 mm / 76 mm) on the 'turret' part with the barrel on 'barrel' */
 function gun(b, x, y, z, s, len, col, o = {}) {
   const tp = o.part || 'turret';
@@ -479,10 +481,10 @@ const cache = new Map();
 /* the model for a naval unit definition from rust/data/naval.json */
 export function shipModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {};
+  const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {}; b.fac = def.f;
   (WARSHIPS[o.type] || SMALLCRAFT[o.type] || LANDING[o.type] || SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
   m = b.build(); cache.set(def.id, m); return m;
 }
 
 export const NAVAL_SHIPS = [...Object.keys(SHIPS), ...Object.keys(SHIPS2), ...Object.keys(WARSHIPS), ...Object.keys(SMALLCRAFT)];
-export { anchors, lattice, boat, crew, hull, house, plan, panes, digits, ensign, array, vls, rail, rails, yard, radar, gun, ciws, rafts, NAVY, BOAT };
+export { anchors, lattice, boat, crew, hull, house, plan, panes, digits, ensign, teamflag, array, vls, rail, rails, yard, radar, gun, ciws, rafts, NAVY, BOAT };
