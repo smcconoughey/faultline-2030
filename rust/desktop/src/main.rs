@@ -26,6 +26,7 @@ mod land;
 mod life;
 mod roadside;
 mod firewall;
+mod flights;
 mod fx;
 mod glyph;
 mod gait;

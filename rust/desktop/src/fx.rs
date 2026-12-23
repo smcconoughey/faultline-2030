@@ -61,6 +61,7 @@ struct P {
     lift: f32,
     drag: f32,
     add: bool,
+    open: bool,
 }
 
 /// A shot in flight.
@@ -108,6 +109,9 @@ pub struct Fx {
     shots: Vec<Shot>,
     wrecks: Vec<Wreck>,
     seed: std::cell::Cell<u32>,
+    /// What is put out now shows over ground out of sight too (a power's
+    /// own aircraft, weapons and hits).
+    pub(crate) open: bool,
 }
 
 const MAX: usize = 9000;
@@ -124,7 +128,7 @@ impl Fx {
             return;
         }
         let add = matches!(kind, Kind::Glow | Kind::Streak | Kind::Beam);
-        self.parts.push(P { p, v, age: 0.0, life: life.max(0.02), s0, s1, c, a, kind, lift, drag, add });
+        self.parts.push(P { p, v, age: 0.0, life: life.max(0.02), s0, s1, c, a, kind, lift, drag, add, open: self.open });
     }
     pub(crate) fn smoke(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32) {
         self.emit(Kind::Smoke, p, v, life, s0, s1, c, a, lift, drag);
@@ -166,7 +170,7 @@ impl Fx {
         self.emit(Kind::Ring, p + Vec3::Y * 0.25, Vec3::ZERO, dur, size * 0.3, size * 2.0, [0.72, 0.64, 0.52], a, 0.0, 0.0);
     }
     pub(crate) fn ground_glow(&mut self, p: Vec3, size: f32, dur: f32) {
-        let mut q = P { p: p + Vec3::Y * 0.2, v: Vec3::ZERO, age: 0.0, life: dur, s0: size * 2.0, s1: size * 2.6, c: [1.0, 0.5, 0.16], a: 0.6, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: true };
+        let mut q = P { p: p + Vec3::Y * 0.2, v: Vec3::ZERO, age: 0.0, life: dur, s0: size * 2.0, s1: size * 2.6, c: [1.0, 0.5, 0.16], a: 0.6, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: true, open: self.open };
         if self.parts.len() < MAX {
             q.c = [q.c[0] * 1.4, q.c[1] * 1.4, q.c[2] * 1.4];
             self.parts.push(q);
@@ -203,7 +207,7 @@ impl Fx {
                 self.parts.swap_remove(old);
             }
         }
-        self.parts.push(P { p: p + Vec3::Y * 0.06, v: Vec3::ZERO, age: 0.0, life, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.78, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false });
+        self.parts.push(P { p: p + Vec3::Y * 0.06, v: Vec3::ZERO, age: 0.0, life, s0: size, s1: size, c: [0.06, 0.05, 0.04], a: 0.78, kind: Kind::Disc, lift: 0.0, drag: 0.0, add: false, open: self.open });
     }
     fn dirt(&mut self, p: Vec3, s: f32) {
         for _ in 0..4 {
@@ -841,7 +845,7 @@ impl Fx {
             if out.len() >= 16 {
                 break;
             }
-            if p.kind == Kind::Disc && p.add && p.s1 >= 2.2 && vis(p.p.x, p.p.z) {
+            if p.kind == Kind::Disc && p.add && p.s1 >= 2.2 && (p.open || vis(p.p.x, p.p.z)) {
                 let t = (p.age / p.life).clamp(0.0, 1.0);
                 let s = (p.s0 + (p.s1 - p.s0) * t) * 0.65 * (1.0 - t * 0.5);
                 if s > 0.8 {
@@ -900,7 +904,7 @@ impl Fx {
 
         // 2. Active explosion cores, fireballs, muzzle flashes & bright tracers.
         for p in &self.parts {
-            if !vis(p.p.x, p.p.z) {
+            if !p.open && !vis(p.p.x, p.p.z) {
                 continue;
             }
             let t = (p.age / p.life).clamp(0.0, 1.0);
@@ -950,7 +954,7 @@ impl Fx {
     pub fn sprites(&self, vis: impl Fn(f32, f32) -> bool) -> Vec<Sprite> {
         let mut out = Vec::with_capacity(self.parts.len());
         for p in &self.parts {
-            if !vis(p.p.x, p.p.z) {
+            if !p.open && !vis(p.p.x, p.p.z) {
                 continue;
             }
             let t = (p.age / p.life).clamp(0.0, 1.0);
@@ -980,7 +984,7 @@ impl Fx {
                     _ => (1.0 - t, 12.0),
                 };
                 let turn = seed * std::f32::consts::TAU + if p.kind == Kind::Fire { p.age * (seed - 0.5) * 1.6 } else { 0.0 };
-                out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col: [p.c[0], p.c[1], p.c[2], p.a * a], axis: [0.0, 0.0, 0.0, kind], side: [turn, t, 0.0, seed] });
+                out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col: [p.c[0], p.c[1], p.c[2], p.a * a], axis: [0.0, 0.0, 0.0, kind], side: [turn, t, f32::from(u8::from(p.open)), seed] });
                 continue;
             }
             let (fade, kind) = match p.kind {
@@ -1010,7 +1014,7 @@ impl Fx {
             let rot = seed * std::f32::consts::TAU + if p.kind == Kind::Smoke { p.age * spin } else { 0.0 };
             // Embers in a crater die down in the same time however long it lasts.
             let t = if p.kind == Kind::Disc && !p.add { (p.age / 180.0).min(1.0) } else { t };
-            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [rot, t, 0.0, seed] });
+            out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [rot, t, f32::from(u8::from(p.open)), seed] });
         }
         out
     }

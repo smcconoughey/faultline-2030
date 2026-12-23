@@ -1382,18 +1382,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             Some(p) => mats.inst(b.owner, Some(p.faction.key()), false),
             None => mats.neutral(),
         };
-        if owner.is_none() || b.model == "wpn:wing" || b.model == "chute" || b.model == "crate" {
-            inst.tint = [1.0, 1.0, 1.0, 0.0];
+        if owner.is_none() || b.model == "chute" || b.model == "crate" {
+            inst.tint = [1.0; 4];
+        } else {
+            inst.dust[3] = -1.0;
         }
-        // No road dust up there.
+        // Clear of the fog of war, and no road dust up there.
+        inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
-        push_model(&mut draws, &models.list[mi], b.base, inst, |name| match name {
-            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
-            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
-            "prop" => Some(Mat4::from_rotation_z(time * 42.0)),
-            "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
-            _ => None,
-        });
+        push_model(&mut draws, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();

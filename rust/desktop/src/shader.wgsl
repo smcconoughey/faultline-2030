@@ -855,7 +855,8 @@ fn foliage(i: MV) -> vec4<f32> {
     discard;
   }
   c = min(c, vec3(24.0));
-  let fw = fow_at(i.w.xz);
+  // Mode 5: a power's own aircraft and weapons, clear of the fog of war.
+  let fw = select(fow_at(i.w.xz), 1.0, mode > 4.5);
   return vec4(finish(c, i.w.w, fw, i.w.xyz), out_alpha);
 }
 
@@ -910,7 +911,7 @@ struct FxV {
   @location(1) col: vec4<f32>,
   @location(2) @interpolate(flat) kind: f32,
   @location(3) w: vec4<f32>,
-  @location(4) @interpolate(flat) fxm: vec4<f32>, // rot, age_t, extra, seed
+  @location(4) @interpolate(flat) fxm: vec4<f32>, // rot, age_t, lit whatever the fog of war, seed
   @location(5) @interpolate(flat) sun_b: vec3<f32>,
   @location(6) @interpolate(flat) lit_sh: f32,
 };
@@ -1041,7 +1042,7 @@ struct FxV {
     let dark_smoke = 1.0 - smoothstep(0.18, 0.52, lumi(base_srgb));
     let heat = dark_smoke * (1.0 - smoothstep(0.0, 0.26, age)) * pow(max(1.0 - r, 0.0), 1.8) * (0.4 + 0.6 * n2);
     let smoked = lit + vec3(2.2, 0.65, 0.12) * heat * 0.55 + point_lights_smoke(i.w.xyz, alb);
-    let fw = fow_at(i.w.xz);
+    let fw = max(fow_at(i.w.xz), i.fxm.z);
     let out_c = finish(smoked, i.w.w, fw, i.w.xyz);
     return vec4(out_c * a, a);
   }
@@ -1120,7 +1121,7 @@ struct FxV {
     let fresh = 1.0 - smoothstep(0.0, 0.055, age);
     let embers = fresh * pit * smoothstep(0.55, 0.88, n * 0.7 + rays * 0.3);
     lit += vec3(3.2, 0.85, 0.14) * embers;
-    let fw = fow_at(i.w.xz);
+    let fw = max(fow_at(i.w.xz), i.fxm.z);
     let out_c = finish(lit, i.w.w, fw, i.w.xyz);
     return vec4(out_c * a, a);
   }
@@ -1159,7 +1160,7 @@ struct FxV {
     var c = mix(soot, vec3(0.75, 0.085, 0.012), smoothstep(0.02, 0.3, temp));
     c = mix(c, vec3(2.5, 0.62, 0.07), smoothstep(0.24, 0.55, temp));
     c = mix(c, vec3(5.2, 2.7, 0.75), smoothstep(0.55, 0.98, temp));
-    let fw = fow_at(i.w.xz);
+    let fw = max(fow_at(i.w.xz), i.fxm.z);
     return vec4(finish(c, i.w.w, fw, i.w.xyz) * a, a);
   }
   if (i.kind > 10.5) {
@@ -1178,7 +1179,7 @@ struct FxV {
     }
     a = clamp(a, 0.0, 1.0) * i.col.a;
     let lit = srgb_dec(i.col.rgb) * (g.sun_col.rgb * 0.85 * mix(0.35, 1.0, i.lit_sh) + g.hemi_sky.rgb) / PI;
-    let fw = fow_at(i.w.xz);
+    let fw = max(fow_at(i.w.xz), i.fxm.z);
     return vec4(finish(lit, i.w.w, fw, i.w.xyz) * a, a);
   }
   if (i.kind > 8.5) {
