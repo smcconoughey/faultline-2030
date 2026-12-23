@@ -7,7 +7,7 @@ import { RUB, STEEL } from './common.js';
 export const TAU = PI * 2;
 /* darker and lighter coats of the camouflage: skirts and undersides, raised lids */
 export const PD = [0xa8a8a8, 0, 1, .15, 0, .72], PDD = [0x787878, 0, 1, .15, 0, .78], IRON = [0x4a4d50, 0, 0, .75, 0, .45];
-export const LAMP = [0xd8cfae, 0, 0, 0, .22, .25], TAIL = [0xff2a18, 0, 0, 0, .6, .4], AMBER = [0xffa030, 0, 0, 0, .5, .4], LENS = [0x7a2414, 0, 0, .6, .25, .15];
+export const LAMP = [0xd8cfae, 0, 0, 0, .22, .25], TAIL = [0x7c1510, 0, 0, 0, .1, .35], AMBER = [0xb4641e, 0, 0, 0, .08, .4], LENS = [0x2c1913, 0, 0, .6, 0, .12];
 export const flat = (hex, rough = .62, metal = .15) => [hex, 0, 0, metal, 0, rough];
 
 /* ---------------- faceted armour: a convex solid through a handful of points, its edges chamfered by c.
@@ -19,25 +19,32 @@ const solids = new Map();
 function convex(P, c) {
   const key = c + '|' + P.map(p => p.map(v => v.toFixed(3))).join(), hit = solids.get(key); if (hit) return hit;
   P = P.filter((p, i) => P.findIndex(q => len(sub(p, q)) < 1e-3) === i);
-  const F = [], E = .012, n = P.length;
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
-    let m = cross(sub(P[j], P[i]), sub(P[k], P[i])); if (len(m) < 2e-4) continue; m = unit(m);
-    const h = P.map(p => dot(m, p) - dot(m, P[i])), hi = Math.max(...h), lo = Math.min(...h);
-    if (hi > E && lo < -E) continue; if (hi > E) m = m.map(v => -v);
-    const on = P.map((_, q) => q).filter(q => Math.abs(h[q]) <= E); if (on.length === n) continue;
-    const same = F.findIndex(f => dot(f.m, m) > .9 && (on.every(q => f.on.includes(q)) || f.on.every(q => on.includes(q))));
-    if (same < 0) F.push({ m, on }); else if (on.length > F[same].on.length) F[same] = { m, on };
-  }
-  for (const f of F) {
-    const o = f.on.reduce((a, q) => at(a, P[q], 1 / f.on.length), [0, 0, 0]), u = unit(sub(P[f.on[0]], o)), v = cross(f.m, u);
-    f.on.sort((a, b) => Math.atan2(dot(sub(P[a], o), v), dot(sub(P[a], o), u)) - Math.atan2(dot(sub(P[b], o), v), dot(sub(P[b], o), u)));
-    const N = f.on.length, ed = f.on.map((q, i) => len(sub(P[f.on[(i + 1) % N]], P[q]))), k = Math.min(c, .3 * Math.min(...ed)); f.in = {};
-    f.on.forEach((q, i) => { const a = cross(f.m, unit(sub(P[q], P[f.on[(i + N - 1) % N]]))), b = cross(f.m, unit(sub(P[f.on[(i + 1) % N]], P[q]))); f.in[q] = at(P[q], [a[0] + b[0], a[1] + b[1], a[2] + b[2]], k / (1 + dot(a, b))); });
+  const n = P.length; let F, edge;
+  /* nearly flat corners are taken as one face; if the faces then do not meet all round, look closer */
+  for (const E of [.012, .004, .001, 1e-5]) {
+    F = []; edge = new Map();
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
+      let m = cross(sub(P[j], P[i]), sub(P[k], P[i])); if (len(m) < 2e-5) continue; m = unit(m);
+      const h = P.map(p => dot(m, p) - dot(m, P[i])), hi = Math.max(...h), lo = Math.min(...h);
+      if (hi > E && lo < -E) continue; if (hi > E) m = m.map(v => -v);
+      const on = P.map((_, q) => q).filter(q => Math.abs(h[q]) <= E); if (on.length === n) continue;
+      const same = F.findIndex(f => dot(f.m, m) > .9 && (on.every(q => f.on.includes(q)) || f.on.every(q => on.includes(q))));
+      if (same < 0) F.push({ m, on }); else if (on.length > F[same].on.length) F[same] = { m, on };
+    }
+    for (const f of F) {
+      const o = f.on.reduce((a, q) => at(a, P[q], 1 / f.on.length), [0, 0, 0]), u = unit(sub(P[f.on[0]], o)), v = cross(f.m, u);
+      f.on.sort((a, b) => Math.atan2(dot(sub(P[a], o), v), dot(sub(P[a], o), u)) - Math.atan2(dot(sub(P[b], o), v), dot(sub(P[b], o), u)));
+      /* corners lying inside the face or along its side are not corners */
+      for (let i = 0, k = 0; k < f.on.length && f.on.length > 3; ) { const L = f.on, N = L.length, q = P[L[i % N]]; if (dot(cross(sub(q, P[L[(i + N - 1) % N]]), sub(P[L[(i + 1) % N]], q)), f.m) < 1e-6) { L.splice(i % N, 1); k = 0; i = (i % N) + L.length - 1; } else { i++; k++; } }
+      const N = f.on.length, ed = f.on.map((q, i) => len(sub(P[f.on[(i + 1) % N]], P[q]))), k = Math.min(c, .3 * Math.min(...ed)); f.in = {};
+      f.on.forEach((q, i) => { const a = cross(f.m, unit(sub(P[q], P[f.on[(i + N - 1) % N]]))), b = cross(f.m, unit(sub(P[f.on[(i + 1) % N]], P[q]))); f.in[q] = at(P[q], [a[0] + b[0], a[1] + b[1], a[2] + b[2]], k / (1 + dot(a, b))); });
+    }
+    for (const f of F) f.on.forEach((q, i) => edge.set(q + '_' + f.on[(i + 1) % f.on.length], f));
+    if ([...edge.keys()].every(k => edge.has(k.split('_').reverse().join('_')))) break; if (globalThis.CRACKS) globalThis.CRACKS.push([E, P]);
   }
   const pos = [], nor = [], eg = [];
   const tri = (a, b, d, na, nb, nd, e) => { const f = dot(cross(sub(b, a), sub(d, a)), [na[0] + nb[0] + nd[0], na[1] + nb[1] + nd[1], na[2] + nb[2] + nd[2]]) < 0; pos.push(...a, ...(f ? d : b), ...(f ? b : d)); nor.push(...na, ...(f ? nd : nb), ...(f ? nb : nd)); eg.push(e, e, e); };
-  const edge = new Map();
-  for (const f of F) { const L = f.on; for (let i = 1; i < L.length - 1; i++) tri(f.in[L[0]], f.in[L[i]], f.in[L[i + 1]], f.m, f.m, f.m, 0); L.forEach((q, i) => edge.set(q + '_' + L[(i + 1) % L.length], f)); }
+  for (const f of F) { const L = f.on; for (let i = 1; i < L.length - 1; i++) tri(f.in[L[0]], f.in[L[i]], f.in[L[i + 1]], f.m, f.m, f.m, 0); }
   for (const [k, f] of edge) { const [a, b] = k.split('_').map(Number), g = edge.get(b + '_' + a); if (!g || a > b) continue; const e = dot(f.m, g.m) < .985 ? 1 : 0; tri(f.in[a], f.in[b], g.in[b], f.m, f.m, g.m, e); tri(f.in[a], g.in[b], g.in[a], f.m, g.m, g.m, e); }
   for (let q = 0; q < n; q++) {
     const f0 = F.find(f => f.on.includes(q)); if (!f0) continue; const ring = [f0]; let f = f0;
@@ -62,10 +69,10 @@ export const pipe = (b, x, y, z0, z1, r, col, o = {}) => b.lathe(o.open ? [[.001
 const face = (prof, s, e) => { const q = prof.map(([r, t]) => [r, s * (e + t)]); return s > 0 ? q.reverse() : q; };
 
 /* ---------------- running gear ---------------- */
-/* Track belt round wheels: W between track centres, L long, h high, n road wheels a side of radius r; o.gap opens the spacing
-   after the first and last wheels, o.sk hides the return run behind a skirt. The drive sprocket is at the back unless o.fd. */
+/* Track belt round wheels: W between track centres, L long, h high, n road wheels a side of radius r at the stations o.zs (front
+   to back, else evenly spaced); o.sk hides the return run behind a skirt. The drive sprocket is at the back unless o.fd. */
 export function trk(b, W, L, h = .84, n = 6, tw = .58, o = {}) {
-  const rs = Math.min(.3, h * .36), zs = L / 2 - rs - .02, ys = h - rs, r = o.r || Math.min(.37, (L - 1.2) / n * .5), z1 = zs - .3 - r * .8, z0 = -z1, yw = r + .07;
+  const rs = Math.min(.3, h * .36), zs = L / 2 - rs - .02, ys = h - rs, r = o.r || Math.min(.37, (L - 1.2) / n * .5), z1 = o.zs ? o.zs[0] : zs - .3 - r * .8, z0 = o.zs ? o.zs[n - 1] : -z1, yw = r + .07;
   const T = [], arc = (z, y, R, a0, a1, k) => { for (let i = 0; i <= k; i++) { const a = a0 + (a1 - a0) * i / k; T.push([z + Math.cos(a) * R, y + Math.sin(a) * R]); } };
   T.push([z0 - r * .2, 0], [z1 + r * .2, 0]); arc(zs, ys, rs, -1.05, HP, 6); T.push([zs * .33, h - .05], [-zs * .33, h - .05]); arc(-zs, ys, rs, HP, PI + 1.05, 6);
   for (const s of [-1, 1]) {
@@ -75,7 +82,7 @@ export function trk(b, W, L, h = .84, n = 6, tw = .58, o = {}) {
       for (acc += l; acc >= .2; acc -= .2) { const t = Math.min(1, Math.max(0, 1 - (acc - .2) / l)), y = p[1] + dy * t; if (o.sk && y > h - .12) continue; b.box(tw + .04, .05, .11, x, y, p[0] + dz * t, STEEL, { rx: -an, bevel: 0 }); }
     }
     for (let i = 0; i < n; i++) {
-      const z = z0 + (z1 - z0) * i / (n - 1);
+      const z = o.zs ? o.zs[i] : z0 + (z1 - z0) * i / (n - 1);
       b.lathe([[r * .72, -tw * .4], [r, -tw * .4], [r, tw * .4], [r * .72, tw * .4]], x, yw, z, RUB, { axis: 'x', seg: 16, crease: .5 });
       b.lathe(face([[.001, 0], [r * .2, 0], [r * .24, -tw * .06], [r * .5, -tw * .12], [r * .74, 0], [r * .74, -tw * .4]], s, tw * .42), x, yw, z, PD, { axis: 'x', seg: 14, crease: .5 });
       for (let k = 0; k < 5; k++) { const a = k * TAU / 5 + .3; b.box(.03, r * .13, r * .13, x + s * tw * .36, yw + Math.sin(a) * r * .5, z + Math.cos(a) * r * .5, 'k', { rx: -a, bevel: 0 }); }
@@ -89,8 +96,8 @@ export function trk(b, W, L, h = .84, n = 6, tw = .58, o = {}) {
 }
 /* off-road truck wheel: fat lugged tyre, painted dished rim with a deep hub; s is the side it shows */
 export function tire(b, x, y, z, r = .5, w = .4, s = Math.sign(x) || 1, rim = PD) {
-  b.lathe([[r * .5, -w / 2], [r * .84, -w / 2], [r * .98, -w * .34], [r * .98, w * .34], [r * .84, w / 2], [r * .5, w / 2]], x, y, z, RUB, { axis: 'x', seg: 18, crease: .6 });
-  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .5, r * .09, r * .17, x + k * w * .25, y + Math.sin(a + k * .13) * r * .98, z + Math.cos(a + k * .13) * r * .98, RUB, { rx: -a - k * .13, bevel: 0 }); }
+  b.lathe([[r * .5, -w / 2], [r * .88, -w / 2], [r * .985, -w * .4], [r * .985, w * .4], [r * .88, w / 2], [r * .5, w / 2]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .6 });
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .4, r * .08, r * .2, x + k * w * .21, y + Math.sin(a + k * .13) * r * .963, z + Math.cos(a + k * .13) * r * .963, RUB, { rx: -a - k * .13, bevel: 0 }); }
   b.lathe(face([[.001, .02], [r * .16, .02], [r * .2, -.03], [r * .24, -w * .2], [r * .42, -w * .22], [r * .52, -.02], [r * .57, 0], [r * .57, -w * .3]], s, w * .5), x, y, z, rim, { axis: 'x', seg: 14, crease: .5 });
   for (let i = 0; i < 6; i++) { const a = i * TAU / 6; b.box(.03, r * .08, r * .08, x + s * (w * .3), y + Math.sin(a) * r * .33, z + Math.cos(a) * r * .33, 'm', { rx: -a, bevel: 0 }); }
 }
@@ -188,7 +195,20 @@ export function tub(b, { w = 1.5, wi = .92, y0 = .42, y1 = 1.12, fy = .94, zb = 
 /* bustle basket: rail frame open at the front, from half width w at z0 back to z1, y0 to y1 */
 export const basket = (b, w, z0, z1, y0, y1, n = 3) => { for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / (n - 1); b.tube([[-w, y, z0], [-w, y, z1 + .06], [-w + .06, y, z1], [w - .06, y, z1], [w, y, z1 + .06], [w, y, z0]], .022, 'd', { seg: 5, tension: .05, n: 14 }); } for (let i = 0; i < 6; i++) b.box(.03, y1 - y0, .03, -w + .1 + i * (2 * w - .2) / 5, (y0 + y1) / 2, z1, 'd', { bevel: 0 }); for (const s of [-1, 1]) b.box(.03, y1 - y0, .03, s * w, (y0 + y1) / 2, (z0 + z1) / 2, 'd', { bevel: 0 }); b.box(2 * w, .03, z0 - z1, 0, y0, (z0 + z1) / 2, 'd', { bevel: 0 }); };
 
+/* both sides */
+export const S2 = f => { for (const s of [-1, 1]) f(s); };
+/* points mirrored to side s */
+export const side = (s, P) => P.map(p => [s * p[0], p[1], p[2]]);
+/* panel of team paint let into a flat top */
+export const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .015, z, 't', .01, o);
+
 /* ---------------- trucks ---------------- */
+/* rolled mudguard over a wheel, from angle a0 to a1 behind and ahead of the top */
+export const arch = (b, x, y, z, R, w, col = 'k', a0 = -1.35, a1 = 1.35, n = 7) => { const d = (a1 - a0) / n; for (let i = 0; i < n; i++) { const a = a0 + (i + .5) * d; b.box(w, .04, R * d * 1.06, x, y + Math.cos(a) * R, z + Math.sin(a) * R, col, { rx: a, bevel: 0 }); } };
+/* levelling jack: a square leg housing with its foot on the ground */
+export const jack = (b, x, y0, y1, z, col = PD) => { bx(b, .17, y1 - y0, .19, x, (y0 + y1) / 2, z, col, .02); b.cyl(.055, y0, x, y0 / 2, z, 's', { seg: 8 }); b.cyl(.17, .05, x, .03, z, 'd', { seg: 10 }); };
+/* spare wheel, flat side to +Z, or to the side with ax */
+export const spare = (b, x, y, z, ax = 0) => { b.lathe([[.3, -.2], [.55, -.2], [.62, -.13], [.62, .13], [.55, .2], [.3, .2]], x, y, z, RUB, { axis: ax ? 'x' : 'z', seg: 18, crease: .6 }); b.lathe([[.001, -.05], [.3, -.05], [.34, .12]], x, y, z, PD, { axis: ax ? 'x' : 'z', seg: 14, crease: .5 }); };
 /* arched mudguard over a wheel */
 export const guard = (b, x, y, z, r, w, col = PD) => { const R = r + .1; for (const a of [-.85, 0, .85]) b.box(w, .035, R * .86, x, y + Math.cos(a) * R, z + Math.sin(a) * R, col, { rx: a, bevel: 0 }); };
 /* ladder frame with wheels: axles at zs, track half width x, tyres r by w */
@@ -216,9 +236,24 @@ export const grow = (b, k, o = {}) => {
   for (const [n, l] of b.parts) if (!o.only || o.only.includes(n)) { b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
   for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust']) if (m[q]) m[q] = f(m[q]); if (m.mh) m.mh = c[1] + (m.mh - c[1]) * k;
 };
+/* slat screen along the plan path [[x, z]…] from y0 to y1: n bars and a post at every corner */
+export const slats = (b, path, y0, y1, n = 5, r = .018) => { for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / (n - 1); for (let j = 0; j < path.length - 1; j++) rod(b, [path[j][0], y, path[j][1]], [path[j + 1][0], y, path[j + 1][1]], r * 2.2, r * 1.1); } for (const [x, z] of path) b.box(.035, y1 - y0 + .04, .035, x, (y0 + y1) / 2, z, 'd', { bevel: 0 }); };
+/* thin square bar between two points */
+export const rod = (b, p, q, h = .02, w = h, col = 'd') => { const d = sub(q, p), l = len(d); b.box(w, h, l, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, col, { ry: Math.atan2(d[0], d[2]), rx: -Math.asin(d[1] / l), bevel: 0 }); };
+/* hanging net below the edge [[x, y, z]…], h deep */
+export const net = (b, edge, h, step = .13) => { for (let j = 0; j < edge.length - 1; j++) { const [p, q] = [edge[j], edge[j + 1]], L = len(sub(q, p)), n = Math.max(1, Math.round(L / step)); for (let i = 0; i <= n; i++) { const m = mid(p, q, i / n); b.box(.016, h, .016, m[0], m[1] - h / 2, m[2], 'k', { bevel: 0 }); } for (const k of [.3, .65, 1]) rod(b, [p[0], p[1] - h * k, p[2]], [q[0], q[1] - h * k, q[2]], .018, .018, 'k'); } };
+/* bank of launch tubes in rows and columns on side s, aimed forward, outward and up */
+export const bank = (b, x, y, z, rows, cols, s, o = {}) => { const r = o.r ?? .05, e = { rx: HP - (o.up ?? .5), ry: s * (o.out ?? .5), seg: 9 }; for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const X = x + s * j * r * 2.3 * .75, Y = y + i * r * 2.3, Z = z - j * r * 2.3 * .7 - i * r * .9; b.cyl(r, o.l ?? .3, X, Y, Z, 'd', e); b.cyl(r * .78, (o.l ?? .3) + .008, X, Y, Z, 'k', e); } };
 /* move a part with its children (o.d), or stretch its own shape about its pivot (o.s = [x, y, z]) */
 export const shift = (b, name, o) => {
   const p0 = b.info[name].pivot.slice(), s = o.s || [1, 1, 1], d = o.d || [0, 0, 0], f = v => v.map((q, i) => p0[i] + (q - p0[i]) * s[i] + d[i]), kids = [...b.parts.keys()].filter(n => n === name || b.info[n].parent === name), bp = kids.includes('barrel') && b.info.barrel.pivot;
   for (const g of b.parts.get(name)) g.scale(...s); for (const n of kids) b.info[n].pivot = f(b.info[n].pivot);
   if (bp && b.meta.muzzle) b.meta.muzzle = b.meta.muzzle.map((q, i) => q + b.info.barrel.pivot[i] - bp[i]);
 };
+/* bulldozer blade of half width w across z, height h: rolled face with a steel lip, ribs behind, wings swept back by dz */
+export function blade(b, z, w, h, o = {}) {
+  const dz = o.dz || 0, A = [[0, .1], [.18, -.06], [.5, -.12], [.82, -.04], [1, .1]]; S2(s => { for (let i = 0; i < 4; i++) { const [u, p] = A[i], [v, q] = A[i + 1]; chunk(b, [[s * .01, .06 + u * h, z + p], [s * w, .06 + u * h, z + p - dz], [s * .01, .06 + v * h, z + q], [s * w, .06 + v * h, z + q - dz], [s * .01, .06 + u * h, z + p - .07], [s * w, .06 + u * h, z + p - dz - .07], [s * .01, .06 + v * h, z + q - .07], [s * w, .06 + v * h, z + q - dz - .07]], i === 0 ? IRON : o.col || 'p', .008); }
+    for (const x of [.3, .62, .94]) { const e = dz * x; b.box(.06, h * .8, .2, s * x * w, .06 + h * .48, z - .2 - e, PD, { bevel: 0 }); } b.box(w, .1, .12, s * w * .5, .06 + h * .82, z - .13 - dz / 2, PD, { ry: s * Math.atan(dz / w), bevel: 0 }); chunk(b, [[s * w, .06, z + .12 - dz], [s * w, .06 + h, z + .12 - dz], [s * w, .06, z - .2 - dz], [s * w, .06 + h, z - .1 - dz], [s * (w + .05), .06, z + .12 - dz], [s * (w + .05), .06 + h, z + .12 - dz], [s * (w + .05), .06, z - .2 - dz], [s * (w + .05), .06 + h, z - .1 - dz]], PD, .008); });
+}
+/* engineer vehicles by type name */
+export const DOZER = {};

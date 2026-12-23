@@ -61,6 +61,19 @@ export class MB {
     }
     this.parts.get(this.cur).push(g); return this;
   }
+  /* new length, beam and height for a finished hull: plates and hull forms stretch, but domes, drums, crew and whatever
+     turns on a mount keep their shape and only move with the deck */
+  refit(kx, ky, kz) {
+    const c = new THREE.Vector3(), d = new THREE.Vector3(), mv = p => [p[0] * kx, p[1] * ky, p[2] * kz];
+    for (const g of this.parts.get('body')) {
+      g.computeBoundingBox(); g.boundingBox.getCenter(c); g.boundingBox.getSize(d);
+      if (g.userData.whole && Math.max(d.x, d.y, d.z) < 1.3) g.translate(c.x * (kx - 1), c.y * (ky - 1), c.z * (kz - 1)); else g.scale(kx, ky, kz);
+    }
+    for (const [n, i] of Object.entries(this.info)) if (n !== 'body' && !(i.parent && i.parent !== 'body')) { const q = mv(i.pivot), dv = q.map((v, k) => v - i.pivot[k]); this.shift(n, dv); if (n === 'turret' && this.meta.muzzle) this.meta.muzzle = this.meta.muzzle.map((v, k) => v + dv[k]); }
+    if (!this.info.turret && this.meta.muzzle) this.meta.muzzle = mv(this.meta.muzzle);
+    return this;
+  }
+  shift(n, dv) { const i = this.info[n]; i.pivot = i.pivot.map((v, k) => v + dv[k]); for (const [m, j] of Object.entries(this.info)) if (j.parent === n) this.shift(m, dv); }
   box(w, h, d, x, y, z, col, o) {
     const aw = Math.abs(w), ah = Math.abs(h), ad = Math.abs(d), mn = Math.min(aw, ah, ad), bv = o && o.bevel != null ? o.bevel : mn >= .1 && Math.max(aw, ah, ad) >= .25 ? Math.min(.16, Math.max(.018, mn * .13)) : 0;
     return bv > 0 && bv < mn * .45 ? this._add(chamferBox(aw, ah, ad, bv), col, x, y, z, 1, 1, 1, o) : this._add(G_BOX, col, x, y, z, w, h, d, o);
@@ -73,13 +86,14 @@ export class MB {
   cyl(r, h, x, y, z, col, o = {}) {
     const rt = o.rt ?? 1, seg = o.seg || 12, k = rt + '_' + seg;
     let g = cylCache.get(k); if (!g) { g = strip(new THREE.CylinderGeometry(.5 * rt, .5, 1, seg)); cylCache.set(k, g); }
-    return this._add(g, col, x, y, z, r * 2, h, r * 2, o);
+    return this._add(g, col, x, y, z, r * 2, h, r * 2, o).whole();
   }
   sph(r, x, y, z, col, o = {}) {
     const k = (o.half ? 'h' : 'f') + (o.seg || 12);
     let g = sphCache.get(k); if (!g) { g = strip(new THREE.SphereGeometry(.5, o.seg || 12, o.half ? 5 : 8, 0, Math.PI * 2, 0, o.half ? HP : Math.PI)); sphCache.set(k, g); }
-    return this._add(g, col, x, y, z, r * 2 * (o.sx || 1), r * 2 * (o.sy || 1), r * 2 * (o.sz || 1), o);
+    return this._add(g, col, x, y, z, r * 2 * (o.sx || 1), r * 2 * (o.sy || 1), r * 2 * (o.sz || 1), o).whole();
   }
+  whole() { this.parts.get(this.cur).at(-1).userData = { whole: 1 }; return this; }
   /* side profile [[z,y]...] extruded across the X axis */
   ext(profile, width, x, y, z, col, o = {}) {
     const b = o.bevel ?? Math.min(.08, width * .1), sh = new THREE.Shape();
@@ -117,7 +131,7 @@ export class MB {
   lathe(profile, x, y, z, col, o = {}) {
     let g = new THREE.LatheGeometry(profile.map(q => new THREE.Vector2(Math.max(q[0], 1e-4), q[1])), o.seg || 16); g.deleteAttribute('uv');
     const ax = o.axis || 'z'; if (ax === 'z') g.rotateX(HP); else if (ax === 'x') g.rotateZ(-HP);
-    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o);
+    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o).whole();
   }
   /* Tapered airfoil between a root and a tip, each { x, y, z, c, t }: z is the leading edge, c the chord (toward -z), t the thickness ratio. */
   wing(root, tip, col, o = {}) {
@@ -143,7 +157,7 @@ export class MB {
     const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: false, curveSegments: 4 }); g.rotateY(-HP); g.translate(width / 2, 0, 0);
     return this._add(toCreasedNormals(strip(g), .5), col, x, 0, 0, 1, 1, 1, o);
   }
-  torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o); }
+  torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o).whole(); }
   /* mirrored pair across X */
   sym(fn) { fn(1); fn(-1); return this; }
   build() {
@@ -203,7 +217,7 @@ vec3 camoAt(vec3 o){float pat=floor(uCamoS/10.),k=uCamoS-pat*10.;
 if(pat<.5)return mix(uA,mix(uB,uC,smoothstep(.55,.7,fb3(o*k*1.6+31.))),.5*smoothstep(.42,.6,fb3(o*k+11.)));
 if(pat<1.5){vec3 q=floor(o*7.+.013)/7.;float a=fb3(q*k*1.5+11.),b=fb3(q*k*2.1+31.);vec3 c=mix(uA,uB,step(.5,a));return mix(c,uC,step(.55,b));}
 if(pat<2.5){float w=fb3(o*.5+5.)*3.2,b=sin(o.z*1.55+o.x*.75+o.y*.9+w*2.);return mix(uA,uB,smoothstep(.12,.2,b));}
-if(pat<3.5){float a=fb3(o*k*1.73+80.),b=fb3(o*k*1.9+77.);vec3 c=mix(uA,uC,smoothstep(.52,.54,b));return mix(c,uB,smoothstep(.5,.52,a));}
+if(pat<3.5){float a=fb3(o*vec3(1.3,1.5,.8)*k+80.),b=fb3(o*vec3(1.1,1.4,.75)*k+77.);vec3 c=mix(uA,uC,smoothstep(.55,.565,b));return mix(c,uB,smoothstep(.535,.55,a));}
 if(pat<4.5){float a=fb3(o*k*1.3+11.);vec3 c=mix(uA,uB,smoothstep(.47,.5,a));return mix(c,uC,smoothstep(.57,.6,fb3(o*k*2.4+31.)));}
 vec3 q=floor(o*vec3(1.1,1.7,.8)+.31);float a=h31(q+3.);vec3 c=a<.45?uA:a<.72?uB:uC;return mix(c,uB,.75*smoothstep(.55,.72,fb3(o*2.6+9.)));}
 `;
@@ -223,6 +237,7 @@ export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xfffff
       .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;uniform float uFowS;uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vMat=aMat;vRough=aRough;vObj=position;vON=normal;vSk=uv;vSf=uv.x<-.5?uv.y:-1.;
+${wind ? '' : `if(uv.x>.5&&uv.y<(uv.x>.75?.25:.08)&&aMat.z<.05){float bk=step(.745,aRough),fw=(aRough-.5-bk*.25)*9.,ft=fract(uv.x*8.),fa=6.*ft-uTime*(3.6+1.6/(fw+.3)),fb=10.*ft-uTime*7.9;transformed+=normal*(1.-2.*bk)*fw*.07*ft*(sin(fa)+.35*sin(fb));}`}
 ${wind ? 'float sw=aMat.w*(sin(uTime*1.7+position.x*3.+instanceMatrix[3].x*.7)+sin(uTime*2.3+instanceMatrix[3].z*.9)*.6);transformed.x+=sw*.12;transformed.z+=sw*.08;' : ''}
 vec4 fwp=vec4(transformed,1.0);
 #ifdef USE_INSTANCING

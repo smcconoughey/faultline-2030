@@ -30,6 +30,8 @@ const LOD_PX: f32 = 0.8;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Inst {
+    /// `m[0][3]`, always 0 in a placement, carries how far the part moved
+    /// since the last frame (0..1), for the upscaler.
     pub m: [[f32; 4]; 4],
     /// Team colour (linear), build cut height.
     pub team: [f32; 4],
@@ -770,7 +772,6 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         })
     };
     let ms = wgpu::MultisampleState { count: MSAA, mask: !0, alpha_to_coverage_enabled: false };
-    let ms_a2c = wgpu::MultisampleState { count: MSAA, mask: !0, alpha_to_coverage_enabled: true };
     let opaque = [Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })];
     let blended = [Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
     let terr_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
@@ -812,7 +813,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
-    let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms_a2c, false);
+    let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
     // Single-sample planar water reflection pipelines (flipped winding on models
     // because mirroring across y = WATER_Y inverts triangle handedness).
@@ -863,7 +864,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         format: COLOR,
         blend: Some(wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
-            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            // Alpha says how still the scene is (see fs_model): smoke and fire are not.
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
         }),
         write_mask: wgpu::ColorWrites::ALL,
     })];

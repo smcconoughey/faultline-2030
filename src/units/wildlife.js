@@ -1,5 +1,5 @@
 /* Birds that cross the battlefield: a body with two-jointed wings that rust/desktop/src/life.rs flaps.
-   +z is forward; spans are about twice life so they still read from the camera. */
+   +z is forward; spans are twice life, and life.rs brings them down to a little over life size. */
 import { MB } from '../kit.js';
 
 const m = (hex, rough = .85) => [hex, 0, 0, 0, 0, rough];

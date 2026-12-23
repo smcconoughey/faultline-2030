@@ -1,7 +1,7 @@
 /* Destroyers, frigates and corvettes: second-generation models, drawn in place of the ones of the
    same name in naval.js. +z is the bow, y = 0 the waterline. */
 import { HP, PI } from '../util.js';
-import { hull, plan, ensign, crew, gun, yard, rail, rails, radar, anchors, lattice } from './naval.js';
+import { hull, plan, ensign, teamflag, crew, gun, yard, rail, rails, radar, anchors, lattice } from './naval.js';
 
 const METAL = 'm', TEAMC = 't', BLACK = 'k', GLASS = 'g';
 const c = (hex, metal = .1, rough = .6) => [hex, 0, 0, metal, 0, rough];
@@ -143,6 +143,11 @@ function phalanx(b, x, y, z, dir, v) {
   b.cyl(.17, .06, x, y + .03, z, v.trim, { seg: 14 }); b.sym(s => b.box(.05, .24, .16, x + s * .13, y + .17, z, v.up)); b.cyl(.105, .3, x, y + .34, z, DOME, { seg: 16 }); b.sph(.105, x, y + .49, z, DOME, { half: 1, seg: 16 });
   b.box(.16, .13, .2, x, y + .17, z + dir * .06, v2); b.cyl(.034, .34, x, y + .19, z + dir * .28, METAL, { rx: HP, seg: 8 }); b.cyl(.044, .03, x, y + .19, z + dir * .4, METAL, { rx: HP, seg: 8 });
 }
+/* H/PJ-11: squat faceted mount, one fat eleven-barrel gun, tracking dish on top */
+function goalkeeper(b, x, y, z, dir, v) {
+  b.cyl(.17, .06, x, y + .03, z, v.trim, { seg: 16 }); b.box(.3, .2, .32, x, y + .17, z - dir * .03, v.up, { bevel: .05 }); b.box(.2, .1, .2, x, y + .31, z - dir * .06, v.up, { bevel: .03 }); b.cyl(.06, .05, x, y + .36, z + dir * .06, v.trim, { rx: HP, seg: 12 });
+  b.cyl(.05, .16, x, y + .18, z + dir * .2, v.trim, { rx: HP, seg: 12 }); b.cyl(.036, .34, x, y + .18, z + dir * .4, METAL, { rx: HP, seg: 11 }); b.cyl(.044, .04, x, y + .18, z + dir * .54, METAL, { rx: HP, seg: 11 });
+}
 /* boxy missile launcher or gun mount on a pedestal: r x k tubes */
 function rack(b, x, y, z, dir, r, k, v, tip = RED) {
   b.cyl(.1, .1, x, y + .05, z, v.trim, { seg: 12 }); const o = { rx: -dir * .3 }; b.box(k * .085 + .05, r * .085 + .05, .4, x, y + .2 + r * .03, z, v.up, o);
@@ -175,7 +180,7 @@ function burke(b, f) {
   b.tube([at(0), at(1)], .06, v.up, { n: 2, seg: 8 }); b.sym(s => b.tube([[s * .3, my, mz - .42], at(.62)], .042, v.up, { n: 2, seg: 7 }));
   for (const [q, w, d] of [[.3, .42, .34], [.52, .5, .34], [.74, .3, .26]]) { const p = at(q); b.box(w, .03, d, 0, p[1], p[2], v.trim); rail(b, -w / 2, p[2] + d / 2, w / 2, p[2] + d / 2, p[1] + .01, .07); }
   radar(b, 0, at(.3)[1] + .02, mz + .02, .62, v2); yard(b, 0, at(.52)[1] + .06, at(.52)[2], 1.35, v.trim); yard(b, 0, at(.74)[1] + .05, at(.74)[2], .95, v.trim);
-  b.cyl(.075, .16, 0, at(.88)[1], at(.88)[2], DOME, { seg: 10 }); b.cyl(.035, .3, 0, at(1)[1] + .12, at(1)[2], v2, { seg: 8 }); whip(b, 0, at(1)[1] + .26, at(1)[2], .3); ensign(b, .18, at(.52)[1], at(.52)[2] - .1, .5);
+  b.cyl(.075, .16, 0, at(.88)[1], at(.88)[2], DOME, { seg: 10 }); b.cyl(.035, .3, 0, at(1)[1] + .12, at(1)[2], v2, { seg: 8 }); whip(b, 0, at(1)[1] + .26, at(1)[2], .3); teamflag(b, .18, at(.52)[1], at(.52)[2] - .1, .5);
   /* stacks, boats, after house */
   stack(b, .1, .66, .66, A.y1, .62, v); stack(b, -1.08, .66, .66, A.y1, .62, v);
   const W = tier(b, { w: .82, d: .5, z: -.5, y: A.y1, h: .26, k: .04 }, v.up); W.roof(v.deck); b.sym(s => rib(b, s * .52, A.y1 + .1, -.5, 1)); dome(b, 0, W.y1, -.5, .1);
@@ -197,7 +202,7 @@ function type45(b, f) {
   b.sym(s => { b.box(.24, .03, .16, s * .34, D.y1 + .56, zb - .12, v.trim); dome(b, s * .4, D.y1 + .57, zb - .12, .09); });
   b.box(.62, .02, .22, 0, D.y1 + .02, zb + .42, TEAMC); hands(b, [[-.5, A.y1, zb - .85]], 0x2a3f66, 0xeeeeea);
   /* black foremast */
-  b.cyl(.06, 1.95, 0, C.y1 + .95, .66, BL, { seg: 8, rt: .5 }); b.sym(s => b.tube([[s * .22, C.y1 - .05, .55], [0, C.y1 + 1.0, .66]], .028, BL, { n: 2, seg: 5 })); yard(b, 0, C.y1 + 1.3, .66, .95, BL); yard(b, 0, C.y1 + 1.62, .66, .6, BL); radar(b, 0, C.y1 + 1.0, .74, .4, BL); ensign(b, 0, C.y1 + 1.0, .56, .5);
+  b.cyl(.06, 1.95, 0, C.y1 + .95, .66, BL, { seg: 8, rt: .5 }); b.sym(s => b.tube([[s * .22, C.y1 - .05, .55], [0, C.y1 + 1.0, .66]], .028, BL, { n: 2, seg: 5 })); yard(b, 0, C.y1 + 1.3, .66, .95, BL); yard(b, 0, C.y1 + 1.62, .66, .6, BL); radar(b, 0, C.y1 + 1.0, .74, .4, BL); teamflag(b, 0, C.y1 + 1.0, .56, .5);
   /* long-range radar on its tower */
   const R = tier(b, { w: .84, d: .92, z: -.02, y: A.y1, h: 1.0, k: .34, kz: .4, cf: .12, cb: .26 }, v.up); R.seam(A.y1 + .5, v.trim).vent(0, -1, A.y1 + .45, 0, .3, .26, v.trim); b.cyl(.12, .08, 0, R.y1 + .04, -.02, v.trim, { seg: 14 });
   b.part('radar', [0, R.y1 + .08, -.02]); b.box(.92, .34, .12, 0, R.y1 + .28, -.02, BL, { rx: -.14, bevel: .03 }); for (let i = 0; i < 5; i++) b.box(.88, .012, .02, 0, R.y1 + .15 + i * .062, .05 - i * .009, v.trim); b.box(.5, .05, .22, 0, R.y1 + .1, -.02, v.trim); b.part('body');
@@ -221,7 +226,7 @@ function type26(b, f) {
   const Y = tier(b, { w: 1.3, d: 1.9, z: -.35, y: A.y1, h: .6, k: .04, cf: .08, cb: .08 }, v.up); Y.roof(v.deck).rail();
   b.sym(s => { Y.put(s, 0, A.y1 + .26, .05, 1.42, .44, .02, SOOT); Y.put(s, 0, A.y1 + .5, .05, 1.5, .05, .05, v.trim); rib(b, s * .6, A.y1 + .13, -.02, .72); rib(b, s * .6, A.y1 + .13, -.62, .72, c(0x3a4046, 0, .8)); });
   for (const z of [.05, -.75]) b.box(.9, .012, .02, 0, Y.y1 + .022, z, LINE); b.box(.34, .09, .3, .2, Y.y1 + .055, -.62, v.trim, { bevel: .02 }); b.cyl(.1, .06, -.26, Y.y1 + .04, -.2, v.trim, { seg: 12 });
-  lattice(b, 0, A.y1 + .05, -1.62, .27, .1, 1.55, BL, { n: 5, r: .026 }); yard(b, 0, A.y1 + 1.3, -1.62, .95, BL); yard(b, 0, A.y1 + 1.52, -1.62, .6, BL); dome(b, 0, A.y1 + 1.6, -1.62, .1); ensign(b, .1, A.y1 + 1.0, -1.8, .5);
+  lattice(b, 0, A.y1 + .05, -1.62, .27, .1, 1.55, BL, { n: 5, r: .026 }); yard(b, 0, A.y1 + 1.3, -1.62, .95, BL); yard(b, 0, A.y1 + 1.52, -1.62, .6, BL); dome(b, 0, A.y1 + 1.6, -1.62, .1); teamflag(b, .1, A.y1 + 1.0, -1.8, .5);
   stack(b, -2.3, .62, .6, A.y1, .56, v, { rake: .14 }); canisters(b, .58, A.y1, -2.35, 4);
   hangar(b, -3.32, 1.42, 1.14, y0 - .02, .64, v); pad(b, dk(-4.7)[1] + .02, -4.74, 1.32, 1.56, v, .48); phalanx(b, -.45, y0 + .62, -3.0, -1, v); phalanx(b, .45, y0 + .62, -3.0, -1, v);
   slash(b, dk.side, 2.7, fb); number(b, dk.side, 88, 3.55, fb * .6, .33, v); ensign(b, 0, dk(-5.5)[1], -5.54, .5); hands(b, [[.5, dk(-4.1)[1] + .02, -4.1], [-.42, dk(3.3)[1], 3.32]], 0x2a3f66, 0xeeeeea);
@@ -235,8 +240,8 @@ function renhai(b, f) {
   const D = tier(b, { w: .98, d: 1.12, z: zf, y: C.y1, h: .7, k: .14, cf: .3, cb: .26 }, v.up), E = tier(b, { w: .74, d: .84, z: zf, y: D.y1, h: 1.0, k: .4, cf: .18, cb: .16 }, v.up);
   b.sym(s => { face(b, D, s, 1, C.y1 + .36, .5, v.trim, P); face(b, D, s, -1, C.y1 + .36, .5, v.trim, P); face(b, E, s, 1, D.y1 + .42, .3, v.trim, P); face(b, E, s, -1, D.y1 + .42, .3, v.trim, P); }); E.seam(D.y1 + .78, RED);
   b.sym(s => { b.box(.2, .03, .16, s * .34, D.y1 + .5, zf, v.trim); dome(b, s * .39, D.y1 + .51, zf, .09); });
-  b.box(.5, .04, .54, 0, E.y1 + .01, zf, v.trim); b.part('radar', [0, E.y1 + .04, zf]); b.cyl(.14, .1, 0, E.y1 + .08, zf, v.trim, { seg: 14 }); b.box(.62, .16, .08, 0, E.y1 + .22, zf, P, { bevel: .02 }); b.part('body'); whip(b, .2, E.y1 + .02, zf - .2, .6); whip(b, -.2, E.y1 + .02, zf - .2, .6); ensign(b, 0, E.y1, zf - .26, .55);
-  b.box(.8, .02, .2, 0, C.y1 + .02, zf + .78, TEAMC); rack(b, 0, A.y1, zf + 1.1, 1, 2, 4, v, RED);
+  b.box(.5, .04, .54, 0, E.y1 + .01, zf, v.trim); b.part('radar', [0, E.y1 + .04, zf]); b.cyl(.14, .1, 0, E.y1 + .08, zf, v.trim, { seg: 14 }); b.box(.62, .16, .08, 0, E.y1 + .22, zf, P, { bevel: .02 }); b.part('body'); whip(b, .2, E.y1 + .02, zf - .2, .6); whip(b, -.2, E.y1 + .02, zf - .2, .6); teamflag(b, 0, E.y1, zf - .26, .55);
+  b.box(.8, .02, .2, 0, C.y1 + .02, zf + .78, TEAMC); goalkeeper(b, 0, A.y1, zf + 1.08, 1, v);
   for (const s of [1, -1]) A.door(s, 0, .2, v.trim).door(s, 0, -.7, v.trim).ring(s, 0, y0 + .28, -.1), C.door(s, 0, -.5, v.trim);
   const W = tier(b, { w: 1.34, d: 3.1, z: -.75, y: y0, h: .42, k: .03, kz: .01 }, v.up); W.roof(v.deck); b.sym(s => bay(b, W, s, y0 + .07, .32, .95, .92, v, ORANGE)); for (const s of [1, -1]) W.door(s, 0, -.2, v.trim).ring(s, 0, y0 + .26, -.4);
   const Q = tier(b, { w: 1.04, d: 1.4, z: -.95, y: W.y1, h: .36, k: .07, cf: .14, cb: .14 }, v.up); Q.roof(v.deck).rail(); stack(b, -1.0, .72, .98, Q.y1, .56, v, { rake: .14 }); b.sym(s => { for (let i = 0; i < 2; i++) b.cyl(.06, .56, s * (.24 + i * .14), W.y1 + .16, .3, v.lid, { rx: HP - .28, ry: s * .5, seg: 10 }); }); canisters(b, .57, W.y1, -1.95, 4);
@@ -253,7 +258,7 @@ function type052d(b, f) {
   b.sym(s => { face(b, C, s, 1, A.y1 + .24, .42, v.trim, P); face(b, C, s, -1, A.y1 + .3, .42, v.trim, P); });
   b.box(.6, .02, .32, 0, C.y1 + .02, zf + .32, TEAMC); const D = tier(b, { w: .5, d: .5, z: zf - .2, y: C.y1, h: .3, k: .1 }, v.up); D.roof(v.deck);
   b.cyl(.065, 1.35, 0, D.y1 + .66, zf - .24, v.up, { seg: 10, rt: .55 }); b.sym(s => b.tube([[s * .22, C.y1, zf - .5], [0, D.y1 + .75, zf - .26]], .03, v.up, { n: 2, seg: 6 })); for (const q of [.42, .8]) { b.box(.36, .03, .3, 0, D.y1 + q, zf - .22, v.trim); yard(b, 0, D.y1 + q + .08, zf - .24, 1.25 - q * .6, v.trim); }
-  radar(b, 0, D.y1 + .44, zf - .02, .4, P); dome(b, 0, D.y1 + 1.3, zf - .24, .15); ensign(b, .12, D.y1 + .8, zf - .36, .5); b.cyl(.11, .05, 0, C.y1 + .2, zf + .1, DOME, { rx: HP - .4, seg: 14 }); b.box(.07, .16, .07, 0, C.y1 + .1, zf + .05, v.trim);
+  radar(b, 0, D.y1 + .44, zf - .02, .4, P); dome(b, 0, D.y1 + 1.3, zf - .24, .15); teamflag(b, .12, D.y1 + .8, zf - .36, .5); b.cyl(.11, .05, 0, C.y1 + .2, zf + .1, DOME, { rx: HP - .4, seg: 14 }); b.box(.07, .16, .07, 0, C.y1 + .1, zf + .05, v.trim);
   for (const s of [1, -1]) A.door(s, 0, -.4, v.trim).ring(s, 0, y0 + .25, -.15);
   const W = tier(b, { w: 1.18, d: 2.5, z: -.9, y: y0, h: .38, k: .03, kz: .01 }, v.up); W.roof(v.deck); b.sym(s => bay(b, W, s, y0 + .05, .3, .72, .8, v, ORANGE)); for (const s of [1, -1]) W.door(s, 0, -.5, v.trim);
   stack(b, -.72, .72, 1.05, W.y1, .66, v, { rake: .16 }); b.sym(s => { for (let i = 0; i < 2; i++) b.cyl(.055, .5, s * (.2 + i * .13), W.y1 + .14, .16, v.lid, { rx: HP - .28, ry: s * .5, seg: 10 }); }); canisters(b, .48, W.y1, -1.75, 3);
@@ -275,7 +280,7 @@ function gorshkov(b, f) {
   b.sym(s => { b.box(.2, .03, .2, s * .42, C.y1 + .4, zf - .1, v.trim); b.sph(.1, s * .46, C.y1 + .5, zf - .1, GD, { seg: 12 }); }); b.box(.7, .02, .2, 0, C.y1 + .02, zf + .52, TEAMC);
   for (const s of [1, -1]) A.door(s, 0, .9, v.trim).door(s, 0, -1.5, v.trim).ring(s, 0, y0 + .25, .68), C.door(s, 0, -.3, v.trim); b.sym(s => bay(b, A, s, y0 + .06, .34, -.25, .95, v, ORANGE));
   /* after mast, funnel, gun-missile mounts */
-  b.cyl(.05, 1.3, 0, A.y1 + .65, -.3, v.trim, { seg: 8, rt: .5 }); b.sym(s => b.tube([[s * .22, A.y1, -.45], [0, A.y1 + .8, -.3]], .028, v.trim, { n: 2, seg: 5 })); yard(b, 0, A.y1 + .85, -.3, 1.0, v.trim); yard(b, 0, A.y1 + 1.1, -.3, .6, v.trim); ensign(b, .1, A.y1 + .8, -.42, .5);
+  b.cyl(.05, 1.3, 0, A.y1 + .65, -.3, v.trim, { seg: 8, rt: .5 }); b.sym(s => b.tube([[s * .22, A.y1, -.45], [0, A.y1 + .8, -.3]], .028, v.trim, { n: 2, seg: 5 })); yard(b, 0, A.y1 + .85, -.3, 1.0, v.trim); yard(b, 0, A.y1 + 1.1, -.3, .6, v.trim); teamflag(b, .1, A.y1 + .8, -.42, .5);
   stack(b, -1.0, .7, .9, A.y1, .5, v, { rake: .12, cap: c(0x1d1f1f, .1, .75) });
   b.sym(s => { const x = s * .44, z = -1.86, y = A.y1; b.cyl(.13, .1, x, y + .05, z, v.trim, { seg: 14 }); b.box(.26, .22, .28, x, y + .22, z, v.up, { bevel: .05 }); b.sph(.08, x, y + .38, z, GD, { seg: 12 }); b.sym(q => { b.cyl(.03, .4, x + q * .1, y + .2, z - .3, METAL, { rx: HP, seg: 8 }); b.box(.07, .09, .3, x + q * .18, y + .3, z - .04, v2); }); });
   hangar(b, -2.88, 1.34, 1.14, y0 - .02, .6, v); pad(b, dk(-4.2)[1] + .02, -4.26, 1.22, 1.44, v, .44);
@@ -290,7 +295,7 @@ function choe(b, f) {
   const C = tier(b, { w: 1.3, d: 1.36, z: zf, y: A.y1, h: .54, k: .06, cf: .28, cb: .1 }, v.up).glaze(A.y1 + .37, .13, { side: .75 }); C.roof(v.deck).rail([[1, 0], [-1, 0], [0, 1]]);
   const M = tier(b, { w: .84, d: .84, z: zf - .1, y: C.y1, h: 1.25, k: .2, cf: .22, cb: .22 }, v.up); M.seam(C.y1 + .3, v.trim).seam(C.y1 + .98, v.trim).ladder(0, -1, 0);
   b.sym(s => { for (const q of [1, -1]) { M.put(s, q, C.y1 + .64, 0, .34, .52, .05, v.trim); M.put(s, q, C.y1 + .64, 0, .28, .46, .065, P); } });
-  b.box(.76, .04, .76, 0, M.y1 + .02, zf - .1, v.trim); radar(b, 0, M.y1 + .06, zf + .12, .72, P); b.cyl(.05, .85, 0, M.y1 + .42, zf - .3, v.trim, { seg: 8, rt: .5 }); yard(b, 0, M.y1 + .5, zf - .3, .85, v.trim); ensign(b, 0, M.y1 + .5, zf - .4, .55); b.box(.86, .02, .26, 0, C.y1 + .02, zf + .46, TEAMC);
+  b.box(.76, .04, .76, 0, M.y1 + .02, zf - .1, v.trim); radar(b, 0, M.y1 + .06, zf + .12, .72, P); b.cyl(.05, .85, 0, M.y1 + .42, zf - .3, v.trim, { seg: 8, rt: .5 }); yard(b, 0, M.y1 + .5, zf - .3, .85, v.trim); teamflag(b, 0, M.y1 + .5, zf - .4, .55); b.box(.86, .02, .26, 0, C.y1 + .02, zf + .46, TEAMC);
   for (const s of [1, -1]) A.door(s, 0, 1.3, v.trim).door(s, 0, -.6, v.trim).door(s, 0, -1.9, v.trim).ring(s, 0, y0 + .25, 1.08);
   lattice(b, 0, A.y1, .35, .27, .13, 1.1, v.trim, { n: 4, r: .026 }); dome(b, 0, A.y1 + 1.12, .35, .16); yard(b, 0, A.y1 + .85, .35, .9, v.trim);
   stack(b, -.4, .66, .72, A.y1, .46, v, { rake: .1 }); b.sym(s => rib(b, s * .56, A.y1 + .1, -.25, .95));
@@ -306,7 +311,7 @@ function buyan(b, f) {
   foredeck(b, dk, v, 2.02, 1.12, L); gun(b, 0, dk(2.25)[1], 2.2, .32, .9, v.up); rails(b, dk, 1.7, 3.2); rails(b, dk, -3.35, -1.7);
   const A = tier(b, { w: 1.24, d: 3.3, z: -.1, y: y0, h: .46, k: .06, kz: .02, cf: .42, cb: .14 }, v.up); A.roof(v.deck).seam(y0 + .26, v.trim);
   const C = tier(b, { w: 1.06, d: 1.1, z: .72, y: A.y1, h: .42, k: .12, cf: .34, cb: .1 }, v.up).glaze(A.y1 + .26, .13, { side: .8 }); C.roof(v.deck).rail(); b.box(.6, .02, .3, 0, C.y1 + .02, .88, TEAMC);
-  const M = tier(b, { w: .5, d: .5, z: .42, y: C.y1, h: .72, k: .4, cf: .1, cb: .1 }, v.up); M.seam(C.y1 + .36, v.trim); b.box(.36, .03, .36, 0, M.y1 + .01, .42, v.trim); radar(b, 0, M.y1 + .03, .42, .56, v2); b.sph(.12, 0, C.y1 + .16, .98, GD, { seg: 14 }); yard(b, 0, C.y1 + .55, .34, .8, v.trim); b.cyl(.03, .6, 0, M.y1 + .32, .28, v.trim, { seg: 6, rt: .5 }); ensign(b, 0, M.y1 + .2, .2, .46);
+  const M = tier(b, { w: .5, d: .5, z: .42, y: C.y1, h: .72, k: .4, cf: .1, cb: .1 }, v.up); M.seam(C.y1 + .36, v.trim); b.box(.36, .03, .36, 0, M.y1 + .01, .42, v.trim); radar(b, 0, M.y1 + .03, .42, .56, v2); b.sph(.12, 0, C.y1 + .16, .98, GD, { seg: 14 }); yard(b, 0, C.y1 + .55, .34, .8, v.trim); b.cyl(.03, .6, 0, M.y1 + .32, .28, v.trim, { seg: 6, rt: .5 }); teamflag(b, 0, M.y1 + .2, .2, .46);
   for (const s of [1, -1]) A.door(s, 0, .55, v.trim).door(s, 0, -.9, v.trim).ring(s, 0, y0 + .26, .3);
   const K = tier(b, { w: .96, d: .84, z: -.42, y: A.y1, h: .16, k: .05 }, v.up); cells(b, .74, .62, 0, K.y1, -.42, 2, 4, v); b.sym(s => b.box(.02, .05, .7, s * .475, K.y1 - .08, -.42, RED));
   stack(b, -1.12, .5, .4, A.y1, .34, v, { rake: .06 }); canisters(b, .5, A.y1, -1.2, 3); b.sym(s => rib(b, s * .3, dk(-2.9)[1] + .12, -2.95, .85));

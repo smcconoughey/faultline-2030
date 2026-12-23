@@ -53,12 +53,12 @@ function virginia(b) {
   b.cyl(.2, .5, 0, yc, -h - .1, [0x16181a, 0, 0, .4, 0, .5], { rx: HP, seg: 20, rt: .86 }); /* pump-jet shroud */
   const zs = 1.55, T = top(zs);
   b.box(.34, .012, 6.0, 0, T - .012, -.3, walk);
-  const on = sail(b, zs, [[T - .1, 2.5, .34], [T + .02, 2.02, .22], [T + .1, 1.78, .165], [T + .62, 1.66, .15, -.02], [T + .72, 1.58, .135, -.03], [T + .775, 1.36, .1, -.05]], sc);
-  b.loft([{ at: T + .775, pts: foil(1.24, .094, zs - .05) }, { at: T + .795, pts: foil(1.18, .086, zs - .05) }], 0, 0, 0, TEAMC, { axis: 'y' });
-  b.box(.13, .012, .2, 0, T + .8, zs + .2, BLACK); crew(b, 0, T + .72, zs + .2); /* bridge cockpit */
-  masts(b, T + .79, zs, [[-.035, -.08, .42, .02, 'eye'], [.035, -.22, .5, .022, 'eye'], [0, -.42, .3, .032, 'snort']]);
-  for (let i = 0; i < 4; i++) on(zs + .52 - i * .1, T + .56, .07, .05, GLASS);
-  b.sym(s => digits(b, 774, s * (on.x(zs + .1, T + .32) + .003), T + .32, zs + .1, s, .17));
+  const on = sail(b, zs, [[T - .1, 1.75, .34], [T + .02, 1.414, .22], [T + .1, 1.246, .165], [T + .62, 1.162, .15, -.02], [T + .72, 1.106, .135, -.03], [T + .775, 0.952, .1, -.05]], sc);
+  b.loft([{ at: T + .775, pts: foil(0.868, .094, zs - 0.035) }, { at: T + .795, pts: foil(0.826, .086, zs - 0.035) }], 0, 0, 0, TEAMC, { axis: 'y' });
+  b.box(.13, .012, .2, 0, T + .8, zs + 0.14, BLACK); crew(b, 0, T + .72, zs + 0.14); /* bridge cockpit */
+  masts(b, T + .79, zs, [[-.035, -0.056, .42, .02, 'eye'], [.035, -0.154, .5, .022, 'eye'], [0, -0.294, .3, .032, 'snort']]);
+  for (let i = 0; i < 4; i++) on(zs + 0.364 - i * 0.07, T + .56, .07, .05, GLASS);
+  b.sym(s => digits(b, 774, s * (on.x(zs + 0.07, T + .32) + .003), T + .32, zs + 0.07, s, .17));
   /* the two big payload tubes ahead of the sail, one of them open on its six Tomahawks */
   hatch(b, 0, T - .004, 3.05, .2);
   b.cyl(.2, .03, 0, T, 2.52 + .04, [0x0e1012, 0, 0, .2, 0, .6], { seg: 22 }); b.torus(.215, .022, 0, T + .015, 2.56, [0x8c9499, 0, 0, .5, 0, .4], { rx: HP, seg: 24 });
@@ -84,11 +84,11 @@ function astute(b) {
   b.loft(C.map(([z, w, y]) => ({ at: z, pts: S.mirror([[w * 1.32, y - .34], [w * 1.12, y - .1], [w * .86, y], [w * .3, y + .012]]) })), 0, 0, 0, cas, { crease: .35 });
   const T = .4, zs = 1.35;
   b.box(.3, .012, 4.4, 0, T + .012, -.2, walk); b.sym(s => { b.box(.012, .012, 4.6, s * .3, T + .008, -.1, LINE); for (let i = 0; i < 9; i++) b.box(.03, .035, .16, s * .47, T - .13, 1.6 - i * .42, BLACK, { rz: s * .6 }); });
-  const on = sail(b, zs, [[T - .1, 2.5, .36], [T + .03, 2.1, .245], [T + .14, 1.86, .19], [T + .66, 1.62, .17, -.06], [T + .84, 1.5, .15, -.09], [T + .9, 1.26, .11, -.12]], cas);
-  b.loft([{ at: T + .9, pts: foil(1.16, .1, zs - .12) }, { at: T + .922, pts: foil(1.1, .092, zs - .12) }], 0, 0, 0, TEAMC, { axis: 'y' });
-  b.box(.14, .012, .22, 0, T + .926, zs + .13, BLACK); crew(b, -.03, T + .83, zs + .12); crew(b, .04, T + .83, zs + .2);
-  masts(b, T + .915, zs - .12, [[-.04, .02, .52, .022, 'eye'], [.04, -.1, .44, .022, 'eye'], [0, -.26, .34, .036, 'dome'], [0, -.44, .24, .034, 'snort']]);
-  for (let i = 0; i < 3; i++) on(zs + .4 - i * .12, T + .7, .09, .055, GLASS);
+  const on = sail(b, zs, [[T - .1, 1.9, .36], [T + .03, 1.596, .245], [T + .14, 1.414, .19], [T + .66, 1.231, .17, -.06], [T + .84, 1.14, .15, -.09], [T + .9, 0.958, .11, -.12]], cas);
+  b.loft([{ at: T + .9, pts: foil(0.882, .1, zs - 0.091) }, { at: T + .922, pts: foil(0.836, .092, zs - 0.091) }], 0, 0, 0, TEAMC, { axis: 'y' });
+  b.box(.14, .012, .22, 0, T + .926, zs + 0.099, BLACK); crew(b, -.03, T + .83, zs + 0.091); crew(b, .04, T + .83, zs + 0.152);
+  masts(b, T + .915, zs - 0.091, [[-.04, 0.015, .52, .022, 'eye'], [.04, -0.076, .44, .022, 'eye'], [0, -0.198, .34, .036, 'dome'], [0, -0.334, .24, .034, 'snort']]);
+  for (let i = 0; i < 3; i++) on(zs + 0.304 - i * 0.091, T + .7, .09, .055, GLASS);
   /* dry deck shelter on the casing aft of the sail, its door open on the swimmer craft */
   const zd = -1.05, yd = T + .2;
   b.sym(s => { for (const z of [-.55, 0, .5]) b.box(.05, .16, .09, s * .14, T + .06, zd + z, METAL); });
@@ -113,12 +113,12 @@ function kilo(b) {
   b.box(.42, .012, 4.6, 0, .318, .05, walk);
   const T = .31, zs = .15;
   b.sym(s => { for (let i = 0; i < 17; i++) b.box(.012, .045, .11, s * .463, T - .17, 2.0 - i * .24, BLACK); });
-  const on = sail(b, zs, [[T - .06, 2.5, .3], [T + .04, 2.32, .25], [T + .5, 2.2, .215, -.02], [T + .58, 2.12, .2, -.03], [T + .62, 1.9, .16, -.05]], hc);
-  b.loft([{ at: T + .62, pts: foil(1.8, .15, zs - .05) }, { at: T + .64, pts: foil(1.74, .142, zs - .05) }], 0, 0, 0, TEAMC, { axis: 'y' });
-  for (let i = 0; i < 5; i++) on(zs + .82 - i * .12, T + .47, .085, .06, GLASS);
-  b.box(.16, .012, .26, 0, T + .646, zs + .42, BLACK); crew(b, -.04, T + .56, zs + .42, 0x2c3440, 0x20242a); crew(b, .05, T + .56, zs + .36, 0x2c3440, 0x20242a);
-  masts(b, T + .64, zs - .05, [[-.05, .12, .36, .022, 'eye'], [.05, .0, .5, .022, 'eye'], [0, -.2, .3, .03, 'radar'], [0, -.42, .42, .042, 'snort'], [.02, -.66, .22, .03, 'dome']]);
-  b.sym(s => { const x = on.x(zs - .1, T + .27); b.cyl(.075, .014, s * x, T + .27, zs - .1, WHITE, { rz: HP, seg: 18 }); b.cyl(.052, .018, s * x, T + .27, zs - .1, RED, { rz: HP, seg: 18 }); });
+  const on = sail(b, zs, [[T - .06, 1.85, .3], [T + .04, 1.717, .25], [T + .5, 1.628, .215, -.02], [T + .58, 1.569, .2, -.03], [T + .62, 1.406, .16, -.05]], hc);
+  b.loft([{ at: T + .62, pts: foil(1.332, .15, zs - 0.037) }, { at: T + .64, pts: foil(1.288, .142, zs - 0.037) }], 0, 0, 0, TEAMC, { axis: 'y' });
+  for (let i = 0; i < 5; i++) on(zs + 0.607 - i * 0.089, T + .47, .085, .06, GLASS);
+  b.box(.16, .012, .26, 0, T + .646, zs + 0.311, BLACK); crew(b, -.04, T + .56, zs + 0.311, 0x2c3440, 0x20242a); crew(b, .05, T + .56, zs + 0.266, 0x2c3440, 0x20242a);
+  masts(b, T + .64, zs - 0.037, [[-.05, 0.089, .36, .022, 'eye'], [.05, 0, .5, .022, 'eye'], [0, -0.148, .3, .03, 'radar'], [0, -0.311, .42, .042, 'snort'], [.02, -0.488, .22, .03, 'dome']]);
+  b.sym(s => { const x = on.x(zs - 0.074, T + .27); b.cyl(.075, .014, s * x, T + .27, zs - 0.074, WHITE, { rz: HP, seg: 18 }); b.cyl(.052, .018, s * x, T + .27, zs - 0.074, RED, { rz: HP, seg: 18 }); });
   /* red-and-white rescue buoys fore and aft, as on every boat of the class */
   for (const z of [2.45, -1.75]) { b.cyl(.15, .02, 0, T + .008, z, WHITE, { seg: 24 }); b.cyl(.105, .026, 0, T + .01, z, RED, { seg: 24 }); b.cyl(.055, .034, 0, T + .012, z, WHITE, { seg: 18 }); }
   for (const z of [1.55, -1.25]) hatch(b, 0, T + .012, z, .085, undefined, YEL);
@@ -143,13 +143,13 @@ function sango(b) {
   for (const [x, z, r, c] of [[-.15, 1.35, .24, dk], [.17, .95, .2, rs], [.14, -.7, .26, dk], [-.17, -1.05, .2, rs], [-.13, -1.6, .2, dk]]) blot(x, z, r, c);
   b.sym(s => { for (let i = 0; i < 12; i++) { b.box(.01, .05, .09, s * .322, T - .13, 1.35 - i * .24, BLACK); if (i % 3 === 0) b.box(.008, .13, .035, s * .333, T - .21, 1.33 - i * .24, rs); } });
   /* tall narrow conning tower with a wheelhouse window band and an open bridge */
-  house(b, plan(.44, 1.12, zs, .16, .14), plan(.36, .96, zs - .02, .14, .12), T - .02, T + .5, grn);
-  house(b, plan(.36, .62, zs + .12, .14, .06), plan(.32, .54, zs + .1, .12, .05), T + .5, T + .66, dk);
-  panes(b, .2, T + .4, zs + .478, 3, -.14, .09); b.sym(s => { for (let i = 0; i < 3; i++) b.box(.012, .08, .11, s * .1875, T + .4, zs + .2 - i * .17, GLASS, { rz: s * .077 }); });
-  b.box(.28, .02, .46, 0, T + .665, zs + .1, TEAMC); b.box(.24, .016, .2, 0, T + .51, zs - .36, TEAMC);
-  crew(b, .02, T + .5, zs - .3, 0x4c5a3a, 0x3a4630);
-  masts(b, T + .67, zs, [[-.06, .1, .44, .018, 'eye'], [.06, 0, .34, .024, 'snort']]); b.cyl(.008, .7, .12, T + .84, zs - .3, METAL, { seg: 4 });
-  b.sym(s => digits(b, 28, s * .205, T + .2, zs - .02, s, .17));
+  house(b, plan(.44, 1.12, zs, .16, .14), plan(.36, .96, zs - 0.017, .14, .12), T - .02, T + .5, grn);
+  house(b, plan(.36, .62, zs + 0.102, .14, .06), plan(.32, .54, zs + 0.085, .12, .05), T + .5, T + .66, dk);
+  panes(b, .2, T + .4, zs + 0.406, 3, -.14, .09); b.sym(s => { for (let i = 0; i < 3; i++) b.box(.012, .08, .11, s * .1875, T + .4, zs + 0.17 - i * .17, GLASS, { rz: s * .077 }); });
+  b.box(.28, .02, .46, 0, T + .665, zs + 0.085, TEAMC); b.box(.24, .016, .2, 0, T + .51, zs - 0.306, TEAMC);
+  crew(b, .02, T + .5, zs - 0.255, 0x4c5a3a, 0x3a4630);
+  masts(b, T + .67, zs, [[-.06, 0.085, .44, .018, 'eye'], [.06, 0, .34, .024, 'snort']]); b.cyl(.008, .7, .12, T + .84, zs - 0.255, METAL, { seg: 4 });
+  b.sym(s => digits(b, 28, s * .205, T + .2, zs - 0.017, s, .17));
   /* two torpedoes lashed to cradles on the casing */
   b.sym(s => { b.lathe([[.001, -.8], [.05, -.72], [.058, -.6], [.058, .55], [.045, .68], [.001, .74]], s * .235, T + .075, -1.0, [0x2d4a3a, 0, 0, .3, 0, .45], { seg: 12 }); b.cyl(.0595, .1, s * .235, T + .075, -.52, RED, { rx: HP, seg: 12 }); b.box(.012, .13, .1, s * .235, T + .075, -1.74, METAL); for (const z of [-1.45, -.62]) b.box(.16, .05, .06, s * .235, T + .02, z, rs); });
   rails(b, z => [.27, T], .85, 2.1, { h: .13 }); ensign(b, 0, T, -2.1, .42);

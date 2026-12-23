@@ -207,10 +207,13 @@ fn history(uv: vec2<f32>) -> vec3<f32> {
   var lo = vec3(1e3);
   var top = vec3(-1e3);
   var near = 1.0;
+  var still = 1.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(mid + vec2(x, y), vec2(0), hi);
-      let s = to_y(squeeze(max(textureLoad(t_a, q, 0).rgb, vec3(0.0))));
+      let t = textureLoad(t_a, q, 0);
+      let s = to_y(squeeze(max(t.rgb, vec3(0.0))));
+      still = min(still, t.a);
       let o = vec2<f32>(mid + vec2(x, y)) + 0.5 - at;
       let d2 = dot(o, o);
       let w = exp(-2.3 * d2);
@@ -256,6 +259,10 @@ fn history(uv: vec2<f32>) -> vec3<f32> {
   // Small steady changes are texture, not motion: average them longer.
   let differ = abs(cur.x - kept.x) / max(max(cur.x, kept.x), 0.12);
   k = k * mix(0.7, 1.0, clamp(differ * 3.0, 0.0, 1.0));
+  // Whatever moves by itself, and light that was not there a frame ago, would
+  // be averaged away against the ground behind it.
+  k = mix(k, 0.6, clamp(1.0 - still, 0.0, 1.0));
+  k = max(k, 0.7 * smoothstep(0.1, 0.35, cur.x - kept.x) * smoothstep(0.5, 0.75, cur.x));
   return vec4(unsqueeze(from_y(mix(kept, cur, k))), 1.0);
 }
 
