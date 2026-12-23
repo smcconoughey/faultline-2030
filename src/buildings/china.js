@@ -2,6 +2,7 @@ import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, vault, shell, spanel, wins, mdoor, roll, ac, vent, ladder, rail, lattice, guys, whip, dish, radome, tyre, flag, container, lamp, GL, LIT, WARM, YEL, WHT } from '../models_bld.js';
 import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, stand, PADS } from './eastkit.js';
+import { carry, t96 } from './guns.js';
 import { hq9, HQ9_TOP } from './hq9.js';
 
 /* white panels, blue glass, red bands, grey tile, light strips */
@@ -219,11 +220,10 @@ export const CHINA = {
     b.meta.muzzle = at(...HQ9_TOP); b.meta.recoil = 0; b.meta.h = HQ9_TOP[1] * .48;
   }, { bare: true }),
   turret(b) {
-    /* bastion gun: faceted white turret with a long barrel on a red-banded hexagonal drum */
-    b.grime = 1; b.lathe([[1.98, 0], [1.72, .5], [1.5, .9], [1.3, .95], [.001, .95]], 0, G, 0, WP2, { axis: 'y', seg: 6, crease: .3, rough: .6 }); b.lathe([[1.84, .36], [1.72, .56], [1.6, .56], [1.6, .36]], 0, G, 0, CR, { axis: 'y', seg: 6, crease: .3 }); b.lathe([[1.56, .8], [1.54, .86], [1.4, .86]], 0, G, 0, LED, { axis: 'y', seg: 6, crease: .3 });
-    for (let k = 0; k < 6; k++) b.at(0, G, 0, (k + .5) * TAU / 6, () => { b.box(.5, .3, .1, 0, .2, 1.68, 'd'); b.box(.4, .05, .05, 0, .22, 1.74, LED, { bevel: 0 }); b.cyl(.06, .3, 0, 1.0, 1.28, 'm', { seg: 6 }); });
-    b.part('turret', [0, 1.0, 0]); b.cyl(1.0, .12, 0, 1.1, 0, 'd', { seg: 20 }); b.loft([{ at: 1.14, pts: [[-.95, -1.1], [.95, -1.1], [1.1, .1], [.45, 1.15], [-.45, 1.15], [-1.1, .1]] }, { at: 1.42, pts: [[-1.0, -1.15], [1.0, -1.15], [1.15, .1], [.42, 1.3], [-.42, 1.3], [-1.15, .1]] }, { at: 1.86, pts: [[-.7, -.95], [.7, -.95], [.74, .0], [.26, .66], [-.26, .66], [-.74, .0]] }], 0, 0, 0, 'p', { axis: 'y', crease: .25, rough: .55 }); b.box(.9, .05, .8, 0, 1.88, -.45, 't', { rough: .6 }); b.cyl(.24, .1, -.42, 1.92, .05, 'd', { seg: 14 }); b.cyl(.19, .05, -.42, 1.98, .05, WP3, { seg: 14 }); b.box(1.3, .42, .35, 0, 1.5, -1.2, 'd'); for (let i = 0; i < 4; i++) b.box(.26, .34, .3, -.45 + i * .3, 1.52, -1.3, i % 3 ? WP2 : CR); for (const s of [-1, 1]) for (let k = 0; k < 3; k++) b.at(s * (.42 + k * .2), 1.62, .93 - k * .3, [-.55, s * .98, 0], () => b.box(.3, .3, .07, 0, 0, .06, 'p')); rod(b, [.5, 1.85, -.75], [.5, 2.9, -.75], .015, 'k', 3); b.box(.4, .3, .36, .42, 2.0, .05, WP); b.box(.28, .16, .04, .42, 2.02, .25, [0x2b6db0, 0, 0, .6, .3, .13], { bevel: 0 }); for (const s of [-1, 1]) { b.box(.05, .07, .8, s * 1.06, 1.42, -.4, LED, { bevel: 0 }); for (let k = 0; k < 3; k++) rod(b, [s * (.78 + k * .1), 1.55, .35 - k * .16], [s * (.9 + k * .1), 1.68, .6 - k * .16], .05, 'd', 6); }
-    b.part('barrel', [0, 1.5, 1.0], 'turret'); b.box(.44, .4, .5, 0, 1.5, 1.05, 'p'); b.lathe([[.13, 0], [.13, 1.0], [.17, 1.05], [.17, 1.5], [.11, 1.55], [.095, 2.75], [.15, 2.78], [.15, 3.1], [.08, 3.1]], 0, 1.5, 1.2, WP2, { seg: 12, crease: .5, metal: .4 }); b.cyl(.175, .12, 0, 1.5, 2.48, CR, { rx: HP, seg: 12 }); b.part('body'); b.meta.muzzle = [0, 1.5, 4.3]; b.meta.recoil = .3; b.meta.h = 2.3;
+    /* Type 96B turret on a low square bunker with sloped faces, crew hatch and air vents behind */
+    batter(b, 3.84, 3.84, .46, .5, .5, 0, G, 0, PAV); b.box(2.86, .02, 2.86, 0, G + .46, 0, PAV2, { bevel: 0, rough: .95 }); b.lathe([[1.02, 0], [1.02, .04], [.86, .06], [.86, 0]], 0, G + .47, 0, WP3, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .97, G + .52, Math.cos(a) * .97, 'm', { seg: 6 }); }
+    P(b, 0, -1.28, 0, () => { b.box(.62, .05, .3, 0, .49, 0, 'd'); for (const s of [-1, 1]) b.box(.28, .03, .26, s * .145, .525, 0, WP3); }); for (const s of [-1, 1]) P(b, s * 1.2, -1.2, 0, () => { b.cyl(.06, .3, 0, .6, 0, WP3, { seg: 8 }); b.lathe([[.12, 0], [.12, .04], [.05, .1], [.001, .11]], 0, .72, 0, WP3, { axis: 'y', seg: 12, crease: .6 }); });
+    carry(b, t96, 1, [0, G + .54 - 1.4 * .79, -.08]); b.meta.h = 1.8;
   },
   pillbox(b) {
     /* low faceted strongpoint with ribbon slits, remote gun on the roof */
