@@ -85,7 +85,7 @@ def us():
 
     # battle
     sub, ens = kit(s)
-    body = span(1, 32) + span(37, 40)
+    body = span(1, 32) + span(35, 40)
     beat(sub, "sub", "X.........x.....|X.....x...x.....", body, 0.9)
     beat(ens, "ensemble", "X..x..x...X..x..|X..x..x...X.x.xx", body, 0.85, spread=0.15)
     beat(ens, "ensemble sticks", "..o...o.o...o.o.|..o...o.o.o.xoxo", body, 0.6, spread=0.3)
@@ -97,8 +97,8 @@ def us():
     t = s.track("battle", "sixteenths", -28, stage=0.15, pan=-0.25, fx="hp:5000")
     beat(t, "hat", "xoxoxoxoxoxoxoxo", body, 0.6, choke=0.09)
     t = s.track("battle", "crashes", -28, stage=0.3, fx="hp:350")
-    beat(t, "crash", "x...............", [0, 8, 16, 24, 36], 0.8)
-    for b in (8, 16, 24, 36, 40):
+    beat(t, "crash", "x...............", [0, 8, 16, 24, 34], 0.8)
+    for b in (8, 16, 24, 34, 40):
         rise(t, b, "2s", 0.6)
     t = s.track("battle", "synth bass", -21, stage=0.05, fx="hp:36 lp:3500")
     bassline(t, seq_(cut=420, amt=3.2, dec=0.1, res=1.1, sub=0.7, drive=2.2), p, "X.xxx.xxX.xxx.x^", 38, body, 0.85, 0.75)

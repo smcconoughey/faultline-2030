@@ -53,6 +53,9 @@ def main():
         else:
             s = getattr(menu, name)()
             x = s.mix("stinger", -15.0, top=0.9)
+            # Not a loop: bring the lead-in of the first notes round from the
+            # far end of the ring, and let the last of the room fade out.
+            x = np.roll(x, int(0.18 * E.SR), axis=0)
             n = int(1.5 * E.SR)
             x[-n:] *= (np.linspace(1, 0, n) ** 2)[:, None].astype(np.float32)
             write(name, x, f"Faultline: {s.title}", 4)
