@@ -1411,7 +1411,7 @@ export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS; b.fac = def.f;
   const role = def.mdl || def.role, own = (OWN[def.f] || {})[role] || FIELD[role], slab = (OWN[def.f] || {}).slab;
-  if (!NOSLAB.includes(def.role) && slab !== false) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, slab ?? (def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC), { rough: .95 });
+  if (!NOSLAB.includes(def.role) && slab !== false && !(own && own.bare)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, slab ?? (def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC), { rough: .95 });
   /* the UK builds in the US style, Russia and North Korea in the Chinese one; paint and colours stay their own */
   const st = def.f && F[def.f] && F[def.f].style || def.f;
   if (own) own(b, S, def.f); else (ROLE[role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, st);
