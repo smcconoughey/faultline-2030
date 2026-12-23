@@ -167,12 +167,12 @@ fn round50(v: f64) -> f64 {
 
 /// Merge the Rust-side tech file into a parsed catalog:
 ///
-/// - `units`: two upgrades per unit, `uu_<unit>_1` and `uu_<unit>_2`, listed
-///   under `unitUpgrades[faction]` and in `upgradesById`. Each applies only
-///   to that unit (`unit` field). Tier I is bought where the unit is built;
-///   tier II also needs tier I (`needs`) and the faction's advanced building
-///   (`req`: `advanced[faction]`). Cost and time scale with the unit's cost
-///   unless the entry gives them.
+/// - `units`: upgrades for single units, `uu_<unit>_<tier>`, listed under
+///   `unitUpgrades[faction]` and in `upgradesById`. Each applies only to that
+///   unit (`unit` field) and is bought where the unit is built. Tier II also
+///   needs the faction's advanced building (`req`: `advanced[faction]`), and
+///   tier I when the unit has one (`needs`). Cost and time scale with the
+///   unit's cost unless the entry gives them.
 /// - `faction`: extra faction-wide upgrades, appended to `upgrades[faction]`.
 /// - `patch`: fields merged into existing upgrades (prerequisite chains).
 pub fn merge_tech(raw: &mut Value, tech: &Value) {
@@ -191,9 +191,10 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
             });
             let Some(bld) = bld else { continue };
             let unit_cost = def["cost"].as_f64().unwrap_or(500.0);
+            let mut last = None;
             for (i, t) in tiers.as_array().into_iter().flatten().enumerate() {
                 let Some(mut u) = t.as_object().cloned() else { continue };
-                let tier = i as u64 + 1;
+                let tier = u.get("tier").and_then(Value::as_u64).unwrap_or(i as u64 + 1);
                 let id = format!("uu_{unit}_{tier}");
                 let (k, lo, hi, t0) = if tier == 1 { (0.8, 300.0, 1400.0, 20.0) } else { (1.25, 500.0, 2200.0, 30.0) };
                 let cost = u.get("cost").and_then(Value::as_f64).unwrap_or_else(|| round50((unit_cost * k).clamp(lo, hi)));
@@ -206,8 +207,10 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
                 u.insert("cost".into(), cost.into());
                 u.insert("time".into(), time.into());
                 u.entry("tags").or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(needs) = last.replace(id.clone()) {
+                    u.insert("needs".into(), Value::String(needs));
+                }
                 if tier > 1 {
-                    u.insert("needs".into(), format!("uu_{unit}_{}", tier - 1).into());
                     if let Some(adv) = tech["advanced"][&f].as_str() {
                         u.insert("req".into(), adv.into());
                     }

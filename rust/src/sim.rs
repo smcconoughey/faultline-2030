@@ -3106,8 +3106,13 @@ impl Game {
     }
 
     /// Whether `owner`'s general has this unit at all (`gen` in the catalog).
+    /// Scripted missions and armies without a general have the whole roster,
+    /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
-        def["gen"].as_str().is_none_or(|g| self.players[owner].general == g)
+        let Some(g) = def["gen"].as_str() else { return true };
+        let mine = self.players[owner].general.as_str();
+        let signature = || data::GameCatalog::embedded().general(g).is_some_and(|g| g["sig"] == def["id"]);
+        mine == g || ((mine.is_empty() || self.no_openings) && !signature())
     }
 
     /// Whether `owner` may start another one: the right general, and under

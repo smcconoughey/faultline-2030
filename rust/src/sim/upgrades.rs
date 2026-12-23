@@ -17,7 +17,7 @@
 //! - `cap`: hauler capacity multiplier.
 //! - `spy`: spy balloon payload level (see `airships.rs`).
 //!
-//! Tier II upgrades name a `needs` upgrade and a `req` building role.
+//! An upgrade can name a `needs` upgrade and a `req` building role.
 use super::*;
 
 /// Effects from upgrades that are not a [`UnitSpec`] stat. Multipliers are

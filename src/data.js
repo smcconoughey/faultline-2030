@@ -377,6 +377,17 @@ sig('k_m1991', 'k_arty', 'factory', 1.4, 'M-1991', 'Heavy rocket launcher', 'Twe
 sig('k_md500', 'k_storm', 'airfield', 2, 'MD 500', 'Disguised raider helicopter', 'One of the American helicopters bought through a front company in the 1980s and painted like the enemy\'s. Disguise: enemies further than 10 m away hold their fire until it shoots, unless a detector has found it.', { disg: 10, hp: 260, speed: 19, cost: 900, time: 11, fly: true, alt: 8, armor: 'air', r: 1.8, mk: 'heli', mo: { type: 'md500' }, tags: ['air', 'heli'], w: W('missile', 88, 20, 2.8, { proj: 'missile' }), w2: W('bullet', 10, 16, .2, { proj: 'tracer' }) });
 sig('k_hs17', 'k_missile', 'factory', .5, 'Hwasong-17', 'Strategic missile carrier', 'The eleven-axle launcher and its giant missile. One warhead every 80 s, from almost anywhere on the map, and nothing can shoot it down. You may own one. Needs an Academy of Defence Science.', { req: 'tech', one: 1, hp: 700, speed: 5, cost: 4500, time: 45, r: 3, mk: 'truck', mo: { type: 'hwasong17' }, tags: ['veh', 'arty'], w: W('arty', 1300, 130, 80, { proj: 'scud', splash: 13, minRange: 34, nopd: 1, burn: [9, 40, 14] }) });
 
+/* Units that only their best-fitting general fields; the rest of the roster is shared. `only` lists all of a general's own units, the signature first. */
+const OWN = {
+  c_air: ['c_f35', 'c_cca'], c_armor: ['c_guardian'], c_ops: ['c_gunship', 'c_valor'],
+  m_tank: ['m_armata'], m_arty: ['m_smerch'], m_air: ['m_j20', 'm_hive'],
+  a_swarm: ['a_shahed'], a_demo: ['a_vbied', 'a_sapper'], a_ghost: ['a_van'],
+  b_armour: ['b_ajax', 'b_mlrs'], b_air: ['b_f35b'], b_sf: ['b_sas'],
+  r_tank: ['r_t14'], r_arty: ['r_tos', 'r_geran'], r_vdv: ['r_spetsnaz', 'r_atlant'],
+  k_arty: ['k_kn25'], k_storm: ['k_storm', 'k_an2'], k_missile: ['k_hwasong'],
+};
+for (const g in OWN) { GENERALS[g].only = [GENERALS[g].sig, ...OWN[g]]; for (const id of OWN[g]) if (U[id]) U[id].gen = g; }
+
 const BR = {
   hq: { size: 6, hp: 12000, cost: 2500, time: 50, power: 5, sight: 40 },
   power: { size: 4, hp: 2500, cost: 700, time: 14, power: 6 },
