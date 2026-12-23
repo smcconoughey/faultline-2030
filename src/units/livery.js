@@ -62,7 +62,7 @@ const bounds = (b, part) => { const B = new THREE.Box3(), q = new THREE.Box3(), 
 
 /* aerials with a flag: [x, z] as shares of the part's half-width and half-length from its middle, staff height, flag width */
 const AERIAL = {
-  c_abrams: ['turret', .62, -.72, 1.25, .8], c_humvee: ['body', .7, -.86, 1.3, .6], c_bradley: ['turret', .55, -.6, 1.0, .62], b_challenger: ['turret', -.6, -.74, 1.25, .8], b_jackal: ['body', .6, -.86, 1.35, .62], b_warrior: ['turret', .5, -.6, 1.0, .62],
+  c_abrams: ['turret', .62, -.72, 1.25, .8], c_abv: ['turret', .66, -.93, 1.5, .8], b_rch: ['turret', -.5, -.82, 1.25, .8], b_bush: ['body', .5, -.6, 1.35, .62], c_humvee: ['body', .7, -.86, 1.3, .6], c_bradley: ['turret', .55, -.6, 1.0, .62], b_challenger: ['turret', -.6, -.74, 1.25, .8], b_jackal: ['body', .6, -.86, 1.35, .62], b_warrior: ['turret', .5, -.6, 1.0, .62],
   m_armata: ['turret', .55, -.72, 1.2, .74], m_command: ['body', -.6, -.8, 1.3, .66], m_t90: ['turret', .6, -.7, 1.1, .7], r_t14: ['turret', .5, -.8, 1.2, .74], r_t90m: ['turret', .55, -.72, 1.1, .7], r_tigr: ['body', .65, -.86, 1.3, .6], r_t72: ['turret', .5, -.7, 1.0, .62],
   k_chonma: ['turret', .55, -.74, 1.2, .74], k_pokpung: ['turret', .55, -.72, 1.1, .7], a_technical: ['body', .72, -.62, 1.5, .8], a_t55: ['turret', .55, -.7, 1.2, .8], a_scud: ['body', .7, .55, 1.0, .6],
 };
