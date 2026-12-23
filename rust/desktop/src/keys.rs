@@ -509,6 +509,10 @@ pub fn screen(ui: &mut egui::Ui, screen: Rect) -> bool {
             if hs[col] > 0.0 && hs[col] + tall(n) * 0.6 > fill_to && col + 1 < cols {
                 col += 1;
             }
+            // The short last section goes wherever there is most room.
+            if first + n == N {
+                col = (0..cols).min_by(|a, b| hs[*a].total_cmp(&hs[*b])).unwrap_or(col);
+            }
             let x = origin.x + col as f32 * (cw + gap);
             let y = origin.y + hs[col];
             let p = ui.painter().clone();
