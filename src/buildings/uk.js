@@ -431,12 +431,12 @@ function wire(b) {
   b.meta.h = 1.4;
 }
 function mgnest(b) {
-  /* GPMG on a tripod in a round pit, turfed bank and half a net */
+  /* heavy machine gun on a tripod in a round pit behind a turfed bank */
   b.lathe([[1.15, 0], [1.95, 0], [1.72, .42], [1.4, .56], [1.2, .5]], 0, G, 0, LAWN, { axis: 'y', seg: 24, rough: 1, crease: 1 }); b.cyl(1.2, .04, 0, G + .02, 0, 0x7a6a4e, { seg: 20 }); P(b, 0, 0, 0, () => { bagRing(b, 1.24, -2.3, 2.3, 4); bagRing(b, 1.5, -1.1, 1.1, 1, .5); });
   b.at(-.62, G, -.72, .5, () => { for (let i = 0; i < 3; i++) b.box(.3, .2, .16, (i % 2) * .34, .1 + (i > 1 ? .2 : 0), 0, OD, { bevel: 0 }); }); for (const s of [-1, 1]) b.at(s * 1.0, G + .78, .78, s * .9, () => b.box(.62, .06, .32, 0, .02, 0, 't', { bevel: .015 }));
-  const gz = .12, Y = G + 1.0; b.part('turret', [0, Y, gz]); b.at(0, G, gz, 0, () => { for (let k = 0; k < 3; k++) rod(b, [0, .92, 0], [Math.sin(k * TAU / 3 + PI) * .48, .05, Math.cos(k * TAU / 3 + PI) * .48], .03, 'm', 5); b.box(.17, .08, .28, 0, .94, .03, 'd'); b.at(0, -.13, -.7, 0, () => crewGunner(b, 'b_rifle', 0, 0, 0, [1.1, .33])); });
-  b.part('barrel', [0, Y, gz], 'turret'); b.at(0, G, gz, 0, () => { b.box(.1, .13, .46, 0, 1.02, .02, 'k'); b.box(.07, .12, .3, 0, 1.0, -.32, 'd'); b.lathe([[.03, 0], [.03, .5], [.02, .52], [.02, .78], [.034, .8], [.034, .92], [.014, .92]], 0, 1.03, .24, 'k', { seg: 8, metal: .7 }); b.cyl(.014, .5, 0, .98, .5, 'm', { rx: HP, seg: 5 }); b.box(.13, .15, .18, -.13, .98, .04, OD); b.box(.03, .07, .03, 0, 1.13, .12, 'k'); });
-  b.meta.muzzle = [0, Y + .03, gz + 1.17]; b.meta.recoil = .03; b.meta.h = 1.5;
+  const gz = .12, Y = G + 1.0; b.part('turret', [0, Y, gz]); b.at(0, G, gz, 0, () => { for (let k = 0; k < 3; k++) rod(b, [0, .92, 0], [Math.sin(k * TAU / 3 + PI) * .48, .05, Math.cos(k * TAU / 3 + PI) * .48], .045, 'm', 5); b.box(.24, .1, .36, 0, .92, .03, 'd'); b.at(0, -.13, -.7, 0, () => crewGunner(b, 'b_rifle', 0, 0, 0, [1.1, .33])); });
+  b.part('barrel', [0, Y, gz], 'turret'); b.at(0, G, gz, 0, () => { b.box(.17, .22, .66, 0, 1.02, -.02, 'k'); b.box(.2, .1, .34, 0, 1.16, -.02, 'd'); b.lathe([[.06, 0], [.06, .34], [.038, .37], [.038, .86], [.058, .88], [.058, 1.0], [.024, 1.0]], 0, 1.03, .3, 'k', { seg: 8, metal: .7 }); b.box(.2, .24, .32, -.2, .98, .02, OD); for (const s of [-1, 1]) { b.box(.42, .5, .045, s * .3, 1.16, .3, 'p', { ry: s * .28, bevel: .01 }); rod(b, [s * .05, 1.03, -.34], [s * .05, 1.03, -.48], .018, 'k', 4); } });
+  b.meta.muzzle = [0, Y + .03, gz + 1.3]; b.meta.recoil = .03; b.meta.h = 1.5;
 }
 
 /* ---------- equipment support park ---------- */
@@ -460,7 +460,7 @@ function uor(b) {
   /* recovery lorry, spares, netted stores */
   P(b, .3, 3.0, -1.0, () => { lorry(b, 1); b.box(.4, .5, .4, 0, 1.2, .4, YEL); bar(b, [0, 1.4, .4], [0, 2.6, -1.9], .16, .2, YEL); rod(b, [0, 2.55, -1.85], [0, 1.4, -2.0], .015, 'k', 3); b.box(.16, .2, .12, 0, 1.3, -2.0, YEL); });
   P(b, -3.3, 3.5, 0, () => { b.at(-.6, 0, -.3, 0, () => pallet(b, CRATE, .8)); b.at(.6, 0, -.3, .1, () => pallet(b, 0x6b7a4a, .9)); b.at(-.5, 0, .85, 0, () => tires(b, 4, .36)); b.at(.6, 0, .85, 0, () => tires(b, 3, .36)); camnet(b, 3.0, 2.6, 2.2, { edge: 1.5 }); });
-  P(b, 3.4, 3.85, HP, () => { container(b, 0x3f5a3a, 3.0); b.at(0, 1.6, 0, 0, () => container(b, 0x8a4a34, 3.0)); }); P(b, 4.6, 2.75, 0, () => flag(b, 4.2, 1.3)); P(b, -4.75, .8, HP, () => light(b, 4.0)); P(b, 1.0, 4.7, PI, () => light(b, 4.0)); bwall(b, 2.2, -1.0, 4.8, 0, .5); P(b, 1.5, -4.6, 0, () => { drum(b, 0, 0, RED); drum(b, .64, 0, 0x4c5d33); });
+  P(b, 3.4, 3.95, HP, () => { container(b, 0x3f5a3a, 3.0); b.box(1.1, .05, 1.8, 0, 1.63, 0, 't', { bevel: .015 }); }); P(b, 4.6, 2.75, 0, () => flag(b, 4.2, 1.3)); P(b, -4.75, .8, HP, () => light(b, 4.0)); P(b, 1.0, 4.7, PI, () => light(b, 4.0)); bwall(b, 2.2, -1.0, 4.8, 0, .5); P(b, 1.5, -4.6, 0, () => { drum(b, 0, 0, RED); drum(b, .64, 0, 0x4c5d33); });
   b.meta.h = 3.6;
 }
 

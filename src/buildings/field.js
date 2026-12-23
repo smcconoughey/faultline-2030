@@ -54,7 +54,7 @@ function derrick(b, S) {
   b.at(-1.72, T, -.9, 0, () => { b.lathe([[.001, -1.0], [.28, -.92], [.4, -.7], [.4, .7], [.28, .92], [.001, 1.0]], 0, .7, 0, TNK, { seg: 16, rough: .4 }); for (const z of [-.5, .5]) b.box(.6, .4, .14, 0, .2, z, IRON); b.cyl(.41, .3, 0, .7, 0, 't', { rx: HP, seg: 16 }); b.cyl(.06, .5, 0, 1.3, .4, IRON, { seg: 6 }); });
   for (const z of [-1.5, .22]) b.at(1.72, T, z, 0, () => { b.lathe([[.66, 0], [.66, 1.7], [.6, 1.76], [.24, 1.92], [.001, 1.94]], 0, 0, 0, TNK, { axis: 'y', seg: 20, rough: .5, crease: .4 }); b.cyl(.672, .32, 0, 1.3, 0, 't', { seg: 20 }); for (const y of [.06, .7]) b.cyl(.68, .05, 0, y, 0, STL, { seg: 20 }); b.cyl(.13, .12, 0, 1.96, 0, IRON, { seg: 8 }); if (z > 0) b.at(0, 0, .64, 0, () => ladder(b, 1.75, .3)); }); b.at(1.72, T + 1.78, -.64, 0, () => b.box(.5, .05, .7, 0, 0, 0, IRON, FLAT));
   b.tube([[-.35, T + .68, 2.36], [-1.0, T + .16, 2.1], [-1.72, T + .14, 1.3], [-1.72, T + .4, .1]], .07, REDP, { seg: 6 }); b.tube([[.35, T + .68, 2.36], [1.1, T + .14, 2.1], [1.72, T + .14, 1.5], [1.72, T + .3, .86]], .07, STL, { seg: 6 }); b.at(1.6, T, 2.2, -.5, () => { b.box(.1, 1.0, .1, 0, .5, 0, IRON, FLAT); b.box(.6, .7, .24, 0, 1.2, 0, STL, { bevel: .03 }); b.box(.12, .12, .04, .12, 1.34, .13, lamp(0x60ff90), FLAT); });
-  b.at(-S * .48, .2, S * .48, 0, () => flag(b, 4.4, 1.5)); b.meta.h = 4.8;
+  b.at(-S * .47, .2, -S * .47, 0, () => flag(b, 4.8, 1.4)); b.meta.h = 4.8;
 }
 const rail2 = (b, pts, h) => wrail(b, pts, h, OCH);
 
@@ -74,7 +74,7 @@ function refinery(b) {
   b.box(11.7, .12, 11.7, 0, G - .02, 0, GRV, { rough: 1 }); for (const s of [-1, 1]) { b.box(11.7, .16, .16, 0, G + .06, s * 5.8, BLK, FLAT); b.box(.16, .16, 11.7, s * 5.8, G + .06, 0, BLK, FLAT); }
   /* fractionating columns on a concrete table, fired heater beside them */
   P(b, -3.5, -3.6, 0, () => { b.box(4.0, .3, 3.6, .2, .15, 0, BLK, { bevel: .04 }); b.at(-.9, .3, -.5, 0, () => column(b, .72, 9.6, 4)); b.at(1.0, .3, -.8, 0, () => column(b, .54, 7.4, 3)); b.at(.35, .3, 1.0, 0, () => column(b, .44, 5.4, 2)); b.tube([[-.9, 9.9, -.5], [-.9, 10.4, -.5], [-.1, 10.4, -.6], [.3, 9.0, -.7], [.3, 1.0, -.6]], .13, STL, { seg: 8, metal: .35 }); b.tube([[1.0, 7.8, -.8], [1.0, 8.2, -.8], [1.75, 8.0, -.6], [1.85, 6.0, -.4], [1.85, 1.0, -.4]], .11, OCH, { seg: 8 }); });
-  P(b, -4.35, -.35, 0, () => { b.box(2.0, 1.7, 1.9, 0, .95, 0, IRON, { bevel: .05 }); b.loft([{ at: 1.8, pts: rect(1.9, 1.8) }, { at: 2.6, pts: rect(.8, .8) }], 0, 0, 0, STL, { axis: 'y', crease: .3 }); b.cyl(.36, 3.4, 0, 4.2, 0, STL, { seg: 14, rt: .85, metal: .3 }); for (const y of [3.4, 5.4]) b.cyl(.38, .24, 0, y, 0, REDP, { seg: 14 }); for (let i = 0; i < 3; i++) b.box(.34, .3, .04, -.55 + i * .55, .6, .97, lamp(0xff8a30), FLAT); });
+  P(b, -4.35, -.35, 0, () => { b.box(2.0, 1.7, 1.9, 0, .95, 0, IRON, { bevel: .05 }); b.loft([{ at: 1.8, pts: rect(1.9, 1.8) }, { at: 2.6, pts: rect(.8, .8) }], 0, 0, 0, STL, { axis: 'y', crease: .3 }); b.cyl(.36, 3.4, 0, 4.2, 0, STL, { seg: 14, rt: .85, metal: .3 }); for (const y of [3.4, 5.4]) b.cyl(.38, .24, 0, y, 0, IRON, { seg: 14 }); for (let i = 0; i < 3; i++) b.box(.34, .3, .04, -.55 + i * .55, .6, .97, lamp(0xff8a30), FLAT); });
   /* tank farm inside a bund */
   P(b, 3.0, -3.0, 0, () => { for (const [x, z] of [[-1.35, -1.25], [1.45, -1.25], [.05, 1.15]]) b.at(x, 0, z, 0, () => store(b, 1.22, 2.5)); for (const s of [-1, 1]) { b.box(5.6, .5, .18, 0, .25, s * 2.7, BLK, { bevel: .03 }); b.box(.18, .5, 5.4, s * 2.75, .25, 0, BLK, { bevel: .03 }); } });
   /* pressure spheres */

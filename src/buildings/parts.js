@@ -30,7 +30,7 @@ export function runway(b, S) {
 export function camnet(b, w, d, h, o = {}) {
   const e = o.edge ?? .5, hf = (u, v) => { const m = Math.max(Math.abs(u), Math.abs(v)); return e + (h - e) * (1 - m ** 4) * (.94 + .06 * Math.cos(u * 6.3) * Math.cos(v * 5.2)) + .02 * Math.sin(u * 11 + v * 7); };
   sheet(b, w, d, hf, [0xffffff, 0, 1, 0, 0, 1, 8], { nx: 12, nz: 9, jag: .03, surf: 'fabric' });
-  for (let i = 0, n = Math.round(w * d * 2.2); i < n; i++) { const u = -.78 + (i * 37 % 29) / 18, v = -.78 + (i * 53 % 31) / 19.2; b.box(.2 + (i % 3) * .1, .02, .13 + (i % 2) * .1, u * w / 2, hf(u, v) + .025, v * d / 2, [0x55673a, 0x2c3320, 0x6d7a45, 0x3f4f2b][i % 4], { ry: i * 1.3, rx: v * .3, rz: -u * .3, rough: 1, bevel: 0 }); }
+  for (let i = 0, n = Math.round(w * d * 2.2); i < n; i++) { const u = -.66 + (i * 37 % 29) / 21.4, v = -.66 + (i * 53 % 31) / 22.8; b.box(.2 + (i % 3) * .1, .02, .13 + (i % 2) * .1, u * w / 2, hf(u, v) + .025, v * d / 2, [0x55673a, 0x2c3320, 0x6d7a45, 0x3f4f2b][i % 4], { ry: i * 1.3, rx: v * .3, rz: -u * .3, rough: 1, bevel: 0 }); }
   for (const [x, z] of [[-.42, -.4], [.42, -.4], [-.42, .4], [.42, .4]]) { b.cyl(.035, h * .86, x * w, h * .43, z * d, WOOD, { seg: 5 }); rod(b, [x * w, h * .7, z * d], [x * w * 1.24, 0, z * d * 1.24], .01, 0xcfc8a8, 3); }
 }
 /* white railing: posts, top rail, one lower rail */
