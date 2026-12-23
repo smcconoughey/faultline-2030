@@ -20,7 +20,9 @@ pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
 pub const SURF_SCALE: [f32; 11] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5];
 
 fn gunzip(b: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
+    // The stream ends with its unpacked size.
+    let size = b.last_chunk().map_or(0, |n| u32::from_le_bytes(*n));
+    let mut out = Vec::with_capacity(size as usize);
     GzDecoder::new(b).read_to_end(&mut out).expect("embedded asset is valid gzip");
     out
 }
@@ -49,6 +51,28 @@ impl<'a> Rd<'a> {
     }
     fn f32(&mut self) -> f32 {
         f32::from_le_bytes(self.take(4).try_into().unwrap())
+    }
+    fn varint(&mut self) -> u32 {
+        let (mut v, mut k) = (0, 0);
+        loop {
+            let b = self.u8();
+            v |= u32::from(b & 127) << k;
+            if b < 128 {
+                return v;
+            }
+            k += 7;
+        }
+    }
+    /// Indices stored as the distance back from the next unseen vertex
+    /// (`packIdx` in tools/lods.js).
+    fn indices(&mut self, n: usize, out: &mut Vec<u32>, map: impl Fn(u32) -> u32) {
+        let mut next = 0;
+        out.extend((0..n).map(|_| {
+            let d = self.varint();
+            let i = next - d;
+            next += u32::from(d == 0);
+            map(i)
+        }));
     }
     fn str(&mut self) -> String {
         let n = self.u32() as usize;
@@ -104,65 +128,252 @@ pub struct Models {
     pub by_id: HashMap<String, usize>,
     /// Every part of every model: (first index, index count, base vertex).
     pub flat: Vec<(u32, u32, i32)>,
+    /// Its two simplified levels: (first index, index count) into the same
+    /// vertices.
+    pub lods: Vec<[(u32, u32); 2]>,
+    /// How far, metres, each level is off the full model.
+    pub errs: Vec<[f32; 2]>,
+    /// A sphere round each part.
+    pub balls: Vec<(Vec3, f32)>,
+    /// Figures split at the joints, and which one starts at each part.
+    pub figures: Vec<Figure>,
+    pub figure_at: Vec<Option<u16>>,
+}
+
+/// A person in several parts, with stand-ins for some of them joined up in
+/// the pose as modelled: for anyone small on screen who is close to it.
+pub struct Figure {
+    pub parts: usize,
+    /// Widest join first.
+    pub joins: Vec<Join>,
+}
+pub struct Join {
+    /// Entry in `Models::flat`, drawn with the transform of the first member.
+    pub part: u32,
+    /// Its parts, counted from the figure's first, and where each sits from
+    /// the first member.
+    pub members: Vec<(usize, Vec3)>,
 }
 impl Models {
+    /// Index range and base vertex of a part at a level of detail (0 full).
+    pub fn mesh(&self, part: u32, level: u8) -> (u32, u32, i32) {
+        let (first, count, base) = self.flat[part as usize];
+        match level {
+            0 => (first, count, base),
+            l => {
+                let (first, count) = self.lods[part as usize][l as usize - 1];
+                (first, count, base)
+            }
+        }
+    }
+    fn sized(vertices: usize, indices: usize) -> Self {
+        Self {
+            vertices: Vec::with_capacity(vertices),
+            indices: Vec::with_capacity(indices),
+            list: Vec::new(),
+            by_id: HashMap::new(),
+            flat: Vec::new(),
+            lods: Vec::new(),
+            errs: Vec::new(),
+            balls: Vec::new(),
+            figures: Vec::new(),
+            figure_at: Vec::new(),
+        }
+    }
+    /// Join up the parts of every figure, from their smallest versions.
+    fn join_figures(&mut self) {
+        self.figure_at.resize(self.flat.len(), None);
+        for k in 0..self.list.len() {
+            let m = &self.list[k];
+            if m.meta.get("rig").is_none() {
+                continue;
+            }
+            // What a crew carries comes and goes: never joined.
+            let whole: Vec<&str> = m.parts.iter().map(|p| p.name.as_str()).filter(|n| !matches!(*n, "gear" | "slung")).collect();
+            let upper: Vec<&str> = whole.iter().copied().filter(|n| !n.starts_with("leg") && !n.starts_with("shin")).collect();
+            let sets: Vec<Vec<(usize, Vec3)>> = [whole, upper, vec!["legL", "shinL"], vec!["legR", "shinR"]]
+                .iter()
+                .filter_map(|names| {
+                    let at: Vec<usize> = names.iter().filter_map(|n| m.part(n)).collect();
+                    let root = m.parts[*at.first()?].pivot;
+                    (at.len() > 1).then(|| at.iter().map(|&i| (i, m.parts[i].pivot - root)).collect())
+                })
+                .collect();
+            let (first, parts) = (m.first, m.parts.len());
+            let joins = sets
+                .into_iter()
+                .map(|members| {
+                    let (from, base) = (self.indices.len() as u32, self.vertices.len() as i32);
+                    let mut new: HashMap<i32, u32> = HashMap::new();
+                    for &(i, off) in &members {
+                        let (at, n, b) = self.mesh(first + i as u32, 2);
+                        for j in at..at + n {
+                            let v = b + self.indices[j as usize] as i32;
+                            let to = *new.entry(v).or_insert_with(|| {
+                                let mut c = self.vertices[v as usize];
+                                c.pos = (Vec3::from(c.pos) + off).into();
+                                self.vertices.push(c);
+                                (self.vertices.len() as i32 - 1 - base) as u32
+                            });
+                            self.indices.push(to);
+                        }
+                    }
+                    let n = self.indices.len() as u32 - from;
+                    self.flat.push((from, n, base));
+                    self.lods.push([(from, n); 2]);
+                    self.errs.push(self.errs[first as usize]);
+                    Join { part: self.flat.len() as u32 - 1, members }
+                })
+                .collect();
+            self.figure_at[first as usize] = Some(self.figures.len() as u16);
+            self.figures.push(Figure { parts, joins });
+        }
+        self.figure_at.resize(self.flat.len(), None);
+    }
+    /// Take over the models of another pack.
+    fn append(&mut self, m: Models) {
+        let (v, i, p, n) = (self.vertices.len() as i32, self.indices.len() as u32, self.flat.len() as u32, self.list.len());
+        self.vertices.extend_from_slice(&m.vertices);
+        self.indices.extend_from_slice(&m.indices);
+        self.flat.extend(m.flat.iter().map(|f| (f.0 + i, f.1, f.2 + v)));
+        self.lods.extend(m.lods.iter().map(|l| l.map(|l| (l.0 + i, l.1))));
+        self.errs.extend(m.errs);
+        self.balls.extend(m.balls);
+        self.by_id.extend(m.by_id.into_iter().map(|(k, at)| (k, at + n)));
+        self.list.extend(m.list.into_iter().map(|mut m| {
+            m.first += p;
+            for part in &mut m.parts {
+                part.first += i;
+                part.base += v;
+            }
+            m
+        }));
+    }
+    /// Spheres of the parts that have none yet, and full models standing in
+    /// for the levels of those made here rather than at export.
+    fn balls(&mut self) {
+        for (k, &(first, count, base)) in self.flat.iter().enumerate().skip(self.balls.len()) {
+            if k >= self.lods.len() {
+                self.lods.push([(first, count); 2]);
+                self.errs.push([0.0; 2]);
+            }
+            let used = &self.indices[first as usize..(first + count) as usize];
+            let Some(&end) = used.iter().max() else {
+                self.balls.push((Vec3::ZERO, 0.0));
+                continue;
+            };
+            let vs = &self.vertices[base as usize..][..=end as usize];
+            let (lo, hi) = vs.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), v| (a.min(v.pos.into()), b.max(v.pos.into())));
+            let c = (lo + hi) * 0.5;
+            let r = vs.iter().map(|v| c.distance_squared(v.pos.into())).fold(0.0, f32::max).sqrt();
+            self.balls.push((c, r));
+        }
+    }
     pub fn get(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
     }
 }
 
+/// Read a run of models (`exportModels` in tools/rust-geo-entry.js).
+fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
+    let mut r = Rd { b: raw, at: 0 };
+    let mut out = Models::sized(nv, ni);
+    while r.at < raw.len() {
+        let id = r.str();
+        let meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+        let np = r.u16() as usize;
+        let errs = [r.f32(), r.f32()];
+        let first_part = out.flat.len() as u32;
+        let mut parts = Vec::with_capacity(np);
+        let (mut top, mut radius) = (0.0f32, 0.0f32);
+        for _ in 0..np {
+            let name = r.str();
+            let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
+            let parent = r.i16();
+            let scale = r.f32();
+            let nv = r.u32() as usize;
+            let base = out.vertices.len() as i32;
+            // Vertices come by column, each byte as its change from the
+            // vertex before.
+            let cols: Vec<&[u8]> = (0..24).map(|_| r.take(nv)).collect();
+            let mut v = [0u8; 24];
+            // Parts hang off their parent's pivot: their world origin is
+            // `pivot`, so the model-space point is local + pivot.
+            out.vertices.extend((0..nv).map(|i| {
+                for (b, c) in v.iter_mut().zip(&cols) {
+                    *b = b.wrapping_add(c[i]);
+                }
+                let q = |o: usize| i16::from_le_bytes([v[o], v[o + 1]]) as f32 * scale;
+                let pos = [q(0), q(2), q(4)];
+                top = top.max(pos[1] + pivot.y);
+                radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
+                ModelVertex {
+                    pos,
+                    nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
+                    col: [v[10], v[11], v[12], v[17]],
+                    mat: [v[13], v[14], v[15], v[16]],
+                    uv: [u16::from_le_bytes([v[18], v[19]]), u16::from_le_bytes([v[20], v[21]])],
+                    kind: [v[9], 0, 0, 0],
+                }
+            }));
+            let first = out.indices.len() as u32;
+            let ni = r.u32() as usize;
+            r.indices(ni, &mut out.indices, |i| i);
+            out.flat.push((first, ni as u32, base));
+            // Simplified levels: which of the part's vertices they use,
+            // then triangles on those.
+            out.lods.push([0, 1].map(|_| {
+                let n = r.u32();
+                let mut last = 0u32;
+                let used: Vec<u32> = (0..r.varint())
+                    .map(|_| {
+                        let d = r.varint();
+                        last = last.wrapping_add(if d & 1 == 1 { (d / 2 + 1).wrapping_neg() } else { d / 2 });
+                        last
+                    })
+                    .collect();
+                let first = out.indices.len() as u32;
+                r.indices(n as usize, &mut out.indices, |i| used[i as usize]);
+                (first, n)
+            }));
+            out.errs.push(errs);
+            parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
+        }
+        let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
+        out.by_id.insert(id, out.list.len());
+        out.list.push(Model { parts, first: first_part, meta, top, radius });
+    }
+    out.balls();
+    out
+}
+
 pub fn models() -> &'static Models {
     static M: OnceLock<Models> = OnceLock::new();
     M.get_or_init(|| {
-        let raw = gunzip(MODELS_GZ);
-        let mut r = Rd { b: &raw, at: 4 };
-        let n = r.u32() as usize;
-        let mut out = Models { vertices: Vec::new(), indices: Vec::new(), list: Vec::with_capacity(n), by_id: HashMap::new(), flat: Vec::new() };
-        for _ in 0..n {
-            let id = r.str();
-            let meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
-            let np = r.u16() as usize;
-            let first_part = out.flat.len() as u32;
-            let mut parts = Vec::with_capacity(np);
-            let (mut top, mut radius) = (0.0f32, 0.0f32);
-            for _ in 0..np {
-                let name = r.str();
-                let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
-                let parent = r.i16();
-                let scale = r.f32();
-                let nv = r.u32() as usize;
-                let ni = r.u32() as usize;
-                let base = out.vertices.len() as i32;
-                // Parts hang off their parent's pivot: their world origin is
-                // `pivot`, so the model-space point is local + pivot.
-                for _ in 0..nv {
-                    let v = r.take(24);
-                    let q = |o: usize| i16::from_le_bytes([v[o], v[o + 1]]) as f32 * scale;
-                    let pos = [q(0), q(2), q(4)];
-                    top = top.max(pos[1] + pivot.y);
-                    radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
-                    out.vertices.push(ModelVertex {
-                        pos,
-                        nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
-                        col: [v[10], v[11], v[12], v[17]],
-                        mat: [v[13], v[14], v[15], v[16]],
-                        uv: [u16::from_le_bytes([v[18], v[19]]), u16::from_le_bytes([v[20], v[21]])],
-                        kind: [v[9], 0, 0, 0],
-                    });
-                }
-                let first = out.indices.len() as u32;
-                let idx = r.take(ni * 4);
-                out.indices.extend(idx.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
-                out.flat.push((first, ni as u32, base));
-                parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
-            }
-            let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
-            out.by_id.insert(id, out.list.len());
-            out.list.push(Model { parts, first: first_part, meta, top, radius });
+        let t0 = std::time::Instant::now();
+        // A few gzip streams of whole models, unpacked side by side.
+        let mut r = Rd { b: MODELS_GZ, at: 4 };
+        let heads: Vec<[usize; 3]> = (0..r.u32()).map(|_| [0; 3].map(|_| r.u32() as usize)).collect();
+        let packs: Vec<(&'static [u8], [usize; 3])> = heads.iter().map(|&h| (r.take(h[0]), h)).collect();
+        let done: Vec<Models> = std::thread::scope(|s| {
+            let jobs: Vec<_> = packs.iter().map(|&(b, [_, nv, ni])| s.spawn(move || unpack(&gunzip(b), nv, ni))).collect();
+            jobs.into_iter().map(|j| j.join().expect("embedded models are valid")).collect()
+        });
+        let mut out = Models::sized(heads.iter().map(|h| h[1]).sum(), heads.iter().map(|h| h[2]).sum());
+        for m in done {
+            out.append(m);
         }
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
+        crate::strikes::add_models(&mut out);
+        // Levels for the ones made here, then the joined figures and their spheres.
+        out.balls();
+        out.join_figures();
+        out.balls();
+        if crate::meter::on() {
+            eprintln!("models: {} vertices, {} indices, {:.0} ms", out.vertices.len(), out.indices.len(), t0.elapsed().as_secs_f32() * 1000.0);
+        }
         out
     })
 }

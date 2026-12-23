@@ -18,26 +18,34 @@ mod assets3d;
 mod campaign;
 mod career;
 mod cat;
+mod cull;
 mod debrief;
 mod dressing;
 mod firewall;
 mod fx;
+mod gait;
 mod hosting;
 mod hud;
 mod icons;
+mod keys;
 mod looks;
 mod menu;
+mod meter;
 mod observe;
 mod replays;
 mod prefs;
 mod props;
+mod saves;
+mod soundscape;
 mod soundtrack;
+mod strikes;
 mod theme;
 mod people;
 mod trenches;
 mod update;
 mod view3d;
 mod ground;
+mod voice;
 mod weather;
 mod world;
 
@@ -77,6 +85,7 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     );
+    let _ = saves::flush();
     prefs::clean_exit();
     result
 }
@@ -112,7 +121,7 @@ impl Source {
 }
 
 /// One seat as the setup screen made it.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Seat {
     pub name: String,
     pub color: usize,
@@ -171,10 +180,15 @@ pub enum Overlay {
     Help,
     /// Options from the pause menu.
     Options,
+    Controls,
+    Save,
+    Load,
+    /// Leaving with progress that is not saved.
+    Leave,
 }
 
 /// Per-player match statistics for the after-action report.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub kills: u32,
     pub lost: u32,
@@ -192,7 +206,7 @@ pub struct Ended {
 }
 
 /// Camera like `R.cam` in render.js.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Cam {
     pub x: f32,
     pub z: f32,
@@ -265,6 +279,18 @@ pub struct Match {
     pub see_all: bool,
     /// Replay playback controls, when watching a replay.
     pub replay: Option<observe::ReplayCtl>,
+    /// This match in its saves and in the career, so it is counted once.
+    pub id: u64,
+    /// Ticks of the last autosave and of the last save the player made.
+    pub auto_at: u64,
+    pub saved_at: Option<u64>,
+    /// Quick save or load asked for by key.
+    pub ask: Option<keys::Action>,
+    /// The Save box: the name typed, and whether it just opened.
+    pub save_name: String,
+    pub save_new: bool,
+    /// Save on the way out: `true` closes the game too.
+    pub leaving: Option<bool>,
 }
 
 /// Frame rate and simulation pace over the last two seconds. `FL_PERF=<file>`
@@ -310,6 +336,7 @@ impl Perf {
             use std::io::Write;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                 let _ = writeln!(f, "{:.0}s  {}", self.started.elapsed().as_secs_f32(), self.line);
+                let _ = writeln!(f, "{}", meter::report());
             }
         }
         *self = Self { since: Instant::now(), frames: 0, ticks: 0, worst: 0.0, sim: 0.0, show: self.show, line: std::mem::take(&mut self.line), log: self.log.take(), started: self.started };
@@ -368,6 +395,7 @@ impl Match {
         let afloat = matches!(&c, Command::Unload { carrier, .. } if self.game().entities.get(carrier).is_some_and(|e| {
             faultline_core::sim::naval::is_naval(e) && !self.game().occupants(e).is_empty()
         }));
+        let asked = voice::ask(self.game(), me, &c);
         let r = match &mut self.src {
             Source::Local(g) => {
                 let rec = self.rec.get_or_insert_with(|| faultline_core::Recorder::start(g, false));
@@ -383,6 +411,7 @@ impl Match {
                 if placing {
                     audio::play(audio::Sfx::Place);
                 }
+                voice::ordered(self, asked);
                 true
             }
             Err(e) => {
@@ -414,6 +443,11 @@ impl Match {
                     }
                 };
                 self.msg(&text, MsgKind::Warn, Some("deny"));
+                if matches!(e, faultline_core::GameError::InsufficientCredits) {
+                    voice::refused(self, true);
+                } else if site.is_some() && !text.starts_with("Research") {
+                    voice::refused(self, false);
+                }
                 false
             }
         }
@@ -453,7 +487,7 @@ impl Match {
     pub fn step(&mut self) {
         let now = Instant::now();
         let raw = now.duration_since(self.last).as_secs_f32();
-        let dt = raw.min(0.1);
+        let dt = strikes::dev::dt(raw.min(0.1));
         self.last = now;
         self.perf.frame(raw);
         let mut notes: Vec<(String, MsgKind)> = Vec::new();
@@ -592,6 +626,7 @@ impl Match {
             && !self.src.online();
         if frozen {
             self.acc = 0.0;
+            self.perf.ticks(0, 0.0, self.speed, self.src.game().entities.len());
             return;
         }
         if observe::seeking(self) {
@@ -638,6 +673,7 @@ impl Match {
             campaign::sync(self);
         }
         let units = self.src.game().entities.len();
+        meter::since(meter::Stage::Sim, sim_start);
         self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
     }
     /// Run `ticks` simulation steps at once (developer hook).
@@ -662,6 +698,7 @@ impl Match {
             self.after_tick();
             self.world.fx_events.clear();
         }
+        self.auto_at = self.game().tick;
         if self.camp.is_some() {
             campaign::sync(self);
         }
@@ -715,6 +752,7 @@ impl Match {
                     | faultline_core::GameEvent::RoundDown { .. }
                     | faultline_core::GameEvent::RoundLanded { .. }
                     | faultline_core::GameEvent::Blast { .. }
+                    | faultline_core::GameEvent::PowerActivated { .. }
                     | faultline_core::GameEvent::Smoke { .. }
                     | faultline_core::GameEvent::Spoofed { .. }
                     | faultline_core::GameEvent::Salvaged { .. }
@@ -727,12 +765,15 @@ impl Match {
             }
             if !self.quiet {
                 audio::on_event(self, &ev);
+                soundtrack::on_event(self, &ev);
+                voice::on_event(self, &ev);
             }
             hud::on_event(self, ev);
         }
         if !self.quiet {
             self.under_attack();
             self.watch_builds();
+            voice::watch(self);
         }
     }
 
@@ -776,12 +817,14 @@ impl Match {
                 && tick > 0
                 && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
         });
-        if let Some((x, z)) = hit.map(|e| (e.x, e.z)) {
+        if let Some((x, z, building)) = hit.map(|e| (e.x, e.z, e.kind == faultline_core::EntityKind::Building)) {
             self.warned = Some(tick);
             self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
-            self.msg("Under attack! Press Space to look.", MsgKind::Warn, None);
-            self.alert_ping(x, z, theme::hex(0xff4030));
+            let look = keys::cap(keys::Action::LastAlert).map_or(String::new(), |k| format!(" Press {k} to look."));
+            self.msg(&format!("Under attack!{look}"), MsgKind::Warn, None);
+            self.alert_ping(x, z, theme::alarm());
             audio::play(audio::Sfx::Alert);
+            voice::base_attack(self, building);
         }
     }
 }
@@ -797,6 +840,8 @@ pub enum Screen {
     Options,
     Campaign,
     Replays,
+    Saves,
+    Controls,
     Match,
 }
 
@@ -824,6 +869,9 @@ pub struct App {
     pub replay_list: Option<Vec<replays::Entry>>,
     /// Shown on the Replays screen (a replay that would not open).
     pub replay_note: Option<String>,
+    /// The same for saved games.
+    pub save_list: Option<Vec<saves::Entry>>,
+    pub save_note: Option<String>,
 }
 
 impl App {
@@ -869,7 +917,7 @@ impl App {
         let mut app = Self {
             art: art::Art::default(),
             screen: Screen::Menu,
-            setup: menu::Setup::new("starfall"),
+            setup: menu::Setup::last().unwrap_or_else(|| menu::Setup::new("starfall")),
             career: career::CareerFile::load(),
             m: None,
             demo: None,
@@ -880,6 +928,8 @@ impl App {
             lan_setup: false,
             replay_list: None,
             replay_note: None,
+            save_list: None,
+            save_note: None,
             gfx_note: None,
             camp_save: campaign::Save::load(),
             camp_pick: 0,
@@ -917,6 +967,8 @@ impl App {
                 "credits" => app.screen = Screen::Credits,
                 "record" => app.screen = Screen::Record,
                 "campaign" => app.screen = Screen::Campaign,
+                "saves" => app.screen = Screen::Saves,
+                "controls" => app.screen = Screen::Controls,
                 _ => {}
             }
         }
@@ -940,6 +992,20 @@ impl App {
                 }
                 if let Some(seat) = std::env::var("FL_VIEW").ok().and_then(|v| v.parse::<usize>().ok()) {
                     observe::view_as(m, Some(seat));
+                }
+            }
+        }
+        // FL_LOAD=<file.flsave> opens a saved game (FL_SKIP runs it on).
+        if let Some(path) = std::env::var_os("FL_LOAD") {
+            let t = Instant::now();
+            match app.load_save(std::path::Path::new(&path)) {
+                Err(e) => eprintln!("load: {e}"),
+                Ok(()) => {
+                    eprintln!("loaded in {:.0?}", t.elapsed());
+                    let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    if let Some(m) = &mut app.m {
+                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    }
                 }
             }
         }
@@ -981,6 +1047,7 @@ impl App {
         // Developer hook: FL_OBSERVE=<map> starts a bots-only match to watch,
         // FL_SKIP=<seconds> fast-forwards it, FL_FOLLOW keeps the camera on the fighting.
         // FL_PLAY=<map> does the same with seat 0 played by you.
+        // FL_POWER=<id>@<x>,<z> calls a commander power there (see strikes::dev, with FL_STEP and FL_FILM).
         let play = std::env::var("FL_PLAY").ok();
         if let Some(map) = std::env::var("FL_OBSERVE").ok().or(play.clone()) {
             let mut s = menu::Setup::new(if map.is_empty() { "dustdevil" } else { &map });
@@ -1455,6 +1522,8 @@ impl App {
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                         m.sel = sel;
                     }
+                    // FL_PAUSE: start paused (with FL_SKIP, the same scene every run).
+                    m.paused |= std::env::var_os("FL_PAUSE").is_some();
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {
                         let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
@@ -1471,6 +1540,29 @@ impl App {
                     }
                 }
             }
+        }
+        // FL_SAVE=<name>[:<secs>] saves the match just set up, then runs it on
+        // for <secs>; with FL_LOAD's run it shows that a save carries on the same.
+        if let (Ok(v), Some(m)) = (std::env::var("FL_SAVE"), app.m.as_mut()) {
+            let (name, secs) = v.split_once(':').unwrap_or((&v, "0"));
+            menu::feed_tracker(m, &mut app.career);
+            if let Err(e) = saves::save(m, &app.career, saves::Kind::Named, name) {
+                eprintln!("save: {e}");
+            }
+            if let Some((_, _, Err(e))) = saves::flush() {
+                eprintln!("save: {e}");
+            }
+            m.fast_forward(secs.parse::<u32>().unwrap_or(0) * faultline_core::TICKS_PER_SECOND);
+        }
+        if let (true, Some(m)) = (std::env::var_os("FL_PRINT").is_some(), app.m.as_mut()) {
+            menu::feed_tracker(m, &mut app.career);
+            let st = &m.stats[m.me];
+            let trk = app.career.trk.as_ref().map(|t| (t.kills, t.value, t.lost, t.moments.len(), t.units.len()));
+            eprintln!(
+                "tick {} print {:016x} replay {:?} stats {} {} {} {} {:?} tracker {trk:?} progress {:?}",
+                m.game().tick, m.game().fingerprint(), m.rec.as_ref().map(|r| (r.start_tick(), r.ticks())),
+                st.kills, st.lost, st.earned, st.spent, st.hist.last(), app.career.progress()
+            );
         }
         app
     }
@@ -1494,15 +1586,10 @@ impl App {
         Ok(())
     }
     pub fn quit_match(&mut self) {
-        if let Some(m) = &mut self.m {
-            m.save_replay();
-        }
+        // A match left early counts as a loss, unless it was just saved.
+        self.leave();
         let mut back = Screen::Menu;
         if let Some(m) = &self.m {
-            if m.ended.is_none() && !m.spectate {
-                // A match left early counts as a loss.
-                self.career.finish(m, false, true);
-            }
             if m.camp.is_some() {
                 back = Screen::Campaign;
             }
@@ -1668,7 +1755,15 @@ impl Match {
             replay_file: None,
             see_all: true,
             replay: None,
+            id: u64::from(menu::seed_now()) << 32 | replays::now_secs() & 0xffff_ffff,
+            auto_at: 0,
+            saved_at: None,
+            ask: None,
+            save_name: String::new(),
+            save_new: false,
+            leaving: None,
         };
+        m.auto_at = m.game().tick;
         if !m.spectate {
             let gen = m.me_player().general.clone();
             let name = cat::general(&gen).map_or("Your general", |g| cat::s(g, "name")).to_owned();
@@ -1689,6 +1784,7 @@ impl eframe::App for App {
         prefs::apply(&ctx);
         audio::set_focused(ctx.input(|i| i.viewport().focused.unwrap_or(true)));
         soundtrack::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
+        voice::tend(self.m.as_ref().filter(|_| self.screen == Screen::Match));
         let screen = ctx.content_rect();
         update::overlay(&ctx, self.screen == Screen::Match && self.m.as_ref().is_some_and(|m| m.ended.is_none()));
         // Loading screen for one frame, like `#load`.
@@ -1710,9 +1806,15 @@ impl eframe::App for App {
         }
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
+                strikes::dev::frame(&ctx, m);
                 m.step();
+                saves::tend(m, &self.career);
+                let t = Instant::now();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
+                meter::since(meter::Stage::Scene, t);
+                let t = Instant::now();
                 hud::draw(ui, m, &mut self.art);
+                meter::since(meter::Stage::Hud, t);
                 campaign::panel(ui, m);
                 // A mission won is saved at once.
                 if let Some(run) = &m.camp {
@@ -1726,7 +1828,7 @@ impl eframe::App for App {
                     ctx.request_repaint();
                     return;
                 }
-                if ui.input(|i| i.key_pressed(egui::Key::F10)) {
+                if keys::hit(&ctx, keys::Action::Perf) && !keys::capturing(&ctx) {
                     m.perf.show = !m.perf.show;
                 }
                 if m.perf.show {
@@ -1739,13 +1841,53 @@ impl eframe::App for App {
                 if m.ended.is_some() && m.replay_file.is_none() {
                     m.save_replay();
                 }
-                let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career);
+                let act = menu::match_overlays(ui, m, &mut self.art, &mut self.career, &mut self.save_list, &mut self.save_note);
+                match m.ask.take() {
+                    Some(keys::Action::QuickSave) => {
+                        self.quick_save();
+                        ctx.request_repaint();
+                        return;
+                    }
+                    Some(_) => {
+                        self.quick_load();
+                        ctx.request_repaint();
+                        return;
+                    }
+                    None => {}
+                }
                 match act {
                     menu::MatchAct::None => {}
                     menu::MatchAct::Quit => self.quit_match(),
                     menu::MatchAct::Exit => {
                         self.quit_match();
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    menu::MatchAct::Save => {
+                        let name = m.save_name.clone();
+                        let leaving = m.leaving.take();
+                        m.overlay = if leaving.is_some() { Overlay::Pause } else { Overlay::None };
+                        let r = saves::save(m, &self.career, saves::Kind::Named, &name);
+                        // On the way out, wait to see that it is safely written.
+                        let r = r.and_then(|_| if leaving.is_some() { saves::flush().map_or(Ok(()), |d| d.2) } else { Ok(()) });
+                        match (r, leaving) {
+                            (Err(e), _) => {
+                                m.saved_at = None;
+                                m.overlay = Overlay::None;
+                                m.msg(&format!("The game could not be saved: {e}"), MsgKind::Warn, None);
+                            }
+                            (Ok(()), Some(exit)) => {
+                                self.quit_match();
+                                if exit {
+                                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    menu::MatchAct::Load(path) => {
+                        if let Err(e) = self.load_save(&path) {
+                            self.save_note = Some(e);
+                        }
                     }
                     menu::MatchAct::Mission(i) => {
                         self.m = None;
@@ -1757,11 +1899,8 @@ impl eframe::App for App {
                         campaign::launch(self, i);
                     }
                     menu::MatchAct::Restart => {
-                        m.save_replay();
                         let mut s = m.setup.clone();
-                        if m.ended.is_none() && !m.spectate {
-                            self.career.finish(m, false, true);
-                        }
+                        self.leave();
                         s.seed = s.seed.wrapping_add(7919);
                         self.m = None;
                         self.loading = Some((s, 0));

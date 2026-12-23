@@ -29,6 +29,10 @@ pub struct WorldCache {
     drifts: crate::weather::Drifts,
     time: f32,
     pub fx: crate::fx::Fx,
+    /// Soldiers who have been killed, falling or lying there.
+    fallen: crate::gait::Bodies,
+    /// Commander powers on their way in and going off.
+    strikes: crate::strikes::Strikes,
     /// Last shot seen, for the FL_FOLLOW developer camera.
     follow: Option<(f32, f32)>,
     /// Combat camera (L): keeps the selected units' fight in frame, or for
@@ -117,6 +121,28 @@ pub fn player_color(m: &Match, owner: usize) -> Color32 {
         .get(owner)
         .and_then(|s| colors.get(s.color))
         .map_or(Color32::GRAY, |c| c.1)
+}
+
+/// Which mark stands for a side: 0 yours, 1 your allies, then the other
+/// teams in seat order (observers count teams from the first).
+pub fn side_of(m: &Match, owner: usize) -> usize {
+    let g = m.game();
+    if owner == m.me && !m.spectate {
+        return 0;
+    }
+    let team = |i: usize| g.players.get(i).map(|p| p.team);
+    let mine = if m.spectate { None } else { team(m.me) };
+    if mine.is_some() && team(owner) == mine {
+        return 1;
+    }
+    let mut seen: Vec<Option<u8>> = Vec::new();
+    for i in 0..g.players.len() {
+        let t = team(i);
+        if t != mine && !seen.contains(&t) {
+            seen.push(t);
+        }
+    }
+    seen.iter().position(|t| *t == team(owner)).unwrap_or(6) + if m.spectate { 0 } else { 2 }
 }
 
 fn to_f(c: Color32) -> [f32; 4] {
@@ -261,7 +287,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let sizes = theme::sizes(rect.width());
     let bar_h = if demo { 0.0 } else { sizes.bar };
     m.world.rect = Some(rect);
-    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let dt = crate::strikes::dev::dt(ui.input(|i| i.stable_dt).min(0.1));
     let g = m.src.game();
     let half = g.half_extent_milli as f32 / 1000.0;
     if m.world.map3d.as_ref().is_none_or(|(id, _)| *id != m.map_id) {
@@ -282,6 +308,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             (m.map_id.clone(), Arc::new(w))
         });
         m.world.views.clear();
+        m.world.fallen.clear();
         m.world.sites = Arc::default();
         m.world.sites_seen.clear();
         m.world.fow.clear();
@@ -301,24 +328,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let sp = c.dist * 1.25 * dt * crate::prefs::scroll();
         let (mut dx, mut dz) = (0.0, 0.0);
         let focus = ui.ctx().memory(|mem| mem.focused().is_none());
+        let keys = crate::prefs::get().keys;
+        use crate::keys::{held, Action};
         ui.input(|i| {
             if focus {
-                if i.key_down(egui::Key::ArrowLeft) {
+                if held(i, &keys, Action::PanLeft) {
                     dx -= 1.0;
                 }
-                if i.key_down(egui::Key::ArrowRight) {
+                if held(i, &keys, Action::PanRight) {
                     dx += 1.0;
                 }
-                if i.key_down(egui::Key::ArrowUp) {
+                if held(i, &keys, Action::PanUp) {
                     dz -= 1.0;
                 }
-                if i.key_down(egui::Key::ArrowDown) {
+                if held(i, &keys, Action::PanDown) {
                     dz += 1.0;
                 }
-                if i.key_down(egui::Key::OpenBracket) {
+                if held(i, &keys, Action::RotateLeft) {
                     c.yaw += dt * 1.4;
                 }
-                if i.key_down(egui::Key::CloseBracket) {
+                if held(i, &keys, Action::RotateRight) {
                     c.yaw -= dt * 1.4;
                 }
             }
@@ -398,6 +427,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             m.cam.z = z - m.cam.yaw.cos() * h;
         }
     }
+    if let Some([x, z, dist]) = crate::meter::tour(|| g.entities.values().filter(|e| e.kind == EntityKind::Unit).map(|e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0)).collect()) {
+        (m.cam.x, m.cam.z, m.cam.dist) = (x, z, dist);
+    }
     // Keep at most about half the playfield off the map (clampView).
     {
         let c = &mut m.cam;
@@ -409,13 +441,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if !demo {
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
+        crate::soundscape::tick(m);
     }
-    let camera = view3d::Camera::orbit(rect, Vec3::new(m.cam.x, m.cam.y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
-    m.world.camera = Some(camera);
+    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, 0.98, 34.0);
+    let look_at = Vec3::new(m.cam.x, m.cam.y, m.cam.z);
+    let steady = orbit(look_at);
+    // Only the picture shakes; clicks go where they would without it.
+    let camera = orbit(look_at + m.world.strikes.sway(m.cam.dist));
+    m.world.camera = Some(steady);
     let pointer = ui.input(|i| i.pointer.latest_pos());
     let over_hud = pointer.is_some_and(|p| p.y > rect.bottom() - bar_h);
     let gh = |x: f32, z: f32| ground(g, x, z);
-    m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| camera.pick(p, gh));
+    m.world.ground = pointer.filter(|_| !over_hud).and_then(|p| steady.pick(p, gh));
     if !matches!(m.mode, Some(Mode::Place { .. })) {
         m.world.place_pin = None;
     } else if let (Some(PlacePin { released: Some(r), .. }), Some(p)) = (m.world.place_pin, pointer) {
@@ -473,7 +510,41 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Where a thing stands: a ship floats at the waterline, even under a bridge.
     let stand = |id: EntityId, x: f32, z: f32| if g.entities.get(&id).is_some_and(is_ship) { 0.0 } else { ground(g, x, z) };
     let mut sold: Vec<EntityId> = Vec::new();
-    for ev in std::mem::take(&mut m.world.fx_events) {
+    // What went off just now, and how far it throws people.
+    let blasts: Vec<(f32, f32, f32)> = m
+        .world
+        .fx_events
+        .iter()
+        .filter_map(|ev| match ev {
+            faultline_core::GameEvent::RoundLanded { at, splash_milli, .. } | faultline_core::GameEvent::MineBlast { at, splash_milli, .. } if *splash_milli > 500 => Some((at.0, at.1, *splash_milli as i64)),
+            faultline_core::GameEvent::Fired { to, splash_milli, flight: 0, .. } if *splash_milli > 500 => Some((to.0, to.1, *splash_milli as i64)),
+            faultline_core::GameEvent::Blast { at, r, .. } => Some((at.0, at.1, *r as i64)),
+            _ => None,
+        })
+        .map(|(x, z, r)| (x as f32 / 1000.0, z as f32 / 1000.0, r as f32 / 1000.0 + 1.5))
+        .collect();
+    let events = std::mem::take(&mut m.world.fx_events);
+    if m.world.strikes.soil.is_none() {
+        m.world.strikes.soil = m.world.map3d.as_ref().map(|(_, w)| {
+            let c = |i: usize| w.info["layerMeans"][0][i].as_f64().unwrap_or(0.5) as f32;
+            [c(0) * 0.75 + 0.13, c(1) * 0.75 + 0.115, c(2) * 0.75 + 0.09]
+        });
+    }
+    {
+        let views = &m.world.views;
+        let view = crate::strikes::View {
+            g,
+            now: (g.tick as f32 + m.acc * faultline_core::TICKS_PER_SECOND as f32) / faultline_core::TICKS_PER_SECOND as f32,
+            dt,
+            cam: (m.cam.x, m.cam.z, m.cam.dist),
+            team,
+            sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32),
+            ground: &|x, z| ground(g, x, z),
+            drawn: &|id| views.get(&id).map(|v| Vec3::new(v.x, ground(g, v.x, v.z) + v.alt, v.z)),
+        };
+        m.world.strikes.frame(&mut m.world.fx, &view, &events);
+    }
+    for ev in events {
         match ev {
             faultline_core::GameEvent::Sold { id, catalog_id, at, .. } => {
                 sold.push(id);
@@ -543,6 +614,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 m.world.fx.crate_open(Vec3::new(x, ground(g, x, z), z));
             }
             faultline_core::GameEvent::EntityDestroyed { id, .. } if sold.contains(&id) => {}
+            // A power's round has no number of its own.
+            faultline_core::GameEvent::RoundDown { round: 0, at } => m.world.strikes.downed(&mut m.world.fx, at, in_sight(at.0, at.1)),
             faultline_core::GameEvent::RoundDown { round, .. } => m.world.fx.round_down(round),
             faultline_core::GameEvent::RoundLanded { round, at, kind, splash_milli, .. } if in_sight(at.0, at.1) && !m.world.fx.has_round(round) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -570,9 +643,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.cleared(Vec3::new(x, ground(g, x, z), z));
             }
-            faultline_core::GameEvent::Blast { at, r, .. } if in_sight(at.0, at.1) => {
+            faultline_core::GameEvent::Blast { at, r, .. } => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
-                m.world.fx.blast(Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0);
+                let (p, r, seen) = (Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0, in_sight(at.0, at.1));
+                if !m.world.strikes.landed(&mut m.world.fx, at, r, p, seen) && seen {
+                    m.world.fx.blast(p, r);
+                }
             }
             faultline_core::GameEvent::Uplinked { at, stolen, owner, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -668,9 +744,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         }
                     }
                 }
-                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, if inf { 1.1 } else { sh }, th.max(0.4), air, flight as f32 / 30.0, round);
+                // A soldier's shot leaves the weapon where it was last drawn.
+                let mz = m.world.views.get(&by).filter(|v| inf && v.gait.model != usize::MAX).map(|v| v.gait.muzzle).filter(|p| (*p - f).length() < 4.0);
+                let (f, sh) = mz.map_or((f, if inf { 1.1 } else { sh }), |p| (Vec3::new(p.x, f.y, p.z), (p.y - f.y).max(0.15)));
+                m.world.fx.fired(f, t, kind, splash_milli as f32 / 1000.0, inf, sh, th.max(0.4), air, flight as f32 / 30.0, round);
             }
-            faultline_core::GameEvent::EntityDestroyed { id, building, catalog_id, at, .. } => {
+            faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
                     continue;
                 }
@@ -684,7 +763,27 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let ship = d.is_some_and(|d| cat::s(d, "mk") == "ship");
                 let gy = if ship { 0.0 } else { ground(g, x, z) };
                 let model = catalog_id.as_deref().map(|c| format!("u:{c}")).filter(|k| !building && !inf && models.get(k).is_some());
+                if let Some(v) = v.filter(|_| inf) {
+                    // Which way it was hit: by a blast close by, else from
+                    // where the killer stands.
+                    let near = blasts.iter().filter(|b| (b.0 - x).hypot(b.1 - z) < b.2).min_by(|a, b| (a.0 - x).hypot(a.1 - z).total_cmp(&(b.0 - x).hypot(b.1 - z)));
+                    let killer = by.and_then(|(_, k)| g.entities.get(&k));
+                    let away = |fx: f32, fz: f32| Some((x - fx, z - fz)).filter(|d| d.0.hypot(d.1) > 0.05);
+                    let blow = crate::gait::Blow {
+                        dir: near.and_then(|b| away(b.0, b.1)).or(killer.and_then(|k| away(k.x as f32 / 1000.0, k.z as f32 / 1000.0))).or(Some(v.hit_dir).filter(|_| v.hit_at > 0.0)),
+                        blast: near.is_some() || killer.is_some_and(|k| crate::gait::throws(k.spec.damage_kind)),
+                        wait: (v.hit_at - time).clamp(0.0, 1.0),
+                    };
+                    let feet = Vec3::new(x, ground(g, x, z), z);
+                    let look = d.and_then(|d| d["f"].as_str()).map(String::from);
+                    if let Some(b) = crate::gait::Fallen::new(&v.gait, id, feet, v.rot, crate::prefs::unit_scale(), owner, look, blow, |x, z| ground(g, x, z)) {
+                        m.world.fallen.add(b);
+                    }
+                }
                 m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model, ship);
+                if building {
+                    m.world.strikes.felt(x, z, size * 1.6);
+                }
                 // Aircraft come down: the wreck lies on the ground below.
                 if alt > 0.5 {
                     if let Some(w) = m.world.fx.wrecks_mut().last_mut().filter(|w| (w.p.x - x).abs() < 0.01 && (w.p.z - z).abs() < 0.01) {
@@ -746,13 +845,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             (v.x, v.z) = (x, z);
             let Some(mi) = models.get(&crate::people::model_id(p.look)) else { continue };
-            let walk = (time * 9.0 + p.id as f32).sin() * 0.55 * v.moving;
+            let (x, z) = v.gait.glide(x, z, time);
             let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
-            push_model(&mut units, &models.list[mi], base, inst, |n| match n {
-                "legL" => Some(Mat4::from_rotation_x(walk)),
-                "legR" => Some(Mat4::from_rotation_x(-walk)),
-                _ => None,
-            });
+            let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(p.id, v.rot, scale), time, dt));
+            push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
@@ -765,6 +861,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         move |x: f32, z: f32| crate::dressing::paved(&w, x, z)
     });
     m.world.trail.begin(&m.map_id);
+    let t_push = Instant::now();
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -790,17 +887,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             (v.x, v.z) = (x, z);
             seen.insert(e.id);
-            let (rot, moving) = (v.rot, v.moving);
             if let Some(mi) = models.get(&crate::people::model_id(civ_look.unwrap_or(0))) {
                 let mut inst = mats.neutral();
                 inst.tint = [1.0, 1.0, 1.0, 0.0];
-                let walk = (time * 9.0 + e.id as f32).sin() * 0.55 * moving;
-                let base = crate::people::place(x, ground(g, x, z), z, rot, crate::prefs::unit_scale());
-                push_model(&mut units, &models.list[mi], base, inst, |n| match n {
-                    "legL" => Some(Mat4::from_rotation_x(walk)),
-                    "legR" => Some(Mat4::from_rotation_x(-walk)),
-                    _ => None,
-                });
+                let scale = crate::prefs::unit_scale();
+                let (x, z) = v.gait.glide(x, z, time);
+                let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
+                let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(e.id, v.rot, scale), time, dt));
+                push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
             }
             continue;
         }
@@ -845,7 +939,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Face the way it travels; a shove from a neighbour doesn't turn an idle unit.
         let steering = !matches!(e.order, faultline_core::Order::Idle | faultline_core::Order::Guard { .. }) || moved > 0.05;
         let was = v.rot;
-        let (x, z) = if flies { v.fl.track(x, z, dx, dz, moved, time, airborne) } else { (x, z) };
+        let walks = mk == "inf" && models.get(&model_id).is_some_and(|mi| crate::gait::rig(mi).is_some());
+        let foot_was = v.gait.shown();
+        let (x, z) = if flies {
+            v.fl.track(x, z, dx, dz, moved, time, airborne)
+        } else if walks {
+            v.gait.glide(x, z, time)
+        } else {
+            (x, z)
+        };
         // Turret toward the attack target, or whatever it last shot at.
         let recent = v.aim.filter(|a| time - a.1 < 2.5).map(|a| a.0);
         let aim_at = match &e.order {
@@ -898,7 +1000,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if visible {
                 m.world.fx.dozing(Vec3::new(blade.x, ground(g, blade.x, blade.z), blade.z), dt);
             }
-        } else if !building && e.tac.hold_face != (0, 0) && matches!(e.order, faultline_core::Order::Idle) {
+        } else if !building && e.tac.hold_face != (0, 0) && matches!(e.order, faultline_core::Order::Idle) && !(walks && aim.is_some()) {
             // Aimed formation: turn to face the way it was aimed.
             let want = (e.tac.hold_face.0 as f32).atan2(e.tac.hold_face.1 as f32);
             v.rot = turn(v.rot, want, (dt * 4.0).min(1.0));
@@ -924,7 +1026,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
         v.bank += (bank - v.bank) * (dt * 3.5).min(1.0);
         let bank = v.bank;
-        let (from_x, from_z) = (v.x, v.z);
+        let (from_x, from_z) = foot_was.filter(|_| walks).unwrap_or((v.x, v.z));
         v.x = e.x as f32 / 1000.0;
         v.z = e.z as f32 / 1000.0;
         let want_t = aim.map_or(if building { v.turret } else { 0.0 }, |a| if building { a } else { a - v.rot });
@@ -933,9 +1035,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let gy = if flies {
             let gr = ground(g, x, z);
             if v.alt > 0.5 { v.fl.ground(gr, dt) } else { *v.fl.floor.insert(gr) }
+        } else if walks {
+            ground(g, x, z)
         } else {
             gy
         };
+        if let Some(r) = models.get(&model_id).filter(|_| walks).and_then(crate::gait::rig) {
+            v.rot = v.gait.face(v.rot, aim, r.crew(), dt);
+        }
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
         // Hit reaction and gun recoil.
         let since = time - v.hit_at;
@@ -994,9 +1101,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
             inst.team[3] = k * 1.05 * model.top + 0.25;
         }
+        let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
+            use faultline_core::Order;
+            let what = crate::gait::Doing {
+                id: e.id,
+                rot,
+                aim,
+                fired: v.aim.map_or(1e3, |a| time - a.1),
+                hit: if since < 0.0 { 1e3 } else { since },
+                pinned: e.tac.pin_until > g.tick,
+                dug: e.dig.stage() > faultline_core::DigStage::None,
+                sniper: def.is_some_and(|d| !d["ghillie"].is_null()),
+                busy: matches!(e.order, Order::Build { .. } | Order::Clear { .. } | Order::Bridge { repair: true, .. }),
+                scale,
+            };
+            let p = v.gait.pose(r, &what, time, dt);
+            (v.gait.model, v.gait.muzzle) = (mi, base.transform_point3(p.muzzle));
+            p
+        });
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
+            _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
             "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
@@ -1188,8 +1314,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let y = ground(g, sx, sz);
             if let Some(mi) = models.get(&format!("b:{def}")) {
                 let mut inst = view3d::Inst::new(Mat4::IDENTITY);
-                let c = if ok { 0x66ff99 } else { 0xff5544 };
-                inst.tint = [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 0.0];
+                let c = to_f(theme::sig(if ok { 0x66ff99 } else { 0xff5544 }));
+                inst.tint = [c[0], c[1], c[2], 0.0];
                 push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)) * Mat4::from_rotation_y(yaw), inst, |_| None);
             }
             let (sn, cs) = yaw.sin_cos();
@@ -1204,6 +1330,43 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ghost = Some((Rect::NOTHING, ok, foot));
         }
     }
+    {
+        // The dead, until they sink away.
+        let WorldCache { fallen, fx, .. } = &mut m.world;
+        fallen.update(dt, |p, hard| fx.thud(Vec3::new(p.x, ground(g, p.x, p.z), p.z), hard));
+        for b in fallen.iter() {
+            let at = b.place();
+            if !in_sight((at.x * 1000.0) as i32, (at.z * 1000.0) as i32) {
+                continue;
+            }
+            if let Some((base, pose)) = b.frame(|x, z| ground(g, x, z)) {
+                push_model(&mut draws, &models.list[b.model], base, mats.inst(b.owner, b.faction.as_deref(), false), |n| pose.part(n));
+            }
+        }
+    }
+    // Rounds, aircraft and canopies of the powers under way.
+    for b in &m.world.strikes.bodies {
+        let Some(mi) = models.get(&b.model) else { continue };
+        let owner = g.players.get(b.owner);
+        let mut inst = match owner {
+            Some(p) => mats.inst(b.owner, Some(p.faction.key()), false),
+            None => mats.neutral(),
+        };
+        if owner.is_none() || b.model == "wpn:wing" || b.model == "chute" || b.model == "crate" {
+            inst.tint = [1.0, 1.0, 1.0, 0.0];
+        }
+        // No road dust up there.
+        inst.pb[3] = 0.0;
+        push_model(&mut draws, &models.list[mi], b.base, inst, |name| match name {
+            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
+            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
+            "prop" => Some(Mat4::from_rotation_z(time * 42.0)),
+            "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
+            _ => None,
+        });
+    }
+    crate::meter::since(crate::meter::Stage::Push, t_push);
+    let t_fx = Instant::now();
     m.world.fx.update(dt, |p| floor(g, p));
     {
         // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
@@ -1279,6 +1442,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low_graphics));
     }
+    crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let trail = m.world.trail.frame(dt);
     // Cover piles against the buildings this side knows of.
@@ -1318,6 +1482,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 sprites,
                 heat,
                 lights,
+                flash: m.world.strikes.exposure(),
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
@@ -1393,7 +1558,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let font = egui::FontId::proportional(12.0);
             let at = pos2(mid, bar.bottom() + 4.0);
             painter.text(at + egui::vec2(1.0, 1.0), Align2::CENTER_TOP, &txt, font.clone(), theme::alpha(Color32::BLACK, 0.7));
-            painter.text(at, Align2::CENTER_TOP, &txt, font, if m.spectate || lead < 0.56 { theme::TX } else if ours { theme::OK } else { theme::BAD });
+            painter.text(at, Align2::CENTER_TOP, &txt, font, if m.spectate || lead < 0.56 { theme::TX } else if ours { theme::ok() } else { theme::bad() });
             // The framed fight's edge on the ground.
             let (fx, fz) = f.at;
             let rr = f.r + 6.0;
@@ -1460,13 +1625,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let neutral = g.players.get(mk.owner).is_none();
             let hostile = !own && !neutral && tm != my_team;
             let c = if own {
-                theme::hex(0x3dff7a)
+                theme::sig(0x3dff7a)
             } else if neutral {
                 theme::hex(0xffd23a)
             } else if !hostile {
-                theme::hex(0x4db8ff)
+                theme::sig(0x4db8ff)
             } else {
-                theme::hex(0xff3b2f)
+                theme::sig(0xff3b2f)
             };
             unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate);
         }
@@ -1484,9 +1649,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let c = if m.spectate {
             player_color(m, t.owner)
         } else if friendly {
-            theme::hex(0x66ff99)
+            theme::sig(0x66ff99)
         } else {
-            theme::hex(0xff5a40)
+            theme::sig(0xff5a40)
         };
         // The firing positions zigzag; the band follows the line between
         // them (midpoints of neighbours, ends on the end positions).
@@ -1667,11 +1832,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
             let Some(e) = g.entities.get(&mk.id) else { continue };
             let (goal, c) = match &e.order {
-                faultline_core::Order::Move { x, z } => ((*x, *z), theme::hex(0x66ff99)),
-                faultline_core::Order::AttackMove { x, z } => ((*x, *z), theme::hex(0xff9944)),
-                faultline_core::Order::FireAt { x, z } => ((*x, *z), theme::hex(0xff5544)),
+                faultline_core::Order::Move { x, z } => ((*x, *z), theme::sig(0x66ff99)),
+                faultline_core::Order::AttackMove { x, z } => ((*x, *z), theme::sig(0xff9944)),
+                faultline_core::Order::FireAt { x, z } => ((*x, *z), theme::sig(0xff5544)),
                 faultline_core::Order::Attack { target } => match g.entities.get(target) {
-                    Some(t) => ((t.x, t.z), theme::hex(0xff5544)),
+                    Some(t) => ((t.x, t.z), theme::sig(0xff5544)),
                     None => continue,
                 },
                 _ => continue,
@@ -1732,7 +1897,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let mut prev = first.and_then(at).or_else(|| camera.project(Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2)));
             for (k, w) in e.tac.orders.iter().enumerate() {
                 let Some(p) = w.at(g).and_then(at) else { continue };
-                let c = theme::hex(if w.hostile() { 0xff9944 } else { 0x66ff99 });
+                let c = theme::sig(if w.hostile() { 0xff9944 } else { 0x66ff99 });
                 if let Some(a) = prev {
                     dashed(&painter, a, p, theme::alpha(c, 0.6));
                 }
@@ -1750,7 +1915,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let l = (fx * fx + fz * fz).sqrt().max(1e-3);
             let (ux, uz) = (fx / l, fz / l);
             let slots = g.aim_slots(&ids, milli(ax), milli(az), (ux * 1000.0) as i32, (uz * 1000.0) as i32, 0);
-            let c = theme::hex(if ui.input(|i| i.modifiers.command) { 0xff9944 } else { 0x66ff99 });
+            let c = theme::sig(if ui.input(|i| i.modifiers.command) { 0xff9944 } else { 0x66ff99 });
             for (_, (sx, sz)) in &slots {
                 let (x, z) = (*sx as f32 / 1000.0, *sz as f32 / 1000.0);
                 ring(&painter, (x, ground(g, x, z) + 0.1, z), 1.2, theme::hexa(0x00000060), 3.6);
@@ -1781,7 +1946,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let pulse = 0.65 + 0.35 * (time * 2.4).sin();
         for mk in &run.markers {
             let (x, z) = (mk.x as f32 / 1000.0, mk.z as f32 / 1000.0);
-            let c = if mk.hostile { theme::hex(0xff6a50) } else { theme::GOLD };
+            let c = if mk.hostile { theme::sig(0xff6a50) } else { theme::GOLD };
             let y = ground(g, x, z);
             ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(theme::hex(0x000000), 0.55), 4.5);
             ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(c, pulse), 2.2);
@@ -1799,13 +1964,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let t = now.duration_since(p.at).as_secs_f32();
         if t < 0.45 {
             let k = t / 0.45;
-            ring(&painter, (p.x, ground(g, p.x, p.z), p.z), 2.4 * (0.4 + k), theme::alpha(p.color, 1.0 - k), 2.0);
+            let c = theme::alpha(p.color, 1.0 - k);
+            ring(&painter, (p.x, ground(g, p.x, p.z), p.z), 2.4 * (0.4 + k), c, 2.0);
+            // An attack is crossed, a move is not.
+            if theme::shapes() && [theme::sig(0xff5544), theme::sig(0xff9944)].contains(&p.color) {
+                if let Some(at) = camera.project(Vec3::new(p.x, ground(g, p.x, p.z) + 0.2, p.z)) {
+                    for d in [Vec2::splat(6.0), Vec2::new(6.0, -6.0)] {
+                        painter.line_segment([at - d, at + d], Stroke::new(2.5, c));
+                    }
+                }
+            }
         }
     }
     if let Some((_, ok, foot)) = &ghost {
         if foot.len() == 4 {
-            let c = if *ok { theme::hex(0x66ff99) } else { theme::hex(0xff5544) };
+            let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
             painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+            if !*ok && theme::shapes() {
+                painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
+                painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
+            }
             if let Some(h) = &hint {
                 let top = foot.iter().copied().fold(Pos2::new(0.0, f32::MAX), |a, p| if p.y < a.y { p } else { a });
                 let cx = foot.iter().map(|p| p.x).sum::<f32>() / 4.0;
@@ -1826,9 +2004,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let p = cat::power(id);
                 let r = p.map_or(10.0, |p| cat::n(p, "r")) as f32;
                 let dmg = p.is_some_and(|p| p.get("dmg").is_some());
-                (r, if dmg { theme::hex(0xff5540) } else { theme::hex(0x7fd0ff) })
+                (r, if dmg { theme::sig(0xff5540) } else { theme::hex(0x7fd0ff) })
             }
-            Mode::Guard => (30.0, theme::hex(0x66ff99)),
+            Mode::Guard => (30.0, theme::sig(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
             Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
@@ -1872,6 +2050,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let h = hover == Some(mk.id);
         let Some(e) = g.entities.get(&mk.id) else { continue };
         let bar = s || h || mk.hp < 1.0;
+        if theme::shapes() && (mk.owner != me || m.spectate) && mk.owner < g.players.len() {
+            let w = (mk.r * 1.7).clamp(22.0, 110.0);
+            let at = pos2(mk.at.x + if bar { w / 2.0 + 9.0 } else { 0.0 }, mk.at.y - mk.top.max(14.0) - 6.0);
+            theme::paint_mark(&painter, side_of(m, mk.owner), at, 5.0, player_color(m, mk.owner));
+        }
         if !bar && (e.vet == 0 || mk.building) {
             continue;
         }
@@ -1881,6 +2064,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if bar {
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+            theme::hp_notches(&painter, Rect::from_min_size(pos2(x, y), Vec2::new(w, 4.0)));
             // On high ground: a gold chip at the left of the bar.
             if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h)).is_some() {
                 let chip = Rect::from_center_size(pos2(x - 9.0, y + 2.0), Vec2::new(13.0, 11.0));
@@ -1919,7 +2103,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0xffe066));
         }
         if !mk.building && e.owner == me && e.stall {
-            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::hex(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
+            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::sig(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
         }
         let dark = e.emp_ticks > 0 && (s || h || e.owner == me);
         if mk.building && e.construction.is_none() && (dark || (e.owner == me && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0))) {
@@ -1971,7 +2155,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let r = Rect::from_two_pos(start, p);
             if r.width() > 4.0 || r.height() > 4.0 {
                 painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(125, 255, 168, 30));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, theme::hex(0x7dffa8)), egui::StrokeKind::Inside);
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, theme::sig(0x7dffa8)), egui::StrokeKind::Inside);
             }
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 m.world.drag = None;
@@ -2144,7 +2328,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if let Some((ax, az, fx, fz, attack)) = aimed {
         let ids = own_units(m);
         m.submit(Command::Aim { ids, x: milli(ax), z: milli(az), fx, fz, width: 0, attack });
-        m.ping(milli(ax), milli(az), theme::hex(if attack { 0xff9944 } else { 0x66ff99 }));
+        m.ping(milli(ax), milli(az), theme::sig(if attack { 0xff9944 } else { 0x66ff99 }));
     }
     if let Some(order) = rorder {
         if m.mode.is_some() {
@@ -2317,7 +2501,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.queue_next = shift;
             m.submit(Command::Guard { ids: units, x: milli(x), z: milli(z), radius: 30_000 });
             m.queue_next = false;
-            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+            m.ping(milli(x), milli(z), theme::sig(0x66ff99));
             m.mode = None;
         }
         Mode::Mission(doc) => {
@@ -2363,7 +2547,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
                 return;
             };
             if m.submit(Command::Sabotage { ids: units, target: t }) {
-                m.ping(milli(x), milli(z), theme::hex(0xff6040));
+                m.ping(milli(x), milli(z), theme::sig(0xff6040));
             }
             m.mode = None;
         }
@@ -2379,7 +2563,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             let strikers: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).is_some_and(faultline_core::sim::bridges::can_strike)).collect();
             if let (Some(b), false) = (bridge, strikers.is_empty()) {
                 m.submit(Command::Bridge { ids: strikers, bridge: b as u32, repair: false });
-                m.ping(milli(x), milli(z), theme::hex(0xff9944));
+                m.ping(milli(x), milli(z), theme::sig(0xff9944));
                 m.mode = None;
                 return;
             }
@@ -2391,7 +2575,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
                 m.submit(Command::AttackMove { ids: units, x: milli(x), z: milli(z) });
             }
             m.queue_next = false;
-            m.ping(milli(x), milli(z), theme::hex(0xff9944));
+            m.ping(milli(x), milli(z), theme::sig(0xff9944));
             if !shift {
                 m.mode = None;
             }
@@ -2416,13 +2600,13 @@ fn force_attack(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     if let Some(t) = target.filter(|t| is_enemy(m, *t)) {
         let (tx, tz) = g.entities.get(&t).map_or((milli(x), milli(z)), |e| (e.x, e.z));
         m.submit(Command::Attack { ids, target: t });
-        m.ping(tx, tz, theme::hex(0xff5544));
+        m.ping(tx, tz, theme::sig(0xff5544));
         return;
     }
     // On an empty civilian building: aim at its middle.
     let (ax, az) = target.and_then(|id| g.civ_vacant(id)).map_or((milli(x), milli(z)), |v| (v.x, v.z));
     if m.submit(Command::FireAt { ids, x: ax, z: az }) {
-        m.ping(ax, az, theme::hex(0xff5544));
+        m.ping(ax, az, theme::sig(0xff5544));
         crate::audio::play(crate::audio::Sfx::Click);
     }
 }
@@ -2484,7 +2668,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             m.submit(Command::Rally { building: *b, x: milli(x), z: milli(z) });
         }
         if !blds.is_empty() {
-            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+            m.ping(milli(x), milli(z), theme::sig(0x66ff99));
         }
         return;
     }
@@ -2501,7 +2685,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     if let Some(t) = target.filter(|_| units.iter().all(|u| u.tac.covert.agent == Some(faultline_core::Role::Saboteur))) {
         if g.entities.get(&t).is_some_and(|t| g.players[t.owner].team != m.team()) {
             m.submit(Command::Sabotage { ids, target: t });
-            m.ping(milli(x), milli(z), theme::hex(0xff6040));
+            m.ping(milli(x), milli(z), theme::sig(0xff6040));
             return;
         }
     }
@@ -2563,7 +2747,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 return;
             }
             m.submit(Command::Attack { ids, target: tid });
-            m.ping(tx, tz, theme::hex(0xff5544));
+            m.ping(tx, tz, theme::sig(0xff5544));
             crate::audio::play(crate::audio::Sfx::Click);
             return;
         }
@@ -2643,7 +2827,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         }
     }
     m.submit(Command::Move { ids, x: mx, z: mz });
-    m.ping(mx, mz, theme::hex(0x66ff99));
+    m.ping(mx, mz, theme::sig(0x66ff99));
     let _ = MsgKind::Info;
 }
 
@@ -2672,11 +2856,13 @@ pub struct View {
     hit_k: f32,
     /// When it last fired a big gun (recoil).
     recoil_at: f32,
+    /// How someone on foot is moving.
+    gait: crate::gait::Gait,
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, gait: Default::default() }
     }
 }
 
@@ -2818,11 +3004,14 @@ struct Mats {
 }
 impl Mats {
     fn new(m: &Match, w: Option<&crate::assets3d::World>) -> Self {
-        let colors = cat::cat().raw()["constants"]["COLORS"].as_array().cloned().unwrap_or_default();
+        let colors = cat::colors();
         let team = m
             .seats
             .iter()
-            .map(|s| lin(colors.get(s.color).and_then(|c| c["hex"].as_u64()).unwrap_or(0xa0a0a0) as u32))
+            .map(|s| {
+                let [r, g, b, _] = colors.get(s.color).map_or(Color32::from_gray(160), |c| c.1).to_array();
+                lin(u32::from_be_bytes([0, r, g, b]))
+            })
             .collect();
         let dust = w.map_or([0.5, 0.45, 0.38], |w| {
             let mm = &w.info["layerMeans"][0];

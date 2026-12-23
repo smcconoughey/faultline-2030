@@ -47,11 +47,107 @@ pub fn css(s: &str) -> Color32 {
 }
 pub fn hp_col(k: f32) -> Color32 {
     if k > 0.6 {
-        OK
+        ok()
     } else if k > 0.3 {
-        MID
+        mid()
     } else {
-        BAD
+        bad()
+    }
+}
+
+/* ---------- color vision ---------- */
+
+pub const VISIONS: [&str; 4] = ["Standard", "Deuteranopia (red-green)", "Protanopia (red-green)", "Tritanopia (blue-yellow)"];
+
+/// Player colors for each preset after the first, in the order the catalog's
+/// are used. Picked by search for the widest gaps under simulation of that
+/// kind of color blindness (Machado 2009, full severity; CIEDE2000): the
+/// nearest two of the first eight are 17 or more apart, of all twelve 14 or
+/// more. The catalog's own come within 1.3, 3.3 and 6.5.
+#[rustfmt::skip]
+const PALETTES: [[(&str, u32); 12]; 3] = [
+    [("Blue", 0x2f7de1), ("Yellow", 0xecec14), ("Crimson", 0xc81438), ("Cyan", 0x14ecec), ("Sage", 0x5ca480), ("Cobalt", 0x1414ec),
+     ("Magenta", 0xec14a4), ("Forest", 0x145c38), ("Lilac", 0xc880ec), ("Plum", 0x803880), ("Mint", 0xc8ecc8), ("Orange", 0xec8038)],
+    [("Blue", 0x2f7de1), ("Yellow", 0xecec14), ("Brown", 0x803814), ("Cyan", 0x38ecec), ("Peach", 0xeca480), ("Olive", 0x5c8014),
+     ("Crimson", 0xec145c), ("Indigo", 0x5c38a4), ("Mint", 0xc8ecc8), ("Teal", 0x14a4a4), ("Pine", 0x14805c), ("Pink", 0xeca4ec)],
+    [("Blue", 0x2f7de1), ("Red", 0xec1414), ("Cream", 0xd4eca4), ("Olive", 0x5c5c14), ("Magenta", 0xec38ec), ("Indigo", 0x5c14c8),
+     ("Gold", 0xecc814), ("Green", 0x5cec38), ("Lilac", 0xc8a4ec), ("Moss", 0x80a45c), ("Bronze", 0xa48014), ("Plum", 0x80385c)],
+];
+
+static VISION: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static SHAPES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_vision(v: u8, shapes: bool) {
+    VISION.store(v, std::sync::atomic::Ordering::Relaxed);
+    SHAPES.store(shapes, std::sync::atomic::Ordering::Relaxed);
+}
+fn vision() -> usize {
+    usize::from(VISION.load(std::sync::atomic::Ordering::Relaxed))
+}
+/// Whether shapes should say what colors say.
+pub fn shapes() -> bool {
+    SHAPES.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// The preset's player colors, or none for the catalog's own.
+pub fn palette() -> Option<&'static [(&'static str, u32); 12]> {
+    vision().checked_sub(1).and_then(|v| PALETTES.get(v))
+}
+/// A color that carries meaning (good, warning, hostile, allied), as the
+/// color vision preset shows it.
+pub fn sig(v: u32) -> Color32 {
+    let k = match v {
+        0x4ade80 | 0x66ff99 | 0x3dff7a | 0x7dffa8 => 0,
+        0xfacc15 | 0xff9944 | 0xd8c060 | 0xf0a040 => 1,
+        0xf05545 | 0xff5544 | 0xff3b2f | 0xff5a40 | 0xff6a50 | 0xff4030 | 0xff6040 | 0xff5540 => 2,
+        0x4db8ff => 3,
+        _ => return hex(v),
+    };
+    match vision() {
+        1 | 2 => hex([0x4da6ff, 0xffe04a, 0xe8590c, 0xffffff][k]),
+        3 => hex([0x2fd9b0, 0xffe04a, 0xff4d5e, 0xffffff][k]),
+        _ => hex(v),
+    }
+}
+pub fn ok() -> Color32 {
+    sig(0x4ade80)
+}
+pub fn mid() -> Color32 {
+    sig(0xfacc15)
+}
+pub fn bad() -> Color32 {
+    sig(0xf05545)
+}
+pub fn alarm() -> Color32 {
+    sig(0xff4030)
+}
+
+/// The outline of side `k`'s mark, `r` in size: 0 is your own.
+pub fn side_mark(k: usize, c: Pos2, r: f32) -> Vec<Pos2> {
+    let at = |pts: &[(f32, f32)]| pts.iter().map(|(x, y)| c + Vec2::new(x * r, y * r)).collect();
+    let round = |n: usize| (0..n).map(|i| c + Vec2::angled(i as f32 / n as f32 * std::f32::consts::TAU) * r).collect();
+    match k {
+        0 => at(&[(-0.85, -0.85), (0.85, -0.85), (0.85, 0.85), (-0.85, 0.85)]),
+        1 => round(12),
+        2 => at(&[(-1.15, -0.9), (1.15, -0.9), (0.0, 1.15)]),
+        3 => at(&[(0.0, -1.25), (1.25, 0.0), (0.0, 1.25), (-1.25, 0.0)]),
+        4 => at(&[(0.0, -1.15), (1.15, 0.9), (-1.15, 0.9)]),
+        5 => round(6),
+        6 => at(&[(-1.3, -0.5), (1.3, -0.5), (1.3, 0.5), (-1.3, 0.5)]),
+        _ => at(&[(-0.5, -1.3), (0.5, -1.3), (0.5, 1.3), (-0.5, 1.3)]),
+    }
+}
+/// A side mark, filled, with a dark edge.
+pub fn paint_mark(p: &Painter, k: usize, c: Pos2, r: f32, col: Color32) {
+    p.add(Shape::convex_polygon(side_mark(k, c, r + 1.4), Color32::BLACK, Stroke::NONE));
+    p.add(Shape::convex_polygon(side_mark(k, c, r), col, Stroke::NONE));
+}
+/// Notches where a health bar changes color.
+pub fn hp_notches(p: &Painter, bar: Rect) {
+    if shapes() {
+        for k in [0.3, 0.6] {
+            let x = bar.left() + bar.width() * k;
+            p.line_segment([Pos2::new(x, bar.top()), Pos2::new(x, bar.bottom())], Stroke::new(1.0, Color32::WHITE));
+        }
     }
 }
 

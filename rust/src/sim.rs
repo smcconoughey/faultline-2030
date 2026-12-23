@@ -4,6 +4,7 @@ mod abilities;
 mod aircraft;
 pub use aircraft::airborne;
 mod ai;
+mod waves;
 mod garrison;
 mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};

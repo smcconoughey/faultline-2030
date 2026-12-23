@@ -70,6 +70,10 @@ impl Game {
                 if t.hp <= 0 || t.inside.is_some() || self.players[t.owner].team == team {
                     continue;
                 }
+                let d = hypot(i64::from(t.x - e.x), i64::from(t.z - e.z));
+                if d <= 3000 || d >= 10_000 || best.is_some_and(|b| d >= b.0) {
+                    continue;
+                }
                 let ok = match t.kind {
                     EntityKind::Unit => t.spec.class == UnitClass::Infantry && !airborne(t),
                     EntityKind::Building => !self.occupants(t).is_empty(),
@@ -77,10 +81,7 @@ impl Game {
                 if !ok || !self.sees_unit(team, t) {
                     continue;
                 }
-                let d = hypot(i64::from(t.x - e.x), i64::from(t.z - e.z));
-                if d > 3000 && d < 10_000 && best.is_none_or(|b| d < b.0) {
-                    best = Some((d, t.id));
-                }
+                best = Some((d, t.id));
             }
             if let Some((d, t)) = best {
                 shots.push((e.id, e.owner, team, (e.x, e.z), t, d));

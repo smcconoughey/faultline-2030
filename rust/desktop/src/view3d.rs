@@ -6,6 +6,8 @@
 //! step and is copied into egui's pass, so nothing here depends on how egui
 //! sets up its own pass.
 use crate::assets3d::{self, Models, World};
+use crate::cull;
+use crate::meter;
 use eframe::egui::{self, Pos2, Rect};
 use eframe::egui_wgpu::{self, wgpu, CallbackResources, CallbackTrait, ScreenDescriptor};
 use glam::{Mat4, Vec3, Vec4};
@@ -21,6 +23,8 @@ const REFL_W: u32 = 1280;
 const REFL_H: u32 = 720;
 const GRASS_SIDE: u32 = 116;
 const WATER_Y: f32 = 0.04;
+/// A simplified model stands in once it is off by less than this on screen.
+const LOD_PX: f32 = 0.8;
 
 /// One model part drawn once: its transform and material.
 #[repr(C)]
@@ -176,6 +180,8 @@ pub struct Frame {
     pub heat: Vec<[f32; 4]>,
     /// Active real-time PBR dynamic point lights: `([x, y, z, radius], [r, g, b, intensity])`.
     pub lights: Vec<([f32; 4], [f32; 4])>,
+    /// Extra exposure from a big explosion, as a fraction.
+    pub flash: f32,
     pub time: f32,
     pub shadows: bool,
     /// The match's ground (graded pads, cleared and fallen trees), when
@@ -270,13 +276,17 @@ struct Target {
 struct MapRes {
     id: String,
     world: Arc<World>,
-    terrain: (wgpu::Buffer, wgpu::Buffer, u32),
+    terrain: (wgpu::Buffer, wgpu::Buffer),
     skirt: (wgpu::Buffer, u32),
     water: (wgpu::Buffer, u32),
     group: wgpu::BindGroup,
     refl_group: wgpu::BindGroup,
-    /// Trees, rocks and clutter: one instance buffer, drawn by part ranges.
-    scenery: Option<(wgpu::Buffer, Vec<(u32, u32, u32)>)>,
+    /// The terrain's squares in its index buffer.
+    tiles: Vec<cull::Tile>,
+    /// Trees, rocks and clutter: one instance buffer, drawn by patches.
+    scenery: Option<(wgpu::Buffer, Vec<cull::Patch>)>,
+    /// Lowest ground on the map.
+    floor: f32,
     /// Static warm streetlamp luminaire positions `(x, y, z, radius)` from world dressing.
     lamps: Vec<[f32; 4]>,
     has_water: bool,
@@ -313,6 +323,20 @@ struct Live {
     sub: usize,
     /// Bridge span bays: instance, deck cell and its matrix standing.
     bays: Vec<(u32, u32, [[f32; 4]; 4])>,
+}
+
+/// What each pass draws this frame.
+#[derive(Default)]
+struct Lists {
+    scenery: cull::Runs,
+    draws: cull::Runs,
+    units: cull::Runs,
+    ghosts: Vec<cull::Run>,
+    terrain: [Vec<(u32, u32)>; 4],
+    /// Levels of detail last frame.
+    draws_was: cull::Memory,
+    units_was: cull::Memory,
+    patches_was: Vec<u8>,
 }
 
 struct Tex {
@@ -370,9 +394,7 @@ pub struct Resources {
     drift: (u64, wgpu::Texture, wgpu::TextureView),
     map: Option<MapRes>,
     instances: Option<(wgpu::Buffer, u64)>,
-    ranges: Vec<(u32, u32, u32)>,
-    ghost_ranges: Vec<(u32, u32, u32)>,
-    unit_ranges: Vec<(u32, u32, u32)>,
+    lists: Lists,
     target: Option<Target>,
 }
 
@@ -1155,9 +1177,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         drift,
         map: None,
         instances: None,
-        ranges: Vec::new(),
-        ghost_ranges: Vec::new(),
-        unit_ranges: Vec::new(),
+        lists: Lists::default(),
         target: None,
     });
 }
@@ -1603,19 +1623,10 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let hts = eased_heights(&w, src);
     let sculpted = sculpt_heights(&w, &hts, sub);
     let verts = terrain_verts_grid(&sculpted, sv, half, scs);
-    let mut idx = Vec::with_capacity(sn * sn * 6);
-    for z in 0..sn as u32 {
-        for x in 0..sn as u32 {
-            let a = z * sv as u32 + x;
-            let (b, c) = (a + 1, a + sv as u32);
-            let d = c + 1;
-            idx.extend_from_slice(&[a, c, b, b, c, d]);
-        }
-    }
+    let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1], WATER_Y);
     let terrain = (
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
-        idx.len() as u32,
     );
     // Skirt: flat ground around the map at the rim height.
     let (o, i) = (half * 4.0, half - 0.05);
@@ -1759,21 +1770,12 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     if std::env::var_os("FL_COUNT").is_some() {
         eprintln!("FL_COUNT {id}: {} scenery draws", sc.len());
     }
-    // Sort by part, keeping each instance's meta beside it.
+    // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
-    order.sort_by_key(|&i| sc[i].part);
-    let mut ranges: Vec<(u32, u32, u32)> = Vec::new();
-    let mut insts = Vec::with_capacity(sc.len());
-    let mut metas = Vec::with_capacity(sc.len());
-    for &i in &order {
-        let d = &sc[i];
-        match ranges.last_mut() {
-            Some(r) if r.0 == d.part => r.2 += 1,
-            _ => ranges.push((d.part, insts.len() as u32, 1)),
-        }
-        insts.push(d.inst);
-        metas.push(meta[i]);
-    }
+    order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
+    let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
+    let mut insts: Vec<Inst> = order.iter().map(|&i| sc[i].inst).collect();
+    let metas: Vec<crate::ground::Meta> = order.iter().map(|&i| meta[i]).collect();
     drop(sc);
     // Onto the match's ground: everything rides from the map's heights to
     // the drawn ones (graded civilian pads at the start).
@@ -1792,6 +1794,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
             inst.m[3][1] += crate::ground::sample(&hts, v, half, x, z) - crate::ground::sample(&base_hts, v, half, x, z);
         }
     }
+    let patches = cull::patches(assets3d::models(), &parts, &insts);
     let hue: Vec<[f32; 4]> = trees.iter().map(|t| t.insts.first().map_or([1.0; 4], |&k| insts[k as usize].dust)).collect();
     let mut live = Live {
         htex,
@@ -1853,9 +1856,10 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         live.fallen = g.fallen.clone();
     }
     let scenery = (!live.insts.is_empty()).then(|| {
-        (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), ranges)
+        (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
-    MapRes { id: id.to_owned(), world: w, terrain, skirt, water, group, refl_group, scenery, lamps, has_water, has_grass, base, live }
+    let floor = live.hts.iter().copied().fold(0.0, f32::min) - 1.0;
+    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, scenery, lamps, has_water, has_grass, base, live }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2101,27 +2105,22 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
     }
 }
 
-/// Sort draws by part and return the instance array with (part, start, count) ranges.
-fn pack(draws: &mut [Draw]) -> (Vec<Inst>, Vec<(u32, u32, u32)>) {
-    draws.sort_by_key(|d| d.part);
-    let mut insts = Vec::with_capacity(draws.len());
-    let mut ranges: Vec<(u32, u32, u32)> = Vec::new();
-    for d in draws.iter() {
-        match ranges.last_mut() {
-            Some(r) if r.0 == d.part => r.2 += 1,
-            _ => ranges.push((d.part, insts.len() as u32, 1)),
-        }
-        insts.push(d.inst);
+fn draw_runs(pass: &mut wgpu::RenderPass<'_>, runs: &[cull::Run], id: meter::Pass, scenery: bool) {
+    if meter::on() {
+        let (n, tris) = runs.iter().fold((0, 0), |a, r| (a.0 + u64::from(r.n), a.1 + u64::from(r.count / 3) * u64::from(r.n)));
+        meter::drawn(id, scenery, runs.len() as u64, n, tris);
     }
-    (insts, ranges)
+    for r in runs {
+        pass.draw_indexed(r.first..r.first + r.count, r.base, r.start..r.start + r.n);
+    }
 }
 
-fn draw_ranges(pass: &mut wgpu::RenderPass<'_>, ranges: &[(u32, u32, u32)]) {
-    let flat = &assets3d::models().flat;
-    for &(part, start, count) in ranges {
-        if let Some(&(first, n, base)) = flat.get(part as usize) {
-            pass.draw_indexed(first..first + n, base, start..start + count);
-        }
+fn draw_terrain(pass: &mut wgpu::RenderPass<'_>, map: &MapRes, runs: &[(u32, u32)], id: meter::Pass) {
+    pass.set_vertex_buffer(0, map.terrain.0.slice(..));
+    pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
+    for &(first, n) in runs {
+        pass.draw_indexed(first..first + n, 0, 0..1);
+        meter::fixed(id, u64::from(n / 3));
     }
 }
 
@@ -2137,6 +2136,7 @@ impl CallbackTrait for Frame {
         let Some(res) = resources.get_mut::<Resources>() else {
             return Vec::new();
         };
+        let t0 = std::time::Instant::now();
         let low = crate::prefs::get().low_graphics;
         let ppp = screen.pixels_per_point;
         let size = [((self.camera.rect.width() * ppp).round() as u32).max(1), ((self.camera.rect.height() * ppp).round() as u32).max(1)];
@@ -2238,6 +2238,7 @@ impl CallbackTrait for Frame {
             let fow = &res.fow.as_ref().expect("made above").3;
             let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
             res.map = Some(map);
+            res.lists.patches_was.clear();
         }
         if let Some(map) = res.map.as_mut() {
             refresh_ground(map, queue, self.ground.as_deref(), self.time);
@@ -2247,39 +2248,6 @@ impl CallbackTrait for Frame {
                 }
                 map.live.sites = self.sites.len();
                 upload_splat(queue, &map.live, map.world.splat_size);
-            }
-        }
-        // Instances.
-        let mut draws = self.draws.clone();
-        let (mut insts, ranges) = pack(&mut draws);
-        let mut units = self.units.clone();
-        let (uinsts, mut uranges) = pack(&mut units);
-        let off = insts.len() as u32;
-        for r in &mut uranges {
-            r.1 += off;
-        }
-        insts.extend(uinsts);
-        res.unit_ranges = uranges;
-        let mut ghosts = self.ghosts.clone();
-        let (ginsts, mut granges) = pack(&mut ghosts);
-        let off = insts.len() as u32;
-        for r in &mut granges {
-            r.1 += off;
-        }
-        insts.extend(ginsts);
-        res.ranges = ranges;
-        res.ghost_ranges = granges;
-        if !insts.is_empty() {
-            let bytes: &[u8] = bytemuck::cast_slice(&insts);
-            if res.instances.as_ref().is_none_or(|i| i.1 < bytes.len() as u64) {
-                let cap = (bytes.len() as u64).next_power_of_two();
-                res.instances = Some((
-                    device.create_buffer(&wgpu::BufferDescriptor { label: Some("instances"), size: cap, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
-                    cap,
-                ));
-            }
-            if let Some((b, _)) = &res.instances {
-                queue.write_buffer(b, 0, bytes);
             }
         }
         res.sprite_count = self.sprites.len() as u32;
@@ -2322,7 +2290,6 @@ impl CallbackTrait for Frame {
         let taa_blend = if low || frame_idx == 0 || (eye - prev_eye).length() > 25.0 { 0.0 } else { 0.80 };
 
         let map = res.map.as_ref().expect("built above");
-        let refl_on = !low && map.has_water;
         let grass_on = !low && map.has_grass;
         let mut gl = map.base;
         gl.vp = vp_main.to_cols_array_2d();
@@ -2347,8 +2314,62 @@ impl CallbackTrait for Frame {
         let r_far = (self.camera.distance * 2.1 + 130.0).clamp(160.0, 420.0);
         let svp_near = shadow_vp(r_near, SHADOW);
         let svp_far = shadow_vp(r_far, SHADOW_FAR);
+        let m_refl = Mat4::from_translation(Vec3::new(0.0, 2.0 * WATER_Y, 0.0)) * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0));
+        // Sort out what each pass draws, and upload the instances any does.
+        let t1 = std::time::Instant::now();
+        let mut views = cull::Views::new(
+            &vp_unjit,
+            eye,
+            size[1] as f32,
+            LOD_PX * ppp.max(1.0).sqrt() * if low { 1.6 } else { 1.0 },
+            sun,
+            map.floor,
+            self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
+            (self.shadows && !low).then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
+            (!low && map.has_water).then_some(vp_unjit * m_refl),
+        );
+        // No water in view, nothing to reflect.
+        let refl_on = !low && map.has_water && cull::water_seen(&map.tiles, &views, map.world.half, map.world.sea);
+        if !refl_on {
+            views.no_reflection();
+        }
+        let models = assets3d::models();
+        let lists = &mut res.lists;
+        lists.terrain.iter_mut().for_each(Vec::clear);
+        cull::list_tiles(&map.tiles, &views, &mut lists.terrain);
+        for l in [&mut lists.scenery, &mut lists.draws, &mut lists.units] {
+            l.clear();
+        }
+        if let Some((_, patches)) = &map.scenery {
+            cull::list_patches(models, patches, &mut lists.patches_was, &views, &mut lists.scenery);
+        }
+        let mut insts: Vec<Inst> = Vec::with_capacity(self.draws.len() + self.units.len() + self.ghosts.len());
+        lists.draws_was.list(models, &self.draws, &views, &mut insts, &mut lists.draws);
+        lists.units_was.list(models, &self.units, &views, &mut insts, &mut lists.units);
+        lists.ghosts.clear();
+        for d in &self.ghosts {
+            let (first, count, base) = models.mesh(d.part, 0);
+            lists.ghosts.push(cull::Run { first, count, base, start: insts.len() as u32, n: 1 });
+            insts.push(d.inst);
+        }
+        if !insts.is_empty() {
+            let bytes: &[u8] = bytemuck::cast_slice(&insts);
+            if res.instances.as_ref().is_none_or(|i| i.1 < bytes.len() as u64) {
+                let cap = (bytes.len() as u64).next_power_of_two();
+                res.instances = Some((
+                    device.create_buffer(&wgpu::BufferDescriptor { label: Some("instances"), size: cap, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+                    cap,
+                ));
+            }
+            if let Some((b, _)) = &res.instances {
+                queue.write_buffer(b, 0, bytes);
+            }
+        }
+        meter::since(meter::Stage::Pack, t1);
+        let lists = &res.lists;
         gl.svp = svp_near.to_cols_array_2d();
         gl.svp_far = svp_far.to_cols_array_2d();
+        gl.sun[3] *= 1.0 + self.flash;
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
         let mut hn = 0usize;
         for h in &self.heat {
@@ -2413,7 +2434,6 @@ impl CallbackTrait for Frame {
         }
         if refl_on {
             let mut gl_refl = gl;
-            let m_refl = Mat4::from_translation(Vec3::new(0.0, 2.0 * WATER_Y, 0.0)) * Mat4::from_scale(Vec3::new(1.0, -1.0, 1.0));
             gl_refl.vp = (vp_unjit * m_refl).to_cols_array_2d();
             gl_refl.eye = [eye.x, 2.0 * WATER_Y - eye.y, eye.z, self.time];
             gl_refl.heat_n[2] = 0.0;
@@ -2424,7 +2444,7 @@ impl CallbackTrait for Frame {
 
         // Pass 1 & Pass 2: 2-Cascade Shadow Maps (4096x4096 tight near + 2048x2048 wide far).
         if self.shadows {
-            let mut render_shadow = |label: &str, view: &wgpu::TextureView, group: &wgpu::BindGroup, draw_all: bool| {
+            let mut render_shadow = |label: &str, view: &wgpu::TextureView, group: &wgpu::BindGroup, draw_all: bool, id: meter::Pass, k: usize| {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &[],
@@ -2442,26 +2462,24 @@ impl CallbackTrait for Frame {
                 }
                 pass.set_pipeline(&res.terrain_shadow_pipe);
                 pass.set_bind_group(0, group, &[]);
-                pass.set_vertex_buffer(0, map.terrain.0.slice(..));
-                pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..map.terrain.2, 0, 0..1);
+                draw_terrain(&mut pass, map, &lists.terrain[k], id);
 
                 pass.set_pipeline(&res.shadow_pipe);
                 pass.set_bind_group(0, group, &[]);
                 pass.set_vertex_buffer(0, res.model_vb.slice(..));
                 pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
-                if let Some((b, ranges)) = &map.scenery {
+                if let Some((b, _)) = &map.scenery {
                     pass.set_vertex_buffer(1, b.slice(..));
-                    draw_ranges(&mut pass, ranges);
+                    draw_runs(&mut pass, &lists.scenery.0[k], id, true);
                 }
                 if let Some((b, _)) = &res.instances {
                     pass.set_vertex_buffer(1, b.slice(..));
-                    draw_ranges(&mut pass, &res.ranges);
-                    draw_ranges(&mut pass, &res.unit_ranges);
+                    draw_runs(&mut pass, &lists.draws.0[k], id, false);
+                    draw_runs(&mut pass, &lists.units.0[k], id, false);
                 }
             };
-            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true);
-            render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, !low);
+            render_shadow("sun shadow near", &res.shadow_view, &res.shadow_group, true, meter::Pass::Near, cull::NEAR);
+            render_shadow("sun shadow far", &res.shadow_far_view, &res.shadow_far_group, !low, meter::Pass::Far, cull::FAR);
         }
 
         // Pass 3: Real-time Planar Water Reflection (1280x720 mirrored across y = WATER_Y).
@@ -2490,19 +2508,17 @@ impl CallbackTrait for Frame {
             rpass.set_pipeline(&res.refl_model_pipe);
             rpass.set_vertex_buffer(0, res.model_vb.slice(..));
             rpass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
-            if let Some((b, ranges)) = &map.scenery {
+            if let Some((b, _)) = &map.scenery {
                 rpass.set_vertex_buffer(1, b.slice(..));
-                draw_ranges(&mut rpass, ranges);
+                draw_runs(&mut rpass, &lists.scenery.0[cull::REFL], meter::Pass::Refl, true);
             }
             if let Some((b, _)) = &res.instances {
                 rpass.set_vertex_buffer(1, b.slice(..));
-                draw_ranges(&mut rpass, &res.ranges);
-                draw_ranges(&mut rpass, &res.unit_ranges);
+                draw_runs(&mut rpass, &lists.draws.0[cull::REFL], meter::Pass::Refl, false);
+                draw_runs(&mut rpass, &lists.units.0[cull::REFL], meter::Pass::Refl, false);
             }
             rpass.set_pipeline(&res.refl_terrain_pipe);
-            rpass.set_vertex_buffer(0, map.terrain.0.slice(..));
-            rpass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
-            rpass.draw_indexed(0..map.terrain.2, 0, 0..1);
+            draw_terrain(&mut rpass, map, &lists.terrain[cull::REFL], meter::Pass::Refl);
             rpass.set_vertex_buffer(0, map.skirt.0.slice(..));
             rpass.draw(0..map.skirt.1, 0..1);
             if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
@@ -2541,27 +2557,26 @@ impl CallbackTrait for Frame {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &map.group, &[]);
+        let units = &lists.units.0[cull::MAIN];
         // Buildings and scenery first, then the x-ray of the units they
         // hide, then the ground and the units themselves on top.
         pass.set_pipeline(&res.model_pipe);
         pass.set_vertex_buffer(0, res.model_vb.slice(..));
         pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
-        if let Some((b, ranges)) = &map.scenery {
+        if let Some((b, _)) = &map.scenery {
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_ranges(&mut pass, ranges);
+            draw_runs(&mut pass, &lists.scenery.0[cull::MAIN], meter::Pass::Main, true);
         }
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_ranges(&mut pass, &res.ranges);
-            if !res.unit_ranges.is_empty() {
+            draw_runs(&mut pass, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
+            if !units.is_empty() {
                 pass.set_pipeline(&res.xray_pipe);
-                draw_ranges(&mut pass, &res.unit_ranges);
+                draw_runs(&mut pass, units, meter::Pass::Xray, false);
             }
         }
         pass.set_pipeline(&res.terrain_pipe);
-        pass.set_vertex_buffer(0, map.terrain.0.slice(..));
-        pass.set_index_buffer(map.terrain.1.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..map.terrain.2, 0, 0..1);
+        draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
         pass.set_vertex_buffer(0, map.skirt.0.slice(..));
         pass.draw(0..map.skirt.1, 0..1);
         if grass_on {
@@ -2569,13 +2584,14 @@ impl CallbackTrait for Frame {
             pass.set_vertex_buffer(0, res.grass_vb.slice(..));
             pass.set_index_buffer(res.grass_ib.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..res.grass_idx_count, 0, 0..GRASS_SIDE * GRASS_SIDE);
+            meter::fixed(meter::Pass::Main, u64::from(res.grass_idx_count / 3 * GRASS_SIDE * GRASS_SIDE));
         }
-        if let (Some((b, _)), false) = (&res.instances, res.unit_ranges.is_empty()) {
+        if let (Some((b, _)), false) = (&res.instances, units.is_empty()) {
             pass.set_pipeline(&res.model_pipe);
             pass.set_vertex_buffer(0, res.model_vb.slice(..));
             pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_ranges(&mut pass, &res.unit_ranges);
+            draw_runs(&mut pass, units, meter::Pass::Main, false);
         }
         pass.set_pipeline(&res.water_pipe);
         pass.set_vertex_buffer(0, map.water.0.slice(..));
@@ -2585,12 +2601,12 @@ impl CallbackTrait for Frame {
             pass.set_vertex_buffer(0, b.slice(..));
             pass.draw(0..6, 0..res.sprite_count);
         }
-        if let (Some((b, _)), false) = (&res.instances, res.ghost_ranges.is_empty()) {
+        if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
             pass.set_pipeline(&res.ghost_pipe);
             pass.set_vertex_buffer(0, res.model_vb.slice(..));
             pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_ranges(&mut pass, &res.ghost_ranges);
+            draw_runs(&mut pass, &lists.ghosts, meter::Pass::Main, false);
         }
         drop(pass);
 
@@ -2620,6 +2636,8 @@ impl CallbackTrait for Frame {
                 wgpu::Extent3d { width: target.size[0], height: target.size[1], depth_or_array_layers: 1 },
             );
         }
+        meter::frame(self.sprites.len());
+        meter::since(meter::Stage::Prepare, t0);
         Vec::new()
     }
 

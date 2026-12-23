@@ -16,6 +16,7 @@ import { airshipModel } from '../src/units/airships.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
 import { personModel, NPEOPLE } from '../src/units/people.js';
+import { lodErrors, simplify, packVerts, packFull, packLod } from './lods.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -118,7 +119,7 @@ const CLUTTER = {
 };
 
 /* one geometry part as indexed, quantised vertices (24 bytes each) */
-function part(w, name, pivot, parent, geo, kindOf) {
+function part(name, pivot, parent, geo, kindOf) {
   const P = geo.attributes.position, Nm = geo.attributes.normal, C = geo.attributes.color, M = geo.attributes.aMat, R = geo.attributes.aRough, UV = geo.attributes.uv;
   let mx = 1e-3; for (let i = 0; i < P.count; i++) mx = Math.max(mx, Math.abs(P.getX(i)), Math.abs(P.getY(i)), Math.abs(P.getZ(i)));
   const scale = mx / 32000, map = new Map(), verts = [], idx = new Uint32Array(geo.index ? geo.index.count : P.count);
@@ -140,15 +141,23 @@ function part(w, name, pivot, parent, geo, kindOf) {
     const key = b.toString('latin1'); let j = map.get(key); if (j === undefined) { j = verts.length; verts.push(b); map.set(key, j); } return j;
   };
   for (let k = 0; k < idx.length; k++) idx[k] = vi(geo.index ? geo.index.getX(k) : k);
-  w.str(name); w.f32(pivot[0]); w.f32(pivot[1]); w.f32(pivot[2]); w.i16(parent); w.f32(scale);
-  w.u32(verts.length); w.u32(idx.length); w.raw(Buffer.concat(verts)); w.raw(idx);
+  return { name, pivot, parent, scale, verts, idx };
+}
+/* a part and its two simplified levels */
+function writePart(w, p, errs) {
+  w.str(p.name); for (const v of p.pivot) w.f32(v); w.i16(p.parent); w.f32(p.scale);
+  w.u32(p.verts.length); w.raw(packVerts(p.verts));
+  w.u32(p.idx.length); w.raw(packFull(p.idx));
+  const tris = [p.idx.length / 3];
+  for (const e of errs) { const l = simplify(p, e); w.u32(l.length); w.raw(packLod(l)); tris.push(l.length / 3); }
+  return tris;
 }
 /* vertex kind: 0 plain, 1 skin atlas uv, 2 leaf card (uv in aMat.xy), 3 + s building surface s */
 const kindModel = geo => i => { const uv = geo.attributes.uv; if (!uv) return 0; const x = uv.getX(i), y = uv.getY(i); return x > -.5 ? 1 : y >= 0 ? 3 + Math.round(y) : 0; };
 const kindTree = geo => i => (geo.attributes.aMat.getZ(i) > .5 ? 2 : 0);
 
 export function exportModels() {
-  const w = new W(), list = [];
+  const list = [];
   const model = (id, m) => list.push([id, m.meta || {}, m.parts.map(p => [p.name, p.pivot || [0, 0, 0], p.parent, p.geo]), kindModel]);
   const geo = (id, g, kind) => list.push([id, {}, [['body', [0, 0, 0], null, g]], kind]);
   for (const [id, d] of Object.entries(U)) model('u:' + id, unitModel(d));
@@ -172,13 +181,22 @@ export function exportModels() {
     model(id, { meta: m.meta, parts: [...m.parts, { name: 'found', geo: slab }] });
   }
   for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
-  w.raw(Buffer.from('FLM1')); w.u32(list.length);
+  /* packed as a few separate gzip streams of whole models, so the game can unpack them side by side */
+  const tris = [0, 0, 0], done = [];
   for (const [id, meta, parts, kind] of list) {
-    w.str(id); w.str(JSON.stringify(meta)); w.u16(parts.length);
-    const names = parts.map(p => p[0]);
-    for (const [name, pivot, parent, g] of parts) part(w, name, pivot, parent ? names.indexOf(parent) : -1, g, kind(g));
+    const names = parts.map(p => p[0]), built = parts.map(([name, pivot, parent, g]) => part(name, pivot, parent ? names.indexOf(parent) : -1, g, kind(g))), errs = lodErrors(built);
+    const m = new W(), n = [0, 0, 0];
+    m.str(id); m.str(JSON.stringify(meta)); m.u16(parts.length); for (const e of errs) m.f32(e);
+    for (const p of built) writePart(m, p, errs).forEach((t, k) => { n[k] += t; tris[k] += t; });
+    done.push({ data: m.out(), verts: built.reduce((a, p) => a + p.verts.length, 0), idx: 3 * (n[0] + n[1] + n[2]) });
   }
-  return { bytes: gzipSync(w.out(), { level: 9 }), count: list.length };
+  const CHUNKS = 4, total = done.reduce((a, d) => a + d.data.length, 0), chunks = Array.from({ length: CHUNKS }, () => []); let at = 0;
+  for (const d of done) { chunks[Math.min(CHUNKS - 1, Math.floor(at / total * CHUNKS))].push(d); at += d.data.length; }
+  const w = new W(), gz = chunks.map(c => gzipSync(Buffer.concat(c.map(d => d.data)), { level: 9 }));
+  w.raw(Buffer.from('FLM2')); w.u32(CHUNKS);
+  chunks.forEach((c, k) => { w.u32(gz[k].length); w.u32(c.reduce((a, d) => a + d.verts, 0)); w.u32(c.reduce((a, d) => a + d.idx, 0)); });
+  for (const g of gz) w.raw(g);
+  return { bytes: w.out(), count: list.length, tris };
 }
 
 const CIV = new Map();

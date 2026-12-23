@@ -67,6 +67,9 @@ pub fn pickable(current: Option<Faction>) -> Vec<Faction> {
 
 /// Player colours (`COLORS` in data.js).
 pub fn colors() -> Vec<(String, Color32)> {
+    if let Some(p) = crate::theme::palette() {
+        return p.iter().map(|(n, c)| ((*n).to_owned(), crate::theme::hex(*c))).collect();
+    }
     cat().raw()["constants"]["COLORS"]
         .as_array()
         .map(|a| {

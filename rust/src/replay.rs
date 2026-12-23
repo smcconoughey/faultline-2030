@@ -116,7 +116,9 @@ impl Replay {
     }
 }
 
-/// Builds a [`Replay`] while a match runs.
+/// Builds a [`Replay`] while a match runs. A saved game keeps it, so the
+/// replay of a match carried on later still starts at the beginning.
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Recorder {
     replay: Replay,
     next_check: u64,

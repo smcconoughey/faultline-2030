@@ -30,7 +30,7 @@ const UV_DRY: [f32; 4] = [0.505, 0.006, 0.745, 0.494];
 const UV_FERN: [f32; 4] = [0.755, 0.006, 0.995, 0.494];
 
 #[derive(Default)]
-struct Mesh {
+pub struct Mesh {
     v: Vec<ModelVertex>,
     i: Vec<u32>,
 }
@@ -53,13 +53,13 @@ impl Mesh {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8, metal: u8, emis: u8, kind: u8) {
+    pub fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8, metal: u8, emis: u8, kind: u8) {
         let n = (b - a).cross(d - a);
         let k = [a, b, c, d].map(|p| self.vert(p, n, col, rough, metal, emis, [0.0, 0.0], kind));
         self.i.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
     }
 
-    fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, col: u32, rough: u8, kind: u8) {
+    pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, col: u32, rough: u8, kind: u8) {
         let n = (b - a).cross(c - a);
         let k = [a, b, c].map(|p| self.vert(p, n, col, rough, 0, 0, [0.0, 0.0], kind));
         self.i.extend(k);
@@ -131,7 +131,7 @@ impl Mesh {
         self.i.extend([b0, b3, b2, b0, b2, b1]);
     }
 
-    fn into_model(self, out: &mut Models, id: &str) {
+    pub fn into_model(self, out: &mut Models, id: &str) {
         let base = out.vertices.len() as i32;
         let first = out.indices.len() as u32;
         let (mut top, mut radius) = (0.0f32, 0.0f32);
