@@ -7,7 +7,7 @@ import { frame, PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, ja
 
 const K = .79, KL = .7, KG = flat(0x5f5c3e, .5, .35), MIS = flat(0x6d7442, .45, .15), SEAL = flat(0xa8582a, .6, .05), WOOD = [0x7d6544, 0, 0, 0, 0, .9];
 /* hydraulic ram from p to q; the share rod2 of it is cylinder, the rest bright rod */
-const ram = (b, p, q, r, col = 'p', rod2 = 0) => { const m = p.map((v, i) => v + (q[i] - v) * (rod2 || 1)); b.tube([p, m], r, col, { seg: 9 }); if (rod2) b.tube([m, q], r * .6, 's', { seg: 8 }); };
+export const ram = (b, p, q, r, col = 'p', rod2 = 0) => { const m = p.map((v, i) => v + (q[i] - v) * (rod2 || 1)); b.tube([p, m], r, col, { seg: 9 }); if (rod2) b.tube([m, q], r * .6, 's', { seg: 8 }); };
 
 Object.assign(TANK, {
   /* Pokpung-ho (Songun type): six evenly spaced wheels under rubber skirts, big rounded cast turret, covered searchlight beside the
