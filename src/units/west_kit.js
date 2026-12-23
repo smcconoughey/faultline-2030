@@ -100,7 +100,7 @@ export function gear(b, o) {
 export function tyre(b, x, y, z, r = .56, w = .44, o = {}) {
   const s = Math.sign(x) || 1, n = o.lugs || 20, rim = o.rim ?? P2, q = o.q ?? .56;
   lat(b, [[r * q, -w * .46], [r * .72, -w / 2], [r * .9, -w * .48], [r * .975, -w * .38], [r * .975, w * .38], [r * .9, w * .48], [r * .72, w / 2], [r * q, w * .46]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .7 });
-  for (let i = 0; i < n; i++) for (const k of [-1, 1]) { const a = (i + (k > 0 ? .5 : 0)) / n * TAU; b.box(w * .42, r * .05, r * 3.4 / n, x + k * w * .215, y + Math.sin(a) * r * .975, z + Math.cos(a) * r * .975, RUB, { rx: -a, ry: 0, bevel: 0 }); }
+  for (let i = 0; i < n; i++) for (const k of [-1, 1]) { const a = (i + (k > 0 ? .5 : 0)) / n * TAU; b.box(w * .41, r * .05, r * 3.4 / n, x + k * w * .21, y + Math.sin(a) * r * .97, z + Math.cos(a) * r * .97, RUB, { rx: -a, ry: 0, bevel: 0 }); }
   lat(b, [[r * q, -w * .4], [r * q, w * .42], [r * (q - .06), w * .44], [r * (q - .12), w * .2], [r * .3, w * .12], [r * .26, w * .34], [r * .16, w * .4], [.001, w * .4]].map(([a, t]) => [a, t * s]), x, y, z, rim, { axis: 'x', seg: 18, crease: .5 });
   for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; b.cyl(r * .04, .04, x + s * w * .17, y + Math.sin(a) * r * .36, z + Math.cos(a) * r * .36, 'm', { rz: HP, seg: 5 }); }
 }
