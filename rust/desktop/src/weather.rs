@@ -197,7 +197,7 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
     if strength <= 0.02 {
         return;
     }
-    v.field(96.0, per, budget, |i, ox, oz, fade| {
+    v.field(96.0, per * 0.7, budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let vel = WIND * speed * (0.8 + 0.4 * r3);
         let (lx, lz) = drift(i, 96.0, vel, v.time);
@@ -213,14 +213,14 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         if !v.sees(p) || v.steep(x, z) {
             return;
         }
-        let len = 5.0 + r3 * 6.0;
+        let len = 8.0 + r3 * 8.0;
         // Lie along the slope.
         let rise = v.ground(x + WIND.x * 2.0, z + WIND.y * 2.0) - gy;
         let axis = Vec3::new(WIND.x, (rise * 0.5).clamp(-0.5, 0.5), WIND.y).normalize() * len;
         // Each ribbon gathers, runs and thins out again.
         let life = (v.time * (0.11 + 0.08 * r4) + r3 * 9.0).rem_euclid(1.0);
-        let a = (fade * g * strength * 0.8 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
-        out.push(sprite(p, 1.1 + r4 * 1.5, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
+        let a = (fade * g * strength * 0.46 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
+        out.push(sprite(p, 1.7 + r4 * 2.0, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
     });
 }
 

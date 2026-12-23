@@ -356,7 +356,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
     let grey = mix(vec3(lumi(o)), o, mix(0.25, 0.5, mem)) * vec3(0.86, 0.93, 1.07);
-    let dim = grey * mix(0.16, 0.42, mem);
+    let dim = grey * mix(0.21, 0.47, mem);
     o = mix(dim, o, vis);
   }
   return o;

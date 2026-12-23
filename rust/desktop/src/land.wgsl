@@ -677,7 +677,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let d1 = vec2(c1.g - ns(q1 + vec2(e, 0.0)).g, c1.g - ns(q1 + vec2(0.0, e)).g);
   let d2 = vec2(c2.b - ns(q2 + vec2(e, 0.0)).b, c2.b - ns(q2 + vec2(0.0, e)).b);
   let gustk = 0.55 + 0.9 * smoothstep(0.4, 0.62, big.b);
-  let slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.3, 1.0, sea);
+  let slope = -(s1.xy * 0.045 + s2.xy * 0.035 + s3.xy * 0.028) * (0.25 + 0.75 * deep_k) * sea + (d1 * 2.2 + d2 * 1.5) * gustk * mix(0.55, 1.0, sea);
   let n = normalize(vec3(slope.x, 1.0, slope.y));
   let ndv = max(dot(n, vd), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -691,6 +691,8 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), sb.y * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
+  // Ripples show from straight above too: lit on the side facing the sun.
+  col *= 1.0 + clamp(dot(slope, g.sun.xz) * mix(3.0, 1.0, sea), -0.22, 0.3);
   let r = reflect(-vd, n);
   var refl = sky_at(r, 0.12) * (0.6 + 0.4 * cl);
   var obj_refl = 0.0;
@@ -706,7 +708,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     obj_refl = max(pa, fire_p) * smoothstep(0.04, 0.52, depth);
     refl = refl * (1.0 - pa) + pr_rgb * 0.96;
   }
-  let sky_ref_k = clamp(fr * 1.4 + 0.1 - 0.055 * (1.0 - sea) * (1.4 - big.b), 0.0, 0.72);
+  let sky_ref_k = clamp(fr * 1.4 + 0.1 - 0.02 * (1.0 - sea) * (1.4 - big.b), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
@@ -720,7 +722,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let fc = abs(fract(fq) - 0.5);
   let fleck = step(0.8, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.46, 0.2, fc.x) * smoothstep(0.34, 0.1, fc.y);
   let glint = fleck * path * smoothstep(0.2, 0.09, length(fwidth(p)));
-  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * sea * deep_k * smoothstep(200.0, 90.0, i.w.w);
+  let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * mix(0.6, 1.0, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * 0.42 * spec * cl;
   col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
   // Foam: thin lines that follow the beach as they come in, then the wash.

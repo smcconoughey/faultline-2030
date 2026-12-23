@@ -135,7 +135,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                      rot: Quat,
                      tint: [f32; 4],
                      dust: [f32; 4]| {
-        let Some(mi) = models.get(id) else { return };
+        let Some(mi) = models.get(crate::flora::shrub(id, pos.x, pos.z)) else { return };
         let model = &models.list[mi];
         let m = Mat4::from_scale_rotation_translation(scale, rot, pos);
         for k in 0..model.parts.len() {
