@@ -1221,7 +1221,7 @@ impl State {
 }
 
 /// Speech level at 100% on the sliders.
-const VOICE_BASE: f32 = 2.2;
+const VOICE_BASE: f32 = 2.0;
 
 /// Put something on the voice bus: `f` gets it and the output rate.
 pub fn with_booth<R: Send>(f: impl FnOnce(&mut crate::voice::Booth, f32) -> R) {

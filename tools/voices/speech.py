@@ -21,6 +21,9 @@ class Kokoro:
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = threads
         opt.log_severity_level = 3
+        # Every script has its own length, so kept buffers only pile up.
+        opt.enable_cpu_mem_arena = False
+        opt.enable_mem_pattern = False
         self.net = ort.InferenceSession(g.SerializeToString(), opt, providers=["CPUExecutionProvider"])
         self.vocab = json.load(open(os.path.join(folder, "tokenizer.json")))["model"]["vocab"]
         self.folder = folder

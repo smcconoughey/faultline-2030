@@ -41,11 +41,17 @@ def distance(a, b):
 
 
 class Ear:
-    def __init__(self, folder, g2p, threads=4):
-        from faster_whisper import WhisperModel
-        self.small = WhisperModel(str(folder / "whisper-base.en"), device="cpu", compute_type="int8", cpu_threads=threads)
-        self.large = WhisperModel(str(folder / "whisper-small.en"), device="cpu", compute_type="int8", cpu_threads=threads)
-        self.g2p = g2p
+    def __init__(self, folder, threads=2):
+        from misaki import en, espeak
+        self.folder, self.threads, self.loaded = folder, threads, {}
+        self.g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))
+
+    def model(self, size):
+        if size not in self.loaded:
+            from faster_whisper import WhisperModel
+            self.loaded[size] = WhisperModel(str(self.folder / f"whisper-{size}.en"), device="cpu",
+                                             compute_type="int8", cpu_threads=self.threads)
+        return self.loaded[size]
 
     def sounds(self, text):
         return re.sub(r"[^a-zA-Zæðŋɑɔəɛɜɡɪɹʃʊʌʒʤʧθᵊᵻɐɒ]", "", self.g2p(" ".join(words(text)))[0] or "")
@@ -61,8 +67,8 @@ class Ear:
         second opinion on whatever the small one did not get."""
         y = signal.resample_poly(np.concatenate([np.zeros(RATE // 3), x, np.zeros(RATE // 2)]), 2, 3).astype(np.float32)
         best = (-1.0, "", "")
-        for tag, m in (("base", self.small), ("small", self.large)):
-            seg, _ = m.transcribe(y, language="en", beam_size=5, condition_on_previous_text=False)
+        for tag in ("base", "small"):
+            seg, _ = self.model(tag).transcribe(y, language="en", beam_size=5, condition_on_previous_text=False)
             heard = " ".join(s.text.strip() for s in seg)
             s = self.score(text, heard)
             if s > best[0]:
@@ -78,21 +84,30 @@ def main():
     ap.add_argument("--retake", type=int, default=0)
     ap.add_argument("--models", type=pathlib.Path, default=pathlib.Path(os.environ.get("VOICE_MODELS", HERE / "models")))
     ap.add_argument("--report", type=pathlib.Path, default=HERE / "models" / "check.json")
-    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--new", action="store_true", help="only clips not in the report yet")
+    ap.add_argument("--failed", action="store_true", help="only clips that failed last time")
+    ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
     cfg = tomllib.load(open(HERE / "speakers.toml", "rb"))
-    kokoro = Kokoro(args.models / "kokoro", args.threads)
-    ear = Ear(args.models, kokoro.g2p[False], args.threads)
+    kokoro = None
+    ear = Ear(args.models, args.threads)
     lines = [l for l in render.read_lines() if not args.only or any(fnmatch.fnmatch(l[0], p) for p in args.only)]
     every = render.read_lines()
     path = HERE / "retakes.json"
     retakes = json.load(open(path)) if path.exists() else {}
     report = json.load(open(args.report)) if args.report.exists() else {}
+    if args.new:
+        lines = [l for l in lines if report.get(l[0], {}).get("text") != l[2]]
+    if args.failed:
+        lines = [l for l in lines if report.get(l[0], {}).get("score", 0) < PASS]
+    lines = [l for l in lines if (render.OUT / f"{l[0]}.ogg").exists()][:args.limit or None]
     for i, (name, who, text) in enumerate(lines):
         x, _ = sf.read(render.OUT / f"{name}.ogg")
         s, heard, tag = ear.listen(x, text)
         first = s
         if s < PASS and args.retake and render.actor(name) is None:
+            kokoro = kokoro or Kokoro(args.models / "kokoro", args.threads)
             sp = render.speaker(cfg, name)
             near = [t for _, w, t in every if w == who]
             had = retakes.get(name, 0)

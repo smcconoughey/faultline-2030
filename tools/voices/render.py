@@ -235,8 +235,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("only", nargs="*", help="clip name patterns; everything by default")
     ap.add_argument("--model", default=os.environ.get("KOKORO", HERE / "models" / "kokoro"))
-    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--missing", action="store_true", help="skip clips already rendered")
+    ap.add_argument("--limit", type=int, default=0, help="stop after about this many clips")
     args = ap.parse_args()
     cfg = tomllib.load(open(HERE / "speakers.toml", "rb"))
     lines = read_lines()
@@ -257,6 +258,8 @@ def main():
     for g in groups(lines):
         if not any(want(n) for n, _, _ in g):
             continue
+        if args.limit and done >= args.limit:
+            break
         sp = speaker(cfg, g[0][0])
         texts = [t for _, _, t in g]
         first = None
