@@ -205,10 +205,10 @@ fn grass_patch(tall: bool) -> Mesh {
 /// Specks of one colour to scatter through the grass.
 fn flowers(col: u32) -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..18 {
+    for k in 0..15 {
         let a = k as f32 * 2.4 + 0.5;
-        let r = 1.5 * ((k as f32 + 0.5) / 18.0).sqrt() + (k % 5) as f32 * 0.06;
-        let (s, y) = (0.05 + (k % 3) as f32 * 0.014, 0.3 + (k % 4) as f32 * 0.07);
+        let r = 1.5 * ((k as f32 + 0.5) / 15.0).sqrt() + (k % 5) as f32 * 0.06;
+        let (s, y) = (0.032 + (k % 3) as f32 * 0.011, 0.3 + (k % 4) as f32 * 0.07);
         let c = Vec3::new(a.cos() * r, y, a.sin() * r);
         let tip = Vec3::new((k % 3) as f32 - 1.0, 0.0, (k % 4) as f32 * 0.6 - 0.9) * 0.02;
         m.quad(c + Vec3::new(-s, 0.0, -s) - tip, c + Vec3::new(-s, 0.0, s), c + Vec3::new(s, 0.0, s) + tip, c + Vec3::new(s, 0.0, -s), col, 200, 0, 60, KIND_PLAIN);
@@ -576,6 +576,51 @@ fn greens() -> Mesh {
     m
 }
 
+/// Reeds standing in the shallows, some with brown heads.
+fn reeds() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..6 {
+        let a = k as f32 * 2.4;
+        let r = 0.1 + 0.42 * (k as f32 / 6.0).sqrt();
+        m.leaf_card(Vec3::new(a.cos() * r, -0.3, a.sin() * r), 0.95, 1.75 + (k % 3) as f32 * 0.22, a * 1.7, 0.16, 0.0, UV_GRASS, [0x8a8a4c, 0x74803f, 0x9a925a][k % 3], 150);
+    }
+    for k in 0..5 {
+        let a = k as f32 * 2.1 + 0.7;
+        let (x, z, y) = (a.cos() * 0.34, a.sin() * 0.34, 1.25 + (k % 3) as f32 * 0.16);
+        m.cyl(x, z, y, y + 0.24, 0.035, 0.03, 5, 0x5a3f28, 230, 0, KIND_PLAIN);
+    }
+    m
+}
+
+/// Lily pads flat on the water, a flower on one or two.
+fn lily() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..7 {
+        let a = k as f32 * 2.4 + 0.4;
+        let r = 0.62 * (k as f32).sqrt();
+        let c = Vec3::new(a.cos() * r, (k % 3) as f32 * 0.004, a.sin() * r);
+        let s = 0.24 + (k * 5 % 4) as f32 * 0.05;
+        let col = [0x5c7038, 0x6c7c40, 0x4e6434, 0x7c8248][k % 4];
+        // Round, with a slit to the stalk.
+        let at = |j: usize| {
+            let t = a * 3.0 + 0.2 + j as f32 / 7.0 * (TAU - 0.4);
+            c + Vec3::new(t.cos() * s, 0.0, t.sin() * s)
+        };
+        for j in 0..7 {
+            m.tri(c, at(j + 1), at(j), col, 90, KIND_PLAIN);
+        }
+        if k % 4 == 1 {
+            for j in 0..5 {
+                let t = j as f32 / 5.0 * TAU;
+                let o = c + Vec3::new(0.05, 0.02, 0.04);
+                let (p, q) = (Vec3::new(t.cos(), 0.0, t.sin()), Vec3::new((t + 1.0).cos(), 0.0, (t + 1.0).sin()));
+                m.tri(o, o + q * 0.09 + Vec3::Y * 0.07, o + p * 0.09 + Vec3::Y * 0.07, 0xf0e6e2, 200, KIND_PLAIN);
+            }
+        }
+    }
+    m
+}
+
 /// Register procedural environment props into `assets3d::Models`.
 pub fn add_models(out: &mut Models) {
     bush().into_model(out, "env:bush");
@@ -588,6 +633,8 @@ pub fn add_models(out: &mut Models) {
     flowers(0xd8604a).into_model(out, "env:flowers_red");
     crop().into_model(out, "env:crop");
     greens().into_model(out, "env:greens");
+    reeds().into_model(out, "env:reeds");
+    lily().into_model(out, "env:lily");
     car(0xd8d6cc, false).into_model(out, "env:car_white");
     car(0x8c3228, false).into_model(out, "env:car_red");
     car(0x3f5f7c, false).into_model(out, "env:car_blue");

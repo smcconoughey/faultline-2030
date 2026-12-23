@@ -1203,10 +1203,11 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         meta.resize(out.len(), Meta::Rock(cell_of(p.x, p.z)));
     }
     // Dry tufts only: green meadows get their grass from `dressing`.
-    for (kind, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
+    let winter = w.info["biome"].as_str() == Some("winter");
+    for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
         for p in list.iter().filter(|p| open(p)) {
             let at = out.len();
-            place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+            place(&mut out, if winter { "env:grass_tall" } else { "env:grass_patch" }, p, if winter { 0.6 } else { 0.8 }, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
             out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::tuft(look, land.ground(w, p.x, p.z), p.x, p.z));
         }
     }
@@ -1340,6 +1341,25 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
     if sub == 1 {
         return base;
     }
+    // Highest and lowest ground within 4 m: how far a point is below the brink,
+    // and how far the land falls away from it.
+    let reach = |i: usize, most: bool| {
+        let (ix, iz) = ((i % v) as isize, (i / v) as isize);
+        let mut best = hts[i];
+        for (dx, dz) in (-2..=2isize).flat_map(|a| (-2..=2isize).map(move |b| (a, b))).filter(|(a, b)| a * a + b * b < 6) {
+            let h = hts[((iz + dz).clamp(0, v as isize - 1) * v as isize + (ix + dx).clamp(0, v as isize - 1)) as usize];
+            best = if most { best.max(h) } else { best.min(h) };
+        }
+        best
+    };
+    let (high, low): (Vec<f32>, Vec<f32>) = (0..v * v).map(|i| (reach(i, true), reach(i, false))).unzip();
+    let between = |g: &[f32], ix: usize, iz: usize| {
+        let (fx, fz) = (ix as f32 / sub as f32, iz as f32 / sub as f32);
+        let (a, b) = ((fx as usize).min(n - 1), (fz as usize).min(n - 1));
+        let (tx, tz) = (fx - a as f32, fz - b as f32);
+        let row = |k: usize| g[k * v + a] + (g[k * v + a + 1] - g[k * v + a]) * tx;
+        row(b) + (row(b + 1) - row(b)) * tz
+    };
     let sp_sz = w.splat_size as f32;
     let sp_at = |x: f32, z: f32| -> [f32; 4] {
         let px = (((x + half) / (half * 2.0)) * sp_sz).clamp(0.0, sp_sz - 1.0) as usize;
@@ -1347,6 +1367,49 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
         let i = (pz * w.splat_size as usize + px) * 4;
         let s = &w.splat[i..i + 4];
         [s[0] as f32 / 255.0, s[1] as f32 / 255.0, s[2] as f32 / 255.0, s[3] as f32 / 255.0]
+    };
+    // Gullies: a steep face is moved back along its own fall, more in some
+    // places than others, which breaks the smooth outline of a mesa or hill.
+    let soft: Vec<f32> = (0..v * v)
+        .map(|i| {
+            let (ix, iz) = ((i % v) as isize, (i / v) as isize);
+            let at = |a: isize, b: isize| hts[(b.clamp(0, v as isize - 1) * v as isize + a.clamp(0, v as isize - 1)) as usize];
+            (-2..=2).flat_map(|a| (-2..=2).map(move |b| (a, b))).map(|(a, b)| at(ix + a, iz + b)).sum::<f32>() / 25.0
+        })
+        .collect();
+    let at = |g: &[f32], x: f32, z: f32| {
+        let c = |a: f32| ((a + half) / scs).clamp(0.0, sn as f32 - 0.001);
+        let (fx, fz) = (c(x), c(z));
+        let (a, b) = (fx as usize, fz as usize);
+        let row = |k: usize| g[k * sv + a] + (g[k * sv + a + 1] - g[k * sv + a]) * (fx - a as f32);
+        row(b) + (row(b + 1) - row(b)) * (fz - b as f32)
+    };
+    let mut cut = base.clone();
+    for iz in 0..sv {
+        for ix in 0..sv {
+            let step = sub as usize;
+            let g = |ax: usize, az: usize, bx: usize, bz: usize| (between(&soft, bx, bz) - between(&soft, ax, az)) / 4.0;
+            let (dx, dz) = (g(ix.saturating_sub(step), iz, (ix + step).min(sn), iz), g(ix, iz.saturating_sub(step), ix, (iz + step).min(sn)));
+            let (fall, h0) = (dx.hypot(dz), base[iz * sv + ix]);
+            let k = sstep(0.14, 0.5, fall) * sstep(1.3, 2.4, h0) * sstep(0.0, 4.0 * sub as f32, ix.min(iz).min(sn - ix).min(sn - iz) as f32);
+            if k < 0.01 {
+                continue;
+            }
+            let (x, z) = (ix as f32 * scs - half, iz as f32 * scs - half);
+            let sp = sp_at(x, z);
+            if sp[2] > 0.04 || sp[3] > 0.22 || w.decks.iter().any(|d| d.at(x, z).is_some()) {
+                continue;
+            }
+            let n = |l: f32, s: u32| crate::dressing::vnoise(x / l, z / l, s);
+            let gully = 1.0 - (n(11.0, 707) * 1.5 + n(4.7, 708) * 0.5 - 1.0).abs();
+            let back = (sstep(0.5, 0.95, gully) * 4.6 + n(5.3, 709) * 2.2) * k;
+            cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back));
+        }
+    }
+    let base = cut;
+    let worn = |x: f32, z: f32| {
+        let (a, b) = (crate::dressing::vnoise(x * 0.11, z * 0.11, 705), crate::dressing::vnoise(x * 0.31, z * 0.31, 706));
+        0.2 + 1.5 * sstep(0.42, 0.74, a * 0.7 + b * 0.3) + 0.35 * b
     };
     let mut out = base.clone();
     for iz in 0..sv {
@@ -1370,7 +1433,12 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 continue;
             }
             // Sculpt jagged rock strata ledges, buttresses & rim crags into steep cliffs/mesas.
-            let cliff_m = sstep(0.36, 0.85, sl) * road_clear * edge_fade;
+            // Low banks by the water stay smooth.
+            let cliff_m = sstep(0.36, 0.85, sl) * road_clear * edge_fade * sstep(1.2, 2.6, h0);
+            // The brink is broken and leans back: worn down in notches, and
+            // nothing on the face stands up above it.
+            let (top, foot) = (between(&high, ix, iz), between(&low, ix, iz));
+            let brink = sstep(2.0, 4.2, h0 - foot) * sstep(1.5, 0.4, top - h0) * road_clear * edge_fade;
             if cliff_m > 0.002 && !w.decks.iter().any(|d| d.at(wx, wz).is_some()) {
                 let n1 = crate::dressing::vnoise(wx * 0.085, wz * 0.085, 701);
                 let n2 = crate::dressing::vnoise(wx * 0.19 + n1 * 1.35, wz * 0.19 - n1 * 1.15, 702);
@@ -1379,18 +1447,21 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 let r2 = 1.0 - (n2 * 2.0 - 1.0).abs();
                 let buttress = (r1 * r1 * 0.65 + r2 * r2 * 0.35 - 0.42) * 1.35;
                 let hw = h0 + (n1 - 0.5) * 1.8 + (n2 - 0.5) * 0.65;
-                let terrace = (hw * 2.15).sin() * 0.34 + (hw * 4.6).sin() * 0.10;
+                let terrace = ((hw * 2.15).sin() * 0.3 + (hw * 4.6).sin() * 0.10) * (0.25 + n2);
                 let rim_m = sstep(0.28, 0.70, sl) * (1.0 - sstep(0.95, 1.6, sl));
                 let rim_crag = ((n1 - 0.5) * 1.15 + (n2 - 0.5) * 0.65 + (n3 - 0.5) * 0.25) * rim_m;
                 // Gullies and spurs down banks too steep to climb, so no hill
                 // keeps the round outline it was drawn with.
                 let spur = crate::dressing::vnoise(wx * 0.135 + n1 * 2.2, wz * 0.135 - n2 * 1.4, 704);
                 let spur = ((spur * 2.0 - 1.0).abs() - 0.38) * 2.5 * sstep(0.62, 1.0, sl);
-                let mut h = h0 + (buttress * 0.82 + terrace + rim_crag * 0.62 + spur) * cliff_m;
+                let out_by = (buttress * 0.82 + terrace + rim_crag * 0.62 + spur) * cliff_m;
+                let mut h = h0 + if out_by > 0.0 { out_by * sstep(0.2, 2.2, top - h0) } else { out_by } - worn(wx, wz) * brink;
                 if h0 > 0.35 {
                     h = h.max(0.25);
                 }
                 out[iz * sv + ix] = h;
+            } else if brink > 0.01 && !w.decks.iter().any(|d| d.at(wx, wz).is_some()) {
+                out[iz * sv + ix] = h0 - worn(wx, wz) * brink;
             } else if sl < 0.28 && sp[2] < 0.02 && sp[3] < 0.05 && h0 > 0.75 {
                 // Ultra-subtle natural wind-drift / meadow micro-undulation (±0.08 m)
                 // on untouched open plains so raking sun sculpts gentle ground contours.
@@ -2304,8 +2375,8 @@ impl CallbackTrait for Frame {
                 if ln >= 32 {
                     break;
                 }
-                gl.lights[ln] = [lp[0], lp[1], lp[2], lp[3].max(19.0)];
-                gl.light_col[ln] = [13.5, 8.2, 2.8, 13.5];
+                gl.lights[ln] = [lp[0], lp[1], lp[2], 19.0];
+                gl.light_col[ln] = [13.5, 8.2, 2.8, 13.5].map(|v| v * lp[3]);
                 ln += 1;
             }
         }

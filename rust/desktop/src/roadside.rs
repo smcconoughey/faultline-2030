@@ -5,6 +5,8 @@ use crate::dressing::{hash, vnoise};
 use crate::land::Road;
 use crate::looks::Look;
 use glam::Vec3;
+use std::borrow::Cow;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Crop {
@@ -109,9 +111,221 @@ pub fn fields(w: &World, roads: &[Road]) -> Vec<Field> {
     out
 }
 
+/// What a parcel of open country is under.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Under {
+    Rough,
+    Mown,
+    Corn,
+    Plough,
+    Clover,
+}
+
+/// The old patchwork of the countryside: rows of parcels, staggered like
+/// bricks and bent a little, with hedges, fences and tracks between them.
+pub struct Country {
+    turn: [f32; 2],
+    plots: HashMap<(i32, i32), Under>,
+    /// Boundaries as (points, what runs along them).
+    pub lines: Vec<(Vec<[f32; 2]>, Line)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Line {
+    Hedge,
+    Fence,
+    Track,
+}
+
+pub struct Plot {
+    pub under: Under,
+    /// Metres in from its boundary, and across its rows.
+    pub edge: f32,
+    pub across: f32,
+}
+
+const ROW: f32 = 37.0;
+const PLOT: f32 = 54.0;
+
+impl Country {
+    fn bend(x: f32, z: f32) -> [f32; 2] {
+        [(vnoise(x / 41.0, z / 41.0, 941) - 0.5) * 13.0, (vnoise(x / 41.0, z / 41.0, 942) - 0.5) * 13.0]
+    }
+    fn uv(&self, x: f32, z: f32) -> [f32; 2] {
+        let b = Self::bend(x, z);
+        let [c, s] = self.turn;
+        [x * c + z * s + b[0], z * c - x * s + b[1]]
+    }
+    /// The point on the map with these coordinates.
+    fn point(&self, u: f32, v: f32) -> [f32; 2] {
+        let [c, s] = self.turn;
+        let mut p = [u * c - v * s, u * s + v * c];
+        for _ in 0..3 {
+            let b = Self::bend(p[0], p[1]);
+            let (a, d) = (u - b[0], v - b[1]);
+            p = [a * c - d * s, a * s + d * c];
+        }
+        p
+    }
+    fn shift(row: i32) -> f32 {
+        hash(row as f32, 3.0, 943) * PLOT
+    }
+    pub fn at(&self, x: f32, z: f32) -> Option<Plot> {
+        if self.plots.is_empty() {
+            return None;
+        }
+        let [u, v] = self.uv(x, z);
+        let row = (v / ROW).floor();
+        let u = (u + Self::shift(row as i32)) / PLOT;
+        let key = (u.floor() as i32, row as i32);
+        let under = *self.plots.get(&key)?;
+        let (a, b) = (u - u.floor(), v / ROW - row);
+        Some(Plot { under, edge: (a.min(1.0 - a) * PLOT).min(b.min(1.0 - b) * ROW), across: b * ROW })
+    }
+
+    pub fn new(w: &World, roads: &[Road]) -> Self {
+        let biome = w.info["biome"].as_str().unwrap_or("temperate");
+        let a = hash(w.half, 7.0, 944) * 0.9 + 0.2;
+        let mut me = Self { turn: [a.cos(), a.sin()], plots: HashMap::new(), lines: Vec::new() };
+        if !matches!(biome, "temperate" | "steppe") || w.sea {
+            return me;
+        }
+        let near = |x: f32, z: f32, r: f32| w.starts.iter().any(|s| (x - s.0).hypot(z - s.1) < r);
+        let fit = |x: f32, z: f32| x.abs().max(z.abs()) < w.half - 7.0 && !near(x, z, 56.0) && open_ground(w, x, z);
+        let m = (w.half * 1.5 / ROW) as i32 + 1;
+        for row in -m..m {
+            for i in -m..m {
+                let c = |a: f32, b: f32| me.point((i as f32 + a) * PLOT - Self::shift(row), (row as f32 + b) * ROW);
+                let good = (0..25).filter(|k| { let p = c((k % 5) as f32 * 0.2 + 0.1, (k / 5) as f32 * 0.2 + 0.1); fit(p[0], p[1]) }).count();
+                let mid = c(0.5, 0.5);
+                let woods = w.trees.iter().filter(|t| (t.1.x - mid[0]).hypot(t.1.z - mid[1]) < 20.0).count();
+                let houses = w.civ.iter().any(|k| (k.x - mid[0]).hypot(k.z - mid[1]) < 17.0);
+                if good < 11 || woods > 9 || houses {
+                    continue;
+                }
+                let k = hash(i as f32, row as f32, 945);
+                let under = if woods > 5 || k < 0.16 { Under::Rough } else if k < 0.42 { Under::Mown } else if k < 0.62 { Under::Corn } else if k < 0.78 { Under::Plough } else { Under::Clover };
+                me.plots.insert((i, row), under);
+            }
+        }
+        // Along the rows a track, a hedge or a fence; between neighbours less.
+        let clear = |p: [f32; 2]| fit(p[0], p[1]) && roads.iter().all(|r| r.edge(p[0], p[1]) < -3.0);
+        let mut lines = Vec::new();
+        for (&(i, row), _) in &me.plots {
+            for side in 0..2 {
+                let k = hash(i as f32 + side as f32 * 0.5, row as f32, 946);
+                // The long side goes by the whole row, so that it runs on.
+                let whole = hash(row as f32, 5.0, 947);
+                let what = if side == 0 && whole < 0.34 { Line::Track } else if k < 0.62 { Line::Hedge } else if k < 0.78 { Line::Fence } else { continue };
+                let len = if side == 0 { PLOT } else { ROW };
+                let n = (len / 1.5) as i32;
+                let mut run: Vec<[f32; 2]> = Vec::new();
+                for j in 0..=n {
+                    let t = j as f32 / n as f32;
+                    let p = if side == 0 { me.point((i as f32 + t) * PLOT - Self::shift(row), row as f32 * ROW) } else { me.point(i as f32 * PLOT - Self::shift(row), (row as f32 + t) * ROW) };
+                    // A track may come right up to the road it leads to.
+                    let ok = if what == Line::Track { fit(p[0], p[1]) } else { clear(p) };
+                    if ok {
+                        run.push(p);
+                    }
+                    if !ok || j == n {
+                        if run.len() > 5 {
+                            lines.push((std::mem::take(&mut run), what));
+                        }
+                        run.clear();
+                    }
+                }
+            }
+        }
+        lines.sort_by(|a, b| a.0[0][0].total_cmp(&b.0[0][0]).then(a.0[0][1].total_cmp(&b.0[0][1])));
+        me.lines = lines;
+        me
+    }
+
+    /// Hedges with a few young trees in them, and field fences.
+    pub fn hedges(&self, w: &World, look: &Look, tree: &dyn Fn(f32, f32) -> Option<&'static str>, free: &mut dyn FnMut(f32, f32, f32) -> bool) -> Vec<Prop> {
+        let low = crate::prefs::get().low();
+        let mut out = Vec::new();
+        let mut put = |id: String, p: [f32; 2], scale: Vec3, yaw: f32, tint: [f32; 4], dust: [f32; 4]| {
+            out.push(Prop { id: id.into(), at: Vec3::new(p[0], w.height(p[0], p[1]) - 0.06, p[1]), scale, yaw, tint, dust });
+        };
+        for (pts, what) in &self.lines {
+            match what {
+                Line::Track => {}
+                Line::Hedge => {
+                    for (j, p) in pts.iter().enumerate() {
+                        let r = hash(p[0], p[1], 948);
+                        // Gaps, where the hedge has died back.
+                        if vnoise(p[0] / 9.0, p[1] / 9.0, 949) > 0.66 || r < 0.06 || (low && j % 2 == 1) || !free(p[0], p[1], 0.4) {
+                            continue;
+                        }
+                        if r > 0.93 {
+                            if let Some(t) = tree(p[0], p[1]) {
+                                let s = 0.6 + hash(p[0], p[1], 950) * 0.28;
+                                put(format!("tree:{t}"), *p, Vec3::splat(s), r * 90.0, [1.0; 4], crate::flora::leaf(look, t, p[0], p[1]));
+                                continue;
+                            }
+                        }
+                        let s = 0.82 + r * 0.4;
+                        put("env:bush".into(), *p, Vec3::new(s, s * 0.85, s), r * 50.0, [1.0; 4], crate::flora::leaf(look, "bush", p[0], p[1]));
+                    }
+                }
+                Line::Fence => {
+                    for p in pts.windows(3).step_by(2) {
+                        let (dx, dz) = (p[2][0] - p[0][0], p[2][1] - p[0][1]);
+                        if hash(p[1][0], p[1][1], 951) < 0.12 || !free(p[1][0], p[1][1], 0.5) {
+                            continue;
+                        }
+                        put("env:fence_wood".into(), p[1], Vec3::new(dx.hypot(dz) / 2.95, 1.0, 1.0), -dz.atan2(dx), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Reeds, lily pads and stones round the inland waters.
+pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f32, f32) -> bool) -> Vec<Prop> {
+    let biome = w.info["biome"].as_str().unwrap_or("temperate");
+    let mut out: Vec<Prop> = Vec::new();
+    if w.sea || biome == "winter" {
+        return out;
+    }
+    let low = crate::prefs::get().low();
+    let step = if low { 2.2 } else { 1.35f32 };
+    let n = (w.half / step) as i32;
+    for iz in -n..n {
+        for ix in -n..n {
+            let (gx, gz) = (ix as f32 * step, iz as f32 * step);
+            let h = w.height(gx, gz);
+            if !(-1.7..0.75).contains(&h) {
+                continue;
+            }
+            let r = |k: u32| hash(gx, gz, 952 + k);
+            let (x, z) = (gx + (r(0) - 0.5) * step, gz + (r(1) - 0.5) * step);
+            let h = w.height(x, z);
+            // One stretch of the shore has reeds, another lilies, another stones.
+            let part = vnoise(x / 13.0, z / 13.0, 961);
+            let mut put = |id: &str, y: f32, scale: Vec3, tint: [f32; 4], dust: [f32; 4]| out.push(Prop { id: id.to_owned().into(), at: Vec3::new(x, y, z), scale, yaw: r(5) * 40.0, tint, dust });
+            if part > 0.5 && (-0.75..0.3).contains(&h) && r(2) < 0.8 {
+                let s = 0.75 + r(3) * 0.5;
+                put("env:reeds", h - 0.05, Vec3::new(s, s * (0.8 + r(4) * 0.4), s), [1.0; 4], crate::flora::grass(look, x, z));
+            } else if part < 0.46 && biome != "desert" && (-1.7..-0.45).contains(&h) && r(2) < 0.36 * vnoise(x / 5.0, z / 5.0, 962) * 2.0 {
+                put("env:lily", 0.055, Vec3::splat(0.8 + r(3) * 0.6), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+            } else if (-0.35..0.7).contains(&h) && r(2) < 0.07 && free(x, z, 0.4) {
+                let s = 0.25 + r(3) * r(4) * 0.75;
+                let v = 0.7 + r(4) * 0.35;
+                put(["rock:0", "rock:1", "rock:2"][(r(3) * 3.0) as usize % 3], h - s * 0.3, Vec3::new(s, s * 0.7, s), [rock[0] * v, rock[1] * v, rock[2] * v, 3.0], [0.0; 4]);
+            }
+        }
+    }
+    out
+}
+
 /// Something to stand on the ground: model, place, scale, turn, tint, dust.
 pub struct Prop {
-    pub id: &'static str,
+    pub id: Cow<'static, str>,
     pub at: Vec3,
     pub scale: Vec3,
     pub yaw: f32,
@@ -126,7 +340,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
     let leafy = |x: f32, z: f32| crate::flora::grass(look, x, z);
     let solid = [1.0, 1.0, 1.0, 3.0];
     let mut put = |id: &'static str, x: f32, z: f32, scale: Vec3, yaw: f32, tint: [f32; 4], dust: [f32; 4]| {
-        out.push(Prop { id, at: Vec3::new(x, w.height(x, z) - 0.05, z), scale, yaw, tint, dust });
+        out.push(Prop { id: id.into(), at: Vec3::new(x, w.height(x, z) - 0.05, z), scale, yaw, tint, dust });
     };
     for f in fields {
         let yaw = -f.dir[1].atan2(f.dir[0]);

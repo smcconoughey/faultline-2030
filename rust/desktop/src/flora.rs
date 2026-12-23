@@ -66,6 +66,9 @@ pub fn tuft(look: &Look, ground: [f32; 3], x: f32, z: f32) -> [f32; 4] {
     const SHEET: [f32; 3] = [0.72, 0.77, 0.56];
     let (own, own_grass) = (lin(LEAF), grass(look, x, z));
     let v = 1.02 + hash(x, z, 833) * 0.2;
+    // On bare earth it is straw, never the red of the soil.
+    let g = ground[1].max(ground[0] * 0.86);
+    let ground = [ground[0], g, ground[2].min(g * 0.62)];
     let c: [f32; 3] = std::array::from_fn(|i| ground[i] / (own[i] * SHEET[i]) * v * 0.8 + own_grass[i] * 0.2);
     [c[0], c[1], c[2], 2.0]
 }

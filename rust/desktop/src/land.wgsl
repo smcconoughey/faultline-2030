@@ -357,7 +357,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   col = col * land.rgb;
 
   // Rock, wherever it is steep too.
-  let steep = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
+  let steep0 = smoothstep(select(0.86, 0.82, is_snow), select(0.72, 0.66, is_snow), wn.y + (na.r - 0.5) * 0.12) * (1.0 - max(sp.b, sp.a));
+  // Pond banks are earth, not rock.
+  let steep = steep0 * mix(smoothstep(2.1, 3.3, wp.y), 1.0, max(g.deep.w, f32(!green)));
   let rocky = max(sp.g, steep);
   var pert = vec3(pn.x, 0.0, pn.y);
   if (rocky > 0.01) {
@@ -688,7 +690,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     obj_refl = max(pa, fire_p) * smoothstep(0.04, 0.52, depth);
     refl = refl * (1.0 - pa) + pr_rgb * 0.96;
   }
-  let sky_ref_k = clamp(fr * 1.4 + mix(0.16, 0.1, sea), 0.0, 0.72);
+  let sky_ref_k = clamp(fr * 1.4 + 0.1 - 0.055 * (1.0 - sea) * (1.4 - big.b), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
@@ -753,13 +755,15 @@ struct GrassV {
   let in_map = step(abs(wx), g.misc.z - 5.0) * step(abs(wz), g.misc.z - 5.0);
   let meadow = textureSampleLevel(t_noise, s_rep, vec2(wx, wz) * 0.025, 0.0).r;
   let land = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 0, 0.0);
+  let road_e = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0).z;
   let allow = g.grass_cfg.w
     * in_map
     * ring_fade
     * (1.0 - smoothstep(0.06, 0.20, sp.b))
     * (1.0 - smoothstep(0.18, 0.36, sp.g))
     * (1.0 - smoothstep(0.16, 0.42, sp.r))
-    * (1.0 - smoothstep(0.68, 0.98, sp.a) * 0.55)
+    * (1.0 - smoothstep(0.35, 0.75, sp.a) * 0.92)
+    * (1.0 - smoothstep(-0.8, 0.0, road_e + mix(1.3, 2.9, step(0.3, sp.a))))
     * smoothstep(0.25, 0.65, wy)
     * smoothstep(0.36, 0.52, ao)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34);
