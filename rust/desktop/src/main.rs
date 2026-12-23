@@ -18,6 +18,7 @@ mod assets3d;
 mod campaign;
 mod career;
 mod cat;
+mod cull;
 mod debrief;
 mod dressing;
 mod firewall;
@@ -27,6 +28,7 @@ mod hud;
 mod icons;
 mod looks;
 mod menu;
+mod meter;
 mod observe;
 mod replays;
 mod prefs;
@@ -310,6 +312,7 @@ impl Perf {
             use std::io::Write;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                 let _ = writeln!(f, "{:.0}s  {}", self.started.elapsed().as_secs_f32(), self.line);
+                let _ = writeln!(f, "{}", meter::report());
             }
         }
         *self = Self { since: Instant::now(), frames: 0, ticks: 0, worst: 0.0, sim: 0.0, show: self.show, line: std::mem::take(&mut self.line), log: self.log.take(), started: self.started };
@@ -592,6 +595,7 @@ impl Match {
             && !self.src.online();
         if frozen {
             self.acc = 0.0;
+            self.perf.ticks(0, 0.0, self.speed, self.src.game().entities.len());
             return;
         }
         if observe::seeking(self) {
@@ -638,6 +642,7 @@ impl Match {
             campaign::sync(self);
         }
         let units = self.src.game().entities.len();
+        meter::since(meter::Stage::Sim, sim_start);
         self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
     }
     /// Run `ticks` simulation steps at once (developer hook).
@@ -1455,6 +1460,8 @@ impl App {
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                         m.sel = sel;
                     }
+                    // FL_PAUSE: start paused (with FL_SKIP, the same scene every run).
+                    m.paused |= std::env::var_os("FL_PAUSE").is_some();
                     // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
                     if let Ok(v) = std::env::var("FL_CAM") {
                         let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
@@ -1711,8 +1718,12 @@ impl eframe::App for App {
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
                 m.step();
+                let t = Instant::now();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
+                meter::since(meter::Stage::Scene, t);
+                let t = Instant::now();
                 hud::draw(ui, m, &mut self.art);
+                meter::since(meter::Stage::Hud, t);
                 campaign::panel(ui, m);
                 // A mission won is saved at once.
                 if let Some(run) = &m.camp {

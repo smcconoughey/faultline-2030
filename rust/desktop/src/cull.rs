@@ -1,0 +1,352 @@
+//! What each pass draws: instances out of a pass's sight are skipped, and
+//! small ones use the simplified models made at export (`tools/lods.js`).
+//! Every visible instance is uploaded once, grouped so that each pass can
+//! draw it as a few runs.
+use crate::assets3d::Models;
+use crate::view3d::{Draw, Inst};
+use glam::{Mat4, Vec3, Vec4};
+
+pub const NEAR: usize = 0;
+pub const FAR: usize = 1;
+pub const REFL: usize = 2;
+pub const MAIN: usize = 3;
+
+/// One instanced draw: index range, base vertex, instances.
+#[derive(Clone, Copy)]
+pub struct Run {
+    pub first: u32,
+    pub count: u32,
+    pub base: i32,
+    pub start: u32,
+    pub n: u32,
+}
+
+/// The runs of each pass.
+#[derive(Default)]
+pub struct Runs(pub [Vec<Run>; 4]);
+
+impl Runs {
+    pub fn clear(&mut self) {
+        self.0.iter_mut().for_each(Vec::clear);
+    }
+    fn add(&mut self, pass: usize, r: Run) {
+        match self.0[pass].last_mut() {
+            Some(l) if l.first == r.first && l.count == r.count && l.start + l.n == r.start => l.n += r.n,
+            _ => self.0[pass].push(r),
+        }
+    }
+}
+
+/// Bounds: a box of half size `h`, swollen by `r`.
+#[derive(Clone, Copy)]
+pub struct Bounds {
+    pub c: Vec3,
+    pub h: Vec3,
+    pub r: f32,
+}
+
+type Planes = [Vec4; 6];
+
+fn planes(m: &Mat4) -> Planes {
+    let (x, y, z, w) = (m.row(0), m.row(1), m.row(2), m.row(3));
+    [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length().max(1e-9))
+}
+
+fn inside(ps: &Planes, b: &Bounds) -> bool {
+    ps.iter().all(|p| p.truncate().dot(b.c) + p.w + p.truncate().abs().dot(b.h) + b.r > 0.0)
+}
+
+/// The views of one frame.
+pub struct Views {
+    main: Planes,
+    near: Option<Planes>,
+    far: Option<Planes>,
+    refl: Option<Planes>,
+    sun: Vec3,
+    /// Lowest ground: shadows end there.
+    floor: f32,
+    eye: Vec3,
+    /// Pixels per metre, one metre from the eye.
+    px: f32,
+    /// How far a simplified surface may be off on screen, pixels.
+    tol: f32,
+    texel: [f32; 2],
+}
+
+/// Shadows are kept from casters this far outside the view.
+const SPILL: f32 = 3.0;
+
+impl Views {
+    /// `near` and `far`: each shadow map's matrix and texel size in metres.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: f32, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>) -> Self {
+        Self {
+            main: planes(vp),
+            near: near.map(|n| planes(&n.0)),
+            far: far.map(|f| planes(&f.0)),
+            refl: refl.map(|m| planes(&m)),
+            sun,
+            floor,
+            eye,
+            px: vp.row(1).truncate().length() * height_px * 0.5,
+            tol,
+            texel: [near.map_or(0.0, |n| n.1), far.map_or(0.0, |f| f.1)],
+        }
+    }
+    pub fn seen(&self, b: &Bounds) -> bool {
+        inside(&self.main, b)
+    }
+    pub fn no_reflection(&mut self) {
+        self.refl = None;
+    }
+    /// Whether the shadow of `b`, down to the lowest ground, can fall in view.
+    fn shades(&self, b: &Bounds) -> bool {
+        let down = b.c - self.sun * ((b.c.y + b.h.y + b.r - self.floor).max(0.0) / self.sun.y.max(0.1));
+        let hits = |ps: &Planes| {
+            ps.iter().all(|p| {
+                let n = p.truncate();
+                n.dot(b.c).max(n.dot(down)) + p.w + n.abs().dot(b.h) + b.r + SPILL > 0.0
+            })
+        };
+        hits(&self.main) || self.refl.as_ref().is_some_and(hits)
+    }
+    /// Passes that draw `b`, a bit each. `size`: its widest extent, if small
+    /// things may be left out of a shadow map too coarse to show them.
+    fn passes(&self, b: &Bounds, size: f32) -> u8 {
+        let mut m = 0;
+        if inside(&self.main, b) {
+            m |= 1 << MAIN;
+        }
+        if self.refl.as_ref().is_some_and(|p| inside(p, b)) {
+            m |= 1 << REFL;
+        }
+        let n = self.near.as_ref().is_some_and(|p| inside(p, b));
+        let f = self.far.as_ref().is_some_and(|p| inside(p, b)) && size > self.texel[1] * 1.5;
+        if (n || f) && self.shades(b) {
+            m |= u8::from(n) << NEAR | u8::from(f) << FAR;
+        }
+        m
+    }
+    /// Level of detail in the main view and in the near shadow map, from how
+    /// far off (metres) each level is; `was` keeps it from flickering at a
+    /// boundary.
+    fn levels(&self, b: &Bounds, err: [f32; 2], was: Option<u8>) -> (u8, u8) {
+        let d = ((self.eye - b.c).length() - b.h.length() - b.r).max(1.0);
+        let ok = self.tol * d / self.px;
+        let fits = |l: u8| match was {
+            Some(w) if w >= l => err[l as usize - 1] <= ok * 1.12,
+            _ => err[l as usize - 1] <= ok,
+        };
+        let main = if fits(2) { 2 } else { u8::from(fits(1)) };
+        let ok = self.texel[0].max(if main > 0 { err[main as usize - 1] } else { 0.0 });
+        let near = if err[1] <= ok { 2 } else { u8::from(err[0] <= ok) };
+        (main, near)
+    }
+}
+
+fn scale_of(m: &[[f32; 4]; 4]) -> f32 {
+    let l = |c: [f32; 4]| c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
+    l(m[0]).max(l(m[1])).max(l(m[2])).sqrt()
+}
+
+fn centre(m: &[[f32; 4]; 4], p: Vec3) -> Vec3 {
+    let k = |i: usize| m[0][i] * p.x + m[1][i] * p.y + m[2][i] * p.z + m[3][i];
+    Vec3::new(k(0), k(1), k(2))
+}
+
+/// Add an instance run of `part` to the passes in `mask`, at their levels.
+fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), start: u32, n: u32) {
+    for (pass, level) in [(NEAR, lv.1), (FAR, 2), (REFL, 2), (MAIN, lv.0)] {
+        if mask & 1 << pass != 0 {
+            let (first, count, base) = models.mesh(part, level);
+            if count > 0 {
+                runs.add(pass, Run { first, count, base, start, n });
+            }
+        }
+    }
+}
+
+/// Levels last frame of one draw list, for `Views::levels`: per part, each
+/// instance's place and level. The n-th instance of a part is taken for the
+/// same thing as long as it is still about where it was.
+#[derive(Default)]
+pub struct Memory {
+    last: Vec<Vec<(Vec3, u8)>>,
+    count: Vec<u32>,
+    keys: Vec<u64>,
+}
+
+impl Memory {
+    /// Sort out `draws` for the passes: visible instances go on the end of
+    /// `insts`, the runs into `runs`.
+    pub fn list(&mut self, models: &Models, draws: &[Draw], v: &Views, insts: &mut Vec<Inst>, runs: &mut Runs) {
+        self.last.resize(models.flat.len(), Vec::new());
+        self.count.clear();
+        self.count.resize(models.flat.len(), 0);
+        self.keys.clear();
+        for (i, d) in draws.iter().enumerate() {
+            let p = d.part as usize;
+            let Some(&(ball, r)) = models.balls.get(p) else { continue };
+            let nth = self.count[p] as usize;
+            self.count[p] += 1;
+            let s = scale_of(&d.inst.m);
+            if s < 1e-5 {
+                continue;
+            }
+            let b = Bounds { c: centre(&d.inst.m, ball), h: Vec3::ZERO, r: r * s };
+            let mask = v.passes(&b, b.r * 2.0);
+            if mask == 0 {
+                continue;
+            }
+            let e = models.errs[p];
+            let last = &mut self.last[p];
+            let was = last.get(nth).filter(|l| l.0.distance_squared(b.c) < 9.0).map(|l| l.1);
+            let (main, near) = v.levels(&b, [e[0] * s, e[1] * s], was);
+            if last.len() <= nth {
+                last.resize(nth + 1, (Vec3::MAX, 0));
+            }
+            last[nth] = (b.c, main);
+            self.keys.push(u64::from(d.part) << 40 | u64::from(!mask & 15) << 36 | u64::from(main) << 34 | u64::from(near) << 32 | i as u64);
+        }
+        self.keys.sort_unstable();
+        for g in self.keys.chunk_by(|a, b| a >> 32 == b >> 32) {
+            let k = (g[0] >> 32) as u32;
+            let start = insts.len() as u32;
+            insts.extend(g.iter().map(|&k| draws[k as u32 as usize].inst));
+            add(runs, models, k >> 8, !(k >> 4) as u8 & 15, ((k >> 2 & 3) as u8, (k & 3) as u8), start, g.len() as u32);
+        }
+    }
+}
+
+/// A square of static scenery: neighbouring instances of one part.
+pub struct Patch {
+    part: u32,
+    start: u32,
+    n: u32,
+    b: Bounds,
+    /// Largest instance scale, and extent.
+    scale: f32,
+    size: f32,
+}
+
+/// Side of a patch, metres.
+const PATCH: f32 = 32.0;
+/// Room for scenery that moves: trees falling, ground graded under it.
+const SLACK: f32 = 3.0;
+
+fn spread(v: u32) -> u64 {
+    (0..16).fold(0, |a, b| a | u64::from(v >> b & 1) << (2 * b))
+}
+
+/// Sort key of a scenery instance: by part, then patch, neighbours together.
+pub fn patch_key(part: u32, m: &[[f32; 4]; 4]) -> u64 {
+    let c = |v: f32| ((v + 1024.0) / PATCH).clamp(0.0, 255.0) as u32;
+    u64::from(part) << 32 | spread(c(m[3][0])) | spread(c(m[3][2])) << 1
+}
+
+/// Patches of scenery sorted by `patch_key`.
+pub fn patches(models: &Models, parts: &[u32], insts: &[Inst]) -> Vec<Patch> {
+    let mut out: Vec<Patch> = Vec::new();
+    let mut at = u64::MAX;
+    let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+    for (i, (&part, inst)) in parts.iter().zip(insts).enumerate() {
+        let (ball, r) = models.balls[part as usize];
+        let s = scale_of(&inst.m);
+        let c = centre(&inst.m, ball);
+        // Room to fall over in.
+        let r = Vec3::splat((r + ball.length()) * s + SLACK);
+        let key = patch_key(part, &inst.m);
+        if key != at {
+            at = key;
+            (lo, hi) = (Vec3::MAX, Vec3::MIN);
+            out.push(Patch { part, start: i as u32, n: 0, b: Bounds { c, h: Vec3::ZERO, r: 0.0 }, scale: 0.0, size: 0.0 });
+        }
+        (lo, hi) = (lo.min(c - r), hi.max(c + r));
+        let p = out.last_mut().expect("pushed above");
+        p.n += 1;
+        p.b = Bounds { c: (lo + hi) * 0.5, h: (hi - lo) * 0.5, r: 0.0 };
+        p.scale = p.scale.max(s);
+        p.size = p.size.max(models.balls[part as usize].1 * s * 2.0);
+    }
+    out
+}
+
+/// The runs of a map's scenery; `levels` remembers each patch's level.
+pub fn list_patches(models: &Models, patches: &[Patch], levels: &mut Vec<u8>, v: &Views, runs: &mut Runs) {
+    levels.resize(patches.len(), 0);
+    for (p, was) in patches.iter().zip(levels) {
+        let mask = v.passes(&p.b, p.size);
+        if mask == 0 {
+            continue;
+        }
+        let e = models.errs[p.part as usize];
+        let lv = v.levels(&p.b, [e[0] * p.scale, e[1] * p.scale], Some(*was));
+        *was = lv.0;
+        add(runs, models, p.part, mask, lv, p.start, p.n);
+    }
+}
+
+/// A square of terrain in the index buffer.
+pub struct Tile {
+    first: u32,
+    count: u32,
+    b: Bounds,
+    pub wet: bool,
+}
+
+/// Cells along a terrain tile.
+const TILE: usize = 32;
+
+/// Terrain indices for an `sn` x `sn` cell grid of `cell` metres, tile by tile.
+pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32, water: f32) -> (Vec<u32>, Vec<Tile>) {
+    let sv = sn + 1;
+    let mut idx = Vec::with_capacity(sn * sn * 6);
+    let mut out = Vec::new();
+    for tz in (0..sn).step_by(TILE) {
+        for tx in (0..sn).step_by(TILE) {
+            let first = idx.len() as u32;
+            let (ex, ez) = ((tx + TILE).min(sn), (tz + TILE).min(sn));
+            for z in tz..ez {
+                for x in tx..ex {
+                    let a = (z * sv + x) as u32;
+                    let (b, c) = (a + 1, a + sv as u32);
+                    idx.extend_from_slice(&[a, c, b, b, c, c + 1]);
+                }
+            }
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            for z in tz..=ez {
+                for x in tx..=ex {
+                    let h = height(z * sv + x);
+                    (lo, hi) = (lo.min(h), hi.max(h));
+                }
+            }
+            let at = |k: usize| k as f32 * cell - half;
+            let (a, b) = (Vec3::new(at(tx), lo - SLACK, at(tz)), Vec3::new(at(ex), hi + SLACK, at(ez)));
+            out.push(Tile { first, count: idx.len() as u32 - first, b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 }, wet: lo < water });
+        }
+    }
+    (idx, out)
+}
+
+/// Whether water shows: wet ground in view, or on a sea map anything past
+/// its edge.
+pub fn water_seen(tiles: &[Tile], v: &Views, half: f32, sea: bool) -> bool {
+    let out = half * 8.0;
+    let rim = |x: f32, z: f32, hx: f32, hz: f32| v.seen(&Bounds { c: Vec3::new(x, 0.0, z), h: Vec3::new(hx, 0.5, hz), r: 0.0 });
+    let m = (half + out) * 0.5;
+    let w = (out - half) * 0.5;
+    tiles.iter().any(|t| t.wet && v.seen(&t.b)) || sea && (rim(m, 0.0, w, out) || rim(-m, 0.0, w, out) || rim(0.0, m, half, w) || rim(0.0, -m, half, w))
+}
+
+/// Index ranges of terrain per pass.
+pub fn list_tiles(tiles: &[Tile], v: &Views, out: &mut [Vec<(u32, u32)>; 4]) {
+    for t in tiles {
+        let mask = v.passes(&t.b, f32::MAX);
+        for (_, l) in out.iter_mut().enumerate().filter(|(p, _)| mask & 1 << p != 0) {
+            match l.last_mut() {
+                Some(r) if r.0 + r.1 == t.first => r.1 += t.count,
+                _ => l.push((t.first, t.count)),
+            }
+        }
+    }
+}

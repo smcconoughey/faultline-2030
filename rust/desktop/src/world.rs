@@ -765,6 +765,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         move |x: f32, z: f32| crate::dressing::paved(&w, x, z)
     });
     m.world.trail.begin(&m.map_id);
+    let t_push = Instant::now();
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -1204,6 +1205,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             ghost = Some((Rect::NOTHING, ok, foot));
         }
     }
+    crate::meter::since(crate::meter::Stage::Push, t_push);
+    let t_fx = Instant::now();
     m.world.fx.update(dt, |p| floor(g, p));
     {
         // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
@@ -1279,6 +1282,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low_graphics));
     }
+    crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     let trail = m.world.trail.frame(dt);
     // Cover piles against the buildings this side knows of.
