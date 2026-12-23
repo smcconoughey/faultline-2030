@@ -1183,7 +1183,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
         if !building {
             // Team-coloured outline, and the hit flash (see fs_model).
-            inst.dust[3] = -1.0 - flash.min(1.0);
+            // Two less for one in the air: no outline of its own behind things.
+            inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
         }
         if let Some(c) = &e.construction {
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
@@ -1232,8 +1233,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
+        let pads = &m.world.strikes.pads;
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
-        push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
+        // Aircraft are drawn after the outlines, or they would show the men
+        // and vehicles below them through their wings.
+        push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
@@ -1245,11 +1249,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
+            "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
             _ => None,
         });
+        if let (Some(k), Some(at)) = (pads.stacked(e.id), model.parts.iter().position(|p| p.name == "ship")) {
+            // A new ship goes up on the booster, bottom to top.
+            let at = draws.len() - model.parts.len() + at;
+            draws[at].inst.team[3] = k * 6.6 - 0.2;
+        }
         if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
             // Loose ground remembers who crossed it: two ruts under a
             // vehicle, a footpath under infantry, and the stuff itself
@@ -1546,7 +1556,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let base = Mat4::from_translation(w.p + Vec3::Y * if w.ship { 0.0 } else { w.fall - 0.06 })
                 * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, tilt - dive, w.skew * 0.06 + roll)
                 * Mat4::from_scale(Vec3::splat(sc));
-            push_model(&mut draws, &models.list[mi], base, inst, |n| match n {
+            push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
                 _ => None,

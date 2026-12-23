@@ -23,6 +23,7 @@ mod cull;
 mod debrief;
 mod dressing;
 mod flora;
+mod launch;
 mod land;
 mod life;
 mod roadside;
