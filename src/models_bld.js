@@ -5,6 +5,9 @@ import { HP, PI, TAU } from './util.js';
 import { UK } from './buildings/uk.js';
 import { US } from './buildings/us.js';
 import { FIELD } from './buildings/field.js';
+import { RUSSIA } from './buildings/russia.js';
+import { KOREA } from './buildings/korea.js';
+import { CHINA } from './buildings/china.js';
 
 const CONC = 0x9a9890, CONC2 = 0x7f7d76, ASPH = 0x3c3d40, RUST = 0x7a4a30, TIN = 0x8f989c, MUD = 0xb89c6e, MUD2 = 0xa0855c, TARP = 0x4f7386, SAND = 0xb9a67c, CRATE = 0x8f7038, RED = 0xa83226, YEL = 0xd9c040, WHT = 0xe8e2c0;
 const TANW = 0xb9a682, TAND = 0x978660, FAB = 0xa69a78, HES = 0xa89c80, DIRT = 0x86704e, ROOF = 0x56564f, OLV = 0x4d5a44, MCON = 0x8d9186, MCON2 = 0x6f756a, BRICK = 0x84503c, MROOF = 0x4c5a4a, CIND = 0x9b968c, WOOD = 0x6a5038, BAG = 0xa8946c, BAG2 = 0x97835c, GALV = 0x8d9296;
@@ -1388,6 +1391,9 @@ const ROLE = {
 const OWN = {
   uk: UK,
   coalition: US,
+  russia: RUSSIA,
+  korea: KOREA,
+  meridian: CHINA,
 };
 /* the toolbox, for the files in buildings/ (use these inside functions only: the import is circular) */
 export {
