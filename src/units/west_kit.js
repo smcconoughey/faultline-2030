@@ -62,9 +62,10 @@ export const plate = (b, w, d, x, y, z, col, o = {}) => b.box(w, o.h ?? .03, d, 
 
 /* ---------------- running gear ---------------- */
 /* belt wrapped round pulleys [[z, y, r]...] listed rear-bottom, front-bottom, then back over the top */
-export function belt(b, x, tw, pul, th = .075, pitch = .16) {
+export function belt(b, x, tw, pul, th = .075, pitch = .16, sag = 0) {
   const n = pul.length, loop = [], T = pul.map((p, i) => { const q = pul[(i + 1) % n], dz = q[0] - p[0], dy = q[1] - p[1]; return Math.atan2(dy, dz) + Math.asin((p[2] - q[2]) / Math.hypot(dz, dy)) - HP; });
   pul.forEach((p, i) => { let a0 = T[(i + n - 1) % n], a1 = T[i]; while (a1 < a0 - 1e-6) a1 += TAU; const k = Math.max(1, Math.ceil((a1 - a0) / .32)); for (let j = 0; j <= k; j++) { const a = a0 + (a1 - a0) * j / k; loop.push([p[0] + Math.cos(a) * p[2], p[1] + Math.sin(a) * p[2]]); } });
+  if (sag) { const y1 = Math.max(...loop.map(p => p[1])), k = loop.findIndex((p, i) => { const q = loop[(i + 1) % loop.length]; return p[1] > sag && q[1] > sag && p[0] - q[0] > 1; }), A = loop[k], B = loop[(k + 1) % loop.length], add = []; for (let i = 1; i < 12; i++) { const t = i / 12, e = Math.min(1, t * 4.2, (1 - t) * 4.2), h = A[1] + (B[1] - A[1]) * t; add.push([A[0] + (B[0] - A[0]) * t, h + (sag - h) * e * e * (3 - 2 * e)]); } loop.splice(k + 1, 0, ...add); }
   b.band(loop, th, tw, x, RUB, { rough: .92 });
   let acc = 0;
   for (let i = 0; i < loop.length; i++) {
@@ -88,7 +89,7 @@ export function gear(b, o) {
   const { x, tw, wheels, r } = o, zf = o.zf, zr = o.zr, yf = o.yf ?? .62, yr = o.yr ?? .62, rf = o.rf ?? .3, rr = o.rr ?? .3, w0 = Math.min(...wheels), w1 = Math.max(...wheels), th = .075;
   for (const s of [1, -1]) {
     const top = o.top ? [[zf * .35 + zr * .65, o.top - .1, .1]] : []; const X = s * x;
-    belt(b, X, tw, [[w0, r + th, r + th], [w1, r + th, r + th], [zf, yf, rf + th * .6], ...top, [zr, yr, rr + th * .6]], th, o.pitch);
+    belt(b, X, tw, [[w0, r + th, r + th], [w1, r + th, r + th], [zf, yf, rf + th * .6], ...top, [zr, yr, rr + th * .6]], th, o.pitch, o.sag);
     for (const z of wheels) { road(b, X + s * tw * .27, r + th, z, r, tw * .36, s, o.col, o.lo); if (!o.lo) b.cyl(r * .9, tw * .3, X - s * tw * .27, r + th, z, RUB, { rz: HP, seg: 14 }); }
     const F = (o.drive ?? -1) > 0, D = F ? [zf, yf, rf] : [zr, yr, rr], I = F ? [zr, yr, rr] : [zf, yf, rf];
     drive(b, X, D[1], D[0], D[2], tw * .8, s, o.col); road(b, X, I[1], I[0], I[2], tw * .62, s, o.col, 1);
