@@ -1141,6 +1141,16 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
                 ui.label(egui::RichText::new(tail).size(theme::readable(12.0)).color(theme::DIM));
             });
         }
+        head(ui, "Sound effects");
+        ui.label(egui::RichText::new(crate::soundscape::CREDITS_NOTE).size(theme::readable(12.5)).color(theme::DIM));
+        ui.add_space(4.0);
+        for [title, by, lic, page] in crate::soundscape::credits() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.hyperlink_to(egui::RichText::new(title).size(theme::readable(12.0)).color(theme::ACC), page);
+                ui.label(egui::RichText::new(format!(" · {lic} · {by}")).size(theme::readable(12.0)).color(theme::DIM));
+            });
+        }
     });
     let back = Rect::from_min_size(pos2(r.center().x - 150.0, r.bottom() - 24.0 - 48.0), Vec2::new(300.0, 48.0));
     if theme::big_button(ui, back, "Back", false) {

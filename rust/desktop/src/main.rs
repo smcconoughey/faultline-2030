@@ -36,6 +36,7 @@ mod replays;
 mod prefs;
 mod props;
 mod saves;
+mod soundscape;
 mod soundtrack;
 mod theme;
 mod people;

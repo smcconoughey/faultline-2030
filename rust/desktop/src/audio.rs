@@ -1,24 +1,27 @@
-//! Sound: the port of `src/audio.js`, recorded effects and the music.
+//! Sound: recorded effects, loops and the music.
 //!
-//! Every effect is a recording from the repository's `audio/` folder (the
-//! files the browser fetches), embedded in the binary by `build.rs`. At start
-//! each one is decoded, cleaned up (DC offset removed, trailing silence
-//! trimmed, a short fade at each end so nothing clicks) and levelled with a
-//! per-sound trim. Sounds without a recording, or if a file fails to decode,
-//! fall back to the browser's original synthesised recipes ([`recipe`]).
+//! Every effect is a set of takes from the repository's `audio/fx/` folder,
+//! built by `tools/sfxbuild.py` from the recordings in `AUDIO_CREDITS.md`
+//! and embedded by `build.rs`. Their level in the mix is baked into the
+//! files. They decode on threads of their own at start, the interface first.
 //!
 //! The mixer runs on the audio thread and is all ours, with no allocation
 //! there:
 //! - three buses (effects, interface, music) under a master volume, each
 //!   with its own slider in Options, smoothed so changes never zip;
 //! - battle sounds are placed in stereo from the camera's point of view,
-//!   fall off with distance like the browser (`(1 - d / (2 * zoom + 50))^2`)
-//!   and lose their highs as they get further away;
-//! - every shot plays at a slightly different pitch and level, so a firefight
-//!   doesn't sound like one sample on repeat;
+//!   fall off with distance (`(1 - d / (2 * zoom + 50))^2`) and lose their
+//!   highs as they get further away;
+//! - weapons and blasts have a near and a distant set of takes, crossfaded
+//!   by how far off they are and how high the camera is: near ones crack,
+//!   and past where they fade out the far ones still rumble;
+//! - no take plays twice in a row, and each play has its own slight pitch
+//!   and level, so a firefight doesn't sound like one sample on repeat;
 //! - each sound has a voice cap; when it is full the quietest voice of that
 //!   sound gives way to a louder newcomer (a near shot is never lost to a far
 //!   one), and the per-sound repeat gap lets a much louder shot through;
+//! - loops (engines, wind, surf) have one voice a kind, which
+//!   `soundscape.rs` steers;
 //! - the music bus plays a [`Mix`] of tracks: the 72 s ambient bed loops with
 //!   a crossfade (it fades in and out, so a plain loop dips to silence), the
 //!   match themes are cut to loop exactly, every track comes in and goes out
@@ -74,10 +77,33 @@ pub enum Sfx {
     ArmorHit,
     Incoming,
     Kill,
+    /// A building coming down, and what falls after a blast.
+    Collapse,
+    Debris,
+    /// A soldier hitting the ground.
+    Fallen,
+    /// The breech of a big gun after its shot.
+    Reload,
+    // The big strikes (`soundscape.rs` says which power has which).
+    LaunchBallistic,
+    LaunchCruise,
+    CruisePass,
+    BombFall,
+    DroneWave,
+    ImpactCruise,
+    ImpactBallistic,
+    ImpactHyper,
+    ImpactKinetic,
+    ImpactBunker,
+    ImpactFire,
+    // Boots on earth, rock and snow.
+    StepSoft,
+    StepStone,
+    StepSnow,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 31] = [
+    pub const ALL: [Sfx; 49] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -109,6 +135,24 @@ impl Sfx {
         Sfx::ArmorHit,
         Sfx::Incoming,
         Sfx::Kill,
+        Sfx::Collapse,
+        Sfx::Debris,
+        Sfx::Fallen,
+        Sfx::Reload,
+        Sfx::LaunchBallistic,
+        Sfx::LaunchCruise,
+        Sfx::CruisePass,
+        Sfx::BombFall,
+        Sfx::DroneWave,
+        Sfx::ImpactCruise,
+        Sfx::ImpactBallistic,
+        Sfx::ImpactHyper,
+        Sfx::ImpactKinetic,
+        Sfx::ImpactBunker,
+        Sfx::ImpactFire,
+        Sfx::StepSoft,
+        Sfx::StepStone,
+        Sfx::StepSnow,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -126,66 +170,193 @@ pub enum Bus {
 
 /// How one sound is played.
 struct Spec {
-    /// Recording in `audio/` (without `.wav`).
-    file: Option<&'static str>,
+    /// Its takes are `audio/fx/<file>_<n>.ogg`.
+    file: &'static str,
+    /// The takes for when it is a long way off, if it has any.
+    far: Option<&'static str>,
     bus: Bus,
-    /// Minimum seconds between two plays (audio.js `gap`).
+    /// Minimum seconds between two plays.
     gap: f32,
-    /// Level trim applied once at load, to even the recordings out.
-    trim: f32,
     /// Random pitch spread per play, as a fraction (0.06 = ±6%).
     pitch: f32,
     /// Most voices of this sound at once.
     max: usize,
-    /// Pushes the music down while it plays (explosions).
+    /// How far it carries, next to an ordinary battle sound.
+    carry: f32,
+    /// Pushes the music and the loops down while it plays (explosions).
     duck: bool,
 }
 
 fn spec(s: Sfx) -> Spec {
     use Bus::*;
-    let (file, bus, gap, trim, pitch, max, duck) = match s {
-        Sfx::Gun => (Some("rifle"), Effects, 0.045, 0.8, 0.07, 8, false),
-        Sfx::Auto => (Some("autocannon"), Effects, 0.055, 0.9, 0.05, 6, false),
-        Sfx::Cannon => (Some("cannon"), Effects, 0.08, 0.95, 0.05, 5, true),
-        Sfx::Arty => (Some("artillery"), Effects, 0.1, 0.95, 0.04, 4, true),
-        Sfx::Missile => (Some("missile"), Effects, 0.08, 0.9, 0.05, 5, false),
-        Sfx::Boom => (Some("explosion"), Effects, 0.06, 0.95, 0.08, 6, true),
-        Sfx::BigBoom => (Some("heavy-explosion"), Effects, 0.12, 1.0, 0.05, 3, true),
-        Sfx::Jet => (Some("jet"), Effects, 0.6, 1.0, 0.04, 2, false),
-        Sfx::Click => (Some("ui-click"), Interface, 0.025, 1.0, 0.02, 2, false),
-        Sfx::Deny => (Some("ui-deny"), Interface, 0.15, 1.0, 0.0, 1, false),
-        Sfx::Built => (Some("construction"), Interface, 0.4, 1.3, 0.0, 1, false),
-        Sfx::Ready => (Some("ui-ready"), Interface, 0.3, 1.3, 0.0, 1, false),
-        Sfx::Place => (Some("placement"), Interface, 0.1, 0.9, 0.04, 2, false),
-        Sfx::Cash => (Some("credits"), Interface, 0.12, 2.0, 0.03, 2, false),
-        Sfx::Rank => (Some("rank-up"), Interface, 0.5, 1.3, 0.0, 1, false),
-        Sfx::Medal => (None, Interface, 0.6, 1.0, 0.0, 1, false),
-        Sfx::Multi => (None, Interface, 0.4, 1.0, 0.0, 1, false),
-        Sfx::Alert => (Some("alert"), Interface, 2.0, 1.3, 0.0, 1, false),
-        // Weapon signatures from tools/sfxgen.py: every class of gun has
-        // its own voice, so a fight can be read by ear.
-        Sfx::Mg => (Some("mg"), Effects, 0.05, 0.75, 0.06, 8, false),
-        Sfx::Sniper => (Some("sniper"), Effects, 0.2, 0.95, 0.03, 3, false),
-        Sfx::AaGun => (Some("aa-gun"), Effects, 0.12, 0.8, 0.04, 4, false),
-        Sfx::TankGun => (Some("tank-gun"), Effects, 0.1, 1.0, 0.04, 4, true),
-        Sfx::Mortar => (Some("mortar"), Effects, 0.1, 0.85, 0.05, 4, false),
-        Sfx::Rocket => (Some("rocket"), Effects, 0.06, 0.8, 0.07, 8, false),
-        Sfx::Atgm => (Some("atgm"), Effects, 0.1, 0.85, 0.05, 4, false),
-        Sfx::Sam => (Some("sam"), Effects, 0.15, 0.85, 0.04, 4, false),
-        Sfx::JetPass => (Some("jet-pass"), Effects, 2.5, 0.95, 0.05, 2, false),
-        Sfx::Hit => (Some("hit"), Effects, 0.05, 0.55, 0.12, 6, false),
-        Sfx::ArmorHit => (Some("armor-hit"), Effects, 0.1, 0.85, 0.06, 4, true),
-        Sfx::Incoming => (Some("incoming"), Effects, 0.25, 0.7, 0.06, 3, false),
-        Sfx::Kill => (Some("vehicle-kill"), Effects, 0.15, 1.0, 0.05, 4, true),
+    const SMALL: Option<&str> = Some("far-small-arms");
+    const GUNS: Option<&str> = Some("far-cannon");
+    const BOOM: Option<&str> = Some("far-boom");
+    const HEAVY: Option<&str> = Some("far-heavy");
+    const ROCKET: Option<&str> = Some("far-rocket");
+    let (file, far, gap, pitch, max, carry, duck) = match s {
+        // Every class of gun has its own voice, so a fight can be read by
+        // ear.
+        Sfx::Gun => ("rifle", SMALL, 0.045, 0.06, 8, 1.0, false),
+        Sfx::Mg => ("mg", Some("far-mg"), 0.05, 0.05, 7, 1.0, false),
+        Sfx::Sniper => ("sniper", SMALL, 0.2, 0.03, 3, 1.1, false),
+        Sfx::Auto => ("autocannon", Some("far-auto"), 0.055, 0.05, 6, 1.0, false),
+        Sfx::AaGun => ("aa-gun", Some("far-auto"), 0.12, 0.04, 4, 1.0, false),
+        Sfx::TankGun => ("tank-gun", GUNS, 0.1, 0.04, 4, 1.15, true),
+        Sfx::Cannon => ("cannon", GUNS, 0.08, 0.05, 4, 1.05, true),
+        Sfx::Arty => ("artillery", Some("far-artillery"), 0.1, 0.04, 4, 1.25, true),
+        Sfx::Mortar => ("mortar", SMALL, 0.1, 0.05, 4, 1.0, false),
+        Sfx::Rocket => ("rocket", ROCKET, 0.07, 0.06, 6, 1.1, false),
+        Sfx::Atgm => ("atgm", ROCKET, 0.1, 0.05, 4, 1.0, false),
+        Sfx::Sam => ("sam", ROCKET, 0.15, 0.04, 4, 1.15, false),
+        Sfx::Missile => ("missile", ROCKET, 0.1, 0.05, 4, 1.2, false),
+        Sfx::Boom => ("explosion", BOOM, 0.06, 0.08, 6, 1.1, true),
+        Sfx::BigBoom => ("heavy-explosion", HEAVY, 0.12, 0.05, 3, 1.3, true),
+        Sfx::Kill => ("vehicle-kill", BOOM, 0.15, 0.05, 4, 1.15, true),
+        Sfx::Collapse => ("building-collapse", HEAVY, 0.2, 0.05, 3, 1.2, true),
+        Sfx::Hit => ("hit", None, 0.05, 0.1, 5, 0.6, false),
+        Sfx::ArmorHit => ("armor-hit", None, 0.1, 0.06, 4, 0.9, true),
+        Sfx::Incoming => ("incoming", None, 0.25, 0.06, 3, 0.8, false),
+        Sfx::Debris => ("debris", None, 0.3, 0.1, 3, 0.6, false),
+        Sfx::Fallen => ("fallen", None, 0.15, 0.08, 3, 0.35, false),
+        Sfx::Reload => ("reload", None, 0.25, 0.06, 2, 0.35, false),
+        Sfx::Jet => ("jet", None, 0.6, 0.04, 2, 1.4, false),
+        Sfx::JetPass => ("jet-pass", None, 2.5, 0.05, 2, 1.3, false),
+        Sfx::LaunchBallistic => ("launch-ballistic", ROCKET, 0.4, 0.04, 2, 1.6, true),
+        Sfx::LaunchCruise => ("launch-cruise", ROCKET, 0.25, 0.05, 3, 1.4, false),
+        Sfx::CruisePass => ("cruise-pass", None, 0.2, 0.06, 4, 1.0, false),
+        Sfx::BombFall => ("bomb-fall", None, 0.5, 0.05, 2, 1.0, false),
+        Sfx::DroneWave => ("drone-wave", None, 1.0, 0.04, 2, 1.1, false),
+        Sfx::ImpactCruise => ("impact-cruise", HEAVY, 0.1, 0.05, 4, 1.4, true),
+        Sfx::ImpactBallistic => ("impact-ballistic", HEAVY, 0.15, 0.04, 3, 1.7, true),
+        Sfx::ImpactHyper => ("impact-hyper", HEAVY, 0.15, 0.04, 4, 1.6, true),
+        Sfx::ImpactKinetic => ("impact-kinetic", HEAVY, 0.15, 0.06, 4, 1.6, true),
+        Sfx::ImpactBunker => ("impact-bunker", HEAVY, 0.2, 0.04, 3, 1.7, true),
+        Sfx::ImpactFire => ("impact-fire", BOOM, 0.3, 0.05, 3, 1.4, true),
+        Sfx::StepSoft => ("step-soft", None, 0.07, 0.08, 4, 0.3, false),
+        Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
+        Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),
+        Sfx::Click => ("ui-click", None, 0.025, 0.02, 2, 0.0, false),
+        Sfx::Deny => ("ui-deny", None, 0.15, 0.0, 1, 0.0, false),
+        Sfx::Built => ("construction", None, 0.4, 0.0, 1, 0.0, false),
+        Sfx::Ready => ("ui-ready", None, 0.3, 0.0, 1, 0.0, false),
+        Sfx::Place => ("placement", None, 0.1, 0.04, 2, 0.0, false),
+        Sfx::Cash => ("credits", None, 0.12, 0.02, 2, 0.0, false),
+        Sfx::Rank => ("rank-up", None, 0.5, 0.0, 1, 0.0, false),
+        Sfx::Medal => ("medal", None, 0.6, 0.0, 1, 0.0, false),
+        Sfx::Multi => ("multi", None, 0.4, 0.0, 1, 0.0, false),
+        Sfx::Alert => ("alert", None, 2.0, 0.0, 1, 0.0, false),
     };
     Spec {
         file,
-        bus,
+        far,
+        bus: if carry > 0.0 { Effects } else { Interface },
         gap,
-        trim,
         pitch,
         max,
+        carry,
         duck,
+    }
+}
+
+/// The far sets, for their own voice caps and repeat gaps.
+const FAR: [&str; 8] = [
+    "far-small-arms",
+    "far-mg",
+    "far-auto",
+    "far-cannon",
+    "far-artillery",
+    "far-rocket",
+    "far-boom",
+    "far-heavy",
+];
+const FAR_MAX: usize = 4;
+const FAR_GAP: f32 = 0.11;
+
+/// Sounds that go on for as long as there is a reason for them. One voice
+/// each: twenty tanks are one louder, thicker engine.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Loop {
+    Tank,
+    Tracks,
+    Wheeled,
+    Heli,
+    Jet,
+    Drone,
+    Ship,
+    Fire,
+    Works,
+    Base,
+    // Beds, by country and weather.
+    Forest,
+    Steppe,
+    Desert,
+    Winter,
+    Tropic,
+    Surf,
+    Town,
+}
+
+impl Loop {
+    pub const ALL: [Loop; 17] = [
+        Loop::Tank,
+        Loop::Tracks,
+        Loop::Wheeled,
+        Loop::Heli,
+        Loop::Jet,
+        Loop::Drone,
+        Loop::Ship,
+        Loop::Fire,
+        Loop::Works,
+        Loop::Base,
+        Loop::Forest,
+        Loop::Steppe,
+        Loop::Desert,
+        Loop::Winter,
+        Loop::Tropic,
+        Loop::Surf,
+        Loop::Town,
+    ];
+    pub const N: usize = Self::ALL.len();
+    fn file(self) -> &'static str {
+        match self {
+            Loop::Tank => "loop-tank",
+            Loop::Tracks => "loop-tracks",
+            Loop::Wheeled => "loop-wheeled",
+            Loop::Heli => "loop-heli",
+            Loop::Jet => "loop-jet",
+            Loop::Drone => "loop-drone",
+            Loop::Ship => "loop-ship",
+            Loop::Fire => "loop-fire",
+            Loop::Works => "loop-works",
+            Loop::Base => "loop-base",
+            Loop::Forest => "bed-forest",
+            Loop::Steppe => "bed-steppe",
+            Loop::Desert => "bed-desert",
+            Loop::Winter => "bed-winter",
+            Loop::Tropic => "bed-tropic",
+            Loop::Surf => "bed-surf",
+            Loop::Town => "bed-town",
+        }
+    }
+}
+
+/// What one loop should be doing.
+#[derive(Clone, Copy, Debug)]
+pub struct Steer {
+    pub gain: f32,
+    /// -1..1.
+    pub pan: f32,
+    pub pitch: f32,
+    /// How much air it comes through, 0..1.
+    pub far: f32,
+    /// How many are running together, 0 (one) to 1 (a crowd).
+    pub crowd: f32,
+}
+
+impl Default for Steer {
+    fn default() -> Self {
+        Self { gain: 0.0, pan: 0.0, pitch: 1.0, far: 0.0, crowd: 0.0 }
     }
 }
 
@@ -198,7 +369,10 @@ const MUSIC_FADE: f32 = 8.0;
 const MUSIC_CUT: f32 = 1.5;
 /// Most music passes at once: one or two a track, and those cut loose.
 const MAX_PASSES: usize = 10;
-const MAX_VOICES: usize = 64;
+const MAX_VOICES: usize = 72;
+/// Share of the effects' sub-bass taken out. A dozen blasts at once are
+/// mostly that, and it would push everything else down.
+const SUB: f32 = 0.6;
 
 /// The music there is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -283,13 +457,10 @@ struct Clip {
     rate: f32,
 }
 
+#[cfg(test)]
 impl Clip {
     fn frames(&self) -> usize {
         self.data.len() / self.ch
-    }
-    #[cfg(test)]
-    fn seconds(&self) -> f32 {
-        self.frames() as f32 / self.rate
     }
 }
 
@@ -352,37 +523,6 @@ fn parse_wav(b: &[u8]) -> Option<Clip> {
     })
 }
 
-/// Make a one-shot effect behave: fold to mono, remove DC offset, trim the
-/// silent tail, fade the first half millisecond in and the last 8 ms out
-/// (several recordings start or stop mid-wave, which clicks), apply `trim`.
-fn clean(c: Clip, trim: f32) -> Clip {
-    let mut m: Vec<f32> = c
-        .data
-        .chunks(c.ch)
-        .map(|f| f.iter().sum::<f32>() / c.ch as f32)
-        .collect();
-    let dc = m.iter().sum::<f32>() / m.len().max(1) as f32;
-    m.iter_mut().for_each(|v| *v -= dc);
-    let last = m.iter().rposition(|v| v.abs() > 0.0015).unwrap_or(0);
-    m.truncate((last + (0.02 * c.rate) as usize).min(m.len()).max(1));
-    let n = m.len();
-    let fade_in = ((0.0005 * c.rate) as usize).clamp(1, n);
-    for (i, v) in m.iter_mut().take(fade_in).enumerate() {
-        *v *= i as f32 / fade_in as f32;
-    }
-    let fade_out = ((0.008 * c.rate) as usize).clamp(1, n);
-    for i in 0..fade_out {
-        let k = i as f32 / fade_out as f32; // 0 at the very end
-        m[n - 1 - i] *= 0.5 - 0.5 * (k * std::f32::consts::PI).cos();
-    }
-    m.iter_mut().for_each(|v| *v *= trim);
-    Clip {
-        data: m.into_boxed_slice(),
-        ch: 1,
-        rate: c.rate,
-    }
-}
-
 fn file(name: &str) -> Option<&'static [u8]> {
     files::SOUNDS
         .iter()
@@ -390,29 +530,70 @@ fn file(name: &str) -> Option<&'static [u8]> {
         .map(|(_, b)| *b)
 }
 
-/// One clip per [`Sfx`]: the cleaned recording, else the synth recipe.
-fn load_bank() -> Vec<Arc<Clip>> {
-    Sfx::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let sp = spec(*s);
-            let rec = sp
-                .file
-                .and_then(file)
-                .and_then(parse_wav)
-                .map(|c| clean(c, sp.trim));
-            Arc::new(rec.unwrap_or_else(|| synth(*s, i)))
-        })
-        .collect()
+/// A decoded effect. 16-bit, like the music, to keep the bank small.
+struct Take {
+    pcm: Box<[i16]>,
+    ch: usize,
+    rate: f32,
 }
 
-fn synth(s: Sfx, i: usize) -> Clip {
-    const RATE: f32 = 48_000.0;
-    Clip {
-        data: render(recipe(s).1, RATE, 0x9e37_79b9 ^ (i as u32 * 7919)).into_boxed_slice(),
-        ch: 1,
-        rate: RATE,
+impl Take {
+    fn frames(&self) -> usize {
+        self.pcm.len() / self.ch
+    }
+}
+
+/// The takes called `<name>_<n>`, as a range of [`files::EFFECTS`].
+fn takes(name: &str) -> std::ops::Range<usize> {
+    let is = |(n, _): &&(&str, &[u8])| n.rsplit_once('_').is_some_and(|(a, _)| a == name);
+    let first = files::EFFECTS.iter().position(|e| is(&e)).unwrap_or(0);
+    first..first + files::EFFECTS.iter().filter(is).count()
+}
+
+/// Every effect, filled in as they decode.
+struct Bank {
+    takes: Vec<OnceLock<Arc<Take>>>,
+    near: Vec<std::ops::Range<usize>>,
+    far: Vec<std::ops::Range<usize>>,
+    loops: Vec<usize>,
+}
+
+impl Bank {
+    fn new() -> Self {
+        Self {
+            takes: files::EFFECTS.iter().map(|_| OnceLock::new()).collect(),
+            near: Sfx::ALL.iter().map(|s| takes(spec(*s).file)).collect(),
+            far: FAR.iter().map(|f| takes(f)).collect(),
+            loops: Loop::ALL.iter().map(|l| takes(l.file()).start).collect(),
+        }
+    }
+    /// Decode take `i` if nobody has.
+    fn load(&self, i: usize) {
+        if self.takes[i].get().is_none() {
+            if let Some(t) = ogg_tune(files::EFFECTS[i].1) {
+                let _ = self.takes[i].set(Arc::new(Take { pcm: t.pcm, ch: t.ch, rate: t.rate }));
+            }
+        }
+    }
+    /// The order to decode in: the interface, the guns, then the rest.
+    fn order(&self) -> Vec<usize> {
+        let ui = Sfx::ALL.iter().filter(|s| spec(**s).bus == Bus::Interface);
+        let mut v: Vec<usize> = ui.flat_map(|s| self.near[s.index()].clone()).collect();
+        for r in self.near.iter().chain(&self.far) {
+            v.extend(r.clone().filter(|i| !v.contains(i)).collect::<Vec<_>>());
+        }
+        v.extend((0..self.takes.len()).filter(|i| !v.contains(i)).collect::<Vec<_>>());
+        v
+    }
+    /// A random one of `set`, other than the last it gave.
+    fn pick(&self, set: &std::ops::Range<usize>, last: &mut u8, r: f32) -> Option<&Arc<Take>> {
+        let n = set.len();
+        let mut k = ((r * n as f32) as usize).min(n.checked_sub(1)?);
+        if n > 1 && k + 1 == usize::from(*last) {
+            k = (k + 1) % n;
+        }
+        *last = k as u8 + 1;
+        self.takes[set.start + k].get()
     }
 }
 
@@ -495,291 +676,6 @@ fn load_tune(t: Track) -> Option<Arc<Tune>> {
     tune.map(Arc::new)
 }
 
-/* ---------- the browser's synth recipes (fallback) ---------- */
-
-#[derive(Clone, Copy)]
-enum Wave {
-    Sine,
-    Square,
-    Triangle,
-    Saw,
-}
-
-#[derive(Clone, Copy)]
-enum Src {
-    /// White noise through a low-pass (`band: false`) or band-pass filter.
-    Noise {
-        band: bool,
-        q: f32,
-    },
-    Tone(Wave),
-}
-
-/// One voice of a recipe: starts `at` seconds in, lasts `dur`, sweeps its
-/// frequency from `f0` to `f1` and its gain from `gain` down to silence,
-/// both exponentially (Web Audio's `exponentialRampToValueAtTime`).
-#[derive(Clone, Copy)]
-struct Layer {
-    at: f32,
-    dur: f32,
-    f0: f32,
-    f1: f32,
-    gain: f32,
-    src: Src,
-}
-
-const fn noise(dur: f32, f0: f32, f1: f32, gain: f32, band: bool, q: f32) -> Layer {
-    Layer {
-        at: 0.0,
-        dur,
-        f0,
-        f1,
-        gain,
-        src: Src::Noise { band, q },
-    }
-}
-const fn tone(at: f32, dur: f32, f0: f32, f1: f32, gain: f32, w: Wave) -> Layer {
-    Layer {
-        at,
-        dur,
-        f0,
-        f1,
-        gain,
-        src: Src::Tone(w),
-    }
-}
-
-use Wave::*;
-
-/// (minimum seconds between two plays, layers), straight from audio.js.
-fn recipe(s: Sfx) -> (f32, &'static [Layer]) {
-    match s {
-        Sfx::Gun | Sfx::Mg | Sfx::Sniper | Sfx::Hit => (
-            0.05,
-            const { &[noise(0.07, 2600.0, 900.0, 0.22, true, 1.2)] },
-        ),
-        Sfx::Auto | Sfx::AaGun => (
-            0.06,
-            const {
-                &[
-                    noise(0.1, 1500.0, 400.0, 0.3, true, 1.0),
-                    tone(0.0, 0.08, 160.0, 70.0, 0.2, Sine),
-                ]
-            },
-        ),
-        Sfx::Cannon | Sfx::TankGun | Sfx::ArmorHit => (
-            0.08,
-            const {
-                &[
-                    noise(0.45, 900.0, 70.0, 0.7, false, 0.8),
-                    tone(0.0, 0.35, 110.0, 38.0, 0.6, Sine),
-                ]
-            },
-        ),
-        Sfx::Arty | Sfx::Mortar => (
-            0.1,
-            const {
-                &[
-                    noise(0.8, 700.0, 50.0, 0.8, false, 0.8),
-                    tone(0.0, 0.6, 90.0, 30.0, 0.7, Sine),
-                ]
-            },
-        ),
-        Sfx::Missile | Sfx::Rocket | Sfx::Atgm | Sfx::Sam | Sfx::Incoming => (
-            0.08,
-            const { &[noise(0.7, 500.0, 2600.0, 0.22, true, 1.5)] },
-        ),
-        Sfx::Boom => (
-            0.06,
-            const {
-                &[
-                    noise(0.6, 1100.0, 50.0, 0.7, false, 0.8),
-                    tone(0.0, 0.45, 90.0, 32.0, 0.6, Sine),
-                ]
-            },
-        ),
-        Sfx::BigBoom | Sfx::Kill => (
-            0.12,
-            const {
-                &[
-                    noise(1.5, 900.0, 35.0, 1.0, false, 0.8),
-                    tone(0.0, 1.1, 70.0, 24.0, 0.9, Sine),
-                ]
-            },
-        ),
-        Sfx::Jet | Sfx::JetPass => (0.6, const { &[noise(2.6, 300.0, 1600.0, 0.25, true, 0.7)] }),
-        Sfx::Click => (
-            0.03,
-            const { &[tone(0.0, 0.05, 900.0, 700.0, 0.12, Square)] },
-        ),
-        Sfx::Deny => (
-            0.15,
-            const {
-                &[
-                    tone(0.0, 0.09, 200.0, 180.0, 0.16, Square),
-                    tone(0.11, 0.12, 150.0, 130.0, 0.16, Square),
-                ]
-            },
-        ),
-        Sfx::Built => (
-            0.4,
-            const {
-                &[
-                    tone(0.0, 0.16, 660.0, 660.0, 0.14, Triangle),
-                    tone(0.14, 0.3, 880.0, 880.0, 0.14, Triangle),
-                ]
-            },
-        ),
-        Sfx::Ready => (
-            0.3,
-            const { &[tone(0.0, 0.16, 520.0, 780.0, 0.12, Triangle)] },
-        ),
-        Sfx::Place => (0.1, const { &[noise(0.2, 500.0, 80.0, 0.4, false, 0.8)] }),
-        Sfx::Cash => (
-            0.12,
-            const { &[tone(0.0, 0.1, 1300.0, 1700.0, 0.05, Triangle)] },
-        ),
-        Sfx::Rank => (
-            0.5,
-            const {
-                &[
-                    tone(0.0, 0.12, 660.0, 660.0, 0.1, Triangle),
-                    tone(0.1, 0.12, 830.0, 830.0, 0.1, Triangle),
-                    tone(0.2, 0.25, 990.0, 990.0, 0.1, Triangle),
-                ]
-            },
-        ),
-        Sfx::Medal => (
-            0.6,
-            const {
-                &[
-                    tone(0.0, 0.14, 523.0, 523.0, 0.11, Triangle),
-                    tone(0.12, 0.14, 659.0, 659.0, 0.11, Triangle),
-                    tone(0.24, 0.14, 784.0, 784.0, 0.11, Triangle),
-                    tone(0.36, 0.5, 1047.0, 1047.0, 0.13, Triangle),
-                    tone(0.36, 0.5, 523.0, 523.0, 0.06, Sine),
-                ]
-            },
-        ),
-        Sfx::Multi => (
-            0.4,
-            const {
-                &[
-                    noise(0.25, 3000.0, 400.0, 0.25, true, 1.5),
-                    tone(0.0, 0.3, 220.0, 110.0, 0.18, Saw),
-                    tone(0.05, 0.35, 330.0, 165.0, 0.12, Square),
-                ]
-            },
-        ),
-        Sfx::Alert => (
-            2.0,
-            const {
-                &[
-                    tone(0.0, 0.18, 440.0, 440.0, 0.14, Saw),
-                    tone(0.22, 0.18, 440.0, 440.0, 0.14, Saw),
-                ]
-            },
-        ),
-    }
-}
-
-/// RBJ biquad (low-pass or band-pass, constant 0 dB peak).
-#[derive(Default)]
-struct Biquad {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    x1: f32,
-    x2: f32,
-    y1: f32,
-    y2: f32,
-}
-
-impl Biquad {
-    fn set(&mut self, band: bool, f: f32, q: f32, rate: f32) {
-        let w = std::f32::consts::TAU * (f / rate).min(0.49);
-        let (s, c) = w.sin_cos();
-        let alpha = s / (2.0 * q.max(0.05));
-        let a0 = 1.0 + alpha;
-        if band {
-            self.b0 = alpha / a0;
-            self.b1 = 0.0;
-            self.b2 = -alpha / a0;
-        } else {
-            self.b0 = (1.0 - c) / 2.0 / a0;
-            self.b1 = (1.0 - c) / a0;
-            self.b2 = self.b0;
-        }
-        self.a1 = -2.0 * c / a0;
-        self.a2 = (1.0 - alpha) / a0;
-    }
-    fn run(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2
-            - self.a1 * self.y1
-            - self.a2 * self.y2;
-        self.x2 = self.x1;
-        self.x1 = x;
-        self.y2 = self.y1;
-        self.y1 = y;
-        y
-    }
-}
-
-/// Render one recipe to mono samples.
-fn render(layers: &[Layer], rate: f32, seed: u32) -> Vec<f32> {
-    let len = layers
-        .iter()
-        .map(|l| l.at + l.dur + 0.02)
-        .fold(0.0, f32::max);
-    let mut out = vec![0.0f32; (len * rate) as usize + 1];
-    let mut rng = seed | 1;
-    for l in layers {
-        let start = (l.at * rate) as usize;
-        let n = (l.dur * rate) as usize;
-        let mut phase = 0.0f32;
-        let mut bq = Biquad::default();
-        for i in 0..n {
-            let k = i as f32 / n as f32;
-            let f = l.f0 * (l.f1.max(20.0) / l.f0).powf(k);
-            let g = l.gain * (0.001 / l.gain).powf(k);
-            let v = match l.src {
-                Src::Noise { band, q } => {
-                    if i % 16 == 0 {
-                        bq.set(band, f.max(30.0), q, rate);
-                    }
-                    rng ^= rng << 13;
-                    rng ^= rng >> 17;
-                    rng ^= rng << 5;
-                    bq.run((rng as f32 / u32::MAX as f32) * 2.0 - 1.0)
-                }
-                Src::Tone(w) => {
-                    phase = (phase + f / rate).fract();
-                    match w {
-                        Sine => (phase * std::f32::consts::TAU).sin(),
-                        Square => {
-                            if phase < 0.5 {
-                                1.0
-                            } else {
-                                -1.0
-                            }
-                        }
-                        Triangle => 1.0 - 4.0 * (phase - 0.5).abs(),
-                        Saw => 2.0 * phase - 1.0,
-                    }
-                }
-            };
-            // 2 ms attack so tones don't click.
-            let attack = (i as f32 / (0.002 * rate)).min(1.0);
-            if let Some(o) = out.get_mut(start + i) {
-                *o += v * g * attack;
-            }
-        }
-    }
-    out
-}
-
 /* ---------- mixer (audio thread) ---------- */
 
 /// Catmull-Rom (cubic Hermite) between `y1` and `y2`, `t` of the way.
@@ -819,7 +715,7 @@ impl Pass {
 }
 
 struct Voice {
-    clip: Arc<Clip>,
+    take: Arc<Take>,
     /// Read position in source frames, and how far it moves per output
     /// frame (source rate / device rate × pitch).
     pos: f64,
@@ -838,22 +734,22 @@ struct Voice {
 impl Voice {
     /// What is left of it, for voice stealing.
     fn loudness(&self) -> f32 {
-        let left = 1.0 - (self.pos as f32 / self.clip.frames().max(1) as f32);
+        let left = 1.0 - (self.pos as f32 / self.take.frames().max(1) as f32);
         self.gain * self.gl.max(self.gr) * left.max(0.0)
     }
     fn done(&self) -> bool {
-        self.pos >= self.clip.frames() as f64
+        self.pos >= self.take.frames() as f64
     }
     /// Catmull-Rom (cubic Hermite) read of channel `c` at the position.
     fn read(&self, c: usize) -> f32 {
-        let d = &self.clip.data;
-        let ch = self.clip.ch;
-        let n = self.clip.frames() as isize;
+        let d = &self.take.pcm;
+        let ch = self.take.ch;
+        let n = self.take.frames() as isize;
         let i = self.pos.floor() as isize;
         let t = (self.pos - i as f64) as f32;
         let at = |k: isize| {
             if (0..n).contains(&k) {
-                d[k as usize * ch + c]
+                f32::from(d[k as usize * ch + c]) / 32768.0
             } else {
                 0.0
             }
@@ -862,9 +758,75 @@ impl Voice {
     }
 }
 
+/// One [`Loop`]: glides to what it was last told, and wraps round. The
+/// files are cut to loop exactly.
+#[derive(Default)]
+struct Drone {
+    take: Option<Arc<Take>>,
+    want: Steer,
+    pos: f64,
+    pitch: f32,
+    /// Left and right gain, and the second head's (see `crowd`).
+    g: [f32; 2],
+    twin: f32,
+    lp: f32,
+    z: [f32; 2],
+}
+
+impl Drone {
+    fn read(t: &Take, pos: f64, c: usize) -> f32 {
+        let n = t.frames();
+        let i = pos as usize;
+        let at = |k: usize| f32::from(t.pcm[(k % n) * t.ch + c.min(t.ch - 1)]) / 32768.0;
+        cubic(at(i + n - 1), at(i), at(i + 1), at(i + 2), (pos - i as f64) as f32)
+    }
+    fn mix(&mut self, buf: &mut [[[f32; 2]; 3]], rate: f32, awake: bool, duck: f32) {
+        let Some(t) = &self.take else { return };
+        let w = self.want;
+        let gain = if awake { w.gain * (1.0 - 0.45 * duck.min(1.0)) } else { 0.0 };
+        let still = self.g[0].max(self.g[1]) < 1e-4;
+        if gain < 1e-4 && still {
+            return;
+        }
+        let secs = buf.len() as f32 / rate;
+        let near = |tau: f32| 1.0 - (-secs / tau).exp();
+        let cutoff = 1.0 - (-std::f32::consts::TAU * air(w.far) / rate).exp();
+        if still {
+            (self.pitch, self.lp, self.twin) = (w.pitch, cutoff, w.crowd);
+        }
+        self.pitch += (w.pitch - self.pitch) * near(0.35);
+        self.lp += (cutoff - self.lp) * near(0.2);
+        self.twin += (w.crowd - self.twin) * near(0.5);
+        let (l, r) = sides(w.pan);
+        let k = 1.0 - (-1.0 / (0.18 * rate)).exp();
+        let n = t.frames() as f64;
+        let step = f64::from(t.rate / rate * self.pitch);
+        let level = 1.0 / (1.0 + self.twin * self.twin).sqrt();
+        for f in buf.iter_mut() {
+            self.g[0] += k * (gain * l - self.g[0]);
+            self.g[1] += k * (gain * r - self.g[1]);
+            for c in 0..2 {
+                let mut v = Self::read(t, self.pos, c);
+                if self.twin > 0.02 {
+                    // The rest of the crowd: the same loop half way round,
+                    // sides swapped.
+                    v = (v + self.twin * Self::read(t, (self.pos + n * 0.5) % n, 1 - c)) * level;
+                }
+                self.z[c] += self.lp * (v - self.z[c]);
+                f[Bus::Effects as usize][c] += self.z[c] * self.g[c];
+            }
+            self.pos = (self.pos + step) % n;
+        }
+    }
+}
+
 struct Mixer {
     rate: f32,
     voices: Vec<Voice>,
+    loops: [Drone; Loop::N],
+    /// Seconds since anyone last steered the loops: they fade out when the
+    /// match goes away.
+    idle: f32,
     /// Per output frame, per bus, stereo; sized once.
     scratch: Vec<[[f32; 2]; 3]>,
     /// Bus gains wanted (master × bus × focus) and as currently ramped.
@@ -872,6 +834,8 @@ struct Mixer {
     cur: [f32; 3],
     /// Music duck amount, 0..1.
     duck: f32,
+    /// The effects bus' sub-bass, which is held back (see [`SUB`]).
+    sub: [f32; 2],
     /// Compressor gain reduction, dB.
     env: f32,
     /// Decoded music by track; a theme is `None` until it has decoded.
@@ -891,10 +855,13 @@ impl Mixer {
         Self {
             rate,
             voices: Vec::with_capacity(MAX_VOICES + 4),
+            loops: Default::default(),
+            idle: 1e9,
             scratch: vec![[[0.0; 2]; 3]; 4096],
             target: [0.0; 3],
             cur: [0.0; 3],
             duck: 0.0,
+            sub: [0.0; 2],
             env: 0.0,
             tunes,
             want: Mix::only(Track::Ambient).0,
@@ -1023,7 +990,7 @@ impl Mixer {
                 if v.done() {
                     break;
                 }
-                let (l, r) = if v.clip.ch == 1 {
+                let (l, r) = if v.take.ch == 1 {
                     let s = v.read(0) * v.gain;
                     (s * v.gl, s * v.gr)
                 } else {
@@ -1042,6 +1009,11 @@ impl Mixer {
             }
         }
         self.voices.retain(|v| !v.done());
+        self.idle += n as f32 / self.rate;
+        let awake = self.idle < 0.5;
+        for l in &mut self.loops {
+            l.mix(buf, self.rate, awake, self.duck);
+        }
         let music = Bus::Music as usize;
         let (from, want) = (self.level, self.want);
         let slew = 1.0 / (MUSIC_FADE * self.rate);
@@ -1099,7 +1071,12 @@ impl Mixer {
         const KNEE: f32 = 12.0;
         const SLOPE: f32 = 1.0 - 1.0 / 3.0;
         const MAKEUP: f32 = 6.0;
-        for (o, f) in out.iter_mut().zip(buf.iter()) {
+        let k_sub = 1.0 - (-std::f32::consts::TAU * 90.0 / self.rate).exp();
+        for (o, f) in out.iter_mut().zip(buf.iter_mut()) {
+            for c in 0..2 {
+                self.sub[c] += k_sub * (f[0][c] - self.sub[c]);
+                f[0][c] -= SUB * self.sub[c];
+            }
             for b in 0..3 {
                 self.cur[b] += k_vol * (self.target[b] - self.cur[b]);
             }
@@ -1134,11 +1111,23 @@ fn ceiling(x: f32) -> f32 {
     }
 }
 
+/// Air absorption: the cutoff in Hz, 18 kHz up close down to about 1.8 kHz
+/// at the edge of hearing.
+fn air(far: f32) -> f32 {
+    18_000.0 * 0.1f32.powf(far.clamp(0.0, 1.0))
+}
+
+/// Equal-power left and right gains (1, 1 in the centre).
+fn sides(pan: f32) -> (f32, f32) {
+    let th = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+    (th.cos() * std::f32::consts::SQRT_2, th.sin() * std::f32::consts::SQRT_2)
+}
+
 /* ---------- control side ---------- */
 
 struct Audio {
     mixer: Arc<Mutex<Mixer>>,
-    bank: Vec<Arc<Clip>>,
+    bank: Arc<Bank>,
     rate: f32,
     state: Mutex<State>,
     /// The mix last asked for, and the match it was last asked for
@@ -1149,6 +1138,10 @@ struct Audio {
 struct State {
     /// Last play of each sound: when and how loud.
     last: [(Option<Instant>, f32); Sfx::N],
+    last_far: [(Option<Instant>, f32); FAR.len()],
+    /// Which take each near and far set gave last, from 1.
+    took: [u8; Sfx::N],
+    took_far: [u8; FAR.len()],
     /// Listener: camera target, zoom distance (metres) and yaw.
     listener: (f32, f32, f32, f32),
     levels: Levels,
@@ -1180,6 +1173,18 @@ impl Default for Levels {
 }
 
 impl State {
+    fn new(levels: Levels) -> Self {
+        Self {
+            last: [(None, 0.0); Sfx::N],
+            last_far: [(None, 0.0); FAR.len()],
+            took: [0; Sfx::N],
+            took_far: [0; FAR.len()],
+            listener: (0.0, 0.0, 80.0, 0.0),
+            levels,
+            focused: true,
+            rng: 0x2545_f491,
+        }
+    }
     fn rand(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 17;
@@ -1234,14 +1239,9 @@ pub fn init(levels: Levels) {
             return None;
         }
         let (rate, mixer) = rx.recv().ok().flatten()?;
-        let state = State {
-            last: [(None, 0.0); Sfx::N],
-            listener: (0.0, 0.0, 80.0, 0.0),
-            levels,
-            focused: true,
-            rng: 0x2545_f491,
-        };
-        let bank = load_bank();
+        let state = State::new(levels);
+        let bank = Arc::new(Bank::new());
+        load_effects(&bank, &mixer);
         let bed = load_tune(Track::Ambient);
         if let Ok(mut m) = mixer.lock() {
             m.tunes[Track::Ambient.index()] = bed;
@@ -1268,6 +1268,27 @@ pub fn init(levels: Levels) {
             scene: Mutex::new((Mix::only(Track::Ambient), None)),
         })
     });
+}
+
+/// Decode the effects on two threads, and hand each loop to the mixer.
+fn load_effects(bank: &Arc<Bank>, mixer: &Arc<Mutex<Mixer>>) {
+    let order = Arc::new(bank.order());
+    let next = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    for _ in 0..2 {
+        let (bank, order, next, mixer) = (bank.clone(), order.clone(), next.clone(), mixer.clone());
+        let _ = std::thread::Builder::new().name("effects".into()).spawn(move || {
+            while let Some(&i) = order.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                bank.load(i);
+                for (l, k) in bank.loops.iter().enumerate() {
+                    if *k == i {
+                        if let Ok(mut m) = mixer.lock() {
+                            m.loops[l].take = bank.takes[i].get().cloned();
+                        }
+                    }
+                }
+            }
+        });
+    }
 }
 
 fn open_stream() -> Option<(cpal::Stream, f32, Arc<Mutex<Mixer>>)> {
@@ -1322,67 +1343,120 @@ fn open_stream() -> Option<(cpal::Stream, f32, Arc<Mutex<Mixer>>)> {
     Some((stream, rate, mixer))
 }
 
-/// Start a sound: `gain` from distance, `pan` -1..1, `far` 0..1 (how much
-/// air to filter through).
-fn start(s: Sfx, gain: f32, pan: f32, far: f32) {
-    let Some(Some(a)) = AUDIO.get() else { return };
+/// Where a sound is, from the camera's point of view.
+#[derive(Clone, Copy)]
+struct Spot {
+    /// Metres along the ground from the camera target.
+    d: f32,
+    /// Metres from the ear: the camera is up in the air.
+    ear: f32,
+    pan: f32,
+    /// Where an ordinary battle sound dies out, metres.
+    reach: f32,
+    /// How well small sounds carry up to the camera, 0..1.
+    low: f32,
+    /// Everything is a little quieter from high up.
+    high: f32,
+}
+
+/// Cast a sound as voices: the near take and the distant one, each with its
+/// share. Nothing if it is too soon after the last, or too far to hear.
+fn cast(s: Sfx, at: Option<Spot>, st: &mut State, bank: &Bank, rate: f32, now: Instant) -> [Option<Voice>; 2] {
     let sp = spec(s);
-    let Ok(mut st) = a.state.lock() else { return };
-    if st.targets()[sp.bus as usize] <= 0.0 {
-        return;
-    }
-    let now = Instant::now();
-    let (t0, g0) = st.last[s.index()];
-    // Within the repeat gap only a clearly louder (nearer) play gets through.
-    if t0.is_some_and(|t| now.duration_since(t).as_secs_f32() < sp.gap) && gain < g0 * 1.6 {
-        return;
-    }
-    st.last[s.index()] = (Some(now), gain);
-    let pitch = 1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch;
-    let jitter = if sp.pitch > 0.0 {
-        1.0 - st.rand() * 0.18
-    } else {
-        1.0
-    };
-    drop(st);
-    let clip = a.bank[s.index()].clone();
-    let th = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-    let sqrt2 = std::f32::consts::SQRT_2;
-    // Air absorption: 18 kHz up close down to about 1.8 kHz at the edge.
-    let cutoff = 18_000.0 * 0.1f32.powf(far.clamp(0.0, 1.0));
-    let lp = if far <= 0.0 {
-        1.0
-    } else {
-        1.0 - (-std::f32::consts::TAU * cutoff / a.rate).exp()
-    };
-    let v = Voice {
-        step: (clip.rate / a.rate * pitch) as f64,
-        clip,
-        pos: 0.0,
-        gain: gain * jitter,
-        gl: th.cos() * sqrt2,
-        gr: th.sin() * sqrt2,
-        lp,
-        z: [0.0; 2],
-        sfx: s.index() as u8,
-        bus: sp.bus,
-    };
-    if let Ok(mut m) = a.mixer.lock() {
-        if sp.duck {
-            m.duck = m.duck.max(gain);
+    let i = s.index();
+    let voice = |take: &Arc<Take>, gain: f32, far: f32, pan: f32, pitch: f32, id: usize| {
+        let (gl, gr) = sides(pan);
+        Voice {
+            step: f64::from(take.rate / rate * pitch),
+            take: take.clone(),
+            pos: 0.0,
+            gain,
+            gl,
+            gr,
+            lp: if far <= 0.0 { 1.0 } else { 1.0 - (-std::f32::consts::TAU * air(far) / rate).exp() },
+            z: [0.0; 2],
+            sfx: id as u8,
+            bus: sp.bus,
         }
-        m.add(v, sp.max);
+    };
+    // Within the repeat gap only a clearly louder (nearer) play gets through.
+    let soon = |last: (Option<Instant>, f32), gap: f32, gain: f32| {
+        last.0.is_some_and(|t| now.duration_since(t).as_secs_f32() < gap) && gain < last.1 * 1.6
+    };
+    let (mut near, mut far, mut pan, mut dull) = (1.0, 0.0, 0.0, 0.0);
+    if let Some(p) = at {
+        dull = (p.d / (p.reach * sp.carry)).min(1.0);
+        near = (1.0 - dull).powi(2) * p.high * if sp.carry < 0.7 { p.low } else { 1.0 };
+        pan = p.pan;
+        if sp.far.is_some() {
+            // How much of it is the distant take, at even power.
+            let x = ((p.ear - 55.0) / 170.0).clamp(0.0, 1.0);
+            let x = x * x * (3.0 - 2.0 * x) * std::f32::consts::FRAC_PI_2;
+            near *= x.cos();
+            far = (1.0 - p.d / (p.reach * sp.carry * 1.9)).max(0.0).powf(1.5) * x.sin() * p.high;
+        }
+    }
+    let pitch = 1.0 + (st.rand() * 2.0 - 1.0) * sp.pitch;
+    let jitter = if sp.pitch > 0.0 { 1.0 - st.rand() * 0.18 } else { 1.0 };
+    let mut out = [None, None];
+    if near >= 0.025 && !soon(st.last[i], sp.gap, near) {
+        st.last[i] = (Some(now), near);
+        let r = st.rand();
+        out[0] = bank.pick(&bank.near[i], &mut st.took[i], r).map(|t| voice(t, near * jitter, dull, pan, pitch, i));
+    }
+    let k = sp.far.and_then(|f| FAR.iter().position(|n| *n == f));
+    if let Some(k) = k.filter(|k| far >= 0.025 && !soon(st.last_far[*k], FAR_GAP, far)) {
+        st.last_far[k] = (Some(now), far);
+        let r = st.rand();
+        out[1] = bank
+            .pick(&bank.far[k], &mut st.took_far[k], r)
+            .map(|t| voice(t, far * jitter, 0.0, pan * 0.8, pitch, Sfx::N + k));
+    }
+    out
+}
+
+impl Mixer {
+    /// Put what [`cast`] made on.
+    fn put(&mut self, s: Sfx, voices: [Option<Voice>; 2]) {
+        let sp = spec(s);
+        let [near, far] = voices;
+        if sp.duck {
+            let g = near.as_ref().map_or(0.0, |v| v.gain) + 0.4 * far.as_ref().map_or(0.0, |v| v.gain);
+            self.duck = self.duck.max(g.min(1.0));
+        }
+        if let Some(v) = near {
+            self.add(v, sp.max);
+        }
+        if let Some(v) = far {
+            self.add(v, FAR_MAX);
+        }
+    }
+}
+
+fn start(s: Sfx, at: Option<Spot>) {
+    let Some(Some(a)) = AUDIO.get() else { return };
+    let Ok(mut st) = a.state.lock() else { return };
+    if st.targets()[spec(s).bus as usize] <= 0.0 {
+        return;
+    }
+    let voices = cast(s, at, &mut st, &a.bank, a.rate, Instant::now());
+    drop(st);
+    if voices.iter().all(Option::is_none) {
+        return;
+    }
+    if let Ok(mut m) = a.mixer.lock() {
+        m.put(s, voices);
     }
 }
 
 /// A sound with no position (interface, announcements).
 pub fn play(s: Sfx) {
-    start(s, 1.0, 0.0, 0.0);
+    start(s, None);
 }
 
-/// A sound in the world: quieter with distance from the camera like the
-/// browser (`g = (1 - d / (2 * zoom + 50))^2`, silent under 2.5%), panned
-/// by where it is on screen and duller the further away it is.
+/// A sound in the world: quieter with distance from the camera (silent
+/// under 2.5%), panned by where it is on screen and duller the further away
+/// it is.
 pub fn play_at(s: Sfx, x: f32, z: f32) {
     let Some(Some(a)) = AUDIO.get() else { return };
     let (lx, lz, ld, yaw) = a
@@ -1390,22 +1464,40 @@ pub fn play_at(s: Sfx, x: f32, z: f32) {
         .lock()
         .map(|st| st.listener)
         .unwrap_or((0.0, 0.0, 80.0, 0.0));
-    let (gain, pan, far) = place(x - lx, z - lz, ld, yaw);
-    if gain >= 0.025 {
-        start(s, gain, pan, far);
+    start(s, Some(place(x - lx, z - lz, ld, yaw)));
+}
+
+/// A sound `(dx, dz)` from the camera target, with the camera `dist` out and
+/// turned `yaw`.
+fn place(dx: f32, dz: f32, dist: f32, yaw: f32) -> Spot {
+    let (d, pan) = bearing(dx, dz, dist, yaw);
+    Spot {
+        d,
+        ear: d.hypot(dist * 0.6),
+        pan,
+        reach: dist * 2.0 + 50.0,
+        low: (1.35 - dist / 110.0).clamp(0.0, 1.0),
+        high: (80.0 / dist.max(80.0)).sqrt(),
     }
 }
 
-/// Gain, pan and distance factor for a sound `(dx, dz)` from the camera
-/// target, with the camera `dist` out and turned `yaw`.
-fn place(dx: f32, dz: f32, dist: f32, yaw: f32) -> (f32, f32, f32) {
-    let reach = dist * 2.0 + 50.0;
-    let far = (dx.hypot(dz) / reach).min(1.0);
-    let g = (1.0 - far).powi(2);
+/// How far off that is along the ground, and its pan.
+pub fn bearing(dx: f32, dz: f32, dist: f32, yaw: f32) -> (f32, f32) {
     // Screen right on the ground is (cos yaw, -sin yaw) for the orbit camera.
     let side = dx * yaw.cos() - dz * yaw.sin();
-    let pan = (side / (dist * 0.8 + 25.0)).clamp(-1.0, 1.0) * 0.7;
-    (g, pan, far)
+    (dx.hypot(dz), (side / (dist * 0.8 + 25.0)).clamp(-1.0, 1.0) * 0.7)
+}
+
+/// Steer every loop, in [`Loop::ALL`] order. Left alone for half a second
+/// they all fade out.
+pub fn set_loops(want: &[Steer; Loop::N]) {
+    let Some(Some(a)) = AUDIO.get() else { return };
+    if let Ok(mut m) = a.mixer.lock() {
+        m.idle = 0.0;
+        for (l, w) in m.loops.iter_mut().zip(want) {
+            l.want = *w;
+        }
+    }
 }
 
 /// Where the camera is looking: ground target, zoom distance and yaw.
@@ -1483,31 +1575,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_recipe_renders_audible_and_bounded() {
-        for s in Sfx::ALL {
-            let buf = render(recipe(s).1, 48_000.0, 7);
-            let peak = buf.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            assert!(peak > 0.01, "{s:?} is silent");
-            assert!(peak < 4.0, "{s:?} peak {peak}");
-            assert!(buf.iter().all(|v| v.is_finite()), "{s:?}");
-        }
-    }
-
-    #[test]
-    fn every_recording_is_embedded_and_decodes() {
-        for s in Sfx::ALL {
-            let Some(name) = spec(s).file else { continue };
-            let raw = file(name).unwrap_or_else(|| panic!("audio/{name}.wav not embedded"));
-            let c = clean(parse_wav(raw).expect(name), 1.0);
-            assert!(c.seconds() > 0.03, "{name} too short");
-            assert!(c.data.iter().all(|v| v.is_finite()));
-            // Ends at silence: no click when the voice stops.
-            assert!(
-                c.data.last().unwrap().abs() < 1e-3,
-                "{name} ends at {}",
-                c.data.last().unwrap()
-            );
-            assert!(c.data[0].abs() < 1e-3, "{name} starts at {}", c.data[0]);
+    fn every_effect_is_embedded_and_decodes() {
+        let bank = Bank::new();
+        for (what, set) in Sfx::ALL
+            .iter()
+            .map(|s| spec(*s).file)
+            .chain(FAR)
+            .chain(Loop::ALL.iter().map(|l| l.file()))
+            .map(|n| (n, takes(n)))
+        {
+            assert!(!set.is_empty(), "audio/fx/{what}_1.ogg not embedded");
+            for i in set {
+                bank.load(i);
+                let t = bank.takes[i].get().expect(what);
+                assert!(t.frames() as f32 / t.rate > 0.03, "{what} too short");
+            }
         }
     }
 
@@ -1518,15 +1600,6 @@ mod tests {
             let tune = load_tune(t).unwrap_or_else(|| panic!("audio/{name} did not decode"));
             assert_eq!(tune.ch, 2, "{name}");
             assert!(tune.seconds() > 30.0, "{name}");
-        }
-    }
-
-    #[test]
-    fn bank_has_every_sound() {
-        let bank = load_bank();
-        assert_eq!(bank.len(), Sfx::N);
-        for (s, c) in Sfx::ALL.iter().zip(&bank) {
-            assert!(c.frames() > 100, "{s:?}");
         }
     }
 
@@ -1559,9 +1632,15 @@ mod tests {
         assert!(parse_wav(&[0; 64]).is_none());
     }
 
-    fn voice(c: &Arc<Clip>, gain: f32, sfx: u8) -> Voice {
+    fn full_bank() -> Bank {
+        let bank = Bank::new();
+        (0..bank.takes.len()).for_each(|i| bank.load(i));
+        bank
+    }
+
+    fn voice(c: &Arc<Take>, gain: f32, sfx: u8) -> Voice {
         Voice {
-            clip: c.clone(),
+            take: c.clone(),
             pos: 0.0,
             step: 1.0,
             gain,
@@ -1576,14 +1655,12 @@ mod tests {
 
     #[test]
     fn mixer_stays_bounded_under_a_barrage() {
-        let bank = load_bank();
+        let bank = full_bank();
         let mut m = Mixer::new(48_000.0, None);
         m.target = [1.0, 1.0, 0.0];
         m.cur = m.target;
-        for (i, c) in bank.iter().enumerate() {
-            for _ in 0..6 {
-                m.add(voice(c, 1.0, i as u8), 99);
-            }
+        for (i, set) in bank.near.iter().enumerate() {
+            m.add(voice(bank.takes[set.start].get().unwrap(), 1.0, i as u8), 99);
         }
         let mut out = vec![[0.0f32; 2]; 48_000];
         m.process(&mut out);
@@ -1594,8 +1671,8 @@ mod tests {
 
     #[test]
     fn full_voice_cap_keeps_the_loudest() {
-        let c = Arc::new(Clip {
-            data: vec![0.1; 1000].into_boxed_slice(),
+        let c = Arc::new(Take {
+            pcm: vec![3000; 1000].into_boxed_slice(),
             ch: 1,
             rate: 48_000.0,
         });
@@ -1635,22 +1712,21 @@ mod tests {
     }
 
     /// `FL_MIX_OUT=demo.wav cargo test --release mix_demo -- --ignored`
-    /// writes 20 s of the mixer playing a skirmish over the music, through
-    /// the same placement, pitch spread, caps and compressor as the game.
+    /// writes 32 s of a 200-unit fight over the music, cast and mixed as in
+    /// the game: near from 2 s, off to the side from 12 s, from high up at
+    /// 18 s, then a quiet field and one ballistic strike.
     #[test]
     #[ignore]
     fn mix_demo() {
         let rate = 48_000.0;
-        let bank = load_bank();
+        let bank = full_bank();
         let mut m = Mixer::new(rate, load_tune(Track::Ambient));
-        let st = State {
-            last: [(None, 0.0); Sfx::N],
-            listener: (0.0, 0.0, 80.0, 0.0),
-            levels: Levels::default(),
-            focused: true,
-            rng: 99,
-        };
+        for (l, i) in m.loops.iter_mut().zip(&bank.loops) {
+            l.take = bank.takes[*i].get().cloned();
+        }
+        let mut st = State::new(Levels::default());
         m.target = st.targets();
+        let t0 = Instant::now();
         let mut rng = 7u32;
         let mut rnd = || {
             rng ^= rng << 13;
@@ -1658,72 +1734,60 @@ mod tests {
             rng ^= rng << 5;
             rng as f32 / u32::MAX as f32
         };
+        // Shots a second from 100 rifles, 30 machine guns, 20 tanks...
+        const MIX: [(Sfx, f32); 15] = [
+            (Sfx::Gun, 200.0),
+            (Sfx::Mg, 90.0),
+            (Sfx::Sniper, 1.0),
+            (Sfx::Auto, 30.0),
+            (Sfx::AaGun, 4.0),
+            (Sfx::TankGun, 7.0),
+            (Sfx::Cannon, 3.0),
+            (Sfx::Arty, 0.7),
+            (Sfx::Mortar, 1.5),
+            (Sfx::Rocket, 3.0),
+            (Sfx::Atgm, 1.0),
+            (Sfx::Hit, 40.0),
+            (Sfx::ArmorHit, 5.0),
+            (Sfx::Boom, 4.0),
+            (Sfx::Kill, 0.5),
+        ];
         let mut pcm: Vec<i16> = Vec::new();
         let block = 480;
         let mut out = vec![[0.0f32; 2]; block];
-        for b in 0..(20.0 * rate) as usize / block {
+        let mut busiest = 0;
+        for b in 0..(32.0 * rate) as usize / block {
             let t = b as f32 * block as f32 / rate;
-            if t > 4.0 && t < 17.0 {
-                // A firefight drifting across the screen, guns mostly.
-                let fx = -120.0 + (t - 4.0) * 18.0;
-                // Each frame-block has this chance of each sound starting.
-                const MIX: [(Sfx, f32); 15] = [
-                    (Sfx::Gun, 0.03),
-                    (Sfx::Mg, 0.012),
-                    (Sfx::Sniper, 0.0012),
-                    (Sfx::Auto, 0.007),
-                    (Sfx::AaGun, 0.002),
-                    (Sfx::TankGun, 0.003),
-                    (Sfx::Cannon, 0.002),
-                    (Sfx::Mortar, 0.0015),
-                    (Sfx::Rocket, 0.003),
-                    (Sfx::Atgm, 0.0012),
-                    (Sfx::Hit, 0.006),
-                    (Sfx::ArmorHit, 0.0015),
-                    (Sfx::Boom, 0.0025),
-                    (Sfx::Kill, 0.0006),
-                    (Sfx::JetPass, 0.0002),
-                ];
-                let mut pick = rnd();
-                let mut s = Sfx::Click;
-                for (k, p) in MIX {
-                    if pick < p {
-                        s = k;
-                        break;
-                    }
-                    pick -= p;
-                }
-                if s != Sfx::Click {
-                    let (g, pan, far) =
-                        place(fx + rnd() * 80.0 - 40.0, rnd() * 160.0 - 80.0, 80.0, 0.0);
-                    if g > 0.025 {
-                        let sp = spec(s);
-                        let th = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
-                        let c = bank[s.index()].clone();
-                        let pitch = 1.0 + (rnd() * 2.0 - 1.0) * sp.pitch;
-                        if sp.duck {
-                            m.duck = m.duck.max(g);
-                        }
-                        m.add(
-                            Voice {
-                                step: (c.rate / rate * pitch) as f64,
-                                clip: c,
-                                pos: 0.0,
-                                gain: g,
-                                gl: th.cos() * std::f32::consts::SQRT_2,
-                                gr: th.sin() * std::f32::consts::SQRT_2,
-                                lp: 1.0
-                                    - (-std::f32::consts::TAU * 18_000.0 * 0.1f32.powf(far) / rate)
-                                        .exp(),
-                                z: [0.0; 2],
-                                sfx: s.index() as u8,
-                                bus: Bus::Effects,
-                            },
-                            sp.max,
-                        );
+            let now = t0 + std::time::Duration::from_secs_f32(t);
+            m.idle = 0.0;
+            for (l, g) in [(Loop::Steppe, 0.8), (Loop::Tank, if t < 18.0 { 0.7 } else { 0.0 }), (Loop::Tracks, if t < 18.0 { 0.5 } else { 0.0 })] {
+                m.loops[l as usize].want = Steer { gain: g, crowd: 0.6, ..Default::default() };
+            }
+            let (cx, zoom) = if t < 12.0 {
+                (0.0, 80.0)
+            } else if t < 18.0 {
+                (230.0, 80.0)
+            } else {
+                (0.0, 185.0)
+            };
+            if t > 2.0 && t < 24.0 {
+                for (s, rate) in MIX {
+                    let mut n = rate * 0.01;
+                    while n > rnd() {
+                        n -= 1.0;
+                        let p = place(rnd() * 140.0 - 70.0 - cx, rnd() * 140.0 - 70.0, zoom, 0.0);
+                        let v = cast(s, Some(p), &mut st, &bank, 48_000.0, now);
+                        m.put(s, v);
                     }
                 }
             }
+            for (at, s) in [(26.0, Sfx::LaunchBallistic), (29.0, Sfx::ImpactBallistic)] {
+                if (t - at).abs() < 0.004 {
+                    let v = cast(s, Some(place(20.0, 0.0, 80.0, 0.0)), &mut st, &bank, rate, now);
+                    m.put(s, v);
+                }
+            }
+            busiest = busiest.max(m.voices.len());
             m.process(&mut out);
             for [l, r] in &out {
                 pcm.push((l * 32767.0) as i16);
@@ -1747,30 +1811,22 @@ mod tests {
             w.extend(v.to_le_bytes());
         }
         std::fs::write(path, w).unwrap();
+        println!("most voices at once: {busiest}");
     }
 
     #[test]
     fn placement_pans_with_the_camera() {
-        let (g, pan, far) = place(0.0, 0.0, 80.0, 0.0);
-        assert_eq!((g, pan, far), (1.0, 0.0, 0.0));
+        let p = place(0.0, 0.0, 80.0, 0.0);
+        assert_eq!((p.d, p.pan), (0.0, 0.0));
         // East of the target is screen-right with yaw 0 ...
-        assert!(place(40.0, 0.0, 80.0, 0.0).1 > 0.3);
+        assert!(place(40.0, 0.0, 80.0, 0.0).pan > 0.3);
         // ... and screen-left once the camera has turned half way round.
-        assert!(place(40.0, 0.0, 80.0, std::f32::consts::PI).1 < -0.3);
-        let (g, _, far) = place(150.0, 0.0, 80.0, 0.0);
-        assert!(g < 0.5 && far > 0.5);
-        assert_eq!(place(1000.0, 0.0, 80.0, 0.0).0, 0.0);
+        assert!(place(40.0, 0.0, 80.0, std::f32::consts::PI).pan < -0.3);
     }
 
     #[test]
     fn sliders_follow_a_square_law_and_focus_mute() {
-        let mut st = State {
-            last: [(None, 0.0); Sfx::N],
-            listener: (0.0, 0.0, 80.0, 0.0),
-            levels: Levels::default(),
-            focused: true,
-            rng: 1,
-        };
+        let mut st = State::new(Levels::default());
         let t = st.targets();
         assert!((t[0] - 0.49).abs() < 1e-3);
         // Music at the default lands where audio.js plays it (0.24 of the
@@ -1934,6 +1990,9 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             let shooter = g.entities.get(by).and_then(crate::cat::def_of);
             if let Some(s) = shot(*kind, shooter) {
                 at(s, from.0, from.1);
+                if matches!(s, Sfx::TankGun | Sfx::Arty) && seen(from.0, from.1) {
+                    play_at_later(Sfx::Reload, from.0 as f32 / 1000.0, from.1 as f32 / 1000.0, 0.9);
+                }
             }
             // A jet making its attack run roars over the spot.
             if shooter.is_some_and(|d| crate::cat::s(d, "mk") == "jet") {
@@ -1973,10 +2032,15 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 p.1,
             );
         }
-        GameEvent::BridgeDown { at: p, .. } | GameEvent::CivRuined { at: p, .. } => at(Sfx::BigBoom, p.0, p.1),
-        GameEvent::RoundDown { at: p, .. } | GameEvent::Blast { at: p, .. } => {
-            at(Sfx::Boom, p.0, p.1)
+        GameEvent::BridgeDown { at: p, .. } | GameEvent::CivRuined { at: p, .. } => at(Sfx::Collapse, p.0, p.1),
+        GameEvent::Blast { at: p, .. } => {
+            let s = crate::soundscape::impact(g.tick, p.0, p.1).unwrap_or(Sfx::Boom);
+            at(s, p.0, p.1);
+            if s != Sfx::Boom && seen(p.0, p.1) {
+                play_at_later(Sfx::Debris, p.0 as f32 / 1000.0, p.1 as f32 / 1000.0, 1.1);
+            }
         }
+        GameEvent::RoundDown { at: p, .. } => at(Sfx::Boom, p.0, p.1),
         GameEvent::Intercepted { at: p, .. } => at(Sfx::Boom, p.0, p.1),
         GameEvent::MineBlast {
             at: p,
@@ -1999,16 +2063,21 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             catalog_id,
             ..
         } => {
-            // Soldiers fall without an explosion; vehicles and aircraft go
-            // up, buildings come down hard.
-            let infantry = !*building
-                && catalog_id
-                    .as_deref()
-                    .and_then(|id| crate::cat::cat().unit(id))
-                    .is_some_and(|d| crate::cat::s(d, "armor") == "inf");
-            if !infantry {
-                at(if *building { Sfx::BigBoom } else { Sfx::Kill }, p.0, p.1);
-            }
+            // A soldier just falls; vehicles and aircraft go up, buildings
+            // come down hard. Drones and field works make less of it.
+            let c = crate::cat::cat();
+            let d = catalog_id.as_deref().and_then(|id| if *building { c.building(id) } else { c.unit(id) });
+            let small = d.is_some_and(|d| crate::cat::s(d, "mk") == "drone" || !d["field"].is_null() || !d["mine"].is_null());
+            let s = if d.is_some_and(|d| crate::cat::s(d, "armor") == "inf") {
+                Sfx::Fallen
+            } else if small {
+                Sfx::Boom
+            } else if *building {
+                Sfx::Collapse
+            } else {
+                Sfx::Kill
+            };
+            at(s, p.0, p.1);
         }
         GameEvent::CargoDropped { owner, .. } => {
             if mine(*owner) {
@@ -2083,21 +2152,7 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play(Sfx::Built);
             }
         }
-        GameEvent::PowerActivated { id, x, z, .. } => {
-            let s = match id.as_str() {
-                "carpet" | "mop" | "airdrop" | "strike" | "paveway" | "gunships" | "brimstone" | "paradrop"
-                | "vdvdrop" | "an2drop" => Some(Sfx::Jet),
-                "scudstrike" | "firestorm" | "hgv" | "shahedwave" | "tomahawk" | "dongfeng"
-                | "stormshadow" | "stormsalvo" | "iskander" | "kalibr" | "oreshnik" | "hwasong"
-                | "hwasongsalvo" | "kn25salvo" | "lancets" | "kamikazes" => {
-                    Some(Sfx::Missile)
-                }
-                _ => None,
-            };
-            if let Some(s) = s {
-                play_at(s, *x as f32 / 1000.0, *z as f32 / 1000.0);
-            }
-        }
+        GameEvent::PowerActivated { id, x, z, .. } => crate::soundscape::strike(id, g.tick, *x, *z, m.speed as f32),
         GameEvent::BuildingTurned { to, from, .. } => {
             if mine(*to) {
                 play(Sfx::Rank);

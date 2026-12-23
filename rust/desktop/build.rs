@@ -126,41 +126,24 @@ fn main() {
     out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("art.rs"), out).unwrap();
 
-    // Recorded sound effects and the music loop (audio/<name>.wav, the
-    // files the browser's audio.js fetches). Missing files fall back to the
-    // synthesised recipes in audio.rs.
+    // The music (audio/<name>.wav and .ogg) and the sound effects
+    // (audio/fx/<name>_<n>.ogg, built by tools/sfxbuild.py). The other .wav
+    // files there are the old effects, kept for the browser.
     let snd = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../audio");
     println!("cargo:rerun-if-changed={}", snd.display());
-    let mut sn: Vec<String> = fs::read_dir(&snd)
-        .map(|dir| {
-            dir.filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".wav"))
-                .collect()
-        })
-        .unwrap_or_default();
-    sn.sort();
-    let mut out = String::from("pub static SOUNDS: &[(&str, &[u8])] = &[\n");
-    for n in &sn {
-        let path = snd.join(n).canonicalize().unwrap();
-        out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".wav"), path.display().to_string());
-    }
-    out += "];\n";
-    // The match themes (audio/<name>.ogg), decoded when the game starts.
-    let mut mn: Vec<String> = fs::read_dir(&snd)
-        .map(|dir| {
-            dir.filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".ogg"))
-                .collect()
-        })
-        .unwrap_or_default();
-    mn.sort();
-    out += "pub static MUSIC: &[(&str, &[u8])] = &[\n";
-    for n in &mn {
-        let path = snd.join(n).canonicalize().unwrap();
-        out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".ogg"), path.display().to_string());
-    }
-    out += "];\n";
+    let list = |dir: PathBuf, ext: &str, name: &str| {
+        let mut v: Vec<PathBuf> = fs::read_dir(&dir).map(|d| d.filter_map(|e| Some(e.ok()?.path())).collect()).unwrap_or_default();
+        v.retain(|p| p.extension().is_some_and(|e| e == ext));
+        v.sort();
+        let mut out = format!("pub static {name}: &[(&str, &[u8])] = &[\n");
+        for p in v {
+            let stem = p.file_stem().unwrap().to_string_lossy().into_owned();
+            if ext != "wav" || stem.starts_with("faultline-") {
+                out += &format!("    ({stem:?}, include_bytes!({:?})),\n", p.canonicalize().unwrap().display().to_string());
+            }
+        }
+        out + "];\n"
+    };
+    let out = list(snd.clone(), "wav", "SOUNDS") + &list(snd.clone(), "ogg", "MUSIC") + &list(snd.join("fx"), "ogg", "EFFECTS");
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("sounds.rs"), out).unwrap();
 }
