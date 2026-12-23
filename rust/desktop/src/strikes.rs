@@ -391,7 +391,7 @@ impl Strikes {
                 plane("u:b_typhoon", 7.0, 35.0, 84.0, 3.95);
             }
             "carpet" => plane("plane:bomber", 0.0, 36.0, 35.0, 5.0),
-            "mop" => plane("wpn:wing", 0.0, 48.0, 46.0, 4.0),
+            "mop" => plane("wpn:wing", 0.0, 40.0, 46.0, 4.0),
             "dronestrike" => plane("u:c_reaper", 26.0, 33.0, 24.0, 2.2),
             "brimstone" => {
                 plane("u:b_typhoon", -30.0, 34.0, 80.0, 1.9);
@@ -530,9 +530,9 @@ fn trail(w: W) -> Trail {
     const WHITE: [f32; 3] = [0.9, 0.89, 0.87];
     const NONE: (f32, f32, f32, f32, [f32; 3], f32) = (0.0, 0.0, 0.0, 0.0, WHITE, 0.0);
     match w {
-        W::Ballistic => Trail { streak: (0.9, 0.09, HOT), smoke: (2.4, 1.6, 6.0, 3.0, WHITE, 0.62), glow: 3.4, body: Some(("wpn:missile", 1.15)) },
-        W::Scud => Trail { streak: (0.6, 0.06, [2.0, 1.0, 0.3]), smoke: (2.2, 2.2, 7.5, 3.8, [0.72, 0.69, 0.64], 0.62), glow: 3.0, body: Some(("wpn:missile", 1.35)) },
-        W::Hwasong => Trail { streak: (0.8, 0.07, [2.2, 1.3, 0.5]), smoke: (2.4, 2.0, 7.0, 3.4, WHITE, 0.62), glow: 3.4, body: Some(("wpn:missile", 1.3)) },
+        W::Ballistic => Trail { streak: (0.9, 0.09, HOT), smoke: (2.4, 1.6, 6.0, 3.0, WHITE, 0.9), glow: 3.4, body: Some(("wpn:missile", 1.15)) },
+        W::Scud => Trail { streak: (0.6, 0.06, [2.0, 1.0, 0.3]), smoke: (2.2, 2.2, 7.5, 3.8, [0.72, 0.69, 0.64], 0.95), glow: 3.0, body: Some(("wpn:missile", 1.35)) },
+        W::Hwasong => Trail { streak: (0.8, 0.07, [2.2, 1.3, 0.5]), smoke: (2.4, 2.0, 7.0, 3.4, WHITE, 0.9), glow: 3.4, body: Some(("wpn:missile", 1.3)) },
         W::Glide => Trail { streak: (1.3, 0.2, [2.4, 1.0, 0.75]), smoke: (4.0, 1.2, 4.0, 1.6, WHITE, 0.32), glow: 5.0, body: Some(("wpn:glider", 1.2)) },
         W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: (1.6, 0.7, 2.4, 1.1, [0.8, 0.79, 0.77], 0.3), glow: 0.9, body: Some(("wpn:cruise", 1.25)) },
         W::Paveway => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.9)) },
@@ -540,11 +540,11 @@ fn trail(w: W) -> Trail {
         W::Bunker => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 1.7)) },
         W::Shell => Trail { streak: (0.22, 0.05, [1.5, 1.1, 0.7]), smoke: NONE, glow: 0.0, body: None },
         W::Mortar => Trail { streak: (0.12, 0.05, [0.8, 0.75, 0.7]), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.35)) },
-        W::Rocket => Trail { streak: (0.6, 0.06, HOT), smoke: (2.0, 1.3, 4.8, 2.6, WHITE, 0.6), glow: 2.4, body: Some(("wpn:missile", 0.95)) },
+        W::Rocket => Trail { streak: (0.6, 0.06, HOT), smoke: (2.0, 1.3, 4.8, 2.6, WHITE, 0.9), glow: 2.4, body: Some(("wpn:missile", 0.95)) },
         W::Decoy => Trail { streak: (0.3, 0.05, HOT), smoke: (2.4, 0.8, 3.0, 1.6, WHITE, 0.45), glow: 1.4, body: Some(("wpn:missile", 0.5)) },
         W::Atgm => Trail { streak: (0.25, 0.05, HOT), smoke: (1.2, 0.7, 2.6, 1.6, WHITE, 0.55), glow: 1.6, body: Some(("wpn:missile", 0.4)) },
         W::Harm => Trail { streak: (0.3, 0.05, HOT), smoke: (1.6, 0.9, 3.8, 2.6, WHITE, 0.6), glow: 1.8, body: Some(("wpn:missile", 0.6)) },
-        W::Canister => Trail { streak: (0.3, 0.05, HOT), smoke: (2.0, 0.9, 3.8, 2.0, WHITE, 0.5), glow: 1.8, body: Some(("wpn:missile", 0.55)) },
+        W::Canister => Trail { streak: (0.3, 0.05, HOT), smoke: (1.3, 1.5, 3.8, 2.0, WHITE, 0.5), glow: 1.8, body: Some(("wpn:missile", 0.55)) },
         W::Rods | W::Fuel | W::Burn => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: None },
     }
 }
@@ -735,24 +735,29 @@ impl Strikes {
             let (x, zz, r) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0, z.r as f32 / 1000.0);
             let left = z.until.saturating_sub(v.g.tick) as f32 / TPS;
             let k = share * (left / 4.0).clamp(0.15, 1.0) * dt;
-            let spot = |fx: &Fx| {
-                let (a, d) = (fx.rnd(0.0, TAU), fx.rnd(0.0, 1.0).sqrt() * r * 0.92);
+            // Fixed hot spots, each feeding its own flame, so it burns in
+            // patches that stay put instead of sparkling all over.
+            let n = ((r * 1.7) as usize).clamp(5, 16);
+            let spot = |i: usize| {
+                let (a, d) = (i as f32 * 2.4 + x, ((i as f32 + 0.5) / n as f32).sqrt() * r * 0.9);
                 let (px, pz) = (x + a.cos() * d, zz + a.sin() * d);
-                Vec3::new(px, (v.ground)(px, pz) + 0.3, pz)
+                Vec3::new(px, (v.ground)(px, pz) + 0.2, pz)
             };
-            for _ in 0..fx.often(k * (r * 3.2).min(30.0)) {
-                let p = spot(fx);
-                let (l, s) = (fx.rnd(0.5, 1.0), fx.rnd(1.2, 2.4));
-                let up = Vec3::new(fx.rnd(-0.3, 0.6), fx.rnd(1.6, 3.4), fx.rnd(-0.3, 0.3));
-                fx.fire(p, up, l, s, s * 1.5, 0.95, 0.5, 0.9);
-            }
-            for _ in 0..fx.often(k * 4.0) {
-                let p = spot(fx) + Vec3::Y * 1.5;
-                let l = fx.rnd(2.6, 4.2);
-                fx.smoke(p, Vec3::new(0.7, 2.4, 0.3), l, 2.4, r * 1.0, [0.12, 0.115, 0.11], 0.5, 0.2, 0.5);
+            for i in 0..n {
+                let big = 0.7 + 0.6 * hash(i, z.x.unsigned_abs() as usize);
+                for _ in 0..fx.often(k * 9.0) {
+                    let p = spot(i) + Vec3::new(fx.rnd(-0.5, 0.5), 0.0, fx.rnd(-0.5, 0.5));
+                    let (l, s) = (fx.rnd(0.5, 0.95), fx.rnd(1.9, 2.9) * big);
+                    let up = Vec3::new(fx.rnd(0.0, 0.8), fx.rnd(2.2, 4.2) * big, fx.rnd(-0.2, 0.3));
+                    fx.fire(p + Vec3::Y * s * 0.3, up, l, s, s * 0.55, 0.8, 0.3, 0.8);
+                }
+                for _ in 0..fx.often(k * 0.7) {
+                    let l = fx.rnd(2.8, 4.6);
+                    fx.smoke(spot(i) + Vec3::Y * 2.0, Vec3::new(0.8, 2.4, 0.3), l, 1.6, 6.5, [0.12, 0.115, 0.11], 0.7, 0.2, 0.4);
+                }
             }
             for _ in 0..fx.often(k * 1.6) {
-                let p = spot(fx);
+                let p = spot(fx.rnd(0.0, n as f32) as usize);
                 fx.ground_glow(p, r * 0.3, 1.1);
             }
         }
@@ -962,7 +967,7 @@ impl Kit<'_> {
             let (from, drag) = (r * 0.2, 3.4);
             let v = out * (r * self.rnd(0.5, 0.78) - from) * drag + Vec3::Y * self.rnd(0.4, 1.8);
             let (l, s1, c) = (life * self.rnd(0.7, 1.25), r * self.rnd(0.62, 0.95), self.earth(self.rnd(1.05, 1.35)));
-            self.fx.smoke(p + out * from + Vec3::Y * 0.4, v, l, r * 0.28, s1, c, (a * 1.35).min(0.9), 0.05, drag);
+            self.fx.smoke(p + out * from + Vec3::Y * 0.4, v, l, r * 0.28, s1, c, a * 2.6, 0.05, drag);
         }
     }
 
@@ -974,7 +979,7 @@ impl Kit<'_> {
             let v = Vec3::Y * h * 3.4 * f + out * (0.9 - 0.5 * f);
             let (l, c) = (self.rnd(1.1, 1.9), self.earth(self.rnd(0.36, 0.62)));
             let s = h * self.rnd(0.34, 0.58);
-            self.fx.smoke(p + out * 0.4 + Vec3::Y * 0.4, v, l, s * 0.4, s, c, 0.95, -h * 4.4, 0.9);
+            self.fx.smoke(p + out * 0.4 + Vec3::Y * 0.4, v, l, s * 0.4, s, c, 2.4, -h * 4.4, 0.9);
         }
     }
 
@@ -983,7 +988,7 @@ impl Kit<'_> {
         for _ in 0..self.n(n) {
             let v = self.round() * r * self.rnd(0.35, 1.3) + Vec3::Y * r * self.rnd(1.3, 2.6);
             let (l, s, c) = (self.rnd(0.9, 1.6), self.rnd(0.35, 0.85), self.earth(0.34));
-            self.fx.smoke(p + Vec3::Y * 0.5, v, l, s, s * 0.8, c, 1.0, -21.0, 0.15);
+            self.fx.smoke(p + Vec3::Y * 0.5, v, l, s, s * 0.8, c, 1.8, -21.0, 0.15);
         }
     }
 
@@ -1005,7 +1010,7 @@ impl Kit<'_> {
             let v = self.round() * r * self.rnd(0.05, 0.4) + Vec3::new(0.5, self.rnd(0.22, 0.62) * r + 1.0, 0.2);
             let (l, s1) = (life * self.rnd(0.7, 1.3), r * self.rnd(1.2, 1.9));
             let y = self.rnd(0.1, 0.5) * r;
-            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [shade, shade * 0.97, shade * 0.94], 0.78, 0.05, 0.75);
+            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [shade, shade * 0.97, shade * 0.94], 1.7, 0.05, 0.75);
         }
     }
 
@@ -1016,7 +1021,7 @@ impl Kit<'_> {
             let v = Vec3::new(self.rnd(0.2, 0.9), self.rnd(0.1, 0.5), self.rnd(-0.1, 0.4));
             let l = self.rnd(7.0, 12.0);
             let c = self.earth(1.2);
-            self.fx.smoke(p + o + Vec3::Y * r * 0.12, v, l, r * 0.9, r * self.rnd(1.4, 1.9), c, 0.3, 0.0, 0.1);
+            self.fx.smoke(p + o + Vec3::Y * r * 0.12, v, l, r * 0.9, r * self.rnd(1.4, 1.9), c, 0.45, 0.0, 0.1);
         }
     }
 
@@ -1255,7 +1260,7 @@ impl Strikes {
                     let o = k.round() * r * k.rnd(0.0, 0.62).max(0.02);
                     let up = (1.0 - o.length() / (r * 0.7)).max(0.1);
                     let (l, c) = (k.rnd(0.7, 1.1), k.earth(k.rnd(0.6, 0.85)));
-                    k.fx.smoke(p + o, Vec3::Y * r * 1.9 * up + o * 0.5, l, r * 0.4, r * 0.65, c, 0.95, -r * 2.6 * up, 0.4);
+                    k.fx.smoke(p + o, Vec3::Y * r * 1.9 * up + o * 0.5, l, r * 0.4, r * 0.65, c, 2.2, -r * 2.6 * up, 0.4);
                 }
                 k.fx.ground_glow(p, r * 0.7, 0.5);
                 k.shock(p, r, 0.65, 0.8);
@@ -1360,8 +1365,8 @@ impl Strikes {
                 // Still burning inside the cloud's edge.
                 for _ in 0..k.n(11) {
                     let o = k.round() * r * k.rnd(0.0, 1.0).sqrt();
-                    let (l, z, up) = (k.rnd(0.7, 1.2), k.rnd(2.2, 4.2), k.rnd(2.0, 5.0));
-                    k.fx.fire(p + o + Vec3::Y * 0.5, Vec3::Y * up, l, z, z * 1.7, 0.92, 0.6, 0.9);
+                    let (l, z, up) = (k.rnd(0.8, 1.3), k.rnd(3.0, 5.0), k.rnd(2.0, 5.0));
+                    k.fx.fire(p + o + Vec3::Y * 1.0, Vec3::Y * up, l, z, z * 1.5, 0.86, 0.6, 0.9);
                 }
                 k.smoke(p, r * 0.5, 2, 0.11, 5.0);
                 k.fx.ground_glow(p, r * 0.6, 0.7);
@@ -1392,7 +1397,7 @@ impl Strikes {
                     let o = k.round();
                     let v = o * r * k.rnd(0.3, 0.95) - Vec3::Y * k.rnd(0.5, 2.0);
                     let (l, y, s1) = (k.rnd(1.3, 1.9), k.rnd(1.2, 4.2), r * k.rnd(0.75, 1.1));
-                    k.fx.smoke(p + Vec3::Y * y, v, l, r * 0.25, s1, [0.9, 0.88, 0.82], 0.5, 0.4, 1.5);
+                    k.fx.smoke(p + Vec3::Y * y, v, l, r * 0.25, s1, [0.9, 0.88, 0.82], 0.8, 0.4, 1.5);
                 }
             }
             Act::Cloud => {
@@ -1419,7 +1424,7 @@ impl Strikes {
                     self.acts.push((now + 0.35, Act::Top, p, r, dir));
                 }
             }
-            Act::Top => k.smoke(p + Vec3::Y * r * 0.25, r * 0.62, 13, 0.1, 7.0),
+            Act::Top => k.smoke(p + Vec3::Y * r * 0.25, r * 0.7, 18, 0.1, 7.0),
             Act::Suck => {
                 for _ in 0..k.n(18) {
                     let o = k.round();
@@ -1514,14 +1519,15 @@ pub fn add_models(out: &mut crate::assets3d::Models) {
     m.quad(l, r, top, l, 0x2a2623, 200, 0, 0, PAINT);
     m.into_model(out, "wpn:glider");
 
-    // Flying-wing bomber, 40 m across.
+    // Flying-wing bomber, 33 m across.
+    const SIZE: f32 = 0.85;
     let mut m = Mesh::default();
     const SKIN: u32 = 0x3d4246;
     // Outline from the nose round the right wing, then mirrored.
     let half = [(0.0, 9.0), (18.6, -4.6), (19.4, -7.0), (12.6, -2.4), (6.6, -6.6), (3.2, -4.0), (0.0, -6.6)];
     for s in [1.0f32, -1.0] {
-        let p = |i: usize| Vec3::new(half[i].0 * s, 0.0, half[i].1);
-        let ridge = [Vec3::new(0.0, 1.5, 4.0), Vec3::new(0.0, 1.3, -2.0), Vec3::new(5.5 * s, 0.75, -0.6), Vec3::new(12.0 * s, 0.35, -1.9)];
+        let p = |i: usize| Vec3::new(half[i].0 * s, 0.0, half[i].1) * SIZE;
+        let ridge = [Vec3::new(0.0, 1.5, 4.0), Vec3::new(0.0, 1.3, -2.0), Vec3::new(5.5 * s, 0.75, -0.6), Vec3::new(12.0 * s, 0.35, -1.9)].map(|v| v * SIZE);
         let mut tri = |a: Vec3, b: Vec3, c: Vec3, col: u32| {
             // Wind each face to look away from the wing's middle plane.
             let up = (a.y + b.y + c.y) >= 0.0;

@@ -1558,7 +1558,8 @@ struct FxV {
     let radial = 1.0 - smoothstep(0.18, 0.98, r + (0.5 - fbm) * 0.52);
     let erode = smoothstep(0.12 + age * 0.34, 0.62 + age * 0.28, fbm * 0.85 + (1.0 - r) * 0.55);
     let alpha_mask = clamp(radial * erode * 1.35, 0.0, 1.0);
-    let a = i.col.a * alpha_mask;
+    // Thick earth and soot come in above 1.
+    let a = min(i.col.a * alpha_mask, 1.0);
     if (a < 0.004) {
       discard;
     }
