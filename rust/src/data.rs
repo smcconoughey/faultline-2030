@@ -22,6 +22,8 @@ const EMBEDDED_AIRSHIPS: &str = include_str!("../data/airships.json");
 const EMBEDDED_TECH: &str = include_str!("../data/unit_upgrades.json");
 /// Civilians and covert assets (see [`merge_covert`]).
 const EMBEDDED_COVERT: &str = include_str!("../data/covert.json");
+/// Gen. Hegseth's robots, buildings and roster (see [`merge_autonomous`]).
+const EMBEDDED_AUTONOMOUS: &str = include_str!("../data/autonomous.json");
 
 #[derive(Clone, Debug)]
 pub struct GameCatalog {
@@ -182,13 +184,18 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
         for (unit, tiers) in units {
             let Some(def) = raw["units"].get(unit) else { continue };
             let f = def["f"].as_str().unwrap_or("").to_owned();
-            let bld = tech["bld"][unit].as_str().map(str::to_owned).or_else(|| {
-                raw["factions"][&f]["trains"].as_object().and_then(|t| {
+            let trained_at = |side: &Value| {
+                side["trains"].as_object().and_then(|t| {
                     t.iter()
                         .find(|(_, ids)| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
                         .map(|(role, _)| role.clone())
                 })
-            });
+            };
+            let bld = tech["bld"][unit]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| trained_at(&raw["factions"][&f]))
+                .or_else(|| raw["forces"].as_object()?.values().filter(|s| s["key"] == f.as_str()).find_map(trained_at));
             let Some(bld) = bld else { continue };
             let unit_cost = def["cost"].as_f64().unwrap_or(500.0);
             for (i, t) in tiers.as_array().into_iter().flatten().enumerate() {
@@ -252,6 +259,67 @@ pub fn merge_tech(raw: &mut Value, tech: &Value) {
     raw["unitUpgrades"] = Value::Object(unit_ups);
 }
 
+/// Copy every field of `from` into the object `into`.
+fn lay_over(into: &mut Value, from: &Value) {
+    if let (Some(into), Some(from)) = (into.as_object_mut(), from.as_object()) {
+        for (k, v) in from {
+            into.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+/// Merge a general with their own roster (`autonomous.json`).
+fn merge_autonomous(raw: &mut Value, auto: &Value) {
+    // Everything here belongs to this general alone.
+    let gen = auto["general"].as_object().and_then(|g| g.keys().next()).cloned().unwrap_or_default();
+    for (id, u) in auto["units"].as_object().into_iter().flatten() {
+        let mut def = u["base"].as_str().map_or_else(|| serde_json::json!({}), |b| raw["units"][b].clone());
+        lay_over(&mut def, u);
+        def["id"] = id.clone().into();
+        def["gen"] = gen.clone().into();
+        raw["units"][id] = def;
+    }
+    for (id, b) in auto["buildings"].as_object().into_iter().flatten() {
+        let mut def = serde_json::json!({ "f": "coalition", "kind": "bld", "armor": "bld", "tags": ["bld"], "sight": 26 });
+        lay_over(&mut def, b);
+        def["id"] = id.clone().into();
+        def["r"] = def["size"].clone();
+        def["gen"] = gen.clone().into();
+        raw["buildings"][id] = def;
+    }
+    for (id, p) in auto["powers"].as_object().into_iter().flatten() {
+        let mut def = p.clone();
+        def["id"] = id.clone().into();
+        raw["powers"][id] = def;
+    }
+    let (kits, docs) = (auto["kits"].clone(), auto["docs"].clone());
+    lay_over(&mut raw["kits"], &kits);
+    lay_over(&mut raw["autonomousOrders"], &docs);
+    for (id, more) in auto["addDocs"].as_object().into_iter().flatten() {
+        if let (Some(list), Some(more)) = (raw["units"][id]["auton"].as_array_mut(), more.as_array()) {
+            list.extend(more.iter().cloned());
+        }
+    }
+    for (id, g) in auto["general"].as_object().into_iter().flatten() {
+        let f = g["f"].as_str().unwrap_or("coalition").to_owned();
+        if let Some(opts) = raw["choices"][&f]["opts"].as_array_mut() {
+            opts.push(auto["doctrine"].clone());
+        }
+        let mut force = raw["factions"][&f].clone();
+        for (k, v) in auto["force"].as_object().into_iter().flatten() {
+            match k.as_str() {
+                "names" => lay_over(&mut force["names"], v),
+                _ => force[k.as_str()] = v.clone(),
+            }
+        }
+        raw["generals"][id] = g.clone();
+        if !raw["forces"].is_object() {
+            raw["forces"] = serde_json::json!({});
+        }
+        raw["forces"][id] = force;
+    }
+}
+
 impl GameCatalog {
     /// Upgrades a faction can buy for single unit types, tier I then II per
     /// unit, in roster order of the merged tech file.
@@ -298,6 +366,9 @@ impl GameCatalog {
             let air: Value =
                 serde_json::from_str(EMBEDDED_AIRSHIPS).expect("airships.json must be valid JSON");
             merge_airships(&mut c.raw, &air);
+            let auto: Value =
+                serde_json::from_str(EMBEDDED_AUTONOMOUS).expect("autonomous.json must be valid JSON");
+            merge_autonomous(&mut c.raw, &auto);
             let tech: Value =
                 serde_json::from_str(EMBEDDED_TECH).expect("unit_upgrades.json must be valid JSON");
             merge_tech(&mut c.raw, &tech);
@@ -325,6 +396,20 @@ impl GameCatalog {
 
     pub fn faction(&self, id: &str) -> Option<&Value> {
         self.raw["factions"].get(id)
+    }
+
+    /// What a side actually fields: its general's own roster if they have
+    /// one (`forces`), otherwise the faction's entry.
+    pub fn force(&self, faction: &str, general: &str) -> Option<&Value> {
+        self.raw["forces"].get(general).or_else(|| self.faction(faction))
+    }
+
+    /// The building a force (from [`Self::force`]) puts up for `role`.
+    pub fn force_building(&self, force: &Value, role: &str) -> Option<&Value> {
+        match force["bld"][role].as_str() {
+            Some(id) => self.building(id),
+            None => self.building(&format!("{}_{role}", force["key"].as_str()?)),
+        }
     }
 
     pub fn general(&self, id: &str) -> Option<&Value> {

@@ -62,6 +62,7 @@ fn weapon(id: &str) -> Option<(W, usize)> {
         "oreshnik" => (W::Rods, 6),
         "hgv" => (W::Glide, 8),
         "tomahawk" => (W::Tomahawk, 4),
+        "barracuda" => (W::Tomahawk, 6),
         "stormshadow" => (W::Storm, 3),
         "stormsalvo" => (W::Storm, 8),
         "kalibr" => (W::Kalibr, 4),
@@ -401,7 +402,7 @@ impl Strikes {
             }
             "ewjam" => plane("plane:jet", 0.0, 34.0, 62.0, 2.0),
             "ukjam" => plane("u:b_typhoon", 0.0, 32.0, 80.0, 2.0),
-            "airdrop" | "paradrop" | "vdvdrop" => plane("plane:cargo", 0.0, 30.0, 58.0, 1.1),
+            "airdrop" | "paradrop" | "vdvdrop" | "arsenal" => plane("plane:cargo", 0.0, 30.0, 58.0, 1.1),
             "an2drop" => plane("u:k_an2", 0.0, 22.0, 34.0, 1.1),
             "airlift" => plane("plane:cargo", 0.0, 30.0, 58.0, 1.4),
             _ => {}
@@ -412,7 +413,7 @@ impl Strikes {
             "blackout" => self.spells.push(spell(Area::Blackout, t0, 25.0)),
             "heist" => self.spells.push(spell(Area::Heist, t0, 10.0)),
             "terror" => self.spells.push(spell(Area::Broadcast, t0, 8.0)),
-            "recon" if ours => self.spells.push(spell(Area::Scan, t0, 2.4)),
+            "recon" | "firmware" if ours => self.spells.push(spell(Area::Scan, t0, 2.4)),
             "repair" if ours => {
                 for e in v.g.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Unit && e.inside.is_none()) {
                     let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);

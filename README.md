@@ -125,9 +125,9 @@ Only needed after changing the JavaScript reference in `src/`. Run from the repo
 
 - `npm run catalog:rust` rewrites `rust/data/catalog.json` (factions, generals, units, buildings, powers, upgrades, maps) and the height and blocker grids in `rust/data/terrain/` from `src/data.js` and `src/maps.js`.
 - `node tools/export-rust-assets.mjs` rewrites `rust/desktop/assets/models.bin.gz`, `maps/<id>.world.gz`, `maps/<id>.mini` and `tex/*.rgba.gz` using the browser game's own model and map code. It needs Playwright's Chromium for the canvas-painted textures. Do not pipe its output into `head`, which cuts the gzip files short.
-- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo.
+- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo. Gen. Hegseth's are press pictures standing in for the alpha: `rust/desktop/assets/portraits/PLACEHOLDERS.md` lists what to replace before release.
 
-Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers) and `bonus.json` (crate Outpost buildings).
+Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers), `autonomous.json` (Gen. Hegseth's force) and `bonus.json` (crate Outpost buildings).
 
 ## Tests
 

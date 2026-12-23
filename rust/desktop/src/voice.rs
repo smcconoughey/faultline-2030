@@ -498,10 +498,10 @@ fn strike(id: &str) -> Option<&'static str> {
     Some(match id {
         "hgv" | "oreshnik" => "in_hyper",
         "tomahawk" | "dongfeng" | "scudstrike" | "stormshadow" | "stormsalvo" | "iskander" | "kalibr" | "hwasong" | "hwasongsalvo"
-        | "brimstone" | "harm" | "dronestrike" => "in_missile",
+        | "brimstone" | "harm" | "dronestrike" | "barracuda" => "in_missile",
         "mop" | "carpet" | "strike" | "paveway" => "in_bomber",
         "shahedwave" | "swarm" | "kamikazes" | "lancets" => "in_drones",
-        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" => "in_airborne",
+        "paradrop" | "vdvdrop" | "an2drop" | "airdrop" | "arsenal" => "in_airborne",
         "barrage" | "mortars" | "firestorm" | "kn25salvo" => "in_guns",
         _ => return None,
     })

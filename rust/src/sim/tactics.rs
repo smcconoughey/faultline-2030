@@ -103,6 +103,9 @@ pub struct Tactics {
     /// Control link spoofed (autonomous units stop).
     #[serde(default)]
     pub spoof_until: u64,
+    /// Firmware Push: jamming has no effect.
+    #[serde(default)]
+    pub proof_until: u64,
     /// Cyber specialist: building it holds the takeover link on.
     #[serde(default)]
     pub hk: u32,

@@ -275,6 +275,140 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   return col;
 }
 
+// Sky as a finished surface mirrors it: haze over the horizon, a dark line of
+// land under it, the glow round the sun, all blurred by roughness.
+fn mirror_sky(r: vec3<f32>, rough: f32, sh: f32) -> vec3<f32> {
+  let k = mix(0.03, 0.55, rough);
+  let sky = mix(g.env_hor.rgb * 1.12, g.env_top.rgb, pow(clamp(r.y, 0.0, 1.0), 0.6));
+  var c = mix(g.env_gnd.rgb * 0.6, sky, smoothstep(-k, k, r.y));
+  let a = (r.y - 0.13) / (0.09 + rough * 0.4);
+  let b = (r.y + 0.05) / (0.05 + rough * 0.3);
+  c = c * (1.0 - 0.5 * exp(-b * b)) + g.env_hor.rgb * 0.45 * exp(-a * a);
+  let s = max(dot(r, g.sun.xyz), 0.0);
+  return c + g.sun_col.rgb * pow(s, mix(120.0, 5.0, rough)) * mix(0.55, 0.1, rough) * (0.35 + 0.65 * sh);
+}
+
+// Satin metal, lacquer and glass: a base layer under an optional clear coat.
+fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, coat: f32, sh: f32) -> vec3<f32> {
+  let l = g.sun.xyz;
+  let h = normalize(l + v);
+  let ndl = max(dot(n, l), 0.0);
+  let ndh = max(dot(n, h), 0.0);
+  let ndv = max(dot(n, v), 1e-3);
+  let vdh = max(dot(v, h), 0.0);
+  let diff = albedo * (1.0 - metal);
+  let f0 = mix(vec3(0.04), albedo, metal);
+  let a = max(rough * rough, 0.004);
+  let a2 = a * a;
+  let dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
+  let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * ndl * sh;
+  col += diff * mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5) / PI;
+  let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
+  col += diff * select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * (0.92 / PI);
+  let r = reflect(-v, n);
+  let fr = pow(1.0 - ndv, 5.0);
+  col += (f0 + (max(vec3(1.0 - rough), f0) - f0) * fr) * mirror_sky(r, rough, sh) * (1.0 - rough * 0.35);
+  if (coat > 0.0) {
+    let fc = (0.04 + 0.96 * fr) * coat;
+    let cd = ndh * ndh * (0.0004 - 1.0) + 1.0;
+    let sun = min(0.0004 / (PI * cd * cd), 90.0) * 0.25 * (0.04 + 0.96 * pow(1.0 - vdh, 5.0)) * coat;
+    col = col * (1.0 - fc) + mirror_sky(r, 0.04, sh) * fc + g.sun_col.rgb * ndl * sh * sun;
+  }
+  return col;
+}
+
+struct Finish {
+  col: vec3<f32>,
+  rough: f32,
+  metal: f32,
+  coat: f32,
+  bump: vec3<f32>,
+};
+// Finishes worked out per pixel instead of painted (vertex kinds 14 and up, see
+// FIN in src/units/finish.js). `p` in object space, `an` its projection weights,
+// `px` metres per pixel: detail smaller than that fades to its average.
+fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, an: vec3<f32>, px: f32) -> Finish {
+  var o = Finish(c0, rough0, metal0, 0.0, vec3(0.0));
+  let sx = an.x > max(an.y, an.z);
+  let sy = an.y >= max(an.x, an.z);
+  // The face's own axes, near enough: along, and up.
+  let q = select(select(p.xy, p.xz, sy), p.zy, sx);
+  let near = clamp(1.0 - px / 0.0035, 0.0, 1.0);
+  let mid = clamp(1.0 - px / 0.02, 0.0, 1.0);
+  let blot = fb3(p * 1.7 + 4.0) - 0.5;
+  switch (kind) {
+    // Satin metallic paint: fine flake under a light coat.
+    case 14u: {
+      let fl = h31(floor(p * 640.0) + 0.5) - 0.5;
+      o.col = c0 * (1.0 + fl * 0.22 * near + blot * 0.05);
+      o.rough = rough0 + fl * 0.14 * near + blot * 0.05;
+      o.coat = 0.3;
+    }
+    // Carbon composite: 2x2 twill, darker and shinier by turns.
+    case 15u: {
+      let w = floor(q * 190.0);
+      let tw = step(1.5, (w.x + w.y) - 4.0 * floor((w.x + w.y) * 0.25)) - 0.5;
+      o.col = c0 * (1.0 + tw * 0.5 * near + blot * 0.18);
+      o.rough = clamp(rough0 - tw * 0.16 * near + blot * 0.1, 0.12, 1.0);
+      o.coat = 0.35;
+    }
+    // Lacquer and dark glass.
+    case 16u: {
+      o.coat = 1.0;
+    }
+    // Solar cells under glass: gridlines and busbars.
+    case 17u: {
+      let c = abs(fract(q / 0.156) - 0.5) * 2.0;
+      let edge = smoothstep(0.93, 0.965, max(c.x, c.y));
+      let bus = smoothstep(0.9, 0.97, abs(fract(q.x / 0.052) - 0.5) * 2.0);
+      let line = max(edge, bus * 0.45) * mid;
+      let id = h31(vec3(floor(q / 0.156), 1.0));
+      // Anti-reflective glass: the blue of the cells wins over the sky.
+      o.col = mix(c0 * (1.0 + 0.4 * id), vec3(0.42, 0.45, 0.5), line * 0.45);
+      o.rough = 0.95;
+      o.metal = 0.0;
+      o.coat = 0.3;
+    }
+    // Clean cladding: standing seams, a course joint, faint rain marks.
+    case 18u: {
+      let u = abs(fract(q.x / 0.9) - 0.5) * 2.0;
+      let t = abs(fract(q.y / 1.8 + 0.5) - 0.5) * 2.0;
+      let wall = 1.0 - an.y;
+      let seam = max(smoothstep(0.965, 0.985, u), smoothstep(0.985, 0.993, t)) * clamp(1.0 - px / 0.04, 0.0, 1.0) * wall;
+      let rain = smoothstep(0.55, 0.95, vn3(vec3(q.x * 11.0, q.y * 0.9, 3.0))) * wall;
+      o.col = c0 * (1.0 - seam * 0.55) * (1.0 - rain * 0.09) * (1.0 + blot * 0.08);
+      o.rough = rough0 + rain * 0.1;
+      o.coat = 0.12;
+    }
+    // Louvres and grilles: slats along the face.
+    case 19u: {
+      let f = fract(q.y / 0.034);
+      let k = clamp(1.0 - px / 0.012, 0.0, 1.0);
+      let gap = smoothstep(0.52, 0.62, f) * (1.0 - smoothstep(0.93, 1.0, f));
+      o.col = c0 * mix(0.6, mix(1.15, 0.12, gap), k);
+      o.bump = vec3(0.0, (0.35 - f) * 0.9 * k * (1.0 - gap), 0.0);
+    }
+    // Soft black polymer and knitted joint covers.
+    case 20u: {
+      let k = fract((q + vec2(0.0, 0.5) * floor(q.x * 260.0)) * 260.0) - 0.5;
+      o.col = c0 * (1.0 + (0.35 - length(k)) * 0.5 * near + blot * 0.12);
+      o.rough = clamp(rough0 + blot * 0.1, 0.3, 1.0);
+    }
+    // Matt military coat: orange-peel, scuffs, a little sun fade.
+    default: {
+      let gr = vn3(p * 340.0) - 0.5;
+      let fade = smoothstep(0.35, 0.8, fb3(p * 0.9 + 9.0));
+      let scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+      o.col = mix(c0 * (0.9 + 0.22 * fade + gr * 0.1 * near), vec3(0.3, 0.3, 0.27), scuff * 0.22);
+      o.rough = clamp(rough0 + gr * 0.12 * near + scuff * 0.1, 0.2, 1.0);
+      o.bump = vec3(gr * 0.05 * near);
+    }
+  }
+  return o;
+}
+
 // Drifting cloud shadows: 1 in sunlight, down to 1 - darkness under cloud.
 fn clouds(wp: vec3<f32>) -> f32 {
   if (g.cloud.x < 0.01) {
@@ -1167,7 +1301,8 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
-  if (i.kind >= 3u && !fol) {
+  let fine = i.kind >= 14u && !fol;
+  if (i.kind >= 3u && !fine && !fol) {
     let l = min(i32(i.kind) - 3, 10);
     var bw = pow(an, vec3(6.0));
     bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
@@ -1199,12 +1334,21 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     let ty_w = normalize(cross(tz, tx));
     surf_n_world = tx * p_obj.x + ty_w * p_obj.y + tz * p_obj.z;
   }
+  var fin: Finish;
+  if (fine) {
+    fin = finish_of(i.kind, diff * tn * i.tint.rgb, i.col.a, i.mat.z, i.obj, an, max(length(dox), length(doy)));
+    base = fin.col;
+    surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz) * fin.bump.z;
+  }
   let wn = normalize(i.n + surf_n_world);
-  let du = i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
+  var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
+  let cling = select(1.0, clings[clamp(i.kind, 14u, 21u) - 14u], fine);
+  let du = cling * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
-  if (!fol) {
+  if (!fol && !fine) {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
@@ -1216,6 +1360,9 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   }
   var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.94, du * 0.8), 0.08, 1.0);
   rough = mix(rough, 0.30, i.mat.x * 0.7);
+  if (fine) {
+    rough = clamp(mix(fin.rough, 0.9, du * 0.7), 0.04, 1.0);
+  }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   if (mode > 2.5 && mode < 3.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
     let kind = g.cover.x;
@@ -1277,7 +1424,12 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     n = normalize(mix(n, crown_w, 0.36));
   }
   let sh = shadow(i.w.xyz, wn, i.p.xy) * clouds(i.w.xyz);
-  var c = shade(albedo, n, v, rough, metal, select(0.92, 0.58, fol), sh);
+  var c = vec3(0.0);
+  if (fine) {
+    c = shade_fine(albedo, n, v, rough, metal, fin.coat * (1.0 - du), sh);
+  } else {
+    c = shade(albedo, n, v, rough, metal, select(0.92, 0.58, fol), sh);
+  }
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:

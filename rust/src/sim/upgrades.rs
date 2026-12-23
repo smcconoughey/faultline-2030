@@ -106,7 +106,7 @@ impl Perks {
 /// names its unit, a faction-wide one lists tags.
 pub(crate) fn applies(u: &serde_json::Value, def: &serde_json::Value) -> bool {
     match u["unit"].as_str() {
-        Some(unit) => def["id"] == unit,
+        Some(unit) => def["id"] == unit || def["variant"] == unit,
         None => u["tags"]
             .as_array()
             .into_iter()
@@ -141,6 +141,22 @@ impl Game {
         p
     }
 
+    /// Whether `owner`'s force has a use for upgrade `u` at all.
+    pub fn upgrade_open(&self, owner: usize, u: &serde_json::Value) -> bool {
+        let f = self.force(owner);
+        let shelved = f["noUp"].as_array().is_some_and(|a| a.contains(&u["id"]));
+        let fields = u["unit"].as_str().is_none_or(|unit| {
+            !json_truthy(&f["smart"])
+                || f["trains"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|t| t.values())
+                    .any(|ids| ids.as_array().is_some_and(|a| a.iter().any(|v| v == unit)))
+        });
+        let theirs = u["unit"].as_str().and_then(|id| catalog().unit(id)?["gen"].as_str());
+        !shelved && fields && theirs.is_none_or(|g| g == self.players[owner].general)
+    }
+
     /// Why `owner` cannot start upgrade `u` yet, if a prerequisite is
     /// missing: the upgrade it `needs`, or a `req` building.
     pub fn upgrade_blocker(&self, owner: usize, u: &serde_json::Value) -> Option<String> {
@@ -158,7 +174,7 @@ impl Game {
         {
             let role = u["req"].as_str().unwrap_or("");
             let name = catalog()
-                .building(&format!("{}_{role}", pl.faction.key()))
+                .force_building(self.force(owner), role)
                 .and_then(|b| b["name"].as_str())
                 .unwrap_or(role);
             return Some(format!("Needs a {name}"));

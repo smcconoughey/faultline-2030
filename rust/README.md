@@ -16,6 +16,9 @@ Ashfall Front, United Kingdom, Russia, North Korea), eighteen generals, 136 unit
 Each faction also carries `force` (the named task force it sends) and
 `answer` (its answer to the game's one sentence, `cat::PITCH` in the desktop),
 shown on the setup screen and in the opening briefing.
+Gen. Hegseth, a fourth American general with his own roster, orders and
+buildings, comes from `data/autonomous.json`; roster lookups go through
+`Game::force`, which is the faction's own entry for every other general.
 `data::add_france` adds a hidden seventh: France, which surrenders at once
 (`Faction::surrenders`, `GameEvent::Surrendered`) and counts as a loss. It is
 not on the faction lists; typing "france" on a menu screen reveals it

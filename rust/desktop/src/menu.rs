@@ -842,7 +842,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                     job.append(" Pick a nation to choose your general.", 0.0, fmt(theme::DIM, W::Regular));
                 }
                 Some(f) => {
-                    let fd = cat::faction(f);
+                    let fd = cat::force_of(f, you.general.as_deref());
                     job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(cat::faction_ui(f), W::Bold));
                     if !cat::answer(f).is_empty() {
                         job.append(&format!(" {}", cat::answer(f)), 0.0, fmt(theme::TX, W::Bold));
@@ -1131,7 +1131,7 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
         line(ui, "Ground, rock, road and concrete textures", "Poly Haven (polyhaven.com) · CC0");
         line(ui, "Wake Island shoreline", "traced from ISS033-E-7873, NASA Expedition 33 crew · public domain");
         head(ui, "Photographs");
-        ui.label(egui::RichText::new("Unit, building and power portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY.").size(theme::readable(12.5)).color(theme::DIM));
+        ui.label(egui::RichText::new("Unit, building and power portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Portraits of Gen. Hegseth's force are alpha placeholders from press pictures and are not covered by this list.").size(theme::readable(12.5)).color(theme::DIM));
         ui.add_space(4.0);
         for [title, page, lic, credit] in crate::art::credits() {
             ui.horizontal_wrapped(|ui| {

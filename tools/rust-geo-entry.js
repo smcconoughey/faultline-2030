@@ -12,10 +12,13 @@ import MEANS from '../tex/manifest.json';
 import NAVAL from '../rust/data/naval.json';
 import BONUS from '../rust/data/bonus.json';
 import AIRSHIPS from '../rust/data/airships.json';
+import AUTO from '../rust/data/autonomous.json';
 import { airshipModel } from '../src/units/airships.js';
+import { autoUnit, autoBuilding } from '../src/units/autonomous.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
 import { personModel, NPEOPLE } from '../src/units/people.js';
+import { slim, bakeAO } from './ao.js';
 import { lodErrors, simplify, packVerts, packFull, packLod } from './lods.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -166,6 +169,9 @@ export function exportModels() {
   for (const [id, d] of Object.entries(NAVAL.units)) model('u:' + id, shipModel({ ...d, id }));
   /* airships (rust/data/airships.json): Atlant-B bombardment airship, spy balloon */
   for (const [id, d] of Object.entries(AIRSHIPS.units)) model('u:' + id, airshipModel({ ...d, id }));
+  /* the crewless force (rust/data/autonomous.json) */
+  for (const [id, d] of Object.entries(AUTO.units)) { const m = autoUnit({ ...(d.base ? AUTO.units[d.base] : {}), ...d, id }); model('u:' + id, bakeAO(slim(m, m.meta.rig ? .0007 : .0016), d.naval ? { eps: .024, edge: .2 } : { ground: !d.fly })); }
+  for (const [id, d] of Object.entries(AUTO.buildings)) model('b:' + id, bakeAO(slim(autoBuilding({ ...d, id }), .004), { ground: 1 }));
   for (const f of Object.keys(NAVAL.names)) model(`b:${f}_navalyard`, navalYardModel({ id: `${f}_navalyard`, f, size: NAVAL.building.size }));
   const trees = new Set(); for (const b of Object.values(BIOMES)) for (const [t] of b.trees) trees.add(t);
   for (const t of trees) geo('tree:' + t, treeGeo(t), kindTree);
