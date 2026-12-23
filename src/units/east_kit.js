@@ -210,8 +210,9 @@ export function cabin(b, o) {
 }
 /* bumper with lamps and tow hooks */
 export const bumper = (b, w, y, z, col = 'd', h = .24) => { blk(b, [[w, y - h / 2, z - .12], [w, y + h / 2, z - .12], [w - .14, y - h / 2, z + .08], [w - .14, y + h / 2, z + .08]], col, .03); for (const s of [-1, 1]) { beam(b, s * (w - .3), y + .01, z + .08, .1); b.box(.1, .07, .03, s * (w - .52), y + .02, z + .085, AMBER, { bevel: 0 }); hook(b, s * .42, y - .02, z + .1); } };
-/* size the finished model by k: call last, after the meta fields are set */
-export const grow = (b, k) => {
-  for (const [n, l] of b.parts) { b.info[n].pivot = b.info[n].pivot.map(v => v * k); for (const g of l) g.scale(k, k, k); }
-  const m = b.meta, f = v => Array.isArray(v) ? v.map(f) : v * k; for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'mh']) if (m[q] != null) m[q] = f(m[q]);
+/* size the finished model by k, or only the parts named in o.only about the point o.at; call last, after the meta fields are set */
+export const grow = (b, k, o = {}) => {
+  const c = o.at || [0, 0, 0], f = v => Array.isArray(v[0]) ? v.map(f) : v.map((q, i) => c[i] + (q - c[i]) * k), m = b.meta;
+  for (const [n, l] of b.parts) if (!o.only || o.only.includes(n)) { b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
+  for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust']) if (m[q]) m[q] = f(m[q]); if (m.mh) m.mh = c[1] + (m.mh - c[1]) * k;
 };

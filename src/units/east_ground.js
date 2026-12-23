@@ -4,7 +4,7 @@ import { HP, PI } from '../util.js';
 import { CRATE, CANVAS } from './common.js';
 import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK, bar, rail } from './wheeled.js';
-import { TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper } from './east_kit.js';
+import { TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow } from './east_kit.js';
 
 const CG = flat(0x414b38, .5, .35), RG = flat(0x353c39, .5, .35), KG = flat(0x43422a, .5, .35), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
 /* panel of team paint let into a flat top */
@@ -67,11 +67,11 @@ Object.assign(TANK, {
     for (const s of [-1, 1]) {
       /* one deep skirt from bow to stern, its upper edge leaning in */
       tiles(b, [[s * 1.64, .46, 2.36], [s * 1.8, .5, 2.36], [s * 1.8, .96, 2.36], [s * 1.62, 1.18, 2.36]], [[s * 1.64, .46, -2.75], [s * 1.8, .5, -2.75], [s * 1.8, .96, -2.75], [s * 1.62, 1.18, -2.75]], 7, i => i % 7 === 0 ? 't' : i < 5 ? 'p' : PD, .03);
-      pane(b, [[s * .98, .93, 2.7], [s * 1.56, .93, 2.62], [s * 1.56, 1.06, 2.5], [s * .98, 1.06, 2.56]], .02, LAMP, [0, .3, 1]); hook(b, s * .7, .66, 2.92); tail(b, s * 1.42, 1.02, -2.98, .3); vent(b, s * 1.63, 1.09, -2.2, .12, .8, s, 3);
+      bx(b, .56, .16, .2, s * 1.3, 1.1, 2.46, 'd', .03); for (const k of [-.13, .13]) b.box(.19, .08, .03, s * 1.3 + k, 1.11, 2.565, LAMP, { bevel: 0 }); hook(b, s * .7, .66, 2.92); tail(b, s * 1.42, 1.02, -2.98, .3); vent(b, s * 1.63, 1.09, -2.2, .12, .8, s, 3);
     }
     deck(b, 1.9, 1.0, 0, 1.21, -2.25, 8); blk(b, [[.9, .62, -3.02], [.9, 1.12, -3.02], [.9, 1.12, -2.86], [.9, .62, -2.86]], PD, .03); for (const s of [-1, 1]) b.box(.6, .22, .04, s * .5, .94, -3.03, 'k', { bevel: 0 });
     b.part('turret', [0, 1.2, -.35]); b.lathe([[1.08, 0], [1.08, .08]], 0, 1.18, -.35, 'd', { axis: 'y', seg: 20 });
-    const A = [[.4, 1.26, 1.25], [1.1, 1.26, .3], [1.18, 1.26, -1.35], [.9, 1.26, -1.95]], T = [[.3, 1.78, .85], [.76, 1.94, .1], [.86, 1.96, -1.25], [.68, 1.92, -1.7]]; blk(b, [...A, ...T], 'p', .05); blk(b, [[.34, 1.24, 1.2], [.98, 1.24, .2], [1.0, 1.24, -1.3], [.7, 1.24, -1.8], [.34, 1.3, 1.2], [.98, 1.3, .2], [1.0, 1.3, -1.3], [.7, 1.3, -1.8]], 'k', .02);
+    const A = [[.4, 1.26, 1.25], [1.1, 1.26, .3], [1.18, 1.26, -1.35], [.9, 1.26, -1.95]], T = [[.3, 1.78, .85], [.76, 1.94, .1], [.86, 1.96, -1.25], [.68, 1.92, -1.7]]; blk(b, [...A, ...T], PD, .05); blk(b, [[.34, 1.24, 1.2], [.98, 1.24, .2], [1.0, 1.24, -1.3], [.7, 1.24, -1.8], [.34, 1.3, 1.2], [.98, 1.3, .2], [1.0, 1.3, -1.3], [.7, 1.3, -1.8]], 'k', .02);
     for (const s of [-1, 1]) {
       const q = v => [v[0] * s, v[1], v[2]]; pane(b, onq([q(A[0]), q(A[1]), q(T[1]), q(T[0])], .3, .92, .24, .8), .03, AESA, [s, .4, .8]); pane(b, onq([q(A[2]), q(A[3]), q(T[3]), q(T[2])], .1, .82, .26, .82), .03, AESA, [s, .4, -.8]);
       /* side module with a team face, launcher of four interceptors on a turning base */
@@ -81,8 +81,8 @@ Object.assign(TANK, {
     }
     flash(b, 1.0, .42, 0, 1.955, -1.42); flash(b, .5, .5, 0, 1.94, -.2, { rx: .0 });
     b.cyl(.2, .12, 0, 2.0, -.62, 'd', { seg: 12 }); eye(b, -.2, 2.24, -.6, .26, .34, .3, { gl: LENS }); kord(b, .1, 2.24, -.55, 1.15); eye(b, -.38, 1.96, .42, .3, .26, .36, { gl: LENS }); eye(b, .38, 1.96, .42, .24, .22, .34, { gl: LENS }); whip(b, -.6, 1.9, -1.55, 1.3); b.cyl(.09, .2, .55, 2.0, -1.55, 'd', { seg: 8 });
-    cannon(b, .1, 4.1, 1.58, 1.05, { m: [.68, .46, .62], sl: [[.2, .5], [.62, .93]], ev: [.5, .6], col: CG, mc: 'p' }); b.box(.13, .12, .16, 0, 1.74, 4.95, 'd');
-    b.meta.mh = 2.9;
+    cannon(b, .1, 3.55, 1.58, 1.05, { m: [.68, .46, .62], sl: [[.2, .5], [.62, .93]], ev: [.5, .6], col: CG, mc: 'p' }); b.box(.13, .12, .16, 0, 1.74, 4.4, 'd');
+    b.meta.mh = 2.7; grow(b, 1.14, { only: ['turret', 'barrel'], at: [0, 1.2, -.35] }); grow(b, 1.06);
   },
 });
 Object.assign(IFV, {
@@ -176,6 +176,7 @@ Object.assign(TRUCK, {
     tire(b, -.36, 1.62, 1.3, .5, .34, -1); b.box(.1, .9, .1, -.36, 1.7, 1.08, 'd'); pipe(b, .95, 2.1, 0, .01, .1, IRON, { z: 1.4 }); b.cyl(.1, 1.5, .95, 1.9, 1.42, IRON, { seg: 10 }); b.cyl(.15, .2, .95, 2.7, 1.42, 'd', { seg: 10 });
     for (const s of [-1, 1]) { b.lathe([[.001, -.5], [.26, -.48], [.28, -.4], [.28, .4], [.26, .48], [.001, .5]], s * 1.02, .8, .55, PD, { seg: 14, crease: .5 }); for (const z of zs.slice(1)) guard(b, s * 1.04, .53, z, .53, .44, 'd'); tail(b, s * .96, .98, -3.26); }
     b.box(2.44, .12, 4.24, 0, 1.24, -1.1, 'd'); b.box(2.3, .03, 4.1, 0, 1.31, -1.1, CRATE, { bevel: 0 }); for (const s of [-1, 1]) { bx(b, .07, .5, 4.24, s * 1.2, 1.55, -1.1, 'p', .015); for (let i = 0; i < 6; i++) b.box(.04, .5, .09, s * 1.245, 1.55, .86 - i * .78, PD, { bevel: 0 }); b.box(.02, .08, 4.2, s * 1.245, 1.74, -1.1, 'd', { bevel: 0 }); } bx(b, 2.4, .8, .08, 0, 1.68, .98, 'p', .02); bx(b, 2.4, .5, .07, 0, 1.55, -3.2, 'p', .015); b.box(1.7, .28, .02, 0, 1.56, -3.24, 't', { bevel: 0 });
+    for (let i = 1; i < 9; i++) b.box(.02, .012, 4.06, -1.15 + i * .256, 1.328, -1.1, PDD, { bevel: 0 }); for (const z of [.5, -.55, -1.6, -2.65]) b.tube([[-1.19, 1.7, z], [-1.19, 2.42, z], [-1.05, 2.72, z], [-.4, 2.84, z], [.4, 2.84, z], [1.05, 2.72, z], [1.19, 2.42, z], [1.19, 1.7, z]], .034, 'd', { seg: 5, n: 18 }); for (const x of [-1.19, 0, 1.19]) bar(b, [x, x ? 2.42 : 2.85, .5], [x, x ? 2.42 : 2.85, -2.65], .02, 'd', 4); b.lathe([[.001, -1.1], [.13, -1.08], [.13, 1.08], [.001, 1.1]], 0, 2.9, .62, flat(0x66705a, .95, 0), { axis: 'x', seg: 10, crease: .8 });
     b.part('cargo'); for (const [z, c] of [[-.12, CG], [-2.12, flat(0x8d8a62, .75, .05)]]) { bx(b, 2.02, 1.12, 1.8, 0, 1.92, z, c, .03); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) b.box(.04, .92, .1, s * 1.015, 1.92, z - .72 + i * .29, PDD, { bevel: 0 }); for (const s of [-1, 1]) for (const k of [-1, 1]) b.box(.12, 1.16, .12, s * .96, 1.92, z + k * .85, 'd', { bevel: 0 }); for (const k of [-.5, .5]) b.box(2.1, .025, .08, 0, 2.49, z + k, ROPE, { bevel: 0 }); }
     b.box(1.3, .02, .7, 0, 2.492, -.12, 't', { bevel: 0 });
     b.meta.mh = 2.9;
