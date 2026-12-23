@@ -607,7 +607,7 @@ impl Gait {
         // Highest over a straight leg when walking, in the air when running.
         let bob = wave(2.0, -0.5) * 0.017 * (1.0 - run) - wave(2.0, -0.3) * 0.034 * run;
         let sway = (ph * TAU).sin();
-        s.hip = Vec3::new(sway * (0.024 - 0.012 * run), r.hip.y.clamp(0.9, 0.93) - 0.04 - 0.045 * run - 0.09 * self.low * (1.0 - 0.3 * run) + bob, 0.02 + 0.03 * run);
+        s.hip = Vec3::new(sway * (0.024 - 0.012 * run), r.hip.y.clamp(0.9, 0.93) - 0.04 - 0.028 * run - 0.09 * self.low * (1.0 - 0.3 * run) + bob, 0.02 + 0.03 * run);
         let lean = r.lean.min(0.18) + 0.03 + 0.15 * run + 0.16 * self.low - r.lean;
         let yaw = -0.09 * wave(1.0, 0.0) * (1.0 + 0.5 * run);
         s.body = ypr(yaw, lean + 0.02 * wave(2.0, 0.1) * run, 0.025 * sway);
@@ -712,12 +712,15 @@ impl Fallen {
             let mut s = Stance::lying(r, Vec3::new(0.0, 0.13, -0.42), spine, [(Vec3::new(0.17, -0.78, 0.0), 0.7), (Vec3::new(-0.13, -0.78 + up, 0.04), -0.35)]);
             s.arms = s.body * Quat::from_rotation_x(arms);
             s.head = s.body * ypr(0.6 * mirror, 0.05, 0.0);
-            s.arm = [ypr(0.0, -0.3, 0.9), ypr(0.0, 0.2, -0.7)];
+            s.arm = [ypr(0.0, 0.35, 0.9), ypr(0.0, 0.45, -0.7)];
             s
         };
         let front = || {
             let spine = Quat::from_rotation_x(1.5) * Quat::from_rotation_y(r_turn(r));
             let mut s = Stance::lying(r, Vec3::new(0.0, 0.135, 0.34), spine, [(Vec3::new(0.2, -0.78, 0.0), 1.1), (Vec3::new(-0.17, -0.62 - 0.12 * h(4), -0.02), -1.2)]);
+            // Legs flat, a knee out to the side.
+            s.foot[0].knee = spine * Vec3::new(1.0, 0.0, 0.1);
+            s.foot[1].knee = spine * Vec3::new(-1.0, 0.0, 0.1);
             s.arms = s.body * Quat::from_rotation_x(-1.62);
             s.lift = Vec3::Y * 0.05;
             s.head = s.body * ypr(1.0 * mirror, 0.05, 0.0);
@@ -770,7 +773,7 @@ impl Fallen {
                     stagger.head = ypr(0.0, -0.3, 0.0) * from.head;
                     stagger.foot[1].at += Vec3::new(-0.05, 0.02, -0.2);
                     keys.push((t0 + 0.2, stagger));
-                    keys.push((t0 + 0.85, back(if h(14) < 0.5 { 0.8 } else { -1.45 })));
+                    keys.push((t0 + 0.85, back(if h(14) < 0.6 { 1.35 } else { -1.45 })));
                 } else {
                     keys.push((t0 + 0.42, buckle(r, 0.15 * mirror)));
                     keys.push((t0 + 1.05, if pick < 0.8 { front() } else { side(mirror) }));
