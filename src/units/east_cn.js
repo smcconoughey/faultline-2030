@@ -127,7 +127,7 @@ Object.assign(IFV, {
 });
 const KL = .7, DECKT = [0x5a5f50, 0, 0, 0, 0, .9];
 /* skirt with a scalloped lower edge: high over each wheel in zs, low between them */
-const waves = (b, x, zs, y1, hi, lo, z0, z1, t = .05, col = 'p') => { const P = [[z1, hi]]; zs.forEach((z, i) => { P.push([z, hi]); if (i < zs.length - 1) P.push([(z + zs[i + 1]) / 2, lo]); }); P.push([z0, hi]); S2(s => { for (let i = 0; i < P.length - 1; i++) { const [a, ya] = P[i], [c, yc] = P[i + 1]; if (a - c > .02) chunk(b, side(s, [[x, ya, a], [x, y1, a], [x, yc, c], [x, y1, c], [x + t, ya, a], [x + t, y1, a], [x + t, yc, c], [x + t, y1, c]]), col, .006); } }); };
+export const waves = (b, x, zs, y1, hi, lo, z0, z1, t = .05, col = 'p', n = 1) => { const P = [[z1, hi]]; zs.forEach((z, i) => { const c = zs[i + 1]; P.push([z, hi]); if (c != null) for (let k = 1; k < n * 2; k++) { const u = k / n, v = u > 1 ? 2 - u : u; P.push([z + (c - z) * u / 2, n > 1 ? hi - (hi - lo) * (1 - Math.sqrt(1 - v * v * .96)) / .8 : lo]); } }); P.push([z0, hi]); S2(s => { for (let i = 0; i < P.length - 1; i++) { const [a, ya] = P[i], [c, yc] = P[i + 1]; if (a - c > .02) chunk(b, side(s, [[x, ya, a], [x, y1, a], [x, yc, c], [x, y1, c], [x + t, ya, a], [x + t, y1, a], [x + t, yc, c], [x + t, y1, c]]), col, .006); } }); };
 Object.assign(IFV, {
   /* command ZBD-04A: 7.25 x 3.2 m, long flat bow, bolted side armour with a wavy skirt, turret behind the middle with the 100 mm and
      30 mm guns side by side, radar mast on the rear deck */

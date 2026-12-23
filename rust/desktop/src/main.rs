@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 mod art;
 mod audio;
+mod books;
 mod assets3d;
 mod campaign;
 mod career;
@@ -1197,7 +1198,6 @@ impl App {
                                         g.command(me, Command::Upgrade { building: fac, upgrade_id: id }).ok();
                                     }
                                     m.sel = vec![fac];
-                                    m.hud.upg_page = if std::env::var("FL_UPG_MAIN").is_ok() { None } else { Some(fac) };
                                     if let Some((ex, ez)) = g.entities.get(&fac).map(|e| (e.x, e.z)) {
                                         m.cam.x = ex as f32 / 1000.0;
                                         m.cam.z = ez as f32 / 1000.0;

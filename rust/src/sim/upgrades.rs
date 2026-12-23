@@ -17,7 +17,7 @@
 //! - `cap`: hauler capacity multiplier.
 //! - `spy`: spy balloon payload level (see `airships.rs`).
 //!
-//! Tier II upgrades name a `needs` upgrade and a `req` building role.
+//! An upgrade can name a `needs` upgrade and a `req` building role.
 use super::*;
 
 /// Effects from upgrades that are not a [`UnitSpec`] stat. Multipliers are
@@ -145,6 +145,9 @@ impl Game {
     /// missing: the upgrade it `needs`, or a `req` building.
     pub fn upgrade_blocker(&self, owner: usize, u: &serde_json::Value) -> Option<String> {
         let pl = self.players.get(owner)?;
+        if let Some(gen) = self.only_under(owner, u) {
+            return Some(format!("Only under {gen}"));
+        }
         if let Some(need) = u["needs"].as_str() {
             if !pl.upgrades.contains(need) {
                 let name = catalog()
@@ -164,6 +167,15 @@ impl Game {
             return Some(format!("Needs a {name}"));
         }
         None
+    }
+
+    /// The general whose signature unit this upgrade is for, if not `owner`'s own.
+    pub fn only_under(&self, owner: usize, u: &serde_json::Value) -> Option<&'static str> {
+        let def = catalog().unit(u["unit"].as_str()?)?;
+        if self.commands(owner, def) {
+            return None;
+        }
+        catalog().general(def["gen"].as_str()?)?["name"].as_str()
     }
 
     /// Refresh perks and hauler capacity on every unit `owner` has, after a

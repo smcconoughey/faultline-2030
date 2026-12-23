@@ -152,7 +152,6 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
             let cols = leaf_colours(look);
             shed(&v, &mut out, &cols, k, 3600.0 * budget);
             flurries(&v, &mut out, &cols, k, 3200.0 * budget);
-            streamers(&v, &mut out, [0.8, 0.72, 0.55], 0.3 * k, 0.03, 600.0 * budget, 7.0);
         }
         Weather::Ash => {
             ashfall(&v, &mut out, k, 3200.0 * budget);
@@ -161,7 +160,6 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         }
         Weather::Seeds => {
             fluff(&v, &mut out, k, 3000.0 * budget);
-            streamers(&v, &mut out, [0.86, 0.8, 0.6], 0.4 * k, 0.035, 900.0 * budget, 7.5);
         }
         Weather::Clear => {}
     }
@@ -499,11 +497,6 @@ fn devils(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], k: f32, low: bool) {
             out.push(card(p, Vec3::new(ang.cos(), (v.time * 7.0 + r3 * 9.0).sin(), ang.sin()), v.time * 9.0 + r1 * 20.0, len, len * 0.7, tone));
         }
     }
-}
-
-/// A soft lit puff (kicked-up snow, sand or soot).
-pub fn puff(p: Vec3, size: f32, col: [f32; 4], seed: f32) -> Sprite {
-    sprite(p, size, col, Vec3::ZERO, Vec3::ZERO, seed, WISP)
 }
 
 /// What lies loose on a map's ground, for the terrain shader and for what

@@ -272,6 +272,8 @@ struct MapRes {
     water: (wgpu::Buffer, u32),
     group: wgpu::BindGroup,
     refl_group: wgpu::BindGroup,
+    fx_group: wgpu::BindGroup,
+    refl_fx_group: wgpu::BindGroup,
     /// The terrain's squares in its index buffer.
     tiles: Vec<cull::Tile>,
     /// Trees, rocks and clutter: one instance buffer, drawn by patches.
@@ -359,6 +361,8 @@ pub struct Resources {
     far_drawn: bool,
     far_kept: bool,
     main_layout: wgpu::BindGroupLayout,
+    fx_layout: wgpu::BindGroupLayout,
+    fx_books: Tex,
     s_rep: wgpu::Sampler,
     s_clamp: wgpu::Sampler,
     s_cmp: wgpu::Sampler,
@@ -762,6 +766,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     };
     let main_pl = layout(&[Some(&main_layout), Some(&feed_layout)]);
     let shadow_pl = layout(&[Some(&shadow_layout)]);
+    let fx_layout = crate::books::layout(device);
+    let fx_pl = layout(&[Some(&fx_layout)]);
     let depth = |write: bool| {
         Some(wgpu::DepthStencilState {
             format: DEPTH,
@@ -869,8 +875,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         }),
         write_mask: wgpu::ColorWrites::ALL,
     })];
-    let fx_pipe = pipe("effects", &main_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), ms, false);
-    let refl_fx_pipe = pipe("refl effects", &main_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), no_ms, false);
+    let fx_pipe = pipe("effects", &fx_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), ms, false);
+    let refl_fx_pipe = pipe("refl effects", &fx_pl, "vs_fx", Some("fs_fx"), &fx_buf, &premul, false, wgpu::PrimitiveState::default(), no_ms, false);
     let s_rep = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("repeat"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -932,6 +938,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let model_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("models idx"), contents: bytemuck::cast_slice(&models.indices), usage: wgpu::BufferUsages::INDEX });
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let lin = wgpu::TextureFormat::Rgba8Unorm;
+    let (n, px) = crate::books::sheets(crate::prefs::get().low());
+    let fx_books = texture(device, queue, "effects", n, n, 4, &px, lin, true, true);
     let noise = texture(device, queue, "noise", 256, 256, 1, &noise_rgba(), lin, true, false);
     let t = assets3d::rgba(assets3d::SKIN_GZ);
     let skin = texture(device, queue, "skin", t.w, t.h, 1, &t.data, srgb, true, false);
@@ -1059,6 +1067,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         far_drawn: false,
         far_kept: false,
         main_layout,
+        fx_layout,
+        fx_books,
         s_rep,
         s_clamp,
         s_cmp,
@@ -1773,6 +1783,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     };
     let group = make_group("battlefield", &res.uniform);
     let refl_group = make_group("battlefield refl", &res.refl_uniform);
+    let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, &res.fx_books.view]);
+    let (fx_group, refl_fx_group) = (fx(&res.uniform), fx(&res.refl_uniform));
     let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
     beyond(id, &w, &look, &mut sc);
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
@@ -1874,7 +1886,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
     let floor = live.hts.iter().copied().fold(0.0, f32::min) - 1.0;
-    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, scenery, lamps, has_water, has_grass, base, live }
+    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, has_water, has_grass, base, live }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2497,6 +2509,7 @@ impl CallbackTrait for Frame {
             rpass.draw(0..map.skirt.1, 0..1);
             if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
                 rpass.set_pipeline(&res.refl_fx_pipe);
+                rpass.set_bind_group(0, &map.refl_fx_group, &[]);
                 rpass.set_vertex_buffer(0, b.slice(..));
                 rpass.draw(0..6, 0..res.sprite_count);
             }
@@ -2574,8 +2587,10 @@ impl CallbackTrait for Frame {
         pass.draw(0..map.water.1, 0..1);
         if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
             pass.set_pipeline(&res.fx_pipe);
+            pass.set_bind_group(0, &map.fx_group, &[]);
             pass.set_vertex_buffer(0, b.slice(..));
             pass.draw(0..6, 0..res.sprite_count);
+            pass.set_bind_group(0, &map.group, &[]);
         }
         if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
             pass.set_pipeline(&res.ghost_pipe);
