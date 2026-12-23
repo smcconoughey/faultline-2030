@@ -141,6 +141,13 @@ pub struct Road {
     pub kind: f32,
 }
 
+impl Road {
+    /// Metres in from the nearest edge of the road, negative outside.
+    pub fn edge(&self, x: f32, z: f32) -> f32 {
+        self.half - self.pts.windows(2).map(|s| seg(x, z, s[0], s[1])).fold(1e3, f32::min)
+    }
+}
+
 /// A map's roads, from the same catalog the simulation reads: one sector's,
 /// turned to the others, plus the ones in the middle. Bends are eased.
 pub fn roads(id: &str) -> Vec<Road> {
@@ -302,6 +309,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let (h4, h11) = (hg.blurred(2), hg.blurred(6));
     let flow = runoff(w, &no);
     let list = roads(id);
+    let fields = crate::roadside::fields(w, &list);
+    // Tilled ground: how much, and which way along and across its rows.
+    let tilled = |x: f32, z: f32| {
+        fields.iter().map(|f| (sstep(0.0, 1.2, f.at(x, z).2), f)).find(|k| k.0 > 0.0)
+    };
 
     let ld = half + MARGIN;
     let ts = if half > 300.0 { 1.0 } else { 0.5 };
@@ -345,7 +357,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let run = sstep(4.4, 6.2, wash(x, z)) * sstep(0.6, 1.3, h);
                 let earth = if winter { 0.5 } else { 1.0 };
                 let patchy = sstep(0.38, 0.62, alt.at(wx, wz) + (n1 - 0.5) * 0.7 + (n2 - 0.5) * 0.22);
-                let a = patchy.max(foot * 0.95 * earth).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
+                let till = tilled(x, z).map_or(0.0, |k| k.0 * 0.95);
+                let a = patchy.max(till).max(foot * 0.95 * earth).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
                 [a * (1.0 - r), r, road, pave]
             })
             .collect()
@@ -437,12 +450,24 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         }
         let k = look.patch_k * sstep(0.44, 0.68, m1 * 0.4 + no.fbm(x / 41.0 + 7.0, z / 41.0 + 3.0, 81) * 0.6) * open;
         c = mul3(c, mix3([1.0; 3], patch, k * 0.8));
+        if let Some((k, f)) = tilled(x, z) {
+            use crate::roadside::Crop;
+            // Furrows, and the colour of what stands in them.
+            let v = f.at(x, z).1;
+            let row = (v * std::f32::consts::TAU / 1.5).sin() * 0.5 + 0.5;
+            let t = match f.crop {
+                Crop::Grain => mix3([0.95, 0.82, 0.58], [1.25, 1.1, 0.78], row),
+                Crop::Greens => mix3([0.66, 0.58, 0.5], [0.95, 0.86, 0.72], row),
+                Crop::Stubble => mix3([1.05, 0.95, 0.74], [1.4, 1.26, 0.95], row),
+            };
+            c = mix3(c, t, k * 0.9);
+        }
         // High ground bleaches; crests catch light and hollows lie in shade.
         let hi = sstep(3.6, 9.0, h);
         c = mul3(c, if winter { [1.0 + 0.02 * hi, 1.0 + 0.02 * hi, 1.0 + 0.03 * hi] } else { [1.0 + 0.08 * hi, 1.0 + 0.05 * hi, 1.0 - 0.02 * hi] });
         c = mul3(c, mix3([0.88, 0.93, 1.04], [1.02, 1.01, 0.99], sstep(-1.5, 1.5, pr)));
         let k = (1.0 + pr * 0.072).clamp(0.74, 1.13) * lit;
-        [c[0] * k, c[1] * k, c[2] * k, turf.clamp(0.0, 1.0)]
+        [c[0] * k, c[1] * k, c[2] * k, turf.clamp(0.0, 1.0) * (1.0 - tilled(x, z).map_or(0.0, |k| k.0))]
     };
     let tints = rows(size, &|iz| (0..size).map(|ix| tint(ix, iz)).collect());
     let mut texels = Vec::with_capacity(size * size * 8);
@@ -475,7 +500,7 @@ fn hill(w: &World, no: &Noise, list: &[Road], x: f32, z: f32) -> f32 {
     if out <= 0.0 || w.sea {
         return edge - out.max(0.0) * 0.05;
     }
-    let d = list.iter().flat_map(|r| r.pts.windows(2).map(|s| seg(x, z, s[0], s[1]) - r.half)).fold(1e3, f32::min);
+    let d = list.iter().map(|r| -r.edge(x, z)).fold(1e3, f32::min);
     let h = (no.fbm(x / 44.0, z / 44.0, 91) - 0.3).max(0.0) * 26.0 + no.at(x / 13.0, z / 13.0, 95) * 1.6;
     edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d))
 }
@@ -542,7 +567,7 @@ pub fn beyond(id: &str, w: &World) -> Vec<(bool, f32, f32, f32, f32, f32)> {
             let r = hash(x, z, 953);
             let tree = r < sstep(0.36, 0.62, grove) * if bare { 0.12 } else { 0.62 };
             let rock = !tree && hash(x, z, 954) < if bare { 0.05 } else { 0.025 };
-            if (tree || rock) && list.iter().all(|r| r.pts.windows(2).all(|s| seg(x, z, s[0], s[1]) > r.half + 3.0)) {
+            if (tree || rock) && list.iter().all(|r| r.edge(x, z) < -3.0) {
                 out.push((tree, x, hill(w, &no, &list, x, z), z, 0.8 + hash(x, z, 955) * 0.6, hash(x, z, 956) * 6.283));
             }
         }

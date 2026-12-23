@@ -460,7 +460,7 @@ fn foliage(i: MV) -> vec4<f32> {
       discard;
     }
     alpha = select(cov, 1.0, g.heat_n.w > -1000.0);
-    albedo = albedo * select(lf.rgb, vec3(1.02, 1.05, 1.10) * (0.35 + 0.55 * lumi(lf.rgb)), snowy);
+    albedo = albedo * select(lf.rgb * 1.75, vec3(1.02, 1.05, 1.10) * (0.35 + 0.55 * lumi(lf.rgb)), snowy);
   }
   if ((i.obj.y > i.team.w) || (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w)) {
     discard;

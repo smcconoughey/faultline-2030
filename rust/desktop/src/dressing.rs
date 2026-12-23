@@ -109,7 +109,10 @@ pub struct Cover {
 }
 
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
-pub fn ground_cover(w: &World, look: &Look) -> Cover {
+pub fn ground_cover(id: &str, w: &World, look: &Look) -> Cover {
+    let roads = crate::land::roads(id);
+    let fields = crate::roadside::fields(w, &roads);
+    let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
     let low = crate::prefs::get().low_graphics;
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
@@ -175,6 +178,7 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
         w.keepouts
             .iter()
             .any(|&(kx, kz, kr)| (x - kx).hypot(z - kz) < kr + pad)
+            || tilled(x, z)
     };
     let on_deck = |x: f32, z: f32| -> bool {
         w.decks.iter().any(|d| d.at(x, z).is_some())
@@ -561,6 +565,27 @@ pub fn ground_cover(w: &World, look: &Look) -> Cover {
                     }
                 }
             }
+        }
+    }
+
+    // Fields, parked cars, boats on the beach.
+    {
+        let mut free = |x: f32, z: f32, rad: f32| {
+            let ok = in_bounds(x, z, 7.0)
+                && !in_start(x, z, 50.0)
+                && !in_keepout(x, z, rad + 0.5)
+                && !on_deck(x, z)
+                && !hits_civ(w, x, z, rad * 0.75)
+                && !near_tree(x, z, rad + 0.3)
+                && slope(x, z) < 0.6
+                && placed.iter().all(|&(px, pz, pr)| (x - px).hypot(z - pz) > pr + rad * 0.8);
+            if ok {
+                placed.push((x, z, rad));
+            }
+            ok
+        };
+        for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
+            put_xform(&mut out, p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
     }
 

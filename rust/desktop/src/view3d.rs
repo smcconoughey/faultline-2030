@@ -1788,7 +1788,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let refl_group = make_group("battlefield refl", &res.refl_uniform, &res.dummy_refl.view);
     let (mut sc, mut meta, mut trees) = scenery(&w, &look);
     beyond(id, &w, &look, &mut sc);
-    let cover = crate::dressing::ground_cover(&w, &look);
+    let cover = crate::dressing::ground_cover(id, &w, &look);
     let lamps = cover.lamps;
     meta.resize(sc.len() + cover.draws.len(), crate::ground::Meta::Shift);
     sc.extend(cover.draws);

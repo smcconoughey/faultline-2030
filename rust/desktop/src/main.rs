@@ -23,6 +23,7 @@ mod debrief;
 mod dressing;
 mod flora;
 mod land;
+mod roadside;
 mod firewall;
 mod fx;
 mod gait;

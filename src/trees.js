@@ -172,7 +172,7 @@ export const TREES = {
   /* long bare reddish stem with flat plates of needles at the top */
   pine3(b) {
     const r = mkRng(61), K = [[.9, 4.7, .5, .95, .5], [-1.0, 5.2, .3, 1.0, .5], [.1, 5.6, -1.05, 1.0, .5], [.75, 6.2, -.1, .95, .5], [-.35, 6.7, .1, .85, .55], [-.7, 4.3, -.9, .7, .5]];
-    trunk(b, [[0, .34], [.2, .24], [1.6, .2, .04], [3.6, .17, .1, .04], [5.2, .12, .06, .02], [6.5, .05, 0, .02]], 0x7d5a42, 7); boughs(b, K, 3.7, .08, 0x8a6246, { min: .3, rise: .5 }); canopy(b, r, K, G.scots, { n: 11, tile: 11, core: .5, low: -.3 });
+    trunk(b, [[0, .34], [.2, .24], [1.6, .2, .04], [3.6, .17, .1, .04], [5.2, .12, .06, .02], [6.5, .05, 0, .02]], 0x6e5a4a, 7); boughs(b, K, 3.7, .08, 0x7a6352, { min: .3, rise: .5 }); canopy(b, r, K, G.scots, { n: 11, tile: 11, core: .5, low: -.3 });
   },
   snowpine(b) { spire(b, mkRng(41), { h: 6.9, y0: .7, R: 1.95, whorls: 11, n: 8, cols: G.fir, snow: .8, droop: .5 }); },
   snowpine2(b) { spire(b, mkRng(43), { h: 8.6, y0: 1.0, R: 1.5, whorls: 13, n: 7, cols: G.fir, snow: .7, droop: .62 }); },
