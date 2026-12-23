@@ -26,10 +26,10 @@ const LOOK = {
   hacker: { pat: 'digi', base: '#76795c', camo: ['#56633f', '#a9a588', '#3f4630', '#6a4a37'], web: '#4c5140' },
   tommy: { pat: 'multi', base: '#8f8a62', camo: ['#57603a', '#5f4c36', '#b3a67c', '#38331f', '#c6bb92'], web: '#797058' },
   sas: { pat: 'multi', base: '#857f5a', camo: ['#525a38', '#594833', '#a89c74', '#34301e', '#b9ae86'], web: '#4b4a36' },
-  ratnik: { pat: 'flora', base: '#6b7346', camo: ['#454c2a', '#8f9860', '#2c3020', '#5e4a34'], web: '#4a4d34' },
+  ratnik: { pat: 'flora', base: '#616a40', camo: ['#434a2a', '#828b58', '#2c3020', '#574632'], web: '#4a4d34' },
   spetsnaz: { pat: 'plain', base: '#857647', camo: ['#7a6b3f', '#918251'], web: '#292b25', legs: '#6f6340' },
   kpa: { pat: 'plain', base: '#6f6040', camo: ['#645636', '#7a6b48'], web: '#4f4326' },
-  stormcorps: { pat: 'leaf', base: '#5c6440', camo: ['#2a3020', '#7d7a52', '#1c1e17', '#574631'], web: '#6e6c56' },
+  stormcorps: { pat: 'leaf', base: '#5c6440', camo: ['#2a3020', '#7d7a52', '#1c1e17', '#574631'], web: '#6f6d66' },
   saboteur: { pat: 'plain', base: '#33363d', camo: ['#2c2f35', '#3b3f47'], web: '#7d6e4a', legs: '#4a4238' },
 };
 

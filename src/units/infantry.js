@@ -15,7 +15,7 @@ const SCRIM = [0x3a4526, 0x6b6a3c, 0x2a2f1c, 0x4f4428, 0x55632f], CLAY = 0xa0886
 const KIT = {
   ranger: { tex: 'ranger', nat: 'usa', boot: { hex: TAN, sole: 0x5c4c36, lace: 0x5a4a34 }, glove: 0x5f573f, belt: 0x6e6244, hel: ['high', { nvg: 2, rails: 1, box: 1, light: 1 }], eyes: 1, cups: 0x2b2c2a, vest: 1, knee: 1 },
   tommy: { tex: 'tommy', nat: 'uk', boot: { hex: BRN, sole: 0x2a231c, lace: 0x3a2e20 }, glove: 0x2e2e26, belt: 0x3c402b, hel: ['mk7', { nvg: 1 }], net: SCRIM, vest: 1 },
-  sas: { tex: 'sas', nat: 'uk', boot: { hex: 0x3a3226, sole: 0x1e1a16, lace: 0x2e2820 }, glove: 0x1f2022, belt: 0x25271f, beret: 0xc3ad7c, ears: 0x23241f, vest: 1, knee: 1 },
+  sas: { tex: 'sas', nat: 'uk', boot: { hex: 0x3a3226, sole: 0x1e1a16, lace: 0x2e2820 }, glove: 0x1f2022, belt: 0x25271f, beret: 0xb09764, ears: 0x23241f, vest: 1, knee: 1 },
   conscript: { tex: 'conscript', nat: 'china', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2e3029, belt: 0x5d6748, hel: ['qgf', {}], vest: 1 },
   hacker: { tex: 'hacker', nat: 'china', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, belt: 0x343b30 },
   ratnik: { tex: 'ratnik', nat: 'russia', boot: { hex: BLK, sole: 0x141312, lace: 0x111111 }, glove: 0x2c2e27, belt: 0x343a2b, hel: ['b47', { nvg: 1, goggles: 1 }], vest: 1, knee: 1, heavy: 1 },
@@ -66,7 +66,7 @@ const UNIT = {
   k_mortar: S('kpa', { mortar: 1, skin: 0xc8996f, face: 'm3', sash: 1, hel: 0, ushanka: 1 }),
   k_storm: S('stormcorps', { gun: 't88h', skin: 0xc8996f, face: 'paint', holster: 1, radio: 1 }),
   k_medic: S('kpa', { medic: 1, skin: 0xd8b08c, face: 'f1', fem: 1, hel: 0, visor: 1, side: 0x4f4326 }),
-  k_sniper: S('kpa', { gun: 't78', aim: 1, skin: 0xc8996f, face: 'paint', hel: 0, cape: [0x5f6a32, 0x7d8a3c, 0x3f4a24, 0x8a7a44, 0x4c4228] }),
+  k_sniper: S('kpa', { gun: 't78', aim: 1, skin: 0xc8996f, face: 'paint', hel: 0, cape: [0x59603a, 0x727646, 0x3f4628, 0x7d6f45, 0x4c4228] }),
 };
 const FALL = { ranger: 'c_ranger', conscript: 'm_conscript', militia: 'a_militia', worker: 'a_worker', engineer: 'c_engineer', hacker: 'm_hacker', saboteur: 'a_saboteur', tommy: 'b_rifle', sas: 'b_sas', ratnik: 'r_motor', spetsnaz: 'r_spetsnaz', kpa: 'k_rifle', stormcorps: 'k_storm' };
 
@@ -129,7 +129,7 @@ export function infantry(b, o) {
     parts.push(() => { A('L')(); aidbag(b, [.3, .62, .03]); }); b.meta.muzzle = [-.24, 1.32, .38];
   } else {
     const f0 = unit([.02, -1, .12]); H.L = { f: f0, n: unit([-1, 0, .1]), curl: .95, elbow: [.6, -.2, -.8], w: [.29, .88, .04] };
-    if (K.work === 2) { const P = aim([-.17, 1.5, -.02], unit([-.06, .52, -.85])); const g = at(P, 0, 0, -.3), f = unit([.2, .25, .95]), n = unit([.5, .5, -.4]); H.R = { f, n, curl: .95, elbow: [-.5, -1, -.2], w: wrist(g, f, n) }; parts.push(() => { A('R')(); carry(b, P, () => { b.cyl(.015, .95, 0, 0, 0, 0x8a6238, { rx: HP, seg: 8, rough: .7 }); b.ext([[-.03, -.27], [.0, -.2], [.022, -.03], [.022, .03], [.0, .2], [-.03, .27], [-.02, .17], [-.02, 0], [-.02, -.17]], .03, 0, 0, .45, [0x55585a, 0, 0, .7, 0, .4], { bevel: 0 }); }); A('L')(); toolbox(b, [.3, .66, .06], 0x5a6a4a); }); }
+    if (K.work === 2) { const P = aim([-.19, 1.5, -.02], unit([-.42, .62, -.62])); const g = at(P, 0, 0, -.3), f = unit([.2, .25, .95]), n = unit([.5, .5, -.4]); H.R = { f, n, curl: .95, elbow: [-.5, -1, -.2], w: wrist(g, f, n) }; parts.push(() => { A('R')(); carry(b, P, () => { b.cyl(.015, .95, 0, 0, 0, 0x8a6238, { rx: HP, seg: 8, rough: .7 }); b.ext([[-.03, -.27], [.0, -.2], [.022, -.03], [.022, .03], [.0, .2], [-.03, .27], [-.02, .17], [-.02, 0], [-.02, -.17]], .03, 0, 0, .45, [0x55585a, 0, 0, .7, 0, .4], { bevel: 0 }); }); A('L')(); toolbox(b, [.3, .66, .06], 0x5a6a4a); }); }
     else { const P = aim([-.31, .72, .19], [0, 1, -.03], [0, 0, 1]), f = unit([.25, .15, 1]), n = unit([.4, 0, -.2]); H.R = { f: unit([.5, .05, .9]), n: unit([.8, 0, -.5]), curl: .95, elbow: [-.7, -1, -.1] }; H.R.w = wrist([-.31, 1.16, .175], H.R.f, H.R.n); parts.push(() => { A('R')(); carry(b, P, () => shovel(b)); A('L')(); toolbox(b, [.3, .66, .06], 0xb03a2a); }); }
   }
   q.hands = { L: H.L, R: H.R };
@@ -156,7 +156,7 @@ export function infantry(b, o) {
   }
   if (K.rig) { belt(b, J, sk, F.chest, .1, .11, .014, K.rig, { n: 22 }); on = sk; for (const s of [-1, 1]) strap(b, J, sk, s * .1, s * .06, .04, .012, K.rig, { a1: 3.9 }); mags(b, J, sk, null, { n: 4, y: .1, sp: .33, show: 0, h: .15, hex: K.rig }); }
   if (K.sash) { bandolier(b, J, sk, .035, .012, 0x4a3820, { s: -1 }); pouch(b, J, sk, .05, 1.9, .13, .13, .06, null, { hex: 0x5c5030, F: F.pelvis }); belt(b, J, sk, F.pelvis, .078, .045, .013, 0x4a3018); patch2(b, J, sk, F.pelvis, .078, 0, .05, .04, 0xb09848); }
-  if (K.pack) { const q = K.pack, y = q.y ?? .2; pack(b, J, on, T('web'), { ...q, panel: 0, strap: K.belt || 0x4a4636 }); if (q.big) rucksides(b, J, on, q, T('web')); if (real) X.drape(b, J, X.backZ(J, on) + .012, q.d * 1.05, y + q.h * .535, q.w * .96, Math.min(.2, q.h * .5)); }
+  if (K.pack) { const q = K.pack, y = q.y ?? .2; pack(b, J, on, T('web'), { ...q, panel: 0, strap: K.belt || 0x4a4636 }); if (q.big) rucksides(b, J, on, q, T('web')); if (real) X.drape(b, J, X.backZ(J, on) + .012, (q.d || .17) * 1.05, y + q.h * .535, q.w * .96, Math.min(.2, q.h * .5)); }
   if (K.load) K.load(b, J, on, K);
   if (K.radio) radio(b, J, on);
   if (K.knee && !K.kornet) { kneepad(b, J, 'L', 0x3a3a34); kneepad(b, J, 'R', 0x3a3a34); }
@@ -164,9 +164,9 @@ export function infantry(b, o) {
   if (K.grenades) for (const a of [-.75, .8]) carry(b, spot(J, on, F.chest, .2, a, .03), () => { b.sph(.026, 0, 0, 0, 0x4a5238, { seg: 8, sy: 1.15 }); b.cyl(.008, .03, 0, .035, 0, 0x8a8c8e, { seg: 6, metal: .7 }); b.box(.006, .05, .012, .012, .02, .008, 0x8a8c8e, { bevel: 0, rz: .2 }); });
   /* recognition marks */
   if (o.crew && !K.wrap) { armband(b, J, 'L'); armband(b, J, 'R'); }
-  if (real) { X.tapes(b, J, K.medic ? [.32, .5] : K.pads ? [.66, .86] : undefined); if (!K.pack && !K.load && !K.medic && !K.cape && !K.tablet && !K.rounds) X.signal(b, J, on); }
+  if (real) { X.tapes(b, J, K.medic ? [.3, .5] : K.pads ? [.62, .88] : undefined); if (!K.pack && !K.load && !K.medic && !K.cape && !K.tablet && !K.rounds) X.signal(b, J, on); }
   if (K.nat && !K.pads) X.flagPatch(b, J, K.nat, K.nat === 'usa');
-  if (K.tabs) for (const s of [-1, 1]) carry(b, spot(J, sk, F.chest, .37, s * .42, .014), () => b.box(.05, .026, .006, 0, 0, 0, 0xa8241c, { bevel: 0, rz: s * .5 }));
+  if (K.tabs) for (const s of [-1, 1]) carry(b, spot(J, sk, F.chest, .37, s * .42, .014), () => b.box(.05, .026, .006, 0, 0, 0, 0xa8241c, { bevel: 0, rz: s * .3 }));
 
   /* ---------- head ---------- */
   const helm = K.hel, bare = !helm && !K.wrap && !K.ushanka && !K.boonie && !K.beret && !K.visor && !K.work && !K.tablet && !K.cape, band = o.crew || real ? 1 : 0;
