@@ -130,35 +130,6 @@ Object.assign(HELI, {
     rotor(b, 'rotor', 0, 2.98, -.1, 5.4, 3, null, { hub: .26, mast: .5, c: .33 }); rotor(b, 'rotor2', 0, 3.86, -.1, 5.4, 3, null, { dir: -1, mast: .9, a0: PI / 3, hub: .26, c: .33 });
     b.meta.muzzle = [2.1, .74, .9]; b.meta.muzzle2 = [-2.1, .74, .9]; b.meta.muzzleB = [-.95, .66, 2.5]; b.meta.mh = 4.0; grow(b, 1.12);
   },
-  /* An-2: fat radial-engined biplane, greenhouse cockpit, one strut a side, fixed gear; band across the upper wing */
-  colt(b) {
-    const BL = met(0x9db4b8, .1, .6), y0 = 1.34;
-    b.loft(spl([[2.75, 1.26, .72, 1.98, 2.2], [2.2, 1.36, .56, 2.08, 2.8], [1.2, 1.4, .52, 2.12, 3.2], [-.6, 1.34, .56, 2.1, 3.2], [-1.8, 1.06, .74, 1.98, 3], [-3.0, .66, 1.06, 1.84, 2.6], [-4.3, .26, 1.4, 1.72, 2.2]]).map(q => fus(...q)), 0, 0, 0, 'p', { crease: 1.1 });
-    /* cowling with a dark mouth, cylinders, cowl flaps, exhaust */
-    b.lathe([[.5, 0], [.7, 0], [.74, .06], [.74, .7], [.7, .9], [.62, 1.0], [.52, .98]], 0, y0, 2.72, 'p', { seg: 20, crease: .8 }); b.lathe([[.52, .98], [.56, .6], [.001, .6]], 0, y0, 2.72, 'k', { seg: 18 });
-    for (let i = 0; i < 9; i++) { const a = i * TAU / 9; b.box(.17, .26, .16, Math.sin(a) * .37, y0 + Math.cos(a) * .37, 3.42, IRON, { rz: -a, bevel: 0 }); } b.lathe([[.2, .6], [.2, .74], [.12, .92], [.001, .95]], 0, y0, 2.72, 'd', { seg: 12, crease: 1 });
-    for (let i = 0; i < 8; i++) { const a = -1.7 + i * .485; b.box(.26, .02, .22, Math.sin(a) * .755, y0 + Math.cos(a) * .755, 2.7, PD, { rz: -a, bevel: 0 }); } b.tube([[-.5, .82, 2.9], [-.66, .66, 2.5], [-.68, .6, 2.0]], .09, IRON, { seg: 8 });
-    /* greenhouse cockpit bulging past the fuselage sides */
-    blk(b, [[.5, 1.9, 2.56], [.76, 1.86, 2.3], [.76, 1.86, 1.3], [.5, 2.46, 1.98], [.56, 2.5, 1.3]], 'p', .03);
-    b.sym(s => { pane(b, [[s * .03, 1.98, 2.52], [s * .48, 1.98, 2.52], [s * .46, 2.4, 2.1], [s * .03, 2.4, 2.1]]); pane(b, [[s * .56, 1.96, 2.44], [s * .74, 1.96, 2.24], [s * .58, 2.4, 1.98], [s * .52, 2.4, 2.06]]); pane(b, [[s * .75, 1.96, 2.14], [s * .75, 1.96, 1.4], [s * .6, 2.42, 1.4], [s * .575, 2.4, 1.94]]); });
-    b.sym(s => {
-      /* upper wing: slat, ailerons and flaps, broad team band; lower wing */
-      const U = (x, d = 0) => { const a = Math.abs(x), u = Math.max(0, a - 5.0) / .75; return { x: s * a, y: 2.52 + a * .025 + d, z: 1.62 - u * u * .4, c: 1.62 - u * u * .95, t: .13 }; };
-      foil(b, [U(0), U(3.5)], 'p', { r: [0, .76] }); foil(b, [U(3.5), U(4.7)], 't', { r: [0, .76] }); foil(b, [4.7, 5.0, 5.35, 5.6, 5.75].map(x => U(x)), 'p'); foil(b, [U(0), U(.5)], 'p', { r: [.76, 1] }); foil(b, [U(.5), U(2.4)], PD, { r: [.77, 1] }); foil(b, [U(2.42), U(4.7)], PD, { r: [.77, 1] });
-      for (const x of [.9, 1.8, 2.7]) b.box(.03, .02, 1.2, s * x, 2.645 + x * .025, .92, PD, { bevel: 0 });
-      const W = x => { const a = Math.abs(x), u = Math.max(0, a - 3.7) / .6; return { x: s * a, y: .7 + a * .035, z: 1.4 - u * u * .3, c: 1.3 - u * u * .7, t: .13 }; };
-      foil(b, [W(.4), W(3.7)], 'p', { r: [0, .72] }); foil(b, [W(.5), W(3.7)], PD, { r: [.73, 1] }); foil(b, [3.7, 4.0, 4.2, 4.3].map(W), 'p');
-      /* interplane strut, bracing wires, gear legs and wheels */
-      chunk(b, [[s * 3.3, .82, 1.1], [s * 3.36, .82, .75], [s * 3.42, .82, 1.1], [s * 3.36, .82, .5], [s * 3.3, 2.58, 1.15], [s * 3.42, 2.58, 1.15], [s * 3.36, 2.58, .55]], PD, .015); for (const [p, q] of [[[.66, 1.0], [3.3, 2.5]], [[.6, 2.5], [3.3, .84]]]) for (const z of [1.05, .62]) bar(b, [s * p[0], p[1], z], [s * q[0], q[1], z], .014, 'm', 4);
-      bar(b, [s * .5, .74, 1.9], [s * 1.12, .44, 1.62], .06, PD, 8); bar(b, [s * .5, .74, 1.1], [s * 1.12, .44, 1.62], .045, PD, 6); bar(b, [s * .68, 1.2, 1.62], [s * 1.12, .5, 1.62], .05, 'm', 6); tyre(b, s * 1.24, .42, 1.62, .42, .24);
-      for (let i = 0; i < 4; i++) b.cyl(.13, .03, s * .7, 1.56, .5 - i * .5, 'g', { rz: HP, seg: 12 });
-      const H = x => { const a = Math.abs(x), u = Math.max(0, a - 1.5) / .6; return { x: s * a, y: 1.66, z: -3.05 - a * .05 - u * u * .3, c: 1.1 - u * u * .65, t: .1 }; }; foil(b, [0, 1.5, 1.8, 2.0, 2.1].map(H), 'p', { r: [0, .6] }); foil(b, [.15, 1.5, 1.8, 2.0].map(H), PD, { r: [.62, 1] }); bar(b, [s * .3, 1.22, -3.4], [s * 1.2, 1.6, -3.5], .025, 'm', 5);
-    });
-    const FS = [[1.66, -2.55, 1.9], [2.3, -2.9, 1.6], [2.85, -3.14, 1.3], [3.15, -3.4, .95], [3.28, -3.62, .55]].map(([y, z, c]) => ({ y, x: 0, z, c, t: .09 })); fin(b, FS, 'p', { r: [0, .56] }); fin(b, FS.map(q => ({ ...q, t: .1 })), 't', { r: [.575, 1] });
-    b.box(.03, .9, .72, .705, 1.2, -.9, PD, { bevel: 0 }); bar(b, [0, 1.36, -3.9], [0, .92, -4.2], .04, 'm', 6); tyre(b, 0, .78, -4.24, .2, .12); whip(b, 0, 2.62, .3, .6); b.box(.02, .02, 1, 0, 2.66, .9, 'k', { bevel: 0 });
-    prop(b, 0, y0, 3.86, 1.36, 4, .3, [0x2a2c2e, 0, 0, .5, 0, .45]); b.lathe([[.13, -.12], [.13, .08], [.08, .2], [.001, .22]], 0, y0, 3.86, IRON, { seg: 10, crease: 1 }); for (let i = 0; i < 4; i++) b.box(.16, .16, .03, Math.sin(i * HP) * 1.24, y0 + Math.cos(i * HP) * 1.24, 3.87, 0xd9a520, { bevel: 0 });
-    b.part('body'); b.meta.muzzle = [0, 1.3, 3.0]; b.meta.mh = 3.4; grow(b, 1.2);
-  },
 });
 /* cooling louvres on the Ka-52's flank and mast fairing */
 function vent2(b, s, z) { for (let i = 0; i < 4; i++) b.box(.03, .03, .5, s * .845, 1.36 - i * .09, z - .3, 'k', { bevel: 0 }); }
