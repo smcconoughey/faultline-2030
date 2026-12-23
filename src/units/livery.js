@@ -72,7 +72,7 @@ const DOOR = { k_hs17: [.25, .47, .62], c_himars: [.5, .46, .34], c_paladin: [-.
 const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7 };
 
 /* where the mark goes on a helicopter's side when the usual spot is no good: [z share, y share, bend allowed, search] */
-const SIDE = { k_md500: [.555, .46, .7, .015] };
+const SIDE = { k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02] };
 
 export function livery(b, def) {
   if (def.armor === 'inf' || !b.parts.has('body')) return; const id = def.id, n = nation(def.f);
