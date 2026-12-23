@@ -216,3 +216,9 @@ export const grow = (b, k, o = {}) => {
   for (const [n, l] of b.parts) if (!o.only || o.only.includes(n)) { b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
   for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust']) if (m[q]) m[q] = f(m[q]); if (m.mh) m.mh = c[1] + (m.mh - c[1]) * k;
 };
+/* move a part with its children (o.d), or stretch its own shape about its pivot (o.s = [x, y, z]) */
+export const shift = (b, name, o) => {
+  const p0 = b.info[name].pivot.slice(), s = o.s || [1, 1, 1], d = o.d || [0, 0, 0], f = v => v.map((q, i) => p0[i] + (q - p0[i]) * s[i] + d[i]), kids = [...b.parts.keys()].filter(n => n === name || b.info[n].parent === name), bp = kids.includes('barrel') && b.info.barrel.pivot;
+  for (const g of b.parts.get(name)) g.scale(...s); for (const n of kids) b.info[n].pivot = f(b.info[n].pivot);
+  if (bp && b.meta.muzzle) b.meta.muzzle = b.meta.muzzle.map((q, i) => q + b.info.barrel.pivot[i] - bp[i]);
+};
