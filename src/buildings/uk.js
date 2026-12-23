@@ -1,4 +1,5 @@
 /* United Kingdom: a heritage air station. Red brick with white stone and window frames, slate roofs, Nissen huts, a glazed watch office, clipped lawns. */
+import { lowtripod, mag, belt, ammoCan } from './crewguns.js';
 import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, ORG, OD, CRATE,
   rod, bar, rb, arc, shell, ac, vent, ladder, lattice, whip, dish, tank, genset, tyre, bagWall, bagRing, hesco, crewGunner, jersey, container, pallet, drum, tires, flag, light, sheet, trolley, xfmr,
@@ -398,9 +399,9 @@ function mgnest(b) {
   /* heavy machine gun on a tripod in a round pit behind a turfed bank */
   b.lathe([[1.15, 0], [1.95, 0], [1.72, .42], [1.4, .56], [1.2, .5]], 0, G, 0, LAWN, { axis: 'y', seg: 24, rough: 1, crease: 1 }); b.cyl(1.2, .04, 0, G + .02, 0, 0x7a6a4e, { seg: 20 }); P(b, 0, 0, 0, () => { bagRing(b, 1.24, -2.3, 2.3, 4); bagRing(b, 1.5, -1.1, 1.1, 1, .5); });
   b.at(-.62, G, -.72, .5, () => { for (let i = 0; i < 3; i++) b.box(.3, .2, .16, (i % 2) * .34, .1 + (i > 1 ? .2 : 0), 0, OD, { bevel: 0 }); }); for (const s of [-1, 1]) b.at(s * 1.0, G + .78, .78, s * .9, () => b.box(.62, .06, .32, 0, .02, 0, 't', { bevel: .015 }));
-  const gz = .12, Y = G + 1.0; b.part('turret', [0, Y, gz]); b.at(0, G, gz, 0, () => { for (let k = 0; k < 3; k++) rod(b, [0, .92, 0], [Math.sin(k * TAU / 3 + PI) * .48, .05, Math.cos(k * TAU / 3 + PI) * .48], .045, 'm', 5); b.box(.24, .1, .36, 0, .92, .03, 'd'); b.at(0, -.13, -.7, 0, () => crewGunner(b, 'b_rifle', 0, 0, 0, [1.1, .33])); });
-  b.part('barrel', [0, Y, gz], 'turret'); b.at(0, G, gz, 0, () => { b.box(.17, .22, .66, 0, 1.02, -.02, 'k'); b.box(.2, .1, .34, 0, 1.16, -.02, 'd'); b.lathe([[.06, 0], [.06, .34], [.038, .37], [.038, .86], [.058, .88], [.058, 1.0], [.024, 1.0]], 0, 1.03, .3, 'k', { seg: 8, metal: .7 }); b.box(.2, .24, .32, -.2, .98, .02, OD); for (const s of [-1, 1]) { b.box(.42, .5, .045, s * .3, 1.16, .3, 'p', { ry: s * .28, bevel: .01 }); rod(b, [s * .05, 1.03, -.34], [s * .05, 1.03, -.48], .018, 'k', 4); } });
-  b.meta.muzzle = [0, Y + .03, gz + 1.3]; b.meta.recoil = .03; b.meta.h = 1.5;
+  /* GPMG in the sustained-fire role: L4 tripod on a round bag table the gunner stands dug in behind */
+  const Y = G + .66, z0 = .3; b.at(0, 0, z0, 0, () => { b.cyl(.48, .6, 0, G + .33, 0, 0x7a6a4e, { seg: 14, rough: 1 }); P(b, 0, 0, 0, () => bagRing(b, .48, -PI, PI, 4)); lowtripod(b, Y, undefined, .46); b.at(.38, Y, -.2, .3, () => ammoCan(b, .14, .2, .3, 0x4a3b30, 1)); });
+  b.part('turret', [0, Y, z0]); b.at(0, 0, z0 - .8, 0, () => crewGunner(b, 'b_rifle', 0, G - .3, 0, [1.28, .42])); b.at(0, 0, z0, 0, () => { mag(b, Y, 0); belt(b, [[.04, Y + .43, .02], [.12, Y + .42, .0], [.2, Y + .3, -.03], [.3, Y + .16, -.1], [.36, Y + .21, -.18]], 15, .07, .008); }); b.meta.muzzle[2] += z0; b.meta.recoil = .03; b.meta.h = 1.7;
 }
 
 /* ---------- equipment support park ---------- */

@@ -1,4 +1,5 @@
 /* field works any side can build, and the neutral objectives everyone fights over */
+import { lowtripod, mag, belt, ammoCan } from './crewguns.js';
 import {
   G, P, LIT, lamp, CONC2, RED, WOOD, OD,
   rod, bar, rb, mdoor, ac, ladder, whip, dish, bagWall, bagRing, crewGunner, drum, flag, light, xfmr,
@@ -31,9 +32,9 @@ function mgnest(b) {
   /* heavy machine gun on a tripod behind a horseshoe of bags */
   b.cyl(1.9, .05, 0, G + .025, 0, GRV, { seg: 26 }); P(b, 0, 0, 0, () => { bagRing(b, 1.52, -2.35, 2.35, 4); bagRing(b, 1.52, -2.35, -.5, 1, .76); bagRing(b, 1.52, .5, 2.35, 1, .76); });
   for (const s of [-1, 1]) b.at(Math.sin(s * .82) * 1.84, G + .42, Math.cos(s * .82) * 1.84, s * .82, () => b.box(.95, .62, .05, 0, 0, 0, 't', { rx: -.12, bevel: .01 })); P(b, -.72, -.72, .6, () => { b.box(.5, .3, .28, 0, .15, 0, OD); b.box(.5, .3, .28, .03, .46, 0, 0x4a5638, { ry: .12 }); });
-  const gz = .16, Y = G + 1.06; b.part('turret', [0, Y, gz]); b.at(0, G, gz, 0, () => { for (let k = 0; k < 3; k++) rod(b, [0, .96, 0], [Math.sin(k * TAU / 3 + PI) * .52, .05, Math.cos(k * TAU / 3 + PI) * .52], .036, 'm', 5); b.box(.2, .1, .34, 0, .98, .03, 'd'); b.at(0, -.09, -.74, 0, () => crewGunner(b, b.fac === 'uk' ? 'b_rifle' : 'c_ranger', 0, 0, 0, [1.1, .33])); for (const s of [-1, 1]) b.box(.34, .46, .035, s * .25, 1.18, .3, 'p', { ry: s * .22, bevel: 0 }); });
-  b.part('barrel', [0, Y, gz], 'turret'); b.at(0, G, gz, 0, () => { b.box(.13, .17, .56, 0, 1.08, .02, 'k'); b.lathe([[.045, 0], [.045, .34], [.028, .36], [.028, .98], [.042, 1.0], [.042, 1.1], [.018, 1.1]], 0, 1.09, .28, 'k', { seg: 8, metal: .7, rough: .45 }); b.box(.16, .2, .28, -.17, 1.04, .02, OD); for (const s of [-1, 1]) rod(b, [s * .045, 1.08, -.26], [s * .045, 1.08, -.4], .014, 'k', 4); });
-  b.meta.muzzle = [0, G + 1.09, gz + 1.4]; b.meta.recoil = .04; b.meta.h = 1.6;
+  /* gun on its low tripod on a round bag table the gunner stands dug in behind */
+  const Y = G + .66, z0 = .3; b.at(0, 0, z0, 0, () => { b.cyl(.5, .6, 0, G + .33, 0, SOIL, { seg: 14, rough: 1 }); P(b, 0, 0, 0, () => bagRing(b, .5, -PI, PI, 4)); lowtripod(b, Y, undefined, .46); b.at(.4, Y, -.2, .3, () => ammoCan(b, .1, .19, .28, 0x4b5338, 1)); });
+  b.part('turret', [0, Y, z0]); b.at(0, 0, z0 - .82, 0, () => crewGunner(b, 'c_ranger', 0, G - .3, 0, [1.3, .36])); b.at(0, 0, z0, 0, () => { mag(b, Y, 1); belt(b, [[.04, Y + .43, .02], [.12, Y + .42, .0], [.2, Y + .3, -.03], [.3, Y + .16, -.1], [.38, Y + .2, -.18]], 15, .07, .008); }); b.meta.muzzle[2] += z0; b.meta.recoil = .03; b.meta.h = 1.7;
 }
 
 /* ---------- oil derrick ---------- */

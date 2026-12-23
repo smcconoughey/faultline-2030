@@ -1,12 +1,13 @@
 /* United States: one expeditionary base. Tan steel modules under white roofs, fabric shelters, HESCO and T-walls, white radomes. */
 import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, BAG, ORG, OD, CRATE,
-  rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, trolley, comms,
+  rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, bagRing, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, trolley, comms,
 } from '../models_bld.js';
 import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail } from './parts.js';
 import { stand, patriot, centurion, q53, itas, towRound, aerostat } from './launchers.js';
 import { starship } from './starship.js';
-import { deckhand } from '../units/people.js';
+import { m3tripod, m2hb, ammoCan } from './crewguns.js';
+import { deckhand, rider as crewRider } from '../units/people.js';
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
@@ -280,12 +281,12 @@ function abTurret(b) { b.loft([{ at: -1.25, pts: K.rr(1.4, .42, .08, .22, 0, 2) 
 
 /* ---------- firebase gun pit ---------- */
 function gun(b) {
-  /* heavy machine gun behind a shield, white shade sail over the back */
-  pit(b); b.at(0, 0, -.95, 0, () => { const hf = (u, v) => 2.12 - .16 * v - .14 * (1 - u * u) * (1 - v * v); sheet(b, 3.5, 1.7, hf, CNV, { surf: 'fabric', jag: .02, nz: 5 }); b.at(0, .03, 0, 0, () => sheet(b, 1.3, 1.5, (u, v) => hf(u * .37, v * .88), 't', { nz: 5 })); for (const s of [-1, 1]) for (const z of [-.82, .8]) b.cyl(.045, 1.35, s * 1.66, G + 1.42, z, SHL, { seg: 6 }); });
-  const gz = .3, F0 = G + .04; b.box(1.5, .1, 1.5, 0, F0 + .05, gz, WOOD, { bevel: .02 }); b.cyl(.09, .85, 0, F0 + .52, gz, 'm', { seg: 8 }); for (let k = 0; k < 4; k++) rod(b, [0, F0 + .66, gz], [Math.sin(k * HP + .78) * .6, F0 + .1, gz + Math.cos(k * HP + .78) * .6], .04, 'm', 5); P(b, -1.0, -.75, .1, () => { for (let i = 0; i < 3; i++) b.box(.42, .28, .26, 0, .14 + i * .28, (i % 2) * .03, i % 2 ? 0x5d6a42 : OD); }); P(b, 1.02, -.8, 0, () => { b.box(.4, .5, .7, 0, .25, 0, SHL, { bevel: .03 }); b.box(.42, .06, .72, 0, .4, 0, 0x4a80b0, FLAT); });
-  b.part('turret', [0, F0 + .95, gz]); b.at(0, F0, gz, 0, () => { b.cyl(.12, .14, 0, .98, 0, 'd', { seg: 8 }); b.box(.24, .09, .4, 0, 1.06, .05, 'm'); for (const s of [-1, 1]) { b.box(.5, .66, .05, s * .34, 1.34, .4, 'p', { bevel: .01 }); b.box(.05, .66, .5, s * .72, 1.34, .21, 'p', { ry: -s * .5, bevel: 0 }); b.box(.28, .14, .06, s * .34, 1.5, .402, GL); } b.at(0, .02, -.74, 0, () => crewGunner(b, 'c_ranger', 0, 0, 0, [1.12, .33])); });
-  b.part('barrel', [0, F0 + 1.14, gz], 'turret'); b.at(0, F0, gz, 0, () => { b.box(.14, .18, .6, 0, 1.16, -.04, 'k'); b.lathe([[.05, 0], [.05, .36], [.03, .38], [.03, 1.05], [.045, 1.07], [.045, 1.18], [.018, 1.18]], 0, 1.17, .24, 'k', { seg: 8, metal: .7, rough: .45 }); b.box(.18, .22, .32, -.19, 1.1, .02, OD); for (const s of [-1, 1]) rod(b, [s * .05, 1.16, -.33], [s * .05, 1.16, -.46], .015, 'k', 4); });
-  b.meta.muzzle = [0, F0 + 1.17, gz + 1.44]; b.meta.recoil = .04; b.meta.h = 2.5;
+  /* M2HB on its M3 tripod up on a bagged platform, gunner seated behind the grips */
+  pit(b, { h: .62 });
+  const Y = G + .42; b.cyl(1.0, .38, 0, G + .19, 0, SKN, { seg: 20, rough: 1 }); P(b, 0, 0, 0, () => bagRing(b, 1.04, -PI, PI, 2)); b.cyl(1.0, .04, 0, Y - .02, 0, 0x8a744e, { seg: 20, rough: 1 });
+  for (const s of [-1, 1]) P(b, s * 1.12, 1.1, s * .3, () => ammoCan(b, .2, .24, .36, 0x4b5338)); P(b, -1.16, -1.1, .2, () => { ammoCan(b, .2, .24, .36, 0x4b5338); b.at(0, .25, 0, .15, () => ammoCan(b, .2, .24, .36, 0x4b5338)); });
+  b.part('turret', [0, Y, 0]); b.at(0, 0, .22, 0, () => m3tripod(b, Y)); crewRider(b, 'c_ranger', 0, Y, -.72, [.07, .47, .37], [.46, .02, .62], { seat: .14, back: 0, lean: .12 }); b.at(0, 0, .22, 0, () => m2hb(b, Y));
+  b.meta.muzzle[2] += .22; b.meta.recoil = .04; b.meta.h = 1.9;
 }
 
 /* ---------- drop zone ---------- */

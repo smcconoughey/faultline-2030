@@ -295,15 +295,18 @@ export function stormshadow(b) {
 }
 
 /* ---------- PTDS aerostat (2,100 cubic metres, 35 m) riding at the mast of its mobile mooring platform; nose at +z ---------- */
-const ENV = [0xf1f1ee, 0, 0, 0, 0, .5], ENV2 = flat(0xd9d9d4, .6, 0), TAN = flat(0xa89266, .75, .05), TAND = flat(0x7d6c4b, .8, .05), LINE = flat(0x5a5a56, .8, 0);
+const ENV = [0xf1f1ee, 0, 0, 0, 0, .5], ENV2 = flat(0xd9d9d4, .6, 0), TAN = flat(0xa89266, .75, .05), TAND = flat(0x7d6c4b, .8, .05), LINE = flat(0x5a5a56, .8, 0), RIB = flat(0xa9aba9, .8, 0);
 export function aerostat(b) {
   const M = 15.5, H = 10.4, A = .065;
   /* envelope: fat forward, long fine tail, three ribbed fins as an upside-down Y */
   b.at(0, H, M - .9, [-A, 0, 0], () => {
     b.lathe([[.001, 0], [1.5, -.5], [2.7, -1.5], [3.9, -3.0], [4.9, -5.0], [5.6, -7.7], [5.8, -10.2], [5.6, -13.5], [5.0, -17.2], [4.05, -21.2], [2.9, -25.2], [2.0, -28.2], [1.2, -30.6], [.6, -31.4], [.001, -31.6]].reverse(), 0, 0, 0, ENV, { seg: 32, crease: 1.2 });
-    for (const [z, r] of [[-5.0, 4.93], [-10.2, 5.83], [-17.2, 5.03], [-23.2, 3.52]]) b.torus(r, .03, 0, 0, z, ENV2, { seg: 32 });
-    for (let k = 0; k < 3; k++) b.at(0, 0, 0, [0, 0, k * PI * 2 / 3], () => { const n = 14, st = (r, z0, z1, t) => { const L = [], R = []; for (let i = 0; i <= n; i++) { const u = i / n, z = z0 + (z1 - z0) * u, w = t * (i === 0 || i === n ? .25 : i % 2 ? 1 : .74); L.push([w / 2, z]); R.push([-w / 2, z]); } return { at: r, pts: L.concat(R.reverse()) }; };
-      b.loft([st(1.2, -31.3, -22.4, 1.3), st(4.0, -31.2, -25.6, 1.05), st(6.5, -31.0, -28.0, .75), st(6.75, -30.7, -28.5, .35)], 0, 0, 0, ENV, { axis: 'y', crease: .9 }); });
+    for (const [z, r] of [[-5.0, 4.93], [-10.2, 5.83], [-17.2, 5.05], [-21.2, 4.08]]) b.torus(r, .03, 0, 0, z, ENV2, { seg: 32 });
+    for (let k = 0; k < 3; k++) b.at(0, 0, 0, [0, 0, k * PI * 2 / 3], () => { const n = 20, st = (r, z0, z1, t) => { const L = [], R = []; for (let i = 0; i <= n; i++) { const u = i / n, z = z0 + (z1 - z0) * u, w = t * (i === 0 || i === n ? .25 : i % 2 ? 1 : .5); L.push([w / 2, z]); R.push([-w / 2, z]); } return { at: r, pts: L.concat(R.reverse()) }; };
+      b.loft([st(1.2, -31.3, -22.4, 1.3), st(4.0, -31.2, -25.6, 1.05), st(6.5, -31.0, -28.0, .75), st(6.75, -30.7, -28.5, .35)], 0, 0, 0, ENV, { axis: 'y', crease: .25 });
+      /* shadow line down each valley between the ribs */
+      for (let i = 2; i < n; i += 2) for (const s of [-1, 1]) { const u = i / n, q = (z0, z1) => z0 + (z1 - z0) * u; rod(b, [s * .27, 3.9, q(-31.2, -25.5)], [s * .195, 6.5, q(-31.0, -28.0)], .1, .06, RIB); rod(b, [s * .335, 1.6, q(-31.3, -22.9)], [s * .27, 3.95, q(-31.2, -25.5)], .1, .06, RIB); } });
+    b.lathe([[5.06, -17.2], [4.09, -21.2]].reverse(), 0, 0, 0, 't', { seg: 32 });
     /* load patches, lines gathering under the belly, valve boxes */
     for (const s of [-1, 1]) for (const z of [-7, -11, -15]) { const r = z === -15 ? 5.35 : 5.6, a = .25, p = [s * Math.cos(a) * r, -Math.sin(a) * r, z]; bar(b, p, [s * 1.2, -6.4, -10.5], .035, LINE, 4); b.cyl(.28, .06, p[0], p[1], p[2], ENV2, { rz: HP, seg: 8 }); } S2(s => bx(b, .3, .6, .4, s * 5.72, .4, -8.2, ENV2, .04));
   });
