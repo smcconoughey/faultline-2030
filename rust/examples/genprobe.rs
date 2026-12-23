@@ -1,5 +1,5 @@
 //! Bots under every general, each against every general of another nation:
-//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds]`
+//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds] [only,these,generals]`
 use faultline_core::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -26,6 +26,10 @@ fn main() {
                 pairs.push((a.clone(), gens[b * 3 + (i + b + s) % 3].clone(), s as u32));
             }
         }
+    }
+    // With a list, only the matches one of them plays in.
+    if let Some(list) = std::env::args().nth(3) {
+        pairs.retain(|(a, b, _)| list.split(',').any(|w| a.0.starts_with(w) || b.0.starts_with(w)));
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let tallies: Mutex<BTreeMap<String, Tally>> = Mutex::default();

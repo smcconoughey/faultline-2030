@@ -136,14 +136,14 @@ export const OPENING = {
     plan: 'A Humvee with a recon drone is already in the field. For the first five minutes Humvees cost 30% less, drones 30% less, and the Airfield goes up 30% faster for 25% less, but tanks cost 20% more. See first, mark, then strike.',
     units: [{ id: 'c_humvee', kit: 'scout' }, { id: 'c_ranger' }],
     mods: { cost: { c_humvee: .7, drone: .7, airfield: .75, tank: 1.2 }, time: { airfield: .7 } },
-    armyW: { c_humvee: 3, c_ranger: 1.3, c_abrams: .4, c_apache: 1.6, c_reaper: 1.5 },
+    armyW: { c_humvee: 1.6, c_ranger: 1.3, c_bradley: 1.4, c_abrams: .8, c_apache: 1.6, c_reaper: 1.5 },
   },
   meridian: {
     secs: 300, win: 'You win by staying together.',
     plan: 'A Command Track rolls out with your builder. For the first five minutes infantry trains 30% faster for 10% less, and air defense, guns and HQ-9 sites alike, costs 20% less. Keep the mass around the Command Track and under the umbrella.',
     units: [{ id: 'm_command' }],
     mods: { cost: { inf: .9, aa: .8 }, time: { inf: .7 } },
-    armyW: { m_conscript: 2, m_command: 2.5, m_tunguska: 1.6, m_t90: .7 },
+    armyW: { m_conscript: 2, m_command: 1.3, m_tunguska: 1.1, m_btr: 1.3 },
   },
   ashfall: {
     secs: 300, win: 'You win by being everywhere.',
