@@ -996,6 +996,8 @@ impl Fx {
             // smoke plumes billow organically and blast scorch marks never repeat.
             let spin = if seed > 0.5 { 0.42 } else { -0.42 };
             let rot = seed * std::f32::consts::TAU + if p.kind == Kind::Smoke { p.age * spin } else { 0.0 };
+            // Embers in a crater die down in the same time however long it lasts.
+            let t = if p.kind == Kind::Disc && !p.add { (p.age / 180.0).min(1.0) } else { t };
             out.push(Sprite { pos: [p.p.x, p.p.y, p.p.z, size], col, axis, side: [rot, t, 0.0, seed] });
         }
         out

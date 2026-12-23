@@ -228,6 +228,8 @@ pub struct Strikes {
     /// Pending effects already tied to a power.
     seen: HashSet<(u64, i64, i64)>,
     drones: HashSet<EntityId>,
+    /// Burning ground and when it caught.
+    lit: Vec<((i32, i32), f32)>,
     /// Colour of this map's earth when it flies (sRGB).
     pub soil: Option<[f32; 3]>,
     now: f32,
@@ -729,15 +731,25 @@ impl Strikes {
 
     /// Ground still burning after a strike, for as long as it does harm.
     fn fires(&mut self, fx: &mut Fx, v: &View, dt: f32) {
+        self.lit.retain(|l| v.g.zones.iter().any(|z| (z.x, z.z) == l.0));
         let seen: Vec<_> = v.g.zones.iter().filter(|z| (v.sees)(z.x as f32 / 1000.0, z.z as f32 / 1000.0)).collect();
         let share = (10.0 / seen.len().max(1) as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
         for z in seen {
             let (x, zz, r) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0, z.r as f32 / 1000.0);
             let left = z.until.saturating_sub(v.g.tick) as f32 / TPS;
-            let k = share * (left / 4.0).clamp(0.15, 1.0) * dt;
+            // The blast itself comes first; the ground catches after it.
+            let key = (z.x, z.z);
+            let since = match self.lit.iter().find(|l| l.0 == key) {
+                Some(l) => v.now - l.1,
+                None => {
+                    self.lit.push((key, v.now));
+                    0.0
+                }
+            };
+            let k = share * (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
             // Fixed hot spots, each feeding its own flame, so it burns in
             // patches that stay put instead of sparkling all over.
-            let n = ((r * 1.7) as usize).clamp(5, 16);
+            let n = ((r * 1.1) as usize).clamp(5, 12);
             let spot = |i: usize| {
                 let (a, d) = (i as f32 * 2.4 + x, ((i as f32 + 0.5) / n as f32).sqrt() * r * 0.9);
                 let (px, pz) = (x + a.cos() * d, zz + a.sin() * d);
@@ -747,9 +759,9 @@ impl Strikes {
                 let big = 0.7 + 0.6 * hash(i, z.x.unsigned_abs() as usize);
                 for _ in 0..fx.often(k * 9.0) {
                     let p = spot(i) + Vec3::new(fx.rnd(-0.5, 0.5), 0.0, fx.rnd(-0.5, 0.5));
-                    let (l, s) = (fx.rnd(0.5, 0.95), fx.rnd(1.9, 2.9) * big);
+                    let (l, s) = (fx.rnd(0.5, 0.95), fx.rnd(2.2, 3.4) * big);
                     let up = Vec3::new(fx.rnd(0.0, 0.8), fx.rnd(2.2, 4.2) * big, fx.rnd(-0.2, 0.3));
-                    fx.fire(p + Vec3::Y * s * 0.3, up, l, s, s * 0.55, 0.8, 0.3, 0.8);
+                    fx.fire(p + Vec3::Y * s * 0.3, up, l, s, s * 0.45, 0.62, 0.25, 0.7);
                 }
                 for _ in 0..fx.often(k * 0.7) {
                     let l = fx.rnd(2.8, 4.6);
@@ -1010,7 +1022,7 @@ impl Kit<'_> {
             let v = self.round() * r * self.rnd(0.05, 0.4) + Vec3::new(0.5, self.rnd(0.22, 0.62) * r + 1.0, 0.2);
             let (l, s1) = (life * self.rnd(0.7, 1.3), r * self.rnd(1.2, 1.9));
             let y = self.rnd(0.1, 0.5) * r;
-            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [shade, shade * 0.97, shade * 0.94], 1.7, 0.05, 0.75);
+            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [shade, shade * 0.97, shade * 0.94], 1.25, 0.05, 0.75);
         }
     }
 
@@ -1435,9 +1447,9 @@ impl Strikes {
             Act::Erupt => {
                 k.flash(p, r, [1.0, 0.78, 0.46]);
                 k.dome(p, r * 0.7, 0.26, 0.35);
-                k.column(p, r * 0.26, r * 2.1, 17);
                 k.clods(p, r * 1.35, 20);
                 k.fire(p, r * 0.5, 12, 1.1, 2.0, 1.0, Vec3::ZERO);
+                k.column(p, r * 0.26, r * 2.1, 17);
                 k.smoke(p, r * 0.75, 10, 0.17, 7.0);
                 k.wall(p, r, 20, 3.2, 0.55);
                 k.haze(p, r * 1.1, 8);
@@ -1447,8 +1459,8 @@ impl Strikes {
             Act::Main => {
                 k.flash(p, r, [1.0, 0.8, 0.52]);
                 k.shock(p, r, 0.36, 0.9);
-                k.column(p, r * 0.16, r * 1.7, 11);
                 k.fire(p, r * 0.44, 9, 0.8, 1.6, 1.0, fwd * r * 0.4);
+                k.column(p, r * 0.16, r * 1.7, 11);
                 k.clods(p, r * 1.2, 12);
                 k.wall(p, r, 15, 2.3, 0.48);
                 k.smoke(p, r * 0.6, 6, 0.17, 5.0);
