@@ -23,6 +23,7 @@ mod debrief;
 mod dressing;
 mod firewall;
 mod fx;
+mod glyph;
 mod gait;
 mod hosting;
 mod hud;
@@ -33,11 +34,13 @@ mod menu;
 mod meter;
 mod observe;
 mod replays;
+mod post;
 mod prefs;
 mod props;
 mod saves;
 mod soundscape;
 mod soundtrack;
+mod spread;
 mod strikes;
 mod theme;
 mod people;
@@ -53,6 +56,13 @@ fn main() -> eframe::Result {
     let mut wgpu_options = eframe::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
         setup.power_preference = eframe::egui_wgpu::wgpu::PowerPreference::HighPerformance;
+        // GPU timers, where there are any, steer the resolution (post.rs).
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut d = base(adapter);
+            d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            d
+        });
         #[cfg(target_os = "windows")]
         {
             // GL last, for machines whose driver has neither DX12 nor Vulkan.

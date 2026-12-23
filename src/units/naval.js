@@ -6,6 +6,7 @@ import { HP, PI } from '../util.js';
 import { F } from '../data.js';
 import { RUB, STEEL } from './common.js';
 import { deckhand } from './people.js';
+import { SHIPS2 } from './ships2.js';
 
 /* naval paints: [hex, team, camo, metal, emissive, rough] */
 const HAZE = [0x8f979e, 0, 0, .25, 0, .58], HAZE2 = [0x7b838a, 0, 0, .25, 0, .6], DECK = [0x45494e, 0, 0, .1, 0, .92];
@@ -173,13 +174,6 @@ function yard(b, x, y, z, w, col) {
   b.box(w, .03, .05, x, y, z, col); b.box(w * .1, .05, .08, x, y - .02, z, col);
   b.sym(s => { b.cyl(.006, .2, x + s * w * .46, y + .1, z, METAL, { seg: 3 }); b.box(.04, .03, .04, x + s * w * .32, y - .03, z, col); });
 }
-/* torpedo-shaped submarine hull: length L, radius R, centre depth yc; returns nothing */
-function subHull(b, L, R, yc, col, o = {}) {
-  const nose = o.nose ?? .12, tail = o.tail ?? .32, h = L / 2;
-  const pr = [[.001, -h], [R * .12, -h + L * .02], [R * .45, -h + L * tail * .35], [R * .82, -h + L * tail * .75], [R, -h + L * tail], [R, h - L * nose], [R * .9, h - L * nose * .55], [R * .65, h - L * nose * .22], [R * .3, h - L * .012], [.001, h]];
-  b.lathe(pr, 0, yc, 0, col, { seg: 26, sy: o.sy });
-}
-
 /* ----------------------------------------------------------------- ships */
 const SHIPS = {
   /* Mark VI patrol boat: long deep-V hull with a fine raked bow, a faceted deckhouse well forward with a band of windows,
@@ -264,60 +258,6 @@ const SHIPS = {
     b.meta.muzzle = [0, fb + .18, 4.8]; b.meta.recoil = .1; b.part('body');
     helodeck(b, fb, -4.4, 1.5, 1.6); marks(b, dk, 3.0, 1000); ensign(b, 0, fb + 1.85, -1.55, .5);
   },
-  /* Virginia attack submarine: a long black back awash, the sail well forward with its leading-edge fillet, the upper rudder aft */
-  virginia(b, f) {
-    const L = 9.2, R = .5, dark = [0x1e2124, 0, 0, .25, 0, .42], dk2 = [0x2a2e32, 0, 0, .2, 0, .5];
-    subHull(b, L, R, -.32, dark, { nose: .1, tail: .34 });
-    const zs = L / 2 - 2.6;
-    house(b, [[.15, -.7], [.15, .4], [.1, .62], [0, .7], [-.1, .62], [-.15, .4], [-.15, -.7]], [[.12, -.62], [.12, .36], [.08, .54], [0, .6], [-.08, .54], [-.12, .36], [-.12, -.62]], .05, .95, dark, { z: zs });
-    b.loft([{ at: zs + .55, pts: S.mirror([[.15, .05], [.15, .3]]) }, { at: zs + 1.1, pts: S.mirror([[.08, .05], [.02, .12]]) }], 0, 0, 0, dark);
-    b.box(.24, .03, 1.3, 0, .955, zs - .05, dk2);
-    b.cyl(.022, .55, -.04, 1.2, zs - .1, METAL, { seg: 6 }); b.cyl(.035, .4, .05, 1.12, zs - .35, METAL, { seg: 6 }); b.box(.07, .09, .14, .05, 1.34, zs - .35, BLACK);
-    b.box(.16, .04, .5, 0, .97, zs + .1, TEAMC);
-    b.box(.025, .55, .55, 0, .02, -L / 2 + .45, dark, { rx: .22 });
-    for (let i = 0; i < 8; i++) b.box(.12, .006, .12, 0, .19, zs - 1.2 - i * .2, dk2);
-    b.meta.sub = 1;
-  },
-  /* Astute: fatter hull riding higher, a long sail with a rounded, raked leading edge on a big fillet, hydroplanes on the hull */
-  astute(b, f) {
-    const L = 9, R = .56, dark = [0x1b1d1f, 0, 0, .2, 0, .5], dk2 = [0x2b2f33, 0, 0, .2, 0, .55];
-    subHull(b, L, R, -.33, dark, { nose: .13, tail: .3 });
-    const zs = L / 2 - 2.9;
-    b.loft([[-.7, .14, .02], [-.5, .15, .82], [.15, .15, .86], [.35, .14, .78], [.5, .1, .55], [.6, .06, .3], [.75, .02, .12]].map(([z, w, h]) => ({ at: zs + z, pts: S.rr(w * 2, h, .05, .1 + h / 2) })), 0, 0, 0, dark, { crease: .6 });
-    b.loft([{ at: zs - .9, pts: S.mirror([[.04, .1], [.02, .16]]) }, { at: zs - .6, pts: S.mirror([[.17, .1], [.15, .3]]) }, { at: zs + .8, pts: S.mirror([[.17, .1], [.15, .3]]) }, { at: zs + 1.3, pts: S.mirror([[.04, .1], [.02, .14]]) }], 0, 0, 0, dark);
-    b.box(.26, .025, 1.1, 0, .97, zs - .2, dk2); b.box(.16, .04, .5, 0, .99, zs - .1, TEAMC);
-    b.cyl(.025, .5, 0, 1.2, zs - .3, METAL, { seg: 6 }); b.cyl(.04, .35, .06, 1.12, zs - .1, METAL, { seg: 6 });
-    b.sym(s => b.box(.45, .025, .22, s * .45, .02, L / 2 - 1.6, dark, { rz: s * .05 }));
-    b.box(.025, .55, .5, 0, .02, -L / 2 + .45, dark, { rx: .25 });
-    b.meta.sub = 1;
-  },
-  /* Improved Kilo: tear-drop hull under a broad flat casing pierced by flood holes, a long low sail amidships, blunt rounded bow */
-  kilo(b, f) {
-    const L = 7.4, R = .62, dark = [0x232528, 0, 0, .2, 0, .55], cas = [0x2c2f32, 0, 0, .2, 0, .62], red = [0x6a2e28, 0, 0, .1, 0, .8];
-    subHull(b, L, R, -.42, dark, { nose: .22, tail: .3 });
-    b.loft([[-.48, .04, .08], [-.38, .2, .16], [-.2, .3, .2], [.25, .3, .2], [.38, .25, .18], [.46, .14, .12], [.5, .02, .04]].map(([t, w, h]) => ({ at: t * L, pts: S.rr(w * 2, h, .06, .1 + h / 2 - .1) })), 0, 0, 0, cas, { crease: .6 });
-    b.sym(s => { for (let i = 0; i < 14; i++) b.box(.006, .04, .12, s * .305, .06, -2.4 + i * .36, BLACK); });
-    const zs = .2;
-    house(b, plan(.36, 1.7, zs, .5, .2), plan(.28, 1.5, zs - .05, .4, .15), .15, .78, dark);
-    b.box(.28, .02, 1.45, 0, .79, zs - .1, cas); b.box(.16, .03, .4, 0, .81, zs + .1, TEAMC);
-    b.cyl(.025, .45, -.05, 1.0, zs - .3, METAL, { seg: 6 }); b.cyl(.04, .3, .06, .93, zs - .1, METAL, { seg: 6 });
-    b.box(.025, .5, .5, 0, .05, -L / 2 + .35, dark, { rx: .28 });
-    b.sym(s => b.box(.4, .02, .2, s * .45, -.05, L / 2 - .8, dark));
-    b.sym(s => { b.box(.012, .06, .06, s * .3, .12, L / 2 - 1.3, LINE); b.box(.012, .06, .06, s * .3, .12, -1.8, LINE); });
-    b.meta.sub = 1;
-  },
-  /* Sang-O: small coastal boat with a deck casing like a trawler's, a squat box sail with windows, rust-streaked green */
-  sango(b, f) {
-    const L = 6.0, R = .44, grn = [0x48523e, 0, 0, .15, 0, .75], rs = [0x6e4a34, 0, 0, .1, 0, .85];
-    subHull(b, L, R, -.3, grn, { nose: .2, tail: .3 });
-    b.loft([[-.48, .03, .08], [-.38, .16, .14], [.3, .2, .16], [.44, .12, .12], [.5, .02, .04]].map(([t, w, h]) => ({ at: t * L, pts: S.rr(w * 2, h, .04, .08 + h / 2 - .08) })), 0, 0, 0, grn, { crease: .6 });
-    b.sym(s => b.box(.01, .04, L * .7, s * .21, .05, 0, rs));
-    house(b, plan(.32, .8, .4, .12, .05), plan(.28, .7, .38, .1, .04), .14, .62, grn);
-    for (let i = 0; i < 3; i++) b.box(.006, .06, .08, .165, .5, .55 - i * .14, GLASS); b.box(.18, .06, .006, 0, .5, .79, GLASS);
-    b.box(.3, .02, .72, 0, .63, .38, rs); b.cyl(.02, .4, 0, .84, .3, METAL, { seg: 5 }); b.box(.12, .03, .3, 0, .655, .4, TEAMC);
-    b.box(.02, .42, .4, 0, .02, -L / 2 + .3, grn, { rx: .25 });
-    b.meta.sub = 1;
-  },
   /* Maritime militia trawler: blue hull with rust streaks, high bow, white wheelhouse, gantry and net drum aft, water cannon and a deck gun */
   trawler(b, f) {
     const hullC = [0x37607a, 0, 0, .15, 0, .75], L = 5.4, B = 1.35, fb = .5;
@@ -335,29 +275,6 @@ const SHIPS = {
     gun(b, 0, dk(2.0)[1], 1.95, .14, .55, [0x4a5a3a, 0, 0, .2, 0, .7]);
     b.sym(s => { for (const z of [-1.0, -.2, .6]) b.torus(.09, .035, s * (dk(z)[0] + .03), fb * .7, z, [0x1a1a1b, 0, 0, 0, 0, .9], { ry: HP, seg: 10 }); }); anchors(b, dk, 2.2, .7);
     marks(b, dk, 1.3, 31); ensign(b, 0, fb + .92, -.75, .4);
-  },
-  /* Type 022 Houbei: wave-piercing catamaran in sea-green camouflage, angular superstructure, AK-630 forward, YJ-83 canisters aft */
-  houbei(b, f) {
-    const c1 = [0x8a9fb2, 0, 0, .15, 0, .6], c2 = [0xd4dbe0, 0, 0, .1, 0, .6], c3 = [0x2c4c84, 0, 0, .15, 0, .6], L = 4.6, fb = .46;
-    b.sym(s => {
-      b.loft([{ at: -L / 2, pts: S.mirror([[.04, -.28], [.22, -.2], [.26, 0], [.26, fb]]) }, { at: L * .15, pts: S.mirror([[.04, -.32], [.2, -.24], [.24, 0], [.24, fb]]) }, { at: L * .42, pts: S.mirror([[.02, -.18], [.1, -.1], [.12, .05], [.14, fb + .05]]) }, { at: L / 2 + .1, pts: S.mirror([[.005, -.02], [.01, 0], [.01, .1], [.02, fb + .08]]) }], s * .55, 0, 0, c1, { crease: .5 });
-      b.loft([{ at: -L / 2, pts: S.mirror([[.04, -.1], [.27, -.06], [.27, .06]]) }, { at: L * .42, pts: S.mirror([[.02, -.06], [.13, -.04], [.13, .06]]) }], s * .55, 0, 0, BOOT, { crease: .5 });
-    });
-    house(b, [[.82, -2.3], [.82, 1.1], [.3, 2.2], [-.3, 2.2], [-.82, 1.1], [-.82, -2.3]], [[.78, -2.25], [.78, 1.05], [.28, 2.1], [-.28, 2.1], [-.78, 1.05], [-.78, -2.25]], fb - .05, fb + .12, c1);
-    b.box(1.58, .02, .9, 0, fb + .13, 1.2, c3); b.box(.7, .021, 1.4, .3, fb + .13, -1.0, c2);
-    house(b, plan(1.1, 2.0, -.2, .55, .1), plan(.7, 1.6, -.3, .35, .08), fb + .12, fb + .55, c2);
-    house(b, plan(.7, 1.6, -.3, .35, .08), plan(.46, 1.0, -.4, .2, .05), fb + .55, fb + .8, c1);
-    b.box(.5, .2, .9, .2, fb + .35, -.6, c3, { bevel: .03 }); panes(b, .5, fb + .68, .38, 4, .7, .08);
-    b.part('radar', [0, fb + 1.0, -.45]); b.box(.42, .12, .05, 0, fb + 1.0, -.45, c3); b.part('body'); b.cyl(.04, .25, 0, fb + .85, -.45, METAL, { seg: 6 });
-    b.sym(s => { for (const [i, z] of [[0, -1.35], [1, -1.85]]) { b.box(.28, .24, .85, s * (.3 + i * .02), fb + .3, z, c3, { rx: -.14, bevel: .04 }); b.box(.22, .18, .02, s * (.3 + i * .02), fb + .36, z + .43, BLACK, { rx: -.14 }); } b.box(.02, .09, .55, s * .82, fb - .05, .8, TEAMC); });
-    b.part('turret', [0, fb + .13, 1.45]); b.cyl(.14, .14, 0, fb + .2, 1.45, c2, { seg: 12 }); b.sph(.12, 0, fb + .27, 1.45, c2, { half: 1, seg: 12 });
-    b.part('barrel', [0, fb + .3, 1.55], 'turret'); b.cyl(.04, .4, 0, fb + .3, 1.75, METAL, { rx: HP, seg: 8 }); b.part('body');
-    b.meta.muzzle = [0, fb + .4, -1.8]; ensign(b, 0, fb + .8, -.8, .4);
-    /* the blue-and-white 'sea' camouflage: blotches on the outer hull sides and the deckhouse flanks */
-    const SPL = [[-1.9, .14, .5, .16, c3], [-1.3, .3, .4, .14, c2], [-.7, .12, .7, .2, c3], [.0, .28, .45, .16, c2], [.5, .1, .55, .18, c3], [1.1, .26, .4, .14, c2], [1.6, .14, .35, .12, c3]];
-    b.sym(s => { for (const [z, y, w, h, c] of SPL) { b.box(.012, h, w, s * .812, y, z, c); b.box(.012, h * .6, w * .5, s * .812, y + h * .55, z + w * .3, c); } });
-    const SPH = [[-.9, .25, .4, .14, c3], [-.4, .32, .35, .12, c2], [.15, .22, .45, .16, c3], [.55, .34, .3, .1, c2]];
-    b.sym(s => { for (const [z, y, w, h, c] of SPH) b.box(.012, h, w, s * (.53 - (y - .12) * .5), fb + y, z, c, { rz: s * .45 }); });
   },
   /* Type 45 Daring: high flared bow, 4.5-inch Mk 8, 48 Sylver cells, a slab-sided bridge under the tall Sampson spire, a black
      foremast, the S1850M on its own sloped tower, a broad low funnel, hangar and a long flight deck */
@@ -577,25 +494,6 @@ const SHIPS = {
     b.sym(s => digits(b, 706, s * (dk(.9)[0] + .012), fb * .52, .9, s, .14)); b.sym(s => b.box(.02, .06, .4, s * (dk(.3)[0] + .01), fb * .6, -.4, TEAMC));
     ensign(b, 0, y0, -2.0, .42);
   },
-  /* Nongo: stealthy faceted corvette, a slab-sided bridge with a pole mast, an AK-630-type gun forward, four angled missile
-     launchers aft and a second gun on the quarterdeck */
-  nongo(b, f) {
-    const [p, p2] = NAVY[f], L = 4.8, B = 1.0, fb = .36;
-    const dk = hull(b, L, B, fb, .28, p, { st: BOAT, edge: p2, tumble: 1, rake: .05 });
-    const y0 = fb;
-    house(b, plan(.9, 1.7, .15, .4, .2), plan(.6, 1.3, .05, .25, .12), y0, y0 + .48, p);
-    house(b, plan(.6, .8, .2, .2, .08), plan(.44, .56, .15, .12, .05), y0 + .48, y0 + .72, p2);
-    panes(b, .4, y0 + .6, .55, 4, .6, .08);
-    b.cyl(.035, .7, 0, y0 + 1.05, .05, p2, { seg: 6, rt: .5 }); yard(b, 0, y0 + 1.05, .05, .5, p2); radar(b, 0, y0 + 1.25, .05, .34, p2);
-    b.part('turret', [0, dk(1.55)[1], 1.55]); b.cyl(.14, .14, 0, dk(1.55)[1] + .07, 1.55, p2, { seg: 12 }); b.sph(.12, 0, dk(1.55)[1] + .14, 1.55, p2, { half: 1, seg: 12 });
-    b.part('barrel', [0, dk(1.55)[1] + .17, 1.65], 'turret'); b.cyl(.035, .36, 0, dk(1.55)[1] + .17, 1.83, METAL, { rx: HP, seg: 8 }); b.part('body');
-    b.meta.muzzle = [0, y0 + .4, -1.2];
-    b.sym(s => { for (let i = 0; i < 2; i++) { b.box(.2, .18, .7, s * (.2 + i * .02), y0 + .2 + i * .02, -1.2 - i * .1, p2, { rx: -.2, bevel: .02 }); b.box(.16, .14, .02, s * (.2 + i * .02), y0 + .28 + i * .02, -.86 - i * .1, BLACK, { rx: -.2 }); } });
-    b.cyl(.1, .1, 0, y0 + .05, -1.95, p2, { seg: 10 }); b.cyl(.025, .26, 0, y0 + .12, -1.8, METAL, { rx: HP, seg: 6 });
-    rails(b, dk, -2.3, -1.4, { h: .08 });
-    b.sym(s => digits(b, 61, s * (dk(.9)[0] + .012), fb * .5, .9, s, .16)); b.sym(s => b.box(.02, .07, .5, s * (dk(1.2)[0] + .012), fb * .6, 1.4, TEAMC, { ry: -s * .14 }));
-    ensign(b, 0, y0 + .72, -.2, .4);
-  },
   /* Chaho: small steel gunboat, low bridge forward, a 40-tube rocket launcher amidships that trains on its 'turret',
      14.5 mm twin mounts fore and aft */
   chaho(b, f) {
@@ -661,16 +559,6 @@ const SHIPS = {
     }
     b.part('body');
     ensign(b, 0, dk(-2.6)[1], -2.6, .5);
-  },
-  /* Explosive drone boat: low black angular hull like a sea drone, charge bulge, antenna mast and a satcom dish */
-  dboat(b, f) {
-    const L = 2.3, fb = .18, dark = [0x2a3034, 0, 0, .2, 0, .6];
-    hull(b, L, .58, fb, .12, dark, { st: [[-.5, .9, .88, 1, .5], [-.2, 1, .96, 1, .9], [.15, .86, .7, 1.05, .9], [.35, .5, .3, 1.1, .6], [.5, .04, .02, 1.15, .1]], deck: [0x384046, 0, 0, .2, 0, .6], edge: dark });
-    house(b, plan(.36, 1.1, .1, .25, .06), plan(.24, .9, .05, .15, .04), fb, fb + .16, [0x46524a, 0, 0, .1, 0, .8]);
-    b.box(.2, .03, .3, 0, fb + .175, .4, [0xd04020, 0, 0, 0, .25, .6]);
-    b.cyl(.01, .45, .06, fb + .35, -.65, METAL, { seg: 4 }); b.cyl(.01, .35, -.06, fb + .3, -.7, METAL, { seg: 4 }); b.cyl(.08, .02, 0, fb + .2, -.35, WHITE, { seg: 12 }); b.box(.04, .06, .04, 0, fb + .16, -.35, BLACK);
-    b.box(.18, .1, .16, 0, fb + .02, -1.12, BLACK);
-    b.sym(s => b.box(.015, .05, .5, s * .29, fb * .5, .35, TEAMC));
   },
 };
 
@@ -802,9 +690,9 @@ const cache = new Map();
 export function shipModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {};
-  (SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
+  (SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
   m = b.build(); cache.set(def.id, m); return m;
 }
 
-export const NAVAL_SHIPS = Object.keys(SHIPS);
-export { boat, crew };
+export const NAVAL_SHIPS = [...Object.keys(SHIPS), ...Object.keys(SHIPS2)];
+export { boat, crew, hull, house, plan, panes, digits, ensign, array, vls, rail, rails, yard, radar, gun, ciws, rafts, NAVY, BOAT };

@@ -220,7 +220,7 @@ vec3 camoAt(vec3 o){float pat=floor(uCamoS/10.),k=uCamoS-pat*10.;
 if(pat<.5)return mix(uA,mix(uB,uC,smoothstep(.55,.7,fb3(o*k*1.6+31.))),.5*smoothstep(.42,.6,fb3(o*k+11.)));
 if(pat<1.5){vec3 q=floor(o*7.+.013)/7.;float a=fb3(q*k*1.5+11.),b=fb3(q*k*2.1+31.);vec3 c=mix(uA,uB,step(.5,a));return mix(c,uC,step(.55,b));}
 if(pat<2.5){float w=fb3(o*.5+5.)*3.2,b=sin(o.z*1.55+o.x*.75+o.y*.9+w*2.);return mix(uA,uB,smoothstep(.12,.2,b));}
-if(pat<3.5){float a=fb3(o*k*.75+11.),b=fb3(o*k*.8+47.);vec3 c=mix(uA,uC,smoothstep(.55,.57,b));return mix(c,uB,smoothstep(.5,.52,a));}
+if(pat<3.5){float a=fb3(o*k*1.73+80.),b=fb3(o*k*1.9+77.);vec3 c=mix(uA,uC,smoothstep(.52,.54,b));return mix(c,uB,smoothstep(.5,.52,a));}
 if(pat<4.5){float a=fb3(o*k*1.3+11.);vec3 c=mix(uA,uB,smoothstep(.47,.5,a));return mix(c,uC,smoothstep(.57,.6,fb3(o*k*2.4+31.)));}
 vec3 q=floor(o*vec3(1.1,1.7,.8)+.31);float a=h31(q+3.);vec3 c=a<.45?uA:a<.72?uB:uC;return mix(c,uB,.75*smoothstep(.55,.72,fb3(o*2.6+9.)));}
 `;
