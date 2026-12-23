@@ -2053,23 +2053,20 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             ..
         } => {
             // A soldier just falls; vehicles and aircraft go up, buildings
-            // come down hard.
-            let infantry = !*building
-                && catalog_id
-                    .as_deref()
-                    .and_then(|id| crate::cat::cat().unit(id))
-                    .is_some_and(|d| crate::cat::s(d, "armor") == "inf");
-            at(
-                if infantry {
-                    Sfx::Fallen
-                } else if *building {
-                    Sfx::Collapse
-                } else {
-                    Sfx::Kill
-                },
-                p.0,
-                p.1,
-            );
+            // come down hard. Drones and field works make less of it.
+            let c = crate::cat::cat();
+            let d = catalog_id.as_deref().and_then(|id| if *building { c.building(id) } else { c.unit(id) });
+            let small = d.is_some_and(|d| crate::cat::s(d, "mk") == "drone" || !d["field"].is_null() || !d["mine"].is_null());
+            let s = if d.is_some_and(|d| crate::cat::s(d, "armor") == "inf") {
+                Sfx::Fallen
+            } else if small {
+                Sfx::Boom
+            } else if *building {
+                Sfx::Collapse
+            } else {
+                Sfx::Kill
+            };
+            at(s, p.0, p.1);
         }
         GameEvent::CargoDropped { owner, .. } => {
             if mine(*owner) {

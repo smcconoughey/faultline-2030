@@ -332,3 +332,22 @@ pub fn impact(tick: u64, x: i32, z: i32) -> Option<Sfx> {
     let d = |s: &&Strike| i64::from(s.x - x).pow(2) + i64::from(s.z - z).pow(2);
     l.iter().filter(|s| (s.from..=s.until).contains(&tick)).min_by_key(|s| d(s)).filter(|s| d(s) < 45_000i64.pow(2)).map(|s| s.hit)
 }
+
+/* ---------- credits ---------- */
+
+pub const CREDITS_NOTE: &str = "Cut, layered and mixed from these recordings, all changed from the originals. The appearance of U.S. Department of War (DoW) visual information does not imply or constitute DoW endorsement.";
+
+/// [title, by, licence, page] of every recording the effects are made from,
+/// from the tables in AUDIO_CREDITS.md.
+pub fn credits() -> Vec<[&'static str; 4]> {
+    include_str!("../../../AUDIO_CREDITS.md")
+        .lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split('|').map(str::trim).collect();
+            let page = c.get(4).filter(|p| p.starts_with("https"))?;
+            // "[CC0 1.0](https://...)" reads as "CC0 1.0".
+            let lic = c[3].trim_start_matches('[').split(']').next()?;
+            Some([c[1], c[2], lic, *page])
+        })
+        .collect()
+}

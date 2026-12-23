@@ -4,7 +4,7 @@
 Each sound is cut from field recordings (AUDIO_CREDITS.md lists every
 source), cleaned, layered with a little synthesis where a camera microphone
 could not hold the blast, and set to its place in the mix by measured
-loudness (LEVEL below, in LUFS). Far versions are the near ones as the land
+loudness (SOUNDS below, in LUFS). Far versions are the near ones as the land
 returns them: no crack, a long dull roll.
 
     pip install numpy scipy
@@ -56,7 +56,7 @@ def read(sid, t0, dur, ch=1):
     t0 = max(t0, 0.0)
     af = f"pan=mono|c0=0.5*c0+0.5*c1," if ch == 1 else ""
     raw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-ss", f"{t0:.4f}", "-t", f"{dur:.4f}", "-i", where(sid),
+        ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.4f}", "-t", f"{dur:.4f}", "-i", where(sid),
          "-af", f"aformat=channel_layouts=stereo,{af}aresample={R}", "-f", "f32le", "-"],
         capture_output=True, check=True).stdout
     x = np.frombuffer(raw, "<f4").astype(np.float64)
@@ -152,6 +152,13 @@ def quiet(x, noise, k=1.6, floor=0.05):
     return fit(y, len(x) / R)
 
 
+def tail(x):
+    """Out over the last quarter, so a take never stops dead."""
+    k = len(x) // 4
+    x[-k:] *= np.cos(np.linspace(0, np.pi / 2, k)) ** 2
+    return x
+
+
 def cut(spec, dur, rate=1.0, clean=True, snap=True):
     """`id@seconds`: a mono take, found by its onset, cleaned of background."""
     sid, t = spec.rsplit("@", 1)
@@ -169,15 +176,26 @@ def cut(spec, dur, rate=1.0, clean=True, snap=True):
     if clean:
         x = quiet(x, pre)
     y = x[max(on - n(0.002), 0):]
-    return fit(norm(pitch(y, rate)[:n(dur)]), dur)
+    return tail(fit(norm(pitch(y, rate)[:n(dur)]), dur))
+
+
+_clips = {}
 
 
 def clip(sid, dur, rate=1.0, t0=0.0):
     """A pack sound from its start."""
+    used.add(sid)
+    k = (sid, dur, rate, t0)
+    if k not in _clips:
+        _clips[k] = trimmed(*k)
+    return _clips[k].copy()
+
+
+def trimmed(sid, dur, rate, t0):
     x = read(sid, t0, dur * rate + 0.05)
     e = np.abs(x)
     i = int(np.argmax(e > 0.06 * e.max()))
-    return fit(norm(pitch(hp(x[max(i - n(0.002), 0):], 30), rate)[:n(dur)]), dur)
+    return tail(fit(norm(pitch(hp(x[max(i - n(0.002), 0):], 30), rate)[:n(dur)]), dur))
 
 
 def fall(x, hold, tau):
@@ -260,7 +278,7 @@ MORTAR = ["846187@3.62", "846187@10.53", "846187@16.41", "919069@12.34", "919069
 HIMARS = ["909031@77.34", "909031@90.48", "909031@102.44", "909031@111.2", "909031@117.7", "913577@76.14"]
 PATRIOT = ["975591@0.69", "975591@9.81", "975591@21.01", "975591@30.44"]
 SM = ["975009@5.42", "975009@24.48", "975009@42.68", "902897@22.73"]
-ATGM = ["914893@204.32", "914893@211.95", "741813@183.98", "985440@144.5"]
+ATGM = ["914893@204.32", "914893@211.95", "992405@84.09", "985440@144.5"]
 BLAST = ["925976@66.64", "955635@19.57", "955635@52.81", "bang:cannon_01@0", "bang:cannon_03@0", "bang:bang_04@0"]
 
 
@@ -323,14 +341,14 @@ def tank_gun(i):
     x = fall(cut(TANK[i], 1.2), 0.09, 0.2)
     y = norm(fit(x, s)) + snapfront(s, 1.6, 0.004) + sub(s, 74, 30, 0.3, 0.95)
     y += lp(white(s), 420, 3) * swell(s, 0.004, 0.16) * 2.4
-    return land(drive(y, 2.0), s, 0.5, 0.75, 1100, 0.15)
+    return land(drive(y, 1.5), s, 0.5, 0.75, 1100, 0.15)
 
 
 def cannon(i):
     s = 1.9
     x = fall(cut((TANK + ["343997@32.87"])[[3, 5, 1, 4][i]], 0.9, 1.22), 0.06, 0.12)
     y = norm(fit(x, s)) + snapfront(s, 1.2) + sub(s, 100, 44, 0.16, 0.8) + lp(white(s), 650, 3) * swell(s, 0.003, 0.09) * 1.6
-    return land(drive(y, 1.8), s, 0.4, 0.45, 1400, 0.12)
+    return land(drive(y, 1.4), s, 0.4, 0.45, 1400, 0.12)
 
 
 def artillery(i):
@@ -338,7 +356,7 @@ def artillery(i):
     x = fall(cut(HOW[i], 1.6), 0.25, 0.4)
     y = norm(fit(x, s)) + snapfront(s, 0.9, 0.004) + sub(s, 62, 26, 0.38, 1.0)
     y += lp(white(s), 300, 3) * swell(s, 0.008, 0.26) * 2.6
-    return land(drive(y, 1.8), s, 0.6, 1.0, 900, 0.2)
+    return land(drive(y, 1.4), s, 0.6, 1.0, 900, 0.2)
 
 
 def mortar(i):
@@ -390,7 +408,7 @@ def burst(spec, s, rate, hold, tau, low, depth):
     x = cut(spec, 1.4, rate) if sid.isdigit() else clip(sid, 1.4, rate)
     y = norm(fit(fall(x, hold, tau), s)) + snapfront(s, 1.0, 0.004)
     y += sub(s, low * 2.2, low, depth, 1.0) + lp(white(s), low * 9, 3) * swell(s, 0.005, depth * 0.7) * 2.3
-    return drive(y, 2.0)
+    return drive(y, 1.5)
 
 
 def explosion(i):
@@ -493,7 +511,7 @@ def reload_(i):
 
 def jet_pass(i):
     # Real passes, cut round the moment they are overhead.
-    sid, t, a, s = [("950518", 117.7, 2.1, 5.0), ("950518", 125.6, 2.2, 5.2), ("950518", 135.6, 2.6, 5.0), ("760559", 22.6, 3.2, 5.0)][i]
+    sid, t, a, s = [("950518", 117.7, 2.1, 5.0), ("950518", 125.6, 2.2, 5.2), ("950518", 135.6, 2.6, 5.0), ("760559", 22.6, 3.6, 4.6)][i]
     x = norm(hp(read(sid, t - a, s), 35))
     t_ = np.arange(len(x)) / R
     env = np.minimum(np.clip(t_ / 1.4, 0, 1) ** 1.5, np.clip((len(x) / R - t_) / 1.6, 0, 1) ** 1.4)
@@ -518,7 +536,7 @@ def launch_ballistic(i):
     s = 6.0
     a = fit(fall(cut(PATRIOT[[0, 2][i]], 2.8, 0.6), 2.6, 1.0), s)
     y = norm(a) + sub(s, 60, 24, 0.5, 1.0) + roar(s, 60, 1400, 2.2, 22, 0.15) * 1.0 + roar(s, 900, 5000, 1.1, 60, 0.05) * 0.3
-    return land(drive(y, 1.8), s, 0.5, 1.3, 800, 0.2)
+    return land(drive(y, 1.4), s, 0.5, 1.3, 800, 0.2)
 
 
 def launch_cruise(i):
@@ -567,7 +585,7 @@ def ballistic_impact(i):
     b = burst(BLAST[[1, 0, 3][i]], s - 0.09, 0.42, 0.22, 0.45, 21, 0.8)
     put(y, b, 0.09, 1.0)
     put(y, burst(BLAST[[4, 3, 5][i]], 2.5, 0.5, 0.06, 0.3, 30, 0.4), 0.16, 0.6)
-    y = land(drive(y, 1.9), s, 0.7, 1.6, 750, 0.24)
+    y = land(drive(y, 1.5), s, 0.7, 1.6, 750, 0.24)
     return y + grains(s, RUBBLE, 55, 0.7, 4.2, (0.45, 1.1), 0.12)
 
 
@@ -577,7 +595,7 @@ def hyper_impact(i):
     y = lp(nwave(s, 9, 0.0) + nwave(s, 9, 0.115) * 0.85, 5000) * 1.3
     y += hp(white(s), 1500) * (dec(s, 0.01) + dec(s, 0.01, 0.115)) * 0.5
     put(y, burst(BLAST[[2, 0, 1][i]], s - 0.3, 0.5, 0.16, 0.35, 23, 0.65), 0.29, 1.0)
-    y = land(drive(y, 2.0), s, 0.6, 1.5, 850, 0.22)
+    y = land(drive(y, 1.5), s, 0.6, 1.5, 850, 0.22)
     return y + grains(s, RUBBLE, 30, 0.8, 3.6, (0.5, 1.2), 0.1)
 
 
@@ -593,7 +611,7 @@ def kinetic_impact(i):
     put(y, clip(["break:bfh1_rock_breaking_01", "break:bfh1_rock_breaking_02", "break:bfh1_rock_breaking_03", "break:bfh1_rock_hit_01"][i], 1.4, 0.38), hitat + 0.01, 0.8)
     put(y, sub(2.0, 58, 22, 0.45, 1.0), hitat, 1.1)
     put(y, clip(HITS[i], 1.4, 0.3), hitat, 0.25)
-    y = land(drive(y, 2.2), s, 0.55, 1.2, 1300, 0.2)
+    y = land(drive(y, 1.6), s, 0.55, 1.2, 1300, 0.2)
     return y + grains(s, ROCKS, 40, 0.5, 3.2, (0.5, 1.3), 0.12)
 
 
@@ -606,7 +624,7 @@ def bunker_impact(i):
     b = lp(burst(BLAST[[3, 1][i]], 4.5, 0.36, 0.3, 0.6, 19, 1.0), 900)
     put(y, b, 0.62, 1.3)
     put(y, norm(lp(white(3.5), 110, 3)) * swell(3.5, 0.15, 1.0), 0.66, 0.9)
-    y = land(drive(y, 1.8), s, 0.5, 1.5, 500, 0.2)
+    y = land(drive(y, 1.4), s, 0.5, 1.5, 500, 0.2)
     return y + grains(s, RUBBLE, 70, 1.1, 5.0, (0.38, 0.95), 0.17, 1.2)
 
 
@@ -679,14 +697,15 @@ HELI_LOOP = ("843935", 96.0)
 JET_LOOP = ("950518", 77.0)
 DRONE_LOOP = ("994341", 159.3)
 WORKS_LOOP = ("aporee_58348_66939", 38.0)
-FOREST_T, STEPPE_T, DESERT_T, WINTER_T, TROPIC_T, TOWN_T = 113, 160, 158, 137, 32, 8
+FOREST_T, STEPPE_T, DESERT_T, WINTER_T, TROPIC_T, TOWN_T = 113, 160, 158, 137, 29.5, 28
 
 
 def even(x, k=0.7, secs=1.2):
     """Hold a take's level steady, so a loop does not breathe."""
     m = np.atleast_2d(x).mean(0)
-    e = np.sqrt(np.maximum(np.convolve(np.pad(m ** 2, n(secs) // 2, "reflect"), np.ones(n(secs)) / n(secs), "same"), 1e-9))
-    e = e[n(secs) // 2:][:len(m)]
+    w = n(secs) // 2
+    c = np.cumsum(np.pad(m ** 2, (w + 1, w), "reflect"))
+    e = np.sqrt(np.maximum((c[2 * w:] - c[:-2 * w])[:len(m)] / (2 * w), 1e-9))
     return x * (e.mean() / e) ** k
 
 
@@ -694,9 +713,21 @@ def ring(x, s, xf):
     """Cut to `s` seconds that run into their own start."""
     x = np.atleast_2d(x)
     k, L = n(xf), n(s)
+    # A drone must meet itself in step: try lengths a hair shorter.
+    m = lp(x.mean(0), 1500)
+    fits = [(np.dot(m[:k:4], m[L - d:L - d + k:4]) / np.sqrt(np.dot(m[L - d:L - d + k:4], m[L - d:L - d + k:4]) + 1e-12), d) for d in range(0, n(0.06), 12)]
+    c, d = max(fits)
+    c /= np.sqrt(np.dot(m[:k:4], m[:k:4]) + 1e-12)
     a = np.linspace(0, np.pi / 2, k)
-    y = x[:, :L].copy()
-    y[:, :k] = y[:, :k] * np.sin(a) + x[:, L:L + k] * np.cos(a)
+    # Even power for noise, even amplitude for what is in step.
+    i, o = np.sin(a), np.cos(a)
+    g = 1 / np.sqrt(1 + 2 * max(c, 0) * i * o)
+    y = x[:, :L - d].copy()
+    y[:, :k] = (y[:, :k] * i + x[:, L - d:L - d + k] * o) * g
+    if d:
+        p = np.arange(L) * (L - d) / L
+        w = np.concatenate([y, y[:, :2]], 1)
+        y = np.stack([np.interp(p, np.arange(w.shape[1]), v) for v in w])
     return y
 
 
@@ -772,7 +803,7 @@ def loop_drone(i):
     s = 6.0
     x = norm(bed(*DRONE_LOOP, s, 0.8, 140, 0.8)[0])
     m = hum(s, [(f * k, 0.3 / k) for f in (186, 191.5, 197, 203) for k in (1, 2, 3, 4, 5)])
-    return x + norm(m) * 0.35
+    return x * 0.45 + norm(m) * 0.6
 
 
 def loop_ship(i):
@@ -780,7 +811,8 @@ def loop_ship(i):
 
 
 def loop_fire(i):
-    return bed("aporee_57170_65435", 340, 12.0, 1.0, 60, 0.4)
+    x = bed("aporee_57170_65435", 340, 12.0, 1.0, 60, 0.4)
+    return np.tanh(norm(x) * 7)
 
 
 def loop_works(i):
@@ -971,11 +1003,13 @@ def finish(x, lufs, top=0.84):
     x[-k:] *= np.cos(np.linspace(0, np.pi / 2, k)) ** 2
     k = n(0.0006)
     x[:k] *= np.linspace(0, 1, k)
-    for _ in range(4):
-        x *= 10 ** ((lufs - loudness(x)) / 20)
-        a = np.abs(x)
-        knee = top * 0.7
-        x = np.where(a > knee, np.sign(x) * (knee + (top - knee) * np.tanh((a - knee) / (top - knee))), x)
+    y, g = x, 1.0
+    knee = top * 0.7
+    for _ in range(5):
+        g *= 10 ** ((lufs - loudness(y)) / 20)
+        a = np.abs(x * g)
+        y = np.where(a > knee, np.sign(x) * (knee + (top - knee) * np.tanh((a - knee) / (top - knee))), x * g)
+    x = y
     p = peak(x)
     return x * min(1.0, 0.89 / p)
 
@@ -991,30 +1025,30 @@ def finish_loop(x, lufs):
 # name: (maker, how many, loudness, vorbis quality, sample rate)
 FAR = 24000
 SOUNDS = {
-    "rifle": (rifle, 6, -19, 4, R), "mg": (mg, 6, -17.5, 4, R), "sniper": (sniper, 4, -16, 4, R),
-    "autocannon": (autocannon, 5, -15.5, 4, R), "aa-gun": (aa_gun, 4, -14.5, 4, R),
-    "tank-gun": (tank_gun, 5, -10, 4, R), "cannon": (cannon, 4, -12.5, 4, R), "artillery": (artillery, 5, -10.5, 4, R),
-    "mortar": (mortar, 5, -15.5, 4, R), "rocket": (rocket, 6, -14.5, 4, R), "atgm": (atgm, 4, -15.5, 4, R),
-    "sam": (sam, 4, -13, 4, R), "missile": (missile, 4, -12, 4, R),
-    "explosion": (explosion, 6, -11.5, 4, R), "heavy-explosion": (heavy_explosion, 5, -8.5, 4, R),
-    "vehicle-kill": (vehicle_kill, 5, -10, 4, R), "hit": (hit, 6, -23, 4, R), "armor-hit": (armor_hit, 5, -15, 4, R),
-    "incoming": (incoming, 4, -18, 3, R), "building-collapse": (building_collapse, 4, -10.5, 4, R),
-    "debris": (debris, 4, -22, 3, R), "fallen": (fallen, 5, -24, 3, R), "reload": (reload_, 4, -25, 3, R),
-    "jet-pass": (jet_pass, 4, -13, 4, R), "jet": (jet, 3, -14, 3, R),
-    "launch-ballistic": (launch_ballistic, 2, -11, 4, R), "launch-cruise": (launch_cruise, 2, -13, 4, R),
-    "cruise-pass": (cruise_pass, 3, -15, 3, R), "bomb-fall": (bomb_fall, 2, -18, 3, R), "drone-wave": (drone_wave, 2, -16, 3, R),
-    "impact-cruise": (cruise_impact, 3, -8.5, 4, R), "impact-ballistic": (ballistic_impact, 3, -7.5, 4, R),
-    "impact-hyper": (hyper_impact, 3, -8, 4, R), "impact-kinetic": (kinetic_impact, 4, -8.5, 4, R),
-    "impact-bunker": (bunker_impact, 2, -7.5, 4, R), "impact-fire": (fire_impact, 3, -10, 4, R),
+    "rifle": (rifle, 6, -20, 4, R), "mg": (mg, 6, -18.5, 4, R), "sniper": (sniper, 4, -17, 4, R),
+    "autocannon": (autocannon, 5, -16.5, 4, R), "aa-gun": (aa_gun, 4, -15.5, 4, R),
+    "tank-gun": (tank_gun, 5, -12.5, 4, R), "cannon": (cannon, 4, -14.5, 4, R), "artillery": (artillery, 5, -13, 4, R),
+    "mortar": (mortar, 5, -16.5, 4, R), "rocket": (rocket, 6, -16, 4, R), "atgm": (atgm, 4, -17, 4, R),
+    "sam": (sam, 4, -14.5, 4, R), "missile": (missile, 4, -13.5, 4, R),
+    "explosion": (explosion, 6, -13.5, 4, R), "heavy-explosion": (heavy_explosion, 5, -11, 4, R),
+    "vehicle-kill": (vehicle_kill, 5, -12.5, 4, R), "hit": (hit, 6, -24, 4, R), "armor-hit": (armor_hit, 5, -16.5, 4, R),
+    "incoming": (incoming, 4, -19, 3, R), "building-collapse": (building_collapse, 4, -12.5, 4, R),
+    "debris": (debris, 4, -23, 3, R), "fallen": (fallen, 5, -25, 3, R), "reload": (reload_, 4, -26, 3, R),
+    "jet-pass": (jet_pass, 4, -14.5, 4, R), "jet": (jet, 3, -15.5, 3, R),
+    "launch-ballistic": (launch_ballistic, 2, -12.5, 4, R), "launch-cruise": (launch_cruise, 2, -14.5, 4, R),
+    "cruise-pass": (cruise_pass, 3, -16.5, 3, R), "bomb-fall": (bomb_fall, 2, -19, 3, R), "drone-wave": (drone_wave, 2, -18, 3, R),
+    "impact-cruise": (cruise_impact, 3, -11, 4, R), "impact-ballistic": (ballistic_impact, 3, -9.5, 4, R),
+    "impact-hyper": (hyper_impact, 3, -10, 4, R), "impact-kinetic": (kinetic_impact, 4, -10.5, 4, R),
+    "impact-bunker": (bunker_impact, 2, -9.5, 4, R), "impact-fire": (fire_impact, 3, -12, 4, R),
     "step-soft": (step(STEP_SOFT, 5000, 0.92), 6, -31, 3, R), "step-stone": (step(STEP_STONE, 6000, 0.9), 6, -31, 3, R),
     "step-snow": (step(STEP_SNOW, 7000, 0.95), 6, -30, 3, R),
-    "far-small-arms": (far_small_arms, 5, -22, 3, FAR), "far-mg": (far_of(mg, 1.3, 0.4, 1200), 5, -21, 3, FAR),
-    "far-auto": (far_of(autocannon, 1.8, 0.6, 900), 5, -18.5, 3, FAR),
-    "far-cannon": (far_of(tank_gun, 4.0, 1.2, 600), 5, -14, 3, FAR),
-    "far-artillery": (far_of(artillery, 4.5, 1.5, 420), 5, -14, 3, FAR),
-    "far-rocket": (far_of(rocket, 3.4, 0.9, 900), 5, -18, 3, FAR),
-    "far-boom": (far_of(explosion, 4.2, 1.3, 480, 6), 6, -14.5, 3, FAR),
-    "far-heavy": (far_of(heavy_explosion, 5.5, 1.9, 340), 5, -11.5, 3, FAR),
+    "far-small-arms": (far_small_arms, 5, -23, 3, FAR), "far-mg": (far_of(mg, 1.3, 0.4, 1200), 5, -22, 3, FAR),
+    "far-auto": (far_of(autocannon, 1.8, 0.6, 900), 5, -19.5, 3, FAR),
+    "far-cannon": (far_of(tank_gun, 4.0, 1.2, 600), 5, -15.5, 3, FAR),
+    "far-artillery": (far_of(artillery, 4.5, 1.5, 420), 5, -15.5, 3, FAR),
+    "far-rocket": (far_of(rocket, 3.4, 0.9, 900), 5, -19, 3, FAR),
+    "far-boom": (far_of(explosion, 4.2, 1.3, 480, 6), 6, -16, 3, FAR),
+    "far-heavy": (far_of(heavy_explosion, 5.5, 1.9, 340), 5, -13.5, 3, FAR),
     "ui-click": (ui_click, 3, -24, 4, R), "ui-deny": (ui_deny, 1, -20, 4, R), "ui-ready": (ui_ready, 1, -19, 4, R),
     "construction": (built, 1, -18, 4, R), "credits": (credits, 3, -22, 4, R), "placement": (placement, 2, -17, 4, R),
     "rank-up": (rank_up, 1, -18, 4, R), "medal": (medal, 1, -17, 4, R), "multi": (multi_kill, 1, -16, 4, R),
