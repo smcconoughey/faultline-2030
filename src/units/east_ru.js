@@ -3,7 +3,7 @@
 import { HP, PI } from '../util.js';
 import { CANVAS } from './common.js';
 import { TANK, IFV, SPG } from './armor.js';
-import { PD, PDD, IRON, LENS, LAMP, S2, side, flash, flat, chunk, blk, bx, pipe, trk, lid, cup, eye, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, tiles, skirt, onq, tub, grow, slats, rod, net, bank, smk, mouth, raise, pane, auto, basket } from './east_kit.js';
+import { DOZER, blade, PD, PDD, IRON, LENS, LAMP, AMBER, S2, side, flash, flat, chunk, blk, bx, pipe, trk, lid, cup, eye, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, tiles, skirt, onq, tub, grow, slats, rod, net, bank, smk, mouth, raise, pane, auto, basket } from './east_kit.js';
 
 const RG = flat(0x5d6a4f, .5, .3), LOG = [0x5b4a34, 0, 0, 0, 0, .95];
 /* game units per metre, shared with every other army: fighting vehicles, then lorries and truck launchers */
@@ -134,5 +134,22 @@ Object.assign(IFV, {
     b.part('barrel', [0, 2.1, T + .62], 'turret'); blk(b, [[.34, 1.92, T + .55], [.34, 2.26, T + .55], [.22, 1.98, T + 1.12], [.22, 2.22, T + 1.12]], PD, .03);
     b.lathe([[.11, 0], [.11, .45], [.078, .5], [.078, 2.36], [.088, 2.37], [.088, 2.5], [.055, 2.51], [.05, 2.4]], .04, 2.1, T + .9, RG, { seg: 14, crease: .5 }); auto(b, -.16, 2.1, T + .95, 2.35, .03, IRON); b.box(.3, .12, .1, -.05, 2.1, T + 2.75, 'd', { bevel: 0 }); auto(b, .2, 2.08, T + .95, .5, .018);
     b.meta.muzzle = [.04, 2.1, T + 3.41]; b.meta.muzzle2 = [-.16, 2.1, T + 3.3]; b.meta.recoil = .12; b.meta.mh = 2.8; grow(b, K);
+  },
+});
+Object.assign(DOZER, {
+  /* IMR-3 on the T-72 hull: blade down in front, operator's turret in the middle with the telescopic boom folded back over the engine deck
+     onto its trestle, ring grab hanging behind the tail */
+  imr3b(b) {
+    h72(b); S2(s => { skirt(b, s, 1.72, .74, 1.24, -2.95, 2.72, 6, PD, .035, .01); rod(b, [s * .8, .8, 3.1], [s * .8, .5, 4.45], .24, .28, 'p'); b.cyl(.18, .34, s * .8, .82, 3.15, 'd', { rz: HP, seg: 12 }); rod(b, [s * .5, 1.4, 2.6], [s * .5, 1.0, 4.4], .13, .13, 's'); chunk(b, side(s, [[.34, 1.38, 2.2], [.66, 1.38, 2.2], [.34, 1.62, 2.5], [.66, 1.62, 2.5], [.34, 1.1, 2.95], [.66, 1.1, 2.95], [.34, 1.35, 2.85], [.66, 1.35, 2.85]]), PD, .02); });
+    blade(b, 4.72, 1.78, 1.15, { dz: .34 }); blk(b, [[.34, .5, 4.6], [.34, 1.24, 4.6], [.3, .5, 4.1], [.3, 1.0, 4.1]], 'p', .03); bx(b, 1.5, .34, .62, 0, 1.6, -2.95, PD, .03); flash(b, 1.36, .48, 0, 1.77, -2.95);
+    b.part('turret', [0, 1.42, .1]); b.lathe([[1.0, 0], [1.0, .12], [.9, .18], [.001, .18]], 0, 1.41, .1, 'd', { axis: 'y', seg: 26, crease: .5 }); chunk(b, [[-.72, 1.58, .85], [.4, 1.58, .85], [-.72, 1.58, -.55], [.4, 1.58, -.55], [-.68, 2.2, .85], [.36, 2.2, .85], [-.6, 2.72, .62], [.3, 2.72, .62], [-.6, 2.72, -.5], [.3, 2.72, -.5]], 'p', .05);
+    { const Q = [[-.68, 2.2, .85], [.36, 2.2, .85], [.3, 2.72, .62], [-.6, 2.72, .62]]; pane(b, onq(Q, .08, .92, .12, .86), .03, 'g', [0, .4, 1]); } pane(b, [[-.7, 2.2, .7], [-.7, 2.2, .1], [-.62, 2.62, .1], [-.62, 2.62, .56]], .02, 'g', [-1, .2, 0]); pane(b, [[.38, 2.2, .7], [.38, 2.2, .1], [.32, 2.62, .1], [.32, 2.62, .56]], .02, 'g', [1, .2, 0]); lid(b, -.32, 2.72, -.1, .26); flash(b, .82, .3, -.15, 2.72, .4); for (const y of [2.98]) b.tube([[-.56, y, .5], [.26, y, .5], [.26, y, -.4], [-.56, y, -.4], [-.56, y, .5]], .018, 'd', { seg: 5, tension: .05 }); for (const [x, z] of [[-.56, .5], [.26, .5], [.26, -.4], [-.56, -.4]]) b.box(.03, .28, .03, x, 2.85, z, 'd', { bevel: 0 });
+    beam(b, -.5, 1.85, .92, .09); beam(b, .2, 1.85, .92, .09); chunk(b, [[.46, 1.58, .35], [.9, 1.58, .35], [.46, 1.58, -.75], [.9, 1.58, -.75], [.46, 2.9, -.05], [.9, 2.9, -.05], [.46, 2.9, -.65], [.9, 2.9, -.65]], PD, .04);
+    /* boom: pivot block, box section with its cover plates, thinner inner section, head */
+    raise(b, -.05, 3.0, -.35, () => { const x = .3; b.cyl(.22, .95, x, 3.0, -.35, 'd', { rz: HP, seg: 14 }); bx(b, .58, .62, 1.5, x, 3.06, -.85, 'p', .04); chunk(b, [-.32, .32].flatMap(k => [[x + k, 2.72, -1.5], [x + k, 3.44, -1.5], [x + k, 2.72, -3.3], [x + k, 3.3, -3.3], [x + k * .8, 3.5, -1.7], [x + k * .8, 3.4, -3.1]]), 'p', .025); for (const z of [-1.55, -2.4, -3.25]) b.box(.68, .72, .07, x, 3.06, z, PD, { bevel: 0 }); bx(b, .42, .46, .7, x, 3.02, -3.6, PDD, .02); bx(b, .52, .54, .34, x, 3.02, -3.98, 'p', .03); rod(b, [x, 2.66, -.2], [x, 2.66, -1.7], .14, .14, 's'); });
+    /* grab: two curved jaws under the wrist */
+    b.cyl(.16, .5, .3, 2.62, -4.0, 'd', { seg: 12 }); b.box(.3, .22, .34, .3, 2.36, -4.0, PD); S2(s => { const jaw = Array.from({ length: 7 }, (_, i) => { const a = .15 + i * .44; return [.3 + s * Math.sin(a) * .42, 1.9 + Math.cos(a) * .46, -4.0]; }); for (const z of [-.14, .14]) b.tube(jaw.map(p => [p[0], p[1], p[2] + z]), .06, IRON, { seg: 6, n: 16 }); for (let i = 1; i < 6; i += 2) b.box(.06, .06, .3, ...jaw[i], IRON, { bevel: 0 }); rod(b, [.3 + s * .12, 2.42, -4.0], [.3 + s * .4, 2.02, -4.0], .07, .07, 's'); });
+    /* trestle on the engine deck stays with the hull */
+    b.part('body'); S2(s => { for (const z of [-2.2, -2.62]) rod(b, [.3 + s * .5, 1.42, z], [.3 + s * .3, 2.62, -2.41], .07, .07, 'd'); }); b.box(.8, .08, .3, .3, 2.62, -2.41, 'd'); whip(b, -1.2, 1.42, -1.6, 1.9); b.meta.mh = 3.7; grow(b, K);
   },
 });

@@ -19,25 +19,32 @@ const solids = new Map();
 function convex(P, c) {
   const key = c + '|' + P.map(p => p.map(v => v.toFixed(3))).join(), hit = solids.get(key); if (hit) return hit;
   P = P.filter((p, i) => P.findIndex(q => len(sub(p, q)) < 1e-3) === i);
-  const F = [], E = .012, n = P.length;
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
-    let m = cross(sub(P[j], P[i]), sub(P[k], P[i])); if (len(m) < 2e-4) continue; m = unit(m);
-    const h = P.map(p => dot(m, p) - dot(m, P[i])), hi = Math.max(...h), lo = Math.min(...h);
-    if (hi > E && lo < -E) continue; if (hi > E) m = m.map(v => -v);
-    const on = P.map((_, q) => q).filter(q => Math.abs(h[q]) <= E); if (on.length === n) continue;
-    const same = F.findIndex(f => dot(f.m, m) > .9 && (on.every(q => f.on.includes(q)) || f.on.every(q => on.includes(q))));
-    if (same < 0) F.push({ m, on }); else if (on.length > F[same].on.length) F[same] = { m, on };
-  }
-  for (const f of F) {
-    const o = f.on.reduce((a, q) => at(a, P[q], 1 / f.on.length), [0, 0, 0]), u = unit(sub(P[f.on[0]], o)), v = cross(f.m, u);
-    f.on.sort((a, b) => Math.atan2(dot(sub(P[a], o), v), dot(sub(P[a], o), u)) - Math.atan2(dot(sub(P[b], o), v), dot(sub(P[b], o), u)));
-    const N = f.on.length, ed = f.on.map((q, i) => len(sub(P[f.on[(i + 1) % N]], P[q]))), k = Math.min(c, .3 * Math.min(...ed)); f.in = {};
-    f.on.forEach((q, i) => { const a = cross(f.m, unit(sub(P[q], P[f.on[(i + N - 1) % N]]))), b = cross(f.m, unit(sub(P[f.on[(i + 1) % N]], P[q]))); f.in[q] = at(P[q], [a[0] + b[0], a[1] + b[1], a[2] + b[2]], k / (1 + dot(a, b))); });
+  const n = P.length; let F, edge;
+  /* nearly flat corners are taken as one face; if the faces then do not meet all round, look closer */
+  for (const E of [.012, .004, .001, 1e-5]) {
+    F = []; edge = new Map();
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) {
+      let m = cross(sub(P[j], P[i]), sub(P[k], P[i])); if (len(m) < 2e-5) continue; m = unit(m);
+      const h = P.map(p => dot(m, p) - dot(m, P[i])), hi = Math.max(...h), lo = Math.min(...h);
+      if (hi > E && lo < -E) continue; if (hi > E) m = m.map(v => -v);
+      const on = P.map((_, q) => q).filter(q => Math.abs(h[q]) <= E); if (on.length === n) continue;
+      const same = F.findIndex(f => dot(f.m, m) > .9 && (on.every(q => f.on.includes(q)) || f.on.every(q => on.includes(q))));
+      if (same < 0) F.push({ m, on }); else if (on.length > F[same].on.length) F[same] = { m, on };
+    }
+    for (const f of F) {
+      const o = f.on.reduce((a, q) => at(a, P[q], 1 / f.on.length), [0, 0, 0]), u = unit(sub(P[f.on[0]], o)), v = cross(f.m, u);
+      f.on.sort((a, b) => Math.atan2(dot(sub(P[a], o), v), dot(sub(P[a], o), u)) - Math.atan2(dot(sub(P[b], o), v), dot(sub(P[b], o), u)));
+      /* corners lying inside the face or along its side are not corners */
+      for (let i = 0, k = 0; k < f.on.length && f.on.length > 3; ) { const L = f.on, N = L.length, q = P[L[i % N]]; if (dot(cross(sub(q, P[L[(i + N - 1) % N]]), sub(P[L[(i + 1) % N]], q)), f.m) < 1e-6) { L.splice(i % N, 1); k = 0; i = (i % N) + L.length - 1; } else { i++; k++; } }
+      const N = f.on.length, ed = f.on.map((q, i) => len(sub(P[f.on[(i + 1) % N]], P[q]))), k = Math.min(c, .3 * Math.min(...ed)); f.in = {};
+      f.on.forEach((q, i) => { const a = cross(f.m, unit(sub(P[q], P[f.on[(i + N - 1) % N]]))), b = cross(f.m, unit(sub(P[f.on[(i + 1) % N]], P[q]))); f.in[q] = at(P[q], [a[0] + b[0], a[1] + b[1], a[2] + b[2]], k / (1 + dot(a, b))); });
+    }
+    for (const f of F) f.on.forEach((q, i) => edge.set(q + '_' + f.on[(i + 1) % f.on.length], f));
+    if ([...edge.keys()].every(k => edge.has(k.split('_').reverse().join('_')))) break; if (globalThis.CRACKS) globalThis.CRACKS.push([E, P]);
   }
   const pos = [], nor = [], eg = [];
   const tri = (a, b, d, na, nb, nd, e) => { const f = dot(cross(sub(b, a), sub(d, a)), [na[0] + nb[0] + nd[0], na[1] + nb[1] + nd[1], na[2] + nb[2] + nd[2]]) < 0; pos.push(...a, ...(f ? d : b), ...(f ? b : d)); nor.push(...na, ...(f ? nd : nb), ...(f ? nb : nd)); eg.push(e, e, e); };
-  const edge = new Map();
-  for (const f of F) { const L = f.on; for (let i = 1; i < L.length - 1; i++) tri(f.in[L[0]], f.in[L[i]], f.in[L[i + 1]], f.m, f.m, f.m, 0); L.forEach((q, i) => edge.set(q + '_' + L[(i + 1) % L.length], f)); }
+  for (const f of F) { const L = f.on; for (let i = 1; i < L.length - 1; i++) tri(f.in[L[0]], f.in[L[i]], f.in[L[i + 1]], f.m, f.m, f.m, 0); }
   for (const [k, f] of edge) { const [a, b] = k.split('_').map(Number), g = edge.get(b + '_' + a); if (!g || a > b) continue; const e = dot(f.m, g.m) < .985 ? 1 : 0; tri(f.in[a], f.in[b], g.in[b], f.m, f.m, g.m, e); tri(f.in[a], g.in[b], g.in[a], f.m, g.m, g.m, e); }
   for (let q = 0; q < n; q++) {
     const f0 = F.find(f => f.on.includes(q)); if (!f0) continue; const ring = [f0]; let f = f0;
@@ -90,7 +97,7 @@ export function trk(b, W, L, h = .84, n = 6, tw = .58, o = {}) {
 /* off-road truck wheel: fat lugged tyre, painted dished rim with a deep hub; s is the side it shows */
 export function tire(b, x, y, z, r = .5, w = .4, s = Math.sign(x) || 1, rim = PD) {
   b.lathe([[r * .5, -w / 2], [r * .88, -w / 2], [r * .985, -w * .4], [r * .985, w * .4], [r * .88, w / 2], [r * .5, w / 2]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .6 });
-  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .47, r * .08, r * .2, x + k * w * .25, y + Math.sin(a + k * .13) * r * .963, z + Math.cos(a + k * .13) * r * .963, RUB, { rx: -a - k * .13, bevel: 0 }); }
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; for (const k of [-1, 1]) b.box(w * .4, r * .08, r * .2, x + k * w * .21, y + Math.sin(a + k * .13) * r * .963, z + Math.cos(a + k * .13) * r * .963, RUB, { rx: -a - k * .13, bevel: 0 }); }
   b.lathe(face([[.001, .02], [r * .16, .02], [r * .2, -.03], [r * .24, -w * .2], [r * .42, -w * .22], [r * .52, -.02], [r * .57, 0], [r * .57, -w * .3]], s, w * .5), x, y, z, rim, { axis: 'x', seg: 14, crease: .5 });
   for (let i = 0; i < 6; i++) { const a = i * TAU / 6; b.box(.03, r * .08, r * .08, x + s * (w * .3), y + Math.sin(a) * r * .33, z + Math.cos(a) * r * .33, 'm', { rx: -a, bevel: 0 }); }
 }
@@ -243,3 +250,10 @@ export const shift = (b, name, o) => {
   for (const g of b.parts.get(name)) g.scale(...s); for (const n of kids) b.info[n].pivot = f(b.info[n].pivot);
   if (bp && b.meta.muzzle) b.meta.muzzle = b.meta.muzzle.map((q, i) => q + b.info.barrel.pivot[i] - bp[i]);
 };
+/* bulldozer blade of half width w across z, height h: rolled face with a steel lip, ribs behind, wings swept back by dz */
+export function blade(b, z, w, h, o = {}) {
+  const dz = o.dz || 0, A = [[0, .1], [.18, -.06], [.5, -.12], [.82, -.04], [1, .1]]; S2(s => { for (let i = 0; i < 4; i++) { const [u, p] = A[i], [v, q] = A[i + 1]; chunk(b, [[s * .01, .06 + u * h, z + p], [s * w, .06 + u * h, z + p - dz], [s * .01, .06 + v * h, z + q], [s * w, .06 + v * h, z + q - dz], [s * .01, .06 + u * h, z + p - .07], [s * w, .06 + u * h, z + p - dz - .07], [s * .01, .06 + v * h, z + q - .07], [s * w, .06 + v * h, z + q - dz - .07]], i === 0 ? IRON : o.col || 'p', .008); }
+    for (const x of [.3, .62, .94]) { const e = dz * x; b.box(.06, h * .8, .2, s * x * w, .06 + h * .48, z - .2 - e, PD, { bevel: 0 }); } b.box(w, .1, .12, s * w * .5, .06 + h * .82, z - .13 - dz / 2, PD, { ry: s * Math.atan(dz / w), bevel: 0 }); chunk(b, [[s * w, .06, z + .12 - dz], [s * w, .06 + h, z + .12 - dz], [s * w, .06, z - .2 - dz], [s * w, .06 + h, z - .1 - dz], [s * (w + .05), .06, z + .12 - dz], [s * (w + .05), .06 + h, z + .12 - dz], [s * (w + .05), .06, z - .2 - dz], [s * (w + .05), .06 + h, z - .1 - dz]], PD, .008); });
+}
+/* engineer vehicles by type name */
+export const DOZER = {};
