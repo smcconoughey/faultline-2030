@@ -1537,6 +1537,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let r_ax = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
   let u_ax = cross(r_ax, f);
   let weather = kind > 5.5 && kind < 9.5;
+  let open = !weather && side.w >= 1.0;
+  let seed = select(fract(side.w), side.w, weather);
   let front = (kind > 10.5 && kind < 11.5) || kind > 19.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
@@ -1594,7 +1596,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     // Upright pictures are turned a little, smoke any way round.
     var turn = side.x;
     if (kind > 12.5 && kind < 15.5) {
-      turn = (side.w - 0.5) * 0.5;
+      turn = (seed - 0.5) * 0.5;
       ctr += u_ax * s * select(0.2, 0.3, kind > 14.5);
     }
     let cr = cos(turn);
@@ -1628,13 +1630,13 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   if (kind > 17.5 && kind < 18.5) {
     o.w.x = (side.z + len * (c.y * 0.5 + 0.5)) * 0.09;
   }
-  o.fxm = side;
+  o.fxm = vec4(side.xyz, seed);
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
   // Mirror half of the pictures, light and all.
-  let flip = select(1.0, -1.0, paged && fract(side.w * 13.7) > 0.5 && !(kind > 16.5));
+  let flip = select(1.0, -1.0, paged && fract(seed * 13.7) > 0.5 && !(kind > 16.5));
   o.uv.x *= flip;
   o.sun_b = vec3(dot(g.sun.xyz, ex) * flip, dot(g.sun.xyz, ey), dot(g.sun.xyz, -f));
-  let fw = fow_at(ctr.xz);
+  let fw = select(fow_at(ctr.xz), 1.0, open);
   if (weather) {
     let show = smoothstep(0.03, 0.45, fw) * smoothstep(5.0, 14.0, distance(ctr, g.eye.xyz));
     if (kind > 8.5) {
@@ -1679,7 +1681,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let to = from / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
-    let b = book_of(kind, fract(side.w * 7.31));
+    let b = book_of(kind, fract(seed * 7.31));
     // Generic burning gas skips the first instants, which are tiny.
     let first = select(0.0, 9.0, kind > 9.5 && kind < 10.5);
     let last = b.at.z - 1.0;
@@ -1696,7 +1698,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
 
 // This moment of the sprite's picture.
 fn page(i: FxV) -> vec4<f32> {
-  let q = vec2(i.uv.x * 0.5 + 0.5, 0.5 - i.uv.y * 0.5) * vec2(0.125, i.book.w);
+  let edge = exp2(i.book.z) * 0.5 / f32(textureDimensions(t_book).x);
+  let q = clamp(vec2(i.uv.x * 0.5 + 0.5, 0.5 - i.uv.y * 0.5) * vec2(0.125, i.book.w), vec2(edge), vec2(0.125, i.book.w) - edge);
   let l = i32(i.book.x);
   let a = textureSampleLevel(t_book, s_clamp, i.cells.xy + q, l, i.book.z);
   let b = textureSampleLevel(t_book, s_clamp, i.cells.zw + q, l, i.book.z);

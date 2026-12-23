@@ -393,7 +393,7 @@ static void blast(int seed, int cell, int cols, int rows, int res) {
     s->u[o] = x / r * sp; s->v[o] = y / r * sp * 1.1f; s->w[o] = z / r * sp;
   }
   Mix m = {.rise = 3.3f, .weigh = 0.25f, .cool = 0.6f, .cool4 = 2.2f, .burn = 7.5f, .swell = 4.6f, .soot = 1.7f, .fade = 0.12f, .swirl = 10, .drag = 0.5f, .stir = 1.9f, .scale = 6, .edge = 2.6f};
-  View v = {.cy = 0.56f, .wide = 2.3f, .tall = 1, .thick = 11, .dark = 7.5f, .hot = 0.9f, .pitch = PITCH, .rough = 0.55f, .soft = 0.07f, .heat = 1};
+  View v = {.cy = 0.50f, .wide = 1.85f, .tall = 1, .thick = 11, .dark = 7.5f, .hot = 0.9f, .pitch = PITCH, .rough = 0.55f, .soft = 0.07f, .heat = 1};
   int frames = cols * rows;
   f32 total = 2.1f, now = 0;
   for (int f = 0; f < frames; f++) {
@@ -493,50 +493,54 @@ static void fire(int seed, int cell, int cols, int rows, int res) {
   sim_free(s);
 }
 
-/* A column of black smoke off a wreck, going round in a loop. */
+/* Smoke standing over something that burns. Not a simulation: a train of
+   billows, each born at the foot, climbing, swelling and rolling outwards.
+   The train repeats, so the picture loops without a seam. */
 static void column(int seed, int cell, int cols, int rows, int res) {
   Sim sim, *s = &sim;
-  sim_new(s, res, res * 5 / 2, res, 1.5f);
-  int frames = cols * rows, fold = frames / 3, ch = cell * 2;
-  Mix m = {.rise = 3.4f, .weigh = 0, .cool = 0.75f, .burn = 0, .swell = 0, .soot = 0, .fade = 0.2f, .swirl = 8, .drag = 0.25f, .stir = 1.1f, .scale = 4.5f};
+  sim_new(s, res, res * 2, res, 1.45f);
+  enum { M = 13, LAPS = 3 };
+  int frames = cols * rows;
   /* Looked at level: the shader stands the picture upright in the world. */
-  View v = {.cy = 1.42f, .wide = 1.45f, .tall = 2, .thick = 9, .dark = 5.5f, .hot = 0, .pitch = 0.0f, .rough = 0.6f, .soft = 0.1f};
-  uint8_t *all = calloc((size_t)cell * ch * (frames + fold), 4);
-  f32 now = 0, gap = 0.075f;
-  for (int f = 0; f < frames + fold; f++) {
-    f32 want = 3.2f + f * gap;
-    while (now < want - 1e-4f) {
-      f32 dt = fminf(0.02f, want - now);
-      FOR(i, j, k) {
-        f32 x = (i + 0.5f - s->nx * 0.5f) * s->h, y = (j + 0.5f) * s->h, z = (k + 0.5f - s->nz * 0.5f) * s->h;
-        f32 n = vn(x * 9, now * 1.6f, z * 9, seed) * 0.6f + vn(x * 19, now * 3.1f, z * 19, seed + 4) * 0.4f;
-        f32 r = sqrtf(x * x + z * z) + n * 0.07f;
-        if (r < 0.15f && y < 0.06f) {
-          size_t o = I(i, j, k);
-          f32 g = sst(0.15f, 0.08f, r) * cl(0.75f + 0.5f * vn(now * 1.9f, 0, 0, seed + 9), 0.3f, 1);
-          s->S[o] = fmaxf(s->S[o], g * 1.5f); s->T[o] = fmaxf(s->T[o], g);
-        }
-      }
-      step(s, &m, dt, now, seed);
-      now += dt;
-    }
-    bake(s, &v, all, cell, 0, f * ch, cell, ch, seed);
-    fprintf(stderr, "column %d frame %d\n", seed, f);
+  View v = {.cy = 1.42f, .wide = 1.45f, .tall = 2, .thick = 15, .dark = 7.0f, .hot = 0, .pitch = 0.0f, .rough = 0.75f, .soft = 0.06f};
+  f32 b[M][5];
+  rs = seed * 6007 + 5;
+  for (int i = 0; i < M; i++) {
+    b[i][0] = rnd(0, 6.283f); b[i][1] = rnd(0.15f, 1); b[i][2] = rnd(0.75f, 1.25f); b[i][3] = rnd(0, 50); b[i][4] = rnd(0.7f, 1.35f);
   }
   for (int f = 0; f < frames; f++) {
-    const uint8_t *a = all + (size_t)(f + fold) * cell * ch * 4, *b = all + (size_t)(f + fold - frames) * cell * ch * 4;
-    f32 k = f + fold >= frames ? cl((f + fold - frames + 0.5f) / fold, 0, 1) : 0;
-    for (int y = 0; y < ch; y++) for (int x = 0; x < cell; x++) for (int c = 0; c < 4; c++) {
-      size_t o = ((size_t)y * cell + x) * 4 + c;
-      f32 p = a[o], aa = a[o - c + 3];
-      if (k > 0) {
-        f32 ba = b[o - c + 3], tot = mixf(aa, ba, k);
-        p = c == 3 ? tot : tot > 0.5f ? (p * aa * (1 - k) + b[o] * ba * k) / tot : p;
-      }
-      page[((size_t)(f / cols * ch + y) * W + f % cols * cell + x) * 4 + c] = p + 0.5f;
+    f32 c[M * LAPS][12];
+    int n = 0;
+    for (int l = 0; l < LAPS; l++) for (int i = 0; i < M; i++) {
+      f32 a = (f / (f32)frames + l + (i + 0.5f) / M) / LAPS; /* 0-1 of its life */
+      if (a >= 1) a -= 1;
+      f32 y = 0.02f + 2.75f * powf(a, 0.86f), k = y / 2.75f;
+      f32 out = (0.03f + 0.30f * k) * b[i][1], wob = b[i][0] + 0.5f * sinf(a * 4 + b[i][3]);
+      f32 *q = c[n++];
+      q[0] = cosf(wob) * out; q[1] = y; q[2] = sinf(wob) * out;
+      q[3] = (0.10f + 0.30f * powf(k, 0.8f)) * b[i][2];
+      q[4] = sst(0, 0.03f, a) * (1 - sst(0.72f, 1.0f, a)) * (1.25f - 0.85f * k);
+      q[5] = b[i][3]; q[6] = a * 5.0f * b[i][4]; /* how far it has rolled */
+      q[7] = cosf(b[i][0]); q[8] = sinf(b[i][0]);
+      q[9] = 0.30f + 0.5f * k; /* how soft its edge has gone */
     }
+    FOR(i, j, k) {
+      f32 x = (i + 0.5f - s->nx * 0.5f) * s->h, y = (j + 0.5f) * s->h, z = (k + 0.5f - s->nz * 0.5f) * s->h, clear = 1;
+      for (int m = 0; m < n; m++) {
+        const f32 *q = c[m];
+        f32 X = (x - q[0]) / q[3], Y = (y - q[1]) / q[3], Z = (z - q[2]) / q[3], r2 = X * X + Y * Y + Z * Z;
+        if (r2 > 2.4f || q[4] <= 0) continue;
+        /* outwards and down over the shoulder */
+        f32 e = X * q[7] + Z * q[8], w = -X * q[8] + Z * q[7], cr = cosf(q[6]), sr = sinf(q[6]);
+        f32 E = e * cr + Y * sr, V = Y * cr - e * sr;
+        f32 d = sqrtf(r2) - 0.92f + 0.95f * fbm(E * 1.7f + q[5], V * 1.7f, w * 1.7f, seed + 11, 4);
+        clear *= 1 - 0.95f * cl(q[4] * 0.8f, 0, 1) * (1 - sst(-q[9], 0.06f, d));
+      }
+      s->S[I(i, j, k)] = (1 - clear) * 1.15f;
+    }
+    bake(s, &v, page, W, f % cols * cell, f / cols * cell * 2, cell, cell * 2, seed);
+    fprintf(stderr, "column %d frame %d\n", seed, f);
   }
-  free(all);
   sim_free(s);
 }
 
@@ -616,7 +620,7 @@ static void earth(int seed, int cell, int cols, int rows, int res) {
 static void jet(int seed, int cell, int cols, int res) {
   Sim sim, *s = &sim;
   sim_new(s, res, res / 2, res / 2, 2.0f);
-  Mix m = {.rise = 0.6f, .weigh = 0, .cool = 1.6f, .cool4 = 4.0f, .burn = 14, .swell = 9, .soot = 1.1f, .fade = 1.2f, .swirl = 10, .drag = 1.2f, .stir = 4, .scale = 7, .edge = 3};
+  Mix m = {.rise = 0.6f, .weigh = 0, .cool = 1.6f, .cool4 = 4.0f, .burn = 9, .swell = 1.7f, .soot = 1.1f, .fade = 1.5f, .swirl = 12, .drag = 1.6f, .stir = 5, .scale = 6, .edge = 3};
   View v = {.cy = 0.5f, .wide = 2.0f, .tall = 0.5f, .thick = 12, .dark = 7, .hot = 1.1f, .pitch = 0, .rough = 0.5f, .soft = 0.06f, .heat = 1};
   f32 now = 0;
   for (int f = 0; f < cols; f++) {
@@ -629,8 +633,8 @@ static void jet(int seed, int cell, int cols, int res) {
         if (x > 0.09f || g <= 0) continue;
         size_t o = I(i, j, k);
         s->T[o] = fmaxf(s->T[o], g); s->F[o] = fmaxf(s->F[o], g); s->S[o] = fmaxf(s->S[o], g * 0.4f);
-        s->u[o] = 13.0f * g * (1 + 0.35f * vn(y * 40, z * 40, now * 60, seed + 2));
-        s->v[o] = y * 40 * g; s->w[o] = z * 40 * g;
+        s->u[o] = 17.0f * g * (1 + 0.35f * vn(y * 40, z * 40, now * 60, seed + 2));
+        s->v[o] = y * 26 * g; s->w[o] = z * 26 * g;
       }
       step(s, &m, dt, now, seed);
       now += dt;
