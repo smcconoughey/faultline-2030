@@ -8,13 +8,15 @@ import { WF, FLAT, rect, mast, wrail } from './parts.js';
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
-const ZN = 0x9ea6a8, STL = 0xc3c8c9, TNK = 0xece9df, GRV = 0x9a917d, OCH = 0xdba52c, IRON = 0x4b5257, REDP = 0xb23b26, BLK = 0xb7b2a4, BLK2 = 0x8d897c, SOIL = 0x86704e;
+const ZN = 0x9ea6a8, STL = 0xc3c8c9, TNK = 0xece9df, GRV = 0x9a917d, OCH = 0xdba52c, IRON = 0x4b5257, REDP = 0xb23b26, BLK = 0xb7b2a4, BLK2 = 0x8d897c, SOIL = 0x86704e, YELM = 0xd2b03a;
 surf(GRV, 'tarmac'); surf([BLK, BLK2], 'concrete'); surf(SOIL, 'plaster');
 
 /* ---------- field works ---------- */
 function mine(b) {
-  /* round pressure-plate mine in a scrape */
-  b.sph(.74, 0, G - .06, 0, SOIL, { half: 1, sy: .15, seg: 12, rough: 1 }); b.lathe([[.001, 0], [.4, 0], [.44, .04], [.44, .13], [.38, .18], [.001, .19]], 0, G, 0, OD, { axis: 'y', seg: 20, crease: .4, metal: .3 }); b.lathe([[.27, 0], [.3, 0], [.3, .02], [.27, .02]], 0, G + .19, 0, 'd', { axis: 'y', seg: 18 }); b.lathe([[.001, 0], [.2, 0], [.2, .05], [.14, .08], [.001, .08]], 0, G + .19, 0, 0x3c4630, { axis: 'y', seg: 14 }); b.box(.1, .03, .22, .3, G + .19, .06, 't', FLAT); b.tube([[-.42, G + .1, 0], [-.52, G + .2, 0], [-.42, G + .24, .06]], .016, 'm', { seg: 4 });
+  /* M15 to its data sheet: 13.25 in across, 4.91 in high, pressure plate 7.7 in, arming plug 3.5 in; k is units to the inch */
+  const k = .0669, y = G + .01, C = (r, q) => [r * k, q * k], MO = [OD, 0, 0, .25, 0, .55]; b.sph(.74, 0, G - .06, 0, SOIL, { half: 1, sy: .15, seg: 14, rough: 1 }); b.lathe([C(.01, 0), C(6.62, 0), C(6.62, .16), C(6.45, .22), C(6.45, 3.1), C(6.25, 3.55), C(5.8, 3.85), C(4.2, 3.9), C(4.2, 3.76), C(3.95, 3.76), C(3.95, 4.45), C(3.7, 4.68), C(1.9, 4.7), C(1.9, 4.62), C(1.75, 4.62), C(1.75, 4.91), C(.01, 4.91)], 0, y, 0, MO, { axis: 'y', seg: 30, crease: .55 });
+  b.box(3.0 * k, .5 * k, .55 * k, 0, y + 5.05 * k, 0, 'd', { ry: .5, bevel: .006 }); b.cyl(.62 * k, .2 * k, 6.5 * k * Math.sin(.6), y + 1.9 * k, 6.5 * k * Math.cos(.6), 'd', { ry: .6, rx: HP, seg: 10 }); b.box(1.6 * k, .02, 1.0 * k, 0, y + 4.72 * k, 2.8 * k, 't', FLAT); for (let i = 0; i < 5; i++) b.box(.5 * k, .55 * k, .01, 6.47 * k * Math.sin(-.5 + i * .11), y + 2.2 * k, 6.47 * k * Math.cos(-.5 + i * .11), YELM, { ry: -.5 + i * .11, bevel: 0 });
+  b.tube([[-5.2 * k, y + .1 * k, 1.4 * k], [-7.6 * k, y + .5 * k, 1.2 * k], [-7.9 * k, y + .5 * k, -1.2 * k], [-5.2 * k, y + .1 * k, -1.4 * k]], .014, 'm', { seg: 5 });
   b.meta.h = .4;
 }
 function sandbag(b) {

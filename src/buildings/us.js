@@ -6,6 +6,7 @@ import {
 import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail } from './parts.js';
 import { stand, patriot, centurion, q53, itas, towRound, aerostat } from './launchers.js';
 import { starship } from './starship.js';
+import { bundle, p463, spilled } from './airdrop.js';
 import { gscDish, geoDome, gscHall, tacDish } from './satcom.js';
 import { m3tripod, m2hb, ammoCan } from './crewguns.js';
 import { deckhand, rider as crewRider } from '../units/people.js';
@@ -284,13 +285,16 @@ function gun(b) {
 
 /* ---------- drop zone ---------- */
 function dropzone(b) {
-  /* marked pad, a cargo canopy spilled beside its load, netted pallets, control unit */
-  gravel(b, 7.8, 7.8, 0, 0); const px = .55, pz = .85, y = G + .09; b.box(5.4, .05, 5.4, px, G + .055, pz, PAD, { rough: 1 }); b.lathe([[1.75, 0], [2.05, 0], [2.05, .025], [1.75, .025]], px, y - .01, pz, WF, { axis: 'y', seg: 36 }); for (const r of [-1, 1]) b.box(3.3, .025, .4, px, y + r * .004, pz, 't', { ry: r * PI / 4, rough: .8, bevel: 0 });
+  /* beaten ground marked with panels, A-22 bundles, a 463L pallet, one load just landed; control unit */
+  gravel(b, 7.8, 7.8, 0, 0); const px = .55, pz = .85, y = G + .09; b.box(5.4, .05, 5.4, px, G + .055, pz, 0x9c8a66, { rough: 1, bevel: 0 });
+  /* code letter laid out in signal panels */
+  for (const [x, z, r] of [[-1.3, -1.5, 0], [0, -1.5, 0], [1.3, -1.5, 0], [0, -.55, 1], [0, .72, 1], [0, 1.99, 1]]) b.box(r ? .5 : 1.2, .025, r ? 1.2 : .5, px + x, y, pz + z, 't', { rough: .8, bevel: 0 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const cx = px + sx * 2.45, cz = pz + sz * 2.45; b.box(1.1, .03, .3, cx - sx * .4, y, cz, ORG, FLAT); b.box(.3, .03, 1.1, cx, y + .003, cz - sz * .4, ORG, FLAT); b.box(.16, .14, .16, cx + sx * .1, G + .14, cz + sz * .1, lamp(0xffb040), FLAT); }
   P(b, -2.6, -2.75, 0, () => { unit(b, 2.3, 1.7, 1.9, { lit: 1 }); b.box(1.3, .06, 1.1, .3, 1.77, .1, 't', { bevel: .015 }); b.at(-.7, 1.73, -.3, 0, () => ac(b, .8)); whip(b, .9, 1.7, -.7, 1.8); });
-  [[-.45, CNV, .95], [.75, 0x5d6a42, .8], [1.95, SHL, 1.05], [3.1, CNV, .7]].forEach(q => P(b, q[0], -2.95, 0, () => pallet(b, q[1], q[2]))); b.at(.15, G + 1.06, -2.95, .08, () => pallet(b, CNV, .7));
-  /* the canopy: gored dome lying on its side, lines running to the load */
-  P(b, -3.0, 2.3, 0, () => { b.at(.1, .02, .85, [.5, 0, 0], () => { const n = 10, R = 1.05; for (let k = 0; k < n; k++) { const a0 = k * TAU / n, a1 = (k + 1) * TAU / n, g = (a, t, r) => [Math.cos(a) * Math.cos(t) * r, Math.sin(t) * r * .82, Math.sin(a) * Math.cos(t) * r]; const st = []; for (let i = 0; i <= 5; i++) { const t = i / 5 * 1.45, p = g(a0, t, R), m = g((a0 + a1) / 2, t, R * 1.05), q = g(a1, t, R); st.push([p, m, q]); } for (let i = 0; i < 5; i++) { const u = st[i], v = st[i + 1]; b.loft([{ at: 0, pts: [[0, 0], [1, 0], [2, 0]] }, { at: 1, pts: [[0, 0], [1, 0], [2, 0]] }], 0, 0, 0, k % 2 ? SKN : 't', { open: 1, crease: 1.2, rough: .9, warp: (x, y0, z) => (z ? v : u)[x] }); } } }); b.at(0, 0, -1.35, .2, () => pallet(b, 0x5d6a42, .8)); for (const s of [-.7, -.25, .25, .7]) rod(b, [s * .5, .95, -1.35], [s * 1.2 + .1, .12 + (.7 - Math.abs(s)) * .3, .1], .012, 0xe6e4da, 3); });
+  const k = .78, st = (fn, x, z, a, o) => stand(b, G + .02, k, a, fn, { x, z, grime: .25, ...o });
+  st(b => bundle(b, 0), -.55, -2.95, .06); st(b => bundle(b, 1, { pack: 1, h: .95 }), .65, -3.0, -.05); st(p463, 2.65, -2.85, .03);
+  /* one that has just landed, leaning on its crushed honeycomb, canopy spilled downwind */
+  st(b => b.at(0, 0, 0, [.05, 0, -.06], () => bundle(b, 2, { hon: 3 })), -2.95, .05, .25); st(b => spilled(b, 1.8, [-.35, 1.35, -3.2]), -2.55, 2.5, .12);
   P(b, 3.45, 3.5, 0, () => { b.box(.36, .18, .36, 0, .09, 0, CONC2); b.cyl(.05, 3.4, 0, 1.7, 0, SHL, { seg: 5 }); b.at(0, 3.4, 0, [.3, -2.2, 0], () => { b.lathe([[.28, 0], [.23, .4], [.18, .8], [.13, 1.3]], 0, 0, .05, ORG, { seg: 8 }); for (const k of [.3, .9]) b.cyl(.235 - k * .08, .24, 0, 0, .05 + k, 'w', { rx: HP, seg: 8 }); }); }); P(b, 3.65, -1.5, -2.2, () => ledMast(b, 3.6)); P(b, -3.5, -.9, 0, () => { drum(b, 0, 0, RED); drum(b, .64, 0, 0x8c7a52); });
   b.meta.pad = [px, G + .05, pz]; b.meta.flat = true; b.meta.h = 2.6;
 }
