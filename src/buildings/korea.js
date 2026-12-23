@@ -1,7 +1,8 @@
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, ASPH, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
-import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, PADS } from './eastkit.js';
+import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand, PADS } from './eastkit.js';
+import { pongae5, PONGAE_TOP } from './pongae5.js';
 
 /* pastel stucco, glazed green tile, granite, old brick, and the hills it is all dug into */
 const PINK = 0xdca893, MINT = 0x9fcab2, CREAM = 0xe6d9b6, TRIM = 0xefeadb, TILE = 0x2c7551, RIDGE = 0x1f5038, GRAN = 0xb9b2a3, GRAN2 = 0x8f897b, OCON = 0x9c9584, OCON2 = 0x7b7567, KRED = 0xb8261e, BRK = 0x99533a, BRK2 = 0x6e3b2b, OLDI = 0x6f4a36, EAR = 0x8c7a56, DOOR = 0x6b2f25;
@@ -162,14 +163,11 @@ export const KOREA = {
     for (const x of [2.7, 4.0]) P(b, x, 3.7, 0, () => { b.sph(.62, 0, .85, 0, 0xe4e2d8, { seg: 14, rough: .5 }); for (let k = 0; k < 4; k++) rod(b, [Math.sin(k * HP + .78) * .46, 0, Math.cos(k * HP + .78) * .46], [Math.sin(k * HP + .78) * .42, .7, Math.cos(k * HP + .78) * .42], .05, 'd', 5); }); pipe(b, [[2.7, G + .3, 3.1], [2.7, G + .3, 2.0], [1.9, G + .3, 1.6]], .08, 0xe4e2d8, { ringCol: KRED, seg: 6 }); P(b, -.6, 4.3, 0, () => horns(b, 4.2)); P(b, 4.4, -4.3, 0, () => light(b, 4)); for (const [x, z, h] of [[-3.6, -4.0, 1.4], [-3.4, 3.4, 1.6], [-2.4, 3.9, 1.2], [-4.2, -.9, 1.3]]) pine(b, x, G + hf(x, z) - .1, z, h);
     b.meta.h = 9.2; b.meta.pad = [px, G + .68, pz];
   },
-  aa(b) {
-    /* three fat canisters raised on an old truck inside a horseshoe of earth */
-    b.at(0, 0, 0, 0, () => { const R = 1.55; hill(b, -1.94, -1.94, 1.94, 1.94, (x, z) => { const r = Math.hypot(x, z), a = Math.atan2(x, z); return .85 * smooth(1.2, 1.5, r) * smooth(2.02, 1.72, Math.max(Math.abs(x), Math.abs(z), r * .93)) * smooth(.45, .75, Math.abs(a)); }, { st: .28, rug: .22 }); });
-    b.box(2.5, .04, 3.2, 0, G + .02, .3, EAR, { rough: 1 }); b.part('turret', [0, .3, 0]); b.at(0, G, 0, 0, () => {
-      b.at(0, 0, .1, 0, () => carrier(b, 2.9, 'p', { axles: 3, w: 1.1 })); b.at(0, 1.1, -.75, [-.62, 0, 0], () => { for (const s of [-1, 1]) b.box(.14, 2.5, .16, s * .42, 1.2, -.36, 'd'); for (const y of [.5, 1.3, 2.1]) b.box(1.3, .12, .14, 0, y, -.36, 'd'); for (const x of [-.46, 0, .46]) { b.lathe([[.2, 0], [.235, .06], [.235, .2], [.21, .24], [.21, 2.35], [.245, 2.38], [.245, 2.6], [.18, 2.66], [.001, 2.67]], x, 0, 0, OLV, { axis: 'y', seg: 12, crease: .5 }); b.cyl(.222, .26, x, 1.75, 0, 't', { seg: 12 }); b.cyl(.225, .07, x, .8, 0, 'd', { seg: 12 }); } }); rod(b, [0, 1.0, .1], [0, 2.2, -1.5], .08, 0xc4c6c0, 6); }); b.part('body');
-    b.part('radar', [-1.45, G + .75, -1.45]); hi(b, -1.45, G + .75, -1.45, 0, () => { b.cyl(.08, 1.1, 0, .5, 0, 'd', { seg: 6 }); for (let j = 0; j < 2; j++) { b.box(1.5, .05, .05, 0, 1.0 + j * .42, 0, 'd', { bevel: 0 }); for (let i = 0; i < 4; i++) { b.box(.04, .04, .5, -.66 + i * .44, 1.0 + j * .42, .24, 'm', { bevel: 0 }); for (const z of [.12, .3, .46]) b.box(.03, .3, .03, -.66 + i * .44, 1.0 + j * .42, z, 'm', { bevel: 0 }); } } b.box(.06, .5, .06, 0, 1.22, 0, 'd'); }); b.part('body'); boulder(b, 1.7, G, 1.6, .2); boulder(b, -1.75, G, 1.5, .17);
-    b.meta.muzzle = [.46, 3.2, -1.9]; b.meta.muzzle2 = [-.46, 3.2, -1.9]; b.meta.recoil = 0; b.meta.h = 3.4;
-  },
+  /* Pongae-5 launcher drawn up across its site on worn concrete slabs */
+  aa: Object.assign(b => {
+    const at = stand(b, pongae5, .48, PI / 4, -1.45); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.62, .06, .94, s * .5, .03, -2.35 + i * .96, i % 3 ? OCON : OCON2, { bevel: .012, rough: .95 }); });
+    b.meta.muzzle = at(...PONGAE_TOP); b.meta.recoil = 0; b.meta.h = PONGAE_TOP[1] * .48;
+  }, { bare: true }),
   turret(b) {
     /* hardened site: rock ring, long field gun behind a riveted shield */
     b.cyl(1.35, .1, 0, G + .04, 0, OCON2, { seg: 14 }); for (let i = 0; i < 11; i++) { const a = i * TAU / 11 + .2; boulder(b, Math.sin(a) * 1.62, G, Math.cos(a) * 1.62, .36 + .1 * Math.sin(i * 5), i % 3 ? 0x7d7466 : 0x6a6358); } for (let i = 0; i < 9; i++) { const a = i * TAU / 9; b.sph(.24, Math.sin(a) * 1.45, G + .5, Math.cos(a) * 1.45, 0x66703c, { sy: .45, sx: 1.5, seg: 6, ry: a, rough: 1 }); }
