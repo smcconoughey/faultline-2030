@@ -14,7 +14,7 @@ const MARKS = {
   uk: [[ring(1), 0x5f7597], [ring(.45), 0xb27a74]],
   meridian: [[bar(1.75, .27), 0xd9b93a], [star(1.12), 0xd9b93a], [bar(1.68, .17), 0xb8272b], [star(.92), 0xb8272b]],
   russia: [[star(1.24), 0x2b4f96], [star(1.12), 0xe6e4de], [star(.94), 0xb8272b]],
-  korea: [[ring(1.08), 0x2b5296], [ring(.88), 0xe6e4de], [star(.8), 0xb8272b]],
+  korea: [[ring(1.12, 20), 0x2b5296], [ring(.97, 20), 0xe6e4de], [ring(.9, 20), 0xb8272b], [ring(.76, 20), 0xe6e4de], [star(.72), 0xb8272b]],
 };
 
 /* triangles of the body near a window, flattened to the two axes across the view */
@@ -44,7 +44,8 @@ function fit(L, a, c, w, h, da, dc, soft = .1) {
 }
 const point = (ax, sgn, a, c, d) => (ax === 0 ? [d * sgn, c, a] : [a, d * sgn, c]);
 function lay(b, part, L, ax, sgn, tris, lift, col, uvs) {
-  const pos = []; for (const t of tris) { let q = t.map(([a, c]) => { const d = hit(L, a, c); return d < -1e8 ? null : point(ax, sgn, a, c, d + lift); }); if (q.some(p => !p)) return; const n = [0, 1, 2].map(i => 0), e = q[1].map((v, i) => v - q[0][i]), f = q[2].map((v, i) => v - q[0][i]); n[0] = e[1] * f[2] - e[2] * f[1]; n[1] = e[2] * f[0] - e[0] * f[2]; n[2] = e[0] * f[1] - e[1] * f[0]; if (n[ax] * sgn < 0) q = [q[0], q[2], q[1]], t.flip = true; pos.push(...q[0], ...q[1], ...q[2]); }
+  const pos = [], at = tris.map(t => t.map(([a, c]) => hit(L, a, c))), some = at.flat().find(d => d > -1e8); if (some == null) return;
+  for (const [i, t] of tris.entries()) { let q = t.map(([a, c], j) => point(ax, sgn, a, c, (at[i][j] < -1e8 ? some : at[i][j]) + lift)); const n = [0, 1, 2].map(i => 0), e = q[1].map((v, i) => v - q[0][i]), f = q[2].map((v, i) => v - q[0][i]); n[0] = e[1] * f[2] - e[2] * f[1]; n[1] = e[2] * f[0] - e[0] * f[2]; n[2] = e[0] * f[1] - e[1] * f[0]; if (n[ax] * sgn < 0) q = [q[0], q[2], q[1]], t.flip = true; pos.push(...q[0], ...q[1], ...q[2]); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (uvs) g.setAttribute('uv', new THREE.Float32BufferAttribute(tris.flatMap((t, i) => { const [p, q, r] = uvs[i]; return t.flip ? [...p, ...r, ...q] : [...p, ...q, ...r]; }), 2)); g.computeVertexNormals();
   const cur = b.cur; b.part(part); b._add(g, col, 0, 0, 0, 1, 1, 1, uvs ? { uv: 1 } : {}); b.cur = cur;
 }
