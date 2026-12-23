@@ -210,7 +210,38 @@ pub fn roads(id: &str) -> Vec<Road> {
             }
         }
     }
+    // Traffic goes round an oil site that stands in the road.
+    for [x, z, r] in islands(&m, &out) {
+        let pts = (0..=40).map(|k| (k as f32 / 40.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| [x + c * (r + 2.4), z + s * (r + 2.4)]).collect();
+        out.push(Road { pts, half: 2.6, kind: 0.5 });
+    }
     out
+}
+
+/// Kerbed islands of the roundabouts: where an oil site stands on a paved road, with their radius.
+fn islands(m: &Value, roads: &[Road]) -> Vec<[f32; 3]> {
+    let sym = m["sym"].as_u64().unwrap_or(1).max(1);
+    let mut out = Vec::new();
+    for (part, turns) in [("sector", sym), ("center", 1)] {
+        for (key, r) in [("derricks", 3.9), ("refineries", 8.8)] {
+            for p in m[part][key].as_array().into_iter().flatten() {
+                let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
+                for k in 0..turns {
+                    let (s, c) = (k as f32 / turns as f32 * std::f32::consts::TAU).sin_cos();
+                    let (x, z) = (x as f32 * c - z as f32 * s, x as f32 * s + z as f32 * c);
+                    if roads.iter().any(|q| q.kind > 0.0 && q.kind < 2.0 && q.edge(x, z) > 1.0) {
+                        out.push([x, z, r]);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn roundabouts(id: &str) -> Vec<[f32; 3]> {
+    let Some(m) = crate::cat::maps().into_iter().find(|m| m["id"].as_str() == Some(id)) else { return Vec::new() };
+    islands(&m, &roads(id))
 }
 
 /// Corners cut to short curves, never far from the line the simulation knows.
