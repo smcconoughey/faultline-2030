@@ -859,21 +859,21 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     {
         let (lush, dry): (&[&str], &[&str]) = match biome {
             "desert" => (
-                &["clutter:dry:a89a68", "env:desert_bush", "env:grass_patch"],
-                &["clutter:dry:a89a68"],
+                &["env:grass_patch", "env:desert_bush", "env:grass_patch"],
+                &["env:grass_patch"],
             ),
-            "winter" => (&["clutter:dry:9a9a8a"], &["clutter:dry:9a9a8a"]),
+            "winter" => (&["env:grass_tall"], &["env:grass_tall"]),
             "tropical" => (
                 &["env:grass_patch", "env:fern_cluster", "env:grass_patch"],
                 &["env:grass_patch"],
             ),
             "steppe" => (
                 &["env:grass_patch"],
-                &["env:grass_patch", "clutter:dry:a09060"],
+                &["env:grass_patch"],
             ),
             _ => (
                 &["env:grass_patch"],
-                &["env:grass_patch", "clutter:dry:a89a68"],
+                &["env:grass_patch"],
             ),
         };
         let step = if low { 3.0f32 } else { 2.05f32 };

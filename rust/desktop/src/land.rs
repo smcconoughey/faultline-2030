@@ -331,6 +331,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let near_rock = rock.blurred((5.0 * sp as f32 / (half * 2.0)) as usize);
     let hg = Grid { n: w.n, half, v: (0..w.n * w.n).map(|i| w.height((i % w.n) as f32 * 2.0 + 1.0 - half, (i / w.n) as f32 * 2.0 + 1.0 - half)).collect() };
     let (h4, h11) = (hg.blurred(2), hg.blurred(6));
+    // Close to inland water.
+    let pond = Grid { n: w.n, half, v: hg.v.iter().map(|&h| f32::from(inland && h < 0.1)).collect() }.blurred(3);
+    let pond = Grid { v: pond.v.iter().map(|&v| sstep(0.01, 0.09, v)).collect(), ..pond };
     let flow = runoff(w, &no);
     let list = roads(id);
     let fields = crate::roadside::fields(w, &list);
@@ -392,7 +395,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let h = w.height(x, z);
                 let steep = sstep(0.52, 0.86, slope(x, z) + (n1 - 0.5) * 0.28);
                 // The banks of ponds are earth and turf, muddy at the water.
-                let pond = if inland { sstep(2.2, 1.5, h) } else { 0.0 };
+                let pond = pond.at(x, z);
                 let r = rock.at(wx * 0.5 + x * 0.5, wz * 0.5 + z * 0.5).max(steep * open) * (1.0 - pond);
                 let mud = pond * sstep(0.95, 0.4, h + (n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.3);
                 // Scree lies at the foot of the rock, not on top of it.
@@ -496,6 +499,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mul3(c, mix3([1.0; 3], [0.78, 0.8, 0.74], sstep(0.46, 0.37, p1 + wob)));
             c = mul3(c, mix3([1.0; 3], [1.36, 1.1, 0.86], sstep(0.56, 0.68, p2 + wob) * (1.0 - damp * 0.6)));
             c = mul3(c, mix3([1.0; 3], [0.8, 0.92, 0.94], sstep(0.42, 0.33, p2 + wob) * 0.8));
+            // Bare earth keeps to its own brown.
+            let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;
+            let bare = f32::from(splat[(k(z) * sp + k(x)) * 4]) / 255.0;
+            let l = lum(c);
+            c = mix3(c, [l * 0.95, l * 0.92, l * 0.88], bare * 0.75);
             // Parcels of mown grass, corn, clover and ploughland, longer and
             // darker along their edges.
             if let Some(p) = country.at(x, z) {
@@ -576,7 +584,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         [r.lat, fold, e, kind].map(half_float)
     }));
     if crate::meter::on() || crate::tour::on() {
-        eprintln!("land {id}: {size}x{size}, {} roads, {:.0} ms", list.len(), t0.elapsed().as_secs_f32() * 1000.0);
+        eprintln!("land {id}: {size}x{size}, {} roads, {} field lines, {:.0} ms", list.len(), country.lines.len(), t0.elapsed().as_secs_f32() * 1000.0);
     }
     Land { size: size as u32, texels, splat, ground, edge, rim: rim(w, &no, &list), country }
 }

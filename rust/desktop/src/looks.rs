@@ -122,8 +122,8 @@ impl Look {
             grass: 0xffffff,
             tufts: 0.0,
             pebbles: 0.0,
-            shallow: 0x56664c,
-            deep: 0x18261f,
+            shallow: 0x595c3e,
+            deep: 0x1c2c28,
             weather: Weather::Clear,
             weather_k: 0.0,
         };
@@ -429,8 +429,9 @@ fn set(map: &str, biome: &str) -> Look {
             ],
             patch: 0x6e7238,
             patch_k: 0.25,
-            leaf_a: 0x6a7c38,
-            leaf_b: 0x86944a,
+            hemi_sky: 0xdce5ee,
+            leaf_a: 0x66743e,
+            leaf_b: 0x7f884c,
             grass: 0x7e8848,
             tufts: 8.0,
             ..b

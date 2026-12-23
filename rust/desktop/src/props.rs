@@ -205,10 +205,10 @@ fn grass_patch(tall: bool) -> Mesh {
 /// Specks of one colour to scatter through the grass.
 fn flowers(col: u32) -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..18 {
+    for k in 0..15 {
         let a = k as f32 * 2.4 + 0.5;
-        let r = 1.5 * ((k as f32 + 0.5) / 18.0).sqrt() + (k % 5) as f32 * 0.06;
-        let (s, y) = (0.05 + (k % 3) as f32 * 0.014, 0.3 + (k % 4) as f32 * 0.07);
+        let r = 1.5 * ((k as f32 + 0.5) / 15.0).sqrt() + (k % 5) as f32 * 0.06;
+        let (s, y) = (0.032 + (k % 3) as f32 * 0.011, 0.3 + (k % 4) as f32 * 0.07);
         let c = Vec3::new(a.cos() * r, y, a.sin() * r);
         let tip = Vec3::new((k % 3) as f32 - 1.0, 0.0, (k % 4) as f32 * 0.6 - 0.9) * 0.02;
         m.quad(c + Vec3::new(-s, 0.0, -s) - tip, c + Vec3::new(-s, 0.0, s), c + Vec3::new(s, 0.0, s) + tip, c + Vec3::new(s, 0.0, -s), col, 200, 0, 60, KIND_PLAIN);

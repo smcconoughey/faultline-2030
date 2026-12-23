@@ -1203,10 +1203,11 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         meta.resize(out.len(), Meta::Rock(cell_of(p.x, p.z)));
     }
     // Dry tufts only: green meadows get their grass from `dressing`.
-    for (kind, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
+    let winter = w.info["biome"].as_str() == Some("winter");
+    for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
         for p in list.iter().filter(|p| open(p)) {
             let at = out.len();
-            place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+            place(&mut out, if winter { "env:grass_tall" } else { "env:grass_patch" }, p, if winter { 0.6 } else { 0.8 }, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
             out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::tuft(look, land.ground(w, p.x, p.z), p.x, p.z));
         }
     }
@@ -1367,6 +1368,45 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
         let s = &w.splat[i..i + 4];
         [s[0] as f32 / 255.0, s[1] as f32 / 255.0, s[2] as f32 / 255.0, s[3] as f32 / 255.0]
     };
+    // Gullies: a steep face is moved back along its own fall, more in some
+    // places than others, which breaks the smooth outline of a mesa or hill.
+    let soft: Vec<f32> = (0..v * v)
+        .map(|i| {
+            let (ix, iz) = ((i % v) as isize, (i / v) as isize);
+            let at = |a: isize, b: isize| hts[(b.clamp(0, v as isize - 1) * v as isize + a.clamp(0, v as isize - 1)) as usize];
+            (-2..=2).flat_map(|a| (-2..=2).map(move |b| (a, b))).map(|(a, b)| at(ix + a, iz + b)).sum::<f32>() / 25.0
+        })
+        .collect();
+    let at = |g: &[f32], x: f32, z: f32| {
+        let c = |a: f32| ((a + half) / scs).clamp(0.0, sn as f32 - 0.001);
+        let (fx, fz) = (c(x), c(z));
+        let (a, b) = (fx as usize, fz as usize);
+        let row = |k: usize| g[k * sv + a] + (g[k * sv + a + 1] - g[k * sv + a]) * (fx - a as f32);
+        row(b) + (row(b + 1) - row(b)) * (fz - b as f32)
+    };
+    let mut cut = base.clone();
+    for iz in 0..sv {
+        for ix in 0..sv {
+            let step = sub as usize;
+            let g = |ax: usize, az: usize, bx: usize, bz: usize| (between(&soft, bx, bz) - between(&soft, ax, az)) / 4.0;
+            let (dx, dz) = (g(ix.saturating_sub(step), iz, (ix + step).min(sn), iz), g(ix, iz.saturating_sub(step), ix, (iz + step).min(sn)));
+            let (fall, h0) = (dx.hypot(dz), base[iz * sv + ix]);
+            let k = sstep(0.14, 0.5, fall) * sstep(1.3, 2.4, h0) * sstep(0.0, 4.0 * sub as f32, ix.min(iz).min(sn - ix).min(sn - iz) as f32);
+            if k < 0.01 {
+                continue;
+            }
+            let (x, z) = (ix as f32 * scs - half, iz as f32 * scs - half);
+            let sp = sp_at(x, z);
+            if sp[2] > 0.04 || sp[3] > 0.22 || w.decks.iter().any(|d| d.at(x, z).is_some()) {
+                continue;
+            }
+            let n = |l: f32, s: u32| crate::dressing::vnoise(x / l, z / l, s);
+            let gully = 1.0 - (n(11.0, 707) * 1.5 + n(4.7, 708) * 0.5 - 1.0).abs();
+            let back = (sstep(0.5, 0.95, gully) * 4.6 + n(5.3, 709) * 2.2) * k;
+            cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back));
+        }
+    }
+    let base = cut;
     let worn = |x: f32, z: f32| {
         let (a, b) = (crate::dressing::vnoise(x * 0.11, z * 0.11, 705), crate::dressing::vnoise(x * 0.31, z * 0.31, 706));
         0.2 + 1.5 * sstep(0.42, 0.74, a * 0.7 + b * 0.3) + 0.35 * b
@@ -1407,7 +1447,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 let r2 = 1.0 - (n2 * 2.0 - 1.0).abs();
                 let buttress = (r1 * r1 * 0.65 + r2 * r2 * 0.35 - 0.42) * 1.35;
                 let hw = h0 + (n1 - 0.5) * 1.8 + (n2 - 0.5) * 0.65;
-                let terrace = (hw * 2.15).sin() * 0.34 + (hw * 4.6).sin() * 0.10;
+                let terrace = ((hw * 2.15).sin() * 0.3 + (hw * 4.6).sin() * 0.10) * (0.25 + n2);
                 let rim_m = sstep(0.28, 0.70, sl) * (1.0 - sstep(0.95, 1.6, sl));
                 let rim_crag = ((n1 - 0.5) * 1.15 + (n2 - 0.5) * 0.65 + (n3 - 0.5) * 0.25) * rim_m;
                 // Gullies and spurs down banks too steep to climb, so no hill

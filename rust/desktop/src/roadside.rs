@@ -200,11 +200,11 @@ impl Country {
                 let mid = c(0.5, 0.5);
                 let woods = w.trees.iter().filter(|t| (t.1.x - mid[0]).hypot(t.1.z - mid[1]) < 20.0).count();
                 let houses = w.civ.iter().any(|k| (k.x - mid[0]).hypot(k.z - mid[1]) < 17.0);
-                if good < 13 || woods > 7 || houses {
+                if good < 11 || woods > 9 || houses {
                     continue;
                 }
                 let k = hash(i as f32, row as f32, 945);
-                let under = if woods > 3 { Under::Rough } else if k < 0.24 { Under::Rough } else if k < 0.48 { Under::Mown } else if k < 0.66 { Under::Corn } else if k < 0.8 { Under::Plough } else { Under::Clover };
+                let under = if woods > 5 || k < 0.16 { Under::Rough } else if k < 0.42 { Under::Mown } else if k < 0.62 { Under::Corn } else if k < 0.78 { Under::Plough } else { Under::Clover };
                 me.plots.insert((i, row), under);
             }
         }
