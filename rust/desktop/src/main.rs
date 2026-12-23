@@ -869,7 +869,7 @@ impl App {
         let mut app = Self {
             art: art::Art::default(),
             screen: Screen::Menu,
-            setup: menu::Setup::new("starfall"),
+            setup: menu::Setup::last().unwrap_or_else(|| menu::Setup::new("starfall")),
             career: career::CareerFile::load(),
             m: None,
             demo: None,
