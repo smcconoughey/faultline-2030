@@ -31,26 +31,32 @@ Any order given without ⟦Shift⟧ replaces the queue. ⟦Shift⟧ also queues 
 
 # Keyboard
 
-⟦A⟧ then click :: Attack-move: advance and fight anything on the way.
-⟦G⟧ then click :: Guard an area.
-⟦F⟧ then click :: Force attack a spot, a bridge or an empty building. Also ⟦Ctrl⟧ + right click.
-⟦S⟧ :: Stop.
-⟦Q⟧ ⟦W⟧ ⟦E⟧ ⟦R⟧ ⟦T⟧ ⟦Y⟧ :: Top row of command buttons.
-⟦Z⟧ ⟦X⟧ ⟦C⟧ ⟦V⟧ ⟦B⟧ ⟦N⟧ :: Bottom row of command buttons.
-⟦F1⟧ to ⟦F9⟧ :: Use a power.
-⟦Ctrl⟧ + ⟦1⟧ to ⟦9⟧ :: Set a control group.
-⟦Shift⟧ + ⟦1⟧ to ⟦9⟧ :: Add the selection to a group.
-⟦1⟧ to ⟦9⟧ :: Recall a group. Tap twice to jump the camera there.
-⟦Ctrl⟧ + ⟦A⟧ :: Select your whole army.
-⟦`⟧ :: Select every unit.
-⟦.⟧ :: Next idle builder.
-⟦H⟧ :: Jump to your headquarters.
-⟦Space⟧ :: Jump to the last alert.
-⟦L⟧ :: Combat camera: follow the fight.
-⟦Arrow keys⟧ :: Scroll the map (so does the screen edge).
-⟦+⟧ ⟦-⟧ :: Zoom.
-⟦[⟧ ⟦]⟧ :: Rotate the camera.
+{attack_move} then click :: Attack-move: advance and fight anything on the way.
+{guard} then click :: Guard an area.
+{force_attack} then click :: Force attack a spot, a bridge or an empty building. Also ⟦Ctrl⟧ + right click.
+{stop} :: Stop.
+{button_1} {button_2} {button_3} {button_4} {button_5} {button_6} :: Top row of command buttons.
+{button_7} {button_8} {button_9} {button_10} {button_11} {button_12} :: Bottom row of command buttons.
+{powers} :: Use a power.
+⟦Ctrl⟧ + {groups} :: Set a control group.
+⟦Shift⟧ + {groups} :: Add the selection to a group.
+{groups} :: Recall a group. Tap twice to jump the camera there.
+{army} :: Select your whole army.
+{all_units} :: Select every unit.
+{idle_builder} :: Next idle builder.
+{headquarters} :: Jump to your headquarters.
+{last_alert} :: Jump to the last alert.
+{combat_camera} :: Combat camera: follow the fight.
+{scroll} :: Scroll the map (so does the screen edge).
+{zoom_in} {zoom_out} :: Zoom.
+{rotate_left} {rotate_right} :: Rotate the camera.
+{quick_save} :: Quick save.
+{quick_load} :: Load the quick save.
 ⟦Esc⟧ :: Cancel, deselect, or open the menu.
+
+Every key but ⟦Esc⟧ can be changed: open Options, then Change keys.
+
+**Saving.** Skirmishes and campaign missions can be saved from the menu, and the game saves by itself every three minutes, keeping the last three. Open Load game to carry on. A saved game only opens in the version of the game that made it.
 
 The Fullscreen button in the top bar switches between fullscreen and a window. Matches against the computer can be paused from the menu; multiplayer matches cannot.
 
@@ -86,7 +92,7 @@ Comms Uplink :: Powers recharge half again as fast.
 
 # Powers and research
 
-**Powers.** Your general brings three powers and your nation adds three more. Each is researched once at a building before you can use it: select the building and pick Research. Air strikes need an airfield or tech building, cash drops need the supply buildings, and so on. Press ⟦F1⟧ to ⟦F9⟧ to use them.
+**Powers.** Your general brings three powers and your nation adds three more. Each is researched once at a building before you can use it: select the building and pick Research. Air strikes need an airfield or tech building, cash drops need the supply buildings, and so on. Press {powers} to use them.
 
 **Command rank.** Your general's second and third powers also need command rank 1 and 2, earned by destroying enemy units and buildings and capturing derricks. The third also needs your technology building.
 

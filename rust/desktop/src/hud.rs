@@ -2,13 +2,12 @@
 //! messages, quick-select row, the bottom command bar (minimap, selection
 //! panel, 6x2 command console, power tiles) and the tooltip.
 
+use crate::keys::{self, Action, Press};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
 use std::time::Instant;
-
-const HOT: [&str; 12] = ["Q", "W", "E", "R", "T", "Y", "Z", "X", "C", "V", "B", "N"];
 
 #[derive(Default)]
 pub struct HudState {
@@ -271,7 +270,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg("Saboteur: the charge went off. The target is knocked offline.", MsgKind::Good, Some("sabo"));
             } else if !spec && victim.is_some_and(|v| g.players.get(v).map(|p| p.team) == my_team) {
                 m.msg("Sabotage! A charge went off inside your lines. Look for the saboteur among the civilians.", MsgKind::Warn, Some("sabo"));
-                m.alert_ping(at.0, at.1, theme::hex(0xff6040));
+                m.alert_ping(at.0, at.1, theme::sig(0xff6040));
             }
         }
         GameEvent::Uplinked { owner, victim, target, at, stun, stolen, .. } => {
@@ -286,7 +285,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Spy balloon uplink: {what}."), MsgKind::Good, Some("spyb"));
             } else if mine(victim) {
                 m.msg(&format!("Enemy spy balloon overhead: {what}. Shoot it down!"), MsgKind::Warn, Some("spyb"));
-                m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+                m.alert_ping(at.0, at.1, theme::sig(0xff4030));
             }
         }
         GameEvent::Spotting { id, .. } => {
@@ -578,7 +577,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.alert_ping(at.0, at.1, theme::hex(0x7fd0ff));
             } else if mine(from) {
                 m.msg(&format!("{name} has been turned by the enemy!"), MsgKind::Warn, Some("defect"));
-                m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+                m.alert_ping(at.0, at.1, theme::sig(0xff4030));
             }
         }
         GameEvent::Boarded { id, from, to, .. } => {
@@ -606,7 +605,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                     Some("hack"),
                 );
                 crate::audio::play(crate::audio::Sfx::Alert);
-                m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+                m.alert_ping(at.0, at.1, theme::sig(0xff4030));
             }
         }
         GameEvent::Built { owner, catalog_id, at, .. } => {
@@ -622,7 +621,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                         m.msg(&format!("Warning: {who} has built a {name}!"), if ally { MsgKind::Good } else { MsgKind::Warn }, None);
                         if !ally {
                             crate::audio::play(crate::audio::Sfx::Alert);
-                            m.alert_ping(at.0, at.1, theme::hex(0xff4030));
+                            m.alert_ping(at.0, at.1, theme::sig(0xff4030));
                         }
                     }
                 }
@@ -785,11 +784,11 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let st = &pl.strain;
         if st.free > 0 {
             let c = match st.band {
-                3 => hex(0xf05545),
-                2 => hex(0xf0a040),
-                1 => hex(0xd8c060),
-                _ if st.value * 10 >= st.free * 8 => hex(0xd8c060),
-                _ => theme::OK,
+                3 => theme::sig(0xf05545),
+                2 => theme::sig(0xf0a040),
+                1 => theme::sig(0xd8c060),
+                _ if st.value * 10 >= st.free * 8 => theme::sig(0xd8c060),
+                _ => theme::ok(),
             };
             let l = txt("Supply", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
             let bar = Rect::from_min_size(pos2(l.right() + 8.0, cy - 4.5), Vec2::new(110.0, 9.0));
@@ -838,11 +837,11 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             p.rect_filled(
                 Rect::from_min_size(inner.min, Vec2::new(inner.width() * pl.power as f32 / mx, inner.height())),
                 0.0,
-                if pl.low_power { theme::BAD } else { theme::OK },
+                if pl.low_power { theme::bad() } else { theme::ok() },
             );
             let ux = inner.left() + inner.width() * pl.power_use as f32 / mx;
             p.rect_filled(Rect::from_min_max(pos2(ux - 1.0, bar.top() - 3.0), pos2(ux + 1.0, bar.bottom() + 3.0)), 0.0, Color32::WHITE);
-            let t = txt(&format!("{} / {}", pl.power_use, pl.power), font(W::Regular, 11.0), theme::DIM)
+            let t = txt(&format!("{} / {}{}", pl.power_use, pl.power, if pl.low_power && theme::shapes() { "  LOW" } else { "" }), font(W::Regular, 11.0), theme::DIM)
                 .spaced(0.08)
                 .paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
             x = t.right() + 18.0;
@@ -851,7 +850,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         let (cap, used) = m.src.game().bandwidth(m.me);
         if (cap > 0 || used > 0) && x + 150.0 < limit {
             let l = txt("Bandwidth", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
-            let c = if used > cap { hex(0xf05545) } else { theme::TX };
+            let c = if used > cap { theme::sig(0xf05545) } else { theme::TX };
             let t = txt(&format!("{used} / {cap}"), font(W::Regular, 11.0), c).paint(p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER);
             x = t.right() + 18.0;
         }
@@ -906,14 +905,14 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect) -
         p.rect_filled(bar, 0.0, hex(0x05080b));
         theme::ring(p, bar, 0.0, 1.0, theme::LINE);
         let k = |v: i64| (v as f32 / goal).clamp(0.0, 1.0) * 108.0;
-        p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(k(mine), 3.5)), 0.0, hex(0x4ade80));
-        p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 4.5), Vec2::new(k(foe), 3.5)), 0.0, hex(0xf05545));
+        p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(k(mine), 3.5)), 0.0, theme::sig(0x4ade80));
+        p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 4.5), Vec2::new(k(foe), 3.5)), 0.0, theme::sig(0xf05545));
         let lb = txt("Points", font(W::Regular, 11.0), theme::DIM).spaced(0.08).upper().paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
         limit = lb.left() - 24.0;
         // An enemy filling the meter wins whatever the armies look like: show the clock.
         let lead = g.vp.lead.filter(|t| *t != team);
         if let Some(s) = lead.and_then(|t| g.points_eta(t)).filter(|s| *s <= 300) {
-            let warn = txt(&format!("Enemy wins on points in {}", theme::clock(s as f64)), font(W::Semi, 11.0), theme::BAD);
+            let warn = txt(&format!("Enemy wins on points in {}", theme::clock(s as f64)), font(W::Semi, 11.0), theme::bad());
             if lb.left() - 10.0 - warn.size(&ctx).x > r.center().x {
                 let wr = warn.paint(p, pos2(lb.left() - 10.0, cy), Align2::RIGHT_CENTER);
                 limit = wr.left() - 24.0;
@@ -932,10 +931,16 @@ fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
         let a = if age < 5.6 { 1.0 } else { 1.0 - (age - 5.6) / 1.4 };
         let (edge, color) = match msg.kind {
             MsgKind::Info => (acc, theme::TX),
-            MsgKind::Good => (theme::OK, theme::TX),
-            MsgKind::Warn => (theme::BAD, theme::WARN_TX),
+            MsgKind::Good => (theme::ok(), theme::TX),
+            MsgKind::Warn => (theme::bad(), theme::WARN_TX),
         };
-        let t = txt(&msg.text, font(W::Regular, 13.0), theme::alpha(color, a)).width(360.0).rows(5);
+        let mark = match msg.kind {
+            _ if !theme::shapes() => "",
+            MsgKind::Info => "",
+            MsgKind::Good => "✓  ",
+            MsgKind::Warn => "!  ",
+        };
+        let t = txt(&format!("{mark}{}", msg.text), font(W::Regular, 13.0), theme::alpha(color, a)).width(360.0).rows(5);
         let s = t.size(p.ctx());
         let r = Rect::from_min_size(pos2(screen.left() + 14.0, y), Vec2::new(s.x + 23.0, s.y + 8.0));
         p.rect_filled(r, 0.0, theme::alpha(hexa(0x0b1016cc), a));
@@ -1023,12 +1028,13 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
     let ctx = ui.ctx().clone();
     let y = screen.bottom() - sz.bar - 6.0;
     let mut x = screen.left() + 6.0;
-    let items: [(&str, &str, &str); 5] = [("all", "All", "`"), ("army", "Army", "Ctrl A"), ("air", "Air", ""), ("idle", "Builder", "."), ("hq", "HQ", "H")];
+    let items = [("all", "All", Action::AllUnits), ("army", "Army", Action::Army), ("air", "Air", Action::AirUnits), ("idle", "Builder", Action::IdleBuilder), ("hq", "HQ", Action::Hq)];
     let acc = acc(m);
     for (id, label, key) in items {
+        let key = keys::cap(key).unwrap_or_default();
         let lt = txt(label, font(W::Regular, 11.0), theme::TX).spaced(0.06).upper();
         let ls = lt.size(&ctx);
-        let kt = txt(key, font(W::Mono, 9.0), Color32::WHITE);
+        let kt = txt(&key, font(W::Mono, 9.0), Color32::WHITE);
         let ks = if key.is_empty() { Vec2::ZERO } else { kt.size(&ctx) + Vec2::new(6.0, 0.0) };
         let w = ls.x + 16.0 + if key.is_empty() { 0.0 } else { ks.x + 5.0 };
         let r = Rect::from_min_size(pos2(x, y - 24.0), Vec2::new(w, 24.0));
@@ -1057,14 +1063,15 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         if n == 0 {
             continue;
         }
-        let kt = txt(&k.to_string(), font(W::Mono, 9.0), Color32::WHITE);
+        let kt = txt(&keys::cap(Action::Group(k as u8)).unwrap_or_else(|| k.to_string()), font(W::Mono, 9.0), Color32::WHITE);
+        let kw = kt.size(&ctx).x.max(6.0) + 6.0;
         let nt = txt(&n.to_string(), font(W::Regular, 11.0), theme::TX);
-        let w = 12.0 + 6.0 + nt.size(&ctx).x + 12.0;
+        let w = kw + 6.0 + nt.size(&ctx).x + 12.0;
         let r = Rect::from_min_size(pos2(x, y - 24.0), Vec2::new(w, 24.0));
         let resp = ui.interact(r, ui.scope_id().with(("grp", k)), Sense::click());
         p.rect_filled(r, 5.0, hexa(0x10161de6));
         theme::ring(p, r, 5.0, 1.0, if resp.hovered() { acc } else { theme::LINE });
-        let kr = Rect::from_min_size(pos2(r.left() + 6.0, r.center().y - 6.0), Vec2::new(12.0, 12.0));
+        let kr = Rect::from_min_size(pos2(r.left() + 6.0, r.center().y - 6.0), Vec2::new(kw, 12.0));
         p.rect_filled(kr, 3.0, hex(0x2a3542));
         kt.paint(p, kr.center(), Align2::CENTER_CENTER);
         nt.paint(p, pos2(kr.right() + 5.0, r.center().y), Align2::LEFT_CENTER);
@@ -1146,12 +1153,12 @@ fn recall(m: &mut Match, k: usize, jump: bool) {
 }
 
 fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
-    if ui.ctx().memory(|mem| mem.focused().is_some()) {
+    if ui.ctx().memory(|mem| mem.focused().is_some()) || keys::capturing(ui.ctx()) {
         return;
     }
-    let (events, mods) = ui.input(|i| (i.events.clone(), i.modifiers));
+    let events = ui.input(|i| i.events.clone());
     for ev in events {
-        let egui::Event::Key { key, pressed: true, repeat: false, .. } = ev else {
+        let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers: mods } = ev else {
             continue;
         };
         use egui::Key as K;
@@ -1160,7 +1167,10 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
                 m.mode = None;
             } else if m.hud.upg_page.is_some_and(|b| m.sel == [b]) {
                 m.hud.upg_page = None;
-            } else if m.overlay == Overlay::Options {
+            } else if m.overlay == Overlay::Controls {
+                m.overlay = Overlay::Options;
+            } else if matches!(m.overlay, Overlay::Options | Overlay::Save | Overlay::Load | Overlay::Leave) {
+                m.leaving = None;
                 m.overlay = Overlay::Pause;
             } else if m.overlay != Overlay::None {
                 m.overlay = Overlay::None;
@@ -1171,122 +1181,100 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
             }
             continue;
         }
-        if m.overlay != Overlay::None || m.ended.as_ref().is_some_and(|e| !e.can_watch) {
+        if m.overlay != Overlay::None {
+            continue;
+        }
+        // Shift changes the character on some keys: then go by the key itself.
+        let hit = keys::press(key, mods).or_else(|| physical_key.filter(|_| mods.shift).and_then(|k| keys::press(k, mods)));
+        if let Some(Press::Do(a @ (Action::QuickSave | Action::QuickLoad))) = hit {
+            if !m.src.online() && m.replay.is_none() {
+                m.ask = Some(a);
+            }
+            continue;
+        }
+        if m.ended.as_ref().is_some_and(|e| !e.can_watch) {
             continue;
         }
         if crate::observe::key(m, key, mods) {
             continue;
         }
-        let digit = match key {
-            K::Num1 => Some(1),
-            K::Num2 => Some(2),
-            K::Num3 => Some(3),
-            K::Num4 => Some(4),
-            K::Num5 => Some(5),
-            K::Num6 => Some(6),
-            K::Num7 => Some(7),
-            K::Num8 => Some(8),
-            K::Num9 => Some(9),
-            _ => None,
-        };
-        if let Some(d) = digit {
-            if mods.shift && !(mods.ctrl || mods.command) {
-                // Shift + number adds the selection to the group.
+        let act = match hit {
+            Some(Press::AddGroup(d)) => {
                 for id in m.sel.clone() {
                     if !m.groups[d].contains(&id) {
                         m.groups[d].push(id);
                     }
                 }
                 m.msg(&format!("Added to group {d}."), MsgKind::Info, Some("grp"));
-            } else if mods.ctrl || mods.command {
+                continue;
+            }
+            Some(Press::SetGroup(d)) => {
                 m.groups[d] = m.sel.clone();
                 m.msg(&format!("Group {d} set."), MsgKind::Info, Some("grp"));
-            } else {
+                continue;
+            }
+            Some(Press::Do(a)) => a,
+            None => continue,
+        };
+        match act {
+            Action::Group(d) => {
+                let d = usize::from(d);
                 let twice = m.hud.last_group.is_some_and(|(k, t)| k == d && t.elapsed().as_millis() < 350);
                 recall(m, d, twice);
                 m.hud.last_group = Some((d, Instant::now()));
             }
-            continue;
-        }
-        match key {
-            K::H => {
-                quick(m, "hq");
-                continue;
-            }
-            K::Space => {
+            Action::Hq => quick(m, "hq"),
+            Action::LastAlert => {
                 if let Some((x, z)) = m.alert_at {
                     m.cam.x = x;
                     m.cam.z = z;
                 }
-                continue;
             }
-            K::Equals | K::Plus => {
-                m.cam.dist = (m.cam.dist * 0.87).clamp(30.0, 190.0);
-                continue;
-            }
-            K::Minus => {
-                m.cam.dist = (m.cam.dist * 1.15).clamp(30.0, 190.0);
-                continue;
-            }
-            _ => {}
-        }
-        if key == K::L {
-            // Combat camera: follow the selected units' fight (or, with
-            // nothing selected or spectating, the biggest fight on).
-            m.world.combat = !m.world.combat;
-            let t = if m.world.combat {
-                if m.spectate || world::own_units(m).is_empty() {
-                    "Combat camera on: following the biggest fight. L or pan to stop."
+            Action::ZoomIn => m.cam.dist = (m.cam.dist * 0.87).clamp(30.0, 190.0),
+            Action::ZoomOut => m.cam.dist = (m.cam.dist * 1.15).clamp(30.0, 190.0),
+            Action::CombatCam => {
+                // Follow the selected units' fight (or, with nothing selected
+                // or spectating, the biggest fight on).
+                m.world.combat = !m.world.combat;
+                let key = keys::name(Action::CombatCam);
+                let t = if !m.world.combat {
+                    "Combat camera off.".to_owned()
+                } else if m.spectate || world::own_units(m).is_empty() {
+                    format!("Combat camera on: following the biggest fight. {key} or pan to stop.")
                 } else {
-                    "Combat camera on: keeping your units' fight in view. L or pan to stop."
+                    format!("Combat camera on: keeping your units' fight in view. {key} or pan to stop.")
+                };
+                m.msg(&t, MsgKind::Info, Some("ccam"));
+            }
+            Action::Power(i) => {
+                if let Some(s) = m.me_player().powers.get(usize::from(i)).map(|s| s.id.clone()) {
+                    arm_power(m, &s);
                 }
-            } else {
-                "Combat camera off."
-            };
-            m.msg(t, MsgKind::Info, Some("ccam"));
-            continue;
-        }
-        let fkey = [K::F1, K::F2, K::F3, K::F4, K::F5, K::F6, K::F7, K::F8, K::F9].iter().position(|k| *k == key);
-        if let Some(i) = fkey {
-            if let Some(s) = m.me_player().powers.get(i).map(|s| s.id.clone()) {
-                arm_power(m, &s);
             }
-            continue;
-        }
-        if m.spectate {
-            continue;
-        }
-        if key == K::A && (mods.ctrl || mods.command) {
-            quick(m, "army");
-            continue;
-        }
-        if key == K::Backtick {
-            quick(m, "all");
-            continue;
-        }
-        if key == K::Period {
-            quick(m, "idle");
-            continue;
-        }
-        let name = format!("{key:?}");
-        let grid: Vec<&Btn> = buttons.iter().filter(|b| b.icon.is_none()).collect();
-        if let Some(i) = HOT.iter().position(|h| *h == name) {
-            if let Some(b) = grid.get(i) {
-                let b = (*b).clone();
-                press(m, &b, mods.shift);
-                continue;
+            _ if m.spectate => {}
+            Action::Army => quick(m, "army"),
+            Action::AllUnits => quick(m, "all"),
+            Action::AirUnits => quick(m, "air"),
+            Action::IdleBuilder => quick(m, "idle"),
+            Action::Cmd(i) => {
+                if let Some(b) = buttons.iter().filter(|b| b.icon.is_none()).nth(usize::from(i)).cloned() {
+                    press(m, &b, mods.shift);
+                }
             }
-        }
-        let units = world::own_units(m);
-        let armed = units.iter().any(|id| m.game().entities.get(id).is_some_and(|e| e.spec.damage > 0));
-        match key {
-            K::A if armed => m.mode = Some(Mode::AttackMove),
-            K::F if units.iter().any(|id| m.game().entities.get(id).is_some_and(faultline_core::sim::fireat::can_fire_at)) => {
-                m.mode = Some(Mode::FireAt)
-            }
-            K::G if armed => m.mode = Some(Mode::Guard),
-            K::S if !units.is_empty() => {
-                m.submit(Command::Stop { ids: units });
+            Action::AttackMove | Action::ForceAttack | Action::Guard | Action::Stop => {
+                let units = world::own_units(m);
+                let g = m.game();
+                let any = |f: &dyn Fn(&Entity) -> bool| units.iter().any(|id| g.entities.get(id).is_some_and(f));
+                let armed = any(&|e| e.spec.damage > 0);
+                match act {
+                    Action::AttackMove if armed => m.mode = Some(Mode::AttackMove),
+                    Action::ForceAttack if any(&|e| faultline_core::sim::fireat::can_fire_at(e)) => m.mode = Some(Mode::FireAt),
+                    Action::Guard if armed => m.mode = Some(Mode::Guard),
+                    Action::Stop if !units.is_empty() => {
+                        m.submit(Command::Stop { ids: units });
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }
@@ -1471,7 +1459,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         return out;
     }
     let one = if es.len() == 1 { Some(es[0]) } else { None };
-    let k = |i: usize| HOT.get(i).map(|s| s.to_string());
+    let k = |i: usize| u8::try_from(i).ok().filter(|i| *i < 12).and_then(|i| keys::cap(Action::Cmd(i)));
     if let Some(b) = one.filter(|e| e.kind == EntityKind::Building) {
         let done = b.construction.is_none();
         let role = cat::role_of(b);
@@ -1926,10 +1914,10 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         let mut b = Btn::txt(
             "amove",
             "Attack move",
-            Tip { title: "Attack move".into(), cls: "Hotkey A".into(), desc: "Advance to a point and engage anything on the way.".into(), ..Default::default() },
+            Tip { title: "Attack move".into(), cls: keys::hint(Action::AttackMove), desc: "Advance to a point and engage anything on the way.".into(), ..Default::default() },
             Act::Mode(Mode::AttackMove),
         );
-        b.key = Some("A".into());
+        b.key = keys::cap(Action::AttackMove);
         b.on = m.mode == Some(Mode::AttackMove);
         out.push(b);
         if units.iter().any(|e| faultline_core::sim::fireat::can_fire_at(e)) {
@@ -1938,13 +1926,13 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 "Force attack",
                 Tip {
                     title: "Force attack".into(),
-                    cls: "Hotkey F · or Ctrl + right click".into(),
+                    cls: [keys::hint(Action::ForceAttack), "Ctrl + right click".into()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · or "),
                     desc: "Fire on a spot of ground until told otherwise: bring down a bridge, flatten an empty building, or shell a spot the enemy has to cross. Rifles hurt only people; it takes cannon, rockets or shells to drop a bridge or a building.".into(),
                     ..Default::default()
                 },
                 Act::Mode(Mode::FireAt),
             );
-            b.key = Some("F".into());
+            b.key = keys::cap(Action::ForceAttack);
             b.on = m.mode == Some(Mode::FireAt) || (m.mode.is_none() && units.iter().any(|e| matches!(e.order, faultline_core::Order::FireAt { .. })));
             out.push(b);
         }
@@ -1953,23 +1941,23 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             "Guard area",
             Tip {
                 title: "Guard area".into(),
-                cls: "Hotkey G".into(),
+                cls: keys::hint(Action::Guard),
                 desc: "Hold a wide area. The group attacks anything your side can see inside the circle, chases it to the edge and returns to its posts.".into(),
                 ..Default::default()
             },
             Act::Mode(Mode::Guard),
         );
-        b.key = Some("G".into());
+        b.key = keys::cap(Action::Guard);
         b.on = m.mode == Some(Mode::Guard) || (m.mode.is_none() && units.iter().any(|e| matches!(e.order, faultline_core::Order::Guard { .. })));
         out.push(b);
     }
     let mut b = Btn::txt(
         "stop",
         "Stop",
-        Tip { title: "Stop".into(), cls: "Hotkey S".into(), desc: "Halt and hold position. Jets return to base.".into(), ..Default::default() },
+        Tip { title: "Stop".into(), cls: keys::hint(Action::Stop), desc: "Halt and hold position. Jets return to base.".into(), ..Default::default() },
         Act::Stop,
     );
-    b.key = Some("S".into());
+    b.key = keys::cap(Action::Stop);
     out.push(b);
     let kit_ok = |e: &&Entity| {
         e.kit.is_none()
@@ -2259,12 +2247,15 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
         let clip = p.with_clip_rect(r);
         theme::paint_shadowed(&clip, &nt, pos2(r.center().x, r.bottom() - 3.0), Align2::CENTER_BOTTOM);
         if let Some(c) = b.cost {
-            let ct = txt(&theme::money(c), font(W::Bold, 10.0), if poor { theme::BAD } else { theme::GOLD });
+            let ct = txt(&theme::money(c), font(W::Bold, 10.0), if poor { theme::bad() } else { theme::GOLD });
             let cs = ct.size(ctx);
             let cr = Rect::from_min_size(pos2(r.right() - 3.0 - cs.x - 8.0, r.top() + 3.0), Vec2::new(cs.x + 8.0, 15.0));
             p.rect_filled(cr, 4.0, hexa(0x000000c0));
             theme::ring(p, cr, 4.0, 1.0, if poor { hexa(0xf0554560) } else { hexa(0xffd04040) });
             ct.paint(p, cr.center(), Align2::CENTER_CENTER);
+            if poor && theme::shapes() {
+                p.line_segment([cr.left_center(), cr.right_center()], Stroke::new(1.5, Color32::WHITE));
+            }
         }
         if b.queued > 0 {
             theme::paint_shadowed(p, &txt(&b.queued.to_string(), font(W::Heavy, 22.0), Color32::WHITE), pos2(r.center().x, r.top() + r.height() * 0.44), Align2::CENTER_CENTER);
@@ -2291,7 +2282,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             .width(r.width() - 6.0)
             .rows(2);
         let ls = lt.size(ctx);
-        let st = b.sub.as_ref().map(|s| txt(s, font(W::Bold, 9.5), if poor { theme::BAD } else { theme::GOLD }));
+        let st = b.sub.as_ref().map(|s| txt(s, font(W::Bold, 9.5), if poor { theme::bad() } else { theme::GOLD }));
         let ss = st.as_ref().map_or(Vec2::ZERO, |t| t.size(ctx));
         let total = ic_size + 2.0 + ls.y + if st.is_some() { 2.0 + ss.y } else { 0.0 };
         let mut y = r.center().y - total / 2.0;
@@ -2479,7 +2470,9 @@ fn draw_power(
         p.add(egui::Shape::line(seg, Stroke::new(2.0, theme::GOLD)));
         ctx.request_repaint();
     }
-    theme::keycap(p, r.min + Vec2::new(3.0, 3.0), &format!("F{}", i + 1));
+    if let Some(k) = u8::try_from(i).ok().filter(|i| *i < 9).and_then(|i| keys::cap(Action::Power(i))) {
+        theme::keycap(p, r.min + Vec2::new(3.0, 3.0), &k);
+    }
 }
 
 fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r: Rect, sz: theme::Sizes, acc: Color32) -> Option<(Rect, Tip)> {
@@ -2521,14 +2514,20 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let name = if m.spectate { "Observer" } else { "No selection" };
         let nr = txt(name, font(W::Bold, 17.0), theme::TX).spaced(0.02).paint(p, pos2(data.left(), y), Align2::LEFT_TOP);
         y = nr.bottom() + 6.0;
-        let hints: &[(&str, &str)] = if m.spectate {
-            &[("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit"), ("L", "combat camera")]
+        let mut hints: Vec<(String, &str)> = if m.spectate {
+            [("Middle drag", "pan"), ("Wheel", "zoom"), ("Alt middle drag", "rotate"), ("Click", "inspect a unit")].map(|(k, t)| (k.to_owned(), t)).to_vec()
         } else {
-            &[("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Shift right click", "queue"), ("Right drag", "aim"), ("Middle drag", "pan"), ("Ctrl 1-9", "group"), ("Ctrl A", "whole army"), ("H", "headquarters"), ("L", "combat camera")]
+            let mut v = [("Click", "select"), ("Drag", "box select"), ("Shift", "add"), ("Ctrl click", "all of a type"), ("Right click", "order"), ("Shift right click", "queue"), ("Right drag", "aim"), ("Middle drag", "pan")]
+                .map(|(k, t)| (k.to_owned(), t))
+                .to_vec();
+            v.push((format!("Ctrl {}", keys::groups()), "group"));
+            v.extend([(Action::Army, "whole army"), (Action::Hq, "headquarters")].into_iter().filter_map(|(a, t)| Some((keys::cap(a)?, t))));
+            v
         };
+        hints.extend(keys::cap(Action::CombatCam).map(|k| (k, "combat camera")));
         let mut hx = data.left();
         let maxx = data.left() + 460.0f32.min(data.width());
-        for (k, t) in hints {
+        for (k, t) in &hints {
             let kt = txt(k, font(W::Mono, 11.0), theme::GOLD);
             let ks = kt.size(&ctx);
             let tt = txt(t, font(W::Regular, 12.0), theme::DIM);
@@ -2585,6 +2584,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         p.rect_filled(fill, 6.0, theme::hp_col(k));
         theme::vgrad(p, fill, 6.0, &[(0.0, hexa(0xffffff40)), (0.6, hexa(0x00000000))]);
     }
+    theme::hp_notches(p, hr);
     let ht = txt(&format!("{} / {}", theme::thousands(hp), theme::thousands(mx)), font(W::Bold, 9.5), Color32::WHITE).spaced(0.06);
     theme::paint_shadowed(p, &ht, hr.center(), Align2::CENTER_CENTER);
     // High ground: a ground unit up on a hill sees further and has the edge
@@ -2862,6 +2862,11 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             4.5
         };
         let c = to(e.x, e.z);
+        let side = if theme::shapes() { world::side_of(m, e.owner) } else { 0 };
+        if side > 0 {
+            theme::paint_mark(p, side, c, (s * 0.62).max(3.2), col);
+            continue;
+        }
         p.rect_filled(Rect::from_center_size(c, Vec2::splat(s + 2.0)), 0.0, Color32::BLACK);
         p.rect_filled(Rect::from_center_size(c, Vec2::splat(s)), 0.0, col);
     }
@@ -2889,6 +2894,9 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let u = t.fract();
         let c = to((ping.x * 1000.0) as i32, (ping.z * 1000.0) as i32);
         p.circle_stroke(c, 6.0 + u * 26.0, Stroke::new(3.0, theme::alpha(ping.color, 1.0 - u)));
+        if theme::shapes() {
+            theme::paint_shadowed(p, &txt(if ping.color == theme::GOLD { "+" } else { "!" }, font(W::Black, 16.0), Color32::WHITE), c, Align2::CENTER_CENTER);
+        }
     }
     // View box: the four corners of the playfield above the bar.
     if let (Some(cam), Some(wr)) = (m.world.camera, m.world.rect) {
@@ -2924,7 +2932,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
                 m.queue_next = ctx.input(|i| i.modifiers.shift);
                 m.submit(Command::Move { ids, x: (x * 1000.0) as i32, z: (z * 1000.0) as i32 });
                 m.queue_next = false;
-                m.ping((x * 1000.0) as i32, (z * 1000.0) as i32, hex(0x66ff99));
+                m.ping((x * 1000.0) as i32, (z * 1000.0) as i32, theme::sig(0x66ff99));
             }
         }
     }

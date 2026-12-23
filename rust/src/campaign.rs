@@ -16,6 +16,7 @@
 //! the simulation's rules, so everything taught here works the same way in
 //! a skirmish. Missions are local only (no LAN).
 
+use serde::{Deserialize, Serialize};
 use crate::sim::{Command, Config, DigStage, EntityId, EntityKind, Faction, Game, GameError, ObjectiveKind, PlayerConfig, TICKS_PER_SECOND};
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
@@ -120,7 +121,7 @@ pub const MISSIONS: [MissionInfo; 6] = [
 ];
 
 /// Whether an objective is still open, done or failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GoalState {
     Open,
     Done,
@@ -128,7 +129,7 @@ pub enum GoalState {
 }
 
 /// One line of the objectives panel.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Goal {
     pub text: String,
     pub state: GoalState,
@@ -137,7 +138,7 @@ pub struct Goal {
 }
 
 /// A place on the map the panel points at: drawn as a ring with a label.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Marker {
     pub x: i32,
     pub z: i32,
@@ -147,7 +148,7 @@ pub struct Marker {
 }
 
 /// How a message reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tone {
     Info,
     Good,
@@ -157,14 +158,15 @@ pub enum Tone {
 }
 
 /// How a mission ended.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome {
     pub win: bool,
     pub why: String,
 }
 
 /// A mission in progress.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(bound(deserialize = "'de: 'static"))]
 pub struct Run {
     pub mission: usize,
     /// The player's seat.
@@ -234,6 +236,22 @@ pub fn start(index: usize, seed: u32) -> Result<(Game, Run), GameError> {
     }
     g.drain_events();
     Ok((g, run))
+}
+
+/// The mission script in a saved game.
+impl Run {
+    pub fn to_json(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(self).map_err(|e| e.to_string())
+    }
+    /// The few kilobytes read are kept for good, so that the script may hold
+    /// `&'static str`s.
+    pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
+        let run: Self = serde_json::from_slice(Vec::leak(bytes.to_vec())).map_err(|e| e.to_string())?;
+        if run.mission >= MISSIONS.len() {
+            return Err("no such mission".into());
+        }
+        Ok(run)
+    }
 }
 
 impl Run {

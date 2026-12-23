@@ -3,12 +3,12 @@
 //! LAN multiplayer, pause, and the after-action report.
 
 use crate::theme::{self, font, hex, hexa, txt, W};
-use crate::{art::Art, career, cat, App, Match, Overlay, Screen};
+use crate::{art::Art, career, cat, keys, saves, App, Match, Overlay, Screen};
 use eframe::egui::{self, pos2, text::LayoutJob, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use faultline_core::{Faction, Game, LanClient, LanHost};
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum SlotKind {
     You,
     Ai(u8),
@@ -16,7 +16,7 @@ pub enum SlotKind {
     Guest,
     Closed,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Slot {
     pub kind: SlotKind,
     pub faction: Option<Faction>,
@@ -25,7 +25,7 @@ pub struct Slot {
     pub team: u8,
     pub color: usize,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Setup {
     pub map: String,
     pub slots: Vec<Slot>,
@@ -289,8 +289,24 @@ pub fn screens(ui: &mut egui::Ui, app: &mut App) {
             let esc = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
             if options_box(ui, &p, screen) || esc {
                 app.screen = Screen::Menu;
+            } else if keys::asked() {
+                app.screen = Screen::Controls;
             }
         }
+        Screen::Controls => {
+            if keys::screen(ui, screen) {
+                app.screen = Screen::Options;
+            }
+        }
+        Screen::Saves => match saves::load_screen(ui, screen, &mut app.save_list, &mut app.save_note, None) {
+            saves::Pick::Load(path) => {
+                if let Err(e) = app.load_save(&path) {
+                    app.save_note = Some(e);
+                }
+            }
+            saves::Pick::Back => app.screen = Screen::Menu,
+            saves::Pick::None => {}
+        },
         Screen::Match => {}
     }
 }
@@ -299,8 +315,9 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
     scr_bg(p, screen, hexa(0x1a263359), hexa(0x06090de0));
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
-    // Title block centred with the buttons.
-    let h_total = 64.0 + 8.0 + 16.0 + 14.0 + 40.0 + 24.0 + 9.0 * (48.0 + 14.0);
+    // Title block centred with the buttons, which close up on a short window.
+    let step = ((screen.height() - 190.0) / 10.0).clamp(46.0, 62.0);
+    let h_total = 64.0 + 8.0 + 16.0 + 14.0 + 40.0 + 24.0 + 10.0 * step;
     let mut y = screen.center().y - h_total / 2.0;
     let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
     let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
@@ -321,9 +338,9 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
         theme::paint_shadowed(p, &txt(line, font(W::Regular, 15.0), theme::TX), pos2(screen.center().x, y + 20.0 * k as f32), Align2::CENTER_TOP);
     }
     y += 40.0 + 24.0;
-    let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Credits", false), ("Exit game", false)];
+    let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Load game", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Credits", false), ("Exit game", false)];
     for (i, (label, go)) in items.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, 48.0));
+        let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, (step - 6.0).min(48.0)));
         if theme::big_button(ui, r, label, *go) {
             match i {
                 0 => {
@@ -348,19 +365,24 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                     s.seed = seed_now();
                     app.loading = Some((s, 0));
                 }
-                3 => app.screen = Screen::Multi,
-                4 => {
+                3 => {
+                    app.save_list = None;
+                    app.save_note = None;
+                    app.screen = Screen::Saves;
+                }
+                4 => app.screen = Screen::Multi,
+                5 => {
                     app.replay_list = None;
                     app.replay_note = None;
                     app.screen = Screen::Replays;
                 }
-                5 => app.screen = Screen::Options,
-                6 => app.screen = Screen::Help,
-                7 => app.screen = Screen::Credits,
+                6 => app.screen = Screen::Options,
+                7 => app.screen = Screen::Help,
+                8 => app.screen = Screen::Credits,
                 _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
-        y += 48.0 + 14.0;
+        y += step;
     }
     // Career card.
     let card = Rect::from_min_size(pos2(screen.right() - 34.0 - 300.0, screen.center().y - 133.0), Vec2::new(300.0, 266.0));
@@ -948,8 +970,8 @@ pub fn help_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect, acc: Color32
                     let key_w = (text_w * 0.3).clamp(170.0, 250.0);
                     for l in lines {
                         let (k, d) = l.split_once(" :: ").unwrap_or((l, ""));
-                        let kg = rich(&ctx, k.trim(), key_w - 12.0, 14.0);
-                        let dg = rich(&ctx, d.trim(), text_w - key_w, 14.0);
+                        let kg = rich(&ctx, &keys::fill(k.trim()), key_w - 12.0, 14.0);
+                        let dg = rich(&ctx, &keys::fill(d.trim()), text_w - key_w, 14.0);
                         let row_h = kg.size().y.max(dg.size().y) + 6.0;
                         let (row, _) = ui.allocate_exact_size(Vec2::new(text_w, row_h), Sense::hover());
                         let painter = ui.painter();
@@ -958,7 +980,7 @@ pub fn help_box(ui: &mut egui::Ui, p: &egui::Painter, screen: Rect, acc: Color32
                         painter.galley(pos2(row.left() + key_w, row.top() + 2.0), dg, theme::TX);
                     }
                 } else {
-                    ui.label(rich(&ctx, para, text_w, 14.0));
+                    ui.label(rich(&ctx, &keys::fill(para), text_w, 14.0));
                 }
                 ui.add_space(14.0);
             }
@@ -1922,6 +1944,9 @@ pub enum MatchAct {
     Mission(usize),
     /// Leave the match and close the game.
     Exit,
+    /// Save under the name typed (and leave, if that was asked).
+    Save,
+    Load(std::path::PathBuf),
 }
 
 /// Hand the tracker what happened since it last looked: deaths, captures,
@@ -1947,8 +1972,21 @@ pub fn feed_tracker(m: &mut Match, career: &mut career::CareerFile) -> Vec<caree
     out
 }
 
+fn open_save(m: &mut Match) {
+    m.save_name = saves::suggest(m);
+    m.save_new = true;
+    m.overlay = Overlay::Save;
+}
+
 /// Pause menu, help from pause, and the after-action report.
-pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &mut career::CareerFile) -> MatchAct {
+pub fn match_overlays(
+    ui: &mut egui::Ui,
+    m: &mut Match,
+    art: &mut Art,
+    career: &mut career::CareerFile,
+    save_list: &mut Option<Vec<saves::Entry>>,
+    save_note: &mut Option<String>,
+) -> MatchAct {
     let screen = ui.ctx().content_rect();
     let p = ui.painter().clone();
     for a in feed_tracker(m, career) {
@@ -1979,14 +2017,65 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             block_input(ui, screen, "options");
             if options_box(ui, &p, screen) {
                 m.overlay = Overlay::Pause;
+            } else if keys::asked() {
+                m.overlay = Overlay::Controls;
             }
             MatchAct::None
+        }
+        Overlay::Controls => {
+            block_input(ui, screen, "controls");
+            if keys::screen(ui, screen) {
+                m.overlay = Overlay::Options;
+            }
+            MatchAct::None
+        }
+        Overlay::Save => {
+            block_input(ui, screen, "save");
+            match saves::save_box(ui, screen, m) {
+                Some(true) => MatchAct::Save,
+                Some(false) => {
+                    m.leaving = None;
+                    m.overlay = Overlay::Pause;
+                    MatchAct::None
+                }
+                None => MatchAct::None,
+            }
+        }
+        Overlay::Load => {
+            block_input(ui, screen, "load");
+            match saves::load_screen(ui, screen, save_list, save_note, Some(m)) {
+                saves::Pick::Load(p) => MatchAct::Load(p),
+                saves::Pick::Back => {
+                    m.overlay = Overlay::Pause;
+                    MatchAct::None
+                }
+                saves::Pick::None => MatchAct::None,
+            }
+        }
+        Overlay::Leave => {
+            block_input(ui, screen, "leave");
+            let exit = m.leaving.unwrap_or(false);
+            match saves::leave_box(ui, screen, m) {
+                Some(saves::Leave::Save) => {
+                    open_save(m);
+                    m.leaving = Some(exit);
+                    MatchAct::None
+                }
+                Some(saves::Leave::Drop) => if exit { MatchAct::Exit } else { MatchAct::Quit },
+                Some(saves::Leave::Stay) => {
+                    m.leaving = None;
+                    m.overlay = Overlay::Pause;
+                    MatchAct::None
+                }
+                None => MatchAct::None,
+            }
         }
         Overlay::Pause => {
             block_input(ui, screen, "pause");
             p.rect_filled(screen, 0.0, hexa(0x05080bd9));
             let online = m.src.online();
-            let n_btn = if online || m.replay.is_some() { 5 } else { 6 };
+            let savable = saves::can_save(m);
+            let n_btn = if online || m.replay.is_some() { 5 } else { 6 } + if savable { 2 } else { 0 };
             let h = 24.0 + 24.0 + 14.0 + n_btn as f32 * 62.0 + if online { 10.0 } else { 46.0 };
             let r = Rect::from_center_size(screen.center(), Vec2::new(380.0, h));
             box_frame(&p, r);
@@ -2000,6 +2089,14 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             };
             if item(ui, "Resume", true) {
                 m.overlay = Overlay::None;
+            }
+            if savable && item(ui, "Save game", false) {
+                open_save(m);
+            }
+            if savable && item(ui, "Load game", false) {
+                *save_list = None;
+                *save_note = None;
+                m.overlay = Overlay::Load;
             }
             if !online && m.replay.is_none() && item(ui, "Restart", false) {
                 act = MatchAct::Restart;
@@ -2015,6 +2112,11 @@ pub fn match_overlays(ui: &mut egui::Ui, m: &mut Match, art: &mut Art, career: &
             }
             if item(ui, "Exit game", false) {
                 act = MatchAct::Exit;
+            }
+            if savable && !saves::fresh(m) && matches!(act, MatchAct::Quit | MatchAct::Exit) {
+                m.leaving = Some(matches!(act, MatchAct::Exit));
+                m.overlay = Overlay::Leave;
+                act = MatchAct::None;
             }
             if !online {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 60.0, y + 4.0), Vec2::new(260.0, 30.0))));

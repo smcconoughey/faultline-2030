@@ -97,7 +97,7 @@ pub fn save(r: &Replay, path: Option<&Path>) -> Result<PathBuf, String> {
     let bytes = encode(r)?;
     crate::career::write_atomic(&path, &bytes).map_err(|e| e.to_string())?;
     // write_atomic keeps the previous version; a replay does not need it.
-    let _ = std::fs::remove_file(path.with_extension(format!("{EXT}.bak")));
+    let _ = std::fs::remove_file(path.with_extension("bak"));
     Ok(path)
 }
 
@@ -155,7 +155,8 @@ impl Match {
     /// Save (or save again) this match's replay. Quiet: a failure only
     /// shows as a message.
     pub fn save_replay(&mut self) {
-        if self.quiet || self.replay.is_some() {
+        // Campaign scripts act outside the orders, so a mission can't be replayed.
+        if self.quiet || self.replay.is_some() || self.camp.is_some() {
             return;
         }
         let g = self.src.game();
