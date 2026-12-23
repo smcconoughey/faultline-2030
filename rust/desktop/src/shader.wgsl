@@ -34,11 +34,12 @@ struct G {
   leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
   leaf_b: vec4<f32>,
   heat: array<vec4<f32>, 16>,
-  heat_n: vec4<f32>,   // x: heat count, y: taa_blend, z: refl_enabled, w: clip_y
+  heat_n: vec4<f32>,   // x: heat count, y: frame, z: refl_enabled, w: clip_y
   lights: array<vec4<f32>, 32>,    // xyz = world pos, w = radius
   light_col: array<vec4<f32>, 32>, // rgb = linear hdr color * intensity
   light_n: vec4<f32>,  // x: light count, y: target_w, z: target_h, w: cam_dist
   grass_cfg: vec4<f32>, // x: origin_x, y: origin_z, z: step, w: enabled (0/1)
+  fine: vec4<f32>,     // x: scene size / window size, to pick texture detail for the window
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -58,8 +59,10 @@ struct G {
 @group(0) @binding(14) var t_sn: texture_2d_array<f32>;
 @group(0) @binding(16) var t_trail: texture_2d<f32>;
 @group(0) @binding(17) var t_drift: texture_2d<f32>;
-@group(0) @binding(18) var t_refl: texture_2d<f32>;
 @group(0) @binding(19) var t_shadow_far: texture_depth_2d;
+// Last frame's ambient occlusion and the depth it was seen at; for water, the
+// mirrored scene.
+@group(1) @binding(0) var t_frame: texture_2d<f32>;
 
 var<private> SURF_S: array<f32, 11> = array<f32, 11>(0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5);
 const PI: f32 = 3.14159265;
@@ -93,12 +96,11 @@ fn srgb_dec(c: vec3<f32>) -> vec3<f32> {
 }
 
 // Convert an sRGB target palette colour (fog / mist) to linear HDR radiance
-// whose ACES-tonemapped output matches that sRGB colour seamlessly.
+// that the film curve in post.wgsl turns back into that colour.
 fn srgb_to_hdr(s: vec3<f32>) -> vec3<f32> {
   let y = min(srgb_dec(s), vec3(0.95));
-  let u = (0.433 * y + sqrt(max(0.1875 * y * y + 0.952 * y * (1.0 - 0.984 * y), vec3(0.0))))
-    / max(2.0 * (1.0 - 0.984 * y), vec3(0.05));
-  return u * 0.6 / max(g.sun.w, 0.1);
+  let u = select(y, 0.376 + (sqrt(0.624 / (1.0 - y)) - 1.0) * 1.248, y > vec3(0.376));
+  return u / (1.25 * max(g.sun.w, 0.1));
 }
 
 // Fast 4-tap shadow lookup for vertex shaders (weather / smoke).
@@ -134,7 +136,7 @@ fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     return 1.0;
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow_far).x);
-  let rot = ign(frag_xy) * 6.2831853;
+  let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
   let rad = 1.75 * texel;
   let z = p.z - (0.00055 + 0.00075 * slope);
   var s = 0.0;
@@ -146,7 +148,20 @@ fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   return mix(1.0, s * 0.25, edge);
 }
 
+// How open the point is to the sky, for shade(): set by shadow().
+var<private> p_open: f32 = 1.0;
+fn openness(wp: vec3<f32>) -> f32 {
+  let c = g.prev_vp * vec4(wp, 1.0);
+  let uv = vec2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+  if (c.w < 1.0 || any(uv < vec2(0.0)) || any(uv > vec2(1.0))) {
+    return 1.0;
+  }
+  let s = textureSampleLevel(t_frame, s_clamp, uv, 0.0).rg;
+  return mix(s.r, 1.0, smoothstep(0.012, 0.035, abs(s.g - c.w) / c.w));
+}
+
 fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  p_open = openness(wp);
   if (g.sun_col.w < 0.5) {
     return 1.0;
   }
@@ -160,7 +175,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     return shadow_far(wp, n, frag_xy);
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow).x);
-  let rot = ign(frag_xy) * 6.2831853;
+  let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
   let radius = 1.95 * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
   var s = 0.0;
@@ -241,6 +256,21 @@ fn point_lights_smoke(wp: vec3<f32>, alb: vec3<f32>) -> vec3<f32> {
   return (alb * 0.65 + vec3(0.08)) * min(acc, vec3(3.0)) * 0.52;
 }
 
+// The sky as a mirror sees it: gradient, drifting clouds and the sun's glow,
+// blurred by roughness.
+fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
+  let up = max(r.y, 0.0);
+  var c = mix(g.env_hor.rgb, g.env_top.rgb, pow(up, mix(0.55, 1.0, rough)));
+  let q = r.xz / (up + 0.22) * 0.09 + vec2(0.8, 0.45) * g.eye.w * 0.0012;
+  let lod = rough * 7.0;
+  let n = textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38;
+  let thick = smoothstep(0.62 - g.cloud.x * 0.3, 0.8 - g.cloud.x * 0.2, n) * smoothstep(0.0, 0.25, up);
+  c = mix(c, mix(g.env_hor.rgb * 1.25, g.env_top.rgb * 0.8 + g.sun_col.rgb * 0.16, 0.6), thick * 0.75);
+  c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough);
+  let below = smoothstep(0.02 + rough * 0.3, -0.04 - rough * 0.5, r.y);
+  return mix(c, g.env_gnd.rgb, below);
+}
+
 // Physically balanced PBR lighting: Lambert + GGX sun, hemisphere fill,
 // and energy-conserving diffuse/specular sky environment IBL.
 fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
@@ -258,19 +288,20 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   let d = a2 / (PI * dd * dd);
   let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
   let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
-  var col = (diff / PI + f * d * vis) * g.sun_col.rgb * ndl * sh;
-  // Hemisphere fill (cool sky above, warm/earthy bounce below).
-  col += diff * mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5) / PI;
-  // Energy-conserving diffuse environment IBL (divided by PI so bright
-  // snow & buildings keep tonal separation and rich directional shadows).
+  let open = p_open;
+  var col = (diff / PI + f * d * vis) * g.sun_col.rgb * ndl * sh * mix(0.7, 1.0, open);
+  // Sky from above, sunlit ground from below, both cut by what is around;
+  // light bouncing between bright surfaces fills some of that back in.
+  let shut = max(vec3(open), ((open * (2.0404 * albedo - 0.3324) + (-4.7951 * albedo + 0.6417)) * open + (2.7552 * albedo + 0.6903)) * open);
+  var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
-  let env = select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0);
-  col += diff * env * (env_int / PI);
-  // Glossy specular environment reflection (strongest on steel/paint/ice/wet surfaces).
-  let r = reflect(-v, n);
-  let envr = select(mix(g.env_hor.rgb, g.env_top.rgb, clamp(r.y, 0.0, 1.0)), g.env_gnd.rgb, r.y < 0.0);
-  let fe = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-  col += fe * envr * env_int * (1.0 - rough * 0.72) * 0.85;
+  fill += select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
+  col += diff * fill * shut / PI;
+  // Reflections (the split-sum fit of Karis).
+  let c0 = vec4(-1.0, -0.0275, -0.572, 0.022) * rough + vec4(1.0, 0.0425, 1.04, -0.04);
+  let a004 = min(c0.x * c0.x, exp2(-9.28 * ndv)) * c0.x + c0.y;
+  let ab = vec2(-1.04, 1.04) * a004 + c0.zw;
+  col += sky_at(reflect(-v, n), rough) * (f0 * ab.x + ab.y) * env_int * mix(open, 1.0, 0.25 * metal);
   return col;
 }
 
@@ -295,7 +326,7 @@ fn lumi(c: vec3<f32>) -> f32 {
 }
 
 // Linear HDR atmospheric haze, distance fog with sun in-scattering, and fog of war.
-// Tone mapping, sRGB conversion and map colour grade run once in blit.wgsl.
+// Tone mapping, sRGB conversion and map colour grade run once in post.wgsl.
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   var o = max(c, vec3(0.0));
   let view_dir = normalize(wp - g.eye.xyz);
@@ -431,8 +462,8 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
     return mix(a.rgb, b, smoothstep(0.12, 0.2, sin(o.z * 1.55 + o.x * 0.75 + o.y * 0.9 + w * 2.0)));
   }
   if (pat < 3.5) {
-    let m = mix(a.rgb, c, smoothstep(0.55, 0.57, fb3(o * k * 0.8 + 47.0)));
-    return mix(m, b, smoothstep(0.5, 0.52, fb3(o * k * 0.75 + 11.0)));
+    let m = mix(a.rgb, c, smoothstep(0.52, 0.54, fb3(o * k * 1.9 + 77.0)));
+    return mix(m, b, smoothstep(0.5, 0.52, fb3(o * k * 1.73 + 80.0)));
   }
   if (pat < 4.5) {
     let m = mix(a.rgb, b, smoothstep(0.47, 0.5, fb3(o * k * 1.3 + 11.0)));
@@ -447,8 +478,8 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
 // their vertex colours, and normals that swell with the crown, not the card.
 fn foliage(i: MV) -> vec4<f32> {
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
-  let duvx = dpdx(suv);
-  let duvy = dpdy(suv);
+  let duvx = dpdx(suv) * g.fine.x;
+  let duvy = dpdy(suv) * g.fine.x;
   let card = i.kind == 2u;
   let snowy = card && min(i.col.r, min(i.col.g, i.col.b)) > 0.72;
   var albedo = srgb_dec(i.col.rgb);
@@ -480,6 +511,8 @@ fn foliage(i: MV) -> vec4<f32> {
   let n = normalize(i.n);
   let l = g.sun.xyz;
   let sh = shadow(i.w.xyz, n, i.p.xy) * clouds(i.w.xyz);
+  // Leaves let light through, so a crown never closes up completely.
+  p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
   // Light through the leaves: yellower, and strongest looking into the sun.
   if (leafy) {
@@ -497,11 +530,11 @@ fn foliage(i: MV) -> vec4<f32> {
     return foliage(i);
   }
   let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
-  let dox = dpdx(i.obj);
-  let doy = dpdy(i.obj);
+  let dox = dpdx(i.obj) * g.fine.x;
+  let doy = dpdy(i.obj) * g.fine.x;
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
-  let duvx = dpdx(suv);
-  let duvy = dpdy(suv);
+  let duvx = dpdx(suv) * g.fine.x;
+  let duvy = dpdy(suv) * g.fine.x;
   if (i.obj.y > i.team.w) {
     discard;
   }
@@ -680,7 +713,9 @@ fn foliage(i: MV) -> vec4<f32> {
     n = normalize(mix(n, crown_w, 0.36));
   }
   let sh = shadow(i.w.xyz, wn, i.p.xy) * clouds(i.w.xyz);
-  var c = shade(albedo, n, v, rough, metal, select(0.92, 0.58, fol), sh);
+  // Leaves let light through, so a crown never closes up completely.
+  p_open = mix(p_open, 1.0, select(0.0, 0.55, fol));
+  var c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
@@ -817,8 +852,8 @@ fn foliage(i: MV) -> vec4<f32> {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let rim = 1.0 - abs(dot(normalize(i.n), v));
-  let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.55);
-  return vec4(c, 0.48 + rim * 0.38);
+  let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.4);
+  return vec4(c, 0.13 + smoothstep(0.35, 0.9, rim) * 0.6);
 }
 
 /* ---------- sun shadow map ---------- */

@@ -1068,7 +1068,7 @@ impl Fx {
 impl Strikes {
     fn kit<'a>(&self, fx: &'a mut Fx, p: Vec3) -> Kit<'a> {
         let wet = p.y <= 0.0;
-        let low = if crate::prefs::get().low_graphics { 0.6 } else { 1.0 };
+        let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
         Kit { fx, k, soil: if wet { [0.9, 0.94, 0.97] } else { self.soil.unwrap_or(SOIL) }, wet, glare: 0.0 }
     }

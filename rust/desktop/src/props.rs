@@ -27,7 +27,6 @@ const UV_GRASS: [f32; 4] = [0.505, 0.753, 0.745, 0.997];
 const UV_WEED: [f32; 4] = [0.755, 0.753, 0.995, 0.997];
 const UV_SPRIG: [f32; 4] = [0.255, 0.503, 0.495, 0.747];
 const UV_DRY: [f32; 4] = [0.505, 0.503, 0.745, 0.747];
-const UV_FLOWER: [f32; 4] = [0.755, 0.253, 0.995, 0.497];
 const UV_CROP: [f32; 4] = [0.505, 0.003, 0.745, 0.247];
 const UV_SMALL: [f32; 4] = [0.755, 0.003, 0.995, 0.247];
 const UV_FERN: [f32; 4] = [0.755, 0.503, 0.995, 0.747];
@@ -203,17 +202,16 @@ fn grass_patch(tall: bool) -> Mesh {
     m
 }
 
-/// Flowers of one colour over short grass.
+/// Specks of one colour to scatter through the grass.
 fn flowers(col: u32) -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..3 {
-        let a = k as f32 * 2.1;
-        m.leaf_card(Vec3::new(a.cos() * 0.3, -0.03, a.sin() * 0.3), 1.0, 0.5, 1.57 - a, 0.55, 0.0, UV_GRASS, 0x75823f, 130);
-    }
-    for k in 0..5 {
+    for k in 0..18 {
         let a = k as f32 * 2.4 + 0.5;
-        let r = 0.14 * k as f32;
-        m.leaf_card(Vec3::new(a.cos() * r, -0.02, a.sin() * r), 0.95, 0.6, 1.57 - a, 0.2 + r * 0.6, 0.0, UV_FLOWER, col, 140);
+        let r = 1.5 * ((k as f32 + 0.5) / 18.0).sqrt() + (k % 5) as f32 * 0.06;
+        let (s, y) = (0.05 + (k % 3) as f32 * 0.014, 0.3 + (k % 4) as f32 * 0.07);
+        let c = Vec3::new(a.cos() * r, y, a.sin() * r);
+        let tip = Vec3::new((k % 3) as f32 - 1.0, 0.0, (k % 4) as f32 * 0.6 - 0.9) * 0.02;
+        m.quad(c + Vec3::new(-s, 0.0, -s) - tip, c + Vec3::new(-s, 0.0, s), c + Vec3::new(s, 0.0, s) + tip, c + Vec3::new(s, 0.0, -s), col, 200, 0, 60, KIND_PLAIN);
     }
     m
 }

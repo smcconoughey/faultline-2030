@@ -59,6 +59,17 @@ pub fn leaf(look: &Look, sp: &str, x: f32, z: f32) -> [f32; 4] {
     [c[0], c[1], c[2], 2.0]
 }
 
+/// Tint that sinks a tuft into the ground it stands on (its colour from
+/// `Land::ground`), with a little of the map's own grass colour.
+pub fn tuft(look: &Look, ground: [f32; 3], x: f32, z: f32) -> [f32; 4] {
+    // The leaf sheet's mean colour as the shader brings it in.
+    const SHEET: [f32; 3] = [0.72, 0.77, 0.56];
+    let (own, own_grass) = (lin(LEAF), grass(look, x, z));
+    let v = 1.02 + hash(x, z, 833) * 0.2;
+    let c: [f32; 3] = std::array::from_fn(|i| ground[i] / (own[i] * SHEET[i]) * v * 0.8 + own_grass[i] * 0.2);
+    [c[0], c[1], c[2], 2.0]
+}
+
 /// Tint of the grass and ferns at a point, as `leaf`.
 pub fn grass(look: &Look, x: f32, z: f32) -> [f32; 4] {
     let own = lin(LEAF);
@@ -69,9 +80,8 @@ pub fn grass(look: &Look, x: f32, z: f32) -> [f32; 4] {
     [c[0], c[1], c[2], 2.0]
 }
 
-/// The grass or flower clump for a spot of open meadow: tall and short
-/// grass in patches, flowers in drifts of one colour.
-pub fn meadow(biome: &str, bare: bool, x: f32, z: f32) -> &'static str {
+/// Flowers for a spot of open meadow, if any: thin drifts of one colour.
+pub fn bloom(biome: &str, x: f32, z: f32) -> Option<&'static str> {
     let drift = vnoise(x / 9.0, z / 9.0, 841) * 0.7 + vnoise(x / 3.5, z / 3.5, 842) * 0.3;
     let few = match biome {
         "temperate" => 0.66,
@@ -80,14 +90,19 @@ pub fn meadow(biome: &str, bare: bool, x: f32, z: f32) -> &'static str {
     };
     if drift > few && hash(x, z, 843) < 0.75 {
         let k = vnoise(x / 47.0, z / 47.0, 844);
-        return match biome {
+        return Some(match biome {
             "steppe" if k < 0.4 => "env:flowers_red",
             "tropical" if k < 0.5 => "env:flowers_red",
             _ if k < 0.42 => "env:flowers_white",
             _ if k < 0.62 => "env:flowers_gold",
             _ => "env:flowers_violet",
-        };
+        });
     }
+    None
+}
+
+/// Tall or short grass, in patches.
+pub fn meadow(bare: bool, x: f32, z: f32) -> &'static str {
     let tall = vnoise(x / 15.0, z / 15.0, 845) + if bare { -0.15 } else { 0.0 };
     if tall > 0.56 { "env:grass_tall" } else { "env:grass_patch" }
 }

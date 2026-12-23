@@ -121,7 +121,7 @@ pub struct Prop {
 
 pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut dyn FnMut(f32, f32, f32) -> bool) -> Vec<Prop> {
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let low = crate::prefs::get().low_graphics;
+    let low = crate::prefs::get().low();
     let mut out = Vec::new();
     let leafy = |x: f32, z: f32| crate::flora::grass(look, x, z);
     let solid = [1.0, 1.0, 1.0, 3.0];
