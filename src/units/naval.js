@@ -479,10 +479,15 @@ SHIPS.lcu = function (b, f, o) {
 };
 const cache = new Map();
 /* the model for a naval unit definition from rust/data/naval.json */
+/* beam and length brought to the published figures: [x, y, z] */
+const REFIT = { renhai: [.913, .97, 1], type052d: [.92, 1, 1.085], gorshkov: [.88, .97, 1], choe: [.83, .95, 1], buyan: [.8, .94, 1.09], zumwalt: [.83, .95, 1], mkvi: [1.06, 1, 1], raptor: [1.13, 1, 1], houbei: [.8, .95, 1.08],
+  trawler: [.82, .97, 1.18], virginia: [.8, .8, 1], astute: [.875, .875, 1], kilo: [.79, .79, 1.08], sango: [.77, .82, 1.1] };
+const REFIT_ID = { b_lcu: [.88, .95, 1.1], r_dyugon: [.78, .9, 1.2] };
 export function shipModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {}; b.fac = def.f;
   (WARSHIPS[o.type] || SMALLCRAFT[o.type] || LANDING[o.type] || SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
+  const k = REFIT_ID[def.id] || REFIT[o.type]; if (k) b.refit(...k);
   m = b.build(); cache.set(def.id, m); return m;
 }
 

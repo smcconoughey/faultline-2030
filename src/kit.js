@@ -61,6 +61,19 @@ export class MB {
     }
     this.parts.get(this.cur).push(g); return this;
   }
+  /* new length, beam and height for a finished hull: plates and hull forms stretch, but domes, drums, crew and whatever
+     turns on a mount keep their shape and only move with the deck */
+  refit(kx, ky, kz) {
+    const c = new THREE.Vector3(), d = new THREE.Vector3(), mv = p => [p[0] * kx, p[1] * ky, p[2] * kz];
+    for (const g of this.parts.get('body')) {
+      g.computeBoundingBox(); g.boundingBox.getCenter(c); g.boundingBox.getSize(d);
+      if (g.userData.whole && Math.max(d.x, d.y, d.z) < 1.3) g.translate(c.x * (kx - 1), c.y * (ky - 1), c.z * (kz - 1)); else g.scale(kx, ky, kz);
+    }
+    for (const [n, i] of Object.entries(this.info)) if (n !== 'body' && !(i.parent && i.parent !== 'body')) { const q = mv(i.pivot), dv = q.map((v, k) => v - i.pivot[k]); this.shift(n, dv); if (n === 'turret' && this.meta.muzzle) this.meta.muzzle = this.meta.muzzle.map((v, k) => v + dv[k]); }
+    if (!this.info.turret && this.meta.muzzle) this.meta.muzzle = mv(this.meta.muzzle);
+    return this;
+  }
+  shift(n, dv) { const i = this.info[n]; i.pivot = i.pivot.map((v, k) => v + dv[k]); for (const [m, j] of Object.entries(this.info)) if (j.parent === n) this.shift(m, dv); }
   box(w, h, d, x, y, z, col, o) {
     const aw = Math.abs(w), ah = Math.abs(h), ad = Math.abs(d), mn = Math.min(aw, ah, ad), bv = o && o.bevel != null ? o.bevel : mn >= .1 && Math.max(aw, ah, ad) >= .25 ? Math.min(.16, Math.max(.018, mn * .13)) : 0;
     return bv > 0 && bv < mn * .45 ? this._add(chamferBox(aw, ah, ad, bv), col, x, y, z, 1, 1, 1, o) : this._add(G_BOX, col, x, y, z, w, h, d, o);
@@ -73,13 +86,14 @@ export class MB {
   cyl(r, h, x, y, z, col, o = {}) {
     const rt = o.rt ?? 1, seg = o.seg || 12, k = rt + '_' + seg;
     let g = cylCache.get(k); if (!g) { g = strip(new THREE.CylinderGeometry(.5 * rt, .5, 1, seg)); cylCache.set(k, g); }
-    return this._add(g, col, x, y, z, r * 2, h, r * 2, o);
+    return this._add(g, col, x, y, z, r * 2, h, r * 2, o).whole();
   }
   sph(r, x, y, z, col, o = {}) {
     const k = (o.half ? 'h' : 'f') + (o.seg || 12);
     let g = sphCache.get(k); if (!g) { g = strip(new THREE.SphereGeometry(.5, o.seg || 12, o.half ? 5 : 8, 0, Math.PI * 2, 0, o.half ? HP : Math.PI)); sphCache.set(k, g); }
-    return this._add(g, col, x, y, z, r * 2 * (o.sx || 1), r * 2 * (o.sy || 1), r * 2 * (o.sz || 1), o);
+    return this._add(g, col, x, y, z, r * 2 * (o.sx || 1), r * 2 * (o.sy || 1), r * 2 * (o.sz || 1), o).whole();
   }
+  whole() { this.parts.get(this.cur).at(-1).userData = { whole: 1 }; return this; }
   /* side profile [[z,y]...] extruded across the X axis */
   ext(profile, width, x, y, z, col, o = {}) {
     const b = o.bevel ?? Math.min(.08, width * .1), sh = new THREE.Shape();
@@ -117,7 +131,7 @@ export class MB {
   lathe(profile, x, y, z, col, o = {}) {
     let g = new THREE.LatheGeometry(profile.map(q => new THREE.Vector2(Math.max(q[0], 1e-4), q[1])), o.seg || 16); g.deleteAttribute('uv');
     const ax = o.axis || 'z'; if (ax === 'z') g.rotateX(HP); else if (ax === 'x') g.rotateZ(-HP);
-    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o);
+    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o).whole();
   }
   /* Tapered airfoil between a root and a tip, each { x, y, z, c, t }: z is the leading edge, c the chord (toward -z), t the thickness ratio. */
   wing(root, tip, col, o = {}) {
@@ -143,7 +157,7 @@ export class MB {
     const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: false, curveSegments: 4 }); g.rotateY(-HP); g.translate(width / 2, 0, 0);
     return this._add(toCreasedNormals(strip(g), .5), col, x, 0, 0, 1, 1, 1, o);
   }
-  torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o); }
+  torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o).whole(); }
   /* mirrored pair across X */
   sym(fn) { fn(1); fn(-1); return this; }
   build() {
