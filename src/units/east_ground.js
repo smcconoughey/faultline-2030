@@ -6,7 +6,7 @@ import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK, bar, rail } from './wheeled.js';
 import { TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow } from './east_kit.js';
 
-const CG = flat(0x414b38, .5, .35), RG = flat(0x353c39, .5, .35), KG = flat(0x43422a, .5, .35), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
+const CG = flat(0x414b38, .5, .35), RG = flat(0x606b65, .5, .35), KG = flat(0x43422a, .5, .35), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
 /* panel of team paint let into a flat top */
 const flash = (b, w, d, x, y, z, o = {}) => bx(b, w, .03, d, x, y + .012, z, 't', .01, o);
 
@@ -261,12 +261,12 @@ Object.assign(SPG, {
     b.part('turret', [0, 1.12, -.3]); b.lathe([[1.16, 0], [1.16, .12], [1.0, .22], [.001, .22]], 0, 1.1, -.3, 'd', { axis: 'y', seg: 22 }); blk(b, [[1.0, 1.3, .9], [1.0, 1.3, -1.5], [.9, 1.5, .5], [.9, 1.62, -1.5]], PD, .05);
     for (const s of [-1, 1]) plate(b, [[-1.75, 1.34], [-.3, 1.34], [-.65, 2.2], [-1.45, 2.2]], s * 1.02, s * 1.18, 'p', .03); bar(b, [-.45, 1.5, .5], [-.45, 1.75, .95], .09, 's', 8); bar(b, [.45, 1.5, .5], [.45, 1.75, .95], .09, 's', 8);
     bx(b, .5, .5, .5, -1.22, 1.62, .55, 'p', .04); b.box(.3, .22, .03, -1.22, 1.68, .81, 'k', { bevel: 0 }); b.box(.24, .16, .04, -1.22, 1.68, .81, LENS, { bevel: 0 }); cup(b, .62, 1.52, .42, .28, .12); whip(b, 1.0, 1.6, -1.5, 1.3);
-    const muz = raise(b, .3, 1.95, -1.0, () => {
-      b.part('barrel', [0, 1.95, -1.0], 'turret'); const W = 1.36, H = .6, y = 2.32, z0 = -1.9, z1 = .95;
+    const muz = raise(b, .17, 1.95, -1.0, () => {
+      b.part('barrel', [0, 1.95, -1.0], 'turret'); const W = 1.36, H = .6, y = 2.24, z0 = -1.9, z1 = .95;
       bx(b, 2 * W, 2 * H, z1 - z0 - .3, 0, y, (z0 + z1) / 2, 'd', .03); for (const s of [-1, 1]) { bx(b, .08, 2 * H + .1, z1 - z0 - .1, s * (W + .02), y, (z0 + z1) / 2 - .02, 'p', .025); for (const z of [-1.4, -.45, .5]) b.box(.05, 2 * H, .08, s * (W + .07), y, z, PD, { bevel: 0 }); } bx(b, 2 * W + .1, .08, z1 - z0 - .1, 0, y + H + .02, (z0 + z1) / 2 - .02, 'p', .025); for (const z of [-1.55, -.5, .55]) bx(b, 2 * W + .16, .07, .1, 0, y + H + .07, z, PD, .015); flash(b, 1.5, .62, 0, y + H + .06, .02);
       for (let j = 0; j < 3; j++) for (let i = 0; i < 8; i++) { const x = -1.162 + i * .332, v = y + (j - 1) * .385; pipe(b, x, v, z1 - .4, z1 + .06, .152, RG, { open: 1, seg: 12 }); b.cyl(.12, .02, x, v, z0 + .13, 'k', { rx: HP, seg: 8 }); }
     });
-    b.meta.muzzle = muz([0, 2.32, 1.05]); b.meta.elev = .12; b.meta.recoil = 0; b.meta.mh = 3.1;
+    b.meta.muzzle = muz([0, 2.24, 1.05]); b.meta.elev = .25; b.meta.recoil = 0; b.meta.mh = 2.9;
   },
   /* 2S19 Msta-S: tall flat-topped turret in the middle of a T-80 hull, straight up-and-down flanks, double-baffle brake */
   msta19(b) {
