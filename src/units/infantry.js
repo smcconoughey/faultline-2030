@@ -6,7 +6,7 @@ import { uvOf } from '../skins.js';
 import { HP } from '../util.js';
 
 /* Every infantry unit: who they are, what they wear and what they carry. The uniform cloth comes from the atlas in skins.js. */
-const BK = 0x1b1c1e, RED = 0xc4201a, WHT = 0xe8e6de;
+const BK = 0x1b1c1e, RED = 0xc4201a, AID = 0x12803c, WHT = 0xe8e6de;
 const TAN = 0x84704e, BRN = 0x54422e, BLK = 0x232220, OLV = 0x4a4f35;
 
 /* ---------------- what each army wears ----------------
@@ -222,10 +222,10 @@ function hivis(b, J, k) {
 function shovel(b) { b.cyl(.015, 1.05, 0, 0, .12, 0x9a7440, { rx: HP, seg: 8, rough: .7 }); b.box(.12, .02, .02, 0, 0, .655, 0x3a3a3a, { bevel: 0 }); b.loft([[-.7, .05, .004], [-.62, .15, .012], [-.46, .2, .014], [-.4, .19, .012], [-.38, .06, .02]].map(([z, w, h]) => ({ at: z, pts: [[-w / 2, 0], [-w / 4, -h], [0, -h * 1.3], [w / 4, -h], [w / 2, 0], [w / 4, -h + .006], [0, -h * 1.3 + .006], [-w / 4, -h + .006]].map(p => [p[0], p[1]]) })), 0, 0, 0, [0x5a5d60, 0, 0, .75, 0, .35], { crease: .6 }); }
 function toolbox(b, p, hex) { carry(b, frame(p, .08), () => { b.box(.17, .15, .38, 0, 0, 0, hex, { bevel: .012, rough: .45 }); b.box(.172, .012, .382, 0, .03, 0, BK, { bevel: 0 }); for (const z of [-.1, .1]) b.box(.012, .035, .03, .088, .03, z, 0xb8babc, { bevel: 0, metal: .8 }); b.tube([[0, .075, -.1], [0, .135, -.08], [0, .135, .08], [0, .075, .1]], .009, 0x2a2b2d, { seg: 6, n: 10, tension: .2 }); }); }
 function aidbag(b, p) {
-  carry(b, frame(p, .06), () => { pillow(b, .17, .24, .38, 0, 0, 0, 0xd6d3c8, { e: 5, n: 16 }); for (const s of [-1, 1]) { b.box(.008, .15, .05, s * .089, 0, 0, RED, { bevel: 0 }); b.box(.008, .05, .15, s * .089, 0, 0, RED, { bevel: 0 }); } b.box(.1, .006, .032, 0, .123, 0, RED, { bevel: 0 }); b.box(.032, .006, .1, 0, .123, 0, RED, { bevel: 0 }); b.tube([[0, .11, -.13], [0, .19, -.09], [0, .19, .09], [0, .11, .13]], .009, BK, { seg: 5, n: 10, tension: .2 }); b.box(.174, .008, .385, 0, .07, 0, BK, { bevel: 0 }); });
+  carry(b, frame(p, .06), () => { pillow(b, .17, .24, .38, 0, 0, 0, 0xd6d3c8, { e: 5, n: 16 }); for (const s of [-1, 1]) { b.box(.008, .15, .05, s * .089, 0, 0, AID, { bevel: 0 }); b.box(.008, .05, .15, s * .089, 0, 0, AID, { bevel: 0 }); } b.box(.1, .006, .032, 0, .123, 0, AID, { bevel: 0 }); b.box(.032, .006, .1, 0, .123, 0, AID, { bevel: 0 }); b.tube([[0, .11, -.13], [0, .19, -.09], [0, .19, .09], [0, .11, .13]], .009, BK, { seg: 5, n: 10, tension: .2 }); b.box(.174, .008, .385, 0, .07, 0, BK, { bevel: 0 }); });
 }
 function medicKit(b, J, on, K, tile) {
-  for (const n of ['L', 'R']) { const S = J[n], d = unit(sub(S.elbow, S.sh)), o = unit([n === 'L' ? .9 : -.9, .25, .3]); armband(b, J, n, .5, .86, { hex: 0xd6d3c8 }); piece(b, J, 'arm' + n); X.redCross(b, aim(add(add(S.sh, d, .194), o, .064), o, [0, 1, 0]), .066); piece(b, J, 'body'); }
+  for (const n of ['L', 'R']) { const S = J[n], d = unit(sub(S.elbow, S.sh)), o = unit([n === 'L' ? .9 : -.9, .25, .3]); armband(b, J, n, .5, .86, { hex: 0xd6d3c8 }); piece(b, J, 'arm' + n); X.aidCross(b, aim(add(add(S.sh, d, .194), o, .064), o, [0, 1, 0]), .066); piece(b, J, 'body'); }
   X.medpack(b, J, on, { hex: K.civ || K.tunic ? K.side : 0xffffff, tile: K.civ || K.tunic ? null : tile, strap: K.belt || 0x4a4636, panel: !!K.nat });
   if (K.vest) for (const a of [-.4, 0, .4]) pouch(b, J, on, .09, a, .095, .13, .05, tile); else for (const a of [-.5, .5]) pouch(b, J, on, .06, a, .1, .12, .05, null, { hex: K.belt || 0x5a4a30, F: J.F.pelvis });
 }

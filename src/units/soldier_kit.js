@@ -6,7 +6,7 @@ import { flagUV } from '../skins.js';
 
 /* What tells soldiers apart from above: one big load for each job, and the recognition marks of each army.
    J is the posed skeleton, f the surface the load rests on; loads return how far they stand off the back. */
-const BK = 0x1b1c1e, RED = 0xb81c16, WHT = 0xd6d3c8, HC = [0, .012, -.008], ID = frame([0, 0, 0]);
+const BK = 0x1b1c1e, AID = 0x12803c, WHT = 0xd6d3c8, HC = [0, .012, -.008], ID = frame([0, 0, 0]);
 const box = (b, w, h, d, x, y, z, col, o) => b.box(w, h, d, x, y, z, col, { bevel: 0, ...o });
 const backZ = (J, f) => { const F = J.F.chest, o = at(F, 0, .2, 0); return -Math.hypot(...sub(leave(f, o, dirOf(F, 0, 0, -1), .45).p, o)); };
 const slings = (b, J, f, hex = 0x4a4636) => { for (const s of [-1, 1]) strap(b, J, f, s * .1, s * .1, .045, .012, hex, { a0: .1, a1: 2.7 }); };
@@ -18,7 +18,7 @@ function sheet(b, F, nu, nv, fn, hex, o = {}) {
   const w = { mat: o.mat ? () => o.mat : null, tile: o.tile ? () => o.tile : null, rough: o.rough ?? .92 }; put(b, { P, N, I }, (p, n, i) => c.map(q => q * K[i]), w);
   if (o.back) put(b, { P: P.map((p, i) => add(p, N[i], -.005)), N: N.map(n => n.map(q => -q)), I }, (p, n, i) => c.map(q => q * K[i] * .6), w);
 }
-const redCross = (b, M, k, plate) => carry(b, M, () => { if (plate) box(b, k * 1.35, k * 1.35, .008, 0, 0, 0, WHT); box(b, k, k * .32, .01, 0, 0, .004, RED); box(b, k * .32, k, .01, 0, 0, .004, RED); });
+const aidCross = (b, M, k, plate) => carry(b, M, () => { if (plate) box(b, k * 1.35, k * 1.35, .008, 0, 0, 0, WHT); box(b, k, k * .32, .01, 0, 0, .004, AID); box(b, k * .32, k, .01, 0, 0, .004, AID); });
 
 /* ---------------- recognition marks ----------------
    the things real soldiers wear so that their own side knows them: tape on the arms, one thigh and the helmet, and a bright
@@ -55,7 +55,7 @@ export function wrapHead(b, J, o = {}) {
 }
 
 /* ---------------- loads ---------------- */
-/* white medical pack: its sloping back carries a red cross that reads from above. side: colour of the side pouches */
+/* white medical pack: its sloping back carries a green first-aid cross that reads from above. side: colour of the side pouches */
 export function medpack(b, J, f, o = {}) {
   const F = J.F.chest, z = backZ(J, f), w = .4, h = o.hex ?? 0x6a6a52;
   carry(b, F, () => {
@@ -64,7 +64,7 @@ export function medpack(b, J, f, o = {}) {
     box(b, .3, .012, .006, 0, .165, z - .235, 0x33342c);
   });
   carry(b, F, () => { for (const s of [-1, 1]) pillow(b, .1, .3, .17, s * (w / 2 + .035), .07, z - .11, h, { e: 5, n: 12 }); pillow(b, .24, .16, .06, 0, .045, z - .245, h, { e: 5 }); }, o.tile);
-  const n = unit([0, .12, -.26]); redCross(b, aim(at(F, 0, .3 + n[1] * .004, z - .17 + n[2] * .004), dirOf(F, ...n), dirOf(F, 0, .26, .12)), .25);
+  const n = unit([0, .12, -.26]); aidCross(b, aim(at(F, 0, .3 + n[1] * .004, z - .17 + n[2] * .004), dirOf(F, ...n), dirOf(F, 0, .26, .12)), .25);
   slings(b, J, f, o.strap); if (o.panel) drape(b, J, z, .1, .44, .36, .03); return .23;
 }
 /* moulded equipment case on a pack frame, the engineer's mark */
@@ -140,4 +140,4 @@ export function visor(b, J, hex) {
 }
 /* hard or quilted plates over the upper arms */
 export const pads = (b, J, hex, tile) => { for (const [n, s] of [['L', 1], ['R', -1]]) { const S = J[n], F = J.F.chest, d = unit(sub(S.elbow, S.sh)), o = unit(add(dirOf(F, s * .95, .5, 0), d, -dot(dirOf(F, s * .95, .5, 0), d))); on(b, J, 'arm' + n); carry(b, aim(add(add(S.sh, d, .055), o, .075), o, d.map(v => -v)), () => { pillow(b, .17, .2, .05, 0, .01, 0, hex, { e: 5, n: 12 }); pillow(b, .15, .07, .04, 0, -.12, -.004, hex, { e: 5 }); }, tile); } on(b, J, 'body'); };
-export { redCross, backZ };
+export { aidCross, backZ };
