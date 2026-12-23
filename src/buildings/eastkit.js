@@ -102,3 +102,10 @@ export function portal(b, w, h, L, o = {}) {
 export function horns(b, h = 4.4, col = 0xb9b7a6) { b.box(.4, .24, .4, 0, .12, 0, CONC2); b.cyl(.07, h, 0, h / 2, 0, 0x6c6a5e, { seg: 6, rt: .7 }); for (let k = 0; k < 4; k++) b.at(0, h - .15 - (k % 2) * .5, 0, k * HP + .4, () => { b.lathe([[.05, 0], [.07, .16], [.13, .34], [.27, .5], [.25, .5], [.1, .3], [.001, .2]], 0, 0, .1, col, { seg: 10, crease: 1 }); b.box(.14, .14, .16, 0, 0, .06, 'd'); }); }
 /* plain hanging banner: pole-top bar, cloth with a slight belly */
 export function banner(b, w, h, x, y, z, col, ry = 0) { b.at(x, y, z, ry, () => { const st = []; for (let i = 0; i <= 4; i++) { const t = i / 4, q = .05 * Math.sin(t * 5); st.push({ at: -h * t, pts: [[-w / 2, q - .015], [w / 2, q - .015 + .03 * Math.sin(t * 4)], [w / 2, q + .015 + .03 * Math.sin(t * 4)], [-w / 2, q + .015]] }); } b.loft(st, 0, 0, 0, col, { axis: 'y', crease: 1, rough: .9 }); b.box(w + .16, .06, .06, 0, .02, 0, 'd', { bevel: 0 }); b.box(w + .04, .07, .06, 0, -h, 0, 'd', { bevel: 0 }); }); }
+/* draws `rig` in metres (nose toward +z), then stands it on the pad: k units a metre, turned by `a`, the point z = `mid` at the centre. Gives back where a point of the rig ends up */
+export function stand(b, rig, k, a, mid = 0, y = .06, x = 0, z = 0) {
+  const n = new Map([...b.parts].map(([q, l]) => [q, l.length])), g = b.grime; b.grime = .5; rig(b); b.grime = g;
+  const M = new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationY(a)).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -mid));
+  for (const [q, l] of b.parts) for (let i = n.get(q) || 0; i < l.length; i++) l[i].applyMatrix4(M);
+  return (...p) => new THREE.Vector3(...p).applyMatrix4(M).toArray();
+}
