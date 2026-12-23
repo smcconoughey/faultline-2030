@@ -1418,8 +1418,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         };
         if owner.is_none() || b.model == "chute" || b.model == "crate" {
             inst.tint = [1.0; 4];
-        } else {
-            inst.dust[3] = -1.0;
         }
         if b.model == "u:c_raptor" {
             // Plain greys, no side's colour on its wings.
@@ -1428,7 +1426,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Clear of the fog of war, and no road dust up there.
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
-        push_model(&mut draws, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
+        // Drawn with the units, after the x-ray: men under a wing don't shine through it.
+        push_model(&mut units, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();

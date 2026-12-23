@@ -978,8 +978,8 @@ impl Strikes {
                     let up = Vec3::new(fx.rnd(1.4, 2.4), fx.rnd(4.0, 5.6), fx.rnd(0.2, 0.9));
                     fx.smoke(at + Vec3::Y * 1.2, up, l, 1.5, w, [0.1, 0.095, 0.09], 0.75, 0.25, 0.3);
                 }
-                for _ in 0..fx.often(k * 3.0) {
-                    fx.ground_glow(at, 3.6, 1.3);
+                for _ in 0..fx.often(k * 1.6) {
+                    fx.ground_glow(at, 3.2, 0.6);
                 }
                 continue;
             }
