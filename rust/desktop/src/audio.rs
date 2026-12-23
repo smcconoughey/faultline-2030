@@ -504,6 +504,11 @@ fn ogg_tune(b: &[u8]) -> Option<Tune> {
     while let Some(packet) = r.read_dec_packet_itl().ok()? {
         pcm.extend_from_slice(&packet);
     }
+    // The last page says how many frames there are; the decoder can leave
+    // the padding of the last packet on, which would put a loop out of step.
+    let page = b.windows(4).rposition(|w| w == b"OggS")?;
+    let frames = u64::from_le_bytes(b.get(page + 6..page + 14)?.try_into().ok()?);
+    pcm.truncate(usize::try_from(frames).ok()?.saturating_mul(ch));
     if ch == 0 || pcm.len() < ch || !(4000.0..=384_000.0).contains(&rate) {
         return None;
     }
