@@ -104,8 +104,9 @@ pub fn report() -> String {
 
 /// `FL_TOUR=<x>,<z>,<distance>[,full];...`: hold each view in turn for a few
 /// frames, reporting its cost and printing `view <n>` once it has settled.
+/// x and z are metres from the thickest crowd of `units` when it starts.
 /// `full` draws every model in full in every pass, for comparison.
-pub fn tour() -> Option<[f32; 3]> {
+pub fn tour(units: impl Fn() -> Vec<(f32, f32)>) -> Option<[f32; 3]> {
     struct Tour {
         stops: Vec<([f32; 3], bool)>,
         frame: u32,
@@ -120,7 +121,15 @@ pub fn tour() -> Option<[f32; 3]> {
             let f: Vec<f32> = s.split(',').filter_map(|x| x.parse().ok()).collect();
             Some(([*f.first()?, *f.get(1)?, *f.get(2)?], s.ends_with("full")))
         };
-        *t = Some(Tour { stops: v.split(';').filter_map(stop).collect(), frame: 0, settled: None, at: 0 });
+        let all = units();
+        let near = |a: &(f32, f32)| all.iter().filter(|b| (a.0 - b.0).hypot(a.1 - b.1) < 30.0).count();
+        let (cx, cz) = all.iter().copied().max_by_key(near).unwrap_or_default();
+        let mut stops: Vec<([f32; 3], bool)> = v.split(';').filter_map(stop).collect();
+        for (c, _) in &mut stops {
+            (c[0], c[1]) = (c[0] + cx, c[1] + cz);
+        }
+        eprintln!("tour: {} units, crowd at {cx:.0},{cz:.0}", all.len());
+        *t = Some(Tour { stops, frame: 0, settled: None, at: 0 });
     }
     let t = t.as_mut()?;
     t.frame += 1;
