@@ -121,20 +121,18 @@ fn main() {
         out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".wav"), path.display().to_string());
     }
     out += "];\n";
-    // The match themes (audio/<name>.ogg), decoded when the game starts.
-    let mut mn: Vec<String> = fs::read_dir(&snd)
-        .map(|dir| {
-            dir.filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".ogg"))
-                .collect()
-        })
-        .unwrap_or_default();
+    // Music (audio/<name>.ogg and audio/music/<name>.ogg), decoded when needed.
+    let mut mn: Vec<PathBuf> = [snd.clone(), snd.join("music")]
+        .iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flat_map(|dir| dir.filter_map(|e| e.ok()).map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "ogg"))
+        .collect();
     mn.sort();
     out += "pub static MUSIC: &[(&str, &[u8])] = &[\n";
-    for n in &mn {
-        let path = snd.join(n).canonicalize().unwrap();
-        out += &format!("    ({:?}, include_bytes!({:?})),\n", n.trim_end_matches(".ogg"), path.display().to_string());
+    for p in &mn {
+        let name = p.file_stem().unwrap().to_string_lossy();
+        out += &format!("    ({name:?}, include_bytes!({:?})),\n", p.canonicalize().unwrap().display().to_string());
     }
     out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("sounds.rs"), out).unwrap();

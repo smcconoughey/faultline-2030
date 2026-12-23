@@ -727,6 +727,7 @@ impl Match {
             }
             if !self.quiet {
                 audio::on_event(self, &ev);
+                soundtrack::on_event(self, &ev);
             }
             hud::on_event(self, ev);
         }
