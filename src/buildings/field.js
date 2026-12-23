@@ -1,13 +1,13 @@
 /* field works any side can build, and the neutral objectives everyone fights over */
 import {
-  G, P, GL, LIT, WARM, lamp, CONC, CONC2, YEL, RED, WHT, WOOD, BAG, BAG2, GALV, OD, HES,
-  rod, bar, rb, mdoor, ac, ladder, whip, dish, bagWall, bagRing, crewGunner, drum, flag, light, crates, xfmr,
+  G, P, LIT, lamp, CONC2, RED, WOOD, OD,
+  rod, bar, rb, mdoor, ac, ladder, whip, dish, bagWall, bagRing, crewGunner, drum, flag, light, xfmr,
 } from '../models_bld.js';
-import { WF, FLAT, rect, oct, mast, wrail } from './parts.js';
-import { S as K, surf } from '../kit.js';
+import { WF, FLAT, rect, mast, wrail } from './parts.js';
+import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 
-const STL = 0xc3c8c9, TNK = 0xece9df, GRV = 0x9a917d, OCH = 0xdba52c, IRON = 0x4b5257, REDP = 0xb23b26, BLK = 0xb7b2a4, BLK2 = 0x8d897c, SOIL = 0x86704e;
+const ZN = 0x9ea6a8, STL = 0xc3c8c9, TNK = 0xece9df, GRV = 0x9a917d, OCH = 0xdba52c, IRON = 0x4b5257, REDP = 0xb23b26, BLK = 0xb7b2a4, BLK2 = 0x8d897c, SOIL = 0x86704e;
 surf(GRV, 'tarmac'); surf([BLK, BLK2], 'concrete'); surf(SOIL, 'plaster');
 
 /* ---------- field works ---------- */
@@ -23,8 +23,8 @@ function sandbag(b) {
 }
 function wire(b) {
   /* three stacked coils on steel pickets */
-  const coil = (y, z, r, t) => { for (let i = 0; i < 13; i++) b.torus(r, .017, -1.85 + i * 3.7 / 12, G + y, z, GALV, { ry: HP + (i % 2 ? t : -t), seg: 11, metal: .7 }); }; coil(.42, -.4, .42, .2); coil(.42, .4, .42, .2); coil(1.08, 0, .4, .2);
-  for (const x of [-1.85, -.62, .62, 1.85]) { bar(b, [x, G, 0], [x, G + 1.5, 0], .07, .05, 0x5b5140); b.box(.12, .1, .1, x, G + 1.5, 0, REDP, FLAT); } for (const y of [.5, 1.1]) for (const s of [-1, 1]) rod(b, [-1.9, G + y, s * .06], [1.9, G + y, s * .06], .01, GALV, 3); b.at(0, G + .8, .5, 0, () => { b.box(.56, .36, .03, 0, 0, 0, 't', FLAT); b.box(.4, .05, .02, 0, .05, .02, WF, FLAT); b.box(.3, .05, .02, 0, -.06, .02, WF, FLAT); });
+  const coil = (y, z, r, t) => { for (let i = 0; i < 13; i++) b.torus(r, .017, -1.85 + i * 3.7 / 12, G + y, z, ZN, { ry: HP + (i % 2 ? t : -t), seg: 11, metal: .7 }); }; coil(.42, -.4, .42, .2); coil(.42, .4, .42, .2); coil(1.08, 0, .4, .2);
+  for (const x of [-1.85, -.62, .62, 1.85]) { bar(b, [x, G, 0], [x, G + 1.5, 0], .07, .05, 0x5b5140); b.box(.12, .1, .1, x, G + 1.5, 0, REDP, FLAT); } for (const y of [.5, 1.1]) for (const s of [-1, 1]) rod(b, [-1.9, G + y, s * .06], [1.9, G + y, s * .06], .01, ZN, 3); b.at(0, G + .8, .5, 0, () => { b.box(.56, .36, .03, 0, 0, 0, 't', FLAT); b.box(.4, .05, .02, 0, .05, .02, WF, FLAT); b.box(.3, .05, .02, 0, -.06, .02, WF, FLAT); });
   b.meta.h = 1.5;
 }
 function mgnest(b) {
