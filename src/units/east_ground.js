@@ -4,6 +4,7 @@ import { HP, PI } from '../util.js';
 import { CRATE, CANVAS } from './common.js';
 import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK, bar, rail } from './wheeled.js';
+import './east_ru.js';
 import { TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow, shift } from './east_kit.js';
 
 const CG = flat(0x525d47, .5, .35), RG = flat(0x606b65, .5, .35), KG = flat(0x646040, .5, .35), OCH = flat(0x94845a, .7, .1), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];
@@ -197,40 +198,6 @@ function t72h(b, o = {}) {
   return g;
 }
 Object.assign(TANK, {
-  /* T-72B3: round cast turret with a clamshell of Kontakt-5 plates either side of the gun */
-  t72b3(b) {
-    t72h(b, { bare: 1 }); for (const s of [-1, 1]) { skirt(b, s, 1.5, .6, 1.08, .75, 1.95, 3, 'p', .14, .03); skirt(b, s, 1.5, .86, 1.06, -2.4, .7, 5, PDD, .03); }
-    b.part('turret', [0, 1.12, -.2]);
-    b.lathe([[1.06, .04], [1.16, .16], [1.14, .3], [1.0, .5], [.74, .62], [.4, .67], [.001, .68]], 0, 1.1, -.2, 'p', { axis: 'y', seg: 28, crease: .8 }); b.lathe([[1.0, 0], [1.0, .08]], 0, 1.08, -.2, 'k', { axis: 'y', seg: 20 });
-    /* wedge plates, fanned round the front quarter */
-    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const a = s * (.3 + i * .36), o = { ry: a, x: 0, y: 1.12, z: -.2 }; chunk(b, [[-.21, .16, 1.62 - i * .05], [.21, .16, 1.62 - i * .05], [-.2, .2, 1.68 - i * .05], [.2, .2, 1.68 - i * .05], [-.17, .58, .88], [.17, .58, .88], [-.17, .5, .8], [.17, .5, .8], [-.17, .12, 1.08], [.17, .12, 1.08]], 'p', .025, o); }
-    for (let i = 0; i < 5; i++) { const a = -.62 + i * .31, x = Math.sin(a) * .62, z = -.2 + Math.cos(a) * .62; if (Math.abs(a) > .2) bx(b, .27, .07, .3, x, 1.8, z, 'p', .015, { ry: a, rx: .28 }); }
-    /* stowage round the back, snorkel, smoke tubes */
-    bx(b, 1.5, .34, .5, 0, 1.44, -1.34, PD, .04); bx(b, 1.44, .05, .46, 0, 1.62, -1.34, 't', .015); for (const s of [-1, 1]) smk(b, s * 1.24, 1.42, .12, 4, s, { dz: -.14, tilt: .95 });
-    cup(b, .46, 1.72, -.32, .33, .16); kord(b, .46, 2.14, -.62, 1.05); lid(b, -.44, 1.74, -.42, .25); eye(b, -.46, 1.92, .2, .38, .34, .44, { gl: LENS }); eye(b, .02, 1.88, -.02, .2, .2, .24); whip(b, -.7, 1.6, -.86, 1.4); b.cyl(.03, .5, .02, 2.0, -.95, 'm', { seg: 5 }); b.sph(.07, .02, 2.28, -.95, 'd', { seg: 8 });
-    cannon(b, .09, 3.75, 1.4, .8, { m: [.46, .4, .5], sl: [[.24, .5], [.68, .95]], ev: [.52, .66], col: RG, mc: PD }); b.meta.mh = 2.2; shift(b, 'turret', { s: [.92, .86, .92] });
-  },
-  /* T-90M: wide welded turret of flat plates with a long armoured bustle inside a slat cage, remote gun on the roof */
-  t90m(b) {
-    t72h(b, { big: 1, drums: 0, d: .28 });
-    for (const s of [-1, 1]) {
-      skirt(b, s, 1.5, .42, 1.1, -.7, 2.26, 6, 'p', .17, .035); skirt(b, s, 1.5, .5, 1.05, -1.7, -.72, 2, PD, .1);
-      for (let i = 0; i < 5; i++) b.box(.03, .035, 1.05, s * 1.66, .6 + i * .11, -2.26, 'd', { bevel: 0 }); for (const z of [-1.76, -2.26, -2.76]) b.box(.05, .56, .035, s * 1.63, .82, z, 'd', { bevel: 0 });
-    }
-    for (let i = 0; i < 5; i++) b.box(2.9, .035, .03, 0, .62 + i * .12, -3.22, 'd', { bevel: 0 }); for (const x of [-1.4, -.7, 0, .7, 1.4]) { b.box(.035, .58, .04, x, .86, -3.2, 'd', { bevel: 0 }); b.box(.03, .03, .4, x, .86, -3.0, 'd', { bevel: 0 }); }
-    b.part('turret', [0, 1.12, -.15]); b.lathe([[1.12, 0], [1.12, .08]], 0, 1.1, -.15, 'd', { axis: 'y', seg: 20 });
-    /* body, then one great faceted plate a side running from the gun out past the hull edge */
-    blk(b, [[.36, 1.18, .95], [1.2, 1.18, .2], [1.24, 1.18, -1.0], [.36, 1.82, .5], [.98, 1.84, .02], [1.02, 1.84, -1.0]], 'p', .05);
-    for (const s of [-1, 1]) {
-      tiles(b, [[s * .24, 1.2, 1.7], [s * .24, 1.36, 2.1], [s * .24, 1.84, 1.0], [s * .24, 1.5, .9]], [[s * 1.5, 1.2, .5], [s * 1.56, 1.36, .72], [s * 1.34, 1.86, .0], [s * 1.2, 1.5, -.1]], 3, 'p', .035);
-      tiles(b, [[s * 1.24, 1.24, .42], [s * 1.52, 1.28, .46], [s * 1.34, 1.84, -.04], [s * 1.02, 1.84, -.02]], [[s * 1.26, 1.24, -1.0], [s * 1.5, 1.28, -1.0], [s * 1.32, 1.84, -1.0], [s * 1.04, 1.84, -1.0]], 2, 'p', .035);
-      smk(b, s * 1.42, 1.74, -1.02, 5, s, { dz: -.13, tilt: .9 }); bx(b, .4, .07, .55, s * .72, 1.87, .32, 'p', .02, { rx: .24, ry: s * .5 });
-    }
-    /* bustle, its team lid and the cage round it */
-    blk(b, [[1.08, 1.24, -1.0], [1.08, 1.24, -2.5], [1.04, 1.82, -1.02], [1.04, 1.82, -2.46]], PD, .04); flash(b, 1.8, 1.0, 0, 1.82, -1.76); for (let i = 0; i < 5; i++) { const y = 1.24 + i * .12; b.tube([[-1.34, y, -1.06], [-1.34, y, -2.6], [-1.24, y, -2.7], [1.24, y, -2.7], [1.34, y, -2.6], [1.34, y, -1.06]], .02, 'd', { seg: 4, tension: .05, n: 12 }); } for (const x of [-1.05, -.35, .35, 1.05]) b.box(.04, .54, .04, x, 1.48, -2.7, 'd', { bevel: 0 });
-    cup(b, .5, 1.84, -.42, .34, .14); lid(b, -.5, 1.84, -.5, .26); eye(b, -.5, 2.02, .2, .4, .36, .46, { gl: LENS }); b.cyl(.15, .14, .04, 1.9, -.06, 'd', { seg: 12 }); eye(b, .04, 2.12, -.06, .3, .32, .32, { gl: LENS }); b.cyl(.13, .16, .04, 1.9, -.8, 'd', { seg: 10 }); kord(b, .04, 2.24, -.78, 1.15, { box: PD }); eye(b, -.2, 2.18, -.72, .18, .2, .24, { gl: LENS }); whip(b, -.9, 1.8, -.92, 1.5); whip(b, .9, 1.8, -.92, 1.5);
-    cannon(b, .092, 4.0, 1.44, 1.0, { m: [.5, .46, .62], sl: [[.22, .48], [.66, .95]], ev: [.5, .64], col: RG, mc: PD }); b.box(.13, .1, .16, 0, 1.59, 4.86, 'd'); b.meta.mh = 2.5;
-  },
   /* T-14: seven wheels, crew capsule in the bow, tall slab turret with launch tubes round its foot */
   t14(b) {
     trk(b, 2.74, 6.8, .94, 7, .64, { sk: 1, r: .37 });
