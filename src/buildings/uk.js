@@ -374,8 +374,9 @@ function traps(b) {
   for (const [x, z] of [[-1.75, .6], [1.75, .4]]) b.at(x, G, z, .4, () => { b.cyl(.2, .7, 0, .35, 0, CONC2, { seg: 8, rt: .7 }); }); for (const z of [-.05, .02]) b.tube([[-1.9, G + .5, z], [-.9, G + .2, z + .1], [.2, G + .24, z], [1.9, G + .5, z]], .014, 'm', { seg: 3 }); b.meta.h = 1.1;
 }
 function mine(b) {
-  /* bar mine half dug in */
-  b.sph(.72, 0, G - .06, 0, 0x6c5a40, { half: 1, sy: .15, sx: 1.2, seg: 10, rough: 1 }); b.box(1.15, .13, .18, 0, G + .07, 0, 0x5b6a3e, { bevel: .03, ry: .5 }); b.at(0, G, 0, .5, () => { b.box(.4, .05, .15, 0, .15, 0, 'd', { bevel: .015 }); for (const s of [-1, 1]) b.box(.06, .135, .19, s * .42, .072, 0, YEL, FLAT); b.box(.07, .04, .07, .3, .15, 0, 't', FLAT); });
+  /* L9 bar mine, 1.20 x .108 x .082 m, drawn at 1.4: ribbed pressure plate over the middle, fuze housing at one end */
+  const k = 1.4, B = [0x4a4f36, 0, 0, .05, 0, .6], L = 1.2 * k, w = .108 * k, y = G + .05; b.sph(.8, 0, G - .06, 0, 0x6c5a40, { half: 1, sy: .13, sx: 1.25, seg: 12, rough: 1 }); b.at(0, y, 0, .5, () => { b.box(L, .056 * k, w, 0, .028 * k, 0, B, { bevel: .012 }); b.box(L * .68, .02 * k, w * .92, -.01 * k, .066 * k, 0, 0x3d4230, { bevel: .008 }); for (const z of [-.3, 0, .3]) b.box(L * .66, .007 * k, w * .12, -.01 * k, .079 * k, z * w, 0x545a41, { bevel: 0 });
+    b.box(L * .12, .024 * k, w * .96, L * .425, .067 * k, 0, B, { bevel: .01 }); b.cyl(.026 * k, .008 * k, L * .43, .082 * k, 0, 'd', { seg: 12 }); b.box(L * .09, .006 * k, w * .8, -L * .44, .058 * k, 0, 'd', { bevel: 0 }); b.box(L * .05, .012, w * .7, -L * .435, .064 * k, 0, 't', FLAT); for (let i = 0; i < 6; i++) b.box(.026 * k, .022 * k, .004, (-.3 + i * .045) * k, .03 * k, w / 2 + .001, 0xcbb13f, { bevel: 0 }); });
   b.meta.h = .3;
 }
 function sandbag(b) {
