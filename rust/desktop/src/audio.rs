@@ -1621,9 +1621,15 @@ pub fn set_music(next: Scene) {
     let Ok(mut scene) = a.scene.lock() else {
         return;
     };
-    if scene.as_ref() == Some(&next) {
-        return;
+    if scene.as_ref() != Some(&next) {
+        let names = stage(&a.mixer, scene.as_ref(), &next);
+        let _ = a.orders.send(names);
+        *scene = Some(next);
     }
+}
+
+/// Tell the mixer about a new scene; returns the files it needs.
+fn stage(mixer: &Mutex<Mixer>, last: Option<&Scene>, next: &Scene) -> [&'static str; Track::N] {
     let names = Track::ALL.map(|t| {
         if next.mix.0[t.index()] > 0.0 || next.ready.contains(&t) {
             tune_file(t, next.house)
@@ -1631,8 +1637,8 @@ pub fn set_music(next: Scene) {
             ""
         }
     });
-    if let Ok(mut m) = a.mixer.lock() {
-        if scene.as_ref().is_some_and(|s| s.since != next.since) {
+    if let Ok(mut m) = mixer.lock() {
+        if last.is_some_and(|s| s.since != next.since) {
             m.cut_music();
         }
         m.want = next.mix.0;
@@ -1644,8 +1650,7 @@ pub fn set_music(next: Scene) {
         }
         m.names = names;
     }
-    let _ = a.orders.send(names);
-    *scene = Some(next);
+    names
 }
 
 /// Play the stinger for a match won or lost over the music.
