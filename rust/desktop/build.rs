@@ -138,4 +138,56 @@ fn main() {
     }
     out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("sounds.rs"), out).unwrap();
+    voices(&snd.join("voice"));
+}
+
+/// Length of an Ogg Vorbis file's headers: the pages before any sound.
+fn ogg_head(b: &[u8]) -> usize {
+    let mut at = 0;
+    while b.len() >= at + 27 && &b[at..at + 4] == b"OggS" && b[at + 6..at + 14] == [0; 8] {
+        let n = usize::from(b[at + 26]);
+        let Some(lace) = b.get(at + 27..at + 27 + n) else { break };
+        at += 27 + n + lace.iter().map(|v| usize::from(*v)).sum::<usize>();
+    }
+    at.min(b.len())
+}
+
+/// The spoken lines (audio/voice/<who>-<when>-<n>.ogg) in one blob. Half of
+/// such a short file is the codec's headers, the same in every one of them,
+/// so each distinct set is kept once.
+fn voices(dir: &std::path::Path) {
+    let mut names: Vec<(String, u32)> = fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let n = e.file_name().to_string_lossy().strip_suffix(".ogg")?.to_owned();
+                    let take = n.rsplit_once('-')?.1.parse().ok()?;
+                    Some((n, take))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    let mut blob: Vec<u8> = Vec::new();
+    let mut heads: Vec<Vec<u8>> = Vec::new();
+    let mut out = String::from("/// Name, headers (in HEADS), where the rest starts, and its length.\npub static VOICES: &[(&str, usize, usize, usize)] = &[\n");
+    for (n, _) in &names {
+        let b = fs::read(dir.join(format!("{n}.ogg"))).unwrap();
+        let (head, body) = b.split_at(ogg_head(&b));
+        let h = heads.iter().position(|x| x == head).unwrap_or_else(|| {
+            heads.push(head.to_vec());
+            heads.len() - 1
+        });
+        out += &format!("    ({n:?}, {h}, {}, {}),\n", blob.len(), body.len());
+        blob.extend_from_slice(body);
+    }
+    out += "];\npub static HEADS: &[(usize, usize)] = &[\n";
+    for h in &heads {
+        out += &format!("    ({}, {}),\n", blob.len(), h.len());
+        blob.extend_from_slice(h);
+    }
+    out += "];\npub static BLOB: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/voices.bin\"));\n";
+    let to = PathBuf::from(env::var("OUT_DIR").unwrap());
+    fs::write(to.join("voices.bin"), blob).unwrap();
+    fs::write(to.join("voices.rs"), out).unwrap();
 }
