@@ -15,7 +15,7 @@ import { POWERS } from './units/powers_models.js';
 
 const T = { tank: TANK, ifv: IFV, car: CAR, truck: TRUCK, spg: SPG, heli: AIR.HELI, jet: AIR.JET, drone: AIR.DRONE, plane: AIR.PLANE || {} };
 /* until each signature machine has its own model */
-const STANDIN = { abv: 'abrams2', dap: 'valor', ztz99a: 'ztz100a', aft10: 'plz05a', kj500: 'jiutian', hivetruck: 'grad2', iram: 'grad2', bike: 'quad', rch155: ['truck', 'archer2'], stormshroud: ['plane', ''], bushmaster: 'jackal2', bmpt: 't90m', tyulpan: 'msta19s', bmd4m: 'bmp3a', m1991: 'kn25c', md500: ['heli', 'ah64d2'], hwasong17: 'hwasong11' };
+const STANDIN = { abv: 'abrams2', dap: 'valor', aft10: 'plz05a', kj500: 'jiutian', hivetruck: 'grad2', iram: 'grad2', bike: 'quad', rch155: ['truck', 'archer2'], stormshroud: ['plane', ''], bushmaster: 'jackal2', m1991: 'kn25c', md500: ['heli', 'ah64d2'], hwasong17: 'hwasong11' };
 /* drawn in metres, brought to game scale whole */
 const WHOLE = {
   b21: def => { const k = .32, b = new MB(0x2e3236, .15); b.fac = def.f; POWERS.b21[1](b); livery(b, def); const m = b.build(); for (const p of m.parts) { p.geo.scale(k, k, k); p.geo.computeBoundingSphere(); p.pivot = p.pivot.map(v => v * k); } m.meta.exhaust = m.meta.exhaust?.map(q => q.map(v => v * k)); return m; },
