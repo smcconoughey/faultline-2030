@@ -1387,6 +1387,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else {
             inst.dust[3] = -1.0;
         }
+        if b.model == "u:c_raptor" {
+            // Plain greys, no side's colour on its wings.
+            inst.team = [0.17, 0.2, 0.225, inst.team[3]];
+        }
         // Clear of the fog of war, and no road dust up there.
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
