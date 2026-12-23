@@ -662,6 +662,10 @@ struct ModelOut {
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
     base = mix(sc.rgb * i.tint.rgb * (0.85 + 0.28 * wr), base * sc.rgb * mult, sc.a);
+    // White paint rolls off before the sun burns it out (snowy maps keep more).
+    let lb = lumi(base);
+    let top = select(0.13, 0.3, g.misc.w > 0.5);
+    base *= min(1.0, (0.3 + top * (1.0 - exp(-max(lb - 0.3, 0.0) / top))) / max(lb, 0.3));
     g_sr = sn1.z * bw.x + sn2.z * bw.y + sn3.z * bw.z;
     // Reconstruct object-space triplanar normal perturbation from t_sn.xy and rotate to world space.
     let p1 = vec3(0.0, sn1.y - 0.5, sn1.x - 0.5) * bw.x;
