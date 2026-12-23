@@ -116,7 +116,7 @@ pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut
     block_input(ui, screen, "end");
     let e = m.ended.as_ref().unwrap();
     let (win, can_watch, age) = (e.win, e.can_watch, e.at.elapsed().as_secs_f32());
-    let res_col = if m.spectate || win { theme::OK } else { theme::BAD };
+    let res_col = if m.spectate || win { theme::ok() } else { theme::bad() };
     theme::radial(p, screen, 0.0, Vec2::new(0.5, 0.0), theme::alpha(res_col, 0.18), hexa(0x04070bd9), screen.height() * 0.6);
     p.rect_filled(screen, 0.0, hexa(0x04070b80));
     let res = if m.spectate { None } else { career.last.as_ref() };
@@ -414,7 +414,7 @@ fn headline(ui: &mut egui::Ui, r: Rect, rs: &Res, age: f32) {
         txt(h, font(W::Regular, 10.5), theme::DIM).paint(&p, pos2(col_x(i), hy), Align2::RIGHT_TOP);
     }
     p.line_segment([pos2(c2.left(), y2 - 3.0), pos2(c2.right(), y2 - 3.0)], Stroke::new(1.0, hexa(0xffffff0c)));
-    let side = [("Destroyed", theme::OK, &t.kc, &t.kv, &t.kd, y1, "k"), ("Lost", theme::BAD, &t.lost, &t.lv, &t.ld, y2, "l")];
+    let side = [("Destroyed", theme::ok(), &t.kc, &t.kv, &t.kd, y1, "k"), ("Lost", theme::bad(), &t.lost, &t.lv, &t.ld, y2, "l")];
     for (label, dot, n, v, defs, y, key) in side {
         p.circle_filled(pos2(c2.left() + 4.0, y + 11.0), 3.0, dot);
         txt(label, font(W::Semi, 12.5), theme::TX).paint(&p, pos2(c2.left() + 13.0, y + 11.0), Align2::LEFT_CENTER);
@@ -535,7 +535,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
         let out = res.and_then(|rs| rs.trk.out.get(&i).copied());
         let (how, hc, full) = match out {
             Some((t, Some(by))) if by == m.me && res.is_some() => {
-                (format!("Out {}, by you", theme::clock(t)), theme::OK, format!("Knocked out at {} by your forces.", theme::clock(t)))
+                (format!("Out {}, by you", theme::clock(t)), theme::ok(), format!("Knocked out at {} by your forces.", theme::clock(t)))
             }
             Some((t, Some(by))) => (
                 format!("Out {}, {}", theme::clock(t), seat_name(m, by)),
@@ -583,7 +583,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
         if nr.right() + 7.0 + short.size(ui.ctx()).x < xa - 66.0 {
             short.paint(&p, pos2(nr.right() + 7.0, cy + 0.5), Align2::LEFT_CENTER);
         }
-        for (v, mx, x, col) in [(a, ma, xa, theme::OK), (b, mb, xb, theme::BAD)] {
+        for (v, mx, x, col) in [(a, ma, xa, theme::ok()), (b, mb, xb, theme::bad())] {
             let top = v == mx && v > 0 && list.len() > 1;
             txt(&v.to_string(), font(if top { W::Bold } else { W::Regular }, 12.5), if v == 0 { theme::DIM } else { theme::TX }).paint(&p, pos2(x, cy), Align2::RIGHT_CENTER);
             let bar = Rect::from_min_size(pos2(x - 62.0, cy - 2.0), Vec2::new(30.0, 4.0));
@@ -599,7 +599,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
 
 fn moment_color(k: &str) -> Color32 {
     match k {
-        "fb" | "hq" => hex(0xf05545),
+        "fb" | "hq" => theme::bad(),
         "hero" => hex(0xffe27a),
         "crate" => hex(0xb89a52),
         "out" => hex(0xdfe7ee),
@@ -689,7 +689,7 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
         if x > cut {
             continue;
         }
-        let c = moment_color(mo.k);
+        let c = moment_color(&mo.k);
         let big = at.is_some_and(|ax| near(mo.t, ax));
         let s = if big { 5.5 } else { 3.8 };
         p.add(egui::Shape::convex_polygon(vec![pos2(x, base - s), pos2(x + s, base), pos2(x, base + s), pos2(x - s, base)], c, Stroke::new(1.0, hex(0x0a0f14))));
@@ -714,7 +714,7 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
         ui.spacing_mut().interact_size.y = 16.0;
         t_head(ui, &theme::clock((j as f64 + 1.0) * 10.0));
         for mo in here.iter().take(6) {
-            ui.label(RichText::new(format!("◆ {}  {}", theme::clock(mo.t), mo.text)).font(font(W::Regular, 12.5)).color(moment_color(mo.k)));
+            ui.label(RichText::new(format!("◆ {}  {}", theme::clock(mo.t), mo.text)).font(font(W::Regular, 12.5)).color(moment_color(&mo.k)));
         }
         if here.len() > 6 {
             t_dim(ui, &format!("and {} more", here.len() - 6));
@@ -1281,7 +1281,7 @@ fn progress(ui: &mut egui::Ui, r: Rect, art: &mut Art, rs: &Res, next: &[career:
     let mut y = c3.top() + 19.0;
     let mut lines = 0;
     for (t, xp) in rs.done_c.iter().take(4) {
-        txt(&format!("✓ {t}"), font(W::Regular, 12.0), theme::OK).width(c3.width() - 64.0).paint(&p, pos2(c3.left(), y), Align2::LEFT_TOP);
+        txt(&format!("✓ {t}"), font(W::Regular, 12.0), theme::ok()).width(c3.width() - 64.0).paint(&p, pos2(c3.left(), y), Align2::LEFT_TOP);
         txt(&format!("+{}", theme::thousands(*xp as i64)), font(W::Regular, 12.0), theme::GOLD).paint(&p, pos2(c3.right(), y), Align2::RIGHT_TOP);
         y += 14.5;
         lines += 1;

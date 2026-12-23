@@ -37,6 +37,12 @@ pub struct Prefs {
     /// Your player colour (index into the palette): the setup screen and
     /// multiplayer lobbies give it to your seat when it is free.
     pub color: u8,
+    /// Color vision preset (index into `theme::VISIONS`; 0 = standard), and
+    /// whether shapes back up what colors say.
+    pub vision: u8,
+    pub shapes: bool,
+    /// Key bindings that differ from the defaults.
+    pub keys: crate::keys::Keys,
 }
 
 impl Default for Prefs {
@@ -56,6 +62,9 @@ impl Default for Prefs {
             edge_scroll: true,
             low_graphics: false,
             color: 0,
+            vision: 0,
+            shapes: false,
+            keys: crate::keys::Keys::default(),
         }
     }
 }
@@ -73,6 +82,9 @@ impl Prefs {
     fn sanitize(&mut self) {
         if self.color >= faultline_core::MAX_COLORS {
             self.color = 0;
+        }
+        if usize::from(self.vision) >= crate::theme::VISIONS.len() {
+            self.vision = 0;
         }
         let unit = |v: f32, d: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { d };
         let d = Self::default();
@@ -149,6 +161,10 @@ pub fn get() -> Prefs {
         if let Some(v) = std::env::var("FL_VOLUME").ok().and_then(|v| v.parse().ok()) {
             p.master = v;
         }
+        if let Some(v) = std::env::var("FL_VISION").ok().and_then(|v| v.parse().ok()) {
+            p.vision = v;
+            p.shapes = v > 0;
+        }
         p.sanitize();
         p
     })
@@ -217,6 +233,7 @@ fn max_zoom(ctx: &egui::Context) -> f32 {
 /// Apply the interface zoom; call once a frame before drawing.
 pub fn apply(ctx: &egui::Context) {
     let p = get();
+    crate::theme::set_vision(p.vision, p.shapes);
     let want = if p.ui_scale <= 0.0 {
         auto_zoom(ctx)
     } else {
@@ -398,7 +415,41 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         }
     });
 
-    heading(ui, "Camera");
+    heading(ui, "Accessibility");
+    row(ui, "Color vision", |ui| {
+        egui::ComboBox::from_id_salt("prefs_vision")
+            .width((w - 200.0).max(140.0))
+            .selected_text(crate::theme::VISIONS[usize::from(p.vision)])
+            .show_ui(ui, |ui| {
+                for (i, l) in crate::theme::VISIONS.iter().enumerate() {
+                    if ui.selectable_label(usize::from(p.vision) == i, *l).clicked() {
+                        p.vision = i as u8;
+                        p.shapes = i > 0;
+                    }
+                }
+            });
+    });
+    row(ui, "", |ui| {
+        let cs = crate::cat::colors();
+        let (r, _) = ui.allocate_exact_size(egui::vec2((w - 160.0).max(200.0), 20.0), egui::Sense::hover());
+        let status = [crate::theme::ok(), crate::theme::mid(), crate::theme::bad()];
+        for (i, c) in cs.iter().map(|c| c.1).chain(status).enumerate() {
+            // Player colors, a gap, then health from good to bad.
+            let x = r.left() + i as f32 * 22.0 + if i >= cs.len() { 14.0 } else { 0.0 };
+            let s = egui::Rect::from_min_size(egui::pos2(x, r.top() + 1.0), egui::vec2(18.0, 18.0));
+            ui.painter().rect_filled(s, 2.0, c);
+        }
+    });
+    row(ui, "", |ui| {
+        ui.checkbox(&mut p.shapes, "Shapes as well as colors: friend and foe, alerts, health");
+    });
+
+    heading(ui, "Controls");
+    row(ui, "Keyboard", |ui| {
+        if ui.button("Change keys").clicked() {
+            crate::keys::ask();
+        }
+    });
     row(ui, "Scroll speed", |ui| {
         let mut v = (p.scroll * 100.0).round();
         ui.spacing_mut().slider_width = (w - 200.0).max(120.0);
@@ -423,7 +474,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         if ui.button("Restore defaults").clicked() {
-            p = Prefs::default();
+            p = Prefs { keys: p.keys, ..Prefs::default() };
         }
         ui.label(
             egui::RichText::new("Saved automatically.")

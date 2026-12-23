@@ -6,6 +6,7 @@
 use crate::{cat, Match};
 use faultline_core::career::{level_for_xp, title_for_level, xp_for_level};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -278,6 +279,9 @@ pub struct Data {
     pub totals: BTreeMap<String, u32>,
     pub best: BTreeMap<String, u32>,
     pub contracts: Vec<Contract>,
+    /// Matches already counted, newest last, so that playing on from an old
+    /// save does not count one twice.
+    pub counted: Vec<u64>,
 }
 
 pub struct Lv {
@@ -500,6 +504,9 @@ impl CareerFile {
         let gained = score_xp + win_xp + play_xp + con_xp + med_xp;
         self.d.xp += gained;
         self.d.played += 1;
+        self.d.counted.push(m.id);
+        let old = self.d.counted.len().saturating_sub(500);
+        self.d.counted.drain(..old);
         if win {
             self.d.wins += 1;
             self.d.streak += 1;
@@ -643,7 +650,10 @@ impl CareerFile {
         self.last = Some(res.clone());
         Some(res)
     }
-    fn bump(&mut self, _t: &mut Tracker, id: &str, n: u32, arg: Option<&str>) -> Vec<String> {
+    fn bump(&mut self, t: &mut Tracker, id: &str, n: u32, arg: Option<&str>) -> Vec<String> {
+        if t.base.is_none() {
+            t.base = Some(self.d.contracts.clone());
+        }
         let mut out = Vec::new();
         for c in &mut self.d.contracts {
             if !c.done && c.id == id && (c.arg.is_none() || c.arg.as_deref() == arg) {
@@ -655,6 +665,35 @@ impl CareerFile {
             }
         }
         out
+    }
+    /// Whether match `id` is already in the record.
+    pub fn counted(&self, id: u64) -> bool {
+        self.d.counted.contains(&id)
+    }
+    /// What the match in progress has added to each contract, for a save.
+    pub fn progress(&self) -> Vec<Contract> {
+        let Some(base) = self.trk.as_ref().and_then(|t| t.base.as_ref()) else { return Vec::new() };
+        self.d.contracts.iter().zip(base).filter(|(c, b)| c.have > b.have).map(|(c, b)| Contract { have: c.have - b.have, ..c.clone() }).collect()
+    }
+    /// Leave the match without counting it: it carries on from a save.
+    pub fn suspend(&mut self) {
+        if let Some(base) = self.trk.take().and_then(|t| t.base) {
+            self.d.contracts = base;
+        }
+        self.last = None;
+    }
+    /// Carry on a saved match: its tracker, and what it had added to contracts.
+    pub fn resume(&mut self, trk: Option<Tracker>, progress: &[Contract]) {
+        self.suspend();
+        let Some(mut trk) = trk else { return };
+        trk.base = Some(self.d.contracts.clone());
+        for p in progress {
+            if let Some(c) = self.d.contracts.iter_mut().find(|c| c.id == p.id && c.arg == p.arg && c.goal == p.goal) {
+                c.have = (c.have + p.have).min(c.goal);
+                c.done = c.have >= c.goal;
+            }
+        }
+        self.trk = Some(trk);
     }
     /// Feed one death to the tracker and contracts. Returns announcements.
     pub fn on_kill(&mut self, k: Kill) -> Vec<Announce> {
@@ -1029,7 +1068,7 @@ pub enum Announce {
     Multi(u32),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct UnitRec {
     pub def: String,
     pub kills: u32,
@@ -1039,14 +1078,14 @@ pub struct UnitRec {
     /// When it died, what killed it, and whose that was.
     pub lost: Option<(f64, Option<String>, usize)>,
 }
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Moment {
     pub t: f64,
-    pub k: &'static str,
+    pub k: Cow<'static, str>,
     pub text: String,
 }
 /// Me against one other commander.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Vs {
     /// Their units and buildings I destroyed, and what those cost.
     pub killed: u32,
@@ -1055,9 +1094,13 @@ pub struct Vs {
     pub lost: u32,
     pub lost_v: i64,
 }
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Tracker {
     pub me: usize,
+    /// Contracts as they stood before this match, to undo what it added when
+    /// the match is left to be carried on later.
+    #[serde(skip)]
+    base: Option<Vec<Contract>>,
     pub kills: u32,
     pub veh: u32,
     pub inf: u32,
@@ -1095,7 +1138,7 @@ pub struct Tracker {
     pub veh_by_inf: u32,
     pub hq_k: u32,
     pub medals: Vec<String>,
-    live: BTreeMap<&'static str, u8>,
+    live: BTreeMap<String, u8>,
     pub lost_hq: bool,
     pub lost_hq_at: f64,
     pub first_blood: Option<usize>,
@@ -1135,6 +1178,7 @@ impl Tracker {
     pub fn new(me: usize) -> Self {
         Self {
             me,
+            base: None,
             kills: 0,
             veh: 0,
             inf: 0,
@@ -1185,7 +1229,7 @@ impl Tracker {
     }
     fn moment(&mut self, t: f64, k: &'static str, text: String) {
         if self.moments.len() < 200 {
-            self.moments.push(Moment { t, k, text });
+            self.moments.push(Moment { t, k: k.into(), text });
         }
     }
     /// What each medal that can be earned mid-match is measured on.
@@ -1212,7 +1256,7 @@ impl Tracker {
             let Some(md) = medal(id) else { continue };
             let g = md.grade(have);
             if g > self.live.get(md.id).copied().unwrap_or(0) {
-                self.live.insert(md.id, g);
+                self.live.insert(md.id.to_owned(), g);
                 out.push(Announce::Medal(md.id.into(), g));
                 // The others have a marker of their own on the timeline.
                 if matches!(id, "tankbuster" | "skyguard" | "seawolf" | "wrecker" | "ace" | "oilbaron") {

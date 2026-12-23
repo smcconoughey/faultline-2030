@@ -26,8 +26,33 @@ fn build_id() {
     }
 }
 
+/// A hash of everything that decides how a match plays out. Saved games
+/// carry it, and only open in a build with the same one.
+fn rules_id() {
+    let core = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
+    let mut dirs = vec![core.join("src"), core.join("data")];
+    let mut files = Vec::new();
+    while let Some(d) = dirs.pop() {
+        println!("cargo:rerun-if-changed={}", d.display());
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() { dirs.push(p) } else { files.push(p) }
+        }
+    }
+    files.sort();
+    let mut h = 0xcbf29ce484222325u64;
+    for f in &files {
+        // Line endings differ between checkouts.
+        for b in fs::read(f).unwrap_or_default().into_iter().filter(|b| *b != b'\r') {
+            h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
+        }
+    }
+    println!("cargo:rustc-env=FL_RULES={h:016x}");
+}
+
 fn main() {
     build_id();
+    rules_id();
     // FL_STEAM=1 builds the Steam depot copy (no in-game updater).
     println!("cargo:rerun-if-env-changed=FL_STEAM");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../art");

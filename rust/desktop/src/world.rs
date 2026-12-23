@@ -121,6 +121,28 @@ pub fn player_color(m: &Match, owner: usize) -> Color32 {
         .map_or(Color32::GRAY, |c| c.1)
 }
 
+/// Which mark stands for a side: 0 yours, 1 your allies, then the other
+/// teams in seat order (observers count teams from the first).
+pub fn side_of(m: &Match, owner: usize) -> usize {
+    let g = m.game();
+    if owner == m.me && !m.spectate {
+        return 0;
+    }
+    let team = |i: usize| g.players.get(i).map(|p| p.team);
+    let mine = if m.spectate { None } else { team(m.me) };
+    if mine.is_some() && team(owner) == mine {
+        return 1;
+    }
+    let mut seen: Vec<Option<u8>> = Vec::new();
+    for i in 0..g.players.len() {
+        let t = team(i);
+        if t != mine && !seen.contains(&t) {
+            seen.push(t);
+        }
+    }
+    seen.iter().position(|t| *t == team(owner)).unwrap_or(6) + if m.spectate { 0 } else { 2 }
+}
+
 fn to_f(c: Color32) -> [f32; 4] {
     let [r, g, b, a] = c.to_srgba_unmultiplied();
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0]
@@ -304,24 +326,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let sp = c.dist * 1.25 * dt * crate::prefs::scroll();
         let (mut dx, mut dz) = (0.0, 0.0);
         let focus = ui.ctx().memory(|mem| mem.focused().is_none());
+        let keys = crate::prefs::get().keys;
+        use crate::keys::{held, Action};
         ui.input(|i| {
             if focus {
-                if i.key_down(egui::Key::ArrowLeft) {
+                if held(i, &keys, Action::PanLeft) {
                     dx -= 1.0;
                 }
-                if i.key_down(egui::Key::ArrowRight) {
+                if held(i, &keys, Action::PanRight) {
                     dx += 1.0;
                 }
-                if i.key_down(egui::Key::ArrowUp) {
+                if held(i, &keys, Action::PanUp) {
                     dz -= 1.0;
                 }
-                if i.key_down(egui::Key::ArrowDown) {
+                if held(i, &keys, Action::PanDown) {
                     dz += 1.0;
                 }
-                if i.key_down(egui::Key::OpenBracket) {
+                if held(i, &keys, Action::RotateLeft) {
                     c.yaw += dt * 1.4;
                 }
-                if i.key_down(egui::Key::CloseBracket) {
+                if held(i, &keys, Action::RotateRight) {
                     c.yaw -= dt * 1.4;
                 }
             }
@@ -1250,8 +1274,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let y = ground(g, sx, sz);
             if let Some(mi) = models.get(&format!("b:{def}")) {
                 let mut inst = view3d::Inst::new(Mat4::IDENTITY);
-                let c = if ok { 0x66ff99 } else { 0xff5544 };
-                inst.tint = [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0, 0.0];
+                let c = to_f(theme::sig(if ok { 0x66ff99 } else { 0xff5544 }));
+                inst.tint = [c[0], c[1], c[2], 0.0];
                 push_model(&mut ghosts, &models.list[mi], Mat4::from_translation(Vec3::new(sx, y + 0.05, sz)) * Mat4::from_rotation_y(yaw), inst, |_| None);
             }
             let (sn, cs) = yaw.sin_cos();
@@ -1469,7 +1493,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let font = egui::FontId::proportional(12.0);
             let at = pos2(mid, bar.bottom() + 4.0);
             painter.text(at + egui::vec2(1.0, 1.0), Align2::CENTER_TOP, &txt, font.clone(), theme::alpha(Color32::BLACK, 0.7));
-            painter.text(at, Align2::CENTER_TOP, &txt, font, if m.spectate || lead < 0.56 { theme::TX } else if ours { theme::OK } else { theme::BAD });
+            painter.text(at, Align2::CENTER_TOP, &txt, font, if m.spectate || lead < 0.56 { theme::TX } else if ours { theme::ok() } else { theme::bad() });
             // The framed fight's edge on the ground.
             let (fx, fz) = f.at;
             let rr = f.r + 6.0;
@@ -1536,13 +1560,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let neutral = g.players.get(mk.owner).is_none();
             let hostile = !own && !neutral && tm != my_team;
             let c = if own {
-                theme::hex(0x3dff7a)
+                theme::sig(0x3dff7a)
             } else if neutral {
                 theme::hex(0xffd23a)
             } else if !hostile {
-                theme::hex(0x4db8ff)
+                theme::sig(0x4db8ff)
             } else {
-                theme::hex(0xff3b2f)
+                theme::sig(0xff3b2f)
             };
             unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate);
         }
@@ -1560,9 +1584,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let c = if m.spectate {
             player_color(m, t.owner)
         } else if friendly {
-            theme::hex(0x66ff99)
+            theme::sig(0x66ff99)
         } else {
-            theme::hex(0xff5a40)
+            theme::sig(0xff5a40)
         };
         // The firing positions zigzag; the band follows the line between
         // them (midpoints of neighbours, ends on the end positions).
@@ -1743,11 +1767,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
             let Some(e) = g.entities.get(&mk.id) else { continue };
             let (goal, c) = match &e.order {
-                faultline_core::Order::Move { x, z } => ((*x, *z), theme::hex(0x66ff99)),
-                faultline_core::Order::AttackMove { x, z } => ((*x, *z), theme::hex(0xff9944)),
-                faultline_core::Order::FireAt { x, z } => ((*x, *z), theme::hex(0xff5544)),
+                faultline_core::Order::Move { x, z } => ((*x, *z), theme::sig(0x66ff99)),
+                faultline_core::Order::AttackMove { x, z } => ((*x, *z), theme::sig(0xff9944)),
+                faultline_core::Order::FireAt { x, z } => ((*x, *z), theme::sig(0xff5544)),
                 faultline_core::Order::Attack { target } => match g.entities.get(target) {
-                    Some(t) => ((t.x, t.z), theme::hex(0xff5544)),
+                    Some(t) => ((t.x, t.z), theme::sig(0xff5544)),
                     None => continue,
                 },
                 _ => continue,
@@ -1808,7 +1832,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let mut prev = first.and_then(at).or_else(|| camera.project(Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2)));
             for (k, w) in e.tac.orders.iter().enumerate() {
                 let Some(p) = w.at(g).and_then(at) else { continue };
-                let c = theme::hex(if w.hostile() { 0xff9944 } else { 0x66ff99 });
+                let c = theme::sig(if w.hostile() { 0xff9944 } else { 0x66ff99 });
                 if let Some(a) = prev {
                     dashed(&painter, a, p, theme::alpha(c, 0.6));
                 }
@@ -1826,7 +1850,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let l = (fx * fx + fz * fz).sqrt().max(1e-3);
             let (ux, uz) = (fx / l, fz / l);
             let slots = g.aim_slots(&ids, milli(ax), milli(az), (ux * 1000.0) as i32, (uz * 1000.0) as i32, 0);
-            let c = theme::hex(if ui.input(|i| i.modifiers.command) { 0xff9944 } else { 0x66ff99 });
+            let c = theme::sig(if ui.input(|i| i.modifiers.command) { 0xff9944 } else { 0x66ff99 });
             for (_, (sx, sz)) in &slots {
                 let (x, z) = (*sx as f32 / 1000.0, *sz as f32 / 1000.0);
                 ring(&painter, (x, ground(g, x, z) + 0.1, z), 1.2, theme::hexa(0x00000060), 3.6);
@@ -1857,7 +1881,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let pulse = 0.65 + 0.35 * (time * 2.4).sin();
         for mk in &run.markers {
             let (x, z) = (mk.x as f32 / 1000.0, mk.z as f32 / 1000.0);
-            let c = if mk.hostile { theme::hex(0xff6a50) } else { theme::GOLD };
+            let c = if mk.hostile { theme::sig(0xff6a50) } else { theme::GOLD };
             let y = ground(g, x, z);
             ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(theme::hex(0x000000), 0.55), 4.5);
             ring(&painter, (x, y, z), mk.r as f32 / 1000.0, theme::alpha(c, pulse), 2.2);
@@ -1875,13 +1899,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let t = now.duration_since(p.at).as_secs_f32();
         if t < 0.45 {
             let k = t / 0.45;
-            ring(&painter, (p.x, ground(g, p.x, p.z), p.z), 2.4 * (0.4 + k), theme::alpha(p.color, 1.0 - k), 2.0);
+            let c = theme::alpha(p.color, 1.0 - k);
+            ring(&painter, (p.x, ground(g, p.x, p.z), p.z), 2.4 * (0.4 + k), c, 2.0);
+            // An attack is crossed, a move is not.
+            if theme::shapes() && [theme::sig(0xff5544), theme::sig(0xff9944)].contains(&p.color) {
+                if let Some(at) = camera.project(Vec3::new(p.x, ground(g, p.x, p.z) + 0.2, p.z)) {
+                    for d in [Vec2::splat(6.0), Vec2::new(6.0, -6.0)] {
+                        painter.line_segment([at - d, at + d], Stroke::new(2.5, c));
+                    }
+                }
+            }
         }
     }
     if let Some((_, ok, foot)) = &ghost {
         if foot.len() == 4 {
-            let c = if *ok { theme::hex(0x66ff99) } else { theme::hex(0xff5544) };
+            let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
             painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+            if !*ok && theme::shapes() {
+                painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
+                painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
+            }
             if let Some(h) = &hint {
                 let top = foot.iter().copied().fold(Pos2::new(0.0, f32::MAX), |a, p| if p.y < a.y { p } else { a });
                 let cx = foot.iter().map(|p| p.x).sum::<f32>() / 4.0;
@@ -1902,9 +1939,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let p = cat::power(id);
                 let r = p.map_or(10.0, |p| cat::n(p, "r")) as f32;
                 let dmg = p.is_some_and(|p| p.get("dmg").is_some());
-                (r, if dmg { theme::hex(0xff5540) } else { theme::hex(0x7fd0ff) })
+                (r, if dmg { theme::sig(0xff5540) } else { theme::hex(0x7fd0ff) })
             }
-            Mode::Guard => (30.0, theme::hex(0x66ff99)),
+            Mode::Guard => (30.0, theme::sig(0x66ff99)),
             Mode::Sweep => (14.0, theme::GOLD),
             Mode::Clear => (faultline_core::sim::clearing::CLEAR_RADIUS as f32 / 1000.0, theme::hex(0xc8a060)),
             Mode::Mission(doc) => (cat::n(&cat::cat().raw()["autonomousOrders"][doc.as_str()], "r") as f32, theme::hex(0x7fd0ff)),
@@ -1948,6 +1985,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let h = hover == Some(mk.id);
         let Some(e) = g.entities.get(&mk.id) else { continue };
         let bar = s || h || mk.hp < 1.0;
+        if theme::shapes() && (mk.owner != me || m.spectate) && mk.owner < g.players.len() {
+            let w = (mk.r * 1.7).clamp(22.0, 110.0);
+            let at = pos2(mk.at.x + if bar { w / 2.0 + 9.0 } else { 0.0 }, mk.at.y - mk.top.max(14.0) - 6.0);
+            theme::paint_mark(&painter, side_of(m, mk.owner), at, 5.0, player_color(m, mk.owner));
+        }
         if !bar && (e.vet == 0 || mk.building) {
             continue;
         }
@@ -1957,6 +1999,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if bar {
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
             painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+            theme::hp_notches(&painter, Rect::from_min_size(pos2(x, y), Vec2::new(w, 4.0)));
             // On high ground: a gold chip at the left of the bar.
             if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h)).is_some() {
                 let chip = Rect::from_center_size(pos2(x - 9.0, y + 2.0), Vec2::new(13.0, 11.0));
@@ -1995,7 +2038,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             painter.rect_filled(Rect::from_min_size(pos2(x, y + 7.0), Vec2::new(w * k, 3.0)), 0.0, theme::hex(0xffe066));
         }
         if !mk.building && e.owner == me && e.stall {
-            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::hex(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
+            theme::paint_shadowed(&painter, &theme::txt("NO LINK", theme::font(theme::W::Bold, 10.0), theme::sig(0xf05545)), pos2(mk.at.x, y - 4.0), Align2::CENTER_BOTTOM);
         }
         let dark = e.emp_ticks > 0 && (s || h || e.owner == me);
         if mk.building && e.construction.is_none() && (dark || (e.owner == me && g.players[me].low_power && cat::def_of(e).is_some_and(|d| cat::n(d, "power") < 0.0))) {
@@ -2047,7 +2090,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let r = Rect::from_two_pos(start, p);
             if r.width() > 4.0 || r.height() > 4.0 {
                 painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(125, 255, 168, 30));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, theme::hex(0x7dffa8)), egui::StrokeKind::Inside);
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, theme::sig(0x7dffa8)), egui::StrokeKind::Inside);
             }
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 m.world.drag = None;
@@ -2220,7 +2263,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if let Some((ax, az, fx, fz, attack)) = aimed {
         let ids = own_units(m);
         m.submit(Command::Aim { ids, x: milli(ax), z: milli(az), fx, fz, width: 0, attack });
-        m.ping(milli(ax), milli(az), theme::hex(if attack { 0xff9944 } else { 0x66ff99 }));
+        m.ping(milli(ax), milli(az), theme::sig(if attack { 0xff9944 } else { 0x66ff99 }));
     }
     if let Some(order) = rorder {
         if m.mode.is_some() {
@@ -2393,7 +2436,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             m.queue_next = shift;
             m.submit(Command::Guard { ids: units, x: milli(x), z: milli(z), radius: 30_000 });
             m.queue_next = false;
-            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+            m.ping(milli(x), milli(z), theme::sig(0x66ff99));
             m.mode = None;
         }
         Mode::Mission(doc) => {
@@ -2439,7 +2482,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
                 return;
             };
             if m.submit(Command::Sabotage { ids: units, target: t }) {
-                m.ping(milli(x), milli(z), theme::hex(0xff6040));
+                m.ping(milli(x), milli(z), theme::sig(0xff6040));
             }
             m.mode = None;
         }
@@ -2455,7 +2498,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
             let strikers: Vec<EntityId> = units.iter().copied().filter(|id| m.game().entities.get(id).is_some_and(faultline_core::sim::bridges::can_strike)).collect();
             if let (Some(b), false) = (bridge, strikers.is_empty()) {
                 m.submit(Command::Bridge { ids: strikers, bridge: b as u32, repair: false });
-                m.ping(milli(x), milli(z), theme::hex(0xff9944));
+                m.ping(milli(x), milli(z), theme::sig(0xff9944));
                 m.mode = None;
                 return;
             }
@@ -2467,7 +2510,7 @@ fn click_mode(m: &mut Match, mode: Mode, x: f32, z: f32, target: Option<EntityId
                 m.submit(Command::AttackMove { ids: units, x: milli(x), z: milli(z) });
             }
             m.queue_next = false;
-            m.ping(milli(x), milli(z), theme::hex(0xff9944));
+            m.ping(milli(x), milli(z), theme::sig(0xff9944));
             if !shift {
                 m.mode = None;
             }
@@ -2492,13 +2535,13 @@ fn force_attack(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     if let Some(t) = target.filter(|t| is_enemy(m, *t)) {
         let (tx, tz) = g.entities.get(&t).map_or((milli(x), milli(z)), |e| (e.x, e.z));
         m.submit(Command::Attack { ids, target: t });
-        m.ping(tx, tz, theme::hex(0xff5544));
+        m.ping(tx, tz, theme::sig(0xff5544));
         return;
     }
     // On an empty civilian building: aim at its middle.
     let (ax, az) = target.and_then(|id| g.civ_vacant(id)).map_or((milli(x), milli(z)), |v| (v.x, v.z));
     if m.submit(Command::FireAt { ids, x: ax, z: az }) {
-        m.ping(ax, az, theme::hex(0xff5544));
+        m.ping(ax, az, theme::sig(0xff5544));
         crate::audio::play(crate::audio::Sfx::Click);
     }
 }
@@ -2560,7 +2603,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             m.submit(Command::Rally { building: *b, x: milli(x), z: milli(z) });
         }
         if !blds.is_empty() {
-            m.ping(milli(x), milli(z), theme::hex(0x66ff99));
+            m.ping(milli(x), milli(z), theme::sig(0x66ff99));
         }
         return;
     }
@@ -2577,7 +2620,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     if let Some(t) = target.filter(|_| units.iter().all(|u| u.tac.covert.agent == Some(faultline_core::Role::Saboteur))) {
         if g.entities.get(&t).is_some_and(|t| g.players[t.owner].team != m.team()) {
             m.submit(Command::Sabotage { ids, target: t });
-            m.ping(milli(x), milli(z), theme::hex(0xff6040));
+            m.ping(milli(x), milli(z), theme::sig(0xff6040));
             return;
         }
     }
@@ -2639,7 +2682,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
                 return;
             }
             m.submit(Command::Attack { ids, target: tid });
-            m.ping(tx, tz, theme::hex(0xff5544));
+            m.ping(tx, tz, theme::sig(0xff5544));
             crate::audio::play(crate::audio::Sfx::Click);
             return;
         }
@@ -2719,7 +2762,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
         }
     }
     m.submit(Command::Move { ids, x: mx, z: mz });
-    m.ping(mx, mz, theme::hex(0x66ff99));
+    m.ping(mx, mz, theme::sig(0x66ff99));
     let _ = MsgKind::Info;
 }
 
@@ -2896,11 +2939,14 @@ struct Mats {
 }
 impl Mats {
     fn new(m: &Match, w: Option<&crate::assets3d::World>) -> Self {
-        let colors = cat::cat().raw()["constants"]["COLORS"].as_array().cloned().unwrap_or_default();
+        let colors = cat::colors();
         let team = m
             .seats
             .iter()
-            .map(|s| lin(colors.get(s.color).and_then(|c| c["hex"].as_u64()).unwrap_or(0xa0a0a0) as u32))
+            .map(|s| {
+                let [r, g, b, _] = colors.get(s.color).map_or(Color32::from_gray(160), |c| c.1).to_array();
+                lin(u32::from_be_bytes([0, r, g, b]))
+            })
             .collect();
         let dust = w.map_or([0.5, 0.45, 0.38], |w| {
             let mm = &w.info["layerMeans"][0];
