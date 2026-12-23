@@ -53,7 +53,7 @@ export const RUSSIA = {
     for (const s of [-1, 1]) { b.cyl(1.0, .4, s * 4.5, Y + .2, 1.35, RC2, { seg: 12 }); b.lathe([[.86, 0], [.86, .3], [.7, .62], [.4, .84], [.001, .92]], s * 4.5, Y + .4, 1.35, STL, { axis: 'y', seg: 14, metal: .5, rough: .5, crease: .9 }); b.box(.9, .13, .3, s * 4.5, Y + .66, 2.08, 'k', { bevel: 0 }); rod(b, [s * 4.5, Y + .66, 2.0], [s * 4.5, Y + .72, 2.95], .05, 'm', 6); }
     /* ramped steps, flank walls, forecourt */
     for (let i = 0; i < 6; i++) b.box(3.4, .26, 2.0 - i * .3, 0, G + .13 + i * .25, 2.5 + (2.0 - i * .3) / 2, RC, { bevel: 0 }); for (const s of [-1, 1]) { b.ext([[0, 0], [2.3, 0], [2.3, .5], [0, 1.85]], .5, s * 2.0, G, 2.45, RC2, { bevel: .03 }); b.cyl(.07, 1.1, s * 2.0, G + 1.05, 4.55, STL2, { seg: 6 }); b.box(.34, .3, .34, s * 2.0, G + 1.7, 4.55, lamp(0xffe2a8)); }
-    b.box(11.2, .04, 2.9, 0, G + .02, 4.3, YARD, { rough: .9 }); for (const s of [-1, 1]) { for (let i = 0; i < 3; i++) tooth(b, s * (3.3 + i * .95), 5.3, .5, .85, RC); P(b, s > 0 ? 4.4 : -5.4, 3.6, 0, () => flag(b, 5.0, 1.5)); }
+    b.box(11.2, .04, 2.9, 0, G + .02, 4.3, YARD, { rough: .9 }); for (const s of [-1, 1]) { for (let i = 0; i < 3; i++) tooth(b, s * (3.3 + i * .95), 5.3, .5, .85, RC); P(b, s > 0 ? 3.3 : -5.4, 3.6, 0, () => flag(b, 5.0, 1.5)); }
     /* rusted flues up the west wall */
     pipe(b, [[-4.9, Y, -4.6], [-4.9, Y + 2.2, -4.6], [-4.0, Y + 3.1, -4.6], [-4.0, R + 1.4, -4.6]], .17, RUS, { ring: .9, ringCol: RUS2 }); pipe(b, [[4.9, Y + .3, -4.9], [4.9, Y + .3, -.4], [4.9, Y + 1.0, -.1], [4.2, Y + 1.0, -.1]], .14, 0x9da3a4, { ring: .8 });
     b.meta.h = 10.5;
@@ -75,7 +75,7 @@ export const RUSSIA = {
     b.box(5.3, .04, 4.6, 1.15, G + .02, 1.45, YARD, { rough: .9 }); for (const z of [-.2, 3.4]) b.box(4.7, .02, .09, 1.1, G + .05, z, WHT, { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(.09, .02, 3.6, -.9 + i * 1.0, G + .05, 1.6, WHT, { bevel: 0 });
     P(b, -2.5, 2.5, .35, () => { b.ext([[-1.15, 0], [1.1, 0], [1.1, 1.35], [-1.15, .5]], 1.5, 0, 0, 0, RC, { bevel: .05 }); b.box(2.1, .14, 2.8, 0, .07, 0, RC2); b.box(1.52, .3, .04, 0, .75, 1.12, 't'); b.at(0, .86, -.05, [-.36, 0, 0], () => t72(b, OLV, { el: .1 })); });
     heating(b, [[3.55, G + .4, -1.0], [3.55, G + .4, .9], [3.55, G + 2.1, .9], [3.55, G + 2.1, 2.7], [3.55, G + .4, 2.7], [3.55, G + .4, 3.8]]); for (const z of [-.2, 3.3]) b.box(.7, .3, .16, 3.55, G + .14, z, RC2);
-    P(b, 2.6, 3.65, 0, () => flag(b, 4.6)); P(b, -.6, 3.7, PI, () => light(b, 3.4)); b.meta.h = 5;
+    P(b, 1.5, 3.7, 0, () => flag(b, 4.6)); P(b, -.6, 3.7, PI, () => light(b, 3.4)); b.meta.h = 5;
   },
   factory(b) {
     /* armour works: saw-tooth hall end-on to the yard, two banded stacks, hulls coming down the line */
@@ -125,8 +125,9 @@ export const RUSSIA = {
       b.cyl(.2, .5, 0, .25, 0, STL, { seg: 8 }); b.box(.7, .4, .5, 0, .6, 0, STL2);
       for (const s of [1, -1]) b.at(0, .75, 0, s > 0 ? 0 : PI, () => { const st = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1, z = -.4 * u * u; st.push({ at: u * 1.5, pts: [[z - .03, 0], [z + .04, 0], [z + .3, .8], [z + .22, .8]] }); } b.loft(st, 0, s > 0 ? .1 : .3, .35, s > 0 ? RUS : 0xa9adaa, { axis: 'x', crease: 1.2 }); rod(b, [0, .1, .3], [0, .3, 1.35], .035, 'm', 4); b.box(.4, .1, .12, 0, .34, 1.35, 'm'); });
     }); b.part('body');
-    /* fuel bowser, drums, sock */
-    P(b, 5.2, 6.95, HP, () => { carrier(b, 3.4, 'p', { axles: 3, w: 1.2 }); b.cyl(.44, 1.9, 0, 1.42, -.6, RP, { rx: HP, seg: 12 }); b.cyl(.45, .3, 0, 1.42, -.6, 't', { rx: HP, seg: 12 }); }); P(b, 7.4, 2.7, 0, () => { drum(b, 0, 0, RUS); drum(b, -.62, .05, RUS); });
+    /* flag, fuel bowser, drums, sock */
+    P(b, 4.5, 7.6, 0, () => flag(b, 4.8, 1.3));
+    P(b, 5.2, 6.72, HP, () => { carrier(b, 3.4, 'p', { axles: 3, w: 1.2 }); b.cyl(.44, 1.9, 0, 1.42, -.6, RP, { rx: HP, seg: 12 }); b.cyl(.45, .3, 0, 1.42, -.6, 't', { rx: HP, seg: 12 }); }); P(b, 7.4, 2.7, 0, () => { drum(b, 0, 0, RUS); drum(b, -.62, .05, RUS); });
     b.part('sock', [7.6, G + 3.2, 7.4]); b.lathe([[.24, 0], [.2, .4], [.16, .8], [.12, 1.2]], 7.6, G + 3.2, 6.1, 0xff7a20, { seg: 8 }); b.part('body'); b.cyl(.04, 3.2, 7.6, G + 1.6, 7.3, 'm', { seg: 4 });
     b.meta.h = 7; b.meta.flat = true;
   },

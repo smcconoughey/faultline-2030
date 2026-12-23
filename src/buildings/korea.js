@@ -37,7 +37,7 @@ export const KOREA = {
     for (const s of [-1, 1]) for (const x of [2.55, 3.75]) { b.box(.9, .22, .9, s * x, G + .1, 2.55, GRAN); b.cyl(.36, .5, s * x, G + .42, 2.55, 0x3d5a32, { seg: 8, rt: .7, rough: 1 }); }
     /* torch obelisk, loudspeakers, banners */
     P(b, 4.5, 4.4, 0, () => { batter(b, 1.8, 1.8, .4, .1, .1, 0, 0, 0, GRAN2); batter(b, 1.2, 1.2, .5, .1, .1, 0, .4, 0, GRAN); batter(b, .82, .82, 6.4, .17, .17, 0, .9, 0, TRIM, { r: .1 }); for (let k = 0; k < 4; k++) b.at(0, .9, 0, k * HP, () => bar(b, [0, .1, .42], [0, 6.3, .26], .16, .05, GRAN)); b.cyl(.44, .16, 0, 7.36, 0, GRAN, { seg: 10 }); b.lathe([[.22, 0], [.36, .28], [.4, .34], [.3, .36], [.001, .36]], 0, 7.42, 0, YEL, { axis: 'y', seg: 10, metal: .6, rough: .35 }); b.lathe([[.26, 0], [.38, .28], [.3, .62], [.14, .95], [.001, 1.2]], 0, 7.72, 0, [0xe83a04, 0, 0, 0, .75, .3], { axis: 'y', seg: 9, crease: .4 }); });
-    P(b, -4.9, 4.7, .3, () => horns(b, 4.6)); for (const s of [-1, 1]) for (const x of [3.05, 4.1]) banner(b, .62, 2.6, s * x, Y + 2.9, fz + 1.56, KRED); P(b, -3.2, 5.3, 0, () => flag(b, 5.2, 1.5));
+    P(b, -4.9, 4.7, .3, () => horns(b, 4.6)); for (const s of [-1, 1]) for (const x of [3.05, 4.1]) banner(b, .62, 2.6, s * x, Y + 2.9, fz + 1.56, KRED); P(b, -3.9, 5.45, 0, () => flag(b, 5.2, 1.5));
     b.meta.h = 9.5;
   },
   barracks(b) {
@@ -53,7 +53,7 @@ export const KOREA = {
     /* earth yard with drill marks, climbing frame, parapet by the gate */
     b.box(7.4, .04, 2.5, 0, G + .02, .15, EAR, { rough: 1 }); for (let i = 0; i < 6; i++) b.box(.1, .02, 1.7, -2.6 + i * .95, G + .05, .1, WHT, { bevel: 0 });
     P(b, 2.6, .9, .1, () => { for (const x of [-.8, .8]) for (const z of [-.3, .3]) rod(b, [x, 0, z * 1.8], [x, 1.9, z * .2], .05, WOOD, 5); rod(b, [-.9, 1.9, 0], [.9, 1.9, 0], .05, WOOD, 5); for (let i = 0; i < 4; i++) rod(b, [-.6 + i * .4, 1.85, 0], [-.6 + i * .4, .3, 0], .02, 0xc9b98a, 4); });
-    P(b, 3.0, 2.5, 0, () => { bagRing(b, .8, -2.4, 2.4, 4); }); P(b, 1.45, 3.6, 0, () => horns(b, 4.0)); P(b, 3.55, 3.6, 0, () => flag(b, 4.4)); P(b, 1.6, 2.2, .3, () => crates(b, 2)); for (const [x, z, h] of [[-3.55, -.95, 1.6], [3.6, -1.0, 1.4], [-3.55, .35, 1.3]]) pine(b, x, G, z, h);
+    P(b, 3.0, 2.5, 0, () => { bagRing(b, .8, -2.4, 2.4, 4); }); P(b, 3.6, 3.6, 0, () => horns(b, 4.0)); P(b, 1.45, 3.7, 0, () => flag(b, 4.4)); P(b, 1.6, 2.2, .3, () => crates(b, 2)); for (const [x, z, h] of [[-3.55, -.95, 1.6], [3.6, -1.0, 1.4], [-3.55, .35, 1.3]]) pine(b, x, G, z, h);
     b.meta.h = 4.4;
   },
   factory(b) {
@@ -88,7 +88,7 @@ export const KOREA = {
     b.meta.slots = []; for (const [px, pz] of PADS) { b.lathe([[1.35, 0], [1.6, 0], [1.6, .02], [1.35, .02]], px, G + .055, pz, 't', { axis: 'y', seg: 20 }); b.meta.slots.push([px, pz, -HP]); }
     /* control tower: stucco shaft, glazed cab, small tiled roof */
     const tx = 6.3, tz = 5.5; P(b, tx, tz, 0, () => { b.box(2.6, 1.9, 3.0, 0, .95, 0, MINT); b.box(2.7, .16, 3.1, 0, 1.95, 0, TRIM); b.box(2.5, .05, 2.9, 0, 2.05, 0, 't', { rough: .8 }); b.at(0, 0, 1.5, 0, () => { mdoor(b, .7, 1.4, DOOR); for (const q of [-.85, .85]) b.box(.5, .7, .05, q, 1.1, .03, WARM, { bevel: 0 }); }); b.at(-1.3, 0, 0, -HP, () => grid(b, 3, 1, .9, 1, 1.15, .5, .7, { frame: TRIM, mull: 1, lit: 6 })); b.box(1.5, 3.0, 1.5, 0, 3.4, -.3, CREAM); for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(.2, 3.0, .2, s * .68, 3.4, -.3 + t * .68, TRIM); b.box(2.1, .16, 2.1, 0, 4.95, -.3, TRIM); b.box(1.7, .8, 1.7, 0, 5.4, -.3, GL); for (const s of [-1, 1]) for (const t of [-1, 0, 1]) { b.box(.1, .8, .1, s * .82, 5.4, -.3 + t * .82, TRIM); if (t === 0) b.box(.1, .8, .1, 0, 5.4, -.3 + s * .82, TRIM); } });
-    hi(b, tx, G + 5.85, tz - .3, 0, () => hipRoof(b, 2.7, 2.7, .95, .2, TILE, { ridge: RIDGE, lift: .28, step: .3 }));
+    b.at(tx - 1.05, G + 2.07, tz + 1.25, 0, () => flag(b, 2.8, 1.15)); hi(b, tx, G + 5.85, tz - .3, 0, () => hipRoof(b, 2.7, 2.7, .95, .2, TILE, { ridge: RIDGE, lift: .28, step: .3 }));
     b.part('radar', [6.2, G + 4.5, -5.6]); hi(b, 6.2, G + 4.5, -5.6, 0, () => { b.cyl(.1, 1.0, 0, .5, 0, 'd', { seg: 6 }); b.box(.4, .3, .4, 0, .9, 0, OLDI); for (let j = 0; j < 2; j++) { b.box(2.6, .05, .05, 0, 1.15 + j * .55, .1, 'd'); for (let i = 0; i < 6; i++) { const x = -1.2 + i * .48; b.box(.04, .04, .7, x, 1.15 + j * .55, .4, 'm', { bevel: 0 }); for (const z of [.25, .5, .72]) b.box(.03, .4, .03, x, 1.15 + j * .55, z, 'm', { bevel: 0 }); } } b.box(.05, .7, .05, 0, 1.4, .1, 'd'); }); b.part('body'); P(b, 6.2, -5.6, 0, () => b.cyl(.6, 4.5, 0, 2.2, 0, OCON2, { seg: 8 }));
     P(b, 7.3, 7.2, .4, () => horns(b, 3.8)); for (const [x, z, h] of [[-3.4, -6.4, 1.5], [-6.6, -5.0, 1.7], [6.9, -3.6, 1.6], [6.6, .6, 1.5], [7.0, 2.1, 1.2], [5.6, -7.0, 1.3], [-5.0, -6.8, 1.4]]) pine(b, x, G + hf(x, z) - .1, z, h); for (const [x, z, r] of [[-2.5, -3.0, .35], [4.5, 3.6, .36], [4.6, -4.6, .3]]) boulder(b, x, G, z, r);
     P(b, 5.2, 3.2, .3, () => { drum(b, 0, 0, OLDI); drum(b, .62, .1, OLV); });
@@ -128,7 +128,7 @@ export const KOREA = {
     /* porch, stair, court with the display missile and two low wings */
     P(b, 0, cz + 2.75, 0, () => { for (const s of [-1, 1]) b.cyl(.16, 2.0, s * .8, 1.3, .35, TRIM, { seg: 10 }); b.box(2.3, .2, 1.1, 0, 2.38, .1, TRIM); b.box(2.2, .4, .06, 0, 2.05, .62, KRED); for (let i = 0; i < 3; i++) b.box(2.4, .18, 1.1 - i * .28, 0, .09 + i * .17, .45 + (1.1 - i * .28) / 2 - .2, GRAN, { bevel: 0 }); b.box(1.0, 1.7, .1, 0, 1.4, -.5, DOOR); });
     for (const s of [-1, 1]) P(b, s * 3.1, .6 - .6, 0, () => { b.box(1.35, 1.35, 3.0, 0, .68, 1.2, MINT); b.box(1.45, .14, 3.1, 0, 1.4, 1.2, TRIM); hi(b, 0, 1.47, 1.2, HP, () => hipRoof(b, 3.3, 1.6, .6, 2.0, TILE, { ridge: RIDGE, lift: .15, step: .3 })); b.at(0, 0, 2.7, 0, () => grid(b, 2, 1, .6, 1, .85, .36, .56, { frame: TRIM, lit: 3 })); b.at(-s * .68, 0, 1.2, -s * HP, () => grid(b, 4, 1, .7, 1, .85, .36, .56, { frame: TRIM, lit: 3 })); });
-    b.box(4.6, .04, 1.6, 0, G + .02, 3.05, GRAN2); P(b, 1.35, 3.15, 0, () => { batter(b, 1.0, 1.0, .5, .1, .1, 0, 0, 0, GRAN); b.at(0, .5, 0, 0, () => missile(b, .24, 3.0, 0xe6e4da, { nose: 3.4, bands: [[.75, .16, KRED], [1.7, .1, KRED]], fc: KRED })); }); P(b, -1.4, 3.2, 0, () => flag(b, 4.4, 1.2)); b.meta.h = 6.8;
+    b.box(4.6, .04, 1.6, 0, G + .02, 3.05, GRAN2); P(b, 1.35, 3.15, 0, () => { batter(b, 1.0, 1.0, .5, .1, .1, 0, 0, 0, GRAN); b.at(0, .5, 0, 0, () => missile(b, .24, 3.0, 0xe6e4da, { nose: 3.4, bands: [[.75, .16, KRED], [1.7, .1, KRED]], fc: KRED })); }); P(b, -2.4, 3.65, 0, () => flag(b, 4.4, 1.2)); b.meta.h = 6.8;
   },
   super(b) {
     /* a hollow mountain: roof doors thrown open, a ballistic missile rising out on its erector */
