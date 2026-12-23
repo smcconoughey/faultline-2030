@@ -61,6 +61,8 @@ pub struct WorldCache {
     /// Seconds the pointer has rested on a screen edge (scroll speeds up).
     edge_t: f32,
     pub hover: Option<EntityId>,
+    /// What each unit's class badge shows.
+    signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// The match's ground as last handed to the renderer.
     terrain3d: Option<Arc<crate::ground::Ground>>,
     last_click: Option<(Instant, String)>,
@@ -1440,7 +1442,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
-        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low_graphics));
+        sprites.extend(crate::weather::sprites(&look, w, &camera, time, rect.height(), crate::prefs::get().low()));
     }
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
@@ -2111,6 +2113,30 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if blink {
                 theme::paint_shadowed(&painter, &theme::txt("⚡", theme::font(theme::W::Bold, 18.0), theme::GOLD), mk.at, Align2::CENTER_CENTER);
             }
+        }
+    }
+
+    // From high up, class badges: near neighbours of one kind share one.
+    let high = ((m.cam.dist - 84.0) / 14.0).clamp(0.0, 1.0);
+    if high > 0.0 && crate::prefs::get().badges {
+        let r = 9.5 + 3.0 * ((m.cam.dist - 84.0) / 100.0).clamp(0.0, 1.0);
+        let mut groups: Vec<(crate::glyph::Sign, usize, Vec2, f32, usize)> = Vec::new();
+        for mk in marks.iter().filter(|mk| !mk.building && rect.expand(20.0).contains(mk.at)) {
+            let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of) else { continue };
+            let sign = *m.world.signs.entry(mk.id).or_insert_with(|| crate::glyph::of(def));
+            let at = mk.at.to_vec2() - Vec2::new(0.0, mk.top.max(8.0) + r + 9.0);
+            match groups.iter_mut().find(|t| t.0 == sign && t.1 == mk.owner && (t.2 / t.4 as f32 - at).length() < r * 3.0) {
+                Some(t) => {
+                    t.2 += at;
+                    t.3 = t.3.min(at.y);
+                    t.4 += 1;
+                }
+                None => groups.push((sign, mk.owner, at, at.y, 1)),
+            }
+        }
+        groups.sort_by(|a, b| a.3.total_cmp(&b.3));
+        for (sign, owner, sum, top, n) in groups {
+            crate::glyph::badge(&painter, pos2(sum.x / n as f32, top), r, sign, player_color(m, owner), n, high);
         }
     }
 

@@ -111,7 +111,7 @@ pub struct Cover {
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
 pub fn ground_cover(w: &World, look: &Look) -> Cover {
     let models = assets3d::models();
-    let low = crate::prefs::get().low_graphics;
+    let low = crate::prefs::get().low();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
     let grass_hue = crate::looks::hue(look.grass);
     let leaf_a = crate::looks::hue(look.leaf_a);

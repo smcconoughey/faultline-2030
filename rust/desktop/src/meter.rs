@@ -41,6 +41,10 @@ struct Meter {
     /// The quickest frame's: the steadiest figure on a busy machine.
     best: [f32; 7],
     sprites: u64,
+    /// GPU time: the whole frame, then each pass.
+    gpu: f32,
+    gpu_n: u32,
+    slots: Vec<(&'static str, f32)>,
 }
 
 static M: Mutex<Option<Meter>> = Mutex::new(None);
@@ -61,6 +65,19 @@ pub fn drawn(pass: Pass, scenery: bool, draws: u64, insts: u64, tris: u64) {
         let r = &mut m.passes[pass as usize][usize::from(!scenery)];
         for (a, b) in r.iter_mut().zip([draws, insts, tris]) {
             *a += b;
+        }
+    });
+}
+
+pub fn gpu(ms: f32, each: impl Iterator<Item = (&'static str, f32)>) {
+    with(|m| {
+        m.gpu += ms;
+        m.gpu_n += 1;
+        for (k, (name, v)) in each.enumerate() {
+            if k == m.slots.len() {
+                m.slots.push((name, 0.0));
+            }
+            m.slots[k].1 += v;
         }
     });
 }
@@ -98,6 +115,13 @@ pub fn report() -> String {
     out += &format!("  {} sprites; ms/frame (best):", m.sprites / n);
     for (k, name) in STAGES.iter().enumerate() {
         out += &format!(" {name} {:.2} ({:.2})", m.secs[k] * 1000.0 / n as f32, m.best[k] * 1000.0);
+    }
+    if m.gpu_n > 0 {
+        let n = m.gpu_n as f32;
+        out += &format!("\n  gpu {:.2} ms:", m.gpu / n);
+        for (name, v) in &m.slots {
+            out += &format!(" {name} {:.2}", v / n);
+        }
     }
     out
 }
