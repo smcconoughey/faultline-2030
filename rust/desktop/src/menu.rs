@@ -860,8 +860,13 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                                 .as_array()
                                 .map(|a| a.iter().filter_map(|v| v.as_str()).map(|id| cat::power(id).map_or(id, |p| cat::s(p, "name"))).collect())
                                 .unwrap_or_default();
-                            if let Some(u) = cat::cat().unit(cat::s(g, "sig")) {
-                                job.append(&format!(" Only here: {}, {}.", cat::s(u, "name"), cat::s(u, "cls").to_lowercase()), 0.0, fmt(theme::GOLD, W::Bold));
+                            let own: Vec<_> = g["only"].as_array().into_iter().flatten().filter_map(|v| cat::cat().unit(v.as_str()?)).collect();
+                            if let Some((u, rest)) = own.split_first() {
+                                let mut line = format!(" Only here: {}, {}", cat::s(u, "name"), cat::s(u, "cls").to_lowercase());
+                                for (i, u) in rest.iter().enumerate() {
+                                    line += &format!("{} {}", if i == 0 { "; also" } else { " and" }, cat::s(u, "name"));
+                                }
+                                job.append(&format!("{line}."), 0.0, fmt(theme::GOLD, W::Bold));
                             }
                             job.append(&format!(" {} Powers: {}.", cat::s(g, "desc"), pw.join(", ")), 0.0, fmt(theme::DIM, W::Regular));
                         }

@@ -674,7 +674,9 @@ struct ModelOut {
     surf_n_world = tx * p_obj.x + ty_w * p_obj.y + tz * p_obj.z;
   }
   let wn = normalize(i.n + surf_n_world);
-  let du = i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  // Walls gather splashed soil; people keep the slab itself swept.
+  let swept = select(1.0, 1.0 - 0.6 * smoothstep(0.7, 0.95, wn.y), mode > 2.5 && mode < 3.5);
+  let du = swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
@@ -718,7 +720,7 @@ struct ModelOut {
       let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;
       albedo = mix(albedo, vec3(0.16, 0.16, 0.17), k * 0.55);
     } else {
-      albedo = mix(albedo, g.env_gnd.rgb, foot * 0.35);
+      albedo = mix(albedo, i.dust.rgb, foot * 0.3 * (1.0 - flat_up));
     }
   }
   var metal = select(i.mat.z, 0.0, fol);
@@ -886,7 +888,7 @@ struct ModelOut {
 
 // Hidden behind a building: team-coloured silhouette with crisp rim.
 @fragment fn fs_xray(i: MV) -> @location(0) vec4<f32> {
-  if (i.obj.y > i.team.w) {
+  if (i.obj.y > i.team.w || i.tint.w > 4.5) {
     discard;
   }
   let v = normalize(g.eye.xyz - i.w.xyz);

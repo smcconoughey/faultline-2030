@@ -10,7 +10,7 @@ const RG = flat(0x5d6a4f, .5, .3), LOG = [0x5b4a34, 0, 0, 0, 0, .95];
 const K = .79, KL = .7;
 
 /* T-72 and T-90 hull: 6.86 m long, six 750 mm wheels, wide fenders, shallow glacis, driver in the middle */
-function h72(b, o = {}) {
+export function h72(b, o = {}) {
   trk(b, 2.79, 6.5, .97, 6, .58, { r: .375, zs: [2.13, 1.28, .43, -.42, -1.27, -2.12], sk: o.sk });
   const g = tub(b, { w: 1.7, wi: 1.02, y0: .47, y1: 1.4, fy: 1.17, zb: -3.3, zg: 1.72, zn: 3.3, yn: .84, zf: 2.72 });
   g.grid(b, -1.0, 1.0, o.big ? 4 : 8, .1, 1.28, o.big ? 2 : 1, .055, 'p'); if (!o.big) g.grid(b, -1.0, 1.0, 8, 1.3, 1.62, 1, .05, 'p');

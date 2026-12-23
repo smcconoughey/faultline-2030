@@ -1,62 +1,84 @@
-//! Bots under every general: when each first fields its signature unit, how
-//! many it builds, and what they do. `genprobe [minutes]`
+//! Bots under every general, each against every general of another nation:
+//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds]`
 use faultline_core::*;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+#[derive(Default)]
+struct Tally {
+    games: u32,
+    points: f64,
+    own: BTreeMap<String, u32>,
+    wrong: u32,
+}
 
 fn main() {
-    let minutes: u64 = std::env::args().nth(1).and_then(|v| v.parse().ok()).unwrap_or(14);
+    let arg = |i: usize, d: u64| std::env::args().nth(i).and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (minutes, seeds) = (arg(1, 16), arg(2, 1));
     let cat = data::GameCatalog::embedded();
-    let gens: Vec<(String, Faction)> = [Faction::Coalition, Faction::Meridian, Faction::Ashfall, Faction::Uk, Faction::Russia, Faction::Korea]
-        .into_iter()
-        .flat_map(|f| Game::generals_of(f).into_iter().map(move |g| (g, f)))
-        .collect();
-    let pairs: Vec<_> = (0..gens.len() / 2).map(|i| (gens[i].clone(), gens[i + gens.len() / 2].clone())).collect();
+    let all = [Faction::Coalition, Faction::Meridian, Faction::Ashfall, Faction::Uk, Faction::Russia, Faction::Korea];
+    let gens: Vec<(String, Faction)> = all.into_iter().flat_map(|f| Game::generals_of(f).into_iter().map(move |g| (g, f))).collect();
+    // Every general meets one general of each other nation per seed.
+    let mut pairs = Vec::new();
+    for s in 0..seeds as usize {
+        for (i, a) in gens.iter().enumerate() {
+            for b in (1..6).map(|k| (i / 3 + k) % 6).filter(|&n| n > i / 3) {
+                pairs.push((a.clone(), gens[b * 3 + (i + b + s) % 3].clone(), s as u32));
+            }
+        }
+    }
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let tallies: Mutex<BTreeMap<String, Tally>> = Mutex::default();
     std::thread::scope(|s| {
         for _ in 0..3 {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let Some((a, b)) = pairs.get(i) else { break };
+                let Some((a, b, seed)) = pairs.get(i) else { break };
                 let player = |f: Faction, team| PlayerConfig { faction: f, team, starting_credits: 12000 };
-                let config = Config { seed: 7 + i as u32, half_extent_milli: 1, players: vec![player(a.1, 0), player(b.1, 1)] };
-                let mut g = Game::new_on_map(config, "dustdevil").expect("map loads");
+                // Swap ends every other match.
+                let (a, b) = if i % 2 == 0 { (a, b) } else { (b, a) };
+                let config = Config { seed: 7 + i as u32 + seed * 1000, half_extent_milli: 1, players: vec![player(a.1, 0), player(b.1, 1)] };
+                let mut g = Game::new_on_map(config, ["dustdevil", "crossroads"][i % 2]).expect("map loads");
                 let names = [&a.0, &b.0];
                 for (p, n) in names.iter().enumerate() {
                     g.set_general(p, n).expect("general");
                 }
-                let sig = names.map(|n| cat.general(n).unwrap()["sig"].as_str().unwrap().to_owned());
-                let mut seen: [BTreeSet<u32>; 2] = Default::default();
-                let (mut first, mut shots, mut wrong) = ([0u64; 2], [0u32; 2], 0);
+                let mut seen: [BTreeMap<u32, String>; 2] = Default::default();
+                let mut wrong = [0; 2];
                 while g.tick < 30 * 60 * minutes && !g.over {
                     for p in 0..2 {
                         g.ai_step(p, 3).unwrap();
                     }
                     g.step();
-                    for ev in g.drain_events() {
-                        if let GameEvent::Fired { by, .. } = ev {
-                            for p in 0..2 {
-                                shots[p] += u32::from(seen[p].contains(&by));
-                            }
-                        }
-                    }
+                    g.drain_events();
                     if g.tick % 15 == 0 {
                         for e in g.entities.values().filter(|e| e.owner < 2 && e.kind == EntityKind::Unit) {
                             let id = e.catalog_id.as_deref().unwrap_or("");
-                            if id == sig[e.owner] {
-                                if seen[e.owner].is_empty() {
-                                    first[e.owner] = g.tick / 30;
-                                }
-                                seen[e.owner].insert(e.id);
-                            } else if cat.unit(id).is_some_and(|d| d["gen"].is_string()) {
-                                wrong += 1;
+                            match cat.unit(id).and_then(|d| d["gen"].as_str()) {
+                                Some(own) if own == names[e.owner] => _ = seen[e.owner].insert(e.id, id.to_owned()),
+                                Some(_) => wrong[e.owner] += 1,
+                                None => {}
                             }
                         }
                     }
                 }
+                let worth = |p: usize| -> f64 { g.entities.values().filter(|e| e.owner == p).filter_map(|e| cat.unit(e.catalog_id.as_deref()?).or_else(|| cat.building(e.catalog_id.as_deref()?))).filter_map(|d| d["cost"].as_f64()).sum() };
+                let share = if g.players[0].defeated { 0.0 } else if g.players[1].defeated { 1.0 } else { worth(0) / (worth(0) + worth(1)).max(1.0) };
+                println!("{:9} v {:9} {:4}s {:.2}", names[0], names[1], g.tick / 30, share);
+                let mut t = tallies.lock().unwrap();
                 for p in 0..2 {
-                    println!("{:10} {:10} built {:3} first {:4}s shots {:5} end {}s over {} wrong {}", names[p], sig[p], seen[p].len(), first[p], shots[p], g.tick / 30, g.over, wrong);
+                    let t = t.entry(names[p].clone()).or_default();
+                    t.games += 1;
+                    t.points += if p == 0 { share } else { 1.0 - share };
+                    t.wrong += wrong[p];
+                    for id in seen[p].values() {
+                        *t.own.entry(id.clone()).or_default() += 1;
+                    }
                 }
             });
         }
     });
+    for (n, t) in tallies.lock().unwrap().iter() {
+        println!("GEN {n:10} {:2} games  score {:.2}  wrong {}  own {:?}", t.games, t.points / f64::from(t.games), t.wrong, t.own);
+    }
 }

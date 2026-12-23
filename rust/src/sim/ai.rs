@@ -2477,13 +2477,15 @@ impl Game {
                     .filter_map(|u| {
                         let id = u["id"].as_str()?;
                         let cost = u["cost"].as_f64()? as i32;
-                        let n = fielded.get(u["unit"].as_str()?).copied().unwrap_or(0);
-                        let tier = u["tier"].as_u64().unwrap_or(1) as usize;
+                        let unit = u["unit"].as_str()?;
+                        // Worth it once enough money stands in that unit.
+                        let n = fielded.get(unit).copied().unwrap_or(0);
+                        let worth = n as f64 * catalog.unit(unit)?["cost"].as_f64()?;
                         if !unit_turn
-                            || n < 2 + 2 * tier
+                            || worth < 2000.0 + f64::from(cost)
                             || self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + 2000
+                            || self.players[owner].credits <= cost + 1200
                             || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;

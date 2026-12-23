@@ -3,6 +3,7 @@
   "units": {
     "r_atlant": {
       "f": "russia",
+      "gen": "r_vdv",
       "name": "Atlant-B",
       "cls": "Armored bombardment airship",
       "desc": "A slab-sided armored airship the length of a city block, droning in at walking pace. Its steel gondola shrugs off rifle fire (65% less damage) and blunts autocannon (20% less), so flak needs numbers and missiles and fighters do it best. Carpet bombing: a stick of eight heavy bombs on everything beneath it, and the blast pins infantry for 2 s. Twin 30 mm turrets keep aircraft off it. When it is shot down it falls burning on whatever troops and vehicles lie below, friend or foe. Needs a Research Institute.",

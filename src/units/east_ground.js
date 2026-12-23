@@ -8,6 +8,7 @@ import './east_ru.js';
 import './east_ru_wheels.js';
 import './east_cn.js';
 import './east_kr.js';
+import './east_sig.js';
 import { flash, TAU, PD, PDD, IRON, LAMP, AMBER, LENS, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, auto, mouth, pane, raise, tiles, skirt, slope, onq, tub, basket, guard, frame, cabin, bumper, grow, shift } from './east_kit.js';
 
 const CG = flat(0x525d47, .5, .35), RG = flat(0x5d6a4f, .5, .3), KG = flat(0x646040, .5, .35), OCH = flat(0x94845a, .7, .1), AESA = [0x26333a, 0, 0, .4, 0, .28], ROPE = [0x8a7a58, 0, 0, 0, 0, .95];

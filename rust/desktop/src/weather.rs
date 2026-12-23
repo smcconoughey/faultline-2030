@@ -152,7 +152,6 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
             let cols = leaf_colours(look);
             shed(&v, &mut out, &cols, k, 3600.0 * budget);
             flurries(&v, &mut out, &cols, k, 3200.0 * budget);
-            streamers(&v, &mut out, [0.8, 0.72, 0.55], 0.3 * k, 0.03, 600.0 * budget, 7.0);
         }
         Weather::Ash => {
             ashfall(&v, &mut out, k, 3200.0 * budget);
@@ -161,7 +160,6 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         }
         Weather::Seeds => {
             fluff(&v, &mut out, k, 3000.0 * budget);
-            streamers(&v, &mut out, [0.86, 0.8, 0.6], 0.4 * k, 0.035, 900.0 * budget, 7.5);
         }
         Weather::Clear => {}
     }

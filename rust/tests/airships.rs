@@ -86,8 +86,6 @@ fn airships_join_the_rosters_with_upgrades() {
     for id in [
         "uu_m_balloon_1",
         "uu_m_balloon_2",
-        "uu_r_atlant_1",
-        "uu_r_atlant_2",
     ] {
         let u = c.upgrade(id).unwrap_or_else(|| panic!("{id} exists"));
         assert_eq!(u["bld"], "airfield");

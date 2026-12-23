@@ -125,7 +125,7 @@ export function createUI(R, app) {
     const you = S.slots.find(s => s.type === 'you'), gd = $('#gdesc');
     if (!you) gd.innerHTML = '<b>Observer mode.</b> No human player: you will watch the bots fight with the whole map revealed.';
     else if (you.f === 'random') gd.innerHTML = '<b>Random faction.</b> Pick a faction to choose your general.';
-    else { const f = F[you.f]; gd.innerHTML = `<b style="color:${f.ui}">${f.name}.</b> ${f.blurb}` + (you.gen !== 'random' ? `<br><b>${GENERALS[you.gen].name}, ${GENERALS[you.gen].title}.</b> <b>Only here: ${U[GENERALS[you.gen].sig].name}, ${U[GENERALS[you.gen].sig].cls.toLowerCase()}.</b> ${GENERALS[you.gen].desc} Powers: ${GENERALS[you.gen].powers.map(p => POW[p].name).join(', ')}.` : '<br>General: random.'); }
+    else { const f = F[you.f]; gd.innerHTML = `<b style="color:${f.ui}">${f.name}.</b> ${f.blurb}` + (you.gen !== 'random' ? `<br><b>${GENERALS[you.gen].name}, ${GENERALS[you.gen].title}.</b> <b>Only here: ${GENERALS[you.gen].only.filter(id => U[id]).map(id => U[id].name).join(', ')}.</b> ${GENERALS[you.gen].desc} Powers: ${GENERALS[you.gen].powers.map(p => POW[p].name).join(', ')}.` : '<br>General: random.'); }
     $('#ocash').value = S.credits; $('#ofog').value = S.fog; $('#odrop').value = S.drops; $('#ovp').value = S.vp;
     drawPreview();
     if (online) net.all({ k: 'lobby', map: mapById(S.map).name, rows: S.slots.filter(o => o.type !== 'closed').map(o => { const p = peerOf(o); return [o.type === 'you' ? myName() : p ? p.name : (DIFF[o.type] ? DIFF[o.type].name + ' AI' : 'AI'), o.f === 'random' ? 'Random' : F[o.f].name, o.team ? 'Team ' + o.team : 'No team']; }) });
