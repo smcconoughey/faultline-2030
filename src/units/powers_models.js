@@ -250,7 +250,7 @@ export const POWERS = {
   /* ---------- weapons ---------- */
   /* GBU-32: Mk 83 with strapped-on strakes and the tapered JDAM tail */
   jdam: [1, b => {
-    const G = paint(0x868d88), D = paint(0x555b57); shell(b, [[.001, 1.55], [.07, 1.42], [.15, 1.0], [.18, .5], [.18, -.45], [.15, -.8]], G); ring(b, 1.05, .16, 0xd9b23a); lat(b, [[.18, -.72], [.17, -.95], [.12, -1.5], [.001, -1.5]], 0, 0, 0, D, { seg: 12 }); cross(b, -1.42, .52, .11, .42, .5, D); cross(b, -.3, .9, .17, .25, 0, D);
+    const G = paint(0x868d88), D = paint(0x555b57); shell(b, [[.001, 1.55], [.07, 1.42], [.15, 1.0], [.18, .5], [.18, -.45], [.15, -.8]], G); ring(b, 1.05, .16, 0xd9b23a); lat(b, [[.15, -.7], [.18, -.72], [.17, -.95], [.12, -1.5], [.001, -1.5]], 0, 0, 0, D, { seg: 12 }); cross(b, -1.42, .52, .11, .42, .5, D); cross(b, -.3, .9, .17, .25, 0, D);
   }],
   /* Paveway IV: glass seeker nose, steerable canards, folding tail */
   paveway: [1, b => {
@@ -310,7 +310,7 @@ export const POWERS = {
     b.sym(s => { b.tube([[0, .02, 2.72], [s * .5, .02, 1.6], [s * 1.0, .02, .2], [s * 1.5, .02, -1.2], [s * 1.9, .02, -2.2]], .055, E, { seg: 5, tension: .05 }); fin(b, [{ y: .3, x: s * 1.0, z: -1.3, c: .95, t: .09 }, { y: 1.05, x: s * 1.3, z: -1.75, c: .45, t: .09 }], paint(0x4a4644, .3)); }); b.sph(.09, 0, .02, 2.7, E, { seg: 8 }); b.box(1.6, .3, .05, 0, .28, -2.22, 'k');
   }],
   /* Oreshnik warhead: slim cone, white hot at the tip, dark at the skirt */
-  warhead: [1, b => { shell(b, [[.001, 1.5], [.05, 1.3], [.34, -.9], [.36, -1.1], [.001, -1.1]], paint(0x26221f, .3), 14); cap(b, [[.001, 1.52], [.055, 1.3], [.2, .3]], glow(0xffb070)); lat(b, [[.2, .3], [.28, -.3]], 0, 0, 0, [0xff5a20, 0, 0, 0, .7, .4], { seg: 14 }); }],
+  warhead: [1, b => { shell(b, [[.001, 1.5], [.05, 1.3], [.34, -.9], [.36, -1.1], [.001, -1.1]], paint(0x26221f, .3), 14); const at = z => z > 1.3 ? .05 + (1.52 - z) * .1 : .05 + (1.3 - z) * .1318; cap(b, [[.001, 1.52], [.055, 1.3], [at(.95), .95]], glow(0xffd9a8)); [[.95, 0xffa860, .95], [.6, 0xf47a35, .8], [.25, 0xc84a1c, .6], [-.1, 0x84301a, .4], [-.45, 0x4a241a, .2]].forEach(([z, c, g]) => lat(b, [[at(z - .35) + .012, z - .35], [at(z) + .012, z]], 0, 0, 0, [c, 0, 0, 0, g, .4], { seg: 14 })); }],
   /* TOS rocket: fat fuel-air nose on a thinner motor */
   thermobaric: [1, b => { const G = paint(0x5c6248), D = paint(0x3b4030); shell(b, [[.001, 1.7], [.05, 1.6], [.125, 1.25], [.125, -.1], [.1, -.2], [.1, -1.65], [.001, -1.65]], G); b.cyl(.03, .2, 0, 0, 1.75, 'm', { rx: HP, seg: 6 }); ring(b, 1.05, .127, 0xa03a2c, .06); ring(b, .1, .127, 0xd6d6cc, .04); cross(b, -1.63, .4, .09, .3, .5, D); b.cyl(.075, .05, 0, 0, -1.67, HOT, { rx: HP, seg: 10 }); }],
   /* mortar bomb */
@@ -323,8 +323,8 @@ export const POWERS = {
 
 /* a body of revolution, a painted nose over it, a painted band, four fins, one fin from its [out, z] outline, a pair of swinging wings */
 function shell(b, prof, col, seg = 12) { lat(b, prof, 0, 0, 0, col, { seg, crease: .9 }); }
-function cap(b, prof, col) { lat(b, prof.map(([r, z]) => [r + .012, z]), 0, 0, 0, col, { seg: 14, crease: 1.2 }); }
-function ring(b, z, r, col, w = .035) { lat(b, [[r + .012, -w], [r + .012, w]], 0, 0, z, col, { seg: 16 }); }
+function cap(b, prof, col) { lat(b, prof.map(([r, z]) => [r < .01 ? r : r + .012, z]), 0, 0, 0, col, { seg: 14, crease: 1.2 }); }
+function ring(b, z, r, col, w = .035) { const h = r + Math.min(.012, r * .06); lat(b, [[r - .03, -w - .004], [h, -w], [h, w], [r - .03, w + .004]], 0, 0, z, col, { seg: 16, crease: .5 }); }
 function plate(b, a, pts, col) { b.loft([-.018, .018].map(at => ({ at, pts: pts.map(q => [q[1], q[0]]) })), 0, 0, 0, col, { axis: 'x', rz: a, crease: .4 }); }
 function cross(b, z, ch, r, sp, turn, col) { for (let i = 0; i < 4; i++) plate(b, (i + turn) * HP, [[r * .9, z], [r * .9, z + ch], [sp, z + ch * .55], [sp, z]], col); }
 function swing(b, x, y, span, c, z, sw, col) { for (const [nm, s] of [['wingL', 1], ['wingR', -1]]) { b.part(nm, [s * x, y, z]); foil(b, [{ x: s * x * .6, y, z: z + c / 2, c, t: .1 }, { x: s * span, y, z: z + c / 2 - sw, c: c * .62, t: .1 }], col); b.part('body'); } }
