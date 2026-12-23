@@ -207,7 +207,7 @@ impl Life {
                 let flap = 1.0 - rest.clamp(0.0, 1.0) * (1.0 - f.fright);
                 let p = f.t * beat * TAU * (0.92 + 0.16 * r2) + r3 * TAU;
                 let wing = [0.1 + 0.04 * (f.t * 2.0 + r1 * 9.0).sin() + swing * p.sin() * flap, -0.06 + swing * 0.75 * (p - 1.0).sin() * flap];
-                let scale = 0.9 + 0.2 * r1;
+                let scale = 0.6 + 0.14 * r1;
                 let base = Mat4::from_translation(Vec3::new(at.x, y + 0.09 * -p.sin() * flap, at.y)) * Mat4::from_rotation_y(way.x.atan2(way.y)) * Mat4::from_rotation_z(bank * (0.5 + 0.5 * (1.0 - flap))) * Mat4::from_scale(Vec3::splat(scale));
                 out.push(Bird { model: f.kind.model(), base, wing });
             }
