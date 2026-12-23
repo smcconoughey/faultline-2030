@@ -3025,12 +3025,15 @@ impl Mats {
         let h = |i: usize, d: u32| p.as_ref().and_then(|p| p[i].as_u64()).map_or(d, |v| v as u32);
         [lin(h(0, 0x8a8a80)), lin(h(1, 0x6a6a62)), lin(h(2, 0x4a4a44))]
     }
+    fn pattern(f: Option<&str>) -> f32 {
+        f.and_then(|f| cat::cat().faction(f)).map_or(0.0, |f| cat::n(f, "pat") as f32)
+    }
     fn inst(&self, owner: usize, faction: Option<&str>, building: bool) -> view3d::Inst {
         let mut i = view3d::Inst::new(Mat4::IDENTITY);
         let t = self.team.get(owner).copied().unwrap_or([0.6, 0.6, 0.6]);
         let p = Self::paint(faction);
         i.team = [t[0], t[1], t[2], 1e4];
-        i.pa = [p[0][0], p[0][1], p[0][2], 0.55];
+        i.pa = [p[0][0], p[0][1], p[0][2], 0.55 + 10.0 * Self::pattern(faction)];
         i.pb = [p[1][0], p[1][1], p[1][2], self.dusty];
         i.pc = [p[2][0], p[2][1], p[2][2], 0.0];
         i.dust = [self.dust[0], self.dust[1], self.dust[2], if building { 0.5 } else { 0.0 }];

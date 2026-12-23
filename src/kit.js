@@ -214,12 +214,22 @@ export function leafDepthMat() {
 
 export const fowU = { fowTex: { value: null }, uFowS: { value: 1 / 512 }, uTime: { value: 0 } };
 
+/* faction paint patterns: uCamoS carries the pattern number in its tens */
+const CAMO = `
+vec3 camoAt(vec3 o){float pat=floor(uCamoS/10.),k=uCamoS-pat*10.;
+if(pat<.5)return mix(uA,mix(uB,uC,smoothstep(.55,.7,fb3(o*k*1.6+31.))),.5*smoothstep(.42,.6,fb3(o*k+11.)));
+if(pat<1.5){vec3 q=floor(o*7.+.013)/7.;float a=fb3(q*k*1.5+11.),b=fb3(q*k*2.1+31.);vec3 c=mix(uA,uB,step(.5,a));return mix(c,uC,step(.55,b));}
+if(pat<2.5){float w=fb3(o*.5+5.)*3.2,b=sin(o.z*1.55+o.x*.75+o.y*.9+w*2.);return mix(uA,uB,smoothstep(.12,.2,b));}
+if(pat<3.5){float a=fb3(o*k*.75+11.),b=fb3(o*k*.8+47.);vec3 c=mix(uA,uC,smoothstep(.55,.57,b));return mix(c,uB,smoothstep(.5,.52,a));}
+if(pat<4.5){float a=fb3(o*k*1.3+11.);vec3 c=mix(uA,uB,smoothstep(.47,.5,a));return mix(c,uC,smoothstep(.57,.6,fb3(o*k*2.4+31.)));}
+vec3 q=floor(o*vec3(1.1,1.7,.8)+.31);float a=h31(q+3.);vec3 c=a<.45?uA:a<.72?uB:uC;return mix(c,uB,.75*smoothstep(.55,.72,fb3(o*2.6+9.)));}
+`;
 /* One PBR material for every model: vertex colours carry albedo, aMat carries team / camo / metal / emissive masks. */
-export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5, tri = null } = {}) {
+export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, pat = 0, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5, tri = null } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .1, side });
   const u = m.userData.u = {
     uA: { value: new THREE.Color(paint[0]) }, uB: { value: new THREE.Color(paint[1]) }, uC: { value: new THREE.Color(paint[2]) }, uTeam: { value: new THREE.Color(team) },
-    uCamoS: { value: camoS }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
+    uCamoS: { value: camoS + pat * 10 }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
   };
   if (wind) u.tLeaf = { value: leafTex() }; else { const sm = surfMaps(); Object.assign(u, { tSkin: { value: skinTex() }, tSurfA: { value: sm.a }, tSurfN: { value: sm.n }, uSurfS: { value: SURF_SCALE } }); }
   /* tri: photo texture projected along the three object axes, { a, n, mean, on, scale, amt } */
@@ -237,11 +247,10 @@ fwp=instanceMatrix*fwp;
 #endif
 fwp=modelMatrix*fwp;vFow=fwp.xz*uFowS+0.5;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;float gWr,gDu,gTm=0.,gSr=.5;vec3 gTn=vec3(0.);' + (wind ? 'uniform sampler2D tLeaf;' : `uniform sampler2D tSkin;uniform mediump sampler2DArray tSurfA,tSurfN;uniform float uSurfS[${SURF_SCALE.length}];uniform mat3 normalMatrix;`) + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;' : '') + NOISE)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;float gWr,gDu,gTm=0.,gSr=.5;vec3 gTn=vec3(0.);' + (wind ? 'uniform sampler2D tLeaf;' : `uniform sampler2D tSkin;uniform mediump sampler2DArray tSurfA,tSurfN;uniform float uSurfS[${SURF_SCALE.length}];uniform mat3 normalMatrix;`) + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;' : '') + NOISE + CAMO)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${build ? 'if(vObj.y>uBuild)discard;' : ''}
-float cn=fb3(vObj*uCamoS+11.);
-vec3 camo=mix(uA,uB,smoothstep(.44,.5,cn));camo=mix(camo,uC,smoothstep(.6,.66,fb3(vObj*uCamoS*1.6+31.)));
+vec3 camo=camoAt(vObj);
 vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
 vec3 skc=vec3(1.);
 ${wind ? '' : 'if(vSk.x>-.5){vec4 s4=texture2D(tSkin,vSk);if(s4.g-max(s4.r,s4.b)>.3)discard;float tk=clamp(min(s4.r,s4.b)-s4.g,0.,1.);skc=mix(max((s4.rgb-tk*vec3(1.,0.,1.))/max(1.-tk,.05),0.),uTeam*1.15,tk);}'}
@@ -274,7 +283,7 @@ normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01)*smooths
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*${wind ? '0.' : 'vMat.w'}*3.5+vec3(1.,.85,.6)*uFlash;`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb=min(gl_FragColor.rgb,vec3(30.))*mix(.12,1.,texture2D(fowTex,vFow).r);');
   };
-  m.customProgramCacheKey = () => 'fl5' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
+  m.customProgramCacheKey = () => 'fl6' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
   return m;
 }
 

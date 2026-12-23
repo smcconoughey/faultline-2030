@@ -28,7 +28,7 @@ const W = (type, dmg, range, reload, o = {}) => ({ type, dmg, range, reload, ...
 export const F = {
   coalition: {
     key: 'coalition', traits: ['kits', 'logi'], powers: ['tomahawk', 'ewjam', 'harm', 'airlift', 'mop'], name: 'United States', short: 'USA', force: 'Joint Task Force Lancer', answer: 'See first. Scouts and drones mark, and a marked target dies fast. You win by marking.', ui: '#6fa8dc', usesPower: true,
-    paint: [0xb09c74, 0x94825e, 0x766848], dark: 0x34322c, accent: 0xd8dde2,
+    paint: [0xc4a877, 0xb39668, 0x9c8259], pat: 0, dark: 0x34322c, accent: 0xd8dde2,
     blurb: 'US Army, Marines and Air Force. Networked precision: everything sees 10% farther, aircraft build 15% faster, scouts mark targets for artillery and aircraft, and every vehicle can take a field kit. Expensive, so every loss hurts.',
     names: { hq: 'Operations Base', power: 'Turbine Plant', depot: 'Logistics Hub', barracks: 'Barracks', factory: 'Motor Pool', airfield: 'Airfield', tech: 'Joint Ops Center', turret: 'Firebase', aa: 'Patriot Battery', dropzone: 'Supply Drop Zone', relay: 'Comms Relay', fb_cram: 'C-RAM Firebase', fb_tow: 'TOW Firebase', fb_radar: 'Radar Firebase', super: 'Strategic Uplink', intel: 'Space Launch Complex', bunker: 'Bunker', tower: 'Guard Tower', traps: 'Tank Traps', mine: 'AT Mine', sandbag: 'Sandbag Line', wire: 'Concertina Wire', mgnest: 'MG Nest' },
     builder: 'c_dozer', hauler: 'c_chinook',
@@ -45,7 +45,7 @@ export const F = {
   },
   meridian: {
     key: 'meridian', traits: ['dark', 'grid'], heavyCost: .9, powers: ['dongfeng', 'levy', 'heist', 'hgv'], name: 'China', short: 'China', force: 'PLA Western Expeditionary Group', answer: 'Stay together. Formations, an air-defense umbrella that reaches and industry that outbuilds. You win by staying together.', ui: '#d9544a', usesPower: true,
-    paint: [0x5c6a44, 0x3f4a30, 0x2a3122], dark: 0x23281d, accent: 0xb9382c,
+    paint: [0x8d9c62, 0xc9bb8a, 0x4c5c3e], pat: 1, dark: 0x23281d, accent: 0xb9382c,
     blurb: 'People\'s Liberation Army. Industrial mass and systems warfare. Vehicles cost 10% less, shipyards build 20% faster and air defense reaches 10% farther, but an army untested in war gains veterancy 25% slower. Command Tracks make the formations around them fight harder, the grid can be overcharged once a Design Bureau stands, and the economy snowballs if left alone.',
     names: { hq: 'War Ministry', power: 'Power Block', depot: 'Supply Yard', barracks: 'Garrison', factory: 'Tank Works', airfield: 'Air Base', tech: 'Design Bureau', turret: 'Bastion Gun', aa: 'HQ-9 Battery', heavy: 'Heavy Industry Complex', cyber: 'Cyber Operations Hub', pillbox: 'Pillbox', wolfbay: 'Robotics Bay', super: 'Rocket Force Complex', intel: 'Satellite Launch Center', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'm_dozer', hauler: 'm_truck',
@@ -61,7 +61,7 @@ export const F = {
   },
   ashfall: {
     key: 'ashfall', traits: ['rubble', 'scrap', 'drones', 'droneshop'], ai: { first: .85, wave: .9 }, powers: ['mortars', 'scraprun', 'decoys', 'decoysalvo', 'shahedwave', 'terror'], name: 'Ashfall Front', short: 'Ashfall', force: 'Jabhat al-Ramad, the Sabkha Rift', answer: 'Be everywhere. No grid to bomb, tunnels under every town, cheap fighters and drones. You win by being everywhere.', ui: '#d8b04a', usesPower: false,
-    paint: [0x86704e, 0x5a5a3e, 0x3e3428], dark: 0x30261e, accent: 0x6f8f9f,
+    paint: [0x9a7a4c, 0x7d4a30, 0x5d6b63], pat: 5, dark: 0x30261e, accent: 0x6f8f9f,
     blurb: 'Jabhat al-Ramad, the Ashfall Front: a militia, drone and missile network dug into the Sabkha Rift, the burned-out oil coast where the 2027 refinery fires never went out. Hidden and everywhere. Tunnels link the map, wrecks become upgrades, a building that falls is rebuilt on its own rubble at half price, and cheap tools trade against expensive hardware.',
     names: { hq: 'Safehouse', power: 'Generator', depot: 'Scrap Market', barracks: 'Hideout', factory: 'Chop Shop', airfield: 'Airstrip', tech: 'Drone Workshop', turret: 'Gun Nest', aa: 'Flak Nest', tunnel: 'Tunnel Entrance', market: 'Black Market', ied: 'Roadside Charge', decoy: 'Decoy', super: 'Swarm Foundry', intel: 'Propaganda Tower', bunker: 'Dugout', tower: 'Lookout', traps: 'Hedgehogs' },
     builder: 'a_worker', hauler: 'a_pickup',
@@ -76,7 +76,7 @@ export const F = {
   },
   uk: {
     key: 'uk', traits: ['drones'], powers: ['stormshadow', 'chinook', 'ukjam', 'stormsalvo'], name: 'United Kingdom', short: 'UK', force: 'UK Strike Group Talisman', answer: 'Lose nothing. Few units, all veterans, precision from long range. Every loss is a decision.', ui: '#4fb8a8', usesPower: true, style: 'coalition',
-    paint: [0x5f6847, 0x41482f, 0x2b2f22], dark: 0x272b20, accent: 0xc8102e,
+    paint: [0x4c5d33, 0x20221c, 0x4c5d33], pat: 2, dark: 0x272b20, accent: 0xc8102e,
     blurb: 'British Army, Royal Marines and RAF. A small professional force: every soldier, vehicle and aircraft arrives a Veteran with 5% more health, but there are never many of them. Heavy Challenger armor, SAS raids, long-reach precision fires and, once the Signals Hub fields 20-40-40, loitering munitions with every rocket salvo.',
     names: { uor: 'Equipment Support Park', hq: 'Joint Headquarters', power: 'Gas Turbine Plant', depot: 'Logistics Depot', barracks: 'Regimental Barracks', factory: 'Vehicle Depot', airfield: 'RAF Station', tech: 'Dstl Laboratory', turret: 'Firebase', aa: 'Sky Sabre Battery', relay: 'Signals Hub', super: 'Strategic Strike Cell', intel: 'Skynet Ground Station', bunker: 'Sangar', tower: 'Watchtower', traps: 'Anti-Tank Blocks', mine: 'Bar Mine', sandbag: 'HESCO Line', wire: 'Razor Wire', mgnest: 'GPMG Nest' },
     builder: 'b_terrier', hauler: 'b_man',
@@ -93,7 +93,7 @@ export const F = {
   },
   russia: {
     key: 'russia', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['iskander', 'kalibr', 'shturmwave', 'oreshnik'], name: 'Russia', short: 'Russia', force: '9th Expeditionary Corps', answer: 'Fires. Drones find, massed guns and rockets strike, assault groups take what is left. You win by fires.', ui: '#9a86d8', usesPower: true, style: 'meridian',
-    paint: [0x58623f, 0x3b432c, 0x23281b], dark: 0x1f2419, accent: 0xe2e2da,
+    paint: [0x66706a, 0x2f3635, 0xa9aa9c], pat: 3, dark: 0x1f2419, accent: 0xe2e2da,
     blurb: 'Reconnaissance-fires: drones find, massed artillery and glide bombs strike, small assault groups take the ground. Infantry costs 15% less, every gun, howitzer and launcher fires 15% faster, and a battle-hardened army gains veterancy 20% faster. The Defence Plant makes the armor cheaper still.',
     names: { gas: 'Gas Compressor Station', hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'r_imr', hauler: 'r_kamaz',
@@ -109,7 +109,7 @@ export const F = {
   },
   korea: {
     key: 'korea', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', force: 'KPA Expeditionary Corps', answer: 'Weight of fire. Cheap everything, old vehicles, tunnels and the longest guns. You win by weight of fire.', ui: '#e8873a', usesPower: true, style: 'meridian',
-    paint: [0x6b6a45, 0x4d4b31, 0x2d2b1e], dark: 0x272519, accent: 0xc8102e,
+    paint: [0x8a7440, 0x5a5a2c, 0x4a3420], pat: 4, dark: 0x272519, accent: 0xc8102e,
     blurb: 'Korean People\'s Army. Military-first: everything costs 15% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
     names: { pit: 'Coal Mine', hq: 'Supreme Command', power: 'Thermal Power Plant', depot: 'Supply Depot', barracks: 'KPA Barracks', factory: 'Tank Factory', airfield: 'Air Base', tech: 'Academy of Defence Science', turret: 'Hardened Artillery Site', aa: 'Pongae-5 Battery', tunnel: 'Infiltration Tunnel', pillbox: 'Fortified Bunker', super: 'Missile Base', intel: 'Sohae Launching Station', bunker: 'Dugout', tower: 'Lookout', traps: 'Concrete Barriers' },
     builder: 'k_worker', hauler: 'k_truck',

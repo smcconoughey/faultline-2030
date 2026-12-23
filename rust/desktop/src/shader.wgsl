@@ -1087,6 +1087,36 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
   return textureSampleGrad(t, s_rep, tp.zy, dx.zy, dy.zy).rgb * bw.x + textureSampleGrad(t, s_rep, tp.xz, dx.xz, dy.xz).rgb * bw.y + textureSampleGrad(t, s_rep, tp.xy, dx.xy, dy.xy).rgb * bw.z;
 }
 
+// Each side's paint, by the tens of a.w: 0 plain sand, 1 digital, 2 black
+// stripes, 3 big three-tone, 4 small blotches, 5 mismatched panels.
+fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+  let pat = floor(a.w / 10.0);
+  let k = a.w - pat * 10.0;
+  if (pat < 0.5) {
+    return mix(a.rgb, mix(b, c, smoothstep(0.55, 0.7, fb3(o * k * 1.6 + 31.0))), 0.5 * smoothstep(0.42, 0.6, fb3(o * k + 11.0)));
+  }
+  if (pat < 1.5) {
+    let q = floor(o * 7.0 + 0.013) / 7.0;
+    let m = mix(a.rgb, b, step(0.5, fb3(q * k * 1.5 + 11.0)));
+    return mix(m, c, step(0.55, fb3(q * k * 2.1 + 31.0)));
+  }
+  if (pat < 2.5) {
+    let w = fb3(o * 0.5 + 5.0) * 3.2;
+    return mix(a.rgb, b, smoothstep(0.12, 0.2, sin(o.z * 1.55 + o.x * 0.75 + o.y * 0.9 + w * 2.0)));
+  }
+  if (pat < 3.5) {
+    let m = mix(a.rgb, c, smoothstep(0.55, 0.57, fb3(o * k * 0.8 + 47.0)));
+    return mix(m, b, smoothstep(0.5, 0.52, fb3(o * k * 0.75 + 11.0)));
+  }
+  if (pat < 4.5) {
+    let m = mix(a.rgb, b, smoothstep(0.47, 0.5, fb3(o * k * 1.3 + 11.0)));
+    return mix(m, c, smoothstep(0.57, 0.6, fb3(o * k * 2.4 + 31.0)));
+  }
+  let h = h31(floor(o * vec3(1.1, 1.7, 0.8) + 0.31) + 3.0);
+  let m = select(select(c, b, h < 0.72), a.rgb, h < 0.45);
+  return mix(m, b, 0.75 * smoothstep(0.55, 0.72, fb3(o * 2.6 + 9.0)));
+}
+
 @fragment fn fs_model(i: MV) -> @location(0) vec4<f32> {
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
@@ -1100,10 +1130,7 @@ fn tri3(t: texture_2d<f32>, tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec
     discard;
   }
   var diff = srgb_dec(i.col.rgb);
-  let camo_s = i.pa.w;
-  let cn = fb3(i.obj * camo_s + 11.0);
-  var camo = mix(i.pa.rgb, i.pb.rgb, smoothstep(0.44, 0.5, cn));
-  camo = mix(camo, i.pc.rgb, smoothstep(0.6, 0.66, fb3(i.obj * camo_s * 1.6 + 31.0)));
+  let camo = camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb);
   var tn = mix(vec3(1.0), camo, i.mat.y);
   // Team paint: slightly weathered military stencil finish, clearly readable without neon glare.
   let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.88);
