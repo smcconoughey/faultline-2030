@@ -15,9 +15,6 @@ static SHEETS: [(&[u8], &[u8]); 4] = [
 /// Side of a sheet and all of them, RGBA; half size for low graphics.
 pub fn sheets(low: bool) -> (u32, Vec<u8>) {
     let one = |(rgb, a): (&[u8], &[u8])| {
-        let n = SHEETS.iter().position(|s| s.0 == rgb).unwrap_or(0); // DEVLINE
-        let file = |end: &str, b: &[u8]| std::env::var("FL_BOOKS").ok().and_then(|d| std::fs::read(format!("{d}/{}{end}.jpg", ["a", "b", "c", "d"][n])).ok()).unwrap_or_else(|| b.to_vec()); // DEVLINE
-        let (rgb, a) = (&file("", rgb)[..], &file("a", a)[..]); // DEVLINE
         let open = |b| image::load_from_memory_with_format(b, image::ImageFormat::Jpeg).expect("embedded picture");
         let (rgb, a) = (open(rgb).to_rgb8(), open(a).to_luma8());
         let mut out = Vec::with_capacity(a.len() * 4);

@@ -151,10 +151,10 @@ struct Look {
     w: (f32, f32),
     life: f32,
 }
-const MISSILE: Look = Look { c: [0.86, 0.85, 0.83], a: 0.62, w: (0.28, 1.5), life: 1.7 };
-const ROCKET: Look = Look { c: [0.80, 0.77, 0.72], a: 0.85, w: (0.7, 4.2), life: 3.6 };
+const MISSILE: Look = Look { c: [0.86, 0.85, 0.83], a: 0.85, w: (0.55, 3.0), life: 2.3 };
+const ROCKET: Look = Look { c: [0.80, 0.77, 0.72], a: 0.95, w: (1.1, 6.0), life: 4.0 };
 const VAPOUR: Look = Look { c: [0.97, 0.98, 1.0], a: 0.4, w: (0.10, 0.5), life: 0.9 };
-const SOOT: Look = Look { c: [0.13, 0.12, 0.115], a: 0.7, w: (0.25, 1.3), life: 1.3 };
+const SOOT: Look = Look { c: [0.13, 0.12, 0.115], a: 0.85, w: (0.4, 2.0), life: 1.4 };
 
 struct Trail {
     key: u64,
@@ -227,6 +227,10 @@ impl Wreck {
             None => Mat4::from_rotation_y(self.skew) * Mat4::from_rotation_x(-0.08 * self.skew.signum()),
         }
     }
+    /// How much it is still on the move, 0-1, for the upscaler.
+    pub fn moving(&self) -> f32 {
+        if self.fall > 0.0 || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) { 0.8 } else { 0.0 }
+    }
     /// How it hangs while it falls out of the sky.
     pub fn tumble(&self) -> (f32, f32, f32) {
         let k = (self.fall / 3.0).min(1.0) * self.age;
@@ -239,6 +243,8 @@ const MAX_WRECKS: usize = 90;
 
 #[derive(Default)]
 pub struct Fx {
+    /// Where things blew up since the last frame, for the birds.
+    pub bangs: Vec<Vec3>,
     parts: Vec<P>,
     shots: Vec<Shot>,
     wrecks: Vec<Wreck>,
@@ -493,7 +499,7 @@ impl Fx {
                 let s = self.rnd(0.85, 1.15);
                 self.jet(p, d, 2.7 * s, 1.35 * s, 0.075, 1.25);
                 self.star(p + d * 0.3, 1.7 * s, 0.06, [1.0, 0.66, 0.3]);
-                self.smoke(p + d * 0.8, d * 3.0 + Vec3::Y * 0.4, 1.1, 0.5, 1.7, [0.8, 0.78, 0.74], 0.38, 0.3, 2.0);
+                self.smoke(p + d * 1.0, d * 3.0 + Vec3::Y * 0.4, 1.2, 1.1, 3.0, [0.8, 0.78, 0.74], 0.3, 0.3, 2.0);
             }
             D::Cannon | D::Arty => {
                 let big = if v.kind == D::Arty { 1.5 } else { 1.0 };
@@ -507,9 +513,9 @@ impl Fx {
                 let grey = [0.77, 0.74, 0.69];
                 for k in 0..3 {
                     let far = k as f32;
-                    let (v, l) = (d * (4.0 + far * 7.0) * big + Vec3::Y * self.rnd(0.2, 0.9), self.rnd(1.5, 2.6));
-                    let s1 = self.rnd(3.4, 4.6) * big;
-                    self.put(Kind::Smoke, p + d * (0.8 + far * 1.5) * big, v, l, 1.7 * big, s1, grey, 0.55, 0.35, 2.8, 0.35);
+                    let (v, l) = (d * (2.5 + far * 4.0) * big + Vec3::Y * self.rnd(0.2, 0.9) + self.any() * 0.6, self.rnd(1.6, 2.8));
+                    let s1 = self.rnd(5.6, 7.4) * big;
+                    self.put(Kind::Smoke, p + d * (0.9 + far * 1.4) * big, v, l, (2.6 + far * 0.5) * big, s1, grey, 0.42, 0.35, 2.4, 0.35);
                 }
                 if near {
                     // The blast slaps the ground under the barrel.
@@ -522,9 +528,9 @@ impl Fx {
                     self.skirt(q, 1.3 * big, 5.2 * big * k, 1.25 * big.sqrt(), a, dust);
                     self.ground_glow(q, 3.0 * big, 0.12);
                     for k in [-1.0, 1.0] {
-                        let v = (side * k + d * self.rnd(0.1, 0.9)) * self.rnd(3.5, 5.5) + Vec3::Y * 0.7;
-                        let l = self.rnd(1.3, 2.1);
-                        self.smoke(q + side * k * 0.9 + Vec3::Y * 0.4, v, l, 1.1 * big, 3.4 * big, dust, a * 0.7, 0.0, 2.6);
+                        let v = (side * k + d * self.rnd(0.1, 0.9)) * self.rnd(3.0, 5.0) + Vec3::Y * 0.5;
+                        let l = self.rnd(1.5, 2.4);
+                        self.smoke(q + side * k * 0.9 + Vec3::Y * 0.4, v, l, 2.2 * big, 5.8 * big, dust, a * 0.55, 0.0, 2.4);
                     }
                 }
             }
@@ -539,9 +545,9 @@ impl Fx {
                 self.jet(p, d, 1.6 * s, 1.0 * s, 0.09, 1.1);
                 self.star(p - d * 0.3, 2.9 * s, 0.09, [1.0, 0.7, 0.36]);
                 for k in 0..3 {
-                    let v = -d * (3.0 + 4.5 * k as f32) * s + self.any() * 0.8 + Vec3::Y * 0.5;
-                    let (l, s1) = (self.rnd(1.5, 2.8) * s.sqrt(), self.rnd(2.6, 3.8) * s);
-                    self.put(Kind::Smoke, p - d * (0.8 + 1.1 * k as f32) * s, v, l, 1.1 * s, s1, [0.85, 0.83, 0.8], 0.62, 0.25, 1.9, 0.3);
+                    let v = -d * (1.0 + 2.6 * k as f32) * s + self.any() * 0.8 + Vec3::Y * 0.5;
+                    let (l, s1) = (self.rnd(1.6, 3.0) * s.sqrt(), self.rnd(4.0, 5.4) * s);
+                    self.put(Kind::Smoke, p - d * (0.1 + 0.9 * k as f32) * s, v, l, 1.8 * s, s1, [0.85, 0.83, 0.8], 0.5, 0.25, 1.9, 0.3);
                 }
                 if near {
                     let q = Vec3::new(p.x, v.feet.y, p.z) - flat(d) * 2.0 * s;
@@ -798,7 +804,7 @@ impl Fx {
                 for _ in 0..3 {
                     let o = self.out();
                     let (l, s1) = (self.rnd(3.4, 6.0), s * self.rnd(1.5, 2.1));
-                    self.smoke(p + o * s * 0.35 + Vec3::Y * s * 0.2, o * s * self.rnd(0.7, 1.5) + Vec3::Y * self.rnd(0.2, 1.2), l, s * 0.7, s1, dust, 0.85, -0.1, 1.1);
+                    self.smoke(p + o * s * 0.3 + Vec3::Y * s * 0.2, o * s * self.rnd(0.3, 0.9) + Vec3::Y * self.rnd(0.2, 1.2), l, s * 0.95, s1, dust, 0.8, -0.1, 1.1);
                 }
                 self.chunks(p + Vec3::Y * s * 0.5, 7.0, 6.5, 0.3, 0.34, [0.5, 0.47, 0.43], 0.0);
             }
@@ -918,17 +924,17 @@ impl Fx {
     #[allow(clippy::too_many_arguments)]
     fn blaze(&self, out: &mut Vec<Sprite>, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
         if fire > 0.03 {
-            for k in 0..2 {
+            for k in 0..3 {
                 let a = seed * 20.0 + k as f32 * 2.4;
-                let o = Vec3::new(a.cos(), 0.0, a.sin()) * r * 0.42;
-                let s = r * (1.75 - 0.4 * k as f32) * (0.55 + 0.45 * fire);
+                let o = Vec3::new(a.cos(), 0.0, a.sin()) * r * 0.36;
+                let s = r * (2.7 - 0.55 * k as f32) * (0.55 + 0.45 * fire);
                 out.push(self.flame(p + o, s, fire.min(1.0), (seed + 0.41 * k as f32).fract()));
             }
         }
         if smoke > 0.03 && h > 1.0 {
-            let w = r * 1.5 + h * 0.18;
-            let c = [0.14, 0.133, 0.128];
-            let a = 0.85 * smoke.min(1.0);
+            let w = r * 2.0 + h * 0.26;
+            let c = [0.27, 0.255, 0.245];
+            let a = 0.96 * smoke.min(1.0);
             // The wind takes it over, more or less from one minute to the next.
             let lean = 0.32 + 0.08 * (self.time * 0.23 + seed * 9.0).sin();
             out.push(Sprite { pos: [p.x, p.y + r * 0.2, p.z, w], col: [c[0] * a, c[1] * a, c[2] * a, a], axis: [WIND.x * lean, h, WIND.z * lean, 16.0], side: [0.0, (self.time * 0.2 + seed * 5.0).fract(), 0.0, seed] });
@@ -1103,6 +1109,7 @@ impl Fx {
     }
     /// A power's bomb or a saboteur's charge.
     pub fn blast(&mut self, p: Vec3, r: f32) {
+        self.bangs.push(p);
         self.he(p, r.clamp(2.0, 9.0), 2);
     }
     /// Smoke screen around a vehicle.
@@ -1555,9 +1562,11 @@ impl Fx {
                 let q = (k.1 / t.look.life).min(1.0);
                 (t.look.w.0 + (t.look.w.1 - t.look.w.0) * (1.0 - (-2.6 * q).exp()), t.look.a * (1.0 - q).powf(1.2))
             };
-            for pair in t.knots.windows(2) {
+            for (k, pair) in t.knots.windows(2).enumerate() {
                 let (old, new) = (&pair[0], &pair[1]);
                 let ((w0, a0), (w1, a1)) = (look(new), look(old));
+                // It starts from nothing, not from a cut end.
+                let a1 = if k == 0 { 0.0 } else { a1 };
                 let mid = (old.0 + new.0) * 0.5;
                 if a0 < 0.01 || !self.shown(mid, 6.0) || !t.open && !vis(mid.x, mid.z) {
                     continue;
@@ -1572,14 +1581,14 @@ impl Fx {
                 let fire = (w.age * 2.0).min(1.0) * (1.0 - (w.age - 11.0) / 9.0).clamp(0.0, 1.0);
                 let smoke = ((w.age - 0.6) * 0.6).clamp(0.0, 1.0) * (1.0 - (w.age - 22.0) / 12.0).clamp(0.0, 1.0);
                 let p = w.p + Vec3::Y * (0.7 + w.fall);
-                let h = if w.fall > 0.0 { 0.0 } else { 15.0 * (1.0 - (-w.age * 0.35).exp()) };
+                let h = if w.fall > 0.0 { 0.0 } else { 20.0 * (1.0 - (-w.age * 0.35).exp()) };
                 self.blaze(&mut out, p, 2.0, h, fire, smoke, w.seed);
             }
         }
         for b in self.burns.iter().filter(|b| b.age > 0.0) {
             let k = b.level();
             if k > 0.02 && self.shown(b.p, b.r * 9.0) && vis(b.p.x, b.p.z) {
-                let h = (7.0 + b.r * 5.0) * (1.0 - (-b.age * 0.35).exp());
+                let h = (8.0 + b.r * 6.0) * (1.0 - (-b.age * 0.35).exp());
                 self.blaze(&mut out, b.p, b.r, h, b.fire * k, b.smoke * k, b.seed);
             }
         }

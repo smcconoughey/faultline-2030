@@ -352,7 +352,7 @@ pub fn models() -> &'static Models {
     M.get_or_init(|| {
         let t0 = std::time::Instant::now();
         // A few gzip streams of whole models, unpacked side by side.
-        let mut r = Rd { b: MODELS_GZ, at: 4 };
+        let mut r = Rd { b: crate::tour::asset("models.bin.gz", MODELS_GZ), at: 4 };
         let heads: Vec<[usize; 3]> = (0..r.u32()).map(|_| [0; 3].map(|_| r.u32() as usize)).collect();
         let packs: Vec<(&'static [u8], [usize; 3])> = heads.iter().map(|&h| (r.take(h[0]), h)).collect();
         let done: Vec<Models> = std::thread::scope(|s| {
@@ -366,7 +366,6 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
-        crate::strikes::add_models(&mut out);
         // Levels for the ones made here, then the joined figures and their spheres.
         out.balls();
         out.join_figures();
@@ -576,7 +575,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
 }
 
 pub fn world(id: &str) -> Option<World> {
-    let raw = gunzip(world_gz(id)?);
+    let raw = gunzip(crate::tour::asset(&format!("{id}.world.gz"), world_gz(id)?));
     let mut r = Rd { b: &raw, at: 4 };
     let info: Value = serde_json::from_str(&r.str()).ok()?;
     let n = info["N"].as_u64()? as usize;
