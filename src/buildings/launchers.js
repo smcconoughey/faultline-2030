@@ -17,7 +17,7 @@ export function stand(b, y, k, a, fn, o = {}) {
   }
   /* muzzles are given in metres, on the aiming part when there is one */
   const T = b.info.turret, mz = p => T && T.raw && !o.fixed ? p.map((v, j) => T.pivot[j] + (v - T.raw[j]) * k) : at(p);
-  for (const q of ['muzzle', 'muzzle2']) if (b.meta[q]) b.meta[q] = mz(b.meta[q]); if (b.meta.h) b.meta.h *= k; for (const q in b.info) delete b.info[q].raw;
+  for (const q of ['muzzle', 'muzzle2']) if (b.meta[q]) b.meta[q] = mz(b.meta[q]); if (b.meta.pad) b.meta.pad = at(b.meta.pad); if (b.meta.h) b.meta.h = y + b.meta.h * k; for (const q in b.info) delete b.info[q].raw;
 }
 const duals = (b, z, r, w, x, rim = 'p') => S2(s => { tire(b, s * x, r, z, r, w, s, rim); b.cyl(r, w * .96, s * (x - w * 1.12), r, z, BLK, { rz: HP, seg: 18 }); });
 /* screw jack: outer tube, inner leg, round foot */
