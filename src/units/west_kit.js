@@ -98,8 +98,8 @@ export function gear(b, o) {
 /* cross-country truck wheel: deep chevron lugs that read from above, dished rim, hub and nuts */
 export function tyre(b, x, y, z, r = .56, w = .44, o = {}) {
   const s = Math.sign(x) || 1, n = o.lugs || 16, rim = o.rim ?? P2, q = o.q ?? .56;
-  lat(b, [[r * q, -w * .46], [r * .72, -w / 2], [r * .9, -w * .48], [r * .965, -w * .36], [r * .965, w * .36], [r * .9, w * .48], [r * .72, w / 2], [r * q, w * .46]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .7 });
-  for (let i = 0; i < n; i++) for (const k of [-1, 1]) { const a = (i + (k > 0 ? .5 : 0)) / n * TAU; b.box(w * .5, r * .085, r * .15, x + k * w * .255, y + Math.sin(a) * r * .965, z + Math.cos(a) * r * .965, RUB, { rx: -a, ry: 0 }); }
+  lat(b, [[r * q, -w * .46], [r * .72, -w / 2], [r * .9, -w * .48], [r * .975, -w * .38], [r * .975, w * .38], [r * .9, w * .48], [r * .72, w / 2], [r * q, w * .46]], x, y, z, RUB, { axis: 'x', seg: 22, crease: .7 });
+  for (let i = 0; i < n; i++) for (const k of [-1, 1]) { const a = (i + (k > 0 ? .5 : 0)) / n * TAU; b.box(w * .5, r * .06, r * 2.4 / n, x + k * w * .25, y + Math.sin(a) * r * .97, z + Math.cos(a) * r * .97, RUB, { rx: -a, ry: 0 }); }
   lat(b, [[r * q, -w * .4], [r * q, w * .42], [r * (q - .06), w * .44], [r * (q - .12), w * .2], [r * .3, w * .12], [r * .26, w * .34], [r * .16, w * .4], [.001, w * .4]].map(([a, t]) => [a, t * s]), x, y, z, rim, { axis: 'x', seg: 18, crease: .5 });
   for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; b.cyl(r * .04, .04, x + s * w * .17, y + Math.sin(a) * r * .36, z + Math.cos(a) * r * .36, 'm', { rz: HP, seg: 5 }); }
 }
@@ -231,3 +231,18 @@ export function sitter(b, x, y, z, cloth, vest, hands, o = {}) {
 }
 /* skirt of separate armour blocks down one flank: list of [z front, length, thickness, colour] */
 export const skirt = (b, x, y0, y1, list) => b.sym(s => list.forEach(([z, l, t, c = 'p', d = .1]) => cv(b, [z, z - l + .035].flatMap(Z => [[s * x, y0 + d, Z], [s * (x + t), y0 + d + .02, Z], [s * x, y0, Z], [s * (x + t * .6), y0, Z], [s * x, y1, Z], [s * (x + t * .7), y1, Z], [s * (x + t), y1 - .1, Z]]), c, { bv: .02 })));
+/* models drawn in real metres: bring the finished one to game size in one go, named points included */
+export const M_TANK = .79, M_LORRY = .7;
+export function grow(b, k) {
+  const f = v => Array.isArray(v[0]) ? v.map(f) : v.map(q => q * k), m = b.meta;
+  for (const [n, l] of b.parts) { b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
+  for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'exhaust2']) if (m[q]) m[q] = f(m[q]); for (const q of ['mh', 'recoil']) if (m[q]) m[q] *= k;
+}
+/* flat bar screen between two plan points [x, z], bars from y0 to y1, posts every o.gap metres */
+export function bars(b, p, q, y0, y1, n, o = {}) {
+  const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz), ry = Math.atan2(dx, dz), mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, c = o.col || P2, k = Math.max(1, Math.round(L / (o.gap || .75)));
+  for (let i = 0; i < n; i++) b.box(o.t || .02, o.h || .05, L, mx, y0 + (y1 - y0) * i / (n - 1), mz, c, { ry, bevel: 0 });
+  for (let i = 0; i <= k; i++) b.box(.045, y1 - y0 + .06, .045, p[0] + dx * i / k, (y0 + y1) / 2, p[1] + dz * i / k, 'p', { ry, bevel: 0 });
+}
+/* folded-plate mudguard along [[z, y]...] between x0 and x1 on both sides */
+export const guard = (b, prof, x0, x1, col = 'p', t = .035) => { for (const s of [1, -1]) for (let i = 1; i < prof.length; i++) { const [z0, y0] = prof[i - 1], [z1, y1] = prof[i], l = Math.hypot(z1 - z0, y1 - y0), nz = -(y1 - y0) / l * t, ny = (z1 - z0) / l * t, k = ny < 0 ? -1 : 1; cv(b, [s * x0, s * x1].flatMap(x => [[x, y0, z0], [x, y1, z1], [x, y0 + ny * k, z0 + nz * k], [x, y1 + ny * k, z1 + nz * k]]), col, { bv: .008 }); } };
