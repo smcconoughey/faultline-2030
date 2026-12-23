@@ -381,7 +381,6 @@ pub struct Resources {
     leaf: Tex,
     surf_a: Tex,
     surf_n: Tex,
-    tri_a: Tex,
     tri_k: [f32; 3],
     fow: Option<(u32, u64, wgpu::Texture, wgpu::TextureView)>,
     trail: (u64, wgpu::Texture, wgpu::TextureView),
@@ -700,7 +699,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let queue = &render_state.queue;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl((crate::tour::text("shader.wgsl", include_str!("shader.wgsl")) + &*crate::tour::text("land.wgsl", include_str!("land.wgsl"))).into()),
     });
     let all = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
     let tex_entry = |binding: u32, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
@@ -740,7 +739,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             tex_entry(12, D2),
             tex_entry(13, D2Array),
             tex_entry(14, D2Array),
-            tex_entry(15, D2),
+            tex_entry(15, D2Array),
             tex_entry(16, D2),
             tex_entry(17, D2),
             wgpu::BindGroupLayoutEntry {
@@ -951,10 +950,8 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     };
     let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
-    let t = assets3d::rgba(assets3d::LEAF_GZ);
+    let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
-    let t = assets3d::rgba(assets3d::SURF_A_GZ);
-    let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers, &t.data, srgb, true, true);
     let t = assets3d::rgba(assets3d::SURF_N_GZ);
     let surf_n = texture(device, queue, "surf n", t.w, t.h, t.layers, &t.data, lin, true, true);
     let concrete = assets3d::photo("concrete_floor_worn_001_a", 512).unwrap_or_else(|| vec![160; 512 * 512 * 4]);
@@ -968,7 +965,11 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let n = (concrete.len() / 4) as f64;
         [(n / s[0]).min(20.0) as f32, (n / s[1]).min(20.0) as f32, (n / s[2]).min(20.0) as f32]
     };
-    let tri_a = texture(device, queue, "concrete", 512, 512, 1, &concrete, srgb, true, false);
+    // The concrete photo goes last among the surface sheets.
+    let t = assets3d::rgba(assets3d::SURF_A_GZ);
+    let mut sheets = t.data.clone();
+    sheets.extend_from_slice(&concrete);
+    let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers + 1, &sheets, srgb, true, true);
 
     let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sun shadow"),
@@ -1079,7 +1080,6 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         leaf,
         surf_a,
         surf_n,
-        tri_a,
         tri_k,
         fow: None,
         trail,
@@ -1120,6 +1120,27 @@ pub fn civ_inst() -> Inst {
 
 /// Scenery instances (trees, rocks, clutter) for a map, as draws, with
 /// what each is (parallel to the draws) and the trees as placed.
+/// Woods and boulders past the edge of the map.
+fn beyond(id: &str, w: &World, look: &crate::looks::Look, out: &mut Vec<Draw>) {
+    let models = assets3d::models();
+    let rock = w.bio_rgb("rock");
+    for (k, (tree, x, y, z, s, rot)) in crate::land::beyond(id, w).into_iter().enumerate() {
+        let ty = if w.tree_types.is_empty() { "oak" } else { &w.tree_types[k % w.tree_types.len()] };
+        let sp = crate::flora::species(w, ty, x, z);
+        let id = if tree { format!("tree:{sp}") } else { format!("rock:{}", k % 3) };
+        let Some(mi) = models.get(&id) else { continue };
+        let mut inst = Inst::new(Mat4::from_scale_rotation_translation(Vec3::splat(s), glam::Quat::from_rotation_y(rot), Vec3::new(x, y - 0.2, z)));
+        if tree {
+            inst.tint = [1.0; 4];
+            inst.dust = crate::flora::leaf(look, sp, x, z);
+        } else {
+            inst.tint = [rock[0], rock[1], rock[2], 3.0];
+        }
+        let model = &models.list[mi];
+        out.extend((0..model.parts.len()).map(|k| Draw { part: model.first + k as u32, inst }));
+    }
+}
+
 pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::ground::Meta>, Vec<crate::ground::Tree>) {
     use crate::ground::Meta;
     let models = assets3d::models();
@@ -1144,17 +1165,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
     };
     // Nothing grows up through a bridge deck.
     let open = |p: &assets3d::Place| !w.decks.iter().any(|d| d.at(p.x, p.z).is_some());
-    // Foliage takes one of the look's two leaf colours, or a blend of them,
-    // per tree (white keeps the model's own green).
-    let (la, lb) = (crate::looks::hue(look.leaf_a), crate::looks::hue(look.leaf_b));
     for (_i, (t, p)) in w.trees.iter().enumerate().filter(|(_, (_, p))| open(p)) {
-        let ty = w.tree_types.get(*t as usize).map_or("oak", String::as_str);
-        let k = crate::dressing::hash(p.x, p.z, 7);
-        let mut hue = if k < 0.45 { la } else { lb };
-        if k > 0.8 {
-            hue = [(la[0] + lb[0]) * 0.5, (la[1] + lb[1]) * 0.5, (la[2] + lb[2]) * 0.5, (la[3] + lb[3]) * 0.5];
-        }
-        let v = 0.86 + crate::dressing::hash(p.x, p.z, 8) * 0.28;
+        let ty = crate::flora::species(w, w.tree_types.get(*t as usize).map_or("oak", String::as_str), p.x, p.z);
         let lean_x = (crate::dressing::hash(p.x, p.z, 9) - 0.5) * 0.14;
         let lean_z = (crate::dressing::hash(p.x, p.z, 10) - 0.5) * 0.14;
         let sx = p.s * (0.88 + crate::dressing::hash(p.x, p.z, 28) * 0.26);
@@ -1166,8 +1178,8 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
         let m = Mat4::from_scale_rotation_translation(Vec3::new(sx, p.s * sy_mul, sz), rot, Vec3::new(p.x, p.y - 0.14, p.z));
         for k in 0..model.parts.len() {
             let mut inst = Inst::new(m);
-            inst.tint = [v, v, v, 1.0];
-            inst.dust = hue;
+            inst.tint = [1.0; 4];
+            inst.dust = crate::flora::leaf(look, ty, p.x, p.z);
             out.push(Draw { part: model.first + k as u32, inst });
         }
         meta.resize(out.len(), Meta::Tree(trees.len() as u32));
@@ -1190,9 +1202,12 @@ pub fn scenery(w: &World, look: &crate::looks::Look) -> (Vec<Draw>, Vec<crate::g
         }
         meta.resize(out.len(), Meta::Rock(cell_of(p.x, p.z)));
     }
-    for (kind, list) in &w.clutter {
+    // Dry tufts only: green meadows get their grass from `dressing`.
+    for (kind, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
         for p in list.iter().filter(|p| open(p)) {
+            let at = out.len();
             place(&mut out, &format!("clutter:{kind}"), p, 1.0, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+            out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::grass(look, p.x, p.z));
         }
     }
     meta.resize(out.len(), Meta::Shift);
@@ -1517,13 +1532,29 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
     px
 }
 
+/// Colours and roads of the land (`land.rs`) for the ground shader.
+fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 2 };
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("land"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&land.texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
+    tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+}
+
 fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &str, w: Arc<World>, fow: &wgpu::TextureView, ground: Option<&crate::ground::Ground>) -> MapRes {
     let (n, v, half) = (w.n, w.v, w.half);
     let sub: usize = if crate::prefs::get().low() { 1 } else { 2 };
     let sn = n * sub;
     let sv = sn + 1;
     let scs = 2.0 / sub as f32;
-    let edge = edge_height(&w);
     // The match's own heights when there is one (graded pads), else the map's.
     let src: &[f32] = match ground {
         Some(g) if g.heights.len() == v * v => &g.heights,
@@ -1537,14 +1568,10 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
     );
-    // Skirt: flat ground around the map at the rim height.
-    let (o, i) = (half * 4.0, half - 0.05);
-    let mut sk = Vec::new();
-    for [x0, z0, x1, z1] in [[-o, -o, o, -i], [-o, i, o, o], [-o, -i, -i, i], [i, -i, o, i]] {
-        for (x, z) in [(x0, z0), (x0, z1), (x1, z0), (x1, z0), (x0, z1), (x1, z1)] {
-            sk.push(TerrVertex { pos: [x, edge - 0.03, z, 1.0], nrm: [0.0, 1.0, 0.0, 0.0] });
-        }
-    }
+    let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
+    let land = crate::land::bake(id, &w, &look);
+    // The land going on past the edge of the map.
+    let sk: Vec<TerrVertex> = land.rim.iter().map(|&(pos, nrm)| TerrVertex { pos, nrm }).collect();
     let skirt = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("skirt"), contents: bytemuck::cast_slice(&sk), usage: wgpu::BufferUsages::VERTEX }), sk.len() as u32);
     let ws = half * if w.sea { 8.0 } else { 2.0 } / 2.0;
     let wv: Vec<[f32; 4]> = [(-ws, -ws), (-ws, ws), (ws, -ws), (ws, -ws), (-ws, ws), (ws, ws)].iter().map(|(x, z)| [*x, 0.04, *z, 0.0]).collect();
@@ -1553,7 +1580,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let lin = wgpu::TextureFormat::Rgba8Unorm;
     let srgb = wgpu::TextureFormat::Rgba8UnormSrgb;
     let sp = w.splat_size;
-    let splat = texture(device, queue, "splat", sp, sp, 1, &w.splat, lin, false, false);
+    let splat = texture(device, queue, "splat", sp, sp, 1, &land.splat, lin, false, false);
+    let land_t = land_texture(device, queue, &land);
     let hd = height_ao_texels(&w, &sculpted, sv, scs);
     let htex = texture(device, queue, "heights", sv as u32, sv as u32, 1, &hd, lin, false, false);
     let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
@@ -1592,7 +1620,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         tints[k][3] = scales[k];
     }
     let base_rgb = w.bio_rgb("base");
-    let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
     for k in 0..6 {
         for c in 0..3 {
             tints[k][c] *= look.layers[k][c];
@@ -1659,7 +1686,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
                 wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&res.leaf.view) },
                 wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&res.surf_a.view) },
                 wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&res.surf_n.view) },
-                wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&res.tri_a.view) },
+                wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&land_t) },
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
                 wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&res.drift.2) },
                 wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
@@ -1669,6 +1696,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let group = make_group("battlefield", &res.uniform);
     let refl_group = make_group("battlefield refl", &res.refl_uniform);
     let (mut sc, mut meta, mut trees) = scenery(&w, &look);
+    beyond(id, &w, &look, &mut sc);
     let cover = crate::dressing::ground_cover(&w, &look);
     let lamps = cover.lamps;
     meta.resize(sc.len() + cover.draws.len(), crate::ground::Meta::Shift);
@@ -1708,7 +1736,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let mut live = Live {
         htex,
         splat,
-        splat_px: w.splat.clone(),
+        splat_px: land.splat,
         hts,
         rev: None,
         blk: Vec::new(),

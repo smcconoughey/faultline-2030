@@ -21,6 +21,8 @@ mod cat;
 mod cull;
 mod debrief;
 mod dressing;
+mod flora;
+mod land;
 mod firewall;
 mod fx;
 mod glyph;
@@ -43,6 +45,7 @@ mod soundtrack;
 mod spread;
 mod strikes;
 mod theme;
+mod tour;
 mod people;
 mod trenches;
 mod update;
@@ -1817,13 +1820,16 @@ impl eframe::App for App {
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
                 strikes::dev::frame(&ctx, m);
+                tour::frame(&ctx, m);
                 m.step();
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
-                hud::draw(ui, m, &mut self.art);
+                if !tour::on() {
+                    hud::draw(ui, m, &mut self.art);
+                }
                 meter::since(meter::Stage::Hud, t);
                 campaign::panel(ui, m);
                 // A mission won is saved at once.

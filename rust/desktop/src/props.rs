@@ -22,12 +22,15 @@ const KIND_ADOBE: u8 = 12;     // SURF::adobe = 9
 const KIND_SANDBAG: u8 = 13;   // SURF::sandbag = 10
 
 // Exact UV rects inside `leaf.rgba.gz` (matching `models.bin.gz` flipped-V convention):
-const UV_OAK: [f32; 4] = [0.005, 0.506, 0.245, 0.994];
-const UV_GRASS: [f32; 4] = [0.505, 0.506, 0.745, 0.994];
-const UV_WEED: [f32; 4] = [0.755, 0.506, 0.995, 0.994];
-const UV_SPRIG: [f32; 4] = [0.255, 0.006, 0.495, 0.494];
-const UV_DRY: [f32; 4] = [0.505, 0.006, 0.745, 0.494];
-const UV_FERN: [f32; 4] = [0.755, 0.006, 0.995, 0.494];
+const UV_OAK: [f32; 4] = [0.005, 0.753, 0.245, 0.997];
+const UV_GRASS: [f32; 4] = [0.505, 0.753, 0.745, 0.997];
+const UV_WEED: [f32; 4] = [0.755, 0.753, 0.995, 0.997];
+const UV_SPRIG: [f32; 4] = [0.255, 0.503, 0.495, 0.747];
+const UV_DRY: [f32; 4] = [0.505, 0.503, 0.745, 0.747];
+const UV_FLOWER: [f32; 4] = [0.755, 0.253, 0.995, 0.497];
+const UV_CROP: [f32; 4] = [0.505, 0.003, 0.745, 0.247];
+const UV_SMALL: [f32; 4] = [0.755, 0.003, 0.995, 0.247];
+const UV_FERN: [f32; 4] = [0.755, 0.503, 0.995, 0.747];
 
 #[derive(Default)]
 pub struct Mesh {
@@ -116,19 +119,19 @@ impl Mesh {
         let c = m.transform_point3(Vec3::new(hw, h, 0.0));
         let d = m.transform_point3(Vec3::new(-hw, h, 0.0));
         let n = (b - a).cross(d - a).normalize_or(Vec3::Y);
-        let nf = (n * 0.65 + Vec3::Y * 0.45).normalize();
-        let nb = (-n * 0.65 + Vec3::Y * 0.45).normalize();
         let [u0, v0, u1, v1] = uv;
-        let f0 = self.vert(a, nf, col, 225, 0, sway / 4, [u0, v0], KIND_LEAF);
-        let f1 = self.vert(b, nf, col, 225, 0, sway / 4, [u1, v0], KIND_LEAF);
-        let f2 = self.vert(c, nf, col, 225, 0, sway, [u1, v1], KIND_LEAF);
-        let f3 = self.vert(d, nf, col, 225, 0, sway, [u0, v1], KIND_LEAF);
-        self.i.extend([f0, f1, f2, f0, f2, f3]);
-        let b0 = self.vert(a, nb, col, 225, 0, sway / 4, [u0, v0], KIND_LEAF);
-        let b1 = self.vert(b, nb, col, 225, 0, sway / 4, [u1, v0], KIND_LEAF);
-        let b2 = self.vert(c, nb, col, 225, 0, sway, [u1, v1], KIND_LEAF);
-        let b3 = self.vert(d, nb, col, 225, 0, sway, [u0, v1], KIND_LEAF);
-        self.i.extend([b0, b3, b2, b0, b2, b1]);
+        // Dark at the root, light at the tip.
+        let k = |f: f32| [16, 8, 0].iter().fold(0, |c, s| c | (((col >> s & 255) as f32 * f).min(255.0) as u32) << s);
+        let (low, high) = (k(0.62), k(1.06));
+        for side in [1.0, -1.0] {
+            let nn = n * 0.4 * side + Vec3::Y * 0.8;
+            let f = [(a, low, sway / 4, [u0, v0]), (b, low, sway / 4, [u1, v0]), (c, high, sway, [u1, v1]), (d, high, sway, [u0, v1])].map(|(p, c, w, t)| self.vert(p, nn, c, 225, 0, w, t, KIND_LEAF));
+            if side > 0.0 {
+                self.i.extend([f[0], f[1], f[2], f[0], f[2], f[3]]);
+            } else {
+                self.i.extend([f[0], f[3], f[2], f[0], f[2], f[1]]);
+            }
+        }
     }
 
     pub fn into_model(self, out: &mut Models, id: &str) {
@@ -153,87 +156,85 @@ impl Mesh {
 
 fn bush() -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..3 {
-        let a = k as f32 * 2.094 + 0.3;
-        m.cube(Vec3::new(a.cos() * 0.16, 0.24, a.sin() * 0.16), Vec3::new(0.08, 0.56, 0.08), a, 0.36, 0x483828, 240, 0, 0, KIND_WOOD);
-    }
     for k in 0..6 {
         let a = k as f32 / 6.0 * TAU + 0.2;
-        let col = [0x4c7834, 0x5c8a3e, 0x446d2e][k % 3];
-        let base = Vec3::new(a.cos() * 0.36, 0.04, a.sin() * 0.36);
-        m.leaf_card(base, 1.48, 1.20, a + 1.57, 0.48, 0.08, UV_OAK, col, 95);
+        let r = 0.30 + (k % 3) as f32 * 0.09;
+        let col = [0x66763a, 0x748344, 0x5c6c36][k % 3];
+        m.leaf_card(Vec3::new(a.cos() * r, -0.06, a.sin() * r), 1.25 + (k % 2) as f32 * 0.25, 0.95 + (k % 3) as f32 * 0.14, 1.57 - a, 0.62, 0.0, UV_SMALL, col, 95);
     }
     for k in 0..4 {
         let a = k as f32 / 4.0 * TAU + 0.65;
-        let base = Vec3::new(a.cos() * 0.18, 0.26, a.sin() * 0.18);
-        let uv = if k % 2 == 0 { UV_OAK } else { UV_SPRIG };
-        let col = if k % 2 == 0 { 0x6a9a48 } else { 0x5a883c };
-        m.leaf_card(base, 1.32, 1.08, a + 1.57, 0.30, -0.10, uv, col, 115);
+        m.leaf_card(Vec3::new(a.cos() * 0.12, 0.2, a.sin() * 0.12), 1.2, 1.0, 1.57 - a, 0.42, 0.0, if k % 2 == 0 { UV_OAK } else { UV_SMALL }, if k % 2 == 0 { 0x828f4c } else { 0x74823f }, 115);
     }
     m
 }
 
 fn desert_bush() -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..5 {
-        let a = k as f32 / 5.0 * TAU + 0.35;
-        let base = Vec3::new(a.cos() * 0.26, 0.02, a.sin() * 0.26);
-        let uv = if k % 2 == 0 { UV_SPRIG } else { UV_DRY };
-        let col = if k % 2 == 0 { 0x6a7c46 } else { 0x8e865c };
-        m.leaf_card(base, 1.40, 1.05, a + 1.57, 0.44, 0.06, uv, col, 85);
+    for k in 0..6 {
+        let a = k as f32 / 6.0 * TAU + 0.35;
+        let (uv, col) = if k % 3 == 0 { (UV_SPRIG, 0x858553) } else { (UV_DRY, 0x9d9068) };
+        m.leaf_card(Vec3::new(a.cos() * 0.16, -0.02, a.sin() * 0.16), 1.1, 0.75 + (k % 2) as f32 * 0.2, 1.57 - a, 0.72, 0.0, uv, col, 85);
     }
     for k in 0..3 {
         let a = k as f32 / 3.0 * TAU + 0.8;
-        let base = Vec3::new(a.cos() * 0.12, 0.14, a.sin() * 0.12);
-        m.leaf_card(base, 1.15, 0.88, a + 1.2, 0.24, -0.08, UV_DRY, 0x868458, 95);
+        m.leaf_card(Vec3::new(a.cos() * 0.08, 0.0, a.sin() * 0.08), 0.95, 0.85, 1.57 - a, 0.3, 0.0, UV_DRY, 0xa89a70, 95);
     }
     m
 }
 
-fn grass_patch() -> Mesh {
+/// A clump of meadow grass; `tall` ones stand in seed.
+fn grass_patch(tall: bool) -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..6 {
-        let a = k as f32 / 6.0 * TAU + (k as f32 * 0.19);
-        let rad = 0.42 + (k % 2) as f32 * 0.18;
-        let base = Vec3::new(a.cos() * rad, -0.03, a.sin() * rad);
-        let uv = if k == 5 { UV_WEED } else { UV_GRASS };
-        let col = [0x689a3e, 0x568834, 0x76a648][k % 3];
-        m.leaf_card(base, 1.28, 0.78 + (k % 2) as f32 * 0.20, a + 1.57, 0.44, 0.06, uv, col, 135);
+    let h = if tall { 1.05 } else { 0.62 };
+    for k in 0..9 {
+        let a = k as f32 * 2.4;
+        let r = 0.16 + 0.62 * ((k as f32 + 0.4) / 9.0).sqrt();
+        let col = [0x7d8848, 0x6e7a3e, 0x8d9452][k % 3];
+        m.leaf_card(Vec3::new(a.cos() * r, -0.04, a.sin() * r), 0.95, h * (0.8 + (k % 4) as f32 * 0.12), 1.57 - a + (k % 3) as f32 * 0.5, 0.5, 0.0, UV_GRASS, col, 135);
     }
-    for k in 0..4 {
-        let a = k as f32 / 4.0 * TAU + 0.42;
-        let base = Vec3::new(a.cos() * 0.20, -0.02, a.sin() * 0.20);
-        let uv = if k % 2 == 0 { UV_GRASS } else { UV_WEED };
-        let col = if k % 2 == 0 { 0x62963c } else { 0x72a246 };
-        m.leaf_card(base, 1.18, 0.88, a + 1.1, 0.30, -0.05, uv, col, 145);
+    if tall {
+        for k in 0..3 {
+            let a = k as f32 * 2.1 + 0.4;
+            m.leaf_card(Vec3::new(a.cos() * 0.3, 0.05, a.sin() * 0.3), 0.8, 1.15, 1.57 - a, 0.35, 0.0, UV_WEED, 0xb0a874, 145);
+        }
     }
     m
 }
 
-fn wildflowers() -> Mesh {
+/// Flowers of one colour over short grass.
+fn flowers(col: u32) -> Mesh {
     let mut m = Mesh::default();
+    for k in 0..3 {
+        let a = k as f32 * 2.1;
+        m.leaf_card(Vec3::new(a.cos() * 0.3, -0.03, a.sin() * 0.3), 1.0, 0.5, 1.57 - a, 0.55, 0.0, UV_GRASS, 0x75823f, 130);
+    }
     for k in 0..5 {
-        let a = k as f32 / 5.0 * TAU + 0.15;
-        let base = Vec3::new(a.cos() * 0.34, -0.02, a.sin() * 0.34);
-        m.leaf_card(base, 1.20, 0.80, a + 1.57, 0.45, 0.04, UV_GRASS, 0x5c9038, 130);
+        let a = k as f32 * 2.4 + 0.5;
+        let r = 0.14 + 0.13 * k as f32;
+        m.leaf_card(Vec3::new(a.cos() * r, -0.02, a.sin() * r), 0.95, 0.62, 1.57 - a, 0.6, 0.0, UV_FLOWER, col, 140);
     }
-    for k in 0..4 {
-        let a = k as f32 / 4.0 * TAU + 0.55;
-        let base = Vec3::new(a.cos() * 0.24, 0.04, a.sin() * 0.24);
-        let col = if k % 2 == 0 { 0xc8b44c } else { 0xc8c8a4 };
-        m.leaf_card(base, 0.92, 0.84, a + 1.3, 0.34, 0.0, UV_WEED, col, 140);
+    m
+}
+
+/// A 3 m square of standing grain in drilled rows along x.
+fn crop() -> Mesh {
+    let mut m = Mesh::default();
+    for row in 0..5 {
+        for k in 0..2 {
+            let p = Vec3::new(-0.75 + k as f32 * 1.5, -0.05, -1.2 + row as f32 * 0.6);
+            m.leaf_card(p, 1.55, 0.92 + ((row + k) % 3) as f32 * 0.07, 0.0, 0.16, 0.0, UV_CROP, [0xc2a860, 0xb49a55, 0xccb46c][(row + k) % 3], 120);
+        }
     }
     m
 }
 
 fn fern_cluster() -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..8 {
-        let a = k as f32 / 8.0 * TAU + 0.15;
-        let col = if k % 2 == 0 { 0x428434 } else { 0x549840 };
-        let base = Vec3::new(a.cos() * 0.18, 0.02, a.sin() * 0.18);
-        let pitch = if k % 2 == 0 { 0.66 } else { 0.42 };
-        m.leaf_card(base, 1.38, 1.08, a + 1.57, pitch, 0.04, UV_FERN, col, 115);
+    for k in 0..7 {
+        let a = k as f32 / 7.0 * TAU + 0.15;
+        let col = if k % 2 == 0 { 0x65793a } else { 0x768a46 };
+        m.leaf_card(Vec3::new(a.cos() * 0.1, 0.0, a.sin() * 0.1), 1.2, 0.95, 1.57 - a, if k % 2 == 0 { 0.95 } else { 0.6 }, 0.0, UV_FERN, col, 115);
     }
     m
 }
@@ -455,8 +456,13 @@ fn crates_and_barrels() -> Mesh {
 pub fn add_models(out: &mut Models) {
     bush().into_model(out, "env:bush");
     desert_bush().into_model(out, "env:desert_bush");
-    grass_patch().into_model(out, "env:grass_patch");
-    wildflowers().into_model(out, "env:wildflowers");
+    grass_patch(false).into_model(out, "env:grass_patch");
+    grass_patch(true).into_model(out, "env:grass_tall");
+    flowers(0xf4f0e2).into_model(out, "env:flowers_white");
+    flowers(0xe8c850).into_model(out, "env:flowers_gold");
+    flowers(0xa890d0).into_model(out, "env:flowers_violet");
+    flowers(0xd8604a).into_model(out, "env:flowers_red");
+    crop().into_model(out, "env:crop");
     fern_cluster().into_model(out, "env:fern_cluster");
     woodpile().into_model(out, "env:woodpile");
     fallen_log().into_model(out, "env:log");
