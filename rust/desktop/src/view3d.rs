@@ -707,7 +707,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let queue = &render_state.queue;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(crate::tour::text("shader.wgsl", include_str!("shader.wgsl"))),
     });
     let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield blit"),
@@ -1044,7 +1044,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     };
     let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
-    let t = assets3d::rgba(assets3d::LEAF_GZ);
+    let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
     let t = assets3d::rgba(assets3d::SURF_A_GZ);
     let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers, &t.data, srgb, true, true);

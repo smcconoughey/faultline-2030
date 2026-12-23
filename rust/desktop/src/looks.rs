@@ -202,6 +202,10 @@ impl Look {
 
 /// The look of a map.
 pub fn of(map: &str, biome: &str) -> Look {
+    crate::tour::look(map, set(map, biome))
+}
+
+fn set(map: &str, biome: &str) -> Look {
     let b = Look::biome(biome);
     match map {
         // Late afternoon in the canyon: low gold sun, long shadows, warm dust.
