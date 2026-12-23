@@ -978,11 +978,28 @@ function ruin(K, w, d) {
 
 const HOUSE = { town: townHouse, adobe: adobeHouse, resort: resortHouse };
 /* port and industrial props */
+/* 20 ft ISO boxes (6.06 x 2.44 x 2.59 m): corrugated walls and roof in a frame of posts, rails and corner castings */
+function iso(b, x, y, z, L, c, k, flip) {
+  const W = 2.36, H = 2.5, m = { metal: .3, rough: .62, bevel: 0 }, fr = sh(c, .72), n = Math.round(L / .42), WHT = 0xdcd9ce;
+  b.at(x, y, z, flip ? PI : 0, () => {
+    b.box(W - .06, H - .06, L - .06, 0, H / 2, 0, sh(c, .82), m);
+    for (let i = 0; i < n; i++) b.box(W, H, L / n * .56, 0, H / 2, (i - (n - 1) / 2) * (L - .3) / n, c, m);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) { b.box(.16, H + .04, .16, sx * (W / 2 - .05), H / 2, sz * (L / 2 - .06), fr, m); for (const q of [.07, H]) b.box(.2, .14, .22, sx * (W / 2 - .06), q, sz * (L / 2 - .08), 0x3a3d40, m); }
+      for (const q of [.07, H]) b.box(.09, .12, L, sx * (W / 2 - .01), q, 0, fr, m);
+      if (k % 3) b.box(.02, k % 3 === 1 ? .5 : .9, k % 3 === 1 ? L * .56 : .9, sx * (W / 2 + .03), H * .62, k % 3 === 1 ? 0 : -L * .24, WHT, { ...m, rough: .8 });
+      b.box(.02, .26, .5, sx * (W / 2 + .035), H - .34, L / 2 - .55, WHT, { ...m, rough: .8 });
+    }
+    for (const q of [.07, H]) for (const sz of [-1, 1]) b.box(W, .13, .12, 0, q, sz * (L / 2 - .04), fr, m);
+    b.box(W - .28, H - .2, .05, 0, H / 2, L / 2 - .02, sh(c, .92), m); b.box(.035, H - .2, .06, 0, H / 2, L / 2, 0x1c1e20, m);
+    for (const q of [-.84, -.32, .32, .84]) { b.box(.045, H - .16, .05, q, H / 2, L / 2 + .04, 0xaeb2b5, m); b.box(.24, .05, .04, q + (q > 0 ? -.1 : .1), .98, L / 2 + .07, 0xaeb2b5, m); }
+  });
+}
 function containers(K, w, d) {
-  const { G, R } = K, cols = [0xb5462e, 0x2f6fa8, 0x3e7d4a, 0xc9a23a, 0x8a8f94, 0xd8d4c8, 0x7a3b2a, 0x274a66], n = Math.max(1, Math.floor((w - .3) / 2.55)), rows = d >= 12 ? [-3.15, 3.15] : [0], L = Math.min(6.05, d - .5);
+  const { G, R } = K, cols = [0xa8432c, 0x2f6190, 0x3e7350, 0xb48f36, 0x7f868b, 0xb9b5a8, 0x6c3528, 0x274a66, 0x9c5a2a], n = Math.max(1, Math.floor((w - .3) / 2.55)), rows = d >= 12 ? [-3.15, 3.15] : [0], L = Math.min(6.05, d - .5);
   for (const z of rows) for (let i = 0; i < n; i++) {
     const x = (i - (n - 1) / 2) * 2.55, st = 1 + Math.floor(R() * 3);
-    for (let j = 0; j < st; j++) { const c = cols[Math.floor(R() * cols.length)]; G.box(2.4, 2.5, L, x, 1.25 + j * 2.56, z, c, { metal: .35, rough: .6 }); G.box(2.2, 2.2, .04, x, 1.25 + j * 2.56, z + L / 2 + .01, sh(c, .8), { bevel: 0 }); for (const s of [-.55, .55]) G.box(.05, 2.2, .06, x + s, 1.25 + j * 2.56, z + L / 2 + .04, 0xb8bcc0, { bevel: 0 }); }
+    for (let j = 0; j < st; j++) { const c = cols[Math.floor(R() * cols.length)], k = Math.floor(R() * 9); iso(G, x + (R() - .5) * .07, j * 2.56, z + (R() - .5) * .12, L, c, k, k > 5); }
   }
 }
 function tank(K, w, d) {

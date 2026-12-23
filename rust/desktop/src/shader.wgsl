@@ -339,7 +339,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let low = smoothstep(5.5, -0.5, wp.y) * smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
-    o = mix(o, hz_col, clamp(g.haze.w * (low * 0.5 + far * 0.55), 0.0, 0.78));
+    o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
   }
   let fog_k = smoothstep(g.fog.w, g.misc.x, depth);
   if (fog_k > 0.001) {
