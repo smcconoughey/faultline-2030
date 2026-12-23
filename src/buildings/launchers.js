@@ -7,7 +7,7 @@ import { bar } from '../units/wheeled.js';
 const RAM = [0xb9bfc4, 0, 0, .9, 0, .28], HOSE = 0x17181a, PALE = flat(0xcfc7ae, .7, 0), RADOME = [0xe9e8e2, 0, 0, 0, 0, .38], CHEV = flat(0xd8501c, .6, 0), CHEVY = flat(0xd9b421, .6, 0), GUN = [0x26282b, 0, 0, .7, 0, .42], DRM = [0x55595d, 0, 0, .45, 0, .45], DRMD = [0x3a3d41, 0, 0, .45, 0, .5], BLK = flat(0x1d1f20, .7, .1), STRAP = 'd';
 /* draws fn at k units a metre, turned by a, its origin on the pad at height y; parts that aim keep facing +z */
 export function stand(b, y, k, a, fn, o = {}) {
-  const n = new Map([...b.parts].map(([q, l]) => [q, l.length])), g0 = b.grime; b.grime = .5; fn(b); b.grime = g0; b.part('body');
+  const n = new Map([...b.parts].map(([q, l]) => [q, l.length])), g0 = b.grime; b.grime = o.grime ?? .5; fn(b); b.grime = g0; b.part('body');
   const S = new THREE.Matrix4().makeScale(k, k, k), R = new THREE.Matrix4().makeRotationY(a), at = p => new THREE.Vector3(p[0], p[1], p[2] + (o.dz || 0)).multiplyScalar(k).applyMatrix4(R).add(new THREE.Vector3(o.x || 0, y, o.z || 0)).toArray();
   for (const [q, l] of b.parts) {
     const i = b.info[q], fresh = !n.has(q), aim = fresh && !o.fixed; let M;
@@ -175,10 +175,13 @@ export function q53(b) {
 }
 
 /* ---------- Centurion C-RAM: Phalanx mount on its low-bed semi-trailer, 14.8 m, two axles under the generators ---------- */
+/* twin road wheels: ribbed tread, big dished disc with its hub and nuts */
+const road = (b, z, r, w, x, rim) => S2(s => { for (const X of [x, x - w * 1.12]) { b.lathe([[r * .6, -w / 2], [r * .9, -w / 2], [r, -w * .38], [r, w * .38], [r * .9, w / 2], [r * .6, w / 2]], s * X, r, z, BLK, { axis: 'x', seg: 24, crease: .6 }); b.cyl(r * 1.003, .02, s * X, r, z, 'k', { rz: HP, seg: 24 }); }
+  const e = s * (x + w / 2); b.cyl(r * .63, w * .9, s * x, r, z, rim, { rz: HP, seg: 24 }); b.cyl(r * .55, .012, e - s * w * .04, r, z, flat(0xc9c7bf, .5, .1), { rz: HP, seg: 24 }); b.torus(r * .6, .022, e - s * .012, r, z, rim, { ry: HP, seg: 24 }); b.cyl(r * .24, .07, e + s * .0, r, z, 'm', { rz: HP, seg: 12 }); for (let i = 0; i < 10; i++) { const a = i * TAU / 10; b.cyl(.016, .04, e, r + Math.sin(a) * r * .36, z + Math.cos(a) * r * .36, 'd', { rz: HP, seg: 5 }); } });
 /* rounded camouflage patch in the z-y plane, kept inside its panel */
 const blot = (z, y, w, h, q, z0, z1, y0, y1) => Array.from({ length: 14 }, (_, i) => { const a = i / 14 * TAU, r = 1 + .28 * Math.sin(a * 2 + q) + .2 * Math.sin(a * 3 + q * 2.3); return [Math.max(z0, Math.min(z1, z + Math.cos(a) * w * r)), Math.max(y0, Math.min(y1, y + Math.sin(a) * h * r))]; });
 export function centurion(b) {
-  const X = 1.12, Q = [-5.45, -6.8]; for (const z of Q) { duals(b, z, .53, .28, X, flat(0xe4e2da, .5, .1)); b.cyl(.09, 2, 0, .53, z, 'd', { rz: HP, seg: 8 }); }
+  const X = 1.12, Q = [-5.45, -6.8]; for (const z of Q) { road(b, z, .53, .28, X, flat(0xe4e2da, .5, .1)); b.cyl(.09, 2, 0, .53, z, 'd', { rz: HP, seg: 8 }); }
   /* bed, rear platform with its rounded skirt, gooseneck */
   blk(b, [[1.28, .74, -4.4], [1.28, .5, -4.4], [1.28, .74, 5.0], [1.28, .5, 5.0]], 'p', .025); S2(s => { bx(b, .1, .3, 9.4, s * 1.3, .62, .3, 'p', .02); for (const z of [-3.6, -.6, 1.6, 3.6]) b.torus(.06, .018, s * 1.37, .62, z, 'd', { ry: HP, seg: 8 }); for (const z of [-2.2, .6]) b.box(.02, .07, .12, s * 1.36, .62, z, AMBER, { bevel: 0 });
     plate(b, [[-4.35, .6], [-4.35, 1.28], [-7.4, 1.28], [-7.4, .95], [-7.32, .95], [-7.32, 1.12], [-4.75, 1.12], [-4.62, .95], [-4.55, .6]].slice(0, 4).map(q => q), s * 1.26, s * 1.36, 'p', .02); });

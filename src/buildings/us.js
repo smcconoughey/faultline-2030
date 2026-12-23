@@ -6,6 +6,7 @@ import {
 import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail } from './parts.js';
 import { stand, patriot, centurion, q53, itas, towRound, aerostat } from './launchers.js';
 import { starship } from './starship.js';
+import { gscDish, geoDome, gscHall, tacDish } from './satcom.js';
 import { m3tripod, m2hb, ammoCan } from './crewguns.js';
 import { deckhand, rider as crewRider } from '../units/people.js';
 import { S as K, surf } from '../kit.js';
@@ -148,19 +149,11 @@ const radar = Object.assign(b => { stand(b, .05, .48, PI / 4, q53, { dz: 1.85 })
 
 /* ---------- strategic uplink ---------- */
 function uplink(b) {
-  /* deep-space dish the size of a building on a white azimuth frame; low hardened bunker and three small dishes beside it */
-  const px = 1.9, pz = .7; gravel(b, 11.8, 11.8, 0, 0); b.at(px, G, pz, 0, () => {
-    b.cyl(3.1, .3, 0, .15, 0, PAD, { seg: 32 }); b.lathe([[2.55, 0], [2.8, 0], [2.8, .06], [2.55, .06]], 0, .3, 0, 't', { axis: 'y', seg: 36 }); b.lathe([[2.1, 0], [2.3, 0], [2.3, .12], [2.1, .12]], 0, .3, 0, 'd', { axis: 'y', seg: 32 });
-    b.at(0, 0, 0, .55, () => { for (const s of [-1, 1]) { for (const z of [-1.5, 1.5]) { bar(b, [s * 1.6, .55, z], [s * 1.35, 4.3, 0], .3, .3, SHL); wheelOf(b, .24, .3, s * 1.6, .5, z, 'd'); } bar(b, [s * 1.6, .55, -1.5], [s * 1.6, .55, 1.5], .26, .22, SHL); bar(b, [s * 1.48, 2.4, -.78], [s * 1.48, 2.4, .78], .16, .16, SHL); b.cyl(.42, .36, s * 1.35, 4.35, 0, 'd', { rz: HP, seg: 16 }); } for (const z of [-1.5, 1.5]) b.box(3.2, .26, .26, 0, .55, z, SHL, { bevel: .03 }); b.box(1.4, 1.3, 1.6, 0, 1.0, 0, PNL, { bevel: .05 }); b.at(0, 1.65, 0, 0, () => ac(b, .9)); bar(b, [-1.5, .7, -1.5], [1.4, 3.9, -.2], .12, .12, SHL); bar(b, [1.5, .7, -1.5], [-1.4, 3.9, -.2], .12, .12, SHL);
-      b.at(0, 4.35, 0, [-.78, 0, 0], () => { const R = 4.1, d = 1.15, z0 = .75, pr = [[.4, -.12]]; for (let i = 1; i <= 8; i++) pr.push([R * i / 8, d * (i / 8) ** 2 - .12]); for (let i = 8; i >= 0; i--) pr.push([Math.max(.001, R * i / 8), d * (i / 8) ** 2]); b.lathe(pr, 0, 0, z0, SHL, { seg: 40, rough: .4 }); b.torus(R, .07, 0, 0, z0 + d - .05, 't', { seg: 40 }); for (const r of [.33, .66]) b.torus(R * r, .02, 0, 0, z0 + d * r * r + .02, 0xc9c8c0, { seg: 36 }); for (let k = 0; k < 12; k++) { const a = k * TAU / 12; let q = null; for (let i = 0; i <= 4; i++) { const r = R * (.1 + .88 * i / 4), n = [Math.cos(a) * r, Math.sin(a) * r, z0 + d * (r / R) ** 2 + .012]; if (q) rod(b, q, n, .014, 0xc9c8c0, 3); q = n; } }
-        b.lathe([[.001, .02], [.86, .07], [.86, .1], [.001, .1]], 0, 0, z0, 't', { seg: 28 }); b.lathe([[.001, -.8], [1.0, -.8], [1.2, 0], [1.1, .7], [.001, .7]], 0, 0, .1, PNL, { seg: 20 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; bar(b, [Math.cos(a) * 1.0, Math.sin(a) * 1.0, -.1], [Math.cos(a) * R * .93, Math.sin(a) * R * .93, z0 + d * .82], .08, .14, 0xc9c8c0); } b.torus(R * .62, .06, 0, 0, z0 + .2, 0xc9c8c0, { seg: 28 }); for (let k = 0; k < 4; k++) { const a = k * HP + .78; rod(b, [Math.cos(a) * R * .66, Math.sin(a) * R * .66, z0 + d * .44], [0, 0, 3.7], .06, SHL, 6); } b.cyl(.5, .16, 0, 0, 3.7, SHL, { rx: HP, seg: 18 }); b.cyl(.36, .06, 0, 0, 3.8, 't', { rx: HP, seg: 18 }); b.lathe([[.34, 0], [.26, .5], [.16, .9], [.001, .92]], 0, 0, z0 + .08, 0xd8d6cc, { seg: 14 }); for (const s of [-1, 1]) b.box(.5, 1.1, 1.0, s * 1.1, 0, -.9, 'd', { bevel: .04 }); });
-    });
-  });
-  /* sloped bunker behind */
-  P(b, -3.3, -3.4, 0, () => { b.loft([{ at: 0, pts: rect(4.9, 4.4) }, { at: 2.0, pts: rect(4.2, 3.7) }], 0, 0, 0, TSL, { axis: 'y', crease: .3, rough: .95 }); b.box(4.3, .2, 3.8, 0, 2.08, 0, PND, { bevel: .03 }); b.box(3.9, .06, 3.4, 0, 2.2, 0, SKN); b.box(1.9, .08, 3.3, .6, 2.26, 0, 't', { bevel: .02 }); b.at(-1.2, 2.2, -.6, 0, () => { b.cyl(.6, .3, 0, .15, 0, PND, { seg: 16 }); golf(b, .95, .95, SHL); }); b.at(1.3, 2.3, -1.0, 0, () => ac(b, .9)); b.at(.2, 2.3, -1.0, 0, () => ac(b, .9)); b.at(0, 0, 2.2, 0, () => { b.box(1.8, 1.8, 1.2, 0, .9, -.3, TSL, { bevel: .04 }); b.box(1.2, 1.45, .06, 0, .74, .32, 'd', FLAT); b.box(.9, .1, .1, 0, 1.6, .34, lamp(0xff5030), FLAT); }); whip(b, 1.9, 2.2, 1.5, 2.2); whip(b, -1.9, 2.2, 1.5, 1.8); });
-  for (const [x, z] of [[-4.6, 1.2], [-4.6, 3.1], [-4.6, 5.0]]) P(b, x, z, .55, () => { b.cyl(.62, .2, 0, .1, 0, PAD, { seg: 16 }); b.at(0, .2, 0, 0, () => dish(b, .86, .78, SHL)); }); P(b, -2.4, 3.4, 0, () => unit(b, 1.6, 1.55, 3.0, { lit: 1 })); P(b, 4.7, -4.9, HP, () => genset(b, PNL)); P(b, 2.3, -4.9, HP, () => genset(b, PNL)); b.tube([[2.3, G + .2, -4.3], [2.0, G + .06, -3.4], [1.9, G + .3, -2.3]], .07, 'k', { seg: 5 });
-  for (const s of [-1, 1]) P(b, s * 3.6, 5.72, 0, () => tw(b, 4.2, 1.0)); P(b, 5.5, 5.0, -2.4, () => ledMast(b, 4.4)); P(b, -5.5, -.4, 1.6, () => ledMast(b, 4.4)); P(b, -5.3, -5.3, 0, () => flag(b, 6.0, 1.6));
-  b.meta.h = 9;
+  /* AN/GSC-52B terminal beside a second dish under its geodesic radome, control building in front */
+  const k = .44, st = (fn, x, z, a, o) => stand(b, G + .04, k, a, fn, { x, z, grime: .2, ...o }); gravel(b, 11.8, 11.8, 0, 0); b.box(3.6, .05, 11.4, 4.0, G + .05, 0, ASPH, { rough: .95, bevel: 0 });
+  st(gscDish, 1.75, -.75, .55, { fixed: true }); st(b => geoDome(b, 6.4), -2.75, -2.75, 0); st(gscHall, -2.95, 3.55, 0); st(tacDish, 1.05, 4.55, .4);
+  P(b, 4.9, -4.9, HP, () => genset(b, PNL)); P(b, 2.3, -4.9, HP, () => genset(b, PNL)); b.tube([[2.3, G + .2, -4.3], [2.1, G + .06, -3.4], [1.85, G + .2, -2.2]], .06, 'k', { seg: 5 }); P(b, 3.7, 5.72, 0, () => tw(b, 4.0, .7)); P(b, 5.4, -3.2, -1.6, () => ledMast(b, 3.4)); P(b, -5.5, 1.2, 1.6, () => ledMast(b, 3.4)); P(b, .35, 5.3, 0, () => flag(b, 4.4, 1.5));
+  b.meta.h = 7.2;
 }
 
 /* ---------- small defences ---------- */
