@@ -8,7 +8,7 @@ use eframe::egui::{self, pos2, text::LayoutJob, Align2, Color32, Pos2, Rect, Sen
 use faultline_core::{Faction, Game, LanClient, LanHost};
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum SlotKind {
     You,
     Ai(u8),
@@ -16,7 +16,7 @@ pub enum SlotKind {
     Guest,
     Closed,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Slot {
     pub kind: SlotKind,
     pub faction: Option<Faction>,
@@ -25,7 +25,7 @@ pub struct Slot {
     pub team: u8,
     pub color: usize,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Setup {
     pub map: String,
     pub slots: Vec<Slot>,
@@ -72,6 +72,59 @@ impl Setup {
             })
             .collect();
     }
+    fn last_path() -> Option<std::path::PathBuf> {
+        career::data_dir().map(|d| d.join("skirmish.json"))
+    }
+    /// The skirmish started last, if it still fits its map.
+    pub fn last() -> Option<Self> {
+        let mut s: Self = serde_json::from_str(&std::fs::read_to_string(Self::last_path()?).ok()?).ok()?;
+        let seats = cat::map(&s.map)?["players"].as_u64()? as usize;
+        let mut colors: Vec<usize> = s.slots.iter().map(|o| o.color).collect();
+        colors.sort_unstable();
+        colors.dedup();
+        let fits = s.slots.len() == seats
+            && colors.len() == seats
+            && colors.iter().all(|c| *c < cat::colors().len())
+            && s.slots.iter().filter(|o| o.kind == SlotKind::You).count() <= 1
+            && s.slots.iter().all(|o| o.team <= 4 && !matches!(o.kind, SlotKind::Guest | SlotKind::Ai(4..)))
+            && s.slots.iter().all(|o| o.faction.is_none_or(|f| cat::PLAYABLE.contains(&f)));
+        if !fits {
+            return None;
+        }
+        s.seed = seed_now();
+        s.error = None;
+        Some(s)
+    }
+    fn remember(&self) {
+        if let (Some(p), Ok(t)) = (Self::last_path(), serde_json::to_string_pretty(self)) {
+            let _ = career::write_atomic(&p, t.as_bytes());
+        }
+    }
+    /// Quick line-ups: a duel with the farthest start, everyone for
+    /// themselves, two even sides, or all of them against you.
+    fn line_up(&mut self, how: LineUp) {
+        let you = self.slots.iter().position(|s| s.kind == SlotKind::You).unwrap_or(0);
+        let level = self.slots.iter().find_map(|s| if let SlotKind::Ai(l) = s.kind { Some(l) } else { None }).unwrap_or(1);
+        let starts: Vec<(f64, f64)> = cat::cat().map_layout(&self.map).map(|l| l.starts.iter().map(|p| (p.x, p.z)).collect()).unwrap_or_default();
+        let far = |i: usize| match (starts.get(you), starts.get(i)) {
+            (Some(a), Some(b)) => (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2),
+            _ => 0.0,
+        };
+        let mut order: Vec<usize> = (0..self.slots.len()).filter(|i| *i != you).collect();
+        order.sort_by(|a, b| far(*a).total_cmp(&far(*b)));
+        let mates = self.slots.len() / 2;
+        for (rank, &i) in order.iter().enumerate() {
+            let duel = how == LineUp::Duel && rank + 1 != order.len();
+            self.slots[i].kind = if duel { SlotKind::Closed } else { SlotKind::Ai(level) };
+            self.slots[i].team = match how {
+                LineUp::Free => 0,
+                LineUp::Teams if rank + 1 < mates => 1,
+                _ => 2,
+            };
+        }
+        self.slots[you].kind = SlotKind::You;
+        self.slots[you].team = u8::from(how != LineUp::Free);
+    }
     /// Give slot `i` colour `c`; a slot that had it takes `i`'s old one.
     /// A 1v1 on a pool map: you and a medium bot on the pool's two starts,
     /// every other start closed.
@@ -107,6 +160,13 @@ impl Setup {
             crate::prefs::set_color(c);
         }
     }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineUp {
+    Duel,
+    Free,
+    Teams,
+    Alone,
 }
 pub(crate) fn seed_now() -> u32 {
     std::time::SystemTime::now()
@@ -536,30 +596,40 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let title = if lan { "Host a game" } else { "Skirmish setup" };
     txt(title, font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
     let row_top = inner.top() + 24.0 + 14.0;
-    // Map list.
-    let mut y = row_top;
+    // Map list, smallest first; it scrolls when the window is short.
     let s = &mut app.setup;
-    for d in cat::maps() {
-        let id = cat::s(d, "id").to_owned();
-        let r = Rect::from_min_size(pos2(inner.left(), y), Vec2::new(250.0, 44.0));
-        let resp = ui.interact(r, ui.scope_id().with(("mc", id.as_str())), Sense::click());
-        let on = s.map == id;
-        p.rect_filled(r, 0.0, if on { hex(0x1e2c3a) } else { theme::PAN });
-        theme::ring(p, r, 0.0, 1.0, if on || resp.hovered() { theme::ACC } else { theme::LINE });
-        txt(cat::s(d, "name"), font(W::Bold, 14.0), theme::TX).spaced(0.04).paint(p, pos2(r.left() + 11.0, r.top() + 7.0), Align2::LEFT_TOP);
-        txt(&format!("{} players · {}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
-        if faultline_core::pool::pool_map(&id).is_some() {
-            txt("1v1 pool", font(W::Bold, 9.5), theme::GOLD).spaced(0.1).upper().paint(p, pos2(r.right() - 9.0, r.top() + 8.0), Align2::RIGHT_TOP);
+    let list = Rect::from_min_max(pos2(inner.left(), row_top), pos2(inner.left() + 262.0, inner.bottom()));
+    let mut maps = cat::maps();
+    maps.sort_by_key(|d| d["players"].as_u64());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
+    child.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+    child.style_mut().spacing.scroll.bar_width = 6.0;
+    egui::ScrollArea::vertical().id_salt("maps").auto_shrink([false, false]).show(&mut child, |ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for d in maps {
+            let id = cat::s(d, "id").to_owned();
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(250.0, 44.0), Sense::click());
+            let p = ui.painter();
+            let on = s.map == id;
+            p.rect_filled(r, 0.0, if on { hex(0x1e2c3a) } else { theme::PAN });
+            theme::ring(p, r, 0.0, 1.0, if on || resp.hovered() { theme::ACC } else { theme::LINE });
+            txt(cat::s(d, "name"), font(W::Bold, 14.0), theme::TX).spaced(0.04).paint(p, pos2(r.left() + 11.0, r.top() + 7.0), Align2::LEFT_TOP);
+            txt(&format!("{} players · {}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
+            if faultline_core::pool::pool_map(&id).is_some() {
+                txt("1v1 pool", font(W::Bold, 9.5), theme::GOLD).spaced(0.1).upper().paint(p, pos2(r.right() - 9.0, r.top() + 8.0), Align2::RIGHT_TOP);
+            }
+            // The page opens on the map in use, wherever it is in the list.
+            let shown = egui::Id::new("map-shown");
+            if on && ui.ctx().data(|d| d.get_temp::<String>(shown)).as_deref() != Some(id.as_str()) {
+                resp.scroll_to_me(None);
+                ui.ctx().data_mut(|d| d.insert_temp(shown, id.clone()));
+            }
+            if resp.clicked() && !on {
+                s.map = id;
+                s.default_slots();
+            }
         }
-        if resp.clicked() && !on {
-            s.map = id.clone();
-            s.default_slots();
-        }
-        y += 44.0 + 6.0;
-        if y > inner.bottom() - 44.0 {
-            break;
-        }
-    }
+    });
     // Preview.
     let pv = Rect::from_min_size(pos2(inner.left() + 250.0 + 22.0, row_top), Vec2::splat(330.0));
     p.rect_filled(pv, 0.0, Color32::BLACK);
@@ -703,10 +773,37 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             }
         }
     }
+    // Quick line-ups and one difficulty for every AI.
+    if !lan {
+        let (mut x, mut y) = (tl + 5.0, ry + 6.0);
+        let mut button = |w: f32, label: &str| {
+            if x + w > tl + tw {
+                x = tl + 5.0;
+                y += 32.0;
+                ry += 32.0;
+            }
+            let r = Rect::from_min_size(pos2(x, y), Vec2::new(w, 26.0));
+            x += w + 6.0;
+            theme::tb_button(ui, r, label)
+        };
+        if s.slots.len() > 2 {
+            for (label, w, how) in [("1v1", 50.0, LineUp::Duel), ("Free for all", 108.0, LineUp::Free), ("Two teams", 96.0, LineUp::Teams), ("You vs all", 96.0, LineUp::Alone)] {
+                if button(w, label) {
+                    s.line_up(how);
+                }
+            }
+        }
+        for (k, (_, name)) in cat::difficulty_names().iter().enumerate() {
+            if button(98.0, &format!("All {name}")) {
+                for o in s.slots.iter_mut().filter(|o| matches!(o.kind, SlotKind::Ai(_))) {
+                    o.kind = SlotKind::Ai(k as u8);
+                }
+            }
+        }
+        ry += 34.0;
+    }
     // General description box.
     let gd = Rect::from_min_size(pos2(tl, ry + 10.0), Vec2::new(tw, 64.0f32.max(84.0)));
-    p.rect_filled(gd, 0.0, theme::PAN);
-    theme::ring(p, gd, 0.0, 1.0, theme::LINE);
     let mut job = LayoutJob::default();
     let fmt = |c: Color32, w: W| egui::TextFormat { font_id: font(w, 13.0), color: c, ..Default::default() };
     if let Some(e) = &s.error {
@@ -752,6 +849,8 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     job.wrap.max_width = gd.width() - 24.0;
     let gal = ctx.fonts_mut(|f| f.layout_job(job));
     let gd = Rect::from_min_size(gd.min, Vec2::new(gd.width(), (gal.size().y + 20.0).max(64.0)));
+    p.rect_filled(gd, 0.0, theme::PAN);
+    theme::ring(p, gd, 0.0, 1.0, theme::LINE);
     p.galley(gd.min + Vec2::new(12.0, 10.0), gal, theme::DIM);
     // Options.
     let oy = gd.bottom() + 10.0;
@@ -796,7 +895,10 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let mut s2 = s.clone();
         s2.seed = seed_now();
         match crate::start_match(&s2, false) {
-            Ok(_) => app.loading = Some((s2, 0)),
+            Ok(_) => {
+                s2.remember();
+                app.loading = Some((s2, 0));
+            }
             Err(e) => app.setup.error = Some(e),
         }
         return;
