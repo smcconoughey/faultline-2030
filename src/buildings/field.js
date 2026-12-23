@@ -1,5 +1,7 @@
 /* field works any side can build, and the neutral objectives everyone fights over */
 import { lowtripod, mag, belt, ammoCan } from './crewguns.js';
+import { stand } from './launchers.js';
+import { concertina, sack } from './fieldworks.js';
 import {
   G, P, LIT, lamp, CONC2, RED, WOOD, OD,
   rod, bar, rb, mdoor, ac, ladder, whip, dish, bagWall, bagRing, crewGunner, drum, flag, light, xfmr,
@@ -20,15 +22,12 @@ function mine(b) {
   b.meta.h = .4;
 }
 function sandbag(b) {
-  /* curved breastwork with a firing step cut into the crest */
-  P(b, 0, -2.3, 0, () => { bagRing(b, 3.0, -.72, .72, 3); bagRing(b, 3.0, -.72, -.3, 1, .57); bagRing(b, 3.0, .3, .72, 1, .57); }); P(b, 0, -2.0, 0, () => bagRing(b, 2.28, -.6, .6, 1)); for (const s of [-1, 1]) { P(b, s * 1.62, .05, s * .5, () => { b.box(.1, 1.0, .1, 0, .5, .32, WOOD, FLAT); }); b.at(Math.sin(s * .5) * 2.62, G + .3, Math.cos(s * .5) * 2.62 - 2.3, s * .5, () => b.box(.7, .5, .05, 0, .06, 0, 't', { rx: -.14, bevel: .01 })); } P(b, 0, .02, 0, () => { b.box(.62, .22, .34, 0, .11, 0, OD); b.box(.64, .03, .36, 0, .23, 0, 0x4a5638); });
-  b.meta.h = .9;
+  /* curved breastwork, five courses two bags thick, a firing notch at each end of the crest */
+  const R = 3.0, n = 9; for (let r = 0; r < 5; r++) for (const d of r < 3 ? [0, .3] : [.06]) for (let i = 0; i < n - r % 2; i++) { const a = (i + .5 + (r % 2) * .5 - n / 2) * .162; if (r === 4 && (i === 1 || i === n - 3)) continue; sack(b, Math.sin(a) * (R - d), G + r * .135, Math.cos(a) * (R - d) - 2.45, a, r * 11 + i); }
+  b.at(0, G + .74, R - 2.5, 0, () => { b.box(.9, .02, .5, 0, 0, -.02, 't', { bevel: 0 }); b.box(.9, .34, .02, 0, -.17, .235, 't', { bevel: 0 }); }); b.meta.h = .9;
 }
 function wire(b) {
-  /* three stacked coils on steel pickets */
-  const coil = (y, z, r, t) => { for (let i = 0; i < 13; i++) b.torus(r, .017, -1.85 + i * 3.7 / 12, G + y, z, ZN, { ry: HP + (i % 2 ? t : -t), seg: 11, metal: .7 }); }; coil(.42, -.4, .42, .2); coil(.42, .4, .42, .2); coil(1.08, 0, .4, .2);
-  for (const x of [-1.85, -.62, .62, 1.85]) { bar(b, [x, G, 0], [x, G + 1.5, 0], .07, .05, 0x5b5140); b.box(.12, .1, .1, x, G + 1.5, 0, REDP, FLAT); } for (const y of [.5, 1.1]) for (const s of [-1, 1]) rod(b, [-1.9, G + y, s * .06], [1.9, G + y, s * .06], .01, ZN, 3); b.at(0, G + .8, .5, 0, () => { b.box(.56, .36, .03, 0, 0, 0, 't', FLAT); b.box(.4, .05, .02, 0, .05, .02, WF, FLAT); b.box(.3, .05, .02, 0, -.06, .02, WF, FLAT); });
-  b.meta.h = 1.5;
+  stand(b, G, 1, 0, concertina, { grime: .2 }); b.at(0, G + .98, .52, 0, () => b.box(.46, .32, .025, 0, 0, 0, 't', FLAT)); b.meta.h = 1.6;
 }
 function mgnest(b) {
   /* heavy machine gun on a tripod behind a horseshoe of bags */
