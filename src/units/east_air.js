@@ -5,6 +5,7 @@ import { HELI, JET, DRONE, PLANE, foil, fin, fus, slab, tyre, missile, rocketPod
 import { bar } from './wheeled.js';
 import './east_jets.js';
 import './east_uav.js';
+import './east_helo.js';
 import { TAU, PD, PDD, IRON, LAMP, LENS, blk, chunk, plate, bx, pane, onq, mouth, auto, whip, flat, grow } from './east_kit.js';
 
 const NZ = [0x5c5f60, 0, 0, .8, 0, .42], NZ2 = [0x2a2c2e, 0, 0, .8, 0, .45], WH = [0xd8dde2, 0, 0, .2, 0, .5], SMOKE = [0x3a4a52, 0, 0, .95, 0, .08], RED = [0xff2a18, 0, 0, 0, .8, .4], GRN = [0x20e050, 0, 0, 0, .8, .4];
