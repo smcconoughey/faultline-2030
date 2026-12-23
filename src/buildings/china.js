@@ -1,7 +1,8 @@
 import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, vault, shell, spanel, wins, mdoor, roll, ac, vent, ladder, rail, lattice, guys, whip, dish, radome, tyre, flag, container, lamp, GL, LIT, WARM, YEL, WHT } from '../models_bld.js';
-import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, PADS } from './eastkit.js';
+import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, stand, PADS } from './eastkit.js';
+import { hq9, HQ9_TOP } from './hq9.js';
 
 /* white panels, blue glass, red bands, grey tile, light strips */
 const WP = [0xe8ecee, 0, 0, .12, 0, .42], WP2 = [0xc3cbd0, 0, 0, .15, 0, .5], WP3 = [0x8d979d, 0, 0, .2, 0, .5], BG = [0x2b6db0, 0, 0, .6, 0, .13], BG2 = [0x1d4c80, 0, 0, .6, 0, .13], CR = [0xc3261c, 0, 0, .1, 0, .42], TG = 0x59636b, TR = 0x3c454b, PAV = 0xb4babb, PAV2 = 0x8f9799, TAR = 0x45494d, LED = [0x2aa6f0, 0, 0, 0, .8, .3], ORNG = 0xe07a20;
@@ -212,13 +213,11 @@ export const CHINA = {
     for (const x of [2.6, 3.9]) P(b, x + .2, 3.9, 0, () => { b.sph(.6, 0, .9, 0, WP, { seg: 16, rough: .4 }); b.cyl(.62, .1, 0, .9, 0, CR, { seg: 16 }); for (let k = 0; k < 4; k++) rod(b, [Math.sin(k * HP + .78) * .46, 0, Math.cos(k * HP + .78) * .46], [Math.sin(k * HP + .78) * .42, .7, Math.cos(k * HP + .78) * .42], .05, WP3, 5); }); for (const [x, z] of [[-.7, -4.4], [4.5, 1.3]]) b.cyl(.05, 10.6, x, G + 5.3, z, WP2, { seg: 5, rt: .4 }); P(b, .3, 4.3, 0, () => flag(b, 4.6, 1.2));
     b.meta.h = 9.8; b.meta.pad = [px, G + .6, pz];
   },
-  aa(b) {
-    /* HQ-9: eight slim canisters slanted on a white turntable, flat array beside them */
-    b.grime = 1; b.cyl(1.9, .14, 0, G + .05, 0, PAV, { seg: 8, ry: TAU / 16 }); b.cyl(1.35, .3, 0, G + .2, 0, WP2, { seg: 24 }); b.cyl(1.36, .06, 0, G + .3, 0, LED, { seg: 24 }); 
-    b.part('turret', [0, .4, 0]); b.at(0, G + .36, 0, 0, () => { b.cyl(1.05, .2, 0, .1, 0, WP3, { seg: 20 }); b.box(1.7, .3, 1.5, 0, .32, -.1, 'p'); for (const s of [-1, 1]) b.ext([[-1.0, .4], [.5, .4], [-.35, 1.35], [-.75, 1.35]], .16, s * .82, 0, 0, WP, { bevel: .02 }); b.at(0, .95, -.55, [-.85, 0, 0], () => { b.box(1.5, .16, .9, 0, .2, 0, 'd'); for (const y of [.5, 1.9]) b.box(1.56, .16, .86, 0, y, 0, WP3); for (let i = 0; i < 4; i++) for (const z of [-.2, .2]) { b.box(.33, 2.75, .36, -.555 + i * .37, 1.25, z, 'p', { bevel: .04 }); b.box(.27, .06, .3, -.555 + i * .37, 2.64, z, i % 3 ? CR : 'd'); } b.box(1.54, .3, .8, 0, 2.2, 0, 't'); }); for (const s of [-1, 1]) rod(b, [s * .5, .5, .5], [s * .5, 1.55, -.5], .07, 's', 8); });
-    for (const [x, z, r] of [[-1.5, 1.45, .78], [-1.55, -1.45, -.78]]) P(b, x, z, r, () => { pod(b, .8, .95, .5, 0, 0, 0, WP, .06); b.box(.6, .5, .04, 0, .55, .26, 'd', { bevel: 0 }); for (let k = 0; k < 3; k++) b.box(.44, .04, .05, 0, .4 + k * .14, .27, LED, { bevel: 0 }); b.box(.82, .1, .52, 0, .16, 0, CR); }); P(b, 1.5, 1.45, -.78, () => { b.box(1.0, .5, .5, 0, .25, 0, WP2); for (let k = 0; k < 3; k++) b.box(.16, .52, .52, -.33 + k * .33, .25, 0, CR, { bevel: 0 }); }); b.tube([[-1.4, G + .2, -1.3], [-.4, G + .16, -1.7], [.7, G + .16, -1.65], [1.35, G + .2, -1.45]], .04, 'k', { n: 12, seg: 5 });
-    b.part('radar', [1.45, G + .15, -1.45]); hi(b, 1.45, G + .15, -1.45, 0, () => { b.cyl(.09, 1.7, 0, .8, 0, WP2, { seg: 8 }); b.at(0, 1.55, 0, [-.18, 0, 0], () => { b.box(.9, .74, .12, 0, .3, 0, WP); b.box(.78, .62, .04, 0, .3, .07, 0x28333c, { bevel: 0 }); }); }); b.part('body'); b.meta.muzzle = [.37, 2.9, 1.1]; b.meta.muzzle2 = [-.37, 2.9, 1.1]; b.meta.recoil = 0; b.meta.h = 3.4;
-  },
+  /* HQ-9 launcher drawn up across its site on concrete road plates */
+  aa: Object.assign(b => {
+    const at = stand(b, hq9, .48, PI / 4, -1.0); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.68, .06, .98, s * .56, .03, -2.5 + i * 1.0, i % 2 ? PAV2 : PAV, { bevel: .012, rough: .95 }); });
+    b.meta.muzzle = at(...HQ9_TOP); b.meta.recoil = 0; b.meta.h = HQ9_TOP[1] * .48;
+  }, { bare: true }),
   turret(b) {
     /* bastion gun: faceted white turret with a long barrel on a red-banded hexagonal drum */
     b.grime = 1; b.lathe([[1.98, 0], [1.72, .5], [1.5, .9], [1.3, .95], [.001, .95]], 0, G, 0, WP2, { axis: 'y', seg: 6, crease: .3, rough: .6 }); b.lathe([[1.84, .36], [1.72, .56], [1.6, .56], [1.6, .36]], 0, G, 0, CR, { axis: 'y', seg: 6, crease: .3 }); b.lathe([[1.56, .8], [1.54, .86], [1.4, .86]], 0, G, 0, LED, { axis: 'y', seg: 6, crease: .3 });
