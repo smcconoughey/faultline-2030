@@ -38,7 +38,8 @@ export function hipRoof(b, w, d, h, rl, col, o = {}) {
   }
   /* ridge and hips, with upswept ends */
   const c = o.ridge ?? col; b.box(rl + .3, .26, .2, 0, h + .1, 0, c, { rough: .6 });
-  for (const s of [-1, 1]) { b.ext([[-.1, 0], [.18, 0], [.3, .42], [.2, .46], [.02, .22], [-.1, .2]], .2, s * (rl / 2 + .12), h - .02, 0, c, { ry: s * HP, bevel: .02 }); for (const u of [-1, 1]) { const p = []; for (let i = 0; i <= 6; i++) { const t = 1 - i / 6, q = at(s * hx(t), t, u * hz(t)); q[1] += .02; p.push(q); } const e = p[6]; p.push([e[0] * 1.02, e[1] + .16, e[2] * 1.02]); crest(b, p, .24, .2, c, { rough: .6 }); } }
+  for (const s of [-1, 1]) { b.ext([[-.1, 0], [.18, 0], [.3, .42], [.2, .46], [.02, .22], [-.1, .2]], .2, s * (rl / 2 + .12), h - .02, 0, c, { ry: s * HP, bevel: .02 }); for (const u of [-1, 1]) { const p = []; for (let i = 0; i <= 6; i++) { const t = 1 - i / 6, q = at(s * hx(t), t, u * hz(t)); q[1] += .02; p.push(q); } const e = p[6]; p.push([e[0] * 1.02, e[1] + .16, e[2] * 1.02]); crest(b, p, .24, .2, c, { rough: .6 }); if (o.glow) crest(b, p.map(q => [q[0], q[1] + .18, q[2]]), .09, .07, o.glow); } }
+  if (o.glow) b.box(rl + .1, .06, .07, 0, h + .25, 0, o.glow, { bevel: 0 });
 }
 /* value noise on a plane, 0..1 */
 const h2 = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };

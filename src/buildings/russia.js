@@ -259,9 +259,9 @@ export const RUSSIA = {
   bunker(b) {
     /* log dugout under a turf-and-earth roof with an armoured cupola */
     const E1 = 0x6e6247, E2 = 0x59603a; b.lathe([[1.94, 0], [1.75, .5], [1.35, .98], [.8, 1.18], [.001, 1.22]], 0, G, -.1, E1, { axis: 'y', seg: 12, crease: .6, rough: 1 }); b.lathe([[1.4, .98], [.85, 1.22], [.001, 1.27]], 0, G, -.1, E2, { axis: 'y', seg: 11, crease: .8, rough: 1 });
-    P(b, 0, 1.1, 0, () => { b.box(2.9, .34, .5, 0, .62, 0, 'k'); for (let i = 0; i < 3; i++) b.cyl(.13, 3.1, 0, .14 + i * .22 * (i < 2 ? 1 : 0) + (i === 2 ? .74 : 0), .22 - (i === 2 ? .02 : 0), i % 2 ? WOOD : 0x7a6044, { rz: HP, seg: 7 }); for (let i = 0; i < 9; i++) b.cyl(.12, 1.3, -1.36 + i * .34, .96, -.05, i % 2 ? WOOD : 0x7a6044, { rx: HP, seg: 7 }); for (const s of [-1, 1]) b.cyl(.14, 1.0, s * 1.45, .5, .3, WOOD, { seg: 7 }); });
+    P(b, 0, 1.1, 0, () => { b.box(2.9, .34, .5, 0, .62, 0, 'k'); for (let i = 0; i < 3; i++) b.cyl(.13, 3.1, 0, .14 + i * .22 * (i < 2 ? 1 : 0) + (i === 2 ? .74 : 0), .22 - (i === 2 ? .02 : 0), i % 2 ? WOOD : 0x7a6044, { rz: HP, seg: 7 }); for (let i = 0; i < 9; i++) b.cyl(.13, 1.2, -1.2 + i * .3, 1.06, .02, i % 2 ? WOOD : 0x7a6044, { rx: HP, seg: 7 }); for (const s of [-1, 1]) b.cyl(.14, 1.0, s * 1.45, .5, .3, WOOD, { seg: 7 }); });
     b.at(0, G, 1.62, 0, () => bagWall(b, 2.6, 2)); for (const s of [-1, 1]) P(b, s * 1.6, 1.0, s * 1.0, () => bagWall(b, 1.2, 3));
-    b.at(0, G + 1.1, -.35, 0, () => { b.cyl(.85, .24, 0, .1, 0, RC2, { seg: 12 }); b.lathe([[.68, 0], [.68, .26], [.52, .5], [.25, .62], [.001, .64]], 0, .2, 0, STL, { axis: 'y', seg: 14, metal: .5, rough: .5, crease: .8 }); b.box(.7, .11, .2, 0, .4, .6, 'k', { bevel: 0 }); rod(b, [0, .4, .5], [0, .42, 1.35], .045, 'm', 6); b.cyl(.36, .05, 0, .82, 0, 't', { seg: 12 }); }); b.cyl(.07, .8, 1.0, G + 1.3, -.9, RUS2, { seg: 6 }); b.cyl(.12, .06, 1.0, G + 1.74, -.9, RUS2, { seg: 6 }); whip(b, -1.0, G + 1.0, -.9, 1.6); b.box(.9, .04, .8, -.75, G + 1.12, .55, 't', { rx: .3, rz: .12, rough: .9 });
+    b.at(0, G + 1.1, -.35, 0, () => { b.cyl(.85, .24, 0, .1, 0, RC2, { seg: 12 }); b.lathe([[.68, 0], [.68, .26], [.52, .5], [.25, .62], [.001, .64]], 0, .2, 0, STL, { axis: 'y', seg: 14, metal: .5, rough: .5, crease: .8 }); b.box(.7, .11, .2, 0, .4, .6, 'k', { bevel: 0 }); rod(b, [0, .4, .5], [0, .42, 1.35], .045, 'm', 6); b.cyl(.36, .05, 0, .82, 0, 't', { seg: 12 }); }); b.cyl(.07, .8, 1.0, G + 1.3, -.9, RUS2, { seg: 6 }); b.cyl(.12, .06, 1.0, G + 1.74, -.9, RUS2, { seg: 6 }); whip(b, -1.0, G + 1.0, -.9, 1.6); 
     b.meta.h = 2.1;
   },
   tower(b) {
@@ -273,7 +273,7 @@ export const RUSSIA = {
   },
   traps(b) {
     /* rows of concrete teeth on a sleeper beam, chipped, with a few steel hedgehogs between */
-    for (const [z, o] of [[-1.05, 0], [.95, .5]]) { b.box(3.7, .16, .8, 0, .08, z, RC2, { rough: .95 }); for (let i = 0; i < 3; i++) { const x = -1.25 + i * 1.2 + o * .3; b.lathe([[.62, 0], [.56, .2], [.2, .95], [.13, 1.02], [.001, 1.03]], x, .14, z, i % 2 ? RC : RP, { axis: 'y', seg: 4, crease: .3, ry: .78, rough: .95 }); for (const q of [-.05, .06]) rod(b, [x + q, 1.1, z], [x + q * 2, 1.34, z + q], .018, RUS2, 3); if (i === 1) b.box(.5, .1, .5, x, .5, z, 't', { ry: 0 }); } }
+    for (const [z, o] of [[-1.05, 0], [.95, .5]]) { b.box(3.7, .16, .8, 0, .08, z, RC2, { rough: .95 }); for (let i = 0; i < 3; i++) { const x = -1.25 + i * 1.2 + o * .3; b.lathe([[.62, 0], [.56, .2], [.2, .95], [.13, 1.02], [.001, 1.03]], x, .14, z, i % 2 ? RC : RP, { axis: 'y', seg: 4, crease: .3, ry: .78, rough: .95 }); for (const q of [-.05, .06]) rod(b, [x + q, 1.1, z], [x + q * 2, 1.34, z + q], .018, RUS2, 3); if (i === 1) b.lathe([[.545, .3], [.375, .6], [.36, .6], [.36, .3]], x, .14, z, 't', { axis: 'y', seg: 4, crease: .3, ry: .78 }); } }
     for (const x of [-.65, .85]) b.at(x, 0, -.05, x, () => { bar(b, [-.45, .02, 0], [.45, .8, 0], .13, .13, RUS); bar(b, [.45, .02, 0], [-.45, .8, 0], .13, .13, RUS); bar(b, [0, .02, -.45], [0, .8, .45], .13, .13, RUS2); });
     b.meta.h = 1.2;
   },
