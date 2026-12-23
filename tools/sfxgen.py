@@ -4,8 +4,8 @@
 Renders the battle sounds that have no recording (machine gun, marksman
 rifle, anti-air gun, tank gun, mortar, rocket and missile launches, jet
 pass, hits on armour, the incoming whistle and a vehicle cooking off) into
-audio/<name>.wav: 32 kHz mono 16-bit, the same format the desktop game
-embeds (rust/desktop/build.rs) and the browser can fetch.
+audio/<name>.wav: 32 kHz mono 16-bit, for the browser. The desktop game
+plays the recordings built by sfxbuild.py instead.
 
 Every sound is built the way a field recording sounds: a near-field
 transient (muzzle blast or supersonic crack), a body (the bore's thump,
