@@ -138,7 +138,7 @@ export const lampSet = (b, x, y, z, s, r = .075) => { b.rbox(r * 5.4, r * 2.8, .
 export const tail = (b, x, y, z, w = .16) => { b.box(w + .06, .16, .05, x, y, z, 'd'); b.box(w * .55, .1, .03, x - w * .2, y, z - .03, TAIL); b.box(w * .3, .1, .03, x + w * .3, y, z - .03, AMB); };
 export const eye = (b, x, y, z, o = {}) => b.torus(.075, .024, x, y, z, 'm', { seg: 10, ...o });
 /* fanned smoke dischargers */
-export const smokes = (b, x, y, z, s, n = 4, o = {}) => { const ry = s * (o.ry ?? .7), step = o.step ?? .13, rows = o.rows || 1; for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const k = (i - (n - 1) / 2) * step, px = x + Math.cos(ry) * k * s * s, pz = z - Math.sin(ry) * k; b.cyl(.055, .26, px + Math.sin(ry) * j * .1, y + j * .13, pz + Math.cos(ry) * j * .1, 'd', { rx: .82, ry, seg: 8 }); b.cyl(.044, .02, px + Math.sin(ry) * (j * .1 + .096), y + j * .13 + .092, pz + Math.cos(ry) * (j * .1 + .096), 'k', { rx: .82, ry, seg: 8 }); } };
+export const smokes = (b, x, y, z, s, n = 4, o = {}) => { const ry = s * (o.ry ?? .7), step = o.step ?? .13, rows = o.rows || 1, up = o.up ?? .82; for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const k = (i - (n - 1) / 2) * step, px = x + Math.cos(ry) * k * s * s, pz = z - Math.sin(ry) * k; b.cyl(.055, .26, px + Math.sin(ry) * j * .1, y + j * .13, pz + Math.cos(ry) * j * .1, 'd', { rx: up, ry, seg: 8 }); b.cyl(.044, .02, px + Math.sin(ry) * (j * .1 + .096), y + j * .13 + .092, pz + Math.cos(ry) * (j * .1 + .096), 'k', { rx: up, ry, seg: 8 }); } };
 export const whip = (b, x, y, z, h = 1.6, lean = -.08) => { b.cyl(.045, .16, x, y + .08, z, 'd', { seg: 8 }); b.cyl(.03, .1, x, y + .2, z, 'k', { seg: 6 }); b.cyl(.014, h, x, y + .2 + h / 2 * Math.cos(lean), z + Math.sin(lean) * h / 2, 'k', { rx: lean, seg: 4 }); };
 /* stowage */
 export const jerry = (b, x, y, z, col = 0x4c5a3a, o = {}) => { b.rbox(.16, .4, .3, x, y + .2, z, col, { r: .035, ...o }); b.box(.05, .05, .2, x, y + .42, z, col, o); b.box(.165, .22, .02, x, y + .2, z, 'k', o); };
@@ -183,7 +183,7 @@ export function cannon(b, r, L, y, z, o = {}) {
 }
 /* long autocannon barrel with a muzzle brake */
 export function autogun(b, r, L, x, y, z, o = {}) {
-  const T = o.tilt || 0; lat(b, [[r * 1.9, 0], [r * 1.9, L * .1], [r * 1.35, L * .13], [r * 1.25, L * .34], [r, L * .37], [r * .92, L - r * 6], [r * 1.5, L - r * 5.6], [r * 1.5, L - r * 4], [r * 1.05, L - r * 3.8], [r * 1.05, L - r * 2.6], [r * 1.5, L - r * 2.4], [r * 1.5, L], [r * .6, L]], x, y, z, o.col || GUNM, { rx: -T, seg: 14, crease: .5 });
+  const T = o.tilt || 0; lat(b, [[.001, 0], [r * 1.9, 0], [r * 1.9, L * .1], [r * 1.35, L * .13], [r * 1.25, L * .34], [r, L * .37], [r * .92, L - r * 6], [r * 1.5, L - r * 5.6], [r * 1.5, L - r * 4], [r * 1.05, L - r * 3.8], [r * 1.05, L - r * 2.6], [r * 1.5, L - r * 2.4], [r * 1.5, L], [r * .6, L]], x, y, z, o.col || GUNM, { rx: -T, seg: 14, crease: .5 });
   b.meta.muzzle = [x, y + Math.sin(T) * L, z + Math.cos(T) * L]; b.meta.recoil = o.recoil ?? .1;
 }
 /* machine gun on a pintle: receiver, ammunition box, jacketed barrel */
