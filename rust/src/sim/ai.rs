@@ -275,7 +275,7 @@ impl Seen {
             queue: e.production.iter().map(|p| p.unit_id.clone()).collect(),
             inside: e.inside.is_some(),
             base: e.home.map(|h| h.0),
-            parked: e.parked,
+            parked: aircraft::at_home(e),
             armed_full: e.ammo >= e.max_ammo,
             mission: e.mission.is_some(),
             sweeping: e.sweep.is_some(),
@@ -1551,6 +1551,23 @@ impl Game {
             a.target = None;
             a.goal = None;
             a.stage = None;
+        }
+        // Big bombers go out on their own as soon as they are loaded: power
+        // and air defence first, the nearest of what is worth the trip.
+        if let Some(j) = jets.iter().find(|j| j.flag("aloft") && j.parked && j.armed_full) {
+            let target = self
+                .entities
+                .values()
+                .filter(|e| e.kind == EntityKind::Building && e.hp > 0 && enemies.contains(&e.owner))
+                .filter_map(|e| {
+                    let v = self.strike_value(team, e);
+                    let d = dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, base.0, base.1);
+                    (v > 0.0).then_some((v / (1.0 + d / 150.0), e.id))
+                })
+                .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)));
+            if let Some((_, target)) = target {
+                let _ = self.command(owner, Command::Attack { ids: vec![j.id], target });
+            }
         }
         if smart && self.tick % 30 < 15 {
             self.bot_raid(owner, level, a, &army, &enemies, base, t);

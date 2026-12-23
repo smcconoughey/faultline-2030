@@ -269,7 +269,7 @@ impl Game {
         let e = self.entities.get_mut(&id).expect("checked");
         if let (Some(home), Some((x, z))) = (pad_for, at) {
             e.home = Some(home);
-            e.parked = true;
+            e.parked = !never_parks(e);
             e.x = x;
             e.z = z;
         }
@@ -371,6 +371,31 @@ pub(crate) fn fly(
     Flight::Orders
 }
 
+/// Big aircraft use an airfield without ever landing on it (`aloft`).
+fn never_parks(e: &Entity) -> bool {
+    def(e).is_some_and(|d| json_truthy(&d["aloft"]))
+}
+
+/// On its pad, or circling over it with nothing to do.
+pub(crate) fn at_home(e: &Entity) -> bool {
+    e.parked || (never_parks(e) && matches!(e.order, Order::Idle))
+}
+
+/// One tick of rearming and mending at the airfield.
+fn service(e: &mut Entity, tick: u64) {
+    if e.ammo < e.max_ammo {
+        e.rearm += 1;
+        let need = def(e).and_then(|d| d["rearm"].as_f64()).map_or(42, |s| (s * TPS as f64) as u16);
+        if e.rearm >= need {
+            e.rearm = 0;
+            e.ammo += 1;
+        }
+    }
+    if e.hp < e.spec.hp && tick % TPS == 0 {
+        e.hp = (e.hp + (e.spec.hp * 4 / 100).max(1)).min(e.spec.hp);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn jet(
     e: &mut Entity,
@@ -395,17 +420,7 @@ fn jet(
         };
         (e.x, e.z) = pad(b, i);
         e.path.clear();
-        if e.ammo < e.max_ammo {
-            e.rearm += 1;
-            let need = def(e).and_then(|d| d["rearm"].as_f64()).map_or(42, |s| (s * TPS as f64) as u16);
-            if e.rearm >= need {
-                e.rearm = 0;
-                e.ammo += 1;
-            }
-        }
-        if e.hp < e.spec.hp && tick % TPS == 0 {
-            e.hp = (e.hp + (e.spec.hp * 4 / 100).max(1)).min(e.spec.hp);
-        }
+        service(e, tick);
         let busy = !matches!(e.order, Order::Idle);
         if busy && e.ammo > 0 {
             e.parked = false;
@@ -470,6 +485,15 @@ fn jet(
             }
             return Flight::Done;
         };
+        // Too big for a pad: it reloads and mends circling over its airfield.
+        if never_parks(e) {
+            let (x, z) = orbit_point(e, b.x, b.z, 30_000);
+            move_toward(e, x, z);
+            if hypot(b.x - e.x, b.z - e.z) < 42_000 {
+                service(e, tick);
+            }
+            return Flight::Done;
+        }
         let (px, pz) = pad(b, i);
         let near = hypot(px - e.x, pz - e.z) < i64::from(turn_radius(e)) * 2;
         wing_step(e, px, pz, near);
