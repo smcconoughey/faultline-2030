@@ -379,7 +379,7 @@ function uor(b) {
     for (const s of [-1, 1]) for (const z of [L / 2 + .2, L / 2 + 1.9]) b.box(.16, 1.2, .16, s * .84, .6, z, YEL); park(b, 'b_bush', .58, 0, .6, L / 2 + .95, 0, { min: .5 }); for (const s of [-1, 1]) b.box(.26, .1, 2.6, s * .5, .54, L / 2 + .9, 'm');
   });
   /* ranks */
-  b.box(4.0, .04, 8.4, 2.95, G + .02, -.55, ASPH, { rough: .9 }); for (const x of [2.0, 3.78]) park(b, 'b_jackal', .62, x, G + .05, -3.0, 0, { min: .32, skip: ['barrel'] }); P(b, 2.0, .6, 0, () => { b.at(-.3, 0, -.9, 0, () => pallet(b, 0x6b7a4a, .8)); b.at(.1, 0, .5, .1, () => pallet(b, CRATE, .7)); }); for (const x of [1.1, 2.88, 4.66]) for (const z of [-3.0, .6]) b.box(.08, .02, 3.2, x, G + .06, z, WHT, FLAT);
+  b.box(4.0, .04, 8.4, 2.95, G + .02, -.55, ASPH, { rough: .9 }); for (const x of [2.0, 3.78]) park(b, 'b_jackal', .62, x, G + .05, -3.0, 0, { min: .36, skip: ['barrel'] }); P(b, 2.0, .6, 0, () => { b.at(-.3, 0, -.9, 0, () => pallet(b, 0x6b7a4a, .8)); b.at(.1, 0, .5, .1, () => pallet(b, CRATE, .7)); }); for (const x of [1.1, 2.88, 4.66]) for (const z of [-3.0, .6]) b.box(.08, .02, 3.2, x, G + .06, z, WHT, FLAT);
   /* spares, netted stores */
   P(b, .5, 3.0, -.3, () => { b.at(-.55, 0, 0, 0, () => pallet(b, CRATE, .8)); b.at(.55, 0, .1, .08, () => pallet(b, 0x6b7a4a, .7)); });
   P(b, -3.3, 3.5, 0, () => { b.at(-.6, 0, -.3, 0, () => pallet(b, CRATE, .8)); b.at(.6, 0, -.3, .1, () => pallet(b, 0x6b7a4a, .9)); b.at(-.5, 0, .85, 0, () => tires(b, 4, .36)); b.at(.6, 0, .85, 0, () => tires(b, 3, .36)); camnet(b, 3.0, 2.6, 2.2, { edge: 1.5 }); });
