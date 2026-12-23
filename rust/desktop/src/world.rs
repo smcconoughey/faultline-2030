@@ -734,6 +734,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     }
                     v.shots += 1;
                 }
+                // A stick of bombs or a line charge: `strikes` shows those.
+                if g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| d["w"]["line"].is_object()) {
+                    continue;
+                }
                 // The target flinches when the shot gets there: a white
                 // flash on the hull, a jolt away from the shot.
                 if flight == 0 {
@@ -1227,6 +1231,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
+        let bay = m.world.strikes.bay(e.id);
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
@@ -1239,6 +1244,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "rot0" | "rot2" => Some(Mat4::from_rotation_y(-time * 60.0)),
             "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
+            "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),

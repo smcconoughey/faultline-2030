@@ -1,6 +1,7 @@
 /* Aircraft and weapons the commander powers bring in. Modelled in real metres,
    nose along +Z, y = 0 on the centreline so they roll about themselves, then
    brought to game scale by the factor in front of each. */
+import * as THREE from 'three';
 import { MB, S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { foil, fin, fus, slab, spl, naca, mix, glow } from './air.js';
@@ -317,6 +318,15 @@ export const POWERS = {
   mortar: [1.5, b => { const G = paint(0x4a5038); shell(b, [[.001, .42], [.025, .38], [.062, .22], [.07, .08], [.045, -.14], [.022, -.24], [.022, -.4], [.001, -.4]], G, 10); b.cyl(.02, .06, 0, 0, .43, 'm', { rx: HP, seg: 6 }); ring(b, .12, .07, 0xd9b23a, .015); cross(b, -.4, .13, .02, .08, 0, 0x33392c); cross(b, -.4, .13, .02, .08, .5, 0x33392c); }],
   /* 155 mm shell */
   shell155: [1.7, b => { shell(b, [[.001, .5], [.03, .42], [.065, .12], [.078, -.05], [.078, -.36], [.06, -.4], [.001, -.4]], paint(0x5a5f48), 10); cap(b, [[.001, .51], [.03, .42]], 'm'); ring(b, -.28, .081, 0xb8783a, .025); }],
+  /* M58 line charge: a metre of the rope of charges, and the rocket that pulls it out */
+  charge: [1, b => { const G = paint(0xb8b099, .05); lat(b, [[.02, .5], [.07, .44], [.075, 0], [.07, -.44], [.02, -.5]], 0, 0, 0, G, { seg: 6 }); b.cyl(.03, .1, 0, 0, .5, 'd', { rx: HP, seg: 5 }); }],
+  mk22: [1, b => { const G = paint(0x5c6248, .1); shell(b, [[.001, .8], [.05, .76], [.085, .62], [.085, -.7], [.06, -.75], [.001, -.75]], G, 10); b.cyl(.05, .04, 0, 0, -.76, HOT, { rx: HP, seg: 8 }); }],
+  /* one of the eleven pale domes a BMD-4M comes down under */
+  dome: [1, b => {
+    const G = paint(0xa4a9aa, .05), P = [[.001, .98], [.2, 1.12], [.6, 1.3], [1.15, 1.22], [1.7, .9], [2.08, .42], [2.2, .02], [2.12, -.14]], In = P.slice(1).reverse().map(([r, y]) => [r * .95, y - .09]);
+    b.lathe([...P, ...In, [.001, .88]].reverse(), 0, 8.4, 0, G, { axis: 'y', seg: 16, crease: 1.2 });
+    for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; b.tube([[Math.cos(a) * 2.14, 8.3, Math.sin(a) * 2.14], [0, 1.2, 0]], .013, 0xd8d8d0, { seg: 3, n: 1 }); }
+  }],
   /* dummy rocket: scrap pipe, plywood fins, painted bands */
   dummy: [1, b => { shell(b, [[.001, 1.5], [.1, 1.2], [.11, 1.1], [.11, -1.4], [.001, -1.4]], paint(0x8a6a48), 10); cap(b, [[.001, 1.52], [.11, 1.18]], paint(0xc9552c)); for (const z of [.6, -.2, -1.0]) ring(b, z, .112, z ? 0xd8d2c0 : 0xc9552c, .09); cross(b, -1.38, .4, .1, .4, .5, 0xa8814f); }],
 };
