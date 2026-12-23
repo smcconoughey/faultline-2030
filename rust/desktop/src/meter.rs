@@ -101,3 +101,45 @@ pub fn report() -> String {
     }
     out
 }
+
+/// `FL_TOUR=<x>,<z>,<distance>[,full];...`: hold each view in turn for a few
+/// frames, reporting its cost and printing `view <n>` once it has settled.
+/// `full` draws every model in full in every pass, for comparison.
+pub fn tour() -> Option<[f32; 3]> {
+    struct Tour {
+        stops: Vec<([f32; 3], bool)>,
+        frame: u32,
+        settled: Option<Instant>,
+        at: usize,
+    }
+    static T: Mutex<Option<Tour>> = Mutex::new(None);
+    let mut t = T.lock().unwrap();
+    if t.is_none() {
+        let v = std::env::var("FL_TOUR").ok()?;
+        let stop = |s: &str| {
+            let f: Vec<f32> = s.split(',').filter_map(|x| x.parse().ok()).collect();
+            Some(([*f.first()?, *f.get(1)?, *f.get(2)?], s.ends_with("full")))
+        };
+        *t = Some(Tour { stops: v.split(';').filter_map(stop).collect(), frame: 0, settled: None, at: 0 });
+    }
+    let t = t.as_mut()?;
+    t.frame += 1;
+    if t.frame == 5 {
+        eprintln!("view {}\n{}", t.at, report());
+        t.settled = Some(Instant::now());
+    }
+    if t.settled.is_some_and(|s| s.elapsed().as_secs() >= 3) && t.at + 1 < t.stops.len() {
+        t.at += 1;
+        t.frame = 0;
+        t.settled = None;
+        report();
+    }
+    let (cam, full) = *t.stops.get(t.at)?;
+    FULL.store(full, std::sync::atomic::Ordering::Relaxed);
+    Some(cam)
+}
+
+static FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn full() -> bool {
+    FULL.load(std::sync::atomic::Ordering::Relaxed)
+}

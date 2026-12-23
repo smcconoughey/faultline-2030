@@ -398,6 +398,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             m.cam.z = z - m.cam.yaw.cos() * h;
         }
     }
+    if let Some([x, z, dist]) = crate::meter::tour() {
+        (m.cam.x, m.cam.z, m.cam.dist) = (x, z, dist);
+    }
     // Keep at most about half the playfield off the map (clampView).
     {
         let c = &mut m.cam;

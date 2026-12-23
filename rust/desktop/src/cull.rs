@@ -113,6 +113,9 @@ impl Views {
     /// Passes that draw `b`, a bit each. `size`: its widest extent, if small
     /// things may be left out of a shadow map too coarse to show them.
     fn passes(&self, b: &Bounds, size: f32) -> u8 {
+        if crate::meter::full() {
+            return 1 << MAIN | u8::from(self.refl.is_some()) << REFL | u8::from(self.near.is_some()) << NEAR | u8::from(self.far.is_some()) << FAR;
+        }
         let mut m = 0;
         if inside(&self.main, b) {
             m |= 1 << MAIN;
@@ -131,6 +134,9 @@ impl Views {
     /// far off (metres) each level is; `was` keeps it from flickering at a
     /// boundary.
     fn levels(&self, b: &Bounds, err: [f32; 2], was: Option<u8>) -> (u8, u8) {
+        if crate::meter::full() {
+            return (0, 0);
+        }
         let d = ((self.eye - b.c).length() - b.h.length() - b.r).max(1.0);
         let ok = self.tol * d / self.px;
         let fits = |l: u8| match was {
@@ -156,7 +162,8 @@ fn centre(m: &[[f32; 4]; 4], p: Vec3) -> Vec3 {
 
 /// Add an instance run of `part` to the passes in `mask`, at their levels.
 fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), start: u32, n: u32) {
-    for (pass, level) in [(NEAR, lv.1), (FAR, 2), (REFL, 2), (MAIN, lv.0)] {
+    let far = if crate::meter::full() { 0 } else { 2 };
+    for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0)] {
         if mask & 1 << pass != 0 {
             let (first, count, base) = models.mesh(part, level);
             if count > 0 {

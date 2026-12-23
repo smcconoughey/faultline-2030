@@ -157,7 +157,7 @@ const kindModel = geo => i => { const uv = geo.attributes.uv; if (!uv) return 0;
 const kindTree = geo => i => (geo.attributes.aMat.getZ(i) > .5 ? 2 : 0);
 
 export function exportModels() {
-  const w = new W(), list = [];
+  const list = [];
   const model = (id, m) => list.push([id, m.meta || {}, m.parts.map(p => [p.name, p.pivot || [0, 0, 0], p.parent, p.geo]), kindModel]);
   const geo = (id, g, kind) => list.push([id, {}, [['body', [0, 0, 0], null, g]], kind]);
   for (const [id, d] of Object.entries(U)) model('u:' + id, unitModel(d));
@@ -181,13 +181,22 @@ export function exportModels() {
     model(id, { meta: m.meta, parts: [...m.parts, { name: 'found', geo: slab }] });
   }
   for (const k of ['bomber', 'cargo', 'jet']) { try { model('plane:' + k, planeModel(k)); } catch { /* not every kind exists */ } }
-  w.raw(Buffer.from('FLM2')); w.u32(list.length); const tris = [0, 0, 0];
+  /* packed as a few separate gzip streams of whole models, so the game can unpack them side by side */
+  const tris = [0, 0, 0], done = [];
   for (const [id, meta, parts, kind] of list) {
     const names = parts.map(p => p[0]), built = parts.map(([name, pivot, parent, g]) => part(name, pivot, parent ? names.indexOf(parent) : -1, g, kind(g))), errs = lodErrors(built);
-    w.str(id); w.str(JSON.stringify(meta)); w.u16(parts.length); for (const e of errs) w.f32(e);
-    for (const p of built) writePart(w, p, errs).forEach((t, k) => tris[k] += t);
+    const m = new W(), n = [0, 0, 0];
+    m.str(id); m.str(JSON.stringify(meta)); m.u16(parts.length); for (const e of errs) m.f32(e);
+    for (const p of built) writePart(m, p, errs).forEach((t, k) => { n[k] += t; tris[k] += t; });
+    done.push({ data: m.out(), verts: built.reduce((a, p) => a + p.verts.length, 0), idx: 3 * (n[0] + n[1] + n[2]) });
   }
-  return { bytes: gzipSync(w.out(), { level: 9 }), count: list.length, tris };
+  const CHUNKS = 4, total = done.reduce((a, d) => a + d.data.length, 0), chunks = Array.from({ length: CHUNKS }, () => []); let at = 0;
+  for (const d of done) { chunks[Math.min(CHUNKS - 1, Math.floor(at / total * CHUNKS))].push(d); at += d.data.length; }
+  const w = new W(), gz = chunks.map(c => gzipSync(Buffer.concat(c.map(d => d.data)), { level: 9 }));
+  w.raw(Buffer.from('FLM2')); w.u32(CHUNKS);
+  chunks.forEach((c, k) => { w.u32(gz[k].length); w.u32(c.reduce((a, d) => a + d.verts, 0)); w.u32(c.reduce((a, d) => a + d.idx, 0)); });
+  for (const g of gz) w.raw(g);
+  return { bytes: w.out(), count: list.length, tris };
 }
 
 const CIV = new Map();
