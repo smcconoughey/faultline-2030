@@ -409,6 +409,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     if !demo {
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
+        crate::soundscape::tick(m);
     }
     let camera = view3d::Camera::orbit(rect, Vec3::new(m.cam.x, m.cam.y, m.cam.z), m.cam.dist, m.cam.yaw, 0.98, 34.0);
     m.world.camera = Some(camera);

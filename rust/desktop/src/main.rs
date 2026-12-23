@@ -31,6 +31,7 @@ mod observe;
 mod replays;
 mod prefs;
 mod props;
+mod soundscape;
 mod soundtrack;
 mod theme;
 mod people;
