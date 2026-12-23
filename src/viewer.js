@@ -44,10 +44,10 @@ const extra = which[0] === 'civ' ? (which[1] && which[1] !== 'x' ? which[1].spli
   : which[0] === 'people' ? which[1].split('+').map(id => U[id] || B[id] || (NAVAL.units[id] ? { id, f: NAVAL.units[id].f, kind: 'x', mk: m => assemble(shipModel({ id, ...NAVAL.units[id] }), m) } : NAVAL.names[id] ? { id, f: id, kind: 'x', mk: m => assemble(navalYardModel({ id: id + '_navalyard', f: id }), m) } : { id, kind: 'x', mk: () => assemble(personModel(+id), wm) }))
   : which[0] === 'misc' ? [{ id: 'chute', kind: 'x', mk: () => assemble(chuteModel(), wm) }, { id: 'bomber', kind: 'x', mk: () => assemble(planeModel('bomber'), wm) }, { id: 'cargo', kind: 'x', mk: () => assemble(planeModel('cargo'), wm) }] : null;
 const list = extra || Object.values(which[0] === 'units' ? U : B).filter(d => !which[1] || d.f === which[1] || which[1].split('+').includes(d.id) || (!d.f && which[1] === 'coalition'));
-const PPL = which[0] === 'people', cols = PPL ? list.length : Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] : 10;
+const PPL = which[0] === 'people', cols = PPL ? list.length : which[0] === 'blds' && which[6] ? +which[6] : Math.ceil(Math.sqrt(list.length * 1.6)), sp = which[2] ? +which[2] : 10;
 list.forEach((d, i) => {
   const f = F[d.f] || F.coalition, mat = makeMat({ paint: f.paint, pat: f.pat, team: COLORS[Math.max(0, Object.keys(F).indexOf(d.f))].hex });
-  const g = d.kind === 'x' ? d.mk(mat) : assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = PPL ? +(which[5] ?? .5) : .6;
+  const g = d.kind === 'x' ? d.mk(mat) : assemble(d.kind === 'bld' ? bldModel(d) : unitModel(d), mat); g.position.set((i % cols - (cols - 1) / 2) * sp, d.fly ? 2.5 : 0, (Math.floor(i / cols) - (Math.ceil(list.length / cols) - 1) / 2) * sp); g.rotation.y = PPL ? +(which[5] ?? .5) : +(which[7] || .6);
   if (which[0] === 'ships' || which[0] === 'airships') { g.rotation.y = which[6] ? +which[6] : 2.2; if (list.length === 1) g.position.set(0, 0, 0); if (which[0] === 'airships') g.position.y = 9; }
   const p = g.userData.parts, el = g.userData.meta.elev; if (el && p.barrel) p.barrel.rotation.x = -el;
   if (p.cargo && which[3] !== 'cargo') p.cargo.visible = false;

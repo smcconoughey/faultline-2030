@@ -1,0 +1,42 @@
+/* pieces shared by the building sets of the different sides */
+import { G, WHT, YEL, ASPH, WOOD, lamp, rod, bar, sheet, tyre } from '../models_bld.js';
+import { HP, PI, TAU } from '../util.js';
+
+export const WF = 0xf1eee4, FLAT = { bevel: 0 }, rect = (w, d) => [[w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [-w / 2, -d / 2]];
+export const oct = r => { const p = []; for (let k = 0; k < 8; k++) { const a = (k + .5) * TAU / 8, q = r / Math.cos(TAU / 16); p.push([Math.cos(a) * q, Math.sin(a) * q]); } return p; };
+export const hex = (r, o = 0) => Array.from({ length: 6 }, (_, k) => { const a = k * TAU / 6 + o; return [Math.cos(a) * r, Math.sin(a) * r]; });
+export const slope = (d, he, rise, q, s = 1) => { const a = Math.atan2(rise, d / 2); return [he + rise + .1 - Math.sin(a) * q, s * Math.cos(a) * q, s * a]; };
+/* four-legged steel tower: thicker members than lattice(), so it reads from far away */
+export function mast(b, h, w0, w1, n, col, t = .07) {
+  const c = [[1, 1], [1, -1], [-1, -1], [-1, 1]], W = y => (w0 + (w1 - w0) * (y / h) ** .82) / 2, at = (q, y) => [q[0] * W(y), y, q[1] * W(y)];
+  for (let i = 0; i < n; i++) { const y0 = h * i / n, y1 = h * (i + 1) / n; for (let k = 0; k < 4; k++) { const p = c[k], q = c[(k + 1) % 4]; bar(b, at(p, y0), at(p, y1), t * 1.7, t * 1.7, col); rod(b, at(p, y1), at(q, y1), t * .5, col, 4); rod(b, at(p, y0), at(q, y1), t * .42, col, 4); rod(b, at(q, y0), at(p, y1), t * .42, col, 4); } }
+}
+/* panelled white radome: r radius, centre at y */
+export function golf(b, r, y, col = 0xf0efe8) {
+  const p = []; for (let i = 0; i <= 10; i++) { const a = -.95 + (HP + .95) * i / 10; p.push([Math.max(.001, Math.cos(a) * r), Math.sin(a) * r]); } b.lathe(p, 0, y, 0, col, { axis: 'y', seg: 26, rough: .4, crease: 1 });
+  for (const a of [-.45, .1, .62, 1.08]) b.torus(Math.cos(a) * r + .004, .018, 0, y + Math.sin(a) * r, 0, 0xb2b6b4, { rx: HP, seg: 26 });
+  for (let k = 0; k < 10; k++) { const q = k * TAU / 10; for (let i = 0; i < 4; i++) { const A = [-.9, -.45, .1, .62, 1.08], a0 = A[i], a1 = A[i + 1], o = (i % 2) * .5 * TAU / 10; for (const d of [-.5, .5]) rod(b, [Math.cos(q + o) * Math.cos(a0) * r * 1.004, y + Math.sin(a0) * r * 1.004, Math.sin(q + o) * Math.cos(a0) * r * 1.004], [Math.cos(q + o + d * TAU / 10) * Math.cos(a1) * r * 1.004, y + Math.sin(a1) * r * 1.004, Math.sin(q + o + d * TAU / 10) * Math.cos(a1) * r * 1.004], .014, 0xb2b6b4, 3); } }
+}
+export function wheelOf(b, r, w, x, y, z, col = 'p') { tyre(b, x, y, z, r, w); b.cyl(r * .5, w * .9, x, y, z, col, { rz: HP, seg: 10 }); b.cyl(r * .16, w * 1.05, x, y, z, 'm', { rz: HP, seg: 6 }); }
+/* runway, taxi line and the four stands: the places the aircraft park must not move */
+export function runway(b, S) {
+  const y = G + .07; b.box(5.4, .06, 15.6, -4.8, G + .03, 0, ASPH, { rough: .85 }); for (let i = 0; i < 6; i++) b.box(.22, .02, 1.3, -4.8, y, -5.6 + i * 2.24, WHT, FLAT); for (const s of [-1, 1]) b.box(.14, .02, 15.3, -4.8 + s * 2.42, y, 0, WHT, FLAT);
+  for (const e of [-1, 1]) { for (let i = 0; i < 8; i++) b.box(.3, .02, 1.0, -4.8 + (i - 3.5) * .56, y, e * 6.95, WHT, FLAT); for (const s of [-1, 1]) b.box(.5, .02, 1.3, -4.8 + s * 1.1, y, e * 4.5, WHT, FLAT); }
+  for (let i = 0; i < 7; i++) { b.box(.12, .12, .12, -7.6, G + .08, -7.2 + i * 2.4, lamp(0xfff0c0), FLAT); b.box(.12, .12, .12, -1.95, G + .08, -7.2 + i * 2.4, lamp(0x60a0ff), FLAT); }
+  b.meta.slots = []; for (let i = 0; i < 4; i++) { const z = -S * .36 + i * S * .24, x = S * .06; b.lathe([[.5, 0], [.72, 0], [.72, .02], [.5, .02]], x, G + .055, z, 't', { axis: 'y', seg: 18 }); b.box(2.4, .02, .1, -.25, y, z, YEL, FLAT); b.box(.12, .02, 1.1, 2.6, y, z, YEL, FLAT); for (const s of [-1, 1]) b.box(1.4, .02, .08, 3.2, y, z + s * 1.75, WHT, FLAT); b.meta.slots.push([x, z, -HP]); }
+  b.box(.1, .02, 15.2, -1.45, y, 0, YEL, FLAT);
+}
+/* folded camouflage net on poles with scrim strips */
+export function camnet(b, w, d, h, o = {}) {
+  const e = o.edge ?? .5, hf = (u, v) => { const m = Math.max(Math.abs(u), Math.abs(v)); return e + (h - e) * (1 - m ** 4) * (.94 + .06 * Math.cos(u * 6.3) * Math.cos(v * 5.2)) + .02 * Math.sin(u * 11 + v * 7); };
+  sheet(b, w, d, hf, [0xffffff, 0, 1, 0, 0, 1, 8], { nx: 12, nz: 9, jag: .03, surf: 'fabric' });
+  for (let i = 0, n = Math.round(w * d * 2.2); i < n; i++) { const u = -.9 + (i * 37 % 29) / 15.6, v = -.9 + (i * 53 % 31) / 16.6; b.box(.2 + (i % 3) * .1, .02, .13 + (i % 2) * .1, u * w / 2, hf(u, v) + .025, v * d / 2, [0x55673a, 0x2c3320, 0x6d7a45, 0x3f4f2b][i % 4], { ry: i * 1.3, rx: v * .3, rz: -u * .3, rough: 1, bevel: 0 }); }
+  for (const [x, z] of [[-.42, -.4], [.42, -.4], [-.42, .4], [.42, .4]]) { b.cyl(.035, h * .86, x * w, h * .43, z * d, WOOD, { seg: 5 }); rod(b, [x * w, h * .7, z * d], [x * w * 1.24, 0, z * d * 1.24], .01, 0xcfc8a8, 3); }
+}
+/* white railing: posts, top rail, one lower rail */
+export function wrail(b, pts, h = .7, col = WF) {
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1], q = pts[i], L = Math.hypot(q[0] - p[0], q[2] - p[2]), a = Math.atan2(q[2] - p[2], q[0] - p[0]), n = Math.max(1, Math.round(L / .75));
+    b.at((p[0] + q[0]) / 2, p[1], (p[2] + q[2]) / 2, -a, () => { b.box(L + .08, .07, .09, 0, h, 0, col, FLAT); for (const k of [.36, .68]) b.box(L, .035, .04, 0, h * k, 0, col, FLAT); for (let j = 0; j <= n; j++) b.box(.06, h, .06, (j / n - .5) * L, h / 2, 0, col, FLAT); });
+  }
+}
