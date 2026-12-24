@@ -87,6 +87,8 @@ struct Known {
     ways: Vec<((i32, i32), i64, Rc<Way>)>,
     /// For vehicles, for infantry.
     land: [Option<Rc<Land>>; 2],
+    /// Per clearance.
+    steps: Vec<(i64, Vec<u16>)>,
 }
 
 impl Known {
@@ -96,6 +98,7 @@ impl Known {
             self.serial = buildings.serial;
             self.ways.clear();
             self.land = [None, None];
+            self.steps.clear();
         }
     }
 }
@@ -146,7 +149,12 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32
                     if k.ways.len() >= KEEP {
                         k.ways.remove(0);
                     }
-                    k.ways.push((at, need, Rc::new(measure(terrain.n as i32, &open, at))));
+                    let n = terrain.n as i32;
+                    if k.steps.iter().all(|s| s.0 != need) {
+                        k.steps.push((need, steps(n, &open)));
+                    }
+                    let known = k.steps.iter().find(|s| s.0 == need).expect("just put there");
+                    k.ways.push((at, need, Rc::new(measure(n, &known.1, at))));
                 }
                 k.ways.last().expect("just put there").2.clone()
             };
@@ -210,9 +218,9 @@ fn parts(n: i32, open: &dyn Fn((i32, i32)) -> bool) -> Land {
     Land { n, part }
 }
 
-/// Same step costs as the path search, spreading out from `goal`. The grid
-/// has a closed rim one cell wide, so neighbours need no bounds checks.
-fn measure(n: i32, open: &dyn Fn((i32, i32)) -> bool, goal: (i32, i32)) -> Way {
+/// Which of the eight steps each cell allows, one bit each, and 256 where a
+/// wall is close. With a closed rim, so neighbours need no bounds checks.
+fn steps(n: i32, open: &dyn Fn((i32, i32)) -> bool) -> Vec<u16> {
     let w = n as usize + 2;
     let mut free = vec![false; w * w];
     for z in 0..n {
@@ -220,6 +228,24 @@ fn measure(n: i32, open: &dyn Fn((i32, i32)) -> bool, goal: (i32, i32)) -> Way {
             free[(z as usize + 1) * w + x as usize + 1] = open((x, z));
         }
     }
+    let mut out = vec![0; w * w];
+    for i in (w + 1)..(w * w - w - 1) {
+        if !free[i] {
+            continue;
+        }
+        let (e, o, s, t) = (free[i + 1], free[i - 1], free[i + w], free[i - w]);
+        let corners = [free[i + w + 1], free[i + w - 1], free[i - w + 1], free[i - w - 1]];
+        let ways = [e, o, s, t, corners[0] && s && e, corners[1] && s && o, corners[2] && t && e, corners[3] && t && o];
+        let tight = !(e && o && s && t && corners == [true; 4]);
+        out[i] = ways.iter().enumerate().fold(u16::from(tight) << 8, |m, (k, w)| m | u16::from(*w) << k);
+    }
+    out
+}
+
+/// Same step costs as the path search, spreading out from `goal`.
+fn measure(n: i32, steps: &[u16], goal: (i32, i32)) -> Way {
+    let w = n as usize + 2;
+    let to = [1, -1, w as isize, -(w as isize), w as isize + 1, w as isize - 1, 1 - w as isize, -1 - w as isize];
     let mut cost = vec![NEVER; w * w];
     // Steps cost at most 21, so a ring of 32 buckets does for a queue.
     let mut ring: [Vec<u32>; 32] = Default::default();
@@ -234,22 +260,14 @@ fn measure(n: i32, open: &dyn Fn((i32, i32)) -> bool, goal: (i32, i32)) -> Way {
             if cost[i] != now {
                 continue;
             }
-            let (e, o, s, t) = (free[i + 1], free[i - 1], free[i + w], free[i - w]);
-            let corner = [free[i + w + 1], free[i + w - 1], free[i - w + 1], free[i - w - 1]];
-            let hug = if e && o && s && t && corner == [true; 4] { 0 } else { 7 };
-            let steps = [
-                (e, i + 1, 10),
-                (o, i - 1, 10),
-                (s, i + w, 10),
-                (t, i - w, 10),
-                (corner[0] && s && e, i + w + 1, 14),
-                (corner[1] && s && o, i + w - 1, 14),
-                (corner[2] && t && e, i - w + 1, 14),
-                (corner[3] && t && o, i - w - 1, 14),
-            ];
-            for (ok, j, step) in steps {
-                let c = now + step + hug;
-                if ok && c < cost[j] {
+            let hug = if steps[i] & 256 == 0 { 0 } else { 7 };
+            for (k, by) in to.iter().enumerate() {
+                if steps[i] >> k & 1 == 0 {
+                    continue;
+                }
+                let j = i.wrapping_add_signed(*by);
+                let c = now + if k < 4 { 10 } else { 14 } + hug;
+                if c < cost[j] {
                     cost[j] = c;
                     ring[(c % 32) as usize].push(j as u32);
                     waiting += 1;
