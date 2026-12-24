@@ -369,6 +369,9 @@ struct OnRoad {
     /// Which way each of the two runs.
     way: [f32; 2],
     other_way: [f32; 2],
+    /// Edge distances if both ran on past their ends.
+    line: f32,
+    other_line: f32,
     /// People cross here.
     cross: bool,
     /// How far the asphalt has worn away, 0 to 1.
@@ -376,11 +379,12 @@ struct OnRoad {
 }
 
 fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
-    let mut f = vec![OnRoad { e: FAR, rank: FAR, lat: 20.0, along: 0.0, kind: 0.0, road: u16::MAX, other: FAR, way: [0.0; 2], other_way: [0.0; 2], cross: false, gone: 0.0 }; size * size];
+    let mut f = vec![OnRoad { e: FAR, rank: FAR, lat: 20.0, along: 0.0, kind: 0.0, road: u16::MAX, other: FAR, way: [0.0; 2], other_way: [0.0; 2], line: FAR, other_line: FAR, cross: false, gone: 0.0 }; size * size];
     let ts = half * 2.0 / size as f32;
     for (ri, r) in list.iter().enumerate() {
         let mut run = 0.0;
-        for s in r.pts.windows(2) {
+        let last = r.pts.len().saturating_sub(2);
+        for (si, s) in r.pts.windows(2).enumerate() {
             let ([ax, az], [bx, bz]) = (s[0], s[1]);
             let l = (bx - ax).hypot(bz - az);
             if l < 0.001 {
@@ -398,6 +402,8 @@ fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
                     if e < -9.0 {
                         continue;
                     }
+                    let past_end = (si == 0 && t <= 0.0) || (si == last && t >= l);
+                    let line = if past_end { r.half - (px * dz - pz * dx).abs() } else { e };
                     let c = &mut f[iz * size + ix];
                     // Asphalt lies over dirt where they meet.
                     let rank = e + r.kind.min(1.0) * 0.7;
@@ -406,13 +412,13 @@ fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
                             (c.e, c.rank) = (e, rank);
                             c.lat = d.copysign(px * dz - pz * dx);
                             c.along = run + t;
-                            c.way = [dx, dz];
+                            (c.way, c.line) = ([dx, dz], line);
                         }
                     } else if rank > c.rank {
-                        let (other, other_way) = if c.e > c.other { (c.e, c.way) } else { (c.other, c.other_way) };
-                        *c = OnRoad { e, rank, lat: d.copysign(px * dz - pz * dx), along: run + t, kind: r.kind, road: ri as u16, other, way: [dx, dz], other_way, cross: false, gone: 0.0 };
+                        let (other, other_way, other_line) = if c.e > c.other { (c.e, c.way, c.line) } else { (c.other, c.other_way, c.other_line) };
+                        *c = OnRoad { e, rank, lat: d.copysign(px * dz - pz * dx), along: run + t, kind: r.kind, road: ri as u16, other, way: [dx, dz], other_way, line, other_line, cross: false, gone: 0.0 };
                     } else if e > c.other {
-                        (c.other, c.other_way) = (e, [dx, dz]);
+                        (c.other, c.other_way, c.other_line) = (e, [dx, dz], line);
                     }
                 }
             }
@@ -483,7 +489,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     drawn.extend(country.lines.iter().filter(|l| l.1 == crate::roadside::Line::Track).map(|l| Road { pts: l.0.iter().step_by(3).chain(l.0.last()).copied().collect(), half: 1.35, kind: -0.9 }));
     let list = drawn;
     let mut field = road_field(&list, size, ld);
-    for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| c.kind >= 0.5 && c.kind < 1.5 && c.other > -5.0) {
+    for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| c.kind >= 0.5 && c.kind < 1.5 && c.other_line > -5.0) {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
         // Bars at a slant would come out ragged.
         let square = (c.way[0] * c.other_way[1] - c.way[1] * c.other_way[0]).abs() > 0.88;
@@ -839,7 +845,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         } else if r.kind > 1.5 {
             // Slabs and lines are gone before a side road comes in.
             1.6 + (r.kind - 1.6) * marks
-        } else if r.cross && b < -1.6 && b > -4.8 {
+        } else if r.cross && b < -1.6 && r.other_line < -1.6 && r.other_line > -4.8 {
             1.3
         } else {
             r.kind * marks
