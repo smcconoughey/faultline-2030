@@ -229,6 +229,9 @@ pub struct UnitSpec {
     pub secondary_aa: bool,
     #[serde(default)]
     pub secondary_ag: bool,
+    /// The second mount is the one for tanks and buildings.
+    #[serde(default)]
+    pub secondary_hard: bool,
     pub splash_milli: i32,
     pub min_range_milli: i32,
     pub burst: u16,
@@ -266,6 +269,7 @@ impl UnitSpec {
             secondary_splash_milli: 0,
             secondary_aa: false,
             secondary_ag: false,
+            secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
             burst: 1,
@@ -300,6 +304,7 @@ impl UnitSpec {
             secondary_splash_milli: 0,
             secondary_aa: false,
             secondary_ag: false,
+            secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
             burst: 1,
@@ -351,7 +356,8 @@ impl UnitSpec {
         let main = self.main_hits(t);
         let beyond = dist_sq > i64::from(self.range_milli).pow(2)
             && self.secondary_range_milli > self.range_milli;
-        if !self.second_hits(t) || (main && !beyond) {
+        let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
+        if !self.second_hits(t) || (main && !beyond && !hard) {
             return *self;
         }
         Self {
@@ -360,7 +366,7 @@ impl UnitSpec {
             reload_ticks: self.secondary_reload_ticks,
             damage_kind: self.secondary_damage_kind,
             splash_milli: self.secondary_splash_milli,
-            min_range_milli: 0,
+            min_range_milli: if hard { self.min_range_milli } else { 0 },
             burst: 1,
             burst_gap_ticks: 0,
             aa: self.secondary_aa,
@@ -484,6 +490,7 @@ impl UnitSpec {
             secondary_splash_milli: (alt["splash"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             secondary_aa: alt["aa"].as_bool().unwrap_or(false),
             secondary_ag: alt["ag"].as_bool().unwrap_or(true),
+            secondary_hard: tactics::has(&alt["hard"]),
         };
         spec.valid().then_some(spec)
     }
@@ -2254,6 +2261,9 @@ impl Game {
                         if order == Order::Idle || smart {
                             entity.mission = None;
                         }
+                        if let Some(f) = self.fleets.get_mut(&owner) {
+                            f.posts.remove(&id);
+                        }
                         entity.resume = None;
                         entity.leash = None;
                         entity.path.clear();
@@ -2699,11 +2709,15 @@ impl Game {
         }
         if let Some(bw) = unit_def["bw"].as_f64() {
             let (cap, used) = self.bandwidth(owner);
-            // A robotic force may outgrow its network: the extra units fight
-            // unlinked (see `fleet.rs`).
-            if used + bw as i32 > cap && !self.smart(owner) {
-                self.events.push(GameEvent::NoBandwidth { owner });
-                return Err(GameError::InvalidCommand);
+            // A robotic force may outgrow its network: the extra units only
+            // defend (see `fleet.rs`).
+            if used + bw as i32 > cap {
+                if self.choice(owner) != Some("auto") {
+                    self.events.push(GameEvent::NoBandwidth { owner });
+                }
+                if !self.smart(owner) {
+                    return Err(GameError::InvalidCommand);
+                }
             }
         }
         if json_truthy(&unit_def["jet"])
@@ -4008,7 +4022,7 @@ impl Game {
                                         let guided = excal > 0 && {
                                             entity.tac.shells = entity.tac.shells.wrapping_add(1);
                                             entity.tac.shells % excal == 0
-                                        };
+                                        } || weapon.secondary_hard && weapon.burst == 1;
                                         let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
@@ -4458,10 +4472,9 @@ impl Game {
                         }
                         let d = catalog.building(id)?;
                         let n = |k: &str| d[k].as_f64().unwrap_or(0.0);
-                        // Data centers go dark with the grid.
-                        if n("grid") > 0.0 && self.players[e.owner].low_power {
-                            return None;
-                        }
+                        // Data centers throttle down with the grid.
+                        let p = &self.players[e.owner];
+                        let grid = if n("grid") > 0.0 && p.low_power { f64::from(p.power) / f64::from(p.power_use.max(1)) } else { 1.0 };
                         // Mines pay for each worker underground.
                         // Gas stations share one bonus for every oil site
                         // held, however many stations there are.
@@ -4487,7 +4500,7 @@ impl Game {
                             return None;
                         }
                         let k = handicap.get(e.owner).map_or(1000, |h| h.1);
-                        pay * k as f64 / 1000.0
+                        pay * grid * k as f64 / 1000.0
                     } else {
                         if !matches!(e.order, Order::Idle) || !e.path.is_empty() || e.emp_ticks > 0 {
                             return None;
