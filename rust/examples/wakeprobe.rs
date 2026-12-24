@@ -1,6 +1,12 @@
 //! A full table of bots on an island map (Wake by default) with a landing report:
 //! `cargo run --release --example wakeprobe [level] [minutes] [seed] [map] [faction for every seat]`.
 use faultline_core::*;
+/// Milliseconds of processor time so far, whatever else the machine does.
+fn cpu() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/schedstat").unwrap_or_default();
+    s.split(' ').next().and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0) / 1e6
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let level: u8 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2);
@@ -24,11 +30,14 @@ fn main() {
     let start = std::time::Instant::now();
     let (mut craft, mut loaded, mut landed) = ([0; 8], [0; 8], [0; 8]);
     let mut ships: std::collections::BTreeSet<EntityId> = Default::default();
+    let mut took = Vec::new();
     while !g.over && g.tick < 30 * 60 * minutes {
+        let t = cpu();
         for p in 0..n {
             g.ai_step(p, level).unwrap();
         }
         g.step();
+        took.push(cpu() - t);
         for e in g.drain_events() {
             match e {
                 GameEvent::UnitProduced { owner, unit_id, .. } if catalog.unit(&unit_id).is_some_and(|d| d["deck"] == 1) => craft[owner] += 1,
@@ -75,6 +84,10 @@ fn main() {
                 loaded,
                 landed
             );
+            took.sort_by(f64::total_cmp);
+            let part = |k: f64| took[((took.len() - 1) as f64 * k) as usize];
+            println!("     step ms: middle {:.1}, 99% {:.1}, slowest {:.1}", part(0.5), part(0.99), part(1.0));
+            took.clear();
             let held = |p: usize| g.objectives.iter().filter(|o| o.owner == Some(p)).map(|o| o.kind.id()).collect::<Vec<_>>();
             println!("     held {:?} points {:?}", (0..n).map(held).collect::<Vec<_>>(), g.vp);
         }

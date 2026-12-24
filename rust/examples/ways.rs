@@ -1,6 +1,12 @@
 //! Drives a dozer from every start to every other start and site and says
 //! who never got there: `cargo run --release --example ways [map]`.
 use faultline_core::*;
+/// Milliseconds of processor time so far, whatever else the machine does.
+fn cpu() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/schedstat").unwrap_or_default();
+    s.split(' ').next().and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0) / 1e6
+}
+
 fn main() {
     let map = std::env::args().nth(1).unwrap_or("sanfrancisco".into());
     let n = data::GameCatalog::embedded().map(&map).map_or(8, |m| m["players"].as_u64().unwrap() as usize);
@@ -18,9 +24,9 @@ fn main() {
         let gap = |g: &Game, u: &EntityId| g.entities.get(u).map_or(-1.0, |e| f64::hypot((e.x - x) as f64, (e.z - z) as f64) / 1000.0);
         let mut there = vec![0.0; n];
         while !g.over && g.tick < 30 * 420 && there.iter().any(|t| *t == 0.0) {
-            let t = std::time::Instant::now();
+            let t = cpu();
             g.step();
-            slowest = slowest.max(t.elapsed().as_secs_f64() * 1e3);
+            slowest = slowest.max(cpu() - t);
             for (i, u) in us.iter().enumerate() {
                 if there[i] == 0.0 && gap(&g, u) < 30.0 {
                     there[i] = g.tick as f64 / 30.0;
