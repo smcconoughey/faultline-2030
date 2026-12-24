@@ -940,18 +940,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     m.world.fx.razed(&how);
                 } else if ship {
                     m.world.fx.founder(id, Vec3::new(x, 0.0, z), rot, model);
+                } else if alt > 0.5 && !building {
+                    let (vx, vz) = v.map_or((0.0, 0.0), |v| v.fl.vel);
+                    m.world.fx.downed(Vec3::new(x, gy + alt, z), alt, Vec3::new(vx, 0.0, vz), size, rot, model);
                 } else {
                     m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model);
                 }
                 if building {
                     m.world.strikes.felt(x, z, size * 1.6);
-                }
-                // Aircraft come down: the wreck lies on the ground below.
-                if alt > 0.5 {
-                    if let Some(w) = m.world.fx.wrecks_mut().last_mut().filter(|w| (w.p.x - x).abs() < 0.01 && (w.p.z - z).abs() < 0.01) {
-                        w.p.y = gy;
-                        w.fall = alt;
-                    }
                 }
             }
             _ => {}
@@ -1872,8 +1868,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = 0.42 + 0.12 * cool;
             inst.tint = [k, k * 0.95, k * 0.9, 0.0];
             inst.dust = [0.33, 0.27, 0.2, 0.0];
-            let (yaw, dive, roll) = w.tumble();
-            let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - 0.06)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, 0.04 - dive, w.skew * 0.06 + roll));
+            let (dive, roll) = w.tumble();
+            let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - 0.06)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot, 0.04 + dive, w.skew * 0.06 + roll));
             let base = lies * Mat4::from_scale(Vec3::splat(sc));
             push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),

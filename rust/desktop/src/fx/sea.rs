@@ -393,7 +393,7 @@ impl Fx {
             self.wrecks.remove(0);
         }
         let sea = Some(Sinking { form, span, trim, list, way, fires, foam: 0.0, oil: 0 });
-        self.wrecks.push(Wreck { r: s, p, rot, age: 0.0, model, skew: 0.0, sea, scrap: false, fall: 0.0, vy: 0.0, toss: None, seed: self.rnd(0.0, 0.99) });
+        self.wrecks.push(Wreck { r: s, p, rot, age: 0.0, model, skew: 0.0, sea, scrap: false, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss: None, seed: self.rnd(0.0, 0.99) });
     }
 
     /// What fell out of the sky into the water floats for a moment, then goes.

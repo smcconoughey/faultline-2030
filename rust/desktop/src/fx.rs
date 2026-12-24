@@ -240,6 +240,9 @@ pub struct Wreck {
     /// Height it still has to fall (shot out of the air), and how fast.
     pub fall: f32,
     vy: f32,
+    /// The way it was going then, and how fast it spins.
+    way: Vec3,
+    spin: f32,
     /// A turret thrown off: where it is from its ring, its flight, its tumble.
     toss: Option<(Vec3, Vec3, f32)>,
     seed: f32,
@@ -260,10 +263,11 @@ impl Wreck {
     pub fn moving(&self) -> f32 {
         if self.fall > 0.0 || self.sea.is_some() || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) { 0.8 } else { 0.0 }
     }
-    /// How it hangs while it falls out of the sky.
-    pub fn tumble(&self) -> (f32, f32, f32) {
-        let k = (self.fall / 3.0).min(1.0) * self.age;
-        (k * 2.6 * (self.seed - 0.5).signum(), -0.7 * k.min(1.0), (self.seed - 0.5) * k * 3.0)
+    /// How far its nose is down and how far it leans while it falls out of the sky.
+    pub fn tumble(&self) -> (f32, f32) {
+        let k = (self.fall / 3.0).min(1.0);
+        let dive = self.vy.atan2(self.way.length().max(5.0)).min(1.0);
+        (k * dive, (self.seed - 0.5).signum() * k * (self.age * 1.3).min(1.0))
     }
 }
 
@@ -953,7 +957,37 @@ impl Fx {
             self.wrecks.remove(0);
         }
         let toss = (self.rnd(0.0, 1.0) < 0.55).then(|| (Vec3::ZERO, self.out() * self.rnd(1.6, 3.6) + Vec3::Y * self.rnd(7.0, 11.0), 0.0));
-        self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, sea: None, scrap: false, fall: 0.0, vy: 0.0, toss, seed: self.rnd(0.0, 0.99) });
+        self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, sea: None, scrap: false, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss, seed: self.rnd(0.0, 0.99) });
+    }
+
+    /// An aircraft shot down at `p`, `alt` over the ground, going `way`: it
+    /// burns and falls on along its path.
+    pub fn downed(&mut self, p: Vec3, alt: f32, way: Vec3, size: f32, rot: f32, model: Option<String>) {
+        let way = way.clamp_length_max(18.0);
+        self.star(p, size * 2.0, 0.1, [1.0, 0.82, 0.52]);
+        for _ in 0..3 {
+            let v = way * 0.45 + self.any() * 1.6;
+            let l = self.rnd(0.55, 0.85);
+            self.fire(p + self.any() * size * 0.3, v, l, size * 0.75, size * 1.7, 1.25, 0.5, 1.0);
+        }
+        for _ in 0..2 {
+            let v = way * 0.3 + self.any() * 0.6 + Vec3::Y;
+            let l = self.rnd(2.6, 3.6);
+            self.soot(p + self.any() * size * 0.3, v, l, size * 0.8, size * 1.9, 0.18, 0.75, 1.1);
+        }
+        self.shower(p, Vec3::Y, size * 4.0, 14.0, 1.4);
+        for _ in 0..self.few(p, 5.0) {
+            let v = way * 0.7 + self.any() * 5.0 + Vec3::Y * 2.0;
+            let s = self.rnd(0.18, 0.36);
+            self.put(Kind::Chunk, p, v, 5.0, s, s, [0.15, 0.14, 0.135], 1.0, -12.0, 0.1, self.rnd(0.4, 1.6));
+        }
+        if self.wrecks.len() >= MAX_WRECKS {
+            self.wrecks.remove(0);
+        }
+        let seed = self.rnd(0.0, 0.99);
+        // Without its tail rotor a hovering one spins; a fast one rolls over.
+        let spin = (seed - 0.5).signum() * if way.length() > 7.0 { 0.4 } else { 3.2 };
+        self.wrecks.push(Wreck { r: size * 0.65, p: Vec3::new(p.x, p.y - alt, p.z), rot, age: 0.0, model, skew: self.rnd(-0.9, 0.9), sea: None, scrap: false, fall: alt, vy: 0.0, way, spin, toss: None, seed });
     }
 
     /// A body hits the ground.
@@ -1541,18 +1575,27 @@ impl Fx {
         for w in &mut wrecks {
             w.age += dt;
             if w.fall > 0.0 {
-                // Shot out of the air: down it comes, burning.
-                w.vy += 11.0 * dt;
-                w.fall -= w.vy * dt;
+                // Shot out of the air: on along its path, steeper and steeper, burning.
+                w.vy += 9.0 * dt;
+                let high = w.p.y + w.fall - w.vy * dt;
+                w.p += w.way * dt;
+                w.way *= 1.0 - 0.4 * dt;
+                w.rot += w.spin * dt;
+                w.p.y = ground(w.p.with_y(high));
+                w.fall = high - w.p.y;
                 let q = w.p + Vec3::Y * w.fall.max(0.0);
-                self.lay(2 << 40 | (w.seed * 1e9) as u64, q, Look { w: (1.2, 3.8), life: 2.6, a: 0.8, ..SOOT });
+                self.lay(2 << 40 | (w.seed * 1e9) as u64, q, Look { c: [0.15, 0.13, 0.115], w: (1.3, 4.0), life: 4.2, a: 0.9 });
+                // Fire streaming off it.
+                let back = (Vec3::Y * w.vy - w.way).normalize_or(Vec3::Y) * 5.0;
+                self.now.push(Sprite { pos: [q.x, q.y, q.z, 2.3], col: [1.05, 0.0, 0.5, 1.0], axis: [back.x, back.y, back.z, 17.0], side: [0.0, 0.3 + 0.1 * (w.age * 17.0).sin(), 0.0, w.seed] });
                 if w.fall <= 0.0 {
                     w.fall = 0.0;
                     if self.at_sea(w.p) {
                         self.ditch(w);
                     } else {
-                        self.he(w.p, 3.6, 3);
+                        self.he(w.p, (w.r * 1.7).clamp(1.8, 3.6), 3);
                     }
+                    w.age = 0.0;
                 }
             }
             if let Some((o, v, a)) = &mut w.toss {
