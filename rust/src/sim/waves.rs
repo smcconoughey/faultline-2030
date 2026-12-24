@@ -170,11 +170,8 @@ impl Game {
 
     /// Which sites soldiers can walk to from `home`.
     pub(super) fn bot_walks(&self, home: (i32, i32)) -> BTreeMap<u32, bool> {
-        let way = self.terrain.as_ref().and_then(|t| {
-            let grid = BuildingGrid::new(Some(t), &self.entities);
-            Some((t, ways::to(t, &grid, t.world_cell(home.0, home.1), true)?))
-        });
-        let walks = |o: &Objective| way.as_ref().is_none_or(|(t, w)| w.reaches(t.world_cell(o.x, o.z)));
+        let grid = BuildingGrid::new(self.terrain.as_ref(), &self.entities);
+        let walks = |o: &Objective| self.terrain.as_ref().is_none_or(|t| ways::joined(t, &grid, t.world_cell(home.0, home.1), t.world_cell(o.x, o.z), true));
         self.objectives.iter().map(|o| (o.id, walks(o))).collect()
     }
 

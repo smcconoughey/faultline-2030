@@ -210,7 +210,7 @@ fn sidewalk(e: f32, aa: f32, tone: f32, soil: vec3<f32>, sand: bool, green: bool
 
 // The photo at two scales, turned against each other so it never tiles, and
 // one normal map up close.
-fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: bool) -> Lay {
+fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: f32) -> Lay {
   let sc = g.tints[l].w;
   let s2 = sc * 0.29;
   let m = mat2x2<f32>(0.8, 0.6, -0.6, 0.8);
@@ -220,10 +220,10 @@ fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: bool) -> Lay {
   o.a = mix(fine, wide, 0.38) * g.tints[l].rgb;
   o.n = vec2(0.0);
   o.r = 0.86;
-  if (near) {
+  if (near > 0.0) {
     let n = textureSampleGrad(t_ln, s_rep, uv * sc, l, dx * sc, dy * sc).rgb;
-    o.n = n.xy - 0.5;
-    o.r = n.z;
+    o.n = (n.xy - 0.5) * near;
+    o.r = mix(0.86, n.z, near);
   }
   return o;
 }
@@ -249,7 +249,7 @@ struct Rock { a: vec3<f32>, p: vec3<f32>, r: f32, shelf: f32 };
 
 // Layered rock: beds of uneven thickness and tone, hard ones standing out as
 // shelves with a dark undercut below, runnels down the face.
-fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f32>, na: vec4<f32>, near: bool) -> Rock {
+fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f32>, na: vec4<f32>, near: f32) -> Rock {
   let y = wp.y + (na.g - 0.5) * 1.5 + sin(wp.x * 0.05 + wp.z * 0.04) * 0.8;
   let thick = 1.35;
   let k = y / thick + 0.3 * sin(y * 1.7);
@@ -395,7 +395,8 @@ fn mirrored(i: TV) -> vec4<f32> {
   let nb = nz(p, gx.xz, gy.xz, 0.37);
   let wn = normalize(i.n);
   let v = normalize(g.eye.xyz - wp);
-  let near = dist < 175.0;
+  // Relief thins out with distance; cut off, it leaves a line across the view.
+  let near = smoothstep(175.0, 115.0, dist);
   let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
   let is_sand = g.cover.x > 2.5 && g.cover.x < 3.5;
   let green = !is_snow && !is_sand;
@@ -433,8 +434,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     } else {
       // Grass thins and dries out before it gives way.
       col = mix(col, vec3(lumi(col)) * vec3(1.5, 1.22, 0.55), smoothstep(0.02, 0.4, sp.r) * 0.45 * f32(green));
-      // Soil under temperate grass is grey-brown, not ochre.
-      let soil = mix(q.a, vec3(lumi(q.a)) * vec3(1.13, 1.0, 0.8), 0.5 * f32(green));
+      // Soil under temperate grass is olive-brown: greyer, and the sky turns
+      // it mauve.
+      let soil = mix(q.a, vec3(lumi(q.a)) * vec3(1.06, 1.0, 0.64), 0.6 * f32(green));
       col = mix(col, soil * mix(1.0, 0.82, bed), w);
       pn = mix(pn, q.n * 1.15, w);
       rg = mix(rg, q.r, w);
@@ -813,12 +815,12 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let fr = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
   // Pale over the sand, the biome's own colour, then dark where it drops off.
   let sb = textureSampleLevel(t_land, s_clamp, p / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0);
-  let off = smoothstep(0.45, 1.1, bed) * step(sb.z, -30.0);
+  let off = smoothstep(0.45, 1.1, bed) * smoothstep(-36.0, -39.0, sb.z);
   let band = mix(depth, sb.x + max(out_m, 0.0) * 0.1, off) + (c1.r - 0.5) * 0.5;
   var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * mix(0.9, 1.35, sea), g.shallow.rgb, smoothstep(0.0, 0.9, band));
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
   col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band));
-  col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), sb.y * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
+  col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), clamp(sb.y, 0.0, 1.0) * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   // Ripples show from straight above too: lit on the side facing the sun.
@@ -880,11 +882,11 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     let up = max(
       max(textureSampleLevel(t_h, s_clamp, uv + o.xz, 0.0).r, textureSampleLevel(t_h, s_clamp, uv + o.yz, 0.0).r),
       max(textureSampleLevel(t_h, s_clamp, uv + o.zx, 0.0).r, textureSampleLevel(t_h, s_clamp, uv + o.zy, 0.0).r));
-    runs *= smoothstep(0.55, 0.1, 6.0 - up * 12.0);
+    runs *= smoothstep(0.3, -0.15, 6.0 - up * 12.0);
   }
   let swash = 0.16 + 0.1 * sin(t * 0.8 + big.r * 40.0);
   let edge = smoothstep(swash + 0.1, swash - 0.06, depth + (c2.b - 0.5) * 0.16);
-  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.75, 0.0, 1.0) * (1.0 - haze) * sea;
+  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.4, 0.0, 1.0) * (1.0 - haze) * sea;
   col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.72 * g.fine.y), foam * 0.8);
   let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)), foam);
   // Mist lies thin on the water, or it turns to milk.

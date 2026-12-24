@@ -49,7 +49,7 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
   let gone = dg.z - dg.x + mix((nb.b - 0.5) * 0.34 + (k.y - 0.5) * 0.2, (h31(vec3(cell, 3.0)) - 0.5) * 0.34, hard);
   o.open = dg.z > 0.05 && gone > 0.0;
 
-  let q = lay(1, p, dx, dy, dist < 175.0);
+  let q = lay(1, p, dx, dy, smoothstep(175.0, 115.0, dist));
   let grey = vec3(lumi(q.a));
   var earth: vec3<f32>;
   var path: vec3<f32>;
@@ -84,7 +84,7 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
     if (some > 0.01) {
       let big = shard(p, 1.25, 0.42);
       let bits = shard(p + vec2(7.3, 2.1), 3.1, 0.3);
-      let stone = lay(5, p, dx, dy, false).a * 0.8;
+      let stone = lay(5, p, dx, dy, 0.0).a * 0.8;
       let shade = max(big.z * (1.0 - big.x), bits.z * (1.0 - bits.x));
       earth = earth * (1.0 - 0.55 * shade * some);
       earth = mix(earth, stone * bits.y, bits.x * some);
