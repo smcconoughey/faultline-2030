@@ -845,9 +845,9 @@ impl Match {
         let g = self.src.game();
         let hit = g.entities.values().find(|e| {
             e.owner == me
-                // Hits carry the tick they fell in; the clock has moved on since.
+                // The clock has moved on since the hit, by a few ticks if several came at once.
                 && e.hit_at > 0
-                && e.hit_at + 1 == tick
+                && tick <= e.hit_at + 5
                 && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
         });
         if let Some((x, z, building)) = hit.map(|e| (e.x, e.z, e.kind == faultline_core::EntityKind::Building)) {
