@@ -510,11 +510,13 @@ export const CITY_PROPS = { gg_tower: ggTower, bay_tower: bayTower };
 
 const CITY = { terrace: [18, 10, terrace], flats: [12, 11, flats], high1: [14, 12, high1], high2: [12, 12, high2], high3: [16, 12, high3],
   pyramid: [14, 14, pyramid], ferry: [26, 9, ferry], cityhall: [20, 14, cityhall], coit: [7, 7, coit], cellhouse: [26, 11, cellhouse], palace: [14, 14, palace], sutro: [10, 10, sutro] };
+/* foundations: the wall below the ground floor that shows where a street drops away */
+const FOOT = { terrace: ring(17.6, 6.4, 0, -.67), flats: ring(11.2, 8.25, 0, -.2), high1: ring(12.5, 10.2), high2: cut(10, 10, 2.9), high3: ring(14.6, 10.4), pyramid: cut(13.3, 13.3, 1.4), ferry: ring(25.7, 8.7), cityhall: ring(19.7, 13.5), coit: cut(6.7, 6.7, 1.2), cellhouse: ring(25.7, 10.7), palace: ngon(6.8, 16), sutro: ngon(4.8, 9) };
 const made = new Map();
 export const isCity = type => type in CITY;
 export function cityModel(type, seed) {
   const v = seed % 4, k = type + v; let m = made.get(k); if (m) return m;
-  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type]; fn(kit(b, v, type.length * 31 + type.charCodeAt(0)), v);
+  const b = new MB(0x3a3a3a, 2.2), [, , fn] = CITY[type], K = kit(b, v, type.length * 31 + type.charCodeAt(0)); fn(K, v); K.G.prism(FOOT[type], -2.4, .02, 0x7a756b, { top: null });
   m = b.build(); m.meta.h = 5; made.set(k, m); return m;
 }
 
