@@ -703,7 +703,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
     let team = m.team();
     let ally = |o: usize| g.players.get(o).is_some_and(|p| p.team == team);
     let mine = |o: usize| o == me;
-    let building = |id: &str| cat::cat().building(id).filter(|d| !cat::earthwork(d));
+    let building = |id: &str| cat::cat().building(id).filter(|d| !cat::earthwork(d) && d["role"] != "civ");
     let place = |id: &EntityId| g.entities.get(id).map(|e| (e.x, e.z));
     let when = match ev {
         GameEvent::EntityDestroyed { id, owner, building: true, catalog_id, at, .. } if mine(*owner) => {
@@ -834,7 +834,7 @@ pub fn watch(m: &mut Match) {
         .entities
         .values()
         .filter(|e| e.owner != me && e.kind == EntityKind::Building && hit(e) && g.players.get(e.owner).is_some_and(|p| p.team == team))
-        .filter(|e| !cat::def_of(e).is_some_and(cat::earthwork))
+        .filter(|e| !cat::def_of(e).is_some_and(|d| cat::earthwork(d) || d["role"] == "civ"))
         .map(|e| (e.owner, (e.x, e.z)))
         .collect();
     // The superweapon's power, once its building stands and it has charged.

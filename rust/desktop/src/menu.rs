@@ -2307,7 +2307,7 @@ pub fn match_overlays(
             let (win, watch) = (e.win, e.can_watch);
             career.finish(m, win && !watch, false);
         }
-        if m.overlay == Overlay::None && !(m.ended.as_ref().is_some_and(|e| e.can_watch && e.at.elapsed() > Duration::from_secs(3600))) {
+        if m.overlay == Overlay::None && !(m.ended.as_ref().is_some_and(|e| e.can_watch && m.spectate)) {
             return crate::debrief::end_screen(ui, &p, m, art, career, screen);
         }
     }

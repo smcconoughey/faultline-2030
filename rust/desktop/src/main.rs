@@ -926,9 +926,9 @@ impl Match {
             if (building && cat::earthwork(d)) || (!building && d["role"].is_null()) {
                 continue;
             }
-            // A lone gun out in the field is not the base.
-            let homely = |o: &faultline_core::Entity| far(o, e.x, e.z) < 45_000.0 && cat::def_of(o).is_some_and(|d| !cat::guard(d) && !cat::earthwork(d));
-            let base = |known: bool| known || (building && (!cat::guard(d) || g.entities.values().filter(own).any(homely)));
+            // A lone gun out in the field is not the base, nor is a house with our men in it.
+            let homely = |o: &faultline_core::Entity| far(o, e.x, e.z) < 45_000.0 && cat::def_of(o).is_some_and(|d| !cat::guard(d) && !cat::earthwork(d) && d["role"] != "civ");
+            let base = |known: bool| known || (building && d["role"] != "civ" && (!cat::guard(d) || g.entities.values().filter(own).any(homely)));
             let (news, base) = match self.raids.iter_mut().find(|r| far(e, r.x, r.z) < NEAR) {
                 Some(r) => {
                     let was = r.base;

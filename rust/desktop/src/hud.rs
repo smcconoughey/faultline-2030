@@ -3216,6 +3216,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if seats > 0 && o.owner == m.me {
             let inside = g.occupants(o);
             let mut cx = data.left();
+            let step = 50f32.min((data.width() + 4.0) / inside.len().max(1) as f32);
             if inside.is_empty() {
                 txt("Empty", font(W::Regular, 11.0), dim).paint(p, pos2(cx, y), Align2::LEFT_TOP);
                 y += 16.0;
@@ -3223,7 +3224,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 let mut out = None;
                 for uid in inside {
                     let Some(u) = g.entities.get(&uid) else { continue };
-                    let cr = Rect::from_min_size(pos2(cx, y), Vec2::new(46.0, 36.0));
+                    let cr = Rect::from_min_size(pos2(cx, y), Vec2::new(step - 4.0, 36.0));
                     let resp = ui.interact(cr, ui.scope_id().with(("ci", uid)), Sense::click());
                     let ud = cat::def_of(u);
                     p.rect_filled(cr, 5.0, hex(0x05080b));
@@ -3234,12 +3235,12 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(cr.width() * k, 3.0)), 0.0, theme::hp_col(k));
                     let nb = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 11.0), cr.max);
                     p.rect_filled(nb, 0.0, hexa(0x000000aa));
-                    txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(44.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
+                    txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(step - 6.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
                     theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::line() });
                     if resp.clicked() {
                         out = Some(uid);
                     }
-                    cx += 50.0;
+                    cx += step;
                 }
                 if let Some(u) = out {
                     let carrier = o.id;
@@ -3284,9 +3285,11 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if let Some(d) = d.filter(|_| (seats == 0 || o.owner != m.me) && (o.production.is_empty() || o.owner != m.me)) {
             let line = font(W::Regular, 12.0).size * 1.38;
             let foot = chips.len().div_ceil(3) as f32 * 21.0;
-            let rows = ((data.bottom() - y - foot) / line).floor().clamp(1.0, 4.0) as usize;
-            let dt = txt(cat::s(d, "desc"), font(W::Regular, 12.0), dim).width(data.width()).rows(rows);
-            y = dt.paint(p, pos2(data.left(), y), Align2::LEFT_TOP).bottom() + 4.0;
+            let rows = ((data.bottom() - y - foot) / line).floor().min(4.0) as usize;
+            if rows > 0 {
+                let dt = txt(cat::s(d, "desc"), font(W::Regular, 12.0), dim).width(data.width()).rows(rows);
+                y = dt.paint(p, pos2(data.left(), y), Align2::LEFT_TOP).bottom() + 4.0;
+            }
         }
         let mut cx = data.left();
         for (label, val) in &chips {

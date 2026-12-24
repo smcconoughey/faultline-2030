@@ -476,6 +476,8 @@ impl Lights {
             }
             fresh.push((c.id, start(lamps, over.into_iter().filter(|o| o.1 > 1).map(|o| o.0).collect())));
         }
+        // Wire, turrets and the like neither shine nor throw a shadow.
+        fresh.retain(|f| !f.1.lamps.is_empty() || !f.1.walls.is_empty());
         // Many at once is a map being opened or the fog lifting: they are on already.
         let all = opened || fresh.len() > 16;
         for (id, mut y) in fresh {
