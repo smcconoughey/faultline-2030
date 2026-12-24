@@ -1650,6 +1650,13 @@ impl Fx {
             out.sort_by(|a, b| k(b).total_cmp(&k(a)));
             out.truncate(32);
         }
+        // In the dark a fire is seen by what it lights, a street away.
+        if self.night {
+            for (lp, lc) in &mut out {
+                lp[3] *= 1.3;
+                *lc = lc.map(|v| v * 1.5);
+            }
+        }
         out
     }
 

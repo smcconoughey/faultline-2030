@@ -235,7 +235,7 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
   let a = max(rough * rough, 0.02);
   let a2 = a * a;
   let ndv = max(dot(n, v), 1e-3);
-  var acc = lamps;
+  var acc = vec3(0.0);
   for (var k = 0u; k < cnt; k++) {
     let lp = g.lights[k];
     let to_l = lp.xyz - wp;
@@ -263,7 +263,8 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
     let fr = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
     acc += (diff / PI + fr * spec_d * vis * 0.85) * rad * ndl;
   }
-  return acc;
+  // Many fires close together level off instead of bleaching the street.
+  return lamps + acc / (1.0 + 0.4 * g.fine.y * max(acc.r, max(acc.g, acc.b)));
 }
 
 // Omnidirectional scattering of nearby fire/explosion lights inside volumetric smoke clouds.
@@ -1452,7 +1453,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
-  o.glow = acc * min(1.0, mix(6.0, 2.2, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  o.glow = acc * min(1.0, mix(6.0, 3.0, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
