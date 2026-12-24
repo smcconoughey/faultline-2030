@@ -1388,7 +1388,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var soil = 0.0;
   var slab = 0.0;
-  if (over < 1.15 && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
+  if (over < select(0.8625, 1.15, building || site) && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
     // Ragged with the ground where it stands, with the hull on what drives.
     let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
     let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
