@@ -1352,7 +1352,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
             // A few pixels of cloth are lost in the dark where a hull is not.
             if dark && mk == "inf" {
-                inst.tint = [1.9, 1.9, 1.9, inst.tint[3]];
+                inst.tint = [1.6, 1.6, 1.6, inst.tint[3]];
             }
         }
         if let Some(c) = &e.construction {
@@ -2667,10 +2667,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let theirs = o.owner.is_none_or(|p| g.players[p].team != my_team);
         let k = if taking && theirs { 0.9 } else if crate::prefs::get().badges { high } else { 0.0 };
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
-        let Some(at) = camera.project(Vec3::new(x, ground(g, x, z) + 7.0, z)).filter(|p| k > 0.0 && rect.contains(*p)) else { continue };
+        let Some(at) = camera.project(Vec3::new(x, ground(g, x, z) + 5.0, z)).filter(|p| k > 0.0 && rect.contains(*p)) else { continue };
         let mut p = painter.clone();
         p.set_opacity(k);
-        crate::sites::mark(&p, o.kind, at, crate::sites::mark_size(o.kind) * 1.5, crate::sites::holder(m, o).1);
+        // Clear of the capture bar.
+        let size = crate::sites::mark_size(o.kind) * 1.8;
+        let at = at - Vec2::new(0.0, size + 7.0);
+        crate::sites::mark(&p, o.kind, at, size, crate::sites::holder(m, o).1);
     }
 
     for site in &g.objectives {
