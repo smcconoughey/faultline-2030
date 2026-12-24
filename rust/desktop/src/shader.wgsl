@@ -736,7 +736,7 @@ struct ModelOut {
     tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
   }
   // Team paint: flat, brushed on by hand and bleached by the sun.
-  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, select(0.82, 0.66, mode > 2.5 && mode < 3.5));
+  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, select(0.86, 0.76, mode > 2.5 && mode < 3.5));
   let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
   let tpaint = mix(t_base * 0.62, mix(t_base, vec3(lumi(t_base) + 0.03), 0.3) * 0.95, worn);
   tn = mix(tn, tpaint, i.mat.x);
@@ -855,7 +855,7 @@ struct ModelOut {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
-  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65);
+  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * i.mat.x));
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
   if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {
     let frost = smoothstep(0.12, 0.85, i.obj.y) * (0.45 + 0.3 * wr);
@@ -881,7 +881,7 @@ struct ModelOut {
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
     let k = clamp(wall * smoothstep(0.45, 0.8, run) * mix(0.3, 0.55, built) + low * wall * 0.35 + corner * 0.6
-      + built * (1.0 - wall) * 0.42 * smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0)), 0.0, 0.85);
+      + built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y) * smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0)), 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
@@ -896,7 +896,7 @@ struct ModelOut {
     if (kind < 1.5) {
       let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
-      albedo = mix(albedo, snow_col, k * 0.66);
+      albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
       rough = mix(rough, 0.78, k);
     } else if (kind < 2.5) {
       let q = i.w.xyz * 3.1;
@@ -908,7 +908,8 @@ struct ModelOut {
       albedo = mix(albedo, c, clamp(leaf * flat_up + foot * 0.25 * step(0.55, h31(floor(i.w.xyz * 4.0))), 0.0, 1.0));
     } else if (kind < 3.5) {
       let k = clamp(flat_up * (0.25 + 0.6 * lying) + foot * 0.75, 0.0, 1.0) * (0.5 + 0.5 * amt);
-      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.58);
+      // Colours get swept: whose it is has to show.
+      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.42 * (1.0 - 0.8 * i.mat.x));
       rough = mix(rough, 0.92, k);
     } else if (kind < 4.5) {
       let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;

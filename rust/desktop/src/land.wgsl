@@ -465,8 +465,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       if (is_snow) {
         c = mix(c, l0.a * 0.94, 0.1 + 0.4 * smoothstep(2.2, 0.0, max(e0, rd.x) + wave));
       } else if (is_sand) {
-        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.45);
-        c = mix(c, l0.a * land.rgb * 0.95, 0.08 + 0.42 * smoothstep(2.6, 0.0, max(e0, rd.x) + wave));
+        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.18);
+        c = mix(c, l0.a * land.rgb * 0.95, 0.04 + 0.42 * smoothstep(2.6, 0.0, max(e0, rd.x) + wave));
       }
       col = mix(col, c, all);
       pert = mix(pert, vec3(q.n.x * 0.2, 0.0, q.n.y * 0.2), all);

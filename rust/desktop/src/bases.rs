@@ -80,6 +80,8 @@ struct Base {
     /// Whose front each street comes from.
     from: Vec<(f32, f32)>,
     trunk: Vec<[f32; 2]>,
+    /// Where a drive runs out onto a track or open ground.
+    ends: Vec<[f32; 2]>,
     /// The yard in the frame of the first building: metres in from its edge,
     /// one cell a metre.
     at: (f32, f32),
@@ -177,7 +179,7 @@ impl Plan {
             Some(k) => k,
             None => {
                 let (sn, c) = s.yaw.sin_cos();
-                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
+                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), ends: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
                 self.bases.len() - 1
             }
         };
@@ -217,7 +219,11 @@ impl Plan {
                 self.bases[k].from.push((s.x, s.z));
             }
         }
+        let b = &self.bases[k];
+        let meets = |n: usize, p: [f32; 2]| b.ways().enumerate().any(|(i, r)| i != n && r.windows(2).any(|s| seg(p[0], p[1], s[0], s[1]) < 2.5));
+        let ends = b.ways().enumerate().filter_map(|(n, r)| r.last().map(|p| (n, *p))).filter(|&(n, p)| !meets(n, p) && !self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(p[0], p[1]) > -1.5)).map(|e| e.1).collect();
         let b = &mut self.bases[k];
+        b.ends = ends;
         b.furnish(w);
         let mut a = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         let mut grow = |x: f32, z: f32, r: f32| a = [a[0].min(x - r), a[1].min(z - r), a[2].max(x + r), a[3].max(z + r)];
@@ -728,7 +734,9 @@ impl Base {
                         let (x, z) = (at(ix), at(iz));
                         let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
                         let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
-                        let e = half - ox.hypot(oz);
+                        // It thins out rather than stops.
+                        let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
+                        let e = half - ox.hypot(oz) - out * out * 3.4;
                         let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
                         if e > k[0] {
                             *k = [e, run + len * t, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];

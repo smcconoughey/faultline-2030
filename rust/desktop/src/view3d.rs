@@ -1772,7 +1772,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         svp_far: Mat4::IDENTITY.to_cols_array_2d(),
         eye: [0.0; 4],
         sun: { let s = look.sun_dir(); [s.x, s.y, s.z, look.exposure] },
-        sun_col: lin4(look.sun, look.sun_i),
+        // The eye takes some of the colour out of the light by itself.
+        sun_col: { let (c, k) = (crate::looks::lin(look.sun), look.sun_i); let l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722; let f = |v: f32| (v + (l - v) * 0.35) * k; [f(c[0]), f(c[1]), f(c[2]), 0.0] },
         hemi_sky: lin4(look.hemi_sky, look.amb_i),
         hemi_gnd: lin4(look.hemi_gnd, look.amb_i),
         env_top: lin4(look.env_top, 1.0),
