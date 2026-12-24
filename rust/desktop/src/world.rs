@@ -1367,7 +1367,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         if building && e.construction.is_none() {
-            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top);
+            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
         }
         // How far any of it moved since the last frame, in ground units.
         let now = [x + jx, y, z + jz, rot, turret];
@@ -1586,7 +1586,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let model = &models.list[mi];
             let base = Mat4::from_translation(Vec3::new(site.x, site.y - 0.15, site.z)) * Mat4::from_rotation_y(-site.rot);
             push_model(&mut draws, model, base, view3d::civ_inst(), |_| None);
-            m.world.veil.wall(Vec3::new(site.x, site.y, site.z), -site.rot, (site.w * 0.5, site.d * 0.5), model.top);
+            let roof = m.world.veil.roof(models, mi);
+            m.world.veil.wall(Vec3::new(site.x, site.y, site.z), -site.rot, (site.w * 0.5, site.d * 0.5), roof);
             if slot.ruined {
                 continue;
             }
