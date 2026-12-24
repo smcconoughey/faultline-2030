@@ -253,6 +253,8 @@ enum Act {
     Burrow,
     /// Something light dropped, or blown up, on the spot.
     Puff,
+    /// One small sharp burst of a string.
+    Pop,
 }
 
 /// A model to draw this frame.
@@ -270,8 +272,9 @@ pub struct View<'a> {
     /// Simulated seconds, with the part of the next tick already due.
     pub now: f32,
     pub dt: f32,
-    /// Camera target and distance.
+    /// Camera target and distance, and which way round it stands.
     pub cam: (f32, f32, f32),
+    pub yaw: f32,
     /// The viewer's team (`u8::MAX` sees all).
     pub team: u8,
     pub sees: &'a dyn Fn(f32, f32) -> bool,
@@ -292,6 +295,8 @@ pub struct Strikes {
     spells: Vec<Spell>,
     /// Starship pads and what is going on at them.
     pub pads: crate::launch::Pads,
+    /// Missiles on their way up out of a base.
+    pub lifts: crate::liftoff::Lifts,
     acts: Vec<(f32, Act, Vec3, f32, Vec2, bool)>,
     /// Aircraft so far.
     flown: u32,
@@ -332,7 +337,7 @@ fn flat(d: Vec2) -> Vec3 {
 }
 
 /// Nose along `d`, belly down.
-fn aim(p: Vec3, d: Vec3) -> Mat4 {
+pub(crate) fn aim(p: Vec3, d: Vec3) -> Mat4 {
     let f = d.normalize_or(Vec3::Z);
     let side = Vec3::Y.cross(f).normalize_or(Vec3::X);
     let up = f.cross(side);
@@ -444,7 +449,8 @@ impl Strikes {
         self.fly(fx, v, sdt);
         self.overhead(fx, v, sdt);
         self.unroll(fx, v, sdt);
-        if let Some((p, k)) = self.pads.frame(fx, v, events, sdt) {
+        let up = [self.pads.frame(fx, v, events, sdt), self.lifts.frame(fx, v, events, sdt, self.soil, &mut self.bodies)];
+        for (p, k) in up.into_iter().flatten() {
             let near = 1.0 - (p.x - v.cam.0).hypot(p.z - v.cam.1) / (v.cam.2 * 1.6 + 30.0);
             self.shake = self.shake.max(0.5 * k * near.max(0.0));
         }
@@ -659,6 +665,26 @@ impl Strikes {
                     }
                 }
                 from = (0..4).map(|i| (first + i as u32 % 2, i / 2, 1.2)).collect();
+            }
+            "stormshadow" | "stormsalvo" => {
+                // The missiles go out under the wings of Typhoons, low over
+                // the base with burners lit.
+                let (role, n) = if id == "stormsalvo" { ("super", 4) } else { ("tech", 2) };
+                if let Some(e) = crate::liftoff::site(v, owner, role) {
+                    let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    let home = v3(ex, (v.ground)(ex, ez), ez);
+                    let out = Run { t0, here: home, d: flat(dir), low: 1.0, lift: 0.0, near: 0.0 };
+                    for k in 0..n {
+                        let (back, m) = (k as f32 * -11.0, [0.0, 9.0, -9.0, 18.0][k]);
+                        let i = go(&mut fly, "u:b_typhoon", out.way(&[(0.0, -98.0, 5.0, 18.0), (0.6, -56.0, 1.5, 15.0), (1.1, -18.0, 0.0, 14.0), (1.6, 22.0, 0.0, 16.0), (2.2, 74.0, 0.0, 23.0), (3.0, 150.0, 0.0, 38.0), (3.8, 232.0, 0.0, 58.0)], far, 0.0, v3(back, m, 1.2 * k as f32)));
+                        let p = &mut fly[i];
+                        p.home = home;
+                        p.burn = (t0 + 0.2, f32::MAX);
+                        for x in [1.0, -1.0] {
+                            p.load.push(Load { model: "pw:stormshadow", k: 0.95, at: v3(1.75 * x, 0.12, -0.6), until: f32::MAX, inside: false });
+                        }
+                    }
+                }
             }
             "carpet" => {
                 let i = go(&mut fly, "pw:b52", run.way(&[(0.0, -152.0, 52.0, 30.0), (1.5, -103.0, 17.0, 26.0), (2.6, -65.0, 2.0, 23.5), (3.3, -41.0, 0.0, 23.0), (4.3, -6.0, 0.0, 22.5), (6.0, 54.0, 0.0, 22.5), (7.0, 90.0, 3.0, 24.0), (8.4, 138.0, 18.0, 31.0), (10.0, 186.0, 55.0, 43.0), (12.0, 236.0, 118.0, 55.0)], far, 0.0, Vec3::ZERO));
@@ -918,7 +944,7 @@ fn trail(w: W) -> Trail {
         W::Rocket => Trail { streak: (0.0, 0.0, HOT), smoke: (0.35, 1.9, 1.5, AIR, 0.45), glow: 0.0 },
         // The old one tumbles in leaking what fuel it has left.
         W::Scud => Trail { streak: (0.0, 0.0, HOT), smoke: (0.9, 4.2, 2.8, [0.72, 0.66, 0.58], 0.7), glow: 0.0 },
-        W::Glide => Trail { streak: (1.1, 0.16, [2.4, 1.0, 0.75]), smoke: (0.7, 2.6, 1.3, AIR, 0.4), glow: 3.4 },
+        W::Glide => Trail { streak: (0.0, 0.0, HOT), smoke: (0.28, 1.5, 1.5, AIR, 0.55), glow: 0.0 },
         W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.7 },
         W::Shell => Trail { streak: (0.2, 0.05, [1.5, 1.1, 0.7]), smoke: NONE, glow: 0.0 },
         W::Mortar => Trail { streak: (0.1, 0.05, [0.8, 0.75, 0.7]), smoke: NONE, glow: 0.0 },
@@ -1031,6 +1057,12 @@ impl Strikes {
             }
             if t.glow > 0.0 {
                 fx.glow(tail, Vec3::ZERO, v.dt * 2.0, t.glow, t.glow * 0.8, [1.9, 1.1, 0.45], 0.9);
+            }
+            if s.w == W::Glide {
+                // Air burning on its nose, and a thread of it down each side.
+                let nose = p + along * half * 1.3;
+                fx.glow(nose, Vec3::ZERO, v.dt * 2.0, 2.1, 1.7, [2.2, 1.15, 0.5], 0.85);
+                fx.beam(nose, nose - along * 4.2, 0.5, v.dt * 2.4, [2.0, 0.85, 0.35], 0.5);
             }
             let (w0, w1, life, col, a) = t.smoke;
             if a > 0.0 {
@@ -1189,7 +1221,8 @@ impl Strikes {
                     0.0
                 }
             };
-            let k = share * (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
+            let burn = (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
+            let k = share * burn;
             if self.holes.iter().any(|h| h.distance(Vec2::new(x, zz)) < 1.0) {
                 let at = Vec3::new(x, (v.ground)(x, zz) + 0.1, zz);
                 for _ in 0..fx.often(k * 16.0) {
@@ -1209,8 +1242,10 @@ impl Strikes {
                 continue;
             }
             // Fixed hot spots, each feeding its own flame, so it burns in
-            // patches that stay put instead of sparkling all over.
-            let n = ((r * 1.1) as usize).clamp(5, 12);
+            // patches that stay put instead of sparkling all over. With much
+            // alight there are fewer of them, never thinner ones.
+            let k = burn * share.max(0.7);
+            let n = ((r * 1.1 * (0.35 + 0.65 * share)) as usize).clamp(4, 12);
             let spot = |i: usize| {
                 let (a, d) = (i as f32 * 2.4 + x, ((i as f32 + 0.5) / n as f32).sqrt() * r * 0.9);
                 let (px, pz) = (x + a.cos() * d, zz + a.sin() * d);
@@ -1218,15 +1253,15 @@ impl Strikes {
             };
             for i in 0..n {
                 let big = 0.7 + 0.6 * hash(i, z.x.unsigned_abs() as usize);
-                for _ in 0..fx.often(k * 9.0) {
-                    let p = spot(i) + Vec3::new(fx.rnd(-0.5, 0.5), 0.0, fx.rnd(-0.5, 0.5));
-                    let (l, s) = (fx.rnd(0.5, 0.95), fx.rnd(2.2, 3.4) * big);
-                    let up = Vec3::new(fx.rnd(0.0, 0.8), fx.rnd(2.2, 4.2) * big, fx.rnd(-0.2, 0.3));
-                    fx.fire(p + Vec3::Y * s * 0.3, up, l, s, s * 0.45, 0.62, 0.25, 0.7);
+                for _ in 0..fx.often(k * 13.0) {
+                    let p = spot(i) + Vec3::new(fx.rnd(-1.1, 1.1), 0.0, fx.rnd(-1.1, 1.1));
+                    let (l, s) = (fx.rnd(0.35, 0.7), fx.rnd(1.1, 1.9) * big);
+                    let up = Vec3::new(fx.rnd(0.0, 0.8), fx.rnd(2.6, 4.6) * big, fx.rnd(-0.2, 0.3));
+                    fx.fire(p + Vec3::Y * s * 0.3, up, l, s, s * 0.35, 0.85, 0.05, 0.6);
                 }
                 for _ in 0..fx.often(k * 0.7) {
                     let l = fx.rnd(2.8, 4.6);
-                    fx.smoke(spot(i) + Vec3::Y * 2.0, Vec3::new(0.8, 2.4, 0.3), l, 1.6, 6.5, [0.12, 0.115, 0.11], 0.7, 0.2, 0.4);
+                    fx.smoke(spot(i) + Vec3::Y * 2.0, Vec3::new(0.8, 2.4, 0.3), l, 2.6, 7.5, [0.16, 0.155, 0.15], 0.4, 0.2, 0.4);
                 }
             }
             for _ in 0..fx.often(k * 1.6) {
@@ -1458,7 +1493,7 @@ fn arc(fx: &mut Fx, p: Vec3, r: f32, c: [f32; 3]) {
 /* ---------- hits ---------- */
 
 /// Earth colour when the map gives none.
-const SOIL: [f32; 3] = [0.52, 0.45, 0.35];
+pub(crate) const SOIL: [f32; 3] = [0.52, 0.45, 0.35];
 
 /// Pieces a hit is built from. `k` thins them out when the field is busy.
 struct Kit<'a> {
@@ -1469,6 +1504,12 @@ struct Kit<'a> {
     wet: bool,
     /// Whether this hit may flash at full brightness.
     glare: f32,
+}
+
+/// Earth in the air: smoke and shade take most of its colour.
+fn dull(c: [f32; 3]) -> [f32; 3] {
+    let y = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+    [0, 1, 2].map(|i| (c[i] * 0.3 + y * [1.03, 1.0, 0.96][i] * 0.7) * 0.9)
 }
 
 impl Kit<'_> {
@@ -1493,7 +1534,7 @@ impl Kit<'_> {
         if g > 0.0 {
             // One of a string lights the place well enough.
             self.fx.glow(p + Vec3::Y * r * 0.15, Vec3::ZERO, 0.18, r * 0.9, r * (1.1 + 0.9 * g), c, 0.25 + 0.5 * g);
-            self.fx.ground_glow(p, r * 0.95, 0.35 + r * 0.02);
+            self.fx.ground_glow(p, r * 0.8, 0.14 + r * 0.006);
         }
     }
 
@@ -1531,6 +1572,43 @@ impl Kit<'_> {
             let (l, c) = (self.rnd(1.1, 1.9), self.earth(self.rnd(0.36, 0.62)));
             let s = h * self.rnd(0.34, 0.58);
             self.fx.smoke(p + out * 0.4 + Vec3::Y * 0.4, v, l, s * 0.4, s, c, 2.4, -h * 4.4, 0.9);
+        }
+    }
+
+    /// A tall stem of dark earth that stands a while before it falls.
+    fn spout(&mut self, p: Vec3, wide: f32, h: f32, n: usize) {
+        let n = self.n(n);
+        for i in 0..n {
+            let f = (i as f32 + self.rnd(0.2, 1.0)) / n as f32;
+            let out = self.round() * wide * self.rnd(0.0, 1.0);
+            let v = Vec3::Y * h * 2.9 * f + out * (0.5 + 0.9 * f);
+            let (l, c) = (self.rnd(2.0, 3.0) + 0.7 * f, self.earth(self.rnd(0.42, 0.66)));
+            let s = h * self.rnd(0.2, 0.3) * (0.8 + 0.5 * f);
+            self.fx.smoke(p + out * 0.4 + Vec3::Y * 0.4, v, l, s * 0.45, s, c, 2.0, -h * 1.5, 1.5);
+        }
+    }
+
+    /// Dust lifted in a ring by the shock, low and thin, clear in the middle.
+    fn ring(&mut self, p: Vec3, r: f32, n: usize, life: f32) {
+        let c = self.earth(1.3);
+        self.fx.emit(Kind::Skirt, p + Vec3::Y * 0.15, Vec3::ZERO, 0.9, r * 0.6, r * 2.5, c, 0.7, 0.0, 0.0);
+        let n = self.n(n);
+        for i in 0..n {
+            let ang = (i as f32 + self.rnd(0.0, 0.8)) / n as f32 * TAU;
+            let out = Vec3::new(ang.cos(), 0.0, ang.sin());
+            let v = out * r * self.rnd(2.0, 2.7) + Vec3::Y * self.rnd(0.3, 1.1);
+            let (l, s, c) = (life * self.rnd(0.7, 1.2), r * self.rnd(0.5, 0.78), self.earth(self.rnd(1.05, 1.25)));
+            self.fx.smoke(p + out * r * self.rnd(0.3, 0.55) + Vec3::Y * 0.3, v * self.rnd(0.75, 1.05), l, s * 0.7, s, c, 0.5, 0.05, 3.4);
+        }
+    }
+
+    /// The ball of smoke a shell leaves: nearly black, greying as it opens.
+    fn puff(&mut self, p: Vec3, r: f32, n: usize) {
+        for _ in 0..self.n(n) {
+            let out = self.round() * self.rnd(0.0, 1.0);
+            let v = out * r * 1.5 + Vec3::Y * r * self.rnd(0.5, 2.4);
+            let (l, g) = (self.rnd(2.2, 3.8), self.rnd(0.2, 0.4));
+            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), [g, g * 0.98, g * 0.95], 1.7, 0.1, 2.0);
         }
     }
 
@@ -1597,7 +1675,7 @@ impl Fx {
             return self.he(p, r, 0);
         }
         let k = (1.0 - self.load()).clamp(0.3, 1.0);
-        let soil = self.soil.unwrap_or(SOIL);
+        let soil = self.soil.unwrap_or(dull(SOIL));
         let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4 };
         k.flash(p, r, [1.0, 0.72, 0.4]);
         k.shock(p, r, 0.35, 0.5);
@@ -1615,7 +1693,7 @@ impl Strikes {
         let wet = p.y <= 0.0;
         let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
-        Kit { fx, k, soil: if wet { [0.9, 0.94, 0.97] } else { self.soil.unwrap_or(SOIL) }, wet, glare: 0.0 }
+        Kit { fx, k, soil: if wet { [0.9, 0.94, 0.97] } else { dull(self.soil.unwrap_or(SOIL)) }, wet, glare: 0.0 }
     }
 
     /// Whether a bright flash is allowed now; the next has to wait.
@@ -1723,21 +1801,23 @@ impl Strikes {
         k.glare = glare;
         match s.w {
             W::Ballistic | W::Scud | W::Hwasong => {
-                k.flash(p, r, WARM);
-                k.shock(p, r, 0.5, 0.95);
-                k.dome(p, r * 0.8, 0.3, 0.4);
-                k.wall(p, r, 24, 2.9, 0.55);
-                k.column(p, r * 0.22, r * 1.25, 13);
-                k.clods(p, r, 14);
-                let (fire, heat, soot) = match s.w {
-                    W::Ballistic => (9, 1.0, 0.2),
-                    W::Hwasong => (13, 0.96, 0.15),
-                    _ => (18, 0.9, 0.1),
-                };
-                let wide = if s.w == W::Scud { 0.62 } else { 0.46 };
-                k.fire(p, r * wide, fire, 1.0, 1.15, heat, Vec3::ZERO);
-                k.smoke(p, r * 0.6, if s.w == W::Scud { 11 } else { 8 }, soot, 5.5);
-                k.haze(p, r, 7);
+                // One hard flash, a tall dark column of earth, and a ring of
+                // dust running out from its foot. A Scud's fuel burns on.
+                let old = s.w == W::Scud;
+                k.flash(p, r * 1.35, [1.0, 0.92, 0.78]);
+                k.shock(p, r, 0.4, 0.95);
+                k.dome(p, r * 0.8, 0.26, 0.4);
+                k.spout(p, r * 0.24, r * if old { 1.9 } else { 2.5 }, 26);
+                k.ring(p, r, 30, 2.6);
+                k.clods(p, r * 1.15, 18);
+                if old {
+                    k.fire(p, r * 0.62, 16, 1.1, 1.2, 0.9, Vec3::ZERO);
+                    k.smoke(p, r * 0.7, 9, 0.0, 6.0);
+                } else {
+                    k.fire(p, r * 0.42, 8, 0.5, 1.0, 1.05, Vec3::ZERO);
+                    k.smoke(p, r * 0.5, 4, 0.08, 5.0);
+                }
+                k.haze(p, r, 3);
                 k.sparks(p, r, 24, EMBER);
                 k.scorch(p, r * 0.92);
             }
@@ -1766,7 +1846,7 @@ impl Strikes {
             W::Glide => {
                 // Comes in flat and fast: the hit is thrown on ahead of it.
                 let top = s.at(s.lands - 0.2);
-                k.fx.beam(p, top, 1.1, 0.5, [2.2, 0.95, 0.7], 0.6);
+                k.fx.beam(p, top, 0.6, 0.35, [2.2, 1.3, 0.8], 0.5);
                 k.flash(p, r, [1.0, 0.78, 0.6]);
                 k.shock(p, r, 0.4, 0.95);
                 k.dome(p, r * 0.8, 0.26, 0.4);
@@ -1840,15 +1920,15 @@ impl Strikes {
                 self.holes.push(Vec2::new(p.x, p.z));
             }
             W::Shell => {
-                k.flash(p, r, WARM);
-                k.shock(p, r, 0.34, 0.8);
-                k.fire(p, r * 0.5, 8, 0.75, 1.3, 1.0, Vec3::ZERO);
-                k.column(p, r * 0.24, r * 1.75, 12);
-                k.wall(p, r * 1.05, 14, 2.4, 0.5);
-                k.clods(p, r * 1.15, 11);
-                k.smoke(p, r * 0.7, 6, 0.17, 5.0);
-                k.haze(p, r, 3);
-                k.sparks(p, r * 1.2, 18, EMBER);
+                // High explosive in the ground: a wink of light, a black
+                // ball of smoke, soil thrown out of it on all sides.
+                k.fx.star(p + Vec3::Y * 0.6, 2.6 + 1.4 * glare, 0.09, WARM);
+                k.fx.ground_glow(p, r * 0.6, 0.16);
+                k.shock(p, r, 0.3, 0.55);
+                k.puff(p, r, 10);
+                k.column(p, r * 0.5, r * 1.15, 7);
+                k.clods(p, r * 1.35, 16);
+                k.sparks(p, r, 6, EMBER);
                 k.scorch(p, r);
             }
             W::Mortar => {
@@ -1864,17 +1944,15 @@ impl Strikes {
                 k.scorch(p, r * 0.7);
             }
             W::Rocket => {
-                k.flash(p, r, WARM);
-                k.shock(p, r, 0.4, 0.8);
-                k.dome(p, r * 0.7, 0.24, 0.3);
-                k.fire(p, r * 0.46, 9, 0.8, 1.1, 1.0, fwd * r * 0.7);
-                k.column(p, r * 0.22, r * 1.4, 10);
-                k.wall(p, r, 14, 2.4, 0.5);
-                k.clods(p, r, 10);
-                k.smoke(p, r * 0.6, 6, 0.16, 5.0);
-                k.haze(p, r, 4);
-                k.sparks(p, r, 18, EMBER);
-                k.scorch(p, r * 0.9);
+                // Its bomblets go off in a quick run along its path.
+                k.shock(p, r, 0.4, 0.5);
+                k.haze(p, r * 0.8, 2);
+                let side = Vec3::new(-s.dir.y, 0.0, s.dir.x);
+                for j in 0..7 {
+                    let a = (j as f32 / 6.0 - 0.5) * 1.5;
+                    let q = p + (fwd * a + side * k.rnd(-0.45, 0.45)) * r;
+                    self.acts.push((now + j as f32 * 0.055, Act::Pop, q, r * 0.42, s.dir, s.own));
+                }
             }
             W::Decoy => {
                 // A pop, a puff and a shower of foil.
@@ -1986,6 +2064,16 @@ impl Strikes {
                 k.scorch(p, r * 0.5);
             }
             Act::Puff => k.wall(p, r, 8, 1.3, 0.35),
+            Act::Pop => {
+                k.fx.star(p + Vec3::Y * 0.5, 2.3, 0.08, [1.0, 0.86, 0.6]);
+                k.fx.ground_glow(p, r * 0.45, 0.07);
+                k.fire(p, r * 0.5, 2, 0.32, 1.0, 1.1, Vec3::ZERO);
+                k.column(p, r * 0.2, r * 1.9, 3);
+                k.puff(p, r * 0.9, 2);
+                k.clods(p, r, 3);
+                k.sparks(p, r * 1.6, 7, [1.0, 0.75, 0.38]);
+                k.scorch(p, r * 0.8);
+            }
             Act::Cloud => {
                 for i in 0..k.n(16) {
                     let a = i as f32 / 16.0 * TAU;

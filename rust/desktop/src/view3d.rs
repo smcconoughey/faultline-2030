@@ -1143,6 +1143,17 @@ pub fn civ_inst() -> Inst {
     inst
 }
 
+/// San Francisco's bridges: tower model, height of its saddle, where along the deck.
+const SPANS: [(&str, f32, [f32; 2]); 3] = [("gg", 29.6, [0.24, 0.76]), ("bay", 25.6, [0.22, 0.78]), ("bay", 25.6, [0.5, 0.5])];
+
+/// Where a map's bridge towers stand.
+pub fn bridge_towers(w: &World) -> Vec<(f32, f32)> {
+    if w.info["id"].as_str() != Some("sanfrancisco") {
+        return Vec::new();
+    }
+    w.decks.iter().zip(SPANS).flat_map(|(b, (_, _, t))| t.map(|k| (b.a.0 + b.dir.0 * k * b.len, b.a.1 + b.dir.1 * k * b.len))).collect()
+}
+
 /// Towers and cables over a deck; each length of cable goes down with the
 /// bay it carries.
 fn suspension(b: &assets3d::Deck, kind: &str, top: f32, towers: [f32; 2], out: &mut Vec<Draw>, meta: &mut Vec<crate::ground::Meta>, cell_of: &dyn Fn(f32, f32) -> u32) {
@@ -1375,7 +1386,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         }
     }
     if w.info["id"].as_str() == Some("sanfrancisco") {
-        for (b, (kind, top, towers)) in w.decks.iter().zip([("gg", 29.6f32, [0.24f32, 0.76]), ("bay", 25.6, [0.22, 0.78]), ("bay", 25.6, [0.5, 0.5])]) {
+        for (b, (kind, top, towers)) in w.decks.iter().zip(SPANS) {
             suspension(b, kind, top, towers, &mut out, &mut meta, &cell_of);
         }
     }
@@ -2133,6 +2144,9 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
         dirty = Some(dirty.map_or(*a, |d| [d[0].min(a[0]), d[1].min(a[1]), d[2].max(a[2]), d[3].max(a[3])]));
     }
     for (s, a) in last.values() {
+        if plan.in_town(s.owner, w) {
+            continue;
+        }
         for iz in to_px(a[1])..=to_px(a[3]) {
             for ix in to_px(a[0])..=to_px(a[2]) {
                 let (x, z) = (to_world(ix), to_world(iz));

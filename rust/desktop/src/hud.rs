@@ -2226,7 +2226,7 @@ fn places(buttons: &[Btn]) -> (usize, Vec<(usize, usize)>) {
         // lower. A row that runs far ahead ends in the other.
         let n = buttons.len();
         let first = buttons.iter().take_while(|b| b.pic.is_some()).count();
-        let cap = n.div_ceil(2).max(if first == 0 { 6 } else { 8 });
+        let cap = n.div_ceil(2).max(if first == 0 { 6 } else { first.clamp(8, 11) });
         for (i, at) in out.iter_mut().enumerate() {
             *at = if first == 0 || i < first {
                 (i / cap, i % cap)

@@ -6,13 +6,14 @@ import { PD, PDD, LENS, AMBER, S2, onq, pane, bx, blk, chunk, rod, raise } from 
 const GRN = [0x93a88a, 0, 1, .12, 0, .72], RUB = [0x1a1a1b, 0, 0, 0, 0, .95], WHT = [0xd9dad2, 0, 0, 0, 0, .55], TAN = [0x7b624a, 0, 0, .1, 0, .55], AX = [0, -2.12, -4.44, -6.57, -8.67, -10.93, -13.06, -15.08];
 export const HS14_MID = -6.6;
 
-/* missile and the two beams it hangs between; tail at the origin, nose to +z */
-function rocket(b) {
+/* missile and the two beams it hangs between; tail at the origin, nose to +z. A raised one is a part of its own ('missile' lifts off in the game) */
+function rocket(b, up) {
   b.at(0, 3.75, -15.18, 0, () => {
     const L = (r, col = TAN, seg = 20) => b.lathe(r, 0, 0, 0, col, { seg, crease: .5 }), band = (z, r, w = .07) => L([[r - .01, z - w], [r + .015, z - w], [r + .015, z + w], [r - .01, z + w]], WHT);
+    if (up) b.part('missile');
     L([[.9, .02], [1.0, .1], [.99, .8], [.9, 2.4], [.9, 13.8]]); L([[.9, 13.8], [.76, 14.5]], 'd'); L([[.76, 14.5], [.7, 14.7], [.7, 16.9], [.62, 17.6], [.475, 18.4], [.18, 19.5]]); L([[.18, 19.5], [.09, 19.78], [.001, 19.82]], [0xcf9a22, 0, 0, 0, 0, .5], 12);
     b.cyl(.88, .04, 0, 0, .06, 'k', { rx: HP, seg: 16 }); b.lathe([[.3, .1], [.46, -.42], [.4, -.42], [.24, .05]], 0, 0, 0, 'm', { seg: 12, crease: .5 });
-    band(2.46, .9); band(13.8, .9); band(14.5, .76); band(16.9, .7); S2(s => bx(b, .1, .16, 11, s * .9, .12, 8.2, TAN, .02));
+    band(2.46, .9); band(13.8, .9); band(14.5, .76); band(16.9, .7); if (up) b.part('body'); S2(s => bx(b, .1, .16, 11, s * .9, .12, 8.2, TAN, .02));
     /* side beams, deep at the foot and shallow at the top */
     S2(s => { const e = z => { const t = (z + .6) / 17.2; return [-.95 + .7 * t, 1.12 - .55 * t]; }, P = [-.6, 4.4, 10, 16.6].map(z => [z, ...e(z)]); b.ext([...P.map(p => [p[0], p[1]]), ...P.slice().reverse().map(p => [p[0], p[2]])], .16, s * 1.06, 0, 0, GRN, { bevel: .02 }); for (const z of [1.6, 3.2, 6.4, 8, 9.6, 11.2, 12.8, 14.4]) { const [y0, y1] = e(z); b.box(.05, (y1 - y0) * .86, .1, s * 1.15, (y0 + y1) / 2, z, PD, { bevel: 0 }); } });
     /* saddle over the ram, frames across the top, two pairs of holding arms */
@@ -62,6 +63,6 @@ export function hs14(b, up = false) {
   });
   b.box(2.6, .12, 13, 0, 1.92, -9.6, 'k', { bevel: 0 }); bx(b, 2.8, .9, .3, 0, 1.5, -16.1, GRN, .03); b.box(1.9, 1.1, .1, 0, 2.5, -3.05, 'd', { bevel: 0 });
 
-  if (up) { const at = raise(b, .84, 1.5, -15.26, () => rocket(b)), t = at([0, 2.6, -10.75]); b.cyl(.2, 1.5, 0, 2.6, -13.8, 'd', { seg: 10 }); rod(b, [0, 2.6, -13.8], [0, 4.0, -13.75], .26, .26, 's'); rod(b, [0, 3.9, -13.75], [0, t[1], t[2]], .19, .19, 's'); }
+  if (up) { const at = raise(b, .84, 1.5, -15.26, () => rocket(b, true)), t = at([0, 2.6, -10.75]); b.cyl(.2, 1.5, 0, 2.6, -13.8, 'd', { seg: 10 }); rod(b, [0, 2.6, -13.8], [0, 4.0, -13.75], .26, .26, 's'); rod(b, [0, 3.9, -13.75], [0, t[1], t[2]], .19, .19, 's'); }
   else rocket(b);
 }
