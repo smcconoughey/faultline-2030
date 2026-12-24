@@ -4,14 +4,16 @@
 //! A scene is words joined by `+`: `b:<role>` selects that building, `army`,
 //! `all`, `air`, `idle`, `hq` do what their buttons do, `one` picks a single
 //! unit, `power` aims a ready power, `place:<role>` places a building,
-//! `none` clears, `mouse:<x>,<y>` rests the mouse there, `at:<x>,<z>[,<dist>]`
-//! moves the camera.
+//! `none` clears, `mouse:<x>,<y>` rests the mouse there, `click:<x>,<y>` clicks,
+//! `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
 use crate::{cat, hud, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
 use std::sync::{Mutex, OnceLock};
 
 static MOUSE: Mutex<Option<egui::Pos2>> = Mutex::new(None);
+/// Frames of a click still to come.
+static CLICK: Mutex<u8> = Mutex::new(0);
 
 fn scenes() -> &'static [String] {
     static S: OnceLock<Vec<String>> = OnceLock::new();
@@ -46,28 +48,43 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
 pub fn mouse(raw: &mut egui::RawInput) {
     if let Some(p) = *MOUSE.lock().unwrap() {
         raw.events.push(egui::Event::PointerMoved(p));
+        let mut left = CLICK.lock().unwrap();
+        if let 1 | 2 = *left {
+            raw.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: *left == 2, modifiers: Default::default() });
+        }
+        *left = left.saturating_sub(1);
     }
 }
 
 pub fn show(m: &mut Match, k: usize) {
+    if k > 0 && k <= scenes().len() {
+        let g = m.game();
+        let queue: usize = m.sel.iter().filter_map(|id| g.entities.get(id)).map(|e| e.production.len()).sum();
+        let own = g.entities.values().filter(|e| e.owner == m.me && e.kind == EntityKind::Building).count();
+        let state = format!("{} selected, {queue} queued, {own} buildings, ${}, camera {:.0},{:.0}, mode {:?}", m.sel.len(), g.players[m.me].credits, m.cam.x, m.cam.z, m.mode);
+        eprintln!("FL_HUD after {}: {state}", scenes()[k - 1]);
+    }
     let Some(scene) = scenes().get(k) else { return };
-    m.mode = None;
-    m.sel.clear();
+    if !scene.contains("keep") {
+        m.mode = None;
+        m.sel.clear();
+    }
     *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 470.0));
     for w in scene.split('+') {
         let (w, arg) = w.split_once(':').unwrap_or((w, ""));
         let n: Vec<f32> = arg.split(',').filter_map(|s| s.trim().parse().ok()).collect();
         match w {
-            "none" | "" => {}
+            "none" | "keep" | "" => {}
             "at" => {
                 if let &[x, z, ..] = &n[..] {
                     (m.cam.x, m.cam.z) = (x, z);
                 }
                 m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
             }
-            "mouse" => {
+            "mouse" | "click" => {
                 if let &[x, y] = &n[..] {
                     *MOUSE.lock().unwrap() = Some(egui::pos2(x, y));
+                    *CLICK.lock().unwrap() = if w == "click" { 3 } else { 0 };
                 }
             }
             "b" => {
