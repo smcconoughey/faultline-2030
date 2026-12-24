@@ -117,7 +117,7 @@ const SQUARES = [];
 for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }, { g: SOMA, u: [-240, -156], v: [-6, 60], mix: LOFTS }]) {
   for (let v = D.v[0] + 5; v < D.v[1]; v += 3) for (let u = D.u[0] + 5; u < D.u[1]; u += 3) {
     const [x, z] = D.g(u, v); if (D.ok && !D.ok(x, z) || !open(x, z) || !inland(x, z) || roadD(x, z) < 6) continue;
-    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'shop']) {
+    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'house2', ...(rng() < .3 ? ['shop'] : [])]) {
       const [w, d] = SIZE[type], c = corners(D.g, u, v, w, d), near = [...LOTS, ...SQUARES].filter(l => Math.hypot(l.x - x, l.z - z) < 22), me = { x, z, rot: D.g.rot, w, d };
       if (c.some(p => roadD(p[0], p[1]) < 1.6 || !inland(p[0], p[1]) || near.some(l => inLot(l, p[0], p[1], .9))) || near.some(l => [-1, 0, 1].some(a => [-1, 0, 1].some(b => { const k = Math.cos(l.rot), s = Math.sin(l.rot), lu = a * l.w / 2, lv = b * l.d / 2; return inLot(me, l.x + lu * k - lv * s, l.z + lu * s + lv * k, .9); })))) continue;
       (rng() < .22 ? SQUARES : LOTS).push({ ...me, type }); break;
