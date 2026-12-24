@@ -14,6 +14,8 @@ pub(super) const FAR: u64 = 120_000;
 /// Neighbouring goals share one measurement.
 const BLOCK: i32 = 8;
 const KEEP: usize = 16;
+/// Clearance that lets every vehicle but the very biggest through.
+const ROOMY: i64 = 2200;
 const NEVER: u32 = u32::MAX;
 
 /// Cost by land from every cell to one place, hundredths of the path costs.
@@ -27,19 +29,15 @@ impl Way {
         ((c.1 + 1) * (self.n + 2) + c.0 + 1) as usize
     }
 
-    pub(super) fn at(&self, c: (i32, i32)) -> u64 {
+    fn at(&self, c: (i32, i32)) -> Option<u64> {
         if c.0 < 0 || c.1 < 0 || c.0 >= self.n || c.1 >= self.n {
-            return u64::from(NEVER);
+            return None;
         }
-        u64::from(self.cost[self.index(c)]) * 100
+        Some(self.cost[self.index(c)]).filter(|c| *c != NEVER).map(|c| u64::from(c) * 100)
     }
 
-    /// Whether there is a way from about this cell.
-    pub(super) fn reaches(&self, c: (i32, i32)) -> bool {
-        (-8..=8).any(|z| (-8..=8).any(|x| {
-            let q = (c.0 + x, c.1 + z);
-            q.0 >= 0 && q.1 >= 0 && q.0 < self.n && q.1 < self.n && self.cost[self.index(q)] != NEVER
-        }))
+    fn reaches(&self, c: (i32, i32)) -> bool {
+        (-8..=8).any(|z| (-8..=8).any(|x| self.at((c.0 + x, c.1 + z)).is_some()))
     }
 }
 
@@ -86,7 +84,7 @@ struct Known {
     blockers: Vec<u8>,
     /// The buildings it was measured with.
     serial: u64,
-    ways: Vec<((i32, i32), bool, Rc<Way>)>,
+    ways: Vec<((i32, i32), i64, Rc<Way>)>,
     /// For vehicles, for infantry.
     land: [Option<Rc<Land>>; 2],
 }
@@ -106,51 +104,82 @@ thread_local! {
     static KNOWN: RefCell<Known> = RefCell::default();
 }
 
-/// The way to about `goal`, if anyone can stand there.
-pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, goal: (i32, i32), infantry: bool) -> Option<Rc<Way>> {
+/// A measured way, as seen from one goal on it.
+pub(super) struct Lead {
+    way: Rc<Way>,
+    past: u64,
+}
+
+impl Lead {
+    /// What is left to go, a touch more than measured so that a search runs
+    /// along the way instead of beside it. None where the way does not fit.
+    pub(super) fn left(&self, c: (i32, i32)) -> Option<u64> {
+        let k = self.way.at(c)?.saturating_sub(self.past);
+        Some(k + k / 16)
+    }
+}
+
+/// The way from about `from` to about `goal`: along streets with room for the
+/// biggest if there is one.
+pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> Option<Lead> {
+    let needs: &[i64] = if infantry { &[500] } else { &[ROOMY, VEHICLE_CLEARANCE] };
+    needs.iter().find_map(|&need| {
+        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
+        let near = |c: (i32, i32), reach: i32| {
+            (0..=reach).find_map(|r| {
+                (-r..=r)
+                    .flat_map(|z| (-r..=r).map(move |x| (x, z)))
+                    .filter(|q| q.0.abs().max(q.1.abs()) == r && open((c.0 + q.0, c.1 + q.1)))
+                    .min_by_key(|q| (q.0 * q.0 + q.1 * q.1, q.1, q.0))
+                    .map(|q| (c.0 + q.0, c.1 + q.1))
+            })
+        };
+        let goal = near(goal, 14)?;
+        let way = KNOWN.with(|k| {
+            let k = &mut *k.borrow_mut();
+            k.refresh(terrain, buildings);
+            let mut find = |at: (i32, i32)| {
+                if let Some(i) = k.ways.iter().position(|w| w.0 == at && w.1 == need) {
+                    let w = k.ways.remove(i);
+                    k.ways.push(w);
+                } else {
+                    if k.ways.len() >= KEEP {
+                        k.ways.remove(0);
+                    }
+                    k.ways.push((at, need, Rc::new(measure(terrain.n as i32, &open, at))));
+                }
+                k.ways.last().expect("just put there").2.clone()
+            };
+            let middle = (goal.0 - goal.0 % BLOCK + BLOCK / 2, goal.1 - goal.1 % BLOCK + BLOCK / 2);
+            let shared = near(middle, BLOCK).map(&mut find).filter(|w| w.at(goal).is_some());
+            shared.unwrap_or_else(|| find(goal))
+        });
+        let past = way.at(goal)?;
+        way.reaches(from).then_some(Lead { way, past })
+    })
+}
+
+/// Whether ground leads from one cell to another, about.
+pub(super) fn joined(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> bool {
+    let land = land(terrain, buildings, infantry);
+    let part = |c, reach| land.near(c, reach, |p| p != 0).map(|q| land.at(q));
+    part(from, 8).is_some_and(|p| part(goal, 14) == Some(p))
+}
+
+fn land(terrain: &TerrainMap, buildings: &BuildingGrid, infantry: bool) -> Rc<Land> {
     let need = if infantry { 500 } else { VEHICLE_CLEARANCE };
-    let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
-    let near = |c: (i32, i32), reach: i32| {
-        (0..=reach).find_map(|r| {
-            (-r..=r)
-                .flat_map(|z| (-r..=r).map(move |x| (x, z)))
-                .filter(|q| q.0.abs().max(q.1.abs()) == r && open((c.0 + q.0, c.1 + q.1)))
-                .min_by_key(|q| (q.0 * q.0 + q.1 * q.1, q.1, q.0))
-                .map(|q| (c.0 + q.0, c.1 + q.1))
-        })
-    };
-    let goal = near(goal, 14)?;
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
         k.refresh(terrain, buildings);
-        let mut find = |at: (i32, i32)| {
-            if let Some(i) = k.ways.iter().position(|w| w.0 == at && w.1 == infantry) {
-                let w = k.ways.remove(i);
-                k.ways.push(w);
-            } else {
-                if k.ways.len() >= KEEP {
-                    k.ways.remove(0);
-                }
-                k.ways.push((at, infantry, Rc::new(measure(terrain.n as i32, &open, at))));
-            }
-            k.ways.last().expect("just put there").2.clone()
-        };
-        let middle = (goal.0 - goal.0 % BLOCK + BLOCK / 2, goal.1 - goal.1 % BLOCK + BLOCK / 2);
-        let shared = near(middle, BLOCK).map(&mut find).filter(|w| w.cost[w.index(goal)] != NEVER);
-        Some(shared.unwrap_or_else(|| find(goal)))
+        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
+        k.land[usize::from(infantry)].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()
     })
 }
 
 /// Where to head from `from` for a goal no ground leads to: the closest that
 /// can be got to it. None when there is a way.
 pub(super) fn ashore(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> Option<(i32, i32)> {
-    let need = if infantry { 500 } else { VEHICLE_CLEARANCE };
-    let land = KNOWN.with(|k| {
-        let k = &mut *k.borrow_mut();
-        k.refresh(terrain, buildings);
-        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
-        k.land[usize::from(infantry)].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()
-    });
+    let land = land(terrain, buildings, infantry);
     let mine = land.at(land.near(from, 8, |p| p != 0)?);
     if land.near(goal, 14, |p| p != 0).is_some_and(|q| land.at(q) == mine) {
         return None;

@@ -5677,8 +5677,8 @@ fn find_path(
         }
     }
     // A long way round water or through a city: let the lie of the land lead.
-    let way = ways::to(terrain, entities, b, infantry);
-    search_path(terrain, entities, need, start, target, infantry, way.as_deref()).0
+    let way = ways::to(terrain, entities, a, b, infantry);
+    search_path(terrain, entities, need, start, target, infantry, way.as_ref()).0
 }
 
 /// The search itself, and whether it came to an end: reached the goal, or
@@ -5690,7 +5690,7 @@ fn search_path(
     start: (i32, i32),
     target: (i32, i32),
     infantry: bool,
-    way: Option<&ways::Way>,
+    way: Option<&ways::Lead>,
 ) -> (Vec<(i32, i32)>, bool) {
     let (scx, scz) = terrain.world_cell(start.0, start.1);
     let (tcx, tcz) = terrain.world_cell(target.0, target.1);
@@ -5727,9 +5727,10 @@ fn search_path(
     let Some(goal) = nearest(tcx, tcz, 14) else {
         return (Vec::new(), true);
     };
-    let past = way.map_or(0, |w| w.at(goal));
-    let guess = |c: (i32, i32)| path_heuristic(c, goal).max(way.map_or(0, |w| w.at(c).saturating_sub(past)));
-    let most = if way.is_some() { 90_000 } else { 4_000 };
+    // What is still to go. A cell too tight for the lead counts on from the
+    // one before it.
+    let guess = |c: (i32, i32), before: u64| path_heuristic(c, goal).max(way.map_or(0, |w| w.left(c).unwrap_or(before)));
+    let most = if way.is_some() { 16_000 } else { 4_000 };
     let n = terrain.n;
     let count = n * n;
     let index = |x: i32, z: i32| z as usize * n + x as usize;
@@ -5790,9 +5791,9 @@ fn search_path(
         cost_of(si, stamp, costs);
         costs[si] = 0;
         parent[si] = u32::MAX;
-        open.push(Reverse((guess(start), si)));
         let mut best = si;
-        let mut best_h = guess(start);
+        let mut best_h = guess(start, 0);
+        open.push(Reverse((best_h, si, 0)));
         let dirs = [
             (1, 0),
             (-1, 0),
@@ -5806,17 +5807,17 @@ fn search_path(
         let mut found = false;
         let mut whole = true;
         let mut expanded = 0usize;
-        while let Some(Reverse((f, current))) = open.pop() {
+        while let Some(Reverse((f, current, current_cost))) = open.pop() {
             if current == gi {
                 found = true;
                 break;
             }
             let (cx, cz) = coords(current);
-            let current_cost = costs[current];
             // Stale heap entry: a cheaper route here was already expanded.
-            if f > current_cost + guess((cx, cz)) {
+            if current_cost > costs[current] {
                 continue;
             }
+            let to_go = f - current_cost;
             expanded += 1;
             if expanded > most {
                 whole = false;
@@ -5846,12 +5847,12 @@ fn search_path(
                 }
                 costs[ni] = next_cost;
                 parent[ni] = current as u32;
-                let h = guess((nx, nz));
+                let h = guess((nx, nz), to_go + step_cost);
                 if h < best_h {
                     best = ni;
                     best_h = h;
                 }
-                open.push(Reverse((next_cost + h, ni)));
+                open.push(Reverse((next_cost + h, ni, next_cost)));
             }
         }
         let mut cursor = if found { gi } else { best };
