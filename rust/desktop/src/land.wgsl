@@ -616,7 +616,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   rg = gc.rough;
   let dg = dig_at(p);
   if (dg.w + dg.y > 0.02) {
-    let d = dug(dg, Dug(col, pert, rg, 0.0, false), l0, land.rgb, max(on_road * step(0.0, rd.w), pave), p, gx.xz, gy.xz, dist, na, nb);
+    let d = dug(dg, Dug(col, pert, rg, 0.0, false), l0, land.rgb, max(on_road * step(0.0, rd.w) * step(rd.w, 4.5), pave), p, gx.xz, gy.xz, dist, na, nb);
     // The trench below (trenches.rs) shows through.
     if (d.open) {
       discard;
