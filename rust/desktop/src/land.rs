@@ -219,6 +219,39 @@ pub fn roads(id: &str) -> Vec<Road> {
     out
 }
 
+/// Paving wears out this far from a starting HQ: that ground gets built on.
+const YARD: f32 = 41.0;
+
+fn yards(m: &Value) -> Vec<[f32; 2]> {
+    let sym = m["sym"].as_u64().unwrap_or(1).max(1);
+    let own: Vec<[f32; 2]> = m["sector"]["starts"].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32])).collect();
+    (0..sym)
+        .map(|k| (k as f32 / sym as f32 * std::f32::consts::TAU).sin_cos())
+        .flat_map(|(s, c)| own.iter().map(move |p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]))
+        .collect()
+}
+
+/// Takes the paving out of the painted ground in the starting bases too, so
+/// lamps and guardrails don't line a road that isn't there.
+pub fn bare_yards(id: &str, splat: &mut [u8], size: usize, half: f32) {
+    let Some(m) = crate::cat::maps().into_iter().find(|m| m["id"].as_str() == Some(id)) else { return };
+    let runways: Vec<Road> = roads(id).into_iter().filter(|r| r.kind > 1.5).collect();
+    let px = half * 2.0 / size as f32;
+    let cell = |v: f32| ((v + half) / px).clamp(0.0, size as f32 - 1.0) as usize;
+    for y in yards(&m) {
+        for iz in cell(y[1] - YARD)..=cell(y[1] + YARD) {
+            for ix in cell(y[0] - YARD)..=cell(y[0] + YARD) {
+                let (x, z) = ((ix as f32 + 0.5) * px - half, (iz as f32 + 0.5) * px - half);
+                if runways.iter().any(|r| r.edge(x, z) > -3.0) {
+                    continue;
+                }
+                let road = &mut splat[(iz * size + ix) * 4 + 2];
+                *road = (f32::from(*road) * sstep(YARD - 3.0, YARD, (x - y[0]).hypot(z - y[1]))) as u8;
+            }
+        }
+    }
+}
+
 /// Kerbed islands of the roundabouts: where an oil site stands on a paved road, with their radius.
 fn islands(m: &Value, roads: &[Road]) -> Vec<[f32; 3]> {
     let sym = m["sym"].as_u64().unwrap_or(1).max(1);
@@ -395,6 +428,36 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| c.kind >= 0.5 && c.kind < 1.5 && c.other > -5.0) {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
         c.cross = w.civ.iter().filter(|k| (k.x - x).hypot(k.z - z) < 34.0).count() > 1;
+    }
+    // Roads into a base wear down to a track.
+    if let Some(m) = crate::cat::maps().into_iter().find(|m| m["id"].as_str() == Some(id)) {
+        let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
+        let far = YARD + 14.0;
+        for y in yards(&m) {
+            for iz in cell(y[1] - far)..=cell(y[1] + far) {
+                for ix in cell(y[0] - far)..=cell(y[0] + far) {
+                    let (x, z) = (ix as f32 * ts - ld, iz as f32 * ts - ld);
+                    let c = &mut field[iz * size + ix];
+                    // Metres out from where the last asphalt gives way.
+                    let d = (x - y[0]).hypot(z - y[1]) - YARD + (no.at(x / 2.2, z / 2.2, 61) - 0.5) * 3.0;
+                    if d >= 12.0 || c.kind > 1.5 || c.e < -8.9 {
+                        continue;
+                    }
+                    c.cross = false;
+                    if c.kind < 0.0 {
+                        c.kind = mix(-0.5, c.kind, sstep(-6.0, 4.0, d));
+                    } else if d > -4.5 {
+                        // Holds its width, then closes quickly: a blunt end. The paint goes first.
+                        let drop = ((4.0 - d) / 8.5).max(0.0).powi(2) * (c.e + c.lat.abs() + 4.4);
+                        (c.e, c.other) = (c.e - drop, c.other - drop);
+                        c.kind *= sstep(4.0, 12.0, d);
+                    } else {
+                        c.e = 2.1 - c.lat.abs() - (6.3 + (d + 4.5) * 2.0).max(0.0);
+                        (c.other, c.kind) = (FAR, -0.5);
+                    }
+                }
+            }
+        }
     }
     let field = field;
     let at_road = |x: f32, z: f32| {
@@ -659,7 +722,6 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     }
     Land { size: size as u32, texels, splat, ground, edge, rim: rim(w, &no, &list), country }
 }
-
 
 /// Paths worn from doors, pumps and supply piles to the nearest road.
 fn paths(w: &World, roads: &[Road]) -> Vec<([f32; 2], [f32; 2])> {

@@ -110,12 +110,12 @@ export const F = {
   korea: {
     key: 'korea', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', force: 'KPA Expeditionary Corps', answer: 'Weight of fire. Cheap everything, old vehicles, tunnels and the longest guns. You win by weight of fire.', ui: '#e8873a', usesPower: true, style: 'meridian',
     paint: [0x8a7440, 0x5a5a2c, 0x4a3420], pat: 4, dark: 0x272519, accent: 0xc8102e,
-    blurb: 'Korean People\'s Army. Military-first: everything costs 15% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
+    blurb: 'Korean People\'s Army. Military-first: everything costs 20% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
     names: { pit: 'Coal Mine', hq: 'Supreme Command', power: 'Thermal Power Plant', depot: 'Supply Depot', barracks: 'KPA Barracks', factory: 'Tank Factory', airfield: 'Air Base', tech: 'Academy of Defence Science', turret: 'Hardened Artillery Site', aa: 'Pongae-5 Battery', tunnel: 'Infiltration Tunnel', pillbox: 'Fortified Bunker', super: 'Missile Base', intel: 'Sohae Launching Station', bunker: 'Dugout', tower: 'Lookout', traps: 'Concrete Barriers' },
     builder: 'k_worker', hauler: 'k_truck',
     trains: { hq: ['k_worker', 'k_truck'], barracks: ['k_rifle', 'k_rpg', 'k_mortar', 'k_medic', 'k_sniper', 'k_storm'], factory: ['k_m2010', 'k_spaag', 'k_pokpung', 'k_bulsae', 'k_koksan', 'k_chonma', 'k_kn25', 'k_hwasong'], airfield: ['k_kamikaze', 'k_saetbyol', 'k_an2', 'k_mig29'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'tunnel', 'pillbox', 'pit', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { all: .85 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
+    mods: { cost: { all: .8 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
       ['power', 'depot', 'barracks', 'pit', 'turret', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'power', 'airfield', 'pillbox', 'aa'],

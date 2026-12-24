@@ -589,7 +589,8 @@ pub fn world(id: &str) -> Option<World> {
     let half = info["HALF"].as_f64()? as f32;
     let ht = (0..v * v).map(|_| r.i16() as f32 / 100.0).collect();
     let splat_size = r.u32();
-    let splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    let mut splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    crate::land::bare_yards(id, &mut splat, splat_size as usize, half);
     let place = |r: &mut Rd| Place { x: r.f32(), y: r.f32(), z: r.f32(), s: r.f32(), rot: r.f32() };
     let nt = r.u32() as usize;
     let trees = (0..nt).map(|_| (r.u8(), place(&mut r))).collect();
