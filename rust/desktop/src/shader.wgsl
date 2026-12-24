@@ -1011,6 +1011,12 @@ struct ModelOut {
     let crown_w = normalize(tx * crown.x + ty_w * crown.y + tz * crown.z);
     n = normalize(mix(n, crown_w, 0.36));
   }
+  // After dark a mirror shows only black sky, and black paint nothing at all:
+  // steel turns duller and the darkest paint to slate, or both look like holes.
+  if (mode < 0.5 && g.fine.y > 0.0 && emis < 0.01) {
+    metal *= 1.0 - 0.5 * g.fine.y;
+    albedo += vec3(0.022, 0.027, 0.036) * g.fine.y * smoothstep(0.07, 0.0, lumi(albedo));
+  }
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
