@@ -150,7 +150,7 @@ impl Fx {
         let life = 0.55 + 0.56 * h.sqrt();
         self.column(p, h * 0.72, h, life, (0.55 + 0.3 * s).min(0.95));
         if s > 1.0 {
-            self.ring(p, s * 0.45, s * 1.7, 1.6 + 0.35 * s, 0.75);
+            self.ring(p, s * 0.45, s * 1.7, 1.6 + 0.35 * s, 0.62);
         }
         if s > 2.5 {
             // It never goes up even all round.
@@ -168,10 +168,6 @@ impl Fx {
         self.ground_glow(p, s * 1.6, 0.9);
         self.emit(Kind::Blast, p, Vec3::ZERO, 0.42 + s * 0.05, s * 1.6, s * 1.8, [1.02, 0.0, 0.0], 1.0, 0.0, 0.0);
         self.splash(p, s * 1.15);
-        if s > 3.5 {
-            let dim = self.dim();
-            self.emit(Kind::Shock, p + Vec3::Y * 0.2, Vec3::ZERO, 0.24 + s * 0.025, s * 0.6, s * 4.4, [dim; 3], 0.16 * dim, 0.0, 0.0);
-        }
         // The charge's own smoke, thin in all that spray.
         let v = Vec3::Y * self.rnd(1.8, 2.8) + self.out() * 0.6;
         self.put(Kind::Smoke, p + Vec3::Y * s * 0.5, v, 1.8 + s * 0.15, s * 0.8, s * 1.8, [0.42, 0.41, 0.40], 0.4, -0.2, 0.8, 0.5);

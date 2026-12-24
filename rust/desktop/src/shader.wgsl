@@ -1302,8 +1302,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   var ex = r_ax;
   var ey = u_ax;
   var tint = col;
-  if (g.heat_n.w > -1000.0 && kind > 0.5 && kind < 1.5 && s < 1.0) {
-    // Small lights break up into confetti on the waves: not mirrored.
+  let water = kind > 15.5 && kind < 16.5 && side.z > 0.5;
+  if (g.heat_n.w > -1000.0 && (kind > 0.5 && kind < 1.5 && s < 1.0 || water || kind > 19.5 && kind < 20.5)) {
+    // Small lights and white water break up into confetti on the waves: not mirrored.
     tint = vec4(0.0);
   }
   var pull = 0.0;
@@ -1348,7 +1349,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   } else if (kind > 15.5 && kind < 16.5) {
     // A column stands up from the ground and leans with the wind.
     ey = normalize(vec3(axis.x, 1.0, axis.z));
-    ex = normalize(cross(f, ey));
+    // Water leans too, but its foot stays level.
+    ex = select(normalize(cross(f, ey)), r_ax, water);
     wp = ctr + ex * s * 0.5 * c.x + vec3(axis.x, 1.0, axis.z) * axis.y * (c.y * 0.5 + 0.47);
     pull = s * 0.25;
   } else if ((kind > 1.5 && kind < 5.5) || (weather && len > 1e-4)) {
@@ -1565,7 +1567,7 @@ fn plume(i: FxV) -> vec4<f32> {
   let mist = max(1.0 - dot(q, q), 0.0) * (0.3 + 1.2 * m.g) * (1.15 - 0.7 * t);
   let d = max(jet, mist) + 0.25 * min(jet, mist);
   let wear = 0.06 + 0.22 * t + 0.16 * y;
-  let al = smoothstep(wear, wear + 0.62, d) * smoothstep(-0.01, 0.10, y + (m.b - 0.5) * 0.1) * smoothstep(1.0, 0.62, i.fxm.y) * smoothstep(1.0, 0.86, abs(x));
+  let al = smoothstep(wear, wear + 0.62, d) * smoothstep(0.0, 0.15, y - 0.24 * x * x - m.b * 0.10) * smoothstep(1.0, 0.62, i.fxm.y) * smoothstep(1.0, 0.86, abs(x));
   let k = min(i.col.a * al, 1.0);
   if (k < 0.004) {
     discard;
@@ -1811,23 +1813,29 @@ const FAN = 0.3;
     let q = vec2(e.x * cos(sw) - e.y * sin(sw), e.x * sin(sw) + e.y * cos(sw));
     let flow = i.fxm.z;
     // Streaks along the flow, read round a circle so they have no seam, broken by lumps.
-    let n1 = textureSampleLevel(t_noise, s_rep, q * (0.30 + 0.05 * r) + vec2(seed * 4.7, seed * 2.3) - e * flow * 0.05, 0.0).g;
-    let n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
-    let n = n1 * 0.55 + n2 * 0.45;
-    let edge = r + (0.5 - n1) * 0.35;
+    var n1 = textureSampleLevel(t_noise, s_rep, q * (0.30 + 0.05 * r) + vec2(seed * 4.7, seed * 2.3) - e * flow * 0.05, 0.0).g;
+    var n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
     // Foam (y below 0) thins out to the rim, so the patches of a wake run together.
-    // Below -1 it is a ring of foam running out.
+    // Below -1 it is a ring running out.
     let foam = i.fxm.y < 0.0;
     let ring = i.fxm.y < -0.9;
+    if (foam && !ring) {
+      // It lies in lumps and strands with no middle to them.
+      let m = textureSampleLevel(t_noise, s_rep, i.uv * 0.33 + vec2(seed * 4.7, seed * 2.3), 0.0);
+      n1 = m.g;
+      n2 = textureSampleLevel(t_noise, s_rep, i.uv * 0.85 + (m.rb - 0.5) * 0.12 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
+    }
+    let n = n1 * 0.55 + n2 * 0.45;
+    let edge = r + (0.5 - n1) * select(0.35, 0.8, foam && !ring);
     let gap = select(i.fxm.y, -1.0 - i.fxm.y, ring) * 0.62;
     let body = smoothstep(0.98, select(0.72, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
     var a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
     if (foam) {
       // Lace: it breaks up into strands as it thins.
       let lace = textureSampleLevel(t_noise, s_rep, i.uv * 0.42 + vec2(seed * 3.3, seed * 7.7) + (n2 - 0.5) * 0.06, 0.0);
-      a *= smoothstep(0.62 - 0.55 * body, 0.92 - 0.5 * body, lace.g * 0.6 + lace.b * 0.55);
+      a *= smoothstep(0.62 - 0.55 * body, 0.92 - 0.5 * body, lace.g * 0.6 + lace.b * 0.55) * smoothstep(1.0, 0.75, r);
     }
-    let hump = (n - 0.5) * 2.2;
+    let hump = (n - 0.5) * select(2.2, 1.0, foam);
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
     let alb = srgb_dec(i.col.rgb);
     let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35;
