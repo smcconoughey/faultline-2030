@@ -377,6 +377,8 @@ pub fn models() -> &'static Models {
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
         crate::scaffold::add_models(&mut out);
+        out.balls();
+        crate::rubble::add_models(&mut out);
         // Levels for the ones made here, then the bare hubs, the joined
         // figures and their spheres.
         out.balls();

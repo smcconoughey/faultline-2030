@@ -78,9 +78,11 @@ pub struct WorldCache {
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
-    /// How each building model goes up, and those on their way out.
+    /// How each building model goes up, those being taken down, and those
+    /// brought down.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
     going: Vec<crate::scaffold::Going>,
+    falls: Vec<crate::rubble::Fall>,
     /// The match's ground as last handed to the renderer.
     terrain3d: Option<Arc<crate::ground::Ground>>,
     last_click: Option<(Instant, String)>,
@@ -343,6 +345,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         m.world.views.clear();
         m.world.fallen.clear();
+        m.world.falls.clear();
         let mut plan = crate::bases::Plan::new(&m.map_id, m.world.map3d.as_ref().map(|m| &*m.1));
         if let Some((_, w)) = &m.world.map3d {
             // Oil sites: a slab each and a road in from the start.
@@ -660,7 +663,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.sold(Vec3::new(x, ground(g, x, z), z), size);
                 if in_sight(at.0, at.1) {
-                    m.world.leaves(id, true, time);
+                    m.world.leaves(id, time);
                 }
             }
             faultline_core::GameEvent::Promoted { at, .. } | faultline_core::GameEvent::Revived { at, .. } if in_sight(at.0, at.1) => {
@@ -885,9 +888,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if !in_sight(at.0, at.1) {
                     continue;
                 }
-                if building {
-                    m.world.leaves(id, false, time);
-                }
+                let down = if building { m.world.falls(g, models, id, time) } else { None };
                 let d = catalog_id.as_deref().and_then(|c| if building { cat::cat().building(c) } else { cat::cat().unit(c) });
                 let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
                 // Buildings have a size; vehicles go up in three: small, middling,
@@ -933,7 +934,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         continue;
                     }
                 }
-                if ship {
+                if let Some(how) = down {
+                    m.world.fx.razed(&how);
+                } else if ship {
                     m.world.fx.founder(id, Vec3::new(x, 0.0, z), rot, model);
                 } else {
                     m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model);
@@ -1600,14 +1603,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             });
         }
     }
-    // Buildings sold or brought down, for the moment they take to go.
+    // Buildings sold, for the moment they take to go.
     m.world.going.retain(|b| match b.at(models, time) {
-        Some((base, inst)) => {
-            push_model(&mut draws, &models.list[b.model], base, inst, |_| None);
+        Some(inst) => {
+            push_model(&mut draws, &models.list[b.model], b.base, inst, |_| None);
             true
         }
         None => false,
     });
+    // Those brought down, and their rubble until something is built there.
+    if !m.world.falls.is_empty() {
+        let built: Vec<(f32, f32, f32)> = g.entities.values().filter(|e| e.kind == EntityKind::Building).map(|e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0, e.catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(2.0, |d| cat::n(d, "size")) as f32)).collect();
+        m.world.falls.retain_mut(|f| f.keep(time, |p| built.iter().any(|b| (b.0 - p.x).hypot(b.1 - p.z) < b.2 + 2.5)));
+        for f in &m.world.falls {
+            f.draw(models, time, &mut draws);
+        }
+    }
     // Civilian buildings: the map's own models, a ruin once destroyed; held
     // ones show their holder's ring and health.
     if let Some((_, w3)) = m.world.map3d.clone() {
@@ -3951,11 +3962,20 @@ static FOW_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 
 /// Fog-of-war brightness per vision cell, blurred and eased like `updFow`.
 impl WorldCache {
-    /// Building `id` is gone from the match: draw it going.
-    fn leaves(&mut self, id: EntityId, sold: bool, born: f32) {
+    /// Building `id` is sold: draw it going.
+    fn leaves(&mut self, id: EntityId, born: f32) {
         if let Some((model, base, inst)) = self.views.get(&id).and_then(|v| v.stood) {
-            self.going.push(crate::scaffold::Going { model, base, inst, sold, born });
+            self.going.push(crate::scaffold::Going { model, base, inst, born });
         }
+    }
+    /// Building `id` is brought down.
+    fn falls(&mut self, g: &Game, models: &crate::assets3d::Models, id: EntityId, born: f32) -> Option<crate::rubble::Ruin> {
+        let (model, base, inst) = self.views.get(&id).and_then(|v| v.stood)?;
+        let plan = self.plans.entry(model).or_insert_with(|| crate::scaffold::Plan::of(models, model));
+        let f = crate::rubble::Fall::new(models, model, plan, base, inst, born, None, |x, z| ground(g, x, z));
+        let how = f.ruin();
+        crate::rubble::lay(&mut self.falls, f, born);
+        Some(how)
     }
     /// The match's ground for the renderer, copied again only when the sim
     /// has changed it (a pad graded, a tree felled or cleared).

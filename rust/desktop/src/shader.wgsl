@@ -663,9 +663,49 @@ fn going_up(mode: f32) -> bool {
   return mode > 3.1 && mode < 3.4;
 }
 
+// A building brought down (mode 3.42 and on, rubble.rs) is drawn once for each
+// piece it breaks into. What belongs to the others lies flat in the crack, so
+// every piece is closed; w: it does. team.w: how far down, 0..1 (below 0 it
+// still stands), pc.w: the height of it.
+fn coming_down(mode: f32) -> bool {
+  return mode > 3.41 && mode < 3.5;
+}
+fn torn(v: VIn, pos: vec3<f32>) -> vec4<f32> {
+  if (!coming_down(v.tint.w)) {
+    return vec4(pos, 0.0);
+  }
+  let k = i32(round((v.tint.w - 3.42) * 200.0));
+  let h = v.pc.w;
+  // Of one still going up only what was there.
+  let was = vec3(pos.x, min(pos.y, h), pos.z);
+  var q = was;
+  if (k < 12) {
+    if (k > 3) {
+      let y = h * 0.42 + 0.9 * sin(q.x * 0.8 + h) + 0.6 * sin(q.z * 1.1);
+      q.y = select(min(q.y, y), max(q.y, y), k > 7);
+    }
+    if (k < 8) {
+      let z = 0.55 * sin(q.y * 1.2 + h) + 0.25 * sin(q.y * 3.1);
+      q.z = select(min(q.z, z), max(q.z, z), (k & 2) != 0);
+    }
+    let x = 0.55 * sin(q.y * 1.05 + h * 1.7) + 0.25 * sin(q.y * 2.7 + q.z * 0.8);
+    q.x = select(min(q.x, x), max(q.x, x), (k & 1) != 0);
+  }
+  return vec4(q, select(0.0, 1.0, distance(q, was) > 0.002));
+}
+// Walls and roof buckle as they go, and the floors close up.
+fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
+  if (!coming_down(v.tint.w)) {
+    return q;
+  }
+  let k = 0.5 * max(v.team.w, 0.0);
+  return vec3(q.x, q.y * (1.0 - 1.2 * k * k), q.z) + k * vec3(sin(q.y * 1.7 + q.z * 0.9), sin(q.x * 0.8 + q.z * 1.1 + 1.0), sin(q.y * 1.5 + q.x * 1.0 + 2.0));
+}
+
 @vertex fn vs_model(v: VIn) -> MV {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
-  var wp = m * vec4(swayed(v, m), 1.0);
+  let part = torn(v, swayed(v, m));
+  var wp = m * vec4(buckled(v, part.xyz), 1.0);
   let over = unbuilt(v, wp.y);
   wp.y -= over;
   var o: MV;
@@ -677,7 +717,8 @@ fn going_up(mode: f32) -> bool {
   o.n = normalize((m * vec4(rn, 0.0)).xyz);
   // Stretched along one side only (a wide bridge): its textures are not.
   let up = max(length(m[1].xyz), 1e-4);
-  o.obj = v.pos * vec3(length(m[0].xyz) / up, 1.0, length(m[2].xyz) / up) - vec3(0.0, over / up, 0.0);
+  let own = select(v.pos, part.xyz, coming_down(v.tint.w));
+  o.obj = own * vec3(length(m[0].xyz) / up, 1.0, length(m[2].xyz) / up) - vec3(0.0, over / up, 0.0);
   o.on = v.nrm.xyz;
   o.tx = normalize(m[0].xyz);
   o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)));
@@ -688,7 +729,7 @@ fn going_up(mode: f32) -> bool {
   o.team = v.team;
   o.pa = v.pa;
   o.pb = v.pb;
-  o.pc = v.pc;
+  o.pc = vec4(v.pc.xyz, select(v.pc.w, part.w, coming_down(v.tint.w)));
   o.tint = v.tint;
   o.dust = v.dust;
   return o;
@@ -837,13 +878,22 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // A little sharper than the pixels ask for: the upscaler settles it.
   let dox = dpdx(i.obj) * g.fine.x * 0.7;
   let doy = dpdy(i.obj) * g.fine.x * 0.7;
+  let face = cross(dpdx(i.w.xyz), dpdy(i.w.xyz));
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
   let site = going_up(mode);
-  if (i.obj.y > i.team.w && !site) {
+  let down = coming_down(mode);
+  if (i.obj.y > i.team.w && !site && !down) {
     discard;
   }
+  // The face of the crack. Only a tower fills it: what of a low building
+  // lies there is mostly the outline of its other wings.
+  let open = down && i.pc.w > 0.99;
+  if (open && mode < 3.4375) {
+    discard;
+  }
+  let heap = mode > 3.02 && mode < 3.08;
   // The deck laid at the height reached.
   let deck = site && i.w.y > i.team.w - 0.02;
   var diff = srgb_dec(i.col.rgb);
@@ -966,6 +1016,9 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   if (deck) {
     wn = vec3(0.0, 1.0, 0.0);
   }
+  if (open) {
+    wn = normalize(face * sign(dot(face, g.eye.xyz - i.w.xyz)) + vec3(0.0, 1e-6, 0.0));
+  }
   // Walls gather splashed soil; people keep the slab itself swept.
   let swept = select(1.0, 1.0 - 0.6 * smoothstep(0.7, 0.95, wn.y), mode > 2.5 && mode < 3.5);
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
@@ -1049,13 +1102,26 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     }
   }
   var metal = select(i.mat.z, 0.0, fol);
-  // No light in it before it is finished.
-  let emis = select(i.mat.w, 0.0, fol || site);
+  // No light in it before it is finished, or once it falls.
+  let emis = select(i.mat.w, 0.0, fol || site || (down && i.team.w >= 0.0));
   if (site) {
     let r = fresh(i, deck, wr);
     albedo = mix(albedo, r.rgb, r.a);
     rough = mix(rough, 0.86, r.a);
     metal *= 1.0 - r.a;
+  }
+  if (open) {
+    // Floors broken off, and the dark of the rooms between them.
+    let storey = abs(fract(i.obj.y / 3.0 + 0.04 * wr) - 0.5) * 3.0;
+    albedo = mix(vec3(0.05, 0.047, 0.043), vec3(0.3, 0.285, 0.26) * (0.7 + 0.5 * wr), smoothstep(1.1, 1.28, storey + 0.5 * wr - 0.2));
+    rough = 0.95;
+    metal = 0.0;
+  }
+  if (heap) {
+    // It thins out into the dirt at its foot instead of ending on a line.
+    let up = i.obj.y - 0.12 * vn3(i.w.xyz * 2.6);
+    albedo = mix(albedo, i.dust.rgb * (0.55 + 0.35 * wr), 0.65 * (1.0 - smoothstep(0.02, 0.36, up)));
+    out_alpha = smoothstep(-0.06, 0.12, up);
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
@@ -1121,7 +1187,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
   // floors, curtains, warm interior lamps & crisp reflective glass!
-  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && i.kind == 0u && abs(i.on.y) < 0.35;
+  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && !open && i.kind == 0u && abs(i.on.y) < 0.35;
   var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
@@ -1130,7 +1196,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
     let room = h31(vec3(floor(on_u / 1.55) + home.x, floor((i.obj.y - 0.35) / 2.65), home.y + round(i.on.x * 2.0)));
-    is_civ_win_lit = room < 0.42;
+    // One about to come down goes dark, a few rooms at a time.
+    is_civ_win_lit = room < 0.42 && !(down && fract(room * 53.0) < i.team.w + 1.0);
     let hue = fract(room * 37.0);
     lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
@@ -1304,7 +1371,7 @@ struct SV {
 @vertex fn vs_shadow(v: VIn) -> SV {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
-  var wp = m * vec4(swayed(v, m), 1.0);
+  var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
   wp.y -= unbuilt(v, wp.y);
   o.p = g.svp * wp;
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);

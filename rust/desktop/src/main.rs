@@ -52,6 +52,7 @@ mod sites;
 mod observe;
 mod replays;
 mod rotor;
+mod rubble;
 mod scaffold;
 mod shore;
 mod post;

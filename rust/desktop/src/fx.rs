@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
+mod fall;
 mod sea;
 pub use sea::Form;
 
@@ -210,8 +211,10 @@ enum Cue {
     Soot(Vec3, f32),
     /// Ammunition going off inside a hull.
     Cook(Vec3, f32),
-    /// The next bay of a building coming down.
-    Cave(Vec3, f32),
+    /// Dust pushed out from under a building coming down, or out of the
+    /// break in a tower.
+    Roll(fall::Roll),
+    Crack(Vec3, Vec3, f32),
     /// A pulse of microwaves passing.
     Pulse(Vec3, Vec3, f32),
 }
@@ -890,16 +893,8 @@ impl Fx {
                 self.shower(p, d, 9.0, 16.0, 0.35);
                 self.put(Kind::Smoke, p + d * 1.5 * s, d * 5.0, 2.0, 1.2 * s, 3.4 * s, [0.27, 0.26, 0.25], 0.6, 0.6, 1.6, 1.0);
             }
-            Cue::Cave(p, s) => {
-                let dust = [0.66, 0.625, 0.57];
-                self.skirt(p, s * 0.5, s * 1.9, 2.2, 0.8, dust);
-                for _ in 0..3 {
-                    let o = self.out();
-                    let (l, s1) = (self.rnd(3.4, 6.0), s * self.rnd(1.5, 2.1));
-                    self.smoke(p + o * s * 0.3 + Vec3::Y * s * 0.2, o * s * self.rnd(0.3, 0.9) + Vec3::Y * self.rnd(0.2, 1.2), l, s * 0.95, s1, dust, 0.8, -0.1, 1.1);
-                }
-                self.chunks(p + Vec3::Y * s * 0.5, 7.0, 6.5, 0.3, 0.34, [0.5, 0.47, 0.43], 0.0);
-            }
+            Cue::Roll(q) => self.roll(q),
+            Cue::Crack(p, out, fall) => self.crack(p, out, fall),
             Cue::Pulse(p, d, r) => {
                 // An arc across the beam, 50 degrees wide.
                 let at = |a: f32| p + Vec3::new(d.x * a.cos() - d.z * a.sin(), 0.0, d.x * a.sin() + d.z * a.cos()) * r;
@@ -923,19 +918,8 @@ impl Fx {
             return;
         }
         if building {
-            // It goes up, then comes down bay by bay, then burns.
-            let s = (size * 0.9).clamp(3.0, 11.0);
-            self.he(p + Vec3::Y * 0.3, s, 3);
-            let bays = (size * 0.9).clamp(3.0, 7.0) as usize;
-            for k in 0..bays {
-                let q = p + self.out() * size * self.rnd(0.2, 0.75);
-                self.later.push((0.18 + k as f32 * 0.17, Cue::Cave(q, size * self.rnd(0.75, 1.05))));
-                if k < 3 {
-                    let r = size * self.rnd(0.24, 0.36);
-                    self.burns.push(Burn { p: p + self.out() * size * self.rnd(0.1, 0.6), r, age: -0.6 - k as f32 * 0.5, life: self.rnd(16.0, 24.0), fire: 1.0, smoke: if k == 0 { 1.0 } else { 0.0 }, seed: self.rnd(0.0, 0.99), kept: None });
-                }
-            }
-            self.scorch(p, size * 2.6);
+            // One never drawn standing: only the dust and the fires.
+            self.razed(&crate::rubble::Ruin { p, half: (size * 0.9, size * 0.9), yaw: rot, town: false, top: size, wait: 0.1, secs: 1.0 });
             return;
         }
         self.he(p, size, 3);
