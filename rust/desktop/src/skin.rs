@@ -567,10 +567,10 @@ impl Skin {
         }
         let f = ctx.animate_value_with_time(egui::Id::new(("meter", id)), f.clamp(0.0, 1.0), 0.3);
         if self.style.meter != Meter::Needle || r.height() < 28.0 * self.k {
-            let mid = r.top() + r.height() * 0.29;
+            let mid = r.top() + r.height() * 0.27;
             let w = value.paint(p, pos2(r.right() - 1.0, mid), Align2::RIGHT_CENTER).left() - r.left();
             theme::fit_line(name.clone(), w - 6.0, ctx).paint(p, pos2(r.left() + 1.0, mid), Align2::LEFT_CENTER);
-            let foot = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + r.height() * 0.58), pos2(r.right() - 1.0, r.bottom() - 2.0));
+            let foot = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + r.height() * 0.6), pos2(r.right() - 1.0, r.bottom() - 2.0));
             self.bar(p, foot, f, c, Some(mark));
             return;
         }
@@ -629,8 +629,9 @@ impl Skin {
         }
         if let Some(k) = mark {
             let x = r.left() + r.width() * k.clamp(0.0, 1.0);
-            p.rect_filled(Rect::from_min_max(pos2(x - 1.5, r.top() - 2.5), pos2(x + 1.5, r.bottom() + 2.5)), 0.0, Color32::BLACK);
-            p.rect_filled(Rect::from_min_max(pos2(x - 0.75, r.top() - 2.0), pos2(x + 0.75, r.bottom() + 2.0)), 0.0, Color32::WHITE);
+            // Not above the bar, where the figures are.
+            p.rect_filled(Rect::from_min_max(pos2(x - 1.5, r.top()), pos2(x + 1.5, r.bottom() + 2.5)), 0.0, Color32::BLACK);
+            p.rect_filled(Rect::from_min_max(pos2(x - 0.75, r.top()), pos2(x + 0.75, r.bottom() + 2.0)), 0.0, Color32::WHITE);
         }
     }
 
@@ -652,13 +653,13 @@ impl Skin {
         let w = inner.width() - 5.0;
         // One line if it can be had by setting it a little smaller, else two.
         let one = theme::fit_line(txt(text, font(W::Semi, 10.0), c), w, ctx);
-        let two = one.font.size < font(W::Semi, 10.0).size * 0.84 && text.contains(' ');
+        let two = one.font.size < font(W::Semi, 10.0).size * 0.76 && text.contains(' ');
         let t = if two { theme::caption(text, W::Semi, 9.0, c, w, ctx) } else { one };
-        let h = t.size(ctx).y - if two { 3.0 } else { 0.0 };
+        let h = t.size(ctx).y - if two { 1.5 } else { 0.0 };
         let top = (inner.bottom() - h - 1.0).max(inner.top());
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), top), inner.max), 0.0, theme::alpha(self.style.glass, 0.89));
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), top - 1.0), pos2(inner.right(), top)), 0.0, hexa(0x00000070));
-        t.paint(p, pos2(inner.center().x, top + h / 2.0 + 0.5), Align2::CENTER_CENTER);
+        t.paint(p, pos2(inner.center().x, top + h / 2.0 + if two { -1.0 } else { 0.5 }), Align2::CENTER_CENTER);
         top
     }
 
@@ -790,7 +791,10 @@ impl Skin {
             self.tag(p, r.right_top() + sunk, true, &theme::fit_line(txt(st.label, font(W::Semi, 9.5), theme::dim()), r.width() * 0.62, &ctx));
         } else if !st.label.is_empty() {
             let t = theme::fit_line(txt(st.label, font(W::Heavy, 16.0), Color32::WHITE), r.width() * 0.6, &ctx);
-            theme::paint_shadowed(p, &t, pos2(r.right() - 4.0, (r.top() + top) / 2.0), Align2::RIGHT_CENTER);
+            let (at, sz) = (pos2(r.right() - 4.0, (r.top() + top) / 2.0), t.size(&ctx));
+            let back = Rect::from_min_max(pos2(at.x - sz.x - 4.0, at.y - sz.y * 0.42), pos2(r.right(), at.y + sz.y * 0.42));
+            p.rect_filled(back.intersect(r), 2.0, theme::alpha(self.style.glass, 0.7));
+            theme::paint_shadowed(p, &t, at, Align2::RIGHT_CENTER);
         }
         // The shade of the frame on the picture.
         p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width(), 2.0)), 0.0, hexa(0x00000070));
