@@ -691,7 +691,7 @@ impl City {
             put(t.lamps > 0.4, ["env:ferry", "env:ferry_dark"], at, z, (t.speed / 4.0).min(1.0));
             fx.dot(at + Vec3::Y * 8.6, [1.0, 0.92, 0.74], 0.42);
             for (i, s) in [(3, -4.5), (4, 4.5)] {
-                night.glows.push(lamp(i, at.x + z.x * s, 3.0, at.z + z.z * s, 0.55 * t.lamps, 10.0));
+                night.glows.push(lamp(i, at.x + z.x * s, 4.0, at.z + z.z * s, 0.26 * t.lamps, 11.0));
             }
             let front = if t.back { -z } else { z };
             fx.wake(at, front, 15.0, t.speed / FERRY * 0.6, c.dt);
@@ -741,10 +741,10 @@ impl City {
 const PLAIN: u8 = 0;
 const STEEL: u8 = 3;
 const WOOD: u8 = 8;
-/// Lamplight behind glass, and how strongly it burns: any more, and the
-/// shader takes it for a house's window and puts a room behind it.
-const PANE: u32 = 0xf0c88c;
-const BURN: u8 = 30;
+/// Lamplight behind glass, and how strongly it burns. Of steel: panes of
+/// plain stuff the shader takes for a house's windows, with rooms behind.
+const PANE: u32 = 0xffc070;
+const BURN: u8 = 58;
 
 /// A row of windows down both sides of a cabin: `n` panes from `a` to `b`.
 fn panes(m: &mut Mesh, half: f32, y: f32, tall: f32, a: f32, b: f32, n: usize, lit: bool) {
@@ -753,7 +753,7 @@ fn panes(m: &mut Mesh, half: f32, y: f32, tall: f32, a: f32, b: f32, n: usize, l
     for k in 0..n {
         let z = a + step * (k as f32 + 0.5);
         for s in [-1.0, 1.0] {
-            m.cube(Vec3::new(s * half, y, z), Vec3::new(0.05, tall, step * 0.74), 0.0, 0.0, c, 60, 0, e, PLAIN);
+            m.cube(Vec3::new(s * half, y, z), Vec3::new(0.05, tall, step * 0.74), 0.0, 0.0, c, 60, 0, e, STEEL);
         }
     }
 }
@@ -761,7 +761,7 @@ fn panes(m: &mut Mesh, half: f32, y: f32, tall: f32, a: f32, b: f32, n: usize, l
 /// A cable car, the same at both ends: closed in the middle, open to the street before and behind.
 fn cablecar(lit: bool) -> Mesh {
     let mut m = Mesh::default();
-    let (body, trim, roof) = (0x4c2a24, 0xcfc4aa, 0xa9a598);
+    let (body, trim, roof) = (0x4c2a24, 0xb0a488, 0x3c3a32);
     let mut cube = |c: [f32; 3], s: [f32; 3], col: u32, kind: u8| m.cube(Vec3::from(c), Vec3::from(s), 0.0, 0.0, col, 170, 0, 0, kind);
     cube([0.0, 0.42, 0.0], [1.9, 0.4, 7.6], 0x28241f, STEEL);
     cube([0.0, 0.68, 0.0], [2.3, 0.14, 8.3], 0x5b4a38, WOOD);
@@ -769,8 +769,9 @@ fn cablecar(lit: bool) -> Mesh {
     cube([0.0, 1.62, 0.0], [2.26, 0.08, 4.16], trim, PLAIN);
     cube([0.0, 2.06, 0.0], [2.16, 0.86, 4.1], trim, PLAIN);
     cube([0.0, 2.6, 0.0], [2.5, 0.14, 8.4], roof, PLAIN);
-    cube([0.0, 2.79, 0.0], [1.3, 0.26, 6.2], trim, PLAIN);
-    cube([0.0, 2.95, 0.0], [1.5, 0.08, 6.5], roof, PLAIN);
+    // The raised middle of the roof, with a row of small lights along it.
+    cube([0.0, 2.82, 0.0], [1.0, 0.34, 6.0], trim, PLAIN);
+    cube([0.0, 3.03, 0.0], [1.14, 0.08, 6.3], body, PLAIN);
     for e in [-1.0f32, 1.0] {
         cube([0.0, 1.04, e * 4.08], [2.1, 0.62, 0.1], body, PLAIN);
         cube([0.0, 1.0, e * 2.9], [0.9, 0.5, 1.5], 0x6d553c, WOOD);
@@ -781,11 +782,12 @@ fn cablecar(lit: bool) -> Mesh {
         }
     }
     panes(&mut m, 1.09, 2.08, 0.62, -1.95, 1.95, 5, lit);
+    panes(&mut m, 0.51, 2.82, 0.2, -2.8, 2.8, 8, lit);
     let (c, k) = if lit { (PANE, BURN) } else { (0x1c242a, 0) };
     for e in [-1.0f32, 1.0] {
-        m.cube(Vec3::new(0.0, 2.08, e * 2.06), Vec3::new(1.5, 0.62, 0.05), 0.0, 0.0, c, 60, 0, k, PLAIN);
+        m.cube(Vec3::new(0.0, 2.08, e * 2.06), Vec3::new(1.5, 0.62, 0.05), 0.0, 0.0, c, 60, 0, k, STEEL);
         // The lamp under each open end's roof.
-        m.cube(Vec3::new(0.0, 2.5, e * 3.2), Vec3::new(0.9, 0.05, 0.4), 0.0, 0.0, c, 60, 0, k, PLAIN);
+        m.cube(Vec3::new(0.0, 2.5, e * 3.2), Vec3::new(0.9, 0.05, 0.4), 0.0, 0.0, c, 60, 0, k, STEEL);
         m.cyl(0.0, e * 3.0, 0.1, 0.62, 0.5, 0.5, 8, 0x201d1a, 220, 0, STEEL);
     }
     m
@@ -825,7 +827,7 @@ fn ferry(lit: bool) -> Mesh {
     panes(&mut m, 1.76, 4.3, 0.64, -3.4, 3.4, 7, lit);
     let (c, k) = if lit { (PANE, BURN) } else { (0x1c242a, 0) };
     for e in [-1.0f32, 1.0] {
-        m.cube(Vec3::new(0.0, 2.5, e * 5.81), Vec3::new(3.2, 0.72, 0.05), 0.0, 0.0, c, 60, 0, k, PLAIN);
+        m.cube(Vec3::new(0.0, 2.5, e * 5.81), Vec3::new(3.2, 0.72, 0.05), 0.0, 0.0, c, 60, 0, k, STEEL);
         m.cube(Vec3::new(0.0, 5.8, e * 3.86), Vec3::new(1.6, 0.5, 0.05), 0.0, 0.0, 0x1c242a, 50, 0, 0, PLAIN);
     }
     m
