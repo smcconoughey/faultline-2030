@@ -352,7 +352,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::NoBandwidth { owner } => {
             if mine(owner) {
-                m.msg("Not enough bandwidth. Build relays or command buildings for more autonomous units.", MsgKind::Warn, Some("nobw"));
+                let text = if m.src.game().smart(owner) {
+                    "Past your bandwidth: your cheapest robots sit out strikes and only defend. Data centers and the Full Autonomy doctrine fix that."
+                } else {
+                    "Not enough bandwidth. Build relays or command buildings for more autonomous units."
+                };
+                m.msg(text, MsgKind::Warn, Some("nobw"));
             }
         }
         GameEvent::MissionSet { .. } => {}
@@ -452,9 +457,11 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 }
             }
         }
-        GameEvent::ObjectiveCaptured { owner, .. } => {
+        GameEvent::ObjectiveCaptured { id, owner } => {
             if mine(owner) {
-                m.msg("Oil derrick captured.", MsgKind::Good, None);
+                let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
+                let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} captured."), MsgKind::Good, None);
             }
             m.captures.push(owner);
         }

@@ -1,0 +1,127 @@
+import { SF_COAST } from './coasts/sf.js';
+
+/* San Francisco, five players, at night. The coast is the real one (src/coasts/sf.js); the streets keep the real
+   bearings, Market Street's diagonal and the main avenues, with far fewer and bigger blocks. */
+const RAD = Math.PI / 180, rnd = v => Math.round(v * 10) / 10;
+/* a street grid: (u along the streets, v across them) to map metres */
+const grid = (ox, oz, deg) => { const c = Math.cos(deg * RAD), s = Math.sin(deg * RAD), f = (u, v) => [rnd(ox + u * c - v * s), rnd(oz + u * s + v * c)]; f.rot = deg * RAD; f.inv = (x, z) => [(x - ox) * c + (z - oz) * s, (z - oz) * c - (x - ox) * s]; return f; };
+const NORTH = grid(18, 31, -8), SOMA = grid(120, 22, -44.4), MISSION = grid(0, 185, -4), AVENUES = grid(-298, 40, -3.5), SUNSET = grid(-304, 214, -3.5), BAYVIEW = grid(160, 385, 35);
+
+const STARTS = [[-385, -345], [300, -275], [396, 42], [-365, 152], [262, 356]];
+const PORTS = [[15, -145], [168, -99], [234, 118], [262, 260], [338, 60], [-298, -346]];
+const LANDMARKS = [[-6, -288], [100, -104], [-4, 92], [-128, 296]];
+const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [428, 88], [366, 6], [-432, 160], [-322, 210], [222, 396], [300, 345], [340, -132], [-228, -62], [60, 214], [-206, 372], [84, 372]];
+
+const MAIN = [
+  /* Golden Gate Bridge, Doyle Drive, Lombard Street */
+  { pts: [[-330, -300], [-323, -272], [-311, -143], [-290, -108], [-256, -92], [-214, -88], [-176, -94], NORTH(-140, -108), NORTH(0, -108), NORTH(116, -108)], w: 9 },
+  { pts: [[-330, -300], [-352, -322], [-385, -345]], w: 7 },
+  { pts: [[-352, -322], [-324, -342], [-306, -346]], w: 7 },
+  /* Van Ness, Divisadero, Geary, Market */
+  { pts: [NORTH(0, -146), NORTH(0, -108), NORTH(0, 100)], w: 9 },
+  { pts: [NORTH(-116, -146), NORTH(-116, 108), MISSION(-62, 0)], w: 7 },
+  { pts: [[-440, 84], AVENUES(0, 36), NORTH(-174, 0), NORTH(104, 0)], w: 8 },
+  { pts: [SOMA(82, 0), SOMA(-128, 0), SOMA(-262, 0), [-112, 226], [-104, 252], [-118, 306], [-186, 344], [-212, 368], [-300, 400]], w: 9 },
+  /* The Embarcadero and Third Street */
+  { pts: [NORTH(0, -146), [64, -131], [100, -125], [134, -103], [160, -66], [186, -30], [205, -4], [209, 60], [200, 96], [210, 172], [217, 326], [190, 400], [176, 446]], w: 9 },
+  /* the freeways: 80 from the Bay Bridge, 101 and 280 */
+  { pts: [[205, 8], SOMA(20, 53), SOMA(-78, 53), [112, 160], [114, 200], [124, 270], [98, 372], [122, 446]], w: 10 },
+  { pts: [[205, 78], [156, 126], [184, 184], [190, 276], [152, 344], [98, 404], [-60, 424], [-100, 446]], w: 8 },
+  /* Park Presidio, Nineteenth Avenue, and the drives along the park */
+  { pts: [[-256, -92], [-264, -14], AVENUES(16, 0), AVENUES(16, 72), [-292, 150], SUNSET(0, 0), SUNSET(0, 232)], w: 8 },
+  { pts: [[-440, 118], [-292, 108], NORTH(-116, 108)], w: 7 },
+  { pts: [[-440, 222], SUNSET(0, 0), [-196, 208], [-112, 226]], w: 7 },
+  /* Sixteenth, Cesar Chavez, Mission, Potrero */
+  { pts: [MISSION(-62, 0), MISSION(212, 0)], w: 7 },
+  { pts: [[-118, 306], MISSION(0, 114), MISSION(216, 114)], w: 8 },
+  { pts: [SOMA(-92, 26.5), MISSION(0, 0), MISSION(0, 152), [-4, 400], [-36, 446]], w: 7 },
+  { pts: [[217, 326], [262, 356], [300, 384]], w: 7 },
+  /* Treasure Island and the bridge across Yerba Buena; Alameda */
+  { pts: [[310, -107], [336, -132], [372, -112], [384, -90], [384, -24], [390, 6], [396, 42]], w: 9 },
+  { pts: [[336, -132], [318, -166], [302, -196], [300, -275]], w: 7 },
+];
+
+/* [grid, u from, u to, v from, v to, block u, block v, street width, share built on, buildings, test] */
+const past = (g, v0, v1) => (x, z) => { const v = g.inv(x, z)[1]; return v > v0 && v < v1; };
+const offPiers = (x, z) => PORTS.every(p => Math.hypot(p[0] - x, p[1] - z) > 25), north = past(SOMA, -400, -5), northOfMarket = (x, z) => north(x, z) && offPiers(x, z), southOfMarket = past(SOMA, 5, 97), west = x0 => x => x < x0;
+const TERRACES = ['terrace', 'terrace', 'terrace', 'flats', 'shop', 'house2'], MIXED = ['terrace', 'flats', 'flats', 'shop', 'apt', 'warehouse'], TOWERS = ['high1', 'high2', 'high3', 'apt', 'high1', 'high2'], LOFTS = ['high1', 'apt', 'warehouse', 'flats', 'high3'], WORKS = ['warehouse', 'warehouse', 'containers', 'tank', 'flats'];
+const DISTRICTS = [
+  { g: NORTH, u: [58, 174], v: [-72, 36], bu: 58, bv: 36, fill: 1, mix: TOWERS, ok: northOfMarket },
+  { g: NORTH, u: [0, 174], v: [-144, -72], bu: 58, bv: 36, fill: 1, mix: MIXED, ok: northOfMarket },
+  { g: NORTH, u: [0, 58], v: [-72, 108], bu: 58, bv: 36, fill: .9, mix: ['apt', 'flats', 'high3', 'shop', 'terrace'], ok: northOfMarket },
+  { g: NORTH, u: [-174, 0], v: [-144, 108], bu: 58, bv: 36, fill: .95, mix: TERRACES, ok: northOfMarket },
+  { g: SOMA, u: [-156, 78], v: [0, 53], bu: 52, bv: 26.5, fill: .95, mix: LOFTS, ok: southOfMarket },
+  { g: SOMA, u: [-104, 52], v: [53, 93], bu: 52, bv: 40, fill: 1, mix: LOFTS, ok: southOfMarket },
+  { g: MISSION, u: [-56, 112], v: [0, 152], bu: 56, bv: 38, fill: .95, mix: MIXED },
+  { g: MISSION, u: [112, 224], v: [-38, 152], bu: 56, bv: 38, fill: .85, mix: WORKS },
+  { g: AVENUES, u: [-116, 116], v: [-36, 72], bu: 58, bv: 36, fill: .85, mix: TERRACES },
+  { g: SUNSET, u: [-116, 116], v: [0, 234], bu: 58, bv: 39, fill: .78, mix: TERRACES },
+  { g: BAYVIEW, u: [-60, 84], v: [-38, 76], bu: 48, bv: 38, fill: .6, mix: ['terrace', 'house2', 'warehouse', 'flats'] },
+];
+const SIZE = { high1: [14, 12], high2: [12, 12], high3: [16, 12], flats: [12, 11], terrace: [18, 10], apt: [10, 12], shop: [9, 8], house2: [8, 9], warehouse: [14, 12], containers: [12, 10], tank: [9, 9] };
+const segD = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l)) : 0; return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
+const mainD = (x, z) => MAIN.reduce((m, r) => { for (let i = 1; i < r.pts.length; i++) m = Math.min(m, segD(x, z, r.pts[i - 1], r.pts[i]) - r.w / 2); return m; }, 1e9);
+const inland = (x, z) => { let k = false; for (const r of SF_COAST.land) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
+const awayFrom = (l, x, z, d) => l.every(p => Math.hypot(p[0] - x, p[1] - z) > d);
+/* the room each base has to grow in before the city starts */
+const open = (x, z) => awayFrom(STARTS, x, z, 78);
+
+/* side streets along the block edges, broken off where a main street already runs or a base needs the ground */
+const SIDE = [], LOTS = [];
+let seed = 20301;
+const rng = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) / 0x7fffff; };
+const ST = 6, corners = (g, u, v, w, d) => [-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => g(u + a * w / 2, v + b * d / 2)));
+for (const D of DISTRICTS) {
+  const fine = (x, z) => (!D.ok || D.ok(x, z)) && open(x, z) && inland(x, z), run = (p, q) => {
+    const n = Math.max(2, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 3)); let a = null, b = null;
+    const end = () => { if (a && Math.hypot(b[0] - a[0], b[1] - a[1]) > 22) SIDE.push({ pts: [a, b], w: ST }); a = null; };
+    for (let i = 0; i <= n; i++) { const c = [rnd(p[0] + (q[0] - p[0]) * i / n), rnd(p[1] + (q[1] - p[1]) * i / n)];
+      /* along a main street: leave it to that one; crossing one is fine */
+      const d = 7 / Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) * d, uz = (q[1] - p[1]) * d, along = mainD(c[0], c[1]) < 13 && mainD(c[0] + ux * 1.6, c[1] + uz * 1.6) < 13 && mainD(c[0] - ux * 1.6, c[1] - uz * 1.6) < 13;
+      if (fine(c[0], c[1]) && inland(c[0] + ux, c[1] + uz) && inland(c[0] - ux, c[1] - uz) && !along) { a = a || c; b = c; } else end(); }
+    end();
+  };
+  for (let v = D.v[0]; v <= D.v[1] + 1; v += D.bv) run(D.g(D.u[0], v), D.g(D.u[1], v));
+  for (let u = D.u[0]; u <= D.u[1] + 1; u += D.bu) run(D.g(u, D.v[0]), D.g(u, D.v[1]));
+  /* two rows of buildings to a block, backs together, fronts on the street */
+  for (let v = D.v[0]; v < D.v[1] - 1; v += D.bv) for (let u = D.u[0]; u < D.u[1] - 1; u += D.bu) {
+    const deep = D.bv - ST - 5, wide = D.bu - ST - 5, rows = deep > 21 ? 2 : 1;
+    for (let r = 0; r < rows; r++) {
+      let at = 0;
+      while (at < wide - 7) {
+        const type = D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], [w, d] = SIZE[type], skip = rng() > D.fill;
+        if (at + w > wide + 1) { at += 4; continue; }
+        const lu = u + ST / 2 + 2.5 + at + w / 2, front = v + ST / 2 + 2.5, lv = rows === 1 ? front + deep / 2 : r ? front + deep - d / 2 : front + d / 2, [x, z] = D.g(lu, lv);
+        /* a street cuts the block: try a little further along */
+        if (!skip && corners(D.g, lu, lv, w, d).some(p => mainD(p[0], p[1]) < .9 || !inland(p[0], p[1]) || D.ok && !D.ok(p[0], p[1]))) { at += 2; continue; }
+        at += w + (type === 'terrace' || type === 'flats' ? 1.2 : 2);
+        if (skip || !fine(x, z)) continue;
+        LOTS.push({ x, z, rot: D.g.rot + (r ? 0 : Math.PI), type, w, d });
+      }
+    }
+  }
+}
+/* the ones everybody knows, set where they stand */
+const FAMOUS = [
+  { x: 128, z: -44, rot: NORTH.rot, type: 'pyramid', w: 14, d: 14 }, { x: 185, z: -57, rot: 54 * RAD, type: 'ferry', w: 26, d: 9 }, { x: -22, z: 86, rot: NORTH.rot + Math.PI / 2, type: 'cityhall', w: 20, d: 14 },
+  { x: 109, z: -113, rot: 0, type: 'coit', w: 7, d: 7 }, { x: 14, z: -268, rot: 32 * RAD, type: 'cellhouse', w: 26, d: 11 }, { x: -146, z: 306, rot: 0, type: 'sutro', w: 10, d: 10 }, { x: -168, z: -112, rot: 0, type: 'palace', w: 14, d: 14 },
+];
+
+export const SF = {
+  id: 'sanfrancisco', name: 'San Francisco', players: 5, N: 448, biome: 'temperate', sym: 1, seed: 415, ocean: true, desktop: true, night: true,
+  desc: 'The city by night, on its real shoreline. Five bases that have little in common: the Marin Headlands behind the Golden Gate Bridge, Treasure Island in the middle of the bay, the Alameda docks, Golden Gate Park on the edge of the city and the Bayview shipyards. Between them lie dense streets where every building can be held, four port terminals that pay well, data centres that pay a little, and landmarks that count for points.',
+  coast: { polys: SF_COAST.land, reef: [], scale: 1, origin: [0, 0], quays: [[-310, -368, -270, -330], [-16, -170, 40, -128], [52, -170, 260, 146], [222, 186, 300, 300], [312, -34, 368, 110], [286, 306, 340, 446]] },
+  trees: [['oak', 4], ['pine', 4]], scatter: .0012,
+  paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [-60, 186]], ...DISTRICTS.map(D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])])],
+  lots: [...FAMOUS, ...LOTS.filter(l => FAMOUS.every(f => Math.hypot(f.x - l.x, f.z - l.z) > (Math.max(f.w, f.d) + Math.max(l.w, l.d)) / 2 + 1) && awayFrom([...PORTS, ...LANDMARKS, ...DEPOTS], l.x, l.z, 17))],
+  sector: {
+    starts: STARTS,
+    bridges: [{ pts: [[-323, -272], [-311, -143]], w: 11 }, { pts: [[205, 8], [310, -107]], w: 11 }, { pts: [[384, -90], [384, -24]], w: 11 }],
+    roads: [...MAIN, ...SIDE],
+    hills: [[-420, -400, 34, 40, 6], [-440, -270, 26, 22, 5], [-150, 318, 44, 40, 7], [-96, 342, 30, 26, 4.5], [104, -106, 26, 20, 4], [-222, -30, 40, 26, 4], [146, 236, 26, 34, 3.5]],
+    forests: [[-222, -40, 44, .42], [-236, 152, 40, .3], [-420, 130, 26, .22], [-306, 152, 20, .22], [-160, 262, 34, .32], [-160, 380, 40, .3], [-420, -386, 34, .3], [-300, -420, 26, .25], [344, -156, 26, .25], [268, -348, 18, .25]],
+    piles: [[-368, -372], [-412, -358], [-398, -318], [274, -258], [324, -294], [322, -250], [418, 62], [416, 22], [374, 62], [-392, 170], [-340, 172], [-390, 134], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
+    refineries: [[240, 212]],
+    ports: PORTS, landmarks: LANDMARKS, depots: DEPOTS,
+  },
+};

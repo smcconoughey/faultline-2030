@@ -219,7 +219,9 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         let axis = Vec3::new(WIND.x, (rise * 0.5).clamp(-0.5, 0.5), WIND.y).normalize() * len;
         // Each ribbon gathers, runs and thins out again.
         let life = (v.time * (0.11 + 0.08 * r4) + r3 * 9.0).rem_euclid(1.0);
-        let a = (fade * g * strength * 0.46 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
+        // Hardly a trace of it lasts over water.
+        let over = if v.w.height(x, z) < 0.05 { 0.1 } else { 1.0 };
+        let a = (over * fade * g * strength * 0.46 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
         out.push(sprite(p, 1.7 + r4 * 2.0, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
     });
 }

@@ -321,7 +321,7 @@ pub fn feed_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tex: &w
 
 impl Post {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, screen: wgpu::TextureFormat, globals: &wgpu::Buffer, sampler: &wgpu::Sampler, compare: &wgpu::Sampler, shadow_far: &wgpu::TextureView, feed_layout: wgpu::BindGroupLayout) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl(crate::tour::text("post.wgsl", include_str!("post.wgsl"))) });
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),

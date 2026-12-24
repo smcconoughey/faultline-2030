@@ -665,6 +665,31 @@ impl Game {
             .or_else(|| self.bot_home(q))
     }
 
+    /// The next free place in the rows an army forms up in behind `gather`.
+    fn parade(&self, owner: usize, gather: (f64, f64), dir: (f64, f64)) -> (f64, f64) {
+        let mine: Vec<(f64, f64)> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Unit && e.spec.class != UnitClass::Aircraft && e.inside.is_none())
+            .map(|e| match e.order {
+                Order::Move { x, z } => (x, z),
+                _ => (e.x, e.z),
+            })
+            .map(|(x, z)| (f64::from(x) / 1000.0, f64::from(z) / 1000.0))
+            .filter(|p| dist(p.0, p.1, gather.0, gather.1) < 60.0)
+            .collect();
+        (0..36)
+            .map(|k| {
+                let (side, back) = (f64::from(k % 6) * 6.5 - 16.25, f64::from(k / 6) * 9.0);
+                (gather.0 - dir.1 * side - dir.0 * back, gather.1 + dir.0 * side - dir.1 * back)
+            })
+            .find(|p| {
+                let open = self.clear_spot(milli(p.0), milli(p.1), false) == (milli(p.0), milli(p.1));
+                open && mine.iter().all(|m| dist(m.0, m.1, p.0, p.1) > 4.5)
+            })
+            .unwrap_or(gather)
+    }
+
     /// Whom to go for: someone near whom few others are after already. Up to
     /// Medium nobody piles on while there is anyone else to fight; Hard and
     /// Brutal allies mostly share one target.
@@ -901,6 +926,7 @@ impl Game {
         let uses_power = json_truthy(&f["usesPower"]);
         if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
+            let spare = p.power - p.power_use;
             let mut want: Option<String> = None;
             if has("hq") == 0 {
                 want = Some("hq".into());
@@ -909,12 +935,19 @@ impl Game {
                 && !sites.iter().any(|s| s.role == "power")
             {
                 // Grow a reactor that is already up before breaking ground.
-                let grow = buildings.iter().filter(|b| b.done && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|_| robots);
+                let grow = buildings.iter().filter(|b| b.done && b.role == "power" && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|_| robots);
                 match grow {
                     Some((building, to)) => {
                         let _ = self.command(owner, Command::Firebase { building, to: to.to_owned() });
                     }
                     None => want = Some("power".into()),
+                }
+            }
+            // Spare power and cash go into a bigger data center.
+            if robots && credits > 4200 && spare >= 8 {
+                let grow = buildings.iter().filter(|b| b.done && b.role == "datacenter").find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?.to_owned())));
+                if let Some((building, to)) = grow {
+                    let _ = self.command(owner, Command::Firebase { building, to });
                 }
             }
             // On a sea map the yard jumps the queue once the factory is up.
@@ -1401,9 +1434,8 @@ impl Game {
                 }
                 // New units gather at the rally point, re-picked now and then.
                 let rally = self.entities.get(&b.id).and_then(|e| e.rally);
-                if rally.is_none() || self.tick % 300 < 15 {
-                    let x = gather.0 + (self.bot_random() - 0.5) * 10.0;
-                    let z = gather.1 + (self.bot_random() - 0.5) * 10.0;
+                if rally.is_none() || self.tick % 90 < 15 {
+                    let (x, z) = self.parade(owner, gather, fdir);
                     let _ = self.command(
                         owner,
                         Command::Rally {
@@ -1778,7 +1810,7 @@ impl Game {
             let best = self
                 .objectives
                 .iter()
-                .filter(|o| o.kind == ObjectiveKind::Derrick)
+                .filter(|o| o.kind != ObjectiveKind::Refinery)
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {

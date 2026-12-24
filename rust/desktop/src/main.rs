@@ -23,6 +23,7 @@ mod cull;
 mod debrief;
 mod bases;
 mod digs;
+mod director;
 mod dressing;
 mod flora;
 mod launch;
@@ -42,6 +43,7 @@ mod keys;
 mod looks;
 mod menu;
 mod meter;
+mod night;
 mod observe;
 mod replays;
 mod rotor;
@@ -875,6 +877,7 @@ pub struct App {
     pub m: Option<Match>,
     /// Bots playing on the menu backdrop.
     pub demo: Option<Match>,
+    demo_job: Option<std::thread::JoinHandle<Option<Match>>>,
     pub lan: menu::LanForm,
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
@@ -943,6 +946,7 @@ impl App {
             career: career::CareerFile::load(),
             m: None,
             demo: None,
+            demo_job: None,
             lan: menu::LanForm::default(),
             discovered: Vec::new(),
             gpu_3d,
@@ -1223,13 +1227,16 @@ impl App {
                     let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
                     // FL_DUEL_GAP=<m>: how far each side starts from the centre line (12).
                     let gap = std::env::var("FL_DUEL_GAP").ok().and_then(|v| v.parse::<f32>().ok()).map_or(12000, |m| (m * 1000.0) as i32);
+                    // FL_DUEL_ROW=<n>,<m>: so many to a row, so far apart (4 at 3 m).
+                    let row: Vec<i32> = std::env::var("FL_DUEL_ROW").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default();
+                    let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                    let x = (k as i32 % 4 - 2) * 3000;
+                                    let x = (k as i32 % wide - wide / 2) * step;
                                     let dir = if side == 0 { -1 } else { 1 };
-                                    let z = dir * (gap + (k as i32 / 4) * 3000);
+                                    let z = dir * (gap + (k as i32 / wide) * step);
                                     g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
                                 }
                             }
@@ -1935,15 +1942,16 @@ impl eframe::App for App {
             return;
         }
         // Menu screens over a bot battle.
-        if self.demo.is_none() && self.gpu_3d {
-            self.demo = menu::demo_match();
+        if self.demo.as_ref().is_none_or(|d| d.game().over || d.seconds() > 900.0) && self.gpu_3d {
+            // Played ahead off to the side, so the menu is up at once.
+            let job = self.demo_job.get_or_insert_with(|| std::thread::spawn(menu::demo_match));
+            if job.is_finished() {
+                self.demo = self.demo_job.take().and_then(|j| j.join().ok().flatten());
+            }
         }
         if let Some(d) = &mut self.demo {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
-            if d.game().over || d.seconds() > 600.0 {
-                self.demo = None;
-            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }

@@ -10,6 +10,7 @@ import { RUSSIA } from './buildings/russia.js';
 import { KOREA } from './buildings/korea.js';
 import { CHINA } from './buildings/china.js';
 import { ASHFALL } from './buildings/ashfall.js';
+import { SITES } from './models_city.js';
 
 const CONC = 0x9a9890, CONC2 = 0x7f7d76, ASPH = 0x3c3d40, RUST = 0x7a4a30, TIN = 0x8f989c, MUD = 0xb89c6e, MUD2 = 0xa0855c, TARP = 0x4f7386, SAND = 0xb9a67c, CRATE = 0x8f7038, RED = 0xa83226, YEL = 0xd9c040, WHT = 0xe8e2c0;
 const TANW = 0xb9a682, TAND = 0x978660, FAB = 0xa69a78, HES = 0xa89c80, DIRT = 0x86704e, ROOF = 0x56564f, OLV = 0x4d5a44, MCON = 0x8d9186, MCON2 = 0x6f756a, BRICK = 0x84503c, MROOF = 0x4c5a4a, CIND = 0x9b968c, WOOD = 0x6a5038, BAG = 0xa8946c, BAG2 = 0x97835c, GALV = 0x8d9296;
@@ -1410,7 +1411,7 @@ const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS, D = (def.deep ?? def.size) * CS; b.fac = def.f;
-  const role = def.mdl || def.role, own = (OWN[def.f] || {})[role] || FIELD[role], slab = (OWN[def.f] || {}).slab;
+  const role = def.mdl || def.role, own = (OWN[def.f] || {})[role] || FIELD[role] || (!def.f && SITES[role]), slab = (OWN[def.f] || {}).slab;
   if (!NOSLAB.includes(def.role) && slab !== false && !(own && own.bare)) b.box(S * .98, 2.2, D * .98, 0, -1.0, 0, slab ?? (def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC), { rough: .95 });
   /* the UK builds in the US style, Russia and North Korea in the Chinese one; paint and colours stay their own */
   const st = def.f && F[def.f] && F[def.f].style || def.f;

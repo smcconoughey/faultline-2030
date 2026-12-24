@@ -523,12 +523,20 @@ B.derrick = { id: 'derrick', role: 'derrick', f: null, name: 'Oil Derrick', cls:
 
 B.refinery = { id: 'refinery', role: 'derrick', mdl: 'refinery', f: null, name: 'Oil Refinery', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Takes twice as long as a derrick and pays $90 every 2 seconds.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 6.6, hp: 6000, cost: 0, time: 0, power: 0, sight: 28, neutral: true, pay: 90, capT: 10 };
 
+/* the sites of San Francisco: money from ports and data centres, points from landmarks */
+B.port = { id: 'port', role: 'derrick', mdl: 'port', f: null, name: 'Port Terminal', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $60 every 2 seconds and counts 2 strategic points. Ships of its owner are repaired close by.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 5, hp: 4000, cost: 0, time: 0, power: 0, sight: 28, neutral: true, pay: 60, capT: 8 };
+B.landmark = { id: 'landmark', role: 'derrick', mdl: 'landmark', f: null, name: 'Landmark', cls: 'Capturable', desc: 'Send rifle infantry to raise your flag. Pays nothing, but counts 4 strategic points.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 3000, cost: 0, time: 0, power: 0, sight: 34, neutral: true, pay: 0, capT: 6 };
+B.depot = { id: 'depot', role: 'derrick', mdl: 'depot', f: null, name: 'Tech Campus', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds and counts 1 strategic point.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 1800, cost: 0, time: 0, power: 0, sight: 20, neutral: true, pay: 25, capT: 5 };
+
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
    tall ones (two storeys or more) give their garrison extra sight and range */
 const civ = (type, name, gar, hp, tall) => (B['civ_' + type] = { id: 'civ_' + type, role: 'civ', civ: 1, f: null, name, cls: tall ? 'Tall building · garrison' : 'Civilian building · garrison', desc: `Holds ${gar} infantry teams. They fire out and cannot be hit until it falls.` + (tall ? ' High floors give extra sight and range.' : ''), kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3, hp, cost: 0, time: 0, power: 0, sight: 0, gar, tall: tall ? 1 : 0 });
 civ('house', 'House', 3, 900); civ('house2', 'Two-storey House', 4, 1200, 1); civ('shop', 'Shop', 4, 1000); civ('apt', 'Apartment Block', 6, 1800, 1);
 civ('warehouse', 'Warehouse', 6, 1600); civ('tower', 'Tower', 2, 700, 1); civ('station', 'Fuel Station', 3, 800);
 Object.assign(civ('fort', 'Strongpoint', 4, 3600, 1), { mdl: 'fort', cls: 'Strongpoint · garrison', desc: 'A sandbagged blockhouse that takes three times the punishment of a house. Holds 4 infantry teams, who fire out with extra sight and range and cannot be hit until it falls.' });
+
+civ('flats', 'Flats', 5, 1500, 1); civ('terrace', 'Painted Ladies', 6, 1400, 1); civ('high1', 'Office Tower', 8, 3000, 1); civ('high2', 'Office Tower', 8, 3000, 1); civ('high3', 'Office Block', 8, 2600, 1);
+civ('pyramid', 'Pyramid Tower', 8, 4200, 1); civ('ferry', 'Ferry Building', 8, 3200, 1); civ('cityhall', 'City Hall', 10, 4200, 1); civ('coit', 'Hilltop Tower', 3, 2200, 1); civ('cellhouse', 'Alcatraz Cellhouse', 10, 4200, 1); civ('palace', 'Palace of Fine Arts', 5, 2400);
 
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds. Enemy buildings in it are marked for 30 seconds: datalinked fire hits them harder.', cd: 80, init: 20, r: 44 },

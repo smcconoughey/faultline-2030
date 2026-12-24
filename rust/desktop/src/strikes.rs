@@ -1589,11 +1589,16 @@ impl Kit<'_> {
     }
 }
 
-/// One-way drones going in: a petrol fireball rather than a shell burst.
+/// One-way drones going in: a petrol fireball rather than a shell burst, and
+/// for the small ones (Lancet, FPV) the burst of a missile that size.
 impl Fx {
     pub(crate) fn drone_hit(&mut self, p: Vec3, r: f32) {
+        if r < 4.0 {
+            return self.he(p, r, 0);
+        }
         let k = (1.0 - self.load()).clamp(0.3, 1.0);
-        let mut k = Kit { fx: self, k, soil: SOIL, wet: false, glare: 0.4 };
+        let soil = self.soil.unwrap_or(SOIL);
+        let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4 };
         k.flash(p, r, [1.0, 0.72, 0.4]);
         k.shock(p, r, 0.35, 0.5);
         k.fire(p, r * 0.6, 9, 0.9, 1.2, 0.95, Vec3::ZERO);
@@ -2065,6 +2070,18 @@ pub mod dev {
     static N: AtomicU64 = AtomicU64::new(0);
     static SKIP: AtomicU64 = AtomicU64::new(0);
 
+    /// FL_BLIND: whether this frame is one FL_FILM does not save, so the scene
+    /// need not be drawn (the software renderer takes seconds over each).
+    pub fn blind() -> bool {
+        static EVERY: OnceLock<Option<u64>> = OnceLock::new();
+        let every = *EVERY.get_or_init(|| {
+            std::env::var_os("FL_BLIND")?;
+            std::env::var("FL_FILM").ok()?.split(',').nth(1)?.parse().ok()
+        });
+        let (n, start) = (N.load(Relaxed), LEAD + SKIP.load(Relaxed));
+        every.is_some_and(|e| n < start || (n - start) % e > 2)
+    }
+
     /// The k-th place of FL_CAM's list.
     pub fn look_from(m: &mut Match, k: usize) {
         let Ok(v) = std::env::var("FL_CAM") else { return };
@@ -2081,9 +2098,10 @@ pub mod dev {
         }
     }
 
-    /// FL_POWER=<id>@<x>,<z>[@<seat>][;...]: call those powers a few frames in
-    /// (`drop:<unit>` shows that vehicle being parachuted in, `launch` a
-    /// Starship going up seven seconds later).
+    /// FL_POWER=<id>@<x>,<z>[@<seat>[@<after secs>]][;...]: call those powers a
+    /// few frames in (`drop:<unit>` shows that vehicle being parachuted in,
+    /// `spawn:<unit>` puts one there, `launch` a Starship going up seven
+    /// seconds later).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
     pub fn frame(ctx: &egui::Context, m: &mut Match) {
@@ -2103,14 +2121,24 @@ pub mod dev {
             return;
         }
         let n = N.fetch_add(1, Relaxed);
-        if n == LEAD {
+        if n >= LEAD {
+            let step = dt(0.05);
+            let t = (n - LEAD) as f32 * step;
             for call in power.iter().flat_map(|p| p.split(';')) {
+                let late = call.split('@').nth(3).and_then(|s| s.trim().parse().ok()).unwrap_or(0.0f32);
+                if late < t - step * 0.5 || late >= t + step * 0.5 {
+                    continue;
+                }
                 let mut f = call.split('@');
                 let id = f.next().unwrap_or_default().trim();
                 let at: Vec<i32> = f.next().unwrap_or("0,0").split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|v| (v * 1000.0) as i32).collect();
                 let seat = f.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0usize);
                 if let (Some(unit), &[x, z]) = (id.strip_prefix("drop:"), &at[..]) {
                     m.world.fx_events.push(faultline_core::GameEvent::Dropping { owner: seat, unit_id: unit.into(), at: (x, z), secs: 6 });
+                    continue;
+                }
+                if let (Source::Local(g), &[x, z], Some(unit)) = (&mut m.src, &at[..], id.strip_prefix("spawn:")) {
+                    g.command(seat, Command::SpawnCatalogUnit { unit_id: unit.into(), x, z }).ok();
                     continue;
                 }
                 if let (Source::Local(g), &[x, z], "launch") = (&mut m.src, &at[..], id) {
