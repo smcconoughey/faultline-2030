@@ -42,7 +42,7 @@ function stands(b, def, o = {}) {
   b.meta.slots.forEach(([x, z, a], i) => b.at(x, 0, z, a, () => {
     b.lathe([[1.28, 0], [1.62, 0], [1.62, .02], [1.28, .02]], 0, G + .065, 0, 't', { axis: 'y', seg: 28 }); paint(b, .12, N + 2.2, 0, (N - 2.2) / 2, ln); paint(b, 1.5, .14, 0, 2.7, ln, 0, .078); paint(b, .9, .1, 0, -2.2, ln, 0, .078);
     for (const s of [-1, 1]) { for (const e of [-1, 1]) { paint(b, .1, .95, s * H, e * (o.len ?? 4.6), bx); paint(b, .7, .1, s * (H - .3), e * (o.len ?? 4.6) + (e < 0 ? -.42 : .42), bx, 0, .078); } }
-    figure(b, String(i + 1), 1.05, N - .7, .66, ln, -a); b.cyl(.42, .012, .2, G + .058, -2.9, o.oil ?? 0x5d5a52, { seg: 9 }); b.cyl(.26, .012, -.5, G + .058, -3.6, o.oil ?? 0x5d5a52, { seg: 8 });
+    figure(b, String(i + 1), 1.05, o.at ?? N - .7, .66, ln, -a); b.cyl(.42, .012, .2, G + .058, -2.9, o.oil ?? 0x5d5a52, { seg: 9 }); b.cyl(.26, .012, -.5, G + .058, -3.6, o.oil ?? 0x5d5a52, { seg: 8 });
   }));
 }
 /* joints of a paved field */
@@ -141,7 +141,7 @@ function hardShelter(b, w, H, L, no) {
     for (const p of po) bar(b, [s * p[0] * q, .04, z], [s * p[1] * q, p[2] * H, z], .09, .1, GALV); for (const y of [.05, .42, .74]) { const e = y > .6 ? po[1] : po[0]; b.box(x(e, y) + .02, .08, .09, s * x(e, y) / 2, y * H, z, GALV, F0); } for (let i = 0; i < 3; i++) { bar(b, [s * po[i][1] * q, po[i][2] * H, z], [s * po[i + 1][1] * q, po[i + 1][2] * H, z], .07, .08, GALV); const [a, c] = [po[i], po[i + 1]]; for (const [u, v] of [[a, c], [c, a]]) rod(b, [s * x(u, .05), .05 * H, z - .02], [s * x(v, .42), .42 * H, z - .02], .028, GALV, 4); b.box(.22, .1, .12, s * (a[0] + c[0]) / 2 * q, .14, z - .04, 0x8a8574, F0); }
     b.at(s * w * .16, H + .04, F - .12, 0, () => { b.box(.05, .26, .05, 0, .1, 0, 'd', F0); b.box(.24, .16, .12, 0, .26, .04, 'd', F0); b.box(.2, .12, .03, 0, .26, .11, lamp(0xfff4dc), F0); });
   }
-  plate(b, no, w * .1, H * .82, F + .05, .42, WF);
+  plate(b, no, w * .1, H * .83, F + .16, .4, WF);
   /* back: jet-blast duct and a steel door */
   b.at(0, 0, -F, PI, () => { b.box(1.7, 1.1, .1, 0, .95, .02, 0x4a483d, { bevel: .03 }); for (let i = 0; i < 4; i++) b.box(1.5, .06, .08, 0, .6 + i * .24, .08, 'd', F0); b.at(-w * .3, 0, 0, 0, () => mdoor(b, .6, 1.3, DGN)); });
 }
@@ -156,14 +156,14 @@ export function ukBase(b, S, f, def) {
   const X = def.size, Z = def.deep, zs = -Z + 2.35; pave(b, -X + .1, -Z + 4.75, X - .1, Z - .1, WET); joints(b, -X, -Z + 4.75, X, Z, 10, 6, 0x56544e);
   /* repairs in newer asphalt, as on the shelter aprons */
   for (const [x0, z0, x1, z1] of [[-3.0, -4.6, 1.2, 1.6], [-11.4, 4.1, -8.2, 8.6], [5.2, 2.4, 9.2, 5.0], [-1.0, 6.0, 1.6, 9.6]]) pave(b, x0, z0, x1, z1, 0x4a4a49, .052);
-  pave(b, -X + .1, -Z + .1, -4.4, -Z + 4.75, TURF, .04); for (let i = 0; i < 4; i++) pave(b, -X + .1 + i * 1.9, -Z + .1, -X + 1.05 + i * 1.9, -Z + 4.75, TURF2, .052); b.at(3.65, 0, zs, HP, () => runway(b, 4.5, 16.5, { keys: [1], num: ['27', '27'], nk: 6, dash: 3 })); P(b, -1.9, zs, -HP, () => skiJump(b, 4.1, 9.7, 1.4)); paint(b, X * 2 - 1.2, .11, 0, -Z + 5.05, YEL);
+  pave(b, 9.75, -Z + .1, X - .1, -Z + 4.75, WET); pave(b, -X + .1, -Z + .1, -4.4, -Z + 4.75, TURF, .04); for (let i = 0; i < 4; i++) pave(b, -X + .1 + i * 1.9, -Z + .1, -X + 1.05 + i * 1.9, -Z + 4.75, TURF2, .052); b.at(2.55, 0, zs, HP, () => runway(b, 4.5, 14.3, { keys: [1], num: ['27', '27'], nk: 6, dash: 3 })); P(b, -1.9, zs, -HP, () => skiJump(b, 4.1, 9.7, 1.4)); paint(b, X * 2 - 1.2, .11, 0, -Z + 5.05, YEL);
   stands(b, def, { nose: 5.0, half: 3.5, len: 4.4, oil: 0x55524b });
   const xb = X - 1.18, zh = def.stands[3][1] - .15; P(b, xb, zh, -HP, () => hardShelter(b, 6.7, 2.55, 2.1, '44')); const tz = zh - 4.85; P(b, xb + .05, tz, -HP, () => watchOffice(b, 2.5, 2.05)); scanner(b, xb + .05, G + 5.16, tz, 2.2, .7, WF); whip(b, X - .35, G + 3.6, tz + 1.1, 2.0); whip(b, X - .4, G + 3.6, tz - 1.1, 1.5);
   /* squadron hut with its lawn */
   pave(b, X - 2.3, -Z + 4.85, X - .1, tz - 1.45, TURF, .07); P(b, xb + .1, -2.65, HP, () => { b.box(3.1, 1.35, 1.7, 0, .67, 0, BRK, F0); b.ext([[-1.05, 1.3], [1.05, 1.3], [0, 1.95]], 3.3, 0, 0, 0, 0x59636c, { bevel: 0, crease: .2 }); for (const s of [-1, 1]) b.at(0, 0, s * .85, s > 0 ? 0 : PI, () => { for (const x of [-1.05, .95]) { b.box(.72, .66, .05, x, .85, .01, WF, F0); b.box(.6, .54, .05, x, .85, .03, x < 0 ? WARM : GL, F0); b.box(.04, .54, .06, x, .85, .035, WF, F0); } mdoor(b, .56, 1.1, DGN); }); });
   P(b, X - .5, -Z + 5.15, 0, () => flag(b, 4.4, 1.4)); sock(b, X - .45, -Z + .6, 3.2);
-  /* gear: tractor and bar by the shelter, bowser at the runway end */
-  P(b, X - 2.75, Z - .75, -HP, () => tug(b)); P(b, X - 5.1, Z - .3, -HP, () => towbar(b)); P(b, X - 1.05, -Z + 2.5, 0, () => truck(b, { col: 'p', L: 3.7, band: YEL })); P(b, X - 2.2, tz - .75, 0, () => bottle(b)); P(b, X - 2.25, tz + .95, HP, () => chocks(b)); P(b, -X + .35, Z - .35, 2.3, () => light(b, 4.2, 3)); P(b, X - 2.35, -Z + 5.2, -.6, () => light(b, 4.2, 3)); deckhand(b, X - 4.3, G + .05, Z - .6, 0xd9e04a, 0x3a5a8a, { scale: .5, ry: 2.4 });
+  /* gear on the hardstanding past the runway end: bowser, tractor and bar */
+  P(b, X - 1.72, -Z + 1.4, PI, () => tug(b)); P(b, X - 1.75, -Z + 3.9, 0, () => towbar(b)); P(b, X - .72, -Z + 2.75, 0, () => truck(b, { col: 'p', L: 3.7, band: YEL })); P(b, X - 2.2, tz - .75, 0, () => bottle(b)); P(b, X - 2.25, tz + .95, HP, () => chocks(b)); P(b, -X + .25, Z - .2, 2.3, () => light(b, 4.2, 3)); P(b, X - 2.6, -Z + 5.25, -.6, () => light(b, 4.2, 3)); deckhand(b, X - 2.75, G + .05, Z - .3, 0xd9e04a, 0x3a5a8a, { scale: .5, ry: 2.4 });
   b.meta.h = 6.6; b.meta.flat = true;
 }
 
@@ -182,7 +182,7 @@ export function chinaBase(b, S, f, def) {
   b.grime = 1; const X = def.size, Z = def.deep, w = 5.6, zb = -Z + 2.85, zf = zb + 2.7; for (const s of [-1, 1]) pave(b, s < 0 ? -X + .1 : w / 2, -Z + .1, s < 0 ? -w / 2 : X - .1, Z - .1, PAV); for (const s of [-1, 1]) joints(b, s < 0 ? -X : w / 2, -Z, s < 0 ? -w / 2 : X, Z, 6, 9, PAV2);
   runway(b, w - .1, Z * 2 - .2, { col: TAR, num: ['17', '35'], lamps: [0x60b8ff, 0x60b8ff], paint: 'w' }); for (const s of [-1, 1]) { paint(b, .12, Z * 2 - 1.2, s * (w / 2 + .22), 0, YEL); paint(b, X - w / 2 - 1.2, .12, s * (X + w / 2) / 2, zf + .35, CR); }
   stands(b, def, { nose: 5.9, half: 3.85, len: 5.2, box: 'w', oil: 0x7d8486 });
-  P(b, -8.95, zb, 0, () => hangarettes(b, 11.5, 4.9, 2, { team: [0] })); P(b, 11.75, zb, 0, () => hangarettes(b, 5.9, 4.9, 1, { team: [1] }));
+  P(b, -8.95, zb - .1, 0, () => hangarettes(b, 11.5, 4.5, 2, { team: [0] })); P(b, 11.75, zb - .1, 0, () => hangarettes(b, 5.9, 4.5, 1, { team: [1] }));
   /* tower between the rows: white wings on a dark podium, the shaft rising from the middle */
   const tx = 5.75, tz = zb - .25; P(b, tx, tz, 0, () => {
     b.box(5.0, .5, 4.2, 0, .25, 0, PAV2, { bevel: .04 }); b.box(4.6, 1.3, 3.0, 0, 1.1, -.4, WP, { bevel: .05 }); b.at(0, .62, 1.12, 0, () => { b.box(4.2, .7, .06, 0, .5, 0, BG, F0); for (let i = 0; i <= 8; i++) b.box(.07, .78, .1, (i / 8 - .5) * 4.2, .5, .02, WP, F0); }); b.box(4.7, .16, 3.1, 0, 1.8, -.4, CR, { bevel: .02 }); b.box(4.4, .06, 2.8, 0, 1.9, -.4, 0x5b646a, F0); for (const s of [-1, 1]) { b.box(1.3, 1.0, 1.5, s * 1.45, 2.35, -.7, WP, { bevel: .05 }); b.box(1.1, .05, 1.3, s * 1.45, 2.87, -.7, 't', F0); b.box(.7, .4, .05, s * 1.45, 2.45, .07, BG, F0); }
@@ -219,12 +219,12 @@ export function russiaBase(b, S, f, def) {
   b.at(-X + 3, 0, 0, 0, () => runway(b, 5.8, Z * 2 - .3, { col: 0, num: ['05', '23'], rub: 0x6c6e69 })); paint(b, .13, Z * 2 - 6.6, x1 + .35, 3.1, WHT);
   /* curved lead-ins, one from each side, as they are painted at Morozovsk */
   for (const [x, z] of def.stands) for (const s of [-1, 1]) for (let i = 0; i < 7; i++) { const r = 2.9, a = (i + .5) / 7 * HP; if (Math.abs(z + s * r) < Z - .6) paint(b, .1, r * HP / 7 + .03, x1 + .35 + r * (1 - Math.cos(a)), z + s * (r - r * Math.sin(a)), WHT, -s * a, .072); }
-  stands(b, def, { nose: 6.2, half: 3.95, len: 5.6, line: WHT, oil: 0x74756e });
+  stands(b, def, { nose: 6.2, half: 3.95, len: 5.6, line: WHT, at: 3.75, oil: 0x74756e });
   const zb = -Z + 3.0; for (const [x, n] of [[-1.35, '1'], [3.55, '2']]) P(b, x, zb, 0, () => archShelter(b, 4.5, 2.75, 5.5, { no: n })); P(b, 1.1, zb - .2, 0, () => b.box(.36, .5, 4.6, 0, .25, 0, RC, { bevel: .03 }));
   const tx = 8.05, tz = -Z + 2.1; P(b, tx, tz, 0, () => flaredTower(b)); scanner(b, tx, G + 6.17, tz, 3.0, .8, 0x84492a, { twin: 1, back: 0xa9adaa }); whip(b, tx - 1.3, G + 6.1, tz - 1.2, 1.6);
   P(b, 7.7, -Z + 5.0, HP, () => truck(b, { col: 'p', L: 4.0, tank: RP, band: 't' })); P(b, -1.6, zb + .4, 0, () => { b.at(.5, 0, .4, .3, () => tug(b, 0xc06a1e)); b.at(-.9, 0, -.8, 0, () => { drum(b, 0, 0, 0x84492a); drum(b, .62, .1, 0x84492a); }); }); P(b, 3.7, zb + 1.2, .1, () => towbar(b, 2.6)); P(b, 4.7, zb - .6, 0, () => genset(b, 'p'));
-  /* blast fences behind the tails */
-  for (const [, z] of def.stands) { P(b, X - .5, z, -HP, () => blast(b, 4.2, 1.1, RC)); P(b, X - .4, z + 2.75, 0, () => bottle(b)); } for (const [i, a] of [[0, -1.8], [2, -1.3]]) P(b, X - .4, (def.stands[i][1] + def.stands[i + 1][1]) / 2, a, () => light(b, 4.8, 3)); P(b, X - .4, -Z + 7.0, 0, () => flag(b, 4.8, 1.4)); sock(b, X - .5, Z - .8, 3.2, 0xff7a20, 'm');
+  /* blast fences behind the tails, open in the middle for the sting of the Su-34 */
+  for (const [, z] of def.stands) { for (const s of [-1, 1]) P(b, X - .5, z + s * 1.45, -HP, () => blast(b, 2.0, 1.1, RC)); P(b, X - .4, z + 2.75, 0, () => bottle(b)); } for (const [i, a] of [[0, -1.8], [2, -1.3]]) P(b, X - .4, (def.stands[i][1] + def.stands[i + 1][1]) / 2, a, () => light(b, 4.8, 3)); P(b, X - .4, -Z + 7.0, 0, () => flag(b, 4.8, 1.4)); sock(b, X - .5, Z - .8, 3.2, 0xff7a20, 'm');
   deckhand(b, 6.6, G + .05, zb + 3.2, 0x3a4a6a, 0x2a2c30, { scale: .5, ry: .3 }); deckhand(b, -3.55, G + .05, zb + 3.3, 0x5c6650, 0x5c6650, { scale: .5, ry: 2 }); b.meta.h = 7; b.meta.flat = true;
 }
 
@@ -234,8 +234,10 @@ export function koreaBase(b, S, f, def) {
   pave(b, xr + 2.4, zf - .3, X - .1, Z - .1, KC2); joints(b, xr + 2.4, zf, X, Z, 4, 11, 0x8d8075); b.at(xr, 0, 3.35, 0, () => runway(b, 4.6, Z * 2 - 7.0, { col: KC, keys: [1], num: ['15', '15'], nk: 8, rub: 0x857a70, lamps: [0xffc070, 0xffc070] })); pave(b, -X + .1, zf - 3.4, xr + 2.4, zf + .2, KC, .05); paint(b, .12, Z * 2 - 8.2, xr + 2.75, 3.4, YEL);
   stands(b, def, { nose: 4.7, half: 3.1, len: 4.3, box: 'w', oil: 0x746a5f });
   /* the hill over both tunnels, wooded, cut away at the mouths */
-  const mouth = x => Math.abs(x - xr - .2) < 2.4 || Math.abs(x - hx) < 3.75, hf = (x, z) => Math.min(mouth(x) ? 5.0 + Math.max(0, zf - 1 - z) * 1.6 : 9, (5.9 * bmp(x, z, -X - .3, X - .05, -Z - .2, zf + .1, 1.0, .9) + .9 * bmp(x, z, -5, 6, -Z + .3, zf - .6, 2.2, 2.2)) * (.78 + .44 * vn(x * .5 + 5, z * .55 + 2)));
-  hill(b, -X + .1, -Z + .1, X - .1, zf + .3, hf, { st: .44, rug: .4, cols: [0x7b7363, 0x77704a, 0x566636], cut: (x, z, h) => (mouth(x) && (z > zf - 1.05 || z > zf - 3.4 && h < 3.9)) || (x > 5.2 && z > zf - 2.6 && h < 5) });
+  /* sheer beside the mouths, sloping off to the back and round its corners */
+  const side = (x, z) => { const e = 1 + 2.2 * smooth(zf - 2.8, -Z + 1, z); return smooth(-X - .3, -X - .3 + e, x) * smooth(X - .05, X - .05 - e, x); };
+  const mouth = x => Math.abs(x - xr - .2) < 2.4 || Math.abs(x - hx) < 3.75, hf = (x, z) => Math.min(x > 4.95 && z > zf - 2.9 ? 3.3 : mouth(x) ? 5.0 + Math.max(0, zf - 1 - z) * 1.6 : 9, (5.9 * smooth(zf + .1, zf - .8, z) * (.1 + .9 * smooth(-Z - .1, zf - 3.0, z)) * side(x, z) + .9 * bmp(x, z, -5, 6, -Z + .3, zf - .6, 2.2, 2.2)) * (.78 + .44 * vn(x * .5 + 5, z * .55 + 2)));
+  hill(b, -X + .1, -Z + .1, X - .1, zf + .3, hf, { st: .44, rug: .4, cols: [0x7b7363, 0x77704a, 0x566636], cut: (x, z, h) => (mouth(x) && (z > zf - 1.32 || z > zf - 3.4 && h < 3.9)) || (x > 5.1 && z > zf - 2.2) });
   /* stone wall over each mouth holds the slope back */
   const headwall = w => { b.box(w, 1.7, .5, 0, 4.55, -.4, 0x8b8474, F0); b.box(w + .1, .16, .7, 0, 5.42, -.4, OCON, F0); };
   P(b, xr + .2, zf - .55, 0, () => { portal(b, 4.0, 2.9, 3.4, { col: OCON, cap: OCON2, jamb: .5, head: .9, t: .9, doors: 0 }); headwall(5.0); b.box(3.9, .6, .08, 0, 4.55, -.1, KRED, F0); b.box(3.6, .1, .1, 0, 4.55, -.08, TRIM, F0); });
@@ -247,7 +249,7 @@ export function koreaBase(b, S, f, def) {
   }); hi(b, tx, G + 4.7, tz, 0, () => hipRoof(b, 2.5, 2.5, .85, .2, TILE, { ridge: RIDGE, lift: .24, step: .3 }));
   /* old yagi search radar on the summit */
   const rx = -1.7, rz = -Z + 2.6, ry = G + Math.max(4.6, hf(rx, rz)) + .7; P(b, rx, rz, 0, () => b.cyl(.55, 3.2, 0, ry - G - 1.6, 0, OCON2, { seg: 8 })); b.part('radar', [rx, ry, rz]); hi(b, rx, ry, rz, 0, () => { b.cyl(.1, 1.0, 0, .5, 0, 'd', { seg: 6 }); b.box(.4, .3, .4, 0, .9, 0, 0x6f4a36); for (let j = 0; j < 2; j++) { b.box(2.6, .05, .05, 0, 1.15 + j * .55, .1, 'd'); for (let i = 0; i < 6; i++) { const x = -1.2 + i * .48; b.box(.04, .04, .7, x, 1.15 + j * .55, .4, 'm', F0); for (const z of [.25, .5, .72]) b.box(.03, .4, .03, x, 1.15 + j * .55, z, 'm', F0); } } b.box(.05, .7, .05, 0, 1.4, .1, 'd'); }); b.part('body');
-  for (let i = 0; i < 30; i++) { const x = -7.2 + (i * 5 % 13) * 1.16 + (i % 3) * .2, z = -Z + .7 + (i * 7 % 11) * .47, y = hf(x, z); if (y > 2.2 && Math.hypot(x + 1.7, z - rz) > 1.1 && !(x > 5 && z > zf - 2.9)) pine(b, x, G + y - .2, z, 1.25 + (i * 11 % 7) * .11, i % 3 ? 0x37492c : 0x465a30); } boulder(b, 5.35, G, zf + .5, .26); boulder(b, -3.25, G, zf + .45, .22);
+  for (let i = 0; i < 30; i++) { const x = -7.2 + (i * 5 % 13) * 1.16 + (i % 3) * .2, z = -Z + .7 + (i * 7 % 11) * .4, y = hf(x, z); if (y > .9 && Math.hypot(x + 1.7, z - rz) > 1.1 && !(x > 5 && z > zf - 2.9)) pine(b, x, G + y - .2, z, 1.25 + (i * 11 % 7) * .11, i % 3 ? 0x37492c : 0x465a30); } boulder(b, 5.35, G, zf + .5, .26); boulder(b, -3.25, G, zf + .45, .22);
   /* blast deflectors behind the stands, one to each, then the small things */
   for (const [, z] of def.stands) P(b, X - .5, z, -HP, () => blast(b, 4.4, 1.0, OCON)); P(b, X - .4, (def.stands[1][1] + def.stands[2][1]) / 2, 0, () => horns(b, 3.8)); P(b, X - .4, (def.stands[0][1] + def.stands[1][1]) / 2, -HP, () => light(b, 4.0, 2)); P(b, X - .4, (def.stands[2][1] + def.stands[3][1]) / 2, 0, () => { drum(b, 0, 0, 0x6f4a36); }); P(b, -2.55, zf + .25, 0, () => flag(b, 4.6, 1.3)); sock(b, X - .5, Z - .75, 3.0, 0xff7a20, 'm'); deckhand(b, 6.4, G + .05, zf + .35, 0x6b5a34, 0x5a4a2a, { scale: .5, ry: .2 });
   b.meta.h = 7; b.meta.flat = true;
