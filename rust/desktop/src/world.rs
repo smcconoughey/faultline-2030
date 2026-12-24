@@ -36,6 +36,8 @@ pub struct WorldCache {
     drifts: crate::weather::Drifts,
     pub time: f32,
     pub fx: crate::fx::Fx,
+    /// What stands between the camera and the ground units.
+    veil: crate::veil::Veil,
     /// Soldiers who have been killed, falling or lying there.
     fallen: crate::gait::Bodies,
     /// Commander powers on their way in and going off.
@@ -1046,6 +1048,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         move |x: f32, z: f32| crate::dressing::paved(&w, x, z)
     });
     m.world.trail.begin(&m.map_id);
+    if let Some((id, w)) = &m.world.map3d {
+        m.world.veil.begin(id, w);
+    }
     let t_push = Instant::now();
     let mut steps: std::collections::HashMap<EntityId, (f32, f32)> = std::collections::HashMap::new();
     for air in [false, true] {
@@ -1341,6 +1346,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll + jolt * 0.05 * v_sign(e.id))
             * Mat4::from_scale(Vec3::splat(scale));
         let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
+        let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
+        if building && e.construction.is_none() {
+            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top);
+        }
         // How far any of it moved since the last frame, in ground units.
         let now = [x + jx, y, z + jz, rot, turret];
         let went = (now[0] - v.drawn[0]).hypot(now[2] - v.drawn[2]) + (now[1] - v.drawn[1]).abs() + 1.5 * ((now[3] - v.drawn[3]).abs() + (now[4] - v.drawn[4]).abs());
@@ -1354,6 +1363,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if dark && mk == "inf" {
                 inst.tint = [1.9, 1.9, 1.9, inst.tint[3]];
             }
+        }
+        if xray {
+            let hull = model.foot.map(|f| f * scale);
+            let size = (hull[0].max(0.35), ((hull[2] - hull[1]) * 0.5).max(0.35), model.top * scale);
+            let hid = m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), Vec3::new(x + jx, y, z + jz), rot, size);
+            v.shade.ease(hid, dt);
+            inst.team[3] += v.shade.k * 1000.0;
+            inst.pc[3] = y;
         }
         if let Some(c) = &e.construction {
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
@@ -1406,7 +1423,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let lifts = &m.world.strikes.lifts;
         // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
         let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
-        let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // Aircraft are drawn after the outlines, or they would show the men
         // and vehicles below them through their wings.
         push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
@@ -1526,6 +1542,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let model = &models.list[mi];
             let base = Mat4::from_translation(Vec3::new(site.x, site.y - 0.15, site.z)) * Mat4::from_rotation_y(-site.rot);
             push_model(&mut draws, model, base, view3d::civ_inst(), |_| None);
+            m.world.veil.wall(Vec3::new(site.x, site.y, site.z), -site.rot, (site.w * 0.5, site.d * 0.5), model.top);
             if slot.ruined {
                 continue;
             }
@@ -3493,6 +3510,8 @@ pub struct View {
     spin: crate::rotor::Spin,
     /// How far down in a trench it stands, metres.
     sunk: f32,
+    /// Its silhouette behind buildings and trees.
+    shade: crate::veil::Shade,
 }
 
 impl View {
@@ -3508,7 +3527,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, shade: Default::default() }
     }
 }
 

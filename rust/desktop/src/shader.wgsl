@@ -99,7 +99,10 @@ fn srgb_dec(c: vec3<f32>) -> vec3<f32> {
 // Convert an sRGB target palette colour (fog / mist) to linear HDR radiance
 // that the film curve in post.wgsl turns back into that colour.
 fn srgb_to_hdr(s: vec3<f32>) -> vec3<f32> {
-  let y = min(srgb_dec(s), vec3(0.95));
+  return lin_to_hdr(min(srgb_dec(s), vec3(0.95)));
+}
+// The same for a linear colour.
+fn lin_to_hdr(y: vec3<f32>) -> vec3<f32> {
   let u = select(y, 0.376 + (sqrt(0.624 / (1.0 - y)) - 1.0) * 1.248, y > vec3(0.376));
   return u / (1.25 * max(g.sun.w, 0.1));
 }
@@ -1141,7 +1144,7 @@ struct ModelOut {
   // (lit civilian windows already carry calibrated 3D interior radiance above).
   let em_boost = select(4.5, 4.9, mode < 0.5);
   let em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
-  c += albedo * em_k + vec3(1.0, 0.80, 0.48) * i.pc.w * 2.5;
+  c += albedo * em_k;
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
@@ -1150,7 +1153,7 @@ struct ModelOut {
   // Units (dust.w < 0) carry their side's colour on their outline: a
   // team-coloured rim light that separates the hull from the ground and
   // says whose it is at any zoom, plus a white hit flash in dust.w < -1
-  // (below -3 for aircraft, which fs_xray leaves alone).
+  // (below -3 for aircraft).
   if (i.dust.w < -0.5) {
     let away = smoothstep(55.0, 125.0, distance(g.eye.xyz, i.w.xyz));
     let edge = pow(1.0 - max(dot(n, v), 0.0), mix(3.0, 2.3, away));
@@ -1176,18 +1179,26 @@ struct ModelOut {
   return vec4(srgb_dec(i.tint.rgb) * l * 1.15, 0.45);
 }
 
-// Hidden behind a building: team-coloured silhouette with crisp rim.
-// Thinned by samples, not by blending: a hull is many layers deep, and
-// blended ones pile up into solid paint.
-@fragment fn fs_xray(i: MV) -> ModelOut {
-  if (i.obj.y > i.team.w || i.tint.w > 4.5 || i.dust.w < -2.5) {
-    discard;
-  }
-  let v = normalize(g.eye.xyz - i.w.xyz);
-  let rim = 1.0 - abs(dot(normalize(i.n), v));
-  // Faint inside, a clear outline: leaves should still read as leaves.
-  let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.4) * mix(0.34, 0.85, smoothstep(0.5, 0.8, rim));
-  return ModelOut(vec4(c, 0.0), select(select(1u, 5u, rim > 0.5), 15u, rim > 0.74));
+// Hidden behind a building or a tree: one flat shape in the side's colour, laid
+// on twice. What hides it is muted first (blend min), then lifted to the colour
+// (blend max). Neither adds up, so the many layers of a hull stay one shape.
+// How far it has come up, 0 to 1, rides on the build cut height.
+fn veil(i: MV) -> f32 {
+  return clamp((i.team.w - 1e4) / 1000.0, 0.0, 1.0);
+}
+fn side(i: MV) -> vec3<f32> {
+  let c = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
+  return mix(vec3(lumi(c)), c, 0.8);
+}
+@fragment fn fs_cap(i: MV) -> @location(0) vec4<f32> {
+  let cap = lin_to_hdr(side(i) * 0.34 + 0.05);
+  // Alpha: how still the scene is, as in fs_model.
+  return vec4(24.0 * pow(cap / 24.0, vec3(veil(i))), 1.0 - i.tz.w);
+}
+@fragment fn fs_fill(i: MV) -> @location(0) vec4<f32> {
+  // The higher the lighter: a turret stands out from its hull.
+  let up = smoothstep(0.5, 2.7, i.w.y - i.pc.w);
+  return vec4(lin_to_hdr(side(i) * mix(0.10, 0.34, up) + mix(0.012, 0.05, up)) * veil(i), 0.0);
 }
 
 /* ---------- sun shadow map ---------- */
