@@ -305,6 +305,11 @@ pub struct Match {
     pub world: world::WorldCache,
     pub hud: hud::HudState,
     pub status: String,
+    /// The last lobby change that was refused, and when.
+    pub lobby_note: Option<(String, Instant)>,
+    /// When the lobby's map last changed: its 3D scene loads once the host
+    /// stops flipping through maps.
+    lobby_map_at: Option<Instant>,
     pub started: Instant,
     /// Frame rate and how fast the simulation runs against the clock (F10).
     pub perf: Perf,
@@ -668,7 +673,7 @@ impl Match {
                         format!(" Internet room {}{router}.", h.room())
                     };
                     format!(
-                        "Game open: send the invite below.{internet} Players {}/{}. Waiting for players…",
+                        "Game open: send the invite to your friends.{internet} Players {}/{}.",
                         h.connected_players(),
                         h.player_capacity()
                     )
@@ -695,6 +700,13 @@ impl Match {
                             format!("{} lost connection.", seat_name(&self.seats, player)),
                             MsgKind::Warn,
                         )),
+                        LanEvent::CommandRejected(why) if c.game.tick == 0 => {
+                            let mut why = if why == "rate-limited" { "too many changes at once, try again".to_owned() } else { why };
+                            if let Some(first) = why.get_mut(..1) {
+                                first.make_ascii_uppercase();
+                            }
+                            self.lobby_note = Some((format!("{why}."), Instant::now()));
+                        }
                         LanEvent::CommandRejected(why) if why == "rate-limited" => {
                             notes.push(("Too many orders at once; some were dropped.".into(), MsgKind::Warn))
                         }
@@ -720,6 +732,7 @@ impl Match {
             }
             Source::Local(_) | Source::Replay(_) => {}
         }
+        self.follow_lobby();
         for p in to_ai {
             let name = seat_name(&self.seats, p);
             notes.push((format!("{name} left. The AI takes over their forces."), MsgKind::Warn));
@@ -790,6 +803,68 @@ impl Match {
         let units = self.src.game().entities.len();
         meter::since(meter::Stage::Sim, sim_start);
         self.perf.ticks(n, sim_start.elapsed().as_secs_f32(), self.speed, units);
+    }
+    /// An online match that has not started yet.
+    pub fn in_lobby(&self) -> bool {
+        self.src.online() && self.src.game().tick == 0
+    }
+    /// The lobby's map stopped changing, so its scene is worth loading.
+    fn lobby_settled(&self) -> bool {
+        self.lobby_map_at.is_none_or(|t| t.elapsed() > Duration::from_millis(1200))
+    }
+    /// The map, the seats and which seat is ours can all change in the
+    /// lobby: keep everything here that was set from them in step.
+    fn follow_lobby(&mut self) {
+        if !self.in_lobby() {
+            return;
+        }
+        let (map, me, ais, colors, names) = match &self.src {
+            Source::Host(run) => {
+                let h = run.lock();
+                let ais: Vec<Option<u8>> = h.host.seat_setups().iter().map(|s| s.ai).collect();
+                (h.host.map_id.clone(), 0, ais, h.host.colors().to_vec(), h.host.names())
+            }
+            Source::Client(c) => {
+                let ais = (0..c.game.players.len()).map(|i| c.ai_level(i)).collect();
+                (c.map_id.clone(), c.player, ais, c.colors().to_vec(), c.names().clone())
+            }
+            Source::Local(_) | Source::Replay(_) => return,
+        };
+        let g = self.src.game();
+        // The host may have changed since our copy was taken; next frame then.
+        if ais.len() != g.players.len() {
+            return;
+        }
+        self.seats = ais
+            .iter()
+            .enumerate()
+            .map(|(i, &ai)| Seat {
+                name: match (ai, names.get(&i)) {
+                    (Some(l), _) => format!("{} AI {}", cat::difficulty_names()[usize::from(l.min(3))].1, start_of(g, i).unwrap_or(i) + 1),
+                    (None, Some(name)) => name.clone(),
+                    (None, None) => "Open seat".into(),
+                },
+                color: colors.get(i).map_or(i, |&c| usize::from(c)),
+                ai,
+            })
+            .collect();
+        if !self.spectate {
+            self.me = me;
+        }
+        self.stats.resize_with(g.players.len(), Stats::default);
+        self.prev_credits = g.players.iter().map(|p| p.credits).collect();
+        if !self.spectate {
+            let f = self.me_player().faction;
+            if self.brief.as_ref().is_none_or(|b| b.0 != f) {
+                self.brief = (!cat::answer(f).is_empty()).then_some((f, None));
+            }
+        }
+        if self.map_id != map {
+            self.setup.map.clone_from(&map);
+            self.map_id = map;
+            self.world = world::WorldCache::default();
+            self.lobby_map_at = Some(Instant::now());
+        }
     }
     /// Run `ticks` simulation steps at once (developer hook).
     pub fn fast_forward(&mut self, ticks: u32) {
@@ -1018,8 +1093,6 @@ pub struct App {
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
     pub loading: Option<(menu::Setup, u8)>,
-    /// The setup page is setting up a LAN game (from Multiplayer).
-    pub lan_setup: bool,
     /// Shown once on the menu after a crash dropped graphics to Low.
     pub gfx_note: Option<String>,
     /// Campaign progress, the mission picked on its screen, and a launch error.
@@ -1087,7 +1160,6 @@ impl App {
             discovered: Vec::new(),
             gpu_3d,
             loading: None,
-            lan_setup: false,
             replay_list: None,
             replay_note: None,
             save_list: None,
@@ -1135,7 +1207,11 @@ impl App {
             }
         }
         // FL_MULTI=1 opens the Multiplayer screen (screenshots).
-        if std::env::var_os("FL_MULTI").is_some() {
+        // FL_JOIN=<invite> joins that game from it.
+        let invite = std::env::var("FL_JOIN").ok();
+        if std::env::var_os("FL_MULTI").is_some() || invite.is_some() {
+            app.lan.join_now = invite.is_some();
+            app.lan.address = invite.unwrap_or_default();
             app.screen = Screen::Multi;
         }
         // FL_REPLAYS=1 opens the Replays screen; FL_REPLAY=<file> plays one
@@ -1775,6 +1851,16 @@ impl App {
     }
 }
 
+/// The numbered map start (0-based) player `i` begins at.
+pub fn start_of(g: &Game, i: usize) -> Option<usize> {
+    let (x, z) = *g.starts.get(i)?;
+    let far = |s: &faultline_core::MapPoint| {
+        let (dx, dz) = ((s.x * 1000.0) as i64 - i64::from(x), (s.z * 1000.0) as i64 - i64::from(z));
+        dx * dx + dz * dz
+    };
+    g.map.as_ref()?.starts.iter().enumerate().min_by_key(|(_, s)| far(s)).map(|(k, _)| k)
+}
+
 /// Build a match from the setup screen: the active seats in order, random
 /// factions and generals rolled, bots for computer seats.
 pub fn start_match(setup: &menu::Setup, demo: bool) -> Result<Match, String> {
@@ -1917,6 +2003,8 @@ impl Match {
             world: world::WorldCache::default(),
             hud: hud::HudState::default(),
             status: String::new(),
+            lobby_note: None,
+            lobby_map_at: None,
             started: Instant::now(),
             perf: Perf::new(),
             prev_credits,
@@ -2018,11 +2106,17 @@ impl eframe::App for App {
                 m.step();
                 saves::tend(m, &self.career);
                 let t = Instant::now();
-                world::draw(ui, m, self.gpu_3d, &mut self.art, false);
+                // The lobby covers the scene, which loads behind it.
+                let lobby = m.in_lobby();
+                if lobby && !m.lobby_settled() {
+                    ui.painter().rect_filled(screen, 0.0, theme::BG);
+                } else {
+                    world::draw(ui, m, self.gpu_3d, &mut self.art, false);
+                }
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
                 mission_box(ui, m);
-                if !tour::on() {
+                if !tour::on() && !lobby {
                     hud::draw(ui, m, &mut self.art);
                 }
                 meter::since(meter::Stage::Hud, t);
@@ -2033,7 +2127,10 @@ impl eframe::App for App {
                         self.camp_save.mark(run.info().id);
                     }
                 }
-                if menu::lobby(ui, m, &mut self.lan) {
+                if self.career.trk.as_ref().is_some_and(|t| lobby && t.me != m.me) {
+                    self.career.trk = Some(career::Tracker::new(m.me));
+                }
+                if menu::lobby(ui, m, &mut self.lan, &mut self.art) {
                     self.quit_match();
                     ctx.request_repaint();
                     return;
@@ -2047,7 +2144,9 @@ impl eframe::App for App {
                     ui.painter().text(at + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, &m.perf.line, font.clone(), egui::Color32::BLACK);
                     ui.painter().text(at, egui::Align2::LEFT_BOTTOM, &m.perf.line, font, egui::Color32::from_rgb(230, 230, 200));
                 }
-                observe::draw(ui, m);
+                if !lobby {
+                    observe::draw(ui, m);
+                }
                 if m.ended.is_some() && m.replay_file.is_none() {
                     m.save_replay();
                 }
