@@ -551,6 +551,23 @@ fn lumi(c: vec3<f32>) -> f32 {
 // stand out of it, and it stays thin enough to see a ship through.
 // How thick it may get: thinner over ships, whose colours must still show.
 var<private> fog_most: f32 = 0.62;
+// A low tongue of the bank, in under the bridge and a little way into the bay,
+// farther at one time than at another. Always thin: ships pass through it.
+fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+  let under = 5.0 - wp.y;
+  if (under <= 0.0) { return c; }
+  let run = under / max(-view.y, 0.3);
+  let p = (wp - view * run * 0.5).xz;
+  let t = g.eye.w;
+  let reach = 1.0 + 0.16 * sin(t * 0.021);
+  let a = (p.x - g.bank.x - g.bank.z * 0.4) / (g.bank.z * 0.86 * reach);
+  if (a < 0.0 || a > 1.0) { return c; }
+  let puff = textureSampleLevel(t_noise, s_rep, p * vec2(0.008, 0.015) - vec2(t * 0.007, t * 0.0011), 0.0).g;
+  let b = (p.y - g.bank.y - 16.0 - 9.0 * sin(p.x * 0.031 + t * 0.012)) / mix(38.0, 15.0, a);
+  let thick = exp(-b * b * 1.6) * smoothstep(0.0, 0.3, a) * smoothstep(1.0, 0.45, a) * smoothstep(0.15, 0.7, puff);
+  let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.8, 1.1, puff) + lamp_light(vec3(p.x, 2.0, p.y), vec3(0.0, 1.0, 0.0), -view, vec3(0.4), vec3(0.0), 1.0);
+  return mix(c, col, min(1.0 - exp(-run * thick * 0.09), 1.0) * 0.22);
+}
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
   let under = top - wp.y;
@@ -588,7 +605,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
   }
   if (g.bank.z > 0.0) {
-    o = sea_fog(o, wp, view_dir);
+    o = fog_tongue(sea_fog(o, wp, view_dir), wp, view_dir);
   }
   let fog_k = smoothstep(g.fog.w, g.misc.x, depth);
   if (fog_k > 0.001) {
