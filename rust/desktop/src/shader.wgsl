@@ -444,7 +444,9 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   let front = v.nrm.xyz * fl.z;
   let rn = select(v.nrm.xyz, (front - cross(vec3(0.0, 1.0, 0.0), front) * fl.y) * fl.z, fl.z != 0.0);
   o.n = normalize((m * vec4(rn, 0.0)).xyz);
-  o.obj = v.pos;
+  // Stretched along one side only (a wide bridge): its textures are not.
+  let up = max(length(m[1].xyz), 1e-4);
+  o.obj = v.pos * vec3(length(m[0].xyz) / up, 1.0, length(m[2].xyz) / up);
   o.on = v.nrm.xyz;
   o.tx = normalize(m[0].xyz);
   o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)));
