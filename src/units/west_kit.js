@@ -204,6 +204,11 @@ export function lean(b, rx, y, z, fn) {
   for (const [k, l] of b.parts) { const pv = b.info[k].pivot, Y = y - pv[1], Z = z - pv[2]; _m4.set(1, 0, 0, 0, 0, c, -s, Y - c * Y + s * Z, 0, s, c, Z - s * Y - c * Z, 0, 0, 0, 1); for (let i = n.get(k) || 0; i < l.length; i++) l[i].applyMatrix4(_m4); }
   return ([px, py, pz]) => [px, y + (py - y) * c - (pz - z) * s, z + (py - y) * s + (pz - z) * c];
 }
+/* one flat colour where the faction camouflage would go; call it last */
+const _pc = new THREE.Color();
+export function plain(b, hex) {
+  _pc.setHex(hex); for (const l of b.parts.values()) for (const g of l) { const m = g.attributes.aMat, c = g.attributes.color; for (let i = 0; i < m.count; i++) if (m.getY(i) > .01) { m.setY(i, 0); c.setXYZ(i, c.getX(i) * _pc.r, c.getY(i) * _pc.g, c.getZ(i) * _pc.b); } }
+}
 /* framed panel on a flat quad A B C D (A-B the lower edge, D-C the upper): glass, plate or grille between u0..u1 and v0..v1 of it */
 export function pane(b, [A, B, C, D], u0, u1, v0, v1, o = {}) {
   const at = (u, v) => [0, 1, 2].map(i => (A[i] * (1 - u) + B[i] * u) * (1 - v) + (D[i] * (1 - u) + C[i] * u) * v), q = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]; let N = unit(crs(sub(B, A), sub(D, A))); const I = o.in || [0, 1.2, 0]; if (dot(N, sub(q[0], I)) < 0) N = N.map(v => -v);

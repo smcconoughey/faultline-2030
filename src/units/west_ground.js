@@ -5,7 +5,7 @@ import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK } from './wheeled.js';
 import { gunner } from './people.js';
 import {
-  TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter, skirt, grow, bars, guard, M_TANK, M_LORRY,
+  TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter, skirt, plain, grow, bars, guard, M_TANK, M_LORRY,
 } from './west_kit.js';
 
 const OLVT = [0x55603f, 0, 0, .05, 0, .6], REDCAP = [0xa8372a, 0, 0, .05, 0, .6], SAND = 0x94804f, NET = 0x6a6f45, SLATE = [0x6d7672, 0, 0, .3, 0, .6], PALE = [0xa9a78a, 0, 0, .1, 0, .65], ICE = [0x2f9cf0, 0, 0, .2, .55, .2], CRANE = [0xc4860c, 0, 0, .15, 0, .55], AMB2 = [0xe07a10, 0, 0, .1, .15, .4], CREAM = [0xd9d4bf, 0, 0, .1, 0, .5];
@@ -217,7 +217,7 @@ Object.assign(TRUCK, {
       /* cable loom over the top */
       for (const [a, c] of [[-.05, -.42], [.02, .4], [.07, .52]]) b.tube([[a, y + .1, z - .5], [a, y + .42, z - .3], [a * 1.4, y + .55, z - .06], [(a + c) / 2, y + .5, z + .1], [c, y + .44, z + .04]], .032, 'k', { seg: 6, n: 14 });
     }); b.meta.muzzle = up([-.66, 3.74, -2.2]); b.meta.recoil = 0; b.meta.mh = 4.3;
-    grow(b, M_TANK);
+    plain(b, 0xc0a57a); grow(b, M_TANK);
   },
 });
 
@@ -269,7 +269,7 @@ Object.assign(IFV, {
       roll(b, s * .93, 1.93, -2.1, .5, .1, s > 0 ? NET : CANVAS, { ry: HP }); tail(b, s * 1.02, 1.2, -2.62);
     });
     /* back door, roof hatch, team panel on the engine-side roof */
-    b.box(1.0, .84, .05, 0, 1.24, -2.6, P2, { bevel: .02 }); b.box(.26, .05, .05, .26, 1.28, -2.65, 'k'); b.box(1.24, .03, .5, 0, 1.79, -2.2, 't', { rx: -.05, bevel: .012 }); whip(b, -.95, 1.72, -2.42, 1.5); whip(b, .95, 1.84, .32, 1.1);
+    b.box(1.0, .84, .05, 0, 1.24, -2.6, P2, { bevel: .02 }); b.box(.26, .05, .05, .26, 1.28, -2.65, 'k'); whip(b, -.95, 1.72, -2.42, 1.5); whip(b, .95, 1.84, .32, 1.1);
     b.part('turret', [0, 1.84, -1.05]);
     lat(b, [[.001, 0], [.86, 0], [.86, .1], [.8, .15], [.001, .15]], 0, 1.84, -1.05, 'd', { axis: 'y', seg: 26 }); cvm(b, [[.78, 1.96, -.42], [.78, 1.96, -1.66], [.72, 2.24, -.56], [.72, 2.24, -1.6], [.88, 1.96, -.8], [.88, 1.96, -1.4]], 'p', { bv: .03 }); hatch(b, .42, 2.23, -.72, .17, 'd');
     /* mast and domed sight, thermal box on the right shoulder */
@@ -340,8 +340,9 @@ Object.assign(TANK, {
       const eight = (x, y, z, w, h, ry, rx) => { const c = Math.cos(ry), q = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx), P = (u, v, d) => { const Y = v * cx - d * sx, Z = v * sx + d * cx; return [s * (x + u * c + Z * q), y + Y, z - u * q + Z * c]; }; const o = [[-w, -h * .5], [-w, h * .5], [-w * .6, h], [w * .6, h], [w, h * .5], [w, -h * .5], [w * .6, -h], [-w * .6, -h]]; cv(b, o.flatMap(([u, v]) => [P(u, v, -.07), P(u, v, .07)]), 'p', { bv: .02 }); cv(b, o.flatMap(([u, v]) => [P(u * .8, v * .78, .06), P(u * .8, v * .78, .082)]), SLATE, { bv: 0 }); };
       eight(1.22, 2.62, .44, .2, .15, .5, -.12); b.box(.12, .22, .24, s * 1.12, 2.5, .3, 'd', { bevel: .02 });
       cv(b, [[1.02, 1.98, -2.34], [1.3, 1.98, -2.34], [1.02, 2.4, -2.38], [1.3, 2.4, -2.38], [1.12, 2.3, -3.02], [1.36, 2.3, -2.98], [1.12, 2.52, -3.02], [1.36, 2.52, -2.98]].map(([x, y, z]) => [s * x, y, z]), 'd', { bv: .02 }); eight(1.28, 2.38, -3.12, .33, .26, 2.62, -.35);
-      cv(b, [[.94, 1.86, 2.02], [1.24, 1.86, 1.96], [.94, 2.06, 1.72], [1.24, 2.06, 1.66], [.98, 1.88, 2.2], [1.2, 1.88, 2.14], [.98, 2.04, 2.1], [1.2, 2.04, 2.04]].map(([x, y, z]) => [s * x, y, z]), 'd', { bv: .02 }); smokes(b, s * 1.08, 1.96, 2.14, s, 4, { rows: 2, ry: .4, step: .13, up: 1.15 }); b.box(.94, .035, .72, s * .52, 2.56, -2.0, 't', { bevel: .012 });
+      cv(b, [[.94, 1.86, 2.02], [1.24, 1.86, 1.96], [.94, 2.06, 1.72], [1.24, 2.06, 1.66], [.98, 1.88, 2.2], [1.2, 1.88, 2.14], [.98, 2.04, 2.1], [1.2, 2.04, 2.04]].map(([x, y, z]) => [s * x, y, z]), 'd', { bv: .02 }); smokes(b, s * 1.08, 1.96, 2.14, s, 4, { rows: 2, ry: .4, step: .13, up: 1.15 });
     });
+    b.box(2.0, .035, .78, 0, 2.56, -1.98, 't', { bevel: .012 });
     /* tall commander's sight, low gunner's sight, two hatches */
     lat(b, [[.001, 0], [.24, 0], [.24, .2], [.2, .24], [.2, .3], [.001, .3]], -.3, 2.54, -.1, 'd', { axis: 'y', seg: 18 }); sight(b, .4, .34, .4, -.3, 2.84, -.1); sight(b, .46, .24, .5, .5, 2.52, .62); cupola(b, -.46, 2.55, -.92, .36, .16, 9); hatch(b, .5, 2.55, -.8, .3); whip(b, -.95, 2.54, -2.2, 1.9); whip(b, .95, 2.54, -2.2, 1.5); b.cyl(.025, .5, 0, 2.8, -2.2, 'm', { seg: 6 });
     b.part('barrel', [0, 1.98, 1.5], 'turret');
@@ -395,7 +396,7 @@ Object.assign(IFV, {
       for (const [z, L] of [[2.07, 1.58], [.47, 1.68], [-1.23, 1.6]]) { cv(b, X(s, [z, z - L + .025].flatMap(Z => [[1.32, 1.3, Z], [1.67, 1.3, Z], [1.62, 2.02, Z], [1.32, 2.04, Z]])), 'p', { bv: .022 }); for (const y of [1.46, 1.64, 1.82]) b.box(.03, .035, L - .28, s * (1.67 - (y - 1.3) * .07), y, z - L / 2, 'p', { bevel: .012 }); }
       /* smooth lower skirts with their hinge lugs, cut away over the sprocket and the idler */
       for (const [z, L, f, r] of [[3.52, 1.44, .62, 0], [2.07, 1.58, 0, 0], [.47, 1.68, 0, 0], [-1.23, 1.6, 0, .72]]) { cv(b, X(s, [1.4, 1.46].flatMap(x => [[x, 1.28, z], [x, 1.0, z - f * .06], [x, .56, z - f], [x, .56, z - L + .025 + r], [x, 1.0, z - L + .025 + r * .06], [x, 1.28, z - L + .025]])), P2, { bv: .012 }); if (f) continue; b.box(.05, .1, .09, s * 1.47, 1.2, z - .01, 'd', { bevel: .015 }); b.box(.05, .1, .09, s * 1.47, .66, z - .01, 'd', { bevel: .015 }); }
-      tail(b, s * 1.46, 1.55, -3.94, .16); b.cyl(.05, .02, s * 1.5, 1.8, -3.94, TAIL, { rx: HP, seg: 10 }); b.box(.44, .3, .03, s * 1.06, .78, -3.02, 'k'); b.box(.5, .02, 1.3, s * .98, 2.022, -2.6, 't', { bevel: .006 });
+      tail(b, s * 1.46, 1.55, -3.94, .16); b.cyl(.05, .02, s * 1.5, 1.8, -3.94, TAIL, { rx: HP, seg: 10 }); b.box(.44, .3, .03, s * 1.06, .78, -3.02, 'k');
     });
     /* stern: deep bin on the left, ribbed bin with the round exhaust grille on the right, single door between */
     cv(b, [[1.3, 1.34, -2.94], [1.66, 1.34, -2.94], [1.3, 1.34, -3.9], [1.66, 1.38, -3.92], [1.3, 1.98, -2.94], [1.62, 1.98, -2.94], [1.3, 1.98, -3.9], [1.62, 1.98, -3.92]], 'p', { bv: .025 }); cv(b, [[-1.3, 1.34, -2.94], [-1.66, 1.34, -2.94], [-1.3, 1.34, -3.9], [-1.66, 1.38, -3.92], [-1.3, 1.98, -2.94], [-1.62, 1.98, -2.94], [-1.3, 1.98, -3.9], [-1.62, 1.98, -3.92]], 'p', { bv: .025 });
@@ -404,9 +405,9 @@ Object.assign(IFV, {
     lat(b, [[.001, 0], [1.02, 0], [1.02, .06], [.001, .06]], T, 1.98, -.45, 'd', { axis: 'y', seg: 28 });
     { const q = l => l.flatMap(([x, y, z]) => [[T + x, y, z], [T - x, y, z]]); cv(b, q([[.46, 2.05, .98], [.9, 2.05, .42], [1.0, 2.05, -.4], [1.0, 2.05, -1.7], [.86, 2.05, -2.02], [.44, 2.5, .82], [.84, 2.56, .3], [.93, 2.6, -.4], [.93, 2.6, -1.62], [.8, 2.58, -1.9]]), 'p', { bv: .03 }); b.sym(s => { groove(b, [[T + s * 1.0, 2.06, -.4], [T + s * .945, 2.6, -.4]]); smokes(b, T + s * .86, 2.26, .5, s, 4, { rows: 2, step: .11 }); b.box(.1, .26, .22, T + s * 1.0, 2.36, -.02, 'd', { bevel: .03 }); b.box(.012, .34, .5, T + s * .985, 2.32, -.98, P2, { rz: s * .12, bevel: .004 }); }); for (const x of [-.36, .4]) for (const k of [-1, 1]) b.box(.52, .025, .012, T - .1 + x * .9, 2.32, -1.985, P2, { rz: k * .5, rx: .2, bevel: 0 }); }
     /* sight tower behind the left hatch, second sight and hatches on the roof */
-    b.box(.56, .36, .6, .28, 2.68, -1.56, 'p', { bevel: .04 }); b.box(.4, .1, .4, .28, 2.88, -1.54, 'd', { bevel: .03 }); b.box(.42, .4, .42, .28, 3.0 - .08, -1.5, 'p', { bevel: .04 }); b.box(.28, .22, .02, .28, 2.94, -1.285, SENS); b.box(.44, .03, .12, .28, 3.11, -1.27, 'p', { bevel: .01 }); hatch(b, .28, 2.59, -.66, .29); hatch(b, -.56, 2.59, -.78, .3); for (let i = 0; i < 5; i++) { const t = -.9 + i * .45; b.box(.17, .09, .05, -.56 + Math.sin(t) * .4, 2.65, -.78 + Math.cos(t) * .4, SENS, { ry: t }); } sight(b, .34, .2, .36, -.44, 2.58, .06); b.box(.7, .02, .56, -.42, 2.615, -1.5, 't', { bevel: .006 }); whip(b, -.96, 2.58, -1.8, 1.6); whip(b, .74, 2.58, -1.84, 1.6); whip(b, 1.2, 2.0, -3.1, 1.4);
+    b.box(.56, .36, .6, .28, 2.68, -1.56, 'p', { bevel: .04 }); b.box(.4, .1, .4, .28, 2.88, -1.54, 'd', { bevel: .03 }); b.box(.42, .4, .42, .28, 3.0 - .08, -1.5, 'p', { bevel: .04 }); b.box(.28, .22, .02, .28, 2.94, -1.285, SENS); b.box(.44, .03, .12, .28, 3.11, -1.27, 'p', { bevel: .01 }); hatch(b, .28, 2.59, -.66, .29); hatch(b, -.56, 2.59, -.78, .3); for (let i = 0; i < 5; i++) { const t = -.9 + i * .45; b.box(.17, .09, .05, -.56 + Math.sin(t) * .4, 2.65, -.78 + Math.cos(t) * .4, SENS, { ry: t }); } sight(b, .34, .2, .36, -.44, 2.58, .06); b.box(2.3, .02, .95, 0, 2.022, -2.72, 't', { bevel: .006 }); whip(b, -.96, 2.58, -1.8, 1.6); whip(b, .74, 2.58, -1.84, 1.6); whip(b, 1.2, 2.0, -3.1, 1.4);
     b.part('barrel', [T, 2.3, .8], 'turret'); cv(b, [-1, 1].flatMap(s => [[T + s * .34, 2.1, .7], [T + s * .34, 2.54, .7], [T + s * .28, 2.12, 1.46], [T + s * .28, 2.42, 1.4], [T + s * .3, 2.52, 1.0]]), P2, { bv: .035 }); b.cyl(.05, .2, T + .2, 2.42, 1.4, SENS, { rx: HP, seg: 10 }); lat(b, [[.001, 0], [.11, 0], [.11, .22], [.078, .28], [.056, .34], [.05, 1.86], [.082, 1.9], [.09, 1.94], [.09, 2.08], [.075, 2.12], [.04, 2.12], [.036, 1.9]], T, 2.28, 1.4, 'p', { seg: 18, crease: .5 }); lat(b, [[.05, .36], [.0565, .38], [.0515, 1.84], [.049, 1.86]], T, 2.28, 1.4, GUNM, { seg: 16 }); b.cyl(.03, .3, T - .2, 2.24, 1.5, GUNM, { rx: HP, seg: 8 });
-    b.meta.muzzle = [T, 2.28, 3.58]; b.meta.recoil = .14; b.meta.mh = 3.7; grow(b, M_TANK);
+    b.meta.muzzle = [T, 2.28, 3.58]; b.meta.recoil = .14; b.meta.mh = 3.7; plain(b, 0x4d5541); grow(b, M_TANK);
   },
 });
 Object.assign(CAR, {

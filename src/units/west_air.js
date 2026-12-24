@@ -72,7 +72,7 @@ const wheel = (b, x, y, z, r, w) => { lat(b, [[r * .5, -w * .44], [r * .84, -w /
 /* F-35: one fat engine body, clipped wing, canted fins. stovl = the B: humped lift-fan bay behind a short canopy, stores under the wings.
    Outline solved from three photos (below, side, above); .54 units a metre */
 function f35x(b, stovl) {
-  const G1 = stovl ? A(0x7d868d, .45, .46) : A(0x8b9399, .45, .44), G2 = stovl ? A(0x575f66, .4, .5) : A(0x676f76, .45, .46), G3 = A(0x434a50, .4, .5), GE = stovl ? A(0xa3abb0, .4, .45) : A(0xb9c0c4, .4, .42), Y = .63;
+  const G1 = stovl ? A(0x62686c, .45, .5) : A(0x8b9399, .45, .44), G2 = stovl ? A(0x474d52, .4, .5) : A(0x676f76, .45, .46), G3 = A(0x434a50, .4, .5), GE = stovl ? A(0x858c90, .4, .48) : A(0xb9c0c4, .4, .42), Y = .63;
   const fr = spl([[4.21, .03, .02, .02, .62, 1.5], [3.9, .35, .14, .14, .62, 1.55], [3.43, .59, .25, .22, Y, 1.65], [3.0, .72, .33, .29, Y, 1.75], [2.5, .84, .4, .32, Y, 1.85], [1.8, 1.04, .5, .35, Y, 1.95], [1.0, 1.2, .58, .4, Y, 2.1], [0, 1.28, .59, .46, Y, 2.2], [-1.2, 1.22, .55, .46, Y, 2.2], [-2.0, 1.06, .5, .48, Y, 2.2], [-2.5, .92, .43, .41, .66, 2.2], [-2.88, .78, .35, .36, .73, 2.1]]);
   hull(b, fr.filter(q => q[0] >= 3.42), GE); hull(b, fr.filter(q => q[0] <= 3.44), G1); skin(b, fr, 3.46, 3.39, .04, PI - .04, G3, { d: .006, slant: -.3 });
   const sl = spl([[1.4, 1.6, .16, .34, Y, 2.3, 4], [1.0, 1.78, .27, .39, Y, 2.3, 4], [.2, 1.86, .34, .43, Y, 2.3, 4], [-.6, 1.94, .36, .44, Y, 2.3, 4], [-1.6, 1.94, .35, .43, Y, 2.3, 4], [-2.3, 1.84, .3, .38, Y, 2.3, 4], [-2.75, 1.66, .22, .26, Y, 2.3, 4]]); hull(b, sl, G1);
