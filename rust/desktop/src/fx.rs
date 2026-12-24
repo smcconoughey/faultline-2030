@@ -86,7 +86,8 @@ struct P {
     /// Shown over ground out of sight too.
     open: bool,
     seed: f32,
-    /// By kind: heat left in smoke or a chunk, tongues of a flash, swirl of dust.
+    /// By kind: heat left in smoke or a chunk, tongues of a flash, swirl of dust
+    /// (below 0: a filled patch).
     x: f32,
 }
 
@@ -1015,21 +1016,22 @@ impl Fx {
             for side in [-1.0, 1.0] {
                 let way = (across * side * 0.32 - fwd).normalize() * len * 1.7;
                 let q = p + across * side * len * 0.12 - fwd * len * 0.5 + way * 0.5 + Vec3::Y * 0.1;
-                let k = 0.02 * speed.min(1.0);
-                self.now.push(Sprite { pos: [q.x, q.y, q.z, len * 0.28], col: [0.9 * k, k, 1.15 * k, 0.0], axis: [-way.x, 0.0, -way.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
+                let k = 0.009 * speed.min(1.0);
+                self.now.push(Sprite { pos: [q.x, q.y, q.z, len * 0.4], col: [0.9 * k, k, 1.15 * k, 0.0], axis: [-way.x, 0.0, -way.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
             }
         }
         if self.rnd(0.0, 1.0) < dt * 9.0 * speed {
             let at = p - fwd * len * 1.1 + across * self.rnd(-0.1, 0.1) * len + Vec3::Y * 0.12;
             let l = self.rnd(1.8, 2.6);
-            self.emit(Kind::Skirt, at, Vec3::ZERO, l, len * 0.25, len * 0.8, [0.93, 0.96, 0.98], 0.45, 0.0, -0.5);
+            // Whole patches that run together, not rings.
+            self.put(Kind::Skirt, at, Vec3::ZERO, l, len * 0.35, len * 0.9, self.spray(), 0.5, 0.0, 0.0, -0.5);
         }
         if self.rnd(0.0, 1.0) < dt * 8.0 * speed {
             let side = across * if self.rnd(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
             let at = p + fwd * len * 0.85 + side * len * 0.1 + Vec3::Y * 0.3;
             let v = side * self.rnd(1.5, 3.0) + Vec3::Y * self.rnd(0.8, 1.8);
             let l = self.rnd(0.6, 1.0);
-            self.smoke(at, v, l, len * 0.16, len * 0.45, [0.95, 0.97, 1.0], 0.55, -2.5, 1.0);
+            self.smoke(at, v, l, len * 0.16, len * 0.45, self.spray(), 0.55, -2.5, 1.0);
         }
     }
 
@@ -1806,7 +1808,7 @@ impl P {
             Kind::Skirt => {
                 let e = 1.0 - (1.0 - t).powi(3);
                 let s = p.s0 + (p.s1 - p.s0) * e;
-                Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x * (0.4 + e), if p.x < 0.0 { 0.0 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
+                Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x * (0.4 + e), if p.x < 0.0 { -0.6 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
             }
             Kind::Shock => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t * t)], axis: kind(11.0), side: [turn, t, 0.0, seed + open] },
             Kind::Dome => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t)], axis: kind(12.0), side: [turn, t, 0.0, seed + open] },
