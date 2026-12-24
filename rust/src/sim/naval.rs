@@ -390,6 +390,14 @@ impl Game {
             .is_some_and(|t| (1..t.water().size.len() as u16).any(|b| t.water_body_size(b) >= MIN_SEA))
     }
 
+    /// Whether a quarter of the map or more is one stretch of water.
+    fn seaside(&self) -> bool {
+        self.terrain.as_ref().is_some_and(|t| {
+            let w = t.water();
+            (1..w.size.len() as u16).map(|b| t.water_body_size(b) as usize).max().unwrap_or(0) * 4 >= w.body.len()
+        })
+    }
+
     /// Ship launch point for a unit finished at `building`, if it is a ship.
     pub(super) fn naval_spawn(&self, building: EntityId, unit_id: &str) -> Option<(i32, i32)> {
         let def = crate::data::GameCatalog::embedded().unit(unit_id)?;
@@ -814,14 +822,16 @@ impl Game {
         base: (f64, f64),
         foe_home: (f64, f64),
     ) -> bool {
-        let start_at = [420.0, 330.0, 260.0, 220.0][usize::from(level.min(3))];
+        let sea = self.seaside();
+        let start_at = [420.0, 330.0, 260.0, 220.0][usize::from(level.min(3))] - if sea { 80.0 } else { 0.0 };
+        let yards = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Building && abilities::unit_def(e).is_some_and(is_yard))
+            .count();
         t > start_at
             && self.has_completed_role(owner, "factory")
-            && !self.entities.values().any(|e| {
-                e.owner == owner
-                    && e.kind == EntityKind::Building
-                    && abilities::unit_def(e).is_some_and(is_yard)
-            })
+            && yards < if level >= 2 && t > 540.0 && sea { 2 } else { 1 }
             && self.navy_lane(owner, base, foe_home).is_some()
     }
 
@@ -840,6 +850,7 @@ impl Game {
     ) {
         let catalog = crate::data::GameCatalog::embedded();
         let f = self.force(owner);
+        a.keel = 0;
         let Some((home_sea, target_sea)) = self.navy_lane(owner, base, foe_home) else {
             return;
         };
@@ -869,6 +880,9 @@ impl Game {
             let (cap, used) = self.bandwidth(owner);
             cap - used
         });
+        // By the sea a fleet is part of the plan, not what is left over.
+        let fleet = if self.seaside() { [0, 2, 3, 4][usize::from(level.min(3))] + (t / if level >= 2 { 150.0 } else { 300.0 }) as usize } else { 0 };
+        let saves = ships.len() < fleet;
         if ships.len() < cap {
             for y in yards
                 .iter()
@@ -879,6 +893,7 @@ impl Game {
                     .cloned()
                     .unwrap_or_default();
                 let mut best: Option<(f64, String, i32)> = None;
+                let mut top: Option<(f64, i32)> = None;
                 for id in list.iter().filter_map(Value::as_str) {
                     let Some(def) = catalog.unit(id) else {
                         continue;
@@ -906,6 +921,9 @@ impl Game {
                     {
                         score *= 0.3;
                     }
+                    if top.is_none_or(|b| score > b.0) {
+                        top = Some((score, cost));
+                    }
                     if credits < cost + 300 {
                         score *= 0.01;
                     }
@@ -913,7 +931,13 @@ impl Game {
                         best = Some((score, id.to_owned(), cost));
                     }
                 }
-                if let Some((_, id, cost)) = best {
+                // With a few boats out it waits for the big one it wants.
+                let dear = top.map_or(0, |b| b.1);
+                let hold = saves && ships.len() >= 2 && best.as_ref().is_some_and(|b| b.2 * 10 < dear * 6) && self.bot_random() < 0.75;
+                if saves && credits < dear + 300 {
+                    a.keel = dear + 300;
+                }
+                if let Some((_, id, cost)) = best.filter(|_| !hold) {
                     if credits >= cost + 300 {
                         let _ = self.command(
                             owner,
