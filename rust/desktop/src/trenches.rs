@@ -26,6 +26,7 @@ const REVET_START: &str = "dig:revet-start";
 pub const CAP: &str = "dig:cap";
 pub const CLODS: &str = "dig:clods";
 pub const WIRE: &str = "dig:wire";
+pub const WIRE_END: &str = "dig:wire_end";
 pub const NET: &str = "dig:net";
 pub const REVET: &str = "dig:revet";
 pub const BAGROW: &str = "dig:bagrow";
@@ -39,7 +40,7 @@ const STAKE: u32 = 0x2e2014;
 const WEAVE: u32 = 0x5a4226;
 const BAG: u32 = 0x8a7c5b;
 const BAG_DARK: u32 = 0x74684b;
-const STEEL: u32 = 0xb4b8b6;
+const STEEL: u32 = 0xa6aaa6;
 const PICKET: u32 = 0x6a5644;
 const NET_A: u32 = 0x262d17;
 const NET_B: u32 = 0x3a361e;
@@ -141,41 +142,30 @@ impl Mesh {
     }
 }
 
-/// Razor wire: a concertina coil pulled out unevenly over 3 m along x, with
-/// pickets knocked in by hand and a strand slung between their tops.
-fn wire() -> Mesh {
+/// Razor wire: two metres of loose coil along x with a picket knocked in by
+/// hand. At `tail` it runs out toward +x, lower and wider spaced.
+fn wire(tail: bool) -> Mesh {
     let mut m = Mesh::default();
-    let turns = 9;
+    let turns = 4;
     let steps = turns * 9;
     let at = |k: usize| {
         let t = k as f32 / steps as f32;
         let a = t * turns as f32 * std::f32::consts::TAU;
-        // Bunched here, stretched there, and sagging between the pickets.
-        let x = -1.6 + 3.2 * (t + 0.035 * (t * 19.0).sin() + 0.02 * (t * 43.0).sin());
-        let r = 0.36 + 0.05 * (t * 27.0).sin();
-        let y = r - 0.02 - 0.05 * (t * std::f32::consts::TAU).sin().abs();
-        Vec3::new(x + 0.1 * a.cos(), (y + a.sin() * r).max(0.01), a.cos() * r * 1.1 + 0.05 * (t * 11.0).sin())
+        // Bunched here, stretched there, sagging between the pickets.
+        let loose = (t * std::f32::consts::PI).sin();
+        let r = if tail { 0.28 * (1.0 - 0.8 * t * t) } else { 0.28 + 0.04 * (t * 17.0).sin() * loose };
+        let x = -1.0 + 2.0 * (t + 0.05 * (t * 12.6).sin() * loose);
+        Vec3::new(x + 0.12 * a.sin(), (r * (0.92 + a.cos())).max(0.01), a.sin() * r * 1.15 + 0.07 * (t * 7.0).sin() * loose)
     };
     for k in 0..steps {
-        m.strand(at(k), at(k + 1), 0.011, STEEL);
+        m.strand(at(k), at(k + 1), 0.016, STEEL);
     }
-    let posts: [(f32, f32, f32); 3] = [(-1.4, 0.16, 0.1), (0.1, -0.12, -0.2), (1.35, 0.05, 0.24)];
-    let top = |p: (f32, f32, f32)| Vec3::new(p.0 + p.1 * 0.95, 0.93, p.2 * 0.95);
-    for p in posts {
-        let foot = Vec3::new(p.0, -0.1, 0.0);
-        let turn = Mat4::from_translation(foot) * Mat4::from_rotation_z(-p.1) * Mat4::from_rotation_x(p.2);
-        m.v.reserve(24);
-        let first = m.v.len();
-        m.cube(Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.045, 1.05, 0.045), 0.0, 0.0, PICKET, 190, 30);
-        for v in &mut m.v[first..] {
-            v.pos = turn.transform_point3(Vec3::from(v.pos)).to_array();
-        }
-    }
-    for w in posts.windows(2) {
-        let (a, b) = (top(w[0]), top(w[1]));
-        let mid = (a + b) * 0.5 - Vec3::Y * 0.09;
-        m.strand(a, mid, 0.008, STEEL);
-        m.strand(mid, b, 0.008, STEEL);
+    let (x, lean, tilt) = if tail { (-0.7, 0.2, -0.14) } else { (0.12, -0.13, 0.17) };
+    let turn = Mat4::from_translation(Vec3::new(x, -0.1, 0.0)) * Mat4::from_rotation_z(lean) * Mat4::from_rotation_x(tilt);
+    let first = m.v.len();
+    m.cube(Vec3::new(0.0, 0.42, 0.0), Vec3::new(0.045, 0.86, 0.045), 0.0, 0.0, PICKET, 190, 30);
+    for v in &mut m.v[first..] {
+        v.pos = turn.transform_point3(Vec3::from(v.pos)).to_array();
     }
     m
 }
@@ -275,12 +265,12 @@ fn cap() -> Mesh {
 /// Lumps lying about on the spoil, over three metres along x.
 fn clods() -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..30u32 {
+    for k in 0..13u32 {
         let h = |i: u32| hash(k * 8 + i);
-        let size = 0.025 + 0.085 * h(0) * h(0);
+        let size = 0.02 + 0.07 * h(0) * h(0);
         let c = Vec3::new((h(1) - 0.5) * 3.0, -size * 0.1, (h(2) + h(3) - 1.0) * 0.95);
         let turn = Mat4::from_translation(c) * Mat4::from_rotation_y(h(4) * 6.3) * Mat4::from_scale(Vec3::new(size * (1.0 + 0.9 * h(5)), size * 0.6, size));
-        let col = if h(6) < 0.5 { TOPSOIL } else { 0x9c9c9c };
+        let col = if h(6) < 0.5 { 0x949494 } else { 0xa0a0a0 };
         let first = m.v.len() as u32;
         for (y, r) in [(-0.4f32, 1.0f32), (0.35, 0.95), (0.85, 0.5)] {
             for i in 0..6 {
@@ -392,7 +382,8 @@ pub fn add_models(out: &mut Models) {
     }
     cap().into_model(out, CAP);
     clods().into_model(out, CLODS);
-    wire().into_model(out, WIRE);
+    wire(false).into_model(out, WIRE);
+    wire(true).into_model(out, WIRE_END);
     net().into_model(out, NET);
     bagrow().into_model(out, BAGROW);
     dugout().into_model(out, DUGOUT);
@@ -405,8 +396,9 @@ pub fn earthen(id: &str) -> bool {
 
 /// Every model of one trench line: (model, transform). `stage` 1..5,
 /// `slots` the firing positions in order (metres), `front` toward the
-/// enemy, `belt` the wire belt (metres), `ground` the terrain height.
-pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, f32)], ground: impl Fn(f32, f32) -> f32) -> Vec<(&'static str, Mat4)> {
+/// enemy, `belt` the wire belt (metres), `ground` the terrain height, and
+/// `paved` where no wire is put up.
+pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, f32)], ground: impl Fn(f32, f32) -> f32, paved: impl Fn(f32, f32) -> bool) -> Vec<(&'static str, Mat4)> {
     let mut out = Vec::new();
     if stage == 0 || slots.len() < 2 {
         return out;
@@ -485,23 +477,102 @@ pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, 
             out.push((NET, place * Mat4::from_rotation_y(0.5)));
         }
     }
-    // Wire belt: coils on pickets all along it.
     if stage >= 4 {
-        for w in belt.windows(2) {
-            let (a, b) = (Vec3::new(w[0].0, 0.0, w[0].1), Vec3::new(w[1].0, 0.0, w[1].1));
-            let d = b - a;
-            let len = d.length();
-            let n = (len / 3.0).ceil().max(1.0) as usize;
-            let yaw = (-d.z).atan2(d.x);
-            for k in 0..n {
-                let c = a + d * ((k as f32 + 0.5) / n as f32);
-                // No two pieces of it quite in line.
-                let h = |i: u32| hash((w[0].0 * 7.0 + w[0].1 * 3.0) as i32 as u32 ^ (k as u32 * 5 + i)) - 0.5;
-                let c = c + Vec3::new(d.z, 0.0, -d.x) / len.max(0.1) * h(0) * 0.6;
-                let yaw = yaw + h(1) * 0.16 + if h(2) > 0.0 { std::f32::consts::PI } else { 0.0 };
-                out.push((WIRE, Mat4::from_translation(at(c.x, c.z)) * Mat4::from_rotation_y(yaw) * Mat4::from_scale(Vec3::new(len / n as f32 / 3.0, 1.0 + h(3) * 0.24, 1.0 + h(4) * 0.4))));
+        for run in stretches(belt, paved) {
+            let last = run.len() - 2;
+            for (k, w) in run.windows(2).enumerate() {
+                let (mut a, mut b) = (at(w[0].0, w[0].1), at(w[1].0, w[1].1));
+                if k == 0 {
+                    (a, b) = (b, a);
+                }
+                let d = b - a;
+                let h = hash((a.x * 13.0 + b.z * 7.0) as i32 as u32) - 0.5;
+                let along = Mat4::from_cols((d * 0.5).extend(0.0), (Vec3::Y * (1.0 + h * 0.3)).extend(0.0), Vec3::new(-d.z, 0.0, d.x).normalize_or(Vec3::Z).extend(0.0), ((a + b) * 0.5).extend(1.0));
+                out.push((if k == 0 || k == last { WIRE_END } else { WIRE }, along));
             }
         }
     }
+    out
+}
+
+/// Furthest from the belt that wire is drawn: men are caught within 1.8 m.
+const STRAY: f32 = 1.6;
+
+/// Wire as a section would string it along the belt: stretches of a few
+/// metres, each bowed and set a little before or behind the last, sweeping
+/// round the corners. Each comes as points about two metres apart.
+fn stretches(belt: &[(f32, f32)], paved: impl Fn(f32, f32) -> bool) -> Vec<Vec<(f32, f32)>> {
+    let mut out = Vec::new();
+    if belt.len() < 2 {
+        return out;
+    }
+    let to = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+    let far = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0).hypot(b.1 - a.1);
+    // The belt with its corners swept round, in half-metre steps.
+    let mut way = vec![belt[0]];
+    for k in 1..belt.len() {
+        let (a, p) = (belt[k - 1], belt[k]);
+        let l = far(a, p).max(0.01);
+        let next = belt.get(k + 1).map(|&b| (b, far(p, b).max(0.01)));
+        let cut = next.map_or(0.0, |(_, m)| 6.0f32.min(l * 0.45).min(m * 0.45));
+        let from = *way.last().unwrap_or(&a);
+        let end = to(p, a, cut / l);
+        let n = (far(from, end) / 0.5).ceil().max(1.0) as usize;
+        way.extend((1..=n).map(|i| to(from, end, i as f32 / n as f32)));
+        if let Some((b, m)) = next {
+            let out = to(p, b, cut / m);
+            way.extend((1..=18).map(|i| {
+                let t = i as f32 / 18.0;
+                to(to(end, p, t), to(p, out, t), t)
+            }));
+        }
+    }
+    let mut gone = vec![0.0f32];
+    for w in way.windows(2) {
+        gone.push(gone[gone.len() - 1] + far(w[0], w[1]));
+    }
+    let whole = gone[gone.len() - 1];
+    // Place and direction, so far along.
+    let spot = |s: f32| {
+        let k = gone.partition_point(|g| *g < s).clamp(1, way.len() - 1);
+        let (a, b, l) = (way[k - 1], way[k], (gone[k] - gone[k - 1]).max(1e-3));
+        (to(a, b, ((s - gone[k - 1]) / l).clamp(0.0, 1.0)), ((b.0 - a.0) / l, (b.1 - a.1) / l))
+    };
+    let seed = (belt[0].0 * 7.0 + belt[0].1 * 3.0) as i32 as u32;
+    let mut s = 0.0;
+    for k in 0..200u32 {
+        let h = |i: u32| hash(seed ^ (k * 9 + i));
+        let mut len = 6.5 + 5.0 * h(0);
+        if whole - s - len < 5.0 {
+            len = whole - s;
+        }
+        if len < 4.0 {
+            break;
+        }
+        let n = (len / 2.0).round().max(2.0);
+        let set = (0.15 + 0.3 * h(1)) * if k % 2 == 0 { 1.0 } else { -1.0 };
+        let bow = (h(2) - 0.5) * 1.3;
+        let mut run: Vec<(f32, f32)> = Vec::new();
+        for i in 0..=n as usize {
+            let t = i as f32 / n;
+            let (p, d) = spot(s + len * t);
+            let side = set + bow * (t * std::f32::consts::PI).sin();
+            let mut q = (p.0 - d.1 * side, p.1 + d.0 * side);
+            let (e, v) = belt.windows(2).map(|w| crate::digs::off(q, w[0], w[1])).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, (0.0, 0.0)));
+            if e > STRAY {
+                let k = 1.0 - STRAY / e;
+                q = (q.0 - v.0 * k, q.1 - v.1 * k);
+            }
+            // Traffic gets through where a road does.
+            if paved(q.0, q.1) {
+                out.push(std::mem::take(&mut run));
+            } else {
+                run.push(q);
+            }
+        }
+        out.push(run);
+        s += len + 0.4 + 1.2 * h(3);
+    }
+    out.retain(|r| r.len() > 2);
     out
 }
