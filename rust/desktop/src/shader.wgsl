@@ -988,6 +988,18 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   var surf_n_world = vec3(0.0);
   var an = abs(i.on);
   an = an / max(an.x + an.y + an.z, 1e-5);
+  // On a side's building no other blue or red shouts louder than its own
+  // colour: solar panels turn slate, trim turns brick.
+  let ts = i.team.rgb - lumi(i.team.rgb);
+  var hush = 0.0;
+  if (mode > 2.5 && mode < 3.5 && i.mat.w < 0.01 && length(ts) > 0.12 * max(i.team.r, max(i.team.g, i.team.b))) {
+    let bs = base - lumi(base);
+    let alike = smoothstep(0.5, 0.85, dot(bs, ts) / max(length(bs) * length(ts), 1e-5));
+    let blue = smoothstep(1.5, 2.6, base.b / max(max(base.r, base.g * 0.6), 0.004));
+    let red = smoothstep(5.0, 9.0, base.r / max(max(base.g, base.b), 0.003));
+    hush = max(blue, red * 0.85) * smoothstep(0.02, 0.08, max(base.r, base.b)) * (1.0 - i.mat.x) * (1.0 - alike);
+    base = mix(base, mix(vec3(lumi(base)) * vec3(0.92, 1.0, 1.12), base * vec3(0.5, 1.0, 1.0) + vec3(0.0, 0.035, 0.025), red), hush * 0.9);
+  }
   // Photo concrete projected along the object axes (buildings).
   if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
@@ -1151,7 +1163,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
       albedo = mix(albedo, i.dust.rgb, foot * 0.3 * (1.0 - flat_up));
     }
   }
-  var metal = select(i.mat.z, 0.0, fol);
+  var metal = select(i.mat.z, 0.0, fol) * (1.0 - 0.75 * hush);
   // No light in it before it is finished.
   let emis = select(i.mat.w, 0.0, fol || site);
   if (site) {
