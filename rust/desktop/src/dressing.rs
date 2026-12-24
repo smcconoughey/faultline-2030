@@ -943,6 +943,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             "desert" => 1.4,
             _ => 1.75,
         };
+        // Pale seed heads in drifts look like litter on green meadows.
+        let short = matches!(biome, "temperate" | "steppe") && look.night == 0.0;
         let per_cell = (look.tufts / 100.0 * step * step * boost * if low { 0.45 } else { 1.0 }).min(0.96);
         if per_cell > 0.0 {
             let n = (w.half * 2.0 / step) as i32;
@@ -985,7 +987,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let bare = s4[0] > 0.62;
                     let list = if bare { dry } else { lush };
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
-                    let id = if id == "env:grass_patch" { crate::flora::meadow(bare, x, z) } else { id };
+                    let id = if id == "env:grass_patch" { crate::flora::meadow(bare || short, x, z) } else { id };
                     let s = if id.starts_with("env:grass") {
                         (0.78 + hash(gx, gz, 16) * 0.68) * if biome == "desert" { 0.66 } else { 1.0 }
                     } else if id == "env:desert_bush" {

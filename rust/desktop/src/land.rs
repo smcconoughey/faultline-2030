@@ -471,7 +471,9 @@ const WIND: [f32; 2] = [-0.872, -0.49];
 pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let t0 = std::time::Instant::now();
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
-    let (desert, winter, tropical, steppe) = (biome == "desert", biome == "winter", biome == "tropical", biome == "steppe");
+    let (desert, winter, tropical) = (biome == "desert", biome == "winter", biome == "tropical");
+    // Meadows; a city at night keeps its worn parks.
+    let green = !desert && !winter && !tropical && look.night == 0.0;
     let no = Noise::new();
     let inland = !w.sea && !winter;
     let half = w.half;
@@ -485,7 +487,16 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let hg = Grid { n: w.n, half, v: (0..w.n * w.n).map(|i| w.height((i % w.n) as f32 * 2.0 + 1.0 - half, (i / w.n) as f32 * 2.0 + 1.0 - half)).collect() };
     let (h4, h11) = (hg.blurred(2), hg.blurred(6));
     // Close to inland water.
-    let pond = Grid { n: w.n, half, v: hg.v.iter().map(|&h| f32::from(inland && h < 0.1)).collect() }.blurred(3);
+    let pond = Grid { n: w.n, half, v: hg.v.iter().map(|&h| f32::from(inland && h < 0.1)).collect() };
+    // The grass is greener some way out from the water, and among trees.
+    let moist = pond.blurred(8);
+    let mut wood = Grid { n: w.n, half, v: vec![0.0; w.n * w.n] };
+    for t in &w.trees {
+        let c = |v: f32| (((v + half) * 0.5) as usize).min(w.n - 1);
+        wood.v[c(t.1.z) * w.n + c(t.1.x)] += 1.0;
+    }
+    let wood = wood.blurred(5);
+    let pond = pond.blurred(3);
     let pond = Grid { v: pond.v.iter().map(|&v| sstep(0.01, 0.09, v)).collect(), ..pond };
     let flow = runoff(w, &no);
     let list = roads(id);
@@ -658,8 +669,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let (bx, bz) = (x + (no.at(x / 17.0, z / 17.0, 26) - 0.5) * 9.0, z + (no.at(x / 17.0, z / 17.0, 27) - 0.5) * 9.0);
                 let patchy = sstep(0.16, 0.84, alt_soft.at(bx, bz) + (n0 - 0.5) * if tropical { 0.5 } else { 0.35 });
                 // Sand is only swept clean round a house; turf is worn to earth.
-                // Grass still grows through most of the bare ground.
-                let patchy = if desert || winter || tropical { patchy } else { patchy * 0.62 };
+                // In green country nothing is bare without a reason.
+                let patchy = if green { patchy * 0.08 } else if desert || winter || tropical { patchy } else { patchy * 0.62 };
                 let patchy = if desert { patchy * (1.0 - yard) } else { patchy.max(yard * if winter { 0.35 } else { 0.7 }) };
                 let till = tilled(x, z).map_or(0.0, |k| k.0 * 0.95);
                 // Whole parcels are one thing or the other, whatever lay there.
@@ -754,8 +765,21 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mul3(c, mix3([1.03, 1.03, 1.02], [0.87, 0.92, 1.0], (sstep(0.4, -1.0, pr) * 0.6 + sstep(0.42, 0.72, m1) * 0.6).min(1.0)));
             c = mul3(c, mix3([1.0; 3], [0.86, 0.92, 1.0], run * 0.6));
             turf = 0.0;
+        } else if green {
+            // One slow drift of tone: greener by water, among trees and in the
+            // hollows, paler up on the rises.
+            let wet = sstep(0.0, 0.16, moist.at(u, t)).max(sstep(3.0, 5.4, water) * 0.5);
+            let shade = sstep(0.004, 0.05, wood.at(u, t));
+            let dry = 0.52 + (m1 - 0.5) * 0.95 + (m2 - 0.5) * 0.3 + sstep(0.1, 2.0, pr) * 0.32 - sstep(-0.1, -1.4, pr) * 0.25 - wet * 0.45 - shade * 0.3;
+            c = mix3([0.78, 0.9, 0.82], [1.2, 1.06, 0.9], sstep(-0.1, 1.1, dry));
+            c = mul3(c, mix3([1.0; 3], [0.92, 0.91, 0.86], run * 0.5));
+            turf = sstep(0.3, 0.7, m2 * 0.75 + m3 * 0.25 + wet * 0.2);
+            let k = |v: f32| ((v + half) / px).clamp(0.0, sp as f32 - 1.0) as usize;
+            let bare = f32::from(splat[(k(t) * sp + k(u)) * 4]) / 255.0;
+            let l = lum(c);
+            c = mix3(c, [l * 0.95, l * 0.94, l * 0.88], bare * 0.75);
         } else {
-            let (lush, sere) = if steppe || look.weather == crate::looks::Weather::Leaves { ([0.8, 0.9, 0.72], [1.2, 1.07, 0.9]) } else { ([0.76, 0.86, 0.76], [1.16, 1.06, 0.9]) };
+            let (lush, sere) = ([0.76, 0.86, 0.76], [1.16, 1.06, 0.9]);
             let dry = (1.0 - damp) * 0.75 + (m1 - 0.5) * 1.3 + (m3 - 0.5) * 0.35;
             c = mul3(c, mix3(lush, sere, dry.clamp(0.0, 1.0)));
             c = mul3(c, mix3([1.0; 3], [0.86, 0.84, 0.8], run * 0.5));
@@ -763,7 +787,6 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             // What the grass is like here: cropped, long, gone to straw, or
             // full of clover, in soft patches tens of metres across.
             let (p1, p2) = (no.fbm(x / 38.0, z / 38.0, 101), no.fbm(x / 31.0, z / 31.0, 105));
-            let wob = (m3 - 0.5) * 0.16;
             c = mul3(c, mix3([1.0; 3], [1.16, 1.12, 0.98], sstep(0.48, 0.72, p1)));
             c = mul3(c, mix3([1.0; 3], [0.78, 0.8, 0.74], sstep(0.5, 0.3, p1)));
             c = mul3(c, mix3([1.0; 3], [1.22, 1.08, 0.92], sstep(0.5, 0.76, p2) * (1.0 - damp * 0.6)));
@@ -775,6 +798,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let bare = f32::from(splat[(k(t) * sp + k(u)) * 4]) / 255.0;
             let l = lum(c);
             c = mix3(c, [l * 0.95, l * 0.94, l * 0.88], bare * 0.75);
+        }
+        if !desert && !winter {
             // Parcels of mown grass, corn, clover and ploughland, longer and
             // darker along their edges.
             if let Some(p) = country.at(u, t) {
@@ -796,7 +821,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             }
             // Kept short round the houses.
             let yard = w.civ.iter().map(|k| (k.x - x).hypot(k.z - z) - k.w.max(k.d) * 0.5).fold(99.0, f32::min);
-            c = mul3(c, mix3([1.0; 3], [1.05, 1.03, 0.96], sstep(9.0, 4.0, yard + wob * 12.0)));
+            c = mul3(c, mix3([1.0; 3], [1.05, 1.03, 0.96], sstep(9.0, 4.0, yard + (m3 - 0.5) * 1.9)));
         }
         if tropical || w.sea {
             // Bleached sand above the tide line.
