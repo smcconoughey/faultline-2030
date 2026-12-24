@@ -19,9 +19,9 @@ From VSCO 2 CE: string sections, solo contrabass and violin, horn, trombone, tru
 | Score | Faction | Mode and pulse |
 |---|---|---|
 | `us-*` | United States | Industrial metal in D: down-tuned guitars, bass and drum kit, marching boots, steel, sequencers |
-| `china-*` | China | D and B pentatonic in stacked fourths, interlocking mallets and glass |
+| `china-*` | China | Machine metal on D E G A C, chords and tune in fourths: bursts of sixteenths counting to seven against the four, sequenced bass in front of the guitars, motors and a press |
 | `ashfall-*` | Ashfall Front | D minor in twelve-eight, frame drum, cajon, struck scrap, cellos |
-| `uk-*` | United Kingdom | D dorian in 3+3+2, piano, organ, brass chorale, rope drum |
+| `uk-*` | United Kingdom | Dry industrial metal in D dorian, 3+3+2: mid-forward guitars, two leads in thirds, rope drum beside the kit, a diesel engine, an organ far behind |
 | `russia-*` | Russia | D minor at half time, low strings, synthesised voices, deep brass |
 | `nkorea-*` | North Korea | D with a lowered second and raised fourth, one strict pulse |
 

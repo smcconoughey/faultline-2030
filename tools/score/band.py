@@ -576,6 +576,20 @@ def machine_hat(n=5, dec=0.03, seed=5):
     return out
 
 
+def machine_snare(tone=190, secs=0.13, n=4, seed=3):
+    """The snare of a drum machine: two sines and noise, cut off square."""
+    out = []
+    for i in range(n):
+        rng = np.random.default_rng(hash_(("machine snare", seed, i)))
+        m = int((secs + 0.02) * SR)
+        t = np.arange(m) / SR
+        k = 0.6 + 0.4 * i / max(1, n - 1)
+        x = np.sin(2 * np.pi * (tone * t + 0.9 * (1 - np.exp(-t / 0.012)))) * np.exp(-t / 0.035) + 0.6 * np.sin(2 * np.pi * tone * 1.78 * t) * np.exp(-t / 0.02)
+        z = bandnoise(m, 1100, 9000, rng) * (np.exp(-t / 0.075) + 0.7 * np.exp(-t / 0.004))[:, None]
+        out.append(shut(hot(x[:, None] * 0.45 + z * 0.9 * k, 2.2), secs, 0.008))
+    return out
+
+
 # ---------- the column ----------
 
 def boots(men=34, spread=0.012, near=1.0, foot=0, seed=1, grit=0.5):
@@ -652,6 +666,38 @@ def hydraulic(dur=0.8, seed=1, down=True):
         k = k[:len(y) - i]
         y[i:i + len(k)] += k * g * 0.6
     return y.astype(np.float32)
+
+
+def servo(dur, m, seed=1, back=False):
+    """A motor that turns to its place and stops: it runs up to the note
+    `m`, stays there and brakes; `back` turns the other way, a fourth lower."""
+    rng = np.random.default_rng(hash_(("servo", seed)))
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    v = np.clip(np.minimum(t / (0.18 * dur), (dur - t) / (0.12 * dur)), 0, 1)
+    v = v * v * (3 - 2 * v)
+    f = hz(m - (5 if back else 0)) * (0.25 + 0.75 * v)
+    p = 2 * np.pi * np.cumsum(f) / SR
+    # The poles of the motor, its gears, and the carrier of the drive.
+    x = np.sin(p + 0.9 * np.sin(p / 3)) + 0.45 * np.sin(2 * p + 1) + 0.3 * np.sin(3 * p) + 0.10 * np.sin(2 * np.pi * 3520 * t)
+    x = x * (0.15 + 0.85 * v) + 0.25 * bandnoise(n, 900, 3500, rng, 1)[:, 0] * v
+    x = hot(x, 1.4) * np.minimum(t / 0.004, 1) * np.clip((dur - t) / 0.006, 0, 1)
+    a = rng.uniform(0.3, 0.7)
+    return np.stack([x * a, x * (1 - a)], 1).astype(np.float32)
+
+
+def knock(f=72, seed=1, puff=0.6):
+    """One stroke of a big slow diesel: the blow, the valve gear after it
+    and the exhaust."""
+    rng = np.random.default_rng(hash_(("knock", seed)))
+    n = int(0.26 * SR)
+    t = np.arange(n) / SR
+    x = np.sin(2 * np.pi * np.cumsum(f * (1 + 1.1 * np.exp(-t / 0.007))) / SR) * np.exp(-t / 0.05)
+    x = x[:, None] + bandnoise(n, 1300, 5000, rng) * np.exp(-t / 0.004)[:, None] * 0.35
+    k = int(rng.uniform(0.019, 0.026) * SR)
+    x[k:] += bandnoise(n - k, 1800, 5500, rng) * np.exp(-t[:n - k] / 0.003)[:, None] * 0.3
+    x += bandnoise(n, 90, 420, rng) * (np.minimum(t / 0.015, 1) * np.exp(-t / 0.055))[:, None] * 1.6 * puff
+    return (hot(x * 0.8, 1.6) * np.clip((0.26 - t) / 0.03, 0, 1)[:, None]).astype(np.float32)
 
 
 def radio(dur, seed=1, lo=420, hi=2300):
@@ -761,6 +807,28 @@ def acid(n, hits, cut=300, env=4.0, dec=0.13, res=3.0, drive=2.5, square=0.0, le
     c = np.concatenate([c[-SR:], c])
     # The amplifier comes after the filter, which would sing on by itself.
     return E._ladder(np.concatenate([x[-SR:], x]), np.minimum(c, 9000).astype(np.float64), res, drive)[SR:, 0] * a
+
+
+def sync(m, dur, hard=3.3, soft=2.05, dec=0.16, cut=2600, drive=1.6, last=0.03, seed=0, bend=0.0):
+    """A hard lead note, `dur` in beats: a saw torn back to its start by a
+    second oscillator on the note; what tears runs from `hard` times the
+    note down to `soft`. `bend` semitones it comes from."""
+    over = 8
+    s = dur * BEAT / SR
+    n = int((s + last + 0.01) * SR)
+    t = np.arange(n * over) / (SR * over)
+    out = []
+    for c in (-4, 4):
+        f = hz(m) * 2 ** ((c / 100 + bend * np.exp(-t / 0.02)) / 12)
+        p = (np.cumsum(f) / (SR * over) + 0.1 * (c > 0)) % 1
+        r = soft + (hard - soft) * np.exp(-t / dec)
+        x = 2 * ((p * r) % 1) - 1
+        x = 0.75 * x + 0.45 * (2 * p - 1)
+        out.append(resample_poly(x, 1, over)[:n])
+    x = np.stack([out[0] + 0.5 * out[1], 0.5 * out[0] + out[1]], 1).astype(np.float32)
+    t = t[::over][:n]
+    x = E._ladder(x, cut * (0.75 + 0.6 * np.exp(-t / 0.12)), 0.6, drive)
+    return (x * E.env(n, 0.002, 0.5, 0.78, s, last)[:, None]).astype(np.float32)
 
 
 def stab(m, dur=0.5, notes=(0, 7, 12, 15), cut=2200, seed=1, secs=0.2):
