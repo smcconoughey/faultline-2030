@@ -93,7 +93,7 @@ struct P {
     open: bool,
     seed: f32,
     /// By kind: heat left in smoke or a chunk, tongues of a flash, swirl of dust
-    /// (below 0: a filled patch).
+    /// (below 0: a patch of foam, -1 a ring of it), a glow that is on water.
     x: f32,
 }
 
@@ -382,8 +382,11 @@ impl Fx {
             self.put(Kind::Chunk, p, v, l, s, s, c, 1.0, -17.0, 0.12, heat * self.rnd(0.3, 1.0));
         }
     }
-    /// Dust racing out over the ground from `r0` to `r1`.
+    /// Dust racing out over the ground from `r0` to `r1`, foam on water.
     fn skirt(&mut self, p: Vec3, r0: f32, r1: f32, life: f32, a: f32, c: [f32; 3]) {
+        if self.at_sea(p) {
+            return self.ring(p, r0, r1, life * 1.3, a);
+        }
         self.emit(Kind::Skirt, p + Vec3::Y * 0.15, Vec3::ZERO, life, r0 * 2.0, r1 * 2.0, c, a, 0.0, 0.0);
     }
     /// A tongue of fire from `p` along `d`, `len` long.
@@ -391,7 +394,8 @@ impl Fx {
         self.emit(Kind::Jet, p, d * len, life, wide, wide, [heat, 0.0, 0.5], 1.0, 0.0, 0.0);
     }
     pub(crate) fn ground_glow(&mut self, p: Vec3, size: f32, dur: f32) {
-        self.emit(Kind::Disc, p + Vec3::Y * 0.2, Vec3::ZERO, dur, size * 2.0, size * 2.6, [1.4, 0.7, 0.22], 0.6, 0.0, 0.0);
+        let wet = f32::from(u8::from(self.at_sea(p)));
+        self.put(Kind::Disc, p + Vec3::Y * 0.2, Vec3::ZERO, dur, size * 2.0, size * 2.6, [1.4, 0.7, 0.22], 0.6, 0.0, 0.0, wet);
         if let Some(q) = self.parts.last_mut().filter(|q| q.kind == Kind::Disc) {
             q.add = true;
         }
@@ -816,7 +820,7 @@ impl Fx {
         if self.night { 0.3 } else { 1.0 }
     }
     fn spray(&self) -> [f32; 3] {
-        if self.night { [0.52, 0.57, 0.62] } else { [0.93, 0.96, 0.98] }
+        if self.night { [0.60, 0.65, 0.70] } else { [0.93, 0.96, 0.98] }
     }
 
     /// A beam weapon: a thin white core in a blue haze, and what it burns.
@@ -1417,7 +1421,7 @@ impl Fx {
         }
         self.parts.retain(|p| p.age < p.life);
         for (p, s) in fell {
-            self.splash(p, (s * 2.6).min(0.9));
+            self.splash(p, (s * 1.6).min(0.5));
         }
         self.hulls.retain(|_, h| h.fresh(self.time));
         // Lumps still on fire draw a line of smoke behind them.
@@ -1666,7 +1670,9 @@ impl Fx {
             let k = b.level() * b.fire;
             if k > 0.05 && vis(b.p.x, b.p.z) {
                 // A burning house lights its whole street at night.
-                let (up, wide, much) = if self.night { (2.5 + b.r, 18.0 + b.r * 5.0, 30.0) } else { (b.r * 0.8, 10.0 + b.r * 4.0, 10.0) };
+                let (up, wide, much) = if self.night && self.at_sea(b.p) {
+                    (1.2, 15.0, 13.0)
+                } else if self.night { (2.5 + b.r, 18.0 + b.r * 5.0, 30.0) } else { (b.r * 0.8, 10.0 + b.r * 4.0, 10.0) };
                 push_merge(&mut out, b.p + Vec3::Y * up, wide, [1.0, 0.34, 0.05], much * k * flick(idx + 7));
             }
         }
@@ -1745,6 +1751,10 @@ impl Fx {
         let mut out = Vec::with_capacity(self.parts.len() + 200);
         for p in &self.parts {
             let t = (p.age / p.life).clamp(0.0, 1.0);
+            // On water the waves show the light themselves.
+            if p.kind == Kind::Disc && p.x > 0.0 {
+                continue;
+            }
             if !self.shown(p.p, p.s0.max(p.s1) + p.v.length() * if matches!(p.kind, Kind::Beam | Kind::Jet | Kind::Plume) { 1.0 } else { 0.0 }) || !p.open && !vis(p.p.x, p.p.z) {
                 continue;
             }
@@ -1880,7 +1890,7 @@ impl P {
             Kind::Skirt => {
                 let e = 1.0 - (1.0 - t).powi(3);
                 let s = p.s0 + (p.s1 - p.s0) * e;
-                Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x * (0.4 + e), if p.x < 0.0 { -0.6 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
+                Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x.max(-0.5) * (0.4 + e), if p.x <= -1.0 { -1.0 - e } else if p.x < 0.0 { -0.6 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
             }
             // Leaning over as it falls back.
             Kind::Plume => Sprite { pos: at(size), col: over(p.a), axis: [p.v.x * t, p.v.y, p.v.z * t, 16.0], side: [0.0, t, 1.0, seed + open] },

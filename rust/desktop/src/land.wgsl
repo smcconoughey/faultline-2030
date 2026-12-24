@@ -761,8 +761,8 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   var c = lamp_light(wp, n, v, alb, vec3(0.04), 0.14);
   let cnt = min(u32(g.light_n.x), 32u);
   let night = g.fine.y;
-  let a2 = mix(0.0004, 0.012, night);
-  let body = (alb + night * vec3(0.10, 0.11, 0.115) * smoothstep(0.30, 0.66, k)) / PI;
+  let a2 = mix(0.0004, 0.022, night);
+  let body = (alb + night * vec3(0.034, 0.036, 0.036) * smoothstep(0.34, 0.62, k)) / PI;
   let ndv = max(dot(n, v), 1e-3);
   var acc = vec3(0.0);
   for (var i = 0u; i < cnt; i++) {
@@ -779,7 +779,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let ndh = max(dot(n, h), 0.0);
     let dd = ndh * ndh * (a2 - 1.0) + 1.0;
     let fr = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
-    let shine = fr * a2 / (PI * dd * dd) * 0.21 / (ndl * ndv + 0.05);
+    let shine = fr * a2 / (PI * dd * dd) * (0.21 + 0.5 * night) / (ndl * ndv + 0.05);
     acc += g.light_col[i].rgb * (win * win / (d2 * 0.085 + 1.0) * ndl) * (body + shine);
   }
   return c + acc / (1.0 + 0.4 * night * max(acc.r, max(acc.g, acc.b)));
@@ -888,7 +888,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   let glint = fleck * path * smoothstep(0.2, 0.09, length(fwidth(p)));
   let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * mix(0.6, 1.0, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * mix(0.42, 0.07, g.fine.y) * spec * cl;
-  col += sea_lights(wp, n, vd, c1.g * 0.5 + c2.g * 0.5);
+  col += sea_lights(wp, n, vd, c1.g * 0.3 + c2.g * 0.7);
   if (g.fine.y > 0.0) {
     // City lights stand on the water in long broken streaks.
     let away = normalize(p - g.eye.xz);

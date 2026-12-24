@@ -1497,12 +1497,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let len = def.map_or(2.0, |d| cat::n(d, "r")).max(1.0) as f32 * 1.6;
             let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
             m.world.fx.wake(Vec3::new(x, 0.0, z), fwd, len, moving, dt);
-            m.world.fx.ship(e.id, base * Mat4::from_scale(Vec3::splat(1.0 / scale)), dt, || crate::fx::Form::of(models, mi, scale));
+            m.world.fx.ship(e.id, base * Mat4::from_scale(Vec3::splat(1.0 / scale)), e.hp as f32 / e.spec.hp.max(1) as f32, dt, || crate::fx::Form::of(models, mi, scale));
             // Landing craft put their bows on the beach.
             if def.is_some_and(|d| cat::n(d, "carry") > 0.0) {
                 let bow = Vec3::new(x, 0.0, z) + fwd * (model.foot[2] * scale + 0.3);
                 if m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(bow.x, bow.z) > -0.3) {
-                    m.world.fx.beach(bow, fwd, model.foot[0] * scale, moving.min(1.0), dt);
+                    m.world.fx.beach(e.id, bow, fwd, model.foot[0] * scale, dt);
                 }
             }
         }

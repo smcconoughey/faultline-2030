@@ -1552,18 +1552,19 @@ fn plume(i: FxV) -> vec4<f32> {
   let seed = i.fxm.w;
   let t = 0.96 * pow(max(i.fxm.y, 0.02), 0.8);
   let v = y / (4.0 * t) + t;
-  let a = x / ((0.26 + 0.60 * pow(t, 0.6)) * (0.72 + 0.42 * y));
+  let a = x / ((0.30 + 0.60 * pow(t, 0.6)) * (0.70 + 0.46 * y));
   let mip = max(i.book.z - 0.5, 0.0);
-  let f = textureSampleLevel(t_noise, s_rep, vec2(a * 0.21 + seed * 7.3, seed * 3.1 + v * 0.04), mip).g;
-  let f2 = textureSampleLevel(t_noise, s_rep, vec2(a * 0.55 + seed * 3.3, seed * 5.1 + v * 0.10), mip).r;
-  let n = textureSampleLevel(t_noise, s_rep, vec2(a * 0.30 + seed * 5.7, v * 0.30 + seed * 2.9), mip);
+  let f = textureSampleLevel(t_noise, s_rep, vec2(a * 0.36 + seed * 7.3, seed * 3.1 + v * 0.05), mip).g;
+  let f2 = textureSampleLevel(t_noise, s_rep, vec2(a * 0.80 + seed * 3.3, seed * 5.1 + v * 0.12), mip).r;
+  let n = textureSampleLevel(t_noise, s_rep, vec2(a * 0.62 + seed * 5.7, v * 0.26 + seed * 2.9), mip);
   let m = textureSampleLevel(t_noise, s_rep, vec2(x * 0.55 + seed * 1.7, y * 0.75 - t * 0.35 + seed * 4.1), mip);
-  let high = 1.10 - 0.62 * a * a - (f - 0.3) * 0.75 - (f2 - 0.4) * 0.5;
-  let jet = smoothstep(-0.02, 0.50, high - v) * smoothstep(1.1, 0.35, abs(a)) * (0.35 + 0.85 * n.g + 0.55 * m.r) * (1.1 - 0.35 * t);
-  let q = vec2(x / (0.30 + 0.62 * sqrt(t)), y / (0.10 + 0.17 * sqrt(t)));
+  let high = 1.08 - 0.40 * a * a - (f - 0.35) * 0.70 - (f2 - 0.4) * 0.70;
+  let veil = smoothstep(-0.05, 0.60, 1.02 - 0.45 * a * a - v) * smoothstep(1.1, 0.4, abs(a)) * (0.35 + 1.1 * m.g) * 0.5;
+  let jet = (smoothstep(-0.04, 0.55, high - v) * smoothstep(1.1, 0.3, abs(a)) * (0.15 + 1.05 * n.g + 0.65 * m.r) + veil) * (1.15 - 0.45 * t);
+  let q = vec2(x / (0.34 + 0.60 * sqrt(t)), y / (0.10 + 0.20 * sqrt(t)));
   let mist = max(1.0 - dot(q, q), 0.0) * (0.3 + 1.2 * m.g) * (1.15 - 0.7 * t);
   let d = max(jet, mist) + 0.25 * min(jet, mist);
-  let wear = 0.05 + 0.18 * t;
+  let wear = 0.06 + 0.22 * t + 0.16 * y;
   let al = smoothstep(wear, wear + 0.62, d) * smoothstep(-0.01, 0.10, y + (m.b - 0.5) * 0.1) * smoothstep(1.0, 0.62, i.fxm.y) * smoothstep(1.0, 0.86, abs(x));
   let k = min(i.col.a * al, 1.0);
   if (k < 0.004) {
@@ -1573,7 +1574,7 @@ fn plume(i: FxV) -> vec4<f32> {
   // The flash is under it: the foot is lit most.
   var j = i;
   j.glow *= 0.5 + 1.3 * exp(-y * 2.6);
-  let lit = cloud_lit(j, alb, clamp(0.38 + 0.5 * n.g + 0.2 * (1.0 - al), 0.0, 1.1), vec2(clamp(a, -1.0, 1.0) * 0.4 + (n.b - 0.5) * 0.7, 0.25), al);
+  let lit = cloud_lit(j, alb, clamp(1.05 * n.g - 0.05 + 0.3 * (1.0 - al), 0.0, 1.2), vec2(clamp(a, -1.0, 1.0) * 0.4 + (n.b - 0.5) * 0.7, 0.25), al);
   return vec4((lit * i.fog_k + i.fog_c) * k, k);
 }
 
@@ -1815,8 +1816,17 @@ const FAN = 0.3;
     let n = n1 * 0.55 + n2 * 0.45;
     let edge = r + (0.5 - n1) * 0.35;
     // Foam (y below 0) thins out to the rim, so the patches of a wake run together.
-    let body = smoothstep(0.98, select(0.72, 0.1, i.fxm.y < 0.0), edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
-    let a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
+    // Below -1 it is a ring of foam running out.
+    let foam = i.fxm.y < 0.0;
+    let ring = i.fxm.y < -0.9;
+    let gap = select(i.fxm.y, -1.0 - i.fxm.y, ring) * 0.62;
+    let body = smoothstep(0.98, select(0.72, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
+    var a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
+    if (foam) {
+      // Lace: it breaks up into strands as it thins.
+      let lace = textureSampleLevel(t_noise, s_rep, i.uv * 0.42 + vec2(seed * 3.3, seed * 7.7) + (n2 - 0.5) * 0.06, 0.0);
+      a *= smoothstep(0.62 - 0.55 * body, 0.92 - 0.5 * body, lace.g * 0.6 + lace.b * 0.55);
+    }
     let hump = (n - 0.5) * 2.2;
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
     let alb = srgb_dec(i.col.rgb);
