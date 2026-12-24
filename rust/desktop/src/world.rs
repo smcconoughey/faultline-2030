@@ -21,6 +21,7 @@ pub struct WorldCache {
     /// Small works seen, whose churned ground outlasts them.
     works: std::collections::BTreeMap<EntityId, Option<crate::digs::Dig>>,
     dig_soil: [f32; 3],
+    dig_cover: Option<crate::weather::Cover>,
     pub views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
@@ -344,7 +345,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.sites_seen.clear();
         m.world.works.clear();
         m.world.digs = Arc::default();
-        m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"))));
+        let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+        m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
+        m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
     }
     MAP.with(|w| *w.borrow_mut() = m.world.map3d.as_ref().map(|w| w.1.clone()));
@@ -892,8 +895,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.tint = [1.0, 1.0, 1.0, 0.0];
         let mut earth = inst;
         earth.tint = [m.world.dig_soil[0] * 2.2, m.world.dig_soil[1] * 2.2, m.world.dig_soil[2] * 2.2, 0.0];
+        // Wire is light against grass, dark against snow and sand.
+        let snow = m.world.dig_cover == Some(crate::weather::Cover::Snow);
+        let mut wire = inst;
+        match m.world.dig_cover {
+            Some(crate::weather::Cover::Snow) => wire.tint = [0.3, 0.31, 0.33, 0.0],
+            Some(crate::weather::Cover::Sand) => wire.tint = [0.34, 0.3, 0.27, 0.0],
+            _ => {}
+        }
         // Not what has gone back into hiding, a mine above all.
         let hid = |id: &EntityId| g.entities.get(id).is_some_and(|e| g.players.get(e.owner).is_none_or(|p| p.team != team) && !m.sees_all() && g.hidden(team, e));
+        let hard = |x: f32, z: f32| m.world.map3d.as_ref().is_some_and(|(_, w)| crate::dressing::paved(w, x, z)) || m.world.plan.covers(x, z);
         let mut digs: Vec<crate::digs::Dig> = m.world.works.iter().filter(|(id, _)| !hid(id)).filter_map(|(_, d)| d.clone()).collect();
         for t in &g.trenches {
             let stage = t.stage() as u8;
@@ -911,16 +923,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let belt: Vec<(f32, f32)> = t.wire_belt().iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
             let front = (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0);
-            for (id, at) in crate::trenches::layout(stage, &slots, front, &belt, |x, z| ground(g, x, z)) {
+            for (id, at) in crate::trenches::layout(stage, &slots, front, &belt, |x, z| ground(g, x, z), &hard) {
+                if snow && id == crate::trenches::CLODS {
+                    continue;
+                }
                 if let Some(mi) = models.get(id) {
-                    push_model(&mut draws, &models.list[mi], at, if crate::trenches::earthen(id) { earth } else { inst }, |_| None);
+                    let look = match id {
+                        crate::trenches::WIRE | crate::trenches::WIRE_END => wire,
+                        _ if crate::trenches::earthen(id) => earth,
+                        _ => inst,
+                    };
+                    push_model(&mut draws, &models.list[mi], at, look, |_| None);
                 }
             }
             if stage > 0 && slots.len() > 1 {
                 // Clear of the numbers buildings go by.
-                if stage > 3 && belt.len() > 1 {
-                    digs.push(crate::digs::Dig { id: t.id | 1 << 30, what: crate::digs::What::Belt, stage: 1, at: belt, front });
-                }
                 digs.push(crate::digs::Dig { id: t.id | 1 << 31, what: crate::digs::What::Trench, stage, at: slots, front });
             }
         }

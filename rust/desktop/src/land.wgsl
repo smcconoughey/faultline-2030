@@ -840,7 +840,7 @@ struct GrassV {
     * (1.0 - smoothstep(0.16, 0.42, sp.r))
     * (1.0 - smoothstep(0.35, 0.75, sp.a) * 0.92)
     * (1.0 - smoothstep(-0.8, 0.0, road_e + mix(1.3, 2.9, step(0.3, sp.a))))
-    * (1.0 - smoothstep(0.2, 0.55, dig.w + dig.y * 6.0))
+    * (1.0 - smoothstep(0.1, 0.75, dig.w + dig.y * 5.0))
     * smoothstep(0.25, 0.65, wy)
     * smoothstep(0.36, 0.52, ao)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34);

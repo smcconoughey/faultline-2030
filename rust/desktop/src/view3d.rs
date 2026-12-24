@@ -2078,6 +2078,7 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     }
     let Some(area) = dirty else { return };
     let r = live.paint.redo(plan, area, w);
+    live.dug.pave(area);
     let size = live.paint.size;
     let mut rows = Vec::with_capacity((r.x1 - r.x0) * (r.z1 - r.z0));
     for iz in r.z0..r.z1 {
@@ -2381,7 +2382,7 @@ impl CallbackTrait for Frame {
                 map.live.sites = self.plan.log.len();
                 upload_splat(queue, &map.live, map.world.splat_size);
             }
-            if self.digs.rev != map.live.dug.rev {
+            if map.live.dug.behind(&self.digs) {
                 dig_up(map, queue, &self.digs);
             }
         }
