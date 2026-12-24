@@ -827,10 +827,7 @@ impl Game {
         t: f64,
     ) {
         let catalog = crate::data::GameCatalog::embedded();
-        let faction = self.players[owner].faction.key();
-        let Some(f) = catalog.faction(faction) else {
-            return;
-        };
+        let f = self.force(owner);
         let Some((home_sea, target_sea)) = self.navy_lane(owner, base, foe_home) else {
             return;
         };
@@ -855,6 +852,11 @@ impl Game {
         let credits = self.players[owner].credits;
         // Fleet production.
         let cap = [3usize, 5, 7, 9][usize::from(level.min(3))] + (t / 240.0) as usize;
+        let smart = self.smart(owner);
+        let spare = smart.then(|| {
+            let (cap, used) = self.bandwidth(owner);
+            cap - used
+        });
         if ships.len() < cap {
             for y in yards
                 .iter()
@@ -872,7 +874,7 @@ impl Game {
                     let Some(w) = f["navyW"][id].as_f64() else {
                         continue;
                     };
-                    if !self.requirements_met(owner, def.get("req")) {
+                    if !self.requirements_met(owner, def.get("req")) || spare.is_some_and(|s| def["bw"].as_i64().unwrap_or(0) > i64::from(s)) {
                         continue;
                     }
                     let n = ships
@@ -916,6 +918,10 @@ impl Game {
             return;
         }
         self.bot_landing(owner, level, a, &mine, &craft, &yards, ships.len(), home_sea, target_sea, t);
+        // A robotic fleet has its own strike plan (`fleet.rs`).
+        if smart {
+            return;
+        }
         // Fleet orders.
         let attackers: Vec<&Entity> = ships
             .iter()
@@ -1121,10 +1127,9 @@ impl Game {
         }
         let Some(c) = craft.iter().find(|c| c.hp * 2 > c.spec.hp && self.occupants(c).is_empty()) else {
             // No craft: build one once a few warships are out.
-            let faction = self.players[owner].faction.key();
             let wanted = warships >= 2 && craft.is_empty() && level >= 1 && goal.is_some();
-            let id = catalog.faction(faction).and_then(|f| {
-                f["trains"]["navalyard"].as_array()?.iter().filter_map(Value::as_str).find(|id| {
+            let id = self.force(owner)["trains"]["navalyard"].as_array().and_then(|ships| {
+                ships.iter().filter_map(Value::as_str).find(|id| {
                     catalog.unit(id).is_some_and(|d| json_truthy(&d["deck"]))
                 })
             });

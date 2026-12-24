@@ -734,6 +734,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     }
                     v.shots += 1;
                 }
+                // A stick of bombs or a line charge: `strikes` shows those.
+                if g.entities.get(&by).and_then(cat::def_of).is_some_and(|d| d["w"]["line"].is_object()) {
+                    continue;
+                }
                 // The target flinches when the shot gets there: a white
                 // flash on the hull, a jolt away from the shot.
                 if flight == 0 {
@@ -873,7 +877,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
             let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(p.id, v.rot, scale), time, dt));
             inst.m[0][3] = 0.35 + 0.65 * v.moving;
-            push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+            push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
@@ -954,7 +958,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
                 let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(e.id, v.rot, scale), time, dt));
                 inst.m[0][3] = 0.35 + 0.65 * v.moving;
-                push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+                push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
             }
             continue;
         }
@@ -1136,6 +1140,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let scale = match mk {
             "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
             "jet" => 0.85,
+            // Soldiers grow a little as the camera pulls back, or they are lost among the grass.
+            "inf" => 1.0 + 0.34 * ((m.cam.dist - 58.0) / 82.0).clamp(0.0, 1.0),
             _ => 1.0,
         } * if building { 1.0 } else { crate::prefs::unit_scale() };
         let bob = if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && !winged { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
@@ -1179,7 +1185,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
         if !building {
             // Team-coloured outline, and the hit flash (see fs_model).
-            inst.dust[3] = -1.0 - flash.min(1.0);
+            // Two less for one in the air: no outline of its own behind things.
+            inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
         }
         if let Some(c) = &e.construction {
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
@@ -1227,8 +1234,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
+        let bay = m.world.strikes.bay(e.id);
+        let pads = &m.world.strikes.pads;
+        // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
+        let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
-        push_model(if xray { &mut units } else { &mut draws }, model, base, inst, |name| match name {
+        // Aircraft are drawn after the outlines, or they would show the men
+        // and vehicles below them through their wings.
+        push_model(if xray || airborne { &mut units } else { &mut draws }, model, base, inst, |name| match name {
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
@@ -1239,11 +1252,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "rot0" | "rot2" => Some(Mat4::from_rotation_y(-time * 60.0)),
             "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
+            "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
+            "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
+            "legFL" | "legBR" => Some(Mat4::from_rotation_x(trot(0.0).0 * 0.42 * moving)),
+            "legFR" | "legBL" => Some(Mat4::from_rotation_x(trot(1.0).0 * 0.42 * moving)),
+            "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
+            "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
             _ => None,
         });
+        if let (Some(k), Some(at)) = (pads.stacked(e.id), model.parts.iter().position(|p| p.name == "ship")) {
+            // A new ship goes up on the booster, bottom to top.
+            let at = draws.len() - model.parts.len() + at;
+            draws[at].inst.team[3] = k * 6.6 - 0.2;
+        }
         if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
             // Loose ground remembers who crossed it: two ruts under a
             // vehicle, a footpath under infantry, and the stuff itself
@@ -1540,7 +1564,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let base = Mat4::from_translation(w.p + Vec3::Y * if w.ship { 0.0 } else { w.fall - 0.06 })
                 * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, tilt - dive, w.skew * 0.06 + roll)
                 * Mat4::from_scale(Vec3::splat(sc));
-            push_model(&mut draws, &models.list[mi], base, inst, |n| match n {
+            push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
                 _ => None,
@@ -2864,7 +2888,8 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     // Autonomous units on a zone: right click moves the zone.
     let zoned: Vec<(EntityId, String)> = units.iter().filter_map(|u| u.mission.as_ref().map(|ms| (u.id, ms.doc.clone()))).collect();
     if !zoned.is_empty() && zoned.len() == units.len() && !t.is_some_and(|t| g.players[t.owner].team != m.team()) {
-        let doc = if zoned[0].1 == "dead" { "sead".to_owned() } else { zoned[0].1.clone() };
+        // Orders that cover the whole map narrow to the one they name for a zone.
+        let doc = cat::cat().raw()["autonomousOrders"][zoned[0].1.as_str()]["zone"].as_str().map_or_else(|| zoned[0].1.clone(), String::from);
         let ids: Vec<EntityId> = zoned.iter().map(|z| z.0).collect();
         m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
         m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));

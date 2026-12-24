@@ -50,6 +50,7 @@ impl Game {
         let opt = c["opts"]
             .as_array()
             .and_then(|o| o.iter().find(|o| o["id"] == id))
+            .filter(|o| o["gen"].as_str().is_none_or(|g| g == self.players[owner].general))
             .ok_or(GameError::InvalidCommand)?;
         let req = c["req"].as_str().unwrap_or("");
         let swap = c["swap"].as_f64().unwrap_or(0.0);
@@ -113,6 +114,31 @@ impl Game {
         }
         let cost = kit["cost"].as_f64().unwrap_or(0.0) as i32;
         let mut any = false;
+        // A kit made for one unit turns it into a variant of itself.
+        if let (Some(from), Some(to)) = (kit["for"].as_str(), kit["to"].as_str()) {
+            for uid in ids {
+                if self.players[owner].credits < cost {
+                    break;
+                }
+                if !self.entities.get(uid).is_some_and(|e| e.owner == owner && e.kit.is_none() && e.catalog_id.as_deref() == Some(from)) {
+                    continue;
+                }
+                let spec = super::UnitSpec::from_catalog(to).ok_or(GameError::InvalidUnit)?;
+                let mut spec = self.outfit(owner, to, spec);
+                self.doctrine_outfit(owner, to, &mut spec);
+                let perks = self.unit_perks(owner, to);
+                let e = self.entities.get_mut(uid).expect("checked");
+                e.hp = (i64::from(e.hp) * i64::from(spec.hp) / i64::from(e.spec.hp.max(1))).max(1) as i32;
+                e.spec = spec;
+                e.perks = perks;
+                e.catalog_id = Some(to.to_owned());
+                e.kit = Some(id.to_owned());
+                self.players[owner].credits -= cost;
+                self.events.push(GameEvent::KitFitted { id: *uid, owner, kit: id.to_owned() });
+                any = true;
+            }
+            return if any { Ok(()) } else { Err(GameError::InvalidCommand) };
+        }
         for uid in ids {
             if self.players[owner].credits < cost {
                 break;

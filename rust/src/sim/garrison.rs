@@ -258,7 +258,8 @@ impl Game {
         }
         let (mut cx, mut cz) = (c.x, c.z);
         let mut r = (def(c).and_then(|d| d["r"].as_f64()).unwrap_or(2.0) * 1000.0) as i32;
-        if naval::is_naval(c) {
+        let landing = naval::is_naval(c);
+        if landing {
             // A landing craft lowers its ramp onto the beach beside it.
             let Some(beach) = self.beach_near(cx, cz) else {
                 return Err(GameError::InvalidCommand);
@@ -278,6 +279,13 @@ impl Game {
             let (dx, dz) = RING[i % RING.len()];
             let reach = r + 2000 + (i / RING.len()) as i32 * 1000;
             self.place_out(id, cx + dx * reach / 1000, cz + dz * reach / 1000, false);
+            if landing && self.smart(owner) {
+                // Robots get to work on the beach they were put on.
+                let doc = self.entities[&id].catalog_id.as_deref().and_then(|u| self.first_doc(owner, u));
+                if let Some(e) = self.entities.get_mut(&id).filter(|e| e.mission.is_none()) {
+                    e.mission = doc.and_then(|d| autonomy::mission(if d == "fleet" { "hold" } else { d }, (e.x, e.z)));
+                }
+            }
             self.events.push(GameEvent::Exited { id, carrier });
         }
         Ok(())

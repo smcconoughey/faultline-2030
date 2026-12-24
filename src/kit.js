@@ -215,7 +215,7 @@ export const fowU = { fowTex: { value: null }, uFowS: { value: 1 / 512 }, uTime:
 const CAMO = `
 vec3 camoAt(vec3 o){float pat=floor(uCamoS/10.),k=uCamoS-pat*10.;
 if(pat<.5)return mix(uA,mix(uB,uC,smoothstep(.55,.7,fb3(o*k*1.6+31.))),.5*smoothstep(.42,.6,fb3(o*k+11.)));
-if(pat<1.5){vec3 q=floor(o*7.+.013)/7.;float a=fb3(q*k*1.5+11.),b=fb3(q*k*2.1+31.);vec3 c=mix(uA,uB,step(.5,a));return mix(c,uC,step(.55,b));}
+if(pat<1.5){vec3 q=floor(o*13.+.013)/13.;float a=fb3(q*k*4.7+7.),b=fb3(q*k*5.1+67.);vec3 c=mix(uA,uB,step(.505,a));return mix(c,uC,step(.575,b));}
 if(pat<2.5){float w=fb3(o*.5+5.)*3.2,b=sin(o.z*1.55+o.x*.75+o.y*.9+w*2.);return mix(uA,uB,smoothstep(.12,.2,b));}
 if(pat<3.5){float a=fb3(o*vec3(1.3,1.5,.8)*k+80.),b=fb3(o*vec3(1.1,1.4,.75)*k+77.);vec3 c=mix(uA,uC,smoothstep(.55,.565,b));return mix(c,uB,smoothstep(.535,.55,a));}
 if(pat<4.5){float a=fb3(o*k*1.3+11.);vec3 c=mix(uA,uB,smoothstep(.47,.5,a));return mix(c,uC,smoothstep(.57,.6,fb3(o*k*2.4+31.)));}

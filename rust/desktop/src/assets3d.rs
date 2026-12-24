@@ -17,7 +17,7 @@ pub static SURF_A_GZ: &[u8] = include_bytes!("../assets/tex/surf_a.rgba.gz");
 pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
 
 /// Per-surface triplanar scale (`SURF_SCALE` in surfaces.js).
-pub const SURF_SCALE: [f32; 11] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5];
+pub const SURF_SCALE: [f32; 12] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38];
 
 fn gunzip(b: &[u8]) -> Vec<u8> {
     // The stream ends with its unpacked size.

@@ -27,6 +27,38 @@ close battle and endurance over long distances.
 | Logistics | Chinook lift raised 80 to 110; second depot comes earlier in every bot build order. At 95 the US bot still won 5 of 20 scan seats (8 of 20 at 110). |
 | Bot | Leans on Precision Strike doctrine (3 : 1.5 : 1). |
 
+### Gen. Hegseth, Autonomous Systems Command (`c_auto`)
+
+A fourth American general, Rust only (`data/autonomous.json`, merged at load
+by `data::merge_autonomous`), and the only one with a roster of his own. The
+other generals build, train, buy and order exactly what they did before: his
+units and buildings carry `gen`, his orders and doctrine too, and nothing in
+the simulation treats another force as networked (`Game::smart`).
+
+**Doctrine.** No infantry and no crews. The robots are cheap to repeat rather
+than strong: nothing they get raises damage or armor. What they have is
+judgment (`src/sim/fleet.rs`).
+**Weakness.** Power and bandwidth. A short grid halves both production and
+the network, jamming cuts robots off from the plan, and units never gain rank.
+
+| Domain | How it shows |
+| --- | --- |
+| Strike plan | New units join by themselves. The network scouts, picks a target it can beat, sends enough and no more, forms up out of range, attacks together and leaves when the fight turns. Damaged robots drive home, repair and return, unless the group is winning or the workshop itself is under attack. A raid on the headquarters calls back every strike that isn't going well. Shots are shared out so that they don't all go into one dying target. |
+| Attrition | Every unit of a type built makes the next 3% cheaper, to 15%. Bolt-Ms dive only on a target worth more than they cost, counting the ones that will be shot down on the way. |
+| Land | Ripsaw M5 packs instead of tanks, CODiAQ quadrupeds, CAML launchers, Pulsar jammers, Roadrunner interceptors, ULTRAs that repair the group. |
+| Optimus | Built at the Robotics Factory, not a barracks. Goes wherever infantry can, captures oil sites, nests in buildings and trenches with the best view and moves on before they fall. Takes one kit: Javelin, Sapper or Signals. |
+| Air | YFQ-44A Fury and Altius as before, plus the X-BAT, which needs no pad, and U-Hawk haulers. |
+| Sea | No crews afloat either. Corsair packs scout and swarm, the Marauder fires containerized missiles from behind them, the Dive-XL lies in wait with Copperhead torpedoes, and the ALPV lands Optimus squads almost unseen. Ships get their own strike plan: at least two together, and only against what they can reach from the water. |
+| Power | Reactors upgraded where they stand (8, 16, 30 power), solar farms (3 each), and data centers instead of supply drops: cash and bandwidth for 5 power each. |
+| Powers | Firmware Push, Barracuda Salvo, Arsenal Drop. |
+
+Some liberties. The Army halted the Robotic Combat Vehicle program in 2025;
+here the Ripsaw M5 went ahead, and its guided missile is our addition. The X-BAT has been announced, not fielded. Optimus is a factory
+robot, and arming it is this game's invention. Saronic names no weapon for the
+Corsair, so its 25 mm mount is ours, as is the Marauder's four-cell launcher
+(the ship itself is built around container payloads). The Dive-XL's looks come
+from Ghost Shark, the Australian version.
+
 ## China (`meridian`)
 
 **Doctrine.** Systems confrontation and systems-destruction warfare: blind
@@ -162,6 +194,21 @@ or a shot drops it. France (hidden, not on the faction lists) has no army, so no
 
 ## Sources
 
+* Breaking Defense, Army halts the Robotic Combat Vehicle award: https://breakingdefense.com/2025/05/army-to-cancel-planned-robotic-combat-vehicle-award-pause-howitzer-competition-sources/
+* TWZ, the rise of X-BAT: https://www.twz.com/air/the-rise-of-x-bat
+* US Army, Common Autonomous Multi-Domain Launcher: https://www.army.mil/article/294997/army_selects_systems_integration_partner_for_multi_domain_launcher
+* Lockheed Martin, U-Hawk: https://lockheedmartin.com/uhawk
+* Defense News, Anduril Pulsar: https://www.defensenews.com/industry/techwatch/2024/05/06/anduril-touts-pulsar-jammers-that-rapidly-adapt-to-changing-threats/
+* TWZ, Bolt-M: https://www.twz.com/uncategorized/inside-andurils-bolt-m-kamikaze-drone-program
+* Janes, Ghost-X: https://janes.com/defence-news/dsei-2023-anduril-industries-develops-enhanced-ghost-uas
+* Janes, Roadrunner: https://www.janes.com/defence-intelligence-insights/defence-news/air/anduril-unveils-roadrunner-vtol-and-c-uas
+* Army Recognition, Barracuda-500: https://www.armyrecognition.com/news/aerospace-news/2026/u-s-air-force-backs-anduril-barracuda-500-for-up-to-8000-affordable-cruise-missiles-a-year
+* The Defense Post, Overland AI ULTRA: https://thedefensepost.com/2026/05/18/overland-ai-test-ultra-vehicles/
+* Saronic, Corsair and the other boats: https://www.saronic.com/vessels
+* The Defense Post, Saronic's vessels: https://thedefensepost.com/2025/12/15/saronic-autonomous-vessels/amp/
+* PortNews, Marauder: https://en.portnews.ru/news/392219/
+* New Atlas, Copperhead torpedoes for uncrewed submarines: https://newatlas.com/military/copperhead-torpedoes-autonomous-submarines/
+* The Aviationist, YFQ-44A Fury: https://theaviationist.com/2026/09/16/andurils-yfq-44a-fury-air-to-ground-munitions/
 * US Army, "Army releases 'How the Army Fights' operational warfighting guidance": https://www.army.mil/article/295971
 * NIDS China Security Report 2025, chapter 1: https://www.nids.mod.go.jp/english/publication/perspectives/pdf/2025/3_eChapter01.pdf
 * SCMP, PLA shift to systems warfare: https://www.scmp.com/news/china/military/article/3365761/pla-shift-systems-warfare-means-taiwans-defences-need-change-experts

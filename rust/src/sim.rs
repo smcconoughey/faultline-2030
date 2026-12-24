@@ -16,6 +16,7 @@ mod fieldworks;
 pub use fieldworks::{Dig, DigStage, Trench};
 mod economy;
 mod autonomy;
+pub mod fleet;
 mod cargo;
 mod losses;
 mod civ;
@@ -852,6 +853,9 @@ pub struct Player {
     /// moved: its production and income handicaps come from it.
     #[serde(default)]
     pub bot: Option<u8>,
+    /// Units produced so far by type (economies of scale, see `fleet.rs`).
+    #[serde(default)]
+    pub built: BTreeMap<String, u32>,
 }
 
 /// Where a player was last attacked (JS `pl.alert`), milli-units.
@@ -1237,6 +1241,9 @@ pub struct Game {
     /// Scripted missions turn the nations' openings off (`clear_openings`).
     #[serde(default)]
     pub no_openings: bool,
+    /// Strike plans of robotic forces, by seat (see `fleet.rs`).
+    #[serde(default)]
+    pub fleets: BTreeMap<usize, fleet::Fleet>,
     next_id: EntityId,
 }
 
@@ -1387,6 +1394,8 @@ pub enum GameEvent {
         splash_milli: i32,
     },
     /// A supply flight is on its way to a drop zone.
+    /// A strike group broke off a fight it was losing.
+    Withdrawing { owner: usize, at: (i32, i32) },
     CargoInbound {
         owner: usize,
         zone: EntityId,
@@ -1612,6 +1621,7 @@ impl Game {
                     logi: false,
                     alert: None,
                     bot: None,
+                    built: BTreeMap::new(),
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -1645,6 +1655,7 @@ impl Game {
             bridges: Vec::new(),
             bridge_falls: Vec::new(),
             no_openings: false,
+            fleets: BTreeMap::new(),
             next_id: 1,
         })
         .map(|mut g: Game| {
@@ -1756,9 +1767,7 @@ impl Game {
                 None,
             )?;
 
-            let faction_def = crate::data::GameCatalog::embedded()
-                .faction(faction)
-                .ok_or(GameError::InvalidConfig)?;
+            let faction_def = game.force(player);
             let builder_id = faction_def["builder"]
                 .as_str()
                 .ok_or(GameError::InvalidConfig)?
@@ -2210,6 +2219,7 @@ impl Game {
                     }
                     _ => BTreeMap::new(),
                 };
+                let smart = self.smart(owner);
                 for id in ids {
                     // Units inside a carrier take orders only through it.
                     if let Some(entity) = self
@@ -2239,7 +2249,9 @@ impl Game {
                         entity.sweep = None;
                         entity.tac.hold_face = (0, 0);
                         entity.tac.queue.clear();
-                        if order == Order::Idle {
+                        // Robots of a robotic force drop their standing order
+                        // for a direct one; others go back to it.
+                        if order == Order::Idle || smart {
                             entity.mission = None;
                         }
                         entity.resume = None;
@@ -2393,10 +2405,14 @@ impl Game {
             return Err(GameError::InvalidBuilding);
         }
         let role = def["role"].as_str().ok_or(GameError::InvalidBuilding)?;
-        let faction_def = catalog.faction(faction).ok_or(GameError::InvalidBuilding)?;
+        let faction_def = self.force(owner);
+        // The role's own building for this force (a general may swap some).
         let buildable = faction_def["builds"]
             .as_array()
-            .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)));
+            .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(role)))
+            && faction_def["bld"][role].as_str().is_none_or(|id| id == building_id)
+            && def["gen"].as_str().is_none_or(|g| g == self.players[owner].general)
+            && !json_truthy(&def["up"]);
         // Engineers' field works (F[f].eng in data.js).
         let field_work = json_truthy(&def["field"])
             && faction_def["eng"]
@@ -2670,10 +2686,7 @@ impl Game {
         let role = building_def["role"]
             .as_str()
             .ok_or(GameError::InvalidBuilding)?;
-        let faction = catalog
-            .faction(self.players[owner].faction.key())
-            .ok_or(GameError::InvalidConfig)?;
-        let trainable = faction["trains"]
+        let trainable = self.force(owner)["trains"]
             .get(role)
             .and_then(serde_json::Value::as_array)
             .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(unit_id)));
@@ -2686,7 +2699,9 @@ impl Game {
         }
         if let Some(bw) = unit_def["bw"].as_f64() {
             let (cap, used) = self.bandwidth(owner);
-            if used + bw as i32 > cap {
+            // A robotic force may outgrow its network: the extra units fight
+            // unlinked (see `fleet.rs`).
+            if used + bw as i32 > cap && !self.smart(owner) {
                 self.events.push(GameEvent::NoBandwidth { owner });
                 return Err(GameError::InvalidCommand);
             }
@@ -2752,9 +2767,7 @@ impl Game {
             if self.players[owner].defeated {
                 continue;
             }
-            let trains = catalog
-                .faction(self.players[owner].faction.key())
-                .and_then(|f| f.get("trains"));
+            let trains = self.force(owner).get("trains");
             let (mut hq, mut builder, mut produce) = (false, false, false);
             let mut marks = Vec::new();
             for e in self.entities.values().filter(|e| e.owner == owner) {
@@ -2852,6 +2865,7 @@ impl Game {
         spot: &tactics::Spot,
     ) -> Vec<(EntityId, EntityId, Order, Option<(i32, i32, i32)>)> {
         let catalog = crate::data::GameCatalog::embedded();
+        let spoken = self.spoken_for(snapshot);
         let mut found = Vec::new();
         for e in snapshot.values() {
             if e.kind != EntityKind::Unit
@@ -2862,6 +2876,8 @@ impl Game {
                 || e.sweep.is_some()
                 || e.tac.covert.disguised
                 || (matches!(e.order, Order::Idle) && aircraft::is_jet(e))
+                // The strike plan picks these drones' targets.
+                || (aircraft::is_fixed_wing(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet"))
             {
                 continue;
             }
@@ -2988,6 +3004,10 @@ impl Game {
                 if !clear {
                     score *= 1.6;
                 }
+                // Networked robots spread their fire instead of overkilling.
+                if !spoken.is_empty() && spoken.get(&(e.owner, t.id)).is_some_and(|d| *d >= i64::from(t.hp)) {
+                    score *= 2.0;
+                }
                 if best.is_none_or(|(s, _)| score < s) {
                     best = Some((score, t.id));
                 }
@@ -3110,6 +3130,11 @@ impl Game {
     /// signature units aside.
     pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
         let Some(g) = def["gen"].as_str() else { return true };
+        // A general with a force of his own fields whatever it lists.
+        if self.smart(owner) {
+            let trains = self.force(owner)["trains"].as_object();
+            return g == self.players[owner].general || trains.is_some_and(|t| t.values().any(|l| l.as_array().is_some_and(|l| l.contains(&def["id"]))));
+        }
         let mine = self.players[owner].general.as_str();
         let signature = || crate::data::GameCatalog::embedded().general(g).is_some_and(|g| g["sig"] == def["id"]);
         mine == g || ((mine.is_empty() || self.no_openings) && !signature())
@@ -3140,15 +3165,20 @@ impl Game {
         let Some(requirement) = requirement else {
             return true;
         };
+        // A solar farm is a power plant too, and a force without a barracks
+        // meets that requirement with its factory.
+        let no_barracks = self.force(owner)["trains"].get("barracks").is_none();
+        let has = |role: &str| {
+            self.has_completed_role(owner, role)
+                || (role == "power" && self.has_completed_role(owner, "solar"))
+                || (role == "barracks" && no_barracks && self.has_completed_role(owner, "factory"))
+        };
         if let Some(role) = requirement.as_str() {
-            return self.has_completed_role(owner, role);
+            return has(role);
         }
-        requirement.as_array().is_some_and(|roles| {
-            roles
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .any(|role| self.has_completed_role(owner, role))
-        })
+        requirement
+            .as_array()
+            .is_some_and(|roles| roles.iter().filter_map(serde_json::Value::as_str).any(has))
     }
 
     /// Whether a building fits at (x, z) unturned: on the map, on walkable
@@ -3312,6 +3342,7 @@ impl Game {
             self.update_fire_at(&mut damage, &mut hit_by);
             self.update_fieldworks();
             self.update_autonomy();
+            self.update_fleets();
         }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
@@ -4311,7 +4342,11 @@ impl Game {
                 self.base_jet(id, Some(building));
                 self.birth_rank(id);
                 let at = rally.unwrap_or((x, z));
-                if let (Some(ms), Some(u)) = (autonomy::default_mission(&unit_id, at), self.entities.get_mut(&id)) {
+                if self.force(owner)["scale"].is_object() {
+                    *self.players[owner].built.entry(fleet::family(&unit_id).to_owned()).or_default() += 1;
+                }
+                let doc = self.first_doc(owner, &unit_id);
+                if let (Some(ms), Some(u)) = (doc.and_then(|d| autonomy::mission(d, at)), self.entities.get_mut(&id)) {
                     u.mission = Some(ms);
                 }
                 let hauls = catalog.unit(&unit_id).is_some_and(|d| d["role"] == "hauler")
@@ -4423,6 +4458,10 @@ impl Game {
                         }
                         let d = catalog.building(id)?;
                         let n = |k: &str| d[k].as_f64().unwrap_or(0.0);
+                        // Data centers go dark with the grid.
+                        if n("grid") > 0.0 && self.players[e.owner].low_power {
+                            return None;
+                        }
                         // Mines pay for each worker underground.
                         // Gas stations share one bonus for every oil site
                         // held, however many stations there are.
@@ -4915,6 +4954,10 @@ impl Game {
                 &mut h,
                 &format!("{:?}{}{:?}{}{}{:?}{:?}", p.choice, p.choice_until, p.strain, p.upkeep, p.logi, p.alert, p.bot),
             );
+            for (id, n) in &p.built {
+                mix_text(&mut h, id);
+                mix(&mut h, u64::from(*n));
+            }
             for (id, complete) in &p.researched_powers {
                 mix_text(&mut h, id);
                 mix(&mut h, u64::from(*complete));
@@ -4923,6 +4966,9 @@ impl Game {
         if let Some(t) = &self.terrain {
             mix(&mut h, u64::from(t.revision));
             mix(&mut h, t.fallen.len() as u64);
+        }
+        if !self.fleets.is_empty() {
+            mix_text(&mut h, &format!("{:?}", self.fleets));
         }
         for b in &self.bridges {
             mix(&mut h, b.hp as u64);

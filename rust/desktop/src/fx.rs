@@ -1287,10 +1287,10 @@ impl Fx {
             }
         }
         for t in &mut self.trails {
-            for (k, n) in t.knots.iter_mut().enumerate() {
+            for n in t.knots.iter_mut() {
                 n.1 += dt;
-                // It loses its line as it hangs.
-                let ph = k as f32 * 1.9 + t.seed * 40.0;
+                // It loses its line as it hangs, in long slow bends: sharp ones show the joints.
+                let ph = n.2 * 0.38 + t.seed * 40.0;
                 n.0 += (WIND * 0.7 + Vec3::new(ph.sin(), 0.35 + 0.3 * (ph * 1.7).cos(), (ph * 0.7).cos()) * 0.55) * dt;
             }
             let life = t.look.life;
@@ -1568,7 +1568,9 @@ impl Fx {
         for t in self.trails.iter().filter(|t| t.knots.len() > 1) {
             let look = |k: &(Vec3, f32, f32)| {
                 let q = (k.1 / t.look.life).min(1.0);
-                (t.look.w.0 + (t.look.w.1 - t.look.w.0) * (1.0 - (-2.6 * q).exp()), t.look.a * (1.0 - q).powf(1.2))
+                // Thin where the motor lit, building up over the first metres.
+                let lit = (k.2 / 4.5).min(1.0);
+                (t.look.w.0 + (t.look.w.1 - t.look.w.0) * (1.0 - (-2.6 * q).exp()) * (0.35 + 0.65 * lit), t.look.a * lit * (1.0 - q).powf(1.2))
             };
             for (k, pair) in t.knots.windows(2).enumerate() {
                 let (old, new) = (&pair[0], &pair[1]);

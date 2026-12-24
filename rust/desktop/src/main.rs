@@ -23,6 +23,7 @@ mod cull;
 mod debrief;
 mod dressing;
 mod flora;
+mod launch;
 mod land;
 mod life;
 mod roadside;
@@ -1082,10 +1083,12 @@ impl App {
                     sl.kind = menu::SlotKind::Ai(2);
                 }
             }
-            // FL_FACTIONS=coalition,ashfall: pick the sides (screenshots).
+            // FL_FACTIONS=coalition:c_auto,ashfall: pick the sides, and their generals (screenshots).
             if let Ok(v) = std::env::var("FL_FACTIONS") {
                 for (sl, f) in s.slots.iter_mut().zip(v.split(',')) {
+                    let (f, general) = f.split_once(':').map_or((f, None), |(f, g)| (f, Some(g.to_owned())));
                     sl.faction = Faction::from_key(f);
+                    sl.general = general;
                 }
             }
             // FL_NOFOG: watch with fog of war off.

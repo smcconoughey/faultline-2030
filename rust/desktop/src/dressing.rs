@@ -135,7 +135,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                      rot: Quat,
                      tint: [f32; 4],
                      dust: [f32; 4]| {
-        let Some(mi) = models.get(id) else { return };
+        let Some(mi) = models.get(crate::flora::shrub(id, pos.x, pos.z)) else { return };
         let model = &models.list[mi];
         let m = Mat4::from_scale_rotation_translation(scale, rot, pos);
         for k in 0..model.parts.len() {
@@ -586,6 +586,10 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             }
             ok
         };
+        for [x, z, r] in crate::land::roundabouts(id) {
+            let up = w.height(x, z);
+            put_xform(&mut out, "env:island", Vec3::new(x, up, z), Vec3::new(r, 1.0, r), Quat::IDENTITY, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+        }
         for p in crate::roadside::life(w, look, &roads, &fields, &mut free) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }

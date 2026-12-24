@@ -394,6 +394,8 @@ impl Game {
             air: bool,
             sea: bool,
             inf: bool,
+            /// A supply truck at work: longer than its circle, so it keeps more room.
+            haul: bool,
             moving: bool,
             /// Heading while moving, thousandths (0, 0 when not known).
             hx: i64,
@@ -435,6 +437,7 @@ impl Game {
                 air: e.spec.class == UnitClass::Aircraft,
                 sea: naval::is_naval(e),
                 inf: e.spec.class == UnitClass::Infantry,
+                haul: matches!(e.order, Order::Haul { .. }),
                 moving: travelling(&e.order) || !e.path.is_empty(),
                 hx: 0,
                 hz: 0,
@@ -591,6 +594,8 @@ impl Game {
                                 1100
                             } else if u.inf {
                                 920
+                            } else if u.haul && o.haul {
+                                1500
                             } else {
                                 1150
                             }

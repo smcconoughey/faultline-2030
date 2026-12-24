@@ -6,7 +6,7 @@ import { flagUV } from '../skins.js';
 
 /* What tells soldiers apart from above: one big load for each job, and the recognition marks of each army.
    J is the posed skeleton, f the surface the load rests on; loads return how far they stand off the back. */
-const BK = 0x1b1c1e, AID = 0x12803c, WHT = 0xd6d3c8, HC = [0, .012, -.008], ID = frame([0, 0, 0]);
+const BK = 0x1b1c1e, RED = 0xb81c16, AID = 0x12803c, WHT = 0xd6d3c8, HC = [0, .012, -.008], ID = frame([0, 0, 0]);
 const box = (b, w, h, d, x, y, z, col, o) => b.box(w, h, d, x, y, z, col, { bevel: 0, ...o });
 const backZ = (J, f) => { const F = J.F.chest, o = at(F, 0, .2, 0); return -Math.hypot(...sub(leave(f, o, dirOf(F, 0, 0, -1), .45).p, o)); };
 const slings = (b, J, f, hex = 0x4a4636) => { for (const s of [-1, 1]) strap(b, J, f, s * .1, s * .1, .045, .012, hex, { a0: .1, a1: 2.7 }); };
