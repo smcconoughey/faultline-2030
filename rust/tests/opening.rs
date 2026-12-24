@@ -59,7 +59,7 @@ fn usa_opens_with_a_marking_humvee_and_cheap_scouts() {
         .find(|e| e.owner == 0 && e.catalog_id.as_deref() == Some("c_humvee"))
         .expect("starting Humvee");
     assert_eq!(humvee.kit.as_deref(), Some("scout"));
-    assert_eq!(cost(&g, 0, "c_humvee"), 350);
+    assert_eq!(cost(&g, 0, "c_humvee"), 320);
     assert!(cost(&g, 0, "c_abrams") > 1100, "tanks cost more in the opening");
     assert!(cost(&g, 0, "coalition_airfield") < 1800);
 }
