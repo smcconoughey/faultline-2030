@@ -24,9 +24,9 @@ fn round(w: &World, x: f32, z: f32, r: f32) -> usize {
 pub fn of(w: &World) -> Vec<Mooring> {
     let mut out: Vec<Mooring> = Vec::new();
     let half = w.half - 14.0;
-    let clear = |x: f32, z: f32, r: f32| {
+    let clear = |x: f32, z: f32, r: f32, base: f32| {
         x.abs() < half && z.abs() < half
-            && w.starts.iter().all(|s| (x - s.0).hypot(z - s.1) > 78.0)
+            && w.starts.iter().all(|s| (x - s.0).hypot(z - s.1) > base)
             && w.keepouts.iter().all(|k| (x - k.0).hypot(z - k.1) > k.2 + r)
             && w.decks.iter().all(|d| { let t = ((x - d.a.0) * d.dir.0 + (z - d.a.1) * d.dir.1).clamp(0.0, d.len); (x - d.a.0 - d.dir.0 * t).hypot(z - d.a.1 - d.dir.1 * t) > d.half + r })
     };
@@ -37,10 +37,10 @@ pub fn of(w: &World) -> Vec<Mooring> {
             let r = |k: u32| hash(gx, gz, 1200 + k);
             let (x, z) = (gx + r(0) * 2.4, gz + r(1) * 2.4);
             // Off a shore where people live, in some coves and not in others.
-            if w.height(x, z) > -0.5 || r(2) > 0.62 || vnoise(x / 46.0, z / 46.0, 1210) < 0.5 || !clear(x, z, 20.0) || round(w, x, z, 4.6) > 0 || round(w, x, z, 11.0) < 2 {
+            if w.height(x, z) > -0.4 || r(2) > 0.64 || vnoise(x / 38.0, z / 38.0, 1210) < 0.42 || !clear(x, z, 13.0, 64.0) || round(w, x, z, 4.6) > 0 || round(w, x, z, 14.0) < 2 {
                 continue;
             }
-            if w.civ.iter().filter(|c| (c.x - x).hypot(c.z - z) < 44.0).count() < 2 {
+            if w.civ.iter().filter(|c| (c.x - x).hypot(c.z - z) < 60.0).count() < 3 || out.iter().any(|m| (m.at.x - x).hypot(m.at.z - z) < 6.6) {
                 continue;
             }
             let kind = if r(3) < 0.45 { 0 } else if r(3) < 0.62 { 1 } else { 2 };
@@ -53,7 +53,7 @@ pub fn of(w: &World) -> Vec<Mooring> {
             let (gx, gz) = (ix as f32 * 16.0, iz as f32 * 16.0);
             let r = |k: u32| hash(gx, gz, 1220 + k);
             let (x, z) = (gx + r(0) * 8.0, gz + r(1) * 8.0);
-            if w.height(x, z) > -0.8 || !clear(x, z, 16.0) || round(w, x, z, 17.0) > 0 || round(w, x, z, 27.0) < 2 || out.iter().any(|m| (m.at.x - x).hypot(m.at.z - z) < if m.kind > 2 { 66.0 } else { 9.0 }) {
+            if w.height(x, z) > -0.8 || !clear(x, z, 14.0, 56.0) || round(w, x, z, 18.0) > 0 || round(w, x, z, 30.0) < 2 || out.iter().any(|m| (m.at.x - x).hypot(m.at.z - z) < if m.kind > 2 { 62.0 } else { 10.0 }) {
                 continue;
             }
             // Red to starboard coming in from the ocean, which lies west.
