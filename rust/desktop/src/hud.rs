@@ -2203,10 +2203,11 @@ fn places(buttons: &[Btn]) -> (usize, Vec<(usize, usize)>) {
                 taken.push(c);
             }
         }
-        // What engineers lay goes along the lower row, the rest along the
-        // upper; whichever row runs far ahead hands over to the other.
+        // Zones and what engineers lay go along the lower row, the rest along
+        // the upper; whichever runs far ahead hands over to the other.
+        let long = |b: &Btn| b.pic.is_some() || b.icon == Some("zone");
         for pics in [true, false] {
-            for (_, at) in buttons.iter().zip(&mut out).filter(|(b, _)| order(b).is_none() && b.pic.is_some() == pics) {
+            for (_, at) in buttons.iter().zip(&mut out).filter(|(b, _)| order(b).is_none() && long(b) == pics) {
                 let next = |row: usize, from: usize| (row, (from..).find(|c| !taken.contains(&(row, *c))).unwrap_or(0));
                 let (up, low) = (next(0, 4), next(1, 0));
                 *at = if pics && low.1 <= up.1 + 4 || !pics && low.1 < up.1 { low } else { up };
@@ -2214,11 +2215,21 @@ fn places(buttons: &[Btn]) -> (usize, Vec<(usize, usize)>) {
             }
         }
     } else {
-        // Pictures first, then the rest; both rows full if one is not enough.
+        // What it builds in the upper row, research and upgrades in the
+        // lower. A row that runs far ahead ends in the other.
+        let n = buttons.len();
         let first = buttons.iter().take_while(|b| b.pic.is_some()).count();
-        let cols = if first <= 10 && first > 0 { first.max(buttons.len() - first).max(6.min(buttons.len())) } else { buttons.len().div_ceil(2) };
+        let cap = n.div_ceil(2).max(if first == 0 { 6 } else { 8 });
         for (i, at) in out.iter_mut().enumerate() {
-            *at = if first <= 10 && i >= first { (1, i - first) } else { (i / cols.max(1), i % cols.max(1)) };
+            *at = if first == 0 || i < first {
+                (i / cap, i % cap)
+            } else if first > cap {
+                (1, i - cap)
+            } else if i - first < cap {
+                (1, i - first)
+            } else {
+                (0, i - cap)
+            };
         }
     }
     (out.iter().map(|c| c.1 + 1).max().unwrap_or(0), out)
@@ -2489,14 +2500,14 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             pie(p, r, rad, b.progress, Color32::TRANSPARENT, hexa(0x000000a0));
         }
         // Name with a dark fade under it.
-        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else if b.own { theme::GOLD } else { hex(0xeef3f7) }, r.width() - 6.0, ctx);
+        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else if b.own { theme::GOLD } else { hex(0xeef3f7) }, r.width() - 4.0, ctx);
         let ns = nt.size(ctx);
         let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 15.0), r.max);
         theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
         let clip = p.with_clip_rect(r);
         theme::paint_shadowed(&clip, &nt, pos2(r.center().x, r.bottom() - 3.0), Align2::CENTER_BOTTOM);
         if let Some(c) = b.cost {
-            let ct = txt(&price(c), font(W::Bold, 10.0), if poor { theme::bad() } else { theme::GOLD });
+            let ct = theme::fit_line(txt(&price(c), font(W::Bold, 10.0), if poor { theme::bad() } else { theme::GOLD }), r.width() - if b.key.is_some() { 32.0 } else { 16.0 }, ctx);
             let cs = ct.size(ctx);
             let cr = Rect::from_min_size(pos2(r.right() - 3.0 - cs.x - 8.0, r.top() + 3.0), Vec2::new(cs.x + 8.0, 15.0));
             p.rect_filled(cr, 4.0, hexa(0x000000c0));
@@ -2580,7 +2591,10 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
         if let Some(lk) = art.icons.lock(ctx) {
             // On text buttons the lock sits in the corner so the name stays readable.
             let lr = if b.pic.is_some() {
-                Rect::from_center_size(pos2(r.center().x, r.top() + r.height() * 0.4), Vec2::splat(18.0))
+                // Between the price and the name, however many lines it has.
+                let nh = theme::caption(&b.label, W::Semi, 10.0, Color32::WHITE, r.width() - 4.0, ctx).size(ctx).y;
+                let (a, z) = (r.top() + 18.0, r.bottom() - 3.0 - nh);
+                Rect::from_center_size(pos2(r.center().x, (a + z) / 2.0), Vec2::splat((z - a - 1.0).clamp(9.0, 18.0)))
             } else {
                 Rect::from_center_size(pos2(r.right() - 10.0, r.top() + 10.0), Vec2::splat(13.0))
             };
@@ -2695,8 +2709,10 @@ fn draw_power(
             lt.paint(p, end - Vec2::new(1.0, 0.0), Align2::RIGHT_CENTER);
         }
     } else if !label.is_empty() {
-        let mid = pos2(r.center().x + 4.0, (r.top() + band.top() + 12.0) / 2.0);
-        theme::paint_shadowed(p, &txt(label, font(W::Heavy, 15.0), Color32::WHITE), mid, Align2::CENTER_CENTER);
+        // Clear of the key on the left.
+        let (a, z) = (r.left() + 23.0, r.right() - 3.0);
+        let lt = theme::fit_line(txt(label, font(W::Heavy, 15.0), Color32::WHITE), z - a, ctx);
+        theme::paint_shadowed(p, &lt, pos2((a + z) / 2.0, (r.top() + band.top() + 12.0) / 2.0), Align2::CENTER_CENTER);
     }
     let gloss = Rect::from_min_max(r.min, pos2(r.right(), r.top() + r.height() * 0.5));
     theme::vgrad(p, gloss, rad, &[(0.0, hexa(0xffffff22)), (0.6, hexa(0xffffff05)), (1.0, hexa(0xffffff00))]);

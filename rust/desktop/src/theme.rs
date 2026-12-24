@@ -382,7 +382,7 @@ pub fn caption(text: &str, weight: W, size: f32, color: Color32, w: f32, ctx: &e
     loop {
         let widest = text.split_whitespace().map(|word| txt(word, f.clone(), color).size(ctx).x).fold(0.0, f32::max);
         let rows = txt(text, f.clone(), color).width(w).rows(9).galley(ctx).rows.len();
-        if (widest <= w && (rows <= 2 || (rows == 3 && f.size <= 10.0))) || f.size <= 8.5 {
+        if (widest <= w && (rows <= 2 || (rows == 3 && f.size <= 10.0))) || f.size <= 6.5 {
             let mut t = txt(text, f, color).width(w).rows(rows.clamp(1, 3));
             t.centred = true;
             return t;
