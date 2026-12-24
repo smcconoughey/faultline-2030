@@ -41,9 +41,10 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
     Color32::from_rgba_unmultiplied(l(ar, br), l(ag, bg), l(ab, bb), l(aa, ba))
 }
-/// Hex string from the catalog (`"#6fa8dc"`).
-pub fn css(s: &str) -> Color32 {
-    u32::from_str_radix(s.trim_start_matches('#'), 16).map_or(ACC, hex)
+/// A side's colour as text: the dark ones lifted until they read on a panel.
+pub fn lifted(c: Color32) -> Color32 {
+    let l = (0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b())) / 255.0;
+    mix(c, Color32::WHITE, ((0.56 - l) / (1.0 - l)).max(0.0))
 }
 pub fn hp_col(k: f32) -> Color32 {
     if k > 0.6 {
