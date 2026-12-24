@@ -1806,6 +1806,17 @@ impl Fx {
         }
         self.pools(&mut out);
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
+        // Wide marks are laid in tiles, or the ground between their corners
+        // swallows them wherever it isn't flat.
+        for i in 0..out.len() {
+            let s = out[i];
+            if s.pos[3] > 5.0 && (2.5..5.5).contains(&s.axis[3]) {
+                let n = (s.pos[3] / 3.2).ceil().min(12.0);
+                let tile = |k: usize| Sprite { axis: [n, (k % n as usize) as f32, (k / n as usize) as f32, s.axis[3]], ..s };
+                out[i] = tile(0);
+                out.extend((1..(n * n) as usize).map(tile));
+            }
+        }
         // Marks and dust on the ground go under everything else.
         let row = self.view.row(3);
         let key = |s: &Sprite| {

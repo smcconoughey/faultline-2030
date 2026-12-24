@@ -1362,10 +1362,14 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
 
 @vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>, @location(3) side: vec4<f32>) -> FxV {
   var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
-  let c = corners[k];
+  var c = corners[k];
   let kind = axis.w;
   var ctr = pos.xyz;
   var s = pos.w;
+  if (kind > 2.5 && kind < 5.5 && axis.x > 1.0) {
+    // One tile of a wide mark: `axis` has how many to a side, and which.
+    c = (axis.yz + c * 0.5 + 0.5) / axis.x * 2.0 - 1.0;
+  }
   var wp: vec3<f32>;
   let to_c = ctr - g.eye.xyz;
   let f = normalize(to_c);
@@ -1398,11 +1402,12 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   if (card) {
     wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
   } else if ((kind > 2.5 && kind < 5.5) || front) {
-    // Ground rings & blast craters conform to terrain elevation at each corner so
-    // sloped ground never hard-clips half a crater quad.
+    // Rings and scorch marks lie on the ground, up and down hill, unless they
+    // are on a deck or a roof.
     let gx = ctr.x + c.x * s * 0.5;
     let gz = ctr.z + c.y * s * 0.5;
-    let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
+    let floor_y = max(relief_h(vec2(gx, gz)), min(ctr.y, 0.0)) + 0.14;
+    let gy = select(max(ctr.y, floor_y), floor_y, !front && abs(ctr.y - relief_h(ctr.xz)) < 0.8);
     wp = vec3(gx, gy, gz);
     is_ground_decal = true;
   } else if (beams) {
