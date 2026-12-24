@@ -878,7 +878,7 @@ fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   let up = wp.xz + g.sun.xz * (max(relief_h(wp.xz) - wp.y, 0.0) / max(g.sun.y, 0.3));
   let d = dig_at(up);
   let sh = shadow(vec3(up.x, relief_h(up) + 0.1, up.y), vec3(0.0, 1.0, 0.0), frag_xy);
-  p_open = clamp(1.0 + 0.55 * (wp.y - relief_h(wp.xz)), 0.45, 1.0);
+  p_open = clamp(1.0 + 0.4 * (wp.y - relief_h(wp.xz)), 0.72, 1.0);
   return sh * smoothstep(-0.12, 0.16, d.z - d.x);
 }
 
@@ -1360,10 +1360,10 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     c += sky_g * vec3(0.68, 0.88, 1.08) * fr_g * 0.85 + g.sun_col.rgb * sun_g * 1.65;
   }
   // Subtle near-ground cavity grounding on vehicles and buildings.
-  if (!fol) {
+  if (!fol && !pit) {
     let gnd_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, i.obj.y)) * mix(0.84, 1.0, smoothstep(-0.5, 0.3, wn.y));
     c *= mix(1.0, gnd_ao, 1.0 - emis);
-  } else {
+  } else if (fol) {
     // Warm sunlit subsurface scatter filtering through leaves and pine needles.
     let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 3.0) * 0.24 + max(dot(-n, g.sun.xyz), 0.0) * 0.14;
     let sss_k = select(1.0, 0.45, is_snow_card);

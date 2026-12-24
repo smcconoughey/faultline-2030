@@ -33,14 +33,15 @@ pub struct Digs {
 }
 
 /// Half the slot's width, how deep it is and how high the spoil stands, and
-/// how far out the ground is worn, by stage.
+/// how far out the ground is worn, by stage. Wider than deep, or all one sees
+/// from above is the dark far wall.
 pub fn size(stage: u8) -> (f32, f32, f32, f32) {
     match stage {
         0 => (0.0, 0.0, 0.0, 0.0),
-        1 => (0.42, 0.4, 0.2, 3.0),
-        2 => (0.52, 0.72, 0.32, 3.8),
-        3 => (0.56, 0.95, 0.42, 4.6),
-        _ => (0.58, 1.05, 0.46, 5.2),
+        1 => (0.6, 0.34, 0.2, 3.0),
+        2 => (0.7, 0.5, 0.32, 3.8),
+        3 => (0.74, 0.6, 0.42, 4.6),
+        _ => (0.76, 0.64, 0.46, 5.2),
     }
 }
 
