@@ -215,12 +215,12 @@ export const RUSSIA = {
   aa: Object.assign(b => {
     s400(b, .06, .48, PI / 4); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 7; i++) b.box(.66, .06, .98, s * .54, .03, -3.04 + i * 1.0, i % 2 ? RC3 : RC2, { bevel: .012, rough: .95 }); });
   }, { bare: true }),
-  turret(b) {
+  turret: Object.assign(b => {
     /* T-55 turret on its bunker, nearly flush with the ground: earth banked up to an eight-sided slab, crew hatch and air vents behind */
-    b.lathe([[1.94, 0], [1.86, .1], [1.62, .3], [1.5, .34]], 0, G, 0, 0x6b6146, { axis: 'y', seg: 24, crease: .8, rough: 1 }); b.lathe([[1.66, .1], [1.55, .43], [.001, .43]], 0, G, 0, RC, { axis: 'y', seg: 8, ry: PI / 8, crease: .2, rough: .95 }); b.lathe([[.98, 0], [.98, .04], [.82, .06], [.82, 0]], 0, G + .45, 0, STL2, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .93, G + .5, Math.cos(a) * .93, 'm', { seg: 6 }); }
+    b.lathe([[2.02, -.4], [1.98, -.09], [1.86, .1], [1.62, .3], [1.5, .34]], 0, G, 0, 0x6b6146, { axis: 'y', seg: 24, crease: .8, rough: 1 }); b.lathe([[1.66, .1], [1.55, .43], [.001, .43]], 0, G, 0, RC, { axis: 'y', seg: 8, ry: PI / 8, crease: .2, rough: .95 }); b.lathe([[.98, 0], [.98, .04], [.82, .06], [.82, 0]], 0, G + .45, 0, STL2, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .93, G + .5, Math.cos(a) * .93, 'm', { seg: 6 }); }
     P(b, 0, -1.22, 0, () => { b.box(.6, .05, .4, 0, .47, 0, STL2); for (const s of [-1, 1]) { b.box(.27, .03, .36, s * .14, .505, 0, STL); b.cyl(.02, .1, s * .05, .53, .06, 'd', { rz: HP, seg: 6 }); } }); for (const s of [-1, 1]) P(b, s * .92, -.92, 0, () => { b.cyl(.06, .3, 0, .56, 0, STL2, { seg: 8 }); b.lathe([[.12, 0], [.12, .04], [.05, .1], [.001, .11]], 0, .68, 0, STL2, { axis: 'y', seg: 12, crease: .6 }); });
     carry(b, t55, .79, [0, G + .5, 0]); b.meta.h = 1.7;
-  },
+  }, { bare: true }),
   super(b) {
     /* missile silo with its armoured lid thrown back, command bunker and a loader truck */
     const px = -1.5, pz = -1.5, R = 1.75, C = [0x4a5a45, 0, 0, .1, 0, .6]; b.box(11.4, .05, 11.4, 0, G + .02, 0, YARD, { rough: .95 }); for (let i = -2; i <= 2; i++) for (const r of [0, HP]) b.box(11.4, .012, .06, r ? i * 2.3 : 0, G + .05, r ? 0 : i * 2.3, RC3, { ry: r, bevel: 0 });

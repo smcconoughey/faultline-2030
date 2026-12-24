@@ -169,12 +169,12 @@ export const KOREA = {
     const at = stand(b, pongae5, .48, PI / 4, -1.45); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.62, .06, .94, s * .5, .03, -2.35 + i * .96, i % 3 ? OCON : OCON2, { bevel: .012, rough: .95 }); });
     b.meta.muzzle = at(...PONGAE_TOP); b.meta.recoil = 0; b.meta.h = PONGAE_TOP[1] * .48;
   }, { bare: true }),
-  turret(b) {
+  turret: Object.assign(b => {
     /* 130 mm M-46 dug in: a pit scraped into the slope, earth and stone banked round the trails, open to the front */
-    hill(b, -1.98, -1.98, 1.98, 1.98, (x, z) => { const a = Math.abs(Math.atan2(x, z)), e = Math.max(Math.abs(x), Math.abs(z)); return (.4 + .3 * smooth(-.2, -1.9, z) + .08 * vn(x * 2, z * 2 + 5)) * smooth(1.42, 1.78, Math.max(e, Math.hypot(x, z) * .8)) * smooth(2.0, 1.84, e) * smooth(.72, 1.05, a); }, { st: .2, rug: .1 }); b.box(3.0, .04, 3.5, 0, G + .02, .1, EAR, { rough: 1 });
-    for (const [x, z, r] of [[-1.7, .3, .2], [1.72, .1, .22], [-1.66, -1.5, .26], [1.6, -1.62, .24], [.4, -1.8, .2], [-.6, -1.78, .17], [1.74, .75, .16], [-1.74, .9, .17]]) boulder(b, x, G + .2 + (z < -1 ? .25 : .05), z, r, 0x7d7466);
-    carry(b, m46, .56, [0, G + .04, .85], ['body', 'turret', 'barrel']); b.meta.h = 1.8;
-  },
+    b.at(0, .01 - G, 0, 0, () => hill(b, -2.06, -2.06, 2.06, 2.06, (x, z) => { const a = Math.abs(Math.atan2(x, z)), e = Math.max(Math.abs(x), Math.abs(z)); return (.4 + .3 * smooth(-.2, -1.9, z) + .08 * vn(x * 2, z * 2 + 5)) * smooth(1.42, 1.78, Math.max(e, Math.hypot(x, z) * .8)) * smooth(2.05, 1.84, e) * smooth(.72, 1.05, a) - .1 * smooth(1.95, 2.05, e); }, { st: .2, rug: .1 })); b.lathe([[1.9, -.05], [1.8, .025], [.001, .03]], 0, 0, .1, EAR, { axis: 'y', seg: 14, rough: 1, crease: .5 });
+    for (const [x, z, r] of [[-1.7, .3, .2], [1.72, .1, .22], [-1.66, -1.5, .26], [1.6, -1.62, .24], [.4, -1.8, .2], [-.6, -1.78, .17], [1.74, .75, .16], [-1.74, .9, .17]]) boulder(b, x, .2 + (z < -1 ? .25 : .05), z, r, 0x7d7466);
+    carry(b, m46, .56, [0, .03, .85], ['body', 'turret', 'barrel']); b.meta.h = 1.8;
+  }, { bare: true }),
   pillbox(b) {
     /* rounded casemate cast into a rock, machine-gun dome on its crown */
     b.lathe([[1.55, 0], [1.5, .7], [1.32, 1.05], [.9, 1.28], [.001, 1.34]], 0, G, -.1, OCON, { axis: 'y', seg: 14, crease: .5, rough: .95 }); for (let i = 0; i < 9; i++) { const a = i * TAU / 9 + 1.05; if (Math.abs(a - TAU) < .5 || Math.abs(a) < .5) continue; boulder(b, Math.sin(a) * 1.55, G, Math.cos(a) * 1.55 - .1, .34 + .08 * Math.sin(i * 4)); }
