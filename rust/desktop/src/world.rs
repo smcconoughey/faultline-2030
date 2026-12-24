@@ -581,6 +581,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let plan = Arc::make_mut(&mut m.world.plan);
             let blockers = g.terrain.as_ref().map_or(&[][..], |t| t.blockers());
             for s in new_sites {
+                m.world.trail.begin(&m.map_id);
+                m.world.trail.lived_in(half, &s);
                 plan.add(s, w, blockers);
             }
         }
@@ -1017,7 +1019,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, near) {
             let Some(mi) = models.get(id) else { continue };
             let p = at.w_axis;
-            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::Y * ground(g, p.x, p.z)) * at, view3d::civ_inst(), |_| None);
+            let (y, r) = (ground(g, p.x, p.z), models.list[mi].radius * 0.72);
+            m.world.fx.contact(Vec3::new(p.x, y, p.z), at.x_axis.z.atan2(at.x_axis.x), [r, -r, r], 0.0, 0.36);
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::Y * y) * at, view3d::civ_inst(), |_| None);
         }
     }
     // Civilians, where the player can see them.
@@ -1394,6 +1398,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let now = [x + jx, y, z + jz, rot, turret];
         let went = (now[0] - v.drawn[0]).hypot(now[2] - v.drawn[2]) + (now[1] - v.drawn[1]).abs() + 1.5 * ((now[3] - v.drawn[3]).abs() + (now[4] - v.drawn[4]).abs());
         v.drawn = now;
+        if building && scale == 1.0 {
+            inst.pc[3] = slab_of(model);
+        }
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
         if !building {
             // Team-coloured outline, and the hit flash (see fs_model).
@@ -1474,6 +1481,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
         }
+        if !ship && (!building || work.is_none()) && (building || !on_bridge(g, x, z)) {
+            let foot = if mk == "inf" { [0.3, -0.3, 0.3] } else { model.foot };
+            let k = if building { 0.2 } else if mk == "inf" { 0.3 } else { 0.5 };
+            m.world.fx.contact(Vec3::new(x + jx, gy, z + jz), if building { building_yaw(e) } else { rot }, foot.map(|f| f * scale), if building { 0.0 } else { alt }, k);
+        }
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
@@ -1541,11 +1553,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let t = i as f32 / steps as f32;
                 let (cx, cz) = (from_x + (x - from_x) * t, from_z + (z - from_z) * t);
                 if mk == "inf" {
-                    m.world.trail.press(half, cx, cz, 0.45, 0.55);
+                    m.world.trail.press(half, cx, cz, 0.45, 0.55, gone / steps as f32 * 0.5);
                 } else {
                     for k in [-1.0, 1.0] {
                         let p = Vec3::new(cx, 0.0, cz) - fwd * r * 0.3 + side * k * r * 0.5;
-                        m.world.trail.press(half, p.x, p.z, r * 0.24, 1.0);
+                        m.world.trail.press(half, p.x, p.z, r * 0.24, 1.0, gone / steps as f32);
                     }
                 }
             }
@@ -1893,6 +1905,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     crate::fx::dev::cost(&sprites, &camera);
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
+    for (p, size) in std::mem::take(&mut m.world.fx.burnt) {
+        // Only what this side saw burn, and not on a roof or on the water.
+        if in_sight((p.x * 1000.0) as i32, (p.z * 1000.0) as i32) && (p.y - ground(g, p.x, p.z)).abs() < 1.5 && p.y > 0.2 {
+            m.world.trail.burn(half, p.x, p.z, size * 0.5);
+        }
+    }
     let trail = m.world.trail.frame(dt);
     // Cover piles against the buildings this side knows of.
     let drift = match &map_look {
@@ -3956,9 +3974,14 @@ fn town_base(site: &crate::assets3d::Civ) -> Mat4 {
     Mat4::from_translation(Vec3::new(site.x, site.y - 0.15, site.z)) * Mat4::from_rotation_y(-site.rot)
 }
 
+/// The half sizes of a building's slab as one number, for `rim_of` in the shader.
+fn slab_of(m: &crate::assets3d::Model) -> f32 {
+    let q = |v: f32| (v * 32.0).floor().min(2047.0);
+    if m.slab[0] > 0.0 { q(m.slab[0]) * 2048.0 + q(m.slab[1]) + 0.5 } else { 0.0 }
+}
+
 /// Every part of a model, placed under `base`, with optional per-part
 /// animation rotations about the part's pivot.
-
 fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base: Mat4, inst: view3d::Inst, anim: impl Fn(&str) -> Option<Mat4>) {
     let mut world: Vec<Mat4> = Vec::with_capacity(model.parts.len());
     for (k, p) in model.parts.iter().enumerate() {

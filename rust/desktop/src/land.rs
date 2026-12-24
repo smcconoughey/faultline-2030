@@ -912,6 +912,12 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         }
         let k = look.patch_k * sstep(0.44, 0.68, m1 * 0.4 + no.fbm(x / 41.0 + 7.0, z / 41.0 + 3.0, 81) * 0.6) * open;
         c = mul3(c, mix3([1.0; 3], patch, k * 0.8));
+        // Never one even tone: blotches of five to twenty metres, lighter and
+        // darker, warm and cool, one running softly into the next.
+        let (b1, b2) = (no.fbm(x / 19.0, z / 19.0, 111), no.fbm(x / 9.0, z / 9.0, 115));
+        let (light, warm) = (sstep(0.3, 0.7, b1 * 0.6 + b2 * 0.4), sstep(0.3, 0.7, no.fbm(x / 15.0, z / 15.0, 119)));
+        c = mul3(c, if winter { mix3([0.8, 0.8, 0.83], [1.02; 3], light) } else { mix3([0.76, 0.75, 0.74], [1.2, 1.19, 1.16], light) });
+        c = mul3(c, if winter { mix3([0.96, 1.0, 1.05], [1.02, 0.99, 0.94], warm) } else { mix3([0.94, 1.0, 1.0], [1.09, 1.0, 0.86], warm) });
         if let Some((k, f)) = tilled(x, z) {
             use crate::roadside::Crop;
             // Furrows, and the colour of what stands in them.
