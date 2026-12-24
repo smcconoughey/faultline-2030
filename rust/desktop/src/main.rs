@@ -540,7 +540,7 @@ impl Match {
                 }
                 for (p, name) in h.names() {
                     if let Some(s) = self.seats.get_mut(p) {
-                        if s.ai.is_none() && p != 0 {
+                        if s.ai.is_none() {
                             s.name = name;
                         }
                     }
@@ -600,7 +600,7 @@ impl Match {
                 }
                 for (&p, name) in c.names() {
                     if let Some(s) = self.seats.get_mut(p) {
-                        if s.ai.is_none() && p != c.player {
+                        if s.ai.is_none() {
                             s.name = name.clone();
                         }
                     }
@@ -1866,7 +1866,7 @@ impl eframe::App for App {
                         self.camp_save.mark(run.info().id);
                     }
                 }
-                if menu::lobby(ui, m) {
+                if menu::lobby(ui, m, &mut self.lan) {
                     self.quit_match();
                     ctx.request_repaint();
                     return;

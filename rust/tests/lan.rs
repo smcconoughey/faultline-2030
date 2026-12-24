@@ -995,6 +995,32 @@ fn players_pick_colours_in_the_lobby_without_clearing_ready() {
 }
 
 #[test]
+fn players_change_their_names_in_the_lobby_without_clearing_ready() {
+    let seats = vec![SeatSetup::human(Faction::Coalition, 1, 6000), SeatSetup::human(Faction::Meridian, 2, 6000), SeatSetup::human(Faction::Ashfall, 3, 6000)];
+    let mut host = LanHost::open("tripoint", 81, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    let mut a = connect(&mut host, addr);
+    let mut b = connect(&mut host, addr);
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, _| h.everyone_ready());
+    a.set_ready(true).unwrap();
+    b.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, _| h.all_ready());
+    // A guest's new name, tidied up, reaches the host and the other guest.
+    a.set_name("  Red\nFox ").unwrap();
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, c| h.names()[&1] == "RedFox" && c.iter().all(|c| c.names()[&1] == "RedFox"));
+    // So does the host's.
+    host.set_host_name("Boss");
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, c| h.names()[&0] == "Boss" && c.iter().all(|c| c.names()[&0] == "Boss"));
+    assert!(host.all_ready());
+    host.start();
+    run_all(&mut host, &mut [&mut a, &mut b], 10, |h, c| h.is_started() && c.iter().all(|c| c.is_started()));
+    // Names are settled once the match is on, and a reconnect keeps them.
+    assert!(a.set_name("Late").is_err());
+    assert_eq!(a.name, "RedFox");
+}
+
+#[test]
 fn an_observer_joins_mid_match_follows_it_and_cannot_order() {
     let (mut host, addr) = host();
     let mut client = connect(&mut host, addr);
