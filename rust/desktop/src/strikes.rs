@@ -2097,7 +2097,7 @@ impl Strikes {
             W::Fuel => {
                 // The cloud lights from the middle and rolls outward.
                 k.flash(p, r * 0.75, [1.0, 0.7, 0.4]);
-                k.shock(p, r, 0.7, 1.0);
+                k.shock(p, r, 0.6, 0.6);
                 k.dome(p, r, 0.42, 0.5);
                 k.haze(p, r, 3);
                 k.scorch(p, r * 0.95);
@@ -2202,9 +2202,9 @@ impl Strikes {
                 // It lifts off as it goes out, and the wind takes the top.
                 for i in 0..k.n(8) {
                     let f = i as f32 / 8.0;
-                    let o = k.round() * r * k.rnd(0.1, 0.6) * (1.0 - 0.5 * f) + Vec3::Y * r * (0.3 + 0.75 * f);
-                    let v = Vec3::Y * r * (0.35 + 0.45 * f) - Vec3::new(1.05, 0.0, 0.6) * r * 0.22 * f;
-                    let (l, s1) = (k.rnd(2.6, 3.6) + 1.2 * f, r * k.rnd(0.7, 1.3));
+                    let o = k.round() * r * k.rnd(0.1, 0.6) * (1.0 - 0.5 * f) + Vec3::Y * r * (0.42 + 0.65 * f);
+                    let v = Vec3::Y * r * (0.5 + 0.35 * f) - Vec3::new(1.05, 0.0, 0.6) * r * 0.22 * f;
+                    let (l, s1) = (k.rnd(1.9, 2.6) + 2.0 * f, r * k.rnd(0.7, 1.3));
                     let c = k.rnd(0.17, 0.25);
                     k.fx.soot(p + o, v, l, s1 * 0.5, s1, c, 1.1, 0.6 - 0.3 * f);
                 }

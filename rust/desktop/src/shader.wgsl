@@ -1837,6 +1837,8 @@ const FAN = 0.3;
       a = lip * smoothstep(0.15, 0.7, n) + wake * wake * 0.5 * smoothstep(0.25, 0.75, n);
     } else {
       a = pow(smoothstep(0.45, 0.92, r), 3.0) * smoothstep(1.0, 0.89, r) * (0.6 + 0.6 * n);
+      // It thins out before the ground cuts it off.
+      a *= smoothstep(0.0, 0.45, i.uv.y);
     }
     a = clamp(a, 0.0, 1.0) * i.col.a;
     let lit = srgb_dec(i.col.rgb) * (g.sun_col.rgb * 0.85 * mix(0.35, 1.0, i.lit_sh) + g.hemi_sky.rgb) / PI;

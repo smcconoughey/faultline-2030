@@ -1841,7 +1841,7 @@ impl P {
                 Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x * (0.4 + e), if p.x < 0.0 { -0.6 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
             }
             Kind::Shock => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t * t)], axis: kind(11.0), side: [turn, t, 0.0, seed + open] },
-            Kind::Dome => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t)], axis: kind(12.0), side: [turn, t, 0.0, seed + open] },
+            Kind::Dome => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t)], axis: kind(12.0), side: [0.0, t, 0.0, seed + open] },
             Kind::Glow | Kind::Ring => {
                 let a = p.a * (1.0 - t) * (1.0 - t);
                 let k = if p.kind == Kind::Glow { 1.0 } else { 3.0 };
