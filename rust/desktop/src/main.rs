@@ -19,6 +19,7 @@ mod assets3d;
 mod campaign;
 mod career;
 mod cat;
+mod city;
 mod cull;
 mod debrief;
 mod bases;
@@ -46,12 +47,16 @@ mod looks;
 mod menu;
 mod meter;
 mod moorings;
+mod near;
 mod night;
 mod navlights;
 mod sites;
+mod soil;
+mod skin;
 mod observe;
 mod replays;
 mod rotor;
+mod rubble;
 mod scaffold;
 mod shore;
 mod post;
@@ -71,6 +76,7 @@ mod veil;
 mod view3d;
 mod ground;
 mod voice;
+mod wear;
 mod weather;
 mod world;
 
@@ -189,6 +195,17 @@ pub struct Msg {
     pub text: String,
     pub kind: MsgKind,
     pub at: Instant,
+    /// What it counts, and since when (see [`Match::tally`]).
+    pub tally: Vec<(String, u32)>,
+    pub since: Instant,
+}
+/// An attack on us that goes on: where the last hit was and its tick, and
+/// whether it has reached the base.
+pub struct Raid {
+    x: i32,
+    z: i32,
+    hit: u64,
+    base: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MsgKind {
@@ -265,9 +282,11 @@ pub struct Match {
     pub msg_keys: Vec<(String, Instant)>,
     pub pings: Vec<Ping>,
     pub alert_at: Option<(f32, f32)>,
-    /// Last "under attack" warning (JS `pl.warnT`, 12 s apart).
     /// Tick of the last "under attack" warning.
     pub warned: Option<u64>,
+    pub raids: Vec<Raid>,
+    /// The building last sold: its end is no loss.
+    pub sold: Option<EntityId>,
     /// Our construction sites last frame.
     pub building: Vec<EntityId>,
     /// The menu's background battle: no sounds.
@@ -486,25 +505,66 @@ impl Match {
     }
     /// `msg()` in ui.js: keyed messages repeat at most every 4 seconds.
     pub fn msg(&mut self, text: &str, kind: MsgKind, key: Option<&str>) {
-        let now = Instant::now();
-        if let Some(k) = key {
-            if let Some(slot) = self.msg_keys.iter_mut().find(|(kk, _)| kk == k) {
-                if now.duration_since(slot.1) < Duration::from_secs(4) {
-                    return;
-                }
-                slot.1 = now;
-            } else {
-                self.msg_keys.push((k.to_owned(), now));
+        if key.is_none_or(|k| self.due(k, 4)) {
+            let now = Instant::now();
+            self.msgs.push(Msg { text: text.to_owned(), kind, at: now, tally: Vec::new(), since: now });
+            while self.msgs.len() > 6 {
+                self.msgs.remove(0);
             }
         }
-        self.msgs.push(Msg {
-            text: text.to_owned(),
-            kind,
-            at: now,
-        });
-        while self.msgs.len() > 6 {
-            self.msgs.remove(0);
+    }
+    /// The same for news that comes again and again: at most every `secs`
+    /// seconds. True if it went up.
+    pub fn msg_every(&mut self, secs: u64, text: &str, kind: MsgKind, key: &str) -> bool {
+        let due = self.due(key, secs);
+        if due {
+            self.msg(text, kind, None);
         }
+        due
+    }
+    fn due(&mut self, key: &str, secs: u64) -> bool {
+        let now = Instant::now();
+        match self.msg_keys.iter_mut().find(|(k, _)| k == key) {
+            Some(slot) if now.duration_since(slot.1) < Duration::from_secs(secs) => return false,
+            Some(slot) => slot.1 = now,
+            None => self.msg_keys.push((key.to_owned(), now)),
+        }
+        true
+    }
+    /// "Ready: Raider ×3, Abrams." and "Lost: ...": one message that counts
+    /// along for a while. `lost` or trained, `n` more or fewer of `name`.
+    pub fn tally(&mut self, lost: bool, name: &str, n: i32) {
+        const HOLD: Duration = Duration::from_secs(12);
+        let kind = if lost { MsgKind::Warn } else { MsgKind::Info };
+        let now = Instant::now();
+        let open = |x: &Msg| !x.tally.is_empty() && x.kind == kind && now.duration_since(x.since) < HOLD;
+        let i = match self.msgs.iter().rposition(open) {
+            Some(i) => i,
+            None if n < 0 => return,
+            None => {
+                self.msg("", kind, None);
+                self.msgs.len() - 1
+            }
+        };
+        let x = &mut self.msgs[i];
+        match x.tally.iter_mut().find(|t| t.0 == name) {
+            Some(t) => t.1 = t.1.saturating_add_signed(n),
+            None if n > 0 => x.tally.push((name.to_owned(), n as u32)),
+            None => {}
+        }
+        x.tally.retain(|t| t.1 > 0);
+        if x.tally.is_empty() {
+            self.msgs.remove(i);
+            return;
+        }
+        let list: Vec<String> = x.tally.iter().map(|(name, n)| if *n > 1 { format!("{name} ×{n}") } else { name.clone() }).collect();
+        x.text = format!("{}: {}.", if lost { "Lost" } else { "Ready" }, list.join(", "));
+        x.at = now;
+    }
+    /// Whether the player is looking at this place, near enough to see what
+    /// goes on there.
+    pub fn watching(&self, (x, z): (i32, i32)) -> bool {
+        (x as f32 / 1000.0 - self.cam.x).hypot(z as f32 / 1000.0 - self.cam.z) < self.cam.dist.min(110.0) * 0.7
     }
     pub fn ping(&mut self, x: i32, z: i32, color: Color32) {
         self.pings.push(Ping { x: x as f32 / 1000.0, z: z as f32 / 1000.0, at: Instant::now(), color, alert: false });
@@ -768,7 +828,12 @@ impl Match {
                 st.hist.push(v);
             }
         }
+        // A medic's patient keeps the rank they had: no promotion.
+        let back: Vec<EntityId> = events.iter().filter_map(|e| if let faultline_core::GameEvent::Revived { id, .. } = e { Some(*id) } else { None }).collect();
         for ev in events {
+            if matches!(&ev, faultline_core::GameEvent::Promoted { id, .. } if back.contains(id)) {
+                continue;
+            }
             if matches!(ev, faultline_core::GameEvent::Fired { .. }
                     | faultline_core::GameEvent::EntityDestroyed { .. }
                     | faultline_core::GameEvent::Promoted { .. }
@@ -819,44 +884,80 @@ impl Match {
             .filter(|e| e.owner == me && e.construction.is_some())
             .map(|e| e.id)
             .collect();
-        let done: Vec<String> = self
+        let done: Vec<&serde_json::Value> = self
             .building
             .iter()
             .filter_map(|id| g.entities.get(id).filter(|e| !now.contains(id) && e.owner == me && e.construction.is_none()))
-            .map(|e| cat::def_of(e).map_or("Building", |d| cat::s(d, "name")).to_owned())
+            .filter_map(cat::def_of)
+            .filter(|d| !cat::earthwork(d))
             .collect();
         self.building = now;
-        if !done.is_empty() && !self.spectate {
-            audio::play(audio::Sfx::Built);
-            for name in done {
-                self.msg(&format!("Construction complete: {name}."), MsgKind::Good, None);
-            }
+        if done.is_empty() || self.spectate {
+            return;
+        }
+        audio::play(audio::Sfx::Built);
+        // A superweapon and a satellite site have a message of their own.
+        let names: Vec<&str> = done.iter().filter(|d| d["role"] != "super" && d["sat"].is_null()).map(|d| cat::s(d, "name")).collect();
+        if !names.is_empty() {
+            self.msg(&format!("Construction complete: {}.", names.join(", ")), MsgKind::Good, None);
         }
     }
 
-    /// "Under attack!" when one of our buildings or support units
-    /// is hit, at most every 12 s (the JS `attacked` event).
+    /// "Under attack" when one of our buildings or support units is hit: once
+    /// for each attack, however long it goes on, again if it gets to the base,
+    /// and at once for one somewhere else. In plain view it takes no alarm.
     fn under_attack(&mut self) {
-        let tick = self.src.game().tick;
-        if self.spectate || self.warned.is_some_and(|t| tick < t + 12 * u64::from(faultline_core::TICKS_PER_SECOND)) {
+        const OVER: u64 = 30 * faultline_core::TICKS_PER_SECOND as u64;
+        const NEAR: f64 = 60_000.0;
+        if self.spectate {
             return;
         }
+        let tick = self.src.game().tick;
         let me = self.me;
+        self.raids.retain(|r| tick < r.hit + OVER);
         let g = self.src.game();
-        let hit = g.entities.values().find(|e| {
-            e.owner == me
-                && e.hit_at == tick
-                && tick > 0
-                && (e.kind == faultline_core::EntityKind::Building || cat::def_of(e).is_some_and(|d| !d["role"].is_null()))
-        });
-        if let Some((x, z, building)) = hit.map(|e| (e.x, e.z, e.kind == faultline_core::EntityKind::Building)) {
-            self.warned = Some(tick);
-            self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
-            let look = keys::cap(keys::Action::LastAlert).map_or(String::new(), |k| format!(" Press {k} to look."));
-            self.msg(&format!("Under attack!{look}"), MsgKind::Warn, None);
-            self.alert_ping(x, z, theme::alarm());
-            audio::play(audio::Sfx::Alert);
-            voice::base_attack(self, building);
+        let own = |e: &&faultline_core::Entity| e.owner == me && e.kind == faultline_core::EntityKind::Building;
+        let far = |e: &faultline_core::Entity, x: i32, z: i32| f64::from(e.x - x).hypot(f64::from(e.z - z));
+        let mut fresh = None;
+        // The clock has moved on since the hit, by a few ticks if several came at once.
+        for e in g.entities.values().filter(|e| e.owner == me && e.hit_at > 0 && tick <= e.hit_at + 5) {
+            let Some(d) = cat::def_of(e) else { continue };
+            let building = own(&e);
+            if (building && cat::earthwork(d)) || (!building && d["role"].is_null()) {
+                continue;
+            }
+            // A lone gun out in the field is not the base.
+            let homely = |o: &faultline_core::Entity| far(o, e.x, e.z) < 45_000.0 && cat::def_of(o).is_some_and(|d| !cat::guard(d) && !cat::earthwork(d));
+            let base = |known: bool| known || (building && (!cat::guard(d) || g.entities.values().filter(own).any(homely)));
+            let (news, base) = match self.raids.iter_mut().find(|r| far(e, r.x, r.z) < NEAR) {
+                Some(r) => {
+                    let was = r.base;
+                    *r = Raid { x: e.x, z: e.z, hit: tick, base: base(was) };
+                    (r.base && !was, r.base)
+                }
+                None => {
+                    let base = base(false);
+                    self.raids.push(Raid { x: e.x, z: e.z, hit: tick, base });
+                    (true, base)
+                }
+            };
+            if news {
+                fresh.get_or_insert((e.x, e.z, cat::s(d, "name"), base));
+            }
+        }
+        let Some((x, z, name, base)) = fresh else { return };
+        self.warned = Some(tick);
+        self.alert_at = Some((x as f32 / 1000.0, z as f32 / 1000.0));
+        self.alert_ping(x, z, theme::alarm());
+        if self.watching((x, z)) {
+            self.msg(&format!("{name} under attack."), MsgKind::Warn, None);
+            return;
+        }
+        let look = keys::cap(keys::Action::LastAlert).map_or(String::new(), |k| format!(" Press {k} to look."));
+        self.msg(&format!("{name} under attack.{look}"), MsgKind::Warn, None);
+        audio::play(audio::Sfx::Alert);
+        if base {
+            voice::base_attack(self);
         }
     }
 }
@@ -1775,6 +1876,8 @@ impl Match {
             pings: Vec::new(),
             alert_at: None,
             warned: None,
+            raids: Vec::new(),
+            sold: None,
             building: Vec::new(),
             quiet: false,
             paused: false,
@@ -1815,10 +1918,11 @@ impl Match {
         if !m.spectate {
             let gen = m.me_player().general.clone();
             let name = cat::general(&gen).map_or("Your general", |g| cat::s(g, "name")).to_owned();
-            m.msg(&format!("{name} reporting. Build a base and destroy the enemy."), MsgKind::Good, None);
             // The briefing card: the game's one sentence, then this nation's answer to it.
             let f = m.me_player().faction;
-            if !cat::answer(f).is_empty() {
+            if cat::answer(f).is_empty() {
+                m.msg(&format!("{name} reporting. Build a base and destroy the enemy."), MsgKind::Good, None);
+            } else {
                 m.brief = Some((f, None));
             }
         }

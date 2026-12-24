@@ -1172,7 +1172,7 @@ struct Ctx {
 fn dollars(v: i64) -> String {
     format!("${}", crate::theme::thousands(v))
 }
-fn plural(n: u32, one: &str, many: &str) -> String {
+pub fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 impl Tracker {

@@ -70,6 +70,7 @@ pub fn seeking(m: &mut Match) -> bool {
         // Counts from the part played before no longer apply.
         let n = p.game.players.len();
         m.stats = vec![crate::Stats::default(); n];
+        m.world.wound_back = true;
         m.prev_credits = p.game.players.iter().map(|pl| pl.credits).collect();
     }
     m.world.fx_events.clear();

@@ -14,6 +14,7 @@ static MODELS_GZ: &[u8] = include_bytes!("../assets/models.bin.gz");
 pub static SKIN_GZ: &[u8] = include_bytes!("../assets/tex/skin.rgba.gz");
 pub static LEAF_GZ: &[u8] = include_bytes!("../assets/tex/leaf.rgba.gz");
 pub static SURF_A_GZ: &[u8] = include_bytes!("../assets/tex/surf_a.rgba.gz");
+pub static GRIME_GZ: &[u8] = include_bytes!("../assets/tex/grime.rgba.gz");
 pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
 
 /// Per-surface triplanar scale (`SURF_SCALE` in surfaces.js).
@@ -92,7 +93,9 @@ pub struct ModelVertex {
     /// team mask, camo mask, metalness, emissive (sway on foliage).
     pub mat: [u8; 4],
     pub uv: [u16; 2],
-    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s.
+    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s. The rest,
+    /// `nrm`'s fourth and, on 0 and surfaces, `uv` say where on its panel this
+    /// corner lies (see `wear`).
     pub kind: [u8; 4],
 }
 
@@ -116,6 +119,8 @@ pub struct Model {
     pub radius: f32,
     /// Its body from above, without turret or gun: half width, back, front.
     pub foot: [f32; 3],
+    /// Half sizes of the slab a building is set on, zero without one.
+    pub slab: [f32; 2],
 }
 impl Model {
     pub fn part(&self, name: &str) -> Option<usize> {
@@ -285,13 +290,15 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
     let mut out = Models::sized(nv, ni);
     while r.at < raw.len() {
         let id = r.str();
-        let meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+        let mut meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+        crate::wear::chimneys(&id, &mut meta);
         let np = r.u16() as usize;
         let errs = [r.f32(), r.f32()];
         let first_part = out.flat.len() as u32;
         let mut parts = Vec::with_capacity(np);
         let (mut top, mut radius) = (0.0f32, 0.0f32);
         let mut foot = [0.0f32; 3];
+        let mut slab = [0.0f32; 2];
         for _ in 0..np {
             let name = r.str();
             let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
@@ -315,6 +322,10 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
                 if name == "body" {
                     foot = [foot[0].max(pos[0].abs()), foot[1].min(pos[2]), foot[2].max(pos[2])];
+                    // Only slabs reach this far into the ground.
+                    if (-2.3..-1.9).contains(&pos[1]) {
+                        slab = [slab[0].max(pos[0].abs()), slab[1].max(pos[2].abs())];
+                    }
                 }
                 ModelVertex {
                     pos,
@@ -328,10 +339,15 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
             let first = out.indices.len() as u32;
             let ni = r.u32() as usize;
             r.indices(ni, &mut out.indices, |i| i);
+            let marks = crate::wear::part(&id, &name, &meta, &mut out.vertices[base as usize..], &out.indices[first as usize..]);
+            let laid: Vec<u32> = (0..marks.len()).flat_map(|k| [0, 1, 2, 0, 2, 3].map(|c| (nv + k * 4 + c) as u32)).collect();
+            out.vertices.extend(marks.iter().flatten());
+            out.indices.extend(&laid);
+            let ni = ni + laid.len();
             out.flat.push((first, ni as u32, base));
             // Simplified levels: which of the part's vertices they use,
             // then triangles on those.
-            out.lods.push([0, 1].map(|_| {
+            out.lods.push([0, 1].map(|l| {
                 let n = r.u32();
                 let mut last = 0u32;
                 let used: Vec<u32> = (0..r.varint())
@@ -343,14 +359,17 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                     .collect();
                 let first = out.indices.len() as u32;
                 r.indices(n as usize, &mut out.indices, |i| used[i as usize]);
-                (first, n)
+                if l == 0 {
+                    out.indices.extend(&laid);
+                }
+                (first, out.indices.len() as u32 - first)
             }));
             out.errs.push(errs);
             parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });
         }
         let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
         out.by_id.insert(id, out.list.len());
-        out.list.push(Model { parts, first: first_part, meta, top, radius, foot });
+        out.list.push(Model { parts, first: first_part, meta, top, radius, foot, slab });
     }
     out.balls();
     out
@@ -376,7 +395,10 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
+        crate::city::add_models(&mut out);
         crate::scaffold::add_models(&mut out);
+        out.balls();
+        crate::rubble::add_models(&mut out);
         // Levels for the ones made here, then the bare hubs, the joined
         // figures and their spheres.
         out.balls();
@@ -522,11 +544,13 @@ pub fn civ_enterable(model: &str) -> bool {
     model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station" | "flats" | "terrace" | "high1" | "high2" | "high3" | "pyramid" | "ferry" | "cityhall" | "coit" | "cellhouse" | "palace"))
 }
 
-/// The ruin that a civilian model leaves: same style, variant and snow.
+/// The ruin that a civilian model leaves: same style, variant and snow; the
+/// high ones all leave the one with columns and floors.
 pub fn ruin_of(model: &str, w: &World) -> String {
     let p: Vec<&str> = model.split(':').collect();
     if p.len() == 5 {
-        format!("civ:{}:ruin:{}:{}", p[1], p[3], p[4])
+        let v = if matches!(p[2], "high1" | "high2" | "high3" | "pyramid") { "2" } else { p[3] };
+        format!("civ:{}:ruin:{v}:{}", p[1], p[4])
     } else {
         format!("civ:{}:ruin:1:{}", w.info["bio"]["civ"].as_str().unwrap_or("town"), u8::from(w.ice))
     }
