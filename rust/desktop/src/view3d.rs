@@ -2266,13 +2266,15 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             }
         }
     }
-    // Nothing green comes up through a floor, from the day it is laid out.
+    // Nothing green comes up through a floor, from the day it is laid out, and
+    // no boulder is left standing on it.
     let new = &plan.log[live.sites..];
     let mut gone = Vec::new();
-    for &k in &live.growth {
+    let rocks = live.meta.iter().enumerate().filter(|(_, m)| matches!(m, crate::ground::Meta::Rock(_)));
+    for (k, rock) in live.growth.iter().map(|&k| (k, false)).chain(rocks.map(|(k, _)| (k, true))) {
         let m = &mut live.insts[k].m;
         let (x, z) = (m[3][0], m[3][2]);
-        let poured = dirty.is_some_and(|a| x > a[0] && x < a[2] && z > a[1] && z < a[3]) && plan.covers(x, z);
+        let poured = !rock && dirty.is_some_and(|a| x > a[0] && x < a[2] && z > a[1] && z < a[3]) && plan.covers(x, z);
         if m[3][3] != 0.0 && (poured || new.iter().any(|(s, _)| s.inside(x, z, 0.8) > 0.0)) {
             *m = [[0.0; 4]; 4];
             gone.push(k as u32);
