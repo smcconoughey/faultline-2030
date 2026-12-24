@@ -25,14 +25,14 @@ The units of a nation share four to six speakers. Infantry are heard in the open
 | `start`, `victory`, `defeat` | the match begins and ends | once | 4 each |
 | `base_attack` | a new attack on your base, unseen | 20 s | 6 |
 | `ally_attack` | a new attack on an ally's base, unseen | 30 s | 3 |
-| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 12 s each | 3, `in_hyper` 2 |
+| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3, `in_hyper` 2 |
 | `super_enemy`, `super_ready` | an enemy has built a superweapon; yours is charged | 5 s | 3 each |
 | `launch` | you fire your superweapon | 4 s | 4 |
 | `building_lost` | a building is destroyed, unseen | 45 s | 5 |
 | `unit_lost` | four units lost in 20 s, or one that cost 1,500 or more, unseen | 90 s + | 6 |
 | `low_power` | not enough power (not Ashfall, which needs none) | 75 s | 4 |
 | `no_funds`, `no_build` | an order is refused: too little money, bad spot | 90 s + | 5, 4 |
-| `derrick_taken`, `derrick_lost` | an oil well changes hands (taken: unseen) | 45 s + each | 4 each |
+| `derrick_taken`, `derrick_lost` | an oil well changes hands (taken: unseen) | 45 s + for all wells and sites | 4 each |
 | `site_taken`, `site_lost` | the same for a refinery, port, landmark or tech campus | shared with the wells | 3 each |
 | `ready_inf`, `ready_veh`, `ready_air`, `ready_ship` | units are trained, unseen, several as one line | 75 s + for all four | 5, ships 3 |
 | `built` | any other building is finished or upgraded, unseen | 40 s + for all `built_*` | 4 |
