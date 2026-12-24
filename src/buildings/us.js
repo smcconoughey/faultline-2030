@@ -1,12 +1,13 @@
 /* United States: one expeditionary base. Tan steel modules under white roofs, fabric shelters, HESCO and T-walls, white radomes. */
 import {
   G, P, GL, LIT, WARM, lamp, CONC2, ASPH, YEL, RED, WHT, WOOD, BAG, ORG, OD, CRATE,
-  rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, bagRing, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, trolley, comms,
+  rod, bar, rb, arc, ac, whip, dish, genset, gensetS, bagWall, bagRing, hesco, crewGunner, container, pallet, drum, tires, flag, sheet, comms,
 } from '../models_bld.js';
-import { WF, FLAT, rect, oct, mast, golf, wheelOf, runway, wrail, park, legs, basketOf } from './parts.js';
+import { WF, FLAT, rect, mast, golf, wheelOf, wrail, park, basketOf } from './parts.js';
 import { stand, patriot, centurion, q53, itas, towRound, aerostat } from './launchers.js';
 import { starship } from './starship.js';
 import { bundle, p463, spilled } from './airdrop.js';
+import { usBase } from './airfields.js';
 import { bunkerUS, guardTower, hedgehog } from './fieldworks.js';
 import { gscDish, geoDome, gscHall, tacDish } from './satcom.js';
 import { m3tripod, m2hb, ammoCan } from './crewguns.js';
@@ -53,30 +54,6 @@ function barracks(b) {
   P(b, -1.75, 2.0, HP, () => { shelter(b, 2.5, 1.75, 3.7, { team: [.2, 1.1] }); b.at(-1.75, 0, .9, -HP, () => ecu(b, .2)); });
   P(b, 1.7, 3.1, 0, () => { b.box(1.2, .07, .5, 0, .62, 0, WOOD); for (const s of [-1, 1]) { b.box(1.2, .06, .24, 0, .34, s * .5, WOOD); b.box(.08, .62, .9, s * .42, .3, 0, 'd', FLAT); } }); P(b, 2.9, 3.4, 0, () => flag(b, 5.4, 1.25)); P(b, -2.75, 3.68, 0, () => tw(b, 2.0, 1.1)); P(b, .9, 1.2, 0, () => { b.box(.9, .4, .6, 0, .2, 0, 0xdfe2e2); b.box(.92, .05, .62, 0, .28, 0, 0x4a80b0); }); P(b, -3.7, .4, 0, () => ledMast(b, 3.7));
   b.meta.h = 4.2;
-}
-
-/* ---------- airfield ---------- */
-function airfield(b, S) {
-  runway(b, S); b.box(6.9, .05, 15.6, 1.4, G + .025, 0, PAD, { rough: .9 }); for (let i = 0; i < 7; i++) b.box(6.9, .012, .04, 1.4, G + .055, -6.6 + i * 2.2, 0x8f8266, FLAT); for (let i = 0; i < 3; i++) b.box(.04, .012, 15.6, -.3 + i * 1.75, G + .055, 0, 0x8f8266, FLAT);
-  /* tensioned white hangar with a pointed arch, open to the apron, a fighter under cover */
-  P(b, 6.1, -3.9, -HP, () => {
-    const w = 7.2, d = 3.4, he = 1.3, H = 4.3, prof = (o = 0, n = 9) => { const p = []; for (let i = 0; i <= n; i++) { const t = i / n; p.push([(w / 2 + o) * (1 - t ** 1.75), he + (H - he + o) * t ** .82]); } return [[w / 2 + o, 0], ...p, ...p.slice(0, -1).reverse().map(q => [-q[0], q[1]]), [-w / 2 - o, 0]]; }, ring = (z, dz, a, c, col, y) => b.loft([{ at: z - dz / 2, pts: prof(a).concat(prof(c).reverse()) }, { at: z + dz / 2, pts: prof(a).concat(prof(c).reverse()) }], 0, y ?? 0, 0, col, { crease: .5, rough: .7 });
-    ring(0, d, 0, -.12, SKN); for (let i = 0; i <= 4; i++) ring(-d / 2 + .08 + i * (d - .16) / 4, .12, .07, -.2, i === 4 ? PND : 0xd9d5c9); ring(-.62, .74, .045, .0, 't'); ring(d / 2 + .02, .2, .14, -.3, PND);
-    b.loft([{ at: -d / 2 + .1, pts: prof(-.1) }, { at: -d / 2 + .2, pts: prof(-.1) }], 0, 0, 0, CNV, { crease: .5, rough: 1 }); b.box(w - .3, .05, d - .2, 0, .03, 0, 0x55534d, FLAT); for (const s of [-1, 1]) { b.box(.5, .5, d + .1, s * (w / 2 + .05), .25, 0, TSL, { bevel: .03 }); b.box(.12, .1, 2.2, s * 1.8, 3.1, -.1, lamp(0xf4f8ff), FLAT); }
-    park(b, 'c_f35', .5, 0, .3, .15); legs(b, .56, -.35, 1.2, .5, .11); b.at(-2.7, .05, .1, 0, () => { b.box(.7, .7, 1.0, 0, .35, 0, 0xb03a2a, { bevel: .04 }); }); b.at(2.7, .05, -.4, 0, () => { b.box(.8, .9, .5, 0, .45, 0, ZN, { bevel: .03 }); });
-  });
-  /* control tower: glass cab on a braced steel stalk, operations unit alongside */
-  const tx = 6.35, tz = 5.0; P(b, tx, tz, 0, () => {
-    b.box(2.6, .2, 2.6, 0, .1, 0, CONC2); b.box(1.3, 4.4, 1.3, 0, 2.3, 0, PNL, { bevel: .03 }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.box(.2, 4.5, .2, sx * .98, 2.3, sz * .98, SHL, { bevel: .02 }); } for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => { for (let i = 0; i < 3; i++) { const y = .3 + i * 1.42; bar(b, [-.98, y, .98], [.98, y + 1.36, .98], .07, .07, SHL); b.box(1.96, .1, .1, 0, y + 1.38, .98, SHL, FLAT); } b.box(.6, .9, .04, 0, 3.6, .66, GL); });
-    b.box(3.2, .16, 3.2, 0, 4.6, 0, PND, { bevel: .03 }); wrail(b, [[1.5, 4.68, 1.5], [-1.5, 4.68, 1.5], [-1.5, 4.68, -1.5], [1.5, 4.68, -1.5], [1.5, 4.68, 1.5]], .55, SHL); b.loft([{ at: 4.68, pts: oct(1.08) }, { at: 5.0, pts: oct(1.12) }], 0, 0, 0, PNL, { axis: 'y', crease: .3 }); b.loft([{ at: 5.0, pts: oct(1.08) }, { at: 6.05, pts: oct(1.36) }], 0, 0, 0, GL, { axis: 'y', crease: .3 }); const lo = oct(1.1), hi = oct(1.38); for (let k = 0; k < 8; k++) rod(b, [lo[k][0], 5.0, lo[k][1]], [hi[k][0], 6.07, hi[k][1]], .055, SHL, 5);
-    b.loft([{ at: 6.05, pts: oct(1.62) }, { at: 6.25, pts: oct(1.66) }], 0, 0, 0, SHL, { axis: 'y', crease: .3 }); b.loft([{ at: 6.25, pts: oct(1.42) }, { at: 6.33, pts: oct(1.38) }], 0, 0, 0, 't', { axis: 'y', crease: .3 });
-  });
-  const ry = G + 6.33; b.part('radar', [tx, ry, tz]); b.at(tx, ry, tz, 0, () => { b.cyl(.12, .5, 0, .25, 0, 'm', { seg: 8 }); b.box(.44, .22, .4, 0, .52, 0, 'd'); const st = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1, z = -.34 * u * u; st.push({ at: u * 1.25, pts: [[z - .03, 0], [z + .03, 0], [z + .26, .82], [z + .2, .82]] }); } b.loft(st, 0, .62, .1, SHL, { axis: 'x', crease: 1.2 }); rod(b, [0, .66, .1], [0, 1.0, .95], .035, 'm', 4); b.box(.16, .16, .16, 0, 1.02, .98, 'm'); }); b.part('body'); whip(b, tx + 1.0, ry - .1, tz - .8, 1.7); whip(b, tx - 1.0, ry - .1, tz - .7, 1.2);
-  P(b, 6.3, 2.35, -HP, () => { unit(b, 2.4, 1.6, 2.6, { lit: 1 }); b.at(.3, 1.66, -.5, 0, () => ac(b, .9)); });
-  /* ground gear */
-  P(b, 4.8, 1.25, 0, () => flag(b, 5.2, 1.6)); P(b, 5.0, -.35, .1, () => trolley(b)); P(b, 6.6, .05, HP, () => trolley(b)); P(b, 4.75, 2.6, 0, () => { rb(b, .8, .62, 1.3, 0, .52, 0, YEL, .08); b.box(.6, .3, .03, 0, .55, .66, 'k', FLAT); for (const s of [-1, 1]) for (const z of [-.42, .42]) b.cyl(.15, .1, s * .42, .15, z, 'k', { rz: HP, seg: 8 }); }); P(b, 4.75, 6.9, HP, () => tw(b, 1, .8)); P(b, 3.9, -7.6, .5, () => ledMast(b, 4.4)); P(b, 3.9, 7.6, 2.6, () => ledMast(b, 4.4));
-  b.part('sock', [7.5, G + 3.4, 7.2]); b.lathe([[.26, 0], [.22, .4], [.17, .8], [.12, 1.2]], 7.5, G + 3.4, 7.25, ORG, { seg: 8 }); for (const k of [.3, .9]) b.cyl(.215 - k * .08, .22, 7.5, G + 3.4, 7.25 + k, 'w', { rx: HP, seg: 8 }); b.part('body'); b.cyl(.05, 3.4, 7.5, G + 1.7, 7.2, SHL, { seg: 5 });
-  b.meta.h = 7.4; b.meta.flat = true;
 }
 
 /* ---------- joint operations centre ---------- */
@@ -279,4 +256,4 @@ function dropzone(b) {
 /* Starship pad at .12 units a metre: the stack stands 14.9 units, the tower 17.7 */
 const launch = b => stand(b, G, .12, 0, starship, { fixed: true });
 
-export const US = { slab: PAD, hq, power, depot, factory, turret: gun, barracks, airfield, tech, relay, power2, aa, fb_cram: cram, fb_tow: tow, fb_radar: radar, super: uplink, dropzone, intel: launch, bunker, tower, traps };
+export const US = { slab: PAD, hq, power, depot, factory, turret: gun, barracks, airfield: usBase, tech, relay, power2, aa, fb_cram: cram, fb_tow: tow, fb_radar: radar, super: uplink, dropzone, intel: launch, bunker, tower, traps };

@@ -159,11 +159,9 @@ fn to_f(c: Color32) -> [f32; 4] {
 }
 
 /// Ground height in map units.
-/// A naval yard's pier (+z in the model) points at its dock water, in
-/// quarter turns so the footprint stays square. Other buildings face +z.
 /// A building's turn in radians (`Entity::facing`, 15 degree steps; naval
 /// yards are turned so the pier meets the water).
-fn building_yaw(e: &faultline_core::Entity) -> f32 {
+pub fn building_yaw(e: &faultline_core::Entity) -> f32 {
     facing_yaw(e.facing)
 }
 

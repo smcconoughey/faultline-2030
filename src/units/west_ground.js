@@ -8,62 +8,62 @@ import {
   TAU, lat, P2, P3, LAMP, TAIL, AMB, BEACON, GUNM, HOLE, CHROME, SENS, OPT, cv, cvm, cv2, mir, plate, gear, road, tyre, frame, bar, rail, grille, fan, hatch, cupola, lampSet, tail, eye, smokes, whip, jerry, roll, crate, lump, basket, cage, sight, ball, cannon, autogun, mg, rws, lean, pane, pane2, quadS, groove, groove2, bolts, pod, sitter, skirt, grow, bars, guard, M_TANK, M_LORRY,
 } from './west_kit.js';
 
-const OLVT = [0x55603f, 0, 0, .05, 0, .6], REDCAP = [0xa8372a, 0, 0, .05, 0, .6], SAND = 0x94804f, NET = 0x6a6f45, SLATE = [0x6d7672, 0, 0, .3, 0, .6], PALE = [0xa9a78a, 0, 0, .1, 0, .65], ICE = [0x2f9cf0, 0, 0, .2, .55, .2], CRANE = [0xc4860c, 0, 0, .15, 0, .55], CREAM = [0xd9d4bf, 0, 0, .1, 0, .5];
+const OLVT = [0x55603f, 0, 0, .05, 0, .6], REDCAP = [0xa8372a, 0, 0, .05, 0, .6], SAND = 0x94804f, NET = 0x6a6f45, SLATE = [0x6d7672, 0, 0, .3, 0, .6], PALE = [0xa9a78a, 0, 0, .1, 0, .65], ICE = [0x2f9cf0, 0, 0, .2, .55, .2], CRANE = [0xc4860c, 0, 0, .15, 0, .55], AMB2 = [0xe07a10, 0, 0, .1, .15, .4], CREAM = [0xd9d4bf, 0, 0, .1, 0, .5];
 export const DOZER = {};
 
-/* square-cut cab over the front axle: rear wall z0, face z1, floor y0, sill ys, roof y1, half width w */
-function cabOver(b, o) {
-  const { z0, z1, y0, ys, y1, w } = o, k = o.cut ?? .2, r = o.rake ?? .24, t = o.tum ?? .13;
-  cvm(b, [[w, y0, z0], [w, y0, z1 - k], [w - k, y0, z1], [w, ys, z0], [w, ys, z1 - k], [w - k, ys, z1], [w - t, y1, z0 + .04], [w - t, y1, z1 - k - r], [w - t - k * .8, y1, z1 - r]], 'p', { bv: .035 });
-  const F = [[-(w - k), ys, z1], [w - k, ys, z1], [w - t - k * .8, y1, z1 - r], [-(w - t - k * .8), y1, z1 - r]];
-  if (o.split !== 0) { pane(b, F, .05, .47, .12, .82); pane(b, F, .53, .95, .12, .82); } else pane(b, F, .05, .95, .12, .82);
-  const Q = [[w, ys, z1 - k], [w, ys, z0], [w - t, y1, z0 + .04], [w - t, y1, z1 - k - r]], zl = z1 - k - z0;
-  pane2(b, Q, .08, .5, .1, .76); if (o.rear !== 0) pane2(b, Q, .62, .9, .1, .76);
-  const dz = z1 - k - .04, dy = y0 + .08; groove2(b, [[w + .004, ys + .03, dz], [w + .004, dy, dz], [w + .004, dy, dz - zl * .56], [w + .004, ys + .03, dz - zl * .56]]);
-  b.sym(s => {
-    b.box(.05, .04, .18, s * (w + .02), ys - .16, dz - zl * .48, 'k'); for (const y of [y0 - .1, y0 - .42]) { b.box(.26, .04, .42, s * (w - .08), y, z1 - k - .42, 'k'); } b.box(.03, .5, .03, s * (w + .02), y0 - .2, z1 - k - .24, 'k');
-    rail(b, [[s * (w - t), y1 - .15, z1 - r - .1], [s * (w + .22), y1 - .08, z1 - r + .12], [s * (w + .22), ys + .2, z1 - r + .12]], .018, 'k'); b.box(.05, .5, .22, s * (w + .23), y1 - .4, z1 - r + .1, 'k', { bevel: .015 }); b.box(.02, .42, .17, s * (w + .23), y1 - .4, z1 - r - .015, SENS);
-  });
-}
-/* blocky lorry nose below the cab: bumper, lamps, grille, towing eyes */
-function bumper(b, z, y, w, o = {}) {
-  cvm(b, [[w, y - .2, z - .3], [w, y + .16, z - .3], [w, y + .16, z - .02], [w - .16, y + .16, z + .12], [w - .16, y - .14, z + .12], [w, y - .14, z - .02], [w - .3, y - .32, z - .1]], 'd', { bv: .03 });
-  b.sym(s => { lampSet(b, s * (w - .34), y + .02, z + .15, -s, .07); eye(b, s * .32, y - .12, z + .17); });
-}
-
 /* ---------------------------------------------------------------- lorries */
-/* MAN HX: tall flat-faced cab, exhaust and spare behind it; bed deck at y 1.28 back to zr */
-function hx(b, axles, zr, o = {}) {
-  frame(b, zr, 3.0, axles, 1.03, .6, .46, { fy: 1.02 });
-  cabOver(b, { z0: 1.62, z1: 3.42, y0: 1.18, ys: 1.98, y1: 2.92, w: 1.24, rake: .2, cut: .2 });
-  /* dark lower face with its slatted grille, then the bumper */
-  cvm(b, [[1.0, 1.22, 3.4], [1.0, 1.84, 3.4], [.96, 1.26, 3.47], [.96, 1.8, 3.47]], 'd', { bv: .015 }); for (let i = 0; i < 5; i++) b.box(1.5, .045, .05, 0, 1.34 + i * .1, 3.485, 'p', { rx: .5 });
-  bumper(b, 3.4, .95, 1.2); b.sym(s => { cvm(b, [[1.22, 1.2, 2.96], [1.22, 1.0, 2.94], [1.0, 1.2, 1.55]], 'd', { bv: .01 }); cv(b, [[s * .78, 1.32, 2.98], [s * 1.24, 1.32, 2.98], [s * .78, 1.32, 1.66], [s * 1.24, 1.32, 1.66], [s * .78, 1.12, 3.06], [s * 1.24, 1.12, 3.06], [s * .78, .98, 1.5], [s * 1.24, .98, 1.5]], 'k', { bv: .02 }); });
-  /* roof: hatch, big team panel, beacon, aerials */
-  hatch(b, -.52, 2.92, 2.3, .26); b.box(.98, .035, .9, .44, 2.93, 2.42, 't', { bevel: .012 }); b.box(.16, .1, .16, -.95, 2.96, 1.9, 'd'); b.cyl(.065, .12, -.95, 3.06, 1.9, BEACON, { seg: 10 }); whip(b, .96, 2.9, 1.78, 1.5); whip(b, -.6, 2.9, 1.74, 1.1);
-  /* behind the cab: stack, air cleaner, spare, tanks */
-  if (!o.bare) { b.cyl(.09, 1.7, -1.04, 2.1, 1.42, 'k', { seg: 10 }); b.cyl(.13, .8, -1.04, 2.0, 1.42, GUNM, { seg: 10 }); b.box(.5, .7, .34, -.5, 1.75, 1.38, 'd', { bevel: .04 }); }
-  b.sym(s => { b.box(.44, .5, 1.1, s * 1.0, 1.0, o.tz ?? .75, s > 0 ? 'd' : P2, { bevel: .05 }); for (const z of [-.34, .34]) b.box(.47, .53, .05, s * 1.0, 1.0, (o.tz ?? .75) + z, 'k'); tail(b, s * .96, 1.05, zr - .03); b.box(.5, .44, .03, s * 1.03, .72, zr + .12, 'k'); });
-  b.box(2.2, .22, .12, 0, .92, zr, 'd', { bevel: .02 });
+/* MAN HX 6x6, solved from a photo of its 4x4 sister: 8.68 m long, axles 4.05 and 1.4 m apart, slab cab 2.5 m high under a raised roof box. F is the front axle */
+function hx(b, F) {
+  const at = q => [q[0], q[1], q[2] + F], P = l => l.map(at), S = (s, l) => l.map(q => [s * q[0], q[1], q[2] + F]);
+  frame(b, F - 6.8, F + 1.2, [F - 5.45, F - 4.05, F], 1.03, .61, .4, { fy: 1.06, rim: 'p', lugs: 22, q: .5 });
+  /* cab: upright sides, corners cut back, lower face standing proud of the screen, door sill rising behind to clear the wheel */
+  cvm(b, P([[1.23, 1.19, 1.36], [1.23, 1.19, .78], [1.23, 1.72, .42], [1.23, 1.72, 1.4], [.98, 1.25, 1.6], [.98, 1.76, 1.58], [.5, 1.25, 1.66], [.5, 1.76, 1.63]]), 'p', { bv: .03 }); cvm(b, P([[1.23, 1.62, -.06], [1.23, 1.62, .5], [1.23, 1.85, 1.38], [1.23, 1.85, -.06], [1.18, 2.5, -.06], [1.18, 2.5, 1.26], [.92, 2.53, 1.385], [.98, 1.8, 1.55]]), 'p', { bv: .03 });
+  const W = P([[-.95, 1.82, 1.552], [.95, 1.82, 1.552], [.9, 2.5, 1.398], [-.9, 2.5, 1.398]]); pane(b, W, .015, .485, .04, .94, { fw: .035, fcol: 'k' }); pane(b, W, .515, .985, .04, .94, { fw: .035, fcol: 'k' }); for (const x of [-.5, .4]) { bar(b, at([x, 1.85, 1.58]), at([x + .3, 2.2, 1.5]), .014, 'k', 4); bar(b, at([x + .14, 1.85, 1.58]), at([x - .12, 2.12, 1.52]), .014, 'k', 4); }
+  /* face: number plate, lamps in the chin plate, orange corner lamps, step under each door */
+  b.box(1.7, .02, .02, 0, 1.52, F + 1.665, HOLE); b.box(.5, .12, .02, .5, 1.4, F + 1.672, HOLE); b.box(1.9, .08, .05, 0, 1.24, F + 1.64, HOLE);
+  cvm(b, P([[1.26, 1.24, 1.44], [1.0, 1.26, 1.74], [.5, 1.27, 1.76], [1.27, 1.12, 1.42], [1.24, .86, .98], [1.02, 1.08, 1.74], [.8, .74, 1.34], [.8, .8, .98], [1.24, 1.2, .98]]), 'p', { bv: .025 }); b.box(1.0, .26, .05, 0, 1.02, F + 1.64, HOLE, { rx: .72 });
+  b.sym(s => {
+    lampSet(b, s * .82, 1.09, F + 1.73, -s, .07); eye(b, s * .34, .9, F + 1.56); b.box(.13, .22, .2, s * 1.19, 1.53, F + 1.44, AMB2, { bevel: .02 });
+    /* door: split lines, glass, handle */
+    const D = S(s, [[1.237, 1.85, 1.3], [1.237, 1.85, .44], [1.192, 2.46, .48], [1.192, 2.46, 1.24]]); pane(b, D, .09, .93, .1, .86, { fw: .03, fcol: 'k', h: .012 }); groove(b, S(s, [[1.232, 1.86, 1.33], [1.234, 1.2, 1.32], [1.234, 1.2, .78], [1.234, 1.72, .42], [1.232, 1.86, .42]]), .012); for (const z of [1.33, .42]) bar(b, at([s * 1.232, 1.86, z]), at([s * 1.186, 2.48, z + (z > 1 ? -.1 : .05)]), .01, HOLE, 4); b.box(.03, .05, .2, s * 1.245, 1.62, F + .66, 'k'); b.box(.02, .4, .5, s * 1.215, 2.1, F + .16, P2, { rz: s * .07, bevel: .01 });
+    rail(b, [at([s * 1.18, 2.36, 1.36]), at([s * 1.46, 2.42, 1.5]), at([s * 1.46, 1.9, 1.54]), at([s * 1.22, 1.88, 1.42])], .016, 'k', 5); b.box(.2, .3, .08, s * 1.47, 2.28, F + 1.5, 'k', { bevel: .025 }); b.box(.2, .17, .08, s * 1.47, 2.0, F + 1.53, 'k', { bevel: .025 }); for (const [y, h] of [[2.28, .24], [2.0, .12]]) b.box(.16, h, .01, s * 1.47, y, F + 1.46, CHROME, { bevel: 0 });
+    for (const y of [.98, .62]) b.box(.3, .035, .32, s * 1.08, y, F + .84, 'k'); for (const z of [.7, .98]) b.box(.03, .46, .03, s * 1.2, .8, F + z, 'k');
+    /* dark arch liner under the cab, green guard sloping down behind the wheel */
+    cv(b, S(s, [[1.26, 1.1, .82], [.8, 1.1, .82], [1.26, 1.62, .46], [.8, 1.62, .46], [1.26, 1.18, .93], [.8, 1.18, .93], [1.26, 1.7, .5], [.8, 1.7, .5]]), 'd', { bv: .01 }); cv(b, S(s, [[1.26, 1.62, .46], [.8, 1.62, .46], [1.26, 1.52, .0], [.8, 1.52, .0], [1.26, 1.7, .5], [.8, 1.7, .5], [1.26, 1.62, -.04], [.8, 1.62, -.04]]), 'd', { bv: .01 });
+    cv(b, S(s, [[1.24, 1.32, -.24], [.8, 1.32, -.24], [1.24, .62, -.72], [.8, .62, -.72], [1.24, 1.34, -.34], [.8, 1.34, -.34], [1.24, .62, -.8], [.8, .62, -.8]]), 'p', { bv: .01 });
+    /* back wheels: one angular guard over both */
+    const g = [[-3.32, .72], [-3.55, 1.2], [-5.95, 1.2], [-6.2, .72]]; for (let i = 0; i < 3; i++) { const [a, c] = [g[i], g[i + 1]]; cv(b, S(s, [1.24, .8].flatMap(x => [[x, a[1], a[0]], [x, c[1], c[0]], [x, a[1] + .04, a[0] + (i ? 0 : .06)], [x, c[1] + .04, c[0] - (i > 1 ? .06 : 0)]])), 'p', { bv: .01 }); }
+    tail(b, s * 1.0, .98, F - 6.86); b.box(.42, .34, .03, s * 1.02, .55, F - 6.28, 'k');
+  });
+  b.box(2.3, .14, .1, 0, .98, F - 6.78, 'd', { bevel: .02 });
+  /* roof box with sloped front, big team panel on top; aerials */
+  cvm(b, P([[1.0, 2.5, 1.26], [.94, 2.56, 1.33], [.82, 2.76, 1.25], [.98, 2.5, -.02], [.88, 2.76, 1.08], [.82, 2.9, .96], [.82, 2.9, -.04]]), 'p', { bv: .03 }); b.box(1.4, .03, .86, 0, 2.905, F + .43, 't', { bevel: .01 }); b.cyl(.065, .14, -.9, 2.62, F + .1, BEACON, { seg: 10 }); whip(b, 1.02, 2.5, F + .06, 1.6); whip(b, -1.02, 2.5, F + .06, 1.3);
 }
 Object.assign(TRUCK, {
-  /* MAN SV 6x6: cab-over cargo lorry, loading crane folded over an open drop-side bed */
+  /* MAN SV 6x6 cargo lorry: radiator and spare behind the cab, green crane folded across the frame, drop-side tray */
   mansv(b) {
-    hx(b, [-2.5, -1.15, 2.3], -3.45);
-    b.box(2.46, .12, 4.5, 0, 1.3, -1.2, 'd', { bevel: .02 }); for (let i = 0; i < 9; i++) b.box(.25, .03, 4.3, -1.04 + i * .26, 1.37, -1.2, i % 3 ? CRATE : TAN, { rough: .95 });
-    b.sym(s => { for (let i = 0; i < 3; i++) { const z = .28 - i * 1.48; b.box(.07, .46, 1.42, s * 1.24, 1.6, z, 'p', { bevel: .02 }); b.box(.03, .28, 1.1, s * 1.28, 1.6, z, P2, { bevel: .01 }); b.box(.1, .62, .08, s * 1.25, 1.6, z + .74, 'd', { bevel: .015 }); } b.box(.1, .62, .08, s * 1.25, 1.6, -3.42, 'd'); });
-    b.box(2.44, .5, .07, 0, 1.62, -3.44, 'p', { bevel: .02 }); b.box(1.7, .3, .03, 0, 1.64, -3.49, 't', { bevel: .01 });
-    cvm(b, [[1.22, 1.36, 1.02], [1.22, 1.36, .94], [1.22, 2.5, 1.02], [1.22, 2.5, .94]], 'p', { bv: .02 }); for (let i = 0; i < 6; i++) b.box(.06, .9, .04, -1 + i * .4, 1.95, .92, 'd');
-    /* loading crane: slewing post behind the cab, boom reared up, jib folded back over the bed */
-    b.box(.7, .5, .5, .3, 1.5, 1.3, 'd', { bevel: .04 }); b.cyl(.2, 1.3, .3, 2.25, 1.3, 'p', { seg: 14 }); b.cyl(.26, .14, .3, 1.8, 1.3, 'm', { seg: 14 }); b.box(.42, .4, .46, .3, 2.95, 1.28, CRANE, { bevel: .04 });
-    const arm = (p, q, w, h, col) => { const dy = q[1] - p[1], dz = q[2] - p[2], L = Math.hypot(dy, dz); b.box(w, h, L, p[0], (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, col, { rx: Math.atan2(-dy, dz), bevel: .03 }); };
-    arm([.3, 3.0, 1.35], [.3, 3.62, -.7], .26, .3, CRANE); arm([.3, 3.62, -.62], [.3, 2.78, -2.35], .2, .24, CRANE); arm([.3, 2.9, -2.1], [.3, 2.66, -2.6], .13, .15, GUNM); bar(b, [.3, 2.5, 1.0], [.3, 3.24, .1], .06, CHROME, 8); bar(b, [.3, 2.5, 1.05], [.3, 2.86, .6], .085, 'k', 8); bar(b, [.3, 3.78, -.2], [.3, 3.4, -1.3], .05, CHROME, 8); b.cyl(.13, .34, .3, 3.62, -.66, 'k', { rz: HP, seg: 12 });
-    b.cyl(.015, .36, .3, 2.48, -2.56, 'k', { seg: 4 }); b.box(.16, .2, .12, .3, 2.26, -2.56, CRANE, { bevel: .03 }); b.torus(.075, .025, .3, 2.1, -2.56, 'm', { seg: 10 });
-    b.part('cargo');
-    crate(b, 1.0, .72, 1.1, -.58, 1.74, .22, 0x7c8552); crate(b, 1.0, .5, 1.1, .56, 1.63, .22, CRATE); lump(b, 1.02, .46, 1.0, .56, 2.05, .22, NET);
-    crate(b, 1.0, .5, 1.0, -.58, 1.63, -1.05, SAND); crate(b, .8, .36, .8, -.58, 2.06, -1.05, 0x7c8552, { ry: .12 }); for (const [x, z] of [[.3, -.78], [.84, -.78], [.3, -1.32], [.84, -1.32]]) lat(b, [[.001, 0], [.25, 0], [.26, .03], [.25, .24], [.265, .26], [.25, .28], [.25, .52], [.265, .54], [.25, .56], [.25, .78], [.23, .8], [.001, .79]], x, 1.4, z, 0x3e6a8a, { axis: 'y', seg: 14 });
-    lump(b, 2.1, .8, 1.2, 0, 1.78, -2.6, CANVAS); for (const x of [-.6, .6]) b.torus(.6, .02, x, 1.6, -2.6, TAN, { ry: HP, seg: 18 });
-    b.meta.mh = 3.6;
+    const F = 2.6, z = v => v + F; hx(b, F);
+    b.box(.86, 1.06, .84, .8, 1.9, z(-.58), P2, { bevel: .04 }); b.box(.02, .92, .7, 1.24, 1.9, z(-.58), [0x66684f, 0, 0, .2, 0, .8], { bevel: 0 }); for (let i = 0; i < 9; i++) b.box(.02, .9, .02, 1.255, 1.9, z(-.88 + i * .075), P3, { bevel: 0 }); b.box(.9, .24, .92, .5, 2.62, z(-.62), 'p', { bevel: .03 }); b.cyl(.09, .34, -.1, 2.5, z(-.3), 'k', { seg: 10 });
+    lat(b, [[.24, -.18], [.5, -.2], [.59, -.13], [.59, .13], [.5, .2], [.24, .18]], -.62, 1.98, z(-.36), 'k', { seg: 22, crease: .6 }); b.cyl(.25, .12, -.62, 1.98, z(-.36), 'd', { rx: HP, seg: 14 });
+    /* lockers and tanks along the frame */
+    b.sym(s => { b.box(.42, .46, .84, s * .98, .88, z(-1.66), 'p', { bevel: .025 }); b.box(.02, .02, .8, s * 1.195, .9, z(-1.66), HOLE); b.box(.44, .48, .62, s * .98, .87, z(-2.48), s > 0 ? 'p' : P2, { bevel: .025 }); b.box(.02, .3, .05, s * 1.205, .87, z(-2.48), 'k'); b.box(.06, .05, 2.2, s * 1.18, .61, z(-2.0), 'k'); });
+    /* knuckle crane folded across: post, main boom down one side, outer boom doubled back over it, two spread legs */
+    b.box(2.36, .2, .34, 0, 1.24, z(-1.42), 'd', { bevel: .03 }); b.sym(s => { b.box(.14, .5, .18, s * 1.16, 1.0, z(-1.42), 'd', { bevel: .02 }); b.cyl(.13, .04, s * 1.16, .72, z(-1.42), 'k', { seg: 12 }); }); b.cyl(.19, .5, .1, 1.55, z(-1.42), 'd', { seg: 14 });
+    cv(b, [[-.1, 1.7], [.3, 1.7], [-.02, 2.62], [.24, 2.62]].flatMap(([x, y]) => [[x, y, z(-1.3)], [x, y, z(-1.54)]]), 'p', { bv: .03 }); const arm = (p, q, w, c, dz) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy); b.box(L, w, .2, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, z(-1.42 + dz), c, { rz: Math.atan2(dy, dx), bevel: .025 }); };
+    arm([.12, 2.56], [-1.08, 1.7], .24, 'p', 0); arm([-1.08, 1.78], [.98, 2.28], .2, 'p', -.22); arm([.98, 2.28], [-.2, 2.62], .14, 'd', -.22); for (const [x, y] of [[.12, 2.56], [-1.08, 1.74], [.98, 2.28]]) b.cyl(.085, .44, x, y, z(-1.52), 'd', { rx: HP, seg: 12 }); bar(b, [.22, 1.75, z(-1.24)], [-.45, 2.12, z(-1.24)], .05, CHROME, 8); bar(b, [-.7, 1.98, z(-1.78)], [.2, 2.2, z(-1.78)], .045, CHROME, 8); b.torus(.07, .022, -.2, 2.5, z(-1.64), 'm', { seg: 10 });
+    /* tray 5 m long: rail pierced with lashing holes, ribbed drop sides in two lengths, planked floor */
+    const a = -1.92, e = -6.93, m = (a + e) / 2, L = a - e; b.box(2.5, .1, L, 0, 1.36, z(m), 'd', { bevel: .015 }); for (let i = 0; i < 9; i++) b.box(.262, .03, L - .12, -1.06 + i * .265, 1.42, z(m), i % 3 ? CRATE : TAN, { rough: .95 });
+    b.sym(s => {
+      b.box(.05, .13, L, s * 1.255, 1.375, z(m), P2, { bevel: .01 }); for (let i = 0; i < 16; i++) b.cyl(.026, .02, s * 1.278, 1.37, z(e + .22 + i * .305), HOLE, { rz: HP, seg: 8 });
+      for (const [p, q] of [[a - .1, m + .05], [m - .05, e + .08]]) { b.box(.045, .52, p - q, s * 1.25, 1.7, z((p + q) / 2), 'p', { bevel: .012 }); for (let i = 0; i < 4; i++) b.box(.02, .035, p - q - .06, s * 1.277, 1.53 + i * .115, z((p + q) / 2), P2, { bevel: .006 }); for (let i = 0; i < 4; i++) b.box(.03, .5, .035, s * 1.28, 1.7, z(q + .12 + i * (p - q - .24) / 3), P2, { bevel: .006 }); }
+      for (const q of [a - .04, m, e + .03]) b.box(.09, .66, .09, s * 1.24, 1.65, z(q), 'd', { bevel: .015 });
+    });
+    b.box(2.44, .52, .05, 0, 1.7, z(e + .02), 'p', { bevel: .015 }); b.box(1.7, .3, .03, 0, 1.72, z(e - .015), 't', { bevel: .01 }); b.box(2.44, .78, .05, 0, 1.82, z(a - .03), 'p', { bevel: .015 }); for (let i = 0; i < 5; i++) b.box(.05, .7, .03, -1 + i * .5, 1.82, z(a + .01), 'd');
+    b.part('cargo'); const Y = 1.44, Q = z(-2.55);
+    crate(b, 1.0, .72, 1.1, -.58, Y + .36, Q, 0x7c8552); crate(b, 1.0, .5, 1.1, .56, Y + .25, Q, CRATE); lump(b, 1.02, .46, 1.0, .56, Y + .66, Q, NET);
+    crate(b, 1.0, .5, 1.0, -.58, Y + .25, Q - 1.35, SAND); crate(b, .8, .36, .8, -.58, Y + .68, Q - 1.35, 0x7c8552, { ry: .12 }); for (const [x, d] of [[.3, -1.08], [.84, -1.08], [.3, -1.62], [.84, -1.62]]) lat(b, [[.001, 0], [.25, 0], [.26, .03], [.25, .24], [.265, .26], [.25, .28], [.25, .52], [.265, .54], [.25, .56], [.25, .78], [.23, .8], [.001, .79]], x, Y, Q + d, 0x3e6a8a, { axis: 'y', seg: 14 });
+    lump(b, 2.1, .8, 1.5, 0, Y + .38, Q - 3.2, CANVAS); for (const x of [-.6, .6]) b.torus(.66, .02, x, Y + .1, Q - 3.2, TAN, { ry: HP, seg: 18 });
+    b.meta.mh = 3.6; grow(b, M_LORRY);
   },
   /* HIMARS: 7.7 x 2.44 m, axles 3.8 and 1.4 m apart, all read off photos. Bolted cab widest at the crease, boxes behind it, launch pod between two walls that taper in at the front, hoist booms run out past the tubes */
   himars2(b) {

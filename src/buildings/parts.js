@@ -1,5 +1,5 @@
 /* pieces shared by the building sets of the different sides */
-import { G, WHT, YEL, ASPH, WOOD, lamp, rod, bar, sheet, tyre } from '../models_bld.js';
+import { WOOD, rod, bar, sheet, tyre } from '../models_bld.js';
 import * as THREE from 'three';
 import { HP, PI, TAU } from '../util.js';
 import { U } from '../data.js';
@@ -21,14 +21,6 @@ export function golf(b, r, y, col = 0xf0efe8) {
   for (let k = 0; k < 5; k++) b.torus(r + .004, .016, 0, y, 0, 0xb2b6b4, { ry: k * PI / 5 + .2, seg: 30 });
 }
 export function wheelOf(b, r, w, x, y, z, col = 'p') { tyre(b, x, y, z, r, w); b.cyl(r * .5, w * .9, x, y, z, col, { rz: HP, seg: 10 }); b.cyl(r * .16, w * 1.05, x, y, z, 'm', { rz: HP, seg: 6 }); }
-/* runway, taxi line and the four stands: the places the aircraft park must not move */
-export function runway(b, S) {
-  const y = G + .07; b.box(5.4, .06, 15.6, -4.8, G + .03, 0, ASPH, { rough: .85 }); for (let i = 0; i < 6; i++) b.box(.22, .02, 1.3, -4.8, y, -5.6 + i * 2.24, WHT, FLAT); for (const s of [-1, 1]) b.box(.14, .02, 15.3, -4.8 + s * 2.42, y, 0, WHT, FLAT);
-  for (const e of [-1, 1]) { for (let i = 0; i < 8; i++) b.box(.3, .02, 1.0, -4.8 + (i - 3.5) * .56, y, e * 6.95, WHT, FLAT); for (const s of [-1, 1]) b.box(.5, .02, 1.3, -4.8 + s * 1.1, y, e * 4.5, WHT, FLAT); }
-  for (let i = 0; i < 7; i++) { b.box(.12, .12, .12, -7.6, G + .08, -7.2 + i * 2.4, lamp(0xfff0c0), FLAT); b.box(.12, .12, .12, -1.95, G + .08, -7.2 + i * 2.4, lamp(0x60a0ff), FLAT); }
-  b.meta.slots = []; for (let i = 0; i < 4; i++) { const z = -S * .36 + i * S * .24, x = S * .06; b.lathe([[.5, 0], [.72, 0], [.72, .02], [.5, .02]], x, G + .055, z, 't', { axis: 'y', seg: 18 }); b.box(2.4, .02, .1, -.25, y, z, YEL, FLAT); b.box(.12, .02, 1.1, 2.6, y, z, YEL, FLAT); for (const s of [-1, 1]) b.box(1.4, .02, .08, 3.2, y, z + s * 1.75, WHT, FLAT); b.meta.slots.push([x, z, -HP]); }
-  b.box(.1, .02, 15.2, -1.45, y, 0, YEL, FLAT);
-}
 /* folded camouflage net on poles with scrim strips */
 export function camnet(b, w, d, h, o = {}) {
   const e = o.edge ?? .5, hf = (u, v) => { const m = Math.max(Math.abs(u), Math.abs(v)); return e + (h - e) * (1 - m ** 4) * (.94 + .06 * Math.cos(u * 6.3) * Math.cos(v * 5.2)) + .02 * Math.sin(u * 11 + v * 7); };
