@@ -195,7 +195,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     sh_near = mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
   }
   // The moon behind thin cloud casts soft, shallow shadows.
-  return mix(sh_near, 1.0, 0.45 * g.fine.y);
+  return mix(sh_near, 1.0, 0.58 * g.fine.y);
 }
 
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,

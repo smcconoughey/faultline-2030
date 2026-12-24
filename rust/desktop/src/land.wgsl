@@ -868,6 +868,8 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
       city += textureSampleLevel(t_drift, s_clamp, vec2(clamp(q.x, 0.001, 0.999) * 0.5, clamp(q.y, 0.001, 0.999)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
     let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
+    // A floodlit quay levels off instead of lying on the water like daylight.
+    city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
     col += city * (0.018 + 0.05 * broken) * g.fine.y;
   }
   // Foam: thin lines that follow the beach as they come in, then the wash.

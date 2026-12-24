@@ -1495,7 +1495,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
             let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
-            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, 0.35 + 0.65 * moving.min(1.0));
+            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, crate::fx::PARKED + (1.0 - crate::fx::PARKED) * moving.min(1.0));
         }
         // Submarines and one-way drones run dark.
         if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {

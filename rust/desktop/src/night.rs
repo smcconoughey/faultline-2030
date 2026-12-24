@@ -112,6 +112,7 @@ impl Lights {
                 l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, deck + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 60.0, 22.0);
             }
         }
+        l.spread();
         l.upload(queue, 0, 0, n, n);
         l
     }
@@ -181,6 +182,40 @@ impl Lights {
         self.each(x, z, r + 6.0, |l, i, dx, dz| l.up[i] = l.up[i].max(1.0 - ((dx.hypot(dz) - r) / 6.0).clamp(0.0, 1.0)));
     }
 
+    /// Shadows of houses widen with the way from the lamp and never end in a
+    /// ruled line: what reaches the ground is smoothed over a few metres, never
+    /// across a wall.
+    fn spread(&mut self) {
+        let n = self.n;
+        const R: usize = 4;
+        for step in [1, n] {
+            let was = std::mem::take(&mut self.rgb);
+            self.rgb = (0..n * n)
+                .map(|i| {
+                    let at = if step == 1 { i % n } else { i / n };
+                    let (mut sum, mut all) = ([0.0f32; 3], 0.0f32);
+                    for way in [-1i32, 1] {
+                        for d in usize::from(way > 0)..=R {
+                            if way < 0 && d > at || way > 0 && at + d >= n {
+                                break;
+                            }
+                            let j = if way < 0 { i - d * step } else { i + d * step };
+                            if self.wall[j] != self.wall[i] {
+                                break;
+                            }
+                            let k = (R + 1 - d) as f32;
+                            all += k;
+                            for c in 0..3 {
+                                sum[c] += was[j][c] * k;
+                            }
+                        }
+                    }
+                    sum.map(|s| s / all)
+                })
+                .collect();
+        }
+    }
+
     /// Light at a texel, evened out with its neighbours so no shadow has a hard edge.
     fn soft(&self, ix: usize, iz: usize) -> [f32; 3] {
         let here = self.wall[iz * self.n + ix];
@@ -197,7 +232,10 @@ impl Lights {
                 }
             }
         }
-        sum.map(|s| s / all)
+        // Right under a lamp, and where several meet, it levels off instead of
+        // burning a white spot into the ground.
+        let k = 1.2 / (1.0 + 0.45 * sum.iter().fold(0.0f32, |a, s| a.max(s / all)));
+        sum.map(|s| s / all * k)
     }
 
     pub fn upload(&self, queue: &wgpu::Queue, x0: usize, z0: usize, x1: usize, z1: usize) {
