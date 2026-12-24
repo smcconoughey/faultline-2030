@@ -304,6 +304,10 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
             }
             let r = |k: u32| hash(gx, gz, 952 + k);
             let (x, z) = (gx + (r(0) - 0.5) * step, gz + (r(1) - 0.5) * step);
+            // Nothing pokes up through a bridge.
+            if w.decks.iter().any(|d| d.at(x, z).is_some()) {
+                continue;
+            }
             let h = w.height(x, z);
             // One stretch of the shore has reeds, another lilies, another stones.
             let part = vnoise(x / 13.0, z / 13.0, 961);

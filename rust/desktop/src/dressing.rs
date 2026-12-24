@@ -687,22 +687,16 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let straight = splat(w, fx + px * 4.5 + tx * 3.4, fz + pz * 4.5 + tz * 3.4)[2] > 0.6
                         && splat(w, fx - px * 4.5 + tx * 3.4, fz - pz * 4.5 + tz * 3.4)[2] > 0.6;
                     if straight {
-                        for bay in [-1i32, 0, 1] {
-                            let bx = fx + px * (bay as f32 * 3.55);
-                            let bz = fz + pz * (bay as f32 * 3.55);
-                            if !in_bounds(bx, bz, 7.0)
-                                || on_deck(bx, bz)
-                                || hits_civ(w, bx, bz, 1.2)
-                                || splat(w, bx, bz)[2] > 0.16
-                            {
-                                continue;
-                            }
-                            let by = w.height(bx, bz);
-                            if by > 0.45 {
-                                put(&mut out, "env:guardrail", bx, by - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
-                                road_fixtures.push((bx, bz, 1));
-                                placed.push((bx, bz, 0.9));
-                            }
+                        let bays = [-3.55f32, 0.0, 3.55].map(|k| (fx + px * k, fz + pz * k));
+                        // All of it on level ground beside the road, or none.
+                        let level = |x: f32, z: f32| (w.height(x + px * 1.8, z + pz * 1.8) - w.height(x - px * 1.8, z - pz * 1.8)).abs() < 0.35;
+                        let fits = bays.iter().all(|&(x, z)| {
+                            in_bounds(x, z, 7.0) && !on_deck(x, z) && !hits_civ(w, x, z, 1.2) && splat(w, x, z)[2] < 0.16 && w.height(x, z) > 0.45 && level(x, z)
+                        });
+                        for (bx, bz) in bays.into_iter().filter(|_| fits) {
+                            put(&mut out, "env:guardrail", bx, w.height(bx, bz) - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            road_fixtures.push((bx, bz, 1));
+                            placed.push((bx, bz, 0.9));
                         }
                     }
                 } else if !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {
