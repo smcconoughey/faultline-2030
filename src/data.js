@@ -394,7 +394,7 @@ const BR = {
   depot: { size: 5, hp: 4000, cost: 1200, time: 18, power: -1 },
   barracks: { size: 4, hp: 3500, cost: 500, time: 12, power: -1 },
   factory: { size: 6, hp: 5000, cost: 1600, time: 22, power: -2 },
-  airfield: { size: 8, hp: 4500, cost: 1800, time: 26, power: -3, req: 'factory', slots: 4 },
+  airfield: { size: 9, hp: 4500, cost: 1800, time: 26, power: -3, req: 'factory', slots: 4 },
   tech: { size: 4, hp: 3500, cost: 1800, time: 26, power: -3, req: ['factory', 'airfield'] },
   turret: { size: 2, hp: 3000, cost: 700, time: 10, power: -1, sight: 34, det: 12, req: ['barracks', 'factory'], w: W('cannon', 90, 30, 1, { proj: 'shell', vsInf: 2.2 }) },
   aa: { size: 2, hp: 2500, cost: 800, time: 10, power: -2, sight: 38, req: ['barracks', 'factory', 'airfield'], w: W('sam', 85, 36, 1.5, { aa: true, ag: false, proj: 'missile' }) },
@@ -467,6 +467,15 @@ for (const fk in F) for (const r in BR) {
   };
 }
 B.ashfall_turret.w = W('autocannon', 22, 26, .22, { aa: true, proj: 'tracer', heavy: 1 });
+/* airfields: half width x half depth, and the stands [x, z, facing in 15 degree steps] by what each nation flies */
+const FIELDS = {
+  coalition: [9, 18, [[2.3, 14, 18], [2.3, 6.3, 18], [2.3, -1.4, 18], [2.3, -9.1, 18]]],
+  uk: [12, 10, [[-6.4, -1.3, 18], [-6.4, 6.3, 18], [4.4, -1.3, 18], [4.4, 6.3, 18]]],
+  meridian: [15, 11, [[-8.9, 6.9, 6], [-8.9, -1.2, 6], [8.9, 6.9, 18], [8.9, -1.2, 18]]],
+  russia: [10, 20, [[2.9, 15.7, 18], [2.9, 7.2, 18], [2.9, -1.3, 18], [2.9, -9.8, 18]]],
+  korea: [8, 17, [[1.9, 13.6, 18], [1.9, 6.8, 18], [1.9, 0, 18], [1.9, -6.8, 18]]],
+};
+for (const f in FIELDS) { const [size, deep, stands] = FIELDS[f]; Object.assign(B[f + '_airfield'], { size, deep, stands, r: (size + deep) / 2 }); }
 B.coalition_airfield.req = 'power';
 Object.assign(B.meridian_barracks, { cost: 450, time: 10, hp: 4200 }); Object.assign(B.meridian_factory, { cost: 1500, time: 20, hp: 6000 }); Object.assign(B.meridian_airfield, { cost: 2000, time: 30 }); Object.assign(B.meridian_depot, { cost: 1300, time: 20, hp: 4600 }); Object.assign(B.meridian_tech, { time: 30 }); B.coalition_tech.bw = 2; B.coalition_relay.bw = 4; B.meridian_cyber.bw = 3; B.meridian_tech.bw = 1;
 B.coalition_tech.desc = 'Unlocks advanced units and doctrines. Supplies 2 bandwidth for autonomous units.'; B.coalition_relay.desc += ' Supplies 4 bandwidth.'; B.meridian_cyber.desc += ' Supplies 3 bandwidth.'; B.coalition_tech.cost = 1600; B.ashfall_tech.req = 'barracks';

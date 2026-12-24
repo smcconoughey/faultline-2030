@@ -35,12 +35,8 @@ impl Game {
 
     /// True when a building `half` milli-units wide either side, centred at
     /// (x, z), would sit on a supply pile or an oil site.
-    pub(super) fn blocks_resources(&self, half: i32, x: i32, z: i32) -> bool {
-        let reach = i64::from(half) + 4000;
-        let on = |px: i32, pz: i32| {
-            (i64::from(px) - i64::from(x)).abs() < reach
-                && (i64::from(pz) - i64::from(z)).abs() < reach
-        };
+    pub(super) fn blocks_resources(&self, foot: &footprint::Footprint) -> bool {
+        let on = |px: i32, pz: i32| foot.contains(px, pz, 4000);
         self.piles.iter().any(|p| p.amount > 0 && on(p.x, p.z))
             || self.objectives.iter().any(|o| on(o.x, o.z))
     }

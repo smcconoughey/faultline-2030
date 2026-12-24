@@ -57,6 +57,12 @@ pub fn general(id: &str) -> Option<&'static Value> {
 pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
+/// Half-width and half-depth of a building on the ground.
+pub fn halves(d: &Value) -> (f32, f32) {
+    let w = n(d, "size") as f32;
+    (w, d["deep"].as_f64().map_or(w, |v| v as f32))
+}
+
 pub fn n(v: &Value, k: &str) -> f64 {
     v[k].as_f64().unwrap_or(0.0)
 }
