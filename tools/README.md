@@ -11,4 +11,4 @@ Run from the repository root after `npm install`. The browser scripts use Playwr
 - `node tools/mapdump.mjs <map>`: ASCII dump of a map's terrain and blocking grid.
 - `python3 tools/fetch_photos.py`: search Wikimedia Commons for public-domain and CC BY photo candidates into `tools/raw/` (rate-limited, slow).
 - `python3 tools/pick_photos.py`: crop the chosen candidates into `art/` and rewrite `CREDITS.md`. Set `PHOTO_RAW` to read candidates from a folder other than `tools/raw/`; a slot whose candidate file is not on disk keeps the portrait already in `art/`.
-- `python3 tools/voices/render.py [pattern]`: render the announcer and unit lines in `tools/voices/lines.txt` to `audio/voice/`; `tools/voices/check.py` listens to them with a speech recogniser. Set-up and how to use an actor's recordings: `VOICE_CREDITS.md`.
+- `python3 tools/voices/render.py [pattern]`: render the announcer and unit lines in `tools/voices/lines.txt` that have no clip in `audio/voice/` yet; `tools/voices/check.py` listens to them with a speech recogniser. Set-up and how to use an actor's recordings: `VOICE_CREDITS.md`.
