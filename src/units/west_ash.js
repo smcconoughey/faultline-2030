@@ -95,17 +95,31 @@ Object.assign(CAR, {
     /* deck, folded-down sides, props */
     b.box(2.1, .09, 2.56, 0, 1.0, -1.52, 'd', { bevel: .02 }); b.sym(s => b.box(.12, .16, 2.5, s * .42, .86, -1.5, 'k', { bevel: .02 })); for (let i = 0; i < 9; i++) b.box(.215, .03, 2.5, -.9 + i * .225, 1.06, -1.52, i % 3 ? CRATE : TAN, { rough: 1, bevel: .008 }); b.sym(s => { b.box(.05, .36, 2.46, s * 1.1, .83, -1.52, s > 0 ? 'p' : RST, { rz: s * .1, bevel: .012 }); for (const z of [-.5, -1.52, -2.54]) b.box(.08, .14, .08, s * 1.07, 1.02, z, 'k'); b.box(.26, .09, .04, s * .7, .84, -2.8, TAIL, { bevel: 0 }); b.box(.26, .34, .02, s * .74, .5, -1.86, 'k', { bevel: 0 }); });
     b.box(2.1, .26, .05, 0, .92, -2.82, 't', { bevel: .012 }); b.box(1.7, .6, .05, 0, 1.36, -.26, PL, { bevel: .012 }); b.box(.98, .025, .52, 0, 1.955, .2, 't', { bevel: .008 }); crate(b, .36, .26, .46, .8, 1.2, -.56, OLV); crate(b, .36, .26, .46, -.8, 1.2, -.56, OLV); crate(b, .36, .24, .46, .78, 1.45, -.56, OLV, { ry: .15 }); whip(b, .72, 1.28, 1.24, 1.2);
-    /* the mount is laid out round z -1.85, then moved to this deck */
-    const MV = p => [p[0], p[1] - .09, p[2] + .3];
-    b.part('turret', [0, 1.16, -1.85]);
-    lat(b, [[.62, 0], [.84, 0], [.84, .07], [.62, .07]], 0, 1.17, -1.85, 'd', { axis: 'y', seg: 26 }); for (const a of [0, HP]) b.box(1.5, .07, .12, 0, 1.24, -1.85, 'd', { ry: a, bevel: .015 }); cv2(b, [[.2, 1.24, -1.4], [.3, 1.24, -1.4], [.2, 1.24, -2.3], [.3, 1.24, -2.3], [.2, 2.0, -1.7], [.3, 2.0, -1.7], [.2, 2.0, -2.02], [.3, 2.0, -2.02]], 'p', { bv: .02 });
-    /* layer's seat and the man on it, ammunition cans outboard */
-    b.box(.4, .08, .4, -.62, 1.5, -2.2, 'k', { bevel: .02 }); bar(b, [-.62, 1.5, -2.2], [-.3, 1.26, -1.95], .04, 'm'); sitter(b, -.62, 1.56, -2.22, 0x6a5a3c, 0x58502f, [.42, .5], { hat: SACK }); b.sym(s => { b.box(.24, .44, .6, s * .62, 1.72, -1.75, OLV, { bevel: .03 }); });
-    b.part('barrel', [0, 1.92, -1.85], 'turret');
-    const up = lean(b, -.6, 1.92, -1.85, () => {
-      b.cyl(.09, 1.1, 0, 1.92, -1.85, 'm', { rz: HP, seg: 10 }); b.box(.36, .2, .9, 0, 1.98, -1.8, GUNM, { bevel: .03 }); b.box(.2, .14, .16, 0, 2.16, -1.5, 'd', { bevel: .02 }); b.torus(.13, .012, 0, 2.28, -1.2, 'm', { seg: 14 });
-      b.sym(s => { b.box(.17, .26, 1.3, s * .3, 1.94, -1.55, 'p', { bevel: .03 }); lat(b, [[.08, 0], [.08, .3], [.055, .34], [.05, 1.75], [.1, 2.05], [.1, 2.1], [.05, 2.1]], s * .3, 1.97, -.95, GUNM, { seg: 12 }); for (const z of [-.3, .2]) b.torus(.062, .012, s * .3, 1.97, z, 'm', { seg: 10 }); }); b.box(.66, .06, .08, 0, 1.97, -.4, 'd');
-    }); b.meta.muzzle = MV(up([.3, 1.97, 1.15])); b.meta.muzzle2 = MV(up([-.3, 1.97, 1.15])); b.meta.recoil = .06; b.meta.mh = 3.4; for (const n of ['turret', 'barrel']) { b.info[n].pivot = MV(b.info[n].pivot); for (const g of b.parts.get(n)) g.translate(0, -.09, .3); } grow(b, M_TANK);
+    /* ZU-23-2: three-armed base bolted to the deck, two round side plates, both guns close together in one cradle, a box outside each plate that
+       tilts with the guns, aimer and sight on the left */
+    const D = 1.075, T = 1.69, Z = -1.55;
+    for (const a of [1.05, -1.05, PI]) { const X = Math.sin(a), W = Math.cos(a); bar(b, [X * .3, D + .09, Z + W * .3], [X * .92, D + .06, Z + W * .92], .055, 'p', 8); b.cyl(.14, .03, X * .92, D + .015, Z + W * .92, 'd', { seg: 14 }); b.cyl(.03, .2, X * .92, D + .11, Z + W * .92, 'm', { seg: 8 }); }
+    lat(b, [[.001, 0], [.46, 0], [.46, .1], [.38, .13], [.001, .13]], 0, D, Z, 'p', { axis: 'y', seg: 24 });
+    b.part('turret', [0, D + .13, Z]);
+    lat(b, [[.001, 0], [.4, 0], [.4, .05], [.001, .05]], 0, D + .13, Z, 'd', { axis: 'y', seg: 24 });
+    b.sym(s => {
+      cv2(b, [[.17, D + .17, Z + .26], [.23, D + .17, Z + .26], [.17, D + .17, Z - .3], [.23, D + .17, Z - .3], [.17, T, Z + .12], [.23, T, Z + .12], [.17, T, Z - .16], [.23, T, Z - .16]].map(q => [q[0] * s, q[1], q[2]]), 'p', { bv: .015 });
+      for (const [r, w] of [[.25, .05], [.19, .066], [.08, .1]]) b.cyl(r, w, s * .215, T, Z, r > .2 ? 'p' : 'd', { rz: HP, seg: 24 });
+      bar(b, [s * .22, D + .2, Z - .22], [s * .42, D + .26, Z - .52], .03, 'd'); b.box(.36, .05, .32, s * .42, D + .29, Z - .56, 'k', { bevel: .018 }); b.box(.34, .2, .04, s * .42, D + .5, Z - .76, 'k', { rx: -.15, bevel: .015 }); b.sym(k => bar(b, [s * .42 + k * .15, D + .28, Z - .7], [s * .42 + k * .15, D + .44, Z - .76], .014, 'd', 5));
+    });
+    bar(b, [.25, T + .1, Z - .08], [.34, T + .36, Z - .16], .028, 'p'); b.box(.16, .2, .24, .36, T + .45, Z - .16, 'd', { bevel: .02 }); b.box(.09, .1, .02, .36, T + .48, Z - .035, SENS, { bevel: 0 }); b.cyl(.03, .1, .36, T + .42, Z - .32, 'k', { rx: HP, seg: 8 }); b.torus(.1, .014, .3, T - .02, Z - .3, 'm', { seg: 14 });
+    sitter(b, .42, D + .34, Z - .56, 0x6a5a3c, 0x58502f, [.34, .4], { hat: SACK });
+    b.part('barrel', [0, T, Z], 'turret');
+    const up = lean(b, -.6, T, Z, () => {
+      b.cyl(.05, .5, 0, T, Z, 'm', { rz: HP, seg: 10 }); b.box(.3, .13, .82, 0, T - .1, Z + .04, 'p', { bevel: .025 }); bar(b, [0, T - .1, Z + .4], [0, T - .07, Z + 1.42], .045, 'p', 8);
+      b.box(.27, .06, .05, 0, T - .02, Z + 1.42, 'd', { bevel: .01 });
+      b.sym(s => {
+        const x = s * .085; b.box(.12, .15, .74, x, T + .02, Z - .12, GUNM, { bevel: .02 }); b.box(.05, .05, .2, x, T + .11, Z - .3, 'k', { bevel: .01 });
+        lat(b, [[.04, .24], [.04, .62], [.03, .66], [.024, 1.8], [.03, 1.83], [.042, 1.87], [.046, 2.1], [.034, 2.1], [.03, 2.0], [.001, 2.0]], x, T, Z, GUNM, { seg: 12 });
+        b.box(.045, .05, .34, x + s * .012, T + .052, Z + .84, CRATE, { bevel: .012 }); b.tube([[x + s * .02, T, Z + 1.16], [x + s * .1, T, Z + 1.18], [x + s * .1, T, Z + 1.38], [x + s * .02, T, Z + 1.4]], .009, 'd', { seg: 5, n: 8, tension: .2 });
+        b.box(.32, .32, .42, s * .44, T - .02, Z + .02, OLV, { bevel: .025 }); b.box(.34, .03, .44, s * .44, T + .15, Z + .02, 'd', { bevel: .01 }); b.box(.1, .1, .16, s * .27, T, Z, 'd', { bevel: .015 });
+      });
+    }); b.meta.muzzle = up([.085, T, Z + 2.12]); b.meta.muzzle2 = up([-.085, T, Z + 2.12]); b.meta.recoil = .06; b.meta.mh = 3.0; grow(b, M_TANK);
   },
   /* car bomb: the hauler's body gone to rust, bed crammed with drums and bottles under straps, wires run to the cab */
   vbied2(b) {
