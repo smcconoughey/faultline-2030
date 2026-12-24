@@ -263,7 +263,7 @@ impl LanForm {
 }
 
 /// The menu's battles, played ahead by `examples/menuscenes.rs`.
-const DEMOS: [(&str, &[Faction], &[u8]); 5] = {
+const DEMOS: [(&str, &[Faction], &[u8]); 6] = {
     use Faction::*;
     [
         ("crossroads", &[Coalition, Russia, Uk, Korea], include_bytes!("../assets/menu/crossroads.json.gz")),
@@ -271,6 +271,7 @@ const DEMOS: [(&str, &[Faction], &[u8]); 5] = {
         ("whiteout", &[Russia, Coalition, Korea, Uk], include_bytes!("../assets/menu/whiteout.json.gz")),
         ("atoll", &[Meridian, Coalition, Russia, Korea], include_bytes!("../assets/menu/atoll.json.gz")),
         ("slagworks", &[Uk, Russia, Meridian, Coalition], include_bytes!("../assets/menu/slagworks.json.gz")),
+        ("sanfrancisco", &[Coalition, Russia, Uk, Meridian, Korea], include_bytes!("../assets/menu/sanfrancisco.json.gz")),
     ]
 };
 
