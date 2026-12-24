@@ -121,10 +121,11 @@ static DEFS: [Def; N] = [
     d(A::Group(7), "group_7", "Group 7", k(Key::Num7)),
     d(A::Group(8), "group_8", "Group 8", k(Key::Num8)),
     d(A::Group(9), "group_9", "Group 9", k(Key::Num9)),
-    d(A::Fold, "fold_console", "Fold the console away", k(Key::K)),
     d(A::QuickSave, "quick_save", "Quick save", c(Key::S)),
     d(A::QuickLoad, "quick_load", "Quick load", c(Key::L)),
     d(A::Perf, "show_performance", "Show frame rate", k(Key::F10)),
+    // Last, so that a key someone had put on another action stays with it.
+    d(A::Fold, "fold_console", "Fold the console away", k(Key::K)),
 ];
 
 /// Sections of the Controls page: title and how many of `DEFS` each takes.
