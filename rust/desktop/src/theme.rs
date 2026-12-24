@@ -246,22 +246,27 @@ pub struct Sizes {
     pub u: f32,
     pub gap: f32,
     pub bar: f32,
+    /// Side of the minimap, and width of the selection card.
+    pub mini: f32,
+    pub info: f32,
     pub portrait: bool,
 }
 pub fn sizes(width: f32) -> Sizes {
-    let (u, gap) = if width >= 1900.0 {
-        (76.0, 5.0)
+    let (u, gap, mini, info) = if width >= 1900.0 {
+        (76.0, 5.0, 220.0, 470.0)
     } else if width <= 1240.0 {
-        (52.0, 4.0)
+        (52.0, 4.0, 150.0, 290.0)
     } else if width <= 1500.0 {
-        (60.0, 5.0)
+        (60.0, 5.0, 178.0, 370.0)
     } else {
-        (66.0, 5.0)
+        (66.0, 5.0, 196.0, 420.0)
     };
     Sizes {
         u,
         gap,
         bar: 2.0 * u + gap + 16.0,
+        mini,
+        info,
         portrait: width > 1240.0,
     }
 }
@@ -277,6 +282,8 @@ pub struct Txt {
     pub upper: bool,
     pub max_width: f32,
     pub rows: usize,
+    /// Rows centred under each other.
+    pub centred: bool,
 }
 pub fn txt(text: &str, font: FontId, color: Color32) -> Txt {
     Txt {
@@ -287,6 +294,7 @@ pub fn txt(text: &str, font: FontId, color: Color32) -> Txt {
         upper: false,
         max_width: f32::INFINITY,
         rows: 1,
+        centred: false,
     }
 }
 impl Txt {
@@ -339,6 +347,9 @@ impl Txt {
             break_anywhere: false,
             overflow_character: Some('…'),
         };
+        if self.centred {
+            job.halign = egui::Align::Center;
+        }
         ctx.fonts_mut(|f| f.layout_job(job))
     }
     /// Paint at `pos` aligned by `align`; returns the rect it covers.
@@ -351,7 +362,8 @@ impl Txt {
             size.x -= self.spacing * self.font.size;
         }
         let r = align.anchor_size(pos, size);
-        p.galley(r.min, g, self.color);
+        // A centred galley is laid out around its own zero.
+        p.galley(r.min - g.rect.min.to_vec2(), g, self.color);
         r
     }
     pub fn size(&self, ctx: &egui::Context) -> Vec2 {
@@ -362,22 +374,20 @@ impl Txt {
         s
     }
 }
-/// A caption for a button or tile `w` wide, wrapped to two lines: the
-/// size steps down (to 80% at most) until its longest word fits, so a name
-/// like "Switchblade 600" is never split inside a word.
+/// A caption for a button or tile `w` wide: two lines, broken only at
+/// spaces. The type steps down a little so its longest word fits and nothing
+/// is cut; a name still too long for two lines gets a third.
 pub fn caption(text: &str, weight: W, size: f32, color: Color32, w: f32, ctx: &egui::Context) -> Txt {
-    let mut s = size;
+    let mut f = font(weight, size);
     loop {
-        let widest = text
-            .split_whitespace()
-            .map(|word| txt(word, font(weight, s), color).size(ctx).x)
-            .fold(0.0, f32::max);
-        // With a larger Text size the tiles stay the same size, so the
-        // caption may give back what the option added.
-        if widest <= w || s <= size * 0.8 / text_scale() {
-            return txt(text, font(weight, s), color).width(w).rows(2);
+        let widest = text.split_whitespace().map(|word| txt(word, f.clone(), color).size(ctx).x).fold(0.0, f32::max);
+        let rows = txt(text, f.clone(), color).width(w).rows(9).galley(ctx).rows.len();
+        if (widest <= w && (rows <= 2 || (rows == 3 && f.size <= 10.0))) || f.size <= 6.5 {
+            let mut t = txt(text, f, color).width(w).rows(rows.clamp(1, 3));
+            t.centred = true;
+            return t;
         }
-        s -= 0.5;
+        f.size -= 0.5;
     }
 }
 
@@ -632,16 +642,6 @@ pub fn tb_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> bool {
 }
 pub fn tb_width(ctx: &egui::Context, label: &str) -> f32 {
     txt(label, font(W::Regular, 11.0), TX).spaced(0.08).upper().size(ctx).x + 26.0
-}
-/// Money as the buttons show it: $950, $1.2k, $12.5k.
-pub fn money(c: i32) -> String {
-    if c < 1000 {
-        format!("${c}")
-    } else {
-        let k = (c as f64 / 1000.0 * 100.0).round() / 100.0;
-        let s = format!("{k}");
-        format!("${s}k")
-    }
 }
 /// 12,345
 pub fn thousands(v: i64) -> String {

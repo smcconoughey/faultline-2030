@@ -40,16 +40,18 @@ than strong: nothing they get raises damage or armor. What they have is
 judgment (`src/sim/fleet.rs`).
 **Weakness.** Power and bandwidth. A short grid halves both production and
 the network, jamming cuts robots off from the plan, and units never gain rank.
+Past the bandwidth cap the cheapest robots sit out strikes and only defend.
 
 | Domain | How it shows |
 | --- | --- |
-| Strike plan | New units join by themselves. The network scouts, picks a target it can beat, sends enough and no more, forms up out of range, attacks together and leaves when the fight turns. Damaged robots drive home, repair and return, unless the group is winning or the workshop itself is under attack. A raid on the headquarters calls back every strike that isn't going well. Shots are shared out so that they don't all go into one dying target. |
-| Attrition | Every unit of a type built makes the next 3% cheaper, to 15%. Bolt-Ms dive only on a target worth more than they cost, counting the ones that will be shot down on the way. |
-| Land | Ripsaw M5 packs instead of tanks, CODiAQ quadrupeds, CAML launchers, Pulsar jammers, Roadrunner interceptors, ULTRAs that repair the group. |
+| Strike plan | New units join by themselves. The network scouts, picks a target it can beat, sends enough and no more, forms up out of range, attacks together and leaves when the fight turns. A base too well defended to storm is shelled by CAMLs from out of its reach until the odds turn. Damaged robots drive home, repair and return, unless the group is winning or the workshop itself is under attack. A raid on the headquarters calls back every strike that isn't going well. Shots are shared out so that they don't all go into one dying target. |
+| Attrition | Every unit of a type built makes the next 3% cheaper, to 15%. Bolt-Ms go for a tank when the trade is about even, and for anything else only when it is worth more than they cost, counting the ones that will be shot down on the way. |
+| Land | Ripsaw M5 packs instead of tanks, CODiAQ quadrupeds, CAML launchers (four rockets for soft targets, one heavy missile for a tank or a building), Pulsar jammers, Roadrunner interceptors, ULTRAs that repair the group. |
 | Optimus | Built at the Robotics Factory, not a barracks. Goes wherever infantry can, captures oil sites, nests in buildings and trenches with the best view and moves on before they fall. Takes one kit: Javelin, Sapper or Signals. |
-| Air | YFQ-44A Fury and Altius as before, plus the X-BAT, which needs no pad, and U-Hawk haulers. |
+| Air | YFQ-44A Fury and Altius, plus the X-BAT, which needs no pad, and U-Hawk haulers. They fight enemy aircraft over the base and the strike group. Ground air defenses keep them away until there are two Furies ready for each missile site; those go in together and hit the sites first. The X-BAT's infrared search finds stealth jets. A direct order takes a drone off the strike plan and it flies what it is told; a Fury rejoins the plan when it lands to rearm. |
+| Home defense | Any robot or aircraft standing idle near the base answers a raid, whether or not it is on the strike plan, then goes back to its post. Roadrunners spread out over the reactors, data centers and factories. |
 | Sea | No crews afloat either. Corsair packs scout and swarm, the Marauder fires containerized missiles from behind them, the Dive-XL lies in wait with Copperhead torpedoes, and the ALPV lands Optimus squads almost unseen. Ships get their own strike plan: at least two together, and only against what they can reach from the water. |
-| Power | Reactors upgraded where they stand (8, 16, 30 power), solar farms (3 each), and data centers instead of supply drops: cash and bandwidth for 5 power each. |
+| Power | Reactors upgraded where they stand (8, 16, 30 power), solar farms (3 each), and data centers instead of supply drops: cash and bandwidth for 5 power each, or 12 as a Compute Campus that earns two and a half times as much. Short of power they slow down instead of stopping. |
 | Powers | Firmware Push, Barracuda Salvo, Arsenal Drop. |
 
 Some liberties. The Army halted the Robotic Combat Vehicle program in 2025;
@@ -197,6 +199,7 @@ or a shot drops it. France (hidden, not on the faction lists) has no army, so no
 * Breaking Defense, Army halts the Robotic Combat Vehicle award: https://breakingdefense.com/2025/05/army-to-cancel-planned-robotic-combat-vehicle-award-pause-howitzer-competition-sources/
 * TWZ, the rise of X-BAT: https://www.twz.com/air/the-rise-of-x-bat
 * US Army, Common Autonomous Multi-Domain Launcher: https://www.army.mil/article/294997/army_selects_systems_integration_partner_for_multi_domain_launcher
+* US Army, the launcher's sizes and what they fire: https://www.army.mil/article/287739/army_developing_new_iterations_of_autonomous_missile_launcher
 * Lockheed Martin, U-Hawk: https://lockheedmartin.com/uhawk
 * Defense News, Anduril Pulsar: https://www.defensenews.com/industry/techwatch/2024/05/06/anduril-touts-pulsar-jammers-that-rapidly-adapt-to-changing-threats/
 * TWZ, Bolt-M: https://www.twz.com/uncategorized/inside-andurils-bolt-m-kamikaze-drone-program

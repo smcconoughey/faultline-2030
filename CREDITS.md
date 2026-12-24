@@ -1,6 +1,6 @@
 # Photo credits
 
-Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release.
+Unit, building and power portraits are cropped from photographs on Wikimedia Commons, except the DragonFire portrait, which comes from GOV.UK. Each is labeled there as public domain or CC BY; the license and credit below are copied from the Commons page and were not independently verified. Re-check before any public release. Alpha stand-ins from press pictures are listed separately in `rust/desktop/assets/portraits/PLACEHOLDERS.md`.
 
 | Portrait | File on Commons | License | Credit |
 |---|---|---|---|

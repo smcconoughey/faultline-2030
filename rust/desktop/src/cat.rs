@@ -220,6 +220,9 @@ pub fn stat_line(d: &Value) -> String {
         p.push(format!("{} {}{}", weapon_type(s(w, "type")), n(w, "dmg"), burst));
         p.push(format!("Range {}", n(w, "range")));
     }
+    if n(&d["w2"], "hard") > 0.0 {
+        p.push(format!("Heavy missile {}", n(&d["w2"], "dmg")));
+    }
     if n(d, "speed") > 0.0 {
         p.push(format!("Speed {}", n(d, "speed")));
     }
