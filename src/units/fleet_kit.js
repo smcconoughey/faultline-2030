@@ -32,6 +32,22 @@ export function skin(b, G, col, o = {}) {
   b._add(toCreasedNormals(g, o.crease ?? .5), col, 0, 0, 0, 1, 1, 1);
 }
 
+/* skin with blotches of other colours on top. layers: [colour, threshold, seed]; the pattern lives in space, so it runs on from panel to panel */
+const cloud = ([x, y, z], s) => Math.sin(.52 * z + 1.5 * Math.sin(.6 * y + s) + s * 1.7) * Math.cos(.62 * y + .9 * Math.sin(.37 * z + s * 2.3) + .3 * x) + .55 * Math.sin(.8 * x + .31 * z + s);
+export function camo(b, G, base, layers, o = {}) {
+  skin(b, G, base, o); const mix = (p, q, t) => p.map((v, i) => lerp(v, q[i], t)), dist = (p, q) => Math.hypot(...p.map((v, i) => v - q[i])), st = o.step || .8;
+  layers.forEach(([col, cut, seed], n) => {
+    const pos = [], tri = T => { const v = T.map(p => cloud(p.at, seed) - cut), R = []; for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; if (v[i] > 0) R.push(T[i].p); if (v[i] > 0 !== v[j] > 0) R.push(mix(T[i].p, T[j].p, v[i] / (v[i] - v[j]))); } for (let i = 1; i < R.length - 1; i++) pos.push(...R[0], ...R[i], ...R[i + 1]); };
+    for (let i = 0; i < G.length - 1; i++) for (let j = 0; j < G[i].length - 1; j++) {
+      const p = G[i][j], q = G[i + 1][j], r = G[i + 1][j + 1], s = G[i][j + 1], u = r.map((v, k) => v - p[k]), w = q.map((v, k) => v - s[k]), N = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...N); if (l < 1e-6) continue;
+      const k = (o.flip ? -.03 : .03) * (n + 1) / l, a = Math.max(1, Math.ceil(Math.max(dist(p, q), dist(s, r)) / st)), e = Math.max(1, Math.ceil(Math.max(dist(p, s), dist(q, r)) / st));
+      const P = (f, g) => { const at = mix(mix(p, q, f / a), mix(s, r, f / a), g / e); return { at, p: at.map((v, m) => v + N[m] * k) }; };
+      for (let f = 0; f < a; f++) for (let g = 0; g < e; g++) { const A = P(f, g), B = P(f + 1, g), C = P(f + 1, g + 1), D = P(f, g + 1); if (o.flip) { tri([A, B, C]); tri([A, C, D]); } else { tri([A, C, B]); tri([A, D, C]); } }
+    }
+    if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); b._add(toCreasedNormals(g, .5), col, 0, 0, 0, 1, 1, 1);
+  });
+}
+
 /* ------------------------------------------------------------- hull */
 /* o: L; deck and wl half-breadths, sheer height and flare exponent as curves over 0 (stern) .. 1 (stem); rake: how far the stem at the
    waterline sits behind the stem head (o.stem bends it), tr the same for the transom; d draught; boot: [height, colour], foul colour;
