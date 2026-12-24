@@ -194,7 +194,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow).x);
   let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
-  let radius = 1.95 * (1.0 + 1.6 * g.fine.y) * texel;
+  let radius = 1.95 * (1.0 + 0.7 * g.fine.y) * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
   var d = vec2(cos(rot), sin(rot));
   var s = textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (radius * 0.2041241), z);
@@ -214,8 +214,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     let sh_f = shadow_far(wp, n, frag_xy);
     sh_near = mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
   }
-  // The moon behind thin cloud casts soft, shallow shadows.
-  return mix(sh_near, 1.0, 0.58 * g.fine.y);
+  return mix(sh_near, 1.0, 0.12 * g.fine.y);
 }
 
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
@@ -418,7 +417,7 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * SUN * ndl * sh;
   var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
-  fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.92;
+  fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.66;
   col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
   let r = reflect(-v, n);
   let fr = pow(1.0 - ndv, 5.0);
@@ -1195,6 +1194,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
     albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
+  albedo = mix(dusk(albedo), albedo, 0.75 * i.mat.x);
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
@@ -1208,19 +1208,13 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   if (fine) {
     c = shade_fine(albedo, n, v, rough, metal, fin.coat * (1.0 - du), sh);
   } else {
-    c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
+    c = shade(albedo, n, v, rough, metal, mix(0.66, 0.85, metal), sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the paint is dark: a green hull on grass.
   if (mode < 0.5) {
-    c *= 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1);
+    c *= 1.1 + 0.12 * g.fine.y;
   }
-  // The moon's blue is taken back on hulls and on a side's paint, or everybody
-  // leans to blue. Only that paint keeps all its colour.
-  let hull = f32(mode < 0.5);
-  let owned = select(hull, i.mat.x, mode > 2.5 && mode < 3.5);
-  c *= mix(vec3(1.0), vec3(1.18, 1.0, 0.72), owned * g.fine.y);
-  c = mix(c, vec3(lumi(c)), 0.4 * hull * (1.0 - i.mat.x) * g.fine.y);
   fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
@@ -1339,7 +1333,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
-    c += rim * g.env_top.rgb * 0.12 * (0.3 + 0.5 * albedo) * p_open;
+    c += rim * g.env_top.rgb * 0.07 * (0.3 + 0.5 * albedo) * p_open;
   }
   // Units (dust.w < 0) carry their side's colour on their outline: a
   // team-coloured rim light that separates the hull from the ground and
