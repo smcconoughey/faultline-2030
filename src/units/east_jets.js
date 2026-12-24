@@ -20,8 +20,8 @@ export const hull = (z0, o) => { const D = {}; for (const k of ['u', 'l', 'c', '
 const cuts = (H, s0, s1, step) => { const q = [s0, s1, ...H.D.w.map(k => k[0])]; for (let s = s0 + step; s < s1; s += step) q.push(s); return q.filter(s => s >= s0 && s <= s1).sort((a, c) => a - c).filter((s, i, a) => !i || s - a[i - 1] > .02 || s === s1); };
 export const body = (b, H, s0, s1, col, step = .6) => b.loft(cuts(H, s0, s1, step).map(s => { const q = H.at(s); return { at: H.z0 - s, pts: lens(q.w * 2, q.u, q.l, Y + q.c, q.e, q.f, 0, N) }; }), 0, 0, 0, col, { crease: .9 });
 /* paint on such a body: edge(s) gives the two section angles, HP is the top */
-export const paint = (b, H, s0, s1, edge, col, d = .014, step = .5) => b.loft(cuts(H, s0, s1, step).map(s => {
-  const q = H.at(s), [a0, a1] = edge(s), up = [], dn = [], m = 9; for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m, c = Math.cos(a), n = Math.sin(a), e = 2 / (n >= 0 ? q.e : q.f), P = k => [Math.sign(c) * Math.abs(c) ** e * (q.w + k), Y + q.c + Math.sign(n) * Math.abs(n) ** e * ((n >= 0 ? q.u : q.l) + k)]; up.push(P(d)); dn.push(P(-.03)); } return { at: H.z0 - s, pts: up.concat(dn.reverse()) };
+export const paint = (b, H, s0, s1, edge, col, d = .014, step = .5, m = 9) => b.loft(cuts(H, s0, s1, step).map(s => {
+  const q = H.at(s), [a0, a1] = edge(s), up = [], dn = []; for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m, c = Math.cos(a), n = Math.sin(a), e = 2 / (n >= 0 ? q.e : q.f), P = k => [Math.sign(c) * Math.abs(c) ** e * (q.w + k), Y + q.c + Math.sign(n) * Math.abs(n) ** e * ((n >= 0 ? q.u : q.l) + k)]; up.push(P(d)); dn.push(P(-.03)); } return { at: H.z0 - s, pts: up.concat(dn.reverse()) };
 }), 0, 0, 0, col, { crease: .9 });
 /* wing sections from [half span, height, leading edge, trailing edge, thickness] */
 export const panel = (z0, s, rows) => rows.map(([x, y, a, c, t = .042]) => ({ x: s * x, y: Y + y, z: z0 - a, c: c - a, t }));
