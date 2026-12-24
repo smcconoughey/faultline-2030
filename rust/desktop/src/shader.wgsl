@@ -421,7 +421,10 @@ fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, a
   let q = select(select(p.xy, p.xz, sy), p.zy, sx);
   let near = clamp(1.0 - px / 0.0035, 0.0, 1.0);
   let mid = clamp(1.0 - px / 0.02, 0.0, 1.0);
-  let blot = fb3(p * 1.7 + 4.0) - 0.5;
+  var blot = 0.0;
+  if (kind != 17u && kind != 18u && kind != 20u && kind < 22u) {
+    blot = fb3(p * 1.7 + 4.0) - 0.5;
+  }
   switch (kind) {
     // Satin metallic paint: fine flake under a light coat.
     case 15u: {
@@ -482,9 +485,15 @@ fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, a
     }
     // Matt military coat: orange-peel, scuffs, a little sun fade.
     default: {
-      let gr = vn3(p * 340.0) - 0.5;
+      var gr = 0.0;
+      if (near > 0.0) {
+        gr = vn3(p * 340.0) - 0.5;
+      }
       let fade = smoothstep(0.35, 0.8, fb3(p * 0.9 + 9.0));
-      let scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+      var scuff = 0.0;
+      if (mid > 0.0) {
+        scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+      }
       o.col = mix(c0 * (0.9 + 0.22 * fade + gr * 0.1 * near), vec3(0.3, 0.3, 0.27), scuff * 0.22);
       o.rough = clamp(rough0 + gr * 0.12 * near + scuff * 0.1, 0.2, 1.0);
       o.bump = vec3(gr * 0.05 * near);
@@ -844,16 +853,20 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // The deck laid at the height reached.
   let deck = site && i.w.y > i.team.w - 0.02;
   var diff = srgb_dec(i.col.rgb);
-  let camo = camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb);
-  var tn = mix(vec3(1.0), camo, i.mat.y);
+  // Patterns made of noise are dear: worked out only where they are painted.
+  var tn = vec3(1.0);
   if (abs(i.mat.y - 0.5) < 0.01) {
     tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
+  } else if (i.mat.y > 0.0) {
+    tn = mix(tn, camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb), i.mat.y);
   }
   // Team paint: flat, brushed on by hand and bleached by the sun.
-  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, select(0.86, 0.76, mode > 2.5 && mode < 3.5));
-  let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
-  let tpaint = mix(t_base * 0.62, mix(t_base, vec3(lumi(t_base) + 0.03), 0.3) * 0.95, worn);
-  tn = mix(tn, tpaint, i.mat.x);
+  if (i.mat.x > 0.0) {
+    let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, select(0.86, 0.76, mode > 2.5 && mode < 3.5));
+    let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
+    let tpaint = mix(t_base * 0.62, mix(t_base, vec3(lumi(t_base) + 0.03), 0.3) * 0.95, worn);
+    tn = mix(tn, tpaint, i.mat.x);
+  }
   var skc = vec3(1.0);
   if (i.kind == 1u) {
     let s4 = textureSampleGrad(t_skin, s_clamp, suv, duvx, duvy);
@@ -900,8 +913,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   let wr = vn3(i.obj * 7.0) * 0.5 + vn3(i.obj * 23.0) * 0.5;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
-  let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
-  var base = diff * tn * skc * i.tint.rgb * (0.85 + 0.28 * wr) * (1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y);
+  var base = diff * tn * skc * i.tint.rgb * (0.85 + 0.28 * wr);
+  if (soft * i.mat.y > 0.0) {
+    let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
+    base *= 1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y;
+  }
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   var an = abs(i.on);
@@ -968,7 +984,10 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
   let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
-  let du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  var du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
+  if (du > 0.0) {
+    du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  }
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
@@ -1007,8 +1026,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     }
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
-    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6
-      + built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y) * smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0)), 0.0, 0.85);
+    var roof = built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y);
+    if (roof > 0.0) {
+      roof *= smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0));
+    }
+    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
@@ -1018,8 +1040,14 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let kind = g.cover.x;
     let amt = g.cover.y;
     let flat_up = smoothstep(0.32, 0.82, wn.y);
-    let lying = fb3(i.w.xyz * 0.55 + 3.0);
-    let foot = smoothstep(1.2, 0.0, i.obj.y) * (0.5 + 0.75 * fb3(i.w.xyz * 0.9));
+    var foot = smoothstep(1.2, 0.0, i.obj.y);
+    if (foot > 0.0) {
+      foot *= 0.5 + 0.75 * fb3(i.w.xyz * 0.9);
+    }
+    var lying = 0.5;
+    if (flat_up + foot > 0.0) {
+      lying = fb3(i.w.xyz * 0.55 + 3.0);
+    }
     if (kind < 1.5) {
       let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
