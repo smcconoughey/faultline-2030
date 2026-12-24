@@ -396,7 +396,11 @@ impl Game {
             inf: bool,
             /// A supply truck at work: longer than its circle, so it keeps more room.
             haul: bool,
+            /// Standing there to load or unload.
+            busy: bool,
             moving: bool,
+            /// Not driving this tick: parked, or firing from where it stands.
+            still: bool,
             /// How far it drives in a tick.
             step: i64,
             /// Heading while moving, thousandths (0, 0 when not known).
@@ -440,7 +444,9 @@ impl Game {
                 sea: naval::is_naval(e),
                 inf: e.spec.class == UnitClass::Infantry,
                 haul: matches!(e.order, Order::Haul { .. }),
+                busy: matches!(e.order, Order::Haul { phase: HaulPhase::Loading | HaulPhase::Unloading, .. }),
                 moving: travelling(&e.order) || !e.path.is_empty(),
+                still: before.get(&e.id).is_some_and(|b| (b.x, b.z) == (e.x, e.z)) || !travelling(&e.order) && e.path.is_empty(),
                 step: i64::from(e.spec.speed_milli) / TICKS_PER_SECOND as i64,
                 hx: 0,
                 hz: 0,
@@ -608,8 +614,13 @@ impl Game {
                                 1100
                             } else if u.inf {
                                 920
+                            } else if u.busy && o.busy {
+                                2100
                             } else if u.haul && o.haul {
-                                1500
+                                1600
+                            } else if u.still && o.still && !o.inf && !u.sea {
+                                // Standing: room for their length, whichever way they face.
+                                1550
                             } else {
                                 1150
                             }
@@ -620,7 +631,7 @@ impl Game {
                         let l = isqrt(d2 as u64) as i64;
                         // Two friends walking the same way only ease apart; a hard
                         // shove each tick sets the pack swirling.
-                        let f = if same_way {
+                        let f = if same_way || u.moving && u.still {
                             200
                         } else if u.moving && !o.moving {
                             250
@@ -800,7 +811,8 @@ impl Game {
                         && o.spec.class != UnitClass::Aircraft
                         && naval::is_naval(o) == naval::is_naval(e)
                         && {
-                            let lim = (r + radius(o)) * 9 / 10;
+                            let cars = e.spec.class != UnitClass::Infantry && o.spec.class != UnitClass::Infantry;
+                            let lim = (r + radius(o)) * if cars { 15 } else { 9 } / 10;
                             (i64::from(o.x - hx)).pow(2) + (i64::from(o.z - hz)).pow(2) < lim * lim
                         }
                 })
