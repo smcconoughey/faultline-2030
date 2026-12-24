@@ -809,7 +809,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Each pour leaves its line.
   let pour = (0.5 - abs(fract(i.w.y / 0.6) - 0.5)) * 0.6;
   c *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.06 + px, pour)) * smoothstep(0.3, 0.08, px);
-  let kerb = 1.0 - smoothstep(0.1, 0.18 + px, under);
+  // Along the walls only: a slab just poured lies all within a kerb's height.
+  let kerb = (1.0 - smoothstep(0.1, 0.18 + px, under)) * (1.0 - smoothstep(0.4, 0.8, abs(normalize(i.n).y)));
   c = mix(c, vec3(0.66, 0.63, 0.57), kerb);
   return vec4(c, 1.0 - smoothstep(0.35, 1.2, under));
 }
