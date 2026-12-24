@@ -67,8 +67,7 @@ pub struct Views<'a> {
     refl: Option<Planes>,
     shore: &'a Shore,
     sun: Vec3,
-    /// Lowest ground: shadows end there.
-    floor: f32,
+    floor: &'a Floor,
     eye: Vec3,
     /// Pixels per metre, one metre from the eye.
     px: f32,
@@ -77,13 +76,47 @@ pub struct Views<'a> {
     texel: [f32; 2],
 }
 
+/// Lowest ground: shadows end there.
+pub struct Floor {
+    half: f32,
+    /// Tiles along the map, and metres along a tile.
+    per: usize,
+    side: f32,
+    /// On the whole map, and under each terrain tile.
+    all: f32,
+    low: Vec<f32>,
+}
+
+impl Floor {
+    /// For the heights of `sn` x `sn` cells of `cell` metres.
+    pub fn new(hts: &[f32], sn: usize, cell: f32) -> Self {
+        let per = sn.div_ceil(TILE);
+        let mut low = vec![0.0f32; per * per];
+        for (t, low) in low.iter_mut().enumerate() {
+            let (tx, tz) = (t % per * TILE, t / per * TILE);
+            let rows = (tz..=(tz + TILE).min(sn)).flat_map(|z| &hts[z * (sn + 1) + tx..=z * (sn + 1) + (tx + TILE).min(sn)]);
+            *low = rows.copied().fold(f32::MAX, f32::min) - 1.0;
+        }
+        let all = low.iter().copied().fold(0.0, f32::min);
+        Self { half: sn as f32 * cell * 0.5, per, side: TILE as f32 * cell, all, low }
+    }
+    /// The lowest between two corners.
+    fn under(&self, a: Vec3, b: Vec3) -> f32 {
+        if a.x.min(a.z) < -self.half || b.x.max(b.z) > self.half {
+            return self.all;
+        }
+        let at = |v: f32| (((v + self.half) / self.side) as usize).min(self.per - 1);
+        (at(a.z)..=at(b.z)).flat_map(|z| &self.low[z * self.per + at(a.x)..=z * self.per + at(b.x)]).copied().fold(f32::MAX, f32::min)
+    }
+}
+
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
 impl<'a> Views<'a> {
     /// `near` and `far`: each shadow map's matrix and texel size in metres.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: f32, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>, shore: &'a Shore) -> Self {
+    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: &'a Floor, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>, shore: &'a Shore) -> Self {
         Self {
             main: planes(vp),
             near: near.map(|n| planes(&n.0)),
@@ -104,9 +137,11 @@ impl<'a> Views<'a> {
     pub fn no_reflection(&mut self) {
         self.refl = None;
     }
-    /// Whether the shadow of `b`, down to the lowest ground, can fall in view.
+    /// Whether the shadow of `b`, down to the lowest ground under it, can fall in view.
     fn shades(&self, b: &Bounds) -> bool {
-        let down = b.c - self.sun * ((b.c.y + b.h.y + b.r - self.floor).max(0.0) / self.sun.y.max(0.1));
+        let fall = |floor: f32| b.c - self.sun * ((b.c.y + b.h.y + b.r - floor).max(0.0) / self.sun.y.max(0.1));
+        let (end, wide) = (fall(self.floor.all), b.h + b.r + SPILL);
+        let down = fall(self.floor.under(b.c.min(end) - wide, b.c.max(end) + wide));
         let hits = |ps: &Planes| {
             ps.iter().all(|p| {
                 let n = p.truncate();

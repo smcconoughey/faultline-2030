@@ -290,8 +290,7 @@ struct MapRes {
     lawn: crate::lawn::Lawn,
     /// Trees, rocks and clutter: one instance buffer, drawn by patches.
     scenery: Option<(wgpu::Buffer, Vec<cull::Patch>)>,
-    /// Lowest ground on the map.
-    floor: f32,
+    floor: cull::Floor,
     /// Static warm streetlamp luminaire positions `(x, y, z, radius)` from world dressing.
     lamps: Vec<[f32; 4]>,
     /// Painted street light, on maps set at night.
@@ -2068,7 +2067,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let scenery = (!live.insts.is_empty()).then(|| {
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
-    let floor = live.hts.iter().copied().fold(0.0, f32::min) - 1.0;
+    let floor = cull::Floor::new(&live.fine, sn, scs);
     MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
 }
 
@@ -2332,7 +2331,9 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             let sv = map.world.n * live.sub + 1;
             let scs = 2.0 / live.sub as f32;
             let sculpted = sculpt_heights(&map.world, &hts, live.sub);
-            let verts = terrain_verts_grid(&lifted(&live.dug, &sculpted, 0..sv, sv, half), 0..sv, sv, half, scs);
+            let drawn = lifted(&live.dug, &sculpted, 0..sv, sv, half);
+            map.floor = cull::Floor::new(&drawn, sv - 1, scs);
+            let verts = terrain_verts_grid(&drawn, 0..sv, sv, half, scs);
             queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
             let texels = height_ao_texels(&map.world, &sculpted, sv, scs);
             queue.write_texture(
@@ -2610,7 +2611,7 @@ impl CallbackTrait for Frame {
             size[1] as f32,
             LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 },
             sun,
-            map.floor,
+            &map.floor,
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
             far_due.then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
             (!low && map.has_water).then_some(vp_unjit * m_refl),
