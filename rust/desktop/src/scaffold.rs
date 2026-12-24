@@ -21,7 +21,7 @@ const RISING: f32 = 3.25;
 const PROP: f32 = 2.0;
 
 pub fn add_models(out: &mut Models) {
-    // One bay, one lift: two standards, a ledger, a guard rail, a brace.
+    // One bay, one lift: two standards and a ledger. Braces only make it busy.
     let mut m = Mesh::default();
     const TUBE: u32 = 0xa9aca8;
     let mut bar = |a: Vec3, b: Vec3, r: f32| {
@@ -38,7 +38,6 @@ pub fn add_models(out: &mut Models) {
     bar(at(0.0, 0.0, 1.0), at(0.0, 1.0, 1.0), 0.055);
     bar(at(0.0, 0.0, 0.1), at(0.0, 1.0, 0.1), 0.045);
     bar(at(0.0, 1.0, 1.0), at(1.0, 1.0, 1.0), 0.045);
-    bar(at(0.0, 0.0, 1.0), at(1.0, 1.0, 1.0), 0.03);
     m.into_model(out, FRAME);
 
     // The platform the crew stands on: boards, and netting hung outside it.
