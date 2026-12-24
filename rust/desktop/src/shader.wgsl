@@ -736,7 +736,7 @@ struct ModelOut {
     tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
   }
   // Team paint: flat, brushed on by hand and bleached by the sun.
-  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.8);
+  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, select(0.82, 0.66, mode > 2.5 && mode < 3.5));
   let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
   let tpaint = mix(t_base * 0.62, mix(t_base, vec3(lumi(t_base) + 0.03), 0.3) * 0.95, worn);
   tn = mix(tn, tpaint, i.mat.x);
@@ -880,7 +880,8 @@ struct ModelOut {
     }
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
-    let k = clamp(wall * smoothstep(0.45, 0.8, run) * mix(0.3, 0.55, built) + low * wall * 0.35 + corner * 0.6, 0.0, 0.85);
+    let k = clamp(wall * smoothstep(0.45, 0.8, run) * mix(0.3, 0.55, built) + low * wall * 0.35 + corner * 0.6
+      + built * (1.0 - wall) * 0.42 * smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0)), 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
