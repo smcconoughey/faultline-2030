@@ -3339,7 +3339,6 @@ impl Game {
         }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
-        let mut laid_off = Vec::new();
         if self.tick % VISION_TICKS == 0 {
             self.update_detection();
             self.update_vision();
@@ -3646,16 +3645,16 @@ impl Game {
                                 phase = HaulPhase::ToDropoff;
                             } else if let Some(site) = selected {
                                 pile = Some(site.id);
-                                let (x, z, reach) = logistics::berth(entity, site.x, site.z, 4500, 5000, &snapshot);
-                                if distance_sq(entity.x, entity.z, x, z) <= reach.pow(2) {
+                                if distance_sq(entity.x, entity.z, site.x, site.z)
+                                    <= 5_000_i64.pow(2)
+                                {
                                     phase = HaulPhase::Loading;
                                     ticks_left = load_ticks(40);
                                 } else {
-                                    move_unit(entity, x, z, terrain, &blocked);
+                                    move_unit(entity, site.x, site.z, terrain, &blocked);
                                 }
                             } else {
                                 entity.order = Order::Idle;
-                                laid_off.push(entity.id);
                                 continue;
                             }
                         }
@@ -3707,13 +3706,13 @@ impl Game {
                                     .and_then(|id| catalog.building(id))
                                     .and_then(|b| b["r"].as_f64())
                                     .unwrap_or(4.0);
-                                let r = (radius * 1000.0) as i64;
-                                let (x, z, reach) = logistics::berth(entity, base.x, base.z, r + 3500, r + 4500, &snapshot);
-                                if distance_sq(entity.x, entity.z, x, z) <= reach.pow(2) {
+                                if distance_sq(entity.x, entity.z, base.x, base.z)
+                                    <= ((radius * 1000.0 + 4500.0) as i64).pow(2)
+                                {
                                     phase = HaulPhase::Unloading;
                                     ticks_left = load_ticks(25);
                                 } else {
-                                    move_unit(entity, x, z, terrain, &blocked);
+                                    move_unit(entity, base.x, base.z, terrain, &blocked);
                                 }
                             }
                         }
@@ -4348,7 +4347,6 @@ impl Game {
                 unit_id,
             });
         }
-        self.park_haulers(&laid_off);
         for event in haul_events {
             match event {
                 HaulEvent::Load { pile, amount } => {

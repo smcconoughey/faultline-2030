@@ -396,13 +396,7 @@ impl Game {
             inf: bool,
             /// A supply truck at work: longer than its circle, so it keeps more room.
             haul: bool,
-            /// Standing there to load or unload.
-            busy: bool,
             moving: bool,
-            /// Not driving this tick: parked, or firing from where it stands.
-            still: bool,
-            /// How far it drives in a tick.
-            step: i64,
             /// Heading while moving, thousandths (0, 0 when not known).
             hx: i64,
             hz: i64,
@@ -444,10 +438,7 @@ impl Game {
                 sea: naval::is_naval(e),
                 inf: e.spec.class == UnitClass::Infantry,
                 haul: matches!(e.order, Order::Haul { .. }),
-                busy: matches!(e.order, Order::Haul { phase: HaulPhase::Loading | HaulPhase::Unloading, .. }),
                 moving: travelling(&e.order) || !e.path.is_empty(),
-                still: before.get(&e.id).is_some_and(|b| (b.x, b.z) == (e.x, e.z)) || !travelling(&e.order) && e.path.is_empty(),
-                step: i64::from(e.spec.speed_milli) / TICKS_PER_SECOND as i64,
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
@@ -485,7 +476,6 @@ impl Game {
             let (bx, bz) = (u.x.div_euclid(B), u.z.div_euclid(B));
             let span = reach / B + 1;
             let (mut px, mut pz) = (0i64, 0i64);
-            let mut brake = 0i64;
             let mut crowd = false;
             let goal = self
                 .entities
@@ -548,16 +538,6 @@ impl Game {
                             && o.moving
                             && o.owner == u.owner
                             && (o.hx * u.hx + o.hz * u.hz) > 500_000;
-                        // Column: vehicles are twice as long as they are wide, so
-                        // whoever is behind eases off until there is a length between.
-                        if same_way && !u.air && !u.sea && !u.inf && !o.inf && !u.near_goal {
-                            let ahead = ((o.x - u.x) * u.hx + (o.z - u.z) * u.hz) / 1000;
-                            let lat = ((o.x - u.x) * u.hz - (o.z - u.z) * u.hx) / 1000;
-                            let want = (u.r + o.r) * 17 / 10;
-                            if ahead > 0 && ahead < want && lat.abs() * 10 < (u.r + o.r) * 7 {
-                                brake = brake.max((u.step * 9 / 10).min((want - ahead) / 3));
-                            }
-                        }
                         // Steering: someone just ahead of a moving unit. Sidestep
                         // around it instead of pushing straight into it.
                         if u.moving
@@ -614,13 +594,8 @@ impl Game {
                                 1100
                             } else if u.inf {
                                 920
-                            } else if u.busy && o.busy {
-                                2100
                             } else if u.haul && o.haul {
-                                1600
-                            } else if u.still && o.still && !o.inf && !u.sea {
-                                // Standing: room for their length, whichever way they face.
-                                1550
+                                1500
                             } else {
                                 1150
                             }
@@ -631,7 +606,7 @@ impl Game {
                         let l = isqrt(d2 as u64) as i64;
                         // Two friends walking the same way only ease apart; a hard
                         // shove each tick sets the pack swirling.
-                        let f = if same_way || u.moving && u.still {
+                        let f = if same_way {
                             200
                         } else if u.moving && !o.moving {
                             250
@@ -658,8 +633,6 @@ impl Game {
                     }
                 }
             }
-            px -= u.hx * brake / 1000;
-            pz -= u.hz * brake / 1000;
             if crowd && (self.tick + u64::from(u.id)) % 3 == 0 {
                 arrive.push(u.id);
             }
@@ -811,8 +784,7 @@ impl Game {
                         && o.spec.class != UnitClass::Aircraft
                         && naval::is_naval(o) == naval::is_naval(e)
                         && {
-                            let cars = e.spec.class != UnitClass::Infantry && o.spec.class != UnitClass::Infantry;
-                            let lim = (r + radius(o)) * if cars { 15 } else { 9 } / 10;
+                            let lim = (r + radius(o)) * 9 / 10;
                             (i64::from(o.x - hx)).pow(2) + (i64::from(o.z - hz)).pow(2) < lim * lim
                         }
                 })
