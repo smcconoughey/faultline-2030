@@ -182,11 +182,10 @@ b.at(0, .01 - G, 0, 0, () => hill(b, -2.04, -2.04, 2.04, 2.04, (x, z) => { const
     for (const a of [-.7, 0, .7]) b.at(Math.sin(a) * 1.5, .56, -.1 + Math.cos(a) * 1.5, a, () => { chunk(b, [[-.5, -.34, .28], [.5, -.34, .28], [-.42, .22, .22], [.42, .22, .22], [-.46, -.34, -.4], [.46, -.34, -.4], [-.4, .24, -.3], [.4, .24, -.3]], OCON2, .02, { rough: .95 }); b.box(.62, .17, .02, 0, .02, .262, 'k', { bevel: 0, rx: -.1 }); b.box(.86, .07, .24, 0, .2, .2, OCON); });
     for (const [a, t, r] of [[1.6, 1.75, .3], [2.3, 1.7, .26], [3.3, 1.72, .32], [4.2, 1.7, .28], [4.8, 1.74, .24]]) boulder(b, Math.sin(a) * t, .1, Math.cos(a) * t - .1, r);
     /* the post: boarded walls, dark openings framed in plank, pyramid roof */
-    P(b, 0, -.35, 0, () => { const w = 1.16, h = 1.4, Y = .82, RC0 = 0x6a5238; b.box(w, h, w, 0, Y + h / 2, 0, 'p'); for (let i = 1; i < 9; i++) b.box(w + .012, .012, w + .012, 0, Y + i * h / 9, 0, 'k', { bevel: 0 }); for (const x of [-1, 1]) for (const z of [-1, 1]) b.box(.07, h, .07, x * w / 2, Y + h / 2, z * w / 2, RC0);
+    P(b, 0, -.35, 0, () => { const w = 1.16, h = 1.4, Y = .82, RC0 = 0x6a5238; b.box(w, h, w, 0, Y + h / 2, 0, 'p', { bevel: .008 }); for (let i = 1; i < 9; i++) b.box(w + .012, .012, w + .012, 0, Y + i * h / 9, 0, 'k', { bevel: 0 });
       for (let k = 0; k < 4; k++) b.at(0, Y, 0, k * HP, () => { const win = (y, W, H) => { b.box(W, H, .03, 0, y, w / 2 + .005, 'k', { bevel: 0 }); for (const s of [-1, 1]) { b.box(W + .1, .045, .05, 0, y + s * (H / 2 + .02), w / 2 + .02, RC0, { bevel: 0 }); b.box(.045, H, .05, s * (W / 2 + .02), y, w / 2 + .02, RC0, { bevel: 0 }); } }; if (k !== 2) { win(1.12, .4, .26); win(.24, .36, .28); } else { b.box(.44, .92, .04, 0, .47, w / 2 + .01, 0x5f6b4c); b.cyl(.02, .08, .15, .46, w / 2 + .05, 'm', { rz: HP, seg: 6 }); } });
-      b.box(w + .16, .06, w + .16, 0, Y + h + .02, 0, RC0); b.loft([{ at: 0, pts: [[-.68, -.68], [.68, -.68], [.68, .68], [-.68, .68]] }, { at: .32, pts: [[-.02, -.02], [.02, -.02], [.02, .02], [-.02, .02]] }], 0, Y + h + .05, 0, 't', { axis: 'y', crease: .2, rough: .85 }); });
-    /* concrete wire post beside it, ladder to the door */
-    for (const [x, z] of [[-1.05, .35], [1.1, -.2]]) { b.cyl(.045, .85, x, 1.2, z, OCON2, { seg: 6 }); for (const y of [1.3, 1.55]) b.box(.03, .03, .1, x, y, z + .05, 'd', { bevel: 0 }); }
+      b.box(w + .12, .07, w + .12, 0, Y + h + .02, 0, RC0); b.loft([{ at: 0, pts: [[-.65, -.65], [.65, -.65], [.65, .65], [-.65, .65]] }, { at: .27, pts: [[-.02, -.02], [.02, -.02], [.02, .02], [-.02, .02]] }], 0, Y + h + .055, 0, 't', { axis: 'y', crease: .2, rough: .85 }); });
+    b.cyl(.05, 1.0, -1.28, 1.3, -.35, OCON2, { seg: 6 }); for (const y of [1.45, 1.7]) b.box(.03, .03, .1, -1.28, y, -.3, 'd', { bevel: 0 });
     b.meta.h = 2.8;
   }, { bare: true }),
   tunnel(b) {
