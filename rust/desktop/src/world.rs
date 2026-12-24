@@ -877,7 +877,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
             let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(p.id, v.rot, scale), time, dt));
             inst.m[0][3] = 0.35 + 0.65 * v.moving;
-            push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+            push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
@@ -958,7 +958,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
                 let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(e.id, v.rot, scale), time, dt));
                 inst.m[0][3] = 0.35 + 0.65 * v.moving;
-                push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+                push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
             }
             continue;
         }
