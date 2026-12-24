@@ -380,7 +380,7 @@ pub fn soil(w: &World, look: &crate::looks::Look) -> [f32; 3] {
     let (turf, earth) = (of(0), of(1));
     let grey = earth[0] * 0.2126 + earth[1] * 0.7152 + earth[2] * 0.0722;
     match crate::weather::Cover::of(look) {
-        crate::weather::Cover::Snow => std::array::from_fn(|c| (earth[c] + grey) * 0.5 * [0.5, 0.48, 0.48][c]),
+        crate::weather::Cover::Snow => std::array::from_fn(|c| (earth[c] + grey) * 0.5 * [0.7, 0.68, 0.68][c]),
         crate::weather::Cover::Sand => std::array::from_fn(|c| (turf[c] * 0.65 + earth[c] * 0.35) * [0.82, 0.76, 0.68][c]),
         _ => std::array::from_fn(|c| (earth[c] * 0.4 + grey * [1.16, 1.0, 0.83][c] * 0.6) * 0.72),
     }
