@@ -65,6 +65,7 @@ jobs:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-tests')
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
     env:
       ASSET: Faultline2030-macos-arm64.zip
       GH_TOKEN: ${{ github.token }}

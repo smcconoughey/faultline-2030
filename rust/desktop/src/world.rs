@@ -1961,17 +1961,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Where the selected units are headed: a faint line to each goal.
     if !m.spectate {
         let dashed = |painter: &egui::Painter, a: Pos2, b: Pos2, c: Color32| {
-            let d = b - a;
-            let len = d.length();
-            if len < 12.0 {
+            if (b - a).length() < 12.0 {
                 return;
             }
-            let dir = d / len;
-            let mut t = 0.0;
-            while t < len {
-                let e = (t + 7.0).min(len);
-                painter.line_segment([a + dir * t, a + dir * e], Stroke::new(1.5, c));
-                t += 12.0;
+            for (p, q) in dashes(a, b, painter.clip_rect()) {
+                painter.line_segment([p, q], Stroke::new(1.5, c));
             }
             painter.circle_filled(b, 3.0, c);
         };
@@ -2801,6 +2795,36 @@ pub fn person_at(g: &Game, x: f32, z: f32) -> Option<u32> {
         .filter(|(d, _)| *d < 2.6 * 2.6)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, id)| id)
+}
+
+/// Dashes 7 long every 12 from a to b, only where they cross `view`: a point
+/// level with the camera lands millions of pixels away.
+fn dashes(a: Pos2, b: Pos2, view: Rect) -> Vec<(Pos2, Pos2)> {
+    let (view, d) = (view.expand(12.0), b - a);
+    let len = d.length();
+    if !len.is_finite() || len <= 0.0 {
+        return Vec::new();
+    }
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for (o, v, lo, hi) in [(a.x, d.x, view.left(), view.right()), (a.y, d.y, view.top(), view.bottom())] {
+        if v == 0.0 {
+            if o < lo || o > hi {
+                return Vec::new();
+            }
+        } else {
+            let (p, q) = ((lo - o) / v, (hi - o) / v);
+            (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
+        }
+    }
+    let (dir, start) = (d / len, a + d * from);
+    let run = ((to - from) * len).min(view.width() + view.height());
+    // Keep the pattern where it would be if the whole line were drawn.
+    let lead = (from * len) % 12.0;
+    (0..=(run.max(0.0) / 12.0) as usize + 1)
+        .map(|i| (i as f32 * 12.0 - lead, i as f32 * 12.0 - lead + 7.0))
+        .filter(|(p, q)| *q > 0.0 && *p < run)
+        .map(|(p, q)| (start + dir * p.max(0.0), start + dir * q.min(run)))
+        .collect()
 }
 
 pub fn own_units(m: &Match) -> Vec<EntityId> {
