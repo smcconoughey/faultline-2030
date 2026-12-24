@@ -43,6 +43,8 @@ pub struct Lights {
 
 /// How far round a strike the town goes dark.
 const DARK: f32 = 25.0;
+/// How bright the glow over a building is right below it.
+const GLOW: f32 = 0.16;
 
 #[derive(Clone, Copy)]
 struct Lamp {
@@ -50,6 +52,8 @@ struct Lamp {
     col: [f32; 3],
     power: f32,
     r: f32,
+    /// It hangs over the roofs: no wall stands in its way.
+    over: bool,
 }
 
 /// A base building's lights, coming on or going out, and the ground it covers.
@@ -229,7 +233,7 @@ impl Lights {
     }
 
     fn lamp(&mut self, p: [f32; 3], col: [f32; 3], power: f32, r: f32) {
-        self.lamps.push(Lamp { p, col, power, r });
+        self.lamps.push(Lamp { p, col, power, r, over: false });
     }
 
     /// Paint a stretch of the map from all the lamps that reach it.
@@ -270,7 +274,7 @@ impl Lights {
                 let win = 1.0 - flat / (r * r);
                 let mut k = level * l.power * win * win / (d2 + 3.0);
                 // Whatever stands between: a wall lets a little through round it.
-                let steps = (flat.sqrt() / 1.2) as i32;
+                let steps = if l.over { 0 } else { (flat.sqrt() / 1.2) as i32 };
                 for s in 1..steps {
                     let t = s as f32 / steps as f32;
                     if self.walled(p[0] + dx * t, p[2] + dz * t) {
@@ -449,7 +453,7 @@ impl Lights {
                 };
                 let (power, p) = (bright * (p.y * p.y + 3.0), at.transform_point3(p));
                 let y = p.y + self.ground[self.texel(p.x, p.z)];
-                let lamp = Lamp { p: [p.x, y, p.z], col, power, r };
+                let lamp = Lamp { p: [p.x, y, p.z], col, power, r, over: false };
                 Some((1 << 63 | u64::from(at.w_axis.x.to_bits() >> 1) << 32 | u64::from(at.w_axis.z.to_bits()), lamp))
             };
             self.masts = (plan.log.len(), plan.kit(0.0, 0.0, self.half * 2.0).filter_map(lamp).collect());
@@ -650,8 +654,11 @@ impl Fittings {
             .map(|(p, col, bright)| {
                 // Low enough for pools with dark between them.
                 let y = (p.y * 0.7).clamp(1.8, 4.2);
-                Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 } }
+                Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 }, over: false }
             })
+            // What walls and haze throw back of all that: between the pools and
+            // behind the houses it is never black.
+            .chain((ground > 14.0).then_some(Lamp { p: [0.0, 9.0, 0.0], col: FLOOD, power: GLOW * (81.0 + 3.0), r: 24.0, over: true }))
             .collect();
         let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
         let cover = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();
