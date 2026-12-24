@@ -849,7 +849,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     continue;
                 }
                 let s4 = splat(w, x, z);
-                if s4[1] > 0.52 {
+                if s4[1] > 0.52 || s4[3] > if look.night > 0.0 { 0.3 } else { 0.6 } {
                     continue;
                 }
                 let y = w.height(x, z);
