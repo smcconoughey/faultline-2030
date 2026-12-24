@@ -1938,20 +1938,18 @@ fn mission_box(ui: &mut egui::Ui, m: &Match) {
     let from = next();
     campaign::panel(ui, m);
     let to = next();
-    let half = ctx.content_rect().center().x;
+    let screen = ctx.content_rect();
+    let skin = m.hud.skin.as_ref().filter(|_| !m.spectate && prefs::get().console);
+    let Some(rack) = skin.map(|s| s.lay(screen, m.hud.low, m.me_player().powers.len()).rack) else { return };
     ctx.graphics_mut(|g| {
         let list = g.entry(layer);
         // Everything of it in the right half; the clock stands in the middle.
-        let part: Vec<(usize, egui::Rect)> = list.all_entries().enumerate().take(to).skip(from).map(|(i, c)| (i, c.shape.visual_bounding_rect())).filter(|(_, r)| r.is_positive() && r.left() > half).collect();
+        let part: Vec<(usize, egui::Rect)> = list.all_entries().enumerate().take(to).skip(from).map(|(i, c)| (i, c.shape.visual_bounding_rect())).filter(|(_, r)| r.is_positive() && r.left() > screen.center().x).collect();
         let whole = part.iter().fold(egui::Rect::NOTHING, |a, (_, r)| a.union(*r));
         // With room for a hint, so it does not jump whenever one comes or goes.
-        let reach = whole.union(egui::Rect::from_min_size(whole.min, Vec2::new(1.0, 340.0)));
-        // The powers are the narrow ones; where they were a frame ago will do.
-        let powers = m.hud.panels.iter().filter(|r| r.width() < whole.width() * 0.5 && r.left() > half && r.intersects(reach));
-        let left = powers.map(|r| r.left()).fold(f32::INFINITY, f32::min);
-        if left.is_finite() && whole.is_positive() {
+        if whole.is_positive() && whole.right() > rack.x && whole.bottom().max(whole.top() + 310.0) > rack.y {
             for (i, _) in part {
-                list.mutate_shape(egui::layers::ShapeIdx(i), |c| c.shape.translate(Vec2::new(left - 12.0 - whole.right(), 0.0)));
+                list.mutate_shape(egui::layers::ShapeIdx(i), |c| c.shape.translate(Vec2::new(rack.x - 8.0 - whole.right(), 0.0)));
             }
         }
     });
