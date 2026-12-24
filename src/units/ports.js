@@ -1,11 +1,13 @@
 /* Naval yards (rust/data/naval.json `building`), one per faction, each modelled on its portrait photo
    (art/b_navalyard*.jpg). Built on the shore with +z toward the water: land is x, z in [-5, 5], the quay
    edge is z = 5, and ships launch down the centre line, so x in [-2, 2] stays clear beyond it. */
-import { MB } from '../kit.js';
+import { BB } from '../models_bld.js';
 import { F } from '../data.js';
 import { SURF } from '../surfaces.js';
 import { boat, crew } from './naval.js';
 import { staff, nation } from './flags.js';
+import { stand } from '../buildings/eastkit.js';
+import { kirovets } from '../buildings/cranes.js';
 
 const HP = Math.PI / 2, G = .1;
 const p = (hex, rough = .85, metal = 0, s) => [hex, 0, 0, metal, 0, rough, s == null ? undefined : SURF[s]];
@@ -519,9 +521,8 @@ function russia(b) {
   for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) if ((i + j) % 3 === 0) b.box(1.9, .012, 2.3, -3.9 + i * 1.95, G + .008, -3.6 + j * 2.4, p(0x7d7c76, .95, 0, 'concrete'), { bevel: 0 });
   for (let i = 0; i < 6; i++) bollard(b, -4.4 + i * 1.76, 4.74, G + .08);
   for (let i = 0; i < 7; i++) tyre(b, -4.0 + i * 1.35, -.15, 5.12, {});
-  rails(b, -4.7, 3.9, 4.7, 3.9, G, 1.2);
-  jibCrane(b, -2.9, 3.9, { gauge: 1.2, h: 2.7, col: CRG, house: OCH, roof: CRG, jib: 4.8, ang: .98, yaw: .35 });
-  jibCrane(b, 1.5, 3.9, { gauge: 1.2, h: 2.7, col: CRG, house: OCH, roof: CRG, jib: 4.8, ang: .7, yaw: -.5 });
+  rails(b, -4.7, 3.6, 4.7, 3.6, G, 1.77);
+  stand(b, m => kirovets(m, { slew: .3, drop: 14 }), .17, 0, 0, G + .04, -2.9, 3.6); stand(b, m => kirovets(m, { slew: -.45, drop: 20 }), .17, 0, 0, G + .04, 1.4, 3.6);
   /* floating dock: pontoon, wing walls, keel blocks, a boat docked */
   const fx = -3.6, fz = 10.4, FL = 9.0, FW = 2.9;
   b.box(FW, .7, FL, fx, -.3, fz, DOCK, { bevel: .04 }); b.box(FW + .02, .2, FL + .02, fx, -.5, fz, DOCK2, { bevel: 0 });
@@ -681,7 +682,7 @@ const YARDS = { coalition, meridian, ashfall, uk, russia, korea };
 const cache = new Map();
 export function navalYardModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  const f = F[def.f], b = new MB(f.dark, 2.4); b.fac = def.f;
+  const f = F[def.f], b = new BB(f.dark, 2.4); b.fac = def.f;
   (YARDS[def.f] || YARDS[f.style] || coalition)(b);
   b.meta.dock = 1;
   m = b.build(); cache.set(def.id, m); return m;
