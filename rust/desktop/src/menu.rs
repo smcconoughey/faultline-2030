@@ -728,7 +728,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         job.append(cat::s(d, "name"), 0.0, fmt(theme::TX, W::Bold));
         let across = (cat::n(d, "N") * 2.0 / 50.0).round() * 50.0;
         let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
-        job.append(&format!(" · {} players · {biome}{night} · {across} m across\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
+        job.append(&format!("\n{} players · {biome}{night} · {across} m across\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
         let pool = faultline_core::pool::pool_map(&s.map);
         if let Some(pm) = pool {
             job.append(&format!("\n1v1 pool map, starts {} and {}. {}", pm.starts[0] + 1, pm.starts[1] + 1, pm.note), 0.0, fmt(theme::GOLD, W::Regular));

@@ -6,7 +6,7 @@ use crate::keys::{self, Action, Press};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, sites, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
+use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent, ObjectiveKind};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -3248,8 +3248,8 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         sites::mark(p, o.kind, c, size, col);
         if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
             near = d;
-            let desc = cat::cat().building(o.kind.id()).map_or("", |d| cat::s(d, "desc"));
-            tip = Some((Rect::from_center_size(c, Vec2::splat(12.0)), Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), ..Default::default() }));
+            let desc = if o.kind == ObjectiveKind::Port { "Repairs its holder's ships close by." } else { "" };
+            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), ..Default::default() }));
         }
     }
     let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;
@@ -3289,7 +3289,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             ((pos.y - r.top()) / side * 2.0 - 1.0) * half / 1000.0,
         )
     };
-    if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
+    if resp.clicked() || resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
         if let Some(pos) = resp.interact_pointer_pos() {
             let (x, z) = at(pos);
             m.cam.x = x;

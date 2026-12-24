@@ -49,7 +49,7 @@ fn terms(k: ObjectiveKind, pay: i64) -> String {
     let pts = points(k);
     let pts = format!("{pts} point{}", if pts == 1 { "" } else { "s" });
     match pay {
-        0 => format!("{pts}, no money"),
+        0 => format!("No money · {pts}"),
         v => format!("${} a minute · {pts}", theme::thousands(v)),
     }
 }
