@@ -74,6 +74,9 @@ pub struct WorldCache {
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// Where ships and aircraft carry their lights, by model.
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
+    /// How each building model goes up, and those on their way out.
+    plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
+    going: Vec<crate::scaffold::Going>,
     /// The match's ground as last handed to the renderer.
     terrain3d: Option<Arc<crate::ground::Ground>>,
     last_click: Option<(Instant, String)>,
@@ -651,6 +654,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let size = catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(3.0, |d| cat::n(d, "size")) as f32;
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 m.world.fx.sold(Vec3::new(x, ground(g, x, z), z), size);
+                if in_sight(at.0, at.1) {
+                    m.world.leaves(id, true, time);
+                }
             }
             faultline_core::GameEvent::Promoted { at, .. } | faultline_core::GameEvent::Revived { at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -868,6 +874,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 if !in_sight(at.0, at.1) {
                     continue;
                 }
+                if building {
+                    m.world.leaves(id, false, time);
+                }
                 let d = catalog_id.as_deref().and_then(|c| if building { cat::cat().building(c) } else { cat::cat().unit(c) });
                 let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
                 // Buildings have a size; vehicles go up in three: small, middling,
@@ -1075,6 +1084,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             .unzip();
         steps.extend(ids.into_iter().zip(crate::spread::apart(&hulls)));
     }
+    // Who works on which site, and the lights over the sites after dark.
+    let crews: std::collections::HashMap<EntityId, (f32, f32)> = g
+        .entities
+        .values()
+        .filter_map(|e| match e.order {
+            faultline_core::Order::Build { target } if e.kind == EntityKind::Unit => Some((target, (e.x as f32 / 1000.0, e.z as f32 / 1000.0))),
+            _ => None,
+        })
+        .collect();
+    let mut floods = Vec::new();
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -1355,9 +1374,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 inst.tint = [1.6, 1.6, 1.6, inst.tint[3]];
             }
         }
-        if let Some(c) = &e.construction {
-            let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
-            inst.team[3] = k * 1.05 * model.top + 0.25;
+        // Going up: its frame round it, a crew at the edge, a light over it.
+        let work = e.construction.as_ref().map(|c| c.ticks_done as f32 / c.ticks_required.max(1) as f32);
+        if let Some(k) = work {
+            let plan = m.world.plans.entry(mi).or_insert_with(|| crate::scaffold::Plan::of(models, mi));
+            crate::scaffold::rising(&mut inst, y, plan.reached(k));
+            plan.draw(models, &base, mats.neutral(), k, &mut draws);
+            if !fogged || g.sees(team, e) {
+                if dark {
+                    floods.extend(plan.flood(&base, k, &mut m.world.fx));
+                }
+                if let Some(&(bx, bz)) = crews.get(&e.id).filter(|b| (b.0 - x).hypot(b.1 - z) < model.radius + 6.0) {
+                    let by = Vec3::new(bx, y, bz);
+                    plan.weld(&base, by, k, time, e.id as u32, &mut m.world.fx.now);
+                    let foot = by.lerp(Vec3::new(x, y, z), 0.25);
+                    m.world.fx.dozing(Vec3::new(foot.x, ground(g, foot.x, foot.z), foot.z), dt * 0.6);
+                }
+            }
+        }
+        if building {
+            v.stood = Some((mi, base, inst));
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -1516,6 +1552,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             });
         }
     }
+    // Buildings sold or brought down, for the moment they take to go.
+    m.world.going.retain(|b| match b.at(models, time) {
+        Some((base, inst)) => {
+            push_model(&mut draws, &models.list[b.model], base, inst, |_| None);
+            true
+        }
+        None => false,
+    });
     // Civilian buildings: the map's own models, a ruin once destroyed; held
     // ones show their holder's ring and health.
     if let Some((_, w3)) = m.world.map3d.clone() {
@@ -1797,7 +1841,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
     let heat = m.world.fx.heat_plumes(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
-    let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
+    let mut lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
+    // The nearest building sites are lit whatever else burns.
+    let far = |l: &([f32; 4], [f32; 4])| (l.0[0] - m.cam.x).hypot(l.0[2] - m.cam.z);
+    floods.sort_by(|a, b| far(a).total_cmp(&far(b)));
+    floods.truncate(4);
+    lights.splice(0..0, floods);
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu && !crate::strikes::dev::blind(), &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
@@ -3497,6 +3546,8 @@ pub struct View {
     spin: crate::rotor::Spin,
     /// How far down in a trench it stands, metres.
     sunk: f32,
+    /// A building as last drawn.
+    stood: Option<(usize, Mat4, view3d::Inst)>,
 }
 
 impl View {
@@ -3512,7 +3563,7 @@ impl View {
     }
 
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0 }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0, stood: None }
     }
 }
 
@@ -3821,6 +3872,12 @@ static FOW_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 
 /// Fog-of-war brightness per vision cell, blurred and eased like `updFow`.
 impl WorldCache {
+    /// Building `id` is gone from the match: draw it going.
+    fn leaves(&mut self, id: EntityId, sold: bool, born: f32) {
+        if let Some((model, base, inst)) = self.views.get(&id).and_then(|v| v.stood) {
+            self.going.push(crate::scaffold::Going { model, base, inst, sold, born });
+        }
+    }
     /// The match's ground for the renderer, copied again only when the sim
     /// has changed it (a pad graded, a tree felled or cleared).
     pub fn ground_of(&mut self, g: &Game) -> Arc<crate::ground::Ground> {

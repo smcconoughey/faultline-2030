@@ -639,9 +639,21 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   return pos;
 }
 
+// A building going up (mode 3.25, scaffold.rs): how far this corner stands
+// over the height reached so far. What is still to come lies flat on the
+// deck there, so it is closed from every side without a cut to look into.
+fn unbuilt(v: VIn, y: f32) -> f32 {
+  return select(0.0, max(y - v.team.w, 0.0), going_up(v.tint.w));
+}
+fn going_up(mode: f32) -> bool {
+  return mode > 3.1 && mode < 3.4;
+}
+
 @vertex fn vs_model(v: VIn) -> MV {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
-  let wp = m * vec4(swayed(v, m), 1.0);
+  var wp = m * vec4(swayed(v, m), 1.0);
+  let over = unbuilt(v, wp.y);
+  wp.y -= over;
   var o: MV;
   o.p = g.vp * wp;
   o.w = vec4(wp.xyz, o.p.w);
@@ -651,7 +663,7 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   o.n = normalize((m * vec4(rn, 0.0)).xyz);
   // Stretched along one side only (a wide bridge): its textures are not.
   let up = max(length(m[1].xyz), 1e-4);
-  o.obj = v.pos * vec3(length(m[0].xyz) / up, 1.0, length(m[2].xyz) / up);
+  o.obj = v.pos * vec3(length(m[0].xyz) / up, 1.0, length(m[2].xyz) / up) - vec3(0.0, over / up, 0.0);
   o.on = v.nrm.xyz;
   o.tx = normalize(m[0].xyz);
   o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)));
@@ -776,6 +788,29 @@ struct ModelOut {
   @builtin(sample_mask) cover: u32,
 };
 
+// Work still wet on a building going up: bare concrete that takes its paint
+// a storey further down, a pale kerb along the edge, a boarded deck on top.
+fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
+  let under = max(i.team.w - i.w.y, 0.0);
+  let q = vec2(dot(i.w.xyz, normalize(i.tx)), dot(i.w.xyz, normalize(i.tz.xyz)));
+  var c = vec3(0.40, 0.385, 0.355) * (0.86 + 0.28 * wr);
+  if (deck) {
+    // Panels, their joints fading out before they get finer than a pixel.
+    let w = max(length(fwidth(q)), 1e-4);
+    let d = (0.5 - abs(fract(q / 1.5) - 0.5)) * 1.5;
+    let joint = 1.0 - smoothstep(0.02, 0.06 + w, min(d.x, d.y));
+    c = vec3(0.50, 0.475, 0.43) * (0.9 + 0.2 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
+    return vec4(c, 1.0);
+  }
+  let px = length(vec2(dpdx(i.w.y), dpdy(i.w.y)));
+  // Each pour leaves its line.
+  let pour = (0.5 - abs(fract(i.w.y / 0.6) - 0.5)) * 0.6;
+  c *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.06 + px, pour)) * smoothstep(0.3, 0.08, px);
+  let kerb = 1.0 - smoothstep(0.1, 0.18 + px, under);
+  c = mix(c, vec3(0.66, 0.63, 0.57), kerb);
+  return vec4(c, 1.0 - smoothstep(0.7, 1.9, under));
+}
+
 @fragment fn fs_model(i: MV) -> ModelOut {
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
@@ -790,9 +825,12 @@ struct ModelOut {
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
-  if (i.obj.y > i.team.w) {
+  let site = going_up(mode);
+  if (i.obj.y > i.team.w && !site) {
     discard;
   }
+  // The deck laid at the height reached.
+  let deck = site && i.w.y > i.team.w - 0.02;
   var diff = srgb_dec(i.col.rgb);
   let camo = camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb);
   var tn = mix(vec3(1.0), camo, i.mat.y);
@@ -837,6 +875,10 @@ struct ModelOut {
     }
     diff = diff * lc;
     tn = vec3(1.0);
+  }
+  // Scaffold netting: half of it is air.
+  if (mode > 1.5 && mode < 2.5 && i.uv.x > 0.5) {
+    out_alpha = 0.5;
   }
   // Seasonal foliage recolour (leaves only, never trunks or snow-covered boughs).
   if (fol && i.dust.w > 0.0 && !is_snow_card) {
@@ -905,7 +947,10 @@ struct ModelOut {
     base = fin.col;
     surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz.xyz) * fin.bump.z;
   }
-  let wn = normalize(i.n + surf_n_world);
+  var wn = normalize(i.n + surf_n_world);
+  if (deck) {
+    wn = vec3(0.0, 1.0, 0.0);
+  }
   // Walls gather splashed soil; people keep the slab itself swept.
   let swept = select(1.0, 1.0 - 0.6 * smoothstep(0.7, 0.95, wn.y), mode > 2.5 && mode < 3.5);
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
@@ -983,13 +1028,20 @@ struct ModelOut {
     }
   }
   var metal = select(i.mat.z, 0.0, fol);
-  let emis = select(i.mat.w, 0.0, fol);
+  // No light in it before it is finished.
+  let emis = select(i.mat.w, 0.0, fol || site);
+  if (site) {
+    let r = fresh(i, deck, wr);
+    albedo = mix(albedo, r.rgb, r.a);
+    rough = mix(rough, 0.86, r.a);
+    metal *= 1.0 - r.a;
+  }
   let v = normalize(g.eye.xyz - i.w.xyz);
   // Zoom-invariant world-space geometric curvature for metallic chipped-steel edge wear
   // on painted military armor bevels, turret ridges, ERA blocks & hatches.
   let geom_n = normalize(i.n);
   let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
-  if (!fol && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
+  if (!fol && !site && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
     let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.30, 0.78, wr) * (1.0 - du * 0.7);
     albedo = mix(albedo, vec3(0.46, 0.48, 0.52), chip * 0.52);
     metal = mix(metal, 0.80, chip * 0.65);
@@ -997,7 +1049,7 @@ struct ModelOut {
   }
   // Multi-coat armored optical glass & cockpit canopies (explicitly tagged low-roughness
   // metallic dark-teal viewports on helicopters, tanks & vehicles).
-  let is_glass = !fol && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
+  let is_glass = !fol && !deck && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
   var n = wn;
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
@@ -1033,11 +1085,11 @@ struct ModelOut {
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
   // floors, curtains, warm interior lamps & crisp reflective glass!
-  let is_civ_wall = mode > 2.5 && mode < 3.5 && i.kind == 0u && abs(i.on.y) < 0.35;
+  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && i.kind == 0u && abs(i.on.y) < 0.35;
   var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
-  if (g.fine.y > 0.0 && (is_civ_win_dark || is_civ_win_lit)) {
+  if (g.fine.y > 0.0 && !site && (is_civ_win_dark || is_civ_win_lit)) {
     // After dark each room has its light on or not, and its own lamp.
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
@@ -1203,7 +1255,9 @@ struct SV {
 @vertex fn vs_shadow(v: VIn) -> SV {
   let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
   var o: SV;
-  o.p = g.svp * (m * vec4(swayed(v, m), 1.0));
+  var wp = m * vec4(swayed(v, m), 1.0);
+  wp.y -= unbuilt(v, wp.y);
+  o.p = g.svp * wp;
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
   o.kind = v.kind.x + 16u * v.kind.y;
   return o;
@@ -1400,9 +1454,11 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   o.fxm = vec4(side.xyz, seed);
   if (rotor) {
-    // Its size in pixels, and how square on it is seen.
+    // Its size in pixels, how square on it is seen, and halfway between the
+    // sun and the eye, where a blade glints.
+    let h = normalize(g.sun.xyz - f);
     o.cells = vec4(axis.xyz, col.a);
-    o.book = vec4(s / px, abs(dot(axis.xyz, f)), 0.0, 0.0);
+    o.book = vec4(s / px, abs(dot(axis.xyz, f)), dot(h, ex), dot(h, ey));
   }
   if (over > 1.0) {
     o.fxm.x = over;
@@ -1579,18 +1635,26 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     // Bright paint shows more than dark blades do.
     cover *= 1.0 - 0.68 * ring;
   }
-  let a = min(1.0 - exp(-cover * through), 0.78) * rim * i.cells.w;
+  // Air with blades in it, never a lid on what stands below.
+  let night = g.fine.y;
+  let a = mix(0.3, 0.22, night) * (1.0 - exp(-cover * through)) * rim * i.cells.w;
   if (a < 0.003) {
     discard;
   }
   let ax = i.cells.xyz;
   let ndl = abs(dot(ax, g.sun.xyz));
   let sky = mix(g.env_hor.rgb, g.env_top.rgb, 0.5);
-  let lit = (alb * (g.sun_col.rgb * ndl * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.10) / PI + alb * i.glow * 0.4;
-  return vec4((lit * i.fog_k + i.fog_c) * a, a);
+  // Moving blades mirror the sky more than they show their paint.
+  alb = alb * 0.4 + 0.3;
+  let along = dot(i.uv / max(length(i.uv), 1e-3), i.book.zw);
+  let glint = pow(max(1.0 - along * along, 0.0), 28.0) * smoothstep(0.08, 0.4, r);
+  let lit = (alb * (g.sun_col.rgb * (0.35 + 0.65 * ndl) * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.25) / PI
+    + g.sun_col.rgb * i.lit_sh * glint * 0.3 + alb * i.glow * 0.5;
+  // In the dark it only adds light: there is none to spare below it.
+  return vec4((lit * i.fog_k + i.fog_c) * a, a * mix(1.0, 0.3, night));
 }
 // Eyes pick out a disc that a meter hardly would.
-const ROTOR_SHOWS = 7.0;
+const ROTOR_SHOWS = 3.0;
 // Radians a blade smears over.
 const FAN = 0.3;
 

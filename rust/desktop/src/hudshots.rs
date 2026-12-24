@@ -159,6 +159,32 @@ pub fn show(m: &mut Match, k: usize) {
                     eprintln!("FL_HUD: no {arg}");
                 }
             }
+            // One of your buildings part done with a builder at it, sold, or shot down.
+            "part" | "sell" | "raze" => {
+                let (role, pct) = arg.split_once(',').unwrap_or((arg, "60"));
+                let (me, pct) = (m.me, pct.parse().unwrap_or(60));
+                let g = m.src.game_mut();
+                let at = g.entities.values().find(|e| e.owner == me && e.kind == EntityKind::Building && cat::role_of(e) == role).map(|e| (e.id, e.x, e.z));
+                let Some((id, x, z)) = at else {
+                    eprintln!("FL_HUD: no {role}");
+                    continue;
+                };
+                let crew = g.entities.values().find(|e| e.owner == me && e.kind == EntityKind::Unit && cat::role_of(e) == "builder").map(|e| e.id);
+                if w == "sell" {
+                    g.command(me, faultline_core::Command::Sell { building: id }).ok();
+                } else if let Some(e) = g.entities.get_mut(&id) {
+                    if w == "raze" {
+                        e.hp = 0;
+                    } else {
+                        e.construction = Some(faultline_core::sim::Construction { ticks_done: pct * 30, ticks_required: 3000, cost_paid: 0 });
+                        let r = cat::def_of(e).map_or(4.0, |d| cat::halves(d).1) as i32 * 1000 + 2200;
+                        if let Some(b) = crew.and_then(|b| g.entities.get_mut(&b)) {
+                            (b.x, b.z, b.order) = (x + 1500, z + r, faultline_core::Order::Build { target: id });
+                        }
+                    }
+                }
+                look(m, x, z);
+            }
             "power" => {
                 let me = m.me;
                 let g = m.src.game_mut();
