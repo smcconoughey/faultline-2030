@@ -1516,6 +1516,32 @@ fn burning(t: f32) -> vec3<f32> {
   return mix(c, vec3(15.0, 11.0, 6.0), smoothstep(0.70, 1.0, t));
 }
 
+// The same for a big fireball, seen through its own soot: most of it is far
+// from white, or the picture clips to one flat yellow.
+fn rolling(t: f32) -> vec3<f32> {
+  // Even where it is black, a little of the inside comes through.
+  var c = vec3(0.035, 0.010, 0.003) * smoothstep(-0.12, 0.16, t) + vec3(0.47, 0.045, 0.003) * smoothstep(0.10, 0.32, t);
+  c = mix(c, vec3(1.5, 0.25, 0.02), smoothstep(0.26, 0.50, t));
+  c = mix(c, vec3(3.4, 0.9, 0.07), smoothstep(0.48, 0.74, t));
+  // Eyes and cameras open up in the dark: less there is as dazzling.
+  return mix(c, vec3(12.0, 8.5, 4.0) * (1.0 - 0.62 * g.fine.y), smoothstep(0.76, 1.12, t));
+}
+
+// Heat of one billow among the many of a fireball. `b` is its own, with dark
+// creases; the hot and cold places are shared with its neighbours, so
+// together they read as one body. col.g is how fine those are.
+fn billow(i: FxV, b: f32, n: vec4<f32>) -> f32 {
+  let fold = min(b / (0.785 * exp(-2.75 * i.fxm.y)), 1.3);
+  let rx = vec3(g.vp[0].x, g.vp[1].x, g.vp[2].x);
+  let ry = vec3(g.vp[0].y, g.vp[1].y, g.vp[2].y);
+  let at = (i.p.xy / g.light_n.yz - 0.5) * vec2(2.0, -2.0) * i.w.w / vec2(length(rx), length(ry));
+  let q = vec2(dot(normalize(rx), g.eye.xyz), dot(normalize(ry), g.eye.xyz)) + at;
+  let u = (q - vec2(0.0, g.eye.w * 3.0)) * i.col.g + (n.rb - 0.5) * 0.14;
+  let big = textureSampleLevel(t_noise, s_rep, u, 0.0).g - 0.47;
+  let own = 0.55 - 0.35 * smoothstep(0.5, 1.0, i.col.r);
+  return i.col.r * mix(1.0, fold, own) + big * (0.55 + 0.9 * i.col.r);
+}
+
 // Blades too fast to see: how much of the time each spot is covered, a faint
 // streak behind every blade, and a ring where the tips are painted.
 fn rotor_disc(i: FxV) -> vec4<f32> {
@@ -1622,6 +1648,12 @@ const FAN = 0.3;
     let soot = srgb_dec(vec3(0.42, 0.395, 0.37) * (0.8 + i.col.b));
     let d = t.rg * 2.0 - 1.0;
     let lit = cloud_lit(i, soot, 0.6 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
+    if (i.col.g > 0.0) {
+      // Goes out by tearing open, so what is behind glows through.
+      let gone = (1.0 - i.col.a) * 1.05 + 0.02;
+      let w = smoothstep(gone, gone + 0.55, t.a * (0.55 + 0.9 * n.g));
+      return vec4((lit + rolling(billow(i, t.b, n)) * i.fog_k) * w, w);
+    }
     let hot = burning(heat) * (0.75 + 0.5 * clamp(0.5 + d.y, 0.0, 1.0));
     return vec4((lit + hot * i.fog_k) * a, a * mix(1.0, 0.8, smoothstep(0.5, 0.9, heat)));
   }
@@ -1797,12 +1829,16 @@ const FAN = 0.3;
     let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.7 + vec2(seed * 4.7, seed * 2.3), 0.0).r;
     var a = 0.0;
     if (i.kind < 11.5) {
-      // A hard bright lip with dust dragged along behind it.
-      let lip = smoothstep(0.82, 0.945, r) * smoothstep(1.0, 0.955, r);
-      let wake = smoothstep(0.3, 0.92, r) * smoothstep(1.0, 0.92, r);
+      // A bright lip with dust dragged along behind it, uneven all round and
+      // never a drawn line.
+      let q = r + (n - 0.5) * 0.10;
+      let lip = smoothstep(0.72, 0.89, q) * smoothstep(0.99, 0.89, q) * smoothstep(1.0, 0.94, r);
+      let wake = smoothstep(0.3, 0.88, r) * smoothstep(1.0, 0.86, r);
       a = lip * smoothstep(0.15, 0.7, n) + wake * wake * 0.5 * smoothstep(0.25, 0.75, n);
     } else {
-      a = pow(smoothstep(0.5, 0.97, r), 3.0) * smoothstep(1.0, 0.972, r) * (0.6 + 0.6 * n);
+      a = pow(smoothstep(0.45, 0.92, r), 3.0) * smoothstep(1.0, 0.89, r) * (0.6 + 0.6 * n);
+      // It thins out before the ground cuts it off.
+      a *= smoothstep(0.0, 0.45, i.uv.y);
     }
     a = clamp(a, 0.0, 1.0) * i.col.a;
     let lit = srgb_dec(i.col.rgb) * (g.sun_col.rgb * 0.85 * mix(0.35, 1.0, i.lit_sh) + g.hemi_sky.rgb) / PI;
