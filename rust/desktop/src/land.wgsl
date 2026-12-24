@@ -338,6 +338,7 @@ fn past(p: vec2<f32>) -> vec2<f32> {
   let yd = textureSampleLevel(t_land, s_clamp, luv, 3, 0.0);
   let kinds = textureGather(3, t_land, s_clamp, luv, 1);
   let most = max(max(kinds.x, kinds.y), max(kinds.z, kinds.w));
+  let least = min(min(kinds.x, kinds.y), min(kinds.z, kinds.w));
   // Which way the nearest road runs across, before any branching.
   let dlx = dpdx(rd.x) * g.fine.x;
   let dly = dpdy(rd.x) * g.fine.x;
@@ -504,9 +505,9 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
     let pad = smoothstep(0.2, 0.9, yd.z - yd.x);
     // A street on paving keeps a cleaner line than one through grass.
-    let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, yd.x + wave * 0.5 * (1.0 - pad)) * (1.0 - loose);
+    let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, yd.x + wave * 0.5 * (1.0 - pad));
     let all = max(smoothstep(-0.8, 0.5, yd.z + wave), way);
-    let foot = smoothstep(-3.6, 0.2, max(yd.z, select(yd.x, -9.0, loose > 0.5)) + (na.r - 0.5) * 2.0);
+    let foot = smoothstep(-3.6, 0.2, max(yd.z, yd.x) + (na.r - 0.5) * 2.0);
     col = mix(col, mix(col, vec3(lumi(col)), 0.45) * vec3(0.94, 0.9, 0.82), foot * f32(!is_snow) * 0.6);
     let q = lay(5, p, gx.xz, gy.xz, near);
     let calm = textureSampleLevel(t_la, s_rep, vec2(0.5), 5, 12.0).rgb * g.tints[5].rgb;
@@ -515,9 +516,7 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     c = mix(c, gravel, loose);
     c = c * (1.0 - 0.2 * gap * smoothstep(0.4, 0.06, px));
     var r = q.r * mix(0.95, 1.1, loose);
-    if (loose > 0.5) {
-      c = c * (1.0 - 0.2 * smoothstep(0.7, 0.15, abs(0.95 - yd.x)) * smoothstep(-0.2, 0.5, yd.x));
-    } else {
+    if (way > 0.0) {
       let qr = lay(4, p, gx.xz, gy.xz, near);
       let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
       var s = mix(qr.a, tar, 0.7) * select(vec3(1.42, 1.3, 1.13), vec3(1.2, 1.15, 1.08), is_snow) + vec3(0.016);
@@ -572,19 +571,20 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
     var r = mix(q.r, 0.66, 0.6);
     let kind = rd.w;
-    if (kind > 1.6) {
+    let slabs = smoothstep(1.62, 1.92, kind) * step(1.55, least);
+    if (slabs > 0.0) {
       // Runway: slabs, rubber, wide paint.
       let j = fract(vec2(rd.y / 5.0, rd.x / 4.2));
       let line = max(smoothstep(0.012 + px * 0.2, 0.0, min(j.x, 1.0 - j.x)), smoothstep(0.014 + px * 0.24, 0.0, min(j.y, 1.0 - j.y)));
-      c = c * (1.32 + 0.06 * h31(vec3(floor(rd.y / 5.0), floor(rd.x / 4.2), 2.0))) * (1.0 - 0.18 * line);
-      c = c * (1.0 - 0.22 * smoothstep(2.8, 0.6, lat));
+      c = c * mix(1.0, (1.32 + 0.06 * h31(vec3(floor(rd.y / 5.0), floor(rd.x / 4.2), 2.0))) * (1.0 - 0.18 * line) * (1.0 - 0.22 * smoothstep(2.8, 0.6, lat)), slabs);
     }
-    // Paint, a little faded.
+    // Paint, a little faded; none where one road turns into another.
     let wide = select(0.085, 0.22, kind > 1.6);
     let gap = select(step(fract(rd.y / 8.0), 0.42), step(fract(rd.y / 16.0), 0.6), kind > 1.6);
     let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
     let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind) * (1.0 - drive);
-    let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa);
+    let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa) * max(slabs, step(most, 1.5))
+      * (1.0 - step(1.2, most) * step(least, 0.6));
     // Bars to cross on, in towns (land.rs marks the place); not where an
     // avenue's kind only passes through that value on its way to nothing.
     let bars = step(most, 1.5) * smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)

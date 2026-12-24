@@ -262,11 +262,17 @@ impl Plan {
         self.bases.iter().flat_map(|b| &b.kit).filter(move |(_, k)| (k[0] - x).abs() < r && (k[1] - z).abs() < r).map(|&(id, [x, z, yaw])| (id, Mat4::from_translation(glam::Vec3::new(x, 0.0, z)) * Mat4::from_rotation_y(yaw)))
     }
 
-    /// A site in the middle of town stands on the town's own paving.
+    /// A site in the middle of town or on a quay stands on the paving there.
     pub fn in_town(&self, owner: usize, w: &World) -> bool {
         let Some(b) = self.bases.iter().find(|b| b.owner == owner && owner >= OIL) else { return false };
         let r = b.sites[0].hx * 1.7 + 12.0;
-        (0..8).filter(|k| crate::dressing::splat(w, b.at.0 + (*k as f32 * 0.785).cos() * r, b.at.1 + (*k as f32 * 0.785).sin() * r)[3] > 0.6).count() > 3
+        let round = (0..8).map(|k| (b.at.0 + (k as f32 * 0.785).cos() * r, b.at.1 + (k as f32 * 0.785).sin() * r));
+        let (mut dry, mut paved) = (0, 0);
+        for (x, z) in round.filter(|p| w.height(p.0, p.1) > 0.6) {
+            dry += 1;
+            paved += usize::from(crate::dressing::splat(w, x, z)[3] > 0.6);
+        }
+        paved > 1 && paved * 2 >= dry
     }
 
     /// The lot the map came with round a side's first building: its middle and radius.
@@ -785,8 +791,14 @@ impl Base {
                 // A good way past what shows, so that nothing it is mixed with does.
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
-                if whole > -FADE - 3.0 && whole > unhalf(y[2]) {
-                    *y = [half_float(if self.dirt { -9.0 } else { street }), turn, half_float(whole), half_float(laid)];
+                if whole > -FADE - 3.0 {
+                    // Streets run on from one yard into the next.
+                    if !self.dirt && street > unhalf(y[0]) {
+                        y[0] = half_float(street);
+                    }
+                    if whole > unhalf(y[2]) {
+                        (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
+                    }
                 }
                 // A dirt drive is a track like the map's own.
                 let t = &mut px[iz * size + ix];

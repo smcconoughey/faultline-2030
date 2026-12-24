@@ -5,8 +5,13 @@
 //! `all`, `air`, `idle`, `hq` do what their buttons do, `one` picks a single
 //! unit, `power` aims a ready power, `place:<role>` places a building,
 //! `none` clears, `mouse:<x>,<y>` rests the mouse there, `click:<x>,<y>` clicks
-//! (`twice:` two times), `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
-use crate::{cat, hud, Match, Mode};
+//! (`twice:` two times, `right:` with the right button), `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
+//! `run:<secs>` plays on that long and `until:<what>[,<secs>]` until it happens, with the
+//! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`. `bot` leaves the
+//! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
+//! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
+//! 1920x1080 window); `right` without a place clicks where the mouse is.
+use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
 use std::sync::{Mutex, OnceLock};
@@ -14,6 +19,7 @@ use std::sync::{Mutex, OnceLock};
 static MOUSE: Mutex<Option<egui::Pos2>> = Mutex::new(None);
 /// Frames until the last click, and how many clicks.
 static CLICK: Mutex<(u8, u8)> = Mutex::new((0, 0));
+static BUTTON: Mutex<egui::PointerButton> = Mutex::new(egui::PointerButton::Primary);
 
 fn scenes() -> &'static [String] {
     static S: OnceLock<Vec<String>> = OnceLock::new();
@@ -53,7 +59,7 @@ pub fn mouse(raw: &mut egui::RawInput) {
             // Both in one frame: egui takes no press over 0.8 s for a click, and
             // a frame can last longer on the software renderer.
             for pressed in [true, false] {
-                raw.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+                raw.events.push(egui::Event::PointerButton { pos: p, button: *BUTTON.lock().unwrap(), pressed, modifiers: Default::default() });
             }
         }
         click.0 = click.0.saturating_sub(1);
@@ -65,6 +71,8 @@ pub fn show(m: &mut Match, k: usize) {
         let g = m.game();
         let queue: usize = m.sel.iter().filter_map(|id| g.entities.get(id)).map(|e| e.production.len()).sum();
         let own = g.entities.values().filter(|e| e.owner == m.me && e.kind == EntityKind::Building).count();
+        let orders: Vec<_> = m.sel.iter().filter_map(|id| g.entities.get(id)).take(4).map(|e| &e.order).collect();
+        eprintln!("FL_HUD orders: {orders:?}");
         let state = format!("{} selected, {queue} queued, {own} buildings, ${}, camera {:.0},{:.0}, mode {:?}", m.sel.len(), g.players[m.me].credits, m.cam.x, m.cam.z, m.mode);
         eprintln!("FL_HUD after {}: {state}", scenes()[k - 1]);
     }
@@ -73,23 +81,50 @@ pub fn show(m: &mut Match, k: usize) {
         m.mode = None;
         m.sel.clear();
     }
-    *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 470.0));
+    let me = m.me;
+    m.seats[me].ai = scene.split('+').any(|w| w == "bot").then_some(2);
+    if !scene.contains("right") {
+        *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 470.0));
+    }
     for w in scene.split('+') {
         let (w, arg) = w.split_once(':').unwrap_or((w, ""));
         let n: Vec<f32> = arg.split(',').filter_map(|s| s.trim().parse().ok()).collect();
         match w {
-            "none" | "keep" | "" => {}
+            "none" | "keep" | "bot" | "" => {}
+            "run" => play_on(m, n.first().map_or(0, |s| *s as u32), |_, _| None),
+            "until" => {
+                let (what, secs) = arg.split_once(',').unwrap_or((arg, "600"));
+                play_on(m, secs.parse().unwrap_or(600), |m, warned| happening(m, what, warned));
+            }
+            "end" => m.ended = Some(Ended { win: arg != "lose", can_watch: false, at: std::time::Instant::now() }),
             "at" => {
                 if let &[x, z, ..] = &n[..] {
                     (m.cam.x, m.cam.z) = (x, z);
                 }
                 m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
             }
-            "mouse" | "click" | "twice" => {
+            "over" => {
+                let g = m.game();
+                let is = |o: &&faultline_core::Objective| match (arg, o.owner) {
+                    ("contested", p) => p == Some(m.me) && g.vp.contested.contains(&o.id),
+                    ("free", p) => p.is_none(),
+                    ("yours", p) => p == Some(m.me),
+                    (_, p) => p.is_some_and(|p| p != m.me),
+                };
+                let near = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
+                if let Some((x, z)) = g.objectives.iter().filter(is).min_by_key(near).map(|o| (o.x, o.z)) {
+                    look(m, x, z);
+                    *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
+                }
+            }
+            "mouse" | "click" | "twice" | "right" => {
                 if let &[x, y] = &n[..] {
                     *MOUSE.lock().unwrap() = Some(egui::pos2(x, y));
+                }
+                if n.len() == 2 || w == "right" {
+                    *BUTTON.lock().unwrap() = if w == "right" { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
                     *CLICK.lock().unwrap() = match w {
-                        "click" => (3, 1),
+                        "click" | "right" => (3, 1),
                         "twice" => (3, 2),
                         _ => (0, 0),
                     };
@@ -137,4 +172,57 @@ pub fn show(m: &mut Match, k: usize) {
 
 fn look(m: &mut Match, x: i32, z: i32) {
     (m.cam.x, m.cam.z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+}
+
+/// Plays on with a bot in your seat until `stop` names a place, and looks there.
+fn play_on(m: &mut Match, secs: u32, stop: impl Fn(&Match, Option<u64>) -> Option<(i32, i32)>) {
+    let me = m.me;
+    let (was, warned) = (m.seats[me].ai.replace(2), m.warned);
+    m.msgs.clear();
+    m.hud.anns.clear();
+    let mut at = None;
+    for _ in 0..secs {
+        at = stop(m, warned);
+        if at.is_some() || m.ended.is_some() {
+            break;
+        }
+        m.fast_forward(faultline_core::TICKS_PER_SECOND);
+        hud::note_income(m);
+    }
+    m.seats[me].ai = was;
+    m.world.views.clear();
+    eprintln!("FL_HUD: at {} looking {at:?}, ended {}", crate::theme::clock(m.seconds()), m.ended.is_some());
+    if let Some((x, z)) = at {
+        look(m, x, z);
+    }
+}
+
+fn happening(m: &Match, what: &str, warned: Option<u64>) -> Option<(i32, i32)> {
+    let g = m.game();
+    let site = |f: &dyn Fn(&faultline_core::Objective) -> bool| g.objectives.iter().find(|o| f(o)).map(|o| (o.x, o.z));
+    match what {
+        "site" => {
+            let building = |e: &&faultline_core::Entity| e.owner == m.me && e.construction.as_ref().is_some_and(|c| c.ticks_done * 5 > c.ticks_required * 2);
+            g.entities.values().find(building).map(|e| (e.x, e.z))
+        }
+        // The first few that can fight.
+        "units" => {
+            let mut army = g.entities.values().filter(|e| e.owner == m.me && e.kind == EntityKind::Unit && e.spec.damage > 0);
+            army.clone().nth(5).and(army.next()).map(|e| (e.x, e.z))
+        }
+        "capture" => site(&|o| o.capture_by == Some(m.me) && o.capture_ticks * 3 > o.capture_ticks_required),
+        "taken" => site(&|o| o.owner == Some(m.me)),
+        "contested" => site(&|o| o.owner == Some(m.me) && g.vp.contested.contains(&o.id)),
+        "hit" => (m.warned != warned).then_some(m.alert_at).flatten().map(|(x, z)| ((x * 1000.0) as i32, (z * 1000.0) as i32)),
+        // Where the most of both sides stand close together.
+        "fight" => {
+            let army: Vec<_> = g.entities.values().filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0).collect();
+            let near = |x: i32, z: i32, mine: bool| {
+                army.iter().filter(|e| (e.owner == m.me) == mine && (i64::from(e.x - x)).pow(2) + (i64::from(e.z - z)).pow(2) < 40_000i64.pow(2)).count()
+            };
+            let best = army.iter().filter(|e| e.owner == m.me).max_by_key(|e| near(e.x, e.z, true).min(near(e.x, e.z, false)))?;
+            (near(best.x, best.z, true).min(near(best.x, best.z, false)) >= 8).then_some((best.x, best.z))
+        }
+        _ => None,
+    }
 }

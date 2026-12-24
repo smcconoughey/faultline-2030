@@ -235,7 +235,7 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
   let a = max(rough * rough, 0.02);
   let a2 = a * a;
   let ndv = max(dot(n, v), 1e-3);
-  var acc = lamps;
+  var acc = vec3(0.0);
   for (var k = 0u; k < cnt; k++) {
     let lp = g.lights[k];
     let to_l = lp.xyz - wp;
@@ -263,7 +263,8 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
     let fr = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
     acc += (diff / PI + fr * spec_d * vis * 0.85) * rad * ndl;
   }
-  return acc;
+  // Many fires close together level off instead of bleaching the street.
+  return lamps + acc / (1.0 + 0.4 * g.fine.y * max(acc.r, max(acc.g, acc.b)));
 }
 
 // Omnidirectional scattering of nearby fire/explosion lights inside volumetric smoke clouds.
@@ -557,8 +558,10 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   if (k < 0.995) {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
-    let grey = mix(vec3(lumi(o)), o, mix(0.25, 0.5, mem)) * vec3(0.86, 0.93, 1.07);
-    let dim = grey * mix(0.21, 0.47, mem);
+    // At night there is far less to dim, and a city's lights carry anyway.
+    let night = step(0.01, g.fine.y);
+    let grey = mix(vec3(lumi(o)), o, mix(mix(0.25, 0.6, night), mix(0.5, 0.7, night), mem)) * vec3(0.86, 0.93, 1.07);
+    let dim = grey * mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
     o = mix(dim, o, vis);
   }
   return o;
@@ -1461,7 +1464,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
-  o.glow = acc * min(1.0, mix(6.0, 2.2, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  o.glow = acc * min(1.0, mix(6.0, 3.0, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
@@ -1741,7 +1744,8 @@ const FAN = 0.3;
     let n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
     let n = n1 * 0.55 + n2 * 0.45;
     let edge = r + (0.5 - n1) * 0.35;
-    let body = smoothstep(0.98, 0.72, edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
+    // Foam (y below 0) thins out to the rim, so the patches of a wake run together.
+    let body = smoothstep(0.98, select(0.72, 0.1, i.fxm.y < 0.0), edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
     let a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
     let hump = (n - 0.5) * 2.2;
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);

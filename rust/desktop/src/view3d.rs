@@ -1639,7 +1639,7 @@ fn lifted(dug: &crate::digs::Paint, fine: &[f32], rows: std::ops::Range<usize>, 
 /// R: water depth (-6..6), G: sculpted land height (-6..18),
 /// B: baked multi-scale horizon sky-AO + building/tree/rock ground contact AO,
 /// A: organic building foundation collar & woodland floor mulch mask.
-fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
+fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
     let half = w.half;
     let mut ao = vec![1.0f32; sv * sv];
     let mut wear = vec![0.0f32; sv * sv];
@@ -1742,11 +1742,8 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
     let mut px = Vec::with_capacity(sv * sv * 4);
     for i in 0..(sv * sv) {
         let h = hts[i];
-        let c = (((h + 6.0) / 12.0).clamp(0.0, 1.0) * 255.0) as u8;
-        let l = (((h + 6.0) / 24.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-        let b = (ao[i].clamp(0.0, 1.0) * 255.0).round() as u8;
-        let a = (wear[i].clamp(0.0, 1.0) * 255.0).round() as u8;
-        px.extend_from_slice(&[c, l, b, a]);
+        // In bytes a gentle beach came out as steps, and the foam with it.
+        px.extend([(h + 6.0) / 12.0, (h + 6.0) / 24.0, ao[i], wear[i]].map(|v| crate::land::half_float(v.clamp(0.0, 1.0))));
     }
     px
 }
@@ -1803,7 +1800,21 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let splat = texture(device, queue, "splat", sp, sp, 1, &land.splat, lin, false, false);
     let land_t = land_texture(device, queue, &land);
     let hd = height_ao_texels(&w, &sculpted, sv, scs);
-    let htex = texture(device, queue, "heights", sv as u32, sv as u32, 1, &hd, lin, false, false);
+    let hsize = wgpu::Extent3d { width: sv as u32, height: sv as u32, depth_or_array_layers: 1 };
+    let htex = {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("heights"),
+            size: hsize,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&hd), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 8), rows_per_image: Some(sv as u32) }, hsize);
+        Tex { view: tex.create_view(&Default::default()), tex }
+    };
     let layers: Vec<String> = w.info["layers"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let size = 1024u32;
     let means: Vec<[f32; 3]> = (0..6)
@@ -2298,8 +2309,8 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                &height_ao_texels(&map.world, &sculpted, sv, scs),
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 4), rows_per_image: Some(sv as u32) },
+                bytemuck::cast_slice(&height_ao_texels(&map.world, &sculpted, sv, scs)),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 8), rows_per_image: Some(sv as u32) },
                 wgpu::Extent3d { width: sv as u32, height: sv as u32, depth_or_array_layers: 1 },
             );
             for (k, (inst, m)) in live.insts.iter_mut().zip(&live.meta).enumerate() {

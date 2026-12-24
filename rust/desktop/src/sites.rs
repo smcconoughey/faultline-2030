@@ -53,8 +53,16 @@ fn terms(k: ObjectiveKind, pay: i64) -> String {
         v => format!("${} a minute · {pts}", theme::thousands(v)),
     }
 }
+/// On the map from the start, but none of yours has been there.
+pub fn unseen(m: &Match, o: &Objective) -> bool {
+    let g = m.game();
+    g.fog && !m.sees_all() && !g.explored(m.team(), o.x, o.z)
+}
 /// Who has it, and in what colour.
 pub fn holder(m: &Match, o: &Objective) -> (String, Color32) {
+    if unseen(m, o) {
+        return ("Not scouted".into(), theme::hex(0x76828e));
+    }
     match o.owner {
         None => ("Free".into(), theme::hex(0xd8e0e8)),
         Some(p) if p == m.me && !m.spectate => ("Yours".into(), crate::world::player_color(m, p)),
