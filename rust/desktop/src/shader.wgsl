@@ -727,6 +727,8 @@ fn going_up(mode: f32) -> bool {
   wp.y -= over;
   var o: MV;
   o.p = g.vp * wp;
+  // Marks lie on their panel, never in it.
+  o.p.z -= select(0.0, 0.000006 * o.p.w, v.kind.x == MARK);
   o.w = vec4(wp.xyz, o.p.w);
   let fl = flutter(v, m);
   let front = v.nrm.xyz * fl.z;
@@ -907,7 +909,8 @@ fn side_of(k: u32) -> f32 {
   return select(0.1 * exp2((f32(k) - 1.0) / 16.0), 0.0, k == 0u);
 }
 
-// What is painted or set on a panel (wear.rs): 1 a number, 2 a fan going round.
+// What is painted or set on a panel (wear.rs): 1 a number, 2 a fan going round,
+// 3 a patch with the number left out of it, from 4 on stains.
 fn mark(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, what: u32, own: f32, c: vec3<f32>) -> vec4<f32> {
   if (what == 2u) {
     let q = uv * 2.0 - 1.0;
@@ -917,13 +920,20 @@ fn mark(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, what: u32, own: f32, c: vec
     let on = max(blade * (1.0 - smoothstep(0.8, 0.86, r)), 1.0 - smoothstep(0.2, 0.26, r));
     return vec4(mix(vec3(0.012), c, on), 1.0 - smoothstep(0.93, 0.98, r));
   }
-  let n = 11u + u32(own * 64.0);
-  let two = uv.x * 2.0;
-  let d = select(n / 10u, n % 10u, two >= 1.0);
-  let k = vec2(0.72, 1.0) * 0.25;
-  let at = (vec2(f32(d % 4u), f32(d / 4u)) + vec2(0.14 + 0.72 * fract(two), uv.y)) * 0.25;
-  let a = textureSampleGrad(t_sa, s_clamp, at, i32(textureNumLayers(t_sa)) - 2, dx * vec2(2.0, 1.0) * k, dy * vec2(2.0, 1.0) * k).a;
-  return vec4(c, a);
+  var at = clamp(uv, vec2(0.01), vec2(0.99));
+  var k = vec2(0.25);
+  var cell = 8u + what;
+  let field = what == 3u;
+  if (what < 4u) {
+    let n = 11u + u32(own * 64.0);
+    let q = select(uv, clamp((uv - vec2(0.275, 0.17)) / vec2(0.45, 0.66), vec2(0.0), vec2(1.0)), field);
+    let two = min(q.x * 2.0, 1.9999);
+    cell = select(n / 10u, n % 10u, two >= 1.0);
+    at = vec2(0.14 + 0.72 * fract(two), q.y);
+    k = vec2(0.36, 0.25) / select(vec2(1.0), vec2(0.45, 0.66), field);
+  }
+  let a = textureSampleGrad(t_sa, s_clamp, (vec2(f32(cell % 4u), f32(cell / 4u)) + at) * 0.25, i32(textureNumLayers(t_sa)) - 2, dx * k, dy * k).a;
+  return vec4(c, select(a, 1.0 - a, field));
 }
 
 // Walls and roofs share the ground's palette: nothing white, nothing loud but
@@ -943,16 +953,16 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     }
   }
   // Some have stood longer than others.
-  c *= mix(1.0, mix(0.84, 1.06, own), 1.0 - side);
+  c *= 1.0 - 0.18 * own * (1.0 - side);
   let l = lumi(c);
   let strong = max(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.0) / max(max(c.r, max(c.g, c.b)), 0.01);
   let free = 1.0 - side;
   c = mix(c, l * soil / max(lumi(soil), 0.01), free * (0.3 + 0.45 * smoothstep(0.35, 0.8, strong)));
   // Dust on what lies level, bleached patches where the sun gets to it.
   c = mix(c, soil * 0.75, free * f32(level) * 0.4 * smoothstep(0.45, 0.85, dirt.a));
-  let top = select(0.1, 0.22, g.misc.w > 0.5);
+  let top = select(0.15, 0.22, g.misc.w > 0.5);
   let lb = lumi(c);
-  return c * min(1.0, (0.2 + top * (1.0 - exp(-max(lb - 0.2, 0.0) / top))) / max(lb, 0.2));
+  return c * min(1.0, (0.22 + top * (1.0 - exp(-max(lb - 0.22, 0.0) / top))) / max(lb, 0.22));
 }
 
 @fragment fn fs_model(v0: MV) -> ModelOut {
@@ -1022,16 +1032,19 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     var side = i.mat.x;
     // Warm colours wear thin into camouflage and canvas, gold above all: they stay fresher.
     let warm = smoothstep(0.05, 0.35, i.team.r - i.team.b);
-    let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.76, mode > 2.5 && mode < 3.5), 1.0, warm));
+    let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.94, mode > 2.5 && mode < 3.5), 1.0, warm));
     let least = select(min(panel.x, panel.y), panel.y, panel.x == 0.0);
     if (least > 0.9) {
-      let w = clamp(least * 0.15, 0.17, 0.45) + px;
+      // From high up it has to be broader to show at all.
+      let w = clamp(least * 0.15, 0.17, 0.45) + clamp((i.w.w - 90.0) * 0.004, 0.0, 0.5);
       let d = min(min(onp.y, panel.y - onp.y), select(min(onp.x, panel.x - onp.x), 1e3, panel.x == 0.0));
       side *= 1.0 - smoothstep(w, w + 0.02 + px, d);
     }
     side *= 1.0 - 0.85 * smoothstep(0.0, 0.05, dirt.b - mix(0.97, 0.86, own));
     let worn = dirt.a;
-    let tpaint = mix(t_base * mix(0.62, 0.88, warm), mix(t_base, vec3(lumi(t_base) + 0.03), mix(0.3, 0.06, warm)) * mix(0.95, 1.12, warm), worn);
+    // So little of it is left on a building that it must not be dull as well.
+    let bold = select(1.0, mix(1.5, 1.1, warm), mode > 2.5 && mode < 3.5);
+    let tpaint = mix(t_base * mix(0.62, 0.88, warm), mix(t_base, vec3(lumi(t_base) + 0.03), mix(0.3, 0.06, warm)) * mix(0.95, 1.12, warm), worn) * bold;
     // What shows without it: a hull's own paint, on a building an old faded coat.
     let old = select(mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.3) * 0.35 + i.dust.rgb * 0.3, i.pa.rgb, unit);
     tn = mix(mix(tn, old, i.mat.x), tpaint, side);
@@ -1084,14 +1097,18 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (i.kind == MARK) {
     let m = mark(suv, duvx, duvy, (v0.kind >> 5u) & 127u, own, diff);
     diff = m.rgb;
-    out_alpha = m.a * (1.0 - 0.8 * smoothstep(0.0, 0.06, dirt.b - mix(0.95, 0.7, own)));
+    if (((v0.kind >> 5u) & 127u) > 3u) {
+      out_alpha = m.a * (0.45 + 0.6 * odd);
+    } else {
+      out_alpha = m.a * (1.0 - 0.8 * smoothstep(0.0, 0.06, dirt.b - mix(0.95, 0.75, own)));
+    }
     if (out_alpha < 0.1) {
       discard;
     }
   }
   let wr = dirt.a;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
-  var base = diff * tn * skc * i.tint.rgb * (0.86 + 0.26 * wr);
+  var base = diff * tn * skc * i.tint.rgb * (0.92 + 0.15 * wr);
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   // Photo concrete projected along the object axes (buildings).
@@ -1137,7 +1154,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     }
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
-    base = mix(sc.rgb * i.tint.rgb * (0.86 + 0.26 * wr), base * sc.rgb * mult, sc.a);
+    base = mix(sc.rgb * i.tint.rgb * (0.92 + 0.15 * wr), base * sc.rgb * mult, sc.a);
     // White paint rolls off before the sun burns it out (snowy maps keep more).
     let lb = lumi(base);
     let top = select(0.1, 0.24, g.misc.w > 0.5);
@@ -1183,7 +1200,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (building && i.mat.w < 0.01) {
     base = aged(base, i.dust.rgb, i.mat.x, dirt, panel, onp, px, own, odd, an.y > 0.75);
   } else if (unit && i.mat.w < 0.01) {
-    base *= mix(1.0, mix(0.86, 1.08, own), 1.0 - i.mat.x);
+    base *= 1.0 - 0.16 * own * (1.0 - i.mat.x);
     if (i.kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {
       // One plate from another vehicle, or painted over in the field.
       base = mix(base, lumi(base) * select(vec3(1.05, 1.0, 0.8), vec3(1.55, 0.95, 0.7), own > 0.6) * 0.9, 0.65 * (1.0 - i.mat.x));
@@ -1213,11 +1230,11 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     sh_in = shadow(i.w.xyz, wn, i.p.xy);
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
-    let run = dirt.r * mix(0.45, 1.0, own) * mix(0.55, 1.0, built);
+    let run = dirt.r * mix(0.55, 1.0, odd) * mix(0.5, 1.0, built);
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
-    let roof = (1.0 - wall) * dirt.g * mix(0.22, 0.55, built);
-    let k = clamp(max(wall, 0.45 * built) * run * 0.62 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85) * (1.0 - 0.45 * i.mat.x);
+    let roof = (1.0 - wall) * dirt.g * mix(0.22, 0.62, built);
+    let k = clamp(mix(select(0.6, 0.0, an.y > 0.96) * built, 1.0, wall) * run * 0.85 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85) * (1.0 - 0.45 * i.mat.x);
     // Steel weeps rust, everything else soot and soil.
     let rust = f32(i.kind == 3u || i.kind == 6u) * step(0.45, odd) * run;
     let grime = mix(mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3), vec3(0.13, 0.055, 0.025), 0.75 * rust);

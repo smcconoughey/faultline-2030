@@ -15,6 +15,13 @@ use serde_json::Value;
 const MARK: u8 = 23;
 const NUMBER: u8 = 1;
 const FAN: u8 = 2;
+/// A patch in the owner's colour, twice as wide as high, a number left out of it.
+const FIELD: u8 = 3;
+// Stains, in the order of their cells in tools/grime.py.
+const SOOT: u8 = 4;
+const RUST: u8 = 5;
+const TRACKS: u8 = 6;
+const OIL: u8 = 7;
 
 type Quad = [ModelVertex; 4];
 
@@ -91,7 +98,9 @@ pub fn part(id: &str, name: &str, meta: &Value, vs: &mut [ModelVertex], ix: &[u3
         let nr = vs[first].nrm;
         let flat = corners().all(|i| vs[i].nrm[..3] == nr[..3]);
         let odd = ((no as u32).wrapping_mul(2_654_435_761) >> 26) as i8;
-        if !flat {
+        // A vaulted roof is laid out flat, seen from above.
+        let vault = !flat && corners().all(|i| vs[i].nrm[1] > 70);
+        if !flat && !vault {
             // Round things know only how high up they are.
             let (lo, hi) = box_of(corners().map(pos), Vec3::X, Vec3::Y);
             let h = hi[1] - lo[1];
@@ -104,7 +113,7 @@ pub fn part(id: &str, name: &str, meta: &Value, vs: &mut [ModelVertex], ix: &[u3
             }
             continue;
         }
-        let n = Vec3::new(nr[0] as f32, nr[1] as f32, nr[2] as f32).normalize_or(Vec3::Y);
+        let n = if vault { Vec3::Y } else { Vec3::new(nr[0] as f32, nr[1] as f32, nr[2] as f32).normalize_or(Vec3::Y) };
         let (u, v) = if n.y.abs() < 0.998 {
             let v = (Vec3::Y - n * n.y).normalize();
             (v.cross(n), v)
@@ -144,12 +153,16 @@ pub fn part(id: &str, name: &str, meta: &Value, vs: &mut [ModelVertex], ix: &[u3
             v.uv = [k(q.dot(p.u), lo[0], p.w()), k(q.dot(p.v), lo[1], p.h())];
             (v.kind[2], v.kind[3], v.nrm[3]) = (length(p.w()), length(p.h()) | ragged, odd);
         }
-        panels.push(p);
+        if flat {
+            panels.push(p);
+        }
     }
     smoked(name, meta, vs);
     match kind {
         "b" if name == "body" && !id.contains(":civ_") => {
-            let mut out = numbers(vs, ix, &panels);
+            let mut out = stains(id, meta, vs, ix, &panels);
+            out.extend(field(vs, ix, &panels));
+            out.extend(numbers(vs, ix, &panels));
             out.extend(fans(vs, &panels));
             out
         }
@@ -243,6 +256,179 @@ fn paint(v: &ModelVertex) -> [u8; 3] {
 
 fn bare(v: &ModelVertex) -> bool {
     v.mat[0] < 20 && v.mat[2] < 120 && v.mat[3] == 0 && !matches!(v.kind[0], 1 | 2) && lum(v) > 0.02
+}
+
+/// Where on a panel things stand on it, triangle by triangle.
+fn standing(vs: &[ModelVertex], ix: &[u32], p: &Panel) -> Vec<([f32; 2], [f32; 2])> {
+    ix.chunks_exact(3)
+        .map(|t| [0, 1, 2].map(|k| Vec3::from(vs[t[k] as usize].pos)))
+        .filter(|q| {
+            let d = q.map(|q| q.dot(p.n) - p.d);
+            d.iter().any(|d| *d > 0.02) && d.iter().any(|d| *d < 1.5)
+        })
+        .map(|q| box_of(q.into_iter(), p.u, p.v))
+        .filter(|(lo, hi)| lo[0] < p.hi[0] && hi[0] > p.lo[0] && lo[1] < p.hi[1] && hi[1] > p.lo[1])
+        .collect()
+}
+
+/// How much of a patch there is hidden under them.
+fn hidden(on: &[([f32; 2], [f32; 2])], at: [f32; 2], size: [f32; 2]) -> f32 {
+    const N: usize = 9;
+    let mut full = [false; N * N];
+    for (lo, hi) in on {
+        if lo[0] > at[0] + size[0] || hi[0] < at[0] || lo[1] > at[1] + size[1] || hi[1] < at[1] {
+            continue;
+        }
+        for (k, f) in full.iter_mut().enumerate() {
+            let c = [0, 1].map(|i| at[i] + size[i] * ([k % N, k / N][i] as f32 + 0.5) / N as f32);
+            *f |= c[0] > lo[0] && c[0] < hi[0] && c[1] > lo[1] && c[1] < hi[1];
+        }
+    }
+    full.iter().filter(|f| **f).count() as f32 / (N * N) as f32
+}
+
+/// Seen from high up a building has to show its owner: where trims alone come
+/// to too little, its largest roof gets a patch in his colour, too.
+fn field(vs: &[ModelVertex], ix: &[u32], panels: &[Panel]) -> Vec<Quad> {
+    let (lo, hi) = box_of(vs.iter().map(|v| v.pos.into()), Vec3::X, Vec3::Z);
+    let shown: f32 = panels
+        .iter()
+        .filter(|p| p.n.y > 0.5 && p.d > 0.4 && vs[p.at].mat[0] > 128)
+        .map(|p| {
+            // The rim fs_model leaves on it.
+            let least = p.w().min(p.h());
+            let w = if least > 0.9 { 2.0 * (least * 0.15).clamp(0.17, 0.45) } else { 9.0 };
+            p.area - p.fill().min(1.0) * (p.w() - w).max(0.0) * (p.h() - w).max(0.0)
+        })
+        .sum();
+    let lacks = 0.09 * (hi[0] - lo[0]).min(12.0) * (hi[1] - lo[1]).min(12.0) - shown;
+    if lacks < 0.5 {
+        return Vec::new();
+    }
+    let mut roofs: Vec<&Panel> = panels.iter().filter(|p| p.n.y > 0.8 && p.d > 1.0 && p.h() > 1.0 && p.w() > 1.6 && p.fill() > 0.6 && vs[p.at].mat[0] < 20 && vs[p.at].mat[3] == 0).collect();
+    roofs.sort_by(|a, b| (b.area * (1.0 + 0.1 * b.d)).total_cmp(&(a.area * (1.0 + 0.1 * a.d))));
+    let mut best: Option<(f32, Quad)> = None;
+    for p in roofs.into_iter().take(4) {
+        let h = (lacks / 2.0).sqrt().clamp(0.8, 2.3).min(p.h() - 0.3).min((p.w() - 0.3) / 2.0);
+        let (size, on) = ([h * 2.0, h], standing(vs, ix, p));
+        for k in 0..25 {
+            let at = [0, 1].map(|i| p.lo[i] + 0.15 + ([p.w(), p.h()][i] - size[i] - 0.3) * [k % 5, k / 5][i] as f32 / 4.0);
+            let seen = (1.0 - hidden(&on, at, size)) * h * h;
+            if best.as_ref().is_none_or(|b| seen > b.0 * 1.05) {
+                let mut q = quad(p, at, size, [255; 3], FIELD);
+                q.iter_mut().for_each(|v| v.mat[0] = 255);
+                best = Some((seen, q));
+            }
+        }
+    }
+    best.into_iter().map(|b| b.1).collect()
+}
+
+/// Dirt that shows where it comes from: soot over vents and round flues and
+/// fans, rust under fittings, tyre tracks in at the gate, oil in the yard.
+fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Panel]) -> Vec<Quad> {
+    let mut out: Vec<Quad> = Vec::new();
+    let mut n = id.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let mut rnd = |a: f32, b: f32| {
+        n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        a + (b - a) * (n >> 8) as f32 / (1u32 << 24) as f32
+    };
+    // The panel right behind a point, and where on it that is.
+    let behind = |q: Vec3, n: Vec3, deep: f32, big: f32| {
+        panels
+            .iter()
+            .filter(|p| p.n.dot(n) > 0.98 && p.area > big && (-0.03..deep).contains(&(q.dot(n) - p.d)))
+            .map(|p| (p, [q.dot(p.u), q.dot(p.v)]))
+            .filter(|(p, c)| c[0] > p.lo[0] && c[0] < p.hi[0] && c[1] > p.lo[1] && c[1] < p.hi[1])
+            .min_by(|a, b| (q.dot(n) - a.0.d).total_cmp(&(q.dot(n) - b.0.d)))
+    };
+    // A patch cut off at the panel's edges would show: it is moved in, or made smaller.
+    let lay = |p: &Panel, mid: [f32; 2], size: [f32; 2], col: [u8; 3], what: u8, odd: f32| {
+        let size = [size[0].min(p.w()), size[1].min(p.h())];
+        let at = [0, 1].map(|i| (mid[i] - size[i] * 0.5).clamp(p.lo[i], p.hi[i] - size[i]));
+        let mut q = quad(p, at, size, col, what);
+        q.iter_mut().for_each(|v| v.nrm[3] = (odd * 63.0) as i8);
+        q
+    };
+    const BLACK: [u8; 3] = [0x1c, 0x19, 0x16];
+    const BROWN: [u8; 3] = [0x5e, 0x38, 0x22];
+    // Round flues, on whatever roof is below them.
+    for m in meta["smoke"].as_array().into_iter().flatten().map(crate::world::point) {
+        if let Some((p, c)) = behind(m, Vec3::Y, 9.0, 1.5) {
+            let r = rnd(2.4, 3.4);
+            out.push(lay(p, [c[0] - 0.4, c[1] + 0.3], [r, r], BLACK, OIL, rnd(0.6, 1.0)));
+        }
+    }
+    let item = |p: &&Panel| (0.05..1.8).contains(&p.area) && p.fill() > 0.5 && vs[p.at].mat[3] == 0 && vs[p.at].mat[0] < 20;
+    let mid = |p: &Panel| p.n * p.d + p.u * (p.lo[0] + p.w() * 0.5) + p.v * (p.lo[1] + p.h() * 0.5);
+    // Under fans, on the roof they stand on.
+    let mut done: Vec<Vec3> = Vec::new();
+    for f in panels.iter().filter(item).filter(|p| p.n.y > 0.95 && p.d > 1.0 && (0.72..0.86).contains(&p.fill()) && p.w() > 0.36 && lum(&vs[p.at]) < 0.03) {
+        let q = mid(f) - Vec3::Y * 0.06;
+        if done.len() < 4 && done.iter().all(|d| d.distance(q) > 1.7) {
+            if let Some((p, c)) = behind(q, Vec3::Y, 2.0, 2.0) {
+                done.push(q);
+                let r = f.w() * rnd(2.6, 3.4);
+                out.push(lay(p, [c[0] - 0.15, c[1] - 0.25], [r, r], BLACK, OIL, rnd(0.5, 1.0)));
+            }
+        }
+    }
+    // Vents, dark openings in a wall, blacken it above; fittings of bare metal
+    // weep rust down it.
+    let mut walls: Vec<&Panel> = panels.iter().filter(item).filter(|p| p.n.y.abs() < 0.3 && p.w() > 0.2 && p.h() > 0.12).collect();
+    walls.sort_by(|a, b| b.area.total_cmp(&a.area));
+    let (mut vents, mut rusts) = (0, 0);
+    let mut seen: Vec<Vec3> = Vec::new();
+    for f in walls {
+        let v = &vs[f.at];
+        let (dark, metal, q) = (lum(v) < 0.03, v.mat[2] > 90 && v.col[3] > 50, mid(f));
+        if v.col[3] < 40 || !(dark && vents < 4 || metal && rusts < 4) || seen.iter().any(|d| d.distance(q) < 1.6) {
+            continue;
+        }
+        let Some((p, c)) = behind(q - f.n * 0.004, f.n, 0.5, f.area * 2.5) else { continue };
+        if std::ptr::eq(p, f) {
+            continue;
+        }
+        let (up, down) = (p.hi[1] - c[1], c[1] - f.h() * 0.5 - p.lo[1]);
+        if dark && vents < 4 && up > 0.7 {
+            let h = (f.w() * 1.8).clamp(0.9, 2.2).min(up);
+            out.push(lay(p, [c[0], c[1] + h * 0.5], [(f.w() * 1.7).clamp(0.7, 2.4), h], BLACK, SOOT, rnd(0.4, 1.0)));
+            vents += 1;
+            seen.push(q);
+        } else if metal && down > 0.6 {
+            let h = rnd(0.9, 1.9).min(down);
+            out.push(lay(p, [c[0], c[1] - f.h() * 0.5 - h * 0.5], [(f.w() * 0.9).clamp(0.3, 1.1), h], BROWN, RUST, rnd(0.4, 1.0)));
+            rusts += 1;
+            seen.push(q);
+        }
+    }
+    // The yard: in at the front where the way is free, and oil where things park.
+    let yard = panels.iter().filter(|p| p.n.y > 0.98 && (0.0..0.45).contains(&p.d) && p.area > 9.0).max_by(|a, b| a.area.total_cmp(&b.area));
+    if let Some(p) = yard {
+        let on = standing(vs, ix, p);
+        let mut best = (0.45f32, 0.0f32);
+        let size = [2.3f32.min(p.w() * 0.5), 4.2f32.min(p.h() * 0.6)];
+        for k in 0..=14 {
+            let x = p.lo[0] + (p.w() - size[0]) * k as f32 / 14.0;
+            let h = hidden(&on, [x, p.lo[1]], size) + 0.1 * (k as f32 / 7.0 - 1.0).abs();
+            if h < best.0 {
+                best = (h, x);
+            }
+        }
+        if best.0 < 0.45 {
+            out.push(lay(p, [best.1 + size[0] * 0.5, p.lo[1] + size[1] * 0.5], size, BLACK, TRACKS, 1.0));
+        }
+        let mut put = 0;
+        for _ in 0..24 {
+            let r = rnd(1.1, 2.0);
+            let at = [rnd(p.lo[0], p.hi[0] - r), rnd(p.lo[1], p.hi[1] - r)];
+            if put < 2 && hidden(&on, at, [r, r]) < 0.12 {
+                put += 1;
+                out.push(lay(p, [at[0] + r * 0.5, at[1] + r * 0.5], [r, r], BLACK, OIL, rnd(0.3, 0.9)));
+            }
+        }
+    }
+    out
 }
 
 /// A building's number on up to three of its walls and on its roof.
