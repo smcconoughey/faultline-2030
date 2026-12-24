@@ -4,6 +4,7 @@ import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor
 import { s400 } from './s400.js';
 import { hi, raw, batter, fin, crest, hill, boulder, missile, carrier, grid, pipe, tooth, smooth, vn, stand, PADS } from './eastkit.js';
 import { yars, krona, YARS_MID, KRONA_MID } from './yars.js';
+import { don2n } from './don2n.js';
 import { carry, t55 } from './guns.js';
 
 /* raw concrete, bitumen, dull riveted steel, rust */
@@ -176,21 +177,9 @@ export const RUSSIA = {
     P(b, -4.65, .1, 0, () => light(b, 3.8)); P(b, 4.4, 4.45, 0, () => light(b, 3.8)); b.box(.12, 1.7, .12, 2.9, G + .85, 4.5, 'd'); b.box(.3, .6, .1, 2.9, G + 1.8, 4.5, 'k'); b.cyl(.09, .04, 2.9, G + 1.95, 4.57, lamp(0xff3020), { rx: HP, seg: 8 }); b.meta.h = 3.4;
   },
   tech(b) {
-    /* early-warning radar: truncated pyramid with a round array on every face */
-    const zc = -.7, W = 6.3, H = 5.1, ix = 1.65, L = Math.atan2(ix, H), FL = Math.hypot(ix, H); batter(b, 7.3, 6.7, .5, .06, .06, 0, G, zc + .05, RC2); batter(b, W, W - .3, H, ix, ix, 0, G + .5, zc, RP); const T = G + .5 + H, d2 = (W - .3) / 2;
-    /* corner posts and seams */
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(b, [sx * (W / 2 - .02), G + .5, zc + sz * (d2 - .02)], [sx * (W / 2 - ix), T, zc + sz * (d2 - ix)], .11, RC2, 6);
-    for (let k = 0; k < 4; k++) b.at(0, G + .5, zc, k * HP, () => b.at(0, 0, k % 2 ? W / 2 : d2, [-L, 0, 0], () => {
-      for (const y of [.12, FL - .18]) b.box((W - .1) - 2 * ix * y / H, .14, .1, 0, y, .02, RC2); if (k === 2) { for (const x of [-1.4, 0, 1.4]) b.box(1.0, 1.4, .1, x, 1.0, .02, STL2); for (let i = 0; i < 6; i++) b.box(3.9, .06, .06, 0, .5 + i * .22, .08, STL, { bevel: 0 }); return; }
-      const cy = 2.42, r = 1.62; b.cyl(r + .2, .16, 0, cy, .05, STL2, { rx: HP, seg: 32 }); b.lathe([[r, .1], [r + .24, .1], [r + .24, .17], [r, .2]], 0, cy, 0, k ? STL : 't', { seg: 32 }); b.cyl(r, .06, 0, cy, .13, 0xd8d6c8, { rx: HP, seg: 32, rough: .6 }); for (let i = -5; i <= 5; i++) { const q = i * .29, m = Math.sqrt(r * r - q * q) * 2 - .06; b.box(m, .025, .03, 0, cy + q, .165, 0x9a9a8e, { bevel: 0 }); b.box(.025, m, .03, q, cy, .165, 0x9a9a8e, { bevel: 0 }); }
-      for (const s of [-1, 1]) { b.box(.62, .62, .1, s * 2.08, .72, .04, STL2); b.box(.5, .5, .06, s * 2.08, .72, .1, 0xd8d6c8); } if (!k) { b.box(.8, 1.1, .3, 0, .4, .05, RC2); b.box(.6, .9, .1, 0, .36, .2, RUS); }
-    }));
-    /* roof in the owner's colour, plant, spinning search radar, whips */
-    const w2 = W - ix * 2; b.box(w2 + .3, .24, w2 + .05, 0, T + .06, zc, RC2); b.box(w2 - .1, .06, w2 - .35, 0, T + .2, zc, 't', { rough: .8 }); hi(b, 0, T + .22, zc, 0, () => { b.box(1.2, .4, 1.2, 0, .2, 0, STL); b.cyl(.34, .3, 0, .5, 0, STL2, { seg: 10 }); }); for (const [x, z] of [[-1.2, -1.1], [1.2, -1.1]]) whip(b, x, T + .2, zc + z, 1.9);
-    b.part('radar', [0, T + .85, zc]); hi(b, 0, T + .85, zc, 0, () => { b.cyl(.1, .3, 0, .1, 0, 'm', { seg: 8 }); b.box(2.0, .5, .16, 0, .48, 0, STL); b.box(1.9, .4, .04, 0, .48, .1, 0xd8d6c8, { bevel: 0 }); b.box(2.02, .1, .18, 0, .78, 0, RUS); }); b.part('body');
-    /* laboratory wing and cooling plant along the front */
-    P(b, -2.4, 3.15, 0, () => { b.box(2.7, 1.35, 1.2, 0, .68, 0, RC); b.box(2.8, .16, 1.3, 0, 1.4, 0, RC2); b.box(2.5, .05, 1.0, 0, 1.49, 0, BIT); b.at(0, 0, .6, 0, () => grid(b, 5, 1, .5, 1, .8, .36, .5, { frame: WHT, lit: 3 })); }); for (const x of [1.2, 2.3, 3.4]) P(b, x, 3.3, 0, () => { b.cyl(.44, .9, 0, .45, 0, STL, { seg: 14 }); b.cyl(.36, .06, 0, .9, 0, 'k', { seg: 12 }); b.box(.7, .05, .08, 0, .94, 0, STL2, { bevel: 0 }); b.box(.08, .05, .7, 0, .94, 0, STL2, { bevel: 0 }); }); pipe(b, [[.75, G + .3, 3.3], [.2, G + .3, 2.8], [.2, G + .3, 2.3]], .12, RUS, { ringCol: RUS2 });
-    b.meta.h = 6.8;
+    /* Don-2N battle management radar on its cleared ground, road running up to the gate side */
+    b.box(7.8, .04, 7.8, 0, G + .02, 0, 0x6a6c56, { rough: 1 }); b.box(7.8, .05, .62, 0, G + .03, 3.55, YARD, { bevel: 0, rough: .95 });
+    stand(b, don2n, .054, 0, 0, G + .04, 0, -.1); b.meta.h = 2.9;
   },
   heavy(b) {
     /* defence plant: riveted hall with a raised monitor, blast furnace with its skip hoist, hot stoves, gas holder */
