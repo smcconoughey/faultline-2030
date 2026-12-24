@@ -1876,7 +1876,7 @@ impl Strikes {
             _ => 1.0,
         });
         let (lum, secs) = match s.w {
-            W::Fuel => (110.0, 0.9),
+            W::Fuel => (110.0, 1.5),
             W::Scud => (110.0, 0.8),
             W::Ballistic | W::Hwasong | W::Glide | W::Rods => (110.0, 0.45),
             W::Rocket | W::Storm | W::Bunker | W::Canister => (0.0, 0.0),
@@ -2110,13 +2110,13 @@ impl Strikes {
             }
             W::Burn => {
                 // What is left of the fuel flaring up here and there.
-                let o = k.round() * r * k.rnd(0.1, 0.75);
+                let o = k.round() * r * k.rnd(0.1, 0.5);
                 for z in [0.34, 0.2, 0.1] {
                     let (l, up) = (k.rnd(0.7, 1.2), k.rnd(2.0, 5.0));
                     let q = p + o + k.round() * r * k.rnd(0.0, 0.25) + Vec3::Y * r * z * 0.4;
                     k.fx.billow(q, Vec3::Y * up, l, r * z * 0.5, r * z, 0.62, 0.35, r);
                 }
-                k.fx.ground_glow(p + o, r * 0.3, 0.7);
+                k.fx.ground_glow(p + o, r * 0.22, 0.5);
             }
             W::Canister => {}
         }

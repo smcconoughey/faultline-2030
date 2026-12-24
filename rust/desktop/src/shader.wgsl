@@ -1516,7 +1516,8 @@ fn burning(t: f32) -> vec3<f32> {
 // The same for a big fireball, seen through its own soot: most of it is far
 // from white, or the picture clips to one flat yellow.
 fn rolling(t: f32) -> vec3<f32> {
-  var c = vec3(0.50, 0.055, 0.006) * smoothstep(0.10, 0.32, t);
+  // Even where it is black, a little of the inside comes through.
+  var c = vec3(0.035, 0.010, 0.003) * smoothstep(-0.12, 0.16, t) + vec3(0.47, 0.045, 0.003) * smoothstep(0.10, 0.32, t);
   c = mix(c, vec3(1.5, 0.25, 0.02), smoothstep(0.26, 0.50, t));
   c = mix(c, vec3(3.4, 0.9, 0.07), smoothstep(0.48, 0.74, t));
   return mix(c, vec3(12.0, 8.5, 4.0), smoothstep(0.76, 1.08, t));
@@ -1823,12 +1824,14 @@ const FAN = 0.3;
     let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.7 + vec2(seed * 4.7, seed * 2.3), 0.0).r;
     var a = 0.0;
     if (i.kind < 11.5) {
-      // A hard bright lip with dust dragged along behind it.
-      let lip = smoothstep(0.82, 0.945, r) * smoothstep(1.0, 0.955, r);
-      let wake = smoothstep(0.3, 0.92, r) * smoothstep(1.0, 0.92, r);
+      // A bright lip with dust dragged along behind it, uneven all round and
+      // never a drawn line.
+      let q = r + (n - 0.5) * 0.10;
+      let lip = smoothstep(0.72, 0.89, q) * smoothstep(0.99, 0.89, q) * smoothstep(1.0, 0.94, r);
+      let wake = smoothstep(0.3, 0.88, r) * smoothstep(1.0, 0.86, r);
       a = lip * smoothstep(0.15, 0.7, n) + wake * wake * 0.5 * smoothstep(0.25, 0.75, n);
     } else {
-      a = pow(smoothstep(0.5, 0.97, r), 3.0) * smoothstep(1.0, 0.972, r) * (0.6 + 0.6 * n);
+      a = pow(smoothstep(0.45, 0.92, r), 3.0) * smoothstep(1.0, 0.89, r) * (0.6 + 0.6 * n);
     }
     a = clamp(a, 0.0, 1.0) * i.col.a;
     let lit = srgb_dec(i.col.rgb) * (g.sun_col.rgb * 0.85 * mix(0.35, 1.0, i.lit_sh) + g.hemi_sky.rgb) / PI;
