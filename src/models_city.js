@@ -7,7 +7,7 @@ import { flag } from './models_bld.js';
    Front on +z, y up. Windows are single panes, a third of them lit: at night they are the light. The desktop draws a room
    behind each pane on a grid of 1.55 x 2.65 m starting at y = .35, so floors and windows follow that grid. */
 const FH = 2.65, F0 = .35, PW = 1.55;
-const GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], LAMP = [0xffd49a, 0, 0, 0, .8, .4], RED = [0xff3a20, 0, 0, 0, .9, .4], SKY = [0x86704a, 0, 0, 0, .26, .4], IRON = 0x3a3d40, STEEL = 0x7c8388;
+const GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], LAMP = [0xffd49a, 0, 0, 0, .8, .4], RED = [0xff3a20, 0, 0, 0, .9, .4], SKY = [0x8a6c3e, 0, 0, 0, .1, .35], DIM = [0x3c4850, 0, 0, .1, 0, .3], IRON = 0x3a3d40, STEEL = 0x7c8388;
 /* letters as strokes: [x, y, x, y] in a unit box */
 const GLYPH = { H: [[0, 0, 0, 1], [1, 0, 1, 1], [0, .5, 1, .5]], O: [[0, 0, 0, 1], [1, 0, 1, 1], [0, 0, 1, 0], [0, 1, 1, 1]], T: [[.5, 0, .5, 1], [0, 1, 1, 1]], E: [[0, 0, 0, 1], [0, 0, 1, 0], [0, .5, .8, .5], [0, 1, 1, 1]], L: [[0, 0, 0, 1], [0, 0, 1, 0]], C: [[0, 0, 0, 1], [0, 0, 1, 0], [0, 1, 1, 1]], A: [[0, 0, 0, 1], [1, 0, 1, 1], [0, 1, 1, 1], [0, .5, 1, .5]], F: [[0, 0, 0, 1], [0, .5, .8, .5], [0, 1, 1, 1]], R: [[0, 0, 0, 1], [0, 1, 1, 1], [1, .5, 1, 1], [0, .5, 1, .5], [.4, .5, 1, 0]], B: [[0, 0, 0, 1], [0, 0, 1, 0], [0, .5, 1, .5], [0, 1, .9, 1], [1, 0, 1, .5], [.9, .5, .9, 1]] };
 const TAR = 0x5d5e60, GRAVEL = 0x77746c, STONE = 0x8a867c;
@@ -73,7 +73,7 @@ function kit(b, v, salt) {
   /* ---- things on roofs ---- */
   K.vent = (F, u, y, n, h = .5) => F.cyl(.1, h, u, y, n, STEEL, { seg: 5, metal: .4 });
   K.chimney = (F, u, y, n, h, col = 0x7d5244) => { F.block(.6, h, .5, u, y, n, col); F.block(.76, .12, .66, u, y + h, n, shade(col, .8)); };
-  K.skylight = (F, u, y, n, w = 1.1, d = 1.5, lit) => { F.block(w + .16, .3, d + .16, u, y, n, 0x6d6f70); F.poly([[u - w / 2, y + .32, n + d / 2], [u + w / 2, y + .32, n + d / 2], [u + w / 2, y + .32, n - d / 2], [u - w / 2, y + .32, n - d / 2]], lit ? SKY : GL); const m = Math.round(d / .9); if (w > 1.3) { for (const q of row(m - 1, d / m)) F.poly([[u - w / 2, y + .35, n + q + .04], [u + w / 2, y + .35, n + q + .04], [u + w / 2, y + .35, n + q - .04], [u - w / 2, y + .35, n + q - .04]], 0x55595b); F.poly([[u - .04, y + .35, n + d / 2], [u + .04, y + .35, n + d / 2], [u + .04, y + .35, n - d / 2], [u - .04, y + .35, n - d / 2]], 0x55595b); } };
+  K.skylight = (F, u, y, n, w = 1.1, d = 1.5, lit) => { F.block(w + .16, .3, d + .16, u, y, n, 0x6d6f70); F.poly([[u - w / 2, y + .32, n + d / 2], [u + w / 2, y + .32, n + d / 2], [u + w / 2, y + .32, n - d / 2], [u - w / 2, y + .32, n - d / 2]], lit ? SKY : DIM); const m = Math.round(d / .9); if (w > 1.3) { for (const q of row(m - 1, d / m)) F.poly([[u - w / 2, y + .35, n + q + .04], [u + w / 2, y + .35, n + q + .04], [u + w / 2, y + .35, n + q - .04], [u - w / 2, y + .35, n + q - .04]], 0x55595b); F.poly([[u - .04, y + .35, n + d / 2], [u + .04, y + .35, n + d / 2], [u + .04, y + .35, n - d / 2], [u - .04, y + .35, n - d / 2]], 0x55595b); } };
   K.hvac = (F, u, y, n, s = 1) => { F.block(1.5 * s, 1.0 * s, 1.1 * s, u, y + .12, n, 0x93989a, { metal: .3 }); F.cyl(.4 * s, .1, u - .3 * s, y + .12 + s, n, IRON, { seg: 8 }); };
   /* stair head with a door and a lamp over it */
   K.hut = (F, u, y, n, w, d, h, col) => { F.block(w, h, d, u, y, n, col, { top: TAR }); F.pane(u, y, .9, 1.9, n + d / 2 + .03, 0x55595c); F.pane(u, y + 2.0, .3, .16, n + d / 2 + .04, LAMP); };
@@ -140,7 +140,7 @@ function lady(K, F, W, dp, m, kind, wall, tr, acc, roof) {
     for (const e of [-1, 1]) { const q = [[e * gw, E - .02, oh + .02], [e * gw, E + .3, oh + .02], [0, A + .14, oh + .02], [0, A - .28, oh + .02]]; F.poly(e < 0 ? q.reverse() : q, tr); }
     F.poly([[hw, E, -dp], [-hw, E, -dp], [0, A - .04, -dp]], wall); F.rod([0, A, oh - .1], [0, A + .75, oh - .1], .045, tr);
     K.chimney(F, m * W * .3, E + .4, -dp * .34, 1.9); K.vent(F, -m * W * .18, A - .9, -dp * .62, .8);
-    const z = -dp * .6, s = m, t = f => E + (A - E) * (1 - f / hw) + .1; F.poly(s > 0 ? [[.5, t(.5), z + .6], [1.4, t(1.4), z + .6], [1.4, t(1.4), z - .6], [.5, t(.5), z - .6]] : [[-1.4, t(1.4), z + .6], [-.5, t(.5), z + .6], [-.5, t(.5), z - .6], [-1.4, t(1.4), z - .6]], GL);
+    const z = -dp * .6, s = m, t = f => E + (A - E) * (1 - f / hw) + .1; F.poly(s > 0 ? [[.5, t(.5), z + .6], [1.4, t(1.4), z + .6], [1.4, t(1.4), z - .6], [.5, t(.5), z - .6]] : [[-1.4, t(1.4), z + .6], [-.5, t(.5), z + .6], [-.5, t(.5), z - .6], [-1.4, t(1.4), z - .6]], DIM);
   }
   /* back: a lower wing with a deck, plain windows */
   const B = F.sub(0, 0, -dp, Math.PI), X = m * W * .2;
@@ -286,7 +286,7 @@ function high2(K, v) {
     for (let j = 1; j < nf + 1; j += 3) G.prism(grow(o, .14), F0 + j * FH - .16, F0 + j * FH + .12, ALU);
     /* glass wedge on top, with the plant deck lit behind it */
     const hy = z => H + .7 + (5.4 - z) * .2, T = o.map(([x, z]) => [x, hy(z), z]), n = o.length; G.polys(o.map((p, i) => { const q = o[(i + 1) % n]; return [[p[0], H, p[1]], [q[0], H, q[1]], [q[0], hy(q[1]), q[1]], [p[0], hy(p[1]), p[1]]]; }), [0x24343f, 0, 0, .9, 0, .2]);
-    G.poly(T, 0x4a5259); for (let j = 0; j < 4; j++) { const a = 4.1 - j * 2.1, c = a - 1.75, k = j === 0 || j === 3 ? 3.4 : 4.6; G.poly([[-k, hy(a) + .05, a], [k, hy(a) + .05, a], [k, hy(c) + .05, c], [-k, hy(c) + .05, c]], j === 2 ? [0x5f7480, 0, 0, 0, .3, .4] : GL); } for (const u of [-1.55, 1.55]) G.poly([[u - .09, hy(4.4) + .1, 4.4], [u + .09, hy(4.4) + .1, 4.4], [u + .09, hy(-4.4) + .1, -4.4], [u - .09, hy(-4.4) + .1, -4.4]], ALU);
+    G.poly(T, 0x4a5259); for (let j = 0; j < 4; j++) { const a = 4.1 - j * 2.1, c = a - 1.75, k = j === 0 || j === 3 ? 3.4 : 4.6; G.poly([[-k, hy(a) + .05, a], [k, hy(a) + .05, a], [k, hy(c) + .05, c], [-k, hy(c) + .05, c]], j === 2 ? [0x7c8a90, 0, 0, 0, .06, .35] : DIM); } for (const u of [-1.55, 1.55]) G.poly([[u - .09, hy(4.4) + .1, 4.4], [u + .09, hy(4.4) + .1, 4.4], [u + .09, hy(-4.4) + .1, -4.4], [u - .09, hy(-4.4) + .1, -4.4]], ALU);
     sides(G, o).forEach(({ F, L }) => F.trim(.14, H, .1, -L / 2, 0, ALU)); K.beacon(G, 0, hy(-5) - .1, -5, .8);
   } else if (v === 1) {
     const N = 12, q = Array.from({ length: N }, (_, i) => { const a = (i - .5) * TAU / N; return [Math.sin(a) * 5.7, Math.cos(a) * 5.7]; }), nf = 6, H = F0 + (nf + 1) * FH;
@@ -426,7 +426,7 @@ function cellhouse(K) {
   for (const g of [1, -1]) { const F = G.sub(cx, 0, z + g * D / 2, g > 0 ? 0 : Math.PI); for (const u of row(10, 1.75)) { const c = K.pick(.3); for (const [y, h] of [[1.5, 1.35], [2.95, 1.35], [4.4, 1.35]]) { F.pane(u, y, 1.05, h, .05, c); } for (const q of [-.26, 0, .26]) F.pane(u + q, 1.5, .05, 4.25, .08, 0x55564f); F.trim(1.35, .12, .14, u, 1.34, shade(C, 1.06)); F.pane(u, 6.2, .8, .5, .05, GL); } for (const u of row(11, 1.75)) F.trim(.32, H - .5, .14, u, .1, shade(C, .96)); /* rust under the sills */ for (const u of [-6.1, -.9, 4.3]) F.pane(u, .95, .7, .38, .1, 0x7d6248); }
   { const S = G.sub(cx - W / 2, 0, z, -HP); for (const u of row(4, 1.75)) S.pane(u, 4.2, .95, 1.7, .05, K.pick(.3)); }
   /* monitors, ventilators, lift house */
-  for (const n of [-2.3, 1.5]) { G.block(13.6, .7, 1.5, cx - .6, H, z + n, shade(C, .86), { top: null }); for (const e of [1, -1]) { const q = [[cx - 7.4, H + .7, z + n + e * .82], [cx + 6.2, H + .7, z + n + e * .82], [cx + 6.2, H + 1.25, z + n], [cx - 7.4, H + 1.25, z + n]]; G.poly(e > 0 ? q : q.reverse(), n > 0 ? SKY : GL); } for (const u of row(9, 1.6)) G.block(.09, .1, 1.7, cx - .6 + u, H + .92, z + n, DK); }
+  for (const n of [-2.3, 1.5]) { G.block(13.6, .7, 1.5, cx - .6, H, z + n, shade(C, .86), { top: null }); for (const e of [1, -1]) { const q = [[cx - 7.4, H + .7, z + n + e * .82], [cx + 6.2, H + .7, z + n + e * .82], [cx + 6.2, H + 1.25, z + n], [cx - 7.4, H + 1.25, z + n]]; G.poly(e > 0 ? q : q.reverse(), n > 0 ? SKY : DIM); } for (const u of row(9, 1.6)) G.block(.09, .1, 1.7, cx - .6 + u, H + .92, z + n, DK); }
   for (const u of row(5, 3.2)) G.cyl(.3, .7, cx + u, H + .35, z - .4, 0x7f8480, { seg: 7 }); K.hut(G, cx + 7.4, H, z - .4, 1.9, 2.4, 2.0, C);
   /* offices with the barred front door */
   const ax = cx - W / 2 - 1.2, A = ring(2.4, 7.6, ax, z); G.prism(A, .1, 5.0, shade(C, 1.04), { top: null }); K.roof(G, A, 4.6, .5, C, shade(C, 1.08), TAR); { const S = G.sub(ax - 1.2, 0, z, -HP); S.pane(0, .15, 1.2, 2.2, .06, LIT); S.trim(2.0, .3, .3, 0, 2.5, shade(C, 1.08)); for (const u of [-2.6, 2.6]) for (const y of [.9, 3.0]) S.pane(u, y, 1.0, 1.2, .05, K.pick(.5)); S.pane(0, 3.0, 1.0, 1.2, .05, LIT); const F = G.sub(ax, 0, z + 3.8); for (const y of [.9, 3.0]) F.pane(0, y, 1.1, 1.2, .05, K.pick(.5)); }
