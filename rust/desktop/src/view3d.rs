@@ -1986,7 +1986,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
     order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
-    let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k])).collect();
+    let tuft = assets3d::models().get("env:grass_patch").map(|m| assets3d::models().list[m].first);
+    let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k]) || Some(sc[order[k]].part) == tuft).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
     let mut insts: Vec<Inst> = order.iter().map(|&i| sc[i].inst).collect();
     let metas: Vec<crate::ground::Meta> = order.iter().map(|&i| meta[i]).collect();
