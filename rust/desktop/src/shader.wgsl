@@ -273,6 +273,12 @@ fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
 
 // Physically balanced PBR lighting: Lambert + GGX sun, hemisphere fill,
 // and energy-conserving diffuse/specular sky environment IBL.
+// Outdoors the sun is some five times the light of the sky, and what the sky
+// gives has bounced about enough to be less blue than it looks.
+const SUN: f32 = 1.2;
+fn shade_of(fill: vec3<f32>) -> vec3<f32> {
+  return mix(fill, vec3(lumi(fill)), 0.4) * 0.58;
+}
 fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
   let l = g.sun.xyz;
   let ndl = max(dot(n, l), 0.0);
@@ -289,14 +295,14 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
   let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
   let open = p_open;
-  var col = (diff / PI + f * d * vis) * g.sun_col.rgb * ndl * sh * mix(0.7, 1.0, open);
+  var col = (diff / PI + f * d * vis) * g.sun_col.rgb * SUN * ndl * sh * mix(0.7, 1.0, open);
   // Sky from above, sunlit ground from below, both cut by what is around;
   // light bouncing between bright surfaces fills some of that back in.
   let shut = max(vec3(open), ((open * (2.0404 * albedo - 0.3324) + (-4.7951 * albedo + 0.6417)) * open + (2.7552 * albedo + 0.6903)) * open);
   var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
-  col += diff * fill * shut / PI;
+  col += diff * shade_of(fill) * shut / PI;
   // Reflections (the split-sum fit of Karis).
   let c0 = vec4(-1.0, -0.0275, -0.572, 0.022) * rough + vec4(1.0, 0.0425, 1.04, -0.04);
   let a004 = min(c0.x * c0.x, exp2(-9.28 * ndv)) * c0.x + c0.y;
@@ -333,10 +339,11 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   let dd = ndh * ndh * (a2 - 1.0) + 1.0;
   let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
   let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
-  var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * ndl * sh;
-  col += diff * mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5) / PI;
+  var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * SUN * ndl * sh;
+  var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
-  col += diff * select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * (0.92 / PI);
+  fill += select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.92;
+  col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
   let r = reflect(-v, n);
   let fr = pow(1.0 - ndv, 5.0);
   col += (f0 + (max(vec3(1.0 - rough), f0) - f0) * fr) * mirror_sky(r, rough, sh) * (1.0 - rough * 0.35);
@@ -713,8 +720,9 @@ struct ModelOut {
     return ModelOut(vec4(leaf.rgb, 1.0), covered(leaf.a, i.p));
   }
   let is_snow = g.cover.x > 0.5 && g.cover.x < 1.5;
-  let dox = dpdx(i.obj) * g.fine.x;
-  let doy = dpdy(i.obj) * g.fine.x;
+  // A little sharper than the pixels ask for: the upscaler settles it.
+  let dox = dpdx(i.obj) * g.fine.x * 0.7;
+  let doy = dpdy(i.obj) * g.fine.x * 0.7;
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
@@ -727,9 +735,10 @@ struct ModelOut {
   if (abs(i.mat.y - 0.5) < 0.01) {
     tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
   }
-  // Team paint: slightly weathered military stencil finish, clearly readable without neon glare.
-  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.88);
-  let tpaint = t_base * (0.72 + 0.28 * vn3(i.obj * 5.0 + 3.0));
+  // Team paint: flat, brushed on by hand and bleached by the sun.
+  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.8);
+  let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
+  let tpaint = mix(t_base * 0.62, mix(t_base, vec3(lumi(t_base) + 0.03), 0.3) * 0.95, worn);
   tn = mix(tn, tpaint, i.mat.x);
   var skc = vec3(1.0);
   if (i.kind == 1u) {
@@ -813,14 +822,14 @@ struct ModelOut {
     base = mix(sc.rgb * i.tint.rgb * (0.85 + 0.28 * wr), base * sc.rgb * mult, sc.a);
     // White paint rolls off before the sun burns it out (snowy maps keep more).
     let lb = lumi(base);
-    let top = select(0.13, 0.3, g.misc.w > 0.5);
-    base *= min(1.0, (0.3 + top * (1.0 - exp(-max(lb - 0.3, 0.0) / top))) / max(lb, 0.3));
+    let top = select(0.1, 0.24, g.misc.w > 0.5);
+    base *= min(1.0, (0.22 + top * (1.0 - exp(-max(lb - 0.22, 0.0) / top))) / max(lb, 0.22));
     g_sr = sn1.z * bw.x + sn2.z * bw.y + sn3.z * bw.z;
     // Reconstruct object-space triplanar normal perturbation from t_sn.xy and rotate to world space.
     let p1 = vec3(0.0, sn1.y - 0.5, sn1.x - 0.5) * bw.x;
     let p2 = select(vec3(sn2.x - 0.5, 0.0, sn2.y - 0.5), vec3(sn2.y - 0.5, 0.0, sn2.x - 0.5), sx) * bw.y;
     let p3 = vec3(sn3.x - 0.5, sn3.y - 0.5, 0.0) * bw.z;
-    let p_obj = (p1 + p2 + p3) * 1.15;
+    let p_obj = (p1 + p2 + p3) * 1.7;
     let tx = normalize(i.tx);
     let tz = normalize(i.tz.xyz);
     let ty_w = normalize(cross(tz, tx));
@@ -853,9 +862,25 @@ struct ModelOut {
     albedo = mix(albedo, vec3(0.56, 0.62, 0.69), frost * 0.58);
   }
   var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.94, du * 0.8), 0.08, 1.0);
-  rough = mix(rough, 0.30, i.mat.x * 0.7);
+  rough = mix(rough, 0.72, i.mat.x * 0.7);
   if (fine) {
     rough = clamp(mix(fin.rough, 0.9, du * 0.7), 0.04, 1.0);
+  }
+  // Years of use: rain runs down walls, soot and oil settle in the corners,
+  // flat tops bleach in the middle.
+  var sh_in = -1.0;
+  if (!fol && !card && i.mat.w < 0.01) {
+    sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    let built = f32(mode > 2.5 && mode < 3.5);
+    let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
+    let side = i.obj.x * an.z + i.obj.z * an.x;
+    let run = vn3(vec3(side * 3.4, i.obj.y * 0.22, 3.0)) * 0.6 + vn3(vec3(side * 9.0, i.obj.y * 0.5, 9.0)) * 0.4;
+    let low = smoothstep(1.4, 0.0, i.obj.y);
+    let corner = smoothstep(0.95, 0.35, p_open);
+    let k = clamp(wall * smoothstep(0.45, 0.8, run) * mix(0.3, 0.55, built) + low * wall * 0.35 + corner * 0.6, 0.0, 0.85);
+    let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
+    albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
+    rough = mix(rough, 0.85, k * 0.6);
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   if (mode > 2.5 && mode < 3.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
@@ -917,7 +942,11 @@ struct ModelOut {
     let crown_w = normalize(tx * crown.x + ty_w * crown.y + tz * crown.z);
     n = normalize(mix(n, crown_w, 0.36));
   }
-  let sh = shadow(i.w.xyz, wn, i.p.xy) * clouds(i.w.xyz);
+  var sh = sh_in;
+  if (sh < 0.0) {
+    sh = shadow(i.w.xyz, wn, i.p.xy);
+  }
+  sh *= clouds(i.w.xyz);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, select(0.0, 0.55, fol));
   var c = vec3(0.0);
@@ -1029,7 +1058,7 @@ struct ModelOut {
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
-    c += rim * (g.env_top.rgb * 0.38 + g.sun_col.rgb * 0.05) * (0.3 + 0.5 * albedo);
+    c += rim * g.env_top.rgb * 0.12 * (0.3 + 0.5 * albedo) * p_open;
   }
   // Units (dust.w < 0) carry their side's colour on their outline: a
   // team-coloured rim light that separates the hull from the ground and
@@ -1039,7 +1068,7 @@ struct ModelOut {
     let edge = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
     // Faint up close, where it scribbles on open truck beds; full from afar.
-    c += edge * tc * mix(0.13, 0.36, smoothstep(55.0, 125.0, distance(g.eye.xyz, i.w.xyz))) * (0.6 + 0.4 * sh);
+    c += edge * tc * mix(0.04, 0.2, smoothstep(55.0, 125.0, distance(g.eye.xyz, i.w.xyz))) * (0.6 + 0.4 * sh);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
   }

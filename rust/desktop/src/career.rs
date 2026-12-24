@@ -221,10 +221,11 @@ impl Contract {
             "derrick" => format!("Capture {n} oil derricks"),
             "win" => "Win a match".into(),
             "wins" => format!("Win {n} matches"),
-            "winf" => format!(
-                "Win a match as the {}",
-                cat::cat().faction(&a).map_or(a.as_str(), |f| cat::s(f, "name"))
-            ),
+            "winf" => {
+                let name = cat::cat().faction(&a).map_or(a.as_str(), |f| cat::s(f, "name"));
+                let the = if name.starts_with("United") || name.ends_with("Front") { "the " } else { "" };
+                format!("Win a match as {the}{name}")
+            }
             "winmap" => format!("Win on {}", cat::map(&a).map_or(a.as_str(), |m| cat::s(m, "name"))),
             "winhard" => "Beat a Hard or Brutal bot".into(),
             "blitz" => "Win in under 15 minutes".into(),
