@@ -195,6 +195,8 @@ pub struct Frame {
     /// Buildings seen so far, once when begun and once when finished, for the
     /// trodden earth round them.
     pub plan: Arc<crate::bases::Plan>,
+    /// Trenches and other digging seen so far.
+    pub digs: Arc<crate::digs::Digs>,
 }
 
 #[repr(C)]
@@ -300,11 +302,15 @@ struct Live {
     sites: usize,
     /// Yards and service roads, and the texture they are painted into.
     paint: crate::bases::Paint,
+    /// Trenches and the like, in the same texture.
+    dug: crate::digs::Paint,
     land: wgpu::TextureView,
     /// Which scenery instances are small growth, cleared from built ground.
     growth: std::ops::Range<usize>,
     /// Heights as drawn (eased to the rim at the edge), v x v.
     hts: Vec<f32>,
+    /// The same on the terrain mesh's own grid, before digging.
+    fine: Vec<f32>,
     rev: Option<u32>,
     blk: Vec<u8>,
     fallen: std::collections::BTreeMap<u32, faultline_core::terrain::Fall>,
@@ -710,7 +716,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let queue = &render_state.queue;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("battlefield"),
-        source: wgpu::ShaderSource::Wgsl((crate::tour::text("shader.wgsl", include_str!("shader.wgsl")) + &*crate::tour::text("land.wgsl", include_str!("land.wgsl"))).into()),
+        source: wgpu::ShaderSource::Wgsl((crate::tour::text("shader.wgsl", include_str!("shader.wgsl")) + &*crate::tour::text("land.wgsl", include_str!("land.wgsl")) + &*crate::tour::text("digs.wgsl", include_str!("digs.wgsl"))).into()),
     });
     let all = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
     let tex_entry = |binding: u32, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
@@ -1501,9 +1507,9 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
     out
 }
 
-fn terrain_verts_grid(hts: &[f32], sv: usize, half: f32, scs: f32) -> Vec<TerrVertex> {
-    let mut verts = Vec::with_capacity(sv * sv);
-    for iz in 0..sv {
+fn terrain_verts_grid(hts: &[f32], rows: std::ops::Range<usize>, sv: usize, half: f32, scs: f32) -> Vec<TerrVertex> {
+    let mut verts = Vec::with_capacity(rows.len() * sv);
+    for iz in rows {
         for ix in 0..sv {
             let h = |x: usize, z: usize| hts[z.min(sv - 1) * sv + x.min(sv - 1)];
             let dx = h(ix + 1, iz) - h(ix.saturating_sub(1), iz);
@@ -1513,6 +1519,22 @@ fn terrain_verts_grid(hts: &[f32], sv: usize, half: f32, scs: f32) -> Vec<TerrVe
         }
     }
     verts
+}
+
+/// Heights with thrown earth on top, for some rows of the terrain mesh.
+fn lifted(dug: &crate::digs::Paint, fine: &[f32], rows: std::ops::Range<usize>, sv: usize, half: f32) -> Vec<f32> {
+    let mut out = fine.to_vec();
+    // Too coarse a mesh to heap anything on.
+    let scs = half * 2.0 / (sv - 1) as f32;
+    if dug.untouched() || scs > 1.5 {
+        return out;
+    }
+    for iz in rows {
+        for ix in 0..sv {
+            out[iz * sv + ix] += dug.lift(ix as f32 * scs - half, iz as f32 * scs - half);
+        }
+    }
+    out
 }
 
 /// R: water depth (-6..6), G: sculpted land height (-6..18),
@@ -1632,7 +1654,7 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
 
 /// Colours and roads of the land (`land.rs`) for the ground shader.
 fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 2 };
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 3 };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("land"),
         size,
@@ -1643,7 +1665,8 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&land.texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
+    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize)].concat();
+    queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
 
@@ -1660,7 +1683,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     };
     let hts = eased_heights(&w, src);
     let sculpted = sculpt_heights(&w, &hts, sub);
-    let verts = terrain_verts_grid(&sculpted, sv, half, scs);
+    let verts = terrain_verts_grid(&sculpted, 0..sv, sv, half, scs);
     let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1], WATER_Y);
     let terrain = (
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
@@ -1851,6 +1874,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         anims: Vec::new(),
         sites: 0,
         paint: crate::bases::Paint::new(&land.texels, land.size as usize, half),
+        dug: crate::digs::Paint::new(land.size as usize, half),
+        fine: sculpted,
         land: land_t,
         growth,
         sub,
@@ -2065,6 +2090,42 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     }
 }
 
+/// Paint what has been dug since last time, and heap up its earth.
+fn dig_up(map: &mut MapRes, queue: &wgpu::Queue, digs: &crate::digs::Digs) {
+    let (w, live) = (&map.world, &mut map.live);
+    let roads = &live.paint.px;
+    let patches = live.dug.catch_up(digs, w, |i| crate::digs::road_edge(roads[i]));
+    let sv = w.n * live.sub + 1;
+    let scs = 2.0 / live.sub as f32;
+    let row = |v: f32| ((v + w.half) / scs).clamp(0.0, sv as f32 - 1.0) as usize;
+    let mut gone = Vec::new();
+    for p in patches {
+        let [x, y, width, height] = p.at;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x, y, z: 2 }, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(&p.texels),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(height) },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        let a = p.area;
+        let rows = row(a[1]).saturating_sub(1)..(row(a[3]) + 3).min(sv);
+        let hts = lifted(&live.dug, &live.fine, rows.start.saturating_sub(1)..(rows.end + 1).min(sv), sv, w.half);
+        let at = (rows.start * sv * std::mem::size_of::<TerrVertex>()) as u64;
+        queue.write_buffer(&map.terrain.0, at, bytemuck::cast_slice(&terrain_verts_grid(&hts, rows, sv, w.half, scs)));
+        for k in live.growth.clone() {
+            let m = &mut live.insts[k].m;
+            let (x, z) = (m[3][0], m[3][2]);
+            if m[3][3] != 0.0 && x > a[0] && x < a[2] && z > a[1] && z < a[3] && live.dug.bare(x, z) {
+                *m = [[0.0; 4]; 4];
+                gone.push(k as u32);
+            }
+        }
+    }
+    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
+        upload_insts(queue, buf, &live.insts, &mut gone);
+    }
+}
+
 fn upload_splat(queue: &wgpu::Queue, live: &Live, size: u32) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo { texture: &live.splat.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -2117,7 +2178,7 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             let sv = map.world.n * live.sub + 1;
             let scs = 2.0 / live.sub as f32;
             let sculpted = sculpt_heights(&map.world, &hts, live.sub);
-            let verts = terrain_verts_grid(&sculpted, sv, half, scs);
+            let verts = terrain_verts_grid(&lifted(&live.dug, &sculpted, 0..sv, sv, half), 0..sv, sv, half, scs);
             queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -2147,6 +2208,7 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
                 }
             }
             live.hts = hts;
+            live.fine = sculpted;
         }
         // Trees whose cell changed: start them coming down (a fall long
         // ago, after a rejoin, is shown where it ended).
@@ -2305,6 +2367,9 @@ impl CallbackTrait for Frame {
                 build_up(map, queue, &self.plan);
                 map.live.sites = self.plan.log.len();
                 upload_splat(queue, &map.live, map.world.splat_size);
+            }
+            if self.digs.rev != map.live.dug.rev {
+                dig_up(map, queue, &self.digs);
             }
         }
         res.sprite_count = self.sprites.len() as u32;

@@ -614,6 +614,18 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let gc = ground_cover(col, rg, wp, vec4(sp.r, max(sp.g, steep), on_road, sp.a), gx.xz, gy.xz, na.g, nb.a, v);
   col = gc.col;
   rg = gc.rough;
+  let dg = dig_at(p);
+  if (dg.w + dg.y > 0.02) {
+    let d = dug(dg, Dug(col, pert, rg, 0.0, false), l0, land.rgb, max(on_road * step(0.0, rd.w), pave), p, gx.xz, gy.xz, dist, na, nb);
+    // The trench below (trenches.rs) shows through.
+    if (d.open) {
+      discard;
+    }
+    col = d.col;
+    pert = d.pert;
+    rg = d.rg;
+    on_road = max(on_road, d.w);
+  }
   // Light kept off the ground by what stands on it.
   let ao = mix(1.0, mix(0.44, 1.0, mulch.b), inside);
   col = col * mix(vec3(0.88, 0.93, 1.04), vec3(1.0), ao) * ao * (0.88 + 0.24 * nb.a);
@@ -848,6 +860,7 @@ struct GrassV {
   let meadow = textureSampleLevel(t_noise, s_rep, vec2(wx, wz) * 0.025, 0.0).r;
   let land = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 0, 0.0);
   let road_e = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0).z;
+  let dig = dig_at(vec2(wx, wz));
   let allow = g.grass_cfg.w
     * in_map
     * ring_fade
@@ -856,6 +869,7 @@ struct GrassV {
     * (1.0 - smoothstep(0.16, 0.42, sp.r))
     * (1.0 - smoothstep(0.35, 0.75, sp.a) * 0.92)
     * (1.0 - smoothstep(-0.8, 0.0, road_e + mix(1.3, 2.9, step(0.3, sp.a))))
+    * (1.0 - smoothstep(0.2, 0.55, dig.w + dig.y * 6.0))
     * smoothstep(0.25, 0.65, wy)
     * smoothstep(0.36, 0.52, ao)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34);

@@ -1,12 +1,13 @@
 //! Trench lines (`faultline_core::Trench`), drawn the way trenches are
 //! dug on the Ukrainian front today: one continuous narrow trench that
-//! zigzags across the front between firing bays, with the spoil thrown up
-//! on the enemy side. The models are built here in code, not exported from
-//! the browser game. Each stage adds to the one before:
+//! zigzags across the front between firing bays. The slot is cut out of the
+//! ground and the spoil belongs to it (digs.rs); what stands in and on them
+//! is built here in code, not exported from the browser game. Each stage
+//! adds to the one before:
 //!
 //! 1. the zigzag trench, its firing bays and front parapet;
-//! 2. plank and wattle revetment along the trench walls, and a log-roofed
-//!    dugout behind the line;
+//! 2. plank and wattle revetment along the trench walls, duckboards, and a
+//!    log-roofed dugout behind the line;
 //! 3. sandbagged parapets at the firing bays;
 //! 4. a belt of razor wire well out in front, wrapping the flanks;
 //! 5. camouflage nets over the bays, the dugout and stretches of trench.
@@ -15,20 +16,19 @@ use serde_json::Value;
 
 use crate::assets3d::{Model, ModelVertex, Models, Part};
 
-pub const PIT: &str = "dig:pit";
-pub const LINK: &str = "dig:link";
-pub const WATTLE: &str = "dig:wattle";
-pub const BAGS: &str = "dig:bags";
+pub const RUN: &str = "dig:run";
+pub const CAP: &str = "dig:cap";
+pub const CLODS: &str = "dig:clods";
 pub const WIRE: &str = "dig:wire";
 pub const NET: &str = "dig:net";
-pub const SPOIL: &str = "dig:spoil";
 pub const REVET: &str = "dig:revet";
 pub const BAGROW: &str = "dig:bagrow";
 pub const DUGOUT: &str = "dig:dugout";
 
-const EARTH_DARK: u32 = 0x1c1610;
-const EARTH: u32 = 0x4a3a28;
-const EARTH_LIGHT: u32 = 0x56452f;
+// Shares of the map's own soil, which tints them.
+const TOPSOIL: u32 = 0x8c8c8c;
+const SUBSOIL: u32 = 0xb4b4b4;
+const FLOOR: u32 = 0x707070;
 const STAKE: u32 = 0x2e2014;
 const WEAVE: u32 = 0x5a4226;
 const BAG: u32 = 0x5e5a38;
@@ -93,23 +93,6 @@ impl Mesh {
         f(self, p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.)); // -x
     }
 
-    /// An earth bank: trapezoid cross-section `w` wide at the foot, `h`
-    /// high, from `a` to `b` on the ground.
-    fn berm(&mut self, a: Vec3, b: Vec3, w: f32, h: f32, col: u32) {
-        let along = (b - a).normalize_or_zero();
-        let side = Vec3::new(along.z, 0.0, -along.x);
-        let (fo, to) = (side * (w * 0.5), side * (w * 0.18));
-        let up = Vec3::Y * h;
-        let (a0, a1, a2, a3) = (a - fo, a - to + up, a + to + up, a + fo);
-        let (b0, b1, b2, b3) = (b - fo, b - to + up, b + to + up, b + fo);
-        self.quad(a0, b0, b1, a1, col, 245, 0);
-        self.quad(a1, b1, b2, a2, EARTH_LIGHT, 245, 0);
-        self.quad(a2, b2, b3, a3, col, 245, 0);
-        // End caps.
-        self.quad(a0, a1, a2, a3, col, 245, 0);
-        self.quad(b3, b2, b1, b0, col, 245, 0);
-    }
-
     fn into_model(self, out: &mut Models, id: &str) {
         let base = out.vertices.len() as i32;
         let first = out.indices.len() as u32;
@@ -126,80 +109,6 @@ impl Mesh {
         out.by_id.insert(id.to_owned(), out.list.len());
         out.list.push(Model { parts: vec![part], first: first_part, meta: Value::Null, top, foot: [0.0; 3], radius });
     }
-}
-
-/// Foxhole: a dark scrape with a parapet round the front and sides.
-fn pit() -> Mesh {
-    let mut m = Mesh::default();
-    let n = 14;
-    let r = 1.0;
-    for k in 0..n {
-        let a0 = k as f32 / n as f32 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / n as f32 * std::f32::consts::TAU;
-        let p = |a: f32, r: f32| Vec3::new(a.sin() * r, 0.035, a.cos() * r);
-        m.tri(Vec3::new(0.0, 0.035, 0.0), p(a0, r * 0.82), p(a1, r * 0.82), EARTH_DARK);
-        // Parapet on the front two thirds, thrown-up spoil behind lower.
-        let front = a0.cos() > -0.35;
-        let p0 = Vec3::new(a0.sin() * r, 0.0, a0.cos() * r);
-        let p1 = Vec3::new(a1.sin() * r, 0.0, a1.cos() * r);
-        // Run each bank a little past its ends so the ring has no gaps.
-        let (q0, q1) = (p0 + (p0 - p1) * 0.12, p1 + (p1 - p0) * 0.12);
-        m.berm(q0, q1, 0.8, if front { 0.3 } else { 0.16 }, EARTH);
-    }
-    m
-}
-
-/// Trench run between two foxholes, one unit long along +z (scaled to fit).
-fn link() -> Mesh {
-    let mut m = Mesh::default();
-    let (a, b) = (Vec3::new(0.0, 0.0, -0.5), Vec3::new(0.0, 0.0, 0.5));
-    m.quad(Vec3::new(-0.38, 0.03, -0.5), Vec3::new(-0.38, 0.03, 0.5), Vec3::new(0.38, 0.03, 0.5), Vec3::new(0.38, 0.03, -0.5), EARTH_DARK, 250, 0);
-    let s = Vec3::new(0.72, 0.0, 0.0);
-    m.berm(a + s, b + s, 0.66, 0.24, EARTH);
-    m.berm(a - s, b - s, 0.66, 0.2, EARTH);
-    m
-}
-
-/// Woven wattle revetment along the front of the parapet.
-fn wattle() -> Mesh {
-    let mut m = Mesh::default();
-    let z = 0.72;
-    for k in 0..9 {
-        let x = -1.0 + k as f32 * 0.25;
-        let zz = z + 0.08 * (1.0 - x * x);
-        m.cube(Vec3::new(x, 0.26, zz), Vec3::new(0.06, 0.6, 0.06), 0.0, 0.0, STAKE, 230, 0);
-    }
-    for row in 0..4 {
-        let y = 0.08 + row as f32 * 0.12;
-        let off = if row % 2 == 0 { 0.03 } else { -0.03 };
-        for seg in 0..4 {
-            let x = -0.75 + seg as f32 * 0.5;
-            let zz = z + 0.08 * (1.0 - x * x) + off;
-            m.cube(Vec3::new(x, y, zz), Vec3::new(0.52, 0.07, 0.05), -x * 0.16, 0.0, WEAVE, 235, 0);
-        }
-    }
-    m
-}
-
-/// Two courses of sandbags on the parapet, wrapping round the sides.
-fn bags() -> Mesh {
-    let mut m = Mesh::default();
-    let r = 1.12;
-    for course in 0..2 {
-        let y = 0.33 + course as f32 * 0.13;
-        let n = if course == 0 { 8 } else { 7 };
-        let span = 2.2;
-        let step = span / 8.0;
-        for k in 0..n {
-            let a = -span / 2.0 + step * (k as f32 + if course == 0 { 0.5 } else { 1.0 });
-            let p = Vec3::new(a.sin() * r, y, a.cos() * r);
-            let col = if (k + course) % 3 == 0 { BAG_DARK } else { BAG };
-            // A plump bag: a body and a rounded top.
-            m.cube(p, Vec3::new(0.3, 0.1, 0.2), a, 0.0, col, 245, 0);
-            m.cube(p + Vec3::Y * 0.05, Vec3::new(0.24, 0.05, 0.15), a, 0.0, col, 245, 0);
-        }
-    }
-    m
 }
 
 /// Razor wire: a concertina coil on two pickets, 3 m wide, along x.
@@ -263,76 +172,164 @@ fn net() -> Mesh {
     m
 }
 
-/// The spoil bank on the enemy side of a trench run, one unit long along z.
-fn spoil() -> Mesh {
+fn hash(k: u32) -> f32 {
+    let x = k.wrapping_mul(0x9e37_79b1) ^ 0x5bd1_e995;
+    let x = (x ^ (x >> 15)).wrapping_mul(0x85eb_ca6b);
+    (x ^ (x >> 13)) as f32 / u32::MAX as f32
+}
+
+/// Earth walls and floor of a run, one unit long along z and one deep, wider
+/// than the slot in the turf above so that its ragged edge always overhangs.
+fn run() -> Mesh {
     let mut m = Mesh::default();
-    m.berm(Vec3::new(0.0, 0.0, -0.55), Vec3::new(0.0, 0.0, 0.55), 1.0, 0.36, EARTH);
+    let n = 7;
+    let z = |k: usize| k as f32 / n as f32 - 0.5;
+    // Rough walls, true at both ends where the next run joins.
+    let rough = |k: usize, row: u32, side: u32| if k == 0 || k == n { 0.0 } else { (hash(k as u32 * 31 + row * 7 + side) - 0.5) * 0.12 };
+    for (side, s) in [(0u32, -1.0f32), (1, 1.0)] {
+        let rows = [(1.16, -0.02), (1.02, -0.3), (0.86, -1.0)];
+        for r in 0..2 {
+            for k in 0..n {
+                let p = |k: usize, r: usize| Vec3::new(s * (rows[r].0 + rough(k, r as u32, side)), rows[r].1, z(k));
+                let col = if r == 0 { TOPSOIL } else { SUBSOIL };
+                let q = [p(k, r), p(k, r + 1), p(k + 1, r + 1), p(k + 1, r)];
+                if s < 0.0 { m.quad(q[0], q[1], q[2], q[3], col, 250, 0) } else { m.quad(q[3], q[2], q[1], q[0], col, 250, 0) }
+            }
+        }
+    }
+    m.quad(Vec3::new(-1.0, -0.98, -0.5), Vec3::new(-1.0, -0.98, 0.5), Vec3::new(1.0, -0.98, 0.5), Vec3::new(1.0, -0.98, -0.5), FLOOR, 240, 0);
     m
 }
 
-/// Revetment lining both trench walls, one unit long along z: planks held
-/// by posts on one side, woven wattle on the other.
+/// The end of a line: the last of the floor and the wall round it.
+fn cap() -> Mesh {
+    let mut m = Mesh::default();
+    let at = |k: usize, r: f32, y: f32| {
+        let a = (k as f32 / 8.0 - 0.5) * std::f32::consts::PI;
+        Vec3::new(a.sin() * r, y, a.cos() * r)
+    };
+    for k in 0..8 {
+        for (r0, y0, r1, y1, col) in [(1.16, -0.02, 1.02, -0.3, TOPSOIL), (1.02, -0.3, 0.86, -1.0, SUBSOIL)] {
+            m.quad(at(k + 1, r0, y0), at(k + 1, r1, y1), at(k, r1, y1), at(k, r0, y0), col, 250, 0);
+        }
+        m.tri(Vec3::new(0.0, -0.98, 0.0), at(k, 1.0, -0.98), at(k + 1, 1.0, -0.98), FLOOR);
+    }
+    m
+}
+
+/// Lumps lying about on the spoil, over three metres along x.
+fn clods() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..34u32 {
+        let h = |i: u32| hash(k * 8 + i);
+        let size = 0.05 + 0.13 * h(0) * h(0);
+        let c = Vec3::new((h(1) - 0.5) * 3.0, size * 0.25, (h(2) + h(3) - 1.0) * 0.95);
+        let turn = Mat4::from_translation(c) * Mat4::from_euler(glam::EulerRot::YXZ, h(4) * 6.3, h(5) * 0.7, 0.3) * Mat4::from_scale(Vec3::new(size * 1.25, size * 0.8, size));
+        // A rough five-sided lump.
+        let ring: Vec<Vec3> = (0..5).map(|i| { let a = i as f32 * 1.2566; let r = 0.8 + 0.4 * hash(k * 13 + i); turn.transform_point3(Vec3::new(a.sin() * r, -0.1, a.cos() * r)) }).collect();
+        let top = turn.transform_point3(Vec3::new(0.15, 0.9, 0.0));
+        let col = if h(6) < 0.5 { TOPSOIL } else { SUBSOIL };
+        for i in 0..5 {
+            m.tri(ring[i], ring[(i + 1) % 5], top, col);
+        }
+    }
+    m
+}
+
+/// Revetment lining both walls, one unit long along z and one deep: planks
+/// held by posts on one side, woven wattle on the other, duckboards between.
 fn revet() -> Mesh {
     let mut m = Mesh::default();
     for side in [-1.0f32, 1.0] {
-        let x = side * 0.36;
-        for row in 0..3 {
-            let y = 0.05 + row as f32 * 0.1;
+        let x = side * 0.7;
+        for row in 0..6 {
+            let y = -0.06 - row as f32 * 0.15;
             let col = if side < 0.0 { if row % 2 == 0 { WEAVE } else { STAKE } } else { 0x4c3a24 };
-            m.cube(Vec3::new(x, y, 0.0), Vec3::new(0.05, 0.08, 1.0), 0.0, 0.0, col, 235, 0);
+            m.cube(Vec3::new(x, y, 0.0), Vec3::new(0.05, 0.13, 1.0), 0.0, 0.0, col, 235, 0);
         }
-        for z in [-0.45f32, 0.0, 0.45] {
-            m.cube(Vec3::new(x, 0.16, z), Vec3::new(0.07, 0.42, 0.07), 0.0, 0.0, STAKE, 230, 0);
+        for (k, z) in [-0.42f32, -0.14, 0.14, 0.42].into_iter().enumerate() {
+            m.cube(Vec3::new(x - side * 0.05, -0.42, z), Vec3::new(0.08, 1.06 + 0.1 * hash(k as u32 + 3), 0.025), 0.0, 0.0, STAKE, 230, 0);
         }
+    }
+    for k in 0..12 {
+        let z = (k as f32 + 0.5) / 12.0 - 0.5;
+        m.cube(Vec3::new(0.0, -0.93, z), Vec3::new(0.62, 0.03, 0.055), (hash(k) - 0.5) * 0.05, 0.0, if k % 3 == 0 { 0x51432f } else { 0x5e4d36 }, 240, 0);
     }
     m
 }
 
-/// Two courses of sandbags, 1.8 m along x.
+impl Mesh {
+    /// A plump, sagging sandbag lying along x.
+    fn bag(&mut self, c: Vec3, yaw: f32, long: f32, col: u32) {
+        let at = Mat4::from_translation(c) * Mat4::from_rotation_y(yaw);
+        // Rings along the bag, tied off at the ends.
+        let rings = [(-0.5f32, 0.35f32), (-0.36, 0.92), (0.0, 1.0), (0.36, 0.92), (0.5, 0.35)];
+        let sides = 7;
+        let first = self.v.len() as u32;
+        for (x, r) in rings {
+            for k in 0..sides {
+                let a = k as f32 / sides as f32 * std::f32::consts::TAU;
+                let n = Vec3::new(x * 0.9, a.cos(), a.sin());
+                let p = Vec3::new(x * long, a.cos() * 0.075 * r - 0.01 * (1.0 - r), a.sin() * 0.125 * r);
+                self.vert(at.transform_point3(p), at.transform_vector3(n), col, 245, 0);
+            }
+        }
+        for i in 0..4 {
+            for k in 0..sides {
+                let (a, b) = (first + i * sides + k, first + i * sides + (k + 1) % sides);
+                self.i.extend([a, b, b + sides, a, b + sides, a + sides]);
+            }
+        }
+    }
+}
+
+/// Three courses of sandbags along x on the crest of the parapet, bent round
+/// a firing bay.
 fn bagrow() -> Mesh {
     let mut m = Mesh::default();
-    for course in 0..2 {
-        let n = if course == 0 { 6 } else { 5 };
+    for course in 0..3u32 {
+        let n = [7, 6, 4][course as usize];
         for k in 0..n {
-            let x = -0.75 + (k as f32 + if course == 0 { 0.0 } else { 0.5 }) * 0.3;
-            let p = Vec3::new(x, 0.3 + course as f32 * 0.13, 0.0);
-            let col = if (k + course) % 3 == 0 { BAG_DARK } else { BAG };
-            m.cube(p, Vec3::new(0.29, 0.1, 0.2), 0.0, 0.0, col, 245, 0);
-            m.cube(p + Vec3::Y * 0.05, Vec3::new(0.23, 0.05, 0.15), 0.0, 0.0, col, 245, 0);
+            let u = (k as f32 - (n - 1) as f32 * 0.5) * 0.34;
+            let j = |i: u32| hash(course * 40 + k * 3 + i) - 0.5;
+            let p = Vec3::new(u, 0.06 + course as f32 * 0.12, 0.05 - u * u * 0.22 + j(0) * 0.05);
+            m.bag(p, u * 0.42 + j(1) * 0.16, 0.36, if j(2) > 0.12 { BAG_DARK } else { BAG });
         }
     }
     m
 }
 
-/// A dugout: a low earth mound roofed with logs, its entrance facing +z
-/// (toward the trench).
+/// A dugout: logs laid over a pit, their ends showing from under the earth
+/// heaped on them, and the doorway facing +z (toward the trench).
 fn dugout() -> Mesh {
     let mut m = Mesh::default();
-    for k in 0..8 {
+    for k in 0..8u32 {
         let x = -1.05 + k as f32 * 0.3;
-        m.cube(Vec3::new(x, 0.32, 0.0), Vec3::new(0.24, 0.2, 2.2), 0.0, 0.0, if k % 2 == 0 { STAKE } else { 0x3a2a1a }, 230, 0);
+        m.cube(Vec3::new(x, 0.4, 0.42 + 0.16 * (hash(k) - 0.5)), Vec3::new(0.24, 0.2, 1.5), 0.0, 0.0, if k % 2 == 0 { STAKE } else { 0x3a2a1a }, 230, 0);
     }
-    m.berm(Vec3::new(-1.3, 0.0, -1.0), Vec3::new(-1.3, 0.0, 1.0), 0.9, 0.42, EARTH);
-    m.berm(Vec3::new(1.3, 0.0, -1.0), Vec3::new(1.3, 0.0, 1.0), 0.9, 0.42, EARTH);
-    m.berm(Vec3::new(-1.3, 0.0, -1.1), Vec3::new(1.3, 0.0, -1.1), 0.8, 0.42, EARTH);
-    // Earth over the logs, and the dark doorway.
-    m.cube(Vec3::new(0.0, 0.46, -0.1), Vec3::new(2.3, 0.12, 1.8), 0.0, 0.0, EARTH, 250, 0);
-    m.quad(Vec3::new(-0.35, 0.02, 1.12), Vec3::new(0.35, 0.02, 1.12), Vec3::new(0.35, 0.38, 1.12), Vec3::new(-0.35, 0.38, 1.12), EARTH_DARK, 250, 0);
+    m.cube(Vec3::new(0.0, 0.24, 1.02), Vec3::new(2.3, 0.16, 0.16), 0.0, 0.0, 0x3a2a1a, 230, 0);
+    for x in [-0.52f32, 0.52] {
+        m.cube(Vec3::new(x, -0.3, 1.02), Vec3::new(0.14, 1.2, 0.14), 0.0, 0.0, STAKE, 230, 0);
+    }
+    m.quad(Vec3::new(-0.5, -1.0, 0.95), Vec3::new(0.5, -1.0, 0.95), Vec3::new(0.5, 0.2, 0.95), Vec3::new(-0.5, 0.2, 0.95), 0x120e0a, 250, 0);
     m
 }
 
 /// Append the dig models to the exported ones.
 pub fn add_models(out: &mut Models) {
-    pit().into_model(out, PIT);
-    link().into_model(out, LINK);
-    wattle().into_model(out, WATTLE);
-    bags().into_model(out, BAGS);
+    run().into_model(out, RUN);
+    cap().into_model(out, CAP);
+    clods().into_model(out, CLODS);
     wire().into_model(out, WIRE);
     net().into_model(out, NET);
-    spoil().into_model(out, SPOIL);
     revet().into_model(out, REVET);
     bagrow().into_model(out, BAGROW);
     dugout().into_model(out, DUGOUT);
+}
+
+/// Whether a model is bare earth, taking the colour of the map's soil.
+pub fn earthen(id: &str) -> bool {
+    matches!(id, RUN | CAP | CLODS)
 }
 
 /// Every model of one trench line: (model, transform). `stage` 1..5,
@@ -346,62 +343,60 @@ pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, 
     let f = Vec3::new(front.0, 0.0, front.1).normalize_or(Vec3::Z);
     let face = f.x.atan2(f.z);
     let at = |x: f32, z: f32| Vec3::new(x, ground(x, z), z);
-    // A straight piece from a to b (yaw along it, z scaled to its length).
-    let piece = |a: Vec3, b: Vec3, extra: f32| {
+    let (_, deep, heap, _) = crate::digs::size(stage);
+    let line = crate::digs::line(stage, slots, (f.x, f.z));
+    // A run from a to b. Its ends are cut along `cut`, so that runs meeting
+    // at an angle share a mitre.
+    let piece = |a: Vec3, b: Vec3, cut: Vec3| {
         let d = b - a;
-        let len = (d.x * d.x + d.z * d.z).sqrt();
-        let mid = (a + b) * 0.5;
-        (Mat4::from_translation(mid) * Mat4::from_rotation_y(d.x.atan2(d.z)) * Mat4::from_scale(Vec3::new(1.0, 1.0, len + extra)), mid)
+        let n = Vec3::new(d.z, 0.0, -d.x).normalize_or(Vec3::X);
+        let x = cut * (1.0 / cut.dot(n).abs().max(0.3)) * cut.dot(n).signum();
+        Mat4::from_cols(x.extend(0.0), Vec3::new(0.0, deep, 0.0).extend(0.0), d.extend(0.0), ((a + b) * 0.5).extend(1.0))
     };
-    let pts: Vec<Vec3> = slots.iter().map(|s| at(s.0, s.1)).collect();
-    // The line runs on past both end positions.
-    let lat = (pts[pts.len() - 1] - pts[0]).with_y(0.0).normalize_or(Vec3::X);
-    let mut line = vec![at(pts[0].x - lat.x * 1.6, pts[0].z - lat.z * 1.6)];
-    line.extend(pts.iter().copied());
-    let last = pts[pts.len() - 1];
-    line.push(at(last.x + lat.x * 1.6, last.z + lat.z * 1.6));
-    for (k, w) in line.windows(2).enumerate() {
-        let (m, mid) = piece(w[0], w[1], 0.5);
-        out.push((LINK, m));
-        let spoil = Mat4::from_translation(at(mid.x + f.x * 0.85, mid.z + f.z * 0.85))
-            * Mat4::from_rotation_y((w[1] - w[0]).x.atan2((w[1] - w[0]).z))
-            * Mat4::from_scale(Vec3::new(1.0, 1.0, (w[1] - w[0]).with_y(0.0).length() + 0.4));
-        out.push((SPOIL, spoil));
+    let pts: Vec<Vec3> = line.pts.iter().map(|p| at(p.0, p.1)).collect();
+    for (k, w) in pts.windows(2).enumerate() {
+        let m = piece(w[0], w[1], f);
+        out.push((RUN, m));
         if stage >= 2 {
             out.push((REVET, m));
+        }
+        let (d, mid) = (w[1] - w[0], (w[0] + w[1]) * 0.5);
+        for (side, high) in [(1.0f32, 0.62), (-1.0, 0.34)] {
+            let c = mid + f * (1.55 * side) + d * (0.1 * side);
+            let turn = (-d.z).atan2(d.x) + if (k + usize::from(side < 0.0)) % 2 == 0 { 0.0 } else { std::f32::consts::PI };
+            out.push((CLODS, Mat4::from_translation(at(c.x, c.z) + Vec3::Y * heap * high) * Mat4::from_rotation_y(turn)));
         }
         if stage >= 5 && k % 2 == 1 {
             out.push((NET, Mat4::from_translation(mid) * Mat4::from_rotation_y(face + 0.3 * (k as f32 % 3.0 - 1.0))));
         }
     }
-    let (cx, cz) = (pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32, pts.iter().map(|p| p.z).sum::<f32>() / pts.len() as f32);
-    let ahead = |p: Vec3| (p.x - cx) * f.x + (p.z - cz) * f.z > 0.0;
-    for p in &pts {
+    let end = |p: Vec3, away: Vec3| Mat4::from_translation(p) * Mat4::from_rotation_y(away.x.atan2(away.z)) * Mat4::from_scale(Vec3::new(1.0, deep, 1.0));
+    let n = pts.len();
+    out.push((CAP, end(pts[0], pts[0] - pts[1])));
+    out.push((CAP, end(pts[n - 1], pts[n - 1] - pts[n - 2])));
+    let mid = pts[1..n - 1].iter().sum::<Vec3>() / (n - 2) as f32;
+    for p in &pts[1..n - 1] {
+        if (*p - mid).dot(f) <= 0.0 {
+            continue;
+        }
         let turn = Mat4::from_translation(*p) * Mat4::from_rotation_y(face);
-        out.push((PIT, turn * Mat4::from_scale(Vec3::splat(0.72))));
-        if ahead(*p) {
-            if stage >= 3 {
-                out.push((BAGROW, turn * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.95))));
-            }
-            if stage >= 5 {
-                out.push((NET, turn * Mat4::from_scale(Vec3::new(0.8, 0.9, 0.8))));
-            }
+        if stage >= 3 {
+            out.push((BAGROW, turn * Mat4::from_translation(Vec3::new(0.0, heap * 0.45, 1.12))));
+        }
+        if stage >= 5 {
+            out.push((NET, turn * Mat4::from_scale(Vec3::new(0.8, 0.9, 0.8))));
         }
     }
     // Dugout behind the middle of the line, joined to it by a short run.
-    if stage >= 2 {
-        let back = pts.iter().enumerate().filter(|(_, p)| !ahead(**p)).min_by(|a, b| {
-            let da = (a.1.x - cx).powi(2) + (a.1.z - cz).powi(2);
-            let db = (b.1.x - cx).powi(2) + (b.1.z - cz).powi(2);
-            da.total_cmp(&db)
-        });
-        if let Some((_, p)) = back {
-            let d = at(p.x - f.x * 3.6, p.z - f.z * 3.6);
-            out.push((LINK, piece(*p, d, 0.0).0));
-            out.push((DUGOUT, Mat4::from_translation(d - f * 0.9) * Mat4::from_rotation_y(face)));
-            if stage >= 5 {
-                out.push((NET, Mat4::from_translation(d - f * 0.9) * Mat4::from_rotation_y(face + 0.5)));
-            }
+    if let Some([a, b]) = line.run {
+        let (a, d) = (at(a.0, a.1), at(b.0, b.1));
+        let side = Vec3::new(f.z, 0.0, -f.x);
+        out.push((RUN, piece(a - f * 0.7, d, side)));
+        out.push((REVET, piece(a - f * 0.9, d, side)));
+        let place = Mat4::from_translation(d - f * 1.35) * Mat4::from_rotation_y(face);
+        out.push((DUGOUT, place));
+        if stage >= 5 {
+            out.push((NET, place * Mat4::from_rotation_y(0.5)));
         }
     }
     // Wire belt: coils on pickets all along it.
