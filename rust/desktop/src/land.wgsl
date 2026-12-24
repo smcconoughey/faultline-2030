@@ -912,8 +912,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     var city = vec3(0.0);
     for (var k = 1; k < 7; k++) {
       let s = f32(k) * f32(k) * 0.9;
-      let q = (p + away * s + n.xz * (4.0 + s * 1.6)) * g.misc.y + 0.5;
-      city += textureSampleLevel(t_drift, s_clamp, vec2(clamp(q.x, 0.001, 0.999) * 0.5, clamp(q.y, 0.001, 0.999)), 0.0).rgb * (1.0 - f32(k) * 0.12);
+      city += textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * s + n.xz * (4.0 + s * 1.6)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
     let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
     // A floodlit quay levels off instead of lying on the water like daylight.
