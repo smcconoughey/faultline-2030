@@ -994,11 +994,16 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let bare = s4[0] > 0.62;
                     let list = if bare { dry } else { lush };
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
-                    let id = if id == "env:grass_patch" { crate::flora::meadow(bare || short, x, z) } else { id };
+                    // Low dry tufts on sand; tall ones there look like loose fronds.
+                    let sand = bare && matches!(biome, "desert" | "tropical");
+                    if sand && biome == "tropical" && hash(gx, gz, 21) < 0.55 {
+                        continue;
+                    }
+                    let id = if id == "env:grass_patch" && !sand { crate::flora::meadow(bare || short, x, z) } else { id };
                     // Lamps and the moon pick the seed heads out like white teeth.
                     let id = if look.night > 0.0 && id == "env:grass_tall" { "env:grass_patch" } else { id };
                     let s = if id.starts_with("env:grass") {
-                        (0.78 + hash(gx, gz, 16) * 0.68) * if biome == "desert" { 0.66 } else { 1.0 }
+                        (0.78 + hash(gx, gz, 16) * 0.68) * if sand || biome == "desert" { 0.62 } else { 1.0 }
                     } else if id == "env:desert_bush" {
                         0.55 + hash(gx, gz, 16) * 0.45
                     } else {

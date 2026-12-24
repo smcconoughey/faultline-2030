@@ -1146,13 +1146,26 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Height of the drawn terrain: the map grid, eased down to the rim at the edge.
-pub fn edge_height(w: &World) -> f32 {
-    if w.sea {
-        -4.0
-    } else {
-        1.5
-    }
+/// Height of the flat ground far past the border.
+pub fn far_height(w: &World) -> f32 {
+    if w.sea { -4.0 } else { 1.5 }
+}
+
+/// Height the drawn ground meets the border of a land map at, nearest to
+/// (x, z): the map's own, in even runs between posts eight metres apart, as
+/// the ground past it (land.rs) is laid out.
+pub fn edge_height(w: &World, x: f32, z: f32) -> f32 {
+    let half = w.half;
+    let across = x.abs() > z.abs();
+    let (side, along) = if across { (x, z) } else { (z, x) };
+    let side = half.copysign(side);
+    let u = (along.clamp(-half, half) + half) / 8.0;
+    let post = |k: f32| {
+        let t = (k * 8.0 - half).min(half);
+        let h = if across { w.height(side, t) } else { w.height(t, side) };
+        h.clamp(0.6, 4.5)
+    };
+    post(u.floor()) + (post(u.floor() + 1.0) - post(u.floor())) * u.fract()
 }
 
 /// Material for civilian buildings: concrete projected over the whole model,
@@ -1325,6 +1338,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     }
     // Dry tufts only: green meadows get their grass from `dressing`.
     let winter = w.info["biome"].as_str() == Some("winter");
+    let sandy = w.info["biome"].as_str() == Some("desert");
     for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
         for p in list.iter().filter(|p| open(p)) {
             let at = out.len();
@@ -1336,7 +1350,9 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 }
                 continue;
             }
-            place(&mut out, "env:grass_patch", p, 0.8, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+            // Low tufts on open sand, not man-high fronds.
+            let q = assets3d::Place { s: p.s * if sandy { 0.5 } else { 1.0 }, ..*p };
+            place(&mut out, "env:grass_patch", &q, 0.8, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
             out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::tuft(look, land.ground(w, p.x, p.z), p.x, p.z));
         }
     }
@@ -1417,21 +1433,23 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     (out, meta, trees)
 }
 
-/// Heights as drawn: the grid `src` (v x v), eased down to the rim height
-/// over the outermost cells.
+/// Heights as drawn: the grid `src` (v x v), eased into the height of the
+/// border over the outermost cells.
 fn eased_heights(w: &World, src: &[f32]) -> Vec<f32> {
     let (n, v) = (w.n, w.v);
     // By the sea the land past the border takes its height from here (land.rs).
     if w.sea {
         return src.to_vec();
     }
-    let edge = edge_height(w);
-    let mut hts = vec![0f32; v * v];
+    let mut hts = src.to_vec();
     for iz in 0..v {
         for ix in 0..v {
-            let e = ix.min(iz).min(n - ix).min(n - iz) as f32;
-            let h = src[iz * v + ix];
-            hts[iz * v + ix] = edge + (h - edge) * sstep(0.0, 3.0, e);
+            let e = ix.min(iz).min(n - ix).min(n - iz);
+            if e < 3 {
+                let edge = edge_height(w, ix as f32 * 2.0 - w.half, iz as f32 * 2.0 - w.half);
+                let h = &mut hts[iz * v + ix];
+                *h = edge + (*h - edge) * sstep(0.0, 3.0, e as f32);
+            }
         }
     }
     hts
@@ -1971,7 +1989,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
     order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
-    let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k])).collect();
+    let tuft = assets3d::models().get("env:grass_patch").map(|m| assets3d::models().list[m].first);
+    let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k]) || Some(sc[order[k]].part) == tuft).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
     let mut insts: Vec<Inst> = order.iter().map(|&i| sc[i].inst).collect();
     let metas: Vec<crate::ground::Meta> = order.iter().map(|&i| meta[i]).collect();

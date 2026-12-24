@@ -452,6 +452,13 @@ impl Fx {
         }
         self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], if self.night { 0.66 } else { 0.85 }, 0.0, 0.0);
     }
+    /// Ground a fire has gone over: black all over, no crater.
+    pub(crate) fn charred(&mut self, p: Vec3, size: f32, life: f32) {
+        self.scorch_for(p, size, life);
+        if let Some(q) = self.parts.last_mut().filter(|q| q.kind == Kind::Disc && !q.add) {
+            (q.x, q.a) = (-1.0, 0.92);
+        }
+    }
 
     /// What is underfoot at `p`, and the colour of the dust it makes.
     fn land(&self, p: Vec3) -> (Land, [f32; 3]) {
@@ -1806,6 +1813,17 @@ impl Fx {
         }
         self.pools(&mut out);
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
+        // Wide marks are laid in tiles, or the ground between their corners
+        // swallows them wherever it isn't flat.
+        for i in 0..out.len() {
+            let s = out[i];
+            if s.pos[3] > 5.0 && (2.5..5.5).contains(&s.axis[3]) {
+                let n = (s.pos[3] / 3.2).ceil().min(12.0);
+                let tile = |k: usize| Sprite { axis: [n, (k % n as usize) as f32, (k / n as usize) as f32, s.axis[3]], ..s };
+                out[i] = tile(0);
+                out.extend((1..(n * n) as usize).map(tile));
+            }
+        }
         // Marks and dust on the ground go under everything else.
         let row = self.view.row(3);
         let key = |s: &Sprite| {
@@ -1913,7 +1931,7 @@ impl P {
                 Sprite { pos: at(size), col: [r * a, g * a, b * a, 0.0], axis: kind(4.0), side: [turn, t, 0.0, seed + open] }
             }
             // Embers in a crater die down in the same time however long it lasts.
-            Kind::Disc => Sprite { pos: at(size), col: over(p.a * end(0.75)), axis: kind(5.0), side: [turn, (p.age / 180.0).min(1.0), 0.0, seed + open] },
+            Kind::Disc => Sprite { pos: at(size), col: over(p.a * end(0.75)), axis: kind(5.0), side: [turn, (p.age / 180.0).min(1.0), (-p.x).max(0.0), seed + open] },
             Kind::Streak => {
                 // Sparks redden as they cool.
                 let a = p.a * (1.0 - t * t);

@@ -460,6 +460,8 @@ fn mirrored(i: TV) -> vec4<f32> {
     if (is_snow) {
       rc = mix(rc, vec3(lumi(rc)) * vec3(0.86, 0.92, 1.04), 0.42) * 1.2;
       cap = smoothstep(0.6, 0.84, flat_k) * smoothstep(0.2, 0.5, na.g * 0.5 + nb.g * 0.5) * 0.95;
+      // Whole on the tops: holes in it look like mould.
+      cap = max(cap, smoothstep(0.84, 0.95, wn.y));
     } else if (is_sand) {
       // Tabletops lie under one sheet of sand, the rock bare at their rims.
       cap = smoothstep(0.8, 0.98, wn.y + rk.shelf * 0.22) * (0.45 + 0.35 * smoothstep(0.1, 0.9, na.g));
@@ -725,6 +727,10 @@ fn mirrored(i: TV) -> vec4<f32> {
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
   c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
+  if (is_snow) {
+    // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
+    c = mix(c, vec3(lumi(c)) * vec3(0.93, 0.99, 1.12), 0.6 * (1.0 - sh));
+  }
   if (is_snow && sh > 0.35 && open > 0.5 && dist < 140.0) {
     let cell = floor(p * 2.8);
     let glint = normalize(vec3(h31(vec3(cell, 1.1)) - 0.5, 1.6, h31(vec3(cell, 5.9)) - 0.5));

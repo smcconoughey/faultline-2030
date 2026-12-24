@@ -969,6 +969,12 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * i.mat.x));
+  // Tan paint on sand: a deeper drab, so a hull stands out from the ground.
+  // Whose it is keeps its colour.
+  if (mode < 0.5 && g.cover.x > 2.5 && g.cover.x < 3.5) {
+    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x);
+    albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
+  }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
   if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {
     let frost = smoothstep(0.12, 0.85, i.obj.y) * (0.45 + 0.3 * wr);
@@ -1362,10 +1368,14 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
 
 @vertex fn vs_fx(@builtin(vertex_index) k: u32, @location(0) pos: vec4<f32>, @location(1) col: vec4<f32>, @location(2) axis: vec4<f32>, @location(3) side: vec4<f32>) -> FxV {
   var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
-  let c = corners[k];
+  var c = corners[k];
   let kind = axis.w;
   var ctr = pos.xyz;
   var s = pos.w;
+  if (kind > 2.5 && kind < 5.5 && axis.x > 1.0) {
+    // One tile of a wide mark: `axis` has how many to a side, and which.
+    c = (axis.yz + c * 0.5 + 0.5) / axis.x * 2.0 - 1.0;
+  }
   var wp: vec3<f32>;
   let to_c = ctr - g.eye.xyz;
   let f = normalize(to_c);
@@ -1398,11 +1408,12 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   if (card) {
     wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
   } else if ((kind > 2.5 && kind < 5.5) || front) {
-    // Ground rings & blast craters conform to terrain elevation at each corner so
-    // sloped ground never hard-clips half a crater quad.
+    // Rings and scorch marks lie on the ground, up and down hill, unless they
+    // are on a deck or a roof.
     let gx = ctr.x + c.x * s * 0.5;
     let gz = ctr.z + c.y * s * 0.5;
-    let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
+    let floor_y = max(relief_h(vec2(gx, gz)), min(ctr.y, 0.0)) + 0.14;
+    let gy = select(max(ctr.y, floor_y), floor_y, !front && abs(ctr.y - relief_h(ctr.xz)) < 0.8);
     wp = vec3(gx, gy, gz);
     is_ground_decal = true;
   } else if (beams) {
@@ -1863,13 +1874,15 @@ const FAN = 0.3;
     let rays = textureSampleLevel(t_noise, s_rep, e * (0.62 + r * 0.05) + vec2(seed * 3.1, seed * 1.7), 0.0).g;
     let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
     let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
-    let soot = smoothstep(1.0, 0.20, rr);
+    // Where a fire went over it there is no crater, only ground burnt black.
+    let burnt = i.fxm.z;
+    let soot = smoothstep(1.0, mix(0.20, 0.62, burnt), rr);
     // Never a true circle: thrown further one way than another.
     let lob = textureSampleLevel(t_noise, s_rep, e * 0.21 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
     let rl = r * mix(0.66, 1.45, lob);
-    let pit = 1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18);
-    let lip = smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
-    let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
+    let pit = (1.0 - burnt) * (1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18));
+    let lip = (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
+    let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r) * mix(1.0, 0.55 + 0.4 * n.g, burnt);
     if (a < 0.005) {
       discard;
     }
@@ -1882,10 +1895,11 @@ const FAN = 0.3;
     let char_c = vec3(0.016, 0.0145, 0.0135);
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
+    alb = mix(alb, dirt_c, burnt * (0.12 + 0.3 * n.r * n.r));
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
-    let fresh = 1.0 - smoothstep(0.0, 0.018, age);
-    lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * smoothstep(0.34, 0.1, rl)) * 0.3;
+    let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
+    lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * mix(smoothstep(0.34, 0.1, rl), smoothstep(0.85, 0.4, rr), burnt)) * 0.3;
     return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
 

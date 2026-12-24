@@ -2123,23 +2123,27 @@ impl Strikes {
                 k.shock(p, r, 0.6, 0.6);
                 k.dome(p, r, 0.42, 0.5);
                 k.haze(p, r, 3);
-                k.scorch(p, r * 0.95);
+                if !k.wet {
+                    k.fx.charred(p, r * 2.1, 600.0);
+                }
                 k.sparks(p, r, 20, [1.0, 0.7, 0.3]);
-                self.left.push(Left { at: Vec2::new(p.x, p.z), r: r * 0.75, till: now + 8.0, own: s.own });
+                self.left.push(Left { at: Vec2::new(p.x, p.z), r: r * 0.75, till: now + 12.0, own: s.own });
                 for (i, f) in [0.12, 0.42, 0.74].into_iter().enumerate() {
                     self.acts.push((now + i as f32 * 0.09, Act::Ignite(f), p, r, s.dir, s.own));
                 }
                 self.acts.push((now + 0.65, Act::Suck, p, r, s.dir, s.own));
             }
             W::Burn => {
-                // What is left of the fuel flaring up here and there.
-                let o = k.round() * r * k.rnd(0.1, 0.5);
-                for z in [0.34, 0.2, 0.1] {
-                    let (l, up) = (k.rnd(0.7, 1.2), k.rnd(2.0, 5.0));
-                    let q = p + o + k.round() * r * k.rnd(0.0, 0.25) + Vec3::Y * r * z * 0.4;
-                    k.fx.billow(q, Vec3::Y * up, l, r * z * 0.5, r * z, 0.62, 0.35, r);
+                // The fuel burns on all over the ground it covered, then in patches.
+                for i in 0..k.n(7) {
+                    let o = k.round() * r * k.rnd(0.0, 1.0).sqrt() * 0.95;
+                    let (z, l, up) = (r * k.rnd(0.24, 0.5), k.rnd(1.2, 2.0), k.rnd(1.5, 4.0));
+                    k.fx.billow(p + o + Vec3::Y * z * 0.25, Vec3::Y * up, l, z * 0.5, z, 0.66, 0.26, r);
+                    if i % 3 == 0 {
+                        k.fx.ground_glow(p + o, z * 1.2, 0.7);
+                    }
                 }
-                k.fx.ground_glow(p + o, r * 0.22, 0.5);
+                k.smoke(p + Vec3::Y * r * 0.2, r * 0.5, 2, 0.02, 5.0);
             }
             W::Canister => {}
         }
