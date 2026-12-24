@@ -22,7 +22,7 @@ const SHADOW_FAR: u32 = 2048;
 const REFL_W: u32 = 1280;
 const REFL_H: u32 = 720;
 const GRASS_SIDE: u32 = 116;
-const WATER_Y: f32 = 0.04;
+pub const WATER_Y: f32 = 0.04;
 /// A simplified model stands in once it is off by less than this on screen.
 const LOD_PX: f32 = 0.8;
 
@@ -287,6 +287,7 @@ struct MapRes {
     refl_fx_group: wgpu::BindGroup,
     /// The terrain's squares in its index buffer.
     tiles: Vec<cull::Tile>,
+    shore: crate::shore::Shore,
     /// Trees, rocks and clutter: one instance buffer, drawn by patches.
     scenery: Option<(wgpu::Buffer, Vec<cull::Patch>)>,
     /// Lowest ground on the map.
@@ -1796,7 +1797,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let hts = eased_heights(&w, src);
     let sculpted = sculpt_heights(&w, &hts, sub);
     let verts = terrain_verts_grid(&sculpted, 0..sv, sv, half, scs);
-    let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1], WATER_Y);
+    let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1]);
+    let shore = crate::shore::Shore::new(&sculpted, n, sub, half, w.sea);
     let terrain = (
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
@@ -2058,7 +2060,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
     let floor = live.hts.iter().copied().fold(0.0, f32::min) - 1.0;
-    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
+    MapRes { id: id.to_owned(), world: w, tiles, shore, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2350,6 +2352,9 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
                     dirty.extend(live.trees[i].insts.iter().copied());
                 }
             }
+            if sculpted.iter().zip(&live.fine).any(|(new, old)| *new < crate::shore::DAMP && *old >= crate::shore::DAMP) {
+                map.shore = crate::shore::Shore::new(&sculpted, map.world.n, live.sub, half, map.world.sea);
+            }
             live.hts = hts;
             live.fine = sculpted;
         }
@@ -2586,9 +2591,11 @@ impl CallbackTrait for Frame {
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
             far_due.then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
             (!low && map.has_water).then_some(vp_unjit * m_refl),
+            &map.shore,
         );
         // No water in view, nothing to reflect.
-        let refl_on = !low && map.has_water && cull::water_seen(&map.tiles, &views, map.world.half, map.world.sea);
+        let water_on = map.shore.seen(|b| views.seen(b));
+        let refl_on = !low && map.has_water && water_on;
         if !refl_on {
             views.no_reflection();
         }
@@ -2872,7 +2879,9 @@ impl CallbackTrait for Frame {
         pass.set_pipeline(&res.water_pipe);
         pass.set_bind_group(1, if refl_on { &res.refl_feed } else { res.post.no_feed() }, &[]);
         pass.set_vertex_buffer(0, map.water.0.slice(..));
-        pass.draw(0..map.water.1, 0..1);
+        if water_on {
+            pass.draw(0..map.water.1, 0..1);
+        }
         if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
             pass.set_pipeline(&res.fx_pipe);
             pass.set_bind_group(0, &map.fx_group, &[]);

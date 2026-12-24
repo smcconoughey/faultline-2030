@@ -3,6 +3,7 @@
 //! Every visible instance is uploaded once, grouped so that each pass can
 //! draw it as a few runs.
 use crate::assets3d::{Join, Models};
+use crate::shore::Shore;
 use crate::view3d::{Draw, Inst};
 use glam::{Mat4, Vec3, Vec4};
 
@@ -59,11 +60,12 @@ fn inside(ps: &Planes, b: &Bounds) -> bool {
 }
 
 /// The views of one frame.
-pub struct Views {
+pub struct Views<'a> {
     main: Planes,
     near: Option<Planes>,
     far: Option<Planes>,
     refl: Option<Planes>,
+    shore: &'a Shore,
     sun: Vec3,
     /// Lowest ground: shadows end there.
     floor: f32,
@@ -78,15 +80,16 @@ pub struct Views {
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
-impl Views {
+impl<'a> Views<'a> {
     /// `near` and `far`: each shadow map's matrix and texel size in metres.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: f32, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>) -> Self {
+    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: f32, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>, shore: &'a Shore) -> Self {
         Self {
             main: planes(vp),
             near: near.map(|n| planes(&n.0)),
             far: far.map(|f| planes(&f.0)),
             refl: refl.map(|m| planes(&m)),
+            shore,
             sun,
             floor,
             eye,
@@ -110,7 +113,7 @@ impl Views {
                 n.dot(b.c).max(n.dot(down)) + p.w + n.abs().dot(b.h) + b.r + SPILL > 0.0
             })
         };
-        hits(&self.main) || self.refl.as_ref().is_some_and(hits)
+        hits(&self.main) || self.refl.as_ref().is_some_and(hits) && self.shore.mirrors(b, self.eye, Some(self.sun))
     }
     /// Passes that draw `b`, a bit each. `size`: its widest extent, if small
     /// things may be left out of a shadow map too coarse to show them.
@@ -122,7 +125,7 @@ impl Views {
         if inside(&self.main, b) {
             m |= 1 << MAIN;
         }
-        if self.refl.as_ref().is_some_and(|p| inside(p, b)) {
+        if self.refl.as_ref().is_some_and(|p| inside(p, b)) && self.shore.mirrors(b, self.eye, None) {
             m |= 1 << REFL;
         }
         let n = self.near.as_ref().is_some_and(|p| inside(p, b));
@@ -152,7 +155,7 @@ impl Views {
     }
 }
 
-impl Views {
+impl Views<'_> {
     /// How far, metres, a limb may be from its place in each pass unnoticed.
     fn stray(&self, b: &Bounds) -> [f32; 5] {
         let px = self.tol * (self.eye - b.c).length() / self.px;
@@ -385,14 +388,13 @@ pub struct Tile {
     first: u32,
     count: u32,
     b: Bounds,
-    pub wet: bool,
 }
 
 /// Cells along a terrain tile.
 const TILE: usize = 32;
 
 /// Terrain indices for an `sn` x `sn` cell grid of `cell` metres, tile by tile.
-pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32, water: f32) -> (Vec<u32>, Vec<Tile>) {
+pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32) -> (Vec<u32>, Vec<Tile>) {
     let sv = sn + 1;
     let mut idx = Vec::with_capacity(sn * sn * 6);
     let mut out = Vec::new();
@@ -416,20 +418,10 @@ pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32, wat
             }
             let at = |k: usize| k as f32 * cell - half;
             let (a, b) = (Vec3::new(at(tx), lo - SLACK, at(tz)), Vec3::new(at(ex), hi + SLACK, at(ez)));
-            out.push(Tile { first, count: idx.len() as u32 - first, b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 }, wet: lo < water });
+            out.push(Tile { first, count: idx.len() as u32 - first, b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 } });
         }
     }
     (idx, out)
-}
-
-/// Whether water shows: wet ground in view, or on a sea map anything past
-/// its edge.
-pub fn water_seen(tiles: &[Tile], v: &Views, half: f32, sea: bool) -> bool {
-    let out = half * 8.0;
-    let rim = |x: f32, z: f32, hx: f32, hz: f32| v.seen(&Bounds { c: Vec3::new(x, 0.0, z), h: Vec3::new(hx, 0.5, hz), r: 0.0 });
-    let m = (half + out) * 0.5;
-    let w = (out - half) * 0.5;
-    tiles.iter().any(|t| t.wet && v.seen(&t.b)) || sea && (rim(m, 0.0, w, out) || rim(-m, 0.0, w, out) || rim(0.0, m, half, w) || rim(0.0, -m, half, w))
 }
 
 /// Index ranges of terrain per pass.

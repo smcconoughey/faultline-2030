@@ -51,6 +51,7 @@ mod observe;
 mod replays;
 mod rotor;
 mod scaffold;
+mod shore;
 mod post;
 mod prefs;
 mod props;
