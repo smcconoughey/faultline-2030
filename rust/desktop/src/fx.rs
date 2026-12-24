@@ -1612,7 +1612,9 @@ impl Fx {
         for (idx, b) in self.burns.iter().enumerate() {
             let k = b.level() * b.fire;
             if k > 0.05 && vis(b.p.x, b.p.z) {
-                push_merge(&mut out, b.p + Vec3::Y * b.r * 0.8, 10.0 + b.r * 4.0, [1.0, 0.34, 0.05], 10.0 * k * flick(idx + 7));
+                // A burning house lights its whole street at night.
+                let (up, wide, much) = if self.night { (2.5 + b.r, 18.0 + b.r * 5.0, 30.0) } else { (b.r * 0.8, 10.0 + b.r * 4.0, 10.0) };
+                push_merge(&mut out, b.p + Vec3::Y * up, wide, [1.0, 0.34, 0.05], much * k * flick(idx + 7));
             }
         }
 
