@@ -193,12 +193,12 @@ impl Plan {
         let first = self.bases[k].sites[0];
         if s.owner >= OIL {
             // A short drive to a paved road, or a dirt one to a track.
-            let paved = self.route(k, &first, w, blockers, Some((0.0, 48.0)));
+            let paved = self.route(k, &first, w, blockers, Some((0.0, 30.0)));
             self.bases[k].dirt = paved.is_none();
-            self.bases[k].trunk = paved.or_else(|| self.route(k, &first, w, blockers, Some((-2.0, 48.0)))).unwrap_or_default();
+            self.bases[k].trunk = paved.or_else(|| self.route(k, &first, w, blockers, Some((-2.0, 30.0)))).unwrap_or_default();
         } else if self.bases[k].trunk.is_empty() || self.bases[k].built_on(&self.bases[k].trunk, (first.x, first.z)) {
             // The way out stays put unless something is built across it.
-            self.bases[k].trunk = self.route(k, &first, w, blockers, Some((-2.0, 110.0))).unwrap_or_default();
+            self.bases[k].trunk = self.route(k, &first, w, blockers, Some((-2.0, 46.0))).unwrap_or_default();
         }
         let mut again: Vec<Site> = Vec::new();
         for n in (0..self.bases[k].roads.len()).rev() {
@@ -310,7 +310,12 @@ impl Plan {
             let h = |dx: i32, dz: i32| w.ht[((cz + dz) * w.v as i32 + cx + dx) as usize];
             let (a, b, c, d) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
             let (lo, hi) = (a.min(b).min(c).min(d), a.max(b).max(c).max(d));
-            lo < 0.35 || hi - lo > 1.3
+            lo < 0.35 || hi - lo > 1.3 || w.civ.iter().any(|c| {
+                let (dx, dz) = (x - c.x, z - c.z);
+                let (s, co) = (-c.rot).sin_cos();
+                let (u, v) = ((dx * co - dz * s).abs() - c.w * 0.5, (dx * s + dz * co).abs() - c.d * 0.5);
+                u.max(v) < HALF + 0.8
+            })
         };
         // Cost of a cell; none where no road can go.
         let step = |x: f32, z: f32| -> Option<f32> {
@@ -321,7 +326,7 @@ impl Plan {
             // Everyone uses the same streets: down the rows, up the middle.
             let (lx, lz) = b.local(x, z);
             let row = (lz - b.sites[0].hz - STREET).rem_euclid(ROW);
-            let street = row.min(ROW - row) < 1.2 || lx.abs() < 1.2 && lz > b.sites[0].hz;
+            let street = (row.min(ROW - row) < 1.2 || lx.abs() < 1.2 && lz > b.sites[0].hz) && b.edge(x, z) > -14.0;
             // Not side by side with a street that is already there.
             let beside = !out_of && b.ways().any(|r| r.windows(2).any(|s| seg(x, z, s[0], s[1]) < HALF * 2.0 + 1.5));
             Some(if near > -HALF - 1.2 { 1.9 } else { 1.0 } * if street { 0.45 } else if beside { 2.2 } else { 1.0 })

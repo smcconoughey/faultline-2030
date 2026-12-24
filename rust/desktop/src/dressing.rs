@@ -378,7 +378,6 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 c.model.split(':').nth(2).unwrap_or("house")
             };
             let residential = matches!(kind, "house" | "house2" | "apt" | "shop" | "station");
-            let industrial = matches!(kind, "warehouse" | "silo" | "tank" | "containers" | "tower" | "ruin" | "fort");
 
             let yaw_b = -c.rot;
             let q = Quat::from_rotation_y(yaw_b);
@@ -448,12 +447,11 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 let reach = |d: Vec3, half: f32| (1..14).find(|k| near_road(w, c.x + d.x * (half + *k as f32 * 2.0), c.z + d.z * (half + *k as f32 * 2.0), 1.0, 0.16)).unwrap_or(14);
                 let sides = [(ux, uz, hw, hd, yaw_b + FRAC_PI_2), (-ux, uz, hw, hd, yaw_b + FRAC_PI_2), (uz, ux, hd, hw, yaw_b), (-uz, ux, hd, hw, yaw_b)];
                 let front = (0..4).min_by_key(|&k| reach(sides[k].0, sides[k].2)).unwrap_or(0);
-                let mut run = Vec::new();
-                let mut full = 0;
+                let mut runs = Vec::new();
                 for (nrm_dir, tan_dir, half_n, half_t, seg_yaw) in (0..4).filter(|&k| k != front && h2 < 0.62).map(|k| sides[k]) {
                     let len = (half_t + yard_pad) * 2.0;
                     let segs = (len / seg_step).round().max(2.0);
-                    full += segs as usize;
+                    let mut run = Vec::new();
                     for si in 0..segs as i32 {
                         let pos = Vec3::new(c.x, 0.0, c.z) + nrm_dir * (half_n + yard_pad) + tan_dir * ((si as f32 + 0.5) / segs - 0.5) * len;
                         let clear = in_bounds(pos.x, pos.z, 7.0)
@@ -470,10 +468,11 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                             run.push((pos, seg_yaw, len / segs / seg_step));
                         }
                     }
+                    runs.push((run.len() == segs as usize, run));
                 }
-                // Mostly in somebody's way: then there is no wall here.
-                if run.len() * 4 >= full * 3 {
-                    for (pos, seg_yaw, k) in run {
+                // Something in the way of it: then there is no wall here.
+                if runs.iter().all(|r| r.0) {
+                    for (pos, seg_yaw, k) in runs.into_iter().flat_map(|r| r.1) {
                         let y = w.height(pos.x, pos.z) - 0.06;
                         put_xform(&mut out, wall_id, Vec3::new(pos.x, y, pos.z), Vec3::new(k, 1.0, 1.0), Quat::from_rotation_y(seg_yaw), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                         placed.push((pos.x, pos.z, 1.15));
@@ -533,10 +532,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 }
             }
 
-            // (f) Defensive sandbag arcs & concrete Jersey barriers around ruins, forts, industrial yards
-            if industrial && hash(c.x, c.z, 419) < 0.62 {
-                let is_bag = matches!(kind, "ruin" | "fort" | "tower") || h1 < 0.5;
-                let prop_id = if is_bag { "env:sandbags" } else { "env:barrier" };
+            // (f) Sandbags where somebody has held out
+            if matches!(kind, "ruin" | "fort" | "tower") && hash(c.x, c.z, 419) < 0.62 {
                 let side = (hash(c.x, c.z, 421) * 4.0) as usize;
                 let (pos, yaw) = match side {
                     0 => (Vec3::new(c.x, 0.0, c.z) + ux * (hw + 2.4), yaw_b + FRAC_PI_2),
@@ -545,7 +542,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 2.4), yaw_b + PI),
                 };
                 if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.4, 0.6, 1.3) {
-                    put(&mut out, prop_id, pos.x, y - 0.05, pos.z, 1.05, 1.05, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                    put(&mut out, "env:sandbags", pos.x, y - 0.05, pos.z, 1.05, 1.05, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
 
@@ -687,22 +684,16 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let straight = splat(w, fx + px * 4.5 + tx * 3.4, fz + pz * 4.5 + tz * 3.4)[2] > 0.6
                         && splat(w, fx - px * 4.5 + tx * 3.4, fz - pz * 4.5 + tz * 3.4)[2] > 0.6;
                     if straight {
-                        for bay in [-1i32, 0, 1] {
-                            let bx = fx + px * (bay as f32 * 3.55);
-                            let bz = fz + pz * (bay as f32 * 3.55);
-                            if !in_bounds(bx, bz, 7.0)
-                                || on_deck(bx, bz)
-                                || hits_civ(w, bx, bz, 1.2)
-                                || splat(w, bx, bz)[2] > 0.16
-                            {
-                                continue;
-                            }
-                            let by = w.height(bx, bz);
-                            if by > 0.45 {
-                                put(&mut out, "env:guardrail", bx, by - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
-                                road_fixtures.push((bx, bz, 1));
-                                placed.push((bx, bz, 0.9));
-                            }
+                        let bays = [-3.55f32, 0.0, 3.55].map(|k| (fx + px * k, fz + pz * k));
+                        // All of it on level ground beside the road, or none.
+                        let level = |x: f32, z: f32| (w.height(x + px * 1.8, z + pz * 1.8) - w.height(x - px * 1.8, z - pz * 1.8)).abs() < 0.35;
+                        let fits = bays.iter().all(|&(x, z)| {
+                            in_bounds(x, z, 7.0) && !on_deck(x, z) && !hits_civ(w, x, z, 1.2) && splat(w, x, z)[2] < 0.16 && w.height(x, z) > 0.45 && level(x, z)
+                        });
+                        for (bx, bz) in bays.into_iter().filter(|_| fits) {
+                            put(&mut out, "env:guardrail", bx, w.height(bx, bz) - 0.05, bz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            road_fixtures.push((bx, bz, 1));
+                            placed.push((bx, bz, 0.9));
                         }
                     }
                 } else if !near_town && !near_fixture(&road_fixtures, fx, fz, 0, 28.0) {

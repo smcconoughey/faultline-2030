@@ -1278,6 +1278,9 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                     }
                     let mut inst = civ_inst();
                     inst.m = m.to_cols_array_2d();
+                    // As even and as warm as the road that leads onto it.
+                    (inst.dust[3], inst.pb[3]) = (0.15, 0.06);
+                    inst.tint = [1.1, 1.0, 0.88, 3.0];
                     out.push(Draw { part: model.first + k as u32, inst });
                     meta.push(match cell {
                         Some(c) if part.name != "pier" => Meta::Bay(c),
