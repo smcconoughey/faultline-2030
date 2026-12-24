@@ -350,7 +350,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     let beyond = smoothstep(-1.0, 40.0, out_m);
     col = dusk(col);
     col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
-    let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
+    let sh = sunlit(wp, wn, i.p.xy);
     let c = shade(col, wn, v, 0.86, 0.0, 0.65, sh) + point_lights(wp, wn, v, col, 0.86, 0.0);
     out = vec4(mix(finish(c, i.w.w, fow_at(p), wp), border_haze(), smoothstep(6.0, 74.0, out_m)), 1.0);
   }
@@ -720,7 +720,7 @@ fn mirrored(i: TV) -> vec4<f32> {
   let lift = mix(0.45, 1.45, smoothstep(0.1, 0.42, length(wn.xz)));
   let wl = normalize(vec3(wn.x * lift, wn.y, wn.z * lift));
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
-  let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
+  let sh = sunlit(wp, wn, i.p.xy);
   // Beyond the border the land goes grey and sinks into haze.
   let beyond = smoothstep(-1.0, 40.0, out_m);
   col = dusk(col);
@@ -1051,7 +1051,7 @@ struct GrassV {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
-  let sh = shadow(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy) * clouds(i.w.xyz);
+  let sh = sunlit(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy);
   let turf = dusk(i.col);
   var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);
   // Warm backlit subsurface translucency through sunlit grass tips!
