@@ -539,7 +539,7 @@ impl Match {
                 }
                 for (p, name) in h.names() {
                     if let Some(s) = self.seats.get_mut(p) {
-                        if s.ai.is_none() && p != 0 {
+                        if s.ai.is_none() {
                             s.name = name;
                         }
                     }
@@ -599,7 +599,7 @@ impl Match {
                 }
                 for (&p, name) in c.names() {
                     if let Some(s) = self.seats.get_mut(p) {
-                        if s.ai.is_none() && p != c.player {
+                        if s.ai.is_none() {
                             s.name = name.clone();
                         }
                     }
@@ -1112,8 +1112,12 @@ impl App {
             if std::env::var("FL_NOFOG").is_ok() {
                 s.fog = false;
             }
-            if app.launch(s).is_ok() {
-                let secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            let mut secs: u32 = std::env::var("FL_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            let mut stage = saves::stage(&s, play.is_some(), secs).filter(|_| std::env::var_os("FL_DEBRIEF").is_none());
+            if stage.as_ref().is_some_and(|p| app.open_stage(p)) {
+                (secs, stage) = (0, None);
+            }
+            if app.m.is_some() || app.launch(s).is_ok() {
                 if let Some(m) = &mut app.m {
                     // FL_DEBRIEF=win|lose: the match is called after FL_SKIP seconds and the
                     // after-action report opens; with FL_PLAY a bot plays your seat until then.
@@ -1135,8 +1139,17 @@ impl App {
                             m.ended = Some(Ended { win: how != "lose", can_watch: false, at: Instant::now() });
                         }
                         eprintln!("FL_DEBRIEF: report at {}", theme::clock(m.seconds()));
-                    } else if !hudshots::skip(m, secs) {
-                        m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                    } else {
+                        let staged = hudshots::skip(m, secs);
+                        if !staged {
+                            m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
+                        }
+                        if let Some(p) = stage.filter(|_| saves::can_save(m)) {
+                            saves::keep_stage(m, &app.career, &p);
+                        }
+                        if staged {
+                            hudshots::show(m, 0);
+                        }
                     }
                     // FL_CRATE: look at the first supply crate.
                     if std::env::var("FL_CRATE").is_ok() {
@@ -1865,7 +1878,7 @@ impl eframe::App for App {
                         self.camp_save.mark(run.info().id);
                     }
                 }
-                if menu::lobby(ui, m) {
+                if menu::lobby(ui, m, &mut self.lan) {
                     self.quit_match();
                     ctx.request_repaint();
                     return;

@@ -149,10 +149,10 @@ fn read_head(r: &mut impl Read) -> Result<Head, String> {
     serde_json::from_slice(&head).map_err(|_| "This saved game is damaged.".into())
 }
 
-fn read(path: &Path) -> Result<(Head, Body), String> {
+fn read(path: &Path, any_build: bool) -> Result<(Head, Body), String> {
     let mut f = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| format!("Could not open the saved game: {e}"))?);
     let head = read_head(&mut f)?;
-    if let Some(why) = head.refusal() {
+    if let Some(why) = head.refusal().filter(|_| !any_build) {
         return Err(why);
     }
     let hurt = || format!("\"{}\" is damaged and can't be opened.", head.name);
@@ -198,15 +198,8 @@ pub fn flush() -> Option<Done> {
     job.join().ok()
 }
 
-/// Save the match. The state is copied here and written on another thread.
-pub fn save(m: &mut Match, career: &career::CareerFile, kind: Kind, name: &str) -> Result<(), String> {
-    if !can_save(m) {
-        return Err(if m.camp.is_some() { NO_MISSIONS } else { "This match can't be saved." }.into());
-    }
-    let folder = dir().ok_or("There is no folder to save in.")?;
-    if let Some(d) = flush() {
-        told(m, d);
-    }
+/// What a save of this match holds.
+fn parts(m: &Match, career: &career::CareerFile, kind: Kind, name: &str) -> (Head, Body) {
     let game = m.game().clone();
     let tick = game.tick;
     let saved = crate::replays::now_secs();
@@ -246,6 +239,20 @@ pub fn save(m: &mut Match, career: &career::CareerFile, kind: Kind, name: &str) 
         contracts: career.progress(),
         game,
     };
+    (head, body)
+}
+
+/// Save the match. The state is copied here and written on another thread.
+pub fn save(m: &mut Match, career: &career::CareerFile, kind: Kind, name: &str) -> Result<(), String> {
+    if !can_save(m) {
+        return Err(if m.camp.is_some() { NO_MISSIONS } else { "This match can't be saved." }.into());
+    }
+    let folder = dir().ok_or("There is no folder to save in.")?;
+    if let Some(d) = flush() {
+        told(m, d);
+    }
+    let (head, body) = parts(m, career, kind, name);
+    let (tick, saved) = (head.ticks, head.saved);
     let path = folder.join(match kind {
         Kind::Named => file_name(name),
         Kind::Quick => format!("quick.{EXT}"),
@@ -324,11 +331,37 @@ fn build(head: &Head, b: Body) -> (Match, Option<career::Tracker>, Vec<career::C
     (m, b.tracker, b.contracts)
 }
 
+/// FL_STAGE=<folder>: where a match filmed with the FL_ hooks is kept once FL_SKIP has
+/// run, so the next film of that scene starts there. Any build with the same rules opens it.
+pub fn stage(setup: &menu::Setup, play: bool, secs: u32) -> Option<PathBuf> {
+    let folder = std::env::var_os("FL_STAGE").filter(|_| secs > 0)?;
+    let sides: Vec<String> = setup.slots.iter().map(|s| format!("{:?}{:?}{}", s.kind, s.faction, s.general.as_deref().unwrap_or(""))).collect();
+    let scene = format!("{}-{play}-{}-{secs}-{FORMAT}-{RULES}", sides.join("-"), setup.fog);
+    let id = scene.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
+    Some(Path::new(&folder).join(format!("{}-{secs}-{id:016x}.{EXT}", setup.map)))
+}
+
+pub fn keep_stage(m: &Match, career: &career::CareerFile, path: &Path) {
+    let (head, body) = parts(m, career, Kind::Named, "stage");
+    if let Err(e) = write(path, &head, &body) {
+        eprintln!("FL_STAGE: {e}");
+    }
+}
+
 impl App {
+    pub fn open_stage(&mut self, path: &Path) -> bool {
+        let Ok((head, body)) = read(path, true) else { return false };
+        let (m, trk, _) = build(&head, body);
+        self.career.trk = trk;
+        self.demo = None;
+        self.m = Some(m);
+        self.screen = Screen::Match;
+        true
+    }
     /// Open a saved game in place of whatever is running.
     pub fn load_save(&mut self, path: &Path) -> Result<(), String> {
         let _ = flush();
-        let (head, body) = read(path)?;
+        let (head, body) = read(path, false)?;
         let (mut m, trk, contracts) = build(&head, body);
         // Leaving another match for this one ends it, as Restart does.
         if self.m.as_ref().is_some_and(|old| old.id != head.id) {
