@@ -21,7 +21,8 @@ lewton = "0.10"
 incremental = false
 
 [profile.release]
-lto = "thin"
+# Cross-crate LTO doubled the build and made nothing measurably faster.
+lto = false
 codegen-units = 1
 panic = "abort"
 
