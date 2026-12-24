@@ -562,11 +562,12 @@ impl Skin {
         let ctx = p.ctx();
         // A little too low already looks it.
         let f = if low { mark * (f / mark.max(0.01)).powi(3) } else { f };
-        if low {
-            p.rect_filled(r, 1.0, theme::alpha(theme::bad(), 0.2));
-        }
+        let wash = theme::alpha(theme::bad(), 0.2);
         let f = ctx.animate_value_with_time(egui::Id::new(("meter", id)), f.clamp(0.0, 1.0), 0.3);
         if self.style.meter != Meter::Needle || r.height() < 28.0 * self.k {
+            if low {
+                p.rect_filled(r, 1.0, wash);
+            }
             let mid = r.top() + r.height() * 0.27;
             let w = value.paint(p, pos2(r.right() - 1.0, mid), Align2::RIGHT_CENTER).left() - r.left();
             theme::fit_line(name.clone(), w - 6.0, ctx).paint(p, pos2(r.left() + 1.0, mid), Align2::LEFT_CENTER);
@@ -578,6 +579,11 @@ impl Skin {
         let len = (r.height() - 6.0 * self.k).min(r.width() * 0.3);
         let hub = pos2(r.left() + len + 2.0 * self.k, r.bottom() - 4.0 * self.k);
         let at = |f: f32, d: f32| hub + Vec2::angled(std::f32::consts::PI * (1.0 + f.clamp(0.0, 1.0))) * len * d;
+        let x = hub.x + len + 11.0 * self.k;
+        if low {
+            p.add(Shape::convex_polygon((0..=24).map(|i| at(i as f32 / 24.0, 1.08)).collect(), wash, Stroke::NONE));
+            p.rect_filled(Rect::from_min_max(pos2(x - 5.0 * self.k, r.top()), r.max), 1.0, wash);
+        }
         for i in 0..=10 {
             let f = i as f32 / 10.0;
             p.line_segment([at(f, 1.0), at(f, if i % 5 == 0 { 0.76 } else { 0.86 })], Stroke::new(1.3, theme::dim()));
@@ -589,7 +595,7 @@ impl Skin {
         p.line_segment([hub, at(f, 0.94)], Stroke::new(2.2, c));
         p.circle_filled(hub, 3.4, Color32::BLACK);
         p.circle_filled(hub, 2.4, theme::tx());
-        let (x, w) = (hub.x + len + 11.0 * self.k, r.right() - hub.x - len - 12.0 * self.k);
+        let w = r.right() - x - self.k;
         theme::fit_line(name.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.28), Align2::LEFT_CENTER);
         theme::fit_line(value.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.72), Align2::LEFT_CENTER);
     }
@@ -654,7 +660,7 @@ impl Skin {
         // One line if it can be had by setting it a little smaller, else two.
         let one = theme::fit_line(txt(text, font(W::Semi, 10.0), c), w, ctx);
         let two = one.font.size < font(W::Semi, 10.0).size * 0.76 && text.contains(' ');
-        let t = if two { theme::caption(text, W::Semi, 9.0, c, w, ctx) } else { one };
+        let t = if two { theme::caption(text, W::Semi, 9.0 * (self.k / 0.9).min(1.0), c, w, ctx) } else { one };
         let h = t.size(ctx).y - if two { 1.5 } else { 0.0 };
         let top = (inner.bottom() - h - 1.0).max(inner.top());
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), top), inner.max), 0.0, theme::alpha(self.style.glass, 0.89));
