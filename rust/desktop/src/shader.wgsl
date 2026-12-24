@@ -195,7 +195,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     sh_near = mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
   }
   // The moon behind thin cloud casts soft, shallow shadows.
-  return mix(sh_near, 1.0, 0.45 * g.fine.y);
+  return mix(sh_near, 1.0, 0.58 * g.fine.y);
 }
 
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
@@ -809,7 +809,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Each pour leaves its line.
   let pour = (0.5 - abs(fract(i.w.y / 0.6) - 0.5)) * 0.6;
   c *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.06 + px, pour)) * smoothstep(0.3, 0.08, px);
-  let kerb = 1.0 - smoothstep(0.1, 0.18 + px, under);
+  // Along the walls only: a slab just poured lies all within a kerb's height.
+  let kerb = (1.0 - smoothstep(0.1, 0.18 + px, under)) * (1.0 - smoothstep(0.4, 0.8, abs(normalize(i.n).y)));
   c = mix(c, vec3(0.66, 0.63, 0.57), kerb);
   return vec4(c, 1.0 - smoothstep(0.35, 1.2, under));
 }
@@ -1070,7 +1071,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // steel turns duller and the darkest paint to slate, or both look like holes.
   if ((mode < 0.5 || mode > 2.5 && mode < 3.5) && g.fine.y > 0.0 && emis < 0.01) {
     metal *= 1.0 - 0.6 * g.fine.y;
-    albedo += vec3(0.034, 0.042, 0.056) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
+    // Hulls stay neutral: blue in a camouflage would read as the blue side.
+    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
   var sh = sh_in;
   if (sh < 0.0) {
@@ -1087,7 +1089,15 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the paint is dark: a green hull on grass.
-  c *= select(1.0, 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1), mode < 0.5);
+  if (mode < 0.5) {
+    c *= 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1);
+  }
+  // The moon's blue is taken back on hulls and on a side's paint, or everybody
+  // leans to blue. Only that paint keeps all its colour.
+  let hull = f32(mode < 0.5);
+  let owned = select(hull, i.mat.x, mode > 2.5 && mode < 3.5);
+  c *= mix(vec3(1.0), vec3(1.18, 1.0, 0.72), owned * g.fine.y);
+  c = mix(c, vec3(lumi(c)), 0.4 * hull * (1.0 - i.mat.x) * g.fine.y);
   fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
@@ -1231,10 +1241,13 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   return ModelOut(vec4(finish(c, i.w.w, fw, i.w.xyz), select(1.0 - i.tz.w, 1.0, g.heat_n.w > -1000.0)), covered(out_alpha, i.p));
 }
 
-// Placement ghost: crisp translucent tint in linear HDR.
+// Placement ghost: the building's own light and dark in one tint, thin enough
+// that the ground under it shows.
 @fragment fn fs_ghost(i: MV) -> @location(0) vec4<f32> {
-  let l = max(dot(normalize(i.n), g.sun.xyz), 0.0) * 0.45 + 0.55;
-  return vec4(srgb_dec(i.tint.rgb) * l * 1.15, 0.45);
+  let n = normalize(i.n);
+  let l = 0.22 + 0.42 * max(n.y, 0.0) + 0.36 * max(dot(n, g.sun.xyz), 0.0);
+  let own = lumi(srgb_dec(i.col.rgb)) * 1.6 + 0.12;
+  return vec4(srgb_dec(i.tint.rgb) * own * l * mix(1.6, 0.6, g.fine.y), 0.55);
 }
 
 // Hidden behind a building or a tree: one flat shape in the side's colour, laid

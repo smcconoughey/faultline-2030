@@ -910,10 +910,16 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
       city += textureSampleLevel(t_drift, s_clamp, vec2(clamp(q.x, 0.001, 0.999) * 0.5, clamp(q.y, 0.001, 0.999)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
     let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
+    // A floodlit quay levels off instead of lying on the water like daylight.
+    city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
     col += city * (0.018 + 0.05 * broken) * g.fine.y;
+    // The moon is behind the viewer, so no path lies on the water: it only
+    // picks the backs of the swell out of the dark.
+    let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;
+    col += vec3(0.0098, 0.0152, 0.0215) * clamp(0.75 + back, 0.15, 2.2) * (0.4 + 0.6 * cl) * g.fine.y;
   }
   // Foam: thin lines that follow the beach as they come in, then the wash.
-  let lace = smoothstep(0.36, 0.6, c2.b * 0.6 + c1.g * 0.4);
+  let lace = smoothstep(0.3, 0.68, c2.b * 0.6 + c1.g * 0.4);
   let ph = depth * 1.9 + t * 0.13 + (c1.r - 0.5) * 0.7 + (big.r - 0.5) * 2.0;
   let f = fract(ph);
   let line = smoothstep(0.0, 0.05, f) * smoothstep(0.34, 0.05, f);
@@ -928,9 +934,11 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   }
   let swash = 0.16 + 0.1 * sin(t * 0.8 + big.r * 40.0);
   let edge = smoothstep(swash + 0.1, swash - 0.06, depth + (c2.b - 0.5) * 0.16);
-  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.3, 0.0, 1.0) * (1.0 - haze) * sea;
-  col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.72 * g.fine.y), foam * 0.8);
-  let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)), foam);
+  // The wash runs out thin on the sand, not up to a cut edge.
+  let thin = smoothstep(-0.02, 0.16, depth);
+  let foam = clamp(edge * (0.62 + 0.38 * lace) + runs * 0.3, 0.0, 1.0) * thin * (1.0 - haze) * sea;
+  col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.78 * g.fine.y), foam * 0.8);
+  let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)) * mix(1.0, smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
   return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
 }

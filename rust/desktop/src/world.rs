@@ -76,6 +76,8 @@ pub struct WorldCache {
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// Where ships and aircraft carry their lights, by model.
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
+    /// Boats and buoys lying in a night map's bay.
+    moorings: Vec<crate::moorings::Mooring>,
     /// How each building model goes up, and those on their way out.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
     going: Vec<crate::scaffold::Going>,
@@ -341,7 +343,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         m.world.views.clear();
         m.world.fallen.clear();
-        let mut plan = crate::bases::Plan::new(&m.map_id);
+        let mut plan = crate::bases::Plan::new(&m.map_id, m.world.map3d.as_ref().map(|m| &*m.1));
         if let Some((_, w)) = &m.world.map3d {
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {
@@ -371,6 +373,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.works.clear();
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+        m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -873,6 +876,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // A ship is hit somewhere along her side, wherever she has got to.
                 let (to, ship) = match m.world.fx.strike(target, from).filter(|_| hit == crate::fx::Hit::Armour) {
                     Some((spot, at)) => (at, Some((target, spot))),
+                    None if g.entities.get(&target).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") => (Vec3::new(to.x, 0.1, to.z), None),
                     None => (to, None),
                 };
                 m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash: splash_milli as f32 / 1000.0, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship });
@@ -1049,6 +1053,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
     m.world.fx.night = dark;
+    crate::moorings::lights(&m.world.moorings, &mut m.world.fx, time);
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {
@@ -1504,7 +1509,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
             let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
-            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, 0.35 + 0.65 * moving.min(1.0));
+            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, crate::fx::PARKED + (1.0 - crate::fx::PARKED) * moving.min(1.0));
         }
         // Submarines and one-way drones run dark.
         if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
@@ -2287,6 +2292,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if !m.spectate {
         let c = theme::hex(0xff8a1f);
         let bonus = (faultline_core::sim::MARKED_TAKEN - 1000) / 10;
+        let mut groups: Vec<Pos2> = Vec::new();
         for mk in &marks {
             let Some(e) = g.entities.get(&mk.id) else { continue };
             let tm = g.players.get(e.owner).map_or(255, |p| p.team);
@@ -2302,6 +2308,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let near = hover == Some(mk.id) || sel.contains(&mk.id);
             // At the end of its health bar, or alone over it.
             let bar = near || hurt(mk);
+            // One for all that stand together, and none close up.
+            if !near {
+                if m.cam.dist < 60.0 || groups.iter().any(|p| p.distance(mk.at) < 120.0) {
+                    continue;
+                }
+                groups.push(mk.at);
+            }
             let k = if kind.is_some_and(|d| cat::s(d, "mk") == "inf") { 0.7 } else { 0.85 };
             let aside = mk.bar + if theme::shapes() { 22.0 } else { 8.0 };
             let o = mk.at + Vec2::new(if bar { aside } else { 0.0 }, -mk.top.max(14.0) - 6.0);
@@ -2480,7 +2493,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if let Some((_, ok, foot)) = &ghost {
         if foot.len() == 4 {
             let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
-            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.08), Stroke::new(1.0, theme::alpha(c, 0.6))));
+            // The front, where its drive will start.
+            painter.line_segment([foot[2], foot[3]], Stroke::new(4.0, c));
             if !*ok && theme::shapes() {
                 painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
                 painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));

@@ -365,6 +365,7 @@ pub struct Resources {
     water_pipe: wgpu::RenderPipeline,
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
+    ghost_depth: wgpu::RenderPipeline,
     veil_pipes: [wgpu::RenderPipeline; 2],
     shadow_pipe: wgpu::RenderPipeline,
     terrain_shadow_pipe: wgpu::RenderPipeline,
@@ -843,6 +844,9 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let water_pipe = pipe("water", &main_pl, "vs_water", Some("fs_water"), &water_buf, &blended, false, wgpu::PrimitiveState::default(), ms, false);
     let model_pipe = pipe("models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, cull, ms, false);
     let ghost_pipe = pipe("ghost", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &blended, false, cull, ms, false);
+    // Depth first, so its many parts lie one layer deep and stay glass.
+    let unseen = [Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::empty() })];
+    let ghost_depth = pipe("ghost depth", &main_pl, "vs_model", Some("fs_ghost"), &model_bufs, &unseen, true, cull, ms, false);
     // Single-sample planar water reflection pipelines (flipped winding on models
     // because mirroring across y = WATER_Y inverts triangle handedness).
     let no_ms = wgpu::MultisampleState::default();
@@ -1083,6 +1087,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         water_pipe,
         model_pipe,
         ghost_pipe,
+        ghost_depth,
         veil_pipes,
         shadow_pipe,
         terrain_shadow_pipe,
@@ -2881,11 +2886,13 @@ impl CallbackTrait for Frame {
             pass.set_bind_group(0, &map.group, &[]);
         }
         if let (Some((b, _)), false) = (&res.instances, lists.ghosts.is_empty()) {
-            pass.set_pipeline(&res.ghost_pipe);
             pass.set_vertex_buffer(0, res.model_vb.slice(..));
             pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(1, b.slice(..));
-            draw_runs(&mut pass, &lists.ghosts, meter::Pass::Main, false);
+            for p in [&res.ghost_depth, &res.ghost_pipe] {
+                pass.set_pipeline(p);
+                draw_runs(&mut pass, &lists.ghosts, meter::Pass::Main, false);
+            }
         }
         drop(pass);
 
