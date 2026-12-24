@@ -1338,6 +1338,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     }
     // Dry tufts only: green meadows get their grass from `dressing`.
     let winter = w.info["biome"].as_str() == Some("winter");
+    let sandy = w.info["biome"].as_str() == Some("desert");
     for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
         for p in list.iter().filter(|p| open(p)) {
             let at = out.len();
@@ -1349,7 +1350,9 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 }
                 continue;
             }
-            place(&mut out, "env:grass_patch", p, 0.8, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+            // Low tufts on open sand, not man-high fronds.
+            let q = assets3d::Place { s: p.s * if sandy { 0.5 } else { 1.0 }, ..*p };
+            place(&mut out, "env:grass_patch", &q, 0.8, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
             out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::tuft(look, land.ground(w, p.x, p.z), p.x, p.z));
         }
     }
