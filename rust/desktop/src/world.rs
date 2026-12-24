@@ -21,7 +21,7 @@ pub struct WorldCache {
     /// Small works seen, whose churned ground outlasts them.
     works: std::collections::BTreeMap<EntityId, Option<crate::digs::Dig>>,
     dig_soil: [f32; 3],
-    views: std::collections::HashMap<EntityId, View>,
+    pub views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
     fow: Vec<f32>,
@@ -33,7 +33,7 @@ pub struct WorldCache {
     life: crate::life::Life,
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
-    time: f32,
+    pub time: f32,
     pub fx: crate::fx::Fx,
     /// Soldiers who have been killed, falling or lying there.
     fallen: crate::gait::Bodies,
@@ -45,7 +45,7 @@ pub struct WorldCache {
     /// a spectator (or with nothing selected) the biggest fight going.
     pub combat: bool,
     /// Shots seen lately, for finding the fight: ground point, time.
-    shots: Vec<(f32, f32, f32)>,
+    pub shots: Vec<(f32, f32, f32)>,
     /// The fight the combat camera frames, and who is winning it.
     pub fight: Option<Fight>,
     /// Shots and deaths since the last frame, for effects.
@@ -77,7 +77,8 @@ pub struct WorldCache {
     /// Camera of the last frame, for the minimap view box.
     pub camera: Option<view3d::Camera>,
     pub rect: Option<Rect>,
-    pub demo_t: f32,
+    /// The menu camera's current shot.
+    pub shot: crate::director::Shot,
     /// Placement: the turn (15 degree steps) the next building gets.
     pub place_rot: u8,
     /// Placement: a right-drag that started on the ghost pins it here and
@@ -326,7 +327,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let site = crate::bases::Site {
                     x: o.x as f32 / 1000.0,
                     z: o.z as f32 / 1000.0,
-                    yaw: 0.0,
+                    yaw: plan.facing(o.x as f32 / 1000.0, o.z as f32 / 1000.0),
                     hx: r,
                     hz: r,
                     owner: crate::bases::OIL + k,
@@ -350,12 +351,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
 
     /* ---------- camera ---------- */
     if demo {
-        m.world.demo_t += dt;
-        let t = m.world.demo_t * 0.035;
-        m.cam.dist = 120.0;
-        m.cam.x = (t * 1.3).sin() * half * 0.45;
-        m.cam.z = (t).cos() * half * 0.45;
-        m.cam.yaw = t * 0.5;
+        crate::director::film(g, &mut m.world, &mut m.cam, dt);
     } else if m.overlay == Overlay::None && m.ended.as_ref().is_none_or(|e| e.can_watch) {
         let c = &mut m.cam;
         let sp = c.dist * 1.25 * dt * crate::prefs::scroll();
@@ -476,7 +472,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         crate::audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
         crate::soundscape::tick(m);
     }
-    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, 0.98, 34.0);
+    let pitch = if demo { m.world.shot.pitch } else { 0.98 };
+    let orbit = |at: Vec3| view3d::Camera::orbit(rect, at, m.cam.dist, m.cam.yaw, pitch, 34.0);
     let look_at = Vec3::new(m.cam.x, m.cam.y, m.cam.z);
     let steady = orbit(look_at);
     // Only the picture shakes; clicks go where they would without it.
@@ -1740,6 +1737,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         painter.rect_filled(rect, 0.0, theme::hex(0x1a1f24));
     }
     if demo {
+        painter.rect_filled(rect, 0.0, Color32::from_black_alpha((m.world.shot.dark() * 255.0) as u8));
         return;
     }
 
@@ -3198,6 +3196,17 @@ pub struct View {
 }
 
 impl View {
+    pub fn at(&self) -> (f32, f32) {
+        (self.x, self.z)
+    }
+    pub fn heading(&self) -> f32 {
+        self.rot
+    }
+    /// Under way; for an aircraft, in the air.
+    pub fn going(&self, air: bool) -> bool {
+        if air { self.alt > 4.0 } else { self.moving > 0.5 }
+    }
+
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
         View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0 }
     }

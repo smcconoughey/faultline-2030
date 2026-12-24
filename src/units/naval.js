@@ -10,6 +10,8 @@ import { SHIPS2 } from './ships2.js';
 import { SMALLCRAFT } from './smallcraft.js';
 import { LANDING } from './landing.js';
 import { WARSHIPS } from './warships.js';
+import { FLEET } from './fleet.js';
+import { FASTBOATS } from './fastboats.js';
 import { staff, nation } from './flags.js';
 
 /* naval paints: [hex, team, camo, metal, emissive, rough] */
@@ -486,6 +488,7 @@ const REFIT_ID = { b_lcu: [.88, .95, 1.1], r_dyugon: [.78, .9, 1.2] };
 export function shipModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], b = new MB(f.dark, .35), o = def.mo || {}; b.fac = def.f;
+  const fleet = FLEET[o.type] || FASTBOATS[o.type]; if (fleet) { fleet(b, o); m = b.build(); cache.set(def.id, m); return m; }
   (WARSHIPS[o.type] || SMALLCRAFT[o.type] || LANDING[o.type] || SHIPS2[o.type] || SHIPS[o.type] || SHIPS.mkvi)(b, def.f, o);
   const k = REFIT_ID[def.id] || REFIT[o.type]; if (k) b.refit(...k);
   m = b.build(); cache.set(def.id, m); return m;

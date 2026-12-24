@@ -72,7 +72,7 @@ const wheel = (b, x, y, z, r, w) => { lat(b, [[r * .5, -w * .44], [r * .84, -w /
 /* F-35: one fat engine body, clipped wing, canted fins. stovl = the B: humped lift-fan bay behind a short canopy, stores under the wings.
    Outline solved from three photos (below, side, above); .54 units a metre */
 function f35x(b, stovl) {
-  const G1 = stovl ? A(0x7d868d, .45, .46) : A(0x8b9399, .45, .44), G2 = stovl ? A(0x575f66, .4, .5) : A(0x676f76, .45, .46), G3 = A(0x434a50, .4, .5), GE = stovl ? A(0xa3abb0, .4, .45) : A(0xb9c0c4, .4, .42), Y = .63;
+  const G1 = A(0x62686c, .45, .5), G2 = A(0x474d52, .4, .5), G3 = A(0x363c41, .4, .5), GE = A(0x858c90, .4, .48), Y = .63;
   const fr = spl([[4.21, .03, .02, .02, .62, 1.5], [3.9, .35, .14, .14, .62, 1.55], [3.43, .59, .25, .22, Y, 1.65], [3.0, .72, .33, .29, Y, 1.75], [2.5, .84, .4, .32, Y, 1.85], [1.8, 1.04, .5, .35, Y, 1.95], [1.0, 1.2, .58, .4, Y, 2.1], [0, 1.28, .59, .46, Y, 2.2], [-1.2, 1.22, .55, .46, Y, 2.2], [-2.0, 1.06, .5, .48, Y, 2.2], [-2.5, .92, .43, .41, .66, 2.2], [-2.88, .78, .35, .36, .73, 2.1]]);
   hull(b, fr.filter(q => q[0] >= 3.42), GE); hull(b, fr.filter(q => q[0] <= 3.44), G1); skin(b, fr, 3.46, 3.39, .04, PI - .04, G3, { d: .006, slant: -.3 });
   const sl = spl([[1.4, 1.6, .16, .34, Y, 2.3, 4], [1.0, 1.78, .27, .39, Y, 2.3, 4], [.2, 1.86, .34, .43, Y, 2.3, 4], [-.6, 1.94, .36, .44, Y, 2.3, 4], [-1.6, 1.94, .35, .43, Y, 2.3, 4], [-2.3, 1.84, .3, .38, Y, 2.3, 4], [-2.75, 1.66, .22, .26, Y, 2.3, 4]]); hull(b, sl, G1);
@@ -150,7 +150,7 @@ Object.assign(JET, {
   },
   /* F-22: gold canopy, chined nose, diamond wing and tail, two tall canted fins, flat slit nozzles */
   raptor2(b) {
-    const G1 = A(0x93989b, .2, .45), G2 = A(0x575c5f, .2, .48), G3 = A(0x404447, .2, .5), GE = A(0xc6cacc, .2, .45), Y = .64, LN = G3;
+    const G1 = A(0xa3a8aa, .2, .45), G2 = A(0x505659, .2, .5), G3 = A(0x404447, .2, .5), GE = A(0xc6cacc, .2, .45), Y = .64, LN = G3;
     /* chined forebody flowing into the spine; radome a shade lighter */
     const fr = spl([[4.99, .03, .02, .02, .59, 1.5], [4.7, .27, .1, .11, .6, 1.55], [4.46, .47, .17, .2, .61, 1.6], [4.2, .61, .23, .27, .62, 1.6], [3.8, .7, .31, .34, .63, 1.6], [3.25, .84, .38, .38, Y, 1.6], [2.65, .9, .44, .4, Y, 1.7], [2.1, .92, .47, .4, Y, 1.85], [1.4, .94, .48, .4, Y, 2], [.6, .9, .46, .4, Y, 2], [-.4, .8, .43, .33, Y, 2], [-1.4, .66, .4, .3, Y, 2], [-2.4, .46, .33, .26, Y, 2], [-3.1, .22, .2, .18, Y, 2]]);
     hull(b, fr.filter(q => q[0] >= 4.19), GE); hull(b, fr.filter(q => q[0] <= 4.21), G1); skin(b, fr, 4.21, 4.15, .04, PI - .04, LN, { d: .006, slant: -.3 });
@@ -174,7 +174,7 @@ Object.assign(JET, {
       /* wing: light leading-edge flap, separate flaperon and aileron, dark mid panels, big team tip */
       const R = { x: s * 1.13, y: Y, z: .55, c: 3.77, t: .045 }, T = { x: s * 3.08, y: .59, z: -1.21, c: 1.42, t: .045 }, V = { x: s * 3.55, y: .57, z: -1.63, c: .58, t: .04 }, K = mix(R, T, .93), K0 = mix(R, T, .06), KM = mix(R, T, .53);
       foil(b, [R, K], G1, { r: [.075, .77] }); foil(b, [R, K0], G1, { r: [0, .075] }); foil(b, [K0, K], GE, { r: [0, .068] }); foil(b, [R, K0], G1, { r: [.77, 1] }); foil(b, [K0, mix(R, T, .52)], G2, { r: [.778, 1] }); foil(b, [KM, K], G2, { r: [.778, 1] }); foil(b, [mix(R, T, .935), T, V], 't');
-      patch(foil, b, R, T, .1, .42, [.2, .5], G2); patch(foil, b, R, T, .5, .76, [.3, .68], G2); patch(foil, b, R, T, .1, .3, [.56, .72], GE, .005); rib(foil, b, R, T, .525, [.08, .76], LN); spar(foil, b, R, T, .53, .06, .46, LN); b.box(.04, .04, .1, s * 3.56, .57, -1.85, s > 0 ? RED : GRN);
+      patch(foil, b, R, T, .06, .44, [.14, .52], G2); patch(foil, b, R, T, .5, .84, [.2, .7], G2); patch(foil, b, R, T, .1, .3, [.56, .72], GE, .005); rib(foil, b, R, T, .525, [.08, .76], LN); spar(foil, b, R, T, .53, .06, .46, LN); b.box(.04, .04, .1, s * 3.56, .57, -1.85, s > 0 ? RED : GRN);
       /* stabilators and fins */
       const SI = { x: s * .98, y: .62, z: -2.76, c: 1.77, t: .04 }, SR = { x: s * 1.46, y: .62, z: -3.2, c: 1.75, t: .04 }, ST = { x: s * 2.31, y: .62, z: -3.97, c: .69, t: .035 }; foil(b, [SI, SR], G1, { r: [.07, 1] }); foil(b, [SI, SR], GE, { r: [0, .065] }); foil(b, [SR, ST], G1, { r: [.07, 1] }); foil(b, [SR, ST], GE, { r: [0, .065] }); patch(foil, b, SR, ST, .16, .74, [.3, .74], G2);
       const FR = { y: .84, x: s * .775, z: -1.81, c: 2.13, t: .05 }, FT = { y: 2.17, x: s * 1.566, z: -2.54, c: .69, t: .045 }, FK = mix(FR, FT, .62); fin(b, [FR, FK], G1, { r: [.06, .7] }); fin(b, [FR, FK], GE, { r: [0, .055] }); fin(b, [FR, FK], G2, { r: [.71, 1] }); fin(b, [mix(FR, FT, .625), mix(FR, FT, .94)], 't', { r: [0, .7] }); fin(b, [mix(FR, FT, .625), mix(FR, FT, .94)], G2, { r: [.71, 1] }); fin(b, [mix(FR, FT, .942), FT], G3); patch(fin, b, FR, FT, .1, .46, [.2, .58], G2); patch(fin, b, FR, FT, .5, .56, [.12, .5], [0xcfd88a, 0, 0, 0, .4, .5]);

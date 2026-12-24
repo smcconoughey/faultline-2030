@@ -7,6 +7,7 @@ import { plesetsk, soyuz } from './soyuz.js';
 import { hi, raw, batter, fin, crest, hill, boulder, missile, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
 import { yars, krona, YARS_MID, KRONA_MID } from './yars.js';
 import { don2n } from './don2n.js';
+import { ndmc } from './ndmc.js';
 import { carry, t55 } from './guns.js';
 
 /* raw concrete, bitumen, dull riveted steel, rust */
@@ -26,44 +27,7 @@ function t72(b, col, o = {}) {
 
 export const RUSSIA = {
   slab: 0x7c7f7d,
-  hq(b) {
-    /* bunker-palace: battered plinth, buttressed hall, keep under an armoured cap, spire */
-    batter(b, 11.5, 8.3, 1.5, .4, .4, 0, G, -1.55, RC2); b.box(10.9, .12, 7.7, 0, G + 1.5, -1.55, RC, { rough: .95 });
-    const Y = G + 1.5, zc = -2.1, W = 8.4, D = 5.4, H = 3.5, le = .45; batter(b, W, D, H, le, le, 0, Y, zc, RC);
-    b.at(0, Y, zc + D / 2, 0, () => {
-      for (const x of [-3.7, -2.85, -2.0, 2.0, 2.85, 3.7]) fin(b, .4, H + .15, .8, .28, x, RC2, le);
-      b.at(0, 0, 0, [-le / H, 0, 0], () => { for (const x of [-3.28, -2.43, 2.43, 3.28]) { b.box(.36, 2.7, .05, x, 1.7, .01, 'k', { bevel: 0 }); for (let k = 0; k < 3; k++) b.box(.28, .72, .05, x, .85 + k * .86, .035, (k + Math.round(x * 3)) % 3 ? WARM : GL, { bevel: 0 }); } });
-      /* portal with armoured doors, banners on either side */
-      b.box(3.1, 3.3, 1.3, 0, 1.65, .35, RC); b.box(3.5, .5, 1.6, 0, 3.45, .4, RC2); b.box(2.1, 2.5, .1, 0, 1.25, 1.0, 'k'); for (const s of [-1, 1]) { b.box(.98, 2.4, .14, s * .5, 1.22, 1.06, RUS); for (const y of [.35, 1.2, 2.05]) b.box(.98, .12, .08, s * .5, y, 1.15, RUS2); studs(b, s * .14, s * .88, 1.62, 1.14, 5, RUS2); b.box(.14, 2.6, .2, s * 1.1, 1.3, 1.05, STL2); }
-      b.box(2.4, .16, .2, 0, 2.62, 1.05, STL2); b.box(1.6, .1, .06, 0, 2.9, 1.02, lamp(0xffe2a8)); b.box(3.3, .34, .08, 0, 3.45, 1.22, 't');
-    });
-    for (const s of [-1, 1]) b.at(s * W / 2, Y, zc, s * HP, () => { for (const x of [-1.95, -.65, .65, 1.95]) fin(b, .4, H + .1, .62, .24, x, RC2, le); b.at(0, 0, 0, [-le / H, 0, 0], () => { for (const x of [-1.3, 0, 1.3]) { b.box(.6, .5, .06, x, 2.4, .01, 'k', { bevel: 0 }); b.box(.5, .4, .05, x, 2.4, .04, x ? GL : WARM, { bevel: 0 }); } }); });
-    b.at(0, Y, zc - D / 2, PI, () => { for (const x of [-3.1, -1.05, 1.05, 3.1]) fin(b, .5, H + .1, .6, .24, x, RC2, le); });
-    /* cornice of riveted plate, bitumen roof with two coloured panels */
-    const R = Y + H; b.box(W - .5, .5, D - .5, 0, R + .2, zc, STL); studs(b, -3.7, 3.7, R + .2, zc + D / 2 - .23, 22); b.box(W - .95, .06, D - .95, 0, R + .46, zc, BIT, { rough: .95 });
-    for (const s of [-1, 1]) { b.box(1.3, .06, 3.9, s * 2.95, R + .52, zc, 't', { rough: .8 }); hi(b, s * 1.95, R + .48, zc + 1.6, 0, () => vent(b, .2, .4)); }
-    /* keep: battered block, vision slit all round, armoured lid */
-    batter(b, 4.6, 3.3, 2.1, .3, .3, 0, R + .45, zc - .1, RC, { rough: .9 }); const K = R + 2.55; b.box(3.7, .34, 2.4, 0, K + .1, zc - .1, 'k'); for (let i = -4; i <= 4; i++) b.box(.1, .34, 2.5, i * .42, K + .1, zc - .1, RC2, { bevel: 0 }); for (let i = -2; i <= 2; i++) b.box(3.8, .34, .1, 0, K + .1, zc - .1 + i * .52, RC2, { bevel: 0 });
-    batter(b, 4.9, 3.6, .7, .75, .75, 0, K + .27, zc - .1, STL, { rough: .5, metal: .5 }); b.box(4.96, .16, 3.66, 0, K + .3, zc - .1, STL2); studs(b, -2.3, 2.3, K + .3, zc + 1.74, 15, STL);
-    for (const s of [-1, 1]) { b.at(s * 1.45, R + .45, zc + 1.55, 0, () => fin(b, .5, 2.1, .55, .22, 0, RC2, .28)); b.at(s * 2.3, R + .45, zc - .1, s * HP, () => { fin(b, .5, 2.1, .5, .2, 0, RC2, .28); b.at(0, 0, 0, [-.14, 0, 0], () => { for (const q of [-.8, .8]) { b.box(.42, 1.0, .06, q, 1.15, .01, 'k', { bevel: 0 }); b.box(.3, .86, .05, q, 1.15, .04, WARM, { bevel: 0 }); } }); });
-      /* searchlights on the lid, hatches on its slopes */
-      b.at(s * 1.95, K + .4, zc + 1.4, s * .4, () => { b.cyl(.05, .3, 0, .1, 0, 'm', { seg: 5 }); b.cyl(.2, .26, 0, .34, .05, STL2, { rx: HP - .3, seg: 10 }); b.cyl(.17, .02, 0, .39, .2, lamp(0xfff0c8), { rx: HP - .3, seg: 10 }); }); b.at(s * 2.02, K + .72, zc - .1, [0, 0, -s * .75], () => { b.box(.7, .08, .9, 0, 0, 0, STL2); b.box(.1, .08, .3, 0, .07, 0, 'm'); }); }
-    /* embrasures and drain stains along the plinth, air plant behind the hall */
-    b.at(0, G, 2.6, [-.26, 0, 0], () => { for (const x of [-3.9, -3.0, 3.0, 3.9]) { b.box(.62, .34, .08, x, .95, 0, RC3); b.box(.5, .14, .1, x, .95, .01, 'k', { bevel: 0 }); } });
-    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.at(s * 5.72, G, -4.6 + i * 2.0, s * HP, () => fin(b, .5, 1.5, .1, .06, 0, RC, .4));
-    for (const x of [-2.6, 0, 2.6]) hi(b, x, Y, -5.1, 0, () => { b.cyl(.2, .5, 0, .25, 0, STL, { seg: 8 }); b.cyl(.36, .2, 0, .58, 0, STL2, { seg: 10, rt: .55 }); }); hi(b, 3.0, R + .5, zc - 1.3, -.5, () => dish(b, .8, .8, 0xb7bdbc)); hi(b, -3.0, R + .5, zc - 1.2, 0, () => { b.box(.9, .6, .8, 0, .3, 0, STL); for (let i = 0; i < 3; i++) b.box(.8, .05, .84, 0, .16 + i * .16, 0, 'k', { bevel: 0 }); });
-    b.at(0, R + .45, zc + 1.54, [-.14, 0, 0], () => { b.extUp(STAR.map(q => [q[0] * .72, -q[1] * .72]), .1, 0, 1.12, .02, 't', { rx: HP, bevel: .02 }); });
-    batter(b, 1.9, 1.5, .8, .25, .2, 0, K + .95, zc - .1, RC2); b.lathe([[.42, 0], [.3, .5], [.2, .7], [.12, 1.7], [.05, 2.5]], 0, K + 1.72, zc - .1, STL, { axis: 'y', seg: 8, metal: .5, rough: .5 }); b.sph(.09, 0, K + 4.3, zc - .1, lamp(0xff2a1a), { seg: 6 });
-    for (const [x, z, h] of [[-3.2, -3.9, 2.4], [3.3, -3.9, 1.9], [3.3, -.6, 1.4]]) whip(b, x, R + .5, z, h);
-    /* gun cupolas on the front corners of the plinth */
-    for (const s of [-1, 1]) { b.cyl(1.0, .4, s * 4.5, Y + .2, 1.35, RC2, { seg: 12 }); b.lathe([[.86, 0], [.86, .3], [.7, .62], [.4, .84], [.001, .92]], s * 4.5, Y + .4, 1.35, STL, { axis: 'y', seg: 14, metal: .5, rough: .5, crease: .9 }); b.box(.9, .13, .3, s * 4.5, Y + .66, 2.08, 'k', { bevel: 0 }); rod(b, [s * 4.5, Y + .66, 2.0], [s * 4.5, Y + .72, 2.95], .05, 'm', 6); }
-    /* ramped steps, flank walls, forecourt */
-    for (let i = 0; i < 6; i++) b.box(3.4, .26, 2.0 - i * .3, 0, G + .13 + i * .25, 2.5 + (2.0 - i * .3) / 2, RC, { bevel: 0 }); for (const s of [-1, 1]) { b.ext([[0, 0], [2.3, 0], [2.3, .5], [0, 1.85]], .5, s * 2.0, G, 2.45, RC2, { bevel: .03 }); b.cyl(.07, 1.1, s * 2.0, G + 1.05, 4.55, STL2, { seg: 6 }); b.box(.34, .3, .34, s * 2.0, G + 1.7, 4.55, lamp(0xffe2a8)); }
-    b.box(11.2, .04, 2.9, 0, G + .02, 4.3, YARD, { rough: .9 }); for (const s of [-1, 1]) { for (let i = 0; i < 3; i++) tooth(b, s * (3.3 + i * .95), 5.3, .5, .85, RC); P(b, s > 0 ? 3.3 : -5.4, 3.6, 0, () => flag(b, 5.0, 1.5)); }
-    /* rusted flues up the west wall */
-    pipe(b, [[-4.9, Y, -4.6], [-4.9, Y + 2.2, -4.6], [-4.0, Y + 3.1, -4.6], [-4.0, R + 1.4, -4.6]], .17, RUS, { ring: .9, ringCol: RUS2 }); pipe(b, [[4.9, Y + .3, -4.9], [4.9, Y + .3, -.4], [4.9, Y + 1.0, -.1], [4.2, Y + 1.0, -.1]], .14, 0x9da3a4, { ring: .8 });
-    b.meta.h = 10.5;
-  },
+  hq(b) { b.at(0, G, 0, 0, () => ndmc(b)); },
   barracks(b) {
     /* three-storey block of prefabricated panels, its short wing, a square with a tank on a plinth */
     const slab = (w, d, n, fl, x, z, o = {}) => P(b, x, z, 0, () => {

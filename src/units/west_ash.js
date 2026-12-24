@@ -9,7 +9,7 @@ import {
   TAU, lat, P2, P3, LAMP, TAIL, AMB, GUNM, HOLE, CHROME, SENS, cv, cvm, cv2, gear, tyre, frame, bar, rail, grille, hatch, cupola, lampSet, tail, eye, whip, jerry, roll, crate, lump, cannon, mg, lean, pane, pane2, groove2, sitter, grow, M_LORRY, M_TANK,
 } from './west_kit.js';
 
-const PL = [0x6a6459, 0, 0, .35, 0, .7], RST = [0x8a4a2a, 0, 0, .1, 0, .95], CREAM = 0x948a70, BLU = 0x44708a, OLV = 0x565c3c, WIRE = 0xb0281e, SACK = 0xa08a5c, RED = 0x9c2f22, OCH = 0xb07c2c, YEL2 = 0xd8a818;
+const PL = [0x6a6459, 0, 0, .35, 0, .7], RST = [0x8a4a2a, 0, 0, .1, 0, .95], CREAM = 0x948a70, BLU = 0x44708a, OLV = 0x565c3c, WIRE = 0xb0281e, SACK = 0xa08a5c, RED = 0x9c2f22, OCH = 0xb07c2c, YEL2 = 0xd8a818, WHITE = 0xd3cfc2;
 const arch = (zc, yc, r, n = 9) => Array.from({ length: n + 1 }, (_, i) => [zc - Math.cos(i / n * PI) * r, yc + Math.sin(i / n * PI) * r]);
 /* 200-litre drum with rolling hoops */
 const drum = (b, x, y, z, c, o = {}) => lat(b, [[.001, 0], [.26, 0], [.27, .03], [.26, .25], [.28, .27], [.26, .29], [.26, .53], [.28, .55], [.26, .57], [.26, .78], [.25, .8], [.001, .79]], x, y, z, c, { axis: 'y', seg: 14, crease: .5, rough: .8, ...o });
@@ -62,9 +62,9 @@ function bed(b, C, o = {}) {
 }
 
 Object.assign(CAR, {
-  /* scrap hauler: cream body, tall timber stake sides round the bed */
+  /* scrap hauler: dirty white body, tall timber stake sides round the bed */
   pickup2(b) {
-    rig(b, CREAM, BLU); bed(b, CREAM, { gate: 0, rack: 0, spare: 0 });
+    rig(b, WHITE, BLU); bed(b, WHITE, { gate: 0, rack: 0, spare: 0 });
     b.sym(s => { for (let j = 0; j < 4; j++) b.box(.04, .14, 2.36, s * .86, 1.36 + j * .2, -1.39, j % 2 ? TAN : CRATE, { rough: 1, bevel: .01 }); for (let i = 0; i < 4; i++) b.box(.05, .9, .08, s * .905, 1.62, -.34 - i * .7, 0x5f4426, { rough: 1, bevel: .012 }); });
     for (let j = 0; j < 4; j++) { b.box(1.72, .14, .04, 0, 1.36 + j * .2, -.26, j % 2 ? CRATE : TAN, { rough: 1, bevel: .01 }); b.box(1.72, .14, .04, 0, .94 + j * .29, -2.6, j % 2 ? CRATE : TAN, { rough: 1, bevel: .01 }); } b.sym(s => b.box(.08, 1.2, .05, s * .7, 1.4, -2.64, 0x5f4426, { rough: 1, bevel: .012 })); b.box(1.1, .3, .03, 0, 1.38, -2.67, 't', { bevel: .01 });
     /* spare wheel and roll on the roof */
@@ -74,9 +74,9 @@ Object.assign(CAR, {
     drum(b, .46, .83, -2.05, BLU); drum(b, -.05, .83, -1.5, RST, { rz: .25 }); lat(b, [[.14, 0], [.34, 0], [.4, .05], [.4, .17], [.34, .22], [.14, .22]], -.36, 1.38, -1.55, RUB, { axis: 'y', seg: 16, rx: .3 }); for (let i = 0; i < 4; i++) b.cyl(.045, 2.1, -.18 + i * .15, 1.7 + (i & 1) * .07, -1.35, i & 1 ? RST : CHROME, { rx: HP + .2, ry: (i - 1.5) * .05, seg: 7 }); b.box(.54, .46, .46, -.34, 1.66, -.92, 0xd0cbb8, { ry: .5, rx: .4, bevel: .03 });
     b.meta.mh = 2.4; grow(b, M_TANK);
   },
-  /* gun truck: patchwork paint, 12.7 mm on a pedestal amidships in the bed, firing over the cab from behind a small welded shield */
+  /* gun truck: red-brown primer with a grey door, team colour on gun shield and tailgate; 12.7 mm on a pedestal amidships in the bed, firing over the cab from behind a small welded shield */
   technical2(b) {
-    rig(b, 'p', RED, { team: 0 }); bed(b, 'p', { gate: 't' }); b.sym(s => patchPlate(b, s, .855, 1.0, s > 0 ? -.56 : -2.2, .36, .5, s > 0 ? PL : RST, .03)); b.box(.98, .025, .52, 0, 1.955, .2, 't', { bevel: .008 });
+    const C = 0x5f3020; rig(b, C, PL, { team: 0 }); bed(b, C, { gate: 't' }); b.sym(s => patchPlate(b, s, .855, 1.0, s > 0 ? -.56 : -2.2, .36, .5, PL, .03));
     /* fuel cans, ammunition boxes, bedding */
     jerry(b, .66, .83, -.42, RED, {}); jerry(b, .46, .83, -.42, OLV, {}); crate(b, .42, .24, .3, -.56, .95, -2.36, OLV); crate(b, .42, .24, .3, -.56, 1.19, -2.36, OLV, { ry: .12 }); crate(b, .3, .24, .42, .62, .95, -2.3, OLV); roll(b, .3, 1.36, -.2 - .2, .8, .09, CANVAS); whip(b, -.76, 1.28, -2.45, 1.9);
     b.part('turret', [0, .83, -1.35]);
@@ -86,18 +86,18 @@ Object.assign(CAR, {
     b.part('barrel', [0, 2.26, -1.35], 'turret');
     b.box(.13, .17, .56, 0, 2.27, -1.4, GUNM, { bevel: .02 }); b.box(.1, .05, .3, 0, 2.375, -1.36, 'd', { bevel: .01 }); b.box(.2, .24, .3, .17, 2.24, -1.3, OLV, { bevel: .03 }); b.sym(s => { b.cyl(.02, .15, s * .07, 2.26, -1.74, 'k', { seg: 6 }); bar(b, [s * .07, 2.33, -1.74], [s * .05, 2.33, -1.66], .014, 'm', 5); bar(b, [s * .07, 2.2, -1.74], [s * .05, 2.2, -1.66], .014, 'm', 5); });
     lat(b, [[.05, 0], [.055, .03], [.034, .06], [.034, .5], [.024, .54], [.024, .84], [.06, .87], [.06, .98], [.02, .99]], 0, 2.28, -1.12, GUNM, { seg: 10 }); for (let i = 0; i < 9; i++) lat(b, [[.034, 0], [.052, .004], [.052, .018], [.034, .022]], 0, 2.28, -1.04 + i * .048, 'm', { seg: 10 }); b.cyl(.018, .56, 0, 2.225, -.84, 'm', { rx: HP, seg: 6 }); b.box(.012, .1, .012, 0, 2.36, -.33, 'm', { bevel: 0 });
-    b.sym(s => { cv(b, [[.09, 1.94, -1.0], [.52, 1.9, -1.12], [.09, 2.6, -1.06], [.46, 2.54, -1.18]].flatMap(([x, y, z]) => [[s * x, y, z], [s * x, y, z - .03]]), s > 0 ? PL : RST, { bv: .006 }); for (const [x, y, z] of [[.16, 2.0, -.995], [.44, 1.98, -1.075], [.16, 2.52, -1.045], [.4, 2.48, -1.125]]) b.sph(.02, s * x, y, z, 'd', { seg: 5 }); bar(b, [s * .06, 2.2, -1.3], [s * .24, 2.2, -1.08], .016, 'm', 5); }); b.box(.2, .09, .04, 0, 2.54, -1.06, PL, { bevel: .008 });
+    b.sym(s => { cv(b, [[.09, 1.94, -1.0], [.52, 1.9, -1.12], [.09, 2.6, -1.06], [.46, 2.54, -1.18]].flatMap(([x, y, z]) => [[s * x, y, z], [s * x, y, z - .03]]), 't', { bv: .006 }); for (const [x, y, z] of [[.16, 2.0, -.995], [.44, 1.98, -1.075], [.16, 2.52, -1.045], [.4, 2.48, -1.125]]) b.sph(.02, s * x, y, z, 'd', { seg: 5 }); bar(b, [s * .06, 2.2, -1.3], [s * .24, 2.2, -1.08], .016, 'm', 5); }); b.box(.2, .09, .04, 0, 2.54, -1.06, PL, { bevel: .008 });
     b.meta.muzzle = [0, 2.28, -.1]; b.meta.recoil = .05; b.meta.mh = 2.7; grow(b, M_TANK);
   },
   /* flak truck: dropside deck wider than the cab, twin 23 mm reared up on its ring carriage */
   flak2(b) {
-    rig(b, 'p', BLU, { team: 0, bull: 0 });
+    b.pov = 0x9a7440; rig(b, 'p', BLU, { team: 0, bull: 0 });
     /* deck, folded-down sides, props */
-    b.box(2.1, .09, 2.56, 0, 1.0, -1.52, 'd', { bevel: .02 }); b.sym(s => b.box(.12, .16, 2.5, s * .42, .86, -1.5, 'k', { bevel: .02 })); for (let i = 0; i < 9; i++) b.box(.215, .03, 2.5, -.9 + i * .225, 1.06, -1.52, i % 3 ? CRATE : TAN, { rough: 1, bevel: .008 }); b.sym(s => { b.box(.05, .36, 2.46, s * 1.1, .83, -1.52, s > 0 ? 'p' : RST, { rz: s * .1, bevel: .012 }); for (const z of [-.5, -1.52, -2.54]) b.box(.08, .14, .08, s * 1.07, 1.02, z, 'k'); b.box(.26, .09, .04, s * .7, .84, -2.8, TAIL, { bevel: 0 }); b.box(.26, .34, .02, s * .74, .5, -1.86, 'k', { bevel: 0 }); });
-    b.box(2.1, .26, .05, 0, .92, -2.82, 't', { bevel: .012 }); b.box(1.7, .6, .05, 0, 1.36, -.26, PL, { bevel: .012 }); b.box(.98, .025, .52, 0, 1.955, .2, 't', { bevel: .008 }); crate(b, .36, .26, .46, .8, 1.2, -.56, OLV); crate(b, .36, .26, .46, -.8, 1.2, -.56, OLV); crate(b, .36, .24, .46, .78, 1.45, -.56, OLV, { ry: .15 }); whip(b, .72, 1.28, 1.24, 1.2);
+    b.box(2.1, .09, 2.56, 0, 1.0, -1.52, 'd', { bevel: .02 }); b.sym(s => b.box(.12, .16, 2.5, s * .42, .86, -1.5, 'k', { bevel: .02 })); for (let i = 0; i < 9; i++) b.box(.215, .03, 2.5, -.9 + i * .225, 1.06, -1.52, i % 3 ? CRATE : TAN, { rough: 1, bevel: .008 }); b.sym(s => { b.box(.05, .36, 2.46, s * 1.1, .83, -1.52, 't', { rz: s * .1, bevel: .012 }); for (const z of [-.5, -1.52, -2.54]) b.box(.08, .14, .08, s * 1.07, 1.02, z, 'k'); b.box(.26, .09, .04, s * .7, .84, -2.8, TAIL, { bevel: 0 }); b.box(.26, .34, .02, s * .74, .5, -1.86, 'k', { bevel: 0 }); });
+    b.box(2.1, .26, .05, 0, .92, -2.82, 't', { bevel: .012 }); b.box(1.7, .6, .05, 0, 1.36, -.26, PL, { bevel: .012 }); crate(b, .36, .26, .46, .8, 1.2, -.56, OLV); crate(b, .36, .26, .46, -.8, 1.2, -.56, OLV); crate(b, .36, .24, .46, .78, 1.45, -.56, OLV, { ry: .15 }); whip(b, .72, 1.28, 1.24, 1.2);
     /* ZU-23-2: three-armed base bolted to the deck, two round side plates, both guns close together in one cradle, a box outside each plate that
        tilts with the guns, aimer and sight on the left */
-    const D = 1.075, T = 1.69, Z = -1.55;
+    b.pov = 0x4d5638; const D = 1.075, T = 1.69, Z = -1.55;
     for (const a of [1.05, -1.05, PI]) { const X = Math.sin(a), W = Math.cos(a); bar(b, [X * .3, D + .09, Z + W * .3], [X * .92, D + .06, Z + W * .92], .055, 'p', 8); b.cyl(.14, .03, X * .92, D + .015, Z + W * .92, 'd', { seg: 14 }); b.cyl(.03, .2, X * .92, D + .11, Z + W * .92, 'm', { seg: 8 }); }
     lat(b, [[.001, 0], [.46, 0], [.46, .1], [.38, .13], [.001, .13]], 0, D, Z, 'p', { axis: 'y', seg: 24 });
     b.part('turret', [0, D + .13, Z]);
@@ -124,11 +124,11 @@ Object.assign(CAR, {
   /* car bomb: the hauler's body gone to rust, bed crammed with drums and bottles under straps, wires run to the cab */
   vbied2(b) {
     const C = 0x56665f; rig(b, C, RST, { team: 0, bull: 0 }); bed(b, C, { gate: 't', rack: 0, spare: 0 });
-    b.box(1.5, .5, .04, 0, .95, 2.58, PL, { rx: -.08, bevel: .01 }); b.box(1.32, .34, .04, 0, 1.6, .97, PL, { rx: -.6, bevel: .01 }); b.box(.36, .07, .05, -.36, 1.63, .985, HOLE, { rx: -.6 }); b.sym(s => patchPlate(b, s, .86, .95, .55, .6, .9, s > 0 ? PL : RST));
+    b.box(1.5, .5, .04, 0, .95, 2.58, 't', { rx: -.08, bevel: .01 }); b.box(1.32, .34, .04, 0, 1.6, .97, PL, { rx: -.6, bevel: .01 }); b.box(.36, .07, .05, -.36, 1.63, .985, HOLE, { rx: -.6 }); b.sym(s => patchPlate(b, s, .86, .95, .55, .6, .9, s > 0 ? PL : RST));
     const DR = [RED, BLU, RED, OCH, RED, BLU]; DR.forEach((c, i) => drum(b, (i % 3 - 1) * .53, .83, i < 3 ? -.54 : -1.12, c)); for (const [x, z, c] of [[-.56, -1.72, OCH], [-.19, -1.78, 0x8a939a], [.19, -1.72, OCH], [.56, -1.78, 0x8a939a], [-.4, -2.22, RED], [0, -2.26, OCH], [.4, -2.22, 0x8a939a]]) bottle(b, x, .83, z, c);
     for (const x of [-.27, .27]) lat(b, [[.001, -.5], [.17, -.46], [.18, -.4], [.18, .4], [.13, .5], [.06, .54], [.001, .55]], x, 1.81, -.86, x > 0 ? RED : 0x8a939a, { seg: 12, crease: .7 });
     for (const z of [-.54, -1.12]) b.tube([[-.84, 1.28, z], [-.78, 1.66, z], [0, 1.7 + (z > -.8 ? .02 : 0), z], [.78, 1.66, z], [.84, 1.28, z]], .026, 'k', { seg: 5, n: 18, tension: .3 }); b.box(.32, .15, .24, 0, 2.05, -.86, 'k', { bevel: .02 }); b.sph(.045, .1, 2.14, -.86, [0xff2a18, 0, 0, 0, 1.6, .3], { seg: 8 });
-    for (const q of [[[0, 2.1, -.76], [.1, 2.22, -.5], [.3, 2.02, -.2], [.4, 1.97, .1]], [[-.1, 2.08, -.86], [-.48, 1.94, -.7], [-.53, 1.66, -.54]], [[.1, 2.08, -.96], [.48, 1.94, -1.3], [.56, 1.72, -1.78]], [[-.1, 2.08, -.96], [-.38, 1.94, -1.4], [-.56, 1.72, -1.72]]]) b.tube(q, .022, WIRE, { seg: 6, n: 14 }); whip(b, -.74, 1.28, -2.45, 1.8); b.box(1.0, .025, .6, 0, 1.955, .2, 't', { bevel: .01 });
+    for (const q of [[[0, 2.1, -.76], [.1, 2.22, -.5], [.3, 2.02, -.2], [.4, 1.97, .1]], [[-.1, 2.08, -.86], [-.48, 1.94, -.7], [-.53, 1.66, -.54]], [[.1, 2.08, -.96], [.48, 1.94, -1.3], [.56, 1.72, -1.78]], [[-.1, 2.08, -.96], [-.38, 1.94, -1.4], [-.56, 1.72, -1.72]]]) b.tube(q, .022, WIRE, { seg: 6, n: 14 }); whip(b, -.74, 1.28, -2.45, 1.8);
     b.meta.mh = 2.5; grow(b, M_TANK);
   },
   /* jammer van: high-roof delivery van, a scavenged dish and a thicket of aerials bolted to the roof */

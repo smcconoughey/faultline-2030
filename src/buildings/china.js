@@ -7,6 +7,7 @@ import { carry, t96 } from './guns.js';
 import { hq9, HQ9_TOP } from './hq9.js';
 import { chinaBase } from './airfields.js';
 import { pad94, changzheng } from './jiuquan.js';
+import { yangshan } from './cranes.js';
 import { df17, DF17_MID } from './df17.js';
 
 /* white panels, blue glass, red bands, grey tile, light strips */
@@ -108,17 +109,8 @@ export const CHINA = {
     b.meta.h = 7.5; b.meta.smoke = [[-1.85, G + 7.6, -1.0], [1.85, G + 7.6, -1.0]];
   },
   depot(b) {
-    /* container yard under a white rail-mounted gantry */
-    b.grime = 1; const CC = [0xb4322a, 0x2f6fae, 0xd9dcda, 0xd98a2b, 0x2f7f86, 0xb4322a, 0x2f6fae]; b.box(9.6, .04, 9.6, 0, G + .02, 0, TAR, { rough: .85 }); for (const x of [-4.35, 3.05]) b.box(.16, .07, 9.4, x, G + .06, 0, 'm', { bevel: 0 });
-    const box = (x, y, z, c) => b.at(x, y, z, 0, () => { b.box(2.9, .98, 1.1, 0, .5, 0, c, { rough: .7 }); for (let i = 0; i < 9; i++) for (const s of [-1, 1]) b.box(.08, .8, .05, -1.28 + i * .32, .5, s * .555, c, { bevel: 0 }); for (const s of [-1, 1]) for (const q of [-1, 1]) b.box(.1, 1.0, .1, s * 1.43, .5, q * .53, 'd', { bevel: 0 }); for (const s of [-1, 1]) b.box(.05, .84, .08, 1.47, .5, s * .2, WP2, { bevel: 0 }); });
-    const F = G + .05; [[-2.55, -3.9, 3], [.55, -3.9, 2], [-2.55, -2.65, 3], [.55, -2.65, 3], [-2.55, -1.4, 1], [.55, -1.4, 2], [-2.55, 2.9, 2], [.55, 2.9, 1], [-2.55, 4.15, 1]].forEach(([x, z, n], i) => { for (let k = 0; k < n; k++) box(x, F + k * 1.0, z, CC[(i * 3 + k * 2) % 7]); });
-    /* gantry: four braced legs, twin box beams, trolley with a box on its spreader */
-    b.at(-.65, G, .75, 0, () => { const H = 5.3; for (const x of [-3.7, 3.7]) { for (const z of [-1.5, 1.5]) { bar(b, [x, .5, z], [x, H, z * .55], .36, .36, WP); b.box(.5, .4, .9, x, .28, z, CR); for (const q of [-.25, .25]) b.cyl(.17, .3, x, .2, z + q, 'k', { rz: HP, seg: 10 }); } bar(b, [x, 1.4, -1.3], [x, 1.4, 1.3], .24, .24, WP); bar(b, [x, 1.4, -1.25], [x, H - .5, .8], .13, .13, WP2); } for (const z of [-.72, .72]) { b.box(9.5, .55, .42, .5, H + .1, z, WP); b.box(9.52, .12, .44, .5, H - .1, z, CR, { bevel: 0 }); b.box(8.6, .05, .34, .5, H + .4, z, 't', { rough: .6 }); } for (const x of [-4.1, 5.1]) b.box(.35, .5, 1.6, x, H + .1, 0, WP);
-      b.at(.9, H, 0, 0, () => { b.box(1.5, .6, 2.0, 0, .72, 0, WP2); b.box(1.0, .5, .8, 0, 1.2, 0, CR); b.box(1.4, .05, .06, 0, .7, 1.02, LED, { bevel: 0 }); b.box(.7, .8, .7, -1.2, -.6, .5, WP); b.box(.72, .45, .72, -1.2, -.6, .52, BG, { bevel: 0 }); for (const x of [-.5, .5]) for (const z of [-.3, .3]) rod(b, [x, .4, z], [x, -1.35, z], .03, 'k', 4); b.box(2.6, .16, .8, 0, -1.4, 0, YEL); b.at(0, 0, 0, 0, () => box(0, -2.5, 0, 0x2f6fae)); }); });
-    /* automated carriers, dispatch cabin */
-    P(b, .5, .95, HP, () => { b.box(1.2, .34, 2.6, 0, .32, 0, WP); b.box(1.22, .08, 2.62, 0, .3, 0, LED, { bevel: 0 }); for (const s of [-1, 1]) for (const z of [-.95, -.35, .35, .95]) b.cyl(.18, .16, s * .56, .18, z, 'k', { rz: HP, seg: 10 }); }); P(b, 1.9, 4.25, HP, () => { b.box(1.2, .34, 2.6, 0, .32, 0, WP); b.box(1.22, .08, 2.62, 0, .3, 0, LED, { bevel: 0 }); for (const s of [-1, 1]) for (const z of [-.95, -.35, .35, .95]) b.cyl(.18, .16, s * .56, .18, z, 'k', { rz: HP, seg: 10 }); });
-    P(b, 4.05, -2.9, 0, () => { pod(b, 1.4, 2.4, 3.4, 0, 0, 0, WP, .2); b.at(0, 1.25, 1.72, 0, () => curtain(b, 1.0, .8, 2, 1)); b.at(.72, 1.25, 0, HP, () => curtain(b, 2.8, .8, 5, 1, { seed: 3 })); b.box(1.44, .12, 3.44, 0, .9, 0, CR); b.box(1.1, .05, 2.9, 0, 2.42, 0, 't', { rough: .6 }); hi(b, 0, 2.45, 1.0, .5, () => drone(b, .8)); b.at(0, 0, 1.7, 0, () => mdoor(b, .5, .85, 'd')); }); for (const [x, z] of [[4.5, 4.5], [4.5, .4]]) P(b, x, z, 0, () => { b.cyl(.06, 4.4, 0, 2.2, 0, WP2, { seg: 6 }); b.box(.7, .1, .3, 0, 4.4, 0, WP); b.box(.6, .03, .22, 0, 4.34, 0, lamp(0xeaf6ff), { bevel: 0 }); });
-    b.meta.h = 6.4;
+    /* landside end of an automated container block, .2 units a metre */
+    b.grime = 1; stand(b, yangshan, .2, 0, 0, G + .06); b.meta.h = 6.4;
   },
   tech(b) {
     /* signals tower: glass podium, tapered white mast wearing three big arrays, rings of panel antennas */
