@@ -1124,7 +1124,7 @@ struct FxV {
 // Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
 // shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column, 17 jet of
-// flame, 18 trail, 19 chunk, 20 dust skirt.
+// flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1166,7 +1166,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let weather = kind > 5.5 && kind < 9.5;
   let open = !weather && side.w >= 1.0;
   let seed = select(fract(side.w), side.w, weather);
-  let front = (kind > 10.5 && kind < 11.5) || kind > 19.5;
+  let front = (kind > 10.5 && kind < 11.5) || (kind > 19.5 && kind < 20.5);
+  let rotor = kind > 20.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
@@ -1190,6 +1191,12 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
     wp = vec3(gx, gy, gz);
     is_ground_decal = true;
+  } else if (rotor) {
+    // Flat across its shaft, a little over for a soft edge.
+    ex = normalize(cross(axis.xyz, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(axis.y) < 0.7)));
+    ey = cross(axis.xyz, ex);
+    wp = ctr + (ex * c.x + ey * c.y) * (s + px);
+    tint.a = (s + px) / s;
   } else if (kind > 17.5 && kind < 18.5) {
     // A length of trail: each end has its own width and strength.
     // It runs on past its joints, where neighbours fade into each other.
@@ -1261,6 +1268,11 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     o.w.x = (side.z + len * (c.y * over * 0.5 + 0.5)) * 0.09;
   }
   o.fxm = vec4(side.xyz, seed);
+  if (rotor) {
+    // Its size in pixels, and how square on it is seen.
+    o.cells = vec4(axis.xyz, col.a);
+    o.book = vec4(s / px, abs(dot(axis.xyz, f)), 0.0, 0.0);
+  }
   if (over > 1.0) {
     o.fxm.x = over;
   }
@@ -1362,6 +1374,54 @@ fn burning(t: f32) -> vec3<f32> {
   c = mix(c, vec3(8.5, 3.6, 0.65), smoothstep(0.42, 0.72, t));
   return mix(c, vec3(15.0, 11.0, 6.0), smoothstep(0.70, 1.0, t));
 }
+
+// Blades too fast to see: how much of the time each spot is covered, a faint
+// streak behind every blade, and a ring where the tips are painted.
+fn rotor_disc(i: FxV) -> vec4<f32> {
+  let r = length(i.uv) * i.col.a;
+  let soft = 1.5 / max(i.book.x, 1.0);
+  let rim = 1.0 - smoothstep(min(0.965, 1.0 - soft), 1.0 + soft * 0.4, r);
+  if (rim <= 0.0) {
+    discard;
+  }
+  let code = u32(i.fxm.y + 0.5);
+  let n = f32(code & 15u);
+  let paint = code >> 4u;
+  let chord = abs(i.fxm.z);
+  // Seen flatter, the same blades cover more.
+  let through = 1.0 / max(i.book.y, 0.22);
+  var cover = max(max(n, 1.0) * chord, 0.28) / (6.2832 * max(r, 0.12)) * ROTOR_SHOWS;
+  var streak = 1.0;
+  if (n > 0.5) {
+    let ang = (atan2(i.uv.y, i.uv.x) * sign(i.fxm.z) - i.fxm.x) / 6.2832 * n;
+    let behind = 1.0 - fract(ang);
+    // Each a soft fan, sharper in front; they run together when small.
+    let fine = smoothstep(9.0, 34.0, i.book.x * r * 6.2832 / n);
+    let fan = exp(-3.0 * behind) + 0.95 * smoothstep(0.84, 1.0, behind);
+    streak = mix(1.0, 0.36 + 1.7 * fan, fine);
+  }
+  cover *= streak * smoothstep(0.05, 0.12, r);
+  var alb = srgb_dec(i.col.rgb);
+  if (paint > 0u) {
+    let t = paint - 1u;
+    let c = vec3(f32((t >> 10u) & 31u), f32((t >> 5u) & 31u), f32(t & 31u)) / 31.0;
+    let ring = smoothstep(0.935 - soft, 0.955 + soft, r);
+    alb = mix(alb, srgb_dec(c), ring);
+    // Bright paint shows more than dark blades do.
+    cover *= 1.0 - 0.68 * ring;
+  }
+  let a = min(1.0 - exp(-cover * through), 0.72) * rim * i.cells.w;
+  if (a < 0.003) {
+    discard;
+  }
+  let ax = i.cells.xyz;
+  let ndl = abs(dot(ax, g.sun.xyz));
+  let sky = mix(g.env_hor.rgb, g.env_top.rgb, 0.5);
+  let lit = (alb * (g.sun_col.rgb * ndl * i.lit_sh + g.hemi_sky.rgb) + vec3(lumi(sky)) * 0.10) / PI + alb * i.glow * 0.4;
+  return vec4((lit * i.fog_k + i.fog_c) * a, a);
+}
+// Eyes pick out a disc that a meter hardly would.
+const ROTOR_SHOWS = 7.0;
 
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
   let r = length(i.uv);
@@ -1514,6 +1574,9 @@ fn burning(t: f32) -> vec3<f32> {
     // A windblown leaf: pointed at both ends.
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
+  }
+  if (i.kind > 20.5) {
+    return rotor_disc(i);
   }
   if (i.kind > 19.5) {
     // Dust racing out along the ground, or churned round under a rotor.

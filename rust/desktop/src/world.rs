@@ -155,11 +155,9 @@ fn to_f(c: Color32) -> [f32; 4] {
 }
 
 /// Ground height in map units.
-/// A naval yard's pier (+z in the model) points at its dock water, in
-/// quarter turns so the footprint stays square. Other buildings face +z.
 /// A building's turn in radians (`Entity::facing`, 15 degree steps; naval
 /// yards are turned so the pier meets the water).
-fn building_yaw(e: &faultline_core::Entity) -> f32 {
+pub fn building_yaw(e: &faultline_core::Entity) -> f32 {
     facing_yaw(e.facing)
 }
 
@@ -1187,6 +1185,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if let Some(r) = models.get(&model_id).filter(|_| walks).and_then(crate::gait::rig) {
             v.rot = v.gait.face(v.rot, aim, r.crew(), dt);
         }
+        if flies {
+            v.spin.run(airborne, dt);
+        }
+        let spin = v.spin;
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
         // Hit reaction and gun recoil.
         let since = time - v.hit_at;
@@ -1306,12 +1308,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
-            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
-            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
-            "tailrotor" => Some(Mat4::from_rotation_x(time * 40.0)),
-            "prop" | "prop2" | "prop3" | "prop4" => Some(Mat4::from_rotation_z(time * 42.0)),
-            "rot0" | "rot2" => Some(Mat4::from_rotation_y(-time * 60.0)),
-            "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
@@ -1322,8 +1318,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
-            _ => None,
+            _ => crate::rotor::turn(name, spin.turned),
         });
+        if spin.k > 0.0 {
+            let list = if xray || airborne { &mut units } else { &mut draws };
+            let from = list.len() - model.parts.len();
+            crate::rotor::blur(models, &mut list[from..], spin, false, &mut m.world.fx.now);
+        }
         if let (Some(k), Some(at)) = (pads.stacked(e.id), model.parts.iter().position(|p| p.name == "ship")) {
             // A new ship goes up on the booster, bottom to top.
             let at = draws.len() - model.parts.len() + at;
@@ -1558,7 +1559,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
         // Drawn with the units, after the x-ray: men under a wing don't shine through it.
+        let from = units.len();
         push_model(&mut units, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
+        crate::rotor::blur(models, &mut units[from..], crate::rotor::Spin { k: 1.0, turned: time % std::f32::consts::TAU }, true, &mut m.world.fx.now);
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();
@@ -3144,11 +3147,13 @@ pub struct View {
     step: (f32, f32),
     /// Where it was last drawn: x, y, z, heading, turret.
     drawn: [f32; 5],
+    /// Its rotors or propellers.
+    spin: crate::rotor::Spin,
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0] }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73) }
     }
 }
 
