@@ -1261,6 +1261,10 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   var ex = r_ax;
   var ey = u_ax;
   var tint = col;
+  if (g.heat_n.w > -1000.0 && kind > 0.5 && kind < 1.5 && s < 1.0) {
+    // Small lights break up into confetti on the waves: not mirrored.
+    tint = vec4(0.0);
+  }
   var pull = 0.0;
   var is_ground_decal = false;
   var over = 1.0;
@@ -1420,7 +1424,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
-  o.glow = acc * min(1.0, 6.0 / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  o.glow = acc * min(1.0, mix(6.0, 2.4, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
@@ -1618,7 +1622,9 @@ const FAN = 0.3;
     // Crisp expanding blast shockwave ring with subtle turbulent wisp variation.
     let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.65 + vec2(seed * 4.7, seed * 2.3), 0.0).r;
     let a = smoothstep(0.62, 0.85, r) * smoothstep(1.0, 0.89, r) * (0.65 + 0.55 * n);
-    return vec4(i.col.rgb * (1.35 * a), i.col.a * a);
+    // Vapour has no light of its own after dark.
+    let own = select(1.0, 1.0 - 0.7 * g.fine.y, i.col.a > 0.0);
+    return vec4(i.col.rgb * (1.35 * a * own), i.col.a * a);
   }
 
   if (i.kind < 4.5) {
