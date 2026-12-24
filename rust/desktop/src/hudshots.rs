@@ -28,7 +28,7 @@ fn scenes() -> &'static [String] {
     S.get_or_init(|| std::env::var("FL_HUD").map(|v| v.split(';').map(str::to_owned).collect()).unwrap_or_default())
 }
 
-/// Runs the opening with a bot in your seat; true when FL_HUD is set.
+/// Runs the opening with a bot in your seat, unless there is no FL_HUD.
 pub fn skip(m: &mut Match, secs: u32) -> bool {
     if scenes().is_empty() || m.spectate {
         return false;
@@ -49,7 +49,6 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
         m.brief = None;
         m.hud.opening_said = true;
     }
-    show(m, 0);
     true
 }
 
