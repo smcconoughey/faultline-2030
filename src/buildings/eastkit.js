@@ -82,8 +82,6 @@ export function grid(b, cols, rows, px, py, y0, w, h, o = {}) {
 }
 /* pipeline through points, with collars at every joint */
 export function pipe(b, pts, r, col, o = {}) { for (let i = 1; i < pts.length; i++) rod(b, pts[i - 1], pts[i], r, col, o.seg ?? 8); for (let i = 1; i < pts.length - 1; i++) b.sph(r * 1.12, ...pts[i], col, { seg: 8 }); if (o.ring) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), n = Math.floor(L / o.ring); for (let k = 1; k <= n; k++) { const t = k / (n + 1), p = a.map((v, j) => v + (c[j] - v) * t), e = .05 / L; rod(b, p, p.map((v, j) => v + (c[j] - a[j]) * e), r * 1.22, o.ringCol ?? 'd', o.seg ?? 8); } } }
-/* the four aircraft stands of an airfield, where the simulation parks its jets */
-export const PADS = [[-.6, -5.76], [2.3, -1.92], [-.6, 1.92], [2.3, 5.76]];
 /* concrete tank obstacle */
 export const tooth = (b, x, z, r = .5, h = .95, col = CONC2, y = G) => b.cyl(r, h, x, y + h / 2, z, col, { seg: 4, rt: .3, ry: PI / 4, rough: .95 });
 /* concrete tunnel mouth facing +z, w × h clear, lined L deep, blast doors swung open by `open` radians (0 shut) */
