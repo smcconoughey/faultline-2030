@@ -4,9 +4,9 @@
 
 use crate::keys::{self, Action, Press};
 use crate::theme::{self, font, hex, hexa, txt, W};
-use crate::{art::Art, cat, world, Match, Mode, MsgKind, Overlay};
+use crate::{art::Art, cat, sites, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent};
+use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent, ObjectiveKind};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -982,6 +982,23 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
 
 /// Right end of the top bar: menu, fullscreen, clock and the strategic
 /// points meter. Returns the x where the left side must stop.
+/// "6 port terminals (2 each), 4 landmarks (4 each)".
+fn on_map(g: &faultline_core::Game) -> String {
+    let mut out: Vec<String> = sites::KINDS
+        .iter()
+        .filter_map(|k| {
+            let n = g.objectives.iter().filter(|o| o.kind == *k).count();
+            (n > 0).then(|| if n == 1 { format!("1 {} ({})", sites::name(*k).to_lowercase(), sites::points(*k)) } else { format!("{n} {} ({} each)", sites::names(*k), sites::points(*k)) })
+        })
+        .collect();
+    // What is left of the total are strongpoints, two each.
+    let forts = (g.vp.total - g.objectives.iter().map(|o| sites::points(o.kind)).sum::<i64>()) / 2;
+    if forts > 0 {
+        out.push(format!("{forts} strongpoint{} (2 each)", if forts == 1 { "" } else { "s" }));
+    }
+    out.join(", ")
+}
+
 fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, tip: &mut Option<(Rect, Tip)>) -> f32 {
     let ctx = ui.ctx().clone();
     let cy = r.center().y;
@@ -1040,7 +1057,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
                 Tip {
                     title: "Strategic points".into(),
                     cls: format!("Your side holds {held}, the enemy {fp}"),
-                    desc: "Every derrick and strongpoint held adds to the meter, green for you, red for the strongest enemy. The first to 100% wins the match. Take derricks with infantry.".into(),
+                    desc: format!("Every site held adds to the meter, green for you, red for the strongest enemy. The first to 100% wins the match. Rifle infantry captures them. Here: {}.", on_map(m.game())),
                     ..Default::default()
                 },
             ));
@@ -2313,7 +2330,9 @@ fn bottom_bar(
     let side = sz.mini + 16.0;
     let mini_r = Rect::from_min_max(pos2(screen.left(), screen.bottom() - side), pos2(screen.left() + side, screen.bottom()));
     panel(ui, p, m, mini_r, "mini-panel", acc);
-    minimap(ui, p, m, art, mini_r.shrink(8.0), acc);
+    if let Some(t) = minimap(ui, p, m, art, mini_r.shrink(8.0), acc) {
+        tip = Some(t);
+    }
     let pows = m.me_player().powers.clone();
     let pcols = 2usize.max(pows.len().div_ceil(2));
     let pow_w = if pows.is_empty() || m.spectate { 0.0 } else { pcols as f32 * sz.u + (pcols - 1) as f32 * sz.gap + 16.0 };
@@ -3118,7 +3137,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     tip
 }
 
-fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r: Rect, _acc: Color32) {
+fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r: Rect, _acc: Color32) -> Option<(Rect, Tip)> {
     let ctx = ui.ctx().clone();
     let side = r.width().min(r.height());
     let r = Rect::from_min_size(r.min, Vec2::splat(side));
@@ -3215,14 +3234,23 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         p.rect_filled(Rect::from_center_size(c, Vec2::splat(s + 2.0)), 0.0, Color32::BLACK);
         p.rect_filled(Rect::from_center_size(c, Vec2::splat(s)), 0.0, col);
     }
+    // What can be captured, a mark for each kind in its holder's colour.
+    let mut tip = None;
+    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| r.contains(*q));
+    let mut near = 9.0;
     for o in &g.objectives {
         if fog && !g.explored(team, o.x, o.z) {
             continue;
         }
         let c = to(o.x, o.z);
-        p.rect_filled(Rect::from_center_size(c, Vec2::splat(6.0)), 0.0, Color32::from_gray(17));
-        let col = o.owner.map_or(Color32::WHITE, |pl| world::player_color(m, pl));
-        p.rect_filled(Rect::from_center_size(c, Vec2::splat(4.0)), 0.0, col);
+        let size = sites::mark_size(o.kind) * (side / 196.0).sqrt();
+        let (who, col) = sites::holder(m, o);
+        sites::mark(p, o.kind, c, size, col);
+        if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
+            near = d;
+            let desc = if o.kind == ObjectiveKind::Port { "Repairs its holder's ships close by." } else { "" };
+            tip = Some((r, Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), ..Default::default() }));
+        }
     }
     let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;
     for cr in &g.drops.crates {
@@ -3261,7 +3289,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             ((pos.y - r.top()) / side * 2.0 - 1.0) * half / 1000.0,
         )
     };
-    if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
+    if resp.clicked() || resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
         if let Some(pos) = resp.interact_pointer_pos() {
             let (x, z) = at(pos);
             m.cam.x = x;
@@ -3283,6 +3311,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
     if resp.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
     }
+    tip
 }
 
 fn tooltip(p: &egui::Painter, ctx: &egui::Context, anchor: Rect, t: &Tip, screen: Rect, sz: theme::Sizes, acc: Color32) {

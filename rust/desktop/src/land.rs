@@ -457,7 +457,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let paths = paths(w, &list);
     let country = crate::roadside::Country::new(w, &list);
     // Past the border the land goes on as its own mirror image.
-    let inn = |v: f32| if v.abs() > half && !w.sea { v.signum() * 2.0 * half - v } else { v };
+    let inn = |x: f32, z: f32| {
+        let m = |v: f32| if v.abs() > half { v.signum() * 2.0 * half - v } else { v };
+        if w.sea { past(half, x, z) } else { (m(x), m(z)) }
+    };
     let trodden = |x: f32, z: f32| {
         let near = |p: &&([f32; 2], [f32; 2])| (x - p.0[0].min(p.1[0]) > -3.0) && (x - p.0[0].max(p.1[0]) < 3.0) && (z - p.0[1].min(p.1[1]) > -3.0) && (z - p.0[1].max(p.1[1]) < 3.0);
         let d = paths.iter().filter(near).map(|p| seg(x, z, p.0, p.1)).fold(9.0, f32::min);
@@ -566,7 +569,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let slope = |x: f32, z: f32| ((w.height(x + 1.0, z) - w.height(x - 1.0, z)) / 2.0).hypot((w.height(x, z + 1.0) - w.height(x, z - 1.0)) / 2.0);
     let wash = |x: f32, z: f32| {
         let (ox, oz) = ((no.at(x / 6.0, z / 6.0, 11) - 0.5) * 4.0, (no.at(x / 6.0, z / 6.0, 12) - 0.5) * 4.0);
-        flow.at(inn(x) + ox, inn(z) + oz)
+        let (x, z) = inn(x, z);
+        flow.at(x + ox, z + oz)
     };
 
     let rows = |n: usize, f: &(dyn Fn(usize) -> Vec<[f32; 4]> + Sync)| -> Vec<[f32; 4]> {
@@ -631,7 +635,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     // Forms too small for the terrain mesh, as heights in metres.
     let open_at = |x: f32, z: f32| {
         let inside = sstep(half + 6.0, half - 2.0, x.abs().max(z.abs())).max(0.6);
-        let (x, z, road) = (inn(x), inn(z), at_road(x, z));
+        let road = at_road(x, z);
+        let (x, z) = inn(x, z);
         inside * sstep(-0.2, -2.2, road) * (1.0 - sstep(0.1, 0.5, pad.at(x, z))) * (1.0 - sstep(0.25, 0.6, rock.at(x, z))) * sstep(0.45, 1.1, w.height(x, z))
     };
     let form = |x: f32, z: f32| -> f32 {
@@ -648,7 +653,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             if t < 0.72 { sstep(0.0, 0.72, t) } else { 1.0 - sstep(0.72, 1.0, t) }
         };
         let f = if desert {
-            let sand = 1.0 - alt.at(inn(x), inn(z));
+            let (u, t) = inn(x, z);
+            let sand = 1.0 - alt.at(u, t);
             let dunes = sstep(0.4, 0.66, no.fbm(x / 62.0, z / 62.0, 41)) * sand;
             let small = sstep(0.35, 0.6, no.fbm(x / 27.0, z / 27.0, 44)) * (0.35 + 0.65 * sand);
             ridge(15.0, 26.0, 46) * 1.05 * dunes + ridge(2.3, 5.0, 52) * 0.13 * small + lumps * (1.0 - dunes * 0.7) * 0.7 - run * 0.75
@@ -679,7 +685,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         let f = |a: usize, b: usize| forms[b.min(size - 1) * size + a.min(size - 1)];
         let (dx, dz) = ((f(ix + 1, iz) - f(ix.saturating_sub(1), iz)) / (2.0 * ts), (f(ix, iz + 1) - f(ix, iz.saturating_sub(1))) / (2.0 * ts));
         let lit = ((sun.y - dx * sun.x - dz * sun.z) / (1.0 + dx * dx + dz * dz).sqrt() / sun.y).clamp(0.4, 1.75);
-        let (u, t) = (inn(x), inn(z));
+        let (u, t) = inn(x, z);
         let h = w.height(u, t);
         let pr = (h - h4.at(u, t)) * 0.65 + (h - h11.at(u, t)) * 0.35;
         let open = open_at(x, z);
@@ -791,6 +797,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         (0..size)
             .map(|ix| {
                 let (x, z) = ((ix as f32 + 0.5) * ts - ld, (iz as f32 + 0.5) * ts - ld);
+                let (x, z) = inn(x, z);
                 if hg.at(x, z) > -0.3 {
                     return [0.0; 4];
                 }
@@ -798,16 +805,20 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let (bx, bz) = (x + bend(111), z + bend(121));
                 let deep = -h9.at(bx, bz);
                 // Bars lie along the depth lines, broken here and there.
-                let ridge = 1.0 - (no.fbm(bx / 24.0, bz / 24.0, 131) * 2.0 - 1.0).abs() * 3.4;
-                let bar = sstep(0.45, 0.95, ridge) * sstep(0.35, 0.6, no.fbm(x / 33.0, z / 33.0, 135)) * sstep(0.8, 1.8, deep);
+                let ridge = 1.0 - (no.fbm(bx / 34.0, bz / 34.0, 131) * 2.0 - 1.0).abs() * 1.9;
+                let bar = sstep(0.4, 1.0, ridge) * sstep(0.35, 0.7, no.fbm(x / 33.0, z / 33.0, 135)) * sstep(0.8, 1.8, deep);
                 let weed = sstep(0.53, 0.66, no.fbm(x / 21.0, z / 21.0, 141) * 0.75 + no.at(x / 4.2, z / 4.2, 145) * 0.25) * (1.0 - bar);
-                [(deep + (no.fbm(x / 60.0, z / 60.0, 151) - 0.5) * 2.6 - bar * 1.3).max(0.2), weed, FAR, 1.0]
+                [(deep + (no.fbm(x / 60.0, z / 60.0, 151) - 0.5) * 2.6 - bar * 0.9).max(0.2), weed, FAR, 1.0]
             })
             .collect()
     });
     texels.extend(field.iter().zip(&bed).flat_map(|(r, b)| {
         if b[3] > 0.0 {
             return b.map(half_float);
+        }
+        // Nothing near: as the shallows have it, so that no bank is edged with deep water.
+        if r.road == u16::MAX {
+            return [0.4, 0.0, FAR, 0.0].map(half_float);
         }
         // Edges flow together where roads meet; paint stops short of it.
         let (a, b) = (r.e, r.other);
@@ -870,16 +881,27 @@ fn paths(w: &World, roads: &[Road]) -> Vec<([f32; 2], [f32; 2])> {
 
 const RIM: f32 = 96.0;
 
+/// Where the ground past the border of a map by the sea takes its shape from:
+/// the nearest bit of border, swaying, so that no shore runs out ruler-straight.
+/// The same sum is in land.wgsl.
+fn past(half: f32, x: f32, z: f32) -> (f32, f32) {
+    let out = (x.abs().max(z.abs()) - half).max(0.0);
+    let a = (out * out / (out + 16.0) * 0.7).min(26.0);
+    ((x + a * (z * 0.052 + x * 0.013 + 1.3).sin()).clamp(-half, half), (z + a * (x * 0.047 + z * 0.011 + 4.1).sin()).clamp(-half, half))
+}
+
 /// Low hills rising past the border, open where a road runs out.
 fn hill(w: &World, no: &Noise, list: &[Road], x: f32, z: f32) -> f32 {
     let out = x.abs().max(z.abs()) - w.half;
-    let edge = crate::view3d::edge_height(w);
-    if out <= 0.0 || w.sea {
-        return edge - out.max(0.0) * 0.05;
+    // By the sea the shore runs on out, and so does the sea bed.
+    let (u, t) = past(w.half, x, z);
+    let edge = if w.sea { w.height(u, t) } else { crate::view3d::edge_height(w) };
+    if out <= 0.0 || w.sea && edge < 0.9 {
+        return edge - out.max(0.0) * if edge < 0.0 { 0.05 } else { 0.0 };
     }
     let d = list.iter().map(|r| -r.edge(x, z)).fold(1e3, f32::min);
     let h = (no.fbm(x / 44.0, z / 44.0, 91) - 0.3).max(0.0) * 26.0 + no.at(x / 13.0, z / 13.0, 95) * 1.6;
-    edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d))
+    edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d)) * if w.sea { sstep(0.9, 2.4, edge) } else { 1.0 }
 }
 
 pub fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -889,7 +911,8 @@ pub fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
-    let (half, step) = (w.half, 8.0);
+    // Finer where a shore meets the border.
+    let (half, step) = (w.half, if w.sea { 4.0 } else { 8.0 });
     let n = ((half + RIM) * 2.0 / step) as i32;
     let at = |i: i32| i as f32 * step - half - RIM;
     let h = |x: f32, z: f32| hill(w, no, list, x, z);
@@ -905,12 +928,25 @@ fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
         })
         .collect();
     let mut out = Vec::new();
-    for j in 0..n {
-        for i in 0..n {
-            let c = (at(i) + step / 2.0).abs().max((at(j) + step / 2.0).abs());
-            if c > half {
-                let k = |a: i32, b: i32| grid[((j + b) * (n + 1) + i + a) as usize];
-                out.extend([k(0, 0), k(0, 1), k(1, 0), k(1, 0), k(0, 1), k(1, 1)]);
+    let k = |i: i32, j: i32| grid[(j * (n + 1) + i) as usize];
+    let quad = |i: i32, j: i32, s: i32| [k(i, j), k(i, j + s), k(i + s, j), k(i + s, j), k(i, j + s), k(i + s, j + s)];
+    let outer = |i: i32, s: i32| (at(i) + step * s as f32 / 2.0).abs();
+    if w.sea {
+        // Open water needs no more than the big ones.
+        for j in (0..n - 1).step_by(2) {
+            for i in (0..n - 1).step_by(2).filter(|&i| outer(i, 2).max(outer(j, 2)) > half) {
+                let big = quad(i, j, 2);
+                if big.iter().all(|v| v.0[1] < -3.0) {
+                    out.extend(big);
+                } else {
+                    out.extend([(0, 0), (1, 0), (0, 1), (1, 1)].iter().flat_map(|&(a, b)| quad(i + a, j + b, 1)));
+                }
+            }
+        }
+    } else {
+        for j in 0..n {
+            for i in (0..n).filter(|&i| outer(i, 1).max(outer(j, 1)) > half) {
+                out.extend(quad(i, j, 1));
             }
         }
     }
@@ -925,9 +961,6 @@ fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
 /// Trees and rocks past the border: (is a tree, x, y, z, scale, turn).
 pub fn beyond(id: &str, w: &World) -> Vec<(bool, f32, f32, f32, f32, f32)> {
     use crate::dressing::hash;
-    if w.sea {
-        return Vec::new();
-    }
     let (no, list) = (Noise::new(), roads(id));
     let bare = w.info["biome"].as_str() == Some("desert");
     let (reach, step) = (w.half + 62.0, 5.5);
@@ -945,7 +978,11 @@ pub fn beyond(id: &str, w: &World) -> Vec<(bool, f32, f32, f32, f32, f32)> {
             let tree = r < sstep(0.36, 0.62, grove) * if bare { 0.12 } else { 0.62 };
             let rock = !tree && hash(x, z, 954) < if bare { 0.05 } else { 0.025 };
             if (tree || rock) && list.iter().all(|r| r.edge(x, z) < -3.0) {
-                out.push((tree, x, hill(w, &no, &list, x, z), z, 0.8 + hash(x, z, 955) * 0.6, hash(x, z, 956) * 6.283));
+                let y = hill(w, &no, &list, x, z);
+                if w.sea && y < 1.2 {
+                    continue;
+                }
+                out.push((tree, x, y, z, 0.8 + hash(x, z, 955) * 0.6, hash(x, z, 956) * 6.283));
             }
         }
     }

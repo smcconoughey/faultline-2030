@@ -90,14 +90,15 @@ pub fn out_of(slots: &[P2], front: P2, stage: u8, p: P2) -> f32 {
     runs.fold(f32::MAX, f32::min)
 }
 
-/// Off a texel of the road layer: metres in from the edge of the nearest
-/// road or yard, and whether it is a yard.
-pub fn road_edge(t: [u16; 4]) -> (f32, bool) {
+/// Off a texel of the road layer and one of the yards': metres in from the edge
+/// of the nearest road or yard, and whether it is a yard.
+pub fn road_edge(t: [u16; 4], y: [u16; 4]) -> (f32, bool) {
     let of = |h: u16| {
         let h = u32::from(h);
         if h & 0x7c00 == 0 { 0.0 } else { f32::from_bits((h & 0x8000) << 16 | ((h >> 10 & 31) + 112) << 23 | (h & 0x3ff) << 13) }
     };
-    (of(t[2]), of(t[3]) > 2.5)
+    let (road, yard) = (of(t[2]), of(y[2]));
+    (road.max(yard), yard > road)
 }
 
 /// Beyond this nothing of a slot shows.

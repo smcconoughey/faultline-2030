@@ -195,6 +195,19 @@ struct TV {
 // One ground material at a point: colour, how the surface leans, roughness.
 struct Lay { a: vec3<f32>, n: vec2<f32>, r: f32 };
 
+// Paving beside a street in town, a shade lighter at the kerb.
+fn sidewalk(e: f32, aa: f32, tone: f32, soil: vec3<f32>, sand: bool, green: bool) -> vec3<f32> {
+  var c = vec3(0.235, 0.226, 0.208) * (0.95 + 0.1 * tone);
+  c = mix(c, c * 1.14, smoothstep(-0.55 - aa, -0.3 + aa, e));
+  if (sand) {
+    c = mix(c, soil * lumi(c) / max(lumi(soil), 0.01), 0.55);
+  }
+  if (!green) {
+    c = mix(c, soil * 0.95, 0.3);
+  }
+  return c;
+}
+
 // The photo at two scales, turned against each other so it never tiles, and
 // one normal map up close.
 fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: bool) -> Lay {
@@ -294,6 +307,15 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   return o;
 }
 
+// Where the ground past the border of a map by the sea takes its shape from:
+// `past` in land.rs, sum for sum.
+fn past(p: vec2<f32>) -> vec2<f32> {
+  let h = g.misc.z;
+  let o = max(max(abs(p.x), abs(p.y)) - h, 0.0);
+  let a = min(o * o / (o + 16.0) * 0.7, 26.0);
+  return clamp(p + a * sin(vec2(p.y * 0.052 + p.x * 0.013 + 1.3, p.x * 0.047 + p.y * 0.011 + 4.1)), vec2(-h), vec2(h));
+}
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let p = wp.xz;
@@ -305,18 +327,17 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let inside = 1.0 - i.skirt;
   let edge = smoothstep(9.0, 0.0, out_m);
   // The land past the border mirrors the land inside it.
-  let suv = 1.0 - abs(1.0 - abs(p * g.misc.y + 0.5));
+  // By the sea the shoreline runs on instead.
+  let suv = select(1.0 - abs(1.0 - abs(p * g.misc.y + 0.5)), past(p) * g.misc.y + 0.5, g.deep.w > 0.5);
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
-  var rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
-  // A base's paving next to anything else is not to be mixed with it: the
-  // blend would read as a third kind of road, one texel wide.
+  let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
+  // Bases lie in a layer of their own (bases.rs), so the two blend evenly
+  // wherever they meet.
+  let yd = textureSampleLevel(t_land, s_clamp, luv, 3, 0.0);
   let kinds = textureGather(3, t_land, s_clamp, luv, 1);
   let most = max(max(kinds.x, kinds.y), max(kinds.z, kinds.w));
-  if (most > 2.5 && min(min(kinds.x, kinds.y), min(kinds.z, kinds.w)) < 2.5) {
-    rd = textureLoad(t_land, vec2<i32>(clamp(luv, vec2(0.0), vec2(0.9999)) * vec2<f32>(textureDimensions(t_land))), 1, 0);
-  }
   // Which way the nearest road runs across, before any branching.
   let dlx = dpdx(rd.x) * g.fine.x;
   let dly = dpdy(rd.x) * g.fine.x;
@@ -416,167 +437,176 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
 
   // Roads.
   let e0 = rd.z;
+  let built = wp.y > -0.15;
   var on_road = 0.0;
-  if (e0 > -4.2 && wp.y > -0.15) {
-    // Unit step across the road, away from its middle line.
-    let det = gx.x * gy.z - gx.z * gy.x;
-    var ax = vec2(dlx * gy.z - dly * gx.z, dly * gx.x - dlx * gy.x) / select(det, 1e-9, abs(det) < 1e-9);
-    let al = length(ax);
-    ax = select(vec2(0.0), ax / al, al > 0.6 && al < 1.6) * sign(rd.x);
-    let lat = abs(rd.x);
-    let hw = e0 + lat;
-    let px = max(abs(dlx) + abs(dly), 0.01);
-    let aa = clamp(px, 0.02, 0.6);
-    let town = smoothstep(0.35, 0.6, pave);
-    if (rd.w > 2.5) {
-      // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
-      // and its streets. Kept plain, so what stands on it is easy to see.
-      let old = f32(rd.w > 3.5 && rd.w < 4.5);
-      let loose = f32(rd.w > 4.5);
-      let m = vec2(cos(rd.y), sin(rd.y));
-      let q2 = vec2(p.x * m.x - p.y * m.y, p.x * m.y + p.y * m.x);
-      let cell = mix(vec2(6.0, 6.0), vec2(4.0, 6.0), old);
-      let at = q2 / cell + vec2(0.0, 0.5 * old * floor(q2.x / cell.x));
-      let j = abs(fract(at) - 0.5) * cell;
-      let gap = max(smoothstep(cell.x * 0.5 - 0.04 - px, cell.x * 0.5 - 0.01, j.x), smoothstep(cell.y * 0.5 - 0.04 - px, cell.y * 0.5 - 0.01, j.y)) * (1.0 - loose);
-      let bay = h31(vec3(floor(at), 7.0)) * (1.0 - loose);
-      // Even edges that melt into the ground over a metre or so.
-      let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
-      let pad = smoothstep(0.2, 0.9, rd.z - rd.x);
-      // A street on paving keeps a cleaner line than one through grass.
-      let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, rd.x + wave * 0.5 * (1.0 - pad)) * (1.0 - loose);
-      let all = max(smoothstep(-0.8, 0.5, e0 + wave), way);
-      let foot = smoothstep(-3.6, 0.2, max(e0, select(rd.x, -9.0, loose > 0.5)) + (na.r - 0.5) * 2.0);
-      col = mix(col, mix(col, vec3(lumi(col)), 0.45) * vec3(0.94, 0.9, 0.82), foot * f32(!is_snow) * 0.6);
-      let q = lay(5, p, gx.xz, gy.xz, near);
-      let calm = textureSampleLevel(t_la, s_rep, vec2(0.5), 5, 12.0).rgb * g.tints[5].rgb;
-      var c = mix(q.a, calm, 0.72) * mix(vec3(1.04, 1.03, 1.0), vec3(0.94, 0.94, 0.91), old) * (0.98 + 0.045 * bay);
-      let gravel = mix(vec3(lumi(calm)) * vec3(0.98, 0.9, 0.78), l0.a * 0.8, select(0.2, 0.7, is_sand)) * (0.9 + 0.22 * nb.a);
-      c = mix(c, gravel, loose);
-      c = c * (1.0 - 0.2 * gap * smoothstep(0.4, 0.06, px));
-      var r = q.r * mix(0.95, 1.1, loose);
-      if (loose > 0.5) {
-        c = c * (1.0 - 0.2 * smoothstep(0.7, 0.15, abs(0.95 - rd.x)) * smoothstep(-0.2, 0.5, rd.x));
-      } else {
-        let qr = lay(4, p, gx.xz, gy.xz, near);
-        let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
-        var s = mix(qr.a, tar, 0.7) * select(vec3(1.42, 1.3, 1.13), vec3(1.2, 1.15, 1.08), is_snow) + vec3(0.016);
-        s = s * (1.0 - 0.08 * smoothstep(0.7, 0.2, abs(rd.x - 1.25)));
-        let on = clamp(way / max(all, 0.001), 0.0, 1.0);
-        c = mix(c, s, on);
-        r = mix(r, qr.r, on);
-      }
-      // Swept, but the snow or the sand comes back in from the sides.
-      if (is_snow) {
-        c = mix(c, l0.a * 0.94, 0.1 + 0.4 * smoothstep(2.2, 0.0, max(e0, rd.x) + wave));
-      } else if (is_sand) {
-        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.18);
-        c = mix(c, l0.a * land.rgb * 0.95, 0.04 + 0.42 * smoothstep(2.6, 0.0, max(e0, rd.x) + wave));
-      }
-      col = mix(col, c, all);
-      pert = mix(pert, vec3(q.n.x * 0.2, 0.0, q.n.y * 0.2), all);
-      rg = mix(rg, r, all);
-      on_road = all;
-    } else if (rd.w < 0.0) {
-      // Dirt track: two ruts, a crown between them, soft edges.
-      let k = clamp(-rd.w, 0.0, 1.0);
-      let q = lay(1, p, gx.xz, gy.xz, near);
-      let body = smoothstep(-0.9, 0.9, e0 + (na.b - 0.5) * 0.4) * k;
-      let rut = smoothstep(0.7, 0.1, abs(lat - 0.95));
-      let crown = smoothstep(0.6, 0.1, lat);
-      // Trodden earth in green country is grey-brown, not ochre.
-      let flat_a = even(q.a, 1, 0.5);
-      let clay = select(flat_a, mix(flat_a, vec3(lumi(flat_a)) * vec3(1.13, 1.0, 0.85), 0.6), green);
-      var c = clay * mix(land.rgb, vec3(lumi(land.rgb)), 0.5 * f32(green)) * mix(vec3(1.08, 1.06, 1.02), vec3(0.8, 0.78, 0.76), rut * 0.8);
-      let r = q.r;
-      if (is_snow) {
-        c = mix(l0.a * vec3(0.84, 0.88, 0.95), mix(q.a * 0.75, l0.a * vec3(0.66, 0.73, 0.83), 0.65), rut);
-      } else if (green) {
-        // A strip of grass between the ruts.
-        c = mix(c, col, crown * 0.6);
-      }
-      col = mix(col, c, body);
-      let sgn = sign(lat - 0.95);
-      let lean = ax * (smoothstep(0.7, 0.35, abs(lat - 0.95)) * smoothstep(0.02, 0.3, abs(lat - 0.95)) * sgn * -0.24);
-      pert = mix(pert, vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), body);
-      rg = mix(rg, r, body);
-      on_road = body;
-    } else {
-      // A trodden shoulder, and a shallow ditch where nothing is built.
-      let q = lay(4, p, gx.xz, gy.xz, near);
-      // Less than 1 where the road is running out.
-      let there = 1.0 - clamp(-rd.y, 0.0, 1.0);
-      let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y) * there;
-      let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
-      pert += vec3(ax.x, 0.0, ax.y) * fall * 0.15;
-      if (green) {
-        let soil = lumi(even(col, 1, 1.0)) * vec3(1.13, 1.0, 0.8);
-        col = mix(col, soil, smoothstep(-2.4, 0.0, e0) * (1.0 - town) * there * 0.5);
-      }
-      // Pavement and kerb through towns.
-      if (town > 0.01) {
-        let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town;
-        var c = vec3(0.235, 0.226, 0.208) * (0.95 + 0.1 * na.b);
-        c = mix(c, c * 1.14, smoothstep(-0.55 - aa, -0.3 + aa, e0));
-        if (is_sand) {
-          c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.55);
-        }
-        if (!green) {
-          c = mix(c, l0.a * 0.95, 0.3);
-        }
-        col = mix(col, c, walk);
-        pert = mix(pert, vec3(0.0), walk * 0.8);
-        rg = mix(rg, 0.8, walk);
-      }
-      // The surface: one even tone, a shade darker where wheels run, and half
-      // a metre of blend into the ground.
-      let top = smoothstep(-0.3 - aa * 0.5, 0.25 + aa * 0.5, e0) * there;
-      let off = abs(lat - hw * 0.5);
-      let wheel = smoothstep(0.55, 0.05, abs(off - 0.78));
-      var c = even(q.a, 4, 0.75) * (0.96 + 0.08 * na.g) * (1.0 - 0.09 * wheel);
-      // Aged asphalt is a warm grey; the open sky would turn it navy.
-      c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
-      var r = mix(q.r, 0.66, 0.6);
-      let kind = rd.w;
-      if (kind > 1.6) {
-        // Runway: slabs, rubber, wide paint.
-        let j = fract(vec2(rd.y / 5.0, rd.x / 4.2));
-        let line = max(smoothstep(0.012 + px * 0.2, 0.0, min(j.x, 1.0 - j.x)), smoothstep(0.014 + px * 0.24, 0.0, min(j.y, 1.0 - j.y)));
-        c = c * (1.32 + 0.06 * h31(vec3(floor(rd.y / 5.0), floor(rd.x / 4.2), 2.0))) * (1.0 - 0.18 * line);
-        c = c * (1.0 - 0.22 * smoothstep(2.8, 0.6, lat));
-      }
-      // Paint, a little faded.
-      let wide = select(0.085, 0.22, kind > 1.6);
-      let gap = select(step(fract(rd.y / 8.0), 0.42), step(fract(rd.y / 16.0), 0.6), kind > 1.6);
-      let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
-      let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind);
-      let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa);
-      // Bars to cross on, in towns (land.rs marks the place).
-      let bars = smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
-        * smoothstep(0.24 - aa * 0.5, 0.24 + aa * 0.5, abs(fract(rd.x / 1.05) - 0.5));
-      c = mix(c, vec3(0.62, 0.6, 0.53), max(paint * (1.0 - smoothstep(1.05, 1.2, kind) * step(kind, 1.5)), bars * 0.9) * 0.68);
-      // Snow and sand creep in from the side.
-      if (is_snow) {
-        c = mix(c, l0.a * vec3(0.78, 0.83, 0.9), 0.3 - 0.16 * wheel);
-        c = mix(c, l0.a * 0.95, smoothstep(1.3, -0.1, e0) * 0.8);
-        let bank = smoothstep(-2.4, -1.0, e0) * smoothstep(0.3, -0.7, e0) * open;
-        col = mix(col, l0.a * 1.04, bank * 0.8);
-        let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
-        pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.22;
-      } else if (is_sand) {
-        // Bleached by the sun and filmed with dust, never blue-black.
-        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6) * 1.25;
-        let creep = smoothstep(1.7, -0.1, e0 + (na.r - 0.5) * 0.8) * 0.75 + 0.1;
-        c = mix(c, l0.a * land.rgb * 0.95, creep);
-        r = mix(r, 0.85, creep);
-      }
-      col = mix(col, c, top);
-      // Cambered: each side leans to its own ditch.
-      let lean = ax * 0.05 * smoothstep(0.0, 1.2, lat);
-      pert = mix(pert, vec3(q.n.x * 0.25 + lean.x, 0.0, q.n.y * 0.25 + lean.y), top);
-      rg = mix(rg, r, top);
-      on_road = max(top, town * smoothstep(-2.6, -2.4, e0));
+  // How firm the ground is, how far a base covers it and where its streets run.
+  var firm = pave;
+  var yard = 0.0;
+  var drive = 0.0;
+  // Unit step across the road, away from its middle line.
+  let det = gx.x * gy.z - gx.z * gy.x;
+  var ax = vec2(dlx * gy.z - dly * gx.z, dly * gx.x - dlx * gy.x) / select(det, 1e-9, abs(det) < 1e-9);
+  let al = length(ax);
+  ax = select(vec2(0.0), ax / al, al > 0.6 && al < 1.6) * sign(rd.x);
+  let lat = abs(rd.x);
+  let hw = e0 + lat;
+  let px = max(abs(dlx) + abs(dly), 0.01);
+  let aa = clamp(px, 0.02, 0.6);
+  let town = smoothstep(0.35, 0.6, pave);
+  if (built && e0 > -4.2 && rd.w < 0.0) {
+    // Dirt track: two ruts, a crown between them, soft edges.
+    let k = clamp(-rd.w, 0.0, 1.0);
+    let q = lay(1, p, gx.xz, gy.xz, near);
+    let body = smoothstep(-0.9, 0.9, e0 + (na.b - 0.5) * 0.4) * k;
+    let rut = smoothstep(0.7, 0.1, abs(lat - 0.95));
+    let crown = smoothstep(0.6, 0.1, lat);
+    // Trodden earth in green country is grey-brown, not ochre.
+    let flat_a = even(q.a, 1, 0.5);
+    let clay = select(flat_a, mix(flat_a, vec3(lumi(flat_a)) * vec3(1.13, 1.0, 0.85), 0.6), green);
+    var c = clay * mix(land.rgb, vec3(lumi(land.rgb)), 0.5 * f32(green)) * mix(vec3(1.08, 1.06, 1.02), vec3(0.8, 0.78, 0.76), rut * 0.8);
+    let r = q.r;
+    if (is_snow) {
+      c = mix(l0.a * vec3(0.84, 0.88, 0.95), mix(q.a * 0.75, l0.a * vec3(0.66, 0.73, 0.83), 0.65), rut);
+    } else if (green) {
+      // A strip of grass between the ruts.
+      c = mix(c, col, crown * 0.6);
     }
+    col = mix(col, c, body);
+    let sgn = sign(lat - 0.95);
+    let lean = ax * (smoothstep(0.7, 0.35, abs(lat - 0.95)) * smoothstep(0.02, 0.3, abs(lat - 0.95)) * sgn * -0.24);
+    pert = mix(pert, vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), body);
+    rg = mix(rg, r, body);
+    on_road = body;
+  }
+  if (built && max(yd.x, yd.z) > -4.2) {
+    // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
+    // and its streets. Kept plain, so what stands on it is easy to see.
+    // What it is laid with and which way it faces are not to be mixed.
+    let own = textureLoad(t_land, vec2<i32>(clamp(luv, vec2(0.0), vec2(0.9999)) * vec2<f32>(textureDimensions(t_land))), 3, 0);
+    let old = f32(own.w > 3.5 && own.w < 4.5);
+    let loose = f32(own.w > 4.5);
+    let m = vec2(cos(own.y), sin(own.y));
+    let px = max(max(length(gx.xz), length(gy.xz)), 0.01);
+    let aa = clamp(px, 0.02, 0.6);
+    let q2 = vec2(p.x * m.x - p.y * m.y, p.x * m.y + p.y * m.x);
+    let cell = mix(vec2(6.0, 6.0), vec2(4.0, 6.0), old);
+    let at = q2 / cell + vec2(0.0, 0.5 * old * floor(q2.x / cell.x));
+    let j = abs(fract(at) - 0.5) * cell;
+    let gap = max(smoothstep(cell.x * 0.5 - 0.04 - px, cell.x * 0.5 - 0.01, j.x), smoothstep(cell.y * 0.5 - 0.04 - px, cell.y * 0.5 - 0.01, j.y)) * (1.0 - loose);
+    let bay = h31(vec3(floor(at), 7.0)) * (1.0 - loose);
+    // Even edges that melt into the ground over a metre or so.
+    let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
+    let pad = smoothstep(0.2, 0.9, yd.z - yd.x);
+    // A street on paving keeps a cleaner line than one through grass.
+    let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, yd.x + wave * 0.5 * (1.0 - pad)) * (1.0 - loose);
+    let all = max(smoothstep(-0.8, 0.5, yd.z + wave), way);
+    let foot = smoothstep(-3.6, 0.2, max(yd.z, select(yd.x, -9.0, loose > 0.5)) + (na.r - 0.5) * 2.0);
+    col = mix(col, mix(col, vec3(lumi(col)), 0.45) * vec3(0.94, 0.9, 0.82), foot * f32(!is_snow) * 0.6);
+    let q = lay(5, p, gx.xz, gy.xz, near);
+    let calm = textureSampleLevel(t_la, s_rep, vec2(0.5), 5, 12.0).rgb * g.tints[5].rgb;
+    var c = mix(q.a, calm, 0.72) * mix(vec3(1.04, 1.03, 1.0), vec3(0.94, 0.94, 0.91), old) * (0.98 + 0.045 * bay);
+    let gravel = mix(vec3(lumi(calm)) * vec3(0.98, 0.9, 0.78), l0.a * 0.8, select(0.2, 0.7, is_sand)) * (0.9 + 0.22 * nb.a);
+    c = mix(c, gravel, loose);
+    c = c * (1.0 - 0.2 * gap * smoothstep(0.4, 0.06, px));
+    var r = q.r * mix(0.95, 1.1, loose);
+    if (loose > 0.5) {
+      c = c * (1.0 - 0.2 * smoothstep(0.7, 0.15, abs(0.95 - yd.x)) * smoothstep(-0.2, 0.5, yd.x));
+    } else {
+      let qr = lay(4, p, gx.xz, gy.xz, near);
+      let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
+      var s = mix(qr.a, tar, 0.7) * select(vec3(1.42, 1.3, 1.13), vec3(1.2, 1.15, 1.08), is_snow) + vec3(0.016);
+      s = s * (1.0 - 0.08 * smoothstep(0.7, 0.2, abs(yd.x - 1.25)));
+      // A drive takes on the road's own colour where the two join.
+      s = mix(s, even(qr.a, 4, 0.75) * (0.96 + 0.08 * na.g) * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow), smoothstep(-3.2, 0.3, e0) * step(0.0, rd.w) * (1.0 - clamp(-rd.y, 0.0, 1.0)));
+      let on = clamp(way / max(all, 0.001), 0.0, 1.0);
+      c = mix(c, s, on);
+      r = mix(r, qr.r, on);
+    }
+    // Swept, but the snow or the sand comes back in from the sides.
+    if (is_snow) {
+      c = mix(c, l0.a * 0.94, 0.1 + 0.4 * smoothstep(2.2, 0.0, max(yd.z, yd.x) + wave));
+    } else if (is_sand) {
+      c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.18);
+      c = mix(c, l0.a * land.rgb * 0.95, 0.04 + 0.42 * smoothstep(2.6, 0.0, max(yd.z, yd.x) + wave));
+    }
+    col = mix(col, c, all);
+    pert = mix(pert, vec3(q.n.x * 0.2, 0.0, q.n.y * 0.2), all);
+    rg = mix(rg, r, all);
+    on_road = max(on_road, all);
+    firm = max(firm, all * (1.0 - loose));
+    yard = all;
+    drive = way;
+  }
+  if (built && e0 > -4.2 && rd.w >= 0.0) {
+    // A trodden shoulder, and a shallow ditch where nothing is built.
+    let q = lay(4, p, gx.xz, gy.xz, near);
+    // Less than 1 where the road is running out.
+    let there = 1.0 - clamp(-rd.y, 0.0, 1.0);
+    let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y) * there * (1.0 - yard);
+    let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
+    pert += vec3(ax.x, 0.0, ax.y) * fall * 0.15;
+    if (green) {
+      let soil = lumi(even(col, 1, 1.0)) * vec3(1.13, 1.0, 0.8);
+      col = mix(col, soil, smoothstep(-2.4, 0.0, e0) * (1.0 - town) * (1.0 - yard) * there * 0.5);
+    }
+    // Pavement and kerb through towns.
+    if (town > 0.01) {
+      let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town * (1.0 - drive);
+      col = mix(col, sidewalk(e0, aa, na.b, l0.a, is_sand, green), walk);
+      pert = mix(pert, vec3(0.0), walk * 0.8);
+      rg = mix(rg, 0.8, walk);
+    }
+    // The surface: one even tone, a shade darker where wheels run, and half
+    // a metre of blend into the ground.
+    let top = smoothstep(-0.3 - aa * 0.5, 0.25 + aa * 0.5, e0) * there;
+    let off = abs(lat - hw * 0.5);
+    let wheel = smoothstep(0.55, 0.05, abs(off - 0.78));
+    var c = even(q.a, 4, 0.75) * (0.96 + 0.08 * na.g) * (1.0 - 0.09 * wheel);
+    // Aged asphalt is a warm grey; the open sky would turn it navy.
+    c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
+    var r = mix(q.r, 0.66, 0.6);
+    let kind = rd.w;
+    if (kind > 1.6) {
+      // Runway: slabs, rubber, wide paint.
+      let j = fract(vec2(rd.y / 5.0, rd.x / 4.2));
+      let line = max(smoothstep(0.012 + px * 0.2, 0.0, min(j.x, 1.0 - j.x)), smoothstep(0.014 + px * 0.24, 0.0, min(j.y, 1.0 - j.y)));
+      c = c * (1.32 + 0.06 * h31(vec3(floor(rd.y / 5.0), floor(rd.x / 4.2), 2.0))) * (1.0 - 0.18 * line);
+      c = c * (1.0 - 0.22 * smoothstep(2.8, 0.6, lat));
+    }
+    // Paint, a little faded.
+    let wide = select(0.085, 0.22, kind > 1.6);
+    let gap = select(step(fract(rd.y / 8.0), 0.42), step(fract(rd.y / 16.0), 0.6), kind > 1.6);
+    let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
+    let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind) * (1.0 - drive);
+    let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa);
+    // Bars to cross on, in towns (land.rs marks the place); not where an
+    // avenue's kind only passes through that value on its way to nothing.
+    let bars = step(most, 1.5) * smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
+      * smoothstep(0.24 - aa * 0.5, 0.24 + aa * 0.5, abs(fract(rd.x / 1.05) - 0.5));
+    c = mix(c, vec3(0.62, 0.6, 0.53), max(paint * (1.0 - smoothstep(1.05, 1.2, kind) * step(kind, 1.5)), bars * 0.9) * 0.68);
+    // Snow and sand creep in from the side.
+    if (is_snow) {
+      c = mix(c, l0.a * vec3(0.78, 0.83, 0.9), 0.3 - 0.16 * wheel);
+      c = mix(c, l0.a * 0.95, smoothstep(1.3, -0.1, e0) * 0.8);
+      let bank = smoothstep(-2.4, -1.0, e0) * smoothstep(0.3, -0.7, e0) * open;
+      col = mix(col, l0.a * 1.04, bank * 0.8);
+      let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
+      pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.22;
+    } else if (is_sand) {
+      // Bleached by the sun and filmed with dust, never blue-black.
+      c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6) * 1.25;
+      let creep = smoothstep(1.7, -0.1, e0 + (na.r - 0.5) * 0.8) * 0.75 + 0.1;
+      c = mix(c, l0.a * land.rgb * 0.95, creep);
+      r = mix(r, 0.85, creep);
+    }
+    col = mix(col, c, top);
+    // Cambered: each side leans to its own ditch.
+    let lean = ax * 0.05 * smoothstep(0.0, 1.2, lat);
+    pert = mix(pert, vec3(q.n.x * 0.25 + lean.x, 0.0, q.n.y * 0.25 + lean.y), top);
+    rg = mix(rg, r, top);
+    let hard = max(top, town * smoothstep(-2.6, -2.4, e0));
+    on_road = max(on_road, hard);
+    firm = max(firm, hard);
   }
 
   let gc = ground_cover(col, rg, wp, vec4(sp.r, max(sp.g, steep), on_road, sp.a), gx.xz, gy.xz, na.g, nb.a, v);
@@ -584,7 +614,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   rg = gc.rough;
   let dg = dig_at(p);
   if (dg.w + dg.y > 0.02) {
-    let d = dug(dg, Dug(col, pert, rg, 0.0, false), l0, land.rgb, max(on_road * step(0.0, rd.w) * step(rd.w, 4.5), pave), p, gx.xz, gy.xz, dist, na, nb);
+    let d = dug(dg, Dug(col, pert, rg, 0.0, false), l0, land.rgb, firm, p, gx.xz, gy.xz, dist, na, nb);
     // The trench below (trenches.rs) shows through.
     if (d.open) {
       discard;
@@ -675,11 +705,11 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
 @fragment fn fs_water(i: WV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let p = wp.xz;
-  let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let uv = past(p) * g.misc.y + 0.5;
   let out_m = max(abs(p.x), abs(p.y)) - g.misc.z;
   let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
   // The sea floor goes on falling past the border.
-  let depth = bed + max(out_m, 0.0) * 0.12 * step(0.4, bed);
+  let depth = bed + max(out_m, 0.0) * 0.12 * smoothstep(0.1, 2.6, bed);
   if (depth < -0.12) {
     discard;
   }
@@ -852,7 +882,8 @@ struct GrassV {
   let in_map = step(abs(wx), g.misc.z - 5.0) * step(abs(wz), g.misc.z - 5.0);
   let meadow = textureSampleLevel(t_noise, s_rep, vec2(wx, wz) * 0.025, 0.0).r;
   let land = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 0, 0.0);
-  let road_e = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0).z;
+  let base_e = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 3, 0.0);
+  let road_e = max(textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0).z, max(base_e.x, base_e.z));
   let dig = dig_at(vec2(wx, wz));
   let allow = g.grass_cfg.w
     * in_map

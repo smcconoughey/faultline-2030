@@ -59,16 +59,17 @@ pub fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             entry(5, tex(D2)),
             entry(6, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: D2, multisampled: false }),
             entry(10, tex(D2)),
+            entry(17, tex(D2)),
             entry(20, tex(D2Array)),
         ],
     })
 }
 
 /// Uniforms, the three samplers, then noise, fog of war, sun shadow, terrain
-/// height and the sheets.
-pub fn group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uni: &wgpu::Buffer, samp: [&wgpu::Sampler; 3], tex: [&wgpu::TextureView; 5]) -> wgpu::BindGroup {
+/// height, street light and the sheets.
+pub fn group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uni: &wgpu::Buffer, samp: [&wgpu::Sampler; 3], tex: [&wgpu::TextureView; 6]) -> wgpu::BindGroup {
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uni.as_entire_binding() }];
     entries.extend([1, 2, 3].into_iter().zip(samp).map(|(binding, s)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(s) }));
-    entries.extend([4, 5, 6, 10, 20].into_iter().zip(tex).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
+    entries.extend([4, 5, 6, 10, 17, 20].into_iter().zip(tex).map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("effects"), layout, entries: &entries })
 }
