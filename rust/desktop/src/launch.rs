@@ -220,7 +220,7 @@ impl Pad {
                     let push = to(Vec3::new(fx.rnd(-2.6, 2.6), fx.rnd(0.3, 2.4), side * fx.rnd(5.0, 15.0))) * (0.35 + 0.65 * hot);
                     let life = fx.rnd(4.5, 8.5);
                     let warm = hot * fx.rnd(0.0, 0.8);
-                    let c = [0.95, 0.93 - 0.14 * warm, 0.91 - 0.38 * warm];
+                    let c = [0.9, 0.84 - 0.09 * warm, 0.92 - 0.15 * warm];
                     fx.smoke(mouth, push, life, 1.0, fx.rnd(4.4, 7.6), c, 0.66, 0.5, 0.9);
                 }
                 for _ in 0..fx.often(dt * 13.0 * hot) {
@@ -234,7 +234,7 @@ impl Pad {
                 let a = fx.rnd(0.0, std::f32::consts::TAU);
                 let r = Vec3::new(a.cos(), 0.0, a.sin());
                 let life = fx.rnd(3.0, 5.5);
-                fx.smoke(at(BOOSTER - Vec3::Y * 0.4) + r * 1.1, r * fx.rnd(1.5, 4.5) + Vec3::Y * fx.rnd(0.4, 2.0), life, 0.9, fx.rnd(3.6, 5.6), [0.95, 0.92, 0.89], 0.58, 0.4, 0.9);
+                fx.smoke(at(BOOSTER - Vec3::Y * 0.4) + r * 1.1, r * fx.rnd(1.5, 4.5) + Vec3::Y * fx.rnd(0.4, 2.0), life, 0.9, fx.rnd(3.6, 5.6), [0.9, 0.85, 0.92], 0.58, 0.4, 0.9);
             }
             if hot > 0.05 && fx.often(dt * 9.0) > 0 {
                 fx.ground_glow(at(Vec3::new(BOOSTER.x, 0.0, BOOSTER.z)), 5.0 + 5.0 * hot, 0.3);
