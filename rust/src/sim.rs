@@ -900,6 +900,24 @@ pub struct Player {
     /// Units produced so far by type (economies of scale, see `fleet.rs`).
     #[serde(default)]
     pub built: BTreeMap<String, u32>,
+    /// For the after-action report only, so not in the fingerprint: clicks
+    /// and hotkeys of the person in this seat, as their own machine counted
+    /// them, and the orders carried out for a person and for a computer.
+    #[serde(default)]
+    pub inputs: u32,
+    #[serde(default)]
+    pub orders: [u32; 2],
+    /// Tick this player was knocked out.
+    #[serde(default)]
+    pub out_at: Option<u64>,
+}
+
+impl Player {
+    /// Actions so far: a person's clicks and hotkeys (or orders, when nobody
+    /// told us the clicks), a computer's orders.
+    pub fn actions(&self) -> u32 {
+        self.inputs.max(self.orders[0]).saturating_add(self.orders[1])
+    }
 }
 
 /// Where a player was last attacked (JS `pl.alert`), milli-units.
@@ -1666,6 +1684,9 @@ impl Game {
                     alert: None,
                     bot: None,
                     built: BTreeMap::new(),
+                    inputs: 0,
+                    orders: [0; 2],
+                    out_at: None,
                 })
                 .collect(),
             entities: BTreeMap::new(),
@@ -2017,6 +2038,17 @@ impl Game {
         if owner >= self.players.len() {
             return Err(GameError::InvalidPlayer);
         }
+        // Units a mission script puts down are nobody's orders.
+        let counts = !cmd.is_debug();
+        let done = self.take_order(owner, cmd);
+        if done.is_ok() && counts {
+            let p = &mut self.players[owner];
+            p.orders[usize::from(p.bot.is_some())] += 1;
+        }
+        done
+    }
+
+    fn take_order(&mut self, owner: usize, cmd: Command) -> Result<(), GameError> {
         if let Command::Queue { cmd } = cmd {
             return self.queue_order(owner, *cmd);
         }
@@ -2864,6 +2896,7 @@ impl Game {
         }
         for owner in out {
             self.players[owner].defeated = true;
+            self.players[owner].out_at = Some(self.tick);
             self.players[owner].exposed = false;
             if self.players[owner].faction.surrenders() {
                 self.events.push(GameEvent::Surrendered { owner });

@@ -69,6 +69,7 @@ mod spread;
 mod strikes;
 mod theme;
 mod tour;
+mod tracks;
 mod people;
 mod trenches;
 mod update;
@@ -246,6 +247,9 @@ pub struct Stats {
     pub spent: i64,
     /// Army value on the field, sampled every 10 seconds.
     pub hist: Vec<i64>,
+    /// Actions so far, sampled with it.
+    #[serde(default)]
+    pub acts: Vec<u32>,
 }
 
 pub struct Ended {
@@ -416,6 +420,25 @@ impl Match {
     }
     pub fn seconds(&self) -> f64 {
         self.game().tick as f64 / faultline_core::TICKS_PER_SECOND as f64
+    }
+    /// One click or hotkey of mine, for the actions per minute in the report.
+    pub fn acted(&mut self) {
+        // Nothing counts in the lobby, where the game stands at tick 0.
+        if self.spectate || self.quiet || self.ended.is_some() || self.game().tick == 0 {
+            return;
+        }
+        let me = self.me;
+        match &mut self.src {
+            Source::Local(g) => g.players[me].inputs += 1,
+            Source::Client(c) => c.game.players[me].inputs += 1,
+            Source::Host(h) => h.lock().host.game.players[me].inputs += 1,
+            Source::Replay(_) => {}
+        }
+    }
+    /// Player `i`'s actions so far every ten seconds, and now.
+    pub fn actions(&self, i: usize) -> Vec<u32> {
+        let now = self.game().players.get(i).map(|p| p.actions());
+        self.stats.get(i).map_or(&[][..], |s| &s.acts).iter().copied().chain(now).collect()
     }
     pub fn submit(&mut self, c: Command) -> bool {
         if self.spectate {
@@ -898,9 +921,13 @@ impl Match {
             }
         }
         self.prev_credits = creds;
+        let owed = (g.tick / (faultline_core::TICKS_PER_SECOND as u64 * 10)).saturating_sub(samples).max(1) as u32;
         for (i, v) in values.into_iter().flatten().enumerate() {
             if let Some(st) = self.stats.get_mut(i) {
                 st.hist.push(v);
+                // After a gap the actions are spread over it.
+                let was = st.acts.last().copied().unwrap_or(0);
+                st.acts.push(was + g.players[i].actions().saturating_sub(was) / owed);
             }
         }
         // A medic's patient keeps the rank they had: no promotion.
@@ -2018,6 +2045,31 @@ impl Match {
     }
 }
 
+/// The mission's objectives, moved beside the powers of the console where
+/// they would cover them. Tooltips come after it and lie on top.
+fn mission_box(ui: &mut egui::Ui, m: &Match) {
+    let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+    let next = || ctx.graphics_mut(|g| g.entry(layer).next_idx().0);
+    let from = next();
+    campaign::panel(ui, m);
+    let to = next();
+    let screen = ctx.content_rect();
+    let skin = m.hud.skin.as_ref().filter(|_| !m.spectate && prefs::get().console);
+    let Some(rack) = skin.map(|s| s.lay(screen, m.hud.low, m.me_player().powers.len()).rack) else { return };
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        // Everything of it in the right half; the clock stands in the middle.
+        let part: Vec<(usize, egui::Rect)> = list.all_entries().enumerate().take(to).skip(from).map(|(i, c)| (i, c.shape.visual_bounding_rect())).filter(|(_, r)| r.is_positive() && r.left() > screen.center().x).collect();
+        let whole = part.iter().fold(egui::Rect::NOTHING, |a, (_, r)| a.union(*r));
+        // With room for a hint, so it does not jump whenever one comes or goes.
+        if whole.is_positive() && whole.right() > rack.x && whole.bottom().max(whole.top() + 310.0) > rack.y {
+            for (i, _) in part {
+                list.mutate_shape(egui::layers::ShapeIdx(i), |c| c.shape.translate(Vec2::new(rack.x - 8.0 - whole.right(), 0.0)));
+            }
+        }
+    });
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         hudshots::mouse(raw);
@@ -2063,11 +2115,11 @@ impl eframe::App for App {
                 }
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
+                mission_box(ui, m);
                 if !tour::on() && !lobby {
                     hud::draw(ui, m, &mut self.art);
                 }
                 meter::since(meter::Stage::Hud, t);
-                campaign::panel(ui, m);
                 // A mission won is saved at once.
                 if let Some(run) = &m.camp {
                     if !m.camp_saved && run.outcome.as_ref().is_some_and(|o| o.win) {

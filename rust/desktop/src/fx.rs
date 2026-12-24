@@ -1766,36 +1766,6 @@ impl Fx {
         &mut self.wrecks
     }
 
-    /// Active thermal shimmer plumes (burning wrecks and fresh blasts), as
-    /// `(x, y, z, world_radius)` for screen-space heat distortion.
-    pub fn heat_plumes(&self, vis: impl Fn(f32, f32) -> bool) -> Vec<[f32; 4]> {
-        let mut out = Vec::with_capacity(16);
-        for w in &self.wrecks {
-            if out.len() >= 16 {
-                break;
-            }
-            if w.age < 26.0 && w.fall <= 0.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
-                let fade = (1.0 - ((w.age - 18.0) / 8.0).max(0.0)).clamp(0.0, 1.0);
-                if fade > 0.05 {
-                    out.push([w.p.x, w.p.y + 0.6, w.p.z, 2.6 * fade]);
-                }
-            }
-        }
-        for p in &self.parts {
-            if out.len() >= 16 {
-                break;
-            }
-            if p.kind == Kind::Disc && p.add && p.s1 >= 2.2 && (p.open || vis(p.p.x, p.p.z)) {
-                let t = (p.age / p.life).clamp(0.0, 1.0);
-                let s = (p.s0 + (p.s1 - p.s0) * t) * 0.65 * (1.0 - t * 0.5);
-                if s > 0.8 {
-                    out.push([p.p.x, p.p.y + 0.4, p.p.z, s.min(5.0)]);
-                }
-            }
-        }
-        out
-    }
-
     /// What burns on land, for the light picture of a night map.
     pub fn fires(&self, vis: impl Fn(f32, f32) -> bool, scene: &mut crate::near::Scene) {
         for w in self.wrecks.iter().filter(|w| w.age < 26.0 && w.sea.is_none() && w.fall <= 0.0 && vis(w.p.x, w.p.z)) {

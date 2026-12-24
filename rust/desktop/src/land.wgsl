@@ -66,15 +66,58 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
 }
 
 // What feet, wheels, oil and fire leave on the ground, painted by `Trail` in
-// weather.rs: g wear, b soot, a old tracks. `hard` 1 on paving.
+// weather.rs: g wear, b soot, a old tracks.
+fn wear_at(p: vec2<f32>) -> vec4<f32> {
+  return textureSampleLevel(t_trail, s_clamp, clamp(p * g.misc.y + 0.5, vec2(0.0005), vec2(0.9995)) * 0.5, 1, 0.0);
+}
+
+// A track at a place: how deep it is pressed, the lip beside it, how busy the
+// way is, and which way its sides lean.
+struct Rut { deep: f32, lip: f32, busy: f32, lean: vec2<f32> };
+
+// Metres above the ground round it.
+fn rut_h(t: vec4<f32>) -> f32 {
+  return 0.05 * t.g - 0.1 * t.r + 0.035 * t.b;
+}
+fn rut_at(p: vec2<f32>, px: f32) -> Rut {
+  var o = Rut(0.0, 0.0, 0.0, vec2(0.0));
+  let uv = (p - g.ruts.xy) * g.ruts.z;
+  let rim = min(min(uv.x, uv.y), 1.0 - max(uv.x, uv.y));
+  if (g.ruts.z <= 0.0 || rim <= 0.0) {
+    return o;
+  }
+  let t = textureSampleLevel(t_trail, s_clamp, uv, 0, 0.0);
+  if (t.r + t.g < 0.004) {
+    return o;
+  }
+  let e = max(g.ruts.w, px * 0.7);
+  let h = rut_h(t);
+  let hx = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(e * g.ruts.z, 0.0), 0, 0.0));
+  let hz = rut_h(textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * g.ruts.z), 0, 0.0));
+  let k = smoothstep(0.0, 0.03, rim);
+  // Where many went it is churned: the single lines sink into it.
+  o.busy = smoothstep(0.35, 0.95, t.a) * k;
+  o.deep = t.r * k * (1.0 - 0.25 * t.b);
+  o.lip = t.g * (1.0 - t.r) * k;
+  o.lean = clamp(vec2(h - hx, h - hz) / e, vec2(-1.4), vec2(1.4)) * k * (1.0 - 0.45 * o.busy);
+  return o;
+}
+
+// Turf torn open to the soil by a track.
+fn furrow(col: vec3<f32>, r: Rut, loose: f32) -> vec3<f32> {
+  let soil = earthy(tone(1)) * mix(lumi(tone(1)), lumi(col), 0.6) * mix(0.8, 0.7, r.busy);
+  return mix(col, soil, (0.62 * r.deep + 0.4 * r.lip) * loose);
+}
+
+// `hard` 1 on paving.
 fn trodden(col: vec3<f32>, tr: vec4<f32>, hard: f32, n: f32) -> vec3<f32> {
   // Dirt has the hue of the map's earth and is darker than what it lies on.
   let e = tone(1);
   let path = earthy(e) * mix(0.42 * lumi(e) + 0.38 * lumi(col), 0.6 * lumi(col), hard);
   let worn = smoothstep(0.05, 0.75, tr.g * (0.6 + 0.8 * n));
-  let web = smoothstep(0.02, 0.62, tr.a) * (0.7 + 0.6 * n);
+  let web = smoothstep(0.02, 0.8, tr.a) * (0.5 + 0.9 * n);
   var c = mix(col, path, worn * 0.8);
-  c = mix(c, path * 0.6, min(web, 1.0) * mix(0.6, 0.5, hard));
+  c = mix(c, path * 0.78, min(web, 1.0) * mix(0.6, 0.5, hard));
   return mix(c, vec3(0.022, 0.02, 0.018), smoothstep(0.0, 0.7, tr.b * (0.55 + 0.9 * n)) * 0.8);
 }
 // The hue of dirt here, at brightness 1; slush on snow is nearly grey.
@@ -91,50 +134,30 @@ struct Ground {
   rut_bump: vec2<f32>,
 };
 
-fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32, v: vec3<f32>) -> Ground {
+fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>, n_lo: f32, n_hi: f32) -> Ground {
   var o: Ground;
   o.col = col0;
   o.rough = rough0;
   o.rut_bump = vec2(0.0);
   let kind = g.cover.x;
   let p = wp.xz;
-  let uv0 = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
-  // 3-step shallow parallax offset on vehicle tracks so deep tank ruts visibly sink
-  // below the snow/sand surface as the camera orbits.
-  let v_off = v.xz / max(v.y, 0.35) * g.misc.y * 0.24;
-  var uv = uv0;
-  var trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
-  if (trail.r > 0.02 && (kind < 1.5 || (kind >= 2.5 && kind < 3.5))) {
-    for (var s = 0; s < 3; s++) {
-      let depth_k = trail.r * 0.33;
-      uv = clamp(uv0 - v_off * depth_k, vec2(0.0), vec2(1.0));
-      trail = textureSampleLevel(t_trail, s_clamp, uv, 0.0);
-    }
-  }
-  let tr = trail.r;
-  let e = 1.6 * g.misc.y;
-  var tr_x = 0.0;
-  var tr_z = 0.0;
-  if (trail.r > 0.004) {
-    tr_x = textureSampleLevel(t_trail, s_clamp, uv + vec2(e * 0.55, 0.0), 0.0).r
-      - textureSampleLevel(t_trail, s_clamp, uv - vec2(e * 0.55, 0.0), 0.0).r;
-    tr_z = textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * 0.55), 0.0).r
-      - textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e * 0.55), 0.0).r;
-  }
+  let px = max(length(dx), length(dy));
+  let trail = wear_at(p);
+  let rut = rut_at(p, px);
   let worn = smoothstep(0.05, 0.7, trail.g) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y);
-  let pressed = smoothstep(0.06, 0.5, tr);
-  let lip = smoothstep(0.01, 0.07, tr) * (1.0 - smoothstep(0.07, 0.22, tr));
+  let pressed = rut.deep;
+  let lip = rut.lip;
   let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
   let paved = max(sp.b, sp.a);
   let amt = g.cover.y;
   var bank = 0.0;
   if (kind > 0.5 && kind < 3.5) {
-    bank = textureSampleLevel(t_drift, s_clamp, uv, 0.0).r;
+    bank = textureSampleLevel(t_drift, s_clamp, clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0)), 0.0).r;
   }
-  let px = max(length(dx), length(dy));
+  let loose = (1.0 - paved) * dry;
+  o.rut_bump = rut.lean * 0.4 * loose;
   if (kind < 0.5) {
-    o.col = col0 * (1.0 - 0.14 * pressed * (1.0 - paved) * dry);
-    o.rut_bump = vec2(tr_x, tr_z) * 0.35 * (1.0 - paved) * dry;
+    o.col = furrow(o.col, rut, loose);
   } else if (kind < 1.5) {
     // Snow: calibrated luminous powder drifts, blue ice-shadow tracks with tactile rut walls.
     let g1 = gust_at(p);
@@ -142,11 +165,10 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry * (1.0 - paved * 0.6);
     o.col = mix(o.col, vec3(0.75, 0.80, 0.87), drifted * 0.72 * (1.0 - pressed));
     o.col = mix(o.col, vec3(0.83, 0.87, 0.93), veins * 0.62 * (1.0 - pressed * 0.7));
-    let rut = pressed * (1.0 - paved * 0.55) * dry * (0.8 + 0.4 * n_hi);
-    o.col = mix(o.col, o.col * vec3(0.46, 0.56, 0.75), rut * 0.82);
+    let rutted = pressed * (1.0 - paved * 0.55) * dry * (0.8 + 0.4 * n_hi);
+    o.col = mix(o.col, o.col * vec3(0.52, 0.61, 0.78), rutted * 0.82);
     o.col = o.col + vec3(0.06, 0.065, 0.075) * lip * dry;
-    o.rough = mix(o.rough, 0.26, rut * 0.62);
-    o.rut_bump = vec2(tr_x, tr_z) * 0.75 * (1.0 - paved * 0.6) * dry;
+    o.rough = mix(o.rough, 0.4, rutted * 0.62);
   } else if (kind < 2.5) {
     let g1 = gust_at(p);
     let ragged = bank * (0.55 + 0.9 * n_hi) + (n_lo - 0.5) * 0.12;
@@ -177,25 +199,23 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let drifted = smoothstep(0.15, 0.6, bank * (0.6 + 0.8 * n_hi)) * dry * (1.0 - pressed) * (1.0 - paved * 0.6);
     o.col = mix(o.col, o.col * 1.15 + vec3(0.06, 0.048, 0.03), drifted * 0.65);
     o.col = mix(o.col, o.col * 1.24 + vec3(0.08, 0.065, 0.045), veins * 0.55 * (1.0 - pressed * 0.6));
-    let rut = pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi);
-    o.col = mix(o.col, o.col * vec3(0.64, 0.60, 0.55), rut * 0.8);
+    o.col = mix(o.col, o.col * vec3(0.76, 0.72, 0.67), pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi));
     o.col = o.col + o.col * 0.12 * lip * dry;
-    o.rut_bump = vec2(tr_x, tr_z) * 0.65 * (1.0 - paved * 0.7) * dry;
   } else if (kind < 4.5) {
     let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
     o.col = mix(o.col, vec3(0.18, 0.18, 0.19), fall);
     let veins = blown(p, dx, dy) * amt * dry;
     o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
-    o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
+    o.col = furrow(o.col, rut, loose);
   } else {
     let veins = blown(p, dx, dy) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
-    o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
+    o.col = furrow(o.col, rut, loose);
   }
   if (paved > 0.01) {
     // Paving takes on the dust of the land, in patches some metres wide.
-    let dust = paved * (0.25 + 0.6 * smoothstep(0.35, 0.65, n_lo * 0.75 + n_hi * 0.25));
-    o.col = mix(o.col, earthy(tone(1)) * lumi(o.col) * 0.84, dust);
+    let dust = paved * (0.25 + 0.6 * smoothstep(0.35, 0.65, n_lo * 0.75 + n_hi * 0.25) + 0.3 * pressed);
+    o.col = mix(o.col, earthy(tone(1)) * lumi(o.col) * 0.84, min(dust, 0.95));
   }
   if (trail.g + trail.b + trail.a > 0.01) {
     o.col = trodden(o.col, trail, paved, n_hi);
@@ -706,7 +726,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     firm = max(firm, hard);
   }
 
-  let gc = ground_cover(col, rg, wp, vec4(sp.r, max(sp.g, steep), on_road, sp.a), gx.xz, gy.xz, na.g, nb.a, v);
+  let gc = ground_cover(col, rg, wp, vec4(sp.r, max(sp.g, steep), on_road, sp.a), gx.xz, gy.xz, na.g, nb.a);
   col = gc.col;
   rg = gc.rough;
   let dg = dig_at(p);
@@ -1036,6 +1056,7 @@ struct GrassV {
     * (1.0 - smoothstep(0.1, 0.75, dig.w + dig.y * 5.0))
     * smoothstep(0.25, 0.65, wy)
     * smoothstep(0.36, 0.52, ao)
+    * (1.0 - 0.85 * rut_at(vec2(wx, wz), 0.0).deep)
     * smoothstep(0.12, 0.52, meadow + r3 * 0.34);
   let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow);
   if (h_scale < 0.08) {

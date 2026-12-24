@@ -1,15 +1,16 @@
 name: desktop-release
 
-# Builds the Rust desktop app for Windows and macOS. Pull requests only
+# Builds the Rust desktop app for Windows and macOS, with the pictures and
+# sounds it carries. Pull requests only
 # build; pushes to main also publish the files to the
 # `desktop-latest` pre-release (each build job uploads its own file).
 on:
   push:
     branches: [main]
-    paths: ['rust/**', '.github/workflows/desktop-release.yml']
+    paths: ['rust/**', 'art/**', 'audio/**', 'tex/**', 'tools/voices/clips.json', '.github/workflows/desktop-release.yml']
   pull_request:
     types: [labeled, synchronize, reopened]
-    paths: ['rust/**', '.github/workflows/desktop-release.yml']
+    paths: ['rust/**', 'art/**', 'audio/**', 'tex/**', 'tools/voices/clips.json', '.github/workflows/desktop-release.yml']
   workflow_dispatch:
 
 permissions:

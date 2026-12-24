@@ -43,6 +43,8 @@ pub struct Lights {
 
 /// How far round a strike the town goes dark.
 const DARK: f32 = 25.0;
+/// How bright the glow on each side of a building is right below it.
+const GLOW: f32 = 0.34;
 
 #[derive(Clone, Copy)]
 struct Lamp {
@@ -50,6 +52,8 @@ struct Lamp {
     col: [f32; 3],
     power: f32,
     r: f32,
+    /// It hangs over the roofs: no wall stands in its way.
+    over: bool,
 }
 
 /// A base building's lights, coming on or going out, and the ground it covers.
@@ -229,7 +233,7 @@ impl Lights {
     }
 
     fn lamp(&mut self, p: [f32; 3], col: [f32; 3], power: f32, r: f32) {
-        self.lamps.push(Lamp { p, col, power, r });
+        self.lamps.push(Lamp { p, col, power, r, over: false });
     }
 
     /// Paint a stretch of the map from all the lamps that reach it.
@@ -270,7 +274,7 @@ impl Lights {
                 let win = 1.0 - flat / (r * r);
                 let mut k = level * l.power * win * win / (d2 + 3.0);
                 // Whatever stands between: a wall lets a little through round it.
-                let steps = (flat.sqrt() / 1.2) as i32;
+                let steps = if l.over { 0 } else { (flat.sqrt() / 1.2) as i32 };
                 for s in 1..steps {
                     let t = s as f32 / steps as f32;
                     if self.walled(p[0] + dx * t, p[2] + dz * t) {
@@ -449,7 +453,7 @@ impl Lights {
                 };
                 let (power, p) = (bright * (p.y * p.y + 3.0), at.transform_point3(p));
                 let y = p.y + self.ground[self.texel(p.x, p.z)];
-                let lamp = Lamp { p: [p.x, y, p.z], col, power, r };
+                let lamp = Lamp { p: [p.x, y, p.z], col, power, r, over: false };
                 Some((1 << 63 | u64::from(at.w_axis.x.to_bits() >> 1) << 32 | u64::from(at.w_axis.z.to_bits()), lamp))
             };
             self.masts = (plan.log.len(), plan.kit(0.0, 0.0, self.half * 2.0).filter_map(lamp).collect());
@@ -476,7 +480,7 @@ impl Lights {
             }
             fresh.push((c.id, start(lamps, over.into_iter().filter(|o| o.1 > 1).map(|o| o.0).collect())));
         }
-        // Wire, turrets and the like neither shine nor throw a shadow.
+        // Wire and the like neither shine nor throw a shadow.
         fresh.retain(|f| !f.1.lamps.is_empty() || !f.1.walls.is_empty());
         // Many at once is a map being opened or the fog lifting: they are on already.
         let all = opened || fresh.len() > 16;
@@ -550,7 +554,8 @@ pub struct Fittings {
 }
 
 impl Fittings {
-    pub fn of(models: &Models, mi: usize) -> Self {
+    /// `half`: half its width and depth, if it is one that stands in a glow.
+    pub fn of(models: &Models, mi: usize, half: Option<(f32, f32)>) -> Self {
         const C: f32 = 0.5;
         let m = &models.list[mi];
         let side = ((m.radius + 1.0) / C).ceil() as i32;
@@ -645,13 +650,17 @@ impl Fittings {
                 over = Some(door);
             }
         }
+        // What walls and haze throw back of all that, from over each side: between
+        // the pools and behind the houses it is never black.
+        let glows = half.into_iter().flat_map(|(x, z)| [[x + 1.5, 0.0], [-x - 1.5, 0.0], [0.0, z + 1.5], [0.0, -z - 1.5]]);
         let lamps = lamps
             .into_iter()
             .map(|(p, col, bright)| {
                 // Low enough for pools with dark between them.
                 let y = (p.y * 0.7).clamp(1.8, 4.2);
-                Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 } }
+                Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 }, over: false }
             })
+            .chain(glows.map(|[x, z]| Lamp { p: [x, 6.0, z], col: FLOOD, power: GLOW * 39.0, r: 22.0, over: true }))
             .collect();
         let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
         let cover = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();

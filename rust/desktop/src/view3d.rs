@@ -177,8 +177,10 @@ pub struct Frame {
     pub map_id: String,
     /// Fog-of-war brightness grid (size x size), with a version to skip uploads.
     pub fow: (u64, Arc<Vec<u8>>, u32),
-    /// Tracks pressed into the ground, the same way.
+    /// Wear and soot on the ground, the same way.
     pub trail: (u64, Arc<Vec<u8>>, u32),
+    /// Tracks in view, with a version to draw them anew by.
+    pub tracks: (u64, Arc<Vec<crate::tracks::Mark>>),
     /// Where loose ground cover piles up.
     pub drift: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
@@ -187,8 +189,6 @@ pub struct Frame {
     pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
-    /// Active thermal shimmer plumes `(x, y, z, radius)` from fires/blasts.
-    pub heat: Vec<[f32; 4]>,
     /// Active real-time PBR dynamic point lights: `([x, y, z, radius], [r, g, b, intensity])`.
     pub lights: Vec<([f32; 4], [f32; 4])>,
     /// Extra exposure from a big explosion, as a fraction.
@@ -243,9 +243,7 @@ struct Globals {
     /// Fallen-leaf colours (linear).
     leaf_a: [f32; 4],
     leaf_b: [f32; 4],
-    /// Projected screen-space heat shimmer plumes: (u, v, uv_radius, strength).
-    heat: [[f32; 4]; 16],
-    /// x: heat plume count, y: frame number (0..64), z: planar reflection enabled, w: clip_y.
+    /// x: free, y: frame number (0..64), z: planar reflection enabled, w: clip_y.
     heat_n: [f32; 4],
     /// Active dynamic PBR point lights: xyz = world pos, w = radius.
     lights: [[f32; 4]; 32],
@@ -264,6 +262,8 @@ struct Globals {
     light_in: [[u32; 4]; cull::CELLS * cull::CELLS / 4],
     /// The near light picture: corner (x, z), texels a metre, texels across.
     near: [f32; 4],
+    /// Where the picture of the tracks lies (`tracks::Press::draw`).
+    ruts: [f32; 4],
 }
 
 #[repr(C)]
@@ -431,6 +431,7 @@ pub struct Resources {
     tri_k: [f32; 3],
     fow: Option<(u32, u64, wgpu::Texture, wgpu::TextureView)>,
     trail: (u64, wgpu::Texture, wgpu::TextureView),
+    press: crate::tracks::Press,
     drift: (u64, wgpu::Texture, wgpu::TextureView),
     map: Option<MapRes>,
     instances: Option<(wgpu::Buffer, u64)>,
@@ -787,7 +788,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             tex_entry(13, D2Array),
             tex_entry(14, D2Array),
             tex_entry(15, D2Array),
-            tex_entry(16, D2),
+            tex_entry(16, D2Array),
             tex_entry(17, D2),
             wgpu::BindGroupLayoutEntry {
                 binding: 19,
@@ -1016,7 +1017,21 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let view = tex.create_view(&Default::default());
         (u64::MAX, tex, view)
     };
-    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rgba8Unorm);
+    // Two layers, for there is no room for another texture: the tracks, and
+    // the map's grid of wear in a corner of the second.
+    let trail = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("trails"),
+        size: wgpu::Extent3d { width: crate::tracks::N, height: crate::tracks::N, depth_or_array_layers: 2 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let press = crate::tracks::Press::new(device, &trail);
+    let view = trail.create_view(&Default::default());
+    let trail = (u64::MAX, trail, view);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
@@ -1156,6 +1171,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         tri_k,
         fow: None,
         trail,
+        press,
         drift,
         map: None,
         instances: None,
@@ -1973,7 +1989,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, 0.0, 0.0],
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
         leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
-        heat: [[0.0; 4]; 16],
         heat_n: [0.0, 0.0, 0.0, -1e5],
         lights: [[0.0; 4]; 32],
         light_col: [[0.0; 4]; 32],
@@ -1984,6 +1999,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_at: [0.0; 4],
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
         near: [0.0; 4],
+        ruts: [0.0; 4],
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
@@ -2618,10 +2634,10 @@ impl CallbackTrait for Frame {
                 f.1 = *fv;
             }
         }
-        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 4), (&mut res.drift, &self.drift, 1)] {
-            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() == *size {
+        for (grid, (ver, data, size), bytes, z) in [(&mut res.trail, &self.trail, 4, 1), (&mut res.drift, &self.drift, 1, 0)] {
+            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() >= *size {
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z }, aspect: wgpu::TextureAspect::All },
                     data,
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*size * bytes), rows_per_image: Some(*size) },
                     wgpu::Extent3d { width: *size, height: *size, depth_or_array_layers: 1 },
@@ -2684,10 +2700,12 @@ impl CallbackTrait for Frame {
             meter::since(meter::Stage::Light, t);
             at
         });
+        let ruts = res.press.draw(device, queue, encoder, &self.tracks, &self.camera);
         let map = res.map.as_ref().expect("built above");
         let mut grass_on = !low && map.has_grass;
         let mut gl = map.base;
         gl.near = near.unwrap_or_default();
+        gl.ruts = ruts;
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();
@@ -2784,27 +2802,7 @@ impl CallbackTrait for Frame {
         gl.svp_far = svp_far.to_cols_array_2d();
         gl.sun[3] *= 1.0 + self.flash;
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
-        let mut hn = 0usize;
-        for h in &self.heat {
-            if hn >= 16 {
-                break;
-            }
-            let hc = vp_unjit * Vec4::new(h[0], h[1] + h[3] * 0.4, h[2], 1.0);
-            if hc.w <= 2.0 {
-                continue;
-            }
-            let ndc = hc.truncate() / hc.w;
-            let u = ndc.x * 0.5 + 0.5;
-            let v = 0.5 - ndc.y * 0.5;
-            if !(-0.15..=1.15).contains(&u) || !(-0.15..=1.15).contains(&v) {
-                continue;
-            }
-            let r_uv = (h[3] * 1.635 / hc.w).clamp(0.015, 0.14);
-            let strength = (1.0 - (hc.w / 240.0).clamp(0.0, 1.0)) * (h[3] * 0.35).clamp(0.2, 1.0);
-            gl.heat[hn] = [u, v, r_uv, strength];
-            hn += 1;
-        }
-        gl.heat_n = [hn as f32, res.post.frame(), if refl_on { 1.0 } else { 0.0 }, -1e5];
+        gl.heat_n = [0.0, res.post.frame(), if refl_on { 1.0 } else { 0.0 }, -1e5];
         // Pack up to 32 real-time PBR dynamic point lights: live combat lights first,
         // then the nearest warm town streetlamp luminaires around the camera target.
         let mut ln = 0usize;
@@ -2843,7 +2841,7 @@ impl CallbackTrait for Frame {
         gl.fine[0] = (size[0] as f32 / window[0].max(1) as f32).clamp(0.6, 1.0);
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
         let haze = gl.haze[3];
-        res.post.params(queue, self.camera.lens, cut, haze, hn > 0 && !low);
+        res.post.params(queue, self.camera.lens, cut, haze);
         res.post.time(Slot::Near);
         res.post.time(Slot::Main);
         if far_due {
