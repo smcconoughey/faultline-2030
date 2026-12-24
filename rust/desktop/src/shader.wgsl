@@ -1769,7 +1769,7 @@ struct Square { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
   for (var k = 0u; k < 8u; k++) {
     let a = (f32(k) + 0.5) * 0.7853982;
     let d = vec2(cos(a), sin(a)) * t;
-    let s = textureSampleLevel(t_frame, s_clamp, i.uv + d * 1.25, 0.0);
+    let s = textureSampleLevel(t_frame, s_clamp, i.uv + d * 1.05, 0.0);
     near += s;
     top = max(top, s.a);
     wide += textureSampleLevel(t_frame, s_clamp, i.uv + d * 2.9, 0.0).a;
@@ -1779,10 +1779,12 @@ struct Square { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
   }
   let m = near.a / max(top * 8.0, 1e-3);
   let within = own.a / max(top, 1e-3);
-  let line = max(smoothstep(0.3, 0.8, 4.0 * m * (1.0 - m)) * 0.92, 0.13 * within) * top;
+  // Vehicles side by side share one outline: no lines in the gaps between them.
+  let alone = 1.0 - smoothstep(0.62, 0.88, wide / max(top * 8.0, 1e-3));
+  let line = max(smoothstep(0.35, 0.85, 4.0 * m * (1.0 - m)) * 0.9 * alone, 0.13 * within) * top;
   let shade = smoothstep(0.0, 3.2, wide) * 0.34 * (1.0 - within) * max(top, wide / 8.0);
   let c = (near.rgb + own.rgb) / max(near.a + own.a, 1e-3);
-  return vec4(lin_to_hdr(c * c * 0.6 + 0.06) * line, max(line, shade));
+  return vec4(lin_to_hdr(c * c * 0.33 + 0.035) * line, max(line, shade));
 }
 
 /* ---------- sun shadow map ---------- */
