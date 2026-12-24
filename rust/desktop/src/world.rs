@@ -32,8 +32,9 @@ pub struct WorldCache {
     fow: Vec<f32>,
     fow_out: Arc<Vec<u8>>,
     fow_ver: u64,
-    /// Tracks units press into loose ground.
+    /// Wear and soot on the ground, and the tracks vehicles press into it.
     trail: crate::weather::Trail,
+    tracks: crate::tracks::Tracks,
     /// Birds in the air.
     life: crate::life::Life,
     /// A city that goes on living by night.
@@ -556,6 +557,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let again = std::mem::take(&mut m.world.wound_back);
     if again {
         m.world.trail.clear();
+        m.world.tracks.clear();
         m.world.fx.unburn();
     }
     for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
@@ -1614,26 +1616,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 nav.aircraft(&mut m.world.fx, &base, mk == "drone" && r < 1.2, e.id as u32, time);
             }
         }
+        if !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) && !on_bridge(g, x, z) {
+            m.world.tracks.roll(models, mi, e.id as u32, (x, z, rot), scale, time);
+        }
         if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
-            // Loose ground remembers who crossed it: two ruts under a
-            // vehicle, a footpath under infantry, and the stuff itself
+            // Where many go the ground wears bare, and the stuff itself is
             // thrown up behind.
             let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.5) as f32;
-            let (fwd, side) = (Vec3::new(rot.sin(), 0.0, rot.cos()), Vec3::new(rot.cos(), 0.0, -rot.sin()));
+            let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
             // Every step of the way since the last frame, however long that was.
             let gone = ((x - from_x).powi(2) + (z - from_z).powi(2)).sqrt().min(6.0);
             let steps = if gone < 6.0 { (gone / 0.35).ceil().max(1.0) as u32 } else { 1 };
             for i in 1..=steps {
                 let t = i as f32 / steps as f32;
                 let (cx, cz) = (from_x + (x - from_x) * t, from_z + (z - from_z) * t);
-                if mk == "inf" {
-                    m.world.trail.press(half, cx, cz, 0.45, 0.55, gone / steps as f32 * 0.5);
-                } else {
-                    for k in [-1.0, 1.0] {
-                        let p = Vec3::new(cx, 0.0, cz) - fwd * r * 0.3 + side * k * r * 0.5;
-                        m.world.trail.press(half, p.x, p.z, r * 0.24, 1.0, gone / steps as f32);
-                    }
-                }
+                let (wide, k) = if mk == "inf" { (0.45, 0.2) } else { (r * 0.7, 1.0) };
+                m.world.trail.press(half, cx, cz, wide, k, gone / steps as f32);
             }
             let paved = map_paved.as_ref().is_some_and(|f| f(x, z));
             if gy < 0.2 && mk == "inf" && m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(x, z) < 0.12) {
@@ -2009,6 +2007,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.trail.burn(half, p.x, p.z, size * 0.5);
     }
     let trail = m.world.trail.frame(dt);
+    let tracks = m.world.tracks.frame(&camera, time);
     // Cover piles against the buildings this side knows of.
     let drift = match &map_look {
         Some((look, w)) => {
@@ -2049,6 +2048,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 map_id: m.map_id.clone(),
                 fow,
                 trail,
+                tracks,
                 drift,
                 draws,
                 units,
