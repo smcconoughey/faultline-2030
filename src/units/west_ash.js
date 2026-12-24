@@ -91,7 +91,7 @@ Object.assign(CAR, {
   },
   /* flak truck: dropside deck wider than the cab, twin 23 mm reared up on its ring carriage */
   flak2(b) {
-    b.pov = 0xb08d56; rig(b, 'p', BLU, { team: 0, bull: 0 });
+    b.pov = 0x9a7440; rig(b, 'p', BLU, { team: 0, bull: 0 });
     /* deck, folded-down sides, props */
     b.box(2.1, .09, 2.56, 0, 1.0, -1.52, 'd', { bevel: .02 }); b.sym(s => b.box(.12, .16, 2.5, s * .42, .86, -1.5, 'k', { bevel: .02 })); for (let i = 0; i < 9; i++) b.box(.215, .03, 2.5, -.9 + i * .225, 1.06, -1.52, i % 3 ? CRATE : TAN, { rough: 1, bevel: .008 }); b.sym(s => { b.box(.05, .36, 2.46, s * 1.1, .83, -1.52, 't', { rz: s * .1, bevel: .012 }); for (const z of [-.5, -1.52, -2.54]) b.box(.08, .14, .08, s * 1.07, 1.02, z, 'k'); b.box(.26, .09, .04, s * .7, .84, -2.8, TAIL, { bevel: 0 }); b.box(.26, .34, .02, s * .74, .5, -1.86, 'k', { bevel: 0 }); });
     b.box(2.1, .26, .05, 0, .92, -2.82, 't', { bevel: .012 }); b.box(1.7, .6, .05, 0, 1.36, -.26, PL, { bevel: .012 }); crate(b, .36, .26, .46, .8, 1.2, -.56, OLV); crate(b, .36, .26, .46, -.8, 1.2, -.56, OLV); crate(b, .36, .24, .46, .78, 1.45, -.56, OLV, { ry: .15 }); whip(b, .72, 1.28, 1.24, 1.2);
