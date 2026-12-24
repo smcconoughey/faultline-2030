@@ -804,9 +804,7 @@ impl Base {
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
                 if whole > -FADE - 3.0 {
-                    // Streets run on from one yard into the next; one of rolled earth
-                    // thins out at the edge of the yard, where its ruts begin.
-                    let street = if dirt { street.min((e + 1.0) * 0.4) } else { street };
+                    // Streets run on from one yard into the next.
                     if !self.dirt && street > unhalf(y[0]) {
                         y[0] = half_float(street);
                     }
@@ -822,18 +820,11 @@ impl Base {
                     continue;
                 }
                 let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
-                // Asphalt on its way out gives over to it only when hardly any is left.
-                let shy = if kind < 0.0 {
-                    1.0
-                } else if gone < 0.0 {
-                    ease(-0.4, -1.0, gone)
-                } else {
-                    ease(-2.2, -3.8, was)
-                };
+                let shy = if kind < 0.0 || gone < 0.0 { 1.0 } else { ease(-2.2, -3.8, was) };
                 let own = 0.95 * ease(0.0, 11.0, left) * shy;
                 let shows = |e: f32, k: f32| ease(-0.9, 0.9, e) * k;
                 let old = if kind < 0.0 { -kind } else { 1.0 + gone.clamp(-1.0, 0.0) };
-                if own > 0.01 && shows(street, own) >= shows(was, old) && (kind < 0.0 || street > -0.8) {
+                if own > 0.01 && shows(street, own) >= shows(was, old) {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
                     *t = [(half - street) * side, fold, street, -own].map(half_float);
                 }
