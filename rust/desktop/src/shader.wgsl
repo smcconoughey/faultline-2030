@@ -524,7 +524,10 @@ fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, a
       let fade = smoothstep(0.35, 0.8, fb3(p * 0.9 + 9.0));
       var scuff = 0.0;
       if (mid > 0.0) {
-        scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+        scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0)));
+        if (scuff > 0.0) {
+          scuff = scuff * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+        }
       }
       o.col = mix(c0 * (0.9 + 0.22 * fade + gr * 0.1 * near), vec3(0.3, 0.3, 0.27), scuff * 0.22);
       o.rough = clamp(rough0 + gr * 0.12 * near + scuff * 0.1, 0.2, 1.0);
