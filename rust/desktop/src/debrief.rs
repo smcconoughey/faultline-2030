@@ -2,7 +2,7 @@
 //! opponent, the battle over time, the best units, the medals earned and the
 //! career progress, read top to bottom. Detail sits in hover cards.
 
-use crate::career::{self, Emblem, Group, Medal, Res, Tracker, CLASSES};
+use crate::career::{self, plural, Emblem, Group, Medal, Res, Tracker, CLASSES};
 use crate::menu::{block_input, xp_bar, MatchAct};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, Match};
@@ -456,7 +456,7 @@ fn headline(ui: &mut egui::Ui, r: Rect, rs: &Res, age: f32) {
     let lost_units: u32 = t.lost[..4].iter().sum();
     let fielded = lost_units + rs.alive;
     let fielded = if fielded > 0 {
-        format!("  You fielded {fielded} units and built {} buildings; {}% of the units were lost.", t.made_b, lost_units * 100 / fielded)
+        format!("  You fielded {} and built {}; {}% of the units were lost.", plural(fielded, "unit", "units"), plural(t.made_b, "building", "buildings"), lost_units * 100 / fielded)
     } else {
         String::new()
     };
@@ -569,7 +569,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
         let cy = if roomy { y + 13.0 } else { y + rh / 2.0 };
         if roomy {
             txt(
-                &format!("Whole match: {} units and {} buildings destroyed, {} income", st.kills, st.razed, k_dollars(st.earned)),
+                &format!("Whole match: {} and {} destroyed, {} income", plural(st.kills, "unit", "units"), plural(st.razed, "building", "buildings"), k_dollars(st.earned)),
                 font(W::Regular, 11.0),
                 theme::DIM,
             )
@@ -799,7 +799,7 @@ fn top_units(ui: &mut egui::Ui, r: Rect, m: &Match, art: &mut Art, rs: &Res) {
             p.rect_filled(tg, 3.0, theme::GOLD);
             txt("MVP", font(W::Black, 9.0), hex(0x1a1200)).spaced(0.12).paint(&p, tg.center(), Align2::CENTER_CENTER);
         }
-        let kills = if unit.is_some() || u.kills > 0 { format!("{} kills  ·  ", u.kills) } else { String::new() };
+        let kills = if unit.is_some() || u.kills > 0 { format!("{}  ·  ", plural(u.kills, "kill", "kills")) } else { String::new() };
         txt(&format!("{kills}{} destroyed", k_dollars(u.value)), font(W::Regular, 11.5), theme::DIM).paint(&p, pos2(tx, row.top() + 22.0), Align2::LEFT_TOP);
         let (st, sc) = match (&u.lost, u.alive) {
             (Some((t, _, _)), _) => (format!("Lost {}", theme::clock(*t)), hex(0xf08070)),
