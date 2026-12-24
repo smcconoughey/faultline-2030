@@ -1381,7 +1381,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var soil = 0.0;
   var slab = 0.0;
   if (over < 1.15 && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
-    let rag = fb3(vec3(i.w.x, i.w.y * 0.5, i.w.z) * 1.7);
+    // Ragged with the ground where it stands, with the hull on what drives.
+    let rq = select(i.w.xyz, i.obj + own * 37.0, unit || (mode > 2.5 && mode < 2.95));
+    let rag = fb3(vec3(rq.x, rq.y * 0.5, rq.z) * 1.7);
     soil = smoothstep(mix(0.25, 1.15, rag) * select(0.75, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y));
     let rim = rim_of(i);
     // The slab under a building is trodden into the ground round it and runs
