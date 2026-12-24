@@ -4,14 +4,14 @@ Everything said in a match: the commander's news, and what the units say. The wo
 
 ## Who speaks
 
-| Nation (name in the files) | Announcer | How they talk | An order to move |
+| Nation (name in the files) | Commander | How its people talk | An order to move |
 | --- | --- | --- | --- |
-| United States (`coalition`) | a man, headset in an operations room | brisk and confident, contractions | "Hang on, moving." |
-| China (`meridian`) | a woman, loudspeaker in a large hall | precise, formal, "we" before "I" | "Taking up the new position." |
-| Ashfall Front (`ashfall`) | a woman, cheap handheld radio | improvised, close, quick | "Foot is down." |
-| United Kingdom (`uk`) | a woman, good microphone in a quiet room | calm, understated, still clear | "Setting off now." |
-| Russia (`russia`) | a man, bunker intercom | blunt, few words, full stops | "Brakes off, rolling." |
-| North Korea (`korea`) | a man, horn loudspeakers over a yard | strict, drilled, like a report | "Column, follow." |
+| United States (`coalition`) | a man, headset in an operations room | relaxed and clipped, contractions | "Heading out." |
+| China (`meridian`) | a woman, loudspeaker in a large hall | exact, collective, "we" before "I" | "Advancing together." |
+| Ashfall Front (`ashfall`) | a woman, cheap handheld radio | hurried, close to the ground, no ranks | "Foot is down." |
+| United Kingdom (`uk`) | a woman, good microphone in a quiet room | understated and dry | "Off we go." |
+| Russia (`russia`) | a man, bunker intercom | blunt, short whole sentences | "Good. We walk." |
+| North Korea (`korea`) | a man, horn loudspeakers over a yard | drilled and formal, reports and commands | "Column, follow." |
 | `neutral` | a woman, no radio | plain; only for spectators | |
 
 The units of a nation share four to six speakers. Infantry are heard in the open, vehicles over a radio, pilots through a helmet microphone, ships over a bridge intercom.
@@ -22,37 +22,41 @@ There are two kinds of speaker, and they do not wait for each other. The **comma
 
 "Every" is the shortest time between two of a kind. With a "+" it grows by half each time, up to five times as long, and shrinks again after a quiet minute or so. "Unseen" news is left out when it happens where the player is looking.
 
-| Commander | Spoken when | Every |
-| --- | --- | --- |
-| `start`, `victory`, `defeat` | the match begins and ends | once |
-| `base_attack` | a new attack on your base, unseen | 20 s |
-| `ally_attack` | a new attack on an ally's base, unseen | 30 s |
-| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each |
-| `super_enemy`, `built_super`, `super_ready` | an enemy has built a superweapon; yours is built; yours is charged | 5 s |
-| `launch` | you fire your superweapon | 4 s |
-| `building_lost` | a building is destroyed, unseen | 45 s |
-| `derrick_lost`, `site_lost` | the enemy takes an oil well; a refinery, port, landmark or tech campus | 45 s + for both |
-| `low_power` | not enough power (not Ashfall, which needs none) | 75 s |
-| `no_funds`, `no_build` | an order is refused: too little money, bad spot | 90 s + |
-| `upkeep` | the army is too large for its supply | 150 s + |
-| `points_ours`, `points_theirs` | a side reaches 80 and 90 percent of a win on points | 5 s |
-| `hacked` | an enemy hacker or spy balloon works on you | 60 s |
-| `enemy_out` | an enemy player is beaten | 1 s |
-| `player_out`, `points`, `over`, `crate` | `neutral` only, beside `start` | |
-
-| Units | Spoken when | By whom | Every |
+| Commander | Spoken when | Every | Wordings |
 | --- | --- | --- | --- |
-| `select` | units are picked that were not picked in the last 40 s | whoever answers | 4 s after the last answer |
-| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | as soon as the last answer is over |
-| `lost` | a unit dies (not a drone) | a unit within 25 m, of the same class if there is one | 30 s + |
-| `fire` | a unit loses a third of its health in four seconds | itself | 40 s + |
-| `taken` | you take an oil well or another site | a unit that took it | 20 s + |
-| `built`, or `built_power`, `built_depot`, `built_barracks`, `built_factory`, `built_airfield`, `built_tech`, `built_guard` | a building is finished or upgraded; `built_guard` is any defensive building | the nearest builder at it | 20 s + for all of them |
-| `rank` | a unit reaches the second rank or higher | itself | 60 s + |
-| `ready` | a unit is trained | itself, where it comes out | 30 s + |
-| `low` | a unit has less than a third of its health and has not been hit for six seconds | itself | 60 s + |
+| `start`, `victory`, `defeat` | the match begins and ends | once | 4 each |
+| `base_attack` | a new attack on your base, unseen | 20 s | 5 |
+| `ally_attack` | a new attack on an ally's base, unseen | 30 s | 3 |
+| `in_missile`, `in_bomber`, `in_drones`, `in_airborne`, `in_guns`, `in_hyper` | an enemy strike is on its way | 20 s +, each | 3 each |
+| `super_enemy`, `built_super`, `super_ready` | an enemy has built a superweapon; yours is built; yours is charged | 5 s | 3 each |
+| `launch` | you fire your superweapon | 4 s | 3 |
+| `building_lost` | a building is destroyed, unseen | 45 s | 4 |
+| `derrick_lost`, `site_lost` | the enemy takes an oil well; a refinery, port, landmark or tech campus | 45 s + for both | 3 each |
+| `low_power` | not enough power (not Ashfall, which needs none) | 75 s | 4 |
+| `no_funds`, `no_build` | an order is refused: too little money, bad spot | 90 s + | 4 each, United States 5 for money |
+| `upkeep` | the army is too large for its supply | 150 s + | 3 |
+| `points_ours`, `points_theirs` | a side reaches 80 and 90 percent of a win on points | 5 s | 3 each |
+| `hacked` | an enemy hacker or spy balloon works on you | 60 s | 3 |
+| `enemy_out` | an enemy player is beaten | 1 s | 3 |
+| `player_out`, `points`, `over`, `crate` | `neutral` only, beside `start` | | 3 each |
 
-The times for units count for each class by itself.
+| Units | Spoken when | By whom | Every | Wordings |
+| --- | --- | --- | --- | --- |
+| `select` | units are picked that were not picked in the last 40 s | whoever answers | 4 s after the last answer | 8 |
+| `move`, `attack`, `work` | an order: `attack` also for firing at a spot and sabotage, `work` for building, repairing and clearing, `move` for all others | whoever answers | as soon as the last answer is over | 8 each, `work` 6 |
+| `lost` | a unit dies (not a drone) | a unit within 25 m, of the same class if there is one | 30 s + | 4, `inf` 5 |
+| `fire` | a unit loses a third of its health in four seconds | itself | 40 s + | 4 |
+| `taken` | you take an oil well or another site | a unit that took it | 20 s + | 4 |
+| `built`, or `built_power`, `built_depot`, `built_barracks`, `built_factory`, `built_airfield`, `built_tech`, `built_guard` | a building is finished or upgraded; `built_guard` is any defensive building | the nearest builder at it | 20 s + for all of them | 6, by kind 4 each |
+| `rank` | a unit reaches the second rank or higher | itself | 60 s + | 4 |
+| `ready` | a unit is trained | itself, where it comes out | 30 s + | 4 or 5 |
+| `low` | a unit has less than a third of its health and has not been hit for six seconds | itself | 60 s + | 4 |
+
+The times for units count for each class by itself. Every class has every key, except:
+
+- `work` and `built`: only `eng`. Ashfall has no `built_power` and `built_airfield`, because it cannot build either.
+- `attack`: not `eng`, whose builders are unarmed, but in the United States and the United Kingdom, where some are.
+- `taken`: only classes with somebody on foot: `inf` and `sniper`, `eng` where it walks (not China and Russia), `arty` in Ashfall and North Korea, `drone` in the United States.
 
 ## How the game chooses
 
@@ -77,16 +81,18 @@ How loud a unit is, in dB below the commander and below a rifle shot at the same
 
 ## How to write a line
 
-1. The first two or three words are the news: what and where. "Base under attack." "Barracks ready."
-2. Short. `select` at most 4 words, `move`, `attack` and `work` 5, `fire` 6, announcer 9, `start`, `victory` and `defeat` 14. Never one short word alone.
-3. No names of the player's own force, no callsigns, no persons. Nobody should ask "who is that?". Say "oil well", not "derrick".
-4. No jargon and no riddles. "One is ready": one what? "Missiles are flying": whose?
-5. True every time it is heard. A match can end on points with every base standing; some maps have no oil; the `drone` class includes robots on the ground.
-6. Plain and short survives the thirtieth time, clever does not. At most one dry line in ten, none in `select`, `built`, `ready_*` or `base_attack`.
-7. Within a situation every wording starts with a different word and says it in a different way. No line twice in a nation, and as good as none shared between nations.
-8. A few `select` lines in every class should speak to the player: "Where to?", "Show us the plan."
-9. The nation shows in rhythm and choice of words, never in mock accents or clichés. No politics, no religion, no real people, nothing from other games or films.
-10. For the synthesiser: no digits, symbols or abbreviations, a comma where a breath belongs, "!" only in `fire`.
+A player hears these lines thousands of times.
+
+1. **A unit says one to three words, four only now and then**: never more, and 2.6 on average at most. **The commander says two to four, five at the very most**; `start`, `victory` and `defeat` six. Commander 3 to 5 wordings for each key; units 8 to 10 for `select`, `move` and `attack`, 4 to 6 for the others.
+2. Say it aloud a hundred times in a row. If it annoys, cut it. Plain survives, clever does not. At most one dry line in ten, none in `base_attack`.
+3. The commander's first words are the news: what and where. "Base under attack." "Oil well lost." It must be clear whose: "Enemy missiles.", "Our swarm is away."
+4. No names of the player's own force, no callsigns, no persons. Nobody should ask "who is that?". Say "oil well", not "derrick".
+5. No riddles, and no jargon that hides what is meant.
+6. True every time it is heard. Whoever died may have been a soldier, a tank or a ship, so `lost` does not say which. Some maps have no oil. The class `drone` includes robots on the ground, `heli` a balloon and an airship, `ship` submarines, and `arty` mortars carried on foot.
+7. Within a situation every wording starts with a different word. No line twice in a nation, and few shared between nations.
+8. A few `select` lines in every class should speak to the player: "Where to?", "Tell us where."
+9. The nation shows in rhythm and choice of words, never in mock accents, broken English or clichés. No politics, no religion, no real people, nothing from other games or films.
+10. For the synthesiser: no digits, symbols or abbreviations, a comma where a breath belongs, "!" only in `fire`. No words that are read in two ways, such as "lead", "live", "wind" or "wound".
 
 ## Changing lines
 
