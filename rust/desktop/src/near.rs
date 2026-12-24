@@ -25,6 +25,8 @@ pub struct Scene {
     pub glows: Vec<Glow>,
     pub hulls: Vec<Hull>,
     pub camps: Vec<Camp>,
+    /// Where strikes have put the street lights out, all so far.
+    pub dark: Vec<[f32; 2]>,
 }
 
 /// One light. It fades in when its key is new and out when that is gone.

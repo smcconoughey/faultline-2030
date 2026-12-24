@@ -65,7 +65,7 @@ impl Mesh {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn cube(&mut self, c: Vec3, s: Vec3, yaw: f32, tilt: f32, col: u32, rough: u8, metal: u8, emis: u8, kind: u8) {
+    pub fn cube(&mut self, c: Vec3, s: Vec3, yaw: f32, tilt: f32, col: u32, rough: u8, metal: u8, emis: u8, kind: u8) {
         let m = Mat4::from_translation(c) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(tilt);
         let h = s * 0.5;
         let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x * h.x, y * h.y, z * h.z));
@@ -79,7 +79,7 @@ impl Mesh {
 
     /// Tapered prism cylinder along Y (from y0 to y1) with `segs` sides.
     #[allow(clippy::too_many_arguments)]
-    fn cyl(&mut self, x: f32, z: f32, y0: f32, y1: f32, r0: f32, r1: f32, segs: usize, col: u32, rough: u8, metal: u8, kind: u8) {
+    pub fn cyl(&mut self, x: f32, z: f32, y0: f32, y1: f32, r0: f32, r1: f32, segs: usize, col: u32, rough: u8, metal: u8, kind: u8) {
         let ctr0 = Vec3::new(x, y0, z);
         let ctr1 = Vec3::new(x, y1, z);
         for k in 0..segs {
@@ -650,7 +650,7 @@ fn bale() -> Mesh {
 
 /// A hull, bow to +z, through ribs of (z, half width at the rail, at the
 /// keel, height of the rail, of the keel): outside, inside and rail colours.
-fn hull(m: &mut Mesh, ribs: &[[f32; 5]], out: (u32, u8), inside: (u32, u8), rim: (u32, u8)) {
+pub fn hull(m: &mut Mesh, ribs: &[[f32; 5]], out: (u32, u8), inside: (u32, u8), rim: (u32, u8)) {
     for s in ribs.windows(2) {
         let ([z0, w0, b0, h0, y0], [z1, w1, b1, h1, y1]) = (s[0], s[1]);
         for s in [-1.0f32, 1.0] {

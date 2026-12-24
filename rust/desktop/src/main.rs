@@ -19,6 +19,7 @@ mod assets3d;
 mod campaign;
 mod career;
 mod cat;
+mod city;
 mod cull;
 mod debrief;
 mod bases;

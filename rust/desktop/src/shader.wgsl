@@ -247,6 +247,11 @@ fn lamp_on(l: vec3<f32>, round: f32, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>
   let dd = ndh * ndh * (a2 - 1.0) + 1.0;
   return diff / PI * mix(max(dot(n, l), 0.0), 1.0, round) + f0 * min(a2 / (PI * dd * dd), 6.0) * 0.16;
 }
+// 1 where a strike has put the street's lights out: less than nothing is
+// painted there for how far up the light is thrown.
+fn struck(xz: vec2<f32>) -> f32 {
+  return smoothstep(0.35, 0.65, -textureSampleLevel(t_drift, s_clamp, lamp_page(xz), 0.0).w);
+}
 fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
   if (g.fine.y < 0.01) {
     return vec3(0.0);
@@ -254,7 +259,7 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   // A wall is lit by what falls on the pavement before it.
   let at = wp.xz + n.xz * 1.1;
   let q = lamp_page(at);
-  let lamp = textureSampleLevel(t_drift, s_clamp, q, 0.0);
+  let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0));
   let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
   let m = textureSampleLevel(t_drift, s_clamp, near_page(at), 0.0);
   let tall = wp.y - d.w;
@@ -596,6 +601,23 @@ fn lumi(c: vec3<f32>) -> f32 {
 // stand out of it, and it stays thin enough to see a ship through.
 // How thick it may get: thinner over ships, whose colours must still show.
 var<private> fog_most: f32 = 0.62;
+// A low tongue of the bank, in under the bridge and a little way into the bay,
+// farther at one time than at another. Always thin: ships pass through it.
+fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+  let under = 5.0 - wp.y;
+  if (under <= 0.0) { return c; }
+  let run = under / max(-view.y, 0.3);
+  let p = (wp - view * run * 0.5).xz;
+  let t = g.eye.w;
+  let reach = 1.0 + 0.16 * sin(t * 0.021);
+  let a = (p.x - g.bank.x - g.bank.z * 0.4) / (g.bank.z * 0.86 * reach);
+  if (a < 0.0 || a > 1.0) { return c; }
+  let puff = textureSampleLevel(t_noise, s_rep, p * vec2(0.008, 0.015) - vec2(t * 0.007, t * 0.0011), 0.0).g;
+  let b = (p.y - g.bank.y - 16.0 - 9.0 * sin(p.x * 0.031 + t * 0.012)) / mix(38.0, 15.0, a);
+  let thick = exp(-b * b * 1.6) * smoothstep(0.0, 0.3, a) * smoothstep(1.0, 0.45, a) * smoothstep(0.15, 0.7, puff);
+  let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.8, 1.1, puff) + lamp_light(vec3(p.x, 2.0, p.y), vec3(0.0, 1.0, 0.0), -view, vec3(0.4), vec3(0.0), 1.0);
+  return mix(c, col, min(1.0 - exp(-run * thick * 0.09), 1.0) * 0.22);
+}
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
   let under = top - wp.y;
@@ -633,7 +655,7 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
   }
   if (g.bank.z > 0.0) {
-    o = sea_fog(o, wp, view_dir);
+    o = fog_tongue(sea_fog(o, wp, view_dir), wp, view_dir);
   }
   let fog_k = smoothstep(g.fog.w, g.misc.x, depth);
   if (fog_k > 0.001) {
@@ -1363,8 +1385,10 @@ fn rim_of(i: MV) -> f32 {
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
     let room = h31(vec3(floor(on_u / 1.55) + home.x, floor((i.obj.y - 0.35) / 2.65), home.y + round(i.on.x * 2.0)));
-    // One about to come down goes dark, a few rooms at a time.
-    is_civ_win_lit = room < 0.42 && !(down && fract(room * 53.0) < i.team.w + 1.0);
+    // All of a room goes out at once; one about to come down goes dark a few
+    // rooms at a time.
+    let side = normalize(cross(vec3(0.0, 1.0, 0.0), n));
+    is_civ_win_lit = room < 0.42 * (1.0 - struck(i.w.xz + n.xz * 0.6 + side.xz * ((floor(on_u / 1.55) + 0.5) * 1.55 - on_u))) && !(down && fract(room * 53.0) < i.team.w + 1.0);
     let hue = fract(room * 37.0);
     lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
@@ -1462,7 +1486,10 @@ fn rim_of(i: MV) -> f32 {
   // Jewel-crisp HDR headlights, taillights, aircraft nav strobes & muzzle flashes
   // (lit civilian windows already carry calibrated 3D interior radiance above).
   let em_boost = select(4.5, 4.9, mode < 0.5);
-  let em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
+  var em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
+  if (em_k > 0.0 && g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && abs(i.dust.w - 0.5) > 0.05) {
+    em_k *= 1.0 - struck(i.w.xz);
+  }
   c += albedo * em_k;
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
@@ -1586,7 +1613,7 @@ struct FxV {
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
 // shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column (or
 // water thrown up), 17 jet of flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc,
-// 22 shade under what stands on the ground.
+// 22 shade under what stands on the ground, 23 a beam of light through the night air.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1635,6 +1662,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let front = (kind > 10.5 && kind < 11.5) || (kind > 19.5 && kind < 20.5);
   let rotor = kind > 20.5 && kind < 21.5;
   let shade_under = kind > 21.5 && kind < 22.5;
+  let ray = kind > 22.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
@@ -1684,6 +1712,12 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     let wide = max(mix(s, side.x, far_end), px * 1.5);
     wp = ctr + axis.xyz * 0.5 * over * c.y + ex * wide * 0.5 * c.x;
     tint.a = col.a * max(mix(1.0, side.y, far_end), 0.0) * min(mix(s, side.x, far_end) / wide, 1.0);
+  } else if (ray) {
+    // Wider the further out it is; its own mirror image is left out.
+    ex = normalize(cross(axis.xyz, f) + vec3(1e-5, 0.0, 0.0));
+    let far_end = c.y * 0.5 + 0.5;
+    wp = ctr + axis.xyz * far_end + ex * mix(s, side.x, far_end) * 0.5 * c.x;
+    tint *= step(g.heat_n.w, -1000.0);
   } else if (kind > 16.5 && kind < 17.5) {
     // A jet leaves its muzzle at the left of the picture.
     ex = axis.xyz / max(len, 1e-4);
@@ -1735,11 +1769,19 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     // rolling ground doesn't bite pieces out of it.
     pull = 5.0;
   }
+  if (ray) {
+    // Out from between the rails of its own gallery.
+    pull = 3.0;
+  }
   if (pull > 0.0) {
     let q = g.vp * vec4(wp - normalize(wp - g.eye.xyz) * min(pull, depth * 0.5), 1.0);
     o.p.z = q.z / q.w * o.p.w;
   }
   o.uv = c;
+  if (ray) {
+    // In metres across: the strip is no rectangle.
+    o.uv.x = c.x * mix(s, side.x, c.y * 0.5 + 0.5) * 0.5;
+  }
   o.kind = kind;
   o.w = vec4(ctr, depth);
   if (kind > 17.5 && kind < 18.5) {
@@ -1755,6 +1797,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   if (over > 1.0) {
     o.fxm.x = over;
+  }
+  if (ray) {
+    o.book.x = s;
   }
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
   // Mirror half of the pictures, light and all.
@@ -1806,7 +1851,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     // Lamps and fires light smoke too, up to about their own height.
     let q = lamp_page(ctr.xz);
     let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
-    let lamp = textureSampleLevel(t_drift, s_clamp, q, 0.0);
+    let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0));
     let m = textureSampleLevel(t_drift, s_clamp, near_page(ctr.xz), 0.0);
     let high = max(ctr.y - d.w - 4.5, 0.0);
     let e = lamp.rgb * (exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
@@ -2167,6 +2212,13 @@ const FAN = 0.3;
     // A windblown leaf: pointed at both ends.
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
+  }
+  if (i.kind > 22.5) {
+    // Brightest at its lamp; thins out from there, and has no edge anywhere.
+    let y = i.uv.y * 0.5 + 0.5;
+    let e = i.uv.x * 2.0 / mix(i.book.x, i.fxm.x, y);
+    let b = exp(-e * e * 3.2) * (1.0 - smoothstep(0.55, 1.0, abs(e))) * pow(1.0 - y, 1.5);
+    return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 20.5 && i.kind < 21.5) {
     return rotor_disc(i);

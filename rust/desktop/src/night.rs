@@ -36,8 +36,13 @@ pub struct Lights {
     redo: Vec<[usize; 4]>,
     near: Option<Near>,
     time: f32,
+    /// Strikes that have put lights out so far, and when the last did.
+    cuts: (usize, f32),
     pub tex: wgpu::Texture,
 }
+
+/// How far round a strike the town goes dark.
+const DARK: f32 = 25.0;
 
 #[derive(Clone, Copy)]
 struct Lamp {
@@ -111,6 +116,7 @@ impl Lights {
             redo: Vec::new(),
             near: None,
             time: f32::MAX,
+            cuts: (0, f32::MIN),
             tex,
         };
         for c in &w.civ {
@@ -379,6 +385,27 @@ impl Lights {
         }
     }
 
+    /// The town's lights round a strike go out for good.
+    fn cut(&mut self, [x, z]: [f32; 2]) {
+        let out = |l: &Lamp| (l.p[0] - x).hypot(l.p[2] - z) < DARK;
+        let area = self.around(x, z, DARK + 6.0);
+        let mut b = area;
+        for l in self.lamps.iter().filter(|l| out(l)) {
+            let a = self.around(l.p[0], l.p[2], l.r);
+            b = [b[0].min(a[0]), b[1].min(a[1]), b[2].max(a[2]), b[3].max(a[3])];
+        }
+        self.lamps.retain(|l| !out(l));
+        for iz in area[1]..area[3] {
+            for ix in area[0]..area[2] {
+                let far = (ix as f32 + 0.5 - self.half - x).hypot(iz as f32 + 0.5 - self.half - z);
+                let k = 1.0 - ((far - DARK) / 6.0).clamp(0.0, 1.0);
+                let up = &mut self.up[iz * self.n + ix];
+                *up -= (*up + 1.0) * k;
+            }
+        }
+        self.redo.push(b);
+    }
+
     /// One frame's lights: the bases' as `scene` has them, then all that moves,
     /// round `target`. Gives back where the near picture lies, for the shader.
     pub fn frame(&mut self, queue: &wgpu::Queue, scene: &Scene, plan: &crate::bases::Plan, target: Vec3, view: [f32; 4], time: f32) -> [f32; 4] {
@@ -387,6 +414,10 @@ impl Lights {
         let dt = if opened { 0.0 } else { (time - self.time).clamp(0.0, 0.25) };
         self.time = time;
         self.yards(scene, plan, dt, opened);
+        if self.cuts.0 < scene.dark.len() && time - self.cuts.1 > 1.0 {
+            scene.dark[self.cuts.0..].iter().for_each(|p| self.cut(*p));
+            self.cuts = (scene.dark.len(), time);
+        }
         // One stretch a frame is plenty: they are seconds apart.
         while !self.redo.is_empty() {
             let b = self.redo.remove(0);
