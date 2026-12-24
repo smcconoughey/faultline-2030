@@ -274,11 +274,19 @@ struct GrassVertex {
     tip: f32,
 }
 
+/// The land past the border: each side's stretch of the buffer and bounds,
+/// then the flat ground beyond.
+struct Skirt {
+    buf: wgpu::Buffer,
+    sides: Vec<(std::ops::Range<u32>, cull::Bounds)>,
+    flat: std::ops::Range<u32>,
+}
+
 struct MapRes {
     id: String,
     world: Arc<World>,
     terrain: (wgpu::Buffer, wgpu::Buffer),
-    skirt: (wgpu::Buffer, u32),
+    skirt: Skirt,
     water: (wgpu::Buffer, u32),
     group: wgpu::BindGroup,
     refl_group: wgpu::BindGroup,
@@ -1812,8 +1820,24 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
     let land = crate::land::bake(id, &w, &look);
     // The land going on past the edge of the map.
-    let sk: Vec<TerrVertex> = land.rim.iter().map(|&(pos, nrm)| TerrVertex { pos, nrm }).collect();
-    let skirt = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("skirt"), contents: bytemuck::cast_slice(&sk), usage: wgpu::BufferUsages::VERTEX }), sk.len() as u32);
+    let (cells, flat) = land.rim.split_at(land.rim.len() - 24);
+    let side = |t: &[([f32; 4], [f32; 4])]| {
+        let mid = |k: usize| t.iter().map(|v| v.0[k]).sum::<f32>() / 3.0;
+        [mid(0) > half, mid(0) < -half, mid(2) > half].iter().position(|&s| s).unwrap_or(3)
+    };
+    let (mut sk, mut sides): (Vec<TerrVertex>, Vec<_>) = Default::default();
+    for s in 0..4 {
+        let from = sk.len();
+        sk.extend(cells.chunks_exact(3).filter(|t| side(t) == s).flatten().map(|&(pos, nrm)| TerrVertex { pos, nrm }));
+        let at = |v: &TerrVertex| Vec3::new(v.pos[0], v.pos[1], v.pos[2]);
+        let (lo, hi) = sk[from..].iter().fold((Vec3::MAX, Vec3::MIN), |a, v| (a.0.min(at(v)), a.1.max(at(v))));
+        if from < sk.len() {
+            sides.push((from as u32..sk.len() as u32, cull::Bounds { c: (lo + hi) * 0.5, h: (hi - lo) * 0.5, r: 1.0 }));
+        }
+    }
+    let end = sk.len() as u32;
+    sk.extend(flat.iter().map(|&(pos, nrm)| TerrVertex { pos, nrm }));
+    let skirt = Skirt { buf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("skirt"), contents: bytemuck::cast_slice(&sk), usage: wgpu::BufferUsages::VERTEX }), sides, flat: end..sk.len() as u32 };
     let ws = half * if w.sea { 8.0 } else { 2.0 } / 2.0;
     let wv: Vec<[f32; 4]> = [(-ws, -ws), (-ws, ws), (ws, -ws), (ws, -ws), (-ws, ws), (ws, ws)].iter().map(|(x, z)| [*x, 0.04, *z, 0.0]).collect();
     let water = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water"), contents: bytemuck::cast_slice(&wv), usage: wgpu::BufferUsages::VERTEX }), 6);
@@ -2463,6 +2487,16 @@ fn draw_terrain(pass: &mut wgpu::RenderPass<'_>, map: &MapRes, runs: &[(u32, u32
     }
 }
 
+/// The sides of the skirt that `masks` puts in pass `k`.
+fn draw_skirt(pass: &mut wgpu::RenderPass<'_>, skirt: &Skirt, masks: &[u8], k: usize, id: meter::Pass) {
+    pass.set_vertex_buffer(0, skirt.buf.slice(..));
+    let seen = skirt.sides.iter().zip(masks).filter(|(_, m)| *m & 1 << k != 0).map(|(s, _)| &s.0);
+    for r in seen.chain([&skirt.flat]) {
+        pass.draw(r.clone(), 0..1);
+        meter::fixed(id, r.len() as u64 / 3);
+    }
+}
+
 impl CallbackTrait for Frame {
     fn prepare(
         &self,
@@ -2623,6 +2657,7 @@ impl CallbackTrait for Frame {
         if !refl_on {
             views.no_reflection();
         }
+        let rim: Vec<u8> = map.skirt.sides.iter().map(|s| views.passes(&s.1, 0.0)).collect();
         if grass_on {
             map.lawn.list(self.camera.target.x, self.camera.target.z, &map.live.splat_px, map.world.splat_size as usize, &views, &mut res.tufts);
             queue.write_buffer(&res.tufts.buf, 0, bytemuck::cast_slice(&res.tufts.ids));
@@ -2829,8 +2864,7 @@ impl CallbackTrait for Frame {
             }
             rpass.set_pipeline(&res.refl_terrain_pipe);
             draw_terrain(&mut rpass, map, &lists.terrain[cull::REFL], meter::Pass::Refl);
-            rpass.set_vertex_buffer(0, map.skirt.0.slice(..));
-            rpass.draw(0..map.skirt.1, 0..1);
+            draw_skirt(&mut rpass, &map.skirt, &rim, cull::REFL, meter::Pass::Refl);
             if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
                 rpass.set_pipeline(&res.refl_fx_pipe);
                 rpass.set_bind_group(0, &map.refl_fx_group, &[]);
@@ -2889,8 +2923,7 @@ impl CallbackTrait for Frame {
         }
         pass.set_pipeline(&res.terrain_pipe);
         draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
-        pass.set_vertex_buffer(0, map.skirt.0.slice(..));
-        pass.draw(0..map.skirt.1, 0..1);
+        draw_skirt(&mut pass, &map.skirt, &rim, cull::MAIN, meter::Pass::Main);
         if grass_on {
             pass.set_pipeline(&res.grass_pipe);
             pass.set_vertex_buffer(0, res.grass_vb.slice(..));

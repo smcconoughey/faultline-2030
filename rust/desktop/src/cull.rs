@@ -152,7 +152,7 @@ impl<'a> Views<'a> {
     }
     /// Passes that draw `b`, a bit each. `size`: its widest extent, if small
     /// things may be left out of a shadow map too coarse to show them.
-    fn passes(&self, b: &Bounds, size: f32) -> u8 {
+    pub fn passes(&self, b: &Bounds, size: f32) -> u8 {
         if crate::meter::full() {
             return 1 << MAIN | u8::from(self.refl.is_some()) << REFL | u8::from(self.near.is_some()) << NEAR | u8::from(self.far.is_some()) << FAR;
         }
