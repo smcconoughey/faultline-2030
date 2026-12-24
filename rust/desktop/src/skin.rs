@@ -48,11 +48,6 @@ impl Kit {
     }
 }
 
-/// Factions that still have the plain screen only.
-pub fn plain() -> impl Iterator<Item = &'static str> {
-    NATIONS.iter().filter(|n| !kits::KITS.iter().any(|k| k.name == n.1)).map(|n| n.0)
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Meter {
     Lamps,
