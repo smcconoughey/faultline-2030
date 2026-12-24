@@ -58,8 +58,10 @@ export function aiStep(G, pl) {
   }
 
   /* construction */
-  for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move'); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
-  const idle = builders.filter(e => e.o.t === 'idle'); A.save = 0;
+  /* Mending under fire can go on forever: a builder at it is free for better. */
+  const mending = e => { const b = e.o.t === 'repair' && G.byId.get(e.o.tgt); return b && b.hitT > 0 && G.t - b.hitT < 5; };
+  for (const s of sites) if (!builders.some(e => e.o.tgt === s.id)) { const e = builders.find(e => e.o.t === 'idle' || e.o.t === 'move' || mending(e)); if (e) cmd({ k: 'work', ids: [e.id], tgt: s.id }); }
+  const idle = builders.filter(e => e.o.t === 'idle' || mending(e)); A.save = 0;
   if (idle.length && sites.length < (D.prod > 1 ? 2 : 1)) {
     let want = null; const need = {};
     if (!have.hq) want = 'hq';
@@ -88,7 +90,7 @@ export function aiStep(G, pl) {
         if (spot && cmd({ k: 'build', ids: [idle[0].id], bid: dd.id, x: spot[0], z: spot[1] }) && !A.bo.includes(want)) A.extra++;
       }
     }
-  } else if (idle.length) { const b = pl.blds.find(b => b.done && b.hp < b.maxHp * .6 && !builders.some(e => e.o.tgt === b.id)); if (b) cmd({ k: 'work', ids: [idle[0].id], tgt: b.id }); }
+  } else { const e = idle.find(e => e.o.t === 'idle'), b = e && pl.blds.find(b => b.done && b.hp < b.maxHp * .6 && !builders.some(e => e.o.tgt === b.id)); if (b) cmd({ k: 'work', ids: [e.id], tgt: b.id }); }
 
   /* economy units */
   if (hq && hq.q.length < 2) {

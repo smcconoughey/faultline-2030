@@ -894,8 +894,7 @@ impl LanHost {
     pub fn set_host_name(&mut self, name: &str) {
         self.host_name = clean_name(name);
         if !self.peers.is_empty() {
-            let roster = self.roster();
-            self.broadcast(json!({"type":"roster","roster":roster,"colors":self.colors}));
+            self.send_roster();
         }
     }
     /// The seats as set up (factions, generals, teams, computer seats).
@@ -1575,6 +1574,16 @@ impl LanHost {
                     self.queue(index, json!({"type":"error","reason":reason,"recoverable":true}));
                 }
             }
+            Some("pick-name") => {
+                if !self.spend_token(index) {
+                    self.queue(index, json!({"type":"error","reason":"rate-limited","recoverable":true}));
+                    return;
+                }
+                if !self.started {
+                    self.peers[index].name = clean_name(value["name"].as_str().unwrap_or(""));
+                    self.send_roster();
+                }
+            }
             Some("pick-start") => {
                 let tokens = &mut self.peers[index].tokens;
                 if *tokens < 1.0 {
@@ -1618,6 +1627,21 @@ impl LanHost {
         }
     }
 
+    /// Take one request from a guest's allowance; false when it is used up.
+    fn spend_token(&mut self, index: usize) -> bool {
+        let peer = &mut self.peers[index];
+        let now = Instant::now();
+        peer.tokens = (peer.tokens
+            + now.duration_since(peer.refilled).as_secs_f64() * COMMAND_RATE)
+            .min(COMMAND_BURST);
+        peer.refilled = now;
+        let ok = peer.tokens >= 1.0;
+        if ok {
+            peer.tokens -= 1.0;
+        }
+        ok
+    }
+
     fn handle_command(&mut self, index: usize, player: usize, value: &Value) {
         let Some(command) = value.get("command").and_then(parse_command) else {
             self.queue(
@@ -1629,20 +1653,7 @@ impl LanHost {
         let reject = |host: &mut Self, reason: &str, sequence: Value| {
             host.queue(index, json!({"type":"error","reason":reason,"sequence":sequence,"expected_sequence":host.next_sequence[player],"recoverable":true}));
         };
-        let allowed = {
-            let peer = &mut self.peers[index];
-            let now = Instant::now();
-            peer.tokens = (peer.tokens
-                + now.duration_since(peer.refilled).as_secs_f64() * COMMAND_RATE)
-                .min(COMMAND_BURST);
-            peer.refilled = now;
-            let ok = peer.tokens >= 1.0;
-            if ok {
-                peer.tokens -= 1.0;
-            }
-            ok
-        };
-        if !allowed {
+        if !self.spend_token(index) {
             reject(self, "rate-limited", value["sequence"].clone());
             return;
         }
@@ -2079,8 +2090,9 @@ impl Drop for LanHost {
 }
 
 fn clean_name(name: &str) -> String {
-    let name: String = name.chars().filter(|c| !c.is_control()).take(24).collect();
-    if name.trim().is_empty() {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name: String = name.trim().chars().take(24).collect();
+    if name.is_empty() {
         "Commander".into()
     } else {
         name
@@ -2657,6 +2669,20 @@ impl LanClient {
             return Err("the match has already started".into());
         }
         self.enqueue(json!({"type":"lobby-ready","ready":ready}));
+        Ok(())
+    }
+    /// Change our name in the lobby. Everyone hears it from the host, and a
+    /// reconnect uses it too.
+    pub fn set_name(&mut self, name: &str) -> Result<(), String> {
+        if self.observer {
+            return Err("observers have no seat to name".into());
+        }
+        if self.started || self.game.tick > 0 || self.disconnected || self.link.is_none() {
+            return Err("the match has already started".into());
+        }
+        self.name = clean_name(name);
+        self.names.insert(self.player, self.name.clone());
+        self.enqueue(json!({"type":"pick-name","name":self.name}));
         Ok(())
     }
     /// Ask to begin at map start `start` (0-based). A start another person
