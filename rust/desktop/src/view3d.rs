@@ -203,6 +203,8 @@ pub struct Frame {
     pub plan: Arc<crate::bases::Plan>,
     /// Trenches and other digging seen so far.
     pub digs: Arc<crate::digs::Digs>,
+    /// What gives light on a night map.
+    pub night: crate::near::Scene,
 }
 
 #[repr(C)]
@@ -260,6 +262,8 @@ struct Globals {
     /// Which lights reach where (`cull::light_cells`).
     light_at: [f32; 4],
     light_in: [[u32; 4]; cull::CELLS * cull::CELLS / 4],
+    /// The near light picture: corner (x, z), texels a metre, texels across.
+    near: [f32; 4],
 }
 
 #[repr(C)]
@@ -1978,6 +1982,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         bank: look.bank,
         light_at: [0.0; 4],
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
+        near: [0.0; 4],
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
@@ -2247,11 +2252,6 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     let to_px = |v: f32| ((v + w.half) / (w.half * 2.0) * sp as f32).clamp(0.0, sp as f32 - 1.0) as usize;
     let mut dirty: Option<[f32; 4]> = None;
     let mut last = std::collections::BTreeMap::new();
-    if let Some(l) = &mut map.night {
-        for (s, _) in plan.log[live.sites..].iter().filter(|(s, _)| s.done) {
-            l.site(queue, s);
-        }
-    }
     for (s, area) in &plan.log[live.sites..] {
         trodden(&mut live.splat_px, w, s);
         let Some(a) = area else { continue };
@@ -2669,9 +2669,18 @@ impl CallbackTrait for Frame {
         let [jx, jy] = res.post.jitter();
         let vp_main = Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * vp_unjit;
 
+        let near = res.map.as_mut().and_then(|m| m.night.as_mut()).map(|l| {
+            let t = std::time::Instant::now();
+            let c = self.camera.footprint(0.0);
+            let view = [0, 1].map(|k| c.iter().map(|p| p[k]).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v))));
+            let at = l.frame(queue, &self.night, &self.plan, self.camera.target, [view[0].0, view[1].0, view[0].1, view[1].1], self.time);
+            meter::since(meter::Stage::Light, t);
+            at
+        });
         let map = res.map.as_ref().expect("built above");
         let mut grass_on = !low && map.has_grass;
         let mut gl = map.base;
+        gl.near = near.unwrap_or_default();
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();

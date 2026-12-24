@@ -43,6 +43,7 @@ struct G {
   bank: vec4<f32>,     // sea fog: middle x, z and half sizes (0 none)
   light_at: vec4<f32>, // which lights reach where: corner x, z, cells to the metre
   light_in: array<vec4<u32>, 64>,
+  near: vec4<f32>,     // near light picture: corner x, z, texels a metre, texels across
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -223,27 +224,55 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 fn dusk(c: vec3<f32>) -> vec3<f32> {
   return mix(c, vec3(lumi(c)) * vec3(0.95, 1.02, 0.92), 0.5 * g.fine.y);
 }
-// Street light at night, painted by night.rs: light on the left half, on the
-// right the way it comes from and the height of the ground.
+// Light at night, painted by night.rs: above, for the whole map, how bright on
+// the left half, on the right the way it comes from and the height of the ground.
+fn lamp_page(xz: vec2<f32>) -> vec2<f32> {
+  let n = 1.0 / g.misc.y;
+  return clamp(xz + 0.5 * n, vec2(0.5), vec2(n - 0.5)) / vec2(2.0 * n, n + g.near.w);
+}
+// Below, round the camera, the light of what moves, painted by near.rs: how
+// bright, and that times its hue and the way it comes from.
+fn near_page(xz: vec2<f32>) -> vec2<f32> {
+  let n = 1.0 / g.misc.y;
+  return (clamp((xz - g.near.xy) * g.near.z, vec2(0.5), vec2(g.near.w - 0.5)) + vec2(0.0, n)) / vec2(2.0 * n, n + g.near.w);
+}
+// From a fire over a lamp to daylight.
+fn near_hue(m: vec4<f32>) -> vec3<f32> {
+  let t = clamp(2.0 * m.y / max(m.x, 1e-4), 0.0, 2.0);
+  return mix(mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.78, 0.5), min(t, 1.0)), vec3(0.85, 0.92, 1.0), max(t - 1.0, 0.0));
+}
+// What a surface gives back of light from l; `round` of it comes from all about.
+fn lamp_on(l: vec3<f32>, round: f32, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, a2: f32) -> vec3<f32> {
+  let ndh = max(dot(n, normalize(l + v)), 0.0);
+  let dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  return diff / PI * mix(max(dot(n, l), 0.0), 1.0, round) + f0 * min(a2 / (PI * dd * dd), 6.0) * 0.16;
+}
 fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
   if (g.fine.y < 0.01) {
     return vec3(0.0);
   }
   // A wall is lit by what falls on the pavement before it.
-  let q = clamp((wp.xz + n.xz * 1.1) * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
-  let u = clamp(q.x, g.misc.y, 1.0 - g.misc.y) * 0.5;
-  let lamp = textureSampleLevel(t_drift, s_clamp, vec2(u, q.y), 0.0);
-  let e = lamp.rgb;
-  let d = textureSampleLevel(t_drift, s_clamp, vec2(u + 0.5, q.y), 0.0);
-  // Floodlit landmarks are lit from below to the top.
-  let high = max(wp.y - d.w - 4.5, 0.0);
-  let l = normalize(vec3(d.x, mix(d.y + 1e-3, -0.35, lamp.w * smoothstep(0.0, 5.0, high)), d.z));
-  let k = exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y;
-  let h = normalize(l + v);
+  let at = wp.xz + n.xz * 1.1;
+  let q = lamp_page(at);
+  let lamp = textureSampleLevel(t_drift, s_clamp, q, 0.0);
+  let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
+  let m = textureSampleLevel(t_drift, s_clamp, near_page(at), 0.0);
+  let tall = wp.y - d.w;
+  let high = max(tall - 4.5, 0.0);
   let a = max(rough * rough, 0.08);
-  let ndh = max(dot(n, h), 0.0);
-  let dd = ndh * ndh * (a * a - 1.0) + 1.0;
-  return e * k * (diff / PI * max(dot(n, l) * 0.8 + 0.2, 0.0) + f0 * min(a * a / (PI * dd * dd), 6.0) * 0.16);
+  // Below nothing it is the shadow of a vehicle, which lies on the ground.
+  let open = clamp(1.0 + min(m.x, 0.0) / max(lumi(lamp.rgb), 1e-3) * smoothstep(1.7, 0.5, tall), 0.0, 1.0);
+  // Floodlit landmarks are lit from below to the top.
+  let way = vec3(d.x, mix(d.y + 1e-3, -0.35, lamp.w * smoothstep(0.0, 5.0, high)), d.z);
+  let one = length(way);
+  var c = lamp.rgb * (open * exp(-high * mix(0.32, 0.055, lamp.w))) * lamp_on(way / one, mix(0.5, 0.1, min(one, 1.0)), n, v, diff, f0, a * a);
+  if (m.x > 0.0) {
+    let f = m.zw / m.x;
+    let l = normalize(vec3(f.x, sqrt(max(1.0 - dot(f, f), 0.02)), f.y));
+    // The glow of a fire climbs the houses round it.
+    c += near_hue(m) * (m.x * exp(-high * mix(0.1, 0.32, min(2.0 * m.y / m.x, 1.0)))) * lamp_on(l, 0.12, n, v, diff, f0, a * a);
+  }
+  return c * g.fine.y;
 }
 
 // The lights that reach a place, a bit for each (cull.rs).
@@ -1557,7 +1586,7 @@ struct FxV {
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
 // shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column (or
 // water thrown up), 17 jet of flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc,
-// 22 headlights on the ground.
+// 22 shade under what stands on the ground.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1605,7 +1634,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let seed = select(fract(side.w), side.w, weather);
   let front = (kind > 10.5 && kind < 11.5) || (kind > 19.5 && kind < 20.5);
   let rotor = kind > 20.5 && kind < 21.5;
-  let beams = kind > 21.5;
+  let shade_under = kind > 21.5 && kind < 22.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
@@ -1635,7 +1664,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     let gy = select(max(ctr.y, floor_y), floor_y, !front && abs(ctr.y - relief_h(ctr.xz)) < 0.8);
     wp = vec3(gx, gy, gz);
     is_ground_decal = true;
-  } else if (beams) {
+  } else if (shade_under) {
     let xz = ctr.xz + axis.xz * c.y + vec2(axis.z, -axis.x) / max(len, 1e-4) * s * c.x;
     wp = vec3(xz.x, max(relief_h(xz), 0.0) + 0.16, xz.y);
     is_ground_decal = true;
@@ -1774,13 +1803,16 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     }
   }
   if (g.fine.y > 0.0) {
-    // Street lamps light smoke too, up to about their own height.
-    let q = clamp(ctr.xz * g.misc.y + 0.5, vec2(g.misc.y), vec2(1.0 - g.misc.y)) * vec2(0.5, 1.0);
+    // Lamps and fires light smoke too, up to about their own height.
+    let q = lamp_page(ctr.xz);
     let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
     let lamp = textureSampleLevel(t_drift, s_clamp, q, 0.0);
-    let e = lamp.rgb * (exp(-max(ctr.y - d.w - 4.5, 0.0) * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
-    acc += e;
-    way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g);
+    let m = textureSampleLevel(t_drift, s_clamp, near_page(ctr.xz), 0.0);
+    let high = max(ctr.y - d.w - 4.5, 0.0);
+    let e = lamp.rgb * (exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
+    let f = near_hue(m) * (max(m.x, 0.0) * exp(-high * 0.16) * g.fine.y * 0.55);
+    acc += e + f;
+    way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g) + vec3(m.z, 0.5 * m.x, m.w) / max(m.x, 1e-3) * (f.r + f.g);
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
@@ -1968,7 +2000,7 @@ const ROTOR_SHOWS = 3.0;
 const FAN = 0.3;
 
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
-  if (i.kind > 22.5) {
+  if (i.kind > 21.5 && i.kind < 22.5) {
     // Shade under a hull or round a wall: a box with soft sides.
     let e = smoothstep(vec2(0.0), i.fxm.xy, 1.0 - abs(i.uv));
     return vec4(0.0, 0.0, 0.0, e.x * e.y * i.col.a);
@@ -2136,14 +2168,7 @@ const FAN = 0.3;
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
   }
-  if (i.kind > 21.5) {
-    // Two headlights as one soft pool, wider further out.
-    let y = i.uv.y * 0.5 + 0.5;
-    let e = i.uv.x / mix(0.34, 0.6, y);
-    let b = exp(-e * e * 2.4) * smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.12, 1.0, y)) * (1.0 - smoothstep(0.75, 1.0, abs(i.uv.x)));
-    return vec4(i.col.rgb * b * i.fog_k, 0.0);
-  }
-  if (i.kind > 20.5) {
+  if (i.kind > 20.5 && i.kind < 21.5) {
     return rotor_disc(i);
   }
   if (i.kind > 19.5) {

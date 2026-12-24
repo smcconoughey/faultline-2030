@@ -76,6 +76,8 @@ pub struct WorldCache {
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// Where ships and aircraft carry their lights, by model.
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
+    /// Where base buildings are lit from after dark, by model.
+    fittings: std::collections::HashMap<usize, Arc<crate::night::Fittings>>,
     /// Boats and buoys lying in a night map's bay.
     moorings: Vec<crate::moorings::Mooring>,
     /// How each building model goes up, those being taken down, those brought
@@ -1117,7 +1119,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ => None,
         })
         .collect();
-    let mut floods = Vec::new();
+    let mut scene = crate::near::Scene::default();
     for e in g.entities.values().filter(|e| e.inside.is_none()) {
         let building = e.kind == EntityKind::Building;
         let own_team = g.players.get(e.owner).is_some_and(|p| p.team == team);
@@ -1391,6 +1393,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.team[3] += 2000.0 * (n + 1) as f32;
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
+        // What the map comes with is lit already.
+        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot") {
+            let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi)));
+            if let Some(p) = fit.door {
+                m.world.fx.dot(base.transform_point3(p), [1.0, 0.8, 0.52], 0.45);
+            }
+            scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
+        }
         if building && e.construction.is_none() {
             m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
         }
@@ -1419,7 +1429,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
             if !fogged || g.sees(team, e) {
                 if dark {
-                    floods.extend(plan.flood(&base, k, &mut m.world.fx));
+                    scene.glows.extend(plan.flood(&base, k, e.id, &mut m.world.fx));
                 }
                 if let Some(&(bx, bz)) = crews.get(&e.id).filter(|b| (b.0 - x).hypot(b.1 - z) < model.radius + 6.0) {
                     let by = Vec3::new(bx, y, bz);
@@ -1527,8 +1537,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             draws[at].inst.team[3] = k * 6.6 - 0.2;
         }
         if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
-            let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
-            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, crate::fx::PARKED + (1.0 - crate::fx::PARKED) * moving.min(1.0));
+            let foot = if model.foot[2] > 0.0 { model.foot } else { [model.radius * 0.5, -model.radius * 0.8, model.radius * 0.8] };
+            scene.vehicle(e.id, Vec3::new(x + jx, gy, z + jz), Vec3::new(rot.sin(), 0.0, rot.cos()), foot.map(|f| f * scale), model.top * scale, moving);
         }
         // Submarines and one-way drones run dark.
         if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
@@ -1536,6 +1546,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let nav = m.world.nav.entry(mi).or_insert_with(|| crate::navlights::Nav::of(models, mi, ship, ship && r > 2.6));
             if ship {
                 nav.ship(&mut m.world.fx, &base);
+                scene.ship(e.id, Vec3::new(x, 0.0, z), Vec3::new(rot.sin(), 0.0, rot.cos()), model.radius * scale);
             } else {
                 nav.aircraft(&mut m.world.fx, &base, mk == "drone" && r < 1.2, e.id as u32, time);
             }
@@ -1931,12 +1942,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
     let heat = m.world.fx.heat_plumes(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
-    let mut lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
-    // The nearest building sites are lit whatever else burns.
-    let far = |l: &([f32; 4], [f32; 4])| (l.0[0] - m.cam.x).hypot(l.0[2] - m.cam.z);
-    floods.sort_by(|a, b| far(a).total_cmp(&far(b)));
-    floods.truncate(4);
-    lights.splice(0..0, floods);
+    let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
+    if dark {
+        m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
+    }
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu && !crate::strikes::dev::blind(), &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(
@@ -1960,6 +1969,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 ground: Some(m.world.ground_of(g)),
                 plan: m.world.plan.clone(),
                 digs: m.world.digs.clone(),
+                night: scene,
             },
         )));
     } else {

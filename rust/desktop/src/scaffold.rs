@@ -236,7 +236,7 @@ impl Plan {
     }
 
     /// The lamps over the deck after dark, and the light they shed.
-    pub fn flood(&self, base: &Mat4, k: f32, fx: &mut Fx) -> Option<([f32; 4], [f32; 4])> {
+    pub fn flood(&self, base: &Mat4, k: f32, id: u32, fx: &mut Fx) -> Option<crate::near::Glow> {
         let b = self.tallest()?;
         let on = ease(0.02, 0.08, k) * (1.0 - ease(0.9, 0.98, k));
         let up = self.reached(k).min(b.top);
@@ -248,8 +248,8 @@ impl Plan {
         }
         let mid = base.transform_point3(Vec3::new((b.x.0 + b.x.1) * 0.5, up + 3.2, (b.z.0 + b.z.1) * 0.5));
         let r = 8.0 + (b.x.1 - b.x.0).max(b.z.1 - b.z.0) * 0.6;
-        let much = 4.0 * on;
-        (on > 0.0).then_some(([mid.x, mid.y, mid.z, r], [much, much * 0.9, much * 0.7, much]))
+        let high = 3.0 + b.top * 0.5;
+        (on > 0.0).then_some(crate::near::Glow { key: u64::from(id) << 2 | 1 << 42, p: Vec3::new(mid.x, high, mid.z), way: Vec3::ZERO, hue: crate::near::LAMP, k: 1.6 * on, r })
     }
 
     /// Where along the edge of the work the builder at `by` stands to it.
