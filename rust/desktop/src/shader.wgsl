@@ -505,6 +505,8 @@ fn lumi(c: vec3<f32>) -> f32 {
 // Tone mapping, sRGB conversion and map colour grade run once in post.wgsl.
 // A bank of sea fog lying on the water, coming in on the wind: tall things
 // stand out of it, and it stays thin enough to see a ship through.
+// How thick it may get: thinner over ships, whose colours must still show.
+var<private> fog_most: f32 = 0.62;
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
   let under = top - wp.y;
@@ -521,7 +523,7 @@ fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let k = 1.0 - exp(-run * (under / top) * thick * 0.13);
   // Moonlight on its folds.
   let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.75, 1.15, puff);
-  return mix(c, col, min(k, 0.62));
+  return mix(c, col, min(k, fog_most));
 }
 
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
@@ -1022,6 +1024,7 @@ struct ModelOut {
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the paint is dark: a green hull on grass.
   c *= select(1.0, 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1), mode < 0.5);
+  fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
