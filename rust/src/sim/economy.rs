@@ -274,7 +274,8 @@ impl Game {
             }
         }
         let v = &mut self.vp;
-        v.goal = (total * VP_PER).max(600);
+        // Only the lead over the second counts, and split more ways it is smaller.
+        v.goal = (total * VP_PER * 2 / (teams.len() as i64).clamp(2, 5)).max(600);
         v.total = total;
         v.held = held.clone();
         v.contested = contested;
