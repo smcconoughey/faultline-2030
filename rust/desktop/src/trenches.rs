@@ -267,6 +267,8 @@ fn cap() -> Mesh {
     for k in 0..8 {
         m.tri(Vec3::new(0.0, -0.97, 0.0), at(k, 1.0, -0.97), at(k + 1, 1.0, -0.97), FLOOR);
     }
+    // Back under the run, which ends on a slant.
+    m.quad(Vec3::new(-1.0, -0.97, -0.8), Vec3::new(-1.0, -0.97, 0.0), Vec3::new(1.0, -0.97, 0.0), Vec3::new(1.0, -0.97, -0.8), FLOOR, 240, 0);
     m
 }
 
