@@ -70,6 +70,8 @@ pub struct WorldCache {
     pub hover: Option<EntityId>,
     /// What each unit's class badge shows.
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
+    /// Where ships and aircraft carry their lights, by model.
+    nav: std::collections::HashMap<usize, crate::navlights::Nav>,
     /// The match's ground as last handed to the renderer.
     terrain3d: Option<Arc<crate::ground::Ground>>,
     last_click: Option<(Instant, String)>,
@@ -660,7 +662,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                     let feet = Vec3::new(bx, ground(g, bx, bz), bz);
                     let from = m.world.views.get(&by).and_then(|v| v.muzzle).unwrap_or(feet + Vec3::Y * 2.2);
-                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: false });
+                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z) });
                 }
                 m.world.fx.intercept(burst);
             }
@@ -1024,6 +1026,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // What lies loose on this map's ground, and its colours when kicked up.
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
+    m.world.fx.night = dark;
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {
@@ -1434,7 +1437,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
             let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
-            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, if moving > 0.05 { 1.0 } else { 0.55 });
+            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, 0.35 + 0.65 * moving.min(1.0));
+        }
+        // Submarines and one-way drones run dark.
+        if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
+            let r = def.map_or(1.0, |d| cat::n(d, "r"));
+            let nav = m.world.nav.entry(mi).or_insert_with(|| crate::navlights::Nav::of(models, mi, ship, ship && r > 2.6));
+            if ship {
+                nav.ship(&mut m.world.fx, &base);
+            } else {
+                nav.aircraft(&mut m.world.fx, &base, mk == "drone" && r < 1.2, e.id as u32, time);
+            }
         }
         if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
             // Loose ground remembers who crossed it: two ruts under a

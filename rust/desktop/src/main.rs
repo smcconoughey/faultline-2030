@@ -45,6 +45,7 @@ mod looks;
 mod menu;
 mod meter;
 mod night;
+mod navlights;
 mod observe;
 mod replays;
 mod rotor;
@@ -1234,6 +1235,10 @@ impl App {
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
+                                // FL_DUEL_CASH=1: enough money for a long list.
+                                if std::env::var_os("FL_DUEL_CASH").is_some() {
+                                    g.players[side].credits += 200_000;
+                                }
                                 for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
                                     let x = (k as i32 % wide - wide / 2) * step;
                                     let dir = if side == 0 { -1 } else { 1 };
