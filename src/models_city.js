@@ -7,7 +7,7 @@ import { flag } from './models_bld.js';
    Front on +z, y up. Windows are single panes, a third of them lit: at night they are the light. The desktop draws a room
    behind each pane on a grid of 1.55 x 2.65 m starting at y = .35, so floors and windows follow that grid. */
 const FH = 2.65, F0 = .35, PW = 1.55;
-const GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], LAMP = [0xffd49a, 0, 0, 0, .8, .4], RED = [0xff3a20, 0, 0, 0, .9, .4], SKY = [0x8a6c3e, 0, 0, 0, .1, .35], DIM = [0x3c4850, 0, 0, .1, 0, .3], IRON = 0x3a3d40, STEEL = 0x7c8388;
+const GL = 'g', LIT = [0xffdc98, 0, 0, 0, .42, .4], LAMP = [0xffd49a, 0, 0, 0, .8, .4], RED = [0xff3a20, 0, 0, 0, .9, .4], SKY = [0x7a6242, 0, 0, 0, .07, .35], DIM = [0x3c4850, 0, 0, .1, 0, .3], IRON = 0x3a3d40, STEEL = 0x7c8388;
 /* letters as strokes: [x, y, x, y] in a unit box */
 const GLYPH = { H: [[0, 0, 0, 1], [1, 0, 1, 1], [0, .5, 1, .5]], O: [[0, 0, 0, 1], [1, 0, 1, 1], [0, 0, 1, 0], [0, 1, 1, 1]], T: [[.5, 0, .5, 1], [0, 1, 1, 1]], E: [[0, 0, 0, 1], [0, 0, 1, 0], [0, .5, .8, .5], [0, 1, 1, 1]], L: [[0, 0, 0, 1], [0, 0, 1, 0]], C: [[0, 0, 0, 1], [0, 0, 1, 0], [0, 1, 1, 1]], A: [[0, 0, 0, 1], [1, 0, 1, 1], [0, 1, 1, 1], [0, .5, 1, .5]], F: [[0, 0, 0, 1], [0, .5, .8, .5], [0, 1, 1, 1]], R: [[0, 0, 0, 1], [0, 1, 1, 1], [1, .5, 1, 1], [0, .5, 1, .5], [.4, .5, 1, 0]], B: [[0, 0, 0, 1], [0, 0, 1, 0], [0, .5, 1, .5], [0, 1, .9, 1], [1, 0, 1, .5], [.9, .5, .9, 1]] };
 const TAR = 0x5d5e60, GRAVEL = 0x77746c, STONE = 0x8a867c;
@@ -286,13 +286,13 @@ function high2(K, v) {
     for (let j = 1; j < nf + 1; j += 3) G.prism(grow(o, .14), F0 + j * FH - .16, F0 + j * FH + .12, ALU);
     /* glass wedge on top, with the plant deck lit behind it */
     const hy = z => H + .7 + (5.4 - z) * .2, T = o.map(([x, z]) => [x, hy(z), z]), n = o.length; G.polys(o.map((p, i) => { const q = o[(i + 1) % n]; return [[p[0], H, p[1]], [q[0], H, q[1]], [q[0], hy(q[1]), q[1]], [p[0], hy(p[1]), p[1]]]; }), [0x24343f, 0, 0, .9, 0, .2]);
-    G.poly(T, 0x4a5259); for (let j = 0; j < 4; j++) { const a = 4.1 - j * 2.1, c = a - 1.75, k = j === 0 || j === 3 ? 3.4 : 4.6; G.poly([[-k, hy(a) + .05, a], [k, hy(a) + .05, a], [k, hy(c) + .05, c], [-k, hy(c) + .05, c]], j === 2 ? [0x7c8a90, 0, 0, 0, .06, .35] : DIM); } for (const u of [-1.55, 1.55]) G.poly([[u - .09, hy(4.4) + .1, 4.4], [u + .09, hy(4.4) + .1, 4.4], [u + .09, hy(-4.4) + .1, -4.4], [u - .09, hy(-4.4) + .1, -4.4]], ALU);
+    G.poly(T, 0x4a5259); for (let j = 0; j < 4; j++) { const a = 4.1 - j * 2.1, c = a - 1.75, k = j === 0 || j === 3 ? 3.4 : 4.6; G.poly([[-k, hy(a) + .05, a], [k, hy(a) + .05, a], [k, hy(c) + .05, c], [-k, hy(c) + .05, c]], j === 2 ? [0x4d5c64, 0, 0, 0, .05, .3] : DIM); } for (const u of [-1.55, 1.55]) G.poly([[u - .09, hy(4.4) + .1, 4.4], [u + .09, hy(4.4) + .1, 4.4], [u + .09, hy(-4.4) + .1, -4.4], [u - .09, hy(-4.4) + .1, -4.4]], ALU);
     sides(G, o).forEach(({ F, L }) => F.trim(.14, H, .1, -L / 2, 0, ALU)); K.beacon(G, 0, hy(-5) - .1, -5, .8);
   } else if (v === 1) {
     const N = 12, q = Array.from({ length: N }, (_, i) => { const a = (i - .5) * TAU / N; return [Math.sin(a) * 5.7, Math.cos(a) * 5.7]; }), nf = 6, H = F0 + (nf + 1) * FH;
     G.prism(q, 0, H, SEAG, { top: null }); glaze(K, G, q, F0 + FH, nf, { ...P, h: 1.75, w: 1.3, n: () => 2 }); for (let j = 1; j <= nf + 1; j++) G.prism(grow(q, .1), F0 + j * FH - .3, F0 + j * FH + .1, 0xa49c90, { top: null }); K.roof(G, q, H - .1, .8, SEAG, 0xa49c90); G.prism(q, H, H + .7, 0xa49c90, { top: null });
     sides(G, q).forEach(({ F, L }, i) => { for (const u of row(2, 1.35)) F.pane(u, .4, 1.15, 2.0, .04, i < 2 || i > 9 ? LIT : K.pick(.4)); if (i < 2 || i > 9) F.trim(L + .1, .2, .28, 0, 2.55, ALU); });
-    plant(K, G, H - .1, 4.6, 3.4, 0x8a8d8c); G.prism(ring(4.7, 3.5), H + 1.45, H + 1.7, [0x58c8d8, 0, 0, 0, .8, .4], { top: null });
+    plant(K, G, H - .1, 4.6, 3.4, 0x8a8d8c); K.crown(G, ring(4.5, 3.3), H + 1.82, [0x58c8d8, 0, 0, 0, .7, .4], .14);
   } else if (v === 2) {
     /* one smooth skin that leans in as it rises */
     const nf = 6, H = F0 + (nf + 1) * FH, o = j => { const w = 11.0 - .06 * j * j; return cut(w, w, 2.5 + .02 * j * j); }, ring3 = (q, y) => q.map(([x, z]) => [x, y, z]), mix = (a, c, t) => a.map((x, k) => x + (c[k] - x) * t);
@@ -474,7 +474,7 @@ function sutro(K) {
 function ggTower() {
   const b = new MB(0x3a3a3a, .02), K = kit(b, 0, 81), { G } = K, C = ORANGE, D = shade(C, .8), LT = shade(C, 1.1), Z = 6.9, st = [[1.6, 8.6, 2.6, 3.5], [8.6, 15.4, 2.4, 3.1], [15.4, 21.6, 2.2, 2.75], [21.6, 27.2, 2.0, 2.4], [27.2, 29.4, 1.8, 2.1]];
   /* pier */
-  const ov = (a, c) => Array.from({ length: 16 }, (_, i) => { const t = (i - .5) * TAU / 16; return [Math.sin(t) * a, Math.cos(t) * c]; }); G.prism(ov(4.6, 11.4), -6, .9, PIER, { top: shade(PIER, .9) }); G.prism(ov(4.72, 11.52), .25, .55, SAFE, { top: null }); for (const g of [-1, 1]) G.prism(ring(4.6, 3.8, 0, g * Z), .9, 1.6, PIER);
+  const ov = (a, c) => Array.from({ length: 16 }, (_, i) => { const t = (i - .5) * TAU / 16; return [Math.sin(t) * a, Math.cos(t) * c]; }); G.prism(ov(5.1, 11.9), -6, -.3, PIER, { top: null }); G.prism(ov(5.1, 11.9), -.3, .9, PIER, { to: ov(4.1, 10.9), top: shade(PIER, .9) }); for (const g of [-1, 1]) G.prism(ring(4.7, 3.9, 0, g * Z), .9, 1.6, PIER, { to: ring(3.7, 3.4, 0, g * Z) });
   for (const g of [-1, 1]) for (const [y0, y1, w, d] of st) {
     const o = cut(d, w, .32), L = G.sub(0, 0, g * Z); L.prism(o, y0, y1, C, { top: LT }); L.prism(grow(o, .1), y1 - .35, y1 - .12, LT, { top: LT });
     /* cells: raised ribs up every face */
@@ -482,22 +482,22 @@ function ggTower() {
   }
   /* struts: fluted panel, stepped brackets below, warm light on them */
   for (const [y, h, w, d] of [[7.5, 2.1, 2.4, 2.6], [14.2, 1.9, 2.2, 2.35], [20.5, 1.8, 2.0, 2.1], [26.2, 1.8, 1.8, 1.8]]) {
-    const s = 2 * (Z - w / 2) + .1; for (const g of [0, 1]) { const F = G.sub(0, 0, 0, g ? -HP : HP).sub(0, 0, d / 2 - .25); F.trim(s, h, .06, 0, y, C, { n: -.06 }); for (const u of row(9, s / 9.6)) F.trim(.42, h - .5, .12, u, y + .25, u ? C : LT); F.trim(s, .24, .2, 0, y + h - .1, LT); F.trim(s, .2, .16, 0, y - .1, LT); for (const e of [-1, 1]) for (const [q, k] of [[.55, 1.5], [1.15, .85], [1.7, .4]]) F.trim(.62, k, .14, e * (s / 2 - q + .28), y - k, C); F.pane(0, y + h + .16, s - 1, .06, .1, LAMP); }
+    const s = 2 * (Z - w / 2) + .1; for (const g of [0, 1]) { const F = G.sub(0, 0, 0, g ? -HP : HP).sub(0, 0, d / 2 - .25); F.trim(s, h, .06, 0, y, C, { n: -.06 }); for (const u of row(9, s / 9.6)) F.trim(.42, h - .5, .12, u, y + .25, u ? C : LT); F.trim(s, .24, .2, 0, y + h - .1, LT); F.trim(s, .2, .16, 0, y - .1, LT); for (const e of [-1, 1]) for (const [q, k] of [[.55, 1.5], [1.15, .85], [1.7, .4]]) F.trim(.62, k, .14, e * (s / 2 - q + .28), y - k, C); F.pane(0, y + h - .02, s - 1, .13, .22, LAMP); }
     G.block(d - .5, .1, s, 0, y + h, 0, LT); G.polys([[[d / 2 - .25, y, -s / 2], [d / 2 - .25, y, s / 2], [-d / 2 + .25, y, s / 2], [-d / 2 + .25, y, -s / 2]]], D);
   }
   /* saddles and lamps */
-  for (const g of [-1, 1]) { G.prism(ring(2.6, 1.1, 0, g * Z), 29.4, 30, D, { to: ring(1.2, .8, 0, g * Z) }); G.block(.36, .42, .36, 0, 30, g * Z, RED); for (const e of [-1, 1]) { const S = G.sub(e * 2.6, 1.6, g * Z, e > 0 ? -HP : HP); S.poly([[-.4, .05, .3], [.4, .05, .3], [.4, .45, .05], [-.4, .45, .05]], FLOOD); } }
+  for (const g of [-1, 1]) { G.prism(ring(2.6, 1.1, 0, g * Z), 29.4, 30, D, { to: ring(1.2, .8, 0, g * Z) }); G.block(.36, .42, .36, 0, 30, g * Z, RED); for (const e of [-1, 1]) { const S = G.sub(e * 2.9, .92, g * Z, e > 0 ? -HP : HP); S.poly([[-.4, .05, .3], [.4, .05, .3], [.4, .45, .05], [-.4, .45, .05]], FLOOD); } }
   return b.build();
 }
 /* Bay Bridge: plain grey legs joined by crossed bracing */
 function bayTower() {
   const b = new MB(0x3a3a3a, .02), K = kit(b, 0, 82), { G } = K, C = GREY, D = shade(C, .78), LT = shade(C, 1.1), H = 25.4, zc = y => 6.55 - .35 * y / H, lv = [7.4, 13.4, 19.2, 24.6];
-  G.prism(ring(6.4, 17.6), -6, .5, PIER, { top: shade(PIER, .9) }); G.prism(ring(6.6, 17.8), .05, .3, 0x4a4642, { top: null }); G.prism(ring(4.6, 16.4), .5, 1.3, PIER);
+  G.prism(ring(6.8, 18), -6, -.3, PIER, { top: null }); G.prism(ring(6.8, 18), -.3, .5, PIER, { to: ring(6, 17.2), top: shade(PIER, .9) }); G.prism(ring(4.8, 16.6), .5, 1.3, PIER, { to: ring(4, 15.8) });
   for (const g of [-1, 1]) {
     const o = (y, k = 1) => ring(2.2 * k, 1.5 * k, 0, g * zc(y)); G.prism(o(1.3), 1.3, H, C, { to: o(H, .84), top: LT }); for (const y of [4.4, ...lv]) G.prism(grow(o(y, 1 - .16 * y / H), .1), y - .2, y + .2, LT, { top: LT });
     for (const e of [-1, 1]) { G.polys([e > 0 ? [[1.13, 1.4, g * zc(0) + .45], [1.13, 1.4, g * zc(0) - .45], [.96, H - .3, g * zc(H) - .36], [.96, H - .3, g * zc(H) + .36]] : [[-1.13, 1.4, g * zc(0) - .45], [-1.13, 1.4, g * zc(0) + .45], [-.96, H - .3, g * zc(H) + .36], [-.96, H - .3, g * zc(H) - .36]]], D); }
     G.prism(ring(2.5, 1.0, 0, g * zc(H)), H, 26, D, { to: ring(1.3, .8, 0, g * zc(H)) }); G.block(.34, .4, .34, 0, 26, g * zc(H), RED); G.block(.24, .26, .24, 1.2, 13.6, g * zc(13), RED);
-    for (const e of [-1, 1]) { const S = G.sub(e * 2.4, 1.3, g * 6.6, e > 0 ? -HP : HP); S.poly([[-.35, .05, .3], [.35, .05, .3], [.35, .4, .05], [-.35, .4, .05]], FLOOD); }
+    for (const e of [-1, 1]) { const S = G.sub(e * 2.7, .52, g * 6.6, e > 0 ? -HP : HP); S.poly([[-.35, .05, .3], [.35, .05, .3], [.35, .4, .05], [-.35, .4, .05]], FLOOD); }
   }
   for (const x of [-.72, .72]) {
     for (const y of lv) { beam(G, [x, y, -zc(y) + .4], [x, y, zc(y) - .4], [.34, .6], C); }
@@ -556,7 +556,7 @@ function port(b) {
   const z0 = Zb - 2.6, z1 = 13.4, by = top - .55;
   for (const s of [-1, 1]) { const g = G.sub(s * .78, 0, 0); g.block(.3, .72, z1 - z0, 0, by, (z0 + z1) / 2, ...PAINT); beam(G, [s * .5, 13.1, Zf - .9], [s * .78, by + .7, 11.6], .1, 0x8f9698); beam(G, [s * .5, 13.1, Zf - .9], [s * .78, by + .7, 7.6], .1, 0x8f9698); beam(G, [s * .5, 13.1, Zf - .9], [s * .78, by + .7, z0 + .5], .1, 0x8f9698); G.sub(s * 1.0, 0, 0).polys([[[-.18, by + .3, z1 - .4], [.18, by + .3, z1 - .4], [.18, by + .3, z0], [-.18, by + .3, z0]]], 0x6c7376); }
   for (let i = 0; i < 8; i++) { const z = z0 + .3 + (z1 - z0 - .6) * i / 7; G.block(1.5, .16, .16, 0, by + .1, z, C); if (i > 2) G.block(.34, .1, .2, 0, by - .06, z, FLOOD); }
-  G.block(2.5, 1.5, 2.3, 0, top + .1, Zb - 1.1, ...PAINT); G.pane(0, top + .5, 1.6, .7, Zb + .08, 0x3d4347); G.block(2.62, .12, 2.42, 0, top + 1.6, Zb - 1.1, 0x82888a); K.beacon(G, 0, 13.2, Zf - .9, .7); K.beacon(G, 0, by + .7, z1 - .3, .3);
+  G.block(2.5, 1.5, 2.3, 0, top + .1, Zb - 1.1, ...PAINT); G.pane(0, top + .5, 1.6, .7, Zb + .08, 0x3d4347); G.block(2.62, .12, 2.42, 0, top + 1.6, Zb - 1.1, ...PAINT); K.beacon(G, 0, 13.2, Zf - .9, .7); K.beacon(G, 0, by + .7, z1 - .3, .3);
   /* trolley with the driver's cab, and a box on the spreader */
   const zt = 8.6; G.block(1.9, .26, 1.5, 0, by - .24, zt, 0x4a4f52); G.block(.9, 1.0, 1.0, -.95, by - 1.3, zt - .9, SAFE); G.sub(-.95, by - 1.3, zt - .9).pane(0, .3, .76, .6, .52, LIT); G.block(1.5, .2, 2.1, 0, 5.2, zt, SAFE); for (const e of [-1, 1]) for (const g of [-1, 1]) G.rod([e * .6, 5.4, zt + g * .9], [e * .5, by - .2, zt + g * .5], .025, 0x202224, { seg: 3 }); box20(G.sub(0, 0, zt, HP), 0, 3.18, 0, CORR[1]);
   /* stairs up the leg */
@@ -564,7 +564,7 @@ function port(b) {
   /* stacks */
   const S = [[-3.35, -4.9, [0, 3, 1]], [-3.35, -2.85, [5, 2, 6]], [3.2, -4.85, [4]], [3.3, -2.6, [7]]]; for (const [u, n, l] of S) l.forEach((c, j) => box20(G, u + (j ? K.R.range(-.08, .08) : 0), T + j * 2.04, n, CORR[c]));
   /* office on the last box, reached by a stair */
-  const O = G.sub(3.1, T + 2.04, -4.75); O.block(5.2, 2.4, 2.1, 0, 0, 0, 0xa7a79f, { top: 0x6d7072 }); O.block(5.4, .3, 2.3, 0, 2.1, 0, ...PAINT); for (const u of row(4, 1.25)) O.pane(u, .7, 1.0, 1.0, 1.08, Math.abs(u) < 1 ? LIT : K.pick(.5)); O.pane(2.35, .05, .44, 1.8, 1.08, 0x4d5357); K.hvac(O, -1.4, 2.3, 0, .8); O.trim(5.4, .1, .7, 0, -.1, 0x767d80, { n: 1.05 }); O.pane(0, .75, 5.4, .06, 1.75, SAFE); { const E = O.sub(2.6, 0, 0, HP); E.pane(0, .8, 1.4, .95, .04, LIT); }
+  const O = G.sub(3.1, T + 2.04, -4.75); O.block(5.2, 2.4, 2.1, 0, 0, 0, 0xa7a79f, { top: 0x6d7072 }); O.block(5.4, .34, 2.3, 0, 2.12, 0, ...PAINT); for (const u of row(4, 1.25)) O.pane(u, .7, 1.0, 1.0, 1.08, Math.abs(u) < 1 ? LIT : K.pick(.5)); O.pane(2.35, .05, .44, 1.8, 1.08, 0x4d5357); K.hvac(O, -1.4, 2.36, 0, .8); O.trim(5.4, .1, .7, 0, -.1, 0x767d80, { n: 1.05 }); O.pane(0, .75, 5.4, .06, 1.75, SAFE); { const E = O.sub(2.6, 0, 0, HP); E.pane(0, .8, 1.4, .95, .04, LIT); }
   mast(G, 5.4, T, .6, 7.4); mast(G, -5.5, T, .6, 7.4); for (const [u, z] of [[4.4, 2.2], [5.1, 3.0]]) G.block(.9, .5, .9, u, T, z, 0x6f5a3c);
   b.at(4.4, T, 4.6, 0, () => flag(b, 5.4, 1.5)); b.meta.h = 9;
 }
@@ -587,11 +587,11 @@ function landmark(b) {
 /* data center: a blank hall with a lit stair corner, chillers on the roof, a generator, a fence */
 function datacenter(b) {
   const K = kit(b, 0, 73), { G } = K, T = .2, WALL = 0x8f9490, RIB = 0x7b807d; surf([WALL, RIB], 'corrugated'); G.prism(ring(6.96, 6.96), -.8, T, PLAZA2, { top: 0x807c73 });
-  const o = ring(5.6, 3.9, -.35, -1.1), H = 3.5; G.prism(o, T, H, WALL, { top: null }); K.roof(G, o, H - .35, .5, WALL, 0xa9aca8, TAR, .16);
+  const o = ring(5.6, 3.9, -.35, -1.1), H = 3.5; G.prism(o, T, H, WALL, { top: null }); K.roof(G, o, H - .35, .5, WALL, 't', TAR, .34);
   sides(G, o).forEach(({ F, L }, i) => { F.pane(0, H - 1.25, L + .02, .95, .05, 't', { surf: false }); F.pane(0, T, L, .5, .04, STONE2); for (const u of row(Math.round(L / .9), .9)) F.pane(u + .45 > L / 2 ? u : u + .45, T + .5, .1, 1.5, .05, RIB); });
   const F = G.sub(-.35, 0, .85); F.pane(2.0, T, 1.25, 2.4, .07, LIT); F.pane(2.0, T, .06, 2.4, .09, IRON); F.trim(1.6, .14, .5, 2.0, T + 2.42, IRON); F.pane(-.4, T, 1.5, 1.7, .07, 0x5d6467); for (const y of [.4, .8, 1.2]) F.pane(-.4, T + y, 1.5, .05, .08, 0x474d50); F.pane(-2.3, 1.2, .12, 1.3, .08, [0x7fc4ff, 0, 0, 0, .8, .4]); for (const u of [-1.6, .9]) F.pane(u, T + 2.1, .26, .14, .09, LAMP);
   /* chillers: a box on feet, two fans each */
-  for (const u of [-2.3, -.85, .6]) { G.block(1.15, .95, 2.5, u, H - .15, -1.15, 0x8a9093, { metal: .3 }); G.block(.96, .05, .34, u, H + .8, -1.15, ...PAINT); for (const z of [-1.75, -.55]) { G.cyl(.43, .1, u, H + .8, z, 0x3a3f42, { seg: 10 }); G.cyl(.12, .14, u, H + .82, z, 0x7d8487, { seg: 6 }); } G.sub(u, 0, .1).pane(0, H + .05, .95, .6, .02, 0x4b5154); } G.rod([-2.6, H + .1, -2.7], [1.9, H + .1, -2.7], .08, 0xa0a5a7, { seg: 5 }); K.hut(G, 1.85, H - .35, -1.7, .9, 1.4, 1.5, WALL);
+  for (const u of [-2.3, -.85, .6]) { G.block(1.15, .95, 2.5, u, H - .15, -1.15, 0x8a9093, { metal: .3 }); G.block(.96, .05, .4, u, H + .8, -1.15, ...PAINT); G.pane(u, H + .1, .9, .5, .11, ...PAINT); for (const z of [-1.75, -.55]) { G.cyl(.43, .1, u, H + .8, z, 0x3a3f42, { seg: 10 }); G.cyl(.12, .14, u, H + .82, z, 0x7d8487, { seg: 6 }); } G.sub(u, 0, .1).pane(0, H + .05, .95, .6, .02, 0x4b5154); } G.rod([-2.6, H + .1, -2.7], [1.9, H + .1, -2.7], .08, 0xa0a5a7, { seg: 5 }); K.hut(G, 1.85, H - .35, -1.7, .9, 1.4, 1.5, WALL);
   /* generator, fuel tank, transformer */
   G.block(1.1, .9, 2.3, 2.75, T, -1.7, 0x6b7568, { top: 0x6b7568 }); G.block(1.14, .06, 2.0, 2.75, T + .9, -1.75, ...PAINT); G.cyl(.1, 1.1, 2.75, T + .9, -2.4, IRON, { seg: 6 }); G.block(.8, .5, .04, 2.75, T + .2, -.54, IRON); G.cyl(.36, 1.2, 2.7, T + .5, .35, 0xa3a69f, { seg: 9, rx: HP }); G.block(1.1, .9, .8, -2.5, T, 1.9, 0x647064); for (const u of [-2.8, -2.5, -2.2]) G.cyl(.06, .3, u, T + .9, 1.9, 0x9a5a3c, { seg: 5 });
   /* fence with a gate in front */
