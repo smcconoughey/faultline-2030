@@ -47,6 +47,7 @@ mod looks;
 mod menu;
 mod meter;
 mod moorings;
+mod near;
 mod night;
 mod navlights;
 mod sites;

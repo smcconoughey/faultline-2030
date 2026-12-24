@@ -34,7 +34,7 @@ impl Sprite {
     /// Whether it lies on the ground: marks, rings and dust.
     pub fn grounded(&self) -> bool {
         let k = self.axis[3];
-        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k) || (21.5..22.5).contains(&k)
+        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k)
     }
 }
 
@@ -282,8 +282,6 @@ pub struct Fx {
     pub now: Vec<Sprite>,
     /// Light of the powers this frame, as `lights` gives it.
     pub shine: Vec<([f32; 4], [f32; 4])>,
-    /// Headlights this frame: middle of the pool, way, vehicle's radius, strength.
-    beams: Vec<(Vec3, Vec3, f32, f32)>,
     /// The map is set after dark.
     pub night: bool,
     seed: std::cell::Cell<u32>,
@@ -313,9 +311,6 @@ fn mul(c: [f32; 3], k: f32) -> [f32; 3] {
 fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 }
-
-/// How bright the headlights of a parked vehicle are, against 1 on the move.
-pub const PARKED: f32 = 0.16;
 
 impl Fx {
     pub(crate) fn rnd(&self, a: f32, b: f32) -> f32 {
@@ -1195,23 +1190,6 @@ impl Fx {
         }
     }
 
-    /// Headlights of a vehicle whose nose is at `nose`; `k` how bright.
-    pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
-        self.beams.push((nose + fwd * (3.6 + r * 1.3), fwd, r, k));
-    }
-    /// How much a vehicle's headlights give way to those round it, from 1 up.
-    fn crowd(&self, i: usize) -> f32 {
-        let (p, _, r, _) = self.beams[i];
-        1.0 + 1.3 * self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum::<f32>()
-    }
-    /// Their pools on the ground. Where many stand together each gives less,
-    /// so a column lights its street like a few would.
-    fn pools(&self, out: &mut Vec<Sprite>) {
-        for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
-            let (k, reach) = (k / self.crowd(i), 3.6 + r * 1.3);
-            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.09 * k, 0.081 * k, 0.058 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
-        }
-    }
     /// A small steady light, never less than a pixel or two across.
     pub fn dot(&mut self, p: Vec3, c: [f32; 3], s: f32) {
         let s = s * ((p - self.eye).length() / 105.0).max(1.0);
@@ -1363,7 +1341,6 @@ impl Fx {
         (self.eye, self.view) = (camera.eye(), camera.view_proj);
         self.now.clear();
         self.shine.clear();
-        self.beams.clear();
     }
 
     /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
@@ -1627,6 +1604,19 @@ impl Fx {
         out
     }
 
+    /// What burns on land, for the light picture of a night map.
+    pub fn fires(&self, vis: impl Fn(f32, f32) -> bool, scene: &mut crate::near::Scene) {
+        for w in self.wrecks.iter().filter(|w| w.age < 26.0 && w.sea.is_none() && w.fall <= 0.0 && vis(w.p.x, w.p.z)) {
+            scene.fire(w.p, 1.6, w.r, (1.0 - (w.age - 16.0) / 10.0).clamp(0.0, 1.0), self.time);
+        }
+        for b in self.burns.iter().filter(|b| vis(b.p.x, b.p.z) && !self.at_sea(b.p)) {
+            let k = b.level() * b.fire;
+            if k > 0.02 {
+                scene.fire(b.p, 2.2 + b.r * 0.6, b.r, k.min(1.0), self.time);
+            }
+        }
+    }
+
     /// Dynamic real-time PBR point lights from active explosions, muzzle flashes,
     /// burning wrecks, and bright tracers: `( [x, y, z, radius], [r, g, b, intensity] )`.
     pub fn lights(&self, vis: impl Fn(f32, f32) -> bool, time: f32) -> Vec<([f32; 4], [f32; 4])> {
@@ -1670,7 +1660,7 @@ impl Fx {
         // Fires: warm flickering amber light onto snow, roads & hulls.
         let flick = |idx: usize| 0.82 + 0.18 * (time * 13.7 + idx as f32 * 2.3).sin() + 0.10 * (time * 23.1 + idx as f32 * 5.1).cos();
         for (idx, w) in self.wrecks.iter().enumerate() {
-            if w.age < 26.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
+            if !self.night && w.age < 26.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
                 let fade = (1.0 - ((w.age - 16.0) / 10.0).max(0.0)).clamp(0.0, 1.0);
                 push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], 10.5 * fade * flick(idx));
             }
@@ -1683,10 +1673,11 @@ impl Fx {
         for (idx, b) in self.burns.iter().enumerate() {
             let k = b.level() * b.fire;
             if k > 0.05 && vis(b.p.x, b.p.z) {
-                // A burning house lights its whole street at night.
-                let (up, wide, much) = if self.night && self.at_sea(b.p) {
-                    (1.2, 15.0, 13.0)
-                } else if self.night { (2.5 + b.r, 18.0 + b.r * 5.0, 30.0) } else { (b.r * 0.8, 10.0 + b.r * 4.0, 10.0) };
+                // On land they are in the near light picture after dark (`fires`).
+                if self.night && !self.at_sea(b.p) {
+                    continue;
+                }
+                let (up, wide, much) = if self.night { (1.2, 15.0, 13.0) } else { (b.r * 0.8, 10.0 + b.r * 4.0, 10.0) };
                 push_merge(&mut out, b.p + Vec3::Y * up, wide, [1.0, 0.34, 0.05], much * k * flick(idx + 7));
             }
         }
@@ -1751,12 +1742,6 @@ impl Fx {
         let n = self.shine.len().min(12);
         out.truncate(32 - n);
         out.extend_from_slice(&self.shine[self.shine.len() - n..]);
-        // Headlights on the move light the walls and hulls ahead, in the places left over.
-        let left = (32 - out.len()).min(10);
-        for (i, &(p, _, r, k)) in self.beams.iter().enumerate().filter(|(_, b)| b.3 > PARKED + 0.05 && self.shown(b.0, 12.0)).take(left) {
-            let k = 3.8 * (k - PARKED) / (1.0 - PARKED) / self.crowd(i);
-            out.push(([p.x, p.y + 1.6, p.z, 9.0 + r * 2.0], [k, k * 0.9, k * 0.68, k]));
-        }
         out
     }
 
@@ -1811,7 +1796,6 @@ impl Fx {
                 self.blaze(&mut out, b.p, b.r, h, b.fire * k, b.smoke * k, b.seed);
             }
         }
-        self.pools(&mut out);
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
         // Wide marks are laid in tiles, or the ground between their corners
         // swallows them wherever it isn't flat.

@@ -4,6 +4,7 @@
 //! the match, and it goes by no more than the viewer can see.
 use crate::assets3d::{Models, World};
 use crate::fx::{Fx, Sprite};
+use crate::near::{Glow, Hull, Scene as Night, LAMP};
 use crate::props::{hull, Mesh};
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::VecDeque;
@@ -59,6 +60,14 @@ pub struct Scene<'a> {
     pub sees: &'a dyn Fn(f32, f32) -> bool,
 }
 
+/// Keys of the city's own lights, clear of everybody else's.
+const KEY: u64 = 1 << 43;
+
+/// A lamp of something that goes about, `y` over the ground.
+fn lamp(key: u64, x: f32, y: f32, z: f32, k: f32, r: f32) -> Glow {
+    Glow { key: KEY | key, p: Vec3::new(x, y, z), way: Vec3::ZERO, hue: LAMP, k, r }
+}
+
 /// Something of the city to draw: model, place, tint and whether it moves.
 pub struct Piece {
     pub model: &'static str,
@@ -86,6 +95,7 @@ struct Net {
 }
 
 struct Car {
+    id: u64,
     paint: usize,
     /// Its way ahead in even steps, and how far along it is.
     way: VecDeque<Vec2>,
@@ -201,6 +211,8 @@ pub struct City {
     ferry: Option<Shuttle>,
     /// Shots up to here have been heard.
     heard: f32,
+    /// Where big strikes have come down; the streets there stay dark.
+    pub dark: Vec<[f32; 2]>,
 }
 
 fn right(d: Vec2) -> Vec2 {
@@ -226,12 +238,15 @@ fn even(pts: &[Vec2], step: f32) -> Vec<Vec2> {
     out
 }
 
-/// Whether a building of the city stands at `p`.
-fn walled(w: &World, p: Vec2) -> bool {
+/// Whether a building of the city stands within `by` metres of `p`.
+fn walled(w: &World, p: Vec2, by: f32) -> bool {
     w.civ.iter().any(|b| {
-        let (s, k) = b.rot.sin_cos();
         let d = p - Vec2::new(b.x, b.z);
-        (d.x * k + d.y * s).abs() < b.w * 0.5 && (d.y * k - d.x * s).abs() < b.d * 0.5
+        if d.x.abs().max(d.y.abs()) > (b.w + b.d) * 0.5 + by {
+            return false;
+        }
+        let (s, k) = b.rot.sin_cos();
+        (d.x * k + d.y * s).abs() < b.w * 0.5 + by && (d.y * k - d.x * s).abs() < b.d * 0.5 + by
     })
 }
 
@@ -288,7 +303,12 @@ impl Net {
                 };
                 // The cable car has its street to itself.
                 let rails = beside(part[part.len() / 2], &RAILS) < 2.0;
-                if !rails && part.iter().all(fit) {
+                // One landmark stands in the middle of a street.
+                let clear = |i: usize| {
+                    let side = right((part[(i + 1).min(part.len() - 1)] - part[i.saturating_sub(1)]).normalize_or_zero()) * half * 0.47;
+                    !walled(w, part[i] + side, 1.2) && !walled(w, part[i] - side, 1.2)
+                };
+                if !rails && part.iter().all(fit) && (0..part.len()).step_by(2).all(clear) {
                     net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true });
                 }
             }
@@ -309,14 +329,28 @@ impl Net {
         self.prune();
     }
 
+    /// Which way a street leads away from its first end, or from its last.
+    fn leads(&self, k: usize, along: bool) -> Vec2 {
+        let p = &self.streets[k].pts;
+        let n = p.len();
+        if along { p[n.min(9) - 1] - p[0] } else { p[n - n.min(9)] - p[n - 1] }.normalize_or_zero()
+    }
+
+    /// Where a car can go on to at the end of street `k`, driven `along` it or
+    /// back: which street, which way, and how straight on. No hairpins.
+    fn exits(&self, k: usize, along: bool) -> impl Iterator<Item = (usize, bool, f32)> + '_ {
+        let node = self.streets[k].ends[usize::from(along)];
+        let d = -self.leads(k, !along);
+        self.streets.iter().enumerate().filter(move |(j, o)| o.open && *j != k && o.ends.contains(&node)).filter_map(move |(j, o)| {
+            let on = o.ends[0] == node;
+            let straight = self.leads(j, on).dot(d);
+            (straight > -0.3).then_some((j, on, straight))
+        })
+    }
+
     fn prune(&mut self) {
-        loop {
-            let mut n = vec![0u32; self.nodes.len()];
-            for e in self.streets.iter().filter(|s| s.open).flat_map(|s| s.ends) {
-                n[e] += 1;
-            }
-            let Some(s) = self.streets.iter_mut().find(|s| s.open && s.ends.iter().any(|&e| n[e] < 2)) else { return };
-            s.open = false;
+        while let Some(k) = (0..self.streets.len()).find(|&k| self.streets[k].open && [false, true].iter().any(|&a| self.exits(k, a).next().is_none())) {
+            self.streets[k].open = false;
         }
     }
 
@@ -370,24 +404,11 @@ impl Car {
 
     /// Choose the next street and lay the way round the corner into it.
     fn onward(&mut self, net: &Net, seed: u32) -> bool {
-        let s = &net.streets[self.street];
-        let node = if self.along { s.ends[1] } else { s.ends[0] };
+        let node = net.streets[self.street].ends[usize::from(self.along)];
         let end = self.way[self.way.len() - 1];
         let d0 = (end - self.way[self.way.len() - 3]).normalize_or(Vec2::Y);
         self.turns += 1;
-        let best = net
-            .streets
-            .iter()
-            .enumerate()
-            .filter(|(k, o)| o.open && *k != self.street && o.ends.contains(&node))
-            .map(|(k, o)| {
-                let along = o.ends[0] == node;
-                let n = o.pts.len();
-                let out = if along { o.pts[n.min(9) - 1] - o.pts[0] } else { o.pts[n - n.min(9)] - o.pts[n - 1] };
-                let straight = out.normalize_or_zero().dot(d0);
-                (straight * 0.7 + hash(seed * 977 + self.turns, k as u32) * 1.3 - if straight < -0.75 { 9.0 } else { 0.0 }, k, along)
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0));
+        let best = net.exits(self.street, self.along).map(|(k, along, straight)| (straight * 0.7 + hash(seed * 977 + self.turns, k as u32) * 1.3, k, along)).max_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, k, along)) = best else { return false };
         let lane = net.lane(k, along);
         let (p1, d1) = (lane[0], (lane[1] - lane[0]).normalize_or(d0));
@@ -435,7 +456,7 @@ impl City {
                 continue;
             }
             let at = 3.0 + hash(i, salt + 2) * (way.len() as f32 * STEP - 8.0);
-            let car = Car { paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), way: way.into(), at, speed: SPEED * 0.8, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0 };
+            let car = Car { id: u64::from(i), paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), way: way.into(), at, speed: SPEED * 0.8, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0 };
             if self.cars.iter().all(|c| c.middle().distance(car.middle()) > 70.0) {
                 self.cars.push(car);
             }
@@ -480,7 +501,7 @@ impl City {
                 if over > 0.0 {
                     let out = if gap.length() > 0.1 { gap.normalize() } else { right(dir) };
                     let push = out * over.min(6.0 * dt);
-                    if walled(c.w, mid + push + out * 1.2) {
+                    if walled(c.w, mid + push + out * 1.2, 0.0) {
                         car.flat = (car.flat + dt * 2.5).min(1.0);
                     } else {
                         car.off += push;
@@ -602,9 +623,9 @@ impl City {
     }
 
     /// The cars as they stand on the ground, and their lights.
-    pub fn pieces(&self, c: &Scene, fx: &mut Fx) -> Vec<Piece> {
+    pub fn pieces(&self, c: &Scene, fx: &mut Fx, night: &mut Night) -> Vec<Piece> {
         let mut out = Vec::new();
-        self.lines(c, fx, &mut out);
+        self.lines(c, fx, night, &mut out);
         // What moves is seen as units are, or it would look like an enemy in
         // the fog of war; what stands for good is scenery.
         for car in self.cars.iter().filter(|a| a.left && a.speed <= 0.0 || (c.sees)(a.middle().x, a.middle().y)) {
@@ -618,22 +639,23 @@ impl City {
             let x = y.cross(z);
             let at = Vec3::new(mid.x, (front + back) * 0.5, mid.y);
             out.push(Piece { model: CAR, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: PAINTS[car.paint], moving: (car.speed / 3.0).min(1.0) });
+            night.hulls.push(Hull { x: mid.x, z: mid.y, fwd: Vec3::new(dir.x, 0.0, dir.y), wide: 0.85, ends: [-2.1, 2.1], top: 1.4 });
             if car.lamps > 0.0 {
                 let k = car.lamps;
                 for s in [-0.58, 0.58] {
                     fx.dot(at + z * 2.2 + y * 0.62 + x * s, [0.95 * k, 0.88 * k, 0.68 * k], 0.34);
                     fx.dot(at - z * 2.2 + y * 0.68 + x * s, [0.5 * k, 0.03 * k, 0.015 * k], 0.3);
                 }
-                let k = 0.4 * k;
-                let q = at + z * 7.2;
-                fx.now.push(Sprite { pos: [q.x, at.y, q.z, 4.0], col: [0.09 * k, 0.081 * k, 0.058 * k, 0.0], axis: [z.x * 5.4, 0.0, z.z * 5.4, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+                // Dipped, and well short of an army lorry's.
+                let nose = at + z * 2.4;
+                night.glows.push(Glow { key: KEY | 1 << 8 | car.id, p: Vec3::new(nose.x, 0.8, nose.z), way: Vec3::new(dir.x, 0.0, dir.y), hue: LAMP, k: 1.1 * k, r: 10.0 });
             }
         }
         out
     }
 
     /// The cable car, the ferry and the stage it ties up to.
-    fn lines(&self, c: &Scene, fx: &mut Fx, out: &mut Vec<Piece>) {
+    fn lines(&self, c: &Scene, fx: &mut Fx, night: &mut Night, out: &mut Vec<Piece>) {
         let mut put = |lit: bool, models: [&'static str; 2], at: Vec3, z: Vec3, moving: f32| {
             let x = Vec3::Y.cross(z).normalize();
             out.push(Piece { model: models[usize::from(!lit)], base: Mat4::from_cols(x.extend(0.0), z.cross(x).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: [1.0; 3], moving });
@@ -646,13 +668,16 @@ impl City {
             let z = Vec3::new(d.x * 5.2, b - a, d.y * 5.2).normalize();
             let at = Vec3::new(p.x, (a + b) * 0.5, p.y);
             put(t.lamps > 0.4, ["env:cablecar", "env:cablecar_dark"], at, z, (t.speed / 3.0).min(1.0));
+            night.hulls.push(Hull { x: p.x, z: p.y, fwd: Vec3::new(d.x, 0.0, d.y), wide: 1.1, ends: [-4.1, 4.1], top: 2.9 });
             let front = if t.back { -z } else { z };
             let k = t.lamps * 0.6;
             if k > 0.0 {
                 fx.dot(at + front * 4.3 + Vec3::Y * 1.2, [0.95 * k, 0.86 * k, 0.62 * k], 0.45);
                 fx.dot(at - front * 4.3 + Vec3::Y * 1.2, [0.5 * k, 0.03 * k, 0.015 * k], 0.34);
-                let q = at + front * 9.0;
-                fx.now.push(Sprite { pos: [q.x, at.y, q.z, 4.2], col: [0.05 * k, 0.045 * k, 0.032 * k, 0.0], axis: [front.x * 5.0, 0.0, front.z * 5.0, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+                let (nose, f) = (at + front * 4.4, Vec3::new(front.x, 0.0, front.z).normalize());
+                night.glows.push(Glow { key: KEY | 1, p: Vec3::new(nose.x, 1.2, nose.z), way: f, hue: LAMP, k: 0.8 * t.lamps, r: 9.0 });
+                // What falls out of its windows.
+                night.glows.push(lamp(2, at.x, 2.2, at.z, 0.5 * t.lamps, 6.5));
             }
         }
         if self.ferry.is_some() {
@@ -665,6 +690,9 @@ impl City {
             let at = Vec3::new(p.x, 0.02 + (c.time * 0.9).sin() * 0.03, p.y);
             put(t.lamps > 0.4, ["env:ferry", "env:ferry_dark"], at, z, (t.speed / 4.0).min(1.0));
             fx.dot(at + Vec3::Y * 8.6, [1.0, 0.92, 0.74], 0.42);
+            for (i, s) in [(3, -4.5), (4, 4.5)] {
+                night.glows.push(lamp(i, at.x + z.x * s, 3.0, at.z + z.z * s, 0.55 * t.lamps, 10.0));
+            }
             let front = if t.back { -z } else { z };
             fx.wake(at, front, 15.0, t.speed / FERRY * 0.6, c.dt);
         }
@@ -673,7 +701,7 @@ impl City {
     /// The light on Alcatraz: a pale beam from the lamp down to the water, and
     /// a faint pool where it gets there. `stands` says whether a building of
     /// the map does.
-    pub fn lighthouse(&self, w: &World, fx: &mut Fx, time: f32, eye: Vec3, stands: impl Fn(usize) -> bool) {
+    pub fn lighthouse(&self, w: &World, fx: &mut Fx, night: &mut Night, time: f32, eye: Vec3, stands: impl Fn(usize) -> bool) {
         let Some((p, _)) = self.lantern.filter(|l| stands(l.1)) else { return };
         let (s, c) = (time / TURN * std::f32::consts::TAU).sin_cos();
         let out = Vec3::new(s, 0.0, c);
@@ -684,15 +712,22 @@ impl City {
         fx.now.push(Sprite { pos: [p.x, p.y, p.z, 1.0], col: glow(0.034 + 0.02 * at), axis: [out.x * BEAM, -p.y, out.z * BEAM, 23.0], side: [24.0, 0.0, 0.0, 1.0] });
         // None on dry land, and it comes and goes softly along a shore.
         let q = p + out * BEAM * 0.84;
-        let k = 0.026 * (-w.height(q.x, q.z) / 2.5).clamp(0.0, 1.0);
+        let k = 0.5 * (-w.height(q.x, q.z) / 2.5).clamp(0.0, 1.0);
         if k > 0.0 {
-            fx.now.push(Sprite { pos: [q.x, 0.3, q.z, 13.0], col: glow(k), axis: [out.x * 20.0, 0.0, out.z * 20.0, 22.0], side: [0.0, 0.0, 0.0, 1.5] });
+            night.glows.push(lamp(0, q.x, 7.0, q.z, k, 19.0));
         }
     }
 
     pub fn begin(&mut self, id: &str, w: &World) {
         if self.map != id {
             self.settle(id, w);
+        }
+    }
+
+    /// Something big has come down: the streets round it go dark.
+    pub fn struck(&mut self, x: f32, z: f32) {
+        if self.awake() && self.dark.iter().all(|d| (d[0] - x).hypot(d[1] - z) > 6.0) {
+            self.dark.push([x, z]);
         }
     }
 
@@ -706,9 +741,10 @@ impl City {
 const PLAIN: u8 = 0;
 const STEEL: u8 = 3;
 const WOOD: u8 = 8;
-/// Lamplight behind glass, and how strongly it burns.
+/// Lamplight behind glass, and how strongly it burns: any more, and the
+/// shader takes it for a house's window and puts a room behind it.
 const PANE: u32 = 0xf0c88c;
-const BURN: u8 = 34;
+const BURN: u8 = 30;
 
 /// A row of windows down both sides of a cabin: `n` panes from `a` to `b`.
 fn panes(m: &mut Mesh, half: f32, y: f32, tall: f32, a: f32, b: f32, n: usize, lit: bool) {
