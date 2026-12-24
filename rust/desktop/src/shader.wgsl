@@ -1466,7 +1466,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let amt = g.cover.y;
     let flat_up = smoothstep(0.32, 0.82, wn.y);
     var lying = 0.5;
-    if (flat_up > 0.0) {
+    if (flat_up > 0.0 && kind < 4.5) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
