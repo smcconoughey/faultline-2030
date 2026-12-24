@@ -158,7 +158,7 @@
     },
     "c_boltm": {
       "f": "coalition", "name": "Bolt-M", "cls": "Loitering munition",
-      "desc": "Backpack-sized quadcopter with a warhead. One use. On Auto-strike it waits near the strike group and dives only on a target worth more than it costs, in the number it takes to finish it.",
+      "desc": "Backpack-sized quadcopter with a warhead. One use. On Auto-strike it waits near the strike group and dives in the number it takes to finish a target: tanks when the trade is about even, anything else only when it is worth more than they cost.",
       "kind": "unit", "armor": "air", "r": 0.7, "sight": 26, "turn": 4, "tags": ["air", "drone", "bot"],
       "hp": 40, "speed": 19, "cost": 250, "time": 5, "fly": true, "alt": 8, "auton": ["fleet", "hold"], "mk": "drone", "mo": { "type": "boltm" },
       "w": { "type": "kamikaze", "dmg": 200, "range": 2.4, "reload": 1, "splash": 2.5, "top": 1.3 }
@@ -171,10 +171,11 @@
     },
     "c_caml": {
       "f": "coalition", "name": "CAML", "cls": "Autonomous launcher",
-      "desc": "Cabless heavy truck with a containerised launcher. Four guided rockets a salvo, spread across the enemies near the target. Stays behind the strike group and fires on what the others mark.",
+      "desc": "Cabless heavy truck with a containerised launcher. Two loads, picked by target: four guided rockets spread across light units and infantry, or one heavy missile that follows a single tank or building. Point defense can shoot the missile down. Stays behind the strike group and fires on what the others mark.",
       "kind": "unit", "armor": "light", "r": 1.9, "sight": 28, "turn": 3.5, "tags": ["veh", "arty", "bot"], "split": 1, "link": 1, "req": "tech",
       "hp": 300, "speed": 10, "cost": 1400, "time": 17, "auton": ["fleet", "hold"], "bw": 2, "mk": "truck", "mo": { "type": "caml" },
-      "w": { "type": "rocket", "dmg": 110, "range": 58, "reload": 9, "splash": 5, "minRange": 14, "burst": 4, "burstGap": 0.35, "proj": "rocket" }
+      "w": { "type": "rocket", "dmg": 110, "range": 58, "reload": 9, "splash": 5, "minRange": 14, "burst": 4, "burstGap": 0.35, "proj": "rocket" },
+      "w2": { "type": "rocket", "dmg": 750, "range": 58, "reload": 14, "splash": 3, "hard": 1, "proj": "rocket" }
     },
     "c_xbat": {
       "f": "coalition", "name": "X-BAT", "cls": "Autonomous fighter",

@@ -333,8 +333,13 @@ impl Game {
             return;
         }
         let Some(ms) = ms else {
-            if fly {
-                hold(e);
+            if !smart {
+                if fly {
+                    hold(e);
+                }
+            } else if jet && e.parked && e.ammo < e.max_ammo {
+                // Flown by hand; back on its pad it rejoins the strike plan.
+                e.mission = mission("fleet", (e.x, e.z));
             }
             return;
         };

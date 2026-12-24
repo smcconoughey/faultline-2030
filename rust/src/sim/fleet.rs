@@ -724,14 +724,18 @@ impl Game {
         let mut idle: Vec<EntityId> = darts.into_iter().filter(|id| !matches!(self.entities[id].order, Order::Attack { .. })).collect();
         while let Some(&first) = idle.first() {
             let e = &self.entities[&first];
-            let price = def(e)["cost"].as_f64().unwrap_or(250.0);
+            let price = def(e)["cost"].as_f64().unwrap_or(250.0) * self.scale(owner, def(e));
             let best = self
                 .entities
                 .values()
                 .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && e.spec.can_hit(t) && self.sees(team, t) && gap((t.x, t.z), (e.x, e.z)) < 60.0)
                 .filter_map(|t| {
-                    let hit = i64::from(e.spec.damage) * i64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class)) / 1000;
-                    let need = (i64::from(t.hp) + hit - 1) / hit.max(1) - sent.get(&t.id).copied().unwrap_or(0);
+                    let tank = t.spec.class == UnitClass::HeavyVehicle;
+                    let top = i64::from(if tank { e.spec.top_milli } else { 1000 });
+                    let hit = i64::from(e.spec.damage) * i64::from(damage_multiplier_milli(e.spec.damage_kind, t.spec.class)) / 1000 * top / 1000;
+                    // One more if active protection will stop the first.
+                    let aps = i64::from(super::doctrine::hit_mods(&[], e, t, e.spec.damage_kind, self.tick).aps);
+                    let need = (i64::from(t.hp) + hit - 1) / hit.max(1) + aps - sent.get(&t.id).copied().unwrap_or(0);
                     let worth = def(t)["cost"].as_f64().unwrap_or(0.0);
                     // Some won't get through whatever can shoot them down.
                     let flak = self
@@ -740,7 +744,7 @@ impl Game {
                         .filter(|g| self.players[g.owner].team != team && g.hp > 0 && g.spec.aa && gap((g.x, g.z), (t.x, t.z)) < f64::from(g.spec.range_milli) / 1000.0 && self.sees(team, g))
                         .count();
                     let need = need + (need * flak.min(6) as i64 + 2) / 4;
-                    if hit <= 0 || need <= 0 || need as usize > idle.len() || worth < price * need as f64 * 1.3 {
+                    if hit <= 0 || need <= 0 || need as usize > idle.len() || worth < price * need as f64 * if tank { 0.9 } else { 1.3 } {
                         return None;
                     }
                     Some((worth / (price * need as f64), t.id, need))

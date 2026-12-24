@@ -229,6 +229,9 @@ pub struct UnitSpec {
     pub secondary_aa: bool,
     #[serde(default)]
     pub secondary_ag: bool,
+    /// The second mount is the one for tanks and buildings.
+    #[serde(default)]
+    pub secondary_hard: bool,
     pub splash_milli: i32,
     pub min_range_milli: i32,
     pub burst: u16,
@@ -266,6 +269,7 @@ impl UnitSpec {
             secondary_splash_milli: 0,
             secondary_aa: false,
             secondary_ag: false,
+            secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
             burst: 1,
@@ -300,6 +304,7 @@ impl UnitSpec {
             secondary_splash_milli: 0,
             secondary_aa: false,
             secondary_ag: false,
+            secondary_hard: false,
             splash_milli: 0,
             min_range_milli: 0,
             burst: 1,
@@ -351,7 +356,8 @@ impl UnitSpec {
         let main = self.main_hits(t);
         let beyond = dist_sq > i64::from(self.range_milli).pow(2)
             && self.secondary_range_milli > self.range_milli;
-        if !self.second_hits(t) || (main && !beyond) {
+        let hard = self.secondary_hard && matches!(t.spec.class, UnitClass::HeavyVehicle | UnitClass::Building);
+        if !self.second_hits(t) || (main && !beyond && !hard) {
             return *self;
         }
         Self {
@@ -360,7 +366,7 @@ impl UnitSpec {
             reload_ticks: self.secondary_reload_ticks,
             damage_kind: self.secondary_damage_kind,
             splash_milli: self.secondary_splash_milli,
-            min_range_milli: 0,
+            min_range_milli: if hard { self.min_range_milli } else { 0 },
             burst: 1,
             burst_gap_ticks: 0,
             aa: self.secondary_aa,
@@ -484,6 +490,7 @@ impl UnitSpec {
             secondary_splash_milli: (alt["splash"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32,
             secondary_aa: alt["aa"].as_bool().unwrap_or(false),
             secondary_ag: alt["ag"].as_bool().unwrap_or(true),
+            secondary_hard: tactics::has(&alt["hard"]),
         };
         spec.valid().then_some(spec)
     }
@@ -4008,7 +4015,7 @@ impl Game {
                                         let guided = excal > 0 && {
                                             entity.tac.shells = entity.tac.shells.wrapping_add(1);
                                             entity.tac.shells % excal == 0
-                                        };
+                                        } || weapon.secondary_hard && weapon.burst == 1;
                                         let (r1, r2) = (self.rng.next_u32(), self.rng.next_u32());
                                         let marked = spot.marked(tgt.id, self.players[entity.owner].team);
                                         aim_at = rounds::aim(entity, tgt, guided, marked, tick, r1, r2);
