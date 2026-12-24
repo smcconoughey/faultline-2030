@@ -263,18 +263,18 @@ Object.assign(CAR, {
   /* M1151 scout: sloping fastback, gunner's armoured tub with the .50, packs strapped to the tail, spare wheel, two whips */
   humvee2(b) {
     hmmwv(b, 1);
-    cvm(b, [[1.06, 1.22, -1.04], [1.0, 1.72, -1.04], [.94, 1.78, -1.04], [1.04, 1.22, -2.38], [1.0, 1.36, -2.38], [.96, 1.43, -2.24]], 'p', { bv: .03 }); const a = Math.atan2(.35, 1.2); b.box(1.5, .025, .92, 0, 1.63, -1.6, 't', { rx: -a, bevel: .008 }); b.sym(s => { b.box(.02, .15, .84, s * 1.056, 1.145, -1.72, 'd', { bevel: .006 }); b.box(.02, .11, .62, s * 1.06, 1.145, -1.78, HOLE, { bevel: 0 }); for (let i = 0; i < 9; i++) for (const k of [-1, 1]) b.box(.012, .012, .13, s * 1.07, 1.145, -1.5 - i * .07, 'd', { rx: k * .95, bevel: 0 }); bar(b, [s * .8, 1.8, .5], [s * .8, 1.82, -.98], .022, OLV, 6); });
+    cvm(b, [[1.06, 1.22, -1.04], [1.0, 1.72, -1.04], [.94, 1.78, -1.04], [1.04, 1.22, -2.38], [1.0, 1.36, -2.38], [.96, 1.43, -2.24]], 'p', { bv: .03 }); const a = Math.atan2(.35, 1.2); b.box(1.5, .025, .92, 0, 1.63, -1.6, 't', { rx: -a, bevel: .008 }); b.sym(s => { b.box(.02, .15, .84, s * 1.056, 1.145, -1.86, 'd', { bevel: .006 }); b.box(.02, .11, .62, s * 1.06, 1.145, -1.88, HOLE, { bevel: 0 }); for (let i = 0; i < 9; i++) for (const k of [-1, 1]) b.box(.012, .012, .13, s * 1.07, 1.145, -1.6 - i * .07, 'd', { rx: k * .95, bevel: 0 }); bar(b, [s * .8, 1.8, .5], [s * .8, 1.82, -.98], .022, OLV, 6); });
     lump(b, .62, .4, .5, -.55, 1.6, -2.14, NET); lump(b, .56, .34, .46, .1, 1.56, -2.16, OLV); roll(b, .62, 1.56, -2.14, .5, .13, 0x6b6a4c);  b.sym(s => { b.box(.12, .16, .12, s * .98, 1.12, -2.45, 'd', { bevel: .02 }); whip(b, s * .98, 1.2, -2.45, 2.0); });
     b.part('turret', [0, 1.78, -.18]);
     lat(b, [[.001, 0], [.66, 0], [.66, .07], [.52, .1], [.001, .1]], 0, 1.78, -.18, 'd', { axis: 'y', seg: 24 });
-    /* tub: flat plates in a ring, armour glass in the sides, tall raked shield split round the gun */
+    /* tub: .38 m plates in a ring with glass in the sides; the raked shield, split round the gun, stands out over the screen on two arms */
     b.sym(s => {
       const wall = (l, c, y0, y1, o) => cv(b, l.flatMap(([x, z]) => [[s * x, y0, z], [s * (x - .035), y0, z - .01], [s * (x + o), y1, z + (z > 0 ? .03 : -.03)], [s * (x + o - .035), y1, z]]), c, { bv: .008 });
-      wall([[.62, .28], [.62, -.36]], 'p', 1.86, 2.36, .06); wall([[.62, -.38], [.3, -.86]], P2, 1.86, 2.36, .04); wall([[.3, -.87], [.02, -.87]], 'p', 1.86, 2.3, 0); wall([[.62, .3], [.42, .52]], P2, 1.86, 2.34, .04); b.box(.03, .2, .36, s * .67, 2.16, -.04, SENS, { rz: s * -.12, bevel: .008 });
-      cv(b, [[.1, 1.98, .62], [.56, 1.94, .52], [.64, 2.36, .36], [.54, 2.58, .34], [.1, 2.58, .44]].flatMap(([x, y, z]) => [[s * x, y, z], [s * x, y, z - .035]]), 'p', { bv: .008 }); b.box(.26, .16, .03, s * .34, 2.4, .46, SENS, { rx: -.34, ry: s * .2, bevel: .008 });
+      wall([[.62, .28], [.62, -.36]], 'p', 1.83, 2.21, .05); wall([[.62, -.38], [.3, -.86]], P2, 1.83, 2.21, .03); wall([[.3, -.87], [.02, -.87]], 'p', 1.83, 2.21, 0); wall([[.62, .3], [.42, .52]], P2, 1.83, 2.2, .03); b.box(.03, .17, .34, s * .655, 2.05, -.04, SENS, { rz: s * -.13, bevel: .008 });
+cv(b, [[.09, 1.86, 1.12], [.5, 1.84, 1.1], [.62, 2.0, .98], [.6, 2.25, .8], [.48, 2.29, .77], [.09, 2.29, .78]].flatMap(([x, y, z]) => [[s * x, y, z], [s * x, y - .022, z - .03]]), 'p', { bv: .008 }); b.box(.24, .15, .025, s * .34, 2.13, .92, SENS, { rx: -.66, bevel: .008 }); bar(b, [s * .5, 1.98, .98], [s * .56, 1.94, .36], .018, 'd', 5); bar(b, [s * .5, 2.2, .82], [s * .5, 2.1, .42], .014, 'd', 5);
     });
-    gunner(b, 'c_ranger', 0, .98, -.4, [1.24, .4], { legs: false });
-    b.part('barrel', [0, 2.26, .2], 'turret'); mg(b, 0, 2.26, .3, { len: 1.3, r: .034 }); b.meta.muzzle = [0, 2.27, 1.6]; b.meta.recoil = .06; b.meta.mh = 2.9; grow(b, M_TANK);
+    gunner(b, 'c_ranger', 0, .76, -.4, [1.24, .4], { legs: false });
+    b.part('barrel', [0, 2.12, .2], 'turret'); mg(b, 0, 2.12, .3, { len: 1.3, r: .034 }); b.meta.muzzle = [0, 2.13, 1.6]; b.meta.recoil = .06; b.meta.mh = 2.7; grow(b, M_TANK);
   },
   /* Avenger, measured on side and rear photos: two-door cab, open bed, narrow turret with a sloped glass front between two four-round Stinger boxes that reach no wider than the truck; heavy gun in its long cover under the right box, sight box under the left */
   avenger2(b) {
