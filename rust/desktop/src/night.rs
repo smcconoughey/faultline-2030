@@ -56,8 +56,13 @@ impl Lights {
             l.block(c.x, c.z, c.rot, c.w * 0.5 - 0.4, c.d * 0.5 - 0.4);
         }
         for p in lamps {
-            // A quarter of town still burns sodium.
-            let new = hash((p[0] / 130.0).floor(), (p[2] / 130.0).floor(), 1.0) > 0.45;
+            // Parts of town still burn sodium; old and new lamps mix where they meet.
+            let (u, v) = (p[0] / 130.0 - 0.5, p[2] / 130.0 - 0.5);
+            let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+            let (a, b) = (ease(u - u.floor()), ease(v - v.floor()));
+            let q = |i: f32, k: f32| hash(u.floor() + i, v.floor() + k, 1.0);
+            let part = (q(0.0, 0.0) * (1.0 - a) + q(1.0, 0.0) * a) * (1.0 - b) + (q(0.0, 1.0) * (1.0 - a) + q(1.0, 1.0) * a) * b;
+            let new = part + (hash(p[0], p[2], 7.0) - 0.5) * 0.22 > 0.5;
             l.lamp([p[0], p[1], p[2]], if new { WHITE } else { AMBER }, 85.0 * p[3], 27.0);
         }
         for c in &w.civ {
