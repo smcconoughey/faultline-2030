@@ -12,6 +12,8 @@ const flowing = fn => (b, up) => { const add = b._add; b._add = (g, c, x, y, z, 
 
 function missile(b, up) {
   b.at(0, 3.07, -5.73, [-.119, 0, 0], () => {
+    /* a raised one can leave ('missile' lifts off in the game) */
+    if (up) b.part('missile');
     /* glider: white nose, rounded back, flat belly; then the booster */
     const n = 14, sec = (at, top, bot, hw, k) => ({ at, pts: Array.from({ length: n }, (_, i) => { const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a), f = s < 0 ? 1 - k : 1, m = Math.max(Math.abs(c), Math.abs(s) * 1.0); return [hw * (c * f + (s < 0 ? k * c / m * .92 : 0)), (top + bot) / 2 + (top - bot) / 2 * (s * f + (s < 0 ? k * s / m : 0))]; }) });
     b.loft([sec(5.36, -.03, -.33, .16, .5), sec(6.2, -.17, -.31, .065, .3), sec(6.62, -.235, -.26, .012, 0)], 0, 0, 0, TIP, { crease: .9 });
@@ -23,6 +25,7 @@ function missile(b, up) {
       /* DF-17 painted along both sides of the nose */
       b.at(s * .335, -.04, 3.15, [0, s * (HP - .075), 0], () => b.at(0, 0, 0, [-.3, 0, 0], () => { const st = (x, y, w, h, r = 0) => b.box(w, h, .05, x, y, .02, TIP, { bevel: 0, rz: r }); st(-.62, 0, .05, .3); st(-.53, .125, .16, .05); st(-.53, -.125, .16, .05); st(-.43, 0, .05, .22); st(-.27, 0, .05, .3); st(-.18, .125, .18, .05); st(-.2, .01, .14, .05); st(.02, 0, .14, .05); st(.2, 0, .05, .3); st(.44, .125, .2, .05); st(.46, -.02, .05, .28, -.35); }));
     });
+    if (up) b.part('body');
     /* clamp round the front of the booster */
     for (const z of [.42, .1]) b.lathe([[.425, -.05], [.5, -.05], [.5, .05], [.425, .05]], 0, 0, z, 'k', { seg: 16, crease: .4 }); S2(s => { bx(b, .16, .2, .62, s * .36, .46, .22, 'k', .02); rod(b, [s * .3, .52, .3], [s * .98, .3, .2], .1, .14, PDD); bx(b, .24, .34, .3, s * 1.0, .16, .3, PD, .02); });
     /* tray the booster lies in */

@@ -270,8 +270,9 @@ pub struct View<'a> {
     /// Simulated seconds, with the part of the next tick already due.
     pub now: f32,
     pub dt: f32,
-    /// Camera target and distance.
+    /// Camera target and distance, and which way round it stands.
     pub cam: (f32, f32, f32),
+    pub yaw: f32,
     /// The viewer's team (`u8::MAX` sees all).
     pub team: u8,
     pub sees: &'a dyn Fn(f32, f32) -> bool,
@@ -292,6 +293,8 @@ pub struct Strikes {
     spells: Vec<Spell>,
     /// Starship pads and what is going on at them.
     pub pads: crate::launch::Pads,
+    /// Missiles on their way up out of a base.
+    pub lifts: crate::liftoff::Lifts,
     acts: Vec<(f32, Act, Vec3, f32, Vec2, bool)>,
     /// Aircraft so far.
     flown: u32,
@@ -332,7 +335,7 @@ fn flat(d: Vec2) -> Vec3 {
 }
 
 /// Nose along `d`, belly down.
-fn aim(p: Vec3, d: Vec3) -> Mat4 {
+pub(crate) fn aim(p: Vec3, d: Vec3) -> Mat4 {
     let f = d.normalize_or(Vec3::Z);
     let side = Vec3::Y.cross(f).normalize_or(Vec3::X);
     let up = f.cross(side);
@@ -444,7 +447,8 @@ impl Strikes {
         self.fly(fx, v, sdt);
         self.overhead(fx, v, sdt);
         self.unroll(fx, v, sdt);
-        if let Some((p, k)) = self.pads.frame(fx, v, events, sdt) {
+        let up = [self.pads.frame(fx, v, events, sdt), self.lifts.frame(fx, v, events, sdt, self.soil, &mut self.bodies)];
+        for (p, k) in up.into_iter().flatten() {
             let near = 1.0 - (p.x - v.cam.0).hypot(p.z - v.cam.1) / (v.cam.2 * 1.6 + 30.0);
             self.shake = self.shake.max(0.5 * k * near.max(0.0));
         }
@@ -659,6 +663,26 @@ impl Strikes {
                     }
                 }
                 from = (0..4).map(|i| (first + i as u32 % 2, i / 2, 1.2)).collect();
+            }
+            "stormshadow" | "stormsalvo" => {
+                // The missiles go out under the wings of Typhoons, low over
+                // the base with burners lit.
+                let (role, n) = if id == "stormsalvo" { ("super", 4) } else { ("tech", 2) };
+                if let Some(e) = crate::liftoff::site(v, owner, role) {
+                    let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    let home = v3(ex, (v.ground)(ex, ez), ez);
+                    let out = Run { t0, here: home, d: flat(dir), low: 1.0, lift: 0.0, near: 0.0 };
+                    for k in 0..n {
+                        let (back, m) = (k as f32 * -11.0, [0.0, 9.0, -9.0, 18.0][k]);
+                        let i = go(&mut fly, "u:b_typhoon", out.way(&[(0.0, -98.0, 5.0, 18.0), (0.6, -56.0, 1.5, 15.0), (1.1, -18.0, 0.0, 14.0), (1.6, 22.0, 0.0, 16.0), (2.2, 74.0, 0.0, 23.0), (3.0, 150.0, 0.0, 38.0), (3.8, 232.0, 0.0, 58.0)], far, 0.0, v3(back, m, 1.2 * k as f32)));
+                        let p = &mut fly[i];
+                        p.home = home;
+                        p.burn = (t0 + 0.2, f32::MAX);
+                        for x in [1.0, -1.0] {
+                            p.load.push(Load { model: "pw:stormshadow", k: 0.95, at: v3(1.75 * x, 0.12, -0.6), until: f32::MAX, inside: false });
+                        }
+                    }
+                }
             }
             "carpet" => {
                 let i = go(&mut fly, "pw:b52", run.way(&[(0.0, -152.0, 52.0, 30.0), (1.5, -103.0, 17.0, 26.0), (2.6, -65.0, 2.0, 23.5), (3.3, -41.0, 0.0, 23.0), (4.3, -6.0, 0.0, 22.5), (6.0, 54.0, 0.0, 22.5), (7.0, 90.0, 3.0, 24.0), (8.4, 138.0, 18.0, 31.0), (10.0, 186.0, 55.0, 43.0), (12.0, 236.0, 118.0, 55.0)], far, 0.0, Vec3::ZERO));
@@ -918,7 +942,7 @@ fn trail(w: W) -> Trail {
         W::Rocket => Trail { streak: (0.0, 0.0, HOT), smoke: (0.35, 1.9, 1.5, AIR, 0.45), glow: 0.0 },
         // The old one tumbles in leaking what fuel it has left.
         W::Scud => Trail { streak: (0.0, 0.0, HOT), smoke: (0.9, 4.2, 2.8, [0.72, 0.66, 0.58], 0.7), glow: 0.0 },
-        W::Glide => Trail { streak: (1.1, 0.16, [2.4, 1.0, 0.75]), smoke: (0.7, 2.6, 1.3, AIR, 0.4), glow: 3.4 },
+        W::Glide => Trail { streak: (0.0, 0.0, HOT), smoke: (0.28, 1.5, 1.5, AIR, 0.55), glow: 0.0 },
         W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.7 },
         W::Shell => Trail { streak: (0.2, 0.05, [1.5, 1.1, 0.7]), smoke: NONE, glow: 0.0 },
         W::Mortar => Trail { streak: (0.1, 0.05, [0.8, 0.75, 0.7]), smoke: NONE, glow: 0.0 },
@@ -1031,6 +1055,12 @@ impl Strikes {
             }
             if t.glow > 0.0 {
                 fx.glow(tail, Vec3::ZERO, v.dt * 2.0, t.glow, t.glow * 0.8, [1.9, 1.1, 0.45], 0.9);
+            }
+            if s.w == W::Glide {
+                // Air burning on its nose, and a thread of it down each side.
+                let nose = p + along * half * 1.3;
+                fx.glow(nose, Vec3::ZERO, v.dt * 2.0, 2.1, 1.7, [2.2, 1.15, 0.5], 0.85);
+                fx.beam(nose, nose - along * 4.2, 0.5, v.dt * 2.4, [2.0, 0.85, 0.35], 0.5);
             }
             let (w0, w1, life, col, a) = t.smoke;
             if a > 0.0 {
@@ -1458,7 +1488,7 @@ fn arc(fx: &mut Fx, p: Vec3, r: f32, c: [f32; 3]) {
 /* ---------- hits ---------- */
 
 /// Earth colour when the map gives none.
-const SOIL: [f32; 3] = [0.52, 0.45, 0.35];
+pub(crate) const SOIL: [f32; 3] = [0.52, 0.45, 0.35];
 
 /// Pieces a hit is built from. `k` thins them out when the field is busy.
 struct Kit<'a> {
@@ -1761,7 +1791,7 @@ impl Strikes {
             W::Glide => {
                 // Comes in flat and fast: the hit is thrown on ahead of it.
                 let top = s.at(s.lands - 0.2);
-                k.fx.beam(p, top, 1.1, 0.5, [2.2, 0.95, 0.7], 0.6);
+                k.fx.beam(p, top, 0.6, 0.35, [2.2, 1.3, 0.8], 0.5);
                 k.flash(p, r, [1.0, 0.78, 0.6]);
                 k.shock(p, r, 0.4, 0.95);
                 k.dome(p, r * 0.8, 0.26, 0.4);
