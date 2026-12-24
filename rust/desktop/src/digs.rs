@@ -111,6 +111,12 @@ impl Digs {
     pub fn now(&self, list: Vec<Dig>) -> Option<Digs> {
         (list != self.list).then(|| Digs { list, rev: self.rev + 1 })
     }
+
+    /// Whether a trench runs within so many metres of a point.
+    pub fn trench_at(&self, p: P2, within: f32) -> bool {
+        let near = |d: &&Dig| d.what == What::Trench && d.at.first().is_some_and(|a| (a.0 - p.0).hypot(a.1 - p.1) < 60.0);
+        self.list.iter().filter(near).any(|d| out_of(&d.at, d.front, d.stage, p) < within)
+    }
 }
 
 /// How far round a building of this role the ground is dug and trodden, and

@@ -32,6 +32,10 @@ pub struct Sprite {
 }
 
 impl Sprite {
+    /// Whether it is the burnt ground under a wreck.
+    pub fn burnt_ground(&self) -> bool {
+        (4.5..5.5).contains(&self.axis[3]) && self.side[2] == 1.0
+    }
     /// Whether it lies on the ground: marks, rings and dust.
     pub fn grounded(&self) -> bool {
         let k = self.axis[3];
