@@ -460,6 +460,8 @@ fn mirrored(i: TV) -> vec4<f32> {
     if (is_snow) {
       rc = mix(rc, vec3(lumi(rc)) * vec3(0.86, 0.92, 1.04), 0.42) * 1.2;
       cap = smoothstep(0.6, 0.84, flat_k) * smoothstep(0.2, 0.5, na.g * 0.5 + nb.g * 0.5) * 0.95;
+      // Whole on the tops: holes in it look like mould.
+      cap = max(cap, smoothstep(0.84, 0.95, wn.y));
     } else if (is_sand) {
       // Tabletops lie under one sheet of sand, the rock bare at their rims.
       cap = smoothstep(0.8, 0.98, wn.y + rk.shelf * 0.22) * (0.45 + 0.35 * smoothstep(0.1, 0.9, na.g));
