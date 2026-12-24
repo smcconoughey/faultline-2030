@@ -1241,10 +1241,13 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   return ModelOut(vec4(finish(c, i.w.w, fw, i.w.xyz), select(1.0 - i.tz.w, 1.0, g.heat_n.w > -1000.0)), covered(out_alpha, i.p));
 }
 
-// Placement ghost: crisp translucent tint in linear HDR.
+// Placement ghost: the building's own light and dark in one tint, thin enough
+// that the ground under it shows.
 @fragment fn fs_ghost(i: MV) -> @location(0) vec4<f32> {
-  let l = max(dot(normalize(i.n), g.sun.xyz), 0.0) * 0.45 + 0.55;
-  return vec4(srgb_dec(i.tint.rgb) * l * 1.15, 0.45);
+  let n = normalize(i.n);
+  let l = 0.22 + 0.42 * max(n.y, 0.0) + 0.36 * max(dot(n, g.sun.xyz), 0.0);
+  let own = lumi(srgb_dec(i.col.rgb)) * 1.6 + 0.12;
+  return vec4(srgb_dec(i.tint.rgb) * own * l * mix(1.6, 0.6, g.fine.y), 0.55);
 }
 
 // Hidden behind a building or a tree: one flat shape in the side's colour, laid

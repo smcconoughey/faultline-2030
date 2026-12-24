@@ -2461,7 +2461,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if let Some((_, ok, foot)) = &ghost {
         if foot.len() == 4 {
             let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
-            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.08), Stroke::new(1.0, theme::alpha(c, 0.6))));
+            // The front, where its drive will start.
+            painter.line_segment([foot[2], foot[3]], Stroke::new(4.0, c));
             if !*ok && theme::shapes() {
                 painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
                 painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
