@@ -319,8 +319,13 @@ fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
   let up = max(r.y, 0.0);
   var c = mix(g.env_hor.rgb, g.env_top.rgb, pow(up, mix(0.55, 1.0, rough)));
   let q = r.xz / (up + 0.22) * 0.09 + vec2(0.8, 0.45) * g.eye.w * 0.0012;
-  let lod = rough * 7.0;
-  let n = textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38;
+  // On rough ground and walls the clouds blur into their mean.
+  var n = 0.496;
+  let even = smoothstep(0.6, 0.75, rough);
+  if (even < 1.0) {
+    let lod = rough * 7.0;
+    n = mix(textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38, n, even);
+  }
   let thick = smoothstep(0.62 - g.cloud.x * 0.3, 0.8 - g.cloud.x * 0.2, n) * smoothstep(0.0, 0.25, up);
   c = mix(c, mix(g.env_hor.rgb * 1.25, g.env_top.rgb * 0.8 + g.sun_col.rgb * 0.16, 0.6), thick * 0.75);
   c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough) * (1.0 - 0.7 * g.fine.y);
@@ -528,6 +533,15 @@ fn clouds(wp: vec3<f32>) -> f32 {
   return 1.0 - k * g.cloud.y;
 }
 
+// Sun that gets through to a point: nothing to look up in the sky from the shade.
+fn sunlit(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  let sh = shadow(wp, n, frag_xy);
+  if (sh <= 0.0) {
+    return 0.0;
+  }
+  return sh * clouds(wp);
+}
+
 fn lumi(c: vec3<f32>) -> f32 {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
@@ -563,10 +577,13 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   let sun_scat = pow(max(dot(view_dir, g.sun.xyz), 0.0), 5.0);
   // Mist pools in the low ground and thickens with distance.
   if (g.haze.w > 0.0) {
-    // Two sheets sliding over each other, so banks form, drift and tear.
-    let banks = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.006, g.eye.w * 0.0015), 0.0).g;
-    let wisps = textureSampleLevel(t_noise, s_rep, wp.xz * vec2(0.013, 0.021) - vec2(g.eye.w * 0.009, 0.0), 0.0).g;
-    let low = smoothstep(5.5, -0.5, wp.y) * smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
+    var low = smoothstep(5.5, -0.5, wp.y);
+    if (low > 0.0) {
+      // Two sheets sliding over each other, so banks form, drift and tear.
+      let banks = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.006, g.eye.w * 0.0015), 0.0).g;
+      let wisps = textureSampleLevel(t_noise, s_rep, wp.xz * vec2(0.013, 0.021) - vec2(g.eye.w * 0.009, 0.0), 0.0).g;
+      low *= smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
+    }
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
     o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
@@ -803,7 +820,7 @@ fn foliage(i: MV) -> vec4<f32> {
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
   let l = g.sun.xyz;
-  let sh = shadow(i.w.xyz, n, i.p.xy) * clouds(i.w.xyz);
+  let sh = sunlit(i.w.xyz, n, i.p.xy);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
@@ -1155,7 +1172,9 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
   }
-  sh *= clouds(i.w.xyz);
+  if (sh > 0.0) {
+    sh *= clouds(i.w.xyz);
+  }
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, select(0.0, 0.55, fol));
   var c = vec3(0.0);
