@@ -25,7 +25,11 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
     }
     let tps = faultline_core::TICKS_PER_SECOND;
     let was = m.seats[m.me].ai.replace(2);
-    m.fast_forward(secs.saturating_sub(6) * tps);
+    m.fast_forward(secs.saturating_sub(66) * tps);
+    for _ in 0..secs.saturating_sub(6).min(60) {
+        m.fast_forward(tps);
+        hud::note_income(m);
+    }
     // Only the last seconds' messages are still up at this point.
     m.msgs.clear();
     m.hud.anns.clear();
