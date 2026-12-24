@@ -35,7 +35,9 @@ pub const DUGOUT: &str = "dig:dugout";
 // Shares of the map's own soil, which tints them.
 const TOPSOIL: u32 = 0x8c8c8c;
 const SUBSOIL: u32 = 0xb4b4b4;
-const FLOOR: u32 = 0x707070;
+/// Trodden dry, and pale: most of it lies in shadow, where it would look like
+/// a bottomless crack.
+const FLOOR: u32 = 0xb0b0b0;
 const STAKE: u32 = 0x2e2014;
 const WEAVE: u32 = 0x5a4226;
 const BAG: u32 = 0x8a7c5b;
@@ -303,7 +305,7 @@ fn revet(rear: (f32, f32)) -> Mesh {
         let (from, to) = if side < 0.0 { rear } else { (-0.5, 0.5) };
         for row in 0..6 {
             let y = -0.06 - row as f32 * 0.15;
-            let col = if side < 0.0 { if row % 2 == 0 { WEAVE } else { STAKE } } else { 0x4c3a24 };
+            let col = if side < 0.0 { if row % 2 == 0 { WEAVE } else { 0x453320 } } else { 0x6b5538 };
             m.cube(Vec3::new(x, y, (from + to) * 0.5), Vec3::new(0.05, 0.13, to - from), 0.0, 0.0, col, 235, 0);
         }
         for (k, z) in [-0.42f32, -0.14, 0.14, 0.42].into_iter().enumerate().filter(|(_, z)| *z > from && *z < to) {
@@ -312,7 +314,7 @@ fn revet(rear: (f32, f32)) -> Mesh {
     }
     for k in 0..12 {
         let z = (k as f32 + 0.5) / 12.0 - 0.5;
-        m.cube(Vec3::new(0.0, -0.93, z), Vec3::new(0.62, 0.03, 0.055), (hash(k) - 0.5) * 0.05, 0.0, if k % 3 == 0 { 0x51432f } else { 0x5e4d36 }, 240, 0);
+        m.cube(Vec3::new(0.0, -0.93, z), Vec3::new(0.62, 0.03, 0.055), (hash(k) - 0.5) * 0.05, 0.0, if k % 3 == 0 { 0x7c6a4e } else { 0x927d5c }, 240, 0);
     }
     m
 }

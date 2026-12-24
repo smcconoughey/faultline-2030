@@ -95,7 +95,7 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
   o.col = mix(o.col, earth, thrown);
   // The lip crumbles, dark with fresh topsoil.
   let lip = step(0.05, dg.z) * smoothstep(0.42, 0.05, dg.x - dg.z);
-  o.col = mix(o.col, earth * 0.6, lip * 0.75);
+  o.col = mix(o.col, earth * 0.78, lip * 0.6);
 
   o.w = max(max(thrown, worn), lip);
   // Lumps lit one by one, close enough to tell them apart.

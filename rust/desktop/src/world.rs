@@ -959,7 +959,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let mut inst = mats.neutral();
         inst.tint = [1.0, 1.0, 1.0, 0.0];
         let mut earth = inst;
-        earth.tint = [m.world.dig_soil[0] * 2.2, m.world.dig_soil[1] * 2.2, m.world.dig_soil[2] * 2.2, 0.0];
+        earth.tint = [m.world.dig_soil[0] * 3.4, m.world.dig_soil[1] * 3.4, m.world.dig_soil[2] * 3.4, 0.0];
         // Wire is light against grass, dark against snow and sand.
         let snow = m.world.dig_cover == Some(crate::weather::Cover::Snow);
         let mut wire = inst;
