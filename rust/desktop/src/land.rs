@@ -816,6 +816,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         if b[3] > 0.0 {
             return b.map(half_float);
         }
+        // Nothing near: as the shallows have it, so that no bank is edged with deep water.
+        if r.road == u16::MAX {
+            return [0.4, 0.0, FAR, 0.0].map(half_float);
+        }
         // Edges flow together where roads meet; paint stops short of it.
         let (a, b) = (r.e, r.other);
         let k = (2.6 - (a - b).abs()).max(0.0) / 2.6;

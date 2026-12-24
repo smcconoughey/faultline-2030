@@ -639,10 +639,10 @@ export function buildMap(def, opts = {}) {
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     /* the ground a bridge lands on stays low and level for 12 m so the deck's ramp meets it */
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 5 && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 5, n))); }
-    /* and so does a paved shore that runs on under the span */
-    if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
     if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = lerp(Math.min(h, beachH(-sd) - sd * .025), sd > -1.6 ? hSea : h, quay); }
+    /* a paved shore that runs on under a bridge stays below its deck */
+    if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
   } };
   shape();

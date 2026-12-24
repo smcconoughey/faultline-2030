@@ -114,22 +114,16 @@ pub struct Plan {
     pub log: Vec<(Site, Option<[f32; 4]>)>,
 }
 
-/// The road layer of the land texture: as baked, and as painted.
+/// The road layer of the land texture, as baked and as painted, and the layer
+/// of the yards over it: metres in from the edge of their streets, which way
+/// they face, metres in from their own edge, and what they are laid with.
 pub struct Paint {
     old: Vec<[u16; 4]>,
     pub px: Vec<[u16; 4]>,
+    pub yards: Vec<[u16; 4]>,
     pub size: usize,
     ld: f32,
     ts: f32,
-}
-
-/// How far town paving covers the ground here, smoothly between the map's cells.
-fn town(w: &World, x: f32, z: f32) -> f32 {
-    let c = w.half * 2.0 / w.splat_size as f32;
-    let (u, v) = ((x + w.half) / c - 0.5, (z + w.half) / c - 0.5);
-    let (fu, fv) = (u - u.floor(), v - v.floor());
-    let at = |i: f32, j: f32| crate::dressing::splat(w, (u.floor() + i + 0.5) * c - w.half, (v.floor() + j + 0.5) * c - w.half)[3];
-    (at(0.0, 0.0) * (1.0 - fu) + at(1.0, 0.0) * fu) * (1.0 - fv) + (at(0.0, 1.0) * (1.0 - fu) + at(1.0, 1.0) * fu) * fv
 }
 
 fn unhalf(h: u16) -> f32 {
@@ -140,12 +134,20 @@ fn unhalf(h: u16) -> f32 {
     f32::from_bits(s | ((e + 112) << 23) | (m << 13))
 }
 
+/// No yard here.
+const BARE: [f32; 4] = [-9.0, 0.0, -9.0, 0.0];
+
 impl Paint {
+    /// The yards' layer of an empty map.
+    pub fn blank(size: usize) -> Vec<u16> {
+        BARE.map(half_float).repeat(size * size)
+    }
+
     /// `texels`: the land texture, whose second layer is the roads.
     pub fn new(texels: &[u16], size: usize, half: f32) -> Self {
         let old: Vec<[u16; 4]> = texels[size * size * 4..].chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
         let ld = half + MARGIN;
-        Self { px: old.clone(), old, size, ld, ts: ld * 2.0 / size as f32 }
+        Self { px: old.clone(), old, yards: vec![BARE.map(half_float); size * size], size, ld, ts: ld * 2.0 / size as f32 }
     }
 
     /// Redo a stretch of ground. Gives back the texels to upload.
@@ -155,9 +157,10 @@ impl Paint {
         for iz in r.z0..r.z1 {
             let row = iz * self.size;
             self.px[row + r.x0..row + r.x1].copy_from_slice(&self.old[row + r.x0..row + r.x1]);
+            self.yards[row + r.x0..row + r.x1].fill(BARE.map(half_float));
         }
         for b in &plan.bases {
-            b.paint(&mut self.px, self.size, self.ld, self.ts, r, w);
+            b.paint(&mut self.px, &mut self.yards, self.size, self.ld, self.ts, r, w);
         }
         r
     }
@@ -729,7 +732,7 @@ impl Base {
     /// Inside the yard a texel holds metres in from the nearest street's edge,
     /// the way the bays run, metres in from the yard's own edge, and what it
     /// is laid with; outside, a road like any other of the map's.
-    fn paint(&self, px: &mut [[u16; 4]], size: usize, ld: f32, ts: f32, r: Rect, w: &World) {
+    fn paint(&self, px: &mut [[u16; 4]], yards: &mut [[u16; 4]], size: usize, ld: f32, ts: f32, r: Rect, w: &World) {
         let wide = r.x1 - r.x0;
         let mut way = vec![[-9.0f32, 0.0, 0.0]; wide * (r.z1 - r.z0)];
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
@@ -779,39 +782,18 @@ impl Base {
                 }
                 let e = self.edge(x, z);
                 let [street, along, side] = way[(iz - r.z0) * wide + ix - r.x0];
+                // A good way past what shows, so that nothing it is mixed with does.
+                let whole = if dirt { e } else { e.max(street) };
+                let y = &mut yards[iz * size + ix];
+                if whole > -FADE - 3.0 && whole > unhalf(y[2]) {
+                    *y = [half_float(if self.dirt { -9.0 } else { street }), turn, half_float(whole), half_float(laid)];
+                }
+                // A dirt drive is a track like the map's own.
                 let t = &mut px[iz * size + ix];
                 let (was, kind) = (unhalf(t[2]), unhalf(t[3]));
-                // The map's own street stays on top, but for the stretch where it peters out
-                // and the mouth of a drive; in town it keeps its pavement too. The yard thins
-                // out before it gets there.
-                let (mut e, mut join, yard_here) = (e, 0.0, e > -1.0);
-                let mut ours = false;
-                if (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
-                    let kerb = 0.4 + 2.3 * ((town(w, x, z) - 0.35) * 4.0).clamp(0.0, 1.0);
-                    let keep = match street {
-                        s if dirt || s < -0.8 => -kerb,
-                        s if s < 0.25 => -0.1,
-                        _ => 1.0,
-                    };
-                    if was > keep {
-                        continue;
-                    }
-                    // Low enough to start from nothing whatever the size of a texel.
-                    e = e.min(-was - kerb - 0.7 - ts);
-                    ours = yard_here;
-                    // Over 3 or 4 by how near the road is: the drive blends into it, and
-                    // a town's pavement runs on past the slab.
-                    join = ((was + 3.2) / 3.7).clamp(0.0, 1.0) * 0.4;
-                }
-                let paved = if self.dirt { -9.0 } else { street };
-                let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), half_float(if dirt { laid } else { laid + join })];
-                if ours && e > -FADE || e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -0.6) {
-                    *t = yard;
-                } else if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
+                if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
                     *t = [(half - street) * side, fold, street, -0.95].map(half_float);
-                } else if e > -FADE && e > was {
-                    *t = yard;
                 }
             }
         }

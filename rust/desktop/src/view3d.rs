@@ -1753,7 +1753,7 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u8> {
 
 /// Colours and roads of the land (`land.rs`) for the ground shader.
 fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 3 };
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 4 };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("land"),
         size,
@@ -1764,7 +1764,7 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize)].concat();
+    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize)].concat();
     queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
@@ -2180,16 +2180,18 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     let r = live.paint.redo(plan, area, w);
     live.dug.pave(area);
     let size = live.paint.size;
-    let mut rows = Vec::with_capacity((r.x1 - r.x0) * (r.z1 - r.z0));
-    for iz in r.z0..r.z1 {
-        rows.extend_from_slice(&live.paint.px[iz * size + r.x0..iz * size + r.x1]);
+    for (z, px) in [(1, &live.paint.px), (3, &live.paint.yards)] {
+        let mut rows = Vec::with_capacity((r.x1 - r.x0) * (r.z1 - r.z0));
+        for iz in r.z0..r.z1 {
+            rows.extend_from_slice(&px[iz * size + r.x0..iz * size + r.x1]);
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x: r.x0 as u32, y: r.z0 as u32, z }, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(&rows),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((r.x1 - r.x0) as u32 * 8), rows_per_image: Some((r.z1 - r.z0) as u32) },
+            wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
+        );
     }
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x: r.x0 as u32, y: r.z0 as u32, z: 1 }, aspect: wgpu::TextureAspect::All },
-        bytemuck::cast_slice(&rows),
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((r.x1 - r.x0) as u32 * 8), rows_per_image: Some((r.z1 - r.z0) as u32) },
-        wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
-    );
     let mut gone = Vec::new();
     for &k in &live.growth {
         let m = &mut live.insts[k].m;
@@ -2207,8 +2209,8 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
 /// Paint what has been dug since last time, and heap up its earth.
 fn dig_up(map: &mut MapRes, queue: &wgpu::Queue, digs: &crate::digs::Digs) {
     let (w, live) = (&map.world, &mut map.live);
-    let roads = &live.paint.px;
-    let patches = live.dug.catch_up(digs, w, |i| crate::digs::road_edge(roads[i]));
+    let (roads, yards) = (&live.paint.px, &live.paint.yards);
+    let patches = live.dug.catch_up(digs, w, |i| crate::digs::road_edge(roads[i], yards[i]));
     let sv = w.n * live.sub + 1;
     let scs = 2.0 / live.sub as f32;
     let row = |v: f32| ((v + w.half) / scs).clamp(0.0, sv as f32 - 1.0) as usize;
