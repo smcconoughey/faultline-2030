@@ -969,6 +969,12 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * i.mat.x));
+  // Tan paint on sand: a deeper drab, so a hull stands out from the ground.
+  // Whose it is keeps its colour.
+  if (mode < 0.5 && g.cover.x > 2.5 && g.cover.x < 3.5) {
+    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x);
+    albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
+  }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
   if (fol && is_snow && !is_snow_card && card && i.obj.y < 1.5 && diff.g < diff.r * 1.15) {
     let frost = smoothstep(0.12, 0.85, i.obj.y) * (0.45 + 0.3 * wr);
