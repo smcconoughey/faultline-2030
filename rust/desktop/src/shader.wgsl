@@ -1421,7 +1421,14 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     sh_in = pit_sun(i.w.xyz, i.p.xy);
   }
   if (!fol && !card && !pit && i.mat.w < 0.01) {
-    sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    // Turned from the sun a wall gets none, whatever stands between. Glints on
+    // glass and the outline of a unit still ask.
+    if (mode > 0.5 && i.dust.w > -0.5 && !fine && i.mat.z < 0.65 && dot(wn, g.sun.xyz) <= 0.0) {
+      p_open = openness(i.w.xyz);
+      sh_in = 0.0;
+    } else {
+      sh_in = shadow(i.w.xyz, wn, i.p.xy);
+    }
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
     let run = dirt.r * mix(0.55, 1.0, odd) * mix(0.5, 1.0, built);
