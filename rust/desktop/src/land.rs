@@ -847,6 +847,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             1.6 + (r.kind - 1.6) * marks
         } else if r.cross && b < -1.6 && r.other_line < -1.6 && r.other_line > -4.8 {
             1.3
+        } else if r.cross && r.other_line >= -1.6 {
+            0.0
         } else {
             r.kind * marks
         };

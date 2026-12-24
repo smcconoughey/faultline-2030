@@ -577,7 +577,8 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     let gap = select(step(fract(rd.y / 8.0), 0.42), step(fract(rd.y / 16.0), 0.6), kind > 1.6);
     let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
     let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind) * (1.0 - drive);
-    let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa) * max(slabs, step(most, 1.5));
+    let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa) * max(slabs, step(most, 1.5))
+      * (1.0 - step(1.2, most) * step(least, 0.6));
     // Bars to cross on, in towns (land.rs marks the place); not where an
     // avenue's kind only passes through that value on its way to nothing.
     let bars = step(most, 1.5) * smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
