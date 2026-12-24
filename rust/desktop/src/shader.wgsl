@@ -1256,7 +1256,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the moon doesn't reach.
-  if (mode < 0.5 && !burnt) {
+  if (mode < 0.5 && !burnt && !pit) {
     c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
