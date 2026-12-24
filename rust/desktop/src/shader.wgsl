@@ -872,6 +872,16 @@ struct ModelOut {
   @builtin(sample_mask) cover: u32,
 };
 
+// Sun down in a trench. The shadow map knows nothing of the slot cut in the
+// ground, so the light is followed up to where it comes in.
+fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  let up = wp.xz + g.sun.xz * (max(relief_h(wp.xz) - wp.y, 0.0) / max(g.sun.y, 0.3));
+  let d = dig_at(up);
+  let sh = shadow(vec3(up.x, relief_h(up) + 0.1, up.y), vec3(0.0, 1.0, 0.0), frag_xy);
+  p_open = clamp(1.0 + 0.55 * (wp.y - relief_h(wp.xz)), 0.45, 1.0);
+  return sh * smoothstep(-0.12, 0.16, d.z - d.x);
+}
+
 // Work still wet on a building going up: bare concrete that takes its paint
 // a storey further down, a pale kerb along the edge, a boarded deck on top.
 fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
@@ -1105,7 +1115,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Years of use: rain runs down walls, soot and oil settle in the corners,
   // flat tops bleach in the middle.
   var sh_in = -1.0;
-  if (!fol && !card && i.mat.w < 0.01) {
+  let pit = mode < 0.5 && i.obj.y < -0.03 && dig_at(i.w.xz).z > 0.05;
+  if (pit) {
+    sh_in = pit_sun(i.w.xyz, i.p.xy);
+  }
+  if (!fol && !card && !pit && i.mat.w < 0.01) {
     sh_in = shadow(i.w.xyz, wn, i.p.xy);
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
