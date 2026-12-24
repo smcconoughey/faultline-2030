@@ -1290,9 +1290,10 @@ impl Strikes {
             }
             // Few and unequal: a large fire or two for the whole strike, small
             // ones by them, and the rest only charred and smoking. How big
-            // (0 no flame), and what part of the time it lasts.
+            // (0 no flame), and what part of the time it lasts. One burns for as
+            // long as the ground does harm.
             let seats: &[(f32, f32)] = match rank % 8 {
-                0 => &[(1.0, 1.0), (0.42, 0.7), (0.0, 0.95), (0.3, 0.45)],
+                0 => &[(1.0, 1.2), (0.42, 0.7), (0.0, 0.95), (0.3, 0.45)],
                 2 => &[(0.45, 0.8), (0.0, 0.9)],
                 3 => &[(0.72, 0.88), (0.28, 0.55)],
                 5 => &[(0.34, 0.5), (0.0, 0.8)],
@@ -1303,7 +1304,9 @@ impl Strikes {
             let main = Vec2::from_angle(chance(9) * TAU) * r * 0.3 * chance(8);
             let mut glow = None;
             for (i, &(size, part)) in seats.iter().enumerate() {
-                let o = if i == 0 { main } else { main + Vec2::from_angle(chance(i) * TAU) * (big * 1.3 + r * 0.42 * chance(i + 4)) };
+                // What only smokes does so out of the crater itself.
+                let far = if size > 0.0 { big * 1.3 + r * 0.42 * chance(i + 4) } else { r * 0.3 };
+                let o = if i == 0 { main } else { main + Vec2::from_angle(chance(i) * TAU) * far };
                 let (at, seed) = (on(o), chance(i + 12));
                 if at.y <= 0.1 {
                     continue; // open water
@@ -1315,8 +1318,8 @@ impl Strikes {
                 // Each catches and dies in its own time, sinking as it goes.
                 let ends = secs * part * (0.9 + 0.1 * seed);
                 let up = ((since - 0.7 - 0.5 * seed) / 1.2).clamp(0.0, 1.0);
-                let flame = if size > 0.0 { up * ((ends - since) / (1.0 + 1.6 * size)).clamp(0.0, 1.0) } else { 0.0 };
-                let smoke = up * (left / 3.0).clamp(0.0, 1.0) * if flame > 0.0 { 0.75 } else { 0.6 };
+                let flame = if size > 0.0 { up * ((ends - since) / (1.0 + 1.6 * size)).min(left / 1.2).clamp(0.0, 1.0) } else { 0.0 };
+                let smoke = up * (left / 3.0).clamp(0.0, 1.0) * if flame > 0.0 { 0.75 } else { 0.42 };
                 let tall = if size > 0.6 { 9.0 } else if size > 0.0 && flame > 0.0 { 0.0 } else { 5.0 + 3.0 * seed };
                 fx.alight(at, wide, tall, flame, smoke, seed);
                 if flame > 0.05 && glow.is_none() {
