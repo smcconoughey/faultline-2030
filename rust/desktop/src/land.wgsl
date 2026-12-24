@@ -501,6 +501,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       c = mix(c, c * 0.66, mend * 0.8);
       c = c * (1.0 - 0.5 * seam);
       c = mix(c, c * 1.22 + stone * 0.12, smoothstep(1.0, 0.0, e0) * (0.35 + 0.5 * nb.g));
+      // Aged asphalt is a warm grey; the open sky would turn it navy.
+      c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
       var r = mix(q.r, 0.5, wheel * 0.6);
       let kind = rd.w;
       if (kind > 1.6) {
@@ -533,7 +535,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.35;
       } else if (is_sand) {
         // Bleached by the sun and filmed with dust, never blue-black.
-        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6) * 1.4;
+        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6) * 1.25;
         // Tongues of sand blown across, thickest at the edges.
         let tongue = textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.022, dot(p, vec2(-WIND.y, WIND.x)) * 0.13), 0.0).b;
         let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6)
