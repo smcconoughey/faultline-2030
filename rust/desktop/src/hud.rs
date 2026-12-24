@@ -698,6 +698,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         b.key = u8::try_from(i).ok().filter(|i| *i < 12).and_then(|i| keys::cap(Action::Cmd(i)));
     }
     keyboard(ui, m, &buttons);
+    if m.overlay == Overlay::None {
+        use egui::PointerButton::{Primary, Secondary};
+        let clicks = ui.input(|i| i.events.iter().filter(|e| matches!(e, egui::Event::PointerButton { button: Primary | Secondary, pressed: true, .. })).count());
+        (0..clicks).for_each(|_| m.acted());
+    }
 
     let p = ui.painter().clone();
     m.hud.panels.clear();
@@ -1528,6 +1533,16 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
         }
         if crate::observe::key(m, key, mods) {
             continue;
+        }
+        // A key that stands in for a click counts as one; the camera's do not.
+        use Action as A;
+        if !matches!(
+            hit,
+            None | Some(Press::Do(
+                A::PanLeft | A::PanRight | A::PanUp | A::PanDown | A::ZoomIn | A::ZoomOut | A::RotateLeft | A::RotateRight | A::CombatCam | A::LastAlert | A::Fold | A::Perf
+            ))
+        ) {
+            m.acted();
         }
         let act = match hit {
             Some(Press::AddGroup(d)) => {

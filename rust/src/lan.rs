@@ -1233,7 +1233,8 @@ impl LanHost {
                 && !self.peers[i].closing
                 && self.peers[i].last_heartbeat.elapsed() >= HEARTBEAT
             {
-                self.queue(i, json!({"type":"heartbeat","tick":self.game.tick,"hash":self.game.fingerprint()}));
+                let inputs: Vec<u32> = self.game.players.iter().map(|p| p.inputs).collect();
+                self.queue(i, json!({"type":"heartbeat","tick":self.game.tick,"hash":self.game.fingerprint(),"inputs":inputs}));
                 self.peers[i].last_heartbeat = Instant::now();
             }
             if self.peers[i].closing {
@@ -1543,10 +1544,10 @@ impl LanHost {
             return;
         }
         match value["type"].as_str() {
-            Some("ping") => self.queue(
-                index,
-                json!({"type":"pong","tick":self.game.tick,"t":value["t"]}),
-            ),
+            Some("ping") => {
+                note_inputs(&mut self.game, player, &value["inputs"]);
+                self.queue(index, json!({"type":"pong","tick":self.game.tick,"t":value["t"]}));
+            }
             Some("command") => self.handle_command(index, player, &value),
             Some("pick") => self.handle_pick(index, player, &value),
             Some("lobby-ready") => {
@@ -2814,7 +2815,8 @@ impl LanClient {
         }
         if self.last_ping.elapsed() >= HEARTBEAT {
             let t = self.epoch.elapsed().as_millis() as u64;
-            self.enqueue(json!({"type":"ping","t":t,"tick":self.game.tick}));
+            let inputs = self.game.players.get(self.player).filter(|_| !self.observer).map(|p| p.inputs);
+            self.enqueue(json!({"type":"ping","t":t,"tick":self.game.tick,"inputs":inputs}));
             self.last_ping = now;
         }
     }
@@ -3040,6 +3042,9 @@ impl LanClient {
             Some("state") | Some("heartbeat") => {
                 let (tick, hash) = tick_hash(&v);
                 self.note_host_tick(tick, hash);
+                for (i, n) in v["inputs"].as_array().into_iter().flatten().enumerate() {
+                    note_inputs(&mut self.game, i, n);
+                }
             }
             Some("pong") => {
                 if let Some(t) = v["t"].as_u64() {
@@ -3180,7 +3185,16 @@ impl LanClient {
             self.request_resync();
             return;
         };
-        self.game = game;
+        let same = game.tick >= self.game.tick;
+        let old = std::mem::replace(&mut self.game, game);
+        if same {
+            // An older host's state comes without the counts for the report.
+            for (p, o) in self.game.players.iter_mut().zip(&old.players) {
+                p.inputs = p.inputs.max(o.inputs);
+                p.orders = [p.orders[0].max(o.orders[0]), p.orders[1].max(o.orders[1])];
+                p.out_at = p.out_at.or(o.out_at.filter(|_| p.defeated));
+            }
+        }
         if let Some(r) = &mut self.recorder {
             r.jumped(&self.game);
         }
@@ -3501,6 +3515,16 @@ pub(crate) fn random_u64() -> u64 {
     std::process::id().hash(&mut hasher);
     Instant::now().hash(&mut hasher);
     hasher.finish()
+}
+
+/// A seat's click count as another machine reports it. It only shows in the
+/// after-action report; older versions do not send it.
+fn note_inputs(game: &mut Game, player: usize, n: &Value) {
+    // Nobody clicks thirty times a second for long.
+    let most = game.tick + 60;
+    if let (Some(n), Some(p)) = (n.as_u64(), game.players.get_mut(player)) {
+        p.inputs = p.inputs.max(n.min(most) as u32);
+    }
 }
 
 fn command_value(c: &Command) -> Value {
