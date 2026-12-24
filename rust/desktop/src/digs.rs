@@ -37,10 +37,10 @@ pub struct Digs {
 pub fn size(stage: u8) -> (f32, f32, f32, f32) {
     match stage {
         0 => (0.0, 0.0, 0.0, 0.0),
-        1 => (0.42, 0.4, 0.2, 2.2),
-        2 => (0.52, 0.72, 0.32, 2.7),
-        3 => (0.56, 0.95, 0.4, 3.1),
-        _ => (0.58, 1.05, 0.44, 3.5),
+        1 => (0.42, 0.4, 0.2, 3.0),
+        2 => (0.52, 0.72, 0.32, 3.8),
+        3 => (0.56, 0.95, 0.42, 4.6),
+        _ => (0.58, 1.05, 0.46, 5.2),
     }
 }
 
@@ -290,7 +290,7 @@ impl Paint {
                 }
                 for p in &paths {
                     let e = p.windows(2).map(|w| off((x, z), w[0], w[1]).0).fold(FAR, f32::min);
-                    t[3] = t[3].max(0.72 * (1.0 - sstep(0.3, 1.0, e + (n2 - 0.5) * 0.4)));
+                    t[3] = t[3].max(0.8 * (1.0 - sstep(0.4, 1.25, e + (n2 - 0.5) * 0.4)));
                 }
                 // Another line's spoil never lies in an open slot.
                 t[1] *= sstep(t[2] - 0.1, t[2] + 0.5, t[0]);
@@ -334,7 +334,7 @@ fn trench(d: &Dig, l: &Line, p: P2, n1: f32, n2: f32, t: &mut [f32; 4]) {
     let lump = 0.45 + 0.75 * n1 + 0.4 * (n2 - 0.5);
     let bank = sstep(hw - 0.05, hw + 0.55, e) * (1.0 - sstep(1.2, 2.1 + 0.7 * ahead, e + (n2 - 0.5) * 0.9));
     t[1] = t[1].max(heap * (0.42 + 0.58 * ahead) * bank * lump);
-    t[3] = t[3].max(1.0 - sstep(worn * 0.55, worn, e - 0.5 * (1.0 - ahead) + (n1 - 0.5) * 1.8));
+    t[3] = t[3].max(1.0 - sstep(worn * 0.4, worn, e - 0.8 * (1.0 - ahead) + (n1 - 0.5) * 2.4));
     if e < t[0] {
         (t[0], t[2]) = (e, hw);
     }

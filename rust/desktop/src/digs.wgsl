@@ -15,9 +15,9 @@ struct Dug {
 };
 
 fn clod(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
-  let a = nz(p, dx, dy, 0.37).a;
-  let b = nz(p + vec2(3.7, 1.9), dx, dy, 1.3);
-  return vec2(a * 0.45 + b.g * 0.55, b.r);
+  let a = nz(p, dx, dy, 0.21).a;
+  let b = nz(p + vec2(3.7, 1.9), dx, dy, 0.62);
+  return vec2(a * 0.5 + b.g * 0.5, b.r);
 }
 
 fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, dist: f32, na: vec4<f32>, nb: vec4<f32>) -> Dug {
@@ -49,7 +49,7 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
     path = clay * 0.98;
   }
   // Clods: pale and dry on top, dark and damp between.
-  earth = earth * mix(0.58, 1.3, lump) * (0.86 + 0.28 * na.b);
+  earth = earth * mix(0.74, 1.2, lump) * (0.74 + 0.5 * na.b);
 
   // The heap breaks up into lumps at its foot, out over the turf.
   let thrown = smoothstep(0.015, 0.075, dg.y + (k.x - 0.56) * 0.24 * smoothstep(0.0, 0.05, dg.y + dg.w * 0.03));
