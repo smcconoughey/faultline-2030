@@ -1109,7 +1109,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             m.world.city.drive(&view);
             for p in m.world.city.pieces(&view, &mut m.world.fx, &mut scene) {
                 let Some(mi) = models.get(p.model) else { continue };
-                let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 3.0], ..view3d::Inst::new(Mat4::IDENTITY) };
+                let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 2.78], ..view3d::Inst::new(Mat4::IDENTITY) };
                 inst.m[0][3] = p.moving;
                 push_model(&mut draws, &models.list[mi], p.base, inst, |_| None);
             }

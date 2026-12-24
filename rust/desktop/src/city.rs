@@ -639,6 +639,7 @@ impl City {
             let x = y.cross(z);
             let at = Vec3::new(mid.x, (front + back) * 0.5, mid.y);
             out.push(Piece { model: CAR, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: PAINTS[car.paint], moving: (car.speed / 3.0).min(1.0) });
+            fx.contact(at, dir.x.atan2(dir.y), [0.85, -2.1, 2.1], 0.0, 0.5);
             night.hulls.push(Hull { x: mid.x, z: mid.y, fwd: Vec3::new(dir.x, 0.0, dir.y), wide: 0.85, ends: [-2.1, 2.1], top: 1.4 });
             if car.lamps > 0.0 {
                 let k = car.lamps;

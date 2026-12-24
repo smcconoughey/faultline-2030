@@ -837,10 +837,12 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   o.uv = ensign(v);
   // Its panel (wear.rs), then two random numbers of six bits: the thing's own,
   // from its place or its number, and this panel's.
-  // One coming down brings along what it had while it stood (rubble.rs).
+  // What moves brings its own along in its mode: a unit, the traffic of a city
+  // (2.6 to 2.9), a building coming down (rubble.rs).
   let piece = (v.tint.w - 3.42) * 200.0;
   var own = select(h31(vec3(floor(m[3].x * 2.0), 5.0, floor(m[3].z * 2.0))), v.tint.w * 2.5, v.tint.w < 0.5);
-  own = select(own, clamp((piece - round(piece)) * 2.5, 0.0, 1.0), coming_down(v.tint.w));
+  own = select(own, (v.tint.w - 2.6) / 0.3, v.tint.w > 2.5 && v.tint.w < 2.95);
+  own = clamp(select(own, (piece - round(piece)) * 2.5, coming_down(v.tint.w)), 0.0, 1.0);
   let odd = fract(v.nrm.w * 1.984375 + own * 5.31);
   o.kind = v.kind.x | (v.kind.z << 5u) | (v.kind.w << 12u) | (u32(own * 63.9) << 20u) | (u32(odd * 63.9) << 26u);
   o.team = v.team;
