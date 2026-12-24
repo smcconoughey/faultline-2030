@@ -203,6 +203,27 @@ struct Burn {
     kept: Option<(f32, f32)>,
 }
 
+/// A damaged vehicle's smoke, which goes where it goes.
+struct Limp {
+    id: u32,
+    p: Vec3,
+    way: Vec3,
+    /// 0-1, how far it is up, and how long since it was last seen hurt.
+    up: f32,
+    idle: f32,
+    fire: f32,
+    r: f32,
+    air: bool,
+    seed: f32,
+}
+
+impl Limp {
+    /// In flight it draws a line behind it, else a column stands over it.
+    fn trails(&self) -> bool {
+        self.air && self.way.length_squared() > 16.0
+    }
+}
+
 /// A step of something that plays out over a moment.
 #[derive(Clone, Copy)]
 enum Cue {
@@ -282,6 +303,7 @@ pub struct Fx {
     shots: Vec<Shot>,
     wrecks: Vec<Wreck>,
     burns: Vec<Burn>,
+    limps: Vec<Limp>,
     hulls: HashMap<u32, sea::Hull>,
     trails: Vec<Trail>,
     later: Vec<(f32, Cue)>,
@@ -1000,38 +1022,39 @@ impl Fx {
         }
     }
 
-    /// Damage smoke: call per frame for a hurt vehicle or building. Its
-    /// colour says how badly: thin pale wisps when scratched (under 2/3),
-    /// grey smoke when hurt (under 2/5), a black column with flames when
-    /// it is about to go (under 1/5), so health reads without a bar.
-    pub fn hurt(&mut self, p: Vec3, hp: f32, building: bool, dt: f32) {
-        let (crit, bad) = if building { (0.3, 0.55) } else { (0.2, 0.4) };
-        if building && hp < bad {
-            // It stands still, so its smoke can be one tall column.
-            let (fire, r) = if hp < crit { (1.0, 2.2) } else { (0.0, 1.5) };
-            if let Some(b) = self.burns.iter_mut().find(|b| b.kept.is_some() && (b.p - p).length_squared() < 0.5) {
-                (b.fire, b.r) = (b.fire + (fire - b.fire) * dt, b.r + (r - b.r) * dt);
-                b.kept = b.kept.map(|k| (k.0, 0.0));
-            } else {
-                self.burns.push(Burn { p, r, age: 0.0, life: 1e9, fire, smoke: 1.0, seed: self.rnd(0.0, 0.99), kept: Some((0.0, 0.0)) });
-            }
+    /// Damage smoke: call per frame for a hurt building. Grey under half its
+    /// health, black with flames under a quarter, so it reads without a bar.
+    pub fn hurt(&mut self, p: Vec3, hp: f32, dt: f32) {
+        // It stands still, so its smoke can be one tall column.
+        let (fire, smoke, r) = if hp < 0.25 { (1.0, 1.0, 2.2) } else { (0.0, 0.62, 1.4) };
+        if let Some(b) = self.burns.iter_mut().find(|b| b.kept.is_some() && (b.p - p).length_squared() < 0.5) {
+            let k = (dt * 1.5).min(1.0);
+            (b.fire, b.smoke, b.r) = (b.fire + (fire - b.fire) * k, b.smoke + (smoke - b.smoke) * k, b.r + (r - b.r) * k);
+            b.kept = b.kept.map(|k| (k.0, 0.0));
+        } else {
+            self.burns.push(Burn { p, r, age: 0.0, life: 1e9, fire, smoke, seed: self.rnd(0.0, 0.99), kept: Some((0.0, 0.0)) });
+        }
+    }
+
+    /// The same for a vehicle or an aircraft (`air`) of radius `r`, wherever it is this frame.
+    pub fn limp(&mut self, id: u32, p: Vec3, hp: f32, r: f32, air: bool, dt: f32) {
+        if dt <= 0.0 {
             return;
         }
-        let (rate, col, a, grow) = if hp < crit {
-            (5.0, [0.12, 0.115, 0.11], 0.75, 3.4)
-        } else if hp < bad {
-            (3.6, [0.36, 0.35, 0.34], 0.5, 2.8)
-        } else {
-            (2.2, [0.72, 0.71, 0.69], 0.28, 2.0)
-        };
-        if self.rnd(0.0, 1.0) < dt * rate {
-            let l = if hp < crit { 2.8 } else { 1.8 } * self.rnd(0.8, 1.2);
-            let o = Vec3::new(self.rnd(-0.4, 0.4), 0.0, self.rnd(-0.4, 0.4));
-            self.put(Kind::Smoke, p + o, Vec3::Y * 1.9 + self.any() * 0.3, l, if hp < bad { 1.1 } else { 0.7 }, grow, col, a, 0.5, 0.8, if hp < crit { 0.9 } else { 0.0 });
-        }
-        if hp < crit {
-            let s = 2.5 + 0.3 * (self.time * 9.0).sin();
-            self.now.push(self.flame(p - Vec3::Y * 0.4, s, 0.95, 0.37));
+        let i = self.limps.iter().position(|l| l.id == id).unwrap_or_else(|| {
+            let seed = self.rnd(0.0, 0.99);
+            self.limps.push(Limp { id, p, way: Vec3::ZERO, up: 0.0, idle: 0.0, fire: 0.0, r: r.clamp(1.0, 3.0), air, seed });
+            self.limps.len() - 1
+        });
+        let l = &mut self.limps[i];
+        let way = (p - l.p) / dt;
+        let way = if way.length() > 60.0 { Vec3::ZERO } else { way };
+        l.way += (way - l.way) * (dt * 3.0).min(1.0);
+        l.fire += (f32::from(u8::from(hp < 0.25)) - l.fire) * (dt * 1.5).min(1.0);
+        (l.p, l.idle) = (p, 0.0);
+        let (fire, trails) = (l.fire, l.trails());
+        if trails {
+            self.lay(3 << 40 | u64::from(id), p, Look { c: [0.34 - 0.18 * fire; 3], a: 0.45 + 0.4 * fire, w: (0.5 + 0.3 * fire, 2.0 + fire), life: 1.6 + 1.2 * fire });
         }
     }
 
@@ -1494,6 +1517,11 @@ impl Fx {
             }
         }
         self.burns.retain(|b| b.age < b.life && b.kept.is_none_or(|k| k.0 > 0.0 || k.1 < 0.4));
+        for l in &mut self.limps {
+            l.idle += dt;
+            l.up = (l.up + if l.idle < 0.4 { dt } else { -dt * 1.5 }).clamp(0.0, 1.0);
+        }
+        self.limps.retain(|l| l.idle < 0.4 || l.up > 0.0);
         self.wreckage(dt, &ground);
     }
 
@@ -1715,6 +1743,9 @@ impl Fx {
                 push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], 10.5 * fade * flick(idx));
             }
         }
+        for (idx, l) in self.limps.iter().enumerate().filter(|(_, l)| l.fire > 0.3 && vis(l.p.x, l.p.z)) {
+            push_merge(&mut out, l.p + Vec3::Y * 1.2, 10.0, [1.0, 0.36, 0.06], 5.0 * l.fire * l.up * flick(idx + 5));
+        }
         for (idx, (p, k)) in self.deck_lights().into_iter().enumerate() {
             if vis(p.x, p.z) {
                 push_merge(&mut out, p + Vec3::Y * 1.2, 17.0, [1.0, 0.36, 0.06], 11.0 * k.min(1.2) * flick(idx + 3));
@@ -1849,6 +1880,18 @@ impl Fx {
             if k > 0.02 && self.shown(b.p, b.r * 9.0) && vis(b.p.x, b.p.z) {
                 let h = (8.0 + b.r * 6.0) * (1.0 - (-b.age * 0.35).exp());
                 self.blaze(&mut out, b.p, b.r, h, b.fire * k, b.smoke * k, b.seed);
+            }
+        }
+        for l in self.limps.iter().filter(|l| l.up > 0.02 && self.shown(l.p, 8.0)) {
+            if !l.trails() {
+                let (w, h) = (0.8 + l.r * 0.5 + 0.4 * l.fire, (3.6 + l.r * 1.1) * (1.0 + 0.5 * l.fire) * l.up);
+                // Left behind as it drives off.
+                let lean = ((WIND - l.way) * 0.32).with_y(0.0).clamp_length_max(1.5);
+                let (c, a) = (0.36 - 0.17 * l.fire, (0.62 + 0.3 * l.fire) * l.up);
+                out.push(Sprite { pos: [l.p.x, l.p.y, l.p.z, w], col: [c * a, c * 0.95 * a, c * 0.9 * a, a], axis: [lean.x, h, lean.z, 16.0], side: [0.0, (self.time * 0.3 + l.seed * 5.0).fract(), 0.0, l.seed] });
+            }
+            if l.fire > 0.05 {
+                out.push(self.flame(l.p - Vec3::Y * 0.4, 1.7 + l.r * 0.5, l.fire * l.up, l.seed));
             }
         }
         self.pools(&mut out);
@@ -2061,9 +2104,9 @@ pub mod dev {
                     // Things that go on: hurt vehicles and buildings.
                     q.done = now > at + 20.0;
                     match q.name.as_str() {
-                        "hurt1" => fx.hurt(p + Vec3::Y * 1.6, 0.35, false, dt),
-                        "hurt2" => fx.hurt(p + Vec3::Y * 1.6, 0.1, false, dt),
-                        "burn" => fx.hurt(p + Vec3::Y * s, 0.15, true, dt),
+                        "hurt1" => fx.limp(9001, p + Vec3::Y * 1.6, 0.4, 1.8, false, dt),
+                        "hurt2" => fx.limp(9002, p + Vec3::Y * 1.6, 0.1, 1.8, false, dt),
+                        "burn" => fx.hurt(p + Vec3::Y * s, 0.15, dt),
                         "wash" => fx.downwash(p, s, 3.0, dt),
                         _ => {}
                     }

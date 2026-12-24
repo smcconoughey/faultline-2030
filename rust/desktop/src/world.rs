@@ -1572,8 +1572,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         let top = model.top * scale;
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
-        if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
-            m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
+        if e.construction.is_none() && mk != "inf" && hpk < 0.5 && (!fogged || g.sees(team, e)) {
+            let p = Vec3::new(x, y + top * 0.55, z);
+            if building {
+                m.world.fx.hurt(p, hpk, dt);
+            } else {
+                m.world.fx.limp(e.id, p, hpk, def.map_or(1.4, |d| cat::n(d, "r")) as f32, airborne, dt);
+            }
         }
         let ring = if building { def.map_or(2.0, |d| { let (w, l) = cat::halves(d); w.max(l) }) * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
         let mid = Vec3::new(x, y + top * 0.45, z);
@@ -1646,8 +1651,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let Some(e) = held.or(slot.vacant.as_deref()) else { continue };
             let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
             let top = model.top;
-            if held.is_some() && hpk < 0.55 && (!fogged || g.sees(team, e)) {
-                m.world.fx.hurt(Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, true, dt);
+            if held.is_some() && hpk < 0.5 && (!fogged || g.sees(team, e)) {
+                m.world.fx.hurt(Vec3::new(site.x, site.y + top * 0.55, site.z), hpk, dt);
             }
             let mid = Vec3::new(site.x, site.y + top * 0.45, site.z);
             if let Some(at) = camera.project(mid) {
