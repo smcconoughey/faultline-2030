@@ -42,6 +42,7 @@ mod menu;
 mod meter;
 mod observe;
 mod replays;
+mod rotor;
 mod post;
 mod prefs;
 mod props;
