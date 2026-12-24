@@ -990,7 +990,8 @@ struct ModelOut {
     c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
-  c *= select(1.0, 1.14 + g.fine.y * 0.7, mode < 0.5);
+  // After dark most of all where the paint is dark: a green hull on grass.
+  c *= select(1.0, 1.14 + g.fine.y * clamp(0.26 / (lumi(albedo) + 0.1), 0.65, 1.7), mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
@@ -1424,7 +1425,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
-  o.glow = acc * min(1.0, mix(6.0, 2.4, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  o.glow = acc * min(1.0, mix(6.0, 2.2, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
@@ -1622,9 +1623,7 @@ const FAN = 0.3;
     // Crisp expanding blast shockwave ring with subtle turbulent wisp variation.
     let n = textureSampleLevel(t_noise, s_rep, i.uv * 0.65 + vec2(seed * 4.7, seed * 2.3), 0.0).r;
     let a = smoothstep(0.62, 0.85, r) * smoothstep(1.0, 0.89, r) * (0.65 + 0.55 * n);
-    // Vapour has no light of its own after dark.
-    let own = select(1.0, 1.0 - 0.7 * g.fine.y, i.col.a > 0.0);
-    return vec4(i.col.rgb * (1.35 * a * own), i.col.a * a);
+    return vec4(i.col.rgb * (1.35 * a), i.col.a * a);
   }
 
   if (i.kind < 4.5) {
@@ -1686,7 +1685,7 @@ const FAN = 0.3;
     // Two headlights as one soft pool, wider further out.
     let y = i.uv.y * 0.5 + 0.5;
     let e = i.uv.x / mix(0.34, 0.6, y);
-    let b = exp(-e * e * 2.4) * smoothstep(0.0, 0.3, y) * (1.0 - smoothstep(0.35, 1.0, y)) * (1.0 - smoothstep(0.75, 1.0, abs(i.uv.x)));
+    let b = exp(-e * e * 2.4) * smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.12, 1.0, y)) * (1.0 - smoothstep(0.75, 1.0, abs(i.uv.x)));
     return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 20.5) {

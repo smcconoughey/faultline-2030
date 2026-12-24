@@ -760,7 +760,8 @@ impl Fx {
         }
         self.skirt(p, s * 0.8, s * 2.6, 1.2 + s * 0.14, if land == Land::Paved { 0.6 } else { 0.8 }, dust);
         if s > 3.5 {
-            self.emit(Kind::Shock, p + Vec3::Y * 0.3, Vec3::ZERO, 0.24 + s * 0.025, s * 0.6, s * 5.0, mix(dust, [1.0; 3], 0.5), 0.35, 0.0, 0.0);
+            let dim = self.dim();
+            self.emit(Kind::Shock, p + Vec3::Y * 0.3, Vec3::ZERO, 0.24 + s * 0.025, s * 0.6, s * 5.0, mix(dust, [1.0; 3], 0.5).map(|c| c * dim), 0.35 * dim, 0.0, 0.0);
         }
         self.shower(p + Vec3::Y * 0.4, Vec3::Y, s * 3.0, 11.0 + s, 1.1);
         if metal > 0 {
@@ -770,12 +771,18 @@ impl Fx {
         }
     }
 
+    /// Vapour and spray have no light of their own after dark.
+    fn dim(&self) -> f32 {
+        if self.night { 0.3 } else { 1.0 }
+    }
+
     /// A shell or bullet hitting open water: a white plume.
     fn splash(&mut self, p: Vec3, size: f32) {
+        let dim = self.dim();
         let s = size.clamp(0.35, 6.0);
         let p = Vec3::new(p.x, p.y.min(0.1), p.z);
         self.emit(Kind::Earth, p, Vec3::ZERO, 0.75 + s * 0.16, s * 2.6, s * 3.1, [0.93, 0.96, 0.985], 0.95, 0.0, 0.0);
-        self.emit(Kind::Ring, p + Vec3::Y * 0.12, Vec3::ZERO, 1.2 + s * 0.2, s * 0.6, s * 3.6, [0.95, 0.98, 1.0], 0.5, 0.0, 0.0);
+        self.emit(Kind::Ring, p + Vec3::Y * 0.12, Vec3::ZERO, 1.2 + s * 0.2, s * 0.6, s * 3.6, [0.95, 0.98, 1.0].map(|c| c * dim), 0.5, 0.0, 0.0);
         if s > 1.0 {
             self.skirt(p, s * 0.5, s * 1.7, 1.0 + s * 0.15, 0.6, [0.93, 0.96, 0.98]);
             for _ in 0..2 {
@@ -1137,7 +1144,7 @@ impl Fx {
         for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
             let near: f32 = self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum();
             let (k, reach) = (k / (1.0 + near * 1.3), 3.6 + r * 1.3);
-            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.13 * k, 0.11 * k, 0.075 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.11 * k, 0.115 * k, 0.09 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
         }
     }
     /// A small steady light, never less than a pixel or two across.
