@@ -52,6 +52,7 @@ mod night;
 mod navlights;
 mod sites;
 mod soil;
+mod skin;
 mod observe;
 mod replays;
 mod rotor;

@@ -12,6 +12,7 @@ pub mod embedded {
 #[derive(Default)]
 pub struct Art {
     loaded: HashMap<String, Option<egui::TextureHandle>>,
+    greys: HashMap<String, Option<egui::TextureHandle>>,
     pub icons: crate::icons::Icons,
     /// Minimap base pictures by map id.
     minis: HashMap<String, Option<egui::TextureHandle>>,
@@ -33,6 +34,21 @@ impl Art {
                 ctx.load_texture(format!("art:{id}"), image, egui::TextureOptions::LINEAR)
             });
         self.loaded.insert(id.to_owned(), tex.clone());
+        tex
+    }
+    /// The photo without its colours, for what cannot be had yet.
+    pub fn grey(&mut self, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+        if let Some(t) = self.greys.get(id) {
+            return t.clone();
+        }
+        let tex = embedded::ART.iter().find(|(n, _)| *n == id).and_then(|(_, b)| image::load_from_memory_with_format(b, image::ImageFormat::Jpeg).ok()).map(|img| {
+            let g = img.to_luma8();
+            // Lifted a little: grey, not black.
+            let px: Vec<u8> = g.as_raw().iter().map(|v| 48 + (u16::from(*v) * 4 / 5) as u8).collect();
+            let image = egui::ColorImage::from_gray([g.width() as usize, g.height() as usize], &px);
+            ctx.load_texture(format!("grey:{id}"), image, egui::TextureOptions::LINEAR)
+        });
+        self.greys.insert(id.to_owned(), tex.clone());
         tex
     }
     /// The map's minimap colours as a texture.
