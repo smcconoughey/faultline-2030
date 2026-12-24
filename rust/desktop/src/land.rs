@@ -156,6 +156,7 @@ fn runoff(w: &World, no: &Noise) -> Grid {
 
 /* ---------- roads ---------- */
 
+#[derive(Clone)]
 pub struct Road {
     pub pts: Vec<[f32; 2]>,
     pub half: f32,

@@ -14,8 +14,8 @@ use std::time::Instant;
 pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
-    /// Building sites seen, and their ids.
-    sites: Arc<Vec<crate::bases::Site>>,
+    /// The bases seen so far, and their buildings' ids.
+    plan: Arc<crate::bases::Plan>,
     sites_seen: std::collections::HashMap<EntityId, bool>,
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
@@ -316,7 +316,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         m.world.views.clear();
         m.world.fallen.clear();
-        m.world.sites = Arc::default();
+        let mut plan = crate::bases::Plan::new(&m.map_id);
+        if let Some((_, w)) = &m.world.map3d {
+            // Oil sites: a slab each and a road in from the start.
+            for (k, o) in g.objectives.iter().enumerate() {
+                let r = if o.kind == ObjectiveKind::Refinery { 6.0 } else { 2.4 };
+                let site = crate::bases::Site {
+                    x: o.x as f32 / 1000.0,
+                    z: o.z as f32 / 1000.0,
+                    yaw: 0.0,
+                    hx: r,
+                    hz: r,
+                    owner: crate::bases::OIL + k,
+                    cover: crate::bases::Cover::Slabs,
+                    tan: false,
+                    yard: true,
+                    back: false,
+                    done: true,
+                };
+                plan.add(site, w, g.terrain.as_ref().map_or(&[][..], |t| t.blockers()));
+            }
+        }
+        m.world.plan = Arc::new(plan);
         m.world.sites_seen.clear();
         m.world.fow.clear();
     }
@@ -510,6 +531,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     "korea" | "ashfall" => Cover::Earth,
                     _ => Cover::Concrete,
                 },
+                tan: g.players.get(e.owner).is_some_and(|p| matches!(p.faction.key(), "coalition" | "ashfall")),
                 yard: hx >= 3.0 && g.players.get(e.owner).is_some() && role != "derrick",
                 back: role == "navalyard",
                 done,
@@ -517,9 +539,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     if !new_sites.is_empty() {
-        let mut all = (*m.world.sites).clone();
-        all.extend(new_sites);
-        m.world.sites = Arc::new(all);
+        if let Some((_, w)) = &m.world.map3d {
+            let plan = Arc::make_mut(&mut m.world.plan);
+            let blockers = g.terrain.as_ref().map_or(&[][..], |t| t.blockers());
+            for s in new_sites {
+                plan.add(s, w, blockers);
+            }
+        }
     }
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
     let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
@@ -871,6 +897,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     push_model(&mut draws, &models.list[mi], at, inst, |_| None);
                 }
             }
+        }
+    }
+    // What stands about in the bases, from close enough to make it out.
+    if m.cam.dist < 150.0 {
+        let near = m.cam.dist * 1.1 + 30.0;
+        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, near) {
+            let Some(mi) = models.get(id) else { continue };
+            let p = at.w_axis;
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::Y * ground(g, p.x, p.z)) * at, view3d::civ_inst(), |_| None);
         }
     }
     // Civilians, where the player can see them.
@@ -1651,7 +1686,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
-                sites: m.world.sites.clone(),
+                plan: m.world.plan.clone(),
             },
         )));
     } else {
