@@ -9,7 +9,7 @@ Sheet 1, repeating, six metres wide on a building:
   b  how readily paint comes off, 0 to 1: compare with how worn a thing is
   a  broad light and dark clouds
 Sheet 2: marks, four by four, in alpha: ten stencilled digits, an arrow, bars,
-then soot, rust, tyre tracks and oil.
+then soot, rust and a blot.
 """
 import gzip, os, struct, sys
 import numpy as np
@@ -158,8 +158,7 @@ def marks():
     for q in range(4):
         d.rectangle([(ox + 14) * S, (oy + 14 + q * 28) * S, (ox + (114 if q % 2 == 0 else 78)) * S, (oy + 28 + q * 28) * S], fill=255)
     out = np.asarray(im.resize((N, N), Image.LANCZOS), np.float32) / 255
-    # 12 soot fanning up from a vent, 13 rust run down from a fitting, 14 the
-    # tracks of tyres, fading inwards, 15 oil.
+    # 12 soot fanning up from a vent, 13 rust run down from a fitting, 14 a blot.
     v, u = np.mgrid[0:C, 0:C].astype(np.float32) / (C - 1)
     n = lambda cells, seed: noise(cells, seed)[:C, :C]
     lump = cloud(14, 90, 3)[:C, :C]
@@ -167,14 +166,9 @@ def marks():
     soot = (1 - step(0.45, 1.0, off / (0.13 + 0.36 * rise) + (lump - 0.5) * 0.7)) * (1 - step(0.25, 0.98, rise + (lump - 0.5) * 0.5)) * step(0, 0.06, rise)
     comb = noise((70, 5), 95)[:C, :C]
     run = (1 - step(0.5, 1.0, off / (0.46 - 0.2 * v) + (comb - 0.5) * 0.9)) * (1 - step(0.25, 0.98, v + (comb - 0.5) * 0.8))
-    tyre = np.zeros((C, C), np.float32)
-    for at, a in ((0.2, 1), (0.74, 0.9), (0.33, 0.55), (0.87, 0.6)):
-        bent = at + 0.05 * np.sin(rise * 3 + at * 9) * rise
-        tyre = np.maximum(tyre, a * (1 - step(0.05, 0.085, np.abs(u - bent))))
-    tyre *= (1 - step(0.35, 0.98, rise + (lump - 0.5) * 0.5)) * (0.62 + 0.5 * lump) * step(0, 0.12, rise)
     r = np.hypot(u - 0.5, v - 0.5) * 2 + (cloud(9, 97, 3)[:C, :C] - 0.5) * 1.1
-    oil = (1 - step(0.55, 0.78, r)) * (0.6 + 0.4 * step(0.0, 0.6, r))
-    for i, a in enumerate((soot, run, tyre, oil)):
+    blot = (1 - step(0.55, 0.78, r)) * (0.6 + 0.4 * step(0.0, 0.6, r))
+    for i, a in enumerate((soot, run, blot)):
         a = np.clip(a, 0, 1) * step(0, 0.03, np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)))
         out[3 * C:, i * C:(i + 1) * C] = a
     return out

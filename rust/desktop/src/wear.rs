@@ -20,8 +20,7 @@ const FIELD: u8 = 3;
 // Stains, in the order of their cells in tools/grime.py.
 const SOOT: u8 = 4;
 const RUST: u8 = 5;
-const TRACKS: u8 = 6;
-const OIL: u8 = 7;
+const BLOT: u8 = 6;
 
 type Quad = [ModelVertex; 4];
 
@@ -325,7 +324,7 @@ fn field(vs: &[ModelVertex], ix: &[u32], panels: &[Panel]) -> Vec<Quad> {
 }
 
 /// Dirt that shows where it comes from: soot over vents and round flues and
-/// fans, rust under fittings, tyre tracks in at the gate, oil in the yard.
+/// fans, rust under fittings. What lies in the yard is the ground's (soil.rs).
 fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Panel]) -> Vec<Quad> {
     let mut out: Vec<Quad> = Vec::new();
     let mut n = id.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
@@ -356,7 +355,7 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Pane
     for m in meta["smoke"].as_array().into_iter().flatten().map(crate::world::point) {
         if let Some((p, c)) = behind(m, Vec3::Y, 9.0, 1.5) {
             let r = rnd(2.4, 3.4);
-            out.push(lay(p, [c[0] - 0.4, c[1] + 0.3], [r, r], BLACK, OIL, rnd(0.6, 1.0)));
+            out.push(lay(p, [c[0] - 0.4, c[1] + 0.3], [r, r], BLACK, BLOT, rnd(0.6, 1.0)));
         }
     }
     let item = |p: &&Panel| (0.05..1.8).contains(&p.area) && p.fill() > 0.5 && vs[p.at].mat[3] == 0 && vs[p.at].mat[0] < 20;
@@ -369,7 +368,7 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Pane
             if let Some((p, c)) = behind(q, Vec3::Y, 2.0, 2.0) {
                 done.push(q);
                 let r = f.w() * rnd(2.6, 3.4);
-                out.push(lay(p, [c[0] - 0.15, c[1] - 0.25], [r, r], BLACK, OIL, rnd(0.5, 1.0)));
+                out.push(lay(p, [c[0] - 0.15, c[1] - 0.25], [r, r], BLACK, BLOT, rnd(0.5, 1.0)));
             }
         }
     }
@@ -400,32 +399,6 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Pane
             out.push(lay(p, [c[0], c[1] - f.h() * 0.5 - h * 0.5], [(f.w() * 0.9).clamp(0.3, 1.1), h], BROWN, RUST, rnd(0.4, 1.0)));
             rusts += 1;
             seen.push(q);
-        }
-    }
-    // The yard: in at the front where the way is free, and oil where things park.
-    let yard = panels.iter().filter(|p| p.n.y > 0.98 && (0.0..0.45).contains(&p.d) && p.area > 9.0).max_by(|a, b| a.area.total_cmp(&b.area));
-    if let Some(p) = yard {
-        let on = standing(vs, ix, p);
-        let mut best = (0.45f32, 0.0f32);
-        let size = [2.3f32.min(p.w() * 0.5), 4.2f32.min(p.h() * 0.6)];
-        for k in 0..=14 {
-            let x = p.lo[0] + (p.w() - size[0]) * k as f32 / 14.0;
-            let h = hidden(&on, [x, p.lo[1]], size) + 0.1 * (k as f32 / 7.0 - 1.0).abs();
-            if h < best.0 {
-                best = (h, x);
-            }
-        }
-        if best.0 < 0.45 {
-            out.push(lay(p, [best.1 + size[0] * 0.5, p.lo[1] + size[1] * 0.5], size, BLACK, TRACKS, 1.0));
-        }
-        let mut put = 0;
-        for _ in 0..24 {
-            let r = rnd(1.1, 2.0);
-            let at = [rnd(p.lo[0], p.hi[0] - r), rnd(p.lo[1], p.hi[1] - r)];
-            if put < 2 && hidden(&on, at, [r, r]) < 0.12 {
-                put += 1;
-                out.push(lay(p, [at[0] + r * 0.5, at[1] + r * 0.5], [r, r], BLACK, OIL, rnd(0.3, 0.9)));
-            }
         }
     }
     out
