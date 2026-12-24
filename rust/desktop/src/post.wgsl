@@ -4,7 +4,7 @@
    upscale            this frame plus history, resolved at the output size
    bloom_first/down/up   glow, down a chain of halved sizes and back up
    shafts             light in hazy air, quarter scene size
-   final              sharpen, heat shimmer, glow, tone map, grade */
+   final              sharpen, glow, tone map, grade */
 
 struct G {
   vp: mat4x4<f32>,
@@ -34,7 +34,6 @@ struct G {
   cover: vec4<f32>,
   leaf_a: vec4<f32>,
   leaf_b: vec4<f32>,
-  heat: array<vec4<f32>, 16>,
   heat_n: vec4<f32>,
   lights: array<vec4<f32>, 32>,
   light_col: array<vec4<f32>, 32>,
@@ -47,7 +46,7 @@ struct P {
   out: vec4<f32>,
   jit: vec4<f32>,    // this frame's offset in scene pixels, history usable, frame
   lens: vec4<f32>,   // tan of half the view across and up, sharpen, 0
-  on: vec4<f32>,     // ao, bloom, shafts, heat
+  on: vec4<f32>,     // ao, bloom, shafts
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -360,27 +359,8 @@ fn to_srgb(c: vec3<f32>) -> vec3<f32> {
 
 
 @fragment fn fs_final(i: Q) -> @location(0) vec4<f32> {
-  var uv = i.uv;
+  let uv = i.uv;
   let t = p.out.zw;
-  // Air shimmering over fires and fresh wrecks.
-  if (p.on.w > 0.5) {
-    let time = g.eye.w;
-    var push = vec2(0.0);
-    for (var h = 0u; h < min(u32(g.heat_n.x), 16u); h++) {
-      let hp = g.heat[h];
-      let d = uv - hp.xy;
-      let rx = d.x * p.out.x * p.out.w / hp.z;
-      let ry = (d.y + hp.z * 0.45) / (hp.z * 1.45);
-      let r2 = rx * rx + ry * ry;
-      if (r2 < 1.0) {
-        let mask = (1.0 - r2) * (1.0 - r2) * hp.w;
-        let a = sin(uv.y * 125.0 + time * 16.0 + f32(h) * 2.1);
-        let b = cos(uv.x * 95.0 - time * 11.5 + uv.y * 45.0 + f32(h) * 3.7);
-        push += vec2(a + b * 0.5, b * 0.65) * 0.0022 * mask;
-      }
-    }
-    uv = clamp(uv + push, t, 1.0 - t);
-  }
   // Contrast-adaptive sharpening, in the squeezed range.
   let e = squeeze(max(textureSampleLevel(t_a, s_lin, uv, 0.0).rgb, vec3(0.0)));
   let n = squeeze(max(textureSampleLevel(t_a, s_lin, uv - vec2(0.0, t.y), 0.0).rgb, vec3(0.0)));

@@ -187,8 +187,6 @@ pub struct Frame {
     pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
-    /// Active thermal shimmer plumes `(x, y, z, radius)` from fires/blasts.
-    pub heat: Vec<[f32; 4]>,
     /// Active real-time PBR dynamic point lights: `([x, y, z, radius], [r, g, b, intensity])`.
     pub lights: Vec<([f32; 4], [f32; 4])>,
     /// Extra exposure from a big explosion, as a fraction.
@@ -243,9 +241,7 @@ struct Globals {
     /// Fallen-leaf colours (linear).
     leaf_a: [f32; 4],
     leaf_b: [f32; 4],
-    /// Projected screen-space heat shimmer plumes: (u, v, uv_radius, strength).
-    heat: [[f32; 4]; 16],
-    /// x: heat plume count, y: frame number (0..64), z: planar reflection enabled, w: clip_y.
+    /// x: free, y: frame number (0..64), z: planar reflection enabled, w: clip_y.
     heat_n: [f32; 4],
     /// Active dynamic PBR point lights: xyz = world pos, w = radius.
     lights: [[f32; 4]; 32],
@@ -1973,7 +1969,6 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, 0.0, 0.0],
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
         leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
-        heat: [[0.0; 4]; 16],
         heat_n: [0.0, 0.0, 0.0, -1e5],
         lights: [[0.0; 4]; 32],
         light_col: [[0.0; 4]; 32],
@@ -2784,27 +2779,7 @@ impl CallbackTrait for Frame {
         gl.svp_far = svp_far.to_cols_array_2d();
         gl.sun[3] *= 1.0 + self.flash;
         gl.sun_col[3] = if self.shadows { 1.0 } else { 0.0 };
-        let mut hn = 0usize;
-        for h in &self.heat {
-            if hn >= 16 {
-                break;
-            }
-            let hc = vp_unjit * Vec4::new(h[0], h[1] + h[3] * 0.4, h[2], 1.0);
-            if hc.w <= 2.0 {
-                continue;
-            }
-            let ndc = hc.truncate() / hc.w;
-            let u = ndc.x * 0.5 + 0.5;
-            let v = 0.5 - ndc.y * 0.5;
-            if !(-0.15..=1.15).contains(&u) || !(-0.15..=1.15).contains(&v) {
-                continue;
-            }
-            let r_uv = (h[3] * 1.635 / hc.w).clamp(0.015, 0.14);
-            let strength = (1.0 - (hc.w / 240.0).clamp(0.0, 1.0)) * (h[3] * 0.35).clamp(0.2, 1.0);
-            gl.heat[hn] = [u, v, r_uv, strength];
-            hn += 1;
-        }
-        gl.heat_n = [hn as f32, res.post.frame(), if refl_on { 1.0 } else { 0.0 }, -1e5];
+        gl.heat_n = [0.0, res.post.frame(), if refl_on { 1.0 } else { 0.0 }, -1e5];
         // Pack up to 32 real-time PBR dynamic point lights: live combat lights first,
         // then the nearest warm town streetlamp luminaires around the camera target.
         let mut ln = 0usize;
@@ -2843,7 +2818,7 @@ impl CallbackTrait for Frame {
         gl.fine[0] = (size[0] as f32 / window[0].max(1) as f32).clamp(0.6, 1.0);
         queue.write_buffer(&res.uniform, 0, bytemuck::bytes_of(&gl));
         let haze = gl.haze[3];
-        res.post.params(queue, self.camera.lens, cut, haze, hn > 0 && !low);
+        res.post.params(queue, self.camera.lens, cut, haze);
         res.post.time(Slot::Near);
         res.post.time(Slot::Main);
         if far_due {

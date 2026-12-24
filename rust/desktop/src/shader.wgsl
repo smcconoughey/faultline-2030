@@ -33,8 +33,7 @@ struct G {
   cover: vec4<f32>,    // loose ground cover: kind, amount
   leaf_a: vec4<f32>,   // fallen-leaf colours (linear)
   leaf_b: vec4<f32>,
-  heat: array<vec4<f32>, 16>,
-  heat_n: vec4<f32>,   // x: heat count, y: frame, z: refl_enabled, w: clip_y
+  heat_n: vec4<f32>,   // y: frame, z: refl_enabled, w: clip_y
   lights: array<vec4<f32>, 32>,    // xyz = world pos, w = radius
   light_col: array<vec4<f32>, 32>, // rgb = linear hdr color * intensity
   light_n: vec4<f32>,  // x: light count, y: target_w, z: target_h, w: cam_dist
