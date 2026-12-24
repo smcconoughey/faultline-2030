@@ -2,6 +2,7 @@ import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, ASPH, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
 import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand, PADS } from './eastkit.js';
+import { chunk } from '../units/east_kit.js';
 import { carry, m46 } from './guns.js';
 import { pongae5, PONGAE_TOP } from './pongae5.js';
 
@@ -175,13 +176,19 @@ export const KOREA = {
     for (const [x, z, r] of [[-1.7, .3, .2], [1.72, .1, .22], [-1.66, -1.5, .26], [1.6, -1.62, .24], [.4, -1.8, .2], [-.6, -1.78, .17], [1.74, .75, .16], [-1.74, .9, .17]]) boulder(b, x, .2 + (z < -1 ? .25 : .05), z, r, 0x7d7466);
     carry(b, m46, .56, [0, .03, .85], ['body', 'turret', 'barrel']); b.meta.h = 1.8;
   }, { bare: true }),
-  pillbox(b) {
-    /* rounded casemate cast into a rock, machine-gun dome on its crown */
-    b.lathe([[1.55, 0], [1.5, .7], [1.32, 1.05], [.9, 1.28], [.001, 1.34]], 0, G, -.1, OCON, { axis: 'y', seg: 14, crease: .5, rough: .95 }); for (let i = 0; i < 9; i++) { const a = i * TAU / 9 + 1.05; if (Math.abs(a - TAU) < .5 || Math.abs(a) < .5) continue; boulder(b, Math.sin(a) * 1.55, G, Math.cos(a) * 1.55 - .1, .34 + .08 * Math.sin(i * 4)); }
-    for (const a of [-.62, 0, .62]) b.at(Math.sin(a) * 1.44, G + .72, -.1 + Math.cos(a) * 1.44, a, () => { b.box(.86, .4, .22, 0, 0, 0, OCON2); b.box(.68, .17, .24, 0, 0, .01, 'k', { bevel: 0 }); b.box(.9, .1, .4, 0, .24, .06, OCON2); }); b.box(1.0, .32, .06, 0, G + .3, 1.42, KRED); for (const [a, t] of [[2.2, .9], [4.0, 1.0], [3.1, 1.05]]) b.sph(.4, Math.sin(a) * t, G + 1.12, Math.cos(a) * t, 0x66703c, { sy: .4, sx: 1.4, seg: 7, ry: a, rough: 1 });
-    b.part('turret', [0, 1.4, 0]); b.at(0, G + 1.26, -.1, 0, () => { b.lathe([[.72, 0], [.74, .14], [.6, .42], [.3, .58], [.001, .6]], 0, 0, 0, 'p', { axis: 'y', seg: 14, crease: .8, metal: .3 }); b.box(.6, .16, .2, 0, .26, .6, 'd'); b.cyl(.34, .06, 0, .6, 0, 't', { seg: 12 }); }); b.part('barrel', [0, G + 1.52, .5], 'turret'); for (const s of [-1, 1]) { b.lathe([[.055, 0], [.055, .5], [.035, .52], [.035, 1.05], [.05, 1.07], [.05, 1.18]], s * .13, G + 1.52, .5, 'm', { seg: 8 }); } b.part('body');
-    b.meta.muzzle = [.13, G + 1.52, 1.7]; b.meta.muzzle2 = [-.13, G + 1.52, 1.7]; b.meta.recoil = .06; b.meta.h = 2.1;
-  },
+  pillbox: Object.assign(b => {
+    /* frontier guard post as rebuilt in 2023: a boarded post 2.3 m wide and 2.8 m to the eaves with a window above and a loophole at the foot, standing on a dug-in concrete casemate. .5 units a metre */
+b.at(0, .01 - G, 0, 0, () => hill(b, -2.04, -2.04, 2.04, 2.04, (x, z) => { const r = Math.hypot(x, z + .1) * (1 + .12 * (vn(x * 2 + 3, z * 2) - .5)), f = Math.abs(Math.atan2(x, z + .1)); return (.34 + .42 * smooth(.9, 1.5, f)) * smooth(2.05, 1.45, r); }, { st: .19, rug: .1, cols: [0x7d7466, 0x86714a, 0x66703c] }));     b.lathe([[1.66, -.2], [1.56, .74], [1.4, .92], [.001, .96]], 0, 0, -.1, OCON, { axis: 'y', seg: 14, crease: .5, rough: .95 });
+    for (const a of [-.7, 0, .7]) b.at(Math.sin(a) * 1.5, .56, -.1 + Math.cos(a) * 1.5, a, () => { chunk(b, [[-.5, -.34, .28], [.5, -.34, .28], [-.42, .22, .22], [.42, .22, .22], [-.46, -.34, -.4], [.46, -.34, -.4], [-.4, .24, -.3], [.4, .24, -.3]], OCON2, .02, { rough: .95 }); b.box(.62, .17, .02, 0, .02, .262, 'k', { bevel: 0, rx: -.1 }); b.box(.86, .07, .24, 0, .2, .2, OCON); });
+    for (const [a, t, r] of [[1.6, 1.75, .3], [2.3, 1.7, .26], [3.3, 1.72, .32], [4.2, 1.7, .28], [4.8, 1.74, .24]]) boulder(b, Math.sin(a) * t, .1, Math.cos(a) * t - .1, r);
+    /* the post: boarded walls, dark openings framed in plank, pyramid roof */
+    P(b, 0, -.35, 0, () => { const w = 1.16, h = 1.4, Y = .82, RC0 = 0x6a5238; b.box(w, h, w, 0, Y + h / 2, 0, 'p'); for (let i = 1; i < 9; i++) b.box(w + .012, .012, w + .012, 0, Y + i * h / 9, 0, 'k', { bevel: 0 }); for (const x of [-1, 1]) for (const z of [-1, 1]) b.box(.07, h, .07, x * w / 2, Y + h / 2, z * w / 2, RC0);
+      for (let k = 0; k < 4; k++) b.at(0, Y, 0, k * HP, () => { const win = (y, W, H) => { b.box(W, H, .03, 0, y, w / 2 + .005, 'k', { bevel: 0 }); for (const s of [-1, 1]) { b.box(W + .1, .045, .05, 0, y + s * (H / 2 + .02), w / 2 + .02, RC0, { bevel: 0 }); b.box(.045, H, .05, s * (W / 2 + .02), y, w / 2 + .02, RC0, { bevel: 0 }); } }; if (k !== 2) { win(1.12, .4, .26); win(.24, .36, .28); } else { b.box(.44, .92, .04, 0, .47, w / 2 + .01, 0x5f6b4c); b.cyl(.02, .08, .15, .46, w / 2 + .05, 'm', { rz: HP, seg: 6 }); } });
+      b.box(w + .16, .06, w + .16, 0, Y + h + .02, 0, RC0); b.loft([{ at: 0, pts: [[-.68, -.68], [.68, -.68], [.68, .68], [-.68, .68]] }, { at: .32, pts: [[-.02, -.02], [.02, -.02], [.02, .02], [-.02, .02]] }], 0, Y + h + .05, 0, 't', { axis: 'y', crease: .2, rough: .85 }); });
+    /* concrete wire post beside it, ladder to the door */
+    for (const [x, z] of [[-1.05, .35], [1.1, -.2]]) { b.cyl(.045, .85, x, 1.2, z, OCON2, { seg: 6 }); for (const y of [1.3, 1.55]) b.box(.03, .03, .1, x, y, z + .05, 'd', { bevel: 0 }); }
+    b.meta.h = 2.8;
+  }, { bare: true }),
   tunnel(b) {
     /* infiltration tunnel: rock knoll with a concrete mouth, mine rails and a tub */
     b.at(0, -G, 0, 0, () => { hill(b, -1.95, -1.95, 1.95, .55, (x, z) => 2.1 * bump(x, z, -1.95, 1.95, -1.95, .55, 1.0, .55) * (.8 + .4 * vn(x + 4, z + 2)), { st: .3, rug: .3, cut: (x, z, y) => z > -1.0 && Math.abs(x) < .72 && y < 1.75 }); });

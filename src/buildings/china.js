@@ -2,6 +2,7 @@ import { S as K, surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, vault, shell, spanel, wins, mdoor, roll, ac, vent, ladder, rail, lattice, guys, whip, dish, radome, tyre, flag, container, lamp, GL, LIT, WARM, YEL, WHT } from '../models_bld.js';
 import { hi, batter, fin, crest, hipRoof, missile, carrier, grid, pipe, tooth, smooth, stand, PADS } from './eastkit.js';
+import { chunk } from '../units/east_kit.js';
 import { carry, t96 } from './guns.js';
 import { hq9, HQ9_TOP } from './hq9.js';
 
@@ -225,13 +226,19 @@ export const CHINA = {
     P(b, 0, -1.28, 0, () => { b.box(.62, .05, .3, 0, .49, 0, 'd'); for (const s of [-1, 1]) b.box(.28, .03, .26, s * .145, .525, 0, WP3); }); for (const s of [-1, 1]) P(b, s * 1.2, -1.2, 0, () => { b.cyl(.06, .3, 0, .6, 0, WP3, { seg: 8 }); b.lathe([[.12, 0], [.12, .04], [.05, .1], [.001, .11]], 0, .72, 0, WP3, { axis: 'y', seg: 12, crease: .6 }); });
     carry(b, t96, 1, [0, G + .54 - 1.4 * .79, -.08]); b.meta.h = 1.8;
   },
-  pillbox(b) {
-    /* low faceted strongpoint with ribbon slits, remote gun on the roof */
-    b.grime = 1; b.lathe([[1.96, 0], [1.8, .55], [1.8, .62], [1.55, .62], [1.55, .92], [1.8, .92], [1.62, 1.22], [.001, 1.3]], 0, G, 0, WP2, { axis: 'y', seg: 8, crease: .3, rough: .6 }); b.cyl(1.58, .28, 0, G + .77, 0, 'k', { seg: 8 }); for (let k = 0; k < 8; k++) { const a = (k + .5) * TAU / 8 + TAU / 16; b.box(.2, .32, .24, Math.sin(k * TAU / 8) * 1.62, G + .77, Math.cos(k * TAU / 8) * 1.62, WP, { ry: k * TAU / 8 }); } b.lathe([[1.9, .28], [1.86, .44], [1.7, .44], [1.7, .28]], 0, G, 0, CR, { axis: 'y', seg: 8, crease: .3 }); b.lathe([[1.36, 1.25], [.9, 1.28], [.9, 1.32], [1.4, 1.29]], 0, G, 0, 't', { axis: 'y', seg: 8, crease: .3 });
-    for (const [x, z] of [[-1.0, -.75], [1.0, -.75]]) b.at(x, G + 1.24, z, 0, () => { b.cyl(.16, .2, 0, .1, 0, WP3, { seg: 10 }); b.cyl(.22, .06, 0, .22, 0, 'd', { seg: 10 }); }); whip(b, -.9, G + 1.25, -.95, 1.3); b.at(0, G, -1.75, PI, () => { b.box(.8, 1.0, .3, 0, .5, 0, WP); b.box(.5, .8, .06, 0, .42, .15, 'd'); b.box(.3, .05, .05, 0, .9, .17, LED, { bevel: 0 }); });
-    b.part('turret', [0, 1.4, 0]); b.at(0, G + 1.3, 0, 0, () => { b.cyl(.55, .14, 0, .07, 0, 'd', { seg: 16 }); b.loft([{ at: .12, pts: [[-.5, -.6], [.5, -.6], [.55, .2], [.25, .6], [-.25, .6], [-.55, .2]] }, { at: .55, pts: [[-.36, -.5], [.36, -.5], [.36, .1], [.15, .36], [-.15, .36], [-.36, .1]] }], 0, 0, 0, 'p', { axis: 'y', crease: .25 }); b.box(.2, .2, .24, .2, .66, 0, WP); b.box(.12, .1, .03, .2, .68, .13, LED, { bevel: 0 }); }); b.part('barrel', [0, G + 1.62, .4], 'turret'); for (const s of [-1, 1]) b.lathe([[.06, 0], [.06, .4], [.035, .44], [.035, 1.05], [.055, 1.07], [.055, 1.2]], s * .15, G + 1.62, .4, 'm', { seg: 8 }); b.part('body');
-    b.meta.muzzle = [.15, G + 1.62, 1.65]; b.meta.muzzle2 = [-.15, G + 1.62, 1.65]; b.meta.recoil = .06; b.meta.h = 2.2;
-  },
+  pillbox: Object.assign(b => {
+    /* eight-sided concrete pillbox: metre-thick walls, half-metre roof slab, a splayed loophole in seven sides and a steel door in the back. .6 units a metre */
+    const R = 1.62, H = 1.02, A = TAU / 8, W = 2 * R * Math.tan(A / 2); b.lathe([[1.96, -.35], [1.92, .07], [1.84, .13], [1.4, .13]], 0, 0, 0, WP3, { axis: 'y', seg: 8, ry: A / 2, crease: .2, rough: .95 }); b.lathe([[1.42, 0], [1.42, H]], 0, .1, 0, 'k', { axis: 'y', seg: 8, ry: A / 2 });
+    for (let k = 0; k < 8; k++) b.at(0, .1, 0, k * A, () => {
+      const bk = k === 4, o = bk ? .3 : .28, y0 = bk ? 0 : .5, y1 = bk ? .86 : .68, prism = (x0, x1, Y0, Y1) => { const c = Math.tan(A / 2), p = []; for (const y of [Y0, Y1]) for (const [x, e] of [[x0, 0], [x1, 0], [x0, 1], [x1, 1]]) { const r = e ? R - .34 : R - y * .05; p.push([Math.sign(x) * Math.min(Math.abs(x), r * c), y, r]); } chunk(b, p, WP2, .008, { rough: .95 }); };
+      for (const s of [-1, 1]) prism(Math.min(s * o, s * W), Math.max(s * o, s * W), 0, H); prism(-W, W, y1, H); if (!bk) prism(-W, W, 0, y0);
+      if (bk) { b.box(.6, .84, .06, 0, .42, R - .16, 'd'); b.cyl(.03, .1, .2, .44, R - .11, 'm', { rx: HP, seg: 8 }); for (const y of [.2, .66]) b.box(.09, .1, .04, -.26, y, R - .12, 'm', { bevel: 0 }); b.box(.8, .06, .5, 0, .02, R + .1, WP3); }
+      else { for (const s of [-1, 1]) b.at(s * .28, .59, R - .02, [0, s * .5, 0], () => b.box(.03, .18, .12, 0, 0, -.03, WP3, { bevel: 0 })); b.box(.36, .13, .03, 0, .585, R - .2, 'd', { bevel: 0 }); b.box(.2, .05, .04, 0, .59, R - .19, 'k', { bevel: 0 }); }
+    });
+    b.lathe([[1.62, H], [1.84, H + .02], [1.84, H + .22], [1.74, H + .3], [.001, H + .34]], 0, .1, 0, WP2, { axis: 'y', seg: 8, ry: A / 2, crease: .2, rough: .95 }); b.lathe([[1.36, .325], [1.0, .335], [1.0, .355], [1.36, .345]], 0, .1 + H, 0, 't', { axis: 'y', seg: 8, ry: A / 2, crease: .3 });
+    for (const [x, z] of [[-.5, -.5], [.5, -.5]]) b.at(x, .1 + H + .32, z, 0, () => { b.cyl(.06, .26, 0, .13, 0, WP3, { seg: 10 }); b.lathe([[.12, 0], [.12, .05], [.05, .1], [.001, .11]], 0, .24, 0, WP3, { axis: 'y', seg: 12, crease: .6 }); }); b.cyl(.045, .3, 0, .1 + H + .47, .1, 'd', { seg: 10 }); b.box(.09, .1, .1, 0, .1 + H + .64, .11, 'd'); b.box(.06, .05, .02, 0, .1 + H + .65, .165, 'g', { bevel: 0 });
+    b.meta.h = 1.7;
+  }, { bare: true }),
   tower(b) {
     /* slim white watch mast with a glass cab and a ring of light */
     b.grime = 1; b.cyl(1.7, .24, 0, G + .12, 0, WP2, { seg: 20 }); b.lathe([[1.0, .24], [.62, 1.0], [.46, 2.6], [.46, 4.0], [.75, 4.5], [1.35, 4.75], [1.38, 4.9]], 0, G, 0, WP, { axis: 'y', seg: 20, rough: .42, crease: 1 }); b.lathe([[1.28, 4.9], [1.5, 5.6]], 0, G, 0, BG, { axis: 'y', seg: 20, crease: 1 }); for (let k = 0; k < 10; k++) { const a = k * TAU / 10; rod(b, [Math.sin(a) * 1.3, G + 4.9, Math.cos(a) * 1.3], [Math.sin(a) * 1.52, G + 5.6, Math.cos(a) * 1.52], .045, WP, 4); } b.lathe([[1.7, 5.6], [1.74, 5.7], [1.4, 5.84], [.5, 5.95], [.001, 5.96]], 0, G, 0, WP, { axis: 'y', seg: 20, crease: .9 }); b.lathe([[1.3, 5.88], [.7, 5.96], [.7, 5.99], [1.33, 5.91]], 0, G, 0, 't', { axis: 'y', seg: 20 }); b.lathe([[1.36, 4.72], [1.41, 4.8], [1.36, 4.9]], 0, G, 0, CR, { axis: 'y', seg: 20 }); b.lathe([[1.72, 5.6], [1.77, 5.64], [1.72, 5.68]], 0, G, 0, LED, { axis: 'y', seg: 20 });
