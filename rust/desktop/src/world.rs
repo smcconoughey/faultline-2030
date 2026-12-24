@@ -1793,41 +1793,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     m.world.fx.update(dt, |p| floor(g, p));
     {
         // Burnt-out hulls where vehicles died, and the scrap salvagers strip.
-        // A hull lying on scrap stands for it (no pile drawn on top), and
-        // goes when the scrap is stripped.
+        // A hull lying on scrap stands for it, and goes when that is stripped.
         let near = |w: &crate::fx::Wreck, sx: i32, sz: i32| (sx as f32 / 1000.0 - w.p.x).powi(2) + (sz as f32 / 1000.0 - w.p.z).powi(2) < 6.0;
-        m.world.fx.wrecks_mut().retain_mut(|w| {
+        for w in m.world.fx.wrecks_mut() {
             let on = g.wrecks.iter().any(|s| near(w, s.x, s.z));
-            if on {
-                w.scrap = true;
-                return true;
-            }
-            !w.scrap
-        });
+            w.spent |= w.scrap && !on;
+            w.scrap = on;
+        }
         let scrap = models.get("scrap");
-        for w in &g.wrecks {
-            if !in_sight(w.x, w.z) && !(fogged && g.explored(team, w.x, w.z)) {
+        // One that died out of sight is found as a cold hull, the newest first.
+        for w in g.wrecks.iter().rev() {
+            if !in_sight(w.x, w.z) || m.world.fx.wrecks().iter().any(|h| near(h, w.x, w.z)) {
                 continue;
             }
-            if m.world.fx.wrecks().iter().any(|h| h.model.is_some() && near(h, w.x, w.z)) {
-                continue;
-            }
-            let Some(mi) = scrap else { continue };
             let (x, z) = (w.x as f32 / 1000.0, w.z as f32 / 1000.0);
-            let mut inst = view3d::Inst::new(Mat4::IDENTITY);
-            let (a, b, c) = (lin(0x7a5236), lin(0x4a4d50), lin(0x5a4636));
-            inst.pa = [a[0], a[1], a[2], 0.55];
-            inst.pb = [b[0], b[1], b[2], 0.5];
-            inst.pc = [c[0], c[1], c[2], 0.0];
-            let t = lin(0x3a302a);
-            inst.team = [t[0], t[1], t[2], 1e4];
-            let k = lin(0xb8a080);
-            inst.tint = [k[0], k[1], k[2], 0.0];
-            let rot = (w.id as f32 * 2.3) % std::f32::consts::TAU;
-            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z) + 0.03, z)) * Mat4::from_rotation_y(rot), inst, |_| None);
+            let left = w.until.saturating_sub(g.tick) as f32 / faultline_core::TICKS_PER_SECOND as f32;
+            let hull = dead_hull(g, w.id, w.amount).filter(|k| models.get(k).is_some());
+            m.world.fx.cold_wreck(w.id, Vec3::new(x, ground(g, x, z), z), (120.0 - left).max(30.0), hull);
         }
         let scale = crate::prefs::unit_scale();
-        for w in m.world.fx.wrecks() {
+        for w in m.world.fx.wrecks().iter().filter(|w| w.sunk < 1.0) {
             let (mi, sc) = match w.model.as_deref().and_then(|k| models.get(k)) {
                 Some(mi) => (mi, scale),
                 None => match scrap {
@@ -1835,22 +1820,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     None => continue,
                 },
             };
-            // Charred: soot-black paint over the camo, no team colour left,
-            // a little rust coming through as it cools.
+            // No paint and no team colour left; the shader lays char, rust and
+            // soot over the hull, more rust as it cools.
             let mut inst = view3d::Inst::new(Mat4::IDENTITY);
             inst.m[0][3] = w.moving();
             let cool = (w.age / 60.0).min(1.0);
-            let (a, b, c) = (lin(0x2e2924), lin(0x221e1b), lin(0x3c2a1e));
+            let a = lin(0x6b675f);
             inst.pa = [a[0], a[1], a[2], 0.55];
-            inst.pb = [b[0], b[1], b[2], 0.35 + 0.3 * cool];
-            inst.pc = [c[0], c[1], c[2], 0.0];
-            let t = lin(0x1e1b19);
-            inst.team = [t[0], t[1], t[2], 1e4];
-            let k = 0.42 + 0.12 * cool;
-            inst.tint = [k, k * 0.95, k * 0.9, 0.0];
-            inst.dust = [0.33, 0.27, 0.2, 0.0];
+            inst.pb = [a[0], a[1], a[2], 0.2];
+            inst.pc = [a[0], a[1], a[2], 0.0];
+            inst.team = [a[0], a[1], a[2], 1e4];
+            inst.dust = [0.33, 0.27, 0.2, 0.5 + 0.5 * cool];
+            // Settled a little into the ground it burnt on.
+            let low = 0.06 + 0.2 * (w.age / 8.0).min(1.0) + w.sunk * (models.list[mi].top * sc + 0.3);
             let (yaw, dive, roll) = w.tumble();
-            let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - 0.06)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, 0.04 - dive, w.skew * 0.06 + roll));
+            let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - low)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, 0.04 - dive, w.skew * 0.06 + roll));
             let base = lies * Mat4::from_scale(Vec3::splat(sc));
             push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
@@ -3774,6 +3758,18 @@ fn flag_of(faction: &str, afloat: bool) -> Option<usize> {
         "russia" if afloat => 7,
         _ => ["coalition", "uk", "meridian", "russia", "korea", "ashfall"].iter().position(|f| *f == faction)?,
     })
+}
+
+/// What a wreck worth this much scrap may have been: a vehicle one of the
+/// sides here fields.
+fn dead_hull(g: &Game, id: u32, amount: i32) -> Option<String> {
+    let all = cat::cat().raw()["units"].as_object()?;
+    all.iter()
+        .filter(|(_, d)| d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")) && !matches!(cat::s(d, "mk"), "ship" | "plane" | "heli" | "drone"))
+        .filter(|(_, d)| g.players.iter().any(|p| cat::s(d, "f") == p.faction.key()))
+        .enumerate()
+        .min_by_key(|(i, (_, d))| ((cat::n(d, "cost") * 0.25 - f64::from(amount)).abs() as i64, (id as usize * 7 + i * 5) % 23))
+        .map(|(_, (k, _))| format!("u:{k}"))
 }
 
 /// Materials per player and faction (`matFor` in render.js).

@@ -1125,6 +1125,23 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
   }
+  // A burnt-out hull: char where the paint was, rust coming through it, soot in
+  // the corners and low down, rust-dark edges and a pale scrape or two.
+  let burnt = mode < 0.5 && i.dust.w > 0.25;
+  if (burnt) {
+    let part = mix(0.42, 1.0, smoothstep(0.012, 0.11, lumi(albedo)));
+    let q = i.obj + i.tx * 9.0;
+    let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.35 + 0.5 * i.dust.w);
+    var hull = mix(vec3(0.060, 0.056, 0.052), vec3(0.098, 0.041, 0.019), rust) * (0.7 + 0.5 * fb3(q * 2.3 + 11.0));
+    let edge = smoothstep(0.6, 3.0, length(fwidth(normalize(i.n))) / max(length(fwidth(i.w.xyz)), 0.004));
+    hull = mix(hull, vec3(0.050, 0.021, 0.011), edge * 0.7);
+    let soot = max(smoothstep(1.3, 0.15, i.obj.y) * 0.72, smoothstep(0.66, 0.80, fb3(q * 0.7 + 31.0)) * 0.8);
+    hull = mix(hull, vec3(0.012, 0.011, 0.010), max(soot, smoothstep(0.9, 0.4, p_open) * 0.7));
+    let scrape = smoothstep(0.84, 0.92, vn3(vec3(q.x * 4.5, q.y * 4.5, q.z * 0.8))) * (1.0 - edge);
+    hull = mix(hull, vec3(0.19, 0.18, 0.17), scrape * 0.7);
+    albedo = hull * part;
+    rough = 0.88;
+  }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   if (mode > 2.5 && mode < 3.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
     let kind = g.cover.x;
@@ -1163,9 +1180,9 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
       albedo = mix(albedo, i.dust.rgb, foot * 0.3 * (1.0 - flat_up));
     }
   }
-  var metal = select(i.mat.z, 0.0, fol) * (1.0 - 0.75 * hush);
-  // No light in it before it is finished.
-  let emis = select(i.mat.w, 0.0, fol || site);
+  var metal = select(i.mat.z, 0.0, fol || burnt) * (1.0 - 0.75 * hush);
+  // No light in it before it is finished, nor once it has burnt out.
+  let emis = select(i.mat.w, 0.0, fol || site || burnt);
   if (site) {
     let r = fresh(i, deck, wr);
     albedo = mix(albedo, r.rgb, r.a);
@@ -1177,7 +1194,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // on painted military armor bevels, turret ridges, ERA blocks & hatches.
   let geom_n = normalize(i.n);
   let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
-  if (!fol && !site && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
+  if (!fol && !site && !burnt && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
     let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.30, 0.78, wr) * (1.0 - du * 0.7);
     albedo = mix(albedo, vec3(0.46, 0.48, 0.52), chip * 0.52);
     metal = mix(metal, 0.80, chip * 0.65);
@@ -1185,7 +1202,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // Multi-coat armored optical glass & cockpit canopies (explicitly tagged low-roughness
   // metallic dark-teal viewports on helicopters, tanks & vehicles).
-  let is_glass = !fol && !deck && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
+  let is_glass = !fol && !deck && !burnt && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
   var n = wn;
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
@@ -1204,7 +1221,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   if ((mode < 0.5 || mode > 2.5 && mode < 3.5) && g.fine.y > 0.0 && emis < 0.01) {
     metal *= 1.0 - 0.6 * g.fine.y;
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
-    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
+    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo)) * f32(!burnt);
   }
   // Lamps and flames keep their colour.
   albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
@@ -1225,7 +1242,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the moon doesn't reach.
-  if (mode < 0.5) {
+  if (mode < 0.5 && !burnt) {
     c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
