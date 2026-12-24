@@ -219,6 +219,9 @@ struct LanSaved {
 /// through the public boards, with no relay.
 pub const BUILT_IN_SERVICE: &str = "";
 
+/// Longest name the name boxes take.
+const NAME_CHARS: usize = 16;
+
 impl LanForm {
     /// The match service to use: the one typed in, else the built-in one.
     pub fn service(&self) -> String {
@@ -1482,7 +1485,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left() + 30.0, r.top() + 108.0), pos2(r.right() - 30.0, r.bottom() - 90.0))));
     child.horizontal(|ui| {
         ui.label(egui::RichText::new("Your name").color(theme::DIM));
-        if ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(180.0).char_limit(16)).lost_focus() {
+        if ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(180.0).char_limit(NAME_CHARS)).lost_focus() {
             f.save();
         }
     });
@@ -1874,10 +1877,35 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     Ok(())
 }
 
+/// Your name in the lobby, as a text box. Gives the new name once you press
+/// Enter or click elsewhere; Escape or an empty box keeps the old one.
+fn name_box(ui: &mut egui::Ui, name: &str) -> Option<String> {
+    let id = egui::Id::new("lobby-name");
+    let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| name.to_owned());
+    // The box keeps focus through Escape, so the match behind it doesn't
+    // also act on the key.
+    let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, escape: true, ..Default::default() };
+    let r = ui
+        .add(egui::TextEdit::singleline(&mut text).id(id).desired_width(130.0).char_limit(NAME_CHARS).event_filter(filter))
+        .on_hover_text("Your name: click to change it");
+    if r.has_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ui.data_mut(|d| d.insert_temp(id, text));
+        return None;
+    }
+    ui.data_mut(|d| d.remove::<String>(id));
+    if r.has_focus() {
+        r.surrender_focus();
+        return None;
+    }
+    let text = text.trim();
+    (r.lost_focus() && !text.is_empty() && text != name).then(|| text.to_owned())
+}
+
 /// The lobby over a LAN match before it starts: who is in, their factions,
-/// generals and teams, and (for the host) the Start button. True when the
-/// player chose to leave.
-pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
+/// generals and teams, and (for the host) the Start button. Your own name can
+/// be changed here, and is remembered in `lan`. True when the player chose to
+/// leave.
+pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm) -> bool {
     if !m.src.online() || m.src.game().tick > 0 {
         return false;
     }
@@ -1959,6 +1987,7 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
             };
             let mut start_pick: Option<(usize, u8)> = None;
             let mut color_pick: Option<(usize, usize)> = None;
+            let mut name_pick: Option<String> = None;
             let seat_colors: Vec<usize> = m.seats.iter().map(|s| s.color).collect();
             let palette = cat::colors();
             egui::Grid::new("lobby-seats").num_columns(7).spacing([14.0, 6.0]).show(ui, |ui| {
@@ -2025,7 +2054,14 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                             resp.on_hover_text(cname);
                         }
                     }
-                    ui.label(egui::RichText::new(if i == me { format!("{name} (you)") } else { name }).strong());
+                    if i == me {
+                        ui.horizontal(|ui| {
+                            name_pick = name_box(ui, &name);
+                            ui.label(egui::RichText::new("(you)").color(theme::DIM));
+                        });
+                    } else {
+                        ui.label(egui::RichText::new(name).strong());
+                    }
                     let mut fsel = pl.faction;
                     let mut gsel = pl.general.clone();
                     if mine {
@@ -2081,6 +2117,22 @@ pub fn lobby(ui: &mut egui::Ui, m: &mut Match) -> bool {
                     }
                 }
             });
+            if let Some(name) = name_pick {
+                match &mut m.src {
+                    crate::Source::Host(run) => run.lock().host.set_host_name(&name),
+                    crate::Source::Client(c) => {
+                        if let Err(e) = c.set_name(&name) {
+                            m.status = e;
+                        }
+                    }
+                    crate::Source::Local(_) | crate::Source::Replay(_) => {}
+                }
+                if let Some(s) = m.seats.get_mut(me) {
+                    s.name = name.clone();
+                }
+                lan.name = name;
+                lan.save();
+            }
             ui.add_space(8.0);
             // Match rules: the host changes them here; guests see them.
             let rules = match &m.src {
