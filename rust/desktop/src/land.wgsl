@@ -548,7 +548,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       // Paint, a little faded.
       let wide = select(0.085, 0.22, kind > 1.6);
       let gap = select(step(fract(rd.y / 8.0), 0.42), step(fract(rd.y / 16.0), 0.6), kind > 1.6);
-      let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
+      // Where one road's middle hands over to another's it jumps through nought
+      // within a texel: no line there.
+      let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap * smoothstep(1.7, 1.3, al);
       let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind);
       let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa);
       // Bars to cross on, in towns (land.rs marks the place).
