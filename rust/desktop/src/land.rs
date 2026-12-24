@@ -873,13 +873,14 @@ const RIM: f32 = 96.0;
 /// Low hills rising past the border, open where a road runs out.
 fn hill(w: &World, no: &Noise, list: &[Road], x: f32, z: f32) -> f32 {
     let out = x.abs().max(z.abs()) - w.half;
-    let edge = crate::view3d::edge_height(w);
-    if out <= 0.0 || w.sea {
-        return edge - out.max(0.0) * 0.05;
+    // By the sea the shore runs straight on out, and so does the sea bed.
+    let edge = if w.sea { w.height(x.clamp(-w.half, w.half), z.clamp(-w.half, w.half)) } else { crate::view3d::edge_height(w) };
+    if out <= 0.0 || w.sea && edge < 0.9 {
+        return edge - out.max(0.0) * if edge < 0.0 { 0.05 } else { 0.0 };
     }
     let d = list.iter().map(|r| -r.edge(x, z)).fold(1e3, f32::min);
     let h = (no.fbm(x / 44.0, z / 44.0, 91) - 0.3).max(0.0) * 26.0 + no.at(x / 13.0, z / 13.0, 95) * 1.6;
-    edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d))
+    edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d)) * if w.sea { sstep(0.9, 2.4, edge) } else { 1.0 }
 }
 
 pub fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -889,7 +890,8 @@ pub fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
-    let (half, step) = (w.half, 8.0);
+    // Finer where a shore meets the border.
+    let (half, step) = (w.half, if w.sea { 4.0 } else { 8.0 });
     let n = ((half + RIM) * 2.0 / step) as i32;
     let at = |i: i32| i as f32 * step - half - RIM;
     let h = |x: f32, z: f32| hill(w, no, list, x, z);
@@ -905,12 +907,25 @@ fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
         })
         .collect();
     let mut out = Vec::new();
-    for j in 0..n {
-        for i in 0..n {
-            let c = (at(i) + step / 2.0).abs().max((at(j) + step / 2.0).abs());
-            if c > half {
-                let k = |a: i32, b: i32| grid[((j + b) * (n + 1) + i + a) as usize];
-                out.extend([k(0, 0), k(0, 1), k(1, 0), k(1, 0), k(0, 1), k(1, 1)]);
+    let k = |i: i32, j: i32| grid[(j * (n + 1) + i) as usize];
+    let quad = |i: i32, j: i32, s: i32| [k(i, j), k(i, j + s), k(i + s, j), k(i + s, j), k(i, j + s), k(i + s, j + s)];
+    let outer = |i: i32, s: i32| (at(i) + step * s as f32 / 2.0).abs();
+    if w.sea {
+        // Open water needs no more than the big ones.
+        for j in (0..n - 1).step_by(2) {
+            for i in (0..n - 1).step_by(2).filter(|&i| outer(i, 2).max(outer(j, 2)) > half) {
+                let big = quad(i, j, 2);
+                if big.iter().all(|v| v.0[1] < -3.0) {
+                    out.extend(big);
+                } else {
+                    out.extend([(0, 0), (1, 0), (0, 1), (1, 1)].iter().flat_map(|&(a, b)| quad(i + a, j + b, 1)));
+                }
+            }
+        }
+    } else {
+        for j in 0..n {
+            for i in (0..n).filter(|&i| outer(i, 1).max(outer(j, 1)) > half) {
+                out.extend(quad(i, j, 1));
             }
         }
     }
@@ -925,9 +940,6 @@ fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
 /// Trees and rocks past the border: (is a tree, x, y, z, scale, turn).
 pub fn beyond(id: &str, w: &World) -> Vec<(bool, f32, f32, f32, f32, f32)> {
     use crate::dressing::hash;
-    if w.sea {
-        return Vec::new();
-    }
     let (no, list) = (Noise::new(), roads(id));
     let bare = w.info["biome"].as_str() == Some("desert");
     let (reach, step) = (w.half + 62.0, 5.5);
@@ -945,7 +957,11 @@ pub fn beyond(id: &str, w: &World) -> Vec<(bool, f32, f32, f32, f32, f32)> {
             let tree = r < sstep(0.36, 0.62, grove) * if bare { 0.12 } else { 0.62 };
             let rock = !tree && hash(x, z, 954) < if bare { 0.05 } else { 0.025 };
             if (tree || rock) && list.iter().all(|r| r.edge(x, z) < -3.0) {
-                out.push((tree, x, hill(w, &no, &list, x, z), z, 0.8 + hash(x, z, 955) * 0.6, hash(x, z, 956) * 6.283));
+                let y = hill(w, &no, &list, x, z);
+                if w.sea && y < 1.2 {
+                    continue;
+                }
+                out.push((tree, x, y, z, 0.8 + hash(x, z, 955) * 0.6, hash(x, z, 956) * 6.283));
             }
         }
     }

@@ -2476,7 +2476,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let at = pos2(mk.at.x + if bar { w / 2.0 + 9.0 } else { 0.0 }, mk.at.y - mk.top.max(14.0) - 6.0);
             theme::paint_mark(&painter, side_of(m, mk.owner), at, 5.0, player_color(m, mk.owner));
         }
-        if !bar && (e.vet == 0 || mk.building) {
+        // Rank shows once it is earned: sides that train veterans would carry a badge on everyone.
+        let badge = e.vet > 0 && !mk.building && (h || s && !crowd || e.xp >= faultline_core::RANKS[usize::from(e.vet.min(3))].1);
+        if !bar && !badge {
             continue;
         }
         let w = mk.bar * 2.0;
@@ -2493,7 +2495,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 painter.text(chip.center(), Align2::CENTER_CENTER, "▲", egui::FontId::proportional(9.0), theme::hex(0x1a1204));
             }
         }
-        if e.vet > 0 && !mk.building {
+        if badge {
             for i in 0..e.vet {
                 let cx = mk.at.x - (e.vet as f32 - 1.0) * 4.0 + i as f32 * 8.0;
                 let cy = y - 9.0;

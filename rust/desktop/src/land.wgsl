@@ -305,7 +305,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let inside = 1.0 - i.skirt;
   let edge = smoothstep(9.0, 0.0, out_m);
   // The land past the border mirrors the land inside it.
-  let suv = 1.0 - abs(1.0 - abs(p * g.misc.y + 0.5));
+  // By the sea the shoreline runs straight on instead.
+  let muv = p * g.misc.y + 0.5;
+  let suv = select(1.0 - abs(1.0 - abs(muv)), clamp(muv, vec2(0.0), vec2(1.0)), g.deep.w > 0.5);
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
@@ -462,6 +464,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
         var s = mix(qr.a, tar, 0.7) * select(vec3(1.42, 1.3, 1.13), vec3(1.2, 1.15, 1.08), is_snow) + vec3(0.016);
         s = s * (1.0 - 0.08 * smoothstep(0.7, 0.2, abs(rd.x - 1.25)));
+        // A drive takes on the road's own colour where the two join.
+        let join = clamp((rd.w - 3.0 - old) * 2.5, 0.0, 1.0);
+        s = mix(s, even(qr.a, 4, 0.75) * (0.96 + 0.08 * na.g) * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow), join);
         let on = clamp(way / max(all, 0.001), 0.0, 1.0);
         c = mix(c, s, on);
         r = mix(r, qr.r, on);
