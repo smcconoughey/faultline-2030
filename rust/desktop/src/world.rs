@@ -873,6 +873,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // A ship is hit somewhere along her side, wherever she has got to.
                 let (to, ship) = match m.world.fx.strike(target, from).filter(|_| hit == crate::fx::Hit::Armour) {
                     Some((spot, at)) => (at, Some((target, spot))),
+                    None if g.entities.get(&target).and_then(cat::def_of).is_some_and(|d| cat::s(d, "mk") == "ship") => (Vec3::new(to.x, 0.1, to.z), None),
                     None => (to, None),
                 };
                 m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash: splash_milli as f32 / 1000.0, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship });
