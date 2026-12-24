@@ -260,7 +260,6 @@ impl Tracks {
             let age = (time - s.time).max(0.0) / LAST;
             (s.k * (1.0 - ease(0.35, 1.0, age)) * room, (age * 2.5).min(1.0))
         };
-        let first = self.count - self.ring.len() as u64;
         let mut out = Vec::new();
         for (i, s) in self.ring.iter().enumerate() {
             let r = s.half + s.wide + 0.5;
@@ -269,7 +268,7 @@ impl Tracks {
             }
             // The next to be written over are nearly gone by then.
             let nth = (i as u64 + KEEP as u64 - self.count % KEEP as u64) % KEEP as u64;
-            let room = if first > 0 { (nth as f32 / (KEEP / 8) as f32).min(1.0) } else { 1.0 };
+            let room = (nth as f32 / (KEEP / 8) as f32).min(1.0);
             let ((ka, oa), (kb, ob)) = (end(&s.a, room), end(&s.b, room));
             if ka.max(kb) > 0.01 {
                 out.push(Mark { a: [s.a.x, s.a.z, s.a.turn, s.a.run], b: [s.b.x, s.b.z, s.b.turn, s.b.run], gear: [s.half, s.wide, s.kind, 0.0], k: [ka, kb, oa, ob] });
