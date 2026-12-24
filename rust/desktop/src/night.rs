@@ -480,7 +480,7 @@ impl Lights {
             }
             fresh.push((c.id, start(lamps, over.into_iter().filter(|o| o.1 > 1).map(|o| o.0).collect())));
         }
-        // Wire, turrets and the like neither shine nor throw a shadow.
+        // Wire and the like neither shine nor throw a shadow.
         fresh.retain(|f| !f.1.lamps.is_empty() || !f.1.walls.is_empty());
         // Many at once is a map being opened or the fog lifting: they are on already.
         let all = opened || fresh.len() > 16;
@@ -554,7 +554,8 @@ pub struct Fittings {
 }
 
 impl Fittings {
-    pub fn of(models: &Models, mi: usize) -> Self {
+    /// `half`: half its width and depth, if it is one that stands in a glow.
+    pub fn of(models: &Models, mi: usize, half: Option<(f32, f32)>) -> Self {
         const C: f32 = 0.5;
         let m = &models.list[mi];
         let side = ((m.radius + 1.0) / C).ceil() as i32;
@@ -649,16 +650,9 @@ impl Fittings {
                 over = Some(door);
             }
         }
-        let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
-        let cover: Vec<[f32; 2]> = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();
         // What walls and haze throw back of all that, from over each side: between
         // the pools and behind the houses it is never black.
-        let glow = |k: usize, way: f32| {
-            let mut p = [0.0, 6.0, 0.0];
-            p[k * 2] = way * (1.5 + cover.iter().fold(0.0f32, |a, c| a.max(c[k] * way)));
-            Lamp { p, col: FLOOD, power: GLOW * 39.0, r: 22.0, over: true }
-        };
-        let glows = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)].map(|(k, way)| glow(k, way));
+        let glows = half.into_iter().flat_map(|(x, z)| [[x + 1.5, 0.0], [-x - 1.5, 0.0], [0.0, z + 1.5], [0.0, -z - 1.5]]);
         let lamps = lamps
             .into_iter()
             .map(|(p, col, bright)| {
@@ -666,8 +660,10 @@ impl Fittings {
                 let y = (p.y * 0.7).clamp(1.8, 4.2);
                 Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 }, over: false }
             })
-            .chain(glows.into_iter().filter(|_| ground > 14.0))
+            .chain(glows.map(|[x, z]| Lamp { p: [x, 6.0, z], col: FLOOD, power: GLOW * 39.0, r: 22.0, over: true }))
             .collect();
+        let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
+        let cover = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();
         Self { lamps, cover, door: over }
     }
 }
