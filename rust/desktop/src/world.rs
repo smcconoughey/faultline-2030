@@ -2574,7 +2574,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let warn = hurts && ours > 0;
                 let t = theme::txt(&format!("{}  ·  {}", line(foes, "enemy"), line(ours, "yours")), theme::font(theme::W::Bold, 12.0), if warn { theme::hex(0xffb0a0) } else { Color32::WHITE });
                 let size = t.size(ui.ctx()) + Vec2::new(16.0, 8.0);
-                let y = (low.y + 8.0 + size.y / 2.0).min(rect.bottom() - theme::sizes(rect.width()).bar - size.y);
+                let below = |r: &&Rect| r.top() > rect.center().y && (r.left()..r.right()).contains(&mid);
+                let floor = m.hud.panels.iter().filter(below).map(|r| r.top()).fold(rect.bottom() - theme::sizes(rect.width()).bar, f32::min);
+                let y = (low.y + 8.0 + size.y / 2.0).min(floor - size.y);
                 let chip = Rect::from_center_size(pos2(mid, y), size);
                 painter.rect_filled(chip, 4.0, theme::hexa(0x05080bd8));
                 painter.rect_stroke(chip, 4.0, Stroke::new(1.0, if warn { theme::bad() } else { theme::alpha(c, 0.7) }), egui::StrokeKind::Inside);
