@@ -93,7 +93,7 @@ pub fn look(map: &str, mut l: crate::looks::Look) -> crate::looks::Look {
         macro_rules! set {
             ($($f:ident)*) => { match k { $(stringify!($f) => Set::set(&mut l.$f, v),)* _ => {} } };
         }
-        set!(sun_az sun_el sun sun_i hemi_sky hemi_gnd amb_i env_top env_hor fog fog_near fog_far exposure shade_tint light_tint sat contrast clouds cloud_dark cloud_size haze haze_k patch patch_k leaf_a leaf_b grass tufts pebbles shallow deep weather_k);
+        set!(sun_az sun_el sun sun_i hemi_sky hemi_gnd amb_i env_top env_hor fog fog_near fog_far exposure shade_tint light_tint sat contrast clouds cloud_dark cloud_size haze haze_k patch patch_k leaf_a leaf_b grass tufts pebbles shallow deep weather_k night);
         if k == "layers" {
             for (i, x) in v.split(',').filter_map(|x| x.parse().ok()).enumerate().take(18) {
                 l.layers[i / 3][i % 3] = x;

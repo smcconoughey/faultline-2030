@@ -1,0 +1,193 @@
+//! Street light on night maps, painted once into a texture. Hundreds of
+//! lamps, lit shop fronts and floodlights then cost what one does: the
+//! ground, walls and units look up what reaches them (`lamp_light` in
+//! shader.wgsl). Moving and short-lived lights stay real point lights.
+//!
+//! A texel a metre, two pictures side by side: left the light (rgb), right
+//! the way it comes from (xyz) and the height of the ground (w).
+use crate::assets3d::World;
+use eframe::egui_wgpu::wgpu;
+use crate::land::half_float;
+
+pub struct Lights {
+    /// Metres across, and texels.
+    n: usize,
+    half: f32,
+    rgb: Vec<[f32; 3]>,
+    dir: Vec<[f32; 3]>,
+    ground: Vec<f32>,
+    /// Walls stop light.
+    wall: Vec<bool>,
+    pub tex: wgpu::Texture,
+}
+
+/// Colours, linear: sodium street lamps, newer white ones, floodlights.
+const AMBER: [f32; 3] = [1.0, 0.5, 0.16];
+const WHITE: [f32; 3] = [1.0, 0.82, 0.58];
+const FLOOD: [f32; 3] = [0.8, 0.9, 1.0];
+const NEON: [[f32; 3]; 5] = [[1.0, 0.12, 0.35], [0.1, 0.6, 1.0], [1.0, 0.55, 0.2], [0.15, 0.95, 0.45], [0.75, 0.25, 1.0]];
+
+fn hash(x: f32, z: f32, k: f32) -> f32 {
+    let v = (x * 12.989 + z * 78.233 + k * 37.719).sin() * 43758.547;
+    v - v.floor()
+}
+
+impl Lights {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, w: &World, lamps: &[[f32; 4]]) -> Self {
+        let n = (w.half * 2.0) as usize;
+        let at = |i: usize| i as f32 + 0.5 - w.half;
+        let ground = (0..n * n).map(|i| w.height(at(i % n), at(i / n)).max(0.0)).collect();
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("street light"),
+            size: wgpu::Extent3d { width: n as u32 * 2, height: n as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut l = Lights { n, half: w.half, rgb: vec![[0.0; 3]; n * n], dir: vec![[0.0, 1e-3, 0.0]; n * n], ground, wall: vec![false; n * n], tex };
+        for c in &w.civ {
+            l.block(c.x, c.z, c.rot, c.w * 0.5 - 0.4, c.d * 0.5 - 0.4);
+        }
+        for p in lamps {
+            // A quarter of town still burns sodium.
+            let new = hash((p[0] / 130.0).floor(), (p[2] / 130.0).floor(), 1.0) > 0.45;
+            l.lamp([p[0], p[1], p[2]], if new { WHITE } else { AMBER }, 26.0 * p[3], 24.0);
+        }
+        for c in &w.civ {
+            let kind = c.model.split(':').nth(2).unwrap_or("");
+            let (s, co) = c.rot.sin_cos();
+            // Out of the front door (+z of the model) and the back.
+            let mut front = |u: f32, v: f32, y: f32, col: [f32; 3], k: f32, r: f32| {
+                l.lamp([c.x + u * co - v * s, c.y + y, c.z + u * s + v * co], col, k, r);
+            };
+            let h = hash(c.x, c.z, 2.0);
+            match kind {
+                "shop" | "station" => front(0.0, c.d * 0.5 + 1.0, 2.6, NEON[(h * 4.99) as usize], 7.0, 14.0),
+                "terrace" | "flats" | "house" | "house2" if h > 0.4 => front((h - 0.7) * c.w, c.d * 0.5 + 0.8, 2.4, AMBER, 2.2, 9.0),
+                "warehouse" | "containers" | "tank" => front(0.0, c.d * 0.5 + 0.8, 4.5, FLOOD, 9.0, 18.0),
+                "ruin" | "house" | "house2" | "terrace" | "flats" => {}
+                _ => {
+                    front(-c.w * 0.3, c.d * 0.5 + 1.0, 3.0, WHITE, 5.0, 12.0);
+                    front(c.w * 0.3, -c.d * 0.5 - 1.0, 3.0, WHITE, 5.0, 12.0);
+                }
+            }
+        }
+        for d in &w.decks {
+            let bays = (d.len / 14.0) as i32;
+            for i in 0..=bays {
+                let s = i as f32 / bays.max(1) as f32 * d.len;
+                let side = if i % 2 == 0 { d.half } else { -d.half };
+                let deck = faultline_core::terrain::DECK_HEIGHT as f32;
+                l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, deck + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 24.0, 20.0);
+            }
+        }
+        l.upload(queue, 0, 0, n, n);
+        l
+    }
+
+    fn block(&mut self, x: f32, z: f32, rot: f32, hx: f32, hz: f32) {
+        let (s, c) = rot.sin_cos();
+        let r = hx.hypot(hz);
+        self.each(x, z, r, |l, i, dx, dz| {
+            if (dx * c + dz * s).abs() < hx && (dz * c - dx * s).abs() < hz {
+                l.wall[i] = true;
+            }
+        });
+    }
+
+    /// Texels within `r` of a point, with their offset from it.
+    fn each(&mut self, x: f32, z: f32, r: f32, mut f: impl FnMut(&mut Self, usize, f32, f32)) -> [usize; 4] {
+        let px = |v: f32| (v + self.half).clamp(0.0, self.n as f32 - 1.0) as usize;
+        let b = [px(x - r), px(z - r), px(x + r) + 1, px(z + r) + 1];
+        for iz in b[1]..b[3] {
+            for ix in b[0]..b[2] {
+                let (dx, dz) = (ix as f32 + 0.5 - self.half - x, iz as f32 + 0.5 - self.half - z);
+                if dx * dx + dz * dz < r * r {
+                    f(self, iz * self.n + ix, dx, dz);
+                }
+            }
+        }
+        b
+    }
+
+    /// Add one light; the texels it may have touched.
+    pub fn lamp(&mut self, p: [f32; 3], col: [f32; 3], power: f32, r: f32) -> [usize; 4] {
+        let (n, half) = (self.n, self.half);
+        self.each(p[0], p[2], r, |l, i, dx, dz| {
+            let up = (p[1] - l.ground[i]).max(1.0);
+            let d2 = dx * dx + dz * dz + up * up;
+            let win = (1.0 - (dx * dx + dz * dz) / (r * r)).max(0.0);
+            let mut k = power * win * win / (d2 + 3.0);
+            // Whatever stands between: a wall lets a little through round it.
+            let far = dx.hypot(dz);
+            let steps = (far / 1.2) as i32;
+            for s in 1..steps {
+                let t = s as f32 / steps as f32;
+                let (x, z) = (p[0] + dx * t + half, p[2] + dz * t + half);
+                let j = z.clamp(0.0, n as f32 - 1.0) as usize * n + x.clamp(0.0, n as f32 - 1.0) as usize;
+                if l.wall[j] {
+                    k *= 0.35;
+                    if k < 0.004 {
+                        return;
+                    }
+                }
+            }
+            for c in 0..3 {
+                l.rgb[i][c] += col[c] * k;
+            }
+            let q = k / d2.sqrt();
+            l.dir[i][0] -= dx * q;
+            l.dir[i][1] += up * q;
+            l.dir[i][2] -= dz * q;
+        })
+    }
+
+    pub fn upload(&self, queue: &wgpu::Queue, x0: usize, z0: usize, x1: usize, z1: usize) {
+        let w = x1.saturating_sub(x0);
+        if w == 0 || z1 <= z0 {
+            return;
+        }
+        for (page, off) in [(0, 0), (1, self.n)] {
+            let mut px: Vec<[u16; 4]> = Vec::with_capacity(w * (z1 - z0));
+            for iz in z0..z1 {
+                for ix in x0..x1 {
+                    let i = iz * self.n + ix;
+                    let t = if page == 0 { [self.rgb[i][0], self.rgb[i][1], self.rgb[i][2], 0.0] } else {
+                        let d = self.dir[i];
+                        let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
+                        [d[0] / l, d[1] / l, d[2] / l, self.ground[i]]
+                    };
+                    px.push(t.map(half_float));
+                }
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &self.tex, mip_level: 0, origin: wgpu::Origin3d { x: (x0 + off) as u32, y: z0 as u32, z: 0 }, aspect: wgpu::TextureAspect::All },
+                bytemuck::cast_slice(&px),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w as u32 * 8), rows_per_image: Some((z1 - z0) as u32) },
+                wgpu::Extent3d { width: w as u32, height: (z1 - z0) as u32, depth_or_array_layers: 1 },
+            );
+        }
+    }
+
+    /// A base building comes with its own floodlights: one over each long side.
+    pub fn site(&mut self, queue: &wgpu::Queue, s: &crate::bases::Site) {
+        self.block(s.x, s.z, -s.yaw, s.hx - 0.5, s.hz - 0.5);
+        let (sn, c) = s.yaw.sin_cos();
+        let mut b = [usize::MAX, usize::MAX, 0, 0];
+        for (u, v) in [(s.hx + 1.5, 0.0), (-s.hx - 1.5, 0.0), (0.0, s.hz + 1.5), (0.0, -s.hz - 1.5)] {
+            let (x, z) = (s.x + u * c + v * sn, s.z - u * sn + v * c);
+            let y = self.ground[z_x(self, x, z)] + 6.0;
+            let a = self.lamp([x, y, z], FLOOD, 13.0, 22.0);
+            b = [b[0].min(a[0]), b[1].min(a[1]), b[2].max(a[2]), b[3].max(a[3])];
+        }
+        self.upload(queue, b[0], b[1], b[2], b[3]);
+    }
+}
+
+fn z_x(l: &Lights, x: f32, z: f32) -> usize {
+    let p = |v: f32| (v + l.half).clamp(0.0, l.n as f32 - 1.0) as usize;
+    p(z) * l.n + p(x)
+}

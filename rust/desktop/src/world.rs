@@ -121,7 +121,7 @@ pub fn mini_colors(map_id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles"
+        "frozenisles", "sanfrancisco"
     )
 }
 
@@ -311,7 +311,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     (
                         o.x as f32 / 1000.0,
                         o.z as f32 / 1000.0,
-                        if o.kind == ObjectiveKind::Refinery { 11.5 } else { 8.5 },
+                        match o.kind {
+                            ObjectiveKind::Refinery | ObjectiveKind::Port => 11.5,
+                            _ => 8.5,
+                        },
                     )
                 })
                 .chain(g.piles.iter().map(|p| (p.x as f32 / 1000.0, p.z as f32 / 1000.0, 9.0)))
@@ -324,7 +327,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if let Some((_, w)) = &m.world.map3d {
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {
-                let r = if o.kind == ObjectiveKind::Refinery { 6.0 } else { 2.4 };
+                let r = match o.kind {
+                    ObjectiveKind::Refinery | ObjectiveKind::Port => 6.0,
+                    ObjectiveKind::Derrick => 2.4,
+                    _ => 4.0,
+                };
                 let site = crate::bases::Site {
                     x: o.x as f32 / 1000.0,
                     z: o.z as f32 / 1000.0,
@@ -986,6 +993,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // What lies loose on this map's ground, and its colours when kicked up.
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
+    let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {
@@ -1387,6 +1395,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let at = draws.len() - model.parts.len() + at;
             draws[at].inst.team[3] = k * 6.6 - 0.2;
         }
+        if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
+            let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
+            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, if moving > 0.05 { 1.0 } else { 0.55 });
+        }
         if !building && !ship && !flies && moving > 0.08 && (!fogged || g.sees(team, e)) {
             // Loose ground remembers who crossed it: two ruts under a
             // vehicle, a footpath under infantry, and the stuff itself
@@ -1491,7 +1503,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             continue;
         }
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
-        let id = if o.kind == ObjectiveKind::Refinery { "b:refinery" } else { "b:derrick" };
+        let id = &format!("b:{}", o.kind.id());
         if let Some(mi) = models.get(id) {
             let inst = match o.owner {
                 Some(p) => mats.inst(p, None, true),

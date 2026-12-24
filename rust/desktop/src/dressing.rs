@@ -121,7 +121,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     let mut out = Vec::with_capacity(8192);
     let mut lamps: Vec<[f32; 4]> = Vec::with_capacity(128);
     // Street lamps show only where the sun is low or weak.
-    let lit = sstep(1.35, 0.7, look.sun_i * look.sun_el.to_radians().sin());
+    let lit = sstep(1.35, 0.7, look.sun_i * look.sun_el.to_radians().sin()).max(look.night);
     let mut poles: Vec<(Vec3, Vec3)> = Vec::with_capacity(128);
 
     // Spatial keepout list `(x, z, radius)` for placed solid props so walls,

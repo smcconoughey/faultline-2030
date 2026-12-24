@@ -1,5 +1,6 @@
 import { CS } from './data.js';
 import { WAKE_COAST } from './coasts/wake.js';
+import { SF } from './sanfrancisco.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
@@ -410,17 +411,19 @@ for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hill
 MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
+MAPS.push(SF);
+
 function expand(def) {
-  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [] };
+  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], ports: [], landmarks: [], depots: [] };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons'])
+    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots'])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -468,8 +471,12 @@ function coastFields(def, X, N, HALF) {
     for (let k = i; ; k = (k + n - 1) % n) { back.push(r[k]); if (k === j) break; }
     X.reefs.push({ pts: [C.crest.from, ...(len(fwd) < len(back) ? fwd : back), C.crest.to], w: C.crest.w });
   }
-  return { shore, shelf };
+  /* where the shore is a quay wall and not a beach (`quays`, boxes): 1 inside, 0 from 8 m out */
+  const quay = (x, z) => (C.quays || []).reduce((m, q) => Math.max(m, 1 - sstep(0, 8, Math.max(q[0] - x, x - q[2], q[1] - z, z - q[3]))), 0);
+  return { shore, shelf, quay };
 }
+/* metres inside a closed ring (negative outside) */
+const ringIn = (x, z, r) => { let k = false, d = 1e9; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; d = Math.min(d, segDist(x, z, r[j][0], r[j][1], r[i][0], r[i][1])); } return k ? d : -d; };
 /* Where each road runs over water (heights `HS`, before roads), a straight bridge span from dry bank to dry bank:
    runs of at least 4 m of water, out over any low bank to dry ground and 3 m onto it, at most 100 m end to end.
    Roads that cut the corner of a pond or only skirt a shore, and water an explicit bridge already crosses, are
@@ -570,6 +577,8 @@ export function buildMap(def, opts = {}) {
   const onBridgeLine = (x, z, r) => bridgeRuns.some(b => polyDist(x, z, b.pts) < b.w / 2 + 2 + r);
   const fortH = X.forts.map(f => { if (coast) return 2.4; let h = 2 + (kal(f[0], f[1], .011) - .5) * bio.amp * 2 + (kal(f[0], f[1], .045) - .5) * 1.1; for (const g of X.hills) { const d = ellD(f[0], f[1], g, true); if (d < 1) h += g[4] * (1 - d * d) * (1 - d * d); } return Math.max(h, 1.8); });
 
+  /* sites taken by troops: [x, z, level ground, paved ground] */
+  const sites = [...X.ports.map(p => [p[0], p[1], 13, 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8])];
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
@@ -587,10 +596,14 @@ export function buildMap(def, opts = {}) {
        a landing craft can run onto and a shallow shelf around them. Lagoons are shallows; reefs are coral that
        neither ships nor troops can cross. */
     let reef = 0, land = 1;
+    let rise = 0, quay = 0;
     if (coast) {
       const sd = coast.shore[i];
+      if (X.hills.length && sd < -8) { for (const f of X.hills) { const d = ellD(x, z, f, true); if (d < 1) rise += f[4] * (1 - d * d) * (1 - d * d); } rise *= sstep(8, 34, -sd); }
       if (sd < 0) h = lerp(beachH(-sd), clamp(2.15 + (n1 - .5) * 1.4 + (n2 - .5) * .5, 1.6, 2.9), sstep(8, 22, -sd));
       else { const u = Math.min(sd / 8, 1); h = lerp(lerp(.42 - 1.02 * u * (2 - u), -1.2, sstep(8, 40, sd)), -5, Math.min(coast.shelf ? sstep(0, 16, coast.shelf[i]) : 1, sstep(8, 24, sd))); }
+      if (coast.quay && Math.abs(sd) < 40 && (quay = coast.quay(x, z)) > 0) h = lerp(h, sd < 0 ? Math.min(2.2, 2.2 + (sd + .8) * -2.2 * (sd > -.8)) : Math.max(2.2 - (sd + .8) * 2.2, -4.2), quay);
+      h += rise;
       for (const s of X.reefs) { const d = polyDist(x, z, s.pts) - s.w / 2; if (d < 5 && sd > 0) { const k = 1 - sstep(-1, 5, d); h = lerp(h, .8 + n2 * .5, k); reef = Math.max(reef, k); rock = Math.max(rock, k); } }
     } else if (def.ocean) {
       let m = 0, floor = -4, near = 1e9;
@@ -607,18 +620,20 @@ export function buildMap(def, opts = {}) {
     if (HS) HS[i] = h;
     /* a road bridge leaves the water under it alone */
     const decked = spans.length && h < 1 && spans.some(b => polyDist(x, z, b.pts) < b.w / 2 + 5);
-    if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
+    if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 + rise : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
     let pad = 0;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < s[2] + 8) { h = lerp(h, 2.2 + rise * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
+    if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -5) { const k = sstep(-5, 1, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
     for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     /* the ground a bridge lands on stays low and level for 12 m so the deck's ramp meets it */
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 5 && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 5, n))); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
-    if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = Math.min(h, beachH(-sd) - sd * .025); }
+    if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = lerp(Math.min(h, beachH(-sd) - sd * .025), sd > -1.6 ? hSea : h, quay); }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
   } };
   shape();
@@ -668,6 +683,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.derricks) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
     for (const s of X.refineries) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
+    for (const s of sites) if (hyp(x - s[0], z - s[1]) < r + s[3]) return false;
     if (onBridgeLine(x, z, r)) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
   };
@@ -712,6 +728,13 @@ export function buildMap(def, opts = {}) {
         M.civ.push({ x, z, rot: r2, type, w, d, seed: rng.int(0, 9999), y: getH(x, z) });
       }
     }
+  }
+
+  /* buildings a map places one by one: [{ x, z, rot, type, w, d }] */
+  for (const l of def.lots || []) {
+    if (!clearOf(l.x, l.z, 2) || getH(l.x, l.z) < 1.4 || !markRect(l.x, l.z, l.w - 1.4, l.d - 1.4, l.rot, 0, true)) continue;
+    markRect(l.x, l.z, l.w, l.d, l.rot, 4);
+    M.civ.push({ ...l, seed: rng.int(0, 9999), y: getH(l.x, l.z) });
   }
 
   /* trees: generated per sector then rotated so every start sees the same forest */

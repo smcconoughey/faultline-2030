@@ -693,7 +693,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         for pt in &layout.supply_piles {
             p.rect_filled(Rect::from_center_size(to(pt.x, pt.z), Vec2::splat(4.0)), 0.0, theme::GOLD);
         }
-        for pt in &layout.derricks {
+        for pt in layout.derricks.iter().chain(&layout.ports).chain(&layout.landmarks).chain(&layout.depots) {
             let c = to(pt.x, pt.z);
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(6.0)), 0.0, hex(0x111111));
             p.rect_filled(Rect::from_center_size(c, Vec2::splat(4.0)), 0.0, Color32::WHITE);

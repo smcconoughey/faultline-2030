@@ -23,7 +23,7 @@ const catalog = {
   autonomousOrders: DOCS,
   difficulties: DIFF,
   biomes: BIOMES,
-  maps: MAPS,
+  maps: MAPS.map(({ lots, paved, ...m }) => m),
 };
 
 const output = new URL('../rust/data/catalog.json', import.meta.url);

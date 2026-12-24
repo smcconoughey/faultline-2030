@@ -60,6 +60,9 @@ pub struct MapLayout {
     pub derricks: Vec<MapPoint>,
     pub refineries: Vec<MapPoint>,
     pub strongpoints: Vec<MapPoint>,
+    pub ports: Vec<MapPoint>,
+    pub landmarks: Vec<MapPoint>,
+    pub depots: Vec<MapPoint>,
 }
 
 impl MapLayout {
@@ -83,12 +86,18 @@ impl MapLayout {
             derricks: Vec::new(),
             refineries: Vec::new(),
             strongpoints: Vec::new(),
+            ports: Vec::new(),
+            landmarks: Vec::new(),
+            depots: Vec::new(),
         };
         layout.starts = expand_points(sector, center, "starts", symmetry, false);
         layout.supply_piles = expand_points(sector, center, "piles", symmetry, true);
         layout.derricks = expand_points(sector, center, "derricks", symmetry, true);
         layout.refineries = expand_points(sector, center, "refineries", symmetry, true);
         layout.strongpoints = expand_points(sector, center, "forts", symmetry, true);
+        layout.ports = expand_points(sector, center, "ports", symmetry, true);
+        layout.landmarks = expand_points(sector, center, "landmarks", symmetry, true);
+        layout.depots = expand_points(sector, center, "depots", symmetry, true);
         (layout.starts.len() == layout.players).then_some(layout)
     }
 }

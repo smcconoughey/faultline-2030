@@ -446,9 +446,11 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 }
             }
         }
-        GameEvent::ObjectiveCaptured { owner, .. } => {
+        GameEvent::ObjectiveCaptured { id, owner } => {
             if mine(owner) {
-                m.msg("Oil derrick captured.", MsgKind::Good, None);
+                let site = m.src.game().objectives.get(id as usize).map_or("derrick", |o| o.kind.id());
+                let name = cat::cat().building(site).map_or("Site", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name} captured."), MsgKind::Good, None);
             }
             m.captures.push(owner);
         }
