@@ -124,6 +124,8 @@ pub struct Volley {
     /// Seconds in the air, for a round the simulation flies (0: direct fire).
     pub flight: f32,
     pub round: u32,
+    /// Fired from where the player cannot see: nothing may lead back there.
+    pub dark: bool,
 }
 
 /// A shot in flight.
@@ -500,7 +502,8 @@ impl Fx {
                 _ => return,
             };
             let far = if self.eye == Vec3::ZERO { 1.0 } else { ((v.from - self.eye).length() / 100.0).clamp(1.0, 2.0) };
-            self.put(Kind::Beam, (v.from + v.to) * 0.5, way, life, w * far, w * far * 0.5, v.tracer.map(|c| c * 0.7), a, 0.0, 0.0, 0.8);
+            let way = if v.dark { way.clamp_length_max(8.0) } else { way };
+            self.put(Kind::Beam, v.to - way * 0.5, way, life, w * far, w * far * 0.5, v.tracer.map(|c| c * 0.7), a, 0.0, 0.0, 0.8);
         }
     }
 
@@ -526,13 +529,13 @@ impl Fx {
             }
             D::Cannon | D::Arty => {
                 let big = if v.kind == D::Arty { 1.5 } else { 1.0 };
-                self.jet(p, d, 6.4 * big, 3.3 * big, 0.2, 1.3);
+                self.jet(p, d, 5.0 * big, 2.6 * big, 0.17, 1.3);
                 // Gas out of the sides of the muzzle brake.
                 let side = Vec3::new(-d.z, 0.0, d.x).normalize_or(Vec3::X);
                 for k in [-1.0, 1.0] {
-                    self.jet(p - d * 0.15, (side * k + d * 0.25).normalize(), 2.5 * big, 1.5 * big, 0.13, 1.1);
+                    self.jet(p - d * 0.15, (side * k + d * 0.25).normalize(), 1.8 * big, 1.1 * big, 0.11, 1.1);
                 }
-                self.star(p + d * 0.7 * big, 5.2 * big, 0.09, [1.0, 0.68, 0.32]);
+                self.star(p + d * 0.7 * big, 4.2 * big, 0.09, [1.0, 0.68, 0.32]);
                 let grey = [0.77, 0.74, 0.69];
                 for k in 0..3 {
                     let far = k as f32;
@@ -1141,19 +1144,20 @@ impl Fx {
     }
     /// A round landing that was not seen leaving.
     pub fn landed(&mut self, p: Vec3, kind: DamageKind, splash: f32) {
-        self.impact(Volley { from: p + Vec3::Y, feet: p, to: p, kind, splash, inf: false, hit: Hit::Ground, tracer: [1.0; 3], flight: 0.0, round: 0 }, -Vec3::Y);
+        self.impact(Volley { from: p + Vec3::Y, feet: p, to: p, kind, splash, inf: false, hit: Hit::Ground, tracer: [1.0; 3], flight: 0.0, round: 0, dark: false }, -Vec3::Y);
     }
     /// A power's bomb or a saboteur's charge.
     pub fn blast(&mut self, p: Vec3, r: f32) {
         self.bangs.push(p);
         self.he(p, r.clamp(2.0, 9.0), 2);
     }
-    /// Smoke screen around a vehicle.
+    /// Smoke screen around a vehicle: there for the six seconds it protects,
+    /// thin enough to see who is in it.
     pub fn smoke_screen(&mut self, p: Vec3) {
-        for k in 0..11 {
-            let o = self.out() * self.rnd(0.5, 4.6);
-            let l = self.rnd(5.5, 8.0);
-            self.smoke(p + o + Vec3::Y * 0.9, o * 0.35 + Vec3::Y * self.rnd(0.1, 0.5), l, 2.4, self.rnd(6.0, 8.5), [0.87, 0.87, 0.86], 0.9, 0.03, 0.7);
+        for k in 0..10 {
+            let o = self.out() * self.rnd(0.5, 4.2);
+            let l = self.rnd(5.6, 6.8);
+            self.smoke(p + o + Vec3::Y * 0.9, o * 0.35 + Vec3::Y * self.rnd(0.1, 0.5), l, 2.2, self.rnd(4.4, 6.2), [0.87, 0.87, 0.86], 0.46, 0.03, 0.7);
             if k < 6 {
                 let d = (flat(o) + Vec3::Y * 0.8).normalize();
                 self.star(p + d * 2.4, 0.9, 0.12, [1.0, 0.85, 0.6]);
@@ -1378,12 +1382,14 @@ impl Fx {
                         self.lay(s.trail, q - d * 0.8 * k, if big { ROCKET } else { MISSILE });
                     }
                 }
+                // Out of the dark, only the last of it shows.
+                D::Arty | D::Bomb if s.v.dark && s.dur - s.t > 0.5 => {}
                 D::Arty | D::Bomb => {
                     // A shell shows all the way over, with a thin thread of
                     // vapour behind it that leads back to the gun.
                     let q = at - d * 1.5;
                     self.now.push(Sprite { pos: [q.x, q.y, q.z, 0.26], col: [1.0, 0.62, 0.3, 0.6], axis: [d.x * 3.0, d.y * 3.0, d.z * 3.0, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
-                    let steps = ((at - was).length() / 3.0).clamp(1.0, 6.0) as usize;
+                    let steps = if s.v.kind == D::Arty { ((at - was).length() / 3.0).clamp(1.0, 6.0) as usize } else { 0 };
                     for i in 1..=steps {
                         self.lay(s.trail, s.at(s.t - dt * (1.0 - i as f32 / steps as f32)) - d, SHELL);
                     }
@@ -1797,7 +1803,7 @@ pub mod dev {
             let to = |k: f32| Vec3::new(x + d.x * k, ground(x + d.x * k, z + d.z * k), z + d.z * k);
             let mut shot = |k: f32, kind, splash, inf, h, th, air: bool, flight, round| {
                 let hit = if air { Hit::Air } else if th > 0.3 { Hit::Armour } else { Hit::Ground };
-                fx.fired(Volley { from: p + Vec3::Y * h + d * if inf { 0.6 } else { 3.2 }, feet: p, to: to(k) + Vec3::Y * th, kind, splash, inf, hit, tracer: [1.6, 0.75, 0.28], flight, round });
+                fx.fired(Volley { from: p + Vec3::Y * h + d * if inf { 0.6 } else { 3.2 }, feet: p, to: to(k) + Vec3::Y * th, kind, splash, inf, hit, tracer: [1.6, 0.75, 0.28], flight, round, dark: false });
             };
             q.done = true;
             match q.name.as_str() {
