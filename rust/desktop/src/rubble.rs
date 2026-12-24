@@ -253,7 +253,7 @@ impl Fall {
         ease(self.wait + self.secs * 0.35, self.wait + self.secs, time - self.born)
     }
 
-    /// Building over it, or wearing out its time, clears it. False once it is
+    /// Building over any of it, or wearing out its time, clears it. False once it is
     /// not there any more.
     pub fn keep(&mut self, time: f32, built: impl Fn(Vec3) -> bool) -> bool {
         let age = time - self.born;
@@ -261,7 +261,7 @@ impl Fall {
         if age < -0.1 {
             return false;
         }
-        if self.gone.is_none() && (age > LIES && self.site.is_none() || age > self.wait + self.secs && built(self.base.transform_point3(self.mid))) {
+        if self.gone.is_none() && (age > LIES && self.site.is_none() || age > self.wait + self.secs && self.heaps.iter().any(|h| built(h.1.w_axis.truncate()))) {
             self.gone = Some(time);
         }
         (age < self.wait + self.secs * 1.25 || !self.heaps.is_empty()) && self.gone.is_none_or(|g| time - g < 3.0)

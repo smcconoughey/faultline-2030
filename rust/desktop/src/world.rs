@@ -1703,8 +1703,22 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     });
     // Those brought down, and their rubble until something is built there.
     if !m.world.falls.is_empty() {
-        let built: Vec<(f32, f32, f32)> = g.entities.values().filter(|e| e.kind == EntityKind::Building).map(|e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0, e.catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(2.0, |d| cat::n(d, "size")) as f32)).collect();
-        m.world.falls.retain_mut(|f| f.keep(time, |p| built.iter().any(|b| (b.0 - p.x).hypot(b.1 - p.z) < b.2 + 2.5)));
+        // Only what this side knows of clears it: what is hidden stays so.
+        let shown = |e: &&faultline_core::Entity| g.players.get(e.owner).is_some_and(|p| p.team == team) || (!fogged || g.explored(team, e.x, e.z)) && (m.sees_all() || !g.hidden(team, e));
+        let built: Vec<_> = g
+            .entities
+            .values()
+            .filter(|e| e.kind == EntityKind::Building)
+            .filter(shown)
+            .map(|e| (e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e).sin_cos(), e.catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or((2.0, 2.0), cat::halves)))
+            .collect();
+        let over = |p: Vec3| {
+            built.iter().any(|&(x, z, (s, c), (hx, hz))| {
+                let (dx, dz) = (p.x - x, p.z - z);
+                (dx * c - dz * s).abs() < hx + 1.0 && (dx * s + dz * c).abs() < hz + 1.0
+            })
+        };
+        m.world.falls.retain_mut(|f| f.keep(time, over));
         for f in &m.world.falls {
             f.draw(models, time, &mut draws);
         }
