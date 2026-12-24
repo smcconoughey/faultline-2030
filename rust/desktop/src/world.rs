@@ -1916,6 +1916,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Hostile rings add four outward ticks, so they read by shape too.
     // A big group gets lighter rings, and health bars only where one is hurt.
     let crowd = sel.len() > 6;
+    // A scratch is not worth a bar over the battle; pointing at it shows it.
+    let hurt = |mk: &Mark| mk.hp < 0.9;
     let unit_ring = |painter: &egui::Painter, (x, y, z): (f32, f32, f32), r: f32, px: f32, c: Color32, picked: bool, hostile: bool, plot: Option<[f32; 3]>| {
         const N: usize = 72;
         let at = |a: f32, rr: f32| {
@@ -1936,21 +1938,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             return;
         }
         // Stroke grows a little with the ring's size on screen.
-        let core = (2.6 + px * 0.03).clamp(2.8, 4.6) * if !picked { 0.85 } else if crowd { 0.6 } else { 1.0 };
+        let core = (2.6 + px * 0.03).clamp(2.8, 4.6) * if !picked { 0.65 } else if crowd { 0.5 } else { 1.0 };
+        let light = !picked || crowd;
+        let (rim, dark) = if light { (2.4, theme::hexa(0x00000080)) } else { (4.0, theme::hexa(0x000000b0)) };
         let closed = |w: f32, col: Color32, p: Vec<Pos2>| {
             painter.add(Shape::Path(egui::epaint::PathShape::closed_line(p, Stroke::new(w, col))));
         };
-        closed(core + 4.0, theme::hexa(0x000000b0), pts.clone());
+        closed(core + rim, dark, pts.clone());
         if hostile {
             for k in 0..4 {
                 let a = (k as f32 + 0.5) * std::f32::consts::FRAC_PI_2;
                 if let (Some(a0), Some(a1)) = (at(a, r), at(a, r * 1.16 + 0.25)) {
-                    painter.line_segment([a0, a1], Stroke::new(core + 4.0, theme::hexa(0x000000b0)));
+                    painter.line_segment([a0, a1], Stroke::new(core + rim, dark));
                     painter.line_segment([a0, a1], Stroke::new(core, c));
                 }
             }
         }
-        closed(core, theme::alpha(c, if picked { 1.0 } else { 0.85 }), pts);
+        closed(core, theme::alpha(c, if light { 0.8 } else { 1.0 }), pts);
+        if light {
+            return;
+        }
         // Inner light rim, a touch inside the core.
         let lit = Color32::from_rgb(
             (c.r() as u16 + (255 - c.r() as u16) * 3 / 5) as u8,
@@ -1960,7 +1967,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let k = (1.0 - core * 0.35 / px.max(8.0)).max(0.8);
         let inner: Vec<Pos2> = (0..N).filter_map(|i| at(i as f32 / N as f32 * std::f32::consts::TAU, r * k)).collect();
         if inner.len() == N {
-            closed((core * 0.3).max(1.0), theme::alpha(lit, if picked { 0.9 } else { 0.6 }), inner);
+            closed((core * 0.3).max(1.0), theme::alpha(lit, 0.9), inner);
         }
     };
     for mk in &marks {
@@ -2187,7 +2194,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Targets your side has marked: a small orange diamond over each, and
     // the damage bonus every weapon gets against them on the hovered one.
     if !m.spectate {
-        let pulse = 1.0 + 0.08 * ((time * 5.0).sin() * 0.5 + 0.5);
         let c = theme::hex(0xff8a1f);
         let bonus = (faultline_core::sim::MARKED_TAKEN - 1000) / 10;
         for mk in &marks {
@@ -2203,16 +2209,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 continue;
             }
             let near = hover == Some(mk.id) || sel.contains(&mk.id);
-            // Over its health bar.
-            let lift = if near || mk.hp < 1.0 { 16.0 } else { 9.0 };
-            let k = if kind.is_some_and(|d| cat::s(d, "mk") == "inf") { 0.7 } else { 1.0 };
-            let o = mk.at - Vec2::new(0.0, mk.top.max(14.0) + lift);
+            // At the end of its health bar, or alone over it.
+            let bar = near || hurt(mk);
+            let k = if kind.is_some_and(|d| cat::s(d, "mk") == "inf") { 0.7 } else { 0.85 };
+            let aside = mk.bar + if theme::shapes() { 22.0 } else { 8.0 };
+            let o = mk.at + Vec2::new(if bar { aside } else { 0.0 }, -mk.top.max(14.0) - 6.0);
             let dia = |k: f32| vec![o + Vec2::new(0.0, -k), o + Vec2::new(k, 0.0), o + Vec2::new(0.0, k), o + Vec2::new(-k, 0.0)];
             painter.add(Shape::convex_polygon(dia(6.0 * k), theme::hexa(0x000000b0), Stroke::NONE));
-            painter.add(Shape::convex_polygon(dia(4.2 * k * pulse), c, Stroke::NONE));
+            painter.add(Shape::convex_polygon(dia(4.2 * k), c, Stroke::NONE));
             if near {
                 let t = format!("◆ MARKED · +{bonus}% DAMAGE TAKEN");
-                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), o - Vec2::new(0.0, 8.0), Align2::CENTER_BOTTOM);
+                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), mk.at - Vec2::new(0.0, mk.top.max(14.0) + 22.0), Align2::CENTER_BOTTOM);
             }
         }
     }
@@ -2530,15 +2537,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let s = sel.contains(&mk.id);
         let h = hover == Some(mk.id);
         let Some(e) = g.entities.get(&mk.id) else { continue };
-        let bar = h || mk.hp < 1.0 || (s && (!crowd || e.max_ammo > 0));
+        // One going up shows how far along it is, and its health only under fire.
+        let rising = e.construction.is_some();
+        let fired_on = e.hit_at > 0 && g.tick < e.hit_at + 5 * u64::from(faultline_core::TICKS_PER_SECOND);
+        let bar = if rising { h || fired_on } else { h || hurt(mk) || (s && (!crowd || e.max_ammo > 0)) };
         if theme::shapes() && (mk.owner != me || m.spectate) && mk.owner < g.players.len() {
             let w = mk.bar * 2.0;
             let at = pos2(mk.at.x + if bar { w / 2.0 + 9.0 } else { 0.0 }, mk.at.y - mk.top.max(14.0) - 6.0);
             theme::paint_mark(&painter, side_of(m, mk.owner), at, 5.0, player_color(m, mk.owner));
         }
-        // Rank shows once it is earned: sides that train veterans would carry a badge on everyone.
-        let badge = e.vet > 0 && !mk.building && (h || s && !crowd || e.xp >= faultline_core::RANKS[usize::from(e.vet.min(3))].1);
-        if !bar && !badge {
+        // Only the top rank, once it is earned, shows without asking.
+        let badge = e.vet > 0 && !mk.building && (h || s && !crowd || e.vet >= 3 && e.xp >= faultline_core::RANKS[3].1);
+        if !bar && !badge && !rising {
             continue;
         }
         let w = mk.bar * 2.0;
@@ -2607,7 +2617,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of).filter(|d| d["w"].is_object()) else { continue };
             let sign = *m.world.signs.entry(mk.id).or_insert_with(|| crate::glyph::of(def));
             // Clear of the health bar.
-            let at = mk.at.to_vec2() - Vec2::new(0.0, if mk.hp < 1.0 { mk.top.max(14.0) + r + 11.0 } else { mk.top.max(6.0) + r + 3.0 });
+            let at = mk.at.to_vec2() - Vec2::new(0.0, if hurt(mk) { mk.top.max(14.0) + r + 11.0 } else { mk.top.max(6.0) + r + 3.0 });
             match groups.iter_mut().find(|t| t.0 == sign && t.1 == mk.owner && (t.2 / t.4 as f32 - at).length() < r * 9.0) {
                 Some(t) => {
                     t.2 += at;
