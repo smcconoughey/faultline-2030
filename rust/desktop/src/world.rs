@@ -17,6 +17,8 @@ pub struct WorldCache {
     /// The bases seen so far, and their buildings' ids.
     plan: Arc<crate::bases::Plan>,
     sites_seen: std::collections::HashMap<EntityId, bool>,
+    /// The side watching, and whether it has anybody to strip wrecks.
+    strips: Option<(u8, bool)>,
     digs: Arc<crate::digs::Digs>,
     /// Small works seen, whose churned ground outlasts them.
     works: std::collections::BTreeMap<EntityId, Option<crate::digs::Dig>>,
@@ -1065,6 +1067,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
     m.world.fx.night = dark;
+    if m.world.strips.is_none_or(|s| s.0 != team) {
+        let salvors = |f: &str| cat::cat().raw()["units"].as_object().is_some_and(|all| all.values().any(|d| cat::s(d, "f") == f && !d["salv"].is_null()));
+        m.world.strips = Some((team, g.players.iter().any(|p| p.team == team && salvors(p.faction.key()))));
+    }
+    m.world.fx.salvage = m.world.strips.is_some_and(|s| s.1);
     crate::moorings::lights(&m.world.moorings, &mut m.world.fx, time);
     let mut scene = crate::near::Scene::default();
     if let Some((_, w)) = &m.world.map3d {
@@ -1909,6 +1916,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for w in g.wrecks.iter().rev() {
             if !in_sight(w.x, w.z) || m.world.fx.wrecks().iter().any(|h| near(h, w.x, w.z)) {
                 continue;
+            }
+            if !m.world.fx.room() {
+                break;
             }
             let (x, z) = (w.x as f32 / 1000.0, w.z as f32 / 1000.0);
             let left = w.until.saturating_sub(g.tick) as f32 / faultline_core::TICKS_PER_SECOND as f32;

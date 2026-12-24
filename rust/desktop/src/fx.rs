@@ -340,6 +340,8 @@ pub struct Fx {
     burnt: Vec<Burnt>,
     /// The map is set after dark.
     pub night: bool,
+    /// Whoever is watching strips wrecks: a hull stays while it is worth it.
+    pub salvage: bool,
     seed: std::cell::Cell<u32>,
     count: u64,
     time: f32,
@@ -1717,7 +1719,7 @@ impl Fx {
             }
         }
         // The latest few stay; the older ones settle into the ground.
-        let full: Vec<bool> = wrecks.iter().map(|w| w.age > 20.0 && newer(&wrecks, w.p, w.age) >= FEW).collect();
+        let full: Vec<bool> = wrecks.iter().map(|w| w.age > 20.0 && !(self.salvage && w.scrap) && newer(&wrecks, w.p, w.age) >= FEW).collect();
         for (w, full) in wrecks.iter_mut().zip(full) {
             if w.sunk >= 1.0 {
                 w.sunk += if w.scrap { 0.0 } else { dt / 14.0 };
@@ -1734,14 +1736,23 @@ impl Fx {
         &self.wrecks
     }
 
+    /// Whether there is room for a cold hull, for who strips them in place of
+    /// the oldest that is worth nothing.
+    pub fn room(&mut self) -> bool {
+        if self.wrecks.len() >= MAX_WRECKS && self.salvage {
+            if let Some(i) = self.wrecks.iter().position(|w| !w.scrap && w.age > 20.0) {
+                self.wrecks.remove(i);
+            }
+        }
+        self.wrecks.len() < MAX_WRECKS
+    }
+
     /// A hull that burnt out some time ago, out of sight.
     pub fn cold_wreck(&mut self, id: u32, p: Vec3, age: f32, model: Option<String>) {
-        if self.wrecks.len() < MAX_WRECKS {
-            let k = |n: f32| (id as f32 * n).fract();
-            let toss = (k(0.377) < 0.3).then(|| (Vec3::new((k(0.71) - 0.5) * 5.0, -0.9, 2.2), Vec3::ZERO, 2.7));
-            let sunk = if newer(&self.wrecks, p, age) >= FEW { 1.0 } else { 0.0 };
-            self.wrecks.push(Wreck { r: 1.6, p, rot: k(0.618) * TAU, age, model, skew: (k(0.531) - 0.5) * 1.8, sea: None, scrap: true, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss, seed: k(0.237), spent: false, sunk });
-        }
+        let k = |n: f32| (id as f32 * n).fract();
+        let toss = (k(0.377) < 0.3).then(|| (Vec3::new((k(0.71) - 0.5) * 5.0, -0.9, 2.2), Vec3::ZERO, 2.7));
+        let sunk = if !self.salvage && newer(&self.wrecks, p, age) >= FEW { 1.0 } else { 0.0 };
+        self.wrecks.push(Wreck { r: 1.6, p, rot: k(0.618) * TAU, age, model, skew: (k(0.531) - 0.5) * 1.8, sea: None, scrap: true, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss, seed: k(0.237), spent: false, sunk });
     }
 
     /// Wrecks, to mark which lie on salvageable scrap or drop stripped ones.
