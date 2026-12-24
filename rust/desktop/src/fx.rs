@@ -1822,7 +1822,11 @@ impl Fx {
             }
         }
         // The ground under a wreck stays burnt.
-        for w in self.wrecks.iter().filter(|w| w.sea.is_none() && w.fall <= 0.0 && self.shown(w.p, 8.0) && vis(w.p.x, w.p.z)) {
+        for (k, w) in self.wrecks.iter().enumerate().filter(|(_, w)| w.sea.is_none() && w.fall <= 0.0 && self.shown(w.p, 8.0) && vis(w.p.x, w.p.z)) {
+            // Where several died on one spot the last one's will do, or they add up to a black hole.
+            if self.wrecks[k + 1..].iter().any(|o| o.sea.is_none() && o.fall <= 0.0 && (o.p - w.p).length_squared() < w.r * w.r * 5.0) {
+                continue;
+            }
             let a = (w.age * 0.7).min(1.0) * (2.0 - w.sunk).min(1.0) * if self.night { 0.75 } else { 0.95 };
             out.push(Sprite { pos: [w.p.x, w.p.y + 0.05, w.p.z, w.r * 5.2], col: [0.0, 0.0, 0.0, a], axis: [0.0, 0.0, 0.0, 5.0], side: [w.seed * TAU, (w.age / 180.0).min(1.0), 1.0, w.seed] });
         }
