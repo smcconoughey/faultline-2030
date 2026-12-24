@@ -1016,7 +1016,7 @@ struct ModelOut {
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the paint is dark: a green hull on grass.
-  c *= select(1.0, 1.14 + g.fine.y * clamp(0.26 / (lumi(albedo) + 0.1), 0.65, 1.7), mode < 0.5);
+  c *= select(1.0, 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1), mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:

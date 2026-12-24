@@ -429,7 +429,7 @@ impl Fx {
         let Some(w) = &self.world else { return (Land::Soil, soil) };
         let h = w.height(p.x, p.z);
         if h <= 0.0 && p.y < 1.0 {
-            (Land::Water, [0.93, 0.96, 0.98])
+            (Land::Water, self.spray())
         } else if p.y > h.max(0.0) + 1.3 || crate::dressing::paved(w, p.x, p.z) {
             (Land::Paved, [0.68, 0.655, 0.615])
         } else {
@@ -775,20 +775,23 @@ impl Fx {
     fn dim(&self) -> f32 {
         if self.night { 0.3 } else { 1.0 }
     }
+    fn spray(&self) -> [f32; 3] {
+        if self.night { [0.52, 0.57, 0.62] } else { [0.93, 0.96, 0.98] }
+    }
 
     /// A shell or bullet hitting open water: a white plume.
     fn splash(&mut self, p: Vec3, size: f32) {
-        let dim = self.dim();
+        let (dim, spray) = (self.dim(), self.spray());
         let s = size.clamp(0.35, 6.0);
         let p = Vec3::new(p.x, p.y.min(0.1), p.z);
-        self.emit(Kind::Earth, p, Vec3::ZERO, 0.75 + s * 0.16, s * 2.6, s * 3.1, [0.93, 0.96, 0.985], 0.95, 0.0, 0.0);
+        self.emit(Kind::Earth, p, Vec3::ZERO, 0.75 + s * 0.16, s * 2.6, s * 3.1, spray, 0.95, 0.0, 0.0);
         self.emit(Kind::Ring, p + Vec3::Y * 0.12, Vec3::ZERO, 1.2 + s * 0.2, s * 0.6, s * 3.6, [0.95, 0.98, 1.0].map(|c| c * dim), 0.5, 0.0, 0.0);
         if s > 1.0 {
-            self.skirt(p, s * 0.5, s * 1.7, 1.0 + s * 0.15, 0.6, [0.93, 0.96, 0.98]);
+            self.skirt(p, s * 0.5, s * 1.7, 1.0 + s * 0.15, 0.6, spray);
             for _ in 0..2 {
                 let v = Vec3::Y * self.rnd(2.0, 4.0) * s.sqrt() + self.any() * 0.6;
                 let l = self.rnd(1.0, 1.8);
-                self.smoke(p + Vec3::Y * s * 0.5, v, l, s * 0.7, s * 1.7, [0.93, 0.95, 0.97], 0.4, -4.0, 1.4);
+                self.smoke(p + Vec3::Y * s * 0.5, v, l, s * 0.7, s * 1.7, spray, 0.4, -4.0, 1.4);
             }
         }
     }
