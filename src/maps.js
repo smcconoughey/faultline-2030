@@ -641,6 +641,8 @@ export function buildMap(def, opts = {}) {
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 5 && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 5, n))); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
     if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = lerp(Math.min(h, beachH(-sd) - sd * .025), sd > -1.6 ? hSea : h, quay); }
+    /* a bridge lands on a level bank, or the high side of a slope would cover its ramp */
+    if (coast) for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (h < 1.4 && a > -4 && a < 24 && n < e[4] + 6) h = lerp(h, 1.4, sstep(-4, 1, a) * (1 - sstep(14, 24, a)) * (1 - sstep(e[4] + .5, e[4] + 6, n))); }
     /* a paved shore that runs on under a bridge stays below its deck */
     if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
@@ -762,7 +764,10 @@ export function buildMap(def, opts = {}) {
   for (const { quay, ...l } of def.lots || []) {
     if (!quay && !clearOf(l.x, l.z, 2) || getH(l.x, l.z) < 1.4 || !markRect(l.x, l.z, l.w - 1.4, l.d - 1.4, l.rot, 0, true)) continue;
     markRect(l.x, l.z, l.w, l.d, l.rot, 4);
-    M.civ.push({ ...l, seed: rng.int(0, 9999), y: getH(l.x, l.z) });
+    /* four designs of each kind (seed % 4): not the one next door has */
+    const next = [0, 0, 0, 0]; for (const c of M.civ) { const d = hyp(c.x - l.x, c.z - l.z); if (c.type === l.type && d < 45) next[c.seed % 4] += 1 / (d + 1); }
+    let seed = rng.int(0, 9996); for (let k = seed, i = 1; i < 4; i++) if (next[(k + i) % 4] < next[seed % 4]) seed = k + i;
+    M.civ.push({ ...l, seed, y: getH(l.x, l.z) });
   }
 
   /* trees: generated per sector then rotated so every start sees the same forest */

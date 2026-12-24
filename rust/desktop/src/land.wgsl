@@ -316,7 +316,54 @@ fn past(p: vec2<f32>) -> vec2<f32> {
   return clamp(p + a * sin(vec2(p.y * 0.052 + p.x * 0.013 + 1.3, p.x * 0.047 + p.y * 0.011 + 4.1)), vec2(-h), vec2(h));
 }
 
+// The mean tone of one ground material.
+fn tone(l: i32) -> vec3<f32> {
+  return textureSampleLevel(t_la, s_rep, vec2(0.5), l, 12.0).rgb * g.tints[l].rgb;
+}
+// The ground as the water mirrors it: the waves break up any detail, so only
+// its colours and light, and nothing below the waterline.
+fn mirrored(i: TV) -> vec4<f32> {
+  let wp = i.w.xyz;
+  let p = wp.xz;
+  let under = wp.y < g.heat_n.w;
+  var out = vec4(0.0);
+  if (!under) {
+    let out_m = max(abs(p.x), abs(p.y)) - g.misc.z;
+    let inside = 1.0 - i.skirt;
+    let suv = select(1.0 - abs(1.0 - abs(p * g.misc.y + 0.5)), past(p) * g.misc.y + 0.5, g.deep.w > 0.5);
+    let luv = p / (2.0 * (g.misc.z + MARGIN)) + 0.5;
+    let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, smoothstep(9.0, 0.0, out_m), inside, inside);
+    let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
+    let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
+    let yd = textureSampleLevel(t_land, s_clamp, luv, 3, 0.0);
+    let mulch = textureSampleLevel(t_h, s_clamp, suv, 0.0);
+    let wn = normalize(i.n);
+    let v = normalize(g.eye.xyz - wp);
+    let ground = tone(0);
+    var col = mix(ground, tone(3), land.a * (1.0 - sp.r) * 0.9);
+    col = mix(col, tone(1), sp.r) * land.rgb;
+    let steep = smoothstep(0.86, 0.72, wn.y) * (1.0 - max(sp.b, sp.a));
+    col = mix(col, tone(2), smoothstep(0.2, 0.8, max(sp.g, steep)));
+    col = mix(col, tone(5), smoothstep(0.08, 0.85, max(sp.a, smoothstep(-0.8, 0.5, max(yd.x, yd.z)))));
+    col = mix(col, tone(4) * vec3(1.36, 1.12, 0.86), smoothstep(-0.3, 0.25, rd.z) * step(0.0, rd.w));
+    col *= mix(1.0, mix(0.44, 1.0, mulch.b), inside) * mix(1.0, 0.6, smoothstep(0.5, 0.12, wp.y) * (1.0 - g.misc.w));
+    let beyond = smoothstep(-1.0, 40.0, out_m);
+    col = dusk(col);
+    col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
+    let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
+    let c = shade(col, wn, v, 0.86, 0.0, 0.65, sh) + point_lights(wp, wn, v, col, 0.86, 0.0);
+    out = vec4(mix(finish(c, i.w.w, fow_at(p), wp), border_haze(), smoothstep(6.0, 74.0, out_m)), 1.0);
+  }
+  if (under) {
+    discard;
+  }
+  return out;
+}
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
+  if (g.heat_n.w > -1000.0) {
+    return mirrored(i);
+  }
   let wp = i.w.xyz;
   let p = wp.xz;
   let gx = dpdx(wp) * g.fine.x;
@@ -676,9 +723,6 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     let glint = normalize(vec3(h31(vec3(cell, 1.1)) - 0.5, 1.6, h31(vec3(cell, 5.9)) - 0.5));
     let spark = pow(max(dot(glint, normalize(g.sun.xyz + v)), 0.0), 140.0) * step(0.84, h31(vec3(cell, 3.7)));
     c += g.sun_col.rgb * spark * 0.55 * sh * smoothstep(0.35, 0.65, lumi(col)) * smoothstep(140.0, 35.0, dist);
-  }
-  if (g.heat_n.w > -1000.0 && wp.y < g.heat_n.w) {
-    discard;
   }
   let lit = finish(c, dist, fow_at(p), wp);
   return vec4(mix(lit, border_haze(), smoothstep(6.0, 74.0, out_m + (na.r - 0.5) * 16.0)), 1.0);

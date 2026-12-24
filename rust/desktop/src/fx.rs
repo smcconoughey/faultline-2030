@@ -408,6 +408,17 @@ impl Fx {
     pub(crate) fn fire(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32, soot: f32, a: f32) {
         self.emit(Kind::Fire, p, v, life, s0, s1, [heat, soot, 0.0], a, 0.8, 2.6);
     }
+    /// One billow of a big fireball `across` wide: `cool` is the heat it loses
+    /// in a second, on top of the first flash.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn billow(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32, cool: f32, across: f32) {
+        self.put(Kind::Fire, p, v, life, s0, s1, [heat, cool, -0.15], 1.0, 1.6, 2.8, 0.8 / across.max(3.0));
+    }
+    /// Smoke still hot inside: its folds glow for a moment.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn soot(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, shade: f32, a: f32, heat: f32) {
+        self.put(Kind::Smoke, p, v, life, s0, s1, [shade, shade * 0.95, shade * 0.89], a, 0.5, 0.8, heat);
+    }
     /// A straight line of light from `a` to `b`.
     pub(crate) fn beam(&mut self, a: Vec3, b: Vec3, w: f32, life: f32, c: [f32; 3], alpha: f32) {
         self.emit(Kind::Beam, (a + b) * 0.5, b - a, life, w, w * 0.5, c, alpha, 0.0, 0.0);
@@ -423,7 +434,7 @@ impl Fx {
                 self.parts.remove(old);
             }
         }
-        self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], 0.85, 0.0, 0.0);
+        self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], if self.night { 0.66 } else { 0.85 }, 0.0, 0.0);
     }
 
     /// What is underfoot at `p`, and the colour of the dust it makes.
@@ -999,6 +1010,11 @@ impl Fx {
     pub fn alight(&mut self, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
         let mut out = std::mem::take(&mut self.now);
         let n = out.len();
+        if fire > 0.03 || self.night {
+            // What it stands on is lit by it; burnt ground glows a while in the dark.
+            let k = (fire.min(1.0) * if self.night { 0.55 } else { 0.22 }).max(0.09 * smoke) * (0.85 + 0.15 * (self.time * (3.0 + 10.0 * fire) + seed * 40.0).sin());
+            out.push(Sprite { pos: [p.x, p.y + 0.15, p.z, r * 5.5], col: [k, k * 0.36, k * 0.06, 0.0], axis: [0.0, 0.0, 0.0, 4.0], side: [0.0, 0.0, 0.0, seed] });
+        }
         self.blaze(&mut out, p, r, h, fire, smoke, seed);
         for s in &mut out[n..] {
             s.side[3] += f32::from(u8::from(self.open));
@@ -1156,13 +1172,17 @@ impl Fx {
     pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
         self.beams.push((nose + fwd * (3.6 + r * 1.3), fwd, r, k));
     }
+    /// How much a vehicle's headlights give way to those round it, from 1 up.
+    fn crowd(&self, i: usize) -> f32 {
+        let (p, _, r, _) = self.beams[i];
+        1.0 + 1.3 * self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum::<f32>()
+    }
     /// Their pools on the ground. Where many stand together each gives less,
     /// so a column lights its street like a few would.
     fn pools(&self, out: &mut Vec<Sprite>) {
         for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
-            let near: f32 = self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum();
-            let (k, reach) = (k / (1.0 + near * 1.3), 3.6 + r * 1.3);
-            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.11 * k, 0.115 * k, 0.09 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+            let (k, reach) = (k / self.crowd(i), 3.6 + r * 1.3);
+            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.125 * k, 0.112 * k, 0.08 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
         }
     }
     /// A small steady light, never less than a pixel or two across.
@@ -1659,7 +1679,9 @@ impl Fx {
                 push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
             }
             if matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
-                push_merge(&mut out, s.at(s.t), 12.0, [1.0, 0.5, 0.16], 6.5);
+                // After dark a motor lights the road it flies over.
+                let (wide, much) = if self.night { (20.0, 13.0) } else { (12.0, 6.5) };
+                push_merge(&mut out, s.at(s.t), wide, [1.0, 0.5, 0.16], much);
             }
         }
         // The shader takes 32: the strongest, where there are more.
@@ -1679,6 +1701,12 @@ impl Fx {
         let n = self.shine.len().min(12);
         out.truncate(32 - n);
         out.extend_from_slice(&self.shine[self.shine.len() - n..]);
+        // Headlights on the move light the walls and hulls ahead, in the places left over.
+        let left = (32 - out.len()).min(10);
+        for (i, &(p, _, r, k)) in self.beams.iter().enumerate().filter(|(_, b)| b.3 > 0.4 && self.shown(b.0, 12.0)).take(left) {
+            let k = 9.0 * (k - 0.35) / 0.65 / self.crowd(i);
+            out.push(([p.x, p.y + 1.6, p.z, 9.0 + r * 2.0], [k, k * 0.9, k * 0.68, k]));
+        }
         out
     }
 
@@ -1802,6 +1830,11 @@ impl P {
                 let spin = if seed > 0.5 { 0.16 } else { -0.16 };
                 Sprite { pos: at(grown * 1.3), col: over(a), axis: kind(0.0), side: [turn + p.age * spin, t, p.x, seed + open] }
             }
+            Kind::Fire if p.x > 0.0 => {
+                let heat = r * (0.47 + 0.75 * (-p.age / 0.12).exp()) - g * p.age;
+                let a = (0.5 + p.age * 10.0).min(1.0) * end(0.5);
+                Sprite { pos: at(grown * 1.25), col: [heat.max(0.0), p.x, b, a], axis: kind(10.0), side: [turn + p.age * (seed - 0.5) * 1.6, 0.22 + 0.56 * t.powf(0.8), 0.0, seed + open] }
+            }
             Kind::Fire => {
                 let a = p.a * (t / 0.05).min(1.0) * end(0.55);
                 Sprite { pos: at(grown * 1.25), col: [r, 0.0, b, a], axis: kind(10.0), side: [turn + p.age * (seed - 0.5), t.powf(0.75), g * t * 0.35, seed + open] }
@@ -1820,7 +1853,7 @@ impl P {
                 Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x * (0.4 + e), if p.x < 0.0 { -0.6 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
             }
             Kind::Shock => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t * t)], axis: kind(11.0), side: [turn, t, 0.0, seed + open] },
-            Kind::Dome => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t)], axis: kind(12.0), side: [turn, t, 0.0, seed + open] },
+            Kind::Dome => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t)], axis: kind(12.0), side: [0.0, t, 0.0, seed + open] },
             Kind::Glow | Kind::Ring => {
                 let a = p.a * (1.0 - t) * (1.0 - t);
                 let k = if p.kind == Kind::Glow { 1.0 } else { 3.0 };

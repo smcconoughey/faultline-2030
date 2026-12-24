@@ -5,6 +5,7 @@ mod aircraft;
 pub use aircraft::airborne;
 mod ai;
 mod waves;
+mod ways;
 mod garrison;
 mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
@@ -5542,9 +5543,12 @@ fn walkable_with_buildings(
     terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
 }
 
-/// Cells whose centre lies inside a building footprint, built once per tick
-/// so path searches do not rescan every building for every cell they visit.
+/// Cells whose centre lies inside a building footprint, so path searches do
+/// not rescan every building for every cell they visit. Kept until a building
+/// comes, goes or moves.
 pub(crate) struct BuildingGrid {
+    /// Which grid this is: another number, another set of buildings.
+    serial: u64,
     n: usize,
     cells: Vec<bool>,
     /// Distance from each cell's centre to the nearest wall, milli-units
@@ -5571,18 +5575,31 @@ impl BuildingGrid {
     fn new(
         terrain: Option<&crate::terrain::TerrainMap>,
         entities: &BTreeMap<EntityId, Entity>,
-    ) -> Self {
-        let Some(terrain) = terrain else {
-            return Self {
-                n: 0,
-                cells: Vec::new(),
-                gap: Vec::new(),
-            };
-        };
+    ) -> std::rc::Rc<Self> {
+        let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
+        let prints: Vec<_> = entities.values().filter_map(footprint::of).collect();
+        LAST_GRID.with(|last| {
+            let mut last = last.borrow_mut();
+            if let Some((of, stood, grid)) = last.as_ref() {
+                if *of == size && *stood == prints {
+                    return grid.clone();
+                }
+            }
+            let serial = last.as_ref().map_or(1, |l| l.2.serial + 1);
+            let grid = std::rc::Rc::new(terrain.map_or(
+                Self { serial, n: 0, cells: Vec::new(), gap: Vec::new() },
+                |t| Self::measure(serial, t, &prints),
+            ));
+            *last = Some((size, prints, grid.clone()));
+            grid
+        })
+    }
+
+    fn measure(serial: u64, terrain: &crate::terrain::TerrainMap, prints: &[footprint::Footprint]) -> Self {
         let n = terrain.n;
         let mut cells = vec![false; n * n];
         let mut gap = vec![u16::MAX; n * n];
-        for f in entities.values().filter_map(footprint::of) {
+        for f in prints {
             // Half a metre of clearance round the walls, so paths keep a
             // vehicle's body off them, not just its centre.
             let reach = (f.extent() + GAP_REACH) as i32;
@@ -5602,7 +5619,7 @@ impl BuildingGrid {
                 }
             }
         }
-        Self { n, cells, gap }
+        Self { serial, n, cells, gap }
     }
 
     fn blocked_for(&self, cx: i32, cz: i32, need: i64) -> bool {
@@ -5634,6 +5651,8 @@ struct PathScratch {
 }
 
 thread_local! {
+    #[allow(clippy::type_complexity)]
+    static LAST_GRID: std::cell::RefCell<Option<((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(None) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
 }
 
@@ -5645,6 +5664,34 @@ fn find_path(
     target: (i32, i32),
     infantry: bool,
 ) -> Vec<(i32, i32)> {
+    let (a, b) = (terrain.world_cell(start.0, start.1), terrain.world_cell(target.0, target.1));
+    // Across water or behind walls: as near as the ground allows.
+    let (b, target) = match ways::ashore(terrain, entities, a, b, infantry) {
+        Some(q) => (q, terrain.cell_center(q.0, q.1)),
+        None => (b, target),
+    };
+    if path_heuristic(a, b) <= ways::FAR {
+        let (path, whole) = search_path(terrain, entities, need, start, target, infantry, None);
+        if whole {
+            return path;
+        }
+    }
+    // A long way round water or through a city: let the lie of the land lead.
+    let way = ways::to(terrain, entities, a, b, infantry);
+    search_path(terrain, entities, need, start, target, infantry, way.as_ref()).0
+}
+
+/// The search itself, and whether it came to an end: reached the goal, or
+/// looked everywhere it could go.
+fn search_path(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BuildingGrid,
+    need: i64,
+    start: (i32, i32),
+    target: (i32, i32),
+    infantry: bool,
+    way: Option<&ways::Lead>,
+) -> (Vec<(i32, i32)>, bool) {
     let (scx, scz) = terrain.world_cell(start.0, start.1);
     let (tcx, tcz) = terrain.world_cell(target.0, target.1);
     let nearest = |cx: i32, cz: i32, radius: i32| -> Option<(i32, i32)> {
@@ -5675,11 +5722,15 @@ fn find_path(
         None
     };
     let Some(start) = nearest(scx, scz, 8) else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
     let Some(goal) = nearest(tcx, tcz, 14) else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
+    // What is still to go. A cell too tight for the lead counts on from the
+    // one before it.
+    let guess = |c: (i32, i32), before: u64| path_heuristic(c, goal).max(way.map_or(0, |w| w.left(c).unwrap_or(before)));
+    let most = if way.is_some() { 16_000 } else { 4_000 };
     let n = terrain.n;
     let count = n * n;
     let index = |x: i32, z: i32| z as usize * n + x as usize;
@@ -5687,9 +5738,9 @@ fn find_path(
     let si = index(start.0, start.1);
     let gi = index(goal.0, goal.1);
     if si == gi {
-        return vec![terrain.cell_center(goal.0, goal.1)];
+        return (vec![terrain.cell_center(goal.0, goal.1)], true);
     }
-    let (cells, found) = PATH_SCRATCH.with(|scratch| {
+    let (cells, found, whole) = PATH_SCRATCH.with(|scratch| {
         let mut sc = scratch.borrow_mut();
         let sc = &mut *sc;
         if sc.costs.len() != count {
@@ -5740,9 +5791,9 @@ fn find_path(
         cost_of(si, stamp, costs);
         costs[si] = 0;
         parent[si] = u32::MAX;
-        open.push(Reverse((path_heuristic(start, goal), si)));
         let mut best = si;
-        let mut best_h = path_heuristic(start, goal);
+        let mut best_h = guess(start, 0);
+        open.push(Reverse((best_h, si, 0)));
         let dirs = [
             (1, 0),
             (-1, 0),
@@ -5754,20 +5805,22 @@ fn find_path(
             (-1, -1),
         ];
         let mut found = false;
+        let mut whole = true;
         let mut expanded = 0usize;
-        while let Some(Reverse((f, current))) = open.pop() {
+        while let Some(Reverse((f, current, current_cost))) = open.pop() {
             if current == gi {
                 found = true;
                 break;
             }
             let (cx, cz) = coords(current);
-            let current_cost = costs[current];
             // Stale heap entry: a cheaper route here was already expanded.
-            if f > current_cost + path_heuristic((cx, cz), goal) {
+            if current_cost > costs[current] {
                 continue;
             }
+            let to_go = f - current_cost;
             expanded += 1;
-            if expanded > 26_000 {
+            if expanded > most {
+                whole = false;
                 break;
             }
             for (dx, dz) in dirs {
@@ -5794,12 +5847,12 @@ fn find_path(
                 }
                 costs[ni] = next_cost;
                 parent[ni] = current as u32;
-                let h = path_heuristic((nx, nz), goal);
+                let h = guess((nx, nz), to_go + step_cost);
                 if h < best_h {
                     best = ni;
                     best_h = h;
                 }
-                open.push(Reverse((next_cost + h, ni)));
+                open.push(Reverse((next_cost + h, ni, next_cost)));
             }
         }
         let mut cursor = if found { gi } else { best };
@@ -5813,7 +5866,7 @@ fn find_path(
             cells.push(cursor);
         }
         cells.reverse();
-        (cells, found)
+        (cells, found, whole)
     });
     let mut points: Vec<(i32, i32)> = cells
         .into_iter()
@@ -5832,7 +5885,7 @@ fn find_path(
             }
         }
     }
-    smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry)
+    (smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry), whole)
 }
 
 fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, i32) {
