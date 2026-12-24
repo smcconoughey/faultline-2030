@@ -1127,11 +1127,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // A burnt-out hull: char where the paint was, rust coming through it, soot in
   // the corners and low down, rust-dark edges and a pale scrape or two.
-  let burnt = mode < 0.5 && i.dust.w > 0.25;
+  let burnt = mode < 0.5 && i.dust.w > 0.9;
   if (burnt) {
     let part = mix(0.42, 1.0, smoothstep(0.012, 0.11, lumi(albedo)));
     let q = i.obj + i.tx * 9.0;
-    let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.35 + 0.5 * i.dust.w);
+    let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.6 + 0.6 * (i.dust.w - 1.0));
     var hull = mix(vec3(0.060, 0.056, 0.052), vec3(0.098, 0.041, 0.019), rust) * (0.7 + 0.5 * fb3(q * 2.3 + 11.0));
     let edge = smoothstep(0.6, 3.0, length(fwidth(normalize(i.n))) / max(length(fwidth(i.w.xyz)), 0.004));
     hull = mix(hull, vec3(0.050, 0.021, 0.011), edge * 0.7);

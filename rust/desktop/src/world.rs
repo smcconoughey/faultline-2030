@@ -1830,7 +1830,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.pb = [a[0], a[1], a[2], 0.2];
             inst.pc = [a[0], a[1], a[2], 0.0];
             inst.team = [a[0], a[1], a[2], 1e4];
-            inst.dust = [0.33, 0.27, 0.2, 0.5 + 0.5 * cool];
+            inst.dust = [0.33, 0.27, 0.2, 1.0 + 0.4 * cool];
             // Settled a little into the ground it burnt on.
             let low = 0.06 + 0.2 * (w.age / 8.0).min(1.0) + w.sunk * (models.list[mi].top * sc + 0.3);
             let (yaw, dive, roll) = w.tumble();
