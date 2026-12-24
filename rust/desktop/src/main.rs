@@ -75,6 +75,7 @@ mod veil;
 mod view3d;
 mod ground;
 mod voice;
+mod wear;
 mod weather;
 mod world;
 

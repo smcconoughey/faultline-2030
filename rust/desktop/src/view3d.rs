@@ -1033,11 +1033,12 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let n = (concrete.len() / 4) as f64;
         [(n / s[0]).min(20.0) as f32, (n / s[1]).min(20.0) as f32, (n / s[2]).min(20.0) as f32]
     };
-    // The concrete photo goes last among the surface sheets.
+    // After the surfaces come stains, painted marks and last the concrete photo.
     let t = assets3d::rgba(assets3d::SURF_A_GZ);
     let mut sheets = t.data.clone();
+    sheets.extend_from_slice(&assets3d::rgba(crate::tour::asset("tex/grime.rgba.gz", assets3d::GRIME_GZ)).data);
     sheets.extend_from_slice(&concrete);
-    let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers + 1, &sheets, srgb, true, true);
+    let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers + 3, &sheets, srgb, true, true);
 
     let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sun shadow"),

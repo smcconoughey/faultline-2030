@@ -26,6 +26,14 @@ const LIES: f32 = 240.0;
 /// Above this a building comes down like a tower: on its own ground.
 const TALL: f32 = 15.5;
 
+/// The random number of a thing standing here, as `vs_model` works it out.
+fn own(at: Vec3) -> f32 {
+    let p = Vec3::new((at.x * 2.0).floor(), 5.0, (at.z * 2.0).floor()) * 0.318_309_9 + 0.1;
+    let p = (p - p.floor()) * 17.0;
+    let k = p.x * p.y * p.z * (p.x + p.y + p.z);
+    k - k.floor()
+}
+
 fn hash(k: u32) -> f32 {
     let x = k.wrapping_mul(0x9e37_79b1) ^ 0x5bd1_e995;
     let x = (x ^ (x >> 15)).wrapping_mul(0x85eb_ca6b);
@@ -312,6 +320,8 @@ impl Fall {
                     }
                     inst.tint[3] = DOWN + NEXT * WHOLE as f32;
                 }
+                // Its stains and its number stay what they were.
+                inst.tint[3] += NEXT * 0.4 * self::own(self.base.transform_point3(p.pivot));
                 inst.m = (base * Mat4::from_translation(p.pivot)).to_cols_array_2d();
                 inst.m[0][3] = 1.0;
                 out.push(Draw { part: model.first + i as u32, inst });
