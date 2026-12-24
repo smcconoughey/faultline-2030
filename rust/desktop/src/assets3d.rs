@@ -372,6 +372,7 @@ pub fn models() -> &'static Models {
         for m in done {
             out.append(m);
         }
+        plain_roofs(&mut out);
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
@@ -387,6 +388,22 @@ pub fn models() -> &'static Models {
         }
         out
     })
+}
+
+/// The lit cyan strip round the plant on a round tower's roof looks like a
+/// selection frame: it is a plain kerb.
+fn plain_roofs(m: &mut Models) {
+    let parts: Vec<(usize, usize, i32)> = m.by_id.iter().filter(|(id, _)| id.starts_with("civ:") && id.contains(":high2:")).flat_map(|(_, &k)| &m.list[k].parts).map(|p| (p.first as usize, p.count as usize, p.base)).collect();
+    for (first, count, base) in parts {
+        for i in first..first + count {
+            let v = &mut m.vertices[(m.indices[i] as i32 + base) as usize];
+            let [r, g, b, _] = v.col;
+            if v.mat[3] > 90 && b > 150 && g > 140 && r < 140 {
+                v.col = [0x6c, 0x73, 0x76, 200];
+                v.mat[3] = 0;
+            }
+        }
+    }
 }
 
 /// A decoded RGBA texture (one or more layers).
