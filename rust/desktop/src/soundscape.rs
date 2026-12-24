@@ -16,10 +16,12 @@ const EVERY: f32 = 0.1;
 
 struct State {
     at: Option<Instant>,
+    /// When the foghorn sounds next.
+    horn: Option<Instant>,
     rng: u32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { at: None, rng: 0x9e37_79b9 });
+static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9 });
 
 /// Everything of one kind that can be heard, added up.
 #[derive(Clone, Copy, Default)]
@@ -159,6 +161,9 @@ pub fn tick(m: &Match) {
     ambience(m, reach, low, &mut want);
     audio::set_loops(&want);
     footsteps(m, &mut st, &marching, zoom);
+    if !m.paused && m.map_id == "sanfrancisco" {
+        foghorn(m, &mut st, now, reach);
+    }
 }
 
 /// Wind and wildlife by country and weather, surf by how much of the view is
@@ -188,8 +193,10 @@ fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
             let near = reach * 0.5;
             let trees = w.trees.iter().filter(|(_, p)| (p.x - cx).abs() < near && (p.z - cz).abs() < near).count();
             let wood = (trees as f32 / 60.0).min(1.0).sqrt();
-            bed(Loop::Forest, life * (0.35 + 0.65 * wood), 0.0);
-            bed(Loop::Steppe, (0.35 + 0.3 * (1.0 - low)) * (1.0 - 0.5 * wood) + blow, 0.0);
+            // The birds are asleep.
+            let day = 1.0 - 0.85 * look.night;
+            bed(Loop::Forest, life * (0.35 + 0.65 * wood) * day, 0.0);
+            bed(Loop::Steppe, (0.35 + 0.3 * (1.0 - low)) * (1.0 - 0.5 * wood * day) + blow, 0.0);
         }
     }
     if w.sea && !w.ice {
@@ -211,7 +218,23 @@ fn ambience(m: &Match, reach: f32, low: f32, want: &mut [Steer; Loop::N]) {
     }
     let houses = w.civ.iter().filter(|c| (c.x - cx).hypot(c.z - cz) < reach * 0.4).count();
     if houses > 2 {
-        bed(Loop::Town, (houses as f32 / 14.0).min(1.0).sqrt() * low * 1.2, 0.0);
+        // A city never quite goes quiet, even from high up.
+        let hum = if look.night > 0.0 { low.max(0.45) } else { low };
+        bed(Loop::Town, (houses as f32 / 14.0).min(1.0).sqrt() * hum * 1.2, 0.0);
+    }
+}
+
+/// The horns on the Golden Gate Bridge, heard from the water and the streets
+/// near it.
+fn foghorn(m: &Match, st: &mut State, now: Instant, reach: f32) {
+    let next = *st.horn.get_or_insert(now + std::time::Duration::from_secs(6));
+    if now < next {
+        return;
+    }
+    let (x, z) = (-318.0, -215.0);
+    st.horn = Some(now + std::time::Duration::from_secs(44));
+    if (x - m.cam.x).hypot(z - m.cam.z) < reach * 1.8 {
+        audio::play_at(Sfx::Foghorn, x, z);
     }
 }
 

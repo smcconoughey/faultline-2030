@@ -100,10 +100,12 @@ pub enum Sfx {
     StepSoft,
     StepStone,
     StepSnow,
+    /// The bridge across the Golden Gate.
+    Foghorn,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 49] = [
+    pub const ALL: [Sfx; 50] = [
         Sfx::Gun,
         Sfx::Auto,
         Sfx::Cannon,
@@ -153,6 +155,7 @@ impl Sfx {
         Sfx::StepSoft,
         Sfx::StepStone,
         Sfx::StepSnow,
+        Sfx::Foghorn,
     ];
     const N: usize = Self::ALL.len();
     fn index(self) -> usize {
@@ -233,6 +236,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::ImpactKinetic => ("impact-kinetic", HEAVY, 0.15, 0.06, 4, 1.6, true),
         Sfx::ImpactBunker => ("impact-bunker", HEAVY, 0.2, 0.04, 3, 1.7, true),
         Sfx::ImpactFire => ("impact-fire", BOOM, 0.3, 0.05, 3, 1.4, true),
+        Sfx::Foghorn => ("foghorn", None, 5.0, 0.0, 1, 2.2, false),
         Sfx::StepSoft => ("step-soft", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),

@@ -241,8 +241,8 @@ function lobby(K, G, pts, h, col, o = {}) {
 function plant(K, G, y, w, d, col, o = {}) {
   G.block(w, 1.9, d, o.u ?? 0, y, o.z ?? 0, col, { top: TAR }); const x = o.u ?? 0, z = o.z ?? 0; for (const g of [-1, 1]) { G.pane(x + g * w * .25, y + .4, w * .36, 1.0, z + d / 2 + .03, 0x55595c); G.cyl(Math.min(.75, d * .22), .3, x + g * w * .24, y + 1.9, z, IRON, { seg: 8 }); } K.beacon(G, x + w * .42, y + 1.9, z - d * .4, .9);
 }
-const TERRA = 0xb5a283, TERRA2 = 0xa08c6e, GRANITE = 0x9a958b, BUFF = 0xb39a78, REDB = 0x8c5848, IVORY = 0xc3b9a2, COPPER = 0x6c8f80, BRONZE = 0x5c5147, CONC = 0xa8a297, CONC2 = 0x968f83, NIGHT = 0x3f4c57, SEAG = 0x5b7075, ALU = 0xa3abaf;
-surf([TERRA, TERRA2, IVORY, GRANITE, CONC, CONC2], 'concrete'); surf([BUFF, REDB], 'brick'); surf([COPPER], 'tile');
+const TERRA = 0xb5a283, TERRA2 = 0xa08c6e, GRANITE = 0x9a958b, BUFF = 0xb59c79, REDB = 0x8c5848, IVORY = 0xc3b9a2, COPPER = 0x6d8f7f, BRONZE = 0x5c5147, CONC = 0xa8a297, CONC2 = 0x968f83, NIGHT = 0x3f4c57, SEAG = 0x5b7075, ALU = 0xa3abaf;
+surf([TERRA, TERRA2, IVORY, GRANITE, CONC, CONC2], 'concrete'); surf([REDB], 'brick'); surf([BUFF], 'concrete'); surf([COPPER], 'corrugated');
 
 /* masonry: Gothic setbacks, a chateau roof, a brick block with a light court, a Deco tower of angled bays */
 function high1(K, v) {

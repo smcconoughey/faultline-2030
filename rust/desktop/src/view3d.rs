@@ -249,6 +249,8 @@ struct Globals {
     grass_cfg: [f32; 4],
     /// x: scene size over window size.
     fine: [f32; 4],
+    /// Sea fog: middle (x, z) and half sizes.
+    bank: [f32; 4],
 }
 
 #[repr(C)]
@@ -1881,6 +1883,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_n: [0.0; 4],
         grass_cfg: [0.0, 0.0, 0.85, 0.0],
         fine: [1.0, look.night, 0.0, 0.0],
+        bank: look.bank,
     };
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
     let night = (look.night > 0.0).then(|| crate::night::Lights::new(device, queue, &w, &cover.lamps));
