@@ -1882,8 +1882,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     crate::meter::since(crate::meter::Stage::Fx, t_fx);
     let fow = fow_grid(g, &mut m.world, team, fogged, dt);
     for (p, size) in std::mem::take(&mut m.world.fx.burnt) {
-        // What burns on a roof or on the water leaves the ground alone.
-        if (p.y - ground(g, p.x, p.z)).abs() < 1.5 && p.y > 0.2 {
+        // Only what this side saw burn, and not on a roof or on the water.
+        if in_sight((p.x * 1000.0) as i32, (p.z * 1000.0) as i32) && (p.y - ground(g, p.x, p.z)).abs() < 1.5 && p.y > 0.2 {
             m.world.trail.burn(half, p.x, p.z, size * 0.5);
         }
     }
