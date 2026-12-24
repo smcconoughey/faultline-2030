@@ -1111,21 +1111,26 @@ fn rim_of(i: MV) -> f32 {
   let building = mode > 2.5 && mode < 3.5;
   var soil = 0.0;
   var slab = 0.0;
-  if (over < 0.9 && over > -0.7 && mode < 4.5 && !card) {
+  if (over < 1.15 && over > -0.7 && mode < 4.5 && !card) {
     let rag = fb3(vec3(i.w.x, i.w.y * 0.5, i.w.z) * 1.7);
-    soil = smoothstep(mix(0.15, 0.95, rag) * select(0.8, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y));
+    soil = smoothstep(mix(0.25, 1.15, rag) * select(0.75, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y));
     let rim = rim_of(i);
     // The slab under a building is trodden into the ground round it and runs
-    // out under the soil at its edge, unless it stands clear of a slope.
-    if ((building || site) && i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15) && i.mat.w < 0.01) {
-      slab = 1.0;
+    // out under the soil at its edge, unless it stands clear of a slope. Floors
+    // laid on it keep their pattern, under the same dirt.
+    let bottom = i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15);
+    let laid = building && i.pc.w > 0.5 && i.obj.y < 0.4 && i.on.y > 0.9;
+    if ((building || site) && (bottom || laid) && i.mat.w < 0.01) {
+      slab = select(1.0 - 0.8 * i.mat.x, 1.0, bottom);
       soil = 0.0;
-      albedo = mix(bed.rgb * (0.8 + 0.4 * rag), albedo, 0.3 * smoothstep(0.8, 3.5, rim));
+      let own = mix(albedo, bed.rgb * lumi(albedo) / max(lumi(bed.rgb), 0.01), 0.55 * slab);
+      let k = smoothstep(select(2.2, 5.0, bottom), 0.3, rim + (rag - 0.5) * 1.6);
+      albedo = mix(own, bed.rgb * (0.8 + 0.4 * rag), max(k, select(0.0, 0.65, bottom)));
       let tr = textureSampleLevel(t_trail, s_clamp, i.w.xz * g.misc.y + 0.5, 0.0);
       albedo = trodden(albedo, tr, 0.7, rag);
       rough = 0.92;
       let stands = smoothstep(0.25, 0.5, over - i.obj.y + 0.1);
-      out_alpha = max(smoothstep(0.1, 0.9, rim + (rag - 0.5) * 1.1) * step(0.03, rim), stands);
+      out_alpha = max(smoothstep(0.1, 1.5, rim + (rag - 0.5) * 1.4) * step(0.03, rim), stands);
     }
   }
   // Years of use: rain runs down walls, soot and oil settle in the corners,
@@ -1146,7 +1151,7 @@ fn rim_of(i: MV) -> f32 {
     if (roof > 0.0) {
       roof *= smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0));
     }
-    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 * (1.0 - soil) + corner * 0.6 * (1.0 - 0.5 * slab) + roof, 0.0, 0.85);
+    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 * (1.0 - soil) + corner * 0.6 * (1.0 - 0.8 * slab) + roof, 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
@@ -1185,7 +1190,7 @@ fn rim_of(i: MV) -> f32 {
     }
   }
   if (soil > 0.0) {
-    albedo = mix(albedo, bed.rgb * (0.78 + 0.34 * wr), soil * 0.8);
+    albedo = mix(albedo, bed.rgb * (0.72 + 0.3 * wr), soil * 0.88);
     rough = mix(rough, 0.92, soil);
   }
   var metal = select(i.mat.z, 0.0, fol) * (1.0 - max(soil, slab));
