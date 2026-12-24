@@ -136,6 +136,10 @@ fn shadow_point(wp: vec3<f32>) -> f32 {
   );
 }
 
+// Cosine and sine of the golden angle, and of eleven of them.
+const GOLD: vec2<f32> = vec2<f32>(-0.7373689, 0.6754903);
+const GOLD_11: vec2<f32> = vec2<f32>(0.2992842, 0.9541640);
+
 // 2-Cascade CSM soft shadows: tight 4096x4096 near cascade (12-tap IGN Vogel PCF)
 // seamlessly cross-fading into wide 2048x2048 far mountain/ridge cascade (4-tap PCF).
 fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
@@ -149,12 +153,12 @@ fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow_far).x);
   let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
-  let rad = 1.75 * texel;
+  var d = vec2(cos(rot), sin(rot)) * (1.75 * texel);
   let z = p.z - (0.00055 + 0.00075 * slope);
   var s = 0.0;
   for (var k = 0; k < 4; k++) {
-    let a = rot + f32(k) * 1.5707963;
-    s += textureSampleCompareLevel(t_shadow_far, s_cmp, uv + vec2(cos(a), sin(a)) * rad, z);
+    s += textureSampleCompareLevel(t_shadow_far, s_cmp, uv + d, z);
+    d = vec2(-d.y, d.x);
   }
   let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
   return mix(1.0, s * 0.25, edge);
@@ -190,12 +194,18 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
   let radius = 1.95 * (1.0 + 1.6 * g.fine.y) * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
-  var s = 0.0;
-  for (var k = 0; k < 12; k++) {
-    let fk = f32(k);
-    let r = sqrt((fk + 0.5) / 12.0) * radius;
-    let th = fk * 2.3999632 + rot;
-    s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(cos(th), sin(th)) * r, z);
+  var d = vec2(cos(rot), sin(rot));
+  var s = textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (radius * 0.2041241), z);
+  // Then from the rim inwards, a golden angle at a time. Where the middle and
+  // the rim all agree, so does what lies between.
+  d = mat2x2<f32>(GOLD_11.x, GOLD_11.y, -GOLD_11.y, GOLD_11.x) * d;
+  for (var k = 11; k > 0; k--) {
+    s += textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (sqrt((f32(k) + 0.5) / 12.0) * radius), z);
+    d = mat2x2<f32>(GOLD.x, -GOLD.y, GOLD.y, GOLD.x) * d;
+    if (k == 7 && (s < 0.001 || s > 5.999)) {
+      s *= 2.0;
+      break;
+    }
   }
   var sh_near = s / 12.0;
   if (m_near < 0.14) {
