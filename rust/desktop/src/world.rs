@@ -32,6 +32,8 @@ pub struct WorldCache {
     trail: crate::weather::Trail,
     /// Birds in the air.
     life: crate::life::Life,
+    /// A city that goes on living by night.
+    city: crate::city::City,
     /// Where loose ground cover piles up.
     drifts: crate::weather::Drifts,
     pub time: f32,
@@ -1054,6 +1056,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
     m.world.fx.night = dark;
     crate::moorings::lights(&m.world.moorings, &mut m.world.fx, time);
+    let mut lamps = Vec::new();
+    if let Some((_, w)) = &m.world.map3d {
+        let stands = |site: usize| !g.civ.iter().any(|c| c.site as usize == site && c.ruined);
+        m.world.city.begin(&m.map_id, w);
+        lamps.extend(m.world.city.lighthouse(&mut m.world.fx, time, camera.eye(), stands));
+    }
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {
@@ -1889,6 +1897,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     floods.sort_by(|a, b| far(a).total_cmp(&far(b)));
     floods.truncate(4);
     lights.splice(0..0, floods);
+    lights.extend(lamps);
     let painter = ui.painter_at(rect);
     if let (true, Some((_, w))) = (gpu && !crate::strikes::dev::blind(), &m.world.map3d) {
         painter.add(egui::Shape::Callback(eframe::egui_wgpu::Callback::new_paint_callback(

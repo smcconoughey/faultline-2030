@@ -1338,7 +1338,7 @@ struct FxV {
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
 // shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column (or
 // water thrown up), 17 jet of flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc,
-// 22 headlights on the ground.
+// 22 headlights on the ground, 23 a beam of light through the night air.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1386,7 +1386,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let seed = select(fract(side.w), side.w, weather);
   let front = (kind > 10.5 && kind < 11.5) || (kind > 19.5 && kind < 20.5);
   let rotor = kind > 20.5 && kind < 21.5;
-  let beams = kind > 21.5;
+  let ray = kind > 22.5;
+  let beams = kind > 21.5 && !ray;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
@@ -1436,6 +1437,12 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     let wide = max(mix(s, side.x, far_end), px * 1.5);
     wp = ctr + axis.xyz * 0.5 * over * c.y + ex * wide * 0.5 * c.x;
     tint.a = col.a * max(mix(1.0, side.y, far_end), 0.0) * min(mix(s, side.x, far_end) / wide, 1.0);
+  } else if (ray) {
+    // Wider the further out it is; its own mirror image is left out.
+    ex = normalize(cross(axis.xyz, f) + vec3(1e-5, 0.0, 0.0));
+    let far_end = c.y * 0.5 + 0.5;
+    wp = ctr + axis.xyz * far_end + ex * mix(s, side.x, far_end) * 0.5 * c.x;
+    tint *= step(g.heat_n.w, -1000.0);
   } else if (kind > 16.5 && kind < 17.5) {
     // A jet leaves its muzzle at the left of the picture.
     ex = axis.xyz / max(len, 1e-4);
@@ -1492,6 +1499,10 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     o.p.z = q.z / q.w * o.p.w;
   }
   o.uv = c;
+  if (ray) {
+    // In metres across: the strip is no rectangle.
+    o.uv.x = c.x * mix(s, side.x, c.y * 0.5 + 0.5) * 0.5;
+  }
   o.kind = kind;
   o.w = vec4(ctr, depth);
   if (kind > 17.5 && kind < 18.5) {
@@ -1507,6 +1518,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   }
   if (over > 1.0) {
     o.fxm.x = over;
+  }
+  if (ray) {
+    o.book.x = s;
   }
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
   // Mirror half of the pictures, light and all.
@@ -1911,6 +1925,13 @@ const FAN = 0.3;
     // A windblown leaf: pointed at both ends.
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
+  }
+  if (i.kind > 22.5) {
+    // Thins out with the way it has come, and has no edge anywhere.
+    let y = i.uv.y * 0.5 + 0.5;
+    let e = i.uv.x * 2.0 / mix(i.book.x, i.fxm.x, y);
+    let b = exp(-e * e * 3.2) * (1.0 - smoothstep(0.55, 1.0, abs(e))) * pow(1.0 - y, 1.5) * smoothstep(0.0, 0.05, y);
+    return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 21.5) {
     // Two headlights as one soft pool, wider further out.
