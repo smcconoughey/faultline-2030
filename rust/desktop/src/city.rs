@@ -1,9 +1,10 @@
 //! San Francisco by night, still awake: the light on Alcatraz turning out
-//! over the bay, and a few cars still about in the streets. Decoration only,
-//! like `life.rs`: nothing here reads into or changes the match, and it goes
-//! by no more than the viewer can see.
-use crate::assets3d::World;
+//! over the bay, a few cars still about in the streets, a cable car and a
+//! ferry. Decoration only, like `life.rs`: nothing here reads into or changes
+//! the match, and it goes by no more than the viewer can see.
+use crate::assets3d::{Models, World};
 use crate::fx::{Fx, Sprite};
+use crate::props::{hull, Mesh};
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::VecDeque;
 
@@ -24,6 +25,16 @@ const FRIGHT: f32 = 60.0;
 const PATIENCE: f32 = 25.0;
 /// How much of the room a unit keeps to itself its hull takes up across.
 const WIDE: f32 = 0.85;
+/// The cable car's street, from the waterfront into town, and its pace.
+const RAILS: [Vec2; 4] = [Vec2::new(55.1, -120.0), Vec2::new(60.4, -84.5), Vec2::new(65.0, -48.0), Vec2::new(74.2, 11.0)];
+const TRAM: f32 = 4.2;
+/// The ferry's lane from the Ferry Building to Treasure Island, its pace, and
+/// where the stage it ties up to over there begins and which way it runs ashore.
+const LANE: [Vec2; 7] = [Vec2::new(200.5, -67.2), Vec2::new(212.0, -75.2), Vec2::new(225.0, -98.0), Vec2::new(234.0, -135.0), Vec2::new(243.0, -170.0), Vec2::new(250.0, -184.0), Vec2::new(259.0, -188.0)];
+const FERRY: f32 = 5.2;
+const STAGE: (Vec2, Vec2) = (Vec2::new(268.6, -189.6), Vec2::new(0.985, -0.17));
+/// A warship this near, and the ferry goes no farther.
+const WARY: f32 = 50.0;
 /// What drives about: plain, pale or dark, never in the colour of a side.
 const PAINTS: [(&str, [f32; 3]); 6] = [("env:car_white", [0.95, 0.95, 0.93]), ("env:car_white", [0.42, 0.43, 0.44]), ("env:car_white", [0.16, 0.165, 0.175]), ("env:pickup", [0.8, 0.8, 0.8]), ("env:car_white", [0.62, 0.58, 0.5]), ("env:car_white", [0.26, 0.255, 0.24])];
 
@@ -34,8 +45,9 @@ pub struct Scene<'a> {
     pub time: f32,
     /// Shots seen lately: x, z and when.
     pub shots: &'a [(f32, f32, f32)],
-    /// Everybody in sight on the ground: where, and how wide.
+    /// Everybody in sight on the ground, and every ship: where, and how wide.
     pub army: &'a [(Vec2, f32)],
+    pub ships: &'a [(Vec2, f32)],
     /// The players' buildings, and trenches dug.
     pub built: &'a [Vec2],
     pub dug: &'a [Vec2],
@@ -91,6 +103,88 @@ struct Car {
     turns: u32,
 }
 
+/// Something that goes to and fro on one line for as long as it is let.
+#[derive(Default)]
+struct Shuttle {
+    way: Vec<Vec2>,
+    at: f32,
+    speed: f32,
+    back: bool,
+    /// Seconds left at this end, and how long it has been kept waiting.
+    stay: f32,
+    held: f32,
+    left: bool,
+    lamps: f32,
+    off: Vec2,
+}
+
+impl Shuttle {
+    fn new(pts: &[Vec2], at: f32) -> Self {
+        let way = even(&bent(pts), STEP);
+        Shuttle { at: way.len() as f32 * STEP * at, way, lamps: 1.0, ..Shuttle::default() }
+    }
+    fn point(&self, at: f32) -> Vec2 {
+        let f = (at / STEP).clamp(0.0, (self.way.len() - 1) as f32);
+        let i = (f as usize).min(self.way.len() - 2);
+        self.way[i].lerp(self.way[i + 1], f - i as f32)
+    }
+    fn middle(&self) -> Vec2 {
+        self.point(self.at) + self.off
+    }
+    /// Which way it lies, `half` its length; the same going out and coming back.
+    fn lies(&self, half: f32) -> Vec2 {
+        let end = (self.way.len() - 1) as f32 * STEP;
+        let at = self.at.clamp(half, end - half);
+        (self.point(at + half) - self.point(at - half)).normalize_or(Vec2::Y)
+    }
+    fn go(&mut self, dt: f32, pace: f32, haste: f32, room: f32, stay: f32) {
+        if self.left {
+            self.speed = (self.speed - haste * dt).max(0.0);
+            self.lamps = (self.lamps - dt * 0.6).max(0.0);
+        } else if self.stay > 0.0 {
+            self.stay -= dt;
+            self.speed = 0.0;
+            return;
+        }
+        let end = (self.way.len() - 1) as f32 * STEP;
+        let rest = if self.back { self.at } else { end - self.at };
+        if !self.left {
+            let top = pace.min((2.0 * haste * 0.7 * rest.min(room).max(0.0)).sqrt() + if room > 0.2 { 0.08 } else { 0.0 });
+            self.speed = if self.speed < top { (self.speed + haste * dt).min(top) } else { (self.speed - haste * 1.6 * dt).max(top) };
+            self.held = if room < 0.5 { self.held + dt } else { 0.0 };
+            self.left = self.held > PATIENCE;
+            if rest < 0.05 {
+                (self.back, self.stay) = (!self.back, stay);
+            }
+        }
+        self.at = (self.at + if self.back { -self.speed } else { self.speed } * dt).clamp(0.0, end);
+    }
+}
+
+/// A smooth line through all of `pts`.
+fn bent(pts: &[Vec2]) -> Vec<Vec2> {
+    let mut out = Vec::new();
+    for k in 0..pts.len() - 1 {
+        let (a, b, c, d) = (pts[k.saturating_sub(1)], pts[k], pts[k + 1], pts[(k + 2).min(pts.len() - 1)]);
+        out.extend((0..16).map(|i| {
+            let t = i as f32 / 16.0;
+            (b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * t * t + (b * 3.0 - a - c * 3.0 + d) * t * t * t) * 0.5
+        }));
+    }
+    out.push(pts[pts.len() - 1]);
+    out
+}
+
+/// How far `p` is from a line of points.
+fn beside(p: Vec2, line: &[Vec2]) -> f32 {
+    line.windows(2).map(|s| crate::land::seg(p.x, p.y, s[0].into(), s[1].into())).fold(f32::MAX, f32::min)
+}
+
+/// Whether something moored at (x, z) would lie in the ferry's way.
+pub fn in_lane(x: f32, z: f32) -> bool {
+    beside(Vec2::new(x, z), &LANE) < 15.0
+}
+
 #[derive(Default)]
 pub struct City {
     map: String,
@@ -98,6 +192,8 @@ pub struct City {
     lantern: Option<(Vec3, usize)>,
     net: Net,
     cars: Vec<Car>,
+    tram: Option<Shuttle>,
+    ferry: Option<Shuttle>,
     /// Shots up to here have been heard.
     heard: f32,
 }
@@ -185,7 +281,9 @@ impl Net {
                         && w.keepouts.iter().all(|k| p.distance(Vec2::new(k.0, k.1)) > k.2 + half)
                         && (w.height(p.x + 1.0, p.y) - y).abs().max((w.height(p.x, p.y + 1.0) - y).abs()) < 0.4
                 };
-                if part.iter().all(fit) {
+                // The cable car has its street to itself.
+                let rails = beside(part[part.len() / 2], &RAILS) < 2.0;
+                if !rails && part.iter().all(fit) {
                     net.streets.push(Street { ends: [m[0].1, m[1].1], pts: part, half, open: true });
                 }
             }
@@ -317,6 +415,8 @@ impl City {
             (Vec3::new(c.x + 10.2 * k - 0.6 * s, c.y + 12.6, c.z + 10.2 * s + 0.6 * k), i)
         });
         self.net = Net::new(id, w);
+        self.tram = Some(Shuttle::new(&RAILS, 0.3));
+        self.ferry = Some(Shuttle::new(&LANE, 0.0));
         // Spread over the whole city, each in its lane somewhere along a street.
         let salt = (w.civ.len() as u32) % 997;
         for i in 0..400u32 {
@@ -340,13 +440,14 @@ impl City {
     /// Everybody drives on: in lane, one at a time over a crossing, and no
     /// nearer to whatever stands ahead than is wise.
     pub fn drive(&mut self, c: &Scene) {
-        if self.cars.is_empty() || c.dt <= 0.0 {
+        if c.dt <= 0.0 {
             return;
         }
         let dt = c.dt.min(0.1);
         self.net.look_over(c);
         let bangs: Vec<Vec2> = c.shots.iter().filter(|s| s.2 > self.heard).map(|s| Vec2::new(s.0, s.1)).collect();
         self.heard = c.time;
+        self.shuttles(c, dt, &bangs);
         for i in 0..self.cars.len() {
             let (mid, dir) = (self.cars[i].middle(), self.cars[i].way());
             if bangs.iter().any(|b| b.distance(mid) < FRIGHT) {
@@ -388,6 +489,44 @@ impl City {
         self.cars.retain(|c| !c.gone);
     }
 
+    fn shuttles(&mut self, c: &Scene, dt: f32, bangs: &[Vec2]) {
+        if let Some(t) = &mut self.tram {
+            let (mid, way) = (t.middle(), t.lies(2.6));
+            let ahead = if t.back { -way } else { way };
+            t.left |= bangs.iter().any(|b| b.distance(mid) < FRIGHT) || c.built.iter().any(|b| b.distance(mid) < BASE) || c.dug.iter().any(|b| b.distance(mid) < 6.0);
+            let room = c.army.iter().map(|a| (a.0, a.1 * WIDE)).chain(self.cars.iter().map(|o| (o.middle(), 1.5))).filter_map(|(p, r)| {
+                let d = p - mid;
+                let far = d.dot(ahead);
+                (far > 0.0 && far < 16.0 && d.perp_dot(ahead).abs() < r + 1.35).then_some(far - r - 5.6)
+            });
+            let room = room.fold(f32::MAX, f32::min);
+            t.go(dt, TRAM, 1.1, room, 9.0);
+        }
+        if let Some(t) = &mut self.ferry {
+            let mid = t.middle();
+            t.left |= bangs.iter().any(|b| b.distance(mid) < FRIGHT) || c.ships.iter().any(|s| s.0.distance(mid) < WARY);
+            // Tied up for good once somebody builds by either landing.
+            let shut = LANE.iter().step_by(LANE.len() - 1).any(|e| c.built.iter().any(|b| b.distance(*e) < BASE));
+            if shut && t.stay > 0.0 {
+                t.stay = 9.0;
+            }
+            t.go(dt, FERRY, 0.42, f32::MAX, 14.0);
+            // It drifts out of the way of a hull that comes right up to it.
+            if t.left {
+                for (p, r) in c.ships {
+                    let gap = mid - *p;
+                    if gap.length() < r + 9.0 {
+                        let to = t.off + gap.normalize_or(Vec2::X) * 2.4 * dt;
+                        let at = t.point(t.at) + to;
+                        if c.w.height(at.x, at.y) < -1.0 {
+                            t.off = to;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// How fast car `i` may go: its way is laid on, and what is ahead of it sets the pace.
     fn look_ahead(&mut self, i: usize, c: &Scene, dt: f32) {
         while self.cars[i].length() - self.cars[i].at < 26.0 {
@@ -411,7 +550,8 @@ impl City {
             }
             let ahead = g.0 - mine - 2.1;
             if ahead < 12.0 {
-                let busy = self.cars.iter().enumerate().any(|(j, o)| j != i && (!o.left && o.gates.iter().any(|q| q.2 == g.2 && q.3) || o.left && o.middle().distance(self.net.nodes[g.2]) < 7.0));
+                let rails = self.tram.as_ref().is_some_and(|t| t.middle().distance(self.net.nodes[g.2]) < if t.left { 6.5 } else { 13.0 });
+                let busy = rails || self.cars.iter().enumerate().any(|(j, o)| j != i && (!o.left && o.gates.iter().any(|q| q.2 == g.2 && q.3) || o.left && o.middle().distance(self.net.nodes[g.2]) < 7.0));
                 if busy { room = room.min(ahead) } else { take = Some(k) }
             }
             break;
@@ -424,6 +564,7 @@ impl City {
             .iter()
             .map(|a| (a.0, a.1 * WIDE))
             .chain(self.cars.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, o)| [-1.2, 1.2].map(|k| (o.middle() + o.way() * k, 0.85))))
+            .chain(self.tram.iter().flat_map(|t| [-3.2, -1.1, 1.1, 3.2].map(|k| (t.middle() + t.lies(2.6) * k, 1.2))))
             .chain(c.dug.iter().map(|p| (*p, 1.4)))
             .chain(c.built.iter().map(|p| (*p, 5.0)))
             .filter(|(p, r)| p.distance(mid) < look + r + 2.0)
@@ -458,6 +599,7 @@ impl City {
     /// The cars as they stand on the ground, and their lights.
     pub fn pieces(&self, c: &Scene, fx: &mut Fx) -> Vec<Piece> {
         let mut out = Vec::new();
+        self.lines(c, fx, &mut out);
         for car in &self.cars {
             let (mid, dir) = (car.middle(), car.way());
             let side = right(dir);
@@ -482,6 +624,41 @@ impl City {
             }
         }
         out
+    }
+
+    /// The cable car, the ferry and the stage it ties up to.
+    fn lines(&self, c: &Scene, fx: &mut Fx, out: &mut Vec<Piece>) {
+        let mut put = |lit: bool, models: [&'static str; 2], at: Vec3, z: Vec3, moving: f32| {
+            let x = Vec3::Y.cross(z).normalize();
+            out.push(Piece { model: models[usize::from(!lit)], base: Mat4::from_cols(x.extend(0.0), z.cross(x).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: [1.0; 3], moving });
+        };
+        if let Some(t) = &self.tram {
+            let (p, d) = (t.middle(), t.lies(2.6));
+            let h = |k: f32| (c.ground)(p.x + d.x * k, p.y + d.y * k);
+            let (a, b) = (h(-2.6), h(2.6));
+            let z = Vec3::new(d.x * 5.2, b - a, d.y * 5.2).normalize();
+            let at = Vec3::new(p.x, (a + b) * 0.5, p.y);
+            put(t.lamps > 0.4, ["env:cablecar", "env:cablecar_dark"], at, z, (t.speed / 3.0).min(1.0));
+            let front = if t.back { -z } else { z };
+            let k = t.lamps * 0.6;
+            if k > 0.0 {
+                fx.dot(at + front * 4.3 + Vec3::Y * 1.2, [0.95 * k, 0.86 * k, 0.62 * k], 0.45);
+                fx.dot(at - front * 4.3 + Vec3::Y * 1.2, [0.5 * k, 0.03 * k, 0.015 * k], 0.34);
+                let q = at + front * 9.0;
+                fx.now.push(Sprite { pos: [q.x, at.y, q.z, 4.2], col: [0.05 * k, 0.045 * k, 0.032 * k, 0.0], axis: [front.x * 5.0, 0.0, front.z * 5.0, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+            }
+        }
+        if let Some(t) = &self.ferry {
+            let (p, d) = (t.middle(), t.lies(4.0));
+            let z = Vec3::new(d.x, (c.time * 0.7).sin() * 0.006, d.y).normalize();
+            let at = Vec3::new(p.x, 0.02 + (c.time * 0.9).sin() * 0.03, p.y);
+            put(t.lamps > 0.4, ["env:ferry", "env:ferry_dark"], at, z, (t.speed / 4.0).min(1.0));
+            fx.dot(at + Vec3::Y * 8.6, [1.0, 0.92, 0.74], 0.42);
+            let front = if t.back { -z } else { z };
+            fx.wake(at, front, 15.0, t.speed / FERRY * 0.6, c.dt);
+            let (s, along) = STAGE;
+            put(true, ["env:stage"; 2], Vec3::new(s.x, 0.0, s.y), Vec3::new(along.x, 0.0, along.y), 0.0);
+        }
     }
 
     /// The light on Alcatraz: a pale beam from the lamp down to the water, and
@@ -516,3 +693,117 @@ impl City {
     }
 }
 
+
+const PLAIN: u8 = 0;
+const STEEL: u8 = 3;
+const WOOD: u8 = 8;
+/// Lamplight behind glass, and how strongly it burns.
+const PANE: u32 = 0xf0c88c;
+const BURN: u8 = 34;
+
+/// A row of windows down both sides of a cabin: `n` panes from `a` to `b`.
+fn panes(m: &mut Mesh, half: f32, y: f32, tall: f32, a: f32, b: f32, n: usize, lit: bool) {
+    let step = (b - a) / n as f32;
+    let (c, e) = if lit { (PANE, BURN) } else { (0x1c242a, 0) };
+    for k in 0..n {
+        let z = a + step * (k as f32 + 0.5);
+        for s in [-1.0, 1.0] {
+            m.cube(Vec3::new(s * half, y, z), Vec3::new(0.05, tall, step * 0.74), 0.0, 0.0, c, 60, 0, e, PLAIN);
+        }
+    }
+}
+
+/// A cable car, the same at both ends: closed in the middle, open to the street before and behind.
+fn cablecar(lit: bool) -> Mesh {
+    let mut m = Mesh::default();
+    let (body, trim, roof) = (0x4c2a24, 0xcfc4aa, 0xa9a598);
+    let mut cube = |c: [f32; 3], s: [f32; 3], col: u32, kind: u8| m.cube(Vec3::from(c), Vec3::from(s), 0.0, 0.0, col, 170, 0, 0, kind);
+    cube([0.0, 0.42, 0.0], [1.9, 0.4, 7.6], 0x28241f, STEEL);
+    cube([0.0, 0.68, 0.0], [2.3, 0.14, 8.3], 0x5b4a38, WOOD);
+    cube([0.0, 1.16, 0.0], [2.2, 0.86, 4.1], body, PLAIN);
+    cube([0.0, 1.62, 0.0], [2.26, 0.08, 4.16], trim, PLAIN);
+    cube([0.0, 2.06, 0.0], [2.16, 0.86, 4.1], trim, PLAIN);
+    cube([0.0, 2.6, 0.0], [2.5, 0.14, 8.4], roof, PLAIN);
+    cube([0.0, 2.79, 0.0], [1.3, 0.26, 6.2], trim, PLAIN);
+    cube([0.0, 2.95, 0.0], [1.5, 0.08, 6.5], roof, PLAIN);
+    for e in [-1.0f32, 1.0] {
+        cube([0.0, 1.04, e * 4.08], [2.1, 0.62, 0.1], body, PLAIN);
+        cube([0.0, 1.0, e * 2.9], [0.9, 0.5, 1.5], 0x6d553c, WOOD);
+        for s in [-1.0f32, 1.0] {
+            for z in [2.95, 4.05] {
+                cube([s * 1.05, 1.64, e * z], [0.08, 1.8, 0.08], trim, PLAIN);
+            }
+        }
+    }
+    panes(&mut m, 1.09, 2.08, 0.62, -1.95, 1.95, 5, lit);
+    let (c, k) = if lit { (PANE, BURN) } else { (0x1c242a, 0) };
+    for e in [-1.0f32, 1.0] {
+        m.cube(Vec3::new(0.0, 2.08, e * 2.06), Vec3::new(1.5, 0.62, 0.05), 0.0, 0.0, c, 60, 0, k, PLAIN);
+        // The lamp under each open end's roof.
+        m.cube(Vec3::new(0.0, 2.5, e * 3.2), Vec3::new(0.9, 0.05, 0.4), 0.0, 0.0, c, 60, 0, k, PLAIN);
+        m.cyl(0.0, e * 3.0, 0.1, 0.62, 0.5, 0.5, 8, 0x201d1a, 220, 0, STEEL);
+    }
+    m
+}
+
+/// A harbour ferry, white and the same at both ends, afloat at y = 0.
+fn ferry(lit: bool) -> Mesh {
+    let mut m = Mesh::default();
+    let (white, deck, band) = (0xdcdad2, 0x7d8285, 0x44586a);
+    let ribs = [[-8.4, 0.9, 0.3, 1.75, 0.2], [-6.6, 2.2, 1.2, 1.55, -0.3], [-3.4, 2.8, 1.9, 1.45, -0.4], [3.4, 2.8, 1.9, 1.45, -0.4], [6.6, 2.2, 1.2, 1.55, -0.3], [8.4, 0.9, 0.3, 1.75, 0.2]];
+    hull(&mut m, &ribs, (white, PLAIN), (white, PLAIN), (band, PLAIN));
+    for e in [-1.0f32, 1.0] {
+        let p = |x: f32, y: f32| Vec3::new(x * e, y, 8.4 * e);
+        m.quad(p(0.3, 0.2), p(0.9, 1.75), p(-0.9, 1.75), p(-0.3, 0.2), white, 170, 0, 0, PLAIN);
+    }
+    for s in ribs.windows(2) {
+        let ([z0, w0, ..], [z1, w1, ..]) = (s[0], s[1]);
+        m.quad(Vec3::new(-w0 * 0.94, 1.3, z0), Vec3::new(-w1 * 0.94, 1.3, z1), Vec3::new(w1 * 0.94, 1.3, z1), Vec3::new(w0 * 0.94, 1.3, z0), deck, 220, 0, 0, PLAIN);
+    }
+    let mut cube = |c: [f32; 3], s: [f32; 3], col: u32, kind: u8| m.cube(Vec3::from(c), Vec3::from(s), 0.0, 0.0, col, 165, 0, 0, kind);
+    cube([0.0, 2.3, 0.0], [4.5, 2.0, 11.6], white, PLAIN);
+    cube([0.0, 3.36, 0.0], [5.2, 0.14, 13.0], deck, PLAIN);
+    cube([0.0, 4.2, 0.0], [3.5, 1.6, 7.6], white, PLAIN);
+    cube([0.0, 5.05, 0.0], [4.1, 0.12, 9.0], band, PLAIN);
+    for e in [-1.0f32, 1.0] {
+        cube([0.0, 5.65, e * 3.1], [1.9, 1.1, 1.5], white, PLAIN);
+        cube([0.0, 6.26, e * 3.1], [2.2, 0.1, 1.8], deck, PLAIN);
+        for s in [-1.0f32, 1.0] {
+            cube([s * 2.5, 3.85, 0.0], [0.05, 0.07, 12.8], white, STEEL);
+            cube([s * 2.5, 3.6, e * 6.3], [0.05, 0.55, 0.05], white, STEEL);
+            cube([s * 2.5, 3.6, e * 3.1], [0.05, 0.55, 0.05], white, STEEL);
+        }
+    }
+    m.cyl(0.0, 0.0, 5.0, 6.9, 0.62, 0.55, 12, band, 170, 0, PLAIN);
+    m.cyl(0.0, 1.5, 5.0, 8.5, 0.06, 0.04, 5, 0xc9ccce, 90, 150, STEEL);
+    panes(&mut m, 2.26, 2.5, 0.72, -5.4, 5.4, 10, lit);
+    panes(&mut m, 1.76, 4.3, 0.64, -3.4, 3.4, 7, lit);
+    let (c, k) = if lit { (PANE, BURN) } else { (0x1c242a, 0) };
+    for e in [-1.0f32, 1.0] {
+        m.cube(Vec3::new(0.0, 2.5, e * 5.81), Vec3::new(3.2, 0.72, 0.05), 0.0, 0.0, c, 60, 0, k, PLAIN);
+        m.cube(Vec3::new(0.0, 5.8, e * 3.86), Vec3::new(1.6, 0.5, 0.05), 0.0, 0.0, 0x1c242a, 50, 0, 0, PLAIN);
+    }
+    m
+}
+
+/// A landing stage: a float, and a gangway up onto the shore at +z.
+fn stage() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.32, 2.4), Vec3::new(5.0, 0.7, 4.8), 0.0, 0.0, 0x6d6a62, 225, 0, 0, 5);
+    m.cube(Vec3::new(0.0, 0.7, 2.4), Vec3::new(4.8, 0.08, 4.6), 0.0, 0.0, 0x7c6a50, 230, 0, 0, WOOD);
+    m.cube(Vec3::new(0.0, 1.0, 9.6), Vec3::new(1.7, 0.1, 10.4), 0.0, -0.06, 0x7c6a50, 230, 0, 0, WOOD);
+    for s in [-0.85, 0.85] {
+        m.cube(Vec3::new(s, 1.6, 9.6), Vec3::new(0.06, 0.07, 10.4), 0.0, -0.06, 0x9aa0a4, 150, 60, 0, STEEL);
+        m.cyl(s * 2.7, 0.5, -3.0, 1.9, 0.16, 0.16, 7, 0x4e4438, 235, 0, WOOD);
+        m.cyl(s * 2.7, 4.3, -3.0, 1.9, 0.16, 0.16, 7, 0x4e4438, 235, 0, WOOD);
+    }
+    m
+}
+
+pub fn add_models(out: &mut Models) {
+    cablecar(true).into_model(out, "env:cablecar");
+    cablecar(false).into_model(out, "env:cablecar_dark");
+    ferry(true).into_model(out, "env:ferry");
+    ferry(false).into_model(out, "env:ferry_dark");
+    stage().into_model(out, "env:stage");
+}
