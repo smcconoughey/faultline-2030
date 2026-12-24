@@ -725,6 +725,10 @@ fn mirrored(i: TV) -> vec4<f32> {
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
   c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
+  if (is_snow) {
+    // Shade on snow is a pale grey-blue, or blue soldiers are lost in it.
+    c = mix(c, vec3(lumi(c)) * vec3(0.93, 0.99, 1.12), 0.6 * (1.0 - sh));
+  }
   if (is_snow && sh > 0.35 && open > 0.5 && dist < 140.0) {
     let cell = floor(p * 2.8);
     let glint = normalize(vec3(h31(vec3(cell, 1.1)) - 0.5, 1.6, h31(vec3(cell, 5.9)) - 0.5));
