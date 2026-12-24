@@ -1584,7 +1584,9 @@ fn plume(i: FxV) -> vec4<f32> {
   // The flash is under it: the foot is lit most.
   var j = i;
   j.glow *= 0.5 + 1.3 * exp(-max(y, 0.0) * 2.6);
-  let lit = cloud_lit(j, alb, clamp(0.42 + (lump - 0.5) * 2.2 - 0.5 * clamp(0.35 - y, 0.0, 1.0), 0.0, 1.1), vec2(clamp(a, -1.1, 1.1) * 0.6, 0.15), al);
+  var lit = cloud_lit(j, alb, clamp(0.42 + (lump - 0.5) * 2.2 - 0.5 * clamp(0.35 - y, 0.0, 1.0), 0.0, 1.1), vec2(clamp(a, -1.1, 1.1) * 0.6, 0.15), al);
+  // At night it is the palest thing out there, not a dark shape.
+  lit += alb * (g.sun_col.rgb * 0.35 + g.hemi_sky.rgb * 0.6) * (g.fine.y * (0.6 + 0.8 * lump) / PI);
   return vec4((lit * i.fog_k + i.fog_c) * k, k);
 }
 
@@ -1837,11 +1839,12 @@ const FAN = 0.3;
     let edge = r + (0.5 - n1) * select(0.35, 0.8, foam && !ring);
     let gap = select(i.fxm.y, -1.0 - i.fxm.y, ring) * 0.62;
     let body = smoothstep(0.98, select(0.72, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
-    var a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
+    // A ring of foam stays whole, thicker here and thinner there.
+    var a = clamp(body * mix(smoothstep(0.16, 0.62, n), 1.0, select(0.0, 0.45, ring)) * 1.15, 0.0, 1.0) * i.col.a;
     if (foam) {
       // Lace: it breaks up into strands as it thins.
-      let lace = textureSampleLevel(t_noise, s_rep, i.uv * 0.42 + vec2(seed * 3.3, seed * 7.7) + (n2 - 0.5) * 0.06, 0.0);
-      a *= smoothstep(0.62 - 0.55 * body, 0.92 - 0.5 * body, lace.g * 0.6 + lace.b * 0.55) * smoothstep(1.0, 0.75, r);
+      let lace = textureSampleLevel(t_noise, s_rep, i.uv * select(0.42, 1.05, ring) + vec2(seed * 3.3, seed * 7.7) + (n2 - 0.5) * 0.06, 0.0);
+      a *= smoothstep(0.66 - 0.55 * body, 1.0 - 0.45 * body, lace.g * 0.6 + lace.b * 0.55) * smoothstep(1.0, 0.75, r);
     }
     let hump = (n - 0.5) * select(2.2, 1.0, foam);
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
