@@ -92,23 +92,24 @@ export const POWERS = {
     bay(b, 10.4, 1.6, 2.3, -1.86, G2);
   }],
 
-  /* B-21: pale flying wing, straight leading edge from beak to tips, one deep notch each side of a pointed tail,
+  /* B-21: pale flying wing, outline solved from a photo taken below it: every edge runs parallel to one leading edge or the other,
+     so the outer wing keeps its chord to a slanted tip; one deep notch each side of a pointed tail,
      narrow cockpit hump with four dark panes, thin buried intakes, black strips behind the engines */
   b21: [.54, b => {
     const G = paint(0xb0b5b7, .05, .6), G2 = paint(0x8f959a, .05, .6), G3 = paint(0x3a3d40, .1, .7);
-    const LE = x => 9.3 - .7 * x, TE = x => (x < 8.2 ? -7.8 + .7 * x : -2.06 - .5 * (x - 8.2)), sec = x => { const a = Math.abs(x), th = (1.0 + .9 * Math.exp(-((a / 4.4) ** 2)) - .033 * a) * (1 - .5 * Math.exp(-((a / 1.1) ** 2))), z = LE(a), c = z - TE(a); return { x, y: .012 * a, z, c, t: Math.min(.3, th / c) }; };
-    const xs = [0, .8, 1.7, 2.6, 3.6, 4.7, 6, 7.2, 8.2, 10, 12.5, 15.5, 18, 19.6], span = (u, v) => [...new Set([u, ...xs.filter(x => x > u && x < v), v])];
+    const LE = x => 9.3 - .7 * x, TE = x => (x < 8.5 ? -7.8 + .69 * x : x < 18.3 ? -1.94 - .69 * (x - 8.5) : -8.7 + .742 * (x - 18.3)), sec = x => { const a = Math.abs(x), th = Math.min(1, (22 - a) / 3.7) * (1.0 + .9 * Math.exp(-((a / 4.4) ** 2)) - .033 * a) * (1 - .5 * Math.exp(-((a / 1.1) ** 2))), z = LE(a), c = z - TE(a); return { x, y: .012 * a, z, c, t: Math.min(.3, th / c) }; };
+    const xs = [0, .8, 1.7, 2.6, 3.6, 4.7, 6, 7.2, 8.5, 10, 12.5, 15.5, 18.3, 18.8], span = (u, v) => [...new Set([u, ...xs.filter(x => x > u && x < v), v])];
     b.sym(s => {
       const P = (u, v, r, col) => foil(b, span(u, v).map(x => sec(s * x)), col, { r }), Q = (u, v, r, col) => foil(b, span(u, v).map(x => { const q = sec(s * x); q.t += .012; return q; }), col, { r });
-      P(0, 19.6, [.05, .97], G); P(0, 19.6, [0, .052], G2); P(0, 2.2, [.968, 1], G2); P(2.2, 4.8, [.968, 1], G3); P(4.8, 19.6, [.968, 1], G2); Q(2.2, 4.8, [.9, .972], G3);
-      /* tips in the team colour, control surfaces: one on the centre section, three outboard */
-      const A = sec(s * 19.6), T = { ...sec(s * 21.4), z: LE(21.4) - .2, c: 2.0 }; foil(b, [A, T], 't');
-      for (const [u, v] of [[5.4, 7.9], [8.8, 12.2], [12.5, 15.9], [16.2, 19.2]]) Q(u, v, [.775, .79], G2);
-      for (const u of [5.4, 8.8, 12.3, 16.05]) Q(u, u + .1, [.78, .965], G2);
+      P(0, 18.8, [.05, .97], G); P(0, 18.8, [0, .052], G2); P(0, 1.4, [.968, 1], G2); P(1.4, 4.5, [.968, 1], G3); P(4.5, 18.8, [.968, 1], G2); Q(1.4, 4.5, [.9, .972], G3);
+      /* slanted tips in the team colour, control surfaces: one each side of the tail, two on each outer wing */
+      foil(b, [18.8, 20, 21, 21.84].map(x => sec(s * x)), 't');
+      for (const [u, v] of [[5.0, 8.2], [11.7, 14.8], [14.9, 17.8]]) Q(u, v, [.775, .79], G2);
+      for (const u of [5.0, 8.1, 11.7, 14.8, 17.7]) Q(u, u + .1, [.78, .965], G2);
       /* engine hump running back to a flat exhaust, a dark slit of an intake at its front */
-      b.loft(spl([[3.4, 1.9, .3, 1.0], [2.2, 2.9, .1, 1.3], [0, 3.5, 0, 1.36], [-2.2, 3.2, 0, .98], [-4.6, 2.3, 0, .46]]).map(([z, w, yb, yt]) => fus(z, w, yb, yt, 2.1, s * 2.7, 18)), 0, 0, 0, G, { crease: 1.1 });
-      b.loft([fus(3.46, 1.7, .72, .97, 2, s * 2.8, 14), fus(3.0, 1.9, .7, 1.08, 2, s * 2.8, 14)], 0, 0, 0, 'k', { crease: .8 });
-      b.box(.1, .1, .3, s * 20.6, .3, LE(20.6) - .25, s > 0 ? RED : GRN);
+      b.loft(spl([[3.4, 2.2, .3, 1.0], [2.2, 3.0, .1, 1.3], [0, 3.5, 0, 1.36], [-2.2, 3.2, 0, .98], [-4.6, 2.3, 0, .46]]).map(([z, w, yb, yt]) => fus(z, w, yb, yt, 2.1, s * 2.7, 18)), 0, 0, 0, G, { crease: 1.1 });
+      b.loft([fus(3.46, 2.0, .72, .97, 2, s * 2.95, 14), fus(3.0, 2.15, .7, 1.08, 2, s * 2.95, 14)], 0, 0, 0, 'k', { crease: .8 });
+      b.box(.1, .1, .3, s * 20.3, .26, LE(20.3) - .1, s > 0 ? RED : GRN);
     });
     /* deep flat belly under the beak */
     body(b, [[8.3, .5, -.3, .1, 2], [6.8, 2.6, -.95, .1, 2.1], [4.8, 5.0, -1.32, .1, 2.2], [.5, 7.0, -1.36, .1, 2.2], [-3.0, 5.6, -.95, .1, 2.2], [-6.0, 2.2, -.35, .1, 2]], G, 24);
