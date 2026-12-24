@@ -785,8 +785,14 @@ impl Base {
                 // A good way past what shows, so that nothing it is mixed with does.
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
-                if whole > -FADE - 3.0 && whole > unhalf(y[2]) {
-                    *y = [half_float(if self.dirt { -9.0 } else { street }), turn, half_float(whole), half_float(laid)];
+                if whole > -FADE - 3.0 {
+                    // Streets run on from one yard into the next.
+                    if !self.dirt && street > unhalf(y[0]) {
+                        y[0] = half_float(street);
+                    }
+                    if whole > unhalf(y[2]) {
+                        (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
+                    }
                 }
                 // A dirt drive is a track like the map's own.
                 let t = &mut px[iz * size + ix];
