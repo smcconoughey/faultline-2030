@@ -471,3 +471,37 @@ pub fn list_tiles(tiles: &[Tile], v: &Views, out: &mut [Vec<(u32, u32)>; 4]) {
         }
     }
 }
+
+/// Cells to a side of the map of which lights reach where.
+pub const CELLS: usize = 16;
+
+/// For each cell of a square over the lights, a bit for every one that reaches
+/// into it, so a pixel goes through the few near it and not all. The first
+/// four numbers: the square's corner, and cells to the metre.
+pub fn light_cells(lights: &[[f32; 4]]) -> ([f32; 4], [[u32; 4]; CELLS * CELLS / 4]) {
+    let mut cells = [[0; 4]; CELLS * CELLS / 4];
+    if lights.is_empty() {
+        return ([0.0; 4], cells);
+    }
+    let (mut x, mut z, mut far_x, mut far_z) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for l in lights {
+        (x, z) = (x.min(l[0] - l[3]), z.min(l[2] - l[3]));
+        (far_x, far_z) = (far_x.max(l[0] + l[3]), far_z.max(l[2] + l[3]));
+    }
+    let size = ((far_x - x).max(far_z - z) / CELLS as f32).max(0.1);
+    for (n, l) in lights.iter().enumerate() {
+        // A little over, so rounding never cuts a light short at a cell's edge.
+        let r = l[3] + 0.05;
+        let span = |v: f32| (((v - r) / size).max(0.0) as usize)..=(((v + r) / size).max(0.0) as usize).min(CELLS - 1);
+        for j in span(l[2] - z) {
+            for i in span(l[0] - x) {
+                let off = |v: f32, k: usize| (k as f32 * size - v).max(v - (k + 1) as f32 * size).max(0.0);
+                if off(l[0] - x, i).hypot(off(l[2] - z, j)) < r {
+                    let k = j * CELLS + i;
+                    cells[k / 4][k % 4] |= 1 << n;
+                }
+            }
+        }
+    }
+    ([x, z, 1.0 / size, 0.0], cells)
+}
