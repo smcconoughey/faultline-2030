@@ -19,6 +19,9 @@ const GLOW_LEVELS: u32 = 6;
 pub struct Quality {
     /// Most pixels the scene is drawn at, in millions; the rest is upscaled.
     pixels: f32,
+    /// And at most this share of the window's own, so that a step down is one
+    /// in a small window too.
+    share: f32,
     pub ao: bool,
     pub bloom: bool,
     pub shafts: bool,
@@ -27,10 +30,10 @@ pub struct Quality {
 impl Quality {
     pub fn of(level: u8) -> Self {
         match level {
-            0 => Self { pixels: 1.3, ao: false, bloom: false, shafts: false },
-            1 => Self { pixels: 2.1, ao: true, bloom: true, shafts: false },
-            2 => Self { pixels: 3.7, ao: true, bloom: true, shafts: true },
-            _ => Self { pixels: 8.4, ao: true, bloom: true, shafts: true },
+            0 => Self { pixels: 1.3, share: 0.6, ao: false, bloom: false, shafts: false },
+            1 => Self { pixels: 2.1, share: 0.85, ao: true, bloom: true, shafts: false },
+            2 => Self { pixels: 3.7, share: 1.0, ao: true, bloom: true, shafts: true },
+            _ => Self { pixels: 8.4, share: 1.0, ao: true, bloom: true, shafts: true },
         }
     }
 }
@@ -68,7 +71,7 @@ impl Governor {
             return k.clamp(0.25, 1.0);
         }
         let total = out[0] as f32 * out[1] as f32 / 1e6;
-        let top = (q.pixels / total).sqrt().min(1.0);
+        let top = (q.pixels / total).min(q.share).sqrt();
         let floor = (0.9 / total).sqrt().max(top * 0.5).min(top);
         let dt = self.last.elapsed().as_secs_f32().min(0.25);
         self.last = Instant::now();
