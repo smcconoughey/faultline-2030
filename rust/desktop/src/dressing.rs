@@ -343,7 +343,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     //    and garden shrubs (zero clipping cars or blocky hedges!).
     // =========================================================================
     {
-        let mut try_place = |x: f32, z: f32, rad: f32, civ_margin: f32, road_rad: f32| -> Option<f32> {
+        let try_place = |placed: &mut Vec<(f32, f32, f32)>, x: f32, z: f32, rad: f32, civ_margin: f32, road_rad: f32| -> Option<f32> {
             if !in_bounds(x, z, 7.0)
                 || in_start(x, z, 54.0)
                 || in_keepout(x, z, rad + 1.0)
@@ -358,7 +358,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             if y < 0.55 || slope(x, z) > 0.78 {
                 return None;
             }
-            for &(px, pz, pr) in &placed {
+            for &(px, pz, pr) in placed.iter() {
                 let min_d = pr + rad;
                 if (x - px).powi(2) + (z - pz).powi(2) < min_d * min_d {
                     return None;
@@ -400,7 +400,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         let pos = Vec3::new(c.x, 0.0, c.z)
                             + ux * sx * (hw + 3.4 + hash(c.x, c.z, 362 + corner as u32) * 3.0)
                             + uz * sz * (hd + 3.0 + hash(c.x, c.z, 366 + corner as u32) * 3.0);
-                        if let Some(y) = try_place(pos.x, pos.z, 2.2, 2.2, 2.4) {
+                        if let Some(y) = try_place(&mut placed, pos.x, pos.z, 2.2, 2.2, 2.4) {
                             let sc = 0.58 + hash(pos.x, pos.z, 370) * 0.30;
                             let v = 0.88 + hash(pos.x, pos.z, 371) * 0.24;
                             let lean_x = (hash(pos.x, pos.z, 372) - 0.5) * 0.12;
@@ -442,33 +442,41 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         }
                     }
                 };
-                let yard_pad = 2.6 + hash(c.x, c.z, 361) * 1.1;
-                let sides_to_try = if h2 < 0.55 { 2 } else { 1 };
-                let s0 = (hash(c.x, c.z, 367) * 4.0) as usize;
-                let mut fenced = 0;
-                for off in 0..4 {
-                    if fenced >= sides_to_try {
-                        break;
-                    }
-                    let side = (s0 + off) % 4;
-                    let (nrm_dir, tan_dir, half_n, half_t, seg_yaw) = match side {
-                        0 => (ux, uz, hw, hd, yaw_b + FRAC_PI_2),
-                        1 => (-ux, uz, hw, hd, yaw_b + FRAC_PI_2),
-                        2 => (uz, ux, hd, hw, yaw_b),
-                        _ => (-uz, ux, hd, hw, yaw_b),
-                    };
-                    let segs = ((half_t * 2.0 + 1.8) / seg_step).floor().clamp(2.0, 4.0) as i32;
-                    let mut placed_any = false;
-                    for si in 0..segs {
-                        let t = (si as f32 - (segs - 1) as f32 * 0.5) * seg_step;
-                        let pos = Vec3::new(c.x, 0.0, c.z) + nrm_dir * (half_n + yard_pad) + tan_dir * t;
-                        if let Some(y) = try_place(pos.x, pos.z, 1.15, 0.75, 1.2) {
-                            put(&mut out, wall_id, pos.x, y - 0.06, pos.z, 1.0, 1.0, seg_yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
-                            placed_any = true;
+                // A yard closed on three sides or not at all; the side towards
+                // the street stays open.
+                let yard_pad = 2.9 + hash(c.x, c.z, 361) * 1.3;
+                let reach = |d: Vec3, half: f32| (1..14).find(|k| near_road(w, c.x + d.x * (half + *k as f32 * 2.0), c.z + d.z * (half + *k as f32 * 2.0), 1.0, 0.16)).unwrap_or(14);
+                let sides = [(ux, uz, hw, hd, yaw_b + FRAC_PI_2), (-ux, uz, hw, hd, yaw_b + FRAC_PI_2), (uz, ux, hd, hw, yaw_b), (-uz, ux, hd, hw, yaw_b)];
+                let front = (0..4).min_by_key(|&k| reach(sides[k].0, sides[k].2)).unwrap_or(0);
+                let mut run = Vec::new();
+                let mut full = 0;
+                for (nrm_dir, tan_dir, half_n, half_t, seg_yaw) in (0..4).filter(|&k| k != front && h2 < 0.62).map(|k| sides[k]) {
+                    let len = (half_t + yard_pad) * 2.0;
+                    let segs = (len / seg_step).round().max(2.0);
+                    full += segs as usize;
+                    for si in 0..segs as i32 {
+                        let pos = Vec3::new(c.x, 0.0, c.z) + nrm_dir * (half_n + yard_pad) + tan_dir * ((si as f32 + 0.5) / segs - 0.5) * len;
+                        let clear = in_bounds(pos.x, pos.z, 7.0)
+                            && !in_start(pos.x, pos.z, 54.0)
+                            && !in_keepout(pos.x, pos.z, 2.0)
+                            && !on_deck(pos.x, pos.z)
+                            && !hits_civ(w, pos.x, pos.z, 1.3)
+                            && !near_road(w, pos.x, pos.z, 1.6, 0.16)
+                            && !near_tree(pos.x, pos.z, 1.9)
+                            && !placed.iter().any(|q| (pos.x - q.0).hypot(pos.z - q.1) < q.2 + 1.1)
+                            && w.height(pos.x, pos.z) > 0.55
+                            && slope(pos.x, pos.z) < 0.6;
+                        if clear {
+                            run.push((pos, seg_yaw, len / segs / seg_step));
                         }
                     }
-                    if placed_any {
-                        fenced += 1;
+                }
+                // Mostly in somebody's way: then there is no wall here.
+                if run.len() * 4 >= full * 3 {
+                    for (pos, seg_yaw, k) in run {
+                        let y = w.height(pos.x, pos.z) - 0.06;
+                        put_xform(&mut out, wall_id, Vec3::new(pos.x, y, pos.z), Vec3::new(k, 1.0, 1.0), Quat::from_rotation_y(seg_yaw), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                        placed.push((pos.x, pos.z, 1.15));
                     }
                 }
             }
@@ -485,7 +493,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 2.3), yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 2.3), yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.65, 0.6, 1.5) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.65, 0.6, 1.5) {
                     put(&mut out, "env:market_stall", pos.x, y - 0.04, pos.z, 1.0, 1.0, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
@@ -502,7 +510,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 1.4), yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 1.4), yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.15, 0.35, 1.1) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.15, 0.35, 1.1) {
                     put(&mut out, "env:woodpile", pos.x, y - 0.04, pos.z, 1.0, 1.0, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
@@ -519,7 +527,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 1.55) + ux * slide, yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 1.55) + ux * slide, yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.15, 0.4, 1.1) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.15, 0.4, 1.1) {
                     let s = 0.88 + hash(c.x, c.z, 409) * 0.28;
                     put(&mut out, "env:crates", pos.x, y - 0.04, pos.z, s, s, yaw + (h0 - 0.5) * 0.3, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
@@ -536,7 +544,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     2 => (Vec3::new(c.x, 0.0, c.z) + uz * (hd + 2.4), yaw_b),
                     _ => (Vec3::new(c.x, 0.0, c.z) - uz * (hd + 2.4), yaw_b + PI),
                 };
-                if let Some(y) = try_place(pos.x, pos.z, 1.4, 0.6, 1.3) {
+                if let Some(y) = try_place(&mut placed, pos.x, pos.z, 1.4, 0.6, 1.3) {
                     put(&mut out, prop_id, pos.x, y - 0.05, pos.z, 1.05, 1.05, yaw, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                 }
             }
@@ -549,7 +557,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let sx = if (ci + k) % 2 == 0 { 1.0 } else { -1.0 };
                     let sz = if ((ci + k) / 2) % 2 == 0 { 1.0 } else { -1.0 };
                     let pos = Vec3::new(c.x, 0.0, c.z) + ux * sx * (hw + 1.1) + uz * sz * (hd + 0.9);
-                    if let Some(y) = try_place(pos.x, pos.z, 0.85, 0.25, 0.9) {
+                    if let Some(y) = try_place(&mut placed, pos.x, pos.z, 0.85, 0.25, 0.9) {
                         let s = 0.85 + hash(pos.x, pos.z, 431 + k as u32) * 0.45;
                         let v = 0.88 + hash(pos.x, pos.z, 433 + k as u32) * 0.24;
                         put(
@@ -907,7 +915,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     if s4[1] > 0.36 || s4[2] > 0.22 {
                         continue;
                     }
-                    if s4[3] > 0.55 || land.trodden(w, x, z, s4[3]) {
+                    if land.slab(w, x, z) || land.trodden(w, x, z, s4[3]) {
                         continue;
                     }
                     let verge_boost = if s4[2] > 0.008 { 1.65 } else { 1.0 };
