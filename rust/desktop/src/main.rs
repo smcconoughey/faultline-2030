@@ -1930,6 +1930,31 @@ impl Match {
     }
 }
 
+/// The mission's objectives, moved beside the powers of the console where
+/// they would cover them. Tooltips come after it and lie on top.
+fn mission_box(ui: &mut egui::Ui, m: &Match) {
+    let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+    let next = || ctx.graphics_mut(|g| g.entry(layer).next_idx().0);
+    let from = next();
+    campaign::panel(ui, m);
+    let to = next();
+    let screen = ctx.content_rect();
+    let skin = m.hud.skin.as_ref().filter(|_| !m.spectate && prefs::get().console);
+    let Some(rack) = skin.map(|s| s.lay(screen, m.hud.low, m.me_player().powers.len()).rack) else { return };
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        // Everything of it in the right half; the clock stands in the middle.
+        let part: Vec<(usize, egui::Rect)> = list.all_entries().enumerate().take(to).skip(from).map(|(i, c)| (i, c.shape.visual_bounding_rect())).filter(|(_, r)| r.is_positive() && r.left() > screen.center().x).collect();
+        let whole = part.iter().fold(egui::Rect::NOTHING, |a, (_, r)| a.union(*r));
+        // With room for a hint, so it does not jump whenever one comes or goes.
+        if whole.is_positive() && whole.right() > rack.x && whole.bottom().max(whole.top() + 310.0) > rack.y {
+            for (i, _) in part {
+                list.mutate_shape(egui::layers::ShapeIdx(i), |c| c.shape.translate(Vec2::new(rack.x - 8.0 - whole.right(), 0.0)));
+            }
+        }
+    });
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         hudshots::mouse(raw);
@@ -1969,11 +1994,11 @@ impl eframe::App for App {
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
+                mission_box(ui, m);
                 if !tour::on() {
                     hud::draw(ui, m, &mut self.art);
                 }
                 meter::since(meter::Stage::Hud, t);
-                campaign::panel(ui, m);
                 // A mission won is saved at once.
                 if let Some(run) = &m.camp {
                     if !m.camp_saved && run.outcome.as_ref().is_some_and(|o| o.win) {

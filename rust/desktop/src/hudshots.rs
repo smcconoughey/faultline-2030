@@ -207,6 +207,17 @@ pub fn show(m: &mut Match, k: usize) {
                 }
                 look(m, x, z);
             }
+            // What is selected has fought, or works on an upgrade.
+            "vet" | "study" => {
+                for id in m.sel.clone() {
+                    let Some(e) = m.src.game_mut().entities.get_mut(&id) else { continue };
+                    if w == "vet" {
+                        (e.vet, e.kills) = (n.first().map_or(1, |n| *n as u8), 12);
+                    } else {
+                        e.research = Some(faultline_core::sim::Research { id: arg.to_owned(), upgrade: true, ticks_left: 550, ticks_total: 1000 });
+                    }
+                }
+            }
             "make" => hud::make(m, n.first().map_or(2, |n| *n as usize)),
             "fold" => m.hud.folded = !m.hud.folded,
             "power" => {

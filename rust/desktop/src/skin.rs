@@ -213,6 +213,8 @@ pub struct Lay {
     map_at: Pos2,
     /// What joins the map to the deck: a cable or a brace, which stays put.
     lead: Pos2,
+    /// Where the powers end and the bare rail goes on.
+    foot: f32,
     pub tile: Vec2,
     pub gap: f32,
     pub cols: usize,
@@ -305,7 +307,7 @@ impl Kit {
                 let m = |v: u8| (u32::from(v) * u32::from(a) / 255) as u8;
                 image::Rgba([m(c[0]), m(c[1]), m(c[2]), a])
             });
-            if matches!(name, "map" | "card" | "pod" | "lead") {
+            if !name.starts_with("mount") {
                 outlines.insert(name.to_owned(), Outline::new(ctx, name, &cut));
             }
             let to = |v: u32| ((v as f32 / DRAWN * k * ppp).round() as u32).max(1);
@@ -401,21 +403,55 @@ impl Skin {
             pod,
             map_at,
             lead: pos2(map_at.x + s(st.map.x - 6.0), screen.bottom() - s(DECK + 68.0)),
+            foot,
             tile,
             gap,
             cols: self.cols(screen),
         }
     }
 
-    /// What of the screen the console takes. A part is left out while the
-    /// `pointer` is where its metal is cut away, so clicks there reach the battle.
+    /// Every piece of metal but the powers' own, from the back to the front:
+    /// its name, its place and how much of its width shows.
+    fn pieces(&self, l: &Lay, screen: Rect) -> Vec<(&'static str, Pos2, f32)> {
+        let size = |name: &str| self.parts[name].size;
+        let mut out = vec![("lead", l.lead, f32::INFINITY)];
+        // The deck: its two ends, and between them as many lengths as it takes.
+        out.push(("deck_l", l.deck, f32::INFINITY));
+        let (mut x, end) = (l.deck.x + size("deck_l").x, l.deck_to - size("deck_r").x);
+        while x < end - 0.01 {
+            out.push(("deck", pos2(x, l.deck.y), end - x));
+            x += size("deck").x;
+        }
+        out.push(("deck_r", pos2(end, l.deck.y), f32::INFINITY));
+        // The rail the powers hang on runs down behind the card.
+        let powers = l.rack.y < l.foot;
+        let mut y = l.foot;
+        while powers && y < screen.bottom() {
+            out.push(("rail", pos2(l.rack.x, y), f32::INFINITY));
+            y += size("rail").y;
+        }
+        out.push(("pod", l.pod, f32::INFINITY));
+        out.push(("card", l.card_at, f32::INFINITY));
+        let end = l.card_at.x + size("card").x;
+        if end < screen.right() - 1.0 {
+            out.push(("end", pos2(end, l.card_at.y), f32::INFINITY));
+        }
+        out.push(("map", l.map_at, f32::INFINITY));
+        if powers {
+            out.push(("rack", pos2(l.rack.x, l.rack.y - size("rack").y), f32::INFINITY));
+        }
+        out
+    }
+
+    /// What of the screen the console takes. Where the `pointer` is, a piece
+    /// counts only if there is metal, so clicks beside it reach the battle.
     pub fn blocks(&self, l: &Lay, screen: Rect, pointer: Option<Pos2>) -> Vec<Rect> {
         let mut out = vec![Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()))];
-        for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod), ("lead", l.lead)] {
-            let r = Rect::from_min_size(at, self.parts[name].size).intersect(screen);
+        for (name, at, w) in self.pieces(l, screen) {
+            let size = self.parts[name].size;
+            let r = Rect::from_min_size(at, Vec2::new(size.x.min(w), size.y)).intersect(screen);
             let inside = pointer.filter(|p| r.contains(*p));
-            // Of what leads from the map to the deck there is little.
-            if inside.map_or(name != "lead", |p| self.outlines[name].at((p - at) / self.k)) {
+            if inside.map_or(matches!(name, "map" | "card" | "pod"), |p| self.outlines[name].at((p - at) / self.k)) {
                 out.push(r);
             }
         }
@@ -478,7 +514,6 @@ impl Skin {
     /// The metal: everything the readings and buttons stand on.
     pub fn console(&self, p: &Painter, l: &Lay, screen: Rect, supers: &[bool]) {
         let k = self.k;
-        let s = |v: f32| self.snap(v * k);
         let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
         theme::shadow(p, deck, 0.0, -2.0, 16.0, hexa(0x000000a0));
         for (name, at) in [("lead", l.lead), ("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
@@ -488,34 +523,8 @@ impl Skin {
             Self::quad(&mut m, r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), hexa(0x000000a8));
             p.add(Shape::mesh(m));
         }
-        self.part(p, "lead", l.lead);
-        // The deck: its two ends, and between them as many lengths as it takes.
-        let (a, b) = (self.parts["deck_l"].size.x, self.parts["deck_r"].size.x);
-        self.part(p, "deck_l", l.deck);
-        let (mut x, end) = (l.deck.x + a, l.deck_to - b);
-        while x < end - 0.01 {
-            self.cut(p, "deck", pos2(x, l.deck.y), end - x);
-            x += self.parts["deck"].size.x;
-        }
-        self.part(p, "deck_r", pos2(l.deck_to - b, l.deck.y));
-        // The rail the powers hang on runs down behind the card.
-        let step = s(MOUNT.y);
-        if !supers.is_empty() {
-            let mut y = l.rack.y + supers.len().div_ceil(l.racks) as f32 * step;
-            while y < screen.bottom() {
-                self.part(p, "rail", pos2(l.rack.x, y));
-                y += self.parts["rail"].size.y;
-            }
-        }
-        self.part(p, "pod", l.pod);
-        self.part(p, "card", l.card_at);
-        let end = l.card_at.x + self.parts["card"].size.x;
-        if end < screen.right() - 1.0 {
-            self.part(p, "end", pos2(end, l.card_at.y));
-        }
-        self.part(p, "map", l.map_at);
-        if !supers.is_empty() {
-            self.part(p, "rack", pos2(l.rack.x, l.rack.y - self.parts["rack"].size.y));
+        for (name, at, w) in self.pieces(l, screen) {
+            self.cut(p, name, at, w);
         }
         for (i, sw) in supers.iter().enumerate() {
             let r = self.mount(l, i, supers.len());
