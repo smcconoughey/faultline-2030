@@ -9,7 +9,8 @@
 //! `run:<secs>` plays on that long and `until:<what>[,<secs>]` until it happens, with the
 //! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`. `bot` leaves the
 //! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
-//! `over:<yours|free|theirs>` looks at such a site with the mouse on it.
+//! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
+//! 1920x1080 window); `right` without a place clicks where the mouse is.
 use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
@@ -82,7 +83,9 @@ pub fn show(m: &mut Match, k: usize) {
     }
     let me = m.me;
     m.seats[me].ai = scene.split('+').any(|w| w == "bot").then_some(2);
-    *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 470.0));
+    if !scene.contains("right") {
+        *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 470.0));
+    }
     for w in scene.split('+') {
         let (w, arg) = w.split_once(':').unwrap_or((w, ""));
         let n: Vec<f32> = arg.split(',').filter_map(|s| s.trim().parse().ok()).collect();
@@ -103,6 +106,7 @@ pub fn show(m: &mut Match, k: usize) {
             "over" => {
                 let g = m.game();
                 let is = |o: &&faultline_core::Objective| match (arg, o.owner) {
+                    ("contested", p) => p == Some(m.me) && g.vp.contested.contains(&o.id),
                     ("free", p) => p.is_none(),
                     ("yours", p) => p == Some(m.me),
                     (_, p) => p.is_some_and(|p| p != m.me),
@@ -110,12 +114,14 @@ pub fn show(m: &mut Match, k: usize) {
                 let near = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
                 if let Some((x, z)) = g.objectives.iter().filter(is).min_by_key(near).map(|o| (o.x, o.z)) {
                     look(m, x, z);
-                    *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 540.0));
+                    *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
                 }
             }
             "mouse" | "click" | "twice" | "right" => {
                 if let &[x, y] = &n[..] {
                     *MOUSE.lock().unwrap() = Some(egui::pos2(x, y));
+                }
+                if n.len() == 2 || w == "right" {
                     *BUTTON.lock().unwrap() = if w == "right" { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
                     *CLICK.lock().unwrap() = match w {
                         "click" | "right" => (3, 1),
