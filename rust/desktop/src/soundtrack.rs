@@ -247,6 +247,11 @@ pub fn on_event(m: &Match, ev: &GameEvent) {
     }
 }
 
+/// Whether a fierce fight is on where the player is concerned.
+pub fn fierce(m: &Match) -> bool {
+    follow(m, |f| f.heat.level == 2)
+}
+
 /// 1 where the camera is looking, down to 0 well off the screen.
 fn near(m: &Match, at: (i32, i32)) -> f32 {
     let d = (at.0 as f32 / 1000.0 - m.cam.x).hypot(at.1 as f32 / 1000.0 - m.cam.z);
