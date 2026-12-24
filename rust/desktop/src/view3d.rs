@@ -2302,9 +2302,11 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
         upload_insts(queue, buf, &live.insts, &mut gone);
     }
-    let worn: Vec<[f32; 4]> = plan.log[live.sites..].iter().map(|(s, _)| (s, s.hx.hypot(s.hz) + 10.0)).map(|(s, r)| [s.x - r, s.z - r, s.x + r, s.z + r]).collect();
+    let worn = new.iter().map(|(s, _)| (s, s.hx.hypot(s.hz) + 10.0)).map(|(s, r)| [s.x - r, s.z - r, s.x + r, s.z + r]);
+    let lots = last.values().map(|(s, _)| plan.lot(s.owner)).map(|(x, z, r)| [x - r, z - r, x + r, z + r]);
+    let changed = crate::soil::areas(new.iter().filter_map(|(_, a)| *a).chain(lots).chain(worn));
     let Some(area) = dirty else {
-        for a in worn {
+        for a in changed {
             resoil(queue, &map.soil, live, w.splat_size, a);
         }
         return;
@@ -2324,12 +2326,9 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
         );
     }
-    let all = |a: [f32; 4], b: &[f32; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
-    let lots = last.values().map(|(s, a)| {
-        let (x, z, r) = plan.lot(s.owner);
-        all(*a, &[x - r, z - r, x + r, z + r])
-    });
-    resoil(queue, &map.soil, live, w.splat_size, lots.chain(worn).fold(area, |a, b| all(a, &b)));
+    for a in changed {
+        resoil(queue, &map.soil, live, w.splat_size, a);
+    }
 }
 
 /// Paint what has been dug since last time, and heap up its earth.
@@ -2455,10 +2454,11 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             }
             // What changed, and as far round it as it shades the ground.
             let mut area = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            let mut flooded = false;
+            let (mut flooded, mut moved) = (false, Vec::new());
             for (i, (new, old)) in sculpted.iter().zip(&live.fine).enumerate().filter(|(_, (a, b))| a != b) {
                 let (x, z) = ((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
                 area = [area[0].min(x - 14.0), area[1].min(z - 14.0), area[2].max(x + 14.0), area[3].max(z + 14.0)];
+                moved.push((x, z));
                 flooded |= *new < crate::shore::DAMP && *old >= crate::shore::DAMP;
             }
             map.lawn.redo(area, &texels, sv, &live.paint);
@@ -2468,7 +2468,9 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             live.hts = hts;
             live.fine = sculpted;
             map.soil.shaded(&texels);
-            resoil(queue, &map.soil, live, map.world.splat_size, area);
+            for a in crate::soil::areas_round(moved, 14.0) {
+                resoil(queue, &map.soil, live, map.world.splat_size, a);
+            }
         }
         // Trees whose cell changed: start them coming down (a fall long
         // ago, after a rejoin, is shown where it ended).
@@ -2491,20 +2493,19 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
         }
         // Churned earth where trees came down or dozers worked.
         let n = map.world.n;
-        let mut painted = false;
-        let mut torn = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        let mut torn = Vec::new();
         for (c, (&was, &now)) in live.blk.iter().zip(&g.blockers).enumerate() {
             let k = churn_of(was, now);
             if k > 0.0 {
                 churn(&mut live.splat_px, map.world.splat_size, n, c as u32, k);
-                let (x, z) = ((c % n) as f32 * 2.0 + 1.0 - half, (c / n) as f32 * 2.0 + 1.0 - half);
-                torn = [torn[0].min(x - 4.0), torn[1].min(z - 4.0), torn[2].max(x + 4.0), torn[3].max(z + 4.0)];
-                painted = true;
+                torn.push(((c % n) as f32 * 2.0 + 1.0 - half, (c / n) as f32 * 2.0 + 1.0 - half));
             }
         }
-        if painted {
+        if !torn.is_empty() {
             upload_splat(queue, live, map.world.splat_size);
-            resoil(queue, &map.soil, live, map.world.splat_size, torn);
+            for a in crate::soil::areas_round(torn, 4.0) {
+                resoil(queue, &map.soil, live, map.world.splat_size, a);
+            }
         }
         // Rock a dozer broke up.
         for (k, m) in live.meta.iter().enumerate() {

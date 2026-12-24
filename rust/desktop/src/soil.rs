@@ -40,6 +40,32 @@ pub struct Patch {
     pub texels: Vec<[u16; 4]>,
 }
 
+/// What to repaint, as boxes from (x, z) to (x, z): those lying close are
+/// joined, far ones are not, so the ground between two bases is left alone.
+pub fn areas(boxes: impl IntoIterator<Item = [f32; 4]>) -> Vec<[f32; 4]> {
+    let size = |b: [f32; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+    let both = |a: [f32; 4], b: [f32; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    let mut out: Vec<[f32; 4]> = Vec::new();
+    for mut b in boxes {
+        while let Some(i) = out.iter().position(|&o| size(both(o, b)) < 1.3 * (size(o) + size(b))) {
+            b = both(out.swap_remove(i), b);
+        }
+        out.push(b);
+    }
+    // All over the map, as when a save is loaded: once is quicker.
+    if out.len() > 16 { out.into_iter().reduce(both).into_iter().collect() } else { out }
+}
+
+/// The same round many points, `margin` metres out from each.
+pub fn areas_round(points: impl IntoIterator<Item = (f32, f32)>, margin: f32) -> Vec<[f32; 4]> {
+    let mut tiles = std::collections::BTreeMap::new();
+    for (x, z) in points {
+        let b = tiles.entry(((x / 32.0).floor() as i32, (z / 32.0).floor() as i32)).or_insert([x, z, x, z]);
+        *b = [b[0].min(x), b[1].min(z), b[2].max(x), b[3].max(z)];
+    }
+    areas(tiles.into_values().map(|b| [b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin]))
+}
+
 fn ss(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
