@@ -542,13 +542,13 @@ def russia():
     A = [one, two, one, "E! = = = = = D . . . C! = = = = ."]
     turn = [one, two, "G/! = = = = = F# . . . E = = = D .", "C~! = = = = = = = . . . . . . . ."]
     H = [one, two, "G/! = = = = = = . . . . . g . A .", "F#! = = = = . . . . . A = = = G .", "E/! = = = = = = . . . . . e . F# .",
-         "C! = = = = . . . . . E = = = D .", "D! = = = = = = . . . . . E = = .", "F#! = = = = = = . . . . . f# . G ."]
+         "C! = = = = . . . . . A = = = G .", "D! = = = = = = . . . . . E = = .", "F#! = = = = = = . . . . . f# . G ."]
     # The tracks roll and the chord comes down with the snare.
     T = ["b . b b b . b b C! = = = = = = =", "b . b b b . b b B! = = = = = D =", "b . b b b . b b C! = = = = = = =", "b . b b b . b b E! = = = D = = =",
          "b . b b b . b b C! = = = = = = =", "G! = = = F# = = = E = = = D = C ."]
     STOP = ["." + " ." * 15] * 4
     R = ["B/! = = = b . b . . b b . b b C .", "B! = = = b . b . . . D = = = C .", "G/! = = = g . g . . g g . g g A .", "F#! = = = f# . f# . . . A = = = G .",
-         "E/! = = = e . e . . e e . e e F# .", "C! = = = c . c . . . E = = = D .", "D! = = = d . d . . d d . E = = .", "F#! = = = = = = . . . . . f# . G ."]
+         "E/! = = = e . e . . e e . e e F# .", "C! = = = c . c . . . A = = = G .", "D! = = = d . d . . d d . E = = .", "F#! = = = = = = . . . . . f# . G ."]
     fall = ["C! = = = = = = . . . . . C! = = =", "C~! = = = = = = = = = = = . . . ."]
     song = A + turn + H + T + STOP + R + A + fall
     assert len(song) == 40
@@ -568,10 +568,10 @@ def russia():
     n = s.n
 
     # ---- calm: the engine idling, a hammer in the next hall
-    t = s.track("calm", "engine", -25.5, stage=0.06, fx="hp:42 lp:1100:1")
+    t = s.track("calm", "engine", -27, stage=0.06, fx="hp:42 lp:1100:1")
     x = np.arange(n) / E.BAR
     rev = np.interp(x, [0, 7, 7.6, 8, 15, 15.7, 16, 16.5, 21, 21.8, 22, 26, 26.6, 27, 33, 33.8, 34, 38, 39.4, 40], [0, 0, 5, 0, 0, 7, 0, 3, 3, 8, 0, 0, 7, 3, 3, 8, 0, 0, 5, 0])
-    y = iron.diesel(rev, 35, 1)
+    y = iron.diesel(rev, 35, 1, 0.5)
     t.buf += np.stack([y, np.roll(y, 40)], 1) * 0.1
     t.ride = s.curve([(0, -1), (7, 0), (8, -2), (15, 0), (16, 1), (21, 2), (22, 0), (26, 1), (27, -1), (34, -1), (39, 1)])
     t = s.track("calm", "low line", -22.8, stage=0.08, rm=0.05, fx="hp:36 peak:250:-2")
@@ -812,7 +812,7 @@ def nkorea():
 
     # ---- tension: the pulse gets a body
     t = s.track("tension", "kick", -22, fx="hp:36 peak:3800:4:0.8", bus="drums")
-    beat(t, "pile", "X...X...X...X...", main + [27], 0.95)
+    beat(t, "pile", "X...X...X...X...", main, 0.95)
     beat(t, "pile", "X...X...X.......", [27], 0.95)
     t = s.track("tension", "snare", -26.5, rm=0.08, pan=-0.05, fx="hp:150", bus="drums")
     beat(t, "tin snare dry", "o...o...o...o...", span(9, 16) + span(29, 36), 0.9)
