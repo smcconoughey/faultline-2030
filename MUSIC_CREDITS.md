@@ -14,16 +14,18 @@ All music in the game is original to it. Nothing quotes an anthem, a folk tune o
 | Black And Blue Basses | Karoryfer Samples (D. Smolken) | CC0 1.0 | https://github.com/sfzinstruments/karoryfer.black-and-blue-basses | `6e7d674cdb41` |
 | Big Rusty Drums | Karoryfer Samples (D. Smolken), on a kit by Zygmunt Szpaderski | CC0 1.0 | https://github.com/sfzinstruments/karoryfer.big-rusty-drums | `f07ce00df34a` |
 
-From VSCO 2 CE: string sections, solo contrabass and violin, horn, trombone, trumpet, tuba, woodwinds, harp and the large ensemble drum. From VCSL: Steinway grand piano, pipe organ, marimba, vibraphone, hand chimes, wine glasses, strumstick, folk harp, and the drums, cymbals, shakers and struck metal. From the FreePats guitar: single strings recorded straight from the pickup; palm mutes, chords, slides, distortion and loudspeaker are made here. From Black And Blue Basses: the picked bass. From Big Rusty Drums: kick, rimshot, two toms, hi-hat, china and cymbal stack, layered with synthesised bodies and a gated room. The marching boots, clapping, pipes and rails, hydraulics, radio static, siren, risers and sequencers are synthesised; the static carries no words. The samples themselves are not in this repository.
+From VSCO 2 CE: string sections, solo contrabass and violin, horn, trombone, trumpet, tuba, woodwinds, harp and the large ensemble drum. From VCSL: Steinway grand piano, pipe organ, marimba, vibraphone, hand chimes, wine glasses, strumstick, folk harp, and the drums, cymbals, shakers and struck metal. From the FreePats guitar: single strings recorded straight from the pickup; palm mutes, chords, slides, distortion and loudspeaker are made here. From Black And Blue Basses: the picked bass. From Big Rusty Drums: kick, rimshot, two toms, hi-hat, china and cymbal stack, layered with synthesised bodies and a gated room. The marching boots, clapping, pipes and rails, hydraulics, radio static, siren, risers and sequencers, and the Ashfall Front's oil drums, sheet metal, chains and engines (`tools/score/scrap.py`), are synthesised; the static carries no words. The samples themselves are not in this repository.
 
 | Score | Faction | Mode and pulse |
 |---|---|---|
 | `us-*` | United States | Industrial metal in D: down-tuned guitars, bass and drum kit, marching boots, steel, sequencers |
 | `china-*` | China | D and B pentatonic in stacked fourths, interlocking mallets and glass |
-| `ashfall-*` | Ashfall Front | D minor in twelve-eight, frame drum, cajon, struck scrap, cellos |
+| `ashfall-*` | Ashfall Front | Salvage metal in twelve-eight, limping 3+3+2+2+2: guitars down to A, bottleneck, oil drums, car doors, an old engine |
 | `uk-*` | United Kingdom | D dorian in 3+3+2, piano, organ, brass chorale, rope drum |
 | `russia-*` | Russia | D minor at half time, low strings, synthesised voices, deep brass |
 | `nkorea-*` | North Korea | D with a lowered second and raised fourth, one strict pulse |
+
+The menu theme and the two stingers are played by the same band, in D: the menu unfolds from a sequenced pulse over sixty bars, victory is the band's last cadence, defeat the machine losing power.
 
 Every piece runs at 108 bpm, 98,000 samples a bar at 44.1 kHz, which is also the grid of the older match themes. The mixer relies on it.
 

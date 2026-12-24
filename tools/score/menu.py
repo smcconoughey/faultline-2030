@@ -1,8 +1,8 @@
 """The menu theme, sixty bars round, and the two stingers for the end of a
 match: the same band, boots and machines as in the battle scores. All three
 share one tune, made of short notes that push into long ones: C to D, F to
-G, and down A, G, F, D. The United States' hook has its second and fourth
-bar from here."""
+G, and down A, G, F, D. The hook of the United States takes its push from C
+to D and its turn C, B, G, A from here."""
 import numpy as np
 
 import band
@@ -207,45 +207,63 @@ def menu():
     return s
 
 
+def dying(s, layer, a, b):
+    """Starts parts that ring out: at full level up to beat `a`, gone at beat
+    `b`. Nothing may be left when the ring closes, or it would sound before
+    the start."""
+    t = np.arange(s.n) / BEAT
+    end = (np.clip((b - t) / (b - a), 0, 1) ** 1.6).astype(np.float32)
+
+    def part(name, level, **k):
+        x = s.track(layer, name, level, **k)
+        x.ride = end
+        return x
+    return part
+
+
 def victory():
     """The tune's last climb, the whole band on it, three blows and home."""
     s = Song(5, "Victory")
     m = "stinger"
     s.bus(m, "low", drive=0, press=0.2, duck=6.0)
     s.bus(m, "drums", drive=2.2, mix=0.45)
+    part = dying(s, m, 13.0, 18.3)
     riff = band.tab("D = d d . d d d f f . F = f C = | G = g g . g g g A = = = . . C . | D! = = = . . D! = . D! . C! = E! = = | D! = = = = = = = = = = = = = = = | = = = = = = = = . . . . . . . .")
     low = band.tab("D = d d . d d d f f . F = f C = | G = g g . g g g A = = = . . C . | D! = = = . . D! = . D! . C! = E! = = | D! = = = = = = = = = = = = = = = | = = = = . . . . . . . . . . . .", low="C1")
-    tune = band.melody("C4:.5 D4:1.5 F4:.5 A4:1.5 | C5:.5 B4:.5 G4:.5 A4:1.5~ r:.5 C5:.5 | D5:1 r:.5 D5:.5 r:.25 D5:.5 C5:.75 | D5:6~ r:2")
-    t = s.track(m, "kick", -20.5, fx="hp:34 peak:3800:4:0.8", bus="drums")
+    tune = band.melody("C4:.5 D4:1.5 F4:.5 A4:1.5 | C5:.5 B4:.5 G4:.5 A4:1.5~ r:.5 C5:.5 | D5:1 r:.5 D5:.5 r:.25 D5:.25 r:.25 C5:.5 E5:.75 | D5:6~ r:2")
+    t = part("kick", -20.5, fx="hp:34 peak:3800:4:0.8", bus="drums")
     beat(t, "kick", "X.xxX.xxX.xxX.xx", [0, 1], 0.95, gaps={1: 3})
-    beat(t, "kick", "X.....X..x.X..x.|X...............", [2, 3], 1.0)
-    beat(t, "kick big", "X.......X.......|X.......X.......|X.....X..x.X..x.|X...............", span(1, 4), 1.0)
-    t = s.track(m, "snare", -19, rm=0.08, fx="hp:110", bus="drums")
-    beat(t, "rim snare", "....X.......X...|....X.......xxXX|......X..X.X..X.|X...............", span(1, 4), 1.0)
-    t = s.track(m, "toms", -22, rm=0.1, fx="hp:42", bus="drums")
-    beat(t, "tom 22", "................|............x.xx|......X..X.X..X.|X...............", span(1, 4), 1.0, 0.2)
+    beat(t, "kick", "X.....X..X.X.X..|X...............", [2, 3], 1.0)
+    beat(t, "kick big", "X.......X.......|X.......X.......|X.....X..X.X.X..|X...............", span(1, 4), 1.0)
+    t = part("snare", -19, rm=0.08, fx="hp:110", bus="drums")
+    beat(t, "rim snare", "....X.......X...|....X.......xxXX|......X..X.X.X..|X...............", span(1, 4), 1.0)
+    t = part("toms", -22, rm=0.1, fx="hp:42", bus="drums")
+    beat(t, "tom 22", "................|............x.xx|......X..X.X.X..|X...............", span(1, 4), 1.0, 0.2)
     beat(t, "tom 18", "................|...........xx.x.", span(1, 2), 0.9, -0.3)
-    t = s.track(m, "bass guitar", -19.5, fx="hp:30:3", bus="low")
+    t = part("bass guitar", -19.5, fx="hp:30:3", bus="low")
     band.bassist(t, low, 91, 0.72)
-    t = s.track(m, "wall", -18.5, rm=0.04, stage=0.04, fx="hp:85 peak:165:-2.5:1.1 peak:2100:-1.5:0.8")
+    t = part("wall", -18.5, rm=0.04, stage=0.04, fx="hp:85 peak:165:-2.5:1.1 peak:2100:-1.5:0.8")
     band.players_(t, lambda tk: tk.play(riff, 0.95, 2.5), [(-1, 92, "wall", 3, 1.5), (1, 93, "wall", 4, -1.0)])
-    t = s.track(m, "second pair", -21.5, rm=0.05, stage=0.05, fx="hp:110 peak:2100:-1:0.8")
+    t = part("second pair", -21.5, rm=0.05, stage=0.05, fx="hp:110 peak:2100:-1:0.8")
     band.players_(t, lambda tk: tk.play(riff, 0.9, 2.4), [(-0.85, 94, "knife", 6, -2.0), (0.85, 95, "knife", 7, 2.0)], chord=(0, 7, 12, 19))
-    t = s.track(m, "tune", -20.5, stage=0.2, rm=0.1, width=0.8, fx="hp:220 lp:3000:2 peak:1800:-2:0.8")
+    t = part("tune", -20.5, stage=0.2, rm=0.1, width=0.8, fx="hp:220 lp:3000:2 peak:1800:-2:0.8")
     band.players_(t, lambda tk: band.sing(tk, tune, 0.9), [(-0.35, 96, "lead", 8, 0.0), (0.35, 97, "lead", 9, 3.0)], dyn=0.15)
-    t = s.track(m, "tune on a synth", -24, stage=0.14, fx="hp:110 lp:2400:2")
+    # The only major third in it.
+    t = part("third", -26, stage=0.2, pan=0.1, fx="hp:220 lp:2600:2 peak:1800:-3:0.8")
+    band.players_(t, lambda tk: band.sing(tk, band.melody("F#4:6~ r:2", 3), 0.8), [(0, 98, "lead", 9, 4.0)], dyn=0.15)
+    t = part("tune on a synth", -24, stage=0.14, fx="hp:110 lp:2400:2")
     t.buf += band.lead_synth(s.n, tune, 1200)
-    t = s.track(m, "iron", -23, stage=0.3, hall=0.12, fx="hp:90 peak:2400:-3:0.7")
+    t = part("iron", -23, stage=0.3, hall=0.12, fx="hp:90 peak:2400:-3:0.7")
     for b, k, v in ((0, "forge", 0.8), (4, "forge", 0.8), (8, "forge", 1.0), (9.5, "forge", 0.8), (10.25, "forge", 0.8), (12, "forge", 1.0), (12, "rail", 1.0), (16, "rail", 0.5)):
         P.drum(k).play(t, b, v)
-    t = s.track(m, "column", -23, stage=0.15, fx="hp:50 shelf:1800:3")
+    t = part("column", -23, stage=0.15, fx="hp:50 shelf:1800:3")
     beat(t, "boots left", "X.......X.......", span(1, 3), 1.0, -0.3)
     beat(t, "boots right", "....X.......X...", span(1, 3), 1.0, 0.3)
     P.drum("boots left").play(t, 12, 1.0)
-    t = s.track(m, "china", -24, stage=0.15, fx="hp:400 peak:2200:-4:0.6")
+    t = part("china", -24, stage=0.15, fx="hp:400 peak:2200:-4:0.6")
     for b, v in ((0, 0.8), (8, 1.0), (12, 1.0)):
         P.drum("china").play(t, b, v, 0.3 if b else -0.3)
-    t = s.track(m, "drops", -22, fx="hp:28 lp:120", bus="drums")
+    t = part("drops", -22, fx="hp:28 lp:120", bus="drums")
     P.drum("sub").play(t, 8, 0.9)
     P.drum("sub").play(t, 12, 1.0)
     return s
@@ -272,40 +290,41 @@ def defeat():
     s.bus(m, "low", drive=0, press=0.2, duck=0)
     s.bus(m, "drums", drive=1.6, mix=0.35)
     a, b = 3.0, 10.6
+    part = dying(s, m, 14.0, 18.5)
     text = "D = = . . d d . d d . F = . C = | D = = . . d d . d d . G = . F = | D = = . . d d . d d . F = . C = | " + bars(REST, REST)
     riff, low = band.tab(text), band.tab(text, low="C1")
-    t = s.track(m, "kick", -20.5, fx="hp:28 peak:3800:4:0.8", bus="drums")
+    t = part("kick", -20.5, fx="hp:28 peak:3800:4:0.8", bus="drums")
     beat(t, "kick big", "X....xx.x..X..x.", span(1, 3), 0.95)
     t.buf = rundown(t.buf, a, b)
-    t = s.track(m, "snare", -20.5, rm=0.12, stage=0.1, fx="hp:60", bus="drums")
+    t = part("snare", -20.5, rm=0.12, stage=0.1, fx="hp:60", bus="drums")
     beat(t, "rim snare", "....X.......X...", span(1, 3), 0.95)
     t.buf = rundown(t.buf, a, b)
-    t = s.track(m, "bass guitar", -19.5, fx="hp:26:2", bus="low")
+    t = part("bass guitar", -19.5, fx="hp:26:2", bus="low")
     band.bassist(t, low, 101, 0.72)
     t.buf = rundown(t.buf, a, b)
-    t = s.track(m, "guitars", -18.8, rm=0.05, stage=0.08, fx="hp:50 peak:2100:-1.5:0.8")
+    t = part("guitars", -18.8, rm=0.05, stage=0.08, fx="hp:50 peak:2100:-1.5:0.8")
     band.players_(t, lambda tk: tk.play(riff, 0.92, 2.5), [(-1, 102, "wall", 3, 1.5), (1, 103, "wall", 4, -1.0)])
     t.buf = rundown(t.buf, a, b)
-    t = s.track(m, "machine", -22, stage=0.12, fx="hp:34 lp:5000:1")
+    t = part("machine", -22, stage=0.12, fx="hp:34 lp:5000:1")
     seq = band.tab(" | ".join(["d! d d^ d d d! d^ d d d d! d^ d d d! d^"] * 3))
     y = band.acid(s.n, seq, 420, 2.6, 0.09, 1.6, 2.2, 0.45, 0.7)
     t.buf += rundown(np.stack([y, y], 1), a, b + 0.4)
-    t = s.track(m, "rotor", -25, hall=0.2, stage=0.15, fx="hp:60 lp:2600:1")
+    t = part("rotor", -25, hall=0.2, stage=0.15, fx="hp:60 lp:2600:1")
     u = np.arange(s.n) / BEAT
     v = 1 - np.clip((u - a) / 9.0, 0, 1) ** 0.9
     ph = 2 * np.pi * np.cumsum(E.hz(62) * 2 ** (-3.2 * (1 - v))) / SR
     x = np.tanh(1.6 * np.sin(ph) + 0.7 * np.sin(2 * ph + 1) + 0.4 * np.sin(3.01 * ph)) * np.minimum(u / 1.5, 1) * v ** 0.7
     t.buf += np.stack([x, np.roll(x, 300)], 1).astype(np.float32) * 0.4
-    t = s.track(m, "last blows", -22.5, stage=0.3, hall=0.25, fx="hp:60 lp:5500:1")
+    t = part("last blows", -22.5, stage=0.3, hall=0.25, fx="hp:60 lp:5500:1")
     for q, k, w, st in ((0, "forge", 0.9, 1.0), (10.7, "forge", 0.9, 0.7), (11.6, "clank", 0.5, 0.8), (13.9, "rail", 0.45, 0.75)):
         P.drum(k).play(t, q, w, 0.0, st)
-    lay(t, band.hydraulic(2.6, 5, True), 11.2, 0.8)
-    t = s.track(m, "column", -24.5, stage=0.25, fx="hp:50 lp:6000:1")
+    lay(t, band.hydraulic(2.6, 5, True), 11.2, 0.35)
+    t = part("column", -24.5, stage=0.25, fx="hp:50 lp:6000:1")
     for i, q in enumerate((0, 1, 2, 3, 4.05, 5.25, 6.6, 8.3, 10.5)):
         P.drum("boots left" if i % 2 == 0 else "boots right").play(t, q, 0.95 - 0.05 * i, 0.2 * (-1) ** i)
-    t = s.track(m, "tune", -23, hall=0.35, stage=0.2, pan=0.08, fx="hp:180 lp:1900:2 peak:700:2:0.8")
+    t = part("tune", -26, hall=0.3, stage=0.2, pan=0.08, fx="hp:180 lp:1900:2 peak:700:2:0.8")
     band.players_(t, lambda tk: band.sing(tk, band.melody("A3:1 G3:1 F3:1 D3:4~", 3), 0.6), [(0, 104, "clean", 5, 0.0)], drive=1.6, dyn=0.2, noise=-60)
     band.echo(t, 0.75, 0.35, 3, 1500)
-    t = s.track(m, "floor", -24, fx="hp:28 lp:400")
+    t = part("floor", -33, fx="hp:28 lp:400")
     t.add(E.sub(38, 5, at=11, a=0.5, r=1.2, dip=0), 11)
     return s

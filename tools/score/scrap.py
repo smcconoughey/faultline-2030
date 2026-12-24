@@ -146,7 +146,7 @@ def fire(v=1.0, seed=1):
     rng = np.random.default_rng(hash_(("fire", seed)))
     n = int(0.24 * SR)
     t = np.arange(n) / SR
-    w = 58 + 60 * np.exp(-t / 0.016)
+    w = 73.4 + 60 * np.exp(-t / 0.014)
     x = np.sin(2 * np.pi * np.cumsum(w) / SR) * np.exp(-t / 0.040)
     z = rng.standard_normal(n)
     e = np.exp(-t / 0.022) * np.minimum(t / 0.002, 1)
@@ -254,8 +254,11 @@ class Thrown(P.Made):
 P.DRUMS.update({
     # Same pitch and fall for both kicks, so that they add up.
     "can": lambda: P.Stack(("can dry", 1.0, 1.0), heavy=0.8),
-    "can dry": lambda: P.Made(*can()),
-    "can big": lambda: P.Stack(("can long", 1.0, 1.0), heavy=1.0),
+    # Short enough to leave the holes between the riff's notes open.
+    "can dry": lambda: P.Made(*can(0.065, 0.16, 0.5)),
+    "can big": lambda: P.Stack(("can short", 1.0, 1.0), heavy=1.0),
+    "can short": lambda: P.Made(*can(0.10, 0.20, 0.5, real=0.7)),
+    "can deep": lambda: P.Stack(("can long", 1.0, 1.0), heavy=1.0),
     "can long": lambda: P.Made(*can(0.17, 0.34, 0.5, real=0.75)),
     "door": lambda: P.Made(*door()),
     "door dry": lambda: P.Made(*door(5, 210, 0.15, 0.09, 2.0, 0.9, 0.5, 0.3, 5)),
