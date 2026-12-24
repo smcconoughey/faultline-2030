@@ -2673,7 +2673,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         // Clear of the capture bar.
         let size = crate::sites::mark_size(o.kind) * 1.8;
         let at = at - Vec2::new(0.0, size + 7.0);
-        crate::sites::mark(&p, o.kind, at, size, crate::sites::holder(m, o).1);
+        let col = if crate::sites::unseen(m, o) { theme::hex(0xb4c0cc) } else { crate::sites::holder(m, o).1 };
+        crate::sites::mark(&p, o.kind, at, size, col);
     }
 
     for site in &g.objectives {
