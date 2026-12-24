@@ -10,7 +10,7 @@ import numpy as np
 from kit import DECK, STYLE, Kit
 from steel import *
 
-F = os.environ.get('FL_STENCIL', 'saira-stencil-one.ttf')
+F = os.environ.get('FL_STENCIL', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts/SairaStencilOne.ttf'))
 INK, CHALK = 0x1b1a17, 0xd9d3bf
 (MAP_W, MAP_H), (CARD_W, CARD_H), (POD_W, POD_H) = (STYLE[n + '_size'] for n in ('map', 'card', 'pod'))
 LIP = STYLE['lip'][0]  # room over the deck for its grab rails

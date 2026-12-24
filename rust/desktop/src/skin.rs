@@ -216,6 +216,8 @@ pub struct Lay {
     card_at: Pos2,
     pod: Pos2,
     map_at: Pos2,
+    /// What joins the map to the deck: a cable or a brace, which stays put.
+    lead: Pos2,
     pub tile: Vec2,
     pub gap: f32,
     pub cols: usize,
@@ -308,7 +310,7 @@ impl Kit {
                 let m = |v: u8| (u32::from(v) * u32::from(a) / 255) as u8;
                 image::Rgba([m(c[0]), m(c[1]), m(c[2]), a])
             });
-            if matches!(name, "map" | "card" | "pod") {
+            if matches!(name, "map" | "card" | "pod" | "lead") {
                 outlines.insert(name.to_owned(), Outline::new(ctx, name, &cut));
             }
             let to = |v: u32| ((v as f32 / DRAWN * k * ppp).round() as u32).max(1);
@@ -403,6 +405,7 @@ impl Skin {
             card_at,
             pod,
             map_at,
+            lead: pos2(map_at.x + s(st.map.x - 6.0), screen.bottom() - s(DECK + 68.0)),
             tile,
             gap,
             cols: self.cols(screen),
@@ -413,9 +416,11 @@ impl Skin {
     /// `pointer` is where its metal is cut away, so clicks there reach the battle.
     pub fn blocks(&self, l: &Lay, screen: Rect, pointer: Option<Pos2>) -> Vec<Rect> {
         let mut out = vec![Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()))];
-        for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
+        for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod), ("lead", l.lead)] {
             let r = Rect::from_min_size(at, self.parts[name].size).intersect(screen);
-            if !pointer.is_some_and(|p| r.contains(p) && !self.outlines[name].at((p - at) / self.k)) {
+            let inside = pointer.filter(|p| r.contains(*p));
+            // Of what leads from the map to the deck there is little.
+            if inside.map_or(name != "lead", |p| self.outlines[name].at((p - at) / self.k)) {
                 out.push(r);
             }
         }
@@ -481,14 +486,14 @@ impl Skin {
         let s = |v: f32| self.snap(v * k);
         let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
         theme::shadow(p, deck, 0.0, -2.0, 16.0, hexa(0x000000a0));
-        for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
+        for (name, at) in [("lead", l.lead), ("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
             let o = &self.outlines[name];
             let mut m = Mesh::with_texture(o.shadow.id());
             let r = Rect::from_min_size(at - Vec2::new(SHADE, SHADE + 2.0) * k, o.size * k);
             Self::quad(&mut m, r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), hexa(0x000000a8));
             p.add(Shape::mesh(m));
         }
-        self.part(p, "lead", pos2(l.map_at.x + s(self.style.map.x - 6.0), screen.bottom() - s(DECK + 68.0)));
+        self.part(p, "lead", l.lead);
         // The deck: its two ends, and between them as many lengths as it takes.
         let (a, b) = (self.parts["deck_l"].size.x, self.parts["deck_r"].size.x);
         self.part(p, "deck_l", l.deck);

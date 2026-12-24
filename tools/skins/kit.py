@@ -29,10 +29,10 @@ FIXED = {'lead': (56, 200), 'end': (14, None), 'deck': (480, None), 'deck_l': (1
 
 
 class Kit:
-    def __init__(self, name, out, **style):
+    def __init__(self, kit, out, **style):
         unknown = set(style) - set(STYLE)
         assert not unknown, unknown
-        self.name, self.out, self.style, self.parts = name, out, {**STYLE, **style}, {}
+        self.name, self.out, self.style, self.parts = kit, out, {**STYLE, **style}, {}
         self.own = style
 
     def save(self, name, sheet, **k):
