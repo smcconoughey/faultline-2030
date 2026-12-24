@@ -1584,6 +1584,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
         if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
             m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
+            // In flames, as `hurt` has it, and lighting the road it drives on.
+            if dark && !building && !ship && !airborne && hpk < 0.2 {
+                scene.fire(u64::from(e.id) << 2 | 2, Vec3::new(x, y, z), 0.6, 0.8, time);
+            }
         }
         let ring = if building { def.map_or(2.0, |d| { let (w, l) = cat::halves(d); w.max(l) }) * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
         let mid = Vec3::new(x, y + top * 0.45, z);
@@ -1902,6 +1906,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let heat = m.world.fx.heat_plumes(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     if dark {
+        // The bulbs of the bases' masts and gates; what they light is in night.rs.
+        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
+            let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };
+            let mut p = at.transform_point3(p);
+            p.y += ground(g, p.x, p.z);
+            m.world.fx.dot(p, [1.0 * k, 0.84 * k, 0.58 * k], 0.7);
+            m.world.fx.dot(p, [0.12 * k, 0.1 * k, 0.065 * k], 3.4);
+        }
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
     }
     let painter = ui.painter_at(rect);
