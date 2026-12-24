@@ -895,7 +895,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.tint = [1.0, 1.0, 1.0, 0.0];
         let mut earth = inst;
         earth.tint = [m.world.dig_soil[0] * 2.2, m.world.dig_soil[1] * 2.2, m.world.dig_soil[2] * 2.2, 0.0];
-        let mut digs: Vec<crate::digs::Dig> = m.world.works.values().flatten().cloned().collect();
+        // Not what has gone back into hiding, a mine above all.
+        let hid = |id: &EntityId| g.entities.get(id).is_some_and(|e| g.players.get(e.owner).is_none_or(|p| p.team != team) && !m.sees_all() && g.hidden(team, e));
+        let mut digs: Vec<crate::digs::Dig> = m.world.works.iter().filter(|(id, _)| !hid(id)).filter_map(|(_, d)| d.clone()).collect();
         for t in &g.trenches {
             let stage = t.stage() as u8;
             let (cx, cz) = t.centre();
@@ -919,6 +921,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             if stage > 0 && slots.len() > 1 {
                 // Clear of the numbers buildings go by.
+                if stage > 3 && belt.len() > 1 {
+                    digs.push(crate::digs::Dig { id: t.id | 1 << 30, what: crate::digs::What::Belt, stage: 1, at: belt, front });
+                }
                 digs.push(crate::digs::Dig { id: t.id | 1 << 31, what: crate::digs::What::Trench, stage, at: slots, front });
             }
         }
