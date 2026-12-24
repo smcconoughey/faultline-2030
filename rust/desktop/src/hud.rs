@@ -1078,7 +1078,7 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
     let st = &m.me_player().strain;
     if st.band > 0 {
         let c = theme::sig([0xd8c060, 0xf0a040, 0xf05545][usize::from(st.band.clamp(1, 3)) - 1]);
-        side.push(txt(&format!("−${}/min", theme::thousands(st.per_min)), font(W::Semi, 11.0), c));
+        side.push(txt(&format!("−${}/min", theme::thousands(st.per_min)), font(W::Semi, 9.0), c));
     }
     let sw = side.iter().map(|t| t.size(&ctx).x).fold(0.0, f32::max);
     if let Some(cash) = g.text.first() {
@@ -1087,10 +1087,9 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
         let w = big.size(&ctx).x;
         let x = r.left() + (r.width() - w - if sw > 0.0 { sw + 9.0 } else { 0.0 }) / 2.0;
         big.paint(p, pos2(x, r.center().y), Align2::LEFT_CENTER);
-        let step = r.height() * 0.44;
         for (i, t) in side.iter().enumerate() {
-            let y = r.center().y + (i as f32 - (side.len() as f32 - 1.0) / 2.0) * step;
-            t.paint(p, pos2(x + w + 9.0, y), Align2::LEFT_CENTER);
+            let y = if side.len() < 2 { 0.0 } else { [-0.21, 0.27][i.min(1)] };
+            t.paint(p, pos2(x + w + 9.0, r.center().y + y * r.height()), Align2::LEFT_CENTER);
         }
     }
     if ui.interact(r.expand(4.0), ui.scope_id().with(("gauge", g.id)), Sense::click()).hovered() {
@@ -1362,7 +1361,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         let c = if waiting { theme::gold() } else if none { dim } else { tx };
         let name = if waiting { format!("{label} {builders}") } else { label.to_owned() };
         let key = keys::cap(action).unwrap_or_default();
-        let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.35 } else { 11.0 } };
+        let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.32 } else { 11.0 } };
         theme::fit_line(txt(&name, font(W::Bold, 11.0), c), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, ky), Align2::CENTER_CENTER);
         // The key by name: a lone "." or "`" is hard to make out.
         let named = match key.as_str() {
@@ -1370,7 +1369,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
             "`" => "~ `",
             k => k,
         };
-        theme::fit_line(txt(named, font(if rig.is_some() { W::Semi } else { W::Mono }, 9.0), dim), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, r.bottom() - if rig.is_some() { h * 0.26 } else { 9.0 }), Align2::CENTER_CENTER);
+        theme::fit_line(txt(named, font(if rig.is_some() { W::Semi } else { W::Mono }, 9.0), dim), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, r.bottom() - if rig.is_some() { h * 0.25 } else { 9.0 }), Align2::CENTER_CENTER);
         if hov {
             let more = match id {
                 "idle" if builders > 0 => format!(" {builders} waiting now."),

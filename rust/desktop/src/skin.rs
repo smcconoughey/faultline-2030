@@ -666,6 +666,13 @@ impl Skin {
             let th = t.size(&ctx).y - if two { 3.0 } else { 0.0 };
             t.paint(p, pos2(inner.center().x, inner.bottom() - th / 2.0 - 1.0), Align2::CENTER_CENTER);
             let room = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - th - 1.0));
+            if b.sub.is_some() {
+                // What is bought sits in a pressed seat, as the photographs do.
+                let seat = room.shrink2(Vec2::new(1.0, 0.5));
+                p.rect_filled(seat, 3.0, hexa(0x00000046));
+                p.rect_filled(Rect::from_min_size(seat.min + Vec2::new(2.0, 0.0), Vec2::new(seat.width() - 4.0, 1.5)), 0.0, hexa(0x00000058));
+                p.rect_filled(Rect::from_min_size(seat.left_bottom() + Vec2::new(2.0, -1.0), Vec2::new(seat.width() - 4.0, 1.0)), 0.0, hexa(0xffffff20));
+            }
             if let Some(tex) = b.icon.and_then(|n| art.icons.icon(&ctx, n)) {
                 let s = room.height().min(30.0 * k) * if hov { 1.1 } else { 1.0 };
                 let x = if b.sub.is_some() { room.center().x - s * 0.55 } else { room.center().x };
@@ -710,7 +717,7 @@ impl Skin {
             theme::cover_zoom(&clip, r.translate(sunk), 0.0, &tex, if hov { 1.07 } else { 1.0 }, Color32::from_gray(if st.locked { 140 } else if down { 185 } else { 255 }));
         }
         if !st.locked && !st.ready {
-            crate::hud::pie(&clip, r, 0.0, st.frac, hexa(0x0000008c), Color32::TRANSPARENT);
+            crate::hud::pie(&clip, r, 0.0, st.frac, hexa(0x00000052), Color32::TRANSPARENT);
         }
         let c = if st.ready && !st.armed { theme::gold() } else if st.locked { theme::dim() } else { theme::tx() };
         let top = self.name(p, r, name, c);
