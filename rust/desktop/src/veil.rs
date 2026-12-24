@@ -29,7 +29,7 @@ pub struct Veil {
     /// The map's own that nobody can enter: silos, tanks, stacks.
     fixed: Vec<Wall>,
     map: String,
-    /// Heights of the civilian models, whose own `top` is a stand-in.
+    /// How high the roofs of a building stand.
     roofs: HashMap<usize, f32>,
     crowns: HashMap<(i32, i32), Vec<Crown>>,
 }

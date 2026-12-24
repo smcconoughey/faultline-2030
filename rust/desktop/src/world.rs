@@ -1462,7 +1462,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             scene.camps.push(crate::near::Camp { id: u64::from(e.id), at: base, fit: fit.clone() });
         }
         if building && e.construction.is_none() {
-            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
+            let roof = m.world.veil.roof(models, mi) * scale;
+            m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), roof);
         }
         // How far any of it moved since the last frame, in ground units.
         let now = [x + jx, y, z + jz, rot, turret];
