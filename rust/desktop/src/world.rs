@@ -2223,7 +2223,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    // Where the selected units are headed: a faint line to each goal.
+    // Where the selected units are headed: a faint line to each goal, and
+    // one for all of a big group that go the same way.
     if !m.spectate {
         let dashed = |painter: &egui::Painter, a: Pos2, b: Pos2, c: Color32| {
             if (b - a).length() < 12.0 {
@@ -2234,6 +2235,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
             painter.circle_filled(b, 3.0, c);
         };
+        let mut ways: Vec<(Vec3, Vec3, f32, Color32)> = Vec::new();
         for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
             let Some(e) = g.entities.get(&mk.id) else { continue };
             let (goal, c) = match &e.order {
@@ -2248,13 +2250,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             };
             let (gx, gz) = (goal.0 as f32 / 1000.0, goal.1 as f32 / 1000.0);
             let gy = if is_ship(e) { 0.0 } else { ground(g, gx, gz) };
-            let (Some(a), Some(b)) = (
-                camera.project(Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2)),
-                camera.project(Vec3::new(gx, gy + 0.3, gz)),
-            ) else {
-                continue;
-            };
-            dashed(&painter, a, b, theme::alpha(c, 0.45));
+            let (a, b) = (Vec3::new(mk.world.0, mk.world.1 + 0.3, mk.world.2), Vec3::new(gx, gy + 0.3, gz));
+            match ways.iter_mut().find(|w| crowd && w.3 == c && w.0.distance(a * w.2) < 30.0 * w.2 && w.1.distance(b * w.2) < 25.0 * w.2) {
+                Some(w) => *w = (w.0 + a, w.1 + b, w.2 + 1.0, c),
+                None => ways.push((a, b, 1.0, c)),
+            }
+        }
+        for (a, b, n, c) in ways {
+            if let (Some(a), Some(b)) = (camera.project(a / n), camera.project(b / n)) {
+                dashed(&painter, a, b, theme::alpha(c, 0.45));
+            }
         }
         // Builders: the queued sites, in order, numbered.
         for mk in marks.iter().filter(|mk| sel.contains(&mk.id) && mk.owner == me && !mk.building) {
