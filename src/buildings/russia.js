@@ -1,8 +1,9 @@
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
-import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
+import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
 import { s400 } from './s400.js';
-import { hi, raw, batter, fin, crest, hill, boulder, missile, carrier, grid, pipe, tooth, smooth, vn, stand, PADS } from './eastkit.js';
+import { russiaBase } from './airfields.js';
+import { hi, raw, batter, fin, crest, hill, boulder, missile, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
 import { yars, krona, YARS_MID, KRONA_MID } from './yars.js';
 import { don2n } from './don2n.js';
 import { carry, t55 } from './guns.js';
@@ -103,38 +104,7 @@ export const RUSSIA = {
     heating(b, [[-5.55, G + .5, .6], [-5.55, G + .5, 5.4]], .12); P(b, -4.6, 4.6, 0, () => { for (let i = 0; i < 4; i++) b.box(1.5, .09, 1.6, (i % 2) * .08, .1 + i * .12, (i % 3) * .06, i % 2 ? RUS : STL); });
     P(b, 5.6, 5.5, -2.3, () => light(b, 4.4)); b.meta.h = 7; b.meta.smoke = [[-4.85, G + 9, -4.75], [-4.85, G + 7.4, -3.35]];
   },
-  airfield(b) {
-    const y = G + .09;
-    /* runway of hexagonal concrete slabs */
-    b.box(5.0, .05, 15.6, -5.3, G + .02, 0, RC3, { rough: .95 }); const r = .84, dx = r * 1.5, dz = r * Math.sqrt(3); for (let i = 0; i < 4; i++) for (let j = 0; j < 10; j++) b.cyl(r - .03, .05, -7.2 + i * dx, G + .055, -6.92 + (j + (i % 2) / 2) * dz, (i * 5 + j * 3) % 4 ? RP : RC, { seg: 6, ry: HP, rough: .95 });
-    for (const s of [-1, 1]) b.box(.26, .1, 15.6, -5.3 + s * 2.55, G + .05, 0, RC2); for (let i = 0; i < 5; i++) b.box(.24, .02, 1.5, -5.3, y, -5.2 + i * 2.6, WHT, { bevel: 0 }); for (const e of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.34, .02, 1.1, -5.3 + (i - 2.5) * .7, y, e * 7.0, WHT, { bevel: 0 });
-    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) b.box(.14, .16, .14, -5.3 + s * 2.55, G + .16, -7 + i * 2.8, lamp(s > 0 ? 0x60a0ff : 0xfff0c0));
-    /* apron and the stands the jets use */
-    b.box(6.9, .05, 15.6, 1.1, G + .025, 0, YARD, { rough: .9 }); for (let i = 0; i < 6; i++) b.box(6.9, .012, .05, 1.1, G + .055, -6.4 + i * 2.55, RC3, { bevel: 0 }); b.box(.12, .02, 15.4, -2.15, y - .02, 0, YEL, { bevel: 0 });
-    b.meta.slots = []; for (const [px, pz] of PADS) { b.lathe([[1.35, 0], [1.58, 0], [1.58, .02], [1.35, .02]], px, G + .055, pz, 't', { axis: 'y', seg: 20 }); b.box(px + 2.1, .02, .1, (px - 2.1) / 2, y - .02, pz, YEL, { bevel: 0 }); b.meta.slots.push([px, pz, -HP]); }
-    /* hardened shelters: ribbed concrete arches with sliding steel doors, open to the apron */
-    for (const [z, k] of [[-5.45, 0], [-.95, 1]]) P(b, 6.15, z, 0, () => {
-      const w = 4.3, h = 2.9, L = 3.3; shell(b, w, h, .42, L, RC, { rough: .93 }); for (const x of [-1.0, 0, 1.0]) spanel(b, w, h, .24, x, RC2, 0, PI, .14); spanel(b, w, h, .72, -.5, 't', .5, PI - .5, .05); spanel(b, w + .1, h, .5, -1.5, RC2, 0, PI, .2);
-      b.ext(arc(w - .5, h - .3, 12), .2, L / 2 - .1, 0, 0, RC3, { bevel: 0, crease: .9 }); b.box(L, .03, w - .9, 0, .02, 0, 0x26282a); for (let q = 1; q < 6; q++) { const a = q * PI / 6; b.box(.12, .06, .2, -.9, Math.sin(a) * (h - .5), Math.cos(a) * (w / 2 - .5), lamp(0xffd890)); }
-      for (const s of [-1, 1]) { b.at(-1.86, 0, s * (k ? 1.45 : 1.85), -HP, () => { b.box(1.05, 2.0, .2, 0, 1.0, 0, 'p'); for (const q of [.4, 1.0, 1.6]) b.box(1.05, .1, .08, 0, q, .13, STL2, { bevel: 0 }); }); } b.box(.16, .1, w + .5, -1.86, .05, 0, 'm'); b.box(.2, .16, w + .6, -1.8, 2.12, 0, STL2);
-      b.at(.4, h - .02, 0, 0, () => { b.cyl(.2, .5, 0, .2, 0, STL, { seg: 8 }); b.cyl(.3, .12, 0, .48, 0, STL2, { seg: 8 }); });
-    });
-    for (const z of [1.75, -3.25]) P(b, 6.2, z, 0, () => b.ext([[-.35, 0], [.35, 0], [.16, 1.5], [-.16, 1.5]], 3.0, 0, 0, 0, RC2, { bevel: .03 }));
-    /* control tower: battered shaft flaring into a canted cab, twin-reflector radar on top */
-    const tx = 6.2, tz = 4.6; P(b, tx, tz, 0, () => {
-      batter(b, 2.6, 2.4, 1.4, .3, .25, 0, 0, 0, RC2); batter(b, 1.9, 1.8, 2.7, .22, .2, 0, 1.4, 0, RC); batter(b, 1.5, 1.4, .8, -.55, -.55, 0, 4.1, 0, RC); b.box(2.8, .16, 2.7, 0, 4.95, 0, RC2); batter(b, 2.4, 2.3, .85, -.24, -.24, 0, 5.02, 0, GL, { rough: .08, metal: .9 }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(b, [sx * 1.2, 5.02, sz * 1.15], [sx * 1.44, 5.88, sz * 1.39], .07, RC2, 4); for (const q of [-.45, .45]) for (const s of [-1, 1]) { rod(b, [q, 5.02, s * 1.17], [q * 1.15, 5.88, s * 1.41], .04, RC2, 4); rod(b, [s * 1.22, 5.02, q], [s * 1.46, 5.88, q * 1.15], .04, RC2, 4); }
-      b.box(3.3, .24, 3.2, 0, 6.0, 0, RC2); b.box(2.9, .06, 2.8, 0, 6.14, 0, 't'); for (let i = 0; i < 3; i++) b.box(.34, .6, .05, 0, 1.9 + i * .85, .82 - i * .06, GL); b.at(0, 0, 1.2, 0, () => mdoor(b, .7, 1.2, STL2)); b.at(-.92, 1.4, 0, -HP, () => ladder(b, 3.4));
-    });
-    const ry = G + 6.17; b.part('radar', [tx, ry, tz]); hi(b, tx, ry, tz, 0, () => {
-      b.cyl(.2, .5, 0, .25, 0, STL, { seg: 8 }); b.box(.7, .4, .5, 0, .6, 0, STL2);
-      for (const s of [1, -1]) b.at(0, .75, 0, s > 0 ? 0 : PI, () => { const st = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1, z = -.4 * u * u; st.push({ at: u * 1.5, pts: [[z - .03, 0], [z + .04, 0], [z + .3, .8], [z + .22, .8]] }); } b.loft(st, 0, s > 0 ? .1 : .3, .35, s > 0 ? RUS : 0xa9adaa, { axis: 'x', crease: 1.2 }); rod(b, [0, .1, .3], [0, .3, 1.35], .035, 'm', 4); b.box(.4, .1, .12, 0, .34, 1.35, 'm'); });
-    }); b.part('body');
-    /* flag, fuel bowser, drums, sock */
-    P(b, 4.5, 7.6, 0, () => flag(b, 4.8, 1.3));
-    P(b, 5.2, 6.72, HP, () => { carrier(b, 3.4, 'p', { axles: 3, w: 1.2 }); b.cyl(.44, 1.9, 0, 1.42, -.6, RP, { rx: HP, seg: 12 }); b.cyl(.45, .3, 0, 1.42, -.6, 't', { rx: HP, seg: 12 }); }); P(b, 7.4, 2.7, 0, () => { drum(b, 0, 0, RUS); drum(b, -.62, .05, RUS); });
-    b.part('sock', [7.6, G + 3.2, 7.4]); b.lathe([[.24, 0], [.2, .4], [.16, .8], [.12, 1.2]], 7.6, G + 3.2, 6.1, 0xff7a20, { seg: 8 }); b.part('body'); b.cyl(.04, 3.2, 7.6, G + 1.6, 7.3, 'm', { seg: 4 });
-    b.meta.h = 7; b.meta.flat = true;
-  },
+  airfield: russiaBase,
   power(b) {
     /* one great stained cooling tower on splayed legs, turbine hall and switchyard at its feet */
     const cx = -1.55, cz = -1.5, H = 6.6, rad = t => 1.28 + .98 * Math.pow(Math.abs(t - .74) / .74, 1.9) * (t < .74 ? 1 : 1.6);

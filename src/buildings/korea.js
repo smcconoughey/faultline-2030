@@ -1,10 +1,11 @@
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
-import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, ASPH, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
-import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand, PADS } from './eastkit.js';
+import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
+import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
 import { chunk } from '../units/east_kit.js';
 import { carry, m46 } from './guns.js';
 import { pongae5, PONGAE_TOP } from './pongae5.js';
+import { koreaBase } from './airfields.js';
 import { hs14, HS14_MID } from './hs14.js';
 
 /* pastel stucco, glazed green tile, granite, old brick, and the hills it is all dug into */
@@ -78,27 +79,7 @@ export const KOREA = {
     P(b, -5.2, 4.9, 0, () => horns(b, 4.4)); P(b, -.8, 4.9, .1, () => { for (let r = 0; r < 2; r++) for (let i = 0; i < 4 - r; i++) b.cyl(.13, 2.0, (i - (3 - r) / 2) * .28, .14 + r * .24, 0, 'd', { rx: HP, seg: 7, metal: .6 }); });
     b.meta.h = 7; b.meta.smoke = [[-3.6, G + 8.8, -3.3], [-1.9, G + 7.8, -4.1]];
   },
-  airfield(b) {
-    /* runway driven into a hillside, second hangar tunnel off the apron, tiled control tower on the ridge */
-    const y = G + .08, zr = -3.6, hf = (x, z) => Math.max(5.9 * bump(x, z, -7.9, -2.2, -7.9, zr + .7, .7, .5), 5.4 * bump(x, z, 4.5, 7.9, -7.9, 3.7, .9), 1.5 * bump(x, z, -4, 6, -7.85, -7.0, .5)) * (.8 + .4 * vn(x * .55 + 5, z * .55 + 2));
-    const hx = 5.2, hz = -1.9; hill(b, -7.85, -7.85, 7.85, 3.6, hf, { st: .45, rug: .35, cut: (x, z, h) => (z > zr - 3.3 && h < 4.5 && Math.abs(x + 5.1) < 2.15) || (x < hx + 2.1 && Math.abs(z - hz) < 2.05 && h < 3.9) });
-    P(b, -5.1, zr + .2, 0, () => { portal(b, 4.2, 3.2, 3.6, { col: OCON, cap: OCON2, open: 1.62, door: 0x5c6348, jamb: 1.2, head: 1.0, t: .9 }); b.box(4.4, .5, .08, 0, 3.75, .5, KRED); });
-    P(b, hx, hz, -HP, () => { portal(b, 3.4, 2.6, 2.3, { col: OCON, cap: OCON2, open: 2.95, door: 0x5c6348, jamb: 1.0, head: .8 }); b.box(3.6, .3, .08, 0, 3.0, .4, 't'); });
-    /* patched asphalt strip, grass verge */
-    b.box(4.6, .06, 11.2, -5.1, G + .03, 2.1, ASPH, { rough: .9 }); for (let i = 0; i < 5; i++) b.box(.22, .02, 1.3, -5.1, y, -2.6 + i * 2.2, WHT, { bevel: 0 }); for (let i = 0; i < 6; i++) b.box(.32, .02, 1.0, -5.1 + (i - 2.5) * .68, y, 7.1, WHT, { bevel: 0 }); for (const [x, z, w, d] of [[-5.9, .6, 1.3, 1.8], [-4.2, 3.7, 1.1, 1.4], [-6.0, 5.2, .9, 1.2]]) b.box(w, .015, d, x, G + .068, z, 0x55534c, { bevel: 0 });
-    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) b.box(.16, .18, .16, -5.1 + s * 2.45, G + .1, -2.4 + i * 2.4, lamp(s > 0 ? 0xff9a50 : 0xfff0c0)); for (const s of [-1, 1]) b.box(.3, .06, 11.2, -5.1 + s * 2.65, G + .03, 2.1, OCON2, { bevel: 0 });
-    /* apron of old concrete with the four stands */
-    b.box(6.7, .05, 14.6, 1.1, G + .025, .55, OCON2, { rough: .95 }); for (let i = 0; i < 6; i++) b.box(6.7, .012, .06, 1.1, G + .055, -5.2 + i * 2.4, 0x5d584c, { bevel: 0 }); b.box(.12, .02, 14, -2.05, y - .02, .4, YEL, { bevel: 0 });
-    b.meta.slots = []; for (const [px, pz] of PADS) { b.lathe([[1.35, 0], [1.6, 0], [1.6, .02], [1.35, .02]], px, G + .055, pz, 't', { axis: 'y', seg: 20 }); b.meta.slots.push([px, pz, -HP]); }
-    /* control tower: stucco shaft, glazed cab, small tiled roof */
-    const tx = 6.3, tz = 5.5; P(b, tx, tz, 0, () => { b.box(2.6, 1.9, 3.0, 0, .95, 0, MINT); b.box(2.7, .16, 3.1, 0, 1.95, 0, TRIM); b.box(2.5, .05, 2.9, 0, 2.05, 0, 't', { rough: .8 }); b.at(0, 0, 1.5, 0, () => { mdoor(b, .7, 1.4, DOOR); for (const q of [-.85, .85]) b.box(.5, .7, .05, q, 1.1, .03, WARM, { bevel: 0 }); }); b.at(-1.3, 0, 0, -HP, () => grid(b, 3, 1, .9, 1, 1.15, .5, .7, { frame: TRIM, mull: 1, lit: 6 })); b.box(1.5, 3.0, 1.5, 0, 3.4, -.3, CREAM); for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(.2, 3.0, .2, s * .68, 3.4, -.3 + t * .68, TRIM); b.box(2.1, .16, 2.1, 0, 4.95, -.3, TRIM); b.box(1.7, .8, 1.7, 0, 5.4, -.3, GL); for (const s of [-1, 1]) for (const t of [-1, 0, 1]) { b.box(.1, .8, .1, s * .82, 5.4, -.3 + t * .82, TRIM); if (t === 0) b.box(.1, .8, .1, 0, 5.4, -.3 + s * .82, TRIM); } });
-    b.at(tx - 1.05, G + 2.07, tz + 1.25, 0, () => flag(b, 2.8, 1.15)); hi(b, tx, G + 5.85, tz - .3, 0, () => hipRoof(b, 2.7, 2.7, .95, .2, TILE, { ridge: RIDGE, lift: .28, step: .3 }));
-    b.part('radar', [6.2, G + 4.5, -5.6]); hi(b, 6.2, G + 4.5, -5.6, 0, () => { b.cyl(.1, 1.0, 0, .5, 0, 'd', { seg: 6 }); b.box(.4, .3, .4, 0, .9, 0, OLDI); for (let j = 0; j < 2; j++) { b.box(2.6, .05, .05, 0, 1.15 + j * .55, .1, 'd'); for (let i = 0; i < 6; i++) { const x = -1.2 + i * .48; b.box(.04, .04, .7, x, 1.15 + j * .55, .4, 'm', { bevel: 0 }); for (const z of [.25, .5, .72]) b.box(.03, .4, .03, x, 1.15 + j * .55, z, 'm', { bevel: 0 }); } } b.box(.05, .7, .05, 0, 1.4, .1, 'd'); }); b.part('body'); P(b, 6.2, -5.6, 0, () => b.cyl(.6, 4.5, 0, 2.2, 0, OCON2, { seg: 8 }));
-    P(b, 7.3, 7.2, .4, () => horns(b, 3.8)); for (const [x, z, h] of [[-3.4, -6.4, 1.5], [-6.6, -5.0, 1.7], [6.9, -3.6, 1.6], [6.6, .6, 1.5], [7.0, 2.1, 1.2], [5.6, -7.0, 1.3], [-5.0, -6.8, 1.4]]) pine(b, x, G + hf(x, z) - .1, z, h); for (const [x, z, r] of [[-2.5, -3.0, .35], [4.5, 3.6, .36], [4.6, -4.6, .3]]) boulder(b, x, G, z, r);
-    P(b, 5.2, 3.2, .3, () => { drum(b, 0, 0, OLDI); drum(b, .62, .1, OLV); });
-    b.part('sock', [4.3, G + 3.0, 7.4]); b.lathe([[.24, 0], [.2, .4], [.16, .8], [.12, 1.2]], 4.3, G + 3.0, 6.2, 0xff7a20, { seg: 8 }); b.part('body'); b.cyl(.04, 3.0, 4.3, G + 1.5, 7.4, 'm', { seg: 4 });
-    b.meta.h = 7; b.meta.flat = true;
-  },
+  airfield: koreaBase,
   power(b) {
     /* three bottle kilns of old brick over a tiled boiler hall, coal and spent boilers in the yard */
     const kiln = (x, z, h, r) => P(b, x, z, 0, () => { b.lathe([[r, 0], [r * 1.06, h * .14], [r * 1.02, h * .3], [r * .74, h * .5], [r * .5, h * .66], [r * .44, h * .92], [r * .56, h * .94], [r * .56, h * .99], [r * .46, h], [r * .34, h], [r * .34, h * .9]], 0, 0, 0, BRK, { axis: 'y', seg: 18, rough: .95, crease: .8 }); b.cyl(r * .35, .03, 0, h * .93, 0, 'k', { seg: 12 }); for (const t of [.16, .32, .5, .7]) { const q = t < .3 ? 1.06 : t < .4 ? 1.0 : t < .6 ? .74 : .5; b.cyl(r * q + .03, .1, 0, h * t, 0, 'd', { seg: 18 }); } b.cyl(r * .575, .32, 0, h * .85, 0, KRED, { seg: 16, rt: 1 }); });
