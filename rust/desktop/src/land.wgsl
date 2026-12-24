@@ -13,9 +13,14 @@ fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4
   let bend = textureSampleLevel(t_noise, s_rep, p * 0.037 + seed * 0.21, 0.0).rg - 0.5;
   let q = vec2(p.x * cos(ga) - p.y * sin(ga), p.x * sin(ga) + p.y * cos(ga)) * cells + seed * 17.3 + bend * 2.2;
   let id = floor(q);
+  let r3 = h31(vec3(id, seed + 8.1));
+  let far = smoothstep(0.3, 0.75, px * cells);
+  // Most places have no leaf.
+  if (far <= 0.0 && r3 * 0.999 > amount) {
+    return vec4(0.0);
+  }
   let r1 = h31(vec3(id, seed));
   let r2 = h31(vec3(id, seed + 3.7));
-  let r3 = h31(vec3(id, seed + 8.1));
   let f = fract(q) - 0.5 - (vec2(r2, h31(vec3(id, seed + 5.3))) - 0.5) * 0.3;
   let a = r1 * 6.2832;
   let u = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
@@ -26,7 +31,6 @@ fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4
   c = mix(c, (g.leaf_a.rgb + g.leaf_b.rgb) * 0.28 + vec3(0.05, 0.02, 0.0), step(0.72, r3));
   c = c * (0.6 + 0.7 * r1) * rib;
   let here = step(r3 * 0.999, amount);
-  let far = smoothstep(0.3, 0.75, px * cells);
   let flat_c = mix(g.leaf_a.rgb, g.leaf_b.rgb, 0.5) * 0.85;
   return vec4(mix(c, flat_c, far), mix(shape * here, amount * 0.5, far));
 }
@@ -50,6 +54,15 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
   let b = textureSampleGrad(t_noise, s_rep, vec2(along - t * 11.0, across + 37.0) * s2, da * s2, db * s2).g;
   let c = textureSampleGrad(t_noise, s_rep, vec2(along - t * 4.0, across - 11.0) * 0.006, da * 0.006, db * 0.006).b;
   return smoothstep(0.5, 0.86, a * 0.6 + b * 0.4 + (c - 0.5) * 0.5);
+}
+
+// The veins only where a gust passes.
+fn blown(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+  let k = gust_at(p);
+  if (k <= 0.0) {
+    return 0.0;
+  }
+  return drift_veins(p, dx, dy) * k;
 }
 
 struct Ground {
@@ -158,12 +171,12 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   } else if (kind < 4.5) {
     let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
     o.col = mix(o.col, vec3(0.18, 0.18, 0.19), fall);
-    let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry;
+    let veins = blown(p, dx, dy) * amt * dry;
     o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
     o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
     o.col = mix(o.col, o.col * vec3(1.22, 1.16, 1.08) + vec3(0.025), worn * 0.4);
   } else {
-    let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
+    let veins = blown(p, dx, dy) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
     o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
     o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.45);
