@@ -117,7 +117,6 @@ pub enum Under {
     Rough,
     Mown,
     Corn,
-    Plough,
     Clover,
 }
 
@@ -204,7 +203,7 @@ impl Country {
                     continue;
                 }
                 let k = hash(i as f32, row as f32, 945);
-                let under = if woods > 5 || k < 0.16 { Under::Rough } else if k < 0.42 { Under::Mown } else if k < 0.62 { Under::Corn } else if k < 0.78 { Under::Plough } else { Under::Clover };
+                let under = if woods > 5 || k < 0.16 { Under::Rough } else if k < 0.42 { Under::Mown } else if k < 0.62 { Under::Corn } else { Under::Clover };
                 me.plots.insert((i, row), under);
             }
         }
