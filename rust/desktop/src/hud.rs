@@ -735,7 +735,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     let acc = rig.map_or(acc, |(s, _)| s.style.name);
     let mut tip = None;
     if let Some((s, l)) = rig {
-        for (i, r) in s.blocks(l, screen).into_iter().enumerate() {
+        let at = ui.input(|i| i.pointer.latest_pos());
+        for (i, r) in s.blocks(l, screen, at).into_iter().enumerate() {
             ui.interact(r, ui.scope_id().with(("console", i)), Sense::click_and_drag());
             m.hud.panels.push(r);
         }
@@ -1065,7 +1066,7 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
         let Some(g) = g else { continue };
         // Slower building takes the place of the name: the name is the lesser news.
         if let (Some(name), Some(value), Some(bar)) = (g.text.get(2).or(g.label.as_ref()), g.text.first(), g.bar) {
-            s.meter(p, r, g.id, name, value, bar);
+            s.meter(p, r, g.id, name, value, bar, g.id == "power" && m.me_player().low_power);
         }
         if ui.interact(r.expand(4.0), ui.scope_id().with(("gauge", g.id)), Sense::click()).hovered() {
             *tip = Some((r, g.tip));

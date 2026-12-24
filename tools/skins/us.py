@@ -16,6 +16,7 @@ INK, CHALK = 0x1b1a17, 0xd9d3bf
 LIP = STYLE['lip'][0]  # room over the deck for its grab rails
 PAINT = Mat(0x474a44, 0.0, 0.42, 0.35, dirt=0.8)
 BLANK = Mat(0x3b3f38, 0.0, 0.3, 0.8)
+LIT = Mat(0xd6a032, 0.35, 0.5, 0.0)
 kit = Kit('us', sys.argv[1] if len(sys.argv) > 1 else '.')
 save, keep = kit.save, kit.keep
 
@@ -25,6 +26,13 @@ def plug(s, x, y, dx, dy, r=7.0, n=13, z=3.0):
     at = lambda t: (x + dx * t, y + dy * t)
     s.tube([at(0), at(n)], r, z, STEEL)
     s.tube([at(n * .22), at(n * .62)], r + 1.3, z, DARK, ribs=1, every=1.5, depth=0.35)
+
+
+def pressed(name, s, **k):
+    """A face pushed in: dark, and darkest under the edges it went below."""
+    rgb, a = s.render(**k)
+    rgb = rgb * (1 - 0.62 * np.exp(-np.clip(np.minimum(s.x - 2, (s.y - 2) * 0.8), 0, None) / 4))[..., None]
+    keep(name, rgb * 0.18 / (rgb.mean(2)[a > 0.9]).mean(), a)
 
 
 def handle(s, x0, x1, y, top):
@@ -176,15 +184,18 @@ def build():
     save('rack', s)
 
     # ---- rims round pictures: at rest, lit, pressed in; cut from the corners inward ----
-    for name, z0, z1, m in (('rim', 0, 5.5, STEEL), ('rim_on', 0, 5.5, BRASS), ('rim_in', 3, -1.5, STEEL)):
+    for name, z0, z1, m, thick in (('rim', 0, 5.5, STEEL, 0), ('rim_on', 0, 5.5, LIT, 1), ('rim_in', 3, -1.5, STEEL, 0)):
         w, h = 164, 134
         s = Sheet(w, h, 61)
         s.slab(s.rect(0.5, 0.5, w - .5, h - .5, 4), z0, z1, 3.0 if z1 < 0 else 2.2, m)
-        s.slab(s.rect(3.8, 3.8, w - 3.8, h - 3.8, 2), z1, z1 - 3.5, 1.4, DARK)
-        rgb, a = s.render(wear=0.6, dirt=0.7, light=1.12 if z1 > 0 else 0.92)
+        s.slab(s.rect(3.8 + thick, 3.8 + thick, w - 3.8 - thick, h - 3.8 - thick, 2), z1, z1 - 3.5, 1.4, DARK)
+        rgb, a = s.render(wear=0.25 if thick else 0.6, dirt=0.3 if thick else 0.7, light=1.12 if z1 > 0 else 0.92)
         # The rim's own shadow on the picture under it.
-        hole = 1 - np.clip(s.rect(4.4, 4.4, w - 4.4, h - 4.4, 1.6) * S + 0.5, 0, 1)
-        d = np.minimum(np.minimum(s.x - 4.4, w - 4.4 - s.x) * 1.4, np.minimum((s.y - 4.4) * (0.8 if z1 > 0 else 0.4), (h - 4.4 - s.y) * 2))
+        i = 4.4 + thick
+        hole = 1 - np.clip(s.rect(i, i, w - i, h - i, 1.6) * S + 0.5, 0, 1)
+        if thick:
+            rgb *= 0.54 / rgb.mean(2)[(a > 0.9) & (hole < 0.1)].mean()
+        d = np.minimum(np.minimum(s.x - i, w - i - s.x) * 1.4, np.minimum((s.y - i) * (0.8 if z1 > 0 else 0.4), (h - i - s.y) * 2))
         dim = 0.62 * np.exp(-np.clip(d, 0, None) / 1.8)
         keep(name, rgb * (1 - hole[..., None]), a * (1 - hole) + dim * hole)
 
@@ -198,7 +209,7 @@ def build():
         if z > 0:
             s.H -= 1.1 * np.clip(-up / 22, 0, 1)
         s.rub(w / 2, h / 2, w * .3, h * .3, 0.10)
-        save(name, s, wear=0.62, dirt=0.8)
+        (save if z > 0 else pressed)(name, s, wear=0.62, dirt=0.8)
     for i, name in enumerate(('blank', 'blank_b')):
         w, h = 116, 72
         s = Sheet(w, h, 87 + i)
@@ -212,7 +223,7 @@ def build():
         s = Sheet(w, h, 82)
         s.slab(s.rect(0.5, 0.5, w - .5, h - .5, 4), 0, 0.5, 1, HOLE)
         s.slab(s.rect(1.8, 1.8, w - 1.8, h - 1.8, 3.5), 0, z, 3.6, PAINT)
-        save(name, s, wear=0.55, dirt=0.7)
+        (save if z > 0 else pressed)(name, s, wear=0.55, dirt=0.7)
     w, h = 760, 40
     s = Sheet(w, h, 71)
     s.slab(s.nick(s.rect(1, 1, w - 1, h - 1, 6), w - 90, h, 9, 2), 0, 11, 4.2, TAN)

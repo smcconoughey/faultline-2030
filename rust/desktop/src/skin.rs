@@ -186,8 +186,7 @@ pub struct Skin {
     pub k: f32,
     ppp: f32,
     parts: HashMap<String, Part>,
-    /// The soft shadows of the parts with an outline of their own.
-    shades: HashMap<String, (egui::TextureHandle, Vec2)>,
+    outlines: HashMap<String, Outline>,
     scan: egui::TextureHandle,
 }
 
@@ -241,28 +240,44 @@ pub fn current(ctx: &egui::Context, m: &mut Match) -> Option<Arc<Skin>> {
 /// How far a shadow reaches past its part, in points.
 const SHADE: f32 = 20.0;
 
-/// The outline of a part, blurred, at a quarter of the size it is drawn, and
-/// what it measures in points.
-fn shade(cut: &image::RgbaImage) -> (egui::ColorImage, Vec2) {
-    let less = 4;
-    let pad = (SHADE * DRAWN) as usize / less;
-    let (w, h) = (cut.width() as usize / less + 2 * pad, cut.height() as usize / less + 2 * pad);
-    let mut a = vec![0f32; w * h];
-    for (x, y, c) in cut.enumerate_pixels() {
-        let (x, y) = (x as usize / less + pad, y as usize / less + pad);
-        if x < w && y < h {
-            a[y * w + x] += f32::from(c[3]) / (less * less) as f32;
+/// The outline of a part at a quarter of the size it is drawn.
+struct Outline {
+    /// What it covers, 0 to 255, in rows of `wide`.
+    cover: Vec<f32>,
+    wide: usize,
+    /// The same blurred, and what that measures in points at full size.
+    shadow: egui::TextureHandle,
+    size: Vec2,
+}
+
+impl Outline {
+    const LESS: usize = 4;
+    const PAD: usize = (SHADE * DRAWN) as usize / Self::LESS;
+
+    fn new(ctx: &egui::Context, name: &str, cut: &image::RgbaImage) -> Self {
+        let (w, h) = (cut.width() as usize / Self::LESS + 2 * Self::PAD, cut.height() as usize / Self::LESS + 2 * Self::PAD);
+        let mut cover = vec![0f32; w * h];
+        for (x, y, c) in cut.enumerate_pixels() {
+            let (x, y) = (x as usize / Self::LESS + Self::PAD, y as usize / Self::LESS + Self::PAD);
+            if x < w && y < h {
+                cover[y * w + x] += f32::from(c[3]) / (Self::LESS * Self::LESS) as f32;
+            }
         }
+        let blur = |a: &[f32], step: usize, len: usize| -> Vec<f32> {
+            let at = |i: usize| i / step % len;
+            (0..a.len()).map(|i| (0..5).filter_map(|d| (at(i) + d).checked_sub(2).filter(|k| *k < len).map(|k| a[i + k * step - at(i) * step])).sum::<f32>() / 5.0).collect()
+        };
+        let soft = (0..3).fold(cover.clone(), |a, _| blur(&blur(&a, 1, w), w, h));
+        let px = soft.iter().map(|v| Color32::from_white_alpha(v.min(255.0) as u8)).collect();
+        let shadow = ctx.load_texture(format!("skin:{name}:shadow"), egui::ColorImage::new([w, h], px), egui::TextureOptions::LINEAR);
+        Self { cover, wide: w, shadow, size: Vec2::new(w as f32, h as f32) * Self::LESS as f32 / DRAWN }
     }
-    let blur = |a: &[f32], step: usize, len: usize| -> Vec<f32> {
-        let at = |i: usize| i / step % len;
-        (0..a.len()).map(|i| (0..5).filter_map(|d| (at(i) + d).checked_sub(2).filter(|k| *k < len).map(|k| a[i + k * step - at(i) * step])).sum::<f32>() / 5.0).collect()
-    };
-    for _ in 0..3 {
-        a = blur(&blur(&a, 1, w), w, h);
+
+    /// Whether there is anything at `d` points from its upper corner.
+    fn at(&self, d: Vec2) -> bool {
+        let to = |v: f32| (v * DRAWN / Self::LESS as f32).max(0.0) as usize + Self::PAD;
+        self.cover.get(to(d.y) * self.wide + to(d.x)).is_some_and(|a| *a > 100.0)
     }
-    let px = a.iter().map(|v| Color32::from_white_alpha(v.min(255.0) as u8)).collect();
-    (egui::ColorImage::new([w, h], px), Vec2::new(w as f32, h as f32) * less as f32 / DRAWN)
 }
 
 impl Kit {
@@ -281,7 +296,7 @@ impl Kit {
                 *b = v;
             }
         }
-        let (mut parts, mut shades) = (HashMap::new(), HashMap::new());
+        let (mut parts, mut outlines) = (HashMap::new(), HashMap::new());
         for line in self.parts.lines() {
             let mut f = line.split(' ');
             let name = f.next()?;
@@ -294,8 +309,7 @@ impl Kit {
                 image::Rgba([m(c[0]), m(c[1]), m(c[2]), a])
             });
             if matches!(name, "map" | "card" | "pod") {
-                let (img, size) = shade(&cut);
-                shades.insert(name.to_owned(), (ctx.load_texture(format!("skin:{name}:shade"), img, egui::TextureOptions::LINEAR), size));
+                outlines.insert(name.to_owned(), Outline::new(ctx, name, &cut));
             }
             let to = |v: u32| ((v as f32 / DRAWN * k * ppp).round() as u32).max(1);
             let (nw, nh) = (to(pw), to(ph));
@@ -312,7 +326,7 @@ impl Kit {
         }
         let opts = egui::TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..egui::TextureOptions::NEAREST };
         let scan = ctx.load_texture("skin:scan", img, opts);
-        Some(Skin { kit: self.name, style: Style::read(&self.style), k, ppp, parts, shades, scan })
+        Some(Skin { kit: self.name, style: Style::read(&self.style), k, ppp, parts, outlines, scan })
     }
 }
 
@@ -395,16 +409,17 @@ impl Skin {
         }
     }
 
-    /// What of the screen the console takes.
-    pub fn blocks(&self, l: &Lay, screen: Rect) -> Vec<Rect> {
-        let to = |r: Rect| Rect::from_min_max(r.min, pos2(r.right(), screen.bottom()));
-        // Measured from the displays: what stands above them is thin or open.
-        let (k, map, card) = (self.k, self.parts["map"].size, self.parts["card"].size);
-        let map = Rect::from_min_max(pos2(l.map_at.x, l.keys.top() - 11.0 * k), l.map_at + map);
-        let card = Rect::from_min_max(pos2(l.card_at.x + 14.0 * k, l.card_at.y + (self.style.card_glass[1] - 28.0) * k), pos2(l.card_at.x + card.x, screen.bottom()));
-        let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
-        let pod = l.power.union(l.money).union(l.supply).expand2(Vec2::new(24.0, 13.0) * k);
-        vec![to(map), card, deck, pod]
+    /// What of the screen the console takes. A part is left out while the
+    /// `pointer` is where its metal is cut away, so clicks there reach the battle.
+    pub fn blocks(&self, l: &Lay, screen: Rect, pointer: Option<Pos2>) -> Vec<Rect> {
+        let mut out = vec![Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()))];
+        for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
+            let r = Rect::from_min_size(at, self.parts[name].size).intersect(screen);
+            if !pointer.is_some_and(|p| r.contains(p) && !self.outlines[name].at((p - at) / self.k)) {
+                out.push(r);
+            }
+        }
+        out
     }
 
     fn quad(m: &mut Mesh, to: Rect, uv: Rect, tint: Color32) {
@@ -467,9 +482,9 @@ impl Skin {
         let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
         theme::shadow(p, deck, 0.0, -2.0, 16.0, hexa(0x000000a0));
         for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
-            let (tex, size) = &self.shades[name];
-            let mut m = Mesh::with_texture(tex.id());
-            let r = Rect::from_min_size(at - Vec2::new(SHADE, SHADE + 2.0) * k, *size * k);
+            let o = &self.outlines[name];
+            let mut m = Mesh::with_texture(o.shadow.id());
+            let r = Rect::from_min_size(at - Vec2::new(SHADE, SHADE + 2.0) * k, o.size * k);
             Self::quad(&mut m, r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), hexa(0x000000a8));
             p.add(Shape::mesh(m));
         }
@@ -540,10 +555,16 @@ impl Skin {
     }
 
     /// A reading in its display: its name, its figures, and how full it is
-    /// with a mark, as this nation shows such things.
+    /// with a mark, as this nation shows such things. `low`: it is below the
+    /// mark and must not be.
     #[allow(clippy::too_many_arguments)]
-    pub fn meter(&self, p: &Painter, r: Rect, id: &'static str, name: &Txt, value: &Txt, (f, c, mark): (f32, Color32, f32)) {
+    pub fn meter(&self, p: &Painter, r: Rect, id: &'static str, name: &Txt, value: &Txt, (f, c, mark): (f32, Color32, f32), low: bool) {
         let ctx = p.ctx();
+        // A little too low already looks it.
+        let f = if low { mark * (f / mark.max(0.01)).powi(3) } else { f };
+        if low {
+            p.rect_filled(r, 1.0, theme::alpha(theme::bad(), 0.2));
+        }
         let f = ctx.animate_value_with_time(egui::Id::new(("meter", id)), f.clamp(0.0, 1.0), 0.3);
         if self.style.meter != Meter::Needle || r.height() < 28.0 * self.k {
             let mid = r.top() + r.height() * 0.29;
@@ -568,7 +589,7 @@ impl Skin {
         p.line_segment([hub, at(f, 0.94)], Stroke::new(2.2, c));
         p.circle_filled(hub, 3.4, Color32::BLACK);
         p.circle_filled(hub, 2.4, theme::tx());
-        let (x, w) = (hub.x + len + 8.0 * self.k, r.right() - hub.x - len - 10.0 * self.k);
+        let (x, w) = (hub.x + len + 11.0 * self.k, r.right() - hub.x - len - 12.0 * self.k);
         theme::fit_line(name.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.28), Align2::LEFT_CENTER);
         theme::fit_line(value.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.72), Align2::LEFT_CENTER);
     }
