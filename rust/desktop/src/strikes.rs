@@ -1546,7 +1546,7 @@ impl Kit<'_> {
         self.fx.rnd(a, b)
     }
     fn earth(&self, shade: f32) -> [f32; 3] {
-        let shade = if self.wet { 0.75 + 0.25 * shade } else { shade };
+        let shade = if self.wet { (0.85 + 0.15 * shade).min(1.0) } else { shade };
         self.soil.map(|c| (c * shade).min(1.0))
     }
     fn round(&self) -> Vec3 {
@@ -1665,7 +1665,7 @@ impl Kit<'_> {
 
     /// Dark smoke climbing off the hit.
     fn smoke(&mut self, p: Vec3, r: f32, n: usize, shade: f32, life: f32) {
-        for _ in 0..self.n(n) {
+        for _ in 0..self.n(if self.wet { n / 3 } else { n }) {
             let v = self.round() * r * self.rnd(0.05, 0.4) + Vec3::new(0.5, self.rnd(0.22, 0.62) * r + 1.0, 0.2);
             let (l, s1) = (life * self.rnd(0.7, 1.3), r * self.rnd(1.2, 1.9));
             let y = self.rnd(0.1, 0.5) * r;
@@ -1727,7 +1727,7 @@ impl Strikes {
         let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
         let dim = 1.0 - 0.72 * self.night;
-        let spray = [0.82, 0.88, 0.92].map(|c: f32| c * (1.0 - 0.6 * self.night));
+        let spray = [0.82, 0.88, 0.92].map(|c: f32| c * (1.0 - 0.25 * self.night));
         Kit { fx, k, soil: if wet { spray } else { dull(self.soil.unwrap_or(SOIL)) }, wet, glare: 0.0, dim }
     }
 
