@@ -706,13 +706,13 @@ impl Game {
                 return Some(q);
             }
         }
-        let far = |q: &(f64, f64)| dist(q.0, q.1, start.0, start.1);
-        let near = homes.values().map(far).fold(f64::MAX, f64::min).max(1.0);
+        let far: BTreeMap<usize, f64> = homes.iter().map(|(&q, &at)| (q, self.bot_march(start, at))).collect();
+        let near = far.values().copied().fold(f64::MAX, f64::min).max(1.0);
         let crowd = [1.6, 1.3, 0.6, 0.3][usize::from(level.min(3))];
         let mut best: Option<(f64, usize)> = None;
-        for (&q, at) in homes {
+        for (&q, away) in &far {
             let after = others.iter().filter(|o| o.1 == q).count() as f64;
-            let score = far(at) / near + crowd * after + self.bot_random() * 0.5;
+            let score = away / near + crowd * after + self.bot_random() * 0.5;
             if best.is_none_or(|b| score < b.0) {
                 best = Some((score, q));
             }

@@ -154,6 +154,20 @@ impl Game {
         None
     }
 
+    /// How far an army has to go from `from` to `to`: by road where there is a
+    /// way over land, a little more than the crow flies where there is not.
+    pub(super) fn bot_march(&self, from: (f64, f64), to: (f64, f64)) -> f64 {
+        let Some(terrain) = self.terrain.as_ref() else { return gap(from, to) };
+        let grid = BuildingGrid::new(Some(terrain), &self.entities);
+        let m = |p: (f64, f64)| ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
+        let mut legs = vec![from];
+        legs.extend(find_path(terrain, &grid, 0, m(from), m(to), false).iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)));
+        if legs.last().is_none_or(|&l| gap(l, to) > 24.0) {
+            return gap(from, to) * 1.3;
+        }
+        legs.windows(2).map(|w| gap(w[0], w[1])).sum()
+    }
+
     /// Whether the wave still closes up at its staging point. Sends idle
     /// stragglers there; false once most are in, or time is up.
     pub(super) fn bot_staging(&mut self, owner: usize, a: &mut BotMemory, attackers: &[&Seen], t: f64) -> bool {

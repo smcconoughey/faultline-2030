@@ -9,8 +9,8 @@ const NORTH = grid(18, 31, -8), SOMA = grid(120, 22, -44.4), MISSION = grid(0, 1
 
 const STARTS = [[-385, -345], [300, -275], [396, 42], [-365, 152], [262, 356]];
 const PORTS = [[15, -145], [168, -99], [234, 118], [262, 260], [338, 60], [-298, -346]];
-const LANDMARKS = [[-6, -288], [100, -104], [-4, 92], [-128, 296]];
-const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [428, 88], [366, 6], [-432, 160], [-322, 210], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-206, 372], [84, 372]];
+const LANDMARKS = [[-6, -288], [97, -102], [-4, 92], [-128, 296]];
+const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [428, 88], [366, 6], [-432, 160], [-326, 195], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-206, 372], [84, 372]];
 
 const MAIN = [
   /* Golden Gate Bridge, Doyle Drive, Lombard Street */
@@ -101,20 +101,23 @@ for (const D of DISTRICTS) {
     }
   }
 }
-/* a street that stops short runs on to the next one it would meet */
+/* a street ends in the middle of the one it meets: drawn on if it stops short, cut back if it overshoots */
 const roadD = (x, z, but) => { let m = mainD(x, z); for (const r of SIDE) if (r !== but) m = Math.min(m, segD(x, z, r.pts[0], r.pts[1]) - r.w / 2); return m; };
 for (const r of SIDE) for (const e of [0, 1]) {
   const p = r.pts[e], q = r.pts[1 - e], l = Math.hypot(p[0] - q[0], p[1] - q[1]), ux = (p[0] - q[0]) / l, uz = (p[1] - q[1]) / l;
-  if (roadD(p[0], p[1], r) < .5) continue;
-  for (let s = 2; s <= 32; s += 2) { const x = p[0] + ux * s, z = p[1] + uz * s; if (!inland(x + ux * 6, z + uz * 6) || !open(x, z)) break; if (roadD(x, z, r) < -1) { r.pts[e] = [rnd(x), rnd(z)]; break; } }
+  const at = k => [p[0] + ux * k, p[1] + uz * k], d = k => roadD(...at(k), r);
+  let best = null;
+  for (let k = 0; k <= 32; k++) { const [x, z] = at(k); if (k > 1 && (!inland(x + ux * 6, z + uz * 6) || !open(x, z))) break; if (d(k) < -2 && d(k) <= d(k - 1) && d(k) <= d(k + 1)) { best = k; break; } }
+  for (let k = 1; k <= Math.min(12, l / 2) && (best === null || k < best); k++) if (d(-k) < -2 && d(-k) <= d(-k - 1) && d(-k) <= d(-k + 1)) { best = -k; break; }
+  if (best !== null) r.pts[e] = at(best).map(rnd);
 }
 /* then the corners and odd plots the rows left over, bar a few that stay squares */
 const inLot = (l, x, z, m) => { const c = Math.cos(l.rot), s = Math.sin(l.rot), dx = x - l.x, dz = z - l.z; return Math.abs(dx * c + dz * s) < l.w / 2 + m && Math.abs(dz * c - dx * s) < l.d / 2 + m; };
 const SQUARES = [];
-for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }]) {
+for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }, { g: SOMA, u: [-240, -156], v: [-6, 60], mix: LOFTS }]) {
   for (let v = D.v[0] + 5; v < D.v[1]; v += 3) for (let u = D.u[0] + 5; u < D.u[1]; u += 3) {
     const [x, z] = D.g(u, v); if (D.ok && !D.ok(x, z) || !open(x, z) || !inland(x, z) || roadD(x, z) < 6) continue;
-    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'shop']) {
+    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'house2', ...(rng() < .3 ? ['shop'] : [])]) {
       const [w, d] = SIZE[type], c = corners(D.g, u, v, w, d), near = [...LOTS, ...SQUARES].filter(l => Math.hypot(l.x - x, l.z - z) < 22), me = { x, z, rot: D.g.rot, w, d };
       if (c.some(p => roadD(p[0], p[1]) < 1.6 || !inland(p[0], p[1]) || near.some(l => inLot(l, p[0], p[1], .9))) || near.some(l => [-1, 0, 1].some(a => [-1, 0, 1].some(b => { const k = Math.cos(l.rot), s = Math.sin(l.rot), lu = a * l.w / 2, lv = b * l.d / 2; return inLot(me, l.x + lu * k - lv * s, l.z + lu * s + lv * k, .9); })))) continue;
       (rng() < .22 ? SQUARES : LOTS).push({ ...me, type }); break;
@@ -123,8 +126,8 @@ for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90
 }
 /* the ones everybody knows, set where they stand */
 const FAMOUS = [
-  { x: 128, z: -44, rot: NORTH.rot, type: 'pyramid', w: 14, d: 14 }, { x: 185, z: -57, rot: 54 * RAD, type: 'ferry', w: 26, d: 9 }, { x: -22, z: 86, rot: NORTH.rot + Math.PI / 2, type: 'cityhall', w: 20, d: 14 },
-  { x: 109, z: -113, rot: 0, type: 'coit', w: 7, d: 7 }, { x: 14, z: -268, rot: 32 * RAD, type: 'cellhouse', w: 26, d: 11 }, { x: -146, z: 306, rot: 0, type: 'sutro', w: 10, d: 10 }, { x: -168, z: -112, rot: 0, type: 'palace', w: 14, d: 14 },
+  { x: 128, z: -44, rot: NORTH.rot, type: 'pyramid', w: 17, d: 17 }, { x: 185, z: -57, rot: 54 * RAD, type: 'ferry', w: 26, d: 9 }, { x: -22, z: 86, rot: NORTH.rot + Math.PI / 2, type: 'cityhall', w: 20, d: 14 },
+  { x: 103, z: -112, rot: 0, type: 'coit', w: 7, d: 7 }, { x: 14, z: -268, rot: 32 * RAD, type: 'cellhouse', w: 26, d: 11 }, { x: -146, z: 306, rot: 0, type: 'sutro', w: 10, d: 10 }, { x: -168, z: -112, rot: 0, type: 'palace', w: 14, d: 14 },
 ];
 
 export const SF = {
