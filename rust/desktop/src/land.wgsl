@@ -42,6 +42,15 @@ fn gust_at(p: vec2<f32>) -> f32 {
   return smoothstep(0.4, 0.68, n);
 }
 
+// The veins only where a gust passes.
+fn blown(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+  let k = gust_at(p);
+  if (k <= 0.0) {
+    return 0.0;
+  }
+  return drift_veins(p, dx, dy) * k;
+}
+
 fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
   let t = g.eye.w;
   let along = dot(p, WIND);
@@ -54,15 +63,6 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
   let b = textureSampleGrad(t_noise, s_rep, vec2(along - t * 11.0, across + 37.0) * s2, da * s2, db * s2).g;
   let c = textureSampleGrad(t_noise, s_rep, vec2(along - t * 4.0, across - 11.0) * 0.006, da * 0.006, db * 0.006).b;
   return smoothstep(0.5, 0.86, a * 0.6 + b * 0.4 + (c - 0.5) * 0.5);
-}
-
-// The veins only where a gust passes.
-fn blown(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
-  let k = gust_at(p);
-  if (k <= 0.0) {
-    return 0.0;
-  }
-  return drift_veins(p, dx, dy) * k;
 }
 
 struct Ground {
