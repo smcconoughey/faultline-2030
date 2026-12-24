@@ -1214,7 +1214,7 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
         line(ui, "Ground, rock, road and concrete textures", "Poly Haven (polyhaven.com) · CC0");
         line(ui, "Wake Island shoreline", "traced from ISS033-E-7873, NASA Expedition 33 crew · public domain");
         head(ui, "Photographs");
-        ui.label(egui::RichText::new("Unit, building and power portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Portraits of Gen. Hegseth's force are alpha placeholders from press pictures and are not covered by this list.").size(theme::readable(12.5)).color(theme::DIM));
+        ui.label(egui::RichText::new("Unit, building and power portraits are cropped from photographs on Wikimedia Commons, each labeled there as public domain or CC BY. Portraits of Gen. Hegseth's force and 22 other units are alpha placeholders from press pictures and are not covered by this list.").size(theme::readable(12.5)).color(theme::DIM));
         ui.add_space(4.0);
         for [title, page, lic, credit] in crate::art::credits() {
             ui.horizontal_wrapped(|ui| {

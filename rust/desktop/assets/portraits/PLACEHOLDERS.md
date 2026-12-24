@@ -1,7 +1,7 @@
 # Alpha placeholders: replace before release
 
-Portraits for Gen. Hegseth's force. Most are the makers' own press pictures,
-used as stand-ins for the alpha. **We hold no license for the ones marked
+Portraits for Gen. Hegseth's force and for the units that had no photo in `art/`.
+Most are press pictures, used as stand-ins for the alpha. **We hold no license for the ones marked
 "press".** Swap them for licensed photos (`tools/fetch_photos.py`,
 `tools/pick_photos.py`) before any public release.
 
@@ -30,3 +30,25 @@ used as stand-ins for the alpha. **We hold no license for the ones marked
 | `c_marauder` | Saronic Marauder | https://www.saronic.com/assets/images/home/fleet/Marauder-Thumb-A-v2.jpg | press |
 | `c_divexl` | Ghost Shark, built by Anduril on the Dive-XL | https://www.twz.com (Australian Defence picture) | check the original |
 | `c_alpv` | Marine Corps ALPV off Okinawa | https://www.navalnews.com (September 2025, picture 8890544) | probably US Marine Corps, check |
+| `a_bike` | Iranian military motorcycle teams on parade | https://suarakatak.blogspot.com/2014/11/iranian-military-motorcycles.html | press |
+| `a_hive` | A container truck used in Operation Spiderweb, June 2025 | https://united24media.com/latest-news/russian-truck-drivers-reveal-how-they-unwittingly-became-pawns-in-operation-spiderweb-8812 | press |
+| `a_hornet` | Ukrainian FPV drone with an RPG launcher | https://interestingengineering.com/military/ukraine-drone-anti-tank-missile | press |
+| `a_iram` | Syrian heavy rocket launcher on a truck, from the Shams article | https://www.oryxspioenkop.com/2020/08/the-shams-mrl.html?m=0 | press |
+| `b_ajax` | British Army Ajax | https://www.theregister.com/2025/11/11/uks_ajax_fighting_vehicle_late/ | press, probably Crown copyright |
+| `b_bush` | Bushmaster in Afghanistan | https://eliteukforces.info/special-air-service/mobility-troop/bushmaster | check the original |
+| `b_rch` | RCH 155 | https://www.artec-boxer.com/vehicles/artillery/rch-155/ | press |
+| `b_shroud` | RAF StormShroud | https://theaviationist.com/2025/05/02/uk-reveals-stormshroud-electronic-warfare-drone/ | press, probably Crown copyright |
+| `c_abv` | M1150 Assault Breacher Vehicle | https://www.army-technology.com/projects/m1150-abv-us/ | probably US military, check |
+| `c_b21` | B-21 Raider in flight | https://www.yahoo.com/tech/first-aerial-view-b-21-195625670.html | US Air Force or Northrop Grumman, check |
+| `c_dap` | MH-60M Direct Action Penetrator | https://www.twz.com/air/this-is-what-the-night-stalkers-mh-60m-direct-action-penetrator-brought-to-the-venezuelan-op | press |
+| `k_hs17` | Hwasong-17 on its launcher | https://missilethreat.csis.org/missile/hwasong-17/ | press (North Korean state media) |
+| `k_m1991` | M-1991 launchers on parade in Pyongyang | https://missilethreat.csis.org/missile/m1985m1991-mlrs/ | press |
+| `k_md500` | North Korean MD 500E | https://baonghean.vn/en/print/10151122.html | press |
+| `k_worker` | North Korean soldier-builders carrying rebar | https://www.rfa.org/english/news/korea/winter_labor-12012023154854.html | press |
+| `m_99a` | Type 99A | https://www.scmp.com/news/china/military/article/3320318/type-99a-chinas-most-advanced-tank-delivers-firepower-agility-and-survivability | press |
+| `m_aft10` | AFT-10 firing an HJ-10 | https://en.missilery.info/node/13210 | press |
+| `m_kj500` | KJ-500 on approach | https://www.twz.com/air/chinas-massive-fleet-of-radar-planes-and-the-strategy-behind-it | press |
+| `r_bmd4` | BMD-4M | https://www.army-technology.com/projects/bmd-4m-infantry-fighting-vehicle/ | press |
+| `r_bmpt` | BMPT Terminator | https://www.rferl.org/a/russia-deploys-terminator-ukraine/31859993.html | press |
+| `r_medic` | Russian military doctors on exercise, June 2021 | https://www.joint-forces.com/exercise-news/44439-russian-wmd-doctors-battlefield-exercise | press (Russian Ministry of Defence) |
+| `r_tyulpan` | 2S4 Tyulpan on display | https://warhistory.org/2017/04/29/2s4-tyulpan-sm-2402s4/ | check the original |
