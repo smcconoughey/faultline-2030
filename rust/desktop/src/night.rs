@@ -67,7 +67,7 @@ impl Lights {
             };
             let h = hash(c.x, c.z, 2.0);
             match kind {
-                "shop" | "station" => front(0.0, c.d * 0.5 + 1.0, 2.6, NEON[(h * 4.99) as usize], 26.0, 17.0),
+                "shop" | "station" => front(0.0, c.d * 0.5 + 1.0, 2.6, NEON[(h * 4.99) as usize], 17.0, 15.0),
                 "terrace" | "flats" | "house" | "house2" if h > 0.4 => front((h - 0.7) * c.w, c.d * 0.5 + 0.8, 2.4, AMBER, 8.0, 10.0),
                 "warehouse" | "containers" | "tank" => front(0.0, c.d * 0.5 + 0.8, 4.5, FLOOD, 40.0, 22.0),
                 "ruin" | "house" | "house2" | "terrace" | "flats" => {}

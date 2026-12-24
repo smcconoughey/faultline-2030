@@ -101,20 +101,23 @@ for (const D of DISTRICTS) {
     }
   }
 }
-/* a street that stops short runs on to the next one it would meet */
+/* a street ends in the middle of the one it meets: drawn on if it stops short, cut back if it overshoots */
 const roadD = (x, z, but) => { let m = mainD(x, z); for (const r of SIDE) if (r !== but) m = Math.min(m, segD(x, z, r.pts[0], r.pts[1]) - r.w / 2); return m; };
 for (const r of SIDE) for (const e of [0, 1]) {
   const p = r.pts[e], q = r.pts[1 - e], l = Math.hypot(p[0] - q[0], p[1] - q[1]), ux = (p[0] - q[0]) / l, uz = (p[1] - q[1]) / l;
-  if (roadD(p[0], p[1], r) < .5) continue;
-  for (let s = 2; s <= 32; s += 2) { const x = p[0] + ux * s, z = p[1] + uz * s; if (!inland(x + ux * 6, z + uz * 6) || !open(x, z)) break; if (roadD(x, z, r) < -1) { r.pts[e] = [rnd(x), rnd(z)]; break; } }
+  const at = k => [p[0] + ux * k, p[1] + uz * k], d = k => roadD(...at(k), r);
+  let best = null;
+  for (let k = 0; k <= 32; k++) { const [x, z] = at(k); if (k > 1 && (!inland(x + ux * 6, z + uz * 6) || !open(x, z))) break; if (d(k) < -2 && d(k) <= d(k - 1) && d(k) <= d(k + 1)) { best = k; break; } }
+  for (let k = 1; k <= Math.min(12, l / 2) && (best === null || k < best); k++) if (d(-k) < -2 && d(-k) <= d(-k - 1) && d(-k) <= d(-k + 1)) { best = -k; break; }
+  if (best !== null) r.pts[e] = at(best).map(rnd);
 }
 /* then the corners and odd plots the rows left over, bar a few that stay squares */
 const inLot = (l, x, z, m) => { const c = Math.cos(l.rot), s = Math.sin(l.rot), dx = x - l.x, dz = z - l.z; return Math.abs(dx * c + dz * s) < l.w / 2 + m && Math.abs(dz * c - dx * s) < l.d / 2 + m; };
 const SQUARES = [];
-for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }]) {
+for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }, { g: SOMA, u: [-240, -156], v: [-6, 60], mix: LOFTS }]) {
   for (let v = D.v[0] + 5; v < D.v[1]; v += 3) for (let u = D.u[0] + 5; u < D.u[1]; u += 3) {
     const [x, z] = D.g(u, v); if (D.ok && !D.ok(x, z) || !open(x, z) || !inland(x, z) || roadD(x, z) < 6) continue;
-    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'shop']) {
+    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'house2', ...(rng() < .3 ? ['shop'] : [])]) {
       const [w, d] = SIZE[type], c = corners(D.g, u, v, w, d), near = [...LOTS, ...SQUARES].filter(l => Math.hypot(l.x - x, l.z - z) < 22), me = { x, z, rot: D.g.rot, w, d };
       if (c.some(p => roadD(p[0], p[1]) < 1.6 || !inland(p[0], p[1]) || near.some(l => inLot(l, p[0], p[1], .9))) || near.some(l => [-1, 0, 1].some(a => [-1, 0, 1].some(b => { const k = Math.cos(l.rot), s = Math.sin(l.rot), lu = a * l.w / 2, lv = b * l.d / 2; return inLot(me, l.x + lu * k - lv * s, l.z + lu * s + lv * k, .9); })))) continue;
       (rng() < .22 ? SQUARES : LOTS).push({ ...me, type }); break;
@@ -129,7 +132,7 @@ const FAMOUS = [
 
 export const SF = {
   id: 'sanfrancisco', name: 'San Francisco', players: 5, N: 448, biome: 'temperate', sym: 1, seed: 415, ocean: true, desktop: true, night: true,
-  desc: 'The city by night, on its real shoreline. Five bases that have little in common: the Marin Headlands behind the Golden Gate Bridge, Treasure Island in the middle of the bay, the Alameda docks, Golden Gate Park on the edge of the city and the Bayview shipyards. Between them lie dense streets where every building can be held, four port terminals that pay well, data centres that pay a little, and landmarks that count for points.',
+  desc: 'The city by night, on its real shoreline. Five bases with little in common: the Marin Headlands behind the Golden Gate Bridge, Treasure Island out in the bay, the Alameda docks, Golden Gate Park at the edge of the city and the Bayview shipyards. Between them lie dense streets whose buildings troops can hold. Six ports pay well and repair ships, tech campuses pay a little, and four landmarks count most toward a points win.',
   coast: { polys: SF_COAST.land, reef: [], scale: 1, origin: [0, 0], quays: [[-310, -368, -270, -330], [-16, -170, 40, -128], [52, -170, 260, 146], [222, 186, 300, 300], [312, -34, 368, 110], [286, 306, 340, 446]] },
   trees: [['oak', 4], ['pine', 4]], scatter: .0012,
   paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])])],
@@ -140,7 +143,7 @@ export const SF = {
     roads: [...MAIN, ...SIDE],
     hills: [[-420, -400, 34, 40, 6], [-440, -270, 26, 22, 5], [-150, 318, 44, 40, 7], [-96, 342, 30, 26, 4.5], [104, -106, 26, 20, 4], [-222, -30, 40, 26, 4], [146, 236, 26, 34, 3.5]],
     forests: [[-222, -40, 44, .42], [-236, 152, 40, .3], [-420, 130, 26, .22], [-306, 152, 20, .22], [-160, 262, 34, .32], [-160, 380, 40, .3], [-420, -386, 34, .3], [-300, -420, 26, .25], [344, -156, 26, .25], [268, -348, 18, .25]],
-    piles: [[-368, -372], [-412, -358], [-398, -318], [274, -258], [324, -294], [322, -250], [418, 62], [416, 22], [374, 62], [-392, 170], [-340, 172], [-390, 134], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
+    piles: [[-368, -372], [-412, -358], [-398, -318], [-352, -372], [274, -258], [324, -294], [322, -250], [418, 62], [416, 22], [374, 62], [436, -4], [356, 30], [-392, 170], [-340, 172], [-390, 134], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
     refineries: [[240, 212]],
     ports: PORTS, landmarks: LANDMARKS, depots: DEPOTS,
   },

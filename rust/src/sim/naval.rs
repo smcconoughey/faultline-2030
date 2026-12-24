@@ -757,8 +757,9 @@ impl Game {
     }
 
     /// The bot's sea lane: open water off its own coast (its yard's dock once
-    /// built) and the water of the same sea closest to the enemy base.
-    /// `None` when no sea connects the two.
+    /// built) and the water of the same sea closest to the enemy base. With
+    /// that one too far inland, the nearest enemy who lives by the sea.
+    /// `None` when no sea connects any two.
     pub(super) fn navy_lane(
         &self,
         owner: usize,
@@ -788,8 +789,19 @@ impl Game {
             let (cx, cz) = terrain.world_cell(home_sea.0, home_sea.1);
             terrain.water_body(cx, cz)
         };
-        let (cx, cz) = terrain.world_cell(ms(foe_home.0), ms(foe_home.1));
-        let target = terrain.nearest_water(cx, cz, body, 40, 3)?;
+        let shore = |x: i32, z: i32| {
+            let (cx, cz) = terrain.world_cell(x, z);
+            terrain.nearest_water(cx, cz, body, 40, 3)
+        };
+        let target = shore(ms(foe_home.0), ms(foe_home.1)).or_else(|| {
+            let mut others: Vec<(i64, i32, i32)> = (0..self.players.len())
+                .filter(|&q| self.players[q].team != self.players[owner].team && !self.players[q].defeated)
+                .filter_map(|q| self.starts.get(q))
+                .map(|&(x, z)| ((i64::from(x) - i64::from(home_sea.0)).pow(2) + (i64::from(z) - i64::from(home_sea.1)).pow(2), x, z))
+                .collect();
+            others.sort_unstable();
+            others.into_iter().find_map(|(_, x, z)| shore(x, z))
+        })?;
         Some((home_sea, terrain.cell_center(target.0, target.1)))
     }
 

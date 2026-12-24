@@ -774,7 +774,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let fleck = step(0.8, h31(vec3(cell, 8.0))) * smoothstep(0.5, 0.0, abs(tw - 0.5) * 2.0) * smoothstep(0.46, 0.2, fc.x) * smoothstep(0.34, 0.1, fc.y);
   let glint = fleck * path * smoothstep(0.2, 0.09, length(fwidth(p)));
   let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * mix(0.6, 1.0, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
-  col += g.sun_col.rgb * 0.42 * spec * cl;
+  col += g.sun_col.rgb * mix(0.42, 0.07, g.fine.y) * spec * cl;
   col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
   if (g.fine.y > 0.0) {
     // City lights stand on the water in long broken streaks.
@@ -860,7 +860,7 @@ struct GrassV {
     * (1.0 - smoothstep(0.06, 0.20, sp.b))
     * (1.0 - smoothstep(0.18, 0.36, sp.g))
     * (1.0 - smoothstep(0.16, 0.42, sp.r))
-    * (1.0 - smoothstep(0.35, 0.75, sp.a) * 0.92)
+    * (1.0 - smoothstep(0.3, 0.6, sp.a))
     * (1.0 - smoothstep(-0.8, 0.0, road_e + mix(1.3, 2.9, step(0.3, sp.a))))
     * (1.0 - smoothstep(0.1, 0.75, dig.w + dig.y * 5.0))
     * smoothstep(0.25, 0.65, wy)
