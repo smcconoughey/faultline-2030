@@ -434,7 +434,7 @@ impl Fx {
                 self.parts.remove(old);
             }
         }
-        self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], 0.85, 0.0, 0.0);
+        self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], if self.night { 0.66 } else { 0.85 }, 0.0, 0.0);
     }
 
     /// What is underfoot at `p`, and the colour of the dust it makes.
@@ -1010,9 +1010,9 @@ impl Fx {
     pub fn alight(&mut self, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
         let mut out = std::mem::take(&mut self.now);
         let n = out.len();
-        if fire > 0.03 {
-            // What it stands on is lit by it.
-            let k = fire.min(1.0) * if self.night { 0.55 } else { 0.22 } * (0.85 + 0.15 * (self.time * 13.0 + seed * 40.0).sin());
+        if fire > 0.03 || self.night {
+            // What it stands on is lit by it; burnt ground glows a while in the dark.
+            let k = (fire.min(1.0) * if self.night { 0.55 } else { 0.22 }).max(0.09 * smoke) * (0.85 + 0.15 * (self.time * (3.0 + 10.0 * fire) + seed * 40.0).sin());
             out.push(Sprite { pos: [p.x, p.y + 0.15, p.z, r * 5.5], col: [k, k * 0.36, k * 0.06, 0.0], axis: [0.0, 0.0, 0.0, 4.0], side: [0.0, 0.0, 0.0, seed] });
         }
         self.blaze(&mut out, p, r, h, fire, smoke, seed);

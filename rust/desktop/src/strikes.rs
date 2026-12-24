@@ -339,6 +339,9 @@ pub struct Strikes {
     pub bodies: Vec<Body>,
 }
 
+/// In place of a rank, for a burning place out on the water.
+const AFLOAT: usize = 97;
+
 /// Ground burning for show only.
 struct Left {
     at: Vec2,
@@ -1259,7 +1262,9 @@ impl Strikes {
             let (since, secs, rank, new) = match self.lit.iter().find(|l| l.0 == key) {
                 Some(l) => (v.now - l.1, l.2, l.3, false),
                 None => {
-                    let near = self.lit.iter().filter(|l| (l.0 .0 - key.0).abs().max((l.0 .1 - key.1).abs()) < 40_000).count();
+                    // Out on the water nothing burns, so it does not count.
+                    let near = |l: &&((i32, i32), f32, f32, usize)| l.3 != AFLOAT && (l.0 .0 - key.0).abs().max((l.0 .1 - key.1).abs()) < 40_000;
+                    let near = if on(Vec2::ZERO).y <= 0.1 { AFLOAT } else { self.lit.iter().filter(near).count() };
                     self.lit.push((key, v.now, left, near));
                     (0.0, left, near, true)
                 }
@@ -1287,11 +1292,11 @@ impl Strikes {
             // ones by them, and the rest only charred and smoking. How big
             // (0 no flame), and what part of the time it lasts.
             let seats: &[(f32, f32)] = match rank % 8 {
-                0 => &[(1.0, 1.0), (0.42, 0.55), (0.0, 0.9), (0.3, 0.34)],
-                2 => &[(0.45, 0.6), (0.0, 0.8)],
-                4 => &[(0.72, 0.8), (0.28, 0.45)],
-                6 => &[(0.34, 0.42)],
-                _ => &[(0.0, 0.7)],
+                0 => &[(1.0, 1.0), (0.42, 0.7), (0.0, 0.95), (0.3, 0.45)],
+                2 => &[(0.45, 0.8), (0.0, 0.9)],
+                3 => &[(0.72, 0.88), (0.28, 0.55)],
+                5 => &[(0.34, 0.5), (0.0, 0.8)],
+                _ => &[(0.0, 0.85)],
             };
             let seats = &seats[..seats.len().min((r / 2.0) as usize).max(1)];
             let big = (0.7 + 0.24 * r).min(2.6);
@@ -1304,15 +1309,15 @@ impl Strikes {
                     continue; // open water
                 }
                 let wide = big * if size > 0.0 { size * (0.85 + 0.3 * seed) } else { 0.6 };
-                if new {
-                    fx.scorch_for(at, wide * 3.2 + 2.0, 240.0);
+                if new && size > 0.0 {
+                    fx.scorch_for(at, wide * 3.0 + 1.5, 240.0);
                 }
                 // Each catches and dies in its own time, sinking as it goes.
                 let ends = secs * part * (0.9 + 0.1 * seed);
                 let up = ((since - 0.7 - 0.5 * seed) / 1.2).clamp(0.0, 1.0);
                 let flame = if size > 0.0 { up * ((ends - since) / (1.0 + 1.6 * size)).clamp(0.0, 1.0) } else { 0.0 };
-                let smoke = up * (left / 3.0).clamp(0.0, 1.0) * if flame > 0.0 { 0.75 } else { 0.42 };
-                let tall = if size > 0.6 { 9.0 } else if size > 0.0 && flame > 0.0 { 0.0 } else { 3.5 + 2.0 * seed };
+                let smoke = up * (left / 3.0).clamp(0.0, 1.0) * if flame > 0.0 { 0.75 } else { 0.6 };
+                let tall = if size > 0.6 { 9.0 } else if size > 0.0 && flame > 0.0 { 0.0 } else { 5.0 + 3.0 * seed };
                 fx.alight(at, wide, tall, flame, smoke, seed);
                 if flame > 0.05 && glow.is_none() {
                     glow = Some((at, flame * (0.45 + 0.55 * size)));
