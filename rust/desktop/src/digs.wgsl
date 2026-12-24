@@ -55,9 +55,10 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
   var path: vec3<f32>;
   var rough = 0.95;
   if (is_snow) {
-    earth = mix(q.a, grey, 0.5) * vec3(0.5, 0.48, 0.48);
+    // Spoil and snow kicked together: one quiet grey-brown.
+    earth = mix(mix(q.a, grey, 0.5) * vec3(0.5, 0.48, 0.48), l0.a * vec3(0.8, 0.8, 0.82), 0.34 + 0.24 * na.g);
     // Trodden snow, grey, the ground coming through where most have walked.
-    path = mix(l0.a * vec3(0.66, 0.7, 0.77), earth * 1.4, 0.12 + 0.5 * smoothstep(0.45, 0.7, nb.g * 0.6 + na.a * 0.4) * smoothstep(0.55, 0.95, dg.w));
+    path = mix(l0.a * vec3(0.7, 0.73, 0.79), earth, 0.15 + 0.35 * smoothstep(0.5, 0.95, dg.w));
   } else if (is_sand) {
     earth = mix(l0.a, q.a, 0.35) * land * vec3(0.8, 0.74, 0.66);
     path = mix(l0.a * land, earth, 0.7) * 0.86;
@@ -67,33 +68,29 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
     path = clay * 0.98;
   }
   // Clods: pale and dry on top, dark and damp between.
-  earth = earth * mix(0.74, 1.2, lump) * (0.74 + 0.5 * na.b);
+  let calm = select(1.0, 0.35, is_snow);
+  earth = earth * (1.0 + (mix(-0.18, 0.12, lump) + 0.3 * (na.b - 0.5)) * calm);
 
-  // The heap breaks up into lumps at its foot, out over the turf.
-  let thrown = smoothstep(0.015, 0.075, dg.y + (k.x - 0.56) * 0.24 * smoothstep(0.0, 0.05, dg.y + dg.w * 0.03));
-  // Worn round about, with tufts left standing.
-  let worn = smoothstep(0.34, 0.6, dg.w + (nb.g - 0.5) * 0.55 + (na.r - 0.5) * 0.35) * (1.0 - hard * 0.75);
-  let mud = mix(path * (0.8 + 0.36 * k.x), earth, 0.62 * smoothstep(0.72, 0.95, dg.w));
+  // The heap thins out at its foot, and the ground worn round it fades into
+  // the turf over metres: nowhere an outline.
+  let thrown = smoothstep(0.0, 0.15, dg.y + (k.x - 0.5) * 0.1 * calm * smoothstep(0.0, 0.06, dg.y));
+  let worn = clamp(dg.w * (1.0 + 0.5 * (na.r - 0.5)), 0.0, 1.0) * (1.0 - hard * 0.75);
+  let mud = mix(path * (1.0 + 0.2 * (k.x - 0.5) * calm), earth, 0.6 * smoothstep(0.6, 0.95, dg.w));
   o.col = mix(was.col, mud, worn);
   rough = 0.92;
-  if (is_snow) {
-    // Snow blows back over it, first into the hollows.
-    let blown = smoothstep(0.44, 0.62, na.g * 0.5 + k.y * 0.5) * (1.0 - lump * 0.75);
-    earth = mix(earth, l0.a * 0.93, blown * 0.8);
-  }
   if (hard > 0.01) {
     // Rubble: broken slabs and bits of them among the dirt.
-    let some = smoothstep(0.35, 0.8, hard) * smoothstep(0.015, 0.06, dg.y) * smoothstep(6.0, 4.0, dg.x);
+    let some = smoothstep(0.35, 0.8, hard) * thrown * smoothstep(3.6, 1.8, dg.x);
     if (some > 0.01) {
-      let big = shard(p, 1.25, 0.62);
-      let bits = shard(p + vec2(7.3, 2.1), 3.1, 0.75);
-      let stone = lay(5, p, dx, dy, false).a;
+      let big = shard(p, 1.25, 0.42);
+      let bits = shard(p + vec2(7.3, 2.1), 3.1, 0.3);
+      let stone = lay(5, p, dx, dy, false).a * 0.8;
       let shade = max(big.z * (1.0 - big.x), bits.z * (1.0 - bits.x));
       earth = earth * (1.0 - 0.55 * shade * some);
       earth = mix(earth, stone * bits.y, bits.x * some);
       earth = mix(earth, stone * big.y, big.x * some);
     }
-    o.col = mix(o.col, mix(o.col, earth, 0.5), hard * smoothstep(0.4, 0.95, dg.w) * smoothstep(0.35, 0.65, k.x + 0.1));
+    o.col = mix(o.col, earth, hard * 0.45 * smoothstep(0.3, 0.95, dg.w));
   }
   o.col = mix(o.col, earth, thrown);
   // The lip crumbles, dark with fresh topsoil.
@@ -108,7 +105,7 @@ fn dug(dg: vec4<f32>, was: Dug, l0: Lay, land: vec3<f32>, hard: f32, p: vec2<f32
     let e = max(0.09, 0.7 * max(length(dx), length(dy)));
     let hx = clod(p + vec2(e, 0.0), dx, dy).x;
     let hz = clod(p + vec2(0.0, e), dx, dy).x;
-    let lean = clamp(vec2(k.x - hx, k.x - hz) / e * 0.16, vec2(-0.55), vec2(0.55));
+    let lean = clamp(vec2(k.x - hx, k.x - hz) / e * 0.13 * calm, vec2(-0.55), vec2(0.55));
     o.pert = mix(was.pert * (1.0 - 0.6 * o.w), vec3(q.n.x + lean.x, 0.0, q.n.y + lean.y), rise * see);
   }
   o.rg = mix(was.rg, rough, o.w);

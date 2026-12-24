@@ -754,11 +754,12 @@ impl Base {
                 let [street, along, side] = way[(iz - r.z0) * wide + ix - r.x0];
                 let t = &mut px[iz * size + ix];
                 let (was, kind) = (unhalf(t[2]), unhalf(t[3]));
-                if was > -0.1 && (0.0..2.5).contains(&kind) {
+                // The map's own street stays on top, but for the stretch where it peters out.
+                if was > -0.1 && (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
                     continue;
                 }
                 let paved = if self.dirt { -9.0 } else { street };
-                let yard = [half_float(paved), turn, half_float(e.max(-9.0)), laid];
+                let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), laid];
                 if e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -1.5) {
                     *t = yard;
                 } else if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {

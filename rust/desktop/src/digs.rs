@@ -14,8 +14,6 @@ pub enum What {
     /// A building's footprint, and how far round it and how high the earth
     /// is turned over.
     Works { hx: f32, hz: f32, yaw: f32, reach: f32, heap: f32 },
-    /// A belt of wire on its pickets.
-    Belt,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -23,8 +21,7 @@ pub struct Dig {
     pub id: u32,
     pub what: What,
     pub stage: u8,
-    /// Firing positions of a trench or corners of a belt in order; the
-    /// middle of anything else.
+    /// Firing positions of a trench in order; the middle of anything else.
     pub at: Vec<(f32, f32)>,
     pub front: (f32, f32),
 }
@@ -79,7 +76,7 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// Nearest point of a-b to p: how far off it is, and which way.
-fn off(p: P2, a: P2, b: P2) -> (f32, P2) {
+pub fn off(p: P2, a: P2, b: P2) -> (f32, P2) {
     let (dx, dz) = (b.0 - a.0, b.1 - a.1);
     let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
     let v = (p.0 - a.0 - dx * t, p.1 - a.1 - dz * t);
@@ -134,9 +131,8 @@ impl Dig {
     /// Ground it can touch, without its path: x from, z from, x to, z to.
     fn area(&self) -> [f32; 4] {
         let r = match self.what {
-            What::Trench => 9.5,
-            What::Belt => 2.5,
-            What::Works { hx, hz, reach, .. } => hx.hypot(hz) + reach + 2.0,
+            What::Trench => 11.5,
+            What::Works { hx, hz, reach, .. } => hx.hypot(hz) + reach + 4.0,
         };
         let f = |k: fn(&P2) -> f32, m: fn(f32, f32) -> f32, from: f32| self.at.iter().map(k).fold(from, m);
         [f(|p| p.0, f32::min, f32::MAX) - r, f(|p| p.1, f32::min, f32::MAX) - r, f(|p| p.0, f32::max, f32::MIN) + r, f(|p| p.1, f32::max, f32::MIN) + r]
@@ -153,6 +149,8 @@ pub struct Paint {
     done: Vec<Dig>,
     /// Each trench's way back, and whether it leads to a yard.
     paths: HashMap<u32, (Vec<P2>, bool)>,
+    /// Ground paved since the works on it were painted.
+    paved: Vec<[f32; 4]>,
     pub rev: u32,
 }
 
@@ -166,7 +164,7 @@ pub struct Patch {
 impl Paint {
     pub fn new(size: usize, half: f32) -> Self {
         let ld = half + MARGIN;
-        Self { px: vec![[FAR, 0.0, 0.0, 0.0]; size * size], size, ld, ts: ld * 2.0 / size as f32, done: Vec::new(), paths: HashMap::new(), rev: 0 }
+        Self { px: vec![[FAR, 0.0, 0.0, 0.0]; size * size], size, ld, ts: ld * 2.0 / size as f32, done: Vec::new(), paths: HashMap::new(), paved: Vec::new(), rev: 0 }
     }
 
     /// The layer with nothing dug, for making the texture.
@@ -194,17 +192,28 @@ impl Paint {
     /// Nothing grows here any more.
     pub fn bare(&self, x: f32, z: f32) -> bool {
         let t = self.sample(x, z);
-        t[3] > 0.35 || t[1] > 0.05 || t[0] < t[2] + 0.4
+        t[3] > 0.45 || t[1] > 0.05 || t[0] < t[2] + 0.4
     }
 
     pub fn untouched(&self) -> bool {
         self.done.is_empty()
     }
 
+    /// A yard has been laid here: works standing on it get clean paving.
+    pub fn pave(&mut self, area: [f32; 4]) {
+        if self.done.iter().any(|d| d.what != What::Trench && d.at.iter().any(|p| p.0 > area[0] && p.0 < area[2] && p.1 > area[1] && p.1 < area[3])) {
+            self.paved.push(area);
+        }
+    }
+
+    pub fn behind(&self, digs: &Digs) -> bool {
+        digs.rev != self.rev || !self.paved.is_empty()
+    }
+
     /// Catch up with `digs`. `road` is `road_edge` of a texel.
     pub fn catch_up(&mut self, digs: &Digs, w: &World, road: impl Fn(usize) -> (f32, bool)) -> Vec<Patch> {
         self.rev = digs.rev;
-        let mut areas: Vec<[f32; 4]> = Vec::new();
+        let mut areas = std::mem::take(&mut self.paved);
         let mut touch = |d: &Dig, paths: &HashMap<u32, (Vec<P2>, bool)>| {
             let mut a = d.area();
             for p in paths.get(&d.id).into_iter().flat_map(|p| &p.0) {
@@ -223,7 +232,7 @@ impl Paint {
             touch(d, &self.paths);
         }
         self.done.clone_from(&digs.list);
-        areas.into_iter().map(|a| self.redo(a)).collect()
+        areas.into_iter().map(|a| self.redo(a, &road)).collect()
     }
 
     /// The way men go from a trench's back: to their yard if it is near, or
@@ -277,7 +286,7 @@ impl Paint {
         (out, yard)
     }
 
-    fn redo(&mut self, area: [f32; 4]) -> Patch {
+    fn redo(&mut self, area: [f32; 4], road: &impl Fn(usize) -> (f32, bool)) -> Patch {
         let cell = |v: f32| ((v + self.ld) / self.ts).clamp(0.0, self.size as f32 - 1.0) as usize;
         let (x0, z0, x1, z1) = (cell(area[0]), cell(area[1]), cell(area[2]) + 1, cell(area[3]) + 1);
         let hit = |a: [f32; 4]| a[0] < area[2] && a[2] > area[0] && a[1] < area[3] && a[3] > area[1];
@@ -289,6 +298,8 @@ impl Paint {
             for ix in x0..x1 {
                 let (x, z) = ((ix as f32 + 0.5) * self.ts - self.ld, (iz as f32 + 0.5) * self.ts - self.ld);
                 let (n1, n2) = lumps((x, z));
+                // No earth turned over on anything paved.
+                let soft = 1.0 - sstep(-0.9, 0.1, road(iz * self.size + ix).0);
                 let mut t = [FAR, 0.0f32, 0.0, 0.0f32];
                 for (d, l) in &near {
                     match (d.what, l) {
@@ -300,19 +311,25 @@ impl Paint {
                             let r = hx.min(hz) * 0.9;
                             let (qx, qz) = ((dx * c - dz * s).abs() - hx + r, (dx * s + dz * c).abs() - hz + r);
                             let e = qx.max(qz).min(0.0) + qx.max(0.0).hypot(qz.max(0.0)) - r;
-                            t[1] = t[1].max(heap * (1.0 - sstep(0.1, reach * 0.6, e + (n2 - 0.5) * 0.6)) * (0.4 + 0.9 * n1));
-                            t[3] = t[3].max((0.62 + 0.36 * n2) * (1.0 - sstep(-0.3, reach, e + (n1 - 0.5) * 2.0 + (n2 - 0.5) * 0.6)));
-                        }
-                        (What::Belt, _) => {
-                            let e = d.at.windows(2).map(|w| off((x, z), w[0], w[1]).0).fold(FAR, f32::min);
-                            t[3] = t[3].max((0.45 + 0.5 * n1) * (1.0 - sstep(0.35, 1.5, e + (n2 - 0.5) * 0.9)));
+                            t[1] = t[1].max(soft * heap * (1.0 - sstep(0.1, reach * 0.8, e + (n2 - 0.5) * 0.5)) * (0.55 + 0.6 * n1));
+                            t[3] = t[3].max(soft * 0.8 * (1.0 - sstep(-0.4, reach + 2.0, e + (n1 - 0.5) * 1.4)).powf(1.5));
                         }
                         _ => {}
                     }
                 }
                 for p in &paths {
-                    let e = p.windows(2).map(|w| off((x, z), w[0], w[1]).0).fold(FAR, f32::min);
-                    t[3] = t[3].max(0.8 * (1.0 - sstep(0.4, 1.25, e + (n2 - 0.5) * 0.4)));
+                    // Comes out of the grass and is lost in it again.
+                    let whole: f32 = p.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
+                    let mut gone = 0.0;
+                    for w in p.windows(2) {
+                        let (l, (e, _)) = ((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1), off((x, z), w[0], w[1]));
+                        if e < 2.4 {
+                            let s = gone + (((x - w[0].0) * (w[1].0 - w[0].0) + (z - w[0].1) * (w[1].1 - w[0].1)) / l.max(0.01)).clamp(0.0, l);
+                            let k = sstep(0.0, 4.0, s) * (1.0 - sstep(whole - whole.min(16.0) * 0.6, whole, s));
+                            t[3] = t[3].max(0.62 * k * (1.0 - sstep(0.1, 2.0, e + (n2 - 0.5) * 0.5)));
+                        }
+                        gone += l;
+                    }
                 }
                 // Another line's spoil never lies in an open slot.
                 t[1] *= sstep(t[2] - 0.1, t[2] + 0.5, t[0]);
@@ -334,7 +351,7 @@ fn lumps(p: P2) -> (f32, f32) {
 fn trench(l: &Line, slots: &[P2], front: P2, stage: u8, p: P2, t: &mut [f32; 4]) {
     let (hw, _, heap, worn) = size(stage);
     let (n1, n2) = lumps(p);
-    let mut best = (FAR, 0.0f32);
+    let mut best = (99.0f32, 0.0f32);
     for w in l.pts.windows(2) {
         let (e, v) = off(p, w[0], w[1]);
         if e < best.0 {
@@ -350,18 +367,22 @@ fn trench(l: &Line, slots: &[P2], front: P2, stage: u8, p: P2, t: &mut [f32; 4])
         if e + 0.08 < best.0 {
             best = (e + 0.08, -0.5);
         }
-        // Earth over the dugout's roof.
+        // Earth banked up round the dugout, clear of its roof.
         let e = off(p, (r[1].0 - front.0 * 0.4, r[1].1 - front.1 * 0.4), (r[1].0 - front.0 * 1.6, r[1].1 - front.1 * 1.6)).0;
-        t[1] = t[1].max((0.4 + heap * 0.5) * (1.0 - sstep(0.7, 2.3, e + (n2 - 0.5) * 0.5)) * (0.75 + 0.5 * n1));
-        t[3] = t[3].max(1.0 - sstep(1.8, 3.4, e + (n1 - 0.5) * 1.6));
+        let (dx, dz) = (p.0 - r[1].0, p.1 - r[1].1);
+        let roof = ((dx * front.1 - dz * front.0).abs() - 1.2).max((dx * front.0 + dz * front.1 + 0.93).abs() - 0.8);
+        let top = 0.22 + 0.45 * sstep(0.35, 1.1, roof);
+        t[1] = t[1].max(((0.4 + heap * 0.5) * (1.0 - sstep(0.9, 3.0, e + (n2 - 0.5) * 0.4)) * (0.8 + 0.4 * n1)).min(top));
+        t[3] = t[3].max(0.95 * (1.0 - sstep(0.8, 5.6, e + (n1 - 0.5) * 1.6)).powf(1.4));
     }
     let (e, to) = best;
     let ahead = 0.5 + 0.5 * to;
     // Most of it goes up on the enemy's side.
-    let lump = 0.45 + 0.75 * n1 + 0.4 * (n2 - 0.5);
-    let bank = sstep(hw - 0.05, hw + 0.55, e) * (1.0 - sstep(1.2, 2.1 + 0.7 * ahead, e + (n2 - 0.5) * 0.9));
+    let lump = 0.6 + 0.5 * n1 + 0.25 * (n2 - 0.5);
+    let bank = sstep(hw - 0.05, hw + 0.55, e) * (1.0 - sstep(1.0, 2.5 + 0.8 * ahead, e + (n2 - 0.5) * 0.7));
     t[1] = t[1].max(heap * (0.42 + 0.58 * ahead) * bank * lump);
-    t[3] = t[3].max(1.0 - sstep(worn * 0.4, worn, e - 0.8 * (1.0 - ahead) + (n1 - 0.5) * 2.4));
+    // Trampled hardest at the lip, and less and less out over several metres.
+    t[3] = t[3].max(0.95 * (1.0 - sstep(0.6, worn + 3.2, e - 0.8 * (1.0 - ahead) + (n1 - 0.5) * 1.8)).powf(1.5));
     if e < t[0] {
         (t[0], t[2]) = (e, hw);
     }
