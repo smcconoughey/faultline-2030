@@ -1266,10 +1266,11 @@ impl Fx {
 
     /// Light from the sky that a thing keeps off the ground below it. `foot` is
     /// its half width, back and front; `up` how high above the ground it is.
+    /// After dark there is next to none, and lamps cast real shadows (near.rs).
     pub fn contact(&mut self, p: Vec3, rot: f32, foot: [f32; 3], up: f32, k: f32) {
         let (w, l) = (foot[0], (foot[2] - foot[1]) * 0.5);
         let k = k * (-up * 0.16).exp();
-        if k < 0.03 {
+        if k < 0.03 || self.night {
             return;
         }
         let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
