@@ -59,6 +59,8 @@ fn main() {
                 *names.entry(e.catalog_id.clone().unwrap_or_default()).or_default() += 1;
             }
             println!("{:.1} credits {} {:?}", g.tick as f64 / 1800.0, g.players[p].credits, names);
+            let q: Vec<_> = g.entities.values().filter(|e| e.owner == p && !e.production.is_empty()).map(|e| (e.catalog_id.clone().unwrap_or_default(), e.production.len())).collect();
+            println!("     power {}/{} making {:?}", g.players[p].power_use, g.players[p].power, q);
         }
         if g.tick % (30 * 300) == 0 {
             let count = |f: &dyn Fn(&Entity) -> bool| (0..n).map(|p| g.entities.values().filter(|e| e.owner == p && f(e)).count()).collect::<Vec<_>>();
