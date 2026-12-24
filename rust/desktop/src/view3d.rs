@@ -194,7 +194,7 @@ pub struct Frame {
     pub ground: Option<Arc<crate::ground::Ground>>,
     /// Buildings seen so far, once when begun and once when finished, for the
     /// trodden earth round them.
-    pub sites: Arc<Vec<crate::bases::Site>>,
+    pub plan: Arc<crate::bases::Plan>,
 }
 
 #[repr(C)]
@@ -296,10 +296,10 @@ struct Live {
     /// churned earth where dozers and blasts have been.
     splat: Tex,
     splat_px: Vec<u8>,
-    /// How many of `Frame::sites` are painted in.
+    /// How much of `Frame::plan` is painted in.
     sites: usize,
     /// Yards and service roads, and the texture they are painted into.
-    bases: crate::bases::Bases,
+    paint: crate::bases::Paint,
     land: wgpu::TextureView,
     /// Which scenery instances are small growth, cleared from built ground.
     growth: std::ops::Range<usize>,
@@ -1850,7 +1850,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         hue,
         anims: Vec::new(),
         sites: 0,
-        bases: crate::bases::Bases::new(id, &land.texels, land.size as usize, half),
+        paint: crate::bases::Paint::new(&land.texels, land.size as usize, half),
         land: land_t,
         growth,
         sub,
@@ -2001,38 +2001,49 @@ fn trodden(px: &mut [u8], w: &World, s: &crate::bases::Site) {
 
 /// New buildings: worn ground round each, then the yard and the service
 /// road of the finished ones, with whatever grew there taken off.
-fn build_up(map: &mut MapRes, queue: &wgpu::Queue, sites: &[crate::bases::Site]) {
+fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     use crate::bases::Cover;
     let (w, live) = (&map.world, &mut map.live);
     let sp = w.splat_size as usize;
     let to_world = |i: usize| (i as f32 + 0.5) / sp as f32 * w.half * 2.0 - w.half;
-    let mut dirty: Option<crate::bases::Rect> = None;
-    for s in sites {
+    let to_px = |v: f32| ((v + w.half) / (w.half * 2.0) * sp as f32).clamp(0.0, sp as f32 - 1.0) as usize;
+    let mut dirty: Option<[f32; 4]> = None;
+    let mut last = std::collections::BTreeMap::new();
+    for (s, area) in &plan.log[live.sites..] {
         trodden(&mut live.splat_px, w, s);
-        let Some(r) = live.bases.add(*s, w, &live.blk) else { continue };
-        dirty = Some(match dirty {
-            Some(d) => crate::bases::Rect { x0: d.x0.min(r.x0), z0: d.z0.min(r.z0), x1: d.x1.max(r.x1), z1: d.z1.max(r.z1) },
-            None => r,
-        });
-        for iz in 0..sp {
-            for ix in 0..sp {
+        let Some(a) = area else { continue };
+        last.insert(s.owner, (*s, *a));
+        dirty = Some(dirty.map_or(*a, |d| [d[0].min(a[0]), d[1].min(a[1]), d[2].max(a[2]), d[3].max(a[3])]));
+    }
+    for (s, a) in last.values() {
+        for iz in to_px(a[1])..=to_px(a[3]) {
+            for ix in to_px(a[0])..=to_px(a[2]) {
                 let (x, z) = (to_world(ix), to_world(iz));
-                let Some(e) = live.bases.earth(s.owner, x, z).filter(|e| *e > -3.0) else { continue };
+                let Some(e) = plan.earth(s.owner, x, z).filter(|e| *e > -3.0) else { continue };
                 let i = (iz * sp + ix) * 4;
                 let k = sstep(-3.0, 0.5, e + (crate::dressing::vnoise(x * 0.3, z * 0.3, 11) - 0.5) * 3.0);
                 if s.cover == Cover::Earth {
-                    live.splat_px[i] = live.splat_px[i].max((k * 240.0) as u8);
+                    live.splat_px[i] = live.splat_px[i].max((k * 200.0) as u8);
                 }
-                // The old lot the map came with goes under the new yard.
                 live.splat_px[i + 3] = (f32::from(live.splat_px[i + 3]) * (1.0 - k)) as u8;
             }
         }
+        // The old lot the map came with goes with the first yard.
+        let (cx, cz, cr) = plan.lot(s.owner);
+        for iz in to_px(cz - cr)..=to_px(cz + cr) {
+            for ix in to_px(cx - cr)..=to_px(cx + cr) {
+                let i = (iz * sp + ix) * 4 + 3;
+                let k = sstep(cr, cr - 5.0, (to_world(ix) - cx).hypot(to_world(iz) - cz));
+                live.splat_px[i] = (f32::from(live.splat_px[i]) * (1.0 - k)) as u8;
+            }
+        }
     }
-    let Some(r) = dirty else { return };
-    let size = live.bases.size;
+    let Some(area) = dirty else { return };
+    let r = live.paint.redo(plan, area, w);
+    let size = live.paint.size;
     let mut rows = Vec::with_capacity((r.x1 - r.x0) * (r.z1 - r.z0));
     for iz in r.z0..r.z1 {
-        rows.extend_from_slice(&live.bases.px[iz * size + r.x0..iz * size + r.x1]);
+        rows.extend_from_slice(&live.paint.px[iz * size + r.x0..iz * size + r.x1]);
     }
     queue.write_texture(
         wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x: r.x0 as u32, y: r.z0 as u32, z: 1 }, aspect: wgpu::TextureAspect::All },
@@ -2043,7 +2054,8 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, sites: &[crate::bases::Site])
     let mut gone = Vec::new();
     for k in live.growth.clone() {
         let m = &mut live.insts[k].m;
-        if m[3][3] != 0.0 && live.bases.covers(m[3][0], m[3][2]) {
+        let (x, z) = (m[3][0], m[3][2]);
+        if m[3][3] != 0.0 && x > area[0] && x < area[2] && z > area[1] && z < area[3] && plan.covers(x, z) {
             *m = [[0.0; 4]; 4];
             gone.push(k as u32);
         }
@@ -2289,9 +2301,9 @@ impl CallbackTrait for Frame {
         }
         if let Some(map) = res.map.as_mut() {
             refresh_ground(map, queue, self.ground.as_deref(), self.time);
-            if self.sites.len() > map.live.sites {
-                build_up(map, queue, &self.sites[map.live.sites..]);
-                map.live.sites = self.sites.len();
+            if self.plan.log.len() > map.live.sites {
+                build_up(map, queue, &self.plan);
+                map.live.sites = self.plan.log.len();
                 upload_splat(queue, &map.live, map.world.splat_size);
             }
         }
