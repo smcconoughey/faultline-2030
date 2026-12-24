@@ -34,7 +34,7 @@ impl Sprite {
     /// Whether it lies on the ground: marks, rings and dust.
     pub fn grounded(&self) -> bool {
         let k = self.axis[3];
-        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k) || k > 21.5
+        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k) || (21.5..22.5).contains(&k)
     }
 }
 

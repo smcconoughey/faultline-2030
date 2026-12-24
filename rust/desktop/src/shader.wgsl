@@ -1939,10 +1939,10 @@ const FAN = 0.3;
     return i.col * a;
   }
   if (i.kind > 22.5) {
-    // Thins out with the way it has come, and has no edge anywhere.
+    // Brightest at its lamp; thins out from there, and has no edge anywhere.
     let y = i.uv.y * 0.5 + 0.5;
     let e = i.uv.x * 2.0 / mix(i.book.x, i.fxm.x, y);
-    let b = exp(-e * e * 3.2) * (1.0 - smoothstep(0.55, 1.0, abs(e))) * pow(1.0 - y, 1.5) * smoothstep(0.0, 0.05, y);
+    let b = exp(-e * e * 3.2) * (1.0 - smoothstep(0.55, 1.0, abs(e))) * pow(1.0 - y, 1.5);
     return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 21.5) {
