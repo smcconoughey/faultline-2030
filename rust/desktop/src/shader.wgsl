@@ -607,7 +607,8 @@ var<private> fog_most: f32 = 0.62;
 // A low tongue of the bank, in under the bridge and a little way into the bay,
 // farther at one time than at another. Always thin: ships pass through it.
 fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
-  let under = 5.0 - wp.y;
+  // Its top stays below the road on the bridge.
+  let under = 1.8 - wp.y;
   if (under <= 0.0) { return c; }
   let run = under / max(-view.y, 0.3);
   let p = (wp - view * run * 0.5).xz;
@@ -619,7 +620,7 @@ fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let b = (p.y - g.bank.y - 16.0 - 9.0 * sin(p.x * 0.031 + t * 0.012)) / mix(38.0, 15.0, a);
   let thick = exp(-b * b * 1.6) * smoothstep(0.0, 0.3, a) * smoothstep(1.0, 0.45, a) * smoothstep(0.15, 0.7, puff);
   let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.8, 1.1, puff) + lamp_light(vec3(p.x, 2.0, p.y), vec3(0.0, 1.0, 0.0), -view, vec3(0.4), vec3(0.0), 1.0);
-  return mix(c, col, min(1.0 - exp(-run * thick * 0.09), 1.0) * 0.22);
+  return mix(c, col, min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2);
 }
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
@@ -2395,7 +2396,7 @@ const FAN = 0.3;
     // Brightest at its lamp; thins out from there, and has no edge anywhere.
     let y = i.uv.y * 0.5 + 0.5;
     let e = i.uv.x * 2.0 / mix(i.book.x, i.fxm.x, y);
-    let b = exp(-e * e * 3.2) * (1.0 - smoothstep(0.55, 1.0, abs(e))) * pow(1.0 - y, 1.5);
+    let b = exp(-e * e * 3.2) * (1.0 - smoothstep(0.55, 1.0, abs(e))) * pow(1.0 - y, 1.5) * (1.0 + 2.6 * exp(-y * 13.0));
     return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 20.5 && i.kind < 21.5) {
