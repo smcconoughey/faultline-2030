@@ -10,7 +10,7 @@ const NORTH = grid(18, 31, -8), SOMA = grid(120, 22, -44.4), MISSION = grid(0, 1
 const STARTS = [[-385, -345], [300, -275], [396, 42], [-365, 152], [262, 356]];
 const PORTS = [[15, -145], [168, -99], [234, 118], [262, 260], [338, 60], [-298, -346], [277, -221]];
 const LANDMARKS = [[-6, -288], [97, -102], [-4, 92], [-128, 296]];
-const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [428, 88], [366, 6], [-432, 160], [-326, 195], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-206, 372], [84, 372], [-270, 98], [-338, 235]];
+const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [240, 212], [366, 6], [-432, 160], [-326, 195], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-206, 372], [84, 372], [-270, 98], [-338, 235]];
 
 const MAIN = [
   /* Golden Gate Bridge, Doyle Drive, Lombard Street */
@@ -130,6 +130,20 @@ const FAMOUS = [
   { x: 103, z: -112, rot: 0, type: 'coit', w: 7, d: 7 }, { x: 14, z: -268, rot: 32 * RAD, type: 'cellhouse', w: 26, d: 11 }, { x: -146, z: 306, rot: 0, type: 'sutro', w: 10, d: 10 }, { x: -168, z: -112, rot: 0, type: 'palace', w: 14, d: 14 },
 ];
 
+/* stacks waiting on the quays, clear of the water, the street and the drive that leads to it */
+const YARDS = PORTS.flatMap(P => {
+  let gate = null;
+  for (const r of [...MAIN, ...SIDE]) for (let i = 1; i < r.pts.length; i++) { const [a, b] = [r.pts[i - 1], r.pts[i]], l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = Math.max(0, Math.min(1, ((P[0] - a[0]) * (b[0] - a[0]) + (P[1] - a[1]) * (b[1] - a[1])) / l2)), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d = Math.hypot(q[0] - P[0], q[1] - P[1]); if (!gate || d < gate.d) gate = { q, d }; }
+  const out = [];
+  for (let k = 0; k < 48; k++) {
+    const a = (k % 24) * 15 * RAD, m = k < 24 ? 18 : 22, dx = Math.round(Math.sin(a) * m), dz = Math.round(Math.cos(a) * m);
+    const x = P[0] + dx, z = P[1] + dz, dry = [[0, 0], [9, 0], [-9, 0], [0, 8], [0, -8], [7, 6], [-7, 6], [7, -6], [-7, -6]].every(o => inland(x + o[0], z + o[1]));
+    if (out.length > 1 || !dry || Math.abs(dx) < 15 && Math.abs(dz) < 13 || !awayFrom(STARTS, x, z, 44) || roadD(x, z) < 8 || segD(x, z, P, gate.q) < 10 || out.some(l => Math.hypot(l.x - x, l.z - z) < 18)) continue;
+    out.push({ x, z, rot: 0, type: 'containers', w: 12, d: 9, quay: true });
+  }
+  return out;
+});
+
 export const SF = {
   id: 'sanfrancisco', name: 'San Francisco', players: 5, N: 448, biome: 'temperate', sym: 1, seed: 415, ocean: true, desktop: true, night: true,
   desc: 'The city by night, on its real shoreline: the Marin Headlands behind the Golden Gate Bridge, Treasure Island in the bay, the Alameda docks, Golden Gate Park and the Bayview shipyards. Dense streets lie between them. Ports pay well and repair ships, tech campuses pay a little, landmarks score points.',
@@ -138,15 +152,15 @@ export const SF = {
   level: [[-146, 306, 9]],
   trees: [['oak', 4], ['pine', 4]], scatter: .0012,
   paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])])],
-  lots: [...FAMOUS, ...LOTS.filter(l => FAMOUS.every(f => Math.hypot(f.x - l.x, f.z - l.z) > (Math.max(f.w, f.d) + Math.max(l.w, l.d)) / 2 + 1) && awayFrom([...LANDMARKS, ...DEPOTS], l.x, l.z, 17) && awayFrom(PORTS, l.x, l.z, 30))],
+  lots: [...FAMOUS, ...YARDS, ...LOTS.filter(l => FAMOUS.every(f => Math.hypot(f.x - l.x, f.z - l.z) > (Math.max(f.w, f.d) + Math.max(l.w, l.d)) / 2 + 1) && awayFrom([...LANDMARKS, ...DEPOTS], l.x, l.z, 17) && awayFrom(PORTS, l.x, l.z, 30))],
   sector: {
     starts: STARTS,
     bridges: [{ pts: [[-323, -272], [-311, -143]], w: 11 }, { pts: [[205, 8], [310, -107]], w: 11 }, { pts: [[384, -90], [384, -24]], w: 11 }],
     roads: [...MAIN, ...SIDE],
     hills: [[-420, -400, 34, 40, 6], [-440, -270, 26, 22, 5], [-150, 318, 44, 40, 7], [-96, 342, 30, 26, 4.5], [104, -106, 26, 20, 4], [-222, -30, 40, 26, 4], [146, 236, 26, 34, 3.5]],
     forests: [[-222, -40, 44, .42], [-236, 152, 40, .3], [-420, 130, 26, .22], [-306, 152, 20, .22], [-160, 262, 34, .32], [-160, 380, 40, .3], [-420, -386, 34, .3], [-300, -420, 26, .25], [344, -156, 26, .25], [268, -348, 18, .25]],
-    piles: [[-368, -372], [-412, -358], [-398, -318], [-352, -372], [274, -258], [324, -294], [322, -250], [314, -323], [418, 62], [416, 22], [374, 62], [436, -4], [356, 30], [-392, 170], [-340, 172], [-390, 134], [-364, 191], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
-    refineries: [[240, 212]],
+    piles: [[-368, -372], [-412, -358], [-398, -318], [-352, -372], [274, -258], [324, -294], [322, -250], [314, -323], [402, 72], [416, 22], [374, 62], [436, -4], [356, 30], [-392, 170], [-340, 172], [-390, 134], [-364, 191], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
+    refineries: [[424, 83]],
     ports: PORTS, landmarks: LANDMARKS, depots: DEPOTS,
   },
 };

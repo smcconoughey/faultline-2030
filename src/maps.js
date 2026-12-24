@@ -739,9 +739,9 @@ export function buildMap(def, opts = {}) {
     }
   }
 
-  /* buildings a map places one by one: [{ x, z, rot, type, w, d }] */
-  for (const l of def.lots || []) {
-    if (!clearOf(l.x, l.z, 2) || getH(l.x, l.z) < 1.4 || !markRect(l.x, l.z, l.w - 1.4, l.d - 1.4, l.rot, 0, true)) continue;
+  /* buildings a map places one by one: [{ x, z, rot, type, w, d }], `quay` ones close to a port */
+  for (const { quay, ...l } of def.lots || []) {
+    if (!quay && !clearOf(l.x, l.z, 2) || getH(l.x, l.z) < 1.4 || !markRect(l.x, l.z, l.w - 1.4, l.d - 1.4, l.rot, 0, true)) continue;
     markRect(l.x, l.z, l.w, l.d, l.rot, 4);
     M.civ.push({ ...l, seed: rng.int(0, 9999), y: getH(l.x, l.z) });
   }
