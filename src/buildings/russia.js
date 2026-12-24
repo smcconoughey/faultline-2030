@@ -3,6 +3,7 @@ import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
 import { s400 } from './s400.js';
 import { russiaBase } from './airfields.js';
+import { plesetsk, soyuz } from './soyuz.js';
 import { hi, raw, batter, fin, crest, hill, boulder, missile, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
 import { yars, krona, YARS_MID, KRONA_MID } from './yars.js';
 import { don2n } from './don2n.js';
@@ -188,18 +189,9 @@ export const RUSSIA = {
     stand(b, krona, .42, 0, KRONA_MID, G + .08, 3.4, 0); b.meta.h = 9.3;
   },
   intel(b) {
-    /* over-the-horizon wall: five lattice masts carrying rows of cage dipoles, a launcher on its cradle in front */
-    const zw = -2.7, W = 9.2, H = 7.4, n = 5, at = i => (i / (n - 1) - .5) * (W - .5); b.box(9.6, .3, 1.0, 0, G + .12, zw, RC2);
-    for (let i = 0; i < n; i++) { P(b, at(i), zw, 0, () => lattice(b, H - (i % 4 ? 0 : .3), .5, .42, 11, i % 2 ? STL : 0x7d8588)); bar(b, [at(i), G + H * .78, zw - .1], [at(i), G + .1, -4.7], .13, .13, STL); bar(b, [at(i), G + H * .4, zw - .1], [at(i), G + 1.9, -4.1], .09, .09, STL); b.box(.5, .4, .5, at(i), G + .2, -4.6, RC2); b.sph(.09, at(i), G + H + .12, zw, lamp(0xff2a1a), { seg: 6 }); }
-    for (let j = 0; j < 7; j++) { const y = G + 1.0 + j * 1.0; bar(b, [-W / 2, y, zw + .24], [W / 2, y, zw + .24], .11, .11, j % 6 ? STL : 0x7d8588); for (let i = 0; i < 9; i++) { const x = -W / 2 + .5 + i * (W - 1) / 8; b.lathe([[.04, -.5], [.21, -.32], [.21, -.09], [.05, -.04], [.05, .04], [.21, .09], [.21, .32], [.04, .5]], x, y, zw + .78, j % 2 ? RUS : 0xb4b9b6, { axis: 'x', seg: 6, crease: .3 }); b.box(.06, .06, .5, x, y, zw + .48, STL2, { bevel: 0 }); } }
-    for (let i = 0; i < 26; i++) rod(b, [-W / 2 + i * W / 25, G + .5, zw - .06], [-W / 2 + i * W / 25, G + H - .5, zw - .06], .022, STL2, 3);
-    for (let i = 0; i < n - 1; i++) for (const s of [0, 1]) bar(b, [at(i + s), G + .4, zw - .2], [at(i + 1 - s), G + H - .5, zw - .2], .07, .07, STL);
-    /* receiver hall */
-    P(b, -2.75, 1.8, 0, () => { batter(b, 4.0, 3.4, 1.7, .15, .15, 0, 0, 0, RC); b.box(3.9, .2, 3.3, 0, 1.75, 0, RC2); b.box(3.4, .06, 2.8, 0, 1.87, 0, 't', { rough: .8 }); b.at(0, 0, 1.7, [-.09, 0, 0], () => { grid(b, 4, 1, .85, 1, 1.05, .5, .6, { frame: WHT, lit: 3 }); }); hi(b, -1.0, 1.9, -.7, 0, () => { b.box(.9, .5, .7, 0, .25, 0, STL); }); hi(b, .9, 1.9, .4, -.6, () => dish(b, .75, .8, 0xc9cbc2)); }); for (const x of [-3.9, -2.8, -1.7]) pipe(b, [[x, G + 1.0, .1], [x, G + 1.0, -.9], [x, G + .3, -1.4], [x, G + .3, -2.1]], .09, x < -3 ? RUS : 0x9da3a4, { ringCol: RUS2, seg: 7 });
-    /* booster held upright by four folding arms over a flame pit */
-    const px = 2.55, pz = 1.95; P(b, px, pz, 0, () => { b.lathe([[2.1, 0], [2.0, .5], [1.1, .5], [1.1, .1], [.001, .1]], 0, 0, 0, RC, { axis: 'y', seg: 20, crease: .3 }); b.lathe([[1.9, .5], [1.9, .53], [1.5, .53], [1.5, .5]], 0, .01, 0, 't', { axis: 'y', seg: 24 }); b.box(1.3, .3, 1.5, 0, .3, 1.9, 'k'); for (let k = 0; k < 4; k++) b.at(0, .5, 0, k * HP + .78, () => { bar(b, [-.22, 0, 1.45], [0, 2.7, .62], .1, .1, STL); bar(b, [.22, 0, 1.45], [0, 2.7, .62], .1, .1, STL); for (const y of [.3, .55, .78]) b.box(.44 * (1 - y), .07, .07, 0, 2.7 * y, 1.45 - .83 * y, STL2, { bevel: 0 }); b.box(.3, .5, .4, 0, .2, 1.5, YEL); }); });
-    b.part('rocket'); P(b, px, pz, 0, () => { b.lathe([[.3, .5], [.36, .6], [.36, 3.6], [.3, 3.75], [.3, 4.6], [.42, 4.85], [.42, 5.6], [.3, 6.0], [.12, 6.4], [.05, 6.5], [.04, 7.0], [.001, 7.0]], 0, 0, 0, 0xc4c8c2, { axis: 'y', seg: 16, rough: .5, metal: .2 }); b.cyl(.37, .5, 0, 3.4, 0, 'd', { seg: 16 }); b.cyl(.43, .3, 0, 5.3, 0, 0xd8762c, { seg: 16 }); for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => { b.lathe([[.22, 0], [.29, .1], [.28, .9], [.14, 2.3], [.02, 2.9]], 0, .5, .56, 0xc4c8c2, { axis: 'y', seg: 10, rough: .5, metal: .2 }); b.cyl(.295, .3, 0, .75, .56, 0xd8762c, { seg: 10 }); }); }); b.part('body');
-    P(b, 4.5, 4.5, 0, () => light(b, 4)); P(b, -4.5, 4.5, 0, () => light(b, 4)); b.meta.h = 7.4; b.meta.pad = [px, G + .5, pz];
+    /* Bars-M goes up from Plesetsk: Soyuz-2.1a on its pad with the service booms swung open, .17 units a metre */
+    b.grime = 0; stand(b, plesetsk, .17, 0, 0, G + .06); b.part('rocket'); stand(b, soyuz, .17, 0, 0, G + .06); b.part('body');
+    b.meta.h = 7.4; b.meta.pad = [0, G + .5, 0];
   },
   bunker: Object.assign(b => {
     /* squad blindage after the field manual: 3.6 x 1.3 m log room dug 1.5 m down, one course of roof logs, clay and earth heaped over it.

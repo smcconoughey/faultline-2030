@@ -1,6 +1,6 @@
 /* the five air bases. Each has its own rectangle, runway, four stands and a few buildings taken from a real base */
 import {
-  G, P, GL, WARM, lamp, CONC2, ASPH, YEL, ORG, RED,
+  G, P, GL, WARM, lamp, CONC2, YEL, ORG, RED,
   rod, bar, rb, arc, mdoor, ladder, whip, tyre, flag, light, drum, twall, genset,
 } from '../models_bld.js';
 import { hi, raw, batter, hill, smooth, vn, boulder, pine, portal, horns, hipRoof } from './eastkit.js';
@@ -12,11 +12,11 @@ import { HP, PI, TAU } from '../util.js';
 const F0 = { bevel: 0 }, WF = 0xf1eee4, WHT = 0xe9e6dc, INK = 0x24262a;
 /* tan mats and canvas, wet British concrete, pale Chinese paving, precast Russian slabs, old Korean concrete */
 const MAT = 0xa39a84, MAT2 = 0x938b77, CNV = 0xc2ad82, CNV2 = 0xb39d72, ALU = [0xb9bdbd, 0, 0, .5, 0, .4], APT = 0xb8a989, TSL = 0xc2b79c, PNL = 0xd2bd90, PND = 0xa48e62, SHL = 0xf2f1ec;
-const WET = 0x8b8982, HASC = 0x5d5a4a, HASF = 0x54493a, GALV = [0xa9adab, 0, 0, .35, 0, .5], TURF = 0x587a34, TURF2 = 0x6a8d40, BRK = 0xa8492f, REND = 0xe2dccb, DGN = 0x27432f, DECK = 0x5b5f61, STEEL = [0x3f4a51, 0, 0, .35, 0, .5];
+const WET = 0x8b8982, HASC = 0x5d5a4a, HASF = 0x54493a, GALV = [0xa9adab, 0, 0, .35, 0, .5], TURF = 0x587a34, TURF2 = 0x6a8d40, BRK = 0xa8492f, REND = 0xe2dccb, DGN = 0x27432f, DECK = 0x5b5f61, RWY = 0x3b3e43, STEEL = [0x3f4a51, 0, 0, .35, 0, .5];
 const PAV = 0xb4babb, PAV2 = 0x8f9799, WP = [0xcfccc2, 0, 0, .06, 0, .55], WP2 = [0xaeb0aa, 0, 0, .08, 0, .6], PVR = [0x1c2740, 0, 0, .55, 0, .22], BG = [0x2b6db0, 0, 0, .6, 0, .13], CR = [0xc3261c, 0, 0, .1, 0, .42], TAR = 0x45494d;
 const RC = 0x8d918f, RC2 = 0x6d7274, RC3 = 0x4d5356, RP = 0xa6a89c, RP2 = 0x9a9c92, ZINC = [0x9fb0bd, 0, 0, .55, 0, .34], ZINC2 = [0x8496a5, 0, 0, .55, 0, .38], STL = 0x3f484c, GRS = 0x6f7148;
 const KC = 0xcdbcb0, KC2 = 0xb3a498, OCON = 0x9c9584, OCON2 = 0x7b7567, KRED = 0xb8261e, CREAM = 0xe0d0aa, TRIM = 0xefeadb, TILE = 0x2c7551, RIDGE = 0x1f5038;
-surf([MAT, MAT2, PNL, PND], 'steel'); surf([CNV, CNV2, TURF, TURF2, GRS], 'fabric'); surf([APT, TSL, WET, HASC, HASF, PAV, PAV2, RC, RC2, RC3, RP, RP2, KC, KC2, OCON, OCON2], 'concrete'); surf([TAR, DECK], 'tarmac'); surf(BRK, 'brick'); surf([REND, CREAM], 'plaster'); surf(TILE, 'tile');
+surf([MAT, MAT2, PNL, PND], 'steel'); surf([CNV, CNV2, TURF, TURF2, GRS], 'fabric'); surf([APT, TSL, WET, HASC, HASF, PAV, PAV2, RC, RC2, RC3, RP, RP2, KC, KC2, OCON, OCON2, RWY, TAR, DECK, 0x55565a], 'concrete'); surf(BRK, 'brick'); surf([REND, CREAM], 'plaster'); surf(TILE, 'tile');
 
 /* ---------- ground ---------- */
 /* paving between two corners, its top h above the slab */
@@ -29,7 +29,7 @@ function figure(b, s, x, z, k = 1, col = WHT, ry = 0) {
 }
 /* runway along z, w × L round the origin: keys, figures, centre line, edges, rubber, lamps */
 function runway(b, w, L, o = {}) {
-  const c = o.col ?? ASPH, pt = o.paint ?? WHT, e0 = o.keys ?? [-1, 1], n = o.dash ?? Math.round(L / 3.4); if (c) pave(b, -w / 2, -L / 2, w / 2, L / 2, c, .06);
+  const c = o.col ?? RWY, pt = o.paint ?? WHT, e0 = o.keys ?? [-1, 1], n = o.dash ?? Math.round(L / 3.4); if (c) pave(b, -w / 2, -L / 2, w / 2, L / 2, c, .06);
   for (const s of [-1, 1]) paint(b, .13, L - .5, s * (w / 2 - .22), 0, pt); const nk = o.nk ?? 8, kw = (w - 1.1) / nk; for (const e of e0) { for (let i = 0; i < nk; i++) paint(b, kw * .56, 1.35, (i - (nk - 1) / 2) * kw + (i < nk / 2 ? -.1 : .1), e * (L / 2 - 1.05), pt); figure(b, o.num ? o.num[e < 0 ? 0 : 1] : '18', 0, e * (L / 2 - 2.65), .95, pt, e > 0 ? 0 : PI); for (const s of [-1, 1]) paint(b, w * .1, 1.7, s * w * .19, e * (L / 2 - 5.3), pt); }
   const a = -L / 2 + (e0.includes(-1) ? 6.7 : 1), z1 = L / 2 - (e0.includes(1) ? 6.7 : 1); for (let i = 0; i < n; i++) paint(b, .2, (z1 - a) / n * .56, 0, a + (i + .5) * (z1 - a) / n, pt);
   /* tyre marks where they touch down */
@@ -40,7 +40,7 @@ function runway(b, w, L, o = {}) {
 function stands(b, def, o = {}) {
   b.meta.slots = def.stands.map(([x, z, f]) => [x, z, (f > 12 ? f - 24 : f) * PI / 12]); const ln = o.line ?? YEL, bx = o.box ?? WHT, H = o.half ?? 3.6, N = o.nose ?? 5;
   b.meta.slots.forEach(([x, z, a], i) => b.at(x, 0, z, a, () => {
-    b.lathe([[1.28, 0], [1.62, 0], [1.62, .02], [1.28, .02]], 0, G + .065, 0, 't', { axis: 'y', seg: 28 }); paint(b, .12, N + 2.2, 0, (N - 2.2) / 2, ln); paint(b, 1.5, .14, 0, 2.7, ln, 0, .078); paint(b, .9, .1, 0, -2.2, ln, 0, .078);
+    b.lathe([[1.28, 0], [1.62, 0], [1.62, .02], [1.28, .02]], 0, G + .065, 0, 't', { axis: 'y', seg: 28, surf: 'concrete' }); paint(b, .12, N + 2.2, 0, (N - 2.2) / 2, ln); paint(b, 1.5, .14, 0, 2.7, ln, 0, .078); paint(b, .9, .1, 0, -2.2, ln, 0, .078);
     for (const s of [-1, 1]) { for (const e of [-1, 1]) { paint(b, .1, .95, s * H, e * (o.len ?? 4.6), bx); paint(b, .7, .1, s * (H - .3), e * (o.len ?? 4.6) + (e < 0 ? -.42 : .42), bx, 0, .078); } }
     figure(b, String(i + 1), 1.05, o.at ?? N - .7, .66, ln, -a); b.cyl(.42, .012, .2, G + .058, -2.9, o.oil ?? 0x5d5a52, { seg: 9 }); b.cyl(.26, .012, -.5, G + .058, -3.6, o.oil ?? 0x5d5a52, { seg: 8 });
   }));
@@ -87,7 +87,7 @@ function blast(b, L, h = 1.0, col = GALV) { const p = [], n = 5; for (let i = 0;
 /* ---------- United States: strip with a fabric hangar and an expeditionary tower ---------- */
 /* frame hangar from the Al Asad photo: upright legs, a hard knee, straight rafters to the ridge, canvas between the frames; along z, open at +z */
 function canvasHangar(b, w, H, L) {
-  const pr = (o = 0) => [[w / 2 + o, 0], [w * .47 + o, H * .37], [w * .435 + o * .8, H * .45 + o * .6], [0, H + o * 1.1], [-w * .435 - o * .8, H * .45 + o * .6], [-w * .47 - o, H * .37], [-w / 2 - o, 0]], skin = (z0, z1, a, c, col, rough = 1) => hoop(b, pr(a), pr(c), z0, z1, col, { crease: .3, rough });
+  const pr = (o = 0) => [[w / 2 + o, 0], [w * .47 + o, H * .37], [w * .435 + o * .8, H * .45 + o * .6], [0, H + o * 1.1], [-w * .435 - o * .8, H * .45 + o * .6], [-w * .47 - o, H * .37], [-w / 2 - o, 0]], skin = (z0, z1, a, c, col, rough = 1) => hoop(b, pr(a), pr(c), z0, z1, col, { crease: .3, rough, surf: 'fabric' });
   const n = 5, u = (L - .2) / n; for (let i = 0; i < n; i++) skin(-L / 2 + .1 + i * u, -L / 2 + .1 + (i + 1) * u, 0, -.07, i === 1 || i === 2 ? 't' : i % 2 ? CNV : CNV2); for (let i = 0; i <= n; i++) { const z = -L / 2 + .1 + i * u; skin(z - .06, z + .06, .06, -.16, ALU, .4); }
   /* purlins, back wall with a door, pegs, lamps under the ridge */
   for (const [x, y] of [[w * .22, H * .73], [-w * .22, H * .73], [0, H]]) b.box(.07, .07, L, x, y - .14, 0, ALU, F0); b.loft([{ at: -L / 2 + .12, pts: pr(-.08) }, { at: -L / 2 + .18, pts: pr(-.08) }], 0, 0, 0, CNV, { crease: .3, rough: 1 }); for (const x of [-.28, 0, .28]) b.box(.07, H * (1 - Math.abs(x) * 1.2) - .1, .05, x * w, H * (1 - Math.abs(x) * 1.2) / 2, -L / 2 + .08, ALU, F0); b.at(-w * .14, 0, -L / 2 + .1, PI, () => mdoor(b, .7, 1.4, PND));
@@ -135,7 +135,7 @@ function skiJump(b, w, L, h) {
 /* hardened shelter seen from its doors at +z. The door frame keeps the proportions of the photo: seven fanned posts, two rails, crossed braces below */
 function hardShelter(b, w, H, L, no) {
   const A = (dw, dh) => arc(w + dw, H + dh, 16, .92), q = w / 2, F = L / 2; b.loft([{ at: -F, pts: A(0, 0) }, { at: F - .1, pts: A(0, 0) }], 0, 0, 0, HASC, { crease: .9, rough: .95 }); for (let i = 0; i < 4; i++) { const z = -F + .2 + i * (L - .5) / 3; b.loft([{ at: z - .05, pts: A(.07, .035) }, { at: z + .05, pts: A(.07, .035) }], 0, 0, 0, 0x4f4d40, { crease: .9, rough: 1 }); }
-  hoop(b, arc(w + .12, H + .06, 14, .92, .6, PI - .6), arc(w, H, 14, .92, .6, PI - .6), -.72, .12, 't', { rough: .9 });
+  hoop(b, arc(w + .12, H + .06, 14, .92, .6, PI - .6), arc(w, H, 14, .92, .6, PI - .6), -.72, .12, 't', { rough: .9, surf: 'concrete' });
   b.loft([{ at: F - .22, pts: A(.22, .11) }, { at: F, pts: A(.22, .11) }], 0, 0, 0, 0x6d695a, { crease: .9, rough: .95 }); b.loft([{ at: F - .02, pts: A(-.34, -.17) }, { at: F + .03, pts: A(-.34, -.17) }], 0, 0, 0, HASF, { crease: .9, rough: 1 }); b.box(.05, H - .3, .03, 0, H / 2 - .1, F + .04, 'k', F0);
   const po = [[.93, .7, .6], [.646, .465, .805], [.35, .232, .925], [.02, .02, .95]], z = F + .09, x = ([a, c, t], y) => (a + (c - a) * Math.min(1, y / t)) * q; for (const s of [-1, 1]) {
     for (const p of po) bar(b, [s * p[0] * q, .04, z], [s * p[1] * q, p[2] * H, z], .09, .1, GALV); for (const y of [.05, .42, .74]) { const e = y > .6 ? po[1] : po[0]; b.box(x(e, y) + .02, .08, .09, s * x(e, y) / 2, y * H, z, GALV, F0); } for (let i = 0; i < 3; i++) { bar(b, [s * po[i][1] * q, po[i][2] * H, z], [s * po[i + 1][1] * q, po[i + 1][2] * H, z], .07, .08, GALV); const [a, c] = [po[i], po[i + 1]]; for (const [u, v] of [[a, c], [c, a]]) rod(b, [s * x(u, .05), .05 * H, z - .02], [s * x(v, .42), .42 * H, z - .02], .028, GALV, 4); b.box(.22, .1, .12, s * (a[0] + c[0]) / 2 * q, .14, z - .04, 0x8a8574, F0); }
@@ -155,7 +155,7 @@ function watchOffice(b, w, d) {
 export function ukBase(b, S, f, def) {
   const X = def.size, Z = def.deep, zs = -Z + 2.35; pave(b, -X + .1, -Z + 4.75, X - .1, Z - .1, WET); joints(b, -X, -Z + 4.75, X, Z, 10, 6, 0x56544e);
   /* repairs in newer asphalt, as on the shelter aprons */
-  for (const [x0, z0, x1, z1] of [[-3.0, -4.6, 1.2, 1.6], [-11.4, 4.1, -8.2, 8.6], [5.2, 2.4, 9.2, 5.0], [-1.0, 6.0, 1.6, 9.6]]) pave(b, x0, z0, x1, z1, 0x4a4a49, .052);
+  for (const [x0, z0, x1, z1] of [[-3.0, -4.6, 1.2, 1.6], [-11.4, 4.1, -8.2, 8.6], [5.2, 2.4, 9.2, 5.0], [-1.0, 6.0, 1.6, 9.6]]) pave(b, x0, z0, x1, z1, 0x55565a, .052);
   pave(b, 9.75, -Z + .1, X - .1, -Z + 4.75, WET); pave(b, -X + .1, -Z + .1, -4.4, -Z + 4.75, TURF, .04); for (let i = 0; i < 4; i++) pave(b, -X + .1 + i * 1.9, -Z + .1, -X + 1.05 + i * 1.9, -Z + 4.75, TURF2, .052); b.at(2.55, 0, zs, HP, () => runway(b, 4.5, 14.3, { keys: [1], num: ['27', '27'], nk: 6, dash: 3 })); P(b, -1.9, zs, -HP, () => skiJump(b, 4.1, 9.7, 1.4)); paint(b, X * 2 - 1.2, .11, 0, -Z + 5.05, YEL);
   stands(b, def, { nose: 5.0, half: 3.5, len: 4.4, oil: 0x55524b });
   const xb = X - 1.18, zh = def.stands[3][1] - .15; P(b, xb, zh, -HP, () => hardShelter(b, 6.7, 2.55, 2.1, '44')); const tz = zh - 4.85; P(b, xb + .05, tz, -HP, () => watchOffice(b, 2.5, 2.05)); scanner(b, xb + .05, G + 5.16, tz, 2.2, .7, WF); whip(b, X - .35, G + 3.6, tz + 1.1, 2.0); whip(b, X - .4, G + 3.6, tz - 1.1, 1.5);
@@ -241,7 +241,7 @@ export function koreaBase(b, S, f, def) {
   /* stone wall over each mouth holds the slope back */
   const headwall = w => { b.box(w, 1.7, .5, 0, 4.55, -.4, 0x8b8474, F0); b.box(w + .1, .16, .7, 0, 5.42, -.4, OCON, F0); };
   P(b, xr + .2, zf - .55, 0, () => { portal(b, 4.0, 2.9, 3.4, { col: OCON, cap: OCON2, jamb: .5, head: .9, t: .9, doors: 0 }); headwall(5.0); b.box(3.9, .6, .08, 0, 4.55, -.1, KRED, F0); b.box(3.6, .1, .1, 0, 4.55, -.08, TRIM, F0); });
-  P(b, hx, zf - .5, 0, () => { portal(b, 6.4, 3.0, 2.8, { col: OCON, cap: OCON2, jamb: .8, head: .8, doors: 0 }); headwall(7.5); b.box(5.6, .6, .08, 0, 4.55, -.1, 't', F0); for (const s of [-1, 1]) b.box(1.1, 2.7, .22, s * 2.75, 1.35, -.62, 0x5c6348, { bevel: .02 }); b.at(1.5, .03, -1.3, .15, () => truck(b, { col: 0x56633c, L: 3.4, w: 1.05, nosed: 1, axles: [1.1, -1.05] })); });
+  P(b, hx, zf - .5, 0, () => { portal(b, 6.4, 3.0, 2.8, { col: OCON, cap: OCON2, jamb: .8, head: .8, doors: 0 }); headwall(7.5); b.box(5.6, .6, .08, 0, 4.55, -.1, 't', { bevel: 0, surf: 'fabric' }); for (const s of [-1, 1]) b.box(1.1, 2.7, .22, s * 2.75, 1.35, -.62, 0x5c6348, { bevel: .02 }); b.at(1.5, .03, -1.3, .15, () => truck(b, { col: 0x56633c, L: 3.4, w: 1.05, nosed: 1, axles: [1.1, -1.05] })); });
   /* control post: plastered block with deep flat eaves and a long balcony, glass room under a tiled roof */
   const tx = 6.6, tz = zf - 1.25; P(b, tx, tz, 0, () => {
     b.box(2.5, 3.5, 2.4, 0, 1.75, 0, CREAM, F0); b.box(2.6, .4, 2.5, 0, .2, 0, OCON2, F0); for (const y of [1.05, 2.65]) for (const [r, L] of [[0, 2.5], [HP, 2.4], [-HP, 2.4]]) b.at(r ? Math.sign(r) * 1.25 : 0, y, r ? 0 : 1.2, r, () => { for (let i = 0; i < 3; i++) { b.box(.56, .8, .05, (i - 1) * .76, 0, .01, TRIM, F0); b.box(.44, .68, .05, (i - 1) * .76, 0, .03, (i + y * 3 | 0) % 3 ? GL : WARM, F0); } });
