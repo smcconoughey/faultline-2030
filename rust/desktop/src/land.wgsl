@@ -499,9 +499,9 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
     let pad = smoothstep(0.2, 0.9, yd.z - yd.x);
     // A street on paving keeps a cleaner line than one through grass.
-    let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, yd.x + wave * 0.5 * (1.0 - pad)) * (1.0 - loose);
+    let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, yd.x + wave * 0.5 * (1.0 - pad));
     let all = max(smoothstep(-0.8, 0.5, yd.z + wave), way);
-    let foot = smoothstep(-3.6, 0.2, max(yd.z, select(yd.x, -9.0, loose > 0.5)) + (na.r - 0.5) * 2.0);
+    let foot = smoothstep(-3.6, 0.2, max(yd.z, yd.x) + (na.r - 0.5) * 2.0);
     col = mix(col, mix(col, vec3(lumi(col)), 0.45) * vec3(0.94, 0.9, 0.82), foot * f32(!is_snow) * 0.6);
     let q = lay(5, p, gx.xz, gy.xz, near);
     let calm = textureSampleLevel(t_la, s_rep, vec2(0.5), 5, 12.0).rgb * g.tints[5].rgb;
@@ -510,9 +510,7 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     c = mix(c, gravel, loose);
     c = c * (1.0 - 0.2 * gap * smoothstep(0.4, 0.06, px));
     var r = q.r * mix(0.95, 1.1, loose);
-    if (loose > 0.5) {
-      c = c * (1.0 - 0.2 * smoothstep(0.7, 0.15, abs(0.95 - yd.x)) * smoothstep(-0.2, 0.5, yd.x));
-    } else {
+    if (way > 0.0) {
       let qr = lay(4, p, gx.xz, gy.xz, near);
       let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
       var s = mix(qr.a, tar, 0.7) * select(vec3(1.42, 1.3, 1.13), vec3(1.2, 1.15, 1.08), is_snow) + vec3(0.016);

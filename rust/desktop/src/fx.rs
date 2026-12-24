@@ -271,6 +271,8 @@ pub struct Fx {
     later: Vec<(f32, Cue)>,
     /// Drawn this frame only: what aircraft trail behind them.
     pub now: Vec<Sprite>,
+    /// Light of the powers this frame, as `lights` gives it.
+    pub shine: Vec<([f32; 4], [f32; 4])>,
     /// Headlights this frame: middle of the pool, way, vehicle's radius, strength.
     beams: Vec<(Vec3, Vec3, f32, f32)>,
     /// The map is set after dark.
@@ -1313,6 +1315,7 @@ impl Fx {
     pub fn watch(&mut self, camera: &crate::view3d::Camera) {
         (self.eye, self.view) = (camera.eye(), camera.view_proj);
         self.now.clear();
+        self.shine.clear();
         self.beams.clear();
     }
 
@@ -1672,6 +1675,10 @@ impl Fx {
                 *lc = lc.map(|v| v * 1.5);
             }
         }
+        // The brightest of all go in whatever else there is, sized for the dark already.
+        let n = self.shine.len().min(12);
+        out.truncate(32 - n);
+        out.extend_from_slice(&self.shine[self.shine.len() - n..]);
         out
     }
 

@@ -181,6 +181,16 @@ struct Round {
     buried: bool,
 }
 
+/// Light a blast throws on streets, walls and water at night.
+struct Shine {
+    at: Vec3,
+    reach: f32,
+    k: f32,
+    col: [f32; 3],
+    t0: f32,
+    secs: f32,
+}
+
 /// Something coming down under parachutes.
 struct Drop {
     model: String,
@@ -314,6 +324,7 @@ pub struct Strikes {
     pub soil: Option<[f32; 3]>,
     /// 1 on a map set at night.
     pub night: f32,
+    shine: Vec<Shine>,
     now: f32,
     clock: f32,
     cam: (f32, f32, f32),
@@ -455,6 +466,9 @@ impl Strikes {
         for (p, k) in up.into_iter().flatten() {
             let near = 1.0 - (p.x - v.cam.0).hypot(p.z - v.cam.1) / (v.cam.2 * 1.6 + 30.0);
             self.shake = self.shake.max(0.5 * k * near.max(0.0));
+            if self.night > 0.0 {
+                fx.shine.push(([p.x, p.y + 6.0, p.z, 55.0], [1.0, 0.66, 0.36, 1.0].map(|c| c * k * 60.0 * self.night)));
+            }
         }
         let mut due = Vec::new();
         self.acts.retain(|a| {
@@ -472,6 +486,11 @@ impl Strikes {
         }
         self.spells(fx, v);
         self.fires(fx, v, sdt);
+        self.shine.retain(|s| v.now < s.t0 + s.secs);
+        for s in &self.shine {
+            let k = s.k * (1.0 - (v.now - s.t0) / s.secs).clamp(0.0, 1.0).powi(2);
+            fx.shine.push(([s.at.x, s.at.y, s.at.z, s.reach], [s.col[0] * k, s.col[1] * k, s.col[2] * k, k]));
+        }
         fx.open = false;
         self.swarm(fx, v, sdt);
     }
@@ -1264,8 +1283,13 @@ impl Strikes {
                 let seed = hash(i, z.x.unsigned_abs() as usize).min(0.98);
                 fx.alight(at, 1.0 + 0.9 * seed, if i % 3 == 0 { 7.0 } else { 0.0 }, up, up * 0.6, seed);
             }
+            let Some(p) = (0..n).map(spot).find(|p| p.y > 0.1) else { continue };
+            if self.night > 0.0 {
+                let k = 8.0 * up * self.night * (0.84 + 0.1 * (v.now * 11.0 + x).sin() + 0.06 * (v.now * 19.0 + zz).sin());
+                fx.shine.push(([p.x, p.y + 2.5, p.z, 28.0], [k, k * 0.36, k * 0.07, k]));
+                continue;
+            }
             for _ in 0..fx.often(burn * 1.6) {
-                let p = spot(fx.rnd(0.0, n as f32) as usize);
                 fx.ground_glow(p, 2.6, 1.1);
             }
         }
@@ -1522,7 +1546,7 @@ impl Kit<'_> {
         self.fx.rnd(a, b)
     }
     fn earth(&self, shade: f32) -> [f32; 3] {
-        let shade = if self.wet { 0.75 + 0.25 * shade } else { shade };
+        let shade = if self.wet { (0.85 + 0.15 * shade).min(1.0) } else { shade };
         self.soil.map(|c| (c * shade).min(1.0))
     }
     fn round(&self) -> Vec3 {
@@ -1613,7 +1637,8 @@ impl Kit<'_> {
             let out = self.round() * self.rnd(0.0, 1.0);
             let v = out * r * 1.5 + Vec3::Y * r * self.rnd(0.5, 2.4);
             let (l, g) = (self.rnd(2.2, 3.8), self.rnd(0.2, 0.4));
-            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), [g, g * 0.98, g * 0.95], 1.7, 0.1, 2.0);
+            let c = if self.wet { self.earth(g) } else { [g, g * 0.98, g * 0.95] };
+            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), c, 1.7, if self.wet { -4.0 } else { 0.1 }, 2.0);
         }
     }
 
@@ -1640,7 +1665,7 @@ impl Kit<'_> {
 
     /// Dark smoke climbing off the hit.
     fn smoke(&mut self, p: Vec3, r: f32, n: usize, shade: f32, life: f32) {
-        for _ in 0..self.n(n) {
+        for _ in 0..self.n(if self.wet { n / 3 } else { n }) {
             let v = self.round() * r * self.rnd(0.05, 0.4) + Vec3::new(0.5, self.rnd(0.22, 0.62) * r + 1.0, 0.2);
             let (l, s1) = (life * self.rnd(0.7, 1.3), r * self.rnd(1.2, 1.9));
             let y = self.rnd(0.1, 0.5) * r;
@@ -1702,8 +1727,15 @@ impl Strikes {
         let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
         let dim = 1.0 - 0.72 * self.night;
-        let spray = [0.82, 0.88, 0.92].map(|c: f32| c * (1.0 - 0.6 * self.night));
+        let spray = [0.82, 0.88, 0.92].map(|c: f32| c * (1.0 - 0.25 * self.night));
         Kit { fx, k, soil: if wet { spray } else { dull(self.soil.unwrap_or(SOIL)) }, wet, glare: 0.0, dim }
+    }
+
+    /// A blast of radius `r` lights up the dark round it.
+    fn light(&mut self, p: Vec3, r: f32, k: f32, secs: f32, col: [f32; 3]) {
+        if self.night > 0.0 && k > 0.0 {
+            self.shine.push(Shine { at: p + Vec3::Y * (2.0 + r * 0.5), reach: (30.0 + r * 3.0).min(80.0), k: k * self.night, col, t0: self.now, secs });
+        }
     }
 
     /// Whether a bright flash is allowed now; the next has to wait.
@@ -1806,6 +1838,17 @@ impl Strikes {
             W::Bunker => 1.7,
             _ => 1.0,
         });
+        let (lum, secs) = match s.w {
+            W::Fuel => (110.0, 0.9),
+            W::Scud => (110.0, 0.8),
+            W::Ballistic | W::Hwasong | W::Glide | W::Rods => (110.0, 0.45),
+            W::Rocket | W::Storm | W::Bunker | W::Canister => (0.0, 0.0),
+            W::Shell | W::Atgm | W::Harm => (60.0, 0.25),
+            W::Mortar | W::Decoy => (30.0, 0.18),
+            W::Burn => (16.0, 1.0),
+            _ => (90.0, 0.4),
+        };
+        self.light(p, r, lum, secs, if s.w == W::Fuel { [1.0, 0.4, 0.09] } else { [1.0, 0.58, 0.26] });
         let fwd = flat(s.dir);
         let mut k = self.kit(fx, p);
         k.glare = glare;
@@ -2049,6 +2092,10 @@ impl Strikes {
         };
         if jolt > 0.0 {
             self.jolt(p, r, jolt);
+            self.light(p, r, 100.0, 0.45, [1.0, 0.56, 0.24]);
+        }
+        if matches!(act, Act::Pop) {
+            self.light(p, r, 45.0, 0.16, [1.0, 0.7, 0.4]);
         }
         let now = self.now;
         let mut k = self.kit(fx, p);
@@ -2108,7 +2155,13 @@ impl Strikes {
                     self.acts.push((now + 0.35, Act::Top, p, r, dir, own));
                 }
             }
-            Act::Top => k.smoke(p + Vec3::Y * r * 0.25, r * 0.7, 18, 0.1, 7.0),
+            Act::Top => {
+                for i in 0..3 {
+                    let a = i as f32 * 2.1 + r;
+                    let o = Vec3::new(a.cos() * 0.42, 0.12 + 0.13 * i as f32, a.sin() * 0.42) * r;
+                    k.smoke(p + o, r * 0.56, 6, 0.1, 7.0);
+                }
+            }
             Act::Suck => {
                 for _ in 0..k.n(18) {
                     let o = k.round();

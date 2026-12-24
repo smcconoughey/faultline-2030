@@ -1795,7 +1795,7 @@ impl Game {
         // Ships: naval yard, fleet and sorties (naval.rs).
         self.bot_navy(owner, level, a, base, foe_home, t);
 
-        // Derricks: send capture infantry to the nearest one not yet ours
+        // Sites: send capture infantry to the nearest one not yet ours
         // (three at a time when strategic points count).
         if t > a.capture_at {
             a.capture_at = t + 15.0;
@@ -1807,26 +1807,20 @@ impl Game {
                     _ => None,
                 })
                 .collect();
+            let refineries = level >= 2 && self.vp.on;
             let best = self
                 .objectives
                 .iter()
-                .filter(|o| o.kind != ObjectiveKind::Refinery)
+                .filter(|o| o.kind != ObjectiveKind::Refinery || refineries)
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
-                    let dp = dist(
-                        f64::from(p.x) / 1000.0,
-                        f64::from(p.z) / 1000.0,
-                        base.0,
-                        base.1,
-                    );
-                    let dq = dist(
-                        f64::from(q.x) / 1000.0,
-                        f64::from(q.z) / 1000.0,
-                        base.0,
-                        base.1,
-                    );
-                    dp.total_cmp(&dq)
+                    // A refinery is worth a longer walk.
+                    let far = |o: &Objective| {
+                        dist(f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, base.0, base.1)
+                            * if o.kind == ObjectiveKind::Refinery { 0.7 } else { 1.0 }
+                    };
+                    far(p).total_cmp(&far(q))
                 })
                 .map(|o| (o.id, f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0));
             if let Some((objective, ox, oz)) = best {
