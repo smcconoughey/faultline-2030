@@ -196,6 +196,11 @@ impl Paint {
         t[3] > 0.45 || t[1] > 0.05 || t[0] < t[2] + 0.4
     }
 
+    /// One texel, as painted.
+    pub fn texel(&self, i: usize) -> [f32; 4] {
+        self.px[i]
+    }
+
     pub fn untouched(&self) -> bool {
         self.done.is_empty()
     }

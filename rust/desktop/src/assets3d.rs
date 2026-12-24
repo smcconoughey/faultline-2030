@@ -116,6 +116,8 @@ pub struct Model {
     pub radius: f32,
     /// Its body from above, without turret or gun: half width, back, front.
     pub foot: [f32; 3],
+    /// Half sizes of the slab a building is set on, zero without one.
+    pub slab: [f32; 2],
 }
 impl Model {
     pub fn part(&self, name: &str) -> Option<usize> {
@@ -292,6 +294,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
         let mut parts = Vec::with_capacity(np);
         let (mut top, mut radius) = (0.0f32, 0.0f32);
         let mut foot = [0.0f32; 3];
+        let mut slab = [0.0f32; 2];
         for _ in 0..np {
             let name = r.str();
             let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
@@ -315,6 +318,10 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
                 if name == "body" {
                     foot = [foot[0].max(pos[0].abs()), foot[1].min(pos[2]), foot[2].max(pos[2])];
+                    // Only slabs reach this far into the ground.
+                    if (-2.3..-1.9).contains(&pos[1]) {
+                        slab = [slab[0].max(pos[0].abs()), slab[1].max(pos[2].abs())];
+                    }
                 }
                 ModelVertex {
                     pos,
@@ -350,7 +357,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
         }
         let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
         out.by_id.insert(id, out.list.len());
-        out.list.push(Model { parts, first: first_part, meta, top, radius, foot });
+        out.list.push(Model { parts, first: first_part, meta, top, radius, foot, slab });
     }
     out.balls();
     out

@@ -284,6 +284,10 @@ pub struct Fx {
     pub shine: Vec<([f32; 4], [f32; 4])>,
     /// Headlights this frame: middle of the pool, way, vehicle's radius, strength.
     beams: Vec<(Vec3, Vec3, f32, f32)>,
+    /// Shade under what stands on the ground this frame.
+    shades: Vec<Sprite>,
+    /// Ground burnt since the last frame, and how far across.
+    pub burnt: Vec<(Vec3, f32)>,
     /// The map is set after dark.
     pub night: bool,
     seed: std::cell::Cell<u32>,
@@ -450,6 +454,7 @@ impl Fx {
                 self.parts.remove(old);
             }
         }
+        self.burnt.push((p, size));
         self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], if self.night { 0.66 } else { 0.85 }, 0.0, 0.0);
     }
     /// Ground a fire has gone over: black all over, no crater.
@@ -1199,6 +1204,20 @@ impl Fx {
     pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
         self.beams.push((nose + fwd * (3.6 + r * 1.3), fwd, r, k));
     }
+    /// Light from the sky that a thing keeps off the ground below it. `foot` is
+    /// its half width, back and front; `up` how high above the ground it is.
+    pub fn contact(&mut self, p: Vec3, rot: f32, foot: [f32; 3], up: f32, k: f32) {
+        let (w, l) = (foot[0], (foot[2] - foot[1]) * 0.5);
+        let k = k * (-up * 0.16).exp();
+        if k < 0.03 {
+            return;
+        }
+        let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
+        let soft = 0.25 + w.min(l) * 0.38 + up * 0.3;
+        let mid = p + fwd * (foot[1] + foot[2]) * 0.5;
+        let (w, l) = (w + soft, l + soft);
+        self.shades.push(Sprite { pos: [mid.x, mid.y, mid.z, w], col: [0.0, 0.0, 0.0, k], axis: [fwd.x * l, 0.0, fwd.z * l, 23.0], side: [2.0 * soft / w, 2.0 * soft / l, 0.0, 0.5] });
+    }
     /// How much a vehicle's headlights give way to those round it, from 1 up.
     fn crowd(&self, i: usize) -> f32 {
         let (p, _, r, _) = self.beams[i];
@@ -1364,6 +1383,7 @@ impl Fx {
         self.now.clear();
         self.shine.clear();
         self.beams.clear();
+        self.shades.clear();
     }
 
     /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
@@ -1812,6 +1832,7 @@ impl Fx {
             }
         }
         self.pools(&mut out);
+        out.extend(self.shades.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
         // Wide marks are laid in tiles, or the ground between their corners
         // swallows them wherever it isn't flat.
@@ -1828,7 +1849,9 @@ impl Fx {
         let row = self.view.row(3);
         let key = |s: &Sprite| {
             let k = s.axis[3];
-            let over = if (4.5..5.5).contains(&k) {
+            let over = if k > 22.5 {
+                3e5
+            } else if (4.5..5.5).contains(&k) {
                 2e5
             } else if s.grounded() {
                 1e5

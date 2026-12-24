@@ -52,6 +52,21 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
   return smoothstep(0.5, 0.86, a * 0.6 + b * 0.4 + (c - 0.5) * 0.5);
 }
 
+// What feet, wheels, oil and fire leave on the ground, painted by `Trail` in
+// weather.rs: g wear, b soot, a old tracks. `hard` 1 on paving.
+fn trodden(col: vec3<f32>, tr: vec4<f32>, hard: f32, n: f32) -> vec3<f32> {
+  let e = tone(1);
+  var path = mix(e, vec3(lumi(e)) * vec3(1.13, 1.0, 0.85), 0.5);
+  if (g.cover.x > 0.5 && g.cover.x < 1.5) {
+    path = mix(path * 0.55, vec3(0.3, 0.31, 0.34), 0.45);
+  }
+  let worn = smoothstep(0.03, 0.8, tr.g * (0.6 + 0.8 * n));
+  let web = smoothstep(0.02, 0.62, tr.a) * (0.7 + 0.6 * n);
+  var c = mix(col, path * 0.92, worn * mix(0.62, 0.42, hard));
+  c = mix(c, path * 0.45, min(web, 1.0) * mix(0.58, 0.4, hard));
+  return mix(c, vec3(0.022, 0.02, 0.018), smoothstep(0.0, 0.85, tr.b * (0.55 + 0.9 * n)) * 0.8);
+}
+
 struct Ground {
   col: vec3<f32>,
   rough: f32,
@@ -82,16 +97,13 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let e = 1.6 * g.misc.y;
   var tr_x = 0.0;
   var tr_z = 0.0;
-  var wide = trail.g;
-  if (trail.r + trail.g > 0.004) {
+  if (trail.r > 0.004) {
     tr_x = textureSampleLevel(t_trail, s_clamp, uv + vec2(e * 0.55, 0.0), 0.0).r
       - textureSampleLevel(t_trail, s_clamp, uv - vec2(e * 0.55, 0.0), 0.0).r;
     tr_z = textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * 0.55), 0.0).r
       - textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e * 0.55), 0.0).r;
-    wide = (trail.g * 2.0 + textureSampleLevel(t_trail, s_clamp, uv + vec2(e, 0.0), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(e, 0.0), 0.0).g
-      + textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e), 0.0).g) / 6.0;
   }
-  let worn = smoothstep(0.05, 0.7, wide) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y) * (0.75 + 0.5 * n_hi);
+  let worn = smoothstep(0.05, 0.7, trail.g) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y);
   let pressed = smoothstep(0.06, 0.5, tr);
   let lip = smoothstep(0.01, 0.07, tr) * (1.0 - smoothstep(0.07, 0.22, tr));
   let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
@@ -104,7 +116,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let px = max(length(dx), length(dy));
   if (kind < 0.5) {
     o.col = col0 * (1.0 - 0.14 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
     o.rut_bump = vec2(tr_x, tr_z) * 0.35 * (1.0 - paved) * dry;
   } else if (kind < 1.5) {
     // Snow: calibrated luminous powder drifts, blue ice-shadow tracks with tactile rut walls.
@@ -117,7 +128,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = mix(o.col, o.col * vec3(0.46, 0.56, 0.75), rut * 0.82);
     o.col = o.col + vec3(0.06, 0.065, 0.075) * lip * dry;
     o.rough = mix(o.rough, 0.26, rut * 0.62);
-    o.col = mix(o.col, mix(col0, vec3(0.48, 0.53, 0.62), 0.62) * 0.82, worn * 0.44);
     o.rut_bump = vec2(tr_x, tr_z) * 0.75 * (1.0 - paved * 0.6) * dry;
   } else if (kind < 2.5) {
     let g1 = gust_at(p);
@@ -128,7 +138,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let row = textureSampleLevel(t_noise, s_rep, vec2(along * 0.006, across * 0.055), 0.0).g;
     let strays = (0.03 + 0.3 * smoothstep(0.62, 0.8, row)) * dry * (1.0 - paved * 0.5) * amt;
     var amount = max(heap, strays) * (1.0 - pressed) * (1.0 - worn * 0.75);
-    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
     amount = clamp(amount + lip * 0.55 * dry * max(heap, 0.3), 0.0, 1.0);
     o.col = mix(o.col, mix(o.col, g.leaf_b.rgb, 0.35) * vec3(0.62, 0.5, 0.4), heap * (1.0 - pressed) * 0.6);
     o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
@@ -153,7 +162,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let rut = pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi);
     o.col = mix(o.col, o.col * vec3(0.64, 0.60, 0.55), rut * 0.8);
     o.col = o.col + o.col * 0.12 * lip * dry;
-    o.col = mix(o.col, o.col * vec3(0.8, 0.77, 0.74), worn * 0.5);
     o.rut_bump = vec2(tr_x, tr_z) * 0.65 * (1.0 - paved * 0.7) * dry;
   } else if (kind < 4.5) {
     let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
@@ -161,12 +169,14 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry;
     o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
     o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, o.col * vec3(1.22, 1.16, 1.08) + vec3(0.025), worn * 0.4);
   } else {
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
     o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.45);
+  }
+  if (trail.g + trail.b + trail.a > 0.01) {
+    o.col = trodden(o.col, trail, paved, n_hi);
+    o.rough = mix(o.rough, 0.9, worn);
   }
   return o;
 }

@@ -308,6 +308,8 @@ struct MapRes {
     base: Globals,
     /// What the match has done to the ground, mirrored here.
     live: Live,
+    /// How the ground looks to the models standing on it.
+    soil: crate::soil::Soil,
 }
 
 /// The ground as drawn, kept in step with the sim's (see `ground.rs`).
@@ -1007,7 +1009,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let view = tex.create_view(&Default::default());
         (u64::MAX, tex, view)
     };
-    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
+    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rgba8Unorm);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
@@ -1802,9 +1804,10 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
     px
 }
 
-/// Colours and roads of the land (`land.rs`) for the ground shader.
+/// Colours and roads of the land (`land.rs`) for the ground shader, and what
+/// it all comes to (`soil.rs`) for what stands on it.
 fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 4 };
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 5 };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("land"),
         size,
@@ -1815,7 +1818,7 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize)].concat();
+    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize), &vec![0; land.size.pow(2) as usize * 4]].concat();
     queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
@@ -1972,6 +1975,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         bank: look.bank,
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
+    let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
     let lawn = crate::lawn::Lawn::new(half, &hd, sv, &paint);
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
     let night = (look.night > 0.0).then(|| crate::night::Lights::new(device, queue, &w, &cover.lamps));
@@ -2116,7 +2120,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
     let floor = cull::Floor::new(&live.fine, sn, scs);
-    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
+    resoil(queue, &soil, &live, w.splat_size, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]);
+    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2187,6 +2192,19 @@ fn churn(px: &mut [u8], size: u32, n: usize, cell: u32, k: f32) {
             px[i + 1] = (f32::from(px[i + 1]) * (1.0 - w)) as u8;
         }
     }
+}
+
+/// Bring what models see of the ground up to date over an area.
+fn resoil(queue: &wgpu::Queue, soil: &crate::soil::Soil, live: &Live, splat_size: u32, area: [f32; 4]) {
+    let g = crate::soil::Ground { splat: &live.splat_px, splat_size: splat_size as usize, roads: &live.paint.px, yards: &live.paint.yards, dug: &live.dug, fine: &live.fine };
+    let p = soil.paint(&g, area);
+    let [x, y, width, height] = p.at;
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x, y, z: crate::soil::LAYER }, aspect: wgpu::TextureAspect::All },
+        bytemuck::cast_slice(&p.texels),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(height) },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
 }
 
 /// Trodden earth round a building site, ragged at the edge: where crews,
@@ -2261,7 +2279,13 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             }
         }
     }
-    let Some(area) = dirty else { return };
+    let worn: Vec<[f32; 4]> = plan.log[live.sites..].iter().map(|(s, _)| (s, s.hx.hypot(s.hz) + 10.0)).map(|(s, r)| [s.x - r, s.z - r, s.x + r, s.z + r]).collect();
+    let Some(area) = dirty else {
+        for a in worn {
+            resoil(queue, &map.soil, live, w.splat_size, a);
+        }
+        return;
+    };
     let r = live.paint.redo(plan, area, w);
     live.dug.pave(area);
     let size = live.paint.size;
@@ -2277,6 +2301,12 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
         );
     }
+    let all = |a: [f32; 4], b: &[f32; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    let lots = last.values().map(|(s, a)| {
+        let (x, z, r) = plan.lot(s.owner);
+        all(*a, &[x - r, z - r, x + r, z + r])
+    });
+    resoil(queue, &map.soil, live, w.splat_size, lots.chain(worn).fold(area, |a, b| all(a, &b)));
     let mut gone = Vec::new();
     for &k in &live.growth {
         let m = &mut live.insts[k].m;
@@ -2309,6 +2339,7 @@ fn dig_up(map: &mut MapRes, queue: &wgpu::Queue, digs: &crate::digs::Digs) {
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
         let a = p.area;
+        resoil(queue, &map.soil, live, w.splat_size, a);
         let rows = row(a[1]).saturating_sub(1)..(row(a[3]) + 3).min(sv);
         let hts = lifted(&live.dug, &live.fine, rows.start.saturating_sub(1)..(rows.end + 1).min(sv), sv, w.half);
         let at = (rows.start * sv * std::mem::size_of::<TerrVertex>()) as u64;
@@ -2425,6 +2456,8 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             }
             live.hts = hts;
             live.fine = sculpted;
+            map.soil.shaded(&texels);
+            resoil(queue, &map.soil, live, map.world.splat_size, area);
         }
         // Trees whose cell changed: start them coming down (a fall long
         // ago, after a rejoin, is shown where it ended).
@@ -2448,15 +2481,19 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
         // Churned earth where trees came down or dozers worked.
         let n = map.world.n;
         let mut painted = false;
+        let mut torn = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (c, (&was, &now)) in live.blk.iter().zip(&g.blockers).enumerate() {
             let k = churn_of(was, now);
             if k > 0.0 {
                 churn(&mut live.splat_px, map.world.splat_size, n, c as u32, k);
+                let (x, z) = ((c % n) as f32 * 2.0 + 1.0 - half, (c / n) as f32 * 2.0 + 1.0 - half);
+                torn = [torn[0].min(x - 4.0), torn[1].min(z - 4.0), torn[2].max(x + 4.0), torn[3].max(z + 4.0)];
                 painted = true;
             }
         }
         if painted {
             upload_splat(queue, live, map.world.splat_size);
+            resoil(queue, &map.soil, live, map.world.splat_size, torn);
         }
         // Rock a dozer broke up.
         for (k, m) in live.meta.iter().enumerate() {
@@ -2569,7 +2606,7 @@ impl CallbackTrait for Frame {
                 f.1 = *fv;
             }
         }
-        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 2), (&mut res.drift, &self.drift, 1)] {
+        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 4), (&mut res.drift, &self.drift, 1)] {
             if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() == *size {
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },

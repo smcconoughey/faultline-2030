@@ -308,8 +308,10 @@ fn point_lights_smoke(wp: vec3<f32>, alb: vec3<f32>) -> vec3<f32> {
 }
 
 // What the ground throws back up: its own colour by day, street light by night.
+// Set by `fs_model` to how the ground right below differs from the map's.
+var<private> p_ground: vec3<f32> = vec3<f32>(1.0);
 fn ground_glow() -> vec3<f32> {
-  return mix(g.env_gnd.rgb, lumi(g.env_gnd.rgb) * vec3(0.68, 0.58, 0.46), g.fine.y);
+  return p_ground * mix(g.env_gnd.rgb, lumi(g.env_gnd.rgb) * vec3(0.68, 0.58, 0.46), g.fine.y);
 }
 
 // The sky as a mirror sees it: gradient, drifting clouds and the sun's glow,
@@ -360,7 +362,7 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   // Sky from above, sunlit ground from below, both cut by what is around;
   // light bouncing between bright surfaces fills some of that back in.
   let shut = max(vec3(open), ((open * (2.0404 * albedo - 0.3324) + (-4.7951 * albedo + 0.6417)) * open + (2.7552 * albedo + 0.6903)) * open);
-  var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
+  var fill = mix(g.hemi_gnd.rgb * p_ground, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
   col += diff * shade_of(fill) * shut / PI;
@@ -401,7 +403,7 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   let vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
   let f = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
   var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * SUN * ndl * sh;
-  var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
+  var fill = mix(g.hemi_gnd.rgb * p_ground, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
   fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.66;
   col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
@@ -882,6 +884,17 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   return vec4(c, 1.0 - smoothstep(0.35, 1.2, under));
 }
 
+// Metres in from the edge of the slab a building is set on, its corners
+// rounded; far inside where there is none.
+fn rim_of(i: MV) -> f32 {
+  if (i.pc.w < 0.5) {
+    return 9.0;
+  }
+  let hx = floor(i.pc.w / 2048.0);
+  let q = vec2(hx, floor(i.pc.w - hx * 2048.0)) / 32.0 - abs(i.obj.xz);
+  return min(min(q.x, q.y), 2.0 - length(max(2.0 - q, vec2(0.0))));
+}
+
 @fragment fn fs_model(i: MV) -> ModelOut {
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
@@ -1076,6 +1089,31 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   if (fine) {
     rough = clamp(mix(fin.rough, 0.9, du * 0.7), 0.04, 1.0);
   }
+  // The ground it stands on (soil.rs): its colour, and how far above it this
+  // is. Soil climbs the lowest half metre, less where feet and rain sweep.
+  let bed = textureSampleLevel(t_land, s_clamp, i.w.xz / (2.0 * (g.misc.z + MARGIN)) + 0.5, 4, 0.0);
+  let over = i.w.y - bed.a;
+  p_ground = mix(vec3(1.0), clamp(bed.rgb / max(g.env_gnd.rgb, vec3(0.02)), vec3(0.3), vec3(2.5)), smoothstep(7.0, 0.5, over));
+  let building = mode > 2.5 && mode < 3.5;
+  var soil = 0.0;
+  var slab = 0.0;
+  if (over < 0.9 && over > -0.7 && mode < 4.5 && !card) {
+    let rag = fb3(vec3(i.w.x, i.w.y * 0.5, i.w.z) * 1.7);
+    soil = smoothstep(mix(0.15, 0.95, rag) * select(0.8, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y));
+    let rim = rim_of(i);
+    // The slab under a building is trodden into the ground round it and runs
+    // out under the soil at its edge, unless it stands clear of a slope.
+    if (building && i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15) && i.mat.w < 0.01) {
+      slab = 1.0;
+      soil = 0.0;
+      albedo = mix(bed.rgb * (0.8 + 0.4 * rag), albedo, 0.3 * smoothstep(0.8, 3.5, rim));
+      let tr = textureSampleLevel(t_trail, s_clamp, i.w.xz * g.misc.y + 0.5, 0.0);
+      albedo = trodden(albedo, tr, 0.7, rag);
+      rough = 0.92;
+      let stands = smoothstep(0.25, 0.5, over - i.obj.y + 0.1);
+      out_alpha = max(smoothstep(0.1, 0.9, rim + (rag - 0.5) * 1.1) * step(0.03, rim), stands);
+    }
+  }
   // Years of use: rain runs down walls, soot and oil settle in the corners,
   // flat tops bleach in the middle.
   var sh_in = -1.0;
@@ -1094,26 +1132,23 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     if (roof > 0.0) {
       roof *= smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0));
     }
-    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85);
+    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 * (1.0 - soil) + corner * 0.6 * (1.0 - 0.5 * slab) + roof, 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
-  if (mode > 2.5 && mode < 3.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
+  // On the ground itself what lies there is in `bed` already.
+  if (building && slab < 0.5 && g.cover.x > 0.5 && i.mat.w < 0.01) {
     let kind = g.cover.x;
     let amt = g.cover.y;
     let flat_up = smoothstep(0.32, 0.82, wn.y);
-    var foot = smoothstep(1.2, 0.0, i.obj.y);
-    if (foot > 0.0) {
-      foot *= 0.5 + 0.75 * fb3(i.w.xyz * 0.9);
-    }
     var lying = 0.5;
-    if (flat_up + foot > 0.0) {
+    if (flat_up > 0.0) {
       lying = fb3(i.w.xyz * 0.55 + 3.0);
     }
     if (kind < 1.5) {
-      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
+      let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt), 0.0, 1.0) * (0.55 + 0.4 * amt);
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
       albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
       rough = mix(rough, 0.78, k);
@@ -1124,20 +1159,22 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
       let f = fract(q) - 0.5;
       let leaf = (1.0 - smoothstep(0.16, 0.3, length(f.xz * vec2(1.0 + r1, 2.0 - r1)))) * step(1.0 - (0.1 + 0.4 * smoothstep(0.45, 0.75, lying)) * amt, h31(id + 7.3));
       let c = mix(g.leaf_a.rgb, g.leaf_b.rgb, r1) * (0.65 + 0.6 * h31(id + 2.1));
-      albedo = mix(albedo, c, clamp(leaf * flat_up + foot * 0.25 * step(0.55, h31(floor(i.w.xyz * 4.0))), 0.0, 1.0));
+      albedo = mix(albedo, c, leaf * flat_up);
     } else if (kind < 3.5) {
-      let k = clamp(flat_up * (0.25 + 0.6 * lying) + foot * 0.75, 0.0, 1.0) * (0.5 + 0.5 * amt);
+      let k = clamp(flat_up * (0.25 + 0.6 * lying), 0.0, 1.0) * (0.5 + 0.5 * amt);
       // Colours get swept: whose it is has to show.
       albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.42 * (1.0 - 0.8 * i.mat.x));
       rough = mix(rough, 0.92, k);
     } else if (kind < 4.5) {
-      let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;
+      let k = clamp(flat_up * (0.3 + 0.6 * lying), 0.0, 1.0) * amt;
       albedo = mix(albedo, vec3(0.16, 0.16, 0.17), k * 0.55);
-    } else {
-      albedo = mix(albedo, i.dust.rgb, foot * 0.3 * (1.0 - flat_up));
     }
   }
-  var metal = select(i.mat.z, 0.0, fol);
+  if (soil > 0.0) {
+    albedo = mix(albedo, bed.rgb * (0.78 + 0.34 * wr), soil * 0.8);
+    rough = mix(rough, 0.92, soil);
+  }
+  var metal = select(i.mat.z, 0.0, fol) * (1.0 - max(soil, slab));
   // No light in it before it is finished.
   let emis = select(i.mat.w, 0.0, fol || site);
   if (site) {
@@ -1304,7 +1341,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Subtle near-ground cavity grounding on vehicles and buildings.
   if (!fol) {
     let gnd_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, i.obj.y)) * mix(0.84, 1.0, smoothstep(-0.5, 0.3, wn.y));
-    c *= mix(1.0, gnd_ao, 1.0 - emis);
+    c *= mix(1.0, gnd_ao, (1.0 - emis) * (1.0 - slab));
   } else {
     // Warm sunlit subsurface scatter filtering through leaves and pine needles.
     let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 3.0) * 0.24 + max(dot(-n, g.sun.xyz), 0.0) * 0.14;
@@ -1392,6 +1429,8 @@ struct SV {
   var o: SV;
   var wp = m * vec4(swayed(v, m), 1.0);
   wp.y -= unbuilt(v, wp.y);
+  // The slab under a building fades into the ground: it casts nothing there.
+  wp.y -= select(0.0, 0.4, v.tint.w > 2.5 && v.tint.w < 3.5 && v.pos.y < 0.12);
   o.p = g.svp * wp;
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
   o.kind = v.kind.x + 16u * v.kind.y;
@@ -1847,6 +1886,11 @@ const ROTOR_SHOWS = 3.0;
 const FAN = 0.3;
 
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
+  if (i.kind > 22.5) {
+    // Shade under a hull or round a wall: a box with soft sides.
+    let e = smoothstep(vec2(0.0), i.fxm.xy, 1.0 - abs(i.uv));
+    return vec4(0.0, 0.0, 0.0, e.x * e.y * i.col.a);
+  }
   let r = length(i.uv);
   let seed = i.fxm.w;
   let age = i.fxm.y;
