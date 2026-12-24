@@ -784,24 +784,28 @@ impl Base {
                 // The map's own street stays on top, but for the stretch where it peters out
                 // and the mouth of a drive; in town it keeps its pavement too. The yard thins
                 // out before it gets there.
-                let (mut e, mut join) = (e, 0.0);
+                let (mut e, mut join, yard_here) = (e, 0.0, e > -1.0);
+                let mut ours = false;
                 if (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
-                    let kerb = 0.1 + 2.6 * ((town(w, x, z) - 0.35) * 4.0).clamp(0.0, 1.0);
+                    let kerb = 0.4 + 2.3 * ((town(w, x, z) - 0.35) * 4.0).clamp(0.0, 1.0);
                     let keep = match street {
-                        s if dirt || s < -0.3 => -kerb,
+                        s if dirt || s < -0.8 => -kerb,
                         s if s < 0.25 => -0.1,
                         _ => 1.0,
                     };
                     if was > keep {
                         continue;
                     }
-                    e = e.min(-was - kerb - 0.7);
-                    // Over 3 or 4 by how near the road is: the drive blends into it.
-                    join = ((was + 2.5) / 3.0).clamp(0.0, 1.0) * 0.4;
+                    // Low enough to start from nothing whatever the size of a texel.
+                    e = e.min(-was - kerb - 0.7 - ts);
+                    ours = yard_here;
+                    // Over 3 or 4 by how near the road is: the drive blends into it, and
+                    // a town's pavement runs on past the slab.
+                    join = ((was + 3.2) / 3.7).clamp(0.0, 1.0) * 0.4;
                 }
                 let paved = if self.dirt { -9.0 } else { street };
                 let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), half_float(if dirt { laid } else { laid + join })];
-                if e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -0.6) {
+                if ours && e > -FADE || e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -0.6) {
                     *t = yard;
                 } else if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
