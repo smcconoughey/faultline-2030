@@ -557,8 +557,10 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   if (k < 0.995) {
     let mem = smoothstep(0.02, 0.4, k);
     let vis = smoothstep(0.43, 0.97, k);
-    let grey = mix(vec3(lumi(o)), o, mix(0.25, 0.5, mem)) * vec3(0.86, 0.93, 1.07);
-    let dim = grey * mix(0.21, 0.47, mem);
+    // At night there is far less to dim, and a city's lights carry anyway.
+    let night = step(0.01, g.fine.y);
+    let grey = mix(vec3(lumi(o)), o, mix(mix(0.25, 0.6, night), mix(0.5, 0.7, night), mem)) * vec3(0.86, 0.93, 1.07);
+    let dim = grey * mix(mix(0.21, 0.46, night), mix(0.47, 0.66, night), mem);
     o = mix(dim, o, vis);
   }
   return o;

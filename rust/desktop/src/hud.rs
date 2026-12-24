@@ -3166,12 +3166,13 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
                 for cx in 0..n {
                     let x = (-half + (cx as f32 + 0.5) / n as f32 * 2.0 * half) as i32;
                     let z = (-half + (cz as f32 + 0.5) / n as f32 * 2.0 * half) as i32;
+                    // The lie of the land stays readable: only who is there is unknown.
                     let a = if g.sees_point(team, x, z) {
                         0
                     } else if g.explored(team, x, z) {
-                        120
+                        90
                     } else {
-                        235
+                        165
                     };
                     img[(cx, cz)] = Color32::from_rgba_unmultiplied(0, 0, 0, a);
                 }
