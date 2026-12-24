@@ -267,6 +267,11 @@ pub struct Wreck {
     /// A turret thrown off: where it is from its ring, its flight, its tumble.
     toss: Option<(Vec3, Vec3, f32)>,
     seed: f32,
+    /// The scrap it lay on is gone.
+    pub spent: bool,
+    /// How far it has sunk into the ground: the hull is gone at 1, the burnt
+    /// patch under it at 2.
+    pub sunk: f32,
 }
 
 impl Wreck {
@@ -282,7 +287,7 @@ impl Wreck {
     }
     /// How much it is still on the move, 0-1, for the upscaler.
     pub fn moving(&self) -> f32 {
-        if self.fall > 0.0 || self.sea.is_some() || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) { 0.8 } else { 0.0 }
+        if self.fall > 0.0 || self.sea.is_some() || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) || self.sunk > 0.0 && self.sunk < 1.0 { 0.8 } else { 0.0 }
     }
     /// How far its nose is down and how far it leans while it falls out of the sky.
     pub fn tumble(&self) -> (f32, f32) {
@@ -294,6 +299,9 @@ impl Wreck {
 
 /// Most wrecks kept on the field at once.
 const MAX_WRECKS: usize = 90;
+/// So many hulls stand within this distance of each other, no more.
+const FEW: usize = 5;
+const APART: f32 = 60.0;
 
 #[derive(Default)]
 pub struct Fx {
@@ -979,7 +987,7 @@ impl Fx {
             self.wrecks.remove(0);
         }
         let toss = (self.rnd(0.0, 1.0) < 0.55).then(|| (Vec3::ZERO, self.out() * self.rnd(1.6, 3.6) + Vec3::Y * self.rnd(7.0, 11.0), 0.0));
-        self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, sea: None, scrap: false, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss, seed: self.rnd(0.0, 0.99) });
+        self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, sea: None, scrap: false, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss, seed: self.rnd(0.0, 0.99), spent: false, sunk: 0.0 });
     }
 
     /// An aircraft shot down at `p`, `alt` over the ground, going `way`: it
@@ -1009,7 +1017,7 @@ impl Fx {
         let seed = self.rnd(0.0, 0.99);
         // Without its tail rotor a hovering one spins; a fast one rolls over.
         let spin = (seed - 0.5).signum() * if way.length() > 7.0 { 0.4 } else { 3.2 };
-        self.wrecks.push(Wreck { r: size * 0.65, p: Vec3::new(p.x, p.y - alt, p.z), rot, age: 0.0, model, skew: self.rnd(-0.9, 0.9), sea: None, scrap: false, fall: alt, vy: 0.0, way, spin, toss: None, seed });
+        self.wrecks.push(Wreck { r: size * 0.65, p: Vec3::new(p.x, p.y - alt, p.z), rot, age: 0.0, model, skew: self.rnd(-0.9, 0.9), sea: None, scrap: false, fall: alt, vy: 0.0, way, spin, toss: None, seed, spent: false, sunk: 0.0 });
     }
 
     /// A body hits the ground.
@@ -1647,14 +1655,32 @@ impl Fx {
                 self.emit(Kind::Streak, w.p + self.any() * 0.8 + Vec3::Y * 1.4, v, l, 0.05, 0.03, [1.5, 0.7, 0.2], 0.9, 1.0, 0.3);
             }
         }
-        // Hulls stay, but for those the sea takes.
-        wrecks.retain_mut(|w| self.drown(w, dt));
+        // The latest few stay; the older ones settle into the ground.
+        let full: Vec<bool> = wrecks.iter().map(|w| w.age > 20.0 && newer(&wrecks, w.p, w.age) >= FEW).collect();
+        for (w, full) in wrecks.iter_mut().zip(full) {
+            if w.sunk >= 1.0 {
+                w.sunk += if w.scrap { 0.0 } else { dt / 14.0 };
+            } else if full || w.spent || w.sunk > 0.0 {
+                w.sunk += dt / 6.0;
+            }
+        }
+        wrecks.retain_mut(|w| self.drown(w, dt) && w.sunk < 2.0);
         self.wrecks = wrecks;
     }
 
     /// Wrecks on the field, for the renderer.
     pub fn wrecks(&self) -> &[Wreck] {
         &self.wrecks
+    }
+
+    /// A hull that burnt out some time ago, out of sight.
+    pub fn cold_wreck(&mut self, id: u32, p: Vec3, age: f32, model: Option<String>) {
+        if self.wrecks.len() < MAX_WRECKS {
+            let k = |n: f32| (id as f32 * n).fract();
+            let toss = (k(0.377) < 0.3).then(|| (Vec3::new((k(0.71) - 0.5) * 5.0, -0.9, 2.2), Vec3::ZERO, 2.7));
+            let sunk = if newer(&self.wrecks, p, age) >= FEW { 1.0 } else { 0.0 };
+            self.wrecks.push(Wreck { r: 1.6, p, rot: k(0.618) * TAU, age, model, skew: (k(0.531) - 0.5) * 1.8, sea: None, scrap: true, fall: 0.0, vy: 0.0, way: Vec3::ZERO, spin: 0.0, toss, seed: k(0.237), spent: false, sunk });
+        }
     }
 
     /// Wrecks, to mark which lie on salvageable scrap or drop stripped ones.
@@ -1871,6 +1897,15 @@ impl Fx {
                 out.push(Sprite { pos: [mid.x, mid.y, mid.z, w0], col: [c[0], c[1], c[2], a0], axis: [d.x, d.y, d.z, 18.0], side: [w1, (a1 / a0).min(1.0), 1000.0 - new.2, t.seed + f32::from(u8::from(t.open))] });
             }
         }
+        // The ground under a wreck stays burnt.
+        for (k, w) in self.wrecks.iter().enumerate().filter(|(_, w)| w.sea.is_none() && w.fall <= 0.0 && self.shown(w.p, 8.0) && vis(w.p.x, w.p.z)) {
+            // Where several died on one spot the last one's will do, or they add up to a black hole.
+            if self.wrecks[k + 1..].iter().any(|o| o.sea.is_none() && o.fall <= 0.0 && (o.p - w.p).length_squared() < w.r * w.r * 5.0) {
+                continue;
+            }
+            let a = (w.age * 0.7).min(1.0) * (2.0 - w.sunk).min(1.0) * if self.night { 0.75 } else { 0.95 };
+            out.push(Sprite { pos: [w.p.x, w.p.y + 0.05, w.p.z, w.r * 5.2], col: [0.0, 0.0, 0.0, a], axis: [0.0, 0.0, 0.0, 5.0], side: [w.seed * TAU, (w.age / 180.0).min(1.0), 1.0, w.seed] });
+        }
         for w in &self.wrecks {
             if w.age < 34.0 && w.sea.is_none() && self.shown(w.p, 16.0) && vis(w.p.x, w.p.z) {
                 let fire = (w.age * 2.0).min(1.0) * (1.0 - (w.age - 11.0) / 9.0).clamp(0.0, 1.0);
@@ -1946,6 +1981,11 @@ impl Fx {
         let (x, y) = (self.view.row(0).truncate().length(), self.view.row(1).truncate().length());
         c.w > -r && c.x.abs() < c.w + r * x && c.y.abs() < c.w + r * y
     }
+}
+
+/// How many hulls near `p` are newer than one of this age.
+fn newer(wrecks: &[Wreck], p: Vec3, age: f32) -> usize {
+    wrecks.iter().filter(|w| w.age < age && w.sunk <= 0.0 && w.sea.is_none() && (w.p - p).length_squared() < APART * APART).count()
 }
 
 impl Burn {

@@ -2284,6 +2284,23 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             }
         }
     }
+    // Nothing green comes up through a floor, from the day it is laid out, and
+    // no boulder is left standing on it.
+    let new = &plan.log[live.sites..];
+    let mut gone = Vec::new();
+    let rocks = live.meta.iter().enumerate().filter(|(_, m)| matches!(m, crate::ground::Meta::Rock(_)));
+    for (k, rock) in live.growth.iter().map(|&k| (k, false)).chain(rocks.map(|(k, _)| (k, true))) {
+        let m = &mut live.insts[k].m;
+        let (x, z) = (m[3][0], m[3][2]);
+        let poured = !rock && dirty.is_some_and(|a| x > a[0] && x < a[2] && z > a[1] && z < a[3]) && plan.covers(x, z);
+        if m[3][3] != 0.0 && (poured || new.iter().any(|(s, _)| s.inside(x, z, 0.8) > 0.0)) {
+            *m = [[0.0; 4]; 4];
+            gone.push(k as u32);
+        }
+    }
+    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
+        upload_insts(queue, buf, &live.insts, &mut gone);
+    }
     let worn: Vec<[f32; 4]> = plan.log[live.sites..].iter().map(|(s, _)| (s, s.hx.hypot(s.hz) + 10.0)).map(|(s, r)| [s.x - r, s.z - r, s.x + r, s.z + r]).collect();
     let Some(area) = dirty else {
         for a in worn {
@@ -2312,18 +2329,6 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
         all(*a, &[x - r, z - r, x + r, z + r])
     });
     resoil(queue, &map.soil, live, w.splat_size, lots.chain(worn).fold(area, |a, b| all(a, &b)));
-    let mut gone = Vec::new();
-    for &k in &live.growth {
-        let m = &mut live.insts[k].m;
-        let (x, z) = (m[3][0], m[3][2]);
-        if m[3][3] != 0.0 && x > area[0] && x < area[2] && z > area[1] && z < area[3] && plan.covers(x, z) {
-            *m = [[0.0; 4]; 4];
-            gone.push(k as u32);
-        }
-    }
-    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
-        upload_insts(queue, buf, &live.insts, &mut gone);
-    }
 }
 
 /// Paint what has been dug since last time, and heap up its earth.

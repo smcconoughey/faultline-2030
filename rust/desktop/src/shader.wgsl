@@ -966,6 +966,16 @@ struct ModelOut {
   @builtin(sample_mask) cover: u32,
 };
 
+// Sun down in a trench. The shadow map knows nothing of the slot cut in the
+// ground, so the light is followed up to where it comes in.
+fn pit_sun(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  let up = wp.xz + g.sun.xz * (max(relief_h(wp.xz) - wp.y, 0.0) / max(g.sun.y, 0.3));
+  let d = dig_at(up);
+  let sh = shadow(vec3(up.x, relief_h(up) + 0.1, up.y), vec3(0.0, 1.0, 0.0), frag_xy);
+  p_open = clamp(1.0 + 0.4 * (wp.y - relief_h(wp.xz)), 0.72, 1.0);
+  return sh * smoothstep(-0.12, 0.16, d.z - d.x);
+}
+
 // Work still wet on a building going up: bare concrete that takes its paint
 // a storey further down, a pale kerb along the edge, a boarded deck on top.
 fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
@@ -1102,6 +1112,18 @@ fn rim_of(i: MV) -> f32 {
   var surf_n_world = vec3(0.0);
   var an = abs(i.on);
   an = an / max(an.x + an.y + an.z, 1e-5);
+  // On a side's building no other blue or red shouts louder than its own
+  // colour: solar panels turn slate, trim turns brick.
+  let ts = i.team.rgb - lumi(i.team.rgb);
+  var hush = 0.0;
+  if (mode > 2.5 && mode < 3.5 && i.mat.w < 0.01 && length(ts) > 0.12 * max(i.team.r, max(i.team.g, i.team.b))) {
+    let bs = base - lumi(base);
+    let alike = smoothstep(0.5, 0.85, dot(bs, ts) / max(length(bs) * length(ts), 1e-5));
+    let blue = smoothstep(1.5, 2.6, base.b / max(max(base.r, base.g * 0.6), 0.004));
+    let red = smoothstep(5.0, 9.0, base.r / max(max(base.g, base.b), 0.003));
+    hush = max(blue, red * 0.85) * smoothstep(0.02, 0.08, max(base.r, base.b)) * (1.0 - i.mat.x) * (1.0 - alike);
+    base = mix(base, mix(vec3(lumi(base)) * vec3(0.92, 1.0, 1.12), base * vec3(0.5, 1.0, 1.0) + vec3(0.0, 0.035, 0.025), red), hush * 0.9);
+  }
   // Photo concrete projected along the object axes (buildings).
   if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
@@ -1207,6 +1229,9 @@ fn rim_of(i: MV) -> f32 {
   if (fine) {
     rough = clamp(mix(fin.rough, 0.9, du * 0.7), 0.04, 1.0);
   }
+  // A trench has its own earth, and a burnt-out hull stands in its own soot.
+  let pit = mode < 0.5 && i.obj.y < -0.03 && dig_at(i.w.xz).z > 0.05;
+  let burnt = mode < 0.5 && i.dust.w > 0.9;
   // The ground it stands on (soil.rs): its colour, and how far above it this
   // is. Soil climbs the lowest half metre, less where feet and rain sweep.
   let bed = textureSampleLevel(t_land, s_clamp, i.w.xz / (2.0 * (g.misc.z + MARGIN)) + 0.5, 4, 0.0);
@@ -1215,7 +1240,7 @@ fn rim_of(i: MV) -> f32 {
   let building = mode > 2.5 && mode < 3.5;
   var soil = 0.0;
   var slab = 0.0;
-  if (over < 0.9 && over > -0.7 && mode < 4.5 && !card && !heap) {
+  if (over < 0.9 && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
     let rag = fb3(vec3(i.w.x, i.w.y * 0.5, i.w.z) * 1.7);
     soil = smoothstep(mix(0.15, 0.95, rag) * select(0.8, 1.0, building), 0.0, over) * smoothstep(-0.7, -0.2, over) * (1.0 - i.mat.w) * (1.0 - 0.5 * i.mat.x) * (1.0 - 0.6 * smoothstep(0.5, 0.9, wn.y));
     let rim = rim_of(i);
@@ -1235,7 +1260,10 @@ fn rim_of(i: MV) -> f32 {
   // Years of use: rain runs down walls, soot and oil settle in the corners,
   // flat tops bleach in the middle.
   var sh_in = -1.0;
-  if (!fol && !card && i.mat.w < 0.01) {
+  if (pit) {
+    sh_in = pit_sun(i.w.xyz, i.p.xy);
+  }
+  if (!fol && !card && !pit && i.mat.w < 0.01) {
     sh_in = shadow(i.w.xyz, wn, i.p.xy);
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
@@ -1254,6 +1282,22 @@ fn rim_of(i: MV) -> f32 {
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
+  }
+  // A burnt-out hull: char where the paint was, rust coming through it, soot in
+  // the corners and low down. Its edges have burnt to a dull rust-grey, which is
+  // what one finds it by on dark ground.
+  if (burnt) {
+    let part = mix(0.42, 1.0, smoothstep(0.012, 0.11, lumi(albedo)));
+    let q = i.obj + i.tx * 9.0;
+    let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.6 + 0.6 * (i.dust.w - 1.0));
+    var hull = mix(vec3(0.060, 0.056, 0.052), vec3(0.098, 0.041, 0.019), rust) * (0.7 + 0.5 * fb3(q * 2.3 + 11.0));
+    let edge = smoothstep(0.6, 3.0, length(fwidth(normalize(i.n))) / max(length(fwidth(i.w.xyz)), 0.004));
+    let soot = max(smoothstep(1.3, 0.15, i.obj.y) * 0.72, smoothstep(0.66, 0.80, fb3(q * 0.7 + 31.0)) * 0.8);
+    hull = mix(hull, vec3(0.012, 0.011, 0.010), max(soot, smoothstep(0.9, 0.4, p_open) * 0.7));
+    let scrape = smoothstep(0.84, 0.92, vn3(vec3(q.x * 4.5, q.y * 4.5, q.z * 0.8))) * (1.0 - edge);
+    hull = mix(hull, vec3(0.19, 0.18, 0.17), scrape * 0.7) * part;
+    albedo = mix(hull, vec3(0.155, 0.118, 0.092), edge * 0.8);
+    rough = 0.88;
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
   // On the ground itself what lies there is in `bed` already.
@@ -1292,9 +1336,9 @@ fn rim_of(i: MV) -> f32 {
     albedo = mix(albedo, bed.rgb * (0.78 + 0.34 * wr), soil * 0.8);
     rough = mix(rough, 0.92, soil);
   }
-  var metal = select(i.mat.z, 0.0, fol) * (1.0 - max(soil, slab));
-  // No light in it before it is finished, or once it falls.
-  let emis = select(i.mat.w, 0.0, fol || site || (down && i.team.w >= 0.0));
+  var metal = select(i.mat.z, 0.0, fol || burnt) * (1.0 - max(soil, slab)) * (1.0 - 0.75 * hush);
+  // No light in it before it is finished, or once it falls or has burnt out.
+  let emis = select(i.mat.w, 0.0, fol || site || burnt || (down && i.team.w >= 0.0));
   if (site) {
     let r = fresh(i, deck, wr);
     albedo = mix(albedo, r.rgb, r.a);
@@ -1319,7 +1363,7 @@ fn rim_of(i: MV) -> f32 {
   // on painted military armor bevels, turret ridges, ERA blocks & hatches.
   let geom_n = normalize(i.n);
   let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
-  if (!fol && !site && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
+  if (!fol && !site && !burnt && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
     let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.30, 0.78, wr) * (1.0 - du * 0.7);
     albedo = mix(albedo, vec3(0.46, 0.48, 0.52), chip * 0.52);
     metal = mix(metal, 0.80, chip * 0.65);
@@ -1327,7 +1371,7 @@ fn rim_of(i: MV) -> f32 {
   }
   // Multi-coat armored optical glass & cockpit canopies (explicitly tagged low-roughness
   // metallic dark-teal viewports on helicopters, tanks & vehicles).
-  let is_glass = !fol && !deck && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
+  let is_glass = !fol && !deck && !burnt && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
   var n = wn;
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
@@ -1346,7 +1390,7 @@ fn rim_of(i: MV) -> f32 {
   if ((mode < 0.5 || mode > 2.5 && mode < 3.5) && g.fine.y > 0.0 && emis < 0.01) {
     metal *= 1.0 - 0.6 * g.fine.y;
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
-    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo)) * (1.0 - max(soil, slab));
+    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo)) * select(1.0 - max(soil, slab), 0.0, burnt);
   }
   // Lamps and flames keep their colour.
   albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
@@ -1367,7 +1411,7 @@ fn rim_of(i: MV) -> f32 {
   }
   // Units a touch brighter than their surroundings, so they are found first.
   // After dark most of all where the moon doesn't reach.
-  if (mode < 0.5) {
+  if (mode < 0.5 && !burnt) {
     c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
@@ -1474,10 +1518,10 @@ fn rim_of(i: MV) -> f32 {
     c += sky_g * vec3(0.68, 0.88, 1.08) * fr_g * 0.85 + g.sun_col.rgb * sun_g * 1.65;
   }
   // Subtle near-ground cavity grounding on vehicles and buildings.
-  if (!fol) {
+  if (!fol && !pit) {
     let gnd_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, i.obj.y)) * mix(0.84, 1.0, smoothstep(-0.5, 0.3, wn.y));
     c *= mix(1.0, gnd_ao, (1.0 - emis) * (1.0 - slab));
-  } else {
+  } else if (fol) {
     // Warm sunlit subsurface scatter filtering through leaves and pine needles.
     let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 3.0) * 0.24 + max(dot(-n, g.sun.xyz), 0.0) * 0.14;
     let sss_k = select(1.0, 0.45, is_snow_card);
@@ -1485,6 +1529,11 @@ fn rim_of(i: MV) -> f32 {
   }
   // Jewel-crisp HDR headlights, taillights, aircraft nav strobes & muzzle flashes
   // (lit civilian windows already carry calibrated 3D interior radiance above).
+  if (burnt && i.dust.w < 1.08) {
+    // Embers in its cracks for the first dozen seconds.
+    let hot = 1.0 - (i.dust.w - 1.0) / 0.08;
+    c += burning(hot * 0.5 * smoothstep(0.52, 0.74, fb3((i.obj + i.tx * 9.0) * 2.1 + 5.0)) * smoothstep(1.8, 0.3, i.obj.y)) * 0.5;
+  }
   let em_boost = select(4.5, 4.9, mode < 0.5);
   var em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
   if (em_k > 0.0 && g.fine.y > 0.0 && mode > 2.5 && mode < 3.5 && abs(i.dust.w - 0.5) > 0.05) {
@@ -2175,14 +2224,17 @@ const FAN = 0.3;
     let rays = textureSampleLevel(t_noise, s_rep, e * (0.62 + r * 0.05) + vec2(seed * 3.1, seed * 1.7), 0.0).g;
     let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
     let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
-    // Where a fire went over it there is no crater, only ground burnt black.
+    // Where a fire went over it there is no crater, only ground burnt black in
+    // the middle and grey with ash round that.
     let burnt = i.fxm.z;
     let soot = smoothstep(1.0, mix(0.20, 0.62, burnt), rr);
     // Never a true circle: thrown further one way than another.
     let lob = textureSampleLevel(t_noise, s_rep, e * 0.21 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
     let rl = r * mix(0.66, 1.45, lob);
     let pit = (1.0 - burnt) * (1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18));
-    let lip = (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
+    // The lip is thrown up in heaps, never a whole ring.
+    let heaps = smoothstep(0.38, 0.62, textureSampleLevel(t_noise, s_rep, e * 0.33 + vec2(seed * 9.1, seed * 4.7), 0.0).r);
+    let lip = heaps * (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
     let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r) * mix(1.0, 0.55 + 0.4 * n.g, burnt);
     if (a < 0.005) {
       discard;
@@ -2193,10 +2245,10 @@ const FAN = 0.3;
     let cn = normalize(vec3(dir2.x * slope + (n.r - 0.5) * 0.9, 1.0, dir2.y * slope + (n.g - 0.5) * 0.9));
     let ndl = max(dot(cn, g.sun.xyz), 0.0);
     let dirt_c = g.env_gnd.rgb * 0.30 + vec3(0.075, 0.062, 0.048);
-    let char_c = vec3(0.016, 0.0145, 0.0135);
+    let char_c = vec3(0.031, 0.026, 0.022);
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
-    alb = mix(alb, dirt_c, burnt * (0.12 + 0.3 * n.r * n.r));
+    alb = mix(alb, vec3(0.19, 0.18, 0.158), burnt * smoothstep(0.24, 0.56, rr) * (0.45 + 0.55 * n.g));
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI + i.glow * 0.45) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
     let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
@@ -2248,7 +2300,7 @@ const FAN = 0.3;
     let n = n1 * 0.55 + n2 * 0.45;
     let edge = r + (0.5 - n1) * select(0.35, 0.8, foam && !ring);
     let gap = select(i.fxm.y, -1.0 - i.fxm.y, ring) * 0.62;
-    let body = smoothstep(0.98, select(0.72, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
+    let body = smoothstep(0.98, select(0.44, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
     // A ring of foam stays whole, thicker here and thinner there.
     var a = clamp(body * mix(smoothstep(0.16, 0.62, n), 1.0, select(0.0, 0.45, ring)) * 1.15, 0.0, 1.0) * i.col.a;
     if (foam) {
@@ -2259,7 +2311,7 @@ const FAN = 0.3;
     let hump = (n - 0.5) * select(2.2, 1.0, foam);
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
     let alb = srgb_dec(i.col.rgb);
-    let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35;
+    let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35 * mix(1.0, 0.4, r);
     return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
   if (i.kind > 18.5) {
