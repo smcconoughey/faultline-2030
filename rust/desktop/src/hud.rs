@@ -396,7 +396,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg(&format!("Strategic points: {pct}% of the way to victory{left}."), MsgKind::Good, None);
             } else {
                 m.msg(
-                    &format!("Warning: the enemy is {pct}% of the way to a strategic victory{left}. A full meter ends the match. Take their derricks with infantry, or put troops on them, to stop the count."),
+                    &format!("Warning: the enemy is {pct}% of the way to a strategic victory{left}. A full meter ends the match. Take their sites with infantry, or put troops on them, to stop the count."),
                     MsgKind::Warn,
                     None,
                 );
@@ -516,7 +516,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             let win = team == Some(m.team()) || m.spectate;
             if m.game().won_on_points() && !spec {
                 m.msg(
-                    if win { "Strategic victory: your side held the oil long enough." } else { "Strategic defeat: the enemy held more oil and strongpoints long enough to win on points." },
+                    if win { "Strategic victory: your side held enough of the map for long enough." } else { "Strategic defeat: the enemy held more of the map for long enough to win on points." },
                     if win { MsgKind::Good } else { MsgKind::Warn },
                     None,
                 );
@@ -842,7 +842,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     let rank_tip = Tip {
         title: who.clone(),
         cls: format!("Command rank {}", pl.rank),
-        desc: "Destroy enemy units and buildings and capture derricks to gain rank. Each rank opens another of the general's powers.".into(),
+        desc: "Destroy enemy units and buildings and capture sites to gain rank. Each rank opens another of the general's powers.".into(),
         ..Default::default()
     };
     all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), acc).spaced(0.1).upper()], tip: rank_tip.clone() });
@@ -866,7 +866,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         label: None,
         bar: None,
         text,
-        tip: Tip { title: "Cash".into(), cls: "What you can spend, and earned per minute".into(), desc: format!("Supply piles, derricks and salvage bring it in.{upkeep}"), ..Default::default() },
+        tip: Tip { title: "Cash".into(), cls: "What you can spend, and earned per minute".into(), desc: format!("Supply piles, captured sites and salvage bring it in.{upkeep}"), ..Default::default() },
     });
     // Power.
     if m.src.game().force(m.me)["usesPower"].as_bool().unwrap_or(false) {
@@ -939,12 +939,11 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             tip: Tip { title: "Bandwidth".into(), cls: format!("{used} used of {cap}"), desc: "Every autonomous unit takes some. Relays and command buildings add more.".into(), ..Default::default() },
         });
     }
-    // The nation's opening window: the clock, its line, and the plan.
+    // The nation's opening window: the clock, its line and plan on hover.
     if let Some(left) = m.src.game().opening_left(m.me) {
         let op = &m.src.game().force(m.me)["opening"];
         let tip = Tip { title: cat::s(op, "win").into(), cls: format!("Your opening · {} left", theme::clock(left as f64)), desc: cat::s(op, "plan").into(), ..Default::default() };
-        all.push(Gauge { id: "opening", keep: 5, label: label("Opening"), bar: None, text: vec![txt(&theme::clock(left as f64), font(W::Semi, 11.0), acc)], tip: tip.clone() });
-        all.push(Gauge { id: "opening-line", keep: 2, label: None, bar: None, text: vec![txt(cat::s(op, "win"), font(W::Regular, 11.0), acc)], tip });
+        all.push(Gauge { id: "opening", keep: 5, label: label("Opening"), bar: None, text: vec![txt(&theme::clock(left as f64), font(W::Semi, 11.0), acc)], tip });
     }
     let sc = m.hud.score;
     if sc != m.hud.score_shown {
@@ -1504,7 +1503,7 @@ fn lock_text(m: &Match, s: &faultline_core::PowerSlot) -> String {
     let res = p.map_or(0.0, |p| cat::n(p, "res")) as i64;
     if s.tier > pl.rank {
         return format!(
-            "Needs command rank {}, then research at the {bn} (${}). Earn rank by destroying enemy units and buildings and capturing derricks.",
+            "Needs command rank {}, then research at the {bn} (${}). Earn rank by destroying enemy units and buildings and capturing sites.",
             s.tier,
             theme::thousands(res)
         );
@@ -3161,18 +3160,21 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let stale = m.hud.mini_fog.as_ref().is_none_or(|(v, _)| *v != ver);
         if stale {
             let n = 96usize;
+            let night = cat::map(&m.map_id).is_some_and(|d| d["night"].as_bool() == Some(true));
             let mut img = egui::ColorImage::filled([n, n], Color32::TRANSPARENT);
             for cz in 0..n {
                 for cx in 0..n {
                     let x = (-half + (cx as f32 + 0.5) / n as f32 * 2.0 * half) as i32;
                     let z = (-half + (cz as f32 + 0.5) / n as f32 * 2.0 * half) as i32;
-                    // The lie of the land stays readable: only who is there is unknown.
+                    // The lie of the land stays readable, darker where nobody has been.
                     let a = if g.sees_point(team, x, z) {
                         0
                     } else if g.explored(team, x, z) {
-                        90
+                        if night { 70 } else { 105 }
+                    } else if night {
+                        130
                     } else {
-                        165
+                        175
                     };
                     img[(cx, cz)] = Color32::from_rgba_unmultiplied(0, 0, 0, a);
                 }
@@ -3240,11 +3242,8 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
     let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| r.contains(*q));
     let mut near = 9.0;
     for o in &g.objectives {
-        if fog && !g.explored(team, o.x, o.z) {
-            continue;
-        }
         let c = to(o.x, o.z);
-        let size = sites::mark_size(o.kind) * (side / 196.0).sqrt();
+        let size = sites::mark_size(o.kind) * (side / 196.0).sqrt() * if sites::unseen(m, o) { 0.8 } else { 1.0 };
         let (who, col) = sites::holder(m, o);
         sites::mark(p, o.kind, c, size, col);
         if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
