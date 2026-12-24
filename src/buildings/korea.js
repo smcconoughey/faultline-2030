@@ -5,6 +5,7 @@ import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, ba
 import { chunk } from '../units/east_kit.js';
 import { carry, m46 } from './guns.js';
 import { pongae5, PONGAE_TOP } from './pongae5.js';
+import { hs14, HS14_MID } from './hs14.js';
 
 /* pastel stucco, glazed green tile, granite, old brick, and the hills it is all dug into */
 const PINK = 0xdca893, MINT = 0x9fcab2, CREAM = 0xe6d9b6, TRIM = 0xefeadb, TILE = 0x2c7551, RIDGE = 0x1f5038, GRAN = 0xb9b2a3, GRAN2 = 0x8f897b, OCON = 0x9c9584, OCON2 = 0x7b7567, KRED = 0xb8261e, BRK = 0x99533a, BRK2 = 0x6e3b2b, OLDI = 0x6f4a36, EAR = 0x8c7a56, DOOR = 0x6b2f25;
@@ -134,24 +135,11 @@ export const KOREA = {
     b.box(4.6, .04, 1.6, 0, G + .02, 3.05, GRAN2); P(b, 1.35, 3.15, 0, () => { batter(b, 1.0, 1.0, .5, .1, .1, 0, 0, 0, GRAN); b.at(0, .5, 0, 0, () => missile(b, .24, 3.0, 0xe6e4da, { nose: 3.4, bands: [[.75, .16, KRED], [1.7, .1, KRED]], fc: KRED })); }); P(b, -2.4, 3.65, 0, () => flag(b, 4.4, 1.2)); b.meta.h = 6.8;
   },
   super(b) {
-    /* a hollow mountain: roof doors thrown open, a ballistic missile rising out on its erector */
-    const px = -.9, pz = -1.9, hf = (x, z) => 5.4 * bump(x, z, -5.85, 5.85, -5.85, 2.3, 2.0, 1.7) * (.75 + .5 * vn(x * .5 + 11, z * .5 + 4)) + 1.3 * bump(x, z, 1.8, 5.85, -5.85, .5, 1.6); const Y = 4.0;
-    hill(b, -5.85, -5.85, 5.85, 2.3, (x, z) => { const h = hf(x, z), q = Math.max(Math.abs(x - px) - 2.2, Math.abs(z - pz) - 2.0); return q < .8 ? h + (Math.min(h, Y + .35) - h) * smooth(.8, .1, q) : h; }, { cut: (x, z, y) => (Math.abs(x - px) < 1.75 && Math.abs(z - pz) < 1.6) || (Math.abs(x - 3.2) < 1.75 && z > -1.2 && y < 3.7) });
-    /* concrete well at the summit */
-    P(b, px, pz, 0, () => {
-      for (const s of [-1, 1]) { b.box(.5, 3.0, 4.2, s * 2.0, Y - 1.1, 0, OCON); b.box(4.5, 3.0, .5, 0, Y - 1.1, s * 1.85, OCON); } b.box(3.6, .1, 3.3, 0, 1.6, 0, 'k'); for (const s of [-1, 1]) b.box(.06, .06, 3.2, s * 1.7, Y + .1, 0, lamp(0xffa040), { bevel: 0 });
-      for (const s of [-1, 1]) b.at(s * 2.1, Y + .42, 0, [0, 0, -s * 2.0], () => { b.box(1.95, .4, 3.7, -s * .98, .1, 0, 0x5c6348); b.box(1.7, .08, 3.4, -s * .98, -.13, 0, 't', { rough: .8 }); for (const z of [-1.2, 0, 1.2]) b.box(1.9, .16, .2, -s * .98, .36, z, 'd'); for (const z of [-1.3, 1.3]) b.cyl(.2, .6, 0, 0, z, 'd', { rx: HP, seg: 10 }); });
-      /* erector and missile, leaning back a little */
-      b.at(0, 1.7, -.2, [-.16, 0, 0], () => { for (const s of [-1, 1]) { b.box(.16, 5.8, .22, s * .5, 2.9, -.92, 0x5c6348); for (let i = 0; i < 6; i++) bar(b, [-s * .5, .5 + i * .9, -.92], [s * .5, 1.4 + i * .9, -.92], .08, .08, 'd'); } for (const y of [1.6, 3.4, 5.2]) { b.box(1.3, .2, .3, 0, y, -.85, 'd'); for (const s of [-1, 1]) b.box(.14, .24, 1.0, s * .82, y, -.45, YEL); } missile(b, .72, 7.1, 0x59613f, { nose: 2.6, seg: 20, bands: [[1.4, .12, 'k'], [3.4, .3, 't'], [4.5, .1, WHT]], fc: 'd' }); });
-      for (const s of [-1, 1]) rod(b, [s * .9, 1.8, 1.0], [s * .56, 5.2, -1.3], .11, 0xc4c6c0, 8);
-    });
-    /* side adit with a launcher backing out, red board above it */
-    P(b, 3.2, 1.9, 0, () => { portal(b, 2.7, 2.5, 2.8, { col: OCON, cap: OCON2, open: 1.7, door: 0x5c6348, jamb: 1.3, head: .8 }); b.box(3.4, .4, .08, 0, 2.95, .4, KRED); }); P(b, 3.2, 3.7, 0, () => { b.at(0, .02, 0, 0, () => carrier(b, 3.9, 'p', { axles: 4, w: 1.4 })); b.at(0, 1.4, -1.6, [HP, 0, 0], () => missile(b, .32, 3.0, 0x59613f, { nose: 3, fins: 4, bands: [[1.6, .16, 't']], seg: 12 })); });
-    b.box(11.4, .04, 3.4, 0, G + .02, 4.0, EAR, { rough: 1 }); b.box(2.6, .05, 3.6, 3.2, G + .03, 3.9, OCON2, { rough: .95 });
-    /* bermed command post, masts, trees */
-    P(b, -3.2, 3.4, 0, () => { batter(b, 3.0, 2.0, 1.4, .3, .3, 0, 0, 0, OCON); b.box(2.6, .16, 1.6, 0, 1.45, 0, OCON2); b.box(2.2, .05, 1.2, 0, 1.55, 0, 't', { rough: .8 }); b.at(0, 0, 1.0, [-.2, 0, 0], () => { b.box(.8, 1.0, .1, .75, .5, 0, DOOR); for (const x of [-.9, -.2]) { b.box(.55, .28, .08, x, .85, 0, OCON2); b.box(.45, .13, .1, x, .85, .01, 'k', { bevel: 0 }); } }); whip(b, -1.0, 1.5, -.4, 2.2); });
-    P(b, -.6, 5.1, 0, () => horns(b, 4.4)); P(b, -5.2, 5.2, 0, () => flag(b, 5.0)); for (const [x, z, h] of [[-4.7, -4.4, 1.7], [-4.9, -.6, 1.6], [2.8, -4.6, 1.8], [4.7, -2.9, 1.7], [-3.5, 1.1, 1.3], [4.6, -.3, 1.3], [.9, 1.0, 1.2]]) pine(b, x, G + hf(x, z) - .15, z, h); for (const [x, z, r] of [[-5.4, 2.4, .4], [1.2, 2.6, .36], [5.4, 2.6, .34], [.8, 3.0, .24]]) boulder(b, x, G, z, r);
-    b.meta.h = 8.6;
+    /* launch site in the hills: two Hwasong-14 launchers on packed earth, one with its missile on the way up */
+    b.box(11.7, .04, 11.7, 0, G + .02, 0, EAR, { rough: 1 }); hill(b, -5.85, -5.85, 5.85, 5.85, (x, z) => { const a = Math.max(Math.abs(x) + .3, -z), o = Math.max(Math.abs(x), -z); return 2.1 * smooth(4.3, 5.3, a) * smooth(5.85, 5.15, o) * (.55 + .6 * vn(x * .7 + 3, z * .7 + 9)) * smooth(5.8, 2.5, z); }, { st: .6, rug: .3, cols: [0x77704f, 0x74734a, 0x66703c] });
+    for (const x of [-2.1, 2.1]) for (let i = 0; i < 5; i++) b.box(1.9, .05, 1.9, x, G + .05, -3.7 + i * 2, i % 2 ? OCON : OCON2, { bevel: 0, rough: .95 });
+    stand(b, q => hs14(q, true), .42, 0, HS14_MID, G + .07, -2.1, .45); stand(b, q => hs14(q), .42, 0, HS14_MID, G + .07, 2.1, .45);
+    b.meta.h = 7.8;
   },
   intel(b) {
     /* launching station: red gantry over a white rocket, flame trench, bermed blockhouse with a tracking dish */
