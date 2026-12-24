@@ -1129,21 +1129,27 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var dirt = vec4(0.0, 0.0, 0.5, 0.5);
   if (i.kind != 1u && mode < 4.5) {
     let size = select(1.0 / 6.0, 1.0 / 3.2, unit);
-    var at = onp;
-    var dx = duvx * panel;
-    var dy = duvy * panel;
-    if (panel.x == 0.0) {
-      at.x = i.obj.x * an.z + i.obj.z * an.x;
-      dx.x = dox.x * an.z + dox.z * an.x;
-      dy.x = doy.x * an.z + doy.z * an.x;
+    // From high up only what they come to on the whole is left, without a look.
+    let far = smoothstep(95.0, 120.0, i.w.w);
+    let up = max(1.0 - onp.y * size, 0.0);
+    dirt = vec4(0.5 * up * up * up, 0.135, 0.5, 0.52);
+    if (far < 1.0) {
+      var at = onp;
+      var dx = duvx * panel;
+      var dy = duvy * panel;
+      if (panel.x == 0.0) {
+        at.x = i.obj.x * an.z + i.obj.z * an.x;
+        dx.x = dox.x * an.z + dox.z * an.x;
+        dy.x = doy.x * an.z + doy.z * an.x;
+      }
+      if (panel.y == 0.0) {
+        at.y = i.obj.z * an.y - i.obj.y;
+        dx.y = dox.z * an.y - dox.y;
+        dy.y = doy.z * an.y - doy.y;
+      }
+      at.y += select(0.0, (own + odd) * 23.0, an.y > 0.75);
+      dirt = mix(textureSampleGrad(t_sa, s_rep, at * size + vec2(odd * 7.0 + own * 3.0, 0.0), i32(textureNumLayers(t_sa)) - 3, dx * size, dy * size), dirt, far);
     }
-    if (panel.y == 0.0) {
-      at.y = i.obj.z * an.y - i.obj.y;
-      dx.y = dox.z * an.y - dox.y;
-      dy.y = doy.z * an.y - doy.y;
-    }
-    at.y += select(0.0, (own + odd) * 23.0, an.y > 0.75);
-    dirt = textureSampleGrad(t_sa, s_rep, at * size + vec2(odd * 7.0 + own * 3.0, 0.0), i32(textureNumLayers(t_sa)) - 3, dx * size, dy * size);
     dirt.r *= f32(panel.y > 0.0) * (1.0 - smoothstep(0.75, 1.0, onp.y * size));
   }
   // Paint that says whose it is stays on the rim of anything big, and flakes.
@@ -1343,9 +1349,14 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let burnt = mode < 0.5 && i.dust.w > 0.9;
   // The ground it stands on (soil.rs): its colour, and how far above it this
   // is. Soil climbs the lowest half metre, less where feet and rain sweep.
-  let bed = textureSampleLevel(t_land, s_clamp, i.w.xz / (2.0 * (g.misc.z + MARGIN)) + 0.5, 4, 0.0);
-  let over = i.w.y - bed.a;
-  p_ground = mix(vec3(1.0), clamp(bed.rgb / max(g.env_gnd.rgb, vec3(0.02)), vec3(0.3), vec3(2.5)), smoothstep(7.0, 0.5, over));
+  // Nothing of it reaches the upper floors, or what flies.
+  var bed = vec4(0.0);
+  var over = 1e3;
+  if (i.obj.y < 8.0 && mode < 4.5 && !(unit && i.dust.w < -2.5)) {
+    bed = textureSampleLevel(t_land, s_clamp, i.w.xz / (2.0 * (g.misc.z + MARGIN)) + 0.5, 4, 0.0);
+    over = i.w.y - bed.a;
+    p_ground = mix(vec3(1.0), clamp(bed.rgb / max(g.env_gnd.rgb, vec3(0.02)), vec3(0.3), vec3(2.5)), smoothstep(7.0, 0.5, over));
+  }
   var soil = 0.0;
   var slab = 0.0;
   if (over < 1.15 && over > -0.7 && mode < 4.5 && !card && !heap && !pit && !burnt) {
