@@ -295,7 +295,7 @@ fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
   let n = textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38;
   let thick = smoothstep(0.62 - g.cloud.x * 0.3, 0.8 - g.cloud.x * 0.2, n) * smoothstep(0.0, 0.25, up);
   c = mix(c, mix(g.env_hor.rgb * 1.25, g.env_top.rgb * 0.8 + g.sun_col.rgb * 0.16, 0.6), thick * 0.75);
-  c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough);
+  c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough) * (1.0 - 0.7 * g.fine.y);
   let below = smoothstep(0.02 + rough * 0.3, -0.04 - rough * 0.5, r.y);
   return mix(c, g.env_gnd.rgb, below);
 }

@@ -101,17 +101,20 @@ for (const D of DISTRICTS) {
     }
   }
 }
-/* a street that stops short runs on to the next one it would meet */
+/* a street ends in the middle of the one it meets: drawn on if it stops short, cut back if it overshoots */
 const roadD = (x, z, but) => { let m = mainD(x, z); for (const r of SIDE) if (r !== but) m = Math.min(m, segD(x, z, r.pts[0], r.pts[1]) - r.w / 2); return m; };
 for (const r of SIDE) for (const e of [0, 1]) {
   const p = r.pts[e], q = r.pts[1 - e], l = Math.hypot(p[0] - q[0], p[1] - q[1]), ux = (p[0] - q[0]) / l, uz = (p[1] - q[1]) / l;
-  if (roadD(p[0], p[1], r) < .5) continue;
-  for (let s = 2; s <= 32; s += 2) { const x = p[0] + ux * s, z = p[1] + uz * s; if (!inland(x + ux * 6, z + uz * 6) || !open(x, z)) break; if (roadD(x, z, r) < -1) { r.pts[e] = [rnd(x), rnd(z)]; break; } }
+  const at = k => [p[0] + ux * k, p[1] + uz * k], d = k => roadD(...at(k), r);
+  let best = null;
+  for (let k = 0; k <= 32; k++) { const [x, z] = at(k); if (k > 1 && (!inland(x + ux * 6, z + uz * 6) || !open(x, z))) break; if (d(k) < -2 && d(k) <= d(k - 1) && d(k) <= d(k + 1)) { best = k; break; } }
+  for (let k = 1; k <= Math.min(12, l / 2) && (best === null || k < best); k++) if (d(-k) < -2 && d(-k) <= d(-k - 1) && d(-k) <= d(-k + 1)) { best = -k; break; }
+  if (best !== null) r.pts[e] = at(best).map(rnd);
 }
 /* then the corners and odd plots the rows left over, bar a few that stay squares */
 const inLot = (l, x, z, m) => { const c = Math.cos(l.rot), s = Math.sin(l.rot), dx = x - l.x, dz = z - l.z; return Math.abs(dx * c + dz * s) < l.w / 2 + m && Math.abs(dz * c - dx * s) < l.d / 2 + m; };
 const SQUARES = [];
-for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }]) {
+for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }, { g: SOMA, u: [-240, -156], v: [-6, 60], mix: LOFTS }]) {
   for (let v = D.v[0] + 5; v < D.v[1]; v += 3) for (let u = D.u[0] + 5; u < D.u[1]; u += 3) {
     const [x, z] = D.g(u, v); if (D.ok && !D.ok(x, z) || !open(x, z) || !inland(x, z) || roadD(x, z) < 6) continue;
     for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'shop']) {
