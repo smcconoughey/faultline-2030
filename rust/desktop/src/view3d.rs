@@ -2266,6 +2266,21 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             }
         }
     }
+    // Nothing green comes up through a floor, from the day it is laid out.
+    let new = &plan.log[live.sites..];
+    let mut gone = Vec::new();
+    for &k in &live.growth {
+        let m = &mut live.insts[k].m;
+        let (x, z) = (m[3][0], m[3][2]);
+        let poured = dirty.is_some_and(|a| x > a[0] && x < a[2] && z > a[1] && z < a[3]) && plan.covers(x, z);
+        if m[3][3] != 0.0 && (poured || new.iter().any(|(s, _)| s.inside(x, z, 0.8) > 0.0)) {
+            *m = [[0.0; 4]; 4];
+            gone.push(k as u32);
+        }
+    }
+    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
+        upload_insts(queue, buf, &live.insts, &mut gone);
+    }
     let Some(area) = dirty else { return };
     let r = live.paint.redo(plan, area, w);
     live.dug.pave(area);
@@ -2281,18 +2296,6 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((r.x1 - r.x0) as u32 * 8), rows_per_image: Some((r.z1 - r.z0) as u32) },
             wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
         );
-    }
-    let mut gone = Vec::new();
-    for &k in &live.growth {
-        let m = &mut live.insts[k].m;
-        let (x, z) = (m[3][0], m[3][2]);
-        if m[3][3] != 0.0 && x > area[0] && x < area[2] && z > area[1] && z < area[3] && plan.covers(x, z) {
-            *m = [[0.0; 4]; 4];
-            gone.push(k as u32);
-        }
-    }
-    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
-        upload_insts(queue, buf, &live.insts, &mut gone);
     }
 }
 

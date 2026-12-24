@@ -39,7 +39,7 @@ pub struct Site {
 
 impl Site {
     /// Signed distance to the walls grown by `pad`, positive inside.
-    fn inside(&self, x: f32, z: f32, pad: f32) -> f32 {
+    pub fn inside(&self, x: f32, z: f32, pad: f32) -> f32 {
         let (s, c) = self.yaw.sin_cos();
         let (dx, dz) = (x - self.x, z - self.z);
         let (qx, qz) = ((dx * c - dz * s).abs() - self.hx - pad, (dx * s + dz * c).abs() - self.hz - pad);
