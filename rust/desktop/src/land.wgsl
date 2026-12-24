@@ -612,7 +612,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     }
     // Pavement and kerb through towns.
     if (town > 0.01) {
-      let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town * (1.0 - drive);
+      let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town * (1.0 - drive) * select(1.0, there, worn);
       col = mix(col, sidewalk(e0, aa, na.b, l0.a, is_sand, green), walk);
       pert = mix(pert, vec3(0.0), walk * 0.8);
       rg = mix(rg, 0.8, walk);

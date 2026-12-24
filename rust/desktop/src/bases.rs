@@ -803,7 +803,6 @@ impl Base {
     /// is laid with; outside, a road like any other of the map's.
     fn paint(&self, px: &mut [[u16; 4]], yards: &mut [[u16; 4]], size: usize, ld: f32, ts: f32, r: Rect, w: &World) {
         let wide = r.x1 - r.x0;
-        let mut way = vec![[-9.0f32, 0.0]; wide * (r.z1 - r.z0)];
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
         let at = |i: usize| (i as f32 + 0.5) * ts - ld;
         let dirt = self.dirt || self.cover == Cover::Earth;
@@ -831,7 +830,9 @@ impl Base {
                     if !met {
                         mine.push(p);
                         let t = px[cell(p[1]) * size + cell(p[0])];
-                        met = self.edge(p[0], p[1]) < 0.0 && track(t).max(if unhalf(t[3]) < 0.0 { -9.0 } else { unhalf(t[2]) }) > 0.4;
+                        // A track worn away to nothing is no road to join.
+                        let kind = unhalf(t[3]);
+                        met = self.edge(p[0], p[1]) < 0.0 && !(-0.3..0.0).contains(&kind) && track(t).max(if kind < 0.0 { -9.0 } else { unhalf(t[2]) }) > 0.4;
                     } else {
                         on.push([from, p]);
                     }
@@ -843,32 +844,39 @@ impl Base {
             }
             own.push(mine);
         }
-        let ways: Vec<&Vec<[f32; 2]>> = if dirt { own.iter().collect() } else { self.ways().collect() };
-        for pts in ways {
-            for s in pts.windows(2) {
-                let ([ax, az], [bx, bz]) = (s[0], s[1]);
-                let (dx, dz) = (bx - ax, bz - az);
-                let len = dx.hypot(dz);
-                if len < 1e-3 {
-                    continue;
-                }
-                let pad = half + FADE;
-                for iz in cell(az.min(bz) - pad).max(r.z0)..=cell(az.max(bz) + pad).min(r.z1 - 1) {
-                    for ix in cell(ax.min(bx) - pad).max(r.x0)..=cell(ax.max(bx) + pad).min(r.x1 - 1) {
-                        let (x, z) = (at(ix), at(iz));
-                        let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
-                        let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
-                        // It thins out rather than stops.
-                        let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
-                        let e = half - ox.hypot(oz) - out * out * 3.4;
-                        let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
-                        if e > k[0] {
-                            *k = [e, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
+        // Metres in from the edge of the nearest of these ways, and which side of it.
+        let lay = |ways: &mut dyn Iterator<Item = &Vec<[f32; 2]>>| {
+            let mut way = vec![[-9.0f32, 0.0]; wide * (r.z1 - r.z0)];
+            for pts in ways {
+                for s in pts.windows(2) {
+                    let ([ax, az], [bx, bz]) = (s[0], s[1]);
+                    let (dx, dz) = (bx - ax, bz - az);
+                    let len = dx.hypot(dz);
+                    if len < 1e-3 {
+                        continue;
+                    }
+                    let pad = half + FADE;
+                    for iz in cell(az.min(bz) - pad).max(r.z0)..=cell(az.max(bz) + pad).min(r.z1 - 1) {
+                        for ix in cell(ax.min(bx) - pad).max(r.x0)..=cell(ax.max(bx) + pad).min(r.x1 - 1) {
+                            let (x, z) = (at(ix), at(iz));
+                            let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
+                            let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
+                            // It thins out rather than stops.
+                            let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
+                            let e = half - ox.hypot(oz) - out * out * 3.4;
+                            let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
+                            if e > k[0] {
+                                *k = [e, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
+                            }
                         }
                     }
                 }
             }
-        }
+            way
+        };
+        let way = if dirt { lay(&mut own.iter()) } else { lay(&mut self.ways()) };
+        // What is paved between yards of earth runs the whole way.
+        let paved = (dirt && !self.dirt).then(|| lay(&mut self.ways()));
         let laid = match self.cover {
             Cover::Concrete => 3.0,
             Cover::Slabs => 4.0,
@@ -886,13 +894,13 @@ impl Base {
                 // A good way past what shows, so that nothing it is mixed with does.
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
+                // Streets run on from one yard into the next; out of a yard of
+                // earth they narrow and turn to ruts.
+                let tar = paved.as_ref().map_or(street, |p| p[(iz - r.z0) * wide + ix - r.x0][0] - 4.5 * ease(-1.0, -13.0, e));
+                if !self.dirt && (whole > -FADE - 3.0 || paved.is_some()) && tar > unhalf(y[0]) {
+                    y[0] = half_float(tar);
+                }
                 if whole > -FADE - 3.0 {
-                    // Streets run on from one yard into the next; out of a yard
-                    // of earth they soon turn to ruts.
-                    let paved = if dirt { street - 4.5 * ease(0.0, -5.0, e) } else { street };
-                    if !self.dirt && paved > unhalf(y[0]) {
-                        y[0] = half_float(paved);
-                    }
                     if whole > unhalf(y[2]) {
                         (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
                     }
