@@ -1130,7 +1130,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   if (i.kind != 1u && mode < 4.5) {
     let size = select(1.0 / 6.0, 1.0 / 3.2, unit);
     // From high up only what they come to on the whole is left, without a look.
-    let far = smoothstep(95.0, 120.0, i.w.w);
+    let far = smoothstep(125.0, 150.0, i.w.w);
     let up = max(1.0 - onp.y * size, 0.0);
     dirt = vec4(0.5 * up * up * up, 0.135, 0.5, 0.52);
     if (far < 1.0) {
