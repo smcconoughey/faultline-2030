@@ -1103,7 +1103,7 @@ fn rim_of(i: MV) -> f32 {
     let rim = rim_of(i);
     // The slab under a building is trodden into the ground round it and runs
     // out under the soil at its edge, unless it stands clear of a slope.
-    if (building && i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15) && i.mat.w < 0.01) {
+    if ((building || site) && i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15) && i.mat.w < 0.01) {
       slab = 1.0;
       soil = 0.0;
       albedo = mix(bed.rgb * (0.8 + 0.4 * rag), albedo, 0.3 * smoothstep(0.8, 3.5, rim));
@@ -1215,7 +1215,7 @@ fn rim_of(i: MV) -> f32 {
   if ((mode < 0.5 || mode > 2.5 && mode < 3.5) && g.fine.y > 0.0 && emis < 0.01) {
     metal *= 1.0 - 0.6 * g.fine.y;
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
-    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
+    albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo)) * (1.0 - max(soil, slab));
   }
   albedo = mix(dusk(albedo), albedo, 0.75 * i.mat.x);
   var sh = sh_in;
