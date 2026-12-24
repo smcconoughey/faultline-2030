@@ -57,7 +57,7 @@ export function hill(b, x0, z0, x1, z1, hf, o = {}) {
     const k = n > .8 ? 2 : n > .62 ? 1 : 0; put[k].push(...p, ...q, ...r); if (k) nr[k].push(...nm(p), ...nm(q), ...nm(r)); else { const L = Math.hypot(X, Y, Z); for (let i = 0; i < 3; i++) nr[0].push(X / L, Y / L, Z / L); }
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = P[j * (nx + 1) + i], c = P[j * (nx + 1) + i + 1], d = P[(j + 1) * (nx + 1) + i], e = P[(j + 1) * (nx + 1) + i + 1]; if ((i + j) % 2) { tri(a, d, c); tri(c, d, e); } else { tri(a, d, e); tri(a, e, c); } }
-  const cl = o.cols ?? [0x7d7466, 0x86714a, 0x66703c]; b.at(0, G, 0, 0, () => put.forEach((p, k) => raw(b, p, cl[k], { rough: 1, surf: k === 1 ? 'plaster' : false }, nr[k])));
+  const cl = o.cols ?? [0x7d7466, 0x86714a, 0x66703c]; b.at(0, G, 0, 0, () => put.forEach((p, k) => raw(b, p, cl[k], { rough: 1, surf: false }, nr[k])));
 }
 export function boulder(b, x, y, z, r, col = 0x7d7466) { b.sph(r, x, y + r * .35, z, col, { sy: .7, sx: 1 + .3 * Math.sin(x * 9), seg: 6, ry: x * 3 + z, rough: 1 }); }
 /* small dark mountain pine */

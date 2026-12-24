@@ -212,10 +212,10 @@ export const RUSSIA = {
     carry(b, t55, .79, [0, .59, 0]); b.meta.h = 1.7;
   }, { bare: true }),
   super(b) {
-    /* mobile rocket regiment: a Krona garage with its roof run back and a canister standing up out of it, two Yars launchers on road plates */
+    /* mobile rocket regiment: a Krona garage with a canister standing up in its back door, two Yars launchers on road plates */
     b.box(11.7, .04, 11.7, 0, G + .02, 0, 0x4c5038, { rough: 1 }); for (const [x, n] of [[-4.15, 2], [-1.35, 2], [3.55, 2]]) for (let i = 0; i < 6; i++) for (let j = 0; j < n; j++) b.box(1.23, .06, 1.9, x + (j - (n - 1) / 2) * 1.25, G + .05, -4.8 + i * 1.92, (i * 5 + j * 3) % 4 ? RC : RP, { bevel: 0, rough: .95 });
     for (const [x, z] of [[-4.15, .1], [-1.35, -.35]]) stand(b, yars, .42, 0, YARS_MID, G + .08, x, z);
-    stand(b, krona, .42, 0, KRONA_MID, G + .08, 3.6, 0); b.meta.h = 9.3;
+    stand(b, krona, .42, 0, KRONA_MID, G + .08, 3.4, 0); b.meta.h = 9.3;
   },
   intel(b) {
     /* over-the-horizon wall: five lattice masts carrying rows of cage dipoles, a launcher on its cradle in front */

@@ -136,11 +136,9 @@ export const KOREA = {
   },
   super(b) {
     /* launch site in the hills: two Hwasong-14 launchers on packed earth, one with its missile on the way up */
-    b.box(11.7, .04, 11.7, 0, G + .02, 0, EAR, { rough: 1 }); hill(b, -5.85, -5.85, 5.85, 5.85, (x, z) => 1.7 * smooth(4.3, 5.7, Math.max(Math.abs(x) + .25, -z)) * (.5 + .8 * vn(x * .7 + 3, z * .7 + 9)) * smooth(5.8, 2.5, z), { st: .65, rug: .4 });
+    b.box(11.7, .04, 11.7, 0, G + .02, 0, EAR, { rough: 1 }); hill(b, -5.85, -5.85, 5.85, 5.85, (x, z) => { const a = Math.max(Math.abs(x) + .3, -z), o = Math.max(Math.abs(x), -z); return 2.1 * smooth(4.3, 5.3, a) * smooth(5.85, 5.15, o) * (.55 + .6 * vn(x * .7 + 3, z * .7 + 9)) * smooth(5.8, 2.5, z); }, { st: .6, rug: .3, cols: [0x77704f, 0x74734a, 0x66703c] });
     for (const x of [-2.1, 2.1]) for (let i = 0; i < 5; i++) b.box(1.9, .05, 1.9, x, G + .05, -3.7 + i * 2, i % 2 ? OCON : OCON2, { bevel: 0, rough: .95 });
     stand(b, q => hs14(q, true), .42, 0, HS14_MID, G + .07, -2.1, .45); stand(b, q => hs14(q), .42, 0, HS14_MID, G + .07, 2.1, .45);
-    /* camouflage nets dropped beside the launcher, as in the launch photo */
-    P(b, -.1, 1.9, .5, () => { for (const [x, z, r] of [[0, 0, .5], [.45, .2, .36], [-.4, .15, .34]]) b.sph(r, x, .1, z, 0x4b5638, { sy: .5, seg: 9 }); });
     b.meta.h = 7.8;
   },
   intel(b) {
