@@ -1,0 +1,24 @@
+map_size 264 292
+map_glass 16 70 228 282
+map_keys 7 28 219 56
+card_size 466 188
+card_glass 42 46 450 176
+lip 24
+well 19 25 19 152
+pod_size 470 78
+pod_sink 18
+pod_at 0.5
+pod_power 441 41 441 41
+pod_money 38 17 238 48
+pod_supply 267 28 415 54
+meter strip
+scan 0
+text f5ecd8
+dim c6b796
+line 6e573c
+gold ffc23c
+good 9ccf5c
+warn eba13c
+bad ee5a3c
+glass 0d0b09
+name 8cc6cf

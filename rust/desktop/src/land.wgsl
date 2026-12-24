@@ -13,9 +13,14 @@ fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4
   let bend = textureSampleLevel(t_noise, s_rep, p * 0.037 + seed * 0.21, 0.0).rg - 0.5;
   let q = vec2(p.x * cos(ga) - p.y * sin(ga), p.x * sin(ga) + p.y * cos(ga)) * cells + seed * 17.3 + bend * 2.2;
   let id = floor(q);
+  let r3 = h31(vec3(id, seed + 8.1));
+  let far = smoothstep(0.3, 0.75, px * cells);
+  // Most places have no leaf.
+  if (far <= 0.0 && r3 * 0.999 > amount) {
+    return vec4(0.0);
+  }
   let r1 = h31(vec3(id, seed));
   let r2 = h31(vec3(id, seed + 3.7));
-  let r3 = h31(vec3(id, seed + 8.1));
   let f = fract(q) - 0.5 - (vec2(r2, h31(vec3(id, seed + 5.3))) - 0.5) * 0.3;
   let a = r1 * 6.2832;
   let u = vec2(f.x * cos(a) - f.y * sin(a), f.x * sin(a) + f.y * cos(a));
@@ -26,7 +31,6 @@ fn leaf_sheet(p: vec2<f32>, cells: f32, seed: f32, amount: f32, px: f32) -> vec4
   c = mix(c, (g.leaf_a.rgb + g.leaf_b.rgb) * 0.28 + vec3(0.05, 0.02, 0.0), step(0.72, r3));
   c = c * (0.6 + 0.7 * r1) * rib;
   let here = step(r3 * 0.999, amount);
-  let far = smoothstep(0.3, 0.75, px * cells);
   let flat_c = mix(g.leaf_a.rgb, g.leaf_b.rgb, 0.5) * 0.85;
   return vec4(mix(c, flat_c, far), mix(shape * here, amount * 0.5, far));
 }
@@ -36,6 +40,15 @@ fn gust_at(p: vec2<f32>) -> f32 {
   let across = dot(p, vec2(-WIND.y, WIND.x));
   let n = textureSampleLevel(t_noise, s_rep, vec2(along / 420.0, across / 700.0), 0.0).r;
   return smoothstep(0.4, 0.68, n);
+}
+
+// The veins only where a gust passes.
+fn blown(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+  let k = gust_at(p);
+  if (k <= 0.0) {
+    return 0.0;
+  }
+  return drift_veins(p, dx, dy) * k;
 }
 
 fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
@@ -50,6 +63,26 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
   let b = textureSampleGrad(t_noise, s_rep, vec2(along - t * 11.0, across + 37.0) * s2, da * s2, db * s2).g;
   let c = textureSampleGrad(t_noise, s_rep, vec2(along - t * 4.0, across - 11.0) * 0.006, da * 0.006, db * 0.006).b;
   return smoothstep(0.5, 0.86, a * 0.6 + b * 0.4 + (c - 0.5) * 0.5);
+}
+
+// What feet, wheels, oil and fire leave on the ground, painted by `Trail` in
+// weather.rs: g wear, b soot, a old tracks. `hard` 1 on paving.
+fn trodden(col: vec3<f32>, tr: vec4<f32>, hard: f32, n: f32) -> vec3<f32> {
+  // Dirt has the hue of the map's earth and is darker than what it lies on.
+  let e = tone(1);
+  let path = earthy(e) * mix(0.42 * lumi(e) + 0.38 * lumi(col), 0.6 * lumi(col), hard);
+  let worn = smoothstep(0.05, 0.75, tr.g * (0.6 + 0.8 * n));
+  let web = smoothstep(0.02, 0.62, tr.a) * (0.7 + 0.6 * n);
+  var c = mix(col, path, worn * 0.8);
+  c = mix(c, path * 0.6, min(web, 1.0) * mix(0.6, 0.5, hard));
+  return mix(c, vec3(0.022, 0.02, 0.018), smoothstep(0.0, 0.7, tr.b * (0.55 + 0.9 * n)) * 0.8);
+}
+// The hue of dirt here, at brightness 1; slush on snow is nearly grey.
+fn earthy(e: vec3<f32>) -> vec3<f32> {
+  if (g.cover.x > 0.5 && g.cover.x < 1.5) {
+    return vec3(1.08, 1.0, 0.9);
+  }
+  return mix(e / max(lumi(e), 0.01), vec3(1.13, 1.0, 0.8), 0.35);
 }
 
 struct Ground {
@@ -82,16 +115,13 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let e = 1.6 * g.misc.y;
   var tr_x = 0.0;
   var tr_z = 0.0;
-  var wide = trail.g;
-  if (trail.r + trail.g > 0.004) {
+  if (trail.r > 0.004) {
     tr_x = textureSampleLevel(t_trail, s_clamp, uv + vec2(e * 0.55, 0.0), 0.0).r
       - textureSampleLevel(t_trail, s_clamp, uv - vec2(e * 0.55, 0.0), 0.0).r;
     tr_z = textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e * 0.55), 0.0).r
       - textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e * 0.55), 0.0).r;
-    wide = (trail.g * 2.0 + textureSampleLevel(t_trail, s_clamp, uv + vec2(e, 0.0), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(e, 0.0), 0.0).g
-      + textureSampleLevel(t_trail, s_clamp, uv + vec2(0.0, e), 0.0).g + textureSampleLevel(t_trail, s_clamp, uv - vec2(0.0, e), 0.0).g) / 6.0;
   }
-  let worn = smoothstep(0.05, 0.7, wide) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y) * (0.75 + 0.5 * n_hi);
+  let worn = smoothstep(0.05, 0.7, trail.g) * (1.0 - max(sp.b, sp.a)) * smoothstep(0.05, 0.5, wp.y);
   let pressed = smoothstep(0.06, 0.5, tr);
   let lip = smoothstep(0.01, 0.07, tr) * (1.0 - smoothstep(0.07, 0.22, tr));
   let dry = smoothstep(0.05, 0.5, wp.y) * (1.0 - sp.g * 0.8);
@@ -104,7 +134,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
   let px = max(length(dx), length(dy));
   if (kind < 0.5) {
     o.col = col0 * (1.0 - 0.14 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
     o.rut_bump = vec2(tr_x, tr_z) * 0.35 * (1.0 - paved) * dry;
   } else if (kind < 1.5) {
     // Snow: calibrated luminous powder drifts, blue ice-shadow tracks with tactile rut walls.
@@ -117,7 +146,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     o.col = mix(o.col, o.col * vec3(0.46, 0.56, 0.75), rut * 0.82);
     o.col = o.col + vec3(0.06, 0.065, 0.075) * lip * dry;
     o.rough = mix(o.rough, 0.26, rut * 0.62);
-    o.col = mix(o.col, mix(col0, vec3(0.48, 0.53, 0.62), 0.62) * 0.82, worn * 0.44);
     o.rut_bump = vec2(tr_x, tr_z) * 0.75 * (1.0 - paved * 0.6) * dry;
   } else if (kind < 2.5) {
     let g1 = gust_at(p);
@@ -128,7 +156,6 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let row = textureSampleLevel(t_noise, s_rep, vec2(along * 0.006, across * 0.055), 0.0).g;
     let strays = (0.03 + 0.3 * smoothstep(0.62, 0.8, row)) * dry * (1.0 - paved * 0.5) * amt;
     var amount = max(heap, strays) * (1.0 - pressed) * (1.0 - worn * 0.75);
-    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.4);
     amount = clamp(amount + lip * 0.55 * dry * max(heap, 0.3), 0.0, 1.0);
     o.col = mix(o.col, mix(o.col, g.leaf_b.rgb, 0.35) * vec3(0.62, 0.5, 0.4), heap * (1.0 - pressed) * 0.6);
     o.col = o.col * (1.0 - 0.12 * pressed * (1.0 - paved));
@@ -153,20 +180,26 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let rut = pressed * (1.0 - paved * 0.75) * dry * (0.75 + 0.5 * n_hi);
     o.col = mix(o.col, o.col * vec3(0.64, 0.60, 0.55), rut * 0.8);
     o.col = o.col + o.col * 0.12 * lip * dry;
-    o.col = mix(o.col, o.col * vec3(0.8, 0.77, 0.74), worn * 0.5);
     o.rut_bump = vec2(tr_x, tr_z) * 0.65 * (1.0 - paved * 0.7) * dry;
   } else if (kind < 4.5) {
     let fall = smoothstep(0.35, 0.75, n_lo) * 0.5 * amt * dry * (1.0 - pressed);
     o.col = mix(o.col, vec3(0.18, 0.18, 0.19), fall);
-    let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry;
+    let veins = blown(p, dx, dy) * amt * dry;
     o.col = mix(o.col, vec3(0.09, 0.09, 0.1), veins * 0.4);
     o.col = o.col * (1.0 - 0.2 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, o.col * vec3(1.22, 1.16, 1.08) + vec3(0.025), worn * 0.4);
   } else {
-    let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
+    let veins = blown(p, dx, dy) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
     o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
-    o.col = mix(o.col, dot(o.col, vec3(0.33)) * vec3(1.02, 0.9, 0.74), worn * 0.45);
+  }
+  if (paved > 0.01) {
+    // Paving takes on the dust of the land, in patches some metres wide.
+    let dust = paved * (0.25 + 0.6 * smoothstep(0.35, 0.65, n_lo * 0.75 + n_hi * 0.25));
+    o.col = mix(o.col, earthy(tone(1)) * lumi(o.col) * 0.84, dust);
+  }
+  if (trail.g + trail.b + trail.a > 0.01) {
+    o.col = trodden(o.col, trail, paved, n_hi);
+    o.rough = mix(o.rough, 0.9, worn);
   }
   return o;
 }
@@ -912,8 +945,7 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     var city = vec3(0.0);
     for (var k = 1; k < 7; k++) {
       let s = f32(k) * f32(k) * 0.9;
-      let q = (p + away * s + n.xz * (4.0 + s * 1.6)) * g.misc.y + 0.5;
-      city += textureSampleLevel(t_drift, s_clamp, vec2(clamp(q.x, 0.001, 0.999) * 0.5, clamp(q.y, 0.001, 0.999)), 0.0).rgb * (1.0 - f32(k) * 0.12);
+      city += textureSampleLevel(t_drift, s_clamp, lamp_page(p + away * s + n.xz * (4.0 + s * 1.6)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
     let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
     // A floodlit quay levels off instead of lying on the water like daylight.

@@ -13,7 +13,7 @@ pub enum Pass {
     Xray,
 }
 
-const STAGES: [&str; 7] = ["sim", "scene", "push", "fx", "hud", "prepare", "pack"];
+const STAGES: [&str; 8] = ["sim", "scene", "push", "fx", "hud", "prepare", "pack", "light"];
 #[derive(Clone, Copy)]
 pub enum Stage {
     /// Simulation steps and bots.
@@ -29,6 +29,8 @@ pub enum Stage {
     Prepare,
     /// Sorting and uploading instances in it.
     Pack,
+    /// Painting the lights of a night map in it.
+    Light,
 }
 
 #[derive(Default)]
@@ -37,9 +39,9 @@ struct Meter {
     /// Per pass: scenery then models, each (draws, instances, triangles).
     passes: [[[u64; 3]; 2]; 5],
     fixed: [u64; 5],
-    secs: [f32; 7],
+    secs: [f32; 8],
     /// The quickest frame's: the steadiest figure on a busy machine.
-    best: [f32; 7],
+    best: [f32; 8],
     sprites: u64,
     /// GPU time: the whole frame, then each pass.
     gpu: f32,

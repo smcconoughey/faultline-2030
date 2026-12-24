@@ -30,6 +30,8 @@ pub struct Prefs {
     pub voice: f32,
     /// Units answer when selected and ordered.
     pub replies: bool,
+    /// The announcer says 0 everything, 1 only warnings, 2 nothing.
+    pub announcer: u8,
     /// Fade the sound out while the window is in the background.
     pub mute_unfocused: bool,
     /// Camera scroll speed multiplier (arrow keys and screen edge), 0.5..2.
@@ -47,6 +49,8 @@ pub struct Prefs {
     pub shake: bool,
     /// Brighten the picture for a moment on the biggest hits.
     pub flashes: bool,
+    /// The match screen as your nation's console, where it has one.
+    pub console: bool,
     /// Your player colour (index into the palette): the setup screen and
     /// multiplayer lobbies give it to your seat when it is free.
     pub color: u8,
@@ -72,6 +76,7 @@ impl Default for Prefs {
             music: l.music,
             voice: l.voice,
             replies: true,
+            announcer: 0,
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
@@ -80,6 +85,7 @@ impl Default for Prefs {
             badges: true,
             shake: true,
             flashes: true,
+            console: true,
             color: 0,
             vision: 0,
             shapes: false,
@@ -105,6 +111,7 @@ impl Prefs {
     }
     fn sanitize(&mut self) {
         self.graphics = self.graphics.min(3);
+        self.announcer = self.announcer.min(2);
         if self.color >= faultline_core::MAX_COLORS {
             self.color = 0;
         }
@@ -173,7 +180,7 @@ pub fn get() -> Prefs {
     let mut g = PREFS.lock().unwrap_or_else(|e| e.into_inner());
     *g.get_or_insert_with(|| {
         let mut p: Prefs = path().and_then(|p| crate::career::read_json::<Prefs>(&p)).map(Prefs::migrate).unwrap_or_default();
-        // FL_UI_SCALE / FL_UNIT_SCALE override for testing.
+        // FL_UI_SCALE, FL_UNIT_SCALE and the like override for testing.
         if let Some(v) = std::env::var("FL_UI_SCALE")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -188,6 +195,9 @@ pub fn get() -> Prefs {
         }
         if let Some(v) = std::env::var("FL_TEXT_SCALE").ok().and_then(|v| v.parse().ok()) {
             p.text_scale = v;
+        }
+        if let Ok(v) = std::env::var("FL_CONSOLE") {
+            p.console = v != "0";
         }
         if let Some(v) = std::env::var("FL_VOLUME").ok().and_then(|v| v.parse().ok()) {
             p.master = v;
@@ -356,7 +366,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
     row(ui, "Interface", |ui| {
         if level(ui, &mut p.interface, w) {
-            preview(crate::audio::Sfx::Ready);
+            preview(crate::audio::Sfx::Click);
         }
     });
     row(ui, "Music", |ui| {
@@ -365,6 +375,13 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     row(ui, "Voices", |ui| {
         if level(ui, &mut p.voice, w) {
             crate::voice::preview();
+        }
+    });
+    row(ui, "Announcer", |ui| {
+        for (k, name) in ["Everything", "Warnings only", "Off"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(p.announcer) == k, name).clicked() {
+                p.announcer = k as u8;
+            }
         }
     });
     row(ui, "", |ui| {
@@ -421,6 +438,13 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
                     }
                 }
             });
+    });
+    row(ui, "Match screen", |ui| {
+        for (on, name) in [(true, "Your nation's console"), (false, "Plain")] {
+            if ui.selectable_label(p.console == on, name).clicked() {
+                p.console = on;
+            }
+        }
     });
     row(ui, "Unit size", |ui| {
         let mut v = (p.unit_scale * 100.0).round();

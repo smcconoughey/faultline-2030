@@ -54,6 +54,15 @@ pub fn general(id: &str) -> Option<&'static Value> {
 pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
+/// Sandbags, wire, mines and tank traps: laid by the dozen, no news to anyone.
+pub fn earthwork(d: &Value) -> bool {
+    !d["field"].is_null() || !d["mine"].is_null() || d["role"] == "traps"
+}
+/// A building there to defend.
+pub fn guard(d: &Value) -> bool {
+    let role = s(d, "role");
+    d["w"].is_object() || matches!(role, "bunker" | "tower" | "pillbox") || role.starts_with("fb_")
+}
 /// Half-width and half-depth of a building on the ground.
 pub fn halves(d: &Value) -> (f32, f32) {
     let w = n(d, "size") as f32;
@@ -73,10 +82,6 @@ pub const PITCH: &str = "Faultline 2030 is the RTS where you win by seeing first
 /// A nation's answer to `PITCH` ("See first. ... You win by marking.").
 pub fn answer(f: Faction) -> &'static str {
     s(faction(f), "answer")
-}
-/// The named force a nation sends to the Faultline ("Joint Task Force Lancer").
-pub fn force(f: Faction) -> &'static str {
-    s(faction(f), "force")
 }
 
 static FRANCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

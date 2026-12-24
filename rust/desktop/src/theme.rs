@@ -106,7 +106,7 @@ pub fn sig(v: u32) -> Color32 {
     match vision() {
         1 | 2 => hex([0x4da6ff, 0xffe04a, 0xe8590c, 0xffffff][k]),
         3 => hex([0x2fd9b0, 0xffe04a, 0xff4d5e, 0xffffff][k]),
-        _ => hex(v),
+        _ => LOOK.get().and_then(|l| [l.good, l.warn, l.bad].get(k).copied()).unwrap_or(hex(v)),
     }
 }
 pub fn ok() -> Color32 {
@@ -185,8 +185,48 @@ pub fn readable(size: f32) -> f32 {
     (lifted * text_scale() * 2.0).round() / 2.0
 }
 
+/// What a nation's console (`crate::skin`) puts in place of the colours above
+/// while its screen is drawn. Its text is set in the narrow face of data plates.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub tx: Color32,
+    pub dim: Color32,
+    pub line: Color32,
+    pub gold: Color32,
+    pub good: Color32,
+    pub warn: Color32,
+    pub bad: Color32,
+}
+thread_local! {
+    static LOOK: std::cell::Cell<Option<Look>> = const { std::cell::Cell::new(None) };
+}
+pub fn set_look(l: Option<Look>) {
+    LOOK.set(l);
+}
+pub fn tx() -> Color32 {
+    LOOK.get().map_or(TX, |l| l.tx)
+}
+pub fn dim() -> Color32 {
+    LOOK.get().map_or(DIM, |l| l.dim)
+}
+pub fn line() -> Color32 {
+    LOOK.get().map_or(LINE, |l| l.line)
+}
+pub fn gold() -> Color32 {
+    LOOK.get().map_or(GOLD, |l| l.gold)
+}
+
 pub fn font(w: W, size: f32) -> FontId {
     let size = readable(size);
+    if LOOK.get().is_some() {
+        let name = match w {
+            W::Regular => "p500",
+            W::Semi => "p600",
+            _ => "p700",
+        };
+        // It is drawn smaller than Inter.
+        return FontId::new((size * 2.2).round() / 2.0, FontFamily::Name(name.into()));
+    }
     let name = match w {
         W::Regular => return FontId::proportional(size),
         W::Mono => "mono",
@@ -209,6 +249,9 @@ pub fn install_fonts(ctx: &egui::Context) {
     add("w800", include_bytes!("../assets/fonts/Inter-ExtraBold.otf"));
     add("w900", include_bytes!("../assets/fonts/Inter-Black.otf"));
     add("mono", include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"));
+    add("p500", include_bytes!("../assets/fonts/BarlowSemiCondensed-500.ttf"));
+    add("p600", include_bytes!("../assets/fonts/BarlowSemiCondensed-600.ttf"));
+    add("p700", include_bytes!("../assets/fonts/BarlowSemiCondensed-700.ttf"));
     let fallback: Vec<String> = defs
         .families
         .get(&FontFamily::Proportional)
@@ -223,6 +266,11 @@ pub fn install_fonts(ctx: &egui::Context) {
     defs.families.insert(FontFamily::Monospace, fam("mono"));
     for n in ["w600", "w700", "w800", "w900", "mono"] {
         defs.families.insert(FontFamily::Name(n.into()), fam(n));
+    }
+    for (n, spare) in [("p500", "w500"), ("p600", "w600"), ("p700", "w700")] {
+        let mut v = fam(n);
+        v.insert(1, spare.into());
+        defs.families.insert(FontFamily::Name(n.into()), v);
     }
     ctx.set_fonts(defs);
 }
@@ -274,6 +322,7 @@ pub fn sizes(width: f32) -> Sizes {
 
 /* ---------- text ---------- */
 
+#[derive(Clone)]
 pub struct Txt {
     pub text: String,
     pub font: FontId,

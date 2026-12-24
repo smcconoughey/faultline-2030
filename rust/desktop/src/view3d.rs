@@ -203,6 +203,8 @@ pub struct Frame {
     pub plan: Arc<crate::bases::Plan>,
     /// Trenches and other digging seen so far.
     pub digs: Arc<crate::digs::Digs>,
+    /// What gives light on a night map.
+    pub night: crate::near::Scene,
 }
 
 #[repr(C)]
@@ -260,6 +262,8 @@ struct Globals {
     /// Which lights reach where (`cull::light_cells`).
     light_at: [f32; 4],
     light_in: [[u32; 4]; cull::CELLS * cull::CELLS / 4],
+    /// The near light picture: corner (x, z), texels a metre, texels across.
+    near: [f32; 4],
 }
 
 #[repr(C)]
@@ -311,6 +315,8 @@ struct MapRes {
     base: Globals,
     /// What the match has done to the ground, mirrored here.
     live: Live,
+    /// How the ground looks to the models standing on it.
+    soil: crate::soil::Soil,
 }
 
 /// The ground as drawn, kept in step with the sim's (see `ground.rs`).
@@ -1010,7 +1016,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let view = tex.create_view(&Default::default());
         (u64::MAX, tex, view)
     };
-    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rg8Unorm);
+    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rgba8Unorm);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
@@ -1027,11 +1033,12 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let n = (concrete.len() / 4) as f64;
         [(n / s[0]).min(20.0) as f32, (n / s[1]).min(20.0) as f32, (n / s[2]).min(20.0) as f32]
     };
-    // The concrete photo goes last among the surface sheets.
+    // After the surfaces come stains, painted marks and last the concrete photo.
     let t = assets3d::rgba(assets3d::SURF_A_GZ);
     let mut sheets = t.data.clone();
+    sheets.extend_from_slice(&assets3d::rgba(crate::tour::asset("tex/grime.rgba.gz", assets3d::GRIME_GZ)).data);
     sheets.extend_from_slice(&concrete);
-    let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers + 1, &sheets, srgb, true, true);
+    let surf_a = texture(device, queue, "surf a", t.w, t.h, t.layers + 3, &sheets, srgb, true, true);
 
     let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sun shadow"),
@@ -1805,9 +1812,10 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
     px
 }
 
-/// Colours and roads of the land (`land.rs`) for the ground shader.
+/// Colours and roads of the land (`land.rs`) for the ground shader, and what
+/// it all comes to (`soil.rs`) for what stands on it.
 fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::Land) -> wgpu::TextureView {
-    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 4 };
+    let size = wgpu::Extent3d { width: land.size, height: land.size, depth_or_array_layers: 5 };
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("land"),
         size,
@@ -1818,7 +1826,7 @@ fn land_texture(device: &wgpu::Device, queue: &wgpu::Queue, land: &crate::land::
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize)].concat();
+    let texels = [&land.texels[..], &crate::digs::Paint::blank(land.size as usize), &crate::bases::Paint::blank(land.size as usize), &vec![0; land.size.pow(2) as usize * 4]].concat();
     queue.write_texture(tex.as_image_copy(), bytemuck::cast_slice(&texels), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(land.size * 8), rows_per_image: Some(land.size) }, size);
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
@@ -1975,8 +1983,10 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         bank: look.bank,
         light_at: [0.0; 4],
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
+        near: [0.0; 4],
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
+    let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
     let lawn = crate::lawn::Lawn::new(half, &hd, sv, &paint);
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
     let night = (look.night > 0.0).then(|| crate::night::Lights::new(device, queue, &w, &cover.lamps));
@@ -2121,7 +2131,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
     let floor = cull::Floor::new(&live.fine, sn, scs);
-    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
+    resoil(queue, &soil, &live, w.splat_size, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]);
+    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live, soil }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2194,6 +2205,19 @@ fn churn(px: &mut [u8], size: u32, n: usize, cell: u32, k: f32) {
     }
 }
 
+/// Bring what models see of the ground up to date over an area.
+fn resoil(queue: &wgpu::Queue, soil: &crate::soil::Soil, live: &Live, splat_size: u32, area: [f32; 4]) {
+    let g = crate::soil::Ground { splat: &live.splat_px, splat_size: splat_size as usize, roads: &live.paint.px, yards: &live.paint.yards, dug: &live.dug, fine: &live.fine };
+    let p = soil.paint(&g, area);
+    let [x, y, width, height] = p.at;
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x, y, z: crate::soil::LAYER }, aspect: wgpu::TextureAspect::All },
+        bytemuck::cast_slice(&p.texels),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 8), rows_per_image: Some(height) },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
+}
+
 /// Trodden earth round a building site, ragged at the edge: where crews,
 /// trucks and the ones who come after have worn the ground bare.
 fn trodden(px: &mut [u8], w: &World, s: &crate::bases::Site) {
@@ -2229,11 +2253,6 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     let to_px = |v: f32| ((v + w.half) / (w.half * 2.0) * sp as f32).clamp(0.0, sp as f32 - 1.0) as usize;
     let mut dirty: Option<[f32; 4]> = None;
     let mut last = std::collections::BTreeMap::new();
-    if let Some(l) = &mut map.night {
-        for (s, _) in plan.log[live.sites..].iter().filter(|(s, _)| s.done) {
-            l.site(queue, s);
-        }
-    }
     for (s, area) in &plan.log[live.sites..] {
         trodden(&mut live.splat_px, w, s);
         let Some(a) = area else { continue };
@@ -2266,7 +2285,32 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             }
         }
     }
-    let Some(area) = dirty else { return };
+    // Nothing green comes up through a floor, from the day it is laid out, and
+    // no boulder is left standing on it.
+    let new = &plan.log[live.sites..];
+    let mut gone = Vec::new();
+    let rocks = live.meta.iter().enumerate().filter(|(_, m)| matches!(m, crate::ground::Meta::Rock(_)));
+    for (k, rock) in live.growth.iter().map(|&k| (k, false)).chain(rocks.map(|(k, _)| (k, true))) {
+        let m = &mut live.insts[k].m;
+        let (x, z) = (m[3][0], m[3][2]);
+        let poured = !rock && dirty.is_some_and(|a| x > a[0] && x < a[2] && z > a[1] && z < a[3]) && plan.covers(x, z);
+        if m[3][3] != 0.0 && (poured || new.iter().any(|(s, _)| s.inside(x, z, 0.8) > 0.0)) {
+            *m = [[0.0; 4]; 4];
+            gone.push(k as u32);
+        }
+    }
+    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
+        upload_insts(queue, buf, &live.insts, &mut gone);
+    }
+    let worn = new.iter().map(|(s, _)| (s, s.hx.hypot(s.hz) + 10.0)).map(|(s, r)| [s.x - r, s.z - r, s.x + r, s.z + r]);
+    let lots = last.values().map(|(s, _)| plan.lot(s.owner)).map(|(x, z, r)| [x - r, z - r, x + r, z + r]);
+    let changed = crate::soil::areas(new.iter().filter_map(|(_, a)| *a).chain(lots).chain(worn));
+    let Some(area) = dirty else {
+        for a in changed {
+            resoil(queue, &map.soil, live, w.splat_size, a);
+        }
+        return;
+    };
     let r = live.paint.redo(plan, area, w);
     live.dug.pave(area);
     let size = live.paint.size;
@@ -2282,17 +2326,8 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
             wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
         );
     }
-    let mut gone = Vec::new();
-    for &k in &live.growth {
-        let m = &mut live.insts[k].m;
-        let (x, z) = (m[3][0], m[3][2]);
-        if m[3][3] != 0.0 && x > area[0] && x < area[2] && z > area[1] && z < area[3] && plan.covers(x, z) {
-            *m = [[0.0; 4]; 4];
-            gone.push(k as u32);
-        }
-    }
-    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
-        upload_insts(queue, buf, &live.insts, &mut gone);
+    for a in changed {
+        resoil(queue, &map.soil, live, w.splat_size, a);
     }
 }
 
@@ -2314,6 +2349,7 @@ fn dig_up(map: &mut MapRes, queue: &wgpu::Queue, digs: &crate::digs::Digs) {
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
         let a = p.area;
+        resoil(queue, &map.soil, live, w.splat_size, a);
         let rows = row(a[1]).saturating_sub(1)..(row(a[3]) + 3).min(sv);
         let hts = lifted(&live.dug, &live.fine, rows.start.saturating_sub(1)..(rows.end + 1).min(sv), sv, w.half);
         let at = (rows.start * sv * std::mem::size_of::<TerrVertex>()) as u64;
@@ -2418,10 +2454,11 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             }
             // What changed, and as far round it as it shades the ground.
             let mut area = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            let mut flooded = false;
+            let (mut flooded, mut moved) = (false, Vec::new());
             for (i, (new, old)) in sculpted.iter().zip(&live.fine).enumerate().filter(|(_, (a, b))| a != b) {
                 let (x, z) = ((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
                 area = [area[0].min(x - 14.0), area[1].min(z - 14.0), area[2].max(x + 14.0), area[3].max(z + 14.0)];
+                moved.push((x, z));
                 flooded |= *new < crate::shore::DAMP && *old >= crate::shore::DAMP;
             }
             map.lawn.redo(area, &texels, sv, &live.paint);
@@ -2430,6 +2467,10 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             }
             live.hts = hts;
             live.fine = sculpted;
+            map.soil.shaded(&texels);
+            for a in crate::soil::areas_round(moved, 14.0) {
+                resoil(queue, &map.soil, live, map.world.splat_size, a);
+            }
         }
         // Trees whose cell changed: start them coming down (a fall long
         // ago, after a rejoin, is shown where it ended).
@@ -2452,16 +2493,19 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
         }
         // Churned earth where trees came down or dozers worked.
         let n = map.world.n;
-        let mut painted = false;
+        let mut torn = Vec::new();
         for (c, (&was, &now)) in live.blk.iter().zip(&g.blockers).enumerate() {
             let k = churn_of(was, now);
             if k > 0.0 {
                 churn(&mut live.splat_px, map.world.splat_size, n, c as u32, k);
-                painted = true;
+                torn.push(((c % n) as f32 * 2.0 + 1.0 - half, (c / n) as f32 * 2.0 + 1.0 - half));
             }
         }
-        if painted {
+        if !torn.is_empty() {
             upload_splat(queue, live, map.world.splat_size);
+            for a in crate::soil::areas_round(torn, 4.0) {
+                resoil(queue, &map.soil, live, map.world.splat_size, a);
+            }
         }
         // Rock a dozer broke up.
         for (k, m) in live.meta.iter().enumerate() {
@@ -2574,7 +2618,7 @@ impl CallbackTrait for Frame {
                 f.1 = *fv;
             }
         }
-        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 2), (&mut res.drift, &self.drift, 1)] {
+        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 4), (&mut res.drift, &self.drift, 1)] {
             if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() == *size {
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -2632,9 +2676,18 @@ impl CallbackTrait for Frame {
         let [jx, jy] = res.post.jitter();
         let vp_main = Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * vp_unjit;
 
+        let near = res.map.as_mut().and_then(|m| m.night.as_mut()).map(|l| {
+            let t = std::time::Instant::now();
+            let c = self.camera.footprint(0.0);
+            let view = [0, 1].map(|k| c.iter().map(|p| p[k]).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v))));
+            let at = l.frame(queue, &self.night, &self.plan, self.camera.target, [view[0].0, view[1].0, view[0].1, view[1].1], self.time);
+            meter::since(meter::Stage::Light, t);
+            at
+        });
         let map = res.map.as_ref().expect("built above");
         let mut grass_on = !low && map.has_grass;
         let mut gl = map.base;
+        gl.near = near.unwrap_or_default();
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();

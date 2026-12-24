@@ -539,11 +539,17 @@ impl Cover {
 
 static TRAIL_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Where units have crossed the ground: a map-wide grid of two bytes a cell
-/// that the terrain shader reads. The first is fresh tracks, pressed into the
-/// snow, leaves or sand and filled in again by the wind over a couple of
-/// minutes. The second is wear: each pass adds a little and it mends very
-/// slowly, so the routes armies keep taking show as faint beaten paths.
+/// Paint adds up, each time by less.
+fn more(was: f32, k: f32) -> f32 {
+    was + (255.0 - was) * k
+}
+
+/// What the match has done to the ground: a map-wide grid of four bytes a cell
+/// that the shaders read. The first is fresh tracks, pressed into the snow,
+/// leaves or sand and filled in again by the wind over a couple of minutes.
+/// The second is wear and dirt over metres: each pass adds a little and it
+/// mends very slowly. The third is soot and oil. The fourth is old tracks,
+/// which stay for a quarter of an hour and darken where many cross.
 #[derive(Default)]
 pub struct Trail {
     map: String,
@@ -552,6 +558,8 @@ pub struct Trail {
     ver: u64,
     fade: f32,
     mend: f32,
+    turn: u32,
+    dice: u32,
     since: f32,
     dirty: bool,
 }
@@ -561,18 +569,24 @@ impl Trail {
 
     /// Start afresh on a new map.
     pub fn begin(&mut self, map: &str) {
-        if self.map != map || self.data.len() != Self::SIZE * Self::SIZE {
+        if self.map != map || self.data.len() != Self::SIZE * Self::SIZE * 4 {
             self.map = map.to_owned();
-            self.data = vec![0; Self::SIZE * Self::SIZE * 2];
+            self.data = vec![0; Self::SIZE * Self::SIZE * 4];
             self.mend = 0.0;
             self.dirty = true;
             self.since = 1.0;
         }
     }
 
+    /// Nothing has happened here yet.
+    pub fn clear(&mut self) {
+        self.data.fill(0);
+        self.dirty = true;
+    }
+
     /// Press a round mark of radius `r` metres at (x, z) on a map `half`
-    /// metres from centre to edge; `depth` 0-1.
-    pub fn press(&mut self, half: f32, x: f32, z: f32, r: f32, depth: f32) {
+    /// metres from centre to edge; `depth` 0-1, `run` metres gone since the last.
+    pub fn press(&mut self, half: f32, x: f32, z: f32, r: f32, depth: f32, run: f32) {
         if self.data.is_empty() {
             return;
         }
@@ -580,19 +594,78 @@ impl Trail {
         let k = n / (half * 2.0);
         let (cx, cz, rr) = ((x + half) * k, (z + half) * k, (r * k).max(0.8));
         let top = depth.clamp(0.0, 1.0) * 255.0;
+        // A pass is many small steps: what each leaves is rounded up or down by chance.
+        self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let dice = (self.dice >> 16) as f32 / 65536.0;
+        let add = |was: u8, k: f32| was.saturating_add((k + dice) as u8);
         for pz in (cz - rr - 1.0).floor().max(0.0) as usize..=((cz + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
             for px in (cx - rr - 1.0).floor().max(0.0) as usize..=((cx + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
                 let d = ((px as f32 + 0.5 - cx).powi(2) + (pz as f32 + 0.5 - cz).powi(2)).sqrt();
                 let val = (top * (1.0 - sstep(rr * 0.55, rr + 0.7, d))) as u8;
-                let at = (pz * Self::SIZE + px) * 2;
-                if val > self.data[at] {
-                    // A fresh pass over ground that had recovered wears it.
-                    if self.data[at] < 150 && val >= 150 {
-                        self.data[at + 1] = self.data[at + 1].saturating_add(if depth > 0.8 { 7 } else { 4 });
-                    }
-                    self.data[at] = val;
-                    self.dirty = true;
-                }
+                let at = (pz * Self::SIZE + px) * 4;
+                let k = f32::from(val) / 255.0 * run;
+                self.data[at] = self.data[at].max(val);
+                self.data[at + 1] = add(self.data[at + 1], k * 5.0);
+                self.data[at + 3] = add(self.data[at + 3], k * 20.0).min(235).max(self.data[at + 3]);
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Soot where something burnt at (x, z), `r` metres out. However much burns
+    /// there, the ground stays lighter than the hulls and people on it.
+    pub fn burn(&mut self, half: f32, x: f32, z: f32, r: f32) {
+        self.blot(half, [x, z], r, 2, |was, k| was.max(255.0 * k.min(0.42)), |d| 0.62 * (1.0 - d * d));
+    }
+
+    /// Dirt trodden and driven round a building's walls, most of all where it
+    /// is gone in and out of, with oil spilt there.
+    pub fn lived_in(&mut self, half: f32, s: &crate::bases::Site) {
+        let (sn, c) = s.yaw.sin_cos();
+        let at = |x: f32, z: f32| [s.x + x * c + z * sn, s.z - x * sn + z * c];
+        let front = if s.back { -s.hz } else { s.hz };
+        let k = if s.done { 1.0 } else { 0.5 };
+        let (cx, cz) = (s.x, s.z);
+        // Bare along the walls, then patches that thin out over ten metres.
+        self.paint(half, [cx, cz], s.hx.hypot(s.hz) + 11.0, 1, more, |wx, wz| {
+            let (dx, dz) = (wx - cx, wz - cz);
+            let out = ((dx * c - dz * sn).abs() - s.hx).max(0.0).hypot(((dx * sn + dz * c).abs() - s.hz).max(0.0));
+            let n = crate::dressing::vnoise(wx * 0.17, wz * 0.17, 67) * 0.55 + crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.3 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.15;
+            (1.0 - out / 11.0 + (n - 0.5) * 2.0).clamp(0.0, 1.0) * (1.0 - out / 11.0).max(0.0).sqrt() * 0.75 * k
+        });
+        if s.done && s.yard {
+            self.blot(half, at(0.0, front), s.hx * 0.9 + 1.5, 1, more, |d| 0.4 * (1.0 - d));
+            for (n, out) in [(1, 0.6), (2, 2.6), (3, -0.5)] {
+                let h = |j: u32| crate::dressing::hash(s.x * 3.1 + n as f32, s.z * 1.7, j);
+                let p = at((h(61) - 0.5) * s.hx * 1.3, front + out * front.signum());
+                self.blot(half, p, 0.9 + 1.3 * h(62), 2, more, |d| 0.5 * (1.0 - d));
+            }
+        }
+    }
+
+    /// Lay a ragged patch on one of the grid's bytes; `k` by distance, 0 to 1.
+    fn blot(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, on: impl Fn(f32, f32) -> f32, k: impl Fn(f32) -> f32) {
+        self.paint(half, [x, z], r * 1.3, byte, on, |wx, wz| {
+            let n = crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.6 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.4;
+            let d = (wx - x).hypot(wz - z) / r + (n - 0.5) * 0.6;
+            if d < 1.0 { k(d.max(0.0)) * (0.7 + 0.6 * n) } else { 0.0 }
+        });
+    }
+
+    /// Paint one of the bytes within `r` metres; `k` by place, 0 to 1, `on`
+    /// what comes of it on what is there.
+    fn paint(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, on: impl Fn(f32, f32) -> f32, k: impl Fn(f32, f32) -> f32) {
+        if self.data.is_empty() {
+            return;
+        }
+        let per = Self::SIZE as f32 / (half * 2.0);
+        let cell = |v: f32| ((v + half) * per).clamp(0.0, Self::SIZE as f32 - 1.0) as usize;
+        for pz in cell(z - r)..=cell(z + r) {
+            for px in cell(x - r)..=cell(x + r) {
+                let (wx, wz) = ((px as f32 + 0.5) / per - half, (pz as f32 + 0.5) / per - half);
+                let b = &mut self.data[(pz * Self::SIZE + px) * 4 + byte];
+                *b = on(f32::from(*b), k(wx, wz).clamp(0.0, 1.0)) as u8;
+                self.dirty = true;
             }
         }
     }
@@ -608,18 +681,25 @@ impl Trail {
             if mend {
                 self.mend = 0.0;
             }
-            for c in self.data.chunks_exact_mut(2) {
-                if c[0] > 0 {
-                    c[0] -= 1;
-                    self.dirty = true;
+            self.turn = (self.turn + 1) % 6;
+            let old = self.turn == 0;
+            for c in self.data.chunks_exact_mut(4) {
+                let was = u32::from_ne_bytes([c[0], c[1], c[2], c[3]]);
+                if was == 0 {
+                    continue;
                 }
-                if mend && c[1] > 0 {
-                    c[1] -= 1;
-                    self.dirty = true;
+                c[0] = c[0].saturating_sub(1);
+                if old {
+                    c[3] = c[3].saturating_sub(1);
                 }
+                if mend {
+                    c[1] = c[1].saturating_sub(1);
+                    c[2] = c[2].saturating_sub(1);
+                }
+                self.dirty |= was != u32::from_ne_bytes([c[0], c[1], c[2], c[3]]);
             }
         }
-        if self.dirty && self.since > 0.08 {
+        if self.dirty && self.since > 0.12 {
             self.out = std::sync::Arc::new(self.data.clone());
             self.ver = TRAIL_VER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             self.dirty = false;

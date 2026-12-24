@@ -1266,6 +1266,12 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
         };
         head(ui, "Typefaces");
         line(ui, "Inter", "The Inter Project Authors · SIL Open Font License 1.1");
+        line(ui, "Barlow Semi Condensed", "The Barlow Project Authors · SIL Open Font License 1.1");
+        line(
+            ui,
+            "Lettering on the consoles",
+            "Saira Stencil One, National Park, Noto Sans SC, Oswald, Do Hyeon and Nanum Pen Script, by their project authors, Adobe and NHN Corporation · SIL Open Font License 1.1",
+        );
         line(ui, "JetBrains Mono", "JetBrains s.r.o. · SIL Open Font License 1.1");
         head(ui, "Terrain");
         line(ui, "Ground, rock, road and concrete textures", "Poly Haven (polyhaven.com) · CC0");
@@ -2301,7 +2307,7 @@ pub fn match_overlays(
             let (win, watch) = (e.win, e.can_watch);
             career.finish(m, win && !watch, false);
         }
-        if m.overlay == Overlay::None && !(m.ended.as_ref().is_some_and(|e| e.can_watch && e.at.elapsed() > Duration::from_secs(3600))) {
+        if m.overlay == Overlay::None && !(m.ended.as_ref().is_some_and(|e| e.can_watch && m.spectate)) {
             return crate::debrief::end_screen(ui, &p, m, art, career, screen);
         }
     }

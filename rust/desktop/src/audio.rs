@@ -219,7 +219,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::Collapse => ("building-collapse", HEAVY, 0.2, 0.05, 3, 1.2, true),
         Sfx::Hit => ("hit", None, 0.05, 0.1, 5, 0.6, false),
         Sfx::ArmorHit => ("armor-hit", None, 0.1, 0.06, 4, 0.9, true),
-        Sfx::Incoming => ("incoming", None, 0.25, 0.06, 3, 0.8, false),
+        Sfx::Incoming => ("incoming", None, 1.0, 0.06, 3, 0.8, false),
         Sfx::Debris => ("debris", None, 0.3, 0.1, 3, 0.6, false),
         Sfx::Fallen => ("fallen", None, 0.15, 0.08, 3, 0.35, false),
         Sfx::Reload => ("reload", None, 0.25, 0.06, 2, 0.35, false),
@@ -236,20 +236,20 @@ fn spec(s: Sfx) -> Spec {
         Sfx::ImpactKinetic => ("impact-kinetic", HEAVY, 0.15, 0.06, 4, 1.6, true),
         Sfx::ImpactBunker => ("impact-bunker", HEAVY, 0.2, 0.04, 3, 1.7, true),
         Sfx::ImpactFire => ("impact-fire", BOOM, 0.3, 0.05, 3, 1.4, true),
-        Sfx::Foghorn => ("foghorn", None, 5.0, 0.0, 1, 2.2, false),
+        Sfx::Foghorn => ("foghorn", None, 5.0, 0.03, 1, 1.5, false),
         Sfx::StepSoft => ("step-soft", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::Click => ("ui-click", None, 0.025, 0.02, 2, 0.0, false),
         Sfx::Deny => ("ui-deny", None, 0.15, 0.0, 1, 0.0, false),
-        Sfx::Built => ("construction", None, 0.4, 0.0, 1, 0.0, false),
-        Sfx::Ready => ("ui-ready", None, 0.3, 0.0, 1, 0.0, false),
+        Sfx::Built => ("construction", None, 3.0, 0.03, 1, 0.0, false),
+        Sfx::Ready => ("ui-ready", None, 8.0, 0.03, 1, 0.0, false),
         Sfx::Place => ("placement", None, 0.1, 0.04, 2, 0.0, false),
         Sfx::Cash => ("credits", None, 0.12, 0.02, 2, 0.0, false),
-        Sfx::Rank => ("rank-up", None, 0.5, 0.0, 1, 0.0, false),
+        Sfx::Rank => ("rank-up", None, 5.0, 0.03, 1, 0.0, false),
         Sfx::Medal => ("medal", None, 0.6, 0.0, 1, 0.0, false),
         Sfx::Multi => ("multi", None, 0.4, 0.0, 1, 0.0, false),
-        Sfx::Alert => ("alert", None, 2.0, 0.0, 1, 0.0, false),
+        Sfx::Alert => ("alert", None, 2.0, 0.02, 1, 0.0, false),
     };
     Spec {
         file,
@@ -835,6 +835,8 @@ struct Drone {
     take: Option<Arc<Take>>,
     want: Steer,
     pos: f64,
+    /// How far the second head has fallen behind half a turn.
+    lag: f64,
     pitch: f32,
     /// Left and right gain, and the second head's (see `crowd`).
     g: [f32; 2],
@@ -879,13 +881,15 @@ impl Drone {
                 let mut v = Self::read(t, self.pos, c);
                 if self.twin > 0.02 {
                     // The rest of the crowd: the same loop half way round,
-                    // sides swapped.
-                    v = (v + self.twin * Self::read(t, (self.pos + n * 0.5) % n, 1 - c)) * level;
+                    // sides swapped, and a little slower, so the two do not
+                    // make one short pattern.
+                    v = (v + self.twin * Self::read(t, (self.pos + n * 1.5 - self.lag) % n, 1 - c)) * level;
                 }
                 self.z[c] += self.lp * (v - self.z[c]);
                 f[Bus::Effects as usize][c] += self.z[c] * self.g[c];
             }
             self.pos = (self.pos + step) % n;
+            self.lag = (self.lag + step * 0.04) % n;
         }
     }
 }
@@ -2208,9 +2212,11 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
             let d = ((to.0 - from.0) as f32).hypot((to.1 - from.1) as f32) / 1000.0;
             if *flight > 0 {
                 // Shells and rockets in the air: the whistle comes down
-                // with them where the player can see the impact point.
+                // with them where the player can see the impact point. Not
+                // for those of our own side.
                 let secs = *flight as f32 / 30.0;
-                if secs > 1.4 && seen(to.0, to.1) {
+                let ours = !m.spectate && g.entities.get(by).is_some_and(|e| g.players.get(e.owner).is_some_and(|p| p.team == team));
+                if secs > 1.4 && !ours && seen(to.0, to.1) {
                     play_at_later(Sfx::Incoming, tx, tz, secs - 1.15);
                 }
             } else if seen(to.0, to.1) {
@@ -2305,11 +2311,9 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play(Sfx::Cash);
             }
         }
-        GameEvent::Uplinked { owner, victim, stolen, .. } => {
+        GameEvent::Uplinked { owner, stolen, .. } => {
             if mine(*owner) && *stolen > 0 {
                 play(Sfx::Cash);
-            } else if mine(*victim) {
-                play(Sfx::Alert);
             }
         }
         GameEvent::Salvaged { owner, .. } | GameEvent::Siphoned { owner, .. } => {
@@ -2317,8 +2321,12 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
                 play(Sfx::Cash);
             }
         }
-        GameEvent::Promoted { owner, .. }
-        | GameEvent::RankUp { owner, .. }
+        GameEvent::Promoted { owner, vet, .. } => {
+            if mine(*owner) && *vet >= 2 {
+                play(Sfx::Rank);
+            }
+        }
+        GameEvent::RankUp { owner, .. }
         | GameEvent::Researched { owner, .. }
         | GameEvent::SatLaunch { owner, .. } => {
             if mine(*owner) {
@@ -2344,7 +2352,6 @@ pub fn on_event(m: &crate::Match, ev: &GameEvent) {
         }
         GameEvent::CrateDropped { x, z, .. } => {
             if !m.spectate {
-                play(Sfx::Ready);
                 play_at(Sfx::Jet, *x as f32 / 1000.0, *z as f32 / 1000.0);
             }
         }

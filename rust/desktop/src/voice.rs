@@ -8,10 +8,15 @@
 //! `tools/voices/lines.txt`; `VOICE_CREDITS.md` says how they were made.
 //!
 //! One voice speaks at a time. Announcer lines wait in a queue: the most
-//! urgent goes first, a line that has waited past its time is dropped, each
-//! kind has a shortest gap between two, and the most urgent cut in on
-//! whatever is being said. Unit replies are not queued: they are spoken at
-//! once or not at all, and quick clicking soon runs out of them.
+//! urgent goes first, a line that has waited past its time is dropped, and
+//! the most urgent cut in on whatever is being said. Routine news is told
+//! only when it is news to the player: not what the camera is on, several of
+//! a kind as one line, and less often each time until it has been quiet. Unit
+//! replies are not queued: they are spoken at once or not at all, the first
+//! order after a pause always, then about one in six seconds.
+//!
+//! Wordings are dealt from a shuffled pack, so each is heard once before any
+//! comes again. The packs last from match to match.
 //!
 //! What may be said follows the messages on screen: your own news, and of
 //! the enemy only what those messages tell. Spectators hear a few neutral
@@ -20,9 +25,9 @@
 use crate::{audio, cat, prefs, theme, Match, MsgKind};
 use faultline_core::{Command, Entity, EntityId, EntityKind, Game, GameEvent, TICKS_PER_SECOND};
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 mod files {
     include!(concat!(env!("OUT_DIR"), "/voices.rs"));
@@ -45,6 +50,71 @@ fn clips(key: &str) -> &'static [usize] {
         })
         .get(key)
         .map_or(&[], Vec::as_slice)
+}
+
+/// The wordings of one key not heard since it was last shuffled, and the one
+/// heard last.
+#[derive(Default)]
+struct Pack {
+    left: Vec<usize>,
+    last: Option<usize>,
+}
+
+struct Packs {
+    by_key: HashMap<String, Pack>,
+    seed: u64,
+}
+
+static PACKS: Mutex<Option<Packs>> = Mutex::new(None);
+
+/// Something else every time the game runs, and nothing to do with the
+/// simulation's own random numbers.
+fn with_packs<R>(f: impl FnOnce(&mut Packs) -> R) -> R {
+    let mut slot = PACKS.lock().unwrap_or_else(|e| e.into_inner());
+    f(slot.get_or_insert_with(|| Packs {
+        by_key: HashMap::new(),
+        seed: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64),
+    }))
+}
+
+impl Packs {
+    /// A random number below `n` (splitmix64).
+    fn below(&mut self, n: usize) -> usize {
+        self.seed = self.seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % n.max(1) as u64) as usize
+    }
+
+    /// The next wording of `key`.
+    fn deal(&mut self, key: &str) -> Option<usize> {
+        let mut pack = self.by_key.remove(key).unwrap_or_default();
+        if pack.left.is_empty() {
+            pack.left = clips(key).to_vec();
+            let n = pack.left.len();
+            for i in (1..n).rev() {
+                let j = self.below(i + 1);
+                pack.left.swap(i, j);
+            }
+            // Dealt from the end: not the one just heard first.
+            if n > 1 && pack.left.last() == pack.last.as_ref() {
+                let j = self.below(n - 1);
+                pack.left.swap(n - 1, j);
+            }
+        }
+        let next = pack.left.pop();
+        pack.last = next.or(pack.last);
+        self.by_key.insert(key.to_owned(), pack);
+        next
+    }
+}
+
+/// Where the wordings for `when` are: its own clips, or those of the plainer
+/// line it is a case of ("built_power", then "built").
+fn key(who: &str, when: &str) -> Option<String> {
+    let plain = when.split_once('_').map_or(when, |w| w.0);
+    [when, plain].iter().map(|w| format!("{who}-{w}")).find(|k| !clips(k).is_empty())
 }
 
 /// Decode a clip to mono samples and their rate.
@@ -137,39 +207,100 @@ struct Rule {
     rank: u8,
     /// Seconds it may wait before it is stale.
     keep: f32,
-    /// Shortest time between two of its kind.
+    /// Shortest time between two of its [`topic`].
     gap: f32,
 }
 
 fn rule(when: &str) -> Rule {
     let (rank, keep, gap) = match when {
         "victory" | "defeat" | "over" => (4, 30.0, 0.0),
-        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_guns" => (3, 5.0, 8.0),
-        "base_attack" => (3, 6.0, 24.0),
+        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_guns" => (3, 5.0, 20.0),
+        "base_attack" => (3, 6.0, 20.0),
         "super_enemy" => (3, 12.0, 5.0),
-        "ally_attack" => (2, 6.0, 45.0),
-        "super_ready" => (2, 15.0, 5.0),
+        "ally_attack" => (2, 6.0, 30.0),
+        "super_ready" | "built_super" => (2, 15.0, 5.0),
         "points_theirs" => (2, 15.0, 5.0),
-        "hacked" => (2, 8.0, 25.0),
-        "building_lost" => (2, 7.0, 18.0),
-        "derrick_lost" => (2, 8.0, 12.0),
-        "low_power" => (2, 8.0, 40.0),
+        "hacked" => (2, 8.0, 60.0),
+        "building_lost" => (2, 7.0, 45.0),
+        "derrick_lost" | "site_lost" => (2, 8.0, 45.0),
+        "low_power" => (2, 8.0, 75.0),
         "launch" => (2, 3.0, 4.0),
         "start" => (2, 8.0, 0.0),
         // Answers to a click: at once, or not at all.
-        "no_funds" | "no_build" => (2, 1.2, 9.0),
+        "no_funds" | "no_build" => (2, 1.2, 90.0),
         "enemy_out" | "player_out" => (2, 15.0, 1.0),
-        "unit_lost" => (1, 4.0, 25.0),
-        "derrick_taken" => (1, 8.0, 10.0),
+        "unit_lost" => (1, 4.0, 90.0),
+        "derrick_taken" | "site_taken" => (1, 8.0, 45.0),
         "points_ours" | "points" => (1, 15.0, 5.0),
-        "upkeep" => (1, 12.0, 75.0),
-        "research" => (1, 9.0, 8.0),
-        "promotion" => (1, 5.0, 35.0),
-        "crate" => (1, 8.0, 30.0),
-        "built" => (0, 6.0, 9.0),
-        _ => (0, 4.0, 14.0),
+        "upkeep" => (1, 12.0, 150.0),
+        "research" => (1, 9.0, 45.0),
+        "promotion" => (1, 5.0, 120.0),
+        "crate" => (1, 8.0, 300.0),
+        w if w.starts_with("built") => (0, 6.0, 40.0),
+        _ => (0, 5.0, 75.0),
     };
     Rule { rank, keep, gap }
+}
+
+/// Whether its gap grows each time it is said.
+fn tires(when: &str) -> bool {
+    let r = rule(when).rank;
+    r < 2 || when.starts_with("in_") || matches!(when, "no_funds" | "no_build" | "derrick_lost" | "site_lost")
+}
+
+/// Still said with the announcer on "Warnings only".
+fn warning(when: &str) -> bool {
+    rule(when).rank >= 3
+        || matches!(when, "ally_attack" | "hacked" | "building_lost" | "derrick_lost" | "site_lost" | "low_power" | "points_theirs" | "upkeep")
+}
+
+/// Lines about the same thing share a gap and a place in the queue.
+fn topic(when: &'static str) -> &'static str {
+    match when {
+        "built_super" => when,
+        // A well that keeps changing hands is one story, not two.
+        "derrick_taken" | "site_taken" | "derrick_lost" | "site_lost" => "sites",
+        w if w.starts_with("built") => "built",
+        w if w.starts_with("ready_") => "ready",
+        w => w,
+    }
+}
+
+/// Of several about the same thing the last in this list is told.
+const WORTH: [&str; 15] = [
+    "built_guard",
+    "built_power",
+    "built_depot",
+    "built_barracks",
+    "built_factory",
+    "built_airfield",
+    "built_tech",
+    "ready_inf",
+    "ready_veh",
+    "ready_air",
+    "ready_ship",
+    "derrick_taken",
+    "site_taken",
+    "derrick_lost",
+    "site_lost",
+];
+
+fn worth(when: &str) -> usize {
+    WORTH.iter().position(|w| *w == when).map_or(0, |i| i + 1)
+}
+
+/// How much longer the gap gets each time, and at most how often that adds up.
+const GROW: f32 = 1.5;
+const GROW_MAX: f32 = 4.0;
+/// Seconds without such news before the gap shrinks, and for each step back.
+const QUIET: f32 = 80.0;
+const CALM: f32 = 60.0;
+
+/// When a topic was last told and last came up, and how tired it is.
+struct Told {
+    said: Instant,
+    asked: Instant,
+    tired: f32,
 }
 
 struct Line {
@@ -191,6 +322,8 @@ struct Reply {
     who: String,
     when: &'static str,
     born: Instant,
+    /// Seconds it may wait for the announcer to finish.
+    keep: f32,
 }
 
 /// One match's worth of speech.
@@ -199,31 +332,44 @@ struct Desk {
     queue: Vec<Line>,
     now: Option<Speaking>,
     reply: Option<Reply>,
-    last: HashMap<&'static str, Instant>,
-    /// The latest wordings used, newest last, by `<who>-<when>`.
-    used: HashMap<String, Vec<usize>>,
-    /// Replies left before the crew stops answering every click.
-    breath: f32,
-    breath_at: Instant,
+    told: HashMap<&'static str, Told>,
+    /// When the announcer last finished a line.
+    aired: Option<Instant>,
+    /// Who answered last and when, how many in a row, and the rest due.
+    answered: Option<(String, Instant)>,
+    row: u8,
+    rest: f32,
+    ordered: Option<Instant>,
     called: Option<Instant>,
     sel: Vec<EntityId>,
+    /// When a unit was last picked.
+    picked: HashMap<EntityId, Instant>,
     /// Derricks our side held.
     held: BTreeSet<u32>,
+    /// Units lost out of sight a moment ago.
+    losses: Vec<Instant>,
+    /// Allies whose base is being hit, and the tick of the last hit.
+    allies: BTreeMap<usize, u64>,
     /// Health of units under fire when it was first noticed, and the tick.
     hurt: HashMap<EntityId, (i32, u64)>,
     super_ready: bool,
-    sold: Option<EntityId>,
     opened: bool,
     closed: bool,
-    rng: u32,
 }
 
-/// Replies a rested army has in it, and seconds to get one back.
-const BREATH: f32 = 4.0;
-const BREATH_BACK: f32 = 1.9;
-/// What a click costs that got no answer, so that hammering the mouse
-/// brings silence sooner.
-const NAG: f32 = 0.4;
+/// Seconds between two replies while the player keeps clicking: after the
+/// first, for each more in a row, and give or take.
+const REST: (f32, f32, f32) = (4.5, 0.4, 0.8);
+/// A selection is answered only after this much more quiet than an order.
+const REST_PICK: f32 = 1.6;
+/// The first order after this long is always answered.
+const PAUSE: f32 = 8.0;
+/// The same units picked again within this time say nothing.
+const AGAIN: f32 = 40.0;
+/// Losses out of sight that make a line, within so many seconds, and what a
+/// unit costs that is one by itself.
+const LOSSES: (usize, f32) = (4, 20.0);
+const DEAR: f64 = 1500.0;
 
 static DESK: Mutex<Option<Desk>> = Mutex::new(None);
 
@@ -231,25 +377,27 @@ static DESK: Mutex<Option<Desk>> = Mutex::new(None);
 fn desk<R>(m: &Match, f: impl FnOnce(&mut Desk) -> R) -> R {
     let mut slot = DESK.lock().unwrap_or_else(|e| e.into_inner());
     if slot.as_ref().is_none_or(|d| d.since != m.started) {
-        let now = Instant::now();
         *slot = Some(Desk {
             since: m.started,
             queue: Vec::new(),
             now: None,
             reply: None,
-            last: HashMap::new(),
-            used: HashMap::new(),
-            breath: BREATH,
-            breath_at: now,
+            told: HashMap::new(),
+            aired: None,
+            answered: None,
+            row: 0,
+            rest: REST.0,
+            ordered: None,
             called: None,
             sel: m.sel.clone(),
+            picked: HashMap::new(),
             held: BTreeSet::new(),
+            losses: Vec::new(),
+            allies: BTreeMap::new(),
             hurt: HashMap::new(),
             super_ready: false,
-            sold: None,
             opened: false,
             closed: false,
-            rng: 0x9e37_79b9,
         });
     }
     f(slot.as_mut().unwrap())
@@ -269,52 +417,46 @@ fn announcer(m: &Match) -> String {
 
 impl Desk {
     fn say(&mut self, when: &'static str) {
-        if self.closed {
-            return;
+        match prefs::get().announcer {
+            _ if self.closed => return,
+            0 => {}
+            1 if warning(when) => {}
+            _ => return,
         }
         let r = rule(when);
         let now = Instant::now();
-        if self.last.get(when).is_some_and(|t| now.duration_since(*t).as_secs_f32() < r.gap) {
-            return;
+        if let Some(t) = self.told.get_mut(topic(when)) {
+            let since = |t: Instant| now.duration_since(t).as_secs_f32();
+            t.tired = (t.tired - (since(t.asked) - QUIET).max(0.0) / CALM).max(0.0);
+            t.asked = now;
+            let gap = if tires(when) { r.gap * GROW.powf(t.tired.min(GROW_MAX)) } else { r.gap };
+            if since(t.said) < gap {
+                return;
+            }
         }
-        if self.queue.iter().any(|l| l.when == when) {
+        if let Some(l) = self.queue.iter_mut().find(|l| topic(l.when) == topic(when)) {
+            if worth(when) > worth(l.when) {
+                (l.when, l.rank) = (when, r.rank);
+            }
             return;
         }
         self.queue.push(Line { when, rank: r.rank, born: now, keep: r.keep });
     }
 
-    /// A wording that was not among the latest ones.
-    fn pick(&mut self, key: &str) -> Option<usize> {
-        let all = clips(key);
-        let used = self.used.entry(key.to_owned()).or_default();
-        let rest = match all.len() {
-            0 | 1 => 0,
-            2 | 3 => 1,
-            _ => 2,
-        };
-        while used.len() > rest {
-            used.remove(0);
-        }
-        let fresh: Vec<usize> = all.iter().copied().filter(|i| !used.contains(i)).collect();
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 17;
-        self.rng ^= self.rng << 5;
-        let i = *fresh.get(self.rng as usize % fresh.len().max(1))?;
-        used.push(i);
-        Some(i)
-    }
-
-    fn speak(&mut self, m: &Match, key: &str, when: &'static str, rank: Option<u8>) {
-        let Some(i) = self.pick(key) else { return };
-        let Some((pcm, rate)) = decode(i) else { return };
+    /// Say `key`'s next wording; false when there is none.
+    fn speak(&mut self, m: &Match, key: &str, when: &'static str, rank: Option<u8>) -> bool {
+        let Some(i) = with_packs(|p| p.deal(key)) else { return false };
+        let Some((pcm, rate)) = decode(i) else { return false };
         let now = Instant::now();
         let secs = pcm.len() as f32 / rate;
         if log() {
             eprintln!("voice {:7.1}s {:<34} {secs:.1}s", m.seconds(), files::VOICES[i].0);
         }
-        self.now = Some(Speaking { rank, when, until: now + Duration::from_secs_f32(secs) });
+        let until = now + Duration::from_secs_f32(secs);
+        self.now = Some(Speaking { rank, when, until });
         let (gain, dip) = if rank.is_some() { (1.0, (0.7, 0.5)) } else { (0.75, (0.85, 0.75)) };
         audio::with_booth(|b, out| b.put(Some(Take { pcm: pcm.into(), pos: 0.0, step: f64::from(rate / out), gain, dip, level: 1.0, fall: 0.0 }), out));
+        true
     }
 
     fn hush(&mut self) {
@@ -327,12 +469,19 @@ impl Desk {
         let now = Instant::now();
         let age = |t: Instant| now.duration_since(t).as_secs_f32();
         self.queue.retain(|l| age(l.born) < l.keep);
-        // Give the chime that comes with most messages its moment.
+        // Give the chime that comes with most messages its moment, and
+        // routine news time to add up.
+        let ripe = |l: &Line| match l.when {
+            "no_funds" | "no_build" => true,
+            _ => age(l.born) > if l.rank == 0 { 1.2 } else { 0.25 },
+        };
+        // Between two lines, a breath; before news that can wait, a rest.
+        let rested = |rank: u8| self.aired.is_none_or(|t| age(t) > [10.0, 4.0, 0.3, 0.3, 0.3][usize::from(rank.min(4))]);
         let next = self
             .queue
             .iter()
             .enumerate()
-            .filter(|(_, l)| age(l.born) > 0.25 || matches!(l.when, "no_funds" | "no_build"))
+            .filter(|(_, l)| ripe(l))
             .max_by(|(_, a), (_, b)| a.rank.cmp(&b.rank).then(b.born.cmp(&a.born)))
             .map(|(i, l)| (i, l.rank));
         if let Some((i, rank)) = next {
@@ -341,15 +490,19 @@ impl Desk {
                     Some(r) => rank >= 3 && rank > r,
                     None => rank >= 2,
                 },
-                // Between two lines, a breath; before routine ones, a rest.
-                Some(s) => age(s.until) > if rank == 0 { 1.6 } else { 0.3 },
-                None => true,
+                Some(s) => rested(rank) && (rank > 0 || age(s.until) > 1.6),
+                None => rested(rank),
             };
             if go {
                 let l = self.queue.remove(i);
-                self.last.insert(l.when, now);
-                self.speak(m, &format!("{}-{}", announcer(m), l.when), l.when, Some(l.rank));
-                self.reply = None;
+                let said = key(&announcer(m), l.when).is_some_and(|k| self.speak(m, &k, l.when, Some(l.rank)));
+                if said {
+                    self.aired = self.now.as_ref().map(|s| s.until);
+                    let t = self.told.entry(topic(l.when)).or_insert(Told { said: now, asked: now, tired: -1.0 });
+                    t.said = now;
+                    t.tired = (t.tired + 1.0).min(GROW_MAX);
+                    self.reply = None;
+                }
                 return;
             }
         }
@@ -359,30 +512,41 @@ impl Desk {
                 _ => true,
             };
             if go {
-                self.breath -= 1.0;
-                self.speak(m, &format!("{}-{}", r.who, r.when), r.when, None);
-            } else if age(r.born) < 0.6 {
+                if self.speak(m, &format!("{}-{}", r.who, r.when), r.when, None) {
+                    self.answered = Some((r.who, now));
+                    let give = with_packs(|p| p.below(1000)) as f32 / 500.0 - 1.0;
+                    self.rest = REST.0 + REST.1 * f32::from(self.row) + REST.2 * give;
+                    self.row = (self.row + 1).min(4);
+                }
+            } else if age(r.born) < r.keep {
                 self.reply = Some(r);
             }
         }
     }
 
-    /// Ask unit `who` to answer. Orders interrupt "yes?", nothing else.
-    fn answer(&mut self, who: String, when: &'static str) {
+    /// Ask one of the voices in `who`, the likeliest first, to answer. Orders
+    /// interrupt "yes?", nothing else.
+    fn answer(&mut self, who: &[String], when: &'static str) {
         let now = Instant::now();
-        self.breath = (self.breath + now.duration_since(self.breath_at).as_secs_f32() / BREATH_BACK).min(BREATH);
-        self.breath_at = now;
-        if self.breath < 1.0 {
-            self.breath = (self.breath - NAG).max(-1.0);
-            return;
-        }
-        if let Some(s) = self.now.as_ref().filter(|s| s.rank.is_none() && now < s.until + Duration::from_millis(400)) {
-            if s.when == when || when == "select" {
-                self.breath -= NAG;
-                return;
+        let age = |t: Instant| now.duration_since(t).as_secs_f32();
+        let order = !matches!(when, "select" | "fire");
+        let mut keep = 0.6;
+        if order {
+            let paused = self.ordered.is_none_or(|t| age(t) > PAUSE);
+            self.ordered = Some(now);
+            if paused {
+                (self.row, self.rest, keep) = (0, 0.0, 1.5);
             }
         }
-        self.reply = Some(Reply { who, when, born: now });
+        let rest = if when == "select" { self.rest * REST_PICK } else { self.rest };
+        if self.answered.as_ref().is_some_and(|a| age(a.1) < rest) {
+            return;
+        }
+        // Not the class just heard, if there is another.
+        let heard = self.answered.as_ref().filter(|a| age(a.1) < 30.0).map(|a| &a.0);
+        let Some(who) = who.iter().find(|w| Some(*w) != heard).or(who.first()) else { return };
+        let when = if order && clips(&format!("{who}-{when}")).is_empty() { "move" } else { when };
+        self.reply = Some(Reply { who: who.clone(), when, born: now, keep });
     }
 }
 
@@ -427,8 +591,9 @@ fn class(d: &Value) -> &'static str {
     }
 }
 
-/// Who speaks for `ids`: the class most of the money is in.
-fn spokesman(g: &Game, me: usize, ids: &[EntityId], armed: bool) -> Option<String> {
+/// Who can speak for `ids`: the classes that make up a fair part of them, the
+/// one most of the money is in first.
+fn spokesmen(g: &Game, me: usize, ids: &[EntityId], armed: bool) -> Vec<String> {
     let mut sums: Vec<(&'static str, i64)> = Vec::new();
     for e in ids.iter().filter_map(|id| g.entities.get(id)) {
         if e.owner != me || e.kind != EntityKind::Unit || (armed && e.spec.damage <= 0) {
@@ -441,14 +606,15 @@ fn spokesman(g: &Game, me: usize, ids: &[EntityId], armed: bool) -> Option<Strin
             None => sums.push((c, cost)),
         }
     }
-    let (c, _) = sums.into_iter().max_by_key(|s| s.1)?;
-    let f = g.players.get(me)?.faction.key();
+    sums.sort_by_key(|s| std::cmp::Reverse(s.1));
+    let most = sums.first().map_or(0, |s| s.1);
+    let Some(f) = g.players.get(me).map(|p| p.faction.key()) else { return Vec::new() };
     let who = |f: &str, c: &str| Some(format!("{f}-{c}")).filter(|w| !clips(&format!("{w}-select")).is_empty());
-    who(f, c).or_else(|| who(f, "veh")).or_else(|| who("coalition", c))
+    sums.iter().filter(|s| s.1 * 5 >= most).filter_map(|(c, _)| who(f, c).or_else(|| who(f, "veh")).or_else(|| who("coalition", c))).collect()
 }
 
 /// The reply an order calls for, and who gives it.
-pub fn ask(g: &Game, me: usize, c: &Command) -> Option<(&'static str, String)> {
+pub fn ask(g: &Game, me: usize, c: &Command) -> Option<(&'static str, Vec<String>)> {
     let (when, ids) = match c {
         Command::Queue { cmd } => return ask(g, me, cmd),
         Command::Attack { ids, .. }
@@ -472,15 +638,13 @@ pub fn ask(g: &Game, me: usize, c: &Command) -> Option<(&'static str, String)> {
         | Command::Aim { ids, .. } => ("move", ids),
         _ => return None,
     };
-    let who = spokesman(g, me, ids, when == "attack")?;
-    let when = if clips(&format!("{who}-{when}")).is_empty() { "move" } else { when };
-    Some((when, who))
+    Some((when, spokesmen(g, me, ids, when == "attack")))
 }
 
 /// The order went through.
-pub fn ordered(m: &Match, asked: Option<(&'static str, String)>) {
+pub fn ordered(m: &Match, asked: Option<(&'static str, Vec<String>)>) {
     if let Some((when, who)) = asked.filter(|_| !m.quiet && prefs::get().replies) {
-        desk(m, |d| d.answer(who, when));
+        desk(m, |d| d.answer(&who, when));
     }
 }
 
@@ -507,6 +671,21 @@ fn strike(id: &str) -> Option<&'static str> {
     })
 }
 
+/// The line for a finished building.
+fn built(d: &Value) -> &'static str {
+    match cat::s(d, "role") {
+        "power" => "built_power",
+        "depot" => "built_depot",
+        "barracks" => "built_barracks",
+        "factory" => "built_factory",
+        "airfield" => "built_airfield",
+        "tech" => "built_tech",
+        "super" => "built_super",
+        _ if cat::guard(d) => "built_guard",
+        _ => "built",
+    }
+}
+
 /// Announce an event, on the same terms as the message on screen.
 pub fn on_event(m: &mut Match, ev: &GameEvent) {
     let me = m.me;
@@ -524,31 +703,37 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
     let team = m.team();
     let ally = |o: usize| g.players.get(o).is_some_and(|p| p.team == team);
     let mine = |o: usize| o == me;
-    let building = |id: &str| cat::cat().building(id).filter(|d| d["field"].is_null() && d["mine"].is_null());
+    let building = |id: &str| cat::cat().building(id).filter(|d| !cat::earthwork(d) && d["role"] != "civ");
+    let place = |id: &EntityId| g.entities.get(id).map(|e| (e.x, e.z));
     let when = match ev {
-        GameEvent::EntityDestroyed { id, owner, building: true, catalog_id, .. } if mine(*owner) => {
-            let sold = desk(m, |d| d.sold == Some(*id));
-            if sold || catalog_id.as_deref().and_then(building).is_none() {
+        GameEvent::EntityDestroyed { id, owner, building: true, catalog_id, at, .. } if mine(*owner) => {
+            if m.sold == Some(*id) || m.watching(*at) || catalog_id.as_deref().and_then(building).is_none() {
                 return;
             }
             "building_lost"
         }
-        GameEvent::EntityDestroyed { owner, building: false, catalog_id, .. } if mine(*owner) => {
+        GameEvent::EntityDestroyed { owner, building: false, catalog_id, at, .. } if mine(*owner) => {
             // Munitions are meant to be spent.
-            let d = catalog_id.as_deref().and_then(|c| cat::cat().unit(c));
-            if d.is_none_or(|d| matches!(cat::s(&d["w"], "type"), "kamikaze" | "charge")) {
+            let Some(d) = catalog_id.as_deref().and_then(|c| cat::cat().unit(c)) else { return };
+            if m.watching(*at) || matches!(cat::s(&d["w"], "type"), "kamikaze" | "charge") {
                 return;
             }
+            let many = desk(m, |k| {
+                k.losses.retain(|t| t.elapsed().as_secs_f32() < LOSSES.1);
+                k.losses.push(Instant::now());
+                k.losses.len() >= LOSSES.0
+            });
+            if !many && cat::n(d, "cost") < DEAR {
+                return;
+            }
+            desk(m, |k| k.losses.clear());
             "unit_lost"
         }
-        GameEvent::Sold { id, owner, .. } => {
-            if mine(*owner) {
-                desk(m, |d| d.sold = Some(*id));
-            }
-            return;
-        }
-        GameEvent::UnitProduced { owner, unit_id, .. } if mine(*owner) => {
+        GameEvent::UnitProduced { owner, unit_id, building } if mine(*owner) => {
             let Some(d) = cat::cat().unit(unit_id) else { return };
+            if m.sel.contains(building) || place(building).is_some_and(|p| m.watching(p)) {
+                return;
+            }
             match class(d) {
                 "ship" => "ready_ship",
                 "heli" | "jet" => "ready_air",
@@ -557,15 +742,15 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                 _ => "ready_veh",
             }
         }
-        GameEvent::Built { owner, catalog_id, .. } => match building(catalog_id) {
-            Some(_) if mine(*owner) => "built",
+        GameEvent::Built { owner, catalog_id, at, .. } => match building(catalog_id) {
+            Some(d) if mine(*owner) && (d["role"] == "super" || !m.watching(*at)) => built(d),
             Some(d) if !ally(*owner) && d["role"] == "super" => "super_enemy",
             _ => return,
         },
-        GameEvent::Upgraded { owner, .. } if mine(*owner) => "built",
+        GameEvent::Upgraded { owner, new, .. } if mine(*owner) && !place(new).is_some_and(|p| m.watching(p)) => "built",
         GameEvent::LowPower { owner, active: true } if mine(*owner) => "low_power",
         GameEvent::Researched { owner, .. } if mine(*owner) => "research",
-        GameEvent::Promoted { owner, .. } if mine(*owner) => "promotion",
+        GameEvent::Promoted { owner, vet, at, .. } if mine(*owner) && *vet >= 2 && !m.watching(*at) => "promotion",
         GameEvent::Strain { owner, .. } if mine(*owner) => "upkeep",
         GameEvent::StrategicPoints { team: t, pct } if *pct >= 80 => {
             if *t == team {
@@ -575,11 +760,15 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
             }
         }
         GameEvent::Hacking { victim, .. } | GameEvent::Uplinked { victim, .. } if mine(*victim) => "hacked",
-        GameEvent::CrateDropped { .. } => "crate",
+        GameEvent::CrateDropped { x, z, .. } if !m.watching((*x, *z)) => "crate",
         GameEvent::Defeated { owner } if !ally(*owner) => "enemy_out",
         GameEvent::PowerActivated { owner, id, x, z } => {
             let Some(kind) = strike(id) else { return };
             if mine(*owner) {
+                // Your own click, and it can be heard; only the big one is news.
+                if cat::power(id).is_none_or(|p| p["gate"] != "super") {
+                    return;
+                }
                 "launch"
             } else if ally(*owner) {
                 return;
@@ -593,14 +782,18 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
             }
         }
         GameEvent::ObjectiveCaptured { id, owner } => {
+            let site = g.objectives.iter().find(|o| o.id == *id).map(|o| ((o.x, o.z), o.kind.id()));
+            let well = site.is_none_or(|s| s.1 == "derrick");
             if mine(*owner) {
-                "derrick_taken"
+                if site.is_some_and(|s| m.watching(s.0)) {
+                    return;
+                }
+                if well { "derrick_taken" } else { "site_taken" }
             } else if !ally(*owner) && desk(m, |d| d.held.remove(id)) {
-                let site = g.objectives.iter().find(|o| o.id == *id).map(|o| (o.x, o.z, o.kind.id()));
-                if let Some((x, z, _)) = site {
+                if let Some(((x, z), _)) = site {
                     m.alert_ping(x, z, theme::hex(0xff4030));
                 }
-                let what = match site.map(|s| s.2) {
+                let what = match site.map(|s| s.1) {
                     Some("refinery") => "your refinery",
                     Some("port") => "one of your ports",
                     Some("landmark") => "one of your landmarks",
@@ -608,7 +801,10 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                     _ => "one of your oil derricks",
                 };
                 m.msg(&format!("The enemy took {what}."), MsgKind::Warn, None);
-                "derrick_lost"
+                if key(&announcer(m), "site_lost").is_none() && !well {
+                    audio::play(audio::Sfx::Alert);
+                }
+                if well { "derrick_lost" } else { "site_lost" }
             } else {
                 return;
             }
@@ -618,11 +814,9 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
     desk(m, |d| d.say(when));
 }
 
-/// "Under attack!" went up for our own base or support units.
-pub fn base_attack(m: &Match, building: bool) {
-    if building {
-        desk(m, |d| d.say("base_attack"));
-    }
+/// A new attack on our own base.
+pub fn base_attack(m: &Match) {
+    desk(m, |d| d.say("base_attack"));
 }
 
 /// After every tick: what no event tells. An ally's base under attack, the
@@ -636,11 +830,13 @@ pub fn watch(m: &mut Match) {
     }
     let (me, team) = (m.me, m.team());
     let hit = |e: &Entity| e.hit_at > 0 && tick < e.hit_at + EVERY;
-    let ally = g
+    let allies: BTreeMap<usize, (i32, i32)> = g
         .entities
         .values()
-        .find(|e| e.owner != me && e.kind == EntityKind::Building && hit(e) && g.players.get(e.owner).is_some_and(|p| p.team == team))
-        .map(|e| (e.owner, e.x, e.z));
+        .filter(|e| e.owner != me && e.kind == EntityKind::Building && hit(e) && g.players.get(e.owner).is_some_and(|p| p.team == team))
+        .filter(|e| !cat::def_of(e).is_some_and(|d| cat::earthwork(d) || d["role"] == "civ"))
+        .map(|e| (e.owner, (e.x, e.z)))
+        .collect();
     // The superweapon's power, once its building stands and it has charged.
     let charged = m.me_player().powers.iter().find(|s| {
         s.left == 0 && cat::power(&s.id).is_some_and(|p| p["gate"] == "super") && !g.power_locked(me, s)
@@ -653,9 +849,14 @@ pub fn watch(m: &mut Match) {
     let replies = prefs::get().replies;
     let (ally_news, super_news) = desk(m, |d| {
         d.held = ours;
-        let ally_news = ally.filter(|_| d.last.get("ally_attack").is_none_or(|t| t.elapsed().as_secs_f32() > rule("ally_attack").gap));
-        if ally_news.is_some() {
-            d.say("ally_attack");
+        // One alarm for one attack: news only after the last has died down.
+        let mut ally_news = None;
+        for (o, at) in allies {
+            let over = d.allies.insert(o, tick).is_none_or(|t| tick > t + 40 * u64::from(TICKS_PER_SECOND));
+            if over && !m.watching(at) {
+                ally_news = Some((o, at.0, at.1));
+                d.say("ally_attack");
+            }
         }
         let super_news = charged.filter(|_| !d.super_ready);
         d.super_ready = super_news.is_some() || (d.super_ready && m.me_player().powers.iter().any(|s| s.left == 0 && cat::power(&s.id).is_some_and(|p| p["gate"] == "super")));
@@ -668,11 +869,9 @@ pub fn watch(m: &mut Match) {
         for e in g.entities.values().filter(|e| e.owner == me && e.kind == EntityKind::Unit && e.inside.is_none() && hit(e)) {
             let (hp, _) = *d.hurt.entry(e.id).or_insert((e.hp, tick));
             let bad = hp - e.hp > e.spec.hp / 3 && e.hp > 0;
-            if bad && replies && near(e) && d.called.is_none_or(|t| t.elapsed().as_secs_f32() > 22.0) {
-                if let Some(who) = spokesman(g, me, &[e.id], false) {
-                    d.called = Some(Instant::now());
-                    d.answer(who, "fire");
-                }
+            if bad && replies && near(e) && d.called.is_none_or(|t| t.elapsed().as_secs_f32() > 40.0) {
+                d.called = Some(Instant::now());
+                d.answer(&spokesmen(g, me, &[e.id], false), "fire");
             }
         }
         (ally_news, super_news)
@@ -683,7 +882,7 @@ pub fn watch(m: &mut Match) {
         m.alert_ping(x, z, theme::hex(0xff9944));
     }
     if let Some(name) = super_news {
-        m.msg(&format!("{name} is ready."), MsgKind::Good, None);
+        m.msg(&format!("{name} is charged: choose a target."), MsgKind::Good, None);
     }
 }
 
@@ -727,12 +926,16 @@ pub fn tend(m: Option<&Match>) {
             _ => {}
         }
         if d.sel != m.sel {
-            let fresh: Vec<EntityId> = m.sel.iter().copied().filter(|id| !d.sel.contains(id)).collect();
+            let fresh = m.sel.iter().any(|id| !d.sel.contains(id));
             d.sel.clone_from(&m.sel);
-            if !fresh.is_empty() && !m.spectate && m.ended.is_none() && prefs::get().replies {
-                if let Some(who) = spokesman(m.game(), m.me, &m.sel, false) {
-                    d.answer(who, "select");
+            if fresh && !m.spectate && m.ended.is_none() && prefs::get().replies {
+                let now = Instant::now();
+                d.picked.retain(|_, t| now.duration_since(*t).as_secs_f32() < AGAIN);
+                let again = m.sel.iter().filter(|id| d.picked.contains_key(id)).count();
+                if again * 2 < m.sel.len() {
+                    d.answer(&spokesmen(m.game(), m.me, &m.sel, false), "select");
                 }
+                d.picked.extend(m.sel.iter().map(|id| (*id, now)));
             }
         }
         d.run(m);
@@ -745,7 +948,7 @@ pub fn preview() {
     let mut l = LAST.lock().unwrap_or_else(|e| e.into_inner());
     if l.is_none_or(|t| t.elapsed().as_secs_f32() > 1.8) {
         *l = Some(Instant::now());
-        let Some((pcm, rate)) = clips("coalition-announcer-built").first().and_then(|i| decode(*i)) else { return };
+        let Some((pcm, rate)) = with_packs(|p| p.deal("coalition-announcer-built")).and_then(decode) else { return };
         audio::with_booth(|b, out| b.put(Some(Take { pcm: pcm.into(), pos: 0.0, step: f64::from(rate / out), gain: 1.0, dip: (1.0, 0.5), level: 1.0, fall: 0.0 }), out));
     }
 }
