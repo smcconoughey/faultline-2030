@@ -290,11 +290,10 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 let v = 0.86 + hash(tp.x, tp.z, seed + 4) * 0.28;
                 match biome {
                     "winter" => {
-                        // Clean alpine woodland floor: snow-dusted fallen logs & cut stumps only.
-                        if r < 0.26 {
+                        // Cut stumps only: a log under snow looks like a stray slab.
+                        if r < 0.14 {
                             let s = 0.68 + hash(tp.x, tp.z, seed + 5) * 0.42;
-                            let id = if r < 0.14 { "env:stump" } else { "env:log" };
-                            put(&mut out, id, x, y - 0.06, z, s, 0.9, yaw, [0.95, 0.95, 0.95, 3.0], [0.0; 4]);
+                            put(&mut out, "env:stump", x, y - 0.06, z, s, 0.9, yaw, [0.95, 0.95, 0.95, 3.0], [0.0; 4]);
                         }
                     }
                     "desert" => {

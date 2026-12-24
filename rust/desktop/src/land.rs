@@ -368,10 +368,12 @@ struct OnRoad {
     other: f32,
     /// People cross here.
     cross: bool,
+    /// How far the asphalt has worn away, 0 to 1.
+    gone: f32,
 }
 
 fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
-    let mut f = vec![OnRoad { e: FAR, rank: FAR, lat: 20.0, along: 0.0, kind: 0.0, road: u16::MAX, other: FAR, cross: false }; size * size];
+    let mut f = vec![OnRoad { e: FAR, rank: FAR, lat: 20.0, along: 0.0, kind: 0.0, road: u16::MAX, other: FAR, cross: false, gone: 0.0 }; size * size];
     let ts = half * 2.0 / size as f32;
     for (ri, r) in list.iter().enumerate() {
         let mut run = 0.0;
@@ -404,7 +406,7 @@ fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
                         }
                     } else if rank > c.rank {
                         let other = c.other.max(c.e);
-                        *c = OnRoad { e, rank, lat: d.copysign(px * dz - pz * dx), along: run + t, kind: r.kind, road: ri as u16, other, cross: false };
+                        *c = OnRoad { e, rank, lat: d.copysign(px * dz - pz * dx), along: run + t, kind: r.kind, road: ri as u16, other, cross: false, gone: 0.0 };
                     } else {
                         c.other = c.other.max(e);
                     }
@@ -497,13 +499,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let lengths: Vec<f32> = list.iter().map(|r| r.pts.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum()).collect();
     // `left`: metres of road to go.
     let fade = |c: &mut OnRoad, left: f32| {
-        if left < 11.0 {
-            // It narrows a little, and thins evenly over its whole width.
-            let t = (left / 11.0).max(0.0);
-            let cap = mix(-0.5, 0.45, t);
-            let taper = (1.0 - t) * (1.0 - t) * 1.4;
-            (c.e, c.other) = ((c.e - taper).min(cap), (c.other - taper).min(cap));
-        }
+        // It narrows a little, and thins evenly over its whole width.
+        c.gone = sstep(10.0, 0.0, left);
+        c.e -= c.gone * 1.2;
         c.kind *= sstep(10.0, 15.0, left);
         c.cross &= left > 15.0;
     };
@@ -534,7 +532,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                         fade(c, d - 3.0);
                     } else {
                         c.e = 2.1 - c.lat.abs() - (6.3 + (d + 4.5) * 2.0).max(0.0) * sstep(-2.0, -8.0, d);
-                        (c.other, c.kind, c.cross) = (FAR, -0.5 * sstep(3.0, -4.0, d) - 0.001, false);
+                        (c.other, c.gone) = (FAR, 0.0);
+                        (c.kind, c.cross) = (-0.5 * sstep(3.0, -4.0, d) - 0.001, false);
                     }
                 }
             }
@@ -828,7 +827,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             r.kind * marks
         };
         let fold = 64.0 - (r.along.rem_euclid(128.0) - 64.0).abs();
-        [r.lat, fold, e, kind].map(half_float)
+        // Under zero: no paint left to measure out, but asphalt going.
+        [r.lat, if r.gone > 0.0 { -r.gone } else { fold }, e, kind].map(half_float)
     }));
     if crate::meter::on() || crate::tour::on() {
         eprintln!("land {id}: {size}x{size}, {} roads, {} field lines, {:.0} ms", list.len(), country.lines.len(), t0.elapsed().as_secs_f32() * 1000.0);

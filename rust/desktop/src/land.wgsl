@@ -499,12 +499,14 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
     } else {
       // A trodden shoulder, and a shallow ditch where nothing is built.
       let q = lay(4, p, gx.xz, gy.xz, near);
-      let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y);
+      // Less than 1 where the road is running out.
+      let there = 1.0 - clamp(-rd.y, 0.0, 1.0);
+      let open = (1.0 - town) * smoothstep(0.3, 0.8, wp.y) * there;
       let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
       pert += vec3(ax.x, 0.0, ax.y) * fall * 0.15;
       if (green) {
         let soil = lumi(even(col, 1, 1.0)) * vec3(1.13, 1.0, 0.8);
-        col = mix(col, soil, smoothstep(-2.4, 0.0, e0) * (1.0 - town) * 0.5);
+        col = mix(col, soil, smoothstep(-2.4, 0.0, e0) * (1.0 - town) * there * 0.5);
       }
       // Pavement and kerb through towns.
       if (town > 0.01) {
@@ -523,7 +525,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       }
       // The surface: one even tone, a shade darker where wheels run, and half
       // a metre of blend into the ground.
-      let top = smoothstep(-0.3 - aa * 0.5, 0.25 + aa * 0.5, e0);
+      let top = smoothstep(-0.3 - aa * 0.5, 0.25 + aa * 0.5, e0) * there;
       let off = abs(lat - hw * 0.5);
       let wheel = smoothstep(0.55, 0.05, abs(off - 0.78));
       var c = even(q.a, 4, 0.75) * (0.96 + 0.08 * na.g) * (1.0 - 0.09 * wheel);
@@ -565,7 +567,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       }
       col = mix(col, c, top);
       // Cambered: each side leans to its own ditch.
-      let lean = ax * 0.05;
+      let lean = ax * 0.05 * smoothstep(0.0, 1.2, lat);
       pert = mix(pert, vec3(q.n.x * 0.25 + lean.x, 0.0, q.n.y * 0.25 + lean.y), top);
       rg = mix(rg, r, top);
       on_road = max(top, town * smoothstep(-2.6, -2.4, e0));
