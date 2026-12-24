@@ -21,7 +21,7 @@ const RISING: f32 = 3.25;
 const PROP: f32 = 2.0;
 
 pub fn add_models(out: &mut Models) {
-    // One bay, one lift: two standards, a ledger, a guard rail, a brace.
+    // One bay, one lift: two standards and a ledger. Braces only make it busy.
     let mut m = Mesh::default();
     const TUBE: u32 = 0xa9aca8;
     let mut bar = |a: Vec3, b: Vec3, r: f32| {
@@ -38,7 +38,6 @@ pub fn add_models(out: &mut Models) {
     bar(at(0.0, 0.0, 1.0), at(0.0, 1.0, 1.0), 0.055);
     bar(at(0.0, 0.0, 0.1), at(0.0, 1.0, 0.1), 0.045);
     bar(at(0.0, 1.0, 1.0), at(1.0, 1.0, 1.0), 0.045);
-    bar(at(0.0, 0.0, 1.0), at(1.0, 1.0, 1.0), 0.03);
     m.into_model(out, FRAME);
 
     // The platform the crew stands on: boards, and netting hung outside it.
@@ -190,15 +189,16 @@ impl Plan {
             let mut i = inst;
             i.team[3] = 1e4;
             i.tint = [1.0, 1.0, 1.0, PROP];
-            // Poles too thin to hide anyone: no outlines behind them (fs_xray).
+            // The owner's colour on the rim of the poles, as on units.
             i.dust[3] = -3.0;
             i.m = (*base * w).to_cols_array_2d();
             out.push(Draw { part, inst: i });
         };
         for b in &self.blocks {
-            // It stands before the walls do, and comes down once they are done.
+            // It stands before the walls do, and comes down as the work ends,
+            // sooner round what is lower than the rest.
             let tall = b.top + 0.7;
-            let grown = ease(0.0, 0.05, k).min(1.0 - ease(0.9, 0.99, k)).min(1.0 - ease(b.top + 0.6, b.top + 2.0, up));
+            let grown = ease(0.0, 0.05, k).min(1.0 - ease(0.9, 0.99, k)).min(if b.top < self.mass - 0.5 { 1.0 - ease(b.top + 0.6, b.top + 2.0, up) } else { 1.0 });
             if grown < 0.02 {
                 continue;
             }

@@ -1,7 +1,7 @@
 //! Which ground units stand out of sight behind a building or under a tree,
 //! and how far their silhouettes have come up (fs_cap and fs_fill in
 //! shader.wgsl). A sliver of a hull behind a corner gets none.
-use crate::assets3d::World;
+use crate::assets3d::{Models, World};
 use glam::Vec3;
 use std::collections::HashMap;
 
@@ -29,6 +29,8 @@ pub struct Veil {
     /// The map's own that nobody can enter: silos, tanks, stacks.
     fixed: Vec<Wall>,
     map: String,
+    /// Heights of the civilian models, whose own `top` is a stand-in.
+    roofs: HashMap<usize, f32>,
     crowns: HashMap<(i32, i32), Vec<Crown>>,
 }
 
@@ -47,7 +49,7 @@ impl Veil {
         let models = crate::assets3d::models();
         self.fixed.clear();
         for c in w.civ.iter().filter(|c| !crate::assets3d::civ_enterable(&c.model)) {
-            let top = models.get(&c.model).map_or(0.0, |i| models.list[i].top);
+            let top = models.get(&c.model).map_or(0.0, |i| self.roof(models, i));
             self.fixed.push(Wall::new(Vec3::new(c.x, c.y, c.z), -c.rot, (c.w * 0.5, c.d * 0.5), top));
         }
         for (t, p) in &w.trees {
@@ -58,6 +60,28 @@ impl Veil {
             let c = Crown { at: Vec3::new(p.x, p.y + top * 0.62, p.z), r: r.min(top * 0.5) * 0.85, cell: cell(p.z) * w.n as u32 + cell(p.x) };
             self.crowns.entry(((p.x / PATCH).floor() as i32, (p.z / PATCH).floor() as i32)).or_default().push(c);
         }
+    }
+
+    /// How high a model stands: the middle one of the highest points in each
+    /// cell of a grid over it. So a mast hides nothing, but a roof does.
+    pub fn roof(&mut self, models: &Models, i: usize) -> f32 {
+        *self.roofs.entry(i).or_insert_with(|| {
+            let m = &models.list[i];
+            let [half, back, front] = m.foot;
+            let mut cells = [f32::NEG_INFINITY; 64];
+            for (k, part) in m.parts.iter().enumerate() {
+                let (first, count, base) = models.flat[m.first as usize + k];
+                for &t in &models.indices[first as usize..(first + count) as usize] {
+                    let p = Vec3::from(models.vertices[(base + t as i32) as usize].pos) + part.pivot;
+                    let cell = |v: f32, lo: f32, wide: f32| ((v - lo) / wide.max(0.1) * 8.0).clamp(0.0, 7.0) as usize;
+                    let c = &mut cells[cell(p.x, -half, half * 2.0) * 8 + cell(p.z, back, front - back)];
+                    *c = c.max(p.y);
+                }
+            }
+            let mut up: Vec<f32> = cells.into_iter().filter(|h| h.is_finite()).collect();
+            up.sort_by(f32::total_cmp);
+            up.get(up.len() / 2).copied().unwrap_or(0.0)
+        })
     }
 
     /// Note a building drawn this frame, turned by `yaw`.
@@ -104,9 +128,9 @@ impl Veil {
 }
 
 impl Wall {
-    /// A little inside its outline: masts and gables hide next to nothing.
+    /// A little inside its outline.
     fn new(at: Vec3, yaw: f32, half: (f32, f32), top: f32) -> Self {
-        Self { at, turn: yaw.sin_cos(), half: (half.0 * 0.95, half.1 * 0.95), top: top * 0.85 }
+        Self { at, turn: yaw.sin_cos(), half: (half.0 * 0.95, half.1 * 0.95), top }
     }
     /// Whether the way from `q` along `way` runs through the box.
     fn hides(&self, q: Vec3, way: Vec3) -> bool {

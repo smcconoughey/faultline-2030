@@ -50,14 +50,14 @@ const DISTRICTS = [
   { g: NORTH, u: [58, 174], v: [-72, 36], bu: 58, bv: 36, fill: 1, mix: TOWERS, ok: northOfMarket },
   { g: NORTH, u: [0, 174], v: [-144, -72], bu: 58, bv: 36, fill: 1, mix: MIXED, ok: northOfMarket },
   { g: NORTH, u: [0, 58], v: [-72, 108], bu: 58, bv: 36, fill: .9, mix: ['apt', 'flats', 'high3', 'shop', 'terrace'], ok: northOfMarket },
-  { g: NORTH, u: [-174, 0], v: [-144, 108], bu: 58, bv: 36, fill: .95, mix: TERRACES, ok: northOfMarket },
+  { g: NORTH, u: [-174, 0], v: [-144, 108], bu: 58, bv: 36, fill: .95, mix: TERRACES, ok: northOfMarket, homes: true },
   { g: SOMA, u: [-156, 78], v: [0, 53], bu: 52, bv: 26.5, fill: .95, mix: ['high2', 'high3', 'high1', 'high2', 'high3', 'apt', 'flats'], ok: southOfMarket },
   { g: SOMA, u: [-104, 52], v: [53, 93], bu: 52, bv: 40, fill: 1, mix: LOFTS, ok: southOfMarket },
-  { g: MISSION, u: [-56, 112], v: [0, 152], bu: 56, bv: 38, fill: .95, mix: MIXED },
+  { g: MISSION, u: [-56, 112], v: [0, 152], bu: 56, bv: 38, fill: .95, mix: MIXED, homes: true },
   { g: MISSION, u: [112, 224], v: [-38, 152], bu: 56, bv: 38, fill: .85, mix: WORKS },
-  { g: AVENUES, u: [-116, 116], v: [-36, 72], bu: 58, bv: 36, fill: .85, mix: TERRACES },
-  { g: SUNSET, u: [-116, 116], v: [0, 234], bu: 58, bv: 39, fill: .78, mix: TERRACES },
-  { g: BAYVIEW, u: [-60, 84], v: [-38, 76], bu: 48, bv: 38, fill: .6, mix: ['terrace', 'house2', 'warehouse', 'flats'] },
+  { g: AVENUES, u: [-116, 116], v: [-36, 72], bu: 58, bv: 36, fill: .85, mix: TERRACES, homes: true },
+  { g: SUNSET, u: [-116, 116], v: [0, 234], bu: 58, bv: 39, fill: .78, mix: TERRACES, homes: true },
+  { g: BAYVIEW, u: [-60, 84], v: [-38, 76], bu: 48, bv: 38, fill: .6, mix: ['terrace', 'house2', 'warehouse', 'flats'], homes: true },
 ];
 const SIZE = { high1: [14, 12], high2: [12, 12], high3: [16, 12], flats: [12, 11], terrace: [18, 10], apt: [10, 12], shop: [9, 8], house2: [8, 9], warehouse: [14, 12], containers: [12, 10], tank: [9, 9] };
 const segD = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l)) : 0; return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
@@ -157,6 +157,8 @@ const YARDS = PORTS.flatMap(P => {
   return out;
 });
 
+const ringOf = D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])];
+
 export const SF = {
   id: 'sanfrancisco', name: 'San Francisco', players: 5, N: 448, biome: 'temperate', sym: 1, seed: 415, ocean: true, desktop: true, night: true,
   desc: 'The city by night, on its real shoreline: the Marin Headlands behind the Golden Gate Bridge, Treasure Island in the bay, the Alameda docks, Golden Gate Park and the Bayview shipyards. Dense streets lie between them. Ports pay well and repair ships, tech campuses pay a little, landmarks score points.',
@@ -164,7 +166,8 @@ export const SF = {
   /* the ground under Sutro Tower */
   level: [[-146, 306, 9]],
   trees: [['oak', 4], ['pine', 4]], scatter: .0012,
-  paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])])],
+  paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(ringOf)],
+  gardens: DISTRICTS.filter(D => D.homes).map(ringOf),
   lots: [...FAMOUS, ...YARDS, ...LOTS.filter(l => FAMOUS.every(f => Math.hypot(f.x - l.x, f.z - l.z) > (Math.max(f.w, f.d) + Math.max(l.w, l.d)) / 2 + 1) && awayFrom([...LANDMARKS, ...DEPOTS], l.x, l.z, 17) && awayFrom(PORTS, l.x, l.z, 30))],
   sector: {
     starts: STARTS,

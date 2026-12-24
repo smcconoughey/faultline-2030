@@ -666,6 +666,13 @@ export function buildMap(def, opts = {}) {
       let m = 99; for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) if (free[i + b * V + a] > R) m = Math.min(m, hyp(a, b) * CS);
       const k = 1 - sstep(R - 1.5, R + 1.5, m); if (k > 0) { fPad[i] *= 1 - k; if (k > .9) lawn.push([ix * CS - HALF, iz * CS - HALF]); }
     }
+    /* where people live the pavement is the walk along the street, and behind the fronts are gardens */
+    if (def.gardens) for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+      const i = iz * V + ix, x = ix * CS - HALF, z = iz * CS - HALF; if (fPad[i] < .05 || fRoad[i] < 2.5) continue;
+      let k = sstep(2.5, 5.5, fRoad[i]) * def.gardens.reduce((m, r) => Math.max(m, sstep(-4, 0, ringIn(x, z, r))), 0);
+      for (const s of keep) if (k > 0) k *= sstep(0, 5, hyp(x - s[0], z - s[1]) - Math.max(s[3], 8));
+      fPad[i] *= 1 - k; if (k > .9 && (ix * 7 + iz * 13) % 5 === 0) lawn.push([x, z]);
+    }
   }
 
   const getH = (x, z) => {

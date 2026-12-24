@@ -1595,6 +1595,9 @@ impl Kit<'_> {
     /// The first instant.
     fn flash(&mut self, p: Vec3, r: f32, c: [f32; 3]) {
         let g = self.glare;
+        if self.wet {
+            self.fx.singe(p, r * 0.7);
+        }
         self.fx.star(p + Vec3::Y * r * 0.12, r * (0.5 + 0.6 * g), 0.1, c.map(|v| v * (0.4 + 0.6 * g)));
         if g > 0.0 {
             // One of a string lights the place well enough.
@@ -1617,7 +1620,7 @@ impl Kit<'_> {
 
     /// A low wall of dust rolling out behind the front.
     fn wall(&mut self, p: Vec3, r: f32, n: usize, life: f32, a: f32) {
-        let n = self.n(n);
+        let n = self.n(if self.wet { n.div_ceil(2) } else { n });
         // Spray falls back where dust would hang.
         let (life, fall) = if self.wet { (life * 0.6, -5.0) } else { (life, 0.05) };
         for i in 0..n {
@@ -1632,6 +1635,10 @@ impl Kit<'_> {
 
     /// Earth thrown straight up, to height `h`, falling back.
     fn column(&mut self, p: Vec3, wide: f32, h: f32, n: usize) {
+        if self.wet {
+            // Water goes up in one piece.
+            return self.fx.splash(p, (h * 0.42).powf(1.2));
+        }
         for _ in 0..self.n(n) {
             let f = self.rnd(0.3, 1.0);
             let out = self.round() * self.rnd(0.0, wide);
@@ -1644,6 +1651,9 @@ impl Kit<'_> {
 
     /// A tall stem of dark earth that stands a while before it falls.
     fn spout(&mut self, p: Vec3, wide: f32, h: f32, n: usize) {
+        if self.wet {
+            return self.fx.splash(p, (h * 0.42).powf(1.2));
+        }
         let n = self.n(n);
         for i in 0..n {
             let f = (i as f32 + self.rnd(0.2, 1.0)) / n as f32;
@@ -1659,7 +1669,7 @@ impl Kit<'_> {
     fn ring(&mut self, p: Vec3, r: f32, n: usize, life: f32) {
         let c = self.earth(1.3);
         self.fx.emit(Kind::Skirt, p + Vec3::Y * 0.15, Vec3::ZERO, 0.9, r * 0.6, r * 2.5, c, 0.7, 0.0, 0.0);
-        let n = self.n(n);
+        let n = self.n(if self.wet { n / 3 } else { n });
         for i in 0..n {
             let ang = (i as f32 + self.rnd(0.0, 0.8)) / n as f32 * TAU;
             let out = Vec3::new(ang.cos(), 0.0, ang.sin());
@@ -1671,18 +1681,20 @@ impl Kit<'_> {
 
     /// The ball of smoke a shell leaves: nearly black, greying as it opens.
     fn puff(&mut self, p: Vec3, r: f32, n: usize) {
+        if self.wet {
+            return;
+        }
         for _ in 0..self.n(n) {
             let out = self.round() * self.rnd(0.0, 1.0);
             let v = out * r * 1.5 + Vec3::Y * r * self.rnd(0.5, 2.4);
             let (l, g) = (self.rnd(2.2, 3.8), self.rnd(0.2, 0.4));
-            let c = if self.wet { self.earth(g) } else { [g, g * 0.98, g * 0.95] };
-            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), c, 1.7, if self.wet { -4.0 } else { 0.1 }, 2.0);
+            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), [g, g * 0.98, g * 0.95], 1.7, 0.1, 2.0);
         }
     }
 
     /// Clods and rubble, thrown clear and tumbling back.
     fn clods(&mut self, p: Vec3, r: f32, n: usize) {
-        for _ in 0..self.n(n) {
+        for _ in 0..self.n(if self.wet { n / 3 } else { n }) {
             let v = self.round() * r * self.rnd(0.35, 1.3) + Vec3::Y * r * self.rnd(1.3, 2.6);
             let (l, s, c) = (self.rnd(0.9, 1.6), self.rnd(0.35, 0.85), self.earth(0.34));
             self.fx.smoke(p + Vec3::Y * 0.5, v, l, s, s * 0.8, c, 1.8, -21.0, 0.15);
@@ -1752,6 +1764,9 @@ impl Fx {
         if r < 4.0 {
             return self.he(p, r, 0);
         }
+        if self.at_sea(p) {
+            return self.sea_burst(p, r * 0.8, 0);
+        }
         let k = (1.0 - self.load()).clamp(0.3, 1.0);
         let soil = dull(self.soil.unwrap_or(SOIL));
         let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4, dim: 0.8 };
@@ -1768,7 +1783,7 @@ impl Fx {
 
 impl Strikes {
     fn kit<'a>(&self, fx: &'a mut Fx, p: Vec3) -> Kit<'a> {
-        let wet = p.y <= 0.0;
+        let wet = p.y <= 0.0 && !fx.iced();
         let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
         let dim = 1.0 - 0.72 * self.night;
