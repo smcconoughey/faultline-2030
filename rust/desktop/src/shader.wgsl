@@ -1386,8 +1386,10 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     let behind = 1.0 - fract(ang);
     // Each a soft fan, sharper in front; they run together when small.
     let fine = smoothstep(9.0, 34.0, i.book.x * r * 6.2832 / n);
-    let fan = exp(-3.0 * behind) + 0.95 * smoothstep(0.84, 1.0, behind);
-    streak = mix(1.0, 0.36 + 1.7 * fan, fine);
+    // The same width of fan for any number of blades, clear air between.
+    let turn = 6.2832 / n;
+    let fan = exp(-behind * turn / FAN) + smoothstep(1.0 - 0.14 / turn, 1.0, behind);
+    streak = mix(1.0, 0.3 + 0.7 * turn / (FAN + 0.07) * fan, fine);
   }
   cover *= streak * smoothstep(0.05, 0.12, r);
   var alb = srgb_dec(i.col.rgb);
@@ -1399,7 +1401,7 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
     // Bright paint shows more than dark blades do.
     cover *= 1.0 - 0.68 * ring;
   }
-  let a = min(1.0 - exp(-cover * through), 0.72) * rim * i.cells.w;
+  let a = min(1.0 - exp(-cover * through), 0.78) * rim * i.cells.w;
   if (a < 0.003) {
     discard;
   }
@@ -1411,6 +1413,8 @@ fn rotor_disc(i: FxV) -> vec4<f32> {
 }
 // Eyes pick out a disc that a meter hardly would.
 const ROTOR_SHOWS = 7.0;
+// Radians a blade smears over.
+const FAN = 0.3;
 
 @fragment fn fs_fx(i: FxV) -> @location(0) vec4<f32> {
   let r = length(i.uv);
