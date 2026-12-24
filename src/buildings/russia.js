@@ -216,10 +216,10 @@ export const RUSSIA = {
     s400(b, .06, .48, PI / 4); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 7; i++) b.box(.66, .06, .98, s * .54, .03, -3.04 + i * 1.0, i % 2 ? RC3 : RC2, { bevel: .012, rough: .95 }); });
   }, { bare: true }),
   turret: Object.assign(b => {
-    /* T-55 turret on its bunker, nearly flush with the ground: earth banked up to an eight-sided slab, crew hatch and air vents behind */
-    b.lathe([[2.02, -.4], [1.98, -.09], [1.86, .1], [1.62, .3], [1.5, .34]], 0, G, 0, 0x6b6146, { axis: 'y', seg: 24, crease: .8, rough: 1 }); b.lathe([[1.66, .1], [1.55, .43], [.001, .43]], 0, G, 0, RC, { axis: 'y', seg: 8, ry: PI / 8, crease: .2, rough: .95 }); b.lathe([[.98, 0], [.98, .04], [.82, .06], [.82, 0]], 0, G + .45, 0, STL2, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .93, G + .5, Math.cos(a) * .93, 'm', { seg: 6 }); }
-    P(b, 0, -1.22, 0, () => { b.box(.6, .05, .4, 0, .47, 0, STL2); for (const s of [-1, 1]) { b.box(.27, .03, .36, s * .14, .505, 0, STL); b.cyl(.02, .1, s * .05, .53, .06, 'd', { rz: HP, seg: 6 }); } }); for (const s of [-1, 1]) P(b, s * .92, -.92, 0, () => { b.cyl(.06, .3, 0, .56, 0, STL2, { seg: 8 }); b.lathe([[.12, 0], [.12, .04], [.05, .1], [.001, .11]], 0, .68, 0, STL2, { axis: 'y', seg: 12, crease: .6 }); });
-    carry(b, t55, .79, [0, G + .5, 0]); b.meta.h = 1.7;
+    /* T-55 turret firing point from the Soviet photo: 3.4 m wide slab standing .35 m out of the earth, its rear end sloped off, turret straight on the ring */
+    b.at(0, .01 - G, 0, 0, () => hill(b, -2.02, -2.02, 2.02, 2.02, (x, z) => .3 * smooth(2.0, 1.45, Math.abs(x)) * smooth(2.0, 1.75, Math.abs(z)) * (.8 + .4 * vn(x * 1.6 + 5, z * 1.6)), { st: .2, rug: .1, cols: [0x5d5039, 0x6e6247, 0x59603a] }));
+    b.ext([[-1.72, .05], [-1.38, .58], [1.86, .58], [1.9, .5], [1.9, .05]], 2.7, 0, 0, 0, RC, { bevel: .025, rough: .95 }); for (const z of [-.86, 0, .86, 1.5]) for (const s of [-1, 1]) b.box(.02, .34, .035, s * 1.352, .38, z, 'd', { bevel: 0 });
+    carry(b, t55, .79, [0, .59, 0]); b.meta.h = 1.7;
   }, { bare: true }),
   super(b) {
     /* missile silo with its armoured lid thrown back, command bunker and a loader truck */
