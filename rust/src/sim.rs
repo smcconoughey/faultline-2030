@@ -4306,7 +4306,10 @@ impl Game {
             }
             if let Some(site) = self.entities.get_mut(&target) {
                 if site.construction.is_none() {
-                    // Repair: 5% of full health a second.
+                    // Repair: 5% of full health a second, a fifth of that under fire.
+                    if abilities::under_fire(site, self.tick) && self.tick % abilities::UNDER_FIRE_REPAIR != 0 {
+                        continue;
+                    }
                     let step = (site.spec.hp / 600).max(1);
                     site.hp = (site.hp + step).min(site.spec.hp);
                     continue;
@@ -4862,7 +4865,7 @@ impl Game {
     /// edition is part of it: raise it when rules or bots change, so copies
     /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        const EDITION: u64 = 2;
+        const EDITION: u64 = 3;
         let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
