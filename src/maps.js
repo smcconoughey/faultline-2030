@@ -647,6 +647,25 @@ export function buildMap(def, opts = {}) {
   } };
   shape();
 
+  /* the big empty plots of a paved city are lawns with a walk round them */
+  const lawn = [];
+  if (def.paved && def.lots) {
+    const free = new Float32Array(V * V).fill(-9), keep = [...sites, ...X.starts.map(s => [s[0], s[1], 0, 40]), ...X.piles.map(s => [s[0], s[1], 0, 7]), ...X.refineries.map(s => [s[0], s[1], 0, 16])];
+    for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+      const i = iz * V + ix; if (fPad[i] < .05 || fRoad[i] < 3.5 || coast && coast.shore[i] > -18) continue;
+      const x = ix * CS - HALF, z = iz * CS - HALF; let d = fRoad[i] - 3.5;
+      for (const s of keep) d = Math.min(d, hyp(x - s[0], z - s[1]) - Math.max(s[3], 8) - 5);
+      for (const l of def.lots) { const a = x - l.x, b = z - l.z; if (Math.abs(a) > 26 || Math.abs(b) > 26) continue; const c = Math.cos(l.rot), s = Math.sin(l.rot); d = Math.min(d, hyp(Math.max(Math.abs(a * c + b * s) - l.w / 2, 0), Math.max(Math.abs(b * c - a * s) - l.d / 2, 0)) - 3); }
+      free[i] = d;
+    }
+    const R = 5, w = Math.ceil(R / CS);
+    for (let iz = w; iz < V - w; iz++) for (let ix = w; ix < V - w; ix++) {
+      const i = iz * V + ix; if (free[i] <= -1) continue;
+      let m = 99; for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) if (free[i + b * V + a] > R) m = Math.min(m, hyp(a, b) * CS);
+      const k = 1 - sstep(R - 1.5, R + 1.5, m); if (k > 0) { fPad[i] *= 1 - k; if (k > .9) lawn.push([ix * CS - HALF, iz * CS - HALF]); }
+    }
+  }
+
   const getH = (x, z) => {
     const fx = clamp((x + HALF) / CS, 0, N - .001), fz = clamp((z + HALF) / CS, 0, N - .001), ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, i = iz * V + ix;
     return lerp(lerp(HT[i], HT[i + 1], u), lerp(HT[i + V], HT[i + V + 1], u), v);
@@ -766,6 +785,7 @@ export function buildMap(def, opts = {}) {
     }
     for (let k = 0; k < (isSector ? def.sym : 1); k++) { const a = k * TAU / def.sym; for (const p of pts) { const [x, z] = rot2(p[0], p[1], a); tryTree(x, z, null, true); } }
   }
+  for (const [x, z] of lawn) if (rng() < .03) tryTree(x + rng.range(-1, 1), z + rng.range(-1, 1), null, true);
   const nScatter = Math.round(N * N * CS * CS * (def.scatter ?? bio.scatter) / def.sym);
   for (let i = 0; i < nScatter; i++) {
     const x0 = rng.range(-HALF + 10, HALF - 10), z0 = rng.range(-HALF + 10, HALF - 10);
