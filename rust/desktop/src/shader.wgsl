@@ -260,8 +260,11 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   let at = wp.xz + n.xz * 1.1;
   let q = lamp_page(at);
   let lamp = max(textureSampleLevel(t_drift, s_clamp, q, 0.0), vec4(0.0));
-  let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
   let m = textureSampleLevel(t_drift, s_clamp, near_page(at), 0.0);
+  if (max(max(lamp.r, max(lamp.g, lamp.b)), m.x) < 1e-4) {
+    return vec3(0.0);
+  }
+  let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
   let tall = wp.y - d.w;
   let high = max(tall - 4.5, 0.0);
   let a = max(rough * rough, 0.08);
