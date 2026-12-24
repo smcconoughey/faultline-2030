@@ -420,8 +420,14 @@ impl Lights {
         }
         // One stretch a frame is plenty: they are seconds apart.
         if !self.redo.is_empty() {
-            let b = self.redo.remove(0);
-            self.redo.retain(|o| !(o[0] >= b[0] && o[1] >= b[1] && o[2] <= b[2] && o[3] <= b[3]));
+            let mut b = self.redo.remove(0);
+            // What overlaps it goes along, or an edge would show between them.
+            while let Some(i) = self.redo.iter().position(|o| {
+                let u = both(*o, b);
+                u == b || o[0] < b[2] && b[0] < o[2] && o[1] < b[3] && b[1] < o[3] && u[2] - u[0] < 100 && u[3] - u[1] < 100
+            }) {
+                b = both(self.redo.remove(i), b);
+            }
             self.paint(queue, b);
         }
         let mut near = self.near.take().unwrap_or_default();
@@ -492,8 +498,8 @@ impl Lights {
         let mut gone = Vec::new();
         for (id, y) in &mut self.yards {
             y.level = (y.level + if y.lit { dt / 1.4 } else { -dt / 0.9 }).clamp(0.0, 1.0);
-            // In small steps, each of them too little to be seen as one.
-            let k = (y.level * 10.0).round() / 10.0;
+            // In a few steps: each of them paints the ground round it anew.
+            let k = (y.level * 5.0).round() / 5.0;
             if k != y.shown {
                 y.shown = k;
                 self.redo.push(y.area);
@@ -503,15 +509,20 @@ impl Lights {
             }
         }
         for id in gone {
-            for i in self.yards.remove(&id).into_iter().flat_map(|y| y.walls) {
+            let walls = self.yards.remove(&id).map_or(Vec::new(), |y| y.walls);
+            self.walls += u32::from(!walls.is_empty());
+            for i in walls {
                 self.wall[i] -= 1;
             }
-            self.walls += 1;
         }
         if all && !self.redo.is_empty() {
             self.redo = vec![[0, 0, self.n, self.n]];
         }
     }
+}
+
+fn both(a: [usize; 4], b: [usize; 4]) -> [usize; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
 pub fn put(queue: &wgpu::Queue, tex: &wgpu::Texture, at: [usize; 2], w: usize, px: &[[u16; 4]]) {

@@ -93,7 +93,7 @@ impl Scene {
         // It breathes rather than flickers: whole streets go with it.
         let beat = 0.9 + 0.07 * (time * 2.3 + own).sin() + 0.05 * (time * 5.1 + own * 1.7).sin();
         let p = Vec3::new(p.x, 3.2 + r * 0.4, p.z);
-        self.glows.push(Glow { key, p, way: Vec3::ZERO, hue: FIRE, k: (2.5 + r * 0.5).min(4.2) * level * beat, r: (13.0 + r * 4.0).min(30.0) });
+        self.glows.push(Glow { key, p, way: Vec3::ZERO, hue: FIRE, k: (2.5 + r * 0.5).min(4.2) * level * beat, r: ((13.0 + r * 4.0).min(30.0) * 4.0).round() * 0.25 });
     }
 }
 
@@ -125,6 +125,8 @@ pub struct Near {
     /// How much of a texel a hull stands on.
     hull: Vec<f32>,
     fades: HashMap<u64, Fade>,
+    /// What gets through along each ray of the beam at hand.
+    rays: Vec<f32>,
     /// Texels touched last time.
     was: [usize; 4],
     out: Vec<[u16; 4]>,
@@ -132,7 +134,7 @@ pub struct Near {
 
 impl Default for Near {
     fn default() -> Self {
-        Self { px: vec![[0.0; 4]; N * N], hull: vec![0.0; N * N], fades: HashMap::new(), was: [0, 0, N, N], out: Vec::new() }
+        Self { px: vec![[0.0; 4]; N * N], hull: vec![0.0; N * N], fades: HashMap::new(), rays: Vec::new(), was: [0, 0, N, N], out: Vec::new() }
     }
 }
 
@@ -286,7 +288,8 @@ impl Near {
 
     fn lamp(&mut self, pane: &Pane, l: &Lights, f: &mut Fade, a: [usize; 4]) {
         let g = &f.glow;
-        if f.stamp.as_ref().is_none_or(|s| s.walls != l.walls || s.r != g.r || s.p.distance_squared(g.p) > 1e-4) {
+        // On the move it is worked out anew only every so often, too little to be seen.
+        if f.stamp.as_ref().is_none_or(|s| s.walls != l.walls || s.r != g.r || s.p.distance(g.p) > g.r * 0.02) {
             f.stamp = Some(Stamp::of(l, g));
         }
         let Some(s) = &f.stamp else { return };
@@ -306,9 +309,32 @@ impl Near {
         }
     }
 
-    /// A pair of headlights: one wide, soft pool that reaches ahead.
+    /// A pair of headlights: one wide, soft pool that reaches ahead. What stands
+    /// in it is looked for once along each ray, not anew for every texel.
     fn beam(&mut self, pane: &Pane, l: &Lights, g: &Glow, level: f32, a: [usize; 4]) {
+        const RAYS: usize = 25;
+        const STEP: f32 = 0.9;
         let k = g.k * level;
+        let wide = |along: f32| 1.1 + along * 0.56;
+        let n = (g.r / STEP) as usize + 1;
+        self.rays.clear();
+        for i in 0..RAYS {
+            let s = i as f32 / (RAYS - 1) as f32 * 2.0 - 1.0;
+            let mut e = 1.0;
+            self.rays.push(e);
+            for j in 1..=n {
+                let along = j as f32 * STEP;
+                let side = s * wide(along);
+                let (qx, qz) = (g.p.x + g.way.x * along + g.way.z * side, g.p.z + g.way.z * along - g.way.x * side);
+                if l.walled(qx, qz) {
+                    e *= 0.35;
+                }
+                if let Some(q) = pane.index(qx, qz) {
+                    e *= 1.0 - 0.6 * self.hull[q];
+                }
+                self.rays.push(e);
+            }
+        }
         for j in a[1]..a[3] {
             for i in a[0]..a[2] {
                 let (x, z) = pane.world(i, j);
@@ -317,28 +343,19 @@ impl Near {
                 if along <= 0.0 || along >= g.r {
                     continue;
                 }
-                let side = (dx * g.way.z - dz * g.way.x).abs() / (1.1 + along * 0.56);
-                if side >= 1.0 {
+                let side = (dx * g.way.z - dz * g.way.x) / wide(along);
+                if side.abs() >= 1.0 {
                     continue;
                 }
                 let far = (dx * dx + dz * dz).sqrt();
                 let win = (1.0 - far / g.r).max(0.0);
-                let wide = 1.0 - side * side;
-                let mut e = k * wide * wide * win * ease(0.0, 2.2, along) * 1.6;
-                let steps = (far / 0.9) as i32;
-                for s in 1..steps {
-                    let t = s as f32 / steps as f32;
-                    let (qx, qz) = (g.p.x + dx * t, g.p.z + dz * t);
-                    if l.walled(qx, qz) {
-                        e *= 0.35;
-                    }
-                    if let Some(q) = pane.index(qx, qz) {
-                        e *= 1.0 - 0.6 * self.hull[q];
-                    }
-                    if e < 0.004 {
-                        break;
-                    }
-                }
+                let mid = 1.0 - side * side;
+                // Up to a step short of it: a wall is lit where the light meets it.
+                let (u, v) = ((side + 1.0) * 0.5 * (RAYS - 1) as f32, (along / STEP - 1.0).max(0.0));
+                let (iu, iv) = ((u as usize).min(RAYS - 2), (v as usize).min(n - 1));
+                let (fu, fv) = (u - iu as f32, v - iv as f32);
+                let at = |i: usize| self.rays[i * (n + 1) + iv] * (1.0 - fv) + self.rays[i * (n + 1) + iv + 1] * fv;
+                let e = k * mid * mid * win * ease(0.0, 2.2, along) * 1.6 * (at(iu) * (1.0 - fu) + at(iu + 1) * fu);
                 // Dipped, so that the road is lit as well as what stands on it.
                 let q = 0.72 * e / (far * far + 0.8).sqrt();
                 let p = &mut self.px[j * N + i];
