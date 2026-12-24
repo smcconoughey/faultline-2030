@@ -162,6 +162,6 @@ The browser reference has its own checks: `npm test`.
   - `desktop/`: the `faultline-desktop` client (eframe + wgpu). `main.rs` (app and screens), `menu.rs`, `hud.rs`, `world.rs` (camera and input), `view3d.rs`, `assets3d.rs`, `shader.wgsl` and `blit.wgsl` (3D renderer and post pass), `fx.rs`, `trenches.rs`, `audio.rs`, `soundtrack.rs` (which music a match plays), `prefs.rs`, `career.rs`. `assets/` holds the exported models, maps, textures, portraits, fonts and help text.
 - `src/`: the browser game (JavaScript ES modules) that the Rust port follows.
 - `tools/`: the exporters (`export-rust-catalog.mjs`, `export-rust-assets.mjs`, `portraits.cjs`) and the browser build and test scripts (see `tools/README.md`).
-- `art/`, `tex/`, `audio/`: unit photos, ground textures, sound effects and music. `CREDITS.md` lists photo sources and licenses, `AUDIO_CREDITS.md` those of the sound effects in `audio/fx/` (built by `tools/sfxbuild.py`), `MUSIC_CREDITS.md` the music's (rendered by `tools/score/`).
+- `art/`, `tex/`, `audio/`: unit photos, ground textures, sound effects and music. `CREDITS.md` lists photo sources and licenses, `AUDIO_CREDITS.md` those of the sound effects in `audio/fx/` (built by `tools/sfxbuild.py`), `MUSIC_CREDITS.md` the music's (rendered by `tools/score/`), `VOICE_CREDITS.md` the voices'. [`tools/voices/README.md`](tools/voices/README.md) is the guide to everything spoken in a match: when, how often, and how to change a line.
 
 `rust/README.md` goes deeper into the simulation, data merging and the multiplayer protocol.

@@ -1,6 +1,6 @@
 # Voices
 
-Every spoken line in the game is synthetic. The words are original, written for this game, and are in `tools/voices/lines.txt`. Nobody was recorded and no real person's voice was cloned for it.
+Every spoken line in the game is synthetic. The words are original, written for this game, and are in `tools/voices/lines.txt`. [`tools/voices/README.md`](tools/voices/README.md) says when each is spoken, how often, and how to write or change one. Nobody was recorded and no real person's voice was cloned for it.
 
 ## Source
 
