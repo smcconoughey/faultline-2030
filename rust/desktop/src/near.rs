@@ -73,7 +73,7 @@ impl Scene {
         let key = u64::from(id) << 2;
         self.glows.push(Glow { key, p: nose + fwd * 0.5, way: Vec3::ZERO, hue: 0.45, k: 0.5, r: 2.8 });
         if moving > 0.02 {
-            self.glows.push(Glow { key: key | 1, p: nose, way: fwd, hue: 0.52, k: 2.2 * moving.min(1.0), r: 11.0 + foot[2] * 1.5 });
+            self.glows.push(Glow { key: key | 1, p: nose, way: fwd, hue: 0.52, k: 2.8 * moving.min(1.0), r: 12.0 + foot[2] * 1.6 });
         }
     }
 
@@ -87,14 +87,19 @@ impl Scene {
         }
     }
 
-    /// Something burning at one place, `r` across.
-    pub fn fire(&mut self, p: Vec3, high: f32, r: f32, level: f32, time: f32) {
-        let key = 1 << 41 | u64::from((p.x * 2.0).round() as i32 as u16) << 16 | u64::from((p.z * 2.0).round() as i32 as u16);
+    /// Something burning, `r` across; `key` as of [`spot`] if it stays where it is.
+    pub fn fire(&mut self, key: u64, p: Vec3, r: f32, level: f32, time: f32) {
         let own = (key % 97) as f32;
         // It breathes rather than flickers: whole streets go with it.
         let beat = 0.9 + 0.07 * (time * 2.3 + own).sin() + 0.05 * (time * 5.1 + own * 1.7).sin();
-        self.glows.push(Glow { key, p: Vec3::new(p.x, high, p.z), way: Vec3::ZERO, hue: FIRE, k: (1.9 + r * 0.45).min(3.4) * level * beat, r: (13.0 + r * 4.0).min(32.0) });
+        let p = Vec3::new(p.x, 3.2 + r * 0.4, p.z);
+        self.glows.push(Glow { key, p, way: Vec3::ZERO, hue: FIRE, k: (2.5 + r * 0.5).min(4.2) * level * beat, r: (13.0 + r * 4.0).min(30.0) });
     }
+}
+
+/// The key of a fire that has no other name than its place.
+pub fn spot(p: Vec3) -> u64 {
+    1 << 41 | u64::from((p.x * 2.0).round() as i32 as u16) << 16 | u64::from((p.z * 2.0).round() as i32 as u16)
 }
 
 /// What a light that stays put throws on the ground, walls and all.
@@ -148,8 +153,8 @@ struct Pane {
 impl Pane {
     /// Texels within `r` of a point that are seen.
     fn around(&self, x: f32, z: f32, r: f32) -> [usize; 4] {
-        let lo = |v: f32, o: i32, a: usize| ((((v - r) / T).floor() as i32 - o).max(a as i32)) as usize;
-        let hi = |v: f32, o: i32, b: usize| ((((v + r) / T).ceil() as i32 - o).clamp(0, b as i32)) as usize;
+        let lo = |v: f32, o: i32, a: usize| (((v - r) / T).floor() as i32 - o).clamp(a as i32, N as i32) as usize;
+        let hi = |v: f32, o: i32, b: usize| (((v + r) / T).ceil() as i32 - o).clamp(0, b as i32) as usize;
         [lo(x, self.x, self.seen[0]), lo(z, self.z, self.seen[1]), hi(x, self.x, self.seen[2]), hi(z, self.z, self.seen[3])]
     }
     fn world(&self, i: usize, j: usize) -> (f32, f32) {
@@ -227,7 +232,7 @@ impl Near {
         // Where many meet it levels off instead of burning out.
         for j in b[1]..b[3] {
             for p in &mut self.px[j * N + b[0]..j * N + b[2].max(b[0])] {
-                let k = 1.0 / (1.0 + 0.3 * p[0]);
+                let k = 1.0 / (1.0 + 0.22 * p[0]);
                 *p = p.map(|v| v * k);
             }
         }
@@ -334,7 +339,8 @@ impl Near {
                         break;
                     }
                 }
-                let q = e / (far * far + 0.8).sqrt();
+                // Dipped, so that the road is lit as well as what stands on it.
+                let q = 0.72 * e / (far * far + 0.8).sqrt();
                 let p = &mut self.px[j * N + i];
                 *p = [p[0] + e, p[1] + e * g.hue, p[2] - dx * q, p[3] - dz * q];
             }

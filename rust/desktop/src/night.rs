@@ -164,7 +164,7 @@ impl Lights {
         for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.74, 0.88, 1.0]), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
             for p in map["sector"][kind].as_array().into_iter().flatten() {
                 let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
-                l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, if kind == "piles" { 3.0 } else { 9.0 }, col, if kind == "piles" { 14.0 } else { 34.0 });
+                l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, if kind == "piles" { 3.0 } else { 9.0 }, col, match kind { "piles" => 14.0, "ports" => 62.0, _ => 34.0 });
             }
         }
         for (x, z) in crate::view3d::bridge_towers(w) {
@@ -419,13 +419,10 @@ impl Lights {
             self.cuts = (scene.dark.len(), time);
         }
         // One stretch a frame is plenty: they are seconds apart.
-        while !self.redo.is_empty() {
+        if !self.redo.is_empty() {
             let b = self.redo.remove(0);
             self.redo.retain(|o| !(o[0] >= b[0] && o[1] >= b[1] && o[2] <= b[2] && o[3] <= b[3]));
             self.paint(queue, b);
-            if !opened {
-                break;
-            }
         }
         let mut near = self.near.take().unwrap_or_default();
         let at = near.frame(queue, self, scene, target, view, dt);
@@ -435,17 +432,24 @@ impl Lights {
 
     fn yards(&mut self, scene: &Scene, plan: &crate::bases::Plan, dt: f32, opened: bool) {
         if self.masts.0 != plan.log.len() || opened {
-            // Half way up it is out over the street, which is where it points.
-            let mast = |(_, at): (&str, Mat4)| {
-                let p = at.transform_point3(Vec3::new(0.0, 7.6, 2.4));
+            // Its light gathers half way down, out over the street it points at.
+            let lamp = |(id, at): (&str, Mat4)| {
+                let (p, col, bright, r) = if id == "env:mast" {
+                    (Vec3::new(0.0, 5.2, 2.6), WHITE, 3.0, 17.0)
+                } else if id.starts_with("env:gate") {
+                    (Vec3::new(1.4, 2.8, 0.0), ROOM, 2.8, 11.0)
+                } else {
+                    return None;
+                };
+                let (power, p) = (bright * (p.y * p.y + 3.0), at.transform_point3(p));
                 let y = p.y + self.ground[self.texel(p.x, p.z)];
-                let lamp = Lamp { p: [p.x, y, p.z], col: WHITE, power: 78.0, r: 21.0 };
-                (1 << 63 | u64::from(at.w_axis.x.to_bits() >> 1) << 32 | u64::from(at.w_axis.z.to_bits()), lamp)
+                let lamp = Lamp { p: [p.x, y, p.z], col, power, r };
+                Some((1 << 63 | u64::from(at.w_axis.x.to_bits() >> 1) << 32 | u64::from(at.w_axis.z.to_bits()), lamp))
             };
-            self.masts = (plan.log.len(), plan.kit(0.0, 0.0, self.half * 2.0).filter(|k| k.0 == "env:mast").map(mast).collect());
+            self.masts = (plan.log.len(), plan.kit(0.0, 0.0, self.half * 2.0).filter_map(lamp).collect());
         }
         self.yards.values_mut().for_each(|y| y.lit = false);
-        let start = |lamps, walls| Yard { lamps, walls, level: f32::from(u8::from(opened)), shown: 0.0, lit: true, area: [0; 4] };
+        let start = |lamps, walls| Yard { lamps, walls, level: 0.0, shown: 0.0, lit: true, area: [0; 4] };
         let mut fresh: Vec<(u64, Yard)> = Vec::new();
         for (id, lamp) in &self.masts.1 {
             match self.yards.get_mut(id) {
@@ -466,7 +470,10 @@ impl Lights {
             }
             fresh.push((c.id, start(lamps, over.into_iter().filter(|o| o.1 > 1).map(|o| o.0).collect())));
         }
+        // Many at once is a map being opened or the fog lifting: they are on already.
+        let all = opened || fresh.len() > 16;
         for (id, mut y) in fresh {
+            y.level = f32::from(u8::from(all));
             let mut b = [usize::MAX, usize::MAX, 0, 0];
             let mut grow = |a: [usize; 4]| b = [b[0].min(a[0]), b[1].min(a[1]), b[2].max(a[2]), b[3].max(a[3])];
             y.lamps.iter().for_each(|l| grow(self.around(l.p[0], l.p[2], l.r)));
@@ -500,6 +507,9 @@ impl Lights {
                 self.wall[i] -= 1;
             }
             self.walls += 1;
+        }
+        if all && !self.redo.is_empty() {
+            self.redo = vec![[0, 0, self.n, self.n]];
         }
     }
 }
@@ -602,7 +612,7 @@ impl Fittings {
                 continue;
             }
             let col = if red { AMBER } else if c.z > c.x * 0.97 { PLANT } else if c.z < c.x * 0.6 { ROOM } else { WHITE };
-            let bright = if e > 0.6 { 1.1 + 1.0 * (k / 0.25).min(1.0) } else { 0.35 + 0.6 * (k / 0.25).min(1.0) };
+            let bright = if e > 0.6 { 2.0 + 1.4 * (k / 0.25).min(1.0) } else { 0.9 + 0.8 * (k / 0.25).min(1.0) };
             let at = out(at);
             match lamps.iter_mut().find(|l| l.0.distance_squared(at) < 14.0) {
                 Some(l) if l.2 < bright => *l = (at, col, bright),
@@ -611,22 +621,23 @@ impl Fittings {
             }
         }
         lamps.sort_by(|a, b| b.2.total_cmp(&a.2));
-        lamps.truncate(7);
+        lamps.truncate(5);
         // Any real building has a light over its door.
         let ground = roof.iter().filter(|r| **r).count() as f32 * C * C;
         let mut over = None;
-        if ground > 14.0 && lamps.iter().filter(|l| l.2 > 1.0).count() < 2 {
+        if ground > 14.0 && lamps.iter().filter(|l| l.2 > 1.9).count() < 2 {
             let door = out(Vec3::new(0.0, 3.4, 0.0));
-            if lamps.iter().all(|l| l.0.distance_squared(door) > 14.0 || l.2 < 1.0) {
-                lamps.push((door, WHITE, 1.6));
+            if lamps.iter().all(|l| l.0.distance_squared(door) > 14.0 || l.2 < 1.9) {
+                lamps.push((door, WHITE, 2.8));
                 over = Some(door);
             }
         }
         let lamps = lamps
             .into_iter()
             .map(|(p, col, bright)| {
-                let y = p.y.clamp(1.8, 8.0);
-                Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.0 { 9.0 + y * 1.4 } else { 8.0 } }
+                // Low enough for pools with dark between them.
+                let y = (p.y * 0.7).clamp(1.8, 4.2);
+                Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 } }
             })
             .collect();
         let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;

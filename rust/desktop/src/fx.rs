@@ -1607,12 +1607,12 @@ impl Fx {
     /// What burns on land, for the light picture of a night map.
     pub fn fires(&self, vis: impl Fn(f32, f32) -> bool, scene: &mut crate::near::Scene) {
         for w in self.wrecks.iter().filter(|w| w.age < 26.0 && w.sea.is_none() && w.fall <= 0.0 && vis(w.p.x, w.p.z)) {
-            scene.fire(w.p, 1.6, w.r, (1.0 - (w.age - 16.0) / 10.0).clamp(0.0, 1.0), self.time);
+            scene.fire(crate::near::spot(w.p), w.p, w.r, (1.0 - (w.age - 16.0) / 10.0).clamp(0.0, 1.0), self.time);
         }
         for b in self.burns.iter().filter(|b| vis(b.p.x, b.p.z) && !self.at_sea(b.p)) {
             let k = b.level() * b.fire;
             if k > 0.02 {
-                scene.fire(b.p, 2.2 + b.r * 0.6, b.r, k.min(1.0), self.time);
+                scene.fire(crate::near::spot(b.p), b.p, b.r, k.min(1.0), self.time);
             }
         }
     }

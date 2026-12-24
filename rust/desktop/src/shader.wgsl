@@ -1245,7 +1245,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
     albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
-  albedo = mix(dusk(albedo), albedo, 0.75 * i.mat.x);
+  // Lamps and flames keep their colour.
+  albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
@@ -1262,9 +1263,9 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     c = shade(albedo, n, v, rough, metal, mix(0.66, 0.85, metal), sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
-  // After dark most of all where the paint is dark: a green hull on grass.
+  // After dark most of all where the moon doesn't reach.
   if (mode < 0.5) {
-    c *= 1.1 + 0.12 * g.fine.y;
+    c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
