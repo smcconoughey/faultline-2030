@@ -655,11 +655,11 @@ impl Skin {
         let one = theme::fit_line(txt(text, font(W::Semi, 10.0), c), w, ctx);
         let two = one.font.size < font(W::Semi, 10.0).size * 0.76 && text.contains(' ');
         let t = if two { theme::caption(text, W::Semi, 9.0, c, w, ctx) } else { one };
-        let h = t.size(ctx).y - if two { 3.0 } else { 0.0 };
+        let h = t.size(ctx).y - if two { 1.5 } else { 0.0 };
         let top = (inner.bottom() - h - 1.0).max(inner.top());
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), top), inner.max), 0.0, theme::alpha(self.style.glass, 0.89));
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), top - 1.0), pos2(inner.right(), top)), 0.0, hexa(0x00000070));
-        t.paint(p, pos2(inner.center().x, top + h / 2.0 + 0.5), Align2::CENTER_CENTER);
+        t.paint(p, pos2(inner.center().x, top + h / 2.0 + if two { -1.0 } else { 0.5 }), Align2::CENTER_CENTER);
         top
     }
 
@@ -791,7 +791,10 @@ impl Skin {
             self.tag(p, r.right_top() + sunk, true, &theme::fit_line(txt(st.label, font(W::Semi, 9.5), theme::dim()), r.width() * 0.62, &ctx));
         } else if !st.label.is_empty() {
             let t = theme::fit_line(txt(st.label, font(W::Heavy, 16.0), Color32::WHITE), r.width() * 0.6, &ctx);
-            theme::paint_shadowed(p, &t, pos2(r.right() - 4.0, (r.top() + top) / 2.0), Align2::RIGHT_CENTER);
+            let (at, sz) = (pos2(r.right() - 4.0, (r.top() + top) / 2.0), t.size(&ctx));
+            let back = Rect::from_min_max(pos2(at.x - sz.x - 4.0, at.y - sz.y * 0.42), pos2(r.right(), at.y + sz.y * 0.42));
+            p.rect_filled(back.intersect(r), 2.0, theme::alpha(self.style.glass, 0.7));
+            theme::paint_shadowed(p, &t, at, Align2::RIGHT_CENTER);
         }
         // The shade of the frame on the picture.
         p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width(), 2.0)), 0.0, hexa(0x00000070));

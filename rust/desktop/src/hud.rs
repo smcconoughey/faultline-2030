@@ -1032,18 +1032,18 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     }
     // Whole readings are left out, least useful first; none is ever cut.
     let gap = 20.0;
-    let room = limit - (r.left() + 14.0);
+    let start = r.left() + if rig.is_some() { 20.0 } else { 14.0 };
+    let room = limit - start;
     while all.iter().map(|g| g.width(&ctx) + gap).sum::<f32>() - gap > room {
         let Some(i) = (0..all.len()).filter(|i| all[*i].keep < 9).min_by_key(|i| all[*i].keep) else { break };
         all.remove(i);
     }
-    let mut x = r.left() + 14.0;
+    let mut x = start;
     if let Some((s, _)) = rig {
         let w = all.iter().map(|g| g.width(&ctx) + gap).sum::<f32>() - gap;
-        let plate = Rect::from_min_max(pos2(r.left() + 3.0, r.top() - 9.0), pos2(x + w + 12.0, r.bottom() + 4.0));
+        let plate = Rect::from_min_max(pos2(r.left() + 3.0, r.top() - 9.0), pos2(x + w + 16.0, r.bottom() + 4.0));
         m.hud.panels.push(plate);
         s.frame(p, "plate", plate, Color32::WHITE);
-        x += 1.0;
     }
     for g in &all {
         let w = g.width(&ctx);
@@ -1209,7 +1209,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
         }
     }
     if let Some((s, _)) = rig {
-        let plate = Rect::from_min_max(pos2(limit + 11.0, r.top() - 9.0), pos2(r.right() - 3.0, r.bottom() + 4.0));
+        let plate = Rect::from_min_max(pos2(limit + 5.0, r.top() - 9.0), pos2(r.right() - 3.0, r.bottom() + 4.0));
         m.hud.panels.push(plate);
         p.set(back, s.framed("plate", plate, Color32::WHITE));
     }
@@ -1363,7 +1363,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         let c = if waiting { theme::gold() } else if none { dim } else { tx };
         let name = if waiting { format!("{label} {builders}") } else { label.to_owned() };
         let key = keys::cap(action).unwrap_or_default();
-        let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.31 } else { 11.0 } };
+        let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.26 } else { 11.0 } };
         theme::fit_line(txt(&name, font(W::Bold, 11.0 * small), c), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, ky), Align2::CENTER_CENTER);
         // The key by name: a lone "." or "`" is hard to make out.
         let named = match key.as_str() {
@@ -1371,7 +1371,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
             "`" => "~ `",
             k => k,
         };
-        theme::fit_line(txt(named, font(if rig.is_some() { W::Semi } else { W::Mono }, 9.0 * small), dim), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, r.bottom() - if rig.is_some() { h * 0.28 } else { 9.0 }), Align2::CENTER_CENTER);
+        theme::fit_line(txt(named, font(if rig.is_some() { W::Semi } else { W::Mono }, 9.0 * small), dim), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, r.bottom() - if rig.is_some() { h * 0.36 } else { 9.0 }), Align2::CENTER_CENTER);
         if hov {
             let more = match id {
                 "idle" if builders > 0 => format!(" {builders} waiting now."),
