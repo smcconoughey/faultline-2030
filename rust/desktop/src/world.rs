@@ -1452,7 +1452,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // What the map comes with is lit already.
         if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot") {
-            let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi)));
+            let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
+            let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {
                 m.world.fx.dot(base.transform_point3(p), [1.0, 0.8, 0.52], 0.45);
             }
