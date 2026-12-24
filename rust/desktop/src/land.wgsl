@@ -383,9 +383,6 @@ fn mirrored(i: TV) -> vec4<f32> {
   // Bases lie in a layer of their own (bases.rs), so the two blend evenly
   // wherever they meet.
   let yd = textureSampleLevel(t_land, s_clamp, luv, 3, 0.0);
-  let kinds = textureGather(3, t_land, s_clamp, luv, 1);
-  let most = max(max(kinds.x, kinds.y), max(kinds.z, kinds.w));
-  let least = min(min(kinds.x, kinds.y), min(kinds.z, kinds.w));
   // Which way the nearest road runs across, before any branching.
   let dlx = dpdx(rd.x) * g.fine.x;
   let dly = dpdy(rd.x) * g.fine.x;
@@ -401,27 +398,46 @@ fn mirrored(i: TV) -> vec4<f32> {
   let is_sand = g.cover.x > 2.5 && g.cover.x < 3.5;
   let green = !is_snow && !is_sand;
 
+  // What lies wholly under a road, a square or a base's paving is not worked
+  // out; only snow and sand still show through from below.
+  let built = wp.y > -0.15;
+  let e0 = rd.z;
+  let px = max(abs(dlx) + abs(dly), 0.01);
+  let aa = clamp(px, 0.02, 0.6);
+  let base = max(yd.x, yd.z) > -4.2;
+  // What a base is laid with and which way it faces are not to be mixed.
+  var own = vec4(0.0);
+  if (base) {
+    own = textureLoad(t_land, vec2<i32>(clamp(luv, vec2(0.0), vec2(0.9999)) * vec2<f32>(textureDimensions(t_land))), 3, 0);
+  }
+  let loose = f32(own.w > 4.5);
+  let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
+  let laid = built && (min(rd.w, rd.y) >= 0.0 && e0 >= 0.25 + aa * 0.5 || base && yd.z + wave >= 0.5);
+  let over = laid || sp.a >= 0.85;
+
   // Soil and turf.
-  var l0 = lay(0, p, gx.xz, gy.xz, near);
-  // Every mark in the photo comes round again; on snow each one shows.
-  l0.a = even(l0.a, 0, select(0.0, 0.5, is_snow));
-  l0.n *= select(1.0, 0.25, is_snow);
+  var l0 = Lay(vec3(0.1), vec2(0.0), 0.86);
+  if (!(over && green) || base && loose > 0.0) {
+    l0 = lay(0, p, gx.xz, gy.xz, near);
+    // Every mark in the photo comes round again; on snow each one shows.
+    l0.a = even(l0.a, 0, select(0.0, 0.5, is_snow));
+    l0.n *= select(1.0, 0.25, is_snow);
+  }
   var col = l0.a;
   var pn = l0.n;
   var rg = l0.r;
   let turf = land.a * (1.0 - sp.r);
-  if (turf > 0.01) {
+  if (turf > 0.01 && !over) {
     let q = lay(3, p, gx.xz, gy.xz, near);
     let w = smoothstep(0.05, 0.95, turf + (nb.g - 0.5) * 0.15);
     col = mix(col, q.a, w * 0.9);
     pn = mix(pn, q.n, w);
     rg = mix(rg, q.r, w);
   }
-  var bare = 0.0;
   let mulch = textureSampleLevel(t_h, s_clamp, suv, 0.0);
   let bed = mulch.a * inside * 0.8 * f32(!is_snow);
   let earth = max(sp.r, bed);
-  if (earth > 0.01) {
+  if (earth > 0.01 && !over) {
     let q = lay(1, p, gx.xz, gy.xz, near);
     // One ground runs out into the other over a few metres.
     let w = smoothstep(0.06, 0.94, earth + (nb.b - 0.5) * 0.14);
@@ -440,7 +456,6 @@ fn mirrored(i: TV) -> vec4<f32> {
       col = mix(col, soil * mix(1.0, 0.82, bed), w);
       pn = mix(pn, q.n * 1.15, w);
       rg = mix(rg, q.r, w);
-      bare = w;
     }
   }
   col = col * land.rgb;
@@ -451,7 +466,7 @@ fn mirrored(i: TV) -> vec4<f32> {
   let steep = steep0 * mix(smoothstep(2.1, 3.3, wp.y), 1.0, max(g.deep.w, f32(!green))) * max(smoothstep(0.02, 0.3, sp.g), smoothstep(0.68, 0.5, wn.y));
   let rocky = max(sp.g, steep);
   var pert = vec3(pn.x, 0.0, pn.y);
-  if (rocky > 0.01) {
+  if (rocky > 0.01 && !over) {
     let rk = rock_at(wp, wn, gx, gy, v, na, near);
     var rc = rk.a * (0.86 + 0.28 * na.a) * mix(vec3(1.0), land.rgb, 0.45);
     // What settles on the flats and shelves: snow, sand, or a little green.
@@ -474,8 +489,7 @@ fn mirrored(i: TV) -> vec4<f32> {
 
   // Yards and squares: even concrete that runs out softly into the ground.
   let pave = sp.a;
-  let wear = na.r * 0.5 + na.g * 0.3 + nb.g * 0.2;
-  if (pave > 0.01) {
+  if (pave > 0.01 && !laid) {
     let q = lay(5, p, gx.xz, gy.xz, near);
     var c = even(q.a, 5, 0.75) * (0.95 + 0.1 * na.b);
     var r = q.r;
@@ -494,8 +508,6 @@ fn mirrored(i: TV) -> vec4<f32> {
   }
 
   // Roads.
-  let e0 = rd.z;
-  let built = wp.y > -0.15;
   var on_road = 0.0;
   // How firm the ground is, how far a base covers it and where its streets run.
   var firm = pave;
@@ -508,8 +520,6 @@ fn mirrored(i: TV) -> vec4<f32> {
   ax = select(vec2(0.0), ax / al, al > 0.6 && al < 1.6) * sign(rd.x);
   let lat = abs(rd.x);
   let hw = e0 + lat;
-  let px = max(abs(dlx) + abs(dly), 0.01);
-  let aa = clamp(px, 0.02, 0.6);
   let town = smoothstep(0.35, 0.6, pave);
   // Where asphalt gives way to a base's dirt drive (bases.rs) both lie here.
   let worn = rd.w < 0.0 && rd.y < 0.0;
@@ -538,13 +548,10 @@ fn mirrored(i: TV) -> vec4<f32> {
     rg = mix(rg, r, body);
     on_road = body;
   }
-  if (built && max(yd.x, yd.z) > -4.2) {
+  if (built && base) {
     // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
     // and its streets. Kept plain, so what stands on it is easy to see.
-    // What it is laid with and which way it faces are not to be mixed.
-    let own = textureLoad(t_land, vec2<i32>(clamp(luv, vec2(0.0), vec2(0.9999)) * vec2<f32>(textureDimensions(t_land))), 3, 0);
     let old = f32(own.w > 3.5 && own.w < 4.5);
-    let loose = f32(own.w > 4.5);
     let m = vec2(cos(own.y), sin(own.y));
     let px = max(max(length(gx.xz), length(gy.xz)), 0.01);
     let aa = clamp(px, 0.02, 0.6);
@@ -555,7 +562,6 @@ fn mirrored(i: TV) -> vec4<f32> {
     let gap = max(smoothstep(cell.x * 0.5 - 0.04 - px, cell.x * 0.5 - 0.01, j.x), smoothstep(cell.y * 0.5 - 0.04 - px, cell.y * 0.5 - 0.01, j.y)) * (1.0 - loose);
     let bay = h31(vec3(floor(at), 7.0)) * (1.0 - loose);
     // Even edges that melt into the ground over a metre or so.
-    let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
     let pad = smoothstep(0.2, 0.9, yd.z - yd.x);
     // A street on paving keeps a cleaner line than one through grass.
     let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, yd.x + wave * 0.5 * (1.0 - pad));
@@ -629,6 +635,9 @@ fn mirrored(i: TV) -> vec4<f32> {
     c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
     var r = mix(q.r, 0.66, 0.6);
     let kind = rd.w;
+    let kinds = textureGather(3, t_land, s_clamp, luv, 1);
+    let most = max(max(kinds.x, kinds.y), max(kinds.z, kinds.w));
+    let least = min(min(kinds.x, kinds.y), min(kinds.z, kinds.w));
     let slabs = smoothstep(1.62, 1.92, kind) * step(1.55, least);
     if (slabs > 0.0) {
       // Runway: slabs, rubber, wide paint.
