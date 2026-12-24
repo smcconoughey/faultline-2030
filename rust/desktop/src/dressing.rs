@@ -110,7 +110,7 @@ pub struct Cover {
 
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
 pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
-    let roads = crate::land::roads(id);
+    let roads = crate::land::joined(id, w);
     let fields = crate::roadside::fields(w, &roads);
     let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();

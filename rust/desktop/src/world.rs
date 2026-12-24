@@ -341,7 +341,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         m.world.views.clear();
         m.world.fallen.clear();
-        let mut plan = crate::bases::Plan::new(&m.map_id);
+        let mut plan = crate::bases::Plan::new(&m.map_id, m.world.map3d.as_ref().map(|m| &*m.1));
         if let Some((_, w)) = &m.world.map3d {
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {

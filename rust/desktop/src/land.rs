@@ -227,6 +227,72 @@ pub fn roads(id: &str) -> Vec<Road> {
     out
 }
 
+/// The same with loose street ends tidied up: one that stops a few metres short
+/// of the street straight ahead runs on into it, over open ground only, and one
+/// that sticks out a little past a crossing stops there.
+pub fn joined(id: &str, w: &World) -> Vec<Road> {
+    let mut roads = roads(id);
+    let street = |r: &Road| (0.5..1.5).contains(&r.kind);
+    for k in 0..roads.len() {
+        for front in [true, false] {
+            let r = &roads[k];
+            let n = r.pts.len();
+            if !street(r) || n < 2 || r.pts[0] == r.pts[n - 1] {
+                continue;
+            }
+            let (a, b) = if front { (r.pts[1], r.pts[0]) } else { (r.pts[n - 2], r.pts[n - 1]) };
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(0.01);
+            let d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let on = |t: f32| [b[0] + d[0] * t, b[1] + d[1] * t];
+            let others = || roads.iter().enumerate().filter(|o| o.0 != k && street(o.1)).map(|o| o.1);
+            let deep = |t: f32, k: f32| others().any(|o| o.edge(on(t)[0], on(t)[1]) > k * o.half - 0.8);
+            if roads.iter().enumerate().any(|(i, o)| i != k && o.kind > 0.0 && o.edge(b[0], b[1]) > -1.0) {
+                continue;
+            }
+            let steps = || (1..=18).map(|t| t as f32);
+            let half = r.half;
+            let open = |t: f32| {
+                [-half, 0.0, half].into_iter().all(|s| {
+                    let (x, z) = (on(t)[0] - d[1] * s, on(t)[1] + d[0] * s);
+                    let y = w.height(x, z);
+                    y > 0.6
+                        && (w.height(x + d[0], z + d[1]) - y).abs() < 0.6
+                        && !w.decks.iter().any(|d| d.at(x, z).is_some())
+                        && !w.civ.iter().any(|c| {
+                            let (dx, dz) = (x - c.x, z - c.z);
+                            let (sn, co) = (-c.rot).sin_cos();
+                            ((dx * co - dz * sn).abs() - c.w * 0.5).max((dx * sn + dz * co).abs() - c.d * 0.5) < 1.0
+                        })
+                }) && !w.trees.iter().any(|(_, p)| (p.x - on(t)[0]).hypot(p.z - on(t)[1]) < half + 1.5)
+                    && !w.keepouts.iter().any(|k| (k.0 - on(t)[0]).hypot(k.1 - on(t)[1]) < k.2 + half)
+            };
+            // Where it would reach the kerb, and the middle, of the next one.
+            let kerb = steps().take(12).find(|&t| deep(t, 0.0)).filter(|&k| steps().take_while(|t| *t <= k).all(open));
+            let on_to = kerb.and_then(|k| steps().find(|&t| t >= k && deep(t, 1.0)));
+            // Or the middle of the one it has just crossed, unless a bridge follows.
+            let back = || {
+                let bridge = steps().any(|t| w.decks.iter().any(|d| d.at(on(t)[0], on(t)[1]).is_some()));
+                let past = !bridge && steps().take(10).any(|t| deep(-t, 0.0));
+                steps().find(|&t| past && deep(-t, 1.0) && r.edge(on(-t)[0], on(-t)[1]) > half - 0.5).map(|t| -t)
+            };
+            let Some(t) = on_to.or_else(back) else { continue };
+            let p = on(t);
+            let pts = &mut roads[k].pts;
+            if front {
+                pts.reverse();
+            }
+            while t < 0.0 && pts.len() > 1 && pts.last().is_some_and(|q| (q[0] - b[0]).hypot(q[1] - b[1]) < -t) {
+                pts.pop();
+            }
+            pts.push(p);
+            if front {
+                pts.reverse();
+            }
+        }
+    }
+    roads
+}
+
 /// Every bridge lands on a stretch of road its own width: onto the road that
 /// meets it, on to an oil site straight ahead, or just clear of the ramp.
 fn approaches(m: &Value, roads: &[Road]) -> Vec<Road> {
@@ -499,7 +565,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let pond = pond.blurred(3);
     let pond = Grid { v: pond.v.iter().map(|&v| sstep(0.01, 0.09, v)).collect(), ..pond };
     let flow = runoff(w, &no);
-    let list = roads(id);
+    let list = joined(id, w);
     let fields = crate::roadside::fields(w, &list);
     let paths = paths(w, &list);
     let country = crate::roadside::Country::new(w, &list);
@@ -641,6 +707,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let (x, z) = ((ix as f32 + 0.5) * px - half, (iz as f32 + 0.5) * px - half);
                 let i = (iz * sp + ix) * 4;
                 let (road, pad) = (f32::from(w.splat[i + 2]) / 255.0, pad_soft.at(x, z));
+                // Where a street's loose end was taken away its pavement closes up;
+                // the roads that fade out before a base are left alone.
+                let shut = if road > 0.05 && w.starts.iter().all(|s| (s.0 - x).hypot(s.1 - z) > YARD + 20.0) { sstep(0.05, 0.4, road) * sstep(0.0, -0.8, at_road(x, z)) } else { 0.0 };
+                let round = || [(8.0, 0.0), (-8.0, 0.0), (0.0, 8.0), (0.0, -8.0)].into_iter().map(|(u, v)| pad_soft.at(x + u, z + v)).fold(0.0, f32::max);
+                let (road, pad) = if shut > 0.0 { (road * (1.0 - shut * round()), pad.max(shut * round())) } else { (road, pad) };
                 let n0 = no.fbm(x / 21.0, z / 21.0, 23);
                 let n1 = no.fbm(x / 7.0, z / 7.0, 21);
                 // Towns: a footing round each house and pavement by the street,

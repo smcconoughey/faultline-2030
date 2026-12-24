@@ -172,8 +172,8 @@ impl Paint {
 }
 
 impl Plan {
-    pub fn new(id: &str) -> Self {
-        Self { roads: crate::land::roads(id), ..Self::default() }
+    pub fn new(id: &str, w: Option<&World>) -> Self {
+        Self { roads: w.map_or_else(|| crate::land::roads(id), |w| crate::land::joined(id, w)), ..Self::default() }
     }
 
     /// The quarter turn that faces the nearest road from (x, z), paved ones first.
