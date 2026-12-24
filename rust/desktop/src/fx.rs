@@ -1166,7 +1166,7 @@ impl Fx {
     fn pools(&self, out: &mut Vec<Sprite>) {
         for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
             let (k, reach) = (k / self.crowd(i), 3.6 + r * 1.3);
-            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.11 * k, 0.115 * k, 0.09 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.125 * k, 0.112 * k, 0.08 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
         }
     }
     /// A small steady light, never less than a pixel or two across.
@@ -1688,8 +1688,8 @@ impl Fx {
         // Headlights on the move light the walls and hulls ahead, in the places left over.
         let left = (32 - out.len()).min(10);
         for (i, &(p, _, r, k)) in self.beams.iter().enumerate().filter(|(_, b)| b.3 > 0.4 && self.shown(b.0, 12.0)).take(left) {
-            let k = 3.2 * (k - 0.35) / 0.65 / self.crowd(i);
-            out.push(([p.x, p.y + 1.4, p.z, 8.0 + r * 2.0], [k, k * 0.95, k * 0.78, k]));
+            let k = 9.0 * (k - 0.35) / 0.65 / self.crowd(i);
+            out.push(([p.x, p.y + 1.6, p.z, 9.0 + r * 2.0], [k, k * 0.9, k * 0.68, k]));
         }
         out
     }

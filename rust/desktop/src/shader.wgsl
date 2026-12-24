@@ -1159,7 +1159,7 @@ struct ModelOut {
     // Fainter after dark, where on a dim hull it glitters.
     c += edge * tc * mix(0.04, 0.3, away) * (0.6 + 0.4 * sh) * (1.0 - 0.62 * g.fine.y);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
-    c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
+    c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge) * (1.0 - 0.6 * g.fine.y);
   }
   if (g.heat_n.w > -1000.0 && i.w.y < g.heat_n.w) {
     discard;
