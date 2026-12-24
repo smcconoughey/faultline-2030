@@ -1,0 +1,353 @@
+//! Ground dug over: trench lines, and the smaller works that churn up what
+//! they stand in. What has been seen of them is listed here as the match
+//! goes; each change is painted once into the third layer of the land
+//! texture and lifts the terrain where earth is thrown up. The ground shader
+//! (`digs.wgsl`) cuts the slot and does the rest.
+use crate::assets3d::World;
+use crate::dressing::vnoise;
+use crate::land::{half_float, MARGIN};
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum What {
+    Trench,
+    /// A building's footprint, and how far round it and how high the earth
+    /// is turned over.
+    Works { hx: f32, hz: f32, yaw: f32, reach: f32, heap: f32 },
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Dig {
+    pub id: u32,
+    pub what: What,
+    pub stage: u8,
+    /// Firing positions of a trench in order; the middle of anything else.
+    pub at: Vec<(f32, f32)>,
+    pub front: (f32, f32),
+}
+
+#[derive(Default, Clone)]
+pub struct Digs {
+    pub list: Vec<Dig>,
+    pub rev: u32,
+}
+
+/// Half the slot's width, how deep it is and how high the spoil stands, and
+/// how far out the ground is worn, by stage.
+pub fn size(stage: u8) -> (f32, f32, f32, f32) {
+    match stage {
+        0 => (0.0, 0.0, 0.0, 0.0),
+        1 => (0.42, 0.4, 0.2, 2.2),
+        2 => (0.52, 0.72, 0.32, 2.7),
+        3 => (0.56, 0.95, 0.4, 3.1),
+        _ => (0.58, 1.05, 0.44, 3.5),
+    }
+}
+
+type P2 = (f32, f32);
+
+/// The line a trench is dug along, on past both end positions, and the run
+/// back from it to its dugout.
+pub struct Line {
+    pub pts: Vec<P2>,
+    pub run: Option<[P2; 2]>,
+}
+
+pub fn line(stage: u8, slots: &[P2], front: P2) -> Line {
+    let (a, b) = (slots[0], slots[slots.len() - 1]);
+    let l = (b.0 - a.0).hypot(b.1 - a.1).max(0.01);
+    let (lx, lz) = ((b.0 - a.0) / l * 1.6, (b.1 - a.1) / l * 1.6);
+    let mut pts = vec![(a.0 - lx, a.1 - lz)];
+    pts.extend(slots);
+    pts.push((b.0 + lx, b.1 + lz));
+    let n = slots.len() as f32;
+    let (cx, cz) = (slots.iter().map(|p| p.0).sum::<f32>() / n, slots.iter().map(|p| p.1).sum::<f32>() / n);
+    let run = slots
+        .iter()
+        .filter(|p| stage >= 2 && (p.0 - cx) * front.0 + (p.1 - cz) * front.1 <= 0.0)
+        .min_by(|p, q| (p.0 - cx).hypot(p.1 - cz).total_cmp(&(q.0 - cx).hypot(q.1 - cz)))
+        .map(|p| [*p, (p.0 - front.0 * 3.6, p.1 - front.1 * 3.6)]);
+    Line { pts, run }
+}
+
+fn sstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Nearest point of a-b to p: how far off it is, and which way.
+fn off(p: P2, a: P2, b: P2) -> (f32, P2) {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
+    let v = (p.0 - a.0 - dx * t, p.1 - a.1 - dz * t);
+    (v.0.hypot(v.1), v)
+}
+
+/// How far a point is from the middle of a trench's slot.
+pub fn out_of(slots: &[P2], front: P2, stage: u8, p: P2) -> f32 {
+    let l = line(stage, slots, front);
+    let runs = l.pts.windows(2).map(|w| off(p, w[0], w[1]).0).chain(l.run.map(|r| off(p, r[0], r[1]).0));
+    runs.fold(f32::MAX, f32::min)
+}
+
+/// Metres in from the edge of the nearest road or yard, off the road layer.
+pub fn road_edge(t: [u16; 4]) -> f32 {
+    let h = u32::from(t[2]);
+    if h & 0x7c00 == 0 {
+        return 0.0;
+    }
+    f32::from_bits((h & 0x8000) << 16 | ((h >> 10 & 31) + 112) << 23 | (h & 0x3ff) << 13)
+}
+
+/// Beyond this nothing of a slot shows.
+const FAR: f32 = 8.0;
+
+impl Digs {
+    /// What the match shows now: put in place of what was listed before if
+    /// anything differs.
+    pub fn now(&self, list: Vec<Dig>) -> Option<Digs> {
+        (list != self.list).then(|| Digs { list, rev: self.rev + 1 })
+    }
+}
+
+/// How far round a building of this role the ground is dug and trodden, and
+/// how high earth is banked against it.
+pub fn works(role: &str) -> Option<(f32, f32)> {
+    Some(match role {
+        "sandbag" => (1.7, 0.1),
+        "wire" => (1.3, 0.0),
+        "mgnest" => (2.4, 0.24),
+        "bunker" | "pillbox" => (3.0, 0.3),
+        "turret" | "aa" | "tunnel" => (2.6, 0.16),
+        "traps" => (1.8, 0.12),
+        _ => return None,
+    })
+}
+
+impl Dig {
+    /// Ground it can touch, without its path: x from, z from, x to, z to.
+    fn area(&self) -> [f32; 4] {
+        let r = match self.what {
+            What::Trench => 9.5,
+            What::Works { hx, hz, reach, .. } => hx.hypot(hz) + reach + 2.0,
+        };
+        let f = |k: fn(&P2) -> f32, m: fn(f32, f32) -> f32, from: f32| self.at.iter().map(k).fold(from, m);
+        [f(|p| p.0, f32::min, f32::MAX) - r, f(|p| p.1, f32::min, f32::MAX) - r, f(|p| p.0, f32::max, f32::MIN) + r, f(|p| p.1, f32::max, f32::MIN) + r]
+    }
+}
+
+/// The dug layer of the land texture. Per texel: metres to the middle of a
+/// slot, height of the thrown earth, half the slot's width, and wear.
+pub struct Paint {
+    px: Vec<[f32; 4]>,
+    size: usize,
+    ld: f32,
+    ts: f32,
+    done: Vec<Dig>,
+    paths: HashMap<u32, Vec<P2>>,
+    pub rev: u32,
+}
+
+/// Texels to upload: x from, z from, width, height, and the land they cover.
+pub struct Patch {
+    pub at: [u32; 4],
+    pub texels: Vec<[u16; 4]>,
+    pub area: [f32; 4],
+}
+
+impl Paint {
+    pub fn new(size: usize, half: f32) -> Self {
+        let ld = half + MARGIN;
+        Self { px: vec![[FAR, 0.0, 0.0, 0.0]; size * size], size, ld, ts: ld * 2.0 / size as f32, done: Vec::new(), paths: HashMap::new(), rev: 0 }
+    }
+
+    /// The layer with nothing dug, for making the texture.
+    pub fn blank(size: usize) -> Vec<u16> {
+        [half_float(FAR), 0, 0, 0].repeat(size * size)
+    }
+
+    fn sample(&self, x: f32, z: f32) -> [f32; 4] {
+        let c = |v: f32| ((v + self.ld) / self.ts - 0.5).clamp(0.0, self.size as f32 - 1.001);
+        let (fx, fz) = (c(x), c(z));
+        let (ix, iz) = (fx as usize, fz as usize);
+        let (tx, tz) = (fx - ix as f32, fz - iz as f32);
+        let at = |a: usize, b: usize| self.px[(iz + b) * self.size + ix + a];
+        std::array::from_fn(|k| {
+            let row = |b: usize| at(0, b)[k] + (at(1, b)[k] - at(0, b)[k]) * tx;
+            row(0) + (row(1) - row(0)) * tz
+        })
+    }
+
+    /// How far thrown earth lifts the ground here.
+    pub fn lift(&self, x: f32, z: f32) -> f32 {
+        self.sample(x, z)[1]
+    }
+
+    /// Nothing grows here any more.
+    pub fn bare(&self, x: f32, z: f32) -> bool {
+        let t = self.sample(x, z);
+        t[3] > 0.35 || t[1] > 0.05 || t[0] < t[2] + 0.4
+    }
+
+    pub fn untouched(&self) -> bool {
+        self.done.is_empty()
+    }
+
+    /// Catch up with `digs`. `road` tells metres in from the edge of the
+    /// nearest road or yard at a texel of the land texture.
+    pub fn catch_up(&mut self, digs: &Digs, w: &World, road: impl Fn(usize) -> f32) -> Vec<Patch> {
+        self.rev = digs.rev;
+        let mut areas: Vec<[f32; 4]> = Vec::new();
+        let mut touch = |d: &Dig, paths: &HashMap<u32, Vec<P2>>| {
+            let mut a = d.area();
+            for p in paths.get(&d.id).into_iter().flatten() {
+                a = [a[0].min(p.0 - 2.0), a[1].min(p.1 - 2.0), a[2].max(p.0 + 2.0), a[3].max(p.1 + 2.0)];
+            }
+            areas.push(a);
+        };
+        for d in self.done.iter().filter(|d| !digs.list.contains(d)) {
+            touch(d, &self.paths);
+        }
+        for d in digs.list.iter().filter(|d| !self.done.contains(d)) {
+            if d.what == What::Trench && !self.paths.contains_key(&d.id) {
+                let p = self.path(d, w, &road);
+                self.paths.insert(d.id, p);
+            }
+            touch(d, &self.paths);
+        }
+        self.done.clone_from(&digs.list);
+        areas.into_iter().map(|a| self.redo(a)).collect()
+    }
+
+    /// The way men go from a trench's back to the nearest road or yard.
+    fn path(&self, d: &Dig, w: &World, road: &impl Fn(usize) -> f32) -> Vec<P2> {
+        let l = line(2, &d.at, d.front);
+        let Some([_, end]) = l.run else { return Vec::new() };
+        let from = (end.0 + d.front.1 * 1.7, end.1 - d.front.0 * 1.7);
+        let back = (-d.front.0).atan2(-d.front.1);
+        let mut best: Option<(f32, f32, f32)> = None;
+        for k in -14..=14 {
+            let turn = k as f32 * 0.14;
+            let (s, c) = (back + turn).sin_cos();
+            let mut was = w.height(from.0, from.1);
+            for step in 1..75 {
+                let r = step as f32;
+                let (x, z) = (from.0 + s * r, from.1 + c * r);
+                let h = w.height(x, z);
+                if h < 0.3 || (h - was).abs() > 0.7 || x.abs().max(z.abs()) > w.half - 4.0 {
+                    break;
+                }
+                was = h;
+                let cell = |v: f32| ((v + self.ld) / self.ts) as usize;
+                if road(cell(z) * self.size + cell(x)) > 0.0 {
+                    let cost = r * (1.0 + 0.25 * turn.abs());
+                    if best.is_none_or(|b| cost < b.0) {
+                        best = Some((cost, turn, r));
+                    }
+                    break;
+                }
+            }
+        }
+        let (_, turn, len) = best.unwrap_or((0.0, 0.0, 9.0));
+        let (s, c) = (back + turn).sin_cos();
+        // It wanders a little, as paths do.
+        let n = (len / 2.0).ceil().max(2.0);
+        let mut out = vec![end];
+        out.extend((0..=n as usize).map(|k| {
+            let t = k as f32 / n;
+            let sway = (vnoise(from.0 * 0.7 + t * len * 0.16, from.1 * 0.7, 5) - 0.5) * 4.5 * (t * std::f32::consts::PI).sin().max(0.0) * (len / 16.0).min(1.0);
+            (from.0 + s * len * t + c * sway, from.1 + c * len * t - s * sway)
+        }));
+        out
+    }
+
+    fn redo(&mut self, area: [f32; 4]) -> Patch {
+        let cell = |v: f32| ((v + self.ld) / self.ts).clamp(0.0, self.size as f32 - 1.0) as usize;
+        let (x0, z0, x1, z1) = (cell(area[0]), cell(area[1]), cell(area[2]) + 1, cell(area[3]) + 1);
+        let hit = |a: [f32; 4]| a[0] < area[2] && a[2] > area[0] && a[1] < area[3] && a[3] > area[1];
+        let near: Vec<(&Dig, Option<Line>)> = self.done.iter().filter(|d| hit(d.area())).map(|d| (d, (d.what == What::Trench).then(|| line(d.stage, &d.at, d.front)))).collect();
+        let paths: Vec<&Vec<P2>> = self.done.iter().filter_map(|d| self.paths.get(&d.id)).filter(|p| p.len() > 1).collect();
+        let mut texels = Vec::with_capacity((x1 - x0) * (z1 - z0));
+        let mut fresh = Vec::with_capacity(texels.capacity());
+        for iz in z0..z1 {
+            for ix in x0..x1 {
+                let (x, z) = ((ix as f32 + 0.5) * self.ts - self.ld, (iz as f32 + 0.5) * self.ts - self.ld);
+                let (n1, n2) = (vnoise(x * 0.6, z * 0.6, 21), vnoise(x * 1.5, z * 1.5, 22));
+                let mut t = [FAR, 0.0f32, 0.0, 0.0f32];
+                for (d, l) in &near {
+                    match (d.what, l) {
+                        (What::Trench, Some(l)) => trench(d, l, (x, z), n1, n2, &mut t),
+                        (What::Works { hx, hz, yaw, reach, heap }, _) => {
+                            let (s, c) = yaw.sin_cos();
+                            let (dx, dz) = (x - d.at[0].0, z - d.at[0].1);
+                            let (qx, qz) = ((dx * c - dz * s).abs() - hx, (dx * s + dz * c).abs() - hz);
+                            let e = qx.max(qz).min(0.0) + qx.max(0.0).hypot(qz.max(0.0));
+                            t[1] = t[1].max(heap * (1.0 - sstep(0.1, reach * 0.6, e + (n2 - 0.5) * 0.6)) * (0.4 + 0.9 * n1));
+                            t[3] = t[3].max(0.95 * (1.0 - sstep(reach * 0.3, reach, e + (n1 - 0.5) * 1.3)));
+                        }
+                        _ => {}
+                    }
+                }
+                for p in &paths {
+                    let e = p.windows(2).map(|w| off((x, z), w[0], w[1]).0).fold(FAR, f32::min);
+                    t[3] = t[3].max(0.72 * (1.0 - sstep(0.3, 1.0, e + (n2 - 0.5) * 0.4)));
+                }
+                // Another line's spoil never lies in an open slot.
+                t[1] *= sstep(t[2] - 0.1, t[2] + 0.5, t[0]);
+                fresh.push((iz * self.size + ix, t));
+                texels.push(t.map(half_float));
+            }
+        }
+        for (i, t) in fresh {
+            self.px[i] = t;
+        }
+        Patch { at: [x0 as u32, z0 as u32, (x1 - x0) as u32, (z1 - z0) as u32], texels, area }
+    }
+}
+
+fn trench(d: &Dig, l: &Line, p: P2, n1: f32, n2: f32, t: &mut [f32; 4]) {
+    let (hw, _, heap, worn) = size(d.stage);
+    let mut best = (FAR, 0.0f32);
+    for w in l.pts.windows(2) {
+        let (e, v) = off(p, w[0], w[1]);
+        if e < best.0 {
+            best = (e, ((v.0 * d.front.0 + v.1 * d.front.1) / e.max(0.3)).clamp(-1.0, 1.0));
+        }
+    }
+    // The bays men fire from are dug wider.
+    for b in &d.at {
+        best.0 = best.0.min((p.0 - b.0).hypot(p.1 - b.1) - 0.16);
+    }
+    if let Some(r) = l.run {
+        let (e, _) = off(p, r[0], r[1]);
+        if e + 0.08 < best.0 {
+            best = (e + 0.08, -0.5);
+        }
+        // Earth over the dugout's roof.
+        let e = off(p, (r[1].0 - d.front.0 * 0.4, r[1].1 - d.front.1 * 0.4), (r[1].0 - d.front.0 * 1.6, r[1].1 - d.front.1 * 1.6)).0;
+        t[1] = t[1].max((0.4 + heap * 0.5) * (1.0 - sstep(0.7, 2.3, e + (n2 - 0.5) * 0.5)) * (0.75 + 0.5 * n1));
+        t[3] = t[3].max(1.0 - sstep(1.8, 3.4, e + (n1 - 0.5) * 1.6));
+    }
+    let (e, to) = best;
+    let ahead = 0.5 + 0.5 * to;
+    // Most of it goes up on the enemy's side.
+    let lump = 0.45 + 0.75 * n1 + 0.4 * (n2 - 0.5);
+    let bank = sstep(hw - 0.05, hw + 0.55, e) * (1.0 - sstep(1.2, 2.1 + 0.7 * ahead, e + (n2 - 0.5) * 0.9));
+    t[1] = t[1].max(heap * (0.42 + 0.58 * ahead) * bank * lump);
+    t[3] = t[3].max(1.0 - sstep(worn * 0.55, worn, e - 0.5 * (1.0 - ahead) + (n1 - 0.5) * 1.8));
+    if e < t[0] {
+        (t[0], t[2]) = (e, hw);
+    }
+}
+
+/// Colour of the earth below the turf on a map, linear, as `digs.wgsl` has it.
+pub fn soil(w: &World, look: &crate::looks::Look) -> [f32; 3] {
+    let of = |k: usize| -> [f32; 3] { std::array::from_fn(|c| crate::assets3d::srgb_to_linear(w.info["layerColors"][k][c].as_f64().unwrap_or(110.0) as f32 / 255.0) * look.layers[k][c]) };
+    let (turf, earth) = (of(0), of(1));
+    let grey = earth[0] * 0.2126 + earth[1] * 0.7152 + earth[2] * 0.0722;
+    match crate::weather::Cover::of(look) {
+        crate::weather::Cover::Snow => std::array::from_fn(|c| (earth[c] + grey) * 0.5 * [0.5, 0.48, 0.48][c]),
+        crate::weather::Cover::Sand => std::array::from_fn(|c| (turf[c] * 0.65 + earth[c] * 0.35) * [0.82, 0.76, 0.68][c]),
+        _ => std::array::from_fn(|c| (earth[c] * 0.4 + grey * [1.16, 1.0, 0.83][c] * 0.6) * 0.72),
+    }
+}
