@@ -1191,6 +1191,10 @@ impl Game {
                     // And each general leans on the machines nobody else has.
                     let own = !general.is_empty() && def["gen"] == general.as_str();
                     let weight = if own { weight * 2.5 } else { weight };
+                    // and on the kinds of unit he does better than others.
+                    let edge = ["dmg", "hp", "range"].iter().map(|k| super::powers::general_mod(&general, k, def, None)).product::<f64>()
+                        / (super::powers::general_mod(&general, "cost", def, None) * super::powers::general_mod(&general, "time", def, None));
+                    let weight = weight * (edge * edge).clamp(1.0, 2.2);
                     if !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) {
                         continue;
                     }
@@ -1552,9 +1556,25 @@ impl Game {
             }
             if let Some((tx, tz, tid)) = target.filter(|_| a.stage.is_none()) {
                 a.target = Some((tx, tz));
+                // Guns that can't shoot up close walk behind the rest: the
+                // quick ones would get there first, and alone.
+                let mut guns: Vec<&Seen> = attackers.iter().copied().filter(|e| e.def["w"]["minRange"].as_f64().is_some_and(|r| r > 0.0)).collect();
+                let front: Vec<&&Seen> = attackers.iter().filter(|e| !e.flag("fly") && !guns.iter().any(|g| g.id == e.id)).collect();
+                if !smart || front.len() < 3 {
+                    guns.clear();
+                } else {
+                    let n = front.len() as f64;
+                    let (mx, mz) = (front.iter().map(|e| e.x).sum::<f64>() / n, front.iter().map(|e| e.z).sum::<f64>() / n);
+                    let d = dist(mx, mz, tx, tz).max(1.0);
+                    let (px, pz) = (mx + (mx - tx) / d * 12.0, mz + (mz - tz) / d * 12.0);
+                    let ids: Vec<EntityId> = guns.iter().filter(|e| !e.targeting() && dist(e.x, e.z, px, pz) > 9.0).map(|e| e.id).collect();
+                    if !ids.is_empty() {
+                        let _ = self.command(owner, Command::AttackMove { ids, x: milli(px), z: milli(pz) });
+                    }
+                }
                 let lagging: Vec<EntityId> = attackers
                     .iter()
-                    .filter(|e| e.idle())
+                    .filter(|e| e.idle() && !guns.iter().any(|g| g.id == e.id))
                     .map(|e| e.id)
                     .collect();
                 if !lagging.is_empty() {
