@@ -218,6 +218,27 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   return mix(sh_near, 1.0, 0.12 * g.fine.y);
 }
 
+// How much of the sun something overhead keeps from a unit. Looked up four
+// metres nearer the sun, so the shade of its own hull doesn't count.
+fn overhead(wp: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  if (g.sun_col.w < 0.5) {
+    return 0.0;
+  }
+  let q = wp + g.sun.xyz * 4.0;
+  let p = (g.svp * vec4(q, 1.0)).xyz;
+  if (any(abs(p.xy) > vec2(0.97))) {
+    return 1.0 - shadow_far(q, g.sun.xyz, frag_xy);
+  }
+  let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
+  var d = vec2(cos(rot), sin(rot)) * (0.25 * length(vec3(g.svp[0].x, g.svp[1].x, g.svp[2].x)));
+  var s = 0.0;
+  for (var k = 0; k < 4; k++) {
+    s += textureSampleCompareLevel(t_shadow, s_cmp, vec2(p.x, -p.y) * 0.5 + 0.5 + d, p.z);
+    d = vec2(-d.y, d.x);
+  }
+  return 1.0 - 0.25 * s;
+}
+
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
 // burning wrecks, and warm town streetlamps).
 // The eye loses colour after dark, green first of all.
@@ -1566,6 +1587,11 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // After dark most of all where the moon doesn't reach.
   if (mode < 0.5 && !burnt && !pit) {
     c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
+    // In the shade of trees and walls the sunlit ground round about still
+    // lights it from the side, its owner's paint most of all.
+    let side = max(dot(n, normalize(vec3(g.sun.x, 0.5, g.sun.z))), 0.0);
+    let back = overhead(i.w.xyz, i.p.xy) * p_open * (0.3 + 0.7 * side) * (1.0 + i.mat.x);
+    c += albedo * (1.0 - 0.5 * metal) * g.sun_col.rgb * (SUN / PI * 0.26 * back);
   }
   fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
@@ -1760,6 +1786,7 @@ struct SV {
   @builtin(position) p: vec4<f32>,
   @location(0) uv: vec2<f32>,
   @location(1) @interpolate(flat) kind: u32,
+  @location(2) at: vec2<f32>,
 };
 @vertex fn vs_terrain_shadow(@location(0) pos: vec4<f32>, @location(1) nrm: vec4<f32>) -> @builtin(position) vec4<f32> {
   return g.svp * vec4(pos.xyz, 1.0);
@@ -1777,6 +1804,8 @@ struct SV {
   }
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
   o.kind = v.kind.x + 16u * v.kind.y;
+  // Where its shade falls on level ground.
+  o.at = wp.xz - g.sun.xz * (wp.y / g.sun.y);
   return o;
 }
 @fragment fn fs_shadow(i: SV) {
@@ -1786,6 +1815,13 @@ struct SV {
   }
   if (i.kind == 2u) {
     if (textureSampleLevel(t_leaf, s_rep, i.uv, 0.0).a < 0.36) {
+      discard;
+    }
+    // Sun finds its way through a crown in soft patches. They keep their place
+    // on the ground, the same for every leaf above it.
+    let w = i.at * 1.9;
+    let gap = sin(w.x + 1.6 * sin(w.y * 0.7 + 0.4)) * sin(w.y * 1.1 + 1.7 * sin(w.x * 0.6 + 2.1));
+    if (f32((u32(i.p.x) + 2u * u32(i.p.y)) % 5u) + 0.5 < 0.6 + 3.0 * smoothstep(0.1, 0.6, gap)) {
       discard;
     }
   }
