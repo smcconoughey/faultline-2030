@@ -1147,7 +1147,7 @@ impl Strikes {
                     // Let go of, they sag and drag downwind into a heap of cloth.
                     let far = 4.5 + (c * 5 % 7) as f32 * 1.1;
                     slip += Vec3::new(a.sin(), 0.0, a.cos()) * splay.sin() * 8.4 * fold * (1.0 - 0.45 * fold) + flat(d.drift).normalize_or(Vec3::X) * fold * fold * far;
-                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - 0.04 * fold - (down - 6.0).max(0.0) * 0.6;
+                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - 8.1 * size * (1.0 - fold * 0.8) * fold - (down - 6.0).max(0.0) * 0.6;
                 }
                 let slip = Mat4::from_translation(slip);
                 let wide = if many { open } else { 0.25 + 0.75 * open };
@@ -1159,7 +1159,7 @@ impl Strikes {
                 if many && fold > 0.0 {
                     let q = |k: usize| ((c * k % 11) as f32 / 10.0 - 0.5) * fold;
                     lean *= Mat4::from_euler(glam::EulerRot::YXZ, q(3) * 4.0, q(7) * 0.1, q(5) * 0.1);
-                    s.y = size * (1.0 - fold * 0.965);
+                    s.y = size * (1.0 - fold * 0.8);
                     s *= Vec3::new(1.0 + 0.7 * q(4), 1.0, 1.0 - 0.3 * fold + 0.6 * q(8));
                 }
                 self.bodies.push(Body { model: if many { "pw:dome" } else { "chute" }.into(), base: Mat4::from_translation(at) * slip * Mat4::from_rotation_z(sway) * lean * Mat4::from_scale(s.max(Vec3::splat(0.01))), owner: d.owner, pose: 0.0 });
