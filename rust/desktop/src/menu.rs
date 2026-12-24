@@ -262,39 +262,51 @@ impl LanForm {
     }
 }
 
-const DEMOS: [(&str, u32, u32, &[Faction]); 5] = {
+/// The menu's battles, played ahead by `examples/menuscenes.rs`.
+const DEMOS: [(&str, &[Faction], &[u8]); 5] = {
     use Faction::*;
     [
-        ("crossroads", 7, 400, &[Coalition, Russia, Uk, Korea]),
-        ("starfall", 11, 380, &[Coalition, Meridian, Ashfall, Russia, Uk]),
-        ("whiteout", 5, 400, &[Russia, Coalition, Korea, Uk]),
-        ("atoll", 3, 380, &[Meridian, Coalition, Russia, Korea]),
-        ("slagworks", 9, 400, &[Uk, Russia, Meridian, Coalition]),
+        ("crossroads", &[Coalition, Russia, Uk, Korea], include_bytes!("../assets/menu/crossroads.json.gz")),
+        ("starfall", &[Coalition, Meridian, Ashfall, Russia, Uk], include_bytes!("../assets/menu/starfall.json.gz")),
+        ("whiteout", &[Russia, Coalition, Korea, Uk], include_bytes!("../assets/menu/whiteout.json.gz")),
+        ("atoll", &[Meridian, Coalition, Russia, Korea], include_bytes!("../assets/menu/atoll.json.gz")),
+        ("slagworks", &[Uk, Russia, Meridian, Coalition], include_bytes!("../assets/menu/slagworks.json.gz")),
     ]
 };
 
+/// One of them, still readable by this version's rules.
+fn ahead(gz: &[u8], players: usize) -> Option<faultline_core::Game> {
+    let mut json = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(gz), &mut json).ok()?;
+    let g: faultline_core::Game = serde_json::from_slice(&json).ok()?;
+    let known = g.entities.values().all(|e| e.catalog_id.is_none() || cat::def_of(e).is_some());
+    (known && g.players.len() == players).then_some(g)
+}
+
 /// A bot battle for the menu backdrop (the browser menu shows one too).
 pub fn demo_match() -> Option<Match> {
-    // Matches picked by eye: which map, seed and nations, and how far in.
     let pick = std::env::var("FL_DEMO").ok().and_then(|v| v.parse().ok()).unwrap_or(seed_now() as usize) % DEMOS.len();
-    let (map, seed, secs, sides) = DEMOS[pick];
+    let (map, sides, gz) = DEMOS[pick];
     let mut s = Setup::new(map);
-    s.seed = seed;
-    for (sl, f) in s.slots.iter_mut().zip(sides.iter().cycle()) {
+    for (sl, f) in s.slots.iter_mut().zip(sides) {
         sl.kind = SlotKind::Ai(2);
         sl.faction = Some(*f);
     }
     let mut m = crate::start_match(&s, true).ok()?;
     m.spectate = true;
-    // Start with the bases built and the first fights on.
     if let crate::Source::Local(g) = &mut m.src {
-        for _ in 0..30 * secs {
-            for i in 0..g.players.len() {
-                g.ai_step(i, 2).ok();
+        if let Some(ready) = ahead(gz, g.players.len()) {
+            **g = ready;
+        } else {
+            // From before a change to the rules: a short run-up instead.
+            for _ in 0..30 * 90 {
+                for i in 0..g.players.len() {
+                    g.ai_step(i, 2).ok();
+                }
+                g.step();
             }
-            g.step();
+            g.drain_events();
         }
-        g.drain_events();
     }
     Some(m)
 }
