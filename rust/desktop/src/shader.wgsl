@@ -1977,7 +1977,7 @@ const FAN = 0.3;
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
     alb = mix(alb, dirt_c, burnt * (0.12 + 0.3 * n.r * n.r));
-    var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
+    var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI + i.glow * 0.45) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
     let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
     lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * mix(smoothstep(0.34, 0.1, rl), smoothstep(0.85, 0.4, rr), burnt)) * 0.3;

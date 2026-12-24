@@ -175,8 +175,8 @@ struct Look {
     w: (f32, f32),
     life: f32,
 }
-const MISSILE: Look = Look { c: [0.86, 0.85, 0.83], a: 0.85, w: (0.55, 3.0), life: 2.3 };
-const ROCKET: Look = Look { c: [0.80, 0.77, 0.72], a: 0.95, w: (1.1, 6.0), life: 4.0 };
+const MISSILE: Look = Look { c: [0.86, 0.85, 0.83], a: 0.85, w: (0.5, 2.6), life: 4.6 };
+const ROCKET: Look = Look { c: [0.80, 0.77, 0.72], a: 0.95, w: (1.0, 5.4), life: 6.5 };
 const VAPOUR: Look = Look { c: [0.97, 0.98, 1.0], a: 0.4, w: (0.10, 0.5), life: 0.9 };
 const SHELL: Look = Look { c: [0.80, 0.79, 0.78], a: 0.4, w: (0.16, 0.6), life: 1.3 };
 const SOOT: Look = Look { c: [0.13, 0.12, 0.115], a: 0.85, w: (0.4, 2.0), life: 1.4 };
@@ -443,7 +443,7 @@ impl Fx {
         self.emit(Kind::Beam, (a + b) * 0.5, b - a, life, w, w * 0.5, c, alpha, 0.0, 0.0);
     }
     fn scorch(&mut self, p: Vec3, size: f32) {
-        self.scorch_for(p, size, 180.0);
+        self.scorch_for(p, size, 600.0);
     }
     pub(crate) fn scorch_for(&mut self, p: Vec3, size: f32, life: f32) {
         // Keep persistent battle scars capped so long matches stay fast.
@@ -879,11 +879,16 @@ impl Fx {
         match c {
             Cue::Muzzle(v) => self.muzzle(v),
             Cue::Soot(p, s) => {
+                // A small shell leaves a grey puff, a big fire brown-black smoke
+                // that hangs, drawn in and clear of the ground.
+                let big = ((s - 1.6) / 1.8).clamp(0.0, 1.0);
+                let c = mix([0.40, 0.375, 0.35], [0.20, 0.165, 0.135], big);
+                let stay = 1.7 * big * (1.3 - self.load()).clamp(0.0, 1.0);
                 for k in 0..2 {
-                    let v = Vec3::Y * self.rnd(1.6, 2.7) + self.out() * 0.7;
-                    let (l, s1) = (self.rnd(0.9, 1.6) + s * 0.45, s * self.rnd(1.7, 2.3));
-                    let o = self.any() * s * 0.35 + Vec3::Y * k as f32 * s * 0.35;
-                    self.put(Kind::Smoke, p + o, v, l, s * 1.5, s1 * 1.25, [0.40, 0.375, 0.35], (0.26 + s * 0.08).min(0.6), 0.2, 0.7, 0.8);
+                    let v = Vec3::Y * (self.rnd(1.6, 2.7) + big) + self.out() * 0.7;
+                    let (l, s1) = (self.rnd(0.9, 1.6) + s * 0.45 + stay, s * self.rnd(1.7, 2.3) * (1.0 - 0.12 * big));
+                    let o = self.any() * s * 0.35 + Vec3::Y * (k as f32 * 0.35 + 0.3 * big) * s;
+                    self.put(Kind::Smoke, p + o, v, l, s * 1.5, s1 * 1.25, c, (0.26 + s * 0.08).min(0.6) + 0.22 * big, 0.2, 0.7, 0.8 + 0.3 * big);
                 }
             }
             Cue::Cook(p, s) => {
@@ -923,10 +928,16 @@ impl Fx {
             return;
         }
         self.he(p, size, 3);
-        // Pieces that burn as they fly.
+        if size > 3.0 {
+            // Its charges go up through the hatches.
+            let d = (Vec3::Y + self.any() * 0.18).normalize();
+            self.jet(p + Vec3::Y * 0.8, d, size * 2.3, size * 0.75, 0.55, 1.3);
+        }
+        // Wheels, doors and plates that burn as they fly.
         for _ in 0..self.few(p, 3.0) {
-            let v = self.out() * self.rnd(5.0, 10.0) + Vec3::Y * self.rnd(8.0, 14.0);
-            self.put(Kind::Chunk, p + Vec3::Y, v, 2.4, 0.3, 0.3, [0.15, 0.14, 0.135], 1.0, -15.0, 0.1, 2.0);
+            let v = self.out() * self.rnd(4.0, 8.0) + Vec3::Y * self.rnd(8.0, 13.0);
+            let s = self.rnd(0.24, 0.42);
+            self.put(Kind::Chunk, p + Vec3::Y, v, 6.0, s, s, [0.15, 0.14, 0.135], 1.0, -15.0, 0.1, 2.0);
         }
         // Its ammunition cooks off.
         let mut at = 0.35;
@@ -941,7 +952,7 @@ impl Fx {
         if self.wrecks.len() >= MAX_WRECKS {
             self.wrecks.remove(0);
         }
-        let toss = (self.rnd(0.0, 1.0) < 0.45).then(|| (Vec3::ZERO, self.out() * self.rnd(1.6, 3.6) + Vec3::Y * self.rnd(7.0, 11.0), 0.0));
+        let toss = (self.rnd(0.0, 1.0) < 0.55).then(|| (Vec3::ZERO, self.out() * self.rnd(1.6, 3.6) + Vec3::Y * self.rnd(7.0, 11.0), 0.0));
         self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, sea: None, scrap: false, fall: 0.0, vy: 0.0, toss, seed: self.rnd(0.0, 0.99) });
     }
 
@@ -1425,7 +1436,7 @@ impl Fx {
         // Lumps still on fire draw a line of smoke behind them.
         for i in 0..self.parts.len() {
             let p = self.parts[i];
-            if p.kind == Kind::Chunk && p.x > 1.0 && p.lift != 0.0 {
+            if p.kind == Kind::Chunk && p.x > 1.0 && p.lift != 0.0 && p.age < 2.4 {
                 self.lay(1 << 40 | (p.seed * 1e9) as u64, p.p, SOOT);
             }
         }
@@ -1550,6 +1561,8 @@ impl Fx {
                     *o += *v * dt;
                     *a += dt * 5.5;
                     let gy = ground(w.p + *o) - w.p.y;
+                    let q = w.p + *o + Vec3::Y * 1.2;
+                    self.lay(4 << 40 | (w.seed * 1e9) as u64, q, SOOT);
                     if v.y < 0.0 && o.y < gy - 0.9 {
                         // Lies on its roof or its side.
                         (*v, o.y, *a) = (Vec3::ZERO, gy - 0.9, if w.seed > 0.5 { 2.7 } else { 0.35 });
