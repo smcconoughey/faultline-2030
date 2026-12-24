@@ -754,6 +754,37 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let ph = dot(p, d) * k - t * speed * k;
   return vec3(d * cos(ph), sin(ph));
 }
+// Fires and flashes on open water. After dark they stand on the ripples in a
+// broad broken glitter, and `k` is where the chop catches them.
+fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
+  let alb = vec3(0.04, 0.07, 0.09);
+  var c = lamp_light(wp, n, v, alb, vec3(0.04), 0.14);
+  let cnt = min(u32(g.light_n.x), 32u);
+  let night = g.fine.y;
+  let a2 = mix(0.0004, 0.012, night);
+  let body = (alb + night * vec3(0.10, 0.11, 0.115) * smoothstep(0.30, 0.66, k)) / PI;
+  let ndv = max(dot(n, v), 1e-3);
+  var acc = vec3(0.0);
+  for (var i = 0u; i < cnt; i++) {
+    let to_l = g.lights[i].xyz - wp;
+    let d2 = dot(to_l, to_l);
+    let r2 = g.lights[i].w * g.lights[i].w;
+    if (d2 >= r2) {
+      continue;
+    }
+    let l = to_l / sqrt(max(d2, 1e-4));
+    let ndl = max(dot(n, l), 0.0);
+    let win = max(1.0 - d2 * d2 / (r2 * r2), 0.0);
+    let h = normalize(l + v);
+    let ndh = max(dot(n, h), 0.0);
+    let dd = ndh * ndh * (a2 - 1.0) + 1.0;
+    let fr = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    let shine = fr * a2 / (PI * dd * dd) * 0.21 / (ndl * ndv + 0.05);
+    acc += g.light_col[i].rgb * (win * win / (d2 * 0.085 + 1.0) * ndl) * (body + shine);
+  }
+  return c + acc / (1.0 + 0.4 * night * max(acc.r, max(acc.g, acc.b)));
+}
+
 @fragment fn fs_water(i: WV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let p = wp.xz;
@@ -857,7 +888,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let glint = fleck * path * smoothstep(0.2, 0.09, length(fwidth(p)));
   let spec = pow(rs, 60.0) * 1.1 + pow(rs, 500.0) * 6.0 + glint * smoothstep(0.5, 0.72, big.b) * 1.3 * mix(0.6, 1.0, sea) * deep_k * smoothstep(200.0, 90.0, i.w.w);
   col += g.sun_col.rgb * mix(0.42, 0.07, g.fine.y) * spec * cl;
-  col += point_lights(wp, n, vd, vec3(0.04, 0.07, 0.09), 0.14, 0.0);
+  col += sea_lights(wp, n, vd, c1.g * 0.5 + c2.g * 0.5);
   if (g.fine.y > 0.0) {
     // City lights stand on the water in long broken streaks.
     let away = normalize(p - g.eye.xz);

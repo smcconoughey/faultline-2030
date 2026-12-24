@@ -7,8 +7,12 @@
 use crate::weather::Cover;
 use faultline_core::DamageKind;
 use glam::{Mat4, Vec3};
+use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::Arc;
+
+mod sea;
+pub use sea::Form;
 
 /// One particle as the GPU draws it (64 bytes).
 #[repr(C)]
@@ -66,6 +70,8 @@ pub(crate) enum Kind {
     Chunk,
     /// Dust racing out over the ground.
     Skirt,
+    /// A column of water: its lean and height in the velocity; it stays put.
+    Plume,
 }
 
 #[derive(Clone, Copy)]
@@ -127,6 +133,8 @@ pub struct Volley {
     pub round: u32,
     /// Fired from where the player cannot see: nothing may lead back there.
     pub dark: bool,
+    /// A ship it is aimed at, and the spot in her own axes.
+    pub ship: Option<(u32, Vec3)>,
 }
 
 /// A shot in flight.
@@ -222,8 +230,8 @@ pub struct Wreck {
     pub model: Option<String>,
     /// Turret knocked askew, radians.
     pub skew: f32,
-    /// A ship: it settles and goes under.
-    pub ship: bool,
+    /// On water: how it goes under.
+    sea: Option<sea::Sinking>,
     /// A salvageable scrap wreck lay here (so it goes when that is stripped).
     pub scrap: bool,
     /// Height it still has to fall (shot out of the air), and how fast.
@@ -247,7 +255,7 @@ impl Wreck {
     }
     /// How much it is still on the move, 0-1, for the upscaler.
     pub fn moving(&self) -> f32 {
-        if self.fall > 0.0 || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) { 0.8 } else { 0.0 }
+        if self.fall > 0.0 || self.sea.is_some() || self.toss.is_some_and(|t| t.1 != Vec3::ZERO) { 0.8 } else { 0.0 }
     }
     /// How it hangs while it falls out of the sky.
     pub fn tumble(&self) -> (f32, f32, f32) {
@@ -267,6 +275,7 @@ pub struct Fx {
     shots: Vec<Shot>,
     wrecks: Vec<Wreck>,
     burns: Vec<Burn>,
+    hulls: HashMap<u32, sea::Hull>,
     trails: Vec<Trail>,
     later: Vec<(f32, Cue)>,
     /// Drawn this frame only: what aircraft trail behind them.
@@ -326,7 +335,7 @@ impl Fx {
     #[allow(clippy::too_many_arguments)]
     fn put(&mut self, kind: Kind, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, c: [f32; 3], a: f32, lift: f32, drag: f32, x: f32) {
         // The big pictures always get in.
-        if self.parts.len() >= MAX + if matches!(kind, Kind::Blast | Kind::Earth) { 200 } else { 0 } {
+        if self.parts.len() >= MAX + if matches!(kind, Kind::Blast | Kind::Earth | Kind::Plume) { 200 } else { 0 } {
             return;
         }
         let add = matches!(kind, Kind::Glow | Kind::Streak | Kind::Beam);
@@ -442,7 +451,7 @@ impl Fx {
         let soil = self.soil.unwrap_or([0.55, 0.47, 0.36]);
         let Some(w) = &self.world else { return (Land::Soil, soil) };
         let h = w.height(p.x, p.z);
-        if h <= 0.0 && p.y < 1.0 {
+        if h <= 0.0 && p.y < 1.0 && !self.iced() {
             (Land::Water, self.spray())
         } else if p.y > h.max(0.0) + 1.3 || crate::dressing::paved(w, p.x, p.z) {
             (Land::Paved, [0.68, 0.655, 0.615])
@@ -454,6 +463,11 @@ impl Fx {
                 _ => (Land::Soil, soil),
             }
         }
+    }
+
+    /// Lakes on this map are frozen over.
+    pub(crate) fn iced(&self) -> bool {
+        self.world.as_ref().is_some_and(|w| w.info["bio"]["ice"].as_bool() == Some(true))
     }
 
     /* ---------- weapons ---------- */
@@ -552,6 +566,9 @@ impl Fx {
                 self.jet(p, d, 2.7 * s, 1.35 * s, 0.075, 1.25);
                 self.star(p + d * 0.3, 1.7 * s, 0.06, [1.0, 0.66, 0.3]);
                 self.smoke(p + d * 1.0, d * 3.0 + Vec3::Y * 0.4, 1.2, 1.1, 3.0, [0.8, 0.78, 0.74], 0.3, 0.3, 2.0);
+                if land == Land::Water {
+                    self.ground_glow(Vec3::new(p.x + d.x * 2.0, 0.0, p.z + d.z * 2.0), 2.4, 0.08);
+                }
             }
             D::Cannon | D::Arty => {
                 let big = if v.kind == D::Arty { 1.5 } else { 1.0 };
@@ -578,7 +595,7 @@ impl Fx {
                         _ => (0.85, 1.0),
                     };
                     self.skirt(q, 1.3 * big, 4.8 * big * k, 0.9 * big, a * 0.8, dust);
-                    self.ground_glow(q, 3.0 * big, 0.12);
+                    self.ground_glow(q, if land == Land::Water { 4.4 } else { 3.0 } * big, 0.12);
                     for k in [-1.0, 1.0] {
                         let v = (side * k + d * self.rnd(0.1, 0.9)) * self.rnd(3.0, 5.0) + Vec3::Y * 0.5;
                         let l = self.rnd(0.8, 1.3) * big;
@@ -604,6 +621,9 @@ impl Fx {
                 if near {
                     let q = Vec3::new(p.x, v.feet.y, p.z) - flat(d) * 2.0 * s;
                     self.skirt(q, 0.8 * s, 3.0 * s, 1.1, 0.5, dust);
+                    if land == Land::Water {
+                        self.ground_glow(q, 3.6 * s, 0.24);
+                    }
                 }
             }
             _ => {}
@@ -622,7 +642,11 @@ impl Fx {
                 _ => 1.25,
             });
         }
-        let (land, dust) = self.land(p);
+        let aboard = self.ship_under(p);
+        if let Some(id) = aboard.filter(|_| !matches!(kind, D::Bullet | D::None | D::Autocannon | D::Sam | D::Emp | D::Laser)) {
+            return self.holed(id, &v, p, d);
+        }
+        let (land, dust) = if aboard.is_some() { (Land::Paved, [0.6, 0.59, 0.57]) } else { self.land(p) };
         let up = (back * 0.5 + Vec3::Y).normalize();
         match kind {
             D::Bullet | D::None | D::Autocannon => {
@@ -645,7 +669,7 @@ impl Fx {
                         self.emit(Kind::Earth, q, Vec3::ZERO, 0.5 * s.sqrt(), 1.5 * s, 1.7 * s, mul(dust, 0.9), 0.85, 0.0, 0.0);
                     }
                 }
-                if auto {
+                if auto && land != Land::Water {
                     // Small explosive shells.
                     self.fire(p + up * 0.2, up * 0.8, 0.26, 0.9, 1.9, 1.15, 0.6, 1.0);
                     self.star(p + up * 0.2, 1.5, 0.06, [1.0, 0.72, 0.4]);
@@ -676,12 +700,11 @@ impl Fx {
                     self.chunks(p + back * 0.4, 7.0, 8.0, 0.1, 0.26, [0.52, 0.49, 0.45], 0.0);
                     self.shower(p, back, 5.0, 14.0, 0.9);
                 }
-                _ if land == Land::Water => self.splash(p, 2.0),
                 _ => self.fountain(p, 1.9, 0.5, land, dust),
             },
             D::Missile | D::Charge if v.splash <= 1.8 => {
-                if v.hit == Hit::Ground && land == Land::Water {
-                    return self.splash(p, 2.2);
+                if land == Land::Water {
+                    return self.fountain(p, 2.2, 1.0, land, dust);
                 }
                 // A shaped charge: a ball of fire, and a jet straight through.
                 self.star(p, 5.4, 0.1, [1.0, 0.8, 0.5]);
@@ -717,6 +740,11 @@ impl Fx {
     /// of a charge it carries.
     fn fountain(&mut self, p: Vec3, s: f32, boom: f32, land: Land, dust: [f32; 3]) {
         if land == Land::Water {
+            if boom > 0.7 {
+                return self.sea_burst(p, s * 0.9, 0);
+            }
+            self.star(p + Vec3::Y * 0.3, s * 1.2, 0.08, [1.0, 0.8, 0.5]);
+            self.ground_glow(p, s, 0.16);
             return self.splash(p, s);
         }
         let dirt = match land {
@@ -760,18 +788,16 @@ impl Fx {
     /// Ground high-explosive blast of size `s`; `metal` throws wreckage.
     pub fn he(&mut self, p: Vec3, s: f32, metal: usize) {
         let (land, dust) = self.land(p);
-        let wet = land == Land::Water;
+        if land == Land::Water {
+            return self.sea_burst(p, s, metal);
+        }
         self.star(p + Vec3::Y * s * 0.3, s * 2.3, 0.1, [1.0, 0.82, 0.52]);
         self.ground_glow(p, s * 1.1, 0.4);
         let life = 0.85 + s * 0.1;
         self.emit(Kind::Blast, p, Vec3::ZERO, life, s * 2.5, s * 2.8, [1.08, 0.0, 0.0], 1.0, 0.0, 0.0);
         self.later.push((life * 0.42, Cue::Soot(p + Vec3::Y * s * 0.45, s * 1.05)));
-        if wet {
-            self.splash(p, s);
-        } else {
-            self.emit(Kind::Earth, p, Vec3::ZERO, 0.8 + s * 0.1, s * 2.7, s * 3.0, mul(dust, 0.78), 0.95, 0.0, 0.0);
-            self.scorch(p, s * 2.5);
-        }
+        self.emit(Kind::Earth, p, Vec3::ZERO, 0.8 + s * 0.1, s * 2.7, s * 3.0, mul(dust, 0.78), 0.95, 0.0, 0.0);
+        self.scorch(p, s * 2.5);
         self.skirt(p, s * 0.8, s * 2.6, 1.2 + s * 0.14, if land == Land::Paved { 0.6 } else { 0.8 }, dust);
         if s > 3.5 {
             let dim = self.dim();
@@ -780,7 +806,7 @@ impl Fx {
         self.shower(p + Vec3::Y * 0.4, Vec3::Y, s * 3.0, 11.0 + s, 1.1);
         if metal > 0 {
             self.chunks(p + Vec3::Y * 0.6, metal as f32 * 2.6, 11.0, 0.7, 0.26, [0.16, 0.15, 0.145], 0.9);
-        } else if !wet {
+        } else {
             self.chunks(p + Vec3::Y * 0.3, s * 1.8, 8.0 + s, 0.6, 0.1 + s * 0.03, mul(dust, 0.55), 0.0);
         }
     }
@@ -791,23 +817,6 @@ impl Fx {
     }
     fn spray(&self) -> [f32; 3] {
         if self.night { [0.52, 0.57, 0.62] } else { [0.93, 0.96, 0.98] }
-    }
-
-    /// A shell or bullet hitting open water: a white plume.
-    fn splash(&mut self, p: Vec3, size: f32) {
-        let (dim, spray) = (self.dim(), self.spray());
-        let s = size.clamp(0.35, 6.0);
-        let p = Vec3::new(p.x, p.y.min(0.1), p.z);
-        self.emit(Kind::Earth, p, Vec3::ZERO, 0.75 + s * 0.16, s * 2.6, s * 3.1, spray, 0.95, 0.0, 0.0);
-        self.emit(Kind::Ring, p + Vec3::Y * 0.12, Vec3::ZERO, 1.2 + s * 0.2, s * 0.6, s * 3.6, [0.95, 0.98, 1.0].map(|c| c * dim), 0.5, 0.0, 0.0);
-        if s > 1.0 {
-            self.skirt(p, s * 0.5, s * 1.7, 1.0 + s * 0.15, 0.6, spray);
-            for _ in 0..2 {
-                let v = Vec3::Y * self.rnd(2.0, 4.0) * s.sqrt() + self.any() * 0.6;
-                let l = self.rnd(1.0, 1.8);
-                self.smoke(p + Vec3::Y * s * 0.5, v, l, s * 0.7, s * 1.7, spray, 0.4, -4.0, 1.4);
-            }
-        }
     }
 
     /// A beam weapon: a thin white core in a blue haze, and what it burns.
@@ -890,7 +899,7 @@ impl Fx {
 
     /// Something destroyed.
     #[allow(clippy::too_many_arguments)]
-    pub fn died(&mut self, p: Vec3, building: bool, infantry: bool, size: f32, rot: f32, model: Option<String>, ship: bool) {
+    pub fn died(&mut self, p: Vec3, building: bool, infantry: bool, size: f32, rot: f32, model: Option<String>) {
         if infantry {
             // The body falls (gait.rs); its dust comes up when it lands.
             return;
@@ -930,8 +939,8 @@ impl Fx {
         if self.wrecks.len() >= MAX_WRECKS {
             self.wrecks.remove(0);
         }
-        let toss = (!ship && self.rnd(0.0, 1.0) < 0.45).then(|| (Vec3::ZERO, self.out() * self.rnd(1.6, 3.6) + Vec3::Y * self.rnd(7.0, 11.0), 0.0));
-        self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, ship, scrap: false, fall: 0.0, vy: 0.0, toss, seed: self.rnd(0.0, 0.99) });
+        let toss = (self.rnd(0.0, 1.0) < 0.45).then(|| (Vec3::ZERO, self.out() * self.rnd(1.6, 3.6) + Vec3::Y * self.rnd(7.0, 11.0), 0.0));
+        self.wrecks.push(Wreck { r: size * 0.65, p, rot, age: 0.0, model, skew, sea: None, scrap: false, fall: 0.0, vy: 0.0, toss, seed: self.rnd(0.0, 0.99) });
     }
 
     /// A body hits the ground.
@@ -1231,7 +1240,7 @@ impl Fx {
     }
     /// A round landing that was not seen leaving.
     pub fn landed(&mut self, p: Vec3, kind: DamageKind, splash: f32) {
-        self.impact(Volley { from: p + Vec3::Y, feet: p, to: p, kind, splash, inf: false, hit: Hit::Ground, tracer: [1.0; 3], flight: 0.0, round: 0, dark: false }, -Vec3::Y);
+        self.impact(Volley { from: p + Vec3::Y, feet: p, to: p, kind, splash, inf: false, hit: Hit::Ground, tracer: [1.0; 3], flight: 0.0, round: 0, dark: false, ship: None }, -Vec3::Y);
     }
     /// A power's bomb or a saboteur's charge.
     pub fn blast(&mut self, p: Vec3, r: f32) {
@@ -1355,9 +1364,12 @@ impl Fx {
         }
         self.fly(dt, &ground);
         // Particles.
+        let iced = self.iced();
+        let sea = self.world.clone().filter(|_| !iced);
+        let mut fell = Vec::new();
         for p in &mut self.parts {
             p.age += dt;
-            if matches!(p.kind, Kind::Beam | Kind::Jet) {
+            if matches!(p.kind, Kind::Beam | Kind::Jet | Kind::Plume) {
                 continue;
             }
             let hold = (1.0 - p.drag * dt).max(0.0);
@@ -1387,6 +1399,10 @@ impl Fx {
                             p.v = Vec3::ZERO;
                             p.lift = 0.0;
                         }
+                        Kind::Chunk if gy < 0.1 && sea.as_ref().is_some_and(|w| w.height(p.p.x, p.p.z) < 0.0) => {
+                            p.age = p.life;
+                            fell.push((p.p, p.s0));
+                        }
                         Kind::Chunk => {
                             p.v = Vec3::new(p.v.x * 0.45, p.v.y * 1.6, p.v.z * 0.45);
                             if p.v.length_squared() < 0.6 {
@@ -1400,6 +1416,10 @@ impl Fx {
             }
         }
         self.parts.retain(|p| p.age < p.life);
+        for (p, s) in fell {
+            self.splash(p, (s * 2.6).min(0.9));
+        }
+        self.hulls.retain(|_, h| h.fresh(self.time));
         // Lumps still on fire draw a line of smoke behind them.
         for i in 0..self.parts.len() {
             let p = self.parts[i];
@@ -1435,6 +1455,10 @@ impl Fx {
         use DamageKind as D;
         let mut shots = std::mem::take(&mut self.shots);
         for s in &mut shots {
+            if let Some(q) = s.v.ship.filter(|_| s.v.round == 0).and_then(|(id, q)| self.spot(id, q)) {
+                // She sails on while it is on its way.
+                s.v.to = q;
+            }
             let was = s.at(s.t);
             s.t += dt;
             if s.t <= 0.0 {
@@ -1503,9 +1527,6 @@ impl Fx {
         let mut wrecks = std::mem::take(&mut self.wrecks);
         for w in &mut wrecks {
             w.age += dt;
-            if w.ship {
-                w.p.y -= dt * 0.12;
-            }
             if w.fall > 0.0 {
                 // Shot out of the air: down it comes, burning.
                 w.vy += 11.0 * dt;
@@ -1514,7 +1535,11 @@ impl Fx {
                 self.lay(2 << 40 | (w.seed * 1e9) as u64, q, Look { w: (1.2, 3.8), life: 2.6, a: 0.8, ..SOOT });
                 if w.fall <= 0.0 {
                     w.fall = 0.0;
-                    self.he(w.p, 3.6, 3);
+                    if self.at_sea(w.p) {
+                        self.ditch(w);
+                    } else {
+                        self.he(w.p, 3.6, 3);
+                    }
                 }
             }
             if let Some((o, v, a)) = &mut w.toss {
@@ -1532,15 +1557,15 @@ impl Fx {
                     }
                 }
             }
-            if w.age < 14.0 && w.fall <= 0.0 && self.rnd(0.0, 1.0) < dt * 5.0 && (w.p - self.eye).length() < 130.0 {
+            if w.age < 14.0 && w.fall <= 0.0 && w.sea.is_none() && self.rnd(0.0, 1.0) < dt * 5.0 && (w.p - self.eye).length() < 130.0 {
                 // Embers going up.
                 let v = Vec3::new(self.rnd(-0.8, 0.8), self.rnd(2.5, 5.0), self.rnd(-0.8, 0.8)) + WIND;
                 let l = self.rnd(0.6, 1.4);
                 self.emit(Kind::Streak, w.p + self.any() * 0.8 + Vec3::Y * 1.4, v, l, 0.05, 0.03, [1.5, 0.7, 0.2], 0.9, 1.0, 0.3);
             }
         }
-        // Hulls stay; sunk ships go once under.
-        wrecks.retain(|w| !w.ship || w.p.y > -4.0);
+        // Hulls stay, but for those the sea takes.
+        wrecks.retain_mut(|w| self.drown(w, dt));
         self.wrecks = wrecks;
     }
 
@@ -1562,7 +1587,7 @@ impl Fx {
             if out.len() >= 16 {
                 break;
             }
-            if w.age < 26.0 && w.fall <= 0.0 && vis(w.p.x, w.p.z) {
+            if w.age < 26.0 && w.fall <= 0.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
                 let fade = (1.0 - ((w.age - 18.0) / 8.0).max(0.0)).clamp(0.0, 1.0);
                 if fade > 0.05 {
                     out.push([w.p.x, w.p.y + 0.6, w.p.z, 2.6 * fade]);
@@ -1627,9 +1652,14 @@ impl Fx {
         // Fires: warm flickering amber light onto snow, roads & hulls.
         let flick = |idx: usize| 0.82 + 0.18 * (time * 13.7 + idx as f32 * 2.3).sin() + 0.10 * (time * 23.1 + idx as f32 * 5.1).cos();
         for (idx, w) in self.wrecks.iter().enumerate() {
-            if w.age < 26.0 && vis(w.p.x, w.p.z) {
+            if w.age < 26.0 && w.sea.is_none() && vis(w.p.x, w.p.z) {
                 let fade = (1.0 - ((w.age - 16.0) / 10.0).max(0.0)).clamp(0.0, 1.0);
                 push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], 10.5 * fade * flick(idx));
+            }
+        }
+        for (idx, (p, k)) in self.deck_lights().into_iter().enumerate() {
+            if vis(p.x, p.z) {
+                push_merge(&mut out, p + Vec3::Y * 1.2, 17.0, [1.0, 0.36, 0.06], 11.0 * k.min(1.2) * flick(idx + 3));
             }
         }
         for (idx, b) in self.burns.iter().enumerate() {
@@ -1715,7 +1745,7 @@ impl Fx {
         let mut out = Vec::with_capacity(self.parts.len() + 200);
         for p in &self.parts {
             let t = (p.age / p.life).clamp(0.0, 1.0);
-            if !self.shown(p.p, p.s0.max(p.s1) + p.v.length() * if matches!(p.kind, Kind::Beam | Kind::Jet) { 1.0 } else { 0.0 }) || !p.open && !vis(p.p.x, p.p.z) {
+            if !self.shown(p.p, p.s0.max(p.s1) + p.v.length() * if matches!(p.kind, Kind::Beam | Kind::Jet | Kind::Plume) { 1.0 } else { 0.0 }) || !p.open && !vis(p.p.x, p.p.z) {
                 continue;
             }
             out.push(p.sprite(t));
@@ -1742,7 +1772,7 @@ impl Fx {
             }
         }
         for w in &self.wrecks {
-            if w.age < 34.0 && self.shown(w.p, 16.0) && vis(w.p.x, w.p.z) {
+            if w.age < 34.0 && w.sea.is_none() && self.shown(w.p, 16.0) && vis(w.p.x, w.p.z) {
                 let fire = (w.age * 2.0).min(1.0) * (1.0 - (w.age - 11.0) / 9.0).clamp(0.0, 1.0);
                 let smoke = 0.62 * ((w.age - 0.6) * 0.6).clamp(0.0, 1.0) * (1.0 - (w.age - 14.0) / 12.0).clamp(0.0, 1.0);
                 let p = w.p + Vec3::Y * (0.7 + w.fall);
@@ -1852,6 +1882,8 @@ impl P {
                 let s = p.s0 + (p.s1 - p.s0) * e;
                 Sprite { pos: at(s), col: [r, g, b, p.a * (t / 0.05).min(1.0) * (1.0 - t).powf(1.3)], axis: kind(20.0), side: [p.x * (0.4 + e), if p.x < 0.0 { -0.6 } else { e }, e * 1.2 + if p.x > 0.0 { p.age } else { 0.0 }, seed + open] }
             }
+            // Leaning over as it falls back.
+            Kind::Plume => Sprite { pos: at(size), col: over(p.a), axis: [p.v.x * t, p.v.y, p.v.z * t, 16.0], side: [0.0, t, 1.0, seed + open] },
             Kind::Shock => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t * t)], axis: kind(11.0), side: [turn, t, 0.0, seed + open] },
             Kind::Dome => Sprite { pos: at(grown), col: [r, g, b, p.a * (1.0 - t)], axis: kind(12.0), side: [0.0, t, 0.0, seed + open] },
             Kind::Glow | Kind::Ring => {
@@ -1927,7 +1959,7 @@ pub mod dev {
             let to = |k: f32| Vec3::new(x + d.x * k, ground(x + d.x * k, z + d.z * k), z + d.z * k);
             let mut shot = |k: f32, kind, splash, inf, h, th, air: bool, flight, round| {
                 let hit = if air { Hit::Air } else if th > 0.3 { Hit::Armour } else { Hit::Ground };
-                fx.fired(Volley { from: p + Vec3::Y * h + d * if inf { 0.6 } else { 3.2 }, feet: p, to: to(k) + Vec3::Y * th, kind, splash, inf, hit, tracer: [1.6, 0.75, 0.28], flight, round, dark: false });
+                fx.fired(Volley { from: p + Vec3::Y * h + d * if inf { 0.6 } else { 3.2 }, feet: p, to: to(k) + Vec3::Y * th, kind, splash, inf, hit, tracer: [1.6, 0.75, 0.28], flight, round, dark: false, ship: None });
             };
             q.done = true;
             match q.name.as_str() {
@@ -1947,8 +1979,8 @@ pub mod dev {
                 "emp" => fx.landed(p, D::Emp, s),
                 "drone" => fx.landed(p, D::Kamikaze, s),
                 "blast" => fx.blast(p, s),
-                "tank" => fx.died(p, false, false, s, 0.6, None, false),
-                "house" => fx.died(p, true, false, s, 0.0, None, false),
+                "tank" => fx.died(p, false, false, s, 0.6, None),
+                "house" => fx.died(p, true, false, s, 0.0, None),
                 "screen" => fx.smoke_screen(p),
                 _ => {
                     // Things that go on: hurt vehicles and buildings.

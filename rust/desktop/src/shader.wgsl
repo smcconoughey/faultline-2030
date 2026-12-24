@@ -1245,8 +1245,9 @@ struct FxV {
 };
 // Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
-// shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column, 17 jet of
-// flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc, 22 headlights on the ground.
+// shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column (or
+// water thrown up), 17 jet of flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc,
+// 22 headlights on the ground.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1542,6 +1543,40 @@ fn billow(i: FxV, b: f32, n: vec4<f32>) -> f32 {
   return i.col.r * mix(1.0, fold, own) + big * (0.55 + 0.9 * i.col.r);
 }
 
+// Water thrown up by a hit. What is at some height now left the surface at the
+// one speed that brings it there, so it shoots up, hangs, and falls back in
+// strands, out of a low bank of mist.
+fn plume(i: FxV) -> vec4<f32> {
+  let x = i.uv.x;
+  let y = max((i.uv.y * 0.5 + 0.47) / 0.97, 0.0);
+  let seed = i.fxm.w;
+  let t = 0.96 * pow(max(i.fxm.y, 0.02), 0.8);
+  let v = y / (4.0 * t) + t;
+  let a = x / ((0.26 + 0.60 * pow(t, 0.6)) * (0.72 + 0.42 * y));
+  let mip = max(i.book.z - 0.5, 0.0);
+  let f = textureSampleLevel(t_noise, s_rep, vec2(a * 0.21 + seed * 7.3, seed * 3.1 + v * 0.04), mip).g;
+  let f2 = textureSampleLevel(t_noise, s_rep, vec2(a * 0.55 + seed * 3.3, seed * 5.1 + v * 0.10), mip).r;
+  let n = textureSampleLevel(t_noise, s_rep, vec2(a * 0.30 + seed * 5.7, v * 0.30 + seed * 2.9), mip);
+  let m = textureSampleLevel(t_noise, s_rep, vec2(x * 0.55 + seed * 1.7, y * 0.75 - t * 0.35 + seed * 4.1), mip);
+  let high = 1.10 - 0.62 * a * a - (f - 0.3) * 0.75 - (f2 - 0.4) * 0.5;
+  let jet = smoothstep(-0.02, 0.50, high - v) * smoothstep(1.1, 0.35, abs(a)) * (0.35 + 0.85 * n.g + 0.55 * m.r) * (1.1 - 0.35 * t);
+  let q = vec2(x / (0.30 + 0.62 * sqrt(t)), y / (0.10 + 0.17 * sqrt(t)));
+  let mist = max(1.0 - dot(q, q), 0.0) * (0.3 + 1.2 * m.g) * (1.15 - 0.7 * t);
+  let d = max(jet, mist) + 0.25 * min(jet, mist);
+  let wear = 0.05 + 0.18 * t;
+  let al = smoothstep(wear, wear + 0.62, d) * smoothstep(-0.01, 0.10, y + (m.b - 0.5) * 0.1) * smoothstep(1.0, 0.62, i.fxm.y) * smoothstep(1.0, 0.86, abs(x));
+  let k = min(i.col.a * al, 1.0);
+  if (k < 0.004) {
+    discard;
+  }
+  let alb = srgb_dec(clamp(i.col.rgb / max(i.col.a, 1e-4), vec3(0.0), vec3(1.0)));
+  // The flash is under it: the foot is lit most.
+  var j = i;
+  j.glow *= 0.5 + 1.3 * exp(-y * 2.6);
+  let lit = cloud_lit(j, alb, clamp(0.38 + 0.5 * n.g + 0.2 * (1.0 - al), 0.0, 1.1), vec2(clamp(a, -1.0, 1.0) * 0.4 + (n.b - 0.5) * 0.7, 0.25), al);
+  return vec4((lit * i.fog_k + i.fog_c) * k, k);
+}
+
 // Blades too fast to see: how much of the time each spot is covered, a faint
 // streak behind every blade, and a ring where the tips are painted.
 fn rotor_disc(i: FxV) -> vec4<f32> {
@@ -1600,6 +1635,9 @@ const FAN = 0.3;
   let age = i.fxm.y;
   let rot = i.fxm.x;
 
+  if (i.kind > 15.5 && i.kind < 16.5 && i.fxm.z > 0.5) {
+    return plume(i);
+  }
   if (i.kind < 0.5 || (i.kind > 13.5 && i.kind < 14.5) || (i.kind > 15.5 && i.kind < 16.5)) {
     // Smoke, thrown earth, a standing column.
     let t = page(i);
