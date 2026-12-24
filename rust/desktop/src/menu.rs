@@ -79,22 +79,62 @@ impl Setup {
     /// The skirmish started last, if it still fits its map.
     pub fn last() -> Option<Self> {
         let mut s: Self = serde_json::from_str(&std::fs::read_to_string(Self::last_path()?).ok()?).ok()?;
-        let seats = cat::map(&s.map)?["players"].as_u64()? as usize;
-        let mut colors: Vec<usize> = s.slots.iter().map(|o| o.color).collect();
-        colors.sort_unstable();
-        colors.dedup();
-        let fits = s.slots.len() == seats
-            && colors.len() == seats
-            && colors.iter().all(|c| *c < cat::colors().len())
-            && s.slots.iter().filter(|o| o.kind == SlotKind::You).count() <= 1
-            && s.slots.iter().all(|o| o.team <= 4 && !matches!(o.kind, SlotKind::Guest | SlotKind::Ai(4..)))
-            && s.slots.iter().all(|o| o.faction.is_none_or(|f| cat::PLAYABLE.contains(&f)));
-        if !fits {
+        if !s.fits() || s.slots.iter().any(|o| o.kind == SlotKind::Guest) {
             return None;
         }
         s.seed = seed_now();
         s.error = None;
         Some(s)
+    }
+    /// Does this saved setup still fit its map and the game's lists?
+    fn fits(&self) -> bool {
+        let Some(seats) = cat::map(&self.map).and_then(|d| d["players"].as_u64()) else { return false };
+        let seats = seats as usize;
+        let mut colors: Vec<usize> = self.slots.iter().map(|o| o.color).collect();
+        colors.sort_unstable();
+        colors.dedup();
+        self.slots.len() == seats
+            && colors.len() == seats
+            && colors.iter().all(|c| *c < cat::colors().len())
+            && self.slots.iter().filter(|o| o.kind == SlotKind::You).count() <= 1
+            && self.slots.iter().all(|o| o.team <= 4 && !matches!(o.kind, SlotKind::Ai(4..)))
+            && self.slots.iter().all(|o| o.faction.is_none_or(|f| cat::PLAYABLE.contains(&f)))
+    }
+    /// A game to host for the first time: you on start 1, the rest open.
+    fn to_host(map: &str) -> Self {
+        let mut s = Self::new(map);
+        for sl in s.slots.iter_mut().skip(1) {
+            sl.kind = SlotKind::Guest;
+        }
+        s
+    }
+    /// The lobby as it stands, to open the next game the same way.
+    fn of_lobby(host: &LanHost) -> Self {
+        let mut s = Self::new(&host.map_id);
+        let mut spare: Vec<usize> = (0..cat::colors().len()).filter(|c| !host.colors().contains(&(*c as u8))).collect();
+        for (k, sl) in s.slots.iter_mut().enumerate() {
+            let at = host.seat_setups().iter().position(|o| o.start == Some(k as u8));
+            let Some(i) = at else {
+                sl.kind = SlotKind::Closed;
+                sl.color = if spare.is_empty() { 0 } else { spare.remove(0) };
+                continue;
+            };
+            let o = &host.seat_setups()[i];
+            sl.kind = match o.ai {
+                _ if i == 0 => SlotKind::You,
+                Some(l) => SlotKind::Ai(l),
+                None => SlotKind::Guest,
+            };
+            sl.faction = Some(o.faction);
+            sl.general = o.general.clone();
+            sl.team = if o.team <= 4 { o.team } else { 0 };
+            sl.color = usize::from(host.colors()[i]);
+        }
+        s.credits = host.seat_setups()[0].credits;
+        s.fog = host.rules.fog;
+        s.drops = host.rules.drops;
+        s.vp = host.rules.vp;
+        s
     }
     fn remember(&self) {
         if let (Some(p), Ok(t)) = (Self::last_path(), serde_json::to_string_pretty(self)) {
@@ -201,6 +241,12 @@ pub struct LanForm {
     /// A directory search in progress, and what it found.
     pub finding: Option<std::sync::mpsc::Receiver<Result<Vec<faultline_core::LanAdvertisement>, String>>>,
     pub online: Vec<faultline_core::LanAdvertisement>,
+    /// The map and seats of the last game hosted: the next one opens the same.
+    hosted: Option<Setup>,
+    /// Join `address` as soon as the page opens (developer hook).
+    pub join_now: bool,
+    /// Why the game could not be opened.
+    host_error: String,
     loaded: bool,
 }
 
@@ -212,6 +258,7 @@ struct LanSaved {
     hide_code: bool,
     list_online: bool,
     no_router: bool,
+    hosted: Option<Setup>,
 }
 
 /// A match service everyone uses when they haven't set their own (see
@@ -246,6 +293,7 @@ impl LanForm {
         self.show_code = !saved.hide_code;
         self.list_online = saved.list_online;
         self.open_router = !saved.no_router;
+        self.hosted = saved.hosted.filter(Setup::fits);
         if cfg!(windows) {
             self.firewall = crate::firewall::Rule::Checking;
             self.firewall_job = Some(crate::firewall::check_async());
@@ -258,6 +306,7 @@ impl LanForm {
             hide_code: !self.show_code,
             list_online: self.list_online,
             no_router: !self.open_router,
+            hosted: self.hosted.clone(),
         };
         if let (Some(p), Ok(s)) = (Self::path(), serde_json::to_string_pretty(&saved)) {
             let _ = career::write_atomic(&p, s.as_bytes());
@@ -440,12 +489,6 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                     app.screen = Screen::Campaign;
                 }
                 1 => {
-                    app.lan_setup = false;
-                    for sl in &mut app.setup.slots {
-                        if sl.kind == SlotKind::Guest {
-                            sl.kind = SlotKind::Ai(1);
-                        }
-                    }
                     app.screen = Screen::Setup;
                 }
                 2 => {
@@ -654,18 +697,13 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
     })
 }
 
-fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
-    let ctx = ui.ctx().clone();
-    p.rect_filled(screen, 0.0, hexa(0x070b10e6));
-    let inner = screen.shrink2(Vec2::new(34.0, 22.0));
-    // The same page sets up a LAN game: "LAN player" seats wait for guests.
-    let lan = app.lan_setup;
-    let title = if lan { "Host a game" } else { "Skirmish setup" };
-    txt(title, font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
-    let row_top = inner.top() + 24.0 + 14.0;
-    // Map list, smallest first; it scrolls when the window is short.
-    let s = &mut app.setup;
-    let list = Rect::from_min_max(pos2(inner.left(), row_top), pos2(inner.left() + 262.0, inner.bottom()));
+/// Starting cash to choose from.
+const CASH: [i32; 5] = [3000, 5000, 8000, 12000, 20000];
+
+/// Every map, smallest first; it scrolls when the window is short. Gives the
+/// map clicked.
+fn map_list(ui: &mut egui::Ui, list: Rect, current: &str) -> Option<String> {
+    let mut picked = None;
     let mut maps = cat::maps();
     maps.sort_by_key(|d| d["players"].as_u64());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
@@ -677,7 +715,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             let id = cat::s(d, "id").to_owned();
             let (r, resp) = ui.allocate_exact_size(Vec2::new(250.0, 44.0), Sense::click());
             let p = ui.painter();
-            let on = s.map == id;
+            let on = current == id;
             p.rect_filled(r, 0.0, if on { hex(0x1e2c3a) } else { theme::PAN });
             theme::ring(p, r, 0.0, 1.0, if on || resp.hovered() { theme::ACC } else { theme::LINE });
             txt(cat::s(d, "name"), font(W::Bold, 14.0), theme::TX).spaced(0.04).paint(p, pos2(r.left() + 11.0, r.top() + 7.0), Align2::LEFT_TOP);
@@ -693,74 +731,99 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 ui.ctx().data_mut(|d| d.insert_temp(shown, id.clone()));
             }
             if resp.clicked() && !on {
-                s.map = id;
-                s.default_slots();
+                picked = Some(id);
             }
         }
     });
-    // Preview.
-    let pv = Rect::from_min_size(pos2(inner.left() + 250.0 + 22.0, row_top), Vec2::splat(330.0));
+    picked
+}
+
+/// The map's picture in `pv` with its supplies, sites and numbered starts.
+/// `pin` gives a start's colour (`None`: nobody begins there). Returns where
+/// each start is drawn.
+fn map_view(p: &egui::Painter, art: &mut Art, pv: Rect, map: &str, pin: impl Fn(usize) -> Option<Color32>) -> Vec<Pos2> {
     p.rect_filled(pv, 0.0, Color32::BLACK);
-    if let Some(tex) = app.art.mini(&ctx, &s.map) {
+    if let Some(tex) = art.mini(p.ctx(), map) {
         p.image(tex.id(), pv, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
     theme::ring(p, pv, 0.0, 1.0, theme::LINE);
-    let colors = cat::colors();
-    if let Some(layout) = cat::cat().map_layout(&s.map) {
-        let half = layout.grid_size as f32;
-        let to = |x: f64, z: f64| pos2(pv.left() + (x as f32 + half) / (2.0 * half) * 330.0, pv.top() + (z as f32 + half) / (2.0 * half) * 330.0);
-        for pt in &layout.supply_piles {
-            p.rect_filled(Rect::from_center_size(to(pt.x, pt.z), Vec2::splat(4.0)), 0.0, theme::GOLD);
-        }
-        for (k, pts) in sites_of(&layout) {
-            for pt in pts {
-                sites::mark(p, k, to(pt.x, pt.z), sites::mark_size(k) * 1.15, hex(0xe4ecf4));
-            }
-        }
-        for (i, st) in layout.starts.iter().enumerate() {
-            let c = to(st.x, st.z);
-            let col = s.slots.get(i).filter(|sl| sl.kind != SlotKind::Closed).and_then(|sl| colors.get(sl.color)).map_or(hex(0x444444), |c| c.1);
-            p.circle_filled(c, 11.0, col);
-            p.circle_stroke(c, 11.0, Stroke::new(2.0, Color32::BLACK));
-            txt(&(i + 1).to_string(), font(W::Bold, 12.0), Color32::WHITE).paint(p, c + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER);
+    let Some(layout) = cat::cat().map_layout(map) else { return Vec::new() };
+    let half = layout.grid_size as f32;
+    let to = |x: f64, z: f64| pv.min + Vec2::new((x as f32 + half) / (2.0 * half) * pv.width(), (z as f32 + half) / (2.0 * half) * pv.height());
+    for pt in &layout.supply_piles {
+        p.rect_filled(Rect::from_center_size(to(pt.x, pt.z), Vec2::splat(4.0)), 0.0, theme::GOLD);
+    }
+    for (k, pts) in sites_of(&layout) {
+        for pt in pts {
+            sites::mark(p, k, to(pt.x, pt.z), sites::mark_size(k) * 1.15, hex(0xe4ecf4));
         }
     }
-    if let Some(d) = cat::map(&s.map) {
-        let biome = cat::biome(cat::s(d, "biome")).map_or("", |b| cat::s(b, "name"));
-        let mut job = LayoutJob::default();
-        let fmt = |c: Color32, w: W| egui::TextFormat { font_id: font(w, 13.0), color: c, ..Default::default() };
-        job.append(cat::s(d, "name"), 0.0, fmt(theme::TX, W::Bold));
-        let across = (cat::n(d, "N") * 2.0 / 50.0).round() * 50.0;
-        let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
-        job.append(&format!("\n{} players · {biome}{night} · {across} m across\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
-        let pool = faultline_core::pool::pool_map(&s.map);
-        if let Some(pm) = pool {
-            job.append(&format!("\n1v1 pool map, starts {} and {}. {}", pm.starts[0] + 1, pm.starts[1] + 1, pm.note), 0.0, fmt(theme::GOLD, W::Regular));
-        }
-        job.wrap.max_width = 330.0;
-        let g = ctx.fonts_mut(|f| f.layout_job(job));
-        let mut below = pv.bottom() + 8.0 + g.size().y + 10.0;
-        p.galley(pos2(pv.left(), pv.bottom() + 8.0), g, theme::DIM);
-        // What there is to capture and what it is worth, with its mark.
-        for (k, pts) in cat::cat().map_layout(&s.map).iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
-            let cy = below + 8.0;
-            sites::mark(p, k, pos2(pv.left() + 8.0, cy), sites::mark_size(k), hex(0xe4ecf4));
-            let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
-            let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(pv.left() + 22.0, cy), Align2::LEFT_CENTER);
-            let each = if pts.len() == 1 { "" } else { " each" };
-            theme::fit_line(txt(&format!("{}{each}", sites::worth(k)), font(W::Regular, 12.0), theme::DIM), pv.right() - a.right() - 10.0, &ctx).paint(p, pos2(pv.right(), cy), Align2::RIGHT_CENTER);
-            below += 20.0;
-        }
-        below += 6.0;
-        if pool.is_some() && !lan {
-            let br = Rect::from_min_size(pos2(pv.left(), below), Vec2::new(200.0, 30.0));
-            let resp = ui.interact(br, ui.scope_id().with("pool-1v1"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            p.rect_filled(br, 0.0, if resp.hovered() { hex(0x1e2c3a) } else { theme::PAN });
-            theme::ring(p, br, 0.0, 1.0, if resp.hovered() { theme::ACC } else { theme::LINE });
-            txt("Set up the pool 1v1", font(W::Bold, 12.0), theme::TX).paint(p, br.center(), Align2::CENTER_CENTER);
-            if resp.clicked() {
-                s.make_1v1();
-            }
+    let at: Vec<Pos2> = layout.starts.iter().map(|st| to(st.x, st.z)).collect();
+    for (i, &c) in at.iter().enumerate() {
+        p.circle_filled(c, 11.0, pin(i).unwrap_or(hex(0x444444)));
+        p.circle_stroke(c, 11.0, Stroke::new(2.0, Color32::BLACK));
+        txt(&(i + 1).to_string(), font(W::Bold, 12.0), Color32::WHITE).paint(p, c + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER);
+    }
+    at
+}
+
+/// The map's name, size and story, then what there is to capture. Returns
+/// the y below it.
+fn map_facts(p: &egui::Painter, map: &str, at: Pos2, width: f32) -> f32 {
+    let ctx = p.ctx().clone();
+    let Some(d) = cat::map(map) else { return at.y };
+    let biome = cat::biome(cat::s(d, "biome")).map_or("", |b| cat::s(b, "name"));
+    let mut job = LayoutJob::default();
+    let fmt = |c: Color32, w: W| egui::TextFormat { font_id: font(w, 13.0), color: c, ..Default::default() };
+    job.append(cat::s(d, "name"), 0.0, fmt(theme::TX, W::Bold));
+    let across = (cat::n(d, "N") * 2.0 / 50.0).round() * 50.0;
+    let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
+    job.append(&format!("\n{} players · {biome}{night} · {across} m across\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
+    if let Some(pm) = faultline_core::pool::pool_map(map) {
+        job.append(&format!("\n1v1 pool map, starts {} and {}. {}", pm.starts[0] + 1, pm.starts[1] + 1, pm.note), 0.0, fmt(theme::GOLD, W::Regular));
+    }
+    job.wrap.max_width = width;
+    let g = ctx.fonts_mut(|f| f.layout_job(job));
+    let mut below = at.y + g.size().y + 10.0;
+    p.galley(at, g, theme::DIM);
+    // What there is to capture and what it is worth, with its mark.
+    for (k, pts) in cat::cat().map_layout(map).iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
+        let cy = below + 8.0;
+        sites::mark(p, k, pos2(at.x + 8.0, cy), sites::mark_size(k), hex(0xe4ecf4));
+        let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
+        let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(at.x + 22.0, cy), Align2::LEFT_CENTER);
+        let each = if pts.len() == 1 { "" } else { " each" };
+        theme::fit_line(txt(&format!("{}{each}", sites::worth(k)), font(W::Regular, 12.0), theme::DIM), (at.x + width) - a.right() - 10.0, &ctx).paint(p, pos2(at.x + width, cy), Align2::RIGHT_CENTER);
+        below += 20.0;
+    }
+    below + 6.0
+}
+
+fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
+    let ctx = ui.ctx().clone();
+    p.rect_filled(screen, 0.0, hexa(0x070b10e6));
+    let inner = screen.shrink2(Vec2::new(34.0, 22.0));
+    txt("Skirmish setup", font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
+    let row_top = inner.top() + 24.0 + 14.0;
+    let s = &mut app.setup;
+    let list = Rect::from_min_max(pos2(inner.left(), row_top), pos2(inner.left() + 262.0, inner.bottom()));
+    if let Some(id) = map_list(ui, list, &s.map) {
+        s.map = id;
+        s.default_slots();
+    }
+    // Preview.
+    let pv = Rect::from_min_size(pos2(inner.left() + 250.0 + 22.0, row_top), Vec2::splat(330.0));
+    let colors = cat::colors();
+    map_view(p, &mut app.art, pv, &s.map, |i| s.slots.get(i).filter(|sl| sl.kind != SlotKind::Closed).and_then(|sl| colors.get(sl.color)).map(|c| c.1));
+    let below = map_facts(p, &s.map, pos2(pv.left(), pv.bottom() + 8.0), pv.width());
+    if faultline_core::pool::pool_map(&s.map).is_some() {
+        let br = Rect::from_min_size(pos2(pv.left(), below), Vec2::new(200.0, 30.0));
+        let resp = ui.interact(br, ui.scope_id().with("pool-1v1"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        p.rect_filled(br, 0.0, if resp.hovered() { hex(0x1e2c3a) } else { theme::PAN });
+        theme::ring(p, br, 0.0, 1.0, if resp.hovered() { theme::ACC } else { theme::LINE });
+        txt("Set up the pool 1v1", font(W::Bold, 12.0), theme::TX).paint(p, br.center(), Align2::CENTER_CENTER);
+        if resp.clicked() {
+            s.make_1v1();
         }
     }
     // Slots table.
@@ -785,9 +848,6 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let sl = &mut s.slots[i];
         let mut kind = sl.kind;
         let mut kinds = vec![(SlotKind::You, "You".to_string())];
-        if lan && i > 0 {
-            kinds.push((SlotKind::Guest, "Human player".to_string()));
-        }
         for (k, (_, name)) in cat::difficulty_names().iter().enumerate() {
             kinds.push((SlotKind::Ai(k as u8), format!("{name} AI")));
         }
@@ -855,7 +915,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         }
     }
     // Quick line-ups and one difficulty for every AI.
-    if !lan {
+    {
         let (mut x, mut y) = (tl + 5.0, ry + 6.0);
         let mut button = |w: f32, label: &str| {
             if x + w > tl + tw {
@@ -948,7 +1008,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper().paint(p, pos2(x, oy), Align2::LEFT_TOP);
     };
     opt_label(p, ox, "Starting cash");
-    let cash: Vec<(i32, String)> = [3000, 5000, 8000, 12000, 20000].iter().map(|c| (*c, format!("${}", theme::thousands(*c as i64)))).collect();
+    let cash: Vec<(i32, String)> = CASH.iter().map(|c| (*c, format!("${}", theme::thousands(*c as i64)))).collect();
     combo(ui, Rect::from_min_size(pos2(ox, oy + 17.0), Vec2::new(140.0, 30.0)), "ocash", &mut s.credits, &cash);
     ox += 156.0;
     let onoff = vec![(true, "On".to_string()), (false, "Off".to_string())];
@@ -969,21 +1029,6 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         if let Some(f) = you.faction {
             general_cards(ui, p, &mut app.art, below, f, &mut you.general);
         }
-    }
-    if lan {
-        if theme::big_button(ui, start, "Open game", true) {
-            s.error = None;
-            let mut s2 = s.clone();
-            s2.seed = seed_now();
-            if let Err(e) = open_lan(app, s2) {
-                app.setup.error = Some(e);
-            }
-            return;
-        }
-        if theme::big_button(ui, back, "Back", false) {
-            app.screen = Screen::Multi;
-        }
-        return;
     }
     if theme::big_button(ui, start, "Start battle", true) {
         s.error = None;
@@ -1514,7 +1559,7 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     }
     child.add_space(10.0);
     let col_w = (r.width() - 60.0 - 22.0) / 2.0;
-    let mut host_setup = false;
+    let mut host_game = false;
     let mut join: Option<String> = None;
     let mut watch = false;
     child.horizontal_top(|ui| {
@@ -1522,10 +1567,13 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("HOST").size(theme::readable(13.0)).color(theme::ACC).extra_letter_spacing(1.5));
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("Pick the map and seats, then open the game. Its lobby shows the invite to send.").color(theme::DIM));
+                ui.label(egui::RichText::new("Opens a lobby with the invite to send. Set the map, the seats and the AIs there.").color(theme::DIM));
                 ui.add_space(8.0);
                 if ui.add(egui::Button::new(egui::RichText::new("Host a game").size(theme::readable(16.0)).strong()).min_size(Vec2::new(200.0, 40.0))).clicked() {
-                    host_setup = true;
+                    host_game = true;
+                }
+                if !f.host_error.is_empty() {
+                    ui.label(egui::RichText::new(&f.host_error).color(hex(0xf08070)));
                 }
                 ui.add_space(10.0);
                 egui::CollapsingHeader::new("Internet play (optional)").id_salt("mp-net").show(ui, |ui| {
@@ -1624,16 +1672,21 @@ fn multi_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             });
         });
     });
-    if host_setup {
+    if host_game {
         f.save();
-        app.lan_setup = true;
-        // At least one seat for a guest.
-        if !app.setup.slots.iter().any(|s| s.kind == SlotKind::Guest) {
-            if let Some(s) = app.setup.slots.iter_mut().skip(1).find(|s| s.kind != SlotKind::You) {
-                s.kind = SlotKind::Guest;
+        // The last game hosted, else the map played last with every seat open.
+        let mut s = f.hosted.clone().unwrap_or_else(|| Setup::to_host(&app.setup.map));
+        if !s.slots.iter().any(|o| o.kind == SlotKind::Guest) {
+            if let Some(o) = s.slots.iter_mut().find(|o| o.kind == SlotKind::Closed) {
+                o.kind = SlotKind::Guest;
             }
         }
-        app.screen = Screen::Setup;
+        s.seed = seed_now();
+        app.lan.host_error = open_lan(app, s).err().unwrap_or_default();
+        return;
+    }
+    if std::mem::take(&mut f.join_now) {
+        join = Some(f.address.clone());
     }
     if let Some(text) = join {
         // Connecting (name lookup and handshake) runs off the UI thread.
@@ -1788,8 +1841,8 @@ fn resolve(text: &str, default_port: u16) -> Result<std::net::SocketAddr, String
         .ok_or_else(|| "no address found".to_owned())
 }
 
-/// Open the LAN game the setup page describes: you take seat 0, "LAN
-/// player" seats wait for guests, AI seats play from the start.
+/// Open a game and go to its lobby: you take seat 0, guest seats wait for
+/// people, AI seats play from the start. All of it can change in the lobby.
 pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     // Each open row keeps its row number as its map start, wherever its
     // seat lands: the host always plays seat 0, but not always start 1.
@@ -1799,16 +1852,7 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     };
     let me = active.remove(you);
     active.insert(0, me);
-    if !active.iter().any(|(_, s)| s.kind == SlotKind::Guest) {
-        return Err("Set at least one seat to Human player so a friend can join.".into());
-    }
-    let teams: Vec<u8> = active.iter().enumerate().map(|(i, (_, s))| if s.team == 0 { 100 + i as u8 } else { s.team }).collect();
-    let mut distinct = teams.clone();
-    distinct.sort();
-    distinct.dedup();
-    if distinct.len() < 2 {
-        return Err("You need at least two players on different teams.".into());
-    }
+    let teams: Vec<u8> = active.iter().enumerate().map(|(i, (_, s))| if s.team == 0 { faultline_core::NO_TEAM + i as u8 } else { s.team }).collect();
     let seats: Vec<faultline_core::SeatSetup> = active
         .iter()
         .zip(&teams)
@@ -1878,21 +1922,20 @@ pub(crate) fn open_lan(app: &mut App, setup: Setup) -> Result<(), String> {
     m.status = format!("Game open on port {port}. Join code {code}.{note}");
     app.career.trk = Some(career::Tracker::new(0));
     app.m = Some(m);
-    app.lan_setup = false;
     app.screen = Screen::Match;
     Ok(())
 }
 
 /// Your name in the lobby, as a text box. Gives the new name once you press
 /// Enter or click elsewhere; Escape or an empty box keeps the old one.
-fn name_box(ui: &mut egui::Ui, name: &str) -> Option<String> {
+fn name_box(ui: &mut egui::Ui, name: &str, width: f32) -> Option<String> {
     let id = egui::Id::new("lobby-name");
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| name.to_owned());
     // The box keeps focus through Escape, so the match behind it doesn't
     // also act on the key.
     let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, escape: true, ..Default::default() };
     let r = ui
-        .add(egui::TextEdit::singleline(&mut text).id(id).desired_width(130.0).char_limit(NAME_CHARS).event_filter(filter))
+        .add(egui::TextEdit::singleline(&mut text).id(id).desired_width(width).char_limit(NAME_CHARS).event_filter(filter))
         .on_hover_text("Your name: click to change it");
     if r.has_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         ui.data_mut(|d| d.insert_temp(id, text));
@@ -1907,341 +1950,479 @@ fn name_box(ui: &mut egui::Ui, name: &str) -> Option<String> {
     (r.lost_focus() && !text.is_empty() && text != name).then(|| text.to_owned())
 }
 
-/// The lobby over a LAN match before it starts: who is in, their factions,
-/// generals and teams, and (for the host) the Start button. Your own name can
-/// be changed here, and is remembered in `lan`. True when the player chose to
-/// leave.
-pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm) -> bool {
-    if !m.src.online() || m.src.game().tick > 0 {
+/// One seat as the lobby shows it.
+struct LobbySeat {
+    name: String,
+    /// The map start it begins at.
+    start: Option<usize>,
+    color: usize,
+    faction: Faction,
+    general: String,
+    team: u8,
+    ai: Option<u8>,
+    /// A person is in it.
+    person: bool,
+    ready: bool,
+}
+
+/// What the player changed in the lobby this frame.
+enum LobbyEdit {
+    Map(String),
+    /// A start opened, closed or given to the computer (host).
+    Kind(u8, faultline_core::StartKind),
+    /// Every open seat filled with this AI, or closed (host).
+    Fill(Option<u8>),
+    /// Seat, faction, general and team. No faction: roll one.
+    Seat(usize, Option<Faction>, Option<String>, u8),
+    Start(usize, u8),
+    Color(usize, usize),
+    Name(String),
+    Rules(faultline_core::MatchRules),
+    Credits(i32),
+    Launch,
+    Ready(bool),
+}
+
+/// The lobby of a network match before it starts: the map with everyone's
+/// start on it, and a row for each start. The host picks the map, opens and
+/// closes seats, sets up the AIs and starts the match; guests set up their
+/// own seat and press Ready. Observers look on. Your own name can be changed
+/// here, and is remembered in `lan`. True when the player chose to leave.
+pub fn lobby(ui: &mut egui::Ui, m: &mut Match, lan: &mut LanForm, art: &mut Art) -> bool {
+    if !m.in_lobby() {
         return false;
     }
-    secret_typing(ui.ctx());
-    let mut leave = false;
     let ctx = ui.ctx().clone();
-    if m.spectate {
-        // Observers have no seat to set up: they wait for the start.
-        let status = m.status.clone();
-        egui::Window::new("Watching")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .show(&ctx, |ui| {
-                ui.label(egui::RichText::new("You are an observer: you will see the whole map and every player, and give no orders.").color(theme::TX));
-                ui.label(egui::RichText::new(&status).color(theme::DIM));
-                if ui.button("Leave").clicked() {
-                    leave = true;
-                }
-            });
-        return leave;
-    }
+    let screen = ctx.content_rect();
+    secret_typing(&ctx);
+    block_input(ui, screen, "lobby");
+    let p = ui.painter().clone();
+    let p = &p;
+    p.rect_filled(screen, 0.0, hexa(0x070b10e6));
     let me = m.me;
     // Seats can move in the lobby: keep the camera on our own base.
     if let Some(e) = m.src.game().entities.values().find(|e| e.owner == me && e.kind == faultline_core::EntityKind::Building) {
         m.cam.x = e.x as f32 / 1000.0;
         m.cam.z = e.z as f32 / 1000.0;
     }
-    let names: Vec<String> = m.seats.iter().map(|s| s.name.clone()).collect();
-    let ai: Vec<bool> = m.seats.iter().map(|s| s.ai.is_some()).collect();
-    let status = m.status.clone();
-    egui::Window::new("Lobby")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .show(&ctx, |ui| {
-            ui.label(egui::RichText::new(&status).color(theme::DIM));
-            ui.add_space(6.0);
-            let host = matches!(m.src, crate::Source::Host(_));
-            let g = m.src.game().clone();
-            let mut change: Option<(usize, Faction, Option<String>, u8)> = None;
-            let mut pick: Option<(Option<Faction>, Option<String>)> = None;
-            // The invite to send, ready to copy (host only).
-            if let crate::Source::Host(run) = &m.src {
-                let inv = run.lock().host.invite().encode();
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Invite:").color(theme::DIM));
-                    ui.label(egui::RichText::new(&inv).monospace().strong().color(theme::TX));
-                    if ui.button("Copy").clicked() {
-                        ui.ctx().copy_text(inv.clone());
-                    }
-                });
-                ui.label(egui::RichText::new("Send it to everyone joining, on your network or over the internet.").color(theme::DIM));
-                ui.add_space(6.0);
+
+    /* ---------- the lobby as it stands ---------- */
+    let mine = |i: usize| !m.spectate && i == me;
+    let (host, seats, rules, invite, problem, open, launching) = match &m.src {
+        crate::Source::Host(run) => {
+            let h = run.lock();
+            let (h, ready, who) = (&h.host, h.host.lobby_ready(), h.host.names());
+            let seats = lobby_seats(m, |i| h.seat_setups().get(i).and_then(|s| s.ai), |i| ready.get(i) == Some(&true), |i| who.contains_key(&i));
+            (true, seats, h.rules, Some(h.invite().encode()), h.start_problem(), h.open_seats(), h.is_launching())
+        }
+        crate::Source::Client(c) => {
+            let seats = lobby_seats(m, |i| c.ai_level(i), |i| c.is_ready(i), |i| c.names().contains_key(&i));
+            (false, seats, c.rules(), None, None, 0, false)
+        }
+        crate::Source::Local(_) | crate::Source::Replay(_) => return false,
+    };
+    let credits = m.src.game().players.first().map_or(0, |p| p.credits);
+    let colors = cat::colors();
+    let map = m.map_id.clone();
+    let seat_at = |k: usize| seats.iter().position(|s| s.start == Some(k));
+    let mut edits: Vec<LobbyEdit> = Vec::new();
+    let mut leave = false;
+
+    /* ---------- title and map ---------- */
+    let inner = screen.shrink2(Vec2::new(34.0, 22.0));
+    let title = txt("Game lobby", font(W::Heavy, 24.0), theme::TX).spaced(0.18).upper().paint(p, inner.min, Align2::LEFT_TOP);
+    let note = m.lobby_note.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(6)).map(|(t, _)| t.clone());
+    let (line, col) = note.map_or((m.status.clone(), theme::DIM), |n| (n, hex(0xf08070)));
+    theme::fit_line(txt(&line, font(W::Regular, 13.0), col), inner.right() - title.right() - 24.0, &ctx).paint(p, pos2(title.right() + 24.0, title.center().y), Align2::LEFT_CENTER);
+    let row_top = inner.top() + 24.0 + 14.0;
+    let mut left = inner.left();
+    if host {
+        let list = Rect::from_min_max(pos2(left, row_top), pos2(left + 262.0, inner.bottom()));
+        if let Some(id) = map_list(ui, list, &map) {
+            edits.push(LobbyEdit::Map(id));
+        }
+        left += 272.0;
+    }
+    // The map takes what the table leaves, within reason.
+    let side = (inner.right() - left - 22.0 - 680.0).min(inner.height() - 270.0).clamp(330.0, 560.0);
+    let pv = Rect::from_min_size(pos2(left, row_top), Vec2::splat(side));
+    let pins = map_view(p, art, pv, &map, |k| seat_at(k).filter(|&i| seats[i].person || seats[i].ai.is_some()).and_then(|i| colors.get(seats[i].color)).map(|c| c.1));
+    map_facts(p, &map, pos2(pv.left(), pv.bottom() + 8.0), side);
+    for (k, &at) in pins.iter().enumerate() {
+        let seat = seat_at(k);
+        let taken = seat.is_some_and(|i| seats[i].person);
+        let who = seat.map_or("Closed", |i| seats[i].name.as_str());
+        if seat.is_some_and(mine) {
+            p.circle_stroke(at, 14.0, Stroke::new(2.5, Color32::WHITE));
+        }
+        // Whose start it is, kept inside the picture. On a small map only
+        // people are named: starts can sit close together.
+        let named = taken || side > 450.0;
+        let tag = theme::fit_line(txt(who, font(W::Bold, 11.0), if taken { Color32::WHITE } else { hex(0xc2ccd6) }), 120.0, &ctx);
+        let half = tag.size(&ctx) / 2.0;
+        let below = at.y + 17.0 + half.y * 2.0 < pv.bottom();
+        let c = pos2(at.x.clamp(pv.left() + half.x + 6.0, pv.right() - half.x - 6.0), if below { at.y + 17.0 + half.y } else { at.y - 17.0 - half.y });
+        if named {
+            p.rect_filled(Rect::from_center_size(c, half * 2.0 + Vec2::new(8.0, 2.0)), 2.0, hexa(0x070b10c0));
+            tag.paint(p, c, Align2::CENTER_CENTER);
+        }
+        if m.spectate || taken {
+            continue;
+        }
+        let resp = ui.interact(Rect::from_center_size(at, Vec2::splat(30.0)), ui.scope_id().with(("lobby-pin", k)), Sense::click());
+        if resp.hovered() {
+            p.circle_stroke(at, 14.0, Stroke::new(2.0, theme::ACC));
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("Start {} ({who}): click to begin here", k + 1)).clicked() {
+            edits.push(LobbyEdit::Start(me, k as u8));
+        }
+    }
+
+    /* ---------- a row for each start ---------- */
+    let tl = pv.right() + 22.0;
+    let tw = (inner.right() - tl).max(420.0);
+    let mut y = row_top;
+    if let Some(inv) = &invite {
+        // The invite to send, ready to copy.
+        let bar = Rect::from_min_size(pos2(tl, y), Vec2::new(tw, 34.0));
+        p.rect_filled(bar, 0.0, theme::PAN);
+        theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+        let copy = Rect::from_min_size(pos2(bar.right() - 84.0, y + 4.0), Vec2::new(80.0, 26.0));
+        let a = txt("Invite", font(W::Bold, 12.0), theme::ACC).paint(p, pos2(tl + 10.0, bar.center().y), Align2::LEFT_CENTER);
+        theme::fit_line(txt(inv, font(W::Semi, 13.0), theme::TX), copy.left() - a.right() - 20.0, &ctx).paint(p, pos2(a.right() + 10.0, bar.center().y), Align2::LEFT_CENTER);
+        let hint = Rect::from_min_max(bar.min, pos2(copy.left() - 4.0, bar.bottom()));
+        ui.interact(hint, ui.scope_id().with("lobby-invite"), Sense::hover()).on_hover_text("Send this to everyone joining, on your network or over the internet.");
+        if theme::tb_button(ui, copy, "Copy") {
+            ctx.copy_text(inv.clone());
+        }
+        y += 44.0;
+    }
+    let cols = [0.08, 0.22, 0.21, 0.21, 0.09, 0.08, 0.11];
+    let xs: Vec<f32> = cols.iter().scan(tl, |acc, w| {
+        let x = *acc;
+        *acc += w * tw;
+        Some(x)
+    }).collect();
+    for (i, h) in ["Start", "Player", "Faction", "General", "Team", "Color", ""].iter().enumerate() {
+        txt(h, font(W::Regular, 11.0), theme::DIM).spaced(0.1).upper().paint(p, pos2(xs[i] + 5.0, y + 4.0), Align2::LEFT_TOP);
+    }
+    y += 26.0;
+    let title_of = |g: &str| cat::general(g).map_or("—", |v| cat::s(v, "title")).to_owned();
+    let kind_name = |ai: Option<u8>| ai.map_or("Open seat".to_owned(), |l| format!("{} AI", cat::difficulty_names()[usize::from(l.min(3))].1));
+    for k in 0..pins.len().max(seats.len()) {
+        let cell = |c: usize| Rect::from_min_size(pos2(xs[c] + 5.0, y + 2.0), Vec2::new(cols[c] * tw - 10.0, 30.0));
+        let say = |c: usize, t: &str, col: Color32| {
+            theme::fit_line(txt(t, font(W::Semi, 13.0), col), cell(c).width(), &ctx).paint(p, cell(c).left_center(), Align2::LEFT_CENTER);
+        };
+        let seat = seat_at(k);
+        if seat.is_some_and(mine) {
+            p.rect_filled(Rect::from_min_size(pos2(tl - 4.0, y), Vec2::new(tw + 4.0, 33.0)), 0.0, hex(0x15202b));
+            p.rect_filled(Rect::from_min_size(pos2(tl - 4.0, y), Vec2::new(3.0, 33.0)), 0.0, theme::ACC);
+        }
+        // Who: a person's name, or (host) what the seat is.
+        let person = seat.is_some_and(|i| seats[i].person);
+        if host && !person {
+            use faultline_core::StartKind;
+            let was = seat.map_or(StartKind::Closed, |i| seats[i].ai.map_or(StartKind::Open, StartKind::Ai));
+            let mut kind = was;
+            let mut kinds = vec![(StartKind::Open, kind_name(None))];
+            kinds.extend((0..4).map(|l| (StartKind::Ai(l), kind_name(Some(l)))));
+            kinds.push((StartKind::Closed, "Closed".into()));
+            if combo(ui, cell(1), ("lk", k), &mut kind, &kinds) && kind != was {
+                edits.push(LobbyEdit::Kind(k as u8, kind));
             }
-            // Which numbered map start each seat begins at.
-            let layout = g.map.as_ref();
-            let start_of = |i: usize| -> Option<usize> {
-                let (x, z) = *g.starts.get(i)?;
-                layout?.starts.iter().enumerate().min_by_key(|(_, s)| {
-                    let dx = (s.x * 1000.0) as i64 - i64::from(x);
-                    let dz = (s.z * 1000.0) as i64 - i64::from(z);
-                    dx * dx + dz * dz
-                }).map(|(k, _)| k)
-            };
-            // Who pressed Ready, and how many starts the map has.
-            let (ready, start_n, present): (Vec<bool>, usize, Vec<bool>) = match &m.src {
-                crate::Source::Host(run) => {
-                    let h = run.lock();
-                    let who = h.host.names();
-                    (h.host.lobby_ready(), h.host.start_count(), (0..g.players.len()).map(|i| who.contains_key(&i)).collect())
-                }
-                crate::Source::Client(c) => (
-                    (0..g.players.len()).map(|i| c.is_ready(i)).collect(),
-                    c.start_count(),
-                    (0..g.players.len()).map(|i| c.names().contains_key(&i)).collect(),
-                ),
-                crate::Source::Local(_) | crate::Source::Replay(_) => (Vec::new(), 0, Vec::new()),
-            };
-            let mut start_pick: Option<(usize, u8)> = None;
-            let mut color_pick: Option<(usize, usize)> = None;
-            let mut name_pick: Option<String> = None;
-            let seat_colors: Vec<usize> = m.seats.iter().map(|s| s.color).collect();
-            let palette = cat::colors();
-            egui::Grid::new("lobby-seats").num_columns(7).spacing([14.0, 6.0]).show(ui, |ui| {
-                ui.label(egui::RichText::new("Start").color(theme::DIM));
-                ui.label(egui::RichText::new("Color").color(theme::DIM));
-                ui.label(egui::RichText::new("Player").color(theme::DIM));
-                ui.label(egui::RichText::new("Faction").color(theme::DIM));
-                ui.label(egui::RichText::new("General").color(theme::DIM));
-                ui.label(egui::RichText::new("Team").color(theme::DIM));
-                ui.label(egui::RichText::new("Ready").color(theme::DIM));
-                ui.end_row();
-                for (i, pl) in g.players.iter().enumerate() {
-                    let name = names.get(i).cloned().unwrap_or_else(|| format!("Player {}", i + 1));
-                    // The host moves any seat; a guest moves only their own.
-                    let here = start_of(i);
-                    let label = |k: Option<usize>| k.map_or("—".to_owned(), |k| format!("Start {}", k + 1));
-                    if (host || i == me) && start_n > 0 {
-                        let mut sel = here;
-                        egui::ComboBox::from_id_salt(("ls", i)).selected_text(label(sel)).width(80.0).show_ui(ui, |ui| {
-                            for k in 0..start_n {
-                                let taken = (0..g.players.len()).find(|&j| j != i && start_of(j) == Some(k));
-                                let text = match taken {
-                                    Some(j) => format!("Start {} ({})", k + 1, names.get(j).cloned().unwrap_or_else(|| format!("Player {}", j + 1))),
-                                    None => format!("Start {}", k + 1),
-                                };
-                                ui.selectable_value(&mut sel, Some(k), text);
-                            }
-                        });
-                        if sel != here {
-                            if let Some(k) = sel.and_then(|k| u8::try_from(k).ok()) {
-                                start_pick = Some((i, k));
-                            }
-                        }
-                    } else {
-                        ui.label(egui::RichText::new(label(here)).color(theme::DIM));
-                    }
-                    // Your own seat, or (host) the computer seats.
-                    let mine = i == me || (host && ai.get(i).copied().unwrap_or(false));
-                    {
-                        let cur = seat_colors.get(i).copied().unwrap_or(i);
-                        let col = palette.get(cur).map_or(Color32::GRAY, |c| c.1);
-                        let cname = palette.get(cur).map_or("", |c| c.0.as_str()).to_owned();
-                        let (r, _) = ui.allocate_exact_size(Vec2::new(44.0, 22.0), Sense::hover());
-                        // A fixed id keeps the palette open across frames.
-                        let resp = ui.interact(r, egui::Id::new(("lobby-color", i)), if mine { Sense::click() } else { Sense::hover() });
-                        swatch(ui.painter(), r, col, mine && resp.hovered());
-                        if mine {
-                            txt("▾", font(W::Bold, 12.0), Color32::WHITE).paint(ui.painter(), pos2(r.right() - 9.0, r.center().y), Align2::CENTER_CENTER);
-                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{cname}: click to change color"));
-                            let held: Vec<Option<Holder>> = (0..palette.len())
-                                .map(|c| {
-                                    let j = seat_colors.iter().enumerate().find(|(j, k)| *j != i && **k == c)?.0;
-                                    let is_ai = ai.get(j).copied().unwrap_or(false);
-                                    let label = if j == me { "you".to_owned() } else { names.get(j).cloned().unwrap_or_else(|| format!("Player {}", j + 1)) };
-                                    let badge = if is_ai { "AI".to_owned() } else { label.chars().take(3).collect() };
-                                    // A guest can't take another person's colour.
-                                    Some(Holder { label, badge, locked: !host && !is_ai && present.get(j).copied().unwrap_or(j == 0) })
-                                })
-                                .collect();
-                            if let Some(c) = color_palette(&resp, cur, &held) {
-                                color_pick = Some((i, c));
-                            }
-                        } else {
-                            resp.on_hover_text(cname);
-                        }
-                    }
-                    if i == me {
-                        ui.horizontal(|ui| {
-                            name_pick = name_box(ui, &name);
-                            ui.label(egui::RichText::new("(you)").color(theme::DIM));
-                        });
-                    } else {
-                        ui.label(egui::RichText::new(name).strong());
-                    }
-                    let mut fsel = pl.faction;
-                    let mut gsel = pl.general.clone();
-                    if mine {
-                        egui::ComboBox::from_id_salt(("lf", i)).selected_text(cat::faction_name(fsel)).show_ui(ui, |ui| {
-                            for f in cat::pickable(Some(fsel)) {
-                                ui.selectable_value(&mut fsel, f, cat::faction_name(f));
-                            }
-                        });
-                        let title = |g: &str| cat::general(g).map_or("—", |v| cat::s(v, "title")).to_owned();
-                        egui::ComboBox::from_id_salt(("lg", i)).selected_text(title(&gsel)).show_ui(ui, |ui| {
-                            for gid in Game::generals_of(fsel) {
-                                let t = title(&gid);
-                                ui.selectable_value(&mut gsel, gid, t);
-                            }
-                        });
-                    } else {
-                        ui.label(cat::faction_name(fsel));
-                        ui.label(cat::general(&gsel).map_or("—", |v| cat::s(v, "title")));
-                    }
-                    let mut team = pl.team;
-                    if host {
-                        egui::ComboBox::from_id_salt(("lt", i))
-                            .selected_text(if team >= 100 { "No team".to_owned() } else { format!("Team {team}") })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut team, 100 + i as u8, "No team");
-                                for t in 1..=4u8 {
-                                    ui.selectable_value(&mut team, t, format!("Team {t}"));
-                                }
-                            });
-                    } else {
-                        ui.label(if team >= 100 { "No team".to_owned() } else { format!("Team {team}") });
-                    }
-                    let (text, col) = if ai.get(i).copied().unwrap_or(false) {
-                        ("Computer", theme::DIM)
-                    } else if i == 0 {
-                        ("Host", theme::DIM)
-                    } else if ready.get(i).copied().unwrap_or(false) {
-                        ("Ready", hex(0x7fd47f))
-                    } else if present.get(i).copied().unwrap_or(false) {
-                        ("Not ready", theme::GOLD)
-                    } else {
-                        ("Open seat", theme::DIM)
-                    };
-                    ui.label(egui::RichText::new(text).strong().color(col));
-                    ui.end_row();
-                    if fsel != pl.faction || gsel != pl.general || team != pl.team {
-                        let general = if fsel != pl.faction { None } else { Some(gsel) };
-                        if host {
-                            change = Some((i, fsel, general, team));
-                        } else {
-                            pick = Some((Some(fsel), general));
-                        }
-                    }
-                }
-            });
-            if let Some(name) = name_pick {
-                match &mut m.src {
-                    crate::Source::Host(run) => run.lock().host.set_host_name(&name),
-                    crate::Source::Client(c) => {
-                        if let Err(e) = c.set_name(&name) {
-                            m.status = e;
-                        }
-                    }
-                    crate::Source::Local(_) | crate::Source::Replay(_) => {}
-                }
-                if let Some(s) = m.seats.get_mut(me) {
-                    s.name = name.clone();
-                }
-                lan.name = name;
-                lan.save();
+        }
+        let Some(i) = seat else {
+            say(0, &(k + 1).to_string(), theme::DIM);
+            if !host {
+                say(1, "Closed", theme::DIM);
             }
-            ui.add_space(8.0);
-            // Match rules: the host changes them here; guests see them.
-            let rules = match &m.src {
-                crate::Source::Host(run) => Some(run.lock().host.rules),
-                crate::Source::Client(c) => Some(c.rules()),
-                crate::Source::Local(_) | crate::Source::Replay(_) => None,
-            };
-            let mut new_rules = None;
-            if let Some(r) = rules {
-                let mut edit = r;
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Rules:").color(theme::DIM));
-                    if host {
-                        ui.checkbox(&mut edit.vp, "Strategic victory")
-                            .on_hover_text("Hold strategic points to fill your meter; a full meter wins the match. Off: only knocking every enemy out wins.");
-                        ui.checkbox(&mut edit.fog, "Fog of war");
-                        ui.checkbox(&mut edit.drops, "Supply drops");
-                    } else {
-                        let on = |b: bool| if b { "on" } else { "off" };
-                        ui.label(format!("Strategic victory {} · Fog of war {} · Supply drops {}", on(r.vp), on(r.fog), on(r.drops)));
-                    }
-                });
-                if edit != r {
-                    new_rules = Some(edit);
-                }
-                ui.add_space(6.0);
+            y += 34.0;
+            continue;
+        };
+        let s = &seats[i];
+        // The host moves any seat; a guest moves only their own.
+        if host || mine(i) {
+            let mut to = k;
+            let starts: Vec<(usize, String)> = (0..pins.len()).map(|k| (k, (k + 1).to_string())).collect();
+            if combo(ui, cell(0), ("ls", i), &mut to, &starts) && to != k {
+                edits.push(LobbyEdit::Start(i, to as u8));
             }
-            match &mut m.src {
-                crate::Source::Host(run) => {
-                    let mut h = run.lock();
-                    if let Some(r) = new_rules {
-                        if let Err(e) = h.host.set_rules(r) {
-                            m.status = e;
-                        }
-                    }
-                    if let Some((seat, f, g, t)) = change {
-                        if let Err(e) = h.host.configure_seat(seat, f, g, t) {
-                            m.status = e;
-                        }
-                    }
-                    if let Some((seat, k)) = start_pick {
-                        if let Err(e) = h.host.set_seat_start(seat, k, None) {
-                            m.status = e;
-                        }
-                    }
-                    if let Some((seat, c)) = color_pick {
-                        match h.host.set_seat_color(seat, c as u8, None) {
-                            Ok(()) => {
-                                for (s, &k) in m.seats.iter_mut().zip(h.host.colors()) {
-                                    s.color = usize::from(k);
-                                }
-                                if seat == me {
-                                    crate::prefs::set_color(c);
-                                }
-                            }
-                            Err(e) => m.status = e,
-                        }
-                    }
-                    let filled = h.host.everyone_ready();
-                    let all = h.host.all_ready();
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(all, egui::Button::new(egui::RichText::new("Start match").strong())).clicked() {
-                            h.host.start();
-                        }
-                        if !filled {
-                            ui.label(egui::RichText::new("Waiting for every seat to fill…").color(theme::DIM));
-                        } else if !all {
-                            ui.label(egui::RichText::new("Waiting for everyone to press Ready…").color(theme::DIM));
-                        }
-                        if ui.button("Close game").clicked() {
-                            leave = true;
-                        }
-                    });
-                }
-                crate::Source::Client(c) => {
-                    if let Some((f, g)) = pick {
-                        let _ = c.pick(f, g.as_deref());
-                    }
-                    if let Some((_, k)) = start_pick {
-                        let _ = c.pick_start(k);
-                    }
-                    if let Some((_, k)) = color_pick {
-                        if c.pick_color(k as u8).is_ok() {
-                            crate::prefs::set_color(k);
-                        }
-                    }
-                    let mine = c.is_ready(me);
-                    ui.horizontal(|ui| {
-                        let text = if mine { "Ready ✓ (click to cancel)" } else { "Ready" };
-                        if ui.add(egui::Button::new(egui::RichText::new(text).strong()).min_size(Vec2::new(120.0, 28.0))).clicked() {
-                            let _ = c.set_ready(!mine);
-                        }
-                        ui.label(egui::RichText::new(if mine { "The host starts the match once everyone is ready." } else { "Pick your start, faction and general, then press Ready." }).color(theme::DIM));
-                        if ui.button("Leave").clicked() {
-                            leave = true;
-                        }
-                    });
-                }
-                crate::Source::Local(_) | crate::Source::Replay(_) => {}
+        } else {
+            say(0, &(k + 1).to_string(), theme::TX);
+        }
+        if mine(i) {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(cell(1)));
+            if let Some(name) = name_box(&mut child, &s.name, cell(1).width() - 10.0) {
+                edits.push(LobbyEdit::Name(name));
             }
-        });
+        } else if person {
+            say(1, &s.name, theme::TX);
+        } else if !host {
+            say(1, &kind_name(s.ai), theme::DIM);
+        }
+        // Your own seat, or (host) the computer seats.
+        let set = mine(i) || host && s.ai.is_some();
+        if set {
+            let mut f = Some(s.faction);
+            let mut fo = vec![(None, "Random".to_owned())];
+            fo.extend(cat::pickable(f).into_iter().map(|f| (Some(f), cat::faction_name(f).to_owned())));
+            if combo(ui, cell(2), ("lf", i), &mut f, &fo) && f != Some(s.faction) {
+                edits.push(LobbyEdit::Seat(i, f, None, s.team));
+            }
+            let mut g = s.general.clone();
+            let go: Vec<(String, String)> = Game::generals_of(s.faction).into_iter().map(|g| (g.clone(), title_of(&g))).collect();
+            if combo(ui, cell(3), ("lg", i), &mut g, &go) && g != s.general {
+                edits.push(LobbyEdit::Seat(i, Some(s.faction), Some(g), s.team));
+            }
+        } else if person || s.ai.is_some() {
+            say(2, cat::faction_name(s.faction), theme::TX);
+            say(3, &title_of(&s.general), theme::TX);
+        }
+        let team_name = |t: u8| if t >= faultline_core::NO_TEAM { "–".to_owned() } else { t.to_string() };
+        if host {
+            let none = faultline_core::NO_TEAM + i as u8;
+            let was = if s.team >= faultline_core::NO_TEAM { none } else { s.team };
+            let mut team = was;
+            let to: Vec<(u8, String)> = std::iter::once(none).chain(1..=4).map(|t| (t, team_name(t))).collect();
+            if combo(ui, cell(4), ("lt", i), &mut team, &to) && team != was {
+                edits.push(LobbyEdit::Seat(i, Some(s.faction), Some(s.general.clone()), team));
+            }
+        } else {
+            say(4, &team_name(s.team), theme::TX);
+        }
+        if person || s.ai.is_some() {
+            let sw = Rect::from_min_size(cell(5).left_center() - Vec2::new(0.0, 12.0), Vec2::new(cell(5).width().min(44.0), 24.0));
+            // A fixed id keeps the palette open across frames.
+            let resp = ui.interact(sw, egui::Id::new(("lobby-color", i)), if set { Sense::click() } else { Sense::hover() });
+            swatch(p, sw, colors.get(s.color).map_or(Color32::GRAY, |c| c.1), set && resp.hovered());
+            let name = colors.get(s.color).map_or("", |c| c.0.as_str());
+            if set {
+                txt("▾", font(W::Bold, 12.0), Color32::WHITE).paint(p, pos2(sw.right() - 9.0, sw.center().y), Align2::CENTER_CENTER);
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{name}: click to change color"));
+                let held: Vec<Option<Holder>> = (0..colors.len())
+                    .map(|c| {
+                        let (j, o) = seats.iter().enumerate().find(|(j, o)| *j != i && o.color == c && (o.person || o.ai.is_some()))?;
+                        let label = if mine(j) { "you".to_owned() } else { o.name.clone() };
+                        let badge = if o.ai.is_some() { "AI".to_owned() } else { label.chars().take(3).collect() };
+                        // A guest can't take another person's colour.
+                        Some(Holder { label, badge, locked: !host && o.person })
+                    })
+                    .collect();
+                if let Some(c) = color_palette(&resp, s.color, &held) {
+                    edits.push(LobbyEdit::Color(i, c));
+                }
+            } else {
+                resp.on_hover_text(name);
+            }
+        }
+        if person && i == 0 {
+            say(6, "Host", theme::DIM);
+        } else if person && s.ready {
+            say(6, "Ready", hex(0x7fd47f));
+        } else if person {
+            say(6, "Not ready", theme::GOLD);
+        }
+        y += 34.0;
+    }
+    if host && open > 0 {
+        let mut x = tl + 5.0;
+        y += 6.0;
+        for (label, ai) in [("Fill with AI", Some(1)), ("Close open seats", None)] {
+            // The last open seat stays when nobody else is in yet.
+            if ai.is_none() && seats.len() - open < 2 {
+                continue;
+            }
+            let w = theme::tb_width(&ctx, label).max(110.0);
+            if theme::tb_button(ui, Rect::from_min_size(pos2(x, y), Vec2::new(w, 26.0)), label) {
+                edits.push(LobbyEdit::Fill(ai));
+            }
+            x += w + 6.0;
+        }
+        y += 30.0;
+    }
+
+    /* ---------- rules ---------- */
+    y += 12.0;
+    let step = tw / 4.0;
+    let opt = |k: usize| Rect::from_min_size(pos2(tl + step * k as f32, y + 17.0), Vec2::new((step - 14.0).min(150.0), 30.0));
+    let names = ["Starting cash", "Fog of war", "Supply drops", "Strategic victory"];
+    for (k, t) in names.iter().enumerate() {
+        theme::fit_line(txt(t, font(W::Regular, 11.0), theme::DIM).spaced(0.06).upper(), step - 8.0, &ctx).paint(p, pos2(opt(k).left(), y), Align2::LEFT_TOP);
+    }
+    let money = |c: i32| format!("${}", theme::thousands(i64::from(c)));
+    let mut new = rules;
+    if host {
+        let mut cash = credits;
+        let choices: Vec<(i32, String)> = CASH.iter().map(|c| (*c, money(*c))).collect();
+        if combo(ui, opt(0), "lcash", &mut cash, &choices) && cash != credits {
+            edits.push(LobbyEdit::Credits(cash));
+        }
+        let onoff = [(true, "On".to_owned()), (false, "Off".to_owned())];
+        combo(ui, opt(1), "lfog", &mut new.fog, &onoff);
+        combo(ui, opt(2), "ldrop", &mut new.drops, &onoff);
+        combo(ui, opt(3), "lvp", &mut new.vp, &onoff);
+        if new != rules {
+            edits.push(LobbyEdit::Rules(new));
+        }
+    } else {
+        let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
+        for (k, t) in [money(credits), on(rules.fog), on(rules.drops), on(rules.vp)].iter().enumerate() {
+            txt(t, font(W::Semi, 13.0), theme::TX).paint(p, opt(k).left_center(), Align2::LEFT_CENTER);
+        }
+    }
+    y += 17.0 + 30.0 + 16.0;
+
+    /* ---------- start, ready, leave ---------- */
+    let go = Rect::from_min_size(pos2(tl, y), Vec2::new(220.0, 48.0));
+    let out = Rect::from_min_size(pos2(if m.spectate { tl } else { tl + 232.0 }, y), Vec2::new(200.0, 48.0));
+    let ready = seats.get(me).is_some_and(|s| s.ready);
+    let hint = if m.spectate {
+        "You are an observer: you will see the whole map and every player, and give no orders.".to_owned()
+    } else if host {
+        if launching {
+            "Starting…".to_owned()
+        } else if let Some(why) = problem {
+            why.to_owned()
+        } else if open > 0 {
+            "Seats still open will be left out.".to_owned()
+        } else {
+            String::new()
+        }
+    } else if ready {
+        "The host starts the match once everyone is ready.".to_owned()
+    } else {
+        "Click a start on the map, pick your faction and general, then press Ready.".to_owned()
+    };
+    if host && (problem.is_some() || launching) {
+        p.rect_filled(go, 0.0, theme::PAN);
+        theme::ring(p, go, 0.0, 1.0, theme::LINE);
+        txt("Start match", font(W::Regular, 15.0), theme::DIM).spaced(0.2).upper().paint(p, go.center(), Align2::CENTER_CENTER);
+    } else if host {
+        if theme::big_button(ui, go, "Start match", true) {
+            edits.push(LobbyEdit::Launch);
+        }
+    } else if !m.spectate && theme::big_button(ui, go, if ready { "Not ready" } else { "Ready" }, !ready) {
+        edits.push(LobbyEdit::Ready(!ready));
+    }
+    if theme::big_button(ui, out, if host { "Close game" } else { "Leave" }, false) {
+        leave = true;
+    }
+    y += 48.0 + 8.0;
+    txt(&hint, font(W::Regular, 13.0), theme::DIM).width(tw).rows(2).paint(p, pos2(tl, y), Align2::LEFT_TOP);
+    y += 28.0;
+    if let Some(s) = seats.get(me).filter(|_| !m.spectate) {
+        let mut pick = Some(s.general.clone());
+        general_cards(ui, p, art, Rect::from_min_max(pos2(tl, y), inner.max), s.faction, &mut pick);
+        if let Some(g) = pick.filter(|g| *g != s.general) {
+            edits.push(LobbyEdit::Seat(me, Some(s.faction), Some(g), s.team));
+        }
+    }
+
+    if leave {
+        if let crate::Source::Host(run) = &m.src {
+            lan.hosted = Some(Setup::of_lobby(&run.lock().host));
+            lan.save();
+        }
+    }
+    for e in edits {
+        if let Err(why) = lobby_edit(m, lan, e) {
+            m.lobby_note = Some((why, Instant::now()));
+        }
+    }
     leave
 }
+
+/// The seats of an online match for the lobby, by seat number.
+fn lobby_seats(m: &Match, ai: impl Fn(usize) -> Option<u8>, ready: impl Fn(usize) -> bool, present: impl Fn(usize) -> bool) -> Vec<LobbySeat> {
+    let g = m.src.game();
+    g.players
+        .iter()
+        .enumerate()
+        .map(|(i, pl)| LobbySeat {
+            name: m.seats.get(i).map_or_else(String::new, |s| s.name.clone()),
+            start: crate::start_of(g, i),
+            color: m.seats.get(i).map_or(i, |s| s.color),
+            faction: pl.faction,
+            general: pl.general.clone(),
+            team: pl.team,
+            ai: ai(i),
+            person: ai(i).is_none() && (i == 0 || present(i)),
+            ready: ready(i),
+        })
+        .collect()
+}
+
+/// Carry out one lobby change: at once for the host, by asking the host for
+/// a guest.
+fn lobby_edit(m: &mut Match, lan: &mut LanForm, e: LobbyEdit) -> Result<(), String> {
+    let me = m.me;
+    if let LobbyEdit::Name(name) = &e {
+        if let Some(s) = m.seats.get_mut(me) {
+            s.name.clone_from(name);
+        }
+        lan.name.clone_from(name);
+        lan.save();
+    }
+    match &mut m.src {
+        crate::Source::Host(run) => {
+            let mut h = run.lock();
+            let h = &mut h.host;
+            match e {
+                LobbyEdit::Map(id) => h.set_map(&id),
+                LobbyEdit::Kind(k, kind) => h.set_start_kind(k, kind),
+                LobbyEdit::Fill(ai) => h.fill_open_seats(ai),
+                LobbyEdit::Seat(i, f, g, team) => {
+                    let (f, g) = match f {
+                        Some(f) => (f, g),
+                        None => {
+                            let f = cat::PLAYABLE[faultline_core::lan::seat_roll(seed_now(), i, 1, cat::PLAYABLE.len())];
+                            let gens = Game::generals_of(f);
+                            let g = (!gens.is_empty()).then(|| gens[faultline_core::lan::seat_roll(seed_now(), i, 2, gens.len())].clone());
+                            (f, g)
+                        }
+                    };
+                    h.configure_seat(i, f, g, team)
+                }
+                LobbyEdit::Start(i, k) => h.set_seat_start(i, k, None),
+                LobbyEdit::Color(i, c) => {
+                    h.set_seat_color(i, c as u8, None)?;
+                    if i == me {
+                        crate::prefs::set_color(c);
+                    }
+                    Ok(())
+                }
+                LobbyEdit::Name(name) => {
+                    h.set_host_name(&name);
+                    Ok(())
+                }
+                LobbyEdit::Rules(r) => h.set_rules(r),
+                LobbyEdit::Credits(c) => h.set_credits(c),
+                LobbyEdit::Launch => {
+                    lan.hosted = Some(Setup::of_lobby(h));
+                    lan.save();
+                    h.start_lobby()
+                }
+                LobbyEdit::Ready(_) => Ok(()),
+            }
+        }
+        crate::Source::Client(c) => match e {
+            LobbyEdit::Seat(_, f, g, _) => c.pick(f, if f.is_none() { Some("random") } else { g.as_deref() }),
+            LobbyEdit::Start(_, k) => c.pick_start(k),
+            LobbyEdit::Color(_, k) => {
+                c.pick_color(k as u8)?;
+                crate::prefs::set_color(k);
+                Ok(())
+            }
+            LobbyEdit::Name(name) => c.set_name(&name),
+            LobbyEdit::Ready(on) => c.set_ready(on),
+            // The host's to change.
+            _ => Ok(()),
+        },
+        crate::Source::Local(_) | crate::Source::Replay(_) => Ok(()),
+    }
+}
+
 
 pub enum MatchAct {
     None,

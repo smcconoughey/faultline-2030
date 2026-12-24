@@ -1071,3 +1071,93 @@ fn an_observer_joins_mid_match_follows_it_and_cannot_order() {
         assert_eq!(pb.game.fingerprint(), g.fingerprint());
     }
 }
+
+#[test]
+fn the_host_changes_the_map_and_seats_with_guests_in_the_lobby() {
+    let seats = vec![
+        SeatSetup::human(Faction::Coalition, NO_TEAM, 6000),
+        SeatSetup::human(Faction::Meridian, NO_TEAM + 1, 6000),
+        SeatSetup::human(Faction::Ashfall, NO_TEAM + 2, 6000),
+    ];
+    let mut host = LanHost::open("tripoint", 91, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    let addr = SocketAddr::from(([127, 0, 0, 1], host.tcp_port));
+    assert!(host.start_problem().is_some(), "nobody to play against yet");
+    let mut a = connect(&mut host, addr);
+    let mut b = connect(&mut host, addr);
+    assert_eq!((a.player, b.player), (1, 2));
+    host.set_seat_color(2, 9, None).unwrap();
+    // Three people don't fit a two-player map, and nothing changes.
+    let small = GameCatalog::embedded().raw()["maps"].as_array().unwrap().iter().find(|d| d["players"] == 2).unwrap()["id"].as_str().unwrap().to_owned();
+    assert!(host.set_map(&small).is_err());
+    assert_eq!(host.map_id, "tripoint");
+    // The first guest leaves; their start closes, so the second one's seat moves up.
+    a.leave();
+    run_all(&mut host, &mut [&mut b], 10, |h, _| h.connected_players() == 2);
+    assert!(host.set_start_kind(2, StartKind::Closed).is_err(), "someone is there");
+    host.set_start_kind(1, StartKind::Closed).unwrap();
+    run_all(&mut host, &mut [&mut b], 10, |h, c| c[0].player == 1 && h.everyone_ready() && c[0].game.players.len() == 2);
+    assert_eq!(b.game.starts, host.game.starts);
+    assert_eq!(b.colors()[1], 9);
+    // A bigger map: seats keep their starts and the new ones are open.
+    host.set_map("crossroads").unwrap();
+    assert_eq!(host.open_seats(), host.start_count() - 2);
+    run_all(&mut host, &mut [&mut b], 10, |h, c| c[0].map_id == "crossroads" && c[0].game.fingerprint() == h.game.fingerprint());
+    host.set_credits(12000).unwrap();
+    // Flipping through maps quickly never costs the guest its seat.
+    for map in ["tripoint", "dustdevil", "crossroads", "tripoint", "dustdevil", "tripoint", "crossroads", "dustdevil", "crossroads"] {
+        host.set_map(map).unwrap();
+        host.poll();
+        b.poll();
+        b.step();
+    }
+    run_all(&mut host, &mut [&mut b], 10, |h, c| c[0].map_id == "crossroads" && c[0].game.fingerprint() == h.game.fingerprint());
+    let free: Vec<u8> = (0..4).filter(|k| !host.seat_setups()[..2].iter().any(|s| s.start == Some(*k))).collect();
+    host.set_start_kind(free[0], StartKind::Ai(1)).unwrap();
+    assert_eq!(host.ai_seats().len(), 1);
+    assert!(host.start_lobby().is_err(), "the guest is not ready");
+    b.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut b], 10, |h, _| h.start_problem().is_none());
+    // Any change to the seats asks everyone again.
+    host.set_start_kind(free[1], StartKind::Closed).unwrap();
+    host.set_start_kind(free[1], StartKind::Open).unwrap();
+    assert!(host.start_problem().is_some());
+    b.set_ready(true).unwrap();
+    run_all(&mut host, &mut [&mut b], 10, |h, _| h.start_problem().is_none());
+    // Starting leaves the open seats out and keeps the AI.
+    assert!(host.open_seats() > 0);
+    host.start_lobby().unwrap();
+    run_all(&mut host, &mut [&mut b], 20, |h, c| h.is_started() && c[0].is_started());
+    assert_eq!(host.game.players.len(), 3);
+    assert!(b.game.players[b.player].credits >= 12000);
+    let t = host.game.tick + 300;
+    run_all(&mut host, &mut [&mut b], 20, |h, _| h.game.tick >= t);
+    settle(&mut host, &mut [&mut b]);
+    assert_eq!(b.game.fingerprint(), host.game.fingerprint());
+    assert!(host.set_map("tripoint").is_err(), "too late");
+}
+
+#[test]
+fn a_host_alone_can_start_against_the_computer() {
+    let seats = vec![SeatSetup::human(Faction::Coalition, NO_TEAM, 6000), SeatSetup::human(Faction::Meridian, NO_TEAM, 6000)];
+    let mut host = LanHost::open("dustdevil", 92, seats, 0, 0).unwrap();
+    host.set_manual_start(true);
+    host.set_start_kind(1, StartKind::Ai(2)).unwrap();
+    // A map change keeps the computer player.
+    host.set_map("tripoint").unwrap();
+    assert_eq!(host.ai_seats().len(), 1);
+    // A map made for teams puts each start on its side.
+    host.set_map("whiteout").unwrap();
+    assert_eq!(host.seat_setups().iter().map(|s| s.team).collect::<Vec<_>>(), [1, 1, 2, 2]);
+    host.fill_open_seats(Some(0)).unwrap();
+    assert_eq!((host.ai_seats().len(), host.open_seats()), (3, 0));
+    host.set_map("dustdevil").unwrap();
+    assert_eq!(host.start_problem(), Some("Everyone is on the same team."));
+    host.configure_seat(1, Faction::Uk, None, 2).unwrap();
+    host.start_lobby().unwrap();
+    for _ in 0..5 {
+        host.step();
+    }
+    assert!(host.is_started());
+    assert_eq!(host.game.players.len(), 2);
+}
