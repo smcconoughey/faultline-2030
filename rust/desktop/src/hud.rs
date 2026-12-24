@@ -3,8 +3,8 @@
 //! panel, 6x2 command console, power tiles) and the tooltip.
 
 use crate::keys::{self, Action, Press};
-use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::skin::{self, Lay, Skin};
+use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, sites, world, Match, Mode, MsgKind, Overlay};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use faultline_core::{Command, Entity, EntityId, EntityKind, GameEvent, ObjectiveKind};
@@ -33,10 +33,10 @@ pub struct HudState {
     sell_asked: Option<(EntityId, Instant)>,
     /// What had been earned at each of the last sixty seconds of play.
     income: Vec<(u64, i64)>,
-    /// The nation's console, fitted to the screen, how far its tray has sunk
-    /// (0 to 1), and whether it was folded away by hand.
+    /// The nation's console, fitted to the screen, how far its tray and card
+    /// have sunk, and whether it was folded away by hand.
     pub skin: Option<std::sync::Arc<Skin>>,
-    pub sink: f32,
+    pub low: Vec2,
     pub folded: bool,
 }
 
@@ -720,10 +720,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     m.hud.panels.clear();
     let skin = skin::current(&ctx, m);
     let lay = skin.as_ref().map(|s| {
-        // With nothing selected the tray sinks and leaves the ground free.
-        let away = m.hud.folded || m.sel.is_empty();
-        m.hud.sink = (m.hud.sink + if away { dt } else { -dt } / 0.16).clamp(0.0, 1.0);
-        s.lay(screen, m.hud.sink, m.me_player().powers.len())
+        // With nothing selected the tray sinks and leaves the ground free; it
+        // comes up as far as it has rows of buttons.
+        let rows = places(&buttons, Some(s.cols(screen))).1.iter().map(|c| c.0 + 1).max().unwrap_or(1);
+        let to = Skin::depth(rows, m.hud.folded || m.sel.is_empty());
+        let left = to - m.hud.low;
+        m.hud.low = if left.length() < 0.5 { to } else { m.hud.low + left * (1.0 - (-dt * 20.0).exp()) };
+        s.lay(screen, m.hud.low, m.me_player().powers.len())
     });
     let rig: Rig = skin.as_deref().zip(lay.as_ref());
     let _face = Plate::on(rig.is_some());
@@ -1085,7 +1088,7 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
     }
     let sw = side.iter().map(|t| t.size(&ctx).x).fold(0.0, f32::max);
     if let Some(cash) = g.text.first() {
-        let big = theme::Txt { text: cash.text.clone(), font: font(W::Bold, 23.0), ..*cash };
+        let big = theme::Txt { text: cash.text.clone(), font: font(W::Bold, r.height() * 0.8), ..*cash };
         let big = theme::fit_line(big, r.width() - sw - 20.0, &ctx);
         let w = big.size(&ctx).x;
         let x = r.left() + (r.width() - w - if sw > 0.0 { sw + 9.0 } else { 0.0 }) / 2.0;
@@ -2391,6 +2394,8 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
                 taken.push(c);
             }
         }
+        let rest = buttons.iter().filter(|b| order(b).is_none()).count();
+        let flat = room.is_some_and(|n| 6 + rest <= n) && taken.iter().all(|c| c.0 == 0);
         // Zones and what engineers lay go along the lower row, the rest along
         // the upper; whichever runs far ahead hands over to the other.
         let long = |b: &Btn| b.pic.is_some() || b.icon == Some("zone");
@@ -2398,7 +2403,13 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
             for (_, at) in buttons.iter().zip(&mut out).filter(|(b, _)| order(b).is_none() && long(b) == pics) {
                 let next = |row: usize, from: usize| (row, (from..).find(|c| !taken.contains(&(row, *c))).unwrap_or(0));
                 let (up, low) = (next(0, 4), next(1, 0));
-                *at = if pics && low.1 <= up.1 + 4 || !pics && low.1 < up.1 { low } else { up };
+                *at = if flat {
+                    up
+                } else if pics && low.1 <= up.1 + 4 || !pics && low.1 < up.1 {
+                    low
+                } else {
+                    up
+                };
                 taken.push(*at);
             }
         }
@@ -2407,6 +2418,12 @@ fn places(buttons: &[Btn], room: Option<usize>) -> (usize, Vec<(usize, usize)>) 
         // lower. A row that runs far ahead ends in the other.
         let n = buttons.len();
         let first = buttons.iter().take_while(|b| b.pic.is_some()).count();
+        if room.is_some_and(|r| n < r) {
+            // One row holds them all, with a plate between the two kinds.
+            let apart = usize::from(first > 0 && first < n);
+            out.iter_mut().enumerate().for_each(|(i, at)| *at = (0, i + if i < first { 0 } else { apart }));
+            return (n + apart, out);
+        }
         let cap = n.div_ceil(2).max(if first == 0 { 6 } else { first.clamp(8, room.map_or(11, |r| r.clamp(8, 11))) });
         for (i, at) in out.iter_mut().enumerate() {
             *at = if first == 0 || i < first {
@@ -2492,7 +2509,7 @@ fn bottom_bar(
     let ctx = ui.ctx().clone();
     let mut tip = None;
     if let Some((s, l)) = rig {
-        return tray(ui, p, m, art, screen, sz, acc, buttons, s, l);
+        return tray(ui, p, m, art, sz, acc, buttons, s, l);
     }
     let top = screen.bottom() - sz.bar;
     let side = sz.mini + 16.0;
@@ -2601,6 +2618,13 @@ fn clicked(ui: &egui::Ui, m: &mut Match, pressed: &mut Pressed, i: usize, b: &Bt
     })
 }
 
+/// For pictures: presses the first `n` things the selected building can make.
+pub fn make(m: &mut Match, n: usize) {
+    for b in fill_panel(m).iter().filter(|b| b.pic.is_some() && !b.off).take(n) {
+        press(m, b, false);
+    }
+}
+
 fn push(m: &mut Match, pressed: Pressed) {
     let Some((i, b, shift)) = pressed else { return };
     if b.off {
@@ -2687,11 +2711,11 @@ fn power_tip(m: &Match, i: usize, s: &faultline_core::PowerSlot) -> Tip {
 /// The bottom bar as a console: the map set, the tray of commands, the card
 /// of what is selected, and the powers in their rack.
 #[allow(clippy::too_many_arguments)]
-fn tray(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, screen: Rect, sz: theme::Sizes, acc: Color32, buttons: &[Btn], s: &Skin, l: &Lay) -> Option<(Rect, Tip)> {
+fn tray(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, sz: theme::Sizes, acc: Color32, buttons: &[Btn], s: &Skin, l: &Lay) -> Option<(Rect, Tip)> {
     let mut tip = minimap(ui, p, m, art, l.map, Some((s, l)));
     s.scan(p, l.map, 0.03);
-    let up = l.sink < 0.35;
-    if l.sink < 0.98 {
+    let up = !m.hud.folded;
+    if l.open {
         let (cols, cells) = places(buttons, Some(l.cols));
         // More buttons than fit: narrower tiles.
         let w = if cols > l.cols { ((l.well.width() - 4.0 * s.k + l.gap) / cols as f32 - l.gap).max(38.0) } else { l.tile.x };
@@ -2735,7 +2759,6 @@ fn tray(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, scre
             arm = Some(slot.id.clone());
         }
     }
-    let _ = screen;
     if let Some(id) = arm {
         arm_power(m, &id);
     }
@@ -3175,18 +3198,18 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         s.lamps(p, hr, k, theme::hp_col(k), None);
         theme::hp_notches(p, hr);
     } else {
-    p.rect_filled(hr, hh / 2.0, hex(0x04070a));
-    theme::outline(p, hr, hh / 2.0, 1.0, hexa(0xffffff10));
-    let fill = Rect::from_min_size(hr.min, Vec2::new(hr.width() * k, hh));
-    if fill.width() > 1.0 {
-        p.rect_filled(fill, hh / 2.0, theme::hp_col(k));
-        theme::vgrad(p, fill, hh / 2.0, &[(0.0, hexa(0xffffff40)), (0.6, hexa(0x00000000))]);
-    }
-    if one.is_some() {
-        theme::hp_notches(p, hr);
-        let ht = txt(&format!("{} / {}", theme::thousands(hp), theme::thousands(mx)), font(W::Bold, 9.5), Color32::WHITE).spaced(0.06);
-        theme::paint_shadowed(p, &ht, hr.center(), Align2::CENTER_CENTER);
-    }
+        p.rect_filled(hr, hh / 2.0, hex(0x04070a));
+        theme::outline(p, hr, hh / 2.0, 1.0, hexa(0xffffff10));
+        let fill = Rect::from_min_size(hr.min, Vec2::new(hr.width() * k, hh));
+        if fill.width() > 1.0 {
+            p.rect_filled(fill, hh / 2.0, theme::hp_col(k));
+            theme::vgrad(p, fill, hh / 2.0, &[(0.0, hexa(0xffffff40)), (0.6, hexa(0x00000000))]);
+        }
+        if one.is_some() {
+            theme::hp_notches(p, hr);
+            let ht = txt(&format!("{} / {}", theme::thousands(hp), theme::thousands(mx)), font(W::Bold, 9.5), Color32::WHITE).spaced(0.06);
+            theme::paint_shadowed(p, &ht, hr.center(), Align2::CENTER_CENTER);
+        }
     }
     // High ground: a ground unit up on a hill sees further and has the edge
     // in direct-fire fights with anything below it.

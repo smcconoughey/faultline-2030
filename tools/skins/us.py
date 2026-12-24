@@ -172,6 +172,10 @@ def build():
     for y in (76, 142):
         latch(s, 15, y, 19)
     save('card', s)
+    # Its end, where the screen goes on past it.
+    s = Sheet(14, CARD_H, 32)
+    s.slab(s.poly([(-40, 6), (2, 6), (12, 16), (12, H + 40), (-40, H + 40)], 3), 0, 19, 8.0, TAN)
+    save('end', s)
 
     # ---- the instrument box ----
     s = Sheet(POD_W, POD_H, 41)

@@ -15,8 +15,6 @@ use std::sync::Arc;
 pub const TX: Color32 = hex(0xf1eddf);
 pub const DIM: Color32 = hex(0xc0bba6);
 pub const LINE: Color32 = hex(0x5e5f54);
-/// The dark of the displays.
-pub const GLASS: Color32 = hex(0x161b17);
 
 /// Pixels per point the parts are drawn at.
 const DRAWN: f32 = 2.0;
@@ -47,6 +45,10 @@ const POD: Vec2 = Vec2::new(640.0, 64.0);
 const MOUNT: Vec2 = Vec2::new(112.0, 62.0);
 const TILE: Vec2 = Vec2::new(94.0, 58.0);
 const GAP: f32 = 4.0;
+/// The deck is never longer than this, however wide the screen.
+const LONGEST: f32 = 1340.0;
+/// How far the tray and the card go down to be out of the way.
+const AWAY: Vec2 = Vec2::new(DECK - RAIL, CARD.y - 6.0 - RAIL);
 
 struct Part {
     tex: egui::TextureHandle,
@@ -77,8 +79,10 @@ pub struct Lay {
     /// Where the first power is mounted; the others follow below it.
     pub rack: Pos2,
     pub racks: usize,
-    /// How far the tray has sunk: 0 up, 1 away.
-    pub sink: f32,
+    /// Whether anything of the tray and of the card is up.
+    pub open: bool,
+    /// Rows of tiles in sight.
+    pub rows: usize,
     /// Upper edge of the console between the map and the card.
     pub top: f32,
     deck: Pos2,
@@ -100,7 +104,7 @@ pub fn current(ctx: &egui::Context, m: &mut Match) -> Option<Arc<Skin>> {
     let kit = KITS.iter().find(|k| k.faction == faction)?;
     let ppp = ctx.pixels_per_point();
     let k = ((0.5 + ctx.content_rect().width() / 1920.0 * 0.45) * 20.0).round() / 20.0;
-    let k = k.clamp(0.8, 1.0);
+    let k = k.clamp(0.75, 1.0);
     if m.hud.skin.as_ref().is_none_or(|s| s.faction != kit.faction || s.k != k || (s.ppp - ppp).abs() > 0.001) {
         m.hud.skin = kit.fit(ctx, k, ppp).map(Arc::new);
     }
@@ -162,23 +166,42 @@ impl Skin {
         pos2(self.snap(p.x), self.snap(p.y))
     }
 
-    /// `sink`: how far the tray is folded away, 0 to 1.
-    pub fn lay(&self, screen: Rect, sink: f32, powers: usize) -> Lay {
+    /// The deck from left to right.
+    fn deck(&self, screen: Rect) -> (f32, f32) {
+        let s = |v: f32| self.snap(v * self.k);
+        let x = screen.left() + s(MAP.x - 8.0);
+        (x, (screen.right() - self.parts["card"].size.x + s(18.0)).min(x + s(LONGEST)))
+    }
+    /// Tiles of full size side by side.
+    pub fn cols(&self, screen: Rect) -> usize {
+        let (a, b) = self.deck(screen);
+        ((((b - a) / self.k - 42.0 + GAP) / (TILE.x + GAP)).floor() as usize).max(1)
+    }
+    /// How far down the tray and the card should stand for `rows` of buttons.
+    pub fn depth(rows: usize, away: bool) -> Vec2 {
+        if away {
+            AWAY
+        } else {
+            Vec2::new(if rows < 2 { TILE.y + GAP + 4.0 } else { 0.0 }, 0.0)
+        }
+    }
+
+    /// `low`: how far the tray and the card are sunk, as `depth` has it.
+    pub fn lay(&self, screen: Rect, low: Vec2, powers: usize) -> Lay {
         let k = self.k;
         let s = |v: f32| self.snap(v * k);
         let map_at = pos2(screen.left(), self.snap(screen.bottom()) - self.parts["map"].size.y);
         let on = |o: Pos2, x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(o + Vec2::new(s(x0), s(y0)), o + Vec2::new(s(x1), s(y1)));
-        let ease = sink * sink * (3.0 - 2.0 * sink);
-        let top = self.snap(screen.bottom() - s(DECK) + ease * s(DECK - RAIL));
-        let deck = pos2(map_at.x + s(MAP.x - 8.0), top - s(LIP));
-        let card_at = pos2(self.snap(screen.right()) - self.parts["card"].size.x, self.snap(screen.bottom() - s(CARD.y) + ease * s(CARD.y - 6.0 - RAIL)));
-        let deck_to = card_at.x + s(18.0);
-        let mid = screen.center().x.clamp(deck.x + s(POD.x / 2.0 + 190.0), (deck_to - s(POD.x / 2.0 + 60.0)).max(deck.x + s(POD.x / 2.0 + 190.0)));
+        let (deck_x, deck_to) = self.deck(screen);
+        let top = self.snap(screen.bottom() - s(DECK) + low.x * k);
+        let deck = pos2(deck_x, top - s(LIP));
+        let card_at = pos2(self.snap(deck_to - s(18.0)), self.snap(screen.bottom() - s(CARD.y) + low.y * k));
+        // In the middle of the screen, but clear of the fold key.
+        let mid = screen.center().x.min(deck_to - s(POD.x / 2.0 + 100.0)).max(deck.x + s(POD.x / 2.0 + 8.0));
         let pod = self.snap2(pos2(mid - s(POD.x / 2.0), top + s(18.0) - s(POD.y)));
         let well = Rect::from_min_max(pos2(deck.x + s(19.0), top + s(25.0)), pos2(deck_to - s(19.0), top + s(DECK - 8.0)));
         let tile = Vec2::new(s(TILE.x), s(TILE.y));
         let gap = s(GAP);
-        let cols = (((well.width() - s(4.0) + gap) / (tile.x + gap)).floor() as usize).max(1);
         // One column of powers, two where it would reach too far up.
         let foot = screen.bottom() - s(CARD.y - 8.0);
         let rows = (((foot - screen.top() - 60.0) / s(MOUNT.y)).floor() as usize).max(1);
@@ -195,7 +218,8 @@ impl Skin {
             fold: Rect::from_min_size(pos2(deck_to - s(176.0 - 82.0), top + s(2.4)), Vec2::new(s(36.0), s(13.2))),
             rack,
             racks,
-            sink,
+            open: low.x < AWAY.x - 1.0,
+            rows: if low.x > TILE.y { 1 } else { 2 },
             top,
             deck,
             deck_to,
@@ -204,7 +228,7 @@ impl Skin {
             map_at,
             tile,
             gap,
-            cols,
+            cols: self.cols(screen),
         }
     }
 
@@ -212,7 +236,7 @@ impl Skin {
     pub fn blocks(&self, l: &Lay, screen: Rect) -> Vec<Rect> {
         let to = |r: Rect| Rect::from_min_max(r.min, pos2(r.right(), screen.bottom()));
         let map = Rect::from_min_size(l.map_at + Vec2::new(0.0, 5.0 * self.k), self.parts["map"].size);
-        let card = Rect::from_min_max(l.card_at + Vec2::new(14.0, 6.0) * self.k, screen.max);
+        let card = Rect::from_min_max(l.card_at + Vec2::new(14.0, 6.0) * self.k, pos2(l.card_at.x + self.parts["card"].size.x, screen.bottom()));
         let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
         let pod = Rect::from_min_size(l.pod + Vec2::new(4.0, 4.0) * self.k, self.parts["pod"].size - Vec2::splat(8.0) * self.k);
         vec![to(map), card, deck, pod]
@@ -263,7 +287,7 @@ impl Skin {
     }
     pub fn scan(&self, p: &Painter, r: Rect, a: f32) {
         let mut m = Mesh::with_texture(self.scan.id());
-        let n = r.height() * self.ppp / self.scan.size()[1] as f32;
+        let n = r.height() * self.ppp / self.scan.resolution()[1] as f32;
         Self::quad(&mut m, r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, n)), theme::alpha(Color32::WHITE, a));
         p.add(Shape::mesh(m));
     }
@@ -289,13 +313,17 @@ impl Skin {
         let step = s(MOUNT.y);
         if !supers.is_empty() {
             let mut y = l.rack.y + supers.len().div_ceil(l.racks) as f32 * step;
-            while y < screen.bottom() && l.sink > 0.0 {
+            while y < screen.bottom() {
                 self.part(p, "rail", pos2(l.rack.x, y));
                 y += self.parts["rail"].size.y;
             }
         }
         self.part(p, "pod", l.pod);
         self.part(p, "card", l.card_at);
+        let end = l.card_at.x + self.parts["card"].size.x;
+        if end < screen.right() - 1.0 {
+            self.part(p, "end", pos2(end, l.card_at.y));
+        }
         self.part(p, "map", l.map_at);
         if !supers.is_empty() {
             self.part(p, "rack", pos2(l.rack.x, l.rack.y - self.parts["rack"].size.y));
@@ -308,7 +336,7 @@ impl Skin {
         self.scan(p, l.power, 0.045);
         self.scan(p, l.money, 0.045);
         self.scan(p, l.supply, 0.045);
-        if l.sink < 0.98 {
+        if l.open {
             self.scan(p, l.card, 0.035);
         }
     }
@@ -330,7 +358,7 @@ impl Skin {
     /// Blank plates where there is no button.
     pub fn blanks(&self, p: &Painter, l: &Lay, w: f32, taken: &[(usize, usize)]) {
         let cols = ((l.well.width() - 4.0 * self.k + l.gap) / (w + l.gap)).floor() as usize;
-        for row in 0..2 {
+        for row in 0..l.rows {
             for col in (0..cols).filter(|c| !taken.contains(&(row, *c))) {
                 self.frame(p, if (row * 3 + col * 5) % 7 < 3 { "blank" } else { "blank_b" }, self.cell(l, w, row, col), Color32::WHITE);
             }

@@ -6,6 +6,7 @@
 //! unit, `power` aims a ready power, `place:<role>` places a building,
 //! `none` clears, `mouse:<x>,<y>` rests the mouse there, `click:<x>,<y>` clicks
 //! (`twice:` two times, `right:` with the right button), `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
+//! `make[:<n>]` presses the first buttons of the selected building, `fold` folds the console.
 //! `run:<secs>` plays on that long and `until:<what>[,<secs>]` until it happens, with the
 //! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`. `bot` leaves the
 //! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
@@ -67,6 +68,17 @@ pub fn mouse(raw: &mut egui::RawInput) {
     }
 }
 
+/// What the panels hide of the battle, counted in squares of two points.
+fn covered(panels: &[egui::Rect]) -> f32 {
+    let mut seen = std::collections::HashSet::new();
+    for r in panels {
+        for y in (r.top().max(0.0) / 2.0) as i32..(r.bottom() / 2.0) as i32 {
+            seen.extend(((r.left().max(0.0) / 2.0) as i32..(r.right() / 2.0) as i32).map(|x| (x, y)));
+        }
+    }
+    seen.len() as f32 * 4.0
+}
+
 pub fn show(m: &mut Match, k: usize) {
     if k > 0 && k <= scenes().len() {
         let g = m.game();
@@ -76,6 +88,7 @@ pub fn show(m: &mut Match, k: usize) {
         eprintln!("FL_HUD orders: {orders:?}");
         let state = format!("{} selected, {queue} queued, {own} buildings, ${}, camera {:.0},{:.0}, mode {:?}", m.sel.len(), g.players[m.me].credits, m.cam.x, m.cam.z, m.mode);
         eprintln!("FL_HUD after {}: {state}", scenes()[k - 1]);
+        eprintln!("FL_HUD panels: {:.0} square points", covered(&m.hud.panels));
     }
     let Some(scene) = scenes().get(k) else { return };
     if !scene.contains("keep") {
@@ -195,6 +208,8 @@ pub fn show(m: &mut Match, k: usize) {
                 }
                 look(m, x, z);
             }
+            "make" => hud::make(m, n.first().map_or(2, |n| *n as usize)),
+            "fold" => m.hud.folded = !m.hud.folded,
             "power" => {
                 let me = m.me;
                 let g = m.src.game_mut();
