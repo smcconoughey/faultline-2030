@@ -76,7 +76,7 @@ The Fullscreen button in the top bar switches between fullscreen and a window. M
 
 **Supplies and oil.** Haulers bring in supplies; captured oil derricks and refineries pay a steady income. Oil is what both sides fight over, so guard it.
 
-**Ports, campuses and landmarks.** San Francisco has these instead of oil derricks; take them with infantry the same way. A port pays the most and repairs your ships alongside. A tech campus pays a little. A landmark pays nothing but counts most toward winning on points.
+**Ports, campuses and landmarks.** San Francisco has these instead of oil derricks; take them with infantry the same way. A port pays well and repairs your ships alongside. A tech campus pays a little. A landmark pays nothing but counts most toward winning on points.
 
 **Field repair.** Units out of combat for a few seconds slowly repair near your headquarters, vehicle factory or supply depot. Pulling a hurt army back pays.
 

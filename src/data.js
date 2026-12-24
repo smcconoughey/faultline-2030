@@ -655,7 +655,7 @@ export const UPG = {
     up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20 m: five intercepts or one Scud, then a 15 s reload.', [], {}),
     up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], {}),
     up('u_c_persist', 'intel', 'Persistent Surveillance', 1500, 40, 'Satellite passes cover almost twice the ground around each enemy headquarters and last 6 seconds instead of 3.', [], {}),
-    up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_c_reactor', 'tech', 'Microreactors', 1200, 40, 'The Turbine Plant in your build menu becomes a Microreactor Plant: 8 power instead of 6 for $700 instead of $600. Plants already built are not changed.', [], {}),
   ],
   meridian: [
@@ -666,7 +666,7 @@ export const UPG = {
     up('u_m_racks', 'airfield', 'Heavy Pylons', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_m_tubs', 'airfield', 'Titanium Tubs', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_m_spy', 'cyber', 'Deep Cover', 3000, 50, 'Cyber Specialists become spies. The enemy cannot see them until they start hacking a building or turn a unit, which shows them for 5 s, or until a detector finds them. Spies leave vehicles alone unless ordered.', ['cyber'], { spy: 1 }),
-    up('u_m_extract', 'depot', 'Deep Drilling', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_m_extract', 'depot', 'Deep Drilling', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_m_reactor', 'tech', 'Pebble-Bed Reactors', 1500, 45, 'The Power Block in your build menu becomes a Pebble-Bed Reactor: 12 power instead of 9 for $1,100 instead of $950. Plants already built are not changed.', [], {}),
   ],
   ashfall: [
@@ -675,7 +675,7 @@ export const UPG = {
     up('u_a_slat', 'factory', 'Slat Armor', 1100, 35, 'Vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_a_nitro', 'factory', 'Nitrous Kits', 900, 30, 'Vehicles move 15% faster.', ['veh'], { speed: 1.15 }),
     up('u_a_thermite', 'tech', 'Thermite Payloads', 1300, 35, 'Drones deal 30% more damage.', ['drone'], { dmg: 1.3 }),
-    up('u_a_extract', 'depot', 'Pipeline Taps', 1500, 35, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_a_extract', 'depot', 'Pipeline Taps', 1500, 35, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_a_fiber', 'tech', 'Fiber-Optic Links', 1200, 35, 'Drones gain 60% health and fly 15% faster.', ['drone'], { hp: 1.6, speed: 1.15 }),
   ],
   uk: [
@@ -685,7 +685,7 @@ export const UPG = {
     up('u_b_dorchester', 'factory', 'Dorchester Armour', 1500, 40, 'Ground vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_b_brimstone3', 'airfield', 'Brimstone 3', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_b_praetorian', 'airfield', 'Praetorian DASS', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
-    up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25 }),
   ],
   russia: [
@@ -695,7 +695,7 @@ export const UPG = {
     up('u_r_loader', 'factory', 'Autoloader Drills', 1500, 40, 'Tanks and artillery reload 20% faster.', ['tank', 'arty'], { rof: 1.2 }),
     up('u_r_umpk', 'airfield', 'UMPK Glide Kits', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_r_vitebsk', 'airfield', 'Vitebsk Defensive Suite', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
-    up('u_r_extract', 'depot', 'Siberian Drilling', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_r_extract', 'depot', 'Siberian Drilling', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
   ],
   korea: [
     up('u_k_drill', 'barracks', 'Year-Round Drill', 600, 25, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),
@@ -704,7 +704,7 @@ export const UPG = {
     up('u_k_engines', 'factory', 'Diesel Overhaul', 900, 30, 'Vehicles move 15% faster.', ['veh'], { speed: 1.15 }),
     up('u_k_transfer', 'airfield', 'Foreign Avionics', 1500, 40, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_k_drones', 'airfield', 'Drone Program', 1300, 35, 'Drones deal 30% more damage and gain 30% health.', ['drone'], { dmg: 1.3, hp: 1.3 }),
-    up('u_k_extract', 'depot', 'Chollima Drive', 1500, 35, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_k_extract', 'depot', 'Chollima Drive', 1500, 35, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
   ],
 };
 export const UPGS = {}; for (const f in UPG) for (const u of UPG[f]) { u.f = f; UPGS[u.id] = u; }
