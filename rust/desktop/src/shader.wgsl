@@ -1351,7 +1351,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     ey = normalize(vec3(axis.x, 1.0, axis.z));
     // Water leans too, but its foot stays level.
     ex = select(normalize(cross(f, ey)), r_ax, water);
-    wp = ctr + ex * s * 0.5 * c.x + vec3(axis.x, 1.0, axis.z) * axis.y * (c.y * 0.5 + 0.47);
+    wp = ctr + ex * s * 0.5 * c.x + vec3(axis.x, 1.0, axis.z) * axis.y * select(c.y * 0.5 + 0.47, c.y * 0.56 + 0.44, water);
     pull = s * 0.25;
   } else if ((kind > 1.5 && kind < 5.5) || (weather && len > 1e-4)) {
     let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
@@ -1550,24 +1550,32 @@ fn billow(i: FxV, b: f32, n: vec4<f32>) -> f32 {
 // strands, out of a low bank of mist.
 fn plume(i: FxV) -> vec4<f32> {
   let x = i.uv.x;
-  let y = max((i.uv.y * 0.5 + 0.47) / 0.97, 0.0);
+  let y = i.uv.y * 0.56 + 0.44;
   let seed = i.fxm.w;
   let t = 0.96 * pow(max(i.fxm.y, 0.02), 0.8);
-  let v = y / (4.0 * t) + t;
-  let a = x / ((0.30 + 0.60 * pow(t, 0.6)) * (0.70 + 0.46 * y));
+  // Up as thrown; what comes down is mist, thinner and wider all the time.
+  let up = min(t, 0.5);
+  let down = max(t - 0.5, 0.0) * 2.0;
+  let v = max(y + 0.3 * down * down, 0.0) / (4.0 * up) + up;
   let mip = max(i.book.z - 0.5, 0.0);
-  let f = textureSampleLevel(t_noise, s_rep, vec2(a * 0.36 + seed * 7.3, seed * 3.1 + v * 0.05), mip).g;
-  let f2 = textureSampleLevel(t_noise, s_rep, vec2(a * 0.80 + seed * 3.3, seed * 5.1 + v * 0.12), mip).r;
-  let n = textureSampleLevel(t_noise, s_rep, vec2(a * 0.62 + seed * 5.7, v * 0.26 + seed * 2.9), mip);
-  let m = textureSampleLevel(t_noise, s_rep, vec2(x * 0.55 + seed * 1.7, y * 0.75 - t * 0.35 + seed * 4.1), mip);
-  let high = 1.08 - 0.40 * a * a - (f - 0.35) * 0.70 - (f2 - 0.4) * 0.70;
-  let veil = smoothstep(-0.05, 0.60, 1.02 - 0.45 * a * a - v) * smoothstep(1.1, 0.4, abs(a)) * (0.35 + 1.1 * m.g) * 0.5;
-  let jet = (smoothstep(-0.04, 0.55, high - v) * smoothstep(1.1, 0.3, abs(a)) * (0.15 + 1.05 * n.g + 0.65 * m.r) + veil) * (1.15 - 0.45 * t);
-  let q = vec2(x / (0.34 + 0.60 * sqrt(t)), y / (0.10 + 0.20 * sqrt(t)));
-  let mist = max(1.0 - dot(q, q), 0.0) * (0.3 + 1.2 * m.g) * (1.15 - 0.7 * t);
-  let d = max(jet, mist) + 0.25 * min(jet, mist);
-  let wear = 0.06 + 0.22 * t + 0.16 * y;
-  let al = smoothstep(wear, wear + 0.62, d) * smoothstep(0.0, 0.15, y - 0.24 * x * x - m.b * 0.10) * smoothstep(1.0, 0.62, i.fxm.y) * smoothstep(1.0, 0.86, abs(x));
+  let m = textureSampleLevel(t_noise, s_rep, vec2(x * 0.30 + seed * 1.7, y * 0.42 + seed * 4.1 + down * 0.10), mip);
+  let a = (x + (m.r - 0.5) * 0.3 * clamp(y * 2.0, 0.0, 1.0)) / ((0.26 + 0.50 * pow(up, 0.6)) * (0.74 + 0.62 * y) * (1.0 + 0.75 * down));
+  let n = textureSampleLevel(t_noise, s_rep, vec2(a * 0.26 + seed * 5.7, v * 0.20 + seed * 2.9 + down * 0.12), mip);
+  let w = textureSampleLevel(t_noise, s_rep, vec2(x * 0.85 + seed * 3.3, y * 0.80 + seed * 5.1 + down * 0.30 - up * 0.5), mip);
+  let lump = n.g * 0.6 + w.r * 0.4;
+  let high = 1.06 - 0.40 * pow(abs(a), 1.7) * (1.0 - 0.7 * down) + (m.g - 0.5) * 0.7 * min(abs(a) * 1.5, 1.0);
+  let jet = smoothstep(-0.05, 0.62, high - v + (lump - 0.5) * 0.42) * smoothstep(1.25, 0.15, abs(a) + (lump - 0.5) * 0.5);
+  let wear = 0.10 + 0.40 * down + 0.20 * clamp(y, 0.0, 1.0);
+  var al = smoothstep(wear, wear + 0.75, jet * (0.45 + 1.1 * lump));
+  // Light comes through the tips, and the foot is lost in the foam.
+  al *= 1.0 - 0.5 * smoothstep(0.35, 1.0, y / (4.0 * up * (1.0 - up) + 0.05));
+  al *= smoothstep(0.0, 0.26, y + (w.b - 0.5) * 0.16) * (1.0 - 0.72 * smoothstep(0.05, 0.7, down));
+  // A low mound of spray round it.
+  let q = vec2(x / (0.40 + 0.45 * sqrt(t)), (y - 0.07) / (0.10 + 0.13 * sqrt(t)));
+  let c = textureSampleLevel(t_noise, s_rep, vec2(x * 0.62 + seed * 8.1, y * 1.1 + seed * 6.7 - t * 0.25), mip);
+  let mound = clamp(1.15 - dot(q, q) - (c.g - 0.35) * 1.5, 0.0, 1.0) * (0.35 + 1.1 * c.r);
+  al = 1.0 - (1.0 - al) * (1.0 - 0.75 * smoothstep(0.0, 1.0, mound) * (1.0 - 0.55 * t));
+  al *= smoothstep(1.0, 0.6, i.fxm.y) * smoothstep(1.0, 0.84, abs(x)) * smoothstep(-0.12, -0.04, y);
   let k = min(i.col.a * al, 1.0);
   if (k < 0.004) {
     discard;
@@ -1575,8 +1583,8 @@ fn plume(i: FxV) -> vec4<f32> {
   let alb = srgb_dec(clamp(i.col.rgb / max(i.col.a, 1e-4), vec3(0.0), vec3(1.0)));
   // The flash is under it: the foot is lit most.
   var j = i;
-  j.glow *= 0.5 + 1.3 * exp(-y * 2.6);
-  let lit = cloud_lit(j, alb, clamp(1.05 * n.g - 0.05 + 0.3 * (1.0 - al), 0.0, 1.2), vec2(clamp(a, -1.0, 1.0) * 0.4 + (n.b - 0.5) * 0.7, 0.25), al);
+  j.glow *= 0.5 + 1.3 * exp(-max(y, 0.0) * 2.6);
+  let lit = cloud_lit(j, alb, clamp(0.42 + (lump - 0.5) * 2.2 - 0.5 * clamp(0.35 - y, 0.0, 1.0), 0.0, 1.1), vec2(clamp(a, -1.1, 1.1) * 0.6, 0.15), al);
   return vec4((lit * i.fog_k + i.fog_c) * k, k);
 }
 

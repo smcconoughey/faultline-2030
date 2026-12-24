@@ -3,6 +3,7 @@
 use super::{flat, Burn, Cue, Fx, Kind, Sprite, Volley, Wreck, MAX_WRECKS, WIND};
 use faultline_core::DamageKind;
 use glam::{EulerRot, Mat4, Vec3};
+use std::f32::consts::TAU;
 
 /// The shape of a hull: half its width, its stern and bow along its length
 /// (0 amidships), and how high its decks lie from one to the other.
@@ -139,7 +140,8 @@ impl Fx {
     /// Water standing up out of the sea, `h` high at its highest.
     pub(crate) fn column(&mut self, p: Vec3, wide: f32, h: f32, life: f32, a: f32) {
         let lean = WIND * 0.07 + self.out() * 0.05;
-        self.emit(Kind::Plume, Vec3::new(p.x, 0.05, p.z), Vec3::new(lean.x, h, lean.z), life, wide, wide, self.spray(), a, 0.0, 0.0);
+        let c = if self.night { self.spray() } else { [0.83, 0.88, 0.92] };
+        self.emit(Kind::Plume, Vec3::new(p.x, 0.05, p.z), Vec3::new(lean.x, h, lean.z), life, wide, wide, c, a, 0.0, 0.0);
     }
 
     /// A round, a bomb or a lump of wreckage going into the water: a column
@@ -148,14 +150,19 @@ impl Fx {
         let s = size.clamp(0.15, 9.0);
         let h = 3.3 * s.powf(0.8) * self.rnd(0.9, 1.15);
         let life = 0.55 + 0.56 * h.sqrt();
-        self.column(p, h * 0.72, h, life, (0.55 + 0.3 * s).min(0.95));
+        self.column(p, h * 0.78, h, life, (0.55 + 0.3 * s).min(0.95));
+        // It never goes up even: lower ones round it, some behind, some in front.
+        let lower = if s > 2.5 { 3 } else if s > 1.0 { 2 } else { 0 };
+        let turn = self.rnd(0.0, TAU);
+        for k in 0..lower {
+            let (z, x) = (turn + (k as f32 + self.rnd(-0.25, 0.25)) * TAU / lower as f32).sin_cos();
+            let q = p + Vec3::new(x, 0.0, z) * h * self.rnd(0.14, 0.22);
+            let low = h * self.rnd(0.30, 0.58);
+            let l = life * self.rnd(0.7, 0.92);
+            self.column(q, low * 1.05, low, l, 0.8);
+        }
         if s > 1.0 {
             self.ring(p, s * 0.45, s * 1.7, 1.6 + 0.35 * s, 0.62);
-        }
-        if s > 2.5 {
-            // It never goes up even all round.
-            let q = p + self.out() * s * 0.3;
-            self.column(q, h * 0.8, h * 0.5, life * 0.85, 0.8);
         }
         self.foam(p, s * 0.4, s * 1.05, (1.2 + 0.9 * s).min(6.0), 0.55);
     }

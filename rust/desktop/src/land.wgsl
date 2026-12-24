@@ -782,7 +782,9 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let shine = fr * a2 / (PI * dd * dd) * (0.21 + 0.5 * night) / (ndl * ndv + 0.05);
     acc += g.light_col[i].rgb * (win * win / (d2 * 0.085 + 1.0) * ndl) * (body + shine);
   }
-  return c + acc / (1.0 + 0.4 * night * max(acc.r, max(acc.g, acc.b)));
+  // However many blasts there are, the water never burns out.
+  let top = night * max(acc.r, max(acc.g, acc.b)) / 1.2;
+  return c + acc / sqrt(1.0 + top * top);
 }
 
 @fragment fn fs_water(i: WV) -> @location(0) vec4<f32> {
@@ -866,8 +868,10 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     let pr = textureSampleLevel(t_frame, s_clamp, r_uv, 0.0);
     // Opaque reflections replace the sky, smoke blends, fire glows on top.
     let pa = clamp(pr.a, 0.0, 1.0);
-    let pr_rgb = clamp(pr.rgb, vec3(0.0), vec3(8.0));
-    let fire_p = clamp(max(pr_rgb.r, max(pr_rgb.g, pr_rgb.b)) * 0.5, 0.0, 1.0);
+    // By day flames hardly show on the water.
+    let hot = max(max(pr.r, max(pr.g, pr.b)), 1e-3);
+    let pr_rgb = max(pr.rgb, vec3(0.0)) * min(mix(1.1, 8.0, g.fine.y) / hot, 1.0);
+    let fire_p = clamp(hot * 0.5, 0.0, mix(0.2, 1.0, g.fine.y));
     obj_refl = max(pa, fire_p) * smoothstep(0.04, 0.52, depth);
     refl = refl * (1.0 - pa) + pr_rgb * 0.96;
   }
