@@ -1378,7 +1378,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let base = Mat4::from_translation(Vec3::new(x + jx, y, z + jz))
             * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll + jolt * 0.05 * v_sign(e.id))
             * Mat4::from_scale(Vec3::splat(scale));
-        let mut inst = mats.inst(e.owner, def.and_then(|d| d["f"].as_str()), building);
+        let from = def.and_then(|d| d["f"].as_str());
+        let mut inst = mats.inst(e.owner, from, building);
+        // Captured: it flies the flag of whoever holds it now.
+        let now = g.players.get(e.owner).map_or("", |p| p.faction.key());
+        if let (true, Some(n)) = (from.is_some_and(|f| f != now), flag_of(now, ship)) {
+            inst.team[3] += 2000.0 * (n + 1) as f32;
+        }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         if building && e.construction.is_none() {
             m.world.veil.wall(Vec3::new(x, y, z), building_yaw(e), def.map_or((2.0, 2.0), cat::halves), model.top * 0.85);
@@ -3758,6 +3764,16 @@ fn turn(a: f32, b: f32, k: f32) -> f32 {
 
 fn lin(h: u32) -> [f32; 3] {
     crate::assets3d::hex_linear(h)
+}
+
+/// Which cell of the flag sheet a side flies (`FLAGS` in flagart.js); the
+/// British and Russian navies have ensigns of their own.
+fn flag_of(faction: &str, afloat: bool) -> Option<usize> {
+    Some(match faction {
+        "uk" if afloat => 6,
+        "russia" if afloat => 7,
+        _ => ["coalition", "uk", "meridian", "russia", "korea", "ashfall"].iter().position(|f| *f == faction)?,
+    })
 }
 
 /// Materials per player and faction (`matFor` in render.js).
