@@ -1526,14 +1526,15 @@ fn rolling(t: f32) -> vec3<f32> {
 // creases; the hot and cold places are shared with its neighbours, so
 // together they read as one body. col.g is how fine those are.
 fn billow(i: FxV, b: f32, n: vec4<f32>) -> f32 {
-  let fold = min(b / (0.785 * exp(-2.75 * i.fxm.y)), 1.35);
+  let fold = min(b / (0.785 * exp(-2.75 * i.fxm.y)), 1.3);
   let rx = vec3(g.vp[0].x, g.vp[1].x, g.vp[2].x);
   let ry = vec3(g.vp[0].y, g.vp[1].y, g.vp[2].y);
   let at = (i.p.xy / g.light_n.yz - 0.5) * vec2(2.0, -2.0) * i.w.w / vec2(length(rx), length(ry));
   let q = vec2(dot(normalize(rx), g.eye.xyz), dot(normalize(ry), g.eye.xyz)) + at;
-  let u = (q - vec2(0.0, g.eye.w * 3.0)) * i.col.g + (n.rb - 0.5) * 0.10;
+  let u = (q - vec2(0.0, g.eye.w * 3.0)) * i.col.g + (n.rb - 0.5) * 0.14;
   let big = textureSampleLevel(t_noise, s_rep, u, 0.0).g - 0.47;
-  return i.col.r * (0.25 + 0.75 * fold) + big * (0.5 + 0.9 * i.col.r) - i.fxm.z;
+  let own = 0.55 - 0.35 * smoothstep(0.5, 1.0, i.col.r);
+  return i.col.r * mix(1.0, fold, own) + big * (0.55 + 0.9 * i.col.r);
 }
 
 // Blades too fast to see: how much of the time each spot is covered, a faint
@@ -1643,7 +1644,10 @@ const FAN = 0.3;
     let d = t.rg * 2.0 - 1.0;
     let lit = cloud_lit(i, soot, 0.6 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
     if (i.col.g > 0.0) {
-      return vec4((lit + rolling(billow(i, t.b, n)) * i.fog_k) * a, a);
+      // Goes out by tearing open, so what is behind glows through.
+      let gone = (1.0 - i.col.a) * 1.05 + 0.02;
+      let w = smoothstep(gone, gone + 0.55, t.a * (0.55 + 0.9 * n.g));
+      return vec4((lit + rolling(billow(i, t.b, n)) * i.fog_k) * w, w);
     }
     let hot = burning(heat) * (0.75 + 0.5 * clamp(0.5 + d.y, 0.0, 1.0));
     return vec4((lit + hot * i.fog_k) * a, a * mix(1.0, 0.8, smoothstep(0.5, 0.9, heat)));

@@ -1689,15 +1689,14 @@ impl Kit<'_> {
         let n = self.n(n);
         for i in 0..n {
             let f = (i as f32 + 0.5) / n as f32;
-            let size = 1.45 / (1.0 + 2.8 * f);
+            let size = 2.3 / (1.0 + 2.6 * f);
             let h = self.rnd(0.0, 1.0);
             let way = self.round() * (1.0 - 0.7 * h * h) + Vec3::Y * h * (0.5 + 0.5 * up);
-            let d = f.sqrt() * self.rnd(0.8, 1.15);
-            let v = way * r * d * 2.4 + Vec3::Y * r * up * (1.1 - 0.7 * f) + lean * self.rnd(0.3, 1.0);
-            let (l, s1) = (life * (1.55 - 0.6 * f) * self.rnd(0.85, 1.15), r * size * self.rnd(0.85, 1.15));
-            let sooty = i % 4 == 3;
-            let (h, cool) = if sooty { (0.42, 0.45) } else { (heat * (1.0 - 0.22 * d), (0.34 + 0.4 * d) / life.max(0.4)) };
-            self.fx.billow(p + way * r * d * 0.2 + Vec3::Y * r * 0.2, v, l, s1 * 0.42, s1, h, cool, r * 2.0);
+            let d = f.sqrt() * self.rnd(0.7, 1.05);
+            let v = way * r * d * 3.2 + Vec3::Y * r * up * (1.1 - 0.6 * f) + lean * self.rnd(0.3, 1.0);
+            let (l, s1) = (life * (1.6 - 0.6 * f) * self.rnd(0.85, 1.15), r * size * self.rnd(0.85, 1.15));
+            let (h, cool) = if i % 4 == 2 { (0.66, 0.55) } else { (heat * (1.0 - 0.2 * d), 0.22 + 0.4 * d) };
+            self.fx.billow(p + way * r * d * 0.3 + Vec3::Y * r * 0.3, v, l, s1 * 0.5, s1, h, cool / life, r * 3.2);
         }
     }
 
@@ -2182,20 +2181,21 @@ impl Strikes {
             Act::Ignite(f) => {
                 // Big billows in the middle, ragged small ones at the rim;
                 // the rim burns out first and goes black over the rest.
-                let n = k.n(6 + (f * 14.0) as usize);
+                let n = k.n(6 + (f * 12.0) as usize);
                 for i in 0..n {
                     let a = (i as f32 + k.rnd(0.0, 1.0)) / n as f32 * TAU;
                     let o = Vec3::new(a.cos(), 0.0, a.sin());
                     let small = k.rnd(0.0, 1.0);
-                    let s1 = r * (1.05 - 0.45 * f) * (1.0 - 0.72 * small * f.sqrt());
-                    let v = o * r * k.rnd(0.3, 0.9) + Vec3::Y * r * k.rnd(0.35, 0.9) * (1.35 - f);
-                    let l = k.rnd(1.35, 1.9) * (1.12 - 0.3 * f);
-                    let (h, cool) = if i % 4 == 2 { (0.42, 0.4) } else { (1.0 - 0.3 * f - 0.12 * small, 0.2 + 0.5 * f * k.rnd(0.6, 1.2)) };
-                    k.fx.billow(p + o * r * f * k.rnd(0.55, 1.0) + Vec3::Y * (s1 * 0.22 + 0.5), v, l, s1 * 0.4, s1, h, cool, r * 1.9);
+                    let s1 = r * (1.4 - 0.55 * f) * (1.0 - 0.72 * small * f.sqrt());
+                    let v = o * r * k.rnd(0.5, 1.05) * (1.0 - 0.35 * small) + Vec3::Y * r * k.rnd(0.45, 0.9) * (1.35 - f);
+                    let l = k.rnd(1.45, 2.0) * (1.12 - 0.3 * f);
+                    let (h, cool) = if i % 4 == 2 { (0.66, 0.55) } else { (1.0 - 0.26 * f - 0.1 * small, 0.2 + 0.5 * f * k.rnd(0.6, 1.2)) };
+                    let q = p + o * r * f * k.rnd(0.45, 0.85) * (1.0 - 0.3 * small) + Vec3::Y * (s1 * 0.25 + 0.5);
+                    k.fx.billow(q, v, l, s1 * 0.55, s1, h, cool, r * 1.9);
                 }
                 if f > 0.7 {
                     k.wall(p, r, 14, 2.2, 0.42);
-                    self.acts.push((now + 0.42, Act::Top, p, r, dir, own));
+                    self.acts.push((now + 0.34, Act::Top, p, r, dir, own));
                 }
             }
             Act::Top => {
@@ -2204,9 +2204,9 @@ impl Strikes {
                     let f = i as f32 / 8.0;
                     let o = k.round() * r * k.rnd(0.1, 0.6) * (1.0 - 0.5 * f) + Vec3::Y * r * (0.3 + 0.75 * f);
                     let v = Vec3::Y * r * (0.35 + 0.45 * f) - Vec3::new(1.05, 0.0, 0.6) * r * 0.22 * f;
-                    let (l, s1) = (k.rnd(2.6, 3.6) + 1.2 * f, r * k.rnd(0.6, 1.25));
-                    let c = k.rnd(0.1, 0.17);
-                    k.fx.soot(p + o, v, l, s1 * 0.45, s1, c, 0.95, 0.55 - 0.3 * f);
+                    let (l, s1) = (k.rnd(2.6, 3.6) + 1.2 * f, r * k.rnd(0.7, 1.3));
+                    let c = k.rnd(0.17, 0.25);
+                    k.fx.soot(p + o, v, l, s1 * 0.5, s1, c, 1.1, 0.6 - 0.3 * f);
                 }
             }
             Act::Suck => {
