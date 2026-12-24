@@ -1675,7 +1675,7 @@ impl Fx {
             return self.he(p, r, 0);
         }
         let k = (1.0 - self.load()).clamp(0.3, 1.0);
-        let soil = self.soil.unwrap_or(dull(SOIL));
+        let soil = dull(self.soil.unwrap_or(SOIL));
         let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4 };
         k.flash(p, r, [1.0, 0.72, 0.4]);
         k.shock(p, r, 0.35, 0.5);
