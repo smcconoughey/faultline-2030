@@ -899,8 +899,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let snow = m.world.dig_cover == Some(crate::weather::Cover::Snow);
         let mut wire = inst;
         match m.world.dig_cover {
-            Some(crate::weather::Cover::Snow) => wire.tint = [0.3, 0.31, 0.33, 0.0],
-            Some(crate::weather::Cover::Sand) => wire.tint = [0.34, 0.3, 0.27, 0.0],
+            Some(crate::weather::Cover::Snow) => wire.tint = [0.2, 0.21, 0.23, 0.0],
+            Some(crate::weather::Cover::Sand) => wire.tint = [0.21, 0.18, 0.16, 0.0],
             _ => {}
         }
         // Not what has gone back into hiding, a mine above all.
