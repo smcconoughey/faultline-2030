@@ -1513,6 +1513,29 @@ fn burning(t: f32) -> vec3<f32> {
   return mix(c, vec3(15.0, 11.0, 6.0), smoothstep(0.70, 1.0, t));
 }
 
+// The same for a big fireball, seen through its own soot: most of it is far
+// from white, or the picture clips to one flat yellow.
+fn rolling(t: f32) -> vec3<f32> {
+  var c = vec3(0.50, 0.055, 0.006) * smoothstep(0.10, 0.32, t);
+  c = mix(c, vec3(1.5, 0.25, 0.02), smoothstep(0.26, 0.50, t));
+  c = mix(c, vec3(3.4, 0.9, 0.07), smoothstep(0.48, 0.74, t));
+  return mix(c, vec3(12.0, 8.5, 4.0), smoothstep(0.76, 1.08, t));
+}
+
+// Heat of one billow among the many of a fireball. `b` is its own, with dark
+// creases; the hot and cold places are shared with its neighbours, so
+// together they read as one body. col.g is how fine those are.
+fn billow(i: FxV, b: f32, n: vec4<f32>) -> f32 {
+  let fold = min(b / (0.785 * exp(-2.75 * i.fxm.y)), 1.35);
+  let rx = vec3(g.vp[0].x, g.vp[1].x, g.vp[2].x);
+  let ry = vec3(g.vp[0].y, g.vp[1].y, g.vp[2].y);
+  let at = (i.p.xy / g.light_n.yz - 0.5) * vec2(2.0, -2.0) * i.w.w / vec2(length(rx), length(ry));
+  let q = vec2(dot(normalize(rx), g.eye.xyz), dot(normalize(ry), g.eye.xyz)) + at;
+  let u = (q - vec2(0.0, g.eye.w * 3.0)) * i.col.g + (n.rb - 0.5) * 0.10;
+  let big = textureSampleLevel(t_noise, s_rep, u, 0.0).g - 0.47;
+  return i.col.r * (0.25 + 0.75 * fold) + big * (0.5 + 0.9 * i.col.r) - i.fxm.z;
+}
+
 // Blades too fast to see: how much of the time each spot is covered, a faint
 // streak behind every blade, and a ring where the tips are painted.
 fn rotor_disc(i: FxV) -> vec4<f32> {
@@ -1619,6 +1642,9 @@ const FAN = 0.3;
     let soot = srgb_dec(vec3(0.42, 0.395, 0.37) * (0.8 + i.col.b));
     let d = t.rg * 2.0 - 1.0;
     let lit = cloud_lit(i, soot, 0.6 - 0.22 * t.a, d, t.a) * i.fog_k + i.fog_c;
+    if (i.col.g > 0.0) {
+      return vec4((lit + rolling(billow(i, t.b, n)) * i.fog_k) * a, a);
+    }
     let hot = burning(heat) * (0.75 + 0.5 * clamp(0.5 + d.y, 0.0, 1.0));
     return vec4((lit + hot * i.fog_k) * a, a * mix(1.0, 0.8, smoothstep(0.5, 0.9, heat)));
   }

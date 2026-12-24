@@ -316,8 +316,11 @@ pub struct Strikes {
     seen: HashSet<(u64, i64, i64)>,
     /// One-way drones in the air, and when each was first seen.
     drones: HashMap<EntityId, f32>,
-    /// Burning ground and when it caught.
-    lit: Vec<((i32, i32), f32)>,
+    /// Burning ground, when it caught and for how long, and how many places
+    /// near by were alight already.
+    lit: Vec<((i32, i32), f32, f32, usize)>,
+    /// Ground a fuel-air blast leaves burning.
+    left: Vec<Left>,
     /// Where bunker bombs went in: these burn from inside the hole.
     holes: Vec<Vec2>,
     /// Colour of this map's earth when it flies (sRGB).
@@ -334,6 +337,14 @@ pub struct Strikes {
     flashed: f32,
     glared: f32,
     pub bodies: Vec<Body>,
+}
+
+/// Ground burning for show only.
+struct Left {
+    at: Vec2,
+    r: f32,
+    till: f32,
+    own: bool,
 }
 
 /// Cheap repeatable noise, 0-1.
@@ -1224,32 +1235,38 @@ impl Strikes {
 
     /// Ground still burning after a strike, for as long as it does harm.
     fn fires(&mut self, fx: &mut Fx, v: &View, dt: f32) {
-        self.lit.retain(|l| v.g.zones.iter().any(|z| (z.x, z.z) == l.0));
+        self.left.retain(|l| l.till > v.now);
+        let milli = |p: Vec2| ((p.x * 1000.0) as i32, (p.y * 1000.0) as i32);
+        self.lit.retain(|l| v.g.zones.iter().any(|z| (z.x, z.z) == l.0) || self.left.iter().any(|f| milli(f.at) == l.0));
         self.ours.retain(|o| v.now < o.2);
-        if v.g.zones.is_empty() && self.holes.len() > 12 {
+        if self.lit.is_empty() && self.holes.len() > 12 {
             self.holes.clear();
         }
-        let mine = |x: f32, z: f32| self.ours.iter().any(|o| o.0.distance(Vec2::new(x, z)) < o.1);
-        let seen: Vec<_> = v.g.zones.iter().map(|z| (z, z.x as f32 / 1000.0, z.z as f32 / 1000.0)).filter(|&(_, x, z)| (v.sees)(x, z) || mine(x, z)).map(|(z, x, y)| (z, mine(x, y))).collect();
-        let count = seen.len().max(1);
-        let share = (10.0 / count as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
-        for (z, own) in seen {
+        // Where, how wide, seconds left, and whether it is this side's.
+        let mut all: Vec<(Vec2, (i32, i32), f32, f32, bool)> = self.left.iter().map(|l| (l.at, milli(l.at), l.r, l.till - v.now, l.own)).collect();
+        for z in &v.g.zones {
+            let at = Vec2::new(z.x as f32, z.z as f32) / 1000.0;
+            let own = self.ours.iter().any(|o| o.0.distance(at) < o.1);
+            all.push((at, (z.x, z.z), z.r as f32 / 1000.0, z.until.saturating_sub(v.g.tick) as f32 / TPS, own));
+        }
+        all.retain(|a| a.4 || (v.sees)(a.0.x, a.0.y));
+        let share = (10.0 / all.len().max(1) as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
+        for (c, key, r, left, own) in all {
             fx.open = own;
-            let (x, zz, r) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0, z.r as f32 / 1000.0);
-            let left = z.until.saturating_sub(v.g.tick) as f32 / TPS;
-            // The blast itself comes first; the ground catches after it.
-            let key = (z.x, z.z);
-            let since = match self.lit.iter().find(|l| l.0 == key) {
-                Some(l) => v.now - l.1,
+            let hole = self.holes.iter().any(|h| h.distance(c) < 1.0);
+            let on = |o: Vec2| Vec3::new(c.x + o.x, (v.ground)(c.x + o.x, c.y + o.y) + 0.1, c.y + o.y);
+            let chance = |i: usize| hash(i, key.0.unsigned_abs() as usize ^ (key.1.unsigned_abs() as usize) << 8).min(0.98);
+            let (since, secs, rank, new) = match self.lit.iter().find(|l| l.0 == key) {
+                Some(l) => (v.now - l.1, l.2, l.3, false),
                 None => {
-                    self.lit.push((key, v.now));
-                    0.0
+                    let near = self.lit.iter().filter(|l| (l.0 .0 - key.0).abs().max((l.0 .1 - key.1).abs()) < 40_000).count();
+                    self.lit.push((key, v.now, left, near));
+                    (0.0, left, near, true)
                 }
             };
-            let burn = (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
-            let k = share * burn;
-            if self.holes.iter().any(|h| h.distance(Vec2::new(x, zz)) < 1.0) {
-                let at = Vec3::new(x, (v.ground)(x, zz) + 0.1, zz);
+            if hole {
+                let k = share * (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
+                let at = on(Vec2::ZERO);
                 for _ in 0..fx.often(k * 16.0) {
                     let p = at + Vec3::new(fx.rnd(-1.5, 1.5), 0.0, fx.rnd(-1.5, 1.5));
                     let (l, s) = (fx.rnd(0.6, 1.1), fx.rnd(1.6, 2.6));
@@ -1266,31 +1283,44 @@ impl Strikes {
                 }
                 continue;
             }
-            // Fixed seats, each a standing fire of its own, so it burns in
-            // patches that stay put. The more is alight, the fewer they are.
-            let up = (left / 4.0).clamp(0.0, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0);
-            let n = ((r * 0.9) as usize).min(16 / count).clamp(1, 10);
-            let spot = |i: usize| {
-                let (a, d) = (i as f32 * 2.4 + x, if n == 1 { 0.2 } else { ((i as f32 + 0.5) / n as f32).sqrt() * 0.85 } * r);
-                let (px, pz) = (x + a.cos() * d, zz + a.sin() * d);
-                Vec3::new(px, (v.ground)(px, pz) + 0.1, pz)
+            // Few and unequal: a large fire or two for the whole strike, small
+            // ones by them, and the rest only charred and smoking. How big
+            // (0 no flame), and what part of the time it lasts.
+            let seats: &[(f32, f32)] = match rank % 8 {
+                0 => &[(1.0, 1.0), (0.42, 0.55), (0.0, 0.9), (0.3, 0.34)],
+                2 => &[(0.45, 0.6), (0.0, 0.8)],
+                4 => &[(0.72, 0.8), (0.28, 0.45)],
+                6 => &[(0.34, 0.42)],
+                _ => &[(0.0, 0.7)],
             };
-            for i in 0..n {
-                let at = spot(i);
+            let seats = &seats[..seats.len().min((r / 2.0) as usize).max(1)];
+            let big = (0.7 + 0.24 * r).min(2.6);
+            let main = Vec2::from_angle(chance(9) * TAU) * r * 0.3 * chance(8);
+            let mut glow = None;
+            for (i, &(size, part)) in seats.iter().enumerate() {
+                let o = if i == 0 { main } else { main + Vec2::from_angle(chance(i) * TAU) * (big * 1.3 + r * 0.42 * chance(i + 4)) };
+                let (at, seed) = (on(o), chance(i + 12));
                 if at.y <= 0.1 {
                     continue; // open water
                 }
-                let seed = hash(i, z.x.unsigned_abs() as usize).min(0.98);
-                fx.alight(at, 1.0 + 0.9 * seed, if i % 3 == 0 { 7.0 } else { 0.0 }, up, up * 0.6, seed);
+                let wide = big * if size > 0.0 { size * (0.85 + 0.3 * seed) } else { 0.6 };
+                if new {
+                    fx.scorch_for(at, wide * 3.2 + 2.0, 240.0);
+                }
+                // Each catches and dies in its own time, sinking as it goes.
+                let ends = secs * part * (0.9 + 0.1 * seed);
+                let up = ((since - 0.7 - 0.5 * seed) / 1.2).clamp(0.0, 1.0);
+                let flame = if size > 0.0 { up * ((ends - since) / (1.0 + 1.6 * size)).clamp(0.0, 1.0) } else { 0.0 };
+                let smoke = up * (left / 3.0).clamp(0.0, 1.0) * if flame > 0.0 { 0.75 } else { 0.42 };
+                let tall = if size > 0.6 { 9.0 } else if size > 0.0 && flame > 0.0 { 0.0 } else { 3.5 + 2.0 * seed };
+                fx.alight(at, wide, tall, flame, smoke, seed);
+                if flame > 0.05 && glow.is_none() {
+                    glow = Some((at, flame * (0.45 + 0.55 * size)));
+                }
             }
-            let Some(p) = (0..n).map(spot).find(|p| p.y > 0.1) else { continue };
-            if self.night > 0.0 {
-                let k = 8.0 * up * self.night * (0.84 + 0.1 * (v.now * 11.0 + x).sin() + 0.06 * (v.now * 19.0 + zz).sin());
+            if let Some((p, up)) = glow.filter(|_| self.night > 0.0) {
+                let k = 8.0 * up * self.night * (0.84 + 0.1 * (v.now * 11.0 + c.x).sin() + 0.06 * (v.now * 19.0 + c.y).sin());
                 fx.shine.push(([p.x, p.y + 2.5, p.z, 28.0], [k, k * 0.36, k * 0.07, k]));
-                continue;
-            }
-            for _ in 0..fx.often(burn * 1.6) {
-                fx.ground_glow(p, 2.6, 1.1);
             }
         }
     }
@@ -1651,15 +1681,23 @@ impl Kit<'_> {
         }
     }
 
-    /// Burning gas boiling up and going to soot.
+    /// Burning gas boiling up and going to soot: a few big billows hot in the
+    /// middle, small ones round them that cool first, and some black from the
+    /// start. `r` is about half of how wide it gets.
     #[allow(clippy::too_many_arguments)]
     fn fire(&mut self, p: Vec3, r: f32, n: usize, life: f32, up: f32, heat: f32, lean: Vec3) {
-        for _ in 0..self.n(n) {
-            let out = self.round();
-            let v = out * r * self.rnd(0.4, 2.0) + Vec3::Y * r * self.rnd(0.3, 1.5) * up + lean * self.rnd(0.3, 1.0);
-            let (l, s1) = (life * self.rnd(0.65, 1.2), r * self.rnd(1.05, 1.65));
-            let h = heat * self.rnd(0.85, 1.1);
-            self.fx.fire(p + out * r * self.rnd(0.0, 0.3) + Vec3::Y * r * 0.15, v, l, r * 0.65, s1, h, 0.7, 1.0);
+        let n = self.n(n);
+        for i in 0..n {
+            let f = (i as f32 + 0.5) / n as f32;
+            let size = 1.45 / (1.0 + 2.8 * f);
+            let h = self.rnd(0.0, 1.0);
+            let way = self.round() * (1.0 - 0.7 * h * h) + Vec3::Y * h * (0.5 + 0.5 * up);
+            let d = f.sqrt() * self.rnd(0.8, 1.15);
+            let v = way * r * d * 2.4 + Vec3::Y * r * up * (1.1 - 0.7 * f) + lean * self.rnd(0.3, 1.0);
+            let (l, s1) = (life * (1.55 - 0.6 * f) * self.rnd(0.85, 1.15), r * size * self.rnd(0.85, 1.15));
+            let sooty = i % 4 == 3;
+            let (h, cool) = if sooty { (0.42, 0.45) } else { (heat * (1.0 - 0.22 * d), (0.34 + 0.4 * d) / life.max(0.4)) };
+            self.fx.billow(p + way * r * d * 0.2 + Vec3::Y * r * 0.2, v, l, s1 * 0.42, s1, h, cool, r * 2.0);
         }
     }
 
@@ -2062,22 +2100,24 @@ impl Strikes {
                 k.flash(p, r * 0.75, [1.0, 0.7, 0.4]);
                 k.shock(p, r, 0.7, 1.0);
                 k.dome(p, r, 0.42, 0.5);
-                k.haze(p, r, 7);
+                k.haze(p, r, 3);
                 k.scorch(p, r * 0.95);
+                k.sparks(p, r, 20, [1.0, 0.7, 0.3]);
+                self.left.push(Left { at: Vec2::new(p.x, p.z), r: r * 0.75, till: now + 8.0, own: s.own });
                 for (i, f) in [0.12, 0.42, 0.74].into_iter().enumerate() {
                     self.acts.push((now + i as f32 * 0.09, Act::Ignite(f), p, r, s.dir, s.own));
                 }
                 self.acts.push((now + 0.65, Act::Suck, p, r, s.dir, s.own));
             }
             W::Burn => {
-                // Still burning inside the cloud's edge.
-                for _ in 0..k.n(11) {
-                    let o = k.round() * r * k.rnd(0.0, 1.0).sqrt();
-                    let (l, z, up) = (k.rnd(0.8, 1.3), k.rnd(3.0, 5.0), k.rnd(2.0, 5.0));
-                    k.fx.fire(p + o + Vec3::Y * 1.0, Vec3::Y * up, l, z, z * 1.5, 0.86, 0.6, 0.9);
+                // What is left of the fuel flaring up here and there.
+                let o = k.round() * r * k.rnd(0.1, 0.75);
+                for z in [0.34, 0.2, 0.1] {
+                    let (l, up) = (k.rnd(0.7, 1.2), k.rnd(2.0, 5.0));
+                    let q = p + o + k.round() * r * k.rnd(0.0, 0.25) + Vec3::Y * r * z * 0.4;
+                    k.fx.billow(q, Vec3::Y * up, l, r * z * 0.5, r * z, 0.62, 0.35, r);
                 }
-                k.smoke(p, r * 0.5, 2, 0.11, 5.0);
-                k.fx.ground_glow(p, r * 0.6, 0.7);
+                k.fx.ground_glow(p + o, r * 0.3, 0.7);
             }
             W::Canister => {}
         }
@@ -2140,30 +2180,37 @@ impl Strikes {
                 }
             }
             Act::Ignite(f) => {
-                let n = k.n(8 + (f * 14.0) as usize);
+                // Big billows in the middle, ragged small ones at the rim;
+                // the rim burns out first and goes black over the rest.
+                let n = k.n(6 + (f * 14.0) as usize);
                 for i in 0..n {
                     let a = (i as f32 + k.rnd(0.0, 1.0)) / n as f32 * TAU;
                     let o = Vec3::new(a.cos(), 0.0, a.sin());
-                    let v = o * r * k.rnd(0.35, 0.8) + Vec3::Y * r * k.rnd(0.2, 0.75) * (1.3 - f);
-                    let (l, s1) = (k.rnd(1.0, 1.7), r * k.rnd(0.62, 0.95));
-                    k.fx.fire(p + o * r * f * k.rnd(0.7, 1.0) + Vec3::Y * k.rnd(0.6, 2.4), v, l, r * 0.36, s1, 1.08 - f * 0.12, 0.7, 0.95);
+                    let small = k.rnd(0.0, 1.0);
+                    let s1 = r * (1.05 - 0.45 * f) * (1.0 - 0.72 * small * f.sqrt());
+                    let v = o * r * k.rnd(0.3, 0.9) + Vec3::Y * r * k.rnd(0.35, 0.9) * (1.35 - f);
+                    let l = k.rnd(1.35, 1.9) * (1.12 - 0.3 * f);
+                    let (h, cool) = if i % 4 == 2 { (0.42, 0.4) } else { (1.0 - 0.3 * f - 0.12 * small, 0.2 + 0.5 * f * k.rnd(0.6, 1.2)) };
+                    k.fx.billow(p + o * r * f * k.rnd(0.55, 1.0) + Vec3::Y * (s1 * 0.22 + 0.5), v, l, s1 * 0.4, s1, h, cool, r * 1.9);
                 }
-                if f < 0.2 {
-                    k.sparks(p, r, 20, [1.0, 0.7, 0.3]);
-                } else if f > 0.7 {
-                    k.wall(p, r, 20, 2.6, 0.45);
-                    self.acts.push((now + 0.35, Act::Top, p, r, dir, own));
+                if f > 0.7 {
+                    k.wall(p, r, 14, 2.2, 0.42);
+                    self.acts.push((now + 0.42, Act::Top, p, r, dir, own));
                 }
             }
             Act::Top => {
-                for i in 0..3 {
-                    let a = i as f32 * 2.1 + r;
-                    let o = Vec3::new(a.cos() * 0.42, 0.12 + 0.13 * i as f32, a.sin() * 0.42) * r;
-                    k.smoke(p + o, r * 0.56, 6, 0.1, 7.0);
+                // It lifts off as it goes out, and the wind takes the top.
+                for i in 0..k.n(8) {
+                    let f = i as f32 / 8.0;
+                    let o = k.round() * r * k.rnd(0.1, 0.6) * (1.0 - 0.5 * f) + Vec3::Y * r * (0.3 + 0.75 * f);
+                    let v = Vec3::Y * r * (0.35 + 0.45 * f) - Vec3::new(1.05, 0.0, 0.6) * r * 0.22 * f;
+                    let (l, s1) = (k.rnd(2.6, 3.6) + 1.2 * f, r * k.rnd(0.6, 1.25));
+                    let c = k.rnd(0.1, 0.17);
+                    k.fx.soot(p + o, v, l, s1 * 0.45, s1, c, 0.95, 0.55 - 0.3 * f);
                 }
             }
             Act::Suck => {
-                for _ in 0..k.n(18) {
+                for _ in 0..k.n(10) {
                     let o = k.round();
                     let (l, c) = (k.rnd(0.9, 1.5), k.earth(1.0));
                     k.fx.smoke(p + o * r * k.rnd(0.85, 1.1) + Vec3::Y * 0.5, -o * r * k.rnd(0.7, 1.2), l, r * 0.25, r * 0.6, c, 0.45, 0.5, 0.9);

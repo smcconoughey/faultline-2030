@@ -407,6 +407,17 @@ impl Fx {
     pub(crate) fn fire(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32, soot: f32, a: f32) {
         self.emit(Kind::Fire, p, v, life, s0, s1, [heat, soot, 0.0], a, 0.8, 2.6);
     }
+    /// One billow of a big fireball `across` wide: `cool` is the heat it loses
+    /// in a second, on top of the first flash.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn billow(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, heat: f32, cool: f32, across: f32) {
+        self.put(Kind::Fire, p, v, life, s0, s1, [heat, cool, -0.36], 1.0, 1.6, 2.8, 0.9 / across.max(3.0));
+    }
+    /// Smoke still hot inside: its folds glow for a moment.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn soot(&mut self, p: Vec3, v: Vec3, life: f32, s0: f32, s1: f32, shade: f32, a: f32, heat: f32) {
+        self.put(Kind::Smoke, p, v, life, s0, s1, [shade, shade * 0.95, shade * 0.89], a, 0.5, 0.8, heat);
+    }
     /// A straight line of light from `a` to `b`.
     pub(crate) fn beam(&mut self, a: Vec3, b: Vec3, w: f32, life: f32, c: [f32; 3], alpha: f32) {
         self.emit(Kind::Beam, (a + b) * 0.5, b - a, life, w, w * 0.5, c, alpha, 0.0, 0.0);
@@ -998,6 +1009,11 @@ impl Fx {
     pub fn alight(&mut self, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
         let mut out = std::mem::take(&mut self.now);
         let n = out.len();
+        if fire > 0.03 {
+            // What it stands on is lit by it.
+            let k = fire.min(1.0) * if self.night { 0.55 } else { 0.22 } * (0.85 + 0.15 * (self.time * 13.0 + seed * 40.0).sin());
+            out.push(Sprite { pos: [p.x, p.y + 0.15, p.z, r * 5.5], col: [k, k * 0.36, k * 0.06, 0.0], axis: [0.0, 0.0, 0.0, 4.0], side: [0.0, 0.0, 0.0, seed] });
+        }
         self.blaze(&mut out, p, r, h, fire, smoke, seed);
         for s in &mut out[n..] {
             s.side[3] += f32::from(u8::from(self.open));
@@ -1790,6 +1806,11 @@ impl P {
                 let a = p.a * (t / 0.06).min(1.0) * (1.0 - t * t).powf(0.8);
                 let spin = if seed > 0.5 { 0.16 } else { -0.16 };
                 Sprite { pos: at(grown * 1.3), col: over(a), axis: kind(0.0), side: [turn + p.age * spin, t, p.x, seed + open] }
+            }
+            Kind::Fire if p.x > 0.0 => {
+                let heat = r * (0.55 + 0.75 * (-p.age / 0.13).exp()) - g * p.age;
+                let a = p.a * (p.age / 0.05).min(1.0) * end(0.6);
+                Sprite { pos: at(grown * 1.25), col: [heat.max(0.0), p.x, b, a], axis: kind(10.0), side: [turn + p.age * (seed - 0.5) * 1.6, 0.22 + 0.56 * t.powf(0.8), 0.0, seed + open] }
             }
             Kind::Fire => {
                 let a = p.a * (t / 0.05).min(1.0) * end(0.55);
