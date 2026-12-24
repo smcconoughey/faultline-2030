@@ -204,7 +204,7 @@ const u = (id, f, name, cls, desc, o) => (U[id] = { id, f, name, cls, desc, kind
 
 /* ---- United States (internal key: coalition) ---- */
 u('c_dozer', 'coalition', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 320, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 110, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
+u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 110, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook2' }, tags: ['air', 'heli'] });
 u('c_ranger', 'coalition', 'Raider', 'Raid infantry', 'Marine Raiders: small teams that hit behind the line. Can capture oil derricks. Infiltration: hidden from enemies more than 12 m away, moving or not, until 3 s after they fire. Direct action: +50% damage to haulers, builders, artillery and support units, and captures derricks twice as fast. Frag grenade: every 14 s, lobs a grenade at nearby enemy infantry or into an enemy-held building, flushing the garrison.', { infil: 12, raid: 1.5, nade: 1, paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft. Top attack: +40% damage against heavy armor.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { top: 1.4, aa: true, proj: 'missile' }) });
 u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery. Four infantry can ride inside and fire out. Smoke launchers: when badly damaged it pops smoke, and direct fire at it and anything close by does half damage for 6 s (every 30 s).', { smoke: 1, ride: 4, paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee2' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
@@ -723,9 +723,10 @@ export const mayField = (pl, d) => (!d.gen || pl.gen === d.gen) && (!d.one || (p
 export const hasReq = (pl, req) => !req || (Array.isArray(req) ? req.some(r => pl.has[r]) : !!pl.has[req]);
 export const reqText = (f, req) => 'Requires ' + [].concat(req).map(r => F[f].names[r]).join(' or ');
 
+/* worth: the most an army may be worth, [at the start, more per minute]; Hard and Brutal have no ceiling. */
 export const DIFF = {
-  easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, haul: 3, pw: false, gap: 120, first: 540 },
-  medium: { name: 'Medium', prod: .85, inc: .9, wave: 9, armyCap: 24, haul: 4, pw: true, gap: 95, first: 400 },
+  easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, worth: [2500, 300], haul: 3, pw: false, gap: 120, first: 540 },
+  medium: { name: 'Medium', prod: .75, inc: .8, wave: 8, armyCap: 22, worth: [4500, 450], haul: 4, pw: true, gap: 110, first: 480 },
   hard: { name: 'Hard', prod: 1.1, inc: 1.15, wave: 12, armyCap: 36, haul: 5, pw: true, gap: 75, first: 300 },
   brutal: { name: 'Brutal', prod: 1.4, inc: 1.5, wave: 16, armyCap: 48, haul: 6, pw: true, gap: 55, first: 220 },
 };

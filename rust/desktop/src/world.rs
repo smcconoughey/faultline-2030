@@ -17,6 +17,10 @@ pub struct WorldCache {
     /// The bases seen so far, and their buildings' ids.
     plan: Arc<crate::bases::Plan>,
     sites_seen: std::collections::HashMap<EntityId, bool>,
+    digs: Arc<crate::digs::Digs>,
+    /// Small works seen, whose churned ground outlasts them.
+    works: std::collections::BTreeMap<EntityId, Option<crate::digs::Dig>>,
+    dig_soil: [f32; 3],
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
@@ -155,11 +159,9 @@ fn to_f(c: Color32) -> [f32; 4] {
 }
 
 /// Ground height in map units.
-/// A naval yard's pier (+z in the model) points at its dock water, in
-/// quarter turns so the footprint stays square. Other buildings face +z.
 /// A building's turn in radians (`Entity::facing`, 15 degree steps; naval
 /// yards are turned so the pier meets the water).
-fn building_yaw(e: &faultline_core::Entity) -> f32 {
+pub fn building_yaw(e: &faultline_core::Entity) -> f32 {
     facing_yaw(e.facing)
 }
 
@@ -339,6 +341,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         m.world.plan = Arc::new(plan);
         m.world.sites_seen.clear();
+        m.world.works.clear();
+        m.world.digs = Arc::default();
+        m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"))));
         m.world.fow.clear();
     }
     MAP.with(|w| *w.borrow_mut() = m.world.map3d.as_ref().map(|w| w.1.clone()));
@@ -545,6 +550,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             for s in new_sites {
                 plan.add(s, w, blockers);
             }
+        }
+    }
+    for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.construction.is_none() && !m.world.works.contains_key(&e.id)).collect::<Vec<_>>() {
+        let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
+        if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.sees_all() && g.hidden(team, e))) {
+            let dig = cat::def_of(e).and_then(|d| {
+                let (reach, heap) = crate::digs::works(cat::s(d, "role"))?;
+                let (hx, hz) = cat::halves(d);
+                let what = crate::digs::What::Works { hx, hz, yaw: building_yaw(e), reach, heap };
+                Some(crate::digs::Dig { id: e.id, what, stage: 1, at: vec![(e.x as f32 / 1000.0, e.z as f32 / 1000.0)], front: (0.0, 1.0) })
+            });
+            m.world.works.insert(e.id, dig);
         }
     }
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
@@ -876,6 +893,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     {
         let mut inst = mats.neutral();
         inst.tint = [1.0, 1.0, 1.0, 0.0];
+        let mut earth = inst;
+        earth.tint = [m.world.dig_soil[0] * 2.2, m.world.dig_soil[1] * 2.2, m.world.dig_soil[2] * 2.2, 0.0];
+        let mut digs: Vec<crate::digs::Dig> = m.world.works.values().flatten().cloned().collect();
         for t in &g.trenches {
             let stage = t.stage() as u8;
             let (cx, cz) = t.centre();
@@ -894,9 +914,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let front = (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0);
             for (id, at) in crate::trenches::layout(stage, &slots, front, &belt, |x, z| ground(g, x, z)) {
                 if let Some(mi) = models.get(id) {
-                    push_model(&mut draws, &models.list[mi], at, inst, |_| None);
+                    push_model(&mut draws, &models.list[mi], at, if crate::trenches::earthen(id) { earth } else { inst }, |_| None);
                 }
             }
+            if stage > 0 && slots.len() > 1 {
+                // Clear of the numbers buildings go by.
+                digs.push(crate::digs::Dig { id: t.id | 1 << 31, what: crate::digs::What::Trench, stage, at: slots, front });
+            }
+        }
+        if let Some(now) = m.world.digs.now(digs) {
+            m.world.digs = Arc::new(now);
         }
     }
     // What stands about in the bases, from close enough to make it out.
@@ -1187,6 +1214,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if let Some(r) = models.get(&model_id).filter(|_| walks).and_then(crate::gait::rig) {
             v.rot = v.gait.face(v.rot, aim, r.crew(), dt);
         }
+        if flies {
+            v.spin.run(airborne, dt);
+        }
+        let spin = v.spin;
         let (rot, turret, alt, moving) = (v.rot, v.turret, v.alt, v.moving);
         // Hit reaction and gun recoil.
         let since = time - v.hit_at;
@@ -1213,9 +1244,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let swell = (time * 1.1 + e.id as f32 * 0.7).sin() * 0.07;
             (if sub { -0.35 } else { 0.0 }) + swell
         } else {
-            // Dug-in soldiers stand down in their trench.
-            let sunk = if e.dig.stage() > faultline_core::DigStage::None { 0.32 } else { 0.0 };
-            gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 } - sunk
+            // Dug-in soldiers stand down in their trench, once they are in it.
+            let deep = crate::digs::size(e.dig.stage() as u8).1 * 0.82;
+            let sunk = match e.dig.trench.filter(|_| deep > 0.0).and_then(|id| g.trenches.iter().find(|t| t.id == id)) {
+                Some(t) if t.slots.len() > 1 => {
+                    let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
+                    let off = crate::digs::out_of(&slots, (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0), t.stage() as u8, (x, z));
+                    deep * (1.0 - ((off - 0.3) / 0.6).clamp(0.0, 1.0))
+                }
+                _ => 0.0,
+            };
+            v.sunk += (sunk - v.sunk) * (dt * 5.0).min(1.0);
+            gy + alt + bob + if mk == "jet" && alt > 1.0 { 0.55 } else { 0.0 } - v.sunk
         };
         // Ground units tilt with the slope; ships pitch and roll with the waves.
         let (pitch, roll) = if ship {
@@ -1306,12 +1346,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             _ if pose.is_some() => pose.as_ref().and_then(|p| p.part(name)),
             "turret" => Some(Mat4::from_rotation_y(turret)),
             "barrel" => Some(Mat4::from_translation(Vec3::Z * -slide) * Mat4::from_rotation_x(-elev)),
-            "rotor" => Some(Mat4::from_rotation_y(time * 31.0)),
-            "rotor2" => Some(Mat4::from_rotation_y(-time * 31.0)),
-            "tailrotor" => Some(Mat4::from_rotation_x(time * 40.0)),
-            "prop" | "prop2" | "prop3" | "prop4" => Some(Mat4::from_rotation_z(time * 42.0)),
-            "rot0" | "rot2" => Some(Mat4::from_rotation_y(-time * 60.0)),
-            "rot1" | "rot3" => Some(Mat4::from_rotation_y(time * 60.0)),
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
@@ -1322,8 +1356,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
             "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
-            _ => None,
+            _ => crate::rotor::turn(name, spin.turned),
         });
+        if spin.k > 0.0 {
+            let list = if xray || airborne { &mut units } else { &mut draws };
+            let from = list.len() - model.parts.len();
+            crate::rotor::blur(models, &mut list[from..], spin, false, &mut m.world.fx.now);
+        }
         if let (Some(k), Some(at)) = (pads.stacked(e.id), model.parts.iter().position(|p| p.name == "ship")) {
             // A new ship goes up on the booster, bottom to top.
             let at = draws.len() - model.parts.len() + at;
@@ -1558,7 +1597,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         inst.tint[3] = 5.0;
         inst.pb[3] = 0.0;
         // Drawn with the units, after the x-ray: men under a wing don't shine through it.
+        let from = units.len();
         push_model(&mut units, &models.list[mi], b.base, inst, |name| crate::flights::part(name, b.pose, time));
+        crate::rotor::blur(models, &mut units[from..], crate::rotor::Spin { k: 1.0, turned: time % std::f32::consts::TAU }, true, &mut m.world.fx.now);
     }
     crate::meter::since(crate::meter::Stage::Push, t_push);
     let t_fx = Instant::now();
@@ -1687,6 +1728,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
                 plan: m.world.plan.clone(),
+                digs: m.world.digs.clone(),
             },
         )));
     } else {
@@ -3144,11 +3186,15 @@ pub struct View {
     step: (f32, f32),
     /// Where it was last drawn: x, y, z, heading, turret.
     drawn: [f32; 5],
+    /// Its rotors or propellers.
+    spin: crate::rotor::Spin,
+    /// How far down in a trench it stands, metres.
+    sunk: f32,
 }
 
 impl View {
     fn new(x: f32, z: f32, rot: f32, alt: f32) -> Self {
-        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0] }
+        View { x, z, rot, turret: 0.0, alt, moving: 0.0, aim: None, bank: 0.0, fl: Flight::default(), hit_at: -9.0, hit_dir: (0.0, 0.0), hit_k: 0.0, recoil_at: -9.0, shots: 0, elev: 0.0, muzzle: None, gait: Default::default(), step: (0.0, 0.0), drawn: [x, alt, z, rot, 0.0], spin: crate::rotor::Spin::new(alt > 0.0, x * 0.37 + z * 0.73), sunk: 0.0 }
     }
 }
 

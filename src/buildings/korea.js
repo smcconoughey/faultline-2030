@@ -1,11 +1,14 @@
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
-import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, ASPH, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
-import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand, PADS } from './eastkit.js';
+import { G, P, rod, bar, rb, arc, corr, hall, onRoof, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, crates, net, heap, lamp, GL, LIT, WARM, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
+import { hi, batter, fin, crest, hipRoof, hill, boulder, pine, portal, horns, banner, missile, carrier, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
 import { chunk } from '../units/east_kit.js';
 import { carry, m46 } from './guns.js';
 import { pongae5, PONGAE_TOP } from './pongae5.js';
+import { koreaBase } from './airfields.js';
+import { sohae, chollima } from './sohae.js';
 import { hs14, HS14_MID } from './hs14.js';
+import { ptpp } from './ptpp.js';
 
 /* pastel stucco, glazed green tile, granite, old brick, and the hills it is all dug into */
 const PINK = 0xdca893, MINT = 0x9fcab2, CREAM = 0xe6d9b6, TRIM = 0xefeadb, TILE = 0x2c7551, RIDGE = 0x1f5038, GRAN = 0xb9b2a3, GRAN2 = 0x8f897b, OCON = 0x9c9584, OCON2 = 0x7b7567, KRED = 0xb8261e, BRK = 0x99533a, BRK2 = 0x6e3b2b, OLDI = 0x6f4a36, EAR = 0x8c7a56, DOOR = 0x6b2f25;
@@ -78,37 +81,8 @@ export const KOREA = {
     P(b, -5.2, 4.9, 0, () => horns(b, 4.4)); P(b, -.8, 4.9, .1, () => { for (let r = 0; r < 2; r++) for (let i = 0; i < 4 - r; i++) b.cyl(.13, 2.0, (i - (3 - r) / 2) * .28, .14 + r * .24, 0, 'd', { rx: HP, seg: 7, metal: .6 }); });
     b.meta.h = 7; b.meta.smoke = [[-3.6, G + 8.8, -3.3], [-1.9, G + 7.8, -4.1]];
   },
-  airfield(b) {
-    /* runway driven into a hillside, second hangar tunnel off the apron, tiled control tower on the ridge */
-    const y = G + .08, zr = -3.6, hf = (x, z) => Math.max(5.9 * bump(x, z, -7.9, -2.2, -7.9, zr + .7, .7, .5), 5.4 * bump(x, z, 4.5, 7.9, -7.9, 3.7, .9), 1.5 * bump(x, z, -4, 6, -7.85, -7.0, .5)) * (.8 + .4 * vn(x * .55 + 5, z * .55 + 2));
-    const hx = 5.2, hz = -1.9; hill(b, -7.85, -7.85, 7.85, 3.6, hf, { st: .45, rug: .35, cut: (x, z, h) => (z > zr - 3.3 && h < 4.5 && Math.abs(x + 5.1) < 2.15) || (x < hx + 2.1 && Math.abs(z - hz) < 2.05 && h < 3.9) });
-    P(b, -5.1, zr + .2, 0, () => { portal(b, 4.2, 3.2, 3.6, { col: OCON, cap: OCON2, open: 1.62, door: 0x5c6348, jamb: 1.2, head: 1.0, t: .9 }); b.box(4.4, .5, .08, 0, 3.75, .5, KRED); });
-    P(b, hx, hz, -HP, () => { portal(b, 3.4, 2.6, 2.3, { col: OCON, cap: OCON2, open: 2.95, door: 0x5c6348, jamb: 1.0, head: .8 }); b.box(3.6, .3, .08, 0, 3.0, .4, 't'); });
-    /* patched asphalt strip, grass verge */
-    b.box(4.6, .06, 11.2, -5.1, G + .03, 2.1, ASPH, { rough: .9 }); for (let i = 0; i < 5; i++) b.box(.22, .02, 1.3, -5.1, y, -2.6 + i * 2.2, WHT, { bevel: 0 }); for (let i = 0; i < 6; i++) b.box(.32, .02, 1.0, -5.1 + (i - 2.5) * .68, y, 7.1, WHT, { bevel: 0 }); for (const [x, z, w, d] of [[-5.9, .6, 1.3, 1.8], [-4.2, 3.7, 1.1, 1.4], [-6.0, 5.2, .9, 1.2]]) b.box(w, .015, d, x, G + .068, z, 0x55534c, { bevel: 0 });
-    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) b.box(.16, .18, .16, -5.1 + s * 2.45, G + .1, -2.4 + i * 2.4, lamp(s > 0 ? 0xff9a50 : 0xfff0c0)); for (const s of [-1, 1]) b.box(.3, .06, 11.2, -5.1 + s * 2.65, G + .03, 2.1, OCON2, { bevel: 0 });
-    /* apron of old concrete with the four stands */
-    b.box(6.7, .05, 14.6, 1.1, G + .025, .55, OCON2, { rough: .95 }); for (let i = 0; i < 6; i++) b.box(6.7, .012, .06, 1.1, G + .055, -5.2 + i * 2.4, 0x5d584c, { bevel: 0 }); b.box(.12, .02, 14, -2.05, y - .02, .4, YEL, { bevel: 0 });
-    b.meta.slots = []; for (const [px, pz] of PADS) { b.lathe([[1.35, 0], [1.6, 0], [1.6, .02], [1.35, .02]], px, G + .055, pz, 't', { axis: 'y', seg: 20 }); b.meta.slots.push([px, pz, -HP]); }
-    /* control tower: stucco shaft, glazed cab, small tiled roof */
-    const tx = 6.3, tz = 5.5; P(b, tx, tz, 0, () => { b.box(2.6, 1.9, 3.0, 0, .95, 0, MINT); b.box(2.7, .16, 3.1, 0, 1.95, 0, TRIM); b.box(2.5, .05, 2.9, 0, 2.05, 0, 't', { rough: .8 }); b.at(0, 0, 1.5, 0, () => { mdoor(b, .7, 1.4, DOOR); for (const q of [-.85, .85]) b.box(.5, .7, .05, q, 1.1, .03, WARM, { bevel: 0 }); }); b.at(-1.3, 0, 0, -HP, () => grid(b, 3, 1, .9, 1, 1.15, .5, .7, { frame: TRIM, mull: 1, lit: 6 })); b.box(1.5, 3.0, 1.5, 0, 3.4, -.3, CREAM); for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(.2, 3.0, .2, s * .68, 3.4, -.3 + t * .68, TRIM); b.box(2.1, .16, 2.1, 0, 4.95, -.3, TRIM); b.box(1.7, .8, 1.7, 0, 5.4, -.3, GL); for (const s of [-1, 1]) for (const t of [-1, 0, 1]) { b.box(.1, .8, .1, s * .82, 5.4, -.3 + t * .82, TRIM); if (t === 0) b.box(.1, .8, .1, 0, 5.4, -.3 + s * .82, TRIM); } });
-    b.at(tx - 1.05, G + 2.07, tz + 1.25, 0, () => flag(b, 2.8, 1.15)); hi(b, tx, G + 5.85, tz - .3, 0, () => hipRoof(b, 2.7, 2.7, .95, .2, TILE, { ridge: RIDGE, lift: .28, step: .3 }));
-    b.part('radar', [6.2, G + 4.5, -5.6]); hi(b, 6.2, G + 4.5, -5.6, 0, () => { b.cyl(.1, 1.0, 0, .5, 0, 'd', { seg: 6 }); b.box(.4, .3, .4, 0, .9, 0, OLDI); for (let j = 0; j < 2; j++) { b.box(2.6, .05, .05, 0, 1.15 + j * .55, .1, 'd'); for (let i = 0; i < 6; i++) { const x = -1.2 + i * .48; b.box(.04, .04, .7, x, 1.15 + j * .55, .4, 'm', { bevel: 0 }); for (const z of [.25, .5, .72]) b.box(.03, .4, .03, x, 1.15 + j * .55, z, 'm', { bevel: 0 }); } } b.box(.05, .7, .05, 0, 1.4, .1, 'd'); }); b.part('body'); P(b, 6.2, -5.6, 0, () => b.cyl(.6, 4.5, 0, 2.2, 0, OCON2, { seg: 8 }));
-    P(b, 7.3, 7.2, .4, () => horns(b, 3.8)); for (const [x, z, h] of [[-3.4, -6.4, 1.5], [-6.6, -5.0, 1.7], [6.9, -3.6, 1.6], [6.6, .6, 1.5], [7.0, 2.1, 1.2], [5.6, -7.0, 1.3], [-5.0, -6.8, 1.4]]) pine(b, x, G + hf(x, z) - .1, z, h); for (const [x, z, r] of [[-2.5, -3.0, .35], [4.5, 3.6, .36], [4.6, -4.6, .3]]) boulder(b, x, G, z, r);
-    P(b, 5.2, 3.2, .3, () => { drum(b, 0, 0, OLDI); drum(b, .62, .1, OLV); });
-    b.part('sock', [4.3, G + 3.0, 7.4]); b.lathe([[.24, 0], [.2, .4], [.16, .8], [.12, 1.2]], 4.3, G + 3.0, 6.2, 0xff7a20, { seg: 8 }); b.part('body'); b.cyl(.04, 3.0, 4.3, G + 1.5, 7.4, 'm', { seg: 4 });
-    b.meta.h = 7; b.meta.flat = true;
-  },
-  power(b) {
-    /* three bottle kilns of old brick over a tiled boiler hall, coal and spent boilers in the yard */
-    const kiln = (x, z, h, r) => P(b, x, z, 0, () => { b.lathe([[r, 0], [r * 1.06, h * .14], [r * 1.02, h * .3], [r * .74, h * .5], [r * .5, h * .66], [r * .44, h * .92], [r * .56, h * .94], [r * .56, h * .99], [r * .46, h], [r * .34, h], [r * .34, h * .9]], 0, 0, 0, BRK, { axis: 'y', seg: 18, rough: .95, crease: .8 }); b.cyl(r * .35, .03, 0, h * .93, 0, 'k', { seg: 12 }); for (const t of [.16, .32, .5, .7]) { const q = t < .3 ? 1.06 : t < .4 ? 1.0 : t < .6 ? .74 : .5; b.cyl(r * q + .03, .1, 0, h * t, 0, 'd', { seg: 18 }); } b.cyl(r * .575, .32, 0, h * .85, 0, KRED, { seg: 16, rt: 1 }); });
-    kiln(-2.55, -2.4, 6.6, 1.2); kiln(-.05, -2.55, 7.4, 1.25); kiln(2.5, -2.4, 6.6, 1.2);
-    P(b, 0, -.05, 0, () => { hall(b, 7.3, 2.3, 1.95, .95, BRK, TILE, { ov: .22, cap: RIDGE, p: .36 }); b.box(7.4, .3, 2.4, 0, .15, 0, GRAN2); for (const s of [-1, 1]) { const [y, z, rx] = onRoof(2.3, 1.95, .95, .75, s); b.box(5.2, .06, .95, 0, y + .06, z, 't', { rx, rough: .8 }); } b.at(0, 0, 1.15, 0, () => { for (let i = 0; i < 6; i++) { const x = -3.0 + i * 1.2; if (i === 2) { b.box(1.0, 1.2, .1, x, .6, .02, OCON2); b.cyl(.38, .1, x, .66, .07, 'd', { rx: HP, seg: 14 }); b.cyl(.27, .1, x, .66, .1, [0xe83a04, 0, 0, 0, .75, .5], { rx: HP, seg: 12 }); } else { b.box(.72, 1.1, .06, x, 1.05, .02, TRIM, { bevel: 0 }); b.box(.58, .96, .05, x, 1.05, .045, i % 2 ? WARM : GL, { bevel: 0 }); b.box(.04, .96, .06, x, 1.05, .05, TRIM, { bevel: 0 }); b.box(.58, .04, .06, x, 1.15, .05, TRIM, { bevel: 0 }); } b.box(.24, 1.9, .14, x + .6, .95, .03, BRK2); } }); });
-    /* coal, barrow way, two old locomotive boilers */
-    P(b, -2.4, 2.6, 0, () => { heap(b, 1.35, 1.1, () => .95, [0x0c0c0e, 0, 0, 0, 0, .6]); for (let i = 0; i < 26; i++) { const a = i * 2.4, r = Math.sqrt((i + .5) / 26) * .98; b.sph(.12 + (i * 7 % 5) * .025, Math.sin(a) * r * 1.3, .95 * (1 - r * r) + .05, Math.cos(a) * r * 1.02, i % 3 ? [0x101013, 0, 0, 0, 0, .5] : [0x1c1c20, 0, 0, 0, 0, .45], { seg: 5, sy: .75, ry: a }); } }); bar(b, [-1.6, G + .3, 2.4], [-.5, G + 2.0, 1.1], .5, .12, 'd'); bar(b, [-1.6, G + .38, 2.4], [-.5, G + 2.08, 1.1], .3, .06, 0x1b1b1d); for (const x of [-1.15]) for (const s of [-1, 1]) rod(b, [x + s * .2, G, 1.9], [x + s * .2, G + 1.0, 1.75], .05, WOOD, 5);
-    for (const [x, z, c] of [[1.1, 2.35, OLDI], [1.1, 3.35, 0x44423c]]) P(b, x + .5, z, 0, () => { b.lathe([[.001, -1.3], [.3, -1.26], [.42, -1.12], [.42, 1.1], [.44, 1.1], [.44, 1.3], [.001, 1.3]], 0, .62, 0, c, { axis: 'x', seg: 14, crease: .5 }); for (const q of [-.8, -.1, .6]) b.cyl(.445, .08, q, .62, 0, 'd', { rz: HP, seg: 14 }); b.cyl(.2, .5, -.45, 1.12, 0, c, { seg: 10 }); b.sph(.2, -.45, 1.36, 0, YEL, { seg: 10, half: 1 }); b.cyl(.15, .6, .85, 1.25, 0, 'd', { seg: 8, rt: 1.25 }); for (const q of [-.8, .7]) b.box(.3, .3, .8, q, .15, 0, BRK2); }); pipe(b, [[2.95, G + .7, 2.35], [3.4, G + .7, 2.35], [3.4, G + 1.5, 1.6], [3.4, G + 1.5, 1.05]], .1, OLDI, { ringCol: 'd' });
-    P(b, 3.5, 3.5, .5, () => horns(b, 3.4)); b.meta.h = 7.2; b.meta.smoke = [[-2.55, G + 6.7, -2.4], [-.05, G + 7.5, -2.55], [2.5, G + 6.7, -2.4]];
-  },
+  airfield: koreaBase,
+  power(b) { b.at(0, G, 0, 0, () => ptpp(b)); b.meta.smoke = b.meta.smoke.map(([x, y, z]) => [x, y + G, z]); },
   depot(b) {
     /* four grain silos under tiled cones, thatch-coloured sacks, a long open loading shed */
     for (let i = 0; i < 4; i++) P(b, -3.55 + i * 2.37, -2.75 + (i % 2) * .25, 0, () => { b.lathe([[1.12, 0], [1.12, .4], [1.05, .42], [1.05, 3.6], [1.15, 3.66], [1.15, 3.8], [.9, 3.8]], 0, 0, 0, i % 2 ? CREAM : MINT, { axis: 'y', seg: 20, crease: .5, rough: .9 }); for (const y of [1.3, 2.3]) b.cyl(1.09, .1, 0, y, 0, GRAN2, { seg: 20 }); b.lathe([[1.36, 3.72], [1.0, 4.06], [.45, 4.62], [.16, 5.05], [.001, 5.1]], 0, 0, 0, TILE, { axis: 'y', seg: 16, crease: .7, rough: .5 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; crest(b, [[1.37, 3.73], [1.0, 4.07], [.45, 4.63], [.17, 5.04]].map(q => [Math.sin(a) * q[0], q[1], Math.cos(a) * q[0]]), .12, .07, RIDGE, { rough: .5 }); } b.sph(.17, 0, 5.18, 0, YEL, { seg: 8, metal: .5 }); b.box(.5, .8, .1, 0, .75, 1.06, DOOR); });
@@ -142,16 +116,9 @@ export const KOREA = {
     b.meta.h = 7.8;
   },
   intel(b) {
-    /* launching station: red gantry over a white rocket, flame trench, bermed blockhouse with a tracking dish */
-    const px = 1.3, pz = -1.2; b.box(9.6, .04, 9.6, 0, G + .02, 0, EAR, { rough: 1 }); P(b, px, pz, 0, () => { b.box(5.2, .3, 4.6, 0, .17, 0, OCON); b.box(1.9, .1, 6.2, 0, .32, 1.6, OCON2); b.box(1.5, .1, 4.4, 0, .36, 2.5, 0x2a2826, { bevel: 0 }); b.cyl(1.2, .34, 0, .5, 0, OCON2, { seg: 16 }); b.lathe([[2.2, .33], [2.2, .36], [1.75, .36], [1.75, .33]], 0, 0, 0, 't', { axis: 'y', seg: 30 }); for (let k = 0; k < 4; k++) b.box(.2, .5, .2, Math.sin(k * HP + .78) * .6, .75, Math.cos(k * HP + .78) * .6, 'd'); });
-    /* gantry: heavy square tower, landings, hammerhead crane */
-    P(b, px, pz - 1.95, 0, () => { const H = 8.6, w = .78; for (const x of [-w, w]) for (const z of [-.55, .55]) b.box(.17, H, .17, x, .3 + H / 2, z, KRED); for (let i = 0; i < 7; i++) { const y = .3 + (i + 1) * H / 7; for (const s of [-1, 1]) { b.box(w * 2, .12, .12, 0, y, s * .55, KRED); b.box(.12, .12, 1.1, s * w, y, 0, KRED); bar(b, [-s * w, y - H / 7, s * .55], [s * w, y, s * .55], .08, .08, KRED); bar(b, [s * w, y - H / 7, -.55], [s * w, y, .55], .08, .08, KRED); } b.box(w * 2 + .1, .05, 1.2, 0, y, 0, 'd', { bevel: 0 }); } b.box(1.2, .8, 1.0, 0, H + .75, 0, CREAM); b.box(1.5, .14, 1.5, 0, H + 1.22, 0, 't'); for (const s of [-1, 1]) b.box(.16, .24, 3.6, s * .34, H + .95, 1.0, KRED); b.box(.9, .3, .3, 0, H + .95, 2.7, 'd'); for (const y of [3.6, 5.6, 7.4]) for (const s of [-1, 1]) b.box(.14, .14, 1.35, s * .42, y, 1.15, YEL); });
-    b.part('rocket'); P(b, px, pz, 0, () => { b.lathe([[.5, .68], [.62, .8], [.62, 3.9], [.46, 4.3], [.46, 6.1], [.38, 6.35], [.46, 6.7], [.46, 7.4], [.3, 8.0], [.1, 8.35], [.001, 8.4]], 0, 0, 0, 0xeceae2, { axis: 'y', seg: 18, rough: .45, metal: .15, crease: .5 }); for (const [y, r, h] of [[1.15, .635, .18], [3.6, .635, .18], [6.05, .475, .16]]) b.cyl(r, h, 0, y, 0, KRED, { seg: 18 }); for (let k = 0; k < 4; k++) b.at(0, .8, 0, k * HP + .78, () => b.ext([[.55, 0], [1.05, 0], [1.05, .4], [.55, 1.0]], .07, 0, 0, 0, KRED, { bevel: .015 })); }); b.part('body');
-    /* berm and blockhouse */
-    const hf = (x, z) => Math.min(Math.abs(z - .9) < 2 ? 1.8 : 9, 2.6 * bump(x, z, -4.85, -1.5, -4.85, 4.85, .9) * (.75 + .5 * vn(x * .7, z * .6 + 8))); hill(b, -4.85, -4.85, -1.5, 4.85, hf, { cut: (x, z, y) => (Math.abs(z - .9) < 1.4 && x > -3.9 && y < 2.6) || (Math.abs(x + 3.1) < 1.0 && Math.abs(z + 2.6) < 1.0) }); P(b, -2.6, .9, HP, () => { b.box(3.0, 2.0, 2.4, 0, 1.0, -.4, OCON); b.box(3.2, .24, 2.7, 0, 2.1, -.3, OCON2); b.box(2.6, .05, 2.1, 0, 2.25, -.3, 't', { rough: .8 }); b.at(0, 0, .8, 0, () => { b.box(.8, 1.3, .1, -.9, .65, .02, DOOR); for (const x of [.1, .9]) { b.box(.62, .34, .08, x, 1.25, .01, OCON2); b.box(.5, .16, .1, x, 1.25, .02, 'k', { bevel: 0 }); } }); }); P(b, -3.1, -2.6, 0, () => b.cyl(.95, 2.6, 0, 1.3, 0, OCON, { seg: 14 })); hi(b, -3.1, G + 2.6, -2.6, .5, () => { b.cyl(.3, .5, 0, .2, 0, 'd', { seg: 8 }); dish(b, 1.25, .8, 0xd9d6c8); });
-    /* tanks in a pit, loudspeakers, pines */
-    for (const x of [2.7, 4.0]) P(b, x, 3.7, 0, () => { b.sph(.62, 0, .85, 0, 0xe4e2d8, { seg: 14, rough: .5 }); for (let k = 0; k < 4; k++) rod(b, [Math.sin(k * HP + .78) * .46, 0, Math.cos(k * HP + .78) * .46], [Math.sin(k * HP + .78) * .42, .7, Math.cos(k * HP + .78) * .42], .05, 'd', 5); }); pipe(b, [[2.7, G + .3, 3.1], [2.7, G + .3, 2.0], [1.9, G + .3, 1.6]], .08, 0xe4e2d8, { ringCol: KRED, seg: 6 }); P(b, -.6, 4.3, 0, () => horns(b, 4.2)); P(b, 4.4, -4.3, 0, () => light(b, 4)); for (const [x, z, h] of [[-3.6, -4.0, 1.4], [-3.4, 3.4, 1.6], [-2.4, 3.9, 1.2], [-4.2, -.9, 1.3]]) pine(b, x, G + hf(x, z) - .1, z, h);
-    b.meta.h = 9.2; b.meta.pad = [px, G + .68, pz];
+    /* Malligyong-1 on Chollima-1 at the coastal pad of Sohae, .18 units a metre */
+    b.grime = 0; stand(b, sohae, .18, 0, 0, G + .03, 0, 2.34); b.part('rocket'); stand(b, chollima, .18, 0, 0, G + .39, 0, 2.34); b.part('body');
+    b.meta.h = 9.4; b.meta.pad = [0, G + .39, 2.34];
   },
   /* Pongae-5 launcher drawn up across its site on worn concrete slabs */
   aa: Object.assign(b => {

@@ -30,7 +30,7 @@ impl Sprite {
     /// Whether it lies on the ground: marks, rings and dust.
     pub fn grounded(&self) -> bool {
         let k = self.axis[3];
-        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || k > 19.5
+        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k)
     }
 }
 
@@ -260,7 +260,7 @@ pub struct Fx {
     trails: Vec<Trail>,
     later: Vec<(f32, Cue)>,
     /// Drawn this frame only: what aircraft trail behind them.
-    now: Vec<Sprite>,
+    pub now: Vec<Sprite>,
     seed: std::cell::Cell<u32>,
     count: u64,
     time: f32,

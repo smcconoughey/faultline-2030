@@ -5,7 +5,7 @@
 //! parachutes, jamming and blackout areas, burning ground, camera shake and
 //! the exposure flash. Nothing in here touches the simulation.
 use crate::cat;
-use crate::flights::{along, Load, Plane, Run};
+use crate::flights::{Load, Plane, Run};
 use crate::fx::{Fx, Kind};
 use faultline_core::sim::Effect;
 use faultline_core::{EntityId, EntityKind, Game, GameEvent, Order};
@@ -76,7 +76,8 @@ fn weapon(id: &str) -> Option<(W, usize)> {
         "mortars" => (W::Mortar, 20),
         "kn25salvo" => (W::Rocket, 8),
         "decoysalvo" => (W::Decoy, 16),
-        "dronestrike" | "brimstone" => (W::Atgm, 3),
+        "dronestrike" => (W::Atgm, 3),
+        "brimstone" => (W::Atgm, 6),
         "harm" => (W::Harm, 6),
         "firestorm" => (W::Fuel, 9),
         _ => return None,
@@ -377,7 +378,7 @@ impl Round {
             W::Mortar => slant(42.0, 10.0, 0.22),
             W::Rocket => slant(85.0, 60.0, 0.7),
             W::Decoy => slant(62.0, 34.0, 0.9),
-            W::Atgm => self.to + (back * 62.0 + side * (self.i as f32 - 1.0) * 14.0) * d + Vec3::Y * 34.0 * d.powf(0.85),
+            W::Atgm => self.to + (back * 62.0 + side * ((self.i % 3) as f32 - 1.0) * 14.0) * d + Vec3::Y * 34.0 * d.powf(0.85),
             W::Harm => self.to + back * (62.0 * left + 22.0 * left * left) + Vec3::Y * (26.0 * left + 9.0 * left * left + 3.5) + side * odd * left * 5.0,
             W::Canister => slant(58.0, 30.0, 0.8) + Vec3::Y * 6.0,
             _ => self.to,

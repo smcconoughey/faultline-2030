@@ -22,6 +22,7 @@ mod cat;
 mod cull;
 mod debrief;
 mod bases;
+mod digs;
 mod dressing;
 mod flora;
 mod launch;
@@ -42,6 +43,7 @@ mod menu;
 mod meter;
 mod observe;
 mod replays;
+mod rotor;
 mod post;
 mod prefs;
 mod props;
@@ -1391,6 +1393,7 @@ impl App {
                                 let (x, z) = (cx + (k % 5 - 2) * 3000 + (k / 5 % 2) * 1500, cz + (k / 5) * 3200);
                                 g.command(0, Command::SpawnCatalogUnit { unit_id: id.clone(), x, z }).ok();
                             }
+                            eprintln!("digging in at {},{}", cx / 1000, cz / 1000);
                             m.cam.x = cx as f32 / 1000.0;
                             m.cam.z = cz as f32 / 1000.0 + 3.0;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
