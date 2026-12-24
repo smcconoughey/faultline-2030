@@ -7,7 +7,7 @@ import { SURF } from '../surfaces.js';
 import { boat, crew } from './naval.js';
 import { staff, nation } from './flags.js';
 import { stand } from '../buildings/eastkit.js';
-import { kirovets } from '../buildings/cranes.js';
+import { goliath, kirovets } from '../buildings/cranes.js';
 
 const HP = Math.PI / 2, G = .1;
 const p = (hex, rough = .85, metal = 0, s) => [hex, 0, 0, metal, 0, rough, s == null ? undefined : SURF[s]];
@@ -163,7 +163,7 @@ function jibCrane(b, x, z, o = {}) {
   b.cyl(.012, drop, tip[0], tip[1] - drop / 2, tip[2], IRON, { seg: 4 }); b.box(.14, .2, .1, tip[0], tip[1] - drop - .1, tip[2], YEL, { bevel: .02 });
   return tip;
 }
-const tyre = (b, x, y, z, o = {}) => b.torus(.13, .055, x, y, z, RUBBER, { seg: 8, ...o });
+const tyre = (b, x, y, z, o = {}) => b.lathe([[.08, -.05], [.18, -.05], [.18, .05], [.08, .05], [.08, -.05]], x, y, z, RUBBER, { seg: 8, crease: .3, ...o });
 /* rotating scanner on a pedestal: the `radar` part spins on buildings */
 function scanner(b, x, y, z, w, col = WHITE) {
   b.part('radar', [x, y, z]);
@@ -249,29 +249,11 @@ function meridian(b) {
   for (let i = 0; i < 6; i++) bollard(b, -4.5 + i * 1.8, 4.72, G + .08);
   for (const s of [-1, 1]) {
     pier(b, s * 3.5, 5, 10.5, 1.6, { solid: CONC2, deck: CONC, kerb: YEL });
-    rails(b, s * 3.5, 5.3, s * 3.5, 15.2, G + .06, 1.0);
-    for (let i = 0; i < 3; i++) lamp(b, s * 4.15, 6.4 + i * 3.8, 1.8, G + .05, -s * .3, 0);
+    rails(b, s * 4.05, 5.3, s * 4.05, 15.2, G + .06, .16);
+    for (let i = 0; i < 3; i++) lamp(b, s * 2.86, 5.8 + i * 4.4, 1.8, G + .05, s * .3, 0);
   }
-  /* goliath gantry: rigid A-leg on the east quay, slender hinged leg on the west */
-  const gz = 8.6, H = 9.3, gy = G + .1;
-  for (const k of [-1, 1]) {
-    beam(b, [3.5, gy + .3, gz + k * 1.25], [3.5, gy + H - .5, gz + k * .32], .34, .3, GRED);
-    beam(b, [-3.5, gy + .3, gz + k * .5], [-3.5, gy + H - .5, gz + k * .3], .2, .2, GRED);
-    for (const s of [-1, 1]) b.box(.3, .22, .7, s * 3.5, gy + .13, gz + k * (s > 0 ? 1.25 : .5), IRON, { bevel: .02 });
-    b.box(7.9, .62, .3, 0, gy + H, gz + k * .32, GRED, { bevel: .03 });
-    b.box(2.6, .34, .02, .2, gy + H, gz + k * .32 + k * .16, WHITE, { bevel: 0 });
-    b.box(7.9, .04, .04, 0, gy + H + .33, gz + k * .32, IRON, { bevel: 0 });
-  }
-  beam(b, [3.5, gy + 2.2, gz - 1.02], [3.5, gy + 2.2, gz + 1.02], .2, .22, GRED); beam(b, [3.5, gy + 5.6, gz - .66], [3.5, gy + 5.6, gz + .66], .16, .18, GRED);
-  beam(b, [-3.5, gy + 4.6, gz - .4], [-3.5, gy + 4.6, gz + .4], .12, .12, GRED);
-  for (const s of [-1, 1]) b.box(.4, .5, 1.0, s * 3.75, gy + H, gz, GRED, { bevel: .03 });
-  b.box(.5, .44, .5, 3.9, gy + H - .7, gz, WHITE, { bevel: .04 }); b.box(.52, .2, .4, 3.9, gy + H - .68, gz, 'g', { bevel: 0 });
-  for (const [x, w] of [[1.3, 1.0], [-1.7, .8]]) {
-    b.box(w, .3, .9, x, gy + H + .48, gz, YEL, { bevel: .03 }); b.box(w * .6, .22, .4, x, gy + H + .72, gz, p(0x4a4d50, .6, .3), { bevel: .02 });
-    for (const k of [-.12, .12]) b.cyl(.012, 3.4, x + k, gy + H - 1.6, gz, IRON, { seg: 4 }); b.box(.5, .24, .16, x, gy + H - 3.4, gz, YEL, { bevel: .03 });
-  }
-  for (let i = 0; i < 9; i++) b.box(.04, .2, .04, -3.6 + i * .9, gy + H + .43, gz - .47, STEEL, { bevel: 0 });
-  b.box(7.4, .03, .03, -.1, gy + H + .53, gz - .47, STEEL, { bevel: 0 }); b.box(.1, .1, .1, 0, gy + H + .7, gz + .32, RED, { bevel: 0, emis: .9 });
+  /* shipbuilding gantry: broad rigid leg on the west quay, hinged leg on the east, rails along the outer edges */
+  stand(b, goliath, .0471, 0, 0, G + .08, 0, 8.6);
   /* assembly hall, door open on a hull block riding out on its transporter */
   const hx = -2.1, hz = -2.3;
   gable(b, hx, hz, 5.2, 4.8, G, 2.7, .7, WALL, BLUE, { eave: .1, ridgeCap: SKY });
@@ -306,7 +288,7 @@ function meridian(b) {
   for (const s of [-1, 1]) { for (const k of [-1, 1]) b.box(.07, 1.3, .07, px + k * 1.5, G + .65, pz + s * 1.3, YEL, { bevel: 0 }); b.box(3.1, .1, .1, px, G + 1.3, pz + s * 1.3, YEL, { bevel: 0 }); }
   b.box(.14, .16, 2.7, px - .2, G + 1.42, pz, YEL, { bevel: 0 }); b.cyl(.01, .7, px - .2, G + 1.0, pz + .3, IRON, { seg: 4 });
   /* fitting-out crane on the east quay, propeller and stores on the apron */
-  jibCrane(b, 3.5, 12.6, { y: G + .08, gauge: .8, h: 3.3, col: GRED, house: WHITE, roof: GRED, jib: 4.6, ang: .95, yaw: -.1, s: .8 });
+  stand(b, m => kirovets(m, { c: GRED, u: GRED, wall: WHITE, slew: -.35, stripe: 0, drop: 16 }), .125, 0, 0, G + .08, 3.5, 13.2);
   const qx = .9, qz = 3.4;
   b.box(.5, .1, .5, qx, G + .05, qz, TIMBER2, { bevel: 0 }); b.cyl(.09, .3, qx, G + .25, qz, p(0xb08a3a, .35, .8), { seg: 8 });
   for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; b.sph(.26, qx + Math.cos(a) * .3, G + .34, qz + Math.sin(a) * .3, p(0xb08a3a, .35, .8), { sy: .1, sz: .62, seg: 8, ry: -a, rx: .35 }); }
@@ -314,7 +296,7 @@ function meridian(b) {
   cont(b, -4.3, G, 3.6, p(0x2f6a8a, .7, .2)); cont(b, -3.7, G, 3.6, GRED); cont(b, -4.0, G + .58, 3.6, p(0x3f7a52, .7, .2));
   truck(b, 1.4, 1.2, p(0x2f5f9f, .7), { len: 1.7, bed: p(0x8a8d90, .7) });
   flood(b, 4.6, 4.3, 4.6, G, -.7); flood(b, -4.6, 4.3, 4.6, G, .7); flood(b, .9, -4.6, 4.6, G, 0); flag(b, 1.3, -2.6, 3.4);
-  person(b, .2, 2.6, G, p(0x3c5f9a, .9), SKIN_HAT.yel); person(b, 1.6, 3.6, G, p(0x3c5f9a, .9), SKIN_HAT.yel); person(b, -3.9, 2.4, G, p(0xd8742a, .9), SKIN_HAT.wht); person(b, 3.3, 7.2, G + .06, p(0x3c5f9a, .9), SKIN_HAT.red);
+  person(b, .2, 2.6, G, p(0x3c5f9a, .9), SKIN_HAT.yel); person(b, 1.6, 3.6, G, p(0x3c5f9a, .9), SKIN_HAT.yel); person(b, 3.3, 7.2, G + .06, p(0x3c5f9a, .9), SKIN_HAT.red);
 }
 
 /* -------------------------------------------------------------- ashfall */
@@ -542,7 +524,7 @@ function russia(b) {
   beam(b, [fx + 1.3, 1.8, fz - FL / 2 + .5], [-2.4, G + .1, 5.0], .5, .05, STEEL); beam(b, [fx - .9, .2, fz - FL / 2], [-4.6, .1, 5.0], .02, .02, IRON); beam(b, [fx + .9, .2, fz - FL / 2], [-2.9, .1, 5.0], .02, .02, IRON);
   /* east pier */
   pier(b, 3.5, 5, 11.5, 1.6, { deck: SLAB, cap: p(0x6e4636, .9, .3), fend: false });
-  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) tyre(b, 3.5 + s * .86, -.12, 5.7 + i * 1.3, { ry: HP });
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) tyre(b, 3.5 + s * .86, -.12, 5.9 + i * 2.5, { ry: HP });
   for (let i = 0; i < 3; i++) { lamp(b, 4.15, 6.6 + i * 3.6, 2.0, G, -.3, 0); b.box(.3, .42, .3, 4.0, G + .21, 8.4 + i * 3.4, p(0x5a6a72, .7, .3), { bevel: .02 }); }
   b.box(.44, .9, .44, 3.05, G + .45, 5.5, WHITE, { bevel: .02 }); for (let i = 0; i < 4; i++) b.box(.45, .1, .45, 3.05, G + .14 + i * .22, 5.5, BLK, { bevel: 0, ry: 0 });
   b.loft([{ at: 0, pts: rect(.56, .56) }, { at: .22, pts: rect(.04, .04) }], 3.05, G + .9, 5.5, GRNR, { axis: 'y' });
@@ -550,7 +532,7 @@ function russia(b) {
   /* headquarters */
   const hx = -2.3, hz = -3.3, W = 4.6, D = 2.2, Hh = 2.9;
   b.box(W, Hh, D, hx, G + Hh / 2, hz, STUC, { bevel: .03 }); b.box(W + .06, .4, D + .06, hx, G + .2, hz, p(0x9a9486, .9, 0, 'concrete'), { bevel: .02 }); b.box(W + .2, .3, D + .2, hx, G + Hh + .05, hz, BLUF, { bevel: .03 }); b.box(W - .2, .08, D - .2, hx, G + Hh + .22, hz, p(0x55585a, .9, 0, 'tarmac'), { bevel: 0 }); b.box(W + .06, .06, D + .06, hx, G + 1.1, hz, WHT, { bevel: 0 });
-  for (const y of [.62, 1.12, 1.6, 2.08, 2.56]) { wins(b, hx - 2.0, hx + 2.0, G + y, hz + D / 2 + .01, 10, .24, .34, { col: p(0xc4c8c8, .8) }); wins(b, hx - 2.0, hx + 2.0, G + y, hz + D / 2 + .025, 10, .16, .26); wins(b, hz - .7, hz + .7, G + y, hx + W / 2 + .02, 3, .16, .26, { x: 1 }); wins(b, hz - .7, hz + .7, G + y, hx - W / 2 - .02, 3, .16, .26, { x: 1 }); }
+  for (const y of [.62, 1.12, 1.6, 2.08, 2.56]) { b.box(4.3, .05, .06, hx, G + y - .16, hz + D / 2 + .01, p(0xc4c8c8, .8), { bevel: 0 }); wins(b, hx - 2.0, hx + 2.0, G + y, hz + D / 2 + .025, 10, .16, .26); wins(b, hz - .7, hz + .7, G + y, hx + W / 2 + .02, 3, .16, .26, { x: 1 }); wins(b, hz - .7, hz + .7, G + y, hx - W / 2 - .02, 3, .16, .26, { x: 1 }); }
   b.box(2.0, .14, .9, hx, G + .07, hz + D / 2 + .45, p(0x9a9486, .9, 0, 'concrete'), { bevel: 0 }); b.box(2.3, .07, .34, hx, G + .035, hz + D / 2 + 1.0, p(0x9a9486, .9, 0, 'concrete'), { bevel: 0 });
   for (let i = 0; i < 4; i++) { b.cyl(.09, 1.9, hx - .78 + i * .52, G + 1.1, hz + D / 2 + .7, WHT, { seg: 8 }); b.box(.24, .06, .24, hx - .78 + i * .52, G + 2.06, hz + D / 2 + .7, WHT, { bevel: 0 }); }
   b.box(2.0, .2, .9, hx, G + 2.2, hz + D / 2 + .45, WHT, { bevel: .02 }); b.loft([{ at: -.4, pts: [[-1.0, 0], [1.0, 0], [0, .5]] }, { at: .44, pts: [[-1.0, 0], [1.0, 0], [0, .5]] }], hx, G + 2.3, hz + D / 2 + .45, WHT, {});
@@ -582,9 +564,9 @@ function russia(b) {
   craft(b, 4.95, -.5, 11.2, 3.4, 1.0, .85, BLK, { deck: p(0x6a3a2c, .9), stripe: p(0xd8742a, .7) });
   b.box(.62, .5, 1.0, 4.95, .6, 11.5, p(0xd8742a, .7), { bevel: .04 }); b.box(.5, .32, .6, 4.95, 1.0, 11.6, WHITE, { bevel: .04 }); b.box(.52, .14, .5, 4.95, 1.04, 11.66, 'g', { bevel: 0 });
   b.cyl(.13, .5, 4.95, 1.05, 10.9, BLK, { seg: 8 }); b.cyl(.135, .1, 4.95, 1.14, 10.9, p(0xd8742a, .7), { seg: 8 }); b.cyl(.015, .8, 4.95, 1.55, 11.6, STEEL, { seg: 4 });
-  for (const k of [-.9, -.3, .3, .9]) for (const s of [-1, 1]) tyre(b, 4.95 + s * .52, .22, 11.2 + k, { ry: HP });
+  for (const k of [-.8, 0, .8]) for (const s of [-1, 1]) tyre(b, 4.95 + s * .52, .22, 11.2 + k, { ry: HP });
   flag(b, -4.6, -1.6, 3.6);
-  person(b, -2.3, -1.6, G, p(0x1d2230, .9), SKIN_HAT.wht); person(b, 3.4, 6.4, G, p(0x1d2230, .9), SKIN_HAT.blu); person(b, .9, 2.6, G, p(0x4b563a, .9), SKIN_HAT.olv); person(b, -3.0, 6.8, 1.8, p(0xc8742a, .9), SKIN_HAT.wht);
+  person(b, 3.4, 6.4, G, p(0x1d2230, .9), SKIN_HAT.blu); person(b, -3.0, 6.8, 1.8, p(0xc8742a, .9), SKIN_HAT.wht);
 }
 
 /* ---------------------------------------------------------------- korea */

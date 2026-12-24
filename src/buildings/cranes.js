@@ -5,11 +5,12 @@ import { glyph } from './jiuquan.js';
 
 /* Real cranes in metres, standing on their rails at y = 0.
    yardCrane: automated rail gantry of Yangshan phase IV, rails along z, 31 m between them, stacks one over six.
+   goliath: the 1,600 t shipbuilding gantry of Hudong-Zhonghua at Changxing, 172 m between rails, 86 m lift, rails along z.
    kirovets: 16/20/32 t portal slewing crane from the maker's own side view and table (30 m reach, 10.5 m track), boom along +z */
 const RED = [0xcf2b22, 0, 0, .12, 0, .45], WHT = [0xe9e8e2, 0, 0, .05, 0, .5], YEL = [0xe2a51e, 0, 0, .15, 0, .5], DRUM = [0x202326, 0, 0, .3, 0, .6], WHL = [0x2a2d30, 0, 0, .3, 0, .7], INK = [0x1c2434, 0, 0, 0, 0, .6], CAGE = [0x9aa0a4, 0, 0, .5, 0, .4], SHEET = [0xd9dbd8, 0, 0, .1, 0, .55];
 export const BOXC = [0x7a2f2b, 0x7a2f2b, 0xb08a3c, 0x7a2f2b, 0xc04a8c, 0xd8d8d2, 0x8c3a30, 0x2e5f97, 0xb08a3c, 0xc8642a, 0x7a2f2b, 0x3f8a58]; surf(BOXC, 'corrugated');
 const box = (b, w, h, d, x, y, z, c, o) => b.box(w, h, d, x, y, z, c, { bevel: 0, ...o });
-const DIG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 4: 'fgbc', 7: 'abc', t: 'fegd' }, SEG = { a: [0, 0, 1, 0], b: [1, 0, 1, .5], c: [1, .5, 1, 1], d: [0, 1, 1, 1], e: [0, .5, 0, 1], f: [0, 0, 0, .5], g: [0, .5, 1, .5] };
+const DIG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 4: 'fgbc', 6: 'afgedc', 7: 'abc', t: 'fegd' }, SEG = { a: [0, 0, 1, 0], b: [1, 0, 1, .5], c: [1, .5, 1, 1], d: [0, 1, 1, 1], e: [0, .5, 0, 1], f: [0, 0, 0, .5], g: [0, .5, 1, .5] };
 const digits = (b, str, h, x, y, z, c) => [...str].forEach((ch, i) => glyph(b, [...DIG[ch]].map(s => SEG[s].map((v, k) => k % 2 ? v : .22 + v * .56)), h, x + (i - (str.length - 1) / 2) * h * .82, y, z, c, .16));
 
 /* 40 ft box lying along z, its floor at y */
@@ -39,16 +40,35 @@ export function yardCrane(b, tx = 3, hook = 9) {
   b.at(tx, hook, 0, 0, () => { bx(b, 2, .8, 4.4, 0, 4.3, 0, YEL, .1); bx(b, 1.5, .5, 11.9, 0, 3.2, 0, YEL, .08); S2(q => bx(b, 2.44, .5, .5, 0, 3, q * 5.85, YEL, .06)); box(b, 1, .7, 1.8, 0, 3.7, 0, WHL); for (const x of [-.9, .9]) for (const z of [-1.9, 1.9]) rod(b, [x, 4.7, z], [x * 1.8, H + 2.6 - hook, z * 1.5], .1, .1, 'k'); box40(b, 0, 0, 0, BOXC[2]); });
 }
 
+const HU = [[.08, .12, .2, .24], [.04, .4, .16, .5], [.06, .9, .24, .6], [.6, .05, .66, .18], [.42, .25, .92, .25], [.42, .5, .92, .5], [.92, .25, .92, .5], [.42, .25, .34, .95]], DONG = [[.15, .2, .85, .2], [.45, .05, .25, .5], [.25, .5, .85, .5], [.55, .35, .55, .92], [.55, .92, .42, .86], [.32, .64, .15, .85], [.72, .64, .9, .82]];
+const HUA = [[.3, .05, .08, .35], [.2, .25, .2, .5], [.85, .1, .5, .32], [.5, .05, .5, .42], [.5, .42, .9, .42], [.9, .42, .9, .32], [.05, .66, .95, .66], [.5, .5, .5, .97]], SRED = [0xd8322b, 0, 0, .1, 0, .5], SRED2 = [0xa92620, 0, 0, .1, 0, .55];
+export function goliath(b, hooks = [-50, 6, 58]) {
+  const X = 86, H = 89, D = 13.6, Z = 22, hang = (x, y, z, L) => { for (const k of [-1.4, 1.4]) rod(b, [x + k, y, z], [x + k, y - L, z], .5, .5, 'k'); bx(b, 4.4, 3.4, 1.8, x, y - L - 1.2, z, YEL, .3); b.torus(1.4, .5, x, y - L - 4.2, z, WHL, { seg: 8 }); };
+  /* one deep box girder, wider at the top, with the lower trolley's ledge along each side */
+  b.loft([-92, 92].map(at => ({ at, pts: [[4.6, 0], [5.8, D], [-5.8, D], [-4.6, 0]] })), 0, H, 0, SRED, { axis: 'x', crease: .2 }); S2(s => { box(b, 180, .9, 1.4, 0, H + 3.6, s * 5.2, SRED2); box(b, 180, .4, .3, 0, H + D + 1.4, s * 5.5, SRED2); box(b, 178, .5, .9, 0, H + D + .2, s * 3.8, WHL); for (let i = 0; i < 10; i++) box(b, .35, 1.4, .3, -90 + i * 20, H + D + .7, s * 5.5, SRED2); });
+  S2(s => b.at(0, H + 7.6, s * 5.35, s > 0 ? 0 : PI, () => { [HU, DONG, 'zhong', HUA].forEach((g, i) => glyph(b, g, 7.4, -8 + i * 14, 0, .22, WHT, .15)); digits(b, '1600t', 6.2, -36 + 5, 0, .22, WHT); }));
+  /* rigid leg: two broad tapered boxes; hinged leg: two tubes from one head; sills, bogies */
+  S2(q => { const leg = (x0, w0, w1, d0, d1) => b.loft([[4, w0, d0, q * Z], [H + .5, w1, d1, q * 3.4]].map(([at, w, d, z]) => ({ at, pts: [[x0 - w, z - d], [x0 + w, z - d], [x0 + w, z + d], [x0 - w, z + d]] })), 0, 0, 0, SRED, { axis: 'y', crease: .3 });
+    leg(-X + 1, 3.9, 6.6, 2.4, 2.8); { const dy = H - 7, dz = -(Z - 2.2), L = Math.hypot(dy, dz); b.cyl(2.3, L, X, 4 + dy / 2, q * (Z + 2.2) / 2, SRED, { seg: 12, rx: q * Math.atan2(dz, dy) }); }
+    for (const s of [-1, 1]) { bx(b, 6, 4.4, 15, s * X, 4.4, q * Z, SRED, .5); for (let i = 0; i < 5; i++) b.cyl(1.2, 3.4, s * X, 1.2, q * Z - 6 + i * 3, WHL, { rz: HP, seg: 8 }); } });
+  b.lathe([[4.6, H - 4], [5.4, H - 1.6], [5.4, H], [.01, H]], X, 0, 0, SRED, { axis: 'y', seg: 14, crease: .4 }); box(b, 11, 6, 9.6, -X + 1, H - 3, 0, SRED); for (const s of [-1, 1]) box(b, 2.8, 3.2, Z * 2 - 12, s * X, 6.4, 0, SRED);
+  /* two upper trolleys, their hooks either side of the girder, and the lower one hung under it */
+  for (const x of [hooks[0], hooks[2]]) b.at(x, H + D, 0, 0, () => { S2(s => box(b, 9, 2, 1.6, 0, 1.4, s * 3.8, SRED2)); b.loft([[2.4, 6, 6.2], [4.4, 8.6, 8], [9.4, 8.6, 8]].map(([at, w, d]) => ({ at, pts: [[-w, -d], [w, -d], [w, d], [-w, d]] })), 0, 0, 0, SRED, { axis: 'y', crease: .25 }); box(b, 13, 1.2, 11, 0, 9.9, 0, SRED2); S2(s => hang(s * 2.6, 0, s * 7.2, 40)); });
+  b.at(hooks[1], H, 0, 0, () => { bx(b, 14, 5, 10, 0, -3.4, 0, SRED, .5); S2(s => box(b, 11, 6.4, .9, 0, .6, s * 5.7, SRED2)); hang(0, -5, 0, 34); });
+  /* service cranes on the ends */
+  S2(s => b.at(s * 84, H + D, 0, s > 0 ? PI + .15 : .1, () => { b.cyl(1.3, 11, 0, 5.5, 0, SRED, { seg: 10 }); bx(b, 5.4, 4.4, 3.4, -2.6, 12.6, 0, SRED, .4); b.loft([{ at: 0, pts: [[-1, -1.1], [1, -1.1], [1, 1.1], [-1, 1.1]] }, { at: 23, pts: [[-.6, .2], [.6, .2], [.6, 1.1], [-.6, 1.1]] }], 0, 12.4, 0, SRED, { axis: 'x', crease: .2 }); }));
+}
+
 /* c: portal, u: turning part and boom. The boom stands as in the maker's drawing, 18 m out */
 export function kirovets(b, { c = YEL, u = YEL, wall = SHEET, slew = 0, stripe = 1, drop = 17 } = {}) {
   /* portal: ring on four cranked box legs, 10.5 m track, ties and bogies */
   b.lathe([[2.75, 7.1], [2.75, 8.1], [2.3, 8.1], [2.3, 7.1]], 0, 0, 0, c, { axis: 'y', seg: 20, crease: .3 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const L = (y, r, w, h) => ({ y, r, w, h }), d = Math.SQRT1_2, K = [L(7.7, 1.9, 1.5, 1.5), L(5, 6.7, 1.15, 1.7)], p = (r, y) => [sx * d * r, y, sz * d * r];
-    rod(b, p(1.7, 7.5), p(7.1, 4.8), 1.15, 1.45, c); rod(b, p(6.95, 5.4), p(7.3, 1.2), 1.05, 1.05, c); b.at(sx * 5.2, 0, sz * 5.2, 0, () => { bx(b, 1, .8, 3.4, 0, 1.15, 0, c, .12); for (const k of [-1.2, -.4, .4, 1.2]) b.cyl(.36, .4, 0, .36, k, WHL, { rz: HP, seg: 9 }); });
+    rod(b, p(1.7, 7.5), p(7.1, 4.8), 1.15, 1.45, c); rod(b, p(6.95, 5.4), p(7.3, 1.2), 1.05, 1.05, c); b.at(sx * 5.2, 0, sz * 5.2, 0, () => { bx(b, 1, .8, 3.4, 0, 1.15, 0, c, .12); for (const k of [-1.1, 0, 1.1]) b.cyl(.42, .4, 0, .42, k, WHL, { rz: HP, seg: 8 }); });
   }
   for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => { rod(b, [-4.8, 4.7, 4.8], [4.8, 4.7, 4.8], .3, .34, c); if (k % 2) rod(b, [-5, 1.7, 5.15], [5, 1.7, 5.15], .5, .6, c); });
-  rod(b, [2.8, 7.9, 3.2], [4.9, 1.8, 3.6], .7, .16, WHL); b.lathe([[2.7, 8.1], [4, 8.1], [4, 8.22], [2.7, 8.22]], 0, 0, 0, WHL, { axis: 'y', seg: 20, crease: .3 }); for (const y of [8.75, 9.2]) b.torus(3.95, .05, 0, y, 0, CAGE, { seg: 20, rx: HP });
+  rod(b, [2.8, 7.9, 3.2], [4.9, 1.8, 3.6], .7, .16, WHL); b.lathe([[2.7, 8.1], [4, 8.1], [4, 8.22], [2.7, 8.22]], 0, 0, 0, WHL, { axis: 'y', seg: 20, crease: .3 }); b.torus(3.95, .06, 0, 9.2, 0, CAGE, { seg: 16, rx: HP }); for (let i = 0; i < 8; i++) b.at(0, 0, 0, i * PI / 4, () => box(b, .1, 1, .1, 0, 8.7, 3.95, CAGE));
   b.at(0, 0, 0, slew, () => {
     b.cyl(2.55, 1.9, 0, 9.1, 0, u, { seg: 22 });
     /* machine house: straight front between the frame posts, wide angular back, counterweight box under the tail */
@@ -64,7 +84,7 @@ export function kirovets(b, { c = YEL, u = YEL, wall = SHEET, slew = 0, stripe =
     const O = [14.5, 2.6], T = [34.8, 15.9], ln = Math.hypot(T[0] - O[0], T[1] - O[1]), ang = Math.atan2(T[0] - O[0], T[1] - O[1]);
     b.at(0, O[0], O[1], [HP - ang, 0, 0], () => { const sec = (at, w, z0, z1) => ({ at, pts: [[-w, z0], [w, z0], [w, z1], [-w, z1]] });
       S2(s => rod(b, [s * 1.75, 0, 0], [s * .62, 7.2, .1], .75, 1.15, u)); b.cyl(.45, 4.2, 0, 0, 0, WHL, { rz: HP, seg: 10 }); b.loft([sec(5.6, .95, -.95, 1), sec(8, .85, -1.1, 1.05), sec(15, .72, -.8, .85), sec(ln, .55, -.45, .5)], 0, 0, 0, u, { axis: 'y', crease: .3 });
-      for (const y of [1.6, 2.05]) S2(s => rod(b, [s * .8, 8, -y * .5 - .75], [s * .55, ln - 1, -y * .5 - .25], .07, .07, CAGE)); for (const t of [11, 17.5]) { box(b, 2.8, .12, 1.6, 0, t, 1.5, WHL); for (const s of [-1, 1]) rod(b, [s * 1.4, t - .5, 2.2], [s * 1.4, t + .9, 1.2], .07, .07, CAGE); } });
+      for (const y of [1.6, 2.05]) S2(s => rod(b, [s * .8, 8, -y * .5 - .75], [s * .55, ln - 1, -y * .5 - .25], .07, .07, CAGE)); for (const t of [11, 17.5]) b.at(0, t, 1, [ang - HP, 0, 0], () => { box(b, 3, .12, 1.8, 0, 0, .5, WHL); for (const s of [-1, 1]) rod(b, [s * 1.45, 1, -.4], [s * 1.45, 1, 1.4], .07, .07, CAGE); rod(b, [-1.45, 1, 1.4], [1.45, 1, 1.4], .07, .07, CAGE); for (const s of [-1, 1]) rod(b, [s * 1.45, 0, 1.4], [s * 1.45, 1, 1.4], .07, .07, CAGE); }); });
     /* rocking jib and its back stay */
     const J = [[37.2, 14.9, .5, .45], [36.1, 16.5, .55, .85], [33.6, 17.1, .5, .7], [28.7, 18.4, .4, .3]]; for (let i = 0; i < 3; i++) { const [y0, z0, w0, h0] = J[i], [y1, z1, w1, h1] = J[i + 1], L = Math.hypot(y1 - y0, z1 - z0), a = Math.atan2(y0 - y1, z1 - z0); b.at(0, y0, z0, [a, 0, 0], () => { b.loft([{ at: -.15, pts: [[-w0, -h0], [w0, -h0], [w0, h0], [-w0, h0]] }, { at: L + .15, pts: [[-w1, -h1], [w1, -h1], [w1, h1], [-w1, h1]] }], 0, 0, 0, u, { crease: .3 }); if (stripe && i) for (let k = 0; k < (i + 1); k++) { const t = (k + .5) / (i + 1), w = w0 + (w1 - w0) * t, h = h0 + (h1 - h0) * t; box(b, w * 2 + .06, h * 2 + .08, .55, 0, 0, L * t, WHL); } }); }
     b.cyl(.6, 1.2, 0, T[0], T[1], WHL, { rz: HP, seg: 12 }); b.cyl(.7, .8, 0, 28.5, 18.4, WHL, { rz: HP, seg: 12 }); S2(s => rod(b, [s * .35, 37.2, 14.9], [s * .9, 18.6, -2.2], .16, .16, WHL));
