@@ -250,6 +250,13 @@ impl Plan {
         self.bases.iter().flat_map(|b| &b.kit).filter(move |(_, k)| (k[0] - x).abs() < r && (k[1] - z).abs() < r).map(|&(id, [x, z, yaw])| (id, Mat4::from_translation(glam::Vec3::new(x, 0.0, z)) * Mat4::from_rotation_y(yaw)))
     }
 
+    /// A site in the middle of town stands on the town's own paving.
+    pub fn in_town(&self, owner: usize, w: &World) -> bool {
+        let Some(b) = self.bases.iter().find(|b| b.owner == owner && owner >= OIL) else { return false };
+        let r = b.sites[0].hx * 1.7 + 12.0;
+        (0..8).filter(|k| crate::dressing::splat(w, b.at.0 + (*k as f32 * 0.785).cos() * r, b.at.1 + (*k as f32 * 0.785).sin() * r)[3] > 0.6).count() > 3
+    }
+
     /// The lot the map came with round a side's first building: its middle and radius.
     pub fn lot(&self, owner: usize) -> (f32, f32, f32) {
         self.bases.iter().find(|b| b.owner == owner).map_or((1e4, 1e4, 1.0), |b| (b.at.0, b.at.1, if owner < OIL { 36.0 } else { b.sites[0].hx * 1.7 + 8.0 }))

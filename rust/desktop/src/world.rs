@@ -189,6 +189,15 @@ fn gap(g: &Game, x: f32, z: f32) -> bool {
     })
 }
 
+/// Quarter turn that swings a port's crane out over the nearest water.
+fn seaward(g: &Game, x: f32, z: f32) -> f32 {
+    let q = std::f32::consts::FRAC_PI_2;
+    (5..30)
+        .flat_map(|r| (0..4).map(move |k| (r as f32 * 2.0, k as f32 * q)))
+        .find(|(r, a)| g.terrain_height_at(((x + a.sin() * r) * 1000.0) as i32, ((z + a.cos() * r) * 1000.0) as i32).is_some_and(|h| h < 0.0))
+        .map_or(0.0, |f| f.1)
+}
+
 /// Height under a point; over water this is the surface, not the seabed,
 /// and on a bridge the deck (unless it has fallen).
 pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
@@ -1533,7 +1542,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
-            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)), inst, |name| match name {
+            let turn = if o.kind == ObjectiveKind::Port { seaward(g, x, z) } else { 0.0 };
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::new(x, ground(g, x, z), z)) * Mat4::from_rotation_y(turn), inst, |name| match name {
                 "beam" => Some(Mat4::from_rotation_x((time * 1.6 + o.x as f32).sin() * 0.32)),
                 _ => None,
             });

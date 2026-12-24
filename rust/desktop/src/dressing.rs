@@ -46,7 +46,7 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// The terrain splat at a point: (alt ground, rock, road, pad), 0-1.
-fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
+pub fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
     let sp = w.splat_size as f32;
     let px = (((x + w.half) / (w.half * 2.0)) * sp).clamp(0.0, sp - 1.0) as usize;
     let pz = (((z + w.half) / (w.half * 2.0)) * sp).clamp(0.0, sp - 1.0) as usize;

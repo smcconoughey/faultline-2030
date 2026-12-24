@@ -1,5 +1,5 @@
 //! A full table of bots on an island map (Wake by default) with a landing report:
-//! `cargo run --release --example wakeprobe [level] [minutes] [seed] [map]`.
+//! `cargo run --release --example wakeprobe [level] [minutes] [seed] [map] [faction for every seat]`.
 use faultline_core::*;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -7,7 +7,8 @@ fn main() {
     let minutes: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
     let seed: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
     let map = args.get(4).map(String::as_str).unwrap_or("wake");
-    let fs = Faction::PLAYABLE;
+    let same = args.get(5).cloned();
+    let fs: Vec<Faction> = Faction::PLAYABLE.into_iter().filter(|f| same.as_deref().is_none_or(|s| f.key() == s)).collect();
     let catalog = data::GameCatalog::embedded();
     let n = catalog.map(map).map_or(8, |m| m["players"].as_u64().unwrap_or(8) as usize);
     let mut g = Game::new_on_map(
@@ -19,6 +20,7 @@ fn main() {
         map,
     )
     .unwrap();
+    g.set_strategic_points(true);
     let start = std::time::Instant::now();
     let (mut craft, mut loaded, mut landed) = ([0; 8], [0; 8], [0; 8]);
     let mut ships: std::collections::BTreeSet<EntityId> = Default::default();
