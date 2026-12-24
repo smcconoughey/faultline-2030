@@ -1154,7 +1154,8 @@ struct ModelOut {
     let edge = pow(1.0 - max(dot(n, v), 0.0), mix(3.0, 2.3, away));
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
     // Faint up close, where it scribbles on open truck beds; full from afar.
-    c += edge * tc * mix(0.04, 0.3, away) * (0.6 + 0.4 * sh);
+    // Fainter after dark, where on a dim hull it glitters.
+    c += edge * tc * mix(0.04, 0.3, away) * (0.6 + 0.4 * sh) * (1.0 - 0.62 * g.fine.y);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
   }

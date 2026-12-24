@@ -4,16 +4,16 @@
 //! A scene is words joined by `+`: `b:<role>` selects that building, `army`,
 //! `all`, `air`, `idle`, `hq` do what their buttons do, `one` picks a single
 //! unit, `power` aims a ready power, `place:<role>` places a building,
-//! `none` clears, `mouse:<x>,<y>` rests the mouse there, `click:<x>,<y>` clicks,
-//! `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
+//! `none` clears, `mouse:<x>,<y>` rests the mouse there, `click:<x>,<y>` clicks
+//! (`twice:` two times), `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
 use crate::{cat, hud, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
 use std::sync::{Mutex, OnceLock};
 
 static MOUSE: Mutex<Option<egui::Pos2>> = Mutex::new(None);
-/// Frames of a click still to come.
-static CLICK: Mutex<u8> = Mutex::new(0);
+/// Frames until the last click, and how many clicks.
+static CLICK: Mutex<(u8, u8)> = Mutex::new((0, 0));
 
 fn scenes() -> &'static [String] {
     static S: OnceLock<Vec<String>> = OnceLock::new();
@@ -48,15 +48,15 @@ pub fn skip(m: &mut Match, secs: u32) -> bool {
 pub fn mouse(raw: &mut egui::RawInput) {
     if let Some(p) = *MOUSE.lock().unwrap() {
         raw.events.push(egui::Event::PointerMoved(p));
-        let mut left = CLICK.lock().unwrap();
-        if *left == 1 {
+        let mut click = CLICK.lock().unwrap();
+        if click.0 > 0 && click.0 <= click.1 {
             // Both in one frame: egui takes no press over 0.8 s for a click, and
             // a frame can last longer on the software renderer.
             for pressed in [true, false] {
                 raw.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
             }
         }
-        *left = left.saturating_sub(1);
+        click.0 = click.0.saturating_sub(1);
     }
 }
 
@@ -85,10 +85,14 @@ pub fn show(m: &mut Match, k: usize) {
                 }
                 m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
             }
-            "mouse" | "click" => {
+            "mouse" | "click" | "twice" => {
                 if let &[x, y] = &n[..] {
                     *MOUSE.lock().unwrap() = Some(egui::pos2(x, y));
-                    *CLICK.lock().unwrap() = if w == "click" { 3 } else { 0 };
+                    *CLICK.lock().unwrap() = match w {
+                        "click" => (3, 1),
+                        "twice" => (3, 2),
+                        _ => (0, 0),
+                    };
                 }
             }
             "b" => {

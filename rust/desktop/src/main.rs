@@ -1199,7 +1199,7 @@ impl App {
                             if let Some((x, z)) = hq {
                                 g.players[me].credits += 50_000;
                                 let adv = if fk == "ashfall" { "market" } else { "tech" };
-                                let mut put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
+                                let put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
                                     g.command(me, Command::SpawnCatalogUnit { unit_id: id, x: x + dx, z: z + dz }).ok().map(|_| *g.entities.keys().max().unwrap())
                                 };
                                 let fac = put(g, format!("{fk}_factory"), 14000, 0);

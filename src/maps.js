@@ -585,7 +585,7 @@ export function buildMap(def, opts = {}) {
   };
   /* level at the height of the hill they stand on */
   const siteRise = s => [...s, coast ? riseAt(s[0], s[1], Math.round((s[1] + HALF) / CS) * V + Math.round((s[0] + HALF) / CS)) : 0];
-  const sites = [...X.ports.map(p => [p[0], p[1], 13, 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8])].map(siteRise);
+  const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 24 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8])].map(siteRise);
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
@@ -633,16 +633,16 @@ export function buildMap(def, opts = {}) {
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
     if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -5) { const k = sstep(-5, 1, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
-    for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < s[2] + 8) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
+    for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < Math.max(s[2] + 8, s[3] + 5)) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
     for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     /* the ground a bridge lands on stays low and level for 12 m so the deck's ramp meets it */
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 5 && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 5, n))); }
-    /* and so does a paved shore that runs on under the span */
-    if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
     if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = lerp(Math.min(h, beachH(-sd) - sd * .025), sd > -1.6 ? hSea : h, quay); }
+    /* a paved shore that runs on under a bridge stays below its deck */
+    if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
   } };
   shape();
