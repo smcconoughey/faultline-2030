@@ -1149,7 +1149,8 @@ fn suspension(b: &assets3d::Deck, kind: &str, top: f32, towers: [f32; 2], out: &
     use crate::ground::Meta;
     let models = assets3d::models();
     let deck = faultline_core::terrain::DECK_HEIGHT as f32;
-    let yaw = glam::Quat::from_rotation_y(b.dir.0.atan2(b.dir.1));
+    // The deck runs through a tower along its x.
+    let yaw = glam::Quat::from_rotation_y(-b.dir.1.atan2(b.dir.0));
     let at = |s: f32, y: f32, side: f32| Vec3::new(b.a.0 + b.dir.0 * s - b.dir.1 * side, y, b.a.1 + b.dir.1 * s + b.dir.0 * side);
     let mut put = |name: &str, m: Mat4, what: Meta| {
         let Some(mi) = models.get(name) else { return };
@@ -1186,7 +1187,7 @@ fn suspension(b: &assets3d::Deck, kind: &str, top: f32, towers: [f32; 2], out: &
         stops.extend((1..=n).map(|i| from + (to - from) * i as f32 / n as f32));
     }
     for side in [-1.0f32, 1.0] {
-        let off = side * (b.half + 0.25);
+        let off = side * if kind == "gg" { 6.9 } else { 6.5 };
         for (i, w) in stops.windows(2).enumerate() {
             let (p, q) = (at(w[0], height(w[0]), off), at(w[1], height(w[1]), off));
             let mid = (p + q) * 0.5;
@@ -1374,7 +1375,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
         }
     }
     if w.info["id"].as_str() == Some("sanfrancisco") {
-        for (b, (kind, top, towers)) in w.decks.iter().zip([("gg", 29.0f32, [0.24f32, 0.76]), ("bay", 25.0, [0.22, 0.78]), ("bay", 25.0, [0.5, 0.5])]) {
+        for (b, (kind, top, towers)) in w.decks.iter().zip([("gg", 29.6f32, [0.24f32, 0.76]), ("bay", 25.6, [0.22, 0.78]), ("bay", 25.6, [0.5, 0.5])]) {
             suspension(b, kind, top, towers, &mut out, &mut meta, &cell_of);
         }
     }

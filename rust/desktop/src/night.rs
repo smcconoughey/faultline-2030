@@ -54,7 +54,7 @@ impl Lights {
         for p in lamps {
             // A quarter of town still burns sodium.
             let new = hash((p[0] / 130.0).floor(), (p[2] / 130.0).floor(), 1.0) > 0.45;
-            l.lamp([p[0], p[1], p[2]], if new { WHITE } else { AMBER }, 26.0 * p[3], 24.0);
+            l.lamp([p[0], p[1], p[2]], if new { WHITE } else { AMBER }, 85.0 * p[3], 27.0);
         }
         for c in &w.civ {
             let kind = c.model.split(':').nth(2).unwrap_or("");
@@ -65,13 +65,13 @@ impl Lights {
             };
             let h = hash(c.x, c.z, 2.0);
             match kind {
-                "shop" | "station" => front(0.0, c.d * 0.5 + 1.0, 2.6, NEON[(h * 4.99) as usize], 7.0, 14.0),
-                "terrace" | "flats" | "house" | "house2" if h > 0.4 => front((h - 0.7) * c.w, c.d * 0.5 + 0.8, 2.4, AMBER, 2.2, 9.0),
-                "warehouse" | "containers" | "tank" => front(0.0, c.d * 0.5 + 0.8, 4.5, FLOOD, 9.0, 18.0),
+                "shop" | "station" => front(0.0, c.d * 0.5 + 1.0, 2.6, NEON[(h * 4.99) as usize], 26.0, 17.0),
+                "terrace" | "flats" | "house" | "house2" if h > 0.4 => front((h - 0.7) * c.w, c.d * 0.5 + 0.8, 2.4, AMBER, 8.0, 10.0),
+                "warehouse" | "containers" | "tank" => front(0.0, c.d * 0.5 + 0.8, 4.5, FLOOD, 40.0, 22.0),
                 "ruin" | "house" | "house2" | "terrace" | "flats" => {}
                 _ => {
-                    front(-c.w * 0.3, c.d * 0.5 + 1.0, 3.0, WHITE, 5.0, 12.0);
-                    front(c.w * 0.3, -c.d * 0.5 - 1.0, 3.0, WHITE, 5.0, 12.0);
+                    front(-c.w * 0.3, c.d * 0.5 + 1.0, 3.0, WHITE, 16.0, 13.0);
+                    front(c.w * 0.3, -c.d * 0.5 - 1.0, 3.0, WHITE, 16.0, 13.0);
                 }
             }
         }
@@ -81,7 +81,7 @@ impl Lights {
                 let s = i as f32 / bays.max(1) as f32 * d.len;
                 let side = if i % 2 == 0 { d.half } else { -d.half };
                 let deck = faultline_core::terrain::DECK_HEIGHT as f32;
-                l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, deck + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 24.0, 20.0);
+                l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, deck + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 60.0, 22.0);
             }
         }
         l.upload(queue, 0, 0, n, n);
@@ -180,7 +180,7 @@ impl Lights {
         for (u, v) in [(s.hx + 1.5, 0.0), (-s.hx - 1.5, 0.0), (0.0, s.hz + 1.5), (0.0, -s.hz - 1.5)] {
             let (x, z) = (s.x + u * c + v * sn, s.z - u * sn + v * c);
             let y = self.ground[z_x(self, x, z)] + 6.0;
-            let a = self.lamp([x, y, z], FLOOD, 13.0, 22.0);
+            let a = self.lamp([x, y, z], FLOOD, 46.0, 24.0);
             b = [b[0].min(a[0]), b[1].min(a[1]), b[2].max(a[2]), b[3].max(a[3])];
         }
         self.upload(queue, b[0], b[1], b[2], b[3]);

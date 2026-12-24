@@ -1106,9 +1106,9 @@ impl Fx {
 
     /// Headlights on the ground ahead of a vehicle, for this frame.
     pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
-        let reach = 5.0 + r * 1.6;
+        let reach = 3.6 + r * 1.3;
         let p = nose + fwd * reach;
-        self.now.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.62 * k, 0.55 * k, 0.4 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+        self.now.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.13 * k, 0.11 * k, 0.075 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
     }
 
     /// A landed supply crate: flare smoke and a pulsing light column.

@@ -616,6 +616,45 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
             list.iter()
                 .any(|&(fx, fz, fk)| fk == kind && (x - fx).powi(2) + (z - fz).powi(2) < r2)
         };
+        // A city lights its streets end to end, a lamp to each side in turn.
+        if look.night > 0.0 {
+            for r in roads.iter().filter(|r| r.kind > 0.0) {
+                let (mut run, mut side) = (9.0f32, 1.0f32);
+                for s in r.pts.windows(2) {
+                    let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+                    let len = dx.hypot(dz).max(1e-3);
+                    let (ux, uz) = (dx / len, dz / len);
+                    while run < len {
+                        for turn in [side, -side] {
+                            let off = turn * (r.half + 0.9);
+                            let (x, z) = (s[0][0] + ux * run - uz * off, s[0][1] + uz * run + ux * off);
+                            if !in_bounds(x, z, 4.0)
+                                || in_start(x, z, 40.0)
+                                || in_keepout(x, z, 0.5)
+                                || on_deck(x, z)
+                                || hits_civ(w, x, z, 0.7)
+                                || w.height(x, z) < 0.5
+                                || roads.iter().any(|q| q.edge(x, z) > -0.4)
+                                || near_fixture(&road_fixtures, x, z, 0, 13.0)
+                                || placed.iter().any(|&(qx, qz, qr)| (x - qx).hypot(z - qz) < qr + 0.5)
+                            {
+                                continue;
+                            }
+                            let (tx, tz) = (uz * turn, -ux * turn);
+                            let y = w.height(x, z);
+                            put(&mut out, "env:lamp", x, y - 0.06, z, 1.0, 1.0, tx.atan2(tz), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
+                            lamps.push([x + tx * 1.32, y + 5.25, z + tz * 1.32, look.night]);
+                            road_fixtures.push((x, z, 0));
+                            placed.push((x, z, 0.8));
+                            break;
+                        }
+                        side = -side;
+                        run += 18.0;
+                    }
+                    run -= len;
+                }
+            }
+        }
         let step = if low { 5.5f32 } else { 3.8f32 };
         let n = (w.half * 2.0 / step) as i32;
         for iz in 0..n {
@@ -670,6 +709,9 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 let drop_behind = slope(fx - tx * 2.4, fz - tz * 2.4) > 0.58
                     || (w.sea && w.height(fx - tx * 3.5, fz - tz * 3.5) < 0.65);
 
+                if look.night > 0.0 {
+                    continue;
+                }
                 if near_town && !near_fixture(&road_fixtures, fx, fz, 0, 21.0) {
                     put(&mut out, "env:lamp", fx, y - 0.06, fz, 1.0, 1.0, yaw_to_road, [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                     // Register warm luminaire bulb position directly over road edge for dynamic lighting.

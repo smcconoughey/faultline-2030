@@ -1,4 +1,4 @@
-//! Eight bots on Wake Island with a landing report:
+//! A full table of bots on an island map (Wake by default) with a landing report:
 //! `cargo run --release --example wakeprobe [level] [minutes] [seed] [map]`.
 use faultline_core::*;
 fn main() {
@@ -9,7 +9,7 @@ fn main() {
     let map = args.get(4).map(String::as_str).unwrap_or("wake");
     let fs = Faction::PLAYABLE;
     let catalog = data::GameCatalog::embedded();
-    let n = 8;
+    let n = catalog.map(map).map_or(8, |m| m["players"].as_u64().unwrap_or(8) as usize);
     let mut g = Game::new_on_map(
         Config {
             seed,
@@ -71,6 +71,8 @@ fn main() {
                 loaded,
                 landed
             );
+            let held = |p: usize| g.objectives.iter().filter(|o| o.owner == Some(p)).map(|o| o.kind.id()).collect::<Vec<_>>();
+            println!("     held {:?} points {:?}", (0..n).map(held).collect::<Vec<_>>(), g.vp);
         }
     }
     println!("winner {:?} at {:.1} min, {:.0} s real", g.win_team, g.tick as f64 / 1800.0, start.elapsed().as_secs_f64());

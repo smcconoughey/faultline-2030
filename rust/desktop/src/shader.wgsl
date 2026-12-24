@@ -989,13 +989,17 @@ struct ModelOut {
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
   // floors, curtains, warm interior lamps & crisp reflective glass!
   let is_civ_wall = mode > 2.5 && mode < 3.5 && i.kind == 0u && abs(i.on.y) < 0.35;
+  var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
   if (g.fine.y > 0.0 && (is_civ_win_dark || is_civ_win_lit)) {
-    // After dark: each room of each house has its light on or not.
+    // After dark each room has its light on or not, and its own lamp.
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
-    is_civ_win_lit = h31(vec3(floor(on_u / 1.55) + home.x, floor((i.obj.y - 0.35) / 2.65), home.y + round(i.on.x * 2.0))) < 0.46;
+    let room = h31(vec3(floor(on_u / 1.55) + home.x, floor((i.obj.y - 0.35) / 2.65), home.y + round(i.on.x * 2.0)));
+    is_civ_win_lit = room < 0.46;
+    let hue = fract(room * 37.0);
+    lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.45 + 0.75 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
   }
   if (is_civ_win_dark || is_civ_win_lit) {
@@ -1066,7 +1070,7 @@ struct ModelOut {
     let sky_w = mix(g.env_hor.rgb, g.env_top.rgb, clamp(ref_w.y * 1.4, 0.0, 1.0));
     let sun_w = pow(max(dot(ref_w, g.sun.xyz), 0.0), 120.0) * sh;
     let glass_k = select(fr_w * 0.62, fr_w * 0.32, is_civ_win_lit);
-    interior *= mix(1.0, select(0.05, 1.0, is_civ_win_lit), g.fine.y);
+    interior *= mix(vec3(1.0), select(vec3(0.05), lamp_hue, is_civ_win_lit), g.fine.y);
     c = interior * (1.0 - glass_k * 0.58) + sky_w * glass_k + g.sun_col.rgb * sun_w * 1.85;
   } else if (is_glass) {
     let ndv_g = max(dot(n, v), 0.0);
