@@ -1882,7 +1882,7 @@ const FAN = 0.3;
     let rl = r * mix(0.66, 1.45, lob);
     let pit = (1.0 - burnt) * (1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18));
     let lip = (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
-    let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
+    let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r) * mix(1.0, 0.55 + 0.4 * n.g, burnt);
     if (a < 0.005) {
       discard;
     }
@@ -1895,6 +1895,7 @@ const FAN = 0.3;
     let char_c = vec3(0.016, 0.0145, 0.0135);
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
+    alb = mix(alb, dirt_c, burnt * (0.12 + 0.3 * n.r * n.r));
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
     let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
