@@ -46,8 +46,8 @@ export function cv(b, pts, col, o = {}) {
   }
   const E = new Map(), V = new Map();
   for (const f of F) f.v.forEach((i, k) => { const j = f.v[(k + 1) % f.v.length], K = i < j ? i + '_' + j : j + '_' + i; (E.get(K) || E.set(K, []).get(K)).push(f); (V.get(i) || V.set(i, []).get(i)).push(f); });
-  for (const [K, fs] of E) { if (fs.length !== 2) continue; const [i, j] = K.split('_').map(Number), [A, B] = fs; poly([A.in[i], A.in[j], B.in[j], B.in[i]], unit(mad(A.N, B.N, 1)), 1); }
-  for (const [i, fs] of V) { if (fs.length < 3) continue; let N = [0, 0, 0]; for (const f of fs) N = mad(N, f.N, 1); N = unit(N); const u = unit(crs(N, Math.abs(N[1]) < .9 ? [0, 1, 0] : [1, 0, 0])), v = crs(N, u); poly(fs.map(f => ({ p: f.in[i], a: Math.atan2(dot(f.N, v), dot(f.N, u)) })).sort((p, q) => p.a - q.a).map(q => q.p), N, 1); }
+  if (bv) for (const [K, fs] of E) { if (fs.length !== 2) continue; const [i, j] = K.split('_').map(Number), [A, B] = fs; poly([A.in[i], A.in[j], B.in[j], B.in[i]], unit(mad(A.N, B.N, 1)), 1); }
+  if (bv) for (const [i, fs] of V) { if (fs.length < 3) continue; let N = [0, 0, 0]; for (const f of fs) N = mad(N, f.N, 1); N = unit(N); const u = unit(crs(N, Math.abs(N[1]) < .9 ? [0, 1, 0] : [1, 0, 0])), v = crs(N, u); poly(fs.map(f => ({ p: f.in[i], a: Math.atan2(dot(f.N, v), dot(f.N, u)) })).sort((p, q) => p.a - q.a).map(q => q.p), N, 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aEdge', new THREE.Float32BufferAttribute(ed, 1)); g.computeVertexNormals();
   return b._add(g, col, o.x || 0, o.y || 0, o.z || 0, 1, 1, 1, o);
 }

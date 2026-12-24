@@ -140,8 +140,8 @@ Object.assign(IFV, {
   },
 });
 /* Abrams hull without its turret, shared with the breacher */
-export function abramsHull(b) {
-  gear(b, { x: 1.46, tw: .635, wheels: [-2.285, -1.54, -.795, -.05, .695, 1.44, 2.3], r: .318, zf: 3.08, zr: -3.45, yf: .78, yr: .74, rf: .29, rr: .33, drive: -1 });
+export function abramsHull(b, o = {}) {
+  gear(b, { x: 1.46, tw: .635, wheels: [-2.285, -1.54, -.795, -.05, .695, 1.44, 2.3], r: .318, zf: 3.08, zr: -3.45, yf: .78, yr: .74, rf: .29, rr: .33, drive: -1, ...o });
   /* flat bow plate, long shallow glacis, engine deck a step higher */
   cvm(b, [[1.1, .48, -3.3], [1.1, .48, 3.15], [1.1, .62, 3.5], [1.1, 1.06, 3.96], [1.1, 1.12, 3.92], [1.1, 1.14, -3.9], [1.1, .74, -3.8]], 'p', { bv: .035 }); cvm(b, [[1.1, 1.08, 3.93], [1.1, 1.13, 3.88], [1.74, 1.06, 3.6], [1.74, 1.14, 3.56], [1.74, 1.36, 1.85], [1.56, 1.44, 1.8], [1.74, 1.1, -3.92], [1.74, 1.42, -3.92], [1.56, 1.46, -3.92]], 'p', { bv: .035 }); cvm(b, [[1.74, 1.38, -1.0], [1.74, 1.38, -3.94], [1.7, 1.56, -1.6], [1.7, 1.56, -3.94], [1.5, 1.6, -1.6], [1.5, 1.6, -3.9]], 'p', { bv: .03 });
   /* seven skirt plates: cut away at the nose, open round the sprocket */

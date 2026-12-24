@@ -41,7 +41,7 @@ pub struct Prefs {
     /// The old two-way setting, still read from older files.
     #[serde(skip_serializing)]
     low_graphics: bool,
-    /// Class badges over units when the camera is high.
+    /// Class badges over units at the top of the zoom.
     pub badges: bool,
     /// Shake the camera when something big goes off near it.
     pub shake: bool,
@@ -513,7 +513,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
         );
     });
     row(ui, "", |ui| {
-        ui.checkbox(&mut p.badges, "Class badges over units when zoomed out");
+        ui.checkbox(&mut p.badges, "Small unit-type icons at the farthest zoom");
         ui.checkbox(&mut p.shake, "Shake the camera on big explosions");
     });
     row(ui, "", |ui| {

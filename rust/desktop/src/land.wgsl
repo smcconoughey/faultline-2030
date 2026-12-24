@@ -428,7 +428,42 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
     let aa = clamp(px, 0.02, 0.6);
     let town = smoothstep(0.35, 0.6, pave);
     let ragged = e0 + ((nb.g - 0.5) * 0.7 + (na.b - 0.5) * 0.8) * (1.0 - town);
-    if (rd.w < 0.0) {
+    if (rd.w > 2.5) {
+      // A base's yard: poured bays, or precast slabs with weeds between.
+      let old = smoothstep(3.4, 3.6, rd.w);
+      let m = normalize(rd.xy + vec2(1e-5, 0.0));
+      let q2 = vec2(p.x * m.x - p.y * m.y, p.x * m.y + p.y * m.x);
+      let cell = mix(vec2(5.0, 5.0), vec2(2.0, 6.0), old);
+      let at = q2 / cell + vec2(0.0, 0.5 * old * floor(q2.x / cell.x));
+      let j = abs(fract(at) - 0.5) * cell;
+      let gap = max(smoothstep(cell.x * 0.5 - 0.05 - px, cell.x * 0.5 - 0.01, j.x), smoothstep(cell.y * 0.5 - 0.05 - px, cell.y * 0.5 - 0.01, j.y));
+      let bay = h31(vec3(floor(at), 7.0));
+      let q = lay(5, p, gx.xz, gy.xz, near);
+      let rim = smoothstep(-0.05 - aa * 0.5, 0.05 + aa * 0.5, e0 + (nb.g - 0.5) * mix(0.15, 0.9, old));
+      let grit = smoothstep(-2.4, -0.2, ragged) * (1.0 - rim);
+      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.25, 0.85, is_sand)) * (0.62 + 0.8 * nb.a);
+      col = mix(col, stone, grit * (0.55 + 0.45 * nb.b));
+      rg = mix(rg, 0.9, grit);
+      var c = q.a * mix(vec3(1.06, 1.04, 1.0), vec3(0.9, 0.9, 0.86), old) * (0.9 + mix(0.12, 0.26, old) * bay) * (0.86 + 0.26 * na.b);
+      // Tyre marks, drips and wash-down stains.
+      c = c * (1.0 - 0.2 * smoothstep(0.52, 0.74, na.r * 0.6 + nb.r * 0.4));
+      c = c * (1.0 - 0.3 * smoothstep(0.7, 0.8, nb.g) * smoothstep(0.45, 0.6, na.g));
+      var r = q.r * 0.95;
+      let weeds = gap * old * smoothstep(0.4, 0.62, na.g * 0.6 + nb.b * 0.4) * f32(green);
+      c = mix(c, c * 0.52, gap * smoothstep(0.55, 0.1, px));
+      c = mix(c, col * 0.9, weeds * 0.8);
+      if (is_snow) {
+        let left = smoothstep(0.47, 0.66, wear) * 0.7 + smoothstep(1.4, 0.0, e0 + (nb.g - 0.5)) * 0.6;
+        c = mix(c * 0.92, l0.a * 0.94, min(left, 0.85));
+      } else if (is_sand) {
+        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.45);
+        c = mix(c, l0.a * land.rgb * 0.95, clamp(smoothstep(0.5, 0.7, wear) * 0.5 + smoothstep(1.8, 0.0, e0 + (na.r - 0.5) * 2.4), 0.0, 0.8));
+      }
+      col = mix(col, c, rim);
+      pert = mix(pert, vec3(q.n.x * 0.5, 0.0, q.n.y * 0.5), rim);
+      rg = mix(rg, r, rim);
+      on_road = rim;
+    } else if (rd.w < 0.0) {
       // Dirt track: two ruts, a crown between them, soft edges.
       let k = clamp(-rd.w, 0.0, 1.0);
       let q = lay(1, p, gx.xz, gy.xz, near);

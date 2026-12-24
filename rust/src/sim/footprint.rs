@@ -43,18 +43,27 @@ pub fn facing_toward(dx: i64, dz: i64) -> u8 {
 pub struct Footprint {
     pub x: i32,
     pub z: i32,
+    /// Half-width, across the front.
     pub half: i32,
+    /// Half-depth, front to back.
+    pub deep: i32,
     pub facing: u8,
 }
 
 impl Footprint {
     pub fn new(x: i32, z: i32, half: i32, facing: u8) -> Self {
-        Self { x, z, half, facing: facing % FACINGS }
+        Self { x, z, half, deep: half, facing: facing % FACINGS }
+    }
+
+    /// The ground `def` takes up at (x, z).
+    pub fn at(def: &serde_json::Value, x: i32, z: i32, facing: u8) -> Self {
+        let (half, deep) = halves(def);
+        Self { x, z, half, deep, facing: facing % FACINGS }
     }
 
     /// Square of axis-aligned footprints keep the original grid rules.
     pub fn square(&self) -> bool {
-        self.facing % 6 == 0
+        self.facing % 6 == 0 && self.half == self.deep
     }
 
     /// (px, pz) in the building's own frame, thousandths of a unit.
@@ -76,21 +85,27 @@ impl Footprint {
     /// Whether (px, pz) lies inside the footprint grown by `pad`.
     pub fn contains(&self, px: i32, pz: i32, pad: i64) -> bool {
         let (lx, lz) = self.local(px, pz);
-        let h = i64::from(self.half) + pad;
-        lx.abs() < h && lz.abs() < h
+        lx.abs() < i64::from(self.half) + pad && lz.abs() < i64::from(self.deep) + pad
     }
 
     /// How far (px, pz) is outside the footprint, 0 inside; `contains` with
     /// a pad is `gap < pad`.
     pub fn gap(&self, px: i32, pz: i32) -> i64 {
         let (lx, lz) = self.local(px, pz);
-        (lx.abs().max(lz.abs()) - i64::from(self.half)).max(0)
+        (lx.abs() - i64::from(self.half)).max(lz.abs() - i64::from(self.deep)).max(0)
     }
 
-    /// Half-width of the map-aligned box round the footprint.
-    pub fn extent(&self) -> i64 {
+    /// Half-widths of the map-aligned box round the footprint, x and z.
+    pub fn spans(&self) -> (i64, i64) {
         let (s, c) = trig(self.facing);
-        i64::from(self.half) * (s.abs() + c.abs()) / 1000
+        let (w, d) = (i64::from(self.half), i64::from(self.deep));
+        ((w * c.abs() + d * s.abs()) / 1000, (w * s.abs() + d * c.abs()) / 1000)
+    }
+
+    /// The longer of [`Self::spans`].
+    pub fn extent(&self) -> i64 {
+        let (x, z) = self.spans();
+        x.max(z)
     }
 
     /// Two footprints share ground (touching edges is fine).
@@ -101,17 +116,17 @@ impl Footprint {
             [(c, -s), (s, c)]
         };
         let (a, b) = (axes(self.facing), axes(o.facing));
-        let reach = |half: i32, box_axes: &[(i64, i64); 2], (ux, uz): (i64, i64)| {
-            i64::from(half)
-                * box_axes
-                    .iter()
-                    .map(|(ax, az)| (ax * ux + az * uz).abs())
-                    .sum::<i64>()
+        let reach = |f: &Footprint, box_axes: &[(i64, i64); 2], (ux, uz): (i64, i64)| {
+            box_axes
+                .iter()
+                .zip([f.half, f.deep])
+                .map(|((ax, az), h)| (ax * ux + az * uz).abs() * i64::from(h))
+                .sum::<i64>()
                 / 1_000_000
         };
         for u in a.iter().chain(b.iter()) {
             let d = (dx * u.0 + dz * u.1).abs() / 1000;
-            if d >= reach(self.half, &a, *u) + reach(o.half, &b, *u) {
+            if d >= reach(self, &a, *u) + reach(o, &b, *u) {
                 return false;
             }
         }
@@ -122,16 +137,15 @@ impl Footprint {
     /// should go: out through each side, nearest first. Empty when clear.
     pub fn exits(&self, px: i32, pz: i32, r: i64) -> Vec<(i32, i32)> {
         let (lx, lz) = self.local(px, pz);
-        let h = i64::from(self.half) + r;
-        if lx.abs() >= h || lz.abs() >= h {
+        if !self.contains(px, pz, r) {
             return Vec::new();
         }
-        let out = h + 60;
+        let (w, d) = (i64::from(self.half) + r + 60, i64::from(self.deep) + r + 60);
         let mut sides = [
-            (out - lx, (out, lz)),
-            (out + lx, (-out, lz)),
-            (out - lz, (lx, out)),
-            (out + lz, (lx, -out)),
+            (w - lx, (w, lz)),
+            (w + lx, (-w, lz)),
+            (d - lz, (lx, d)),
+            (d + lz, (lx, -d)),
         ];
         sides.sort_by_key(|s| s.0);
         sides.iter().map(|&(_, (x, z))| self.world(x, z)).collect()
@@ -156,7 +170,7 @@ impl Footprint {
             return None;
         }
         // Past the end of this wall: go that way. Behind it: the nearer corner.
-        let span = i64::from(self.half) + r;
+        let span = i64::from(if along_z { self.deep } else { self.half }) + r;
         let sign = if there.abs() >= span { there.signum() } else if here >= 0 { 1 } else { -1 };
         let (dx, dz) = if along_z { (0, sign * pace) } else { (sign * pace, 0) };
         let (s, c) = trig(self.facing);
@@ -170,18 +184,36 @@ pub fn half_of(def: &serde_json::Value) -> i32 {
     (def["size"].as_f64().unwrap_or(0.0) * 1000.0).round() as i32
 }
 
+/// Half-width and half-depth; most buildings are square.
+pub fn halves(def: &serde_json::Value) -> (i32, i32) {
+    let half = half_of(def);
+    (half, def["deep"].as_f64().map_or(half, |d| (d * 1000.0).round() as i32))
+}
+
+/// Whether (x, z) is within `pad` of the building's walls.
+pub(crate) fn beside(b: &Entity, x: i32, z: i32, pad: i64) -> bool {
+    let def = b.catalog_id.as_deref().and_then(|id| crate::data::GameCatalog::embedded().building(id));
+    match def.filter(|d| d["deep"].is_number()) {
+        Some(d) => Footprint::at(d, b.x, b.z, b.facing).gap(x, z) <= pad,
+        None => {
+            let r = def.and_then(|d| d["r"].as_f64()).unwrap_or(3.0);
+            (i64::from(b.x) - i64::from(x)).abs().max((i64::from(b.z) - i64::from(z)).abs()) <= (r * 1000.0) as i64 + pad
+        }
+    }
+}
+
 /// The ground a building entity blocks, or `None` when it blocks none.
 pub(crate) fn of(e: &Entity) -> Option<Footprint> {
     if e.kind != EntityKind::Building {
         return None;
     }
     let def = crate::data::GameCatalog::embedded().building(e.catalog_id.as_deref()?)?;
-    let half = half_of(def);
+    let foot = Footprint::at(def, e.x, e.z, e.facing);
     // Inflatable decoys are driven around, not into.
-    if half <= 0 || json_truthy(&def["soft"]) || json_truthy(&def["bait"]) {
+    if foot.half <= 0 || json_truthy(&def["soft"]) || json_truthy(&def["bait"]) {
         return None;
     }
-    Some(Footprint::new(e.x, e.z, half, e.facing))
+    Some(foot)
 }
 
 /// Ground units feel buildings; aircraft and ships do not.

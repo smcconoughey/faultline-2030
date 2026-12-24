@@ -56,21 +56,23 @@ jobs:
 
   macos:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-tests')
-    runs-on: macos-latest
+    # GitHub often has no Apple silicon runner free, so an Intel one cross-compiles.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: rust/desktop
     steps:
       - uses: actions/checkout@v7
+      - run: rustup target add aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust/desktop -> target
-      - run: cargo build --release --locked
+      - run: cargo build --release --locked --target aarch64-apple-darwin
       - name: Package app
         run: |
           APP="Faultline 2030.app"
           mkdir -p "$APP/Contents/MacOS"
-          cp target/release/faultline-desktop "$APP/Contents/MacOS/faultline-desktop"
+          cp target/aarch64-apple-darwin/release/faultline-desktop "$APP/Contents/MacOS/faultline-desktop"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

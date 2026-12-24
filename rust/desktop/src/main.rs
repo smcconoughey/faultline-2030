@@ -21,6 +21,7 @@ mod career;
 mod cat;
 mod cull;
 mod debrief;
+mod bases;
 mod dressing;
 mod flora;
 mod launch;
