@@ -732,7 +732,7 @@ export function createGame(cfg, fx) {
       if (atB(e, b)) {
         halt(e); e.v = 0; e.rot = turnTo(e.rot, Math.atan2(b.x - e.x, b.z - e.z), 4 * DT); e.work = 1;
         if (o.t === 'build') { const pl = G.players[e.p], k = DT / timeOf(pl, b.def) * (b.fastB || 1) * (pl.ai ? Math.max(1, DIFF[pl.ai].prod) : 1); b.bp += k; b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .9 * k); if (b.bp >= 1) finish(b); }
-        else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * .05 * DT);
+        else b.hp = Math.min(b.maxHp, b.hp + b.maxHp * (G.t - b.hitT < 5 ? .01 : .05) * DT);   /* a fifth of the speed under fire */
       } else { e.work = 0; if (!moving(e)) reqPath(e, b.x, b.z, Math.ceil(Math.max(b.def.size, b.def.deep || 0) / 2) + 1); stepGround(e); }
       return;
     }

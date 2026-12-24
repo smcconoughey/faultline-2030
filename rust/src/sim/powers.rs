@@ -869,9 +869,13 @@ impl Game {
                 Some((t.id, (i64::from(dmg) * armor / 1000 * edge / 1000) as i32))
             })
             .collect();
+        let tick = self.tick;
         for (id, amount) in hits {
             if let Some(t) = self.entities.get_mut(&id) {
                 t.hp = t.hp.saturating_sub(amount);
+                if amount > 0 {
+                    t.hit_at = tick;
+                }
             }
         }
     }

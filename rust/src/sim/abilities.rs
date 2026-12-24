@@ -273,8 +273,13 @@ impl Game {
                 } else {
                     1.0
                 };
-                // Buildings are big: a crew mends them at half the rate.
-                let k = if building { 0.5 } else { 1.0 };
+                // Buildings are big: a crew mends them at half the rate, and
+                // far slower while they are being shot at.
+                let k = match building {
+                    true if under_fire(t, self.tick) => 0.5 / UNDER_FIRE_REPAIR as f64,
+                    true => 0.5,
+                    false => 1.0,
+                };
                 let amount = (f64::from(t.spec.hp) * rate * boost * k * e.perks.heal_mult()).round().max(1.0) as i32;
                 heals.push((t.id, amount));
             }
@@ -449,6 +454,14 @@ impl Game {
             }
         }
     }
+}
+
+/// Repairs on a building under fire go this many times slower.
+pub(crate) const UNDER_FIRE_REPAIR: u64 = 5;
+
+/// Whether `e` was hit in the last 5 s.
+pub(crate) fn under_fire(e: &Entity, tick: u64) -> bool {
+    e.hit_at > 0 && tick.saturating_sub(e.hit_at) < 5 * TPS
 }
 
 /// Whether a healer whose `heal.tag` is `tag` treats unit `t`.
