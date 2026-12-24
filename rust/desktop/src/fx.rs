@@ -1108,10 +1108,10 @@ impl Fx {
         let way = if way.length() > 60.0 { Vec3::ZERO } else { way };
         l.way += (way - l.way) * (dt * 3.0).min(1.0);
         l.fire += (f32::from(u8::from(hp < 0.25)) - l.fire) * (dt * 1.5).min(1.0);
-        (l.p, l.idle) = (p, 0.0);
+        (l.p, l.idle, l.air) = (p, 0.0, air);
         let (fire, trails) = (l.fire, l.trails());
         if trails {
-            self.lay(3 << 40 | u64::from(id), p, Look { c: [0.34 - 0.18 * fire; 3], a: 0.45 + 0.4 * fire, w: (0.5 + 0.3 * fire, 2.0 + fire), life: 1.6 + 1.2 * fire });
+            self.lay(5 << 40 | u64::from(id), p, Look { c: [0.34 - 0.18 * fire; 3], a: 0.45 + 0.4 * fire, w: (0.5 + 0.3 * fire, 2.0 + fire), life: 1.6 + 1.2 * fire });
         }
     }
 
