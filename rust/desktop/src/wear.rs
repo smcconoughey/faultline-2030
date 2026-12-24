@@ -344,7 +344,7 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Pane
     // A patch cut off at the panel's edges would show: it is moved in, or made smaller.
     let lay = |p: &Panel, mid: [f32; 2], size: [f32; 2], col: [u8; 3], what: u8, odd: f32| {
         let size = [size[0].min(p.w()), size[1].min(p.h())];
-        let at = [0, 1].map(|i| (mid[i] - size[i] * 0.5).clamp(p.lo[i], p.hi[i] - size[i]));
+        let at = [0, 1].map(|i| (mid[i] - size[i] * 0.5).min(p.hi[i] - size[i]).max(p.lo[i]));
         let mut q = quad(p, at, size, col, what);
         q.iter_mut().for_each(|v| v.nrm[3] = (odd * 63.0) as i8);
         q
