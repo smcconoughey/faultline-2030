@@ -99,6 +99,8 @@ struct Lift {
 #[derive(Default)]
 pub struct Lifts {
     list: Vec<Lift>,
+    /// Bases that have just launched, and until when that matters.
+    pub sky: Vec<(Vec3, f32)>,
     n: u64,
     now: f32,
 }
@@ -142,6 +144,7 @@ impl Lifts {
             let up = !l.part || v.g.entities.get(&l.from).is_some_and(|e| e.hp > 0);
             up && v.now - l.t0 < if l.part { AGAIN + RISE } else { GONE }
         });
+        self.sky.retain(|s| v.now < s.1);
         let soil = soil.unwrap_or(SOIL);
         let mut loud: Option<(Vec3, f32)> = None;
         for l in &mut self.list {
@@ -178,6 +181,7 @@ impl Lifts {
         };
         let back = [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8].iter().map(|a| Quat::from_rotation_y(*a) * away).find(|d| free(mid + *d * (half + 2.0))).unwrap_or(away);
         let stand = e.catalog_id.as_deref().and_then(rest).filter(|_| matches!(p.way, Way::Rack | Way::Cold));
+        self.sky.push((mid, v.now + 12.0));
         for i in 0..p.n {
             let first = i == 0 && stand.is_some();
             let (tail, axis) = match stand {
@@ -194,6 +198,16 @@ impl Lifts {
             let t0 = v.now + 0.1 + i as f32 * p.gap;
             self.list.push(Lift { from: e.id, way, part: first && way == Way::Rack, base, tail, axis, dir, model: p.model, k: p.k, big: p.big, t0, own, key: 1 << 60 | self.n, lit: false });
         }
+    }
+
+    /// Cruise missiles left upwards: this much higher they still are at `p`,
+    /// coming down to their low flight only well clear of the base.
+    pub fn above(&self, p: Vec3, now: f32) -> f32 {
+        self.sky.iter().filter(|s| now < s.1).map(|s| {
+            let d = ((p.x - s.0.x).hypot(p.z - s.0.z) - 40.0) / 55.0;
+            let k = 1.0 - d.clamp(0.0, 1.0);
+            90.0 * k * k * (3.0 - 2.0 * k)
+        }).fold(0.0, f32::max)
     }
 
     /// Where the raised missile of building `id` has got to.
