@@ -754,7 +754,8 @@ impl Base {
                 let [street, along, side] = way[(iz - r.z0) * wide + ix - r.x0];
                 let t = &mut px[iz * size + ix];
                 let (was, kind) = (unhalf(t[2]), unhalf(t[3]));
-                if was > -0.1 && (0.0..2.5).contains(&kind) {
+                // The map's own street stays on top, but for the stretch where it peters out.
+                if was > -0.1 && (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
                     continue;
                 }
                 let paved = if self.dirt { -9.0 } else { street };
