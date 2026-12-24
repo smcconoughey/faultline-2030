@@ -407,6 +407,29 @@ impl Game {
         self.dock_of(building)
     }
 
+    /// Up to `n` berths in open water round a dock, nearest first.
+    fn berths(&self, dock: (i32, i32), n: usize) -> Vec<(i32, i32)> {
+        const ROUND: [(i32, i32); 12] =
+            [(1000, 0), (866, 500), (500, 866), (0, 1000), (-500, 866), (-866, 500), (-1000, 0), (-866, -500), (-500, -866), (0, -1000), (500, -866), (866, -500)];
+        let Some(t) = self.terrain.as_ref() else { return Vec::new() };
+        let home = t.world_cell(dock.0, dock.1);
+        let sea = t.water_body(home.0, home.1);
+        let mut out: Vec<(i32, i32)> = Vec::new();
+        for r in [26, 44, 62, 80] {
+            for (dx, dz) in ROUND {
+                if out.len() == n {
+                    return out;
+                }
+                let (x, z) = (dock.0 + dx * r, dock.1 + dz * r);
+                let c = t.world_cell(x, z);
+                if t.water_body(c.0, c.1) == sea && t.shore_distance(c.0, c.1) >= 5 && out.iter().all(|b| distance_sq(b.0, b.1, x, z) > 17_000i64.pow(2)) {
+                    out.push((x, z));
+                }
+            }
+        }
+        out
+    }
+
     /// The dock (open water) of a naval yard, milli-units.
     pub fn dock_of(&self, building: EntityId) -> Option<(i32, i32)> {
         let b = self.entities.get(&building)?;
@@ -1054,23 +1077,22 @@ impl Game {
                 a.stance.remove(&e.id);
             }
         }
-        let far: Vec<EntityId> = idle
-            .iter()
-            .filter(|e| {
-                matches!(e.order, Order::Idle)
-                    && distance_sq(e.x, e.z, home_sea.0, home_sea.1) > 22_000i64.pow(2)
-            })
-            .map(|e| e.id)
-            .collect();
-        if !far.is_empty() {
-            let _ = self.command(
-                owner,
-                Command::AttackMove {
-                    ids: far,
-                    x: home_sea.0,
-                    z: home_sea.1,
-                },
-            );
+        // Each lies at a berth of its own off the pier, so the dock stays free.
+        let mut berths = self.berths(home_sea, idle.len());
+        let near = |e: &Entity, b: &(i32, i32)| distance_sq(e.x, e.z, b.0, b.1) < 9_000i64.pow(2);
+        let mut adrift: Vec<&Entity> = Vec::new();
+        for e in &idle {
+            match berths.iter().position(|b| near(e, b)) {
+                Some(k) => drop(berths.remove(k)),
+                None => adrift.push(e),
+            }
+        }
+        for e in adrift.into_iter().filter(|e| matches!(e.order, Order::Idle) && e.hp * 10 > e.spec.hp * 7) {
+            if berths.is_empty() {
+                break;
+            }
+            let (x, z) = berths.remove(0);
+            let _ = self.command(owner, Command::AttackMove { ids: vec![e.id], x, z });
         }
         // Skiffs go for whatever enemy vessel is limping nearby (update_boarding
         // does the rest); drone boats ride with the fleet.

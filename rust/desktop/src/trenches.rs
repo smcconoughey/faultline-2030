@@ -48,8 +48,8 @@ const NET_C: u32 = 0x1a2112;
 
 /// One model's triangles while it is being built.
 #[derive(Default)]
-struct Mesh {
-    v: Vec<ModelVertex>,
+pub(crate) struct Mesh {
+    pub(crate) v: Vec<ModelVertex>,
     i: Vec<u32>,
 }
 
@@ -69,7 +69,7 @@ impl Mesh {
     }
 
     /// A flat-shaded quad a-b-c-d (counter-clockwise seen from outside).
-    fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8, metal: u8) {
+    pub(crate) fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32, rough: u8, metal: u8) {
         let n = (b - a).cross(d - a);
         let k = [a, b, c, d].map(|p| self.vert(p, n, col, rough, metal));
         self.i.extend([k[0], k[1], k[2], k[0], k[2], k[3]]);
@@ -88,7 +88,7 @@ impl Mesh {
 
     /// A box of size `s` centred at `c`, turned `yaw` about y then `tilt`
     /// about its own x axis.
-    fn cube(&mut self, c: Vec3, s: Vec3, yaw: f32, tilt: f32, col: u32, rough: u8, metal: u8) {
+    pub(crate) fn cube(&mut self, c: Vec3, s: Vec3, yaw: f32, tilt: f32, col: u32, rough: u8, metal: u8) {
         let m = Mat4::from_translation(c) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(tilt);
         let h = s * 0.5;
         let p = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x * h.x, y * h.y, z * h.z));
@@ -124,7 +124,7 @@ impl Mesh {
         }
     }
 
-    fn into_model(self, out: &mut Models, id: &str) {
+    pub(crate) fn into_model(self, out: &mut Models, id: &str) {
         let base = out.vertices.len() as i32;
         let first = out.indices.len() as u32;
         let (mut top, mut radius) = (0.0f32, 0.0f32);
