@@ -384,7 +384,7 @@ fn dugout() -> Mesh {
 
 /// Append the dig models to the exported ones.
 pub fn add_models(out: &mut Models) {
-    for (rear, a, b) in [((-0.5, 0.5), RUN, REVET), ((-0.5, 0.16), RUN_END, REVET_END), ((-0.16, 0.5), RUN_START, REVET_START)] {
+    for (rear, a, b) in [((-0.5, 0.5), RUN, REVET), ((-0.5, 0.2), RUN_END, REVET_END), ((-0.2, 0.5), RUN_START, REVET_START)] {
         run(rear).into_model(out, a);
         revet(rear).into_model(out, b);
     }
@@ -474,7 +474,7 @@ pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, 
     if let Some([a, b]) = line.run {
         let (a, d) = (at(a.0, a.1), at(b.0, b.1));
         let side = Vec3::new(f.z, 0.0, -f.x);
-        out.push((RUN, piece(a - f * 0.86, d - f * 0.8, side)));
+        out.push((RUN, piece(a - f * 0.6, d - f * 0.8, side)));
         out.push((REVET, piece(a - f * 0.9, d - f * 0.35, side)));
         let place = Mat4::from_translation(d - f * 1.35) * Mat4::from_rotation_y(face);
         out.push((DUGOUT, place));
