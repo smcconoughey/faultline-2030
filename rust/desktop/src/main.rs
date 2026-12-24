@@ -23,6 +23,7 @@ mod cull;
 mod debrief;
 mod bases;
 mod digs;
+mod director;
 mod dressing;
 mod flora;
 mod launch;
@@ -874,6 +875,7 @@ pub struct App {
     pub m: Option<Match>,
     /// Bots playing on the menu backdrop.
     pub demo: Option<Match>,
+    demo_job: Option<std::thread::JoinHandle<Option<Match>>>,
     pub lan: menu::LanForm,
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
@@ -942,6 +944,7 @@ impl App {
             career: career::CareerFile::load(),
             m: None,
             demo: None,
+            demo_job: None,
             lan: menu::LanForm::default(),
             discovered: Vec::new(),
             gpu_3d,
@@ -1934,15 +1937,16 @@ impl eframe::App for App {
             return;
         }
         // Menu screens over a bot battle.
-        if self.demo.is_none() && self.gpu_3d {
-            self.demo = menu::demo_match();
+        if self.demo.as_ref().is_none_or(|d| d.game().over || d.seconds() > 900.0) && self.gpu_3d {
+            // Played ahead off to the side, so the menu is up at once.
+            let job = self.demo_job.get_or_insert_with(|| std::thread::spawn(menu::demo_match));
+            if job.is_finished() {
+                self.demo = self.demo_job.take().and_then(|j| j.join().ok().flatten());
+            }
         }
         if let Some(d) = &mut self.demo {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
-            if d.game().over || d.seconds() > 600.0 {
-                self.demo = None;
-            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }

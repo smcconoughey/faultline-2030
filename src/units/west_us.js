@@ -12,7 +12,7 @@ const AMB2 = [0xff9a20, 0, 0, 0, .5, .4], OLV = 0x6b6a4c, NET = 0x8a7a55, NAVY =
 
 /* Stryker in real metres, solved from two photos: 2.62 wide over the armour, belt at 1.34, roof at 2.15, nose at 3.25; axles 1.22, 1.44 and 1.22 apart. Radiator and raised engine cover on the right, driver on the left */
 /* three tan finishes: bleached, standard, coyote; plus the pale cover of a microwave panel */
-const FACE = [0xb9b2a2, 0, 0, .05, 0, .55], GPL = [0x454b36, 0, 0, .1, 0, .65], PACK = 0x4c5049, PODC = [0x33372c, 0, 0, .15, 0, .6];
+const FACE = [0xb09a72, 0, 0, .05, 0, .55], GPL = [0x454b36, 0, 0, .1, 0, .65], PACK = 0x4c5049, PODC = [0x33372c, 0, 0, .15, 0, .6];
 const X = (s, l) => l.map(([x, y, z]) => [s * x, y, z]);
 function stryker(b, o = {}) {
   for (const s of [-1, 1]) for (const z of [1.9, .68, -.76, -1.98]) { tyre(b, s * 1.13, .56, z, .56, .36, { rim: 'p', lugs: 18 }); bar(b, [s * .5, .8, z], [s * 1.0, .56, z], .07, 'k', 6); b.cyl(.06, .55, s * .84, .95, z + .1, 'k', { seg: 8 }); }

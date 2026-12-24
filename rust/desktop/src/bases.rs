@@ -85,6 +85,8 @@ struct Base {
     field: Vec<f32>,
     /// What stands about in it: model, position and turn.
     kit: Vec<(&'static str, [f32; 3])>,
+    /// An oil site off a track: its drive is dirt too.
+    dirt: bool,
 }
 
 /// Which rows and columns of a texture changed.
@@ -151,6 +153,15 @@ impl Plan {
         Self { roads: crate::land::roads(id), ..Self::default() }
     }
 
+    /// The quarter turn that faces the nearest road from (x, z), paved ones first.
+    pub fn facing(&self, x: f32, z: f32) -> f32 {
+        let near = self.roads.iter().filter(|r| r.kind < 1.5).flat_map(|r| r.pts.windows(2).map(move |s| (nearest([x, z], s[0], s[1]), r.kind)));
+        let gap = |(p, kind): &([f32; 2], f32)| (p[0] - x).hypot(p[1] - z) + if *kind > 0.0 { 0.0 } else { 40.0 };
+        let Some((p, _)) = near.min_by(|a, b| gap(a).total_cmp(&gap(b))) else { return 0.0 };
+        let q = std::f32::consts::FRAC_PI_2;
+        ((p[0] - x).atan2(p[1] - z) / q).round() * q
+    }
+
     /// Take in a building, new or just finished.
     pub fn add(&mut self, s: Site, w: &World, blockers: &[u8]) {
         let area = if s.yard { self.grow(s, w, blockers) } else { None };
@@ -162,7 +173,7 @@ impl Plan {
             Some(k) => k,
             None => {
                 let (sn, c) = s.yaw.sin_cos();
-                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), trunk: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new() });
+                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), trunk: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
                 self.bases.len() - 1
             }
         };
@@ -176,11 +187,16 @@ impl Plan {
         self.bases[k].lay_yard(w);
         // The headquarters keeps the way out up to date as the yard grows.
         let first = self.bases[k].sites[0];
-        if let Some(road) = self.route(k, &first, w, blockers, true) {
+        if s.owner >= OIL {
+            // A short drive to a paved road, or a dirt one to a track.
+            let paved = self.route(k, &first, w, blockers, Some((0.0, 48.0)));
+            self.bases[k].dirt = paved.is_none();
+            self.bases[k].trunk = paved.or_else(|| self.route(k, &first, w, blockers, Some((-2.0, 48.0)))).unwrap_or_default();
+        } else if let Some(road) = self.route(k, &first, w, blockers, Some((-2.0, 110.0))) {
             self.bases[k].trunk = road;
         }
         if s != first {
-            let road = self.route(k, &s, w, blockers, false);
+            let road = self.route(k, &s, w, blockers, None);
             self.bases[k].roads.extend(road);
         }
         let b = &mut self.bases[k];
@@ -221,11 +237,13 @@ impl Plan {
     /// The way from a new building's front to the nearest road, the base's
     /// own or the map's: two-metre cells along the base's lines, as few
     /// turns as it can, round walls, trees, water and slopes.
-    fn route(&self, k: usize, s: &Site, w: &World, blockers: &[u8], out_of: bool) -> Option<Vec<[f32; 2]>> {
+    fn route(&self, k: usize, s: &Site, w: &World, blockers: &[u8], out: Option<(f32, f32)>) -> Option<Vec<[f32; 2]>> {
         const C: f32 = 2.0;
         const R: i32 = 56;
         const N: usize = (R * 2 + 1) as usize;
         const DIRS: [(i32, i32); 8] = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
+        let out_of = out.is_some();
+        let (least, far) = out.unwrap_or((-2.0, 110.0));
         let b = &self.bases[k];
         let (sn, c) = b.trig;
         let door = s.door(HALF + 1.0);
@@ -259,7 +277,7 @@ impl Plan {
         };
         let own = |x: f32, z: f32| !out_of && b.ways().any(|r| r.windows(2).any(|s| seg(x, z, s[0], s[1]) < 1.1));
         // Tracks are paved over by the yard; streets of the map run through it.
-        let map = |x: f32, z: f32| self.roads.iter().any(|r| r.kind < 1.5 && r.edge(x, z) > 0.6 && (r.kind > 0.0 || b.edge(x, z) < -2.0));
+        let map = |x: f32, z: f32| self.roads.iter().any(|r| r.kind < 1.5 && r.kind > least && r.edge(x, z) > 0.6 && (r.kind > 0.0 || b.edge(x, z) < -2.0));
         let b_edge = |x: f32, z: f32| b.edge(x, z) > 0.0;
         let id = |i: i32, j: i32| ((j + R) as usize) * N + (i + R) as usize;
         let mut best = vec![f32::MAX; N * N];
@@ -302,7 +320,7 @@ impl Plan {
                 end = Some((i, j));
                 break;
             }
-            if cost > 110.0 {
+            if cost > far {
                 break;
             }
             for (k, &(di, dj)) in DIRS.iter().enumerate() {
@@ -343,7 +361,7 @@ impl Plan {
         }
         // Meet the middle of the road it joins.
         if let Some(p) = pts.first().copied() {
-            let near = b.ways().filter(|_| !out_of).flat_map(|r| r.windows(2)).chain(self.roads.iter().filter(|r| r.kind < 1.5).flat_map(|r| r.pts.windows(2))).map(|s| nearest(p, s[0], s[1])).min_by(|a, b| (a[0] - p[0]).hypot(a[1] - p[1]).total_cmp(&(b[0] - p[0]).hypot(b[1] - p[1])));
+            let near = b.ways().filter(|_| !out_of).flat_map(|r| r.windows(2)).chain(self.roads.iter().filter(|r| r.kind < 1.5 && r.kind > least).flat_map(|r| r.pts.windows(2))).map(|s| nearest(p, s[0], s[1])).min_by(|a, b| (a[0] - p[0]).hypot(a[1] - p[1]).total_cmp(&(b[0] - p[0]).hypot(b[1] - p[1])));
             if let Some(q) = near.filter(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 9.0) {
                 pts.insert(0, q);
             }
@@ -596,7 +614,8 @@ impl Base {
         let mut way = vec![[-9.0f32, 0.0, 0.0]; wide * (r.z1 - r.z0)];
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
         let at = |i: usize| (i as f32 + 0.5) * ts - ld;
-        let half = if self.cover == Cover::Earth { 1.9 } else { HALF };
+        let dirt = self.dirt || self.cover == Cover::Earth;
+        let half = if dirt { 1.9 } else { HALF };
         for pts in self.ways() {
             let mut run = 0.0;
             for s in pts.windows(2) {
@@ -646,7 +665,7 @@ impl Base {
                     *t = yard;
                 } else if street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
-                    *t = [(half - street) * side, fold, street, if self.cover == Cover::Earth { -0.95 } else { 0.02 }].map(half_float);
+                    *t = [(half - street) * side, fold, street, if dirt { -0.95 } else { 0.02 }].map(half_float);
                 } else if e > -FADE && e > was {
                     *t = yard;
                 }

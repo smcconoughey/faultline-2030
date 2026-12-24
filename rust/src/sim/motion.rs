@@ -254,7 +254,9 @@ impl Game {
                 if stagger && row % 2 == 1 {
                     side += spacing / 2;
                 }
-                let mut fwd = base - row * spacing * 8 / 10;
+                // Vehicles are longer than wide: rows further apart than files.
+                let deep = if role == Role::Infantry { 8 } else { 13 };
+                let mut fwd = base - row * spacing * deep / 10;
                 if wedge {
                     // Flanks set back: a shallow V pointing at the goal.
                     fwd -= side.abs() * 4 / 10;
@@ -631,7 +633,9 @@ impl Game {
                         let l = isqrt(d2 as u64) as i64;
                         // Two friends walking the same way only ease apart; a hard
                         // shove each tick sets the pack swirling.
-                        let f = if same_way || u.moving && u.still {
+                        let f = if u.still && !u.anchored && !o.anchored {
+                            500
+                        } else if same_way {
                             200
                         } else if u.moving && !o.moving {
                             250
