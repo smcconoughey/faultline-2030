@@ -252,3 +252,4 @@ Terrain, rock, road and concrete materials in `tex/` are packed from photo-scann
 ## Map shorelines
 
 - Wake Island (`src/coasts/wake.js`): traced from "Wake Island from ISS" (ISS033-E-7873), NASA Expedition 33 crew, public domain, https://commons.wikimedia.org/wiki/File:Wake_Island_from_ISS.jpg
+- San Francisco Bay (`src/coasts/sf.js`): traced from TIGER/Line 2023 area water for Alameda, Marin, San Francisco and San Mateo counties, US Census Bureau, public domain, https://www2.census.gov/geo/tiger/TIGER2023/AREAWATER/

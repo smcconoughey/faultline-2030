@@ -195,17 +195,38 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
 
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
 // burning wrecks, and warm town streetlamps).
+// Street light at night, painted by night.rs: light on the left half, on the
+// right the way it comes from and the height of the ground.
+fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+  if (g.fine.y < 0.01) {
+    return vec3(0.0);
+  }
+  // A wall is lit by what falls on the pavement before it.
+  let q = clamp((wp.xz + n.xz * 1.1) * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let u = clamp(q.x, g.misc.y, 1.0 - g.misc.y) * 0.5;
+  let e = textureSampleLevel(t_drift, s_clamp, vec2(u, q.y), 0.0).rgb;
+  let d = textureSampleLevel(t_drift, s_clamp, vec2(u + 0.5, q.y), 0.0);
+  let l = normalize(d.xyz + vec3(0.0, 1e-3, 0.0));
+  let k = exp(-max(wp.y - d.w - 4.5, 0.0) * 0.32) * g.fine.y;
+  let h = normalize(l + v);
+  let a = max(rough * rough, 0.08);
+  let ndh = max(dot(n, h), 0.0);
+  let dd = ndh * ndh * (a * a - 1.0) + 1.0;
+  return e * k * (diff / PI * max(dot(n, l) * 0.8 + 0.2, 0.0) + f0 * min(a * a / (PI * dd * dd), 6.0) * 0.16);
+}
+
 fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, rough: f32, metal: f32) -> vec3<f32> {
   let cnt = min(u32(g.light_n.x), 32u);
+  let lamps = lamp_light(wp, n, v, albedo * (1.0 - metal), mix(vec3(0.04), albedo, metal), rough);
   if (cnt == 0u) {
-    return vec3(0.0);
+    return lamps;
   }
   let diff = albedo * (1.0 - metal);
   let f0 = mix(vec3(0.04), albedo, metal);
   let a = max(rough * rough, 0.02);
   let a2 = a * a;
   let ndv = max(dot(n, v), 1e-3);
-  var acc = vec3(0.0);
+  var acc = lamps;
   for (var k = 0u; k < cnt; k++) {
     let lp = g.lights[k];
     let to_l = lp.xyz - wp;
@@ -961,15 +982,22 @@ struct ModelOut {
     c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
-  c *= select(1.0, 1.14, mode < 0.5);
+  c *= select(1.0, 1.14 + g.fine.y * 0.7, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
   // floors, curtains, warm interior lamps & crisp reflective glass!
   let is_civ_wall = mode > 2.5 && mode < 3.5 && i.kind == 0u && abs(i.on.y) < 0.35;
-  let is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
-  let is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
+  var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
+  var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
+  if (g.fine.y > 0.0 && (is_civ_win_dark || is_civ_win_lit)) {
+    // After dark: each room of each house has its light on or not.
+    let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
+    let home = floor((i.w.xz - i.obj.xz) * 0.5);
+    is_civ_win_lit = h31(vec3(floor(on_u / 1.55) + home.x, floor((i.obj.y - 0.35) / 2.65), home.y + round(i.on.x * 2.0))) < 0.46;
+    is_civ_win_dark = !is_civ_win_lit;
+  }
   if (is_civ_win_dark || is_civ_win_lit) {
     let tx_w = normalize(i.tx);
     let tz_w = normalize(i.tz.xyz);
@@ -1038,6 +1066,7 @@ struct ModelOut {
     let sky_w = mix(g.env_hor.rgb, g.env_top.rgb, clamp(ref_w.y * 1.4, 0.0, 1.0));
     let sun_w = pow(max(dot(ref_w, g.sun.xyz), 0.0), 120.0) * sh;
     let glass_k = select(fr_w * 0.62, fr_w * 0.32, is_civ_win_lit);
+    interior *= mix(1.0, select(0.05, 1.0, is_civ_win_lit), g.fine.y);
     c = interior * (1.0 - glass_k * 0.58) + sky_w * glass_k + g.sun_col.rgb * sun_w * 1.85;
   } else if (is_glass) {
     let ndv_g = max(dot(n, v), 0.0);
@@ -1164,7 +1193,7 @@ struct FxV {
 // Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
 // shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column, 17 jet of
-// flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc.
+// flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc, 22 headlights on the ground.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1207,7 +1236,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   let open = !weather && side.w >= 1.0;
   let seed = select(fract(side.w), side.w, weather);
   let front = (kind > 10.5 && kind < 11.5) || (kind > 19.5 && kind < 20.5);
-  let rotor = kind > 20.5;
+  let rotor = kind > 20.5 && kind < 21.5;
+  let beams = kind > 21.5;
   let card = weather && kind < 7.5 && kind > 6.5;
   let paged = kind < 0.5 || (kind > 9.5 && kind < 10.5) || (kind > 12.5 && kind < 17.5);
   let len = length(axis.xyz);
@@ -1230,6 +1260,10 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     let gz = ctr.z + c.y * s * 0.5;
     let gy = max(ctr.y, relief_h(vec2(gx, gz)) + 0.14);
     wp = vec3(gx, gy, gz);
+    is_ground_decal = true;
+  } else if (beams) {
+    let xz = ctr.xz + axis.xz * c.y + vec2(axis.z, -axis.x) / max(len, 1e-4) * s * c.x;
+    wp = vec3(xz.x, max(relief_h(xz), 0.0) + 0.16, xz.y);
     is_ground_decal = true;
   } else if (rotor) {
     // Flat across its shaft, a little over for a soft edge.
@@ -1618,6 +1652,16 @@ const FAN = 0.3;
     // A windblown leaf: pointed at both ends.
     let a = 1.0 - smoothstep(0.7, 1.0, abs(i.uv.x) + i.uv.y * i.uv.y);
     return i.col * a;
+  }
+  if (i.kind > 21.5) {
+    // Two headlights, running together further out.
+    let y = i.uv.y * 0.5 + 0.5;
+    let x = abs(i.uv.x);
+    let wide = mix(0.16, 0.62, y);
+    let e = (x - mix(0.26, 0.2, y)) / wide;
+    let b = exp(-e * e * 2.6) * smoothstep(0.0, 0.1, y) * (1.0 - smoothstep(0.25, 1.0, y)) / (0.45 + 2.2 * y);
+    let grit = 0.8 + 0.4 * textureSampleLevel(t_noise, s_rep, i.uv * 0.31 + seed, 0.0).r;
+    return vec4(i.col.rgb * b * grit * (1.0 - smoothstep(0.8, 1.0, x)) * i.fog_k, 0.0);
   }
   if (i.kind > 20.5) {
     return rotor_disc(i);

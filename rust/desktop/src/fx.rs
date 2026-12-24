@@ -30,7 +30,7 @@ impl Sprite {
     /// Whether it lies on the ground: marks, rings and dust.
     pub fn grounded(&self) -> bool {
         let k = self.axis[3];
-        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k)
+        (2.5..5.5).contains(&k) || (10.5..11.5).contains(&k) || (19.5..20.5).contains(&k) || k > 21.5
     }
 }
 
@@ -1083,6 +1083,13 @@ impl Fx {
         } else {
             t.knots[n - 1] = (p, 0.0, base.2 + gone);
         }
+    }
+
+    /// Headlights on the ground ahead of a vehicle, for this frame.
+    pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
+        let reach = 5.0 + r * 1.6;
+        let p = nose + fwd * reach;
+        self.now.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.62 * k, 0.55 * k, 0.4 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
     }
 
     /// A landed supply crate: flare smoke and a pulsing light column.

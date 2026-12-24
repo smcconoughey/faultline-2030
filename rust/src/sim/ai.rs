@@ -1802,7 +1802,7 @@ impl Game {
             let best = self
                 .objectives
                 .iter()
-                .filter(|o| o.kind == ObjectiveKind::Derrick)
+                .filter(|o| o.kind != ObjectiveKind::Refinery)
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {

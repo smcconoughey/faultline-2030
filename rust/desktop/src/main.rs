@@ -42,6 +42,7 @@ mod keys;
 mod looks;
 mod menu;
 mod meter;
+mod night;
 mod observe;
 mod replays;
 mod rotor;

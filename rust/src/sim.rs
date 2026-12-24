@@ -571,6 +571,35 @@ pub struct ProductionItem {
 pub enum ObjectiveKind {
     Derrick,
     Refinery,
+    /// Container terminal: money, and repairs for ships nearby.
+    Port,
+    /// A place everybody knows: strategic points only.
+    Landmark,
+    /// Data centre: the city's derrick.
+    Depot,
+}
+
+impl ObjectiveKind {
+    /// Catalogue id of the site.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Derrick => "derrick",
+            Self::Refinery => "refinery",
+            Self::Port => "port",
+            Self::Landmark => "landmark",
+            Self::Depot => "depot",
+        }
+    }
+    /// Radius (milli), seconds to capture, credits every two seconds.
+    fn terms(self) -> (i32, u32, i32) {
+        match self {
+            Self::Derrick => (2200, 5, 25),
+            Self::Refinery => (6600, 10, 90),
+            Self::Port => (5000, 8, 60),
+            Self::Landmark => (3500, 6, 0),
+            Self::Depot => (3500, 5, 25),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1697,20 +1726,23 @@ impl Game {
         for (kind, points) in [
             (ObjectiveKind::Derrick, map.derricks.iter()),
             (ObjectiveKind::Refinery, map.refineries.iter()),
+            (ObjectiveKind::Port, map.ports.iter()),
+            (ObjectiveKind::Landmark, map.landmarks.iter()),
+            (ObjectiveKind::Depot, map.depots.iter()),
         ] {
             for point in points {
-                let refinery = kind == ObjectiveKind::Refinery;
+                let (radius, secs, income) = kind.terms();
                 let id = game.objectives.len() as u32;
                 game.objectives.push(Objective {
                     id,
                     kind,
                     x: (point.x * 1000.0).round() as i32,
                     z: (point.z * 1000.0).round() as i32,
-                    radius: if refinery { 6600 } else { 2200 },
+                    radius,
                     capture_ticks: 0,
-                    capture_ticks_required: TICKS_PER_SECOND * if refinery { 10 } else { 5 },
+                    capture_ticks_required: TICKS_PER_SECOND * secs,
                     capture_by: None,
-                    income: if refinery { 90 } else { 25 },
+                    income,
                     income_ticks: 0,
                     owner: None,
                 });
@@ -4411,14 +4443,25 @@ impl Game {
                     let p = &self.players[owner];
                     let up = format!("u_{}_extract", &p.faction.key()[..1]);
                     let pay = if p.upgrades.contains(&up) { site.income * 7 / 5 } else { site.income };
-                    self.players[owner].credits =
-                        self.players[owner].credits.saturating_add(pay);
-                    self.events.push(GameEvent::Cash { owner, at: (site.x, site.z), amount: pay });
+                    if pay > 0 {
+                        self.players[owner].credits =
+                            self.players[owner].credits.saturating_add(pay);
+                        self.events.push(GameEvent::Cash { owner, at: (site.x, site.z), amount: pay });
+                    }
                     site.income_ticks = 0;
                 }
             }
         }
         if self.tick % (2 * u64::from(TICKS_PER_SECOND)) == 0 {
+            // A held port patches up its owner's ships lying off it.
+            for o in self.objectives.iter().filter(|o| o.kind == ObjectiveKind::Port) {
+                let Some(owner) = o.owner else { continue };
+                for e in self.entities.values_mut().filter(|e| e.owner == owner && e.hp > 0 && e.hp < e.spec.hp && naval::is_naval(e)) {
+                    if distance_sq(e.x, e.z, o.x, o.z) < 45_000i64.pow(2) {
+                        e.hp = (e.hp + e.spec.hp / 60).min(e.spec.hp);
+                    }
+                }
+            }
             let catalog = crate::data::GameCatalog::embedded();
             // Income buildings while not shut down (bots at their difficulty's
             // rate), and income specialists standing idle.

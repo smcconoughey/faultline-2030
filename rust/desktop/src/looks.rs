@@ -62,6 +62,8 @@ pub struct Look {
     /// What the wind carries across the map, and how much of it (0-1).
     pub weather: Weather,
     pub weather_k: f32,
+    /// After dark: 1 lights the street lamps and windows (0 by day).
+    pub night: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,6 +128,7 @@ impl Look {
             deep: 0x1c2c28,
             weather: Weather::Clear,
             weather_k: 0.0,
+            night: 0.0,
         };
         match b {
             "desert" => Look {
@@ -781,6 +784,40 @@ fn set(map: &str, biome: &str) -> Look {
             deep: 0x0a2034,
             weather: Weather::Snow,
             weather_k: 0.12,
+            ..b
+        },
+        // Past midnight on the bay: a half moon behind the viewer, navy sky, the glow of the city along the horizon.
+        "sanfrancisco" => Look {
+            sun_az: 52.0,
+            sun_el: 52.0,
+            sun: 0x9fbcff,
+            sun_i: 0.62,
+            hemi_sky: 0x6a86c4,
+            hemi_gnd: 0x2a2e3c,
+            amb_i: 0.3,
+            env_top: 0x0e1a34,
+            env_hor: 0x34364c,
+            fog: 0x18233a,
+            fog_near: 150.0,
+            fog_far: 560.0,
+            exposure: 1.5,
+            shade_tint: 0x1e2c4c,
+            light_tint: 0xffeed8,
+            sat: 1.05,
+            contrast: 1.04,
+            clouds: 0.25,
+            cloud_dark: 0.35,
+            haze: 0x2c3a56,
+            haze_k: 0.1,
+            patch: 0x6a6a44,
+            patch_k: 0.2,
+            leaf_a: 0xffffff,
+            leaf_b: 0x6a7c4a,
+            grass: 0x7a8450,
+            tufts: 3.0,
+            shallow: 0x123440,
+            deep: 0x071624,
+            night: 1.0,
             ..b
         },
         _ => b,

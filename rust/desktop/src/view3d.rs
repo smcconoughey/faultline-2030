@@ -284,6 +284,8 @@ struct MapRes {
     floor: f32,
     /// Static warm streetlamp luminaire positions `(x, y, z, radius)` from world dressing.
     lamps: Vec<[f32; 4]>,
+    /// Painted street light, on maps set at night.
+    night: Option<crate::night::Lights>,
     has_water: bool,
     has_grass: bool,
     base: Globals,
@@ -1141,6 +1143,67 @@ pub fn civ_inst() -> Inst {
     inst
 }
 
+/// Towers and cables over a deck; each length of cable goes down with the
+/// bay it carries.
+fn suspension(b: &assets3d::Deck, kind: &str, top: f32, towers: [f32; 2], out: &mut Vec<Draw>, meta: &mut Vec<crate::ground::Meta>, cell_of: &dyn Fn(f32, f32) -> u32) {
+    use crate::ground::Meta;
+    let models = assets3d::models();
+    let deck = faultline_core::terrain::DECK_HEIGHT as f32;
+    let yaw = glam::Quat::from_rotation_y(b.dir.0.atan2(b.dir.1));
+    let at = |s: f32, y: f32, side: f32| Vec3::new(b.a.0 + b.dir.0 * s - b.dir.1 * side, y, b.a.1 + b.dir.1 * s + b.dir.0 * side);
+    let mut put = |name: &str, m: Mat4, what: Meta| {
+        let Some(mi) = models.get(name) else { return };
+        let model = &models.list[mi];
+        for k in 0..model.parts.len() {
+            let mut inst = civ_inst();
+            inst.m = m.to_cols_array_2d();
+            (inst.dust[3], inst.pb[3]) = (0.1, 0.05);
+            inst.tint = [1.0, 1.0, 1.0, 2.0];
+            out.push(Draw { part: model.first + k as u32, inst });
+            meta.push(what);
+        }
+    };
+    let (t0, t1) = (towers[0] * b.len, towers[1] * b.len);
+    for (i, s) in [t0, t1].into_iter().enumerate() {
+        if i == 0 || t1 - t0 > 1.0 {
+            put(&format!("prop:{kind}_tower"), Mat4::from_rotation_translation(yaw, at(s, 0.0, 0.0)), Meta::Fixed);
+        }
+    }
+    let low = deck + 2.6;
+    let height = |s: f32| {
+        if s > t0 && s < t1 {
+            let q = (s - t0) / (t1 - t0) * 2.0 - 1.0;
+            low + (top - low) * q * q
+        } else {
+            let q = if s <= t0 { s / t0.max(0.1) } else { (b.len - s) / (b.len - t1).max(0.1) };
+            deck + 0.8 + (top - deck - 0.8) * (q * 0.62 + q * q * 0.38)
+        }
+    };
+    // Bays of cable between the towers' own lines, so none misses a saddle.
+    let mut stops = vec![0.0f32];
+    for (from, to) in [(0.0, t0), (t0, t1), (t1, b.len)] {
+        let n = ((to - from) / 5.0).round().max(0.0) as usize;
+        stops.extend((1..=n).map(|i| from + (to - from) * i as f32 / n as f32));
+    }
+    for side in [-1.0f32, 1.0] {
+        let off = side * (b.half + 0.25);
+        for (i, w) in stops.windows(2).enumerate() {
+            let (p, q) = (at(w[0], height(w[0]), off), at(w[1], height(w[1]), off));
+            let mid = (p + q) * 0.5;
+            let bay = Meta::Bay(cell_of(mid.x, mid.z));
+            let turn = |d: Vec3| glam::Quat::from_rotation_arc(Vec3::Z, d.normalize_or(Vec3::Z));
+            put(&format!("env:cable_{kind}"), Mat4::from_scale_rotation_translation(Vec3::new(0.42, 0.42, (q - p).length() + 0.15), turn(q - p), p), bay);
+            let foot = at(w[1], deck, off);
+            if q.y - deck > 1.6 && (w[1] - t0).abs() > 1.0 && (w[1] - t1).abs() > 1.0 {
+                put(&format!("env:cable_{kind}"), Mat4::from_scale_rotation_translation(Vec3::new(0.13, 0.13, q.y - deck), turn(Vec3::Y), foot), bay);
+            }
+            if kind == "bay" || i % 2 == 0 {
+                put("env:bulb", Mat4::from_translation(q + Vec3::Y * 0.4), bay);
+            }
+        }
+    }
+}
+
 /// Scenery instances (trees, rocks, clutter) for a map, as draws, with
 /// what each is (parallel to the draws) and the trees as placed.
 /// Woods and boulders past the edge of the map.
@@ -1308,6 +1371,11 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                 let pitch = glam::Quat::from_rotation_z((drop * rise).atan2(assets3d::RAMP));
                 bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false, false, None);
             }
+        }
+    }
+    if w.info["id"].as_str() == Some("sanfrancisco") {
+        for (b, (kind, top, towers)) in w.decks.iter().zip([("gg", 29.0f32, [0.24f32, 0.76]), ("bay", 25.0, [0.22, 0.78]), ("bay", 25.0, [0.5, 0.5])]) {
+            suspension(b, kind, top, towers, &mut out, &mut meta, &cell_of);
         }
     }
     meta.resize(out.len(), Meta::Fixed);
@@ -1800,8 +1868,11 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_col: [[0.0; 4]; 32],
         light_n: [0.0; 4],
         grass_cfg: [0.0, 0.0, 0.85, 0.0],
-        fine: [1.0; 4],
+        fine: [1.0, look.night, 0.0, 0.0],
     };
+    let cover = crate::dressing::ground_cover(id, &w, &look, &land);
+    let night = (look.night > 0.0).then(|| crate::night::Lights::new(device, queue, &w, &cover.lamps));
+    let night_view = night.as_ref().map(|l| l.tex.create_view(&Default::default()));
     let make_group = |label: &str, uni_buf: &wgpu::Buffer| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
@@ -1824,7 +1895,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
                 wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&res.surf_n.view) },
                 wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&land_t) },
                 wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&res.trail.2) },
-                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&res.drift.2) },
+                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(night_view.as_ref().unwrap_or(&res.drift.2)) },
                 wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::TextureView(&res.shadow_far_view) },
             ],
         })
@@ -1835,8 +1906,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let (fx_group, refl_fx_group) = (fx(&res.uniform), fx(&res.refl_uniform));
     let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
     beyond(id, &w, &look, &mut sc);
-    let cover = crate::dressing::ground_cover(id, &w, &look, &land);
-    let lamps = cover.lamps;
+    // On a night map the lamps are in the light picture already.
+    let lamps = if night.is_some() { Vec::new() } else { cover.lamps };
     let growth = sc.len()..sc.len() + cover.draws.len();
     meta.resize(growth.end, crate::ground::Meta::Shift);
     sc.extend(cover.draws);
@@ -1941,7 +2012,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
     let floor = live.hts.iter().copied().fold(0.0, f32::min) - 1.0;
-    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, has_water, has_grass, base, live }
+    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2049,6 +2120,11 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
     let to_px = |v: f32| ((v + w.half) / (w.half * 2.0) * sp as f32).clamp(0.0, sp as f32 - 1.0) as usize;
     let mut dirty: Option<[f32; 4]> = None;
     let mut last = std::collections::BTreeMap::new();
+    if let Some(l) = &mut map.night {
+        for (s, _) in plan.log[live.sites..].iter().filter(|(s, _)| s.done) {
+            l.site(queue, s);
+        }
+    }
     for (s, area) in &plan.log[live.sites..] {
         trodden(&mut live.splat_px, w, s);
         let Some(a) = area else { continue };

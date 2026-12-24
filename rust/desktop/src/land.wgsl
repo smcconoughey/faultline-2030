@@ -309,7 +309,14 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
-  let rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
+  var rd = textureSampleLevel(t_land, s_clamp, luv, 1, 0.0);
+  // A base's paving next to anything else is not to be mixed with it: the
+  // blend would read as a third kind of road, one texel wide.
+  let kinds = textureGather(3, t_land, s_clamp, luv, 1);
+  let most = max(max(kinds.x, kinds.y), max(kinds.z, kinds.w));
+  if (most > 2.5 && min(min(kinds.x, kinds.y), min(kinds.z, kinds.w)) < 2.5) {
+    rd = textureLoad(t_land, vec2<i32>(clamp(luv, vec2(0.0), vec2(0.9999)) * vec2<f32>(textureDimensions(t_land))), 1, 0);
+  }
   // Which way the nearest road runs across, before any branching.
   let dlx = dpdx(rd.x) * g.fine.x;
   let dly = dpdy(rd.x) * g.fine.x;
@@ -421,13 +428,11 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
     let px = max(abs(dlx) + abs(dly), 0.01);
     let aa = clamp(px, 0.02, 0.6);
     let town = smoothstep(0.35, 0.6, pave);
-    // Paving and road texels are not to be mixed into something else at the join.
-    let here = textureLoad(t_land, vec2<i32>(clamp(luv, vec2(0.0), vec2(0.9999)) * vec2<f32>(textureDimensions(t_land))), 1, 0).w;
-    if (select(rd.w, here, max(rd.w, here) > 2.5) > 2.5) {
+    if (rd.w > 2.5) {
       // A base's yard (bases.rs): poured bays, precast slabs or rolled gravel,
       // and its streets. Kept plain, so what stands on it is easy to see.
-      let old = f32(here > 3.5 && here < 4.5);
-      let loose = f32(here > 4.5);
+      let old = f32(rd.w > 3.5 && rd.w < 4.5);
+      let loose = f32(rd.w > 4.5);
       let m = vec2(cos(rd.y), sin(rd.y));
       let q2 = vec2(p.x * m.x - p.y * m.y, p.x * m.y + p.y * m.x);
       let cell = mix(vec2(6.0, 6.0), vec2(4.0, 6.0), old);
@@ -617,7 +622,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
     let s = sin(along * len) + 0.35 * sin(along * len * 2.0 + 0.8);
     pert += vec3(wd.x, 0.0, wd.y) * (s * 0.15 * smoothstep(0.42, 0.62, na.b) * ripple);
   }
-  let wl = normalize(vec3(wn.x * 1.45, wn.y, wn.z * 1.45));
+  // Real slopes stand out; a dip of a hand's breadth is no dark streak.
+  let lift = mix(0.45, 1.45, smoothstep(0.1, 0.42, length(wn.xz)));
+  let wl = normalize(vec3(wn.x * lift, wn.y, wn.z * lift));
   let n = normalize(wl + pert * 1.55 + vec3(gc.rut_bump.x, 0.0, gc.rut_bump.y));
   let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
   // Beyond the border the land goes grey and sinks into haze.

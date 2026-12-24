@@ -266,7 +266,7 @@ fn approaches(m: &Value, roads: &[Road]) -> Vec<Road> {
 }
 
 /// Paving wears out this far from a starting HQ: that ground gets built on.
-const YARD: f32 = 41.0;
+pub const YARD: f32 = 41.0;
 
 fn yards(m: &Value) -> Vec<[f32; 2]> {
     let sym = m["sym"].as_u64().unwrap_or(1).max(1);

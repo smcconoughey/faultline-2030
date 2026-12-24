@@ -263,6 +263,19 @@ fn utility_pole() -> Mesh {
     m
 }
 
+/// A metre of suspension cable along z, a metre thick until it is scaled.
+fn cable(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.0, 0.5), Vec3::ONE, 0.0, 0.0, col, 150, 60, 0, KIND_PLAIN);
+    m
+}
+
+fn bulb() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::ZERO, Vec3::splat(0.34), 0.0, 0.0, 0xfff0d8, 40, 0, 255, KIND_PLAIN);
+    m
+}
+
 fn guardrail() -> Mesh {
     let mut m = Mesh::default();
     m.cube(Vec3::new(0.0, 0.62, 0.0), Vec3::new(3.6, 0.28, 0.08), 0.0, 0.0, 0x9aa0a6, 95, 190, 0, KIND_STEEL);
@@ -767,6 +780,9 @@ pub fn add_models(out: &mut Models) {
     island().into_model(out, "env:island");
     snow_stake().into_model(out, "env:snow_stake");
     power_wire().into_model(out, "env:wire");
+    cable(0xa8442c).into_model(out, "env:cable_gg");
+    cable(0x9aa2a8).into_model(out, "env:cable_bay");
+    bulb().into_model(out, "env:bulb");
     fence_wood().into_model(out, "env:fence_wood");
     wall_adobe().into_model(out, "env:wall_adobe");
     wall_stone().into_model(out, "env:wall_stone");

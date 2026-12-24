@@ -1017,13 +1017,15 @@ const TYPES = {
   house2(K, w, d) { HOUSE[K.style](K, w, d, 2); },
   shop, apt, warehouse, tower, silo, station, ruin, containers, tank,
 };
+/* until the city has its own models */
+const STANDIN = { flats: 'apt', terrace: 'apt', high1: 'apt', high2: 'apt', high3: 'apt', pyramid: 'tower', ferry: 'warehouse', cityhall: 'apt', coit: 'tower', cellhouse: 'warehouse', palace: 'station', sutro: 'tower' };
 /* builds, measures, then shrinks/shifts the building until everything (eaves, steps, yard props) sits inside the w x d footprint */
 function civ(style, type, w, d, v, snow) {
   if (!STY[style]) style = 'town';
   let bw = w, bd = d, ox = 0, oz = 0, b;
   const fit = (a, c) => a + c > 0 ? [a + c + .03, (a - c) / 2] : [0, a > 0 ? a + .01 : c > 0 ? -c - .01 : 0];
   for (let i = 0; ; i++) {
-    b = new MB(0x3a3a3a, 2.2); (TYPES[type] || TYPES.ruin)(ctx(b, style, v, snow, ox, oz, w, d), bw, bd);
+    b = new MB(0x3a3a3a, 2.2); (TYPES[type] || TYPES[STANDIN[type]] || TYPES.ruin)(ctx(b, style, v, snow, ox, oz, w, d), bw, bd);
     let x0 = 0, x1 = 0, z0 = 0, z1 = 0; for (const gs of b.parts.values()) for (const g of gs) { const a = g.attributes.position.array; for (let k = 0; k < a.length; k += 3) { x0 = Math.min(x0, a[k]); x1 = Math.max(x1, a[k]); z0 = Math.min(z0, a[k + 2]); z1 = Math.max(z1, a[k + 2]); } }
     const fx = fit(-w / 2 - x0, x1 - w / 2), fz = fit(-d / 2 - z0, z1 - d / 2); if (i > 2 || !(fx[0] || fx[1] || fz[0] || fz[1])) return b;
     bw -= fx[0]; ox += fx[1]; bd -= fz[0]; oz += fz[1];

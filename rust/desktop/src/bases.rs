@@ -221,7 +221,7 @@ impl Plan {
         }
         let b = &self.bases[k];
         let meets = |n: usize, p: [f32; 2]| b.ways().enumerate().any(|(i, r)| i != n && r.windows(2).any(|s| seg(p[0], p[1], s[0], s[1]) < 2.5));
-        let ends = b.ways().enumerate().filter_map(|(n, r)| r.last().map(|p| (n, *p))).filter(|&(n, p)| !meets(n, p) && !self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(p[0], p[1]) > -1.5)).map(|e| e.1).collect();
+        let ends = b.ways().enumerate().filter_map(|(n, r)| r.last().map(|p| (n, *p))).filter(|&(n, p)| !meets(n, p) && !self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(p[0], p[1]) > -1.5 && !w.starts.iter().any(|q| (q.0 - p[0]).hypot(q.1 - p[1]) < crate::land::YARD + 8.0))).map(|e| e.1).collect();
         let b = &mut self.bases[k];
         b.ends = ends;
         b.furnish(w);
@@ -323,6 +323,7 @@ impl Plan {
                 u.max(v) < HALF + 0.8
             })
         };
+        let bed = |x: f32, z: f32| out_of && self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(x, z) > 1.0);
         // Cost of a cell; none where no road can go.
         let step = |x: f32, z: f32| -> Option<f32> {
             let near = all.iter().map(|o| o.inside(x, z, 0.0)).fold(f32::MIN, f32::max);
@@ -335,11 +336,13 @@ impl Plan {
             let street = (row.min(ROW - row) < 1.2 || lx.abs() < 1.2 && lz > b.sites[0].hz) && b.edge(x, z) > -14.0;
             // Not side by side with a street that is already there.
             let beside = !out_of && b.ways().any(|r| r.windows(2).any(|s| seg(x, z, s[0], s[1]) < HALF * 2.0 + 1.5));
-            Some(if near > -HALF - 1.2 { 1.9 } else { 1.0 } * if street { 0.45 } else if beside { 2.2 } else { 1.0 })
+            Some(if near > -HALF - 1.2 { 1.9 } else { 1.0 } * if street { 0.45 } else if beside { 2.2 } else if bed(x, z) { 0.6 } else { 1.0 })
         };
         let own = |x: f32, z: f32| !out_of && b.ways().any(|r| r.windows(2).any(|s| seg(x, z, s[0], s[1]) < 2.4));
         // Tracks are paved over by the yard; streets of the map run through it.
-        let map = |x: f32, z: f32| self.roads.iter().any(|r| r.kind < 1.5 && r.kind > least && r.edge(x, z) > 0.6 && (r.kind > 0.0 || b.edge(x, z) < -2.0));
+        // Near a base the map's asphalt has thinned out (land.rs): run on to where it is whole.
+        let gone = |x: f32, z: f32| w.starts.iter().any(|p| (p.0 - x).hypot(p.1 - z) < crate::land::YARD + 16.0);
+        let map = |x: f32, z: f32| self.roads.iter().any(|r| r.kind < 1.5 && r.kind > least && r.edge(x, z) > 0.6 && if r.kind > 0.0 { !gone(x, z) } else { b.edge(x, z) < -2.0 });
         let b_edge = |x: f32, z: f32| b.edge(x, z) > 0.0;
         let id = |i: i32, j: i32| ((j + R) as usize) * N + (i + R) as usize;
         let mut best = vec![f32::MAX; N * N];
@@ -768,7 +771,7 @@ impl Base {
                 }
                 let paved = if self.dirt { -9.0 } else { street };
                 let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), laid];
-                if e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -1.5) {
+                if e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -0.6) {
                     *t = yard;
                 } else if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();

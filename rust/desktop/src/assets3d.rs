@@ -501,7 +501,7 @@ const DECK_TOP: f32 = faultline_core::terrain::DECK_HEIGHT as f32;
 /// Whether a civilian model is one of the garrisonable buildings (the core
 /// sim has a `civ_<type>` entity for it).
 pub fn civ_enterable(model: &str) -> bool {
-    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station"))
+    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station" | "flats" | "terrace" | "high1" | "high2" | "high3" | "pyramid" | "ferry" | "cityhall" | "coit" | "cellhouse" | "palace"))
 }
 
 /// The ruin that a civilian model leaves: same style, variant and snow.
@@ -581,7 +581,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles"
+        "frozenisles", "sanfrancisco"
     )
 }
 
