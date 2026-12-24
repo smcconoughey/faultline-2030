@@ -626,8 +626,10 @@ fn fog_tongue(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let puff = textureSampleLevel(t_noise, s_rep, p * vec2(0.008, 0.015) - vec2(t * 0.007, t * 0.0011), 0.0).g;
   let b = (p.y - g.bank.y - 16.0 - 9.0 * sin(p.x * 0.031 + t * 0.012)) / mix(38.0, 15.0, a);
   let thick = exp(-b * b * 1.6) * smoothstep(0.0, 0.3, a) * smoothstep(1.0, 0.45, a) * smoothstep(0.15, 0.7, puff);
+  let k = min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2;
+  if (k <= 0.0) { return c; }
   let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.8, 1.1, puff) + lamp_light(vec3(p.x, 2.0, p.y), vec3(0.0, 1.0, 0.0), -view, vec3(0.4), vec3(0.0), 1.0);
-  return mix(c, col, min(1.0 - exp(-run * thick * 0.28), 1.0) * 0.2);
+  return mix(c, col, k);
 }
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
