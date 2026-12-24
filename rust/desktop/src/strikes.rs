@@ -2137,6 +2137,10 @@ pub mod dev {
         }
         let Some((dir, every, count)) = film else { return };
         let start = LEAD + SKIP.load(Relaxed);
+        // A saved frame is drawn after this one, so the next scene waits a little.
+        if n >= start + 3 && (n - start - 3).is_multiple_of(*every) {
+            crate::hudshots::show(m, ((n - start - 3) / every) as usize + 1);
+        }
         if n > start && (n - start - 1).is_multiple_of(*every) {
             look_from(m, ((n - start - 1) / every) as usize + 1);
         }
