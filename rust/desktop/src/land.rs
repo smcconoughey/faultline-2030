@@ -573,11 +573,11 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     if c.kind < 0.0 {
                         c.kind = mix(-0.5, c.kind, sstep(-6.0, 4.0, d));
                     } else if d > 3.0 {
-                        fade(c, d - 3.0);
+                        fade(c, (d - 3.0) * 1.5);
                     } else {
-                        c.e = 2.1 - c.lat.abs() - (6.3 + (d + 4.5) * 2.0).max(0.0) * sstep(-2.0, -8.0, d);
+                        c.e = 2.1 - c.lat.abs() - 0.7 * sstep(-4.0, 3.0, d);
                         (c.other, c.gone) = (FAR, 0.0);
-                        (c.kind, c.cross) = (-0.5 * sstep(3.0, -4.0, d) - 0.001, false);
+                        (c.kind, c.cross) = (-0.5 * sstep(3.0, -3.0, d) - 0.001, false);
                     }
                 }
             }
