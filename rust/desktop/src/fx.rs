@@ -151,6 +151,10 @@ impl Shot {
         let sway = (side * ph.sin() + Vec3::Y * (ph * 0.8).cos()) * self.weave * (k * (1.0 - k) * 4.0);
         self.v.from + way * k + Vec3::Y * ((k * std::f32::consts::PI).sin() * way.length() * self.arc) + sway
     }
+    /// On its way from a gun the player cannot see: only the last of it shows.
+    fn hidden(&self) -> bool {
+        self.v.dark && (self.at(self.t) - self.v.to).length() > 15.0
+    }
 }
 
 /// How a smoke trail looks: colour, strength, width new and old, seconds.
@@ -444,10 +448,11 @@ impl Fx {
         use DamageKind as D;
         let way = v.to - v.from;
         let (d, dist) = (way.normalize_or(Vec3::Z), way.length());
+        let near = if v.dark { v.to - way.clamp_length_max(8.0) } else { v.from };
         match v.kind {
-            D::Laser => return self.laser(v),
+            D::Laser => return self.laser(Volley { from: near, ..v }),
             D::Emp => {
-                self.crackle(v.from, v.to, 0.10);
+                self.crackle(near, v.to, 0.10);
                 return self.impact(v, d);
             }
             _ => {}
@@ -513,6 +518,9 @@ impl Fx {
 
     fn muzzle(&mut self, v: Volley) {
         use DamageKind as D;
+        if v.dark {
+            return;
+        }
         let (p, d) = (v.from, (v.to - v.from).normalize_or(Vec3::Z));
         let near = p.y - v.feet.y < 4.5;
         let (land, dust) = self.land(v.feet);
@@ -783,7 +791,9 @@ impl Fx {
         let (a, b) = (v.from, v.to);
         self.beam(a, b, 0.62, 0.2, [0.22, 0.6, 1.7], 0.55);
         self.beam(a, b, 0.17, 0.17, [1.3, 2.1, 2.8], 1.0);
-        self.star(a, 1.3, 0.12, [0.5, 0.85, 1.5]);
+        if !v.dark {
+            self.star(a, 1.3, 0.12, [0.5, 0.85, 1.5]);
+        }
         self.star(b, 2.0, 0.14, [0.8, 1.0, 1.4]);
         self.shower(b, Vec3::Y, 7.0, 9.0, 1.2);
         self.put(Kind::Smoke, b, Vec3::Y * 0.8, 1.0, 0.5, 1.5, [0.4, 0.39, 0.38], 0.45, 0.4, 1.0, 0.8);
@@ -1388,6 +1398,7 @@ impl Fx {
             let d = (s.at(s.t + 0.01) - s.at(s.t - 0.01)).normalize_or((s.v.to - s.v.from).normalize_or(Vec3::Z));
             let done = s.t >= s.dur;
             match s.v.kind {
+                _ if s.hidden() => {}
                 D::Bullet | D::Autocannon | D::None | D::Cannon if s.seen && (!done || s.t - dt <= 0.0) => {
                     let (w, len): (f32, f32) = match s.v.kind {
                         D::Cannon => (0.3, 8.5),
@@ -1415,8 +1426,6 @@ impl Fx {
                         self.lay(s.trail, q - d * 0.8 * k, if big { ROCKET } else { MISSILE });
                     }
                 }
-                // Out of the dark, only the last of it shows.
-                D::Arty | D::Bomb if s.v.dark && s.dur - s.t > 0.5 => {}
                 D::Arty | D::Bomb => {
                     // A shell shows all the way over, with a thin thread of
                     // vapour behind it that leads back to the gun.
@@ -1616,12 +1625,12 @@ impl Fx {
             }
         }
         // Rocket motors, and after dark the glow of a shell on its way.
-        for s in &self.shots {
+        for s in self.shots.iter().filter(|s| s.t > 0.0 && !s.hidden()) {
             use DamageKind as D;
-            if self.night && s.t > 0.0 && matches!(s.v.kind, D::Cannon | D::Arty | D::Autocannon) && s.seen && !(s.v.dark && s.dur - s.t > 0.5) {
+            if self.night && matches!(s.v.kind, D::Cannon | D::Arty | D::Autocannon) && s.seen {
                 push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
             }
-            if s.t > 0.0 && matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
+            if matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
                 push_merge(&mut out, s.at(s.t), 12.0, [1.0, 0.5, 0.16], 6.5);
             }
         }

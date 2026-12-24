@@ -1413,7 +1413,8 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     // Street lamps light smoke too, up to about their own height.
     let q = clamp(ctr.xz * g.misc.y + 0.5, vec2(g.misc.y), vec2(1.0 - g.misc.y)) * vec2(0.5, 1.0);
     let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
-    let e = textureSampleLevel(t_drift, s_clamp, q, 0.0).rgb * (exp(-max(ctr.y - d.w - 4.5, 0.0) * 0.32) * g.fine.y * 0.55);
+    let lamp = textureSampleLevel(t_drift, s_clamp, q, 0.0);
+    let e = lamp.rgb * (exp(-max(ctr.y - d.w - 4.5, 0.0) * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
     acc += e;
     way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g);
   }
