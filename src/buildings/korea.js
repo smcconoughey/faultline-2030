@@ -6,6 +6,7 @@ import { chunk } from '../units/east_kit.js';
 import { carry, m46 } from './guns.js';
 import { pongae5, PONGAE_TOP } from './pongae5.js';
 import { koreaBase } from './airfields.js';
+import { sohae, chollima } from './sohae.js';
 import { hs14, HS14_MID } from './hs14.js';
 
 /* pastel stucco, glazed green tile, granite, old brick, and the hills it is all dug into */
@@ -123,16 +124,9 @@ export const KOREA = {
     b.meta.h = 7.8;
   },
   intel(b) {
-    /* launching station: red gantry over a white rocket, flame trench, bermed blockhouse with a tracking dish */
-    const px = 1.3, pz = -1.2; b.box(9.6, .04, 9.6, 0, G + .02, 0, EAR, { rough: 1 }); P(b, px, pz, 0, () => { b.box(5.2, .3, 4.6, 0, .17, 0, OCON); b.box(1.9, .1, 6.2, 0, .32, 1.6, OCON2); b.box(1.5, .1, 4.4, 0, .36, 2.5, 0x2a2826, { bevel: 0 }); b.cyl(1.2, .34, 0, .5, 0, OCON2, { seg: 16 }); b.lathe([[2.2, .33], [2.2, .36], [1.75, .36], [1.75, .33]], 0, 0, 0, 't', { axis: 'y', seg: 30 }); for (let k = 0; k < 4; k++) b.box(.2, .5, .2, Math.sin(k * HP + .78) * .6, .75, Math.cos(k * HP + .78) * .6, 'd'); });
-    /* gantry: heavy square tower, landings, hammerhead crane */
-    P(b, px, pz - 1.95, 0, () => { const H = 8.6, w = .78; for (const x of [-w, w]) for (const z of [-.55, .55]) b.box(.17, H, .17, x, .3 + H / 2, z, KRED); for (let i = 0; i < 7; i++) { const y = .3 + (i + 1) * H / 7; for (const s of [-1, 1]) { b.box(w * 2, .12, .12, 0, y, s * .55, KRED); b.box(.12, .12, 1.1, s * w, y, 0, KRED); bar(b, [-s * w, y - H / 7, s * .55], [s * w, y, s * .55], .08, .08, KRED); bar(b, [s * w, y - H / 7, -.55], [s * w, y, .55], .08, .08, KRED); } b.box(w * 2 + .1, .05, 1.2, 0, y, 0, 'd', { bevel: 0 }); } b.box(1.2, .8, 1.0, 0, H + .75, 0, CREAM); b.box(1.5, .14, 1.5, 0, H + 1.22, 0, 't'); for (const s of [-1, 1]) b.box(.16, .24, 3.6, s * .34, H + .95, 1.0, KRED); b.box(.9, .3, .3, 0, H + .95, 2.7, 'd'); for (const y of [3.6, 5.6, 7.4]) for (const s of [-1, 1]) b.box(.14, .14, 1.35, s * .42, y, 1.15, YEL); });
-    b.part('rocket'); P(b, px, pz, 0, () => { b.lathe([[.5, .68], [.62, .8], [.62, 3.9], [.46, 4.3], [.46, 6.1], [.38, 6.35], [.46, 6.7], [.46, 7.4], [.3, 8.0], [.1, 8.35], [.001, 8.4]], 0, 0, 0, 0xeceae2, { axis: 'y', seg: 18, rough: .45, metal: .15, crease: .5 }); for (const [y, r, h] of [[1.15, .635, .18], [3.6, .635, .18], [6.05, .475, .16]]) b.cyl(r, h, 0, y, 0, KRED, { seg: 18 }); for (let k = 0; k < 4; k++) b.at(0, .8, 0, k * HP + .78, () => b.ext([[.55, 0], [1.05, 0], [1.05, .4], [.55, 1.0]], .07, 0, 0, 0, KRED, { bevel: .015 })); }); b.part('body');
-    /* berm and blockhouse */
-    const hf = (x, z) => Math.min(Math.abs(z - .9) < 2 ? 1.8 : 9, 2.6 * bump(x, z, -4.85, -1.5, -4.85, 4.85, .9) * (.75 + .5 * vn(x * .7, z * .6 + 8))); hill(b, -4.85, -4.85, -1.5, 4.85, hf, { cut: (x, z, y) => (Math.abs(z - .9) < 1.4 && x > -3.9 && y < 2.6) || (Math.abs(x + 3.1) < 1.0 && Math.abs(z + 2.6) < 1.0) }); P(b, -2.6, .9, HP, () => { b.box(3.0, 2.0, 2.4, 0, 1.0, -.4, OCON); b.box(3.2, .24, 2.7, 0, 2.1, -.3, OCON2); b.box(2.6, .05, 2.1, 0, 2.25, -.3, 't', { rough: .8 }); b.at(0, 0, .8, 0, () => { b.box(.8, 1.3, .1, -.9, .65, .02, DOOR); for (const x of [.1, .9]) { b.box(.62, .34, .08, x, 1.25, .01, OCON2); b.box(.5, .16, .1, x, 1.25, .02, 'k', { bevel: 0 }); } }); }); P(b, -3.1, -2.6, 0, () => b.cyl(.95, 2.6, 0, 1.3, 0, OCON, { seg: 14 })); hi(b, -3.1, G + 2.6, -2.6, .5, () => { b.cyl(.3, .5, 0, .2, 0, 'd', { seg: 8 }); dish(b, 1.25, .8, 0xd9d6c8); });
-    /* tanks in a pit, loudspeakers, pines */
-    for (const x of [2.7, 4.0]) P(b, x, 3.7, 0, () => { b.sph(.62, 0, .85, 0, 0xe4e2d8, { seg: 14, rough: .5 }); for (let k = 0; k < 4; k++) rod(b, [Math.sin(k * HP + .78) * .46, 0, Math.cos(k * HP + .78) * .46], [Math.sin(k * HP + .78) * .42, .7, Math.cos(k * HP + .78) * .42], .05, 'd', 5); }); pipe(b, [[2.7, G + .3, 3.1], [2.7, G + .3, 2.0], [1.9, G + .3, 1.6]], .08, 0xe4e2d8, { ringCol: KRED, seg: 6 }); P(b, -.6, 4.3, 0, () => horns(b, 4.2)); P(b, 4.4, -4.3, 0, () => light(b, 4)); for (const [x, z, h] of [[-3.6, -4.0, 1.4], [-3.4, 3.4, 1.6], [-2.4, 3.9, 1.2], [-4.2, -.9, 1.3]]) pine(b, x, G + hf(x, z) - .1, z, h);
-    b.meta.h = 9.2; b.meta.pad = [px, G + .68, pz];
+    /* Malligyong-1 on Chollima-1 at the coastal pad of Sohae, .18 units a metre */
+    b.grime = 0; stand(b, sohae, .18, 0, 0, G + .03, 0, 2.34); b.part('rocket'); stand(b, chollima, .18, 0, 0, G + .39, 0, 2.34); b.part('body');
+    b.meta.h = 9.4; b.meta.pad = [0, G + .39, 2.34];
   },
   /* Pongae-5 launcher drawn up across its site on worn concrete slabs */
   aa: Object.assign(b => {

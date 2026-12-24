@@ -12,11 +12,11 @@ import { HP, PI, TAU } from '../util.js';
 const F0 = { bevel: 0 }, WF = 0xf1eee4, WHT = 0xe9e6dc, INK = 0x24262a;
 /* tan mats and canvas, wet British concrete, pale Chinese paving, precast Russian slabs, old Korean concrete */
 const MAT = 0xa39a84, MAT2 = 0x938b77, CNV = 0xc2ad82, CNV2 = 0xb39d72, ALU = [0xb9bdbd, 0, 0, .5, 0, .4], APT = 0xb8a989, TSL = 0xc2b79c, PNL = 0xd2bd90, PND = 0xa48e62, SHL = 0xf2f1ec;
-const WET = 0x8b8982, HASC = 0x5d5a4a, HASF = 0x54493a, GALV = [0xa9adab, 0, 0, .35, 0, .5], TURF = 0x587a34, TURF2 = 0x6a8d40, BRK = 0xa8492f, REND = 0xe2dccb, DGN = 0x27432f, DECK = 0x5b5f61, RWY = 0x3b3e43, STEEL = [0x3f4a51, 0, 0, .35, 0, .5];
-const PAV = 0xb4babb, PAV2 = 0x8f9799, WP = [0xcfccc2, 0, 0, .06, 0, .55], WP2 = [0xaeb0aa, 0, 0, .08, 0, .6], PVR = [0x1c2740, 0, 0, .55, 0, .22], BG = [0x2b6db0, 0, 0, .6, 0, .13], CR = [0xc3261c, 0, 0, .1, 0, .42], TAR = 0x45494d;
+const WET = 0x8b8982, HASC = 0x5d5a4a, HASF = 0x54493a, GALV = [0xa9adab, 0, 0, .35, 0, .5], TURF = 0x587a34, TURF2 = 0x6a8d40, BRK = 0xa8492f, REND = 0xe2dccb, DGN = 0x27432f, DECK = 0x5b5f61, RWY = 0x55585d, STEEL = [0x3f4a51, 0, 0, .35, 0, .5];
+const PAV = 0xb4babb, PAV2 = 0x8f9799, WP = [0xcfccc2, 0, 0, .06, 0, .55], WP2 = [0xaeb0aa, 0, 0, .08, 0, .6], PVR = [0x1c2740, 0, 0, .55, 0, .22], BG = [0x2b6db0, 0, 0, .6, 0, .13], CR = [0xc3261c, 0, 0, .1, 0, .42], TAR = 0x585d62;
 const RC = 0x8d918f, RC2 = 0x6d7274, RC3 = 0x4d5356, RP = 0xa6a89c, RP2 = 0x9a9c92, ZINC = [0x9fb0bd, 0, 0, .55, 0, .34], ZINC2 = [0x8496a5, 0, 0, .55, 0, .38], STL = 0x3f484c, GRS = 0x6f7148;
 const KC = 0xcdbcb0, KC2 = 0xb3a498, OCON = 0x9c9584, OCON2 = 0x7b7567, KRED = 0xb8261e, CREAM = 0xe0d0aa, TRIM = 0xefeadb, TILE = 0x2c7551, RIDGE = 0x1f5038;
-surf([MAT, MAT2, PNL, PND], 'steel'); surf([CNV, CNV2, TURF, TURF2, GRS], 'fabric'); surf([APT, TSL, WET, HASC, HASF, PAV, PAV2, RC, RC2, RC3, RP, RP2, KC, KC2, OCON, OCON2, RWY, TAR, DECK, 0x55565a], 'concrete'); surf(BRK, 'brick'); surf([REND, CREAM], 'plaster'); surf(TILE, 'tile');
+surf([MAT, MAT2, PNL, PND], 'steel'); surf([CNV, CNV2, TURF, TURF2, GRS], 'fabric'); surf([APT, TSL, WET, HASC, HASF, PAV, PAV2, RC, RC2, RC3, RP, RP2, KC, KC2, OCON, OCON2, RWY, TAR, DECK, 0x5f6064], 'concrete'); surf(BRK, 'brick'); surf([REND, CREAM], 'plaster'); surf(TILE, 'tile');
 
 /* ---------- ground ---------- */
 /* paving between two corners, its top h above the slab */
@@ -155,7 +155,7 @@ function watchOffice(b, w, d) {
 export function ukBase(b, S, f, def) {
   const X = def.size, Z = def.deep, zs = -Z + 2.35; pave(b, -X + .1, -Z + 4.75, X - .1, Z - .1, WET); joints(b, -X, -Z + 4.75, X, Z, 10, 6, 0x56544e);
   /* repairs in newer asphalt, as on the shelter aprons */
-  for (const [x0, z0, x1, z1] of [[-3.0, -4.6, 1.2, 1.6], [-11.4, 4.1, -8.2, 8.6], [5.2, 2.4, 9.2, 5.0], [-1.0, 6.0, 1.6, 9.6]]) pave(b, x0, z0, x1, z1, 0x55565a, .052);
+  for (const [x0, z0, x1, z1] of [[-3.0, -4.6, 1.2, 1.6], [-11.4, 4.1, -8.2, 8.6], [5.2, 2.4, 9.2, 5.0], [-1.0, 6.0, 1.6, 9.6]]) pave(b, x0, z0, x1, z1, 0x5f6064, .052);
   pave(b, 9.75, -Z + .1, X - .1, -Z + 4.75, WET); pave(b, -X + .1, -Z + .1, -4.4, -Z + 4.75, TURF, .04); for (let i = 0; i < 4; i++) pave(b, -X + .1 + i * 1.9, -Z + .1, -X + 1.05 + i * 1.9, -Z + 4.75, TURF2, .052); b.at(2.55, 0, zs, HP, () => runway(b, 4.5, 14.3, { keys: [1], num: ['27', '27'], nk: 6, dash: 3 })); P(b, -1.9, zs, -HP, () => skiJump(b, 4.1, 9.7, 1.4)); paint(b, X * 2 - 1.2, .11, 0, -Z + 5.05, YEL);
   stands(b, def, { nose: 5.0, half: 3.5, len: 4.4, oil: 0x55524b });
   const xb = X - 1.18, zh = def.stands[3][1] - .15; P(b, xb, zh, -HP, () => hardShelter(b, 6.7, 2.55, 2.1, '44')); const tz = zh - 4.85; P(b, xb + .05, tz, -HP, () => watchOffice(b, 2.5, 2.05)); scanner(b, xb + .05, G + 5.16, tz, 2.2, .7, WF); whip(b, X - .35, G + 3.6, tz + 1.1, 2.0); whip(b, X - .4, G + 3.6, tz - 1.1, 1.5);

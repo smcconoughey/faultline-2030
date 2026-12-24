@@ -22,7 +22,7 @@ const GLY = {
   J: [[.75, 0, .75, .95], [.75, .95, .25, .95], [.25, .95, .25, .7]], S: [[.85, .05, .15, .05], [.15, .05, .15, .5], [.15, .5, .85, .5], [.85, .5, .85, .95], [.85, .95, .15, .95]], L: [[.2, 0, .2, .95], [.2, .95, .85, .95]], C: [[.85, .05, .15, .05], [.15, .05, .15, .95], [.15, .95, .85, .95]],
   tian: [[.12, .1, .88, .1], [.05, .45, .95, .45], [.5, .1, .06, .95], [.5, .45, .95, .95]],
 };
-function glyph(b, g, s, x, y, z, c, t = .12) { for (const [a, e, f, h] of GLY[g]) { const u = (f - a) * s, v = (e - h) * s, l = Math.hypot(u, v) + t * s; b.box(l, t * s, .08, x + ((a + f) / 2 - .5) * s, y + (.5 - (e + h) / 2) * s, z, c, { bevel: 0, rz: Math.atan2(v, u) }); } }
+export function glyph(b, g, s, x, y, z, c, t = .12) { for (const [a, e, f, h] of GLY[g] || g) { const u = (f - a) * s, v = (e - h) * s, l = Math.hypot(u, v) + t * s; b.box(l, t * s, .08, x + ((a + f) / 2 - .5) * s, y + (.5 - (e + h) / 2) * s, z, c, { bevel: 0, rz: Math.atan2(v, u) }); } }
 
 /* heights from the engine bells; markings on both faces */
 export function changzheng(b) {
