@@ -533,7 +533,7 @@ fn set(map: &str, biome: &str) -> Look {
             fog: 0xa89a86,
             fog_near: 140.0,
             fog_far: 540.0,
-            exposure: 1.0,
+            exposure: 1.16,
             shade_tint: 0x4a4850,
             light_tint: 0xfff4e6,
             sat: 0.82,
