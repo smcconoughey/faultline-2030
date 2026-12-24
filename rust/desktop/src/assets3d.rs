@@ -140,6 +140,8 @@ pub struct Models {
     /// Figures split at the joints, and which one starts at each part.
     pub figures: Vec<Figure>,
     pub figure_at: Vec<Option<u16>>,
+    /// The parts that turn as rotors or propellers.
+    pub rotors: HashMap<u32, crate::rotor::Rotor>,
 }
 
 /// A person in several parts, with stand-ins for some of them joined up in
@@ -180,6 +182,7 @@ impl Models {
             balls: Vec::new(),
             figures: Vec::new(),
             figure_at: Vec::new(),
+            rotors: HashMap::new(),
         }
     }
     /// Join up the parts of every figure, from their smallest versions.
@@ -372,8 +375,10 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
-        // Levels for the ones made here, then the joined figures and their spheres.
+        // Levels for the ones made here, then the bare hubs, the joined
+        // figures and their spheres.
         out.balls();
+        crate::rotor::split(&mut out);
         out.join_figures();
         out.balls();
         if crate::meter::on() {
