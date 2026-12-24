@@ -222,7 +222,7 @@ fn rule(when: &str) -> Rule {
         "points_theirs" => (2, 15.0, 5.0),
         "hacked" => (2, 8.0, 60.0),
         "building_lost" => (2, 7.0, 45.0),
-        "derrick_lost" | "site_lost" => (2, 8.0, 30.0),
+        "derrick_lost" | "site_lost" => (2, 8.0, 45.0),
         "low_power" => (2, 8.0, 75.0),
         "launch" => (2, 3.0, 4.0),
         "start" => (2, 8.0, 0.0),
@@ -244,7 +244,7 @@ fn rule(when: &str) -> Rule {
 
 /// Whether its gap grows each time it is said.
 fn tires(when: &str) -> bool {
-    rule(when).rank < 2 || matches!(when, "no_funds" | "no_build")
+    rule(when).rank < 2 || matches!(when, "no_funds" | "no_build" | "derrick_lost" | "site_lost")
 }
 
 /// Still said with the announcer on "Warnings only".

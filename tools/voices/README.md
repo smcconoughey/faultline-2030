@@ -32,7 +32,7 @@ The units of a nation share four to six speakers. Infantry are heard in the open
 | `unit_lost` | four units lost in 20 s, or one that cost 1,500 or more, unseen | 90 s + | 6 |
 | `low_power` | not enough power (not Ashfall, which needs none) | 75 s | 4 |
 | `no_funds`, `no_build` | an order is refused: too little money, bad spot | 90 s + | 5, 4 |
-| `derrick_taken`, `derrick_lost` | an oil well changes hands (taken: unseen) | 45 s +, 30 s | 4 each |
+| `derrick_taken`, `derrick_lost` | an oil well changes hands (taken: unseen) | 45 s + each | 4 each |
 | `site_taken`, `site_lost` | the same for a refinery, port, landmark or tech campus | shared with the wells | 3 each |
 | `ready_inf`, `ready_veh`, `ready_air`, `ready_ship` | units are trained, unseen, several as one line | 75 s + for all four | 5, ships 3 |
 | `built` | any other building is finished or upgraded, unseen | 40 s + for all `built_*` | 4 |
