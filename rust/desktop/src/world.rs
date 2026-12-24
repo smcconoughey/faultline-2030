@@ -2268,6 +2268,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if !m.spectate {
         let c = theme::hex(0xff8a1f);
         let bonus = (faultline_core::sim::MARKED_TAKEN - 1000) / 10;
+        let mut groups: Vec<Pos2> = Vec::new();
         for mk in &marks {
             let Some(e) = g.entities.get(&mk.id) else { continue };
             let tm = g.players.get(e.owner).map_or(255, |p| p.team);
@@ -2283,6 +2284,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let near = hover == Some(mk.id) || sel.contains(&mk.id);
             // At the end of its health bar, or alone over it.
             let bar = near || hurt(mk);
+            // One for all that stand together, and none close up.
+            if !near {
+                if m.cam.dist < 60.0 || groups.iter().any(|p| p.distance(mk.at) < 120.0) {
+                    continue;
+                }
+                groups.push(mk.at);
+            }
             let k = if kind.is_some_and(|d| cat::s(d, "mk") == "inf") { 0.7 } else { 0.85 };
             let aside = mk.bar + if theme::shapes() { 22.0 } else { 8.0 };
             let o = mk.at + Vec2::new(if bar { aside } else { 0.0 }, -mk.top.max(14.0) - 6.0);
