@@ -254,7 +254,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
             pick = Some(if viewing { None } else { Some(l.seat) });
         }
         p.rect_filled(Rect::from_min_size(pos2(row.left() + 4.0, ry + 5.0), Vec2::new(5.0, row_h - 12.0)), 0.0, l.color);
-        let name_col = if l.out { theme::DIM } else { theme::TX };
+        let name_col = if l.out { theme::DIM } else { theme::lifted(l.color) };
         let name = format!("{}  {}", l.seat + 1, l.name);
         let nt = txt(&name, font(W::Bold, 12.0), name_col).paint(&p, pos2(row.left() + 14.0, ry + 3.0), Align2::LEFT_TOP);
         let _ = nt;

@@ -899,7 +899,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 }
                 Some(f) => {
                     let fd = cat::force_of(f, you.general.as_deref());
-                    job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(cat::faction_ui(f), W::Bold));
+                    job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(theme::TX, W::Bold));
                     if !cat::answer(f).is_empty() {
                         job.append(&format!(" {}", cat::answer(f)), 0.0, fmt(theme::TX, W::Bold));
                     }
