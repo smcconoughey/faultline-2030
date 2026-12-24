@@ -1589,11 +1589,24 @@ impl Kit<'_> {
     }
 }
 
-/// One-way drones going in: a petrol fireball rather than a shell burst.
+/// One-way drones going in: a petrol fireball rather than a shell burst, and
+/// for the small ones (Lancet, FPV) a sharp crack no bigger than a missile's.
 impl Fx {
     pub(crate) fn drone_hit(&mut self, p: Vec3, r: f32) {
         let k = (1.0 - self.load()).clamp(0.3, 1.0);
-        let mut k = Kit { fx: self, k, soil: SOIL, wet: false, glare: 0.4 };
+        let soil = self.soil.unwrap_or(SOIL);
+        let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4 };
+        if r < 4.0 {
+            let r = r * 0.8;
+            k.fx.star(p + Vec3::Y * 0.6, r * 1.3, 0.09, [1.0, 0.86, 0.62]);
+            k.shock(p, r, 0.28, 0.45);
+            k.fire(p, r * 0.5, 6, 0.5, 1.3, 1.05, Vec3::ZERO);
+            k.smoke(p, r * 0.5, 3, 0.2, 1.8);
+            k.clods(p, r, 5);
+            k.sparks(p, r, 14, [1.2, 0.9, 0.5]);
+            k.scorch(p, r * 0.7);
+            return;
+        }
         k.flash(p, r, [1.0, 0.72, 0.4]);
         k.shock(p, r, 0.35, 0.5);
         k.fire(p, r * 0.6, 9, 0.9, 1.2, 0.95, Vec3::ZERO);

@@ -234,6 +234,8 @@ struct Mark {
     /// Screen centre and radius in pixels.
     at: Pos2,
     r: f32,
+    /// Half the width of its health bar.
+    bar: f32,
     top: f32,
     hp: f32,
     world: (f32, f32, f32),
@@ -847,7 +849,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
                 let d = catalog_id.as_deref().and_then(|c| if building { cat::cat().building(c) } else { cat::cat().unit(c) });
                 let inf = d.is_some_and(|d| cat::s(d, "mk") == "inf");
-                let size = d.map_or(2.0, |d| cat::n(d, "size")) as f32;
+                // Buildings have a size; vehicles go up in three: small, middling,
+                // and those with a magazine or a fuel load aboard.
+                let size = d.map_or(2.0, |d| match cat::s(d, "mk") {
+                    _ if building => cat::n(d, "size") as f32,
+                    "tank" | "spg" | "plane" | "ship" => 3.2,
+                    _ if cat::n(d, "r") < 1.5 => 1.7,
+                    _ => 2.4,
+                });
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 let v = m.world.views.get(&id);
                 let rot = v.map_or(0.0, |v| v.rot);
@@ -870,6 +879,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let look = d.and_then(|d| d["f"].as_str()).map(String::from);
                     if let Some(b) = crate::gait::Fallen::new(&v.gait, id, feet, v.rot, crate::prefs::unit_scale(), owner, look, blow, |x, z| ground(g, x, z)) {
                         m.world.fallen.add(b);
+                    }
+                }
+                // A one-way drone or a car bomb is its own warhead: its hit has
+                // been shown. A drone shot down first is a puff and some scraps.
+                if d.is_some_and(|d| !building && cat::s(&d["w"], "type") == "kamikaze") {
+                    let spent = v.is_some_and(|v| v.shots > 0);
+                    if spent || d.is_some_and(|d| cat::s(d, "mk") == "drone") {
+                        if !spent {
+                            m.world.fx.scraps(Vec3::new(x, gy + alt, z), size);
+                        }
+                        continue;
                     }
                 }
                 m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model, ship);
@@ -1410,13 +1430,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let rad = if building { model.radius.max(ring) } else { model.radius * scale };
             let r = rad.max(1.0) * px_per_u / dist * if building { 0.8 } else { 1.0 };
             let top_px = (top * 0.55 + 0.4) * px_per_u / dist;
+            // Half the width of the hull itself; what flies has none on the ground.
+            let half = if airborne || mk == "inf" { ring * 0.45 } else { model.foot[0].max(0.5) * scale };
+            let hull = half * px_per_u / dist;
             marks.push(Mark {
                 id: e.id,
                 owner: e.owner,
                 kind: e.kind,
                 at,
                 r,
-                top: top_px.max(r * 0.5),
+                bar: if building { (r * 0.85).clamp(11.0, 55.0) } else { hull.clamp(6.0, 26.0) },
+                top: top_px.max(if building { r * 0.5 } else { hull }),
                 hp: (e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0),
                 world: (x, y, z),
                 ring,
@@ -1456,6 +1480,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     kind: EntityKind::Building,
                     at,
                     r,
+                    bar: (r * 0.85).clamp(11.0, 55.0),
                     top: ((top * 0.55 + 0.4) * px_per_u / dist).max(r * 0.5),
                     hp: hpk.clamp(0.0, 1.0),
                     world: (site.x, site.y, site.z),
@@ -2047,7 +2072,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
-    // Targets your side has marked: orange corner brackets that pulse, and
+    // Targets your side has marked: a small orange diamond over each, and
     // the damage bonus every weapon gets against them on the hovered one.
     if !m.spectate {
         let pulse = 1.0 + 0.08 * ((time * 5.0).sin() * 0.5 + 0.5);
@@ -2059,18 +2084,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if tm == my_team || g.players.get(e.owner).is_none() || !e.tac.painted_by(my_team, g.tick) || e.tac.gps_until > g.tick {
                 continue;
             }
-            let s = (mk.r * 1.05 + 6.0) * pulse;
-            let arm = (s * 0.45).clamp(5.0, 16.0);
-            let o = mk.at;
-            for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let corner = o + Vec2::new(sx * s, sy * s);
-                let path = vec![corner - Vec2::new(sx * arm, 0.0), corner, corner - Vec2::new(0.0, sy * arm)];
-                painter.add(Shape::line(path.clone(), Stroke::new(4.6, theme::hexa(0x000000a0))));
-                painter.add(Shape::line(path, Stroke::new(2.4, c)));
-            }
-            if hover == Some(mk.id) || sel.contains(&mk.id) {
+            // Over its health bar or class badge, whichever is there.
+            let near = hover == Some(mk.id) || sel.contains(&mk.id);
+            let lift = if m.cam.dist > 156.0 && crate::prefs::get().badges { 30.0 } else if near || mk.hp < 1.0 { 16.0 } else { 9.0 };
+            let o = mk.at - Vec2::new(0.0, mk.top.max(14.0) + lift);
+            let dia = |k: f32| vec![o + Vec2::new(0.0, -k), o + Vec2::new(k, 0.0), o + Vec2::new(0.0, k), o + Vec2::new(-k, 0.0)];
+            painter.add(Shape::convex_polygon(dia(6.0), theme::hexa(0x000000b0), Stroke::NONE));
+            painter.add(Shape::convex_polygon(dia(4.2 * pulse), c, Stroke::NONE));
+            if near {
                 let t = format!("◆ MARKED · +{bonus}% DAMAGE TAKEN");
-                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), o + Vec2::new(0.0, s + 4.0), Align2::CENTER_TOP);
+                theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), o - Vec2::new(0.0, 8.0), Align2::CENTER_BOTTOM);
             }
         }
     }
@@ -2313,14 +2336,14 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let Some(e) = g.entities.get(&mk.id) else { continue };
         let bar = s || h || mk.hp < 1.0;
         if theme::shapes() && (mk.owner != me || m.spectate) && mk.owner < g.players.len() {
-            let w = (mk.r * 1.7).clamp(22.0, 110.0);
+            let w = mk.bar * 2.0;
             let at = pos2(mk.at.x + if bar { w / 2.0 + 9.0 } else { 0.0 }, mk.at.y - mk.top.max(14.0) - 6.0);
             theme::paint_mark(&painter, side_of(m, mk.owner), at, 5.0, player_color(m, mk.owner));
         }
         if !bar && (e.vet == 0 || mk.building) {
             continue;
         }
-        let w = (mk.r * 1.7).clamp(22.0, 110.0);
+        let w = mk.bar * 2.0;
         let x = mk.at.x - w / 2.0;
         let y = mk.at.y - mk.top.max(14.0) - 8.0;
         if bar {
@@ -2385,7 +2408,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         for mk in marks.iter().filter(|mk| !mk.building && rect.expand(20.0).contains(mk.at)) {
             let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of).filter(|d| d["w"].is_object()) else { continue };
             let sign = *m.world.signs.entry(mk.id).or_insert_with(|| crate::glyph::of(def));
-            let at = mk.at.to_vec2() - Vec2::new(0.0, mk.top.max(6.0) + r + 3.0);
+            // Clear of the health bar.
+            let at = mk.at.to_vec2() - Vec2::new(0.0, if mk.hp < 1.0 { mk.top.max(14.0) + r + 11.0 } else { mk.top.max(6.0) + r + 3.0 });
             match groups.iter_mut().find(|t| t.0 == sign && t.1 == mk.owner && (t.2 / t.4 as f32 - at).length() < r * 9.0) {
                 Some(t) => {
                     t.2 += at;
