@@ -4,7 +4,7 @@
 
 It is 2030. The arms-control treaties lapsed in 2028, and the great powers now meet along the Faultline: a belt of straits, passes, oil coasts and Arctic ice where nobody backs down and nobody declares war. Each power sends a named task force. The Ashfall Front fights them all for its burned coast.
 
-**How a match is won.** Destroy every enemy building. With Strategic victory on, you can also win by holding the map: from minute 12, the side holding the most derricks, refineries and strongpoints fills its Points bar, and a full bar wins.
+**How a match is won.** Destroy every enemy building. With Strategic victory on, you can also win by holding the map: from minute 12, the side holding the most (derricks, refineries, strongpoints, and on San Francisco ports, campuses and landmarks) fills its Points bar, and a full bar wins.
 
 **Your first minutes.** Your Dozer (Worker for some nations) builds the base. Haulers carry supplies from supply piles to a supply depot or your headquarters. Rifle infantry capture oil derricks and refineries for steady income. Build a barracks, take the oil, then build a vehicle factory.
 
@@ -75,6 +75,8 @@ The Fullscreen button in the top bar switches between fullscreen and a window. M
 # Economy
 
 **Supplies and oil.** Haulers bring in supplies; captured oil derricks and refineries pay a steady income. Oil is what both sides fight over, so guard it.
+
+**Ports, campuses and landmarks.** San Francisco has these instead of oil derricks; take them with infantry the same way. A port pays the most and repairs your ships alongside. A tech campus pays a little. A landmark pays nothing but counts most toward winning on points.
 
 **Field repair.** Units out of combat for a few seconds slowly repair near your headquarters, vehicle factory or supply depot. Pulling a hurt army back pays.
 
