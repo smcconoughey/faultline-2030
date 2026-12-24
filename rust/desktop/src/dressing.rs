@@ -46,7 +46,7 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// The terrain splat at a point: (alt ground, rock, road, pad), 0-1.
-fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
+pub fn splat(w: &World, x: f32, z: f32) -> [f32; 4] {
     let sp = w.splat_size as f32;
     let px = (((x + w.half) / (w.half * 2.0)) * sp).clamp(0.0, sp - 1.0) as usize;
     let pz = (((z + w.half) / (w.half * 2.0)) * sp).clamp(0.0, sp - 1.0) as usize;
@@ -650,8 +650,11 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         }
                         // A young street tree across from it, off the busy roads.
                         let (tx, tz) = (s[0][0] + ux * run + uz * side * (r.half + 1.5), s[0][1] + uz * run - ux * side * (r.half + 1.5));
-                        if !low && r.half < 4.2 && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0) {
-                            if let (Some(tid), Some(y)) = (pick_tree(hash(tx, tz, 542), tx, tz), try_place(&mut placed, tx, tz, 1.2, 1.6, 1.6)) {
+                        if !low && r.half < 4.2 && hash(tx, tz, 541) < 0.7 && in_bounds(tx, tz, 6.0) && !in_start(tx, tz, 48.0) && !hits_civ(w, tx, tz, 1.5) && !roads.iter().any(|q| q.edge(tx, tz) > -1.0)
+                            && !in_keepout(tx, tz, 2.0) && !on_deck(tx, tz) && !near_tree(tx, tz, 2.0) && w.height(tx, tz) > 0.8 && !placed.iter().any(|&(qx, qz, qr)| (tx - qx).hypot(tz - qz) < qr + 1.2) {
+                            if let Some(tid) = pick_tree(hash(tx, tz, 542), tx, tz) {
+                                let y = w.height(tx, tz);
+                                placed.push((tx, tz, 1.2));
                                 let sc = 0.4 + hash(tx, tz, 543) * 0.16;
                                 put(&mut out, &format!("tree:{tid}"), tx, y - 0.08, tz, sc, 1.0, hash(tx, tz, 544) * TAU, [1.0; 4], crate::flora::leaf(look, tid, tx, tz));
                             }

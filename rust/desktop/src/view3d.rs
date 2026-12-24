@@ -2144,6 +2144,9 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
         dirty = Some(dirty.map_or(*a, |d| [d[0].min(a[0]), d[1].min(a[1]), d[2].max(a[2]), d[3].max(a[3])]));
     }
     for (s, a) in last.values() {
+        if plan.in_town(s.owner, w) {
+            continue;
+        }
         for iz in to_px(a[1])..=to_px(a[3]) {
             for ix in to_px(a[0])..=to_px(a[2]) {
                 let (x, z) = (to_world(ix), to_world(iz));
