@@ -266,6 +266,8 @@ pub struct Fx {
     later: Vec<(f32, Cue)>,
     /// Drawn this frame only: what aircraft trail behind them.
     pub now: Vec<Sprite>,
+    /// Light of the powers this frame, as `lights` gives it.
+    pub shine: Vec<([f32; 4], [f32; 4])>,
     seed: std::cell::Cell<u32>,
     count: u64,
     time: f32,
@@ -1266,6 +1268,7 @@ impl Fx {
     pub fn watch(&mut self, camera: &crate::view3d::Camera) {
         (self.eye, self.view) = (camera.eye(), camera.view_proj);
         self.now.clear();
+        self.shine.clear();
     }
 
     /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
@@ -1607,6 +1610,10 @@ impl Fx {
                 push_merge(&mut out, s.at(s.t), 12.0, [1.0, 0.5, 0.16], 6.5, 30);
             }
         }
+        // The brightest of all go in whatever else there is.
+        let n = self.shine.len().min(12);
+        out.truncate(32 - n);
+        out.extend_from_slice(&self.shine[self.shine.len() - n..]);
         out
     }
 
