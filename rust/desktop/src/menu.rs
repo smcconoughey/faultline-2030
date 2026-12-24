@@ -741,7 +741,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         // What there is to capture and what it is worth, with its mark.
         for (k, pts) in cat::cat().map_layout(&s.map).iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
             let cy = below + 8.0;
-            sites::mark(p, k, pos2(pv.left() + 8.0, cy), 6.0, hex(0xe4ecf4));
+            sites::mark(p, k, pos2(pv.left() + 8.0, cy), sites::mark_size(k), hex(0xe4ecf4));
             let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
             let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(pv.left() + 22.0, cy), Align2::LEFT_CENTER);
             let each = if pts.len() == 1 { "" } else { " each" };
