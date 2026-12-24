@@ -633,6 +633,14 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
   return mix(m, b, 0.75 * smoothstep(0.55, 0.72, fb3(o * 2.6 + 9.0)));
 }
 
+// Parade launchers, marked by a camouflage mask of one half: big flowing
+// patches of green, charcoal and sand mixed from the side's own three paints.
+fn flow_at(o: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+  let sand = smoothstep(0.535, 0.545, fb3(o * vec3(1.5, 1.7, 1.3) + 21.0));
+  let dark = smoothstep(0.55, 0.56, fb3(o * vec3(1.4, 1.6, 1.2) + 58.0));
+  return mix(mix(a * vec3(1.05, 1.5, 1.2), c * vec3(1.8, 2.6, 3.0), sand), b * vec3(1.2, 0.8, 1.4), dark);
+}
+
 // Trees, bushes and stems. The models carry the shade inside their crowns in
 // their vertex colours, and normals that swell with the crown, not the card.
 fn foliage(i: MV) -> vec4<f32> {
@@ -716,6 +724,9 @@ struct ModelOut {
   var diff = srgb_dec(i.col.rgb);
   let camo = camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb);
   var tn = mix(vec3(1.0), camo, i.mat.y);
+  if (abs(i.mat.y - 0.5) < 0.01) {
+    tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
+  }
   // Team paint: slightly weathered military stencil finish, clearly readable without neon glare.
   let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.88);
   let tpaint = t_base * (0.72 + 0.28 * vn3(i.obj * 5.0 + 3.0));
