@@ -5,13 +5,18 @@
 //!   the side has seen, picks fights it should win, sends the few units each
 //!   one needs, forms them up out of range, goes in together and pulls out
 //!   when the fight turns. Raids on its own buildings come first.
+//! - Units the player moved by hand still answer a raid close by, then go
+//!   back to where they were left. Interceptor trucks spread over the base.
 //! - Ships are planned the same way as a second group: they only go for what
 //!   their weapons reach from the water, and wait at the dock.
 //! - Loitering munitions dive only on targets worth more than they cost, in
 //!   the number it takes to finish them.
 //! - `nest`: humanoids take oil sites, then hole up in buildings.
 //! - `scout`: drones tour the map and mark the strike group's target.
-//! - Bandwidth is a soft cap: units past it are unlinked and left out.
+//! - Bandwidth is a soft cap: the cheapest units past it are unlinked. They
+//!   sit out strikes but still defend the base.
+//! - Too well defended to storm: launchers shell it from out of reach with
+//!   the pack in front of them, and the assault goes in once the odds turn.
 //! - Economies of scale: each unit built makes the next of its type cheaper.
 
 use super::*;
@@ -46,6 +51,9 @@ pub struct Op {
     /// Winning so far.
     #[serde(default)]
     pub ahead: bool,
+    /// Shelling from range instead of going in.
+    #[serde(default)]
+    pub siege: bool,
     pub target: Option<EntityId>,
     pub at: P,
     pub stage: P,
@@ -67,6 +75,13 @@ pub struct Fleet {
     pub intel: BTreeMap<EntityId, Contact>,
     /// Places a strike was driven off from, left alone until a tick.
     pub shy: Vec<(P, u64)>,
+    /// Enemies attacking our buildings right now.
+    #[serde(default)]
+    pub raid: BTreeSet<EntityId>,
+    /// Units without a standing order that were called to a raid: where they
+    /// were left, and whether they are on the way back.
+    #[serde(default)]
+    pub posts: BTreeMap<EntityId, (P, bool)>,
 }
 
 fn catalog() -> &'static crate::data::GameCatalog {
@@ -100,6 +115,13 @@ fn hits(e: &Entity, t: &Entity) -> bool {
 fn trails(e: &Entity) -> bool {
     e.spec.damage <= 0 || !e.spec.ag || e.spec.min_range_milli > 0
 }
+/// Air defense on wheels.
+fn interceptor(e: &Entity) -> bool {
+    e.spec.damage > 0 && e.spec.aa && !e.spec.ag && !airborne(e) && !naval::is_naval(e)
+}
+fn launcher(e: &Entity) -> bool {
+    e.spec.damage > 0 && e.spec.min_range_milli > 0
+}
 /// Kits turn a unit into a variant; they count as one type.
 pub(crate) fn family(unit_id: &str) -> &str {
     catalog().unit(unit_id).and_then(|d| d["variant"].as_str()).unwrap_or(unit_id)
@@ -117,7 +139,7 @@ fn dps(s: &Entity, t: &Entity) -> f64 {
 }
 
 /// What taking out `t` is worth to a strike.
-fn prize(t: &Entity) -> f64 {
+pub(super) fn prize(t: &Entity) -> f64 {
     let d = def(t);
     let cost = d["cost"].as_f64().unwrap_or(0.0);
     match d["role"].as_str().unwrap_or("") {
@@ -181,15 +203,30 @@ impl Game {
         e.tac.proof_until > self.tick || self.choice(e.owner) == Some("auto")
     }
 
+    /// In a state to take orders.
+    fn able(&self, e: &Entity) -> bool {
+        e.kind == EntityKind::Unit && e.hp > 0 && e.inside.is_none() && !e.fixing && e.emp_ticks == 0 && (e.tac.spoof_until <= self.tick || self.shielded(e))
+    }
+
     /// Takes orders from the network right now.
     fn linked(&self, e: &Entity) -> bool {
-        e.kind == EntityKind::Unit
-            && e.hp > 0
-            && e.inside.is_none()
-            && !e.fixing
-            && e.emp_ticks == 0
-            && (e.tac.spoof_until <= self.tick || self.shielded(e))
-            && (!e.stall || self.choice(e.owner) == Some("auto"))
+        self.able(e) && (!e.stall || self.choice(e.owner) == Some("auto"))
+    }
+
+    /// Bombers on the strike plan that are ready to go or already on a run.
+    pub(crate) fn wing(&self, owner: usize) -> usize {
+        self.entities
+            .values()
+            .filter(|e| {
+                e.owner == owner
+                    && self.able(e)
+                    && aircraft::is_jet(e)
+                    && (e.spec.ag || e.spec.secondary_ag && e.spec.secondary_damage > 0)
+                    && e.hp * 10 >= e.spec.hp * 7
+                    && e.mission.as_ref().is_some_and(|m| m.doc == "fleet")
+                    && (matches!(e.order, Order::Attack { .. }) && e.ammo > 0 || e.ammo >= e.max_ammo)
+            })
+            .count()
     }
 
     /// Our numbers over theirs once both sides' damage and health are
@@ -275,16 +312,123 @@ impl Game {
             .map(|t| (t.x, t.z))
     }
 
-    /// Known air defenses over `to` or on the way there.
-    pub(crate) fn air_risk(&self, owner: usize, from: P, to: P) -> bool {
-        let Some(f) = self.fleets.get(&owner) else { return false };
+    /// Known air defenses over `to` or on the way there. Enemy fighters only
+    /// count for aircraft that can't fight back.
+    pub(crate) fn air_risk(&self, owner: usize, from: P, to: P, fights: bool) -> bool {
+        self.air_threat(owner, from, to, fights) > 0.0
+    }
+
+    /// How many missile sites that is; guns count for a third.
+    pub(crate) fn air_threat(&self, owner: usize, from: P, to: P, fights: bool) -> f64 {
+        let Some(f) = self.fleets.get(&owner) else { return 0.0 };
         let legs = (gap(from, to) / 12.0).ceil().max(1.0);
-        f.intel.iter().any(|(id, c)| {
-            self.entities.get(id).is_some_and(|e| {
+        f.intel
+            .iter()
+            .filter_map(|(id, c)| {
+                let e = self.entities.get(id).filter(|e| e.spec.aa && !(fights && airborne(e)))?;
                 let reach = f64::from(e.spec.range_milli) / 1000.0 + 5.0;
-                e.spec.aa && (gap(c.at, to) < reach || (1..legs as i32).any(|i| gap(c.at, toward(from, to, f64::from(i) * 12.0)) < reach))
+                let near = gap(c.at, to) < reach || (1..legs as i32).any(|i| gap(c.at, toward(from, to, f64::from(i) * 12.0)) < reach);
+                near.then_some(if reach > 31.0 { 1.0 } else { 0.34 })
             })
-        })
+            .sum()
+    }
+
+    /// Whether a strike is going in close to `at`.
+    pub(crate) fn assault_at(&self, owner: usize, at: P) -> bool {
+        self.fleets.get(&owner).is_some_and(|f| f.ops.iter().any(|o| !o.defend && o.phase == Phase::Go && gap(o.at, at) < 45.0))
+    }
+
+    /// Our buildings and the sites we hold.
+    fn homes(&self, owner: usize) -> Vec<P> {
+        self.entities
+            .values()
+            .filter(|b| b.owner == owner && b.kind == EntityKind::Building && !civ::is_civ(b))
+            .map(|b| (b.x, b.z))
+            .chain(self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| (o.x, o.z)))
+            .collect()
+    }
+
+    fn firing(&self, e: &Entity) -> bool {
+        e.fired_at.is_some_and(|t| self.tick - t < 6 * TPS)
+    }
+
+    /// Enemies in sight that are at the door, or firing on it from range.
+    fn raiders(&self, intel: &BTreeMap<EntityId, Contact>, homes: &[P]) -> BTreeSet<EntityId> {
+        intel
+            .iter()
+            .filter(|(_, c)| c.seen == self.tick)
+            .filter(|(id, c)| {
+                let Some(e) = self.entities.get(id).filter(|e| e.kind == EntityKind::Unit) else { return false };
+                let d = homes.iter().map(|h| gap(*h, c.at)).fold(9e9, f64::min);
+                // Aircraft are on us in seconds: meet them early.
+                d < if airborne(e) { 65.0 } else { 38.0 } || self.firing(e) && d < f64::from(e.spec.range_milli) / 1000.0 + 12.0
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// What aircraft `id` should go for among the raiders.
+    pub(crate) fn raid_target(&self, id: EntityId) -> Option<EntityId> {
+        let e = &self.entities[&id];
+        let f = self.fleets.get(&e.owner)?;
+        // Missiles that outrange our bombs: one is worth braving, two aren't.
+        let sams = |at: P| {
+            let reach = |g: &Entity| f64::from(g.spec.range_milli) / 1000.0;
+            f.intel.iter().filter(|(g, c)| self.entities.get(g).is_some_and(|g| g.spec.aa && !airborne(g) && reach(g) > 26.0 && gap(c.at, at) < reach(g))).count()
+        };
+        f.raid
+            .iter()
+            .filter_map(|t| self.entities.get(t))
+            .filter(|t| t.hp > 0 && hits(e, t) && !self.finished_off(id, t) && sams((t.x, t.z)) < 2)
+            .map(|t| {
+                let v = if airborne(t) { 3.0 } else { 1.0 + def(t)["cost"].as_f64().unwrap_or(0.0) / 1500.0 };
+                let on_it = matches!(e.order, Order::Attack { target } if target == t.id);
+                (v * if on_it { 1.5 } else { 1.0 } / (1.0 + gap((t.x, t.z), (e.x, e.z)) / 60.0), t.id)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|t| t.1)
+    }
+
+    /// Left idle by the player close to home, or off the network: still turns
+    /// out for a raid.
+    fn on_call(&self, e: &Entity, f: &Fleet, homes: &[P]) -> bool {
+        let spare = e.mission.as_ref().is_none_or(|m| m.doc == "fleet" && !self.linked(e));
+        spare
+            && e.tac.queue.is_empty()
+            && (matches!(e.order, Order::Idle) || f.posts.contains_key(&e.id))
+            && def(e)["auton"].as_array().is_some_and(|a| a.iter().any(|d| d == "fleet"))
+            && homes.iter().any(|h| gap(*h, (e.x, e.z)) < 60.0)
+    }
+
+    /// Interceptor trucks park by the buildings that matter most, apart.
+    fn cover(&mut self, owner: usize, mut guns: Vec<EntityId>) {
+        let mut worth: Vec<(f64, EntityId, P)> = self
+            .entities
+            .values()
+            .filter(|b| b.owner == owner && b.kind == EntityKind::Building && !json_truthy(&def(b)["obst"]))
+            .map(|b| (prize(b), b.id, (b.x, b.z)))
+            .filter(|b| b.0 >= 2.5)
+            .collect();
+        worth.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut spots: Vec<P> = Vec::new();
+        for (_, _, at) in worth {
+            if spots.iter().all(|s| gap(*s, at) > 26.0) {
+                spots.push(at);
+            }
+        }
+        if spots.is_empty() {
+            return;
+        }
+        guns.sort_unstable();
+        for (i, id) in guns.into_iter().enumerate() {
+            let e = &self.entities[&id];
+            let at = spots[i % spots.len()];
+            if matches!(e.order, Order::Idle) && gap((e.x, e.z), at) > 18.0 {
+                let (dx, dz) = front_dir(at.0, at.1);
+                let (x, z) = self.place(id, (at.0 + (dx * 9000.0) as i32, at.1 + (dz * 9000.0) as i32));
+                self.tell(id, Order::Move { x, z });
+            }
+        }
     }
 
     /// Give `id` an order unless it is already carrying it out.
@@ -411,6 +555,8 @@ impl Game {
         }
         f.intel.retain(|id, c| self.entities.contains_key(id) && tick.saturating_sub(c.seen) < 90 * TPS);
         f.shy.retain(|(_, until)| *until > tick);
+        let homes = self.homes(owner);
+        f.raid = self.raiders(&f.intel, &homes);
 
         let muster = self.muster(owner);
         let mut ops = std::mem::take(&mut f.ops);
@@ -419,10 +565,11 @@ impl Game {
             self.run(owner, op, f, home)
         });
 
-        // The headquarters is under attack: whoever is only forming up, or
-        // is losing out there, comes home to fight.
+        // The base is under attack: whoever is only forming up, or is losing
+        // out there, comes home to fight.
         let hq = self.hq_at(owner);
-        if f.intel.iter().any(|(id, c)| c.seen == tick && gap(c.at, hq) < 60.0 && self.entities.get(id).is_some_and(|e| e.kind == EntityKind::Unit && !airborne(e))) {
+        let core: Vec<P> = self.entities.values().filter(|b| b.owner == owner && b.kind == EntityKind::Building && prize(b) >= 3.0).map(|b| (b.x, b.z)).collect();
+        if f.raid.iter().filter_map(|id| self.entities.get(id)).any(|e| !airborne(e) && (gap((e.x, e.z), hq) < 60.0 || core.iter().any(|c| gap((e.x, e.z), *c) < 40.0))) {
             ops.retain(|o| o.defend || o.sea || o.phase == Phase::Go && o.ahead);
         }
         let busy: BTreeSet<EntityId> = ops.iter().flat_map(|o| o.units.iter().copied()).collect();
@@ -430,33 +577,73 @@ impl Game {
             .entities
             .values()
             .filter(|e| {
-                e.owner == owner && !busy.contains(&e.id) && self.linked(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet") && !aircraft::is_fixed_wing(e)
+                e.owner == owner && !busy.contains(&e.id)
+                    && (self.linked(e) || self.able(e) && interceptor(e))
+                    && e.mission.as_ref().is_some_and(|m| m.doc == "fleet")
+                    && !aircraft::is_fixed_wing(e)
             })
             .map(|e| e.id)
             .collect();
+        let guards: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && !f.raid.is_empty() && !busy.contains(&e.id) && self.able(e) && !aircraft::is_fixed_wing(e) && self.on_call(e, f, &homes))
+            .map(|e| e.id)
+            .collect();
+        let (gdarts, guards): (Vec<_>, Vec<_>) = guards.into_iter().partition(|id| munition(&self.entities[id]));
         let (darts, rest): (Vec<_>, Vec<_>) = free.into_iter().partition(|id| munition(&self.entities[id]));
         let (ships, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|id| naval::is_naval(&self.entities[id]));
-        self.task(owner, f, &mut ops, rest, muster);
-        if let Some(dock) = self.anchorage(owner, &ships) {
-            self.task(owner, f, &mut ops, ships, dock);
+        let (sea_guards, guards): (Vec<_>, Vec<_>) = guards.into_iter().partition(|id| naval::is_naval(&self.entities[id]));
+        self.task(owner, f, &mut ops, rest, guards, muster);
+        if let Some(dock) = self.anchorage(owner, &ships).or_else(|| self.anchorage(owner, &sea_guards)) {
+            self.task(owner, f, &mut ops, ships, sea_guards, dock);
         }
         let post = ops.iter().find(|o| !o.defend && !o.sea && o.phase != Phase::Back).map_or(muster, |o| o.stage);
-        self.dive(owner, darts, post);
+        self.dive(owner, darts, Some(post), None);
+        self.dive(owner, gdarts, None, Some(&f.raid));
+        // Whoever came from a post goes back to it.
+        let busy: BTreeSet<EntityId> = ops.iter().flat_map(|o| o.units.iter().copied()).collect();
+        let mut back = Vec::new();
+        f.posts.retain(|id, (at, sent)| {
+            let Some(e) = self.entities.get(id).filter(|e| e.mission.is_none()) else { return false };
+            if busy.contains(id) || aircraft::is_fixed_wing(e) {
+                *sent = false;
+            } else if *sent {
+                return !matches!(e.order, Order::Idle);
+            } else {
+                *sent = true;
+                back.push((*id, *at));
+            }
+            true
+        });
+        for (id, (x, z)) in back {
+            self.tell(id, Order::Move { x, z });
+        }
         f.ops = ops;
     }
 
     /// Give free units (all on land, or all afloat) something to do.
-    fn task(&mut self, owner: usize, f: &Fleet, ops: &mut Vec<Op>, free: Vec<EntityId>, muster: P) {
-        let Some(sea) = free.first().map(|id| naval::is_naval(&self.entities[id])) else { return };
-        let (mut tail, mut lead): (Vec<_>, Vec<_>) = free.into_iter().partition(|id| trails(&self.entities[id]));
+    /// `guards` only help against raids.
+    fn task(&mut self, owner: usize, f: &mut Fleet, ops: &mut Vec<Op>, free: Vec<EntityId>, guards: Vec<EntityId>, muster: P) {
+        let Some(sea) = free.first().or(guards.first()).map(|id| naval::is_naval(&self.entities[id])) else { return };
+        let mine: BTreeSet<EntityId> = free.iter().copied().collect();
+        let (mut tail, mut lead): (Vec<_>, Vec<_>) = free.into_iter().chain(guards).partition(|id| trails(&self.entities[id]));
         if let Some(op) = self.answer(owner, f, ops, &mut lead, &mut tail) {
+            for id in op.units.iter().filter(|id| !mine.contains(id)) {
+                let e = &self.entities[id];
+                f.posts.entry(*id).or_insert(((e.x, e.z), false));
+            }
             ops.push(op);
         }
+        lead.retain(|id| mine.contains(id));
+        tail.retain(|id| mine.contains(id));
         if ops.iter().filter(|o| !o.defend && o.sea == sea).count() < STRIKES {
             if let Some(op) = self.strike(owner, f, ops, &mut lead, &mut tail, muster) {
                 ops.push(op);
             }
         }
+        let (guns, tail): (Vec<_>, Vec<_>) = tail.into_iter().partition(|id| interceptor(&self.entities[id]));
+        self.cover(owner, guns);
         // Everyone else waits at the muster point.
         for id in lead.into_iter().chain(tail) {
             let e = &self.entities[&id];
@@ -467,8 +654,8 @@ impl Game {
         }
     }
 
-    /// Add one of each kind of support, and up to two launchers, to a group.
-    fn escort_for(&self, at: P, tail: &mut Vec<EntityId>) -> Vec<EntityId> {
+    /// Add one of each kind of support, and up to `launchers`, to a group.
+    fn escort_for(&self, at: P, tail: &mut Vec<EntityId>, launchers: usize) -> Vec<EntityId> {
         tail.sort_by(|a, b| {
             let d = |id: &EntityId| self.entities.get(id).map_or(9e9, |e| gap((e.x, e.z), at));
             d(a).total_cmp(&d(b))
@@ -478,7 +665,7 @@ impl Game {
         tail.retain(|id| {
             let Some(e) = self.entities.get(id) else { return false };
             let n = took.entry(def(e)["id"].as_str().unwrap_or("")).or_default();
-            let want = if e.spec.min_range_milli > 0 { 2 } else { 1 };
+            let want = if e.spec.min_range_milli > 0 { launchers } else { 1 };
             if *n < want {
                 *n += 1;
                 out.push(*id);
@@ -510,25 +697,25 @@ impl Game {
     /// Someone is at the door: the units it takes to throw them out.
     fn answer(&self, owner: usize, f: &Fleet, ops: &[Op], lead: &mut Vec<EntityId>, tail: &mut Vec<EntityId>) -> Option<Op> {
         let sea = naval::is_naval(&self.entities[lead.first()?]);
-        let homes: Vec<(P, bool)> = self
-            .entities
-            .values()
-            .filter(|b| b.owner == owner && b.kind == EntityKind::Building && !civ::is_civ(b))
-            .map(|b| ((b.x, b.z), def(b)["role"] == "hq"))
-            .chain(self.objectives.iter().filter(|o| o.owner == Some(owner)).map(|o| ((o.x, o.z), false)))
-            .collect();
+        let homes = self.homes(owner);
+        let hq = self.hq_at(owner);
         let (_, at, core) = f
-            .intel
+            .raid
             .iter()
-            .filter(|(_, c)| c.seen == self.tick)
-            .filter_map(|(id, c)| {
-                let e = self.entities.get(id).filter(|e| e.kind == EntityKind::Unit)?;
-                if !lead.iter().any(|l| hits(&self.entities[l], e)) {
+            .filter_map(|id| {
+                let (e, c) = (self.entities.get(id)?, f.intel.get(id)?);
+                // Nothing on the ground catches a jet; that is for aircraft
+                // and interceptors.
+                if aircraft::is_jet(e) || !lead.iter().any(|l| hits(&self.entities[l], e)) {
                     return None;
                 }
-                let d = homes.iter().map(|(h, hq)| gap(*h, c.at) - if *hq { 20.0 } else { 0.0 }).min_by(f64::total_cmp)?;
-                let core = homes.iter().any(|(h, hq)| *hq && gap(*h, c.at) < 60.0);
-                (d < 38.0 && !ops.iter().any(|o| o.defend && o.sea == sea && gap(o.at, c.at) < 34.0) && (!sea || {
+                let near = homes.iter().map(|h| gap(*h, c.at)).min_by(f64::total_cmp)?;
+                if near > 38.0 && !self.firing(e) {
+                    return None;
+                }
+                let d = near.min(gap(hq, c.at) - 20.0);
+                let core = gap(hq, c.at) < 60.0;
+                (!ops.iter().any(|o| o.defend && o.sea == sea && gap(o.at, c.at) < 34.0) && (!sea || {
                     let off = self.offshore(lead[0], c.at);
                     lead.iter().any(|l| self.reaches(*l, e, off))
                 })).then_some((d, c.at, core))
@@ -540,25 +727,29 @@ impl Game {
             return None;
         }
         let mut units = self.pick(lead, at, &foes, 0, 2, ENOUGH);
-        units.extend(self.escort_for(at, tail));
-        Some(Op { phase: Phase::Go, defend: true, sea, ahead: false, target: None, at, stage: at, since: self.tick, units })
+        units.extend(self.escort_for(at, tail, 2));
+        Some(Op { phase: Phase::Go, defend: true, sea, ahead: false, siege: false, target: None, at, stage: at, since: self.tick, units })
     }
 
     /// The best target the free units can beat, and who goes.
     fn strike(&self, owner: usize, f: &Fleet, ops: &[Op], lead: &mut Vec<EntityId>, tail: &mut Vec<EntityId>, muster: P) -> Option<Op> {
-        let sea = naval::is_naval(&self.entities[lead.first()?]);
+        let guns: Vec<EntityId> = tail.iter().copied().filter(|id| launcher(&self.entities[id])).take(4).collect();
+        let sea = naval::is_naval(&self.entities[lead.first().or(guns.first())?]);
         let least = if sea { 2 } else { 3 };
-        if lead.len() < least {
+        if lead.len() < least && (sea || guns.len() < 2) {
             return None;
         }
         let team = self.players[owner].team;
-        let n = lead.len() as i64;
-        let from = lead.iter().fold((0i64, 0i64), |a, id| {
+        // What would go in: the pack, and the launchers behind it.
+        let force: Vec<EntityId> = lead.iter().chain(guns.iter().filter(|_| !sea)).copied().collect();
+        let n = force.len() as i64;
+        let from = force.iter().fold((0i64, 0i64), |a, id| {
             let e = &self.entities[id];
             (a.0 + i64::from(e.x), a.1 + i64::from(e.z))
         });
         let from = ((from.0 / n) as i32, (from.1 / n) as i32);
         let mut best: Option<(f64, EntityId)> = None;
+        let mut siege: Option<(f64, EntityId)> = None;
         for t in self.entities.values() {
             if self.players[t.owner].team == team || t.hp <= 0 || t.inside.is_some() {
                 continue;
@@ -571,13 +762,23 @@ impl Game {
                 self.sees(team, t) && gap(at, muster).min(gap(at, from)) < 70.0
             };
             if !known
-                || !lead.iter().any(|id| hits(&self.entities[id], t))
+                || !force.iter().any(|id| hits(&self.entities[id], t))
                 || f.shy.iter().any(|(p, _)| gap(*p, at) < 32.0)
                 || ops.iter().any(|o| gap(o.at, at) < 30.0)
             {
                 continue;
             }
             let near = prize(t) / (1.0 + gap(at, from) / 70.0);
+            if !sea && !guns.is_empty() && force.len() >= 3 && t.kind == EntityKind::Building && siege.is_none_or(|(s, _)| near > s) {
+                // Somewhere to shell it from that none of its guns reach.
+                let stage = toward(at, from, 45.0f64.min(gap(at, from)));
+                if self.odds(&force, &self.guards(&f.intel, stage, 40 * TPS)) >= GO {
+                    siege = Some((near, t.id));
+                }
+            }
+            if lead.len() < least {
+                continue;
+            }
             if best.is_some_and(|(s, _)| near * 1.75 <= s) {
                 continue;
             }
@@ -588,7 +789,7 @@ impl Game {
                 }
             }
             let (foes, unseen) = self.defenders(&f.intel, owner, at);
-            let odds = self.odds(lead, &foes) / unseen;
+            let odds = self.odds(&force, &foes) / unseen;
             if odds < GO {
                 continue;
             }
@@ -596,6 +797,14 @@ impl Game {
             if best.is_none_or(|(s, _)| score > s) {
                 best = Some((score, t.id));
             }
+        }
+        if let (None, Some((_, id))) = (best, siege) {
+            let t = &self.entities[&id];
+            let at = (t.x, t.z);
+            let stage = self.place(force[0], toward(at, from, 45.0f64.min(gap(at, from))));
+            let mut units: Vec<EntityId> = std::mem::take(lead);
+            units.extend(self.escort_for(stage, tail, 4));
+            return Some(Op { phase: Phase::Form, defend: false, sea, ahead: false, siege: true, target: Some(id), at, stage, since: self.tick, units });
         }
         let t = &self.entities[&best?.1];
         let at = (t.x, t.z);
@@ -609,21 +818,27 @@ impl Game {
         let (sx, sz) = toward(at, from, 42.0f64.min(gap(at, from)));
         let stage = self.place(units[0], (sx, sz));
         let mut units = units;
-        units.extend(self.escort_for(stage, tail));
-        Some(Op { phase: Phase::Form, defend: false, sea, ahead: false, target: Some(t.id), at, stage, since: self.tick, units })
+        // Launchers do the demolition.
+        units.extend(self.escort_for(stage, tail, if t.kind == EntityKind::Building { 4 } else { 2 }));
+        Some(Op { phase: Phase::Form, defend: false, sea, ahead: false, siege: false, target: Some(t.id), at, stage, since: self.tick, units })
     }
 
     /// One second of an operation; false once it is over.
     fn run(&mut self, owner: usize, op: &mut Op, f: &mut Fleet, muster: P) -> bool {
         let tick = self.tick;
         let team = self.players[owner].team;
-        op.units.retain(|id| self.entities.get(id).is_some_and(|e| self.linked(e) && e.mission.as_ref().is_some_and(|m| m.doc == "fleet")));
+        op.units.retain(|id| self.entities.get(id).is_some_and(|e| (self.linked(e) || op.defend && self.able(e)) && match &e.mission {
+            Some(m) => m.doc == "fleet",
+            None => f.posts.contains_key(id) && matches!(e.order, Order::Idle | Order::Move { .. } | Order::AttackMove { .. } | Order::Attack { .. }),
+        }));
         let (tail, lead): (Vec<_>, Vec<_>) = op.units.iter().copied().partition(|id| trails(&self.entities[id]));
-        if lead.is_empty() {
+        let guns = tail.iter().filter(|id| launcher(&self.entities[id])).count();
+        if lead.is_empty() && !(op.siege && guns > 0) {
             return false;
         }
-        let n = lead.len() as i64;
-        let sum = lead.iter().fold((0i64, 0i64), |a, id| {
+        let body = if lead.is_empty() { &tail } else { &lead };
+        let n = body.len() as i64;
+        let sum = body.iter().fold((0i64, 0i64), |a, id| {
             let e = &self.entities[id];
             (a.0 + i64::from(e.x), a.1 + i64::from(e.z))
         });
@@ -641,7 +856,7 @@ impl Game {
             let left = f
                 .intel
                 .iter()
-                .filter(|(id, c)| c.seen == tick && gap(c.at, op.at) < 40.0 && self.entities.get(id).is_some_and(|e| e.kind == EntityKind::Unit))
+                .filter(|(id, c)| c.seen == tick && gap(c.at, op.at) < 40.0 && self.entities.get(id).is_some_and(|e| e.kind == EntityKind::Unit && !aircraft::is_jet(e)))
                 .min_by(|a, b| gap(a.1.at, op.at).total_cmp(&gap(b.1.at, op.at)))
                 .map(|(_, c)| c.at);
             match left {
@@ -659,6 +874,9 @@ impl Game {
                 op.at = (t.x, t.z);
             }
         }
+        if op.siege && op.phase == Phase::Go {
+            return self.shell(owner, op, f, &lead, &tail, mid);
+        }
         let odds = self.odds(&lead, &foes);
         op.ahead = op.phase == Phase::Go && !foes.is_empty() && odds >= 1.0;
         let pull = !op.defend && !foes.is_empty() && odds < LOSING;
@@ -670,8 +888,8 @@ impl Game {
             return true;
         }
         if op.phase == Phase::Form {
-            let there = lead.iter().filter(|id| gap((self.entities[id].x, self.entities[id].z), op.stage) < 15.0).count();
-            if there * 5 >= lead.len() * 4 || !foes.is_empty() && there * 2 >= lead.len() || spent > 40 * TPS {
+            let there = body.iter().filter(|id| gap((self.entities[id].x, self.entities[id].z), op.stage) < 15.0).count();
+            if there * 5 >= body.len() * 4 || !foes.is_empty() && there * 2 >= body.len() || spent > 40 * TPS {
                 op.phase = Phase::Go;
                 op.since = tick;
             } else {
@@ -698,6 +916,10 @@ impl Game {
             let post = if e.spec.min_range_milli > 0 {
                 let r = f64::from(e.spec.range_milli) / 1000.0 * 0.85;
                 if gap(here, at) <= r {
+                    // Nobody left to cover against: help take it down.
+                    if let Some(target) = op.target.filter(|_| foes.is_empty()) {
+                        self.tell(*id, Order::Attack { target });
+                    }
                     continue;
                 }
                 toward(at, op.stage, r.min(44.0))
@@ -712,8 +934,47 @@ impl Game {
         true
     }
 
+    /// One second of a siege: launchers fire on the target from beyond its
+    /// guns and the pack holds the ground between.
+    fn shell(&mut self, owner: usize, op: &mut Op, f: &mut Fleet, lead: &[EntityId], tail: &[EntityId], mid: P) -> bool {
+        let tick = self.tick;
+        let Some(target) = op.target else { return false };
+        let guns: Vec<EntityId> = tail.iter().copied().filter(|id| launcher(&self.entities[id])).collect();
+        let near = self.guards(&f.intel, mid, 5 * TPS);
+        let force: Vec<EntityId> = lead.iter().chain(&guns).copied().collect();
+        let odds = self.odds(&force, &near);
+        op.ahead = !near.is_empty() && odds >= 1.0;
+        if guns.is_empty() || !near.is_empty() && odds < LOSING || tick.saturating_sub(op.since) > 240 * TPS {
+            f.shy.push((op.at, tick + 60 * TPS));
+            op.phase = Phase::Back;
+            op.since = tick;
+            self.events.push(GameEvent::Withdrawing { owner, at: mid });
+            return true;
+        }
+        let (foes, unseen) = self.defenders(&f.intel, owner, op.at);
+        if lead.len() >= 3 && self.odds(&force, &foes) / unseen >= GO {
+            op.siege = false;
+            op.since = tick;
+            return true;
+        }
+        for id in &guns {
+            let e = &self.entities[id];
+            if gap((e.x, e.z), op.at) <= f64::from(e.spec.range_milli) / 1000.0 - 3.0 {
+                self.tell(*id, Order::Attack { target });
+            } else if !matches!(e.order, Order::Move { .. }) {
+                let (x, z) = self.spread(*id, toward(op.at, op.stage, 51.0), 4.0);
+                self.tell(*id, Order::Move { x, z });
+            }
+        }
+        for id in lead.iter().chain(tail.iter().filter(|id| !guns.contains(id))) {
+            let (x, z) = self.spread(*id, op.stage, 9.0);
+            self.tell(*id, Order::AttackMove { x, z });
+        }
+        true
+    }
+
     /// Loitering munitions: each target gets what it takes and no more.
-    fn dive(&mut self, owner: usize, darts: Vec<EntityId>, post: P) {
+    fn dive(&mut self, owner: usize, darts: Vec<EntityId>, post: Option<P>, only: Option<&BTreeSet<EntityId>>) {
         let team = self.players[owner].team;
         let mut sent: BTreeMap<EntityId, i64> = BTreeMap::new();
         for e in self.entities.values().filter(|e| e.owner == owner && munition(e)) {
@@ -728,7 +989,7 @@ impl Game {
             let best = self
                 .entities
                 .values()
-                .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && e.spec.can_hit(t) && self.sees(team, t) && gap((t.x, t.z), (e.x, e.z)) < 60.0)
+                .filter(|t| t.hp > 0 && t.inside.is_none() && only.is_none_or(|o| o.contains(&t.id)) && self.players[t.owner].team != team && e.spec.can_hit(t) && self.sees(team, t) && gap((t.x, t.z), (e.x, e.z)) < 60.0)
                 .filter_map(|t| {
                     let tank = t.spec.class == UnitClass::HeavyVehicle;
                     let top = i64::from(if tank { e.spec.top_milli } else { 1000 });
@@ -756,6 +1017,7 @@ impl Game {
             }
             sent.insert(target, sent.get(&target).copied().unwrap_or(0) + need);
         }
+        let Some(post) = post else { return };
         for id in idle {
             let e = &self.entities[&id];
             if gap((e.x, e.z), post) > 14.0 {

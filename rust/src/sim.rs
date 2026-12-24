@@ -2261,6 +2261,9 @@ impl Game {
                         if order == Order::Idle || smart {
                             entity.mission = None;
                         }
+                        if let Some(f) = self.fleets.get_mut(&owner) {
+                            f.posts.remove(&id);
+                        }
                         entity.resume = None;
                         entity.leash = None;
                         entity.path.clear();
@@ -2706,11 +2709,15 @@ impl Game {
         }
         if let Some(bw) = unit_def["bw"].as_f64() {
             let (cap, used) = self.bandwidth(owner);
-            // A robotic force may outgrow its network: the extra units fight
-            // unlinked (see `fleet.rs`).
-            if used + bw as i32 > cap && !self.smart(owner) {
-                self.events.push(GameEvent::NoBandwidth { owner });
-                return Err(GameError::InvalidCommand);
+            // A robotic force may outgrow its network: the extra units only
+            // defend (see `fleet.rs`).
+            if used + bw as i32 > cap {
+                if self.choice(owner) != Some("auto") {
+                    self.events.push(GameEvent::NoBandwidth { owner });
+                }
+                if !self.smart(owner) {
+                    return Err(GameError::InvalidCommand);
+                }
             }
         }
         if json_truthy(&unit_def["jet"])
@@ -4465,10 +4472,9 @@ impl Game {
                         }
                         let d = catalog.building(id)?;
                         let n = |k: &str| d[k].as_f64().unwrap_or(0.0);
-                        // Data centers go dark with the grid.
-                        if n("grid") > 0.0 && self.players[e.owner].low_power {
-                            return None;
-                        }
+                        // Data centers throttle down with the grid.
+                        let p = &self.players[e.owner];
+                        let grid = if n("grid") > 0.0 && p.low_power { f64::from(p.power) / f64::from(p.power_use.max(1)) } else { 1.0 };
                         // Mines pay for each worker underground.
                         // Gas stations share one bonus for every oil site
                         // held, however many stations there are.
@@ -4494,7 +4500,7 @@ impl Game {
                             return None;
                         }
                         let k = handicap.get(e.owner).map_or(1000, |h| h.1);
-                        pay * k as f64 / 1000.0
+                        pay * grid * k as f64 / 1000.0
                     } else {
                         if !matches!(e.order, Order::Idle) || !e.path.is_empty() || e.emp_ticks > 0 {
                             return None;

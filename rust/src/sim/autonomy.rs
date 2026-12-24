@@ -265,6 +265,7 @@ impl Game {
             return;
         }
         let mut caps = std::collections::BTreeMap::new();
+        let mut spare: std::collections::BTreeMap<usize, Vec<EntityId>> = Default::default();
         for id in ids {
             let Some(e) = self.entities.get(&id) else {
                 continue;
@@ -277,6 +278,12 @@ impl Game {
             }
             let owner = e.owner;
             let cap = *caps.entry(owner).or_insert_with(|| self.bandwidth(owner).0);
+            // A networked force links its most valuable units first.
+            if self.smart(owner) {
+                let stall = spare.entry(owner).or_insert_with(|| self.unlinked(owner, cap)).contains(&id);
+                self.think(id, stall);
+                continue;
+            }
             // Bandwidth goes to the oldest units first.
             let use_: i32 = self
                 .entities
@@ -287,6 +294,27 @@ impl Game {
             let stall = use_ > cap;
             self.think(id, stall);
         }
+    }
+
+    /// The cheapest units past the bandwidth cap.
+    fn unlinked(&self, owner: usize, cap: i32) -> Vec<EntityId> {
+        let n = |d: &serde_json::Value, k: &str| d[k].as_f64().unwrap_or(0.0) as i32;
+        let mut all: Vec<(i32, i32, EntityId)> = self
+            .entities
+            .values()
+            .filter(|u| u.owner == owner && u.kind == EntityKind::Unit)
+            .filter_map(|u| unit_def(u).map(|d| (-n(d, "cost"), n(d, "bw"), u.id)))
+            .filter(|u| u.1 > 0)
+            .collect();
+        all.sort_unstable_by_key(|u| (u.0, u.2));
+        let mut used = 0;
+        all.into_iter()
+            .filter(|u| {
+                used += u.1;
+                used > cap
+            })
+            .map(|u| u.2)
+            .collect()
     }
 
     fn think(&mut self, id: EntityId, stall: bool) {
@@ -340,6 +368,8 @@ impl Game {
             } else if jet && e.parked && e.ammo < e.max_ammo {
                 // Flown by hand; back on its pad it rejoins the strike plan.
                 e.mission = mission("fleet", (e.x, e.z));
+            } else if fw {
+                self.scramble(id, jet);
             }
             return;
         };
@@ -399,9 +429,22 @@ impl Game {
         if ms.doc == "dead" || fleet {
             r = 1e6;
         }
-        if fleet && !jet {
-            let (x, z) = self.overwatch(owner, (hx, hz));
-            (cx, cz, r) = if self.air_risk(owner, (ex, ez), (x, z)) { (hx, hz, 60.0) } else { (x, z, 60.0) };
+        let fights = e.spec.aa;
+        let watch = self.overwatch(owner, (hx, hz));
+        if fleet {
+            if let Some(target) = self.raid_target(id) {
+                let e = self.entities.get_mut(&id).expect("live");
+                if !matches!(e.order, Order::Attack { target: t } if t == target) {
+                    e.order = Order::Attack { target };
+                    e.resume = None;
+                    e.leash = None;
+                }
+                return;
+            }
+            if !jet {
+                (cx, cz) = if self.air_risk(owner, (ex, ez), watch, fights) { (hx, hz) } else { watch };
+                r = 60.0;
+            }
         }
         if esc {
             let near = self
@@ -427,6 +470,8 @@ impl Game {
                 cz = z;
             }
         }
+        // Bombs go in under air defenses only as a flight, two to a site.
+        let bold = if fleet && jet { self.wing(owner) as f64 / 2.0 } else { 0.0 };
         let e = &self.entities[&id];
         let mut best: Option<(f64, EntityId)> = None;
         for t in self.entities.values() {
@@ -466,9 +511,12 @@ impl Game {
                     0.5
                 }
             } else if fleet {
-                // Enemy aircraft over us first, then what a base runs on.
+                // Enemy aircraft over us or the strike group first, then what
+                // a base runs on, then the rest of it.
                 let v = if super::airborne(t) && armed {
-                    if dist(t.x, t.z, hx, hz) < 90.0 { 7.0 } else { 0.0 }
+                    if dist(t.x, t.z, hx, hz) < 90.0 || dist(t.x, t.z, watch.0, watch.1) < 60.0 { 7.0 } else { 0.0 }
+                } else if t.kind == EntityKind::Building && !truthy(&td["obst"]) && !truthy(&td["soft"]) {
+                    self.strike_value(team, t).max(super::fleet::prize(t) * 0.8)
                 } else if role == "hauler" || role == "builder" {
                     4.0
                 } else {
@@ -516,8 +564,16 @@ impl Game {
             if strike {
                 v /= 1.0 + 0.25 * self.cover_at(team, t.x, t.z, fly) as f64;
             } else if fleet {
-                if self.air_risk(owner, (ex, ez), (t.x, t.z)) {
+                let risk = self.air_threat(owner, (ex, ez), (t.x, t.z), fights);
+                if risk > bold {
                     continue;
+                }
+                // The sites themselves first, so the rest can follow.
+                if risk > 0.0 {
+                    v = if is_ad(td) { 6.0 } else { v * 0.6 };
+                }
+                if self.assault_at(owner, (t.x, t.z)) {
+                    v *= 1.6;
                 }
             } else if !esc && !hold_zone {
                 let n = self.cover_at(team, t.x, t.z, fly);
@@ -567,8 +623,34 @@ impl Game {
         }
     }
 
+    /// An aircraft with no standing order turns out while the base is being
+    /// raided, and goes back to where it was once the raid is over.
+    fn scramble(&mut self, id: EntityId, jet: bool) {
+        let e = &self.entities[&id];
+        let owner = e.owner;
+        let post = self.fleets.get(&owner).and_then(|f| f.posts.get(&id)).map(|p| p.0);
+        if post.is_none() && !matches!(e.order, Order::Idle) {
+            return;
+        }
+        let fit = !jet || e.ammo > 0 && e.hp * 10 > e.spec.hp * 5;
+        let target = if fit { self.raid_target(id) } else { None };
+        let (Some(f), Some(e)) = (self.fleets.get_mut(&owner), self.entities.get_mut(&id)) else { return };
+        if let Some(target) = target {
+            f.posts.entry(id).or_insert((e.orbit.unwrap_or((e.x, e.z)), false));
+            if !matches!(e.order, Order::Attack { target: t } if t == target) {
+                e.order = Order::Attack { target };
+                e.resume = None;
+                e.leash = None;
+            }
+        } else if let Some(post) = post {
+            f.posts.remove(&id);
+            e.order = Order::Idle;
+            e.orbit = Some(post).filter(|_| !jet);
+        }
+    }
+
     /// Others of ours already have enough on the way to kill `t`.
-    fn finished_off(&self, id: EntityId, t: &Entity) -> bool {
+    pub(super) fn finished_off(&self, id: EntityId, t: &Entity) -> bool {
         let owner = self.entities[&id].owner;
         let coming: i64 = self
             .entities
@@ -579,7 +661,8 @@ impl Game {
                 i64::from(w.damage) * i64::from(super::damage_multiplier_milli(w.damage_kind, t.spec.class)) / 1000 * i64::from(u.ammo.max(1))
             })
             .sum();
-        coming >= i64::from(t.hp)
+        // Flares and jinking waste missiles, so aircraft get a second plane.
+        coming >= i64::from(t.hp) * if super::airborne(t) { 2 } else { 1 }
     }
 
     /// The Hive: every few seconds it launches a micro-drone at a target in sight.

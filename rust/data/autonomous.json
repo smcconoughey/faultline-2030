@@ -12,7 +12,7 @@
   },
   "force": {
     "smart": 1,
-    "bw": 8,
+    "bw": 20,
     "scale": { "step": 0.03, "max": 0.15 },
     "answer": "See first. The fleet picks the fights it can win and leaves the rest. You win by trading well.",
     "blurb": "Crewless force. Robots find, plan and strike on their own, and every one of them needs power and bandwidth.",
@@ -58,7 +58,7 @@
   "docs": {
     "fleet": {
       "name": "Auto-strike", "r": 0, "all": 1, "zone": "hold", "gen": "c_auto",
-      "desc": "Joins the strike plan. The network picks a target it can beat, sends just enough units, forms them up out of range, attacks together and pulls out if the fight turns. Damaged units go home to repair and come back, unless their group is winning. Defends your buildings first."
+      "desc": "Joins the strike plan. The network picks a target it can beat, sends just enough units, forms them up out of range, attacks together and pulls out if the fight turns. What is too well defended to storm gets shelled from out of reach, if there are CAMLs. Damaged units go home to repair and come back, unless their group is winning. Defends your buildings first."
     },
     "hold": {
       "name": "Hold", "r": 30, "gen": "c_auto",
@@ -84,7 +84,7 @@
     "gen": "c_auto",
     "bot": 6,
     "name": "Full Autonomy",
-    "desc": "Robots step out from under incoming shells and rockets, keep working when they are jammed, and units past your bandwidth still join the strike plan. No unit hits harder or takes less damage."
+    "desc": "Robots step out from under incoming shells and rockets, keep working when they are jammed, and units past your bandwidth join strikes instead of only defending. No unit hits harder or takes less damage."
   },
   "powers": {
     "firmware": { "name": "Firmware Push", "desc": "Every robot of yours in the area shrugs off jamming and reloads a third faster for 20 seconds, and robots shut down by EMP restart.", "cd": 120, "init": 90, "r": 24, "bld": "hq", "res": 500, "rt": 20 },
@@ -173,16 +173,16 @@
       "f": "coalition", "name": "CAML", "cls": "Autonomous launcher",
       "desc": "Cabless heavy truck with a containerised launcher. Two loads, picked by target: four guided rockets spread across light units and infantry, or one heavy missile that follows a single tank or building. Point defense can shoot the missile down. Stays behind the strike group and fires on what the others mark.",
       "kind": "unit", "armor": "light", "r": 1.9, "sight": 28, "turn": 3.5, "tags": ["veh", "arty", "bot"], "split": 1, "link": 1, "req": "tech",
-      "hp": 300, "speed": 10, "cost": 1400, "time": 17, "auton": ["fleet", "hold"], "bw": 2, "mk": "truck", "mo": { "type": "caml" },
+      "hp": 300, "speed": 10, "cost": 1400, "time": 17, "auton": ["fleet", "hold"], "bw": 1, "mk": "truck", "mo": { "type": "caml" },
       "w": { "type": "rocket", "dmg": 110, "range": 58, "reload": 9, "splash": 5, "minRange": 14, "burst": 4, "burstGap": 0.35, "proj": "rocket" },
       "w2": { "type": "rocket", "dmg": 750, "range": 58, "reload": 14, "splash": 3, "hard": 1, "proj": "rocket" }
     },
     "c_xbat": {
       "f": "coalition", "name": "X-BAT", "cls": "Autonomous fighter",
-      "desc": "Tailless jet that takes off and lands standing on its exhaust, so it takes no airfield pad and is never caught parked. Air-to-air missiles and guided bombs. Stealth: unseen until it fires, then shows for 4 s. It reloads in the air between shots instead of rearming, so it hits less per pass than a Raptor.",
-      "kind": "unit", "armor": "air", "r": 2.2, "sight": 40, "turn": 1.6, "tags": ["air", "drone", "bot"], "req": "tech", "stealth": 1, "show": 4,
+      "desc": "Tailless jet that takes off and lands standing on its exhaust, so it takes no airfield pad and is never caught parked. Fires air-to-air missiles in pairs and drops guided bombs. Its infrared search tracks aircraft within 36 m, stealth jets included, and shows them to your whole side. Stealth: unseen until it fires, then shows for 4 s. It reloads in the air instead of rearming.",
+      "kind": "unit", "armor": "air", "r": 2.2, "sight": 40, "turn": 1.6, "tags": ["air", "drone", "bot"], "req": "tech", "stealth": 1, "show": 4, "radar": 36,
       "hp": 400, "speed": 30, "cost": 1700, "time": 19, "fly": true, "fw": true, "alt": 15, "auton": ["fleet", "strike", "escort"], "bw": 2, "mk": "jet", "mo": { "type": "xbat" },
-      "w": { "type": "sam", "dmg": 130, "range": 32, "reload": 4.5, "aa": true, "ag": false, "proj": "missile" },
+      "w": { "type": "sam", "dmg": 130, "range": 34, "reload": 6, "burst": 2, "burstGap": 0.35, "aa": true, "ag": false, "proj": "missile" },
       "w2": { "type": "bomb", "dmg": 210, "range": 26, "reload": 7, "proj": "missile", "splash": 4.5 }
     },
     "c_corsair": {
@@ -219,6 +219,7 @@
     "coalition_reactor2": { "size": 4, "hp": 3400, "cost": 650, "time": 12, "power": 16, "role": "power", "up": 1, "name": "Reactor Block", "cls": "Power plant", "ups": ["reactor3"], "desc": "A larger core in a steel containment vessel, with its own coolers and turbine house. 16 power. Can be upgraded once more." },
     "coalition_reactor3": { "size": 4, "hp": 4400, "cost": 1000, "time": 12, "power": 30, "role": "power", "up": 1, "name": "Reactor Complex", "cls": "Power plant", "desc": "Containment dome and cooling towers. 30 power in one place, and every enemy strike planner knows it." },
     "coalition_solar": { "size": 4, "hp": 1300, "cost": 350, "time": 7, "power": 3, "role": "solar", "name": "Solar Farm", "cls": "Power plant", "desc": "Tracking panels and a battery. 3 power for little money, easy to spread out so no single strike turns the lights off. Fragile." },
-    "coalition_datacenter": { "size": 4, "hp": 2600, "cost": 1500, "time": 20, "power": -5, "req": "factory", "income": 26, "grid": 1, "bw": 3, "role": "datacenter", "name": "Data Center", "cls": "Economy and network", "desc": "Sells compute: $26 every 2 seconds, day and night, for 5 power. Supplies 3 bandwidth. Earns nothing while your base is short of power." }
+    "coalition_datacenter": { "size": 4, "hp": 2600, "cost": 1500, "time": 20, "power": -5, "req": "factory", "income": 32, "grid": 1, "bw": 5, "role": "datacenter", "name": "Data Center", "cls": "Economy and network", "ups": ["datacenter2"], "desc": "Sells compute: $32 every 2 seconds, day and night, for 5 power. Supplies 5 bandwidth. Throttles down when your base is short of power. Upgrade it where it stands for late-game income." },
+    "coalition_datacenter2": { "size": 4, "hp": 3600, "cost": 1800, "time": 20, "power": -12, "income": 80, "grid": 1, "bw": 10, "role": "datacenter", "up": 1, "name": "Compute Campus", "cls": "Economy and network", "desc": "Three stacked halls on liquid cooling: $80 every 2 seconds for 12 power, and 10 bandwidth. Throttles down when your base is short of power. The first thing an enemy strike planner looks for." }
   }
 }

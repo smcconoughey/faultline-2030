@@ -25,7 +25,7 @@ used as stand-ins for the alpha. **We hold no license for the ones marked
 | `c_ghostx` | Anduril Ghost-X in Romania | Wikimedia Commons, `Anduril Ghost-X UAS prepared for flight near Mihail Kogălniceanu Air Base, Romania.jpg` | check the file page |
 | `c_ripsaw` | Ripsaw M5 | Wikimedia Commons, `Ripsaw M5.webp` | check the file page |
 | `coalition_solar` | Solar field at Kennedy Space Center | NASA KSC-2009-6449 | NASA |
-| `coalition_reactor3`, `coalition_datacenter`, `p_arsenal`, `p_firmware` | copies of `art/b_power`, `p_heist`, `p_airdrop`, `m_hacker` | see `CREDITS.md` | as there |
+| `coalition_reactor3`, `coalition_datacenter` and `coalition_datacenter2`, `p_arsenal`, `p_firmware` | copies of `art/b_power`, `p_heist`, `p_airdrop`, `m_hacker` | see `CREDITS.md` | as there |
 | `c_corsair` | Saronic Corsair | https://www.saronic.com | press |
 | `c_marauder` | Saronic Marauder | https://www.saronic.com/assets/images/home/fleet/Marauder-Thumb-A-v2.jpg | press |
 | `c_divexl` | Ghost Shark, built by Anduril on the Dive-XL | https://www.twz.com (Australian Defence picture) | check the original |
