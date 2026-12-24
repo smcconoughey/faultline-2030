@@ -12,8 +12,9 @@ use std::collections::VecDeque;
 const TURN: f32 = 10.0;
 const BEAM: f32 = 104.0;
 
-/// Cars about at most, how fast they go, and how hard they brake.
-const CARS: usize = 24;
+/// Cars about at most, how fast they go, and how hard they brake. Few: by
+/// night a pair of moving lights is how the army is seen from afar.
+const CARS: usize = 12;
 const SPEED: f32 = 6.6;
 const BRAKE: f32 = 4.5;
 /// Steps along a car's way, metres.
@@ -35,8 +36,10 @@ const FERRY: f32 = 5.2;
 const STAGE: (Vec2, Vec2) = (Vec2::new(268.6, -189.6), Vec2::new(0.985, -0.17));
 /// A warship this near, and the ferry goes no farther.
 const WARY: f32 = 50.0;
-/// What drives about: plain, pale or dark, never in the colour of a side.
-const PAINTS: [(&str, [f32; 3]); 6] = [("env:car_white", [0.95, 0.95, 0.93]), ("env:car_white", [0.42, 0.43, 0.44]), ("env:car_white", [0.16, 0.165, 0.175]), ("env:pickup", [0.8, 0.8, 0.8]), ("env:car_white", [0.62, 0.58, 0.5]), ("env:car_white", [0.26, 0.255, 0.24])];
+/// What drives about: saloons only, pale or dark, never in the colour of a
+/// side; a pickup could be somebody's.
+const CAR: &str = "env:car_white";
+const PAINTS: [[f32; 3]; 5] = [[0.95, 0.95, 0.93], [0.42, 0.43, 0.44], [0.16, 0.165, 0.175], [0.62, 0.58, 0.5], [0.26, 0.255, 0.24]];
 
 /// What the viewer knows of the match this frame.
 pub struct Scene<'a> {
@@ -52,6 +55,8 @@ pub struct Scene<'a> {
     pub built: &'a [Vec2],
     pub dug: &'a [Vec2],
     pub ground: &'a dyn Fn(f32, f32) -> f32,
+    /// Whether the viewer has eyes on a place.
+    pub sees: &'a dyn Fn(f32, f32) -> bool,
 }
 
 /// Something of the city to draw: model, place, tint and whether it moves.
@@ -431,7 +436,7 @@ impl City {
             }
             let at = 3.0 + hash(i, salt + 2) * (way.len() as f32 * STEP - 8.0);
             let car = Car { paint: (hash(i, salt + 3) * PAINTS.len() as f32) as usize % PAINTS.len(), way: way.into(), at, speed: SPEED * 0.8, street, along, gates: VecDeque::new(), left: false, lamps: 1.0, held: 0.0, off: Vec2::ZERO, flat: 0.0, gone: false, turns: 0 };
-            if self.cars.iter().all(|c| c.middle().distance(car.middle()) > 45.0) {
+            if self.cars.iter().all(|c| c.middle().distance(car.middle()) > 70.0) {
                 self.cars.push(car);
             }
         }
@@ -600,7 +605,9 @@ impl City {
     pub fn pieces(&self, c: &Scene, fx: &mut Fx) -> Vec<Piece> {
         let mut out = Vec::new();
         self.lines(c, fx, &mut out);
-        for car in &self.cars {
+        // What moves is seen as units are, or it would look like an enemy in
+        // the fog of war; what stands for good is scenery.
+        for car in self.cars.iter().filter(|a| a.left && a.speed <= 0.0 || (c.sees)(a.middle().x, a.middle().y)) {
             let (mid, dir) = (car.middle(), car.way());
             let side = right(dir);
             let h = |p: Vec2| (c.ground)(p.x, p.y);
@@ -610,15 +617,14 @@ impl City {
             let y = z.cross(x).normalize();
             let x = y.cross(z);
             let at = Vec3::new(mid.x, (front + back) * 0.5, mid.y);
-            let (model, tint) = PAINTS[car.paint];
-            out.push(Piece { model, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint, moving: (car.speed / 3.0).min(1.0) });
+            out.push(Piece { model: CAR, base: Mat4::from_cols(x.extend(0.0), (y * (1.0 - 0.55 * car.flat)).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: PAINTS[car.paint], moving: (car.speed / 3.0).min(1.0) });
             if car.lamps > 0.0 {
                 let k = car.lamps;
                 for s in [-0.58, 0.58] {
                     fx.dot(at + z * 2.2 + y * 0.62 + x * s, [0.95 * k, 0.88 * k, 0.68 * k], 0.34);
                     fx.dot(at - z * 2.2 + y * 0.68 + x * s, [0.5 * k, 0.03 * k, 0.015 * k], 0.3);
                 }
-                let k = 0.6 * k;
+                let k = 0.4 * k;
                 let q = at + z * 7.2;
                 fx.now.push(Sprite { pos: [q.x, at.y, q.z, 4.0], col: [0.09 * k, 0.081 * k, 0.058 * k, 0.0], axis: [z.x * 5.4, 0.0, z.z * 5.4, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
             }
@@ -632,7 +638,8 @@ impl City {
             let x = Vec3::Y.cross(z).normalize();
             out.push(Piece { model: models[usize::from(!lit)], base: Mat4::from_cols(x.extend(0.0), z.cross(x).extend(0.0), z.extend(0.0), at.extend(1.0)), tint: [1.0; 3], moving });
         };
-        if let Some(t) = &self.tram {
+        let shown = |t: &&Shuttle| t.left && t.speed <= 0.0 || (c.sees)(t.middle().x, t.middle().y);
+        if let Some(t) = self.tram.as_ref().filter(shown) {
             let (p, d) = (t.middle(), t.lies(2.6));
             let h = |k: f32| (c.ground)(p.x + d.x * k, p.y + d.y * k);
             let (a, b) = (h(-2.6), h(2.6));
@@ -648,7 +655,11 @@ impl City {
                 fx.now.push(Sprite { pos: [q.x, at.y, q.z, 4.2], col: [0.05 * k, 0.045 * k, 0.032 * k, 0.0], axis: [front.x * 5.0, 0.0, front.z * 5.0, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
             }
         }
-        if let Some(t) = &self.ferry {
+        if self.ferry.is_some() {
+            let (s, along) = STAGE;
+            put(true, ["env:stage"; 2], Vec3::new(s.x, 0.0, s.y), Vec3::new(along.x, 0.0, along.y), 0.0);
+        }
+        if let Some(t) = self.ferry.as_ref().filter(shown) {
             let (p, d) = (t.middle(), t.lies(4.0));
             let z = Vec3::new(d.x, (c.time * 0.7).sin() * 0.006, d.y).normalize();
             let at = Vec3::new(p.x, 0.02 + (c.time * 0.9).sin() * 0.03, p.y);
@@ -656,8 +667,6 @@ impl City {
             fx.dot(at + Vec3::Y * 8.6, [1.0, 0.92, 0.74], 0.42);
             let front = if t.back { -z } else { z };
             fx.wake(at, front, 15.0, t.speed / FERRY * 0.6, c.dt);
-            let (s, along) = STAGE;
-            put(true, ["env:stage"; 2], Vec3::new(s.x, 0.0, s.y), Vec3::new(along.x, 0.0, along.y), 0.0);
         }
     }
 

@@ -1093,7 +1093,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let dug: Vec<glam::Vec2> = m.world.digs.list.iter().filter(|d| d.what == crate::digs::What::Trench).flat_map(|d| d.at.iter().map(|p| glam::Vec2::from(*p))).collect();
             let mut shots = m.world.shots.clone();
             shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
-            let scene = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z) };
+            let scene = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, ships: &ships, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z), sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32) };
             m.world.city.drive(&scene);
             for p in m.world.city.pieces(&scene, &mut m.world.fx) {
                 let Some(mi) = models.get(p.model) else { continue };
