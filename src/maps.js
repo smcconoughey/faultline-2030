@@ -766,7 +766,7 @@ export function buildMap(def, opts = {}) {
     markRect(l.x, l.z, l.w, l.d, l.rot, 4);
     /* four designs of each kind (seed % 4): not the one next door has */
     const next = [0, 0, 0, 0]; for (const c of M.civ) { const d = hyp(c.x - l.x, c.z - l.z); if (c.type === l.type && d < 45) next[c.seed % 4] += 1 / (d + 1); }
-    let seed = rng.int(0, 9996); for (let k = seed, i = 1; i < 4; i++) if (next[(k + i) % 4] < next[seed % 4]) seed = k + i;
+    let seed = Math.abs(Math.imul(Math.round(l.x * 8), 73856093) ^ Math.imul(Math.round(l.z * 8), 19349663)) % 9997; for (let k = seed, i = 1; i < 4; i++) if (next[(k + i) % 4] < next[seed % 4]) seed = k + i;
     M.civ.push({ ...l, seed, y: getH(l.x, l.z) });
   }
 

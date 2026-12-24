@@ -10,6 +10,8 @@ pub const NEAR: usize = 0;
 pub const FAR: usize = 1;
 pub const REFL: usize = 2;
 pub const MAIN: usize = 3;
+/// Silhouettes of units out of sight behind something.
+pub const VEIL: usize = 4;
 
 /// One instanced draw: index range, base vertex, instances.
 #[derive(Clone, Copy)]
@@ -23,7 +25,7 @@ pub struct Run {
 
 /// The runs of each pass.
 #[derive(Default)]
-pub struct Runs(pub [Vec<Run>; 4]);
+pub struct Runs(pub [Vec<Run>; 5]);
 
 impl Runs {
     pub fn clear(&mut self) {
@@ -152,10 +154,11 @@ impl Views {
 
 impl Views {
     /// How far, metres, a limb may be from its place in each pass unnoticed.
-    fn stray(&self, b: &Bounds) -> [f32; 4] {
+    fn stray(&self, b: &Bounds) -> [f32; 5] {
         let px = self.tol * (self.eye - b.c).length() / self.px;
-        let mut ok = [0.0; 4];
+        let mut ok = [0.0; 5];
         ok[MAIN] = px * 1.5;
+        ok[VEIL] = ok[MAIN];
         ok[NEAR] = (px * 1.5).max(self.texel[0]);
         ok[FAR] = self.texel[1] * 0.7;
         ok[REFL] = px * 3.0;
@@ -176,7 +179,7 @@ fn centre(m: &[[f32; 4]; 4], p: Vec3) -> Vec3 {
 /// Add an instance run of `part` to the passes in `mask`, at their levels.
 fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), start: u32, n: u32) {
     let far = if crate::meter::full() { 0 } else { 2 };
-    for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0)] {
+    for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0), (VEIL, lv.0)] {
         if mask & 1 << pass != 0 {
             let (first, count, base) = models.mesh(part, level);
             if count > 0 {
@@ -233,7 +236,10 @@ impl Memory {
             let s = scale_of(&d.inst.m);
             let b = Bounds { c: centre(&d.inst.m, ball), h: Vec3::ZERO, r: r * s };
             // Scaled away: a part that is off for now.
-            let mask = if s < 1e-5 { 0 } else { v.passes(&b, b.r * 2.0) };
+            let mut mask = if s < 1e-5 { 0 } else { v.passes(&b, b.r * 2.0) };
+            if d.veil() > 0.0 && mask & 1 << MAIN != 0 {
+                mask |= 1 << VEIL;
+            }
             if mask == 0 {
                 self.todo.push(Todo { mask, lv: (0, 0), b });
                 continue;
@@ -249,7 +255,7 @@ impl Memory {
             self.todo.push(Todo { mask, lv, b });
         }
         self.keys.clear();
-        let key = |part: u32, mask: u8, lv: (u8, u8), i: usize| u64::from(part) << 40 | u64::from(!mask & 15) << 36 | u64::from(lv.0) << 34 | u64::from(lv.1) << 32 | i as u64;
+        let key = |part: u32, mask: u8, lv: (u8, u8), i: usize| u64::from(part) << 41 | u64::from(!mask & 31) << 36 | u64::from(lv.0) << 34 | u64::from(lv.1) << 32 | i as u64;
         for i in 0..draws.len() {
             if let Some(f) = models.figure_at[draws[i].part as usize].filter(|_| !crate::meter::full()) {
                 let f = &models.figures[f as usize];
@@ -267,7 +273,7 @@ impl Memory {
             let k = (g[0] >> 32) as u32;
             let start = insts.len() as u32;
             insts.extend(g.iter().map(|&k| draws[k as u32 as usize].inst));
-            add(runs, models, k >> 8, !(k >> 4) as u8 & 15, ((k >> 2 & 3) as u8, (k & 3) as u8), start, g.len() as u32);
+            add(runs, models, k >> 9, !(k >> 4) as u8 & 31, ((k >> 2 & 3) as u8, (k & 3) as u8), start, g.len() as u32);
         }
     }
 
@@ -290,7 +296,7 @@ impl Memory {
         }
         let ok = v.stray(&self.todo[head].b);
         let mut same = 0;
-        for (pass, fits) in [(MAIN, mid == 2), (NEAR, near == 2), (FAR, true), (REFL, true)] {
+        for (pass, fits) in [(MAIN, mid == 2), (VEIL, mid == 2), (NEAR, near == 2), (FAR, true), (REFL, true)] {
             if fits && off <= ok[pass] {
                 same |= 1 << pass;
             }

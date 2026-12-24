@@ -122,17 +122,18 @@ for (const r of [...MAIN, ...SIDE]) for (const e of [0, 1]) {
   const m = midD(b.o, ...p), past = midD(b.o, p[0] + u[0], p[1] + u[1]) > m ? m : -m, back = r.w / 2 + past - b.o.w / 2 + 2;
   if (back > .2 && l > back + 6) r.pts[k] = [p[0] - u[0] * back, p[1] - u[1] * back].map(rnd);
 }
-/* then the corners and odd plots the rows left over, bar a few that stay squares */
+/* then the corners and odd plots the rows left over, bar a few that stay squares; each faces its nearest street */
 const inLot = (l, x, z, m) => { const c = Math.cos(l.rot), s = Math.sin(l.rot), dx = x - l.x, dz = z - l.z; return Math.abs(dx * c + dz * s) < l.w / 2 + m && Math.abs(dz * c - dx * s) < l.d / 2 + m; };
+const spread = l => { const c = Math.cos(l.rot), s = Math.sin(l.rot); return [-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => { const u = a * l.w / 2, v = b * l.d / 2; return [l.x + u * c - v * s, l.z + u * s + v * c]; })); };
 const SQUARES = [];
-for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }, { g: SOMA, u: [-240, -156], v: [-6, 60], mix: LOFTS }]) {
-  for (let v = D.v[0] + 5; v < D.v[1]; v += 3) for (let u = D.u[0] + 5; u < D.u[1]; u += 3) {
-    const [x, z] = D.g(u, v); if (D.ok && !D.ok(x, z) || !open(x, z) || !inland(x, z) || roadD(x, z) < 6) continue;
-    for (const type of [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'house2', ...(rng() < .3 ? ['shop'] : [])]) {
-      const [w, d] = SIZE[type], c = corners(D.g, u, v, w, d), near = [...LOTS, ...SQUARES].filter(l => Math.hypot(l.x - x, l.z - z) < 22), me = { x, z, rot: D.g.rot, w, d };
-      if (c.some(p => roadD(p[0], p[1]) < 1.6 || !inland(p[0], p[1]) || near.some(l => inLot(l, p[0], p[1], .9))) || near.some(l => [-1, 0, 1].some(a => [-1, 0, 1].some(b => { const k = Math.cos(l.rot), s = Math.sin(l.rot), lu = a * l.w / 2, lv = b * l.d / 2; return inLot(me, l.x + lu * k - lv * s, l.z + lu * s + lv * k, .9); })))) continue;
-      (rng() < .22 ? SQUARES : LOTS).push({ ...me, type }); break;
-    }
+for (const D of [...DISTRICTS.filter(D => D.fill >= .78), { g: SOMA, u: [-104, 90], v: [93, 200], mix: LOFTS }, { g: SOMA, u: [-240, -156], v: [-6, 60], mix: LOFTS }]) {
+  for (let v = D.v[0] + 5; v < D.v[1]; v += 2) for (let u = D.u[0] + 5; u < D.u[1]; u += 2) {
+    const [x, z] = D.g(u, v); if (D.ok && !D.ok(x, z) || !open(x, z) || !inland(x, z) || roadD(x, z) < 5) continue;
+    const near = [...LOTS, ...SQUARES].filter(l => Math.hypot(l.x - x, l.z - z) < 22); if (near.some(l => inLot(l, x, z, 4.5))) continue;
+    const streets = [0, 1, 2, 3].map(t => D.g.rot + t * Math.PI / 2).map(rot => [rot, roadD(x - Math.sin(rot) * 8, z + Math.cos(rot) * 8)]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
+    const me = [D.mix[Math.floor(rng() * D.mix.length) % D.mix.length], 'flats', 'house2', ...(rng() < .3 ? ['shop'] : [])].flatMap(type => streets.slice(0, 2).map(rot => ({ x, z, rot, type, w: SIZE[type][0], d: SIZE[type][1] })))
+      .find(l => { const c = spread(l); return c.every(p => roadD(p[0], p[1]) >= 1.6 && inland(p[0], p[1]) && !near.some(o => inLot(o, p[0], p[1], .9))) && !near.some(o => spread(o).some(p => inLot(l, p[0], p[1], .9))); });
+    if (me) (rng() < .12 ? SQUARES : LOTS).push(me);
   }
 }
 /* the ones everybody knows, set where they stand */
@@ -146,10 +147,11 @@ const YARDS = PORTS.flatMap(P => {
   let gate = null;
   for (const r of [...MAIN, ...SIDE]) for (let i = 1; i < r.pts.length; i++) { const [a, b] = [r.pts[i - 1], r.pts[i]], l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = Math.max(0, Math.min(1, ((P[0] - a[0]) * (b[0] - a[0]) + (P[1] - a[1]) * (b[1] - a[1])) / l2)), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d = Math.hypot(q[0] - P[0], q[1] - P[1]); if (!gate || d < gate.d) gate = { q, d }; }
   const out = [];
-  for (let k = 0; k < 48; k++) {
-    const a = (k % 24) * 15 * RAD, m = k < 24 ? 18 : 22, dx = Math.round(Math.sin(a) * m), dz = Math.round(Math.cos(a) * m);
-    const x = P[0] + dx, z = P[1] + dz, dry = [[0, 0], [9, 0], [-9, 0], [0, 8], [0, -8], [7, 6], [-7, 6], [7, -6], [-7, -6]].every(o => inland(x + o[0], z + o[1]));
-    if (out.length > 1 || !dry || Math.abs(dx) < 15 && Math.abs(dz) < 13 || !awayFrom(STARTS, x, z, 44) || roadD(x, z) < 8 || segD(x, z, P, gate.q) < 10 || out.some(l => Math.hypot(l.x - x, l.z - z) < 18)) continue;
+  /* a tight quay gets a second look with less room to spare */
+  for (let k = 0; k < 120 && (k < 48 || !out.length); k++) {
+    const w = k < 48 ? 9 : 6.5, a = ((k < 48 ? k : k + 12) % 24) * 15 * RAD, m = k < 24 ? 18 : k < 48 ? 22 : 10 + Math.floor(k / 24) * 2, dx = Math.round(Math.sin(a) * m), dz = Math.round(Math.cos(a) * m);
+    const x = P[0] + dx, z = P[1] + dz, dry = [[0, 0], [w, 0], [-w, 0], [0, w - 1], [0, 1 - w], [w - 2, w - 3], [2 - w, w - 3], [w - 2, 3 - w], [2 - w, 3 - w]].every(o => inland(x + o[0], z + o[1]));
+    if (out.length > 1 || !dry || Math.abs(dx) < 15 && Math.abs(dz) < 13 || !awayFrom(STARTS, x, z, 44) || roadD(x, z) < w - 1 || segD(x, z, P, gate.q) < w + 1 || out.some(l => Math.hypot(l.x - x, l.z - z) < 18)) continue;
     out.push({ x, z, rot: 0, type: 'containers', w: 12, d: 9, quay: true });
   }
   return out;
