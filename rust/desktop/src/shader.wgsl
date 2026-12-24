@@ -1401,6 +1401,14 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
       way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
     }
   }
+  if (g.fine.y > 0.0) {
+    // Street lamps light smoke too, up to about their own height.
+    let q = clamp(ctr.xz * g.misc.y + 0.5, vec2(g.misc.y), vec2(1.0 - g.misc.y)) * vec2(0.5, 1.0);
+    let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
+    let e = textureSampleLevel(t_drift, s_clamp, q, 0.0).rgb * (exp(-max(ctr.y - d.w - 4.5, 0.0) * 0.32) * g.fine.y * 0.55);
+    acc += e;
+    way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g);
+  }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
   o.glow = acc * min(1.0, 6.0 / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
@@ -1440,9 +1448,10 @@ fn cloud_lit(i: FxV, alb: vec3<f32>, m: f32, d: vec2<f32>, a: f32) -> vec3<f32> 
   let fire = clamp(m * 0.8 + 1.2 * dot(d, i.glow_b.xy) + 0.25 * a * i.glow_b.z, 0.0, 1.5);
   // Thin rims against the sun shine through.
   let rim = pow(max(-i.sun_b.z, 0.0), 2.0) * (1.0 - a) * 1.2;
+  // After dark smoke is a dark shape, seen by the fires and lamps round it.
   return alb * (g.sun_col.rgb * ((sun + rim) * i.lit_sh * 1.15)
     + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.62 + 0.38 * d.y) * (0.5 + 0.7 * m)
-    + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35) / PI
+    + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35) * ((1.0 - g.fine.y * 0.5) / PI)
     + (alb * 0.75 + vec3(0.03)) * i.glow * (fire * 0.55);
 }
 
@@ -1659,14 +1668,11 @@ const FAN = 0.3;
     return i.col * a;
   }
   if (i.kind > 21.5) {
-    // Two headlights, running together further out.
+    // Two headlights as one soft pool, wider further out.
     let y = i.uv.y * 0.5 + 0.5;
-    let x = abs(i.uv.x);
-    let wide = mix(0.16, 0.62, y);
-    let e = (x - mix(0.26, 0.2, y)) / wide;
-    let b = exp(-e * e * 2.6) * smoothstep(0.0, 0.1, y) * (1.0 - smoothstep(0.25, 1.0, y)) / (0.45 + 2.2 * y);
-    let grit = 0.8 + 0.4 * textureSampleLevel(t_noise, s_rep, i.uv * 0.31 + seed, 0.0).r;
-    return vec4(i.col.rgb * b * grit * (1.0 - smoothstep(0.8, 1.0, x)) * i.fog_k, 0.0);
+    let e = i.uv.x / mix(0.34, 0.6, y);
+    let b = exp(-e * e * 2.4) * smoothstep(0.0, 0.3, y) * (1.0 - smoothstep(0.35, 1.0, y)) * (1.0 - smoothstep(0.75, 1.0, abs(i.uv.x)));
+    return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 20.5) {
     return rotor_disc(i);

@@ -1903,7 +1903,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     };
     let group = make_group("battlefield", &res.uniform);
     let refl_group = make_group("battlefield refl", &res.refl_uniform);
-    let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, &res.fx_books.view]);
+    let fx = |uni: &wgpu::Buffer| crate::books::group(device, &res.fx_layout, uni, [&res.s_rep, &res.s_clamp, &res.s_cmp], [&res.noise.view, fow, &res.shadow_view, &htex.view, night_view.as_ref().unwrap_or(&res.drift.2), &res.fx_books.view]);
     let (fx_group, refl_fx_group) = (fx(&res.uniform), fx(&res.refl_uniform));
     let (mut sc, mut meta, mut trees) = scenery(&w, &look, &land);
     beyond(id, &w, &look, &mut sc);
