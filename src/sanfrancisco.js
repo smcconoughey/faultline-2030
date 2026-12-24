@@ -146,10 +146,11 @@ const YARDS = PORTS.flatMap(P => {
   let gate = null;
   for (const r of [...MAIN, ...SIDE]) for (let i = 1; i < r.pts.length; i++) { const [a, b] = [r.pts[i - 1], r.pts[i]], l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = Math.max(0, Math.min(1, ((P[0] - a[0]) * (b[0] - a[0]) + (P[1] - a[1]) * (b[1] - a[1])) / l2)), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d = Math.hypot(q[0] - P[0], q[1] - P[1]); if (!gate || d < gate.d) gate = { q, d }; }
   const out = [];
-  for (let k = 0; k < 48; k++) {
-    const a = (k % 24) * 15 * RAD, m = k < 24 ? 18 : 22, dx = Math.round(Math.sin(a) * m), dz = Math.round(Math.cos(a) * m);
-    const x = P[0] + dx, z = P[1] + dz, dry = [[0, 0], [9, 0], [-9, 0], [0, 8], [0, -8], [7, 6], [-7, 6], [7, -6], [-7, -6]].every(o => inland(x + o[0], z + o[1]));
-    if (out.length > 1 || !dry || Math.abs(dx) < 15 && Math.abs(dz) < 13 || !awayFrom(STARTS, x, z, 44) || roadD(x, z) < 8 || segD(x, z, P, gate.q) < 10 || out.some(l => Math.hypot(l.x - x, l.z - z) < 18)) continue;
+  /* a tight quay gets a second look with less room to spare */
+  for (let k = 0; k < 120 && (k < 48 || !out.length); k++) {
+    const w = k < 48 ? 9 : 6.5, a = ((k < 48 ? k : k + 12) % 24) * 15 * RAD, m = k < 24 ? 18 : k < 48 ? 22 : 10 + Math.floor(k / 24) * 2, dx = Math.round(Math.sin(a) * m), dz = Math.round(Math.cos(a) * m);
+    const x = P[0] + dx, z = P[1] + dz, dry = [[0, 0], [w, 0], [-w, 0], [0, w - 1], [0, 1 - w], [w - 2, w - 3], [2 - w, w - 3], [w - 2, 3 - w], [2 - w, 3 - w]].every(o => inland(x + o[0], z + o[1]));
+    if (out.length > 1 || !dry || Math.abs(dx) < 15 && Math.abs(dz) < 13 || !awayFrom(STARTS, x, z, 44) || roadD(x, z) < w - 1 || segD(x, z, P, gate.q) < w + 1 || out.some(l => Math.hypot(l.x - x, l.z - z) < 18)) continue;
     out.push({ x, z, rot: 0, type: 'containers', w: 12, d: 9, quay: true });
   }
   return out;
