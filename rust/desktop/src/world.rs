@@ -1974,7 +1974,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     // Over a trench a burnt patch would span the slot like a sheet.
     let digs = m.world.digs.clone();
-    sprites.retain(|s| !(s.burnt_ground() && digs.trench_at((s.pos[0], s.pos[2]), 2.4)));
+    // The tiles of one patch lie next to each other and share its middle.
+    let mut last = ((f32::NAN, f32::NAN), false);
+    sprites.retain(|s| {
+        if !s.burnt_ground() {
+            return true;
+        }
+        let p = (s.pos[0], s.pos[2]);
+        if p != last.0 {
+            last = (p, digs.trench_at(p, 2.4));
+        }
+        !last.1
+    });
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         // Over the marks on the ground, under smoke and fire.
