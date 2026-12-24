@@ -148,6 +148,9 @@ pub struct BotMemory {
     /// Fleet value when the last naval sortie sailed.
     #[serde(default)]
     pub navy_launch: f64,
+    /// Money laid aside for the next ship, on maps that are largely sea.
+    #[serde(default)]
+    pub keel: i32,
     /// Landing craft being loaded or on its way.
     #[serde(default)]
     pub landing: Option<Landing>,
@@ -1308,17 +1311,18 @@ impl Game {
             14.min(4 + (t / 100.0) as usize)
         };
         let want_cash = a.save.max(a.rsave);
+        let calm = (!hot || bulk >= 14) && bulk >= army_floor;
         // A missing factory or barracks is saved for even with a thin army:
         // otherwise the money all goes into units that die and it never comes.
         let reserve = if want_cash > 0
-            && ((!hot || bulk >= 14) && bulk >= army_floor || a.save_core && bulk >= 4)
+            && (calm || a.save_core && bulk >= 4)
         {
             want_cash
         } else if sites.is_empty() {
             200
         } else {
             0
-        };
+        } + if calm { a.keel } else { 0 };
         if sharp {
             self.bot_watch(team, a);
         }

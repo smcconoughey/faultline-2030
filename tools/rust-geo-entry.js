@@ -190,7 +190,7 @@ export function exportModels() {
   return { bytes: w.out(), count: list.length, tris };
 }
 
-const CIV = new Map();
+export const CIV = new Map();
 export function exportMaps(only = '') {
   const out = [];
   for (const def of MAPS.filter(m => !only || m.id === only)) {
