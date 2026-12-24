@@ -306,7 +306,7 @@ struct Live {
     dug: crate::digs::Paint,
     land: wgpu::TextureView,
     /// Which scenery instances are small growth, cleared from built ground.
-    growth: std::ops::Range<usize>,
+    growth: Vec<usize>,
     /// Heights as drawn (eased to the rim at the edge), v x v.
     hts: Vec<f32>,
     /// The same on the terrain mesh's own grid, before digging.
@@ -1230,7 +1230,15 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     for (_, list) in w.clutter.iter().filter(|(k, _)| k.starts_with("dry")) {
         for p in list.iter().filter(|p| open(p)) {
             let at = out.len();
-            place(&mut out, if winter { "env:grass_tall" } else { "env:grass_patch" }, p, if winter { 0.6 } else { 0.8 }, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+            if winter {
+                // Grass lies under the snow; a few seedling firs look out.
+                if crate::dressing::hash(p.x, p.z, 836) < 0.5 {
+                    let q = assets3d::Place { s: p.s * 0.24, ..*p };
+                    place(&mut out, "tree:snowpine3", &q, 1.1, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
+                }
+                continue;
+            }
+            place(&mut out, "env:grass_patch", p, 0.8, -0.04, [1.0, 1.0, 1.0, 1.0], 0.0);
             out[at..].iter_mut().for_each(|d| d.inst.dust = crate::flora::tuft(look, land.ground(w, p.x, p.z), p.x, p.z));
         }
     }
@@ -1836,6 +1844,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     // Sort by part and place, keeping each instance's meta beside it.
     let mut order: Vec<usize> = (0..sc.len()).collect();
     order.sort_by_key(|&i| cull::patch_key(sc[i].part, &sc[i].inst.m));
+    let growth: Vec<usize> = (0..order.len()).filter(|&k| growth.contains(&order[k])).collect();
     let parts: Vec<u32> = order.iter().map(|&i| sc[i].part).collect();
     let mut insts: Vec<Inst> = order.iter().map(|&i| sc[i].inst).collect();
     let metas: Vec<crate::ground::Meta> = order.iter().map(|&i| meta[i]).collect();
@@ -2078,7 +2087,7 @@ fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
         wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
     );
     let mut gone = Vec::new();
-    for k in live.growth.clone() {
+    for &k in &live.growth {
         let m = &mut live.insts[k].m;
         let (x, z) = (m[3][0], m[3][2]);
         if m[3][3] != 0.0 && x > area[0] && x < area[2] && z > area[1] && z < area[3] && plan.covers(x, z) {
@@ -2113,7 +2122,7 @@ fn dig_up(map: &mut MapRes, queue: &wgpu::Queue, digs: &crate::digs::Digs) {
         let hts = lifted(&live.dug, &live.fine, rows.start.saturating_sub(1)..(rows.end + 1).min(sv), sv, w.half);
         let at = (rows.start * sv * std::mem::size_of::<TerrVertex>()) as u64;
         queue.write_buffer(&map.terrain.0, at, bytemuck::cast_slice(&terrain_verts_grid(&hts, rows, sv, w.half, scs)));
-        for k in live.growth.clone() {
+        for &k in &live.growth {
             let m = &mut live.insts[k].m;
             let (x, z) = (m[3][0], m[3][2]);
             if m[3][3] != 0.0 && x > a[0] && x < a[2] && z > a[1] && z < a[3] && live.dug.bare(x, z) {

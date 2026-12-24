@@ -760,10 +760,14 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
     }
 
     // =========================================================================
-    // 4. WILD SHRUBS, NATURAL GROVE SAPLINGS & COASTAL PALMS (non-winter)
+    // 4. WILD SHRUBS, NATURAL GROVE SAPLINGS & COASTAL PALMS
     // =========================================================================
-    if biome != "winter" {
-        let bid = if biome == "desert" { "env:desert_bush" } else { "env:bush" };
+    {
+        let bid = match biome {
+            "desert" => "env:desert_bush",
+            "winter" => "tree:dead",
+            _ => "env:bush",
+        };
         let step = if low { 7.4f32 } else { 4.8f32 };
         let n = (w.half * 2.0 / step) as i32;
         for iz in 0..n {
@@ -774,6 +778,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 // Copses with open ground between them, not an even scatter.
                 let p = match biome {
                     "desert" => 0.3 * sstep(0.26, 0.70, thicket),
+                    "winter" => 0.02 + 0.62 * sstep(0.55, 0.68, thicket),
                     "tropical" => 0.05 + 0.72 * sstep(0.48, 0.66, thicket),
                     _ => 0.02 + 0.74 * sstep(0.54, 0.68, thicket),
                 };
@@ -807,6 +812,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 // Natural scattered park/countryside saplings & coastal palms!
                 let tree_thresh = match biome {
                     "desert" => 1.1,
+                    "winter" if copse => 0.24,
                     _ if copse => 0.52,
                     "tropical" => 0.9,
                     _ => 0.95,
@@ -829,7 +835,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                         continue;
                     }
                 }
-                let s = 0.78 + hash(gx, gz, 606) * 0.80;
+                // Young spruce stand on the snow; the rest is bare brushwood.
+                let s = if biome == "winter" { 0.22 + hash(gx, gz, 606) * 0.2 } else { 0.78 + hash(gx, gz, 606) * 0.80 };
                 let v = 0.86 + hash(gx, gz, 607) * 0.28;
                 let id = if matches!(biome, "tropical" | "temperate") && r > 0.66 {
                     "env:fern_cluster"
@@ -866,7 +873,6 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                 &["env:grass_patch", "env:desert_bush"],
                 &["env:grass_patch"],
             ),
-            "winter" => (&["env:grass_tall"], &["env:grass_tall"]),
             "tropical" => (
                 &["env:grass_patch", "env:fern_cluster", "env:grass_patch"],
                 &["env:grass_patch"],
@@ -882,7 +888,7 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         };
         let step = if low { 3.0f32 } else { 2.05f32 };
         let boost = match biome {
-            "winter" => 0.85,
+            "winter" => 0.0,
             "desert" => 1.4,
             _ => 1.75,
         };
