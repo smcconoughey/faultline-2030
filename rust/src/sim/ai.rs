@@ -907,6 +907,16 @@ impl Game {
             }
         }
 
+        // Mending under fire can go on forever: a builder at it is free for better.
+        let mending: Vec<EntityId> = builders
+            .iter()
+            .filter(|b| {
+                matches!(b.order, Order::Build { target } if self.entities.get(&target).is_some_and(|s| {
+                    s.construction.is_none() && abilities::under_fire(s, self.tick)
+                }))
+            })
+            .map(|b| b.id)
+            .collect();
         // Construction: put idle builders on unfinished sites first.
         let working = |s: &Seen| {
             builders
@@ -919,7 +929,8 @@ impl Game {
                 continue;
             }
             if let Some(b) = builders.iter().find(|b| {
-                !assigned.contains(&b.id) && matches!(b.order, Order::Idle | Order::Move { .. })
+                !assigned.contains(&b.id)
+                    && (matches!(b.order, Order::Idle | Order::Move { .. }) || mending.contains(&b.id))
             }) {
                 assigned.push(b.id);
                 let _ = self.command(
@@ -934,7 +945,7 @@ impl Game {
         let idle: Vec<&Seen> = builders
             .iter()
             .copied()
-            .filter(|b| b.idle() && !assigned.contains(&b.id))
+            .filter(|b| (b.idle() || mending.contains(&b.id)) && !assigned.contains(&b.id))
             .collect();
         a.save = 0;
         a.save_core = false;
@@ -1191,7 +1202,7 @@ impl Game {
                     }
                 }
             }
-        } else if let Some(builder) = idle.first() {
+        } else if let Some(builder) = idle.iter().find(|b| b.idle()) {
             if let Some(b) = buildings
                 .iter()
                 .find(|b| b.done && b.hp * 10 < b.max_hp * 6 && !working(b))
