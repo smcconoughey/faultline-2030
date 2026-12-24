@@ -266,6 +266,10 @@ pub struct Fx {
     later: Vec<(f32, Cue)>,
     /// Drawn this frame only: what aircraft trail behind them.
     pub now: Vec<Sprite>,
+    /// Headlights this frame: middle of the pool, way, vehicle's radius, strength.
+    beams: Vec<(Vec3, Vec3, f32, f32)>,
+    /// The map is set after dark.
+    pub night: bool,
     seed: std::cell::Cell<u32>,
     count: u64,
     time: f32,
@@ -975,6 +979,15 @@ impl Fx {
             return;
         }
         let across = Vec3::new(fwd.z, 0.0, -fwd.x);
+        if self.night {
+            // The city catches the two arms of the wake.
+            for side in [-1.0, 1.0] {
+                let way = (across * side * 0.32 - fwd).normalize() * len * 1.7;
+                let q = p + across * side * len * 0.12 - fwd * len * 0.5 + way * 0.5 + Vec3::Y * 0.1;
+                let k = 0.07 * speed.min(1.0);
+                self.now.push(Sprite { pos: [q.x, q.y, q.z, len * 0.1], col: [0.9 * k, k, 1.15 * k, 0.0], axis: [-way.x, 0.0, -way.z, 2.0], side: [0.0, 0.0, 1.0, 0.0] });
+            }
+        }
         if self.rnd(0.0, 1.0) < dt * 9.0 * speed {
             let at = p - fwd * len * 0.95 + across * self.rnd(-0.1, 0.1) * len + Vec3::Y * 0.12;
             let l = self.rnd(1.8, 2.6);
@@ -1104,11 +1117,23 @@ impl Fx {
         }
     }
 
-    /// Headlights on the ground ahead of a vehicle, for this frame.
+    /// Headlights of a vehicle whose nose is at `nose`; `k` how bright.
     pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
-        let reach = 3.6 + r * 1.3;
-        let p = nose + fwd * reach;
-        self.now.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.13 * k, 0.11 * k, 0.075 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+        self.beams.push((nose + fwd * (3.6 + r * 1.3), fwd, r, k));
+    }
+    /// Their pools on the ground. Where many stand together each gives less,
+    /// so a column lights its street like a few would.
+    fn pools(&self, out: &mut Vec<Sprite>) {
+        for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
+            let near: f32 = self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum();
+            let (k, reach) = (k / (1.0 + near * 1.3), 3.6 + r * 1.3);
+            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.13 * k, 0.11 * k, 0.075 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+        }
+    }
+    /// A small steady light, never less than a pixel or two across.
+    pub fn dot(&mut self, p: Vec3, c: [f32; 3], s: f32) {
+        let s = s * ((p - self.eye).length() / 105.0).max(1.0);
+        self.now.push(Sprite { pos: [p.x, p.y, p.z, s], col: [c[0], c[1], c[2], 0.0], axis: [0.0, 0.0, 0.0, 1.0], side: [0.0, 0.0, 0.0, 0.0] });
     }
 
     /// A landed supply crate: flare smoke and a pulsing light column.
@@ -1255,6 +1280,7 @@ impl Fx {
     pub fn watch(&mut self, camera: &crate::view3d::Camera) {
         (self.eye, self.view) = (camera.eye(), camera.view_proj);
         self.now.clear();
+        self.beams.clear();
     }
 
     /// Advance everything by `dt`; `ground` gives the height of the surface under a point.
@@ -1507,14 +1533,14 @@ impl Fx {
     /// burning wrecks, and bright tracers: `( [x, y, z, radius], [r, g, b, intensity] )`.
     pub fn lights(&self, vis: impl Fn(f32, f32) -> bool, time: f32) -> Vec<([f32; 4], [f32; 4])> {
         let mut out: Vec<([f32; 4], [f32; 4])> = Vec::with_capacity(32);
-        let push_merge = |out: &mut Vec<([f32; 4], [f32; 4])>, pos: Vec3, rad: f32, col: [f32; 3], intensity: f32, max_n: usize| {
+        let push_merge = |out: &mut Vec<([f32; 4], [f32; 4])>, pos: Vec3, rad: f32, col: [f32; 3], intensity: f32| {
             if intensity < 0.08 {
                 return;
             }
             // Merge nearby overlapping fireballs/flashes so one blast doesn't consume all light slots.
             for (lp, lc) in out.iter_mut() {
                 let d2 = (lp[0] - pos.x).powi(2) + (lp[1] - pos.y).powi(2) + (lp[2] - pos.z).powi(2);
-                if d2 < 9.0 {
+                if d2 < if self.night { 20.0 } else { 9.0 } {
                     lp[3] = lp[3].max(rad);
                     lc[0] = (lc[0] + col[0] * intensity * 0.35).min(20.0);
                     lc[1] = (lc[1] + col[1] * intensity * 0.35).min(11.0);
@@ -1523,7 +1549,7 @@ impl Fx {
                     return;
                 }
             }
-            if out.len() < max_n {
+            if out.len() < 160 {
                 out.push((
                     [pos.x, pos.y, pos.z, rad],
                     [col[0] * intensity, col[1] * intensity, col[2] * intensity, intensity],
@@ -1540,7 +1566,7 @@ impl Fx {
             let size = p.s1;
             let (up, k) = if p.kind == Kind::Blast { (0.35, 18.0) } else { (0.0, 13.0) };
             let fade = (1.0 - t * 1.15).max(0.0).powi(2);
-            push_merge(&mut out, p.p + Vec3::Y * size * up + p.v * if p.kind == Kind::Jet { 0.5 } else { 0.0 }, (size * 3.4 + 7.0).clamp(9.0, 44.0), [1.0, 0.42, 0.1], k * fade * (size * 0.22).clamp(0.25, 1.0), 32);
+            push_merge(&mut out, p.p + Vec3::Y * size * up + p.v * if p.kind == Kind::Jet { 0.5 } else { 0.0 }, (size * 3.4 + 7.0).clamp(9.0, 44.0), [1.0, 0.42, 0.1], k * fade * (size * 0.22).clamp(0.25, 1.0));
         }
 
         // Fires: warm flickering amber light onto snow, roads & hulls.
@@ -1548,13 +1574,13 @@ impl Fx {
         for (idx, w) in self.wrecks.iter().enumerate() {
             if w.age < 26.0 && vis(w.p.x, w.p.z) {
                 let fade = (1.0 - ((w.age - 16.0) / 10.0).max(0.0)).clamp(0.0, 1.0);
-                push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], 10.5 * fade * flick(idx), 32);
+                push_merge(&mut out, w.p + Vec3::Y * (1.4 + w.fall), 19.0 * (0.78 + 0.22 * fade), [1.0, 0.34, 0.05], 10.5 * fade * flick(idx));
             }
         }
         for (idx, b) in self.burns.iter().enumerate() {
             let k = b.level() * b.fire;
             if k > 0.05 && vis(b.p.x, b.p.z) {
-                push_merge(&mut out, b.p + Vec3::Y * b.r * 0.8, 10.0 + b.r * 4.0, [1.0, 0.34, 0.05], 10.0 * k * flick(idx + 7), 32);
+                push_merge(&mut out, b.p + Vec3::Y * b.r * 0.8, 10.0 + b.r * 4.0, [1.0, 0.34, 0.05], 10.0 * k * flick(idx + 7));
             }
         }
 
@@ -1568,7 +1594,7 @@ impl Fx {
             match p.kind {
                 Kind::Disc if p.add => {
                     let fade = (1.0 - t) * (1.0 - t);
-                    push_merge(&mut out, p.p + Vec3::Y * 1.6, (size * 4.2).clamp(16.0, 40.0), [1.0, 0.38, 0.07], 16.5 * fade * p.a, 32);
+                    push_merge(&mut out, p.p + Vec3::Y * 1.6, (size * 4.2).clamp(16.0, 40.0), [1.0, 0.38, 0.07], 16.5 * fade * p.a);
                 }
                 Kind::Glow => {
                     let fade = (1.0 - t) * (1.0 - t);
@@ -1577,24 +1603,33 @@ impl Fx {
                         let lum = p.c[0].max(p.c[1]).max(p.c[2]).max(0.1);
                         let col = [p.c[0] / lum, (p.c[1] / lum) * 0.68, (p.c[2] / lum) * 0.35];
                         let strength = (size * 4.6 + 4.2).min(14.5) * fade * p.a;
-                        push_merge(&mut out, p.p + Vec3::Y * 1.0, rad, col, strength, 32);
+                        push_merge(&mut out, p.p + Vec3::Y * 1.0, rad, col, strength);
                     }
                 }
                 Kind::Streak if size >= 0.08 => {
                     let fade = 1.0 - t;
                     if fade > 0.20 {
-                        push_merge(&mut out, p.p + Vec3::Y * 0.5, 11.5, [1.0, 0.48, 0.12], 5.2 * fade * p.a, 28);
+                        push_merge(&mut out, p.p + Vec3::Y * 0.5, 11.5, [1.0, 0.48, 0.12], 5.2 * fade * p.a);
                     }
                 }
                 _ => {}
             }
         }
-        // Rocket motors.
+        // Rocket motors, and after dark the glow of a shell on its way.
         for s in &self.shots {
             use DamageKind as D;
-            if s.t > 0.0 && matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
-                push_merge(&mut out, s.at(s.t), 12.0, [1.0, 0.5, 0.16], 6.5, 30);
+            if self.night && s.t > 0.0 && matches!(s.v.kind, D::Cannon | D::Arty | D::Autocannon) && s.seen && !(s.v.dark && s.dur - s.t > 0.5) {
+                push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
             }
+            if s.t > 0.0 && matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
+                push_merge(&mut out, s.at(s.t), 12.0, [1.0, 0.5, 0.16], 6.5);
+            }
+        }
+        // The shader takes 32: the strongest, where there are more.
+        if out.len() > 32 {
+            let k = |l: &([f32; 4], [f32; 4])| l.1[3] * l.0[3];
+            out.sort_by(|a, b| k(b).total_cmp(&k(a)));
+            out.truncate(32);
         }
         out
     }
@@ -1646,6 +1681,7 @@ impl Fx {
                 self.blaze(&mut out, b.p, b.r, h, b.fire * k, b.smoke * k, b.seed);
             }
         }
+        self.pools(&mut out);
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
         // Marks and dust on the ground go under everything else.
         let row = self.view.row(3);
