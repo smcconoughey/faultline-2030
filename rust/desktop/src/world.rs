@@ -2073,8 +2073,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     // Weapon reach of the selected units (and a hovered enemy), drawn over
     // the ground: a unit on a hill reaches further downhill, so the ring
-    // bulges toward lower ground and turns gold where it does. A group shows
-    // the one outline of everything it can reach; none while aiming.
+    // bulges toward lower ground and turns gold where it does. A few together
+    // show the one outline of what they can reach; a crowd none, only the one
+    // under the pointer; none while aiming.
     let aiming = !matches!(m.mode, None | Some(Mode::AttackMove | Mode::FireAt | Mode::Place { .. }));
     if !aiming {
         struct Reach {
@@ -2088,7 +2089,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let turn = |i: usize| i as f32 / N as f32 * std::f32::consts::TAU;
         let mut all: Vec<Reach> = Vec::new();
         let mut best: Option<(f32, Pos2)> = None;
-        for id in sel.iter().copied().chain(hover.filter(|h| !sel.contains(h))) {
+        for id in sel.iter().copied().filter(|_| !crowd).chain(hover.filter(|h| crowd || !sel.contains(h))) {
             let Some(e) = g.entities.get(&id) else { continue };
             if all.len() >= 40
                 || e.kind != EntityKind::Unit
@@ -2135,8 +2136,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let (x, z) = (a.at.0 + c * r, a.at.1 + s * r);
             all.iter().enumerate().any(|(j, b)| {
                 let (dx, dz) = (x - b.at.0, z - b.at.1);
-                let t = (dz.atan2(dx).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * N as f32).round() as usize % N;
-                j != k && b.own == a.own && dx.hypot(dz) < b.rim[t].0 - 0.05
+                let t = dz.atan2(dx).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * N as f32;
+                let (r0, r1) = (b.rim[t as usize % N].0, b.rim[(t as usize + 1) % N].0);
+                j != k && b.own == a.own && dx.hypot(dz) < r0 + (r1 - r0) * t.fract() - 0.05
             })
         };
         for (k, a) in all.iter().enumerate() {
