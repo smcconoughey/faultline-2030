@@ -1868,12 +1868,14 @@ const FAN = 0.3;
     let rays = textureSampleLevel(t_noise, s_rep, e * (0.62 + r * 0.05) + vec2(seed * 3.1, seed * 1.7), 0.0).g;
     let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
     let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
-    let soot = smoothstep(1.0, 0.20, rr);
+    // Where a fire went over it there is no crater, only ground burnt black.
+    let burnt = i.fxm.z;
+    let soot = smoothstep(1.0, mix(0.20, 0.62, burnt), rr);
     // Never a true circle: thrown further one way than another.
     let lob = textureSampleLevel(t_noise, s_rep, e * 0.21 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
     let rl = r * mix(0.66, 1.45, lob);
-    let pit = 1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18);
-    let lip = smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
+    let pit = (1.0 - burnt) * (1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18));
+    let lip = (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
     let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r);
     if (a < 0.005) {
       discard;
@@ -1889,8 +1891,8 @@ const FAN = 0.3;
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
-    let fresh = 1.0 - smoothstep(0.0, 0.018, age);
-    lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * smoothstep(0.34, 0.1, rl)) * 0.3;
+    let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
+    lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * mix(smoothstep(0.34, 0.1, rl), smoothstep(0.85, 0.4, rr), burnt)) * 0.3;
     return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
 

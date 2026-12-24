@@ -2123,7 +2123,9 @@ impl Strikes {
                 k.shock(p, r, 0.6, 0.6);
                 k.dome(p, r, 0.42, 0.5);
                 k.haze(p, r, 3);
-                k.scorch(p, r * 0.95);
+                if !k.wet {
+                    k.fx.charred(p, r * 2.1, 600.0);
+                }
                 k.sparks(p, r, 20, [1.0, 0.7, 0.3]);
                 self.left.push(Left { at: Vec2::new(p.x, p.z), r: r * 0.75, till: now + 12.0, own: s.own });
                 for (i, f) in [0.12, 0.42, 0.74].into_iter().enumerate() {
