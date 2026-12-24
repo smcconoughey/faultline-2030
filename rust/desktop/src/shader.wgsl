@@ -1523,7 +1523,8 @@ fn rolling(t: f32) -> vec3<f32> {
   var c = vec3(0.035, 0.010, 0.003) * smoothstep(-0.12, 0.16, t) + vec3(0.47, 0.045, 0.003) * smoothstep(0.10, 0.32, t);
   c = mix(c, vec3(1.5, 0.25, 0.02), smoothstep(0.26, 0.50, t));
   c = mix(c, vec3(3.4, 0.9, 0.07), smoothstep(0.48, 0.74, t));
-  return mix(c, vec3(12.0, 8.5, 4.0), smoothstep(0.76, 1.08, t));
+  // Eyes and cameras open up in the dark: less there is as dazzling.
+  return mix(c, vec3(12.0, 8.5, 4.0) * (1.0 - 0.5 * g.fine.y), smoothstep(0.76, 1.12, t));
 }
 
 // Heat of one billow among the many of a fireball. `b` is its own, with dark

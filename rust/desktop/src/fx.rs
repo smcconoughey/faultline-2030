@@ -1819,7 +1819,7 @@ impl P {
                 Sprite { pos: at(grown * 1.3), col: over(a), axis: kind(0.0), side: [turn + p.age * spin, t, p.x, seed + open] }
             }
             Kind::Fire if p.x > 0.0 => {
-                let heat = r * (0.47 + 0.88 * (-p.age / 0.11).exp()) - g * p.age;
+                let heat = r * (0.47 + 0.75 * (-p.age / 0.12).exp()) - g * p.age;
                 let a = (0.5 + p.age * 10.0).min(1.0) * end(0.5);
                 Sprite { pos: at(grown * 1.25), col: [heat.max(0.0), p.x, b, a], axis: kind(10.0), side: [turn + p.age * (seed - 0.5) * 1.6, 0.22 + 0.56 * t.powf(0.8), 0.0, seed + open] }
             }
