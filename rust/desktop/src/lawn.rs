@@ -100,8 +100,9 @@ impl Lawn {
         out.ids.clear();
         out.thick.resize(self.rich.len(), None);
         let mid = (SIDE / 2) as f32;
+        let (x0, z0) = (x.floor() - mid, z.floor() - mid);
         for id in 0..SIDE * SIDE {
-            let (cx, cz) = (x.floor() + (id % SIDE) as f32 - mid, z.floor() + (id / SIDE) as f32 - mid);
+            let (cx, cz) = (x0 + (id % SIDE) as f32, z0 + (id / SIDE) as f32);
             // None grows within five metres of the border.
             if (cx + 0.5).abs().max((cz + 0.5).abs()) - 0.5 > self.half - 5.0 {
                 continue;
@@ -113,8 +114,8 @@ impl Lawn {
                 continue;
             }
             // Nearest the tuft can be to the middle.
-            let (dx, dz) = ((cx + 0.5 - x).abs() - 0.5, (cz + 0.5 - z).abs() - 0.5);
-            let ring = 1.0 - ss(42.0, 56.0, dx.max(0.0).hypot(dz.max(0.0)));
+            let (dx, dz) = (((cx + 0.5 - x).abs() - 0.5).max(0.0), ((cz + 0.5 - z).abs() - 0.5).max(0.0));
+            let ring = 1.0 - ss(42.0, 56.0, (dx * dx + dz * dz).sqrt());
             // The tallest is 1.54 times this, and none under 0.08 is drawn.
             if ring * f32::from(thick) / 255.0 > 0.05 && v.seen(&Bounds { c: Vec3::new(cx + 0.5, self.rich[at].1, cz + 0.5), h: Vec3::ZERO, r: 3.0 }) {
                 out.ids.push(id);
