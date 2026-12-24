@@ -49,7 +49,7 @@ export function pongae5(b) {
 
   /* bare metal tubes: hoops every 0.88 m, a double one at each clamp, caps in the owner's colour */
   for (const [x, z] of TUBES) {
-    b.lathe([[.001, .02], [.28, .05], [.43, .14], [.47, .26], [.47, 7.2], [.001, 7.2]], x, .05, z, TUBE, { axis: 'y', seg: 22, crease: .7 }); for (const y of [.4, 1.28, 2.16, 3.04, 3.92, 4.8, 5.05, 5.9, 6.75]) b.lathe([[.47, -.03], [.5, -.025], [.5, .025], [.47, .03]], x, y, z, HOOP, { axis: 'y', seg: 22, crease: .5 });
+    b.lathe([[.001, .02], [.28, .05], [.43, .14], [.47, .26], [.47, 7.2], [.001, 7.2]], x, .05, z, TUBE, { axis: 'y', seg: 22, crease: .7 }); for (const y of [.4, 1.28, 2.16, 3.04, 3.92, 4.8, 5.05, 5.9, 6.75]) b.lathe([[.47, -.03], [.505, 0], [.47, .03]], x, y, z, HOOP, { axis: 'y', seg: 18, crease: .5 });
     for (const y of [1.7, 4.7]) b.cyl(.51, .13, x, y, z, 'd', { seg: 22 }); b.box(.3, .1, .06, x, 3.5, z - .48, HOOP); b.lathe([[.5, 7.02], [.515, 7.06], [.515, 7.24], [.46, 7.32], [.26, 7.44], [.001, 7.48]], x, .05, z, 't', { axis: 'y', seg: 22, crease: .6 });
   }
 }

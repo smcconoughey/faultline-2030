@@ -2,7 +2,7 @@ import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
 import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
 import { s400 } from './s400.js';
-import { hi, batter, fin, crest, hill, boulder, missile, carrier, grid, pipe, tooth, smooth, vn, PADS } from './eastkit.js';
+import { hi, raw, batter, fin, crest, hill, boulder, missile, carrier, grid, pipe, tooth, smooth, vn, PADS } from './eastkit.js';
 import { carry, t55 } from './guns.js';
 
 /* raw concrete, bitumen, dull riveted steel, rust */
@@ -215,12 +215,12 @@ export const RUSSIA = {
   aa: Object.assign(b => {
     s400(b, .06, .48, PI / 4); b.at(0, 0, 0, PI / 4, () => { for (const s of [-1, 1]) for (let i = 0; i < 7; i++) b.box(.66, .06, .98, s * .54, .03, -3.04 + i * 1.0, i % 2 ? RC3 : RC2, { bevel: .012, rough: .95 }); });
   }, { bare: true }),
-  turret(b) {
-    /* T-55 turret on its bunker, nearly flush with the ground: earth banked up to an eight-sided slab, crew hatch and air vents behind */
-    b.lathe([[1.94, 0], [1.86, .1], [1.62, .3], [1.5, .34]], 0, G, 0, 0x6b6146, { axis: 'y', seg: 24, crease: .8, rough: 1 }); b.lathe([[1.66, .1], [1.55, .43], [.001, .43]], 0, G, 0, RC, { axis: 'y', seg: 8, ry: PI / 8, crease: .2, rough: .95 }); b.lathe([[.98, 0], [.98, .04], [.82, .06], [.82, 0]], 0, G + .45, 0, STL2, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .93, G + .5, Math.cos(a) * .93, 'm', { seg: 6 }); }
-    P(b, 0, -1.22, 0, () => { b.box(.6, .05, .4, 0, .47, 0, STL2); for (const s of [-1, 1]) { b.box(.27, .03, .36, s * .14, .505, 0, STL); b.cyl(.02, .1, s * .05, .53, .06, 'd', { rz: HP, seg: 6 }); } }); for (const s of [-1, 1]) P(b, s * .92, -.92, 0, () => { b.cyl(.06, .3, 0, .56, 0, STL2, { seg: 8 }); b.lathe([[.12, 0], [.12, .04], [.05, .1], [.001, .11]], 0, .68, 0, STL2, { axis: 'y', seg: 12, crease: .6 }); });
-    carry(b, t55, .79, [0, G + .5, 0]); b.meta.h = 1.7;
-  },
+  turret: Object.assign(b => {
+    /* T-55 turret firing point from the Soviet photo: 3.4 m wide slab standing .35 m out of the earth, its rear end sloped off, turret straight on the ring */
+    b.at(0, .01 - G, 0, 0, () => hill(b, -2.02, -2.02, 2.02, 2.02, (x, z) => .3 * smooth(2.0, 1.45, Math.abs(x)) * smooth(2.0, 1.75, Math.abs(z)) * (.8 + .4 * vn(x * 1.6 + 5, z * 1.6)), { st: .2, rug: .1, cols: [0x5d5039, 0x6e6247, 0x59603a] }));
+    b.ext([[-1.72, .05], [-1.38, .58], [1.86, .58], [1.9, .5], [1.9, .05]], 2.7, 0, 0, 0, RC, { bevel: .025, rough: .95 }); for (const z of [-.86, 0, .86, 1.5]) for (const s of [-1, 1]) b.box(.02, .34, .035, s * 1.352, .38, z, 'd', { bevel: 0 });
+    carry(b, t55, .79, [0, .59, 0]); b.meta.h = 1.7;
+  }, { bare: true }),
   super(b) {
     /* missile silo with its armoured lid thrown back, command bunker and a loader truck */
     const px = -1.5, pz = -1.5, R = 1.75, C = [0x4a5a45, 0, 0, .1, 0, .6]; b.box(11.4, .05, 11.4, 0, G + .02, 0, YARD, { rough: .95 }); for (let i = -2; i <= 2; i++) for (const r of [0, HP]) b.box(11.4, .012, .06, r ? i * 2.3 : 0, G + .05, r ? 0 : i * 2.3, RC3, { ry: r, bevel: 0 });
@@ -254,14 +254,22 @@ export const RUSSIA = {
     b.part('rocket'); P(b, px, pz, 0, () => { b.lathe([[.3, .5], [.36, .6], [.36, 3.6], [.3, 3.75], [.3, 4.6], [.42, 4.85], [.42, 5.6], [.3, 6.0], [.12, 6.4], [.05, 6.5], [.04, 7.0], [.001, 7.0]], 0, 0, 0, 0xc4c8c2, { axis: 'y', seg: 16, rough: .5, metal: .2 }); b.cyl(.37, .5, 0, 3.4, 0, 'd', { seg: 16 }); b.cyl(.43, .3, 0, 5.3, 0, 0xd8762c, { seg: 16 }); for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => { b.lathe([[.22, 0], [.29, .1], [.28, .9], [.14, 2.3], [.02, 2.9]], 0, .5, .56, 0xc4c8c2, { axis: 'y', seg: 10, rough: .5, metal: .2 }); b.cyl(.295, .3, 0, .75, .56, 0xd8762c, { seg: 10 }); }); }); b.part('body');
     P(b, 4.5, 4.5, 0, () => light(b, 4)); P(b, -4.5, 4.5, 0, () => light(b, 4)); b.meta.h = 7.4; b.meta.pad = [px, G + .5, pz];
   },
-  bunker(b) {
-    /* log dugout under a turf-and-earth roof with an armoured cupola */
-    const E1 = 0x6e6247, E2 = 0x59603a; b.lathe([[1.94, 0], [1.75, .5], [1.35, .98], [.8, 1.18], [.001, 1.22]], 0, G, -.1, E1, { axis: 'y', seg: 12, crease: .6, rough: 1 }); b.lathe([[1.4, .98], [.85, 1.22], [.001, 1.27]], 0, G, -.1, E2, { axis: 'y', seg: 11, crease: .8, rough: 1 });
-    P(b, 0, 1.42, 0, () => { b.box(2.7, .34, .5, 0, .62, 0, 'k'); for (let i = 0; i < 3; i++) b.cyl(.13, 3.1, 0, .14 + i * .22 * (i < 2 ? 1 : 0) + (i === 2 ? .74 : 0), .22 - (i === 2 ? .02 : 0), i % 2 ? WOOD : 0x7a6044, { rz: HP, seg: 7 }); for (let i = 0; i < 9; i++) b.cyl(.13, 1.2, -1.2 + i * .3, 1.06, .02, i % 2 ? WOOD : 0x7a6044, { rx: HP, seg: 7 }); for (const s of [-1, 1]) b.cyl(.14, 1.0, s * 1.45, .5, .3, WOOD, { seg: 7 }); });
-    b.at(0, G, 1.82, 0, () => bagWall(b, 2.6, 2)); for (const s of [-1, 1]) P(b, s * 1.72, 1.05, s * 1.1, () => bagWall(b, 1.2, 3));
-    b.at(0, G + 1.1, -.35, 0, () => { b.cyl(.85, .24, 0, .1, 0, RC2, { seg: 12 }); b.lathe([[.68, 0], [.68, .26], [.52, .5], [.25, .62], [.001, .64]], 0, .2, 0, STL, { axis: 'y', seg: 14, metal: .5, rough: .5, crease: .8 }); b.box(.7, .11, .2, 0, .4, .6, 'k', { bevel: 0 }); rod(b, [0, .4, .5], [0, .42, 1.35], .045, 'm', 6); b.cyl(.36, .05, 0, .82, 0, 't', { seg: 12 }); }); b.cyl(.07, .8, 1.0, G + 1.3, -.9, RUS2, { seg: 6 }); b.cyl(.12, .06, 1.0, G + 1.74, -.9, RUS2, { seg: 6 }); whip(b, -1.0, G + 1.0, -.9, 1.6); 
-    b.meta.h = 2.1;
-  },
+  bunker: Object.assign(b => {
+    /* squad blindage after the field manual: 3.6 x 1.3 m log room dug 1.5 m down, one course of roof logs, clay and earth heaped over it.
+       In front the trench is roofed with logs as well, leaving a firing slot on each side of the way in. .64 units a metre */
+    const E1 = 0x6e6247, E2 = 0x59603a, LOG = [WOOD, 0x7a6044, 0x6b5237], wob = (x, z) => .9 + .24 * vn(x * 1.5 + 2, z * 1.5 + 7);
+    const top = (x, z) => .98 * smooth(1.98, .95, Math.abs(x)) * smooth(-1.98, -.9, z) * (1 - .3 * smooth(.15, .72, z)) * smooth(1.35, .78, z) * wob(x, z) + .2 * smooth(1.98, 1.7, Math.abs(x)) * smooth(-1.98, -1.7, z);
+    b.at(0, .01 - G, 0, 0, () => hill(b, -2.02, -2.02, 2.02, 1.3, top, { st: .19, rug: 0, cols: [0x5d5039, E1, E2], cut: (x, z, y) => z > .74 && Math.abs(x) < 1.52 }));
+    /* front: posts, roof logs end-on over the slots, sill of the trench wall */
+    b.box(3.2, .5, .5, 0, .26, .56, 'k', { bevel: 0 }); for (let i = 0; i < 18; i++) { const x = -1.5 + i * .1765; b.cyl(.088, .95, x, .64 + .012 * Math.sin(i * 7), .62, LOG[i % 3], { rx: HP, seg: 8 }); b.cyl(.07, .012, x, .64 + .012 * Math.sin(i * 7), 1.1, 0xa98a5e, { rx: HP, seg: 8 }); } b.cyl(.09, 3.1, 0, .47, .98, LOG[1], { rz: HP, seg: 8 });
+    for (const s of [-1, 1]) { for (const x of [.36, 1.5]) b.cyl(.085, .7, s * x, .2, .98, LOG[x > 1 ? 0 : 2], { seg: 8 }); for (let i = 0; i < 2; i++) b.cyl(.075, 1.12, s * .94, .07 + i * .145, 1.0, LOG[i + 1], { rz: HP, seg: 7 }); b.box(1.1, .17, .02, s * .93, .335, .84, 'k', { bevel: 0 }); }
+    /* way in: steps down between pole revetments, plank door shield standing open */
+    b.box(.62, .3, .06, 0, .28, .84, 'k', { bevel: 0 }); for (let i = 0; i < 3; i++) b.box(.6, .05, .3, 0, .03 - i * .012, 1.78 - i * .27, i % 2 ? 0x5a4c36 : E1, { bevel: .01, rough: 1 }); for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.cyl(.05, .3 + .02 * (i % 2), s * .36, .1, 1.14 + i * .15, LOG[i % 3], { seg: 6 }); b.at(.42, .02, 1.12, [0, -.95, 0], () => { for (let i = 0; i < 4; i++) b.box(.12, .52, .035, .07 + i * .125, .27, 0, i % 2 ? 0x7d6446 : 0x6f583c); for (const y of [.12, .42]) b.box(.5, .06, .03, .26, y, .03, 0x5f4a32); });
+    /* spoil thrown up each side of the trench, plank vent box, stove pipe, sheet pegged over the crown */
+    for (const s of [-1, 1]) for (const [x, z, r] of [[1.5, 1.42, .3], [1.05, 1.55, .27], [.68, 1.72, .2]]) b.sph(r, s * x, 0, z, E1, { sy: .62, sx: 1.35, seg: 8, rough: 1 }); b.box(.2, .66, .2, .5, 1.12, -.95, 0x6f583c); b.box(.13, .1, .21, .5, 1.36, -.95, 'k', { bevel: 0 }); b.box(.28, .05, .28, .5, 1.47, -.95, 0x5f4a32); b.cyl(.045, .6, -.55, 1.15, -1.1, RUS2, { seg: 8 }); b.cyl(.085, .05, -.55, 1.46, -1.1, RUS2, { seg: 8 });
+    const T = [], n = 7, sheet = (i, j) => { const x = -.9 + 1.8 * i / n, z = -.85 + 1.1 * j / n; return [x, top(x, z) + .06, z]; }; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const [p, q, r, s] = [sheet(i, j), sheet(i, j + 1), sheet(i + 1, j + 1), sheet(i + 1, j)]; T.push(...p, ...q, ...r, ...p, ...r, ...s); } raw(b, T, 't', { rough: .95 }); for (const [x, z, r] of [[-1.3, -.5, .2], [1.25, .1, .17], [-1.05, .45, .15], [1.1, -1.1, .2]]) b.sph(r, x, top(x, z) - .02, z, E2, { sy: .55, sx: 1.4, seg: 7, rough: 1 });
+    b.meta.h = 1.6;
+  }, { bare: true }),
   tower(b) {
     /* hyperboloid lattice after Shukhov with an armoured cabin on top */
     const H = 4.6, r0 = 1.62, r1 = .86, n = 10, tw = 1.75, at = (a, t, s) => { const p = [Math.sin(a) * r0, Math.cos(a) * r0], q = [Math.sin(a + s * tw) * r1, Math.cos(a + s * tw) * r1]; return [p[0] + (q[0] - p[0]) * t, G + .15 + H * t, p[1] + (q[1] - p[1]) * t]; };
