@@ -323,7 +323,7 @@ export const POWERS = {
   mk22: [1, b => { const G = paint(0x5c6248, .1); shell(b, [[.001, .8], [.05, .76], [.085, .62], [.085, -.7], [.06, -.75], [.001, -.75]], G, 10); b.cyl(.05, .04, 0, 0, -.76, HOT, { rx: HP, seg: 8 }); }],
   /* one of the eleven pale domes a BMD-4M comes down under */
   dome: [1, b => {
-    const G = paint(0xa4a9aa, .05), P = [[.001, .98], [.2, 1.12], [.6, 1.3], [1.15, 1.22], [1.7, .9], [2.08, .42], [2.2, .02], [2.12, -.14]], In = P.slice(1).reverse().map(([r, y]) => [r * .95, y - .09]);
+    const G = paint(0x8d9294, .05), P = [[.001, .98], [.2, 1.12], [.6, 1.3], [1.15, 1.22], [1.7, .9], [2.08, .42], [2.2, .02], [2.12, -.14]], In = P.slice(1).reverse().map(([r, y]) => [r * .95, y - .09]);
     b.lathe([...P, ...In, [.001, .88]].reverse(), 0, 8.4, 0, G, { axis: 'y', seg: 16, crease: 1.2 });
     for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; b.tube([[Math.cos(a) * 2.14, 8.3, Math.sin(a) * 2.14], [0, 1.2, 0]], .013, 0xd8d8d0, { seg: 3, n: 1 }); }
   }],
