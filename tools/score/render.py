@@ -22,7 +22,7 @@ import menu
 OUT = os.path.join(os.path.dirname(__file__), "../../audio/music")
 # Loudness of each layer alone, LUFS. With the levels in soundtrack.rs the
 # three add up to about -20, -17.6 and -15.2.
-LAYERS = {"calm": -20.0, "tension": -19.0, "battle": -18.0}
+LAYERS = {"calm": -20.2, "tension": -19.5, "battle": -18.4}
 
 
 def write(name, x, title, q):
