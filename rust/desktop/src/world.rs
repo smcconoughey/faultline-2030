@@ -862,7 +862,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     continue;
                 }
                 // The target flinches when the shot gets there: a white
-                // flash on the hull, a jolt away from the shot.
+                // flash on the hull, a jolt away from the shot. Buildings stand still.
                 if flight == 0 {
                     use faultline_core::DamageKind as D;
                     let gone = (t - f).length();
@@ -1440,7 +1440,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         };
         let (jx, jz) = if building || airborne { (0.0, 0.0) } else { (jx, jz) };
         let base = Mat4::from_translation(Vec3::new(x + jx, y, z + jz))
-            * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll + jolt * 0.05 * v_sign(e.id))
+            * Mat4::from_euler(glam::EulerRot::YXZ, if building { building_yaw(e) } else { rot }, pitch, roll + if building { 0.0 } else { jolt * 0.05 * v_sign(e.id) })
             * Mat4::from_scale(Vec3::splat(scale));
         let from = def.and_then(|d| d["f"].as_str());
         let mut inst = mats.inst(e.owner, from, building);
@@ -2027,7 +2027,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         None => (0, Arc::new(Vec::new()), crate::weather::Drifts::SIZE as u32),
     };
-    let heat = m.world.fx.heat_plumes(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     if dark {
         // The bulbs of the bases' masts and gates; what they light is in night.rs.
@@ -2055,7 +2054,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 units,
                 ghosts,
                 sprites,
-                heat,
                 lights,
                 flash: m.world.strikes.exposure(),
                 time,

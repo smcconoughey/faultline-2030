@@ -488,7 +488,7 @@ impl Post {
 
     /// Fill in the numbers the passes below share. `lens`: tangent of half the
     /// view across and up. `cut`: the camera jumped, so forget the last frame.
-    pub fn params(&mut self, queue: &wgpu::Queue, lens: [f32; 2], cut: bool, haze: f32, heat: bool) {
+    pub fn params(&mut self, queue: &wgpu::Queue, lens: [f32; 2], cut: bool, haze: f32) {
         let (s, o) = (self.size(), self.out.as_ref().map_or([1, 1], |o| o.size));
         if cut {
             self.warm = false;
@@ -501,7 +501,7 @@ impl Post {
             out: dims(o),
             jit: [self.jitter[0], self.jitter[1], flag(self.warm), self.frame()],
             lens: [lens[0], lens[1], (0.085 + (ratio - 1.0) * 0.08).min(0.14), 0.0],
-            on: [flag(self.q.ao), flag(self.q.bloom), if self.q.shafts { haze * 0.12 } else { 0.0 }, flag(heat)],
+            on: [flag(self.q.ao), flag(self.q.bloom), if self.q.shafts { haze * 0.12 } else { 0.0 }, 0.0],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }
