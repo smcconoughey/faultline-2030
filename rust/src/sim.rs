@@ -5543,9 +5543,12 @@ fn walkable_with_buildings(
     terrain.walkable_cell(cx, cz, infantry) && !buildings.blocked_for(cx, cz, need)
 }
 
-/// Cells whose centre lies inside a building footprint, built once per tick
-/// so path searches do not rescan every building for every cell they visit.
+/// Cells whose centre lies inside a building footprint, so path searches do
+/// not rescan every building for every cell they visit. Kept until a building
+/// comes, goes or moves.
 pub(crate) struct BuildingGrid {
+    /// Which grid this is: another number, another set of buildings.
+    serial: u64,
     n: usize,
     cells: Vec<bool>,
     /// Distance from each cell's centre to the nearest wall, milli-units
@@ -5572,18 +5575,31 @@ impl BuildingGrid {
     fn new(
         terrain: Option<&crate::terrain::TerrainMap>,
         entities: &BTreeMap<EntityId, Entity>,
-    ) -> Self {
-        let Some(terrain) = terrain else {
-            return Self {
-                n: 0,
-                cells: Vec::new(),
-                gap: Vec::new(),
-            };
-        };
+    ) -> std::rc::Rc<Self> {
+        let size = terrain.map_or((0, 0), |t| (t.n, t.half_extent_milli));
+        let prints: Vec<_> = entities.values().filter_map(footprint::of).collect();
+        LAST_GRID.with(|last| {
+            let mut last = last.borrow_mut();
+            if let Some((of, stood, grid)) = last.as_ref() {
+                if *of == size && *stood == prints {
+                    return grid.clone();
+                }
+            }
+            let serial = last.as_ref().map_or(1, |l| l.2.serial + 1);
+            let grid = std::rc::Rc::new(terrain.map_or(
+                Self { serial, n: 0, cells: Vec::new(), gap: Vec::new() },
+                |t| Self::measure(serial, t, &prints),
+            ));
+            *last = Some((size, prints, grid.clone()));
+            grid
+        })
+    }
+
+    fn measure(serial: u64, terrain: &crate::terrain::TerrainMap, prints: &[footprint::Footprint]) -> Self {
         let n = terrain.n;
         let mut cells = vec![false; n * n];
         let mut gap = vec![u16::MAX; n * n];
-        for f in entities.values().filter_map(footprint::of) {
+        for f in prints {
             // Half a metre of clearance round the walls, so paths keep a
             // vehicle's body off them, not just its centre.
             let reach = (f.extent() + GAP_REACH) as i32;
@@ -5603,7 +5619,7 @@ impl BuildingGrid {
                 }
             }
         }
-        Self { n, cells, gap }
+        Self { serial, n, cells, gap }
     }
 
     fn blocked_for(&self, cx: i32, cz: i32, need: i64) -> bool {
@@ -5635,6 +5651,8 @@ struct PathScratch {
 }
 
 thread_local! {
+    #[allow(clippy::type_complexity)]
+    static LAST_GRID: std::cell::RefCell<Option<((usize, i32), Vec<footprint::Footprint>, std::rc::Rc<BuildingGrid>)>> = const { std::cell::RefCell::new(None) };
     static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::default());
 }
 

@@ -46,7 +46,8 @@ impl Way {
 #[derive(Default)]
 struct Known {
     blockers: Vec<u8>,
-    gap: Vec<u16>,
+    /// The buildings it was measured with.
+    serial: u64,
     ways: Vec<((i32, i32), bool, Rc<Way>)>,
 }
 
@@ -70,9 +71,9 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, goal: (i32, i32
     let goal = near(goal, 14)?;
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
-        if k.blockers != terrain.blockers() || k.gap != buildings.gap {
+        if k.serial != buildings.serial || k.blockers != terrain.blockers() {
             k.blockers = terrain.blockers().to_vec();
-            k.gap = buildings.gap.clone();
+            k.serial = buildings.serial;
             k.ways.clear();
         }
         let mut find = |at: (i32, i32)| {
