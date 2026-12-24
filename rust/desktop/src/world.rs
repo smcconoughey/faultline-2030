@@ -779,9 +779,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             faultline_core::GameEvent::Blast { at, r, .. } => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
                 let (p, r, seen) = (Vec3::new(x, ground(g, x, z), z), r as f32 / 1000.0, in_sight(at.0, at.1));
-                if seen && r > 5.0 {
-                    m.world.city.struck(x, z);
-                }
                 if !m.world.strikes.landed(&mut m.world.fx, at, r, p, seen) && seen {
                     m.world.fx.blast(p, r);
                 }
