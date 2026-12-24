@@ -1742,7 +1742,8 @@ const FAN = 0.3;
     let n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
     let n = n1 * 0.55 + n2 * 0.45;
     let edge = r + (0.5 - n1) * 0.35;
-    let body = smoothstep(0.98, 0.72, edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
+    // Foam (y below 0) thins out to the rim, so the patches of a wake run together.
+    let body = smoothstep(0.98, select(0.72, 0.1, i.fxm.y < 0.0), edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
     let a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
     let hump = (n - 0.5) * 2.2;
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
