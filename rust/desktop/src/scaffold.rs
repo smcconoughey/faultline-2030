@@ -190,7 +190,7 @@ impl Plan {
             let mut i = inst;
             i.team[3] = 1e4;
             i.tint = [1.0, 1.0, 1.0, PROP];
-            // Poles too thin to hide anyone: no outlines behind them (fs_xray).
+            // The owner's colour on the rim of the poles, as on units.
             i.dust[3] = -3.0;
             i.m = (*base * w).to_cols_array_2d();
             out.push(Draw { part, inst: i });
