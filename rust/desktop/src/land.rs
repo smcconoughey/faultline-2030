@@ -590,7 +590,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let i = (iz * sp + ix) * 4;
                 let (road, pad) = (f32::from(w.splat[i + 2]) / 255.0, pad_soft.at(x, z));
                 let n0 = no.fbm(x / 21.0, z / 21.0, 23);
-                let (n1, n2) = (no.fbm(x / 7.0, z / 7.0, 21), no.at(x / 1.9, z / 1.9, 25));
+                let n1 = no.fbm(x / 7.0, z / 7.0, 21);
                 // Towns: a footing round each house and pavement by the street,
                 // trodden yards between, not one worn slab over all of it.
                 let (wall, works) = by_wall(x, z);
@@ -831,7 +831,8 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             let end = lengths.get(r.road as usize).map_or(0.0, |l| r.along.min(l - r.along));
             (r.kind * sstep(0.0, 11.0, end).max(sstep(-7.0, -2.0, b))).min(-0.02)
         } else if r.kind > 1.5 {
-            r.kind
+            // Slabs and lines are gone before a side road comes in.
+            1.6 + (r.kind - 1.6) * marks
         } else if r.cross && b < -1.6 && b > -4.8 {
             1.3
         } else {
