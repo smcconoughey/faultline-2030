@@ -350,7 +350,11 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       // Pebbles lie thickest along the border.
       let rim = w * (1.0 - w) * 4.0;
       let peb = smoothstep(0.62, 0.75, nb.a) * rim;
-      col = mix(col, q.a * mix(1.0, 0.82, bed) * (1.0 - 0.16 * rim), w);
+      // Grass thins and dries out before it gives way.
+      col = mix(col, vec3(lumi(col)) * vec3(1.5, 1.22, 0.55), smoothstep(0.02, 0.4, sp.r) * 0.45 * f32(green));
+      // Soil under temperate grass is grey-brown, not ochre.
+      let soil = mix(q.a, vec3(lumi(q.a)) * vec3(1.13, 1.0, 0.8), 0.5 * f32(green));
+      col = mix(col, soil * mix(1.0, 0.82, bed) * (1.0 - 0.16 * rim), w);
       col = mix(col, vec3(lumi(q.a)) * vec3(1.18, 1.13, 1.06), peb * 0.45);
       pn = mix(pn, q.n * 1.15, w);
       rg = mix(rg, q.r, w);
@@ -397,7 +401,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
     } else if (is_sand) {
       let blown = smoothstep(0.42, 0.62, wear);
       // Dusted over, so it takes the colour of the sand.
-      c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6);
+      c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.78) * 1.12;
       c = mix(c, l0.a * 0.96, max(blown * 0.62, crack * 0.6));
     } else {
       let grime = smoothstep(0.45, 0.7, na.a * 0.6 + nb.r * 0.4);
@@ -428,6 +432,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
     let aa = clamp(px, 0.02, 0.6);
     let town = smoothstep(0.35, 0.6, pave);
     let ragged = e0 + ((nb.g - 0.5) * 0.7 + (na.b - 0.5) * 0.8) * (1.0 - town);
+    // Asphalt keeps its line, with a bite out of it here and there.
+    let brim = e0 - 0.42 * smoothstep(0.6, 0.72, nb.g * 0.6 + na.b * 0.4) * (1.0 - town);
     if (rd.w > 2.5) {
       // A base's yard (bases.rs): poured bays, precast slabs with weeds
       // between, or rolled gravel; its streets run across it.
@@ -521,9 +527,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       col = col * mix(vec3(1.0), select(vec3(0.72, 0.76, 0.66), vec3(0.8, 0.8, 0.82), !green), ditch * 0.75 * smoothstep(0.3, 0.6, na.a));
       let fall = (smoothstep(-1.4, -2.1, e0) * smoothstep(-2.9, -2.3, e0) - smoothstep(-2.7, -3.2, e0) * smoothstep(-4.1, -3.5, e0)) * open;
       pert += vec3(ax.x, 0.0, ax.y) * fall * 0.3;
-      let grit = smoothstep(-1.75, -0.7, ragged) * (1.0 - town);
-      let stone = vec3(lumi(l0.a) * 0.45 + 0.09) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.22, 0.85, is_sand)) * (0.62 + 0.8 * nb.a);
-      col = mix(col, stone, grit * (0.6 + 0.4 * nb.b));
+      // Loose stone at the edge, soon lost under dust and grass.
+      let grit = smoothstep(-1.9, -0.2, ragged) * (1.0 - town);
+      let stone = vec3(lumi(l0.a) * 0.45 + select(0.09, 0.05, green)) * mix(vec3(1.0), l0.a / max(lumi(l0.a), 0.01), select(0.22, 0.85, is_sand)) * select(vec3(1.0), vec3(1.12, 1.0, 0.84), green) * (0.62 + 0.8 * nb.a);
+      col = mix(col, stone, smoothstep(0.12, 0.75, grit * (0.55 + 0.9 * nb.b)) * 0.9);
       pert = mix(pert, vec3(nb.r - 0.5, 0.0, nb.a - 0.5) * 0.9, grit * 0.7);
       rg = mix(rg, 0.9, grit);
       // Pavement and kerb through towns.
@@ -547,7 +554,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         rg = mix(rg, 0.8, walk);
       }
       // The surface: worn wheel tracks, patches, seams and cracks.
-      let top = smoothstep(-0.06 - aa * 0.5, 0.06 + aa * 0.5, ragged + 0.05);
+      let top = smoothstep(-0.06 - aa * 0.5, 0.06 + aa * 0.5, brim + 0.05);
       let lane = hw * 0.5;
       let off = abs(lat - lane);
       let wheel = smoothstep(0.42, 0.12, abs(off - 0.78));
@@ -635,14 +642,14 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   col = col * mix(vec3(1.0), vec3(0.6, 0.6, 0.6), wet);
   let wrack = smoothstep(0.05, 0.0, abs(tide - 0.56)) * smoothstep(0.45, 0.6, nb.g) * f32(green);
   col = mix(col, vec3(0.09, 0.075, 0.05), wrack * 0.5);
-  rg = mix(rg, 0.2, wet * 0.85);
+  rg = mix(rg, 0.46, wet * 0.85);
   pert = mix(pert, vec3(0.0), wet * 0.6);
   if (wp.y < 0.04 && g.misc.w < 0.5 && dist < 230.0) {
     // Light dancing on the shallow bed.
     let t = g.eye.w;
     let ca = textureSampleLevel(t_noise, s_rep, p * 0.045 + vec2(t * 0.011, t * 0.007), 0.0).r;
     let cb = textureSampleLevel(t_noise, s_rep, p * 0.052 - vec2(t * 0.009, -t * 0.012), 0.0).g;
-    col += col * pow(1.0 - abs(ca - cb), 10.0) * 1.3 * smoothstep(0.04, -0.6, wp.y) * smoothstep(-4.5, -1.2, wp.y);
+    col += col * pow(1.0 - abs(ca - cb), 10.0) * 0.9 * smoothstep(0.04, -0.5, wp.y) * smoothstep(-1.9, -0.7, wp.y);
   }
   // Wind ripples in snow and sand, close to.
   let open = (1.0 - rocky) * (1.0 - on_road) * (1.0 - pave) * smoothstep(0.3, 0.7, wp.y);
@@ -787,7 +794,8 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     obj_refl = max(pa, fire_p) * smoothstep(0.04, 0.52, depth);
     refl = refl * (1.0 - pa) + pr_rgb * 0.96;
   }
-  let sky_ref_k = clamp(fr * 1.4 + 0.1 - 0.02 * (1.0 - sea) * (1.4 - big.b), 0.0, 0.72);
+  // Still water is dark and clear from above; only the sea takes on the sky.
+  let sky_ref_k = clamp(fr * 1.4 + mix(0.035, 0.1, sea), 0.0, 0.72);
   col = mix(col, refl, mix(sky_ref_k, max(sky_ref_k, 0.6), smoothstep(0.06, 0.45, obj_refl)));
   // Sun on the water: a broad sheen and scattered glints.
   let rs = max(dot(reflect(-g.sun.xyz, n), vd), 0.0);
@@ -809,13 +817,22 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let ph = depth * 1.9 + t * 0.13 + (c1.r - 0.5) * 0.7 + (big.r - 0.5) * 2.0;
   let f = fract(ph);
   let line = smoothstep(0.0, 0.05, f) * smoothstep(0.34, 0.05, f);
-  let runs = line * (0.35 + 0.65 * lace) * smoothstep(1.55, 0.5, depth) * smoothstep(0.3, 0.5, big.g + 0.12);
+  // Lines only run where a beach is near, not over every sandbank.
+  var runs = line * (0.35 + 0.65 * lace) * smoothstep(1.55, 0.5, depth) * smoothstep(0.3, 0.5, big.g + 0.12) * sea;
+  if (runs > 0.01) {
+    let o = vec3(9.0 * g.misc.y, -9.0 * g.misc.y, 0.0);
+    let up = max(
+      max(textureSampleLevel(t_h, s_clamp, uv + o.xz, 0.0).r, textureSampleLevel(t_h, s_clamp, uv + o.yz, 0.0).r),
+      max(textureSampleLevel(t_h, s_clamp, uv + o.zx, 0.0).r, textureSampleLevel(t_h, s_clamp, uv + o.zy, 0.0).r));
+    runs *= smoothstep(0.55, 0.1, 6.0 - up * 12.0);
+  }
   let swash = 0.16 + 0.1 * sin(t * 0.8 + big.r * 40.0);
   let edge = smoothstep(swash + 0.1, swash - 0.06, depth + (c2.b - 0.5) * 0.16);
   let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.75, 0.0, 1.0) * (1.0 - haze) * sea;
   col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8, foam * 0.8);
   let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)), foam);
-  return vec4(mix(finish(col, i.w.w, fw, wp), border_haze(), haze), max(al, haze));
+  // Mist lies thin on the water, or it turns to milk.
+  return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
 }
 
 /* ---------- GPU-instanced 3D curved wind-swaying grass blade carpet ---------- */

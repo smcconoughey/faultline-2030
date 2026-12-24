@@ -1432,7 +1432,8 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
             let n = |l: f32, s: u32| crate::dressing::vnoise(x / l, z / l, s);
             let gully = sstep(0.5, 0.74, n(9.5, 707) * 0.72 + n(4.3, 708) * 0.28);
             let back = (gully * 7.5 + n(3.9, 709) * 1.6) * k;
-            cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back));
+            // Never below the bank in front of it: that would open a pool.
+            cut[iz * sv + ix] = h0.min(at(&base, x - dx / fall * back, z - dz / fall * back).max(1.25));
         }
     }
     let base = cut;
@@ -1486,11 +1487,11 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
                 let out_by = (buttress * 0.82 + terrace + rim_crag * 0.62 + spur) * cliff_m;
                 let mut h = h0 + if out_by > 0.0 { out_by * sstep(0.2, 2.2, top - h0) } else { out_by } - worn(wx, wz) * brink;
                 if h0 > 0.35 {
-                    h = h.max(0.25);
+                    h = h.max(h0.min(1.1)).max(0.25);
                 }
                 out[iz * sv + ix] = h;
             } else if brink > 0.01 && !w.decks.iter().any(|d| d.at(wx, wz).is_some()) {
-                out[iz * sv + ix] = h0 - worn(wx, wz) * brink;
+                out[iz * sv + ix] = (h0 - worn(wx, wz) * brink).max(h0.min(1.1));
             } else if sl < 0.28 && sp[2] < 0.02 && sp[3] < 0.05 && h0 > 0.75 {
                 // Ultra-subtle natural wind-drift / meadow micro-undulation (±0.08 m)
                 // on untouched open plains so raking sun sculpts gentle ground contours.
