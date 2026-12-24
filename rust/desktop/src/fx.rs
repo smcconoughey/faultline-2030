@@ -1109,15 +1109,6 @@ impl Fx {
         }
     }
 
-    /// A thread of smoke from a chimney, bent over by the wind.
-    pub fn chimney(&mut self, p: Vec3, dt: f32) {
-        if self.rnd(0.0, 1.0) < dt * 1.7 {
-            let (l, w) = (self.rnd(3.6, 5.2), self.rnd(0.7, 1.3));
-            let c = self.rnd(0.3, 0.42);
-            self.smoke(p, Vec3::new(-0.95 * w, 1.5, -0.54 * w), l, 0.34, self.rnd(1.7, 2.5), [c, c * 0.97, c * 0.93], 0.26, 0.12, 0.22);
-        }
-    }
-
     /// Standing flames, a moment of them.
     fn flame(&self, p: Vec3, size: f32, k: f32, seed: f32) -> Sprite {
         Sprite { pos: [p.x, p.y, p.z, size], col: [0.9 + 0.12 * k, 0.0, 0.0, k.clamp(0.0, 1.0)], axis: [0.0, 0.0, 0.0, 15.0], side: [0.0, (self.time * 0.95 + seed * 7.0).fract(), 0.0, seed] }
@@ -1137,12 +1128,25 @@ impl Fx {
         }
         if smoke > 0.03 && h > 1.0 {
             let w = r * 1.5 + h * 0.26;
-            let c = [0.27, 0.255, 0.245];
-            let a = 0.96 * smoke.min(1.0);
             // The wind takes it over, more or less from one minute to the next.
             let lean = 0.32 + 0.08 * (self.time * 0.23 + seed * 9.0).sin();
-            out.push(Sprite { pos: [p.x, p.y + r * 0.2, p.z, w], col: [c[0] * a, c[1] * a, c[2] * a, a], axis: [WIND.x * lean, h, WIND.z * lean, 16.0], side: [0.0, (self.time * 0.2 + seed * 5.0).fract(), 0.0, seed] });
+            out.push(self.stack(p + Vec3::Y * r * 0.2, w, h, WIND * lean, 0.27, 0.96 * smoke.min(1.0), 0.2, seed));
         }
+    }
+
+    /// Smoke standing `h` high and `w` wide over `p`, one picture that rolls
+    /// upwards `rate` times a second and leans by `lean` metres to the metre.
+    #[allow(clippy::too_many_arguments)]
+    fn stack(&self, p: Vec3, w: f32, h: f32, lean: Vec3, shade: f32, a: f32, rate: f32, seed: f32) -> Sprite {
+        let c = shade * a;
+        Sprite { pos: [p.x, p.y, p.z, w], col: [c, c * 0.95, c * 0.9, a], axis: [lean.x, h, lean.z, 16.0], side: [0.0, (self.time * rate + seed * 5.0).fract(), 0.0, seed] }
+    }
+
+    /// Thin steady smoke out of a chimney, for this frame. `seed` (0-1) is its own.
+    pub fn chimney(&mut self, p: Vec3, w: f32, h: f32, shade: f32, a: f32, seed: f32) {
+        let lean = 0.42 + 0.1 * (self.time * 0.23 + seed * 9.0).sin();
+        let s = self.stack(p, w, h, WIND * lean, shade, a, 0.16, seed);
+        self.now.push(s);
     }
 
     /// Ground on fire at `p`, for this frame: as `blaze`.
@@ -1980,8 +1984,7 @@ impl Fx {
                 let (w, h) = (0.8 + l.r * 0.5 + 0.4 * l.fire, (3.6 + l.r * 1.1) * (1.0 + 0.5 * l.fire) * l.up);
                 // Left behind as it drives off.
                 let lean = ((WIND - l.way) * 0.32).with_y(0.0).clamp_length_max(1.5);
-                let (c, a) = (0.36 - 0.17 * l.fire, (0.62 + 0.3 * l.fire) * l.up);
-                out.push(Sprite { pos: [l.p.x, l.p.y, l.p.z, w], col: [c * a, c * 0.95 * a, c * 0.9 * a, a], axis: [lean.x, h, lean.z, 16.0], side: [0.0, (self.time * 0.3 + l.seed * 5.0).fract(), 0.0, l.seed] });
+                out.push(self.stack(l.p, w, h, lean, 0.36 - 0.17 * l.fire, (0.62 + 0.3 * l.fire) * l.up, 0.3, l.seed));
             }
             if l.fire > 0.05 {
                 out.push(self.flame(l.p - Vec3::Y * 0.4, 1.7 + l.r * 0.5, l.fire * l.up, l.seed));

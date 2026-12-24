@@ -1647,8 +1647,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
         if building && e.construction.is_none() && e.emp_ticks == 0 && hpk >= 0.5 && (x - m.cam.x).hypot(z - m.cam.z) < m.cam.dist * 1.5 && (!fogged || g.sees(team, e)) {
-            for q in model.meta["smoke"].as_array().into_iter().flatten() {
-                m.world.fx.chimney(base.transform_point3(point(q)), dt);
+            for (k, q) in model.meta["smoke"].as_array().into_iter().flatten().enumerate() {
+                let seed = (e.id as f32 * 0.37 + k as f32 * 0.29).fract();
+                m.world.fx.chimney(base.transform_point3(point(q)), 1.0 + 0.3 * seed, 4.0 + 1.6 * seed, 0.48, 0.3, seed);
             }
         }
         let ring = if building { def.map_or(2.0, |d| { let (w, l) = cat::halves(d); w.max(l) }) * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
