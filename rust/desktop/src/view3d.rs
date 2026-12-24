@@ -1269,6 +1269,10 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             for i in 0..bays {
                 let s = (i as f32 + 0.5) * b.len / bays as f32;
                 let p = at(s, deck);
+                // Where the road crosses an island the ground carries it.
+                if [-2.9, 0.0, 2.9].iter().all(|o| { let q = at(s + o, 0.0); w.height(q.x, q.z) > deck - 0.2 }) {
+                    continue;
+                }
                 // Turned about in pairs, so the lamps stand on alternate sides.
                 let turn = glam::Quat::from_rotation_y(if i / 2 % 2 == 1 { std::f32::consts::PI } else { 0.0 });
                 bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));

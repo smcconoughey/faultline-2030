@@ -193,7 +193,8 @@ pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
         .unwrap_or(0.0)
         .max(0.0) as f32;
     match deck(x, z) {
-        Some(d) if !gap(g, x, z) => h.max(d),
+        // An island the bridge crosses can stand higher than the deck.
+        Some(d) if !gap(g, x, z) => h.max(d).max(MAP.with(|m| m.borrow().as_ref().map_or(d, |w| w.height(x, z)))),
         _ => h,
     }
 }

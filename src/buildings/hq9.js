@@ -59,7 +59,7 @@ export function hq9(b) {
 
   /* tubes: hoops every 0.68 m, two carrying lugs, domed caps in the owner's colour */
   for (const [x, z] of TUBES) {
-    b.lathe([[.001, .02], [.26, .05], [.4, .16], [.45, .3], [.45, 6.86], [.001, 6.86]], x, .05, z, 'p', { axis: 'y', seg: 22, crease: .7 }); for (let i = 0; i < 10; i++) b.lathe([[.45, -.028], [.48, -.024], [.48, .024], [.45, .028]], x, .42 + i * .68, z, PDD, { axis: 'y', seg: 22, crease: .5 });
+    b.lathe([[.001, .02], [.26, .05], [.4, .16], [.45, .3], [.45, 6.86], [.001, 6.86]], x, .05, z, 'p', { axis: 'y', seg: 22, crease: .7 }); for (let i = 0; i < 10; i++) b.lathe([[.45, -.03], [.485, 0], [.45, .03]], x, .42 + i * .68, z, PDD, { axis: 'y', seg: 18, crease: .5 });
     for (const y of [1.42, 4.16]) b.cyl(.49, .13, x, y, z, 'd', { seg: 22 }); for (const y of [2.3, 5.1]) b.box(.16, .16, .1, x, y, z + (z < -7 ? -.48 : .48), 'd'); b.lathe([[.48, 6.72], [.5, 6.76], [.5, 6.88], [.45, 6.93], [.3, 7.06], [.001, 7.12]], x, .05, z, 't', { axis: 'y', seg: 22, crease: .6 });
   }
 }

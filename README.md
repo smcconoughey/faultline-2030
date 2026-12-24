@@ -133,11 +133,11 @@ Rust-only content lives beside the catalog and is merged when it loads: `rust/da
 
 ```sh
 cd rust
-cargo test --locked                                       # simulation, bots, LAN, every system
+cargo test --locked                                       # multiplayer sync, saves, replays, maps, networking, core match flow
 cargo check --locked --manifest-path desktop/Cargo.toml   # desktop client compiles
 ```
 
-CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
+Tests cover what breaks a match, not prices, damage or unit perks: those change with every balance pass. CI (`.github/workflows/rust.yml`) runs both when a pull request carries the `run-tests` label, or by hand. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 

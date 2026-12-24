@@ -3,7 +3,7 @@
 import { HP, PI } from '../util.js';
 import { TANK, IFV, SPG } from './armor.js';
 import { TRUCK } from './wheeled.js';
-import { frame, PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, kord, cannon, auto, pane, raise, tiles, skirt, onq, tub, grow, rod, bank, slats } from './east_kit.js';
+import { frame, PD, PDD, IRON, LENS, LAMP, AMBER, S2, side, flash, arch, jack, flat, chunk, blk, plate, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, cannon, pane, raise, tiles, skirt, onq, tub, grow, rod, slats } from './east_kit.js';
 
 const K = .79, KL = .7, KG = flat(0x5f5c3e, .5, .35), MIS = flat(0x6d7442, .45, .15), SEAL = flat(0xa8582a, .6, .05), WOOD = [0x7d6544, 0, 0, 0, 0, .9];
 /* hydraulic ram from p to q; the share rod2 of it is cylinder, the rest bright rod */

@@ -599,7 +599,8 @@ fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
 
 // The concrete photo is the last sheet of t_sa.
 fn tri3(tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec3<f32> {
-  return textureSampleGrad(t_sa, s_rep, tp.zy, 11, dx.zy, dy.zy).rgb * bw.x + textureSampleGrad(t_sa, s_rep, tp.xz, 11, dx.xz, dy.xz).rgb * bw.y + textureSampleGrad(t_sa, s_rep, tp.xy, 11, dx.xy, dy.xy).rgb * bw.z;
+  let l = i32(textureNumLayers(t_sa)) - 1;
+  return textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy).rgb * bw.x + textureSampleGrad(t_sa, s_rep, tp.xz, l, dx.xz, dy.xz).rgb * bw.y + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy).rgb * bw.z;
 }
 
 // Each side's paint, by the tens of a.w: 0 plain sand, 1 digital, 2 black
@@ -818,7 +819,7 @@ struct ModelOut {
   if (fine) {
     fin = finish_of(i.kind, diff * tn * i.tint.rgb, i.col.a, i.mat.z, i.obj, an, max(length(dox), length(doy)));
     base = fin.col;
-    surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz) * fin.bump.z;
+    surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz.xyz) * fin.bump.z;
   }
   let wn = normalize(i.n + surf_n_world);
   // Walls gather splashed soil; people keep the slab itself swept.
@@ -1055,7 +1056,8 @@ struct ModelOut {
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let rim = 1.0 - abs(dot(normalize(i.n), v));
-  let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.4);
+  // Faint inside, a clear outline: leaves should still read as leaves.
+  let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.4) * mix(0.34, 0.85, smoothstep(0.5, 0.8, rim));
   return ModelOut(vec4(c, 0.0), select(select(1u, 5u, rim > 0.5), 15u, rim > 0.74));
 }
 

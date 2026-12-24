@@ -3,7 +3,7 @@
 import { HP, PI } from '../util.js';
 import { CANVAS } from './common.js';
 import { TANK, IFV, SPG } from './armor.js';
-import { DOZER, blade, PD, PDD, IRON, LENS, LAMP, AMBER, S2, side, flash, flat, chunk, blk, bx, pipe, trk, lid, cup, eye, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, tiles, skirt, onq, tub, grow, slats, rod, net, bank, smk, mouth, raise, pane, auto, basket } from './east_kit.js';
+import { DOZER, blade, PD, PDD, IRON, LENS, LAMP, S2, side, flash, flat, chunk, blk, bx, pipe, trk, lid, cup, eye, deck, vent, beam, tail, hook, whip, cable, bin, barrel2, kord, cannon, tiles, skirt, onq, tub, grow, slats, rod, net, bank, smk, raise, pane, auto } from './east_kit.js';
 
 const RG = flat(0x5d6a4f, .5, .3), LOG = [0x5b4a34, 0, 0, 0, 0, .95];
 /* game units per metre, shared with every other army: fighting vehicles, then lorries and truck launchers */
