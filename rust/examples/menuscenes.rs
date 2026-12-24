@@ -12,6 +12,7 @@ fn main() {
         ("whiteout", 5, 400, vec![Russia, Coalition, Korea, Uk]),
         ("atoll", 3, 380, vec![Meridian, Coalition, Russia, Korea]),
         ("slagworks", 9, 400, vec![Uk, Russia, Meridian, Coalition]),
+        ("sanfrancisco", 4, 420, vec![Coalition, Russia, Uk, Meridian, Korea]),
     ];
     std::thread::scope(|s| {
         for (map, seed, secs, sides) in all.iter().filter(|a| only.as_deref().is_none_or(|o| o == a.0)) {
