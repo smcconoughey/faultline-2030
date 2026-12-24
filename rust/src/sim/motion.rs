@@ -397,6 +397,8 @@ impl Game {
             /// A supply truck at work: longer than its circle, so it keeps more room.
             haul: bool,
             moving: bool,
+            /// How far it drives in a tick.
+            step: i64,
             /// Heading while moving, thousandths (0, 0 when not known).
             hx: i64,
             hz: i64,
@@ -439,6 +441,7 @@ impl Game {
                 inf: e.spec.class == UnitClass::Infantry,
                 haul: matches!(e.order, Order::Haul { .. }),
                 moving: travelling(&e.order) || !e.path.is_empty(),
+                step: i64::from(e.spec.speed_milli) / TICKS_PER_SECOND as i64,
                 hx: 0,
                 hz: 0,
                 owner: e.owner,
@@ -476,6 +479,7 @@ impl Game {
             let (bx, bz) = (u.x.div_euclid(B), u.z.div_euclid(B));
             let span = reach / B + 1;
             let (mut px, mut pz) = (0i64, 0i64);
+            let mut brake = 0i64;
             let mut crowd = false;
             let goal = self
                 .entities
@@ -538,6 +542,16 @@ impl Game {
                             && o.moving
                             && o.owner == u.owner
                             && (o.hx * u.hx + o.hz * u.hz) > 500_000;
+                        // Column: vehicles are twice as long as they are wide, so
+                        // whoever is behind eases off until there is a length between.
+                        if same_way && !u.air && !u.sea && !u.inf && !o.inf && !u.near_goal {
+                            let ahead = ((o.x - u.x) * u.hx + (o.z - u.z) * u.hz) / 1000;
+                            let lat = ((o.x - u.x) * u.hz - (o.z - u.z) * u.hx) / 1000;
+                            let want = (u.r + o.r) * 17 / 10;
+                            if ahead > 0 && ahead < want && lat.abs() * 10 < (u.r + o.r) * 7 {
+                                brake = brake.max((u.step * 9 / 10).min((want - ahead) / 3));
+                            }
+                        }
                         // Steering: someone just ahead of a moving unit. Sidestep
                         // around it instead of pushing straight into it.
                         if u.moving
@@ -633,6 +647,8 @@ impl Game {
                     }
                 }
             }
+            px -= u.hx * brake / 1000;
+            pz -= u.hz * brake / 1000;
             if crowd && (self.tick + u64::from(u.id)) % 3 == 0 {
                 arrive.push(u.id);
             }
