@@ -212,7 +212,14 @@ fn cap() -> Mesh {
         for (r0, y0, r1, y1, col) in [(1.16, -0.02, 1.02, -0.3, TOPSOIL), (1.02, -0.3, 0.86, -1.0, SUBSOIL)] {
             m.quad(at(k + 1, r0, y0), at(k + 1, r1, y1), at(k, r1, y1), at(k, r0, y0), col, 250, 0);
         }
-        m.tri(Vec3::new(0.0, -0.98, 0.0), at(k, 1.0, -0.98), at(k + 1, 1.0, -0.98), FLOOR);
+        m.tri(Vec3::new(0.0, -0.97, 0.0), at(k, 1.0, -0.97), at(k + 1, 1.0, -0.97), FLOOR);
+    }
+    // Reaching back a little into the run it closes.
+    for s in [-1.0f32, 1.0] {
+        for (r0, y0, r1, y1, col) in [(1.16, -0.02, 1.02, -0.3, TOPSOIL), (1.02, -0.3, 0.86, -1.0, SUBSOIL)] {
+            let q = |r: f32, y: f32, z: f32| Vec3::new(s * (r + 0.01), y, z);
+            if s < 0.0 { m.quad(q(r0, y0, -0.5), q(r1, y1, -0.5), q(r1, y1, 0.0), q(r0, y0, 0.0), col, 250, 0) } else { m.quad(q(r0, y0, 0.0), q(r1, y1, 0.0), q(r1, y1, -0.5), q(r0, y0, -0.5), col, 250, 0) }
+        }
     }
     m
 }
@@ -391,8 +398,8 @@ pub fn layout(stage: u8, slots: &[(f32, f32)], front: (f32, f32), belt: &[(f32, 
     if let Some([a, b]) = line.run {
         let (a, d) = (at(a.0, a.1), at(b.0, b.1));
         let side = Vec3::new(f.z, 0.0, -f.x);
-        out.push((RUN, piece(a - f * 0.7, d, side)));
-        out.push((REVET, piece(a - f * 0.9, d, side)));
+        out.push((RUN, piece(a - f * 0.7, d - f * 0.8, side)));
+        out.push((REVET, piece(a - f * 0.9, d - f * 0.35, side)));
         let place = Mat4::from_translation(d - f * 1.35) * Mat4::from_rotation_y(face);
         out.push((DUGOUT, place));
         if stage >= 5 {
