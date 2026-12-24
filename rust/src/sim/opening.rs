@@ -11,21 +11,20 @@
 
 use super::*;
 
-fn opening(faction: Faction) -> Option<&'static serde_json::Value> {
-    crate::data::GameCatalog::embedded()
-        .faction(faction.key())
-        .map(|f| &f["opening"])
-        .filter(|o| o.is_object())
-}
 
 impl Game {
+    fn opening(&self, owner: usize) -> Option<&'static serde_json::Value> {
+        Some(&self.force(owner)["opening"]).filter(|o| o.is_object())
+    }
+
     /// Seconds left in `owner`'s opening, `None` once it is over (or the
     /// nation has none).
     pub fn opening_left(&self, owner: usize) -> Option<u64> {
         if self.no_openings {
             return None;
         }
-        let o = opening(self.players.get(owner)?.faction)?;
+        self.players.get(owner)?;
+        let o = self.opening(owner)?;
         let secs = o["secs"].as_u64().unwrap_or(300);
         let end = secs * u64::from(TICKS_PER_SECOND);
         (self.tick < end).then(|| (end - self.tick).div_ceil(u64::from(TICKS_PER_SECOND)))
@@ -38,7 +37,7 @@ impl Game {
         if self.opening_left(owner).is_none() {
             return 1.0;
         }
-        let Some(m) = opening(self.players[owner].faction).map(|o| &o["mods"][kind]).filter(|m| m.is_object()) else {
+        let Some(m) = self.opening(owner).map(|o| &o["mods"][kind]).filter(|m| m.is_object()) else {
             return 1.0;
         };
         let mut v = m["all"].as_f64().unwrap_or(1.0);
@@ -61,7 +60,7 @@ impl Game {
     /// A unit queued in the last seconds of the opening (and paid for at
     /// opening prices) still arrives at that rank: 30 s of grace.
     pub(crate) fn opening_vet(&self, owner: usize, def: &serde_json::Value) -> u8 {
-        let Some(o) = opening(self.players[owner].faction).filter(|_| !self.no_openings) else {
+        let Some(o) = self.opening(owner).filter(|_| !self.no_openings) else {
             return 0;
         };
         let grace = (o["secs"].as_u64().unwrap_or(300) + 30) * u64::from(TICKS_PER_SECOND);
@@ -86,7 +85,7 @@ impl Game {
         if self.opening_left(owner).is_none() {
             return 1.0;
         }
-        opening(self.players[owner].faction)
+        self.opening(owner)
             .and_then(|o| o["armyW"][unit_id].as_f64())
             .unwrap_or(1.0)
     }
@@ -94,7 +93,7 @@ impl Game {
     /// Spawn the nation's opening units in a short line across `(bx, bz)`,
     /// the first builder's spot; `(dx, dz)` points from the HQ out to it.
     pub(crate) fn spawn_opening(&mut self, owner: usize, bx: i32, bz: i32, dx: f64, dz: f64) {
-        let Some(o) = opening(self.players[owner].faction) else {
+        let Some(o) = self.opening(owner) else {
             return;
         };
         let Some(terrain) = self.terrain.clone() else {
@@ -127,7 +126,39 @@ impl Game {
             if let (Some(kit), Some(e)) = (u["kit"].as_str(), self.entities.get_mut(&eid)) {
                 e.kit = Some(kit.to_owned());
             }
+            let ms = self.first_doc(owner, id).filter(|_| self.smart(owner)).and_then(|d| autonomy::mission(d, (x, z)));
+            if let (Some(ms), Some(e)) = (ms, self.entities.get_mut(&eid)) {
+                e.mission = Some(ms);
+            }
         }
+    }
+
+    /// The general was picked after the map was set up and brings a different
+    /// roster: trade the opening units that are already out for theirs.
+    pub(crate) fn swap_opening(&mut self, owner: usize) {
+        if self.no_openings {
+            return;
+        }
+        let builder = self.force(owner)["builder"].as_str();
+        let role = |e: &Entity, r: &str| abilities::unit_def(e).is_some_and(|d| d["role"] == r);
+        let find = |r: &str| self.entities.values().find(|e| e.owner == owner && role(e, r)).map(|e| (e.x, e.z));
+        let (Some(b), Some(h)) = (find("builder"), find("hq")) else {
+            return;
+        };
+        let out: Vec<EntityId> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Unit && e.catalog_id.as_deref() != builder)
+            .map(|e| e.id)
+            .collect();
+        for id in out {
+            self.entities.remove(&id);
+        }
+        let (dx, dz) = (f64::from(b.0 - h.0), f64::from(b.1 - h.1));
+        let len = (dx * dx + dz * dz).sqrt().max(1.0);
+        self.spawn_opening(owner, b.0, b.1, dx / len, dz / len);
+        self.update_detection();
+        self.update_vision();
     }
 
     /// Turn the openings off for a scripted mission: no opening prices or
@@ -140,10 +171,7 @@ impl Game {
             .values()
             .filter(|e| e.kind == EntityKind::Unit)
             .filter(|e| {
-                let builder = crate::data::GameCatalog::embedded()
-                    .faction(self.players[e.owner].faction.key())
-                    .and_then(|f| f["builder"].as_str());
-                e.catalog_id.as_deref() != builder
+                e.catalog_id.as_deref() != self.force(e.owner)["builder"].as_str()
             })
             .map(|e| e.id)
             .collect();

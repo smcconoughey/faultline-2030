@@ -421,7 +421,9 @@ impl Game {
                             .is_some_and(|td| td["auton"].is_array() || json_truthy(&td["auto"])),
                         _ => true,
                     };
-                    if same == mine && fits && t.id != e.id && near(r, t) {
+                    let shrugs = matches!(key, "jam" | "spoof")
+                        && (t.tac.proof_until > tick || (key == "spoof" && self.shielded(t)));
+                    if same == mine && fits && !shrugs && t.id != e.id && near(r, t) {
                         list.push(t.id);
                     }
                 }
@@ -471,9 +473,11 @@ impl Game {
             }
         }
         for id in spoof {
+            // Robots of a networked force only lose the network.
+            let smart = self.entities.get(&id).is_some_and(|t| self.smart(t.owner));
             if let Some(t) = self.entities.get_mut(&id) {
                 t.tac.spoof_until = till;
-                if !airborne(t) {
+                if !airborne(t) && !smart {
                     t.order = Order::Idle;
                     t.path.clear();
                     t.path_target = None;

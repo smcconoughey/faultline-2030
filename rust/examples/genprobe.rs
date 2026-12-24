@@ -19,13 +19,15 @@ fn main() {
     let (minutes, seeds) = (arg(1, 16), arg(2, 1));
     let cat = data::GameCatalog::embedded();
     let all = [Faction::Coalition, Faction::Meridian, Faction::Ashfall, Faction::Uk, Faction::Russia, Faction::Korea];
-    let gens: Vec<(String, Faction)> = all.into_iter().flat_map(|f| Game::generals_of(f).into_iter().map(move |g| (g, f))).collect();
+    let sides: Vec<Vec<(String, Faction)>> = all.into_iter().map(|f| Game::generals_of(f).into_iter().map(|g| (g, f)).collect()).collect();
     // Every general meets one general of each other nation per seed.
     let mut pairs = Vec::new();
     for s in 0..seeds as usize {
-        for (i, a) in gens.iter().enumerate() {
-            for b in (1..6).map(|k| (i / 3 + k) % 6).filter(|&n| n > i / 3) {
-                pairs.push((a.clone(), gens[b * 3 + (i + b + s) % 3].clone(), s as u32));
+        for (n, side) in sides.iter().enumerate() {
+            for (i, a) in side.iter().enumerate() {
+                for b in n + 1..sides.len() {
+                    pairs.push((a.clone(), sides[b][(i + b + s) % sides[b].len()].clone(), s as u32));
+                }
             }
         }
     }
@@ -77,8 +79,8 @@ fn main() {
                             let id = e.catalog_id.as_deref().unwrap_or("");
                             match cat.unit(id).and_then(|d| d["gen"].as_str()) {
                                 Some(own) if own == names[e.owner] => _ = seen[e.owner].insert(e.id, id.to_owned()),
-                                Some(_) => wrong[e.owner] += 1,
-                                None => {}
+                                Some(_) if !g.smart(e.owner) => wrong[e.owner] += 1,
+                                _ => {}
                             }
                         }
                     }

@@ -213,7 +213,8 @@ pub fn roads(id: &str) -> Vec<Road> {
     // Traffic goes round an oil site that stands in the road.
     for [x, z, r] in islands(&m, &out) {
         let pts = (0..=40).map(|k| (k as f32 / 40.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| [x + c * (r + 2.4), z + s * (r + 2.4)]).collect();
-        out.push(Road { pts, half: 2.6, kind: 0.5 });
+        // A touch under 0.5: nobody crosses to the island.
+        out.push(Road { pts, half: 2.6, kind: 0.45 });
     }
     out
 }

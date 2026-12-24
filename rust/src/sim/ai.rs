@@ -470,7 +470,7 @@ impl Game {
         let catalog = crate::data::GameCatalog::embedded();
         let d = difficulty(level);
         let faction = self.players[owner].faction.key();
-        let f = catalog.faction(faction).expect("known faction");
+        let f = self.force(owner);
         // SPLIT in a build order is the heavy-or-cyber commitment, between
         // the ones the faction can build.
         let can = |r: &str| f["builds"].as_array().is_some_and(|b| b.iter().any(|v| v == r));
@@ -515,10 +515,12 @@ impl Game {
         // One doctrine for the match, never the safe one (JS `A.pick`),
         // weighted by each option's `bot` value so a nation's bot leans on
         // its real-world doctrine (missing weight = 1).
+        let general = self.players[owner].general.as_str();
         let opts: Vec<(String, f64)> = catalog.raw()["choices"][faction]["opts"]
             .as_array()
             .into_iter()
             .flatten()
+            .filter(|o| o["gen"].as_str().is_none_or(|g| g == general))
             .filter_map(|o| Some((o["id"].as_str()?, o["bot"].as_f64().unwrap_or(1.0).max(0.0))))
             .filter(|(id, _)| *id != "safe")
             .map(|(id, w)| (id.to_owned(), w))
@@ -591,8 +593,7 @@ impl Game {
         let smart = level > 0;
         let t = self.tick as f64 / f64::from(TICKS_PER_SECOND);
         let team = self.players[owner].team;
-        let faction = self.players[owner].faction.key();
-        let f = catalog.faction(faction).ok_or(GameError::InvalidConfig)?;
+        let f = self.force(owner);
         let enemies: Vec<usize> = (0..self.players.len())
             .filter(|&i| self.players[i].team != team && !self.players[i].defeated)
             .collect();
@@ -718,9 +719,12 @@ impl Game {
                 army.push(u);
             }
         }
+        // Robots run themselves (`fleet.rs`), but they are this bot's army.
+        let robots = self.smart(owner);
+        let bulk = army.len() + if robots { autos.len() } else { 0 };
         let count = |id: &str| all_units.iter().filter(|u| u.def["id"] == id).count();
         let credits = self.players[owner].credits;
-        let building_def = |role: &str| catalog.building(&format!("{faction}_{role}"));
+        let building_def = |role: &str| catalog.force_building(f, role);
         let alert = self.players[owner].alert;
         let since =
             |tick: u64| (self.tick.saturating_sub(tick)) as f64 / f64::from(TICKS_PER_SECOND);
@@ -810,7 +814,14 @@ impl Game {
                 && p.power_use + 1 >= p.power
                 && !sites.iter().any(|s| s.role == "power")
             {
-                want = Some("power".into());
+                // Grow a reactor that is already up before breaking ground.
+                let grow = buildings.iter().filter(|b| b.done && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|_| robots);
+                match grow {
+                    Some((building, to)) => {
+                        let _ = self.command(owner, Command::Firebase { building, to: to.to_owned() });
+                    }
+                    None => want = Some("power".into()),
+                }
             }
             // On a sea map the yard jumps the queue once the factory is up.
             if want.is_none() && self.bot_wants_yard(owner, level, t, base, foe_home) {
@@ -821,7 +832,7 @@ impl Game {
             if want.is_none() && a.supply0 > 0 {
                 let left = self.supply_share() * 100 / a.supply0;
                 let wanted = 1 + usize::from(left < 60) + usize::from(left < 30);
-                let role = ["market", "dropzone", "cyber", "gas", "pit", "uor"].into_iter().find(|r| {
+                let role = ["market", "dropzone", "datacenter", "cyber", "gas", "pit", "uor"].into_iter().find(|r| {
                     has(r) > 0 && f["builds"].as_array().is_some_and(|b| b.iter().any(|x| x == r))
                 });
                 if let Some(role) = role.filter(|r| has(r) < wanted) {
@@ -847,7 +858,7 @@ impl Game {
                 && d.powers
                 && has("intel") == 0
                 && t > 450.0
-                && army.len() >= 8
+                && bulk >= 8
                 && req_ok(self, "intel")
             {
                 want = Some("intel".into());
@@ -857,7 +868,7 @@ impl Game {
                 && has("super") == 0
                 && has("intel") > 0
                 && t > 690.0
-                && army.len() >= 12
+                && bulk >= 12
                 && req_ok(self, "super")
             {
                 want = Some("super".into());
@@ -893,6 +904,7 @@ impl Game {
                     ["factory", "turret", "aa", "barracks", extra]
                         .into_iter()
                         .filter(|r| has(r) < if matches!(*r, "turret" | "aa") { 6 } else { 3 })
+                        .filter(|r| !robots || can_build_role(f, r))
                         .map(str::to_owned)
                         .collect()
                 } else {
@@ -908,7 +920,7 @@ impl Game {
                 && has("super") == 0
                 && t > 600.0
                 && credits > 6500
-                && army.len() >= 10
+                && bulk >= 10
                 && req_ok(self, "super")
             {
                 want = Some("super".into());
@@ -1143,7 +1155,7 @@ impl Game {
         // A missing factory or barracks is saved for even with a thin army:
         // otherwise the money all goes into units that die and it never comes.
         let reserve = if want_cash > 0
-            && ((!hot || army.len() >= 14) && army.len() >= army_floor || a.save_core && army.len() >= 4)
+            && ((!hot || bulk >= 14) && bulk >= army_floor || a.save_core && bulk >= 4)
         {
             want_cash
         } else if sites.is_empty() {
@@ -1155,7 +1167,7 @@ impl Game {
             self.bot_watch(team, a);
         }
         let (bw_cap, bw_used) = self.bandwidth(owner);
-        if army.len() + jets.len() < cap {
+        if bulk + jets.len() < cap {
             let per_building = if d.prod > 1.0 { 2 } else { 1 };
             let general = self.players[owner].general.clone();
             for b in &buildings {
@@ -1179,6 +1191,10 @@ impl Game {
                     // And each general leans on the machines nobody else has.
                     let own = !general.is_empty() && def["gen"] == general.as_str();
                     let weight = if own { weight * 2.5 } else { weight };
+                    // and on the kinds of unit he does better than others.
+                    let edge = ["dmg", "hp", "range"].iter().map(|k| super::powers::general_mod(&general, k, def, None)).product::<f64>()
+                        / (super::powers::general_mod(&general, "cost", def, None) * super::powers::general_mod(&general, "time", def, None));
+                    let weight = weight * (edge * edge).clamp(1.0, 2.2);
                     if !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) {
                         continue;
                     }
@@ -1540,9 +1556,25 @@ impl Game {
             }
             if let Some((tx, tz, tid)) = target.filter(|_| a.stage.is_none()) {
                 a.target = Some((tx, tz));
+                // Guns that can't shoot up close walk behind the rest: the
+                // quick ones would get there first, and alone.
+                let mut guns: Vec<&Seen> = attackers.iter().copied().filter(|e| e.def["w"]["minRange"].as_f64().is_some_and(|r| r > 0.0)).collect();
+                let front: Vec<&&Seen> = attackers.iter().filter(|e| !e.flag("fly") && !guns.iter().any(|g| g.id == e.id)).collect();
+                if !smart || front.len() < 3 {
+                    guns.clear();
+                } else {
+                    let n = front.len() as f64;
+                    let (mx, mz) = (front.iter().map(|e| e.x).sum::<f64>() / n, front.iter().map(|e| e.z).sum::<f64>() / n);
+                    let d = dist(mx, mz, tx, tz).max(1.0);
+                    let (px, pz) = (mx + (mx - tx) / d * 12.0, mz + (mz - tz) / d * 12.0);
+                    let ids: Vec<EntityId> = guns.iter().filter(|e| !e.targeting() && dist(e.x, e.z, px, pz) > 9.0).map(|e| e.id).collect();
+                    if !ids.is_empty() {
+                        let _ = self.command(owner, Command::AttackMove { ids, x: milli(px), z: milli(pz) });
+                    }
+                }
                 let lagging: Vec<EntityId> = attackers
                     .iter()
-                    .filter(|e| e.idle())
+                    .filter(|e| e.idle() && !guns.iter().any(|g| g.id == e.id))
                     .map(|e| e.id)
                     .collect();
                 if !lagging.is_empty() {
@@ -1619,7 +1651,7 @@ impl Game {
 
         if d.powers {
             self.bot_generals(
-                owner, a, &army, &attackers, al, base, gather, fdir, foe, &enemies, t,
+                owner, a, &army, if robots { autos.len() } else { 0 }, &attackers, al, base, gather, fdir, foe, &enemies, t,
             );
         }
 
@@ -1719,10 +1751,8 @@ impl Game {
         let d = difficulty(level);
         let team = self.players[owner].team;
         let faction = self.players[owner].faction.key();
-        let Some(f) = catalog.faction(faction) else {
-            return;
-        };
-        let building_def = |role: &str| catalog.building(&format!("{faction}_{role}"));
+        let f = self.force(owner);
+        let building_def = |role: &str| catalog.force_building(f, role);
         let army = inv.army;
         let stance = |a: &BotMemory, id: EntityId| a.stance.get(&id).copied();
 
@@ -1768,7 +1798,7 @@ impl Game {
                 })
                 .collect();
             let fb = mine.iter().find(|b| {
-                abilities::unit_def(b).is_some_and(|d| d["ups"].is_array())
+                abilities::unit_def(b).is_some_and(|d| d["ups"].is_array() && d["role"] == "turret")
                     && self.tick.saturating_sub(b.still_since) > 20 * u64::from(TICKS_PER_SECOND)
             });
             if let Some(fb) = fb {
@@ -1866,7 +1896,21 @@ impl Game {
                 })
                 .map(|b| (f64::from(b.x) / 1000.0, f64::from(b.z) / 1000.0))
         };
-        for u in inv.autos.iter() {
+        let robots = self.smart(owner);
+        if robots {
+            // They came with orders; only the ones that lost theirs need one.
+            for u in inv.autos.iter().filter(|u| !u.mission) {
+                if let Some(doc) = u.def["id"].as_str().and_then(|id| self.first_doc(owner, id)) {
+                    let _ = self.command(owner, Command::Mission { ids: vec![u.id], doc: doc.to_owned(), x: milli(gather.0), z: milli(gather.1) });
+                }
+            }
+            let bare = inv.autos.iter().find(|u| u.def["id"] == "c_optimus" && !u.kit).map(|u| u.id);
+            if let Some(id) = bare.filter(|_| self.players[owner].credits > 1600) {
+                let kit = if self.bot_random() < 0.6 { "o_at" } else { "o_ew" };
+                let _ = self.command(owner, Command::Kit { ids: vec![id], id: kit.into() });
+            }
+        }
+        for u in inv.autos.iter().filter(|_| !robots) {
             if u.mission && t <= a.mission_at.get(&u.id).copied().unwrap_or(0.0) {
                 continue;
             }
@@ -2126,7 +2170,7 @@ impl Game {
         }
         // Static defenses on the approach: a bunker (Meridian has its
         // pillbox), a lookout tower, then tank traps across the road in.
-        if can_build && builder.is_some() && self.has_completed_role(owner, "barracks") {
+        if can_build && builder.is_some() && (robots || self.has_completed_role(owner, "barracks")) {
             let builds_bunker = f["builds"]
                 .as_array()
                 .is_some_and(|b| b.iter().any(|r| r == "bunker"));
@@ -2396,6 +2440,10 @@ impl Game {
     }
 }
 
+fn can_build_role(force: &Value, role: &str) -> bool {
+    force["builds"].as_array().is_some_and(|b| b.iter().any(|r| r == role))
+}
+
 /// Powers that hurt whatever is around the target (JS `DMGPOW`).
 const DAMAGE_POWERS: &[&str] = &[
     "strike",
@@ -2406,6 +2454,7 @@ const DAMAGE_POWERS: &[&str] = &[
     "firestorm",
     "scudstrike",
     "tomahawk",
+    "barracuda",
     "dongfeng",
     "mortars",
     "heist",
@@ -2432,6 +2481,7 @@ impl Game {
         owner: usize,
         a: &mut BotMemory,
         army: &[&Seen],
+        robots: usize,
         attackers: &[&Seen],
         alert: Option<Alert>,
         base: (f64, f64),
@@ -2465,7 +2515,7 @@ impl Game {
             if let Some(power_id) = mark {
                 let _ = self.command(owner, Command::MarkPower { power_id });
             }
-            if army.len() >= 10 {
+            if army.len() + robots >= 10 {
                 let faction = self.players[owner].faction.key();
                 let options: Vec<(String, EntityId)> = catalog.raw()["upgrades"][faction]
                     .as_array()
@@ -2477,6 +2527,7 @@ impl Game {
                         if self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
                             || self.players[owner].credits <= cost + 1800
+                            || !self.upgrade_open(owner, u)
                             || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;
@@ -2510,7 +2561,8 @@ impl Game {
                             || worth < 2.0 * f64::from(cost)
                             || self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + 500
+                            || self.players[owner].credits <= cost + if self.smart(owner) { 2000 } else { 500 }
+                            || !self.upgrade_open(owner, u)
                             || self.upgrade_blocker(owner, u).is_some()
                         {
                             return None;
@@ -2588,7 +2640,11 @@ impl Game {
         }
         a.power_at = t + 4.0 + self.bot_random() * 6.0;
         let foe_home = self.bot_start(foe).unwrap_or(base);
-        let target = a.target;
+        // A robotic force picks its own targets: follow the strike group.
+        let strike = self.fleets.get(&owner).and_then(|f| f.ops.iter().find(|o| !o.defend && o.phase == super::fleet::Phase::Go));
+        let strike = strike.map(|o| (f64::from(o.at.0) / 1000.0, f64::from(o.at.1) / 1000.0));
+        let target = strike.or(a.target);
+        let pushing = attackers.len() > 3 || strike.is_some();
         let al_at = alert.map(|al| (f64::from(al.x) / 1000.0, f64::from(al.z) / 1000.0));
         let al_src = alert.map(|al| (f64::from(al.sx) / 1000.0, f64::from(al.sz) / 1000.0));
 
@@ -2757,12 +2813,14 @@ impl Game {
                         break;
                     }
                 }
-            } else if id == "airdrop" {
+            } else if id == "firmware" {
+                at = strike.or(al_at.filter(|_| robots > 5));
+            } else if id == "airdrop" || id == "arsenal" {
                 at = al_at.or(target.map(|_| gather));
             } else if id == "blackout" {
-                at = target.filter(|_| attackers.len() > 3);
+                at = target.filter(|_| pushing);
             } else if id == "ewjam" || id == "ukjam" {
-                at = al_src.or(target.filter(|_| attackers.len() > 3));
+                at = al_src.or(target.filter(|_| pushing));
             } else if id == "airlift" || id == "chinook" || id == "scraprun" {
                 at = Some(base);
             } else if id == "decoys" {

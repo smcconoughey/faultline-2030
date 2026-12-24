@@ -3,7 +3,7 @@ import { S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { HELI, foil, fin, fus, lens, spl, tyre, rocketPod, rotor, tailRotor } from './air.js';
 import { bar } from './wheeled.js';
-import { TAU, PD, IRON, LENS, blk, bx, chunk, plate, pane, onq, auto, flat, grow, S2 } from './east_kit.js';
+import { TAU, IRON, LENS, blk, bx, chunk, plate, pane, onq, auto, flat, grow, S2 } from './east_kit.js';
 import { hull, body, paint, panel, post, part, lift, seams, met, NZ2, RED } from './east_jets.js';
 
 const Y = 1.55, GRN = [0x20e050, 0, 0, 0, .8, .4], BALL = met(0x23282a, .3, .4);

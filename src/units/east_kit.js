@@ -244,12 +244,6 @@ export const rod = (b, p, q, h = .02, w = h, col = 'd') => { const d = sub(q, p)
 export const net = (b, edge, h, step = .13) => { for (let j = 0; j < edge.length - 1; j++) { const [p, q] = [edge[j], edge[j + 1]], L = len(sub(q, p)), n = Math.max(1, Math.round(L / step)); for (let i = 0; i <= n; i++) { const m = mid(p, q, i / n); b.box(.016, h, .016, m[0], m[1] - h / 2, m[2], 'k', { bevel: 0 }); } for (const k of [.3, .65, 1]) rod(b, [p[0], p[1] - h * k, p[2]], [q[0], q[1] - h * k, q[2]], .018, .018, 'k'); } };
 /* bank of launch tubes in rows and columns on side s, aimed forward, outward and up */
 export const bank = (b, x, y, z, rows, cols, s, o = {}) => { const r = o.r ?? .05, e = { rx: HP - (o.up ?? .5), ry: s * (o.out ?? .5), seg: 9 }; for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const X = x + s * j * r * 2.3 * .75, Y = y + i * r * 2.3, Z = z - j * r * 2.3 * .7 - i * r * .9; b.cyl(r, o.l ?? .3, X, Y, Z, 'd', e); b.cyl(r * .78, (o.l ?? .3) + .008, X, Y, Z, 'k', e); } };
-/* move a part with its children (o.d), or stretch its own shape about its pivot (o.s = [x, y, z]) */
-export const shift = (b, name, o) => {
-  const p0 = b.info[name].pivot.slice(), s = o.s || [1, 1, 1], d = o.d || [0, 0, 0], f = v => v.map((q, i) => p0[i] + (q - p0[i]) * s[i] + d[i]), kids = [...b.parts.keys()].filter(n => n === name || b.info[n].parent === name), bp = kids.includes('barrel') && b.info.barrel.pivot;
-  for (const g of b.parts.get(name)) g.scale(...s); for (const n of kids) b.info[n].pivot = f(b.info[n].pivot);
-  if (bp && b.meta.muzzle) b.meta.muzzle = b.meta.muzzle.map((q, i) => q + b.info.barrel.pivot[i] - bp[i]);
-};
 /* bulldozer blade of half width w across z, height h: rolled face with a steel lip, ribs behind, wings swept back by dz */
 export function blade(b, z, w, h, o = {}) {
   const dz = o.dz || 0, A = [[0, .1], [.18, -.06], [.5, -.12], [.82, -.04], [1, .1]]; S2(s => { for (let i = 0; i < 4; i++) { const [u, p] = A[i], [v, q] = A[i + 1]; chunk(b, [[s * .01, .06 + u * h, z + p], [s * w, .06 + u * h, z + p - dz], [s * .01, .06 + v * h, z + q], [s * w, .06 + v * h, z + q - dz], [s * .01, .06 + u * h, z + p - .07], [s * w, .06 + u * h, z + p - dz - .07], [s * .01, .06 + v * h, z + q - .07], [s * w, .06 + v * h, z + q - dz - .07]], i === 0 ? IRON : o.col || 'p', .008); }

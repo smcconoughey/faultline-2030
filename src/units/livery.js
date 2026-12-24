@@ -50,8 +50,8 @@ function lay(b, part, L, ax, sgn, tris, lift, col, uvs) {
   const cur = b.cur; b.part(part); b._add(g, col, 0, 0, 0, 1, 1, 1, uvs ? { uv: 1 } : {}); b.cur = cur;
 }
 /* roundel or star: ax 1 on top of a wing with its head forward, ax 0 on a side with its head up */
-function badge(b, part, L, ax, sgn, a, c, r, layers) {
-  layers.forEach(([pts, hex], i) => { const n = pts.length, tr = []; pts.forEach((p, k) => { const q = pts[(k + 1) % n], A = [a + p[0] * r, c + p[1] * r], B = [a + q[0] * r, c + q[1] * r], m = [a + p[0] * r * .5, c + p[1] * r * .5], w = [a + q[0] * r * .5, c + q[1] * r * .5]; tr.push([[a, c], m, w], [m, A, B], [m, B, w]); }); lay(b, part, L, ax, sgn, tr, .006 + i * .005, dab(hex)); });
+function badge(b, part, L, ax, sgn, a, c, r, layers, k = 1) {
+  layers.forEach(([pts, hex], i) => { const n = pts.length, tr = []; pts.forEach((p, k) => { const q = pts[(k + 1) % n], A = [a + p[0] * r, c + p[1] * r], B = [a + q[0] * r, c + q[1] * r], m = [a + p[0] * r * .5, c + p[1] * r * .5], w = [a + q[0] * r * .5, c + q[1] * r * .5]; tr.push([[a, c], m, w], [m, A, B], [m, B, w]); }); lay(b, part, L, ax, sgn, tr, (.006 + i * .005) * k, dab(hex)); });
 }
 /* flag painted on a side; on American vehicles the hoist always leads */
 function painted(b, part, L, sgn, z, y, w, n) {
@@ -67,12 +67,12 @@ const AERIAL = {
   m_99a: ['turret', .55, -.7, 1.2, .74], r_bmd4: ['turret', .45, -.7, 1.0, .6], k_chonma: ['turret', .55, -.74, 1.2, .74], k_pokpung: ['turret', .55, -.72, 1.1, .7], a_technical: ['body', .72, -.62, 1.5, .8], a_t55: ['turret', .55, -.7, 1.2, .8], a_scud: ['body', .7, .55, 1.0, .6],
 };
 /* flags painted on doors and sides: [z share, y share, width] */
-const DOOR = { k_hs17: [.25, .47, .62], c_himars: [.6, .28, .34], c_avenger: [-.17, .28, .36], b_archer: [.72, .6, .46], b_ajax: [-.2, .255, .46], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.6, .33, .46], m_phl: [.6, .33, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
+const DOOR = { k_hs17: [.25, .47, .62], c_himars: [.6, .28, .34], c_avenger: [-.17, .28, .36], b_archer: [.42, .4, .5], b_ajax: [-.2, .255, .46], b_mlrs: [.72, .6, .44], b_stormer: [-.5, .5, .4], b_dragonfire: [.72, .55, .46], m_truck: [.7, .6, .46], m_smerch: [.6, .33, .46], m_phl: [.6, .33, .46], m_msta: [-.5, .5, .46], m_btr: [-.5, .55, .42], r_kamaz: [.7, .6, .46], r_btr: [-.55, .55, .42], r_msta: [-.5, .5, .46], r_tornado: [.74, .6, .46], r_krasukha: [.74, .6, .46], k_koksan: [-.4, .5, .46], k_truck: [.7, .6, .46] };
 /* big transports wear the flag on the fin */
-const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7 };
+const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7, r_atlant: .8 };
 
-/* where the mark goes on a helicopter's side when the usual spot is no good: [z share, y share, bend allowed, search] */
-const SIDE = { k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02] };
+/* where the mark goes on a helicopter's side when the usual spot is no good, or on a big aircraft that wears one there: [z share, y share, bend allowed, search, largest radius] */
+const SIDE = { k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02], m_kj500: [.388, .22, .8, .012], r_atlant: [.39, .74, .6, .02, .56] };
 
 export function livery(b, def) {
   if (def.armor === 'inf' || !b.parts.has('body')) return; const id = def.id, n = nation(def.f);
@@ -92,8 +92,9 @@ export function livery(b, def) {
       let lo = 0, hi = 0; for (let i = 1, st = zs[0]; i <= zs.length; i++) if (i === zs.length || zs[i] - zs[i - 1] > len * .03) { if (zs[i - 1] - st > hi - lo) { lo = st; hi = zs[i - 1]; } st = zs[i]; } const ch = hi - lo, r = Math.min(ch * .3, half * .16), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2;
       const q = fit(L, x, lo + ch * .5, r * wide, r * 2, half * .12, ch * .14, .12); if (q) badge(b, 'body', L, 1, 1, q[0], q[1], r * q[2], M);
     }
-  } else for (const s of [1, -1]) {
-    const [sz, sy, bend, go] = SIDE[id] || [.36, .5, .16, .14];
-    const L = facing(b, 'body', 0, s), r = Math.min(H * .1, .26), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2, q = fit(L, B.min.z + len * sz, B.min.y + H * sy, r * wide, r * 2, len * go, H * go, bend); if (q) badge(b, 'body', L, 0, s, q[0], q[1], r * q[2], M);
+  }
+  if (!def.fw || SIDE[id]) for (const s of [1, -1]) {
+    const [sz, sy, bend, go, cap = .26] = SIDE[id] || [.36, .5, .16, .14];
+    const L = facing(b, 'body', 0, s), r = Math.min(H * .1, cap), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2, q = fit(L, B.min.z + len * sz, B.min.y + H * sy, r * wide, r * 2, len * go, H * go, bend); if (q) badge(b, 'body', L, 0, s, q[0], q[1], r * q[2], M, cap / .26);
   }
 }

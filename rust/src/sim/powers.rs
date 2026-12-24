@@ -122,6 +122,16 @@ pub enum Effect {
         z: i32,
         r: i32,
     },
+    /// One missile of a salvo that sorts its own targets: it takes the most
+    /// valuable enemy still standing in the area when it arrives.
+    Sorted {
+        team: u8,
+        x: i32,
+        z: i32,
+        r: i32,
+        dmg: i32,
+        mk: u8,
+    },
     Jam {
         team: u8,
         x: i32,
@@ -317,7 +327,9 @@ impl Game {
     /// Give every player a general by seat and set up their power slots.
     pub(crate) fn init_generals(&mut self) {
         for i in 0..self.players.len() {
-            let gens = Self::generals_of(self.players[i].faction);
+            // A general with their own roster has to be picked.
+            let mut gens = Self::generals_of(self.players[i].faction);
+            gens.retain(|g| catalog().raw()["forces"].get(g).is_none());
             if let Some(g) = gens.get(i % gens.len().max(1)) {
                 let g = g.clone();
                 self.set_general_slots(i, &g);
@@ -337,7 +349,7 @@ impl Game {
             .filter_map(|(i, v)| Some((v.as_str()?.to_owned(), i as u8)))
             .collect();
         ids.extend(
-            c.faction(faction.key())
+            c.force(faction.key(), general)
                 .and_then(|f| f["powers"].as_array())
                 .into_iter()
                 .flatten()
@@ -374,7 +386,11 @@ impl Game {
         {
             return Err(GameError::InvalidConfig);
         }
+        let before = std::ptr::from_ref(self.force(owner));
         self.set_general_slots(owner, general);
+        if !std::ptr::eq(before, self.force(owner)) {
+            self.swap_opening(owner);
+        }
         Ok(())
     }
 
@@ -418,6 +434,7 @@ impl Game {
             * general_mod(&p.general, "cost", def, None)
             * faction_mod(p.faction, "cost", def, None)
             * self.opening_mod(owner, "cost", def)
+            * self.scale(owner, def)
             * heavy;
         ((c / 10.0).round() * 10.0) as i32
     }
@@ -554,6 +571,7 @@ impl Game {
                 || u["f"] != p.faction.key()
                 || p.upgrades.contains(id)
                 || u["bld"] != role
+                || !self.upgrade_open(owner, u)
                 || self.upgrade_blocker(owner, u).is_some()
             {
                 return Err(GameError::InvalidCommand);
@@ -916,6 +934,17 @@ impl Game {
                     let _ = self.command(owner, Command::AttackMove { ids, x, z });
                 }
             }
+            Effect::Sorted { team, x, z, r, dmg, mk } => {
+                let best = self
+                    .entities
+                    .values()
+                    .filter(|t| t.hp > 0 && t.inside.is_none() && self.players[t.owner].team != team && !airborne(t))
+                    .filter(|t| hypot(i64::from(t.x - x), i64::from(t.z - z)) <= i64::from(r + radius_of(t)))
+                    .filter_map(|t| Some((abilities::unit_def(t)?["cost"].as_f64()? as i64, std::cmp::Reverse(t.id), t.x, t.z)))
+                    .max();
+                let (x, z) = best.map_or((x, z), |b| (b.2, b.3));
+                self.apply_effect(Effect::Blast { x, z, r: 4500, dmg, kind: DamageKind::Missile, team, falloff: 600, burn: None, mk, pd: 1 });
+            }
             Effect::DroneStrike {
                 owner,
                 team,
@@ -965,6 +994,7 @@ impl Game {
             Effect::Jam { team, x, z, r } => {
                 let until = self.tick + 30 * TPS;
                 let teams: Vec<u8> = self.players.iter().map(|p| p.team).collect();
+                let smart: Vec<bool> = (0..teams.len()).map(|p| self.smart(p)).collect();
                 for t in self.entities.values_mut() {
                     if teams[t.owner] == team || t.hp <= 0 {
                         continue;
@@ -982,7 +1012,13 @@ impl Game {
                         if drone {
                             t.hp = 0;
                         } else {
-                            t.jam_until = until;
+                            if t.tac.proof_until <= self.tick {
+                                t.jam_until = until;
+                            }
+                            // Networked robots lose their link.
+                            if smart[t.owner] && d.is_some_and(|d| d["auton"].is_array()) {
+                                t.tac.spoof_until = t.tac.spoof_until.max(until);
+                            }
                         }
                     } else if t.construction.is_none()
                         && d.is_some_and(|d| d["neutral"].is_null())
@@ -1121,6 +1157,9 @@ impl Game {
                 Some(unit.clone()),
                 None,
             ) {
+                if let Some(ms) = self.first_doc(owner, unit).filter(|_| self.smart(owner)).and_then(|d| autonomy::mission(d, (x, z))) {
+                    self.entities.get_mut(&id).expect("just made").mission = Some(ms);
+                }
                 ids.push(id);
             }
         }
@@ -1362,6 +1401,30 @@ impl Game {
             "airdrop" => {
                 let list = units(&[("c_abrams", 2), ("c_bradley", 1)]);
                 self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "arsenal" => {
+                let list = units(&[("c_ripsaw", 4), ("c_ultra", 1)]);
+                self.later(3.4, reinforce(list, Some((x, z)), false));
+            }
+            "barracuda" => {
+                for i in 0..6 {
+                    self.later(3.0 + f64::from(i) * 0.5, Effect::Sorted { team, x, z, r, dmg: 420, mk });
+                }
+            }
+            "firmware" => {
+                let until = self.tick + 20 * TPS;
+                for e in self.entities.values_mut().filter(|e| {
+                    e.owner == owner
+                        && e.kind == EntityKind::Unit
+                        && distance_sq(e.x, e.z, x, z) < i64::from(r).pow(2)
+                        && abilities::unit_def(e).is_some_and(|d| d["auton"].is_array())
+                }) {
+                    e.tac.proof_until = until;
+                    e.tac.rush_until = e.tac.rush_until.max(until);
+                    e.tac.spoof_until = 0;
+                    e.jam_until = 0;
+                    e.emp_ticks = 0;
+                }
             }
             "reserve" => {
                 self.apply_effect(reinforce(units(&[("m_t90", 3), ("m_btr", 2)]), None, true))
