@@ -3,7 +3,7 @@
 import { HP, PI } from '../util.js';
 import { IFV } from './armor.js';
 import { CAR, TRUCK } from './wheeled.js';
-import { PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, spare, flat, chunk, blk, bx, pipe, tire, lid, deck, vent, beam, tail, hook, whip, bin, kord, auto, eye, smk, cup, pane, raise, onq, frame, cabin, grow, slats, rod } from './east_kit.js';
+import { PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, spare, flat, chunk, blk, bx, tire, lid, deck, vent, beam, tail, hook, whip, bin, kord, auto, eye, smk, pane, raise, onq, frame, cabin, grow, rod } from './east_kit.js';
 
 const RG = flat(0x5d6a4f, .5, .3), K = .79, KL = .7, DARK = flat(0x24282a, .7, .2), FACE = flat(0x434a42, .45, .25);
 /* wire basket panel on the body side: frame, bars and dark mesh behind them */

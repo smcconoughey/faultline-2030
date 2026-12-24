@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { HP, PI } from '../util.js';
 import { TANK, IFV, SPG } from './armor.js';
 import { CAR, TRUCK } from './wheeled.js';
-import { DOZER, frame, blade, PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, spare, flat, chunk, blk, bx, pipe, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, barrel2, kord, cannon, auto, pane, raise, tiles, skirt, onq, tub, grow, rod, net, bank, slats } from './east_kit.js';
+import { DOZER, frame, blade, PD, PDD, IRON, LENS, LAMP, AMBER, TAU, S2, side, flash, arch, jack, spare, flat, chunk, blk, bx, trk, tire, lid, cup, eye, smk, deck, vent, beam, tail, hook, whip, cable, barrel2, kord, cannon, auto, pane, raise, tiles, skirt, onq, tub, grow, rod, bank, slats } from './east_kit.js';
 
 const CG = flat(0x566138, .5, .35), K = .79, CAP = flat(0xb9bbb2, .5, .1), FACE = flat(0x3b423b, .45, .25), SM = [0xffffff, 0, 1, .15, 0, .62, -1];
 /* cluster of capped launch tubes: rows by cols at x, y, z, length l, aimed forward and slightly up */

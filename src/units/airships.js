@@ -5,6 +5,7 @@ import { MB, S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { F } from '../data.js';
 import { prop, glow, fin, fus, spl, BLD } from './air.js';
+import { livery } from './livery.js';
 
 const TAU = PI * 2;
 const cache = new Map();
@@ -18,8 +19,6 @@ const WHITE = [0xeeeeea, 0, 0, 0, 0, .7], WHITE2 = [0xd9d9d3, 0, 0, 0, 0, .74], 
 const arc = (w, yb, yt, e, a0, a1, d = 0, m = 8) => { const out = []; for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m, c = Math.cos(a), s = Math.sin(a); out.push([Math.sign(c) * Math.abs(c) ** (2 / e) * (w / 2 + d), (yt + yb) / 2 + Math.sign(s) * Math.abs(s) ** (2 / e) * ((yt - yb) / 2 + d)]); } return out; };
 /* closed strip over an arc: outer arc out, inner arc back */
 const strip2 = (w, yb, yt, e, a0, a1, d, t) => arc(w, yb, yt, e, a0, a1, d + t).concat(arc(w, yb, yt, e, a0, a1, d).reverse());
-/* five-point star in the [z, y] plane */
-const star = (r, cz, cy) => { const p = []; for (let i = 0; i < 10; i++) { const a = HP + i * PI / 5, q = i % 2 ? r * .4 : r; p.push([cz + Math.cos(a) * q, cy + Math.sin(a) * q]); } return p; };
 /* 7-segment numerals on a flank (plane x = const, reading toward +z on the right side) */
 const SEG7 = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
 function numerals(b, str, x, y, z, s, h, col) {
@@ -31,21 +30,21 @@ function numerals(b, str, x, y, z, s, h, col) {
   });
 }
 
-/* Atlant-B: a 2030 military build of a large non-rigid airship. Streamlined envelope with nose battens and gore seams,
-   countershaded belly, cruciform X tail with hinged control surfaces, an armoured streamlined gondola with a glazed
+/* Atlant-B: a 2030 military build of a large non-rigid airship, hull and tail to the proportions of the Au-30 the same maker has flown.
+   Streamlined envelope with nose battens and gore seams, countershaded belly, upright cross tail with hinged control surfaces, an armoured streamlined gondola with a glazed
    flight deck, side vectoring ducted fans and a stern pusher (Zeppelin NT layout), a dorsal gun position and a bomb bay. */
 function atlant(b) {
   const L = 19, R = 2.35, nz = L * .5;
   const ENV = [0x6a7075, 0, 0, .12, 0, .78], ENV2 = [0x4d5358, 0, 0, .12, 0, .8], SEAM = [0x585e63, 0, 0, .1, 0, .82], CAP = [0x8d9296, 0, 0, .7, 0, .35];
   const CAR = [0x50564f, 0, 0, .45, 0, .55], CAR2 = [0x3d423c, 0, 0, .5, 0, .5], FIN = [0x5d6368, 0, 0, .15, 0, .7], CTRL = [0x464c51, 0, 0, .15, 0, .72];
-  const WHITEP = [0xe6e6e0, 0, 0, .05, 0, .6], STAR = [0xc4221a, 0, 0, .05, 0, .55], STARB = [0xf2f2ec, 0, 0, .05, 0, .55];
+  const WHITEP = [0xe6e6e0, 0, 0, .05, 0, .6];
   /* envelope radius at u (0 nose .. 1 tail): elliptic bow to the maximum at 38%, then a long parabolic run aft */
   const rAt = u => u < .38 ? R * Math.sqrt(Math.max(0, 1 - ((.38 - u) / .38) ** 2)) : R * Math.max(.06, 1 - ((u - .38) / .62) ** 2) ** .78;
   const zAt = u => nz - u * L;
   const prof = [[.001, nz + .02]]; for (let i = 1; i <= 44; i++) { const u = (i / 44) ** 1.15 * .985; prof.push([rAt(u), zAt(u)]); } prof.push([.001, zAt(.985) - .02]);
   b.lathe(prof.slice().reverse(), 0, 0, 0, ENV, { seg: 36, crease: 1.2 });
   /* countershaded belly: a darker skin over the lower third */
-  const st = []; for (let i = 1; i < 30; i++) { const u = .03 + i / 30 * .9, r = rAt(u); st.push({ at: zAt(u), pts: strip2(2 * r, -r, r, 2, PI * 1.22, PI * 1.78, .004, .006) }); }
+  const st = []; for (let i = 1; i < 30; i++) { const u = .03 + i / 30 * .9, r = rAt(u); st.push({ at: zAt(u), pts: strip2(2 * r, -r, r, 2, PI * 1.22, PI * 1.78, .014, .006) }); }
   b.loft(st, 0, 0, 0, ENV2, { crease: 1.2 });
   /* gore seams running nose to tail, and the nose cone battens of the mooring cap */
   for (let k = 0; k < 16; k++) {
@@ -57,31 +56,22 @@ function atlant(b) {
     b.tube(pts, .035, CAP, { seg: 4, n: 8 });
   }
   b.lathe([[.28, nz - .08], [.2, nz], [.001, nz + .06]], 0, 0, 0, CAP, { seg: 16 });
-  /* markings: red stars with white borders and a bort number on both flanks, a team band aft */
+  /* a bort number on both flanks, a team band aft; the star and flag come from the livery */
   b.sym(s => {
-    const zs = zAt(.62), rs = rAt(.62);
-    b.ext(star(.72, zs, .35), .05, s * (Math.sqrt(rs * rs - .35 * .35) - .01), 0, 0, STARB, { bevel: .005 });
-    b.ext(star(.6, zs, .35), .05, s * (Math.sqrt(rs * rs - .35 * .35) + .015), 0, 0, STAR, { bevel: .005 });
     const zn = zAt(.33), rn = rAt(.33);
     numerals(b, '07', s * (Math.sqrt(rn * rn - .45 * .45) + .03), .1, zn, s, .9, WHITEP);
     const tb = []; for (const u of [.705, .73]) { const r = rAt(u); tb.push({ at: zAt(u), pts: strip2(2 * r, -r, r, 2, s > 0 ? -.55 : PI - .55, s > 0 ? .55 : PI + .55, .006, .01) }); }
     b.loft(tb, 0, 0, 0, 't', { crease: 1.2 });
   });
-  /* cruciform X tail: thick airfoil fins with hinged rudders and elevators, team-colour tips and nav lights */
-  const fz = zAt(.83);
-  for (const [a, k] of [[PI / 4, 0], [PI * 3 / 4, 1], [-PI / 4, 2], [-PI * 3 / 4, 3]]) {
-    const Rt = { y: .55, x: 0, z: fz + 1.5, c: 3.5, t: .14 }, Tp = { y: 3.15, x: 0, z: fz + .2, c: 2.0, t: .1 }, Tc = { y: 3.35, x: 0, z: fz + .05, c: 1.75, t: .09 };
+  /* cross tail: thick airfoil fins with hinged rudders and elevators, team-colour tips and nav lights */
+  for (const a of [HP, PI, -HP, 0]) {
+    const Rt = { y: .55, x: 0, z: zAt(.745), c: 2.9, t: .14 }, Tp = { y: 2.42, x: 0, z: zAt(.793), c: 1.93, t: .1 }, Tc = { y: 2.74, x: 0, z: zAt(.803), c: 1.7, t: .09 };
     const o = { rz: a - HP };
     b.part('body');
     fin(b, [Rt, Tp], FIN, { ...o, r: [0, .72] }); fin(b, [Rt, Tp], CTRL, { ...o, r: [.74, 1] });
     fin(b, [Tp, Tc], 't', o);
-    /* the Russian tricolour on the two upper fins */
-    if (a > 0) [[.62, .74, WHITEP], [.5, .62, [0x1c48a8, 0, 0, .05, 0, .6]], [.38, .5, STAR]].forEach(([u0, u1, c]) => {
-      const m = (A, B, t) => { const q = {}; for (const k in A) q[k] = A[k] + (B[k] - A[k]) * t; q.t += .012; return q; };
-      fin(b, [m(Rt, Tp, u0), m(Rt, Tp, u1)], c, { ...o, r: [.18, .52] });
-    });
-    const tx = Math.cos(a) * 3.36, ty = Math.sin(a) * 3.36;
-    b.sph(.07, tx, ty, fz + .05, k % 2 ? glow(0x20e050) : glow(0xff2a18), { seg: 6 });
+    const tx = Math.cos(a) * 2.75, ty = Math.sin(a) * 2.75;
+    b.sph(.07, tx, ty, zAt(.803) - .1, a === PI ? glow(0x20e050) : glow(0xff2a18), { seg: 6 });
   }
   /* stern pusher in a ring duct */
   const tz = zAt(.985);
@@ -178,6 +168,6 @@ const KINDS = { atlant, balloon };
 export function airshipModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = F[def.f], b = new MB(f ? f.dark : 0x2e3236, 0);
-  (KINDS[(def.mo || {}).type] || atlant)(b, def.f);
+  const kind = KINDS[(def.mo || {}).type] || atlant; kind(b, def.f); if (kind === atlant) livery(b, def);
   m = b.build(); cache.set(def.id, m); return m;
 }
