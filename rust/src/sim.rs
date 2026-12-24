@@ -598,6 +598,13 @@ impl ObjectiveKind {
             Self::Depot => "depot",
         }
     }
+    /// Kept clear of buildings round the middle, in milli-units.
+    pub(crate) fn clear(self) -> i64 {
+        match self {
+            Self::Refinery | Self::Port => 7000,
+            _ => 4000,
+        }
+    }
     /// Radius (milli), seconds to capture, credits every two seconds.
     fn terms(self) -> (i32, u32, i32) {
         match self {
@@ -3320,11 +3327,10 @@ impl Game {
         }
         let facing = rot % footprint::FACINGS;
         let foot = footprint::Footprint::at(def, x, z, facing);
-        let near = |px: i32, pz: i32| foot.contains(px, pz, 4000);
-        if self.piles.iter().any(|p| p.amount > 0 && near(p.x, p.z)) {
+        if self.piles.iter().any(|p| p.amount > 0 && foot.contains(p.x, p.z, 4000)) {
             return Some(PlaceBlock::Supply);
         }
-        if self.objectives.iter().any(|o| near(o.x, o.z)) {
+        if self.objectives.iter().any(|o| foot.contains(o.x, o.z, o.kind.clear())) {
             return Some(PlaceBlock::Site);
         }
         if let Some(id) = self.overlapping_building(&foot) {
