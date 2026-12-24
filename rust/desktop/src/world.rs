@@ -1395,6 +1395,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         v.drawn = now;
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
         if !building {
+            // No two look alike: its own number, dirt and patched plate.
+            inst.tint[3] = (e.id as u32 % 62) as f32 / 62.0 * 0.4;
             // Team-coloured outline, and the hit flash (see fs_model).
             // Two less for one in the air: no outline of its own behind things.
             inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
@@ -1573,6 +1575,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
         if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
             m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
+        }
+        if building && e.construction.is_none() && e.emp_ticks == 0 && hpk >= 0.55 && (x - m.cam.x).hypot(z - m.cam.z) < m.cam.dist * 1.5 && (!fogged || g.sees(team, e)) {
+            for q in model.meta["smoke"].as_array().into_iter().flatten() {
+                m.world.fx.chimney(base.transform_point3(point(q)), dt);
+            }
         }
         let ring = if building { def.map_or(2.0, |d| { let (w, l) = cat::halves(d); w.max(l) }) * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
         let mid = Vec3::new(x, y + top * 0.45, z);
@@ -3545,7 +3552,7 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
 
 /* ---------- 3D scene helpers ---------- */
 
-fn point(v: &serde_json::Value) -> Vec3 {
+pub fn point(v: &serde_json::Value) -> Vec3 {
     let c = |i: usize| v[i].as_f64().unwrap_or(0.0) as f32;
     Vec3::new(c(0), c(1), c(2))
 }

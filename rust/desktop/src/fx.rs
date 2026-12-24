@@ -1006,6 +1006,15 @@ impl Fx {
         }
     }
 
+    /// A thread of smoke from a chimney, bent over by the wind.
+    pub fn chimney(&mut self, p: Vec3, dt: f32) {
+        if self.rnd(0.0, 1.0) < dt * 1.7 {
+            let (l, w) = (self.rnd(3.6, 5.2), self.rnd(0.7, 1.3));
+            let c = self.rnd(0.3, 0.42);
+            self.smoke(p, Vec3::new(-0.95 * w, 1.5, -0.54 * w), l, 0.34, self.rnd(1.7, 2.5), [c, c * 0.97, c * 0.93], 0.26, 0.12, 0.22);
+        }
+    }
+
     /// Standing flames, a moment of them.
     fn flame(&self, p: Vec3, size: f32, k: f32, seed: f32) -> Sprite {
         Sprite { pos: [p.x, p.y, p.z, size], col: [0.9 + 0.12 * k, 0.0, 0.0, k.clamp(0.0, 1.0)], axis: [0.0, 0.0, 0.0, 15.0], side: [0.0, (self.time * 0.95 + seed * 7.0).fract(), 0.0, seed] }

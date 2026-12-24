@@ -14,6 +14,7 @@ static MODELS_GZ: &[u8] = include_bytes!("../assets/models.bin.gz");
 pub static SKIN_GZ: &[u8] = include_bytes!("../assets/tex/skin.rgba.gz");
 pub static LEAF_GZ: &[u8] = include_bytes!("../assets/tex/leaf.rgba.gz");
 pub static SURF_A_GZ: &[u8] = include_bytes!("../assets/tex/surf_a.rgba.gz");
+pub static GRIME_GZ: &[u8] = include_bytes!("../assets/tex/grime.rgba.gz");
 pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
 
 /// Per-surface triplanar scale (`SURF_SCALE` in surfaces.js).
@@ -92,7 +93,9 @@ pub struct ModelVertex {
     /// team mask, camo mask, metalness, emissive (sway on foliage).
     pub mat: [u8; 4],
     pub uv: [u16; 2],
-    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s.
+    /// 0 plain, 1 skin atlas, 2 leaf card, 3+s building surface s. The rest,
+    /// `nrm`'s fourth and, on 0 and surfaces, `uv` say where on its panel this
+    /// corner lies (see `wear`).
     pub kind: [u8; 4],
 }
 
@@ -285,7 +288,8 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
     let mut out = Models::sized(nv, ni);
     while r.at < raw.len() {
         let id = r.str();
-        let meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+        let mut meta: Value = serde_json::from_str(&r.str()).unwrap_or(Value::Null);
+        crate::wear::chimneys(&id, &mut meta);
         let np = r.u16() as usize;
         let errs = [r.f32(), r.f32()];
         let first_part = out.flat.len() as u32;
@@ -328,10 +332,15 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
             let first = out.indices.len() as u32;
             let ni = r.u32() as usize;
             r.indices(ni, &mut out.indices, |i| i);
+            let marks = crate::wear::part(&id, &name, &meta, &mut out.vertices[base as usize..], &out.indices[first as usize..]);
+            let laid: Vec<u32> = (0..marks.len()).flat_map(|k| [0, 1, 2, 0, 2, 3].map(|c| (nv + k * 4 + c) as u32)).collect();
+            out.vertices.extend(marks.iter().flatten());
+            out.indices.extend(&laid);
+            let ni = ni + laid.len();
             out.flat.push((first, ni as u32, base));
             // Simplified levels: which of the part's vertices they use,
             // then triangles on those.
-            out.lods.push([0, 1].map(|_| {
+            out.lods.push([0, 1].map(|l| {
                 let n = r.u32();
                 let mut last = 0u32;
                 let used: Vec<u32> = (0..r.varint())
@@ -343,7 +352,10 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                     .collect();
                 let first = out.indices.len() as u32;
                 r.indices(n as usize, &mut out.indices, |i| used[i as usize]);
-                (first, n)
+                if l == 0 {
+                    out.indices.extend(&laid);
+                }
+                (first, out.indices.len() as u32 - first)
             }));
             out.errs.push(errs);
             parts.push(Part { name, pivot, parent: (parent >= 0).then_some(parent as usize), first, count: ni as u32, base });

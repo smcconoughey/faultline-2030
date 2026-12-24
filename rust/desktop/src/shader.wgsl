@@ -727,7 +727,11 @@ fn going_up(mode: f32) -> bool {
   o.col = v.col;
   o.mat = v.mat;
   o.uv = ensign(v);
-  o.kind = v.kind.x;
+  // Its panel (wear.rs), then two random numbers of six bits: the thing's own,
+  // from its place or its number, and this panel's.
+  let own = select(h31(vec3(floor(m[3].x * 2.0), 5.0, floor(m[3].z * 2.0))), v.tint.w * 2.5, v.tint.w < 0.5);
+  let odd = fract(v.nrm.w * 1.984375 + own * 5.31);
+  o.kind = v.kind.x | (v.kind.z << 5u) | (v.kind.w << 12u) | (u32(own * 63.9) << 20u) | (u32(odd * 63.9) << 26u);
   o.team = v.team;
   o.pa = v.pa;
   o.pb = v.pb;
@@ -800,7 +804,7 @@ fn foliage(i: MV) -> vec4<f32> {
   let suv = vec2(i.uv.x, 1.0 - i.uv.y);
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
-  let card = i.kind == 2u;
+  let card = (i.kind & 31u) == 2u;
   let snowy = card && min(i.col.r, min(i.col.g, i.col.b)) > 0.72;
   var albedo = srgb_dec(i.col.rgb);
   var alpha = 1.0;
@@ -882,6 +886,59 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   return vec4(c, 1.0 - smoothstep(0.35, 1.2, under));
 }
 
+/* ---------- wear ---------- */
+const MARK: u32 = 23u;
+// A panel's side from its seven bits (`length` in wear.rs), metres; 0 unknown.
+fn side_of(k: u32) -> f32 {
+  return select(0.1 * exp2((f32(k) - 1.0) / 16.0), 0.0, k == 0u);
+}
+
+// What is painted or set on a panel (wear.rs): 1 a number, 2 a fan going round.
+fn mark(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, what: u32, own: f32, c: vec3<f32>) -> vec4<f32> {
+  if (what == 2u) {
+    let q = uv * 2.0 - 1.0;
+    let r = length(q);
+    let a = atan2(q.y, q.x) + g.eye.w * (5.0 + 4.0 * own) + r * 0.5;
+    let blade = smoothstep(0.25, 0.45, abs(fract(a * 0.7957747) - 0.5) * 2.0);
+    let on = max(blade * (1.0 - smoothstep(0.8, 0.86, r)), 1.0 - smoothstep(0.2, 0.26, r));
+    return vec4(mix(vec3(0.012), c, on), 1.0 - smoothstep(0.93, 0.98, r));
+  }
+  let n = 11u + u32(own * 64.0);
+  let two = uv.x * 2.0;
+  let d = select(n / 10u, n % 10u, two >= 1.0);
+  let k = vec2(0.72, 1.0) * 0.25;
+  let at = (vec2(f32(d % 4u), f32(d / 4u)) + vec2(0.14 + 0.72 * fract(two), uv.y)) * 0.25;
+  let a = textureSampleGrad(t_sa, s_clamp, at, i32(textureNumLayers(t_sa)) - 2, dx * vec2(2.0, 1.0) * k, dy * vec2(2.0, 1.0) * k).a;
+  return vec4(c, a);
+}
+
+// Walls and roofs share the ground's palette: nothing white, nothing loud but
+// the owner's trim, and here and there a sheet or slab that was replaced.
+fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<f32>, at: vec2<f32>, px: f32, own: f32, odd: f32, level: bool) -> vec3<f32> {
+  var c = c0;
+  if (min(panel.x, panel.y) > 0.9 && side < 0.5) {
+    let n = max(round(panel / vec2(1.5, 1.7)), vec2(1.0));
+    let q = at / panel * n;
+    let r = h31(vec3(floor(q), odd * 64.0 + own * 9.0));
+    if (r > 0.86) {
+      let e = (0.5 - abs(fract(q) - 0.5)) * panel / n;
+      let edge = min(e.x, e.y);
+      let hue = select(select(vec3(0.72, 0.74, 0.76), vec3(1.25, 1.22, 1.15), r > 0.92), vec3(1.1, 0.72, 0.52), r > 0.965);
+      c = mix(c, c * hue, smoothstep(0.0, px + 0.01, edge));
+      c *= 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.04 + px, edge)) * smoothstep(0.0, px + 0.01, edge);
+    }
+  }
+  let l = lumi(c);
+  let strong = max(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.0) / max(max(c.r, max(c.g, c.b)), 0.01);
+  let free = 1.0 - side;
+  c = mix(c, l * soil / max(lumi(soil), 0.01), free * (0.3 + 0.45 * smoothstep(0.35, 0.8, strong)));
+  // Dust on what lies level, bleached patches where the sun gets to it.
+  c = mix(c, soil * 0.75, free * f32(level) * 0.4 * smoothstep(0.45, 0.85, dirt.a));
+  let top = select(0.1, 0.22, g.misc.w > 0.5);
+  let lb = lumi(c);
+  return c * min(1.0, (0.2 + top * (1.0 - exp(-max(lb - 0.2, 0.0) / top))) / max(lb, 0.2));
+}
+
 @fragment fn fs_model(i: MV) -> ModelOut {
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
@@ -897,6 +954,15 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
   let site = going_up(mode);
+  let kind = i.kind & 31u;
+  // Where on its panel this is (wear.rs), metres along it and down from its
+  // top edge; a round wall knows only its height, small things neither.
+  let own = f32((i.kind >> 20u) & 63u) / 64.0;
+  let odd = f32(i.kind >> 26u) / 64.0;
+  let panel = vec2(side_of((i.kind >> 5u) & 127u), side_of((i.kind >> 12u) & 127u)) * f32(kind != MARK);
+  let onp = suv * panel;
+  let px = length(vec2(length(dox), length(doy)));
+  let unit = mode < 0.5;
   if (i.obj.y > i.team.w && !site) {
     discard;
   }
@@ -910,17 +976,51 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   } else if (i.mat.y > 0.0) {
     tn = mix(tn, camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb), i.mat.y);
   }
-  // Team paint: flat, brushed on by hand and bleached by the sun.
+  var an = abs(i.on);
+  an = an / max(an.x + an.y + an.z, 1e-5);
+  // One read of the stains (tools/grime.py) says where rain ran, water stood
+  // and paint came off. Streaks hang from the top edge of their wall.
+  var dirt = vec4(0.0, 0.0, 0.5, 0.5);
+  if (kind != 1u && mode < 4.5) {
+    let size = select(1.0 / 6.0, 1.0 / 3.2, unit);
+    var at = onp;
+    var dx = duvx * panel;
+    var dy = duvy * panel;
+    if (panel.x == 0.0) {
+      at.x = i.obj.x * an.z + i.obj.z * an.x;
+      dx.x = dox.x * an.z + dox.z * an.x;
+      dy.x = doy.x * an.z + doy.z * an.x;
+    }
+    if (panel.y == 0.0) {
+      at.y = i.obj.z * an.y - i.obj.y;
+      dx.y = dox.z * an.y - dox.y;
+      dy.y = doy.z * an.y - doy.y;
+    }
+    at.y += select(0.0, (own + odd) * 23.0, an.y > 0.75);
+    dirt = textureSampleGrad(t_sa, s_rep, at * size + vec2(odd * 7.0 + own * 3.0, 0.0), i32(textureNumLayers(t_sa)) - 3, dx * size, dy * size);
+    dirt.r *= f32(panel.y > 0.0) * (1.0 - smoothstep(0.75, 1.0, onp.y * size));
+  }
+  // Paint that says whose it is stays on the rim of anything big, and flakes.
+  var side = i.mat.x;
   if (i.mat.x > 0.0) {
     // Warm colours wear thin into camouflage and canvas, gold above all: they stay fresher.
     let warm = smoothstep(0.05, 0.35, i.team.r - i.team.b);
     let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.76, mode > 2.5 && mode < 3.5), 1.0, warm));
-    let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
+    let least = select(min(panel.x, panel.y), panel.y, panel.x == 0.0);
+    if (least > 0.9) {
+      let w = clamp(least * 0.15, 0.17, 0.45) + px;
+      let d = min(min(onp.y, panel.y - onp.y), select(min(onp.x, panel.x - onp.x), 1e3, panel.x == 0.0));
+      side *= 1.0 - smoothstep(w, w + 0.02 + px, d);
+    }
+    side *= 1.0 - 0.85 * smoothstep(0.0, 0.05, dirt.b - mix(0.97, 0.86, own));
+    let worn = dirt.a;
     let tpaint = mix(t_base * mix(0.62, 0.88, warm), mix(t_base, vec3(lumi(t_base) + 0.03), mix(0.3, 0.06, warm)) * mix(0.95, 1.12, warm), worn);
-    tn = mix(tn, tpaint, i.mat.x);
+    // What shows without it: a hull's own paint, on a building an old faded coat.
+    let old = select(mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.3) * 0.35 + i.dust.rgb * 0.3, i.pa.rgb, unit);
+    tn = mix(mix(tn, old, i.mat.x), tpaint, side);
   }
   var skc = vec3(1.0);
-  if (i.kind == 1u) {
+  if (kind == 1u) {
     let s4 = textureSampleGrad(t_skin, s_clamp, suv, duvx, duvy);
     if (s4.g - max(s4.r, s4.b) > 0.3) {
       discard;
@@ -928,7 +1028,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let tk = clamp(min(s4.r, s4.b) - s4.g, 0.0, 1.0);
     skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.1, tk);
   }
-  let card = i.kind == 2u;
+  let card = kind == 2u;
   // Detect white snow-laden bough cards on snowpines so they stay natural snow
   // rather than getting recoloured teal/green by seasonal leaf tints.
   let is_snow_card = fol && card && (min(i.col.r, min(i.col.g, i.col.b)) > 0.72);
@@ -963,20 +1063,22 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let rc = i.dust.rgb * (lumi(diff) / max(lumi(i.dust.rgb), 0.01));
     diff = mix(diff, rc, leafy * i.dust.w);
   }
-  let wr = vn3(i.obj * 7.0) * 0.5 + vn3(i.obj * 23.0) * 0.5;
-  let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
-  var base = diff * tn * skc * i.tint.rgb * (0.85 + 0.28 * wr);
-  if (soft * i.mat.y > 0.0) {
-    let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
-    base *= 1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y;
+  if (kind == MARK) {
+    let m = mark(suv, duvx, duvy, (i.kind >> 5u) & 127u, own, diff);
+    diff = m.rgb;
+    out_alpha = m.a * (1.0 - 0.8 * smoothstep(0.0, 0.06, dirt.b - mix(0.95, 0.7, own)));
+    if (out_alpha < 0.1) {
+      discard;
+    }
   }
+  let wr = dirt.a;
+  let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
+  var base = diff * tn * skc * i.tint.rgb * (0.86 + 0.26 * wr);
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
-  var an = abs(i.on);
-  an = an / max(an.x + an.y + an.z, 1e-5);
   // Photo concrete projected along the object axes (buildings).
-  if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
-    let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
+  if (mode > 2.5 && mode < 3.5 && kind < 3u) {
+    let tm = i.dust.w * (1.0 - side) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
     if (tm > 0.0) {
       var bw = pow(an, vec3(4.0));
       bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
@@ -986,9 +1088,9 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     }
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
-  let fine = i.kind >= 15u && !fol;
-  if (i.kind >= 3u && !fine && !fol) {
-    let l = min(i32(i.kind) - 3, 11);
+  let fine = kind >= 15u && kind != MARK && !fol;
+  if (kind >= 3u && kind < 15u && !fol) {
+    let l = min(i32(kind) - 3, 11);
     var bw = pow(an, vec3(6.0));
     bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
     let s = SURF_S[l];
@@ -1017,7 +1119,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     }
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
-    base = mix(sc.rgb * i.tint.rgb * (0.85 + 0.28 * wr), base * sc.rgb * mult, sc.a);
+    base = mix(sc.rgb * i.tint.rgb * (0.86 + 0.26 * wr), base * sc.rgb * mult, sc.a);
     // White paint rolls off before the sun burns it out (snowy maps keep more).
     let lb = lumi(base);
     let top = select(0.1, 0.24, g.misc.w > 0.5);
@@ -1035,7 +1137,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   var fin: Finish;
   if (fine) {
-    fin = finish_of(i.kind, diff * tn * i.tint.rgb, i.col.a, i.mat.z, i.obj, an, max(length(dox), length(doy)));
+    fin = finish_of(kind, diff * tn * i.tint.rgb, i.col.a, i.mat.z, i.obj, an, max(length(dox), length(doy)));
     base = fin.col;
     surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz.xyz) * fin.bump.z;
   }
@@ -1047,7 +1149,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let swept = select(1.0, 1.0 - 0.6 * smoothstep(0.7, 0.95, wn.y), mode > 2.5 && mode < 3.5);
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
-  let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
+  let cling = select(1.0, clings[clamp(kind, 15u, 22u) - 15u], fine);
   var du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
   if (du > 0.0) {
     du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
@@ -1057,13 +1159,20 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   if (!fol && !fine) {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
-    base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
+    base = mix(vec3(lm), base, mix(0.84, 1.0, max(side, step(0.01, i.mat.w))));
   }
-  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * i.mat.x));
+  let building = mode > 2.5 && mode < 3.5;
+  if (building && i.mat.w < 0.01) {
+    base = aged(base, i.dust.rgb, side, dirt, panel, onp, px, own, odd, an.y > 0.75);
+  } else if (unit && i.mat.w < 0.01 && fract(odd * 3.7 + own * 2.3) < 0.055) {
+    // One plate from another vehicle, or painted over in the field.
+    base = mix(base, lumi(base) * select(vec3(1.05, 1.0, 0.8), vec3(1.55, 0.95, 0.7), own > 0.6) * 0.9, 0.65 * (1.0 - side));
+  }
+  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * side));
   // Tan paint on sand: a deeper drab, so a hull stands out from the ground.
   // Whose it is keeps its colour.
   if (mode < 0.5 && g.cover.x > 2.5 && g.cover.x < 3.5) {
-    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x);
+    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - side);
     albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
   }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
@@ -1071,8 +1180,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let frost = smoothstep(0.12, 0.85, i.obj.y) * (0.45 + 0.3 * wr);
     albedo = mix(albedo, vec3(0.56, 0.62, 0.69), frost * 0.58);
   }
-  var rough = clamp(mix(i.col.a + (wr - 0.5) * 0.22 + (g_sr - 0.5) * 0.5, 0.94, du * 0.8), 0.08, 1.0);
-  rough = mix(rough, 0.72, i.mat.x * 0.7);
+  var rough = clamp(mix(i.col.a + (dirt.b - 0.5) * 0.18 + (g_sr - 0.5) * 0.5, 0.94, du * 0.8), 0.08, 1.0);
+  rough = mix(rough, 0.72, side * 0.7);
   if (fine) {
     rough = clamp(mix(fin.rough, 0.9, du * 0.7), 0.04, 1.0);
   }
@@ -1083,19 +1192,14 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     sh_in = shadow(i.w.xyz, wn, i.p.xy);
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
-    var run = 0.0;
-    if (wall > 0.01) {
-      let side = i.obj.x * an.z + i.obj.z * an.x;
-      run = vn3(vec3(side * 3.4, i.obj.y * 0.22, 3.0)) * 0.6 + vn3(vec3(side * 9.0, i.obj.y * 0.5, 9.0)) * 0.4;
-    }
+    let run = dirt.r * mix(0.45, 1.0, own) * mix(0.55, 1.0, built);
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
-    var roof = built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y);
-    if (roof > 0.0) {
-      roof *= smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0));
-    }
-    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85);
-    let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
+    let roof = (1.0 - wall) * dirt.g * mix(0.22, 0.55, built);
+    let k = clamp(max(wall, 0.45 * built) * run * 0.62 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85) * (1.0 - 0.45 * side);
+    // Steel weeps rust, everything else soot and soil.
+    let rust = f32(kind == 3u || kind == 6u) * step(0.45, odd) * run;
+    let grime = mix(mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3), vec3(0.13, 0.055, 0.025), 0.75 * rust);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
   }
@@ -1115,7 +1219,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     if (kind < 1.5) {
       let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
-      albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
+      albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * side));
       rough = mix(rough, 0.78, k);
     } else if (kind < 2.5) {
       let q = i.w.xyz * 3.1;
@@ -1128,7 +1232,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     } else if (kind < 3.5) {
       let k = clamp(flat_up * (0.25 + 0.6 * lying) + foot * 0.75, 0.0, 1.0) * (0.5 + 0.5 * amt);
       // Colours get swept: whose it is has to show.
-      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.42 * (1.0 - 0.8 * i.mat.x));
+      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.42 * (1.0 - 0.8 * side));
       rough = mix(rough, 0.92, k);
     } else if (kind < 4.5) {
       let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;
@@ -1152,14 +1256,14 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   let geom_n = normalize(i.n);
   let world_curv = length(fwidth(geom_n)) / max(length(fwidth(i.w.xyz)), 0.004);
   if (!fol && !site && (i.mat.y > 0.25 || i.mat.x > 0.25) && emis < 0.01) {
-    let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.30, 0.78, wr) * (1.0 - du * 0.7);
+    let chip = smoothstep(0.95, 4.4, world_curv) * smoothstep(0.3, 0.8, dirt.b) * (1.0 - du * 0.7);
     albedo = mix(albedo, vec3(0.46, 0.48, 0.52), chip * 0.52);
     metal = mix(metal, 0.80, chip * 0.65);
     rough = mix(rough, 0.22, chip * 0.65);
   }
   // Multi-coat armored optical glass & cockpit canopies (explicitly tagged low-roughness
   // metallic dark-teal viewports on helicopters, tanks & vehicles).
-  let is_glass = !fol && !deck && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
+  let is_glass = !fol && !deck && kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
   var n = wn;
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
@@ -1180,7 +1284,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
     albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
-  albedo = mix(dusk(albedo), albedo, 0.75 * i.mat.x);
+  albedo = mix(dusk(albedo), albedo, 0.75 * side);
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
@@ -1207,7 +1311,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
   // floors, curtains, warm interior lamps & crisp reflective glass!
-  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && i.kind == 0u && abs(i.on.y) < 0.35;
+  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && kind == 0u && abs(i.on.y) < 0.35;
   var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
@@ -1393,6 +1497,9 @@ struct SV {
   var wp = m * vec4(swayed(v, m), 1.0);
   wp.y -= unbuilt(v, wp.y);
   o.p = g.svp * wp;
+  if (v.kind.x == MARK) {
+    o.p = vec4(0.0, 0.0, 2.0, 1.0);
+  }
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
   o.kind = v.kind.x + 16u * v.kind.y;
   return o;
