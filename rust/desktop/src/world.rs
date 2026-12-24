@@ -3287,7 +3287,6 @@ fn force_attack(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     let (ax, az) = target.and_then(|id| g.civ_vacant(id)).map_or((milli(x), milli(z)), |v| (v.x, v.z));
     if m.submit(Command::FireAt { ids, x: ax, z: az }) {
         m.ping(ax, az, theme::sig(0xff5544));
-        crate::audio::play(crate::audio::Sfx::Click);
     }
 }
 
@@ -3368,9 +3367,6 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     }
     let units: Vec<&faultline_core::Entity> = es.iter().copied().filter(|e| e.kind == EntityKind::Unit).collect();
     let ids: Vec<EntityId> = units.iter().map(|e| e.id).collect();
-    if !units.is_empty() && !target.is_some_and(|id| g.entities.get(&id).is_some_and(|t| g.players[t.owner].team != m.team())) {
-        crate::audio::play(crate::audio::Sfx::Click);
-    }
     if units.is_empty() {
         // Buildings that train units: set the rally point.
         let blds: Vec<EntityId> = es.iter().filter(|e| e.kind == EntityKind::Building && e.construction.is_none()).map(|e| e.id).collect();
@@ -3459,7 +3455,6 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
             }
             m.submit(Command::Attack { ids, target: tid });
             m.ping(tx, tz, theme::sig(0xff5544));
-            crate::audio::play(crate::audio::Sfx::Click);
             return;
         }
     }
