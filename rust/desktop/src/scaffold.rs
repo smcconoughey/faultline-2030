@@ -196,9 +196,10 @@ impl Plan {
             out.push(Draw { part, inst: i });
         };
         for b in &self.blocks {
-            // It stands before the walls do, and comes down once they are done.
+            // It stands before the walls do, and comes down as the work ends,
+            // sooner round what is lower than the rest.
             let tall = b.top + 0.7;
-            let grown = ease(0.0, 0.05, k).min(1.0 - ease(0.9, 0.99, k)).min(1.0 - ease(b.top + 0.6, b.top + 2.0, up));
+            let grown = ease(0.0, 0.05, k).min(1.0 - ease(0.9, 0.99, k)).min(if b.top < self.mass - 0.5 { 1.0 - ease(b.top + 0.6, b.top + 2.0, up) } else { 1.0 });
             if grown < 0.02 {
                 continue;
             }
