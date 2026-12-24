@@ -539,6 +539,11 @@ impl Cover {
 
 static TRAIL_VER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Paint adds up, each time by less.
+fn more(was: f32, k: f32) -> f32 {
+    was + (255.0 - was) * k
+}
+
 /// What the match has done to the ground: a map-wide grid of four bytes a cell
 /// that the shaders read. The first is fresh tracks, pressed into the snow,
 /// leaves or sand and filled in again by the wind over a couple of minutes.
@@ -601,9 +606,10 @@ impl Trail {
         }
     }
 
-    /// Soot where something burnt at (x, z), `r` metres out.
+    /// Soot where something burnt at (x, z), `r` metres out. However much burns
+    /// there, the ground stays lighter than the hulls and people on it.
     pub fn burn(&mut self, half: f32, x: f32, z: f32, r: f32) {
-        self.blot(half, [x, z], r, 2, |d| 0.62 * (1.0 - d * d));
+        self.blot(half, [x, z], r, 2, |was, k| was.max(255.0 * k.min(0.42)), |d| 0.62 * (1.0 - d * d));
     }
 
     /// Dirt trodden and driven round a building's walls, most of all where it
@@ -615,33 +621,34 @@ impl Trail {
         let k = if s.done { 1.0 } else { 0.5 };
         let (cx, cz) = (s.x, s.z);
         // Bare along the walls, then patches that thin out over ten metres.
-        self.paint(half, [cx, cz], s.hx.hypot(s.hz) + 11.0, 1, |wx, wz| {
+        self.paint(half, [cx, cz], s.hx.hypot(s.hz) + 11.0, 1, more, |wx, wz| {
             let (dx, dz) = (wx - cx, wz - cz);
             let out = ((dx * c - dz * sn).abs() - s.hx).max(0.0).hypot(((dx * sn + dz * c).abs() - s.hz).max(0.0));
             let n = crate::dressing::vnoise(wx * 0.17, wz * 0.17, 67) * 0.55 + crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.3 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.15;
             (1.0 - out / 11.0 + (n - 0.5) * 2.0).clamp(0.0, 1.0) * (1.0 - out / 11.0).max(0.0).sqrt() * 0.75 * k
         });
         if s.done && s.yard {
-            self.blot(half, at(0.0, front), s.hx * 0.9 + 1.5, 1, |d| 0.4 * (1.0 - d));
+            self.blot(half, at(0.0, front), s.hx * 0.9 + 1.5, 1, more, |d| 0.4 * (1.0 - d));
             for (n, out) in [(1, 0.6), (2, 2.6), (3, -0.5)] {
                 let h = |j: u32| crate::dressing::hash(s.x * 3.1 + n as f32, s.z * 1.7, j);
                 let p = at((h(61) - 0.5) * s.hx * 1.3, front + out * front.signum());
-                self.blot(half, p, 0.9 + 1.3 * h(62), 2, |d| 0.5 * (1.0 - d));
+                self.blot(half, p, 0.9 + 1.3 * h(62), 2, more, |d| 0.5 * (1.0 - d));
             }
         }
     }
 
     /// Lay a ragged patch on one of the grid's bytes; `k` by distance, 0 to 1.
-    fn blot(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, k: impl Fn(f32) -> f32) {
-        self.paint(half, [x, z], r * 1.3, byte, |wx, wz| {
+    fn blot(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, on: impl Fn(f32, f32) -> f32, k: impl Fn(f32) -> f32) {
+        self.paint(half, [x, z], r * 1.3, byte, on, |wx, wz| {
             let n = crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.6 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.4;
             let d = (wx - x).hypot(wz - z) / r + (n - 0.5) * 0.6;
             if d < 1.0 { k(d.max(0.0)) * (0.7 + 0.6 * n) } else { 0.0 }
         });
     }
 
-    /// Add to one of the bytes within `r` metres; `k` by place, 0 to 1.
-    fn paint(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, k: impl Fn(f32, f32) -> f32) {
+    /// Paint one of the bytes within `r` metres; `k` by place, 0 to 1, `on`
+    /// what comes of it on what is there.
+    fn paint(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, on: impl Fn(f32, f32) -> f32, k: impl Fn(f32, f32) -> f32) {
         if self.data.is_empty() {
             return;
         }
@@ -651,7 +658,7 @@ impl Trail {
             for px in cell(x - r)..=cell(x + r) {
                 let (wx, wz) = ((px as f32 + 0.5) / per - half, (pz as f32 + 0.5) / per - half);
                 let b = &mut self.data[(pz * Self::SIZE + px) * 4 + byte];
-                *b += ((255.0 - f32::from(*b)) * k(wx, wz).clamp(0.0, 1.0)) as u8;
+                *b = on(f32::from(*b), k(wx, wz).clamp(0.0, 1.0)) as u8;
                 self.dirty = true;
             }
         }
