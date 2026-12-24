@@ -523,6 +523,12 @@ impl Fx {
         });
         out
     }
+    /// A replay wound back: nothing of what burnt later is there yet.
+    pub fn unburn(&mut self) {
+        self.burnt.clear();
+        self.wrecks.clear();
+        self.parts.retain(|q| q.kind != Kind::Disc || q.add);
+    }
     /// Ground a fire has gone over: black all over, no crater.
     pub(crate) fn charred(&mut self, p: Vec3, size: f32, life: f32) {
         self.scorch_for(p, size, life);

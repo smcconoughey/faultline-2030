@@ -578,6 +578,12 @@ impl Trail {
         }
     }
 
+    /// Nothing has happened here yet.
+    pub fn clear(&mut self) {
+        self.data.fill(0);
+        self.dirty = true;
+    }
+
     /// Press a round mark of radius `r` metres at (x, z) on a map `half`
     /// metres from centre to edge; `depth` 0-1, `run` metres gone since the last.
     pub fn press(&mut self, half: f32, x: f32, z: f32, r: f32, depth: f32, run: f32) {

@@ -17,6 +17,8 @@ pub struct WorldCache {
     /// The bases seen so far, and their buildings' ids.
     plan: Arc<crate::bases::Plan>,
     sites_seen: std::collections::HashMap<EntityId, bool>,
+    /// A replay has been wound back: the marks on the ground are of later on.
+    pub wound_back: bool,
     /// The side watching, and whether it has anybody to strip wrecks.
     strips: Option<(u8, bool)>,
     digs: Arc<crate::digs::Digs>,
@@ -551,9 +553,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let mut seen = std::collections::HashSet::new();
     // Building sites we know of, for the worn ground round them.
     let mut new_sites = Vec::new();
+    let again = std::mem::take(&mut m.world.wound_back);
+    if again {
+        m.world.trail.clear();
+        m.world.fx.unburn();
+    }
     for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
         let done = e.construction.is_none();
-        if m.world.sites_seen.get(&e.id).is_some_and(|d| *d == done) || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+        let known = m.world.sites_seen.get(&e.id).is_some_and(|d| *d == done);
+        if known && !again || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
             continue;
         }
         let Some(d) = cat::def_of(e).filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
@@ -563,7 +571,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             use crate::bases::Cover;
             let (hx, hz) = cat::halves(d);
             let role = cat::s(d, "role");
-            new_sites.push(crate::bases::Site {
+            let site = crate::bases::Site {
                 x: e.x as f32 / 1000.0,
                 z: e.z as f32 / 1000.0,
                 yaw: building_yaw(e),
@@ -579,17 +587,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 yard: hx >= 3.0 && g.players.get(e.owner).is_some() && role != "derrick",
                 back: role == "navalyard",
                 done,
-            });
+            };
+            new_sites.push((site, known));
         }
     }
     if !new_sites.is_empty() {
         if let Some((_, w)) = &m.world.map3d {
             let plan = Arc::make_mut(&mut m.world.plan);
             let blockers = g.terrain.as_ref().map_or(&[][..], |t| t.blockers());
-            for s in new_sites {
+            for (s, known) in new_sites {
                 m.world.trail.begin(&m.map_id);
                 m.world.trail.lived_in(half, &s);
-                plan.add(s, w, blockers);
+                // Its yard is there already.
+                if !known {
+                    plan.add(s, w, blockers);
+                }
             }
         }
     }
@@ -1612,7 +1624,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let r = def.map_or(1.4, |d| cat::n(d, "r")).max(0.5) as f32;
             let (fwd, side) = (Vec3::new(rot.sin(), 0.0, rot.cos()), Vec3::new(rot.cos(), 0.0, -rot.sin()));
             // Every step of the way since the last frame, however long that was.
-            let gone = ((x - from_x).powi(2) + (z - from_z).powi(2)).sqrt();
+            let gone = ((x - from_x).powi(2) + (z - from_z).powi(2)).sqrt().min(6.0);
             let steps = if gone < 6.0 { (gone / 0.35).ceil().max(1.0) as u32 } else { 1 };
             for i in 1..=steps {
                 let t = i as f32 / steps as f32;
