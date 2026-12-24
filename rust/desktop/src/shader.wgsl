@@ -1010,6 +1010,7 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   var tint = col;
   var pull = 0.0;
   var is_ground_decal = false;
+  var over = 1.0;
   if (card) {
     wp = ctr + axis.xyz * 0.5 * c.y + side.xyz * 0.5 * c.x;
   } else if ((kind > 2.5 && kind < 5.5) || front) {
@@ -1022,12 +1023,14 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     is_ground_decal = true;
   } else if (kind > 17.5 && kind < 18.5) {
     // A length of trail: each end has its own width and strength.
-    let far_end = c.y * 0.5 + 0.5;
+    // It runs on past its joints, where neighbours fade into each other.
+    over = 1.0 + min(s * 0.6 / max(len, 1e-4), 0.9);
+    let far_end = c.y * over * 0.5 + 0.5;
     ey = axis.xyz / max(len, 1e-4);
     ex = normalize(cross(ey, f) + vec3(1e-5, 0.0, 0.0));
     let wide = max(mix(s, side.x, far_end), px * 1.5);
-    wp = ctr + axis.xyz * 0.5 * c.y + ex * wide * 0.5 * c.x;
-    tint.a = col.a * mix(1.0, side.y, far_end) * min(mix(s, side.x, far_end) / wide, 1.0);
+    wp = ctr + axis.xyz * 0.5 * over * c.y + ex * wide * 0.5 * c.x;
+    tint.a = col.a * max(mix(1.0, side.y, far_end), 0.0) * min(mix(s, side.x, far_end) / wide, 1.0);
   } else if (kind > 16.5 && kind < 17.5) {
     // A jet leaves its muzzle at the left of the picture.
     ex = axis.xyz / max(len, 1e-4);
@@ -1086,9 +1089,12 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   o.kind = kind;
   o.w = vec4(ctr, depth);
   if (kind > 17.5 && kind < 18.5) {
-    o.w.x = (side.z + len * (c.y * 0.5 + 0.5)) * 0.09;
+    o.w.x = (side.z + len * (c.y * over * 0.5 + 0.5)) * 0.09;
   }
   o.fxm = vec4(side.xyz, seed);
+  if (over > 1.0) {
+    o.fxm.x = over;
+  }
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
   // Mirror half of the pictures, light and all.
   let flip = select(1.0, -1.0, paged && fract(seed * 13.7) > 0.5 && !(kind > 16.5));
@@ -1388,7 +1394,8 @@ fn burning(t: f32) -> vec3<f32> {
     // The rope wavers inside its strip and is lumpy along its length.
     let y = x * 1.3 + (m.g - 0.5) * 1.1;
     let body = max(1.0 - y * y, 0.0) * smoothstep(1.0, 0.7, abs(x));
-    let a = clamp(smoothstep(0.02, 0.95, body - (0.66 - n.g) * 1.35) * i.col.a, 0.0, 1.0);
+    let join = 1.0 - smoothstep(2.0 / i.fxm.x - 1.0, 1.0, abs(i.uv.y));
+    let a = clamp(smoothstep(0.02, 0.95, body - (0.66 - n.g) * 1.35) * i.col.a * join, 0.0, 1.0);
     if (a < 0.004) {
       discard;
     }
