@@ -8,7 +8,8 @@ Sheet 1, repeating, six metres wide on a building:
   g  dried puddles and spills, darkest at their rim
   b  how readily paint comes off, 0 to 1: compare with how worn a thing is
   a  broad light and dark clouds
-Sheet 2: the marks painted on with stencils, four by four, in alpha.
+Sheet 2: marks, four by four, in alpha: ten stencilled digits, an arrow, bars,
+then soot, rust and a blot.
 """
 import gzip, os, struct, sys
 import numpy as np
@@ -53,18 +54,20 @@ def streaks():
     """Water finds the same few places along an edge again and again."""
     out = np.zeros((N, N), np.float32)
     down = yy / N
-    wob = (noise((6, 9), 3) - 0.5) * 5
-    for group in range(13):
-        at, much = rng.uniform(0, N), rng.uniform(0.45, 1)
-        for _ in range(rng.integers(2, 7)):
-            x0 = at + rng.normal(0, 13)
-            w, l = rng.choice([2.2, 3.5, 6, 10, 17], p=[0.28, 0.28, 0.22, 0.14, 0.08]) * rng.uniform(0.8, 1.25), rng.uniform(0.18, 0.95) ** 1.2
+    wob = (noise((6, 9), 3) - 0.5) * 7
+    threads = noise((74, 3), 4) * 0.6 + noise((31, 2), 5) * 0.4
+    for group in range(3):
+        # One broad stain at each place, a few thin ones beside it.
+        at, much = (group + rng.uniform(0.15, 0.85)) * N / 3, rng.uniform(0.75, 1)
+        for thin in range(rng.integers(3, 5)):
+            x0 = at + (rng.normal(0, 24) if thin else 0)
+            w, l = (rng.uniform(4, 9), rng.uniform(0.2, 0.6)) if thin else (rng.uniform(24, 46), rng.uniform(0.55, 1.05))
             d = np.abs((xx + wob - x0 + N / 2) % N - N / 2)
             # Narrower and paler the further down it gets, with a harder left or right side.
-            width = w * (1 - 0.6 * np.clip(down / l, 0, 1))
-            body = 1 - step(width * 0.55, width * 1.15 + 0.8, d)
-            run = np.clip(1 - down / l, 0, 1) ** 0.75
-            out = 1 - (1 - out) * (1 - body * run * much * rng.uniform(0.35, 0.8))
+            width = w * (1 - 0.6 * np.clip(down / l, 0, 1)) * (0.9 + 0.2 * noise((3, 14), 100 + group * 8 + thin))
+            body = 1 - step(width * 0.6, width * 1.1 + 0.8, d + (0 if thin else (threads - 0.5) * 26))
+            run = np.clip(1 - down / l - (0 if thin else (threads - 0.35) * 0.5), 0, 1) ** 0.9
+            out = 1 - (1 - out) * (1 - body * run * much * (rng.uniform(0.4, 0.7) if thin else 0.9))
     lip = np.exp(-down * 30) * (0.35 + 0.5 * noise((24, 3), 8))
     out = 1 - (1 - out) * (1 - lip)
     return np.clip(out * (0.72 + 0.5 * noise((40, 10), 9)), 0, 1)
@@ -74,20 +77,20 @@ def spills():
     """Where water stood and dried: a pale middle, and a rim that comes and goes."""
     bend = (cloud(4, 20, 5, 0.6) - 0.5) * 1.9
     near, much = np.full((N, N), 9, np.float32), np.zeros((N, N), np.float32)
-    for _ in range(17):
-        cx, cy = rng.uniform(0, N, 2)
-        r, k, a, q = rng.uniform(18, 84), rng.uniform(0.5, 0.95), rng.uniform(0, np.pi), rng.uniform(0.45, 1)
+    for n in range(6):
+        cx, cy = (n % 2 + rng.uniform(0.2, 0.8)) * N / 2, (n // 2 + rng.uniform(0.2, 0.8)) * N / 3
+        r, k, a, q = rng.uniform(44, 92), rng.uniform(0.5, 0.95), rng.uniform(0, np.pi), rng.uniform(0.45, 1)
         dx, dy = (xx - cx + N / 2) % N - N / 2, (yy - cy + N / 2) % N - N / 2
         u, v = dx * np.cos(a) + dy * np.sin(a), (dy * np.cos(a) - dx * np.sin(a)) / k
-        d = np.hypot(u, v) / r + bend * min(1, 40 / r + 0.35)
+        d = np.hypot(u, v) / r + bend * min(1.15, 50 / r + 0.5)
         much = np.where(d < near, q, much)
         near = np.minimum(near, d)
     much = np.asarray(Image.fromarray((much * 255).astype(np.uint8)).resize((64, 64)).resize((N, N), Image.BICUBIC), np.float32) / 255
     inside = 1 - step(0.9, 1.02, near)
     rim = np.exp(-((near - 0.9) / 0.075) ** 2) * step(0.35, 0.7, noise((11, 11), 29))
-    out = np.clip(inside * (0.3 + 0.34 * step(0.0, 0.95, near)) + rim * inside * 0.45, 0, 1) * much
+    out = np.clip(inside * (0.42 + 0.34 * step(0.0, 0.95, near)) + rim * inside * 0.45, 0, 1) * much
     # Drops thrown wide of them.
-    for _ in range(46):
+    for _ in range(14):
         cx, cy, r = *rng.uniform(0, N, 2), rng.uniform(1.5, 4.5) * rng.uniform(0.6, 1.6)
         d = np.hypot((xx - cx + N / 2) % N - N / 2, (yy - cy + N / 2) % N - N / 2)
         out = np.maximum(out, (1 - step(r * 0.7, r * 1.3 + 0.6, d)) * rng.uniform(0.2, 0.55))
@@ -148,13 +151,27 @@ def marks():
             put([(60, y0 - 2), (68, y0 - 2), (68, y0 + w + 2), (60, y0 + w + 2)], 0)
             put([(60, y1 - w - 2), (68, y1 - w - 2), (68, y1 + 2), (60, y1 + 2)], 0)
     box = lambda i: ((i % 4) * C, (i // 4) * C)
-    # 10 an arrow, 11 bars, 12 a square frame, 13 a cross in a ring's place.
+    # 10 an arrow, 11 bars.
     ox, oy = box(10)
     d.polygon([((ox + p) * S, (oy + q) * S) for p, q in [(64, 10), (106, 58), (80, 58), (80, 118), (48, 118), (48, 58), (22, 58)]], fill=255)
     ox, oy = box(11)
     for q in range(4):
         d.rectangle([(ox + 14) * S, (oy + 14 + q * 28) * S, (ox + (114 if q % 2 == 0 else 78)) * S, (oy + 28 + q * 28) * S], fill=255)
-    return np.asarray(im.resize((N, N), Image.LANCZOS), np.float32) / 255
+    out = np.asarray(im.resize((N, N), Image.LANCZOS), np.float32) / 255
+    # 12 soot fanning up from a vent, 13 rust run down from a fitting, 14 a blot.
+    v, u = np.mgrid[0:C, 0:C].astype(np.float32) / (C - 1)
+    n = lambda cells, seed: noise(cells, seed)[:C, :C]
+    lump = cloud(14, 90, 3)[:C, :C]
+    rise, off = 1 - v, np.abs(u - 0.5)
+    soot = (1 - step(0.45, 1.0, off / (0.13 + 0.36 * rise) + (lump - 0.5) * 0.7)) * (1 - step(0.25, 0.98, rise + (lump - 0.5) * 0.5)) * step(0, 0.06, rise)
+    comb = noise((70, 5), 95)[:C, :C]
+    run = (1 - step(0.5, 1.0, off / (0.46 - 0.2 * v) + (comb - 0.5) * 0.9)) * (1 - step(0.25, 0.98, v + (comb - 0.5) * 0.8))
+    r = np.hypot(u - 0.5, v - 0.5) * 2 + (cloud(9, 97, 3)[:C, :C] - 0.5) * 1.1
+    blot = (1 - step(0.55, 0.78, r)) * (0.6 + 0.4 * step(0.0, 0.6, r))
+    for i, a in enumerate((soot, run, blot)):
+        a = np.clip(a, 0, 1) * step(0, 0.03, np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)))
+        out[3 * C:, i * C:(i + 1) * C] = a
+    return out
 
 
 def srgb(a):
