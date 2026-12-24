@@ -754,12 +754,41 @@ impl Base {
         // Out in the open a drive is painted as part of the yard, so the two run
         // into each other without a seam; a dirt one is a track like any other.
         let half = if dirt { 1.9 } else { HALF };
-        // Where it does not run up to whole asphalt a dirt one wears away.
-        let loose: Vec<[f32; 2]> = self.ways().filter(|_| dirt).filter_map(|r| r.last().copied()).filter(|p| {
-            let t = px[cell(p[1]) * size + cell(p[0])].map(unhalf);
-            t[3] < 0.0 || t[2] < -1.5 || t[1] < -0.2
-        }).collect();
-        for pts in self.ways() {
+        // The map's own track at a texel: asphalt worn right down counts as one.
+        let track = |t: [u16; 4]| {
+            let [lat, gone, was, kind] = t.map(unhalf);
+            if kind < 0.0 { was } else if gone < -0.85 { 1.9 - lat.abs() } else { -9.0 }
+        };
+        // A dirt one goes by itself only as far as the first road or track it
+        // meets, and wears away if there is none. The rest is on that road.
+        let mut own: Vec<Vec<[f32; 2]>> = Vec::new();
+        let (mut on, mut loose): (Vec<[[f32; 2]; 2]>, Vec<[f32; 2]>) = (Vec::new(), Vec::new());
+        for r in self.ways().filter(|r| dirt && r.len() > 1) {
+            let mut met = false;
+            let mut mine = vec![r[0]];
+            for s in r.windows(2) {
+                let n = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]).ceil().max(1.0);
+                let mut from = s[0];
+                for i in 1..=n as i32 {
+                    let k = i as f32 / n;
+                    let p = [s[0][0] + (s[1][0] - s[0][0]) * k, s[0][1] + (s[1][1] - s[0][1]) * k];
+                    if !met {
+                        mine.push(p);
+                        let t = px[cell(p[1]) * size + cell(p[0])];
+                        met = self.edge(p[0], p[1]) < 0.0 && track(t).max(if unhalf(t[3]) < 0.0 { -9.0 } else { unhalf(t[2]) }) > 0.4;
+                    } else {
+                        on.push([from, p]);
+                    }
+                    from = p;
+                }
+            }
+            if !met {
+                loose.extend(r.last());
+            }
+            own.push(mine);
+        }
+        let ways: Vec<&Vec<[f32; 2]>> = if dirt { own.iter().collect() } else { self.ways().collect() };
+        for pts in ways {
             let mut run = 0.0;
             for s in pts.windows(2) {
                 let ([ax, az], [bx, bz]) = (s[0], s[1]);
@@ -805,28 +834,35 @@ impl Base {
                 let y = &mut yards[iz * size + ix];
                 if whole > -FADE - 3.0 {
                     // Streets run on from one yard into the next.
-                    if !self.dirt && street > unhalf(y[0]) {
-                        y[0] = half_float(street);
+                    // Out of a yard of earth they soon turn to ruts.
+                    let paved = if dirt { street - 4.5 * ease(0.0, -5.0, e) } else { street };
+                    if !self.dirt && paved > unhalf(y[0]) {
+                        y[0] = half_float(paved);
                     }
                     if whole > unhalf(y[2]) {
                         (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
                     }
                 }
-                // A dirt drive is a track like the map's own: it stops short of
-                // asphalt, and of two tracks the plainer one shows.
-                let t = &mut px[iz * size + ix];
-                let [_, gone, was, kind] = t.map(unhalf);
-                if !dirt || street <= e || street <= -FADE {
+                // A dirt drive is a track like the map's own, and stops short of
+                // asphalt.
+                if !dirt {
                     continue;
                 }
-                let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
-                let shy = if kind < 0.0 || gone < 0.0 { 1.0 } else { ease(-2.2, -3.8, was) };
-                let own = 0.95 * ease(0.0, 11.0, left) * shy;
-                let shows = |e: f32, k: f32| ease(-0.9, 0.9, e) * k;
-                let old = if kind < 0.0 { -kind } else { 1.0 + gone.clamp(-1.0, 0.0) };
-                if own > 0.01 && shows(street, own) >= shows(was, old) {
-                    let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
-                    *t = [(half - street) * side, fold, street, -own].map(half_float);
+                let t = &mut px[iz * size + ix];
+                let [lat, gone, was, kind] = t.map(unhalf);
+                let map = track(*t);
+                let far = if map > street.max(-FADE) { on.iter().map(|s| seg(x, z, s[0], s[1])).fold(half - street, f32::min) } else { 99.0 };
+                if far < 6.0 {
+                    let k = 0.95 * ease(6.0, 4.0, far) * if kind < 0.0 { 1.0 } else { ease(-0.85, -1.0, gone) };
+                    *t = [lat, gone, map, -k.max(-kind).max(0.001)].map(half_float);
+                } else if street > e && street > -FADE {
+                    let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
+                    let shy = if kind < 0.0 || gone < -0.85 { 1.0 } else { ease(-2.2, -3.8, was) };
+                    let k = 0.95 * ease(0.0, 11.0, left) * shy;
+                    if k > 0.001 {
+                        let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
+                        *t = [(half - street) * side, if gone < 0.0 { gone } else { fold }, street, -k].map(half_float);
+                    }
                 }
             }
         }

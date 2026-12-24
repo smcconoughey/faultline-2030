@@ -674,10 +674,10 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 let patchy = if desert { patchy * (1.0 - yard) } else { patchy.max(yard * if winter { 0.35 } else { 0.7 }) };
                 let till = tilled(x, z).map_or(0.0, |k| k.0 * 0.95);
                 // Whole parcels are one thing or the other, whatever lay there.
-                let (mut till, mut patchy) = (till, patchy);
+                let mut patchy = patchy;
                 if let Some(p) = country.at(x, z).filter(|p| p.under != Under::Rough) {
                     let k = sstep(0.2, 5.0, p.edge + (n0 - 0.5) * 2.0);
-                    if p.under == Under::Plough { till = till.max(k * 0.95) } else { patchy *= 1.0 - k * 0.9 }
+                    patchy *= 1.0 - k * 0.9;
                 }
                 let a = patchy.max(till).max(trodden(x, z) * if winter { 0.4 } else { 0.7 }).max(foot * 0.95 * earth).max(mud).max(run * earth * if desert { 0.35 } else { 0.8 }) * open;
                 [a * (1.0 - r), r, road, pave]
@@ -800,7 +800,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
             c = mix3(c, [l * 0.95, l * 0.94, l * 0.88], bare * 0.75);
         }
         if !desert && !winter {
-            // Parcels of mown grass, corn, clover and ploughland, longer and
+            // Parcels of mown grass, corn and clover, longer and
             // darker along their edges.
             if let Some(p) = country.at(u, t) {
                 let k = sstep(0.2, 5.0, p.edge + (m2 - 0.5) * 2.0) * open;
@@ -809,7 +809,6 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     Under::Rough => [1.0; 3],
                     Under::Mown => mix3([0.86, 1.08, 0.78], [1.06, 1.24, 0.9], sstep(-0.5, 0.5, row(6.4))),
                     Under::Corn => mix3([1.26, 1.06, 0.76], [1.52, 1.25, 0.9], row(1.9) * 0.5 + 0.5),
-                    Under::Plough => mix3([0.72, 0.69, 0.67], [0.98, 0.93, 0.89], row(1.7) * 0.5 + 0.5),
                     Under::Clover => [0.6, 0.88, 0.62],
                 };
                 let own = if p.under == Under::Rough { c } else { let v = 0.9 + m3 * 0.2; [t[0] * v, t[1] * v, t[2] * v] };
