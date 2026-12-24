@@ -1,5 +1,6 @@
 import { MB, S as SEC, surf, surfLike } from './kit.js';
 import { HP, TAU, mkRng } from './util.js';
+import { isCity, cityModel } from './models_city.js';
 
 const cache = new Map(), PI = Math.PI;
 /* ---------- civilian buildings ---------- */
@@ -1030,6 +1031,7 @@ function civ(style, type, w, d, v, snow) {
   }
 }
 export function civModel(style, type, w, d, seed, snow) {
+  if (isCity(type)) return cityModel(type, seed);
   const v = seed % 4, k = [style, type, v, snow].join(); let m = cache.get(k); if (m) return m;
   m = civ(style, type, w, d, v, snow).build(); m.meta.h = 5; cache.set(k, m); return m;
 }
