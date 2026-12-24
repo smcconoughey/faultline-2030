@@ -462,6 +462,34 @@ const BLD = {
     b.at(2.95, Y, 2.55, 0, () => { b.lathe([[.001, -.75], [.2, -.73], [.33, -.62], [.36, -.5], [.36, .5], [.33, .62], [.2, .73], [.001, .75]], 0, .52, 0, matt(0xe2e4e1, .4), { axis: 'x', seg: 28 }); for (const s of [-1, 1]) block(b, s * .42 - .05, s * .42 + .05, 0, .34, -.3, .3, .012, GUN); b.torus(.362, .014, .0, .52, 0, YEL, { ry: HP, seg: 28 }); }); trafo(b, -2.9, 2.95, .95); trafo(b, -1.75, 2.95, .95); b.at(-.45, Y, 2.95, .5, () => { block(b, -.25, .25, 0, .1, -.25, .25, .01, GUN); drum(b, [0, .4, 0], [0, 1, 0], .07, .6, GALV, { seg: 14 }); b.lathe([[.001, 0], [.3, .05], [.58, .2], [.62, .24], [.57, .22], [.3, .08], [.001, .035]], 0, .8, .05, matt(0xdfe2e0, .45), { rx: -.7, seg: 30 }); rod(b, [0, .84, .1], [0, 1.14, .5], .015, GUN); drum(b, [0, 1.15, .51], [0, .7, .8], .04, .1, GUN); }); fence(b, [[-3.7, 3.65], [3.7, 3.65]], .8);
     b.meta.h = 4.1;
   },
+
+  /* compute campus: three stacked halls with lit fronts, coolant towers piped into every floor, its own substation */
+  coalition_datacenter2(b) {
+    const y = G, x0 = -3.55, x1 = 1.65, z0 = -3.55, z1 = 1.35, H = 1.62, PALE = matt(0xd6d9d7, .5), COPPER = matt(0x3f6f8c, .45), WARMP = matt(0xb3573f, .45); block(b, -3.75, 3.75, y - .02, y + .06, -3.75, 3.75, .02, SLAB); const Y = y + .06, top = Y + .28 + 3 * H;
+    block(b, x0 - .04, x1 + .04, Y, Y + .3, z0 - .04, z1 + .04, .015, SLAB);
+    for (let k = 0; k < 3; k++) {
+      const a = Y + .28 + k * H, out = k === 1 ? .22 : 0, f = z1 + out;
+      block(b, x0, x1, a, a + H - .1, z0, f, .03, DARKW); block(b, x0 - .06, x1 + .06, a + H - .14, a + H + .02, z0 - .06, f + .16, .02, WALL); b.box(x1 - x0 + .1, .055, .012, (x0 + x1) / 2, a + H - .19, f + .126, TEAM, { bevel: 0 });
+      for (let i = 0; i < 17; i++) { const x = x0 + .16 + i * .305; block(b, x - .028, x + .028, a + .08, a + H - .16, f, f + .12, .008, PALE); if (i < 16) b.box(.018, H - .5, .012, x + .152, a + H / 2 - .06, f + .008, (i + k) % 4 ? COOL : lamp(0x59f0a0, .8), { bevel: 0 }); }
+      for (const z of [-2.75, -1.45, -.15]) { b.box(.014, H - .62, 1.0, x0 - .004, a + H / 2 - .04, z, LOUV, { bevel: 0 }); block(b, x0 - .05, x0, a + .2, a + .25, z - .55, z + .55, .006, GUN); } for (const x of [-2.6, -.95, .7]) b.box(1.25, H - .62, .014, x, a + H / 2 - .04, z0 - .004, LOUV, { bevel: 0 });
+      if (k) { rail(b, [[x0 + .05, a - .02, f + .3], [x1 - .05, a - .02, f + .3]], .34); block(b, x0, x1, a - .08, a - .03, f - .02, f + .34, .008, GUN); }
+    }
+    /* entrance */
+    block(b, -.5, .85, Y, Y + 1.5, z1 - .1, z1 + .5, .03, PALE); b.box(1.1, 1.2, .014, .175, Y + .7, z1 + .507, WIN, { bevel: 0 }); for (const x of [-.2, .175, .55]) b.box(.03, 1.2, .03, x, Y + .7, z1 + .51, GUN, { bevel: 0 }); b.box(.95, .03, .02, .175, Y + 1.36, z1 + .516, WARM, { bevel: 0 }); block(b, -.55, .9, Y, Y + .08, z1 + .5, z1 + .85, .01, SLAB);
+    /* roof: dry coolers, headers, mast */
+    for (const z of [-2.65, -1.05, .5]) { block(b, x0 + .25, .75, top + .08, top + .62, z - .52, z + .52, .02, matt(0xc3c8c8, .5)); for (const s of [-1, 1]) b.box(4.0, .34, .014, (x0 + 1.0) / 2, top + .34, z + s * .522, LOUV, { bevel: 0 }); for (let i = 0; i < 4; i++) fan(b, x0 + .8 + i * .97, top + .62, z, .4, matt(0xc3c8c8, .5)); line(b, [[.75, top + .4, z], [1.0, top + .4, z], [1.25, top + .32, z]], .06, COPPER); }
+    line(b, [[1.27, top + .32, -3.0], [1.27, top + .32, -1], [1.27, top + .32, .9]], .085, COPPER); whipA(b, x0 + .15, top + .02, z0 + .15, 1.1); rod(b, [x0 + .15, top, 1.1], [x0 + .15, top + 1.2, 1.1], .025, GALV); b.box(.07, .07, .07, x0 + .15, top + 1.23, 1.1, RED, { bevel: 0 });
+    /* coolant towers, a pair of lines into each floor */
+    for (const [z, c] of [[-2.65, COPPER], [-.95, WARMP]]) {
+      b.lathe([[.001, 0], [.74, 0], [.74, .1], [.68, .14], [.68, 3.7], [.62, 3.92], [.4, 4.06], [.001, 4.1]], 2.85, Y, z, matt(0xe2e4e1, .4), { axis: 'y', seg: 40, crease: .6 }); for (const h of [.9, 1.9, 2.9]) b.torus(.685, .018, 2.85, Y + h, z, GALV, { rx: HP, seg: 40 }); b.lathe([[.684, 3.2], [.69, 3.2], [.69, 3.46], [.684, 3.46]], 2.85, Y, z, TEAM, { axis: 'y', seg: 40, crease: .4 }); ladder(b, 2.85, Y + .1, Y + 3.8, z + .7); drum(b, [2.85, Y + 4.14, z], [0, 1, 0], .16, .1, GUN, { seg: 18 });
+      for (let k = 0; k < 3; k++) { const h = Y + .95 + k * H; line(b, [[2.2, h, z - .18], [1.95, h, z - .18], [x1 - .02, h, z - .18]], .055, c); line(b, [[2.2, h + .22, z + .18], [1.95, h + .22, z + .18], [x1 - .02, h + .22, z + .18]], .055, c); }
+    }
+    /* pumps, generator, substation */
+    for (const z of [.35, 1.05]) b.at(2.85, Y, z, 0, () => { block(b, -.7, .7, 0, .1, -.26, .26, .01, GUN); b.lathe([[.001, -.5], [.19, -.48], [.2, .1], [.001, .12]], 0, .34, 0, COPPER, { axis: 'x', seg: 22, crease: .6 }); b.lathe([[.001, .12], [.26, .14], [.26, .34], [.001, .36]], 0, .34, 0, GUN, { axis: 'x', seg: 24, crease: .6 }); rod(b, [.25, .55, 0], [.25, .95, 0], .06, COPPER, { seg: 12 }); });
+    b.at(2.85, Y, 2.55, 0, () => { block(b, -.78, .78, 0, .12, -.8, .8, .012, GUN); block(b, -.73, .73, .1, 1.3, -.76, .76, .035, PALE); b.box(1.1, .7, .012, 0, .72, .764, LOUV, { bevel: 0 }); b.box(1.48, .08, 1.3, 0, 1.12, 0, TEAM, { bevel: 0 }); for (const x of [-.35, .35]) { rod(b, [x, 1.29, -.4], [x, 1.9, -.4], .075, STEEL, { seg: 16 }); drum(b, [x, 1.92, -.4], [.3, 1, 0], .085, .05, GUN, { seg: 16 }); } });
+    for (const x of [-3.05, -2.05, -1.05]) trafo(b, x, 2.85, .95); for (const x of [-3.05, -2.05]) cable(b, [x, Y + 1.36, 2.85], [x + 1, Y + 1.36, 2.85], .08); mast(b, 1.45, 3.2, 3.2, 2.5); hz(b, .6, Y + .012, 2.6, 1.5, .14, 11); fence(b, [[-3.7, 3.65], [3.7, 3.65]], .8);
+    b.meta.h = 6.4;
+  },
 };
 /* radiation trefoil on a disc */
 function trefoil(b, m, r, plateful) { carry(b, m, () => { if (plateful) decal(b, frame([0, 0, -.004]), Array.from({ length: 24 }, (_, i) => [Math.cos(i / 24 * TAU) * r * 1.35, Math.sin(i / 24 * TAU) * r * 1.35]), YEL); for (let k = 0; k < 3; k++) { const a = HP + k * TAU / 3, P = []; for (let i = 0; i <= 6; i++) { const t = a - PI / 6 + i / 6 * PI / 3; P.push([Math.cos(t) * r, Math.sin(t) * r]); } for (let i = 6; i >= 0; i--) { const t = a - PI / 6 + i / 6 * PI / 3; P.push([Math.cos(t) * r * .3, Math.sin(t) * r * .3]); } for (let i = 0; i < 6; i++) decal(b, frame([0, 0, .002]), [P[i], P[i + 1], P[12 - i], P[13 - i]], [0x121212, 0, 0, 0, 0, .8, -1]); } drum(b, [0, 0, .004], [0, 0, 1], r * .18, .004, [0x121212, 0, 0, 0, 0, .8, -1], { seg: 16 }); }); }

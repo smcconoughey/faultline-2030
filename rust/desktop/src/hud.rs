@@ -346,7 +346,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::NoBandwidth { owner } => {
             if mine(owner) {
-                m.msg("Not enough bandwidth. Build relays or command buildings for more autonomous units.", MsgKind::Warn, Some("nobw"));
+                let text = if m.src.game().smart(owner) {
+                    "Past your bandwidth: your cheapest robots sit out strikes and only defend. Data centers and the Full Autonomy doctrine fix that."
+                } else {
+                    "Not enough bandwidth. Build relays or command buildings for more autonomous units."
+                };
+                m.msg(text, MsgKind::Warn, Some("nobw"));
             }
         }
         GameEvent::MissionSet { .. } => {}

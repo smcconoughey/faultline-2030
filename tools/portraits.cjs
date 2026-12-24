@@ -13,6 +13,8 @@ const root = path.join(__dirname, '..');
   const have = new Set(fs.readdirSync(path.join(root, 'art')).filter(f => f.endsWith('.jpg')).map(f => f.slice(0, -4)));
   const want = process.argv.slice(2);
   const out = path.join(root, 'rust/desktop/assets/portraits'); fs.mkdirSync(out, { recursive: true });
+  // Slots with a stand-in photo keep it.
+  for (const m of fs.readFileSync(path.join(out, 'PLACEHOLDERS.md'), 'utf8').matchAll(/`([a-z0-9_]+)`/g)) have.add(m[1]);
   const list = await pg.evaluate(([have, want]) => {
     const { U, B } = window.__defs, res = [], seen = new Set();
     for (const id in U) { if ((want.length ? want.includes(id) : !have.includes(id))) res.push({ id, k: 'u', key: id }); }

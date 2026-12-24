@@ -926,6 +926,7 @@ impl Game {
         let uses_power = json_truthy(&f["usesPower"]);
         if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
+            let spare = p.power - p.power_use;
             let mut want: Option<String> = None;
             if has("hq") == 0 {
                 want = Some("hq".into());
@@ -934,12 +935,19 @@ impl Game {
                 && !sites.iter().any(|s| s.role == "power")
             {
                 // Grow a reactor that is already up before breaking ground.
-                let grow = buildings.iter().filter(|b| b.done && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|_| robots);
+                let grow = buildings.iter().filter(|b| b.done && b.role == "power" && has("power") > 1).find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?))).filter(|_| robots);
                 match grow {
                     Some((building, to)) => {
                         let _ = self.command(owner, Command::Firebase { building, to: to.to_owned() });
                     }
                     None => want = Some("power".into()),
+                }
+            }
+            // Spare power and cash go into a bigger data center.
+            if robots && credits > 4200 && spare >= 8 {
+                let grow = buildings.iter().filter(|b| b.done && b.role == "datacenter").find_map(|b| Some((b.id, b.def["ups"].as_array()?.first()?.as_str()?.to_owned())));
+                if let Some((building, to)) = grow {
+                    let _ = self.command(owner, Command::Firebase { building, to });
                 }
             }
             // On a sea map the yard jumps the queue once the factory is up.
