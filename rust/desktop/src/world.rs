@@ -1682,7 +1682,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     hp: hpk.clamp(0.0, 1.0),
                     world: (site.x, site.y, site.z),
                     ring,
-                    plot: Some([site.rot, site.w * 0.5, site.d * 0.5]),
+                    plot: Some([-site.rot, site.w * 0.5, site.d * 0.5]),
                     building: true,
                 });
             }

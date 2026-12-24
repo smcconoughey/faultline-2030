@@ -1108,11 +1108,11 @@ fn medals(ui: &mut egui::Ui, r: Rect, rs: &Res, per_row: usize, size: Vec2, age:
         let Some(md) = career::medal(e.id) else { continue };
         let (row, colm) = (i / per_row, i % per_row);
         let cell = Rect::from_min_size(pos2(r.left() + PAD + colm as f32 * size.x, r.top() + 34.0 + row as f32 * size.y), size);
-        if last != Some(md.group) || colm == 0 {
-            if last.is_some() && last != Some(md.group) && colm > 0 {
+        if last != Some(md.group) {
+            if last.is_some() && colm > 0 {
                 p.line_segment([pos2(cell.left(), cell.top() + 2.0), pos2(cell.left(), cell.bottom() - 42.0)], Stroke::new(1.0, hexa(0xffffff12)));
             }
-            txt(md.group.name(), font(W::Regular, 9.5), theme::DIM).spaced(0.12).upper().paint(&p, cell.min + Vec2::new(8.0, 0.0), Align2::LEFT_TOP);
+            txt(md.group.name(), font(W::Regular, 9.5), theme::DIM).spaced(0.02).upper().paint(&p, cell.min + Vec2::new(4.0, 0.0), Align2::LEFT_TOP);
             last = Some(md.group);
         }
         let hov = tip(ui, cell.shrink2(Vec2::new(2.0, 0.0)), &format!("medal{i}"), 320.0, |ui| {

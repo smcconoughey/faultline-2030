@@ -853,9 +853,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
   }
   // Team paint: flat, brushed on by hand and bleached by the sun.
-  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, select(0.86, 0.76, mode > 2.5 && mode < 3.5));
+  // Warm colours wear thin into camouflage and canvas, gold above all: they stay fresher.
+  let warm = smoothstep(0.05, 0.35, i.team.r - i.team.b);
+  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.76, mode > 2.5 && mode < 3.5), 1.0, warm));
   let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
-  let tpaint = mix(t_base * 0.62, mix(t_base, vec3(lumi(t_base) + 0.03), 0.3) * 0.95, worn);
+  let tpaint = mix(t_base * mix(0.62, 0.88, warm), mix(t_base, vec3(lumi(t_base) + 0.03), mix(0.3, 0.06, warm)) * mix(0.95, 1.12, warm), worn);
   tn = mix(tn, tpaint, i.mat.x);
   var skc = vec3(1.0);
   if (i.kind == 1u) {
