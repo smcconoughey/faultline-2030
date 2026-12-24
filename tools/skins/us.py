@@ -1,65 +1,23 @@
 # The United States console: python3 tools/skins/us.py rust/desktop/assets/skins
 # Needs numpy, scipy and pillow, and a stencil face to spray the lettering with
 # (Saira Stencil One, OFL; FL_STENCIL names the file). FL_PARTS=<dir> also
-# saves every part as a picture. skin.rs knows the measures given here.
-import gzip
+# saves every part as a picture. Its measures are the ones in kit.py.
 import os
 import sys
 
 import numpy as np
-from PIL import Image
 
+from kit import DECK, STYLE, Kit
 from steel import *
 
 F = os.environ.get('FL_STENCIL', 'saira-stencil-one.ttf')
-OUT = sys.argv[1] if len(sys.argv) > 1 else '.'
 INK, CHALK = 0x1b1a17, 0xd9d3bf
-LIP = 14  # room over the deck for its grab rails
-DECK, MAP_W, MAP_H, CARD_W, CARD_H = 160, 258, 282, 466, 176
-POD_W, POD_H = 640, 64
+(MAP_W, MAP_H), (CARD_W, CARD_H), (POD_W, POD_H) = (STYLE[n + '_size'] for n in ('map', 'card', 'pod'))
+LIP = STYLE['lip'][0]  # room over the deck for its grab rails
 PAINT = Mat(0x474a44, 0.0, 0.42, 0.35, dirt=0.8)
 BLANK = Mat(0x3b3f38, 0.0, 0.3, 0.8)
-parts = {}
-
-
-def save(name, s, **k):
-    keep(name, *s.render(**k))
-
-
-def keep(name, rgb, a):
-    # Colour runs on past the edge, or the JPEG bleeds black into it.
-    if (a > 0.5).any():
-        near = nd.distance_transform_edt(a < 0.5, return_distances=False, return_indices=True)
-        rgb = np.where((a < 0.5)[..., None], rgb[tuple(near)], rgb)
-    parts[name] = rgb, a
-    if os.environ.get('FL_PARTS'):
-        image(rgb, a).save(f"{os.environ['FL_PARTS']}/{name}.png")
-
-
-def pack():
-    """us.jpg holds the colours of all parts, us.a.gz what covers, us.txt where each is."""
-    W, gap = max(1296, max(a.shape[1] for _, a in parts.values())), 8
-    at, x, y, row = {}, 0, 0, 0
-    for n in sorted(parts, key=lambda n: (-parts[n][1].shape[0], -parts[n][1].shape[1])):
-        h, w = parts[n][1].shape
-        if x + w > W:
-            x, y, row = 0, y + row + gap, 0
-        at[n] = (x, y, w, h)
-        x, row = x + w + gap, max(row, h)
-    H = y + row
-    rgb, a = np.zeros((H, W, 3), np.float32), np.zeros((H, W), np.float32)
-    for n, (x, y, w, h) in at.items():
-        rgb[y:y + h, x:x + w], a[y:y + h, x:x + w] = parts[n]
-    im = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8))
-    im.save(f'{OUT}/us.jpg', quality=86, optimize=True)
-    # Each byte as the step from the one before it: mostly zeros.
-    flat = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
-    flat = np.diff(flat.astype(np.int16), axis=1, prepend=0).astype(np.uint8)
-    with open(f'{OUT}/us.a.gz', 'wb') as f:
-        f.write(gzip.compress(flat.tobytes(), 9, mtime=0))
-    with open(f'{OUT}/us.txt', 'w') as f:
-        f.writelines(f'{n} {x} {y} {w} {h}\n' for n, (x, y, w, h) in at.items())
-    print(im.size, {n: os.path.getsize(f'{OUT}/{n}') for n in ('us.jpg', 'us.a.gz', 'us.txt')})
+kit = Kit('us', sys.argv[1] if len(sys.argv) > 1 else '.')
+save, keep = kit.save, kit.keep
 
 
 def plug(s, x, y, dx, dy, r=7.0, n=13, z=3.0):
@@ -167,7 +125,7 @@ def build():
     for x in (44, W - 128):
         s.bolt(x, 15.6, 2.8, 2.0)
     s.text(F, 'UNIT', 94, 16, 9.5, INK, 0.95, 'mm', 0.12)
-    s.text(F, 'JTF LANCER  07', 176, 16, 7.5, INK, 0.8, 'lm', 0.08)
+    s.text(F, 'SER 0417  LOT 07', 176, 16, 7.5, INK, 0.8, 'lm', 0.08)
     s.rub(26, 12, 16, 12, 0.5)
     for y in (76, 142):
         latch(s, 15, y, 19)
@@ -261,7 +219,7 @@ def build():
     s.slab(s.rect(6, 6, w - 6, h - 6, 4), 11, 5, 2.6, BLACK)
     s.slab(s.rect(8, 8, w - 8, h - 8, 3), 5, 5, 1, GLASS)
     save('plate', s)
-    pack()
+    kit.pack()
 
 
 build()
