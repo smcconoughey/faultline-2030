@@ -1087,10 +1087,14 @@ struct SV {
   var o: SV;
   o.p = g.svp * (m * vec4(swayed(v, m), 1.0));
   o.uv = vec2(v.uv.x, 1.0 - v.uv.y);
-  o.kind = v.kind.x;
+  o.kind = v.kind.x + 16u * v.kind.y;
   return o;
 }
 @fragment fn fs_shadow(i: SV) {
+  // Wire: thinner than a texel, so only now and then does one take it.
+  if (i.kind > 15u && (u32(i.p.x) + 2u * u32(i.p.y)) % 5u != 0u) {
+    discard;
+  }
   if (i.kind == 2u) {
     if (textureSampleLevel(t_leaf, s_rep, i.uv, 0.0).a < 0.36) {
       discard;
