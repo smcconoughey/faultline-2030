@@ -271,12 +271,13 @@ impl Country {
                     }
                 }
                 Line::Fence => {
-                    for p in pts.windows(3).step_by(2) {
-                        let (dx, dz) = (p[2][0] - p[0][0], p[2][1] - p[0][1]);
-                        if hash(p[1][0], p[1][1], 951) < 0.12 || !free(p[1][0], p[1][1], 0.5) {
-                            continue;
+                    // Whole lengths of it: a few panels on their own look lost.
+                    let all: Vec<_> = pts.windows(3).step_by(2).map(|p| (p, free(p[1][0], p[1][1], 0.5))).collect();
+                    for run in all.split(|p| !p.1).filter(|r| r.len() > 4) {
+                        for (p, _) in run {
+                            let (dx, dz) = (p[2][0] - p[0][0], p[2][1] - p[0][1]);
+                            put("env:fence_wood".into(), p[1], Vec3::new(dx.hypot(dz) / 2.95, 1.0, 1.0), -dz.atan2(dx), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                         }
-                        put("env:fence_wood".into(), p[1], Vec3::new(dx.hypot(dz) / 2.95, 1.0, 1.0), -dz.atan2(dx), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                     }
                 }
             }
@@ -372,7 +373,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let out_by = reach + reach.signum() * 0.9;
                 let (x, z) = if side < 2 { f.point(t, out_by) } else { f.point(out_by, t) };
                 let r = hash(x, z, 974);
-                if (side < 2 && t.abs() < 2.4) || r < 0.1 || roads.iter().any(|o| o.edge(x, z) > -1.2) {
+                if (side < 2 && t.abs() < 2.4) || (id == "env:bush" && r < 0.1) || roads.iter().any(|o| o.edge(x, z) > -1.2) {
                     continue;
                 }
                 if id == "env:bush" {
