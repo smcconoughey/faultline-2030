@@ -2086,10 +2086,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Trench cover, drawn on the ground: a band along each line in its
     // side's colour and what it takes off incoming fire. Infantry inside
     // take that much less damage, so a trench reads as a place to hold.
-    // Shown while it matters: the pointer is on it, or soldiers who could
-    // use it are selected.
-    let foot_picked = !m.spectate && sel.iter().filter_map(|id| g.entities.get(id)).any(|e| cat::def_of(e).is_some_and(|d| cat::s(d, "mk") == "inf"));
-    let all_foot = foot_picked && sel.iter().filter_map(|id| g.entities.get(id)).all(|e| cat::def_of(e).is_some_and(|d| cat::s(d, "mk") == "inf"));
+    // Shown while it matters: the pointer is on it, or only soldiers, who
+    // could use it, are selected.
+    let foot_picked = !m.spectate && !sel.is_empty() && sel.iter().filter_map(|id| g.entities.get(id)).all(|e| cat::def_of(e).is_some_and(|d| cat::s(d, "mk") == "inf"));
     let pointed = m.world.ground;
     for t in g.trenches.iter().filter(|t| trench_cover.contains(&t.id)) {
         let stage = t.stage();
@@ -2134,19 +2133,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if left.len() != n {
             continue;
         }
+        // A faint wash in a soft thin line, corners eased: the soldiers in it
+        // and the works themselves stay in view.
         for i in 0..n - 1 {
-            painter.add(Shape::convex_polygon(vec![left[i], left[i + 1], right[i + 1], right[i]], theme::alpha(c, 0.2), Stroke::NONE));
+            painter.add(Shape::convex_polygon(vec![left[i], left[i + 1], right[i + 1], right[i]], theme::alpha(c, 0.05), Stroke::NONE));
         }
-        // Closed outline: one side, then back along the other.
-        let mut rim = left.clone();
-        rim.extend(right.iter().rev());
-        rim.push(left[0]);
-        painter.add(Shape::line(rim.clone(), Stroke::new(3.2, theme::hexa(0x00000080))));
-        painter.add(Shape::line(rim, Stroke::new(1.4, theme::alpha(c, 0.85))));
+        let mut rim: Vec<Pos2> = left.iter().chain(right.iter().rev()).copied().collect();
+        for _ in 0..3 {
+            rim = (0..rim.len()).flat_map(|i| {
+                let (a, b) = (rim[i], rim[(i + 1) % rim.len()]);
+                [a.lerp(b, 0.25), a.lerp(b, 0.75)]
+            }).collect();
+        }
+        for (w, k) in [(5.0, 0.1), (1.3, 0.5)] {
+            painter.add(Shape::Path(egui::epaint::PathShape::closed_line(rim.clone(), Stroke::new(w, theme::alpha(c, k)))));
+        }
         let cut = (1000 - faultline_core::sim::Dig { secs: t.secs, ..Default::default() }.taken()) / 10;
         // The label hangs below the line, clear of the soldiers in it.
         let low = left.iter().chain(&right).copied().fold(pos2(0.0, f32::MIN), |a, p| if p.y > a.y { p } else { a });
-        if on_it || all_foot {
+        if on_it {
             let at = pos2((left.iter().chain(&right).map(|p| p.x).sum::<f32>()) / (2 * n) as f32, low.y);
             let manned = t.manned.iter().flatten().count();
             let what = match stage {
