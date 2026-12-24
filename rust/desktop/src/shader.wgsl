@@ -275,9 +275,9 @@ fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
 // and energy-conserving diffuse/specular sky environment IBL.
 // Outdoors the sun is some five times the light of the sky, and what the sky
 // gives has bounced about enough to be less blue than it looks.
-const SUN: f32 = 1.2;
+const SUN: f32 = 1.3;
 fn shade_of(fill: vec3<f32>) -> vec3<f32> {
-  return mix(fill, vec3(lumi(fill)), 0.4) * 0.58;
+  return mix(fill, vec3(lumi(fill)), 0.4) * 0.6;
 }
 fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, env_int: f32, sh: f32) -> vec3<f32> {
   let l = g.sun.xyz;
@@ -873,8 +873,11 @@ struct ModelOut {
     sh_in = shadow(i.w.xyz, wn, i.p.xy);
     let built = f32(mode > 2.5 && mode < 3.5);
     let wall = 1.0 - smoothstep(0.35, 0.75, abs(wn.y));
-    let side = i.obj.x * an.z + i.obj.z * an.x;
-    let run = vn3(vec3(side * 3.4, i.obj.y * 0.22, 3.0)) * 0.6 + vn3(vec3(side * 9.0, i.obj.y * 0.5, 9.0)) * 0.4;
+    var run = 0.0;
+    if (wall > 0.01) {
+      let side = i.obj.x * an.z + i.obj.z * an.x;
+      run = vn3(vec3(side * 3.4, i.obj.y * 0.22, 3.0)) * 0.6 + vn3(vec3(side * 9.0, i.obj.y * 0.5, 9.0)) * 0.4;
+    }
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
     let k = clamp(wall * smoothstep(0.45, 0.8, run) * mix(0.3, 0.55, built) + low * wall * 0.35 + corner * 0.6, 0.0, 0.85);
@@ -955,6 +958,8 @@ struct ModelOut {
   } else {
     c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
   }
+  // Units a touch brighter than their surroundings, so they are found first.
+  c *= select(1.0, 1.14, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:

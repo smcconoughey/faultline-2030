@@ -437,10 +437,10 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let bay = h31(vec3(floor(at), 7.0)) * (1.0 - loose);
       // Even edges that melt into the ground over a metre or so.
       let wave = (nb.g - 0.5) * mix(0.5, 1.6, loose);
-      let pad = smoothstep(-0.8, 0.5, e0 + wave);
+      let pad = smoothstep(0.2, 0.9, rd.z - rd.x);
       // A street on paving keeps a cleaner line than one through grass.
       let way = smoothstep(mix(-0.7, -0.16, pad) - aa * 0.5, mix(0.35, 0.16, pad) + aa * 0.5, rd.x + wave * 0.5 * (1.0 - pad)) * (1.0 - loose);
-      let all = max(pad, way);
+      let all = max(smoothstep(-0.8, 0.5, e0 + wave), way);
       let foot = smoothstep(-3.6, 0.2, max(e0, select(rd.x, -9.0, loose > 0.5)) + (na.r - 0.5) * 2.0);
       col = mix(col, mix(col, vec3(lumi(col)), 0.45) * vec3(0.94, 0.9, 0.82), foot * f32(!is_snow) * 0.6);
       let q = lay(5, p, gx.xz, gy.xz, near);
