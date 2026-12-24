@@ -75,14 +75,22 @@ fn h31(q: vec3<f32>) -> f32 {
   p = p * 17.0;
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
+// Eight corners of h31 at once.
 fn vn3(x: vec3<f32>) -> f32 {
   let i = floor(x);
   var f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(h31(i), h31(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h31(i + vec3(0.0, 1.0, 0.0)), h31(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-    mix(mix(h31(i + vec3(0.0, 0.0, 1.0)), h31(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h31(i + vec3(0.0, 1.0, 1.0)), h31(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
-    f.z);
+  let a = fract(i * 0.3183099 + 0.1) * 17.0;
+  let b = fract((i + 1.0) * 0.3183099 + 0.1) * 17.0;
+  let xs = vec4(a.x, b.x, a.x, b.x);
+  let ys = vec4(a.y, a.y, b.y, b.y);
+  let m = xs * ys;
+  let s = xs + ys;
+  let lo = fract(m * a.z * (s + a.z));
+  let hi = fract(m * b.z * (s + b.z));
+  let h = mix(lo, hi, f.z);
+  let r = mix(h.xz, h.yw, f.x);
+  return mix(r.x, r.y, f.y);
 }
 fn fb3(p: vec3<f32>) -> f32 {
   return vn3(p) * 0.6 + vn3(p * 2.1 + 3.0) * 0.28 + vn3(p * 4.3 + 7.0) * 0.12;
