@@ -1514,7 +1514,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let hid = m.world.veil.hidden(m.world.terrain3d.as_deref(), camera.eye(), Vec3::new(x + jx, y, z + jz), rot, size);
             v.shade.ease(hid, dt);
             inst.team[3] += v.shade.k * 1000.0;
-            inst.pc[3] = y;
         }
         let pose = crate::gait::rig(mi).filter(|_| walks).map(|r| {
             use faultline_core::Order;
@@ -3762,7 +3761,7 @@ pub struct View {
     sunk: f32,
     /// A building as last drawn.
     stood: Option<(usize, Mat4, view3d::Inst)>,
-    /// Its silhouette behind buildings and trees.
+    /// The line round it behind buildings and trees.
     shade: crate::veil::Shade,
 }
 

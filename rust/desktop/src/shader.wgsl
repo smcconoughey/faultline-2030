@@ -1730,28 +1730,59 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   return vec4(srgb_dec(i.tint.rgb) * own * l * mix(1.6, 0.6, g.fine.y), 0.55);
 }
 
-// Hidden behind a building or a tree: one flat shape in the side's colour, laid
-// on twice. What hides it is muted first (blend min), then lifted to the colour
-// (blend max). Neither adds up, so the many layers of a hull stay one shape.
-// How far it has come up, 0 to 1, rides on the build cut height.
-fn veil(i: MV) -> f32 {
-  let k = max(i.team.w - 1e4, 0.0);
-  return clamp((k - floor(k / 2000.0) * 2000.0) / 1000.0, 0.0, 1.0);
+// Units hidden behind a building or a tree, one flat shape each in the side's
+// colour. How far the line round it has come up, 0 to 1, rides on the build
+// cut height.
+struct Hid { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32> };
+@vertex fn vs_hid(v: VIn) -> Hid {
+  let m = mat4x4<f32>(vec4(v.m0.xyz, 0.0), v.m1, v.m2, v.m3);
+  var o: Hid;
+  o.p = g.vp * m * vec4(swayed(v, m), 1.0);
+  let k = max(v.team.w - 1e4, 0.0);
+  let c = v.team.rgb / max(max(v.team.r, max(v.team.g, v.team.b)), 0.05);
+  o.c = vec4(sqrt(mix(vec3(lumi(c)), c, 0.8)), 1.0) * clamp((k - floor(k / 2000.0) * 2000.0) / 1000.0, 0.0, 1.0);
+  return o;
 }
-fn side(i: MV) -> vec3<f32> {
-  let c = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
-  return mix(vec3(lumi(c)), c, 0.8);
+@fragment fn fs_hid(i: Hid) -> @location(0) vec4<f32> {
+  return i.c;
 }
-@fragment fn fs_cap(i: MV) -> @location(0) vec4<f32> {
-  let cap = lin_to_hdr(side(i) * 0.34 + 0.05);
-  // Alpha: how still the scene is, as in fs_model.
-  return vec4(24.0 * pow(cap / 24.0, vec3(veil(i))), 1.0 - i.tz.w);
+
+// The screen in 40 by 24 squares (veil::squares).
+struct Square { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_veil(@builtin(vertex_index) k: u32, @builtin(instance_index) n: u32) -> Square {
+  let c = vec2(f32(k % 2u), f32((k + 1u) / 3u % 2u));
+  var o: Square;
+  o.uv = (vec2(f32(n % 40u), f32(n / 40u)) + c) / vec2(40.0, 24.0);
+  o.p = vec4(o.uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+  return o;
 }
-@fragment fn fs_fill(i: MV) -> @location(0) vec4<f32> {
-  // The higher the lighter: a turret stands out from its hull. Never far
-  // under the cap, or what is in front shows through in patches.
-  let up = smoothstep(0.5, 2.7, i.w.y - i.pc.w);
-  return vec4(lin_to_hdr(side(i) * mix(0.25, 0.34, up) + mix(0.034, 0.05, up)) * veil(i), 0.0);
+
+// A thin line on the edge of the shape, a soft shade under it that keeps it
+// clear of bright ground, and a breath of colour inside. As bright in the sun
+// as in the shade and at night; smoke and fire are drawn over it.
+@fragment fn fs_veil(i: Square) -> @location(0) vec4<f32> {
+  let t = 1.0 / vec2<f32>(textureDimensions(t_frame));
+  let own = textureSampleLevel(t_frame, s_clamp, i.uv, 0.0);
+  var near = vec4(0.0);
+  var wide = 0.0;
+  var top = own.a;
+  for (var k = 0u; k < 8u; k++) {
+    let a = (f32(k) + 0.5) * 0.7853982;
+    let d = vec2(cos(a), sin(a)) * t;
+    let s = textureSampleLevel(t_frame, s_clamp, i.uv + d * 1.25, 0.0);
+    near += s;
+    top = max(top, s.a);
+    wide += textureSampleLevel(t_frame, s_clamp, i.uv + d * 2.9, 0.0).a;
+  }
+  if (near.a + wide < 0.004) {
+    discard;
+  }
+  let m = near.a / max(top * 8.0, 1e-3);
+  let within = own.a / max(top, 1e-3);
+  let line = max(smoothstep(0.3, 0.8, 4.0 * m * (1.0 - m)) * 0.92, 0.13 * within) * top;
+  let shade = smoothstep(0.0, 3.2, wide) * 0.34 * (1.0 - within) * max(top, wide / 8.0);
+  let c = (near.rgb + own.rgb) / max(near.a + own.a, 1e-3);
+  return vec4(lin_to_hdr(c * c * 0.6 + 0.06) * line, max(line, shade));
 }
 
 /* ---------- sun shadow map ---------- */
