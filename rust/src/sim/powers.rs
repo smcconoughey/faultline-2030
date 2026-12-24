@@ -121,6 +121,9 @@ pub enum Effect {
         x: i32,
         z: i32,
         r: i32,
+        /// Six lighter Brimstones, vehicles first, instead of three Hellfires.
+        #[serde(default)]
+        six: bool,
     },
     /// One missile of a salvo that sorts its own targets: it takes the most
     /// valuable enemy still standing in the area when it arrives.
@@ -951,6 +954,7 @@ impl Game {
                 x,
                 z,
                 r,
+                six,
             } => {
                 let mut ts: Vec<(i32, EntityId, i32, i32)> = self
                     .entities
@@ -962,11 +966,12 @@ impl Game {
                             && t.spec.class != UnitClass::Aircraft
                             && distance_sq(t.x, t.z, x, z) < i64::from(r).pow(2)
                     })
-                    .map(|t| (t.spec.cost, t.id, t.x, t.z))
+                    .map(|t| (t.spec.cost + if six && matches!(t.spec.class, UnitClass::LightVehicle | UnitClass::HeavyVehicle) { 100_000 } else { 0 }, t.id, t.x, t.z))
                     .collect();
                 ts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
                 let _ = owner;
-                for i in 0..3 {
+                let (n, gap, dmg) = if six { (6, 0.3, 300) } else { (3, 0.5, 480) };
+                for i in 0..n {
                     let (tx, tz) = match ts.get(i % ts.len().max(1)) {
                         Some(&(_, _, tx, tz)) => (tx, tz),
                         None => (
@@ -975,12 +980,12 @@ impl Game {
                         ),
                     };
                     self.later(
-                        i as f64 * 0.5 + 0.75,
+                        i as f64 * gap + 0.75,
                         Effect::Blast {
                             x: tx,
                             z: tz,
                             r: 4000,
-                            dmg: 480,
+                            dmg,
                             kind: DamageKind::Missile,
                             team,
                             falloff: 600,
@@ -1387,6 +1392,7 @@ impl Game {
                     x,
                     z,
                     r,
+                    six: id == "brimstone",
                 },
             ),
             "repair" => {

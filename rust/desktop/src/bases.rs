@@ -438,7 +438,8 @@ impl Base {
                 }
             }
         }
-        let mut gates: Vec<[f32; 2]> = Vec::new();
+        // One gate: where the way out crosses the yard's edge for the last time.
+        let mut gate = None;
         for (n, r) in self.ways().enumerate() {
             let mut run = 0.0;
             let mut next = 7.0;
@@ -451,9 +452,8 @@ impl Base {
                     let t = k as f32 / steps as f32 * len;
                     let (x, z) = (p[0][0] + ux * t, p[0][1] + uz * t);
                     let e = self.edge(x, z);
-                    if self.owner < OIL && was != f32::MAX && was > -1.0 && e <= -1.0 && gates.iter().all(|g| (g[0] - x).hypot(g[1] - z) > 18.0) && walls(x, z) < -4.5 {
-                        gates.push([x, z]);
-                        kit.push((if tan { "env:gate_tan" } else if self.cover == Cover::Concrete { "env:gate" } else { "env:gate_east" }, [x, z, ux.atan2(uz)]));
+                    if self.owner < OIL && n == self.roads.len() && was != f32::MAX && was > -1.0 && e <= -1.0 && walls(x, z) < -4.5 {
+                        gate = Some([x, z, ux.atan2(uz)]);
                     }
                     was = e;
                     if run + t >= next {
@@ -467,6 +467,11 @@ impl Base {
                 }
                 run += len;
             }
+        }
+        if let Some(g) = gate {
+            let clear = |k: &[f32; 3]| (k[0] - g[0]).hypot(k[1] - g[1]) > 5.5;
+            kit.retain(|(_, k)| clear(k));
+            kit.push((if tan { "env:gate_tan" } else if self.cover == Cover::Concrete { "env:gate" } else { "env:gate_east" }, g));
         }
         self.kit = kit;
     }
@@ -639,7 +644,7 @@ impl Base {
                 let yard = [half_float(street), turn, half_float(e), laid];
                 if e > -0.4 {
                     *t = yard;
-                } else if street > e && street > -FADE && street > was {
+                } else if street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
                     *t = [(half - street) * side, fold, street, if self.cover == Cover::Earth { -0.95 } else { 0.02 }].map(half_float);
                 } else if e > -FADE && e > was {
