@@ -955,7 +955,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   return c * min(1.0, (0.2 + top * (1.0 - exp(-max(lb - 0.2, 0.0) / top))) / max(lb, 0.2));
 }
 
-@fragment fn fs_model(i: MV) -> ModelOut {
+@fragment fn fs_model(v0: MV) -> ModelOut {
+  var i = v0;
+  i.kind = v0.kind & 31u;
   let mode = i.tint.w;
   let fol = mode > 0.5 && mode < 1.5;
   if (fol) {
@@ -970,12 +972,11 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let duvx = dpdx(suv) * g.fine.x;
   let duvy = dpdy(suv) * g.fine.x;
   let site = going_up(mode);
-  let kind = i.kind & 31u;
   // Where on its panel this is (wear.rs), metres along it and down from its
   // top edge; a round wall knows only its height, small things neither.
-  let own = f32((i.kind >> 20u) & 63u) / 64.0;
-  let odd = f32(i.kind >> 26u) / 64.0;
-  let panel = vec2(side_of((i.kind >> 5u) & 127u), side_of((i.kind >> 12u) & 127u)) * f32(kind != MARK);
+  let own = f32((v0.kind >> 20u) & 63u) / 64.0;
+  let odd = f32(v0.kind >> 26u) / 64.0;
+  let panel = vec2(side_of((v0.kind >> 5u) & 127u), side_of((v0.kind >> 12u) & 127u)) * f32(i.kind != MARK);
   let onp = suv * panel;
   let px = length(vec2(length(dox), length(doy)));
   let unit = mode < 0.5;
@@ -997,7 +998,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // One read of the stains (tools/grime.py) says where rain ran, water stood
   // and paint came off. Streaks hang from the top edge of their wall.
   var dirt = vec4(0.0, 0.0, 0.5, 0.5);
-  if (kind != 1u && mode < 4.5) {
+  if (i.kind != 1u && mode < 4.5) {
     let size = select(1.0 / 6.0, 1.0 / 3.2, unit);
     var at = onp;
     var dx = duvx * panel;
@@ -1017,8 +1018,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     dirt.r *= f32(panel.y > 0.0) * (1.0 - smoothstep(0.75, 1.0, onp.y * size));
   }
   // Paint that says whose it is stays on the rim of anything big, and flakes.
-  var side = i.mat.x;
   if (i.mat.x > 0.0) {
+    var side = i.mat.x;
     // Warm colours wear thin into camouflage and canvas, gold above all: they stay fresher.
     let warm = smoothstep(0.05, 0.35, i.team.r - i.team.b);
     let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.76, mode > 2.5 && mode < 3.5), 1.0, warm));
@@ -1034,9 +1035,10 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // What shows without it: a hull's own paint, on a building an old faded coat.
     let old = select(mix(vec3(lumi(i.team.rgb)), i.team.rgb, 0.3) * 0.35 + i.dust.rgb * 0.3, i.pa.rgb, unit);
     tn = mix(mix(tn, old, i.mat.x), tpaint, side);
+    i.mat.x = side;
   }
   var skc = vec3(1.0);
-  if (kind == 1u) {
+  if (i.kind == 1u) {
     let s4 = textureSampleGrad(t_skin, s_clamp, suv, duvx, duvy);
     if (s4.g - max(s4.r, s4.b) > 0.3) {
       discard;
@@ -1044,7 +1046,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let tk = clamp(min(s4.r, s4.b) - s4.g, 0.0, 1.0);
     skc = mix(max((s4.rgb - tk * vec3(1.0, 0.0, 1.0)) / max(1.0 - tk, 0.05), vec3(0.0)), i.team.rgb * 1.1, tk);
   }
-  let card = kind == 2u;
+  let card = i.kind == 2u;
   // Detect white snow-laden bough cards on snowpines so they stay natural snow
   // rather than getting recoloured teal/green by seasonal leaf tints.
   let is_snow_card = fol && card && (min(i.col.r, min(i.col.g, i.col.b)) > 0.72);
@@ -1079,8 +1081,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let rc = i.dust.rgb * (lumi(diff) / max(lumi(i.dust.rgb), 0.01));
     diff = mix(diff, rc, leafy * i.dust.w);
   }
-  if (kind == MARK) {
-    let m = mark(suv, duvx, duvy, (i.kind >> 5u) & 127u, own, diff);
+  if (i.kind == MARK) {
+    let m = mark(suv, duvx, duvy, (v0.kind >> 5u) & 127u, own, diff);
     diff = m.rgb;
     out_alpha = m.a * (1.0 - 0.8 * smoothstep(0.0, 0.06, dirt.b - mix(0.95, 0.7, own)));
     if (out_alpha < 0.1) {
@@ -1093,8 +1095,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   // Photo concrete projected along the object axes (buildings).
-  if (mode > 2.5 && mode < 3.5 && kind < 3u) {
-    let tm = i.dust.w * (1.0 - side) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
+  if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
+    let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
     if (tm > 0.0) {
       var bw = pow(an, vec3(4.0));
       bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
@@ -1104,9 +1106,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     }
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
-  let fine = kind >= 15u && kind != MARK && !fol;
-  if (kind >= 3u && kind < 15u && !fol) {
-    let l = min(i32(kind) - 3, 11);
+  let fine = i.kind >= 15u && i.kind != MARK && !fol;
+  if (i.kind >= 3u && i.kind < 15u && !fol) {
+    let l = min(i32(i.kind) - 3, 11);
     var bw = pow(an, vec3(6.0));
     bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
     let s = SURF_S[l];
@@ -1153,7 +1155,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   var fin: Finish;
   if (fine) {
-    fin = finish_of(kind, diff * tn * i.tint.rgb, i.col.a, i.mat.z, i.obj, an, max(length(dox), length(doy)));
+    fin = finish_of(i.kind, diff * tn * i.tint.rgb, i.col.a, i.mat.z, i.obj, an, max(length(dox), length(doy)));
     base = fin.col;
     surf_n_world = normalize(i.tx) * fin.bump.x + vec3(0.0, fin.bump.y, 0.0) + normalize(i.tz.xyz) * fin.bump.z;
   }
@@ -1165,7 +1167,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let swept = select(1.0, 1.0 - 0.6 * smoothstep(0.7, 0.95, wn.y), mode > 2.5 && mode < 3.5);
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
-  let cling = select(1.0, clings[clamp(kind, 15u, 22u) - 15u], fine);
+  let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
   var du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
   if (du > 0.0) {
     du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
@@ -1175,23 +1177,23 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   if (!fol && !fine) {
     let lm = dot(base, vec3(0.3, 0.59, 0.11));
-    base = mix(vec3(lm), base, mix(0.84, 1.0, max(side, step(0.01, i.mat.w))));
+    base = mix(vec3(lm), base, mix(0.84, 1.0, max(i.mat.x, step(0.01, i.mat.w))));
   }
   let building = mode > 2.5 && mode < 3.5;
   if (building && i.mat.w < 0.01) {
-    base = aged(base, i.dust.rgb, side, dirt, panel, onp, px, own, odd, an.y > 0.75);
+    base = aged(base, i.dust.rgb, i.mat.x, dirt, panel, onp, px, own, odd, an.y > 0.75);
   } else if (unit && i.mat.w < 0.01) {
-    base *= mix(1.0, mix(0.86, 1.08, own), 1.0 - side);
-    if (kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {
+    base *= mix(1.0, mix(0.86, 1.08, own), 1.0 - i.mat.x);
+    if (i.kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {
       // One plate from another vehicle, or painted over in the field.
-      base = mix(base, lumi(base) * select(vec3(1.05, 1.0, 0.8), vec3(1.55, 0.95, 0.7), own > 0.6) * 0.9, 0.65 * (1.0 - side));
+      base = mix(base, lumi(base) * select(vec3(1.05, 1.0, 0.8), vec3(1.55, 0.95, 0.7), own > 0.6) * 0.9, 0.65 * (1.0 - i.mat.x));
     }
   }
-  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * side));
+  var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * i.mat.x));
   // Tan paint on sand: a deeper drab, so a hull stands out from the ground.
   // Whose it is keeps its colour.
   if (mode < 0.5 && g.cover.x > 2.5 && g.cover.x < 3.5) {
-    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - side);
+    let tan = smoothstep(1.15, 1.6, albedo.r / max(albedo.b, 0.01)) * smoothstep(0.05, 0.16, lumi(albedo)) * (1.0 - i.mat.x);
     albedo = mix(albedo, vec3(lumi(albedo)) * vec3(0.78, 0.68, 0.47), 0.75 * tan);
   }
   // Subtle frost dusting on upper tips of low winter dead-twig clutter (never green pine needles).
@@ -1200,7 +1202,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     albedo = mix(albedo, vec3(0.56, 0.62, 0.69), frost * 0.58);
   }
   var rough = clamp(mix(i.col.a + (dirt.b - 0.5) * 0.18 + (g_sr - 0.5) * 0.5, 0.94, du * 0.8), 0.08, 1.0);
-  rough = mix(rough, 0.72, side * 0.7);
+  rough = mix(rough, 0.72, i.mat.x * 0.7);
   if (fine) {
     rough = clamp(mix(fin.rough, 0.9, du * 0.7), 0.04, 1.0);
   }
@@ -1215,9 +1217,9 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
     let roof = (1.0 - wall) * dirt.g * mix(0.22, 0.55, built);
-    let k = clamp(max(wall, 0.45 * built) * run * 0.62 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85) * (1.0 - 0.45 * side);
+    let k = clamp(max(wall, 0.45 * built) * run * 0.62 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85) * (1.0 - 0.45 * i.mat.x);
     // Steel weeps rust, everything else soot and soil.
-    let rust = f32(kind == 3u || kind == 6u) * step(0.45, odd) * run;
+    let rust = f32(i.kind == 3u || i.kind == 6u) * step(0.45, odd) * run;
     let grime = mix(mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3), vec3(0.13, 0.055, 0.025), 0.75 * rust);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
@@ -1238,7 +1240,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     if (kind < 1.5) {
       let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
-      albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * side));
+      albedo = mix(albedo, snow_col, k * 0.66 * (1.0 - 0.75 * i.mat.x));
       rough = mix(rough, 0.78, k);
     } else if (kind < 2.5) {
       let q = i.w.xyz * 3.1;
@@ -1251,7 +1253,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     } else if (kind < 3.5) {
       let k = clamp(flat_up * (0.25 + 0.6 * lying) + foot * 0.75, 0.0, 1.0) * (0.5 + 0.5 * amt);
       // Colours get swept: whose it is has to show.
-      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.42 * (1.0 - 0.8 * side));
+      albedo = mix(albedo, g.env_gnd.rgb * 1.06, k * 0.42 * (1.0 - 0.8 * i.mat.x));
       rough = mix(rough, 0.92, k);
     } else if (kind < 4.5) {
       let k = clamp(flat_up * (0.3 + 0.6 * lying) + foot * 0.4, 0.0, 1.0) * amt;
@@ -1282,7 +1284,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   }
   // Multi-coat armored optical glass & cockpit canopies (explicitly tagged low-roughness
   // metallic dark-teal viewports on helicopters, tanks & vehicles).
-  let is_glass = !fol && !deck && kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
+  let is_glass = !fol && !deck && i.kind == 0u && i.col.a < 0.14 && i.mat.z > 0.75 && emis < 0.01 && lumi(diff) < 0.08;
   var n = wn;
   if (card) {
     n = select(wn, -wn, dot(wn, v) < -0.2);
@@ -1303,7 +1305,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
     albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
-  albedo = mix(dusk(albedo), albedo, 0.75 * side);
+  albedo = mix(dusk(albedo), albedo, 0.75 * i.mat.x);
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
@@ -1330,7 +1332,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
   // turns flat grey/yellow window squares into recessed 3D rooms with ceilings,
   // floors, curtains, warm interior lamps & crisp reflective glass!
-  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && kind == 0u && abs(i.on.y) < 0.35;
+  let is_civ_wall = mode > 2.5 && mode < 3.5 && !deck && i.kind == 0u && abs(i.on.y) < 0.35;
   var lamp_hue = vec3(1.0);
   var is_civ_win_dark = is_civ_wall && i.col.a < 0.25 && i.mat.z > 0.65 && emis < 0.01;
   var is_civ_win_lit = is_civ_wall && emis > 0.12 && emis < 0.65 && i.col.r > 0.55 && i.col.g > 0.45;
