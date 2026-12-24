@@ -83,14 +83,14 @@ fn heap(n: u32, s: &Stuff) -> (Mesh, usize) {
         let (r, a) = (WIDE * 0.6 * q(0).sqrt(), (k as f32 + q(1)) / 6.0 * TAU);
         let (x, z) = (a.cos() * r, a.sin() * r);
         let c = Vec3::new(x, bulk(n, x, z) + 0.1, z);
-        m.cube(c, Vec3::new(0.9 + 1.1 * q(2), 0.15, 0.7 + 0.7 * q(3)), q(4) * TAU, 0.2 + 0.65 * q(5), s.slab[(k % 2) as usize], 235, 0);
+        m.cube(c, Vec3::new(0.6 + 0.9 * q(2), 0.16, 0.5 + 0.6 * q(3)), q(4) * TAU, 0.2 + 0.65 * q(5), s.slab[(k % 2) as usize], 235, 0);
     }
     for k in 0..4u32 {
         let q = |i: u32| h(900 + k * 8 + i);
         let (r, a) = (WIDE * 0.6 * q(0), q(1) * TAU);
         let (x, z) = (a.cos() * r, a.sin() * r);
         let c = Vec3::new(x, bulk(n, x, z) + 0.12, z);
-        m.cube(c, Vec3::new(0.1 + 0.08 * q(5), 0.12, 1.2 + 1.3 * q(2)), q(3) * TAU, q(4) * 1.1 - 0.55, s.beam, 230, 0);
+        m.cube(c, Vec3::new(0.1 + 0.08 * q(5), 0.12, 0.9 + 1.0 * q(2)), q(3) * TAU, q(4) * 1.1 - 0.55, s.beam, 230, 0);
     }
     // Sheet off the walls and the roof: what it was painted like.
     let from = m.v.len();
@@ -99,7 +99,7 @@ fn heap(n: u32, s: &Stuff) -> (Mesh, usize) {
         let (r, a) = (WIDE * (0.15 + 0.55 * q(0)), (k as f32 + q(1)) / 5.0 * TAU);
         let (x, z) = (a.cos() * r, a.sin() * r);
         let c = Vec3::new(x, bulk(n, x, z).max(0.0) + 0.1, z);
-        m.cube(c, Vec3::new(0.7 + 0.7 * q(2), 0.045, 0.5 + 0.5 * q(3)), q(4) * TAU, q(5) * 0.9 - 0.45, s.sheet, 205, 0);
+        m.cube(c, Vec3::new(0.5 + 0.6 * q(2), 0.045, 0.4 + 0.45 * q(3)), q(4) * TAU, q(5) * 0.9 - 0.45, s.sheet, 205, 0);
     }
     if s.painted {
         for v in &mut m.v[from..] {
