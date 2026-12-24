@@ -1240,7 +1240,8 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     let Some((f, start)) = &mut m.brief else { return };
     let now = Instant::now();
     let age = now.duration_since(*start.get_or_insert(now)).as_secs_f32();
-    if age > HOLD || m.ended.is_some() {
+    // A mission has its own briefing.
+    if age > HOLD || m.ended.is_some() || m.camp.is_some() {
         m.brief = None;
         return;
     }

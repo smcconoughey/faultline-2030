@@ -169,6 +169,11 @@ impl Tracks {
         }
         // Its latest stretch ends under the hull, so the steps are not seen.
         let swing = turned.abs() * reach;
+        if v.last.is_none() && from.k == 0.0 && swing >= 0.4 {
+            // Just come into sight, the hull still swings round to its way.
+            *v = new();
+            return;
+        }
         if gone < (reach * 0.5).min(1.2) && swing < 0.4 {
             return;
         }
