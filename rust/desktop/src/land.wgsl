@@ -354,7 +354,10 @@ fn past(p: vec2<f32>) -> vec2<f32> {
   let green = !is_snow && !is_sand;
 
   // Soil and turf.
-  let l0 = lay(0, p, gx.xz, gy.xz, near);
+  var l0 = lay(0, p, gx.xz, gy.xz, near);
+  // Every mark in the photo comes round again; on snow each one shows.
+  l0.a = even(l0.a, 0, select(0.0, 0.5, is_snow));
+  l0.n *= select(1.0, 0.25, is_snow);
   var col = l0.a;
   var pn = l0.n;
   var rg = l0.r;
@@ -408,6 +411,9 @@ fn past(p: vec2<f32>) -> vec2<f32> {
     if (is_snow) {
       rc = mix(rc, vec3(lumi(rc)) * vec3(0.86, 0.92, 1.04), 0.42) * 1.2;
       cap = smoothstep(0.6, 0.84, flat_k) * smoothstep(0.2, 0.5, na.g * 0.5 + nb.g * 0.5) * 0.95;
+    } else if (is_sand) {
+      // Tabletops lie under one sheet of sand, the rock bare at their rims.
+      cap = smoothstep(0.8, 0.98, wn.y + rk.shelf * 0.22) * (0.45 + 0.35 * smoothstep(0.1, 0.9, na.g));
     }
     let w = hb(rocky, nb.b * 0.6 + na.g * 0.4) * (1.0 - cap * smoothstep(1.4, 0.6, rocky + steep));
     col = mix(col, mix(rc, col, cap), w);
@@ -724,15 +730,15 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     // Frozen water: wind-polished ice, crisp fractures and drifted snow.
     let a = ns(p * 0.035).r;
     let b = ns(p * 0.09).g;
-    let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.72
-      + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.45;
-    // Wind-laid snow: ragged edges, ripples across the wind.
+    let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.5
+      + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.2;
+    // Wind-laid snow, thin and soft-edged, with ripples across the wind.
     let rag = ns(p * 0.31).g - 0.5;
-    let drift = smoothstep(0.44, 0.6, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3 + rag * 0.16);
+    let drift = smoothstep(0.4, 0.86, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3 + rag * 0.08) * 0.8;
     let clear = mix(vec3(0.13, 0.23, 0.28), vec3(0.3, 0.42, 0.48), b * 0.7 + a * 0.3);
     let rip = ns(vec2(p.x * 0.11 + p.y * 0.05, p.y * 0.34 - p.x * 0.16));
     let bank = smoothstep(0.55, 0.0, depth);
-    var ice_alb = mix(clear, vec3(0.8, 0.83, 0.87) * (0.86 + 0.24 * rip.r), drift);
+    var ice_alb = mix(clear, vec3(0.68, 0.74, 0.79) * (0.93 + 0.12 * rip.r), drift);
     ice_alb = mix(ice_alb, vec3(0.78, 0.82, 0.87), bank);
     ice_alb = max(ice_alb + crack * vec3(0.34, 0.34, 0.33) * (1.0 - drift) * (1.0 - bank), vec3(0.05));
     let up = normalize(vec3((rip.r - 0.5) * 0.5 * drift, 1.0, (rip.g - 0.5) * 0.7 * drift));
@@ -765,14 +771,14 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let sb = textureSampleLevel(t_land, s_clamp, p / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0);
   let off = smoothstep(0.45, 1.1, bed) * step(sb.z, -30.0);
   let band = mix(depth, sb.x + max(out_m, 0.0) * 0.1, off) + (c1.r - 0.5) * 0.5;
-  var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * 1.35, g.shallow.rgb, smoothstep(0.0, 0.9, band));
+  var col = mix(mix(g.shallow.rgb, vec3(lumi(g.shallow.rgb)) * vec3(1.05, 1.1, 0.95), 0.25) * mix(0.9, 1.35, sea), g.shallow.rgb, smoothstep(0.0, 0.9, band));
   col = mix(col, mix(g.shallow.rgb, g.deep.rgb, 0.62), smoothstep(0.7, 2.1, band));
   col = mix(col, g.deep.rgb * 0.82, smoothstep(1.7, 5.0, band));
   col = mix(col, mix(g.shallow.rgb * vec3(0.3, 0.42, 0.36), g.deep.rgb, 0.45), sb.y * off * (0.42 + 0.16 * c2.g) * smoothstep(5.0, 2.6, band));
   let crest = (s1.z + s2.z * 0.7 + s3.z * 0.5) / 2.2 * sea;
   col = col * (1.0 + 0.1 * crest * deep_k) * (0.93 + 0.14 * big.a) * mix(0.75, 1.0, cl);
   // Ripples show from straight above too: lit on the side facing the sun.
-  col *= 1.0 + clamp(dot(slope, g.sun.xz) * mix(3.0, 1.0, sea), -0.22, 0.3);
+  col *= 1.0 + clamp(dot(slope, g.sun.xz) * mix(1.5, 1.0, sea), -0.22, 0.3);
   let r = reflect(-vd, n);
   var refl = sky_at(r, 0.12) * (0.6 + 0.4 * cl);
   var obj_refl = 0.0;
