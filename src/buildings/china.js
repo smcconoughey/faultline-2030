@@ -221,9 +221,8 @@ export const CHINA = {
     b.meta.muzzle = at(...HQ9_TOP); b.meta.recoil = 0; b.meta.h = HQ9_TOP[1] * .48;
   }, { bare: true }),
   turret(b) {
-    /* Type 96B turret on a low square bunker with sloped faces, crew hatch and air vents behind */
+    /* Type 96B turret on a plain low concrete block with sloped faces */
     batter(b, 3.84, 3.84, .46, .5, .5, 0, G, 0, PAV); b.box(2.86, .02, 2.86, 0, G + .46, 0, PAV2, { bevel: 0, rough: .95 }); b.lathe([[1.02, 0], [1.02, .04], [.86, .06], [.86, 0]], 0, G + .47, 0, WP3, { axis: 'y', seg: 28, crease: .4 }); for (let k = 0; k < 14; k++) { const a = k * TAU / 14; b.cyl(.025, .02, Math.sin(a) * .97, G + .52, Math.cos(a) * .97, 'm', { seg: 6 }); }
-    P(b, 0, -1.28, 0, () => { b.box(.62, .05, .3, 0, .49, 0, 'd'); for (const s of [-1, 1]) b.box(.28, .03, .26, s * .145, .525, 0, WP3); }); for (const s of [-1, 1]) P(b, s * 1.2, -1.2, 0, () => { b.cyl(.06, .3, 0, .6, 0, WP3, { seg: 8 }); b.lathe([[.12, 0], [.12, .04], [.05, .1], [.001, .11]], 0, .72, 0, WP3, { axis: 'y', seg: 12, crease: .6 }); });
     carry(b, t96, 1, [0, G + .54 - 1.4 * .79, -.08]); b.meta.h = 1.8;
   },
   pillbox: Object.assign(b => {
@@ -236,7 +235,6 @@ export const CHINA = {
       else { for (const s of [-1, 1]) b.at(s * .28, .59, R - .02, [0, s * .5, 0], () => b.box(.03, .18, .12, 0, 0, -.03, WP3, { bevel: 0 })); b.box(.36, .13, .03, 0, .585, R - .2, 'd', { bevel: 0 }); b.box(.2, .05, .04, 0, .59, R - .19, 'k', { bevel: 0 }); }
     });
     b.lathe([[1.62, H], [1.84, H + .02], [1.84, H + .22], [1.74, H + .3], [.001, H + .34]], 0, .1, 0, WP2, { axis: 'y', seg: 8, ry: A / 2, crease: .2, rough: .95 }); b.lathe([[1.36, .325], [1.0, .335], [1.0, .355], [1.36, .345]], 0, .1 + H, 0, 't', { axis: 'y', seg: 8, ry: A / 2, crease: .3 });
-    for (const [x, z] of [[-.5, -.5], [.5, -.5]]) b.at(x, .1 + H + .32, z, 0, () => { b.cyl(.06, .26, 0, .13, 0, WP3, { seg: 10 }); b.lathe([[.12, 0], [.12, .05], [.05, .1], [.001, .11]], 0, .24, 0, WP3, { axis: 'y', seg: 12, crease: .6 }); }); b.cyl(.045, .3, 0, .1 + H + .47, .1, 'd', { seg: 10 }); b.box(.09, .1, .1, 0, .1 + H + .64, .11, 'd'); b.box(.06, .05, .02, 0, .1 + H + .65, .165, 'g', { bevel: 0 });
     b.meta.h = 1.7;
   }, { bare: true }),
   tower(b) {
