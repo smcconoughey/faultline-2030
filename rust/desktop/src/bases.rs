@@ -123,6 +123,15 @@ pub struct Paint {
     ts: f32,
 }
 
+/// How far town paving covers the ground here, smoothly between the map's cells.
+fn town(w: &World, x: f32, z: f32) -> f32 {
+    let c = w.half * 2.0 / w.splat_size as f32;
+    let (u, v) = ((x + w.half) / c - 0.5, (z + w.half) / c - 0.5);
+    let (fu, fv) = (u - u.floor(), v - v.floor());
+    let at = |i: f32, j: f32| crate::dressing::splat(w, (u.floor() + i + 0.5) * c - w.half, (v.floor() + j + 0.5) * c - w.half)[3];
+    (at(0.0, 0.0) * (1.0 - fu) + at(1.0, 0.0) * fu) * (1.0 - fv) + (at(0.0, 1.0) * (1.0 - fu) + at(1.0, 1.0) * fu) * fv
+}
+
 fn unhalf(h: u16) -> f32 {
     let (s, e, m) = ((h as u32 & 0x8000) << 16, (h as u32 >> 10) & 31, h as u32 & 0x3ff);
     if e == 0 {
@@ -756,11 +765,11 @@ impl Base {
                 run += len;
             }
         }
-        let laid = half_float(match self.cover {
+        let laid = match self.cover {
             Cover::Concrete => 3.0,
             Cover::Slabs => 4.0,
             Cover::Earth => 5.0,
-        });
+        };
         let turn = half_float(self.trig.0.atan2(self.trig.1));
         for iz in r.z0..r.z1 {
             for ix in r.x0..r.x1 {
@@ -775,22 +784,28 @@ impl Base {
                 // The map's own street stays on top, but for the stretch where it peters out
                 // and the mouth of a drive; in town it keeps its pavement too. The yard thins
                 // out before it gets there.
-                let mut e = e;
+                let (mut e, mut join, yard_here) = (e, 0.0, e > -1.0);
+                let mut ours = false;
                 if (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
-                    let kerb = if crate::dressing::splat(w, x, z)[3] > 0.45 { 2.7 } else { 0.1 };
+                    let kerb = 0.4 + 2.3 * ((town(w, x, z) - 0.35) * 4.0).clamp(0.0, 1.0);
                     let keep = match street {
-                        s if dirt || s < -0.3 => -kerb,
+                        s if dirt || s < -0.8 => -kerb,
                         s if s < 0.25 => -0.1,
                         _ => 1.0,
                     };
                     if was > keep {
                         continue;
                     }
-                    e = e.min(-was - kerb - 0.7);
+                    // Low enough to start from nothing whatever the size of a texel.
+                    e = e.min(-was - kerb - 0.7 - ts);
+                    ours = yard_here;
+                    // Over 3 or 4 by how near the road is: the drive blends into it, and
+                    // a town's pavement runs on past the slab.
+                    join = ((was + 3.2) / 3.7).clamp(0.0, 1.0) * 0.4;
                 }
                 let paved = if self.dirt { -9.0 } else { street };
-                let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), laid];
-                if e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -0.6) {
+                let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), half_float(if dirt { laid } else { laid + join })];
+                if ours && e > -FADE || e > -0.4 || !dirt && street.max(e) > -FADE && (street.max(e) > was || kind < 0.0 && street.max(e) > -0.6) {
                     *t = yard;
                 } else if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();

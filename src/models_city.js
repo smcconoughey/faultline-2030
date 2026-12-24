@@ -342,7 +342,7 @@ function high3(K, v) {
 
 /* ---------- the ones everybody knows ---------- */
 const QUARTZ = 0xb9b7ae, SANDST = 0xaeb0a6, GRAN = 0xb3aea2, LEAD = 0x5f7a78, GOLD = [0xb08a3c, 0, 0, .7, 0, .4], CAST = 0xb9b19c, PRISON = 0xb0a890, OCHRE = 0xa98b6b, ROSE = 0x98705b, FRIEZE = 0x9a8c70, ORANGE = 0xa8452c, GREY = 0x878f92, PIER = 0x8d887c, DIAL = [0xe8d9ae, 0, 0, 0, .7, .4], GLOW = [0xc98f4e, 0, 0, 0, .7, .4];
-surf([QUARTZ, SANDST, GRAN, CAST, PRISON, OCHRE, FRIEZE, PIER], 'concrete'); surf([ROSE], 'plaster'); surf([ORANGE, GREY], 'steel');
+surf([QUARTZ, SANDST, GRAN, CAST, PRISON, OCHRE, FRIEZE, PIER, ROSE], 'concrete'); surf([ORANGE, GREY], 'steel');
 const ngon = (r, n, u = 0, z = 0, a0 = .5) => Array.from({ length: n }, (_, i) => { const a = (i - a0) * TAU / n; return [u + Math.sin(a) * r, z + Math.cos(a) * r]; });
 /* opening with a round head */
 const archPane = (F, u, y, w, h, n, col, m = 5) => F.poly([[u - w / 2, y, n], [u + w / 2, y, n], ...Array.from({ length: m + 1 }, (_, i) => { const a = Math.PI * i / m; return [u + Math.cos(a) * w / 2, y + h - w / 2 + Math.sin(a) * w / 2, n]; })], col);

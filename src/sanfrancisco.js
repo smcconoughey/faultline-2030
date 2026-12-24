@@ -132,7 +132,7 @@ const FAMOUS = [
 
 export const SF = {
   id: 'sanfrancisco', name: 'San Francisco', players: 5, N: 448, biome: 'temperate', sym: 1, seed: 415, ocean: true, desktop: true, night: true,
-  desc: 'The city by night, on its real shoreline. Five bases with little in common: the Marin Headlands behind the Golden Gate Bridge, Treasure Island out in the bay, the Alameda docks, Golden Gate Park at the edge of the city and the Bayview shipyards. Between them lie dense streets whose buildings troops can hold. Six ports pay well and repair ships, tech campuses pay a little, and four landmarks count most toward a points win.',
+  desc: 'The city by night, on its real shoreline: the Marin Headlands behind the Golden Gate Bridge, Treasure Island in the bay, the Alameda docks, Golden Gate Park and the Bayview shipyards. Dense streets lie between them. Ports pay well and repair ships, tech campuses pay a little, landmarks score points.',
   coast: { polys: SF_COAST.land, reef: [], scale: 1, origin: [0, 0], quays: [[-310, -368, -270, -330], [-16, -170, 40, -128], [52, -170, 260, 146], [222, 186, 300, 300], [312, -34, 368, 110], [286, 306, 340, 446]] },
   trees: [['oak', 4], ['pine', 4]], scatter: .0012,
   paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])])],

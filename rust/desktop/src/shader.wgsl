@@ -286,6 +286,11 @@ fn point_lights_smoke(wp: vec3<f32>, alb: vec3<f32>) -> vec3<f32> {
   return (alb * 0.65 + vec3(0.08)) * min(acc, vec3(3.0)) * 0.52;
 }
 
+// What the ground throws back up: its own colour by day, street light by night.
+fn ground_glow() -> vec3<f32> {
+  return mix(g.env_gnd.rgb, lumi(g.env_gnd.rgb) * vec3(0.68, 0.58, 0.46), g.fine.y);
+}
+
 // The sky as a mirror sees it: gradient, drifting clouds and the sun's glow,
 // blurred by roughness.
 fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -298,7 +303,7 @@ fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
   c = mix(c, mix(g.env_hor.rgb * 1.25, g.env_top.rgb * 0.8 + g.sun_col.rgb * 0.16, 0.6), thick * 0.75);
   c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough) * (1.0 - 0.7 * g.fine.y);
   let below = smoothstep(0.02 + rough * 0.3, -0.04 - rough * 0.5, r.y);
-  return mix(c, g.env_gnd.rgb, below);
+  return mix(c, ground_glow(), below);
 }
 
 // Physically balanced PBR lighting: Lambert + GGX sun, hemisphere fill,
@@ -331,7 +336,7 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
   let shut = max(vec3(open), ((open * (2.0404 * albedo - 0.3324) + (-4.7951 * albedo + 0.6417)) * open + (2.7552 * albedo + 0.6903)) * open);
   var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
-  fill += select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
+  fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * env_int;
   col += diff * shade_of(fill) * shut / PI;
   // Reflections (the split-sum fit of Karis).
   let c0 = vec4(-1.0, -0.0275, -0.572, 0.022) * rough + vec4(1.0, 0.0425, 1.04, -0.04);
@@ -346,7 +351,7 @@ fn shade(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: f32, 
 fn mirror_sky(r: vec3<f32>, rough: f32, sh: f32) -> vec3<f32> {
   let k = mix(0.03, 0.55, rough);
   let sky = mix(g.env_hor.rgb * 1.12, g.env_top.rgb, pow(clamp(r.y, 0.0, 1.0), 0.6));
-  var c = mix(g.env_gnd.rgb * 0.6, sky, smoothstep(-k, k, r.y));
+  var c = mix(ground_glow() * 0.6, sky, smoothstep(-k, k, r.y));
   let a = (r.y - 0.13) / (0.09 + rough * 0.4);
   let b = (r.y + 0.05) / (0.05 + rough * 0.3);
   c = c * (1.0 - 0.5 * exp(-b * b)) + g.env_hor.rgb * 0.45 * exp(-a * a);
@@ -372,7 +377,7 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * SUN * ndl * sh;
   var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
-  fill += select(up, mix(g.env_hor.rgb, g.env_gnd.rgb, clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.92;
+  fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.92;
   col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
   let r = reflect(-v, n);
   let fr = pow(1.0 - ndv, 5.0);
@@ -500,6 +505,8 @@ fn lumi(c: vec3<f32>) -> f32 {
 // Tone mapping, sRGB conversion and map colour grade run once in post.wgsl.
 // A bank of sea fog lying on the water, coming in on the wind: tall things
 // stand out of it, and it stays thin enough to see a ship through.
+// How thick it may get: thinner over ships, whose colours must still show.
+var<private> fog_most: f32 = 0.62;
 fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let top = 10.0;
   let under = top - wp.y;
@@ -516,7 +523,7 @@ fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
   let k = 1.0 - exp(-run * (under / top) * thick * 0.13);
   // Moonlight on its folds.
   let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.75, 1.15, puff);
-  return mix(c, col, min(k, 0.62));
+  return mix(c, col, min(k, fog_most));
 }
 
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
@@ -934,7 +941,7 @@ struct ModelOut {
     }
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
-    let k = clamp(wall * smoothstep(0.45, 0.8, run) * mix(0.3, 0.55, built) + low * wall * 0.35 + corner * 0.6
+    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6
       + built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y) * smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0)), 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
@@ -1015,7 +1022,9 @@ struct ModelOut {
     c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
-  c *= select(1.0, 1.14 + g.fine.y * 0.7, mode < 0.5);
+  // After dark most of all where the paint is dark: a green hull on grass.
+  c *= select(1.0, 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1), mode < 0.5);
+  fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
   // Shader-based 3D Interior Parallax Windows on civilian buildings:
@@ -1288,6 +1297,10 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   var ex = r_ax;
   var ey = u_ax;
   var tint = col;
+  if (g.heat_n.w > -1000.0 && kind > 0.5 && kind < 1.5 && s < 1.0) {
+    // Small lights break up into confetti on the waves: not mirrored.
+    tint = vec4(0.0);
+  }
   var pull = 0.0;
   var is_ground_decal = false;
   var over = 1.0;
@@ -1436,9 +1449,18 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
       way += to_l / sqrt(d2 + 1.0) * (e.r + e.g);
     }
   }
+  if (g.fine.y > 0.0) {
+    // Street lamps light smoke too, up to about their own height.
+    let q = clamp(ctr.xz * g.misc.y + 0.5, vec2(g.misc.y), vec2(1.0 - g.misc.y)) * vec2(0.5, 1.0);
+    let d = textureSampleLevel(t_drift, s_clamp, q + vec2(0.5, 0.0), 0.0);
+    let lamp = textureSampleLevel(t_drift, s_clamp, q, 0.0);
+    let e = lamp.rgb * (exp(-max(ctr.y - d.w - 4.5, 0.0) * mix(0.32, 0.055, lamp.w)) * g.fine.y * 0.55);
+    acc += e;
+    way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g);
+  }
   // Capped as a whole: cut channel by channel, orange light turns brown
   // smoke green.
-  o.glow = acc * min(1.0, 6.0 / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  o.glow = acc * min(1.0, mix(6.0, 2.2, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
@@ -1475,9 +1497,10 @@ fn cloud_lit(i: FxV, alb: vec3<f32>, m: f32, d: vec2<f32>, a: f32) -> vec3<f32> 
   let fire = clamp(m * 0.8 + 1.2 * dot(d, i.glow_b.xy) + 0.25 * a * i.glow_b.z, 0.0, 1.5);
   // Thin rims against the sun shine through.
   let rim = pow(max(-i.sun_b.z, 0.0), 2.0) * (1.0 - a) * 1.2;
+  // After dark smoke is a dark shape, seen by the fires and lamps round it.
   return alb * (g.sun_col.rgb * ((sun + rim) * i.lit_sh * 1.15)
     + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, 0.62 + 0.38 * d.y) * (0.5 + 0.7 * m)
-    + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35) / PI
+    + mix(g.env_hor.rgb, g.env_top.rgb, 0.5) * 0.35) * ((1.0 - g.fine.y * 0.5) / PI)
     + (alb * 0.75 + vec3(0.03)) * i.glow * (fire * 0.55);
 }
 
@@ -1694,14 +1717,11 @@ const FAN = 0.3;
     return i.col * a;
   }
   if (i.kind > 21.5) {
-    // Two headlights, running together further out.
+    // Two headlights as one soft pool, wider further out.
     let y = i.uv.y * 0.5 + 0.5;
-    let x = abs(i.uv.x);
-    let wide = mix(0.16, 0.62, y);
-    let e = (x - mix(0.26, 0.2, y)) / wide;
-    let b = exp(-e * e * 2.6) * smoothstep(0.0, 0.1, y) * (1.0 - smoothstep(0.25, 1.0, y)) / (0.45 + 2.2 * y);
-    let grit = 0.8 + 0.4 * textureSampleLevel(t_noise, s_rep, i.uv * 0.31 + seed, 0.0).r;
-    return vec4(i.col.rgb * b * grit * (1.0 - smoothstep(0.8, 1.0, x)) * i.fog_k, 0.0);
+    let e = i.uv.x / mix(0.34, 0.6, y);
+    let b = exp(-e * e * 2.4) * smoothstep(0.0, 0.14, y) * (1.0 - smoothstep(0.12, 1.0, y)) * (1.0 - smoothstep(0.75, 1.0, abs(i.uv.x)));
+    return vec4(i.col.rgb * b * i.fog_k, 0.0);
   }
   if (i.kind > 20.5) {
     return rotor_disc(i);
