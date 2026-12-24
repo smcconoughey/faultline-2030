@@ -1068,9 +1068,9 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // After dark a mirror shows only black sky, and black paint nothing at all:
   // steel turns duller and the darkest paint to slate, or both look like holes.
-  if (mode < 0.5 && g.fine.y > 0.0 && emis < 0.01) {
-    metal *= 1.0 - 0.5 * g.fine.y;
-    albedo += vec3(0.022, 0.027, 0.036) * g.fine.y * smoothstep(0.07, 0.0, lumi(albedo));
+  if ((mode < 0.5 || mode > 2.5 && mode < 3.5) && g.fine.y > 0.0 && emis < 0.01) {
+    metal *= 1.0 - 0.6 * g.fine.y;
+    albedo += vec3(0.034, 0.042, 0.056) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
   var sh = sh_in;
   if (sh < 0.0) {
