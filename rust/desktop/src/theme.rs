@@ -185,8 +185,24 @@ pub fn readable(size: f32) -> f32 {
     (lifted * text_scale() * 2.0).round() / 2.0
 }
 
+/// While a nation's console is drawn, its text is set in the narrow face of
+/// data plates (`crate::skin`).
+static PLATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_plate(on: bool) {
+    PLATE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn font(w: W, size: f32) -> FontId {
     let size = readable(size);
+    if PLATE.load(std::sync::atomic::Ordering::Relaxed) {
+        let name = match w {
+            W::Regular => "p500",
+            W::Semi => "p600",
+            _ => "p700",
+        };
+        // It is drawn smaller than Inter.
+        return FontId::new((size * 2.2).round() / 2.0, FontFamily::Name(name.into()));
+    }
     let name = match w {
         W::Regular => return FontId::proportional(size),
         W::Mono => "mono",
@@ -209,6 +225,9 @@ pub fn install_fonts(ctx: &egui::Context) {
     add("w800", include_bytes!("../assets/fonts/Inter-ExtraBold.otf"));
     add("w900", include_bytes!("../assets/fonts/Inter-Black.otf"));
     add("mono", include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"));
+    add("p500", include_bytes!("../assets/fonts/BarlowSemiCondensed-500.ttf"));
+    add("p600", include_bytes!("../assets/fonts/BarlowSemiCondensed-600.ttf"));
+    add("p700", include_bytes!("../assets/fonts/BarlowSemiCondensed-700.ttf"));
     let fallback: Vec<String> = defs
         .families
         .get(&FontFamily::Proportional)
@@ -223,6 +242,11 @@ pub fn install_fonts(ctx: &egui::Context) {
     defs.families.insert(FontFamily::Monospace, fam("mono"));
     for n in ["w600", "w700", "w800", "w900", "mono"] {
         defs.families.insert(FontFamily::Name(n.into()), fam(n));
+    }
+    for (n, spare) in [("p500", "w500"), ("p600", "w600"), ("p700", "w700")] {
+        let mut v = fam(n);
+        v.insert(1, spare.into());
+        defs.families.insert(FontFamily::Name(n.into()), v);
     }
     ctx.set_fonts(defs);
 }

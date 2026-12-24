@@ -47,6 +47,7 @@ Any order given without ⟦Shift⟧ replaces the queue. ⟦Shift⟧ also queues 
 {headquarters} :: Jump to your headquarters.
 {last_alert} :: Jump to the last alert.
 {combat_camera} :: Combat camera: follow the fight.
+{fold_console} :: Fold the console away or bring it back (the United States).
 {scroll} :: Scroll the map (so does the screen edge).
 {zoom_in} {zoom_out} :: Zoom.
 {rotate_left} {rotate_right} :: Rotate the camera.

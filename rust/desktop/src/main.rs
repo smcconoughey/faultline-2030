@@ -49,6 +49,7 @@ mod moorings;
 mod night;
 mod navlights;
 mod sites;
+mod skin;
 mod observe;
 mod replays;
 mod rotor;

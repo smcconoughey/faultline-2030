@@ -1263,6 +1263,8 @@ fn credits_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: R
         };
         head(ui, "Typefaces");
         line(ui, "Inter", "The Inter Project Authors · SIL Open Font License 1.1");
+        line(ui, "Barlow Semi Condensed", "The Barlow Project Authors · SIL Open Font License 1.1");
+        line(ui, "Saira Stencil One (lettering on the consoles)", "The Saira Stencil Project Authors · SIL Open Font License 1.1");
         line(ui, "JetBrains Mono", "JetBrains s.r.o. · SIL Open Font License 1.1");
         head(ui, "Terrain");
         line(ui, "Ground, rock, road and concrete textures", "Poly Haven (polyhaven.com) · CC0");

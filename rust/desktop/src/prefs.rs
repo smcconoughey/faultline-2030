@@ -47,6 +47,8 @@ pub struct Prefs {
     pub shake: bool,
     /// Brighten the picture for a moment on the biggest hits.
     pub flashes: bool,
+    /// The match screen as your nation's console, where it has one.
+    pub console: bool,
     /// Your player colour (index into the palette): the setup screen and
     /// multiplayer lobbies give it to your seat when it is free.
     pub color: u8,
@@ -80,6 +82,7 @@ impl Default for Prefs {
             badges: true,
             shake: true,
             flashes: true,
+            console: true,
             color: 0,
             vision: 0,
             shapes: false,
@@ -173,7 +176,7 @@ pub fn get() -> Prefs {
     let mut g = PREFS.lock().unwrap_or_else(|e| e.into_inner());
     *g.get_or_insert_with(|| {
         let mut p: Prefs = path().and_then(|p| crate::career::read_json::<Prefs>(&p)).map(Prefs::migrate).unwrap_or_default();
-        // FL_UI_SCALE / FL_UNIT_SCALE override for testing.
+        // FL_UI_SCALE, FL_UNIT_SCALE and the like override for testing.
         if let Some(v) = std::env::var("FL_UI_SCALE")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -188,6 +191,9 @@ pub fn get() -> Prefs {
         }
         if let Some(v) = std::env::var("FL_TEXT_SCALE").ok().and_then(|v| v.parse().ok()) {
             p.text_scale = v;
+        }
+        if let Ok(v) = std::env::var("FL_CONSOLE") {
+            p.console = v != "0";
         }
         if let Some(v) = std::env::var("FL_VOLUME").ok().and_then(|v| v.parse().ok()) {
             p.master = v;
@@ -421,6 +427,16 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
                     }
                 }
             });
+    });
+    row(ui, "Match screen", |ui| {
+        for (on, name) in [(true, "Your nation's console"), (false, "Plain")] {
+            if ui.selectable_label(p.console == on, name).clicked() {
+                p.console = on;
+            }
+        }
+    });
+    row(ui, "", |ui| {
+        ui.label(egui::RichText::new("So far the United States has a console of its own.").size(crate::theme::readable(11.0)).color(dim));
     });
     row(ui, "Unit size", |ui| {
         let mut v = (p.unit_scale * 100.0).round();
