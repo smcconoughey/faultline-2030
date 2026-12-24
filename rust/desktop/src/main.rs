@@ -64,6 +64,7 @@ mod tour;
 mod people;
 mod trenches;
 mod update;
+mod veil;
 mod view3d;
 mod ground;
 mod voice;

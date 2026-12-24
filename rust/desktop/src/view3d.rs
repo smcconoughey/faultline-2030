@@ -39,7 +39,7 @@ pub struct Inst {
     pub pa: [f32; 4],
     /// Camo paint B, dust amount.
     pub pb: [f32; 4],
-    /// Camo paint C, muzzle flash.
+    /// Camo paint C, height of the ground a unit stands on.
     pub pc: [f32; 4],
     /// Tint, mode (0 model, 1 foliage, 3 building with photo concrete).
     pub tint: [f32; 4],
@@ -66,6 +66,13 @@ impl Inst {
 pub struct Draw {
     pub part: u32,
     pub inst: Inst,
+}
+
+impl Draw {
+    /// How far its silhouette has come up, if something hides it.
+    pub fn veil(&self) -> f32 {
+        (self.inst.team[3] - 1e4) / 1000.0
+    }
 }
 
 /// A camera orbiting a ground point.
@@ -176,8 +183,8 @@ pub struct Frame {
     /// Where loose ground cover piles up.
     pub drift: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
-    /// Ground units: also drawn as an x-ray silhouette where a building or
-    /// scenery hides them.
+    /// Ground units: also drawn as a silhouette where a building or scenery
+    /// hides them (see veil.rs).
     pub units: Vec<Draw>,
     pub ghosts: Vec<Draw>,
     pub sprites: Vec<crate::fx::Sprite>,
@@ -358,7 +365,7 @@ pub struct Resources {
     water_pipe: wgpu::RenderPipeline,
     model_pipe: wgpu::RenderPipeline,
     ghost_pipe: wgpu::RenderPipeline,
-    xray_pipe: wgpu::RenderPipeline,
+    veil_pipes: [wgpu::RenderPipeline; 2],
     shadow_pipe: wgpu::RenderPipeline,
     terrain_shadow_pipe: wgpu::RenderPipeline,
     fx_pipe: wgpu::RenderPipeline,
@@ -842,25 +849,34 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
     let refl_cull = wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Front), ..Default::default() };
     let refl_terrain_pipe = pipe("refl terrain", &main_pl, "vs_terrain", Some("fs_terrain"), &terr_buf, &opaque, true, wgpu::PrimitiveState::default(), no_ms, false);
     let refl_model_pipe = pipe("refl models", &main_pl, "vs_model", Some("fs_model"), &model_bufs, &opaque, true, refl_cull, no_ms, false);
-    // X-ray: only where something already drawn (buildings, scenery) lies
-    // in front of the unit.
-    let xray_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("xray"),
-        layout: Some(&main_pl),
-        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_model"), compilation_options: Default::default(), buffers: &model_bufs },
-        primitive: cull,
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Greater),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: ms,
-        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_xray"), compilation_options: Default::default(), targets: &opaque }),
-        multiview_mask: None,
-        cache: None,
-    });
+    // Silhouettes: only where something already drawn (buildings, scenery)
+    // lies in front of the unit. Two blends that do not add up, see fs_cap.
+    let veil = |label: &str, fs: &str, operation: wgpu::BlendOperation, write_mask: wgpu::ColorWrites| {
+        let c = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation };
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&main_pl),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_model"), compilation_options: Default::default(), buffers: &model_bufs },
+            primitive: cull,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: ms,
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(fs),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState { color: c, alpha: c }), write_mask })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let veil_pipes = [veil("veil cap", "fs_cap", wgpu::BlendOperation::Min, wgpu::ColorWrites::ALL), veil("veil fill", "fs_fill", wgpu::BlendOperation::Max, wgpu::ColorWrites::COLOR)];
     let shadow_pipe = pipe("shadow", &shadow_pl, "vs_shadow", Some("fs_shadow"), &model_bufs, &[], true, wgpu::PrimitiveState::default(), wgpu::MultisampleState::default(), true);
     let terrain_shadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("terrain shadow"),
@@ -1067,7 +1083,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         water_pipe,
         model_pipe,
         ghost_pipe,
-        xray_pipe,
+        veil_pipes,
         shadow_pipe,
         terrain_shadow_pipe,
         fx_pipe,
@@ -2817,9 +2833,9 @@ impl CallbackTrait for Frame {
         });
         pass.set_bind_group(0, &map.group, &[]);
         pass.set_bind_group(1, res.post.feed(), &[]);
-        let units = &lists.units.0[cull::MAIN];
-        // Buildings and scenery first, then the x-ray of the units they
-        // hide, then the ground and the units themselves on top.
+        let (units, veiled) = (&lists.units.0[cull::MAIN], &lists.units.0[cull::VEIL]);
+        // Buildings and scenery first, then the silhouettes of the units
+        // they hide, then the ground and the units themselves on top.
         pass.set_pipeline(&res.model_pipe);
         pass.set_vertex_buffer(0, res.model_vb.slice(..));
         pass.set_index_buffer(res.model_ib.slice(..), wgpu::IndexFormat::Uint32);
@@ -2830,9 +2846,9 @@ impl CallbackTrait for Frame {
         if let Some((b, _)) = &res.instances {
             pass.set_vertex_buffer(1, b.slice(..));
             draw_runs(&mut pass, &lists.draws.0[cull::MAIN], meter::Pass::Main, false);
-            if !units.is_empty() {
-                pass.set_pipeline(&res.xray_pipe);
-                draw_runs(&mut pass, units, meter::Pass::Xray, false);
+            for pipe in res.veil_pipes.iter().filter(|_| !veiled.is_empty()) {
+                pass.set_pipeline(pipe);
+                draw_runs(&mut pass, veiled, meter::Pass::Xray, false);
             }
         }
         pass.set_pipeline(&res.terrain_pipe);
