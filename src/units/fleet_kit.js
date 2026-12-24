@@ -7,7 +7,7 @@ import { cloth, nation, pennant } from './flags.js';
 
 export const c = (hex, metal = .08, rough = .6) => [hex, 0, 0, metal, 0, rough];
 export const METAL = 'm', TEAM = 't', BLACK = 'k', GLASS = 'g';
-export const LINE = c(0xdcdcd4, 0, .65), YEL = c(0xd2a42c, 0, .6), RED = c(0xa8301f, 0, .6), ORANGE = c(0xd4591f, 0, .65), SOOT = c(0x1b1d1f, .05, .85), DOME = c(0xdfe1de, .02, .5), DARK = c(0x363b40, .15, .65), CANIS = c(0xd8d8d0, .03, .6), TUBE = c(0x3a3d3f, 0, .85);
+export const LINE = c(0xdcdcd4, 0, .65), YEL = c(0xd2a42c, 0, .6), RED = c(0xa8301f, 0, .6), ORANGE = c(0xd4591f, 0, .65), SOOT = c(0x1b1d1f, .05, .85), EDGE = c(0xdfe2e0, 0, .55), DOME = c(0xdfe1de, .02, .5), DARK = c(0x363b40, .15, .65), CANIS = c(0xd8d8d0, .03, .6), TUBE = c(0x3a3d3f, 0, .85);
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* smooth curve through [[x, y]...] that never overshoots its points; a plain number is a constant */
@@ -45,14 +45,14 @@ export function hull(b, o, v) {
   const up = (y0, f) => U.map(u => T.map(t => at(u, lerp(y0, f(u), t))));
   for (const s of [1, -1]) {
     const m = G => G.map(r => r.map(p => [p[0] * s, p[1], p[2]])), fl = { flip: s < 0 };
-    skin(b, m(up(bt, Y)), v.hull, { ...fl, crease: .35 });
+    const ed = o.line ?? .5; skin(b, m(up(bt + ed, Y)), v.hull, { ...fl, crease: .35 }); if (ed) skin(b, m(U.map(u => [bt, bt + ed].map(y => at(u, y)))), v.line || EDGE, fl);
     skin(b, m(U.map(u => [-.35, 0, bt].map(y => at(u, y)))), bc, fl);
     skin(b, m(U.map(u => [-d, -d * .9, -d * .6, -.35].map(y => { const p = at(u, y); return y === -d ? [0, p[1], p[2]] : p; }))), o.foul || v.foul || c(0x6b2320, .02, .8), fl);
     if (o.bul) { const n = 26, G = []; for (let i = 0; i <= n; i++) { const u = lerp(o.bul[0][0], o.bul[o.bul.length - 1][0], i / n), p = at(u, Y(u)), x = Math.max(0, p[0] - .22); G.push([[p[0], p[1], p[2]], [x, p[1], p[2] - (u > .97 ? .3 : 0)], [x, p[1] - Q(u), p[2] - (u > .97 ? .3 : 0)]]); } skin(b, m(G), v.hull, fl); }
   }
   /* transom, then the deck */
-  const S = [-d, -d * .6, 0, bt, ...[.25, .5, .75, 1].map(t => lerp(bt, ys, t))], F = S.map(y => [-1, 0, 1].map(k => [k * (y === -d ? 0 : X(0, y)), y, zs(y)]));
-  const aft = { flip: true }; skin(b, F.slice(0, 3), o.foul || v.foul || c(0x6b2320, .02, .8), aft); skin(b, F.slice(2, 4), bc, aft); skin(b, F.slice(3), v.hull, aft);
+  const el = o.line ?? .5, S = [-d, -d * .6, 0, bt, bt + el, ...[.35, .6, .8, 1].map(t => lerp(bt, ys, t))], F = S.map(y => [-1, 0, 1].map(k => [k * (y === -d ? 0 : X(0, y)), y, zs(y)]));
+  const aft = { flip: true }; skin(b, F.slice(0, 3), o.foul || v.foul || c(0x6b2320, .02, .8), aft); skin(b, F.slice(2, 4), bc, aft); skin(b, F.slice(3, 5), el ? v.line || EDGE : v.hull, aft); skin(b, F.slice(4), v.hull, aft);
   const N = 40; skin(b, Array.from({ length: N + 1 }, (_, i) => { const u = i / N, y0 = Y(u) - Q(u), p = at(u, y0), x = Math.max(0, p[0] - (Q(u) ? .12 : .02)), y = y0 + .01; return [-1, 0, 1].map(k => [k * x, y + (k ? 0 : (o.camber ?? .12) * Math.min(1, x / 5)), p[2]]); }), o.deckCol || v.deck, { flip: true, crease: .9 });
   const uz = (z, y) => clamp((z - zs(y)) / (zb(y) - zs(y)), 0, 1);
   return { L, z0: 0, z1: L, y: z => Y(clamp(z / L, 0, 1)) - Q(clamp(z / L, 0, 1)), top: z => Y(clamp(z / L, 0, 1)), b: z => D(clamp(z / L, 0, 1)), side: (z, y) => X(uz(z, y), y) };
@@ -72,7 +72,7 @@ export function upper(b, H, o, v) {
     if (o.drop) skin(b, m(Z.map(z => { const p = pt(z, hy(z)); return [p, [p[0] - .25, p[1], p[2]], [p[0] - .25, p[1] - dr(z), p[2]]]; })), col, { flip: s < 0 });
   }
   const end = (z, f) => { const ys = [y0(z), hy(z) - dr(z)]; skin(b, ys.map(y => [-1, 1].map(k => { const p = pt(z, y); return [k * p[0], p[1], p[2]]; })), col, { flip: f }); }; end(z0, true); end(z1, false);
-  if (o.roof !== 0) skin(b, Z.map(z => { const p = pt(z, hy(z)); return [-1, 1].map(k => [k * (p[0] - (o.drop ? .24 : .12)), p[1] - dr(z) + .015, p[2]]); }), o.roof || v.deck, { flip: true, crease: .9 });
+  if (o.roof !== 0) skin(b, Z.map(z => { const p = pt(z, hy(z)); return [-1, 1].map(k => [k * (p[0] - (o.drop ? .24 : .12)), p[1] - dr(z) + .015, p[2]]); }), o.roof || v.roof || v.deck, { flip: true, crease: .9 });
   if (!o.drop) skin(b, Z.map(z => { const p = pt(z, hy(z)); return [-1, 1].map(k => [k * p[0], p[1], p[2]]); }), col, { flip: true, crease: .9 });
   const inv = (z, y) => { const a = z0 + lb * Math.max(0, y - y0(z0)), e = z1 - lf * Math.max(0, y - y0(z1)); return clamp(z0 + (z - a) / (e - a) * (z1 - z0), z0, z1); };
   /* flat panel on the after (0) or forward (1) end wall */
@@ -203,7 +203,7 @@ export function mount(b, x, y, z, o, shield) {
   const t = o.part || 'turret', k = t === 'turret' ? 'barrel' : t.replace('turret', 'barrel'); b.part(t, [x, y, z]); shield();
   b.part(k, [x, y + o.h, z + o.f], t); const r = o.r, L = o.len, X = o.twin || 0;
   for (const s of X ? [-1, 1] : [0]) b.lathe(o.prof ? o.prof(r, L) : [[r * 2.1, 0], [r * 1.9, L * .1], [r * 1.35, L * .13], [r * 1.05, L * .75], [r, L * .97], [r * 1.25, L * .975], [r * 1.25, L]], x + s * X, y + o.h, z + o.f, o.bcol || METAL, { seg: 9 });
-  if (o.extra) o.extra(); if (o.muzzle !== 0) { b.meta.muzzle = [x, y + o.h, z + o.f + L]; b.meta.recoil = .05; } b.part('body');
+  if (o.extra) o.extra(); if (o.muzzle ?? true) { b.meta.muzzle = [x, y + o.h, z + o.f + L]; b.meta.recoil = .05; } b.part('body');
 }
 /* Phalanx: 4.7 m tall, white dome over the drum */
 export function phalanx(b, x, y, z, dir, v) {
