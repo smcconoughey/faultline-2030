@@ -461,6 +461,11 @@ impl Post {
         }
     }
 
+    /// A map was loaded: the next few frames say nothing about the card.
+    pub fn loaded(&mut self) {
+        self.governor.skip = self.governor.skip.max(8);
+    }
+
     /// Counts frames, for noise that averages out over them.
     pub fn frame(&self) -> f32 {
         (self.frame % 64) as f32

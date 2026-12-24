@@ -2584,6 +2584,7 @@ impl CallbackTrait for Frame {
             let fow = &res.fow.as_ref().expect("made above").3;
             let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
             res.map = Some(map);
+            res.post.loaded();
             res.far_drawn = false;
             res.lists.patches_was.clear();
             res.tufts.thick.clear();
