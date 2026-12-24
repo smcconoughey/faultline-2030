@@ -1669,6 +1669,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   if (over > 1.0) {
     o.fxm.x = over;
   }
+  if (is_ground_decal) {
+    o.cells.x = s;
+  }
   o.lit_sh = shadow_point(ctr) * clouds(ctr);
   // Mirror half of the pictures, light and all.
   let flip = select(1.0, -1.0, paged && fract(seed * 13.7) > 0.5 && !(kind > 16.5));
@@ -2059,8 +2062,16 @@ const FAN = 0.3;
     let char_c = vec3(0.031, 0.026, 0.022);
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
-    alb = mix(alb, vec3(0.19, 0.18, 0.158), burnt * smoothstep(0.24, 0.56, rr) * (0.45 + 0.55 * n.g));
-    var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
+    alb = mix(alb, vec3(0.19, 0.18, 0.158), burnt * smoothstep(0.18, 0.44, rr) * (0.5 + 0.5 * n.g));
+    // The middle of burnt ground lies in the shade of what burnt there.
+    var sh = i.lit_sh;
+    if (burnt > 0.5) {
+      let at = i.w.xz + i.uv * i.cells.x * 0.5;
+      sh = shadow_point(vec3(at.x, relief_h(at) + 0.15, at.y));
+    }
+    var lit = alb * (g.sun_col.rgb * ndl * sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI);
+    // Fires and street lamps shine on it too, or by night it is a black hole.
+    lit = (lit + alb * i.glow * 0.45) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
     let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
     lit += burning(min(fresh * (n.b * n.g * 2.6 - 0.72), 0.42) * mix(smoothstep(0.34, 0.1, rl), smoothstep(0.85, 0.4, rr), burnt)) * 0.3;
