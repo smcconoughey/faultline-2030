@@ -723,9 +723,10 @@ export const mayField = (pl, d) => (!d.gen || pl.gen === d.gen) && (!d.one || (p
 export const hasReq = (pl, req) => !req || (Array.isArray(req) ? req.some(r => pl.has[r]) : !!pl.has[req]);
 export const reqText = (f, req) => 'Requires ' + [].concat(req).map(r => F[f].names[r]).join(' or ');
 
+/* worth: the most an army may be worth, [at the start, more per minute]; Hard and Brutal have no ceiling. */
 export const DIFF = {
-  easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, haul: 3, pw: false, gap: 120, first: 540 },
-  medium: { name: 'Medium', prod: .85, inc: .9, wave: 9, armyCap: 24, haul: 4, pw: true, gap: 95, first: 400 },
+  easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, worth: [2500, 300], haul: 3, pw: false, gap: 120, first: 540 },
+  medium: { name: 'Medium', prod: .75, inc: .8, wave: 8, armyCap: 22, worth: [4500, 450], haul: 4, pw: true, gap: 110, first: 480 },
   hard: { name: 'Hard', prod: 1.1, inc: 1.15, wave: 12, armyCap: 36, haul: 5, pw: true, gap: 75, first: 300 },
   brutal: { name: 'Brutal', prod: 1.4, inc: 1.5, wave: 16, armyCap: 48, haul: 6, pw: true, gap: 55, first: 220 },
 };

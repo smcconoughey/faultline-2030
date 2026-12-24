@@ -198,6 +198,8 @@ struct Difficulty {
     army_cap: usize,
     haul: usize,
     powers: bool,
+    /// What its army may be worth: at the start, and more per minute.
+    worth: (f64, f64),
     gap: f64,
     first: f64,
 }
@@ -212,6 +214,7 @@ fn difficulty(level: u8) -> Difficulty {
         army_cap: n("armyCap", 24.0) as usize,
         haul: n("haul", 4.0) as usize,
         powers: d["pw"].as_bool().unwrap_or(false),
+        worth: (d["worth"][0].as_f64().unwrap_or(1e9), d["worth"][1].as_f64().unwrap_or(0.0)),
         gap: n("gap", 95.0),
         first: n("first", 400.0),
     }
@@ -662,11 +665,43 @@ impl Game {
             .or_else(|| self.bot_home(q))
     }
 
+    /// Whom to go for: someone near whom few others are after already. Up to
+    /// Medium nobody piles on while there is anyone else to fight; Hard and
+    /// Brutal allies mostly share one target.
+    fn bot_foe(&mut self, owner: usize, level: u8, homes: &BTreeMap<usize, (f64, f64)>, start: (f64, f64)) -> Option<usize> {
+        let team = self.players[owner].team;
+        let others: Vec<(u8, usize)> = self
+            .bots
+            .iter()
+            .filter(|&(&q, _)| q != owner && !self.players[q].defeated)
+            .filter_map(|(&q, b)| Some((self.players[q].team, b.foe?)))
+            .collect();
+        if level >= 2 && self.bot_random() < 0.7 {
+            if let Some(&(_, q)) = others.iter().find(|(t, q)| *t == team && homes.contains_key(q)) {
+                return Some(q);
+            }
+        }
+        let far = |q: &(f64, f64)| dist(q.0, q.1, start.0, start.1);
+        let near = homes.values().map(far).fold(f64::MAX, f64::min).max(1.0);
+        let crowd = [1.6, 1.3, 0.6, 0.3][usize::from(level.min(3))];
+        let mut best: Option<(f64, usize)> = None;
+        for (&q, at) in homes {
+            let after = others.iter().filter(|o| o.1 == q).count() as f64;
+            let score = far(at) / near + crowd * after + self.bot_random() * 0.5;
+            if best.is_none_or(|b| score < b.0) {
+                best = Some((score, q));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
     fn bot_think(&mut self, owner: usize, level: u8, a: &mut BotMemory) -> Result<(), GameError> {
         let catalog = crate::data::GameCatalog::embedded();
         let d = difficulty(level);
-        // Easy walks at the nearest building and never raids.
+        // Easy walks at the nearest building. From Hard on, bots also raid
+        // haulers and train whatever beats the army they have seen.
         let smart = level > 0;
+        let sharp = level >= 2;
         let t = self.tick as f64 / f64::from(TICKS_PER_SECOND);
         let team = self.players[owner].team;
         let f = self.force(owner);
@@ -686,27 +721,10 @@ impl Game {
         if a.foe
             .is_none_or(|q| self.players[q].defeated || !homes.contains_key(&q))
         {
-            let mut sorted: Vec<usize> = homes.keys().copied().collect();
-            sorted.sort_by(|p, q| {
-                let dp = dist(homes[p].0, homes[p].1, start.0, start.1);
-                let dq = dist(homes[q].0, homes[q].1, start.0, start.1);
-                dp.total_cmp(&dq)
-            });
-            if sorted.is_empty() {
+            a.foe = self.bot_foe(owner, level, &homes, start);
+            if a.foe.is_none() {
                 return Ok(());
             }
-            let roll = self.bot_random();
-            let pick = if roll < 0.7 {
-                0
-            } else {
-                (self.bot_random() * sorted.len() as f64) as usize
-            };
-            // Allies mostly gang up: take an ally's enemy over a random one.
-            let shared = (0..self.players.len())
-                .filter(|&q| q != owner && self.players[q].team == team && !self.players[q].defeated)
-                .find_map(|q| self.bots.get(&q)?.foe)
-                .filter(|q| smart && sorted.contains(q) && self.bot_random() < 0.7);
-            a.foe = Some(shared.unwrap_or(sorted[pick.min(sorted.len() - 1)]));
         }
         let foe = a.foe.expect("chosen above");
         let foe_home = homes[&foe];
@@ -1242,11 +1260,17 @@ impl Game {
         } else {
             0
         };
-        if smart {
+        if sharp {
             self.bot_watch(team, a);
         }
         let (bw_cap, bw_used) = self.bandwidth(owner);
-        if bulk + jets.len() < cap {
+        let worth: f64 = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Unit && e.spec.damage > 0)
+            .map(|e| f64::from(e.spec.cost))
+            .sum();
+        if bulk + jets.len() < cap && worth < d.worth.0 + d.worth.1 * t / 60.0 {
             let per_building = if d.prod > 1.0 { 2 } else { 1 };
             let general = self.players[owner].general.clone();
             for b in &buildings {
@@ -1336,7 +1360,7 @@ impl Game {
                     } else {
                         1.0
                     };
-                    if smart {
+                    if sharp {
                         score *= super::waves::counters(def, &a.seen_army);
                     }
                     if list_cost < 250.0 && !has_k("capt") && n >= 4 {
@@ -1563,8 +1587,7 @@ impl Game {
             }
             a.launch_value = attackers.iter().map(|e| e.cost()).sum();
             if enemies.len() > 1 && self.bot_random() < 0.35 {
-                let i = (self.bot_random() * enemies.len() as f64) as usize;
-                a.foe = Some(enemies[i.min(enemies.len() - 1)]);
+                a.foe = self.bot_foe(owner, level, &homes, start).or(a.foe);
                 a.goal = None;
             }
             launched = true;
@@ -1705,7 +1728,10 @@ impl Game {
             }
         }
         if smart && self.tick % 30 < 15 {
-            self.bot_raid(owner, level, a, &army, &enemies, base, t);
+            if sharp {
+                // The side it is at war with, not whoever is handy.
+                self.bot_raid(owner, level, a, &army, &[foe], base, t);
+            }
             if !hot {
                 self.bot_help(owner, a, &army, base, t);
             }
@@ -2717,7 +2743,8 @@ impl Game {
         if t <= a.power_at {
             return;
         }
-        a.power_at = t + 4.0 + self.bot_random() * 6.0;
+        let slow = if self.players[owner].bot.is_some_and(|l| l < 2) { 4.0 } else { 1.0 };
+        a.power_at = t + (4.0 + self.bot_random() * 6.0) * slow;
         let foe_home = self.bot_start(foe).unwrap_or(base);
         // A robotic force picks its own targets: follow the strike group.
         let strike = self.fleets.get(&owner).and_then(|f| f.ops.iter().find(|o| !o.defend && o.phase == super::fleet::Phase::Go));
