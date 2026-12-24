@@ -368,20 +368,24 @@ fn ground_glow() -> vec3<f32> {
 // The sky as a mirror sees it: gradient, drifting clouds and the sun's glow,
 // blurred by roughness.
 fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
+  // A wall seen from above mirrors nothing but the ground.
+  let below = smoothstep(0.02 + rough * 0.3, -0.04 - rough * 0.5, r.y);
+  if (below >= 1.0) {
+    return ground_glow();
+  }
   let up = max(r.y, 0.0);
   var c = mix(g.env_hor.rgb, g.env_top.rgb, pow(up, mix(0.55, 1.0, rough)));
   let q = r.xz / (up + 0.22) * 0.09 + vec2(0.8, 0.45) * g.eye.w * 0.0012;
   // On rough ground and walls the clouds blur into their mean.
   var n = 0.496;
   let even = smoothstep(0.6, 0.75, rough);
-  if (even < 1.0) {
+  if (even < 1.0 && up > 0.0) {
     let lod = rough * 7.0;
     n = mix(textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38, n, even);
   }
   let thick = smoothstep(0.62 - g.cloud.x * 0.3, 0.8 - g.cloud.x * 0.2, n) * smoothstep(0.0, 0.25, up);
   c = mix(c, mix(g.env_hor.rgb * 1.25, g.env_top.rgb * 0.8 + g.sun_col.rgb * 0.16, 0.6), thick * 0.75);
   c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough) * (1.0 - 0.7 * g.fine.y);
-  let below = smoothstep(0.02 + rough * 0.3, -0.04 - rough * 0.5, r.y);
   return mix(c, ground_glow(), below);
 }
 
@@ -559,7 +563,10 @@ fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, a
       let fade = smoothstep(0.35, 0.8, fb3(p * 0.9 + 9.0));
       var scuff = 0.0;
       if (mid > 0.0) {
-        scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+        scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0)));
+        if (scuff > 0.0) {
+          scuff = scuff * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+        }
       }
       o.col = mix(c0 * (0.9 + 0.22 * fade + gr * 0.1 * near), vec3(0.3, 0.3, 0.27), scuff * 0.22);
       o.rough = clamp(rough0 + gr * 0.12 * near + scuff * 0.1, 0.2, 1.0);

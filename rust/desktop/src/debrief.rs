@@ -7,7 +7,6 @@ use crate::menu::{block_input, xp_bar, MatchAct};
 use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, cat, Match};
 use eframe::egui::{self, pos2, Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
-use std::time::{Duration, Instant};
 
 const PAD: f32 = 14.0;
 const GAP: f32 = 12.0;
@@ -226,12 +225,7 @@ pub fn end_screen(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut
                 0 => act = MatchAct::Restart,
                 3 => act = MatchAct::Exit,
                 4 => act = MatchAct::Mission(next.unwrap_or(0)),
-                1 => {
-                    m.spectate = true;
-                    if let Some(e) = &mut m.ended {
-                        e.at = Instant::now() - Duration::from_secs(100_000);
-                    }
-                }
+                1 => m.spectate = true,
                 _ => act = MatchAct::Quit,
             }
         }

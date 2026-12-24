@@ -214,7 +214,7 @@ struct Rule {
 fn rule(when: &str) -> Rule {
     let (rank, keep, gap) = match when {
         "victory" | "defeat" | "over" => (4, 30.0, 0.0),
-        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_guns" => (3, 5.0, 12.0),
+        "in_missile" | "in_hyper" | "in_bomber" | "in_drones" | "in_airborne" | "in_guns" => (3, 5.0, 20.0),
         "base_attack" => (3, 6.0, 20.0),
         "super_enemy" => (3, 12.0, 5.0),
         "ally_attack" => (2, 6.0, 30.0),
@@ -222,7 +222,7 @@ fn rule(when: &str) -> Rule {
         "points_theirs" => (2, 15.0, 5.0),
         "hacked" => (2, 8.0, 60.0),
         "building_lost" => (2, 7.0, 45.0),
-        "derrick_lost" | "site_lost" => (2, 8.0, 30.0),
+        "derrick_lost" | "site_lost" => (2, 8.0, 45.0),
         "low_power" => (2, 8.0, 75.0),
         "launch" => (2, 3.0, 4.0),
         "start" => (2, 8.0, 0.0),
@@ -244,7 +244,8 @@ fn rule(when: &str) -> Rule {
 
 /// Whether its gap grows each time it is said.
 fn tires(when: &str) -> bool {
-    rule(when).rank < 2 || matches!(when, "no_funds" | "no_build")
+    let r = rule(when).rank;
+    r < 2 || when.starts_with("in_") || matches!(when, "no_funds" | "no_build" | "derrick_lost" | "site_lost")
 }
 
 /// Still said with the announcer on "Warnings only".
@@ -257,8 +258,8 @@ fn warning(when: &str) -> bool {
 fn topic(when: &'static str) -> &'static str {
     match when {
         "built_super" => when,
-        "derrick_taken" | "site_taken" => "taken",
-        "derrick_lost" | "site_lost" => "lost",
+        // A well that keeps changing hands is one story, not two.
+        "derrick_taken" | "site_taken" | "derrick_lost" | "site_lost" => "sites",
         w if w.starts_with("built") => "built",
         w if w.starts_with("ready_") => "ready",
         w => w,
@@ -266,7 +267,7 @@ fn topic(when: &'static str) -> &'static str {
 }
 
 /// Of several about the same thing the last in this list is told.
-const WORTH: [&str; 11] = [
+const WORTH: [&str; 15] = [
     "built_guard",
     "built_power",
     "built_depot",
@@ -278,6 +279,10 @@ const WORTH: [&str; 11] = [
     "ready_veh",
     "ready_air",
     "ready_ship",
+    "derrick_taken",
+    "site_taken",
+    "derrick_lost",
+    "site_lost",
 ];
 
 fn worth(when: &str) -> usize {
@@ -431,7 +436,7 @@ impl Desk {
         }
         if let Some(l) = self.queue.iter_mut().find(|l| topic(l.when) == topic(when)) {
             if worth(when) > worth(l.when) {
-                l.when = when;
+                (l.when, l.rank) = (when, r.rank);
             }
             return;
         }
@@ -698,7 +703,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
     let team = m.team();
     let ally = |o: usize| g.players.get(o).is_some_and(|p| p.team == team);
     let mine = |o: usize| o == me;
-    let building = |id: &str| cat::cat().building(id).filter(|d| !cat::earthwork(d));
+    let building = |id: &str| cat::cat().building(id).filter(|d| !cat::earthwork(d) && d["role"] != "civ");
     let place = |id: &EntityId| g.entities.get(id).map(|e| (e.x, e.z));
     let when = match ev {
         GameEvent::EntityDestroyed { id, owner, building: true, catalog_id, at, .. } if mine(*owner) => {
@@ -829,7 +834,7 @@ pub fn watch(m: &mut Match) {
         .entities
         .values()
         .filter(|e| e.owner != me && e.kind == EntityKind::Building && hit(e) && g.players.get(e.owner).is_some_and(|p| p.team == team))
-        .filter(|e| !cat::def_of(e).is_some_and(cat::earthwork))
+        .filter(|e| !cat::def_of(e).is_some_and(|d| cat::earthwork(d) || d["role"] == "civ"))
         .map(|e| (e.owner, (e.x, e.z)))
         .collect();
     // The superweapon's power, once its building stands and it has charged.
