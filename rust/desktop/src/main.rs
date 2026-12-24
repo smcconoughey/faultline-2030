@@ -1222,13 +1222,16 @@ impl App {
                     let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
                     // FL_DUEL_GAP=<m>: how far each side starts from the centre line (12).
                     let gap = std::env::var("FL_DUEL_GAP").ok().and_then(|v| v.parse::<f32>().ok()).map_or(12000, |m| (m * 1000.0) as i32);
+                    // FL_DUEL_ROW=<n>,<m>: so many to a row, so far apart (4 at 3 m).
+                    let row: Vec<i32> = std::env::var("FL_DUEL_ROW").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default();
+                    let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
                                 for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                    let x = (k as i32 % 4 - 2) * 3000;
+                                    let x = (k as i32 % wide - wide / 2) * step;
                                     let dir = if side == 0 { -1 } else { 1 };
-                                    let z = dir * (gap + (k as i32 / 4) * 3000);
+                                    let z = dir * (gap + (k as i32 / wide) * step);
                                     g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
                                 }
                             }

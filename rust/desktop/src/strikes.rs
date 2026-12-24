@@ -2065,6 +2065,18 @@ pub mod dev {
     static N: AtomicU64 = AtomicU64::new(0);
     static SKIP: AtomicU64 = AtomicU64::new(0);
 
+    /// FL_BLIND: whether this frame is one FL_FILM does not save, so the scene
+    /// need not be drawn (the software renderer takes seconds over each).
+    pub fn blind() -> bool {
+        static EVERY: OnceLock<Option<u64>> = OnceLock::new();
+        let every = *EVERY.get_or_init(|| {
+            std::env::var_os("FL_BLIND")?;
+            std::env::var("FL_FILM").ok()?.split(',').nth(1)?.parse().ok()
+        });
+        let (n, start) = (N.load(Relaxed), LEAD + SKIP.load(Relaxed));
+        every.is_some_and(|e| n < start || (n - start) % e > 2)
+    }
+
     /// The k-th place of FL_CAM's list.
     pub fn look_from(m: &mut Match, k: usize) {
         let Ok(v) = std::env::var("FL_CAM") else { return };
