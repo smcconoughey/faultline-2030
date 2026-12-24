@@ -3,10 +3,10 @@ import { HP, PI } from '../util.js';
 import { c, METAL, TEAM, GLASS, LINE, YEL, RED, SOOT, DOME, DARK, TUBE, hull, upper, mass, blk, plate, number, rod, post, whip, ball, dome, bin, rail, edge, cells, strip, flight, rib, rafts, buoy, anchors, capstans, colours, streamer, mount, phalanx, rotary, launcher, decoys, face, spin, yard, launch, skin } from './fleet_kit.js';
 
 /* one paint per navy */
-const US = { hull: c(0x6c7a86, .1, .6), up: c(0x84919b, .06, .58), deck: c(0x383d43, .03, .92), roof: c(0x667079, .05, .8), trim: c(0x626d76, .15, .6), lid: c(0x8b8f90, .1, .6), pad: c(0x2c3035, 0, .95), num: c(0xd9dcda, 0, .6), shade: c(0x23272b, 0, .7), boot: SOOT };
-const RN = { hull: c(0x868f8a, .08, .6), up: c(0x9ba39e, .05, .58), deck: c(0x444a4a, .03, .92), roof: c(0x767e7a, .04, .8), trim: c(0x7a817f, .12, .6), lid: c(0x9ea4a2, .06, .55), pad: c(0x383d3e, 0, .95), num: c(0x1d2022, 0, .6), boot: SOOT };
-const CN = { hull: c(0x86a3b8, .05, .58), up: c(0x9cb8ca, .04, .56), deck: c(0x3e4955, .03, .92), roof: c(0x70879a, .04, .8), trim: c(0x72838f, .1, .58), lid: c(0x8c9aa5, .1, .55), pad: c(0x323a43, 0, .95), num: c(0xeceeea, 0, .55), shade: c(0x3c464f, 0, .7), boot: c(0x5b2622, .02, .75) };
-const RU = { hull: c(0x71879a, .06, .6), up: c(0x869cad, .05, .58), deck: c(0x66382e, .02, .92), roof: c(0x66382e, .02, .92), trim: c(0x5c6b77, .1, .62), lid: c(0xa9b6bf, .06, .58), pad: c(0x4d2c26, 0, .95), num: c(0xe6e8e4, 0, .6), shade: c(0x262c32, 0, .7), boot: c(0x5a2a24, .02, .78) };
+export const US = { hull: c(0x6c7a86, .1, .6), up: c(0x84919b, .06, .58), deck: c(0x383d43, .03, .92), roof: c(0x667079, .05, .8), trim: c(0x626d76, .15, .6), lid: c(0x8b8f90, .1, .6), pad: c(0x2c3035, 0, .95), num: c(0xd9dcda, 0, .6), shade: c(0x23272b, 0, .7), boot: SOOT };
+export const RN = { hull: c(0x868f8a, .08, .6), up: c(0x9ba39e, .05, .58), deck: c(0x444a4a, .03, .92), roof: c(0x767e7a, .04, .8), trim: c(0x7a817f, .12, .6), lid: c(0x9ea4a2, .06, .55), pad: c(0x383d3e, 0, .95), num: c(0x1d2022, 0, .6), boot: SOOT };
+export const CN = { hull: c(0x86a3b8, .05, .58), up: c(0x9cb8ca, .04, .56), deck: c(0x3e4955, .03, .92), roof: c(0x70879a, .04, .8), trim: c(0x72838f, .1, .58), lid: c(0x8c9aa5, .1, .55), pad: c(0x323a43, 0, .95), num: c(0xeceeea, 0, .55), shade: c(0x3c464f, 0, .7), boot: c(0x5b2622, .02, .75) };
+export const RU = { hull: c(0x71879a, .06, .6), up: c(0x869cad, .05, .58), deck: c(0x66382e, .02, .92), roof: c(0x66382e, .02, .92), trim: c(0x5c6b77, .1, .62), lid: c(0xa9b6bf, .06, .58), pad: c(0x4d2c26, 0, .95), num: c(0xe6e8e4, 0, .6), shade: c(0x262c32, 0, .7), boot: c(0x5a2a24, .02, .78) };
 
 /* round exhaust with cooling rings */
 const pipe = (b, x, y, z, r, h) => b.lathe([[r, 0], [r, h * .2], [r * 1.12, h * .22], [r * 1.12, h * .4], [r, h * .42], [r, h * .55], [r * 1.12, h * .57], [r * 1.12, h * .76], [r, h * .78], [r * 1.05, h], [r * .8, h], [r * .8, h * .7], [0, h * .7]], x, y, z, SOOT, { axis: 'y', seg: 14, crease: .5 });
