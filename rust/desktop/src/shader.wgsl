@@ -176,7 +176,7 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow).x);
   let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
-  let radius = 1.95 * texel;
+  let radius = 1.95 * (1.0 + 1.6 * g.fine.y) * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
   var s = 0.0;
   for (var k = 0; k < 12; k++) {
@@ -185,16 +185,21 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
     let th = fk * 2.3999632 + rot;
     s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(cos(th), sin(th)) * r, z);
   }
-  let sh_near = s / 12.0;
+  var sh_near = s / 12.0;
   if (m_near < 0.14) {
     let sh_f = shadow_far(wp, n, frag_xy);
-    return mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
+    sh_near = mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
   }
-  return sh_near;
+  // The moon behind thin cloud casts soft, shallow shadows.
+  return mix(sh_near, 1.0, 0.45 * g.fine.y);
 }
 
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
 // burning wrecks, and warm town streetlamps).
+// The eye loses colour after dark, green first of all.
+fn dusk(c: vec3<f32>) -> vec3<f32> {
+  return mix(c, vec3(lumi(c)) * vec3(0.95, 1.02, 0.92), 0.5 * g.fine.y);
+}
 // Street light at night, painted by night.rs: light on the left half, on the
 // right the way it comes from and the height of the ground.
 fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -204,10 +209,13 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   // A wall is lit by what falls on the pavement before it.
   let q = clamp((wp.xz + n.xz * 1.1) * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
   let u = clamp(q.x, g.misc.y, 1.0 - g.misc.y) * 0.5;
-  let e = textureSampleLevel(t_drift, s_clamp, vec2(u, q.y), 0.0).rgb;
+  let lamp = textureSampleLevel(t_drift, s_clamp, vec2(u, q.y), 0.0);
+  let e = lamp.rgb;
   let d = textureSampleLevel(t_drift, s_clamp, vec2(u + 0.5, q.y), 0.0);
-  let l = normalize(d.xyz + vec3(0.0, 1e-3, 0.0));
-  let k = exp(-max(wp.y - d.w - 4.5, 0.0) * 0.32) * g.fine.y;
+  // Floodlit landmarks are lit from below to the top.
+  let high = max(wp.y - d.w - 4.5, 0.0);
+  let l = normalize(vec3(d.x, mix(d.y + 1e-3, -0.35, lamp.w * smoothstep(0.0, 5.0, high)), d.z));
+  let k = exp(-high * mix(0.32, 0.055, lamp.w)) * g.fine.y;
   let h = normalize(l + v);
   let a = max(rough * rough, 0.08);
   let ndh = max(dot(n, h), 0.0);
@@ -701,7 +709,7 @@ fn foliage(i: MV) -> vec4<f32> {
   } else if (!leafy) {
     albedo = albedo * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
-  albedo = albedo * i.tint.rgb;
+  albedo = dusk(albedo * i.tint.rgb);
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
   let l = g.sun.xyz;
@@ -997,9 +1005,9 @@ struct ModelOut {
     let on_u = dot(i.obj, normalize(cross(vec3(0.0, 1.0, 0.0), i.on)));
     let home = floor((i.w.xz - i.obj.xz) * 0.5);
     let room = h31(vec3(floor(on_u / 1.55) + home.x, floor((i.obj.y - 0.35) / 2.65), home.y + round(i.on.x * 2.0)));
-    is_civ_win_lit = room < 0.46;
+    is_civ_win_lit = room < 0.42;
     let hue = fract(room * 37.0);
-    lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.45 + 0.75 * fract(room * 91.0));
+    lamp_hue = select(select(vec3(1.0, 0.82, 0.62), vec3(1.0, 1.25, 1.75), hue > 0.7), vec3(0.55, 0.95, 2.4), hue > 0.93) * (0.22 + 0.6 * fract(room * 91.0));
     is_civ_win_dark = !is_civ_win_lit;
   }
   if (is_civ_win_dark || is_civ_win_lit) {

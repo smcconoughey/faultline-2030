@@ -3,7 +3,8 @@
 //! ground, walls and units look up what reaches them (`lamp_light` in
 //! shader.wgsl). Moving and short-lived lights stay real point lights.
 //!
-//! A texel a metre, two pictures side by side: left the light (rgb), right
+//! A texel a metre, two pictures side by side: left the light (rgb) and how
+//! far up it is thrown (w: 1 for a floodlit landmark), right
 //! the way it comes from (xyz) and the height of the ground (w).
 use crate::assets3d::World;
 use eframe::egui_wgpu::wgpu;
@@ -15,6 +16,7 @@ pub struct Lights {
     half: f32,
     rgb: Vec<[f32; 3]>,
     dir: Vec<[f32; 3]>,
+    up: Vec<f32>,
     ground: Vec<f32>,
     /// Walls stop light.
     wall: Vec<bool>,
@@ -47,7 +49,7 @@ impl Lights {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let mut l = Lights { n, half: w.half, rgb: vec![[0.0; 3]; n * n], dir: vec![[0.0, 1e-3, 0.0]; n * n], ground, wall: vec![false; n * n], tex };
+        let mut l = Lights { n, half: w.half, rgb: vec![[0.0; 3]; n * n], dir: vec![[0.0, 1e-3, 0.0]; n * n], up: vec![0.0; n * n], ground, wall: vec![false; n * n], tex };
         for c in &w.civ {
             l.block(c.x, c.z, c.rot, c.w * 0.5 - 0.4, c.d * 0.5 - 0.4);
         }
@@ -74,6 +76,25 @@ impl Lights {
                     front(c.w * 0.3, -c.d * 0.5 - 1.0, 3.0, WHITE, 16.0, 13.0);
                 }
             }
+        }
+        for c in &w.civ {
+            let col = match c.model.split(':').nth(2).unwrap_or("") {
+                "cityhall" | "palace" => WHITE,
+                "ferry" | "coit" | "pyramid" => FLOOD,
+                "cellhouse" | "sutro" => AMBER,
+                _ => continue,
+            };
+            l.flood(c.x, c.y, c.z, c.w.max(c.d) * 0.5 + 2.0, col, 46.0);
+        }
+        let map = crate::cat::map(w.info["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
+        for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.45, 0.75, 1.0]), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
+            for p in map["sector"][kind].as_array().into_iter().flatten() {
+                let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
+                l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, if kind == "piles" { 3.0 } else { 9.0 }, col, if kind == "piles" { 14.0 } else { 34.0 });
+            }
+        }
+        for (x, z) in crate::view3d::bridge_towers(w) {
+            l.flood(x, 0.0, z, 9.0, AMBER, 60.0);
         }
         for d in &w.decks {
             let bays = (d.len / 14.0) as i32;
@@ -145,6 +166,33 @@ impl Lights {
         })
     }
 
+    /// Floodlights on the ground round something tall, turned up at it.
+    fn flood(&mut self, x: f32, y: f32, z: f32, r: f32, col: [f32; 3], power: f32) {
+        for (u, v) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            self.lamp([x + u * r, y + 2.5, z + v * r], col, power, r + 9.0);
+        }
+        self.each(x, z, r + 6.0, |l, i, dx, dz| l.up[i] = l.up[i].max(1.0 - ((dx.hypot(dz) - r) / 6.0).clamp(0.0, 1.0)));
+    }
+
+    /// Light at a texel, evened out with its neighbours so no shadow has a hard edge.
+    fn soft(&self, ix: usize, iz: usize) -> [f32; 3] {
+        let here = self.wall[iz * self.n + ix];
+        let (mut sum, mut all) = ([0.0f32; 3], 0.0f32);
+        for z in iz.saturating_sub(2)..(iz + 3).min(self.n) {
+            for x in ix.saturating_sub(2)..(ix + 3).min(self.n) {
+                let j = z * self.n + x;
+                if self.wall[j] == here {
+                    let k = ((3 - z.abs_diff(iz)) * (3 - x.abs_diff(ix))) as f32;
+                    all += k;
+                    for c in 0..3 {
+                        sum[c] += self.rgb[j][c] * k;
+                    }
+                }
+            }
+        }
+        sum.map(|s| s / all)
+    }
+
     pub fn upload(&self, queue: &wgpu::Queue, x0: usize, z0: usize, x1: usize, z1: usize) {
         let w = x1.saturating_sub(x0);
         if w == 0 || z1 <= z0 {
@@ -155,7 +203,10 @@ impl Lights {
             for iz in z0..z1 {
                 for ix in x0..x1 {
                     let i = iz * self.n + ix;
-                    let t = if page == 0 { [self.rgb[i][0], self.rgb[i][1], self.rgb[i][2], 0.0] } else {
+                    let t = if page == 0 {
+                        let c = self.soft(ix, iz);
+                        [c[0], c[1], c[2], self.up[i]]
+                    } else {
                         let d = self.dir[i];
                         let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
                         [d[0] / l, d[1] / l, d[2] / l, self.ground[i]]
@@ -180,7 +231,7 @@ impl Lights {
         for (u, v) in [(s.hx + 1.5, 0.0), (-s.hx - 1.5, 0.0), (0.0, s.hz + 1.5), (0.0, -s.hz - 1.5)] {
             let (x, z) = (s.x + u * c + v * sn, s.z - u * sn + v * c);
             let y = self.ground[z_x(self, x, z)] + 6.0;
-            let a = self.lamp([x, y, z], FLOOD, 46.0, 24.0);
+            let a = self.lamp([x, y, z], FLOOD, 15.0, 22.0);
             b = [b[0].min(a[0]), b[1].min(a[1]), b[2].max(a[2]), b[3].max(a[3])];
         }
         self.upload(queue, b[0], b[1], b[2], b[3]);

@@ -191,9 +191,9 @@ export function exportModels() {
 }
 
 const CIV = new Map();
-export function exportMaps() {
+export function exportMaps(only = '') {
   const out = [];
-  for (const def of MAPS) {
+  for (const def of MAPS.filter(m => !only || m.id === only)) {
     const M = buildMap(def, { decks: true }), bio = M.bio, N = M.N, V = M.V, HALF = M.HALF, w = new W();
     const tx = bio.tex, lids = [tx.base, tx.alt, tx.rock, tx.grass, 'asphalt_02', 'concrete_floor_worn_001'], lcol = [bio.base, bio.alt, bio.rock, bio.grass, bio.road, bio.pad];
     const means = lids.map(id => MEANS[id] || [.5, .5, .5]);

@@ -629,6 +629,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let sh = shadow(wp, wn, i.p.xy) * clouds(wp);
   // Beyond the border the land goes grey and sinks into haze.
   let beyond = smoothstep(-1.0, 40.0, out_m);
+  col = dusk(col);
   col = mix(col, vec3(lumi(col)), beyond * 0.45) * (1.0 - 0.45 * beyond);
   var c = shade(col, n, v, clamp(rg, 0.08, 1.0), 0.0, 0.65, sh);
   c += point_lights(wp, n, v, col, clamp(rg, 0.08, 1.0), 0.0);
@@ -784,8 +785,8 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
       let q = (p + away * s + n.xz * (4.0 + s * 1.6)) * g.misc.y + 0.5;
       city += textureSampleLevel(t_drift, s_clamp, vec2(clamp(q.x, 0.001, 0.999) * 0.5, clamp(q.y, 0.001, 0.999)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
-    let broken = smoothstep(0.35, 0.75, c2.g * 0.7 + c1.b * 0.4);
-    col += city * (0.02 + 0.10 * broken) * g.fine.y;
+    let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
+    col += city * (0.018 + 0.05 * broken) * g.fine.y;
   }
   // Foam: thin lines that follow the beach as they come in, then the wash.
   let lace = smoothstep(0.36, 0.6, c2.b * 0.6 + c1.g * 0.4);
@@ -912,11 +913,12 @@ struct GrassV {
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
   let sh = shadow(i.w.xyz, vec3(0.0, 1.0, 0.0), i.p.xy) * clouds(i.w.xyz);
-  var c = shade(i.col, n, v, 0.62, 0.0, 0.58, sh);
+  let turf = dusk(i.col);
+  var c = shade(turf, n, v, 0.62, 0.0, 0.58, sh);
   // Warm backlit subsurface translucency through sunlit grass tips!
   let back = pow(clamp(dot(v, -g.sun.xyz), 0.0, 1.0), 2.5) * 0.45 + 0.12;
-  c += i.col * g.sun_col.rgb * (back * i.tip * 0.6 * sh / PI);
-  c += point_lights(i.w.xyz, n, v, i.col, 0.62, 0.0);
+  c += turf * g.sun_col.rgb * (back * i.tip * 0.6 * sh / PI);
+  c += point_lights(i.w.xyz, n, v, turf, 0.62, 0.0);
   let fw = fow_at(i.w.xz);
   return vec4(finish(c, i.w.w, fw, i.w.xyz), 1.0);
 }
