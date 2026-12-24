@@ -21,8 +21,7 @@ const SHADOW: u32 = 4096;
 const SHADOW_FAR: u32 = 2048;
 const REFL_W: u32 = 1280;
 const REFL_H: u32 = 720;
-const GRASS_SIDE: u32 = 116;
-const WATER_Y: f32 = 0.04;
+pub const WATER_Y: f32 = 0.04;
 /// A simplified model stands in once it is off by less than this on screen.
 const LOD_PX: f32 = 0.8;
 
@@ -275,11 +274,19 @@ struct GrassVertex {
     tip: f32,
 }
 
+/// The land past the border: each side's stretch of the buffer and bounds,
+/// then the flat ground beyond.
+struct Skirt {
+    buf: wgpu::Buffer,
+    sides: Vec<(std::ops::Range<u32>, cull::Bounds)>,
+    flat: std::ops::Range<u32>,
+}
+
 struct MapRes {
     id: String,
     world: Arc<World>,
     terrain: (wgpu::Buffer, wgpu::Buffer),
-    skirt: (wgpu::Buffer, u32),
+    skirt: Skirt,
     water: (wgpu::Buffer, u32),
     group: wgpu::BindGroup,
     refl_group: wgpu::BindGroup,
@@ -287,10 +294,11 @@ struct MapRes {
     refl_fx_group: wgpu::BindGroup,
     /// The terrain's squares in its index buffer.
     tiles: Vec<cull::Tile>,
+    shore: crate::shore::Shore,
+    lawn: crate::lawn::Lawn,
     /// Trees, rocks and clutter: one instance buffer, drawn by patches.
     scenery: Option<(wgpu::Buffer, Vec<cull::Patch>)>,
-    /// Lowest ground on the map.
-    floor: f32,
+    floor: cull::Floor,
     /// Static warm streetlamp luminaire positions `(x, y, z, radius)` from world dressing.
     lamps: Vec<[f32; 4]>,
     /// Painted street light, on maps set at night.
@@ -402,6 +410,7 @@ pub struct Resources {
     refl_feed: wgpu::BindGroup,
     grass_vb: wgpu::Buffer,
     grass_ib: wgpu::Buffer,
+    tufts: crate::lawn::Tufts,
     grass_idx_count: u32,
     model_vb: wgpu::Buffer,
     model_ib: wgpu::Buffer,
@@ -837,7 +846,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         array_stride: std::mem::size_of::<GrassVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &grass_attrs,
-    })];
+    }), Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![3 => Uint32] })];
     let grass_pipe = pipe("grass", &main_pl, "vs_grass", Some("fs_grass"), &grass_buf, &opaque, true, wgpu::PrimitiveState::default(), ms, false);
     let water_attrs = wgpu::vertex_attr_array![0 => Float32x4];
     let water_buf = [Some(wgpu::VertexBufferLayout { array_stride: 16, step_mode: wgpu::VertexStepMode::Vertex, attributes: &water_attrs })];
@@ -962,6 +971,11 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         contents: bytemuck::cast_slice(&grass_verts),
         usage: wgpu::BufferUsages::VERTEX,
     });
+    let tufts = crate::lawn::Tufts {
+        buf: device.create_buffer(&wgpu::BufferDescriptor { label: Some("grass tufts"), size: u64::from(crate::lawn::SIDE * crate::lawn::SIDE) * 4, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+        ids: Vec::new(),
+        thick: Vec::new(),
+    };
     let grass_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("grass tuft ib"),
         contents: bytemuck::cast_slice(&grass_indices),
@@ -1120,6 +1134,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         refl_feed,
         grass_vb,
         grass_ib,
+        tufts,
         grass_idx_count,
         model_vb,
         model_ib,
@@ -1819,7 +1834,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let hts = eased_heights(&w, src);
     let sculpted = sculpt_heights(&w, &hts, sub);
     let verts = terrain_verts_grid(&sculpted, 0..sv, sv, half, scs);
-    let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1], WATER_Y);
+    let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1]);
+    let shore = crate::shore::Shore::new(&sculpted, n, sub, half, w.sea);
     let terrain = (
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("terrain idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX }),
@@ -1827,8 +1843,24 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let look = crate::looks::of(id, w.info["biome"].as_str().unwrap_or("temperate"));
     let land = crate::land::bake(id, &w, &look);
     // The land going on past the edge of the map.
-    let sk: Vec<TerrVertex> = land.rim.iter().map(|&(pos, nrm)| TerrVertex { pos, nrm }).collect();
-    let skirt = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("skirt"), contents: bytemuck::cast_slice(&sk), usage: wgpu::BufferUsages::VERTEX }), sk.len() as u32);
+    let (cells, flat) = land.rim.split_at(land.rim.len() - 24);
+    let side = |t: &[([f32; 4], [f32; 4])]| {
+        let mid = |k: usize| t.iter().map(|v| v.0[k]).sum::<f32>() / 3.0;
+        [mid(0) > half, mid(0) < -half, mid(2) > half].iter().position(|&s| s).unwrap_or(3)
+    };
+    let (mut sk, mut sides): (Vec<TerrVertex>, Vec<_>) = Default::default();
+    for s in 0..4 {
+        let from = sk.len();
+        sk.extend(cells.chunks_exact(3).filter(|t| side(t) == s).flatten().map(|&(pos, nrm)| TerrVertex { pos, nrm }));
+        let at = |v: &TerrVertex| Vec3::new(v.pos[0], v.pos[1], v.pos[2]);
+        let (lo, hi) = sk[from..].iter().fold((Vec3::MAX, Vec3::MIN), |a, v| (a.0.min(at(v)), a.1.max(at(v))));
+        if from < sk.len() {
+            sides.push((from as u32..sk.len() as u32, cull::Bounds { c: (lo + hi) * 0.5, h: (hi - lo) * 0.5, r: 1.0 }));
+        }
+    }
+    let end = sk.len() as u32;
+    sk.extend(flat.iter().map(|&(pos, nrm)| TerrVertex { pos, nrm }));
+    let skirt = Skirt { buf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("skirt"), contents: bytemuck::cast_slice(&sk), usage: wgpu::BufferUsages::VERTEX }), sides, flat: end..sk.len() as u32 };
     let ws = half * if w.sea { 8.0 } else { 2.0 } / 2.0;
     let wv: Vec<[f32; 4]> = [(-ws, -ws), (-ws, ws), (ws, -ws), (ws, -ws), (-ws, ws), (ws, ws)].iter().map(|(x, z)| [*x, 0.04, *z, 0.0]).collect();
     let water = (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water"), contents: bytemuck::cast_slice(&wv), usage: wgpu::BufferUsages::VERTEX }), 6);
@@ -1939,6 +1971,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         fine: [1.0, look.night, 0.0, 0.0],
         bank: look.bank,
     };
+    let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
+    let lawn = crate::lawn::Lawn::new(half, &hd, sv, &paint);
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
     let night = (look.night > 0.0).then(|| crate::night::Lights::new(device, queue, &w, &cover.lamps));
     let night_view = night.as_ref().map(|l| l.tex.create_view(&Default::default()));
@@ -2029,7 +2063,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         hue,
         anims: Vec::new(),
         sites: 0,
-        paint: crate::bases::Paint::new(&land.texels, land.size as usize, half),
+        paint,
         dug: crate::digs::Paint::new(land.size as usize, half),
         fine: sculpted,
         land: land_t,
@@ -2081,8 +2115,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     let scenery = (!live.insts.is_empty()).then(|| {
         (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery"), contents: bytemuck::cast_slice(&live.insts), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }), patches)
     });
-    let floor = live.hts.iter().copied().fold(0.0, f32::min) - 1.0;
-    MapRes { id: id.to_owned(), world: w, tiles, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
+    let floor = cull::Floor::new(&live.fine, sn, scs);
+    MapRes { id: id.to_owned(), world: w, tiles, shore, lawn, floor, terrain, skirt, water, group, refl_group, fx_group, refl_fx_group, scenery, lamps, night, has_water, has_grass, base, live }
 }
 
 /// Bridge bays standing or fallen as the sim's deck cells say: a fallen
@@ -2345,11 +2379,14 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
             let sv = map.world.n * live.sub + 1;
             let scs = 2.0 / live.sub as f32;
             let sculpted = sculpt_heights(&map.world, &hts, live.sub);
-            let verts = terrain_verts_grid(&lifted(&live.dug, &sculpted, 0..sv, sv, half), 0..sv, sv, half, scs);
+            let drawn = lifted(&live.dug, &sculpted, 0..sv, sv, half);
+            map.floor = cull::Floor::new(&drawn, sv - 1, scs);
+            let verts = terrain_verts_grid(&drawn, 0..sv, sv, half, scs);
             queue.write_buffer(&map.terrain.0, 0, bytemuck::cast_slice(&verts));
+            let texels = height_ao_texels(&map.world, &sculpted, sv, scs);
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo { texture: &live.htex.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                bytemuck::cast_slice(&height_ao_texels(&map.world, &sculpted, sv, scs)),
+                bytemuck::cast_slice(&texels),
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(sv as u32 * 8), rows_per_image: Some(sv as u32) },
                 wgpu::Extent3d { width: sv as u32, height: sv as u32, depth_or_array_layers: 1 },
             );
@@ -2373,6 +2410,18 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
                     pose_tree(live, i, p, p, f.as_ref(), 1e3);
                     dirty.extend(live.trees[i].insts.iter().copied());
                 }
+            }
+            // What changed, and as far round it as it shades the ground.
+            let mut area = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            let mut flooded = false;
+            for (i, (new, old)) in sculpted.iter().zip(&live.fine).enumerate().filter(|(_, (a, b))| a != b) {
+                let (x, z) = ((i % sv) as f32 * scs - half, (i / sv) as f32 * scs - half);
+                area = [area[0].min(x - 14.0), area[1].min(z - 14.0), area[2].max(x + 14.0), area[3].max(z + 14.0)];
+                flooded |= *new < crate::shore::DAMP && *old >= crate::shore::DAMP;
+            }
+            map.lawn.redo(area, &texels, sv, &live.paint);
+            if flooded {
+                map.shore = crate::shore::Shore::new(&sculpted, map.world.n, live.sub, half, map.world.sea);
             }
             live.hts = hts;
             live.fine = sculpted;
@@ -2462,6 +2511,16 @@ fn draw_terrain(pass: &mut wgpu::RenderPass<'_>, map: &MapRes, runs: &[(u32, u32
     }
 }
 
+/// The sides of the skirt that `masks` puts in pass `k`.
+fn draw_skirt(pass: &mut wgpu::RenderPass<'_>, skirt: &Skirt, masks: &[u8], k: usize, id: meter::Pass) {
+    pass.set_vertex_buffer(0, skirt.buf.slice(..));
+    let seen = skirt.sides.iter().zip(masks).filter(|(_, m)| *m & 1 << k != 0).map(|(s, _)| &s.0);
+    for r in seen.chain([&skirt.flat]) {
+        pass.draw(r.clone(), 0..1);
+        meter::fixed(id, r.len() as u64 / 3);
+    }
+}
+
 impl CallbackTrait for Frame {
     fn prepare(
         &self,
@@ -2527,8 +2586,12 @@ impl CallbackTrait for Frame {
             res.map = Some(map);
             res.far_drawn = false;
             res.lists.patches_was.clear();
+            res.tufts.thick.clear();
         }
         if let Some(map) = res.map.as_mut() {
+            if self.ground.as_deref().is_some_and(|g| map.live.rev != Some(g.rev)) || self.plan.log.len() > map.live.sites {
+                res.tufts.thick.clear();
+            }
             refresh_ground(map, queue, self.ground.as_deref(), self.time);
             if self.plan.log.len() > map.live.sites {
                 build_up(map, queue, &self.plan);
@@ -2564,7 +2627,7 @@ impl CallbackTrait for Frame {
         let vp_main = Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * vp_unjit;
 
         let map = res.map.as_ref().expect("built above");
-        let grass_on = !low && map.has_grass;
+        let mut grass_on = !low && map.has_grass;
         let mut gl = map.base;
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
@@ -2606,15 +2669,23 @@ impl CallbackTrait for Frame {
             size[1] as f32,
             LOD_PX * (size[1] as f32 / 1080.0).max(1.0).sqrt() * if low { 1.6 } else { 1.0 },
             sun,
-            map.floor,
+            &map.floor,
             self.shadows.then_some((svp_near, 2.0 * r_near / SHADOW as f32)),
             far_due.then_some((svp_far, 2.0 * r_far / SHADOW_FAR as f32)),
             (!low && map.has_water).then_some(vp_unjit * m_refl),
+            &map.shore,
         );
         // No water in view, nothing to reflect.
-        let refl_on = !low && map.has_water && cull::water_seen(&map.tiles, &views, map.world.half, map.world.sea);
+        let water_on = map.shore.seen(|b| views.seen(b));
+        let refl_on = !low && map.has_water && water_on;
         if !refl_on {
             views.no_reflection();
+        }
+        let rim: Vec<u8> = map.skirt.sides.iter().map(|s| views.passes(&s.1, 0.0)).collect();
+        if grass_on {
+            map.lawn.list(self.camera.target.x, self.camera.target.z, &map.live.splat_px, map.world.splat_size as usize, &views, &mut res.tufts);
+            queue.write_buffer(&res.tufts.buf, 0, bytemuck::cast_slice(&res.tufts.ids));
+            grass_on = !res.tufts.ids.is_empty();
         }
         let models = assets3d::models();
         let lists = &mut res.lists;
@@ -2817,8 +2888,7 @@ impl CallbackTrait for Frame {
             }
             rpass.set_pipeline(&res.refl_terrain_pipe);
             draw_terrain(&mut rpass, map, &lists.terrain[cull::REFL], meter::Pass::Refl);
-            rpass.set_vertex_buffer(0, map.skirt.0.slice(..));
-            rpass.draw(0..map.skirt.1, 0..1);
+            draw_skirt(&mut rpass, &map.skirt, &rim, cull::REFL, meter::Pass::Refl);
             if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
                 rpass.set_pipeline(&res.refl_fx_pipe);
                 rpass.set_bind_group(0, &map.refl_fx_group, &[]);
@@ -2877,14 +2947,15 @@ impl CallbackTrait for Frame {
         }
         pass.set_pipeline(&res.terrain_pipe);
         draw_terrain(&mut pass, map, &lists.terrain[cull::MAIN], meter::Pass::Main);
-        pass.set_vertex_buffer(0, map.skirt.0.slice(..));
-        pass.draw(0..map.skirt.1, 0..1);
+        draw_skirt(&mut pass, &map.skirt, &rim, cull::MAIN, meter::Pass::Main);
         if grass_on {
             pass.set_pipeline(&res.grass_pipe);
             pass.set_vertex_buffer(0, res.grass_vb.slice(..));
             pass.set_index_buffer(res.grass_ib.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..res.grass_idx_count, 0, 0..GRASS_SIDE * GRASS_SIDE);
-            meter::fixed(meter::Pass::Main, u64::from(res.grass_idx_count / 3 * GRASS_SIDE * GRASS_SIDE));
+            let n = res.tufts.ids.len() as u32;
+            pass.set_vertex_buffer(1, res.tufts.buf.slice(..));
+            pass.draw_indexed(0..res.grass_idx_count, 0, 0..n);
+            meter::fixed(meter::Pass::Main, u64::from(res.grass_idx_count / 3 * n));
         }
         if let (Some((b, _)), false) = (&res.instances, units.is_empty()) {
             pass.set_pipeline(&res.model_pipe);
@@ -2896,7 +2967,9 @@ impl CallbackTrait for Frame {
         pass.set_pipeline(&res.water_pipe);
         pass.set_bind_group(1, if refl_on { &res.refl_feed } else { res.post.no_feed() }, &[]);
         pass.set_vertex_buffer(0, map.water.0.slice(..));
-        pass.draw(0..map.water.1, 0..1);
+        if water_on {
+            pass.draw(0..map.water.1, 0..1);
+        }
         if let (Some((b, _)), true) = (&res.sprites, res.sprite_count > 0) {
             pass.set_pipeline(&res.fx_pipe);
             pass.set_bind_group(0, &map.fx_group, &[]);

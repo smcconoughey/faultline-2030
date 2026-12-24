@@ -963,7 +963,7 @@ struct GrassV {
   @location(0) local_pos: vec3<f32>,
   @location(1) local_nrm: vec3<f32>,
   @location(2) tip_t: f32,
-  @builtin(instance_index) iid: u32,
+  @location(3) iid: u32,
 ) -> GrassV {
   var o: GrassV;
   let side_n = 116u;

@@ -120,11 +120,12 @@ pub struct Plan {
 /// of the yards over it: metres in from the edge of their streets, which way
 /// they face, metres in from their own edge, and what they are laid with.
 pub struct Paint {
-    old: Vec<[u16; 4]>,
+    /// The map's own roads, before any base's.
+    pub old: Vec<[u16; 4]>,
     pub px: Vec<[u16; 4]>,
     pub yards: Vec<[u16; 4]>,
     pub size: usize,
-    ld: f32,
+    pub ld: f32,
     ts: f32,
 }
 
@@ -133,7 +134,7 @@ fn ease(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn unhalf(h: u16) -> f32 {
+pub fn unhalf(h: u16) -> f32 {
     let (s, e, m) = ((h as u32 & 0x8000) << 16, (h as u32 >> 10) & 31, h as u32 & 0x3ff);
     if e == 0 {
         return 0.0;
