@@ -303,6 +303,17 @@ const MAX_WRECKS: usize = 90;
 const FEW: usize = 5;
 const APART: f32 = 60.0;
 
+/// Ground under a scorch mark or a wreck.
+struct Burnt {
+    p: Vec3,
+    /// How far across.
+    size: f32,
+    /// When its mark starts to fade; under a wreck, once that has gone.
+    due: f32,
+    /// Whether this side saw it burn.
+    seen: Option<bool>,
+}
+
 #[derive(Default)]
 pub struct Fx {
     /// Where things blew up since the last frame, for the birds.
@@ -321,8 +332,8 @@ pub struct Fx {
     pub shine: Vec<([f32; 4], [f32; 4])>,
     /// Shade under what stands on the ground this frame.
     shades: Vec<Sprite>,
-    /// Ground burnt since the last frame, and how far across.
-    pub burnt: Vec<(Vec3, f32)>,
+    /// Burnt ground that will want its soot once the mark on it goes.
+    burnt: Vec<Burnt>,
     /// The map is set after dark.
     pub night: bool,
     seed: std::cell::Cell<u32>,
@@ -483,11 +494,28 @@ impl Fx {
         let scorches = self.parts.iter().filter(|q| q.kind == Kind::Disc && !q.add).count();
         if scorches >= 260 {
             if let Some(old) = self.parts.iter().position(|q| q.kind == Kind::Disc && !q.add) {
-                self.parts.remove(old);
+                let at = self.parts.remove(old).p;
+                if let Some(b) = self.burnt.iter_mut().find(|b| (b.p - at).length_squared() < 0.01) {
+                    b.due = 0.0;
+                }
             }
         }
-        self.burnt.push((p, size));
+        self.burnt.push(Burnt { p, size, due: self.time + life * 0.75, seen: None });
         self.emit(Kind::Disc, p + Vec3::Y * 0.06, Vec3::ZERO, life, size, size, [0.06, 0.05, 0.04], if self.night { 0.66 } else { 0.85 }, 0.0, 0.0);
+    }
+    /// Where soot is all that is left by now of what burnt, and how far across.
+    pub fn cooled(&mut self, saw: impl Fn(Vec3) -> bool) -> Vec<(Vec3, f32)> {
+        let (time, wrecks, mut out) = (self.time, &self.wrecks, Vec::new());
+        self.burnt.retain_mut(|b| {
+            let seen = *b.seen.get_or_insert_with(|| saw(b.p));
+            let lies = b.due == f32::MAX && wrecks.iter().any(|w| (w.sunk < 1.0 || w.scrap) && (w.p - b.p).length_squared() < 1.0);
+            let gone = time >= b.due || b.due == f32::MAX && !lies;
+            if gone && seen {
+                out.push((b.p, b.size));
+            }
+            !gone
+        });
+        out
     }
     /// Ground a fire has gone over: black all over, no crater.
     pub(crate) fn charred(&mut self, p: Vec3, size: f32, life: f32) {
@@ -842,9 +870,24 @@ impl Fx {
 
     /// Ground high-explosive blast of size `s`; `metal` throws wreckage.
     pub fn he(&mut self, p: Vec3, s: f32, metal: usize) {
+        if self.detonate(p, s, metal) {
+            self.scorch(p, s * 2.5);
+        }
+    }
+
+    /// A vehicle going up: the burnt ground is drawn with its wreck.
+    fn wrecked(&mut self, p: Vec3, s: f32) {
+        if self.detonate(p, s, 3) {
+            self.burnt.push(Burnt { p, size: s * 2.5, due: f32::MAX, seen: None });
+        }
+    }
+
+    /// The blast without its mark; false on water.
+    fn detonate(&mut self, p: Vec3, s: f32, metal: usize) -> bool {
         let (land, dust) = self.land(p);
         if land == Land::Water {
-            return self.sea_burst(p, s, metal);
+            self.sea_burst(p, s, metal);
+            return false;
         }
         self.star(p + Vec3::Y * s * 0.3, s * 2.3, 0.1, [1.0, 0.82, 0.52]);
         self.ground_glow(p, s * 1.1, 0.4);
@@ -852,7 +895,6 @@ impl Fx {
         self.emit(Kind::Blast, p, Vec3::ZERO, life, s * 2.5, s * 2.8, [1.08, 0.0, 0.0], 1.0, 0.0, 0.0);
         self.later.push((life * 0.42, Cue::Soot(p + Vec3::Y * s * 0.45, s * 1.05)));
         self.emit(Kind::Earth, p, Vec3::ZERO, 0.8 + s * 0.1, s * 2.7, s * 3.0, mul(dust, 0.78), 0.95, 0.0, 0.0);
-        self.scorch(p, s * 2.5);
         self.skirt(p, s * 0.8, s * 2.6, 1.2 + s * 0.14, if land == Land::Paved { 0.6 } else { 0.8 }, dust);
         if s > 3.5 {
             let dim = self.dim();
@@ -864,6 +906,7 @@ impl Fx {
         } else {
             self.chunks(p + Vec3::Y * 0.3, s * 1.8, 8.0 + s, 0.6, 0.1 + s * 0.03, mul(dust, 0.55), 0.0);
         }
+        true
     }
 
     /// Vapour and spray have no light of their own after dark.
@@ -961,7 +1004,7 @@ impl Fx {
             self.razed(&crate::rubble::Ruin { p, half: (size * 0.9, size * 0.9), yaw: rot, town: false, top: size, wait: 0.1, secs: 1.0 });
             return;
         }
-        self.he(p, size, 3);
+        self.wrecked(p, size);
         if size > 3.0 {
             // Its charges go up through the hatches.
             let d = (Vec3::Y + self.any() * 0.18).normalize();
@@ -1636,7 +1679,7 @@ impl Fx {
                     if self.at_sea(w.p) {
                         self.ditch(w);
                     } else {
-                        self.he(w.p, (w.r * 1.7).clamp(1.8, 3.6), 3);
+                        self.wrecked(w.p, (w.r * 1.7).clamp(1.8, 3.6));
                     }
                     w.age = 0.0;
                 }
