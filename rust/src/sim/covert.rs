@@ -258,9 +258,8 @@ impl Game {
                     .catalog_id
                     .as_deref()
                     .and_then(|id| catalog.building(id))
-                    .and_then(|d| d["size"].as_f64())
-                    .unwrap_or(2.0);
-                let reach = (half * 1000.0 * 1.45) as i64 + 800;
+                    .map_or(2000, |d| footprint::halves(d).0.max(footprint::halves(d).1));
+                let reach = i64::from(half) * 145 / 100 + 800;
                 dist_sq((x, z), (e.x, e.z)) > reach * reach
             })
     }
@@ -635,8 +634,11 @@ impl Game {
                 continue;
             };
             let at = (self.entities[&target].x, self.entities[&target].z);
+            let here = (self.entities[&id].x, self.entities[&id].z);
+            let beside = self.entities[&target].kind == EntityKind::Building
+                && footprint::beside(&self.entities[&target], here.0, here.1, 2500);
             let e = self.entities.get_mut(&id).expect("listed above");
-            if dist_sq((e.x, e.z), at) > reach * reach {
+            if !beside && dist_sq(here, at) > reach * reach {
                 e.tac.covert.progress = 0;
                 Self::head_to(e, at);
                 continue;

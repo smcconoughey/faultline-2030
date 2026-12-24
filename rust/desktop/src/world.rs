@@ -14,9 +14,9 @@ use std::time::Instant;
 pub struct WorldCache {
     /// Render data of the current map.
     pub map3d: Option<(String, Arc<crate::assets3d::World>)>,
-    /// Building sites seen, and their ids.
-    sites: Arc<Vec<[f32; 4]>>,
-    sites_seen: std::collections::HashSet<EntityId>,
+    /// The bases seen so far, and their buildings' ids.
+    plan: Arc<crate::bases::Plan>,
+    sites_seen: std::collections::HashMap<EntityId, bool>,
     views: std::collections::HashMap<EntityId, View>,
     /// Civilians: smoothed position, heading and stride, by person id.
     people: std::collections::HashMap<u32, View>,
@@ -236,6 +236,8 @@ struct Mark {
     hp: f32,
     world: (f32, f32, f32),
     ring: f32,
+    /// A building's plot: its turn, half-width and half-depth.
+    plot: Option<[f32; 3]>,
     building: bool,
 }
 
@@ -314,7 +316,28 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         m.world.views.clear();
         m.world.fallen.clear();
-        m.world.sites = Arc::default();
+        let mut plan = crate::bases::Plan::new(&m.map_id);
+        if let Some((_, w)) = &m.world.map3d {
+            // Oil sites: a slab each and a road in from the start.
+            for (k, o) in g.objectives.iter().enumerate() {
+                let r = if o.kind == ObjectiveKind::Refinery { 6.0 } else { 2.4 };
+                let site = crate::bases::Site {
+                    x: o.x as f32 / 1000.0,
+                    z: o.z as f32 / 1000.0,
+                    yaw: 0.0,
+                    hx: r,
+                    hz: r,
+                    owner: crate::bases::OIL + k,
+                    cover: crate::bases::Cover::Slabs,
+                    tan: false,
+                    yard: true,
+                    back: false,
+                    done: true,
+                };
+                plan.add(site, w, g.terrain.as_ref().map_or(&[][..], |t| t.blockers()));
+            }
+        }
+        m.world.plan = Arc::new(plan);
         m.world.sites_seen.clear();
         m.world.fow.clear();
     }
@@ -485,20 +508,44 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // Building sites we know of, for the worn ground round them.
     let mut new_sites = Vec::new();
     for e in g.entities.values().filter(|e| e.kind == EntityKind::Building && e.inside.is_none()) {
-        if m.world.sites_seen.contains(&e.id) || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
+        let done = e.construction.is_none();
+        if m.world.sites_seen.get(&e.id).is_some_and(|d| *d == done) || e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")) {
             continue;
         }
         let Some(d) = cat::def_of(e).filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)) else { continue };
         let own = g.players.get(e.owner).is_some_and(|p| p.team == team);
         if own || ((!fogged || g.explored(team, e.x, e.z)) && !(!m.sees_all() && g.hidden(team, e))) {
-            m.world.sites_seen.insert(e.id);
-            new_sites.push([e.x as f32 / 1000.0, e.z as f32 / 1000.0, building_yaw(e), cat::n(d, "size") as f32]);
+            m.world.sites_seen.insert(e.id, done);
+            use crate::bases::Cover;
+            let (hx, hz) = cat::halves(d);
+            let role = cat::s(d, "role");
+            new_sites.push(crate::bases::Site {
+                x: e.x as f32 / 1000.0,
+                z: e.z as f32 / 1000.0,
+                yaw: building_yaw(e),
+                hx,
+                hz,
+                owner: e.owner,
+                cover: match g.players.get(e.owner).map_or("", |p| p.faction.key()) {
+                    "russia" => Cover::Slabs,
+                    "korea" | "ashfall" => Cover::Earth,
+                    _ => Cover::Concrete,
+                },
+                tan: g.players.get(e.owner).is_some_and(|p| matches!(p.faction.key(), "coalition" | "ashfall")),
+                yard: hx >= 3.0 && g.players.get(e.owner).is_some() && role != "derrick",
+                back: role == "navalyard",
+                done,
+            });
         }
     }
     if !new_sites.is_empty() {
-        let mut all = (*m.world.sites).clone();
-        all.extend(new_sites);
-        m.world.sites = Arc::new(all);
+        if let Some((_, w)) = &m.world.map3d {
+            let plan = Arc::make_mut(&mut m.world.plan);
+            let blockers = g.terrain.as_ref().map_or(&[][..], |t| t.blockers());
+            for s in new_sites {
+                plan.add(s, w, blockers);
+            }
+        }
     }
     let in_sight = |x: i32, z: i32| !fogged || g.sees_point(team, x, z);
     let height_of = |id: EntityId, views: &std::collections::HashMap<EntityId, View>| -> (f32, bool, bool) {
@@ -852,6 +899,15 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    // What stands about in the bases, from close enough to make it out.
+    if m.cam.dist < 150.0 {
+        let near = m.cam.dist * 1.1 + 30.0;
+        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, near) {
+            let Some(mi) = models.get(id) else { continue };
+            let p = at.w_axis;
+            push_model(&mut draws, &models.list[mi], Mat4::from_translation(Vec3::Y * ground(g, p.x, p.z)) * at, view3d::civ_inst(), |_| None);
+        }
+    }
     // Civilians, where the player can see them.
     {
         let mut inst = mats.neutral();
@@ -911,7 +967,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             .filter_map(|e| {
                 let d = cat::def_of(e).filter(|d| cat::s(d, "mk") != "inf")?;
                 let k = crate::prefs::unit_scale();
-                let r = cat::n(d, "r") as f32 * k * if air { 1.25 } else { 0.95 };
+                let mut r = cat::n(d, "r") as f32 * k * if air { 1.25 } else { 0.95 };
+                // Rotors and wings reach well past the hull.
+                if let (true, Some(i)) = (air, e.catalog_id.as_deref().and_then(|c| models.get(&format!("u:{c}")))) {
+                    r = r.max(models.list[i].radius * k * 0.7);
+                }
                 let mut h = crate::spread::Hull { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, r, half: 0.0, ux: 0.0, uz: 1.0 };
                 // On the ground, the outline of the hull the way it stands.
                 if let (false, Some(f), Some(v)) = (air, e.catalog_id.as_deref().and_then(|c| models.get(&format!("u:{c}"))).map(|i| models.list[i].foot), m.world.views.get(&e.id)) {
@@ -1307,7 +1367,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if e.construction.is_none() && mk != "inf" && hpk < if building { 0.55 } else { 0.4 } && (!fogged || g.sees(team, e)) {
             m.world.fx.hurt(Vec3::new(x, y + top * 0.55, z), hpk, building, dt);
         }
-        let ring = if building { def.map_or(2.0, |d| cat::n(d, "size")) as f32 * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
+        let ring = if building { def.map_or(2.0, |d| { let (w, l) = cat::halves(d); w.max(l) }) * 2.0 * 0.62 } else { (def.map_or(1.4, |d| cat::n(d, "r")) as f32 * 1.25 + 0.3) * crate::prefs::unit_scale() };
         let mid = Vec3::new(x, y + top * 0.45, z);
         if let Some(at) = camera.project(mid) {
             let dist = (camera.eye() - mid).length().max(1.0);
@@ -1324,6 +1384,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 hp: (e.hp as f32 / e.spec.hp.max(1) as f32).clamp(0.0, 1.0),
                 world: (x, y, z),
                 ring,
+                plot: def.filter(|_| building).map(|d| { let (w, l) = cat::halves(d); [building_yaw(e), w, l] }),
                 building,
             });
         }
@@ -1363,6 +1424,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     hp: hpk.clamp(0.0, 1.0),
                     world: (site.x, site.y, site.z),
                     ring,
+                    plot: Some([site.rot, site.w * 0.5, site.d * 0.5]),
                     building: true,
                 });
             }
@@ -1429,7 +1491,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if let Some(Mode::Place { def, .. }) = &m.mode {
         let at = place_at(m);
         if let (Some(d), Some((sx, sz))) = (cat::cat().building(def), at) {
-            let s = cat::n(d, "size") as f32;
+            let (hw, hd) = cat::halves(d);
             let facing = g.placement_facing(d, (sx * 1000.0) as i32, (sz * 1000.0) as i32, m.world.place_rot);
             let (mx, mz) = ((sx * 1000.0) as i32, (sz * 1000.0) as i32);
             let seen = m.sees_all() || !g.fog || g.sees_point(team, mx, mz);
@@ -1459,7 +1521,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 .iter()
                 .filter_map(|(a, b)| {
                     // Model x axis is (cos, -sin), z axis (sin, cos).
-                    let (lx, lz) = (a * s, b * s);
+                    let (lx, lz) = (a * hw, b * hd);
                     camera.project(Vec3::new(sx + lx * cs + lz * sn, y + 0.25, sz - lx * sn + lz * cs))
                 })
                 .collect();
@@ -1598,8 +1660,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     .values()
                     .filter(known)
                     .map(|e| {
-                        let s = e.catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(2.0, |d| cat::n(d, "size")) as f32;
-                        crate::weather::Block { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, hx: s, hz: s, rot: building_yaw(e) }
+                        let (hx, hz) = e.catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or((2.0, 2.0), cat::halves);
+                        crate::weather::Block { x: e.x as f32 / 1000.0, z: e.z as f32 / 1000.0, hx, hz, rot: building_yaw(e) }
                     })
                     .collect()
             })
@@ -1629,7 +1691,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
-                sites: m.world.sites.clone(),
+                plan: m.world.plan.clone(),
             },
         )));
     } else {
@@ -1725,9 +1787,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     // of any ground, a saturated core carries the side's colour, a light
     // inner rim catches the eye (no fill: rings draw over the models).
     // Hostile rings add four outward ticks, so they read by shape too.
-    let unit_ring = |painter: &egui::Painter, (x, y, z): (f32, f32, f32), r: f32, px: f32, c: Color32, picked: bool, hostile: bool| {
-        const N: usize = 48;
-        let at = |a: f32, rr: f32| camera.project(Vec3::new(x + a.cos() * rr, y + 0.25, z + a.sin() * rr));
+    let unit_ring = |painter: &egui::Painter, (x, y, z): (f32, f32, f32), r: f32, px: f32, c: Color32, picked: bool, hostile: bool, plot: Option<[f32; 3]>| {
+        const N: usize = 72;
+        let at = |a: f32, rr: f32| {
+            let (dx, dz) = match plot {
+                // Round the walls, corners eased.
+                Some([yaw, hw, hd]) => {
+                    let k = (a.cos().abs().powi(9) + a.sin().abs().powi(9)).powf(-1.0 / 9.0) * rr / r;
+                    let (lx, lz) = (a.cos() * k * (hw + 0.8), a.sin() * k * (hd + 0.8));
+                    let (s, c) = yaw.sin_cos();
+                    (lx * c + lz * s, lz * c - lx * s)
+                }
+                None => (a.cos() * rr, a.sin() * rr),
+            };
+            camera.project(Vec3::new(x + dx, y + 0.25, z + dz))
+        };
         let pts: Vec<Pos2> = (0..N).filter_map(|i| at(i as f32 / N as f32 * std::f32::consts::TAU, r)).collect();
         if pts.len() < N {
             return;
@@ -1776,7 +1850,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             } else {
                 theme::sig(0xff3b2f)
             };
-            unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate);
+            unit_ring(&painter, mk.world, mk.ring, mk.r, c, picked, hostile && !m.spectate, mk.plot);
         }
     }
     // Trench cover, drawn on the ground: a band along each line in its
@@ -2265,16 +2339,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
 
-    // From high up, class badges: near neighbours of one kind share one.
-    let high = ((m.cam.dist - 84.0) / 14.0).clamp(0.0, 1.0);
+    // Only from the very top of the zoom, where a model is a few pixels:
+    // small class badges, one to a formation, none for the support crowd.
+    let high = ((m.cam.dist - 152.0) / 16.0).clamp(0.0, 1.0) * 0.85;
     if high > 0.0 && crate::prefs::get().badges {
-        let r = 9.5 + 3.0 * ((m.cam.dist - 84.0) / 100.0).clamp(0.0, 1.0);
+        let r = 7.0;
         let mut groups: Vec<(crate::glyph::Sign, usize, Vec2, f32, usize)> = Vec::new();
         for mk in marks.iter().filter(|mk| !mk.building && rect.expand(20.0).contains(mk.at)) {
-            let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of) else { continue };
+            let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of).filter(|d| d["w"].is_object()) else { continue };
             let sign = *m.world.signs.entry(mk.id).or_insert_with(|| crate::glyph::of(def));
-            let at = mk.at.to_vec2() - Vec2::new(0.0, mk.top.max(8.0) + r + 9.0);
-            match groups.iter_mut().find(|t| t.0 == sign && t.1 == mk.owner && (t.2 / t.4 as f32 - at).length() < r * 3.0) {
+            let at = mk.at.to_vec2() - Vec2::new(0.0, mk.top.max(6.0) + r + 3.0);
+            match groups.iter_mut().find(|t| t.0 == sign && t.1 == mk.owner && (t.2 / t.4 as f32 - at).length() < r * 9.0) {
                 Some(t) => {
                     t.2 += at;
                     t.3 = t.3.min(at.y);

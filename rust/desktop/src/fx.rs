@@ -1053,6 +1053,11 @@ impl Fx {
         self.lay(key, p, Look { a: VAPOUR.a * k.min(1.0), ..VAPOUR });
     }
 
+    /// The ribbon behind a power's round.
+    pub(crate) fn plume(&mut self, key: u64, p: Vec3, c: [f32; 3], a: f32, w: (f32, f32), life: f32) {
+        self.lay(key, p, Look { c, a, w, life });
+    }
+
     /// Draw a trail on to `p`.
     fn lay(&mut self, key: u64, p: Vec3, look: Look) {
         let step = 1.4 + (p - self.eye).length() * 0.012;

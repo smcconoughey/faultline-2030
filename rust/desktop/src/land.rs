@@ -156,6 +156,7 @@ fn runoff(w: &World, no: &Noise) -> Grid {
 
 /* ---------- roads ---------- */
 
+#[derive(Clone)]
 pub struct Road {
     pub pts: Vec<[f32; 2]>,
     pub half: f32,
@@ -372,7 +373,7 @@ fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
 
 /* ---------- the bake ---------- */
 
-fn half_float(x: f32) -> u16 {
+pub fn half_float(x: f32) -> u16 {
     let b = x.to_bits();
     let s = (b >> 16 & 0x8000) as u16;
     let e = (b >> 23 & 255) as i32 - 112;
@@ -760,7 +761,7 @@ fn hill(w: &World, no: &Noise, list: &[Road], x: f32, z: f32) -> f32 {
     edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d))
 }
 
-fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
+pub fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
     let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
     let t = (((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-4)).clamp(0.0, 1.0);
     (x - a[0] - dx * t).hypot(z - a[1] - dz * t)
