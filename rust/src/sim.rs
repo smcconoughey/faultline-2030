@@ -5665,17 +5665,20 @@ fn find_path(
     infantry: bool,
 ) -> Vec<(i32, i32)> {
     let (a, b) = (terrain.world_cell(start.0, start.1), terrain.world_cell(target.0, target.1));
-    let far = path_heuristic(a, b) > ways::FAR;
-    if !far {
+    // Across water or behind walls: as near as the ground allows.
+    let (b, target) = match ways::ashore(terrain, entities, a, b, infantry) {
+        Some(q) => (q, terrain.cell_center(q.0, q.1)),
+        None => (b, target),
+    };
+    if path_heuristic(a, b) <= ways::FAR {
         let (path, whole) = search_path(terrain, entities, need, start, target, infantry, None);
         if whole {
             return path;
         }
     }
     // A long way round water or through a city: let the lie of the land lead.
-    let led = ways::to(terrain, entities, b, infantry)
-        .and_then(|w| w.reaches(a).then(|| search_path(terrain, entities, need, start, target, infantry, Some(&w)).0));
-    led.filter(|p| !p.is_empty()).unwrap_or_else(|| search_path(terrain, entities, need, start, target, infantry, None).0)
+    let way = ways::to(terrain, entities, b, infantry);
+    search_path(terrain, entities, need, start, target, infantry, way.as_deref()).0
 }
 
 /// The search itself, and whether it came to an end: reached the goal, or
@@ -5726,7 +5729,7 @@ fn search_path(
     };
     let past = way.map_or(0, |w| w.at(goal));
     let guess = |c: (i32, i32)| path_heuristic(c, goal).max(way.map_or(0, |w| w.at(c).saturating_sub(past)));
-    let most = if way.is_some() { 90_000 } else { 26_000 };
+    let most = if way.is_some() { 90_000 } else { 4_000 };
     let n = terrain.n;
     let count = n * n;
     let index = |x: i32, z: i32| z as usize * n + x as usize;

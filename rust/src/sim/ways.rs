@@ -13,7 +13,7 @@ use crate::terrain::TerrainMap;
 pub(super) const FAR: u64 = 120_000;
 /// Neighbouring goals share one measurement.
 const BLOCK: i32 = 8;
-const KEEP: usize = 8;
+const KEEP: usize = 16;
 const NEVER: u32 = u32::MAX;
 
 /// Cost by land from every cell to one place, hundredths of the path costs.
@@ -43,12 +43,63 @@ impl Way {
     }
 }
 
+/// Ground that hangs together carries one number; 0 is no ground.
+struct Land {
+    n: i32,
+    part: Vec<u16>,
+}
+
+impl Land {
+    fn at(&self, c: (i32, i32)) -> u16 {
+        if c.0 < 0 || c.1 < 0 || c.0 >= self.n || c.1 >= self.n {
+            return 0;
+        }
+        self.part[(c.1 * self.n + c.0) as usize]
+    }
+
+    /// The closest cell to `c` that `good` takes, up to `reach` cells off.
+    fn near(&self, c: (i32, i32), reach: i32, good: impl Fn(u16) -> bool) -> Option<(i32, i32)> {
+        let mut best: Option<(i32, i32, i32)> = None;
+        for r in 0..=reach {
+            if best.is_some_and(|b| r * r > b.0) {
+                break;
+            }
+            let mut look = |x: i32, z: i32| {
+                let k = (x * x + z * z, c.1 + z, c.0 + x);
+                if best.is_none_or(|b| k < b) && good(self.at((k.2, k.1))) {
+                    best = Some(k);
+                }
+            };
+            for i in -r..=r {
+                look(i, -r);
+                look(i, r);
+                look(-r, i);
+                look(r, i);
+            }
+        }
+        best.map(|b| (b.2, b.1))
+    }
+}
+
 #[derive(Default)]
 struct Known {
     blockers: Vec<u8>,
     /// The buildings it was measured with.
     serial: u64,
     ways: Vec<((i32, i32), bool, Rc<Way>)>,
+    /// For vehicles, for infantry.
+    land: [Option<Rc<Land>>; 2],
+}
+
+impl Known {
+    fn refresh(&mut self, terrain: &TerrainMap, buildings: &BuildingGrid) {
+        if self.serial != buildings.serial || self.blockers != terrain.blockers() {
+            self.blockers = terrain.blockers().to_vec();
+            self.serial = buildings.serial;
+            self.ways.clear();
+            self.land = [None, None];
+        }
+    }
 }
 
 thread_local! {
@@ -71,11 +122,7 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, goal: (i32, i32
     let goal = near(goal, 14)?;
     KNOWN.with(|k| {
         let k = &mut *k.borrow_mut();
-        if k.serial != buildings.serial || k.blockers != terrain.blockers() {
-            k.blockers = terrain.blockers().to_vec();
-            k.serial = buildings.serial;
-            k.ways.clear();
-        }
+        k.refresh(terrain, buildings);
         let mut find = |at: (i32, i32)| {
             if let Some(i) = k.ways.iter().position(|w| w.0 == at && w.1 == infantry) {
                 let w = k.ways.remove(i);
@@ -92,6 +139,46 @@ pub(super) fn to(terrain: &TerrainMap, buildings: &BuildingGrid, goal: (i32, i32
         let shared = near(middle, BLOCK).map(&mut find).filter(|w| w.cost[w.index(goal)] != NEVER);
         Some(shared.unwrap_or_else(|| find(goal)))
     })
+}
+
+/// Where to head from `from` for a goal no ground leads to: the closest that
+/// can be got to it. None when there is a way.
+pub(super) fn ashore(terrain: &TerrainMap, buildings: &BuildingGrid, from: (i32, i32), goal: (i32, i32), infantry: bool) -> Option<(i32, i32)> {
+    let need = if infantry { 500 } else { VEHICLE_CLEARANCE };
+    let land = KNOWN.with(|k| {
+        let k = &mut *k.borrow_mut();
+        k.refresh(terrain, buildings);
+        let open = |c: (i32, i32)| walkable_with_buildings(terrain, buildings, need, c.0, c.1, infantry);
+        k.land[usize::from(infantry)].get_or_insert_with(|| Rc::new(parts(terrain.n as i32, &open))).clone()
+    });
+    let mine = land.at(land.near(from, 8, |p| p != 0)?);
+    if land.near(goal, 14, |p| p != 0).is_some_and(|q| land.at(q) == mine) {
+        return None;
+    }
+    land.near(goal, land.n, |p| p == mine)
+}
+
+/// Numbers the pieces of ground. Corners are not cut, so four ways do.
+fn parts(n: i32, open: &dyn Fn((i32, i32)) -> bool) -> Land {
+    let mut part: Vec<u16> = (0..n * n).map(|i| if open((i % n, i / n)) { u16::MAX } else { 0 }).collect();
+    let (mut next, mut edge) = (0u16, Vec::new());
+    for i in 0..part.len() {
+        if part[i] != u16::MAX {
+            continue;
+        }
+        next = (next + 1).min(u16::MAX - 1);
+        part[i] = next;
+        edge.push(i as i32);
+        while let Some(i) = edge.pop() {
+            for (ok, j) in [(i % n > 0, i - 1), (i % n < n - 1, i + 1), (i >= n, i - n), (i < n * (n - 1), i + n)] {
+                if ok && part[j as usize] == u16::MAX {
+                    part[j as usize] = next;
+                    edge.push(j);
+                }
+            }
+        }
+    }
+    Land { n, part }
 }
 
 /// Same step costs as the path search, spreading out from `goal`. The grid
