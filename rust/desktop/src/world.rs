@@ -76,6 +76,8 @@ pub struct WorldCache {
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// Where ships and aircraft carry their lights, by model.
     nav: std::collections::HashMap<usize, crate::navlights::Nav>,
+    /// Boats and buoys lying in a night map's bay.
+    moorings: Vec<crate::moorings::Mooring>,
     /// How each building model goes up, and those on their way out.
     plans: std::collections::HashMap<usize, crate::scaffold::Plan>,
     going: Vec<crate::scaffold::Going>,
@@ -371,6 +373,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.works.clear();
         m.world.digs = Arc::default();
         let look = |w: &crate::assets3d::World| crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+        m.world.moorings = m.world.map3d.as_ref().filter(|(_, w)| w.sea && look(w).night > 0.0).map(|(_, w)| crate::moorings::of(w)).unwrap_or_default();
         m.world.dig_soil = m.world.map3d.as_ref().map_or([0.1; 3], |(_, w)| crate::digs::soil(w, &look(w)));
         m.world.dig_cover = m.world.map3d.as_ref().map(|(_, w)| crate::weather::Cover::of(&look(w)));
         m.world.fow.clear();
@@ -1049,6 +1052,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
     m.world.fx.night = dark;
+    crate::moorings::lights(&m.world.moorings, &mut m.world.fx, time);
     let cover = map_look.as_ref().map_or(crate::weather::Cover::Bare, |(l, _)| crate::weather::Cover::of(l));
     let cover_cols = map_look.as_ref().map_or([[0.5; 3]; 3], |(l, w)| crate::weather::kick_colours(l, w));
     if let Some((l, w)) = &map_look {

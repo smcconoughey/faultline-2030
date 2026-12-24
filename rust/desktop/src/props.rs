@@ -648,33 +648,84 @@ fn bale() -> Mesh {
     m
 }
 
-/// An open wooden fishing boat, bow to +z, resting on the sand.
-fn boat() -> Mesh {
-    let mut m = Mesh::default();
-    let ribs = [(-2.3f32, 0.62f32, 0.42f32, 0.78f32), (-1.2, 0.86, 0.56, 0.72), (0.3, 0.9, 0.58, 0.74), (1.6, 0.6, 0.3, 0.88), (2.6, 0.05, 0.03, 1.15)];
-    let (out_c, in_c, rim) = (0x3f7f8c, 0x9a7a54, 0xd8cdb4);
-    for (k, s) in ribs.windows(2).enumerate() {
-        let ((z0, w0, b0, h0), (z1, w1, b1, h1)) = (s[0], s[1]);
-        let keel = |k: usize| if k == 4 { 0.35 } else if k == 3 { 0.12 } else { 0.05 };
-        let (y0, y1) = (keel(k), keel(k + 1));
+/// A hull, bow to +z, through ribs of (z, half width at the rail, at the
+/// keel, height of the rail, of the keel): outside, inside and rail colours.
+fn hull(m: &mut Mesh, ribs: &[[f32; 5]], out: (u32, u8), inside: (u32, u8), rim: (u32, u8)) {
+    for s in ribs.windows(2) {
+        let ([z0, w0, b0, h0, y0], [z1, w1, b1, h1, y1]) = (s[0], s[1]);
         for s in [-1.0f32, 1.0] {
             let p = |w: f32, y: f32, z: f32| Vec3::new(w * s, y, z);
             let q = [p(b0, y0, z0), p(w0, h0, z0), p(w1, h1, z1), p(b1, y1, z1)];
             let i = [p(b0 * 0.9, y0 + 0.08, z0), p(w0 * 0.93, h0, z0), p(w1 * 0.93, h1, z1), p(b1 * 0.9, y1 + 0.08, z1)];
             let r = [p(w0 * 0.93, h0 + 0.01, z0), p(w0 * 1.03, h0 + 0.01, z0), p(w1 * 1.03, h1 + 0.01, z1), p(w1 * 0.93, h1 + 0.01, z1)];
-            for (v, c, flip) in [(q, out_c, false), (i, in_c, true), (r, rim, true)] {
-                let kind = if c == out_c { KIND_PLAIN } else { KIND_WOOD };
+            for (v, (c, kind), flip) in [(q, out, false), (i, inside, true), (r, rim, true)] {
                 if (s > 0.0) != flip { m.quad(v[0], v[1], v[2], v[3], c, 190, 0, 0, kind) } else { m.quad(v[0], v[3], v[2], v[1], c, 190, 0, 0, kind) }
             }
         }
         m.quad(Vec3::new(-b0, y0 + 0.1, z0), Vec3::new(-b1, y1 + 0.1, z1), Vec3::new(b1, y1 + 0.1, z1), Vec3::new(b0, y0 + 0.1, z0), 0x7c6246, 230, 0, 0, KIND_WOOD);
     }
+}
+
+/// An open wooden fishing boat, bow to +z, resting on the sand.
+fn boat() -> Mesh {
+    let mut m = Mesh::default();
+    let ribs = [[-2.3, 0.62, 0.42, 0.78, 0.05], [-1.2, 0.86, 0.56, 0.72, 0.05], [0.3, 0.9, 0.58, 0.74, 0.05], [1.6, 0.6, 0.3, 0.88, 0.12], [2.6, 0.05, 0.03, 1.15, 0.35]];
+    let out_c = 0x3f7f8c;
+    hull(&mut m, &ribs, (out_c, KIND_PLAIN), (0x9a7a54, KIND_WOOD), (0xd8cdb4, KIND_WOOD));
     m.cube(Vec3::new(0.0, 0.4, -2.29), Vec3::new(1.1, 0.72, 0.08), 0.0, 0.0, out_c, 190, 0, 0, KIND_PLAIN);
     for z in [-1.3f32, 0.1, 1.2] {
         m.cube(Vec3::new(0.0, 0.6, z), Vec3::new(1.45 - z.abs() * 0.12, 0.05, 0.3), 0.0, 0.0, 0xa88a62, 225, 0, 0, KIND_WOOD);
     }
     m.cube(Vec3::new(0.25, 0.68, -0.4), Vec3::new(0.09, 0.05, 2.9), 0.1, 0.03, 0xb49a70, 225, 0, 0, KIND_WOOD);
     m.cyl(-0.2, -1.75, 0.15, 0.5, 0.3, 0.2, 7, 0x5c7a6a, 240, 0, KIND_FABRIC);
+    m
+}
+
+/// A sloop lying at her mooring with the sail stowed, afloat at y = 0.
+fn yacht(paint: u32, cover: u32) -> Mesh {
+    let mut m = Mesh::default();
+    let ribs = [[-3.6, 0.78, 0.5, 0.78, -0.12], [-2.0, 1.08, 0.7, 0.76, -0.3], [0.2, 1.2, 0.72, 0.8, -0.35], [2.2, 0.8, 0.34, 0.9, -0.25], [3.9, 0.05, 0.03, 1.04, 0.0]];
+    hull(&mut m, &ribs, (paint, KIND_PLAIN), (0xd8d4c8, KIND_PLAIN), (0xeceae2, KIND_PLAIN));
+    m.quad(Vec3::new(-0.78, 0.78, -3.6), Vec3::new(0.78, 0.78, -3.6), Vec3::new(0.5, -0.12, -3.6), Vec3::new(-0.5, -0.12, -3.6), paint, 190, 0, 0, KIND_PLAIN);
+    // Teak deck round a sunk cockpit, and a low coach roof with dark ports.
+    for s in ribs.windows(2) {
+        let ([z0, w0, _, h0, _], [z1, w1, _, h1, _]) = (s[0], s[1]);
+        let y = |h: f32| if z1 < -1.9 { 0.42 } else { h - 0.04 };
+        m.quad(Vec3::new(-w0 * 0.93, y(h0), z0), Vec3::new(-w1 * 0.93, y(h1), z1), Vec3::new(w1 * 0.93, y(h1), z1), Vec3::new(w0 * 0.93, y(h0), z0), 0xa98a62, 225, 0, 0, KIND_WOOD);
+    }
+    m.cube(Vec3::new(0.0, 0.94, 0.0), Vec3::new(1.3, 0.42, 3.5), 0.0, 0.0, 0xe6e4dc, 170, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(0.0, 0.97, 0.05), Vec3::new(1.34, 0.16, 2.7), 0.0, 0.0, 0x1c2430, 50, 0, 0, KIND_PLAIN);
+    m.cyl(0.0, 0.75, 0.9, 9.4, 0.075, 0.045, 6, 0xc9ccce, 90, 150, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 1.95, -0.95), Vec3::new(0.26, 0.34, 3.3), 0.0, 0.0, cover, 235, 0, 0, KIND_FABRIC);
+    m.cube(Vec3::new(0.0, 5.9, 0.75), Vec3::new(1.5, 0.05, 0.05), 0.0, 0.0, 0xc9ccce, 90, 150, 0, KIND_STEEL);
+    m
+}
+
+/// A small cabin cruiser, afloat at y = 0.
+fn cruiser() -> Mesh {
+    let mut m = Mesh::default();
+    let ribs = [[-2.7, 0.98, 0.75, 0.72, -0.1], [-1.0, 1.06, 0.8, 0.76, -0.2], [0.8, 0.98, 0.6, 0.86, -0.2], [2.2, 0.55, 0.25, 0.98, -0.05], [3.0, 0.06, 0.03, 1.08, 0.15]];
+    hull(&mut m, &ribs, (0xe8e6de, KIND_PLAIN), (0xcfcabb, KIND_PLAIN), (0x2d4a66, KIND_PLAIN));
+    m.quad(Vec3::new(-0.98, 0.72, -2.7), Vec3::new(0.98, 0.72, -2.7), Vec3::new(0.75, -0.1, -2.7), Vec3::new(-0.75, -0.1, -2.7), 0xe8e6de, 190, 0, 0, KIND_PLAIN);
+    m.quad(Vec3::new(-0.9, 0.45, -2.7), Vec3::new(-0.98, 0.45, 0.0), Vec3::new(0.98, 0.45, 0.0), Vec3::new(0.9, 0.45, -2.7), 0xa98a62, 225, 0, 0, KIND_WOOD);
+    m.quad(Vec3::new(-0.96, 0.8, 0.0), Vec3::new(-0.05, 1.04, 2.9), Vec3::new(0.05, 1.04, 2.9), Vec3::new(0.96, 0.8, 0.0), 0xe8e6de, 180, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(0.0, 1.2, 0.35), Vec3::new(1.45, 0.75, 1.5), 0.0, 0.0, 0x1c2430, 50, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(0.0, 1.62, 0.2), Vec3::new(1.6, 0.1, 2.0), 0.0, 0.0, 0xf0eee6, 170, 0, 0, KIND_PLAIN);
+    m.cyl(0.0, -0.4, 1.6, 2.5, 0.04, 0.03, 5, 0xc9ccce, 90, 150, KIND_STEEL);
+    m
+}
+
+/// A channel buoy: float, lattice reduced to a tapering cage, lantern.
+fn buoy(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.3, 0.45, 0.72, 0.78, 10, col, 170, 0, KIND_STEEL);
+    for k in 0..4 {
+        let (s, c) = (k as f32 * TAU / 4.0 + 0.4).sin_cos();
+        m.cyl(c * 0.4, s * 0.4, 0.4, 2.0, 0.05, 0.05, 4, col, 170, 0, KIND_STEEL);
+    }
+    m.cyl(0.0, 0.0, 1.35, 1.75, 0.46, 0.46, 8, col, 170, 0, KIND_STEEL);
+    m.cyl(0.0, 0.0, 2.0, 2.1, 0.5, 0.42, 8, col, 170, 0, KIND_STEEL);
+    m.cyl(0.0, 0.0, 2.1, 2.45, 0.14, 0.12, 6, 0xe6e8e4, 60, 0, KIND_PLAIN);
     m
 }
 
@@ -755,6 +806,11 @@ pub fn add_models(out: &mut Models) {
     car(0xa89a80, true).into_model(out, "env:pickup");
     bale().into_model(out, "env:bale");
     boat().into_model(out, "env:boat");
+    yacht(0xeae8e0, 0x24405e).into_model(out, "env:yacht");
+    yacht(0x22384e, 0x8c3228).into_model(out, "env:yacht_navy");
+    cruiser().into_model(out, "env:cruiser");
+    buoy(0xb0281e).into_model(out, "env:buoy_red");
+    buoy(0x1f7a42).into_model(out, "env:buoy_green");
     fern_cluster().into_model(out, "env:fern_cluster");
     woodpile().into_model(out, "env:woodpile");
     fallen_log().into_model(out, "env:log");

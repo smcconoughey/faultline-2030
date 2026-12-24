@@ -904,6 +904,10 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
     }
     let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
     col += city * (0.018 + 0.05 * broken) * g.fine.y;
+    // The moon is behind the viewer, so no path lies on the water: it only
+    // picks the backs of the swell out of the dark.
+    let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;
+    col += vec3(0.0098, 0.0152, 0.0215) * clamp(0.75 + back, 0.15, 2.2) * (0.4 + 0.6 * cl) * g.fine.y;
   }
   // Foam: thin lines that follow the beach as they come in, then the wash.
   let lace = smoothstep(0.36, 0.6, c2.b * 0.6 + c1.g * 0.4);

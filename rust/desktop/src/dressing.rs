@@ -602,6 +602,13 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         for p in hedges.into_iter().chain(crate::roadside::shore(w, look, rock, &mut free)) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
+        if look.night > 0.0 && w.sea {
+            let bay = crate::moorings::of(w);
+            for p in crate::moorings::props(&bay) {
+                put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+            }
+            lamps.extend(crate::moorings::glow(&bay));
+        }
     }
 
     // =========================================================================
