@@ -1316,8 +1316,9 @@ struct FxV {
 };
 // Kinds: 0 smoke, 1 glow, 2 streak, 3 ring, 4-5 ground disc. Weather (scene-lit):
 // 6 mote, 7 flat card, 8 wisp, 9 glint. 10 burning gas, 11 pressure front, 12 vapour
-// shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column, 17 jet of
-// flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc, 22 headlights on the ground.
+// shell, 13 ground burst, 14 thrown earth, 15 flames, 16 smoke column (or
+// water thrown up), 17 jet of flame, 18 trail, 19 chunk, 20 dust skirt, 21 rotor disc,
+// 22 headlights on the ground.
 struct Book {
   at: vec3<f32>,  // layer, first row, frames
   high: f32,      // cell height
@@ -1372,8 +1373,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   var ex = r_ax;
   var ey = u_ax;
   var tint = col;
-  if (g.heat_n.w > -1000.0 && kind > 0.5 && kind < 1.5 && s < 1.0) {
-    // Small lights break up into confetti on the waves: not mirrored.
+  let water = kind > 15.5 && kind < 16.5 && side.z > 0.5;
+  if (g.heat_n.w > -1000.0 && (kind > 0.5 && kind < 1.5 && s < 1.0 || water || kind > 19.5 && kind < 20.5)) {
+    // Small lights and white water break up into confetti on the waves: not mirrored.
     tint = vec4(0.0);
   }
   var pull = 0.0;
@@ -1418,8 +1420,9 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
   } else if (kind > 15.5 && kind < 16.5) {
     // A column stands up from the ground and leans with the wind.
     ey = normalize(vec3(axis.x, 1.0, axis.z));
-    ex = normalize(cross(f, ey));
-    wp = ctr + ex * s * 0.5 * c.x + vec3(axis.x, 1.0, axis.z) * axis.y * (c.y * 0.5 + 0.47);
+    // Water leans too, but its foot stays level.
+    ex = select(normalize(cross(f, ey)), r_ax, water);
+    wp = ctr + ex * s * 0.5 * c.x + vec3(axis.x, 1.0, axis.z) * axis.y * select(c.y * 0.5 + 0.47, c.y * 0.56 + 0.44, water);
     pull = s * 0.25;
   } else if ((kind > 1.5 && kind < 5.5) || (weather && len > 1e-4)) {
     let ax = select(axis.xyz, axis.xyz / max(len, 1e-4) * max(len, s), weather);
@@ -1615,6 +1618,51 @@ fn billow(i: FxV, b: f32, n: vec4<f32>) -> f32 {
   return i.col.r * mix(1.0, fold, own) + big * (0.55 + 0.9 * i.col.r);
 }
 
+// Water thrown up by a hit. What is at some height now left the surface at the
+// one speed that brings it there, so it shoots up, hangs, and falls back in
+// strands, out of a low bank of mist.
+fn plume(i: FxV) -> vec4<f32> {
+  let x = i.uv.x;
+  let y = i.uv.y * 0.56 + 0.44;
+  let seed = i.fxm.w;
+  let t = 0.96 * pow(max(i.fxm.y, 0.02), 0.8);
+  // Up as thrown; what comes down is mist, thinner and wider all the time.
+  let up = min(t, 0.5);
+  let down = max(t - 0.5, 0.0) * 2.0;
+  let v = max(y + 0.3 * down * down, 0.0) / (4.0 * up) + up;
+  let mip = max(i.book.z - 0.5, 0.0);
+  let m = textureSampleLevel(t_noise, s_rep, vec2(x * 0.30 + seed * 1.7, y * 0.42 + seed * 4.1 + down * 0.10), mip);
+  let a = (x + (m.r - 0.5) * 0.3 * clamp(y * 2.0, 0.0, 1.0)) / ((0.26 + 0.50 * pow(up, 0.6)) * (0.74 + 0.62 * y) * (1.0 + 0.75 * down));
+  let n = textureSampleLevel(t_noise, s_rep, vec2(a * 0.26 + seed * 5.7, v * 0.20 + seed * 2.9 + down * 0.12), mip);
+  let w = textureSampleLevel(t_noise, s_rep, vec2(x * 0.85 + seed * 3.3, y * 0.80 + seed * 5.1 + down * 0.30 - up * 0.5), mip);
+  let lump = n.g * 0.6 + w.r * 0.4;
+  let high = 1.06 - 0.40 * pow(abs(a), 1.7) * (1.0 - 0.7 * down) + (m.g - 0.5) * 0.7 * min(abs(a) * 1.5, 1.0);
+  let jet = smoothstep(-0.05, 0.62, high - v + (lump - 0.5) * 0.42) * smoothstep(1.25, 0.15, abs(a) + (lump - 0.5) * 0.5);
+  let wear = 0.10 + 0.40 * down + 0.20 * clamp(y, 0.0, 1.0);
+  var al = smoothstep(wear, wear + 0.75, jet * (0.45 + 1.1 * lump));
+  // Light comes through the tips, and the foot is lost in the foam.
+  al *= 1.0 - 0.5 * smoothstep(0.35, 1.0, y / (4.0 * up * (1.0 - up) + 0.05));
+  al *= smoothstep(0.0, 0.26, y + (w.b - 0.5) * 0.16) * (1.0 - 0.72 * smoothstep(0.05, 0.7, down));
+  // A low mound of spray round it.
+  let q = vec2(x / (0.40 + 0.45 * sqrt(t)), (y - 0.07) / (0.10 + 0.13 * sqrt(t)));
+  let c = textureSampleLevel(t_noise, s_rep, vec2(x * 0.62 + seed * 8.1, y * 1.1 + seed * 6.7 - t * 0.25), mip);
+  let mound = clamp(1.15 - dot(q, q) - (c.g - 0.35) * 1.5, 0.0, 1.0) * (0.35 + 1.1 * c.r);
+  al = 1.0 - (1.0 - al) * (1.0 - 0.75 * smoothstep(0.0, 1.0, mound) * (1.0 - 0.55 * t));
+  al *= smoothstep(1.0, 0.6, i.fxm.y) * smoothstep(1.0, 0.84, abs(x)) * smoothstep(-0.12, -0.04, y);
+  let k = min(i.col.a * al, 1.0);
+  if (k < 0.004) {
+    discard;
+  }
+  let alb = srgb_dec(clamp(i.col.rgb / max(i.col.a, 1e-4), vec3(0.0), vec3(1.0)));
+  // The flash is under it: the foot is lit most.
+  var j = i;
+  j.glow *= 0.5 + 1.3 * exp(-max(y, 0.0) * 2.6);
+  var lit = cloud_lit(j, alb, clamp(0.42 + (lump - 0.5) * 2.2 - 0.5 * clamp(0.35 - y, 0.0, 1.0), 0.0, 1.1), vec2(clamp(a, -1.1, 1.1) * 0.6, 0.15), al);
+  // At night it is the palest thing out there, not a dark shape.
+  lit += alb * (g.sun_col.rgb * 0.35 + g.hemi_sky.rgb * 0.6) * (g.fine.y * (0.6 + 0.8 * lump) / PI);
+  return vec4((lit * i.fog_k + i.fog_c) * k, k);
+}
+
 // Blades too fast to see: how much of the time each spot is covered, a faint
 // streak behind every blade, and a ring where the tips are painted.
 fn rotor_disc(i: FxV) -> vec4<f32> {
@@ -1681,6 +1729,9 @@ const FAN = 0.3;
   let age = i.fxm.y;
   let rot = i.fxm.x;
 
+  if (i.kind > 15.5 && i.kind < 16.5 && i.fxm.z > 0.5) {
+    return plume(i);
+  }
   if (i.kind < 0.5 || (i.kind > 13.5 && i.kind < 14.5) || (i.kind > 15.5 && i.kind < 16.5)) {
     // Smoke, thrown earth, a standing column.
     let t = page(i);
@@ -1853,14 +1904,30 @@ const FAN = 0.3;
     let q = vec2(e.x * cos(sw) - e.y * sin(sw), e.x * sin(sw) + e.y * cos(sw));
     let flow = i.fxm.z;
     // Streaks along the flow, read round a circle so they have no seam, broken by lumps.
-    let n1 = textureSampleLevel(t_noise, s_rep, q * (0.30 + 0.05 * r) + vec2(seed * 4.7, seed * 2.3) - e * flow * 0.05, 0.0).g;
-    let n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
-    let n = n1 * 0.55 + n2 * 0.45;
-    let edge = r + (0.5 - n1) * 0.35;
+    var n1 = textureSampleLevel(t_noise, s_rep, q * (0.30 + 0.05 * r) + vec2(seed * 4.7, seed * 2.3) - e * flow * 0.05, 0.0).g;
+    var n2 = textureSampleLevel(t_noise, s_rep, q * (r * 0.5 - flow) * 0.55 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
     // Foam (y below 0) thins out to the rim, so the patches of a wake run together.
-    let body = smoothstep(0.98, select(0.72, 0.1, i.fxm.y < 0.0), edge) * smoothstep(i.fxm.y * 0.62, i.fxm.y * 0.62 + 0.3, r + 0.08);
-    let a = clamp(body * smoothstep(0.16, 0.62, n) * 1.15, 0.0, 1.0) * i.col.a;
-    let hump = (n - 0.5) * 2.2;
+    // Below -1 it is a ring running out.
+    let foam = i.fxm.y < 0.0;
+    let ring = i.fxm.y < -0.9;
+    if (foam && !ring) {
+      // It lies in lumps and strands with no middle to them.
+      let m = textureSampleLevel(t_noise, s_rep, i.uv * 0.33 + vec2(seed * 4.7, seed * 2.3), 0.0);
+      n1 = m.g;
+      n2 = textureSampleLevel(t_noise, s_rep, i.uv * 0.85 + (m.rb - 0.5) * 0.12 + vec2(seed * 2.1, seed * 5.9), 0.0).r;
+    }
+    let n = n1 * 0.55 + n2 * 0.45;
+    let edge = r + (0.5 - n1) * select(0.35, 0.8, foam && !ring);
+    let gap = select(i.fxm.y, -1.0 - i.fxm.y, ring) * 0.62;
+    let body = smoothstep(0.98, select(0.72, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
+    // A ring of foam stays whole, thicker here and thinner there.
+    var a = clamp(body * mix(smoothstep(0.16, 0.62, n), 1.0, select(0.0, 0.45, ring)) * 1.15, 0.0, 1.0) * i.col.a;
+    if (foam) {
+      // Lace: it breaks up into strands as it thins.
+      let lace = textureSampleLevel(t_noise, s_rep, i.uv * select(0.42, 1.05, ring) + vec2(seed * 3.3, seed * 7.7) + (n2 - 0.5) * 0.06, 0.0);
+      a *= smoothstep(0.66 - 0.55 * body, 1.0 - 0.45 * body, lace.g * 0.6 + lace.b * 0.55) * smoothstep(1.0, 0.75, r);
+    }
+    let hump = (n - 0.5) * select(2.2, 1.0, foam);
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
     let alb = srgb_dec(i.col.rgb);
     let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35;

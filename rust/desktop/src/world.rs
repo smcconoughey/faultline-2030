@@ -672,7 +672,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     let (bx, bz) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                     let feet = Vec3::new(bx, ground(g, bx, bz), bz);
                     let from = m.world.views.get(&by).and_then(|v| v.muzzle).unwrap_or(feet + Vec3::Y * 2.2);
-                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z) });
+                    m.world.fx.fired(crate::fx::Volley { from, feet, to: burst, kind: faultline_core::DamageKind::Autocannon, splash: 0.0, inf: false, hit: crate::fx::Hit::Air, tracer: tracer(g, by), flight: 0.0, round: 0, dark: !in_sight(e.x, e.z), ship: None });
                 }
                 m.world.fx.intercept(burst);
             }
@@ -742,7 +742,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             faultline_core::GameEvent::CivRuined { catalog_id, at, .. } if in_sight(at.0, at.1) => {
                 let size = catalog_id.as_deref().and_then(|c| cat::cat().building(c)).map_or(6.0, |d| cat::n(d, "size")) as f32;
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
-                m.world.fx.died(Vec3::new(x, ground(g, x, z), z), true, false, size.max(4.0), 0.0, None, false);
+                m.world.fx.died(Vec3::new(x, ground(g, x, z), z), true, false, size.max(4.0), 0.0, None);
             }
             faultline_core::GameEvent::BridgeRebuilt { at, .. } if in_sight(at.0, at.1) => {
                 let (x, z) = (at.0 as f32 / 1000.0, at.1 as f32 / 1000.0);
@@ -870,7 +870,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 // On the near face of it, not in the middle.
                 let deep = g.entities.get(&target).and_then(cat::def_of).map_or(0.0, |d| if t_inf || air { 0.0 } else { cat::n(d, "size").max(cat::n(d, "r") * 0.8) }) as f32;
                 let to = t + Vec3::Y * if hit == crate::fx::Hit::Ground { 0.1 } else { th.max(0.4) } - (t - f).normalize_or(Vec3::ZERO) * if hit == crate::fx::Hit::Ground { 0.0 } else { deep.min((t - f).length() * 0.7) };
-                m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash: splash_milli as f32 / 1000.0, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark });
+                // A ship is hit somewhere along her side, wherever she has got to.
+                let (to, ship) = match m.world.fx.strike(target, from).filter(|_| hit == crate::fx::Hit::Armour) {
+                    Some((spot, at)) => (at, Some((target, spot))),
+                    None => (to, None),
+                };
+                m.world.fx.fired(crate::fx::Volley { from, feet: f, to, kind, splash: splash_milli as f32 / 1000.0, inf, hit, tracer: tracer(g, by), flight: flight as f32 / 30.0, round, dark, ship });
             }
             faultline_core::GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, at } => {
                 if !in_sight(at.0, at.1) {
@@ -924,7 +929,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                         continue;
                     }
                 }
-                m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model, ship);
+                if ship {
+                    m.world.fx.founder(id, Vec3::new(x, 0.0, z), rot, model);
+                } else {
+                    m.world.fx.died(Vec3::new(x, gy + alt, z), building, inf, size, rot, model);
+                }
                 if building {
                     m.world.strikes.felt(x, z, size * 1.6);
                 }
@@ -1529,13 +1538,25 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 }
             }
             let paved = map_paved.as_ref().is_some_and(|f| f(x, z));
+            if gy < 0.2 && mk == "inf" && m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(x, z) < 0.12) {
+                m.world.fx.wade(Vec3::new(x, 0.0, z), dt);
+            }
             if !paved && gy > 0.3 {
                 m.world.fx.kick(Vec3::new(x, gy, z), fwd, if mk == "inf" { r * 0.5 } else { r }, moving.min(1.0), cover, &cover_cols, dt);
             }
         }
         if ship && (!fogged || g.sees(team, e)) {
             let len = def.map_or(2.0, |d| cat::n(d, "r")).max(1.0) as f32 * 1.6;
-            m.world.fx.wake(Vec3::new(x, 0.0, z), Vec3::new(rot.sin(), 0.0, rot.cos()), len, moving, dt);
+            let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
+            m.world.fx.wake(Vec3::new(x, 0.0, z), fwd, len, moving, dt);
+            m.world.fx.ship(e.id, base * Mat4::from_scale(Vec3::splat(1.0 / scale)), e.hp as f32 / e.spec.hp.max(1) as f32, dt, || crate::fx::Form::of(models, mi, scale));
+            // Landing craft put their bows on the beach.
+            if def.is_some_and(|d| cat::n(d, "carry") > 0.0) {
+                let bow = Vec3::new(x, 0.0, z) + fwd * (model.foot[2] * scale + 0.3);
+                if m.world.map3d.as_ref().is_some_and(|(_, w)| w.height(bow.x, bow.z) > -0.3) {
+                    m.world.fx.beach(e.id, bow, fwd, model.foot[0] * scale, dt);
+                }
+            }
         }
         let top = model.top * scale;
         let hpk = e.hp as f32 / e.spec.hp.max(1) as f32;
@@ -1817,11 +1838,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let k = 0.42 + 0.12 * cool;
             inst.tint = [k, k * 0.95, k * 0.9, 0.0];
             inst.dust = [0.33, 0.27, 0.2, 0.0];
-            let tilt = if w.ship { (w.age * 0.02).min(0.35) } else { 0.04 };
             let (yaw, dive, roll) = w.tumble();
-            let base = Mat4::from_translation(w.p + Vec3::Y * if w.ship { 0.0 } else { w.fall - 0.06 })
-                * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, tilt - dive, w.skew * 0.06 + roll)
-                * Mat4::from_scale(Vec3::splat(sc));
+            let lies = w.afloat().unwrap_or_else(|| Mat4::from_translation(w.p + Vec3::Y * (w.fall - 0.06)) * Mat4::from_euler(glam::EulerRot::YXZ, w.rot + yaw, 0.04 - dive, w.skew * 0.06 + roll));
+            let base = lies * Mat4::from_scale(Vec3::splat(sc));
             push_model(if w.fall > 0.1 { &mut units } else { &mut draws }, &models.list[mi], base, inst, |n| match n {
                 "turret" => Some(w.turret()),
                 "cargo" => Some(Mat4::from_scale(Vec3::ZERO)),
