@@ -54,11 +54,8 @@ fn is_ad(d: &serde_json::Value) -> bool {
     d["role"] == "aa" || (d["w"]["aa"] == true && d["w"]["ag"] == false)
 }
 
-/// Default orders for a freshly built autonomous unit: its first doctrine
-/// around the building's rally point.
-pub(crate) fn default_mission(unit_id: &str, at: (i32, i32)) -> Option<Mission> {
-    let d = catalog().unit(unit_id)?;
-    let doc = d["auton"].as_array()?.first()?.as_str()?;
+/// Standing order `doc` around a point.
+pub(crate) fn mission(doc: &str, at: (i32, i32)) -> Option<Mission> {
     let r = catalog().raw()["autonomousOrders"][doc]["r"]
         .as_f64()
         .unwrap_or(20.0);
@@ -77,7 +74,7 @@ impl Game {
             4
         } else {
             0
-        };
+        } + self.force(owner)["bw"].as_i64().unwrap_or(0) as i32;
         let mut used = 0;
         for e in self.entities.values().filter(|e| e.owner == owner) {
             let Some(d) = unit_def(e) else { continue };
@@ -96,6 +93,10 @@ impl Game {
                 used += bw;
             }
         }
+        // A network needs electricity.
+        if self.players[owner].low_power && self.smart(owner) {
+            cap /= 2;
+        }
         (cap, used)
     }
 
@@ -109,7 +110,7 @@ impl Game {
         z: i32,
     ) -> Result<(), GameError> {
         let d = &catalog().raw()["autonomousOrders"][doc];
-        if !d.is_object() {
+        if !self.doc_open(owner, doc) {
             return Err(GameError::InvalidCommand);
         }
         let lim = self.half_extent_milli - 8000;
@@ -151,7 +152,7 @@ impl Game {
 
     /// Enemy guns that cover a point (`coverAt`): air defense for flyers,
     /// ground-firing buildings otherwise.
-    fn cover_at(&self, team: u8, x: i32, z: i32, air: bool) -> usize {
+    pub(super) fn cover_at(&self, team: u8, x: i32, z: i32, air: bool) -> usize {
         self.entities
             .values()
             .filter(|t| {
@@ -210,8 +211,20 @@ impl Game {
     }
 
     fn home_of(&self, e: &Entity) -> (i32, i32) {
+        if super::naval::is_naval(e) {
+            let yard = self.entities.values().find(|b| {
+                b.owner == e.owner && b.kind == EntityKind::Building && b.construction.is_none() && unit_def(b).is_some_and(super::naval::is_yard)
+            });
+            return yard.and_then(|b| self.dock_of(b.id)).unwrap_or((e.x, e.z));
+        }
         let fly = unit_def(e).is_some_and(|d| d["fly"] == true);
-        let role = if fly { "airfield" } else { "wolfbay" };
+        let role = if fly {
+            "airfield"
+        } else if self.smart(e.owner) {
+            "factory"
+        } else {
+            "wolfbay"
+        };
         self.entities
             .values()
             .filter(|b| {
@@ -257,6 +270,9 @@ impl Game {
                 continue;
             };
             if e.inside.is_some() {
+                if e.mission.as_ref().is_some_and(|m| m.doc == "nest") {
+                    self.nest(id);
+                }
                 continue;
             }
             let owner = e.owner;
@@ -281,7 +297,19 @@ impl Game {
         let fw = is_fixed_wing(e);
         let fly = d["fly"] == true;
         let (hx, hz) = self.home_of(e);
+        // A ship with no yard has nowhere to put in.
+        let adrift = super::naval::is_naval(e) && (hx, hz) == (e.x, e.z);
         let ms = e.mission.clone();
+        let smart = self.smart(e.owner);
+        // Jammed or spoofed, a networked force's aircraft fly home and its
+        // robots carry on with their last order.
+        let cut = smart && e.tac.spoof_until > self.tick && !self.shielded(e);
+        // Robots don't quit a fight they are winning over a few holes, or
+        // sit in the workshop while it is being overrun.
+        let quit = if smart && fw { 7 } else if smart && self.ahead(e) { 2 } else { 4 };
+        let pressed = (smart && !fly && e.fixing && dist(e.x, e.z, hx, hz) < 45.0)
+            .then(|| self.nearest_foe(e, (hx, hz), 45.0))
+            .flatten();
         let hold = |e: &mut Entity| {
             if jet {
                 if !e.parked {
@@ -298,8 +326,10 @@ impl Game {
         };
         let e = self.entities.get_mut(&id).expect("live");
         e.stall = stall;
-        if stall {
-            hold(e);
+        if cut || (stall && !smart) {
+            if fly || !smart {
+                hold(e);
+            }
             return;
         }
         let Some(ms) = ms else {
@@ -319,21 +349,36 @@ impl Game {
                 return;
             }
         } else if e.fixing {
-            if e.hp * 100 >= e.spec.hp * 95 {
+            if adrift || e.hp * 100 >= e.spec.hp * 95 {
                 e.fixing = false;
             } else {
-                hold(e);
+                match pressed {
+                    None => hold(e),
+                    Some((x, z)) if !matches!(e.order, Order::Attack { .. } | Order::AttackMove { .. }) => {
+                        e.order = Order::AttackMove { x, z };
+                        e.path.clear();
+                        e.path_target = None;
+                    }
+                    _ => {}
+                }
                 if dist(e.x, e.z, hx, hz) < 22.0 {
-                    e.hp = (e.hp + e.spec.hp * 3 / 100).min(e.spec.hp);
+                    e.hp = (e.hp + e.spec.hp * if smart { 2 } else { 3 } / 100).min(e.spec.hp);
                 }
                 return;
             }
-        } else if e.hp * 10 < e.spec.hp * 4 {
+        } else if e.hp * 10 < e.spec.hp * quit && !adrift {
             e.fixing = true;
             hold(e);
             return;
         }
         let (ex, ez, owner) = (e.x, e.z, e.owner);
+        // The network moves these (see `fleet.rs`).
+        match ms.doc.as_str() {
+            "nest" => return self.nest(id),
+            "scout" => return self.scout(id),
+            "fleet" if !fw => return,
+            _ => {}
+        }
         // Hive: launches micro-drones at whatever is in sight.
         if d["hive"].is_object() {
             self.hive(id, team, &ms, d);
@@ -341,11 +386,17 @@ impl Game {
         }
         let strike = matches!(ms.doc.as_str(), "strike" | "sead" | "dead");
         let esc = ms.doc == "escort";
+        let hold_zone = ms.doc == "hold";
+        let fleet = ms.doc == "fleet";
         let mut cx = ms.x;
         let mut cz = ms.z;
         let mut r = f64::from(ms.r) / 1000.0 * if esc && fly { 2.0 } else { 1.0 };
-        if ms.doc == "dead" {
+        if ms.doc == "dead" || fleet {
             r = 1e6;
+        }
+        if fleet && !jet {
+            let (x, z) = self.overwatch(owner, (hx, hz));
+            (cx, cz, r) = if self.air_risk(owner, (ex, ez), (x, z)) { (hx, hz, 60.0) } else { (x, z, 60.0) };
         }
         if esc {
             let near = self
@@ -379,7 +430,7 @@ impl Game {
             }
             let Some(td) = unit_def(t) else { continue };
             // Strikes plan from buildings ever seen; everything else needs eyes on.
-            let known = if strike && t.kind == EntityKind::Building {
+            let known = if (strike || fleet) && t.kind == EntityKind::Building {
                 self.explored(team, t.x, t.z) && !self.hidden(team, t)
             } else {
                 self.sees(team, t)
@@ -403,12 +454,25 @@ impl Game {
             let armed = !td["w"].is_null();
             let mut v = if truthy(&td["bait"]) {
                 5.0
-            } else if esc {
+            } else if esc || hold_zone {
                 if armed {
                     2.0 + cost / 1000.0
                 } else {
                     0.5
                 }
+            } else if fleet {
+                // Enemy aircraft over us first, then what a base runs on.
+                let v = if super::airborne(t) && armed {
+                    if dist(t.x, t.z, hx, hz) < 90.0 { 7.0 } else { 0.0 }
+                } else if role == "hauler" || role == "builder" {
+                    4.0
+                } else {
+                    self.strike_value(team, t)
+                };
+                if v == 0.0 || self.finished_off(id, t) {
+                    continue;
+                }
+                v
             } else if ms.doc == "hunt" {
                 if td["armor"] == "inf" {
                     continue;
@@ -446,7 +510,11 @@ impl Game {
             };
             if strike {
                 v /= 1.0 + 0.25 * self.cover_at(team, t.x, t.z, fly) as f64;
-            } else if !esc {
+            } else if fleet {
+                if self.air_risk(owner, (ex, ez), (t.x, t.z)) {
+                    continue;
+                }
+            } else if !esc && !hold_zone {
                 let n = self.cover_at(team, t.x, t.z, fly);
                 if n > 1 {
                     continue;
@@ -492,6 +560,21 @@ impl Game {
                 e.path_target = None;
             }
         }
+    }
+
+    /// Others of ours already have enough on the way to kill `t`.
+    fn finished_off(&self, id: EntityId, t: &Entity) -> bool {
+        let owner = self.entities[&id].owner;
+        let coming: i64 = self
+            .entities
+            .values()
+            .filter(|u| u.id != id && u.owner == owner && matches!(u.order, Order::Attack { target } if target == t.id))
+            .map(|u| {
+                let w = u.spec.armed_for(t, 0);
+                i64::from(w.damage) * i64::from(super::damage_multiplier_milli(w.damage_kind, t.spec.class)) / 1000 * i64::from(u.ammo.max(1))
+            })
+            .sum();
+        coming >= i64::from(t.hp)
     }
 
     /// The Hive: every few seconds it launches a micro-drone at a target in sight.

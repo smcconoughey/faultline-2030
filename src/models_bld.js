@@ -1417,3 +1417,5 @@ export function bldModel(def) {
   if (own) own(b, S, def.f); else (ROLE[role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, st);
   m = b.build(); cache.set(def.id, m); return m;
 }
+/* pieces the Rust-only buildings are put together from (units/autonomous.js) */
+export { BB, G };

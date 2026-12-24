@@ -111,6 +111,10 @@ pub(crate) fn barracks_unit(e: &Entity) -> bool {
             .filter_map(|f| f["trains"]["barracks"].as_array())
             .flatten()
             .filter_map(|v| v.as_str().map(String::from))
+            // Humanoids fight from a trench like anyone.
+            .chain(raw["units"].as_object().into_iter().flatten().filter_map(|(id, d)| {
+                d["tags"].as_array()?.iter().any(|t| t == "humanoid").then(|| id.clone())
+            }))
             .collect()
     });
     e.kind == EntityKind::Unit && e.catalog_id.as_deref().is_some_and(|id| ids.contains(id))

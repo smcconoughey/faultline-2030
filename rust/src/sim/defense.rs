@@ -387,7 +387,8 @@ impl Game {
             None,
         )?;
         if let Some(e) = self.entities.get_mut(&id) {
-            let k = (k_milli * 6 / 10).max(300);
+            // Reactors grow module by module and keep running.
+            let k = if def["role"] == "power" { k_milli } else { (k_milli * 6 / 10).max(300) };
             e.hp = (i64::from(e.spec.hp) * k / 1000).max(1) as i32;
         }
         self.events.push(GameEvent::Upgraded {

@@ -190,6 +190,7 @@ fn doctrine_shows_up_across_domains() {
         let opts = catalog.raw()["choices"][f]["opts"].as_array().unwrap();
         let best = opts
             .iter()
+            .filter(|o| o["gen"].is_null()) // one general's own
             .max_by(|a, b| a["bot"].as_f64().partial_cmp(&b["bot"].as_f64()).unwrap())
             .unwrap();
         assert_eq!(best["id"], fav, "{f} bot doctrine");

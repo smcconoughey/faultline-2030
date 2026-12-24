@@ -584,13 +584,8 @@ impl Game {
 
     /// Reinforcement crate: three of the faction's first barracks unit.
     fn crate_reinforce(&mut self, owner: usize, x: i32, z: i32) -> u32 {
-        let catalog = crate::data::GameCatalog::embedded();
-        let f = self.players[owner].faction.key();
-        let Some(uid) = catalog
-            .faction(f)
-            .and_then(|d| d["trains"]["barracks"][0].as_str())
-            .map(str::to_owned)
-        else {
+        let trains = &self.force(owner)["trains"];
+        let Some(uid) = trains["barracks"][0].as_str().or_else(|| trains["factory"][0].as_str()).map(str::to_owned) else {
             return 0;
         };
         let mut n = 0;

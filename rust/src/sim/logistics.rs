@@ -65,12 +65,10 @@ impl Game {
         }
         let (owner, bx, bz) = (b.owner, b.x, b.z);
         let half = (def["size"].as_f64().unwrap_or(5.0) * 1000.0) as i32;
-        let Some(hauler) = self
-            .players
-            .get(owner)
-            .and_then(|p| catalog.faction(p.faction.key()))
-            .and_then(|f| f["hauler"].as_str())
-            .map(str::to_owned)
+        if owner >= self.players.len() {
+            return;
+        }
+        let Some(hauler) = self.force(owner)["hauler"].as_str().map(str::to_owned)
         else {
             return;
         };
