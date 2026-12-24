@@ -772,9 +772,21 @@ impl Base {
                 let [street, along, side] = way[(iz - r.z0) * wide + ix - r.x0];
                 let t = &mut px[iz * size + ix];
                 let (was, kind) = (unhalf(t[2]), unhalf(t[3]));
-                // The map's own street stays on top, but for the stretch where it peters out.
-                if was > -0.1 && (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
-                    continue;
+                // The map's own street stays on top, but for the stretch where it peters out
+                // and the mouth of a drive; in town it keeps its pavement too. The yard thins
+                // out before it gets there.
+                let mut e = e;
+                if (0.0..2.5).contains(&kind) && unhalf(t[1]) > -0.15 {
+                    let kerb = if crate::dressing::splat(w, x, z)[3] > 0.45 { 2.7 } else { 0.1 };
+                    let keep = match street {
+                        s if dirt || s < -0.3 => -kerb,
+                        s if s < 0.25 => -0.1,
+                        _ => 1.0,
+                    };
+                    if was > keep {
+                        continue;
+                    }
+                    e = e.min(-was - kerb - 0.7);
                 }
                 let paved = if self.dirt { -9.0 } else { street };
                 let yard = [half_float(paved), turn, half_float(if dirt { e } else { e.max(street) }.max(-9.0)), laid];
