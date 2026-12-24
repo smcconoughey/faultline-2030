@@ -159,6 +159,16 @@ pub fn show(m: &mut Match, k: usize) {
                     eprintln!("FL_HUD: no {arg}");
                 }
             }
+            // One of those by the middle of the picture: `put:c_apache,-8,4`.
+            "put" => {
+                let mut f = arg.split(',');
+                let unit = f.next().unwrap_or("").to_owned();
+                let mut by = || f.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let (x, z) = (((m.cam.x + by()) * 1000.0) as i32, ((m.cam.z + by()) * 1000.0) as i32);
+                if let Err(e) = m.src.game_mut().command(me, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z }) {
+                    eprintln!("FL_HUD: {arg}: {e:?}");
+                }
+            }
             // One of your buildings part done with a builder at it, sold, or shot down.
             "part" | "sell" | "raze" => {
                 let (role, pct) = arg.split_once(',').unwrap_or((arg, "60"));

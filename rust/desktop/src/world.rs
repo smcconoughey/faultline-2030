@@ -1379,7 +1379,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         if let Some(k) = work {
             let plan = m.world.plans.entry(mi).or_insert_with(|| crate::scaffold::Plan::of(models, mi));
             crate::scaffold::rising(&mut inst, y, plan.reached(k));
-            plan.draw(models, &base, mats.neutral(), k, &mut draws);
+            plan.draw(models, &base, view3d::Inst { team: inst.team, ..mats.neutral() }, k, &mut units);
             if !fogged || g.sees(team, e) {
                 if dark {
                     floods.extend(plan.flood(&base, k, &mut m.world.fx));

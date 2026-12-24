@@ -55,8 +55,10 @@ pub fn add_models(out: &mut Models) {
         m.quad(a, b, c, d, 0xd6d8d0, 235, 0);
         m.quad(d, c, b, a, 0xb9bcb4, 235, 0);
     }
+    // Dyed in the owner's colour, so a bare shell still says whose it is.
     for v in &mut m.v[from..] {
         v.uv[0] = u16::MAX;
+        v.mat[0] = 150;
     }
     m.into_model(out, WALK);
 }
@@ -137,17 +139,24 @@ impl Plan {
                     }
                 }
             }
-            // A lone mast needs none.
+            // A lone mast needs none, nor does what a man can reach.
             if tops.len() < 5 {
                 continue;
             }
             let mut b = Block { x: (f32::MAX, f32::MIN), z: (f32::MAX, f32::MIN), top: share(tops, 0.75) };
+            if b.top < 1.9 {
+                continue;
+            }
             for p in pts.iter().filter(|p| p.y > low && own[cell(p)]) {
                 b.x = (b.x.0.min(p.x), b.x.1.max(p.x));
                 b.z = (b.z.0.min(p.z), b.z.1.max(p.z));
             }
             blocks.push(b);
         }
+        // Small things beside the main mass go up without.
+        let floor = |b: &Block| (b.x.1 - b.x.0) * (b.z.1 - b.z.0);
+        let most = blocks.iter().map(floor).fold(0.0, f32::max);
+        blocks.retain(|b| floor(b) > most * 0.2);
         // Scaffolds that would stand in each other are one.
         let reach = 2.0 * (GAP + BAY.z);
         while let Some((i, j)) = (0..blocks.len()).flat_map(|i| (0..i).map(move |j| (i, j))).find(|&(i, j)| {
@@ -172,8 +181,7 @@ impl Plan {
         0.2 + walls + ((k - 0.88) / 0.12).max(0.0) * (self.top - self.mass + 2.0)
     }
 
-    /// Draw the scaffold of a site at `base`; its parts for a building that
-    /// has `up` metres done and a share `k` of the work.
+    /// Draw the scaffold of a site at `base` with a share `k` of the work done.
     pub fn draw(&self, m: &Models, base: &Mat4, inst: Inst, k: f32, out: &mut Vec<Draw>) {
         let (Some(frame), Some(walk)) = (m.get(FRAME), m.get(WALK)) else { return };
         let (frame, walk) = (m.list[frame].first, m.list[walk].first);
@@ -182,7 +190,8 @@ impl Plan {
             let mut i = inst;
             i.team[3] = 1e4;
             i.tint = [1.0, 1.0, 1.0, PROP];
-            i.dust[3] = 0.0;
+            // Poles too thin to hide anyone: no outlines behind them (fs_xray).
+            i.dust[3] = -3.0;
             i.m = (*base * w).to_cols_array_2d();
             out.push(Draw { part, inst: i });
         };
@@ -225,11 +234,13 @@ impl Plan {
         let up = self.reached(k).min(b.top);
         let post = b.top + 1.2;
         for (x, z) in [(b.x.0, b.z.1), (b.x.1, b.z.0)] {
-            fx.dot(base.transform_point3(Vec3::new(x, post, z)), [1.5 * on, 1.35 * on, 1.05 * on], 0.8);
+            let p = base.transform_point3(Vec3::new(x, post, z));
+            fx.dot(p, [0.9 * on, 0.8 * on, 0.6 * on], 0.4);
+            fx.dot(p, [0.11 * on, 0.1 * on, 0.075 * on], 2.6);
         }
         let mid = base.transform_point3(Vec3::new((b.x.0 + b.x.1) * 0.5, up + 3.2, (b.z.0 + b.z.1) * 0.5));
         let r = 8.0 + (b.x.1 - b.x.0).max(b.z.1 - b.z.0) * 0.6;
-        let much = 6.5 * on;
+        let much = 4.0 * on;
         (on > 0.0).then_some(([mid.x, mid.y, mid.z, r], [much, much * 0.9, much * 0.7, much]))
     }
 

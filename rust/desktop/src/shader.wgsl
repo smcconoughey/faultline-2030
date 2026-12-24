@@ -799,7 +799,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let w = max(length(fwidth(q)), 1e-4);
     let d = (0.5 - abs(fract(q / 1.5) - 0.5)) * 1.5;
     let joint = 1.0 - smoothstep(0.02, 0.06 + w, min(d.x, d.y));
-    c = vec3(0.50, 0.475, 0.43) * (0.9 + 0.2 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
+    c = vec3(0.41, 0.39, 0.355) * (0.86 + 0.28 * wr) * (1.0 - 0.4 * joint * smoothstep(0.5, 0.12, w));
     return vec4(c, 1.0);
   }
   let px = length(vec2(dpdx(i.w.y), dpdy(i.w.y)));
@@ -808,7 +808,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   c *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.06 + px, pour)) * smoothstep(0.3, 0.08, px);
   let kerb = 1.0 - smoothstep(0.1, 0.18 + px, under);
   c = mix(c, vec3(0.66, 0.63, 0.57), kerb);
-  return vec4(c, 1.0 - smoothstep(0.7, 1.9, under));
+  return vec4(c, 1.0 - smoothstep(0.35, 1.2, under));
 }
 
 @fragment fn fs_model(i: MV) -> ModelOut {
