@@ -130,6 +130,8 @@ Each nation is a different answer to the same sentence.
 
 **Joining.** Paste the host's invite and press Join, or click a game found on your network. Press Watch instead to observe: no seat, the whole map revealed.
 
+**Your name.** Set it on the Multiplayer screen, or click your name in the lobby and type a new one. Everyone in the lobby sees the change.
+
 **During a match.** Multiplayer matches cannot be paused. If a player drops, the match waits for them to reconnect; if they do not come back, a computer player takes over their seat.
 
 **Replays.** Every match you play or watch is saved when it ends or you leave it. Open Replays from the main menu to watch one again from any player's view.
