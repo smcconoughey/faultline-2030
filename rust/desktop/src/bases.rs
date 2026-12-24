@@ -80,6 +80,8 @@ struct Base {
     /// Whose front each street comes from.
     from: Vec<(f32, f32)>,
     trunk: Vec<[f32; 2]>,
+    /// The map's other roads into the yard, brought up to the base's own.
+    spurs: Vec<Vec<[f32; 2]>>,
     /// Where a drive runs out onto a track or open ground.
     ends: Vec<[f32; 2]>,
     /// The yard in the frame of the first building: metres in from its edge,
@@ -196,7 +198,7 @@ impl Plan {
             Some(k) => k,
             None => {
                 let (sn, c) = s.yaw.sin_cos();
-                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), ends: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
+                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), spurs: Vec::new(), ends: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
                 self.bases.len() - 1
             }
         };
@@ -238,6 +240,10 @@ impl Plan {
                 self.bases[k].from.push((s.x, s.z));
             }
         }
+        self.bases[k].spurs.clear();
+        if s.owner < OIL {
+            self.bases[k].spurs = self.spurs(k, w);
+        }
         let b = &self.bases[k];
         let meets = |n: usize, p: [f32; 2]| b.ways().enumerate().any(|(i, r)| i != n && r.windows(2).any(|s| seg(p[0], p[1], s[0], s[1]) < 2.5));
         let ends = b.ways().enumerate().filter_map(|(n, r)| r.last().map(|p| (n, *p))).filter(|&(n, p)| !meets(n, p) && !self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(p[0], p[1]) > -1.5 && !w.starts.iter().any(|q| (q.0 - p[0]).hypot(q.1 - p[1]) < crate::land::YARD + 8.0))).map(|e| e.1).collect();
@@ -253,6 +259,56 @@ impl Plan {
             grow(p[0], p[1], HALF + FADE);
         }
         Some(a)
+    }
+
+    /// The map's asphalt thins out before a starting base (land.rs). Roads the way
+    /// out does not take are followed in from there, on their old bed, to the
+    /// first street of the base, or they would stop in the grass.
+    fn spurs(&self, k: usize, w: &World) -> Vec<Vec<[f32; 2]>> {
+        let b = &self.bases[k];
+        let gap = |p: [f32; 2], q: (f32, f32)| (p[0] - q.0).hypot(p[1] - q.1);
+        let cut = crate::land::YARD + 16.0;
+        let Some(&home) = w.starts.iter().find(|q| gap([b.at.0, b.at.1], **q) < crate::land::YARD) else { return Vec::new() };
+        let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
+        for r in self.roads.iter().filter(|r| r.kind > 0.0 && r.kind < 1.5) {
+            let mut line: Vec<[f32; 2]> = Vec::new();
+            for p in r.pts.windows(2) {
+                let n = (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]).ceil().max(1.0);
+                line.extend((0..n as i32).map(|i| i as f32 / n).map(|t| [p[0][0] + (p[1][0] - p[0][0]) * t, p[0][1] + (p[1][1] - p[0][1]) * t]));
+            }
+            line.extend(r.pts.last());
+            for _ in 0..2 {
+                line.reverse();
+                for i in (1..line.len()).filter(|&i| gap(line[i - 1], home) >= cut && gap(line[i], home) < cut) {
+                    let ways = || b.ways().chain(&out).flat_map(|r| r.windows(2));
+                    let near = |p: [f32; 2]| ways().map(|s| nearest(p, s[0], s[1])).min_by(|a, c| gap(p, (a[0], a[1])).total_cmp(&gap(p, (c[0], c[1]))));
+                    let inside = line[i - 1..].iter().take_while(|p| gap(**p, home) < cut + 1.5);
+                    // As far as it comes closest to a street, and on to that; it
+                    // turns off sooner where something stands on the old bed.
+                    let mut turns: Vec<(usize, [f32; 2], f32)> = Vec::new();
+                    for (n, &p) in inside.enumerate() {
+                        let Some(q) = near(p) else { break };
+                        let d = gap(p, (q[0], q[1]));
+                        turns.push((n, q, d));
+                        if d < 2.5 {
+                            break;
+                        }
+                    }
+                    turns.sort_by(|a, c| a.2.total_cmp(&c.2));
+                    let way = turns.iter().filter(|t| t.2 < 28.0).map(|&(n, q, _)| {
+                        let mut path: Vec<[f32; 2]> = line[(i - 1).saturating_sub(4)..i + n].iter().step_by(4).copied().collect();
+                        path.push(q);
+                        // Like every way it runs from the base outward.
+                        path.reverse();
+                        eased(&path)
+                    });
+                    if let Some(path) = way.into_iter().find(|p| !b.built_on(p, (f32::MAX, 0.0))) {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Whether a street no longer leads anywhere, or has been built across.
@@ -509,7 +565,7 @@ fn stores(cover: Cover, tan: bool, h: f32) -> &'static str {
 
 impl Base {
     fn ways(&self) -> impl Iterator<Item = &Vec<[f32; 2]>> {
-        self.roads.iter().chain(std::iter::once(&self.trunk))
+        self.roads.iter().chain(std::iter::once(&self.trunk)).chain(&self.spurs)
     }
 
     /// Whether anything but the building at `own` stands on a path.
