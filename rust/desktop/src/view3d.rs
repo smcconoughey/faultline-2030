@@ -1146,13 +1146,26 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Height of the drawn terrain: the map grid, eased down to the rim at the edge.
-pub fn edge_height(w: &World) -> f32 {
-    if w.sea {
-        -4.0
-    } else {
-        1.5
-    }
+/// Height of the flat ground far past the border.
+pub fn far_height(w: &World) -> f32 {
+    if w.sea { -4.0 } else { 1.5 }
+}
+
+/// Height the drawn ground meets the border of a land map at, nearest to
+/// (x, z): the map's own, in even runs between posts eight metres apart, as
+/// the ground past it (land.rs) is laid out.
+pub fn edge_height(w: &World, x: f32, z: f32) -> f32 {
+    let half = w.half;
+    let across = x.abs() > z.abs();
+    let (side, along) = if across { (x, z) } else { (z, x) };
+    let side = half.copysign(side);
+    let u = (along.clamp(-half, half) + half) / 8.0;
+    let post = |k: f32| {
+        let t = (k * 8.0 - half).min(half);
+        let h = if across { w.height(side, t) } else { w.height(t, side) };
+        h.clamp(0.6, 4.5)
+    };
+    post(u.floor()) + (post(u.floor() + 1.0) - post(u.floor())) * u.fract()
 }
 
 /// Material for civilian buildings: concrete projected over the whole model,
@@ -1417,21 +1430,23 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
     (out, meta, trees)
 }
 
-/// Heights as drawn: the grid `src` (v x v), eased down to the rim height
-/// over the outermost cells.
+/// Heights as drawn: the grid `src` (v x v), eased into the height of the
+/// border over the outermost cells.
 fn eased_heights(w: &World, src: &[f32]) -> Vec<f32> {
     let (n, v) = (w.n, w.v);
     // By the sea the land past the border takes its height from here (land.rs).
     if w.sea {
         return src.to_vec();
     }
-    let edge = edge_height(w);
-    let mut hts = vec![0f32; v * v];
+    let mut hts = src.to_vec();
     for iz in 0..v {
         for ix in 0..v {
-            let e = ix.min(iz).min(n - ix).min(n - iz) as f32;
-            let h = src[iz * v + ix];
-            hts[iz * v + ix] = edge + (h - edge) * sstep(0.0, 3.0, e);
+            let e = ix.min(iz).min(n - ix).min(n - iz);
+            if e < 3 {
+                let edge = edge_height(w, ix as f32 * 2.0 - w.half, iz as f32 * 2.0 - w.half);
+                let h = &mut hts[iz * v + ix];
+                *h = edge + (*h - edge) * sstep(0.0, 3.0, e as f32);
+            }
         }
     }
     hts
