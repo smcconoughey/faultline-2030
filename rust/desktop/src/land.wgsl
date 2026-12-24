@@ -509,11 +509,13 @@ fn mirrored(i: TV) -> vec4<f32> {
   let px = max(abs(dlx) + abs(dly), 0.01);
   let aa = clamp(px, 0.02, 0.6);
   let town = smoothstep(0.35, 0.6, pave);
+  // Where asphalt gives way to a base's dirt drive (bases.rs) both lie here.
+  let worn = rd.w < 0.0 && rd.y < 0.0;
   if (built && e0 > -4.2 && rd.w < 0.0) {
     // Dirt track: two ruts, a crown between them, soft edges.
     let k = clamp(-rd.w, 0.0, 1.0);
     let q = lay(1, p, gx.xz, gy.xz, near);
-    let body = smoothstep(-0.9, 0.9, e0 + (na.b - 0.5) * 0.4) * k;
+    let body = smoothstep(-0.9, 0.9, select(e0, 1.9 - lat, worn) + (na.b - 0.5) * 0.4) * k;
     let rut = smoothstep(0.7, 0.1, abs(lat - 0.95));
     let crown = smoothstep(0.6, 0.1, lat);
     // Trodden earth in green country is grey-brown, not ochre.
@@ -591,7 +593,12 @@ fn mirrored(i: TV) -> vec4<f32> {
     yard = all;
     drive = way;
   }
-  if (built && e0 > -4.2 && rd.w >= 0.0) {
+  var tar = rd.w >= 0.0;
+  if (worn) {
+    let y = textureGather(1, t_land, s_clamp, luv, 1);
+    tar = max(max(y.x, y.y), max(y.z, y.w)) <= 0.0;
+  }
+  if (built && e0 > -4.2 && tar) {
     // A trodden shoulder, and a shallow ditch where nothing is built.
     let q = lay(4, p, gx.xz, gy.xz, near);
     // Less than 1 where the road is running out.
@@ -695,7 +702,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     let t = g.eye.w;
     let ca = textureSampleLevel(t_noise, s_rep, p * 0.045 + vec2(t * 0.011, t * 0.007), 0.0).r;
     let cb = textureSampleLevel(t_noise, s_rep, p * 0.052 - vec2(t * 0.009, -t * 0.012), 0.0).g;
-    col += col * pow(1.0 - abs(ca - cb), 10.0) * 0.9 * smoothstep(0.04, -0.5, wp.y) * smoothstep(-1.9, -0.7, wp.y);
+    col += col * pow(1.0 - abs(ca - cb), 10.0) * mix(0.45, 0.2, smoothstep(50.0, 130.0, dist)) * smoothstep(0.04, -0.5, wp.y) * smoothstep(-1.9, -0.7, wp.y);
   }
   // Wind ripples in snow and sand, close to.
   let open = (1.0 - rocky) * (1.0 - on_road) * (1.0 - pave) * smoothstep(0.3, 0.7, wp.y);

@@ -747,7 +747,7 @@ impl Base {
     /// is laid with; outside, a road like any other of the map's.
     fn paint(&self, px: &mut [[u16; 4]], yards: &mut [[u16; 4]], size: usize, ld: f32, ts: f32, r: Rect, w: &World) {
         let wide = r.x1 - r.x0;
-        let mut way = vec![[-9.0f32, 0.0, 0.0]; wide * (r.z1 - r.z0)];
+        let mut way = vec![[-9.0f32, 0.0]; wide * (r.z1 - r.z0)];
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
         let at = |i: usize| (i as f32 + 0.5) * ts - ld;
         let dirt = self.dirt || self.cover == Cover::Earth;
@@ -789,7 +789,6 @@ impl Base {
         }
         let ways: Vec<&Vec<[f32; 2]>> = if dirt { own.iter().collect() } else { self.ways().collect() };
         for pts in ways {
-            let mut run = 0.0;
             for s in pts.windows(2) {
                 let ([ax, az], [bx, bz]) = (s[0], s[1]);
                 let (dx, dz) = (bx - ax, bz - az);
@@ -808,11 +807,10 @@ impl Base {
                         let e = half - ox.hypot(oz) - out * out * 3.4;
                         let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
                         if e > k[0] {
-                            *k = [e, run + len * t, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
+                            *k = [e, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
                         }
                     }
                 }
-                run += len;
             }
         }
         let laid = match self.cover {
@@ -828,13 +826,13 @@ impl Base {
                     continue;
                 }
                 let e = self.edge(x, z);
-                let [street, along, side] = way[(iz - r.z0) * wide + ix - r.x0];
+                let [street, side] = way[(iz - r.z0) * wide + ix - r.x0];
                 // A good way past what shows, so that nothing it is mixed with does.
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
                 if whole > -FADE - 3.0 {
-                    // Streets run on from one yard into the next.
-                    // Out of a yard of earth they soon turn to ruts.
+                    // Streets run on from one yard into the next; out of a yard
+                    // of earth they soon turn to ruts.
                     let paved = if dirt { street - 4.5 * ease(0.0, -5.0, e) } else { street };
                     if !self.dirt && paved > unhalf(y[0]) {
                         y[0] = half_float(paved);
@@ -851,17 +849,24 @@ impl Base {
                 let t = &mut px[iz * size + ix];
                 let [lat, gone, was, kind] = t.map(unhalf);
                 let map = track(*t);
+                // Asphalt on its way out keeps its own numbers and gets the
+                // ruts on top, so the one runs out into the other.
+                if kind >= 0.0 && gone < -0.35 && was > -FADE {
+                    let far = on.iter().map(|s| seg(x, z, s[0], s[1])).fold(half - street, f32::min);
+                    t[3] = half_float(-0.95 * ease(6.0, 4.0, far) * ease(-0.35, -0.85, gone));
+                    if map >= street || gone > -0.7 {
+                        continue;
+                    }
+                }
                 let far = if map > street.max(-FADE) { on.iter().map(|s| seg(x, z, s[0], s[1])).fold(half - street, f32::min) } else { 99.0 };
                 if far < 6.0 {
-                    let k = 0.95 * ease(6.0, 4.0, far) * if kind < 0.0 { 1.0 } else { ease(-0.85, -1.0, gone) };
-                    *t = [lat, gone, map, -k.max(-kind).max(0.001)].map(half_float);
+                    *t = [lat, -1.0, map, -(0.95 * ease(6.0, 4.0, far)).max(-kind).max(0.001)].map(half_float);
                 } else if street > e && street > -FADE {
                     let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
-                    let shy = if kind < 0.0 || gone < -0.85 { 1.0 } else { ease(-2.2, -3.8, was) };
+                    let shy = if kind < 0.0 { 1.0 } else { ease(-2.2, -3.8, was).max(ease(-0.7, -1.0, gone)) };
                     let k = 0.95 * ease(0.0, 11.0, left) * shy;
                     if k > 0.001 {
-                        let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
-                        *t = [(half - street) * side, if gone < 0.0 { gone } else { fold }, street, -k].map(half_float);
+                        *t = [(half - street) * side, -1.0, street, -k].map(half_float);
                     }
                 }
             }
