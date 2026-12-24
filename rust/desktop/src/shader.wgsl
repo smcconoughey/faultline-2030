@@ -41,6 +41,8 @@ struct G {
   grass_cfg: vec4<f32>, // x: origin_x, y: origin_z, z: step, w: enabled (0/1)
   fine: vec4<f32>,     // x: scene size / window size, to pick texture detail for the window
   bank: vec4<f32>,     // sea fog: middle x, z and half sizes (0 none)
+  light_at: vec4<f32>, // which lights reach where: corner x, z, cells to the metre
+  light_in: array<vec4<u32>, 64>,
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -244,10 +246,20 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   return e * k * (diff / PI * max(dot(n, l) * 0.8 + 0.2, 0.0) + f0 * min(a * a / (PI * dd * dd), 6.0) * 0.16);
 }
 
+// The lights that reach a place, a bit for each (cull.rs).
+fn lights_at(p: vec2<f32>) -> u32 {
+  let c = (p - g.light_at.xy) * g.light_at.z;
+  if (min(c.x, c.y) < 0.0 || max(c.x, c.y) >= 16.0) {
+    return 0u;
+  }
+  let k = u32(c.y) * 16u + u32(c.x);
+  return g.light_in[k / 4u][k % 4u];
+}
+
 fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, rough: f32, metal: f32) -> vec3<f32> {
-  let cnt = min(u32(g.light_n.x), 32u);
+  var left = lights_at(wp.xz);
   let lamps = lamp_light(wp, n, v, albedo * (1.0 - metal), mix(vec3(0.04), albedo, metal), rough);
-  if (cnt == 0u) {
+  if (left == 0u) {
     return lamps;
   }
   let diff = albedo * (1.0 - metal);
@@ -256,7 +268,9 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
   let a2 = a * a;
   let ndv = max(dot(n, v), 1e-3);
   var acc = vec3(0.0);
-  for (var k = 0u; k < cnt; k++) {
+  while (left != 0u) {
+    let k = firstTrailingBit(left);
+    left &= left - 1u;
     let lp = g.lights[k];
     let to_l = lp.xyz - wp;
     let d2 = dot(to_l, to_l);

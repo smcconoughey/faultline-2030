@@ -257,6 +257,9 @@ struct Globals {
     fine: [f32; 4],
     /// Sea fog: middle (x, z) and half sizes.
     bank: [f32; 4],
+    /// Which lights reach where (`cull::light_cells`).
+    light_at: [f32; 4],
+    light_in: [[u32; 4]; cull::CELLS * cull::CELLS / 4],
 }
 
 #[repr(C)]
@@ -1971,6 +1974,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         grass_cfg: [0.0, 0.0, 0.85, 0.0],
         fine: [1.0, look.night, 0.0, 0.0],
         bank: look.bank,
+        light_at: [0.0; 4],
+        light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let lawn = crate::lawn::Lawn::new(half, &hd, sv, &paint);
@@ -2585,6 +2590,7 @@ impl CallbackTrait for Frame {
             let fow = &res.fow.as_ref().expect("made above").3;
             let map = build_map(device, queue, res, &self.map_id, self.world.clone(), fow, self.ground.as_deref());
             res.map = Some(map);
+            res.post.loaded();
             res.far_drawn = false;
             res.lists.patches_was.clear();
             res.tufts.thick.clear();
@@ -2778,6 +2784,7 @@ impl CallbackTrait for Frame {
                 ln += 1;
             }
         }
+        (gl.light_at, gl.light_in) = cull::light_cells(&gl.lights[..ln]);
         gl.light_n = [ln as f32, size[0] as f32, size[1] as f32, self.camera.distance];
         gl.grass_cfg = [c.x, c.z, 1.00, if grass_on { 1.0 } else { 0.0 }];
         // Textures are picked for the window's sharpness, which the upscaler restores.
