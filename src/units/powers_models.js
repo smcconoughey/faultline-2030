@@ -53,6 +53,16 @@ function prop(b, name, x, y, z, R, n, c, col, sp, h = 1) {
   b.part('body');
 }
 
+/* belly flat, back ridged, nose along +Z at z0; cool while it still sits on its booster */
+function wedge(b, z0 = 0, cool = 0) {
+  const G = paint(0x8e9499, .12, .6), D = paint(0x4a4e52, .2, .6), L = paint(0x6f757a, .15, .6), P = [[2.9, .03, .05], [2.3, .16, .16], [1.2, .42, .36], [-.2, .74, .56], [-1.5, 1.0, .68], [-2.2, 1.1, .66]];
+  const row = (w, h) => [[-w, 0], [w, 0], [w * .98, h * .12], [w * .42, h * .82], [w * .14, h], [-w * .14, h], [-w * .42, h * .82], [-w * .98, h * .12]];
+  b.loft(P.map(([z, w, h]) => ({ at: z + z0, pts: row(w, h) })), 0, 0, 0, G, { crease: .35 });
+  b.loft(P.map(([z, w]) => ({ at: z + z0, pts: [[-w * 1.03, -.05], [w * 1.03, -.05], [w * 1.03, .04], [-w * 1.03, .04]] })), 0, 0, 0, D, { crease: .4 });
+  b.sym(s => fin(b, [{ y: .4, x: s * .62, z: z0 - 1.25, c: 1.0, t: .09 }, { y: 1.15, x: s * .92, z: z0 - 1.85, c: .45, t: .07 }], L)); b.box(1.5, .4, .05, 0, .3, z0 - 2.21, 'k'); b.box(.5, .02, .9, 0, .66, z0 - 1.2, D, { bevel: 0 });
+  if (!cool) for (const [z, w, h, c, g] of [[2.86, .05, .07, 0xffe2b0, 1], [2.68, .1, .1, 0xffa050, .8], [2.46, .15, .14, 0xc8501e, .55]]) b.box(w * 2, h, .22, 0, h * .45, z0 + z, [c, 0, 0, 0, g, .4], { bevel: .02 });
+}
+
 export const POWERS = {
   /* B-52H: long slab-sided body, huge swept wing bowed up at the tips, eight engines in pairs, tall fin */
   b52: [.5, b => {
@@ -305,12 +315,12 @@ export const POWERS = {
   kn25: [.8, b => { const G = paint(0x5f6644), D = paint(0x41472f); shell(b, [[.001, 4.1], [.05, 3.95], [.22, 3.0], [.3, 2.3], [.3, -4.0], [.001, -4.0]], G, 16); cap(b, [[.001, 4.11], [.05, 3.95], [.15, 3.4]], paint(0xa03a2c)); ring(b, 2.0, .302, 0xd6d6cc, .08); ring(b, -.6, .302, 0x33392c, .05); cross(b, 2.4, .36, .26, .62, .5, D); for (let i = 0; i < 6; i++) plate(b, i * TAU / 6, [[.28, -3.2], [.78, -3.5], [.78, -3.95], [.28, -3.95]], D); b.cyl(.22, .05, 0, 0, -4.02, HOT, { rx: HP, seg: 12 }); }],
   /* Dongfeng: heavy manoeuvring warhead with its own fins, still on the last stage */
   dongfeng: [.95, b => { const G = paint(0x4f6148), W = paint(0xd2d4cc), D = paint(0x33402f); shell(b, [[.42, .9], [.6, .3], [.62, -.1], [.62, -3.0], [.5, -3.4], [.001, -3.4]], G, 20); shell(b, [[.001, 3.9], [.07, 3.6], [.3, 2.3], [.46, 1.2], [.46, .85]], W, 18); cap(b, [[.001, 3.92], [.07, 3.6], [.16, 3.1]], paint(0x2a2d2a)); cross(b, .9, .7, .42, .82, .5, D); ring(b, -.4, .622, 0xd2d4cc, .12); ring(b, -2.4, .622, 0xa03a2c, .1); cross(b, -3.35, .7, .55, 1.05, .5, D); b.cyl(.38, .05, 0, 0, -3.42, HOT, { rx: HP, seg: 14 }); }],
-  /* DF-17 glide vehicle: flat-bellied wedge, sharp edges glowing, two small fins */
-  glider: [1.05, b => {
-    const G = paint(0x2f2d2c, .3, .5), E = glow(0xff7a34), P = [[2.7, .02, .02, .0], [1.6, .5, .3, .05], [.2, 1.0, .5, .08], [-1.2, 1.5, .62, .1], [-2.2, 1.9, .6, .1]];
-    b.loft(P.map(([z, w, h, k]) => ({ at: z, pts: [[-w, 0], [w, 0], [w * .55, h * .62], [w * .16, h], [-w * .16, h], [-w * .55, h * .62]] })), 0, 0, 0, G, { crease: .5 }); b.loft(P.map(([z, w]) => ({ at: z, pts: [[-w * .92, -.03], [w * .92, -.03], [w * .92, .01], [-w * .92, .01]] })), 0, 0, 0, E, { crease: .4 });
-    b.sym(s => { b.tube([[0, .02, 2.72], [s * .5, .02, 1.6], [s * 1.0, .02, .2], [s * 1.5, .02, -1.2], [s * 1.9, .02, -2.2]], .055, E, { seg: 5, tension: .05 }); fin(b, [{ y: .3, x: s * 1.0, z: -1.3, c: .95, t: .09 }, { y: 1.05, x: s * 1.3, z: -1.75, c: .45, t: .09 }], paint(0x4a4644, .3)); }); b.sph(.09, 0, .02, 2.7, E, { seg: 8 }); b.box(1.6, .3, .05, 0, .28, -2.22, 'k');
-  }],
+  /* DF-17 glide vehicle: a grey wedge with a ridged back, dark edges, the nose glowing hot */
+  glider: [1.05, b => wedge(b)],
+  /* the whole missile, as it leaves the launcher: the glider on its booster */
+  df17: [.5, b => { const G = paint(0x33564c), D = paint(0x23302c); wedge(b, 6.6, 1); shell(b, [[.5, 4.6], [.62, 4.2], [.62, -5.6], [.56, -5.9], [.001, -5.9]], G, 18); ring(b, 4.0, .622, 0xd2d4cc, .1); ring(b, -.6, .622, 0x23302c, .08); cross(b, -5.75, .7, .55, 1.0, .5, D); b.cyl(.44, .05, 0, 0, -5.92, HOT, { rx: HP, seg: 14 }); }],
+  /* the Oreshnik missile: two fat stages under a blunt cone */
+  oreshnik: [.5, b => { const G = paint(0x4d5744), D = paint(0x2f352b); shell(b, [[.001, 7.2], [.3, 6.9], [.62, 5.8], [.78, 4.6], [.8, 4.3], [.8, -1.2], [.9, -1.6], [.9, -7.2], [.001, -7.2]], G, 20); cap(b, [[.001, 7.22], [.3, 6.9], [.5, 6.25]], D); ring(b, 4.2, .802, 0xd2d4cc, .1); ring(b, -1.4, .88, 0x2f352b, .22); ring(b, -6.6, .902, 0x2f352b, .12); b.cyl(.6, .05, 0, 0, -7.22, HOT, { rx: HP, seg: 14 }); }],
   /* Oreshnik warhead: slim cone, white hot at the tip, dark at the skirt */
   warhead: [1, b => { shell(b, [[.001, 1.5], [.05, 1.3], [.34, -.9], [.36, -1.1], [.001, -1.1]], paint(0x26221f, .3), 14); const at = z => z > 1.3 ? .05 + (1.52 - z) * .1 : .05 + (1.3 - z) * .1318; cap(b, [[.001, 1.52], [.055, 1.3], [at(.95), .95]], glow(0xffd9a8)); [[.95, 0xffa860, .95], [.6, 0xf47a35, .8], [.25, 0xc84a1c, .6], [-.1, 0x84301a, .4], [-.45, 0x4a241a, .2]].forEach(([z, c, g]) => lat(b, [[at(z - .35) + .012, z - .35], [at(z) + .012, z]], 0, 0, 0, [c, 0, 0, 0, g, .4], { seg: 14 })); }],
   /* TOS rocket: fat fuel-air nose on a thinner motor */

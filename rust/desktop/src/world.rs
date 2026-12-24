@@ -631,6 +631,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             now: (g.tick as f32 + m.acc * faultline_core::TICKS_PER_SECOND as f32) / faultline_core::TICKS_PER_SECOND as f32,
             dt,
             cam: (m.cam.x, m.cam.z, m.cam.dist),
+            yaw: m.cam.yaw,
             team,
             sees: &|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32),
             ground: &|x, z| ground(g, x, z),
@@ -934,8 +935,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let snow = m.world.dig_cover == Some(crate::weather::Cover::Snow);
         let mut wire = inst;
         match m.world.dig_cover {
-            Some(crate::weather::Cover::Snow) => wire.tint = [0.3, 0.31, 0.33, 0.0],
-            Some(crate::weather::Cover::Sand) => wire.tint = [0.34, 0.3, 0.27, 0.0],
+            Some(crate::weather::Cover::Snow) => wire.tint = [0.2, 0.21, 0.23, 0.0],
+            Some(crate::weather::Cover::Sand) => wire.tint = [0.21, 0.18, 0.16, 0.0],
             _ => {}
         }
         // Not what has gone back into hiding, a mine above all.
@@ -1392,6 +1393,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
+        let lifts = &m.world.strikes.lifts;
         // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
         let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
@@ -1404,6 +1406,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "radar" => Some(Mat4::from_rotation_y(time * if building { 1.4 } else { 2.2 })),
             "doorL" | "doorR" if bay > 0.0 => crate::flights::part(name, bay, time),
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
+            "missile" if building => lifts.part(e.id),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
             "legFL" | "legBR" => Some(Mat4::from_rotation_x(trot(0.0).0 * 0.42 * moving)),
@@ -1417,6 +1420,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let list = if xray || airborne { &mut units } else { &mut draws };
             let from = list.len() - model.parts.len();
             crate::rotor::blur(models, &mut list[from..], spin, false, &mut m.world.fx.now);
+        }
+        if let (Some(y), Some(at)) = (lifts.stood(e.id), model.parts.iter().position(|p| p.name == "missile")) {
+            // The next one is stood up.
+            let at = draws.len() - model.parts.len() + at;
+            draws[at].inst.team[3] = y;
         }
         if let (Some(k), Some(at)) = (pads.stacked(e.id), model.parts.iter().position(|p| p.name == "ship")) {
             // A new ship goes up on the booster, bottom to top.

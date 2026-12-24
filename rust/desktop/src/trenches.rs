@@ -40,7 +40,7 @@ const STAKE: u32 = 0x2e2014;
 const WEAVE: u32 = 0x5a4226;
 const BAG: u32 = 0x8a7c5b;
 const BAG_DARK: u32 = 0x74684b;
-const STEEL: u32 = 0xa6aaa6;
+const STEEL: u32 = 0xbfc3bf;
 const PICKET: u32 = 0x6a5644;
 const NET_A: u32 = 0x262d17;
 const NET_B: u32 = 0x3a361e;
@@ -153,17 +153,17 @@ fn wire(tail: bool) -> Mesh {
         let a = t * turns as f32 * std::f32::consts::TAU;
         // Bunched here, stretched there, sagging between the pickets.
         let loose = (t * std::f32::consts::PI).sin();
-        let r = if tail { 0.28 * (1.0 - 0.8 * t * t) } else { 0.28 + 0.04 * (t * 17.0).sin() * loose };
+        let r = if tail { 0.32 * (1.0 - 0.8 * t * t) } else { 0.32 + 0.045 * (t * 17.0).sin() * loose };
         let x = -1.0 + 2.0 * (t + 0.05 * (t * 12.6).sin() * loose);
         Vec3::new(x + 0.12 * a.sin(), (r * (0.92 + a.cos())).max(0.01), a.sin() * r * 1.15 + 0.07 * (t * 7.0).sin() * loose)
     };
     for k in 0..steps {
-        m.strand(at(k), at(k + 1), 0.016, STEEL);
+        m.strand(at(k), at(k + 1), 0.022, STEEL);
     }
     let (x, lean, tilt) = if tail { (-0.7, 0.2, -0.14) } else { (0.12, -0.13, 0.17) };
     let turn = Mat4::from_translation(Vec3::new(x, -0.1, 0.0)) * Mat4::from_rotation_z(lean) * Mat4::from_rotation_x(tilt);
     let first = m.v.len();
-    m.cube(Vec3::new(0.0, 0.42, 0.0), Vec3::new(0.045, 0.86, 0.045), 0.0, 0.0, PICKET, 190, 30);
+    m.cube(Vec3::new(0.0, 0.42, 0.0), Vec3::new(0.06, 0.88, 0.06), 0.0, 0.0, PICKET, 190, 30);
     for v in &mut m.v[first..] {
         v.pos = turn.transform_point3(Vec3::from(v.pos)).to_array();
     }
