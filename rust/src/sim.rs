@@ -5,6 +5,7 @@ mod aircraft;
 pub use aircraft::airborne;
 mod ai;
 mod waves;
+mod ways;
 mod garrison;
 mod powers;
 pub use powers::{Effect, FireZone, Pending, PowerSlot, Research, Reveal, RANK_XP};
@@ -5645,6 +5646,31 @@ fn find_path(
     target: (i32, i32),
     infantry: bool,
 ) -> Vec<(i32, i32)> {
+    let (a, b) = (terrain.world_cell(start.0, start.1), terrain.world_cell(target.0, target.1));
+    let far = path_heuristic(a, b) > ways::FAR;
+    if !far {
+        let (path, whole) = search_path(terrain, entities, need, start, target, infantry, None);
+        if whole {
+            return path;
+        }
+    }
+    // A long way round water or through a city: let the lie of the land lead.
+    let led = ways::to(terrain, entities, b, infantry)
+        .and_then(|w| w.reaches(a).then(|| search_path(terrain, entities, need, start, target, infantry, Some(&w)).0));
+    led.filter(|p| !p.is_empty()).unwrap_or_else(|| search_path(terrain, entities, need, start, target, infantry, None).0)
+}
+
+/// The search itself, and whether it came to an end: reached the goal, or
+/// looked everywhere it could go.
+fn search_path(
+    terrain: &crate::terrain::TerrainMap,
+    entities: &BuildingGrid,
+    need: i64,
+    start: (i32, i32),
+    target: (i32, i32),
+    infantry: bool,
+    way: Option<&ways::Way>,
+) -> (Vec<(i32, i32)>, bool) {
     let (scx, scz) = terrain.world_cell(start.0, start.1);
     let (tcx, tcz) = terrain.world_cell(target.0, target.1);
     let nearest = |cx: i32, cz: i32, radius: i32| -> Option<(i32, i32)> {
@@ -5675,11 +5701,14 @@ fn find_path(
         None
     };
     let Some(start) = nearest(scx, scz, 8) else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
     let Some(goal) = nearest(tcx, tcz, 14) else {
-        return Vec::new();
+        return (Vec::new(), true);
     };
+    let past = way.map_or(0, |w| w.at(goal));
+    let guess = |c: (i32, i32)| path_heuristic(c, goal).max(way.map_or(0, |w| w.at(c).saturating_sub(past)));
+    let most = if way.is_some() { 90_000 } else { 26_000 };
     let n = terrain.n;
     let count = n * n;
     let index = |x: i32, z: i32| z as usize * n + x as usize;
@@ -5687,9 +5716,9 @@ fn find_path(
     let si = index(start.0, start.1);
     let gi = index(goal.0, goal.1);
     if si == gi {
-        return vec![terrain.cell_center(goal.0, goal.1)];
+        return (vec![terrain.cell_center(goal.0, goal.1)], true);
     }
-    let (cells, found) = PATH_SCRATCH.with(|scratch| {
+    let (cells, found, whole) = PATH_SCRATCH.with(|scratch| {
         let mut sc = scratch.borrow_mut();
         let sc = &mut *sc;
         if sc.costs.len() != count {
@@ -5740,9 +5769,9 @@ fn find_path(
         cost_of(si, stamp, costs);
         costs[si] = 0;
         parent[si] = u32::MAX;
-        open.push(Reverse((path_heuristic(start, goal), si)));
+        open.push(Reverse((guess(start), si)));
         let mut best = si;
-        let mut best_h = path_heuristic(start, goal);
+        let mut best_h = guess(start);
         let dirs = [
             (1, 0),
             (-1, 0),
@@ -5754,6 +5783,7 @@ fn find_path(
             (-1, -1),
         ];
         let mut found = false;
+        let mut whole = true;
         let mut expanded = 0usize;
         while let Some(Reverse((f, current))) = open.pop() {
             if current == gi {
@@ -5763,11 +5793,12 @@ fn find_path(
             let (cx, cz) = coords(current);
             let current_cost = costs[current];
             // Stale heap entry: a cheaper route here was already expanded.
-            if f > current_cost + path_heuristic((cx, cz), goal) {
+            if f > current_cost + guess((cx, cz)) {
                 continue;
             }
             expanded += 1;
-            if expanded > 26_000 {
+            if expanded > most {
+                whole = false;
                 break;
             }
             for (dx, dz) in dirs {
@@ -5794,7 +5825,7 @@ fn find_path(
                 }
                 costs[ni] = next_cost;
                 parent[ni] = current as u32;
-                let h = path_heuristic((nx, nz), goal);
+                let h = guess((nx, nz));
                 if h < best_h {
                     best = ni;
                     best_h = h;
@@ -5813,7 +5844,7 @@ fn find_path(
             cells.push(cursor);
         }
         cells.reverse();
-        (cells, found)
+        (cells, found, whole)
     });
     let mut points: Vec<(i32, i32)> = cells
         .into_iter()
@@ -5832,7 +5863,7 @@ fn find_path(
             }
         }
     }
-    smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry)
+    (smooth_path(terrain, entities, need, start_point(terrain, start), points, infantry), whole)
 }
 
 fn start_point(terrain: &crate::terrain::TerrainMap, cell: (i32, i32)) -> (i32, i32) {

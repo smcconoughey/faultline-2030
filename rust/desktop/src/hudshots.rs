@@ -10,7 +10,8 @@
 //! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`. `bot` leaves the
 //! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
 //! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
-//! 1920x1080 window); `right` without a place clicks where the mouse is.
+//! 1920x1080 window), `free`, `yours`, `theirs` there too but without the mouse, `hurt` at
+//! a damaged building and `foe` at the most enemies in sight; `zoom:<dist>`; `right` without a place clicks where the mouse is.
 use crate::{cat, hud, Ended, Match, Mode};
 use eframe::egui;
 use faultline_core::EntityKind;
@@ -103,9 +104,26 @@ pub fn show(m: &mut Match, k: usize) {
                 }
                 m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
             }
-            "over" => {
+            "zoom" => m.cam.dist = n.first().copied().unwrap_or(m.cam.dist),
+            "hurt" | "foe" => {
                 let g = m.game();
-                let is = |o: &&faultline_core::Objective| match (arg, o.owner) {
+                let seen = |e: &&faultline_core::Entity| g.sees(m.team(), e);
+                let foes: Vec<_> = g.entities.values().filter(|e| e.owner != m.me && e.kind == EntityKind::Unit && e.spec.damage > 0 && !faultline_core::airborne(e)).filter(seen).collect();
+                let by = |x: i32, z: i32| foes.iter().filter(|e| (i64::from(e.x - x)).pow(2) + (i64::from(e.z - z)).pow(2) < 40_000i64.pow(2)).count();
+                let at = if w == "foe" {
+                    foes.iter().max_by_key(|e| by(e.x, e.z)).map(|e| (e.x, e.z))
+                } else {
+                    let worn = |e: &&faultline_core::Entity| e.kind == EntityKind::Building && e.construction.is_none() && e.spec.hp > 400 && e.hp * 20 < e.spec.hp * 13;
+                    g.entities.values().filter(worn).filter(seen).min_by_key(|e| e.hp * 100 / e.spec.hp.max(1)).map(|e| (e.x, e.z))
+                };
+                eprintln!("FL_HUD: {w} at {at:?}");
+                if let Some((x, z)) = at {
+                    look(m, x, z);
+                }
+            }
+            "over" | "free" | "yours" | "theirs" => {
+                let g = m.game();
+                let is = |o: &&faultline_core::Objective| match (if w == "over" { arg } else { w }, o.owner) {
                     ("contested", p) => p == Some(m.me) && g.vp.contested.contains(&o.id),
                     ("free", p) => p.is_none(),
                     ("yours", p) => p == Some(m.me),
@@ -114,7 +132,9 @@ pub fn show(m: &mut Match, k: usize) {
                 let near = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
                 if let Some((x, z)) = g.objectives.iter().filter(is).min_by_key(near).map(|o| (o.x, o.z)) {
                     look(m, x, z);
-                    *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
+                    if w == "over" {
+                        *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
+                    }
                 }
             }
             "mouse" | "click" | "twice" | "right" => {

@@ -98,6 +98,9 @@ pub struct Landing {
     pub squad: Vec<EntityId>,
     /// Whether the craft has left for the enemy shore.
     pub sailed: bool,
+    /// The site it goes to take, when it is not after a base.
+    #[serde(default)]
+    pub site: Option<u32>,
     /// Seconds: when this step began.
     pub since: f64,
 }
@@ -116,6 +119,12 @@ pub struct BotMemory {
     /// Buildings the base had no room for, and when to look again.
     #[serde(default)]
     pub no_room: BTreeMap<String, f64>,
+    /// Whether each site can be reached on foot, and when to look again:
+    /// bridges come down.
+    #[serde(default)]
+    pub on_foot: BTreeMap<u32, bool>,
+    #[serde(default)]
+    pub walks_at: f64,
     pub foe: Option<usize>,
     /// Map units (not milli-units), like the JS reference.
     pub gather: Option<(f64, f64)>,
@@ -937,7 +946,7 @@ impl Game {
             if has("hq") == 0 {
                 want = Some("hq".into());
             } else if uses_power
-                && p.power_use + 1 >= p.power
+                && p.power_use + if sharp && credits > 4000 { 6 } else { 1 } >= p.power
                 && fits("power")
                 && !sites.iter().any(|s| s.role == "power")
             {
@@ -1009,7 +1018,9 @@ impl Game {
             {
                 want = Some("super".into());
             }
-            if want.is_none() && credits > 2500 && a.extra < 10 {
+            // A Hard bot with money to burn adds factories rather than sit on it.
+            let rich = sharp && credits > 7000;
+            if want.is_none() && credits > 2500 && a.extra < if rich { 18 } else { 10 } {
                 let skip = [
                     "ied",
                     "decoy",
@@ -1039,7 +1050,7 @@ impl Game {
                     let extra = if uses_power { "airfield" } else { "tech" };
                     ["factory", "turret", "aa", "barracks", extra]
                         .into_iter()
-                        .filter(|r| has(r) < if matches!(*r, "turret" | "aa") { 6 } else { 3 } && fits(r))
+                        .filter(|r| has(r) < if matches!(*r, "turret" | "aa") { 6 } else if rich && matches!(*r, "factory" | "barracks") { 5 } else { 3 } && fits(r))
                         .filter(|r| !robots || can_build_role(f, r))
                         .map(str::to_owned)
                         .collect()
@@ -1823,9 +1834,17 @@ impl Game {
                 })
                 .collect();
             let refineries = level >= 2 && self.vp.on;
+            let limit = if self.vp.on { 3 } else { 2 };
+            // Nobody waits on the beach for an island: that is the landing
+            // craft's work (naval.rs).
+            if t > a.walks_at {
+                a.walks_at = t + 240.0;
+                a.on_foot = self.bot_walks((milli(base.0), milli(base.1)));
+            }
             let best = self
                 .objectives
                 .iter()
+                .filter(|o| a.on_foot.get(&o.id).is_none_or(|k| *k))
                 .filter(|o| o.kind != ObjectiveKind::Refinery || refineries)
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
@@ -1843,7 +1862,6 @@ impl Game {
                     .iter()
                     .filter(|e| a.stance.get(&e.id) != Some(&Stance::Capture) || e.idle())
                     .min_by(|p, q| dist(p.x, p.z, ox, oz).total_cmp(&dist(q.x, q.z, ox, oz)));
-                let limit = if self.vp.on { 3 } else { 2 };
                 if let Some(unit) = unit {
                     if busy.len() < limit {
                         a.stance.insert(unit.id, Stance::Capture);
