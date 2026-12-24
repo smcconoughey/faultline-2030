@@ -247,6 +247,9 @@ pub struct Stats {
     pub spent: i64,
     /// Army value on the field, sampled every 10 seconds.
     pub hist: Vec<i64>,
+    /// Actions so far, sampled with it.
+    #[serde(default)]
+    pub acts: Vec<u32>,
 }
 
 pub struct Ended {
@@ -412,6 +415,25 @@ impl Match {
     }
     pub fn seconds(&self) -> f64 {
         self.game().tick as f64 / faultline_core::TICKS_PER_SECOND as f64
+    }
+    /// One click or hotkey of mine, for the actions per minute in the report.
+    pub fn acted(&mut self) {
+        // Nothing counts in the lobby, where the game stands at tick 0.
+        if self.spectate || self.quiet || self.ended.is_some() || self.game().tick == 0 {
+            return;
+        }
+        let me = self.me;
+        match &mut self.src {
+            Source::Local(g) => g.players[me].inputs += 1,
+            Source::Client(c) => c.game.players[me].inputs += 1,
+            Source::Host(h) => h.lock().host.game.players[me].inputs += 1,
+            Source::Replay(_) => {}
+        }
+    }
+    /// Player `i`'s actions so far every ten seconds, and now.
+    pub fn actions(&self, i: usize) -> Vec<u32> {
+        let now = self.game().players.get(i).map(|p| p.actions());
+        self.stats.get(i).map_or(&[][..], |s| &s.acts).iter().copied().chain(now).collect()
     }
     pub fn submit(&mut self, c: Command) -> bool {
         if self.spectate {
@@ -824,9 +846,13 @@ impl Match {
             }
         }
         self.prev_credits = creds;
+        let owed = (g.tick / (faultline_core::TICKS_PER_SECOND as u64 * 10)).saturating_sub(samples).max(1) as u32;
         for (i, v) in values.into_iter().flatten().enumerate() {
             if let Some(st) = self.stats.get_mut(i) {
                 st.hist.push(v);
+                // After a gap the actions are spread over it.
+                let was = st.acts.last().copied().unwrap_or(0);
+                st.acts.push(was + g.players[i].actions().saturating_sub(was) / owed);
             }
         }
         // A medic's patient keeps the rank they had: no promotion.
