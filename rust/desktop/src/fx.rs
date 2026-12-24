@@ -635,8 +635,12 @@ impl Fx {
     }
 
     /// What a shot does where it lands, having come along `d`.
-    fn impact(&mut self, v: Volley, d: Vec3) {
+    fn impact(&mut self, mut v: Volley, d: Vec3) {
         use DamageKind as D;
+        if v.ship.is_some() && self.ship_under(v.to).is_none() {
+            // She has moved on: it goes into the water.
+            v.to.y = 0.1;
+        }
         let (p, kind) = (v.to, v.kind);
         let back = -d;
         if v.hit == Hit::Air && !matches!(kind, D::Bullet | D::None | D::Laser | D::Emp) {
