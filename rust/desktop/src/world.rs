@@ -1449,8 +1449,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let now = [x + jx, y, z + jz, rot, turret];
         let went = (now[0] - v.drawn[0]).hypot(now[2] - v.drawn[2]) + (now[1] - v.drawn[1]).abs() + 1.5 * ((now[3] - v.drawn[3]).abs() + (now[4] - v.drawn[4]).abs());
         v.drawn = now;
-        if building && scale == 1.0 {
-            inst.pc[3] = slab_of(model);
+        if building {
+            // One number for all its parts, however they turn.
+            inst.tint[3] = 3.001 + 0.018 * crate::rubble::own(Vec3::new(x, y, z));
+            if scale == 1.0 {
+                inst.pc[3] = slab_of(model);
+            }
         }
         inst.m[0][3] = (went * 40.0).min(1.0).max(if mk == "inf" { 0.35 } else if airborne || time - v.recoil_at < 0.5 { 0.5 } else { 0.0 });
         if !building {
@@ -4042,7 +4046,8 @@ fn town_base(site: &crate::assets3d::Civ) -> Mat4 {
     Mat4::from_translation(Vec3::new(site.x, site.y - 0.15, site.z)) * Mat4::from_rotation_y(-site.rot)
 }
 
-/// The half sizes of a building's slab as one number, for `rim_of` in the shader.
+/// The half sizes of a building's slab as one number, for `rim_of` in the
+/// shader; below 0 for a part up on it.
 fn slab_of(m: &crate::assets3d::Model) -> f32 {
     let q = |v: f32| (v * 32.0).floor().min(2047.0);
     if m.slab[0] > 0.0 { q(m.slab[0]) * 2048.0 + q(m.slab[1]) + 0.5 } else { 0.0 }
@@ -4063,6 +4068,10 @@ fn push_model(out: &mut Vec<view3d::Draw>, model: &crate::assets3d::Model, base:
         let mut i = inst;
         i.m = w.to_cols_array_2d();
         i.m[0][3] = inst.m[0][3];
+        // Part of a building that does not stand on the ground.
+        if inst.tint[3] > 2.95 && inst.tint[3] < 3.5 && p.pivot.y > 0.1 {
+            i.pc[3] = -1.0;
+        }
         out.push(view3d::Draw { part: model.first + k as u32, inst: i });
     }
 }

@@ -27,7 +27,7 @@ const LIES: f32 = 240.0;
 const TALL: f32 = 15.5;
 
 /// The random number of a thing standing here, as `vs_model` works it out.
-fn own(at: Vec3) -> f32 {
+pub(crate) fn own(at: Vec3) -> f32 {
     let p = Vec3::new((at.x * 2.0).floor(), 5.0, (at.z * 2.0).floor()) * 0.318_309_9 + 0.1;
     let p = (p - p.floor()) * 17.0;
     let k = p.x * p.y * p.z * (p.x + p.y + p.z);
@@ -321,7 +321,7 @@ impl Fall {
                     inst.tint[3] = DOWN + NEXT * WHOLE as f32;
                 }
                 // Its stains and its number stay what they were.
-                inst.tint[3] += NEXT * 0.4 * self::own(self.base.transform_point3(p.pivot));
+                inst.tint[3] += NEXT * 0.4 * self::own(self.base.w_axis.truncate());
                 inst.m = (base * Mat4::from_translation(p.pivot)).to_cols_array_2d();
                 inst.m[0][3] = 1.0;
                 out.push(Draw { part: model.first + i as u32, inst });

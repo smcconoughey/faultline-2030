@@ -844,10 +844,11 @@ fn buckled(v: VIn, q: vec3<f32>) -> vec3<f32> {
   // Its panel (wear.rs), then two random numbers of six bits: the thing's own,
   // from its place or its number, and this panel's.
   // What moves brings its own along in its mode: a unit, the traffic of a city
-  // (2.6 to 2.9), a building coming down (rubble.rs).
+  // (2.6 to 2.9), a player's building (3.001 to 3.019), one coming down (rubble.rs).
   let piece = (v.tint.w - 3.42) * 200.0;
   var own = select(h31(vec3(floor(m[3].x * 2.0), 5.0, floor(m[3].z * 2.0))), v.tint.w * 2.5, v.tint.w < 0.5);
   own = select(own, (v.tint.w - 2.6) / 0.3, v.tint.w > 2.5 && v.tint.w < 2.95);
+  own = select(own, (v.tint.w - 3.001) / 0.018, v.tint.w > 3.0005 && v.tint.w < 3.02);
   own = clamp(select(own, (piece - round(piece)) * 2.5, coming_down(v.tint.w)), 0.0, 1.0);
   let odd = fract(v.nrm.w * 1.984375 + own * 5.31);
   o.kind = v.kind.x | (v.kind.z << 5u) | (v.kind.w << 12u) | (u32(own * 63.9) << 20u) | (u32(odd * 63.9) << 26u);
@@ -1389,7 +1390,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     // The slab under a building is trodden into the ground round it and runs
     // out under the soil at its edge, unless it stands clear of a slope. Floors
     // laid on it keep their pattern, under the same dirt.
-    let bottom = i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15);
+    let bottom = i.pc.w > -0.5 && i.obj.y < 0.106 && (i.on.y > 0.9 || rim < 0.15);
     let laid = building && i.pc.w > 0.5 && i.obj.y < 0.4 && i.on.y > 0.9;
     if ((building || site) && (bottom || laid) && i.mat.w < 0.01) {
       slab = select(1.0 - 0.8 * i.mat.x, 1.0, bottom);
@@ -1760,7 +1761,7 @@ struct SV {
   var wp = m * vec4(buckled(v, torn(v, swayed(v, m)).xyz), 1.0);
   wp.y -= unbuilt(v, wp.y);
   // The slab under a building fades into the ground: it casts nothing there.
-  wp.y -= select(0.0, 0.4, v.tint.w > 2.5 && v.tint.w < 3.5 && v.pos.y < 0.12);
+  wp.y -= select(0.0, 0.4, v.tint.w > 2.95 && v.tint.w < 3.5 && v.pos.y < 0.12 && v.pc.w > -0.5);
   o.p = g.svp * wp;
   if (v.kind.x == MARK) {
     o.p = vec4(0.0, 0.0, 2.0, 1.0);
