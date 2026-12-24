@@ -43,8 +43,8 @@ pub struct Lights {
 
 /// How far round a strike the town goes dark.
 const DARK: f32 = 25.0;
-/// How bright the glow over a building is right below it.
-const GLOW: f32 = 0.16;
+/// How bright the glow on each side of a building is right below it.
+const GLOW: f32 = 0.34;
 
 #[derive(Clone, Copy)]
 struct Lamp {
@@ -649,6 +649,16 @@ impl Fittings {
                 over = Some(door);
             }
         }
+        let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
+        let cover: Vec<[f32; 2]> = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();
+        // What walls and haze throw back of all that, from over each side: between
+        // the pools and behind the houses it is never black.
+        let glow = |k: usize, way: f32| {
+            let mut p = [0.0, 6.0, 0.0];
+            p[k * 2] = way * (1.5 + cover.iter().fold(0.0f32, |a, c| a.max(c[k] * way)));
+            Lamp { p, col: FLOOD, power: GLOW * 39.0, r: 22.0, over: true }
+        };
+        let glows = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)].map(|(k, way)| glow(k, way));
         let lamps = lamps
             .into_iter()
             .map(|(p, col, bright)| {
@@ -656,12 +666,8 @@ impl Fittings {
                 let y = (p.y * 0.7).clamp(1.8, 4.2);
                 Lamp { p: [p.x, y, p.z], col, power: bright * (y * y + 3.0), r: if bright > 1.9 { 8.0 + y * 1.5 } else { 8.0 }, over: false }
             })
-            // What walls and haze throw back of all that: between the pools and
-            // behind the houses it is never black.
-            .chain((ground > 14.0).then_some(Lamp { p: [0.0, 9.0, 0.0], col: FLOOD, power: GLOW * (81.0 + 3.0), r: 24.0, over: true }))
+            .chain(glows.into_iter().filter(|_| ground > 14.0))
             .collect();
-        let at = |k: usize| (k as i32 - side) as f32 * C + C * 0.5;
-        let cover = roof.iter().enumerate().filter(|r| *r.1).map(|(i, _)| [at(i % wide), at(i / wide)]).collect();
         Self { lamps, cover, door: over }
     }
 }
