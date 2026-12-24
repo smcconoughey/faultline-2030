@@ -23,6 +23,16 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9 });
 
+impl State {
+    /// 0..1.
+    fn rand(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        self.rng as f32 / u32::MAX as f32
+    }
+}
+
 /// Everything of one kind that can be heard, added up.
 #[derive(Clone, Copy, Default)]
 struct Sum {
@@ -232,7 +242,7 @@ fn foghorn(m: &Match, st: &mut State, now: Instant, reach: f32) {
         return;
     }
     let (x, z) = (-318.0, -215.0);
-    st.horn = Some(now + std::time::Duration::from_secs(44));
+    st.horn = Some(now + std::time::Duration::from_secs_f32(90.0 + 110.0 * st.rand()));
     if (x - m.cam.x).hypot(z - m.cam.z) < reach * 1.8 {
         audio::play_at(Sfx::Foghorn, x, z);
     }
@@ -243,12 +253,7 @@ fn footsteps(m: &Match, st: &mut State, marching: &[(f32, f32)], zoom: f32) {
     if marching.is_empty() || zoom > 120.0 {
         return;
     }
-    let mut rand = || {
-        st.rng ^= st.rng << 13;
-        st.rng ^= st.rng >> 17;
-        st.rng ^= st.rng << 5;
-        st.rng as f32 / u32::MAX as f32
-    };
+    let mut rand = || st.rand();
     let mut due = (marching.len() as f32 * 2.1).min(9.0) * EVERY;
     let map = m.world.map3d.as_ref().map(|(_, w)| w);
     while due > rand() {

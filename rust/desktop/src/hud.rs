@@ -235,33 +235,32 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
     let spec = m.spectate;
     let mine = |o: usize| o == me && !spec;
     match ev {
-        GameEvent::Promoted { id, owner, vet, catalog_id, kills, .. } => {
+        GameEvent::Promoted { owner, vet, catalog_id, kills, .. } => {
             if mine(owner) {
                 let name = catalog_id.as_deref().and_then(|c| cat::cat().unit(c)).map_or("Unit", |d| cat::s(d, "name")).to_owned();
                 let rank = faultline_core::RANKS[usize::from(vet.min(3))].0;
-                let cs = crate::career::callsign(id);
+                // The first rank shows on the unit itself.
                 if vet >= 2 {
-                    let title = format!("{} {cs}", ["", "Sgt.", "Lt.", "Capt."][usize::from(vet.min(3))]);
-                    m.hud.anns.push((title, format!("{name} promoted to {rank} · {kills} kills"), "hero", std::time::Instant::now()));
-                } else {
-                    m.msg(&format!("{name} “{cs}” promoted to {rank}."), MsgKind::Good, Some("promo"));
+                    m.hud.anns.push((format!("{rank} {name}"), format!("Promoted after {kills} kills"), "hero", std::time::Instant::now()));
                 }
                 m.promos.push(vet);
             }
         }
-        GameEvent::Fallen { owner, id, vet, name, kills } => {
+        GameEvent::Fallen { owner, vet, name, kills, .. } => {
             if mine(owner) {
                 let rank = faultline_core::RANKS[usize::from(vet.min(3))].0;
-                let cs = crate::career::callsign(id);
-                m.msg(&format!("{rank} {name} “{cs}” has fallen after {kills} kills."), MsgKind::Warn, None);
+                // In place of the plain "Lost:" just put up for it.
+                m.tally(true, &name, -1);
                 if vet >= 3 {
-                    m.hud.anns.push((format!("{cs} is down"), format!("Heroic {name} lost after {kills} kills"), "bad", std::time::Instant::now()));
+                    m.hud.anns.push((format!("{rank} {name} lost"), format!("After {kills} kills"), "bad", std::time::Instant::now()));
+                } else {
+                    m.msg(&format!("{rank} {name} lost after {kills} kills."), MsgKind::Warn, None);
                 }
             }
         }
         GameEvent::Revived { owner, .. } => {
             if mine(owner) {
-                m.msg("Medic: casualty back on their feet.", MsgKind::Good, Some("rev"));
+                m.msg_every(30, "A medic saved a soldier.", MsgKind::Good, "rev");
             }
         }
         GameEvent::Downed { .. } => {}
@@ -300,15 +299,15 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 _ => format!("{name} offline for {secs} s"),
             };
             if mine(owner) {
-                m.msg(&format!("Spy balloon uplink: {what}."), MsgKind::Good, Some("spyb"));
-            } else if mine(victim) {
-                m.msg(&format!("Enemy spy balloon overhead: {what}. Shoot it down!"), MsgKind::Warn, Some("spyb"));
+                m.msg_every(30, &format!("Your spy balloon: {what}."), MsgKind::Good, "spyb");
+            } else if mine(victim) && m.msg_every(60, &format!("Enemy spy balloon overhead: {what}. Shoot it down!"), MsgKind::Warn, "spyfoe") {
+                crate::audio::play(crate::audio::Sfx::Alert);
                 m.alert_ping(at.0, at.1, theme::sig(0xff4030));
             }
         }
         GameEvent::Spotting { id, .. } => {
             if m.game().entities.get(&id).is_some_and(|e| mine(e.owner)) {
-                m.msg("Lookout reporting: enemies around them are revealed. They are exposed while they watch.", MsgKind::Info, Some("spot"));
+                m.msg_every(60, "Your lookout reveals the enemies nearby, and can be seen while watching.", MsgKind::Info, "spot");
             }
         }
         GameEvent::Upgraded { owner, old, new, catalog_id } => {
@@ -317,22 +316,23 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
             if mine(owner) {
                 let name = cat::cat().building(&catalog_id).map_or("Firebase", |d| cat::s(d, "name")).to_owned();
-                m.msg(&format!("{name} ready."), MsgKind::Good, None);
+                m.msg(&format!("Upgraded to {name}."), MsgKind::Good, None);
             }
         }
-        GameEvent::CounterBattery { team, id, .. } => {
+        GameEvent::CounterBattery { team, .. } => {
             if !spec && m.game().players.get(me).is_some_and(|p| p.team == team) {
-                let _ = id;
-                m.msg("Counter-battery radar: enemy artillery located.", MsgKind::Info, Some("cbr"));
+                m.msg_every(60, "Radar has located enemy artillery.", MsgKind::Info, "cbr");
             }
         }
         GameEvent::PointDefense { .. } | GameEvent::Microwave { .. } => {}
-        GameEvent::DarkFactory { owner, on, .. } => {
+        GameEvent::DarkFactory { owner, building, on } => {
             if mine(owner) {
-                m.msg(if on { "Dark factory running." } else { "Dark factory off." }, MsgKind::Info, None);
+                let name = m.game().entities.get(&building).and_then(cat::def_of).map_or("Factory", |d| cat::s(d, "name")).to_owned();
+                m.msg(&format!("{name}: {}.", if on { "robots only, no workers" } else { "workers are back" }), MsgKind::Info, None);
             }
         }
-        GameEvent::Sold { owner, credits, .. } => {
+        GameEvent::Sold { id, owner, credits, .. } => {
+            m.sold = Some(id);
             if mine(owner) {
                 m.msg(&format!("Building sold for ${credits}."), MsgKind::Info, None);
             }
@@ -350,55 +350,38 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::MineBlast { .. } | GameEvent::Cleared { .. } | GameEvent::GroundCleared { .. } => {}
         GameEvent::DugIn { owner, stage, .. } => {
-            if mine(owner) {
-                let text = match stage {
-                    1 => "Infantry dug in: trenches.",
-                    2 => "Trenches revetted with wattle walls.",
-                    3 => "Sandbags filled along the trench line.",
-                    4 => "Razor wire strung in front of the trenches.",
-                    _ => "Trench line camouflaged.",
-                };
-                m.msg(text, MsgKind::Good, Some("dig"));
+            if mine(owner) && stage == 1 {
+                m.msg_every(60, "Your infantry dug a trench. It gets stronger while they stay.", MsgKind::Good, "dig");
             }
         }
         GameEvent::NoBandwidth { owner } => {
             if mine(owner) {
-                let text = if m.src.game().smart(owner) {
-                    "Past your bandwidth: your cheapest robots sit out strikes and only defend. Data centers and the Full Autonomy doctrine fix that."
+                if m.src.game().smart(owner) {
+                    m.msg_every(120, "Too many robots for your network: the cheapest only defend. Build a Data Center.", MsgKind::Warn, "nobw");
                 } else {
-                    "Not enough bandwidth. Build relays or command buildings for more autonomous units."
-                };
-                m.msg(text, MsgKind::Warn, Some("nobw"));
+                    let names = &m.game().force(owner)["names"];
+                    let more = ["relay", "cyber", "tech"].iter().find_map(|r| names[*r].as_str()).unwrap_or("command building").to_owned();
+                    m.msg(&format!("Not enough bandwidth for another robot. A {more} adds more."), MsgKind::Warn, Some("nobw"));
+                }
             }
         }
         GameEvent::MissionSet { .. } => {}
         GameEvent::Withdrawing { owner, .. } => {
             if mine(owner) {
-                m.msg("Strike group breaking off: the fight turned.", MsgKind::Warn, Some("withdraw"));
+                m.msg_every(20, "Your strike group is retreating: it was losing.", MsgKind::Warn, "withdraw");
             }
         }
-        GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } => {}
-        GameEvent::CargoDropped { owner, amount, .. } => {
-            if mine(owner) {
-                m.msg(&format!("Supply flight delivered ${}.", theme::thousands(i64::from(amount))), MsgKind::Good, Some("cargo"));
-            }
-        }
+        // The money rises from the spot where it landed.
+        GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } | GameEvent::CargoDropped { .. } => {}
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
                 let depot = m.game().force(owner)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
-                m.msg(
-                    &format!(
-                        "Logistics strain {}: the army is past what your supply chain carries. Upkeep is draining cash{}. Build {depot}s, or use the army.",
-                        "I".repeat(usize::from(band)),
-                        match band {
-                            1 => "",
-                            2 => " and factories build 25% slower",
-                            _ => " and factories build at half speed",
-                        }
-                    ),
-                    MsgKind::Warn,
-                    Some("strain"),
-                );
+                let cost = match band {
+                    1 => "It costs extra cash",
+                    2 => "It costs extra cash and factories build 25% slower",
+                    _ => "It costs extra cash and factories build at half speed",
+                };
+                m.msg_every(30, &format!("Your army is too large for its supply. {cost}. Build another {depot}."), MsgKind::Warn, &format!("strain{band}"));
             }
         }
         GameEvent::StrategicPoints { team, pct } => {
@@ -406,15 +389,13 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             if team == m.team() && !spec {
                 m.msg(&format!("Strategic points: {pct}% of the way to victory{left}."), MsgKind::Good, None);
             } else {
-                m.msg(
-                    &format!("Warning: the enemy is {pct}% of the way to a strategic victory{left}. A full meter ends the match. Take their sites with infantry, or put troops on them, to stop the count."),
-                    MsgKind::Warn,
-                    None,
-                );
+                let how = if m.msg_keys.iter().any(|k| k.0 == "vp") { "" } else { " A full meter ends the match. Put troops on their sites to stop it." };
+                m.msg(&format!("The enemy is at {pct}% of a strategic victory{left}.{how}"), MsgKind::Warn, Some("vp"));
             }
         }
         GameEvent::CrateDropped { x, z, .. } => {
-            m.msg("Supply drop inbound. First unit to reach the crate claims it.", MsgKind::Info, Some("drop"));
+            let first = !m.msg_keys.iter().any(|k| k.0 == "drop");
+            m.msg(if first { "Supply drop on its way. The first unit to reach the crate gets what is in it." } else { "Supply drop." }, MsgKind::Info, Some("drop"));
             m.alert_ping(x, z, theme::GOLD);
         }
         GameEvent::CrateOpened { owner, kind, x, z, amount, n, .. } => {
@@ -440,7 +421,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 m.msg("The enemy grabbed a supply crate.", MsgKind::Warn, Some("crate"));
             }
         }
-        GameEvent::EntityDestroyed { owner, building, catalog_id, by, .. } => {
+        GameEvent::EntityDestroyed { id, owner, building, catalog_id, by, .. } => {
             if let Some(st) = m.stats.get_mut(owner) {
                 st.lost += 1;
             }
@@ -462,8 +443,9 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             });
             if mine(owner) {
                 if let Some(d) = def {
-                    if building || cat::n(d, "cost") >= 800.0 {
-                        m.msg(&format!("{} destroyed.", cat::s(d, "name")), MsgKind::Warn, None);
+                    let told = if building { !cat::earthwork(d) && m.sold != Some(id) } else { cat::n(d, "cost") >= 800.0 };
+                    if told {
+                        m.tally(true, cat::s(d, "name"), 1);
                     }
                 }
             }
@@ -481,19 +463,19 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             let team = m.game().players.get(owner).map_or(0, |p| p.team);
             if !mine(owner) && team != m.team() && p.is_some_and(|p| p.get("dmg").is_some()) {
                 let name = p.map_or("", |p| cat::s(p, "name")).to_owned();
-                m.msg(&format!("Warning: enemy {name} inbound!"), MsgKind::Warn, None);
+                m.msg(&format!("Enemy {name} inbound!"), MsgKind::Warn, None);
                 m.alert_ping(x, z, theme::GOLD);
             }
         }
         GameEvent::LowPower { owner, active } => {
             if mine(owner) && active {
-                m.msg("Low power: production is slowed and defenses are offline. Build more power.", MsgKind::Warn, Some("lp"));
+                m.msg_every(30, "Low power: production is slowed and defenses are offline. Build more power.", MsgKind::Warn, "lp");
             }
         }
         GameEvent::UnitProduced { owner, unit_id, .. } => {
             if mine(owner) {
                 let name = cat::cat().unit(&unit_id).map_or("Unit", |d| cat::s(d, "name")).to_owned();
-                m.msg(&format!("{name} ready."), MsgKind::Info, Some(&format!("rdy{name}")));
+                m.tally(false, &name, 1);
             }
         }
         GameEvent::Exposed { owner } => {
@@ -576,14 +558,15 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::SatLaunch { owner, .. } => {
             if mine(owner) {
-                m.msg("Satellite launched. Passes over enemy headquarters every minute.", MsgKind::Good, None);
+                m.msg("Satellite launched. It passes over the enemy headquarters every minute.", MsgKind::Good, None);
             } else if !spec {
                 m.msg("Enemy satellite in orbit.", MsgKind::Warn, Some("sat"));
             }
         }
         GameEvent::SatPass { owner, hqs } => {
             if mine(owner) {
-                m.msg("Satellite pass: enemy headquarters imaged.", MsgKind::Info, Some("satpass"));
+                // Every minute from now on: the ping is enough after the first.
+                m.msg_every(3600, "Your satellite has found the enemy headquarters: see the minimap.", MsgKind::Info, "satpass");
                 for (x, z) in hqs {
                     m.alert_ping(x, z, theme::hex(0x7fd0ff));
                 }
@@ -643,12 +626,12 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 let name = cat::s(d, "name").to_owned();
                 if d["role"] == "super" {
                     if mine(owner) {
-                        m.msg(&format!("{name} online. It is charging."), MsgKind::Good, None);
+                        m.msg(&format!("{name} complete. It is charging."), MsgKind::Good, None);
                     } else if !spec {
                         let g = m.src.game();
                         let ally = g.players.get(owner).is_some_and(|p| p.team == m.team());
                         let who = m.seats.get(owner).map_or(String::new(), |s| s.name.clone());
-                        m.msg(&format!("Warning: {who} has built a {name}!"), if ally { MsgKind::Good } else { MsgKind::Warn }, None);
+                        m.msg(&format!("{who} has built a {name}!"), if ally { MsgKind::Good } else { MsgKind::Warn }, None);
                         if !ally {
                             crate::audio::play(crate::audio::Sfx::Alert);
                             m.alert_ping(at.0, at.1, theme::sig(0xff4030));
@@ -656,7 +639,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                     }
                 }
                 if mine(owner) && !d["sat"].is_null() {
-                    m.msg(&format!("{name} ready. The rocket launches in 90 seconds."), MsgKind::Good, None);
+                    m.msg(&format!("{name} complete. The rocket launches in 90 seconds."), MsgKind::Good, None);
                 }
             }
         }
@@ -1260,7 +1243,7 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     let a = (age / 0.4).min(1.0).min((HOLD - age) / 1.5).clamp(0.0, 1.0);
     let w = 640.0f32.min(screen.width() - 40.0);
     let pitch = txt(cat::PITCH, font(W::Regular, 12.5), theme::alpha(theme::dim(), a)).width(w - 40.0).rows(2);
-    let head = txt(&format!("{}  ·  {}", cat::faction_name(f), cat::force(f)), font(W::Bold, 12.0), theme::alpha(theme::tx(), a))
+    let head = txt(cat::faction_name(f), font(W::Bold, 12.0), theme::alpha(theme::tx(), a))
         .spaced(0.12)
         .upper();
     let ans = txt(cat::answer(f), font(W::Semi, 16.0), theme::alpha(theme::tx(), a)).width(w - 40.0).rows(3);

@@ -30,6 +30,8 @@ pub struct Prefs {
     pub voice: f32,
     /// Units answer when selected and ordered.
     pub replies: bool,
+    /// The announcer says 0 everything, 1 only warnings, 2 nothing.
+    pub announcer: u8,
     /// Fade the sound out while the window is in the background.
     pub mute_unfocused: bool,
     /// Camera scroll speed multiplier (arrow keys and screen edge), 0.5..2.
@@ -74,6 +76,7 @@ impl Default for Prefs {
             music: l.music,
             voice: l.voice,
             replies: true,
+            announcer: 0,
             mute_unfocused: l.mute_unfocused,
             scroll: 1.0,
             edge_scroll: true,
@@ -108,6 +111,7 @@ impl Prefs {
     }
     fn sanitize(&mut self) {
         self.graphics = self.graphics.min(3);
+        self.announcer = self.announcer.min(2);
         if self.color >= faultline_core::MAX_COLORS {
             self.color = 0;
         }
@@ -362,7 +366,7 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     });
     row(ui, "Interface", |ui| {
         if level(ui, &mut p.interface, w) {
-            preview(crate::audio::Sfx::Ready);
+            preview(crate::audio::Sfx::Click);
         }
     });
     row(ui, "Music", |ui| {
@@ -371,6 +375,13 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
     row(ui, "Voices", |ui| {
         if level(ui, &mut p.voice, w) {
             crate::voice::preview();
+        }
+    });
+    row(ui, "Announcer", |ui| {
+        for (k, name) in ["Everything", "Warnings only", "Off"].into_iter().enumerate() {
+            if ui.selectable_label(usize::from(p.announcer) == k, name).clicked() {
+                p.announcer = k as u8;
+            }
         }
     });
     row(ui, "", |ui| {

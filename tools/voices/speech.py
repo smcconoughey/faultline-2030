@@ -9,7 +9,7 @@ FRAME = 600  # samples per duration step
 
 
 class Kokoro:
-    def __init__(self, folder, threads=4):
+    def __init__(self, folder, threads=2):
         import onnx
         import onnxruntime as ort
         warnings.filterwarnings("ignore")
@@ -21,6 +21,8 @@ class Kokoro:
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = threads
         opt.log_severity_level = 3
+        # Threads with nothing to do sleep; others may need the cores.
+        opt.add_session_config_entry("session.intra_op.allow_spinning", "0")
         # Every script has its own length, so kept buffers only pile up.
         opt.enable_cpu_mem_arena = False
         opt.enable_mem_pattern = False
