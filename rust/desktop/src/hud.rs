@@ -3249,7 +3249,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         if let Some(d) = ptr.map(|q| q.distance(c)).filter(|d| *d < near) {
             near = d;
             let desc = cat::cat().building(o.kind.id()).map_or("", |d| cat::s(d, "desc"));
-            tip = Some((Rect::from_center_size(c, Vec2::splat(12.0)), Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth(o.kind)), desc: desc.into(), ..Default::default() }));
+            tip = Some((Rect::from_center_size(c, Vec2::splat(12.0)), Tip { title: sites::name(o.kind).into(), cls: format!("{who} · {}", sites::worth_now(m, o)), desc: desc.into(), ..Default::default() }));
         }
     }
     let pulse = (ui.input(|i| i.time) as f32 * 1000.0 / 160.0).sin() * 1.5;

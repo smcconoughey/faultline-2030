@@ -37,9 +37,18 @@ pub fn points(k: ObjectiveKind) -> i64 {
 }
 /// "$1,800 a minute · 2 points".
 pub fn worth(k: ObjectiveKind) -> String {
+    terms(k, pay(k))
+}
+/// The same for one site, with the extraction upgrade on your own.
+pub fn worth_now(m: &Match, o: &Objective) -> String {
+    let p = o.owner.filter(|p| *p == m.me).map(|p| &m.game().players[p]);
+    let up = p.is_some_and(|p| p.upgrades.contains(&format!("u_{}_extract", &p.faction.key()[..1])));
+    terms(o.kind, if up { pay(o.kind) * 7 / 5 } else { pay(o.kind) })
+}
+fn terms(k: ObjectiveKind, pay: i64) -> String {
     let pts = points(k);
     let pts = format!("{pts} point{}", if pts == 1 { "" } else { "s" });
-    match pay(k) {
+    match pay {
         0 => format!("{pts}, no money"),
         v => format!("${} a minute · {pts}", theme::thousands(v)),
     }

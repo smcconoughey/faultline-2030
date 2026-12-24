@@ -2443,7 +2443,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let line = |t: &str, w: theme::W, s: f32, c: Color32| theme::txt(t, theme::font(w, s), c);
             let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
-            let mut rows = vec![line(&crate::sites::worth(o.kind), theme::W::Semi, 11.5, theme::GOLD)];
+            let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
             if g.vp.contested.contains(&o.id) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
