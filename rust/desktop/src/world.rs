@@ -343,7 +343,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         });
         m.world.views.clear();
         m.world.fallen.clear();
-        let mut plan = crate::bases::Plan::new(&m.map_id);
+        let mut plan = crate::bases::Plan::new(&m.map_id, m.world.map3d.as_ref().map(|m| &*m.1));
         if let Some((_, w)) = &m.world.map3d {
             // Oil sites: a slab each and a road in from the start.
             for (k, o) in g.objectives.iter().enumerate() {
@@ -1509,7 +1509,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         if dark && !building && !ship && !flies && !airborne && mk != "inf" && (!fogged || g.sees(team, e)) {
             let fwd = Vec3::new(rot.sin(), 0.0, rot.cos());
-            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, 0.35 + 0.65 * moving.min(1.0));
+            m.world.fx.headlights(Vec3::new(x, gy, z) + fwd * model.radius * scale * 0.8, fwd, model.radius * scale, crate::fx::PARKED + (1.0 - crate::fx::PARKED) * moving.min(1.0));
         }
         // Submarines and one-way drones run dark.
         if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
@@ -2292,6 +2292,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if !m.spectate {
         let c = theme::hex(0xff8a1f);
         let bonus = (faultline_core::sim::MARKED_TAKEN - 1000) / 10;
+        let mut groups: Vec<Pos2> = Vec::new();
         for mk in &marks {
             let Some(e) = g.entities.get(&mk.id) else { continue };
             let tm = g.players.get(e.owner).map_or(255, |p| p.team);
@@ -2307,6 +2308,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let near = hover == Some(mk.id) || sel.contains(&mk.id);
             // At the end of its health bar, or alone over it.
             let bar = near || hurt(mk);
+            // One for all that stand together, and none close up.
+            if !near {
+                if m.cam.dist < 60.0 || groups.iter().any(|p| p.distance(mk.at) < 120.0) {
+                    continue;
+                }
+                groups.push(mk.at);
+            }
             let k = if kind.is_some_and(|d| cat::s(d, "mk") == "inf") { 0.7 } else { 0.85 };
             let aside = mk.bar + if theme::shapes() { 22.0 } else { 8.0 };
             let o = mk.at + Vec2::new(if bar { aside } else { 0.0 }, -mk.top.max(14.0) - 6.0);
@@ -2485,7 +2493,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     if let Some((_, ok, foot)) = &ghost {
         if foot.len() == 4 {
             let c = if *ok { theme::sig(0x66ff99) } else { theme::sig(0xff5544) };
-            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.3), Stroke::new(1.5, c)));
+            painter.add(Shape::convex_polygon(foot.clone(), theme::alpha(c, 0.08), Stroke::new(1.0, theme::alpha(c, 0.6))));
+            // The front, where its drive will start.
+            painter.line_segment([foot[2], foot[3]], Stroke::new(4.0, c));
             if !*ok && theme::shapes() {
                 painter.line_segment([foot[0], foot[2]], Stroke::new(2.0, c));
                 painter.line_segment([foot[1], foot[3]], Stroke::new(2.0, c));
