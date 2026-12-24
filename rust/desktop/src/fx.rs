@@ -992,6 +992,17 @@ impl Fx {
         }
     }
 
+    /// Ground on fire at `p`, for this frame: as `blaze`.
+    pub fn alight(&mut self, p: Vec3, r: f32, h: f32, fire: f32, smoke: f32, seed: f32) {
+        let mut out = std::mem::take(&mut self.now);
+        let n = out.len();
+        self.blaze(&mut out, p, r, h, fire, smoke, seed);
+        for s in &mut out[n..] {
+            s.side[3] += f32::from(u8::from(self.open));
+        }
+        self.now = out;
+    }
+
     /// A ship under way: foam off the stern and spray at the bow.
     /// `fwd` is the heading's unit vector, `len` the hull's half length.
     pub fn wake(&mut self, p: Vec3, fwd: Vec3, len: f32, speed: f32, dt: f32) {

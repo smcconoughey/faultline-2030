@@ -46,6 +46,7 @@ mod menu;
 mod meter;
 mod night;
 mod navlights;
+mod sites;
 mod observe;
 mod replays;
 mod rotor;

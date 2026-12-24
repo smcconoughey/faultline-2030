@@ -195,6 +195,19 @@ struct TV {
 // One ground material at a point: colour, how the surface leans, roughness.
 struct Lay { a: vec3<f32>, n: vec2<f32>, r: f32 };
 
+// Paving beside a street in town, a shade lighter at the kerb.
+fn sidewalk(e: f32, aa: f32, tone: f32, soil: vec3<f32>, sand: bool, green: bool) -> vec3<f32> {
+  var c = vec3(0.235, 0.226, 0.208) * (0.95 + 0.1 * tone);
+  c = mix(c, c * 1.14, smoothstep(-0.55 - aa, -0.3 + aa, e));
+  if (sand) {
+    c = mix(c, soil * lumi(c) / max(lumi(soil), 0.01), 0.55);
+  }
+  if (!green) {
+    c = mix(c, soil * 0.95, 0.3);
+  }
+  return c;
+}
+
 // The photo at two scales, turned against each other so it never tiles, and
 // one normal map up close.
 fn lay(l: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, near: bool) -> Lay {
@@ -305,7 +318,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let inside = 1.0 - i.skirt;
   let edge = smoothstep(9.0, 0.0, out_m);
   // The land past the border mirrors the land inside it.
-  let suv = 1.0 - abs(1.0 - abs(p * g.misc.y + 0.5));
+  // By the sea the shoreline runs straight on instead.
+  let muv = p * g.misc.y + 0.5;
+  let suv = select(1.0 - abs(1.0 - abs(muv)), clamp(muv, vec2(0.0), vec2(1.0)), g.deep.w > 0.5);
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
@@ -448,6 +463,11 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let all = max(smoothstep(-0.8, 0.5, e0 + wave), way);
       let foot = smoothstep(-3.6, 0.2, max(e0, select(rd.x, -9.0, loose > 0.5)) + (na.r - 0.5) * 2.0);
       col = mix(col, mix(col, vec3(lumi(col)), 0.45) * vec3(0.94, 0.9, 0.82), foot * f32(!is_snow) * 0.6);
+      // How near the map's own road is (bases.rs), and its pavement.
+      let join = clamp((rd.w - 3.0 - old) * 2.5, 0.0, 1.0) * (1.0 - loose);
+      let to_road = join * 3.7 - 3.2;
+      let walk = smoothstep(-2.9 - aa, -2.3 + aa, to_road) * town * step(0.01, join);
+      col = mix(col, sidewalk(to_road, aa, na.b, l0.a, is_sand, green), walk);
       let q = lay(5, p, gx.xz, gy.xz, near);
       let calm = textureSampleLevel(t_la, s_rep, vec2(0.5), 5, 12.0).rgb * g.tints[5].rgb;
       var c = mix(q.a, calm, 0.72) * mix(vec3(1.04, 1.03, 1.0), vec3(0.94, 0.94, 0.91), old) * (0.98 + 0.045 * bay);
@@ -462,6 +482,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let tar = textureSampleLevel(t_la, s_rep, vec2(0.5), 4, 12.0).rgb * g.tints[4].rgb;
         var s = mix(qr.a, tar, 0.7) * select(vec3(1.42, 1.3, 1.13), vec3(1.2, 1.15, 1.08), is_snow) + vec3(0.016);
         s = s * (1.0 - 0.08 * smoothstep(0.7, 0.2, abs(rd.x - 1.25)));
+        // A drive takes on the road's own colour where the two join.
+        s = mix(s, even(qr.a, 4, 0.75) * (0.96 + 0.08 * na.g) * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow), smoothstep(-2.2, 0.3, to_road));
         let on = clamp(way / max(all, 0.001), 0.0, 1.0);
         c = mix(c, s, on);
         r = mix(r, qr.r, on);
@@ -516,15 +538,7 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       // Pavement and kerb through towns.
       if (town > 0.01) {
         let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town;
-        var c = vec3(0.235, 0.226, 0.208) * (0.95 + 0.1 * na.b);
-        c = mix(c, c * 1.14, smoothstep(-0.55 - aa, -0.3 + aa, e0));
-        if (is_sand) {
-          c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.55);
-        }
-        if (!green) {
-          c = mix(c, l0.a * 0.95, 0.3);
-        }
-        col = mix(col, c, walk);
+        col = mix(col, sidewalk(e0, aa, na.b, l0.a, is_sand, green), walk);
         pert = mix(pert, vec3(0.0), walk * 0.8);
         rg = mix(rg, 0.8, walk);
       }
@@ -551,8 +565,9 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       let mid = smoothstep(wide + aa * 0.7, wide - aa * 0.4, lat) * gap;
       let side = smoothstep(wide * 0.85 + aa * 0.7, wide * 0.85 - aa * 0.4, abs(e0 - 0.42)) * smoothstep(0.7, 0.95, kind);
       let paint = max(mid, side) * smoothstep(0.1, 0.45, kind) * smoothstep(0.7, 0.25, aa);
-      // Bars to cross on, in towns (land.rs marks the place).
-      let bars = smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
+      // Bars to cross on, in towns (land.rs marks the place); not where an
+      // avenue's kind only passes through that value on its way to nothing.
+      let bars = step(most, 1.5) * smoothstep(1.12, 1.24, kind) * smoothstep(1.5, 1.38, kind) * smoothstep(0.3, 0.45, e0)
         * smoothstep(0.24 - aa * 0.5, 0.24 + aa * 0.5, abs(fract(rd.x / 1.05) - 0.5));
       c = mix(c, vec3(0.62, 0.6, 0.53), max(paint * (1.0 - smoothstep(1.05, 1.2, kind) * step(kind, 1.5)), bars * 0.9) * 0.68);
       // Snow and sand creep in from the side.

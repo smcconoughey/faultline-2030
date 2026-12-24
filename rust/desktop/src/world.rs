@@ -68,6 +68,8 @@ pub struct WorldCache {
     /// Seconds the pointer has rested on a screen edge (scroll speeds up).
     edge_t: f32,
     pub hover: Option<EntityId>,
+    /// The site last clicked, by its number in `Game::objectives`.
+    pub site: Option<u32>,
     /// What each unit's class badge shows.
     signs: std::collections::HashMap<EntityId, crate::glyph::Sign>,
     /// Where ships and aircraft carry their lights, by model.
@@ -622,6 +624,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.fx.soil = m.world.strikes.soil;
         m.world.fx.cover = m.world.map3d.as_ref().map(|(_, w)| {
             let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+            m.world.strikes.night = look.night;
             (crate::weather::Cover::of(&look), crate::weather::kick_colours(&look, w)[0])
         });
     }
@@ -2450,6 +2453,50 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    // What a site is worth and who holds it: only on the one under the pointer
+    // or the one clicked.
+    let site_at = pointer
+        .filter(|_| !over_hud && m.mode.is_none() && hover.is_none())
+        .and_then(|p| camera.pick(p, |x, z| ground(g, x, z)))
+        .and_then(|(x, z)| {
+            g.objectives.iter().find(|o| {
+                let d = (o.x as f32 / 1000.0 - x).hypot(o.z as f32 / 1000.0 - z);
+                d < (o.radius as f32 / 1000.0 + 1.0).max(4.0) && (!fogged || g.explored(team, o.x, o.z))
+            })
+        })
+        .map(|o| o.id);
+    let shown = site_at.or(m.world.site.filter(|_| m.sel.is_empty()));
+    if let Some(o) = shown.and_then(|id| g.objectives.iter().find(|o| o.id == id)) {
+        let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+        if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)) {
+            let (who, col) = crate::sites::holder(m, o);
+            let theirs = o.owner.is_none_or(|p| g.players[p].team != my_team);
+            let can = |id: &EntityId| g.entities.get(id).filter(|e| e.owner == me).and_then(cat::def_of).is_some_and(|d| d["capt"].as_bool() == Some(true));
+            let line = |t: &str, w: theme::W, s: f32, c: Color32| theme::txt(t, theme::font(w, s), c);
+            let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
+            let owner = line(&who, theme::W::Semi, 11.5, col);
+            let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
+            if g.vp.contested.contains(&o.id) {
+                rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
+            } else if theirs && !m.spectate {
+                rows.push(line(if m.sel.iter().any(can) { "Right click to capture" } else { "Rifle infantry can capture it" }, theme::W::Regular, 11.0, theme::DIM));
+            }
+            let ctx = ui.ctx();
+            let (hs, os) = (head.size(ctx), owner.size(ctx));
+            let w = rows.iter().map(|t| t.size(ctx).x).fold(hs.x + 10.0 + os.x, f32::max);
+            let h = hs.y + rows.iter().map(|t| t.size(ctx).y + 1.0).sum::<f32>();
+            let r = Rect::from_min_size(pos2(at.x - w / 2.0 - 10.0, at.y + 4.0), Vec2::new(w + 20.0, h + 12.0));
+            painter.rect_filled(r, 5.0, theme::hexa(0x080c11e8));
+            painter.rect_stroke(r, 5.0, Stroke::new(1.0, theme::alpha(col, 0.6)), egui::StrokeKind::Inside);
+            let mut y = r.top() + 6.0;
+            head.paint(&painter, pos2(r.left() + 10.0, y), Align2::LEFT_TOP);
+            owner.paint(&painter, pos2(r.right() - 10.0, y + hs.y / 2.0), Align2::RIGHT_CENTER);
+            y += hs.y;
+            for t in rows {
+                y = t.paint(&painter, pos2(r.left() + 10.0, y + 1.0), Align2::LEFT_TOP).bottom();
+            }
+        }
+    }
     // Bridges: a health bar on any that is hurt, a rebuild bar on a fallen
     // one, and a name tag under the pointer.
     {
@@ -2489,7 +2536,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let at = pos2(mk.at.x + if bar { w / 2.0 + 9.0 } else { 0.0 }, mk.at.y - mk.top.max(14.0) - 6.0);
             theme::paint_mark(&painter, side_of(m, mk.owner), at, 5.0, player_color(m, mk.owner));
         }
-        if !bar && (e.vet == 0 || mk.building) {
+        // Rank shows once it is earned: sides that train veterans would carry a badge on everyone.
+        let badge = e.vet > 0 && !mk.building && (h || s && !crowd || e.xp >= faultline_core::RANKS[usize::from(e.vet.min(3))].1);
+        if !bar && !badge {
             continue;
         }
         let w = mk.bar * 2.0;
@@ -2506,7 +2555,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 painter.text(chip.center(), Align2::CENTER_CENTER, "▲", egui::FontId::proportional(9.0), theme::hex(0x1a1204));
             }
         }
-        if e.vet > 0 && !mk.building {
+        if badge {
             for i in 0..e.vet {
                 let cx = mk.at.x - (e.vet as f32 - 1.0) * 4.0 + i as f32 * 8.0;
                 let cy = y - 9.0;
@@ -2788,6 +2837,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         } else if !shift {
             m.sel.clear();
         }
+        m.world.site = site_at.filter(|_| m.sel.is_empty());
     }
     // Orders fire when the right button comes up without having panned,
     // however long it was held.
@@ -2820,7 +2870,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         || (enemy_hover && armed_sel)
     {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-    } else if hover_id.is_some() && !over_hud {
+    } else if (hover_id.is_some() || site_at.is_some()) && !over_hud {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
 }

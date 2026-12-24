@@ -1400,6 +1400,10 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
 /// over the outermost cells.
 fn eased_heights(w: &World, src: &[f32]) -> Vec<f32> {
     let (n, v) = (w.n, w.v);
+    // By the sea the land past the border takes its height from here (land.rs).
+    if w.sea {
+        return src.to_vec();
+    }
     let edge = edge_height(w);
     let mut hts = vec![0f32; v * v];
     for iz in 0..v {
