@@ -332,10 +332,6 @@ impl Plane {
 pub fn part(name: &str, pose: f32, time: f32) -> Option<Mat4> {
     let open = pose.clamp(0.0, 1.0);
     Some(match name {
-        "rotor" => Mat4::from_rotation_y(time * 31.0),
-        "rotor2" => Mat4::from_rotation_y(-time * 31.0),
-        "prop" | "prop2" | "prop3" | "prop4" => Mat4::from_rotation_z(-time * 42.0),
-        "revprop" | "revprop2" => Mat4::from_rotation_z(time * 42.0),
         "cargo" if pose >= 0.0 => Mat4::from_scale(Vec3::ZERO),
         "chute" if pose > 0.0 => Mat4::from_scale(Vec3::ZERO),
         "doorL" => Mat4::from_rotation_z(open * 1.65),
@@ -344,8 +340,6 @@ pub fn part(name: &str, pose: f32, time: f32) -> Option<Mat4> {
         // Folded back along the body until they swing out.
         "wingL" => Mat4::from_rotation_y((1.0 - open) * TAU * 0.24),
         "wingR" => Mat4::from_rotation_y((open - 1.0) * TAU * 0.24),
-        n if n.starts_with("rot0") => Mat4::from_rotation_y(-time * 60.0),
-        n if n.starts_with("rot1") => Mat4::from_rotation_y(time * 60.0),
-        _ => return None,
+        _ => return crate::rotor::turn(name, time),
     })
 }

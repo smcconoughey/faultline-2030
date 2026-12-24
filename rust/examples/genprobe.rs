@@ -1,5 +1,6 @@
 //! Bots under every general, each against every general of another nation:
-//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds] [only,these,generals]`
+//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds] [only,these,generals] [against,these]`
+//! One seed pairs a general with the same five rivals each time, so compare generals with a shared last list.
 use faultline_core::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -34,6 +35,10 @@ fn main() {
     // With a list, only the matches one of them plays in.
     if let Some(list) = std::env::args().nth(3) {
         pairs.retain(|(a, b, _)| list.split(',').any(|w| a.0.starts_with(w) || b.0.starts_with(w)));
+    }
+    if let (Some(only), Some(vs)) = (std::env::args().nth(3), std::env::args().nth(4)) {
+        let pick = |list: &str| sides.iter().flatten().filter(|g| list.split(',').any(|w| w == g.0)).cloned().collect::<Vec<_>>();
+        pairs = (0..seeds as u32).flat_map(|s| pick(&only).into_iter().flat_map(|a| pick(&vs).into_iter().map(move |b| (a.clone(), b, s))).collect::<Vec<_>>()).filter(|(a, b, _)| a.1 != b.1).collect();
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let tallies: Mutex<BTreeMap<String, Tally>> = Mutex::default();

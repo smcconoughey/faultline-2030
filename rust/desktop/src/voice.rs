@@ -596,10 +596,18 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
             if mine(*owner) {
                 "derrick_taken"
             } else if !ally(*owner) && desk(m, |d| d.held.remove(id)) {
-                if let Some((x, z)) = g.objectives.iter().find(|o| o.id == *id).map(|o| (o.x, o.z)) {
+                let site = g.objectives.iter().find(|o| o.id == *id).map(|o| (o.x, o.z, o.kind.id()));
+                if let Some((x, z, _)) = site {
                     m.alert_ping(x, z, theme::hex(0xff4030));
                 }
-                m.msg("The enemy took one of your oil derricks.", MsgKind::Warn, None);
+                let what = match site.map(|s| s.2) {
+                    Some("refinery") => "your refinery",
+                    Some("port") => "one of your ports",
+                    Some("landmark") => "one of your landmarks",
+                    Some("depot") => "one of your tech campuses",
+                    _ => "one of your oil derricks",
+                };
+                m.msg(&format!("The enemy took {what}."), MsgKind::Warn, None);
                 "derrick_lost"
             } else {
                 return;

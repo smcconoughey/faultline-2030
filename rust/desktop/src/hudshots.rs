@@ -1,0 +1,284 @@
+//! Developer hook for pictures of the match screen as a player has it.
+//! FL_HUD=<scene>;<scene>... with FL_PLAY, FL_SKIP and FL_FILM: a bot plays your
+//! seat until FL_SKIP is over, then each saved frame shows the next scene.
+//! A scene is words joined by `+`: `b:<role>` selects that building, `army`,
+//! `all`, `air`, `idle`, `hq` do what their buttons do, `one` picks a single
+//! unit, `power` aims a ready power, `place:<role>` places a building,
+//! `none` clears, `mouse:<x>,<y>` rests the mouse there, `click:<x>,<y>` clicks
+//! (`twice:` two times, `right:` with the right button), `keep` leaves the selection as it was, `at:<x>,<z>[,<dist>]` moves the camera.
+//! `run:<secs>` plays on that long and `until:<what>[,<secs>]` until it happens, with the
+//! camera there: `site`, `units`, `capture`, `taken`, `contested`, `hit`, `fight`, `end`. `bot` leaves the
+//! bot in your seat while the frames run, `end:win` or `end:lose` calls the match.
+//! `over:<yours|free|theirs|contested>` looks at such a site with the mouse on it (a
+//! 1920x1080 window), `free`, `yours`, `theirs` there too but without the mouse, `hurt` at
+//! a damaged building and `foe` at the most enemies in sight; `zoom:<dist>`; `right` without a place clicks where the mouse is.
+use crate::{cat, hud, Ended, Match, Mode};
+use eframe::egui;
+use faultline_core::EntityKind;
+use std::sync::{Mutex, OnceLock};
+
+static MOUSE: Mutex<Option<egui::Pos2>> = Mutex::new(None);
+/// Frames until the last click, and how many clicks.
+static CLICK: Mutex<(u8, u8)> = Mutex::new((0, 0));
+static BUTTON: Mutex<egui::PointerButton> = Mutex::new(egui::PointerButton::Primary);
+
+fn scenes() -> &'static [String] {
+    static S: OnceLock<Vec<String>> = OnceLock::new();
+    S.get_or_init(|| std::env::var("FL_HUD").map(|v| v.split(';').map(str::to_owned).collect()).unwrap_or_default())
+}
+
+/// Runs the opening with a bot in your seat; true when FL_HUD is set.
+pub fn skip(m: &mut Match, secs: u32) -> bool {
+    if scenes().is_empty() || m.spectate {
+        return false;
+    }
+    let tps = faultline_core::TICKS_PER_SECOND;
+    let was = m.seats[m.me].ai.replace(2);
+    m.fast_forward(secs.saturating_sub(66) * tps);
+    for _ in 0..secs.saturating_sub(6).min(60) {
+        m.fast_forward(tps);
+        hud::note_income(m);
+    }
+    // Only the last seconds' messages are still up at this point.
+    m.msgs.clear();
+    m.hud.anns.clear();
+    m.fast_forward(secs.min(6) * tps);
+    m.seats[m.me].ai = was;
+    if secs > 0 {
+        m.brief = None;
+        m.hud.opening_said = true;
+    }
+    show(m, 0);
+    true
+}
+
+pub fn mouse(raw: &mut egui::RawInput) {
+    if let Some(p) = *MOUSE.lock().unwrap() {
+        raw.events.push(egui::Event::PointerMoved(p));
+        let mut click = CLICK.lock().unwrap();
+        if click.0 > 0 && click.0 <= click.1 {
+            // Both in one frame: egui takes no press over 0.8 s for a click, and
+            // a frame can last longer on the software renderer.
+            for pressed in [true, false] {
+                raw.events.push(egui::Event::PointerButton { pos: p, button: *BUTTON.lock().unwrap(), pressed, modifiers: Default::default() });
+            }
+        }
+        click.0 = click.0.saturating_sub(1);
+    }
+}
+
+pub fn show(m: &mut Match, k: usize) {
+    if k > 0 && k <= scenes().len() {
+        let g = m.game();
+        let queue: usize = m.sel.iter().filter_map(|id| g.entities.get(id)).map(|e| e.production.len()).sum();
+        let own = g.entities.values().filter(|e| e.owner == m.me && e.kind == EntityKind::Building).count();
+        let orders: Vec<_> = m.sel.iter().filter_map(|id| g.entities.get(id)).take(4).map(|e| &e.order).collect();
+        eprintln!("FL_HUD orders: {orders:?}");
+        let state = format!("{} selected, {queue} queued, {own} buildings, ${}, camera {:.0},{:.0}, mode {:?}", m.sel.len(), g.players[m.me].credits, m.cam.x, m.cam.z, m.mode);
+        eprintln!("FL_HUD after {}: {state}", scenes()[k - 1]);
+    }
+    let Some(scene) = scenes().get(k) else { return };
+    if !scene.contains("keep") {
+        m.mode = None;
+        m.sel.clear();
+    }
+    let me = m.me;
+    m.seats[me].ai = scene.split('+').any(|w| w == "bot").then_some(2);
+    if !scene.contains("right") {
+        *MOUSE.lock().unwrap() = Some(egui::pos2(960.0, 470.0));
+    }
+    for w in scene.split('+') {
+        let (w, arg) = w.split_once(':').unwrap_or((w, ""));
+        let n: Vec<f32> = arg.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        match w {
+            "none" | "keep" | "bot" | "" => {}
+            "run" => play_on(m, n.first().map_or(0, |s| *s as u32), |_, _| None),
+            "until" => {
+                let (what, secs) = arg.split_once(',').unwrap_or((arg, "600"));
+                play_on(m, secs.parse().unwrap_or(600), |m, warned| happening(m, what, warned));
+            }
+            "end" => m.ended = Some(Ended { win: arg != "lose", can_watch: false, at: std::time::Instant::now() }),
+            "at" => {
+                if let &[x, z, ..] = &n[..] {
+                    (m.cam.x, m.cam.z) = (x, z);
+                }
+                m.cam.dist = n.get(2).copied().unwrap_or(m.cam.dist);
+            }
+            "zoom" => m.cam.dist = n.first().copied().unwrap_or(m.cam.dist),
+            "hurt" | "foe" => {
+                let g = m.game();
+                let seen = |e: &&faultline_core::Entity| g.sees(m.team(), e);
+                let foes: Vec<_> = g.entities.values().filter(|e| e.owner != m.me && e.kind == EntityKind::Unit && e.spec.damage > 0 && !faultline_core::airborne(e)).filter(seen).collect();
+                let by = |x: i32, z: i32| foes.iter().filter(|e| (i64::from(e.x - x)).pow(2) + (i64::from(e.z - z)).pow(2) < 40_000i64.pow(2)).count();
+                let at = if w == "foe" {
+                    foes.iter().max_by_key(|e| by(e.x, e.z)).map(|e| (e.x, e.z))
+                } else {
+                    let worn = |e: &&faultline_core::Entity| e.kind == EntityKind::Building && e.construction.is_none() && e.spec.hp > 400 && e.hp * 20 < e.spec.hp * 13;
+                    g.entities.values().filter(worn).filter(seen).min_by_key(|e| e.hp * 100 / e.spec.hp.max(1)).map(|e| (e.x, e.z))
+                };
+                eprintln!("FL_HUD: {w} at {at:?}");
+                if let Some((x, z)) = at {
+                    look(m, x, z);
+                }
+            }
+            "over" | "free" | "yours" | "theirs" => {
+                let g = m.game();
+                let is = |o: &&faultline_core::Objective| match (if w == "over" { arg } else { w }, o.owner) {
+                    ("contested", p) => p == Some(m.me) && g.vp.contested.contains(&o.id),
+                    ("free", p) => p.is_none(),
+                    ("yours", p) => p == Some(m.me),
+                    (_, p) => p.is_some_and(|p| p != m.me),
+                };
+                let near = |o: &&faultline_core::Objective| (f64::from(o.x) / 1000.0 - f64::from(m.cam.x)).hypot(f64::from(o.z) / 1000.0 - f64::from(m.cam.z)) as i64;
+                if let Some((x, z)) = g.objectives.iter().filter(is).min_by_key(near).map(|o| (o.x, o.z)) {
+                    look(m, x, z);
+                    if w == "over" {
+                        *MOUSE.lock().unwrap() = Some(egui::pos2(800.0, 450.0));
+                    }
+                }
+            }
+            "mouse" | "click" | "twice" | "right" => {
+                if let &[x, y] = &n[..] {
+                    *MOUSE.lock().unwrap() = Some(egui::pos2(x, y));
+                }
+                if n.len() == 2 || w == "right" {
+                    *BUTTON.lock().unwrap() = if w == "right" { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
+                    *CLICK.lock().unwrap() = match w {
+                        "click" | "right" => (3, 1),
+                        "twice" => (3, 2),
+                        _ => (0, 0),
+                    };
+                }
+            }
+            "b" => {
+                let at = m.game().entities.values().find(|e| e.owner == m.me && e.kind == EntityKind::Building && e.construction.is_none() && cat::role_of(e) == arg).map(|e| (e.id, e.x, e.z));
+                if let Some((id, x, z)) = at {
+                    m.sel = vec![id];
+                    look(m, x, z);
+                } else {
+                    eprintln!("FL_HUD: no {arg}");
+                }
+            }
+            // One of those by the middle of the picture: `put:c_apache,-8,4`.
+            "put" => {
+                let mut f = arg.split(',');
+                let unit = f.next().unwrap_or("").to_owned();
+                let mut by = || f.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                let (x, z) = (((m.cam.x + by()) * 1000.0) as i32, ((m.cam.z + by()) * 1000.0) as i32);
+                if let Err(e) = m.src.game_mut().command(me, faultline_core::Command::SpawnCatalogUnit { unit_id: unit, x, z }) {
+                    eprintln!("FL_HUD: {arg}: {e:?}");
+                }
+            }
+            // One of your buildings part done with a builder at it, sold, or shot down.
+            "part" | "sell" | "raze" => {
+                let (role, pct) = arg.split_once(',').unwrap_or((arg, "60"));
+                let (me, pct) = (m.me, pct.parse().unwrap_or(60));
+                let g = m.src.game_mut();
+                let at = g.entities.values().find(|e| e.owner == me && e.kind == EntityKind::Building && cat::role_of(e) == role).map(|e| (e.id, e.x, e.z));
+                let Some((id, x, z)) = at else {
+                    eprintln!("FL_HUD: no {role}");
+                    continue;
+                };
+                let crew = g.entities.values().find(|e| e.owner == me && e.kind == EntityKind::Unit && cat::role_of(e) == "builder").map(|e| e.id);
+                if w == "sell" {
+                    g.command(me, faultline_core::Command::Sell { building: id }).ok();
+                } else if let Some(e) = g.entities.get_mut(&id) {
+                    if w == "raze" {
+                        e.hp = 0;
+                    } else {
+                        e.construction = Some(faultline_core::sim::Construction { ticks_done: pct * 30, ticks_required: 3000, cost_paid: 0 });
+                        let r = cat::def_of(e).map_or(4.0, |d| cat::halves(d).1) as i32 * 1000 + 2200;
+                        if let Some(b) = crew.and_then(|b| g.entities.get_mut(&b)) {
+                            (b.x, b.z, b.order) = (x + 1500, z + r, faultline_core::Order::Build { target: id });
+                        }
+                    }
+                }
+                look(m, x, z);
+            }
+            "power" => {
+                let me = m.me;
+                let g = m.src.game_mut();
+                let p = &mut g.players[me];
+                p.rank = p.rank.max(1);
+                let Some(s) = p.powers.iter_mut().find(|s| arg.is_empty() || s.id == arg) else { continue };
+                s.left = 0;
+                let id = s.id.clone();
+                p.researched_powers.insert(id.clone(), true);
+                hud::arm_power(m, &id);
+            }
+            "place" => {
+                let def = cat::bld_for(m.game(), m.me, arg).map(|d| cat::s(d, "id").to_owned());
+                if let Some(def) = def {
+                    m.mode = Some(Mode::Place { def, builders: m.sel.clone() });
+                }
+            }
+            what => {
+                hud::quick(m, if what == "one" { "army" } else { what });
+                if what == "one" {
+                    m.sel.truncate(1);
+                }
+                let at = m.sel.get(m.sel.len() / 2).and_then(|id| m.game().entities.get(id)).map(|e| (e.x, e.z));
+                if let Some((x, z)) = at {
+                    look(m, x, z);
+                }
+            }
+        }
+    }
+}
+
+fn look(m: &mut Match, x: i32, z: i32) {
+    (m.cam.x, m.cam.z) = (x as f32 / 1000.0, z as f32 / 1000.0);
+}
+
+/// Plays on with a bot in your seat until `stop` names a place, and looks there.
+fn play_on(m: &mut Match, secs: u32, stop: impl Fn(&Match, Option<u64>) -> Option<(i32, i32)>) {
+    let me = m.me;
+    let (was, warned) = (m.seats[me].ai.replace(2), m.warned);
+    m.msgs.clear();
+    m.hud.anns.clear();
+    let mut at = None;
+    for _ in 0..secs {
+        at = stop(m, warned);
+        if at.is_some() || m.ended.is_some() {
+            break;
+        }
+        m.fast_forward(faultline_core::TICKS_PER_SECOND);
+        hud::note_income(m);
+    }
+    m.seats[me].ai = was;
+    m.world.views.clear();
+    eprintln!("FL_HUD: at {} looking {at:?}, ended {}", crate::theme::clock(m.seconds()), m.ended.is_some());
+    if let Some((x, z)) = at {
+        look(m, x, z);
+    }
+}
+
+fn happening(m: &Match, what: &str, warned: Option<u64>) -> Option<(i32, i32)> {
+    let g = m.game();
+    let site = |f: &dyn Fn(&faultline_core::Objective) -> bool| g.objectives.iter().find(|o| f(o)).map(|o| (o.x, o.z));
+    match what {
+        "site" => {
+            let building = |e: &&faultline_core::Entity| e.owner == m.me && e.construction.as_ref().is_some_and(|c| c.ticks_done * 5 > c.ticks_required * 2);
+            g.entities.values().find(building).map(|e| (e.x, e.z))
+        }
+        // The first few that can fight.
+        "units" => {
+            let mut army = g.entities.values().filter(|e| e.owner == m.me && e.kind == EntityKind::Unit && e.spec.damage > 0);
+            army.clone().nth(5).and(army.next()).map(|e| (e.x, e.z))
+        }
+        "capture" => site(&|o| o.capture_by == Some(m.me) && o.capture_ticks * 3 > o.capture_ticks_required),
+        "taken" => site(&|o| o.owner == Some(m.me)),
+        "contested" => site(&|o| o.owner == Some(m.me) && g.vp.contested.contains(&o.id)),
+        "hit" => (m.warned != warned).then_some(m.alert_at).flatten().map(|(x, z)| ((x * 1000.0) as i32, (z * 1000.0) as i32)),
+        // Where the most of both sides stand close together.
+        "fight" => {
+            let army: Vec<_> = g.entities.values().filter(|e| e.kind == EntityKind::Unit && e.spec.damage > 0).collect();
+            let near = |x: i32, z: i32, mine: bool| {
+                army.iter().filter(|e| (e.owner == m.me) == mine && (i64::from(e.x - x)).pow(2) + (i64::from(e.z - z)).pow(2) < 40_000i64.pow(2)).count()
+            };
+            let best = army.iter().filter(|e| e.owner == m.me).max_by_key(|e| near(e.x, e.z, true).min(near(e.x, e.z, false)))?;
+            (near(best.x, best.z, true).min(near(best.x, best.z, false)) >= 8).then_some((best.x, best.z))
+        }
+        _ => None,
+    }
+}

@@ -46,8 +46,8 @@ export function cv(b, pts, col, o = {}) {
   }
   const E = new Map(), V = new Map();
   for (const f of F) f.v.forEach((i, k) => { const j = f.v[(k + 1) % f.v.length], K = i < j ? i + '_' + j : j + '_' + i; (E.get(K) || E.set(K, []).get(K)).push(f); (V.get(i) || V.set(i, []).get(i)).push(f); });
-  for (const [K, fs] of E) { if (fs.length !== 2) continue; const [i, j] = K.split('_').map(Number), [A, B] = fs; poly([A.in[i], A.in[j], B.in[j], B.in[i]], unit(mad(A.N, B.N, 1)), 1); }
-  for (const [i, fs] of V) { if (fs.length < 3) continue; let N = [0, 0, 0]; for (const f of fs) N = mad(N, f.N, 1); N = unit(N); const u = unit(crs(N, Math.abs(N[1]) < .9 ? [0, 1, 0] : [1, 0, 0])), v = crs(N, u); poly(fs.map(f => ({ p: f.in[i], a: Math.atan2(dot(f.N, v), dot(f.N, u)) })).sort((p, q) => p.a - q.a).map(q => q.p), N, 1); }
+  if (bv) for (const [K, fs] of E) { if (fs.length !== 2) continue; const [i, j] = K.split('_').map(Number), [A, B] = fs; poly([A.in[i], A.in[j], B.in[j], B.in[i]], unit(mad(A.N, B.N, 1)), 1); }
+  if (bv) for (const [i, fs] of V) { if (fs.length < 3) continue; let N = [0, 0, 0]; for (const f of fs) N = mad(N, f.N, 1); N = unit(N); const u = unit(crs(N, Math.abs(N[1]) < .9 ? [0, 1, 0] : [1, 0, 0])), v = crs(N, u); poly(fs.map(f => ({ p: f.in[i], a: Math.atan2(dot(f.N, v), dot(f.N, u)) })).sort((p, q) => p.a - q.a).map(q => q.p), N, 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aEdge', new THREE.Float32BufferAttribute(ed, 1)); g.computeVertexNormals();
   return b._add(g, col, o.x || 0, o.y || 0, o.z || 0, 1, 1, 1, o);
 }
@@ -203,6 +203,11 @@ export function lean(b, rx, y, z, fn) {
   const n = new Map([...b.parts].map(([k, l]) => [k, l.length])); fn(); const c = Math.cos(rx), s = Math.sin(rx);
   for (const [k, l] of b.parts) { const pv = b.info[k].pivot, Y = y - pv[1], Z = z - pv[2]; _m4.set(1, 0, 0, 0, 0, c, -s, Y - c * Y + s * Z, 0, s, c, Z - s * Y - c * Z, 0, 0, 0, 1); for (let i = n.get(k) || 0; i < l.length; i++) l[i].applyMatrix4(_m4); }
   return ([px, py, pz]) => [px, y + (py - y) * c - (pz - z) * s, z + (py - y) * s + (pz - z) * c];
+}
+/* one flat colour where the faction camouflage would go; call it last */
+const _pc = new THREE.Color();
+export function plain(b, hex) {
+  _pc.setHex(hex); for (const l of b.parts.values()) for (const g of l) { const m = g.attributes.aMat, c = g.attributes.color; for (let i = 0; i < m.count; i++) if (m.getY(i) > .01) { m.setY(i, 0); c.setXYZ(i, c.getX(i) * _pc.r, c.getY(i) * _pc.g, c.getZ(i) * _pc.b); } }
 }
 /* framed panel on a flat quad A B C D (A-B the lower edge, D-C the upper): glass, plate or grille between u0..u1 and v0..v1 of it */
 export function pane(b, [A, B, C, D], u0, u1, v0, v1, o = {}) {

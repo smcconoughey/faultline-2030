@@ -1,8 +1,13 @@
 import { surf } from '../kit.js';
 import { HP, PI, TAU } from '../util.js';
-import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, drum, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
+import { G, P, rod, bar, rb, arc, corr, hall, onRoof, shell, spanel, wins, mdoor, roll, vent, ladder, rail, lattice, guys, whip, dish, tyre, bagWall, bagRing, flag, light, chimney, xfmr, lamp, GL, LIT, WARM, ASPH, RED, YEL, WHT, WOOD, GALV, OLV } from '../models_bld.js';
 import { s400 } from './s400.js';
-import { hi, raw, batter, fin, crest, hill, boulder, missile, carrier, grid, pipe, tooth, smooth, vn, PADS } from './eastkit.js';
+import { russiaBase } from './airfields.js';
+import { plesetsk, soyuz } from './soyuz.js';
+import { hi, raw, batter, fin, crest, hill, boulder, missile, grid, pipe, tooth, smooth, vn, stand } from './eastkit.js';
+import { yars, krona, YARS_MID, KRONA_MID } from './yars.js';
+import { don2n } from './don2n.js';
+import { ndmc } from './ndmc.js';
 import { carry, t55 } from './guns.js';
 
 /* raw concrete, bitumen, dull riveted steel, rust */
@@ -22,44 +27,7 @@ function t72(b, col, o = {}) {
 
 export const RUSSIA = {
   slab: 0x7c7f7d,
-  hq(b) {
-    /* bunker-palace: battered plinth, buttressed hall, keep under an armoured cap, spire */
-    batter(b, 11.5, 8.3, 1.5, .4, .4, 0, G, -1.55, RC2); b.box(10.9, .12, 7.7, 0, G + 1.5, -1.55, RC, { rough: .95 });
-    const Y = G + 1.5, zc = -2.1, W = 8.4, D = 5.4, H = 3.5, le = .45; batter(b, W, D, H, le, le, 0, Y, zc, RC);
-    b.at(0, Y, zc + D / 2, 0, () => {
-      for (const x of [-3.7, -2.85, -2.0, 2.0, 2.85, 3.7]) fin(b, .4, H + .15, .8, .28, x, RC2, le);
-      b.at(0, 0, 0, [-le / H, 0, 0], () => { for (const x of [-3.28, -2.43, 2.43, 3.28]) { b.box(.36, 2.7, .05, x, 1.7, .01, 'k', { bevel: 0 }); for (let k = 0; k < 3; k++) b.box(.28, .72, .05, x, .85 + k * .86, .035, (k + Math.round(x * 3)) % 3 ? WARM : GL, { bevel: 0 }); } });
-      /* portal with armoured doors, banners on either side */
-      b.box(3.1, 3.3, 1.3, 0, 1.65, .35, RC); b.box(3.5, .5, 1.6, 0, 3.45, .4, RC2); b.box(2.1, 2.5, .1, 0, 1.25, 1.0, 'k'); for (const s of [-1, 1]) { b.box(.98, 2.4, .14, s * .5, 1.22, 1.06, RUS); for (const y of [.35, 1.2, 2.05]) b.box(.98, .12, .08, s * .5, y, 1.15, RUS2); studs(b, s * .14, s * .88, 1.62, 1.14, 5, RUS2); b.box(.14, 2.6, .2, s * 1.1, 1.3, 1.05, STL2); }
-      b.box(2.4, .16, .2, 0, 2.62, 1.05, STL2); b.box(1.6, .1, .06, 0, 2.9, 1.02, lamp(0xffe2a8)); b.box(3.3, .34, .08, 0, 3.45, 1.22, 't');
-    });
-    for (const s of [-1, 1]) b.at(s * W / 2, Y, zc, s * HP, () => { for (const x of [-1.95, -.65, .65, 1.95]) fin(b, .4, H + .1, .62, .24, x, RC2, le); b.at(0, 0, 0, [-le / H, 0, 0], () => { for (const x of [-1.3, 0, 1.3]) { b.box(.6, .5, .06, x, 2.4, .01, 'k', { bevel: 0 }); b.box(.5, .4, .05, x, 2.4, .04, x ? GL : WARM, { bevel: 0 }); } }); });
-    b.at(0, Y, zc - D / 2, PI, () => { for (const x of [-3.1, -1.05, 1.05, 3.1]) fin(b, .5, H + .1, .6, .24, x, RC2, le); });
-    /* cornice of riveted plate, bitumen roof with two coloured panels */
-    const R = Y + H; b.box(W - .5, .5, D - .5, 0, R + .2, zc, STL); studs(b, -3.7, 3.7, R + .2, zc + D / 2 - .23, 22); b.box(W - .95, .06, D - .95, 0, R + .46, zc, BIT, { rough: .95 });
-    for (const s of [-1, 1]) { b.box(1.3, .06, 3.9, s * 2.95, R + .52, zc, 't', { rough: .8 }); hi(b, s * 1.95, R + .48, zc + 1.6, 0, () => vent(b, .2, .4)); }
-    /* keep: battered block, vision slit all round, armoured lid */
-    batter(b, 4.6, 3.3, 2.1, .3, .3, 0, R + .45, zc - .1, RC, { rough: .9 }); const K = R + 2.55; b.box(3.7, .34, 2.4, 0, K + .1, zc - .1, 'k'); for (let i = -4; i <= 4; i++) b.box(.1, .34, 2.5, i * .42, K + .1, zc - .1, RC2, { bevel: 0 }); for (let i = -2; i <= 2; i++) b.box(3.8, .34, .1, 0, K + .1, zc - .1 + i * .52, RC2, { bevel: 0 });
-    batter(b, 4.9, 3.6, .7, .75, .75, 0, K + .27, zc - .1, STL, { rough: .5, metal: .5 }); b.box(4.96, .16, 3.66, 0, K + .3, zc - .1, STL2); studs(b, -2.3, 2.3, K + .3, zc + 1.74, 15, STL);
-    for (const s of [-1, 1]) { b.at(s * 1.45, R + .45, zc + 1.55, 0, () => fin(b, .5, 2.1, .55, .22, 0, RC2, .28)); b.at(s * 2.3, R + .45, zc - .1, s * HP, () => { fin(b, .5, 2.1, .5, .2, 0, RC2, .28); b.at(0, 0, 0, [-.14, 0, 0], () => { for (const q of [-.8, .8]) { b.box(.42, 1.0, .06, q, 1.15, .01, 'k', { bevel: 0 }); b.box(.3, .86, .05, q, 1.15, .04, WARM, { bevel: 0 }); } }); });
-      /* searchlights on the lid, hatches on its slopes */
-      b.at(s * 1.95, K + .4, zc + 1.4, s * .4, () => { b.cyl(.05, .3, 0, .1, 0, 'm', { seg: 5 }); b.cyl(.2, .26, 0, .34, .05, STL2, { rx: HP - .3, seg: 10 }); b.cyl(.17, .02, 0, .39, .2, lamp(0xfff0c8), { rx: HP - .3, seg: 10 }); }); b.at(s * 2.02, K + .72, zc - .1, [0, 0, -s * .75], () => { b.box(.7, .08, .9, 0, 0, 0, STL2); b.box(.1, .08, .3, 0, .07, 0, 'm'); }); }
-    /* embrasures and drain stains along the plinth, air plant behind the hall */
-    b.at(0, G, 2.6, [-.26, 0, 0], () => { for (const x of [-3.9, -3.0, 3.0, 3.9]) { b.box(.62, .34, .08, x, .95, 0, RC3); b.box(.5, .14, .1, x, .95, .01, 'k', { bevel: 0 }); } });
-    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.at(s * 5.72, G, -4.6 + i * 2.0, s * HP, () => fin(b, .5, 1.5, .1, .06, 0, RC, .4));
-    for (const x of [-2.6, 0, 2.6]) hi(b, x, Y, -5.1, 0, () => { b.cyl(.2, .5, 0, .25, 0, STL, { seg: 8 }); b.cyl(.36, .2, 0, .58, 0, STL2, { seg: 10, rt: .55 }); }); hi(b, 3.0, R + .5, zc - 1.3, -.5, () => dish(b, .8, .8, 0xb7bdbc)); hi(b, -3.0, R + .5, zc - 1.2, 0, () => { b.box(.9, .6, .8, 0, .3, 0, STL); for (let i = 0; i < 3; i++) b.box(.8, .05, .84, 0, .16 + i * .16, 0, 'k', { bevel: 0 }); });
-    b.at(0, R + .45, zc + 1.54, [-.14, 0, 0], () => { b.extUp(STAR.map(q => [q[0] * .72, -q[1] * .72]), .1, 0, 1.12, .02, 't', { rx: HP, bevel: .02 }); });
-    batter(b, 1.9, 1.5, .8, .25, .2, 0, K + .95, zc - .1, RC2); b.lathe([[.42, 0], [.3, .5], [.2, .7], [.12, 1.7], [.05, 2.5]], 0, K + 1.72, zc - .1, STL, { axis: 'y', seg: 8, metal: .5, rough: .5 }); b.sph(.09, 0, K + 4.3, zc - .1, lamp(0xff2a1a), { seg: 6 });
-    for (const [x, z, h] of [[-3.2, -3.9, 2.4], [3.3, -3.9, 1.9], [3.3, -.6, 1.4]]) whip(b, x, R + .5, z, h);
-    /* gun cupolas on the front corners of the plinth */
-    for (const s of [-1, 1]) { b.cyl(1.0, .4, s * 4.5, Y + .2, 1.35, RC2, { seg: 12 }); b.lathe([[.86, 0], [.86, .3], [.7, .62], [.4, .84], [.001, .92]], s * 4.5, Y + .4, 1.35, STL, { axis: 'y', seg: 14, metal: .5, rough: .5, crease: .9 }); b.box(.9, .13, .3, s * 4.5, Y + .66, 2.08, 'k', { bevel: 0 }); rod(b, [s * 4.5, Y + .66, 2.0], [s * 4.5, Y + .72, 2.95], .05, 'm', 6); }
-    /* ramped steps, flank walls, forecourt */
-    for (let i = 0; i < 6; i++) b.box(3.4, .26, 2.0 - i * .3, 0, G + .13 + i * .25, 2.5 + (2.0 - i * .3) / 2, RC, { bevel: 0 }); for (const s of [-1, 1]) { b.ext([[0, 0], [2.3, 0], [2.3, .5], [0, 1.85]], .5, s * 2.0, G, 2.45, RC2, { bevel: .03 }); b.cyl(.07, 1.1, s * 2.0, G + 1.05, 4.55, STL2, { seg: 6 }); b.box(.34, .3, .34, s * 2.0, G + 1.7, 4.55, lamp(0xffe2a8)); }
-    b.box(11.2, .04, 2.9, 0, G + .02, 4.3, YARD, { rough: .9 }); for (const s of [-1, 1]) { for (let i = 0; i < 3; i++) tooth(b, s * (3.3 + i * .95), 5.3, .5, .85, RC); P(b, s > 0 ? 3.3 : -5.4, 3.6, 0, () => flag(b, 5.0, 1.5)); }
-    /* rusted flues up the west wall */
-    pipe(b, [[-4.9, Y, -4.6], [-4.9, Y + 2.2, -4.6], [-4.0, Y + 3.1, -4.6], [-4.0, R + 1.4, -4.6]], .17, RUS, { ring: .9, ringCol: RUS2 }); pipe(b, [[4.9, Y + .3, -4.9], [4.9, Y + .3, -.4], [4.9, Y + 1.0, -.1], [4.2, Y + 1.0, -.1]], .14, 0x9da3a4, { ring: .8 });
-    b.meta.h = 10.5;
-  },
+  hq(b) { b.at(0, G, 0, 0, () => ndmc(b)); },
   barracks(b) {
     /* three-storey block of prefabricated panels, its short wing, a square with a tank on a plinth */
     const slab = (w, d, n, fl, x, z, o = {}) => P(b, x, z, 0, () => {
@@ -101,38 +69,7 @@ export const RUSSIA = {
     heating(b, [[-5.55, G + .5, .6], [-5.55, G + .5, 5.4]], .12); P(b, -4.6, 4.6, 0, () => { for (let i = 0; i < 4; i++) b.box(1.5, .09, 1.6, (i % 2) * .08, .1 + i * .12, (i % 3) * .06, i % 2 ? RUS : STL); });
     P(b, 5.6, 5.5, -2.3, () => light(b, 4.4)); b.meta.h = 7; b.meta.smoke = [[-4.85, G + 9, -4.75], [-4.85, G + 7.4, -3.35]];
   },
-  airfield(b) {
-    const y = G + .09;
-    /* runway of hexagonal concrete slabs */
-    b.box(5.0, .05, 15.6, -5.3, G + .02, 0, RC3, { rough: .95 }); const r = .84, dx = r * 1.5, dz = r * Math.sqrt(3); for (let i = 0; i < 4; i++) for (let j = 0; j < 10; j++) b.cyl(r - .03, .05, -7.2 + i * dx, G + .055, -6.92 + (j + (i % 2) / 2) * dz, (i * 5 + j * 3) % 4 ? RP : RC, { seg: 6, ry: HP, rough: .95 });
-    for (const s of [-1, 1]) b.box(.26, .1, 15.6, -5.3 + s * 2.55, G + .05, 0, RC2); for (let i = 0; i < 5; i++) b.box(.24, .02, 1.5, -5.3, y, -5.2 + i * 2.6, WHT, { bevel: 0 }); for (const e of [-1, 1]) for (let i = 0; i < 6; i++) b.box(.34, .02, 1.1, -5.3 + (i - 2.5) * .7, y, e * 7.0, WHT, { bevel: 0 });
-    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) b.box(.14, .16, .14, -5.3 + s * 2.55, G + .16, -7 + i * 2.8, lamp(s > 0 ? 0x60a0ff : 0xfff0c0));
-    /* apron and the stands the jets use */
-    b.box(6.9, .05, 15.6, 1.1, G + .025, 0, YARD, { rough: .9 }); for (let i = 0; i < 6; i++) b.box(6.9, .012, .05, 1.1, G + .055, -6.4 + i * 2.55, RC3, { bevel: 0 }); b.box(.12, .02, 15.4, -2.15, y - .02, 0, YEL, { bevel: 0 });
-    b.meta.slots = []; for (const [px, pz] of PADS) { b.lathe([[1.35, 0], [1.58, 0], [1.58, .02], [1.35, .02]], px, G + .055, pz, 't', { axis: 'y', seg: 20 }); b.box(px + 2.1, .02, .1, (px - 2.1) / 2, y - .02, pz, YEL, { bevel: 0 }); b.meta.slots.push([px, pz, -HP]); }
-    /* hardened shelters: ribbed concrete arches with sliding steel doors, open to the apron */
-    for (const [z, k] of [[-5.45, 0], [-.95, 1]]) P(b, 6.15, z, 0, () => {
-      const w = 4.3, h = 2.9, L = 3.3; shell(b, w, h, .42, L, RC, { rough: .93 }); for (const x of [-1.0, 0, 1.0]) spanel(b, w, h, .24, x, RC2, 0, PI, .14); spanel(b, w, h, .72, -.5, 't', .5, PI - .5, .05); spanel(b, w + .1, h, .5, -1.5, RC2, 0, PI, .2);
-      b.ext(arc(w - .5, h - .3, 12), .2, L / 2 - .1, 0, 0, RC3, { bevel: 0, crease: .9 }); b.box(L, .03, w - .9, 0, .02, 0, 0x26282a); for (let q = 1; q < 6; q++) { const a = q * PI / 6; b.box(.12, .06, .2, -.9, Math.sin(a) * (h - .5), Math.cos(a) * (w / 2 - .5), lamp(0xffd890)); }
-      for (const s of [-1, 1]) { b.at(-1.86, 0, s * (k ? 1.45 : 1.85), -HP, () => { b.box(1.05, 2.0, .2, 0, 1.0, 0, 'p'); for (const q of [.4, 1.0, 1.6]) b.box(1.05, .1, .08, 0, q, .13, STL2, { bevel: 0 }); }); } b.box(.16, .1, w + .5, -1.86, .05, 0, 'm'); b.box(.2, .16, w + .6, -1.8, 2.12, 0, STL2);
-      b.at(.4, h - .02, 0, 0, () => { b.cyl(.2, .5, 0, .2, 0, STL, { seg: 8 }); b.cyl(.3, .12, 0, .48, 0, STL2, { seg: 8 }); });
-    });
-    for (const z of [1.75, -3.25]) P(b, 6.2, z, 0, () => b.ext([[-.35, 0], [.35, 0], [.16, 1.5], [-.16, 1.5]], 3.0, 0, 0, 0, RC2, { bevel: .03 }));
-    /* control tower: battered shaft flaring into a canted cab, twin-reflector radar on top */
-    const tx = 6.2, tz = 4.6; P(b, tx, tz, 0, () => {
-      batter(b, 2.6, 2.4, 1.4, .3, .25, 0, 0, 0, RC2); batter(b, 1.9, 1.8, 2.7, .22, .2, 0, 1.4, 0, RC); batter(b, 1.5, 1.4, .8, -.55, -.55, 0, 4.1, 0, RC); b.box(2.8, .16, 2.7, 0, 4.95, 0, RC2); batter(b, 2.4, 2.3, .85, -.24, -.24, 0, 5.02, 0, GL, { rough: .08, metal: .9 }); for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(b, [sx * 1.2, 5.02, sz * 1.15], [sx * 1.44, 5.88, sz * 1.39], .07, RC2, 4); for (const q of [-.45, .45]) for (const s of [-1, 1]) { rod(b, [q, 5.02, s * 1.17], [q * 1.15, 5.88, s * 1.41], .04, RC2, 4); rod(b, [s * 1.22, 5.02, q], [s * 1.46, 5.88, q * 1.15], .04, RC2, 4); }
-      b.box(3.3, .24, 3.2, 0, 6.0, 0, RC2); b.box(2.9, .06, 2.8, 0, 6.14, 0, 't'); for (let i = 0; i < 3; i++) b.box(.34, .6, .05, 0, 1.9 + i * .85, .82 - i * .06, GL); b.at(0, 0, 1.2, 0, () => mdoor(b, .7, 1.2, STL2)); b.at(-.92, 1.4, 0, -HP, () => ladder(b, 3.4));
-    });
-    const ry = G + 6.17; b.part('radar', [tx, ry, tz]); hi(b, tx, ry, tz, 0, () => {
-      b.cyl(.2, .5, 0, .25, 0, STL, { seg: 8 }); b.box(.7, .4, .5, 0, .6, 0, STL2);
-      for (const s of [1, -1]) b.at(0, .75, 0, s > 0 ? 0 : PI, () => { const st = []; for (let i = 0; i <= 6; i++) { const u = i / 6 * 2 - 1, z = -.4 * u * u; st.push({ at: u * 1.5, pts: [[z - .03, 0], [z + .04, 0], [z + .3, .8], [z + .22, .8]] }); } b.loft(st, 0, s > 0 ? .1 : .3, .35, s > 0 ? RUS : 0xa9adaa, { axis: 'x', crease: 1.2 }); rod(b, [0, .1, .3], [0, .3, 1.35], .035, 'm', 4); b.box(.4, .1, .12, 0, .34, 1.35, 'm'); });
-    }); b.part('body');
-    /* flag, fuel bowser, drums, sock */
-    P(b, 4.5, 7.6, 0, () => flag(b, 4.8, 1.3));
-    P(b, 5.2, 6.72, HP, () => { carrier(b, 3.4, 'p', { axles: 3, w: 1.2 }); b.cyl(.44, 1.9, 0, 1.42, -.6, RP, { rx: HP, seg: 12 }); b.cyl(.45, .3, 0, 1.42, -.6, 't', { rx: HP, seg: 12 }); }); P(b, 7.4, 2.7, 0, () => { drum(b, 0, 0, RUS); drum(b, -.62, .05, RUS); });
-    b.part('sock', [7.6, G + 3.2, 7.4]); b.lathe([[.24, 0], [.2, .4], [.16, .8], [.12, 1.2]], 7.6, G + 3.2, 6.1, 0xff7a20, { seg: 8 }); b.part('body'); b.cyl(.04, 3.2, 7.6, G + 1.6, 7.3, 'm', { seg: 4 });
-    b.meta.h = 7; b.meta.flat = true;
-  },
+  airfield: russiaBase,
   power(b) {
     /* one great stained cooling tower on splayed legs, turbine hall and switchyard at its feet */
     const cx = -1.55, cz = -1.5, H = 6.6, rad = t => 1.28 + .98 * Math.pow(Math.abs(t - .74) / .74, 1.9) * (t < .74 ? 1 : 1.6);
@@ -175,21 +112,9 @@ export const RUSSIA = {
     P(b, -4.65, .1, 0, () => light(b, 3.8)); P(b, 4.4, 4.45, 0, () => light(b, 3.8)); b.box(.12, 1.7, .12, 2.9, G + .85, 4.5, 'd'); b.box(.3, .6, .1, 2.9, G + 1.8, 4.5, 'k'); b.cyl(.09, .04, 2.9, G + 1.95, 4.57, lamp(0xff3020), { rx: HP, seg: 8 }); b.meta.h = 3.4;
   },
   tech(b) {
-    /* early-warning radar: truncated pyramid with a round array on every face */
-    const zc = -.7, W = 6.3, H = 5.1, ix = 1.65, L = Math.atan2(ix, H), FL = Math.hypot(ix, H); batter(b, 7.3, 6.7, .5, .06, .06, 0, G, zc + .05, RC2); batter(b, W, W - .3, H, ix, ix, 0, G + .5, zc, RP); const T = G + .5 + H, d2 = (W - .3) / 2;
-    /* corner posts and seams */
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod(b, [sx * (W / 2 - .02), G + .5, zc + sz * (d2 - .02)], [sx * (W / 2 - ix), T, zc + sz * (d2 - ix)], .11, RC2, 6);
-    for (let k = 0; k < 4; k++) b.at(0, G + .5, zc, k * HP, () => b.at(0, 0, k % 2 ? W / 2 : d2, [-L, 0, 0], () => {
-      for (const y of [.12, FL - .18]) b.box((W - .1) - 2 * ix * y / H, .14, .1, 0, y, .02, RC2); if (k === 2) { for (const x of [-1.4, 0, 1.4]) b.box(1.0, 1.4, .1, x, 1.0, .02, STL2); for (let i = 0; i < 6; i++) b.box(3.9, .06, .06, 0, .5 + i * .22, .08, STL, { bevel: 0 }); return; }
-      const cy = 2.42, r = 1.62; b.cyl(r + .2, .16, 0, cy, .05, STL2, { rx: HP, seg: 32 }); b.lathe([[r, .1], [r + .24, .1], [r + .24, .17], [r, .2]], 0, cy, 0, k ? STL : 't', { seg: 32 }); b.cyl(r, .06, 0, cy, .13, 0xd8d6c8, { rx: HP, seg: 32, rough: .6 }); for (let i = -5; i <= 5; i++) { const q = i * .29, m = Math.sqrt(r * r - q * q) * 2 - .06; b.box(m, .025, .03, 0, cy + q, .165, 0x9a9a8e, { bevel: 0 }); b.box(.025, m, .03, q, cy, .165, 0x9a9a8e, { bevel: 0 }); }
-      for (const s of [-1, 1]) { b.box(.62, .62, .1, s * 2.08, .72, .04, STL2); b.box(.5, .5, .06, s * 2.08, .72, .1, 0xd8d6c8); } if (!k) { b.box(.8, 1.1, .3, 0, .4, .05, RC2); b.box(.6, .9, .1, 0, .36, .2, RUS); }
-    }));
-    /* roof in the owner's colour, plant, spinning search radar, whips */
-    const w2 = W - ix * 2; b.box(w2 + .3, .24, w2 + .05, 0, T + .06, zc, RC2); b.box(w2 - .1, .06, w2 - .35, 0, T + .2, zc, 't', { rough: .8 }); hi(b, 0, T + .22, zc, 0, () => { b.box(1.2, .4, 1.2, 0, .2, 0, STL); b.cyl(.34, .3, 0, .5, 0, STL2, { seg: 10 }); }); for (const [x, z] of [[-1.2, -1.1], [1.2, -1.1]]) whip(b, x, T + .2, zc + z, 1.9);
-    b.part('radar', [0, T + .85, zc]); hi(b, 0, T + .85, zc, 0, () => { b.cyl(.1, .3, 0, .1, 0, 'm', { seg: 8 }); b.box(2.0, .5, .16, 0, .48, 0, STL); b.box(1.9, .4, .04, 0, .48, .1, 0xd8d6c8, { bevel: 0 }); b.box(2.02, .1, .18, 0, .78, 0, RUS); }); b.part('body');
-    /* laboratory wing and cooling plant along the front */
-    P(b, -2.4, 3.15, 0, () => { b.box(2.7, 1.35, 1.2, 0, .68, 0, RC); b.box(2.8, .16, 1.3, 0, 1.4, 0, RC2); b.box(2.5, .05, 1.0, 0, 1.49, 0, BIT); b.at(0, 0, .6, 0, () => grid(b, 5, 1, .5, 1, .8, .36, .5, { frame: WHT, lit: 3 })); }); for (const x of [1.2, 2.3, 3.4]) P(b, x, 3.3, 0, () => { b.cyl(.44, .9, 0, .45, 0, STL, { seg: 14 }); b.cyl(.36, .06, 0, .9, 0, 'k', { seg: 12 }); b.box(.7, .05, .08, 0, .94, 0, STL2, { bevel: 0 }); b.box(.08, .05, .7, 0, .94, 0, STL2, { bevel: 0 }); }); pipe(b, [[.75, G + .3, 3.3], [.2, G + .3, 2.8], [.2, G + .3, 2.3]], .12, RUS, { ringCol: RUS2 });
-    b.meta.h = 6.8;
+    /* Don-2N battle management radar on its cleared ground, road running up to the gate side */
+    b.box(7.8, .04, 7.8, 0, G + .02, 0, 0x6a6c56, { rough: 1 }); b.box(7.8, .05, .62, 0, G + .03, 3.55, YARD, { bevel: 0, rough: .95 });
+    stand(b, don2n, .054, 0, 0, G + .04, 0, -.1); b.meta.h = 2.9;
   },
   heavy(b) {
     /* defence plant: riveted hall with a raised monitor, blast furnace with its skip hoist, hot stoves, gas holder */
@@ -222,37 +147,15 @@ export const RUSSIA = {
     carry(b, t55, .79, [0, .59, 0]); b.meta.h = 1.7;
   }, { bare: true }),
   super(b) {
-    /* missile silo with its armoured lid thrown back, command bunker and a loader truck */
-    const px = -1.5, pz = -1.5, R = 1.75, C = [0x4a5a45, 0, 0, .1, 0, .6]; b.box(11.4, .05, 11.4, 0, G + .02, 0, YARD, { rough: .95 }); for (let i = -2; i <= 2; i++) for (const r of [0, HP]) b.box(11.4, .012, .06, r ? i * 2.3 : 0, G + .05, r ? 0 : i * 2.3, RC3, { ry: r, bevel: 0 });
-    P(b, px, pz, 0, () => {
-      b.lathe([[3.9, 0], [3.9, .06], [3.3, .06], [3.3, 0]], 0, .05, 0, 't', { axis: 'y', seg: 40, rough: .8 }); b.lathe([[3.1, 0], [2.6, .62], [R + .28, .7], [R + .28, .66], [R, .66], [R, -.4]], 0, 0, 0, RC, { axis: 'y', seg: 32, crease: .3, rough: .95 }); b.lathe([[R + .3, .69], [R + .3, .8], [R + .02, .8], [R + .02, .2]], 0, 0, 0, STL, { axis: 'y', seg: 32, crease: .4 }); for (let k = 0; k < 16; k++) { const a = k * TAU / 16; b.cyl(.07, .06, Math.sin(a) * (R + .16), .83, Math.cos(a) * (R + .16), STL2, { seg: 6 }); if (k % 2) b.box(.18, .1, .06, Math.sin(a) * (R - .02), .55, Math.cos(a) * (R - .02), lamp(0xffa040), { ry: a, bevel: 0 }); }
-      for (let k = 0; k < 8; k++) b.at(0, 0, 0, k * TAU / 8 + .39, () => b.ext([[2.3, 0], [3.35, 0], [2.6, .72], [2.3, .72]], .34, 0, 0, 0, RC2, { bevel: .03 })); b.cyl(R - .02, .04, 0, .12, 0, 'k', { seg: 28 });
-      /* the missile in its shaft */
-      b.at(0, .05, 0, 0, () => { missile(b, .92, 4.3, C, { nose: 2.4, fins: 0, seg: 24, bands: [[1.0, .16, WHT], [1.7, .1, 'k'], [1.86, .1, 'k']] }); for (let k = 0; k < 4; k++) b.at(0, .5, 0, k * HP, () => b.box(.3, .24, .85, 0, .1, 1.32, STL2)); });
-      /* lid: steel-faced plug on two arms, held open by rams */
-      const hz = -2.35, hy = .75, A = -1.92; b.at(0, hy, hz, [A, 0, 0], () => { b.cyl(R + .42, .5, 0, .42, 2.35, RC, { seg: 8, ry: .39, rough: .95 }); b.cyl(R + .5, .2, 0, .12, 2.35, STL, { seg: 8, ry: .39 }); b.cyl(R - .08, .34, 0, -.1, 2.35, STL2, { seg: 28 }); b.cyl(R - .5, .1, 0, -.3, 2.35, 't', { seg: 28 }); b.cyl(.4, .1, 0, -.36, 2.35, STL2, { seg: 14 }); for (let k = 0; k < 12; k++) b.cyl(.06, .06, Math.sin(k * TAU / 12) * 1.46, -.29, 2.35 + Math.cos(k * TAU / 12) * 1.46, STL, { seg: 6 }); for (const s of [-1, 1]) { b.box(.4, .42, 3.6, s * 1.05, .75, 1.7, STL); b.cyl(.34, .5, s * 1.05, .4, 0, STL2, { rz: HP, seg: 12 }); } b.box(2.6, .3, .3, 0, .82, 3.3, STL); });
-      for (const s of [-1, 1]) { b.box(.7, 1.1, .9, s * 1.05, .5, hz - .1, RC2); rod(b, [s * 2.15, .4, -.9], [s * 1.95, 2.3, -2.3], .15, STL2, 10); rod(b, [s * 1.95, 2.3, -2.3], [s * 1.75, 3.35, -3.05], .09, 0xc9cdcc, 8); }
-    });
-    /* command post: battered block with a slit, earth against its back */
-    P(b, 3.8, -3.0, 0, () => { batter(b, 3.5, 4.6, 1.9, .5, .5, 0, 0, 0, RC); batter(b, 1.9, 2.2, .9, .2, .2, .1, 1.9, -.3, RC2); b.box(2.3, .16, 2.6, .1, 2.86, -.3, STL2); b.box(2.05, .06, 2.35, .1, 2.96, -.3, 't', { rough: .8 }); b.box(1.6, .26, 1.96, .1, 2.45, -.28, 'k', { bevel: 0 }); b.at(0, 0, 2.3, [-.26, 0, 0], () => { b.box(1.1, 1.3, .3, 0, .6, 0, RC2); b.box(.8, 1.1, .1, 0, .55, .16, RUS); for (const s of [-1, 1]) { b.box(.5, .3, .1, s * 1.1, 1.1, .02, RC3); b.box(.4, .13, .1, s * 1.1, 1.1, .04, 'k', { bevel: 0 }); } }); for (const s of [-1, 1]) b.at(s * 1.72, 0, 0, s * HP, () => { for (const q of [-1.4, 0, 1.4]) fin(b, .4, 1.8, .4, .16, q, RC2, .46); }); whip(b, -.6, 2.95, -1.2, 2.4); whip(b, .8, 2.95, -1.2, 1.7); });
-    P(b, 3.9, .7, 0, () => { b.cyl(.75, .5, 0, .25, 0, RC2, { seg: 12 }); b.cyl(.3, 1.0, 0, .9, 0, STL, { seg: 10 }); }); b.part('radar', [3.9, G + 1.4, .7]); hi(b, 3.9, G + 1.4, .7, 0, () => dish(b, 1.0, .8, 0xc9cbc2)); b.part('body');
-    /* transporter with the empty canister, fence of teeth, floodlights */
-    P(b, 1.4, 4.35, HP, () => { carrier(b, 6.4, 'p', { axles: 4, w: 1.9 }); b.cyl(.66, 4.9, 0, 1.72, -.75, C, { rx: HP, seg: 18 }); for (const z of [-3.1, -1.9, -.5, .8, 1.6]) b.cyl(.71, .14, 0, 1.72, z, STL2, { rx: HP, seg: 18 }); b.cyl(.69, .4, 0, 1.72, 1.2, 't', { rx: HP, seg: 18 }); for (const z of [-2.6, .4]) b.box(1.5, .5, .3, 0, 1.2, z, 'd'); }); for (let i = 0; i < 4; i++) tooth(b, -5.2 + i * .95, 5.3, .5, .8, RC); for (const [x, z] of [[-5.3, -5.3], [5.4, 2.4], [-5.3, 3.2]]) P(b, x, z, 0, () => light(b, 4.4)); pipe(b, [[5.45, G + .3, -.4], [5.45, G + .3, 1.6], [4.4, G + .3, 1.6]], .13, RUS, { ringCol: RUS2 });
-    b.meta.h = 5.6;
+    /* mobile rocket regiment: a Krona garage with a canister standing up in its back door, two Yars launchers on road plates */
+    b.box(11.7, .04, 11.7, 0, G + .02, 0, 0x4c5038, { rough: 1 }); for (const [x, n] of [[-4.15, 2], [-1.35, 2], [3.55, 2]]) for (let i = 0; i < 6; i++) for (let j = 0; j < n; j++) b.box(1.23, .06, 1.9, x + (j - (n - 1) / 2) * 1.25, G + .05, -4.8 + i * 1.92, (i * 5 + j * 3) % 4 ? RC : RP, { bevel: 0, rough: .95 });
+    for (const [x, z] of [[-4.15, .1], [-1.35, -.35]]) stand(b, yars, .42, 0, YARS_MID, G + .08, x, z);
+    stand(b, krona, .42, 0, KRONA_MID, G + .08, 3.4, 0); b.meta.h = 9.3;
   },
   intel(b) {
-    /* over-the-horizon wall: five lattice masts carrying rows of cage dipoles, a launcher on its cradle in front */
-    const zw = -2.7, W = 9.2, H = 7.4, n = 5, at = i => (i / (n - 1) - .5) * (W - .5); b.box(9.6, .3, 1.0, 0, G + .12, zw, RC2);
-    for (let i = 0; i < n; i++) { P(b, at(i), zw, 0, () => lattice(b, H - (i % 4 ? 0 : .3), .5, .42, 11, i % 2 ? STL : 0x7d8588)); bar(b, [at(i), G + H * .78, zw - .1], [at(i), G + .1, -4.7], .13, .13, STL); bar(b, [at(i), G + H * .4, zw - .1], [at(i), G + 1.9, -4.1], .09, .09, STL); b.box(.5, .4, .5, at(i), G + .2, -4.6, RC2); b.sph(.09, at(i), G + H + .12, zw, lamp(0xff2a1a), { seg: 6 }); }
-    for (let j = 0; j < 7; j++) { const y = G + 1.0 + j * 1.0; bar(b, [-W / 2, y, zw + .24], [W / 2, y, zw + .24], .11, .11, j % 6 ? STL : 0x7d8588); for (let i = 0; i < 9; i++) { const x = -W / 2 + .5 + i * (W - 1) / 8; b.lathe([[.04, -.5], [.21, -.32], [.21, -.09], [.05, -.04], [.05, .04], [.21, .09], [.21, .32], [.04, .5]], x, y, zw + .78, j % 2 ? RUS : 0xb4b9b6, { axis: 'x', seg: 6, crease: .3 }); b.box(.06, .06, .5, x, y, zw + .48, STL2, { bevel: 0 }); } }
-    for (let i = 0; i < 26; i++) rod(b, [-W / 2 + i * W / 25, G + .5, zw - .06], [-W / 2 + i * W / 25, G + H - .5, zw - .06], .022, STL2, 3);
-    for (let i = 0; i < n - 1; i++) for (const s of [0, 1]) bar(b, [at(i + s), G + .4, zw - .2], [at(i + 1 - s), G + H - .5, zw - .2], .07, .07, STL);
-    /* receiver hall */
-    P(b, -2.75, 1.8, 0, () => { batter(b, 4.0, 3.4, 1.7, .15, .15, 0, 0, 0, RC); b.box(3.9, .2, 3.3, 0, 1.75, 0, RC2); b.box(3.4, .06, 2.8, 0, 1.87, 0, 't', { rough: .8 }); b.at(0, 0, 1.7, [-.09, 0, 0], () => { grid(b, 4, 1, .85, 1, 1.05, .5, .6, { frame: WHT, lit: 3 }); }); hi(b, -1.0, 1.9, -.7, 0, () => { b.box(.9, .5, .7, 0, .25, 0, STL); }); hi(b, .9, 1.9, .4, -.6, () => dish(b, .75, .8, 0xc9cbc2)); }); for (const x of [-3.9, -2.8, -1.7]) pipe(b, [[x, G + 1.0, .1], [x, G + 1.0, -.9], [x, G + .3, -1.4], [x, G + .3, -2.1]], .09, x < -3 ? RUS : 0x9da3a4, { ringCol: RUS2, seg: 7 });
-    /* booster held upright by four folding arms over a flame pit */
-    const px = 2.55, pz = 1.95; P(b, px, pz, 0, () => { b.lathe([[2.1, 0], [2.0, .5], [1.1, .5], [1.1, .1], [.001, .1]], 0, 0, 0, RC, { axis: 'y', seg: 20, crease: .3 }); b.lathe([[1.9, .5], [1.9, .53], [1.5, .53], [1.5, .5]], 0, .01, 0, 't', { axis: 'y', seg: 24 }); b.box(1.3, .3, 1.5, 0, .3, 1.9, 'k'); for (let k = 0; k < 4; k++) b.at(0, .5, 0, k * HP + .78, () => { bar(b, [-.22, 0, 1.45], [0, 2.7, .62], .1, .1, STL); bar(b, [.22, 0, 1.45], [0, 2.7, .62], .1, .1, STL); for (const y of [.3, .55, .78]) b.box(.44 * (1 - y), .07, .07, 0, 2.7 * y, 1.45 - .83 * y, STL2, { bevel: 0 }); b.box(.3, .5, .4, 0, .2, 1.5, YEL); }); });
-    b.part('rocket'); P(b, px, pz, 0, () => { b.lathe([[.3, .5], [.36, .6], [.36, 3.6], [.3, 3.75], [.3, 4.6], [.42, 4.85], [.42, 5.6], [.3, 6.0], [.12, 6.4], [.05, 6.5], [.04, 7.0], [.001, 7.0]], 0, 0, 0, 0xc4c8c2, { axis: 'y', seg: 16, rough: .5, metal: .2 }); b.cyl(.37, .5, 0, 3.4, 0, 'd', { seg: 16 }); b.cyl(.43, .3, 0, 5.3, 0, 0xd8762c, { seg: 16 }); for (let k = 0; k < 4; k++) b.at(0, 0, 0, k * HP, () => { b.lathe([[.22, 0], [.29, .1], [.28, .9], [.14, 2.3], [.02, 2.9]], 0, .5, .56, 0xc4c8c2, { axis: 'y', seg: 10, rough: .5, metal: .2 }); b.cyl(.295, .3, 0, .75, .56, 0xd8762c, { seg: 10 }); }); }); b.part('body');
-    P(b, 4.5, 4.5, 0, () => light(b, 4)); P(b, -4.5, 4.5, 0, () => light(b, 4)); b.meta.h = 7.4; b.meta.pad = [px, G + .5, pz];
+    /* Bars-M goes up from Plesetsk: Soyuz-2.1a on its pad with the service booms swung open, .17 units a metre */
+    b.grime = 0; stand(b, plesetsk, .17, 0, 0, G + .06); b.part('rocket'); stand(b, soyuz, .17, 0, 0, G + .06); b.part('body');
+    b.meta.h = 7.4; b.meta.pad = [0, G + .5, 0];
   },
   bunker: Object.assign(b => {
     /* squad blindage after the field manual: 3.6 x 1.3 m log room dug 1.5 m down, one course of roof logs, clay and earth heaped over it.

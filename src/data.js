@@ -110,12 +110,12 @@ export const F = {
   korea: {
     key: 'korea', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', force: 'KPA Expeditionary Corps', answer: 'Weight of fire. Cheap everything, old vehicles, tunnels and the longest guns. You win by weight of fire.', ui: '#e8873a', usesPower: true, style: 'meridian',
     paint: [0x8a7440, 0x5a5a2c, 0x4a3420], pat: 4, dark: 0x272519, accent: 0xc8102e,
-    blurb: 'Korean People\'s Army. Military-first: everything costs 15% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
+    blurb: 'Korean People\'s Army. Military-first: everything costs 20% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
     names: { pit: 'Coal Mine', hq: 'Supreme Command', power: 'Thermal Power Plant', depot: 'Supply Depot', barracks: 'KPA Barracks', factory: 'Tank Factory', airfield: 'Air Base', tech: 'Academy of Defence Science', turret: 'Hardened Artillery Site', aa: 'Pongae-5 Battery', tunnel: 'Infiltration Tunnel', pillbox: 'Fortified Bunker', super: 'Missile Base', intel: 'Sohae Launching Station', bunker: 'Dugout', tower: 'Lookout', traps: 'Concrete Barriers' },
     builder: 'k_worker', hauler: 'k_truck',
     trains: { hq: ['k_worker', 'k_truck'], barracks: ['k_rifle', 'k_rpg', 'k_mortar', 'k_medic', 'k_sniper', 'k_storm'], factory: ['k_m2010', 'k_spaag', 'k_pokpung', 'k_bulsae', 'k_koksan', 'k_chonma', 'k_kn25', 'k_hwasong'], airfield: ['k_kamikaze', 'k_saetbyol', 'k_an2', 'k_mig29'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'tunnel', 'pillbox', 'pit', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { all: .85 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
+    mods: { cost: { all: .8 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
       ['power', 'depot', 'barracks', 'pit', 'turret', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'power', 'airfield', 'pillbox', 'aa'],
@@ -204,7 +204,7 @@ const u = (id, f, name, cls, desc, o) => (U[id] = { id, f, name, cls, desc, kind
 
 /* ---- United States (internal key: coalition) ---- */
 u('c_dozer', 'coalition', 'Dozer', 'Builder', 'Constructs and repairs buildings.', { hp: 320, speed: 7.5, cost: 600, time: 9, role: 'builder', mk: 'dozer', tags: ['veh'] });
-u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 110, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook' }, tags: ['air', 'heli'] });
+u('c_chinook', 'coalition', 'Chinook', 'Supply helicopter', 'Twin-rotor lifter. Flies supplies straight over terrain.', { hp: 300, speed: 13, cost: 600, time: 9, role: 'hauler', cap: 110, fly: true, alt: 9, armor: 'air', r: 2.6, mk: 'heli', mo: { type: 'chinook2' }, tags: ['air', 'heli'] });
 u('c_ranger', 'coalition', 'Raider', 'Raid infantry', 'Marine Raiders: small teams that hit behind the line. Can capture oil derricks. Infiltration: hidden from enemies more than 12 m away, moving or not, until 3 s after they fire. Direct action: +50% damage to haulers, builders, artillery and support units, and captures derricks twice as fast. Frag grenade: every 14 s, lobs a grenade at nearby enemy infantry or into an enemy-held building, flushing the garrison.', { infil: 12, raid: 1.5, nade: 1, paint: 1, hp: 150, speed: 5.5, cost: 200, time: 5, armor: 'inf', r: .6, turn: 12, capt: true, mk: 'inf', mo: { kit: 'ranger' }, tags: ['inf'], w: W('bullet', 12, 17, .32, { proj: 'tracer' }) });
 u('c_javelin', 'coalition', 'Javelin Team', 'Anti-tank infantry', 'Top-attack missiles for armor. Stinger tube for aircraft. Top attack: +40% damage against heavy armor.', { hp: 130, speed: 5, cost: 300, time: 7, armor: 'inf', r: .6, turn: 12, mk: 'inf', mo: { kit: 'ranger', launcher: 1 }, tags: ['inf', 'at'], w: W('missile', 70, 23, 2.6, { top: 1.4, aa: true, proj: 'missile' }) });
 u('c_humvee', 'coalition', 'Humvee', 'Scout vehicle', 'Fast 4x4 with a .50 cal. Spots for artillery. Four infantry can ride inside and fire out. Smoke launchers: when badly damaged it pops smoke, and direct fire at it and anything close by does half damage for 6 s (every 30 s).', { smoke: 1, ride: 4, paint: 1, det: 30, hp: 330, speed: 15, cost: 500, time: 8, sight: 36, mk: 'car', mo: { type: 'humvee2' }, tags: ['veh'], w: W('bullet', 16, 19, .18, { aa: true, proj: 'tracer' }) });
@@ -394,7 +394,7 @@ const BR = {
   depot: { size: 5, hp: 4000, cost: 1200, time: 18, power: -1 },
   barracks: { size: 4, hp: 3500, cost: 500, time: 12, power: -1 },
   factory: { size: 6, hp: 5000, cost: 1600, time: 22, power: -2 },
-  airfield: { size: 8, hp: 4500, cost: 1800, time: 26, power: -3, req: 'factory', slots: 4 },
+  airfield: { size: 9, hp: 4500, cost: 1800, time: 26, power: -3, req: 'factory', slots: 4 },
   tech: { size: 4, hp: 3500, cost: 1800, time: 26, power: -3, req: ['factory', 'airfield'] },
   turret: { size: 2, hp: 3000, cost: 700, time: 10, power: -1, sight: 34, det: 12, req: ['barracks', 'factory'], w: W('cannon', 90, 30, 1, { proj: 'shell', vsInf: 2.2 }) },
   aa: { size: 2, hp: 2500, cost: 800, time: 10, power: -2, sight: 38, req: ['barracks', 'factory', 'airfield'], w: W('sam', 85, 36, 1.5, { aa: true, ag: false, proj: 'missile' }) },
@@ -467,6 +467,15 @@ for (const fk in F) for (const r in BR) {
   };
 }
 B.ashfall_turret.w = W('autocannon', 22, 26, .22, { aa: true, proj: 'tracer', heavy: 1 });
+/* airfields: half width x half depth, and the stands [x, z, facing in 15 degree steps] by what each nation flies */
+const FIELDS = {
+  coalition: [9, 18, [[2.3, 14, 18], [2.3, 6.3, 18], [2.3, -1.4, 18], [2.3, -9.1, 18]]],
+  uk: [12, 10, [[-6.4, -1.3, 18], [-6.4, 6.3, 18], [4.4, -1.3, 18], [4.4, 6.3, 18]]],
+  meridian: [15, 11, [[-8.9, 6.9, 6], [-8.9, -1.2, 6], [8.9, 6.9, 18], [8.9, -1.2, 18]]],
+  russia: [10, 20, [[2.9, 15.7, 18], [2.9, 7.2, 18], [2.9, -1.3, 18], [2.9, -9.8, 18]]],
+  korea: [8, 17, [[1.9, 13.6, 18], [1.9, 6.8, 18], [1.9, 0, 18], [1.9, -6.8, 18]]],
+};
+for (const f in FIELDS) { const [size, deep, stands] = FIELDS[f]; Object.assign(B[f + '_airfield'], { size, deep, stands, r: (size + deep) / 2 }); }
 B.coalition_airfield.req = 'power';
 Object.assign(B.meridian_barracks, { cost: 450, time: 10, hp: 4200 }); Object.assign(B.meridian_factory, { cost: 1500, time: 20, hp: 6000 }); Object.assign(B.meridian_airfield, { cost: 2000, time: 30 }); Object.assign(B.meridian_depot, { cost: 1300, time: 20, hp: 4600 }); Object.assign(B.meridian_tech, { time: 30 }); B.coalition_tech.bw = 2; B.coalition_relay.bw = 4; B.meridian_cyber.bw = 3; B.meridian_tech.bw = 1;
 B.coalition_tech.desc = 'Unlocks advanced units and doctrines. Supplies 2 bandwidth for autonomous units.'; B.coalition_relay.desc += ' Supplies 4 bandwidth.'; B.meridian_cyber.desc += ' Supplies 3 bandwidth.'; B.coalition_tech.cost = 1600; B.ashfall_tech.req = 'barracks';
@@ -514,12 +523,20 @@ B.derrick = { id: 'derrick', role: 'derrick', f: null, name: 'Oil Derrick', cls:
 
 B.refinery = { id: 'refinery', role: 'derrick', mdl: 'refinery', f: null, name: 'Oil Refinery', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Takes twice as long as a derrick and pays $90 every 2 seconds.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 6.6, hp: 6000, cost: 0, time: 0, power: 0, sight: 28, neutral: true, pay: 90, capT: 10 };
 
+/* the sites of San Francisco: money from ports and data centres, points from landmarks */
+B.port = { id: 'port', role: 'derrick', mdl: 'port', f: null, name: 'Port Terminal', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $60 every 2 seconds and counts 2 strategic points. Ships of its owner are repaired close by.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 6, r: 5, hp: 4000, cost: 0, time: 0, power: 0, sight: 28, neutral: true, pay: 60, capT: 8 };
+B.landmark = { id: 'landmark', role: 'derrick', mdl: 'landmark', f: null, name: 'Landmark', cls: 'Capturable', desc: 'Send rifle infantry to raise your flag. Pays nothing, but counts 4 strategic points.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 3000, cost: 0, time: 0, power: 0, sight: 34, neutral: true, pay: 0, capT: 6 };
+B.depot = { id: 'depot', role: 'derrick', mdl: 'depot', f: null, name: 'Tech Campus', cls: 'Capturable', desc: 'Send rifle infantry to capture it. Pays $25 every 2 seconds and counts 1 strategic point.', kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3.5, hp: 1800, cost: 0, time: 0, power: 0, sight: 20, neutral: true, pay: 25, capT: 5 };
+
 /* civilian buildings on the map: empty and untouchable until infantry move in, then they fire out and the building can be shot down.
    tall ones (two storeys or more) give their garrison extra sight and range */
 const civ = (type, name, gar, hp, tall) => (B['civ_' + type] = { id: 'civ_' + type, role: 'civ', civ: 1, f: null, name, cls: tall ? 'Tall building · garrison' : 'Civilian building · garrison', desc: `Holds ${gar} infantry teams. They fire out and cannot be hit until it falls.` + (tall ? ' High floors give extra sight and range.' : ''), kind: 'bld', armor: 'bld', tags: ['bld'], size: 4, r: 3, hp, cost: 0, time: 0, power: 0, sight: 0, gar, tall: tall ? 1 : 0 });
 civ('house', 'House', 3, 900); civ('house2', 'Two-storey House', 4, 1200, 1); civ('shop', 'Shop', 4, 1000); civ('apt', 'Apartment Block', 6, 1800, 1);
 civ('warehouse', 'Warehouse', 6, 1600); civ('tower', 'Tower', 2, 700, 1); civ('station', 'Fuel Station', 3, 800);
 Object.assign(civ('fort', 'Strongpoint', 4, 3600, 1), { mdl: 'fort', cls: 'Strongpoint · garrison', desc: 'A sandbagged blockhouse that takes three times the punishment of a house. Holds 4 infantry teams, who fire out with extra sight and range and cannot be hit until it falls.' });
+
+civ('flats', 'Flats', 5, 1500, 1); civ('terrace', 'Painted Ladies', 6, 1400, 1); civ('high1', 'Office Tower', 8, 3000, 1); civ('high2', 'Office Tower', 8, 3000, 1); civ('high3', 'Office Block', 8, 2600, 1);
+civ('pyramid', 'Pyramid Tower', 8, 4200, 1); civ('ferry', 'Ferry Building', 8, 3200, 1); civ('cityhall', 'City Hall', 10, 4200, 1); civ('coit', 'Hilltop Tower', 3, 2200, 1); civ('cellhouse', 'Alcatraz Cellhouse', 10, 4200, 1); civ('palace', 'Palace of Fine Arts', 5, 2400);
 
 export const POW = {
   recon: { name: 'Satellite Scan', desc: 'Reveal a large area for 25 seconds. Enemy buildings in it are marked for 30 seconds: datalinked fire hits them harder.', cd: 80, init: 20, r: 44 },
@@ -638,7 +655,7 @@ export const UPG = {
     up('u_c_cram', 'factory', 'Expeditionary C-RAM', 1200, 35, 'Avengers shoot down incoming rockets, shells and drones within 20 m: five intercepts or one Scud, then a 15 s reload.', [], {}),
     up('u_c_replicator', 'relay', 'Replicator', 1800, 45, 'Four more bandwidth for autonomous units, and every HIMARS salvo launches two Switchblade loitering munitions at its target.', [], {}),
     up('u_c_persist', 'intel', 'Persistent Surveillance', 1500, 40, 'Satellite passes cover almost twice the ground around each enemy headquarters and last 6 seconds instead of 3.', [], {}),
-    up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_c_extract', 'depot', 'Enhanced Recovery', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_c_reactor', 'tech', 'Microreactors', 1200, 40, 'The Turbine Plant in your build menu becomes a Microreactor Plant: 8 power instead of 6 for $700 instead of $600. Plants already built are not changed.', [], {}),
   ],
   meridian: [
@@ -649,7 +666,7 @@ export const UPG = {
     up('u_m_racks', 'airfield', 'Heavy Pylons', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_m_tubs', 'airfield', 'Titanium Tubs', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_m_spy', 'cyber', 'Deep Cover', 3000, 50, 'Cyber Specialists become spies. The enemy cannot see them until they start hacking a building or turn a unit, which shows them for 5 s, or until a detector finds them. Spies leave vehicles alone unless ordered.', ['cyber'], { spy: 1 }),
-    up('u_m_extract', 'depot', 'Deep Drilling', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_m_extract', 'depot', 'Deep Drilling', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_m_reactor', 'tech', 'Pebble-Bed Reactors', 1500, 45, 'The Power Block in your build menu becomes a Pebble-Bed Reactor: 12 power instead of 9 for $1,100 instead of $950. Plants already built are not changed.', [], {}),
   ],
   ashfall: [
@@ -658,7 +675,7 @@ export const UPG = {
     up('u_a_slat', 'factory', 'Slat Armor', 1100, 35, 'Vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_a_nitro', 'factory', 'Nitrous Kits', 900, 30, 'Vehicles move 15% faster.', ['veh'], { speed: 1.15 }),
     up('u_a_thermite', 'tech', 'Thermite Payloads', 1300, 35, 'Drones deal 30% more damage.', ['drone'], { dmg: 1.3 }),
-    up('u_a_extract', 'depot', 'Pipeline Taps', 1500, 35, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_a_extract', 'depot', 'Pipeline Taps', 1500, 35, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_a_fiber', 'tech', 'Fiber-Optic Links', 1200, 35, 'Drones gain 60% health and fly 15% faster.', ['drone'], { hp: 1.6, speed: 1.15 }),
   ],
   uk: [
@@ -668,7 +685,7 @@ export const UPG = {
     up('u_b_dorchester', 'factory', 'Dorchester Armour', 1500, 40, 'Ground vehicles gain 20% health.', ['veh'], { hp: 1.2 }),
     up('u_b_brimstone3', 'airfield', 'Brimstone 3', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_b_praetorian', 'airfield', 'Praetorian DASS', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
-    up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_b_extract', 'depot', 'North Sea Expertise', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
     up('u_b_2040', 'relay', '20-40-40 Strike Drones', 1600, 45, 'Every M270 salvo launches two loitering munitions at its target, and drones see 25% farther.', ['drone'], { sight: 1.25 }),
   ],
   russia: [
@@ -678,7 +695,7 @@ export const UPG = {
     up('u_r_loader', 'factory', 'Autoloader Drills', 1500, 40, 'Tanks and artillery reload 20% faster.', ['tank', 'arty'], { rof: 1.2 }),
     up('u_r_umpk', 'airfield', 'UMPK Glide Kits', 1600, 40, 'Jets carry two more weapons per sortie. Helicopters and drones deal 20% more damage.', ['air'], { ammo: 2, dmg: 1.2, dmgNot: 'jet' }),
     up('u_r_vitebsk', 'airfield', 'Vitebsk Defensive Suite', 1400, 35, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
-    up('u_r_extract', 'depot', 'Siberian Drilling', 1800, 40, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_r_extract', 'depot', 'Siberian Drilling', 1800, 40, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
   ],
   korea: [
     up('u_k_drill', 'barracks', 'Year-Round Drill', 600, 25, 'Infantry gain 25% health.', ['inf'], { hp: 1.25 }),
@@ -687,7 +704,7 @@ export const UPG = {
     up('u_k_engines', 'factory', 'Diesel Overhaul', 900, 30, 'Vehicles move 15% faster.', ['veh'], { speed: 1.15 }),
     up('u_k_transfer', 'airfield', 'Foreign Avionics', 1500, 40, 'Aircraft gain 25% health and jets pop flares twice as often.', ['air'], { hp: 1.25, flare: 1 }),
     up('u_k_drones', 'airfield', 'Drone Program', 1300, 35, 'Drones deal 30% more damage and gain 30% health.', ['drone'], { dmg: 1.3, hp: 1.3 }),
-    up('u_k_extract', 'depot', 'Chollima Drive', 1500, 35, 'Derricks and refineries you hold pay 40% more.', [], {}),
+    up('u_k_extract', 'depot', 'Chollima Drive', 1500, 35, 'Every site you hold pays 40% more: derricks, refineries, ports and campuses.', [], {}),
   ],
 };
 export const UPGS = {}; for (const f in UPG) for (const u of UPG[f]) { u.f = f; UPGS[u.id] = u; }
@@ -714,9 +731,10 @@ export const mayField = (pl, d) => (!d.gen || pl.gen === d.gen) && (!d.one || (p
 export const hasReq = (pl, req) => !req || (Array.isArray(req) ? req.some(r => pl.has[r]) : !!pl.has[req]);
 export const reqText = (f, req) => 'Requires ' + [].concat(req).map(r => F[f].names[r]).join(' or ');
 
+/* worth: the most an army may be worth, [at the start, more per minute]; Hard and Brutal have no ceiling. */
 export const DIFF = {
-  easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, haul: 3, pw: false, gap: 120, first: 540 },
-  medium: { name: 'Medium', prod: .85, inc: .9, wave: 9, armyCap: 24, haul: 4, pw: true, gap: 95, first: 400 },
+  easy: { name: 'Easy', prod: .6, inc: .7, wave: 6, armyCap: 14, worth: [2500, 300], haul: 3, pw: false, gap: 120, first: 540 },
+  medium: { name: 'Medium', prod: .75, inc: .8, wave: 8, armyCap: 22, worth: [4500, 450], haul: 4, pw: true, gap: 110, first: 480 },
   hard: { name: 'Hard', prod: 1.1, inc: 1.15, wave: 12, armyCap: 36, haul: 5, pw: true, gap: 75, first: 300 },
   brutal: { name: 'Brutal', prod: 1.4, inc: 1.5, wave: 16, armyCap: 48, haul: 6, pw: true, gap: 55, first: 220 },
 };

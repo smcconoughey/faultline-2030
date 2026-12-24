@@ -206,8 +206,8 @@ impl Game {
         if size <= 1.0 {
             return;
         }
-        let half = (size * 1000.0).round() as i32;
-        let foot = footprint::Footprint::new(e.x, e.z, half, e.facing);
+        let foot = footprint::Footprint::at(def, e.x, e.z, e.facing);
+        let half = foot.extent() as i32;
         // Other buildings' pads stay as they are.
         let catalog = crate::data::GameCatalog::embedded();
         let others: Vec<footprint::Footprint> = self
@@ -216,8 +216,8 @@ impl Game {
             .filter(|o| o.id != id && o.kind == EntityKind::Building)
             .filter_map(|o| {
                 let d = catalog.building(o.catalog_id.as_deref()?)?;
-                let h = (d["size"].as_f64()? * 1000.0).round() as i32;
-                (h > 1000).then(|| footprint::Footprint::new(o.x, o.z, h, o.facing))
+                let f = footprint::Footprint::at(d, o.x, o.z, o.facing);
+                (f.half > 1000).then_some(f)
             })
             .collect();
         let Some(t) = self.terrain.as_mut() else {

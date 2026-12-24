@@ -86,8 +86,14 @@ pub fn tuft(look: &Look, ground: [f32; 3], x: f32, z: f32) -> [f32; 4] {
     let straw = (ground[0] * 0.86 - ground[1]).max(0.0) / ground[0].max(0.01);
     let g = ground[1].max(ground[0] * 0.86);
     let v = v * (1.0 - straw * 0.9);
+    // White sand would bleach it to paper: there it is dry straw.
     let ground = [ground[0], g, ground[2].min(g * 0.62)];
-    let c: [f32; 3] = std::array::from_fn(|i| ground[i] / (own[i] * SHEET[i]) * v * 0.8 + own_grass[i] * 0.2);
+    let blade = lin(0x9a8e5c);
+    let k = 0.75 + hash(x, z, 834) * 0.5;
+    let c: [f32; 3] = std::array::from_fn(|i| {
+        let sunk = ground[i] / (own[i] * SHEET[i]) * v * 0.8 + own_grass[i] * 0.2;
+        sunk + (blade[i] / own[i] * k - sunk) * pale * 0.8
+    });
     [c[0], c[1], c[2], 2.0]
 }
 

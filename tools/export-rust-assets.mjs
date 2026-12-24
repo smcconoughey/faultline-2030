@@ -1,6 +1,6 @@
 // Render assets for the Rust desktop client, built with the browser game's own code.
 // Run from the repository root: node tools/export-rust-assets.mjs
-// (add `models` to stop after models.bin.gz: no browser needed)
+// (add `models` to stop after models.bin.gz, or `maps [id]` to write only the maps: no browser needed)
 // Needs esbuild (devDependency) and Playwright with Chromium (for the canvas-painted textures).
 // Writes rust/desktop/assets/:
 //   models.bin.gz        every unit, building, tree, rock, clutter tuft, pile and prop model,
@@ -12,7 +12,7 @@ import { build } from 'esbuild';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,9 +24,17 @@ const alias = { 'three/addons': 'three/examples/jsm' };
 const geoJs = join(tmp, 'fl-rust-geo.mjs');
 await build({ entryPoints: [new URL('tools/rust-geo-entry.js', root).pathname], bundle: true, platform: 'node', format: 'esm', alias, outfile: geoJs, logLevel: 'warning' });
 const geo = await import(geoJs);
-const onlyModels = process.argv[2] === 'models';
-for (const m of geo.exportMaps()) if (!onlyModels) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
+const onlyModels = process.argv[2] === 'models', onlyMaps = process.argv[2] === 'maps';
+for (const m of geo.exportMaps(onlyMaps ? process.argv[3] : '')) if (!onlyModels) { await writeFile(new URL(`maps/${m.id}.world.gz`, out), m.world); await writeFile(new URL(`maps/${m.id}.mini`, out), m.mini); }
 if (!onlyModels) console.log('maps written');
+if (onlyMaps) {
+  /* a house whose model isn't packed yet would be missing from the game */
+  const b = await readFile(new URL('models.bin.gz', out)), n = b.readUInt32LE(4), packed = []; let at = 8 + n * 12;
+  for (let k = 0; k < n; k++) { const len = b.readUInt32LE(8 + k * 12); packed.push(gunzipSync(b.subarray(at, at + len))); at += len; }
+  const gone = [...geo.CIV.keys()].filter(id => !packed.some(p => p.includes(id)));
+  if (gone.length) { console.log(`run it again with \`models\`, these are not packed: ${gone.join(' ')}`); process.exitCode = 1; }
+  process.exit();
+}
 const models = geo.exportModels(); await writeFile(new URL('models.bin.gz', out), models.bytes);
 console.log(`models.bin.gz: ${models.count} models, ${(models.bytes.length / 1e6).toFixed(1)} MB, triangles full/mid/far: ${models.tris.join(' / ')}`);
 if (onlyModels) process.exit(0);

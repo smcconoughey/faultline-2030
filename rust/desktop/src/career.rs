@@ -97,7 +97,7 @@ pub const MEDALS: &[Medal] = &[
     md("ace", "Living Legend", "One unit scores 25, 50 or 100 kills.", "✪", Combat, &ACE, "kills by one unit", (0x5b2a86, 0xf2c14e, 0), E::Crosshair),
     md("hero", "Hero of the Line", "Raise 1, 3 or 6 units to Heroic.", "★", Combat, &[1, 3, 6], "units raised to Heroic", (0xa01c2c, 0xf2c14e, 1), E::Star),
     md("beachhead", "Beachhead", "Land 8, 24 or 48 troops from landing craft on another shore.", "≋", Operations, &[8, 24, 48], "troops landed from the sea", (0x1f6f78, 0xe6d3a3, 4), E::Wave),
-    md("oilbaron", "Oil Baron", "Capture 4, 8 or 12 oil derricks in one match.", "▲", Operations, &[4, 8, 12], "derricks captured", (0x1c1c1c, 0xd9a521, 3), E::Derrick),
+    md("oilbaron", "Oil Baron", "Capture 4, 8 or 12 sites in one match.", "▲", Operations, &[4, 8, 12], "sites captured", (0x1c1c1c, 0xd9a521, 3), E::Derrick),
     md("prize", "Prize Crew", "Take over 1, 3 or 6 enemy units, ships or buildings.", "⚑", Operations, &[1, 3, 6], "enemy units, ships or buildings taken over", (0x7a1f3d, 0xf0f4f8, 2), E::Flag),
     md("scavenger", "Scavenger", "Open 3, 6 or 10 supply crates in one match.", "▣", Operations, &[3, 6, 10], "supply crates opened", (0x8a6a2f, 0x2b3a23, 1), E::Crate),
     md("tycoon", "Tycoon", "Earn $75,000, $200,000 or $400,000 in one match.", "$", Operations, &[75, 200, 400], "thousand dollars earned", (0x1f5a34, 0xf2c14e, 0), E::Coin),
@@ -218,13 +218,14 @@ impl Contract {
             "promo" => format!("Promote {n} units in the field"),
             "heroic" if n > 1 => format!("Raise {n} units to Heroic"),
             "heroic" => "Raise a unit to Heroic".into(),
-            "derrick" => format!("Capture {n} oil derricks"),
+            "derrick" => format!("Capture {n} sites"),
             "win" => "Win a match".into(),
             "wins" => format!("Win {n} matches"),
-            "winf" => format!(
-                "Win a match as the {}",
-                cat::cat().faction(&a).map_or(a.as_str(), |f| cat::s(f, "name"))
-            ),
+            "winf" => {
+                let name = cat::cat().faction(&a).map_or(a.as_str(), |f| cat::s(f, "name"));
+                let the = if name.starts_with("United") || name.ends_with("Front") { "the " } else { "" };
+                format!("Win a match as {the}{name}")
+            }
             "winmap" => format!("Win on {}", cat::map(&a).map_or(a.as_str(), |m| cat::s(m, "name"))),
             "winhard" => "Beat a Hard or Brutal bot".into(),
             "blitz" => "Win in under 15 minutes".into(),
@@ -1328,10 +1329,10 @@ impl Tracker {
                 clock(self.land_first)
             ),
         );
-        give("oilbaron", self.derrick, 1, format!("Captured {}; {} held at the end.", plural(self.derrick, "oil derrick", "oil derricks"), c.held));
+        give("oilbaron", self.derrick, 1, format!("Captured {}; {} held at the end.", plural(self.derrick, "site", "sites"), c.held));
         give("prize", self.taken.len() as u32, 1, format!("Took over {}: {}.", plural(self.taken.len() as u32, "enemy asset", "enemy assets"), list(self.taken.clone())));
         give("scavenger", self.crates, 1, format!("Opened {}.", plural(self.crates, "supply crate", "supply crates")));
-        let oil = if self.cash_oil > 0 { format!(", {} of it from oil derricks", dollars(self.cash_oil)) } else { String::new() };
+        let oil = if self.cash_oil > 0 { format!(", {} of it from captured sites", dollars(self.cash_oil)) } else { String::new() };
         give("tycoon", (c.earned / 1000) as u32, 1, format!("Earned {} over the match{oil}.", dollars(c.earned)));
         let mut outs: Vec<(f64, usize)> = self.out.iter().filter(|(_, v)| v.1 == Some(self.me)).map(|(p, v)| (v.0, *p)).collect();
         outs.sort_by(|a, b| a.0.total_cmp(&b.0));

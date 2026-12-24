@@ -226,7 +226,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
     let w = 450.0;
     let x0 = screen.right() - w - 12.0;
     let head_h = 26.0;
-    let row_h = 30.0;
+    let row_h = 34.0;
+    // Every side for itself: no team numbers to tell.
+    let teams = rows.iter().any(|a| rows.iter().any(|b| a.seat != b.seat && a.team == b.team));
     let vp = m.game().vp.clone();
     let panel = Rect::from_min_size(pos2(x0, y), Vec2::new(w, head_h + row_h * rows.len() as f32 + 30.0));
     crate::menu::block_input(ui, panel, "observer-panel");
@@ -252,11 +254,11 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match) {
             pick = Some(if viewing { None } else { Some(l.seat) });
         }
         p.rect_filled(Rect::from_min_size(pos2(row.left() + 4.0, ry + 5.0), Vec2::new(5.0, row_h - 12.0)), 0.0, l.color);
-        let name_col = if l.out { theme::DIM } else { theme::TX };
+        let name_col = if l.out { theme::DIM } else { theme::lifted(l.color) };
         let name = format!("{}  {}", l.seat + 1, l.name);
         let nt = txt(&name, font(W::Bold, 12.0), name_col).paint(&p, pos2(row.left() + 14.0, ry + 3.0), Align2::LEFT_TOP);
         let _ = nt;
-        let sub = if l.out { "Defeated".to_owned() } else { format!("{} · team {}", l.faction, l.team) };
+        let sub = if l.out { "Defeated".to_owned() } else if teams { format!("{} · team {}", l.faction, l.team) } else { l.faction.to_string() };
         txt(&sub, font(W::Regular, 10.0), theme::DIM).paint(&p, pos2(row.left() + 14.0, ry + 16.0), Align2::LEFT_TOP);
         let num = |p: &egui::Painter, cx: f32, s: String, c: Color32| {
             txt(&s, font(W::Bold, 12.0), c).paint(p, pos2(x0 + cx, ry + row_h / 2.0 - 1.0), Align2::LEFT_CENTER);

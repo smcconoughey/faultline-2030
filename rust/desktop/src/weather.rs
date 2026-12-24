@@ -145,7 +145,8 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         Weather::Dust => {
             let b = w.bio_rgb("base");
             let sand = [b[0] * 0.6 + 0.6, b[1] * 0.6 + 0.48, b[2] * 0.6 + 0.32];
-            streamers(&v, &mut out, sand, 0.5 + 0.5 * k, 0.04, 1300.0 * budget, 8.0);
+            // Any thicker and it lies over a base like smeared paint.
+            streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0);
             devils(&v, &mut out, sand, k, low);
         }
         Weather::Leaves => {
@@ -192,12 +193,13 @@ fn snowfall(v: &View, out: &mut Vec<Sprite>, k: f32, budget: f32) {
 }
 
 /// Ground streamers: snow, sand, soot or chaff swept along the ground in
-/// long ragged ribbons wherever a gust is passing.
+/// long ragged ribbons wherever a gust is passing. Faint: they must not be
+/// taken for tracks or tracer.
 fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per: f32, budget: f32, speed: f32) {
     if strength <= 0.02 {
         return;
     }
-    v.field(96.0, per * 0.7, budget, |i, ox, oz, fade| {
+    v.field(96.0, per * 0.45, budget, |i, ox, oz, fade| {
         let (r3, r4) = (h(i, 3), h(i, 4));
         let vel = WIND * speed * (0.8 + 0.4 * r3);
         let (lx, lz) = drift(i, 96.0, vel, v.time);
@@ -219,8 +221,10 @@ fn streamers(v: &View, out: &mut Vec<Sprite>, col: [f32; 3], strength: f32, per:
         let axis = Vec3::new(WIND.x, (rise * 0.5).clamp(-0.5, 0.5), WIND.y).normalize() * len;
         // Each ribbon gathers, runs and thins out again.
         let life = (v.time * (0.11 + 0.08 * r4) + r3 * 9.0).rem_euclid(1.0);
-        let a = (fade * g * strength * 0.46 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
-        out.push(sprite(p, 1.7 + r4 * 2.0, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
+        // Hardly a trace of it lasts over water.
+        let over = if v.w.height(x, z) < 0.05 { 0.1 } else { 1.0 };
+        let a = (over * fade * g * strength * 0.27 * (life * (1.0 - life) * 4.0).sqrt()).min(0.9);
+        out.push(sprite(p, 2.2 + r4 * 2.4, [col[0], col[1], col[2], a], axis, Vec3::ZERO, r3 * 7.0 + r4, WISP));
     });
 }
 

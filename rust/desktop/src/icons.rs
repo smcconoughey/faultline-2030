@@ -8,6 +8,7 @@ pub const ICON: &[(&str, &str)] = &[
     ("amove", r##"<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>"##),
     ("guard", r##"<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>"##),
     ("stop", r##"<rect x="6" y="6" width="12" height="12" rx="2"/>"##),
+    ("fireat", r##"<path d="M4 20l7-7M9 20l-1-3-3-1M13 3l1.2 4.3L18 5l-1.6 4.1L21 10.5l-4.4 1.3L18.5 16l-4-2.2L13 18l-.9-4.6"/><path d="M12 11L8 7"/>"##),
     ("unload", r##"<path d="M4 14v6h16v-6M12 3v12M7 10l5 5 5-5"/>"##),
     ("gather", r##"<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>"##),
     ("sell", r##"<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.4-1.4-1.6-2.3-3-2.3-1.7 0-3 1-3 2.4s1.3 2.1 3 2.4 3 1 3 2.4-1.3 2.4-3 2.4c-1.4 0-2.6-.9-3-2.3M12 5.5v1.7M12 16.8v1.7"/>"##),

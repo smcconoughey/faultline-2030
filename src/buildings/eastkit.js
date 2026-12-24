@@ -54,10 +54,10 @@ export function hill(b, x0, z0, x1, z1, hf, o = {}) {
   const tri = (p, q, r) => {
     if (Math.max(p[1], q[1], r[1]) <= 0) return; const cx = (p[0] + q[0] + r[0]) / 3, cz = (p[2] + q[2] + r[2]) / 3; if (cut && cut(cx, cz, (p[1] + q[1] + r[1]) / 3)) return;
     const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2], X = uy * vz - uz * vy, Y = uz * vx - ux * vz, Z = ux * vy - uy * vx, ny = Y / Math.hypot(X, Y, Z), n = ny + (vn(cx * 1.3, cz * 1.3 + 40) - .5) * .3;
-    const k = n > .8 ? 2 : n > .62 ? 1 : 0; put[k].push(...p, ...q, ...r); if (k) nr[k].push(...nm(p), ...nm(q), ...nm(r)); else { const L = Math.hypot(X, Y, Z); for (let i = 0; i < 3; i++) nr[0].push(X / L, Y / L, Z / L); }
+    const k = n > .8 ? 2 : n > .62 ? 1 : 0; put[k].push(...p, ...q, ...r); const L = Math.hypot(X, Y, Z), f = [X / L, Y / L, Z / L]; for (const v of [p, q, r]) { const m = k ? nm(v) : f; nr[k].push(...(m[0] * f[0] + m[1] * f[1] + m[2] * f[2] > .6 ? m : f)); }
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = P[j * (nx + 1) + i], c = P[j * (nx + 1) + i + 1], d = P[(j + 1) * (nx + 1) + i], e = P[(j + 1) * (nx + 1) + i + 1]; if ((i + j) % 2) { tri(a, d, c); tri(c, d, e); } else { tri(a, d, e); tri(a, e, c); } }
-  const cl = o.cols ?? [0x7d7466, 0x86714a, 0x66703c]; b.at(0, G, 0, 0, () => put.forEach((p, k) => raw(b, p, cl[k], { rough: 1, surf: k === 1 ? 'plaster' : false }, nr[k])));
+  const cl = o.cols ?? [0x7d7466, 0x86714a, 0x66703c]; b.at(0, G, 0, 0, () => put.forEach((p, k) => raw(b, p, cl[k], { rough: 1, surf: false }, nr[k])));
 }
 export function boulder(b, x, y, z, r, col = 0x7d7466) { b.sph(r, x, y + r * .35, z, col, { sy: .7, sx: 1 + .3 * Math.sin(x * 9), seg: 6, ry: x * 3 + z, rough: 1 }); }
 /* small dark mountain pine */
@@ -82,8 +82,6 @@ export function grid(b, cols, rows, px, py, y0, w, h, o = {}) {
 }
 /* pipeline through points, with collars at every joint */
 export function pipe(b, pts, r, col, o = {}) { for (let i = 1; i < pts.length; i++) rod(b, pts[i - 1], pts[i], r, col, o.seg ?? 8); for (let i = 1; i < pts.length - 1; i++) b.sph(r * 1.12, ...pts[i], col, { seg: 8 }); if (o.ring) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i], L = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), n = Math.floor(L / o.ring); for (let k = 1; k <= n; k++) { const t = k / (n + 1), p = a.map((v, j) => v + (c[j] - v) * t), e = .05 / L; rod(b, p, p.map((v, j) => v + (c[j] - a[j]) * e), r * 1.22, o.ringCol ?? 'd', o.seg ?? 8); } } }
-/* the four aircraft stands of an airfield, where the simulation parks its jets */
-export const PADS = [[-.6, -5.76], [2.3, -1.92], [-.6, 1.92], [2.3, 5.76]];
 /* concrete tank obstacle */
 export const tooth = (b, x, z, r = .5, h = .95, col = CONC2, y = G) => b.cyl(r, h, x, y + h / 2, z, col, { seg: 4, rt: .3, ry: PI / 4, rough: .95 });
 /* concrete tunnel mouth facing +z, w × h clear, lined L deep, blast doors swung open by `open` radians (0 shut) */

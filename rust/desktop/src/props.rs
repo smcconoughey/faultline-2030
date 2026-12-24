@@ -263,6 +263,19 @@ fn utility_pole() -> Mesh {
     m
 }
 
+/// A metre of suspension cable along z, a metre thick until it is scaled.
+fn cable(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.0, 0.5), Vec3::ONE, 0.0, 0.0, col, 150, 60, 0, KIND_PLAIN);
+    m
+}
+
+fn bulb() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::ZERO, Vec3::splat(0.34), 0.0, 0.0, 0xfff0d8, 40, 0, 255, KIND_PLAIN);
+    m
+}
+
 fn guardrail() -> Mesh {
     let mut m = Mesh::default();
     m.cube(Vec3::new(0.0, 0.62, 0.0), Vec3::new(3.6, 0.28, 0.08), 0.0, 0.0, 0x9aa0a6, 95, 190, 0, KIND_STEEL);
@@ -279,6 +292,125 @@ fn jersey_barrier() -> Mesh {
     m.cube(Vec3::new(0.0, 0.16, 0.0), Vec3::new(2.4, 0.32, 0.62), 0.0, 0.0, 0x9ea0a2, 225, 0, 0, KIND_CONCRETE);
     m.cube(Vec3::new(0.0, 0.56, 0.0), Vec3::new(2.4, 0.52, 0.32), 0.0, 0.0, 0xa8aaac, 220, 0, 0, KIND_CONCRETE);
     m.cube(Vec3::new(0.0, 0.84, 0.0), Vec3::new(0.18, 0.05, 0.18), 0.0, 0.0, 0xd8a030, 80, 0, 20, KIND_PLAIN);
+    m
+}
+
+/// A floodlight mast: four lamps on a crossbar over a concrete foot.
+fn mast() -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.7, 0.44, 0.7), 0.0, 0.0, 0x9a9b98, 225, 0, 0, KIND_CONCRETE);
+    m.cyl(0.0, 0.0, 0.4, 7.6, 0.11, 0.06, 8, 0x6a7076, 110, 175, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 7.6, 0.0), Vec3::new(1.9, 0.08, 0.08), 0.0, 0.0, 0x5c6268, 110, 175, 0, KIND_STEEL);
+    for x in [-0.8f32, -0.28, 0.28, 0.8] {
+        m.cube(Vec3::new(x, 7.68, 0.14), Vec3::new(0.38, 0.3, 0.2), 0.0, 0.55, 0x3e4348, 120, 140, 0, KIND_STEEL);
+        m.cube(Vec3::new(x, 7.62, 0.25), Vec3::new(0.3, 0.22, 0.04), 0.0, 0.55, 0xfff0cc, 40, 0, 150, KIND_PLAIN);
+    }
+    m.cube(Vec3::new(0.0, 1.25, 0.16), Vec3::new(0.3, 0.42, 0.18), 0.0, 0.0, 0x8c9094, 130, 120, 0, KIND_STEEL);
+    m
+}
+
+/// The way out of a base, the road along z: a guard's hut to one side, the
+/// boom up, blocks to slow what comes in.
+fn gate(hut: u32, roof: u32, low: u32) -> Mesh {
+    let mut m = Mesh::default();
+    let x = 3.9;
+    m.cube(Vec3::new(x, 0.06, 0.0), Vec3::new(2.3, 0.16, 2.7), 0.0, 0.0, 0xa2a29c, 225, 0, 0, KIND_CONCRETE);
+    m.cube(Vec3::new(x, 0.55, 0.0), Vec3::new(1.7, 0.85, 2.0), 0.0, 0.0, low, 200, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(x, 1.38, 0.0), Vec3::new(1.62, 0.82, 1.92), 0.0, 0.0, 0x23303a, 40, 60, 0, KIND_PLAIN);
+    for (dx, dz) in [(-0.8f32, -0.95f32), (0.8, -0.95), (-0.8, 0.95), (0.8, 0.95)] {
+        m.cube(Vec3::new(x + dx, 1.35, dz), Vec3::new(0.14, 0.95, 0.14), 0.0, 0.0, hut, 200, 0, 0, KIND_PLAIN);
+    }
+    m.cube(Vec3::new(x, 1.92, 0.0), Vec3::new(2.3, 0.18, 2.6), 0.0, 0.0, roof, 190, 0, 0, KIND_PLAIN);
+    m.cyl(2.75, 1.75, 0.0, 1.05, 0.17, 0.17, 6, 0xd8a030, 120, 60, KIND_STEEL);
+    for k in 0..9 {
+        let c = if k % 2 == 0 { 0xc23428 } else { 0xe8e6de };
+        m.cube(Vec3::new(2.75 + k as f32 * 0.05, 1.1 + k as f32 * 0.5, 1.75), Vec3::new(0.1, 0.5, 0.1), 0.0, 0.0, c, 140, 0, 0, KIND_PLAIN);
+    }
+    m.cyl(-2.75, 1.75, 0.0, 0.95, 0.09, 0.09, 6, 0x8c9094, 120, 150, KIND_STEEL);
+    for (bx, bz, yaw) in [(-3.6f32, 0.2f32, 1.57f32), (-3.6, 2.8, 1.57), (3.6, 3.4, 1.57), (3.6, -3.2, 1.57)] {
+        m.cube(Vec3::new(bx, 0.16, bz), Vec3::new(2.3, 0.32, 0.6), yaw, 0.0, 0x9ea0a2, 225, 0, 0, KIND_CONCRETE);
+        m.cube(Vec3::new(bx, 0.56, bz), Vec3::new(2.3, 0.52, 0.3), yaw, 0.0, 0xacaeac, 220, 0, 0, KIND_CONCRETE);
+    }
+    m
+}
+
+/// Stores under a tarpaulin on two pallets.
+fn load(tarp: u32) -> Mesh {
+    let mut m = Mesh::default();
+    for x in [-0.72f32, 0.72] {
+        m.cube(Vec3::new(x, 0.08, 0.0), Vec3::new(1.25, 0.14, 1.05), 0.0, 0.0, 0x725a40, 235, 0, 0, KIND_WOOD);
+    }
+    m.cube(Vec3::new(-0.72, 0.58, 0.0), Vec3::new(1.16, 0.86, 0.98), 0.0, 0.0, tarp, 235, 0, 0, KIND_FABRIC);
+    m.cube(Vec3::new(0.72, 0.42, 0.0), Vec3::new(1.12, 0.54, 0.94), 0.05, 0.0, 0x8a7052, 228, 0, 0, KIND_WOOD);
+    for x in [-1.0f32, -0.44] {
+        m.cube(Vec3::new(x, 0.59, 0.0), Vec3::new(0.05, 0.9, 1.01), 0.0, 0.0, 0x2c2c28, 200, 0, 0, KIND_PLAIN);
+    }
+    m.cube(Vec3::new(0.72, 0.84, 0.05), Vec3::new(0.8, 0.3, 0.5), -0.1, 0.0, tarp, 220, 0, 0, KIND_PLAIN);
+    m
+}
+
+/// Fuel drums stood on a pallet, one on its side.
+fn drums(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.07, 0.0), Vec3::new(1.9, 0.14, 1.25), 0.0, 0.0, 0x725a40, 235, 0, 0, KIND_WOOD);
+    for (i, (x, z)) in [(-0.6f32, -0.3f32), (0.0, -0.32), (0.6, -0.3), (-0.6, 0.32), (0.02, 0.3)].into_iter().enumerate() {
+        m.cyl(x, z, 0.14, 0.98, 0.28, 0.28, 10, if i == 3 { 0x7a4236 } else { col }, 130, 130, KIND_STEEL);
+        m.cyl(x, z, 0.52, 0.58, 0.295, 0.295, 10, col, 130, 130, KIND_STEEL);
+    }
+    m
+}
+
+/// A trailer generator.
+fn genset(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    m.cube(Vec3::new(0.0, 0.42, 0.0), Vec3::new(2.5, 0.14, 1.15), 0.0, 0.0, 0x2e3032, 160, 90, 0, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 1.0, 0.0), Vec3::new(2.3, 1.02, 1.1), 0.0, 0.0, col, 170, 30, 0, KIND_PLAIN);
+    for z in [-0.56f32, 0.56] {
+        m.cube(Vec3::new(-0.5, 1.02, z), Vec3::new(0.85, 0.6, 0.03), 0.0, 0.0, 0x1e2022, 190, 40, 0, KIND_PLAIN);
+        m.cube(Vec3::new(0.6, 1.05, z), Vec3::new(0.6, 0.5, 0.03), 0.0, 0.0, 0x9aa0a4, 130, 90, 0, KIND_STEEL);
+        m.cube(Vec3::new(-0.1, 0.28, z * 1.05), Vec3::new(0.56, 0.56, 0.18), 0.0, 0.0, 0x202022, 225, 0, 0, KIND_PLAIN);
+    }
+    m.cyl(-0.8, 0.0, 1.5, 1.9, 0.07, 0.07, 6, 0x4a4038, 140, 120, KIND_STEEL);
+    m.cube(Vec3::new(1.65, 0.42, 0.0), Vec3::new(0.9, 0.08, 0.1), 0.0, 0.0, 0x2e3032, 150, 90, 0, KIND_STEEL);
+    m
+}
+
+/// A twenty-foot container at the vehicles' scale, ribbed, doors at one end.
+fn boxed(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    let dark = [16, 8, 0].iter().fold(0, |c, s| c | ((col >> s & 255) * 3 / 4) << s);
+    m.cube(Vec3::new(0.0, 1.05, 0.0), Vec3::new(4.8, 2.0, 1.9), 0.0, 0.0, col, 190, 40, 0, KIND_PLAIN);
+    for k in 0..12 {
+        let x = -2.2 + k as f32 * 0.4;
+        for z in [-0.965f32, 0.965] {
+            m.cube(Vec3::new(x, 1.05, z), Vec3::new(0.16, 1.78, 0.05), 0.0, 0.0, dark, 190, 40, 0, KIND_PLAIN);
+        }
+    }
+    for z in [-0.6f32, -0.2, 0.2, 0.6] {
+        m.cube(Vec3::new(2.43, 1.05, z), Vec3::new(0.05, 1.85, 0.05), 0.0, 0.0, 0xa8aaa8, 130, 120, 0, KIND_STEEL);
+    }
+    m
+}
+
+/// A cable drum on its rims.
+fn reel() -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, 0.0, 0.1, 0.8, 0.8, 14, 0x8a7052, 230, 0, KIND_WOOD);
+    m.cyl(0.0, 0.0, 0.1, 0.82, 0.55, 0.55, 14, 0x26282a, 200, 0, KIND_PLAIN);
+    m.cyl(0.0, 0.0, 0.82, 0.92, 0.8, 0.8, 14, 0x947a5a, 230, 0, KIND_WOOD);
+    m.cyl(0.0, 0.0, 0.92, 0.95, 0.14, 0.14, 8, 0x5c6268, 120, 150, KIND_STEEL);
+    m
+}
+
+/// Spare road slabs, stacked.
+fn slabs() -> Mesh {
+    let mut m = Mesh::default();
+    for k in 0..4 {
+        m.cube(Vec3::new(0.03 * k as f32, 0.14 + k as f32 * 0.24, 0.0), Vec3::new(3.3, 0.18, 1.2), 0.02 * (k % 2) as f32, 0.0, 0xa09e96, 230, 0, 0, KIND_CONCRETE);
+        for x in [-1.1f32, 1.1] {
+            m.cube(Vec3::new(x, 0.03 + k as f32 * 0.24, 0.0), Vec3::new(0.14, 0.07, 1.2), 0.0, 0.0, 0x725a40, 235, 0, 0, KIND_WOOD);
+        }
+    }
     m
 }
 
@@ -516,33 +648,84 @@ fn bale() -> Mesh {
     m
 }
 
-/// An open wooden fishing boat, bow to +z, resting on the sand.
-fn boat() -> Mesh {
-    let mut m = Mesh::default();
-    let ribs = [(-2.3f32, 0.62f32, 0.42f32, 0.78f32), (-1.2, 0.86, 0.56, 0.72), (0.3, 0.9, 0.58, 0.74), (1.6, 0.6, 0.3, 0.88), (2.6, 0.05, 0.03, 1.15)];
-    let (out_c, in_c, rim) = (0x3f7f8c, 0x9a7a54, 0xd8cdb4);
-    for (k, s) in ribs.windows(2).enumerate() {
-        let ((z0, w0, b0, h0), (z1, w1, b1, h1)) = (s[0], s[1]);
-        let keel = |k: usize| if k == 4 { 0.35 } else if k == 3 { 0.12 } else { 0.05 };
-        let (y0, y1) = (keel(k), keel(k + 1));
+/// A hull, bow to +z, through ribs of (z, half width at the rail, at the
+/// keel, height of the rail, of the keel): outside, inside and rail colours.
+fn hull(m: &mut Mesh, ribs: &[[f32; 5]], out: (u32, u8), inside: (u32, u8), rim: (u32, u8)) {
+    for s in ribs.windows(2) {
+        let ([z0, w0, b0, h0, y0], [z1, w1, b1, h1, y1]) = (s[0], s[1]);
         for s in [-1.0f32, 1.0] {
             let p = |w: f32, y: f32, z: f32| Vec3::new(w * s, y, z);
             let q = [p(b0, y0, z0), p(w0, h0, z0), p(w1, h1, z1), p(b1, y1, z1)];
             let i = [p(b0 * 0.9, y0 + 0.08, z0), p(w0 * 0.93, h0, z0), p(w1 * 0.93, h1, z1), p(b1 * 0.9, y1 + 0.08, z1)];
             let r = [p(w0 * 0.93, h0 + 0.01, z0), p(w0 * 1.03, h0 + 0.01, z0), p(w1 * 1.03, h1 + 0.01, z1), p(w1 * 0.93, h1 + 0.01, z1)];
-            for (v, c, flip) in [(q, out_c, false), (i, in_c, true), (r, rim, true)] {
-                let kind = if c == out_c { KIND_PLAIN } else { KIND_WOOD };
+            for (v, (c, kind), flip) in [(q, out, false), (i, inside, true), (r, rim, true)] {
                 if (s > 0.0) != flip { m.quad(v[0], v[1], v[2], v[3], c, 190, 0, 0, kind) } else { m.quad(v[0], v[3], v[2], v[1], c, 190, 0, 0, kind) }
             }
         }
         m.quad(Vec3::new(-b0, y0 + 0.1, z0), Vec3::new(-b1, y1 + 0.1, z1), Vec3::new(b1, y1 + 0.1, z1), Vec3::new(b0, y0 + 0.1, z0), 0x7c6246, 230, 0, 0, KIND_WOOD);
     }
+}
+
+/// An open wooden fishing boat, bow to +z, resting on the sand.
+fn boat() -> Mesh {
+    let mut m = Mesh::default();
+    let ribs = [[-2.3, 0.62, 0.42, 0.78, 0.05], [-1.2, 0.86, 0.56, 0.72, 0.05], [0.3, 0.9, 0.58, 0.74, 0.05], [1.6, 0.6, 0.3, 0.88, 0.12], [2.6, 0.05, 0.03, 1.15, 0.35]];
+    let out_c = 0x3f7f8c;
+    hull(&mut m, &ribs, (out_c, KIND_PLAIN), (0x9a7a54, KIND_WOOD), (0xd8cdb4, KIND_WOOD));
     m.cube(Vec3::new(0.0, 0.4, -2.29), Vec3::new(1.1, 0.72, 0.08), 0.0, 0.0, out_c, 190, 0, 0, KIND_PLAIN);
     for z in [-1.3f32, 0.1, 1.2] {
         m.cube(Vec3::new(0.0, 0.6, z), Vec3::new(1.45 - z.abs() * 0.12, 0.05, 0.3), 0.0, 0.0, 0xa88a62, 225, 0, 0, KIND_WOOD);
     }
     m.cube(Vec3::new(0.25, 0.68, -0.4), Vec3::new(0.09, 0.05, 2.9), 0.1, 0.03, 0xb49a70, 225, 0, 0, KIND_WOOD);
     m.cyl(-0.2, -1.75, 0.15, 0.5, 0.3, 0.2, 7, 0x5c7a6a, 240, 0, KIND_FABRIC);
+    m
+}
+
+/// A sloop lying at her mooring with the sail stowed, afloat at y = 0.
+fn yacht(paint: u32, cover: u32) -> Mesh {
+    let mut m = Mesh::default();
+    let ribs = [[-3.6, 0.78, 0.5, 0.78, -0.12], [-2.0, 1.08, 0.7, 0.76, -0.3], [0.2, 1.2, 0.72, 0.8, -0.35], [2.2, 0.8, 0.34, 0.9, -0.25], [3.9, 0.05, 0.03, 1.04, 0.0]];
+    hull(&mut m, &ribs, (paint, KIND_PLAIN), (0xd8d4c8, KIND_PLAIN), (0xeceae2, KIND_PLAIN));
+    m.quad(Vec3::new(-0.78, 0.78, -3.6), Vec3::new(0.78, 0.78, -3.6), Vec3::new(0.5, -0.12, -3.6), Vec3::new(-0.5, -0.12, -3.6), paint, 190, 0, 0, KIND_PLAIN);
+    // Teak deck round a sunk cockpit, and a low coach roof with dark ports.
+    for s in ribs.windows(2) {
+        let ([z0, w0, _, h0, _], [z1, w1, _, h1, _]) = (s[0], s[1]);
+        let y = |h: f32| if z1 < -1.9 { 0.42 } else { h - 0.04 };
+        m.quad(Vec3::new(-w0 * 0.93, y(h0), z0), Vec3::new(-w1 * 0.93, y(h1), z1), Vec3::new(w1 * 0.93, y(h1), z1), Vec3::new(w0 * 0.93, y(h0), z0), 0xa98a62, 225, 0, 0, KIND_WOOD);
+    }
+    m.cube(Vec3::new(0.0, 0.94, 0.0), Vec3::new(1.3, 0.42, 3.5), 0.0, 0.0, 0xe6e4dc, 170, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(0.0, 0.97, 0.05), Vec3::new(1.34, 0.16, 2.7), 0.0, 0.0, 0x1c2430, 50, 0, 0, KIND_PLAIN);
+    m.cyl(0.0, 0.75, 0.9, 9.4, 0.075, 0.045, 6, 0xc9ccce, 90, 150, KIND_STEEL);
+    m.cube(Vec3::new(0.0, 1.95, -0.95), Vec3::new(0.26, 0.34, 3.3), 0.0, 0.0, cover, 235, 0, 0, KIND_FABRIC);
+    m.cube(Vec3::new(0.0, 5.9, 0.75), Vec3::new(1.5, 0.05, 0.05), 0.0, 0.0, 0xc9ccce, 90, 150, 0, KIND_STEEL);
+    m
+}
+
+/// A small cabin cruiser, afloat at y = 0.
+fn cruiser() -> Mesh {
+    let mut m = Mesh::default();
+    let ribs = [[-2.7, 0.98, 0.75, 0.72, -0.1], [-1.0, 1.06, 0.8, 0.76, -0.2], [0.8, 0.98, 0.6, 0.86, -0.2], [2.2, 0.55, 0.25, 0.98, -0.05], [3.0, 0.06, 0.03, 1.08, 0.15]];
+    hull(&mut m, &ribs, (0xe8e6de, KIND_PLAIN), (0xcfcabb, KIND_PLAIN), (0x2d4a66, KIND_PLAIN));
+    m.quad(Vec3::new(-0.98, 0.72, -2.7), Vec3::new(0.98, 0.72, -2.7), Vec3::new(0.75, -0.1, -2.7), Vec3::new(-0.75, -0.1, -2.7), 0xe8e6de, 190, 0, 0, KIND_PLAIN);
+    m.quad(Vec3::new(-0.9, 0.45, -2.7), Vec3::new(-0.98, 0.45, 0.0), Vec3::new(0.98, 0.45, 0.0), Vec3::new(0.9, 0.45, -2.7), 0xa98a62, 225, 0, 0, KIND_WOOD);
+    m.quad(Vec3::new(-0.96, 0.8, 0.0), Vec3::new(-0.05, 1.04, 2.9), Vec3::new(0.05, 1.04, 2.9), Vec3::new(0.96, 0.8, 0.0), 0xe8e6de, 180, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(0.0, 1.2, 0.35), Vec3::new(1.45, 0.75, 1.5), 0.0, 0.0, 0x1c2430, 50, 0, 0, KIND_PLAIN);
+    m.cube(Vec3::new(0.0, 1.62, 0.2), Vec3::new(1.6, 0.1, 2.0), 0.0, 0.0, 0xf0eee6, 170, 0, 0, KIND_PLAIN);
+    m.cyl(0.0, -0.4, 1.6, 2.5, 0.04, 0.03, 5, 0xc9ccce, 90, 150, KIND_STEEL);
+    m
+}
+
+/// A channel buoy: float, lattice reduced to a tapering cage, lantern.
+fn buoy(col: u32) -> Mesh {
+    let mut m = Mesh::default();
+    m.cyl(0.0, 0.0, -0.3, 0.45, 0.72, 0.78, 10, col, 170, 0, KIND_STEEL);
+    for k in 0..4 {
+        let (s, c) = (k as f32 * TAU / 4.0 + 0.4).sin_cos();
+        m.cyl(c * 0.4, s * 0.4, 0.4, 2.0, 0.05, 0.05, 4, col, 170, 0, KIND_STEEL);
+    }
+    m.cyl(0.0, 0.0, 1.35, 1.75, 0.46, 0.46, 8, col, 170, 0, KIND_STEEL);
+    m.cyl(0.0, 0.0, 2.0, 2.1, 0.5, 0.42, 8, col, 170, 0, KIND_STEEL);
+    m.cyl(0.0, 0.0, 2.1, 2.45, 0.14, 0.12, 6, 0xe6e8e4, 60, 0, KIND_PLAIN);
     m
 }
 
@@ -623,6 +806,11 @@ pub fn add_models(out: &mut Models) {
     car(0xa89a80, true).into_model(out, "env:pickup");
     bale().into_model(out, "env:bale");
     boat().into_model(out, "env:boat");
+    yacht(0xeae8e0, 0x24405e).into_model(out, "env:yacht");
+    yacht(0x22384e, 0x8c3228).into_model(out, "env:yacht_navy");
+    cruiser().into_model(out, "env:cruiser");
+    buoy(0xb0281e).into_model(out, "env:buoy_red");
+    buoy(0x1f7a42).into_model(out, "env:buoy_green");
     fern_cluster().into_model(out, "env:fern_cluster");
     woodpile().into_model(out, "env:woodpile");
     fallen_log().into_model(out, "env:log");
@@ -631,9 +819,26 @@ pub fn add_models(out: &mut Models) {
     utility_pole().into_model(out, "env:pole");
     guardrail().into_model(out, "env:guardrail");
     jersey_barrier().into_model(out, "env:barrier");
+    mast().into_model(out, "env:mast");
+    gate(0x9a948a, 0x6c7074, 0xb0ab9f).into_model(out, "env:gate");
+    gate(0xb09a72, 0x9c8a68, 0xb8a47c).into_model(out, "env:gate_tan");
+    gate(0xd4d2c8, 0x4c6a50, 0x5f7f64).into_model(out, "env:gate_east");
+    load(0x4e5a40).into_model(out, "env:load");
+    load(0xa8946c).into_model(out, "env:load_tan");
+    drums(0x4c5842).into_model(out, "env:drums");
+    drums(0x9c8860).into_model(out, "env:drums_tan");
+    genset(0x4c5842).into_model(out, "env:genset");
+    genset(0xac986e).into_model(out, "env:genset_tan");
+    boxed(0x55624a).into_model(out, "env:box");
+    boxed(0xb09c74).into_model(out, "env:box_tan");
+    reel().into_model(out, "env:reel");
+    slabs().into_model(out, "env:slabs");
     island().into_model(out, "env:island");
     snow_stake().into_model(out, "env:snow_stake");
     power_wire().into_model(out, "env:wire");
+    cable(0xa8442c).into_model(out, "env:cable_gg");
+    cable(0x9aa2a8).into_model(out, "env:cable_bay");
+    bulb().into_model(out, "env:bulb");
     fence_wood().into_model(out, "env:fence_wood");
     wall_adobe().into_model(out, "env:wall_adobe");
     wall_stone().into_model(out, "env:wall_stone");

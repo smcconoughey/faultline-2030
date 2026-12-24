@@ -33,9 +33,6 @@ pub fn faction(f: Faction) -> &'static Value {
 pub fn faction_name(f: Faction) -> &'static str {
     faction(f)["name"].as_str().unwrap_or("")
 }
-pub fn faction_ui(f: Faction) -> Color32 {
-    crate::theme::css(faction(f)["ui"].as_str().unwrap_or("#6fa8dc"))
-}
 /// What a faction calls a building role ("Motor Pool" for factory).
 pub fn role_name(f: Faction, role: &str) -> String {
     faction(f)["names"][role].as_str().unwrap_or(role).to_owned()
@@ -57,6 +54,12 @@ pub fn general(id: &str) -> Option<&'static Value> {
 pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
+/// Half-width and half-depth of a building on the ground.
+pub fn halves(d: &Value) -> (f32, f32) {
+    let w = n(d, "size") as f32;
+    (w, d["deep"].as_f64().map_or(w, |v| v as f32))
+}
+
 pub fn n(v: &Value, k: &str) -> f64 {
     v[k].as_f64().unwrap_or(0.0)
 }

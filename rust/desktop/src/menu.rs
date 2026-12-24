@@ -3,9 +3,9 @@
 //! LAN multiplayer, pause, and the after-action report.
 
 use crate::theme::{self, font, hex, hexa, txt, W};
-use crate::{art::Art, career, cat, keys, saves, App, Match, Overlay, Screen};
+use crate::{art::Art, career, cat, keys, saves, sites, App, Match, Overlay, Screen};
 use eframe::egui::{self, pos2, text::LayoutJob, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Faction, Game, LanClient, LanHost};
+use faultline_core::{Faction, Game, LanClient, LanHost, ObjectiveKind};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -262,34 +262,52 @@ impl LanForm {
     }
 }
 
+/// The menu's battles, played ahead by `examples/menuscenes.rs`.
+const DEMOS: [(&str, &[Faction], &[u8]); 6] = {
+    use Faction::*;
+    [
+        ("crossroads", &[Coalition, Russia, Uk, Korea], include_bytes!("../assets/menu/crossroads.json.gz")),
+        ("starfall", &[Coalition, Meridian, Ashfall, Russia, Uk], include_bytes!("../assets/menu/starfall.json.gz")),
+        ("whiteout", &[Russia, Coalition, Korea, Uk], include_bytes!("../assets/menu/whiteout.json.gz")),
+        ("atoll", &[Meridian, Coalition, Russia, Korea], include_bytes!("../assets/menu/atoll.json.gz")),
+        ("slagworks", &[Uk, Russia, Meridian, Coalition], include_bytes!("../assets/menu/slagworks.json.gz")),
+        ("sanfrancisco", &[Coalition, Russia, Uk, Meridian, Korea], include_bytes!("../assets/menu/sanfrancisco.json.gz")),
+    ]
+};
+
+/// One of them, still readable by this version's rules.
+fn ahead(gz: &[u8], players: usize) -> Option<faultline_core::Game> {
+    let mut json = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(gz), &mut json).ok()?;
+    let g: faultline_core::Game = serde_json::from_slice(&json).ok()?;
+    let known = g.entities.values().all(|e| e.catalog_id.is_none() || cat::def_of(e).is_some());
+    (known && g.players.len() == players).then_some(g)
+}
+
 /// A bot battle for the menu backdrop (the browser menu shows one too).
 pub fn demo_match() -> Option<Match> {
-    let maps: Vec<&str> = cat::maps()
-        .into_iter()
-        .filter(|m| m["players"].as_u64().unwrap_or(9) <= 4)
-        .filter_map(|m| m["id"].as_str())
-        .filter(|id| crate::world::mini_colors(id).is_some())
-        .collect();
-    if maps.is_empty() {
-        return None;
-    }
-    let seed = seed_now();
-    let mut s = Setup::new(maps[seed as usize % maps.len()]);
-    s.seed = seed;
-    for sl in &mut s.slots {
+    let pick = std::env::var("FL_DEMO").ok().and_then(|v| v.parse().ok()).unwrap_or(seed_now() as usize) % DEMOS.len();
+    let (map, sides, gz) = DEMOS[pick];
+    let mut s = Setup::new(map);
+    for (sl, f) in s.slots.iter_mut().zip(sides) {
         sl.kind = SlotKind::Ai(2);
+        sl.faction = Some(*f);
     }
     let mut m = crate::start_match(&s, true).ok()?;
     m.spectate = true;
-    // Start a couple of minutes in so there is something to look at.
     if let crate::Source::Local(g) = &mut m.src {
-        for _ in 0..30 * 90 {
-            for i in 0..g.players.len() {
-                g.ai_step(i, 2).ok();
+        if let Some(ready) = ahead(gz, g.players.len()) {
+            **g = ready;
+        } else {
+            // From before a change to the rules: a short run-up instead.
+            for _ in 0..30 * 90 {
+                for i in 0..g.players.len() {
+                    g.ai_step(i, 2).ok();
+                }
+                g.step();
             }
-            g.step();
+            g.drain_events();
         }
-        g.drain_events();
     }
     Some(m)
 }
@@ -373,35 +391,44 @@ pub fn screens(ui: &mut egui::Ui, app: &mut App) {
 }
 
 fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
-    scr_bg(p, screen, hexa(0x1a263359), hexa(0x06090de0));
+    // Dark behind the buttons, open over the battle.
+    theme::shade(p, screen, 0.0, 24, |q| {
+        let x = (q.x - screen.left()) / screen.width().max(1.0);
+        let y = (q.y - screen.top()) / screen.height().max(1.0);
+        let left = (1.0 - x / 0.62).clamp(0.0, 1.0);
+        let foot = ((y - 0.72) / 0.28).clamp(0.0, 1.0) * 0.5;
+        Color32::from_rgba_unmultiplied(6, 9, 13, ((left * 1.5).min(0.9).max(foot) * 255.0) as u8)
+    });
     let ctx = ui.ctx().clone();
     let acc = theme::ACC;
-    // Title block centred with the buttons, which close up on a short window.
-    let step = ((screen.height() - 190.0) / 10.0).clamp(46.0, 62.0);
-    let h_total = 64.0 + 8.0 + 16.0 + 14.0 + 40.0 + 24.0 + 10.0 * step;
-    let mut y = screen.center().y - h_total / 2.0;
-    let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.2);
-    let t2 = txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.2);
-    let (w1, w2) = (t1.galley(&ctx).size().x, t2.size(&ctx).x);
-    let x0 = screen.center().x - (w1 + w2) / 2.0;
-    t1.paint(p, pos2(x0, y), Align2::LEFT_TOP);
-    t2.paint(p, pos2(x0 + w1, y), Align2::LEFT_TOP);
+    let left = screen.left() + (screen.width() * 0.05).clamp(28.0, 110.0);
+    let step = ((screen.height() - 260.0) / 8.0).clamp(42.0, 58.0);
+    let h_total = 64.0 + 8.0 + 30.0 + 64.0 + 4.0 * step + 14.0 + 3.0 * (step - 8.0);
+    let mut y = (screen.center().y - h_total * 0.54).max(24.0);
+    let t1 = txt("FAULT", font(W::Heavy, 64.0), theme::TX).spaced(0.16).paint(p, pos2(left - 3.0, y), Align2::LEFT_TOP);
+    txt("LINE", font(W::Heavy, 64.0), acc).spaced(0.16).paint(p, pos2(t1.right() + 10.0, y), Align2::LEFT_TOP);
     y += 64.0 + 8.0;
-    txt("2030  ·  the Faultline War", font(W::Regular, 12.0), theme::DIM)
-        .spaced(0.34)
-        .upper()
-        .paint(p, pos2(screen.center().x, y), Align2::CENTER_TOP);
-    y += 16.0 + 14.0;
+    txt("2030  ·  the Faultline War", font(W::Regular, 12.0), theme::DIM).spaced(0.34).upper().paint(p, pos2(left, y), Align2::LEFT_TOP);
+    y += 30.0;
     // The one sentence the game is built around.
-    // Broken after "win by" so both halves sit centred under the title.
     let cut = cat::PITCH.find(" seeing").unwrap_or(cat::PITCH.len());
     for (k, line) in [&cat::PITCH[..cut], cat::PITCH[cut..].trim()].iter().enumerate() {
-        theme::paint_shadowed(p, &txt(line, font(W::Regular, 15.0), theme::TX), pos2(screen.center().x, y + 20.0 * k as f32), Align2::CENTER_TOP);
+        theme::paint_shadowed(p, &txt(line, font(W::Regular, 15.0), theme::TX), pos2(left, y + 20.0 * k as f32), Align2::LEFT_TOP);
     }
-    y += 40.0 + 24.0;
+    y += 64.0;
     let items = [("Campaign", true), ("Skirmish", false), ("Quick 1v1", false), ("Load game", false), ("Multiplayer", false), ("Replays", false), ("Options", false), ("How to play", false), ("Credits", false), ("Exit game", false)];
+    // The four ways to play down the column, the rest in pairs under them.
+    const BIG: [usize; 4] = [0, 1, 2, 4];
+    const SMALL: [usize; 6] = [3, 5, 6, 7, 8, 9];
+    let wide = 340.0;
     for (i, (label, go)) in items.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(screen.center().x - 150.0, y), Vec2::new(300.0, (step - 6.0).min(48.0)));
+        let r = if let Some(k) = BIG.iter().position(|b| *b == i) {
+            Rect::from_min_size(pos2(left, y + k as f32 * step), Vec2::new(wide, step - 8.0))
+        } else {
+            let k = SMALL.iter().position(|b| *b == i).unwrap_or(0);
+            let w = (wide - 8.0) / 2.0;
+            Rect::from_min_size(pos2(left + (k % 2) as f32 * (w + 8.0), y + 4.0 * step + 14.0 + (k / 2) as f32 * (step - 8.0)), Vec2::new(w, step - 16.0))
+        };
         if theme::big_button(ui, r, label, *go) {
             match i {
                 0 => {
@@ -443,10 +470,9 @@ fn main_menu(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) 
                 _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
-        y += step;
     }
     // Career card.
-    let card = Rect::from_min_size(pos2(screen.right() - 34.0 - 300.0, screen.center().y - 133.0), Vec2::new(300.0, 266.0));
+    let card = Rect::from_min_size(pos2(screen.right() - 34.0 - 300.0, screen.bottom() - 34.0 - 266.0), Vec2::new(300.0, 266.0));
     let resp = ui.interact(card, ui.scope_id().with("career"), Sense::click());
     career_card(p, &ctx, &mut app.art, &app.career, card, acc, resp.hovered());
     if resp.clicked() {
@@ -611,6 +637,20 @@ pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holde
     picked.filter(|c| *c != current)
 }
 
+/// The sites on a map that can be captured, by kind.
+fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultline_core::data::MapPoint>); 5] {
+    sites::KINDS.map(|k| {
+        let pts = match k {
+            ObjectiveKind::Derrick => &l.derricks,
+            ObjectiveKind::Refinery => &l.refineries,
+            ObjectiveKind::Port => &l.ports,
+            ObjectiveKind::Landmark => &l.landmarks,
+            ObjectiveKind::Depot => &l.depots,
+        };
+        (k, pts)
+    })
+}
+
 fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x070b10e6));
@@ -638,7 +678,8 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             p.rect_filled(r, 0.0, if on { hex(0x1e2c3a) } else { theme::PAN });
             theme::ring(p, r, 0.0, 1.0, if on || resp.hovered() { theme::ACC } else { theme::LINE });
             txt(cat::s(d, "name"), font(W::Bold, 14.0), theme::TX).spaced(0.04).paint(p, pos2(r.left() + 11.0, r.top() + 7.0), Align2::LEFT_TOP);
-            txt(&format!("{} players · {}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
+            let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
+            txt(&format!("{} players · {}{night}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
             if faultline_core::pool::pool_map(&id).is_some() {
                 txt("1v1 pool", font(W::Bold, 9.5), theme::GOLD).spaced(0.1).upper().paint(p, pos2(r.right() - 9.0, r.top() + 8.0), Align2::RIGHT_TOP);
             }
@@ -668,10 +709,10 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         for pt in &layout.supply_piles {
             p.rect_filled(Rect::from_center_size(to(pt.x, pt.z), Vec2::splat(4.0)), 0.0, theme::GOLD);
         }
-        for pt in &layout.derricks {
-            let c = to(pt.x, pt.z);
-            p.rect_filled(Rect::from_center_size(c, Vec2::splat(6.0)), 0.0, hex(0x111111));
-            p.rect_filled(Rect::from_center_size(c, Vec2::splat(4.0)), 0.0, Color32::WHITE);
+        for (k, pts) in sites_of(&layout) {
+            for pt in pts {
+                sites::mark(p, k, to(pt.x, pt.z), sites::mark_size(k) * 1.15, hex(0xe4ecf4));
+            }
         }
         for (i, st) in layout.starts.iter().enumerate() {
             let c = to(st.x, st.z);
@@ -686,15 +727,28 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let mut job = LayoutJob::default();
         let fmt = |c: Color32, w: W| egui::TextFormat { font_id: font(w, 13.0), color: c, ..Default::default() };
         job.append(cat::s(d, "name"), 0.0, fmt(theme::TX, W::Bold));
-        job.append(&format!(" · {} players · {biome}\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
+        let across = (cat::n(d, "N") * 2.0 / 50.0).round() * 50.0;
+        let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
+        job.append(&format!("\n{} players · {biome}{night} · {across} m across\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
         let pool = faultline_core::pool::pool_map(&s.map);
         if let Some(pm) = pool {
             job.append(&format!("\n1v1 pool map, starts {} and {}. {}", pm.starts[0] + 1, pm.starts[1] + 1, pm.note), 0.0, fmt(theme::GOLD, W::Regular));
         }
         job.wrap.max_width = 330.0;
         let g = ctx.fonts_mut(|f| f.layout_job(job));
-        let below = pv.bottom() + 8.0 + g.size().y + 10.0;
+        let mut below = pv.bottom() + 8.0 + g.size().y + 10.0;
         p.galley(pos2(pv.left(), pv.bottom() + 8.0), g, theme::DIM);
+        // What there is to capture and what it is worth, with its mark.
+        for (k, pts) in cat::cat().map_layout(&s.map).iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
+            let cy = below + 8.0;
+            sites::mark(p, k, pos2(pv.left() + 8.0, cy), sites::mark_size(k), hex(0xe4ecf4));
+            let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
+            let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(pv.left() + 22.0, cy), Align2::LEFT_CENTER);
+            let each = if pts.len() == 1 { "" } else { " each" };
+            theme::fit_line(txt(&format!("{}{each}", sites::worth(k)), font(W::Regular, 12.0), theme::DIM), pv.right() - a.right() - 10.0, &ctx).paint(p, pos2(pv.right(), cy), Align2::RIGHT_CENTER);
+            below += 20.0;
+        }
+        below += 6.0;
         if pool.is_some() && !lan {
             let br = Rect::from_min_size(pos2(pv.left(), below), Vec2::new(200.0, 30.0));
             let resp = ui.interact(br, ui.scope_id().with("pool-1v1"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -845,7 +899,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                 }
                 Some(f) => {
                     let fd = cat::force_of(f, you.general.as_deref());
-                    job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(cat::faction_ui(f), W::Bold));
+                    job.append(&format!("{}.", cat::s(fd, "name")), 0.0, fmt(theme::TX, W::Bold));
                     if !cat::answer(f).is_empty() {
                         job.append(&format!(" {}", cat::answer(f)), 0.0, fmt(theme::TX, W::Bold));
                     }

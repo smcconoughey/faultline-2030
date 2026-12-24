@@ -1,5 +1,6 @@
 import { CS } from './data.js';
 import { WAKE_COAST } from './coasts/wake.js';
+import { SF } from './sanfrancisco.js';
 import { TAU, lerp, clamp, sstep, fbm, vnoise, polyDist, segDist, rot2, mkRng, hyp } from './util.js';
 
 export const BIOMES = {
@@ -19,7 +20,7 @@ export const BIOMES = {
     trees: [['snowpine', 6], ['dead', 1]], scatter: .0035, civ: 'town', grass: [200, 208, 214], ice: true, tex: { base: 'snow_02', alt: 'dry_ground_01', rock: 'rock_face_03', grass: 'snow_02' },
   },
   tropical: {
-    name: 'Tropical', amp: 2.6, base: [88, 138, 66], alt: [224, 204, 150], rock: [120, 112, 98], road: [96, 88, 76], pad: [170, 156, 128],
+    name: 'Tropical', amp: 2.6, base: [88, 138, 66], alt: [224, 204, 150], rock: [120, 112, 98], road: [74, 74, 76], pad: [160, 157, 148],
     shallow: [64, 196, 190], deep: [14, 92, 140], sky: [0x86c2ee, 0xdcefe8], fog: 0xbfe0e6, sun: 0xfff6dc, sunI: 3.2, hemi: [0xd0ecff, 0x5a6a3a], ambI: 1.0,
     trees: [['palm', 6], ['jungle', 4]], scatter: .006, civ: 'resort', grass: [80, 150, 70], tex: { base: 'leafy_grass', alt: 'dense_sand', rock: 'rock_face_03', grass: 'forrest_ground_01' },
   },
@@ -310,8 +311,8 @@ MAPS.push({
     ],
     forests: [[...wk(644, 344), 14, .3], [...wk(586, 318), 9, .25], [...wk(545, 462), 14, .3], [...wk(478, 446), 8, .25], [...wk(345, 442), 10, .3], [...wk(262, 262), 11, .25], [...wk(380, 270), 9, .25], [...wk(450, 276), 8, .25]],
     towns: [[...wk(335, 281), 13, 5, 'airfield'], [...wk(572, 317), 9, 3, 'port'], [...wk(425, 434), 9, 3], [...wk(318, 372), 10, 4]],
-    piles: WK_BASES.flatMap(b => [wkAt(b, 17, 0), wkAt(b, -17, 0), wkAt(b, 4, 8)]),
-    derricks: WK_BASES.map(b => wkAt(b, -6, -8)).concat(wks([[650, 356], [598, 484], [528, 418], [224, 251], [436, 426], [366, 476], [350, 285], [345, 378]])),
+    piles: WK_BASES.flatMap(b => [wkAt(b, 17, 0), wkAt(b, -17, 0), wkAt(b, 10, 14)]),
+    derricks: WK_BASES.map(b => wkAt(b, -11, -14)).concat(wks([[650, 356], [598, 484], [528, 418], [224, 251], [436, 426], [366, 476], [350, 285], [345, 378]])),
     refineries: wks([[452, 298], [404, 460.5]]),
     forts: wks([[528.2, 287.1], [549.5, 304.7], [436.1, 449.4], [463.3, 440.8]]),
   },
@@ -410,17 +411,19 @@ for (const m of MAPS) if (HIGH_GROUND[m.id]) m.sector.hills = [...(m.sector.hill
 MAPS.sort((a, b) => a.players - b.players);
 export const mapById = id => MAPS.find(m => m.id === id) || MAPS[0];
 
+MAPS.push(SF);
+
 function expand(def) {
-  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [] };
+  const o = { starts: [], lakes: [], rivers: [], mesas: [], hills: [], roads: [], forests: [], towns: [], piles: [], derricks: [], refineries: [], forts: [], isles: [], lagoons: [], strips: [], reefs: [], bridges: [], ports: [], landmarks: [], depots: [] };
   const s = def.sector || {}, c = def.center || {};
   for (let k = 0; k < def.sym; k++) {
     const a = k * TAU / def.sym, R = p => rot2(p[0], p[1], a);
     for (const p of s.starts || []) o.starts.push(R(p));
-    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons'])
+    for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots'])
       for (const f of s[key] || []) { const [x, z] = R(f); o[key].push([x, z, ...f.slice(2), a, k]); }
     for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges']) for (const r of s[key] || []) o[key].push({ ...r, pts: r.pts.map(R) });
   }
-  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
+  for (const key of ['lakes', 'mesas', 'hills', 'forests', 'towns', 'piles', 'derricks', 'refineries', 'forts', 'isles', 'lagoons', 'ports', 'landmarks', 'depots']) for (const f of c[key] || []) o[key].push([...f, 0, -1]);
   for (const key of ['roads', 'rivers', 'strips', 'reefs', 'bridges']) for (const r of c[key] || []) o[key].push(r);
   return o;
 }
@@ -468,8 +471,12 @@ function coastFields(def, X, N, HALF) {
     for (let k = i; ; k = (k + n - 1) % n) { back.push(r[k]); if (k === j) break; }
     X.reefs.push({ pts: [C.crest.from, ...(len(fwd) < len(back) ? fwd : back), C.crest.to], w: C.crest.w });
   }
-  return { shore, shelf };
+  /* where the shore is a quay wall and not a beach (`quays`, boxes): 1 inside, 0 from 8 m out */
+  const quay = (x, z) => (C.quays || []).reduce((m, q) => Math.max(m, 1 - sstep(0, 8, Math.max(q[0] - x, x - q[2], q[1] - z, z - q[3]))), 0);
+  return { shore, shelf, quay };
 }
+/* metres inside a closed ring (negative outside) */
+const ringIn = (x, z, r) => { let k = false, d = 1e9; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; d = Math.min(d, segDist(x, z, r[j][0], r[j][1], r[i][0], r[i][1])); } return k ? d : -d; };
 /* Where each road runs over water (heights `HS`, before roads), a straight bridge span from dry bank to dry bank:
    runs of at least 4 m of water, out over any low bank to dry ground and 3 m onto it, at most 100 m end to end.
    Roads that cut the corner of a pond or only skirt a shore, and water an explicit bridge already crosses, are
@@ -570,6 +577,15 @@ export function buildMap(def, opts = {}) {
   const onBridgeLine = (x, z, r) => bridgeRuns.some(b => polyDist(x, z, b.pts) < b.w / 2 + 2 + r);
   const fortH = X.forts.map(f => { if (coast) return 2.4; let h = 2 + (kal(f[0], f[1], .011) - .5) * bio.amp * 2 + (kal(f[0], f[1], .045) - .5) * 1.1; for (const g of X.hills) { const d = ellD(f[0], f[1], g, true); if (d < 1) h += g[4] * (1 - d * d) * (1 - d * d); } return Math.max(h, 1.8); });
 
+  /* sites taken by troops: [x, z, level ground, paved ground] */
+  const riseAt = (x, z, i) => {
+    const sd = coast.shore[i]; let r = 0;
+    if (X.hills.length && sd < -8) { for (const f of X.hills) { const d = ellD(x, z, f, true); if (d < 1) r += f[4] * (1 - d * d) * (1 - d * d); } r *= sstep(8, 34, -sd); }
+    return r;
+  };
+  /* level at the height of the hill they stand on */
+  const siteRise = s => [...s, coast ? riseAt(s[0], s[1], Math.round((s[1] + HALF) / CS) * V + Math.round((s[0] + HALF) / CS)) : 0];
+  const sites = [...X.ports.map(p => [p[0], p[1], 13, def.paved ? 30 : 11]), ...X.landmarks.map(p => [p[0], p[1], 10, 8]), ...X.depots.map(p => [p[0], p[1], 10, 8]), ...(def.level || []).map(p => [p[0], p[1], p[2], -9])].map(siteRise);
   const shape = () => { for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
     const x = ix * CS - HALF, z = iz * CS - HALF, i = iz * V + ix;
     const n1 = kal(x, z, .011), n2 = kal(x, z, .045), wob = (vnoise(x * .07 + 9, z * .07 + 4) - .5);
@@ -587,10 +603,14 @@ export function buildMap(def, opts = {}) {
        a landing craft can run onto and a shallow shelf around them. Lagoons are shallows; reefs are coral that
        neither ships nor troops can cross. */
     let reef = 0, land = 1;
+    let rise = 0, quay = 0;
     if (coast) {
       const sd = coast.shore[i];
+      rise = riseAt(x, z, i);
       if (sd < 0) h = lerp(beachH(-sd), clamp(2.15 + (n1 - .5) * 1.4 + (n2 - .5) * .5, 1.6, 2.9), sstep(8, 22, -sd));
       else { const u = Math.min(sd / 8, 1); h = lerp(lerp(.42 - 1.02 * u * (2 - u), -1.2, sstep(8, 40, sd)), -5, Math.min(coast.shelf ? sstep(0, 16, coast.shelf[i]) : 1, sstep(8, 24, sd))); }
+      if (coast.quay && Math.abs(sd) < 40 && (quay = coast.quay(x, z)) > 0) h = lerp(h, sd < 0 ? Math.min(2.2, 2.2 + (sd + .8) * -2.2 * (sd > -.8)) : Math.max(2.2 - (sd + .8) * 2.2, -4.2), quay);
+      h += rise;
       for (const s of X.reefs) { const d = polyDist(x, z, s.pts) - s.w / 2; if (d < 5 && sd > 0) { const k = 1 - sstep(-1, 5, d); h = lerp(h, .8 + n2 * .5, k); reef = Math.max(reef, k); rock = Math.max(rock, k); } }
     } else if (def.ocean) {
       let m = 0, floor = -4, near = 1e9;
@@ -607,21 +627,53 @@ export function buildMap(def, opts = {}) {
     if (HS) HS[i] = h;
     /* a road bridge leaves the water under it alone */
     const decked = spans.length && h < 1 && spans.some(b => polyDist(x, z, b.pts) < b.w / 2 + 5);
-    if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
+    if (rd < 9 && !decked) { const k = 1 - sstep(1.5, 8, rd); h = lerp(h, coast ? 2.1 + rise : Math.max(Math.min(base, 3.4), 1.25), k); rock *= 1 - k; }
     let pad = 0;
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
+    if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -9) { const k = sstep(-9, -3, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
+    for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < Math.max(s[2] + 8, s[3] + 5)) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
     for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
     for (const t of X.towns) { const d = hyp(x - t[0], z - t[1]); if (d < t[2] + 10) { const k = 1 - sstep(t[2] - 2, t[2] + 10, d); h = lerp(h, clamp(h, 1.6, 3), k); rock *= 1 - k; pad = Math.max(pad, k * .45); } }
     /* the ground a bridge lands on stays low and level for 12 m so the deck's ramp meets it */
     for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (a > -6 && a < 17 && n < e[4] + 5 && h > .42) h = lerp(h, Math.min(h, 1.4), (1 - sstep(12, 17, a)) * (1 - sstep(e[4] + 1, e[4] + 5, n))); }
     /* nothing built on a traced coast moves its waterline or flattens its beach */
-    if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = Math.min(h, beachH(-sd) - sd * .025); }
+    if (coast) { const sd = coast.shore[i]; if (sd >= 0) { h = hSea; pad = 0; } else if (sd > -12) h = lerp(Math.min(h, beachH(-sd) - sd * .025), sd > -1.6 ? hSea : h, quay); }
+    /* a bridge lands on a level bank, or the high side of a slope would cover its ramp */
+    if (coast) for (const e of bridgeEnds) { const a = (x - e[0]) * e[2] + (z - e[1]) * e[3], n = Math.abs((x - e[0]) * e[3] - (z - e[1]) * e[2]); if (h < 1.4 && a > -4 && a < 24 && n < e[4] + 6) h = lerp(h, 1.4, sstep(-4, 1, a) * (1 - sstep(14, 24, a)) * (1 - sstep(e[4] + .5, e[4] + 6, n))); }
+    /* a paved shore that runs on under a bridge stays below its deck */
+    if (def.paved && h > 1.4) for (const b of X.bridges) { const d = polyDist(x, z, b.pts) - b.w / 2; if (d < 5) h = lerp(h, Math.min(h, 1.4), 1 - sstep(1, 5, d)); }
     HT[i] = h; fRock[i] = rock; fPad[i] = pad; if (fReef) fReef[i] = h > .3 ? reef : 0;
   } };
   shape();
+
+  /* the big empty plots of a paved city are lawns with a walk round them */
+  const lawn = [];
+  if (def.paved && def.lots) {
+    const free = new Float32Array(V * V).fill(-9), keep = [...sites, ...X.starts.map(s => [s[0], s[1], 0, 40]), ...X.piles.map(s => [s[0], s[1], 0, 7]), ...X.refineries.map(s => [s[0], s[1], 0, 16])];
+    for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+      const i = iz * V + ix; if (fPad[i] < .05 || fRoad[i] < 3.5 || coast && coast.shore[i] > -18) continue;
+      const x = ix * CS - HALF, z = iz * CS - HALF; let d = fRoad[i] - 3.5;
+      for (const s of keep) d = Math.min(d, hyp(x - s[0], z - s[1]) - Math.max(s[3], 8) - 5);
+      for (const l of def.lots) { const a = x - l.x, b = z - l.z; if (Math.abs(a) > 26 || Math.abs(b) > 26) continue; const c = Math.cos(l.rot), s = Math.sin(l.rot); d = Math.min(d, hyp(Math.max(Math.abs(a * c + b * s) - l.w / 2, 0), Math.max(Math.abs(b * c - a * s) - l.d / 2, 0)) - 3); }
+      free[i] = d;
+    }
+    const R = 5, w = Math.ceil(R / CS);
+    for (let iz = w; iz < V - w; iz++) for (let ix = w; ix < V - w; ix++) {
+      const i = iz * V + ix; if (free[i] <= -1) continue;
+      let m = 99; for (let b = -w; b <= w; b++) for (let a = -w; a <= w; a++) if (free[i + b * V + a] > R) m = Math.min(m, hyp(a, b) * CS);
+      const k = 1 - sstep(R - 1.5, R + 1.5, m); if (k > 0) { fPad[i] *= 1 - k; if (k > .9) lawn.push([ix * CS - HALF, iz * CS - HALF]); }
+    }
+    /* where people live the pavement is the walk along the street, and behind the fronts are gardens */
+    if (def.gardens) for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+      const i = iz * V + ix, x = ix * CS - HALF, z = iz * CS - HALF; if (fPad[i] < .05 || fRoad[i] < 2.5) continue;
+      let k = sstep(2.5, 5.5, fRoad[i]) * def.gardens.reduce((m, r) => Math.max(m, sstep(-4, 0, ringIn(x, z, r))), 0);
+      for (const s of keep) if (k > 0) k *= sstep(0, 5, hyp(x - s[0], z - s[1]) - Math.max(s[3], 8));
+      fPad[i] *= 1 - k; if (k > .9 && (ix * 7 + iz * 13) % 5 === 0) lawn.push([x, z]);
+    }
+  }
 
   const getH = (x, z) => {
     const fx = clamp((x + HALF) / CS, 0, N - .001), fz = clamp((z + HALF) / CS, 0, N - .001), ix = fx | 0, iz = fz | 0, u = fx - ix, v = fz - iz, i = iz * V + ix;
@@ -668,6 +720,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.derricks) if (hyp(x - s[0], z - s[1]) < r + 7) return false;
     for (const s of X.refineries) if (hyp(x - s[0], z - s[1]) < r + 13) return false;
     for (const s of X.forts) if (hyp(x - s[0], z - s[1]) < r + 6) return false;
+    for (const s of sites) if (hyp(x - s[0], z - s[1]) < r + s[3]) return false;
     if (onBridgeLine(x, z, r)) return false;
     return Math.abs(x) < HALF - 8 && Math.abs(z) < HALF - 8;
   };
@@ -714,6 +767,16 @@ export function buildMap(def, opts = {}) {
     }
   }
 
+  /* buildings a map places one by one: [{ x, z, rot, type, w, d }], `quay` ones close to a port */
+  for (const { quay, ...l } of def.lots || []) {
+    if (!quay && !clearOf(l.x, l.z, 2) || getH(l.x, l.z) < 1.4 || !markRect(l.x, l.z, l.w - 1.4, l.d - 1.4, l.rot, 0, true)) continue;
+    markRect(l.x, l.z, l.w, l.d, l.rot, 4);
+    /* four designs of each kind (seed % 4): not the one next door has */
+    const next = [0, 0, 0, 0]; for (const c of M.civ) { const d = hyp(c.x - l.x, c.z - l.z); if (c.type === l.type && d < 45) next[c.seed % 4] += 1 / (d + 1); }
+    let seed = Math.abs(Math.imul(Math.round(l.x * 8), 73856093) ^ Math.imul(Math.round(l.z * 8), 19349663)) % 9997; for (let k = seed, i = 1; i < 4; i++) if (next[(k + i) % 4] < next[seed % 4]) seed = k + i;
+    M.civ.push({ ...l, seed, y: getH(l.x, l.z) });
+  }
+
   /* trees: generated per sector then rotated so every start sees the same forest */
   M.trees = [];
   const treeTypes = def.trees || bio.trees, tw = treeTypes.reduce((s, t) => s + t[1], 0);
@@ -734,6 +797,7 @@ export function buildMap(def, opts = {}) {
     }
     for (let k = 0; k < (isSector ? def.sym : 1); k++) { const a = k * TAU / def.sym; for (const p of pts) { const [x, z] = rot2(p[0], p[1], a); tryTree(x, z, null, true); } }
   }
+  for (const [x, z] of lawn) if (rng() < .03) tryTree(x + rng.range(-1, 1), z + rng.range(-1, 1), null, true);
   const nScatter = Math.round(N * N * CS * CS * (def.scatter ?? bio.scatter) / def.sym);
   for (let i = 0; i < nScatter; i++) {
     const x0 = rng.range(-HALF + 10, HALF - 10), z0 = rng.range(-HALF + 10, HALF - 10);

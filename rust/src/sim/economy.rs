@@ -26,6 +26,8 @@ const LOGI_COST: i32 = 800;
 const VP_DERRICK: i64 = 1;
 const VP_FORT: i64 = 2;
 const VP_REFINERY: i64 = 3;
+const VP_PORT: i64 = 2;
+const VP_LANDMARK: i64 = 4;
 const VP_START: u64 = 720;
 const VP_PER: i64 = 400;
 /// How far past a site's capture circle an army has to stand to cut off its
@@ -250,10 +252,11 @@ impl Game {
         let mut total = 0;
         let contested = self.contested_sites();
         for o in &self.objectives {
-            let w = if o.kind == ObjectiveKind::Refinery {
-                VP_REFINERY
-            } else {
-                VP_DERRICK
+            let w = match o.kind {
+                ObjectiveKind::Refinery => VP_REFINERY,
+                ObjectiveKind::Port => VP_PORT,
+                ObjectiveKind::Landmark => VP_LANDMARK,
+                ObjectiveKind::Derrick | ObjectiveKind::Depot => VP_DERRICK,
             };
             total += w;
             if contested.contains(&o.id) {
@@ -271,7 +274,8 @@ impl Game {
             }
         }
         let v = &mut self.vp;
-        v.goal = (total * VP_PER).max(600);
+        // Only the lead over the second counts, and split more ways it is smaller.
+        v.goal = (total * VP_PER * 2 / (teams.len() as i64).clamp(2, 5)).max(600);
         v.total = total;
         v.held = held.clone();
         v.contested = contested;

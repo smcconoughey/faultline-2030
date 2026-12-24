@@ -3,13 +3,17 @@ import { TAU, PD, PDD, IRON, LENS, S2, onq, pane, bx, blk, chunk, rod, raise } f
 
 /* DF-17 on its five-axle launcher, 16 m long, solved from four parade photos. Metres, first axle at z = 0.
    `up` stands the missile on its table with the side walls folded out, as state television showed a launcher of this type in training */
-const SKIN = [0x24463f, 0, 0, .25, 0, .45], TIP = [0xe6e6e0, 0, 0, 0, 0, .5], RUB = [0x1a1a1b, 0, 0, 0, 0, .95], AX = [0, -2.385, -6.65, -8.94, -11.22];
+const HUB = [0x4d6b38, 0, 0, .15, 0, .7], SKIN = [0x24463f, 0, 0, .25, 0, .45], TIP = [0xe6e6e0, 0, 0, 0, 0, .5], RUB = [0x1a1a1b, 0, 0, 0, 0, .95], AX = [0, -2.385, -6.65, -8.94, -11.22];
 /* skirts between the wheels, [z, y] */
 const SK = [[[-.59, 1.6], [-.85, .5], [-1.54, .5], [-1.86, 1.6]], [[-2.91, 1.6], [-3.15, .68], [-5.76, .68], [-5.99, 1.6]], [[-7.08, 1.6], [-7.37, .64], [-8.13, .65], [-8.28, 1.6]], [[-9.36, 1.6], [-9.67, .62], [-10.32, .63], [-10.6, 1.6]], [[-11.71, 1.6], [-12.06, .51], [-13.17, .58], [-13.17, 1.6]]];
 export const DF17_MID = -5.2;
+/* parade paint: flowing patches instead of the side's pixels. A camouflage mask of one half asks the shader for them */
+const flowing = fn => (b, up) => { const add = b._add; b._add = (g, c, x, y, z, sx, sy, sz, o) => { const t = c === 'p' ? [0xffffff, 0, 1, .15, 0, .62] : c, on = Array.isArray(t) && t[2] === 1; return add.call(b, g, on ? [t[0], t[1], .5, ...t.slice(3)] : c, x, y, z, sx, sy, sz, on ? { surf: 0, ...o } : o); }; fn(b, up); b._add = add; };
 
 function missile(b, up) {
   b.at(0, 3.07, -5.73, [-.119, 0, 0], () => {
+    /* a raised one can leave ('missile' lifts off in the game) */
+    if (up) b.part('missile');
     /* glider: white nose, rounded back, flat belly; then the booster */
     const n = 14, sec = (at, top, bot, hw, k) => ({ at, pts: Array.from({ length: n }, (_, i) => { const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a), f = s < 0 ? 1 - k : 1, m = Math.max(Math.abs(c), Math.abs(s) * 1.0); return [hw * (c * f + (s < 0 ? k * c / m * .92 : 0)), (top + bot) / 2 + (top - bot) / 2 * (s * f + (s < 0 ? k * s / m : 0))]; }) });
     b.loft([sec(5.36, -.03, -.33, .16, .5), sec(6.2, -.17, -.31, .065, .3), sec(6.62, -.235, -.26, .012, 0)], 0, 0, 0, TIP, { crease: .9 });
@@ -21,6 +25,7 @@ function missile(b, up) {
       /* DF-17 painted along both sides of the nose */
       b.at(s * .335, -.04, 3.15, [0, s * (HP - .075), 0], () => b.at(0, 0, 0, [-.3, 0, 0], () => { const st = (x, y, w, h, r = 0) => b.box(w, h, .05, x, y, .02, TIP, { bevel: 0, rz: r }); st(-.62, 0, .05, .3); st(-.53, .125, .16, .05); st(-.53, -.125, .16, .05); st(-.43, 0, .05, .22); st(-.27, 0, .05, .3); st(-.18, .125, .18, .05); st(-.2, .01, .14, .05); st(.02, 0, .14, .05); st(.2, 0, .05, .3); st(.44, .125, .2, .05); st(.46, -.02, .05, .28, -.35); }));
     });
+    if (up) b.part('body');
     /* clamp round the front of the booster */
     for (const z of [.42, .1]) b.lathe([[.425, -.05], [.5, -.05], [.5, .05], [.425, .05]], 0, 0, z, 'k', { seg: 16, crease: .4 }); S2(s => { bx(b, .16, .2, .62, s * .36, .46, .22, 'k', .02); rod(b, [s * .3, .52, .3], [s * .98, .3, .2], .1, .14, PDD); bx(b, .24, .34, .3, s * 1.0, .16, .3, PD, .02); });
     /* tray the booster lies in */
@@ -28,11 +33,11 @@ function missile(b, up) {
   });
 }
 
-export function df17(b, up = false) {
+export const df17 = flowing((b, up) => {
   const X = 1.525, R = .624;
   for (const z of AX) S2(s => {
     const L = (r, seg, col) => b.lathe(s > 0 ? r : r.map(q => [q[0], -q[1]]).reverse(), s * 1.27, R, z, col, { axis: 'x', seg, crease: .5 });
-    L([[.3, -.2], [.57, -.21], [R, -.13], [R, .14], [.57, .21], [.37, .19]], 14, RUB); L([[.38, .18], [.3, .1], [.14, .1], [.001, .2]], 8, PD);
+    L([[.001, -.16], [.57, -.21], [R, -.13], [R, .14], [.57, .21], [.37, .19]], 14, RUB); L([[.38, .18], [.3, .1], [.14, .1], [.001, .2]], 8, HUB);
   });
   for (const z of AX) b.cyl(.1, 2.2, 0, R, z, 'k', { rz: HP, seg: 6 }); b.box(1.7, .7, 15.2, 0, 1.2, -5.3, 'k', { bevel: 0 });
 
@@ -75,4 +80,4 @@ export function df17(b, up = false) {
     /* braced frame over the tail */
     S2(s => { rod(b, [s * .62, 2.95, -12.55], [s * .62, 2.45, -13.1], .08, .08, PD); rod(b, [s * .62, 2.95, -12.55], [s * .95, 2.4, -12.1], .08, .08, PD); bx(b, .2, .5, .5, s * .72, 2.65, -12.1, 'p', .02); }); rod(b, [-.62, 2.95, -12.55], [.62, 2.95, -12.55], .08, .08, PD); rod(b, [-.95, 2.5, -13.1], [.95, 2.5, -13.1], .07, .07, PD);
   }
-}
+});

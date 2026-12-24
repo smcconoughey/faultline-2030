@@ -72,7 +72,10 @@ const DOOR = { k_hs17: [.25, .47, .62], c_himars: [.6, .28, .34], c_avenger: [-.
 const FIN = { c_cargo: .9, c_chinook: .5, c_gunship: .7, r_atlant: .8 };
 
 /* where the mark goes on a helicopter's side when the usual spot is no good, or on a big aircraft that wears one there: [z share, y share, bend allowed, search, largest radius] */
-const SIDE = { k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02], m_kj500: [.388, .22, .8, .012], r_atlant: [.39, .74, .6, .02, .56] };
+const SIDE = { c_chinook: [.486, .396, .2, .015, .19], k_md500: [.555, .46, .7, .015], r_ka52: [.42, .4, .7, .02], m_kj500: [.388, .22, .8, .012], r_atlant: [.39, .74, .6, .02, .56] };
+
+/* wing marks that need another spot or size: [span share, largest radius as a share of the half-span] */
+const WING = { c_f35: [.67, .085], b_f35b: [.66, .125] };
 
 export function livery(b, def) {
   if (def.armor === 'inf' || !b.parts.has('body')) return; const id = def.id, n = nation(def.f);
@@ -86,10 +89,10 @@ export function livery(b, def) {
   if (FIN[id]) for (const s of [1, -1]) { const L = facing(b, 'body', 0, s), q = fit(L, B.min.z + len * .09, B.min.y + H * .84, FIN[id], FIN[id] / aspect(n), len * .08, H * .1); if (q) painted(b, 'body', L, s, q[0], q[1], FIN[id] * q[2], n); }
   const M = MARKS[def.f]; if (!M || (def.hp || 0) < 100) return;
   if (def.fw) {
-    const L = facing(b, 'body', 1, 1), half = (B.max.x - B.min.x) / 2;
+    const L = facing(b, 'body', 1, 1), half = (B.max.x - B.min.x) / 2, [wx, wr] = WING[id] || [.6, .16];
     for (const s of def.f === 'coalition' ? [1] : [1, -1]) {
-      const x = s * half * .6, zs = []; for (let i = 0; i <= 60; i++) { const z = B.min.z + len * i / 60; if (hit(L, x, z) > -1e8) zs.push(z); } if (zs.length < 3) continue;
-      let lo = 0, hi = 0; for (let i = 1, st = zs[0]; i <= zs.length; i++) if (i === zs.length || zs[i] - zs[i - 1] > len * .03) { if (zs[i - 1] - st > hi - lo) { lo = st; hi = zs[i - 1]; } st = zs[i]; } const ch = hi - lo, r = Math.min(ch * .3, half * .16), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2;
+      const x = s * half * wx, zs = []; for (let i = 0; i <= 60; i++) { const z = B.min.z + len * i / 60; if (hit(L, x, z) > -1e8) zs.push(z); } if (zs.length < 3) continue;
+      let lo = 0, hi = 0; for (let i = 1, st = zs[0]; i <= zs.length; i++) if (i === zs.length || zs[i] - zs[i - 1] > len * .03) { if (zs[i - 1] - st > hi - lo) { lo = st; hi = zs[i - 1]; } st = zs[i]; } const ch = hi - lo, r = Math.min(ch * .3, half * wr), wide = def.f === 'coalition' || def.f === 'meridian' ? 3.6 : 2;
       const q = fit(L, x, lo + ch * .5, r * wide, r * 2, half * .12, ch * .14, .12); if (q) badge(b, 'body', L, 1, 1, q[0], q[1], r * q[2], M);
     }
   }

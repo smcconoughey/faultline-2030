@@ -117,7 +117,6 @@ pub enum Under {
     Rough,
     Mown,
     Corn,
-    Plough,
     Clover,
 }
 
@@ -204,7 +203,7 @@ impl Country {
                     continue;
                 }
                 let k = hash(i as f32, row as f32, 945);
-                let under = if woods > 5 || k < 0.16 { Under::Rough } else if k < 0.42 { Under::Mown } else if k < 0.62 { Under::Corn } else if k < 0.78 { Under::Plough } else { Under::Clover };
+                let under = if woods > 5 || k < 0.16 { Under::Rough } else if k < 0.42 { Under::Mown } else if k < 0.62 { Under::Corn } else { Under::Clover };
                 me.plots.insert((i, row), under);
             }
         }
@@ -271,12 +270,13 @@ impl Country {
                     }
                 }
                 Line::Fence => {
-                    for p in pts.windows(3).step_by(2) {
-                        let (dx, dz) = (p[2][0] - p[0][0], p[2][1] - p[0][1]);
-                        if hash(p[1][0], p[1][1], 951) < 0.12 || !free(p[1][0], p[1][1], 0.5) {
-                            continue;
+                    // Whole lengths of it: a few panels on their own look lost.
+                    let all: Vec<_> = pts.windows(3).step_by(2).map(|p| (p, free(p[1][0], p[1][1], 0.5))).collect();
+                    for run in all.split(|p| !p.1).filter(|r| r.len() > 4) {
+                        for (p, _) in run {
+                            let (dx, dz) = (p[2][0] - p[0][0], p[2][1] - p[0][1]);
+                            put("env:fence_wood".into(), p[1], Vec3::new(dx.hypot(dz) / 2.95, 1.0, 1.0), -dz.atan2(dx), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                         }
-                        put("env:fence_wood".into(), p[1], Vec3::new(dx.hypot(dz) / 2.95, 1.0, 1.0), -dz.atan2(dx), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
                     }
                 }
             }
@@ -304,6 +304,10 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
             }
             let r = |k: u32| hash(gx, gz, 952 + k);
             let (x, z) = (gx + (r(0) - 0.5) * step, gz + (r(1) - 0.5) * step);
+            // Nothing pokes up through a bridge.
+            if w.decks.iter().any(|d| d.at(x, z).is_some()) {
+                continue;
+            }
             let h = w.height(x, z);
             // One stretch of the shore has reeds, another lilies, another stones.
             let part = vnoise(x / 13.0, z / 13.0, 961);
@@ -368,7 +372,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let out_by = reach + reach.signum() * 0.9;
                 let (x, z) = if side < 2 { f.point(t, out_by) } else { f.point(out_by, t) };
                 let r = hash(x, z, 974);
-                if (side < 2 && t.abs() < 2.4) || r < 0.1 || roads.iter().any(|o| o.edge(x, z) > -1.2) {
+                if (side < 2 && t.abs() < 2.4) || (id == "env:bush" && r < 0.1) || roads.iter().any(|o| o.edge(x, z) > -1.2) {
                     continue;
                 }
                 if id == "env:bush" {

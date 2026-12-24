@@ -3,6 +3,7 @@
 //! Every visible instance is uploaded once, grouped so that each pass can
 //! draw it as a few runs.
 use crate::assets3d::{Join, Models};
+use crate::shore::Shore;
 use crate::view3d::{Draw, Inst};
 use glam::{Mat4, Vec3, Vec4};
 
@@ -10,6 +11,8 @@ pub const NEAR: usize = 0;
 pub const FAR: usize = 1;
 pub const REFL: usize = 2;
 pub const MAIN: usize = 3;
+/// Silhouettes of units out of sight behind something.
+pub const VEIL: usize = 4;
 
 /// One instanced draw: index range, base vertex, instances.
 #[derive(Clone, Copy)]
@@ -23,7 +26,7 @@ pub struct Run {
 
 /// The runs of each pass.
 #[derive(Default)]
-pub struct Runs(pub [Vec<Run>; 4]);
+pub struct Runs(pub [Vec<Run>; 5]);
 
 impl Runs {
     pub fn clear(&mut self) {
@@ -57,14 +60,14 @@ fn inside(ps: &Planes, b: &Bounds) -> bool {
 }
 
 /// The views of one frame.
-pub struct Views {
+pub struct Views<'a> {
     main: Planes,
     near: Option<Planes>,
     far: Option<Planes>,
     refl: Option<Planes>,
+    shore: &'a Shore,
     sun: Vec3,
-    /// Lowest ground: shadows end there.
-    floor: f32,
+    floor: &'a Floor,
     eye: Vec3,
     /// Pixels per metre, one metre from the eye.
     px: f32,
@@ -73,18 +76,53 @@ pub struct Views {
     texel: [f32; 2],
 }
 
+/// Lowest ground: shadows end there.
+pub struct Floor {
+    half: f32,
+    /// Tiles along the map, and metres along a tile.
+    per: usize,
+    side: f32,
+    /// On the whole map, and under each terrain tile.
+    all: f32,
+    low: Vec<f32>,
+}
+
+impl Floor {
+    /// For the heights of `sn` x `sn` cells of `cell` metres.
+    pub fn new(hts: &[f32], sn: usize, cell: f32) -> Self {
+        let per = sn.div_ceil(TILE);
+        let mut low = vec![0.0f32; per * per];
+        for (t, low) in low.iter_mut().enumerate() {
+            let (tx, tz) = (t % per * TILE, t / per * TILE);
+            let rows = (tz..=(tz + TILE).min(sn)).flat_map(|z| &hts[z * (sn + 1) + tx..=z * (sn + 1) + (tx + TILE).min(sn)]);
+            *low = rows.copied().fold(f32::MAX, f32::min) - 1.0;
+        }
+        let all = low.iter().copied().fold(0.0, f32::min);
+        Self { half: sn as f32 * cell * 0.5, per, side: TILE as f32 * cell, all, low }
+    }
+    /// The lowest between two corners.
+    fn under(&self, a: Vec3, b: Vec3) -> f32 {
+        if a.x.min(a.z) < -self.half || b.x.max(b.z) > self.half {
+            return self.all;
+        }
+        let at = |v: f32| (((v + self.half) / self.side) as usize).min(self.per - 1);
+        (at(a.z)..=at(b.z)).flat_map(|z| &self.low[z * self.per + at(a.x)..=z * self.per + at(b.x)]).copied().fold(f32::MAX, f32::min)
+    }
+}
+
 /// Shadows are kept from casters this far outside the view.
 const SPILL: f32 = 3.0;
 
-impl Views {
+impl<'a> Views<'a> {
     /// `near` and `far`: each shadow map's matrix and texel size in metres.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: f32, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>) -> Self {
+    pub fn new(vp: &Mat4, eye: Vec3, height_px: f32, tol: f32, sun: Vec3, floor: &'a Floor, near: Option<(Mat4, f32)>, far: Option<(Mat4, f32)>, refl: Option<Mat4>, shore: &'a Shore) -> Self {
         Self {
             main: planes(vp),
             near: near.map(|n| planes(&n.0)),
             far: far.map(|f| planes(&f.0)),
             refl: refl.map(|m| planes(&m)),
+            shore,
             sun,
             floor,
             eye,
@@ -99,20 +137,22 @@ impl Views {
     pub fn no_reflection(&mut self) {
         self.refl = None;
     }
-    /// Whether the shadow of `b`, down to the lowest ground, can fall in view.
+    /// Whether the shadow of `b`, down to the lowest ground under it, can fall in view.
     fn shades(&self, b: &Bounds) -> bool {
-        let down = b.c - self.sun * ((b.c.y + b.h.y + b.r - self.floor).max(0.0) / self.sun.y.max(0.1));
+        let fall = |floor: f32| b.c - self.sun * ((b.c.y + b.h.y + b.r - floor).max(0.0) / self.sun.y.max(0.1));
+        let (end, wide) = (fall(self.floor.all), b.h + b.r + SPILL);
+        let down = fall(self.floor.under(b.c.min(end) - wide, b.c.max(end) + wide));
         let hits = |ps: &Planes| {
             ps.iter().all(|p| {
                 let n = p.truncate();
                 n.dot(b.c).max(n.dot(down)) + p.w + n.abs().dot(b.h) + b.r + SPILL > 0.0
             })
         };
-        hits(&self.main) || self.refl.as_ref().is_some_and(hits)
+        hits(&self.main) || self.refl.as_ref().is_some_and(hits) && self.shore.mirrors(b, self.eye, Some(self.sun))
     }
     /// Passes that draw `b`, a bit each. `size`: its widest extent, if small
     /// things may be left out of a shadow map too coarse to show them.
-    fn passes(&self, b: &Bounds, size: f32) -> u8 {
+    pub fn passes(&self, b: &Bounds, size: f32) -> u8 {
         if crate::meter::full() {
             return 1 << MAIN | u8::from(self.refl.is_some()) << REFL | u8::from(self.near.is_some()) << NEAR | u8::from(self.far.is_some()) << FAR;
         }
@@ -120,7 +160,7 @@ impl Views {
         if inside(&self.main, b) {
             m |= 1 << MAIN;
         }
-        if self.refl.as_ref().is_some_and(|p| inside(p, b)) {
+        if self.refl.as_ref().is_some_and(|p| inside(p, b)) && self.shore.mirrors(b, self.eye, None) {
             m |= 1 << REFL;
         }
         let n = self.near.as_ref().is_some_and(|p| inside(p, b));
@@ -150,12 +190,13 @@ impl Views {
     }
 }
 
-impl Views {
+impl Views<'_> {
     /// How far, metres, a limb may be from its place in each pass unnoticed.
-    fn stray(&self, b: &Bounds) -> [f32; 4] {
+    fn stray(&self, b: &Bounds) -> [f32; 5] {
         let px = self.tol * (self.eye - b.c).length() / self.px;
-        let mut ok = [0.0; 4];
+        let mut ok = [0.0; 5];
         ok[MAIN] = px * 1.5;
+        ok[VEIL] = ok[MAIN];
         ok[NEAR] = (px * 1.5).max(self.texel[0]);
         ok[FAR] = self.texel[1] * 0.7;
         ok[REFL] = px * 3.0;
@@ -176,7 +217,7 @@ fn centre(m: &[[f32; 4]; 4], p: Vec3) -> Vec3 {
 /// Add an instance run of `part` to the passes in `mask`, at their levels.
 fn add(runs: &mut Runs, models: &Models, part: u32, mask: u8, lv: (u8, u8), start: u32, n: u32) {
     let far = if crate::meter::full() { 0 } else { 2 };
-    for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0)] {
+    for (pass, level) in [(NEAR, lv.1), (FAR, far), (REFL, far), (MAIN, lv.0), (VEIL, lv.0)] {
         if mask & 1 << pass != 0 {
             let (first, count, base) = models.mesh(part, level);
             if count > 0 {
@@ -233,7 +274,10 @@ impl Memory {
             let s = scale_of(&d.inst.m);
             let b = Bounds { c: centre(&d.inst.m, ball), h: Vec3::ZERO, r: r * s };
             // Scaled away: a part that is off for now.
-            let mask = if s < 1e-5 { 0 } else { v.passes(&b, b.r * 2.0) };
+            let mut mask = if s < 1e-5 { 0 } else { v.passes(&b, b.r * 2.0) };
+            if d.veil() > 0.0 && mask & 1 << MAIN != 0 {
+                mask |= 1 << VEIL;
+            }
             if mask == 0 {
                 self.todo.push(Todo { mask, lv: (0, 0), b });
                 continue;
@@ -249,7 +293,7 @@ impl Memory {
             self.todo.push(Todo { mask, lv, b });
         }
         self.keys.clear();
-        let key = |part: u32, mask: u8, lv: (u8, u8), i: usize| u64::from(part) << 40 | u64::from(!mask & 15) << 36 | u64::from(lv.0) << 34 | u64::from(lv.1) << 32 | i as u64;
+        let key = |part: u32, mask: u8, lv: (u8, u8), i: usize| u64::from(part) << 41 | u64::from(!mask & 31) << 36 | u64::from(lv.0) << 34 | u64::from(lv.1) << 32 | i as u64;
         for i in 0..draws.len() {
             if let Some(f) = models.figure_at[draws[i].part as usize].filter(|_| !crate::meter::full()) {
                 let f = &models.figures[f as usize];
@@ -267,7 +311,7 @@ impl Memory {
             let k = (g[0] >> 32) as u32;
             let start = insts.len() as u32;
             insts.extend(g.iter().map(|&k| draws[k as u32 as usize].inst));
-            add(runs, models, k >> 8, !(k >> 4) as u8 & 15, ((k >> 2 & 3) as u8, (k & 3) as u8), start, g.len() as u32);
+            add(runs, models, k >> 9, !(k >> 4) as u8 & 31, ((k >> 2 & 3) as u8, (k & 3) as u8), start, g.len() as u32);
         }
     }
 
@@ -290,7 +334,7 @@ impl Memory {
         }
         let ok = v.stray(&self.todo[head].b);
         let mut same = 0;
-        for (pass, fits) in [(MAIN, mid == 2), (NEAR, near == 2), (FAR, true), (REFL, true)] {
+        for (pass, fits) in [(MAIN, mid == 2), (VEIL, mid == 2), (NEAR, near == 2), (FAR, true), (REFL, true)] {
             if fits && off <= ok[pass] {
                 same |= 1 << pass;
             }
@@ -379,14 +423,13 @@ pub struct Tile {
     first: u32,
     count: u32,
     b: Bounds,
-    pub wet: bool,
 }
 
 /// Cells along a terrain tile.
 const TILE: usize = 32;
 
 /// Terrain indices for an `sn` x `sn` cell grid of `cell` metres, tile by tile.
-pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32, water: f32) -> (Vec<u32>, Vec<Tile>) {
+pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32) -> (Vec<u32>, Vec<Tile>) {
     let sv = sn + 1;
     let mut idx = Vec::with_capacity(sn * sn * 6);
     let mut out = Vec::new();
@@ -410,20 +453,10 @@ pub fn tiles(sn: usize, cell: f32, half: f32, height: impl Fn(usize) -> f32, wat
             }
             let at = |k: usize| k as f32 * cell - half;
             let (a, b) = (Vec3::new(at(tx), lo - SLACK, at(tz)), Vec3::new(at(ex), hi + SLACK, at(ez)));
-            out.push(Tile { first, count: idx.len() as u32 - first, b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 }, wet: lo < water });
+            out.push(Tile { first, count: idx.len() as u32 - first, b: Bounds { c: (a + b) * 0.5, h: (b - a) * 0.5, r: 0.0 } });
         }
     }
     (idx, out)
-}
-
-/// Whether water shows: wet ground in view, or on a sea map anything past
-/// its edge.
-pub fn water_seen(tiles: &[Tile], v: &Views, half: f32, sea: bool) -> bool {
-    let out = half * 8.0;
-    let rim = |x: f32, z: f32, hx: f32, hz: f32| v.seen(&Bounds { c: Vec3::new(x, 0.0, z), h: Vec3::new(hx, 0.5, hz), r: 0.0 });
-    let m = (half + out) * 0.5;
-    let w = (out - half) * 0.5;
-    tiles.iter().any(|t| t.wet && v.seen(&t.b)) || sea && (rim(m, 0.0, w, out) || rim(-m, 0.0, w, out) || rim(0.0, m, half, w) || rim(0.0, -m, half, w))
 }
 
 /// Index ranges of terrain per pass.

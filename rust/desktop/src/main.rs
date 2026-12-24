@@ -21,10 +21,15 @@ mod career;
 mod cat;
 mod cull;
 mod debrief;
+mod bases;
+mod digs;
+mod director;
 mod dressing;
 mod flora;
 mod launch;
+mod liftoff;
 mod land;
+mod lawn;
 mod life;
 mod roadside;
 mod firewall;
@@ -34,13 +39,21 @@ mod glyph;
 mod gait;
 mod hosting;
 mod hud;
+mod hudshots;
 mod icons;
 mod keys;
 mod looks;
 mod menu;
 mod meter;
+mod moorings;
+mod night;
+mod navlights;
+mod sites;
 mod observe;
 mod replays;
+mod rotor;
+mod scaffold;
+mod shore;
 mod post;
 mod prefs;
 mod props;
@@ -54,6 +67,7 @@ mod tour;
 mod people;
 mod trenches;
 mod update;
+mod veil;
 mod view3d;
 mod ground;
 mod voice;
@@ -871,6 +885,7 @@ pub struct App {
     pub m: Option<Match>,
     /// Bots playing on the menu backdrop.
     pub demo: Option<Match>,
+    demo_job: Option<std::thread::JoinHandle<Option<Match>>>,
     pub lan: menu::LanForm,
     pub discovered: Vec<LanAdvertisement>,
     pub gpu_3d: bool,
@@ -939,6 +954,7 @@ impl App {
             career: career::CareerFile::load(),
             m: None,
             demo: None,
+            demo_job: None,
             lan: menu::LanForm::default(),
             discovered: Vec::new(),
             gpu_3d,
@@ -1118,7 +1134,7 @@ impl App {
                             m.ended = Some(Ended { win: how != "lose", can_watch: false, at: Instant::now() });
                         }
                         eprintln!("FL_DEBRIEF: report at {}", theme::clock(m.seconds()));
-                    } else {
+                    } else if !hudshots::skip(m, secs) {
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                     }
                     // FL_CRATE: look at the first supply crate.
@@ -1188,7 +1204,7 @@ impl App {
                             if let Some((x, z)) = hq {
                                 g.players[me].credits += 50_000;
                                 let adv = if fk == "ashfall" { "market" } else { "tech" };
-                                let mut put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
+                                let put = |g: &mut faultline_core::Game, id: String, dx: i32, dz: i32| {
                                     g.command(me, Command::SpawnCatalogUnit { unit_id: id, x: x + dx, z: z + dz }).ok().map(|_| *g.entities.keys().max().unwrap())
                                 };
                                 let fac = put(g, format!("{fk}_factory"), 14000, 0);
@@ -1219,13 +1235,20 @@ impl App {
                     let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
                     // FL_DUEL_GAP=<m>: how far each side starts from the centre line (12).
                     let gap = std::env::var("FL_DUEL_GAP").ok().and_then(|v| v.parse::<f32>().ok()).map_or(12000, |m| (m * 1000.0) as i32);
+                    // FL_DUEL_ROW=<n>,<m>: so many to a row, so far apart (4 at 3 m).
+                    let row: Vec<i32> = std::env::var("FL_DUEL_ROW").ok().map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default();
+                    let (wide, step) = (row.first().copied().unwrap_or(4).max(1), row.get(1).map_or(3000, |m| m * 1000));
                     if let Ok(list) = std::env::var("FL_DUEL") {
                         if let Source::Local(g) = &mut m.src {
                             for (side, ids) in list.split(';').take(2).enumerate() {
+                                // FL_DUEL_CASH=1: enough money for a long list.
+                                if std::env::var_os("FL_DUEL_CASH").is_some() {
+                                    g.players[side].credits += 200_000;
+                                }
                                 for (k, id) in ids.split(',').filter(|s| !s.is_empty()).enumerate() {
-                                    let x = (k as i32 % 4 - 2) * 3000;
+                                    let x = (k as i32 % wide - wide / 2) * step;
                                     let dir = if side == 0 { -1 } else { 1 };
-                                    let z = dir * (gap + (k as i32 / 4) * 3000);
+                                    let z = dir * (gap + (k as i32 / wide) * step);
                                     g.command(side, Command::SpawnCatalogUnit { unit_id: id.to_string(), x: x + ox, z: z + oz }).ok();
                                 }
                             }
@@ -1390,6 +1413,7 @@ impl App {
                                 let (x, z) = (cx + (k % 5 - 2) * 3000 + (k / 5 % 2) * 1500, cz + (k / 5) * 3200);
                                 g.command(0, Command::SpawnCatalogUnit { unit_id: id.clone(), x, z }).ok();
                             }
+                            eprintln!("digging in at {},{}", cx / 1000, cz / 1000);
                             m.cam.x = cx as f32 / 1000.0;
                             m.cam.z = cz as f32 / 1000.0 + 3.0;
                             m.cam.dist = std::env::var("FL_ZOOM").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
@@ -1790,6 +1814,9 @@ impl Match {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        hudshots::mouse(raw);
+    }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
@@ -1927,15 +1954,16 @@ impl eframe::App for App {
             return;
         }
         // Menu screens over a bot battle.
-        if self.demo.is_none() && self.gpu_3d {
-            self.demo = menu::demo_match();
+        if self.demo.as_ref().is_none_or(|d| d.game().over || d.seconds() > 900.0) && self.gpu_3d {
+            // Played ahead off to the side, so the menu is up at once.
+            let job = self.demo_job.get_or_insert_with(|| std::thread::spawn(menu::demo_match));
+            if job.is_finished() {
+                self.demo = self.demo_job.take().and_then(|j| j.join().ok().flatten());
+            }
         }
         if let Some(d) = &mut self.demo {
             d.step();
             world::draw(ui, d, self.gpu_3d, &mut self.art, true);
-            if d.game().over || d.seconds() > 600.0 {
-                self.demo = None;
-            }
         } else {
             ui.painter().rect_filled(screen, 0.0, theme::BG);
         }

@@ -140,6 +140,8 @@ pub struct Models {
     /// Figures split at the joints, and which one starts at each part.
     pub figures: Vec<Figure>,
     pub figure_at: Vec<Option<u16>>,
+    /// The parts that turn as rotors or propellers.
+    pub rotors: HashMap<u32, crate::rotor::Rotor>,
 }
 
 /// A person in several parts, with stand-ins for some of them joined up in
@@ -180,6 +182,7 @@ impl Models {
             balls: Vec::new(),
             figures: Vec::new(),
             figure_at: Vec::new(),
+            rotors: HashMap::new(),
         }
     }
     /// Join up the parts of every figure, from their smallest versions.
@@ -369,11 +372,15 @@ pub fn models() -> &'static Models {
         for m in done {
             out.append(m);
         }
+        plain_roofs(&mut out);
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
-        // Levels for the ones made here, then the joined figures and their spheres.
+        crate::scaffold::add_models(&mut out);
+        // Levels for the ones made here, then the bare hubs, the joined
+        // figures and their spheres.
         out.balls();
+        crate::rotor::split(&mut out);
         out.join_figures();
         out.balls();
         if crate::meter::on() {
@@ -381,6 +388,22 @@ pub fn models() -> &'static Models {
         }
         out
     })
+}
+
+/// The lit cyan strip round the plant on a round tower's roof looks like a
+/// selection frame: it is a plain kerb.
+fn plain_roofs(m: &mut Models) {
+    let parts: Vec<(usize, usize, i32)> = m.by_id.iter().filter(|(id, _)| id.starts_with("civ:") && id.contains(":high2:")).flat_map(|(_, &k)| &m.list[k].parts).map(|p| (p.first as usize, p.count as usize, p.base)).collect();
+    for (first, count, base) in parts {
+        for i in first..first + count {
+            let v = &mut m.vertices[(m.indices[i] as i32 + base) as usize];
+            let [r, g, b, _] = v.col;
+            if v.mat[3] > 90 && b > 150 && g > 140 && r < 140 {
+                v.col = [0x6c, 0x73, 0x76, 200];
+                v.mat[3] = 0;
+            }
+        }
+    }
 }
 
 /// A decoded RGBA texture (one or more layers).
@@ -496,7 +519,7 @@ const DECK_TOP: f32 = faultline_core::terrain::DECK_HEIGHT as f32;
 /// Whether a civilian model is one of the garrisonable buildings (the core
 /// sim has a `civ_<type>` entity for it).
 pub fn civ_enterable(model: &str) -> bool {
-    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station"))
+    model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station" | "flats" | "terrace" | "high1" | "high2" | "high3" | "pyramid" | "ferry" | "cityhall" | "coit" | "cellhouse" | "palace"))
 }
 
 /// The ruin that a civilian model leaves: same style, variant and snow.
@@ -576,7 +599,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
     maps!(
         "dustdevil", "frostline", "breakwater", "serpent", "tripoint", "crossroads", "atoll", "whiteout",
         "slagworks", "starfall", "manifold", "sixwinds", "circuit", "twinfronts", "tidewater", "wake",
-        "frozenisles"
+        "frozenisles", "sanfrancisco"
     )
 }
 
@@ -589,7 +612,8 @@ pub fn world(id: &str) -> Option<World> {
     let half = info["HALF"].as_f64()? as f32;
     let ht = (0..v * v).map(|_| r.i16() as f32 / 100.0).collect();
     let splat_size = r.u32();
-    let splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    let mut splat = r.take((splat_size * splat_size * 4) as usize).to_vec();
+    crate::land::bare_yards(id, &mut splat, splat_size as usize, half);
     let place = |r: &mut Rd| Place { x: r.f32(), y: r.f32(), z: r.f32(), s: r.f32(), rot: r.f32() };
     let nt = r.u32() as usize;
     let trees = (0..nt).map(|_| (r.u8(), place(&mut r))).collect();

@@ -5,6 +5,8 @@
 //!   haulers and researches hauler upgrades (`data/logistics.json`): `cap`
 //!   multiplies cargo per trip and `load` multiplies loading speed; health
 //!   and speed go through the normal upgrade pipeline via the `hauler` tag.
+//! - Trucks queue at piles and depots, Chinooks hover at spots of their own
+//!   (`berth`); with nothing left to haul they park behind the depot.
 //! - Buildings cannot be placed on supply piles (`blocks_resources`).
 //! - Units left inside a finished building's footprint (builders that stood
 //!   on the site, units caught under a new building) drive out to the
@@ -35,14 +37,9 @@ impl Game {
 
     /// True when a building `half` milli-units wide either side, centred at
     /// (x, z), would sit on a supply pile or an oil site.
-    pub(super) fn blocks_resources(&self, half: i32, x: i32, z: i32) -> bool {
-        let reach = i64::from(half) + 4000;
-        let on = |px: i32, pz: i32| {
-            (i64::from(px) - i64::from(x)).abs() < reach
-                && (i64::from(pz) - i64::from(z)).abs() < reach
-        };
-        self.piles.iter().any(|p| p.amount > 0 && on(p.x, p.z))
-            || self.objectives.iter().any(|o| on(o.x, o.z))
+    pub(super) fn blocks_resources(&self, foot: &footprint::Footprint) -> bool {
+        self.piles.iter().any(|p| p.amount > 0 && foot.contains(p.x, p.z, 4000))
+            || self.objectives.iter().any(|o| foot.contains(o.x, o.z, o.kind.clear()))
     }
 
     /// A building just finished: depots hand out their free hauler.
@@ -109,6 +106,52 @@ impl Game {
             building: id,
             unit_id: hauler,
         });
+    }
+
+    /// Nothing left to haul: line up behind the nearest depot.
+    pub(super) fn park_haulers(&mut self, ids: &[EntityId]) {
+        if ids.is_empty() {
+            return;
+        }
+        let grid = BuildingGrid::new(self.terrain.as_ref(), &self.entities);
+        for id in ids {
+            let Some(e) = self.entities.get(id) else { continue };
+            let role = |b: &Entity, r: &str| super::abilities::unit_def(b).is_some_and(|d| d["role"] == r);
+            let Some(base) = self
+                .entities
+                .values()
+                .filter(|b| b.owner == e.owner && b.kind == EntityKind::Building && b.construction.is_none() && (role(b, "depot") || role(b, "hq")))
+                .min_by_key(|b| (role(b, "hq"), distance_sq(e.x, e.z, b.x, b.z)))
+            else {
+                continue;
+            };
+            let air = e.spec.class == UnitClass::Aircraft;
+            let (gap, row) = if air { (13_000, 13_000) } else { (3_900, 6_000) };
+            let deep = super::abilities::unit_def(base).map_or(4000, |d| footprint::halves(d).1);
+            let (s, c) = footprint::trig(base.facing);
+            let bay = (0..32i64).find_map(|k| {
+                let (lx, lz) = ((k % 4 * 2 - 3) * gap / 2, -(i64::from(deep) + 4000 + k / 4 * row));
+                let (x, z) = (base.x + ((lx * c + lz * s) / 1000) as i32, base.z + ((lz * c - lx * s) / 1000) as i32);
+                let ground = self.terrain.as_ref().is_none_or(|t| {
+                    let (a, b) = t.world_cell(x, z);
+                    air || t.walkable_cell(a, b, false) && !grid.blocked(a, b)
+                });
+                let taken = self.entities.values().any(|o| {
+                    let at = match o.order {
+                        Order::Move { x, z } => (x, z),
+                        _ => (o.x, o.z),
+                    };
+                    o.id != *id && o.kind == EntityKind::Unit && (o.spec.class == UnitClass::Aircraft) == air && distance_sq(at.0, at.1, x, z) < (gap * 2 / 3).pow(2)
+                });
+                (ground && !taken).then_some((x, z))
+            });
+            if let (Some((x, z)), Some(e)) = (bay, self.entities.get_mut(id)) {
+                e.order = Order::Move { x, z };
+                e.path.clear();
+                e.path_index = 0;
+                e.path_target = None;
+            }
+        }
     }
 
     /// The nearest point to (x, z) on walkable ground outside every
@@ -195,4 +238,22 @@ impl Game {
             }
         }
     }
+}
+
+/// Where a hauler goes to load or unload at (x, z), and how close is close
+/// enough. Helicopters each hover at a spot of their own on a ring; trucks
+/// serve from further back while others stand in front.
+pub(super) fn berth(e: &Entity, x: i32, z: i32, ring: i64, reach: i64, all: &BTreeMap<EntityId, Entity>) -> (i32, i32, i64) {
+    if e.spec.class == UnitClass::Aircraft {
+        let (s, c) = footprint::trig((e.id % 24 * 7 % 24) as u8);
+        return (x + (s * ring / 1000) as i32, z + (c * ring / 1000) as i32, 2000);
+    }
+    if distance_sq(e.x, e.z, x, z) > (reach + 9000).pow(2) {
+        return (x, z, reach);
+    }
+    let ahead = all
+        .values()
+        .filter(|o| o.id != e.id && matches!(o.order, Order::Haul { phase: HaulPhase::Loading | HaulPhase::Unloading, .. }) && distance_sq(o.x, o.z, x, z) < (reach + 9000).pow(2))
+        .count() as i64;
+    (x, z, reach + (ahead * 1500).min(7500))
 }

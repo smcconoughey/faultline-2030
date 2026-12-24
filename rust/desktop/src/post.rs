@@ -45,6 +45,10 @@ struct Governor {
     last: Instant,
     /// The scale that last proved too much, and when.
     tried: Option<(f32, Instant)>,
+    /// Frames to let pass: loading, or readings still of the size before.
+    skip: u32,
+    /// Frames a GPU timer has kept us waiting for its first reading.
+    mute: u32,
     pinned: Option<f32>,
 }
 
@@ -54,12 +58,12 @@ const STEP: f32 = 0.88;
 impl Governor {
     fn new() -> Self {
         let pinned = std::env::var("FL_SCALE").ok().and_then(|v| v.parse().ok());
-        Self { k: 1.0, ms: 0.0, over: 0.0, under: 0.0, last: Instant::now(), tried: None, pinned }
+        Self { k: 1.0, ms: 0.0, over: 0.0, under: 0.0, last: Instant::now(), tried: None, skip: 8, mute: 0, pinned }
     }
 
     /// The scale for this frame, given what the GPU took lately. Without GPU
     /// timers the time between frames stands in for it.
-    fn scale(&mut self, out: [u32; 2], q: &Quality, gpu_ms: Option<f32>) -> f32 {
+    fn scale(&mut self, out: [u32; 2], q: &Quality, gpu_ms: Option<f32>, timer: bool) -> f32 {
         if let Some(k) = self.pinned {
             return k.clamp(0.25, 1.0);
         }
@@ -69,6 +73,12 @@ impl Governor {
         let dt = self.last.elapsed().as_secs_f32().min(0.25);
         self.last = Instant::now();
         let timed = gpu_ms.is_some();
+        self.mute = if timed { 0 } else { self.mute + 1 };
+        if self.skip > 0 || timer && !timed && self.mute < 200 {
+            self.skip = self.skip.saturating_sub(1);
+            self.k = self.k.clamp(floor, top);
+            return self.k;
+        }
         let ms = gpu_ms.unwrap_or(dt * 1000.0);
         self.ms = if self.ms == 0.0 { ms } else { self.ms + (ms - self.ms) * 0.08 };
         let most = if timed { BUDGET_MS } else { 21.0 };
@@ -84,12 +94,12 @@ impl Governor {
             while self.k > want && self.k > floor {
                 self.k = (self.k * STEP).max(floor);
             }
-            (self.over, self.under, self.ms) = (0.0, 0.0, 0.0);
+            (self.over, self.under, self.ms, self.skip) = (0.0, 0.0, 0.0, 8);
         } else if self.under > 2.5 && next > self.k {
             let burnt = self.tried.is_some_and(|(k, at)| next >= k * 0.99 && at.elapsed().as_secs() < 45);
             if !burnt {
                 self.k = next;
-                self.ms = 0.0;
+                (self.ms, self.skip) = (0.0, 8);
             }
             self.under = 0.0;
         }
@@ -321,7 +331,7 @@ pub fn feed_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tex: &w
 
 impl Post {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, screen: wgpu::TextureFormat, globals: &wgpu::Buffer, sampler: &wgpu::Sampler, compare: &wgpu::Sampler, shadow_far: &wgpu::TextureView, feed_layout: wgpu::BindGroupLayout) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("post"), source: wgpu::ShaderSource::Wgsl(crate::tour::text("post.wgsl", include_str!("post.wgsl"))) });
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
@@ -399,7 +409,7 @@ impl Post {
                 crate::meter::gpu(c.total.unwrap_or(0.0), SLOT_NAMES.iter().copied().zip(c.each));
             }
         }
-        let k = self.governor.scale(size, &self.q, gpu);
+        let k = self.governor.scale(size, &self.q, gpu, self.clock.is_some());
         self.frame = self.frame.wrapping_add(1);
         if self.out.as_ref().is_none_or(|o| o.size != size) {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
