@@ -113,6 +113,9 @@ pub struct BotMemory {
     /// Saving for a production building it has none of yet.
     #[serde(default)]
     pub save_core: bool,
+    /// Buildings the base had no room for, and when to look again.
+    #[serde(default)]
+    pub no_room: BTreeMap<String, f64>,
     pub foe: Option<usize>,
     /// Map units (not milli-units), like the JS reference.
     pub gather: Option<(f64, f64)>,
@@ -927,11 +930,15 @@ impl Game {
         if !idle.is_empty() && sites.len() < if d.prod > 1.0 { 2 } else { 1 } {
             let p = &self.players[owner];
             let spare = p.power - p.power_use;
+            a.no_room.retain(|_, until| *until > t);
+            let shut: Vec<String> = a.no_room.keys().cloned().collect();
+            let fits = |r: &str| !shut.iter().any(|s| s == r);
             let mut want: Option<String> = None;
             if has("hq") == 0 {
                 want = Some("hq".into());
             } else if uses_power
                 && p.power_use + 1 >= p.power
+                && fits("power")
                 && !sites.iter().any(|s| s.role == "power")
             {
                 // Grow a reactor that is already up before breaking ground.
@@ -951,7 +958,7 @@ impl Game {
                 }
             }
             // On a sea map the yard jumps the queue once the factory is up.
-            if want.is_none() && self.bot_wants_yard(owner, level, t, base, foe_home) {
+            if want.is_none() && fits("navalyard") && self.bot_wants_yard(owner, level, t, base, foe_home) {
                 want = Some("navalyard".into());
             }
             // Lasting income before the supply runs dry: a second income
@@ -962,7 +969,7 @@ impl Game {
                 let role = ["market", "dropzone", "datacenter", "cyber", "gas", "pit", "uor"].into_iter().find(|r| {
                     has(r) > 0 && f["builds"].as_array().is_some_and(|b| b.iter().any(|x| x == r))
                 });
-                if let Some(role) = role.filter(|r| has(r) < wanted) {
+                if let Some(role) = role.filter(|r| has(r) < wanted && fits(r)) {
                     want = Some(role.to_owned());
                 }
             }
@@ -971,7 +978,7 @@ impl Game {
                 for role in &a.build_order {
                     let n = need.entry(role.as_str()).or_default();
                     *n += 1;
-                    if has(role) < *n {
+                    if has(role) < *n && fits(role) {
                         want = Some(role.clone());
                         break;
                     }
@@ -984,6 +991,7 @@ impl Game {
             if want.is_none()
                 && d.powers
                 && has("intel") == 0
+                && fits("intel")
                 && t > 450.0
                 && bulk >= 8
                 && req_ok(self, "intel")
@@ -993,6 +1001,7 @@ impl Game {
             if want.is_none()
                 && d.powers
                 && has("super") == 0
+                && fits("super")
                 && has("intel") > 0
                 && t > 690.0
                 && bulk >= 12
@@ -1018,7 +1027,7 @@ impl Game {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .filter(|r| has(r) == 0 && !skip.contains(r))
+                    .filter(|r| has(r) == 0 && !skip.contains(r) && fits(r))
                     .filter(|r| {
                         building_def(r)
                             .and_then(|b| b["excl"].as_str())
@@ -1030,7 +1039,7 @@ impl Game {
                     let extra = if uses_power { "airfield" } else { "tech" };
                     ["factory", "turret", "aa", "barracks", extra]
                         .into_iter()
-                        .filter(|r| has(r) < if matches!(*r, "turret" | "aa") { 6 } else { 3 })
+                        .filter(|r| has(r) < if matches!(*r, "turret" | "aa") { 6 } else { 3 } && fits(r))
                         .filter(|r| !robots || can_build_role(f, r))
                         .map(str::to_owned)
                         .collect()
@@ -1045,6 +1054,7 @@ impl Game {
             if want.is_none()
                 && d.powers
                 && has("super") == 0
+                && fits("super")
                 && t > 600.0
                 && credits > 6500
                 && bulk >= 10
@@ -1061,6 +1071,7 @@ impl Game {
                 }
             }
             if let Some(mut role) = want {
+                let wanted = role.clone();
                 // Build a missing prerequisite first.
                 for _ in 0..3 {
                     let Some(req) = building_def(&role).and_then(|b| b.get("req")) else {
@@ -1158,6 +1169,10 @@ impl Game {
                             if ok && !a.build_order.contains(&role) {
                                 a.extra += 1;
                             }
+                        } else {
+                            // Get on with something else meanwhile.
+                            a.no_room.insert(role, t + 60.0);
+                            a.no_room.insert(wanted, t + 60.0);
                         }
                     }
                 }
