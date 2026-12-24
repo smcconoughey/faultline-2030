@@ -1350,7 +1350,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 Some(t) if t.slots.len() > 1 => {
                     let slots: Vec<(f32, f32)> = t.slots.iter().map(|s| (s.0 as f32 / 1000.0, s.1 as f32 / 1000.0)).collect();
                     let off = crate::digs::out_of(&slots, (t.front.0 as f32 / 1000.0, t.front.1 as f32 / 1000.0), t.stage() as u8, (x, z));
-                    deep * (1.0 - ((off - 0.3) / 0.6).clamp(0.0, 1.0))
+                    deep * (1.0 - ((off - 0.45) / 0.6).clamp(0.0, 1.0))
                 }
                 _ => 0.0,
             };
@@ -1844,6 +1844,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
     }
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
+    // Over a trench a burnt patch would span the slot like a sheet.
+    let digs = m.world.digs.clone();
+    sprites.retain(|s| !(s.burnt_ground() && digs.trench_at((s.pos[0], s.pos[2]), 2.4)));
     if let Some((_, w)) = &m.world.map3d {
         let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
         // Over the marks on the ground, under smoke and fire.
