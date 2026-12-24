@@ -433,7 +433,7 @@ fn mirrored(i: TV) -> vec4<f32> {
       rg = mix(rg, 0.6, w);
     } else {
       // Grass thins and dries out before it gives way.
-      col = mix(col, vec3(lumi(col)) * vec3(1.5, 1.22, 0.55), smoothstep(0.02, 0.4, sp.r) * 0.45 * f32(green));
+      col = mix(col, vec3(lumi(col)) * vec3(1.3, 1.15, 0.62), smoothstep(0.02, 0.4, sp.r) * 0.3 * f32(green));
       // Soil under temperate grass is olive-brown: greyer, and the sky turns
       // it mauve.
       let soil = mix(q.a, vec3(lumi(q.a)) * vec3(1.06, 1.0, 0.64), 0.6 * f32(green));
@@ -875,10 +875,10 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   let ph = depth * 1.9 + t * 0.13 + (c1.r - 0.5) * 0.7 + (big.r - 0.5) * 2.0;
   let f = fract(ph);
   let line = smoothstep(0.0, 0.05, f) * smoothstep(0.34, 0.05, f);
-  // Lines only run where a beach is near, not over every sandbank.
+  // Lines only run close in to a beach, not all over a shallow lagoon.
   var runs = line * (0.35 + 0.65 * lace) * smoothstep(1.55, 0.5, depth) * smoothstep(0.3, 0.5, big.g + 0.12) * sea;
   if (runs > 0.01) {
-    let o = vec3(9.0 * g.misc.y, -9.0 * g.misc.y, 0.0);
+    let o = vec3(5.5 * g.misc.y, -5.5 * g.misc.y, 0.0);
     let up = max(
       max(textureSampleLevel(t_h, s_clamp, uv + o.xz, 0.0).r, textureSampleLevel(t_h, s_clamp, uv + o.yz, 0.0).r),
       max(textureSampleLevel(t_h, s_clamp, uv + o.zx, 0.0).r, textureSampleLevel(t_h, s_clamp, uv + o.zy, 0.0).r));
@@ -886,7 +886,7 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
   }
   let swash = 0.16 + 0.1 * sin(t * 0.8 + big.r * 40.0);
   let edge = smoothstep(swash + 0.1, swash - 0.06, depth + (c2.b - 0.5) * 0.16);
-  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.4, 0.0, 1.0) * (1.0 - haze) * sea;
+  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.3, 0.0, 1.0) * (1.0 - haze) * sea;
   col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.72 * g.fine.y), foam * 0.8);
   let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)), foam);
   // Mist lies thin on the water, or it turns to milk.

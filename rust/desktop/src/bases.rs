@@ -126,6 +126,11 @@ pub struct Paint {
     ts: f32,
 }
 
+fn ease(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 fn unhalf(h: u16) -> f32 {
     let (s, e, m) = ((h as u32 & 0x8000) << 16, (h as u32 >> 10) & 31, h as u32 & 0x3ff);
     if e == 0 {
@@ -208,7 +213,9 @@ impl Plan {
         if s.owner >= OIL {
             // A short drive to a paved road, or a dirt one to a track.
             let paved = self.route(k, &first, w, blockers, Some((0.0, 30.0)));
-            self.bases[k].dirt = paved.is_none();
+            // Nobody pours a road to a pump out in the sand or the snow.
+            let wild = matches!(w.info["biome"].as_str(), Some("desert" | "winter"));
+            self.bases[k].dirt = wild || paved.is_none();
             self.bases[k].trunk = paved.or_else(|| self.route(k, &first, w, blockers, Some((-2.0, 30.0)))).unwrap_or_default();
         } else if self.bases[k].trunk.is_empty() || self.bases[k].built_on(&self.bases[k].trunk, (first.x, first.z)) {
             // The way out stays put unless something is built across it.
@@ -747,6 +754,11 @@ impl Base {
         // Out in the open a drive is painted as part of the yard, so the two run
         // into each other without a seam; a dirt one is a track like any other.
         let half = if dirt { 1.9 } else { HALF };
+        // Where it does not run up to whole asphalt a dirt one wears away.
+        let loose: Vec<[f32; 2]> = self.ways().filter(|_| dirt).filter_map(|r| r.last().copied()).filter(|p| {
+            let t = px[cell(p[1]) * size + cell(p[0])].map(unhalf);
+            t[3] < 0.0 || t[2] < -1.5 || t[1] < -0.2
+        }).collect();
         for pts in self.ways() {
             let mut run = 0.0;
             for s in pts.windows(2) {
@@ -800,12 +812,21 @@ impl Base {
                         (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
                     }
                 }
-                // A dirt drive is a track like the map's own.
+                // A dirt drive is a track like the map's own: it stops short of
+                // asphalt, and of two tracks the plainer one shows.
                 let t = &mut px[iz * size + ix];
-                let (was, kind) = (unhalf(t[2]), unhalf(t[3]));
-                if dirt && street > e && street > -FADE && street > if kind < 0.0 { was.min(-0.8) } else { was } {
+                let [_, gone, was, kind] = t.map(unhalf);
+                if !dirt || street <= e || street <= -FADE {
+                    continue;
+                }
+                let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
+                let shy = if kind < 0.0 || gone < 0.0 { 1.0 } else { ease(-2.2, -3.8, was) };
+                let own = 0.95 * ease(0.0, 11.0, left) * shy;
+                let shows = |e: f32, k: f32| ease(-0.9, 0.9, e) * k;
+                let old = if kind < 0.0 { -kind } else { 1.0 + gone.clamp(-1.0, 0.0) };
+                if own > 0.01 && shows(street, own) >= shows(was, old) {
                     let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
-                    *t = [(half - street) * side, fold, street, -0.95].map(half_float);
+                    *t = [(half - street) * side, fold, street, -own].map(half_float);
                 }
             }
         }
