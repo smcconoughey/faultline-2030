@@ -27,7 +27,9 @@ pub struct Lights {
 const AMBER: [f32; 3] = [1.0, 0.5, 0.16];
 const WHITE: [f32; 3] = [1.0, 0.82, 0.58];
 const FLOOD: [f32; 3] = [0.8, 0.9, 1.0];
-const NEON: [[f32; 3]; 5] = [[1.0, 0.12, 0.35], [0.1, 0.6, 1.0], [1.0, 0.55, 0.2], [0.15, 0.95, 0.45], [0.75, 0.25, 1.0]];
+/// Shop fronts: all near a warm white, for a pool of pure green or blue on the
+/// pavement reads as the ground of a player.
+const NEON: [[f32; 3]; 5] = [[1.0, 0.56, 0.44], [0.86, 0.84, 0.78], [1.0, 0.66, 0.34], [1.0, 0.8, 0.5], [0.96, 0.66, 0.62]];
 
 fn hash(x: f32, z: f32, k: f32) -> f32 {
     let v = (x * 12.989 + z * 78.233 + k * 37.719).sin() * 43758.547;
@@ -87,7 +89,7 @@ impl Lights {
             l.flood(c.x, c.y, c.z, c.w.max(c.d) * 0.5 + 2.0, col, 46.0);
         }
         let map = crate::cat::map(w.info["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
-        for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.45, 0.75, 1.0]), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
+        for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.74, 0.88, 1.0]), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
             for p in map["sector"][kind].as_array().into_iter().flatten() {
                 let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
                 l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, if kind == "piles" { 3.0 } else { 9.0 }, col, if kind == "piles" { 14.0 } else { 34.0 });
