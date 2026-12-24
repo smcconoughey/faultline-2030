@@ -255,18 +255,21 @@ Object.assign(DRONE, {
   },
   /* Shahed: thick delta with upright tip fins, patched in scrap colours, wooden propeller */
   shahed2(b) {
-    const C = [0xbdb69e, 0, 0, .1, 0, .6], C2 = [0x8d8872, 0, 0, .1, 0, .65], R = [0x8a4a2a, 0, 0, .1, 0, .85], G = [0x5c6b66, 0, 0, .1, 0, .7], Y = .08;
-    const fz = spl([[2.1, .04], [2.0, .24], [1.76, .44], [1.4, .58], [.85, .68], [0, .7], [-.95, .66], [-1.4, .54], [-1.58, .42]]), sh = q => q.map(([z, d]) => fus(z, d, Y - d / 2, Y + d / 2, 2.1, 0, 22)); b.loft(sh(fz.filter(q => q[0] >= 1.75)), 0, 0, 0, R, { crease: 1.1 }); b.loft(sh(fz.filter(q => q[0] <= 1.77 && q[0] >= .84)), 0, 0, 0, C, { crease: 1.1 }); b.loft(sh(fz.filter(q => q[0] <= .86)), 0, 0, 0, G, { crease: 1.1 });
-    for (const [z, w, c] of [[.92, .1, 'k'], [.2, .42, 't'], [-.98, .05, 'k']]) b.loft([z, z - w].map(Z => { let k = 0; while (k < fz.length - 2 && fz[k + 1][0] > Z) k++; const t = (Z - fz[k][0]) / (fz[k + 1][0] - fz[k][0]), d = fz[k][1] + (fz[k + 1][1] - fz[k][1]) * t + .024; return fus(Z, d, Y - d / 2, Y + d / 2, 2.1, 0, 22); }), 0, 0, 0, c, { crease: 1.1 });
-    const D = x => { const a = Math.abs(x), z = a < .56 ? 1.24 - a * 1.0 : .68 - (a - .56) * 1.36; return { x, y: Y - .03, z, c: z + 1.42, t: .1 - Math.min(a, .8) * .045 }; };
-    foil(b, [-1.62, -.56, -.3, 0, .3, .56, 1.62].map(D), C, { r: [0, .85] }); foil(b, [-.42, 0, .42].map(D), C, { r: [.85, 1] });
+    const C = [0xbdb69e, 0, 0, .1, 0, .6], C2 = [0x8d8872, 0, 0, .1, 0, .65], R = [0x8a4a2a, 0, 0, .1, 0, .85], G = [0x5c6b66, 0, 0, .1, 0, .7], n = 1.7, y = .07, q = y - .05;
+    /* body rows: distance behind the nose, width, bottom, top */
+    const F = spl([[0, .02, -.035, -.015], [.03, .13, -.09, .035], [.1, .215, -.135, .075], [.22, .3, -.175, .12], [.4, .352, -.2, .148], [.6, .374, -.211, .16], [.82, .37, -.211, .16], [1.3, .345, -.2, .15], [2, .3, -.18, .125], [2.6, .25, -.155, .095], [2.84, .22, -.135, .08]], 3);
+    const run = (u, v, c, d = 0) => { const at = s => { let k = 0; while (k < F.length - 2 && F[k + 1][0] < s) k++; const t = (s - F[k][0]) / (F[k + 1][0] - F[k][0]); return F[k].map((h, i) => h + (F[k + 1][i] - h) * t); }; b.loft([at(u), ...F.filter(r => r[0] > u + .004 && r[0] < v - .004), at(v)].map(([s, w, lo, hi]) => fus(n - s, w + d * 2, y + lo - d, y + hi + d, 2.1, 0, 22)), 0, 0, 0, c, { crease: 1.1 }); };
+    run(0, .3, R); run(.3, .79, C); run(.79, 2.84, G); run(.76, .82, 'k', .006); run(1.25, 1.6, 't', .008); run(2.2, 2.23, 'k', .005);
     b.sym(s => {
-      foil(b, [D(s * .46), D(s * 1.5)], C2, { r: [.862, 1] }); foil(b, [D(s * 1.24), D(s * 1.63)].map(q => ({ ...q, t: q.t + .018 })), 't', { r: [0, .85] }); foil(b, [D(s * .62), D(s * 1.02)].map(q => ({ ...q, t: q.t + .012 })), s > 0 ? R : G, { r: [.3, .74] }); foil(b, [D(s * .9), D(s * 1.2)].map(q => ({ ...q, t: q.t + .012 })), s > 0 ? C2 : R, { r: [.08, .26] });
-      fin(b, [{ y: -.42, x: s * 1.64, z: -.95, c: .46, t: .08 }, { y: Y, x: s * 1.64, z: -.6, c: .92, t: .08 }, { y: .46, x: s * 1.64, z: -.95, c: .54, t: .08 }, { y: .64, x: s * 1.64, z: -1.08, c: .4, t: .08 }], s > 0 ? C : R);
-      b.box(.22, .17, .24, s * .27, Y, -1.56, GUNM, { bevel: .02 }); for (let i = 0; i < 4; i++) b.box(.24, .19, .016, s * .28, Y, -1.64 + i * .055, 'k'); b.cyl(.035, .3, s * .3, Y - .16, -1.64, RST, { rx: .6, seg: 8 });
+      const W = [[.08, .84, .06], [.24, .99, .075], [.29, 1.07, .075], [1.2, 2.43, .1], [1.27, 2.56, .09], [1.3, 2.72, .07]], cut = (x0, x1, d = 0) => { const at = x => { let k = 0; while (k < W.length - 2 && W[k + 1][0] < x) k++; const t = (x - W[k][0]) / (W[k + 1][0] - W[k][0]); return [x, W[k][1] + (W[k + 1][1] - W[k][1]) * t, W[k][2] + (W[k + 1][2] - W[k][2]) * t]; }; return [at(x0), ...W.filter(w => w[0] > x0 + .001 && w[0] < x1 - .001), at(x1)].map(([x, a, t]) => ({ x: s * x, y: q, z: n - a, c: 2.98 - a, t: t + d })); };
+      foil(b, cut(.08, 1.0), C); foil(b, cut(1.0, 1.3), 't'); foil(b, cut(.4, .8, .02), s > 0 ? R : G, { r: [.3, .74] });
+      /* elevons behind a straight hinge, split once, and the probe on the leading edge */
+      b.box(.84, .034, .014, s * .7, q, n - 2.8, 'k', { bevel: 0 }); b.box(.014, .03, .18, s * .84, q, n - 2.89, 'k', { bevel: 0 }); b.cyl(.012, .3, s * .73, q - .01, n - 1.62, 'm', { rx: HP, seg: 6 });
+      fin(b, [[-.24, 2.8, 3.09, .05], [-.05, 2.64, 3.08, .06], [.17, 2.81, 3.09, .05]].map(([h, a, c, t]) => ({ y: y + h, x: s * 1.25, z: n - a, c: c - a, t })), s > 0 ? C2 : R);
+      for (const a of [2.92, 3.06]) { b.cyl(.045, .13, s * .12, y, n - a, GUNM, { rz: HP, seg: 10 }); for (let i = 0; i < 4; i++) b.cyl(.06, .009, s * (.09 + i * .027), y, n - a, 'm', { rz: HP, seg: 12 }); b.cyl(.02, .14, s * .13, y - .1, n - a, RST, { seg: 7 }); }
     });
-    b.cyl(.14, .24, 0, Y, -1.64, 'm', { rx: HP, seg: 12 }); b.cyl(.01, .28, 0, Y, 2.2, 'm', { rx: HP, seg: 5 }); for (const x of [-.1, .1]) for (const z of [.55, .32]) b.cyl(.055, .03, x, Y + .345, z, C2, { seg: 10 }); b.box(.024, .12, .2, 0, Y + .39, -.62, 'k'); b.box(.3, .03, .26, .02, Y + .345, -.5, R, { bevel: .008, ry: .2 });
-    prop(b, 0, Y, -1.8, .56, 2, .15, [0x8a6236, 0, 0, .1, 0, .5]); lat(b, [[.08, .05], [.08, -.04], [.04, -.11], [.001, -.12]], 0, Y, -1.8, 'm', { seg: 10 });
-    b.meta.mh = .9;
+    b.cyl(.06, .3, 0, y, n - 2.96, GUNM, { rx: HP, seg: 14 }); b.cyl(.05, .02, 0, y + .162, n - .98, C2, { seg: 12 }); b.box(.13, .012, .2, 0, y + .128, n - 1.9, R, { bevel: 0 });
+    prop(b, 0, y, n - 3.2, .4, 2, .075, [0x8a6236, 0, 0, .1, 0, .5]); lat(b, [[.055, .05], [.055, -.05], [.03, -.09], [.001, -.1]], 0, y, n - 3.2, 'm', { seg: 12 });
+    b.part('body'); b.meta.mh = .74; grow(b, 1.22);
   },
 });
