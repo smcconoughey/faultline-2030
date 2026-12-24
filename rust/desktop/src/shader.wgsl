@@ -703,8 +703,21 @@ fn going_up(mode: f32) -> bool {
 // The concrete photo is the last sheet of t_sa.
 fn tri3(tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec3<f32> {
   let l = i32(textureNumLayers(t_sa)) - 1;
-  return textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy).rgb * bw.x + textureSampleGrad(t_sa, s_rep, tp.xz, l, dx.xz, dy.xz).rgb * bw.y + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy).rgb * bw.z;
+  var c = vec3(0.0);
+  if (bw.x > LOST) {
+    c += textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy).rgb * bw.x;
+  }
+  if (bw.y > LOST) {
+    c += textureSampleGrad(t_sa, s_rep, tp.xz, l, dx.xz, dy.xz).rgb * bw.y;
+  }
+  if (bw.z > LOST) {
+    c += textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy).rgb * bw.z;
+  }
+  return c;
 }
+// Most faces look along one axis: a photo laid on from another side with less
+// weight than this is not read.
+const LOST: f32 = 0.004;
 
 // Each side's paint, by the tens of a.w: 0 plain sand, 1 digital, 2 black
 // stripes, 3 big three-tone, 4 small blotches, 5 mismatched panels.
@@ -924,12 +937,14 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   an = an / max(an.x + an.y + an.z, 1e-5);
   // Photo concrete projected along the object axes (buildings).
   if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
-    var bw = pow(an, vec3(4.0));
-    bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
-    let s = g.tri.w;
-    let tc = tri3(i.obj * s, bw, dox * s, doy * s);
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
-    base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
+    if (tm > 0.0) {
+      var bw = pow(an, vec3(4.0));
+      bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
+      let s = g.tri.w;
+      let tc = tri3(i.obj * s, bw, dox * s, doy * s);
+      base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
+    }
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
   let fine = i.kind >= 15u && !fol;
@@ -945,12 +960,22 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let ty = select(tp.xz, tp.zx, sx);
     let tdx = select(dx.xz, dx.zx, sx);
     let tdy = select(dy.xz, dy.zx, sx);
-    let sc = textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x
-      + textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y
-      + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
-    let sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
-    let sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
-    let sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+    var sc = vec4(0.0);
+    var sn1 = vec3(0.5);
+    var sn2 = vec3(0.5);
+    var sn3 = vec3(0.5);
+    if (bw.x > LOST) {
+      sc += textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x;
+      sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+    }
+    if (bw.y > LOST) {
+      sc += textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y;
+      sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+    }
+    if (bw.z > LOST) {
+      sc += textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
+      sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+    }
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
     base = mix(sc.rgb * i.tint.rgb * (0.85 + 0.28 * wr), base * sc.rgb * mult, sc.a);
