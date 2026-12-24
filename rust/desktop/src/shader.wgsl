@@ -1140,7 +1140,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     rough = mix(rough, 0.85, k * 0.6);
   }
   // A burnt-out hull: char where the paint was, rust coming through it, soot in
-  // the corners and low down, rust-dark edges and a pale scrape or two.
+  // the corners and low down. Its edges have burnt to a dull rust-grey, which is
+  // what one finds it by on dark ground.
   let burnt = mode < 0.5 && i.dust.w > 0.9;
   if (burnt) {
     let part = mix(0.42, 1.0, smoothstep(0.012, 0.11, lumi(albedo)));
@@ -1148,12 +1149,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let rust = smoothstep(0.62, 0.40, fb3(q * 0.9)) * (0.6 + 0.6 * (i.dust.w - 1.0));
     var hull = mix(vec3(0.060, 0.056, 0.052), vec3(0.098, 0.041, 0.019), rust) * (0.7 + 0.5 * fb3(q * 2.3 + 11.0));
     let edge = smoothstep(0.6, 3.0, length(fwidth(normalize(i.n))) / max(length(fwidth(i.w.xyz)), 0.004));
-    hull = mix(hull, vec3(0.050, 0.021, 0.011), edge * 0.7);
     let soot = max(smoothstep(1.3, 0.15, i.obj.y) * 0.72, smoothstep(0.66, 0.80, fb3(q * 0.7 + 31.0)) * 0.8);
     hull = mix(hull, vec3(0.012, 0.011, 0.010), max(soot, smoothstep(0.9, 0.4, p_open) * 0.7));
     let scrape = smoothstep(0.84, 0.92, vn3(vec3(q.x * 4.5, q.y * 4.5, q.z * 0.8))) * (1.0 - edge);
-    hull = mix(hull, vec3(0.19, 0.18, 0.17), scrape * 0.7);
-    albedo = hull * part;
+    hull = mix(hull, vec3(0.19, 0.18, 0.17), scrape * 0.7) * part;
+    albedo = mix(hull, vec3(0.155, 0.118, 0.092), edge * 0.8);
     rough = 0.88;
   }
   // Buildings wear the weather of their map (calibrated so snow-topped roofs preserve panel detail).
@@ -1371,6 +1371,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   // Jewel-crisp HDR headlights, taillights, aircraft nav strobes & muzzle flashes
   // (lit civilian windows already carry calibrated 3D interior radiance above).
+  if (burnt && i.dust.w < 1.08) {
+    // Embers in its cracks for the first dozen seconds.
+    let hot = 1.0 - (i.dust.w - 1.0) / 0.08;
+    c += burning(hot * 0.5 * smoothstep(0.52, 0.74, fb3((i.obj + i.tx * 9.0) * 2.1 + 5.0)) * smoothstep(1.8, 0.3, i.obj.y)) * 0.5;
+  }
   let em_boost = select(4.5, 4.9, mode < 0.5);
   let em_k = select(emis * em_boost, 0.0, is_civ_win_lit);
   c += albedo * em_k;
@@ -2030,7 +2035,8 @@ const FAN = 0.3;
     let rays = textureSampleLevel(t_noise, s_rep, e * (0.62 + r * 0.05) + vec2(seed * 3.1, seed * 1.7), 0.0).g;
     let n = textureSampleLevel(t_noise, s_rep, ruv * 0.55 + vec2(seed * 6.3, seed * 4.1), 0.0);
     let rr = r + (n.r - 0.5) * 0.30 + (0.5 - rays) * 0.55 * smoothstep(0.22, 0.75, r);
-    // Where a fire went over it there is no crater, only ground burnt black.
+    // Where a fire went over it there is no crater, only ground burnt black in
+    // the middle and grey with ash round that.
     let burnt = i.fxm.z;
     let soot = smoothstep(1.0, mix(0.20, 0.62, burnt), rr);
     // Never a true circle: thrown further one way than another.
@@ -2053,7 +2059,7 @@ const FAN = 0.3;
     let char_c = vec3(0.031, 0.026, 0.022);
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
-    alb = mix(alb, dirt_c, burnt * (0.12 + 0.3 * n.r * n.r));
+    alb = mix(alb, vec3(0.19, 0.18, 0.158), burnt * smoothstep(0.24, 0.56, rr) * (0.45 + 0.55 * n.g));
     var lit = alb * (g.sun_col.rgb * ndl * i.lit_sh / PI + mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, cn.y * 0.5 + 0.5) / PI) * mix(1.0, 0.5, pit);
     // A few embers in the bowl, gone within seconds.
     let fresh = 1.0 - smoothstep(0.0, mix(0.018, 0.11, burnt), age);
