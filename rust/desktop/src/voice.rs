@@ -604,7 +604,7 @@ pub fn on_event(m: &mut Match, ev: &GameEvent) {
                     Some("refinery") => "your refinery",
                     Some("port") => "one of your ports",
                     Some("landmark") => "one of your landmarks",
-                    Some("depot") => "one of your data centers",
+                    Some("depot") => "one of your tech campuses",
                     _ => "one of your oil derricks",
                 };
                 m.msg(&format!("The enemy took {what}."), MsgKind::Warn, None);
