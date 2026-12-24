@@ -1072,6 +1072,35 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 push_model(&mut draws, &models.list[mi], b.base, inst, |n| b.part(n));
             }
         }
+        if m.world.city.awake() && !crate::prefs::get().low() {
+            // Only what this viewer sees or knows of moves or stops anybody.
+            let at = |e: &faultline_core::Entity| glam::Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+            let army: Vec<(glam::Vec2, f32)> = g
+                .entities
+                .values()
+                .filter(|e| e.kind == EntityKind::Unit && e.inside.is_none() && !faultline_core::airborne(e) && !is_ship(e) && sees(e))
+                .map(|e| (at(e), cat::def_of(e).map_or(1.0, |d| cat::n(d, "r") as f32) * crate::prefs::unit_scale()))
+                .chain(g.people.iter().filter(|p| in_sight(p.x, p.z)).map(|p| (glam::Vec2::new(p.x as f32 / 1000.0, p.z as f32 / 1000.0), 0.4)))
+                .collect();
+            let built: Vec<glam::Vec2> = g
+                .entities
+                .values()
+                .filter(|e| e.kind == EntityKind::Building && e.owner < g.players.len() && !e.catalog_id.as_deref().is_some_and(|c| c.starts_with("civ_")))
+                .filter(|e| m.sees_all() || g.players[e.owner].team == team || (!fogged || g.explored(team, e.x, e.z)) && !g.hidden(team, e))
+                .map(at)
+                .collect();
+            let dug: Vec<glam::Vec2> = m.world.digs.list.iter().filter(|d| d.what == crate::digs::What::Trench).flat_map(|d| d.at.iter().map(|p| glam::Vec2::from(*p))).collect();
+            let mut shots = m.world.shots.clone();
+            shots.extend(bangs.iter().map(|b| (b.x, b.z, time)));
+            let scene = crate::city::Scene { w, dt: if m.paused { 0.0 } else { dt }, time, shots: &shots, army: &army, built: &built, dug: &dug, ground: &|x, z| ground(g, x, z) };
+            m.world.city.drive(&scene);
+            for p in m.world.city.pieces(&scene, &mut m.world.fx) {
+                let Some(mi) = models.get(p.model) else { continue };
+                let mut inst = view3d::Inst { tint: [p.tint[0], p.tint[1], p.tint[2], 3.0], ..view3d::Inst::new(Mat4::IDENTITY) };
+                inst.m[0][3] = p.moving;
+                push_model(&mut draws, &models.list[mi], p.base, inst, |_| None);
+            }
+        }
     }
     let map_paved = map_look.as_ref().map(|(_, w)| {
         let w = w.clone();
