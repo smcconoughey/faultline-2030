@@ -579,7 +579,7 @@ fn commanders(ui: &mut egui::Ui, r: Rect, m: &Match, res: Option<&Res>) {
         p.rect_filled(Rect::from_center_size(pos2(x0 + 5.0, cy), Vec2::splat(10.0)), 2.0, crate::world::player_color(m, i));
         let short = txt(cat::s(cat::faction(g.players[i].faction), "short"), font(W::Regular, 11.0), theme::DIM);
         let room = xa - 70.0 - (x0 + 17.0);
-        let nr = txt(&seat_name(m, i), font(W::Semi, 12.5), theme::TX).width(room).paint(&p, pos2(x0 + 17.0, cy), Align2::LEFT_CENTER);
+        let nr = txt(&seat_name(m, i), font(W::Semi, 12.5), theme::lifted(crate::world::player_color(m, i))).width(room).paint(&p, pos2(x0 + 17.0, cy), Align2::LEFT_CENTER);
         if nr.right() + 7.0 + short.size(ui.ctx()).x < xa - 66.0 {
             short.paint(&p, pos2(nr.right() + 7.0, cy + 0.5), Align2::LEFT_CENTER);
         }
@@ -626,7 +626,7 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
         let x = card_r.left() + PAD + widths[first..i].iter().sum::<f32>();
         let y = card_r.bottom() - 12.0 - (lines - 1 - row) as f32 * 15.0;
         p.rect_filled(Rect::from_center_size(pos2(x + 5.0, y), Vec2::splat(9.0)), 2.0, crate::world::player_color(m, i));
-        txt(&s.name, font_l.clone(), theme::DIM).paint(&p, pos2(x + 14.0, y), Align2::LEFT_CENTER);
+        txt(&s.name, font_l.clone(), theme::lifted(crate::world::player_color(m, i))).paint(&p, pos2(x + 14.0, y), Align2::LEFT_CENTER);
     }
     if trk.is_some() {
         txt("◆ events: hover", font_l, theme::GOLD).paint(&p, pos2(card_r.right() - PAD, card_r.bottom() - 12.0), Align2::RIGHT_CENTER);
@@ -726,7 +726,7 @@ fn timeline(ui: &mut egui::Ui, card_r: Rect, m: &Match, trk: Option<&Tracker>, a
             ui.horizontal(|ui| {
                 let (sq, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
                 ui.painter().rect_filled(sq, 2.0, crate::world::player_color(m, *i));
-                ui.label(RichText::new(seat_name(m, *i)).font(font(W::Regular, 12.5)).color(if mine(*i) { theme::TX } else { theme::DIM }));
+                ui.label(RichText::new(seat_name(m, *i)).font(font(W::Regular, 12.5)).color(theme::lifted(crate::world::player_color(m, *i))));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(dollars(*v)).font(font(W::Semi, 12.5)).color(theme::TX));
                 });
@@ -1108,11 +1108,11 @@ fn medals(ui: &mut egui::Ui, r: Rect, rs: &Res, per_row: usize, size: Vec2, age:
         let Some(md) = career::medal(e.id) else { continue };
         let (row, colm) = (i / per_row, i % per_row);
         let cell = Rect::from_min_size(pos2(r.left() + PAD + colm as f32 * size.x, r.top() + 34.0 + row as f32 * size.y), size);
-        if last != Some(md.group) || colm == 0 {
-            if last.is_some() && last != Some(md.group) && colm > 0 {
+        if last != Some(md.group) {
+            if last.is_some() && colm > 0 {
                 p.line_segment([pos2(cell.left(), cell.top() + 2.0), pos2(cell.left(), cell.bottom() - 42.0)], Stroke::new(1.0, hexa(0xffffff12)));
             }
-            txt(md.group.name(), font(W::Regular, 9.5), theme::DIM).spaced(0.12).upper().paint(&p, cell.min + Vec2::new(8.0, 0.0), Align2::LEFT_TOP);
+            txt(md.group.name(), font(W::Regular, 9.5), theme::DIM).spaced(0.02).upper().paint(&p, cell.min + Vec2::new(4.0, 0.0), Align2::LEFT_TOP);
             last = Some(md.group);
         }
         let hov = tip(ui, cell.shrink2(Vec2::new(2.0, 0.0)), &format!("medal{i}"), 320.0, |ui| {

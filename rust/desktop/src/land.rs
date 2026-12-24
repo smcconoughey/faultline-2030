@@ -335,8 +335,13 @@ fn approaches(m: &Value, roads: &[Road]) -> Vec<Road> {
 pub const YARD: f32 = 41.0;
 
 fn yards(m: &Value) -> Vec<[f32; 2]> {
+    spots(m, "starts")
+}
+
+/// Where a map has something of this kind, in every sector.
+fn spots(m: &Value, kind: &str) -> Vec<[f32; 2]> {
     let sym = m["sym"].as_u64().unwrap_or(1).max(1);
-    let own: Vec<[f32; 2]> = m["sector"]["starts"].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32])).collect();
+    let own: Vec<[f32; 2]> = m["sector"][kind].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32])).collect();
     (0..sym)
         .map(|k| (k as f32 / sym as f32 * std::f32::consts::TAU).sin_cos())
         .flat_map(|(s, c)| own.iter().map(move |p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]))
@@ -699,6 +704,13 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
         })
     };
 
+    // A base pours its own ground, and supply piles get used up: a slab
+    // painted under either would only stick out, or lie there empty.
+    let slabs: Vec<([f32; 2], f32)> = crate::cat::maps().into_iter().find(|m| m["id"].as_str() == Some(id)).map_or(Vec::new(), |m| {
+        [("starts", YARD - 11.0), ("piles", 9.0)].iter().flat_map(|&(k, r)| spots(&m, k).into_iter().map(move |p| (p, r))).collect()
+    });
+    let slab = |x: f32, z: f32| slabs.iter().map(|(p, r)| (x - p[0]).hypot(z - p[1]) - r).fold(99.0, f32::min);
+
     // What lies where, at the splat's own resolution.
     let px = half * 2.0 / sp as f32;
     let mats = rows(sp, &|iz| {
@@ -717,6 +729,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                 // Towns: a footing round each house and pavement by the street,
                 // trodden yards between, not one worn slab over all of it.
                 let (wall, works) = by_wall(x, z);
+                let pad = if wall > 9.0 { pad * sstep(-1.5, 2.5, slab(x, z)) } else { pad };
                 let town = sstep(0.25, 0.5, pad);
                 let kept = if works { sstep(8.0, 5.0, wall) * 0.95 } else { sstep(2.6, 0.7, wall) * if desert { 0.5 } else { 0.85 } };
                 let yard = sstep(9.0, 2.5, wall + (n0 - 0.5) * 5.0) * town * (1.0 - kept);
