@@ -148,8 +148,8 @@ struct Pane {
 impl Pane {
     /// Texels within `r` of a point that are seen.
     fn around(&self, x: f32, z: f32, r: f32) -> [usize; 4] {
-        let lo = |v: f32, o: i32, a: usize| ((((v - r) / T).floor() as i32 - o).max(a as i32)) as usize;
-        let hi = |v: f32, o: i32, b: usize| ((((v + r) / T).ceil() as i32 - o).clamp(0, b as i32)) as usize;
+        let lo = |v: f32, o: i32, a: usize| (((v - r) / T).floor() as i32 - o).clamp(a as i32, N as i32) as usize;
+        let hi = |v: f32, o: i32, b: usize| (((v + r) / T).ceil() as i32 - o).clamp(0, b as i32) as usize;
         [lo(x, self.x, self.seen[0]), lo(z, self.z, self.seen[1]), hi(x, self.x, self.seen[2]), hi(z, self.z, self.seen[3])]
     }
     fn world(&self, i: usize, j: usize) -> (f32, f32) {
