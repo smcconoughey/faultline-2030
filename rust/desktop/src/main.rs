@@ -37,6 +37,7 @@ mod glyph;
 mod gait;
 mod hosting;
 mod hud;
+mod hudshots;
 mod icons;
 mod keys;
 mod looks;
@@ -1125,7 +1126,7 @@ impl App {
                             m.ended = Some(Ended { win: how != "lose", can_watch: false, at: Instant::now() });
                         }
                         eprintln!("FL_DEBRIEF: report at {}", theme::clock(m.seconds()));
-                    } else {
+                    } else if !hudshots::skip(m, secs) {
                         m.fast_forward(secs * faultline_core::TICKS_PER_SECOND);
                     }
                     // FL_CRATE: look at the first supply crate.
@@ -1798,6 +1799,9 @@ impl Match {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        hudshots::mouse(raw);
+    }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         prefs::apply(&ctx);
