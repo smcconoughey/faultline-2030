@@ -509,11 +509,13 @@ fn mirrored(i: TV) -> vec4<f32> {
   let px = max(abs(dlx) + abs(dly), 0.01);
   let aa = clamp(px, 0.02, 0.6);
   let town = smoothstep(0.35, 0.6, pave);
+  // Where asphalt gives way to a base's dirt drive (bases.rs) both lie here.
+  let worn = rd.w < 0.0 && rd.y < 0.0;
   if (built && e0 > -4.2 && rd.w < 0.0) {
     // Dirt track: two ruts, a crown between them, soft edges.
     let k = clamp(-rd.w, 0.0, 1.0);
     let q = lay(1, p, gx.xz, gy.xz, near);
-    let body = smoothstep(-0.9, 0.9, e0 + (na.b - 0.5) * 0.4) * k;
+    let body = smoothstep(-0.9, 0.9, select(e0, 1.9 - lat, worn) + (na.b - 0.5) * 0.4) * k;
     let rut = smoothstep(0.7, 0.1, abs(lat - 0.95));
     let crown = smoothstep(0.6, 0.1, lat);
     // Trodden earth in green country is grey-brown, not ochre.
@@ -591,7 +593,12 @@ fn mirrored(i: TV) -> vec4<f32> {
     yard = all;
     drive = way;
   }
-  if (built && e0 > -4.2 && rd.w >= 0.0) {
+  var tar = rd.w >= 0.0;
+  if (worn) {
+    let y = textureGather(1, t_land, s_clamp, luv, 1);
+    tar = max(max(y.x, y.y), max(y.z, y.w)) <= 0.0;
+  }
+  if (built && e0 > -4.2 && tar) {
     // A trodden shoulder, and a shallow ditch where nothing is built.
     let q = lay(4, p, gx.xz, gy.xz, near);
     // Less than 1 where the road is running out.
@@ -605,7 +612,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     }
     // Pavement and kerb through towns.
     if (town > 0.01) {
-      let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town * (1.0 - drive);
+      let walk = smoothstep(-2.9 - aa, -2.3 + aa, e0) * town * (1.0 - drive) * select(1.0, there, worn);
       col = mix(col, sidewalk(e0, aa, na.b, l0.a, is_sand, green), walk);
       pert = mix(pert, vec3(0.0), walk * 0.8);
       rg = mix(rg, 0.8, walk);
@@ -695,7 +702,7 @@ fn mirrored(i: TV) -> vec4<f32> {
     let t = g.eye.w;
     let ca = textureSampleLevel(t_noise, s_rep, p * 0.045 + vec2(t * 0.011, t * 0.007), 0.0).r;
     let cb = textureSampleLevel(t_noise, s_rep, p * 0.052 - vec2(t * 0.009, -t * 0.012), 0.0).g;
-    col += col * pow(1.0 - abs(ca - cb), 10.0) * 0.9 * smoothstep(0.04, -0.5, wp.y) * smoothstep(-1.9, -0.7, wp.y);
+    col += col * pow(1.0 - abs(ca - cb), 10.0) * mix(0.45, 0.2, smoothstep(50.0, 130.0, dist)) * smoothstep(0.04, -0.5, wp.y) * smoothstep(-1.9, -0.7, wp.y);
   }
   // Wind ripples in snow and sand, close to.
   let open = (1.0 - rocky) * (1.0 - on_road) * (1.0 - pave) * smoothstep(0.3, 0.7, wp.y);
@@ -903,10 +910,16 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
       city += textureSampleLevel(t_drift, s_clamp, vec2(clamp(q.x, 0.001, 0.999) * 0.5, clamp(q.y, 0.001, 0.999)), 0.0).rgb * (1.0 - f32(k) * 0.12);
     }
     let broken = smoothstep(0.25, 0.85, c1.g * 0.8 + c2.g * 0.3);
+    // A floodlit quay levels off instead of lying on the water like daylight.
+    city = city / (1.0 + 0.4 * max(city.r, max(city.g, city.b)));
     col += city * (0.018 + 0.05 * broken) * g.fine.y;
+    // The moon is behind the viewer, so no path lies on the water: it only
+    // picks the backs of the swell out of the dark.
+    let back = dot(slope, normalize(g.sun.xz)) * 2.7 + crest * 0.24 * deep_k + (big.b - 0.5) * 0.8;
+    col += vec3(0.0098, 0.0152, 0.0215) * clamp(0.75 + back, 0.15, 2.2) * (0.4 + 0.6 * cl) * g.fine.y;
   }
   // Foam: thin lines that follow the beach as they come in, then the wash.
-  let lace = smoothstep(0.36, 0.6, c2.b * 0.6 + c1.g * 0.4);
+  let lace = smoothstep(0.3, 0.68, c2.b * 0.6 + c1.g * 0.4);
   let ph = depth * 1.9 + t * 0.13 + (c1.r - 0.5) * 0.7 + (big.r - 0.5) * 2.0;
   let f = fract(ph);
   let line = smoothstep(0.0, 0.05, f) * smoothstep(0.34, 0.05, f);
@@ -921,9 +934,11 @@ fn sea_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, k: f32) -> vec3<f32> {
   }
   let swash = 0.16 + 0.1 * sin(t * 0.8 + big.r * 40.0);
   let edge = smoothstep(swash + 0.1, swash - 0.06, depth + (c2.b - 0.5) * 0.16);
-  let foam = clamp(edge * (0.5 + 0.5 * lace) + runs * 0.3, 0.0, 1.0) * (1.0 - haze) * sea;
-  col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.72 * g.fine.y), foam * 0.8);
-  let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)), foam);
+  // The wash runs out thin on the sand, not up to a cut edge.
+  let thin = smoothstep(-0.02, 0.16, depth);
+  let foam = clamp(edge * (0.62 + 0.38 * lace) + runs * 0.3, 0.0, 1.0) * thin * (1.0 - haze) * sea;
+  col = mix(col, vec3(0.84, 0.88, 0.90) * (0.6 + 0.4 * cl) * g.sun_col.rgb / max(lumi(g.sun_col.rgb), 0.01) * 0.8 * (1.0 - 0.78 * g.fine.y), foam * 0.8);
+  let al = max(mix(mix(0.08, 0.3, sea), 0.96, smoothstep(0.0, mix(2.4, 1.9, sea), depth)) * mix(1.0, smoothstep(-0.1, 0.1, depth), sea), foam);
   // Mist lies thin on the water, or it turns to milk.
   return vec4(mix(finish(col, i.w.w, fw, wp + vec3(0.0, 4.2, 0.0)), border_haze(), haze), max(al, haze));
 }

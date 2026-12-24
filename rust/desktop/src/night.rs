@@ -27,7 +27,9 @@ pub struct Lights {
 const AMBER: [f32; 3] = [1.0, 0.5, 0.16];
 const WHITE: [f32; 3] = [1.0, 0.82, 0.58];
 const FLOOD: [f32; 3] = [0.8, 0.9, 1.0];
-const NEON: [[f32; 3]; 5] = [[1.0, 0.12, 0.35], [0.1, 0.6, 1.0], [1.0, 0.55, 0.2], [0.15, 0.95, 0.45], [0.75, 0.25, 1.0]];
+/// Shop fronts: all near a warm white, for a pool of pure green or blue on the
+/// pavement reads as the ground of a player.
+const NEON: [[f32; 3]; 5] = [[1.0, 0.56, 0.44], [0.86, 0.84, 0.78], [1.0, 0.66, 0.34], [1.0, 0.8, 0.5], [0.96, 0.66, 0.62]];
 
 fn hash(x: f32, z: f32, k: f32) -> f32 {
     let v = (x * 12.989 + z * 78.233 + k * 37.719).sin() * 43758.547;
@@ -54,8 +56,13 @@ impl Lights {
             l.block(c.x, c.z, c.rot, c.w * 0.5 - 0.4, c.d * 0.5 - 0.4);
         }
         for p in lamps {
-            // A quarter of town still burns sodium.
-            let new = hash((p[0] / 130.0).floor(), (p[2] / 130.0).floor(), 1.0) > 0.45;
+            // Parts of town still burn sodium; old and new lamps mix where they meet.
+            let (u, v) = (p[0] / 130.0 - 0.5, p[2] / 130.0 - 0.5);
+            let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+            let (a, b) = (ease(u - u.floor()), ease(v - v.floor()));
+            let q = |i: f32, k: f32| hash(u.floor() + i, v.floor() + k, 1.0);
+            let part = (q(0.0, 0.0) * (1.0 - a) + q(1.0, 0.0) * a) * (1.0 - b) + (q(0.0, 1.0) * (1.0 - a) + q(1.0, 1.0) * a) * b;
+            let new = part + (hash(p[0], p[2], 7.0) - 0.5) * 0.22 > 0.5;
             l.lamp([p[0], p[1], p[2]], if new { WHITE } else { AMBER }, 85.0 * p[3], 27.0);
         }
         for c in &w.civ {
@@ -87,7 +94,7 @@ impl Lights {
             l.flood(c.x, c.y, c.z, c.w.max(c.d) * 0.5 + 2.0, col, 46.0);
         }
         let map = crate::cat::map(w.info["id"].as_str().unwrap_or("")).cloned().unwrap_or_default();
-        for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.45, 0.75, 1.0]), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
+        for (kind, col) in [("ports", WHITE), ("landmarks", FLOOD), ("depots", [0.74, 0.88, 1.0]), ("refineries", AMBER), ("derricks", AMBER), ("piles", WHITE)] {
             for p in map["sector"][kind].as_array().into_iter().flatten() {
                 let (Some(x), Some(z)) = (p[0].as_f64(), p[1].as_f64()) else { continue };
                 l.flood(x as f32, w.height(x as f32, z as f32).max(0.0), z as f32, if kind == "piles" { 3.0 } else { 9.0 }, col, if kind == "piles" { 14.0 } else { 34.0 });
@@ -105,6 +112,7 @@ impl Lights {
                 l.lamp([d.a.0 + d.dir.0 * s - d.dir.1 * side * 0.6, deck + 5.0, d.a.1 + d.dir.1 * s + d.dir.0 * side * 0.6], AMBER, 60.0, 22.0);
             }
         }
+        l.spread();
         l.upload(queue, 0, 0, n, n);
         l
     }
@@ -174,6 +182,40 @@ impl Lights {
         self.each(x, z, r + 6.0, |l, i, dx, dz| l.up[i] = l.up[i].max(1.0 - ((dx.hypot(dz) - r) / 6.0).clamp(0.0, 1.0)));
     }
 
+    /// Shadows of houses widen with the way from the lamp and never end in a
+    /// ruled line: what reaches the ground is smoothed over a few metres, never
+    /// across a wall.
+    fn spread(&mut self) {
+        let n = self.n;
+        const R: usize = 4;
+        for step in [1, n] {
+            let was = std::mem::take(&mut self.rgb);
+            self.rgb = (0..n * n)
+                .map(|i| {
+                    let at = if step == 1 { i % n } else { i / n };
+                    let (mut sum, mut all) = ([0.0f32; 3], 0.0f32);
+                    for way in [-1i32, 1] {
+                        for d in usize::from(way > 0)..=R {
+                            if way < 0 && d > at || way > 0 && at + d >= n {
+                                break;
+                            }
+                            let j = if way < 0 { i - d * step } else { i + d * step };
+                            if self.wall[j] != self.wall[i] {
+                                break;
+                            }
+                            let k = (R + 1 - d) as f32;
+                            all += k;
+                            for c in 0..3 {
+                                sum[c] += was[j][c] * k;
+                            }
+                        }
+                    }
+                    sum.map(|s| s / all)
+                })
+                .collect();
+        }
+    }
+
     /// Light at a texel, evened out with its neighbours so no shadow has a hard edge.
     fn soft(&self, ix: usize, iz: usize) -> [f32; 3] {
         let here = self.wall[iz * self.n + ix];
@@ -190,7 +232,10 @@ impl Lights {
                 }
             }
         }
-        sum.map(|s| s / all)
+        // Right under a lamp, and where several meet, it levels off instead of
+        // burning a white spot into the ground.
+        let k = 1.2 / (1.0 + 0.45 * sum.iter().fold(0.0f32, |a, s| a.max(s / all)));
+        sum.map(|s| s / all * k)
     }
 
     pub fn upload(&self, queue: &wgpu::Queue, x0: usize, z0: usize, x1: usize, z1: usize) {

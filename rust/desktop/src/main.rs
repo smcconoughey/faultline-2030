@@ -45,6 +45,7 @@ mod keys;
 mod looks;
 mod menu;
 mod meter;
+mod moorings;
 mod night;
 mod navlights;
 mod sites;

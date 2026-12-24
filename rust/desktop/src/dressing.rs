@@ -110,7 +110,7 @@ pub struct Cover {
 
 /// Ground cover and authentic 3D world dressing for a map, as scenery draws.
 pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) -> Cover {
-    let roads = crate::land::roads(id);
+    let roads = crate::land::joined(id, w);
     let fields = crate::roadside::fields(w, &roads);
     let tilled = |x: f32, z: f32| fields.iter().any(|f| f.at(x, z).2 > -1.0);
     let models = assets3d::models();
@@ -602,6 +602,13 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
         for p in hedges.into_iter().chain(crate::roadside::shore(w, look, rock, &mut free)) {
             put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
         }
+        if look.night > 0.0 && w.sea {
+            let bay = crate::moorings::of(w);
+            for p in crate::moorings::props(&bay) {
+                put_xform(&mut out, &p.id, p.at, p.scale, Quat::from_rotation_y(p.yaw), p.tint, p.dust);
+            }
+            lamps.extend(crate::moorings::glow(&bay));
+        }
     }
 
     // =========================================================================
@@ -988,6 +995,8 @@ pub fn ground_cover(id: &str, w: &World, look: &Look, land: &crate::land::Land) 
                     let list = if bare { dry } else { lush };
                     let id = list[(hash(gx, gz, 15) * list.len() as f32) as usize % list.len()];
                     let id = if id == "env:grass_patch" { crate::flora::meadow(bare || short, x, z) } else { id };
+                    // Lamps and the moon pick the seed heads out like white teeth.
+                    let id = if look.night > 0.0 && id == "env:grass_tall" { "env:grass_patch" } else { id };
                     let s = if id.starts_with("env:grass") {
                         (0.78 + hash(gx, gz, 16) * 0.68) * if biome == "desert" { 0.66 } else { 1.0 }
                     } else if id == "env:desert_bush" {

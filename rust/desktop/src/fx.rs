@@ -314,6 +314,9 @@ fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 }
 
+/// How bright the headlights of a parked vehicle are, against 1 on the move.
+pub const PARKED: f32 = 0.16;
+
 impl Fx {
     pub(crate) fn rnd(&self, a: f32, b: f32) -> f32 {
         let s = self.seed.get().wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -635,8 +638,12 @@ impl Fx {
     }
 
     /// What a shot does where it lands, having come along `d`.
-    fn impact(&mut self, v: Volley, d: Vec3) {
+    fn impact(&mut self, mut v: Volley, d: Vec3) {
         use DamageKind as D;
+        if v.ship.is_some() && self.ship_under(v.to).is_none() {
+            // She has moved on: it goes into the water.
+            v.to.y = 0.1;
+        }
         let (p, kind) = (v.to, v.kind);
         let back = -d;
         if v.hit == Hit::Air && !matches!(kind, D::Bullet | D::None | D::Laser | D::Emp) {
@@ -1195,7 +1202,7 @@ impl Fx {
     fn pools(&self, out: &mut Vec<Sprite>) {
         for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
             let (k, reach) = (k / self.crowd(i), 3.6 + r * 1.3);
-            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.125 * k, 0.112 * k, 0.08 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
+            out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.09 * k, 0.081 * k, 0.058 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
         }
     }
     /// A small steady light, never less than a pixel or two across.
@@ -1739,8 +1746,8 @@ impl Fx {
         out.extend_from_slice(&self.shine[self.shine.len() - n..]);
         // Headlights on the move light the walls and hulls ahead, in the places left over.
         let left = (32 - out.len()).min(10);
-        for (i, &(p, _, r, k)) in self.beams.iter().enumerate().filter(|(_, b)| b.3 > 0.4 && self.shown(b.0, 12.0)).take(left) {
-            let k = 9.0 * (k - 0.35) / 0.65 / self.crowd(i);
+        for (i, &(p, _, r, k)) in self.beams.iter().enumerate().filter(|(_, b)| b.3 > PARKED + 0.05 && self.shown(b.0, 12.0)).take(left) {
+            let k = 3.8 * (k - PARKED) / (1.0 - PARKED) / self.crowd(i);
             out.push(([p.x, p.y + 1.6, p.z, 9.0 + r * 2.0], [k, k * 0.9, k * 0.68, k]));
         }
         out
@@ -1799,6 +1806,17 @@ impl Fx {
         }
         self.pools(&mut out);
         out.extend(self.now.iter().filter(|s| self.shown(Vec3::new(s.pos[0], s.pos[1], s.pos[2]), 10.0)));
+        // Wide marks are laid in tiles, or the ground between their corners
+        // swallows them wherever it isn't flat.
+        for i in 0..out.len() {
+            let s = out[i];
+            if s.pos[3] > 5.0 && (2.5..5.5).contains(&s.axis[3]) {
+                let n = (s.pos[3] / 3.2).ceil().min(12.0);
+                let tile = |k: usize| Sprite { axis: [n, (k % n as usize) as f32, (k / n as usize) as f32, s.axis[3]], ..s };
+                out[i] = tile(0);
+                out.extend((1..(n * n) as usize).map(tile));
+            }
+        }
         // Marks and dust on the ground go under everything else.
         let row = self.view.row(3);
         let key = |s: &Sprite| {

@@ -80,6 +80,8 @@ struct Base {
     /// Whose front each street comes from.
     from: Vec<(f32, f32)>,
     trunk: Vec<[f32; 2]>,
+    /// The map's other roads into the yard, brought up to the base's own.
+    spurs: Vec<Vec<[f32; 2]>>,
     /// Where a drive runs out onto a track or open ground.
     ends: Vec<[f32; 2]>,
     /// The yard in the frame of the first building: metres in from its edge,
@@ -173,8 +175,8 @@ impl Paint {
 }
 
 impl Plan {
-    pub fn new(id: &str) -> Self {
-        Self { roads: crate::land::roads(id), ..Self::default() }
+    pub fn new(id: &str, w: Option<&World>) -> Self {
+        Self { roads: w.map_or_else(|| crate::land::roads(id), |w| crate::land::joined(id, w)), ..Self::default() }
     }
 
     /// The quarter turn that faces the nearest road from (x, z), paved ones first.
@@ -197,7 +199,7 @@ impl Plan {
             Some(k) => k,
             None => {
                 let (sn, c) = s.yaw.sin_cos();
-                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), ends: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
+                self.bases.push(Base { owner: s.owner, cover: s.cover, sites: Vec::new(), roads: Vec::new(), from: Vec::new(), trunk: Vec::new(), spurs: Vec::new(), ends: Vec::new(), at: (s.x, s.z), trig: (sn, c), lo: (0, 0), size: (0, 0), field: Vec::new(), kit: Vec::new(), dirt: false });
                 self.bases.len() - 1
             }
         };
@@ -239,6 +241,10 @@ impl Plan {
                 self.bases[k].from.push((s.x, s.z));
             }
         }
+        self.bases[k].spurs.clear();
+        if s.owner < OIL {
+            self.bases[k].spurs = self.spurs(k, w);
+        }
         let b = &self.bases[k];
         let meets = |n: usize, p: [f32; 2]| b.ways().enumerate().any(|(i, r)| i != n && r.windows(2).any(|s| seg(p[0], p[1], s[0], s[1]) < 2.5));
         let ends = b.ways().enumerate().filter_map(|(n, r)| r.last().map(|p| (n, *p))).filter(|&(n, p)| !meets(n, p) && !self.roads.iter().any(|r| r.kind > 0.0 && r.kind < 1.5 && r.edge(p[0], p[1]) > -1.5 && !w.starts.iter().any(|q| (q.0 - p[0]).hypot(q.1 - p[1]) < crate::land::YARD + 8.0))).map(|e| e.1).collect();
@@ -254,6 +260,56 @@ impl Plan {
             grow(p[0], p[1], HALF + FADE);
         }
         Some(a)
+    }
+
+    /// The map's asphalt thins out before a starting base (land.rs). Roads the way
+    /// out does not take are followed in from there, on their old bed, to the
+    /// first street of the base, or they would stop in the grass.
+    fn spurs(&self, k: usize, w: &World) -> Vec<Vec<[f32; 2]>> {
+        let b = &self.bases[k];
+        let gap = |p: [f32; 2], q: (f32, f32)| (p[0] - q.0).hypot(p[1] - q.1);
+        let cut = crate::land::YARD + 16.0;
+        let Some(&home) = w.starts.iter().find(|q| gap([b.at.0, b.at.1], **q) < crate::land::YARD) else { return Vec::new() };
+        let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
+        for r in self.roads.iter().filter(|r| r.kind > 0.0 && r.kind < 1.5) {
+            let mut line: Vec<[f32; 2]> = Vec::new();
+            for p in r.pts.windows(2) {
+                let n = (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]).ceil().max(1.0);
+                line.extend((0..n as i32).map(|i| i as f32 / n).map(|t| [p[0][0] + (p[1][0] - p[0][0]) * t, p[0][1] + (p[1][1] - p[0][1]) * t]));
+            }
+            line.extend(r.pts.last());
+            for _ in 0..2 {
+                line.reverse();
+                for i in (1..line.len()).filter(|&i| gap(line[i - 1], home) >= cut && gap(line[i], home) < cut) {
+                    let ways = || b.ways().chain(&out).flat_map(|r| r.windows(2));
+                    let near = |p: [f32; 2]| ways().map(|s| nearest(p, s[0], s[1])).min_by(|a, c| gap(p, (a[0], a[1])).total_cmp(&gap(p, (c[0], c[1]))));
+                    let inside = line[i - 1..].iter().take_while(|p| gap(**p, home) < cut + 1.5);
+                    // As far as it comes closest to a street, and on to that; it
+                    // turns off sooner where something stands on the old bed.
+                    let mut turns: Vec<(usize, [f32; 2], f32)> = Vec::new();
+                    for (n, &p) in inside.enumerate() {
+                        let Some(q) = near(p) else { break };
+                        let d = gap(p, (q[0], q[1]));
+                        turns.push((n, q, d));
+                        if d < 2.5 {
+                            break;
+                        }
+                    }
+                    turns.sort_by(|a, c| a.2.total_cmp(&c.2));
+                    let way = turns.iter().filter(|t| t.2 < 28.0).map(|&(n, q, _)| {
+                        let mut path: Vec<[f32; 2]> = line[(i - 1).saturating_sub(4)..i + n].iter().step_by(4).copied().collect();
+                        path.push(q);
+                        // Like every way it runs from the base outward.
+                        path.reverse();
+                        eased(&path)
+                    });
+                    if let Some(path) = way.into_iter().find(|p| !b.built_on(p, (f32::MAX, 0.0))) {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Whether a street no longer leads anywhere, or has been built across.
@@ -510,7 +566,7 @@ fn stores(cover: Cover, tan: bool, h: f32) -> &'static str {
 
 impl Base {
     fn ways(&self) -> impl Iterator<Item = &Vec<[f32; 2]>> {
-        self.roads.iter().chain(std::iter::once(&self.trunk))
+        self.roads.iter().chain(std::iter::once(&self.trunk)).chain(&self.spurs)
     }
 
     /// Whether anything but the building at `own` stands on a path.
@@ -748,45 +804,80 @@ impl Base {
     /// is laid with; outside, a road like any other of the map's.
     fn paint(&self, px: &mut [[u16; 4]], yards: &mut [[u16; 4]], size: usize, ld: f32, ts: f32, r: Rect, w: &World) {
         let wide = r.x1 - r.x0;
-        let mut way = vec![[-9.0f32, 0.0, 0.0]; wide * (r.z1 - r.z0)];
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
         let at = |i: usize| (i as f32 + 0.5) * ts - ld;
         let dirt = self.dirt || self.cover == Cover::Earth;
         // Out in the open a drive is painted as part of the yard, so the two run
         // into each other without a seam; a dirt one is a track like any other.
         let half = if dirt { 1.9 } else { HALF };
-        // Where it does not run up to whole asphalt a dirt one wears away.
-        let loose: Vec<[f32; 2]> = self.ways().filter(|_| dirt).filter_map(|r| r.last().copied()).filter(|p| {
-            let t = px[cell(p[1]) * size + cell(p[0])].map(unhalf);
-            t[3] < 0.0 || t[2] < -1.5 || t[1] < -0.2
-        }).collect();
-        for pts in self.ways() {
-            let mut run = 0.0;
-            for s in pts.windows(2) {
-                let ([ax, az], [bx, bz]) = (s[0], s[1]);
-                let (dx, dz) = (bx - ax, bz - az);
-                let len = dx.hypot(dz);
-                if len < 1e-3 {
-                    continue;
+        // The map's own track at a texel: asphalt worn right down counts as one.
+        let track = |t: [u16; 4]| {
+            let [lat, gone, was, kind] = t.map(unhalf);
+            if kind < 0.0 { was } else if gone < -0.85 { 1.9 - lat.abs() } else { -9.0 }
+        };
+        // A dirt one goes by itself only as far as the first road or track it
+        // meets, and wears away if there is none. The rest is on that road.
+        let mut own: Vec<Vec<[f32; 2]>> = Vec::new();
+        let (mut on, mut loose): (Vec<[[f32; 2]; 2]>, Vec<[f32; 2]>) = (Vec::new(), Vec::new());
+        for r in self.ways().filter(|r| dirt && r.len() > 1) {
+            let mut met = false;
+            let mut mine = vec![r[0]];
+            for s in r.windows(2) {
+                let n = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]).ceil().max(1.0);
+                let mut from = s[0];
+                for i in 1..=n as i32 {
+                    let k = i as f32 / n;
+                    let p = [s[0][0] + (s[1][0] - s[0][0]) * k, s[0][1] + (s[1][1] - s[0][1]) * k];
+                    if !met {
+                        mine.push(p);
+                        let t = px[cell(p[1]) * size + cell(p[0])];
+                        // A track worn away to nothing is no road to join.
+                        let kind = unhalf(t[3]);
+                        met = self.edge(p[0], p[1]) < 0.0 && !(-0.3..0.0).contains(&kind) && track(t).max(if kind < 0.0 { -9.0 } else { unhalf(t[2]) }) > 0.4;
+                    } else {
+                        on.push([from, p]);
+                    }
+                    from = p;
                 }
-                let pad = half + FADE;
-                for iz in cell(az.min(bz) - pad).max(r.z0)..=cell(az.max(bz) + pad).min(r.z1 - 1) {
-                    for ix in cell(ax.min(bx) - pad).max(r.x0)..=cell(ax.max(bx) + pad).min(r.x1 - 1) {
-                        let (x, z) = (at(ix), at(iz));
-                        let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
-                        let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
-                        // It thins out rather than stops.
-                        let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
-                        let e = half - ox.hypot(oz) - out * out * 3.4;
-                        let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
-                        if e > k[0] {
-                            *k = [e, run + len * t, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
+            }
+            if !met {
+                loose.extend(r.last());
+            }
+            own.push(mine);
+        }
+        // Metres in from the edge of the nearest of these ways, and which side of it.
+        let lay = |ways: &mut dyn Iterator<Item = &Vec<[f32; 2]>>| {
+            let mut way = vec![[-9.0f32, 0.0]; wide * (r.z1 - r.z0)];
+            for pts in ways {
+                for s in pts.windows(2) {
+                    let ([ax, az], [bx, bz]) = (s[0], s[1]);
+                    let (dx, dz) = (bx - ax, bz - az);
+                    let len = dx.hypot(dz);
+                    if len < 1e-3 {
+                        continue;
+                    }
+                    let pad = half + FADE;
+                    for iz in cell(az.min(bz) - pad).max(r.z0)..=cell(az.max(bz) + pad).min(r.z1 - 1) {
+                        for ix in cell(ax.min(bx) - pad).max(r.x0)..=cell(ax.max(bx) + pad).min(r.x1 - 1) {
+                            let (x, z) = (at(ix), at(iz));
+                            let t = (((x - ax) * dx + (z - az) * dz) / (len * len)).clamp(0.0, 1.0);
+                            let (ox, oz) = (x - ax - dx * t, z - az - dz * t);
+                            // It thins out rather than stops.
+                            let out = if dirt { 0.0 } else { self.ends.iter().map(|p| 1.0 - (x - p[0]).hypot(z - p[1]) / 13.0).fold(0.0, f32::max) };
+                            let e = half - ox.hypot(oz) - out * out * 3.4;
+                            let k = &mut way[(iz - r.z0) * wide + ix - r.x0];
+                            if e > k[0] {
+                                *k = [e, if dx * oz - dz * ox < 0.0 { -1.0 } else { 1.0 }];
+                            }
                         }
                     }
                 }
-                run += len;
             }
-        }
+            way
+        };
+        let way = if dirt { lay(&mut own.iter()) } else { lay(&mut self.ways()) };
+        // What is paved between yards of earth runs the whole way.
+        let paved = (dirt && !self.dirt).then(|| lay(&mut self.ways()));
         let laid = match self.cover {
             Cover::Concrete => 3.0,
             Cover::Slabs => 4.0,
@@ -800,34 +891,48 @@ impl Base {
                     continue;
                 }
                 let e = self.edge(x, z);
-                let [street, along, side] = way[(iz - r.z0) * wide + ix - r.x0];
+                let [street, side] = way[(iz - r.z0) * wide + ix - r.x0];
                 // A good way past what shows, so that nothing it is mixed with does.
                 let whole = if dirt { e } else { e.max(street) };
                 let y = &mut yards[iz * size + ix];
+                // Streets run on from one yard into the next; out of a yard of
+                // earth they narrow and turn to ruts.
+                let tar = paved.as_ref().map_or(street, |p| p[(iz - r.z0) * wide + ix - r.x0][0] - 4.5 * ease(-1.0, -13.0, e));
+                if !self.dirt && (whole > -FADE - 3.0 || paved.is_some()) && tar > unhalf(y[0]) {
+                    y[0] = half_float(tar);
+                }
                 if whole > -FADE - 3.0 {
-                    // Streets run on from one yard into the next.
-                    if !self.dirt && street > unhalf(y[0]) {
-                        y[0] = half_float(street);
-                    }
                     if whole > unhalf(y[2]) {
                         (y[1], y[2], y[3]) = (turn, half_float(whole), half_float(laid));
                     }
                 }
-                // A dirt drive is a track like the map's own: it stops short of
-                // asphalt, and of two tracks the plainer one shows.
-                let t = &mut px[iz * size + ix];
-                let [_, gone, was, kind] = t.map(unhalf);
-                if !dirt || street <= e || street <= -FADE {
+                // A dirt drive is a track like the map's own, and stops short of
+                // asphalt.
+                if !dirt {
                     continue;
                 }
-                let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
-                let shy = if kind < 0.0 || gone < 0.0 { 1.0 } else { ease(-2.2, -3.8, was) };
-                let own = 0.95 * ease(0.0, 11.0, left) * shy;
-                let shows = |e: f32, k: f32| ease(-0.9, 0.9, e) * k;
-                let old = if kind < 0.0 { -kind } else { 1.0 + gone.clamp(-1.0, 0.0) };
-                if own > 0.01 && shows(street, own) >= shows(was, old) {
-                    let fold = 64.0 - (along.rem_euclid(128.0) - 64.0).abs();
-                    *t = [(half - street) * side, fold, street, -own].map(half_float);
+                let t = &mut px[iz * size + ix];
+                let [lat, gone, was, kind] = t.map(unhalf);
+                let map = track(*t);
+                // Asphalt on its way out keeps its own numbers and gets the
+                // ruts on top, so the one runs out into the other.
+                if kind >= 0.0 && gone < -0.35 && was > -FADE {
+                    let far = on.iter().map(|s| seg(x, z, s[0], s[1])).fold(half - street, f32::min);
+                    t[3] = half_float(-0.95 * ease(6.0, 4.0, far) * ease(-0.35, -0.85, gone));
+                    if map >= street || gone > -0.7 {
+                        continue;
+                    }
+                }
+                let far = if map > street.max(-FADE) { on.iter().map(|s| seg(x, z, s[0], s[1])).fold(half - street, f32::min) } else { 99.0 };
+                if far < 6.0 {
+                    *t = [lat, -1.0, map, -(0.95 * ease(6.0, 4.0, far)).max(-kind).max(0.001)].map(half_float);
+                } else if street > e && street > -FADE {
+                    let left = loose.iter().map(|p| (x - p[0]).hypot(z - p[1])).fold(99.0, f32::min);
+                    let shy = if kind < 0.0 { 1.0 } else { ease(-2.2, -3.8, was).max(ease(-0.7, -1.0, gone)) };
+                    let k = 0.95 * ease(0.0, 11.0, left) * shy;
+                    if k > 0.001 {
+                        *t = [(half - street) * side, -1.0, street, -k].map(half_float);
+                    }
                 }
             }
         }
