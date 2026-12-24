@@ -632,7 +632,7 @@ export function buildMap(def, opts = {}) {
     for (const s of X.starts) { const d = hyp(x - s[0], z - s[1]); if (d < 46) { const k = (1 - sstep(30, 46, d)) * land; h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 30, d + wob * 8)); } }
     for (const s of X.piles) { const d = hyp(x - s[0], z - s[1]); if (d < 15) { const k = 1 - sstep(8, 15, d); h = lerp(h, Math.max(h, 1.6), k); if (h > 4) h = lerp(h, 2.4, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 9, d)) * .7); } }
     for (const s of X.derricks) { const d = hyp(x - s[0], z - s[1]); if (d < 13) { const k = 1 - sstep(6, 13, d); h = lerp(h, 2.2, k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(2, 7, d)) * .8); } }
-    if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -5) { const k = sstep(-5, 1, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
+    if (def.paved && land) for (const r of def.paved) { const d = ringIn(x, z, r); if (d > -9) { const k = sstep(-9, -3, d); h = lerp(h, 2.15 + rise, k); pad = Math.max(pad, k * .8); } }
     for (const s of sites) { const d = hyp(x - s[0], z - s[1]); if (d < Math.max(s[2] + 8, s[3] + 5)) { h = lerp(h, 2.2 + s[4] * .9, 1 - sstep(s[2], s[2] + 8, d)); pad = Math.max(pad, 1 - sstep(s[3], s[3] + 5, d)); } }
     for (const s of X.refineries) { const d = hyp(x - s[0], z - s[1]); if (d < 24) { const k = 1 - sstep(12, 24, d); h = lerp(h, 2.3, k); rock *= 1 - k; pad = Math.max(pad, 1 - sstep(8, 17, d + wob * 4)); } }
     for (let j = 0; j < X.forts.length; j++) { const s = X.forts[j], d = hyp(x - s[0], z - s[1]); if (d < 10) { const k = 1 - sstep(4.5, 10, d); h = lerp(h, fortH[j], k); rock *= 1 - k; pad = Math.max(pad, (1 - sstep(3, 7, d)) * .7); } }
