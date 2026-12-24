@@ -1994,7 +1994,9 @@ const FAN = 0.3;
     let lob = textureSampleLevel(t_noise, s_rep, e * 0.21 + vec2(seed * 2.3, seed * 8.7), 0.0).g;
     let rl = r * mix(0.66, 1.45, lob);
     let pit = (1.0 - burnt) * (1.0 - smoothstep(0.10, 0.30, rl + (n.g - 0.5) * 0.18));
-    let lip = (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
+    // The lip is thrown up in heaps, never a whole ring.
+    let heaps = smoothstep(0.38, 0.62, textureSampleLevel(t_noise, s_rep, e * 0.33 + vec2(seed * 9.1, seed * 4.7), 0.0).r);
+    let lip = heaps * (1.0 - burnt) * smoothstep(0.17, 0.28, rl + (n.g - 0.5) * 0.18) * smoothstep(0.52, 0.28, rl + (n.r - 0.5) * 0.3);
     let a = max(soot * sqrt(soot) * (0.72 + 0.5 * n.b), pit) * i.col.a * smoothstep(1.0, 0.8, r) * mix(1.0, 0.55 + 0.4 * n.g, burnt);
     if (a < 0.005) {
       discard;
@@ -2005,7 +2007,7 @@ const FAN = 0.3;
     let cn = normalize(vec3(dir2.x * slope + (n.r - 0.5) * 0.9, 1.0, dir2.y * slope + (n.g - 0.5) * 0.9));
     let ndl = max(dot(cn, g.sun.xyz), 0.0);
     let dirt_c = g.env_gnd.rgb * 0.30 + vec3(0.075, 0.062, 0.048);
-    let char_c = vec3(0.016, 0.0145, 0.0135);
+    let char_c = vec3(0.031, 0.026, 0.022);
     var alb = mix(char_c, dirt_c, lip * (0.15 + 0.6 * n.b));
     alb = mix(alb, char_c * 0.55, pit) * (0.7 + 0.6 * n.a);
     alb = mix(alb, dirt_c, burnt * (0.12 + 0.3 * n.r * n.r));
@@ -2060,7 +2062,7 @@ const FAN = 0.3;
     let n = n1 * 0.55 + n2 * 0.45;
     let edge = r + (0.5 - n1) * select(0.35, 0.8, foam && !ring);
     let gap = select(i.fxm.y, -1.0 - i.fxm.y, ring) * 0.62;
-    let body = smoothstep(0.98, select(0.72, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
+    let body = smoothstep(0.98, select(0.44, select(0.1, 0.5, ring), foam), edge) * smoothstep(gap, gap + select(0.3, 0.42, ring), r + 0.08);
     // A ring of foam stays whole, thicker here and thinner there.
     var a = clamp(body * mix(smoothstep(0.16, 0.62, n), 1.0, select(0.0, 0.45, ring)) * 1.15, 0.0, 1.0) * i.col.a;
     if (foam) {
@@ -2071,7 +2073,7 @@ const FAN = 0.3;
     let hump = (n - 0.5) * select(2.2, 1.0, foam);
     let lift = clamp(0.62 + dot(i.uv, g.sun.xz) * 0.35 * body + hump * 0.45, 0.1, 1.3);
     let alb = srgb_dec(i.col.rgb);
-    let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35;
+    let lit = alb * (g.sun_col.rgb * lift * i.lit_sh + g.hemi_sky.rgb * 0.9) / PI + alb * i.glow * 0.35 * mix(1.0, 0.4, r);
     return vec4((lit * i.fog_k + i.fog_c) * a, a);
   }
   if (i.kind > 18.5) {
