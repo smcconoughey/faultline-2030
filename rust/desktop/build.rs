@@ -126,6 +126,27 @@ fn main() {
     out += "];\n";
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("art.rs"), out).unwrap();
 
+    // The consoles of the nations (assets/skins/<name>.*, painted by tools/skins).
+    let skins = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/skins");
+    println!("cargo:rerun-if-changed={}", skins.display());
+    let mut kits: Vec<PathBuf> = fs::read_dir(&skins).into_iter().flatten().filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect();
+    kits.sort();
+    let mut out = String::from("pub static KITS: &[Kit] = &[\n");
+    for p in kits {
+        let p = p.canonicalize().unwrap();
+        let file = |ext: &str| p.with_extension(ext).display().to_string();
+        out += &format!(
+            "    Kit {{ name: {:?}, rgb: Cow::Borrowed(include_bytes!({:?})), cover: Cow::Borrowed(include_bytes!({:?})), parts: Cow::Borrowed(include_str!({:?})), style: Cow::Borrowed(include_str!({:?})) }},\n",
+            p.file_stem().unwrap().to_string_lossy(),
+            file("jpg"),
+            file("a.gz"),
+            file("txt"),
+            file("style")
+        );
+    }
+    out += "];\n";
+    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("kits.rs"), out).unwrap();
+
     // The music (audio/<name>.ogg and audio/music) and the sound effects
     // (audio/fx/<name>_<n>.ogg, built by tools/sfxbuild.py). The .wav files are the old effects, kept for the browser.
     let snd = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../audio");

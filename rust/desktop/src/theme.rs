@@ -106,7 +106,7 @@ pub fn sig(v: u32) -> Color32 {
     match vision() {
         1 | 2 => hex([0x4da6ff, 0xffe04a, 0xe8590c, 0xffffff][k]),
         3 => hex([0x2fd9b0, 0xffe04a, 0xff4d5e, 0xffffff][k]),
-        _ => hex(v),
+        _ => LOOK.get().and_then(|l| [l.good, l.warn, l.bad].get(k).copied()).unwrap_or(hex(v)),
     }
 }
 pub fn ok() -> Color32 {
@@ -185,16 +185,40 @@ pub fn readable(size: f32) -> f32 {
     (lifted * text_scale() * 2.0).round() / 2.0
 }
 
-/// While a nation's console is drawn, its text is set in the narrow face of
-/// data plates (`crate::skin`).
-static PLATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn set_plate(on: bool) {
-    PLATE.store(on, std::sync::atomic::Ordering::Relaxed);
+/// What a nation's console (`crate::skin`) puts in place of the colours above
+/// while its screen is drawn. Its text is set in the narrow face of data plates.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub tx: Color32,
+    pub dim: Color32,
+    pub line: Color32,
+    pub gold: Color32,
+    pub good: Color32,
+    pub warn: Color32,
+    pub bad: Color32,
+}
+thread_local! {
+    static LOOK: std::cell::Cell<Option<Look>> = const { std::cell::Cell::new(None) };
+}
+pub fn set_look(l: Option<Look>) {
+    LOOK.set(l);
+}
+pub fn tx() -> Color32 {
+    LOOK.get().map_or(TX, |l| l.tx)
+}
+pub fn dim() -> Color32 {
+    LOOK.get().map_or(DIM, |l| l.dim)
+}
+pub fn line() -> Color32 {
+    LOOK.get().map_or(LINE, |l| l.line)
+}
+pub fn gold() -> Color32 {
+    LOOK.get().map_or(GOLD, |l| l.gold)
 }
 
 pub fn font(w: W, size: f32) -> FontId {
     let size = readable(size);
-    if PLATE.load(std::sync::atomic::Ordering::Relaxed) {
+    if LOOK.get().is_some() {
         let name = match w {
             W::Regular => "p500",
             W::Semi => "p600",
@@ -298,6 +322,7 @@ pub fn sizes(width: f32) -> Sizes {
 
 /* ---------- text ---------- */
 
+#[derive(Clone)]
 pub struct Txt {
     pub text: String,
     pub font: FontId,

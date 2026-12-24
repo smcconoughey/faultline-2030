@@ -435,9 +435,13 @@ pub fn options(ui: &mut egui::Ui, w: f32) {
             }
         }
     });
-    row(ui, "", |ui| {
-        ui.label(egui::RichText::new("So far the United States has a console of its own.").size(crate::theme::readable(11.0)).color(dim));
-    });
+    let plain: Vec<&str> = crate::skin::plain().collect();
+    if !plain.is_empty() {
+        row(ui, "", |ui| {
+            let names: Vec<&str> = faultline_core::Faction::ALL.iter().filter(|f| plain.contains(&f.key())).map(|f| crate::cat::faction_name(*f)).collect();
+            ui.label(egui::RichText::new(format!("Plain for now: {}.", names.join(", "))).size(crate::theme::readable(11.0)).color(dim));
+        });
+    }
     row(ui, "Unit size", |ui| {
         let mut v = (p.unit_scale * 100.0).round();
         ui.spacing_mut().slider_width = (w - 200.0).max(120.0);

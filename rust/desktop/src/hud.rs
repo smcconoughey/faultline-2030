@@ -723,13 +723,16 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
         // With nothing selected the tray sinks and leaves the ground free; it
         // comes up as far as it has rows of buttons.
         let rows = places(&buttons, Some(s.cols(screen))).1.iter().map(|c| c.0 + 1).max().unwrap_or(1);
-        let to = Skin::depth(rows, m.hud.folded || m.sel.is_empty());
+        let to = s.depth(rows, m.hud.folded || m.sel.is_empty());
         let left = to - m.hud.low;
         m.hud.low = if left.length() < 0.5 { to } else { m.hud.low + left * (1.0 - (-dt * 20.0).exp()) };
         s.lay(screen, m.hud.low, m.me_player().powers.len())
     });
     let rig: Rig = skin.as_deref().zip(lay.as_ref());
-    let _face = Plate::on(rig.is_some());
+    let _look = Look::on(rig);
+    // The player's own colour stays on the name in the top bar and on the map.
+    let own = acc;
+    let acc = rig.map_or(acc, |(s, _)| s.style.name);
     let mut tip = None;
     if let Some((s, l)) = rig {
         for (i, r) in s.blocks(l, screen).into_iter().enumerate() {
@@ -750,7 +753,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             m.hud.folded = !m.hud.folded;
         }
     }
-    let mut tip = top_bar(ui, &p, m, screen, acc, dt, rig).or(tip);
+    let mut tip = top_bar(ui, &p, m, screen, own, dt, rig).or(tip);
     messages(&p, m, screen, acc);
     briefing(&p, m, screen);
     // Each nation opens differently: the briefing card says the line, this
@@ -777,26 +780,26 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
             Mode::Sabotage => ("Sabotage".into(), "click an enemy building or vehicle"),
             Mode::Clear => ("Clear ground".into(), "click trees or rock"),
         };
-        let tt = txt(&what, font(W::Bold, 14.0), theme::GOLD);
-        let ht = txt(&format!("{how}  ·  right click or Esc cancels"), font(W::Regular, 12.5), theme::TX);
+        let tt = txt(&what, font(W::Bold, 14.0), theme::gold());
+        let ht = txt(&format!("{how}  ·  right click or Esc cancels"), font(W::Regular, 12.5), theme::tx());
         let (s, hs) = (tt.size(&ctx), ht.size(&ctx));
         let r = Rect::from_center_size(pos2(screen.center().x, 52.0 + (s.y + 12.0) / 2.0), Vec2::new(s.x + hs.x + 42.0, s.y + 12.0));
         match rig {
             Some((s, _)) => s.frame(&p, "plate", r.expand2(Vec2::new(4.0, 5.0)), Color32::WHITE),
             None => {
                 p.rect_filled(r, 5.0, hexa(0x0b1016e6));
-                theme::ring(&p, r, 5.0, 1.0, theme::GOLD);
+                theme::ring(&p, r, 5.0, 1.0, theme::gold());
             }
         }
         tt.paint(&p, pos2(r.left() + 15.0, r.center().y), Align2::LEFT_CENTER);
         ht.paint(&p, pos2(r.right() - 15.0, r.center().y), Align2::RIGHT_CENTER);
     }
     if !m.status.is_empty() && m.src.online() {
-        let tt = txt(&m.status, font(W::Regular, 13.0), theme::GOLD);
+        let tt = txt(&m.status, font(W::Regular, 13.0), theme::gold());
         let s = tt.size(&ctx);
         let r = Rect::from_center_size(pos2(screen.center().x, 60.0 + 30.0), s + Vec2::new(36.0, 16.0));
         p.rect_filled(r, 0.0, hexa(0x05080be6));
-        theme::ring(&p, r, 0.0, 1.0, theme::GOLD);
+        theme::ring(&p, r, 0.0, 1.0, theme::gold());
         tt.paint(&p, r.center(), Align2::CENTER_CENTER);
     }
     if !m.spectate {
@@ -808,17 +811,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     }
 }
 
-/// Sets text in the console's face for as long as it lives.
-struct Plate;
-impl Plate {
-    fn on(on: bool) -> Self {
-        theme::set_plate(on);
+/// The console's face and colours, for as long as it lives.
+struct Look;
+impl Look {
+    fn on(rig: Rig) -> Self {
+        theme::set_look(rig.map(|(s, _)| s.style.look));
         Self
     }
 }
-impl Drop for Plate {
+impl Drop for Look {
     fn drop(&mut self) {
-        theme::set_plate(false);
+        theme::set_look(None);
     }
 }
 
@@ -849,7 +852,7 @@ impl Gauge {
         if let Some((k, c, mark)) = self.bar {
             let bar = Rect::from_min_size(pos2(x, cy - 5.0), Vec2::new(Self::BAR, 10.0));
             p.rect_filled(bar, 0.0, hex(0x05080b));
-            theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+            theme::ring(p, bar, 0.0, 1.0, theme::line());
             let inner = bar.shrink(1.0);
             p.rect_filled(Rect::from_min_size(inner.min, Vec2::new(inner.width() * k.clamp(0.0, 1.0), inner.height())), 0.0, c);
             let ux = inner.left() + inner.width() * mark.clamp(0.0, 1.0);
@@ -888,7 +891,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
     if rig.is_none() {
         theme::vgrad(p, r, 0.0, &[(0.0, hexa(0x10161df4)), (0.75, hexa(0x10161dd0)), (1.0, hexa(0x10161d00))]);
     }
-    let dim = if rig.is_some() { skin::DIM } else { theme::DIM };
+    let dim = theme::dim();
     let cy = r.center().y;
     // The right side first (menu, window, clock, points), so the left side
     // knows where it has to stop and can drop its least useful parts.
@@ -910,16 +913,16 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         desc: "Destroy enemy units and buildings and capture sites to gain rank. Each rank opens another of the general's powers.".into(),
         ..Default::default()
     };
-    all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), theme::TX).spaced(0.1).upper()], tip: rank_tip.clone() });
+    all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), theme::tx()).spaced(0.1).upper()], tip: rank_tip.clone() });
     all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: rank_tip.clone() });
-    all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::TX)], tip: rank_tip });
+    all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::tx())], tip: rank_tip });
     // Cash, easing toward the real figure, and what comes in.
     let s = &mut m.hud.shown_cash;
     *s += (pl.credits as f32 - *s) * (dt * 10.0).min(1.0);
     if (pl.credits as f32 - *s).abs() < 1.0 {
         *s = pl.credits as f32;
     }
-    let cash = txt(&format!("${}", theme::thousands(s.round() as i64)), font(W::Bold, 20.0), theme::GOLD);
+    let cash = txt(&format!("${}", theme::thousands(s.round() as i64)), font(W::Bold, 20.0), theme::gold());
     let mut text = vec![cash];
     if let Some(v) = income(m) {
         text.push(txt(&format!("+{}/min", theme::thousands(v)), font(W::Semi, 11.0), theme::ok()));
@@ -942,7 +945,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             keep: 9,
             label: Some(txt(if pl.low_power { "Low power" } else { "Power" }, font(W::Semi, 11.0), if pl.low_power { theme::bad() } else { dim }).spaced(0.06).upper()),
             bar: Some((pl.power as f32 / mx, c, pl.power_use as f32 / mx)),
-            text: vec![txt(&format!("{} / {}", pl.power_use, pl.power), font(W::Semi, 11.0), if pl.low_power { theme::bad() } else { theme::TX })],
+            text: vec![txt(&format!("{} / {}", pl.power_use, pl.power), font(W::Semi, 11.0), if pl.low_power { theme::bad() } else { theme::tx() })],
             tip: Tip {
                 title: "Power".into(),
                 cls: format!("{} used of {} made", pl.power_use, pl.power),
@@ -963,7 +966,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             _ => theme::ok(),
         };
         let k = |v: i64| format!("{:.1}k", v as f64 / 1000.0);
-        let mut text = vec![txt(&format!("{} / {}", k(st.value), k(st.free)), font(W::Semi, 11.0), if st.band > 0 { c } else { theme::TX })];
+        let mut text = vec![txt(&format!("{} / {}", k(st.value), k(st.free)), font(W::Semi, 11.0), if st.band > 0 { c } else { theme::tx() })];
         let slow = if st.band >= 3 { 50 } else { 25 };
         if st.band > 0 {
             text.push(txt(&format!("−${}/min", theme::thousands(st.per_min)), font(W::Bold, 11.0), c));
@@ -1000,7 +1003,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             keep: 6,
             label: label("Bandwidth"),
             bar: None,
-            text: vec![txt(&format!("{used} / {cap}"), font(W::Semi, 11.0), if used > cap { theme::sig(0xf05545) } else { theme::TX })],
+            text: vec![txt(&format!("{used} / {cap}"), font(W::Semi, 11.0), if used > cap { theme::sig(0xf05545) } else { theme::tx() })],
             tip: Tip { title: "Bandwidth".into(), cls: format!("{used} used of {cap}"), desc: "Every autonomous unit takes some. Relays and command buildings add more.".into(), ..Default::default() },
         });
     }
@@ -1020,7 +1023,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         keep: 3,
         label: label("Score"),
         bar: None,
-        text: vec![txt(&theme::thousands(m.hud.score_shown as i64), font(W::Bold, 13.0), theme::GOLD)],
+        text: vec![txt(&theme::thousands(m.hud.score_shown as i64), font(W::Bold, 13.0), theme::gold())],
         tip: Tip { title: "Score".into(), desc: "What you destroyed, earned and captured, added up. It does not decide the match.".into(), ..Default::default() },
     });
     if let Some((s, l)) = rig {
@@ -1060,18 +1063,9 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
     let mut take = |id: &str| all.iter().position(|g| g.id == id).map(|i| all.remove(i));
     for (g, r) in [(take("power"), l.power), (take("supply"), l.supply)] {
         let Some(g) = g else { continue };
-        let text = Rect::from_min_max(r.min, pos2(r.right(), r.top() + r.height() * 0.58));
         // Slower building takes the place of the name: the name is the lesser news.
-        let (value, more) = (g.text.first(), g.text.get(2));
-        if let Some(v) = value {
-            let w = v.paint(p, pos2(r.right() - 1.0, text.center().y), Align2::RIGHT_CENTER).left() - r.left();
-            if let Some(t) = more.or(g.label.as_ref()) {
-                let t = theme::Txt { text: t.text.clone(), font: t.font.clone(), ..*t };
-                theme::fit_line(t, w - 6.0, &ctx).paint(p, pos2(r.left() + 1.0, text.center().y), Align2::LEFT_CENTER);
-            }
-        }
-        if let Some((k, c, mark)) = g.bar {
-            s.lamps(p, Rect::from_min_max(pos2(r.left() + 1.0, text.bottom()), pos2(r.right() - 1.0, r.bottom() - 2.0)), k, c, Some(mark));
+        if let (Some(name), Some(value), Some(bar)) = (g.text.get(2).or(g.label.as_ref()), g.text.first(), g.bar) {
+            s.meter(p, r, g.id, name, value, bar);
         }
         if ui.interact(r.expand(4.0), ui.scope_id().with(("gauge", g.id)), Sense::click()).hovered() {
             *tip = Some((r, g.tip));
@@ -1080,7 +1074,7 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
     let Some(g) = take("cash") else { return };
     let r = l.money;
     // What comes in, and under it what the army costs to keep.
-    let mut side: Vec<theme::Txt> = g.text.iter().skip(1).map(|t| theme::Txt { text: t.text.clone(), font: t.font.clone(), ..*t }).collect();
+    let mut side = g.text[1..].to_vec();
     let st = &m.me_player().strain;
     if st.band > 0 {
         let c = theme::sig([0xd8c060, 0xf0a040, 0xf05545][usize::from(st.band.clamp(1, 3)) - 1]);
@@ -1088,7 +1082,7 @@ fn instruments(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, s: &Skin, l:
     }
     let sw = side.iter().map(|t| t.size(&ctx).x).fold(0.0, f32::max);
     if let Some(cash) = g.text.first() {
-        let big = theme::Txt { text: cash.text.clone(), font: font(W::Bold, r.height() * 0.8), ..*cash };
+        let big = theme::Txt { font: font(W::Bold, r.height() * 0.8), ..cash.clone() };
         let big = theme::fit_line(big, r.width() - sw - 20.0, &ctx);
         let w = big.size(&ctx).x;
         let x = r.left() + (r.width() - w - if sw > 0.0 { sw + 9.0 } else { 0.0 }) / 2.0;
@@ -1129,7 +1123,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
     let mut rx = r.right() - 10.0;
     // The plate behind it all, once it is known how long it must be.
     let back = p.add(egui::Shape::Noop);
-    let dim = if rig.is_some() { skin::DIM } else { theme::DIM };
+    let dim = theme::dim();
     let menu_w = theme::tb_width(&ctx, "Menu");
     let bh = if rig.is_some() { 20.0 } else { 24.0 };
     let mr = Rect::from_min_size(pos2(rx - menu_w, cy - bh / 2.0), Vec2::new(menu_w, bh));
@@ -1137,7 +1131,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
         Some((s, _)) => {
             let resp = ui.interact(mr, ui.scope_id().with("menu"), Sense::click());
             s.frame(p, if resp.is_pointer_button_down_on() { "key_in" } else { "key" }, mr, Color32::WHITE);
-            txt("Menu", font(W::Bold, 11.0), if resp.hovered() { theme::GOLD } else { skin::TX }).upper().paint(p, mr.center(), Align2::CENTER_CENTER);
+            txt("Menu", font(W::Bold, 11.0), if resp.hovered() { theme::gold() } else { theme::tx() }).upper().paint(p, mr.center(), Align2::CENTER_CENTER);
             resp.clicked()
         }
         None => theme::tb_button(ui, mr, "Menu"),
@@ -1154,13 +1148,13 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
         s.frame(p, if resp.is_pointer_button_down_on() { "key_in" } else { "key" }, fr, Color32::WHITE);
     } else {
         p.rect_filled(fr, 0.0, hexa(0x1a2430d0));
-        theme::ring(p, fr, 0.0, 1.0, if resp.hovered() { theme::ACC } else { theme::LINE });
+        theme::ring(p, fr, 0.0, 1.0, if resp.hovered() { theme::ACC } else { theme::line() });
     }
     let ic = Rect::from_center_size(fr.center(), Vec2::new(12.0, 10.0));
     let k = if full { -3.5 } else { 3.5 };
     for (c, sx, sy) in [(ic.left_top(), 1.0, 1.0), (ic.right_top(), -1.0, 1.0), (ic.left_bottom(), 1.0, -1.0), (ic.right_bottom(), -1.0, -1.0)] {
         let c = if full { c + Vec2::new(sx * 3.5, sy * 3.0) } else { c };
-        p.add(egui::Shape::line(vec![c + Vec2::new(sx * k, 0.0), c, c + Vec2::new(0.0, sy * k)], Stroke::new(1.6, theme::TX)));
+        p.add(egui::Shape::line(vec![c + Vec2::new(sx * k, 0.0), c, c + Vec2::new(0.0, sy * k)], Stroke::new(1.6, theme::tx())));
     }
     if resp.hovered() {
         *tip = Some((fr, Tip { title: if full { "Back to a window" } else { "Full screen" }.into(), ..Default::default() }));
@@ -1169,7 +1163,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
     }
     rx = fr.left() - 16.0;
-    let ck = txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), if rig.is_some() { skin::TX } else { dim }).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
+    let ck = txt(&theme::clock(m.seconds()), font(W::Regular, 14.0), if rig.is_some() { theme::tx() } else { dim }).paint(p, pos2(rx, cy), Align2::RIGHT_CENTER);
     let mut limit = ck.left() - 24.0;
     // Strategic points meter: our bar above, the strongest enemy's below.
     let g = m.src.game();
@@ -1185,7 +1179,7 @@ fn top_bar_right(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, t
         let tt = txt(&format!("{:.0}%", pct(foe)), font(W::Semi, 11.0), theirs).paint(p, pos2(ck.left() - 18.0, cy), Align2::RIGHT_CENTER);
         let bar = Rect::from_min_size(pos2(tt.left() - 6.0 - 96.0, cy - 6.0), Vec2::new(96.0, 12.0));
         p.rect_filled(bar, 0.0, hex(0x05080b));
-        theme::ring(p, bar, 0.0, 1.0, theme::LINE);
+        theme::ring(p, bar, 0.0, 1.0, theme::line());
         p.rect_filled(Rect::from_min_size(bar.min + Vec2::new(1.0, 1.0), Vec2::new(94.0 * pct(mine) / 100.0, 5.0)), 0.0, ours);
         p.rect_filled(Rect::from_min_size(pos2(bar.left() + 1.0, bar.bottom() - 6.0), Vec2::new(94.0 * pct(foe) / 100.0, 5.0)), 0.0, theirs);
         let mt = txt(&format!("{:.0}%", pct(mine)), font(W::Semi, 11.0), ours).paint(p, pos2(bar.left() - 6.0, cy), Align2::RIGHT_CENTER);
@@ -1230,8 +1224,8 @@ fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
         let age = now.duration_since(msg.at).as_secs_f32();
         let a = if age < 5.6 { 1.0 } else { 1.0 - (age - 5.6) / 1.4 };
         let (edge, color) = match msg.kind {
-            MsgKind::Info => (acc, theme::TX),
-            MsgKind::Good => (theme::ok(), theme::TX),
+            MsgKind::Info => (acc, theme::tx()),
+            MsgKind::Good => (theme::ok(), theme::tx()),
             MsgKind::Warn => (theme::bad(), theme::WARN_TX),
         };
         let mark = match msg.kind {
@@ -1265,11 +1259,11 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     let f = *f;
     let a = (age / 0.4).min(1.0).min((HOLD - age) / 1.5).clamp(0.0, 1.0);
     let w = 640.0f32.min(screen.width() - 40.0);
-    let pitch = txt(cat::PITCH, font(W::Regular, 12.5), theme::alpha(theme::DIM, a)).width(w - 40.0).rows(2);
-    let head = txt(&format!("{}  ·  {}", cat::faction_name(f), cat::force(f)), font(W::Bold, 12.0), theme::alpha(theme::TX, a))
+    let pitch = txt(cat::PITCH, font(W::Regular, 12.5), theme::alpha(theme::dim(), a)).width(w - 40.0).rows(2);
+    let head = txt(&format!("{}  ·  {}", cat::faction_name(f), cat::force(f)), font(W::Bold, 12.0), theme::alpha(theme::tx(), a))
         .spaced(0.12)
         .upper();
-    let ans = txt(cat::answer(f), font(W::Semi, 16.0), theme::alpha(theme::TX, a)).width(w - 40.0).rows(3);
+    let ans = txt(cat::answer(f), font(W::Semi, 16.0), theme::alpha(theme::tx(), a)).width(w - 40.0).rows(3);
     let (ps, hs, as_) = (pitch.size(p.ctx()), head.size(p.ctx()), ans.size(p.ctx()));
     let h = 16.0 + ps.y + 10.0 + hs.y + 6.0 + as_.y + 16.0;
     let r = Rect::from_center_size(pos2(screen.center().x, screen.top() + 150.0 + h / 2.0), Vec2::new(w, h));
@@ -1303,7 +1297,7 @@ fn announcer(p: &egui::Painter, m: &mut Match, screen: Rect) {
             "con" => (hex(0x7cf0a6), 20.0),
             "bad" => (hex(0xff8a7a), 30.0),
             "hero" => (hex(0xffe27a), 24.0),
-            _ => (theme::GOLD, 30.0),
+            _ => (theme::gold(), 30.0),
         };
         if matches!(*cls, "medal" | "con" | "hero" | "bad") {
             let band = Rect::from_center_size(pos2(screen.center().x, y + 24.0), Vec2::new(620.0, 58.0));
@@ -1333,7 +1327,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
     let h = rig.map_or(34.0, |(_, l)| l.keys.height());
     let y = rig.map_or(screen.bottom() - side - h - 5.0, |(_, l)| l.keys.top());
     let start = rig.map_or(screen.left(), |(_, l)| l.keys.left());
-    let (tx, dim) = if rig.is_some() { (skin::TX, skin::DIM) } else { (theme::TX, theme::DIM) };
+    let (tx, dim) = (theme::tx(), theme::dim());
     let g = m.src.game();
     let mine = |e: &&Entity| e.owner == m.me && e.kind == EntityKind::Unit && e.inside.is_none();
     let builders = g.entities.values().filter(mine).filter(|e| cat::role_of(e) == "builder" && matches!(e.order, faultline_core::Order::Idle)).count();
@@ -1358,14 +1352,14 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         if let Some((s, _)) = rig {
             s.frame(p, if down { "key_in" } else { "key" }, r, Color32::WHITE);
             if hov || waiting {
-                theme::ring(p, r.shrink(1.0), 3.0, 1.0, if hov { acc } else { theme::GOLD });
+                theme::ring(p, r.shrink(1.0), 3.0, 1.0, if hov { acc } else { theme::gold() });
             }
         } else {
             p.rect_filled(r, 5.0, if hov { hexa(0x1f2c39f2) } else { hexa(0x10161dea) });
-            theme::ring(p, r, 5.0, 1.0, if hov { acc } else if waiting { theme::GOLD } else { theme::LINE });
+            theme::ring(p, r, 5.0, 1.0, if hov { acc } else if waiting { theme::gold() } else { theme::line() });
         }
         let r = if down { r.translate(Vec2::new(0.0, 1.0)) } else { r };
-        let c = if waiting { theme::GOLD } else if none { dim } else { tx };
+        let c = if waiting { theme::gold() } else if none { dim } else { tx };
         let name = if waiting { format!("{label} {builders}") } else { label.to_owned() };
         let key = keys::cap(action).unwrap_or_default();
         let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.35 } else { 11.0 } };
@@ -1417,7 +1411,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
             }
         } else {
             p.rect_filled(r, 5.0, hexa(0x10161dea));
-            theme::ring(p, r, 5.0, 1.0, if resp.hovered() { acc } else { theme::LINE });
+            theme::ring(p, r, 5.0, 1.0, if resp.hovered() { acc } else { theme::line() });
         }
         let kr = Rect::from_min_size(pos2(r.left() + 6.0, r.center().y - 7.0), Vec2::new(kw, 14.0));
         p.rect_filled(kr, 3.0, if rig.is_some() { hex(0x141613) } else { hex(0x2a3542) });
@@ -2363,7 +2357,7 @@ fn panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, r: Rect, id: &str,
     let g = Rect::from_min_max(r.min, pos2(r.right(), r.bottom() + 10.0));
     theme::shadow(p, g, 8.0, -3.0, 18.0, hexa(0x000000a0));
     theme::vgrad(p, g, 8.0, &[(0.0, hexa(0x1a2430f2)), (0.45, hexa(0x0c1118f8)), (1.0, hexa(0x080c11fa))]);
-    theme::ring(p, g, 8.0, 1.0, theme::LINE);
+    theme::ring(p, g, 8.0, 1.0, theme::line());
     let l = Rect::from_min_size(r.min + Vec2::new(8.0, 0.0), Vec2::new(r.width() - 16.0, 2.0));
     theme::hgrad(p, l, &[(0.0, Color32::TRANSPARENT), (0.2, theme::alpha(acc, 0.8)), (0.8, theme::alpha(acc, 0.8)), (1.0, Color32::TRANSPARENT)]);
 }
@@ -2460,7 +2454,7 @@ fn hints(p: &egui::Painter, m: &Match, left: f32, right: f32, bottom: f32) {
     let made: Vec<(theme::Txt, theme::Txt, f32)> = list
         .iter()
         .map(|(k, t)| {
-            let (kt, tt) = (txt(k, font(W::Mono, 10.5), theme::GOLD), txt(t, font(W::Semi, 11.5), theme::TX));
+            let (kt, tt) = (txt(k, font(W::Mono, 10.5), theme::gold()), txt(t, font(W::Semi, 11.5), theme::tx()));
             let w = kt.size(&ctx).x + 12.0 + 5.0 + tt.size(&ctx).x;
             (kt, tt, w)
         })
@@ -2485,7 +2479,7 @@ fn hints(p: &egui::Painter, m: &Match, left: f32, right: f32, bottom: f32) {
             let (kt, tt, w) = &made[i];
             let kr = Rect::from_min_size(pos2(x, y + 2.0), Vec2::new(kt.size(&ctx).x + 12.0, 16.0));
             p.rect_filled(kr, 3.0, hex(0x05080b));
-            theme::ring(p, kr, 3.0, 1.0, theme::LINE);
+            theme::ring(p, kr, 3.0, 1.0, theme::line());
             kt.paint(p, kr.center(), Align2::CENTER_CENTER);
             tt.paint(p, pos2(kr.right() + 5.0, kr.center().y), Align2::LEFT_CENTER);
             x += w + 14.0;
@@ -2795,14 +2789,14 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             pie(p, r, rad, b.progress, Color32::TRANSPARENT, hexa(0x000000a0));
         }
         // Name with a dark fade under it.
-        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else if b.own { theme::GOLD } else { hex(0xeef3f7) }, r.width() - 4.0, ctx);
+        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else if b.own { theme::gold() } else { hex(0xeef3f7) }, r.width() - 4.0, ctx);
         let ns = nt.size(ctx);
         let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 15.0), r.max);
         theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);
         let clip = p.with_clip_rect(r);
         theme::paint_shadowed(&clip, &nt, pos2(r.center().x, r.bottom() - 3.0), Align2::CENTER_BOTTOM);
         if let Some(c) = b.cost {
-            let ct = theme::fit_line(txt(&price(c), font(W::Bold, 10.0), if poor { theme::bad() } else { theme::GOLD }), r.width() - if b.key.is_some() { 32.0 } else { 16.0 }, ctx);
+            let ct = theme::fit_line(txt(&price(c), font(W::Bold, 10.0), if poor { theme::bad() } else { theme::gold() }), r.width() - if b.key.is_some() { 32.0 } else { 16.0 }, ctx);
             let cs = ct.size(ctx);
             let cr = Rect::from_min_size(pos2(r.right() - 3.0 - cs.x - 8.0, r.top() + 3.0), Vec2::new(cs.x + 8.0, 15.0));
             p.rect_filled(cr, 4.0, hexa(0x000000c0));
@@ -2816,11 +2810,11 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             let qt = txt(&format!("×{}", b.queued), font(W::Heavy, 11.0), hex(0x1a1204));
             let qs = qt.size(ctx) + Vec2::new(8.0, 1.0);
             let qr = Rect::from_min_size(r.min + Vec2::new(3.0, 19.0), qs);
-            p.rect_filled(qr, 4.0, theme::GOLD);
+            p.rect_filled(qr, 4.0, theme::gold());
             qt.paint(p, qr.center(), Align2::CENTER_CENTER);
             let pr = Rect::from_min_size(pos2(r.left(), r.bottom() - 3.0), Vec2::new(r.width() * b.progress, 3.0));
-            theme::glow(p, pr, 0.0, 8.0, theme::alpha(theme::GOLD, 0.6));
-            p.rect_filled(pr, 0.0, theme::GOLD);
+            theme::glow(p, pr, 0.0, 8.0, theme::alpha(theme::gold(), 0.6));
+            p.rect_filled(pr, 0.0, theme::gold());
         }
     } else {
         let (a, bcol, c) = if b.on {
@@ -2834,16 +2828,16 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             let col = if d < 0.55 { theme::mix(a, bcol, d / 0.55) } else { theme::mix(bcol, c, (d - 0.55) / 0.45) };
             theme::mix(col, Color32::BLACK, 1.0 - dim)
         });
-        let lt = theme::caption(&b.label, W::Bold, 9.0, if b.off { hex(0x8a96a2) } else if b.on { theme::GOLD } else { hex(0xeef3f7) }, r.width() - 5.0, ctx);
+        let lt = theme::caption(&b.label, W::Bold, 9.0, if b.off { hex(0x8a96a2) } else if b.on { theme::gold() } else { hex(0xeef3f7) }, r.width() - 5.0, ctx);
         let ls = lt.size(ctx);
-        let st = b.sub.as_ref().map(|s| txt(s, font(W::Bold, 9.5), if poor { theme::bad() } else { theme::GOLD }));
+        let st = b.sub.as_ref().map(|s| txt(s, font(W::Bold, 9.5), if poor { theme::bad() } else { theme::gold() }));
         let ss = st.as_ref().map_or(Vec2::ZERO, |t| t.size(ctx));
         // A three-line name takes its room from the icon.
         let ic_size = sz_icon(r).min(r.height() - ls.y - ss.y - 10.0).max(12.0);
         let total = ic_size + 2.0 + ls.y + if st.is_some() { 2.0 + ss.y } else { 0.0 };
         let mut y = r.center().y - total / 2.0;
         let icol = if b.on {
-            theme::GOLD
+            theme::gold()
         } else if hov {
             Color32::WHITE
         } else {
@@ -2869,7 +2863,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
     theme::vgrad(p, gloss, rad, &[(0.0, hexa(0xffffff22)), (0.6, hexa(0xffffff05)), (1.0, hexa(0xffffff00))]);
     p.line_segment([r.left_top() + Vec2::new(rad, 1.0), r.right_top() + Vec2::new(-rad, 1.0)], Stroke::new(1.0, hexa(0xffffff33)));
     if b.on {
-        theme::ring(p, r, rad, 1.0, theme::GOLD);
+        theme::ring(p, r, rad, 1.0, theme::gold());
         theme::outline(p, r, rad, 2.0, hexa(0xffd040b0));
         theme::glow(p, r, rad, 18.0, hexa(0xffd04060));
     } else if hov {
@@ -2981,7 +2975,7 @@ fn draw_power(
     } else if !ready {
         pie(p, r, rad, frac, hexa(0x000000a8), hexa(0x00000020));
     }
-    let nc = if ready && !armed { theme::GOLD } else if locked { hex(0x9aa7b4) } else { Color32::WHITE };
+    let nc = if ready && !armed { theme::gold() } else if locked { hex(0x9aa7b4) } else { Color32::WHITE };
     let nt = theme::caption(name, W::Semi, 9.5, nc, r.width() - 5.0, ctx);
     let ns = nt.size(ctx);
     let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 12.0), r.max);
@@ -3022,8 +3016,8 @@ fn draw_power(
     theme::outline(p, r, rad, 1.0, Color32::BLACK);
     if let Some(t) = fresh {
         let k = 1.0 - t / 1.2;
-        theme::outline(p, r, rad, 2.0, theme::alpha(theme::GOLD, k));
-        theme::glow(p, r, rad, 26.0, theme::alpha(theme::GOLD, k * 0.8));
+        theme::outline(p, r, rad, 2.0, theme::alpha(theme::gold(), k));
+        theme::glow(p, r, rad, 26.0, theme::alpha(theme::gold(), k * 0.8));
     }
     if armed {
         // Running gold border.
@@ -3033,7 +3027,7 @@ fn draw_power(
         let n = path.len();
         let start = (a0 * n as f32) as usize;
         let seg: Vec<Pos2> = (0..n / 3).map(|k| path[(start + k) % n]).collect();
-        p.add(egui::Shape::line(seg, Stroke::new(2.0, theme::GOLD)));
+        p.add(egui::Shape::line(seg, Stroke::new(2.0, theme::gold())));
         ctx.request_repaint();
     }
     if let Some(k) = u8::try_from(i).ok().filter(|i| *i < 9).and_then(|i| keys::cap(Action::Power(i))) {
@@ -3057,7 +3051,7 @@ fn sell_value(o: &Entity) -> i32 {
 fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r: Rect, sz: theme::Sizes, acc: Color32, metal: Option<&Skin>) -> Option<(Rect, Tip)> {
     let ctx = ui.ctx().clone();
     let inner = if metal.is_some() { r.shrink(3.0) } else { Rect::from_min_max(r.min + Vec2::new(12.0, 8.0), r.max - Vec2::new(12.0, 8.0)) };
-    let (tx, dim, line) = if metal.is_some() { (skin::TX, skin::DIM, skin::LINE) } else { (theme::TX, theme::DIM, theme::LINE) };
+    let (tx, dim) = (theme::tx(), theme::dim());
     let g = m.src.game();
     let es: Vec<&Entity> = m.sel.iter().filter_map(|id| g.entities.get(id)).collect();
     let one = if es.len() == 1 { Some(es[0]) } else { None };
@@ -3069,7 +3063,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         let wide = if metal.is_some() { inner.height() * 1.18 } else { side };
         let pr = Rect::from_min_size(inner.min, Vec2::new(wide, side));
         if metal.is_none() {
-            theme::outline(p, pr, 8.0, 2.0, theme::LINE);
+            theme::outline(p, pr, 8.0, 2.0, theme::line());
             theme::outline(p, pr, 8.0, 1.0, Color32::BLACK);
         }
         theme::radial(p, pr, 8.0, Vec2::new(0.5, 0.4), hex(0x1c2733), hex(0x06090d), side * 0.7);
@@ -3115,7 +3109,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             }
         } else {
             p.rect_filled(r, 5.0, if asked { hexa(0x8a2018f0) } else if resp.hovered() { hexa(0x2a3a4af4) } else { hexa(0x10161de0) });
-            theme::ring(p, r, 5.0, 1.0, if asked || resp.hovered() { theme::bad() } else { theme::LINE });
+            theme::ring(p, r, 5.0, 1.0, if asked || resp.hovered() { theme::bad() } else { theme::line() });
         }
         theme::fit_line(txt(&label, font(W::Bold, 11.0), tx), r.width() - 8.0, &ctx).paint(p, r.center(), Align2::CENTER_CENTER);
         let tip = resp.hovered().then(|| {
@@ -3195,7 +3189,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
     let hh = if metal.is_some() { 8.0 } else if one.is_some() { 13.0 } else { 6.0 };
     let hr = Rect::from_min_size(pos2(data.left(), y), Vec2::new(data.width(), hh));
     if let Some(s) = metal {
-        s.lamps(p, hr, k, theme::hp_col(k), None);
+        s.bar(p, hr, k, theme::hp_col(k), None);
         theme::hp_notches(p, hr);
     } else {
         p.rect_filled(hr, hh / 2.0, hex(0x04070a));
@@ -3223,7 +3217,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 let beside = hr.right() + 10.0 + sz.x + 16.0 < data.right();
                 let at = if beside { pos2(hr.right() + 10.0, hr.center().y - (sz.y + 6.0) / 2.0) } else { pos2(data.left(), hr.bottom() + 4.0) };
                 let chip = Rect::from_min_size(at, Vec2::new(sz.x + 16.0, sz.y + 6.0));
-                p.rect_filled(chip, chip.height() / 2.0, theme::GOLD);
+                p.rect_filled(chip, chip.height() / 2.0, theme::gold());
                 tt.paint(p, chip.center(), Align2::CENTER_CENTER);
                 if !beside {
                     y = chip.bottom();
@@ -3257,8 +3251,8 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(cr.width() * k, 3.0)), 0.0, theme::hp_col(k));
                     let nb = Rect::from_min_max(pos2(cr.left(), cr.bottom() - 11.0), cr.max);
                     p.rect_filled(nb, 0.0, hexa(0x000000aa));
-                    txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::TX).width(44.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
-                    theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::LINE });
+                    txt(ud.map_or("", |d| cat::s(d, "name")), font(W::Regular, 8.5), theme::tx()).width(44.0).paint(p, pos2(cr.left() + 3.0, cr.bottom()), Align2::LEFT_BOTTOM);
+                    theme::outline(p, cr, 5.0, 2.0, if resp.hovered() { acc } else { theme::line() });
                     if resp.clicked() {
                         out = Some(uid);
                     }
@@ -3323,7 +3317,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             let cr = Rect::from_min_size(pos2(cx, y), Vec2::new(w, 17.0));
             if metal.is_some() {
                 p.rect_filled(cr, 1.0, hex(0x0c0f0c));
-                p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(2.0, cr.height())), 0.0, line);
+                p.rect_filled(Rect::from_min_size(cr.min, Vec2::new(2.0, cr.height())), 0.0, theme::line());
             } else {
                 p.rect_filled(cr, 10.0, hex(0x0d151e));
                 theme::ring(p, cr, 10.0, 1.0, hex(0x223040));
@@ -3349,7 +3343,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 };
                 if qx + qw > data.right() + 2.0 {
                     let more = o.production.len() - i;
-                    txt(&format!("+{more}"), font(W::Bold, 13.0), theme::TX).paint(p, pos2(qx + 2.0, y + 19.0), Align2::LEFT_CENTER);
+                    txt(&format!("+{more}"), font(W::Bold, 13.0), theme::tx()).paint(p, pos2(qx + 2.0, y + 19.0), Align2::LEFT_CENTER);
                     break;
                 }
                 let qr = Rect::from_min_size(pos2(qx, y), Vec2::new(qw, qh));
@@ -3359,14 +3353,14 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     theme::cover(p, qr, 5.0, &tex, Color32::WHITE);
                 }
                 if metal.is_none() {
-                    theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else if i == 0 { hex(0xa8903c) } else { theme::LINE });
+                    theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else if i == 0 { hex(0xa8903c) } else { theme::line() });
                     theme::outline(p, qr, 5.0, 1.0, Color32::BLACK);
                 }
                 if i == 0 {
                     let k = 1.0 - it.ticks_remaining as f32 / it.ticks_total.max(1) as f32;
                     let foot = Rect::from_min_max(pos2(qr.left(), qr.bottom() - 19.0), qr.max);
                     p.rect_filled(foot, 0.0, hexa(0x000000b0));
-                    p.rect_filled(Rect::from_min_size(pos2(qr.left(), qr.bottom() - 3.0), Vec2::new(qw * k, 3.0)), 0.0, theme::GOLD);
+                    p.rect_filled(Rect::from_min_size(pos2(qr.left(), qr.bottom() - 3.0), Vec2::new(qw * k, 3.0)), 0.0, theme::gold());
                     let left = it.ticks_remaining.div_ceil(faultline_core::TICKS_PER_SECOND as u32);
                     txt(&theme::clock(f64::from(left)), font(W::Bold, 12.0), Color32::WHITE).paint(p, pos2(qr.center().x, qr.bottom() - 11.0), Align2::CENTER_CENTER);
                 }
@@ -3424,10 +3418,10 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
             if tw > 70.0 {
                 let foot = Rect::from_min_max(pos2(qr.left(), qr.bottom() - 16.0), qr.max);
                 p.rect_filled(foot, 0.0, hexa(0x000000b8));
-                theme::fit_line(txt(d.map_or("", |d| cat::s(d, "name")), font(W::Semi, 9.5), theme::TX), tw - 6.0, &ctx).paint(p, foot.center(), Align2::CENTER_CENTER);
+                theme::fit_line(txt(d.map_or("", |d| cat::s(d, "name")), font(W::Semi, 9.5), theme::tx()), tw - 6.0, &ctx).paint(p, foot.center(), Align2::CENTER_CENTER);
             }
             p.rect_filled(Rect::from_min_size(qr.min, Vec2::new(tw * k, 3.0)), 0.0, theme::hp_col(k));
-            let nt = txt(&list.len().to_string(), font(W::Bold, 11.0), theme::TX);
+            let nt = txt(&list.len().to_string(), font(W::Bold, 11.0), theme::tx());
             let ns = nt.size(&ctx);
             let br = Rect::from_min_size(pos2(qr.right() - 2.0 - ns.x.max(8.0) - 8.0, qr.top() + 5.0), Vec2::new(ns.x.max(8.0) + 8.0, 14.0));
             p.rect_filled(br, 7.0, hexa(0x000000cc));
@@ -3440,7 +3434,7 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                     }
                 }
                 None => {
-                    theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else { theme::LINE });
+                    theme::outline(p, qr, 5.0, 2.0, if resp.hovered() { acc } else { theme::line() });
                 }
             }
             if resp.hovered() {
@@ -3468,7 +3462,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
     let round = if rig.is_some() { 2 } else { 6 };
     if rig.is_none() {
         theme::shadow(p, r, 6.0, 4.0, 12.0, hexa(0x00000088));
-        theme::outline(p, r, 6.0, 2.0, theme::LINE);
+        theme::outline(p, r, 6.0, 2.0, theme::line());
         theme::outline(p, r, 6.0, 1.0, Color32::BLACK);
     }
     p.rect_filled(r, f32::from(round), Color32::BLACK);
@@ -3525,7 +3519,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
     let k = side / (2.0 * half / 1000.0);
     for pile in &g.piles {
         if pile.amount > 0 && (!fog || g.sees_point(team, pile.x, pile.z)) {
-            p.rect_filled(Rect::from_center_size(to(pile.x, pile.z), Vec2::splat(5.0)), 0.0, theme::GOLD);
+            p.rect_filled(Rect::from_center_size(to(pile.x, pile.z), Vec2::splat(5.0)), 0.0, theme::gold());
         }
     }
     for e in g.entities.values() {
@@ -3586,7 +3580,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let rr = 5.0 + pulse;
         let dia = |r: f32| vec![pos2(c.x, c.y - r), pos2(c.x + r, c.y), pos2(c.x, c.y + r), pos2(c.x - r, c.y)];
         p.add(egui::Shape::convex_polygon(dia(rr + 1.5), Color32::BLACK, Stroke::NONE));
-        p.add(egui::Shape::convex_polygon(dia(rr), theme::GOLD, Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(dia(rr), theme::gold(), Stroke::NONE));
     }
     ctx.request_repaint();
     let now = Instant::now();
@@ -3596,7 +3590,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
         let c = to((ping.x * 1000.0) as i32, (ping.z * 1000.0) as i32);
         p.circle_stroke(c, 6.0 + u * 26.0, Stroke::new(3.0, theme::alpha(ping.color, 1.0 - u)));
         if theme::shapes() {
-            theme::paint_shadowed(p, &txt(if ping.color == theme::GOLD { "+" } else { "!" }, font(W::Black, 16.0), Color32::WHITE), c, Align2::CENTER_CENTER);
+            theme::paint_shadowed(p, &txt(if ping.color == theme::gold() { "+" } else { "!" }, font(W::Black, 16.0), Color32::WHITE), c, Align2::CENTER_CENTER);
         }
     }
     // View box: the four corners of the playfield.
@@ -3646,7 +3640,7 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
 fn tooltip(p: &egui::Painter, ctx: &egui::Context, anchor: Rect, t: &Tip, screen: Rect, sz: theme::Sizes, acc: Color32, rig: Rig) {
     let w = 320.0;
     let inner = w - 26.0;
-    let (tx, dim) = if rig.is_some() { (skin::TX, skin::DIM) } else { (theme::TX, theme::DIM) };
+    let (tx, dim) = (theme::tx(), theme::dim());
     let title = txt(&t.title, font(W::Bold, 15.0), tx).width(inner - 60.0);
     let cls = txt(&t.cls, font(W::Regular, 10.5), acc).spaced(0.1).upper().width(inner).rows(2);
     let desc = txt(&t.desc, font(W::Regular, 13.0), dim).width(inner).rows(12);
@@ -3681,20 +3675,20 @@ fn tooltip(p: &egui::Painter, ctx: &egui::Context, anchor: Rect, t: &Tip, screen
         Rect::from_min_max(pos2(left, bottom - h), pos2(left + w, bottom))
     };
     theme::shadow(p, r, if rig.is_some() { 3.0 } else { 8.0 }, 12.0, 32.0, hexa(0x000000cc));
-    if rig.is_some() {
-        p.rect_filled(r, 3.0, hexa(0x12160ff8));
-        theme::ring(p, r, 3.0, 1.5, hex(0x8c8a78));
+    if let Some((s, _)) = rig {
+        p.rect_filled(r, 3.0, theme::alpha(theme::mix(s.style.glass, Color32::WHITE, 0.035), 0.97));
+        theme::ring(p, r, 3.0, 1.5, theme::mix(theme::line(), theme::dim(), 0.45));
         theme::outline(p, r, 3.0, 1.0, Color32::BLACK);
         p.rect_filled(Rect::from_min_size(r.min + Vec2::splat(1.5), Vec2::new(r.width() - 3.0, 2.5)), 0.0, acc);
     } else {
         theme::vgrad(p, r, 8.0, &[(0.0, hexa(0x141e28f7)), (1.0, hexa(0x0a0f15f7))]);
-        theme::ring(p, r, 8.0, 1.0, theme::LINE);
+        theme::ring(p, r, 8.0, 1.0, theme::line());
         p.rect_filled(Rect::from_min_max(r.min + Vec2::new(4.0, 0.0), pos2(r.right() - 4.0, r.top() + 2.0)), 0.0, acc);
     }
     let mut y = r.top() + 10.0;
     let tr = title.paint(p, pos2(r.left() + 13.0, y), Align2::LEFT_TOP);
     if let Some(c) = t.cost {
-        txt(&format!("${}", theme::thousands(c as i64)), font(W::Bold, 13.0), theme::GOLD).paint(p, pos2(r.right() - 13.0, y + 2.0), Align2::RIGHT_TOP);
+        txt(&format!("${}", theme::thousands(c as i64)), font(W::Bold, 13.0), theme::gold()).paint(p, pos2(r.right() - 13.0, y + 2.0), Align2::RIGHT_TOP);
     }
     y = tr.bottom() + 2.0;
     if !t.cls.is_empty() {

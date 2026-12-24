@@ -1,54 +1,178 @@
-//! A match screen built as a piece of hardware. A nation that has one (so far
-//! the United States) gets its console in place of the plain panels, unless
-//! Options says otherwise. The metalwork is drawn by `tools/skins` at twice
-//! the size of the interface and fitted once to the pixels of the screen, so
-//! it stays sharp at any size; everything that changes is drawn over it.
+//! A match screen built as a piece of hardware. A nation that has one gets its
+//! console in place of the plain panels, unless Options says otherwise. The
+//! metalwork is drawn by `tools/skins` at twice the size of the interface and
+//! fitted once to the pixels of the screen, so it stays sharp at any size;
+//! everything that changes is drawn over it.
 
 use crate::hud::Btn;
 use crate::keys::{self, Action};
-use crate::theme::{self, font, hex, hexa, txt, W};
+use crate::theme::{self, font, hex, hexa, txt, Txt, W};
 use crate::{art::Art, Match};
 use eframe::egui::{self, pos2, Align2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
-
-pub const TX: Color32 = hex(0xf1eddf);
-pub const DIM: Color32 = hex(0xc0bba6);
-pub const LINE: Color32 = hex(0x5e5f54);
 
 /// Pixels per point the parts are drawn at.
 const DRAWN: f32 = 2.0;
 
-/// One nation's console: the colours of all its parts, what they cover, and
-/// where each part is on the sheet.
-struct Kit {
-    faction: &'static str,
-    rgb: &'static [u8],
-    cover: &'static [u8],
-    parts: &'static str,
+/// One nation's console: the colours of all its parts, what they cover, where
+/// each part is on the sheet, and what it measures otherwise than the first.
+#[derive(Clone)]
+pub struct Kit {
+    name: &'static str,
+    rgb: Cow<'static, [u8]>,
+    cover: Cow<'static, [u8]>,
+    parts: Cow<'static, str>,
+    style: Cow<'static, str>,
 }
-static KITS: &[Kit] = &[Kit {
-    faction: "coalition",
-    rgb: include_bytes!("../assets/skins/us.jpg"),
-    cover: include_bytes!("../assets/skins/us.a.gz"),
-    parts: include_str!("../assets/skins/us.txt"),
-}];
+mod kits {
+    use super::{Cow, Kit};
+    include!(concat!(env!("OUT_DIR"), "/kits.rs"));
+}
+/// The console of each faction, by the name of its files.
+const NATIONS: [(&str, &str); 6] = [("coalition", "us"), ("uk", "uk"), ("meridian", "china"), ("russia", "russia"), ("korea", "korea"), ("ashfall", "ashfall")];
 
-// Measures of the parts, in points at full size, as in tools/skins/us.py.
-const LIP: f32 = 14.0;
+impl Kit {
+    fn named(name: &'static str) -> Option<Cow<'static, Kit>> {
+        // For the painters: the files of a folder, without a new build.
+        if let Some(dir) = std::env::var_os("FL_SKINS") {
+            let dir = std::path::Path::new(&dir).join(name);
+            let raw = |ext: &str| std::fs::read(dir.join(format!("{name}.{ext}"))).ok();
+            let text = |ext: &str| String::from_utf8(raw(ext)?).ok();
+            if let (Some(rgb), Some(cover), Some(parts)) = (raw("jpg"), raw("a.gz"), text("txt")) {
+                return Some(Cow::Owned(Kit { name, rgb: rgb.into(), cover: cover.into(), parts: parts.into(), style: text("style").unwrap_or_default().into() }));
+            }
+        }
+        kits::KITS.iter().find(|k| k.name == name).map(Cow::Borrowed)
+    }
+}
+
+/// Factions that still have the plain screen only.
+pub fn plain() -> impl Iterator<Item = &'static str> {
+    NATIONS.iter().filter(|n| !kits::KITS.iter().any(|k| k.name == n.1)).map(|n| n.0)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Meter {
+    Lamps,
+    Needle,
+    Bulbs,
+    Strip,
+}
+
+/// What a nation may have in its own way: sizes of the parts, where their
+/// displays are (left, top, right, bottom), and colours. `tools/skins/kit.py`
+/// has the same table and writes down what differs.
+pub struct Style {
+    map: Vec2,
+    map_glass: [f32; 4],
+    map_keys: [f32; 4],
+    card: Vec2,
+    card_glass: [f32; 4],
+    /// Room over the deck for what stands on its edge.
+    lip: f32,
+    /// The tray: in from the left, down from the deck's top, in from the right, its foot.
+    well: [f32; 4],
+    pod: Vec2,
+    pod_sink: f32,
+    pod_at: f32,
+    pod_power: [f32; 4],
+    pod_money: [f32; 4],
+    pod_supply: [f32; 4],
+    meter: Meter,
+    scan: bool,
+    pub look: theme::Look,
+    pub name: Color32,
+    /// The dark behind text.
+    pub glass: Color32,
+}
+
+impl Style {
+    fn read(text: &str) -> Self {
+        let mut s = Self {
+            map: Vec2::new(258.0, 282.0),
+            map_glass: [17.0, 60.0, 229.0, 272.0],
+            map_keys: [8.0, 16.0, 219.0, 44.0],
+            card: Vec2::new(466.0, 176.0),
+            card_glass: [35.0, 34.0, 450.0, 165.0],
+            lip: 14.0,
+            well: [19.0, 25.0, 19.0, 152.0],
+            pod: Vec2::new(640.0, 64.0),
+            pod_sink: 18.0,
+            pod_at: 0.5,
+            pod_power: [31.0, 22.0, 192.0, 48.0],
+            pod_money: [220.0, 18.5, 420.0, 48.5],
+            pod_supply: [448.0, 22.0, 609.0, 48.0],
+            meter: Meter::Lamps,
+            scan: true,
+            look: theme::Look {
+                tx: hex(0xf1eddf),
+                dim: hex(0xc0bba6),
+                line: hex(0x5e5f54),
+                gold: hex(0xffcd48),
+                good: hex(0x60de80),
+                warn: hex(0xe6be54),
+                bad: hex(0xf05a48),
+            },
+            name: hex(0x7eb2f0),
+            glass: hex(0x0b0f0c),
+        };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once(' ') else { continue };
+            let n: Vec<f32> = value.split(' ').filter_map(|v| v.parse().ok()).collect();
+            let one = |to: &mut f32| *to = n.first().copied().unwrap_or(*to);
+            let two = |to: &mut Vec2| *to = if let &[x, y] = &n[..] { Vec2::new(x, y) } else { *to };
+            let four = |to: &mut [f32; 4]| *to = n[..].try_into().unwrap_or(*to);
+            let colour = |to: &mut Color32| *to = u32::from_str_radix(value.trim(), 16).map_or(*to, hex);
+            match key {
+                "map_size" => two(&mut s.map),
+                "map_glass" => four(&mut s.map_glass),
+                "map_keys" => four(&mut s.map_keys),
+                "card_size" => two(&mut s.card),
+                "card_glass" => four(&mut s.card_glass),
+                "lip" => one(&mut s.lip),
+                "well" => four(&mut s.well),
+                "pod_size" => two(&mut s.pod),
+                "pod_sink" => one(&mut s.pod_sink),
+                "pod_at" => one(&mut s.pod_at),
+                "pod_power" => four(&mut s.pod_power),
+                "pod_money" => four(&mut s.pod_money),
+                "pod_supply" => four(&mut s.pod_supply),
+                "meter" => {
+                    s.meter = match value.trim() {
+                        "needle" => Meter::Needle,
+                        "bulbs" => Meter::Bulbs,
+                        "strip" => Meter::Strip,
+                        _ => Meter::Lamps,
+                    }
+                }
+                "scan" => s.scan = value.trim() != "0",
+                "text" => colour(&mut s.look.tx),
+                "dim" => colour(&mut s.look.dim),
+                "line" => colour(&mut s.look.line),
+                "gold" => colour(&mut s.look.gold),
+                "good" => colour(&mut s.look.good),
+                "warn" => colour(&mut s.look.warn),
+                "bad" => colour(&mut s.look.bad),
+                "name" => colour(&mut s.name),
+                "glass" => colour(&mut s.glass),
+                _ => {}
+            }
+        }
+        s
+    }
+}
+
+// Measures that are the same everywhere, in points at full size.
 const DECK: f32 = 160.0;
 /// What stays in sight of the deck when it is folded away.
 const RAIL: f32 = 20.0;
-const MAP: Vec2 = Vec2::new(258.0, 282.0);
-const CARD: Vec2 = Vec2::new(466.0, 176.0);
-const POD: Vec2 = Vec2::new(640.0, 64.0);
 const MOUNT: Vec2 = Vec2::new(112.0, 62.0);
 const TILE: Vec2 = Vec2::new(94.0, 58.0);
 const GAP: f32 = 4.0;
 /// The deck is never longer than this, however wide the screen.
 const LONGEST: f32 = 1340.0;
-/// How far the tray and the card go down to be out of the way.
-const AWAY: Vec2 = Vec2::new(DECK - RAIL, CARD.y - 6.0 - RAIL);
 
 struct Part {
     tex: egui::TextureHandle,
@@ -56,11 +180,12 @@ struct Part {
 }
 
 pub struct Skin {
-    faction: &'static str,
+    kit: &'static str,
+    pub style: Style,
     /// Size of the console: 1 is the size it is drawn for.
     pub k: f32,
     ppp: f32,
-    parts: HashMap<&'static str, Part>,
+    parts: HashMap<String, Part>,
     scan: egui::TextureHandle,
 }
 
@@ -101,22 +226,22 @@ pub fn current(ctx: &egui::Context, m: &mut Match) -> Option<Arc<Skin>> {
         return None;
     }
     let faction = m.me_player().faction.key();
-    let kit = KITS.iter().find(|k| k.faction == faction)?;
+    let kit = NATIONS.iter().find(|n| n.0 == faction)?.1;
     let ppp = ctx.pixels_per_point();
     let k = ((0.5 + ctx.content_rect().width() / 1920.0 * 0.45) * 20.0).round() / 20.0;
     let k = k.clamp(0.75, 1.0);
-    if m.hud.skin.as_ref().is_none_or(|s| s.faction != kit.faction || s.k != k || (s.ppp - ppp).abs() > 0.001) {
-        m.hud.skin = kit.fit(ctx, k, ppp).map(Arc::new);
+    if m.hud.skin.as_ref().is_none_or(|s| s.kit != kit || s.k != k || (s.ppp - ppp).abs() > 0.001) {
+        m.hud.skin = Kit::named(kit).and_then(|f| f.fit(ctx, k, ppp)).map(Arc::new);
     }
     m.hud.skin.clone()
 }
 
 impl Kit {
     fn fit(&self, ctx: &egui::Context, k: f32, ppp: f32) -> Option<Skin> {
-        let sheet = image::load_from_memory_with_format(self.rgb, image::ImageFormat::Jpeg).ok()?.to_rgb8();
+        let sheet = image::load_from_memory_with_format(&self.rgb, image::ImageFormat::Jpeg).ok()?.to_rgb8();
         let (w, h) = sheet.dimensions();
         let mut cover = Vec::with_capacity((w * h) as usize);
-        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(self.cover), &mut cover).ok()?;
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&self.cover[..]), &mut cover).ok()?;
         if cover.len() != (w * h) as usize {
             return None;
         }
@@ -127,7 +252,7 @@ impl Kit {
                 *b = v;
             }
         }
-        let mut parts = HashMap::new();
+        let mut parts: HashMap<String, Part> = HashMap::new();
         for line in self.parts.lines() {
             let mut f = line.split(' ');
             let name = f.next()?;
@@ -144,7 +269,7 @@ impl Kit {
             let fitted = if (nw, nh) == (pw, ph) { cut } else { image::imageops::resize(&cut, nw, nh, image::imageops::FilterType::CatmullRom) };
             let img = egui::ColorImage::from_rgba_premultiplied([nw as usize, nh as usize], fitted.as_raw());
             let tex = ctx.load_texture(format!("skin:{name}"), img, egui::TextureOptions::LINEAR);
-            parts.insert(name, Part { tex, size: Vec2::new(nw as f32, nh as f32) / ppp });
+            parts.insert(name.to_owned(), Part { tex, size: Vec2::new(nw as f32, nh as f32) / ppp });
         }
         // One light line in three, over the displays.
         let (line, every) = ((ppp * 0.9).round().max(1.0) as usize, (ppp * 3.0).round().max(3.0) as usize);
@@ -154,7 +279,7 @@ impl Kit {
         }
         let opts = egui::TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..egui::TextureOptions::NEAREST };
         let scan = ctx.load_texture("skin:scan", img, opts);
-        Some(Skin { faction: self.faction, k, ppp, parts, scan })
+        Some(Skin { kit: self.name, style: Style::read(&self.style), k, ppp, parts, scan })
     }
 }
 
@@ -169,18 +294,18 @@ impl Skin {
     /// The deck from left to right.
     fn deck(&self, screen: Rect) -> (f32, f32) {
         let s = |v: f32| self.snap(v * self.k);
-        let x = screen.left() + s(MAP.x - 8.0);
+        let x = screen.left() + s(self.style.map.x - 8.0);
         (x, (screen.right() - self.parts["card"].size.x + s(18.0)).min(x + s(LONGEST)))
     }
     /// Tiles of full size side by side.
     pub fn cols(&self, screen: Rect) -> usize {
         let (a, b) = self.deck(screen);
-        ((((b - a) / self.k - 42.0 + GAP) / (TILE.x + GAP)).floor() as usize).max(1)
+        ((((b - a) / self.k - self.style.well[0] - self.style.well[2] - 4.0 + GAP) / (TILE.x + GAP)).floor() as usize).max(1)
     }
     /// How far down the tray and the card should stand for `rows` of buttons.
-    pub fn depth(rows: usize, away: bool) -> Vec2 {
+    pub fn depth(&self, rows: usize, away: bool) -> Vec2 {
         if away {
-            AWAY
+            Vec2::new(DECK - RAIL, self.style.card.y - 6.0 - RAIL)
         } else {
             Vec2::new(if rows < 2 { TILE.y + GAP + 4.0 } else { 0.0 }, 0.0)
         }
@@ -188,37 +313,42 @@ impl Skin {
 
     /// `low`: how far the tray and the card are sunk, as `depth` has it.
     pub fn lay(&self, screen: Rect, low: Vec2, powers: usize) -> Lay {
-        let k = self.k;
+        let (k, st) = (self.k, &self.style);
         let s = |v: f32| self.snap(v * k);
         let map_at = pos2(screen.left(), self.snap(screen.bottom()) - self.parts["map"].size.y);
-        let on = |o: Pos2, x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(o + Vec2::new(s(x0), s(y0)), o + Vec2::new(s(x1), s(y1)));
+        let on = |o: Pos2, [x0, y0, x1, y1]: [f32; 4]| Rect::from_min_max(o + Vec2::new(s(x0), s(y0)), o + Vec2::new(s(x1), s(y1)));
         let (deck_x, deck_to) = self.deck(screen);
         let top = self.snap(screen.bottom() - s(DECK) + low.x * k);
-        let deck = pos2(deck_x, top - s(LIP));
-        let card_at = pos2(self.snap(deck_to - s(18.0)), self.snap(screen.bottom() - s(CARD.y) + low.y * k));
-        // In the middle of the screen, but clear of the fold key.
-        let mid = screen.center().x.min(deck_to - s(POD.x / 2.0 + 100.0)).max(deck.x + s(POD.x / 2.0 + 8.0));
-        let pod = self.snap2(pos2(mid - s(POD.x / 2.0), top + s(18.0) - s(POD.y)));
-        let well = Rect::from_min_max(pos2(deck.x + s(19.0), top + s(25.0)), pos2(deck_to - s(19.0), top + s(DECK - 8.0)));
+        let deck = pos2(deck_x, top - s(st.lip));
+        let card_at = pos2(self.snap(deck_to - s(18.0)), self.snap(screen.bottom() - s(st.card.y) + low.y * k));
+        // In the middle of the screen or where the nation has it, but clear of the fold key.
+        let at = if st.pod_at == 0.5 { screen.center().x } else { deck_x + (deck_to - deck_x) * st.pod_at };
+        let mid = at.min(deck_to - s(st.pod.x / 2.0 + 100.0)).max(deck.x + s(st.pod.x / 2.0 + 8.0));
+        let pod = self.snap2(pos2(mid - s(st.pod.x / 2.0), top + s(st.pod_sink) - s(st.pod.y)));
+        let well = Rect::from_min_max(pos2(deck.x + s(st.well[0]), top + s(st.well[1])), pos2(deck_to - s(st.well[2]), top + s(st.well[3])));
         let tile = Vec2::new(s(TILE.x), s(TILE.y));
         let gap = s(GAP);
         // One column of powers, two where it would reach too far up.
-        let foot = screen.bottom() - s(CARD.y - 8.0);
+        let foot = screen.bottom() - s(st.card.y - 8.0);
         let rows = (((foot - screen.top() - 60.0) / s(MOUNT.y)).floor() as usize).max(1);
         let racks = powers.div_ceil(rows).max(1);
         let rack = pos2(self.snap(screen.right()) - self.parts["mount"].size.x, foot - powers.div_ceil(racks) as f32 * s(MOUNT.y));
         Lay {
-            map: on(map_at, 17.0, 60.0, 229.0, 272.0),
-            keys: on(map_at, 8.0, 16.0, 219.0, 44.0),
+            // The map is square, whatever its frame.
+            map: {
+                let r = on(map_at, st.map_glass);
+                Rect::from_center_size(r.center(), Vec2::splat(r.width().min(r.height())))
+            },
+            keys: on(map_at, st.map_keys),
             well,
-            card: on(card_at, 35.0, 34.0, CARD.x - 16.0, CARD.y - 11.0),
-            power: on(pod, 31.0, 22.0, 192.0, 48.0),
-            money: on(pod, 220.0, 18.5, 420.0, 48.5),
-            supply: on(pod, 448.0, 22.0, 609.0, 48.0),
+            card: on(card_at, st.card_glass),
+            power: on(pod, st.pod_power),
+            money: on(pod, st.pod_money),
+            supply: on(pod, st.pod_supply),
             fold: Rect::from_min_size(pos2(deck_to - s(176.0 - 82.0), top + s(2.4)), Vec2::new(s(36.0), s(13.2))),
             rack,
             racks,
-            open: low.x < AWAY.x - 1.0,
+            open: low.x < DECK - RAIL - 1.0,
             rows: if low.x > TILE.y { 1 } else { 2 },
             top,
             deck,
@@ -286,6 +416,9 @@ impl Skin {
         Shape::mesh(m)
     }
     pub fn scan(&self, p: &Painter, r: Rect, a: f32) {
+        if !self.style.scan {
+            return;
+        }
         let mut m = Mesh::with_texture(self.scan.id());
         let n = r.height() * self.ppp / self.scan.resolution()[1] as f32;
         Self::quad(&mut m, r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, n)), theme::alpha(Color32::WHITE, a));
@@ -299,7 +432,7 @@ impl Skin {
         for b in self.blocks(l, screen) {
             theme::shadow(p, b, 0.0, -2.0, 16.0, hexa(0x000000a0));
         }
-        self.part(p, "lead", pos2(l.map_at.x + s(MAP.x - 6.0), l.map_at.y + s(MAP.y - DECK - 68.0)));
+        self.part(p, "lead", pos2(l.map_at.x + s(self.style.map.x - 6.0), screen.bottom() - s(DECK + 68.0)));
         // The deck: its two ends, and between them as many lengths as it takes.
         let (a, b) = (self.parts["deck_l"].size.x, self.parts["deck_r"].size.x);
         self.part(p, "deck_l", l.deck);
@@ -365,18 +498,72 @@ impl Skin {
         }
     }
 
-    /// A lamp bar: `f` of it lit, with a mark.
-    pub fn lamps(&self, p: &Painter, r: Rect, f: f32, c: Color32, mark: Option<f32>) {
-        let step = self.snap(5.0 * self.k.max(0.9)).max(3.0);
-        let n = (r.width() / step).floor().max(1.0) as usize;
-        let step = r.width() / n as f32;
+    /// A reading in its display: its name, its figures, and how full it is
+    /// with a mark, as this nation shows such things.
+    #[allow(clippy::too_many_arguments)]
+    pub fn meter(&self, p: &Painter, r: Rect, id: &'static str, name: &Txt, value: &Txt, (f, c, mark): (f32, Color32, f32)) {
+        let ctx = p.ctx();
+        let f = ctx.animate_value_with_time(egui::Id::new(("meter", id)), f.clamp(0.0, 1.0), 0.3);
+        if self.style.meter != Meter::Needle || r.height() < 28.0 * self.k {
+            let mid = r.top() + r.height() * 0.29;
+            let w = value.paint(p, pos2(r.right() - 1.0, mid), Align2::RIGHT_CENTER).left() - r.left();
+            theme::fit_line(name.clone(), w - 6.0, ctx).paint(p, pos2(r.left() + 1.0, mid), Align2::LEFT_CENTER);
+            let foot = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + r.height() * 0.58), pos2(r.right() - 1.0, r.bottom() - 2.0));
+            self.bar(p, foot, f, c, Some(mark));
+            return;
+        }
+        // Half a dial, with the figures beside it.
+        let len = (r.height() - 5.0).min(r.width() * 0.3);
+        let hub = pos2(r.left() + len + 2.0, r.bottom() - 3.0);
+        let at = |f: f32, d: f32| hub + Vec2::angled(std::f32::consts::PI * (1.0 + f.clamp(0.0, 1.0))) * len * d;
+        for i in 0..=10 {
+            let f = i as f32 / 10.0;
+            p.line_segment([at(f, 1.0), at(f, if i % 5 == 0 { 0.76 } else { 0.86 })], Stroke::new(1.3, theme::dim()));
+        }
+        // What it must not pass, or fall below.
+        p.line_segment([at(mark, 1.06), at(mark, 0.66)], Stroke::new(3.6, Color32::BLACK));
+        p.line_segment([at(mark, 1.04), at(mark, 0.68)], Stroke::new(2.0, Color32::WHITE));
+        p.line_segment([hub + Vec2::new(0.0, 1.0), at(f, 0.94) + Vec2::new(0.0, 1.0)], Stroke::new(3.4, hexa(0x000000a0)));
+        p.line_segment([hub, at(f, 0.94)], Stroke::new(2.2, c));
+        p.circle_filled(hub, 3.4, Color32::BLACK);
+        p.circle_filled(hub, 2.4, theme::tx());
+        let (x, w) = (hub.x + len + 6.0, r.right() - hub.x - len - 7.0);
+        theme::fit_line(name.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.28), Align2::LEFT_CENTER);
+        theme::fit_line(value.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.72), Align2::LEFT_CENTER);
+    }
+
+    /// A bar in this nation's way, `f` of it lit, with a mark.
+    pub fn bar(&self, p: &Painter, r: Rect, f: f32, c: Color32, mark: Option<f32>) {
         let off = theme::mix(c, hex(0x0a0d0b), 0.82);
-        let lit = (f.clamp(0.0, 1.0) * n as f32).round() as usize;
-        let lit = if f > 0.0 { lit.max(1) } else { 0 };
-        for i in 0..n {
-            let x = self.snap(r.left() + i as f32 * step);
-            let cell = Rect::from_min_max(pos2(x, r.top()), pos2(self.snap(r.left() + (i + 1) as f32 * step - 1.0), r.bottom()));
-            p.rect_filled(cell, 0.0, if i < lit { c } else { off });
+        let f = f.clamp(0.0, 1.0);
+        match self.style.meter {
+            Meter::Lamps | Meter::Bulbs => {
+                let round = self.style.meter == Meter::Bulbs;
+                let step = if round { r.height() + 2.0 } else { self.snap(5.0 * self.k.max(0.9)).max(3.0) };
+                let n = (r.width() / step).floor().max(1.0) as usize;
+                let step = r.width() / n as f32;
+                let lit = (f * n as f32).round() as usize;
+                let lit = if f > 0.0 { lit.max(1) } else { 0 };
+                for i in 0..n {
+                    let (c, x) = (if i < lit { c } else { off }, r.left() + i as f32 * step);
+                    if round {
+                        let (at, d) = (pos2(x + step / 2.0, r.center().y), r.height() / 2.0);
+                        p.circle_filled(at, d, c);
+                        if i < lit {
+                            p.circle_filled(at - Vec2::splat(d * 0.28), d * 0.36, hexa(0xffffffb0));
+                        }
+                    } else {
+                        let cell = Rect::from_min_max(pos2(self.snap(x), r.top()), pos2(self.snap(x + step - 1.0), r.bottom()));
+                        p.rect_filled(cell, 0.0, c);
+                    }
+                }
+            }
+            _ => {
+                p.rect_filled(r, 0.0, off);
+                let lit = Rect::from_min_size(r.min, Vec2::new(r.width() * f, r.height()));
+                p.rect_filled(lit, 0.0, c);
+                p.rect_filled(Rect::from_min_size(r.min, Vec2::new(lit.width(), r.height() * 0.35)), 0.0, hexa(0xffffff38));
+            }
         }
         if let Some(k) = mark {
             let x = r.left() + r.width() * k.clamp(0.0, 1.0);
@@ -387,11 +574,11 @@ impl Skin {
 
     /// A small dark plate with text on it, from its upper corner `at`: `right`
     /// when that is the right one.
-    fn tag(&self, p: &Painter, at: Pos2, right: bool, t: &theme::Txt) -> Rect {
+    fn tag(&self, p: &Painter, at: Pos2, right: bool, t: &Txt) -> Rect {
         let sz = t.size(p.ctx());
         let size = Vec2::new((sz.x + 7.0).max(sz.y - 1.0), sz.y - 0.5);
         let r = if right { Rect::from_min_size(pos2(at.x - size.x, at.y), size) } else { Rect::from_min_size(at, size) };
-        p.rect_filled(r, 2.0, hexa(0x0b0d0bee));
+        p.rect_filled(r, 2.0, theme::alpha(self.style.glass, 0.93));
         theme::ring(p, r, 2.0, 1.0, hexa(0xffffff24));
         t.paint(p, r.center(), Align2::CENTER_CENTER);
         r
@@ -407,7 +594,7 @@ impl Skin {
         let t = if two { theme::caption(text, W::Semi, 9.0, c, w, ctx) } else { one };
         let h = t.size(ctx).y - if two { 3.0 } else { 0.0 };
         let top = (inner.bottom() - h - 1.0).max(inner.top());
-        p.rect_filled(Rect::from_min_max(pos2(inner.left(), top), inner.max), 0.0, hexa(0x0b0d0be2));
+        p.rect_filled(Rect::from_min_max(pos2(inner.left(), top), inner.max), 0.0, theme::alpha(self.style.glass, 0.89));
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), top - 1.0), pos2(inner.right(), top)), 0.0, hexa(0x00000070));
         t.paint(p, pos2(inner.center().x, top + h / 2.0 + 0.5), Align2::CENTER_CENTER);
         top
@@ -428,7 +615,7 @@ impl Skin {
         let ctx = p.ctx().clone();
         let k = self.k;
         let poor = b.cost.is_some_and(|c| credits < c);
-        let gold = if poor { theme::bad() } else { theme::GOLD };
+        let gold = if poor { theme::bad() } else { theme::gold() };
         let price = b.cost.map(|c| txt(&crate::hud::price(c), font(W::Bold, 10.0), gold));
         let strike = |r: Rect| {
             if poor && theme::shapes() {
@@ -447,7 +634,7 @@ impl Skin {
             if b.queued > 0 {
                 crate::hud::pie(p, inner, 0.0, b.progress, Color32::TRANSPARENT, hexa(0x00000070));
             }
-            let c = if b.off { hex(0xa9a797) } else if b.own { theme::GOLD } else { TX };
+            let c = if b.off { theme::mix(theme::dim(), Color32::BLACK, 0.12) } else if b.own { theme::gold() } else { theme::tx() };
             let top = self.name(p, inner, &b.label, c);
             if let Some(t) = price {
                 strike(self.tag(p, inner.right_top() + sunk, true, &theme::fit_line(t, inner.width() * 0.6, &ctx)));
@@ -462,9 +649,9 @@ impl Skin {
             if b.queued > 0 {
                 let qt = txt(&format!("×{}", b.queued), font(W::Heavy, 11.0), hex(0x1a1204));
                 let qr = Rect::from_min_size(pos2(inner.left(), y + 1.0), qt.size(&ctx) + Vec2::new(7.0, -1.0));
-                p.rect_filled(qr, 2.0, theme::GOLD);
+                p.rect_filled(qr, 2.0, theme::gold());
                 qt.paint(p, qr.center(), Align2::CENTER_CENTER);
-                p.rect_filled(Rect::from_min_size(pos2(inner.left(), inner.bottom() - 2.5), Vec2::new(inner.width() * b.progress, 2.5)), 0.0, theme::GOLD);
+                p.rect_filled(Rect::from_min_size(pos2(inner.left(), inner.bottom() - 2.5), Vec2::new(inner.width() * b.progress, 2.5)), 0.0, theme::gold());
             }
             self.frame(p, if down { "rim_in" } else if b.on { "rim_on" } else { "rim" }, r, if b.off { Color32::from_gray(150) } else { Color32::WHITE });
         } else {
@@ -472,7 +659,7 @@ impl Skin {
             let low = down || b.on;
             self.frame(p, if low { "btn_in" } else { "btn" }, r, if b.off { Color32::from_gray(135) } else { Color32::WHITE });
             let inner = r.shrink(4.0 * k).translate(if low { Vec2::new(0.0, 1.0) } else { Vec2::ZERO });
-            let c = if b.off { hex(0xa9a797) } else if b.on { theme::GOLD } else { TX };
+            let c = if b.off { theme::mix(theme::dim(), Color32::BLACK, 0.12) } else if b.on { theme::gold() } else { theme::tx() };
             let one = theme::fit_line(txt(&b.label, font(W::Semi, 10.0), c), inner.width() - 4.0, &ctx);
             let two = one.font.size < font(W::Semi, 10.0).size * 0.84 && b.label.contains(' ');
             let t = if two { theme::caption(&b.label, W::Semi, 9.0, c, inner.width() - 4.0, &ctx) } else { one };
@@ -484,7 +671,7 @@ impl Skin {
                 let x = if b.sub.is_some() { room.center().x - s * 0.55 } else { room.center().x };
                 let ir = Rect::from_center_size(pos2(x, room.center().y + 1.0), Vec2::splat(s));
                 let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-                let ic = if b.off { hex(0x8b8a7c) } else if b.on { theme::GOLD } else if hov { Color32::WHITE } else { acc };
+                let ic = if b.off { hex(0x8b8a7c) } else if b.on { theme::gold() } else if hov { Color32::WHITE } else { acc };
                 p.image(tex.id(), ir.translate(Vec2::new(0.0, 1.2)), uv, hexa(0x000000c0));
                 p.image(tex.id(), ir, uv, ic);
             }
@@ -525,13 +712,13 @@ impl Skin {
         if !st.locked && !st.ready {
             crate::hud::pie(&clip, r, 0.0, st.frac, hexa(0x0000008c), Color32::TRANSPARENT);
         }
-        let c = if st.ready && !st.armed { theme::GOLD } else if st.locked { hex(0xb4b1a0) } else { TX };
+        let c = if st.ready && !st.armed { theme::gold() } else if st.locked { theme::dim() } else { theme::tx() };
         let top = self.name(p, r, name, c);
         if let Some(key) = u8::try_from(i).ok().filter(|i| *i < 9).and_then(|i| keys::cap(Action::Power(i))) {
             self.tag(p, r.left_top() + sunk, false, &txt(&key, font(W::Mono, 9.0), Color32::WHITE));
         }
         if st.locked {
-            self.tag(p, r.right_top() + sunk, true, &theme::fit_line(txt(st.label, font(W::Semi, 9.5), DIM), r.width() * 0.62, &ctx));
+            self.tag(p, r.right_top() + sunk, true, &theme::fit_line(txt(st.label, font(W::Semi, 9.5), theme::dim()), r.width() * 0.62, &ctx));
         } else if !st.label.is_empty() {
             let t = theme::fit_line(txt(st.label, font(W::Heavy, 16.0), Color32::WHITE), r.width() * 0.6, &ctx);
             theme::paint_shadowed(p, &t, pos2(r.right() - 4.0, (r.top() + top) / 2.0), Align2::RIGHT_CENTER);
@@ -539,14 +726,14 @@ impl Skin {
         // The shade of the frame on the picture.
         p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width(), 2.0)), 0.0, hexa(0x00000070));
         if st.armed || st.ready {
-            theme::outline(p, r, 1.0, 2.0 * k, if st.armed { Color32::WHITE } else { theme::GOLD });
+            theme::outline(p, r, 1.0, 2.0 * k, if st.armed { Color32::WHITE } else { theme::gold() });
         } else if hov {
             theme::outline(p, r, 1.0, 1.5, acc);
         }
         if let Some(t) = st.fresh {
             let a = 1.0 - t / 1.2;
-            theme::outline(p, r, 2.0, 3.0, theme::alpha(theme::GOLD, a));
-            theme::glow(p, r, 2.0, 22.0, theme::alpha(theme::GOLD, a * 0.8));
+            theme::outline(p, r, 2.0, 3.0, theme::alpha(theme::gold(), a));
+            theme::glow(p, r, 2.0, 22.0, theme::alpha(theme::gold(), a * 0.8));
         }
         if st.armed {
             let turn = (ctx.input(|i| i.time) as f32 / 1.2).fract();
@@ -559,7 +746,7 @@ impl Skin {
             }
             let n = pts.len();
             let seg: Vec<Pos2> = (0..n / 3).map(|j| pts[((turn * n as f32) as usize + j) % n]).collect();
-            p.add(Shape::line(seg, Stroke::new(3.0, theme::GOLD)));
+            p.add(Shape::line(seg, Stroke::new(3.0, theme::gold())));
             ctx.request_repaint();
         }
     }
@@ -569,7 +756,7 @@ impl Skin {
         self.frame(p, if down { "key_in" } else { "key" }, r, Color32::WHITE);
         let (c, w, h) = (r.center() + Vec2::new(0.0, if down { 1.0 } else { 0.0 }), 5.0 * self.k, 2.6 * self.k * if away { -1.0 } else { 1.0 });
         let pts = vec![c + Vec2::new(-w, -h), c + Vec2::new(0.0, h), c + Vec2::new(w, -h)];
-        p.add(Shape::line(pts, Stroke::new(2.0, if hov { theme::GOLD } else { TX })));
+        p.add(Shape::line(pts, Stroke::new(2.0, if hov { theme::gold() } else { theme::tx() })));
     }
 
     /// One to three stripes for what a unit has lived through.
@@ -579,7 +766,7 @@ impl Skin {
             let y = at.y + f32::from(i) * 6.0 * k;
             let v = |o: f32| vec![pos2(at.x, y + 5.0 * k + o), pos2(at.x + 8.0 * k, y + o), pos2(at.x + 16.0 * k, y + 5.0 * k + o)];
             p.add(Shape::line(v(0.0), Stroke::new(5.0 * k, hexa(0x000000d0))));
-            p.add(Shape::line(v(0.0), Stroke::new(3.0 * k, theme::GOLD)));
+            p.add(Shape::line(v(0.0), Stroke::new(3.0 * k, theme::gold())));
         }
     }
 }
