@@ -129,7 +129,7 @@ const FAMOUS = [
 
 export const SF = {
   id: 'sanfrancisco', name: 'San Francisco', players: 5, N: 448, biome: 'temperate', sym: 1, seed: 415, ocean: true, desktop: true, night: true,
-  desc: 'The city by night, on its real shoreline. Five bases that have little in common: the Marin Headlands behind the Golden Gate Bridge, Treasure Island in the middle of the bay, the Alameda docks, Golden Gate Park on the edge of the city and the Bayview shipyards. Between them lie dense streets where every building can be held, four port terminals that pay well, data centres that pay a little, and landmarks that count for points.',
+  desc: 'The city by night, on its real shoreline. Five bases with little in common: the Marin Headlands behind the Golden Gate Bridge, Treasure Island out in the bay, the Alameda docks, Golden Gate Park at the edge of the city and the Bayview shipyards. Between them lie dense streets whose buildings troops can hold. Six ports pay well and repair ships, tech campuses pay a little, and four landmarks count most toward a points win.',
   coast: { polys: SF_COAST.land, reef: [], scale: 1, origin: [0, 0], quays: [[-310, -368, -270, -330], [-16, -170, 40, -128], [52, -170, 260, 146], [222, 186, 300, 300], [312, -34, 368, 110], [286, 306, 340, 446]] },
   trees: [['oak', 4], ['pine', 4]], scatter: .0012,
   paved: [[[-78, 214], [118, 20], [204, 60], [206, 176], [130, 200], [-60, 186]], [[100, -125], [134, -103], [160, -66], [200, -14], [204, 60], [40, 110], [90, -20]], ...DISTRICTS.map(D => [D.g(D.u[0], D.v[0]), D.g(D.u[1], D.v[0]), D.g(D.u[1], D.v[1]), D.g(D.u[0], D.v[1])])],
@@ -140,7 +140,7 @@ export const SF = {
     roads: [...MAIN, ...SIDE],
     hills: [[-420, -400, 34, 40, 6], [-440, -270, 26, 22, 5], [-150, 318, 44, 40, 7], [-96, 342, 30, 26, 4.5], [104, -106, 26, 20, 4], [-222, -30, 40, 26, 4], [146, 236, 26, 34, 3.5]],
     forests: [[-222, -40, 44, .42], [-236, 152, 40, .3], [-420, 130, 26, .22], [-306, 152, 20, .22], [-160, 262, 34, .32], [-160, 380, 40, .3], [-420, -386, 34, .3], [-300, -420, 26, .25], [344, -156, 26, .25], [268, -348, 18, .25]],
-    piles: [[-368, -372], [-412, -358], [-398, -318], [274, -258], [324, -294], [322, -250], [418, 62], [416, 22], [374, 62], [-392, 170], [-340, 172], [-390, 134], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
+    piles: [[-368, -372], [-412, -358], [-398, -318], [-352, -372], [274, -258], [324, -294], [322, -250], [418, 62], [416, 22], [374, 62], [436, -4], [356, 30], [-392, 170], [-340, 172], [-390, 134], [240, 376], [284, 372], [276, 334], [-60, 250], [150, 420], [-250, 60]],
     refineries: [[240, 212]],
     ports: PORTS, landmarks: LANDMARKS, depots: DEPOTS,
   },
