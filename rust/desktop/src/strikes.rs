@@ -312,6 +312,8 @@ pub struct Strikes {
     holes: Vec<Vec2>,
     /// Colour of this map's earth when it flies (sRGB).
     pub soil: Option<[f32; 3]>,
+    /// 1 on a map set at night.
+    pub night: f32,
     now: f32,
     clock: f32,
     cam: (f32, f32, f32),
@@ -425,8 +427,8 @@ impl Strikes {
         let step = v.now - self.now;
         if !(-0.5..=8.0).contains(&step) {
             // Jumped into a replay, or a new match: nothing carries over.
-            let soil = self.soil;
-            *self = Self { soil, clock: self.clock, flashed: self.flashed, glared: self.glared, ..Self::default() };
+            let (soil, night) = (self.soil, self.night);
+            *self = Self { soil, night, clock: self.clock, flashed: self.flashed, glared: self.glared, ..Self::default() };
         }
         let sdt = if (0.0..=0.5).contains(&step) { step } else { 0.0 };
         self.now = v.now;
@@ -673,6 +675,7 @@ impl Strikes {
                 if let Some(e) = crate::liftoff::site(v, owner, role) {
                     let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                     let home = v3(ex, (v.ground)(ex, ez), ez);
+                    self.lifts.sky.push((home, t0 + 12.0));
                     let out = Run { t0, here: home, d: flat(dir), low: 1.0, lift: 0.0, near: 0.0 };
                     for k in 0..n {
                         let (back, m) = (k as f32 * -11.0, [0.0, 9.0, -9.0, 18.0][k]);
@@ -1018,6 +1021,8 @@ impl Strikes {
                 W::Tomahawk | W::Storm | W::Kalibr => s.cruise(now, dt, v.ground),
                 _ => s.at(now),
             };
+            let high = if matches!(s.w, W::Tomahawk | W::Storm | W::Kalibr) { self.lifts.above(p, now) * ((s.lands - now) / 1.6).clamp(0.0, 1.0) } else { 0.0 };
+            let p = p + Vec3::Y * high;
             let was = s.last.unwrap_or(p);
             let d = p - was;
             let gone = d.length();
@@ -1041,7 +1046,7 @@ impl Strikes {
             // flies over ground it watches, or comes at it.
             let shown = s.own || (v.sees)(p.x, p.z) || (v.sees)(s.to.x, s.to.z);
             let along = if s.start.is_some() { (s.at(now + 0.02) - s.at(now - 0.02)).normalize_or(-Vec3::Y) } else { d.normalize_or(Vec3::ZERO) };
-            if along == Vec3::ZERO || !shown {
+            if along == Vec3::ZERO || !shown || high > 60.0 {
                 continue;
             }
             fx.open = true;
@@ -1207,7 +1212,8 @@ impl Strikes {
         }
         let mine = |x: f32, z: f32| self.ours.iter().any(|o| o.0.distance(Vec2::new(x, z)) < o.1);
         let seen: Vec<_> = v.g.zones.iter().map(|z| (z, z.x as f32 / 1000.0, z.z as f32 / 1000.0)).filter(|&(_, x, z)| (v.sees)(x, z) || mine(x, z)).map(|(z, x, y)| (z, mine(x, y))).collect();
-        let share = (10.0 / seen.len().max(1) as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
+        let count = seen.len().max(1);
+        let share = (10.0 / count as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
         for (z, own) in seen {
             fx.open = own;
             let (x, zz, r) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0, z.r as f32 / 1000.0);
@@ -1241,32 +1247,26 @@ impl Strikes {
                 }
                 continue;
             }
-            // Fixed hot spots, each feeding its own flame, so it burns in
-            // patches that stay put instead of sparkling all over. With much
-            // alight there are fewer of them, never thinner ones.
-            let k = burn * share.max(0.7);
-            let n = ((r * 1.1 * (0.35 + 0.65 * share)) as usize).clamp(4, 12);
+            // Fixed seats, each a standing fire of its own, so it burns in
+            // patches that stay put. The more is alight, the fewer they are.
+            let up = (left / 4.0).clamp(0.0, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0);
+            let n = ((r * 0.9) as usize).min(16 / count).clamp(1, 10);
             let spot = |i: usize| {
-                let (a, d) = (i as f32 * 2.4 + x, ((i as f32 + 0.5) / n as f32).sqrt() * r * 0.9);
+                let (a, d) = (i as f32 * 2.4 + x, if n == 1 { 0.2 } else { ((i as f32 + 0.5) / n as f32).sqrt() * 0.85 } * r);
                 let (px, pz) = (x + a.cos() * d, zz + a.sin() * d);
-                Vec3::new(px, (v.ground)(px, pz) + 0.2, pz)
+                Vec3::new(px, (v.ground)(px, pz) + 0.1, pz)
             };
             for i in 0..n {
-                let big = 0.7 + 0.6 * hash(i, z.x.unsigned_abs() as usize);
-                for _ in 0..fx.often(k * 13.0) {
-                    let p = spot(i) + Vec3::new(fx.rnd(-1.1, 1.1), 0.0, fx.rnd(-1.1, 1.1));
-                    let (l, s) = (fx.rnd(0.35, 0.7), fx.rnd(1.1, 1.9) * big);
-                    let up = Vec3::new(fx.rnd(0.0, 0.8), fx.rnd(2.6, 4.6) * big, fx.rnd(-0.2, 0.3));
-                    fx.fire(p + Vec3::Y * s * 0.3, up, l, s, s * 0.35, 0.85, 0.05, 0.6);
+                let at = spot(i);
+                if at.y <= 0.1 {
+                    continue; // open water
                 }
-                for _ in 0..fx.often(k * 0.7) {
-                    let l = fx.rnd(2.8, 4.6);
-                    fx.smoke(spot(i) + Vec3::Y * 2.0, Vec3::new(0.8, 2.4, 0.3), l, 2.6, 7.5, [0.16, 0.155, 0.15], 0.4, 0.2, 0.4);
-                }
+                let seed = hash(i, z.x.unsigned_abs() as usize).min(0.98);
+                fx.alight(at, 1.0 + 0.9 * seed, if i % 3 == 0 { 7.0 } else { 0.0 }, up, up * 0.6, seed);
             }
-            for _ in 0..fx.often(k * 1.6) {
+            for _ in 0..fx.often(burn * 1.6) {
                 let p = spot(fx.rnd(0.0, n as f32) as usize);
-                fx.ground_glow(p, r * 0.3, 1.1);
+                fx.ground_glow(p, 2.6, 1.1);
             }
         }
     }
@@ -1504,6 +1504,8 @@ struct Kit<'a> {
     wet: bool,
     /// Whether this hit may flash at full brightness.
     glare: f32,
+    /// Vapour and spray shine only by what light there is.
+    dim: f32,
 }
 
 /// Earth in the air: smoke and shade take most of its colour.
@@ -1520,6 +1522,7 @@ impl Kit<'_> {
         self.fx.rnd(a, b)
     }
     fn earth(&self, shade: f32) -> [f32; 3] {
+        let shade = if self.wet { 0.75 + 0.25 * shade } else { shade };
         self.soil.map(|c| (c * shade).min(1.0))
     }
     fn round(&self) -> Vec3 {
@@ -1541,25 +1544,27 @@ impl Kit<'_> {
     /// The pressure front racing out over the ground: it stops at the
     /// blast's true edge.
     fn shock(&mut self, p: Vec3, r: f32, secs: f32, a: f32) {
-        let c = self.soil.map(|c| c * 0.45 + 0.52);
-        self.fx.emit(Kind::Shock, p + Vec3::Y * 0.3, Vec3::ZERO, secs, r * 0.25, r * 2.12, c, a, 0.0, 0.0);
+        let c = self.soil.map(|c| (c * 0.45 + 0.52) * self.dim);
+        self.fx.emit(Kind::Shock, p + Vec3::Y * 0.3, Vec3::ZERO, secs, r * 0.25, r * 2.12, c, a * self.dim, 0.0, 0.0);
     }
 
     /// The same front standing up in the air as a thin shell of vapour.
     fn dome(&mut self, p: Vec3, r: f32, secs: f32, a: f32) {
-        self.fx.emit(Kind::Dome, p, Vec3::ZERO, secs, r * 0.4, r * 1.9, [0.95, 0.96, 1.0], a, 0.0, 0.0);
+        self.fx.emit(Kind::Dome, p, Vec3::ZERO, secs, r * 0.4, r * 1.9, [0.95, 0.96, 1.0].map(|c: f32| c * self.dim), a * self.dim, 0.0, 0.0);
     }
 
     /// A low wall of dust rolling out behind the front.
     fn wall(&mut self, p: Vec3, r: f32, n: usize, life: f32, a: f32) {
         let n = self.n(n);
+        // Spray falls back where dust would hang.
+        let (life, fall) = if self.wet { (life * 0.6, -5.0) } else { (life, 0.05) };
         for i in 0..n {
             let ang = (i as f32 + self.rnd(0.0, 1.0)) / n as f32 * TAU;
             let out = Vec3::new(ang.cos(), 0.0, ang.sin());
             let (from, drag) = (r * 0.2, 3.4);
             let v = out * (r * self.rnd(0.5, 0.78) - from) * drag + Vec3::Y * self.rnd(0.4, 1.8);
             let (l, s1, c) = (life * self.rnd(0.7, 1.25), r * self.rnd(0.62, 0.95), self.earth(self.rnd(1.05, 1.35)));
-            self.fx.smoke(p + out * from + Vec3::Y * 0.4, v, l, r * 0.28, s1, c, a * 2.6, 0.05, drag);
+            self.fx.smoke(p + out * from + Vec3::Y * 0.4, v, l, r * 0.28, s1, c, a * 2.6, fall, drag);
         }
     }
 
@@ -1646,6 +1651,9 @@ impl Kit<'_> {
 
     /// Dust that hangs about long after.
     fn haze(&mut self, p: Vec3, r: f32, n: usize) {
+        if self.wet {
+            return;
+        }
         for _ in 0..self.n(n) {
             let o = self.round() * r * self.rnd(0.1, 0.7);
             let v = Vec3::new(self.rnd(0.2, 0.9), self.rnd(0.1, 0.5), self.rnd(-0.1, 0.4));
@@ -1676,7 +1684,7 @@ impl Fx {
         }
         let k = (1.0 - self.load()).clamp(0.3, 1.0);
         let soil = dull(self.soil.unwrap_or(SOIL));
-        let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4 };
+        let mut k = Kit { fx: self, k, soil, wet: false, glare: 0.4, dim: 0.8 };
         k.flash(p, r, [1.0, 0.72, 0.4]);
         k.shock(p, r, 0.35, 0.5);
         k.fire(p, r * 0.6, 9, 0.9, 1.2, 0.95, Vec3::ZERO);
@@ -1693,7 +1701,9 @@ impl Strikes {
         let wet = p.y <= 0.0;
         let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
-        Kit { fx, k, soil: if wet { [0.9, 0.94, 0.97] } else { dull(self.soil.unwrap_or(SOIL)) }, wet, glare: 0.0 }
+        let dim = 1.0 - 0.72 * self.night;
+        let spray = [0.82, 0.88, 0.92].map(|c: f32| c * (1.0 - 0.6 * self.night));
+        Kit { fx, k, soil: if wet { spray } else { dull(self.soil.unwrap_or(SOIL)) }, wet, glare: 0.0, dim }
     }
 
     /// Whether a bright flash is allowed now; the next has to wait.
@@ -1924,7 +1934,7 @@ impl Strikes {
                 // ball of smoke, soil thrown out of it on all sides.
                 k.fx.star(p + Vec3::Y * 0.6, 2.6 + 1.4 * glare, 0.09, WARM);
                 k.fx.ground_glow(p, r * 0.6, 0.16);
-                k.shock(p, r, 0.3, 0.55);
+                k.shock(p, r, 0.3, 0.3);
                 k.puff(p, r, 10);
                 k.column(p, r * 0.5, r * 1.15, 7);
                 k.clods(p, r * 1.35, 16);

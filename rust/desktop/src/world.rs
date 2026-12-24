@@ -620,6 +620,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         m.world.fx.soil = m.world.strikes.soil;
         m.world.fx.cover = m.world.map3d.as_ref().map(|(_, w)| {
             let look = crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate"));
+            m.world.strikes.night = look.night;
             (crate::weather::Cover::of(&look), crate::weather::kick_colours(&look, w)[0])
         });
     }
