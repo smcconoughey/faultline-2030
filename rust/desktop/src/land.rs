@@ -1041,7 +1041,13 @@ fn hill(w: &World, no: &Noise, list: &[Road], x: f32, z: f32) -> f32 {
     let out = x.abs().max(z.abs()) - w.half;
     // By the sea the shore runs on out, and so does the sea bed.
     let (u, t) = past(w.half, x, z);
-    let edge = if w.sea { w.height(u, t) } else { crate::view3d::edge_height(w) };
+    let edge = if w.sea {
+        w.height(u, t)
+    } else {
+        // Inland the ground runs on at the border's own height for a while.
+        let near = crate::view3d::edge_height(w, u, t);
+        near + (crate::view3d::far_height(w) - near) * sstep(4.0, 72.0, out)
+    };
     if out <= 0.0 || w.sea && edge < 0.9 {
         return edge - out.max(0.0) * if edge < 0.0 { 0.05 } else { 0.0 };
     }
@@ -1097,7 +1103,7 @@ fn rim(w: &World, no: &Noise, list: &[Road]) -> Vec<([f32; 4], [f32; 4])> {
         }
     }
     // Flat ground from there on, lost in the haze.
-    let (o, i, y) = (half * 4.0, half + RIM, crate::view3d::edge_height(w));
+    let (o, i, y) = (half * 4.0, half + RIM, crate::view3d::far_height(w));
     for [x0, z0, x1, z1] in [[-o, -o, o, -i], [-o, i, o, o], [-o, -i, -i, i], [i, -i, o, i]] {
         out.extend([(x0, z0), (x0, z1), (x1, z0), (x1, z0), (x0, z1), (x1, z1)].map(|(x, z)| ([x, y - 0.03, z, 1.0], [0.0, 1.0, 0.0, 0.0])));
     }
