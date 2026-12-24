@@ -43,6 +43,7 @@ struct G {
   light_at: vec4<f32>, // which lights reach where: corner x, z, cells to the metre
   light_in: array<vec4<u32>, 64>,
   near: vec4<f32>,     // near light picture: corner x, z, texels a metre, texels across
+  ruts: vec4<f32>,     // picture of the tracks: corner x, z, 1 / its size, metres to a texel (0 none)
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -60,7 +61,7 @@ struct G {
 @group(0) @binding(12) var t_leaf: texture_2d<f32>;
 @group(0) @binding(13) var t_sa: texture_2d_array<f32>;
 @group(0) @binding(14) var t_sn: texture_2d_array<f32>;
-@group(0) @binding(16) var t_trail: texture_2d<f32>;
+@group(0) @binding(16) var t_trail: texture_2d_array<f32>; // 0 tracks (tracks.rs), 1 wear and soot (weather.rs)
 @group(0) @binding(17) var t_drift: texture_2d<f32>;
 @group(0) @binding(19) var t_shadow_far: texture_depth_2d;
 // Last frame's ambient occlusion and the depth it was seen at; for water, the
@@ -1405,7 +1406,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
       // A runway or a landing pad is painted to its very edge.
       let k = select(0.0, smoothstep(5.0, 0.3, rim + (rag - 0.5) * 1.6), bottom);
       albedo = mix(kept, bed.rgb * (0.8 + 0.4 * rag), max(k, select(0.0, 0.65, bottom)));
-      let tr = textureSampleLevel(t_trail, s_clamp, i.w.xz * g.misc.y + 0.5, 0.0);
+      let tr = wear_at(i.w.xz);
       albedo = trodden(albedo, tr, 0.7, rag);
       rough = 0.92;
       let stands = smoothstep(0.25, 0.5, over - i.obj.y + 0.1);

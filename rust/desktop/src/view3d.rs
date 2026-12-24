@@ -177,8 +177,10 @@ pub struct Frame {
     pub map_id: String,
     /// Fog-of-war brightness grid (size x size), with a version to skip uploads.
     pub fow: (u64, Arc<Vec<u8>>, u32),
-    /// Tracks pressed into the ground, the same way.
+    /// Wear and soot on the ground, the same way.
     pub trail: (u64, Arc<Vec<u8>>, u32),
+    /// Tracks in view, with a version to draw them anew by.
+    pub tracks: (u64, Arc<Vec<crate::tracks::Mark>>),
     /// Where loose ground cover piles up.
     pub drift: (u64, Arc<Vec<u8>>, u32),
     pub draws: Vec<Draw>,
@@ -260,6 +262,8 @@ struct Globals {
     light_in: [[u32; 4]; cull::CELLS * cull::CELLS / 4],
     /// The near light picture: corner (x, z), texels a metre, texels across.
     near: [f32; 4],
+    /// Where the picture of the tracks lies (`tracks::Press::draw`).
+    ruts: [f32; 4],
 }
 
 #[repr(C)]
@@ -427,6 +431,7 @@ pub struct Resources {
     tri_k: [f32; 3],
     fow: Option<(u32, u64, wgpu::Texture, wgpu::TextureView)>,
     trail: (u64, wgpu::Texture, wgpu::TextureView),
+    press: crate::tracks::Press,
     drift: (u64, wgpu::Texture, wgpu::TextureView),
     map: Option<MapRes>,
     instances: Option<(wgpu::Buffer, u64)>,
@@ -783,7 +788,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             tex_entry(13, D2Array),
             tex_entry(14, D2Array),
             tex_entry(15, D2Array),
-            tex_entry(16, D2),
+            tex_entry(16, D2Array),
             tex_entry(17, D2),
             wgpu::BindGroupLayoutEntry {
                 binding: 19,
@@ -1012,7 +1017,21 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         let view = tex.create_view(&Default::default());
         (u64::MAX, tex, view)
     };
-    let trail = grid("trails", crate::weather::Trail::SIZE as u32, wgpu::TextureFormat::Rgba8Unorm);
+    // Two layers, for there is no room for another texture: the tracks, and
+    // the map's grid of wear in a corner of the second.
+    let trail = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("trails"),
+        size: wgpu::Extent3d { width: crate::tracks::N, height: crate::tracks::N, depth_or_array_layers: 2 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let press = crate::tracks::Press::new(device, &trail);
+    let view = trail.create_view(&Default::default());
+    let trail = (u64::MAX, trail, view);
     let drift = grid("drifts", crate::weather::Drifts::SIZE as u32, wgpu::TextureFormat::R8Unorm);
     let t = assets3d::rgba(crate::tour::asset("leaf.rgba.gz", assets3d::LEAF_GZ));
     let leaf = texture_alpha(device, queue, "leaf", t.w, t.h, &t.data, srgb);
@@ -1152,6 +1171,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
         tri_k,
         fow: None,
         trail,
+        press,
         drift,
         map: None,
         instances: None,
@@ -1979,6 +1999,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_at: [0.0; 4],
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
         near: [0.0; 4],
+        ruts: [0.0; 4],
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
@@ -2613,10 +2634,10 @@ impl CallbackTrait for Frame {
                 f.1 = *fv;
             }
         }
-        for (grid, (ver, data, size), bytes) in [(&mut res.trail, &self.trail, 4), (&mut res.drift, &self.drift, 1)] {
-            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() == *size {
+        for (grid, (ver, data, size), bytes, z) in [(&mut res.trail, &self.trail, 4, 1), (&mut res.drift, &self.drift, 1, 0)] {
+            if grid.0 != *ver && data.len() as u32 == size * size * bytes && grid.1.width() >= *size {
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo { texture: &grid.1, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z }, aspect: wgpu::TextureAspect::All },
                     data,
                     wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*size * bytes), rows_per_image: Some(*size) },
                     wgpu::Extent3d { width: *size, height: *size, depth_or_array_layers: 1 },
@@ -2679,10 +2700,12 @@ impl CallbackTrait for Frame {
             meter::since(meter::Stage::Light, t);
             at
         });
+        let ruts = res.press.draw(device, queue, encoder, &self.tracks, &self.camera);
         let map = res.map.as_ref().expect("built above");
         let mut grass_on = !low && map.has_grass;
         let mut gl = map.base;
         gl.near = near.unwrap_or_default();
+        gl.ruts = ruts;
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();

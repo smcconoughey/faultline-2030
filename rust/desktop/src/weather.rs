@@ -545,11 +545,11 @@ fn more(was: f32, k: f32) -> f32 {
 }
 
 /// What the match has done to the ground: a map-wide grid of four bytes a cell
-/// that the shaders read. The first is fresh tracks, pressed into the snow,
-/// leaves or sand and filled in again by the wind over a couple of minutes.
-/// The second is wear and dirt over metres: each pass adds a little and it
-/// mends very slowly. The third is soot and oil. The fourth is old tracks,
-/// which stay for a quarter of an hour and darken where many cross.
+/// that the shaders read. The first is not used: fresh tracks are too fine for
+/// it (tracks.rs). The second is wear and dirt over metres: each pass adds a
+/// little and it mends very slowly. The third is soot and oil. The fourth is
+/// where vehicles went, which stays for a quarter of an hour and darkens where
+/// many cross.
 #[derive(Default)]
 pub struct Trail {
     map: String,
@@ -584,16 +584,15 @@ impl Trail {
         self.dirty = true;
     }
 
-    /// Press a round mark of radius `r` metres at (x, z) on a map `half`
-    /// metres from centre to edge; `depth` 0-1, `run` metres gone since the last.
+    /// Wear the ground `r` metres round (x, z) on a map `half` metres from
+    /// centre to edge; `depth` 0-1, `run` metres gone since the last.
     pub fn press(&mut self, half: f32, x: f32, z: f32, r: f32, depth: f32, run: f32) {
         if self.data.is_empty() {
             return;
         }
         let n = Self::SIZE as f32;
         let k = n / (half * 2.0);
-        let (cx, cz, rr) = ((x + half) * k, (z + half) * k, (r * k).max(0.8));
-        let top = depth.clamp(0.0, 1.0) * 255.0;
+        let (cx, cz, rr) = ((x + half) * k, (z + half) * k, (r * k).max(1.5));
         // A pass is many small steps: what each leaves is rounded up or down by chance.
         self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let dice = (self.dice >> 16) as f32 / 65536.0;
@@ -601,12 +600,13 @@ impl Trail {
         for pz in (cz - rr - 1.0).floor().max(0.0) as usize..=((cz + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
             for px in (cx - rr - 1.0).floor().max(0.0) as usize..=((cx + rr + 1.0).ceil().min(n - 1.0).max(0.0) as usize) {
                 let d = ((px as f32 + 0.5 - cx).powi(2) + (pz as f32 + 0.5 - cz).powi(2)).sqrt();
-                let val = (top * (1.0 - sstep(rr * 0.55, rr + 0.7, d))) as u8;
                 let at = (pz * Self::SIZE + px) * 4;
-                let k = f32::from(val) / 255.0 * run;
-                self.data[at] = self.data[at].max(val);
-                self.data[at + 1] = add(self.data[at + 1], k * 5.0);
-                self.data[at + 3] = add(self.data[at + 3], k * 20.0).min(235).max(self.data[at + 3]);
+                let k = depth * (1.0 - sstep(rr * 0.3, rr + 0.7, d)) * run;
+                if k <= 0.0 {
+                    continue;
+                }
+                self.data[at + 1] = add(self.data[at + 1], k * 4.0);
+                self.data[at + 3] = add(self.data[at + 3], k * 9.0).min(235).max(self.data[at + 3]);
                 self.dirty = true;
             }
         }
@@ -688,7 +688,6 @@ impl Trail {
                 if was == 0 {
                     continue;
                 }
-                c[0] = c[0].saturating_sub(1);
                 if old {
                     c[3] = c[3].saturating_sub(1);
                 }
