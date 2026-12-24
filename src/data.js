@@ -76,7 +76,7 @@ export const F = {
   },
   uk: {
     key: 'uk', traits: ['drones'], powers: ['stormshadow', 'chinook', 'ukjam', 'stormsalvo'], name: 'United Kingdom', short: 'UK', force: 'UK Strike Group Talisman', answer: 'Lose nothing. Few units, all veterans, precision from long range. Every loss is a decision.', ui: '#4fb8a8', usesPower: true, style: 'coalition',
-    paint: [0x4c5d33, 0x20221c, 0x4c5d33], pat: 2, dark: 0x272b20, accent: 0xc8102e,
+    paint: [0x55673a, 0x32342c, 0x55673a], pat: 2, dark: 0x272b20, accent: 0xc8102e,
     blurb: 'British Army, Royal Marines and RAF. A small professional force: every soldier, vehicle and aircraft arrives a Veteran with 5% more health, but there are never many of them. Heavy Challenger armor, SAS raids, long-reach precision fires and, once the Signals Hub fields 20-40-40, loitering munitions with every rocket salvo.',
     names: { uor: 'Equipment Support Park', hq: 'Joint Headquarters', power: 'Gas Turbine Plant', depot: 'Logistics Depot', barracks: 'Regimental Barracks', factory: 'Vehicle Depot', airfield: 'RAF Station', tech: 'Dstl Laboratory', turret: 'Firebase', aa: 'Sky Sabre Battery', relay: 'Signals Hub', super: 'Strategic Strike Cell', intel: 'Skynet Ground Station', bunker: 'Sangar', tower: 'Watchtower', traps: 'Anti-Tank Blocks', mine: 'Bar Mine', sandbag: 'HESCO Line', wire: 'Razor Wire', mgnest: 'GPMG Nest' },
     builder: 'b_terrier', hauler: 'b_man',
@@ -93,7 +93,7 @@ export const F = {
   },
   russia: {
     key: 'russia', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['iskander', 'kalibr', 'shturmwave', 'oreshnik'], name: 'Russia', short: 'Russia', force: '9th Expeditionary Corps', answer: 'Fires. Drones find, massed guns and rockets strike, assault groups take what is left. You win by fires.', ui: '#9a86d8', usesPower: true, style: 'meridian',
-    paint: [0x59664c, 0x282b26, 0x978a66], pat: 3, dark: 0x1f2419, accent: 0xe2e2da,
+    paint: [0x64734f, 0x3c3f36, 0xa3956e], pat: 3, dark: 0x1f2419, accent: 0xe2e2da,
     blurb: 'Reconnaissance-fires: drones find, massed artillery and glide bombs strike, small assault groups take the ground. Infantry costs 15% less, every gun, howitzer and launcher fires 15% faster, and a battle-hardened army gains veterancy 20% faster. The Defence Plant makes the armor cheaper still.',
     names: { gas: 'Gas Compressor Station', hq: 'Military District HQ', power: 'Thermal Power Plant', depot: 'Materiel Depot', barracks: 'Barracks', factory: 'Armour Works', airfield: 'Air Base', tech: 'Research Institute', turret: 'Gun Emplacement', aa: 'S-400 Battery', heavy: 'Defence Plant', super: 'Strategic Missile Complex', intel: 'Plesetsk Cosmodrome', bunker: 'Blindage', tower: 'Watchtower', traps: 'Dragon\'s Teeth' },
     builder: 'r_imr', hauler: 'r_kamaz',

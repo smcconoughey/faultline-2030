@@ -485,7 +485,7 @@ fn camo_at(o: vec3<f32>, a: vec4<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> 
   }
   if (pat < 3.5) {
     let m = mix(a.rgb, c, smoothstep(0.55, 0.565, fb3(o * vec3(1.1, 1.4, 0.75) * k + 77.0)));
-    return mix(m, b, smoothstep(0.535, 0.55, fb3(o * vec3(1.3, 1.5, 0.8) * k + 80.0)));
+    return mix(m, b, smoothstep(0.56, 0.575, fb3(o * vec3(1.3, 1.5, 0.8) * k + 80.0)));
   }
   if (pat < 4.5) {
     let m = mix(a.rgb, b, smoothstep(0.47, 0.5, fb3(o * k * 1.3 + 11.0)));
@@ -893,14 +893,16 @@ struct ModelOut {
 }
 
 // Hidden behind a building: team-coloured silhouette with crisp rim.
-@fragment fn fs_xray(i: MV) -> @location(0) vec4<f32> {
+// Thinned by samples, not by blending: a hull is many layers deep, and
+// blended ones pile up into solid paint.
+@fragment fn fs_xray(i: MV) -> ModelOut {
   if (i.obj.y > i.team.w || i.tint.w > 4.5 || i.dust.w < -2.5) {
     discard;
   }
   let v = normalize(g.eye.xyz - i.w.xyz);
   let rim = 1.0 - abs(dot(normalize(i.n), v));
   let c = mix(i.team.rgb * 1.15 + vec3(0.04), vec3(1.15), rim * rim * 0.4);
-  return vec4(c, 0.13 + smoothstep(0.35, 0.9, rim) * 0.6);
+  return ModelOut(vec4(c, 0.0), select(select(1u, 5u, rim > 0.5), 15u, rim > 0.74));
 }
 
 /* ---------- sun shadow map ---------- */

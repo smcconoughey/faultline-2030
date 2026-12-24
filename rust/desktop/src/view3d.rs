@@ -842,7 +842,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: ms,
-        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_xray"), compilation_options: Default::default(), targets: &blended }),
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_xray"), compilation_options: Default::default(), targets: &opaque }),
         multiview_mask: None,
         cache: None,
     });
