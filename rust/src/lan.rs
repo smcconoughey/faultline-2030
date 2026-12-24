@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const LAN_PROTOCOL: u32 = 12;
+pub const LAN_PROTOCOL: u32 = 13;
 pub const DEFAULT_TCP_PORT: u16 = 20300;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 20301;
 /// How long a disconnected player's seat is held before a computer opponent
@@ -58,6 +58,8 @@ const INBOX_LINES: usize = 8192;
 /// seat may cause per [`RESYNC_WINDOW`] before its seat goes to the computer.
 const RESYNC_BUDGET: usize = 6;
 const RESYNC_WINDOW: Duration = Duration::from_secs(60);
+/// Lobby setups remembered, so a late confirmation of one is not a desync.
+const OLD_SETUPS: usize = 32;
 /// Game-level heartbeat: tick, checksum and ping.
 const HEARTBEAT: Duration = Duration::from_secs(1);
 /// Transport keepalive, sent by the writer thread when it has been idle.
@@ -170,6 +172,20 @@ impl SeatSetup {
         Self { faction, general: None, team, credits, ai: None, start: None, color: None }
     }
 }
+
+/// What the host puts on a map start in the lobby.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartKind {
+    /// Waits for a person. Still empty when the match starts, it is left out.
+    Open,
+    /// A computer opponent of this difficulty.
+    Ai(u8),
+    /// Nobody begins here.
+    Closed,
+}
+
+/// Team numbers from here up mean "no team": each such seat is on its own.
+pub const NO_TEAM: u8 = 100;
 
 /// How many player colours a seat may pick from (the palette itself lives
 /// with the client; colours are cosmetic and not part of the game state).
@@ -482,6 +498,21 @@ struct Peer {
     last_resync: Option<Instant>,
 }
 
+impl Seat {
+    /// A new seat, waiting for a person.
+    fn open(now: Instant) -> Self {
+        Self {
+            resume: make_token(),
+            recoveries: VecDeque::new(),
+            connected: false,
+            reserved_until: now,
+            ready: false,
+            lobby_ready: false,
+            ai: None,
+        }
+    }
+}
+
 impl Peer {
     fn joined(&self) -> bool {
         self.player.is_some() || self.watching
@@ -629,6 +660,9 @@ pub struct LanHost {
     /// Wait for [`LanHost::start`] instead of starting once everyone is in.
     manual_start: bool,
     launch: bool,
+    /// Fingerprints of the last lobby setups, newest last: a guest may still
+    /// confirm one of these while the next is on its way to it.
+    old_setups: VecDeque<u64>,
     /// Shown to guests in the roster.
     host_name: String,
     /// Bumped each time the game is set up again before the start.
@@ -745,15 +779,7 @@ impl LanHost {
             peers: Vec::new(),
             seats: seats
                 .iter()
-                .map(|s| Seat {
-                    resume: make_token(),
-                    recoveries: VecDeque::new(),
-                    connected: false,
-                    reserved_until: now,
-                    ready: false,
-                    lobby_ready: false,
-                    ai: s.ai.map(|level| (0, level.min(3))),
-                })
+                .map(|s| Seat { ai: s.ai.map(|level| (0, level.min(3))), ..Seat::open(now) })
                 .collect(),
             lockstep: Lockstep::default(),
             history: Vec::new(),
@@ -775,6 +801,7 @@ impl LanHost {
             setups: seats,
             manual_start: false,
             launch: false,
+            old_setups: VecDeque::new(),
             host_name: "Host".into(),
             setup_generation: 0,
             room: make_room(),
@@ -940,19 +967,37 @@ impl LanHost {
         if self.started || self.game.tick > 0 {
             return Err("the match has already started".into());
         }
-        let resolved: Vec<SeatPlayer> = self
-            .setups
+        let (game, players) = self.build(&self.map_id, &self.setups)?;
+        self.install(game, players);
+        Ok(())
+    }
+
+    /// The match these seats make on `map`.
+    fn build(&self, map: &str, setups: &[SeatSetup]) -> Result<(Game, Vec<SeatPlayer>), String> {
+        let resolved: Vec<SeatPlayer> = setups
             .iter()
             .map(|s| (PlayerConfig { faction: s.faction, team: s.team, starting_credits: s.credits }, s.general.clone().unwrap_or_default(), s.start))
             .collect();
-        let game = setup_game(&self.map_id, self.seed, &resolved, self.rules)?;
-        self.setup_players = game
+        let game = setup_game(map, self.seed, &resolved, self.rules)?;
+        let players = game
             .players
             .iter()
             .zip(&resolved)
             .map(|(p, (cfg, _, start))| (cfg.clone(), p.general.clone(), *start))
             .collect();
+        Ok((game, players))
+    }
+
+    /// Make `game` the lobby's match and send it to everyone.
+    fn install(&mut self, game: Game, players: Vec<SeatPlayer>) {
+        if self.old_setups.len() >= OLD_SETUPS {
+            self.old_setups.pop_front();
+        }
+        self.old_setups.push_back(self.game.fingerprint());
+        self.setup_players = players;
         self.game = game;
+        // The host looks at the new setup before starting it.
+        self.launch = false;
         self.recorder = None;
         self.lockstep = Lockstep::default();
         self.history.clear();
@@ -968,10 +1013,212 @@ impl LanHost {
         }
         self.record_event(LanEvent::SetupChanged);
         let hash = self.game.fingerprint();
-        self.broadcast(json!({"type":"setup","players":players_json(&self.setup_players),"rules":self.rules.json(),"ai":ai_json(&self.ai_list()),"setup_hash":hash}));
+        // Seats can move when others open or close, so each guest is told
+        // which one is theirs.
+        for i in 0..self.peers.len() {
+            if self.peers[i].joined() && !self.peers[i].closing {
+                let player = self.peers[i].player.unwrap_or(0);
+                self.queue(i, json!({"type":"setup","map":self.map_id,"player":player,"players":players_json(&self.setup_players),"rules":self.rules.json(),"ai":ai_json(&self.ai_list()),"setup_hash":hash}));
+            }
+        }
         self.broadcast(json!({"type":"replay-end","tick":0,"hash":hash}));
         self.send_roster();
+    }
+
+    /// Replace the map and the seats before the start. Each new seat names
+    /// the old seat it continues (`None`: a new one); the host stays seat 0
+    /// and everyone connected must keep a seat. Nothing changes on an error.
+    fn arrange(&mut self, map: &str, new: Vec<(Option<usize>, SeatSetup)>) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        if !(2..=MAX_PLAYERS).contains(&new.len()) {
+            return Err("a match needs at least two seats".into());
+        }
+        let (from, mut setups): (Vec<Option<usize>>, Vec<SeatSetup>) = new.into_iter().unzip();
+        if from[0] != Some(0) {
+            return Err("seat 0 is the host".into());
+        }
+        if (1..self.seats.len()).any(|i| self.seats[i].connected && !from.contains(&Some(i))) {
+            return Err("a player is in that seat".into());
+        }
+        for (i, s) in setups.iter_mut().enumerate() {
+            if s.team >= NO_TEAM {
+                s.team = NO_TEAM + i as u8;
+            }
+        }
+        let (game, players) = self.build(map, &setups)?;
+        let now = Instant::now();
+        let mut old: Vec<Option<Seat>> = std::mem::take(&mut self.seats).into_iter().map(Some).collect();
+        self.seats = from
+            .iter()
+            .zip(&setups)
+            .map(|(o, s)| {
+                let mut seat = o.and_then(|o| old.get_mut(o)?.take()).unwrap_or_else(|| Seat::open(now));
+                seat.ai = s.ai.map(|level| (0, level.min(3)));
+                seat
+            })
+            .collect();
+        let colors: Vec<Option<u8>> = from.iter().zip(&setups).map(|(o, s)| o.map_or(s.color, |o| self.colors.get(o).copied())).collect();
+        self.colors = assign_colors(&colors);
+        self.next_sequence = from.iter().map(|o| o.and_then(|o| self.next_sequence.get(o).copied()).unwrap_or(0)).collect();
+        for p in &mut self.peers {
+            p.player = p.player.and_then(|i| from.iter().position(|o| *o == Some(i)));
+        }
+        if self.map_id != map {
+            map.clone_into(&mut self.map_id);
+            // Tell the match service about it at once.
+            self.last_directory_publish = None;
+        }
+        self.setups = setups;
+        self.install(game, players);
         Ok(())
+    }
+
+    /// A fresh seat on `start` of `map`, with a rolled faction.
+    fn new_seat(&self, map: &str, start: u8, ai: Option<u8>) -> SeatSetup {
+        let salt = (self.setup_generation as u32).wrapping_add(17);
+        let faction = Faction::PLAYABLE[seat_roll(self.seed, usize::from(start), salt, Faction::PLAYABLE.len())];
+        let team = crate::data::GameCatalog::embedded()
+            .map(map)
+            .and_then(|d| d["teams"][usize::from(start)].as_u64())
+            .and_then(|t| u8::try_from(t).ok())
+            .filter(|t| *t > 0)
+            .unwrap_or(NO_TEAM);
+        SeatSetup { faction, general: None, team, credits: self.setups[0].credits, ai, start: Some(start), color: None }
+    }
+
+    /// Is a person in this seat? (The host always is.)
+    fn person_in(&self, seat: usize) -> bool {
+        seat == 0 || (self.seats[seat].connected && self.seats[seat].ai.is_none())
+    }
+
+    /// Play on another map. People keep their seats, then computer players
+    /// while there is room; each keeps its start if the map has it. Starts
+    /// left over are open.
+    pub fn set_map(&mut self, map: &str) -> Result<(), String> {
+        if map == self.map_id {
+            return Ok(());
+        }
+        let count = crate::data::GameCatalog::embedded().map_layout(map).ok_or("no such map")?.starts.len().min(MAX_PLAYERS);
+        let people = (0..self.setups.len()).filter(|&i| self.person_in(i)).count();
+        if people > count {
+            return Err(format!("That map has {count} starts, and {people} players are here."));
+        }
+        let mut keep: Vec<usize> = (0..self.setups.len()).filter(|&i| self.person_in(i)).collect();
+        keep.extend((0..self.setups.len()).filter(|&i| !self.person_in(i) && self.setups[i].ai.is_some()));
+        keep.truncate(count);
+        let mut free: std::collections::BTreeSet<u8> = (0..count as u8).collect();
+        // Starts the new map also has first, then the free ones in order.
+        let mut starts: Vec<Option<u8>> = keep.iter().map(|&i| self.setups[i].start.filter(|s| free.remove(s))).collect();
+        for s in starts.iter_mut().filter(|s| s.is_none()) {
+            *s = free.pop_first();
+        }
+        let mut seats: Vec<(Option<usize>, SeatSetup)> =
+            keep.iter().zip(starts).map(|(&i, start)| (Some(i), SeatSetup { start, ..self.setups[i].clone() })).collect();
+        seats.extend(free.into_iter().map(|start| (None, self.new_seat(map, start, None))));
+        // A map made for teams puts everyone on their start's side.
+        if let Some(teams) = crate::data::GameCatalog::embedded().map(map).and_then(|d| d["teams"].as_array()) {
+            for (_, s) in &mut seats {
+                let side = s.start.and_then(|k| teams.get(usize::from(k))?.as_u64());
+                s.team = side.and_then(|t| u8::try_from(t).ok()).filter(|t| *t > 0).unwrap_or(NO_TEAM);
+            }
+        }
+        self.arrange(map, seats)
+    }
+
+    /// Open a map start (0-based) to a person, give it to the computer, or
+    /// close it. A start with a person on it is refused.
+    pub fn set_start_kind(&mut self, start: u8, kind: StartKind) -> Result<(), String> {
+        if usize::from(start) >= self.start_count() {
+            return Err("no such start".into());
+        }
+        let ai = match kind {
+            StartKind::Ai(level) => Some(level.min(3)),
+            StartKind::Open | StartKind::Closed => None,
+        };
+        let at = self.setups.iter().position(|s| s.start == Some(start));
+        if at.is_some_and(|i| self.person_in(i)) {
+            return Err("a player is on that start".into());
+        }
+        let mut seats: Vec<(Option<usize>, SeatSetup)> = self.setups.iter().cloned().enumerate().map(|(i, s)| (Some(i), s)).collect();
+        match (at, kind) {
+            (None, StartKind::Closed) => return Ok(()),
+            (Some(i), StartKind::Closed) => {
+                seats.remove(i);
+            }
+            (Some(i), _) if seats[i].1.ai == ai => return Ok(()),
+            (Some(i), _) => seats[i].1.ai = ai,
+            (None, _) => seats.push((None, self.new_seat(&self.map_id, start, ai))),
+        }
+        let map = self.map_id.clone();
+        self.arrange(&map, seats)
+    }
+
+    /// Give every open seat to a computer player, or close them all.
+    pub fn fill_open_seats(&mut self, ai: Option<u8>) -> Result<(), String> {
+        let seats = (0..self.setups.len())
+            .filter_map(|i| {
+                let mut s = self.setups[i].clone();
+                if !self.person_in(i) && s.ai.is_none() {
+                    s.ai = Some(ai?);
+                }
+                Some((Some(i), s))
+            })
+            .collect();
+        let map = self.map_id.clone();
+        self.arrange(&map, seats)
+    }
+
+    /// Everyone's starting cash.
+    pub fn set_credits(&mut self, credits: i32) -> Result<(), String> {
+        if self.started || self.game.tick > 0 {
+            return Err("the match has already started".into());
+        }
+        if self.setups.iter().all(|s| s.credits == credits) {
+            return Ok(());
+        }
+        for s in &mut self.setups {
+            s.credits = credits;
+        }
+        self.rebuild()
+    }
+
+    /// Seats still waiting for a person.
+    pub fn open_seats(&self) -> usize {
+        (0..self.seats.len()).filter(|&i| !self.person_in(i) && self.seats[i].ai.is_none()).count()
+    }
+
+    /// Why [`Self::start_lobby`] would refuse now, in the player's words.
+    pub fn start_problem(&self) -> Option<&'static str> {
+        let filled: Vec<usize> = (0..self.seats.len()).filter(|&i| self.person_in(i) || self.seats[i].ai.is_some()).collect();
+        if filled.len() < 2 {
+            return Some("Waiting for a player to join. You can also add an AI.");
+        }
+        if filled.iter().all(|&i| self.setups[i].team == self.setups[0].team) {
+            return Some("Everyone is on the same team.");
+        }
+        if (1..self.seats.len()).any(|i| self.seats[i].connected && !self.seats[i].lobby_ready) {
+            return Some("Waiting for everyone to press Ready…");
+        }
+        None
+    }
+
+    /// Start with whoever is here: seats nobody took are left out.
+    pub fn start_lobby(&mut self) -> Result<(), String> {
+        if let Some(why) = self.start_problem() {
+            return Err(why.into());
+        }
+        if self.open_seats() > 0 {
+            self.fill_open_seats(None)?;
+        }
+        self.launch = true;
+        Ok(())
+    }
+
+    /// The host pressed start, and the last guests are getting in sync.
+    pub fn is_launching(&self) -> bool {
+        self.launch && !self.started
     }
 
     /// A guest's own pick in the lobby ("random" is resolved here so every
@@ -1610,6 +1857,9 @@ impl LanHost {
                 let hash = value["hash"].as_u64().unwrap_or(0);
                 if tick == self.game.tick && hash == self.game.fingerprint() {
                     self.seats[player].ready = true;
+                } else if !self.started && tick == 0 && self.old_setups.contains(&hash) {
+                    // They confirm a setup we have since replaced; the new
+                    // one is on its way to them.
                 } else {
                     self.begin_resync(index);
                 }
@@ -1988,6 +2238,10 @@ impl LanHost {
         seat.connected = false;
         seat.ready = false;
         seat.lobby_ready = false;
+        if !self.started {
+            // Don't start on whoever joins next.
+            self.launch = false;
+        }
         let now = Instant::now();
         seat.reserved_until = if self.started { now + hold } else { now };
         let takeover = self.started && abandon;
@@ -2380,7 +2634,9 @@ impl LanClient {
     /// Take a fresh connection and welcome for our seat.
     fn rejoin(&mut self, stream: Conn, welcome: &Value, path: PathKind) -> Result<(), String> {
         let w = parse_welcome(welcome)?;
-        if w.player != self.player || w.map != self.map_id {
+        // In the lobby the map and our seat may have changed meanwhile.
+        let moved = w.player != self.player || w.map != self.map_id;
+        if moved && self.game.tick > 0 {
             return Err("your seat was given to someone else".into());
         }
         let link = Link::spawn(stream).map_err(|e| e.to_string())?;
@@ -2408,11 +2664,18 @@ impl LanClient {
         if w.snapshot {
             // The host sends the current state next; until then keep ours.
             self.resync_requested = Some(Instant::now());
+            if moved {
+                self.game = w.game;
+            }
         } else {
             self.game = w.game;
             self.recorder = None;
             self.host_tick = 0;
         }
+        self.player = w.player;
+        self.map_id = w.map;
+        self.rules = w.rules;
+        self.seed = w.seed;
         self.record_event(LanEvent::Reconnected);
         Ok(())
     }
@@ -2710,6 +2973,10 @@ impl LanClient {
         }
         self.enqueue(json!({"type":"pick-color","color":color}));
         Ok(())
+    }
+    /// The difficulty of the computer player in this seat, if it has one.
+    pub fn ai_level(&self, seat: usize) -> Option<u8> {
+        self.ai_seats.iter().find(|a| a.0 == seat).map(|a| a.2)
     }
     /// Has this seat pressed Ready in the lobby? (The host always has.)
     pub fn is_ready(&self, seat: usize) -> bool {
@@ -3090,13 +3357,19 @@ impl LanClient {
                 }
             }
             Some("setup") => {
-                // The lobby changed: same map and seed, new seats.
+                // The lobby changed: same seed; the map, the seats and which
+                // seat is ours may all be new.
                 if self.started || self.game.tick > 0 {
                     return;
                 }
+                let map = v["map"].as_str().unwrap_or(&self.map_id).to_owned();
+                let player = v["player"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(self.player);
                 let built = parse_players(&v["players"]).and_then(|players| {
+                    if player >= players.len() {
+                        return Err("invalid seat".into());
+                    }
                     let rules = MatchRules::parse(&v["rules"]);
-                    let game = setup_game(&self.map_id, self.seed, &players, rules)?;
+                    let game = setup_game(&map, self.seed, &players, rules)?;
                     if v["setup_hash"].as_u64() != Some(game.fingerprint()) {
                         return Err("this copy of the game does not match the host's version".into());
                     }
@@ -3105,6 +3378,8 @@ impl LanClient {
                 match built {
                     Ok((game, rules, count)) => {
                         self.game = game;
+                        self.map_id = map;
+                        self.player = player;
                         self.recorder = None;
                         self.rules = rules;
                         self.ai_seats = parse_ai(&v["ai"], count);
