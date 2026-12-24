@@ -1350,6 +1350,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             // Team-coloured outline, and the hit flash (see fs_model).
             // Two less for one in the air: no outline of its own behind things.
             inst.dust[3] = if airborne { -3.0 } else { -1.0 } - flash.min(1.0);
+            // A few pixels of cloth are lost in the dark where a hull is not.
+            if dark && mk == "inf" {
+                inst.tint = [1.9, 1.9, 1.9, inst.tint[3]];
+            }
         }
         if let Some(c) = &e.construction {
             let k = c.ticks_done as f32 / c.ticks_required.max(1) as f32;
@@ -1556,13 +1560,12 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     }
     m.world.views.retain(|id, _| seen.contains(id));
     for o in &g.objectives {
-        if fogged && !g.explored(team, o.x, o.z) {
-            continue;
-        }
+        // The map shows every site; whose it is takes a look.
+        let known = !fogged || g.explored(team, o.x, o.z);
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         let id = &format!("b:{}", o.kind.id());
         if let Some(mi) = models.get(id) {
-            let inst = match o.owner {
+            let inst = match o.owner.filter(|_| known) {
                 Some(p) => mats.inst(p, None, true),
                 None => mats.neutral(),
             };
@@ -2475,7 +2478,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         .and_then(|(x, z)| {
             g.objectives.iter().find(|o| {
                 let d = (o.x as f32 / 1000.0 - x).hypot(o.z as f32 / 1000.0 - z);
-                d < (o.radius as f32 / 1000.0 + 1.0).max(4.0) && (!fogged || g.explored(team, o.x, o.z))
+                d < (o.radius as f32 / 1000.0 + 1.0).max(4.0)
             })
         })
         .map(|o| o.id);
@@ -2490,7 +2493,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let head = line(crate::sites::name(o.kind), theme::W::Bold, 13.0, Color32::WHITE);
             let owner = line(&who, theme::W::Semi, 11.5, col);
             let mut rows = vec![line(&crate::sites::worth_now(m, o), theme::W::Semi, 11.5, theme::GOLD)];
-            if g.vp.contested.contains(&o.id) {
+            if g.vp.contested.contains(&o.id) && !crate::sites::unseen(m, o) {
                 rows.push(line("Contested: no points for now", theme::W::Regular, 11.0, theme::hex(0xffb0a0)));
             } else if theirs && !m.spectate {
                 rows.push(line(if m.sel.iter().any(can) { "Right click to capture" } else { "Rifle infantry can capture it" }, theme::W::Regular, 11.0, theme::DIM));
@@ -2561,9 +2564,18 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let w = mk.bar * 2.0;
         let x = mk.at.x - w / 2.0;
         let y = mk.at.y - mk.top.max(14.0) - 8.0;
+        // An enemy's is red at any length, so yours never is.
+        let foe = !m.spectate && g.players.get(mk.owner).is_some_and(|p| p.team != my_team);
+        let full = if foe {
+            theme::sig(0xff5a40)
+        } else if mk.hp <= 0.3 && !m.spectate {
+            theme::sig(0xff9944)
+        } else {
+            theme::hp_col(mk.hp)
+        };
         if bar {
             painter.rect_filled(Rect::from_min_size(pos2(x - 1.0, y - 1.0), Vec2::new(w + 2.0, 6.0)), 0.0, theme::hexa(0x000000a6));
-            painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, theme::hp_col(mk.hp));
+            painter.rect_filled(Rect::from_min_size(pos2(x, y), Vec2::new(w * mk.hp, 4.0)), 0.0, full);
             theme::hp_notches(&painter, Rect::from_min_size(pos2(x, y), Vec2::new(w, 4.0)));
             // On high ground: a gold chip at the left of the bar.
             if !mk.building && g.terrain_height_at(e.x, e.z).and_then(|h| high_ground(e, h)).is_some() {
@@ -2646,6 +2658,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 painter.add(Shape::convex_polygon(dia(3.4), theme::hex(0xff8a1f), Stroke::NONE));
             }
         }
+    }
+
+    // The sites wear their minimap mark from the very top of the zoom, and
+    // those still to take while someone who can is selected.
+    let taking = !m.spectate && m.sel.iter().filter_map(|id| g.entities.get(id)).any(|e| e.owner == me && cat::def_of(e).is_some_and(|d| d["capt"].as_bool() == Some(true)));
+    for o in &g.objectives {
+        let theirs = o.owner.is_none_or(|p| g.players[p].team != my_team);
+        let k = if taking && theirs { 0.9 } else if crate::prefs::get().badges { high } else { 0.0 };
+        let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
+        let Some(at) = camera.project(Vec3::new(x, ground(g, x, z) + 7.0, z)).filter(|p| k > 0.0 && rect.contains(*p)) else { continue };
+        let mut p = painter.clone();
+        p.set_opacity(k);
+        crate::sites::mark(&p, o.kind, at, crate::sites::mark_size(o.kind) * 1.5, crate::sites::holder(m, o).1);
     }
 
     for site in &g.objectives {
