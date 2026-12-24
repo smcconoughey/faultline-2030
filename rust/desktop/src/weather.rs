@@ -145,7 +145,8 @@ pub fn sprites(look: &Look, w: &World, cam: &Camera, time: f32, points_high: f32
         Weather::Dust => {
             let b = w.bio_rgb("base");
             let sand = [b[0] * 0.6 + 0.6, b[1] * 0.6 + 0.48, b[2] * 0.6 + 0.32];
-            streamers(&v, &mut out, sand, 0.5 + 0.5 * k, 0.04, 1300.0 * budget, 8.0);
+            // Any thicker and it lies over a base like smeared paint.
+            streamers(&v, &mut out, sand, 0.2 + 0.3 * k, 0.04, 1300.0 * budget, 8.0);
             devils(&v, &mut out, sand, k, low);
         }
         Weather::Leaves => {
