@@ -630,6 +630,17 @@ fn flutter(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   let q = sin(a) + 0.35 * sin(b);
   return vec3(w * 0.07 * t * q, 0.07 * (q + t * (6.0 * cos(a) + 3.5 * cos(b))), select(1.0, -1.0, back));
 }
+// What was captured flies its new owner's flag: every national flag has its own
+// cell of the sheet, and which one to show rides on the build cut height.
+fn ensign(v: VIn) -> vec2<f32> {
+  let n = floor(max(v.team.w - 1e4, 0.0) / 2000.0);
+  if (n < 0.5 || v.kind.x != 1u || v.uv.x < 0.75 || v.uv.y > 0.25) {
+    return v.uv;
+  }
+  let j = u32(n) - 1u;
+  let own = vec2(step(0.875, v.uv.x), floor((0.25 - v.uv.y) * 16.0));
+  return v.uv + (vec2(f32(j & 1u), f32(j >> 1u)) - own) * vec2(0.125, -0.0625);
+}
 fn swayed(v: VIn, m: mat4x4<f32>) -> vec3<f32> {
   var pos = v.pos;
   let fl = flutter(v, m);
@@ -672,7 +683,7 @@ fn going_up(mode: f32) -> bool {
   o.tz = vec4(normalize(m[2].xyz), max(select(v.m0.w, 1.0, v.tint.w > 4.5), select(0.0, 0.6, fl.z != 0.0)));
   o.col = v.col;
   o.mat = v.mat;
-  o.uv = v.uv;
+  o.uv = ensign(v);
   o.kind = v.kind.x;
   o.team = v.team;
   o.pa = v.pa;
@@ -1261,7 +1272,8 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
 // (blend max). Neither adds up, so the many layers of a hull stay one shape.
 // How far it has come up, 0 to 1, rides on the build cut height.
 fn veil(i: MV) -> f32 {
-  return clamp((i.team.w - 1e4) / 1000.0, 0.0, 1.0);
+  let k = max(i.team.w - 1e4, 0.0);
+  return clamp((k - floor(k / 2000.0) * 2000.0) / 1000.0, 0.0, 1.0);
 }
 fn side(i: MV) -> vec3<f32> {
   let c = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);

@@ -70,7 +70,7 @@ pub struct Draw {
 impl Draw {
     /// How far its silhouette has come up, if something hides it.
     pub fn veil(&self) -> f32 {
-        (self.inst.team[3] - 1e4) / 1000.0
+        (self.inst.team[3] - 1e4).max(0.0) % 2000.0 / 1000.0
     }
 }
 
