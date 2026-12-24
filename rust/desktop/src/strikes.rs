@@ -1637,7 +1637,8 @@ impl Kit<'_> {
             let out = self.round() * self.rnd(0.0, 1.0);
             let v = out * r * 1.5 + Vec3::Y * r * self.rnd(0.5, 2.4);
             let (l, g) = (self.rnd(2.2, 3.8), self.rnd(0.2, 0.4));
-            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), [g, g * 0.98, g * 0.95], 1.7, 0.1, 2.0);
+            let c = if self.wet { self.earth(g) } else { [g, g * 0.98, g * 0.95] };
+            self.fx.smoke(p + out * r * 0.15 + Vec3::Y * r * 0.2, v, l, r * 0.3, r * self.rnd(0.62, 0.9), c, 1.7, if self.wet { -4.0 } else { 0.1 }, 2.0);
         }
     }
 
