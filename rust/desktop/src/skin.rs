@@ -186,6 +186,8 @@ pub struct Skin {
     pub k: f32,
     ppp: f32,
     parts: HashMap<String, Part>,
+    /// The soft shadows of the parts with an outline of their own.
+    shades: HashMap<String, (egui::TextureHandle, Vec2)>,
     scan: egui::TextureHandle,
 }
 
@@ -236,6 +238,33 @@ pub fn current(ctx: &egui::Context, m: &mut Match) -> Option<Arc<Skin>> {
     m.hud.skin.clone()
 }
 
+/// How far a shadow reaches past its part, in points.
+const SHADE: f32 = 20.0;
+
+/// The outline of a part, blurred, at a quarter of the size it is drawn, and
+/// what it measures in points.
+fn shade(cut: &image::RgbaImage) -> (egui::ColorImage, Vec2) {
+    let less = 4;
+    let pad = (SHADE * DRAWN) as usize / less;
+    let (w, h) = (cut.width() as usize / less + 2 * pad, cut.height() as usize / less + 2 * pad);
+    let mut a = vec![0f32; w * h];
+    for (x, y, c) in cut.enumerate_pixels() {
+        let (x, y) = (x as usize / less + pad, y as usize / less + pad);
+        if x < w && y < h {
+            a[y * w + x] += f32::from(c[3]) / (less * less) as f32;
+        }
+    }
+    let blur = |a: &[f32], step: usize, len: usize| -> Vec<f32> {
+        let at = |i: usize| i / step % len;
+        (0..a.len()).map(|i| (0..5).filter_map(|d| (at(i) + d).checked_sub(2).filter(|k| *k < len).map(|k| a[i + k * step - at(i) * step])).sum::<f32>() / 5.0).collect()
+    };
+    for _ in 0..3 {
+        a = blur(&blur(&a, 1, w), w, h);
+    }
+    let px = a.iter().map(|v| Color32::from_white_alpha(v.min(255.0) as u8)).collect();
+    (egui::ColorImage::new([w, h], px), Vec2::new(w as f32, h as f32) * less as f32 / DRAWN)
+}
+
 impl Kit {
     fn fit(&self, ctx: &egui::Context, k: f32, ppp: f32) -> Option<Skin> {
         let sheet = image::load_from_memory_with_format(&self.rgb, image::ImageFormat::Jpeg).ok()?.to_rgb8();
@@ -252,7 +281,7 @@ impl Kit {
                 *b = v;
             }
         }
-        let mut parts: HashMap<String, Part> = HashMap::new();
+        let (mut parts, mut shades) = (HashMap::new(), HashMap::new());
         for line in self.parts.lines() {
             let mut f = line.split(' ');
             let name = f.next()?;
@@ -264,6 +293,10 @@ impl Kit {
                 let m = |v: u8| (u32::from(v) * u32::from(a) / 255) as u8;
                 image::Rgba([m(c[0]), m(c[1]), m(c[2]), a])
             });
+            if matches!(name, "map" | "card" | "pod") {
+                let (img, size) = shade(&cut);
+                shades.insert(name.to_owned(), (ctx.load_texture(format!("skin:{name}:shade"), img, egui::TextureOptions::LINEAR), size));
+            }
             let to = |v: u32| ((v as f32 / DRAWN * k * ppp).round() as u32).max(1);
             let (nw, nh) = (to(pw), to(ph));
             let fitted = if (nw, nh) == (pw, ph) { cut } else { image::imageops::resize(&cut, nw, nh, image::imageops::FilterType::CatmullRom) };
@@ -279,7 +312,7 @@ impl Kit {
         }
         let opts = egui::TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..egui::TextureOptions::NEAREST };
         let scan = ctx.load_texture("skin:scan", img, opts);
-        Some(Skin { kit: self.name, style: Style::read(&self.style), k, ppp, parts, scan })
+        Some(Skin { kit: self.name, style: Style::read(&self.style), k, ppp, parts, shades, scan })
     }
 }
 
@@ -365,10 +398,12 @@ impl Skin {
     /// What of the screen the console takes.
     pub fn blocks(&self, l: &Lay, screen: Rect) -> Vec<Rect> {
         let to = |r: Rect| Rect::from_min_max(r.min, pos2(r.right(), screen.bottom()));
-        let map = Rect::from_min_size(l.map_at + Vec2::new(0.0, 5.0 * self.k), self.parts["map"].size);
-        let card = Rect::from_min_max(l.card_at + Vec2::new(14.0, 6.0) * self.k, pos2(l.card_at.x + self.parts["card"].size.x, screen.bottom()));
+        // Measured from the displays: what stands above them is thin or open.
+        let (k, map, card) = (self.k, self.parts["map"].size, self.parts["card"].size);
+        let map = Rect::from_min_max(pos2(l.map_at.x, l.keys.top() - 11.0 * k), l.map_at + map);
+        let card = Rect::from_min_max(pos2(l.card_at.x + 14.0 * k, l.card_at.y + (self.style.card_glass[1] - 28.0) * k), pos2(l.card_at.x + card.x, screen.bottom()));
         let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
-        let pod = Rect::from_min_size(l.pod + Vec2::new(4.0, 4.0) * self.k, self.parts["pod"].size - Vec2::splat(8.0) * self.k);
+        let pod = l.power.union(l.money).union(l.supply).expand2(Vec2::new(24.0, 13.0) * k);
         vec![to(map), card, deck, pod]
     }
 
@@ -429,8 +464,14 @@ impl Skin {
     pub fn console(&self, p: &Painter, l: &Lay, screen: Rect, supers: &[bool]) {
         let k = self.k;
         let s = |v: f32| self.snap(v * k);
-        for b in self.blocks(l, screen) {
-            theme::shadow(p, b, 0.0, -2.0, 16.0, hexa(0x000000a0));
+        let deck = Rect::from_min_max(pos2(l.deck.x, l.top), pos2(l.deck_to, screen.bottom()));
+        theme::shadow(p, deck, 0.0, -2.0, 16.0, hexa(0x000000a0));
+        for (name, at) in [("map", l.map_at), ("card", l.card_at), ("pod", l.pod)] {
+            let (tex, size) = &self.shades[name];
+            let mut m = Mesh::with_texture(tex.id());
+            let r = Rect::from_min_size(at - Vec2::new(SHADE, SHADE + 2.0) * k, *size * k);
+            Self::quad(&mut m, r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), hexa(0x000000a8));
+            p.add(Shape::mesh(m));
         }
         self.part(p, "lead", pos2(l.map_at.x + s(self.style.map.x - 6.0), screen.bottom() - s(DECK + 68.0)));
         // The deck: its two ends, and between them as many lengths as it takes.
@@ -513,8 +554,8 @@ impl Skin {
             return;
         }
         // Half a dial, with the figures beside it.
-        let len = (r.height() - 5.0).min(r.width() * 0.3);
-        let hub = pos2(r.left() + len + 2.0, r.bottom() - 3.0);
+        let len = (r.height() - 6.0 * self.k).min(r.width() * 0.3);
+        let hub = pos2(r.left() + len + 2.0 * self.k, r.bottom() - 4.0 * self.k);
         let at = |f: f32, d: f32| hub + Vec2::angled(std::f32::consts::PI * (1.0 + f.clamp(0.0, 1.0))) * len * d;
         for i in 0..=10 {
             let f = i as f32 / 10.0;
@@ -527,7 +568,7 @@ impl Skin {
         p.line_segment([hub, at(f, 0.94)], Stroke::new(2.2, c));
         p.circle_filled(hub, 3.4, Color32::BLACK);
         p.circle_filled(hub, 2.4, theme::tx());
-        let (x, w) = (hub.x + len + 6.0, r.right() - hub.x - len - 7.0);
+        let (x, w) = (hub.x + len + 8.0 * self.k, r.right() - hub.x - len - 10.0 * self.k);
         theme::fit_line(name.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.28), Align2::LEFT_CENTER);
         theme::fit_line(value.clone(), w, ctx).paint(p, pos2(x, r.top() + r.height() * 0.72), Align2::LEFT_CENTER);
     }
