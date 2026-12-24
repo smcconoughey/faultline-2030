@@ -928,6 +928,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
       c *= 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.04 + px, edge)) * smoothstep(0.0, px + 0.01, edge);
     }
   }
+  // Some have stood longer than others.
+  c *= mix(1.0, mix(0.84, 1.06, own), 1.0 - side);
   let l = lumi(c);
   let strong = max(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.0) / max(max(c.r, max(c.g, c.b)), 0.01);
   let free = 1.0 - side;
@@ -1164,9 +1166,12 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   let building = mode > 2.5 && mode < 3.5;
   if (building && i.mat.w < 0.01) {
     base = aged(base, i.dust.rgb, side, dirt, panel, onp, px, own, odd, an.y > 0.75);
-  } else if (unit && i.mat.w < 0.01 && fract(odd * 3.7 + own * 2.3) < 0.055) {
-    // One plate from another vehicle, or painted over in the field.
-    base = mix(base, lumi(base) * select(vec3(1.05, 1.0, 0.8), vec3(1.55, 0.95, 0.7), own > 0.6) * 0.9, 0.65 * (1.0 - side));
+  } else if (unit && i.mat.w < 0.01) {
+    base *= mix(1.0, mix(0.86, 1.08, own), 1.0 - side);
+    if (kind != 1u && fract(odd * 3.7 + own * 2.3) < 0.055) {
+      // One plate from another vehicle, or painted over in the field.
+      base = mix(base, lumi(base) * select(vec3(1.05, 1.0, 0.8), vec3(1.55, 0.95, 0.7), own > 0.6) * 0.9, 0.65 * (1.0 - side));
+    }
   }
   var albedo = mix(base, i.dust.rgb * (0.8 + 0.3 * wr), du * 0.65 * (1.0 - 0.7 * side));
   // Tan paint on sand: a deeper drab, so a hull stands out from the ground.
