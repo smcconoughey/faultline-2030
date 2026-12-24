@@ -1340,6 +1340,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         ("hq", "HQ", Action::Hq, "Go to your headquarters", 1.0),
     ];
     let apart = if rig.is_some() { 1.5 } else { 4.0 };
+    let small = rig.map_or(1.0, |(s, _)| (s.k / 0.9).min(1.0));
     let unit = (side - apart * 4.0) / items.iter().map(|i| i.4).sum::<f32>();
     let (mut x, mut tip, mut click) = (start, None, None);
     for (id, label, action, what, w) in items {
@@ -1362,15 +1363,15 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         let c = if waiting { theme::gold() } else if none { dim } else { tx };
         let name = if waiting { format!("{label} {builders}") } else { label.to_owned() };
         let key = keys::cap(action).unwrap_or_default();
-        let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.32 } else { 11.0 } };
-        theme::fit_line(txt(&name, font(W::Bold, 11.0), c), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, ky), Align2::CENTER_CENTER);
+        let ky = if key.is_empty() { r.center().y } else { r.top() + if rig.is_some() { h * 0.31 } else { 11.0 } };
+        theme::fit_line(txt(&name, font(W::Bold, 11.0 * small), c), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, ky), Align2::CENTER_CENTER);
         // The key by name: a lone "." or "`" is hard to make out.
         let named = match key.as_str() {
             "." => "period",
             "`" => "~ `",
             k => k,
         };
-        theme::fit_line(txt(named, font(if rig.is_some() { W::Semi } else { W::Mono }, 9.0), dim), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, r.bottom() - if rig.is_some() { h * 0.25 } else { 9.0 }), Align2::CENTER_CENTER);
+        theme::fit_line(txt(named, font(if rig.is_some() { W::Semi } else { W::Mono }, 9.0 * small), dim), r.width() - 5.0, &ctx).paint(p, pos2(r.center().x, r.bottom() - if rig.is_some() { h * 0.28 } else { 9.0 }), Align2::CENTER_CENTER);
         if hov {
             let more = match id {
                 "idle" if builders > 0 => format!(" {builders} waiting now."),
