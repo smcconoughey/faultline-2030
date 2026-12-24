@@ -1127,8 +1127,9 @@ impl Strikes {
                 continue;
             }
             // Canopies open as it falls clear, then fold downwind.
-            let open = (k / 0.16).min(1.0);
             let many = d.canopies > 3;
+            // A cluster fills only once it is well clear of the tail.
+            let open = if many { ((k - 0.13) / 0.2).clamp(0.0, 1.0) } else { (k / 0.16).min(1.0) };
             let fold = (down / if many { 2.2 } else { 1.3 }).min(1.0);
             let shrink = if many { 1.0 } else { 1.0 - ((down - 1.8) / 0.8).clamp(0.0, 1.0) };
             let size = d.size;
@@ -1146,10 +1147,14 @@ impl Strikes {
                     // Let go of, they sag and drag downwind into a heap of cloth.
                     let far = 4.5 + (c * 5 % 7) as f32 * 1.1;
                     slip += Vec3::new(a.sin(), 0.0, a.cos()) * splay.sin() * 8.4 * fold * (1.0 - 0.45 * fold) + flat(d.drift).normalize_or(Vec3::X) * fold * fold * far;
-                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - 0.18 * fold - (down - 6.0).max(0.0) * 0.6;
+                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - 0.04 * fold - (down - 6.0).max(0.0) * 0.6;
                 }
                 let slip = Mat4::from_translation(slip);
-                let mut s = Vec3::new(size * (0.25 + 0.75 * open) * shrink, size * (1.0 - fold * 0.93), size * (0.25 + 0.75 * open) * shrink);
+                let wide = if many { open } else { 0.25 + 0.75 * open };
+                let mut s = Vec3::new(size * wide * shrink, size * (1.0 - fold * 0.93), size * wide * shrink);
+                if many {
+                    s.y *= 0.4 + 0.6 * open;
+                }
                 let mut lean = lean;
                 if many && fold > 0.0 {
                     let q = |k: usize| ((c * k % 11) as f32 / 10.0 - 0.5) * fold;
