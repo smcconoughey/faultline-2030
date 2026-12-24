@@ -110,12 +110,12 @@ export const F = {
   korea: {
     key: 'korea', traits: ['drones', 'mass'], ai: { first: .85, wave: .9 }, powers: ['hwasong', 'masslevy', 'tunnelraid', 'hwasongsalvo'], name: 'North Korea', short: 'N. Korea', force: 'KPA Expeditionary Corps', answer: 'Weight of fire. Cheap everything, old vehicles, tunnels and the longest guns. You win by weight of fire.', ui: '#e8873a', usesPower: true, style: 'meridian',
     paint: [0x8a7440, 0x5a5a2c, 0x4a3420], pat: 4, dark: 0x272519, accent: 0xc8102e,
-    blurb: 'Korean People\'s Army. Military-first: everything costs 15% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
+    blurb: 'Korean People\'s Army. Military-first: everything costs 20% less and infantry trains 20% faster, but dated aircraft have 10% less health. Submarines build 20% faster. Hardened artillery sites, the longest guns on the field, infiltration tunnels and missiles.',
     names: { pit: 'Coal Mine', hq: 'Supreme Command', power: 'Thermal Power Plant', depot: 'Supply Depot', barracks: 'KPA Barracks', factory: 'Tank Factory', airfield: 'Air Base', tech: 'Academy of Defence Science', turret: 'Hardened Artillery Site', aa: 'Pongae-5 Battery', tunnel: 'Infiltration Tunnel', pillbox: 'Fortified Bunker', super: 'Missile Base', intel: 'Sohae Launching Station', bunker: 'Dugout', tower: 'Lookout', traps: 'Concrete Barriers' },
     builder: 'k_worker', hauler: 'k_truck',
     trains: { hq: ['k_worker', 'k_truck'], barracks: ['k_rifle', 'k_rpg', 'k_mortar', 'k_medic', 'k_sniper', 'k_storm'], factory: ['k_m2010', 'k_spaag', 'k_pokpung', 'k_bulsae', 'k_koksan', 'k_chonma', 'k_kn25', 'k_hwasong'], airfield: ['k_kamikaze', 'k_saetbyol', 'k_an2', 'k_mig29'] },
     builds: ['power', 'depot', 'barracks', 'factory', 'airfield', 'tech', 'turret', 'aa', 'tunnel', 'pillbox', 'pit', 'super', 'intel', 'bunker', 'tower', 'traps'],
-    mods: { cost: { all: .85 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
+    mods: { cost: { all: .8 }, time: { inf: .8, sub: .8 }, hp: { air: .9 } },
     armyW: { k_rifle: 4, k_rpg: 3, k_mortar: 1.5, k_medic: .7, k_sniper: .7, k_storm: 1, k_m2010: 2, k_spaag: 1.2, k_pokpung: 4, k_bulsae: 1.2, k_koksan: 1.5, k_chonma: 2, k_kn25: 1, k_hwasong: .6, k_kamikaze: 2, k_saetbyol: 1.2, k_an2: .3, k_mig29: .8 },
     bos: [
       ['power', 'depot', 'barracks', 'pit', 'turret', 'factory', 'depot', 'power', 'turret', 'tech', 'aa', 'power', 'airfield', 'pillbox', 'aa'],
@@ -193,7 +193,7 @@ export const GENERALS = {
   r_tank: { f: 'russia', name: 'Col. Gen. Pavel Orlov', title: 'Guards Tank Army', desc: 'Tanks gain 10% health: cope cages and reactive armor on everything.', mods: { hp: { tank: 1.1 } }, powers: ['repair', 'barrage', 'rucolumn'] },
   r_arty: { f: 'russia', name: 'Gen. Irina Volkova', title: 'Rocket Troops and Artillery', desc: 'Artillery deals 15% more damage. Barrages and Iskander strikes recharge 30% faster.', mods: { dmg: { arty: 1.15 }, cd: { barrage: .7, iskander: .7 } }, powers: ['repair', 'barrage', 'firestorm'] },
   r_vdv: { f: 'russia', name: 'Col. Gen. Timur Bekov', title: 'Airborne Troops', desc: 'Infantry gains 15% health. Helicopters and drones cost 20% less.', mods: { hp: { inf: 1.15 }, cost: { heli: .8, drone: .8 } }, powers: ['repair', 'vdvdrop', 'lancets'] },
-  k_arty: { f: 'korea', name: 'Gen. Ri Song-gun', title: 'Artillery Corps', desc: 'Artillery deals 20% more damage, costs 20% less and has 30% more health. Barrages recharge 30% faster.', mods: { dmg: { arty: 1.2 }, cost: { arty: .8 }, hp: { arty: 1.3 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'kn25salvo'] },
+  k_arty: { f: 'korea', name: 'Gen. Ri Song-gun', title: 'Artillery Corps', desc: 'Artillery deals 20% more damage, costs 10% less and has 30% more health. Barrages recharge 30% faster.', mods: { dmg: { arty: 1.2 }, cost: { arty: .9 }, hp: { arty: 1.3 }, cd: { barrage: .7 } }, powers: ['repair', 'barrage', 'kn25salvo'] },
   k_storm: { f: 'korea', name: 'Col. Gen. Kang Myong-ho', title: '11th Storm Corps', desc: 'Infantry is trained as veterans and moves 10% faster.', mods: { vet: { inf: 1 }, speed: { inf: 1.1 } }, powers: ['repair', 'an2drop', 'kamikazes'] },
   k_missile: { f: 'korea', name: 'Gen. Han Chol-su', title: 'Missile General Bureau', desc: 'Artillery costs 10% less and reaches 15% farther. Missile strikes recharge 25% faster.', mods: { cost: { arty: .9 }, range: { arty: 1.15 }, cd: { hwasong: .75, kn25salvo: .75 } }, powers: ['repair', 'kn25salvo', 'barrage'] },
 };

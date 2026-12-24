@@ -432,7 +432,7 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     // Roads into a base wear down to a track.
     if let Some(m) = crate::cat::maps().into_iter().find(|m| m["id"].as_str() == Some(id)) {
         let cell = |v: f32| ((v + ld) / ts).clamp(0.0, size as f32 - 1.0) as usize;
-        let far = YARD + 6.0;
+        let far = YARD + 14.0;
         for y in yards(&m) {
             for iz in cell(y[1] - far)..=cell(y[1] + far) {
                 for ix in cell(y[0] - far)..=cell(y[0] + far) {
@@ -440,16 +440,17 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
                     let c = &mut field[iz * size + ix];
                     // Metres out from where the last asphalt gives way.
                     let d = (x - y[0]).hypot(z - y[1]) - YARD + (no.at(x / 2.2, z / 2.2, 61) - 0.5) * 3.0;
-                    if d >= 4.0 || c.kind > 1.5 || c.e < -8.9 {
+                    if d >= 12.0 || c.kind > 1.5 || c.e < -8.9 {
                         continue;
                     }
                     c.cross = false;
                     if c.kind < 0.0 {
                         c.kind = mix(-0.5, c.kind, sstep(-6.0, 4.0, d));
                     } else if d > -4.5 {
-                        let drop = (4.0 - d) * (c.e + c.lat.abs() + 4.4) / 8.5;
+                        // Holds its width, then closes quickly: a blunt end. The paint goes first.
+                        let drop = ((4.0 - d) / 8.5).max(0.0).powi(2) * (c.e + c.lat.abs() + 4.4);
                         (c.e, c.other) = (c.e - drop, c.other - drop);
-                        c.kind *= sstep(1.0, 4.0, d);
+                        c.kind *= sstep(4.0, 12.0, d);
                     } else {
                         c.e = 2.1 - c.lat.abs() - (6.3 + (d + 4.5) * 2.0).max(0.0);
                         (c.other, c.kind) = (FAR, -0.5);
