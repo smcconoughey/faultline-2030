@@ -1079,6 +1079,29 @@ impl Game {
             .map(|b| (distance_sq(b.x, b.z, target_sea.0, target_sea.1), (b.x, b.z)))
             .min()
             .map(|b| b.1);
+        // An island site someone else holds, or nobody.
+        let isle = self
+            .objectives
+            .iter()
+            .filter(|o| a.on_foot.get(&o.id).is_some_and(|k| !k))
+            .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
+            .map(|o| (distance_sq(o.x, o.z, home_sea.0, home_sea.1), o.id))
+            .min()
+            .map(|o| o.1);
+        let site = |g: &Game, id: u32| g.objectives.iter().find(|o| o.id == id).map(|o| (o.x, o.z));
+        // Whoever landed for a site takes it and then holds it.
+        let isles: Vec<(u32, i32, i32, bool)> = self
+            .objectives
+            .iter()
+            .filter(|o| a.on_foot.get(&o.id).is_some_and(|k| !k))
+            .map(|o| (o.id, o.x, o.z, o.owner.is_none_or(|p| self.players[p].team != team)))
+            .collect();
+        let on_isle = |e: &Entity| isles.iter().find(|o| distance_sq(o.1, o.2, e.x, e.z) < 60_000i64.pow(2)).copied();
+        for e in mine.iter().filter(|e| a.stance.get(&e.id) == Some(&Stance::Landing) && e.inside.is_none() && matches!(e.order, Order::Idle)) {
+            if let Some((objective, _, _, true)) = on_isle(e) {
+                let _ = self.command(owner, Command::Capture { ids: vec![e.id], objective });
+            }
+        }
         // Troops already ashore keep pushing.
         if let Some(goal) = goal {
             let ashore: Vec<EntityId> = mine
@@ -1088,6 +1111,7 @@ impl Game {
                         && e.inside.is_none()
                         && matches!(e.order, Order::Idle)
                         && a.landing.as_ref().is_none_or(|l| !l.squad.contains(&e.id))
+                        && on_isle(e).is_none()
                 })
                 .map(|e| e.id)
                 .collect();
@@ -1109,7 +1133,7 @@ impl Game {
             if !l.sailed {
                 let late = t - l.since > 45.0;
                 if aboard > 0 && (waiting == 0 || late) {
-                    let Some(goal) = goal else { return };
+                    let Some(goal) = l.site.and_then(|id| site(self, id)).or(goal) else { return };
                     for id in &l.squad {
                         if mine.iter().any(|e| e.id == *id && e.inside.is_none()) {
                             a.stance.remove(id);
@@ -1139,7 +1163,7 @@ impl Game {
         }
         let Some(c) = craft.iter().find(|c| c.hp * 2 > c.spec.hp && self.occupants(c).is_empty()) else {
             // No craft: build one once a few warships are out.
-            let wanted = warships >= 2 && craft.is_empty() && level >= 1 && goal.is_some();
+            let wanted = (warships >= 2 && goal.is_some() || warships >= 1 && isle.is_some()) && craft.is_empty() && level >= 1;
             let id = self.force(owner)["trains"]["navalyard"].as_array().and_then(|ships| {
                 ships.iter().filter_map(Value::as_str).find(|id| {
                     catalog.unit(id).is_some_and(|d| json_truthy(&d["deck"]))
@@ -1162,7 +1186,7 @@ impl Game {
             }
             return;
         }
-        if goal.is_none() || !matches!(c.order, Order::Idle) || self.beach_near(c.x, c.z).is_none() {
+        if goal.is_none() && isle.is_none() || !matches!(c.order, Order::Idle) || self.beach_near(c.x, c.z).is_none() {
             return;
         }
         let mut pool: Vec<&Entity> = mine
@@ -1178,6 +1202,12 @@ impl Game {
             })
             .collect();
         pool.sort_by_key(|e| (std::cmp::Reverse(e.spec.cost), e.id));
+        if isle.is_some() {
+            // A site needs a few pairs of boots, not the tanks.
+            pool.retain(|e| e.spec.class == UnitClass::Infantry);
+            pool.sort_by_key(|e| (std::cmp::Reverse(abilities::unit_def(e).is_some_and(|d| json_truthy(&d["capt"]))), e.id));
+            pool.truncate(5);
+        }
         let seats = self.seats(c);
         let mut used = 0;
         let mut squad = Vec::new();
@@ -1188,14 +1218,14 @@ impl Game {
                 squad.push(e.id);
             }
         }
-        if used * 2 < seats {
+        if if isle.is_some() { squad.len() < 2 } else { used * 2 < seats } {
             return;
         }
         if self.command(owner, Command::Enter { ids: squad.clone(), target: c.id }).is_ok() {
             for id in &squad {
                 a.stance.insert(*id, Stance::Landing);
             }
-            a.landing = Some(Landing { craft: c.id, squad, sailed: false, since: t });
+            a.landing = Some(Landing { craft: c.id, squad, sailed: false, site: isle, since: t });
         }
     }
 }

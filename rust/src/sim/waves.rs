@@ -132,7 +132,7 @@ impl Game {
         let terrain = self.terrain.as_ref()?;
         let grid = BuildingGrid::new(Some(terrain), &self.entities);
         let m = |p: (f64, f64)| ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
-        let path = find_path(terrain, &grid, 0, m(from), m(to), false);
+        let path = find_path(terrain, &grid, VEHICLE_CLEARANCE, m(from), m(to), false);
         let mut legs = vec![from];
         legs.extend(path.iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)));
         if gap(*legs.last()?, to) > 24.0 {
@@ -161,11 +161,21 @@ impl Game {
         let grid = BuildingGrid::new(Some(terrain), &self.entities);
         let m = |p: (f64, f64)| ((p.0 * 1000.0) as i32, (p.1 * 1000.0) as i32);
         let mut legs = vec![from];
-        legs.extend(find_path(terrain, &grid, 0, m(from), m(to), false).iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)));
+        legs.extend(find_path(terrain, &grid, VEHICLE_CLEARANCE, m(from), m(to), false).iter().map(|p| (f64::from(p.0) / 1000.0, f64::from(p.1) / 1000.0)));
         if legs.last().is_none_or(|&l| gap(l, to) > 24.0) {
             return gap(from, to) * 1.3;
         }
         legs.windows(2).map(|w| gap(w[0], w[1])).sum()
+    }
+
+    /// Which sites soldiers can walk to from `home`.
+    pub(super) fn bot_walks(&self, home: (i32, i32)) -> BTreeMap<u32, bool> {
+        let way = self.terrain.as_ref().and_then(|t| {
+            let grid = BuildingGrid::new(Some(t), &self.entities);
+            Some((t, ways::to(t, &grid, t.world_cell(home.0, home.1), true)?))
+        });
+        let walks = |o: &Objective| way.as_ref().is_none_or(|(t, w)| w.reaches(t.world_cell(o.x, o.z)));
+        self.objectives.iter().map(|o| (o.id, walks(o))).collect()
     }
 
     /// Whether the wave still closes up at its staging point. Sends idle
