@@ -5,7 +5,7 @@ from the recordings below: cut, cleaned of background, pitched, layered with
 each other and with synthesis, and levelled. Every one has been changed from
 its original. The music is credited elsewhere.
 
-Made entirely by synthesis, no recording: `ui-deny`, `ui-ready`, `rank-up`, `medal`, `multi`, `alert`, `incoming`, `loop-base`, `cruise-pass`, `bomb-fall`, `drone-wave`.
+Made entirely by synthesis, no recording: `ui-deny`, `ui-ready`, `rank-up`, `medal`, `multi`, `alert`, `incoming`, `foghorn`, `loop-base`, `cruise-pass`, `bomb-fall`, `drone-wave`.
 
 ## US military footage (public domain)
 

@@ -469,6 +469,19 @@ def incoming(i):
     return y
 
 
+def foghorn(i):
+    # A bridge's air horn a mile off: a reed that settles as the pressure comes up, over water.
+    s = 7.0
+    f0, hold = [(104.0, 2.6), (87.0, 3.0)][i]
+    t = tt(s)
+    f = f0 * (1 - 0.05 * np.exp(-t / 0.12)) * (1 - 0.06 * np.clip((t - hold) / 0.4, 0, 1))
+    ph = 2 * np.pi * np.cumsum(f) / R
+    y = sum(np.sin(k * ph + 0.4 * k) / k ** 0.8 * (1.6 if 2 <= k <= 5 else 1.0) for k in range(1, 15))
+    y *= np.clip(t / 0.16, 0, 1) ** 1.5 * np.exp(-np.maximum(t - hold, 0) / 0.11) * (1 + 0.02 * lp(white(s), 14) * 12)
+    y = lp(norm(y) + 0.05 * norm(bp(white(s), 200, 900)) * (t < hold), 950)
+    return land(y, s, 0.9, 1.1, 700, 0.3)
+
+
 def building_collapse(i):
     s = 5.0
     y = burst(BLAST[[3, 1, 4, 0][i]], s, 0.5, 0.06, 0.2, 27, 0.4) * 0.55
@@ -1029,7 +1042,7 @@ SOUNDS = {
     "sam": (sam, 4, -14.5, 4, R), "missile": (missile, 4, -13.5, 4, R),
     "explosion": (explosion, 6, -13.5, 4, R), "heavy-explosion": (heavy_explosion, 5, -11, 4, R),
     "vehicle-kill": (vehicle_kill, 5, -12.5, 4, R), "hit": (hit, 6, -24, 4, R), "armor-hit": (armor_hit, 5, -16.5, 4, R),
-    "incoming": (incoming, 4, -19, 3, R), "building-collapse": (building_collapse, 4, -12.5, 4, R),
+    "incoming": (incoming, 4, -19, 3, R), "foghorn": (foghorn, 2, -24, 3, R), "building-collapse": (building_collapse, 4, -12.5, 4, R),
     "debris": (debris, 4, -23, 3, R), "fallen": (fallen, 5, -25, 3, R), "reload": (reload_, 4, -26, 3, R),
     "jet-pass": (jet_pass, 4, -14.5, 4, R), "jet": (jet, 3, -15.5, 3, R),
     "launch-ballistic": (launch_ballistic, 2, -12.5, 4, R), "launch-cruise": (launch_cruise, 2, -14.5, 4, R),

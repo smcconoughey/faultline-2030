@@ -9,8 +9,8 @@ const NORTH = grid(18, 31, -8), SOMA = grid(120, 22, -44.4), MISSION = grid(0, 1
 
 const STARTS = [[-385, -345], [300, -275], [396, 42], [-365, 152], [262, 356]];
 const PORTS = [[15, -145], [168, -99], [234, 118], [262, 260], [338, 60], [-298, -346]];
-const LANDMARKS = [[-6, -288], [100, -104], [-4, 92], [-128, 296]];
-const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [428, 88], [366, 6], [-432, 160], [-322, 210], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-206, 372], [84, 372]];
+const LANDMARKS = [[-6, -288], [97, -102], [-4, 92], [-128, 296]];
+const DEPOTS = [[-430, -300], [-340, -415], [262, -318], [338, -238], [428, 88], [366, 6], [-432, 160], [-326, 195], [222, 396], [300, 345], [340, -132], [-228, -62], [84, 154], [-206, 372], [84, 372]];
 
 const MAIN = [
   /* Golden Gate Bridge, Doyle Drive, Lombard Street */
@@ -126,8 +126,8 @@ for (const D of [...DISTRICTS.filter(D => D.fill >= .9), { g: SOMA, u: [-104, 90
 }
 /* the ones everybody knows, set where they stand */
 const FAMOUS = [
-  { x: 128, z: -44, rot: NORTH.rot, type: 'pyramid', w: 14, d: 14 }, { x: 185, z: -57, rot: 54 * RAD, type: 'ferry', w: 26, d: 9 }, { x: -22, z: 86, rot: NORTH.rot + Math.PI / 2, type: 'cityhall', w: 20, d: 14 },
-  { x: 109, z: -113, rot: 0, type: 'coit', w: 7, d: 7 }, { x: 14, z: -268, rot: 32 * RAD, type: 'cellhouse', w: 26, d: 11 }, { x: -146, z: 306, rot: 0, type: 'sutro', w: 10, d: 10 }, { x: -168, z: -112, rot: 0, type: 'palace', w: 14, d: 14 },
+  { x: 128, z: -44, rot: NORTH.rot, type: 'pyramid', w: 17, d: 17 }, { x: 185, z: -57, rot: 54 * RAD, type: 'ferry', w: 26, d: 9 }, { x: -22, z: 86, rot: NORTH.rot + Math.PI / 2, type: 'cityhall', w: 20, d: 14 },
+  { x: 103, z: -112, rot: 0, type: 'coit', w: 7, d: 7 }, { x: 14, z: -268, rot: 32 * RAD, type: 'cellhouse', w: 26, d: 11 }, { x: -146, z: 306, rot: 0, type: 'sutro', w: 10, d: 10 }, { x: -168, z: -112, rot: 0, type: 'palace', w: 14, d: 14 },
 ];
 
 export const SF = {

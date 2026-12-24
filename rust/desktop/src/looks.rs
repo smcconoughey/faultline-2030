@@ -64,6 +64,8 @@ pub struct Look {
     pub weather_k: f32,
     /// After dark: 1 lights the street lamps and windows (0 by day).
     pub night: f32,
+    /// Fog lying on the sea: its middle (x, z) and half sizes, 0 for none.
+    pub bank: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,6 +131,7 @@ impl Look {
             weather: Weather::Clear,
             weather_k: 0.0,
             night: 0.0,
+            bank: [0.0; 4],
         };
         match b {
             "desert" => Look {
@@ -818,6 +821,7 @@ fn set(map: &str, biome: &str) -> Look {
             shallow: 0x163842,
             deep: 0x0b1f32,
             night: 1.0,
+            bank: [-425.0, -222.0, 195.0, 66.0],
             ..b
         },
         _ => b,

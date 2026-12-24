@@ -40,6 +40,7 @@ struct G {
   light_n: vec4<f32>,  // x: light count, y: target_w, z: target_h, w: cam_dist
   grass_cfg: vec4<f32>, // x: origin_x, y: origin_z, z: step, w: enabled (0/1)
   fine: vec4<f32>,     // x: scene size / window size, to pick texture detail for the window
+  bank: vec4<f32>,     // sea fog: middle x, z and half sizes (0 none)
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -497,6 +498,27 @@ fn lumi(c: vec3<f32>) -> f32 {
 
 // Linear HDR atmospheric haze, distance fog with sun in-scattering, and fog of war.
 // Tone mapping, sRGB conversion and map colour grade run once in post.wgsl.
+// A bank of sea fog lying on the water, coming in on the wind: tall things
+// stand out of it, and it stays thin enough to see a ship through.
+fn sea_fog(c: vec3<f32>, wp: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+  let top = 10.0;
+  let under = top - wp.y;
+  if (under <= 0.0) { return c; }
+  let run = under / max(-view.y, 0.3);
+  let p = (wp - view * run * 0.45).xz;
+  let e = length((p - g.bank.xy) / g.bank.zw);
+  if (e > 1.25) { return c; }
+  let t = g.eye.w;
+  let big = textureSampleLevel(t_noise, s_rep, p * 0.0055 - vec2(t * 0.0045, t * 0.0008), 0.0).g;
+  let small = textureSampleLevel(t_noise, s_rep, p * vec2(0.014, 0.021) - vec2(t * 0.013, 0.0), 0.0).g;
+  let puff = big * 0.65 + small * 0.4;
+  let thick = smoothstep(1.2, 0.35, e + (0.5 - puff) * 0.9) * mix(0.45, 1.0, smoothstep(0.3, 0.75, puff));
+  let k = 1.0 - exp(-run * (under / top) * thick * 0.13);
+  // Moonlight on its folds.
+  let col = srgb_to_hdr(vec3(0.36, 0.42, 0.54)) * mix(0.75, 1.15, puff);
+  return mix(c, col, min(k, 0.62));
+}
+
 fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   var o = max(c, vec3(0.0));
   let view_dir = normalize(wp - g.eye.xyz);
@@ -510,6 +532,9 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
     o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
+  }
+  if (g.bank.z > 0.0) {
+    o = sea_fog(o, wp, view_dir);
   }
   let fog_k = smoothstep(g.fog.w, g.misc.x, depth);
   if (fog_k > 0.001) {
@@ -1079,6 +1104,8 @@ struct ModelOut {
     let sun_w = pow(max(dot(ref_w, g.sun.xyz), 0.0), 120.0) * sh;
     let glass_k = select(fr_w * 0.62, fr_w * 0.32, is_civ_win_lit);
     interior *= mix(vec3(1.0), select(vec3(0.05), lamp_hue, is_civ_win_lit), g.fine.y);
+    // At night hold them below white: a room stays a room, and its edge stays smooth.
+    interior /= 1.0 + 0.75 * g.fine.y * lumi(interior);
     c = interior * (1.0 - glass_k * 0.58) + sky_w * glass_k + g.sun_col.rgb * sun_w * 1.85;
   } else if (is_glass) {
     let ndv_g = max(dot(n, v), 0.0);
