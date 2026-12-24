@@ -2,14 +2,16 @@
 """Listen to every rendered clip with a speech recogniser and compare what it
 heard with lines.txt.
 
-    python3 tools/voices/check.py [pattern ...] [--retake 6]
+    python3 tools/voices/check.py [pattern ...] [--retake 6]     the clips not heard yet
+    python3 tools/voices/check.py --failed --retake 9            another try at the bad ones
+    python3 tools/voices/check.py --again                        all of them
 
 A clip passes when the words match, or when they sound the same to within a
 phoneme or so ("board" for "bored"). `--retake N` reads a failed line again
-up to N ways, keeps the best one and notes it in retakes.json, which render.py
-follows from then on. Results go to check.json in the work folder.
+up to N ways and keeps the best one. Scores go to clips.json. A run can be
+stopped at any time; the next one goes on from there.
 """
-import argparse, fnmatch, json, os, pathlib, re, sys, tomllib
+import argparse, fnmatch, io, os, pathlib, re, sys, tomllib
 
 import numpy as np
 from scipy import signal
@@ -80,64 +82,60 @@ class Ear:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("only", nargs="*")
-    ap.add_argument("--retake", type=int, default=0)
+    ap.add_argument("only", nargs="*", help="clip name patterns; everything by default")
+    ap.add_argument("--retake", type=int, default=0, metavar="N")
+    ap.add_argument("--failed", action="store_true", help="only clips that failed before")
+    ap.add_argument("--again", action="store_true", help="clips heard before as well")
+    ap.add_argument("--limit", type=int, default=0, help="stop after this many clips")
     ap.add_argument("--models", type=pathlib.Path, default=pathlib.Path(os.environ.get("VOICE_MODELS", HERE / "models")))
-    ap.add_argument("--report", type=pathlib.Path, default=HERE / "models" / "check.json")
     ap.add_argument("--threads", type=int, default=2)
-    ap.add_argument("--new", action="store_true", help="only clips not in the report yet")
-    ap.add_argument("--failed", action="store_true", help="only clips that failed last time")
-    ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
     cfg = tomllib.load(open(HERE / "speakers.toml", "rb"))
-    kokoro = None
-    ear = Ear(args.models, args.threads)
-    lines = [l for l in render.read_lines() if not args.only or any(fnmatch.fnmatch(l[0], p) for p in args.only)]
     every = render.read_lines()
-    path = HERE / "retakes.json"
-    retakes = json.load(open(path)) if path.exists() else {}
-    report = json.load(open(args.report)) if args.report.exists() else {}
-    if args.new:
-        lines = [l for l in lines if report.get(l[0], {}).get("text") != l[2]]
+    render.lock()
+    clips = render.load_clips(every)
+    lines = [l for l in every if clips.get(l[0], {}).get("text") == l[2]]
+    if len(lines) < len(every):
+        print(f"{len(every) - len(lines)} lines have no clip yet: run render.py")
+    if args.only:
+        lines = [l for l in lines if any(fnmatch.fnmatch(l[0], p) for p in args.only)]
     if args.failed:
-        lines = [l for l in lines if report.get(l[0], {}).get("score", 0) < PASS]
-    lines = [l for l in lines if (render.OUT / f"{l[0]}.ogg").exists()][:args.limit or None]
-    for i, (name, who, text) in enumerate(lines):
-        x, _ = sf.read(render.OUT / f"{name}.ogg")
-        s, heard, tag = ear.listen(x, text)
-        first = s
-        if s < PASS and args.retake and render.actor(name) is None:
+        lines = [l for l in lines if clips[l[0]].get("score", 1) < PASS]
+    elif not args.again:
+        lines = [l for l in lines if "score" not in clips[l[0]]]
+    lines = lines[:args.limit or None]
+    kokoro, ear, progress = None, Ear(args.models, args.threads), render.Progress(len(lines))
+    retaken = 0
+    for i, (name, who, text) in enumerate(lines, 1):
+        best = ear.listen(sf.read(render.OUT / f"{name}.ogg")[0], text)
+        had = clips[name].get("take", 0)
+        better = None
+        if best[0] < PASS and args.retake and render.actor(name) is None:
             kokoro = kokoro or Kokoro(args.models / "kokoro", args.threads)
             sp = render.speaker(cfg, name)
             near = [t for _, w, t in every if w == who]
-            had = retakes.get(name, 0)
-            best = (s, heard, tag, had)
-            for t in range(1, args.retake + 1):
-                if t == had:
+            for take in range(1, args.retake + 1):
+                if take == had:
                     continue
-                render.finish(render.perform(kokoro, sp, [text], t, near)[0], sp, name)
-                got = ear.listen(sf.read(render.OUT / f"{name}.ogg")[0], text)
+                ogg = render.finish(render.perform(kokoro, sp, [text], take, near)[0], sp, name)
+                got = ear.listen(sf.read(io.BytesIO(ogg))[0], text)
                 if got[0] > best[0]:
-                    best = (*got, t)
+                    best, better = got, ({"text": text, "take": take}, ogg)
                 if got[0] >= PASS:
                     break
-            s, heard, tag, t = best
-            retakes[name] = t
-            if not t:
-                retakes.pop(name)
-            json.dump(retakes, open(path, "w"), indent=0, sort_keys=True)
-            render.main_one(kokoro, cfg, every, name, t)
-        report[name] = {"text": text, "heard": heard, "score": round(s, 3), "first": round(first, 3), "by": tag, "secs": round(len(x) / RATE, 2)}
-        if s < PASS:
-            print(f"{name}: {s:.2f} wrote {text!r} heard {heard!r}", flush=True)
-        if i % 50 == 49:
-            print(f"-- {i + 1}/{len(lines)}", flush=True)
-            json.dump(report, open(args.report, "w"), indent=0)
-    json.dump(report, open(args.report, "w"), indent=0)
-    r = [report[n] for n, _, _ in lines]
-    print(f"{len(r)} clips: {sum(v['score'] >= 1 for v in r)} word for word, "
-          f"{sum(PASS <= v['score'] < 1 for v in r)} sound alike, {sum(v['score'] < PASS for v in r)} failed; "
-          f"{sum(v['first'] >= PASS for v in r)} passed before retakes this run")
+        if better:
+            render.store(clips, {name: better})
+            retaken += 1
+        score, heard, _ = best
+        clips[name]["score"] = round(score, 3)
+        if score < PASS:
+            print(f"{name}: {score:.2f} wrote {text!r} heard {heard!r}", flush=True)
+        if i % 10 == 0 or i == len(lines):
+            render.save_clips(clips)
+        progress.show(i, name)
+    s = [clips[n]["score"] for n, _, _ in lines]
+    print(f"{len(s)} clips: {sum(v >= 1 for v in s)} word for word, {sum(PASS <= v < 1 for v in s)} sound alike, "
+          f"{sum(v < PASS for v in s)} failed; {retaken} read again")
 
 
 if __name__ == "__main__":
