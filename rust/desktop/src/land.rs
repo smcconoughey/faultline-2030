@@ -366,6 +366,9 @@ struct OnRoad {
     road: u16,
     /// Edge distance of the next best other road.
     other: f32,
+    /// Which way each of the two runs.
+    way: [f32; 2],
+    other_way: [f32; 2],
     /// People cross here.
     cross: bool,
     /// How far the asphalt has worn away, 0 to 1.
@@ -373,7 +376,7 @@ struct OnRoad {
 }
 
 fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
-    let mut f = vec![OnRoad { e: FAR, rank: FAR, lat: 20.0, along: 0.0, kind: 0.0, road: u16::MAX, other: FAR, cross: false, gone: 0.0 }; size * size];
+    let mut f = vec![OnRoad { e: FAR, rank: FAR, lat: 20.0, along: 0.0, kind: 0.0, road: u16::MAX, other: FAR, way: [0.0; 2], other_way: [0.0; 2], cross: false, gone: 0.0 }; size * size];
     let ts = half * 2.0 / size as f32;
     for (ri, r) in list.iter().enumerate() {
         let mut run = 0.0;
@@ -403,12 +406,13 @@ fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
                             (c.e, c.rank) = (e, rank);
                             c.lat = d.copysign(px * dz - pz * dx);
                             c.along = run + t;
+                            c.way = [dx, dz];
                         }
                     } else if rank > c.rank {
-                        let other = c.other.max(c.e);
-                        *c = OnRoad { e, rank, lat: d.copysign(px * dz - pz * dx), along: run + t, kind: r.kind, road: ri as u16, other, cross: false, gone: 0.0 };
-                    } else {
-                        c.other = c.other.max(e);
+                        let (other, other_way) = if c.e > c.other { (c.e, c.way) } else { (c.other, c.other_way) };
+                        *c = OnRoad { e, rank, lat: d.copysign(px * dz - pz * dx), along: run + t, kind: r.kind, road: ri as u16, other, way: [dx, dz], other_way, cross: false, gone: 0.0 };
+                    } else if e > c.other {
+                        (c.other, c.other_way) = (e, [dx, dz]);
                     }
                 }
             }
@@ -481,7 +485,9 @@ pub fn bake(id: &str, w: &World, look: &Look) -> Land {
     let mut field = road_field(&list, size, ld);
     for (i, c) in field.iter_mut().enumerate().filter(|(_, c)| c.kind >= 0.5 && c.kind < 1.5 && c.other > -5.0) {
         let (x, z) = ((i % size) as f32 * ts - ld, (i / size) as f32 * ts - ld);
-        c.cross = w.civ.iter().filter(|k| (k.x - x).hypot(k.z - z) < 34.0).count() > 1;
+        // Bars at a slant would come out ragged.
+        let square = (c.way[0] * c.other_way[1] - c.way[1] * c.other_way[0]).abs() > 0.88;
+        c.cross = square && w.civ.iter().filter(|k| (k.x - x).hypot(k.z - z) < 34.0).count() > 1;
     }
     // A road that leads nowhere loses its paint, then fades into the ground.
     let far = |p: [f32; 2]| p[0].abs().max(p[1].abs());
