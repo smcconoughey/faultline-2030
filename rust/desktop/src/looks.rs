@@ -794,12 +794,12 @@ fn set(map: &str, biome: &str) -> Look {
         // Past midnight on the bay: a half moon behind the viewer, navy sky, the glow of the city along the horizon.
         "sanfrancisco" => Look {
             sun_az: 52.0,
-            sun_el: 52.0,
-            sun: 0xb4c8f4,
-            sun_i: 1.15,
-            hemi_sky: 0x8a9cc8,
+            sun_el: 40.0,
+            sun: 0xa4bcf2,
+            sun_i: 2.15,
+            hemi_sky: 0x7e96d2,
             hemi_gnd: 0x4a4650,
-            amb_i: 0.5,
+            amb_i: 0.37,
             env_top: 0x182848,
             env_hor: 0x4c4a5c,
             fog: 0x18233a,

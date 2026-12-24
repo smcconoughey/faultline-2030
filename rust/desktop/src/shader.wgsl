@@ -41,6 +41,8 @@ struct G {
   grass_cfg: vec4<f32>, // x: origin_x, y: origin_z, z: step, w: enabled (0/1)
   fine: vec4<f32>,     // x: scene size / window size, to pick texture detail for the window
   bank: vec4<f32>,     // sea fog: middle x, z and half sizes (0 none)
+  light_at: vec4<f32>, // which lights reach where: corner x, z, cells to the metre
+  light_in: array<vec4<u32>, 64>,
 };
 
 @group(0) @binding(0) var<uniform> g: G;
@@ -75,14 +77,22 @@ fn h31(q: vec3<f32>) -> f32 {
   p = p * 17.0;
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
+// Eight corners of h31 at once.
 fn vn3(x: vec3<f32>) -> f32 {
   let i = floor(x);
   var f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(h31(i), h31(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h31(i + vec3(0.0, 1.0, 0.0)), h31(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-    mix(mix(h31(i + vec3(0.0, 0.0, 1.0)), h31(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h31(i + vec3(0.0, 1.0, 1.0)), h31(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
-    f.z);
+  let a = fract(i * 0.3183099 + 0.1) * 17.0;
+  let b = fract((i + 1.0) * 0.3183099 + 0.1) * 17.0;
+  let xs = vec4(a.x, b.x, a.x, b.x);
+  let ys = vec4(a.y, a.y, b.y, b.y);
+  let m = xs * ys;
+  let s = xs + ys;
+  let lo = fract(m * a.z * (s + a.z));
+  let hi = fract(m * b.z * (s + b.z));
+  let h = mix(lo, hi, f.z);
+  let r = mix(h.xz, h.yw, f.x);
+  return mix(r.x, r.y, f.y);
 }
 fn fb3(p: vec3<f32>) -> f32 {
   return vn3(p) * 0.6 + vn3(p * 2.1 + 3.0) * 0.28 + vn3(p * 4.3 + 7.0) * 0.12;
@@ -128,6 +138,10 @@ fn shadow_point(wp: vec3<f32>) -> f32 {
   );
 }
 
+// Cosine and sine of the golden angle, and of eleven of them.
+const GOLD: vec2<f32> = vec2<f32>(-0.7373689, 0.6754903);
+const GOLD_11: vec2<f32> = vec2<f32>(0.2992842, 0.9541640);
+
 // 2-Cascade CSM soft shadows: tight 4096x4096 near cascade (12-tap IGN Vogel PCF)
 // seamlessly cross-fading into wide 2048x2048 far mountain/ridge cascade (4-tap PCF).
 fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
@@ -141,12 +155,12 @@ fn shadow_far(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow_far).x);
   let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
-  let rad = 1.75 * texel;
+  var d = vec2(cos(rot), sin(rot)) * (1.75 * texel);
   let z = p.z - (0.00055 + 0.00075 * slope);
   var s = 0.0;
   for (var k = 0; k < 4; k++) {
-    let a = rot + f32(k) * 1.5707963;
-    s += textureSampleCompareLevel(t_shadow_far, s_cmp, uv + vec2(cos(a), sin(a)) * rad, z);
+    s += textureSampleCompareLevel(t_shadow_far, s_cmp, uv + d, z);
+    d = vec2(-d.y, d.x);
   }
   let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
   return mix(1.0, s * 0.25, edge);
@@ -180,22 +194,27 @@ fn shadow(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
   }
   let texel = 1.0 / f32(textureDimensions(t_shadow).x);
   let rot = ign(frag_xy + g.heat_n.y * 5.588) * 6.2831853;
-  let radius = 1.95 * (1.0 + 1.6 * g.fine.y) * texel;
+  let radius = 1.95 * (1.0 + 0.7 * g.fine.y) * texel;
   let z = p.z - (0.00036 + 0.00050 * slope);
-  var s = 0.0;
-  for (var k = 0; k < 12; k++) {
-    let fk = f32(k);
-    let r = sqrt((fk + 0.5) / 12.0) * radius;
-    let th = fk * 2.3999632 + rot;
-    s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2(cos(th), sin(th)) * r, z);
+  var d = vec2(cos(rot), sin(rot));
+  var s = textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (radius * 0.2041241), z);
+  // Then from the rim inwards, a golden angle at a time. Where the middle and
+  // the rim all agree, so does what lies between.
+  d = mat2x2<f32>(GOLD_11.x, GOLD_11.y, -GOLD_11.y, GOLD_11.x) * d;
+  for (var k = 11; k > 0; k--) {
+    s += textureSampleCompareLevel(t_shadow, s_cmp, uv + d * (sqrt((f32(k) + 0.5) / 12.0) * radius), z);
+    d = mat2x2<f32>(GOLD.x, -GOLD.y, GOLD.y, GOLD.x) * d;
+    if (k == 7 && (s < 0.001 || s > 5.999)) {
+      s *= 2.0;
+      break;
+    }
   }
   var sh_near = s / 12.0;
   if (m_near < 0.14) {
     let sh_f = shadow_far(wp, n, frag_xy);
     sh_near = mix(sh_f, sh_near, smoothstep(0.0, 0.14, m_near));
   }
-  // The moon behind thin cloud casts soft, shallow shadows.
-  return mix(sh_near, 1.0, 0.58 * g.fine.y);
+  return mix(sh_near, 1.0, 0.12 * g.fine.y);
 }
 
 // Real-time PBR dynamic point lights (explosions, muzzle flashes, tracers,
@@ -227,10 +246,20 @@ fn lamp_light(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diff: vec3<f32>, f0: ve
   return e * k * (diff / PI * max(dot(n, l) * 0.8 + 0.2, 0.0) + f0 * min(a * a / (PI * dd * dd), 6.0) * 0.16);
 }
 
+// The lights that reach a place, a bit for each (cull.rs).
+fn lights_at(p: vec2<f32>) -> u32 {
+  let c = (p - g.light_at.xy) * g.light_at.z;
+  if (min(c.x, c.y) < 0.0 || max(c.x, c.y) >= 16.0) {
+    return 0u;
+  }
+  let k = u32(c.y) * 16u + u32(c.x);
+  return g.light_in[k / 4u][k % 4u];
+}
+
 fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, rough: f32, metal: f32) -> vec3<f32> {
-  let cnt = min(u32(g.light_n.x), 32u);
+  var left = lights_at(wp.xz);
   let lamps = lamp_light(wp, n, v, albedo * (1.0 - metal), mix(vec3(0.04), albedo, metal), rough);
-  if (cnt == 0u) {
+  if (left == 0u) {
     return lamps;
   }
   let diff = albedo * (1.0 - metal);
@@ -239,7 +268,9 @@ fn point_lights(wp: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, ro
   let a2 = a * a;
   let ndv = max(dot(n, v), 1e-3);
   var acc = vec3(0.0);
-  for (var k = 0u; k < cnt; k++) {
+  while (left != 0u) {
+    let k = firstTrailingBit(left);
+    left &= left - 1u;
     let lp = g.lights[k];
     let to_l = lp.xyz - wp;
     let d2 = dot(to_l, to_l);
@@ -301,8 +332,13 @@ fn sky_at(r: vec3<f32>, rough: f32) -> vec3<f32> {
   let up = max(r.y, 0.0);
   var c = mix(g.env_hor.rgb, g.env_top.rgb, pow(up, mix(0.55, 1.0, rough)));
   let q = r.xz / (up + 0.22) * 0.09 + vec2(0.8, 0.45) * g.eye.w * 0.0012;
-  let lod = rough * 7.0;
-  let n = textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38;
+  // On rough ground and walls the clouds blur into their mean.
+  var n = 0.496;
+  let even = smoothstep(0.6, 0.75, rough);
+  if (even < 1.0) {
+    let lod = rough * 7.0;
+    n = mix(textureSampleLevel(t_noise, s_rep, q, lod).r * 0.62 + textureSampleLevel(t_noise, s_rep, q * 2.7 + 0.37, lod).g * 0.38, n, even);
+  }
   let thick = smoothstep(0.62 - g.cloud.x * 0.3, 0.8 - g.cloud.x * 0.2, n) * smoothstep(0.0, 0.25, up);
   c = mix(c, mix(g.env_hor.rgb * 1.25, g.env_top.rgb * 0.8 + g.sun_col.rgb * 0.16, 0.6), thick * 0.75);
   c += g.sun_col.rgb * pow(max(dot(r, g.sun.xyz), 0.0), mix(90.0, 5.0, sqrt(rough))) * mix(0.5, 0.05, rough) * (1.0 - 0.7 * g.fine.y);
@@ -381,7 +417,7 @@ fn shade_fine(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, metal: 
   var col = (diff / PI + f * (a2 / (PI * dd * dd)) * vis) * g.sun_col.rgb * SUN * ndl * sh;
   var fill = mix(g.hemi_gnd.rgb, g.hemi_sky.rgb, n.y * 0.5 + 0.5);
   let up = mix(g.env_hor.rgb, g.env_top.rgb, clamp(n.y, 0.0, 1.0));
-  fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.92;
+  fill += select(up, mix(g.env_hor.rgb, ground_glow(), clamp(-n.y * 3.0, 0.0, 1.0)), n.y < 0.0) * 0.66;
   col += diff * shade_of(fill) * mix(0.45, 1.0, p_open) / PI;
   let r = reflect(-v, n);
   let fr = pow(1.0 - ndv, 5.0);
@@ -413,7 +449,10 @@ fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, a
   let q = select(select(p.xy, p.xz, sy), p.zy, sx);
   let near = clamp(1.0 - px / 0.0035, 0.0, 1.0);
   let mid = clamp(1.0 - px / 0.02, 0.0, 1.0);
-  let blot = fb3(p * 1.7 + 4.0) - 0.5;
+  var blot = 0.0;
+  if (kind != 17u && kind != 18u && kind != 20u && kind < 22u) {
+    blot = fb3(p * 1.7 + 4.0) - 0.5;
+  }
   switch (kind) {
     // Satin metallic paint: fine flake under a light coat.
     case 15u: {
@@ -474,9 +513,15 @@ fn finish_of(kind: u32, c0: vec3<f32>, rough0: f32, metal0: f32, p: vec3<f32>, a
     }
     // Matt military coat: orange-peel, scuffs, a little sun fade.
     default: {
-      let gr = vn3(p * 340.0) - 0.5;
+      var gr = 0.0;
+      if (near > 0.0) {
+        gr = vn3(p * 340.0) - 0.5;
+      }
       let fade = smoothstep(0.35, 0.8, fb3(p * 0.9 + 9.0));
-      let scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+      var scuff = 0.0;
+      if (mid > 0.0) {
+        scuff = smoothstep(0.7, 0.86, vn3(p * vec3(21.0, 60.0, 21.0))) * smoothstep(0.5, 0.75, vn3(p * 2.7 + 6.0)) * mid;
+      }
       o.col = mix(c0 * (0.9 + 0.22 * fade + gr * 0.1 * near), vec3(0.3, 0.3, 0.27), scuff * 0.22);
       o.rough = clamp(rough0 + gr * 0.12 * near + scuff * 0.1, 0.2, 1.0);
       o.bump = vec3(gr * 0.05 * near);
@@ -499,6 +544,15 @@ fn clouds(wp: vec3<f32>) -> f32 {
   let t = 1.0 - g.cloud.x;
   let k = smoothstep(t * 0.9 + 0.05 - 0.07, t * 0.9 + 0.05 + 0.09, n);
   return 1.0 - k * g.cloud.y;
+}
+
+// Sun that gets through to a point: nothing to look up in the sky from the shade.
+fn sunlit(wp: vec3<f32>, n: vec3<f32>, frag_xy: vec2<f32>) -> f32 {
+  let sh = shadow(wp, n, frag_xy);
+  if (sh <= 0.0) {
+    return 0.0;
+  }
+  return sh * clouds(wp);
 }
 
 fn lumi(c: vec3<f32>) -> f32 {
@@ -536,10 +590,13 @@ fn finish(c: vec3<f32>, depth: f32, fow_k: f32, wp: vec3<f32>) -> vec3<f32> {
   let sun_scat = pow(max(dot(view_dir, g.sun.xyz), 0.0), 5.0);
   // Mist pools in the low ground and thickens with distance.
   if (g.haze.w > 0.0) {
-    // Two sheets sliding over each other, so banks form, drift and tear.
-    let banks = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.006, g.eye.w * 0.0015), 0.0).g;
-    let wisps = textureSampleLevel(t_noise, s_rep, wp.xz * vec2(0.013, 0.021) - vec2(g.eye.w * 0.009, 0.0), 0.0).g;
-    let low = smoothstep(5.5, -0.5, wp.y) * smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
+    var low = smoothstep(5.5, -0.5, wp.y);
+    if (low > 0.0) {
+      // Two sheets sliding over each other, so banks form, drift and tear.
+      let banks = textureSampleLevel(t_noise, s_rep, wp.xz * 0.006 + vec2(g.eye.w * 0.006, g.eye.w * 0.0015), 0.0).g;
+      let wisps = textureSampleLevel(t_noise, s_rep, wp.xz * vec2(0.013, 0.021) - vec2(g.eye.w * 0.009, 0.0), 0.0).g;
+      low *= smoothstep(0.12, 0.7, banks * 0.65 + wisps * 0.45);
+    }
     let far = smoothstep(65.0, 420.0, depth);
     let hz_col = srgb_to_hdr(g.haze.rgb) + g.sun_col.rgb * 0.025 * sun_scat;
     o = mix(o, hz_col, clamp(g.haze.w * (low * mix(0.22, 0.5, smoothstep(45.0, 160.0, depth)) + far * 0.55), 0.0, 0.78));
@@ -697,8 +754,21 @@ fn going_up(mode: f32) -> bool {
 // The concrete photo is the last sheet of t_sa.
 fn tri3(tp: vec3<f32>, bw: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec3<f32> {
   let l = i32(textureNumLayers(t_sa)) - 1;
-  return textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy).rgb * bw.x + textureSampleGrad(t_sa, s_rep, tp.xz, l, dx.xz, dy.xz).rgb * bw.y + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy).rgb * bw.z;
+  var c = vec3(0.0);
+  if (bw.x > LOST) {
+    c += textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy).rgb * bw.x;
+  }
+  if (bw.y > LOST) {
+    c += textureSampleGrad(t_sa, s_rep, tp.xz, l, dx.xz, dy.xz).rgb * bw.y;
+  }
+  if (bw.z > LOST) {
+    c += textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy).rgb * bw.z;
+  }
+  return c;
 }
+// Most faces look along one axis: a photo laid on from another side with less
+// weight than this is not read.
+const LOST: f32 = 0.004;
 
 // Each side's paint, by the tens of a.w: 0 plain sand, 1 digital, 2 black
 // stripes, 3 big three-tone, 4 small blotches, 5 mismatched panels.
@@ -774,7 +844,7 @@ fn foliage(i: MV) -> vec4<f32> {
   let v = normalize(g.eye.xyz - i.w.xyz);
   let n = normalize(i.n);
   let l = g.sun.xyz;
-  let sh = shadow(i.w.xyz, n, i.p.xy) * clouds(i.w.xyz);
+  let sh = sunlit(i.w.xyz, n, i.p.xy);
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, 0.55);
   var c = shade(albedo, n, v, 0.82, 0.0, 0.66, sh);
@@ -847,18 +917,22 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // The deck laid at the height reached.
   let deck = site && i.w.y > i.team.w - 0.02;
   var diff = srgb_dec(i.col.rgb);
-  let camo = camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb);
-  var tn = mix(vec3(1.0), camo, i.mat.y);
+  // Patterns made of noise are dear: worked out only where they are painted.
+  var tn = vec3(1.0);
   if (abs(i.mat.y - 0.5) < 0.01) {
     tn = flow_at(i.obj, i.pa.rgb, i.pb.rgb, i.pc.rgb);
+  } else if (i.mat.y > 0.0) {
+    tn = mix(tn, camo_at(i.obj, i.pa, i.pb.rgb, i.pc.rgb), i.mat.y);
   }
   // Team paint: flat, brushed on by hand and bleached by the sun.
-  // Warm colours wear thin into camouflage and canvas, gold above all: they stay fresher.
-  let warm = smoothstep(0.05, 0.35, i.team.r - i.team.b);
-  let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.76, mode > 2.5 && mode < 3.5), 1.0, warm));
-  let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
-  let tpaint = mix(t_base * mix(0.62, 0.88, warm), mix(t_base, vec3(lumi(t_base) + 0.03), mix(0.3, 0.06, warm)) * mix(0.95, 1.12, warm), worn);
-  tn = mix(tn, tpaint, i.mat.x);
+  if (i.mat.x > 0.0) {
+    // Warm colours wear thin into camouflage and canvas, gold above all: they stay fresher.
+    let warm = smoothstep(0.05, 0.35, i.team.r - i.team.b);
+    let t_base = mix(vec3(lumi(i.team.rgb)), i.team.rgb, mix(select(0.86, 0.76, mode > 2.5 && mode < 3.5), 1.0, warm));
+    let worn = vn3(i.obj * 1.7 + 3.0) * 0.55 + vn3(i.obj * vec3(9.0, 3.0, 9.0)) * 0.45;
+    let tpaint = mix(t_base * mix(0.62, 0.88, warm), mix(t_base, vec3(lumi(t_base) + 0.03), mix(0.3, 0.06, warm)) * mix(0.95, 1.12, warm), worn);
+    tn = mix(tn, tpaint, i.mat.x);
+  }
   var skc = vec3(1.0);
   if (i.kind == 1u) {
     let s4 = textureSampleGrad(t_skin, s_clamp, suv, duvx, duvy);
@@ -905,20 +979,25 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   }
   let wr = vn3(i.obj * 7.0) * 0.5 + vn3(i.obj * 23.0) * 0.5;
   let soft = select(1.0 - max(i.mat.z, i.mat.w), 0.0, card);
-  let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
-  var base = diff * tn * skc * i.tint.rgb * (0.85 + 0.28 * wr) * (1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y);
+  var base = diff * tn * skc * i.tint.rgb * (0.85 + 0.28 * wr);
+  if (soft * i.mat.y > 0.0) {
+    let streak = vn3(vec3(i.obj.x * 9.0, i.obj.y * 1.3, i.obj.z * 9.0));
+    base *= 1.0 - 0.22 * soft * smoothstep(0.55, 0.9, streak) * i.mat.y;
+  }
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
   var an = abs(i.on);
   an = an / max(an.x + an.y + an.z, 1e-5);
   // Photo concrete projected along the object axes (buildings).
   if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
-    var bw = pow(an, vec3(4.0));
-    bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
-    let s = g.tri.w;
-    let tc = tri3(i.obj * s, bw, dox * s, doy * s);
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
-    base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
+    if (tm > 0.0) {
+      var bw = pow(an, vec3(4.0));
+      bw = bw / max(bw.x + bw.y + bw.z, 1e-9);
+      let s = g.tri.w;
+      let tc = tri3(i.obj * s, bw, dox * s, doy * s);
+      base = base * mix(vec3(1.0), tc * g.tri.rgb, tm);
+    }
   }
   // Painted building & vehicle surfaces: triplanar albedo, roughness AND real normal maps.
   let fine = i.kind >= 15u && !fol;
@@ -934,12 +1013,22 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let ty = select(tp.xz, tp.zx, sx);
     let tdx = select(dx.xz, dx.zx, sx);
     let tdy = select(dy.xz, dy.zx, sx);
-    let sc = textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x
-      + textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y
-      + textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
-    let sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
-    let sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
-    let sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+    var sc = vec4(0.0);
+    var sn1 = vec3(0.5);
+    var sn2 = vec3(0.5);
+    var sn3 = vec3(0.5);
+    if (bw.x > LOST) {
+      sc += textureSampleGrad(t_sa, s_rep, tp.zy, l, dx.zy, dy.zy) * bw.x;
+      sn1 = textureSampleGrad(t_sn, s_rep, tp.zy, l, dx.zy, dy.zy).xyz;
+    }
+    if (bw.y > LOST) {
+      sc += textureSampleGrad(t_sa, s_rep, ty, l, tdx, tdy) * bw.y;
+      sn2 = textureSampleGrad(t_sn, s_rep, ty, l, tdx, tdy).xyz;
+    }
+    if (bw.z > LOST) {
+      sc += textureSampleGrad(t_sa, s_rep, tp.xy, l, dx.xy, dy.xy) * bw.z;
+      sn3 = textureSampleGrad(t_sn, s_rep, tp.xy, l, dx.xy, dy.xy).xyz;
+    }
     // Calibrate bright architectural surfaces so white panels never clip highlights.
     let mult = mix(2.05, 1.65, smoothstep(0.28, 0.78, lumi(base)));
     base = mix(sc.rgb * i.tint.rgb * (0.85 + 0.28 * wr), base * sc.rgb * mult, sc.a);
@@ -973,7 +1062,10 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Glass and lacquer get wiped or blown clean; sand clings to flat paint.
   var clings = array<f32, 8>(0.3, 0.4, 0.15, 0.06, 0.32, 0.3, 0.4, 0.3);
   let cling = select(1.0, clings[clamp(i.kind, 15u, 22u) - 15u], fine);
-  let du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  var du = cling * swept * i.pb.w * soft * clamp(smoothstep(1.5, 0.1, i.obj.y) * 0.75 + max(wn.y, 0.0) * 0.35, 0.0, 1.0);
+  if (du > 0.0) {
+    du *= smoothstep(0.25, 0.75, fb3(i.obj * 2.3 + 5.0));
+  }
   if (fol && !card && i.mat.w < 0.001) {
     base = base * (0.7 + 0.55 * vn3(vec3(i.obj.x * 16.0, i.obj.y * 1.6, i.obj.z * 16.0)));
   }
@@ -1012,8 +1104,11 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     }
     let low = smoothstep(1.4, 0.0, i.obj.y);
     let corner = smoothstep(0.95, 0.35, p_open);
-    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6
-      + built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y) * smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0)), 0.0, 0.85);
+    var roof = built * (1.0 - wall) * 0.42 * smoothstep(1.0, 2.2, i.obj.y);
+    if (roof > 0.0) {
+      roof *= smoothstep(0.42, 0.72, fb3(i.obj * 0.55 + 21.0));
+    }
+    let k = clamp(wall * smoothstep(mix(0.45, 0.58, built), mix(0.8, 0.95, built), run) * 0.32 + low * wall * 0.35 + corner * 0.6 + roof, 0.0, 0.85);
     let grime = mix(albedo * vec3(0.4, 0.37, 0.33), vec3(0.045, 0.038, 0.03), 0.3);
     albedo = mix(albedo, grime, k * mix(1.0, 0.55, f32(fine)));
     rough = mix(rough, 0.85, k * 0.6);
@@ -1023,8 +1118,14 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     let kind = g.cover.x;
     let amt = g.cover.y;
     let flat_up = smoothstep(0.32, 0.82, wn.y);
-    let lying = fb3(i.w.xyz * 0.55 + 3.0);
-    let foot = smoothstep(1.2, 0.0, i.obj.y) * (0.5 + 0.75 * fb3(i.w.xyz * 0.9));
+    var foot = smoothstep(1.2, 0.0, i.obj.y);
+    if (foot > 0.0) {
+      foot *= 0.5 + 0.75 * fb3(i.w.xyz * 0.9);
+    }
+    var lying = 0.5;
+    if (flat_up + foot > 0.0) {
+      lying = fb3(i.w.xyz * 0.55 + 3.0);
+    }
     if (kind < 1.5) {
       let k = clamp(flat_up * smoothstep(0.36, 0.66, lying + 0.18 * amt) + foot * 0.42, 0.0, 1.0) * (0.55 + 0.4 * amt);
       let snow_col = vec3(0.66, 0.71, 0.79) * (0.92 + 0.14 * lying);
@@ -1093,30 +1194,28 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
     // Hulls stay neutral: blue in a camouflage would read as the blue side.
     albedo += select(vec3(0.034, 0.042, 0.056), vec3(0.048, 0.042, 0.034), mode < 0.5) * g.fine.y * smoothstep(0.09, 0.0, lumi(albedo));
   }
+  // Lamps and flames keep their colour.
+  albedo = mix(dusk(albedo), albedo, max(0.75 * i.mat.x, step(0.01, emis)));
   var sh = sh_in;
   if (sh < 0.0) {
     sh = shadow(i.w.xyz, wn, i.p.xy);
   }
-  sh *= clouds(i.w.xyz);
+  if (sh > 0.0) {
+    sh *= clouds(i.w.xyz);
+  }
   // Leaves let light through, so a crown never closes up completely.
   p_open = mix(p_open, 1.0, select(0.0, 0.55, fol));
   var c = vec3(0.0);
   if (fine) {
     c = shade_fine(albedo, n, v, rough, metal, fin.coat * (1.0 - du), sh);
   } else {
-    c = shade(albedo, n, v, rough, metal, select(0.92, 0.66, fol), sh);
+    c = shade(albedo, n, v, rough, metal, mix(0.66, 0.85, metal), sh);
   }
   // Units a touch brighter than their surroundings, so they are found first.
-  // After dark most of all where the paint is dark: a green hull on grass.
+  // After dark most of all where the moon doesn't reach.
   if (mode < 0.5) {
-    c *= 1.14 + g.fine.y * clamp(0.33 / (lumi(albedo) + 0.1), 0.7, 2.1);
+    c *= 1.1 + g.fine.y * mix(1.0, 0.12, sh);
   }
-  // The moon's blue is taken back on hulls and on a side's paint, or everybody
-  // leans to blue. Only that paint keeps all its colour.
-  let hull = f32(mode < 0.5);
-  let owned = select(hull, i.mat.x, mode > 2.5 && mode < 3.5);
-  c *= mix(vec3(1.0), vec3(1.18, 1.0, 0.72), owned * g.fine.y);
-  c = mix(c, vec3(lumi(c)), 0.4 * hull * (1.0 - i.mat.x) * g.fine.y);
   fog_most = select(0.62, 0.28, mode < 0.5);
   c += point_lights(i.w.xyz, n, v, albedo, rough, metal);
 
@@ -1235,7 +1334,7 @@ fn fresh(i: MV, deck: bool, wr: f32) -> vec4<f32> {
   // Tasteful sky rim light so silhouettes separate cleanly without washing out bright hulls.
   if (!fol) {
     let rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * smoothstep(-0.2, 0.65, n.y + 0.35);
-    c += rim * g.env_top.rgb * 0.12 * (0.3 + 0.5 * albedo) * p_open;
+    c += rim * g.env_top.rgb * 0.07 * (0.3 + 0.5 * albedo) * p_open;
   }
   // Units (dust.w < 0) carry their side's colour on their outline: a
   // team-coloured rim light that separates the hull from the ground and
