@@ -75,6 +75,8 @@ pub struct Plan {
     /// Height of its walls and roofs, and of the last mast on them.
     mass: f32,
     top: f32,
+    /// The highest point of the model.
+    pub peak: f32,
 }
 
 fn ease(a: f32, b: f32, v: f32) -> f32 {
@@ -167,7 +169,13 @@ impl Plan {
             *b = Block { x: (a.x.0.min(b.x.0), a.x.1.max(b.x.1)), z: (a.z.0.min(b.z.0), a.z.1.max(b.z.1)), top: a.top.max(b.top) };
         }
         let mass = blocks.iter().map(|b| b.top).fold(0.0, f32::max);
-        Plan { mass: if mass > 0.0 { mass } else { model.top }, top: model.top, blocks }
+        Plan { mass: if mass > 0.0 { mass } else { model.top }, top: model.top, peak: pts.iter().map(|p| p.y).fold(0.5, f32::max), blocks }
+    }
+
+    /// The ground under each of its masses (x from and to, z from and to)
+    /// and how high that stands.
+    pub fn masses(&self) -> impl Iterator<Item = ([f32; 4], f32)> + '_ {
+        self.blocks.iter().map(|b| ([b.x.0, b.x.1, b.z.0, b.z.1], b.top))
     }
 
     /// Height finished with a share `k` of the work done: a storey at a time
@@ -297,40 +305,23 @@ pub fn rising(inst: &mut Inst, floor: f32, up: f32) {
     inst.tint[3] = RISING;
 }
 
-/// A building on its way out: sold and taken down, or brought down.
+/// A building sold, while it is taken down. (Brought down: rubble.rs.)
 pub struct Going {
     pub model: usize,
     pub base: Mat4,
     pub inst: Inst,
-    pub sold: bool,
     pub born: f32,
 }
 
 impl Going {
-    /// Its place and look `time` seconds into the match, or nothing left.
-    pub fn at(&self, m: &Models, time: f32) -> Option<(Mat4, Inst)> {
-        let age = (time - self.born).max(0.0);
+    /// Its look `time` seconds into the match, or nothing left: down the way
+    /// it came up, only faster.
+    pub fn at(&self, m: &Models, time: f32) -> Option<Inst> {
+        let t = (time - self.born).max(0.0) / 1.5;
         let top = m.list[self.model].top + 0.3;
-        let floor = self.base.w_axis.y;
         let mut inst = self.inst;
         inst.m[0][3] = 1.0;
-        if self.sold {
-            // Down the way it came up, only faster.
-            let t = age / 1.5;
-            rising(&mut inst, floor, (top + 0.8) * (1.0 - t * t * (1.6 - 0.6 * t)) - 0.1);
-            return (t < 1.0).then_some((self.base, inst));
-        }
-        // It hangs a moment, then goes down into its own dust, a little
-        // to one side.
-        let t = (age - 0.1).max(0.0);
-        let sunk = 1.2 * t + 4.5 * t * t;
-        let side = self.inst.m[3][0].sin().signum();
-        let lean = Mat4::from_rotation_z(side * 0.05 * t) * Mat4::from_rotation_x(0.035 * t);
-        let dark = 1.0 - 0.45 * (age * 2.0).min(1.0);
-        inst.tint = [dark, dark * 0.97, dark * 0.93, inst.tint[3]];
-        if inst.tint[3] > 3.1 {
-            inst.team[3] -= sunk;
-        }
-        (sunk < top).then(|| (Mat4::from_translation(Vec3::NEG_Y * sunk) * self.base * lean, inst))
+        rising(&mut inst, self.base.w_axis.y, (top + 0.8) * (1.0 - t * t * (1.6 - 0.6 * t)) - 0.1);
+        (t < 1.0).then_some(inst)
     }
 }

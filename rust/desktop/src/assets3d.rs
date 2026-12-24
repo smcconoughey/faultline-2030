@@ -377,6 +377,8 @@ pub fn models() -> &'static Models {
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
         crate::scaffold::add_models(&mut out);
+        out.balls();
+        crate::rubble::add_models(&mut out);
         // Levels for the ones made here, then the bare hubs, the joined
         // figures and their spheres.
         out.balls();
@@ -522,11 +524,13 @@ pub fn civ_enterable(model: &str) -> bool {
     model == "b:civ_fort" || model.split(':').nth(2).is_some_and(|t| matches!(t, "house" | "house2" | "shop" | "apt" | "warehouse" | "tower" | "station" | "flats" | "terrace" | "high1" | "high2" | "high3" | "pyramid" | "ferry" | "cityhall" | "coit" | "cellhouse" | "palace"))
 }
 
-/// The ruin that a civilian model leaves: same style, variant and snow.
+/// The ruin that a civilian model leaves: same style, variant and snow; the
+/// high ones all leave the one with columns and floors.
 pub fn ruin_of(model: &str, w: &World) -> String {
     let p: Vec<&str> = model.split(':').collect();
     if p.len() == 5 {
-        format!("civ:{}:ruin:{}:{}", p[1], p[3], p[4])
+        let v = if matches!(p[2], "high1" | "high2" | "high3" | "pyramid") { "2" } else { p[3] };
+        format!("civ:{}:ruin:{v}:{}", p[1], p[4])
     } else {
         format!("civ:{}:ruin:1:{}", w.info["bio"]["civ"].as_str().unwrap_or("town"), u8::from(w.ice))
     }
