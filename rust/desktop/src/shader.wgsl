@@ -1209,8 +1209,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     diff = diff * lc;
     tn = vec3(1.0);
   }
-  // Scaffold netting: half of it is air.
-  if (mode > 1.5 && mode < 2.5 && i.uv.x > 0.5) {
+  // Scaffold netting: half of it is air. What wear.rs measured is no netting.
+  if (mode > 1.5 && mode < 2.5 && i.uv.x > 0.5 && panel.x == 0.0) {
     out_alpha = 0.5;
   }
   // Seasonal foliage recolour (leaves only, never trunks or snow-covered boughs).
