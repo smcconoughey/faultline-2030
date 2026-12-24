@@ -275,7 +275,7 @@ impl Seen {
             queue: e.production.iter().map(|p| p.unit_id.clone()).collect(),
             inside: e.inside.is_some(),
             base: e.home.map(|h| h.0),
-            parked: e.parked,
+            parked: aircraft::at_home(e),
             armed_full: e.ammo >= e.max_ammo,
             mission: e.mission.is_some(),
             sweeping: e.sweep.is_some(),
@@ -482,7 +482,7 @@ impl Game {
         };
         let orders = f["bos"].as_array().cloned().unwrap_or_default();
         let pick = (self.bot_random() * orders.len() as f64) as usize;
-        let build_order = orders
+        let mut build_order: Vec<String> = orders
             .get(pick)
             .and_then(Value::as_array)
             .map(|o| {
@@ -492,6 +492,26 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
+        // A general's bot opens towards the machines only that general has:
+        // whatever trains them comes right after the first factory, and what
+        // the signature machine still needs right after the tech building.
+        if let Some(sig) = catalog.general(&self.players[owner].general).and_then(|g| g["sig"].as_str()) {
+            let home = ["airfield", "factory", "barracks"].into_iter().find(|r| {
+                f["trains"][*r].as_array().is_some_and(|l| l.iter().any(|v| v == sig))
+            });
+            let need = catalog.unit(sig).and_then(|u| u["req"].as_str());
+            for (role, after) in home.map(|r| (r, "factory")).into_iter().chain(need.map(|r| (r, "tech"))) {
+                let place = |b: &[String], r: &str| b.iter().position(|x| x == r);
+                let at = place(&build_order, after).map_or(1, |i| i + 1);
+                match place(&build_order, role) {
+                    Some(i) if i <= at => continue,
+                    Some(i) => _ = build_order.remove(i),
+                    None if !can(role) => continue,
+                    None => {}
+                }
+                build_order.insert(at.min(build_order.len()), role.to_owned());
+            }
+        }
         // One doctrine for the match, never the safe one (JS `A.pick`),
         // weighted by each option's `bot` value so a nation's bot leans on
         // its real-world doctrine (missing weight = 1).
@@ -1149,6 +1169,7 @@ impl Game {
         let (bw_cap, bw_used) = self.bandwidth(owner);
         if bulk + jets.len() < cap {
             let per_building = if d.prod > 1.0 { 2 } else { 1 };
+            let general = self.players[owner].general.clone();
             for b in &buildings {
                 if !b.done || b.queue.len() >= per_building || b.role == "hq" {
                     continue;
@@ -1167,7 +1188,14 @@ impl Game {
                     };
                     // Each nation's opening leans the mix its own way.
                     let weight = weight * self.opening_army_w(owner, id);
-                    if !self.requirements_met(owner, def.get("req")) {
+                    // And each general leans on the machines nobody else has.
+                    let own = !general.is_empty() && def["gen"] == general.as_str();
+                    let weight = if own { weight * 2.5 } else { weight };
+                    // and on the kinds of unit he does better than others.
+                    let edge = ["dmg", "hp", "range"].iter().map(|k| super::powers::general_mod(&general, k, def, None)).product::<f64>()
+                        / (super::powers::general_mod(&general, "cost", def, None) * super::powers::general_mod(&general, "time", def, None));
+                    let weight = weight * (edge * edge).clamp(1.0, 2.2);
+                    if !self.may_field(owner, def) || !self.requirements_met(owner, def.get("req")) {
                         continue;
                     }
                     let n = count(id);
@@ -1528,9 +1556,25 @@ impl Game {
             }
             if let Some((tx, tz, tid)) = target.filter(|_| a.stage.is_none()) {
                 a.target = Some((tx, tz));
+                // Guns that can't shoot up close walk behind the rest: the
+                // quick ones would get there first, and alone.
+                let mut guns: Vec<&Seen> = attackers.iter().copied().filter(|e| e.def["w"]["minRange"].as_f64().is_some_and(|r| r > 0.0)).collect();
+                let front: Vec<&&Seen> = attackers.iter().filter(|e| !e.flag("fly") && !guns.iter().any(|g| g.id == e.id)).collect();
+                if !smart || front.len() < 3 {
+                    guns.clear();
+                } else {
+                    let n = front.len() as f64;
+                    let (mx, mz) = (front.iter().map(|e| e.x).sum::<f64>() / n, front.iter().map(|e| e.z).sum::<f64>() / n);
+                    let d = dist(mx, mz, tx, tz).max(1.0);
+                    let (px, pz) = (mx + (mx - tx) / d * 12.0, mz + (mz - tz) / d * 12.0);
+                    let ids: Vec<EntityId> = guns.iter().filter(|e| !e.targeting() && dist(e.x, e.z, px, pz) > 9.0).map(|e| e.id).collect();
+                    if !ids.is_empty() {
+                        let _ = self.command(owner, Command::AttackMove { ids, x: milli(px), z: milli(pz) });
+                    }
+                }
                 let lagging: Vec<EntityId> = attackers
                     .iter()
-                    .filter(|e| e.idle())
+                    .filter(|e| e.idle() && !guns.iter().any(|g| g.id == e.id))
                     .map(|e| e.id)
                     .collect();
                 if !lagging.is_empty() {
@@ -1563,6 +1607,23 @@ impl Game {
             a.target = None;
             a.goal = None;
             a.stage = None;
+        }
+        // Big bombers go out on their own as soon as they are loaded: power
+        // and air defence first, the nearest of what is worth the trip.
+        if let Some(j) = jets.iter().find(|j| j.flag("aloft") && j.parked && j.armed_full) {
+            let target = self
+                .entities
+                .values()
+                .filter(|e| e.kind == EntityKind::Building && e.hp > 0 && enemies.contains(&e.owner))
+                .filter_map(|e| {
+                    let v = self.strike_value(team, e);
+                    let d = dist(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0, base.0, base.1);
+                    (v > 0.0).then_some((v / (1.0 + d / 150.0), e.id))
+                })
+                .max_by(|p, q| p.0.total_cmp(&q.0).then(q.1.cmp(&p.1)));
+            if let Some((_, target)) = target {
+                let _ = self.command(owner, Command::Attack { ids: vec![j.id], target });
+            }
         }
         if smart && self.tick % 30 < 15 {
             self.bot_raid(owner, level, a, &army, &enemies, base, t);
@@ -2491,13 +2552,16 @@ impl Game {
                     .filter_map(|u| {
                         let id = u["id"].as_str()?;
                         let cost = u["cost"].as_f64()? as i32;
-                        let n = fielded.get(u["unit"].as_str()?).copied().unwrap_or(0);
-                        let tier = u["tier"].as_u64().unwrap_or(1) as usize;
+                        let unit = u["unit"].as_str()?;
+                        // Worth it once enough money stands in that unit.
+                        let n = fielded.get(unit).copied().unwrap_or(0);
+                        let worth = n as f64 * catalog.unit(unit)?["cost"].as_f64()?;
                         if !unit_turn
-                            || n < 2 + 2 * tier
+                            || n < 2
+                            || worth < 2.0 * f64::from(cost)
                             || self.players[owner].upgrades.contains(id)
                             || self.researching(owner, id)
-                            || self.players[owner].credits <= cost + 2000
+                            || self.players[owner].credits <= cost + if self.smart(owner) { 2000 } else { 500 }
                             || !self.upgrade_open(owner, u)
                             || self.upgrade_blocker(owner, u).is_some()
                         {

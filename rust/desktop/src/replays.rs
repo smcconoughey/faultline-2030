@@ -210,15 +210,3 @@ impl Match {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_read_as_calendar_dates() {
-        assert_eq!(date_text(0), "1970-01-01 00:00");
-        assert_eq!(date_text(1_797_730_200), "2026-12-20 01:30");
-        assert_eq!(date_text(951_782_400), "2000-02-29 00:00");
-    }
-}

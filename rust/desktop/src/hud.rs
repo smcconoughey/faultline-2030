@@ -24,8 +24,6 @@ pub struct HudState {
     mini_fog: Option<(u64, egui::TextureHandle)>,
     pub score: u32,
     pub anns: Vec<(String, String, &'static str, Instant)>,
-    /// Production building whose console shows its unit upgrades.
-    pub upg_page: Option<EntityId>,
     /// The nation's opening line was announced.
     pub opening_said: bool,
 }
@@ -50,7 +48,6 @@ pub enum Act {
     Haul,
     UnloadAll,
     /// Show a building's unit-upgrade page, or go back (None).
-    Page(Option<EntityId>),
     None,
 }
 
@@ -66,6 +63,8 @@ pub struct Btn {
     pub on: bool,
     pub queued: u32,
     pub progress: f32,
+    /// Only this general has it.
+    pub own: bool,
     pub tip: Tip,
     pub act: Act,
     pub alt: Option<Act>,
@@ -83,6 +82,7 @@ impl Btn {
             on: false,
             queued: 0,
             progress: 0.0,
+            own: false,
             tip,
             act,
             alt: None,
@@ -100,6 +100,7 @@ impl Btn {
             on: false,
             queued: 0,
             progress: 0.0,
+            own: false,
             tip,
             act,
             alt: None,
@@ -661,6 +662,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::RoundLanded { .. }
         | GameEvent::Blast { .. }
         | GameEvent::CivRuined { .. }
+        | GameEvent::Dropping { .. }
         | GameEvent::Smoke { .. }
         | GameEvent::Spoofed { .. }
         | GameEvent::Boosted { .. } => {}
@@ -1171,8 +1173,6 @@ fn keyboard(ui: &mut egui::Ui, m: &mut Match, buttons: &[Btn]) {
         if key == K::Escape {
             if m.mode.is_some() {
                 m.mode = None;
-            } else if m.hud.upg_page.is_some_and(|b| m.sel == [b]) {
-                m.hud.upg_page = None;
             } else if m.overlay == Overlay::Controls {
                 m.overlay = Overlay::Options;
             } else if matches!(m.overlay, Overlay::Options | Overlay::Save | Overlay::Load | Overlay::Leave) {
@@ -1379,13 +1379,11 @@ fn press(m: &mut Match, b: &Btn, shift: bool) {
                 m.submit(Command::Unload { carrier: c, one: None });
             }
         }
-        Act::Page(p) => m.hud.upg_page = p,
         Act::None => {}
     }
 }
 
-/// The next unit upgrade for each unit made at `b` (tier I, then tier II
-/// once tier I is done), in the building's roster order.
+/// The next upgrade for each unit made at `b` that has one, in the building's roster order.
 fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
     let g = m.game();
     let me = m.me;
@@ -1415,7 +1413,6 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
         let Some(d) = cat::cat().unit(unit) else { continue };
         let id = cat::s(u, "id").to_owned();
         let cost = cat::n(u, "cost") as i32;
-        let tier = if cat::n(u, "tier") as i64 >= 2 { "II" } else { "I" };
         let here = b.research.as_ref().is_some_and(|r| r.id == id);
         let blocker = g.upgrade_blocker(me, u);
         let mut btn = Btn::pic(
@@ -1424,7 +1421,7 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
             cost,
             Tip {
                 title: format!("{} · {}", cat::s(d, "name"), cat::s(u, "name")),
-                cls: format!("Unit upgrade {tier} · ${} · {} sec", theme::thousands(cost as i64), cat::n(u, "time")),
+                cls: format!("Unit upgrade · ${} · {} sec", theme::thousands(cost as i64), cat::n(u, "time")),
                 desc: format!("{} Applies to {} already in the field and every one built afterwards.", cat::s(u, "desc"), cat::s(d, "name")),
                 cost: Some(cost),
                 req: if let Some(why) = blocker.clone() {
@@ -1438,7 +1435,7 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
             },
             Act::Cmd(Command::Upgrade { building: b.id, upgrade_id: id.clone() }),
         );
-        btn.sub = Some(format!("{tier} · {}", theme::money(cost)));
+        btn.sub = Some(theme::money(cost));
         btn.on = here;
         if here {
             if let Some(r) = &b.research {
@@ -1469,21 +1466,6 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     if let Some(b) = one.filter(|e| e.kind == EntityKind::Building) {
         let done = b.construction.is_none();
         let role = cat::role_of(b);
-        if done && m.hud.upg_page == Some(b.id) {
-            let mut back = Btn::txt(
-                "back",
-                "Back",
-                Tip { title: "Back".into(), desc: "Return to this building's orders.".into(), ..Default::default() },
-                Act::Page(None),
-            );
-            back.key = Some("Esc".into());
-            out.push(back);
-            for (i, mut btn) in unit_upgrade_offers(m, b, role).into_iter().enumerate() {
-                btn.key = k(i);
-                out.push(btn);
-            }
-            return out;
-        }
         if done {
             let trains: Vec<String> = fdef["trains"][role]
                 .as_array()
@@ -1493,7 +1475,11 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let Some(d) = cat::cat().unit(id) else { continue };
                 let cost = g.cost_for(me, d);
                 let req = d.get("req");
-                let ok = g.requirements_met(me, req);
+                if !g.commands(me, d) {
+                    continue;
+                }
+                let full = !g.may_field(me, d);
+                let ok = !full && g.requirements_met(me, req);
                 let queued = b.production.iter().filter(|q| q.unit_id == *id).count() as u32;
                 let progress = b
                     .production
@@ -1506,11 +1492,20 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     cost,
                     Tip {
                         title: cat::s(d, "name").into(),
-                        cls: cat::s(d, "cls").into(),
+                        cls: match cat::general(cat::s(d, "gen")) {
+                            Some(q) => format!("{} · only under {}", cat::s(d, "cls"), cat::s(q, "name")),
+                            None => cat::s(d, "cls").into(),
+                        },
                         desc: cat::s(d, "desc").into(),
                         cost: Some(cost),
                         stats: cat::stat_line(d),
-                        req: if ok { String::new() } else { cat::req_text(g, me, req.unwrap_or(&serde_json::Value::Null)) },
+                        req: if ok {
+                            String::new()
+                        } else if full {
+                            "You may only have one".into()
+                        } else {
+                            cat::req_text(g, me, req.unwrap_or(&serde_json::Value::Null))
+                        },
                     },
                     Act::Train(b.id, id.clone()),
                 );
@@ -1518,6 +1513,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.off = !ok;
                 btn.queued = queued;
                 btn.progress = progress;
+                btn.own = d["gen"].is_string();
                 let last = b.production.iter().rposition(|q| q.unit_id == *id);
                 btn.alt = last.map(|i| Act::Cmd(Command::CancelProduction { building: b.id, index: i }));
                 out.push(btn);
@@ -1629,25 +1625,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 btn.off = !here && (blocker.is_some() || b.research.is_some() || g.researching(me, &id) || pl.credits < cost);
                 out.push(btn);
             }
-            // Per-unit upgrades live on their own page of the console.
-            let unit_ups = unit_upgrade_offers(m, b, role);
-            if !unit_ups.is_empty() {
-                let busy = unit_ups.iter().any(|b| b.on);
-                let mut btn = Btn::txt(
-                    "upgrade",
-                    "Unit Upgrades",
-                    Tip {
-                        title: "Unit upgrades".into(),
-                        cls: format!("{} available here", unit_ups.len()),
-                        desc: "Two upgrades for each unit made here. Tier I is bought here; tier II needs tier I and your advanced tech building. Each applies to that unit only, in the field and built afterwards.".into(),
-                        ..Default::default()
-                    },
-                    Act::Page(Some(b.id)),
-                );
-                btn.sub = Some(format!("{}", unit_ups.len()));
-                btn.on = busy;
-                out.push(btn);
-            }
+            out.extend(unit_upgrade_offers(m, b, role));
             if role == "tech" && g.players[me].faction.has_trait("logi") {
                 let pl = &g.players[me];
                 let mut btn = Btn::txt(
@@ -2282,7 +2260,7 @@ fn draw_button(p: &egui::Painter, ctx: &egui::Context, art: &mut Art, r0: Rect, 
             pie(p, r, rad, b.progress, Color32::TRANSPARENT, hexa(0x000000a0));
         }
         // Name with a dark fade under it.
-        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else { hex(0xeef3f7) }, r.width() - 6.0, ctx);
+        let nt = theme::caption(&b.label, W::Semi, 10.0, if b.off { hex(0x8a96a2) } else if b.own { theme::GOLD } else { hex(0xeef3f7) }, r.width() - 6.0, ctx);
         let ns = nt.size(ctx);
         let band = Rect::from_min_max(pos2(r.left(), r.bottom() - ns.y - 15.0), r.max);
         theme::vgrad(p, band, 0.0, &[(0.0, Color32::TRANSPARENT), (0.55, hexa(0x000000e6)), (1.0, hexa(0x000000e6))]);

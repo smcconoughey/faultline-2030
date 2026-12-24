@@ -1,4 +1,4 @@
-import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, MARK_COST, hasReq, costOf, bldFor } from './data.js';
+import { F, U, B, POW, DIFF, CHOICE, KIT, UPG, MARK_COST, hasReq, mayField, costOf, bldFor } from './data.js';
 import { TAU, hyp } from './util.js';
 
 const d2 = (a, b) => hyp(a.x - b.x, a.z - b.z);
@@ -110,7 +110,7 @@ export function aiStep(G, pl) {
     const list = f.trains[b.def.role]; if (!list) continue;
     let best = null, bs = 0, top = null, ts = 0;
     for (const id of list) {
-      const def = U[id], w = f.armyW[id]; if (!w || !hasReq(pl, def.req)) continue;
+      const def = U[id], w = f.armyW[id]; if (!w || !mayField(pl, def) || !hasReq(pl, def.req)) continue;
       if ((def.sup || def.income) && (pl.cnt[id] || 0) >= (def.income ? 3 + (def.subv && G.t > 420 ? 2 : 0) : 1 + (G.t > 480))) continue;   /* three specialists earn at home, later ones go out with the army */
       if (((def.heal && !def.w) || def.ghillie) && (pl.cnt[id] || 0) >= 1 + Math.floor(army.length / (def.ghillie ? 10 : 8))) continue;   /* medics and snipers support an army, they are not one */
       if (def.hpm && (!enemyDrones || G.t < 300)) continue;

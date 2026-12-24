@@ -5,6 +5,7 @@ import { MB } from '../kit.js';
 import { F } from '../data.js';
 import { SURF } from '../surfaces.js';
 import { boat, crew } from './naval.js';
+import { staff, nation } from './flags.js';
 
 const HP = Math.PI / 2, G = .1;
 const p = (hex, rough = .85, metal = 0, s) => [hex, 0, 0, metal, 0, rough, s == null ? undefined : SURF[s]];
@@ -76,7 +77,7 @@ function flood(b, x, z, h = 4, y = G, ry = 0, col = STEEL) {
   b.cyl(.05, h, x, y + h / 2, z, col, { seg: 6, rt: .6 }); b.box(.7, .05, .08, x, y + h, z, col, { ry, bevel: 0 });
   for (let i = -1; i <= 1; i++) b.box(.17, .15, .07, x + Math.cos(ry) * i * .24, y + h + .1, z - Math.sin(ry) * i * .24, LAMP, { ry, rx: .35, bevel: 0 });
 }
-function flag(b, x, z, h = 3, y = G, col = 't') { b.cyl(.03, h, x, y + h / 2, z, STEEL, { seg: 5 }); b.sph(.05, x, y + h + .03, z, YEL, { seg: 6 }); b.box(.7, .42, .02, x + .37, y + h - .26, z, col, { bevel: 0 }); }
+function flag(b, x, z, h = 3, y = G) { staff(b, nation(b.fac, 1), x, y, z, h * 1.25, h * .62, { r: .035, ball: 1, col: STEEL, dir: HP }); }
 /* shipping container, long axis z (or x with ry = HP) */
 function cont(b, x, y, z, col, ry = 0, len = 1.35) {
   b.box(.54, .57, len, x, y + .285, z, col, { ry, bevel: .012 });
@@ -403,7 +404,7 @@ function ashfall(b) {
   b.box(1.15, .08, 1.15, wx, G + 2.5, wz, TIMBER, { bevel: 0 });
   for (const [x, z, w, d] of [[0, .5, 1.1, .2], [0, -.5, 1.1, .2], [.5, 0, .2, .9], [-.5, 0, .2, .9]]) for (let j = 0; j < 2; j++) b.box(w, .17, d, wx + x, G + 2.63 + j * .16, wz + z, SACK, { bevel: .05 });
   for (const s of [-1, 1]) for (const k of [-1, 1]) b.cyl(.025, .95, wx + s * .5, G + 3.0, wz + k * .5, TIMBER2, { seg: 4 });
-  b.box(1.4, .04, 1.4, wx, G + 3.5, wz, TINB, { rx: .1, bevel: 0 }); b.cyl(.02, 1.0, wx - .5, G + 4.0, wz - .5, TIMBER2, { seg: 4 }); b.box(.55, .32, .02, wx - .22, G + 4.3, wz - .5, 't', { bevel: 0 });
+  b.box(1.4, .04, 1.4, wx, G + 3.5, wz, TINB, { rx: .1, bevel: 0 }); flag(b, wx - .5, wz - .5, 2.0, G + 3.45);
   beam(b, [wx + .75, G, wz - .2], [wx + .58, G + 2.5, wz - .2], .03, .03, TIMBER); beam(b, [wx + .75, G, wz + .1], [wx + .58, G + 2.5, wz + .1], .03, .03, TIMBER);
   for (let i = 1; i < 8; i++) b.box(.03, .03, .3, wx + .75 - i * .021, G + i * .31, wz - .05, TIMBER, { bevel: 0 });
   /* nets drying, pickup with cargo, loose stores */
@@ -680,7 +681,7 @@ const YARDS = { coalition, meridian, ashfall, uk, russia, korea };
 const cache = new Map();
 export function navalYardModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  const f = F[def.f], b = new MB(f.dark, 2.4);
+  const f = F[def.f], b = new MB(f.dark, 2.4); b.fac = def.f;
   (YARDS[def.f] || YARDS[f.style] || coalition)(b);
   b.meta.dock = 1;
   m = b.build(); cache.set(def.id, m); return m;

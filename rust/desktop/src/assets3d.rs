@@ -17,7 +17,7 @@ pub static SURF_A_GZ: &[u8] = include_bytes!("../assets/tex/surf_a.rgba.gz");
 pub static SURF_N_GZ: &[u8] = include_bytes!("../assets/tex/surf_n.rgba.gz");
 
 /// Per-surface triplanar scale (`SURF_SCALE` in surfaces.js).
-pub const SURF_SCALE: [f32; 11] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5];
+pub const SURF_SCALE: [f32; 12] = [0.26, 0.42, 0.2, 0.3, 0.36, 0.42, 0.2, 0.17, 0.33, 0.25, 0.5, 0.38];
 
 fn gunzip(b: &[u8]) -> Vec<u8> {
     // The stream ends with its unpacked size.
@@ -114,6 +114,8 @@ pub struct Model {
     pub top: f32,
     /// Horizontal radius.
     pub radius: f32,
+    /// Its body from above, without turret or gun: half width, back, front.
+    pub foot: [f32; 3],
 }
 impl Model {
     pub fn part(&self, name: &str) -> Option<usize> {
@@ -286,6 +288,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
         let first_part = out.flat.len() as u32;
         let mut parts = Vec::with_capacity(np);
         let (mut top, mut radius) = (0.0f32, 0.0f32);
+        let mut foot = [0.0f32; 3];
         for _ in 0..np {
             let name = r.str();
             let pivot = Vec3::new(r.f32(), r.f32(), r.f32());
@@ -307,6 +310,9 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
                 let pos = [q(0), q(2), q(4)];
                 top = top.max(pos[1] + pivot.y);
                 radius = radius.max((pos[0] + pivot.x).hypot(pos[2] + pivot.z));
+                if name == "body" {
+                    foot = [foot[0].max(pos[0].abs()), foot[1].min(pos[2]), foot[2].max(pos[2])];
+                }
                 ModelVertex {
                     pos,
                     nrm: [v[6] as i8, v[7] as i8, v[8] as i8, 0],
@@ -341,7 +347,7 @@ fn unpack(raw: &[u8], nv: usize, ni: usize) -> Models {
         }
         let top = meta.get("mh").or(meta.get("h")).and_then(Value::as_f64).map_or(top, |h| h as f32);
         out.by_id.insert(id, out.list.len());
-        out.list.push(Model { parts, first: first_part, meta, top, radius });
+        out.list.push(Model { parts, first: first_part, meta, top, radius, foot });
     }
     out.balls();
     out
@@ -352,7 +358,7 @@ pub fn models() -> &'static Models {
     M.get_or_init(|| {
         let t0 = std::time::Instant::now();
         // A few gzip streams of whole models, unpacked side by side.
-        let mut r = Rd { b: MODELS_GZ, at: 4 };
+        let mut r = Rd { b: crate::tour::asset("models.bin.gz", MODELS_GZ), at: 4 };
         let heads: Vec<[usize; 3]> = (0..r.u32()).map(|_| [0; 3].map(|_| r.u32() as usize)).collect();
         let packs: Vec<(&'static [u8], [usize; 3])> = heads.iter().map(|&h| (r.take(h[0]), h)).collect();
         let done: Vec<Models> = std::thread::scope(|s| {
@@ -366,7 +372,6 @@ pub fn models() -> &'static Models {
         crate::trenches::add_models(&mut out);
         crate::people::add_models(&mut out);
         crate::props::add_models(&mut out);
-        crate::strikes::add_models(&mut out);
         // Levels for the ones made here, then the joined figures and their spheres.
         out.balls();
         out.join_figures();
@@ -576,7 +581,7 @@ fn world_gz(id: &str) -> Option<&'static [u8]> {
 }
 
 pub fn world(id: &str) -> Option<World> {
-    let raw = gunzip(world_gz(id)?);
+    let raw = gunzip(crate::tour::asset(&format!("{id}.world.gz"), world_gz(id)?));
     let mut r = Rd { b: &raw, at: 4 };
     let info: Value = serde_json::from_str(&r.str()).ok()?;
     let n = info["N"].as_u64()? as usize;

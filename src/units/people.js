@@ -82,17 +82,17 @@ export function personModel(k) {
 const made = new Map();
 function stamp(b, key, build, M, legs = true) {
   let L = made.get(key); if (!L) { const m = new MB(); m.grime = -1e9; build(m); L = []; for (const [n, gs] of m.parts) for (const g of gs) { const c = g.clone(); c.translate(...m.info[n].pivot); c.userData.leg = n.startsWith('leg'); L.push(c); } made.set(key, L); }
-  const pv = b.info[b.cur].pivot, T = new THREE.Matrix4().makeTranslation(-pv[0], -pv[1], -pv[2]).multiply(M); for (const g of L) if (legs || !g.userData.leg) { const c = g.clone(); c.applyMatrix4(T); b.parts.get(b.cur).push(c); }
+  const pv = b.info[b.cur].pivot, T = new THREE.Matrix4().makeTranslation(-pv[0], -pv[1], -pv[2]).multiply(M); for (const g of L) if (legs === 'only' ? g.userData.leg : legs || !g.userData.leg) { const c = g.clone(); c.applyMatrix4(T); c.userData = { whole: 1 }; b.parts.get(b.cur).push(c); }
 }
 /* gunner standing with both hands on the grips, which are at `grip` with the feet at the origin */
 export function gunner(b, id, x, y, z, grip, o = {}) {
   const [gy, gz] = grip, hd = (n, s) => ({ p: [s * .06, gy, gz], f: [-s * .25, .1, 1], n: [-s, 0, -.15], elbow: [s * .9, -.7, -.2] });
   stamp(b, 'g' + [id, gy, gz], m => infantry(m, { id, crew: { q: { yaw: 0, twist: 0, lean: .05, bend: .08, hip: [0, .915, 0], feet: { L: { p: [.14, .088, .1], yaw: .2 }, R: { p: [-.14, .088, -.1], yaw: -.35 } }, look: { pitch: .05 } }, hands: { L: hd('L', 1), R: hd('R', -1) } }, wear: o.wear }), new THREE.Matrix4().makeTranslation(x, y, z), o.legs !== false);
 }
-/* rider astride a seat, hands on the bars */
+/* rider astride a seat, hands on the bars, or wherever o.hands puts them; o.legs = 'only' or false splits him at the waist */
 export function rider(b, id, x, y, z, bars, pegs, o = {}) {
   const hd = s => ({ p: [s * bars[0], bars[1], bars[2]], f: [-s * .1, -.25, 1], n: [0, -1, -.25], elbow: [s, -.35, -.3] }), ft = s => ({ p: [s * pegs[0], pegs[1] + .088, pegs[2]], yaw: s * .12, knee: [s * .5, .4, 1] });
-  stamp(b, 'r' + [id, bars, pegs], m => infantry(m, { id, crew: { q: { yaw: 0, twist: 0, lean: o.lean ?? .22, bend: .16, hip: [0, o.seat || 0, o.back || 0], feet: { L: ft(1), R: ft(-1) }, look: { pitch: .06 } }, hands: { L: hd(1), R: hd(-1) } }, wear: o.wear }), new THREE.Matrix4().makeTranslation(x, y, z));
+  stamp(b, 'r' + [id, bars, pegs, o.seat, o.back, o.hands ? 1 : 0], m => infantry(m, { id, crew: { q: { yaw: 0, twist: 0, lean: o.lean ?? .22, bend: .16, hip: [0, o.seat || 0, o.back || 0], feet: { L: ft(1), R: ft(-1) }, look: { pitch: .06 } }, hands: o.hands || { L: hd(1), R: hd(-1) } }, wear: o.wear }), new THREE.Matrix4().makeTranslation(x, y, z), o.legs ?? true);
 }
 /* small figure on a deck or quay: coat and hat colours, a handful of working poses */
 const DO = [

@@ -1,3 +1,4 @@
+import { leafCanvas } from './leaves.js';
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -60,6 +61,19 @@ export class MB {
     }
     this.parts.get(this.cur).push(g); return this;
   }
+  /* new length, beam and height for a finished hull: plates and hull forms stretch, but domes, drums, crew and whatever
+     turns on a mount keep their shape and only move with the deck */
+  refit(kx, ky, kz) {
+    const c = new THREE.Vector3(), d = new THREE.Vector3(), mv = p => [p[0] * kx, p[1] * ky, p[2] * kz];
+    for (const g of this.parts.get('body')) {
+      g.computeBoundingBox(); g.boundingBox.getCenter(c); g.boundingBox.getSize(d);
+      if (g.userData.whole && Math.max(d.x, d.y, d.z) < 1.3) g.translate(c.x * (kx - 1), c.y * (ky - 1), c.z * (kz - 1)); else g.scale(kx, ky, kz);
+    }
+    for (const [n, i] of Object.entries(this.info)) if (n !== 'body' && !(i.parent && i.parent !== 'body')) { const q = mv(i.pivot), dv = q.map((v, k) => v - i.pivot[k]); this.shift(n, dv); if (n === 'turret' && this.meta.muzzle) this.meta.muzzle = this.meta.muzzle.map((v, k) => v + dv[k]); }
+    if (!this.info.turret && this.meta.muzzle) this.meta.muzzle = mv(this.meta.muzzle);
+    return this;
+  }
+  shift(n, dv) { const i = this.info[n]; i.pivot = i.pivot.map((v, k) => v + dv[k]); for (const [m, j] of Object.entries(this.info)) if (j.parent === n) this.shift(m, dv); }
   box(w, h, d, x, y, z, col, o) {
     const aw = Math.abs(w), ah = Math.abs(h), ad = Math.abs(d), mn = Math.min(aw, ah, ad), bv = o && o.bevel != null ? o.bevel : mn >= .1 && Math.max(aw, ah, ad) >= .25 ? Math.min(.16, Math.max(.018, mn * .13)) : 0;
     return bv > 0 && bv < mn * .45 ? this._add(chamferBox(aw, ah, ad, bv), col, x, y, z, 1, 1, 1, o) : this._add(G_BOX, col, x, y, z, w, h, d, o);
@@ -72,13 +86,14 @@ export class MB {
   cyl(r, h, x, y, z, col, o = {}) {
     const rt = o.rt ?? 1, seg = o.seg || 12, k = rt + '_' + seg;
     let g = cylCache.get(k); if (!g) { g = strip(new THREE.CylinderGeometry(.5 * rt, .5, 1, seg)); cylCache.set(k, g); }
-    return this._add(g, col, x, y, z, r * 2, h, r * 2, o);
+    return this._add(g, col, x, y, z, r * 2, h, r * 2, o).whole();
   }
   sph(r, x, y, z, col, o = {}) {
     const k = (o.half ? 'h' : 'f') + (o.seg || 12);
     let g = sphCache.get(k); if (!g) { g = strip(new THREE.SphereGeometry(.5, o.seg || 12, o.half ? 5 : 8, 0, Math.PI * 2, 0, o.half ? HP : Math.PI)); sphCache.set(k, g); }
-    return this._add(g, col, x, y, z, r * 2 * (o.sx || 1), r * 2 * (o.sy || 1), r * 2 * (o.sz || 1), o);
+    return this._add(g, col, x, y, z, r * 2 * (o.sx || 1), r * 2 * (o.sy || 1), r * 2 * (o.sz || 1), o).whole();
   }
+  whole() { this.parts.get(this.cur).at(-1).userData = { whole: 1 }; return this; }
   /* side profile [[z,y]...] extruded across the X axis */
   ext(profile, width, x, y, z, col, o = {}) {
     const b = o.bevel ?? Math.min(.08, width * .1), sh = new THREE.Shape();
@@ -116,7 +131,7 @@ export class MB {
   lathe(profile, x, y, z, col, o = {}) {
     let g = new THREE.LatheGeometry(profile.map(q => new THREE.Vector2(Math.max(q[0], 1e-4), q[1])), o.seg || 16); g.deleteAttribute('uv');
     const ax = o.axis || 'z'; if (ax === 'z') g.rotateX(HP); else if (ax === 'x') g.rotateZ(-HP);
-    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o);
+    return this._add(toCreasedNormals(g, o.crease ?? .6), col, x, y, z, 1, 1, 1, o).whole();
   }
   /* Tapered airfoil between a root and a tip, each { x, y, z, c, t }: z is the leading edge, c the chord (toward -z), t the thickness ratio. */
   wing(root, tip, col, o = {}) {
@@ -142,7 +157,7 @@ export class MB {
     const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: false, curveSegments: 4 }); g.rotateY(-HP); g.translate(width / 2, 0, 0);
     return this._add(toCreasedNormals(strip(g), .5), col, x, 0, 0, 1, 1, 1, o);
   }
-  torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o); }
+  torus(R, r, x, y, z, col, o = {}) { return this._add(strip(new THREE.TorusGeometry(R, r, 6, o.seg || 14)), col, x, y, z, 1, 1, 1, o).whole(); }
   /* mirrored pair across X */
   sym(fn) { fn(1); fn(-1); return this; }
   build() {
@@ -177,29 +192,11 @@ float vn3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fb3(vec3 p){return vn3(p)*.6+vn3(p*2.1+3.)*.28+vn3(p*4.3+7.)*.12;}`;
 
-/* Foliage atlas, 2×2 tiles: broadleaf clump, conifer bough, palm frond, sparse small leaves. Drawn once, near-neutral so vertex colour sets the species tint. */
+/* Foliage atlas (leaves.js), drawn once */
 let _leaf;
 export function leafTex() {
   if (_leaf) return _leaf;
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const g = cv.getContext('2d'); let sd = 7;
-  const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647, shade = (lo = 52) => `hsl(${70 + R() * 45},${14 + R() * 14}%,${lo + R() * (96 - lo)}%)`;
-  const lf = (x, y, a, l, w, lo) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = shade(lo); g.beginPath(); g.moveTo(-l, 0); g.quadraticCurveTo(0, -w, l, 0); g.quadraticCurveTo(0, w, -l, 0); g.fill(); g.strokeStyle = 'rgba(40,50,30,.3)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-l, 0); g.lineTo(l, 0); g.stroke(); g.restore(); };
-  for (let i = 0; i < 330; i++) { const a = R() * 6.283, d = Math.pow(R(), .62) * 104; lf(128 + Math.cos(a) * d, 128 + Math.sin(a) * d * .94, R() * 6.283, 13 + R() * 9, 7 + R() * 4, i < 130 ? 34 : 54); }
-  const twig = (x0, y0, a, L, k) => { const n = Math.floor(L / 3); for (let i = 0; i < n; i++) { const t = i / n, x = x0 + Math.cos(a) * L * t, y = y0 + Math.sin(a) * L * t; for (const s of [-1, 1]) { const na = a + s * (.7 + R() * .35), nl = (8 + R() * 6) * (1 - t * .4) * k; g.strokeStyle = shade(44); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(na) * nl, y + Math.sin(na) * nl); g.stroke(); } } };
-  g.lineWidth = 2.6; g.lineCap = 'round'; twig(262, 128, 0, 236, 1.25);
-  for (let i = 0; i < 10; i++) { const t = .05 + i * .09, L = (1 - t) * 96 + 12; for (const s of [-1, 1]) twig(262 + 236 * t, 128, s * (.6 + R() * .22), L, .95); }
-  for (let i = 0; i < 80; i++) { const t = i / 80, x = 8 + t * 240, L = 112 * Math.sin(Math.PI * (t * .86 + .1)), an = 1.2 - t * .55; for (const s of [-1, 1]) { g.fillStyle = shade(50); g.beginPath(); g.moveTo(x - 2.2, 384); g.lineTo(x + 2.2, 384); g.lineTo(x + Math.cos(an) * L, 384 + s * Math.sin(an) * L); g.fill(); } }
-  g.strokeStyle = 'hsl(80,20%,62%)'; g.lineWidth = 4; g.beginPath(); g.moveTo(4, 384); g.lineTo(250, 384); g.stroke();
-  g.strokeStyle = 'rgb(120,104,84)'; g.lineWidth = 1.6; for (let i = 0; i < 9; i++) { const a = i * .7 + R(); g.beginPath(); g.moveTo(384, 384); g.quadraticCurveTo(384 + Math.cos(a + .4) * 50, 384 + Math.sin(a + .4) * 50, 384 + Math.cos(a) * 104, 384 + Math.sin(a) * 104); g.stroke(); }
-  for (let i = 0; i < 210; i++) { const a = R() * 6.283, d = (.1 + .9 * Math.sqrt(R())) * 106; lf(384 + Math.cos(a) * d, 384 + Math.sin(a) * d, R() * 6.283, 9 + R() * 5, 6 + R() * 3, i < 70 ? 40 : 58); }
-  /* ground clutter tiles: grass tuft, flowering weeds, dry brush, fern */
-  const blade = (x0, y0, x1, y1, w, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(x0 - w, y0); g.quadraticCurveTo(x0 + (x1 - x0) * .15, y0 + (y1 - y0) * .6, x1, y1); g.quadraticCurveTo(x0 + (x1 - x0) * .3, y0 + (y1 - y0) * .5, x0 + w, y0); g.fill(); };
-  for (let i = 0; i < 46; i++) { const x = 640 + (R() - .5) * 90; blade(x, 254, x + (R() - .5) * 150, 254 - 90 - R() * 150, 3.5 + R() * 2.5, shade(i < 16 ? 36 : 54)); }
-  for (let i = 0; i < 30; i++) { const x = 896 + (R() - .5) * 80, tx = x + (R() - .5) * 150, ty = 254 - 80 - R() * 150; blade(x, 254, tx, ty, 2.2 + R() * 1.5, shade(48)); if (i % 2) { g.fillStyle = i % 4 === 1 ? 'hsl(52,80%,78%)' : 'hsl(0,0%,96%)'; g.beginPath(); g.arc(tx, ty, 5 + R() * 4, 0, 6.3); g.fill(); } else lf(tx, ty, R() * 6.3, 10, 5, 56); }
-  g.lineCap = 'round'; const bush = (x, y, a, L, w, d) => { const x1 = x + Math.cos(a) * L, y1 = y + Math.sin(a) * L; g.strokeStyle = `hsl(${40 + R() * 25},${12 + R() * 10}%,${58 + R() * 30}%)`; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke(); if (d > 0) { const n = 2 + (R() > .5 ? 1 : 0); for (let i = 0; i < n; i++) bush(x1, y1, a + (R() - .5) * 1.5, L * (.55 + R() * .25), Math.max(1.4, w * .65), d - 1); } else if (R() > .4) lf(x1, y1, R() * 6.3, 7, 4, 60); };
-  for (let i = 0; i < 7; i++) bush(640 + (R() - .5) * 30, 510, -HP + (i - 3) * .3 + (R() - .5) * .2, 62 + R() * 26, 4.5, 3);
-  for (let i = 0; i < 9; i++) { const a = -HP + (i - 4) * .33, L = 170 + R() * 60, n = 26; for (let j = 2; j < n; j++) { const t = j / n, bx = 896 + Math.cos(a) * L * t * (1 - t * .12), by = 510 + Math.sin(a) * L * t + t * t * 40 * Math.abs(Math.cos(a)), ll = 34 * Math.sin(Math.PI * (t * .9 + .08)); for (const sdn of [-1, 1]) { const na = a + sdn * 1.25; g.fillStyle = shade(46); g.beginPath(); g.moveTo(bx - 2.5, by); g.lineTo(bx + 2.5, by); g.lineTo(bx + Math.cos(na) * ll, by + Math.sin(na) * ll); g.fill(); } } }
-  _leaf = new THREE.CanvasTexture(cv); _leaf.colorSpace = THREE.SRGBColorSpace; _leaf.anisotropy = 4; _leaf.needsUpdate = true; return _leaf;
+  _leaf = new THREE.CanvasTexture(leafCanvas()); _leaf.colorSpace = THREE.SRGBColorSpace; _leaf.anisotropy = 4; _leaf.needsUpdate = true; return _leaf;
 }
 /* shadow-pass material that cuts leaf cards out the same way */
 export function leafDepthMat() {
@@ -214,12 +211,22 @@ export function leafDepthMat() {
 
 export const fowU = { fowTex: { value: null }, uFowS: { value: 1 / 512 }, uTime: { value: 0 } };
 
+/* faction paint patterns: uCamoS carries the pattern number in its tens */
+const CAMO = `
+vec3 camoAt(vec3 o){float pat=floor(uCamoS/10.),k=uCamoS-pat*10.;
+if(pat<.5)return mix(uA,mix(uB,uC,smoothstep(.55,.7,fb3(o*k*1.6+31.))),.5*smoothstep(.42,.6,fb3(o*k+11.)));
+if(pat<1.5){vec3 q=floor(o*13.+.013)/13.;float a=fb3(q*k*4.7+7.),b=fb3(q*k*5.1+67.);vec3 c=mix(uA,uB,step(.505,a));return mix(c,uC,step(.575,b));}
+if(pat<2.5){float w=fb3(o*.5+5.)*3.2,b=sin(o.z*1.55+o.x*.75+o.y*.9+w*2.);return mix(uA,uB,smoothstep(.12,.2,b));}
+if(pat<3.5){float a=fb3(o*vec3(1.3,1.5,.8)*k+80.),b=fb3(o*vec3(1.1,1.4,.75)*k+77.);vec3 c=mix(uA,uC,smoothstep(.55,.565,b));return mix(c,uB,smoothstep(.535,.55,a));}
+if(pat<4.5){float a=fb3(o*k*1.3+11.);vec3 c=mix(uA,uB,smoothstep(.47,.5,a));return mix(c,uC,smoothstep(.57,.6,fb3(o*k*2.4+31.)));}
+vec3 q=floor(o*vec3(1.1,1.7,.8)+.31);float a=h31(q+3.);vec3 c=a<.45?uA:a<.72?uB:uC;return mix(c,uB,.75*smoothstep(.55,.72,fb3(o*2.6+9.)));}
+`;
 /* One PBR material for every model: vertex colours carry albedo, aMat carries team / camo / metal / emissive masks. */
-export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5, tri = null } = {}) {
+export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xffffff, camoS = .55, pat = 0, tint = 0xffffff, wind = false, build = false, side = THREE.FrontSide, dust = 0x8a7a62, dusty = .5, tri = null } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .1, side });
   const u = m.userData.u = {
     uA: { value: new THREE.Color(paint[0]) }, uB: { value: new THREE.Color(paint[1]) }, uC: { value: new THREE.Color(paint[2]) }, uTeam: { value: new THREE.Color(team) },
-    uCamoS: { value: camoS }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
+    uCamoS: { value: camoS + pat * 10 }, uTint: { value: new THREE.Color(tint) }, uBuild: { value: 1e4 }, uFlash: { value: 0 }, uDust: { value: new THREE.Color(dust) }, uDusty: { value: wind ? 0 : dusty },
   };
   if (wind) u.tLeaf = { value: leafTex() }; else { const sm = surfMaps(); Object.assign(u, { tSkin: { value: skinTex() }, tSurfA: { value: sm.a }, tSurfN: { value: sm.n }, uSurfS: { value: SURF_SCALE } }); }
   /* tri: photo texture projected along the three object axes, { a, n, mean, on, scale, amt } */
@@ -230,6 +237,7 @@ export function makeMat({ paint = [0x808080, 0x606060, 0x404040], team = 0xfffff
       .replace('#include <common>', '#include <common>\nattribute vec4 aMat;attribute float aRough;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;uniform float uFowS;uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vMat=aMat;vRough=aRough;vObj=position;vON=normal;vSk=uv;vSf=uv.x<-.5?uv.y:-1.;
+${wind ? '' : `if(uv.x>.5&&uv.y<(uv.x>.75?.25:.08)&&aMat.z<.05){float bk=step(.745,aRough),fw=(aRough-.5-bk*.25)*9.,ft=fract(uv.x*8.),fa=6.*ft-uTime*(3.6+1.6/(fw+.3)),fb=10.*ft-uTime*7.9;transformed+=normal*(1.-2.*bk)*fw*.07*ft*(sin(fa)+.35*sin(fb));}`}
 ${wind ? 'float sw=aMat.w*(sin(uTime*1.7+position.x*3.+instanceMatrix[3].x*.7)+sin(uTime*2.3+instanceMatrix[3].z*.9)*.6);transformed.x+=sw*.12;transformed.z+=sw*.08;' : ''}
 vec4 fwp=vec4(transformed,1.0);
 #ifdef USE_INSTANCING
@@ -237,11 +245,10 @@ fwp=instanceMatrix*fwp;
 #endif
 fwp=modelMatrix*fwp;vFow=fwp.xz*uFowS+0.5;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;float gWr,gDu,gTm=0.,gSr=.5;vec3 gTn=vec3(0.);' + (wind ? 'uniform sampler2D tLeaf;' : `uniform sampler2D tSkin;uniform mediump sampler2DArray tSurfA,tSurfN;uniform float uSurfS[${SURF_SCALE.length}];uniform mat3 normalMatrix;`) + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;' : '') + NOISE)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;float gWr,gDu,gTm=0.,gSr=.5;vec3 gTn=vec3(0.);' + (wind ? 'uniform sampler2D tLeaf;' : `uniform sampler2D tSkin;uniform mediump sampler2DArray tSurfA,tSurfN;uniform float uSurfS[${SURF_SCALE.length}];uniform mat3 normalMatrix;`) + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;' : '') + NOISE + CAMO)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${build ? 'if(vObj.y>uBuild)discard;' : ''}
-float cn=fb3(vObj*uCamoS+11.);
-vec3 camo=mix(uA,uB,smoothstep(.44,.5,cn));camo=mix(camo,uC,smoothstep(.6,.66,fb3(vObj*uCamoS*1.6+31.)));
+vec3 camo=camoAt(vObj);
 vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
 vec3 skc=vec3(1.);
 ${wind ? '' : 'if(vSk.x>-.5){vec4 s4=texture2D(tSkin,vSk);if(s4.g-max(s4.r,s4.b)>.3)discard;float tk=clamp(min(s4.r,s4.b)-s4.g,0.,1.);skc=mix(max((s4.rgb-tk*vec3(1.,0.,1.))/max(1.-tk,.05),0.),uTeam*1.15,tk);}'}
@@ -274,7 +281,7 @@ normal=normalize(abs(det)*normal-gr*.012*(1.-vMat.z*.6)*step(vMat.w,.01)*smooths
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*${wind ? '0.' : 'vMat.w'}*3.5+vec3(1.,.85,.6)*uFlash;`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb=min(gl_FragColor.rgb,vec3(30.))*mix(.12,1.,texture2D(fowTex,vFow).r);');
   };
-  m.customProgramCacheKey = () => 'fl5' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
+  m.customProgramCacheKey = () => 'fl6' + (wind ? 'w' : '') + (build ? 'b' : '') + (tri ? 't' : '') + side;
   return m;
 }
 

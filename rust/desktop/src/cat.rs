@@ -5,6 +5,25 @@ use eframe::egui::Color32;
 use faultline_core::{Entity, EntityKind, Faction, Game, GameCatalog};
 use serde_json::Value;
 
+/// The machines only general `id` commands, best known first. One with a force
+/// of his own shows the four he fields most.
+pub fn only(id: &str) -> Vec<&'static Value> {
+    let listed: Vec<_> = general(id).into_iter().flat_map(|g| g["only"].as_array()).flatten().filter_map(|v| cat().unit(v.as_str()?)).collect();
+    if !listed.is_empty() {
+        return listed;
+    }
+    let mut own: Vec<(f64, &Value)> = cat().raw()["forces"][id]["armyW"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(u, w)| Some((w.as_f64()?, cat().unit(u)?)))
+        .filter(|(_, u)| s(u, "gen") == id && u["w"].is_object())
+        .collect();
+    own.sort_by(|a, b| b.0.total_cmp(&a.0));
+    own.truncate(4);
+    own.into_iter().map(|o| o.1).collect()
+}
+
 pub fn cat() -> &'static GameCatalog {
     GameCatalog::embedded()
 }

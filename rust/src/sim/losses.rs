@@ -315,6 +315,7 @@ impl Game {
                 if w <= 0.0
                     || (!smart && (!has(&ud["w"]) || has(&ud["auton"]) || has(&ud["sup"])))
                     || (smart && used + ud["bw"].as_i64().unwrap_or(0) as i32 > cap)
+                    || !self.may_field(owner, ud)
                     || !self.requirements_met(owner, ud.get("req"))
                     || credits < cost + 400
                 {

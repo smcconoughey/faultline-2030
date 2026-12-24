@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { flagAt, paintFlags } from './flagart.js';
 
 /* Painted atlas for people. Each kit owns a 512×512 block of tiling materials: uniform cloth, trousers, webbing, helmet cover
    and a screen. Two shared blocks hold faces (multiplied by the skin colour) and civilian cloth (multiplied by the dye).
@@ -12,20 +13,23 @@ const REG = { cloth: [0, 0, 352, 352], legs: [0, 352, 352, 160], web: [352, 0, 1
 FACES.forEach((n, i) => { REG[n] = [(i & 3) * FW, (i >> 2) * FH, FW, FH]; });
 export const uvOf = (kit, reg, u, v) => { const o = ORG(Math.max(0, KITS.indexOf(kit))), r = REG[reg]; return [(o[0] + r[0] + 2 + Math.min(1, Math.max(0, u)) * (r[2] - 4)) / SW, 1 - (o[1] + r[1] + 2 + (1 - Math.min(1, Math.max(0, v))) * (r[3] - 4)) / SZ]; };
 
+/* u along the fly, v up from the foot of the flag */
+export const flagUV = (n, u, v) => { const o = flagAt(n); return [(o[0] + 2 + u * 252) / SW, 1 - (o[1] + 2 + (1 - v) * 124) / SZ]; };
+
 /* pat: multi = brushed multi-terrain, digi = pixel, flora = Russian pixel flora, leaf = leaf print, plain */
 const LOOK = {
-  ranger: { pat: 'multi', base: '#b09f78', camo: ['#8b7a55', '#7f8560', '#cbbd97', '#5d4e38', '#e0d6b8'], web: '#8f7f5a' },
-  conscript: { pat: 'digi', base: '#75805a', camo: ['#4b5a3a', '#93976c', '#2f3a28', '#6b5a40'], web: '#4f5a3e' },
+  ranger: { pat: 'multi', base: '#b9a67c', camo: ['#9c8a62', '#83845c', '#cfc19a', '#6b5840', '#ded3b4'], web: '#9a875c' },
+  conscript: { pat: 'digi', base: '#76795c', camo: ['#56633f', '#a9a588', '#3f4630', '#6a4a37'], web: '#5a5f46' },
   militia: { pat: 'plain', base: '#a08c66', camo: ['#94805a', '#ad9a74'], web: '#5e472f', legs: '#544c40' },
   worker: { pat: 'plain', base: '#55657a', camo: ['#4c5b70', '#5f7086'], web: '#e07a1a', legs: '#4a4a48' },
-  engineer: { pat: 'multi', base: '#a69670', camo: ['#857750', '#7a805a', '#c4b78f', '#5a4c36', '#d8cdae'], web: '#6d6f4c' },
-  hacker: { pat: 'digi', base: '#7c8a70', camo: ['#53644e', '#a0aa8c', '#38453a', '#66775e'], web: '#3e4838' },
-  tommy: { pat: 'multi', base: '#a59a72', camo: ['#6f6a48', '#5d6640', '#c6ba90', '#4a3f2e', '#8a8458'], web: '#867b57' },
-  sas: { pat: 'multi', base: '#948e6c', camo: ['#6e6848', '#565c3e', '#b0a680', '#463c2c', '#7c7a54'], web: '#5f5d43' },
-  ratnik: { pat: 'flora', base: '#707a55', camo: ['#40502f', '#8f9168', '#2a3322', '#5c5038'], web: '#4f5a3c' },
-  spetsnaz: { pat: 'plain', base: '#686247', camo: ['#5e5940', '#736d50'], web: '#3e402e', legs: '#5a553c' },
-  kpa: { pat: 'plain', base: '#6d6a42', camo: ['#64613c', '#77744a'], web: '#5c5030' },
-  stormcorps: { pat: 'leaf', base: '#7a7450', camo: ['#46542f', '#968656', '#2f3722', '#5e4c32'], web: '#4c4830' },
+  engineer: { pat: 'multi', base: '#b9a67c', camo: ['#9c8a62', '#83845c', '#cfc19a', '#6b5840', '#ded3b4'], web: '#8d7a50' },
+  hacker: { pat: 'digi', base: '#76795c', camo: ['#56633f', '#a9a588', '#3f4630', '#6a4a37'], web: '#4c5140' },
+  tommy: { pat: 'multi', base: '#8f8a62', camo: ['#57603a', '#5f4c36', '#b3a67c', '#38331f', '#c6bb92'], web: '#797058' },
+  sas: { pat: 'multi', base: '#857f5a', camo: ['#525a38', '#594833', '#a89c74', '#34301e', '#b9ae86'], web: '#4b4a36' },
+  ratnik: { pat: 'flora', base: '#616a40', camo: ['#434a2a', '#828b58', '#2c3020', '#574632'], web: '#4a4d34' },
+  spetsnaz: { pat: 'plain', base: '#857647', camo: ['#7a6b3f', '#918251'], web: '#292b25', legs: '#6f6340' },
+  kpa: { pat: 'plain', base: '#6f6040', camo: ['#645636', '#7a6b48'], web: '#4f4326' },
+  stormcorps: { pat: 'leaf', base: '#5c6440', camo: ['#2a3020', '#7d7a52', '#1c1e17', '#574631'], web: '#6f6d66' },
   saboteur: { pat: 'plain', base: '#33363d', camo: ['#2c2f35', '#3b3f47'], web: '#7d6e4a', legs: '#4a4238' },
 };
 
@@ -94,6 +98,7 @@ function paint(cv) {
   region(REG.hair, (w, h) => { g.fillStyle = '#b8b4b0'; g.fillRect(0, 0, w, h); for (let i = 0; i < 520; i++) { const x = R() * w, y = R() * h; line([[x, y], [x + rr(-5, 5), y + rr(22, 60)]], i & 1 ? 'rgba(255,255,255,.3)' : 'rgba(0,0,0,.26)', rr(.8, 2)); } });
   region(REG.stripe, (w, h) => { g.fillStyle = '#e2e0dc'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 14) { g.fillStyle = 'rgba(30,40,80,.32)'; g.fillRect(x, 0, 4, h); } worn(w, h, .7); });
   g.restore();
+  paintFlags(g);
   /* thread grain on the cloth, coarse steps so the sheet still packs well */
   const im = g.getImageData(0, 0, SW, SZ), d = im.data, fx = ORG(13);
   for (let y = 0; y < SZ; y++) for (let x = 0; x < SW; x++) { if (y >= fx[1] && x >= fx[0] && x < fx[0] + 512) continue; const i = (y * SW + x) * 4, n = [.94, 1, 1.05][R() * 3 | 0]; d[i] *= n; d[i + 1] *= n; d[i + 2] *= n; }

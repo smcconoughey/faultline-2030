@@ -6,6 +6,7 @@ use crate::theme::{self, font, hex, hexa, txt, W};
 use crate::{art::Art, career, cat, keys, saves, App, Match, Overlay, Screen};
 use eframe::egui::{self, pos2, text::LayoutJob, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use faultline_core::{Faction, Game, LanClient, LanHost};
+use serde_json::Value;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -532,6 +533,7 @@ fn combo<T: Clone + PartialEq>(ui: &mut egui::Ui, r: Rect, id: impl std::hash::H
     egui::ComboBox::from_id_salt(id)
         .selected_text(egui::RichText::new(cur).size(theme::readable(13.0)))
         .width(r.width() - 8.0)
+        .truncate()
         .show_ui(&mut child, |ui| {
             for (v, label) in opts {
                 if ui.selectable_label(*v == *value, egui::RichText::new(label).size(theme::readable(13.0))).clicked() {
@@ -860,6 +862,14 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                                 .as_array()
                                 .map(|a| a.iter().filter_map(|v| v.as_str()).map(|id| cat::power(id).map_or(id, |p| cat::s(p, "name"))).collect())
                                 .unwrap_or_default();
+                            let own = cat::only(you.general.as_deref().unwrap_or(""));
+                            if let Some((u, rest)) = own.split_first() {
+                                let mut line = format!(" Only here: {}, {}", cat::s(u, "name"), cat::s(u, "cls").to_lowercase());
+                                for (i, u) in rest.iter().enumerate() {
+                                    line += &format!("{} {}", if i == 0 { "; also" } else { " and" }, cat::s(u, "name"));
+                                }
+                                job.append(&format!("{line}."), 0.0, fmt(theme::GOLD, W::Bold));
+                            }
                             job.append(&format!(" {} Powers: {}.", cat::s(g, "desc"), pw.join(", ")), 0.0, fmt(theme::DIM, W::Regular));
                         }
                         None => job.append("\nGeneral: random.", 0.0, fmt(theme::DIM, W::Regular)),
@@ -897,6 +907,12 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     let by = oy + 17.0 + 30.0 + 16.0;
     let start = Rect::from_min_size(pos2(tl, by), Vec2::new(220.0, 48.0));
     let back = Rect::from_min_size(pos2(tl + 232.0, by), Vec2::new(220.0, 48.0));
+    let below = Rect::from_min_max(pos2(tl, by + 48.0 + 18.0), pos2(inner.right(), inner.bottom()));
+    if let Some(you) = s.slots.iter_mut().find(|o| o.kind == SlotKind::You) {
+        if let Some(f) = you.faction {
+            general_cards(ui, p, &mut app.art, below, f, &mut you.general);
+        }
+    }
     if lan {
         if theme::big_button(ui, start, "Open game", true) {
             s.error = None;
@@ -927,6 +943,73 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
     }
     if theme::big_button(ui, back, "Back", false) {
         app.screen = Screen::Menu;
+    }
+}
+
+/// Your nation's generals side by side, with pictures of the machines only
+/// they command. A click picks one. Shrinks with the room left on the page.
+fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect, f: Faction, pick: &mut Option<String>) {
+    let ctx = ui.ctx().clone();
+    let gens = Game::generals_of(f);
+    if gens.is_empty() || area.height() < 118.0 {
+        return;
+    }
+    let gap = 12.0;
+    let w = (area.width() - gap * (gens.len() as f32 - 1.0)) / gens.len() as f32;
+    let line = |t: &str, wt: W, size: f32, c: Color32, w: f32| theme::fit_line(txt(t, font(wt, size), c), w, &ctx);
+    let perk = |id: &str| {
+        let desc = cat::general(id).map_or("", |g| cat::s(g, "desc"));
+        let mut job = LayoutJob::simple(desc.to_owned(), font(W::Regular, 12.0), theme::DIM, w - 20.0);
+        job.wrap.max_rows = 3;
+        ctx.fonts_mut(|f| f.layout_job(job))
+    };
+    let tall = gens.iter().map(|id| perk(id).size().y).fold(0.0, f32::max);
+    for (i, id) in gens.iter().enumerate() {
+        let Some(g) = cat::general(id) else { continue };
+        let own = cat::only(id);
+        let x = area.left() + i as f32 * (w + gap);
+        // What fits: the signature machine always, then the others, then the perk.
+        let (more, room) = (own.len() > 1, area.height() - 34.0);
+        let small = if more && room > 190.0 { 84.0 } else { 0.0 };
+        let text = if room - small > 110.0 + tall + 16.0 { tall + 16.0 } else { 0.0 };
+        let big = (room - small - text).min(w * 0.62);
+        let r = Rect::from_min_size(pos2(x, area.top()), Vec2::new(w, 34.0 + big + small + text));
+        let resp = ui.interact(r, ui.scope_id().with(("general", id)), Sense::click());
+        let on = pick.as_deref() == Some(id.as_str());
+        p.rect_filled(r, 0.0, if on { hex(0x1e2c3a) } else { theme::PAN });
+        line(cat::s(g, "title"), W::Bold, 14.0, if on { theme::GOLD } else { theme::TX }, w - 20.0).paint(p, pos2(x + 10.0, r.top() + 17.0), Align2::LEFT_CENTER);
+        let mut shot = |u: &Value, at: Rect, size: f32| {
+            if let Some(t) = art.any(&ctx, cat::s(u, "id")) {
+                theme::cover(p, at, 0.0, &t, if on || resp.hovered() { Color32::WHITE } else { hex(0xc8c8c8) });
+            }
+            let foot = Rect::from_min_max(pos2(at.left(), at.bottom() - size * 2.0), at.max);
+            theme::vgrad(p, foot, 0.0, &[(0.0, hexa(0x070b1000)), (0.6, hexa(0x070b10d0)), (1.0, hexa(0x070b10f0))]);
+            let name = line(cat::s(u, "name"), W::Bold, size, theme::TX, at.width() - 12.0).paint(p, pos2(at.left() + 7.0, at.bottom() - 5.0), Align2::LEFT_BOTTOM);
+            let left = at.right() - name.right() - 16.0;
+            let cls = txt(cat::s(u, "cls"), font(W::Regular, size - 2.0), theme::DIM);
+            if left > cls.size(&ctx).x {
+                cls.paint(p, pos2(name.right() + 8.0, at.bottom() - 6.0), Align2::LEFT_BOTTOM);
+            }
+        };
+        let mut y = r.top() + 34.0;
+        if let Some((sig, rest)) = own.split_first() {
+            shot(sig, Rect::from_min_size(pos2(x + 1.0, y), Vec2::new(w - 2.0, big)), 14.0);
+            y += big;
+            if small > 0.0 {
+                let sw = (w - 2.0 - (rest.len() as f32 - 1.0) * 2.0) / rest.len() as f32;
+                for (k, u) in rest.iter().enumerate() {
+                    shot(u, Rect::from_min_size(pos2(x + 1.0 + k as f32 * (sw + 2.0), y + 2.0), Vec2::new(sw, small - 2.0)), 12.0);
+                }
+                y += small;
+            }
+        }
+        if text > 0.0 {
+            p.galley(pos2(x + 10.0, y + 8.0), perk(id), theme::DIM);
+        }
+        theme::ring(p, r, 0.0, if on { 2.0 } else { 1.0 }, if on { theme::GOLD } else if resp.hovered() { theme::ACC } else { theme::LINE });
+        if resp.clicked() {
+            *pick = Some(id.clone());
+        }
     }
 }
 

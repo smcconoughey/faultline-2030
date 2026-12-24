@@ -37,8 +37,8 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 ## The game
 
 - **Six nations**, each a different answer to the same sentence, with three generals, its own units, powers, doctrine and rules.
-  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
-  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
+  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, ground units shoot 5% farther, units cost 8% less than list price, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
+  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, vehicles and infantry are cheaper and train 15% faster, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
   - *Ashfall Front* (Jabhat al-Ramad), a militia, drone and missile network dug into the Sabkha Rift, a fictional oil coast where the 2027 refinery fires never went out. **Be everywhere. You win by being everywhere.** No power grid to bomb, tunnels under every town, cheap fighters, Shaheds and FPV drones, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
   - *United Kingdom*, UK Strike Group Talisman. **Lose nothing. Every loss is a decision.** Every soldier, vehicle and aircraft arrives a Veteran with 5% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
   - *Russia*, the 9th Expeditionary Corps. **Fires. You win by fires.** Drones find, guns that fire 15% faster strike, cheaper assault infantry take what is left; T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
@@ -133,11 +133,11 @@ Rust-only content lives beside the catalog and is merged when it loads: `rust/da
 
 ```sh
 cd rust
-cargo test --locked                                       # simulation, bots, LAN, every system
+cargo test --locked                                       # multiplayer sync, saves, replays, maps, networking, core match flow
 cargo check --locked --manifest-path desktop/Cargo.toml   # desktop client compiles
 ```
 
-CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
+Tests cover what breaks a match, not prices, damage or unit perks: those change with every balance pass. CI (`.github/workflows/rust.yml`) runs both when a pull request carries the `run-tests` label, or by hand. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 

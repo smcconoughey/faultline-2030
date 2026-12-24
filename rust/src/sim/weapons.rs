@@ -415,7 +415,7 @@ impl Game {
                     let same = self.players[t.owner].team == team;
                     let fits = match key {
                         "fort" => t.spec.class == UnitClass::Infantry,
-                        "aura" => t.owner == e.owner,
+                        "aura" => t.owner == e.owner && (d["auraAir"].is_null() || airborne(t)),
                         "cloak" => !airborne(t),
                         "spoof" => unit_def(t)
                             .is_some_and(|td| td["auton"].is_array() || json_truthy(&td["auto"])),

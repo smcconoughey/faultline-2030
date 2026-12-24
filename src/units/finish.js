@@ -8,7 +8,7 @@ import { HP, PI } from '../util.js';
 import { add, sub, dot, cross, unit, len, mesh, put, lin, leave, wrap } from './figure.js';
 
 /* surface numbers past the painted sheets of surfaces.js */
-export const FIN = { satin: 11, carbon: 12, gloss: 13, solar: 14, clad: 15, grille: 16, soft: 17, matt: 18 };
+export const FIN = { satin: 12, carbon: 13, gloss: 14, solar: 15, clad: 16, grille: 17, soft: 18, matt: 19 };
 /* [hex, team, camo, metal, emissive, rough, finish] */
 export const satin = (hex, rough = .34, metal = 1) => [hex, 0, 0, metal, 0, rough, FIN.satin];
 export const carbon = (hex = 0x1c1e20, rough = .42) => [hex, 0, 0, .25, 0, rough, FIN.carbon];

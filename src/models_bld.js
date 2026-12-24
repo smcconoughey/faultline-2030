@@ -1,7 +1,15 @@
 import { gunner as crewGunner, rider as crewRider } from './units/people.js';
 import { MB, S as K, surf } from './kit.js';
+import { staff, nation, decal, cloth } from './units/flags.js';
 import { F, CS } from './data.js';
 import { HP, PI, TAU } from './util.js';
+import { UK } from './buildings/uk.js';
+import { US } from './buildings/us.js';
+import { FIELD } from './buildings/field.js';
+import { RUSSIA } from './buildings/russia.js';
+import { KOREA } from './buildings/korea.js';
+import { CHINA } from './buildings/china.js';
+import { ASHFALL } from './buildings/ashfall.js';
 
 const CONC = 0x9a9890, CONC2 = 0x7f7d76, ASPH = 0x3c3d40, RUST = 0x7a4a30, TIN = 0x8f989c, MUD = 0xb89c6e, MUD2 = 0xa0855c, TARP = 0x4f7386, SAND = 0xb9a67c, CRATE = 0x8f7038, RED = 0xa83226, YEL = 0xd9c040, WHT = 0xe8e2c0;
 const TANW = 0xb9a682, TAND = 0x978660, FAB = 0xa69a78, HES = 0xa89c80, DIRT = 0x86704e, ROOF = 0x56564f, OLV = 0x4d5a44, MCON = 0x8d9186, MCON2 = 0x6f756a, BRICK = 0x84503c, MROOF = 0x4c5a4a, CIND = 0x9b968c, WOOD = 0x6a5038, BAG = 0xa8946c, BAG2 = 0x97835c, GALV = 0x8d9296;
@@ -145,8 +153,7 @@ function pallet(b, col = TAND, h = .9) { b.box(1.1, .12, 1.1, 0, .06, 0, WOOD); 
 function drum(b, x, z, col = 0x3a5a7a, y = 0) { b.cyl(.29, .88, x, y + .44, z, col, { seg: 10, metal: .5, rough: .55 }); for (const k of [.3, .6]) b.cyl(.3, .04, x, y + k, z, col, { seg: 10, metal: .5 }); b.cyl(.26, .02, x, y + .885, z, 'm', { seg: 10 }); }
 function tires(b, n = 3, r = .34) { for (let i = 0; i < n; i++) b.torus(r, r * .44, (i % 2) * .06, r * .44 + i * r * .86, ((i * 7) % 3 - 1) * .04, 'k', { rx: HP, seg: 10, rough: .95 }); }
 function flag(b, h = 4.5, w = 1.4) {
-  b.box(.34, .16, .34, 0, .08, 0, CONC2); b.cyl(.04, h, 0, h / 2, 0, 's', { seg: 5 }); b.sph(.07, 0, h + .04, 0, 's', { seg: 6 });
-  const st = []; for (let i = 0; i <= 4; i++) { const z = Math.sin(i * 1.6) * .07; st.push({ at: .05 + i * w / 4, pts: [[z - .015, -.44], [z + .015, -.44], [z + .015, .42 - i * .012], [z - .015, .42 - i * .012]] }); } b.loft(st, 0, h - .5, 0, 't', { axis: 'x', crease: 1.3, rough: .8 });
+  const H = h * 1.15; b.box(.38, .16, .38, 0, .08, 0, CONC2); staff(b, b.fac && nation(b.fac), 0, 0, 0, H, w * 1.7, { r: .05, seg: 7, ball: 1, col: 's', dir: HP });
 }
 function light(b, h = 3.8, n = 2, ry = 0) { b.cyl(.05, h, 0, h / 2, 0, 'm', { seg: 5 }); b.box(.3, .2, .3, 0, .1, 0, CONC2); b.at(0, h, 0, ry, () => { b.box(n * .34, .05, .05, 0, 0, 0, 'm'); for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * .34; b.box(.26, .14, .2, x, -.02, .12, 'd', { rx: .6 }); b.box(.2, .02, .14, x, -.085, .17, lamp(0xfff0c8), { rx: .6 }); } }); }
 /* draped sheet: hf(u, v) gives the height over u, v in -1..1 */
@@ -1228,7 +1235,7 @@ function gas(b) {
   rod(b, [-4.8, G + 1.3, 2.85], [1.6, G + 1.3, 2.85], .1, GZY, 8);
   /* control building, flag */
   P(b, 3.6, 2.6, 0, () => { block(b, 2.2, 2.0, 2.2, 0, 0, 0, 0xe4e2da, { par: .2, parCol: GZB, roof: 0x55585a }); b.box(2.24, .26, 2.24, 0, 1.6, 0, GZB); b.at(0, 0, 1.1, 0, () => { wins(b, 1.8, 3, 1.05, { h: .55, w: .4, lit: 2 }); b.at(.7, 0, .01, 0, () => mdoor(b, .5, 1.0, 0x4a5a6a)); }); b.at(1.1, 0, 0, HP, () => wins(b, 1.6, 2, 1.05, { h: .55, w: .45 })); b.at(-.4, 2.2, -.4, 0, () => ac(b, .7)); b.cyl(.02, 1.4, .7, 2.9, .5, 'k', { seg: 3 }); });
-  P(b, 4.55, 4.4, 0, () => flag(b, 4.0, 1.2));
+  P(b, 3.1, 4.6, 0, () => flag(b, 4.0, 1.1));
   /* pig receiver: a fat barrel with a quick-opening closure on a skid */
   P(b, .4, 4.35, 0, () => { b.box(2.6, .12, .7, 0, .06, 0, CONC2); rod(b, [-1.4, .55, 0], [.6, .55, 0], .2, GZY, 10); b.cyl(.3, .7, .9, .55, 0, GZY, { rz: HP, seg: 12, metal: .4 }); b.cyl(.36, .12, 1.28, .55, 0, GZY2, { rz: HP, seg: 12 }); b.torus(.2, .03, 1.37, .55, 0, RED, { ry: HP, seg: 10 }); for (const x of [-.8, .2, .9]) b.box(.12, .45, .3, x, .26, 0, 'm'); b.at(-.4, .75, 0, 0, () => valve(b, .12)); });
   /* flare: white-red striped vent stack, guyed */
@@ -1301,7 +1308,7 @@ function pit(b) {
   /* red slogan board on the bank */
   P(b, -1.6, -3.8, 0, () => { for (const x of [-1.2, 0, 1.2]) b.box(.08, 1.1, .08, x, 2.6 + .55, 0, 'm'); b.box(3.0, .7, .06, 0, 3.55, .04, RED); for (let i = 0; i < 7; i++) b.box(.26, .3, .02, -1.08 + i * .36, 3.55, .08, WHT); });
   P(b, 4.5, .9, -HP, () => light(b, 3.6)); P(b, -4.6, 1.2, HP, () => light(b, 3.4));
-  P(b, 4.45, 4.5, 0, () => flag(b, 3.4, 1.0));
+  P(b, 3.15, 4.6, 0, () => flag(b, 3.8, 1.05));
   b.meta.h = 7;
 }
 
@@ -1381,17 +1388,32 @@ const ROLE = {
   power2(b, S, f) { (f === 'meridian' ? reactorM : reactorC)(b); },
 };
 
+/* each side's own buildings, keyed by role (or mdl): (b, S, faction) => {}. Whatever is missing falls back to ROLE. */
+const OWN = {
+  uk: UK,
+  coalition: US,
+  russia: RUSSIA,
+  korea: KOREA,
+  meridian: CHINA,
+  ashfall: ASHFALL,
+};
+/* the toolbox, for the files in buildings/ (use these inside functions only: the import is circular) */
+export {
+  BB, G, P, T, GL, LIT, WARM, CAMO, lamp, CONC, CONC2, ASPH, RUST, TIN, MUD, MUD2, TARP, SAND, CRATE, RED, YEL, WHT, TANW, TAND, FAB, HES, DIRT, ROOF, OLV, MCON, MCON2, BRICK, MROOF, CIND, WOOD, BAG, BAG2, GALV, ORG, GRAV, PADC, OD, EARTH, EARTH2, HT,
+  rod, bar, rb, arc, corr, hall, onRoof, vault, vpanel, shell, spanel, block, wins, mdoor, roll, ac, vent, ladder, stairs, rail, lattice, guys, whip, comms, radome, dish, panel, tank, htank, genset, gensetS, tyre, wheels, hesco, bag, bagWall, bagRing, twall, jersey,
+  container, crates, pallet, drum, tires, flag, light, sheet, net, scrap, heap, forklift, bowser, trolley, star, cfence, ctower, chimney, stack, xfmr, coil, lean, fbPit, crewman, crewGunner, crewRider,
+};
+
 /* roles that stand on bare ground: no base slab */
 const NOSLAB = ['derrick', 'tunnel', 'ied', 'decoy', 'civ', 'traps', 'mine', 'sandbag', 'wire', 'mgnest'];
 const cache = new Map();
 export function bldModel(def) {
   let m = cache.get(def.id); if (m) return m;
   const f = def.f ? F[def.f] : { dark: 0x2e3236 }, b = new BB(f.dark, 2.4), S = def.size * CS; b.fac = def.f;
-  if (!NOSLAB.includes(def.role)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC, { rough: .95 });
+  const role = def.mdl || def.role, own = (OWN[def.f] || {})[role] || FIELD[role], slab = (OWN[def.f] || {}).slab;
+  if (!NOSLAB.includes(def.role) && slab !== false && !(own && own.bare)) b.box(S * .98, 2.2, S * .98, 0, -1.0, 0, slab ?? (def.f === 'ashfall' ? 0x8a7a5e : def.role === 'airfield' ? CONC2 : CONC), { rough: .95 });
   /* the UK builds in the US style, Russia and North Korea in the Chinese one; paint and colours stay their own */
   const st = def.f && F[def.f] && F[def.f].style || def.f;
-  (ROLE[def.mdl || def.role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, st);
+  if (own) own(b, S, def.f); else (ROLE[role] || ((b, S, f) => PH(b, f, def.role, 3)))(b, S, st);
   m = b.build(); cache.set(def.id, m); return m;
 }
-/* pieces the Rust-only buildings are put together from (units/autonomous.js) */
-export { BB, G };

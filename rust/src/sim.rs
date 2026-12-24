@@ -1483,6 +1483,14 @@ pub enum GameEvent {
         team: u8,
         pct: u8,
     },
+    /// An airborne vehicle is on its way to its rally point by air; it lands
+    /// in `secs` seconds.
+    Dropping {
+        owner: usize,
+        unit_id: String,
+        at: (i32, i32),
+        secs: u32,
+    },
     /// A supply crate is parachuting in.
     CrateDropped {
         id: u32,
@@ -2683,7 +2691,7 @@ impl Game {
             .and_then(serde_json::Value::as_array)
             .is_some_and(|items| items.iter().any(|v| v.as_str() == Some(unit_id)));
         let unit_def = catalog.unit(unit_id).ok_or(GameError::InvalidUnit)?;
-        if !trainable || !self.requirements_met(owner, unit_def.get("req")) {
+        if !trainable || !self.may_field(owner, unit_def) || !self.requirements_met(owner, unit_def.get("req")) {
             return Err(GameError::InvalidUnit);
         }
         if producer.production.len() >= 9 {
@@ -2923,7 +2931,8 @@ impl Game {
                     Some((x, z, radius)),
                     Order::Guard { x, z, radius },
                 ),
-                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) => {
+                // Big guns stop to fire, all but those built to shoot rolling.
+                Order::Move { x, z } if e.inside.is_none() && !airborne(e) && turreted(e) && (!arty || abilities::unit_def(e).is_some_and(|d| tactics::has(&d["rolls"]))) => {
                     (e.x, e.z, f64::from(e.spec.range_milli), None, Order::Move { x, z })
                 }
                 _ => continue,
@@ -3114,6 +3123,42 @@ impl Game {
                     .and_then(|b| b["role"].as_str())
                     == Some(role)
         })
+    }
+
+    /// Whether `owner`'s general has this unit at all (`gen` in the catalog).
+    /// Scripted missions and armies without a general have the whole roster,
+    /// signature units aside.
+    pub fn commands(&self, owner: usize, def: &serde_json::Value) -> bool {
+        let Some(g) = def["gen"].as_str() else { return true };
+        // A general with a force of his own fields whatever it lists.
+        if self.smart(owner) {
+            let trains = self.force(owner)["trains"].as_object();
+            return g == self.players[owner].general || trains.is_some_and(|t| t.values().any(|l| l.as_array().is_some_and(|l| l.contains(&def["id"]))));
+        }
+        let mine = self.players[owner].general.as_str();
+        let signature = || crate::data::GameCatalog::embedded().general(g).is_some_and(|g| g["sig"] == def["id"]);
+        mine == g || ((mine.is_empty() || self.no_openings) && !signature())
+    }
+
+    /// Whether `owner` may start another one: the right general, and under
+    /// the limit for units an army has only so many of (`one`).
+    pub fn may_field(&self, owner: usize, def: &serde_json::Value) -> bool {
+        if !self.commands(owner, def) {
+            return false;
+        }
+        let (Some(max), Some(id)) = (def["one"].as_u64(), def["id"].as_str()) else {
+            return true;
+        };
+        let have: usize = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner)
+            .map(|e| {
+                usize::from(e.kind == EntityKind::Unit && e.catalog_id.as_deref() == Some(id))
+                    + e.production.iter().filter(|p| p.unit_id == id).count()
+            })
+            .sum();
+        (have as u64) < max
     }
 
     pub fn requirements_met(&self, owner: usize, requirement: Option<&serde_json::Value>) -> bool {
@@ -3879,13 +3924,18 @@ impl Game {
                                     let tandem = wdef.is_some_and(|w| tactics::has(&w["tandem"]));
                                     if proj.is_none()
                                         && matches!(wproj, "missile" | "rocket")
-                                        && !tgt_air
                                         && tgt.tac.ecm_until > tick
                                         && !tandem
-                                        && self.rng.next_u32() % 1000 < 300
+                                        && self.rng.next_u32() % 1000 < if tgt_air { 450 } else { 300 }
                                     {
                                         amount = 0;
                                         shot_events.push(GameEvent::Spoofed { id: target, at: (tgt.x, tgt.z) });
+                                    }
+                                    // Bomb sticks and line charges go off along a line, a beat later.
+                                    if let Some(line) = wdef.map(|w| &w["line"]).filter(|l| l.is_object()) {
+                                        let team = self.players[entity.owner].team;
+                                        self.pending.extend(powers::line_of_blasts(entity, tgt, line, weapon, team, tick));
+                                        amount = 0;
                                     }
                                     // A sapper digs its charge in: it goes off under the
                                     // building later, if the sapper is still alive.
@@ -4274,6 +4324,10 @@ impl Game {
             let rally = source.rally;
             let dark = source.dark;
             let unit_id = item.unit_id.clone();
+            if self.drop_in(owner, &unit_id, rally) {
+                self.events.push(GameEvent::UnitProduced { owner, building, unit_id });
+                continue;
+            }
             let mut spec = self.outfit(owner, &unit_id, item.spec);
             self.doctrine_outfit(owner, &unit_id, &mut spec);
             if let Ok(id) = self.insert_entity(

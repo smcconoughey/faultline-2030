@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 mod art;
 mod audio;
+mod books;
 mod assets3d;
 mod campaign;
 mod career;
@@ -21,8 +22,15 @@ mod cat;
 mod cull;
 mod debrief;
 mod dressing;
+mod flora;
+mod launch;
+mod land;
+mod life;
+mod roadside;
 mod firewall;
+mod flights;
 mod fx;
+mod glyph;
 mod gait;
 mod hosting;
 mod hud;
@@ -33,13 +41,16 @@ mod menu;
 mod meter;
 mod observe;
 mod replays;
+mod post;
 mod prefs;
 mod props;
 mod saves;
 mod soundscape;
 mod soundtrack;
+mod spread;
 mod strikes;
 mod theme;
+mod tour;
 mod people;
 mod trenches;
 mod update;
@@ -53,6 +64,13 @@ fn main() -> eframe::Result {
     let mut wgpu_options = eframe::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
         setup.power_preference = eframe::egui_wgpu::wgpu::PowerPreference::HighPerformance;
+        // GPU timers, where there are any, steer the resolution (post.rs).
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut d = base(adapter);
+            d.required_features |= adapter.features() & eframe::egui_wgpu::wgpu::Features::TIMESTAMP_QUERY;
+            d
+        });
         #[cfg(target_os = "windows")]
         {
             // GL last, for machines whose driver has neither DX12 nor Vulkan.
@@ -1018,6 +1036,7 @@ impl App {
                     sl.faction = Faction::from_key(f);
                 }
             }
+            app.setup.slots[0].general = std::env::var("FL_GEN").ok();
             app.screen = Screen::Setup;
         }
         // Developer hook: FL_LAN_HOST=<map> opens a LAN game (you, one LAN
@@ -1054,6 +1073,8 @@ impl App {
             // FL_UPG=<faction>: play seat 0 yourself as that faction, with
             // a factory and tech building, its unit-upgrade page open.
             let upg = std::env::var("FL_UPG").ok();
+            // FL_GEN=<general>: seat 0's general.
+            s.slots[0].general = std::env::var("FL_GEN").ok();
             for (i, sl) in s.slots.iter_mut().enumerate() {
                 if i == 0 && upg.is_some() {
                     sl.kind = menu::SlotKind::You;
@@ -1183,7 +1204,6 @@ impl App {
                                         g.command(me, Command::Upgrade { building: fac, upgrade_id: id }).ok();
                                     }
                                     m.sel = vec![fac];
-                                    m.hud.upg_page = if std::env::var("FL_UPG_MAIN").is_ok() { None } else { Some(fac) };
                                     if let Some((ex, ez)) = g.entities.get(&fac).map(|e| (e.x, e.z)) {
                                         m.cam.x = ex as f32 / 1000.0;
                                         m.cam.z = ez as f32 / 1000.0;
@@ -1526,20 +1546,9 @@ impl App {
                     }
                     // FL_PAUSE: start paused (with FL_SKIP, the same scene every run).
                     m.paused |= std::env::var_os("FL_PAUSE").is_some();
-                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]]: put the camera there.
-                    if let Ok(v) = std::env::var("FL_CAM") {
-                        let f: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
-                        if f.len() >= 2 {
-                            m.cam.x = f[0];
-                            m.cam.z = f[1];
-                        }
-                        if let Some(d) = f.get(2) {
-                            m.cam.dist = *d;
-                        }
-                        if let Some(y) = f.get(3) {
-                            m.cam.yaw = *y;
-                        }
-                    }
+                    // FL_CAM=<x>,<z>[,<distance>[,<yaw>]][;...]: put the camera there; with
+                    // FL_FILM, each frame saved is from the next place in the list.
+                    strikes::dev::look_from(m, 0);
                 }
             }
         }
@@ -1809,13 +1818,16 @@ impl eframe::App for App {
         if self.screen == Screen::Match {
             if let Some(m) = &mut self.m {
                 strikes::dev::frame(&ctx, m);
+                tour::frame(&ctx, m);
                 m.step();
                 saves::tend(m, &self.career);
                 let t = Instant::now();
                 world::draw(ui, m, self.gpu_3d, &mut self.art, false);
                 meter::since(meter::Stage::Scene, t);
                 let t = Instant::now();
-                hud::draw(ui, m, &mut self.art);
+                if !tour::on() {
+                    hud::draw(ui, m, &mut self.art);
+                }
                 meter::since(meter::Stage::Hud, t);
                 campaign::panel(ui, m);
                 // A mission won is saved at once.

@@ -5,11 +5,12 @@
 //! parachutes, jamming and blackout areas, burning ground, camera shake and
 //! the exposure flash. Nothing in here touches the simulation.
 use crate::cat;
+use crate::flights::{along, Load, Plane, Run};
 use crate::fx::{Fx, Kind};
 use faultline_core::sim::Effect;
-use faultline_core::{EntityId, EntityKind, Game, GameEvent};
+use faultline_core::{EntityId, EntityKind, Game, GameEvent, Order};
 use glam::{Mat4, Vec2, Vec3};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 
 const TPS: f32 = faultline_core::TICKS_PER_SECOND as f32;
@@ -48,6 +49,8 @@ enum W {
     /// Canister spreading a fuel cloud (for show; the blast is `Fuel`).
     Canister,
     Fuel,
+    /// One stretch of a line charge.
+    Charge,
     /// The cloud burning on.
     Burn,
 }
@@ -83,22 +86,49 @@ fn weapon(id: &str) -> Option<(W, usize)> {
 /// Seconds a round is on screen before it lands.
 fn flight(w: W) -> f32 {
     match w {
-        W::Ballistic => 1.1,
-        W::Scud | W::Hwasong => 1.5,
+        W::Ballistic | W::Glide => 1.5,
+        W::Scud | W::Hwasong => 1.8,
         W::Rods => 0.55,
-        W::Glide => 1.0,
         W::Tomahawk | W::Storm => 3.4,
         W::Kalibr => 3.2,
-        W::Paveway | W::Stick => 1.1,
+        W::Paveway | W::Stick => 1.2,
         W::Bunker => 1.6,
-        W::Shell => 0.4,
-        W::Mortar => 0.8,
-        W::Rocket => 1.0,
-        W::Decoy => 0.9,
+        W::Shell => 0.5,
+        W::Mortar => 1.0,
+        W::Rocket => 1.3,
+        W::Decoy => 1.2,
         W::Atgm => 0.75,
-        W::Harm => 1.3,
-        W::Canister => 0.9,
-        W::Fuel | W::Burn => 0.0,
+        W::Harm => 1.6,
+        W::Canister => 1.1,
+        W::Fuel | W::Burn | W::Charge => 0.0,
+    }
+}
+
+/// The real thing a power sends: model, scale and half its length.
+fn arms(id: &str) -> (&'static str, f32, f32) {
+    match id {
+        "strike" => ("pw:jdam", 1.15, 1.7),
+        "paveway" => ("pw:paveway", 1.2, 1.9),
+        "carpet" => ("pw:slick", 1.1, 1.3),
+        "mop" => ("pw:mop", 0.8, 2.1),
+        "dronestrike" => ("pw:hellfire", 1.0, 0.9),
+        "brimstone" => ("pw:brimstone", 1.05, 1.1),
+        "harm" => ("pw:harm", 1.4, 2.7),
+        "tomahawk" => ("pw:tomahawk", 1.4, 3.7),
+        "stormshadow" | "stormsalvo" => ("pw:stormshadow", 1.45, 3.5),
+        "kalibr" => ("pw:kalibr", 1.35, 3.7),
+        "iskander" => ("pw:iskander", 1.25, 4.2),
+        "dongfeng" => ("pw:dongfeng", 1.3, 4.2),
+        "scudstrike" => ("pw:scud", 1.15, 4.9),
+        "hwasong" | "hwasongsalvo" => ("pw:hwasong", 1.3, 4.4),
+        "hgv" => ("pw:glider", 1.5, 3.4),
+        "oreshnik" => ("pw:warhead", 1.2, 1.3),
+        "kn25salvo" => ("pw:kn25", 1.2, 3.9),
+        "firestorm" => ("pw:thermobaric", 1.9, 3.4),
+        "decoysalvo" => ("pw:dummy", 1.2, 1.7),
+        "mortars" => ("pw:mortar", 1.5, 0.9),
+        "barrage" => ("pw:shell155", 1.5, 1.2),
+        _ => ("", 1.0, 1.0),
     }
 }
 
@@ -112,11 +142,28 @@ struct Call {
     r: f32,
     dir: Vec2,
     t0: f32,
+    own: bool,
+    arms: (&'static str, f32, f32),
+    /// Which aircraft lets go of each round, its load, and how long before
+    /// the round lands.
+    from: Vec<(u32, usize, f32)>,
+    /// A unit on the field that drops them, and how long each one falls.
+    bomber: Option<(EntityId, f32)>,
 }
 
 /// A round on its way in.
+#[derive(Clone, Copy)]
 struct Round {
     w: W,
+    /// The viewer's own side sent it.
+    own: bool,
+    arms: (&'static str, f32, f32),
+    /// Where an aircraft let go of it, and how fast that was flying.
+    start: Option<(Vec3, Vec3)>,
+    /// The unit that will let go of it.
+    bomber: Option<EntityId>,
+    /// Flies beside a round of the simulation, for show.
+    twin: bool,
     key: (i32, i32),
     target: Option<EntityId>,
     to: Vec3,
@@ -135,20 +182,6 @@ struct Round {
     buried: bool,
 }
 
-struct Plane {
-    model: &'static str,
-    owner: usize,
-    at: Vec2,
-    dir: Vec2,
-    side: f32,
-    alt: f32,
-    speed: f32,
-    /// When it passes over `at`.
-    over: f32,
-    /// A helicopter that sets down for a moment instead of flying by.
-    lands: bool,
-}
-
 /// Something coming down under parachutes.
 struct Drop {
     model: String,
@@ -157,7 +190,28 @@ struct Drop {
     t0: f32,
     t1: f32,
     canopies: usize,
+    /// Canopy size.
+    size: f32,
     drift: Vec2,
+    own: bool,
+    /// Where it left the aircraft, and how fast that was flying.
+    from: Option<(Vec3, Vec3)>,
+}
+
+/// A rocket dragging a rope of charges out over the ground.
+struct Rope {
+    from: Vec3,
+    dir: Vec2,
+    reach: f32,
+    t0: f32,
+    /// First charge: how far out, and when it goes; then steps and gaps.
+    first: f32,
+    fall: f32,
+    step: f32,
+    gap: f32,
+    own: bool,
+    /// Metres flown since the last puff, once it is off.
+    run: Option<f32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -176,6 +230,9 @@ struct Spell {
     t0: f32,
     t1: f32,
     next: f32,
+    own: bool,
+    /// Aircraft it is sent from.
+    from: Vec<u32>,
 }
 
 /// Steps of a hit that come a moment after the first.
@@ -193,6 +250,10 @@ enum Act {
     Erupt,
     /// Storm Shadow's main charge behind the precursor.
     Main,
+    /// Troops breaking out of the ground.
+    Burrow,
+    /// Something light dropped, or blown up, on the spot.
+    Puff,
 }
 
 /// A model to draw this frame.
@@ -200,6 +261,8 @@ pub struct Body {
     pub model: String,
     pub base: Mat4,
     pub owner: usize,
+    /// Doors, ramp and wings (see `flights::part`).
+    pub pose: f32,
 }
 
 /// What a frame needs to know of the match and the camera.
@@ -224,13 +287,25 @@ pub struct Strikes {
     rounds: Vec<Round>,
     planes: Vec<Plane>,
     drops: Vec<Drop>,
+    ropes: Vec<Rope>,
+    /// Bay doors of bombers on the field, 0 shut to 1 open.
+    bays: HashMap<EntityId, f32>,
     spells: Vec<Spell>,
-    acts: Vec<(f32, Act, Vec3, f32, Vec2)>,
+    /// Starship pads and what is going on at them.
+    pub pads: crate::launch::Pads,
+    acts: Vec<(f32, Act, Vec3, f32, Vec2, bool)>,
+    /// Aircraft so far.
+    flown: u32,
+    /// Ground this side has set alight: place, radius, until when.
+    ours: Vec<(Vec2, f32, f32)>,
     /// Pending effects already tied to a power.
     seen: HashSet<(u64, i64, i64)>,
-    drones: HashSet<EntityId>,
+    /// One-way drones in the air, and when each was first seen.
+    drones: HashMap<EntityId, f32>,
     /// Burning ground and when it caught.
     lit: Vec<((i32, i32), f32)>,
+    /// Where bunker bombs went in: these burn from inside the hole.
+    holes: Vec<Vec2>,
     /// Colour of this map's earth when it flies (sRGB).
     pub soil: Option<[f32; 3]>,
     now: f32,
@@ -271,25 +346,42 @@ impl Round {
         let end = if self.w == W::Bunker { self.lands - BURIED } else { self.lands };
         let span = (end - self.begins).max(0.05);
         let u = ((t - self.begins) / span).clamp(0.0, 1.0);
+        if let Some((p0, v0)) = self.start {
+            // Off an aircraft: bombs fall, missiles drop clear and then go.
+            let way = self.to - p0;
+            let motor = self.w == W::Atgm;
+            let (m0, m1) = if motor { (v0 * span * 0.8 - Vec3::Y * 2.5, way * 2.0) } else { (v0 * span, way * 0.8) };
+            let (u2, u3) = (u * u, u * u * u);
+            let mut p = p0 * (2.0 * u3 - 3.0 * u2 + 1.0) + m0 * (u3 - 2.0 * u2 + u) + self.to * (3.0 * u2 - 2.0 * u3) + m1 * (u3 - u2);
+            if !motor {
+                p.y = p0.y + way.y * (0.2 * u + 0.8 * u2);
+            }
+            return p;
+        }
         let d = 1.0 - u;
+        let left = (end - t).clamp(0.0, span);
         let back = -flat(self.dir);
         let side = Vec3::new(-self.dir.y, 0.0, self.dir.x);
-        let slant = |h: f32, lean: f32| self.to + (back * lean + Vec3::Y) * h * d;
+        // Down a slope, `v` m/s at the end and faster further up.
+        let slant = |v: f32, more: f32, lean: f32| self.to + (back * lean + Vec3::Y) * (v * left + more * left * left);
+        let odd = if self.i % 2 == 0 { 1.0 } else { -1.0 };
         match self.w {
-            W::Ballistic => slant(360.0, 0.42),
-            W::Scud | W::Hwasong => slant(270.0, 0.5),
-            W::Rods => slant(400.0, 0.1),
-            W::Glide => self.to + back * 300.0 * d + Vec3::Y * 105.0 * d.powf(0.72) + side * (d * 8.0 + self.i as f32).sin() * 9.0 * d,
-            W::Paveway => self.to + back * 60.0 * d + Vec3::Y * 34.0 * (1.0 - u * u),
-            W::Stick => self.to + back * 38.0 * d + Vec3::Y * 36.0 * (1.0 - u * u),
+            // An Iskander weaves to the last.
+            W::Ballistic if self.arms.0 == "pw:iskander" => slant(100.0, 85.0, 0.45) + side * odd * ((left * 6.5).sin() * 8.0 * left.min(0.8)),
+            W::Ballistic => slant(105.0, 95.0, 0.42),
+            W::Scud => slant(78.0, 55.0, 0.5),
+            W::Hwasong => slant(88.0, 65.0, 0.5),
+            W::Rods => slant(330.0, 250.0, 0.1),
+            W::Glide => self.to + back * (120.0 * left + 70.0 * left * left) + Vec3::Y * 46.0 * left.powf(0.85) + side * ((left * 3.4 + self.i as f32).sin() * 12.0 * left.min(1.0)),
+            W::Paveway | W::Stick => self.to + back * 38.0 * d + Vec3::Y * 34.0 * (1.0 - u * u),
             W::Bunker => self.to + back * 18.0 * d + Vec3::Y * 48.0 * (1.0 - u * u),
-            W::Shell => slant(75.0, 0.55),
-            W::Mortar => slant(60.0, 0.22),
-            W::Rocket => slant(190.0, 0.7),
-            W::Decoy => slant(120.0, 0.9),
+            W::Shell => slant(110.0, 60.0, 0.55),
+            W::Mortar => slant(42.0, 10.0, 0.22),
+            W::Rocket => slant(85.0, 60.0, 0.7),
+            W::Decoy => slant(62.0, 34.0, 0.9),
             W::Atgm => self.to + (back * 62.0 + side * (self.i as f32 - 1.0) * 14.0) * d + Vec3::Y * 34.0 * d.powf(0.85),
-            W::Harm => self.to + back * 115.0 * d + Vec3::Y * 58.0 * d.powf(1.25) + Vec3::Y * 3.5,
-            W::Canister => slant(90.0, 0.8) + Vec3::Y * 6.0,
+            W::Harm => self.to + back * (62.0 * left + 22.0 * left * left) + Vec3::Y * (26.0 * left + 9.0 * left * left + 3.5) + side * odd * left * 5.0,
+            W::Canister => slant(58.0, 30.0, 0.8) + Vec3::Y * 6.0,
             _ => self.to,
         }
     }
@@ -298,15 +390,15 @@ impl Round {
     /// moment, then each in its own way onto the target.
     fn cruise(&mut self, t: f32, dt: f32, ground: &dyn Fn(f32, f32) -> f32) -> Vec3 {
         let (speed, low) = match self.w {
-            W::Kalibr => (74.0, 4.5),
-            W::Storm => (64.0, 7.0),
-            _ => (60.0, 7.0),
+            W::Kalibr => (54.0, 4.5),
+            W::Storm => (46.0, 7.0),
+            _ => (44.0, 7.0),
         };
         let rem = (self.lands - t).max(0.0);
         let d = flat(self.dir);
         let side = Vec3::new(-self.dir.y, 0.0, self.dir.x);
         let lane = ((self.i % 4) as f32 - 1.5) * 7.0 + (t * 0.9 + self.i as f32 * 2.0).sin() * 1.5;
-        let p = self.to - d * speed * rem + side * lane * (rem * 0.7).min(1.0);
+        let p = self.to - d * (speed + 6.0 * rem) * rem + side * lane * (rem * 0.7).min(1.0);
         let ahead = [0.0, 8.0, 18.0].iter().map(|k| ground(p.x + d.x * k, p.z + d.z * k)).fold(f32::MIN, f32::max);
         self.y = if self.last.is_none() { ahead } else { self.y + (ahead - self.y) * (dt * 5.0).min(1.0) };
         let (tail, hop) = match self.w {
@@ -340,34 +432,187 @@ impl Strikes {
         self.flash *= (-v.dt * 8.0).exp();
         self.bodies.clear();
         for e in events {
-            if let GameEvent::PowerActivated { owner, id, x, z } = e {
-                self.call(fx, v, *owner, id, *x as f32 / 1000.0, *z as f32 / 1000.0);
+            match e {
+                GameEvent::PowerActivated { owner, id, x, z } => self.call(fx, v, *owner, id, *x as f32 / 1000.0, *z as f32 / 1000.0, None),
+                GameEvent::Dropping { owner, unit_id, at, secs } => self.call(fx, v, *owner, "vdvdrop", at.0 as f32 / 1000.0, at.1 as f32 / 1000.0, Some((unit_id, *secs as f32))),
+                GameEvent::Fired { by, from, to, .. } => self.row(v, *by, *from, *to),
+                _ => {}
             }
         }
+        self.doors(v, sdt);
         self.bind(v);
         self.calls.retain(|c| v.now - c.t0 < 16.0);
         self.fly(fx, v, sdt);
         self.overhead(fx, v, sdt);
+        self.unroll(fx, v, sdt);
+        if let Some((p, k)) = self.pads.frame(fx, v, events, sdt) {
+            let near = 1.0 - (p.x - v.cam.0).hypot(p.z - v.cam.1) / (v.cam.2 * 1.6 + 30.0);
+            self.shake = self.shake.max(0.5 * k * near.max(0.0));
+        }
         let mut due = Vec::new();
         self.acts.retain(|a| {
             let go = a.0 <= v.now;
             if go {
-                due.push((a.1, a.2, a.3, a.4));
+                due.push((a.1, a.2, a.3, a.4, a.5));
             }
             !go
         });
-        for (act, p, r, dir) in due {
-            if (v.sees)(p.x, p.z) {
-                self.act(fx, act, p, r, dir);
+        for (act, p, r, dir, own) in due {
+            if own || (v.sees)(p.x, p.z) {
+                fx.open = own;
+                self.act(fx, act, p, r, dir, own);
             }
         }
         self.spells(fx, v);
         self.fires(fx, v, sdt);
+        fx.open = false;
         self.swarm(fx, v, sdt);
     }
 
-    /// A power called at (x, z).
-    fn call(&mut self, fx: &mut Fx, v: &View, owner: usize, id: &str, x: f32, z: f32) {
+    /// How far a bomber on the field has its bay open.
+    pub fn bay(&self, id: EntityId) -> f32 {
+        self.bays.get(&id).copied().unwrap_or(0.0)
+    }
+
+    /// Bombers open up on the way in and close once the last one is gone.
+    fn doors(&mut self, v: &View, dt: f32) {
+        let was = std::mem::take(&mut self.bays);
+        for e in v.g.entities.values().filter(|e| e.max_ammo > 0 && e.hp > 0) {
+            if !cat::def_of(e).is_some_and(|d| d["bay"].as_f64().is_some_and(|b| b > 0.0)) {
+                continue;
+            }
+            let near = match e.order {
+                Order::Attack { target } if e.ammo > 0 => v.g.entities.get(&target).is_some_and(|t| (((t.x - e.x) as f32).hypot((t.z - e.z) as f32)) < 48_000.0),
+                _ => false,
+            };
+            let shot = e.fired_at.is_some_and(|t| v.g.tick < t + 45);
+            let k = was.get(&e.id).copied().unwrap_or(0.0) + dt * if shot { 6.0 } else if near { 1.5 } else { -1.2 };
+            if k > 0.0 {
+                self.bays.insert(e.id, k.min(1.0));
+            }
+        }
+    }
+
+    /// A unit's shot that goes off as a row of blasts: a stick of bombs, or
+    /// a line charge.
+    fn row(&mut self, v: &View, by: EntityId, from: (i32, i32), to: (i32, i32)) {
+        let Some((e, d)) = v.g.entities.get(&by).and_then(|e| Some((e, cat::def_of(e)?))) else { return };
+        let line = &d["w"]["line"];
+        if !line.is_object() {
+            return;
+        }
+        let num = |k: &str, o: f64| line[k].as_f64().unwrap_or(o) as f32;
+        let (n, step, gap, fall) = (num("n", 8.0), num("step", 3.0), num("gap", 0.1), num("fall", 1.0));
+        let (a, b) = (Vec2::new(from.0 as f32, from.1 as f32) / 1000.0, Vec2::new(to.0 as f32, to.1 as f32) / 1000.0);
+        let dir = (b - a).normalize_or(Vec2::X);
+        let long = step * (n - 1.0);
+        let team = v.g.players.get(e.owner).map_or(u8::MAX, |p| p.team);
+        let own = v.team == u8::MAX || v.team == team;
+        let first = line["from"].as_f64().map_or((b - a).length() - long / 2.0, |f| f as f32);
+        let rope = !line["from"].is_null();
+        self.calls.push(Call {
+            w: if rope { W::Charge } else { W::Stick },
+            n: 0,
+            of: n as usize,
+            team,
+            at: a + dir * (first + long / 2.0),
+            r: long / 2.0,
+            dir,
+            t0: v.now,
+            own,
+            arms: if rope { ("", 1.0, 1.0) } else { ("pw:jdam", 0.62, 0.9) },
+            from: Vec::new(),
+            bomber: (!rope).then_some((by, fall)),
+        });
+        if rope {
+            // From the launcher at the back of the hull.
+            let p = (v.drawn)(by).unwrap_or(Vec3::new(a.x, (v.ground)(a.x, a.y), a.y));
+            self.ropes.push(Rope { from: p - flat(dir) * 2.5 + Vec3::Y * 2.0, dir, reach: first + long + 4.1, t0: v.now, first: first + 2.5, fall, step, gap, own, run: None });
+        }
+    }
+
+    /// Line charges: the rocket goes up steep, the rope snakes out behind
+    /// it, falls, lies a moment, then goes end to end.
+    fn unroll(&mut self, fx: &mut Fx, v: &View, dt: f32) {
+        const UP: f32 = 0.9;
+        const N: usize = 40;
+        let now = v.now;
+        let soil = self.soil.unwrap_or(SOIL);
+        self.ropes.retain(|o| now < o.t0 + o.fall + o.reach / o.step * o.gap + 0.2);
+        for o in &mut self.ropes {
+            let d = flat(o.dir);
+            let side = Vec3::new(-o.dir.y, 0.0, o.dir.x);
+            let end = o.from + d * o.reach;
+            if !(o.own || (v.sees)(o.from.x, o.from.z) || (v.sees)(end.x, end.z)) {
+                continue;
+            }
+            fx.open = o.own;
+            let t = now - o.t0;
+            let base = (v.ground)(end.x, end.z);
+            let path = |q: f32| {
+                let mut p = o.from + d * o.reach * q;
+                p.y = o.from.y + (base - o.from.y) * q + o.reach * 1.35 * q * (1.0 - q);
+                p
+            };
+            let u = (t / UP).clamp(0.0, 1.0);
+            if o.run.is_none() {
+                // Off the rail in its own dust.
+                o.run = Some(0.0);
+                fx.glow(o.from, Vec3::ZERO, 0.2, 3.0, 2.0, [2.0, 1.2, 0.5], 0.9);
+                for _ in 0..20 {
+                    let a = fx.rnd(0.0, TAU);
+                    let j = Vec3::new(a.cos(), 0.0, a.sin()) * fx.rnd(1.5, 5.0) - d * fx.rnd(0.0, 4.0) + Vec3::Y * fx.rnd(0.4, 2.0);
+                    let l = fx.rnd(1.6, 3.0);
+                    let c = if fx.rnd(0.0, 1.0) < 0.5 { soil } else { [0.82, 0.79, 0.73] };
+                    fx.smoke(o.from - d * 1.2 - Vec3::Y * 0.8, j, l, 0.8, 3.6, c, 0.55, 0.1, 1.3);
+                }
+            }
+            if u < 1.0 {
+                let (p, q) = (path(u), path((u + 0.02).min(1.0)));
+                let along = (q - p).normalize_or(d);
+                self.bodies.push(Body { model: "pw:mk22".into(), base: aim(p, along), owner: usize::MAX, pose: 0.0 });
+                fx.glow(p - along * 0.9, Vec3::ZERO, v.dt * 2.0, 1.5, 1.1, [1.9, 1.1, 0.45], 0.9);
+                fx.beam(p - along * 2.6, p - along * 0.7, 0.24, v.dt * 3.0, [2.2, 1.25, 0.5], 1.2);
+                let was = path(((t - dt) / UP).clamp(0.0, 1.0));
+                let mut run = o.run.unwrap_or(0.0) + (p - was).length();
+                while run >= 0.8 {
+                    run -= 0.8;
+                    let at = p - along * (run + 0.9) + side * fx.rnd(-0.12, 0.12);
+                    let l = fx.rnd(1.6, 2.8);
+                    let j = side * fx.rnd(-0.5, 0.5) + Vec3::Y * fx.rnd(-0.2, 0.4);
+                    fx.smoke(at, j, l, 0.35, fx.rnd(1.1, 1.8), [0.84, 0.81, 0.75], 0.34, 0.1, 1.0);
+                }
+                o.run = Some(run);
+            }
+            // The rope follows slack, in curves that never pull straight.
+            let down = ((t - UP * 0.85) / 0.4).clamp(0.0, 1.0);
+            let spot = |j: usize| {
+                let k = j as f32 / N as f32;
+                let mut p = path(u * k) + side * ((k * 15.0 + o.from.x).sin() * 0.45 + (k * 31.0).sin() * 0.16) * (k * 6.0).min(1.0) * u;
+                p.y -= (k * TAU * 0.5).sin() * 1.9 * u;
+                let floor = (v.ground)(p.x, p.z) + 0.08;
+                p.y = floor + (p.y - floor).max(0.0) * (1.0 - down * down);
+                p
+            };
+            for j in 0..N {
+                let out = o.reach * (j as f32 + 0.5) / N as f32;
+                let gone = ((out - o.first) / o.step + 0.5).max(0.0).floor();
+                if t >= o.fall + o.gap * gone {
+                    continue;
+                }
+                let (a, b) = (spot(j), spot(j + 1));
+                let l = (b - a).length();
+                if l > 0.02 {
+                    self.bodies.push(Body { model: "pw:charge".into(), base: aim((a + b) * 0.5, b - a) * Mat4::from_scale(Vec3::new(1.0, 1.0, l * 1.04)), owner: usize::MAX, pose: 0.0 });
+                }
+            }
+            fx.open = false;
+        }
+    }
+
+    /// A power called at (x, z), or a lone vehicle (`lone`: which, and in
+    /// how many seconds) being flown in.
+    fn call(&mut self, fx: &mut Fx, v: &View, owner: usize, id: &str, x: f32, z: f32, lone: Option<(&str, f32)>) {
         let Some(p) = v.g.players.get(owner) else { return };
         let team = p.team;
         let at = Vec2::new(x, z);
@@ -375,46 +620,145 @@ impl Strikes {
         let hq = v.g.entities.values().find(|e| e.owner == owner && e.kind == EntityKind::Building && cat::role_of(e) == "hq");
         let from = hq.map_or(at - Vec2::X, |e| Vec2::new(e.x as f32 / 1000.0, e.z as f32 / 1000.0));
         let dir = (at - from).normalize_or(Vec2::X);
-        let t0 = v.now;
-        if let Some((w, of)) = weapon(id) {
-            self.calls.push(Call { w, n: 0, of, team, at, r, dir, t0 });
-        }
+        let t0 = v.now + lone.map_or(0.0, |l| l.1 - 4.4);
         let here = Vec3::new(x, (v.ground)(x, z), z);
-        let ours = v.team == u8::MAX || v.team == team;
-        let mut plane = |model, side, alt, speed, over| {
-            self.planes.push(Plane { model, owner, at, dir, side, alt, speed, over: t0 + over, lands: false });
+        let own = v.team == u8::MAX || v.team == team;
+        // Lower for a camera close to the ground; over any hill in the way.
+        let hill = (-7..=7).flat_map(|i| [-14.0, 0.0, 14.0].map(|s| at + dir * i as f32 * 10.0 + dir.perp() * s)).map(|q| (v.ground)(q.x, q.y)).fold(f32::MIN, f32::max);
+        let run = Run { t0, here, d: flat(dir), low: (v.cam.2 / 95.0).clamp(0.68, 1.12), lift: (hill - here.y - 2.0).clamp(0.0, 30.0), near: 6.0 };
+        // The turn onto the run is flown on the side that keeps them on screen.
+        let far = if dir.x * dir.y < 0.0 { -1.0 } else { 1.0 };
+        let mut fly: Vec<Plane> = Vec::new();
+        let mut from = Vec::new();
+        let mut spell_from = 0..0;
+        let first = self.flown;
+        let go = |fly: &mut Vec<Plane>, model: &'static str, way: Vec<(f32, Vec3)>| {
+            let mut p = Plane::new(model, owner, own, here);
+            p.id = first + fly.len() as u32;
+            p.way = way;
+            fly.push(p);
+            fly.len() - 1
         };
+        let v3 = Vec3::new;
         match id {
-            "strike" => {
-                plane("u:c_raptor", -8.0, 33.0, 84.0, 3.7);
-                plane("u:c_raptor", 7.0, 35.0, 84.0, 3.95);
+            "strike" | "paveway" => {
+                // In off the turn as a pair, steady over the release, then
+                // burners, up, and break apart.
+                let us = id == "strike";
+                let come = [(0.0, -152.0, 98.0, 36.0), (0.9, -114.0, 58.0, 29.0), (1.7, -81.0, 28.0, 23.5), (2.3, -55.0, 11.0, 20.5), (2.9, -29.0, 2.5, 19.0), (3.4, -8.0, 0.0, 19.0), (3.8, 9.0, 0.0, 19.5)];
+                let part = [(4.4, 36.0, 1.5, 21.5), (5.0, 66.0, 11.0, 27.5), (5.5, 93.0, 29.0, 34.0), (6.2, 130.0, 70.0, 43.0), (7.2, 180.0, 150.0, 54.0)];
+                for (k, m) in [1.0, -1.0].into_iter().enumerate() {
+                    let pts: Vec<_> = come.iter().map(|&(t, a, s, h)| (t, a, s * far, h)).chain(part.iter().map(|&(t, a, s, h)| (t, a, s * m, h))).collect();
+                    let i = go(&mut fly, if us { "u:c_raptor" } else { "u:b_typhoon" }, run.way(&pts, 1.0, 0.0, v3(-8.0 * k as f32, 7.0 * m, 1.8 * k as f32)));
+                    let p = &mut fly[i];
+                    p.burn = (t0 + 3.75 + 0.12 * k as f32, f32::MAX);
+                    p.flares = t0 + 4.3 + 0.15 * k as f32;
+                    p.doors = (t0 + 1.7, t0 + 3.2);
+                    let (mdl, s, _) = arms(id);
+                    for x in [1.0, -1.0] {
+                        p.load.push(Load { model: mdl, k: s, at: if us { v3(0.24 * x, 0.1, 0.05) } else { v3(1.8 * x, 0.3, -0.9) }, until: f32::MAX, inside: us });
+                    }
+                }
+                from = (0..4).map(|i| (first + i as u32 % 2, i / 2, 1.2)).collect();
             }
-            "paveway" => {
-                plane("u:b_typhoon", -8.0, 33.0, 84.0, 3.7);
-                plane("u:b_typhoon", 7.0, 35.0, 84.0, 3.95);
+            "carpet" => {
+                let i = go(&mut fly, "pw:b52", run.way(&[(0.0, -152.0, 52.0, 30.0), (1.5, -103.0, 17.0, 26.0), (2.6, -65.0, 2.0, 23.5), (3.3, -41.0, 0.0, 23.0), (4.3, -6.0, 0.0, 22.5), (6.0, 54.0, 0.0, 22.5), (7.0, 90.0, 3.0, 24.0), (8.4, 138.0, 18.0, 31.0), (10.0, 186.0, 55.0, 43.0), (12.0, 236.0, 118.0, 55.0)], far, 0.0, Vec3::ZERO));
+                fly[i].doors = (t0 + 2.2, t0 + 6.2);
+                for k in 0..14 {
+                    let x = if k % 2 == 0 { 0.35 } else { -0.35 };
+                    fly[i].load.push(Load { model: "pw:slick", k: 1.1, at: v3(x, -0.8, 4.8 - (k / 2) as f32 * 0.6), until: f32::MAX, inside: true });
+                    from.push((first, k, 1.25));
+                }
             }
-            "carpet" => plane("plane:bomber", 0.0, 36.0, 35.0, 5.0),
-            "mop" => plane("wpn:wing", 0.0, 40.0, 46.0, 4.0),
-            "dronestrike" => plane("u:c_reaper", 26.0, 33.0, 24.0, 2.2),
+            "mop" => {
+                let i = go(&mut fly, "pw:b21", run.way(&[(0.0, -128.0, 62.0, 38.0), (1.4, -77.0, 24.0, 31.0), (2.4, -42.0, 3.0, 28.0), (2.9, -25.0, 0.0, 27.5), (3.5, -7.0, 0.0, 27.0), (4.4, 21.0, 0.0, 27.0), (5.4, 54.0, 3.0, 28.5), (6.6, 98.0, 16.0, 38.0), (8.0, 150.0, 48.0, 47.0), (9.8, 214.0, 112.0, 58.0)], far, 0.0, Vec3::ZERO));
+                fly[i].doors = (t0 + 1.9, t0 + 4.0);
+                for k in 0..3 {
+                    fly[i].load.push(Load { model: "pw:mop", k: 0.8, at: v3([0.0, 0.42, -0.42][k], -0.6, 0.95), until: f32::MAX, inside: true });
+                    from.push((first, k, 1.9));
+                }
+            }
+            "dronestrike" => {
+                // Three of them wheel over the place from three sides.
+                for k in 0..3 {
+                    let i = go(&mut fly, "u:c_reaper", run.turned(k as f32 * TAU / 3.0 + 0.5).orbit(66.0, 1.3, 7.5, 25.0, 20.0, 20.0 + 1.5 * k as f32));
+                    fly[i].load.push(Load { model: "pw:hellfire", k: 1.0, at: v3(1.95, -0.3, 0.1), until: f32::MAX, inside: false });
+                    from.push((first + k as u32, 0, 0.72));
+                }
+            }
             "brimstone" => {
-                plane("u:b_typhoon", -30.0, 34.0, 80.0, 1.9);
-                plane("u:b_typhoon", -42.0, 37.0, 80.0, 2.2);
+                let i = go(&mut fly, "u:b_typhoon", run.way(&[(0.0, -136.0, 86.0, 36.0), (0.6, -100.0, 59.0, 28.0), (1.2, -68.0, 37.0, 23.0), (1.8, -40.0, 21.5, 20.5), (2.4, -13.0, 13.5, 20.0), (3.0, 14.0, 14.0, 21.0), (3.6, 43.0, 24.0, 26.0), (4.3, 84.0, 50.0, 37.0), (5.2, 140.0, 102.0, 49.0), (6.2, 200.0, 180.0, 62.0)], far, 0.0, Vec3::ZERO));
+                fly[i].burn = (t0 + 3.05, f32::MAX);
+                fly[i].flares = t0 + 3.3;
+                for k in 0..6 {
+                    let x = [1.23, -1.23, 1.63, -1.63, 1.43, -1.43][k];
+                    fly[i].load.push(Load { model: "pw:brimstone", k: 1.05, at: v3(x, if k < 4 { 0.26 } else { 0.1 }, -0.4), until: f32::MAX, inside: false });
+                    from.push((first, k, 0.72));
+                }
             }
-            "ewjam" => plane("plane:jet", 0.0, 34.0, 62.0, 2.0),
-            "ukjam" => plane("u:b_typhoon", 0.0, 32.0, 80.0, 2.0),
-            "airdrop" | "paradrop" | "vdvdrop" | "arsenal" => plane("plane:cargo", 0.0, 30.0, 58.0, 1.1),
-            "an2drop" => plane("u:k_an2", 0.0, 22.0, 34.0, 1.1),
-            "airlift" => plane("plane:cargo", 0.0, 30.0, 58.0, 1.4),
+            "ewjam" => {
+                go(&mut fly, "pw:growler", run.orbit(150.0, 2.0, 30.5, 25.0, 25.0, 20.0));
+                spell_from = 0..1;
+            }
+            "ukjam" => {
+                // The teams' own drones, up from their side of the field.
+                for k in 0..3 {
+                    go(&mut fly, "pw:ewdrone", run.turned(k as f32 * 0.5 - 0.5).orbit(105.0, 2.0 + 0.25 * k as f32, 30.0, 17.0 + 3.0 * k as f32, 13.0, 14.0 + 2.5 * k as f32));
+                }
+                spell_from = 0..3;
+            }
+            "airdrop" | "paradrop" | "vdvdrop" | "airlift" | "arsenal" => {
+                let model = match id {
+                    "paradrop" => "pw:a400m",
+                    "vdvdrop" => "pw:il76",
+                    _ => "pw:c17",
+                };
+                let i = go(&mut fly, model, run.way(&[(0.0, -70.0, 14.0, 24.5), (1.0, -26.0, 1.5, 22.5), (1.7, 2.0, 0.0, 22.0), (2.6, 37.0, 0.0, 22.5), (3.6, 78.0, 4.0, 25.0), (5.0, 136.0, 24.0, 36.0), (6.8, 204.0, 74.0, 48.0)], far, if id == "airlift" { 0.3 } else { 0.0 }, Vec3::ZERO));
+                fly[i].doors = (t0 - 0.5, t0 + 2.6);
+            }
+            "an2drop" => {
+                for (k, (a, s, h)) in [(0.0, 7.0, 0.0), (-11.0, -8.0, 1.5)].into_iter().enumerate() {
+                    go(&mut fly, "u:k_an2", run.way(&[(0.0, -62.0, 3.0, 18.0), (1.0, -28.0, 0.5, 15.0), (2.0, 4.0, 0.0, 15.0), (3.2, 40.0, 0.0, 16.0), (4.6, 84.0, 8.0, 20.0), (6.6, 146.0, 36.0, 28.0)], far, 0.06 * k as f32, v3(a, s, h)));
+                }
+            }
+            "chinook" => {
+                // In low with the load slung, set it down, and away.
+                let low = Run { low: 1.0, lift: 0.0, near: 0.0, ..run };
+                let i = go(&mut fly, "u:c_chinook", low.way(&[(0.0, -92.0, 26.0, 24.0), (1.2, -48.0, 9.0, 16.0), (2.4, -15.0, 1.0, 9.0), (3.3, -1.5, 0.0, 5.4), (4.0, 0.0, 0.0, 4.25), (4.7, 0.5, 0.0, 5.2), (5.7, 7.0, 0.0, 9.0), (7.0, 34.0, 6.0, 15.0), (9.0, 100.0, 30.0, 26.0)], far, 0.0, Vec3::ZERO));
+                fly[i].face = Some(run.d);
+                fly[i].sling = t0 + 4.0;
+            }
+            "terror" => {
+                let i = go(&mut fly, "pw:speaker", run.way(&[(0.0, -46.0, 12.0, 30.0), (0.9, -4.0, 1.0, 17.0), (1.6, 0.0, 0.0, 15.5), (8.0, 0.0, 0.0, 15.5), (9.4, 34.0, 9.0, 30.0), (10.6, 78.0, 22.0, 44.0)], far, 0.0, Vec3::ZERO));
+                fly[i].face = Some(run.d);
+                spell_from = 0..1;
+            }
             _ => {}
         }
-        let spell = |kind, t0: f32, secs: f32| Spell { kind, at: here, r, t0, t1: t0 + secs, next: 0.0 };
+        if let Some((w, of)) = weapon(id) {
+            self.calls.push(Call { w, n: 0, of, team, at, r, dir, t0, own, arms: arms(id), from, bomber: None });
+            if own {
+                self.ours.push((at, r + 12.0, t0 + 32.0));
+            }
+        }
+        let ids = spell_from.map(|i| self.flown + i as u32).collect::<Vec<_>>();
+        let spell = |kind, t0: f32, secs: f32| Spell { kind, at: here, r, t0, t1: t0 + secs, next: 0.0, own, from: ids.clone() };
         match id {
             "ewjam" | "ukjam" => self.spells.push(spell(Area::Jam, t0 + 2.0, 30.0)),
             "blackout" => self.spells.push(spell(Area::Blackout, t0, 25.0)),
             "heist" => self.spells.push(spell(Area::Heist, t0, 10.0)),
-            "terror" => self.spells.push(spell(Area::Broadcast, t0, 8.0)),
-            "recon" | "firmware" if ours => self.spells.push(spell(Area::Scan, t0, 2.4)),
-            "repair" if ours => {
+            "terror" => self.spells.push(spell(Area::Broadcast, t0 + 0.6, 7.4)),
+            "recon" | "firmware" if own => self.spells.push(spell(Area::Scan, t0, 2.4)),
+            "ambush" | "tunnelraid" => self.acts.push((t0, Act::Burrow, here, 7.0, dir, own)),
+            "decoys" => {
+                for e in v.g.entities.values().filter(|e| e.owner == owner && e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_decoy"))) {
+                    let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
+                    if (Vec2::new(ex, ez) - at).length() < 18.0 {
+                        self.acts.push((t0, Act::Puff, Vec3::new(ex, (v.ground)(ex, ez), ez), 4.0, dir, own));
+                    }
+                }
+            }
+            "repair" if own => {
                 for e in v.g.entities.values().filter(|e| e.owner == owner && e.kind == EntityKind::Unit && e.inside.is_none()) {
                     let (ex, ez) = (e.x as f32 / 1000.0, e.z as f32 / 1000.0);
                     if (Vec2::new(ex, ez) - at).length() < r {
@@ -422,41 +766,54 @@ impl Strikes {
                     }
                 }
             }
-            "chinook" => self.planes.push(Plane { model: "u:c_chinook", owner, at, dir, side: 0.0, alt: 5.0, speed: 0.0, over: t0 + 3.4, lands: true }),
-            "airlift" => {
-                for i in 0..3 {
-                    let q = at + dir * (i as f32 - 1.0) * 5.0;
+            "airlift" | "chinook" | "scraprun" => {
+                // Pallets under canopies, the slung crate, or a smugglers' stack.
+                let n = if id == "airlift" { 3 } else { 1 };
+                for i in 0..n {
+                    let q = at + dir * (i as f32 - (n - 1) as f32 * 0.5) * 6.5;
                     let to = Vec3::new(q.x, (v.ground)(q.x, q.y), q.y);
-                    self.drops.push(Drop { model: "crate".into(), owner, to, t0: t0 + 1.3 + i as f32 * 0.12, t1: t0 + 3.9 + i as f32 * 0.1, canopies: 0, drift: dir });
+                    let (t0, t1) = if n == 3 { (t0 + 1.55 + i as f32 * 0.16, t0 + 3.8 + i as f32 * 0.1) } else { (t0 + 4.0, t0 + 4.0) };
+                    let from = fly.first().filter(|_| n == 3).map(|p| (p.base(t0).transform_point3(v3(0.0, -1.2, -7.0)), p.speed(t0)));
+                    self.drops.push(Drop { model: "crate".into(), owner, to, t0, t1, canopies: n % 2 * (n / 3), size: 0.8, drift: dir, own, from });
+                    if n == 1 {
+                        self.acts.push((t1, Act::Puff, to, 4.0, dir, own));
+                    }
                 }
             }
             "firestorm" => {
-                // The rockets that lay the cloud; the sim only knows the blast.
-                for i in 0..3 {
-                    let a = i as f32 / 3.0 * TAU + 0.6;
-                    let q = at + Vec2::new(a.cos(), a.sin()) * r * 0.42;
-                    let to = Vec3::new(q.x, (v.ground)(q.x, q.y), q.y);
-                    let lands = t0 + 1.5 + i as f32 * 0.16;
-                    self.rounds.push(Round { w: W::Canister, key: (i32::MIN, i), target: None, to, dir, r, begins: lands - flight(W::Canister), lands, i: i as usize, last: None, run: 0.0, y: 0.0, buried: false });
-                }
+                // The rocket that lays the cloud; the sim only knows the blast.
+                let lands = t0 + 1.7;
+                self.rounds.push(Round { w: W::Canister, own, arms: arms(id), start: None, bomber: None, twin: false, key: (i32::MIN, 1), target: None, to: here, dir, r, begins: lands - flight(W::Canister), lands, i: 0, last: None, run: 0.0, y: 0.0, buried: false });
             }
             _ => {}
         }
         // Units under canopies: land where, and when, the sim will put them.
-        let drop = v.g.pending.iter().rev().find_map(|p| match &p.effect {
-            Effect::Reinforce { owner: o, units, at: Some(q), .. } if *o == owner && (Vec2::new(q.0 as f32, q.1 as f32) / 1000.0 - at).length() < 1.0 => Some((p.at, units.clone())),
-            _ => None,
+        let drop = lone.map(|(u, secs)| (v.now + secs, vec![u.to_owned()])).or_else(|| {
+            v.g.pending.iter().rev().find_map(|p| match &p.effect {
+                Effect::Reinforce { owner: o, units, at: Some(q), .. } if *o == owner && (Vec2::new(q.0 as f32, q.1 as f32) / 1000.0 - at).length() < 1.0 => Some((p.at as f32 / TPS, units.clone())),
+                _ => None,
+            })
         });
-        if let Some((tick, units)) = drop {
-            let t1 = tick as f32 / TPS;
+        if let Some((t1, units)) = drop {
+            if lone.is_some() {
+                self.acts.push((t1, Act::Puff, here + v3(3.5, 0.0, 0.0), 6.0, dir, own));
+            }
             for (i, u) in units.iter().enumerate() {
                 let a = (i * 32 / units.len() % 32) as f32 / 32.0 * TAU;
                 let q = at + Vec2::new(a.cos(), a.sin()) * 3.5;
                 let to = Vec3::new(q.x, (v.ground)(q.x, q.y), q.y);
                 let heavy = cat::cat().unit(u).is_some_and(|d| cat::s(d, "mk") != "inf");
-                self.drops.push(Drop { model: format!("u:{u}"), owner, to, t0: t1 - 2.2 + i as f32 * 0.07, t1, canopies: if heavy { 3 } else { 1 }, drift: dir });
+                let out = t1 - if lone.is_some() { 3.2 } else { 2.15 } + i as f32 * if heavy { 0.2 } else { 0.1 };
+                let from = (!fly.is_empty()).then(|| {
+                    let p = &fly[i % fly.len()];
+                    let door = if p.model == "u:k_an2" { v3(-0.9, 0.9, -1.5) } else if heavy { v3(0.0, -1.2, -7.0) } else { v3(if i % 2 == 0 { 1.9 } else { -1.9 }, -0.6, -4.5) };
+                    (p.base(out).transform_point3(door), p.speed(out))
+                });
+                self.drops.push(Drop { model: format!("u:{u}"), owner, to, t0: out, t1, canopies: if lone.is_some() { 11 } else if heavy { 3 } else { 1 }, size: if heavy { 1.0 } else { 0.55 }, drift: dir, own, from });
             }
         }
+        self.flown += fly.len() as u32;
+        self.planes.append(&mut fly);
     }
 
     /// Tie blasts newly on the simulation's list to the power they came from.
@@ -494,30 +851,56 @@ impl Strikes {
             let to = Vec3::new(q.x, (v.ground)(q.x, q.y), q.y);
             if w == W::Rods && n == 0 {
                 // Low cloud drawing over the target, for the rods to come through.
-                self.acts.push((lands - 1.8, Act::Cloud, to, c.r, c.dir));
+                self.acts.push((lands - 1.8, Act::Cloud, to, c.r, c.dir, c.own));
             }
-            self.rounds.push(Round {
+            let mut begins = (lands - flight(w)).max(c.t0);
+            // Off the aircraft that brought it: one each, or shared out.
+            let each = (c.from.len() / c.of.max(1)).max(1);
+            if let Some((_, fall)) = c.bomber {
+                begins = (lands - fall).max(c.t0);
+            }
+            let mut starts = Vec::new();
+            for k in 0..each {
+                if let Some(&(id, load, lead)) = c.from.get(n * each + k) {
+                    begins = (lands - lead).max(v.now);
+                    if let Some(q) = self.planes.iter_mut().find(|q| q.id == id) {
+                        starts.push(q.release(load, begins));
+                    }
+                }
+            }
+            let one = Round {
                 w,
+                own: c.own,
+                arms: c.arms,
+                start: starts.first().copied(),
+                bomber: c.bomber.map(|b| b.0),
+                twin: false,
                 key: at,
                 target,
                 to,
                 dir: c.dir,
                 r: r as f32 / 1000.0,
-                begins: (lands - flight(w)).max(c.t0),
+                begins,
                 lands,
                 i: n,
                 last: None,
                 run: 0.0,
                 y: 0.0,
                 buried: false,
-            });
+            };
+            for (k, &start) in starts.iter().enumerate().skip(1) {
+                let late = 0.13 * k as f32;
+                let to = to + Vec3::new(1.6, 0.0, -1.2) * if n % 2 == 0 { 1.0 } else { -1.0 };
+                self.rounds.push(Round { start: Some(start), twin: true, key: (i32::MIN, 0), to, lands: lands + late, begins: begins + late * 0.6, ..one });
+            }
+            self.rounds.push(one);
         }
     }
 }
 
 /* ---------- what flies ---------- */
 
-/// How a round looks on its way in.
+/// What a round leaves behind it on its way in.
 struct Trail {
     /// Light streak: width, how many seconds of flight it spans, colour.
     streak: (f32, f32, [f32; 3]),
@@ -525,7 +908,6 @@ struct Trail {
     /// life, colour, opacity.
     smoke: (f32, f32, f32, f32, [f32; 3], f32),
     glow: f32,
-    body: Option<(&'static str, f32)>,
 }
 
 fn trail(w: W) -> Trail {
@@ -533,22 +915,19 @@ fn trail(w: W) -> Trail {
     const WHITE: [f32; 3] = [0.9, 0.89, 0.87];
     const NONE: (f32, f32, f32, f32, [f32; 3], f32) = (0.0, 0.0, 0.0, 0.0, WHITE, 0.0);
     match w {
-        W::Ballistic => Trail { streak: (0.9, 0.09, HOT), smoke: (2.4, 1.6, 6.0, 3.0, WHITE, 0.9), glow: 3.4, body: Some(("wpn:missile", 1.15)) },
-        W::Scud => Trail { streak: (0.6, 0.06, [2.0, 1.0, 0.3]), smoke: (2.2, 2.2, 7.5, 3.8, [0.72, 0.69, 0.64], 0.95), glow: 3.0, body: Some(("wpn:missile", 1.35)) },
-        W::Hwasong => Trail { streak: (0.8, 0.07, [2.2, 1.3, 0.5]), smoke: (2.4, 2.0, 7.0, 3.4, WHITE, 0.9), glow: 3.4, body: Some(("wpn:missile", 1.3)) },
-        W::Glide => Trail { streak: (1.3, 0.2, [2.4, 1.0, 0.75]), smoke: (4.0, 1.2, 4.0, 1.6, WHITE, 0.32), glow: 5.0, body: Some(("wpn:glider", 1.2)) },
-        W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.9, body: Some(("wpn:cruise", 1.25)) },
-        W::Paveway => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.9)) },
-        W::Stick => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.7)) },
-        W::Bunker => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 1.7)) },
-        W::Shell => Trail { streak: (0.22, 0.05, [1.5, 1.1, 0.7]), smoke: NONE, glow: 0.0, body: None },
-        W::Mortar => Trail { streak: (0.12, 0.05, [0.8, 0.75, 0.7]), smoke: NONE, glow: 0.0, body: Some(("wpn:bomb", 0.35)) },
-        W::Rocket => Trail { streak: (0.6, 0.06, HOT), smoke: (2.0, 1.3, 4.8, 2.6, WHITE, 0.9), glow: 2.4, body: Some(("wpn:missile", 0.95)) },
-        W::Decoy => Trail { streak: (0.3, 0.05, HOT), smoke: (2.4, 0.8, 3.0, 1.6, WHITE, 0.45), glow: 1.4, body: Some(("wpn:missile", 0.5)) },
-        W::Atgm => Trail { streak: (0.25, 0.05, HOT), smoke: (1.2, 0.7, 2.6, 1.6, WHITE, 0.55), glow: 1.6, body: Some(("wpn:missile", 0.4)) },
-        W::Harm => Trail { streak: (0.3, 0.05, HOT), smoke: (1.6, 0.9, 3.8, 2.6, WHITE, 0.6), glow: 1.8, body: Some(("wpn:missile", 0.6)) },
-        W::Canister => Trail { streak: (0.3, 0.05, HOT), smoke: (1.3, 1.5, 3.8, 2.0, WHITE, 0.5), glow: 1.8, body: Some(("wpn:missile", 0.55)) },
-        W::Rods | W::Fuel | W::Burn => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0, body: None },
+        W::Ballistic => Trail { streak: (0.7, 0.05, HOT), smoke: (2.6, 1.3, 5.2, 2.8, WHITE, 0.8), glow: 2.6 },
+        W::Scud => Trail { streak: (0.6, 0.05, [2.0, 1.0, 0.3]), smoke: (2.2, 1.9, 7.0, 3.8, [0.72, 0.69, 0.64], 0.9), glow: 2.6 },
+        W::Hwasong => Trail { streak: (0.7, 0.05, [2.2, 1.3, 0.5]), smoke: (2.4, 1.6, 6.2, 3.2, WHITE, 0.85), glow: 2.8 },
+        W::Glide => Trail { streak: (1.1, 0.16, [2.4, 1.0, 0.75]), smoke: (4.0, 1.2, 4.0, 1.6, WHITE, 0.32), glow: 3.4 },
+        W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: (3.0, 0.4, 1.3, 0.7, [0.5, 0.49, 0.48], 0.16), glow: 0.9 },
+        W::Shell => Trail { streak: (0.2, 0.05, [1.5, 1.1, 0.7]), smoke: NONE, glow: 0.0 },
+        W::Mortar => Trail { streak: (0.1, 0.05, [0.8, 0.75, 0.7]), smoke: NONE, glow: 0.0 },
+        W::Rocket => Trail { streak: (0.6, 0.05, HOT), smoke: (2.0, 1.2, 4.6, 2.6, WHITE, 0.85), glow: 2.2 },
+        W::Decoy => Trail { streak: (0.3, 0.05, HOT), smoke: (2.4, 0.7, 2.8, 1.6, WHITE, 0.45), glow: 1.2 },
+        W::Atgm => Trail { streak: (0.28, 0.05, HOT), smoke: (1.1, 0.6, 2.4, 1.7, WHITE, 0.6), glow: 1.5 },
+        W::Harm => Trail { streak: (0.3, 0.05, HOT), smoke: (1.6, 0.8, 3.6, 2.6, WHITE, 0.6), glow: 1.7 },
+        W::Canister => Trail { streak: (0.5, 0.05, HOT), smoke: (1.3, 1.4, 4.2, 2.2, WHITE, 0.65), glow: 2.2 },
+        _ => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0 },
     }
 }
 
@@ -568,6 +947,7 @@ impl Strikes {
         let now = v.now;
         let mut arrived = Vec::new();
         let mut entered = Vec::new();
+        let mut paired = Vec::new();
         for s in &mut self.rounds {
             if now < s.begins {
                 continue;
@@ -583,15 +963,29 @@ impl Strikes {
                     let (off, early) = rod(s.i, j);
                     let shift = flat(off * s.r);
                     let at = s.at(now + early) + shift;
-                    if now + early < s.lands + 0.03 && (v.sees)(at.x, at.z) {
+                    if now + early < s.lands + 0.03 && (s.own || (v.sees)(at.x, at.z)) {
+                        fx.open = s.own;
                         let tail = s.at(now + early - 0.075) + shift;
                         fx.beam(tail, at, 0.55, dt.max(v.dt) * 3.0, [2.3, 1.9, 1.5], 1.3);
                         fx.glow(at, Vec3::ZERO, v.dt * 2.0, 2.2, 1.6, [2.0, 1.6, 1.2], 0.9);
+                        self.bodies.push(Body { model: s.arms.0.into(), base: aim(at, at - tail) * Mat4::from_scale(Vec3::splat(s.arms.1)), owner: usize::MAX, pose: 0.0 });
                     }
                 }
                 continue;
             }
-            if s.buried || matches!(s.w, W::Fuel | W::Burn) {
+            if let Some(id) = s.bomber.take() {
+                // Out of the bay of an aircraft that has flown on meanwhile.
+                if let Some(at) = (v.drawn)(id) {
+                    let speed = v.g.entities.get(&id).and_then(cat::def_of).map_or(20.0, |d| cat::n(d, "speed")) as f32;
+                    let d = flat(s.dir);
+                    let side = Vec3::new(-s.dir.y, 0.0, s.dir.x) * if s.i % 2 == 0 { 0.16 } else { -0.16 };
+                    let p = at - d * speed * (now - s.begins) + side - Vec3::Y * 0.5;
+                    // It falls short of the aircraft, never past its mark.
+                    let along = ((s.to - p).dot(d) / (s.lands - s.begins).max(0.1)).clamp(0.0, speed);
+                    s.start = Some((p, d * along));
+                }
+            }
+            if s.buried || matches!(s.w, W::Fuel | W::Burn | W::Charge) {
                 continue;
             }
             let p = match s.w {
@@ -604,26 +998,36 @@ impl Strikes {
             s.last = Some(p);
             if s.w == W::Bunker && now >= s.lands - BURIED {
                 s.buried = true;
-                entered.push((s.to, s.r, s.dir));
+                entered.push((s.to, s.r, s.own));
                 continue;
             }
             if s.w == W::Canister && now >= s.lands {
-                arrived.push((s.to, s.r, s.dir));
+                arrived.push((s.to, s.r, s.dir, s.own));
                 s.lands = f32::NEG_INFINITY;
                 continue;
             }
-            if gone < 1e-3 || !(v.sees)(p.x, p.z) {
+            if s.twin && now >= s.lands {
+                paired.push(*s);
+                s.lands = f32::NEG_INFINITY;
                 continue;
             }
-            let along = d / gone;
-            let t = trail(s.w);
-            if let Some((model, k)) = t.body {
-                self.bodies.push(Body { model: model.into(), base: aim(p, along) * Mat4::from_scale(Vec3::splat(k)), owner: usize::MAX });
+            // A side sees its own weapons all the way; the other side what
+            // flies over ground it watches, or comes at it.
+            let shown = s.own || (v.sees)(p.x, p.z) || (v.sees)(s.to.x, s.to.z);
+            let along = if s.start.is_some() { (s.at(now + 0.02) - s.at(now - 0.02)).normalize_or(-Vec3::Y) } else { d.normalize_or(Vec3::ZERO) };
+            if along == Vec3::ZERO || !shown {
+                continue;
             }
-            let tail = p - along * t.body.map_or(0.0, |b| b.1 * 2.6);
+            fx.open = true;
+            let t = trail(s.w);
+            let (model, k, half) = s.arms;
+            if !model.is_empty() {
+                self.bodies.push(Body { model: model.into(), base: aim(p, along) * Mat4::from_scale(Vec3::splat(k)), owner: usize::MAX, pose: 1.0 });
+            }
+            let tail = p - along * half;
             if t.streak.0 > 0.0 {
                 let speed = if dt > 0.0 { gone / dt } else { 0.0 };
-                fx.beam(tail - along * speed * t.streak.1, tail + along, t.streak.0, v.dt * 3.0, t.streak.2, 1.2);
+                fx.beam(tail - along * speed * t.streak.1, tail + along * 0.4, t.streak.0, v.dt * 3.0, t.streak.2, 1.2);
             }
             if t.glow > 0.0 {
                 fx.glow(tail, Vec3::ZERO, v.dt * 2.0, t.glow, t.glow * 0.8, [1.9, 1.1, 0.45], 0.9);
@@ -645,13 +1049,21 @@ impl Strikes {
         }
         // Rounds shot down or never heard of again.
         self.rounds.retain(|s| now < s.lands + 0.6);
-        for (p, r, dir) in arrived {
-            if (v.sees)(p.x, p.z) {
-                self.act(fx, Act::Aerosol, p, r, dir);
+        for s in paired {
+            if s.own || (v.sees)(s.to.x, s.to.z) {
+                fx.open = s.own;
+                self.hit(fx, &s, s.to, s.r * 0.85);
             }
         }
-        for (p, r, _) in entered {
-            if (v.sees)(p.x, p.z) {
+        for (p, r, dir, own) in arrived {
+            if own || (v.sees)(p.x, p.z) {
+                fx.open = own;
+                self.act(fx, Act::Aerosol, p, r, dir, own);
+            }
+        }
+        for (p, r, own) in entered {
+            if own || (v.sees)(p.x, p.z) {
+                fx.open = own;
                 // Straight in: a spout of dirt, then nothing for a moment.
                 let mut k = self.kit(fx, p);
                 k.column(p, r * 0.35, r * 0.6, 7);
@@ -664,68 +1076,94 @@ impl Strikes {
     /// Aircraft going over and whatever they drop.
     fn overhead(&mut self, fx: &mut Fx, v: &View, dt: f32) {
         let now = v.now;
-        self.planes.retain(|p| now < p.over + if p.lands { 5.5 } else { 330.0 / p.speed.max(1.0) });
-        for p in &self.planes {
-            let t = now - p.over;
-            let d = flat(p.dir);
-            let side = Vec3::new(-p.dir.y, 0.0, p.dir.x);
-            let base = Vec3::new(p.at.x, (v.ground)(p.at.x, p.at.y), p.at.y);
-            let yaw = p.dir.x.atan2(p.dir.y);
-            let (at, pitch) = if p.lands {
-                // In low, a moment on the ground, out the way it was going.
-                if t < 0.0 {
-                    (base - d * 11.0 * t * t + Vec3::Y * (0.4 + 2.2 * t * t).min(26.0), 0.12 * (-t * 0.6).min(1.0))
-                } else {
-                    let o = (t - 1.6).max(0.0);
-                    (base + d * 7.0 * o * o + Vec3::Y * (0.4 + 2.4 * o * o), 0.16 * o.min(1.0))
-                }
-            } else {
-                (base + d * p.speed * t + side * p.side + Vec3::Y * p.alt, 0.0)
-            };
-            if at.distance(base) > 330.0 || !(v.sees)(at.x, at.z) {
+        let sees = |p: Vec3| (v.sees)(p.x, p.z);
+        self.planes.retain(|p| now < p.over());
+        for p in &mut self.planes {
+            if p.way.first().is_some_and(|w| now < w.0) {
                 continue;
             }
-            self.bodies.push(Body { model: p.model.into(), base: Mat4::from_translation(at) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch), owner: p.owner });
-            if p.lands && at.y - base.y < 9.0 && fx.rnd(0.0, 1.0) < dt * 26.0 {
+            let at = p.spot(now);
+            if !(p.own || sees(at) || sees(p.home)) {
+                continue;
+            }
+            fx.open = true;
+            p.draw(now, &mut self.bodies);
+            p.dress(fx, now, dt, v.dt);
+            let up = at.y - (v.ground)(at.x, at.z);
+            if p.model == "u:c_chinook" && up < 13.0 {
                 // Downwash.
-                let a = fx.rnd(0.0, TAU);
-                let out = Vec3::new(a.cos(), 0.0, a.sin());
-                let soil = self.soil.unwrap_or(SOIL);
-                let l = fx.rnd(0.9, 1.6);
-                fx.smoke(Vec3::new(at.x, base.y + 0.3, at.z) + out * 3.0, out * fx.rnd(6.0, 11.0) + Vec3::Y * 0.8, l, 1.0, 3.6, soil, 0.4, 0.0, 1.8);
+                for _ in 0..fx.often(dt * 26.0) {
+                    let a = fx.rnd(0.0, TAU);
+                    let out = Vec3::new(a.cos(), 0.0, a.sin());
+                    let soil = self.soil.unwrap_or(SOIL);
+                    let l = fx.rnd(0.9, 1.6);
+                    fx.smoke(Vec3::new(at.x, at.y - up + 0.3, at.z) + out * 3.0, out * fx.rnd(6.0, 11.0) + Vec3::Y * 0.8, l, 1.0, 3.6, soil, 0.4, 0.0, 1.8);
+                }
             }
         }
-        // The supplies a helicopter leaves behind.
-        self.drops.retain(|d| now < d.t1 + 2.6);
+        self.drops.retain(|d| now < d.t1 + if d.canopies > 3 { 7.5 } else { 2.6 });
         for d in &self.drops {
-            if now < d.t0 || !(v.sees)(d.to.x, d.to.z) {
+            if now < d.t0 || !(d.own || (v.sees)(d.to.x, d.to.z)) {
                 continue;
             }
             let k = ((now - d.t0) / (d.t1 - d.t0).max(0.1)).clamp(0.0, 1.0);
             let left = 1.0 - k;
             let sway = (now * 2.1 + d.to.x).sin() * 0.09 * left;
-            let at = d.to - flat(d.drift) * 9.0 * left + Vec3::Y * 27.0 * left.powf(1.1);
+            let at = match d.from {
+                // Falls clear with the aircraft's speed, then hangs.
+                Some((p, v0)) => {
+                    let mut q = d.to.lerp(p, left * left) + v0 * (d.t1 - d.t0) * 0.55 * k * left * left;
+                    q.y = d.to.y + (p.y - d.to.y) * (left * 0.8 + 0.2 * left * left * (1.0 - k * k));
+                    q
+                }
+                None => d.to - flat(d.drift) * 9.0 * left + Vec3::Y * 27.0 * left.powf(1.1),
+            };
             let down = (now - d.t1).max(0.0);
             let yaw = d.to.x * 1.7 + d.to.z + left * 0.6;
             let hang = Mat4::from_translation(at) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_z(sway);
             if down <= 0.0 || d.canopies == 0 {
-                self.bodies.push(Body { model: d.model.clone(), base: hang, owner: d.owner });
+                self.bodies.push(Body { model: d.model.clone(), base: hang, owner: d.owner, pose: if d.model == "crate" { 1.0 } else { 0.0 } });
             }
             if d.canopies == 0 {
                 continue;
             }
             // Canopies open as it falls clear, then fold downwind.
-            let open = (k / 0.16).min(1.0);
-            let fold = (down / 1.3).min(1.0);
-            let shrink = 1.0 - ((down - 1.8) / 0.8).clamp(0.0, 1.0);
-            let size = if d.canopies > 1 { 1.0 } else { 0.55 };
+            let many = d.canopies > 3;
+            // A cluster fills only once it is well clear of the tail.
+            let open = if many { ((k - 0.13) / 0.2).clamp(0.0, 1.0) } else { (k / 0.16).min(1.0) };
+            let fold = (down / if many { 2.2 } else { 1.3 }).min(1.0);
+            let shrink = if many { 1.0 } else { 1.0 - ((down - 1.8) / 0.8).clamp(0.0, 1.0) };
+            let size = d.size;
             for c in 0..d.canopies {
                 let a = c as f32 / d.canopies as f32 * TAU;
-                let splay = if d.canopies > 1 { 0.34 } else { 0.0 };
+                // Eleven sit in two rings: three inside, eight round them.
+                let (a, splay) = match c {
+                    0..=2 if many => (c as f32 / 3.0 * TAU + 0.4, 0.32),
+                    _ if many => ((c - 3) as f32 / 8.0 * TAU, 0.76),
+                    _ => (a, if d.canopies > 1 { 0.34 } else { 0.0 }),
+                };
                 let lean = Mat4::from_rotation_y(a) * Mat4::from_rotation_x(splay * (1.0 - fold));
-                let slip = Mat4::from_translation(flat(d.drift) * fold * 3.0 + Vec3::Y * (1.2 * (1.0 - fold)));
-                let s = Vec3::new(size * (0.25 + 0.75 * open) * shrink, size * (1.0 - fold * 0.93), size * (0.25 + 0.75 * open) * shrink);
-                self.bodies.push(Body { model: "chute".into(), base: Mat4::from_translation(at) * slip * Mat4::from_rotation_z(sway) * lean * Mat4::from_scale(s.max(Vec3::splat(0.01))), owner: d.owner });
+                let mut slip = flat(d.drift) * fold * 3.0 + Vec3::Y * (1.2 * (1.0 - fold));
+                if many {
+                    // Let go of, they sag and drag downwind into a heap of cloth.
+                    let far = 4.5 + (c * 5 % 7) as f32 * 1.1;
+                    slip += Vec3::new(a.sin(), 0.0, a.cos()) * splay.sin() * 8.4 * fold * (1.0 - 0.45 * fold) + flat(d.drift).normalize_or(Vec3::X) * fold * fold * far;
+                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - 0.04 * fold - (down - 6.0).max(0.0) * 0.6;
+                }
+                let slip = Mat4::from_translation(slip);
+                let wide = if many { open } else { 0.25 + 0.75 * open };
+                let mut s = Vec3::new(size * wide * shrink, size * (1.0 - fold * 0.93), size * wide * shrink);
+                if many {
+                    s.y *= 0.4 + 0.6 * open;
+                }
+                let mut lean = lean;
+                if many && fold > 0.0 {
+                    let q = |k: usize| ((c * k % 11) as f32 / 10.0 - 0.5) * fold;
+                    lean *= Mat4::from_euler(glam::EulerRot::YXZ, q(3) * 4.0, q(7) * 0.1, q(5) * 0.1);
+                    s.y = size * (1.0 - fold * 0.965);
+                    s *= Vec3::new(1.0 + 0.7 * q(4), 1.0, 1.0 - 0.3 * fold + 0.6 * q(8));
+                }
+                self.bodies.push(Body { model: if many { "pw:dome" } else { "chute" }.into(), base: Mat4::from_translation(at) * slip * Mat4::from_rotation_z(sway) * lean * Mat4::from_scale(s.max(Vec3::splat(0.01))), owner: d.owner, pose: 0.0 });
             }
         }
     }
@@ -733,9 +1171,15 @@ impl Strikes {
     /// Ground still burning after a strike, for as long as it does harm.
     fn fires(&mut self, fx: &mut Fx, v: &View, dt: f32) {
         self.lit.retain(|l| v.g.zones.iter().any(|z| (z.x, z.z) == l.0));
-        let seen: Vec<_> = v.g.zones.iter().filter(|z| (v.sees)(z.x as f32 / 1000.0, z.z as f32 / 1000.0)).collect();
+        self.ours.retain(|o| v.now < o.2);
+        if v.g.zones.is_empty() && self.holes.len() > 12 {
+            self.holes.clear();
+        }
+        let mine = |x: f32, z: f32| self.ours.iter().any(|o| o.0.distance(Vec2::new(x, z)) < o.1);
+        let seen: Vec<_> = v.g.zones.iter().map(|z| (z, z.x as f32 / 1000.0, z.z as f32 / 1000.0)).filter(|&(_, x, z)| (v.sees)(x, z) || mine(x, z)).map(|(z, x, y)| (z, mine(x, y))).collect();
         let share = (10.0 / seen.len().max(1) as f32).min(1.0) * (1.0 - fx.load()).max(0.2);
-        for z in seen {
+        for (z, own) in seen {
+            fx.open = own;
             let (x, zz, r) = (z.x as f32 / 1000.0, z.z as f32 / 1000.0, z.r as f32 / 1000.0);
             let left = z.until.saturating_sub(v.g.tick) as f32 / TPS;
             // The blast itself comes first; the ground catches after it.
@@ -748,6 +1192,24 @@ impl Strikes {
                 }
             };
             let k = share * (left / 4.0).clamp(0.15, 1.0) * ((since - 0.8) / 2.0).clamp(0.0, 1.0) * dt;
+            if self.holes.iter().any(|h| h.distance(Vec2::new(x, zz)) < 1.0) {
+                let at = Vec3::new(x, (v.ground)(x, zz) + 0.1, zz);
+                for _ in 0..fx.often(k * 16.0) {
+                    let p = at + Vec3::new(fx.rnd(-1.5, 1.5), 0.0, fx.rnd(-1.5, 1.5));
+                    let (l, s) = (fx.rnd(0.6, 1.1), fx.rnd(1.6, 2.6));
+                    let up = Vec3::new(fx.rnd(0.2, 0.8), fx.rnd(1.6, 3.0), fx.rnd(-0.2, 0.3));
+                    fx.fire(p + Vec3::Y * s * 0.2, up, l, s, s * 0.4, 0.55, 0.3, 0.75);
+                }
+                for _ in 0..fx.often(k * 6.0) {
+                    let (l, w) = (fx.rnd(4.5, 7.0), fx.rnd(6.0, 9.0));
+                    let up = Vec3::new(fx.rnd(1.4, 2.4), fx.rnd(4.0, 5.6), fx.rnd(0.2, 0.9));
+                    fx.smoke(at + Vec3::Y * 1.2, up, l, 1.5, w, [0.1, 0.095, 0.09], 0.75, 0.25, 0.3);
+                }
+                for _ in 0..fx.often(k * 1.6) {
+                    fx.ground_glow(at, 3.2, 0.6);
+                }
+                continue;
+            }
             // Fixed hot spots, each feeding its own flame, so it burns in
             // patches that stay put instead of sparkling all over.
             let n = ((r * 1.1) as usize).clamp(5, 12);
@@ -778,29 +1240,44 @@ impl Strikes {
 
     /// One-way drones: a kick off the launcher and a haze behind them.
     fn swarm(&mut self, fx: &mut Fx, v: &View, dt: f32) {
-        let mut up = HashSet::new();
+        let mut up = HashMap::new();
         for e in v.g.entities.values() {
-            let wave = match e.catalog_id.as_deref() {
-                Some("a_wave") => true,
-                Some("a_shahed" | "r_geran") => false,
+            let (rocket, prop) = match e.catalog_id.as_deref() {
+                Some("a_wave") => (true, true),
+                Some("a_shahed" | "r_geran") => (false, true),
+                Some("r_lancet" | "k_kamikaze" | "a_fpv") => (false, false),
                 _ => continue,
             };
             if e.hp <= 0 || e.parked || e.inside.is_some() {
                 continue;
             }
-            up.insert(e.id);
+            let since = *self.drones.get(&e.id).unwrap_or(&v.now);
+            up.insert(e.id, since);
             let Some(p) = (v.drawn)(e.id).filter(|p| (v.sees)(p.x, p.z)) else { continue };
-            if wave && !self.drones.contains(&e.id) {
-                for _ in 0..5 {
+            let age = v.now - since;
+            if !self.drones.contains_key(&e.id) && !(prop && !rocket) {
+                // Off the rail or out of the tube.
+                for _ in 0..if rocket { 6 } else { 3 } {
                     let j = Vec3::new(fx.rnd(-2.0, 2.0), fx.rnd(0.2, 1.4), fx.rnd(-2.0, 2.0));
                     let l = fx.rnd(1.2, 2.2);
                     fx.smoke(p - Vec3::Y, j, l, 0.7, 3.0, [0.84, 0.82, 0.79], 0.5, 0.2, 1.2);
                 }
                 fx.glow(p, Vec3::ZERO, 0.18, 2.6, 1.6, [1.9, 1.1, 0.45], 0.9);
             }
-            for _ in 0..fx.often(dt * 6.0) {
-                let l = fx.rnd(0.6, 1.0);
-                fx.smoke(p, Vec3::Y * 0.2, l, 0.3, 1.1, [0.3, 0.29, 0.28], 0.22, 0.1, 1.0);
+            if rocket && age < 1.1 {
+                // The booster burns, then falls away.
+                fx.glow(p - Vec3::Y * 0.4, Vec3::ZERO, v.dt * 2.5, 1.5, 1.0, [2.0, 1.2, 0.5], 0.9);
+                for _ in 0..fx.often(dt * 26.0) {
+                    let j = Vec3::new(fx.rnd(-0.6, 0.6), fx.rnd(-0.6, 0.2), fx.rnd(-0.6, 0.6));
+                    let l = fx.rnd(1.6, 2.6);
+                    fx.smoke(p, j, l, 0.6, 2.6, [0.88, 0.87, 0.85], 0.6, 0.1, 1.0);
+                }
+            }
+            if prop {
+                for _ in 0..fx.often(dt * 9.0) {
+                    let l = fx.rnd(0.8, 1.4);
+                    fx.smoke(p, Vec3::Y * 0.2, l, 0.3, 1.3, [0.26, 0.25, 0.24], 0.3, 0.1, 1.0);
+                }
             }
         }
         self.drones = up;
@@ -815,7 +1292,24 @@ impl Strikes {
             if now < s.t0 {
                 continue;
             }
+            if !(s.own || (v.sees)(s.at.x, s.at.z)) {
+                continue;
+            }
+            fx.open = true;
             let first = s.next == 0.0;
+            let home = s.at + Vec3::Y * 1.5;
+            for p in self.planes.iter().filter(|p| s.from.contains(&p.id)) {
+                match s.kind {
+                    Area::Jam => waves(fx, p.spot(now), home, 0.4, now, v.dt, [0.45, 0.55, 1.6], 0.5),
+                    Area::Broadcast => {
+                        for a in [0.4, 2.5, 4.6] {
+                            let to = home + Vec3::new(f32::cos(a), 0.0, f32::sin(a)) * s.r * 1.4;
+                            waves(fx, p.spot(now), to, 0.55, now, v.dt, [1.5, 0.75, 0.2], 0.4);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             // Four beats a second, or every frame for the sweep.
             if s.kind == Area::Scan {
                 let k = (now - s.t0) / (s.t1 - s.t0) * 2.0 - 1.0;
@@ -859,14 +1353,30 @@ impl Strikes {
             };
             match s.kind {
                 Area::Jam => {
-                    if beat % 5 == 0 {
-                        ring(fx, [0.3, 0.42, 0.95], 0.2, 1.9);
+                    // The edge of the dead zone flickers, never all of it at once.
+                    const N: usize = 44;
+                    let edge = |i: usize| {
+                        let (z, x) = (i as f32 / N as f32 * TAU).sin_cos();
+                        let (x, z) = (s.at.x + x * s.r, s.at.z + z * s.r);
+                        Vec3::new(x, (v.ground)(x, z) + 0.5, z)
+                    };
+                    for i in 0..N {
+                        let on = hash(i, beat);
+                        if on > 0.35 {
+                            fx.beam(edge(i), edge(i + 1).lerp(edge(i), 0.25), 0.3, 0.5, [0.4, 0.5, 1.5], 0.55 * on);
+                        }
                     }
-                    // Static: short bars hanging in the air.
-                    for _ in 0..3 {
-                        let p = any(fx, 0.8, 4.5);
-                        let w = fx.rnd(0.6, 2.2);
-                        fx.beam(p - Vec3::X * w, p + Vec3::X * w, 0.12, 0.3, [0.45, 0.65, 1.5], 0.5);
+                    if beat % 6 == 0 {
+                        ring(fx, [0.3, 0.42, 0.95], 0.26, 1.9);
+                    }
+                    // Static: torn bars of it hanging in the air.
+                    for _ in 0..7 {
+                        let p = any(fx, 0.8, 5.0);
+                        for k in 0..3 {
+                            let (w, x) = (fx.rnd(0.3, 1.8), fx.rnd(-1.0, 1.0));
+                            let q = p + Vec3::new(x, 0.42 * k as f32, 0.0);
+                            fx.beam(q - Vec3::X * w, q + Vec3::X * w, 0.13, 0.32, [0.5, 0.66, 1.5], 0.6);
+                        }
                     }
                     let hit: Vec<EntityId> = v.g.entities.values().filter(|e| e.jam_until > v.g.tick && fx.rnd(0.0, 1.0) < 0.12).map(|e| e.id).take(5).collect();
                     for p in hit.into_iter().filter_map(|id| (v.drawn)(id)) {
@@ -903,9 +1413,36 @@ impl Strikes {
                     if beat % 4 == 0 {
                         ring(fx, [1.0, 0.55, 0.15], 0.32, 1.5);
                     }
+                    // Leaflets come down over the place.
+                    if beat < 22 {
+                        for _ in 0..3 {
+                            let p = any(fx, 9.0, 12.0);
+                            let (l, q) = (fx.rnd(4.5, 6.5), Vec3::new(fx.rnd(-0.8, 0.8), -1.0, fx.rnd(-0.8, 0.8)));
+                            fx.emit(Kind::Leaf, p, q, l, 0.7, 0.7, [0.95, 0.92, 0.84], 1.0, -0.5, 0.35);
+                        }
+                    }
                 }
                 Area::Scan => {}
             }
+        }
+    }
+}
+
+/// Radio waves: arcs opening out from `a` towards `b`, `wide` to each side.
+#[allow(clippy::too_many_arguments)]
+fn waves(fx: &mut Fx, a: Vec3, b: Vec3, wide: f32, now: f32, tick: f32, c: [f32; 3], alpha: f32) {
+    let len = a.distance(b).max(1.0);
+    let f = (b - a) / len;
+    let side = f.cross(Vec3::Y).normalize_or(Vec3::X);
+    for w in 0..4 {
+        let k = (now * 0.6 + w as f32 / 4.0).fract();
+        let bright = alpha * (k / 0.12).min(1.0) * (1.0 - k * k);
+        let at = |i: i32| {
+            let (s, c) = (i as f32 / 4.0 * wide).sin_cos();
+            a + (f * c + side * s) * (2.5 + k * len)
+        };
+        for i in -4..4 {
+            fx.beam(at(i), at(i + 1), 0.16 + 0.3 * k, tick * 3.0, c, bright);
         }
     }
 }
@@ -955,8 +1492,11 @@ impl Kit<'_> {
     fn flash(&mut self, p: Vec3, r: f32, c: [f32; 3]) {
         let g = self.glare;
         self.fx.star(p + Vec3::Y * r * 0.12, r * (0.5 + 0.6 * g), 0.1, c.map(|v| v * (0.4 + 0.6 * g)));
-        self.fx.glow(p + Vec3::Y * r * 0.15, Vec3::ZERO, 0.18, r * 0.9, r * (1.1 + 0.9 * g), c, 0.25 + 0.5 * g);
-        self.fx.ground_glow(p, r * 0.95, 0.35 + r * 0.02);
+        if g > 0.0 {
+            // One of a string lights the place well enough.
+            self.fx.glow(p + Vec3::Y * r * 0.15, Vec3::ZERO, 0.18, r * 0.9, r * (1.1 + 0.9 * g), c, 0.25 + 0.5 * g);
+            self.fx.ground_glow(p, r * 0.95, 0.35 + r * 0.02);
+        }
     }
 
     /// The pressure front racing out over the ground: it stops at the
@@ -1023,7 +1563,8 @@ impl Kit<'_> {
             let v = self.round() * r * self.rnd(0.05, 0.4) + Vec3::new(0.5, self.rnd(0.22, 0.62) * r + 1.0, 0.2);
             let (l, s1) = (life * self.rnd(0.7, 1.3), r * self.rnd(1.2, 1.9));
             let y = self.rnd(0.1, 0.5) * r;
-            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [shade, shade * 0.97, shade * 0.94], 1.25, 0.05, 0.75);
+            let c = 0.17 + shade * 0.95 + self.rnd(-0.03, 0.03);
+            self.fx.smoke(p + Vec3::Y * y, v, l, r * 0.6, s1, [c, c * 0.95, c * 0.89], 1.0, 0.05, 0.75);
         }
     }
 
@@ -1069,7 +1610,7 @@ impl Fx {
 impl Strikes {
     fn kit<'a>(&self, fx: &'a mut Fx, p: Vec3) -> Kit<'a> {
         let wet = p.y <= 0.0;
-        let low = if crate::prefs::get().low_graphics { 0.6 } else { 1.0 };
+        let low = if crate::prefs::get().low() { 0.6 } else { 1.0 };
         let k = low * (1.25 - fx.load() * 1.4).clamp(0.25, 1.0);
         Kit { fx, k, soil: if wet { [0.9, 0.94, 0.97] } else { self.soil.unwrap_or(SOIL) }, wet, glare: 0.0 }
     }
@@ -1132,8 +1673,10 @@ impl Strikes {
             .map(|(i, _)| i);
         let Some(i) = found else { return false };
         let s = self.rounds.remove(i);
-        if seen {
+        if seen || s.own {
+            fx.open = s.own;
             self.hit(fx, &s, p, r);
+            fx.open = false;
         }
         true
     }
@@ -1143,9 +1686,10 @@ impl Strikes {
         let Some(i) = self.rounds.iter().position(|s| s.key == at && s.lands > self.now) else { return };
         let s = self.rounds.remove(i);
         let p = s.last.unwrap_or(s.at(self.now));
-        if !seen || p.y - s.to.y > 90.0 {
+        if !(seen || s.own) || p.y - s.to.y > 90.0 {
             return;
         }
+        fx.open = s.own;
         fx.star(p, 2.6, 0.12, [1.0, 0.85, 0.5]);
         fx.burst(p, 26, 15.0, 0.9, 0.08, [1.0, 0.8, 0.4], 12.0, 0.2);
         for _ in 0..7 {
@@ -1155,6 +1699,7 @@ impl Strikes {
             let l = fx.rnd(2.0, 3.4);
             fx.smoke(p, j * 0.6, l, 1.0, 3.6, [0.24, 0.23, 0.22], 0.5, -0.1, 0.9);
         }
+        fx.open = false;
     }
 
     fn hit(&mut self, fx: &mut Fx, s: &Round, p: Vec3, r: f32) {
@@ -1165,7 +1710,7 @@ impl Strikes {
         let glare = if bright { self.glare() } else { 0.0 };
         self.jolt(p, r, match s.w {
             W::Burn | W::Decoy => 0.0,
-            W::Shell | W::Mortar | W::Stick => 0.5,
+            W::Shell | W::Mortar | W::Stick | W::Charge => 0.5,
             W::Atgm | W::Harm => 0.7,
             W::Bunker => 1.7,
             _ => 1.0,
@@ -1251,20 +1796,33 @@ impl Strikes {
                 k.fx.star(p + Vec3::Y * 0.5, r * 0.55, 0.08, [0.9, 0.95, 1.0]);
                 k.sparks(p, r * 0.6, 12, [1.1, 1.0, 0.8]);
                 k.column(p, r * 0.12, r * 0.7, 4);
-                self.acts.push((now + 0.12, Act::Main, p, r, s.dir));
+                self.acts.push((now + 0.12, Act::Main, p, r, s.dir, s.own));
             }
             W::Paveway | W::Stick => {
                 let one = s.w == W::Paveway;
                 k.flash(p, r * 0.9, WARM);
                 k.shock(p, r, 0.38, if one { 0.8 } else { 0.6 });
-                k.fire(p, r * 0.46, if one { 9 } else { 6 }, 0.8, 1.2, 0.98, Vec3::ZERO);
-                k.column(p, r * 0.24, r * 1.35, if one { 10 } else { 8 });
+                k.fire(p, r * 0.56, if one { 11 } else { 9 }, 0.9, 1.35, 0.98, Vec3::ZERO);
+                k.column(p, r * 0.26, r * 1.55, if one { 11 } else { 9 });
                 k.wall(p, r, if one { 16 } else { 11 }, 2.4, 0.5);
                 k.clods(p, r, if one { 10 } else { 6 });
                 k.smoke(p, r * 0.62, if one { 7 } else { 5 }, 0.16, if one { 5.0 } else { 6.5 });
                 k.haze(p, r * 1.1, 3);
                 k.sparks(p, r, if one { 18 } else { 8 }, EMBER);
                 k.scorch(p, r * 0.9);
+            }
+            W::Charge => {
+                // C-4 lying on the ground: a wall of black earth.
+                k.flash(p, r * 1.2, WARM);
+                k.shock(p, r, 0.3, 0.6);
+                k.fire(p, r * 0.62, 8, 0.7, 1.7, 1.0, Vec3::ZERO);
+                k.column(p, r * 0.36, r * 2.3, 11);
+                k.wall(p, r * 1.1, 12, 2.4, 0.5);
+                k.clods(p, r * 1.3, 8);
+                k.smoke(p, r * 0.85, 5, 0.16, 5.0);
+                k.haze(p, r * 1.3, 3);
+                k.sparks(p, r, 7, EMBER);
+                k.scorch(p, r);
             }
             W::Bunker => {
                 // It went in some way back; now the ground lifts, and only
@@ -1278,19 +1836,20 @@ impl Strikes {
                 k.fx.ground_glow(p, r * 0.7, 0.5);
                 k.shock(p, r, 0.65, 0.8);
                 k.wall(p, r * 0.9, 14, 2.4, 0.42);
-                self.acts.push((now + 0.24, Act::Erupt, p, r, s.dir));
+                self.acts.push((now + 0.24, Act::Erupt, p, r, s.dir, s.own));
+                self.holes.push(Vec2::new(p.x, p.z));
             }
             W::Shell => {
-                k.flash(p, r * 0.7, WARM);
-                k.shock(p, r, 0.34, 0.6);
-                k.fire(p, r * 0.36, 5, 0.6, 1.1, 0.95, Vec3::ZERO);
-                k.column(p, r * 0.2, r * 1.45, 9);
-                k.wall(p, r, 10, 1.9, 0.42);
-                k.clods(p, r, 8);
-                k.smoke(p, r * 0.55, 4, 0.2, 4.0);
-                k.haze(p, r, 2);
-                k.sparks(p, r, 12, EMBER);
-                k.scorch(p, r * 0.85);
+                k.flash(p, r, WARM);
+                k.shock(p, r, 0.34, 0.8);
+                k.fire(p, r * 0.5, 8, 0.75, 1.3, 1.0, Vec3::ZERO);
+                k.column(p, r * 0.24, r * 1.75, 12);
+                k.wall(p, r * 1.05, 14, 2.4, 0.5);
+                k.clods(p, r * 1.15, 11);
+                k.smoke(p, r * 0.7, 6, 0.17, 5.0);
+                k.haze(p, r, 3);
+                k.sparks(p, r * 1.2, 18, EMBER);
+                k.scorch(p, r);
             }
             W::Mortar => {
                 // Small, sharp and mostly dirt.
@@ -1370,9 +1929,9 @@ impl Strikes {
                 k.haze(p, r, 7);
                 k.scorch(p, r * 0.95);
                 for (i, f) in [0.12, 0.42, 0.74].into_iter().enumerate() {
-                    self.acts.push((now + i as f32 * 0.09, Act::Ignite(f), p, r, s.dir));
+                    self.acts.push((now + i as f32 * 0.09, Act::Ignite(f), p, r, s.dir, s.own));
                 }
-                self.acts.push((now + 0.65, Act::Suck, p, r, s.dir));
+                self.acts.push((now + 0.65, Act::Suck, p, r, s.dir, s.own));
             }
             W::Burn => {
                 // Still burning inside the cloud's edge.
@@ -1388,7 +1947,7 @@ impl Strikes {
         }
     }
 
-    fn act(&mut self, fx: &mut Fx, act: Act, p: Vec3, r: f32, dir: Vec2) {
+    fn act(&mut self, fx: &mut Fx, act: Act, p: Vec3, r: f32, dir: Vec2, own: bool) {
         let glare = if matches!(act, Act::Erupt | Act::Main) { self.glare() } else { 0.0 };
         let jolt = match act {
             Act::Erupt => 1.4,
@@ -1413,6 +1972,15 @@ impl Strikes {
                     k.fx.smoke(p + Vec3::Y * y, v, l, r * 0.25, s1, [0.9, 0.88, 0.82], 0.8, 0.4, 1.5);
                 }
             }
+            Act::Burrow => {
+                k.shock(p, r, 0.5, 0.4);
+                k.column(p, r * 0.3, r * 0.9, 12);
+                k.clods(p, r * 0.8, 12);
+                k.wall(p, r, 14, 2.4, 0.5);
+                k.haze(p, r, 3);
+                k.scorch(p, r * 0.5);
+            }
+            Act::Puff => k.wall(p, r, 8, 1.3, 0.35),
             Act::Cloud => {
                 for i in 0..k.n(16) {
                     let a = i as f32 / 16.0 * TAU;
@@ -1434,7 +2002,7 @@ impl Strikes {
                     k.sparks(p, r, 20, [1.0, 0.7, 0.3]);
                 } else if f > 0.7 {
                     k.wall(p, r, 20, 2.6, 0.45);
-                    self.acts.push((now + 0.35, Act::Top, p, r, dir));
+                    self.acts.push((now + 0.35, Act::Top, p, r, dir, own));
                 }
             }
             Act::Top => k.smoke(p + Vec3::Y * r * 0.25, r * 0.7, 18, 0.1, 7.0),
@@ -1473,100 +2041,6 @@ impl Strikes {
     }
 }
 
-/* ---------- weapon models ---------- */
-
-/// Weapons and the flying wing, nose along +Z.
-pub fn add_models(out: &mut crate::assets3d::Models) {
-    use crate::props::Mesh;
-    const PAINT: u8 = 0;
-    // A body of revolution along Z from (z, radius) rings.
-    fn hull(m: &mut Mesh, rings: &[(f32, f32)], col: u32, glow: u8) {
-        const N: usize = 10;
-        let at = |z: f32, r: f32, k: usize| {
-            let (s, c) = (k as f32 / N as f32 * TAU).sin_cos();
-            Vec3::new(c * r, s * r, z)
-        };
-        for w in rings.windows(2) {
-            for k in 0..N {
-                m.quad(at(w[0].0, w[0].1, k), at(w[0].0, w[0].1, k + 1), at(w[1].0, w[1].1, k + 1), at(w[1].0, w[1].1, k), col, 150, 40, glow, PAINT);
-            }
-        }
-    }
-    // A flat fin seen from both sides.
-    fn fin(m: &mut Mesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: u32) {
-        m.quad(a, b, c, d, col, 160, 30, 0, PAINT);
-        m.quad(d, c, b, a, col, 160, 30, 0, PAINT);
-    }
-    let cross = |m: &mut Mesh, z: f32, chord: f32, r: f32, span: f32, turn: f32, col: u32| {
-        for k in 0..4 {
-            let (s, c) = (k as f32 * TAU / 4.0 + turn).sin_cos();
-            let o = |d: f32, z: f32| Vec3::new(c * d, s * d, z);
-            fin(m, o(r, z), o(r, z + chord), o(span, z + chord * 0.45), o(span, z), col);
-        }
-    };
-
-    let mut m = Mesh::default();
-    hull(&mut m, &[(-2.6, 0.01), (-2.6, 0.36), (1.0, 0.4), (2.2, 0.26), (3.1, 0.02)], 0x5c6350, 0);
-    cross(&mut m, -2.6, 0.9, 0.36, 0.95, 0.4, 0x474c40);
-    m.into_model(out, "wpn:missile");
-
-    let mut m = Mesh::default();
-    hull(&mut m, &[(-2.6, 0.01), (-2.6, 0.2), (-1.9, 0.28), (2.0, 0.28), (2.5, 0.19), (2.75, 0.02)], 0xa3a8a8, 0);
-    for s in [-1.0, 1.0] {
-        fin(&mut m, Vec3::new(s * 0.2, 0.0, 0.55), Vec3::new(s * 0.2, 0.0, -0.15), Vec3::new(s * 1.6, 0.03, -0.45), Vec3::new(s * 1.6, 0.03, 0.0), 0x8d9292);
-    }
-    cross(&mut m, -2.5, 0.5, 0.2, 0.75, TAU / 8.0, 0x8d9292);
-    m.into_model(out, "wpn:cruise");
-
-    let mut m = Mesh::default();
-    hull(&mut m, &[(-1.7, 0.01), (-1.7, 0.16), (-0.8, 0.34), (0.9, 0.36), (1.6, 0.22), (2.0, 0.02)], 0x4b5046, 0);
-    cross(&mut m, -1.75, 0.6, 0.16, 0.6, TAU / 8.0, 0x3c4038);
-    m.into_model(out, "wpn:bomb");
-
-    // Glide vehicle: a flat wedge, its nose and belly glowing.
-    let mut m = Mesh::default();
-    let (nose, l, r, top) = (Vec3::new(0.0, 0.0, 2.6), Vec3::new(-1.0, -0.1, -1.8), Vec3::new(1.0, -0.1, -1.8), Vec3::new(0.0, 0.5, -1.8));
-    m.quad(nose, l, top, nose, 0x3a3532, 170, 30, 30, PAINT);
-    m.quad(nose, top, r, nose, 0x3a3532, 170, 30, 30, PAINT);
-    m.quad(nose, r, l, nose, 0xff9a5a, 200, 0, 220, PAINT);
-    m.quad(l, r, top, l, 0x2a2623, 200, 0, 0, PAINT);
-    m.into_model(out, "wpn:glider");
-
-    // Flying-wing bomber, 33 m across.
-    const SIZE: f32 = 0.85;
-    let mut m = Mesh::default();
-    const SKIN: u32 = 0x3d4246;
-    // Outline from the nose round the right wing, then mirrored.
-    let half = [(0.0, 9.0), (18.6, -4.6), (19.4, -7.0), (12.6, -2.4), (6.6, -6.6), (3.2, -4.0), (0.0, -6.6)];
-    for s in [1.0f32, -1.0] {
-        let p = |i: usize| Vec3::new(half[i].0 * s, 0.0, half[i].1) * SIZE;
-        let ridge = [Vec3::new(0.0, 1.5, 4.0), Vec3::new(0.0, 1.3, -2.0), Vec3::new(5.5 * s, 0.75, -0.6), Vec3::new(12.0 * s, 0.35, -1.9)].map(|v| v * SIZE);
-        let mut tri = |a: Vec3, b: Vec3, c: Vec3, col: u32| {
-            // Wind each face to look away from the wing's middle plane.
-            let up = (a.y + b.y + c.y) >= 0.0;
-            let n = (b - a).cross(c - a);
-            if (n.y > 0.0) == up { m.tri(a, b, c, col, 175, PAINT) } else { m.tri(a, c, b, col, 175, PAINT) }
-        };
-        tri(p(0), ridge[0], ridge[2], SKIN);
-        tri(ridge[0], ridge[1], ridge[2], SKIN);
-        tri(p(0), ridge[2], ridge[3], SKIN);
-        tri(p(0), ridge[3], p(1), SKIN);
-        tri(ridge[3], p(1), p(2), SKIN);
-        tri(ridge[3], p(2), p(3), SKIN);
-        tri(ridge[3], p(3), ridge[2], SKIN);
-        tri(ridge[2], p(3), p(4), 0x34383c);
-        tri(ridge[2], p(4), p(5), 0x34383c);
-        tri(ridge[2], p(5), ridge[1], 0x34383c);
-        tri(ridge[1], p(5), p(6), 0x34383c);
-        let low = |v: Vec3| v - Vec3::Y * 0.01;
-        let keel = Vec3::new(0.0, -0.8, 1.0);
-        for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6)] {
-            tri(keel, low(p(a)), low(p(b)), 0x2f3336);
-        }
-    }
-    m.into_model(out, "wpn:wing");
-}
-
 /// Developer hooks for filming a power on a slow machine.
 pub mod dev {
     use crate::{Match, Source};
@@ -1591,7 +2065,25 @@ pub mod dev {
     static N: AtomicU64 = AtomicU64::new(0);
     static SKIP: AtomicU64 = AtomicU64::new(0);
 
-    /// FL_POWER=<id>@<x>,<z>[@<seat>][;...]: call those powers a few frames in.
+    /// The k-th place of FL_CAM's list.
+    pub fn look_from(m: &mut Match, k: usize) {
+        let Ok(v) = std::env::var("FL_CAM") else { return };
+        let Some(at) = v.split(';').nth(k) else { return };
+        let f: Vec<f32> = at.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if let &[x, z, ..] = &f[..] {
+            (m.cam.x, m.cam.z) = (x, z);
+        }
+        if let Some(d) = f.get(2) {
+            m.cam.dist = *d;
+        }
+        if let Some(y) = f.get(3) {
+            m.cam.yaw = *y;
+        }
+    }
+
+    /// FL_POWER=<id>@<x>,<z>[@<seat>][;...]: call those powers a few frames in
+    /// (`drop:<unit>` shows that vehicle being parachuted in, `launch` a
+    /// Starship going up seven seconds later).
     /// FL_FILM=<dir>[,<every>[,<count>[,<from>]]]: from `from` seconds after
     /// that, save every n-th frame there as a jpg, and quit after `count`.
     pub fn frame(ctx: &egui::Context, m: &mut Match) {
@@ -1617,6 +2109,24 @@ pub mod dev {
                 let id = f.next().unwrap_or_default().trim();
                 let at: Vec<i32> = f.next().unwrap_or("0,0").split(',').filter_map(|s| s.trim().parse::<f32>().ok()).map(|v| (v * 1000.0) as i32).collect();
                 let seat = f.next().and_then(|s| s.trim().parse().ok()).unwrap_or(0usize);
+                if let (Some(unit), &[x, z]) = (id.strip_prefix("drop:"), &at[..]) {
+                    m.world.fx_events.push(faultline_core::GameEvent::Dropping { owner: seat, unit_id: unit.into(), at: (x, z), secs: 6 });
+                    continue;
+                }
+                if let (Source::Local(g), &[x, z], "launch") = (&mut m.src, &at[..], id) {
+                    if let Some(p) = g.players.get_mut(seat) {
+                        p.credits += 50_000;
+                    }
+                    g.command(seat, Command::SpawnCatalogUnit { unit_id: "coalition_intel".into(), x, z }).ok();
+                    let hq = g.entities.values().find(|e| e.owner == seat && e.catalog_id.as_deref() == Some("coalition_hq")).map_or((0, 0), |e| (e.x, e.z));
+                    for (dx, dz) in [(14_000, 0), (-14_000, 0), (0, 14_000), (0, -14_000)] {
+                        g.command(seat, Command::SpawnCatalogUnit { unit_id: "coalition_power".into(), x: hq.0 + dx, z: hq.1 + dz }).ok();
+                    }
+                    for e in g.entities.values_mut().filter(|e| e.catalog_id.as_deref() == Some("coalition_intel")) {
+                        (e.tac.sat, e.tac.sat_left) = (1, 210);
+                    }
+                    continue;
+                }
                 if let (Source::Local(g), &[x, z]) = (&mut m.src, &at[..]) {
                     ready(g, seat, id);
                     if let Err(e) = g.command(seat, Command::ActivatePower { power_id: id.into(), x, z }) {
@@ -1627,6 +2137,9 @@ pub mod dev {
         }
         let Some((dir, every, count)) = film else { return };
         let start = LEAD + SKIP.load(Relaxed);
+        if n > start && (n - start - 1).is_multiple_of(*every) {
+            look_from(m, ((n - start - 1) / every) as usize + 1);
+        }
         if n >= start && (n - start).is_multiple_of(*every) {
             let k = (n - start) / every;
             if k > *count {

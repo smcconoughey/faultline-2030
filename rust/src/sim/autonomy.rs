@@ -179,7 +179,7 @@ impl Game {
     }
 
     /// What keeps a base standing (`strikeVal`).
-    fn strike_value(&self, team: u8, t: &Entity) -> f64 {
+    pub(super) fn strike_value(&self, team: u8, t: &Entity) -> f64 {
         let Some(d) = unit_def(t) else { return 0.0 };
         if truthy(&d["bait"]) {
             return 5.0;
