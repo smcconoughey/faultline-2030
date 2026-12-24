@@ -52,8 +52,8 @@ export function hull(b, o, v) {
   }
   /* transom, then the deck */
   const S = [-d, -d * .6, 0, bt, ...[.25, .5, .75, 1].map(t => lerp(bt, ys, t))], F = S.map(y => [-1, 0, 1].map(k => [k * (y === -d ? 0 : X(0, y)), y, zs(y)]));
-  skin(b, F.slice(0, 3), o.foul || v.foul || c(0x6b2320, .02, .8), {}); skin(b, F.slice(2, 4), bc, {}); skin(b, F.slice(3), v.hull, {});
-  const N = 40; skin(b, Array.from({ length: N + 1 }, (_, i) => { const u = i / N, p = at(u, Y(u)), x = p[0] - .02, y = p[1] - Q(u) + .01; return [-1, 0, 1].map(k => [k * x, y + (k ? 0 : (o.camber ?? .12) * Math.min(1, x / 5)), p[2]]); }), o.deckCol || v.deck, { flip: true, crease: .9 });
+  const aft = { flip: true }; skin(b, F.slice(0, 3), o.foul || v.foul || c(0x6b2320, .02, .8), aft); skin(b, F.slice(2, 4), bc, aft); skin(b, F.slice(3), v.hull, aft);
+  const N = 40; skin(b, Array.from({ length: N + 1 }, (_, i) => { const u = i / N, y0 = Y(u) - Q(u), p = at(u, y0), x = Math.max(0, p[0] - (Q(u) ? .12 : .02)), y = y0 + .01; return [-1, 0, 1].map(k => [k * x, y + (k ? 0 : (o.camber ?? .12) * Math.min(1, x / 5)), p[2]]); }), o.deckCol || v.deck, { flip: true, crease: .9 });
   const uz = (z, y) => clamp((z - zs(y)) / (zb(y) - zs(y)), 0, 1);
   return { L, z0: 0, z1: L, y: z => Y(clamp(z / L, 0, 1)) - Q(clamp(z / L, 0, 1)), top: z => Y(clamp(z / L, 0, 1)), b: z => D(clamp(z / L, 0, 1)), side: (z, y) => X(uz(z, y), y) };
 }
@@ -71,12 +71,12 @@ export function upper(b, H, o, v) {
     skin(b, m(Z.map(z => [y0(z), lerp(y0(z), hy(z), .5), hy(z)].map(y => pt(z, y)))), col, { flip: s < 0 });
     if (o.drop) skin(b, m(Z.map(z => { const p = pt(z, hy(z)); return [p, [p[0] - .25, p[1], p[2]], [p[0] - .25, p[1] - dr(z), p[2]]]; })), col, { flip: s < 0 });
   }
-  const end = (z, f) => { const ys = [y0(z), hy(z) - (f ? dr(z) : dr(z))]; skin(b, ys.map(y => [-1, 1].map(k => { const p = pt(z, y); return [k * p[0], p[1], p[2]]; })), col, { flip: f }); }; end(z0, false); end(z1, true);
+  const end = (z, f) => { const ys = [y0(z), hy(z) - dr(z)]; skin(b, ys.map(y => [-1, 1].map(k => { const p = pt(z, y); return [k * p[0], p[1], p[2]]; })), col, { flip: f }); }; end(z0, true); end(z1, false);
   if (o.roof !== 0) skin(b, Z.map(z => { const p = pt(z, hy(z)); return [-1, 1].map(k => [k * (p[0] - (o.drop ? .24 : .12)), p[1] - dr(z) + .015, p[2]]); }), o.roof || v.deck, { flip: true, crease: .9 });
   if (!o.drop) skin(b, Z.map(z => { const p = pt(z, hy(z)); return [-1, 1].map(k => [k * p[0], p[1], p[2]]); }), col, { flip: true, crease: .9 });
   const inv = (z, y) => { const a = z0 + lb * Math.max(0, y - y0(z0)), e = z1 - lf * Math.max(0, y - y0(z1)); return clamp(z0 + (z - a) / (e - a) * (z1 - z0), z0, z1); };
   /* flat panel on the after (0) or forward (1) end wall */
-  const panel = (f, xa, xb, ya, yb, cl, off = .06) => { const zq = y => f ? z1 - lf * (y - y0(z1)) + off : z0 + lb * (y - y0(z0)) - off; skin(b, [ya, yb].map(y => [xa, xb].map(x => [x, y, zq(y)])), cl, { flip: !!f }); };
+  const panel = (f, xa, xb, ya, yb, cl, off = .06) => { const zq = y => f ? z1 - lf * (y - y0(z1)) + off : z0 + lb * (y - y0(z0)) - off; skin(b, [ya, yb].map(y => [xa, xb].map(x => [x, y, zq(y)])), cl, { flip: !f }); };
   return { L: H.L, z0, z1, panel, y: z => hy(z) - dr(z), top: hy, b: z => { const q = inv(z, hy(z)); return pt(q, hy(q))[0]; }, side: (z, y) => { const q = inv(z, y); return B(q) - lean(q) * (y - y0(q)); }, lean, H };
 }
 /* solid on a plan outline: bot and top are lists of [x, z] for the right-hand side running from aft to forward */
@@ -103,7 +103,7 @@ export function mass(b, o, col) {
     }
     return T;
   };
-  T.roof = (cl, i = .2) => { const xs = B.map(p => p[0]), zs = B.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2, a = Math.max(.1, 1 - i / (Math.max(...xs) - cx)), e = Math.max(.1, 1 - i / (Math.max(...zs) - cz)); skin(b, [0, 1].map(k => B.slice(0, n / 2).map((p, j) => { const q = k ? B[n - 1 - j] : p; return [cx + (q[0] - cx) * a, y1 + .03, cz + (q[1] - cz) * e]; })), cl, { crease: .9 }); return T; };
+  T.roof = (cl, i = .2) => { const xs = B.map(p => p[0]), zs = B.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2, a = Math.max(.1, 1 - i / (Math.max(...xs) - cx)), e = Math.max(.1, 1 - i / (Math.max(...zs) - cz)); skin(b, [0, 1].map(k => B.slice(0, n / 2).map((p, j) => { const q = k ? B[n - 1 - j] : p; return [cx + (q[0] - cx) * a, y1 + .03, cz + (q[1] - cz) * e]; })), cl, { crease: .9, flip: true }); return T; };
   T.door = (nx, nz, u, cl) => { T.put(nx, nz, y0 + 1.25, u, 1, 2.1, .1, cl); T.put(nx, nz, y0 + 1.25, u, .78, 1.86, .16, col); return T; };
   T.vent = (nx, nz, y, u, w, hh, cl = SOOT, n = 4) => { T.put(nx, nz, y, u, w, hh, .1, cl); for (let i = 1; i < n; i++) T.put(nx, nz, y - hh / 2 + hh * i / n, u, w, .09, .2, col); return T; };
   T.wrap = (ya, yb, cl, d = .05) => { const at = y => { const q = (y - y0) / h; return A.map((p, i) => { const x = lerp(p[0], B[i][0], q), z = lerp(p[1], B[i][1], q), l = Math.hypot(x - (o.x || 0), z - cz) || 1; return [x + (x - (o.x || 0)) / l * d * 1.5, z + (z - cz) / l * d * 1.5]; }); }; b.loft([{ at: ya, pts: at(ya) }, { at: yb, pts: at(yb) }], 0, 0, 0, cl, { axis: 'y', crease: .5, open: true }); return T; };
@@ -127,11 +127,11 @@ export function plate(b, H, s, z0, z1, y0, y1, col, o = {}) {
 const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', D: 'abcdef', F: 'aefg', P: 'abefg' };
 /* pennant number on both bows; sh leans it, shade draws a drop shadow */
 export function number(b, H, txt, zc, yc, h, col, o = {}) {
-  const S = String(txt), w = h * .55, t = h * .17, step = w + h * .26;
+  const S = String(txt), w = h * .55, t = h * .17, gap = h * .24, W = [...S].map(k => k === '1' ? t : w), all = W.reduce((a, q) => a + q, gap * (S.length - 1)), X = W.map((q, i) => W.slice(0, i).reduce((a, e) => a + e + gap, 0) + q / 2 - all / 2);
   const put = (s, cl, dz, dy, off) => S.split('').forEach((ch, i) => {
-    const dir = s > 0 ? -1 : 1, z = zc + dir * (i - (S.length - 1) / 2) * step + dz, seg = (za, zb, ya, yb) => plate(b, H, s, z + Math.min(dir * za, dir * zb), z + Math.max(dir * za, dir * zb), yc + ya + dy, yc + yb + dy, cl, { off, shear: 0 });
+    const dir = s > 0 ? -1 : 1, z = zc + dir * X[i] + dz, seg = (za, zb, ya, yb) => plate(b, H, s, z + Math.min(dir * za, dir * zb), z + Math.max(dir * za, dir * zb), yc + ya + dy, yc + yb + dy, cl, { off, shear: 0 });
     const lean = (y) => (o.lean || 0) * y * dir;
-    for (const g of SEG[ch] || '') { const hy = { a: h / 2 - t / 2, d: -h / 2 + t / 2, g: 0 }[g]; if (hy != null) { const k = lean(hy) * dir; seg(-w / 2 + k, w / 2 + k, hy - t / 2, hy + t / 2); } else { const r = g === 'b' || g === 'c', hi = g === 'b' || g === 'f', k = lean(hi ? h / 4 : -h / 4) * dir; seg((r ? w / 2 - t : -w / 2) + k, (r ? w / 2 : -w / 2 + t) + k, hi ? 0 : -h / 2, hi ? h / 2 : 0); } }
+    for (const g of SEG[ch] || '') { const hy = { a: h / 2 - t / 2, d: -h / 2 + t / 2, g: 0 }[g]; if (hy != null) { const k = lean(hy) * dir; seg(-w / 2 + k, w / 2 + k, hy - t / 2, hy + t / 2); } else { const r = ch !== '1' && (g === 'b' || g === 'c'), one = ch === '1', hi = g === 'b' || g === 'f', k = lean(hi ? h / 4 : -h / 4) * dir; seg((one ? -t / 2 : r ? w / 2 - t : -w / 2) + k, (one ? t / 2 : r ? w / 2 : -w / 2 + t) + k, hi ? 0 : -h / 2, hi ? h / 2 : 0); } }
   });
   for (const s of [1, -1]) { if (o.shade) put(s, o.shade, -.09 * h, -.06 * h, .04); put(s, col, 0, 0, .08); }
 }
@@ -184,8 +184,8 @@ export function rib(b, x, y, z, k = 1, tube = TUBE, ry = 0) {
 export function rafts(b, x, y, z, n, o = {}) { b.sym(s => { for (let i = 0; i < n; i++) { const p = z + i * (o.step || 1.6); b.box(.75, .25, .5, s * x, y + .15, p, DARK, { bevel: 0 }); b.cyl(.36, 1.3, s * x, y + .6, p, CANIS, { rx: HP, seg: 10 }); } }); }
 export const buoy = (b, x, y, z, ry = HP) => b.torus(.36, .1, x, y, z, ORANGE, { ry, seg: 10 });
 /* bollards, capstans, chains and breakwater of a fo'c'sle */
-export function anchors(b, H, z, y, o = {}) {
-  b.sym(s => { const x = H.side(z, y), w = o.k || 1; plate(b, H, s, z - 1.1 * w, z + 1.1 * w, y - .9 * w, y + .9 * w, SOOT, { off: .06 }); b.box(.3, 1.9 * w, .35 * w, s * (x + .16), y - .1, z, METAL, { rx: .5, bevel: 0 }); b.box(.34, .4 * w, 1.5 * w, s * (x + .16), y - .85 * w, z - .45 * w, METAL, { rx: .5, bevel: 0 }); });
+export function anchors(b, H, z, y, v, o = {}) {
+  const w = o.k || .8; b.sym(s => { const x = H.side(z, y), T = (dx, dy, dz) => [s * (x + dx), y + dy, z + dz]; plate(b, H, s, z - .75 * w, z + .75 * w, y - .35 * w, y + .95 * w, v.trim, { off: .05 }); b.cyl(.34 * w, .12, ...T(.08, .5 * w, 0), SOOT, { rz: HP, seg: 10 }); b.box(.26, 1.7 * w, .3 * w, ...T(.2, -.25 * w, 0), METAL, { bevel: 0 }); for (const k of [-1, 1]) b.box(.3, 1 * w, .26 * w, ...T(.22, -.75 * w, k * .42 * w), METAL, { rx: -k * .75, bevel: 0 }); });
 }
 export function capstans(b, H, z, v, x = 1.3) { const y = H.y(z); b.sym(s => { b.cyl(.45, 1, s * x, y + .5, z, v.trim, { seg: 10 }); b.cyl(.6, .15, s * x, y + 1, z, v.trim, { seg: 10 }); const f = z + 7; rod(b, [s * x * .9, y + .12, z + .5], [s * x * .55, H.y(f) + .14, f], .11, SOOT, 4); b.box(.5, .4, 1, s * (H.b(z) - 1), y + .2, z + 1.4, METAL, { bevel: 0 }); b.box(.5, .4, 1, s * (H.b(z + 6) - .9), H.y(z + 6) + .2, z + 6, METAL, { bevel: 0 }); }); }
 /* ensign on the stern staff and a jack staff on the stem; size in metres, a little larger than life so it can be read */
@@ -203,7 +203,7 @@ export function mount(b, x, y, z, o, shield) {
   const t = o.part || 'turret', k = t === 'turret' ? 'barrel' : t.replace('turret', 'barrel'); b.part(t, [x, y, z]); shield();
   b.part(k, [x, y + o.h, z + o.f], t); const r = o.r, L = o.len, X = o.twin || 0;
   for (const s of X ? [-1, 1] : [0]) b.lathe(o.prof ? o.prof(r, L) : [[r * 2.1, 0], [r * 1.9, L * .1], [r * 1.35, L * .13], [r * 1.05, L * .75], [r, L * .97], [r * 1.25, L * .975], [r * 1.25, L]], x + s * X, y + o.h, z + o.f, o.bcol || METAL, { seg: 9 });
-  if (o.extra) o.extra(); if (o.muzzle !== 0) { b.meta.muzzle = [x, y + o.h, z + o.f + L]; b.meta.recoil = .1; } b.part('body');
+  if (o.extra) o.extra(); if (o.muzzle !== 0) { b.meta.muzzle = [x, y + o.h, z + o.f + L]; b.meta.recoil = .05; } b.part('body');
 }
 /* Phalanx: 4.7 m tall, white dome over the drum */
 export function phalanx(b, x, y, z, dir, v) {
