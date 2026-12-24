@@ -21,12 +21,15 @@ const WHOLE = {
 const cache = new Map();
 export function unitModel(def) {
   let m = cache.get(def.id); if (m) return m;
-  if (WHOLE[def.mo?.type]) { m = WHOLE[def.mo.type](def); cache.set(def.id, m); return m; }
+  m = WHOLE[def.mo?.type] ? WHOLE[def.mo.type](def) : unitMB(def).build(); cache.set(def.id, m); return m;
+}
+/* the same before its pieces are merged; the building sets park these in their halls */
+export function unitMB(def) {
   const f = F[def.f], mk = () => new MB(f.dark, def.armor === 'inf' ? 1.6 : def.fly ? 0 : 1.2), o = { ...(def.mo || {}), role: def.role, id: def.id };
   let b = mk(); const fn = T[def.mk]?.[o.type];
   if (def.mk === 'dozer') WDOZER[o.type] ? WDOZER[o.type](b, o) : (EDOZER[o.type] || dozer)(b, f.style || def.f);
   else if (fn) { if (o.type === 'apache') b.pov = 0x565c4e; fn(b, o); }
   else if (def.mk && def.mk !== 'inf') { const r = def.r || 1.4; b.box(r * 1.1, r * .7, r * 2, 0, r * .5, 0, 'p'); b.box(r * .7, r * .3, r * .8, 0, r, 0, 't'); }
   else infantry(b, o);
-  b.fac = def.f; livery(b, def); m = b.build(); cache.set(def.id, m); return m;
+  b.fac = def.f; livery(b, def); return b;
 }

@@ -22,11 +22,8 @@ const KIND_ADOBE: u8 = 12;     // SURF::adobe = 9
 const KIND_SANDBAG: u8 = 13;   // SURF::sandbag = 10
 
 // Exact UV rects inside `leaf.rgba.gz` (matching `models.bin.gz` flipped-V convention):
-const UV_OAK: [f32; 4] = [0.005, 0.753, 0.245, 0.997];
 const UV_GRASS: [f32; 4] = [0.505, 0.753, 0.745, 0.997];
 const UV_WEED: [f32; 4] = [0.755, 0.753, 0.995, 0.997];
-const UV_SPRIG: [f32; 4] = [0.255, 0.503, 0.495, 0.747];
-const UV_DRY: [f32; 4] = [0.505, 0.503, 0.745, 0.747];
 const UV_CROP: [f32; 4] = [0.505, 0.003, 0.745, 0.247];
 const UV_SMALL: [f32; 4] = [0.755, 0.003, 0.995, 0.247];
 const UV_FERN: [f32; 4] = [0.755, 0.503, 0.995, 0.747];
@@ -152,36 +149,6 @@ impl Mesh {
 }
 
 /* ---------- 1. Multi-Layered 3D Vegetation ---------- */
-
-fn bush() -> Mesh {
-    let mut m = Mesh::default();
-    for k in 0..6 {
-        let a = k as f32 / 6.0 * TAU + 0.2;
-        let r = 0.26 + (k % 3) as f32 * 0.08;
-        let col = [0x66763a, 0x748344, 0x5c6c36][k % 3];
-        m.leaf_card(Vec3::new(a.cos() * r, -0.08, a.sin() * r), 1.25 + (k % 2) as f32 * 0.25, 0.95 + (k % 3) as f32 * 0.14, 1.57 - a, 0.62, 0.0, UV_SMALL, col, 95);
-    }
-    // Closed over the top.
-    for k in 0..3 {
-        let a = k as f32 / 3.0 * TAU + 0.65;
-        m.leaf_card(Vec3::new(-a.cos() * 0.48, 0.5 + k as f32 * 0.1, -a.sin() * 0.48), 1.3, 1.15, 1.57 - a, 1.22, 0.0, if k == 1 { UV_SMALL } else { UV_OAK }, [0x828f4c, 0x74823f, 0x7b8a48][k], 115);
-    }
-    m
-}
-
-fn desert_bush() -> Mesh {
-    let mut m = Mesh::default();
-    for k in 0..6 {
-        let a = k as f32 / 6.0 * TAU + 0.35;
-        let (uv, col) = if k % 3 == 0 { (UV_SPRIG, 0x858553) } else { (UV_DRY, 0x9d9068) };
-        m.leaf_card(Vec3::new(a.cos() * 0.16, -0.02, a.sin() * 0.16), 1.1, 0.75 + (k % 2) as f32 * 0.2, 1.57 - a, 0.72, 0.0, uv, col, 85);
-    }
-    for k in 0..3 {
-        let a = k as f32 / 3.0 * TAU + 0.8;
-        m.leaf_card(Vec3::new(a.cos() * 0.08, 0.0, a.sin() * 0.08), 0.95, 0.85, 1.57 - a, 0.3, 0.0, UV_DRY, 0xa89a70, 95);
-    }
-    m
-}
 
 /// A clump of meadow grass; `tall` ones stand in seed.
 fn grass_patch(tall: bool) -> Mesh {
@@ -312,6 +279,23 @@ fn jersey_barrier() -> Mesh {
     m.cube(Vec3::new(0.0, 0.16, 0.0), Vec3::new(2.4, 0.32, 0.62), 0.0, 0.0, 0x9ea0a2, 225, 0, 0, KIND_CONCRETE);
     m.cube(Vec3::new(0.0, 0.56, 0.0), Vec3::new(2.4, 0.52, 0.32), 0.0, 0.0, 0xa8aaac, 220, 0, 0, KIND_CONCRETE);
     m.cube(Vec3::new(0.0, 0.84, 0.0), Vec3::new(0.18, 0.05, 0.18), 0.0, 0.0, 0xd8a030, 80, 0, 20, KIND_PLAIN);
+    m
+}
+
+/// A roundabout's middle, 1 m in radius: black and white kerb round a paved top.
+fn island() -> Mesh {
+    let mut m = Mesh::default();
+    let n = 32;
+    for k in 0..n {
+        let at = |k: usize, r: f32, y: f32| {
+            let (s, c) = (k as f32 / n as f32 * TAU).sin_cos();
+            Vec3::new(c * r, y, s * r)
+        };
+        let col = if k % 2 == 0 { 0xb8b4a8 } else { 0x2c2d30 };
+        m.quad(at(k + 1, 1.0, -0.6), at(k, 1.0, -0.6), at(k, 0.99, 0.2), at(k + 1, 0.99, 0.2), col, 200, 0, 0, KIND_CONCRETE);
+        m.quad(at(k + 1, 0.99, 0.2), at(k, 0.99, 0.2), at(k, 0.92, 0.2), at(k + 1, 0.92, 0.2), col, 200, 0, 0, KIND_CONCRETE);
+        m.tri(Vec3::new(0.0, 0.16, 0.0), at(k + 1, 0.93, 0.16), at(k, 0.93, 0.16), 0x6e6a60, 225, KIND_CONCRETE);
+    }
     m
 }
 
@@ -623,8 +607,6 @@ fn lily() -> Mesh {
 
 /// Register procedural environment props into `assets3d::Models`.
 pub fn add_models(out: &mut Models) {
-    bush().into_model(out, "env:bush");
-    desert_bush().into_model(out, "env:desert_bush");
     grass_patch(false).into_model(out, "env:grass_patch");
     grass_patch(true).into_model(out, "env:grass_tall");
     flowers(0xf4f0e2).into_model(out, "env:flowers_white");
@@ -649,6 +631,7 @@ pub fn add_models(out: &mut Models) {
     utility_pole().into_model(out, "env:pole");
     guardrail().into_model(out, "env:guardrail");
     jersey_barrier().into_model(out, "env:barrier");
+    island().into_model(out, "env:island");
     snow_stake().into_model(out, "env:snow_stake");
     power_wire().into_model(out, "env:wire");
     fence_wood().into_model(out, "env:fence_wood");

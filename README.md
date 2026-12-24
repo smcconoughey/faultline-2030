@@ -37,8 +37,8 @@ Career progress and options are saved in `%APPDATA%\Faultline2030` on Windows, `
 ## The game
 
 - **Six nations**, each a different answer to the same sentence, with three generals, its own units, powers, doctrine and rules.
-  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
-  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
+  - *United States*, Joint Task Force Lancer. **See first. You win by marking.** Scouts and drones mark targets for artillery and aircraft, everything sees 10% farther, ground units shoot 5% farther, units cost 8% less than list price, the airfield comes early, vehicles take field kits, and Firebases upgrade into C-RAM, TOW or radar posts. Expensive, so every loss hurts.
+  - *China*, the PLA Western Expeditionary Group. **Stay together. You win by staying together.** Command Tracks make the formations around them fight harder, vehicles and infantry are cheaper and train 15% faster, air defense reaches 10% farther, shipyards build faster, the grid can be overcharged, and Heavy Industry or a Cyber Operations Hub (pick one) grows the economy.
   - *Ashfall Front* (Jabhat al-Ramad), a militia, drone and missile network dug into the Sabkha Rift, a fictional oil coast where the 2027 refinery fires never went out. **Be everywhere. You win by being everywhere.** No power grid to bomb, tunnels under every town, cheap fighters, Shaheds and FPV drones, buildings that patch themselves, wrecks that become upgrades and buildings rebuilt on their own rubble.
   - *United Kingdom*, UK Strike Group Talisman. **Lose nothing. Every loss is a decision.** Every soldier, vehicle and aircraft arrives a Veteran with 5% more health; Challenger 3, Ajax, Archer, DragonFire, SAS, Typhoon, Type 45 and Storm Shadow.
   - *Russia*, the 9th Expeditionary Corps. **Fires. You win by fires.** Drones find, guns that fire 15% faster strike, cheaper assault infantry take what is left; T-72B3 to T-14, TOS-1A, Krasukha jamming, Lancets and Gerans, Iskander and Oreshnik.
@@ -125,9 +125,9 @@ Only needed after changing the JavaScript reference in `src/`. Run from the repo
 
 - `npm run catalog:rust` rewrites `rust/data/catalog.json` (factions, generals, units, buildings, powers, upgrades, maps) and the height and blocker grids in `rust/data/terrain/` from `src/data.js` and `src/maps.js`.
 - `node tools/export-rust-assets.mjs` rewrites `rust/desktop/assets/models.bin.gz`, `maps/<id>.world.gz`, `maps/<id>.mini` and `tex/*.rgba.gz` using the browser game's own model and map code. It needs Playwright's Chromium for the canvas-painted textures. Do not pipe its output into `head`, which cuts the gzip files short.
-- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo.
+- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo. Gen. Hegseth's are press pictures standing in for the alpha: `rust/desktop/assets/portraits/PLACEHOLDERS.md` lists what to replace before release.
 
-Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers) and `bonus.json` (crate Outpost buildings).
+Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers), `autonomous.json` (Gen. Hegseth's force) and `bonus.json` (crate Outpost buildings).
 
 ## Tests
 

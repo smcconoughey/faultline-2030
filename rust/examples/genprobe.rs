@@ -1,5 +1,5 @@
 //! Bots under every general, each against every general of another nation:
-//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds]`
+//! how often it wins and which of its own units it fields. `genprobe [minutes] [seeds] [only,these,generals]`
 use faultline_core::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -14,6 +14,8 @@ struct Tally {
 
 fn main() {
     let arg = |i: usize, d: u64| std::env::args().nth(i).and_then(|v| v.parse().ok()).unwrap_or(d);
+    // TRACE=1 also prints both sides' money and forces every 40 s.
+    let trace = std::env::var_os("TRACE").is_some();
     let (minutes, seeds) = (arg(1, 16), arg(2, 1));
     let cat = data::GameCatalog::embedded();
     let all = [Faction::Coalition, Faction::Meridian, Faction::Ashfall, Faction::Uk, Faction::Russia, Faction::Korea];
@@ -26,6 +28,10 @@ fn main() {
                 pairs.push((a.clone(), gens[b * 3 + (i + b + s) % 3].clone(), s as u32));
             }
         }
+    }
+    // With a list, only the matches one of them plays in.
+    if let Some(list) = std::env::args().nth(3) {
+        pairs.retain(|(a, b, _)| list.split(',').any(|w| a.0.starts_with(w) || b.0.starts_with(w)));
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let tallies: Mutex<BTreeMap<String, Tally>> = Mutex::default();
@@ -51,6 +57,21 @@ fn main() {
                     }
                     g.step();
                     g.drain_events();
+                    if trace && g.tick % 1200 == 0 {
+                        for p in 0..2 {
+                            let (mut army, mut n, mut bld) = (0.0, BTreeMap::<&str, u32>::new(), 0);
+                            for e in g.entities.values().filter(|e| e.owner == p) {
+                                let id = e.catalog_id.as_deref().unwrap_or("");
+                                if e.kind == EntityKind::Building {
+                                    bld += 1;
+                                } else if let Some(d) = cat.unit(id) {
+                                    *n.entry(id).or_default() += 1;
+                                    army += if d["w"].is_object() { d["cost"].as_f64().unwrap_or(0.0) } else { 0.0 };
+                                }
+                            }
+                            println!("T {i:2} {:4}s {:9} ${:6} army {army:6} bld {bld:2} {n:?}", g.tick / 30, names[p], g.players[p].credits);
+                        }
+                    }
                     if g.tick % 15 == 0 {
                         for e in g.entities.values().filter(|e| e.owner < 2 && e.kind == EntityKind::Unit) {
                             let id = e.catalog_id.as_deref().unwrap_or("");

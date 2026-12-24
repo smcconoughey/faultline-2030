@@ -5,8 +5,8 @@ import { dropAfterUpload } from './textures.js';
    Each sheet has three passes: colour, mask and height. Where the mask is white the colour multiplies the
    surface's own paint (mid grey 180 = unchanged); where it is black the colour is used as it is (mortar, rust,
    bare metal, gaps). Height becomes the normal map. */
-export const SURF = { steel: 0, brick: 1, concrete: 2, corrugated: 3, tile: 4, wood: 5, plaster: 6, tarmac: 7, fabric: 8, adobe: 9, sandbag: 10 };
-export const SURF_SCALE = [.26, .42, .2, .3, .36, .42, .2, .17, .33, .25, .5];
+export const SURF = { steel: 0, brick: 1, concrete: 2, corrugated: 3, tile: 4, wood: 5, plaster: 6, tarmac: 7, fabric: 8, adobe: 9, sandbag: 10, thatch: 11 };
+export const SURF_SCALE = [.26, .42, .2, .3, .36, .42, .2, .17, .33, .25, .5, .38];
 const N = 512, T = 6.2832;
 
 const P = {
@@ -124,6 +124,19 @@ const P = {
       }
     }
     for (let i = 0; i < 16; i++) k.streak(c, R() * N, R() * N, 6 + R() * 22, 60 + R() * 160, '50,36,22', .06 + R() * .09);
+  },
+  /* courses of straw laid down the slope, each ragged end shading the one below */
+  thatch(c, m, h, R, k) {
+    c.fillStyle = '#7c7c7c'; c.fillRect(0, 0, N, N); h.fillStyle = '#606060'; h.fillRect(0, 0, N, N);
+    for (let row = 0; row < 5; row++) {
+      const y0 = row * N / 5;
+      for (const oy of [-N, 0, N]) { const g = c.createLinearGradient(0, y0 + oy, 0, y0 + oy + 26); g.addColorStop(0, 'rgba(14,10,6,.75)'); g.addColorStop(1, 'rgba(14,10,6,0)'); c.fillStyle = g; c.fillRect(0, y0 + oy, N, 26); h.fillStyle = 'rgba(0,0,0,.5)'; h.fillRect(0, y0 + oy, N, 12); }
+      for (let i = 0; i < 760; i++) {
+        const x = R() * N, l = 70 + R() * 50, y = y0 - l + R() * 22 + R() * R() * 14, a = (R() - .5) * 13, t = 118 + R() * 112 | 0, w = 1.1 + R() * 2.2;
+        for (const ox of [-N, 0, N]) for (const oy of [0, N]) { if (x + ox < -20 || x + ox > N + 20) continue; c.strokeStyle = `rgba(${t},${t * .97 | 0},${t * .9 | 0},.8)`; c.lineWidth = w; c.beginPath(); c.moveTo(x + ox, y + oy); c.lineTo(x + ox + a, y + oy + l); c.stroke(); h.strokeStyle = `rgba(${t},0,0,.7)`; h.lineWidth = w; h.beginPath(); h.moveTo(x + ox, y + oy); h.lineTo(x + ox + a, y + oy + l); h.stroke(); }
+      }
+    }
+    k.blots(c, 50, 24, 90, .13);
   },
   sandbag(c, m, h, R, k) {
     c.fillStyle = '#1a1712'; c.fillRect(0, 0, N, N); m.fillStyle = '#000'; m.fillRect(0, 0, N, N); h.fillStyle = '#101010'; h.fillRect(0, 0, N, N);

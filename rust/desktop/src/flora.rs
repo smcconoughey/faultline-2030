@@ -38,6 +38,20 @@ pub fn species(w: &World, ty: &str, x: f32, z: f32) -> &'static str {
     }
 }
 
+/// The shrub drawn for a prop at a point, others as they are. Kinds keep
+/// together, as they do along a hedge.
+pub fn shrub(id: &str, x: f32, z: f32) -> &str {
+    match id {
+        "env:desert_bush" => "tree:sage",
+        "env:bush" => match vnoise(x / 11.0, z / 11.0, 814) * 0.6 + hash(x, z, 815) * 0.4 {
+            k if k < 0.42 => "tree:bush",
+            k if k < 0.6 => "tree:bush2",
+            _ => "tree:bush3",
+        },
+        _ => id,
+    }
+}
+
 fn evergreen(sp: &str) -> bool {
     ["pine", "snowpine", "palm", "date", "scrub", "acacia", "dead"].iter().any(|p| sp.starts_with(p))
 }

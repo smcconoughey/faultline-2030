@@ -350,6 +350,11 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
             }
         }
         GameEvent::MissionSet { .. } => {}
+        GameEvent::Withdrawing { owner, .. } => {
+            if mine(owner) {
+                m.msg("Strike group breaking off: the fight turned.", MsgKind::Warn, Some("withdraw"));
+            }
+        }
         GameEvent::CargoInbound { .. } | GameEvent::Departed { .. } => {}
         GameEvent::CargoDropped { owner, amount, .. } => {
             if mine(owner) {
@@ -358,7 +363,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         }
         GameEvent::Strain { owner, band } => {
             if mine(owner) {
-                let depot = cat::faction(m.game().players[owner].faction)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
+                let depot = m.game().force(owner)["names"]["depot"].as_str().unwrap_or("Logistics Hub").to_owned();
                 m.msg(
                     &format!(
                         "Logistics strain {}: the army is past what your supply chain carries. Upkeep is draining cash{}. Build {depot}s, or use the army.",
@@ -510,7 +515,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
                 let slot = m.me_player().powers.get(rank as usize).map(|s| s.id.clone()).unwrap_or_default();
                 let p = cat::power(&slot);
                 let pname = p.map_or("", |p| cat::s(p, "name")).to_owned();
-                let bname = cat::role_name(m.me_player().faction, p.map_or("", |p| cat::s(p, "bld")));
+                let bname = cat::role_name_for(m.game(), m.me, p.map_or("", |p| cat::s(p, "bld")));
                 m.msg(&format!("Command rank {rank} reached. {pname} can be researched at the {bname}."), MsgKind::Good, None);
             }
         }
@@ -688,7 +693,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, art: &mut Art) {
     // says what the first five minutes give you.
     if !m.spectate && !m.hud.opening_said && m.seconds() > 1.0 {
         m.hud.opening_said = true;
-        let op = &cat::faction(m.me_player().faction)["opening"];
+        let op = &m.game().force(m.me)["opening"];
         if op.is_object() {
             let plan = format!("Your opening: {}", cat::s(op, "plan"));
             m.msg(&plan, MsgKind::Info, Some("opening"));
@@ -814,10 +819,10 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             let sr = txt(&t, font(W::Semi, 11.0), if st.band > 0 { c } else { theme::DIM }).spaced(0.06).paint(p, pos2(bar.right() + 8.0, cy), Align2::LEFT_CENTER);
             x = sr.right() + 18.0;
         }
-        let uses_power_now = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
+        let uses_power_now = m.src.game().force(m.me)["usesPower"].as_bool().unwrap_or(false);
         // The nation's opening window: its line and the clock; hover for the plan.
         if let Some(left) = m.src.game().opening_left(m.me) {
-            let op = &cat::faction(pl.faction)["opening"];
+            let op = &m.src.game().force(m.me)["opening"];
             let long = format!("Opening {} · {}", theme::clock(left as f64), cat::s(op, "win"));
             let short = format!("Opening {}", theme::clock(left as f64));
             let room = limit - x - if uses_power_now { 300.0 * ts } else { 120.0 * ts };
@@ -828,7 +833,7 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
             x = or.right() + 18.0;
         }
         // Power.
-        let uses_power = cat::faction(pl.faction)["usesPower"].as_bool().unwrap_or(false);
+        let uses_power = m.src.game().force(m.me)["usesPower"].as_bool().unwrap_or(false);
         if uses_power {
             let short = pl.low_power && theme::shapes();
             let l = txt(if short { "Low power" } else { "Power" }, font(W::Regular, 11.0), if short { theme::TX } else { theme::DIM }).spaced(0.08).upper().paint(p, pos2(x, cy), Align2::LEFT_CENTER);
@@ -1308,7 +1313,7 @@ fn lock_text(m: &Match, s: &faultline_core::PowerSlot) -> String {
     let pl = m.me_player();
     let p = cat::power(&s.id);
     let bld = p.map_or("", |p| cat::s(p, "bld"));
-    let bn = cat::role_name(pl.faction, bld);
+    let bn = cat::role_name_for(g, m.me, bld);
     if let Some(gate) = p.and_then(|p| p["gate"].as_str()) {
         let d = cat::bld_for(g, m.me, gate);
         let cost = d.map_or(0, |d| g.cost_for(m.me, d));
@@ -1324,7 +1329,7 @@ fn lock_text(m: &Match, s: &faultline_core::PowerSlot) -> String {
         );
     }
     if s.tier >= 2 && !g.has_completed_role(m.me, "tech") {
-        return format!("Needs a {}.", cat::role_name(pl.faction, "tech"));
+        return format!("Needs a {}.", cat::role_name_for(g, m.me, "tech"));
     }
     if let Some(b) = g.entities.values().find(|b| b.owner == m.me && b.research.as_ref().is_some_and(|r| r.id == s.id)) {
         let r = b.research.as_ref().unwrap();
@@ -1384,14 +1389,14 @@ fn unit_upgrade_offers(m: &Match, b: &Entity, role: &str) -> Vec<Btn> {
     let me = m.me;
     let pl = m.me_player();
     let f = pl.faction;
-    let trains: Vec<&str> = cat::faction(f)["trains"][role]
+    let trains: Vec<&str> = g.force(me)["trains"][role]
         .as_array()
         .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
         .unwrap_or_default();
     let mut ups: Vec<&serde_json::Value> = cat::cat()
         .unit_upgrades(f.key())
         .iter()
-        .filter(|u| cat::s(u, "bld") == role && !pl.upgrades.contains(cat::s(u, "id")) && g.only_under(me, u).is_none())
+        .filter(|u| cat::s(u, "bld") == role && !pl.upgrades.contains(cat::s(u, "id")) && g.upgrade_open(me, u))
         .collect();
     ups.sort_by_key(|u| {
         let unit = cat::s(u, "unit");
@@ -1449,7 +1454,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     let me = m.me;
     let pl = m.me_player();
     let f = pl.faction;
-    let fdef = cat::faction(f);
+    let fdef = g.force(me);
     let es: Vec<&Entity> = m.sel.iter().filter_map(|id| g.entities.get(id)).collect();
     let own: Vec<&Entity> = es.iter().copied().filter(|e| e.owner == me).collect();
     let mut out = Vec::new();
@@ -1499,7 +1504,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                         } else if full {
                             "You may only have one".into()
                         } else {
-                            cat::req_text(f, req.unwrap_or(&serde_json::Value::Null))
+                            cat::req_text(g, me, req.unwrap_or(&serde_json::Value::Null))
                         },
                     },
                     Act::Train(b.id, id.clone()),
@@ -1532,7 +1537,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                         req: if s.tier > pl.rank {
                             format!("Needs command rank {}", s.tier)
                         } else if s.tier >= 2 && !has_tech {
-                            format!("Needs a {}", cat::role_name(f, "tech"))
+                            format!("Needs a {}", cat::role_name_for(g, me, "tech"))
                         } else if b.research.is_some() && !here {
                             "This building is already researching something.".into()
                         } else {
@@ -1589,7 +1594,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 out.push(btn);
             }
             for u in cat::upgrades(f) {
-                if cat::s(u, "bld") != role || pl.upgrades.contains(cat::s(u, "id")) {
+                if cat::s(u, "bld") != role || pl.upgrades.contains(cat::s(u, "id")) || !g.upgrade_open(me, u) {
                     continue;
                 }
                 let id = cat::s(u, "id").to_owned();
@@ -1666,15 +1671,22 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     out.push(btn);
                 }
             }
-            if matches!(role, "factory" | "airfield" | "barracks") && g.players[me].faction.has_trait("dark") {
-                let tech = g.has_completed_role(me, "tech");
+            let smart = g.smart(me);
+            if matches!(role, "factory" | "airfield" | "barracks") && (smart || g.players[me].faction.has_trait("dark")) {
+                let tech = g.can_run_dark(me);
+                let name = if smart { "Lights-out" } else { "Dark Factory" };
                 let mut btn = Btn::txt(
                     "auto",
-                    "Dark Factory",
+                    name,
                     Tip {
-                        title: "Dark Factory".into(),
+                        title: name.into(),
                         cls: format!("Autonomous production · {}", if !tech { "needs a Tech Center" } else if b.dark { "on" } else { "off" }),
-                        desc: "This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots.".into(),
+                        desc: if smart {
+                            "This building queues its own robots while you can afford them, favours anti-air when enemy aircraft are seen and stays inside your bandwidth. What it builds joins the strike plan. It keeps a $400 float."
+                        } else {
+                            "This building queues its own units while you can afford them, favours anti-air when enemy aircraft are seen, and sends everything to the rally point on attack-move. It keeps a $400 float and never builds robots."
+                        }
+                        .into(),
                         ..Default::default()
                     },
                     Act::Cmd(Command::Dark { building: b.id }),
@@ -1689,6 +1701,9 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 let swap = ch["swap"].as_f64().unwrap_or(0.0);
                 let cur = pl.choice.as_deref().or(if pl.faction.has_trait("grid") { Some("safe") } else { None });
                 for o in ch["opts"].as_array().into_iter().flatten() {
+                    if o["gen"].as_str().is_some_and(|gen| gen != pl.general) {
+                        continue;
+                    }
                     let id = cat::s(o, "id");
                     let mut btn = Btn::txt(
                         "doctrine",
@@ -1784,9 +1799,9 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                     cost: Some(cost),
                     stats: cat::stat_line(d),
                     req: if !ok {
-                        cat::req_text(f, req.unwrap_or(&serde_json::Value::Null))
+                        cat::req_text(g, me, req.unwrap_or(&serde_json::Value::Null))
                     } else if has_excl {
-                        format!("Not available with a {}", cat::role_name(f, excl.unwrap_or("")))
+                        format!("Not available with a {}", cat::role_name_for(g, me, excl.unwrap_or("")))
                     } else if uniq {
                         "Only one can be built".into()
                     } else {
@@ -1823,7 +1838,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     for e in &units {
         for d in cat::def_of(e).map(|d| &d["auton"]).and_then(|a| a.as_array()).into_iter().flatten() {
             if let Some(d) = d.as_str() {
-                if !docs.iter().any(|x| x == d) {
+                if g.doc_open(me, d) && !docs.iter().any(|x| x == d) {
                     docs.push(d.into());
                 }
             }
@@ -1945,7 +1960,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     };
     if g.players[me].faction.has_trait("kits") && units.iter().any(|e| cat::role_of(e).is_empty() && cat::def_of(e).is_some_and(|d| d["fly"] != true && d["tags"].as_array().is_some_and(|t| t.iter().any(|v| v == "veh")))) {
         let ids: Vec<EntityId> = units.iter().filter(|e| kit_ok(e)).map(|e| e.id).collect();
-        for kid in ["aps", "scout", "fix"] {
+        for kid in ["aps", "scout", "fix"].into_iter().filter(|_| !ids.is_empty() || !g.smart(me)) {
             let kd = &cat::cat().raw()["kits"][kid];
             let cost = cat::n(kd, "cost") as i32;
             let mut btn = Btn::txt(
@@ -1964,6 +1979,32 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
             btn.off = ids.is_empty() || g.players[me].credits < cost;
             out.push(btn);
         }
+    }
+    // Kits made for one unit: the Optimus loadouts.
+    for (kid, kd) in cat::cat().raw()["kits"].as_object().into_iter().flatten() {
+        let Some(base) = kd["for"].as_str() else { continue };
+        let ids: Vec<EntityId> = units.iter().filter(|e| e.kit.is_none() && e.catalog_id.as_deref() == Some(base)).map(|e| e.id).collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let cost = cat::n(kd, "cost") as i32;
+        let stats = kd["to"].as_str().and_then(|to| cat::cat().unit(to)).map(cat::stat_line).unwrap_or_default();
+        let mut btn = Btn::txt(
+            "kit",
+            cat::s(kd, "name"),
+            Tip {
+                title: cat::s(kd, "name").into(),
+                cls: format!("Loadout · ${cost} each"),
+                desc: format!("{} One kit per robot, and it stays.", cat::s(kd, "desc")),
+                stats,
+                ..Default::default()
+            },
+            Act::Cmd(Command::Kit { ids, id: kid.clone() }),
+        );
+        btn.sub = Some(theme::money(cost));
+        btn.cost = Some(cost);
+        btn.off = g.players[me].credits < cost;
+        out.push(btn);
     }
     if units.iter().any(|e| cat::role_of(e) == "hauler") {
         out.push(Btn::txt(

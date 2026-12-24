@@ -148,6 +148,205 @@
     "desc": "Chonma-20s get reactive armor: one missile or rocket hit in 12 s does a quarter of its damage (not tandem or top attack).",
     "era": 1
    }
+  ],
+  "c_uhawk": [
+   {
+    "name": "Distributed Lift Planning",
+    "desc": "U-Hawks fly 15% faster.",
+    "speed": 1.15
+   },
+   {
+    "name": "Full Cargo Floor",
+    "desc": "U-Hawks carry 25% more supplies and repair themselves out of combat.",
+    "cap": 1.25,
+    "regen": 1
+   }
+  ],
+  "c_codiaq": [
+   {
+    "name": "Pack Sensing",
+    "desc": "CODiAQs see 25% farther and find hidden units within 14.",
+    "sight": 1.25,
+    "det": 14
+   },
+   {
+    "name": "Self-Righting Gait",
+    "desc": "CODiAQs move 15% faster and repair themselves out of combat.",
+    "speed": 1.15,
+    "regen": 1
+   }
+  ],
+  "c_ghostx": [
+   {
+    "name": "Dual-Battery Pack",
+    "desc": "Ghost-Xs fly 15% faster and see 15% farther.",
+    "speed": 1.15,
+    "sight": 1.15
+   },
+   {
+    "name": "Passive Radio Finder",
+    "desc": "Ghost-Xs find hidden units within 38.",
+    "det": 38
+   }
+  ],
+  "c_ripsaw": [
+   {
+    "name": "Tethered Spotter",
+    "desc": "Ripsaws see 25% farther and shoot 10% farther.",
+    "sight": 1.25,
+    "range": 1.1
+   },
+   {
+    "name": "Autonomous Hard-Kill",
+    "desc": "Ripsaws get an active protection system that shoots down one missile or drone every 10 s.",
+    "aps": 1
+   }
+  ],
+  "c_optimus": [
+   {
+    "name": "Fire-Control Vision",
+    "desc": "Every Optimus, whatever its kit, sees 20% farther and shoots 10% farther.",
+    "sight": 1.2,
+    "range": 1.1
+   },
+   {
+    "name": "Swappable Limbs",
+    "desc": "Every Optimus repairs itself out of combat and moves 15% faster.",
+    "regen": 1,
+    "speed": 1.15
+   }
+  ],
+  "c_ultra": [
+   {
+    "name": "Triage Planner",
+    "desc": "ULTRAs repair 30% faster.",
+    "heal": 1.3
+   },
+   {
+    "name": "Passive Terrain Driving",
+    "desc": "ULTRAs move 20% faster and take 20% less damage from blasts.",
+    "speed": 1.2,
+    "blast": 0.8
+   }
+  ],
+  "c_roadrunner": [
+   {
+    "name": "Shared Track Picture",
+    "desc": "Roadrunners see 30% farther and reach 10% farther.",
+    "sight": 1.3,
+    "range": 1.1
+   },
+   {
+    "name": "Recoverable Interceptors",
+    "desc": "Interceptors that found nothing to hit fly home: Roadrunners fire 25% faster.",
+    "rof": 1.25
+   }
+  ],
+  "c_boltm": [
+   {
+    "name": "Terminal Recognition",
+    "desc": "Bolt-Ms see 25% farther and fly 15% faster.",
+    "sight": 1.25,
+    "speed": 1.15
+   },
+   {
+    "name": "Larger Munition",
+    "desc": "Bolt-Ms deal 25% more damage.",
+    "dmg": 1.25
+   }
+  ],
+  "c_pulsar": [
+   {
+    "name": "Emitter Library",
+    "desc": "Pulsars find hidden units within 36 and see 20% farther.",
+    "det": 36,
+    "sight": 1.2
+   },
+   {
+    "name": "Low-Signature Drive",
+    "desc": "Pulsars move 20% faster and repair themselves out of combat.",
+    "speed": 1.2,
+    "regen": 1
+   }
+  ],
+  "c_corsair": [
+   {
+    "name": "Stabilized Mount",
+    "desc": "Corsairs deal 20% more damage and see 15% farther.",
+    "dmg": 1.2,
+    "sight": 1.15
+   },
+   {
+    "name": "Sprint Trim",
+    "desc": "Corsairs move 15% faster and take 15% less damage.",
+    "speed": 1.15,
+    "armor": 0.85
+   }
+  ],
+  "c_marauder": [
+   {
+    "name": "Second Launcher Container",
+    "desc": "Marauders fire 25% faster.",
+    "rof": 1.25
+   },
+   {
+    "name": "Decoy Buoys",
+    "desc": "Marauders take 20% less damage and see 15% farther.",
+    "armor": 0.8,
+    "sight": 1.15
+   }
+  ],
+  "c_divexl": [
+   {
+    "name": "Copperhead-500M",
+    "desc": "Dive-XLs deal 25% more damage and reload 10% faster.",
+    "dmg": 1.25,
+    "rof": 1.1
+   },
+   {
+    "name": "Free-Flooded Hull",
+    "desc": "Dive-XLs gain 25% health and move 10% faster.",
+    "hp": 1.25,
+    "speed": 1.1
+   }
+  ],
+  "c_alpv": [
+   {
+    "name": "Kevlar Skin",
+    "desc": "ALPVs gain 30% health.",
+    "hp": 1.3
+   },
+   {
+    "name": "Twin Diesels",
+    "desc": "ALPVs move 20% faster.",
+    "speed": 1.2
+   }
+  ],
+  "c_caml": [
+   {
+    "name": "Shoot-and-Scoot Planner",
+    "desc": "CAMLs move 25% faster.",
+    "speed": 1.25
+   },
+   {
+    "name": "Extended-Range Pods",
+    "desc": "CAML rockets reach 15% farther.",
+    "range": 1.15
+   }
+  ],
+  "c_xbat": [
+   {
+    "name": "Cooperative Sensing",
+    "desc": "X-BATs see 20% farther and shoot 10% farther.",
+    "sight": 1.2,
+    "range": 1.1
+   },
+   {
+    "name": "Fast Turnaround",
+    "desc": "X-BATs reload 20% faster and repair themselves out of combat.",
+    "rof": 1.2,
+    "regen": 1
+   }
   ]
  },
  "faction": [

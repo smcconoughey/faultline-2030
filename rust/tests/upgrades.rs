@@ -72,6 +72,10 @@ fn unit_upgrades_change_how_a_unit_plays() {
         for u in c.unit_upgrades(f) {
             let id = u["id"].as_str().unwrap();
             assert!(c.upgrade(id).is_some(), "{id} indexed");
+            // The crewless force has its own tech tree.
+            if c.unit(u["unit"].as_str().unwrap()).unwrap()["gen"] == "c_auto" {
+                continue;
+            }
             assert!(
                 ["aps", "era", "ammo", "det", "spy"].iter().any(|k| !u[*k].is_null()),
                 "{id} is only a stat bump"

@@ -15,7 +15,7 @@ const STAGE_WAIT: f64 = 14.0;
 fn worth(role: &str) -> f64 {
     match role {
         "super" => 60.0,
-        "depot" | "market" | "dropzone" | "cyber" | "gas" | "pit" | "uor" => 30.0,
+        "depot" | "market" | "dropzone" | "datacenter" | "cyber" | "gas" | "pit" | "uor" => 30.0,
         "power" | "factory" | "heavy" => 26.0,
         "airfield" | "tech" | "intel" => 20.0,
         "barracks" | "hq" => 12.0,

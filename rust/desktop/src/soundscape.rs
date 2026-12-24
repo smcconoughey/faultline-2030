@@ -276,13 +276,14 @@ fn signature(id: &str) -> Option<Signature> {
         "hgv" => s(ballistic, None, Sfx::ImpactHyper, 3.5, 6.1),
         "oreshnik" => s(ballistic, None, Sfx::ImpactKinetic, 3.5, 5.4),
         "tomahawk" | "kalibr" => s(cruise, pass, Sfx::ImpactCruise, 3.2, 4.9),
+        "barracuda" => s(cruise, pass, Sfx::ImpactCruise, 3.0, 5.6),
         "stormshadow" | "stormsalvo" => s(cruise, pass, Sfx::ImpactCruise, 3.4, 5.9),
         "firestorm" => s(Some(Sfx::Missile), whistle, Sfx::ImpactFire, 3.0, 7.2),
         "harm" => s(Some(Sfx::Jet), pass, Sfx::ImpactCruise, 1.8, 4.4),
         "dronestrike" => s(None, Some((Sfx::Sam, 1.0)), Sfx::BigBoom, 1.2, 2.2),
         "brimstone" => s(Some(Sfx::Jet), Some((Sfx::Atgm, 0.9)), Sfx::Boom, 1.2, 3.0),
         "shahedwave" | "lancets" | "kamikazes" | "swarm" => s(Some(Sfx::DroneWave), None, Sfx::Boom, 0.0, 0.0),
-        "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
+        "airdrop" | "paradrop" | "vdvdrop" | "an2drop" | "airlift" | "arsenal" => s(Some(Sfx::Jet), None, Sfx::Boom, 0.0, 0.0),
         _ => None,
     }
 }

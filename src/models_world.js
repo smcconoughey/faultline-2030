@@ -81,15 +81,15 @@ export { civModel, pileModel } from './models_civ.js';
 
 export function chuteModel() {
   let m = cache.get('chute'); if (m) return m;
-  const b = new MB(0x3a3a3a, 0), n = 12, R = 3.3;
-  for (let i = 0; i < n; i++) {
-    const a0 = i / n * TAU, a1 = (i + 1) / n * TAU, am = (a0 + a1) / 2, st = [];
-    for (let j = 0; j <= 5; j++) { const t = j / 5, r = R * Math.sin(t * HP * .98 + .03), y = 6.4 + Math.cos(t * HP) * 2.3, bulge = 1 + .07 * Math.sin(t * Math.PI); st.push([[Math.cos(a0) * r, y, Math.sin(a0) * r], [Math.cos(am) * r * bulge, y + .1 * Math.sin(t * Math.PI), Math.sin(am) * r * bulge], [Math.cos(a1) * r, y, Math.sin(a1) * r]]); }
-    const pos = []; for (let j = 0; j < 5; j++) for (let k = 0; k < 2; k++) { const p = st[j][k], q = st[j][k + 1], r2 = st[j + 1][k + 1], t2 = st[j + 1][k]; pos.push(...p, ...r2, ...q, ...p, ...t2, ...r2, ...p, ...q, ...r2, ...p, ...r2, ...t2); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); b._add(g, i % 3 === 0 ? 't' : [i & 1 ? 0x8a9070 : 0x7c8466, 0, 0, 0, 0, .85], 0, 0, 0, 1, 1, 1);
-    b.tube([[Math.cos(a0) * R, 6.42, Math.sin(a0) * R], [Math.cos(a0) * R * .5, 3.4, Math.sin(a0) * R * .5], [Math.cos(a0) * .25, 1.0, Math.sin(a0) * .25]], .014, 0xd8d8d0, { seg: 3, n: 4 });
+  /* sage-green cargo canopy: ribbed gores over a doughnut crown pulled down to the vent, a skirt band, lines to one riser */
+  const b = new MB(0x3a3a3a, 0), n = 18, R = 3.3, C = [[.24, 7.62], [1.1, 8.3], [2.1, 8.62], [3.02, 8.12], [3.3, 7.25], [3.12, 6.55], [3.0, 6.3]], SG = [[0x8b9680, 0, 0, 0, 0, .85], [0x7b8671, 0, 0, 0, 0, .85], [0x66705c, 0, 0, 0, 0, .85]], out = [[], [], []];
+  for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) for (let j = 0; j < 6; j++) {
+    const at = (kk, jj) => { const a = (i + kk / 2) / n * TAU, q = C[jj], f = kk === 1 ? 1.03 : .965; return [Math.cos(a) * q[0] * f, q[1] + (kk === 1 ? .07 : -.03) * (jj > 0 && jj < 5), Math.sin(a) * q[0] * f]; }, p = at(k, j), q = at(k + 1, j), u = at(k + 1, j + 1), v = at(k, j + 1);
+    out[j === 5 ? 2 : k].push(...p, ...u, ...q, ...p, ...v, ...u, ...p, ...q, ...u, ...p, ...u, ...v);
   }
-  b.cyl(.12, .5, 0, .85, 0, 'm', { seg: 6 });
+  out.forEach((q, i) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals(); b._add(g, SG[i], 0, 0, 0, 1, 1, 1); });
+  for (let i = 0; i < n; i += 1.5) { const a = i / n * TAU; b.tube([[Math.cos(a) * R * .9, 6.32, Math.sin(a) * R * .9], [Math.cos(a) * .06, 2.3, Math.sin(a) * .06]], .014, 0xd8d8d0, { seg: 3, n: 1 }); }
+  b.cyl(.035, 1.3, 0, 1.7, 0, 0xc9c6b4, { seg: 4 }); for (const x of [-1, 1]) for (const z of [-1, 1]) b.tube([[0, 1.1, 0], [x * .38, .62, z * .38]], .018, 0xc9c6b4, { seg: 3, n: 1 }); b.rbox(.5, .26, .36, 0, .98, 0, 't', { r: .05 });
   m = b.build(); cache.set('chute', m); return m;
 }
 
