@@ -1254,9 +1254,10 @@ fn side(i: MV) -> vec3<f32> {
   return vec4(24.0 * pow(cap / 24.0, vec3(veil(i))), 1.0 - i.tz.w);
 }
 @fragment fn fs_fill(i: MV) -> @location(0) vec4<f32> {
-  // The higher the lighter: a turret stands out from its hull.
+  // The higher the lighter: a turret stands out from its hull. Never far
+  // under the cap, or what is in front shows through in patches.
   let up = smoothstep(0.5, 2.7, i.w.y - i.pc.w);
-  return vec4(lin_to_hdr(side(i) * mix(0.10, 0.34, up) + mix(0.012, 0.05, up)) * veil(i), 0.0);
+  return vec4(lin_to_hdr(side(i) * mix(0.25, 0.34, up) + mix(0.034, 0.05, up)) * veil(i), 0.0);
 }
 
 /* ---------- sun shadow map ---------- */
