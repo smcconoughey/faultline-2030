@@ -1037,10 +1037,10 @@ struct ModelOut {
   // (below -3 for aircraft, which fs_xray leaves alone).
   if (i.dust.w < -0.5) {
     let away = smoothstep(55.0, 125.0, distance(g.eye.xyz, i.w.xyz));
-    let edge = pow(1.0 - max(dot(n, v), 0.0), mix(3.0, 1.8, away));
+    let edge = pow(1.0 - max(dot(n, v), 0.0), mix(3.0, 2.3, away));
     let tc = i.team.rgb / max(max(i.team.r, max(i.team.g, i.team.b)), 0.05);
     // Faint up close, where it scribbles on open truck beds; full from afar.
-    c += edge * tc * mix(0.13, 0.62, away) * (0.6 + 0.4 * sh);
+    c += edge * tc * mix(0.13, 0.46, away) * (0.6 + 0.4 * sh);
     let flash = clamp(-i.dust.w - select(1.0, 3.0, i.dust.w < -2.5), 0.0, 1.0);
     c += vec3(1.0, 0.85, 0.65) * flash * (0.18 + 0.5 * edge);
   }

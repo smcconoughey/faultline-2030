@@ -2075,6 +2075,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    let mut tagged: Vec<EntityId> = Vec::new();
     // Targets your side has marked: a small orange diamond over each, and
     // the damage bonus every weapon gets against them on the hovered one.
     if !m.spectate {
@@ -2087,13 +2088,20 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             if tm == my_team || g.players.get(e.owner).is_none() || !e.tac.painted_by(my_team, g.tick) || e.tac.gps_until > g.tick {
                 continue;
             }
-            // Over its health bar or class badge, whichever is there.
+            let kind = cat::def_of(e);
+            // From high up the class badge carries it, one for the lot.
+            if m.cam.dist > 156.0 && crate::prefs::get().badges && !mk.building && kind.is_some_and(|d| d["w"].is_object()) {
+                tagged.push(mk.id);
+                continue;
+            }
             let near = hover == Some(mk.id) || sel.contains(&mk.id);
-            let lift = if m.cam.dist > 156.0 && crate::prefs::get().badges { 30.0 } else if near || mk.hp < 1.0 { 16.0 } else { 9.0 };
+            // Over its health bar.
+            let lift = if near || mk.hp < 1.0 { 16.0 } else { 9.0 };
+            let k = if kind.is_some_and(|d| cat::s(d, "mk") == "inf") { 0.7 } else { 1.0 };
             let o = mk.at - Vec2::new(0.0, mk.top.max(14.0) + lift);
             let dia = |k: f32| vec![o + Vec2::new(0.0, -k), o + Vec2::new(k, 0.0), o + Vec2::new(0.0, k), o + Vec2::new(-k, 0.0)];
-            painter.add(Shape::convex_polygon(dia(6.0), theme::hexa(0x000000b0), Stroke::NONE));
-            painter.add(Shape::convex_polygon(dia(4.2 * pulse), c, Stroke::NONE));
+            painter.add(Shape::convex_polygon(dia(6.0 * k), theme::hexa(0x000000b0), Stroke::NONE));
+            painter.add(Shape::convex_polygon(dia(4.2 * k * pulse), c, Stroke::NONE));
             if near {
                 let t = format!("◆ MARKED · +{bonus}% DAMAGE TAKEN");
                 theme::paint_shadowed(&painter, &theme::txt(&t, theme::font(theme::W::Bold, 10.0), c).spaced(0.08), o - Vec2::new(0.0, 8.0), Align2::CENTER_BOTTOM);
@@ -2407,7 +2415,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let high = ((m.cam.dist - 152.0) / 16.0).clamp(0.0, 1.0) * 0.85;
     if high > 0.0 && crate::prefs::get().badges {
         let r = 7.0;
-        let mut groups: Vec<(crate::glyph::Sign, usize, Vec2, f32, usize)> = Vec::new();
+        let mut groups: Vec<(crate::glyph::Sign, usize, Vec2, f32, usize, bool)> = Vec::new();
         for mk in marks.iter().filter(|mk| !mk.building && rect.expand(20.0).contains(mk.at)) {
             let Some(def) = g.entities.get(&mk.id).and_then(cat::def_of).filter(|d| d["w"].is_object()) else { continue };
             let sign = *m.world.signs.entry(mk.id).or_insert_with(|| crate::glyph::of(def));
@@ -2418,13 +2426,21 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                     t.2 += at;
                     t.3 = t.3.min(at.y);
                     t.4 += 1;
+                    t.5 |= tagged.contains(&mk.id);
                 }
-                None => groups.push((sign, mk.owner, at, at.y, 1)),
+                None => groups.push((sign, mk.owner, at, at.y, 1, tagged.contains(&mk.id))),
             }
         }
         groups.sort_by(|a, b| a.3.total_cmp(&b.3));
-        for (sign, owner, sum, top, n) in groups {
-            crate::glyph::badge(&painter, pos2(sum.x / n as f32, top), r, sign, player_color(m, owner), n, high);
+        for (sign, owner, sum, top, n, marked) in groups {
+            let at = pos2(sum.x / n as f32, top);
+            crate::glyph::badge(&painter, at, r, sign, player_color(m, owner), n, high);
+            if marked {
+                let p = at + Vec2::new(-r, -r);
+                let dia = |k: f32| vec![p + Vec2::new(0.0, -k), p + Vec2::new(k, 0.0), p + Vec2::new(0.0, k), p + Vec2::new(-k, 0.0)];
+                painter.add(Shape::convex_polygon(dia(5.0), theme::hexa(0x000000b0), Stroke::NONE));
+                painter.add(Shape::convex_polygon(dia(3.4), theme::hex(0xff8a1f), Stroke::NONE));
+            }
         }
     }
 
