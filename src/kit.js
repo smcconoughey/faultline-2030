@@ -211,8 +211,10 @@ export function leafDepthMat() {
 
 export const fowU = { fowTex: { value: null }, uFowS: { value: 1 / 512 }, uTime: { value: 0 } };
 
-/* faction paint patterns: uCamoS carries the pattern number in its tens */
+/* faction paint patterns: uCamoS carries the pattern number in its tens. flowAt is for parade launchers, marked by a camo mask of .5:
+   big flowing patches of green, charcoal and sand mixed from the side's own three paints */
 const CAMO = `
+vec3 flowAt(vec3 o){float s=fb3(o*vec3(1.5,1.7,1.3)+21.),d=fb3(o*vec3(1.4,1.6,1.2)+58.);vec3 c=mix(uA*vec3(1.05,1.5,1.2),uC*vec3(1.8,2.6,3.),smoothstep(.535,.545,s));return mix(c,uB*vec3(1.2,.8,1.4),smoothstep(.55,.56,d));}
 vec3 camoAt(vec3 o){float pat=floor(uCamoS/10.),k=uCamoS-pat*10.;
 if(pat<.5)return mix(uA,mix(uB,uC,smoothstep(.55,.7,fb3(o*k*1.6+31.))),.5*smoothstep(.42,.6,fb3(o*k+11.)));
 if(pat<1.5){vec3 q=floor(o*13.+.013)/13.;float a=fb3(q*k*4.7+7.),b=fb3(q*k*5.1+67.);vec3 c=mix(uA,uB,step(.505,a));return mix(c,uC,step(.575,b));}
@@ -248,8 +250,8 @@ fwp=modelMatrix*fwp;vFow=fwp.xz*uFowS+0.5;`);
       .replace('#include <common>', '#include <common>\nuniform sampler2D fowTex;uniform vec3 uA,uB,uC,uTeam,uTint,uDust;uniform float uCamoS,uBuild,uFlash,uDusty;varying vec4 vMat;varying float vRough;varying vec3 vObj;varying vec3 vON;varying vec2 vFow;varying vec2 vSk;varying float vSf;float gWr,gDu,gTm=0.,gSr=.5;vec3 gTn=vec3(0.);' + (wind ? 'uniform sampler2D tLeaf;' : `uniform sampler2D tSkin;uniform mediump sampler2DArray tSurfA,tSurfN;uniform float uSurfS[${SURF_SCALE.length}];uniform mat3 normalMatrix;`) + (tri ? 'uniform sampler2D tTriA,tTriN;uniform float uTriOn,uTriS,uTriAmt;uniform vec3 uTriK;' : '') + NOISE + CAMO)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${build ? 'if(vObj.y>uBuild)discard;' : ''}
-vec3 camo=camoAt(vObj);
-vec3 tn=mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
+bool flow=abs(vMat.y-.5)<.01;vec3 camo=flow?flowAt(vObj):camoAt(vObj);
+vec3 tn=flow?camo:mix(vec3(1.),camo,vMat.y);tn=mix(tn,uTeam,vMat.x);
 vec3 skc=vec3(1.);
 ${wind ? '' : 'if(vSk.x>-.5){vec4 s4=texture2D(tSkin,vSk);if(s4.g-max(s4.r,s4.b)>.3)discard;float tk=clamp(min(s4.r,s4.b)-s4.g,0.,1.);skc=mix(max((s4.rgb-tk*vec3(1.,0.,1.))/max(1.-tk,.05),0.),uTeam*1.15,tk);}'}
 ${wind ? 'bool card=vMat.z>.5;if(card){vec4 lf=texture2D(tLeaf,vMat.xy);if(lf.a<.3)discard;diffuseColor.rgb*=lf.rgb;tn=vec3(1.);}' : ''}

@@ -328,6 +328,16 @@ export const POWERS = {
     b.lathe([...P, ...In, [.001, .88]].reverse(), 0, 8.4, 0, G, { axis: 'y', seg: 16, crease: 1.2 });
     for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; b.tube([[Math.cos(a) * 2.14, 8.3, Math.sin(a) * 2.14], [0, 1.2, 0]], .013, 0xd8d8d0, { seg: 3, n: 1 }); }
   }],
+  /* the same canopy let go of: cloth in a low heap, folds running downwind */
+  heap: [1, b => {
+    const G = paint(0x8d9294, .05), L = 2.9, st = [];
+    for (let i = 0; i <= 14; i++) {
+      const z = (i / 7 - 1) * L * .985, e = Math.pow(1 - (z / L) ** 2, .55), w = (1.65 + .38 * Math.sin(2.1 * z + 1) + .2 * Math.sin(4.7 * z)) * e, cx = .28 * Math.sin(1.3 * z), pts = [];
+      for (let k = 0; k <= 16; k++) { const u = k / 8 - 1, f = Math.abs(Math.sin(3.4 * u + .8 * Math.sin(1.4 * z) + .5)); pts.push([cx + u * w, e * Math.sqrt(1 - u * u * .98) * (.2 + .34 * f ** .8 + .1 * Math.sin(2.6 * z + 4 * u))]); }
+      st.push({ at: z, pts: [...pts, [cx + w * .9, -.5], [cx - w * .9, -.5]] });
+    }
+    b.loft(st, 0, 0, 0, G, { crease: 1.2 });
+  }],
   /* dummy rocket: scrap pipe, plywood fins, painted bands */
   dummy: [1, b => { shell(b, [[.001, 1.5], [.1, 1.2], [.11, 1.1], [.11, -1.4], [.001, -1.4]], paint(0x8a6a48), 10); cap(b, [[.001, 1.52], [.11, 1.18]], paint(0xc9552c)); for (const z of [.6, -.2, -1.0]) ring(b, z, .112, z ? 0xd8d2c0 : 0xc9552c, .09); cross(b, -1.38, .4, .1, .4, .5, 0xa8814f); }],
 };

@@ -23,7 +23,6 @@
 use super::*;
 
 const TPS: u64 = TICKS_PER_SECOND as u64;
-pub(crate) const PADS: u8 = 4;
 
 fn def(e: &Entity) -> Option<&'static serde_json::Value> {
     abilities::unit_def(e)
@@ -42,13 +41,19 @@ pub fn airborne(e: &Entity) -> bool {
     e.spec.class == UnitClass::Aircraft && !e.parked
 }
 
-/// Where pad `i` of an airfield is (JS `SLOT`).
-pub(crate) fn pad(b: &Entity, i: u8) -> (i32, i32) {
-    let i = i32::from(i);
-    (
-        b.x + if i % 2 == 1 { 2300 } else { -600 },
-        b.z - 5760 + i * 3840,
-    )
+fn stands(b: &Entity) -> Option<&'static Vec<serde_json::Value>> {
+    def(b)?["stands"].as_array()
+}
+
+/// Where stand `i` of an airfield is and the facing a jet parks at (JS
+/// `SLOT`); both turn with the building.
+pub fn stand(b: &Entity, i: u8) -> (i32, i32, u8) {
+    let Some(s) = stands(b).and_then(|s| s.get(usize::from(i))) else {
+        return (b.x, b.z, b.facing);
+    };
+    let at = |k: usize| (s[k].as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+    let (x, z) = footprint::Footprint::new(b.x, b.z, 0, b.facing).world(at(0), at(1));
+    (x, z, (s[2].as_u64().unwrap_or(0) as u8 + b.facing) % footprint::FACINGS)
 }
 
 fn hypot(dx: i32, dz: i32) -> i64 {
@@ -221,7 +226,7 @@ impl Game {
                         .is_some_and(|d| json_truthy(&d["jet"]))
                 })
                 .count();
-            let free: Vec<u8> = (0..PADS).filter(|i| !used.contains(i)).collect();
+            let free: Vec<u8> = (0..stands(b).map_or(0, |s| s.len() as u8)).filter(|i| !used.contains(i)).collect();
             if free.len() > queued {
                 return Some((b.id, free[0]));
             }
@@ -265,9 +270,9 @@ impl Game {
         }
         let owner = e.owner;
         let pad_for = self.free_pad(owner, producer);
-        let at = pad_for.and_then(|(b, i)| self.entities.get(&b).map(|b| pad(b, i)));
+        let at = pad_for.and_then(|(b, i)| self.entities.get(&b).map(|b| stand(b, i)));
         let e = self.entities.get_mut(&id).expect("checked");
-        if let (Some(home), Some((x, z))) = (pad_for, at) {
+        if let (Some(home), Some((x, z, _))) = (pad_for, at) {
             e.home = Some(home);
             e.parked = !never_parks(e);
             e.x = x;
@@ -418,7 +423,11 @@ fn jet(
             e.home = None;
             return Flight::Done;
         };
-        (e.x, e.z) = pad(b, i);
+        let (x, z, f) = stand(b, i);
+        (e.x, e.z) = (x, z);
+        // Noses out toward the runway, ready to go.
+        let (s, c) = footprint::trig(f);
+        e.wing = (s as i16, c as i16);
         e.path.clear();
         service(e, tick);
         let busy = !matches!(e.order, Order::Idle);
@@ -494,7 +503,7 @@ fn jet(
             }
             return Flight::Done;
         }
-        let (px, pz) = pad(b, i);
+        let (px, pz, _) = stand(b, i);
         let near = hypot(px - e.x, pz - e.z) < i64::from(turn_radius(e)) * 2;
         wing_step(e, px, pz, near);
         if hypot(px - e.x, pz - e.z) < 3500 {

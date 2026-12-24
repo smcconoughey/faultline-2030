@@ -24,3 +24,9 @@ incremental = false
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+
+# Our own crates are most of a release build; one unit each leaves cores idle.
+[profile.release.package.faultline-core]
+codegen-units = 16
+[profile.release.package.faultline-desktop]
+codegen-units = 16

@@ -367,18 +367,93 @@ impl Game {
     /// front toward the enemy. Defences turn straight at the threat when
     /// that still fits; everything else squares up to the nearest quarter
     /// turn, which keeps the footprint [`Self::bot_find_spot`] checked.
-    pub(super) fn bot_facing(&self, def: &Value, x: i32, z: i32, fdir: (f64, f64)) -> u8 {
+    pub(super) fn bot_facing(&self, owner: usize, def: &Value, x: i32, z: i32, fdir: (f64, f64)) -> u8 {
         let f = super::footprint::facing_toward(
             (fdir.0 * 1000.0).round() as i64,
             (fdir.1 * 1000.0).round() as i64,
         );
-        let quarter = ((f + 3) / 6 % 4) * 6;
         let gun = GUN.contains(&def["role"].as_str().unwrap_or(""));
         if gun && self.placement_facing(def, x, z, f) == Some(f) {
             f
         } else {
-            quarter
+            self.bot_axis(owner)
         }
+    }
+
+    /// The quarter turn a base is laid out along: its front to the middle
+    /// of the map.
+    pub(super) fn bot_axis(&self, owner: usize) -> u8 {
+        let (x, z) = self.bot_home(owner).unwrap_or_default();
+        let (fx, fz) = super::front_dir(milli(x), milli(z));
+        let f = super::footprint::facing_toward((fx * 1000.0).round() as i64, (fz * 1000.0).round() as i64);
+        ((f + 3) / 6 % 4) * 6
+    }
+
+    /// A lot for `def` in the base round (cx, cz). Buildings line up along
+    /// streets: works and barracks in the front row, power and supply behind
+    /// the headquarters, strategic sites at the back, the airfield out on a
+    /// flank, and an avenue up the middle for the army.
+    fn bot_lot(&self, owner: usize, def: &Value, cx: f64, cz: f64) -> Option<(i32, i32)> {
+        const ROW: f64 = 24.0;
+        let catalog = crate::data::GameCatalog::embedded();
+        let q = self.bot_axis(owner);
+        let (s, c) = super::footprint::trig(q);
+        let (s, c) = (s as f64 / 1000.0, c as f64 / 1000.0);
+        let local = |x: f64, z: f64| ((x - cx) * c - (z - cz) * s, (x - cx) * s + (z - cz) * c);
+        let (w, d) = super::footprint::halves(def);
+        let (w, d) = (f64::from(w) / 1000.0, f64::from(d) / 1000.0);
+        let role = def["role"].as_str().unwrap_or("");
+        let own: Vec<(f64, f64, f64, f64, bool)> = self
+            .entities
+            .values()
+            .filter(|e| e.owner == owner && e.kind == EntityKind::Building)
+            .filter_map(|e| {
+                let b = catalog.building(e.catalog_id.as_deref()?)?;
+                let mut f = super::footprint::Footprint::at(b, e.x, e.z, e.facing);
+                f.facing = (e.facing + 24 - q) % 24;
+                let (hw, hd) = f.spans();
+                let (r, a) = local(f64::from(e.x) / 1000.0, f64::from(e.z) / 1000.0);
+                Some((r, a, hw as f64 / 1000.0, hd as f64 / 1000.0, KEY.contains(&b["role"].as_str().unwrap_or(""))))
+            })
+            .collect();
+        let side = if owner % 2 == 0 { 1.0 } else { -1.0 };
+        // How far along the row, and which row: 0 is the headquarters' own.
+        let (at, row) = match role {
+            "airfield" => (36.0 * side, 0),
+            "barracks" => (-18.0 * side, 1),
+            "factory" => (20.0 * side, 1),
+            "heavy" => (-22.0 * side, 0),
+            "power" => (-16.0 * side, -1),
+            "tech" | "cyber" | "wolfbay" | "relay" => (4.0 * side, -1),
+            "super" | "intel" => (-6.0 * side, -2),
+            _ => (-34.0 * side, -1),
+        };
+        let mut lots: Vec<(i64, i32, i32)> = Vec::new();
+        for k in -3..=2i32 {
+            let a = 6.0 + ROW * f64::from(k) - d;
+            for i in -36..=36i32 {
+                let r = f64::from(i) * 2.0;
+                if k > 0 && r.abs() < w + 6.0 {
+                    continue;
+                }
+                let mut near = f64::MAX;
+                let clear = own.iter().all(|&(br, ba, bw, bd, key)| {
+                    let (gr, ga) = ((r - br).abs() - w - bw, (a - ba).abs() - d - bd);
+                    if ga < 0.0 {
+                        near = near.min(gr);
+                    }
+                    gr.max(ga) >= if key { 10.0 } else { 6.0 }
+                });
+                if clear {
+                    let loose = if near < 200.0 { (near - 10.0).clamp(0.0, 14.0) * 0.5 } else { 0.0 };
+                    let score = (r - at).abs() + f64::from((k - row).abs()) * 22.0 + loose;
+                    let (x, z) = (cx + r * c + a * s, cz - r * s + a * c);
+                    lots.push(((score * 100.0) as i64, snap_map_coord(milli(x)), snap_map_coord(milli(z))));
+                }
+            }
+        }
+        lots.sort_unstable();
+        lots.into_iter().map(|l| (l.1, l.2)).find(|&(x, z)| self.placement_facing(def, x, z, q) == Some(q))
     }
 
     /// Search rings around (cx, cz) for a spot where `def` can be built and
@@ -426,6 +501,7 @@ impl Game {
                 7.0 * loose
             }
         };
+        let turn = if def["deep"].is_number() { self.bot_axis(owner) } else { 0 };
         let mut r = r0;
         while r <= r1 {
             let step = if r < 14.0 { 2 } else { 1 };
@@ -434,7 +510,7 @@ impl Game {
                 let (dx, dz) = DIRS[(start + k) % 32];
                 let x = snap_map_coord(milli(cx + dx * r));
                 let z = snap_map_coord(milli(cz + dz * r));
-                if !self.can_place_building(def, x, z) {
+                if self.placement_facing(def, x, z, turn).is_none() {
                     continue;
                 }
                 let (wx, wz) = (f64::from(x) / 1000.0, f64::from(z) / 1000.0);
@@ -1002,6 +1078,9 @@ impl Game {
                             spot =
                                 self.bot_find_spot(owner, dd, base.0, base.1, 12.0, 30.0, 1, 1.0);
                         }
+                        if spot.is_none() && KEY.contains(&role.as_str()) {
+                            spot = self.bot_lot(owner, dd, base.0, base.1);
+                        }
                         if spot.is_none() {
                             spot =
                                 self.bot_find_spot(owner, dd, base.0, base.1, 16.0, 92.0, 2, 1.0);
@@ -1012,7 +1091,7 @@ impl Game {
                         }
                         if let Some((x, z)) = spot {
                             let id = dd["id"].as_str().unwrap_or_default().to_owned();
-                            let rot = self.bot_facing(dd, x, z, fdir);
+                            let rot = self.bot_facing(owner, dd, x, z, fdir);
                             let ok = self
                                 .command(
                                     owner,
@@ -2006,7 +2085,7 @@ impl Game {
             let (Some(by), Some((x, z))) = (*b, at) else {
                 return;
             };
-            let rot = building_def_by_id(id).map_or(0, |d| g.bot_facing(d, x, z, fdir));
+            let rot = building_def_by_id(id).map_or(0, |d| g.bot_facing(owner, d, x, z, fdir));
             let ok = g
                 .command(
                     owner,

@@ -156,6 +156,7 @@ fn runoff(w: &World, no: &Noise) -> Grid {
 
 /* ---------- roads ---------- */
 
+#[derive(Clone)]
 pub struct Road {
     pub pts: Vec<[f32; 2]>,
     pub half: f32,
@@ -196,6 +197,7 @@ pub fn roads(id: &str) -> Vec<Road> {
     for (pts, w) in list(&m["center"]) {
         add(pts, w);
     }
+    out.extend(approaches(&m, &out));
     // A road that reaches the border goes on beyond it.
     let half = m["N"].as_f64().unwrap_or(1e6) as f32;
     for r in &mut out {
@@ -215,6 +217,44 @@ pub fn roads(id: &str) -> Vec<Road> {
         let pts = (0..=40).map(|k| (k as f32 / 40.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| [x + c * (r + 2.4), z + s * (r + 2.4)]).collect();
         // A touch under 0.5: nobody crosses to the island.
         out.push(Road { pts, half: 2.6, kind: 0.45 });
+    }
+    out
+}
+
+/// Every bridge lands on a stretch of road its own width: onto the road that
+/// meets it, on to an oil site straight ahead, or just clear of the ramp.
+fn approaches(m: &Value, roads: &[Road]) -> Vec<Road> {
+    let sym = m["sym"].as_u64().unwrap_or(1).max(1);
+    let xz = |p: &Value| Some([p[0].as_f64()? as f32, p[1].as_f64()? as f32]);
+    let mut out = Vec::new();
+    for (part, turns) in [(&m["sector"], sym), (&m["center"], 1)] {
+        for k in 0..turns {
+            let (s, c) = (k as f32 / turns as f32 * std::f32::consts::TAU).sin_cos();
+            let turn = |p: [f32; 2]| [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+            for b in part["bridges"].as_array().into_iter().flatten() {
+                let (Some(a), Some(z), Some(w)) = (xz(&b["pts"][0]), xz(&b["pts"][1]), b["w"].as_f64()) else { continue };
+                for (from, at) in [(z, a), (a, z)] {
+                    let (from, at) = (turn(from), turn(at));
+                    let l = (at[0] - from[0]).hypot(at[1] - from[1]).max(0.01);
+                    let d = [(at[0] - from[0]) / l, (at[1] - from[1]) / l];
+                    let gap = |p: [f32; 2]| (p[0] - at[0]).hypot(p[1] - at[1]);
+                    let back = [at[0] - d[0] * 2.0, at[1] - d[1] * 2.0];
+                    let met = roads.iter().find_map(|r| {
+                        let n = r.pts.len();
+                        if gap(r.pts[0]) < 4.0 {
+                            r.pts.iter().copied().find(|p| gap(*p) > 8.0)
+                        } else if gap(r.pts[n - 1]) < 4.0 {
+                            r.pts.iter().rev().copied().find(|p| gap(*p) > 8.0)
+                        } else {
+                            None
+                        }
+                    });
+                    let oil = ["refineries", "derricks"].iter().flat_map(|k| part[*k].as_array().into_iter().chain(m["center"][*k].as_array()).flatten()).filter_map(xz).map(turn).filter(|p| gap(*p) < 45.0 && (p[0] - at[0]) * d[0] + (p[1] - at[1]) * d[1] > gap(*p) * 0.85).min_by(|p, q| gap(*p).total_cmp(&gap(*q)));
+                    let on = [at[0] + d[0] * 13.0, at[1] + d[1] * 13.0];
+                    out.push(Road { pts: eased(&[back, met.or(oil).unwrap_or(on)]), half: w as f32 / 2.0 - 0.3, kind: 1.0 });
+                }
+            }
+        }
     }
     out
 }
@@ -372,7 +412,7 @@ fn road_field(list: &[Road], size: usize, half: f32) -> Vec<OnRoad> {
 
 /* ---------- the bake ---------- */
 
-fn half_float(x: f32) -> u16 {
+pub fn half_float(x: f32) -> u16 {
     let b = x.to_bits();
     let s = (b >> 16 & 0x8000) as u16;
     let e = (b >> 23 & 255) as i32 - 112;
@@ -760,7 +800,7 @@ fn hill(w: &World, no: &Noise, list: &[Road], x: f32, z: f32) -> f32 {
     edge + h * sstep(1.0, 40.0, out) * (0.12 + 0.88 * sstep(3.0, 22.0, d))
 }
 
-fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
+pub fn seg(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> f32 {
     let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
     let t = (((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-4)).clamp(0.0, 1.0);
     (x - a[0] - dx * t).hypot(z - a[1] - dz * t)

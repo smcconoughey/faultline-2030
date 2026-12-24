@@ -5,7 +5,7 @@
 //! parachutes, jamming and blackout areas, burning ground, camera shake and
 //! the exposure flash. Nothing in here touches the simulation.
 use crate::cat;
-use crate::flights::{along, Load, Plane, Run};
+use crate::flights::{Load, Plane, Run};
 use crate::fx::{Fx, Kind};
 use faultline_core::sim::Effect;
 use faultline_core::{EntityId, EntityKind, Game, GameEvent, Order};
@@ -76,7 +76,8 @@ fn weapon(id: &str) -> Option<(W, usize)> {
         "mortars" => (W::Mortar, 20),
         "kn25salvo" => (W::Rocket, 8),
         "decoysalvo" => (W::Decoy, 16),
-        "dronestrike" | "brimstone" => (W::Atgm, 3),
+        "dronestrike" => (W::Atgm, 3),
+        "brimstone" => (W::Atgm, 6),
         "harm" => (W::Harm, 6),
         "firestorm" => (W::Fuel, 9),
         _ => return None,
@@ -174,8 +175,6 @@ struct Round {
     /// Which of its salvo it is.
     i: usize,
     last: Option<Vec3>,
-    /// Metres flown since the last puff of smoke.
-    run: f32,
     /// Height a cruise missile holds over the ground, eased.
     y: f32,
     /// A penetrator is in the ground, its blast to come.
@@ -379,7 +378,7 @@ impl Round {
             W::Mortar => slant(42.0, 10.0, 0.22),
             W::Rocket => slant(85.0, 60.0, 0.7),
             W::Decoy => slant(62.0, 34.0, 0.9),
-            W::Atgm => self.to + (back * 62.0 + side * (self.i as f32 - 1.0) * 14.0) * d + Vec3::Y * 34.0 * d.powf(0.85),
+            W::Atgm => self.to + (back * 62.0 + side * ((self.i % 3) as f32 - 1.0) * 14.0) * d + Vec3::Y * 34.0 * d.powf(0.85),
             W::Harm => self.to + back * (62.0 * left + 22.0 * left * left) + Vec3::Y * (26.0 * left + 9.0 * left * left + 3.5) + side * odd * left * 5.0,
             W::Canister => slant(58.0, 30.0, 0.8) + Vec3::Y * 6.0,
             _ => self.to,
@@ -783,7 +782,7 @@ impl Strikes {
             "firestorm" => {
                 // The rocket that lays the cloud; the sim only knows the blast.
                 let lands = t0 + 1.7;
-                self.rounds.push(Round { w: W::Canister, own, arms: arms(id), start: None, bomber: None, twin: false, key: (i32::MIN, 1), target: None, to: here, dir, r, begins: lands - flight(W::Canister), lands, i: 0, last: None, run: 0.0, y: 0.0, buried: false });
+                self.rounds.push(Round { w: W::Canister, own, arms: arms(id), start: None, bomber: None, twin: false, key: (i32::MIN, 1), target: None, to: here, dir, r, begins: lands - flight(W::Canister), lands, i: 0, last: None, y: 0.0, buried: false });
             }
             _ => {}
         }
@@ -884,7 +883,6 @@ impl Strikes {
                 lands,
                 i: n,
                 last: None,
-                run: 0.0,
                 y: 0.0,
                 buried: false,
             };
@@ -904,29 +902,31 @@ impl Strikes {
 struct Trail {
     /// Light streak: width, how many seconds of flight it spans, colour.
     streak: (f32, f32, [f32; 3]),
-    /// Exhaust: metres between puffs (0 for none), start and end size,
-    /// life, colour, opacity.
-    smoke: (f32, f32, f32, f32, [f32; 3], f32),
+    /// Smoke or vapour: width new and old, seconds, colour, opacity.
+    smoke: (f32, f32, f32, [f32; 3], f32),
     glow: f32,
 }
 
 fn trail(w: W) -> Trail {
     const HOT: [f32; 3] = [2.2, 1.25, 0.5];
     const WHITE: [f32; 3] = [0.9, 0.89, 0.87];
-    const NONE: (f32, f32, f32, f32, [f32; 3], f32) = (0.0, 0.0, 0.0, 0.0, WHITE, 0.0);
+    const AIR: [f32; 3] = [0.95, 0.96, 0.98];
+    const NONE: (f32, f32, f32, [f32; 3], f32) = (0.0, 0.0, 0.0, WHITE, 0.0);
     match w {
-        W::Ballistic => Trail { streak: (0.7, 0.05, HOT), smoke: (2.6, 1.3, 5.2, 2.8, WHITE, 0.8), glow: 2.6 },
-        W::Scud => Trail { streak: (0.6, 0.05, [2.0, 1.0, 0.3]), smoke: (2.2, 1.9, 7.0, 3.8, [0.72, 0.69, 0.64], 0.9), glow: 2.6 },
-        W::Hwasong => Trail { streak: (0.7, 0.05, [2.2, 1.3, 0.5]), smoke: (2.4, 1.6, 6.2, 3.2, WHITE, 0.85), glow: 2.8 },
-        W::Glide => Trail { streak: (1.1, 0.16, [2.4, 1.0, 0.75]), smoke: (4.0, 1.2, 4.0, 1.6, WHITE, 0.32), glow: 3.4 },
-        W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: (3.0, 0.4, 1.3, 0.7, [0.5, 0.49, 0.48], 0.16), glow: 0.9 },
+        // Burnt out long before: only torn air behind them, no flame.
+        W::Ballistic | W::Hwasong => Trail { streak: (0.0, 0.0, HOT), smoke: (0.5, 2.6, 1.8, AIR, 0.5), glow: 0.0 },
+        W::Rocket => Trail { streak: (0.0, 0.0, HOT), smoke: (0.35, 1.9, 1.5, AIR, 0.45), glow: 0.0 },
+        // The old one tumbles in leaking what fuel it has left.
+        W::Scud => Trail { streak: (0.0, 0.0, HOT), smoke: (0.9, 4.2, 2.8, [0.72, 0.66, 0.58], 0.7), glow: 0.0 },
+        W::Glide => Trail { streak: (1.1, 0.16, [2.4, 1.0, 0.75]), smoke: (0.7, 2.6, 1.3, AIR, 0.4), glow: 3.4 },
+        W::Tomahawk | W::Storm | W::Kalibr => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.7 },
         W::Shell => Trail { streak: (0.2, 0.05, [1.5, 1.1, 0.7]), smoke: NONE, glow: 0.0 },
         W::Mortar => Trail { streak: (0.1, 0.05, [0.8, 0.75, 0.7]), smoke: NONE, glow: 0.0 },
-        W::Rocket => Trail { streak: (0.6, 0.05, HOT), smoke: (2.0, 1.2, 4.6, 2.6, WHITE, 0.85), glow: 2.2 },
-        W::Decoy => Trail { streak: (0.3, 0.05, HOT), smoke: (2.4, 0.7, 2.8, 1.6, WHITE, 0.45), glow: 1.2 },
-        W::Atgm => Trail { streak: (0.28, 0.05, HOT), smoke: (1.1, 0.6, 2.4, 1.7, WHITE, 0.6), glow: 1.5 },
-        W::Harm => Trail { streak: (0.3, 0.05, HOT), smoke: (1.6, 0.8, 3.6, 2.6, WHITE, 0.6), glow: 1.7 },
-        W::Canister => Trail { streak: (0.5, 0.05, HOT), smoke: (1.3, 1.4, 4.2, 2.2, WHITE, 0.65), glow: 2.2 },
+        W::Decoy => Trail { streak: (0.3, 0.05, HOT), smoke: (0.4, 1.8, 1.4, WHITE, 0.5), glow: 1.2 },
+        // Low-smoke motors: a thin grey line.
+        W::Atgm => Trail { streak: (0.2, 0.04, HOT), smoke: (0.22, 1.3, 1.5, [0.8, 0.8, 0.79], 0.55), glow: 1.1 },
+        W::Harm => Trail { streak: (0.3, 0.05, HOT), smoke: (0.4, 2.2, 2.0, WHITE, 0.6), glow: 1.6 },
+        W::Canister => Trail { streak: (0.5, 0.05, HOT), smoke: (0.7, 3.2, 2.0, WHITE, 0.7), glow: 2.2 },
         _ => Trail { streak: (0.0, 0.0, HOT), smoke: NONE, glow: 0.0 },
     }
 }
@@ -1032,19 +1032,11 @@ impl Strikes {
             if t.glow > 0.0 {
                 fx.glow(tail, Vec3::ZERO, v.dt * 2.0, t.glow, t.glow * 0.8, [1.9, 1.1, 0.45], 0.9);
             }
-            let (every, s0, s1, life, col, a) = t.smoke;
-            if every > 0.0 {
-                s.run += gone;
-                let mut n = 0;
-                while s.run >= every && n < 14 {
-                    s.run -= every;
-                    n += 1;
-                    let q = tail - along * s.run;
-                    let j = Vec3::new(fx.rnd(-0.5, 0.5), fx.rnd(-0.2, 0.5), fx.rnd(-0.5, 0.5));
-                    let l = life * fx.rnd(0.75, 1.2);
-                    fx.smoke(q, j + along * 1.5, l, s0, s1 * fx.rnd(0.8, 1.2), col, a, 0.1, 1.0);
-                }
-                s.run = s.run.min(every);
+            let (w0, w1, life, col, a) = t.smoke;
+            if a > 0.0 {
+                // One unbroken ribbon for each round.
+                let key = 1 << 61 | (s.begins.to_bits() as u64) << 24 ^ (s.i as u64) << 16 ^ (s.dir.x.to_bits() >> 16) as u64;
+                fx.plume(key, tail, col, a, (w0, w1), life);
             }
         }
         // Rounds shot down or never heard of again.
@@ -1142,26 +1134,32 @@ impl Strikes {
                     _ if many => ((c - 3) as f32 / 8.0 * TAU, 0.76),
                     _ => (a, if d.canopies > 1 { 0.34 } else { 0.0 }),
                 };
+                // One after another they sag to the ground, then lie there as cloth.
+                let sunk = ((down - (c * 5 % 11) as f32 * 0.1) / 1.8).clamp(0.0, 1.0);
+                let fold = if many { (sunk / 0.55).min(1.0) } else { fold };
+                let heap = many && sunk > 0.55;
                 let lean = Mat4::from_rotation_y(a) * Mat4::from_rotation_x(splay * (1.0 - fold));
                 let mut slip = flat(d.drift) * fold * 3.0 + Vec3::Y * (1.2 * (1.0 - fold));
                 if many {
-                    // Let go of, they sag and drag downwind into a heap of cloth.
+                    // Let go of, they drag downwind.
                     let far = 4.5 + (c * 5 % 7) as f32 * 1.1;
-                    slip += Vec3::new(a.sin(), 0.0, a.cos()) * splay.sin() * 8.4 * fold * (1.0 - 0.45 * fold) + flat(d.drift).normalize_or(Vec3::X) * fold * fold * far;
-                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - 0.04 * fold - (down - 6.0).max(0.0) * 0.6;
+                    slip += Vec3::new(a.sin(), 0.0, a.cos()) * splay.sin() * 8.4 * fold * (1.0 - 0.45 * fold) + flat(d.drift).normalize_or(Vec3::X) * (fold * 0.7 + sunk * 0.3) * far;
+                    let hung = if heap { 0.0 } else { 8.1 * size * (1.0 - fold * 0.6) * fold };
+                    slip.y += ((v.ground)(at.x + slip.x, at.z + slip.z) - at.y) * fold - hung - (down - 6.5).max(0.0) * 0.8;
                 }
                 let slip = Mat4::from_translation(slip);
+                let q = |k: usize| (c * k % 11) as f32 / 10.0 - 0.5;
+                if heap {
+                    let t = (sunk - 0.55) / 0.45;
+                    let yaw = d.drift.x.atan2(d.drift.y) + q(3) * 1.6;
+                    let s = Vec3::new(0.95 + 0.4 * q(4), 1.3 - 0.45 * t, 0.85 + 0.2 * t + 0.4 * q(8)) * size;
+                    self.bodies.push(Body { model: "pw:heap".into(), base: Mat4::from_translation(at) * slip * Mat4::from_rotation_y(yaw) * Mat4::from_scale(s), owner: d.owner, pose: 0.0 });
+                    continue;
+                }
                 let wide = if many { open } else { 0.25 + 0.75 * open };
                 let mut s = Vec3::new(size * wide * shrink, size * (1.0 - fold * 0.93), size * wide * shrink);
                 if many {
-                    s.y *= 0.4 + 0.6 * open;
-                }
-                let mut lean = lean;
-                if many && fold > 0.0 {
-                    let q = |k: usize| ((c * k % 11) as f32 / 10.0 - 0.5) * fold;
-                    lean *= Mat4::from_euler(glam::EulerRot::YXZ, q(3) * 4.0, q(7) * 0.1, q(5) * 0.1);
-                    s.y = size * (1.0 - fold * 0.965);
-                    s *= Vec3::new(1.0 + 0.7 * q(4), 1.0, 1.0 - 0.3 * fold + 0.6 * q(8));
+                    s.y = size * (0.4 + 0.6 * open) * (1.0 - fold * 0.6);
                 }
                 self.bodies.push(Body { model: if many { "pw:dome" } else { "chute" }.into(), base: Mat4::from_translation(at) * slip * Mat4::from_rotation_z(sway) * lean * Mat4::from_scale(s.max(Vec3::splat(0.01))), owner: d.owner, pose: 0.0 });
             }
@@ -1720,9 +1718,6 @@ impl Strikes {
         k.glare = glare;
         match s.w {
             W::Ballistic | W::Scud | W::Hwasong => {
-                // The stroke it came down in stays on the eye.
-                let top = s.at(s.lands - 0.22);
-                k.fx.beam(p, top, 0.7, 0.4, [2.0, 1.2, 0.6], 0.55);
                 k.flash(p, r, WARM);
                 k.shock(p, r, 0.5, 0.95);
                 k.dome(p, r * 0.8, 0.3, 0.4);
@@ -1889,14 +1884,19 @@ impl Strikes {
                 k.scorch(p, r * 0.5);
             }
             W::Atgm => {
-                // Shaped charge: a white point, a spray of metal, a tight ball.
-                k.flash(p, r * 0.8, [1.0, 0.86, 0.66]);
+                // Shaped charge: a white point, a spray of metal, and a jet of
+                // dust standing up out of it, twice as tall as wide.
+                k.fx.star(p + Vec3::Y * 0.6, 2.0 + 0.8 * glare, 0.09, [1.0, 0.94, 0.82]);
                 k.shock(p, r, 0.28, 0.7);
-                k.fire(p, r * 0.42, 6, 0.6, 1.1, 1.05, fwd * r * 0.8);
-                k.sparks(p, r * 1.5, 30, [1.2, 0.85, 0.45]);
-                k.smoke(p, r * 0.6, 6, 0.15, 4.0);
-                k.wall(p, r, 9, 1.6, 0.4);
-                k.clods(p, r, 6);
+                k.fire(p, r * 0.36, 7, 0.5, 1.5, 1.1, fwd * r * 0.7);
+                // Too fine to light the ground.
+                let n = k.n(34);
+                k.fx.burst(p + Vec3::Y * 0.5, n, 24.0, 0.7, 0.075, [1.3, 0.95, 0.55], 20.0, 0.75);
+                k.column(p, r * 0.16, r * 1.7, 8);
+                k.wall(p, r * 0.85, 10, 1.8, 0.42);
+                k.clods(p, r, 7);
+                k.smoke(p + Vec3::Y * r * 0.4, r * 0.5, 7, 0.2, 4.5);
+                k.haze(p, r * 0.7, 2);
                 k.scorch(p, r * 0.8);
             }
             W::Harm => {

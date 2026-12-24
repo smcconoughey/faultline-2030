@@ -150,7 +150,7 @@ Object.assign(JET, {
   },
   /* F-22: gold canopy, chined nose, diamond wing and tail, two tall canted fins, flat slit nozzles */
   raptor2(b) {
-    const G1 = A(0x8f999f, .45, .42), G2 = A(0x525c65, .45, .46), G3 = A(0x3c444b, .4, .5), GE = A(0xc2cacf, .4, .42), Y = .64, LN = G3;
+    const G1 = A(0x93989b, .2, .45), G2 = A(0x575c5f, .2, .48), G3 = A(0x404447, .2, .5), GE = A(0xc6cacc, .2, .45), Y = .64, LN = G3;
     /* chined forebody flowing into the spine; radome a shade lighter */
     const fr = spl([[4.99, .03, .02, .02, .59, 1.5], [4.7, .27, .1, .11, .6, 1.55], [4.46, .47, .17, .2, .61, 1.6], [4.2, .61, .23, .27, .62, 1.6], [3.8, .7, .31, .34, .63, 1.6], [3.25, .84, .38, .38, Y, 1.6], [2.65, .9, .44, .4, Y, 1.7], [2.1, .92, .47, .4, Y, 1.85], [1.4, .94, .48, .4, Y, 2], [.6, .9, .46, .4, Y, 2], [-.4, .8, .43, .33, Y, 2], [-1.4, .66, .4, .3, Y, 2], [-2.4, .46, .33, .26, Y, 2], [-3.1, .22, .2, .18, Y, 2]]);
     hull(b, fr.filter(q => q[0] >= 4.19), GE); hull(b, fr.filter(q => q[0] <= 4.21), G1); skin(b, fr, 4.21, 4.15, .04, PI - .04, LN, { d: .006, slant: -.3 });

@@ -3197,8 +3197,7 @@ impl Game {
         } else {
             rot
         };
-        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        (!self.blocks_resources(half, x, z) && self.fits_ground_facing(def, x, z, facing))
+        (!self.blocks_resources(&footprint::Footprint::at(def, x, z, facing)) && self.fits_ground_facing(def, x, z, facing))
             .then_some(facing)
     }
 
@@ -3208,11 +3207,12 @@ impl Game {
     }
 
     fn fits_ground_facing(&self, def: &serde_json::Value, x: i32, z: i32, facing: u8) -> bool {
-        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        let foot = footprint::Footprint::new(x, z, half, facing);
+        let foot = footprint::Footprint::at(def, x, z, facing);
+        let half = foot.half;
         let reach = foot.extent().min(i64::from(i32::MAX)) as i32;
-        if x.unsigned_abs().saturating_add(reach as u32) > self.half_extent_milli as u32
-            || z.unsigned_abs().saturating_add(reach as u32) > self.half_extent_milli as u32
+        let (ex, ez) = foot.spans();
+        if x.unsigned_abs().saturating_add(ex as u32) > self.half_extent_milli as u32
+            || z.unsigned_abs().saturating_add(ez as u32) > self.half_extent_milli as u32
         {
             return false;
         }
@@ -3256,14 +3256,11 @@ impl Game {
             .values()
             .filter(|e| e.kind == EntityKind::Building)
             .find(|e| {
-                let other_half = e
-                    .catalog_id
-                    .as_deref()
-                    .and_then(|id| catalog.building(id))
-                    .and_then(|b| b["size"].as_f64())
-                    .map(|s| (s * 1000.0).round() as i32)
-                    .unwrap_or(0);
-                foot.overlaps(&footprint::Footprint::new(e.x, e.z, other_half, e.facing))
+                let def = e.catalog_id.as_deref().and_then(|id| catalog.building(id));
+                foot.overlaps(&match def {
+                    Some(d) => footprint::Footprint::at(d, e.x, e.z, e.facing),
+                    None => footprint::Footprint::new(e.x, e.z, 0, e.facing),
+                })
             })
             .map(|e| e.id)
     }
@@ -3274,25 +3271,21 @@ impl Game {
         if self.placement_facing(def, x, z, rot).is_some() {
             return (!self.explored(team, x, z)).then_some(PlaceBlock::Unexplored);
         }
-        let half = (def["size"].as_f64().unwrap_or(1.0) * 1000.0).round() as i32;
-        let reach = i64::from(half) + 4000;
-        let near = |px: i32, pz: i32| {
-            (i64::from(px) - i64::from(x)).abs() < reach && (i64::from(pz) - i64::from(z)).abs() < reach
-        };
+        let facing = rot % footprint::FACINGS;
+        let foot = footprint::Footprint::at(def, x, z, facing);
+        let near = |px: i32, pz: i32| foot.contains(px, pz, 4000);
         if self.piles.iter().any(|p| p.amount > 0 && near(p.x, p.z)) {
             return Some(PlaceBlock::Supply);
         }
         if self.objectives.iter().any(|o| near(o.x, o.z)) {
             return Some(PlaceBlock::Site);
         }
-        let facing = rot % footprint::FACINGS;
-        let foot = footprint::Footprint::new(x, z, half, facing);
         if let Some(id) = self.overlapping_building(&foot) {
             return Some(PlaceBlock::Building(id));
         }
-        let reach = foot.extent().min(i64::from(i32::MAX)) as u32;
-        if x.unsigned_abs().saturating_add(reach) > self.half_extent_milli as u32
-            || z.unsigned_abs().saturating_add(reach) > self.half_extent_milli as u32
+        let (ex, ez) = foot.spans();
+        if x.unsigned_abs().saturating_add(ex as u32) > self.half_extent_milli as u32
+            || z.unsigned_abs().saturating_add(ez as u32) > self.half_extent_milli as u32
         {
             return Some(PlaceBlock::Edge);
         }
@@ -3346,6 +3339,7 @@ impl Game {
         }
         let mut produced = Vec::new();
         let mut haul_events = Vec::new();
+        let mut laid_off = Vec::new();
         if self.tick % VISION_TICKS == 0 {
             self.update_detection();
             self.update_vision();
@@ -3516,15 +3510,7 @@ impl Game {
                         let catalog = crate::data::GameCatalog::embedded();
                         let mut afloat = false;
                         let close = if c.kind == EntityKind::Building {
-                            let r = c
-                                .catalog_id
-                                .as_deref()
-                                .and_then(|id| catalog.building(id))
-                                .and_then(|d| d["r"].as_f64())
-                                .unwrap_or(3.0);
-                            let reach = (r * 1000.0 + 4500.0) as i64;
-                            (i64::from(c.x) - i64::from(entity.x)).abs() <= reach
-                                && (i64::from(c.z) - i64::from(entity.z)).abs() <= reach
+                            footprint::beside(c, entity.x, entity.z, 4500)
                         } else {
                             let cd = c.catalog_id.as_deref().and_then(|id| catalog.unit(id));
                             let r = cd.and_then(|d| d["r"].as_f64()).unwrap_or(1.5);
@@ -3624,16 +3610,7 @@ impl Game {
                         {
                             entity.order = Order::Idle;
                         } else {
-                            let dx = i64::from(site.x) - i64::from(entity.x);
-                            let dz = i64::from(site.z) - i64::from(entity.z);
-                            let catalog = crate::data::GameCatalog::embedded();
-                            let radius = site
-                                .catalog_id
-                                .as_deref()
-                                .and_then(|id| catalog.building(id))
-                                .and_then(|def| def["r"].as_f64())
-                                .unwrap_or(3.0);
-                            if dx.abs().max(dz.abs()) <= (radius * 1000.0 + 4500.0) as i64 {
+                            if footprint::beside(site, entity.x, entity.z, 4500) {
                                 builders_working.push((entity.id, target));
                             } else {
                                 move_unit(entity, site.x, site.z, terrain, &blocked);
@@ -3669,16 +3646,16 @@ impl Game {
                                 phase = HaulPhase::ToDropoff;
                             } else if let Some(site) = selected {
                                 pile = Some(site.id);
-                                if distance_sq(entity.x, entity.z, site.x, site.z)
-                                    <= 5_000_i64.pow(2)
-                                {
+                                let (x, z, reach) = logistics::berth(entity, site.x, site.z, 4500, 5000, &snapshot);
+                                if distance_sq(entity.x, entity.z, x, z) <= reach.pow(2) {
                                     phase = HaulPhase::Loading;
                                     ticks_left = load_ticks(40);
                                 } else {
-                                    move_unit(entity, site.x, site.z, terrain, &blocked);
+                                    move_unit(entity, x, z, terrain, &blocked);
                                 }
                             } else {
                                 entity.order = Order::Idle;
+                                laid_off.push(entity.id);
                                 continue;
                             }
                         }
@@ -3730,13 +3707,13 @@ impl Game {
                                     .and_then(|id| catalog.building(id))
                                     .and_then(|b| b["r"].as_f64())
                                     .unwrap_or(4.0);
-                                if distance_sq(entity.x, entity.z, base.x, base.z)
-                                    <= ((radius * 1000.0 + 4500.0) as i64).pow(2)
-                                {
+                                let r = (radius * 1000.0) as i64;
+                                let (x, z, reach) = logistics::berth(entity, base.x, base.z, r + 3500, r + 4500, &snapshot);
+                                if distance_sq(entity.x, entity.z, x, z) <= reach.pow(2) {
                                     phase = HaulPhase::Unloading;
                                     ticks_left = load_ticks(25);
                                 } else {
-                                    move_unit(entity, base.x, base.z, terrain, &blocked);
+                                    move_unit(entity, x, z, terrain, &blocked);
                                 }
                             }
                         }
@@ -4311,9 +4288,7 @@ impl Game {
                 .catalog_id
                 .as_deref()
                 .and_then(|id| catalog.building(id))
-                .and_then(|def| def["size"].as_f64())
-                .unwrap_or(2.0) as i32
-                * 1000;
+                .map_or(2000, |def| footprint::Footprint::at(def, x, z, source.facing).extent() as i32);
             // Out the front, toward the middle of the map, into the lane the
             // bot's base layout keeps free (the same for every start spot).
             let (fx, fz) = front_dir(x, z);
@@ -4373,6 +4348,7 @@ impl Game {
                 unit_id,
             });
         }
+        self.park_haulers(&laid_off);
         for event in haul_events {
             match event {
                 HaulEvent::Load { pile, amount } => {

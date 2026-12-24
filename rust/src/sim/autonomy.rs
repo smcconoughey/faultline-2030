@@ -241,7 +241,7 @@ impl Game {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, b)| {
-                let r = unit_def(b).and_then(|d| d["size"].as_f64()).unwrap_or(3.0);
+                let r = unit_def(b).and_then(|d| d["deep"].as_f64().or(d["size"].as_f64())).unwrap_or(3.0);
                 (b.x, b.z + ((r + 6.0) * 1000.0) as i32)
             })
             .or_else(|| self.starts.get(e.owner).copied())

@@ -192,9 +192,9 @@ pub struct Frame {
     /// The match's ground (graded pads, cleared and fallen trees), when
     /// there is a match.
     pub ground: Option<Arc<crate::ground::Ground>>,
-    /// Building sites seen so far (x, z, turn, half-width), for the
+    /// Buildings seen so far, once when begun and once when finished, for the
     /// trodden earth round them.
-    pub sites: Arc<Vec<[f32; 4]>>,
+    pub plan: Arc<crate::bases::Plan>,
 }
 
 #[repr(C)]
@@ -296,8 +296,13 @@ struct Live {
     /// churned earth where dozers and blasts have been.
     splat: Tex,
     splat_px: Vec<u8>,
-    /// How many of `Frame::sites` are painted in.
+    /// How much of `Frame::plan` is painted in.
     sites: usize,
+    /// Yards and service roads, and the texture they are painted into.
+    paint: crate::bases::Paint,
+    land: wgpu::TextureView,
+    /// Which scenery instances are small growth, cleared from built ground.
+    growth: std::ops::Range<usize>,
     /// Heights as drawn (eased to the rim at the edge), v x v.
     hts: Vec<f32>,
     rev: Option<u32>,
@@ -1795,7 +1800,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
     beyond(id, &w, &look, &mut sc);
     let cover = crate::dressing::ground_cover(id, &w, &look, &land);
     let lamps = cover.lamps;
-    meta.resize(sc.len() + cover.draws.len(), crate::ground::Meta::Shift);
+    let growth = sc.len()..sc.len() + cover.draws.len();
+    meta.resize(growth.end, crate::ground::Meta::Shift);
     sc.extend(cover.draws);
     let biome = w.info["biome"].as_str().unwrap_or("temperate");
     let has_water = !w.ice && (w.sea || w.ht.iter().any(|&h| h < 0.0));
@@ -1844,6 +1850,9 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         hue,
         anims: Vec::new(),
         sites: 0,
+        paint: crate::bases::Paint::new(&land.texels, land.size as usize, half),
+        land: land_t,
+        growth,
         sub,
         bays: Vec::new(),
     };
@@ -1967,11 +1976,12 @@ fn churn(px: &mut [u8], size: u32, n: usize, cell: u32, k: f32) {
 
 /// Trodden earth round a building site, ragged at the edge: where crews,
 /// trucks and the ones who come after have worn the ground bare.
-fn trodden(px: &mut [u8], w: &World, &[x, z, yaw, half]: &[f32; 4]) {
+fn trodden(px: &mut [u8], w: &World, s: &crate::bases::Site) {
+    let (x, z, hx, hz) = (s.x, s.z, s.hx, s.hz);
     let sp = w.splat_size as usize;
-    let (s, c) = yaw.sin_cos();
-    let reach = half * std::f32::consts::SQRT_2;
-    let apron = (2.5 + reach * 0.35).min(7.0);
+    let (s, c) = s.yaw.sin_cos();
+    let reach = hx.hypot(hz);
+    let apron = (2.5 + hx.min(hz) * 0.5).min(7.0);
     let to_px = |v: f32| (v + w.half) / (w.half * 2.0) * sp as f32;
     let ext = reach + apron * 1.4;
     let span = |v: f32| (to_px(v - ext).floor().max(0.0) as usize)..=((to_px(v + ext).ceil().max(0.0) as usize).min(sp - 1));
@@ -1981,11 +1991,77 @@ fn trodden(px: &mut [u8], w: &World, &[x, z, yaw, half]: &[f32; 4]) {
             let (wx, wz) = (to_world(ix), to_world(iz));
             let (dx, dz) = (wx - x, wz - z);
             let (lx, lz) = (dx * c - dz * s, dx * s + dz * c);
-            let d = (lx.abs() - half).max(0.0).hypot((lz.abs() - half).max(0.0)) + (crate::dressing::vnoise(wx * 0.3, wz * 0.3, 11) - 0.5) * apron * 0.8;
+            let d = (lx.abs() - hx).max(0.0).hypot((lz.abs() - hz).max(0.0)) + (crate::dressing::vnoise(wx * 0.3, wz * 0.3, 11) - 0.5) * apron * 0.8;
             let a = 1.0 - sstep(apron * 0.3, apron, d);
             let i = (iz * sp + ix) * 4;
             px[i] = px[i].max((a * 235.0) as u8);
         }
+    }
+}
+
+/// New buildings: worn ground round each, then the yard and the service
+/// road of the finished ones, with whatever grew there taken off.
+fn build_up(map: &mut MapRes, queue: &wgpu::Queue, plan: &crate::bases::Plan) {
+    use crate::bases::Cover;
+    let (w, live) = (&map.world, &mut map.live);
+    let sp = w.splat_size as usize;
+    let to_world = |i: usize| (i as f32 + 0.5) / sp as f32 * w.half * 2.0 - w.half;
+    let to_px = |v: f32| ((v + w.half) / (w.half * 2.0) * sp as f32).clamp(0.0, sp as f32 - 1.0) as usize;
+    let mut dirty: Option<[f32; 4]> = None;
+    let mut last = std::collections::BTreeMap::new();
+    for (s, area) in &plan.log[live.sites..] {
+        trodden(&mut live.splat_px, w, s);
+        let Some(a) = area else { continue };
+        last.insert(s.owner, (*s, *a));
+        dirty = Some(dirty.map_or(*a, |d| [d[0].min(a[0]), d[1].min(a[1]), d[2].max(a[2]), d[3].max(a[3])]));
+    }
+    for (s, a) in last.values() {
+        for iz in to_px(a[1])..=to_px(a[3]) {
+            for ix in to_px(a[0])..=to_px(a[2]) {
+                let (x, z) = (to_world(ix), to_world(iz));
+                let Some(e) = plan.earth(s.owner, x, z).filter(|e| *e > -3.0) else { continue };
+                let i = (iz * sp + ix) * 4;
+                let k = sstep(-3.0, 0.5, e + (crate::dressing::vnoise(x * 0.3, z * 0.3, 11) - 0.5) * 3.0);
+                if s.cover == Cover::Earth {
+                    live.splat_px[i] = live.splat_px[i].max((k * 200.0) as u8);
+                }
+                live.splat_px[i + 3] = (f32::from(live.splat_px[i + 3]) * (1.0 - k)) as u8;
+            }
+        }
+        // The old lot the map came with goes with the first yard.
+        let (cx, cz, cr) = plan.lot(s.owner);
+        for iz in to_px(cz - cr)..=to_px(cz + cr) {
+            for ix in to_px(cx - cr)..=to_px(cx + cr) {
+                let i = (iz * sp + ix) * 4 + 3;
+                let k = sstep(cr, cr - 5.0, (to_world(ix) - cx).hypot(to_world(iz) - cz));
+                live.splat_px[i] = (f32::from(live.splat_px[i]) * (1.0 - k)) as u8;
+            }
+        }
+    }
+    let Some(area) = dirty else { return };
+    let r = live.paint.redo(plan, area, w);
+    let size = live.paint.size;
+    let mut rows = Vec::with_capacity((r.x1 - r.x0) * (r.z1 - r.z0));
+    for iz in r.z0..r.z1 {
+        rows.extend_from_slice(&live.paint.px[iz * size + r.x0..iz * size + r.x1]);
+    }
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: live.land.texture(), mip_level: 0, origin: wgpu::Origin3d { x: r.x0 as u32, y: r.z0 as u32, z: 1 }, aspect: wgpu::TextureAspect::All },
+        bytemuck::cast_slice(&rows),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((r.x1 - r.x0) as u32 * 8), rows_per_image: Some((r.z1 - r.z0) as u32) },
+        wgpu::Extent3d { width: (r.x1 - r.x0) as u32, height: (r.z1 - r.z0) as u32, depth_or_array_layers: 1 },
+    );
+    let mut gone = Vec::new();
+    for k in live.growth.clone() {
+        let m = &mut live.insts[k].m;
+        let (x, z) = (m[3][0], m[3][2]);
+        if m[3][3] != 0.0 && x > area[0] && x < area[2] && z > area[1] && z < area[3] && plan.covers(x, z) {
+            *m = [[0.0; 4]; 4];
+            gone.push(k as u32);
+        }
+    }
+    if let (false, Some((buf, _))) = (gone.is_empty(), &map.scenery) {
+        upload_insts(queue, buf, &live.insts, &mut gone);
     }
 }
 
@@ -2225,11 +2301,9 @@ impl CallbackTrait for Frame {
         }
         if let Some(map) = res.map.as_mut() {
             refresh_ground(map, queue, self.ground.as_deref(), self.time);
-            if self.sites.len() > map.live.sites {
-                for s in &self.sites[map.live.sites..] {
-                    trodden(&mut map.live.splat_px, &map.world, s);
-                }
-                map.live.sites = self.sites.len();
+            if self.plan.log.len() > map.live.sites {
+                build_up(map, queue, &self.plan);
+                map.live.sites = self.plan.log.len();
                 upload_splat(queue, &map.live, map.world.splat_size);
             }
         }

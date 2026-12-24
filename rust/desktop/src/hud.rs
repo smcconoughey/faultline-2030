@@ -2882,9 +2882,21 @@ fn minimap(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art, r
             4.5
         };
         let c = to(e.x, e.z);
+        let plot = cat::def_of(e).map(cat::halves).filter(|(hx, hz)| e.kind == EntityKind::Building && hx != hz);
         let side = if theme::shapes() { world::side_of(m, e.owner) } else { 0 };
         if side > 0 {
             theme::paint_mark(p, side, c, (s * 0.62).max(3.2), col);
+            continue;
+        }
+        if let Some((hx, hz)) = plot {
+            // Runways lie the way they were built.
+            let (sn, cs) = (world::building_yaw(e)).sin_cos();
+            let quad = |grow: f32| {
+                let (x, z) = (hx * k + grow, hz * k + grow);
+                [(-x, -z), (x, -z), (x, z), (-x, z)].map(|(a, b)| c + egui::vec2(a * cs + b * sn, -a * sn + b * cs)).to_vec()
+            };
+            p.add(egui::Shape::convex_polygon(quad(1.0), Color32::BLACK, egui::Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(quad(0.0), col, egui::Stroke::NONE));
             continue;
         }
         p.rect_filled(Rect::from_center_size(c, Vec2::splat(s + 2.0)), 0.0, Color32::BLACK);
