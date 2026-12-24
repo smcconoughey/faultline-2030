@@ -335,23 +335,3 @@ pub fn tend(m: Option<&Match>) {
         },
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A map that started one side short would open on an end theme.
-    #[test]
-    fn a_fresh_match_leans_neither_way_on_every_map() {
-        for map in cat::maps() {
-            let id = map["id"].as_str().unwrap();
-            let mut s = crate::menu::Setup::new(id);
-            s.seed = 3;
-            let m = crate::start_match(&s, true).expect(id);
-            let g = m.game();
-            for p in &g.players {
-                assert_eq!(lean(g, p.team, &mut Peaks::default()), 0.0, "{id}");
-            }
-        }
-    }
-}

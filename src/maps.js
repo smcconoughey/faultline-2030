@@ -245,7 +245,7 @@ export const MAPS = [
       derricks: [[-138, -92], [128, -70], [52, -60]],
       forts: [[18, -50]],
     },
-    center: { roads: [{ pts: [[0, -44], [0, -15]], w: 9 }, { pts: [[0, -16], [-7, -13], [-11.5, -6], [-11.5, 6], [-7, 13], [0, 16]], w: 5 }, { pts: [[0, -16], [7, -13], [11.5, -6], [11.5, 6], [7, 13], [0, 16]], w: 5 }, { pts: [[0, 15], [0, 44]], w: 9 }], refineries: [[0, 0]] },
+    center: { roads: [{ pts: [[0, -44], [0, 44]], w: 9 }], refineries: [[0, 0]] },
   },
   {
     id: 'slagworks', name: 'Slagworks', players: 4, N: 208, biome: 'steppe', sym: 4, seed: 97,

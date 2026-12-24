@@ -125,19 +125,19 @@ Only needed after changing the JavaScript reference in `src/`. Run from the repo
 
 - `npm run catalog:rust` rewrites `rust/data/catalog.json` (factions, generals, units, buildings, powers, upgrades, maps) and the height and blocker grids in `rust/data/terrain/` from `src/data.js` and `src/maps.js`.
 - `node tools/export-rust-assets.mjs` rewrites `rust/desktop/assets/models.bin.gz`, `maps/<id>.world.gz`, `maps/<id>.mini` and `tex/*.rgba.gz` using the browser game's own model and map code. It needs Playwright's Chromium for the canvas-painted textures. Do not pipe its output into `head`, which cuts the gzip files short.
-- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo.
+- `node tools/portraits.cjs` renders the model portraits used when a unit has no photo. Gen. Hegseth's are press pictures standing in for the alpha: `rust/desktop/assets/portraits/PLACEHOLDERS.md` lists what to replace before release.
 
-Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers) and `bonus.json` (crate Outpost buildings).
+Rust-only content lives beside the catalog and is merged when it loads: `rust/data/unit_upgrades.json` (per-unit upgrades), `naval.json` (yards and ships), `logistics.json` (depot haulers), `autonomous.json` (Gen. Hegseth's force) and `bonus.json` (crate Outpost buildings).
 
 ## Tests
 
 ```sh
 cd rust
-cargo test --locked                                       # simulation, bots, LAN, every system
+cargo test --locked                                       # multiplayer sync, saves, replays, maps, networking, core match flow
 cargo check --locked --manifest-path desktop/Cargo.toml   # desktop client compiles
 ```
 
-CI (`.github/workflows/rust.yml`) runs both on every push and pull request that touches `rust/` or `audio/`. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
+Tests cover what breaks a match, not prices, damage or unit perks: those change with every balance pass. CI (`.github/workflows/rust.yml`) runs both when a pull request carries the `run-tests` label, or by hand. `.github/workflows/desktop-release.yml` builds the Windows and macOS packages on pull requests and publishes them to `desktop-latest` on pushes to `main`. GitHub Pages serves the browser version from `main`.
 
 Headless tools in `rust/examples/` (run with `cargo run --release --example <name>` from `rust/`):
 

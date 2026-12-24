@@ -13,12 +13,16 @@ import MEANS from '../tex/manifest.json';
 import NAVAL from '../rust/data/naval.json';
 import BONUS from '../rust/data/bonus.json';
 import AIRSHIPS from '../rust/data/airships.json';
+import { bridgeModel } from '../src/bridge.js';
+import AUTO from '../rust/data/autonomous.json';
 import { airshipModel } from '../src/units/airships.js';
+import { autoUnit, autoBuilding } from '../src/units/autonomous.js';
 import { shipModel } from '../src/units/naval.js';
 import { navalYardModel } from '../src/units/ports.js';
 import { personModel, NPEOPLE } from '../src/units/people.js';
 import { POWERS, powersModel } from '../src/units/powers_models.js';
 import { birdModel, BIRDKINDS } from '../src/units/wildlife.js';
+import { slim, bakeAO } from './ao.js';
 import { lodErrors, simplify, packVerts, packFull, packLod } from './lods.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -42,28 +46,6 @@ function crateModel() {
   const back = dome.clone(); back.index.array.reverse(); const bn = back.attributes.normal; for (let i = 0; i < bn.count; i++) bn.setXYZ(i, -bn.getX(i), -bn.getY(i), -bn.getZ(i));
   const chute = solid([[dome, 0xe9e2cf], [back, 0xe9e2cf], ...lines]);
   return { parts: [{ name: 'body', geo: body }, { name: 'chute', geo: chute }] };
-}
-/* one 6 m bay of a low two-lane concrete causeway bridge, 9 m wide, deck top at y = 0, running along x:
-   slab on four precast girders, kerbs with a post-and-rail parapet, a pipeline slung along one side;
-   'pier' is a pile bent (cap beam on four piles, the outer pair battered) stained below the tide line */
-function bridgeModel() {
-  const CONC = 0xb9b5aa, CONC2 = 0xa29e93, ASPH = 0x4b4c50, RAIL = 0xd4d1c6, WEED = 0x4f5747, bx = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const L = [[bx(6.04, .3, 9), CONC, 0, -.15], [bx(6.04, .05, 7.4), ASPH, 0, .015], [bx(.1, .02, 7.4), 0x2c2d30, -2.95, .045]];
-  for (const z of [-3.5, -1.2, 1.2, 3.5]) L.push([bx(6.04, .5, .5), CONC2, 0, -.55, z]);
-  for (const s of [-1, 1]) {
-    L.push([bx(6.04, .22, .8), CONC, 0, .11, s * 4.1], [bx(6.04, .14, .16), RAIL, 0, .95, s * 4.28], [bx(6.04, .12, .14), RAIL, 0, .6, s * 4.28]);
-    for (const x of [-2, 0, 2]) L.push([bx(.26, .82, .26), RAIL, x, .63, s * 4.28]);
-    L.push([bx(6.04, .012, .12), 0xe4e0d2, 0, .046, s * 3.45], [bx(6.04, .012, .1), 0xd9b43a, 0, .046, s * .13]);
-  }
-  const pipe = new THREE.CylinderGeometry(.13, .13, 6.04, 8); pipe.rotateZ(Math.PI / 2);
-  L.push([pipe, 0x7f8a8c, 0, -.52, 4.32], [bx(.12, .5, .3), 0x5a5e60, 2, -.5, 4.36], [bx(.12, .5, .3), 0x5a5e60, -2, -.5, 4.36]);
-  const P = [[bx(1.0, .5, 8.8), CONC, 0, -1.05]];
-  for (const [z, tilt] of [[-3.6, .09], [-1.25, 0], [1.25, 0], [3.6, -.09]]) {
-    const up = new THREE.CylinderGeometry(.3, .3, .4, 8), low = new THREE.CylinderGeometry(.33, .33, 5.5, 8);
-    up.translate(0, -.2, 0); low.translate(0, -3.1, 0); up.rotateX(tilt); low.rotateX(tilt);
-    P.push([up, CONC2, 0, -1.25, z], [low, WEED, 0, -1.25, z]);
-  }
-  return { parts: [{ name: 'body', geo: solid(L) }, { name: 'pier', geo: solid(P) }] };
 }
 /* rally flag (rallyM in render.js) */
 function rallyModel() {
@@ -169,6 +151,9 @@ export function exportModels() {
   for (const [id, d] of Object.entries(NAVAL.units)) model('u:' + id, shipModel({ ...d, id }));
   /* airships (rust/data/airships.json): Atlant-B bombardment airship, spy balloon */
   for (const [id, d] of Object.entries(AIRSHIPS.units)) model('u:' + id, airshipModel({ ...d, id }));
+  /* the crewless force (rust/data/autonomous.json) */
+  for (const [id, d] of Object.entries(AUTO.units)) { const m = autoUnit({ ...(d.base ? AUTO.units[d.base] : {}), ...d, id }); model('u:' + id, bakeAO(slim(m, m.meta.rig ? .0007 : .0016), d.naval ? { eps: .024, edge: .2 } : { ground: !d.fly })); }
+  for (const [id, d] of Object.entries(AUTO.buildings)) model('b:' + id, bakeAO(slim(autoBuilding({ ...d, id }), .004), { ground: 1 }));
   for (const f of Object.keys(NAVAL.names)) model(`b:${f}_navalyard`, navalYardModel({ id: `${f}_navalyard`, f, size: NAVAL.building.size }));
   for (const t of Object.keys(TREES)) geo('tree:' + t, treeGeo(t), kindTree);
   for (let v = 0; v < 3; v++) geo('rock:' + v, rockGeo(v), kindModel);

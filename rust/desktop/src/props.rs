@@ -282,6 +282,23 @@ fn jersey_barrier() -> Mesh {
     m
 }
 
+/// A roundabout's middle, 1 m in radius: black and white kerb round a paved top.
+fn island() -> Mesh {
+    let mut m = Mesh::default();
+    let n = 32;
+    for k in 0..n {
+        let at = |k: usize, r: f32, y: f32| {
+            let (s, c) = (k as f32 / n as f32 * TAU).sin_cos();
+            Vec3::new(c * r, y, s * r)
+        };
+        let col = if k % 2 == 0 { 0xb8b4a8 } else { 0x2c2d30 };
+        m.quad(at(k + 1, 1.0, -0.6), at(k, 1.0, -0.6), at(k, 0.99, 0.2), at(k + 1, 0.99, 0.2), col, 200, 0, 0, KIND_CONCRETE);
+        m.quad(at(k + 1, 0.99, 0.2), at(k, 0.99, 0.2), at(k, 0.92, 0.2), at(k + 1, 0.92, 0.2), col, 200, 0, 0, KIND_CONCRETE);
+        m.tri(Vec3::new(0.0, 0.16, 0.0), at(k + 1, 0.93, 0.16), at(k, 0.93, 0.16), 0x6e6a60, 225, KIND_CONCRETE);
+    }
+    m
+}
+
 fn snow_stake() -> Mesh {
     let mut m = Mesh::default();
     m.cyl(0.0, 0.0, -0.08, 1.35, 0.035, 0.028, 5, 0x62503e, 220, 0, KIND_WOOD);
@@ -614,6 +631,7 @@ pub fn add_models(out: &mut Models) {
     utility_pole().into_model(out, "env:pole");
     guardrail().into_model(out, "env:guardrail");
     jersey_barrier().into_model(out, "env:barrier");
+    island().into_model(out, "env:island");
     snow_stake().into_model(out, "env:snow_stake");
     power_wire().into_model(out, "env:wire");
     fence_wood().into_model(out, "env:fence_wood");

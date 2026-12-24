@@ -65,6 +65,7 @@ fn weapon(id: &str) -> Option<(W, usize)> {
         "oreshnik" => (W::Rods, 6),
         "hgv" => (W::Glide, 8),
         "tomahawk" => (W::Tomahawk, 4),
+        "barracuda" => (W::Tomahawk, 6),
         "stormshadow" => (W::Storm, 3),
         "stormsalvo" => (W::Storm, 8),
         "kalibr" => (W::Kalibr, 4),
@@ -706,7 +707,7 @@ impl Strikes {
                 }
                 spell_from = 0..3;
             }
-            "airdrop" | "paradrop" | "vdvdrop" | "airlift" => {
+            "airdrop" | "paradrop" | "vdvdrop" | "airlift" | "arsenal" => {
                 let model = match id {
                     "paradrop" => "pw:a400m",
                     "vdvdrop" => "pw:il76",
@@ -747,7 +748,7 @@ impl Strikes {
             "blackout" => self.spells.push(spell(Area::Blackout, t0, 25.0)),
             "heist" => self.spells.push(spell(Area::Heist, t0, 10.0)),
             "terror" => self.spells.push(spell(Area::Broadcast, t0 + 0.6, 7.4)),
-            "recon" if own => self.spells.push(spell(Area::Scan, t0, 2.4)),
+            "recon" | "firmware" if own => self.spells.push(spell(Area::Scan, t0, 2.4)),
             "ambush" | "tunnelraid" => self.acts.push((t0, Act::Burrow, here, 7.0, dir, own)),
             "decoys" => {
                 for e in v.g.entities.values().filter(|e| e.owner == owner && e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_decoy"))) {

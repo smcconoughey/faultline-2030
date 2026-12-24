@@ -501,6 +501,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
       c = mix(c, c * 0.66, mend * 0.8);
       c = c * (1.0 - 0.5 * seam);
       c = mix(c, c * 1.22 + stone * 0.12, smoothstep(1.0, 0.0, e0) * (0.35 + 0.5 * nb.g));
+      // Aged asphalt is a warm grey; the open sky would turn it navy.
+      c = c * select(vec3(1.36, 1.12, 0.86), vec3(1.1, 1.04, 0.96), is_snow);
       var r = mix(q.r, 0.5, wheel * 0.6);
       let kind = rd.w;
       if (kind > 1.6) {
@@ -532,6 +534,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
         let tilt = smoothstep(-1.1, -1.7, e0) - smoothstep(-1.0, -0.4, e0);
         pert += vec3(ax.x, 0.0, ax.y) * tilt * bank * 0.35;
       } else if (is_sand) {
+        // Bleached by the sun and filmed with dust, never blue-black.
+        c = mix(c, l0.a * lumi(c) / max(lumi(l0.a), 0.01), 0.6) * 1.25;
         // Tongues of sand blown across, thickest at the edges.
         let tongue = textureSampleLevel(t_noise, s_rep, vec2(dot(p, WIND) * 0.022, dot(p, vec2(-WIND.y, WIND.x)) * 0.13), 0.0).b;
         let creep = smoothstep(1.5, 0.0, e0 + (na.r - 0.5) * 2.6)
@@ -650,12 +654,16 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
     let b = ns(p * 0.09).g;
     let crack = smoothstep(0.016, 0.0, abs(ns(p * 0.05).b - 0.5)) * 0.72
       + smoothstep(0.01, 0.0, abs(ns(p * 0.13 + 0.3).r - 0.5)) * 0.45;
-    let drift = smoothstep(0.42, 0.66, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3);
-    let clear = mix(vec3(0.2, 0.38, 0.52), vec3(0.36, 0.56, 0.7), b);
-    var ice_alb = mix(clear, vec3(0.72, 0.77, 0.84), drift);
-    ice_alb = mix(ice_alb, vec3(0.76, 0.81, 0.87), smoothstep(0.55, 0.0, depth));
-    ice_alb = max(ice_alb + crack * vec3(0.2, 0.18, 0.15) * (1.0 - drift), vec3(0.05));
-    let up = vec3(0.0, 1.0, 0.0);
+    // Wind-laid snow: ragged edges, ripples across the wind.
+    let rag = ns(p * 0.31).g - 0.5;
+    let drift = smoothstep(0.44, 0.6, ns(vec2(p.x * 0.018 + p.y * 0.04, p.y * 0.012 - p.x * 0.022)).r * 0.7 + a * 0.3 + rag * 0.16);
+    let clear = mix(vec3(0.13, 0.23, 0.28), vec3(0.3, 0.42, 0.48), b * 0.7 + a * 0.3);
+    let rip = ns(vec2(p.x * 0.11 + p.y * 0.05, p.y * 0.34 - p.x * 0.16));
+    let bank = smoothstep(0.55, 0.0, depth);
+    var ice_alb = mix(clear, vec3(0.8, 0.83, 0.87) * (0.86 + 0.24 * rip.r), drift);
+    ice_alb = mix(ice_alb, vec3(0.78, 0.82, 0.87), bank);
+    ice_alb = max(ice_alb + crack * vec3(0.34, 0.34, 0.33) * (1.0 - drift) * (1.0 - bank), vec3(0.05));
+    let up = normalize(vec3((rip.r - 0.5) * 0.5 * drift, 1.0, (rip.g - 0.5) * 0.7 * drift));
     let sh = shadow(wp, up, i.p.xy) * cl;
     let ice_r = mix(0.16, 0.78, drift);
     let col = shade(ice_alb, up, vd, ice_r, 0.0, 0.75, sh) + point_lights(wp, up, vd, ice_alb, ice_r, 0.0);

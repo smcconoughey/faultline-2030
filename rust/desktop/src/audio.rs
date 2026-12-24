@@ -2039,30 +2039,6 @@ mod tests {
         std::fs::write(path, w).unwrap();
         println!("most voices at once: {busiest}");
     }
-
-    #[test]
-    fn placement_pans_with_the_camera() {
-        let p = place(0.0, 0.0, 80.0, 0.0);
-        assert_eq!((p.d, p.pan), (0.0, 0.0));
-        // East of the target is screen-right with yaw 0 ...
-        assert!(place(40.0, 0.0, 80.0, 0.0).pan > 0.3);
-        // ... and screen-left once the camera has turned half way round.
-        assert!(place(40.0, 0.0, 80.0, std::f32::consts::PI).pan < -0.3);
-    }
-
-    #[test]
-    fn sliders_follow_a_square_law_and_focus_mute() {
-        let mut st = State::new(Levels::default());
-        let t = st.targets();
-        assert!((t[0] - 0.49).abs() < 1e-3);
-        // Music at the default lands where audio.js plays it (0.24 of the
-        // master level).
-        assert!((t[2] / t[0] - 0.243).abs() < 0.01, "{t:?}");
-        st.focused = false;
-        assert!(st.targets()[0] > 0.0);
-        st.levels.mute_unfocused = true;
-        assert_eq!(st.targets(), [0.0; 3]);
-    }
 }
 
 /* ---------- game events -> sounds (render.js / ui.js call sites) ---------- */

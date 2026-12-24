@@ -842,7 +842,7 @@ pub fn install(render_state: &egui_wgpu::RenderState) {
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: ms,
-        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_xray"), compilation_options: Default::default(), targets: &blended }),
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs_xray"), compilation_options: Default::default(), targets: &opaque }),
         multiview_mask: None,
         cache: None,
     });
@@ -1252,9 +1252,9 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             let at = |s: f32, y: f32| Vec3::new(b.a.0 + b.dir.0 * s, y, b.a.1 + b.dir.1 * s);
             // `cell`: the deck cell under a span bay, whose parts (all but
             // the pier) come down when the sim drops the bridge.
-            let mut bay = |m: Mat4, pier: bool, cell: Option<u32>| {
+            let mut bay = |m: Mat4, pier: bool, lamp: bool, cell: Option<u32>| {
                 for (k, part) in model.parts.iter().enumerate() {
-                    if part.name == "pier" && !pier {
+                    if part.name == "pier" && !pier || part.name == "lamp" && !lamp {
                         continue;
                     }
                     let mut inst = civ_inst();
@@ -1269,7 +1269,13 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
             for i in 0..bays {
                 let s = (i as f32 + 0.5) * b.len / bays as f32;
                 let p = at(s, deck);
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw, p), i % 2 == 0, Some(cell_of(p.x, p.z)));
+                // Where the road crosses an island the ground carries it.
+                if [-2.9, 0.0, 2.9].iter().all(|o| { let q = at(s + o, 0.0); w.height(q.x, q.z) > deck - 0.2 }) {
+                    continue;
+                }
+                // Turned about in pairs, so the lamps stand on alternate sides.
+                let turn = glam::Quat::from_rotation_y(if i / 2 % 2 == 1 { std::f32::consts::PI } else { 0.0 });
+                bay(Mat4::from_scale_rotation_translation(Vec3::new(sx, 1.0, sz), yaw * turn, p), i % 2 == 0, i % 2 == 0 && bays > 2, Some(cell_of(p.x, p.z)));
             }
             for (foot, s, rise) in [(b.feet[0], -assets3d::RAMP / 2.0, 1.0), (b.feet[1], b.len + assets3d::RAMP / 2.0, -1.0)] {
                 let drop = deck - foot;
@@ -1277,7 +1283,7 @@ pub fn scenery(w: &World, look: &crate::looks::Look, land: &crate::land::Land) -
                     continue;
                 }
                 let pitch = glam::Quat::from_rotation_z((drop * rise).atan2(assets3d::RAMP));
-                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false, None);
+                bay(Mat4::from_scale_rotation_translation(Vec3::new(assets3d::RAMP.hypot(drop) / 6.0, 1.0, sz), yaw * pitch, at(s, deck - drop / 2.0)), false, false, None);
             }
         }
     }

@@ -193,7 +193,8 @@ pub fn ground(g: &Game, x: f32, z: f32) -> f32 {
         .unwrap_or(0.0)
         .max(0.0) as f32;
     match deck(x, z) {
-        Some(d) if !gap(g, x, z) => h.max(d),
+        // An island the bridge crosses can stand higher than the deck.
+        Some(d) if !gap(g, x, z) => h.max(d).max(MAP.with(|m| m.borrow().as_ref().map_or(d, |w| w.height(x, z)))),
         _ => h,
     }
 }
@@ -877,7 +878,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
             let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(p.id, v.rot, scale), time, dt));
             inst.m[0][3] = 0.35 + 0.65 * v.moving;
-            push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+            push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
@@ -958,7 +959,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 let base = crate::people::place(x, ground(g, x, z), z, v.rot, scale);
                 let pose = crate::gait::rig(mi).map(|r| v.gait.pose(r, &crate::gait::Doing::stroll(e.id, v.rot, scale), time, dt));
                 inst.m[0][3] = 0.35 + 0.65 * v.moving;
-                push_model(&mut units, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
+                push_model(&mut draws, &models.list[mi], base, inst, |n| pose.as_ref().and_then(|p| p.part(n)));
             }
             continue;
         }
@@ -1140,6 +1141,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let scale = match mk {
             "heli" => if def.is_some_and(|d| d.get("role").is_some()) { 0.68 } else { 0.8 },
             "jet" => 0.85,
+            // Soldiers grow a little as the camera pulls back, or they are lost among the grass.
+            "inf" => 1.0 + 0.34 * ((m.cam.dist - 58.0) / 82.0).clamp(0.0, 1.0),
             _ => 1.0,
         } * if building { 1.0 } else { crate::prefs::unit_scale() };
         let bob = if mk == "blimp" { (time * 0.45 + e.id as f32).sin() * 0.35 } else if alt > 1.0 && !winged { (time * 1.3 + e.id as f32).sin() * 0.15 } else { 0.0 };
@@ -1234,6 +1237,8 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         let walk = if moving > 0.0 { (time * 11.0 + e.id as f32).sin() * 0.6 * moving } else { 0.0 };
         let bay = m.world.strikes.bay(e.id);
         let pads = &m.world.strikes.pads;
+        // Four-legged robots trot: opposite corners together, the shin folding on the way forward.
+        let trot = |half: f32| (time * 12.0 + e.id as f32 + half * std::f32::consts::PI).sin_cos();
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
         // Aircraft are drawn after the outlines, or they would show the men
         // and vehicles below them through their wings.
@@ -1252,6 +1257,10 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             "ship" | "booster" | "armL" | "armR" if building => pads.part(e.id, name),
             "legL" => Some(Mat4::from_rotation_x(walk)),
             "legR" => Some(Mat4::from_rotation_x(-walk)),
+            "legFL" | "legBR" => Some(Mat4::from_rotation_x(trot(0.0).0 * 0.42 * moving)),
+            "legFR" | "legBL" => Some(Mat4::from_rotation_x(trot(1.0).0 * 0.42 * moving)),
+            "shinFL" | "shinBR" => Some(Mat4::from_rotation_x(trot(0.0).1.min(0.0) * 0.7 * moving)),
+            "shinFR" | "shinBL" => Some(Mat4::from_rotation_x(trot(1.0).1.min(0.0) * 0.7 * moving)),
             "cargo" => (e.cargo <= 0).then(|| Mat4::from_scale(Vec3::ZERO)),
             _ => None,
         });
@@ -2880,7 +2889,8 @@ fn context(m: &mut Match, x: f32, z: f32, target: Option<EntityId>) {
     // Autonomous units on a zone: right click moves the zone.
     let zoned: Vec<(EntityId, String)> = units.iter().filter_map(|u| u.mission.as_ref().map(|ms| (u.id, ms.doc.clone()))).collect();
     if !zoned.is_empty() && zoned.len() == units.len() && !t.is_some_and(|t| g.players[t.owner].team != m.team()) {
-        let doc = if zoned[0].1 == "dead" { "sead".to_owned() } else { zoned[0].1.clone() };
+        // Orders that cover the whole map narrow to the one they name for a zone.
+        let doc = cat::cat().raw()["autonomousOrders"][zoned[0].1.as_str()]["zone"].as_str().map_or_else(|| zoned[0].1.clone(), String::from);
         let ids: Vec<EntityId> = zoned.iter().map(|z| z.0).collect();
         m.submit(Command::Mission { ids, doc, x: milli(x), z: milli(z) });
         m.ping(milli(x), milli(z), theme::hex(0x7fd0ff));

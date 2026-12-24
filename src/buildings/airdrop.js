@@ -29,3 +29,11 @@ export function spilled(b, R, to) {
   s.forEach((q, c) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals(); b._add(g, SAGE[c], 0, 0, 0, 1, 1, 1); });
   for (let i = 0; i < n * 2; i += 4) { const p = P(i, m), e = [to[0], to[1] + .5, to[2] + 1.3], w = [(p[0] + e[0]) / 2, Math.max(.06, (p[1] + e[1]) / 2 - .45), (p[2] + e[2]) / 2]; bar(b, p, w, .011, CORD, 3); bar(b, w, e, .011, CORD, 3); } S2(s => bar(b, [to[0], to[1] + .5, to[2] + 1.3], [to[0] + s * .12, to[1], to[2]], .03, WEB, 4));
 }
+/* Malloy T-150 cargo drone, 2.65 x 2.05 x 0.71 m over the propellers: long tapered body, two motors back to back on each of four arms, a hoop skid along each side; nose +z */
+export function t150(b) {
+  const D = [0x2b2f33, 0, 0, .15, 0, .5], K = [0x16181a, 0, 0, .3, 0, .5], y = .56, S = f => { f(-1); f(1); };
+  b.loft([[-.62, .07, .05], [-.5, .15, .09], [-.3, .19, .105], [.3, .19, .105], [.5, .15, .09], [.62, .07, .05]].map(([z, w, h]) => ({ at: z, pts: [[-w, -h], [w, -h], [w * 1.08, 0], [w * .72, h], [-w * .72, h], [-w * 1.08, 0]] })), 0, y, 0, D, { crease: .4 });
+  b.box(.24, .012, .5, 0, y + .108, 0, 't', { bevel: 0 }); S(s => { b.box(.012, .07, .42, s * .2, y - .02, 0, K, { bevel: 0 }); for (let i = 0; i < 5; i++) b.box(.016, .05, .035, s * .202, y - .02, -.16 + i * .08, [0x596066, 0, 0, .3, 0, .5], { bevel: 0 }); }); b.sph(.05, 0, y - .11, .4, K, { seg: 8 }); b.cyl(.01, .16, .08, y + .17, -.42, K, { seg: 5 });
+  S(s => S(t => { const X = s * .655, Z = t * .955; b.tube([[s * .1, y, t * .42], [s * .36, y + .01, t * .68], [X, y + .01, Z]], .032, D, { seg: 7 }); b.cyl(.062, .14, X, y + .01, Z, K, { seg: 12 }); b.cyl(.05, .24, X, y + .01, Z, K, { seg: 10 }); S(v => b.at(X, y + .01 + v * .135, Z, s * t * .5 + v * .6, () => { b.box(.74, .012, .055, 0, 0, 0, K, { bevel: 0 }); b.box(.3, .014, .075, 0, 0, 0, K, { bevel: 0 }); })); }));
+  S(t => b.tube([[t * .15, y - .07, .33], [t * .24, .2, .345], [t * .285, .06, .34], [t * .3, .02, .28], [t * .3, .02, -.28], [t * .285, .06, -.34], [t * .24, .2, -.345], [t * .15, y - .07, -.33]], .02, K, { seg: 6 }));
+}
