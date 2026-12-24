@@ -1156,12 +1156,16 @@ impl Fx {
     pub fn headlights(&mut self, nose: Vec3, fwd: Vec3, r: f32, k: f32) {
         self.beams.push((nose + fwd * (3.6 + r * 1.3), fwd, r, k));
     }
+    /// How much a vehicle's headlights give way to those round it, from 1 up.
+    fn crowd(&self, i: usize) -> f32 {
+        let (p, _, r, _) = self.beams[i];
+        1.0 + 1.3 * self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum::<f32>()
+    }
     /// Their pools on the ground. Where many stand together each gives less,
     /// so a column lights its street like a few would.
     fn pools(&self, out: &mut Vec<Sprite>) {
         for (i, &(p, fwd, r, k)) in self.beams.iter().enumerate() {
-            let near: f32 = self.beams.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (1.0 - (b.0 - p).length() / (r + b.2 + 5.0)).max(0.0)).sum();
-            let (k, reach) = (k / (1.0 + near * 1.3), 3.6 + r * 1.3);
+            let (k, reach) = (k / self.crowd(i), 3.6 + r * 1.3);
             out.push(Sprite { pos: [p.x, p.y, p.z, r * 1.5 + 1.2], col: [0.11 * k, 0.115 * k, 0.09 * k, 0.0], axis: [fwd.x * reach, 0.0, fwd.z * reach, 22.0], side: [0.0, 0.0, 0.0, 0.5] });
         }
     }
@@ -1659,7 +1663,9 @@ impl Fx {
                 push_merge(&mut out, s.at(s.t), 9.0, [1.0, 0.55, 0.2], if s.v.kind == D::Autocannon { 1.6 } else { 3.5 });
             }
             if matches!(s.v.kind, D::Missile | D::Rocket | D::Sam | D::Thermo) {
-                push_merge(&mut out, s.at(s.t), 12.0, [1.0, 0.5, 0.16], 6.5);
+                // After dark a motor lights the road it flies over.
+                let (wide, much) = if self.night { (20.0, 13.0) } else { (12.0, 6.5) };
+                push_merge(&mut out, s.at(s.t), wide, [1.0, 0.5, 0.16], much);
             }
         }
         // The shader takes 32: the strongest, where there are more.
@@ -1679,6 +1685,12 @@ impl Fx {
         let n = self.shine.len().min(12);
         out.truncate(32 - n);
         out.extend_from_slice(&self.shine[self.shine.len() - n..]);
+        // Headlights on the move light the walls and hulls ahead, in the places left over.
+        let left = (32 - out.len()).min(10);
+        for (i, &(p, _, r, k)) in self.beams.iter().enumerate().filter(|(_, b)| b.3 > 0.4 && self.shown(b.0, 12.0)).take(left) {
+            let k = 3.2 * (k - 0.35) / 0.65 / self.crowd(i);
+            out.push(([p.x, p.y + 1.4, p.z, 8.0 + r * 2.0], [k, k * 0.95, k * 0.78, k]));
+        }
         out
     }
 
