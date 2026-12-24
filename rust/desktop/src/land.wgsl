@@ -307,6 +307,15 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   return o;
 }
 
+// Where the ground past the border of a map by the sea takes its shape from:
+// `past` in land.rs, sum for sum.
+fn past(p: vec2<f32>) -> vec2<f32> {
+  let h = g.misc.z;
+  let o = max(max(abs(p.x), abs(p.y)) - h, 0.0);
+  let a = min(o * o / (o + 16.0) * 0.7, 26.0);
+  return clamp(p + a * sin(vec2(p.y * 0.052 + p.x * 0.013 + 1.3, p.x * 0.047 + p.y * 0.011 + 4.1)), vec2(-h), vec2(h));
+}
+
 @fragment fn fs_terrain(i: TV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let p = wp.xz;
@@ -318,9 +327,8 @@ fn rock_at(wp: vec3<f32>, wn: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, v: vec3<f
   let inside = 1.0 - i.skirt;
   let edge = smoothstep(9.0, 0.0, out_m);
   // The land past the border mirrors the land inside it.
-  // By the sea the shoreline runs straight on instead.
-  let muv = p * g.misc.y + 0.5;
-  let suv = select(1.0 - abs(1.0 - abs(muv)), clamp(muv, vec2(0.0), vec2(1.0)), g.deep.w > 0.5);
+  // By the sea the shoreline runs on instead.
+  let suv = select(1.0 - abs(1.0 - abs(p * g.misc.y + 0.5)), past(p) * g.misc.y + 0.5, g.deep.w > 0.5);
   let luv = p / (2.0 * (hm + MARGIN)) + 0.5;
   let sp = textureSampleLevel(t_splat, s_clamp, suv, 0.0) * vec4(1.0, edge, inside, inside);
   let land = textureSampleLevel(t_land, s_clamp, luv, 0, 0.0);
@@ -690,11 +698,11 @@ fn swell(p: vec2<f32>, d: vec2<f32>, len: f32, speed: f32, t: f32) -> vec3<f32> 
 @fragment fn fs_water(i: WV) -> @location(0) vec4<f32> {
   let wp = i.w.xyz;
   let p = wp.xz;
-  let uv = clamp(p * g.misc.y + 0.5, vec2(0.0), vec2(1.0));
+  let uv = past(p) * g.misc.y + 0.5;
   let out_m = max(abs(p.x), abs(p.y)) - g.misc.z;
   let bed = 6.0 - textureSampleLevel(t_h, s_clamp, uv, 0.0).r * 12.0;
   // The sea floor goes on falling past the border.
-  let depth = bed + max(out_m, 0.0) * 0.12 * step(0.4, bed);
+  let depth = bed + max(out_m, 0.0) * 0.12 * smoothstep(0.1, 2.6, bed);
   if (depth < -0.12) {
     discard;
   }
