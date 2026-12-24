@@ -861,7 +861,7 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
                                 .as_array()
                                 .map(|a| a.iter().filter_map(|v| v.as_str()).map(|id| cat::power(id).map_or(id, |p| cat::s(p, "name"))).collect())
                                 .unwrap_or_default();
-                            let own: Vec<_> = g["only"].as_array().into_iter().flatten().filter_map(|v| cat::cat().unit(v.as_str()?)).collect();
+                            let own = cat::only(you.general.as_deref().unwrap_or(""));
                             if let Some((u, rest)) = own.split_first() {
                                 let mut line = format!(" Only here: {}, {}", cat::s(u, "name"), cat::s(u, "cls").to_lowercase());
                                 for (i, u) in rest.iter().enumerate() {
@@ -958,7 +958,7 @@ fn general_cards(ui: &mut egui::Ui, p: &egui::Painter, art: &mut Art, area: Rect
     let line = |t: &str, wt: W, size: f32, c: Color32, w: f32| theme::fit_line(txt(t, font(wt, size), c), w, &ctx);
     for (i, id) in gens.iter().enumerate() {
         let Some(g) = cat::general(id) else { continue };
-        let own: Vec<&Value> = g["only"].as_array().into_iter().flatten().filter_map(|v| cat::cat().unit(v.as_str()?)).collect();
+        let own = cat::only(id);
         let x = area.left() + i as f32 * (w + gap);
         let mut job = LayoutJob::simple(cat::s(g, "desc").to_owned(), font(W::Regular, 12.0), theme::DIM, w - 20.0);
         job.wrap.max_rows = 3;
