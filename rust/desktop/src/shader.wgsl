@@ -802,7 +802,9 @@ fn torn(v: VIn, pos: vec3<f32>) -> vec4<f32> {
   if (k < 12) {
     if (k > 3) {
       let y = h * 0.42 + 0.9 * sin(q.x * 0.8 + h) + 0.6 * sin(q.z * 1.1);
-      q.y = select(min(q.y, y), max(q.y, y), k > 7);
+      // What is wider up there lies inside the walls below, each floor a hair over the last.
+      let over = max(q.y - y, 0.0);
+      q = select(vec3(q.xz * (1.0 - 0.15 * min(over * 0.3, 1.0)), min(q.y, y + over * 0.004)).xzy, vec3(q.x, max(q.y, y), q.z), k > 7);
     }
     if (k < 8) {
       let z = 0.55 * sin(q.y * 1.2 + h) + 0.25 * sin(q.y * 3.1);
@@ -1129,7 +1131,8 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   // The face of the crack. Only a tower fills it: what of a low building
   // lies there is mostly the outline of its other wings.
   let open = down && i.pc.w > 0.99;
-  if (open && mode < 3.4375) {
+  // Nor is a tower's upper half closed below, where its foot was wider.
+  if (open && (mode < 3.4375 || mode > 3.4575 && abs(face.y) > 0.6 * length(face))) {
     discard;
   }
   let heap = mode > 3.02 && mode < 3.08;
@@ -2067,8 +2070,10 @@ fn cell_at(row: f32, high: f32, f: f32) -> vec2<f32> {
     way += normalize(d.xyz + vec3(0.0, 1e-3, 0.0)) * (e.r + e.g) + vec3(m.z, 0.5 * m.x, m.w) / max(m.x, 1e-3) * (f.r + f.g);
   }
   // Capped as a whole: cut channel by channel, orange light turns brown
-  // smoke green.
-  o.glow = acc * min(1.0, mix(6.0, 3.0, g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
+  // smoke green. Pale dust takes less of it after dark, or it seems to burn.
+  let hued = kind < 0.5 || (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 16.5) || kind > 17.5;
+  let pale = f32(hued) * clamp(max(col.r, col.g) / max(col.a, 1e-3), 0.0, 1.0);
+  o.glow = acc * min(1.0, mix(6.0, mix(3.0, 0.9, pale), g.fine.y) / max(max(acc.r, max(acc.g, acc.b)), 1e-3));
   let to = way / max(acc.r + acc.g, 1e-4);
   o.glow_b = vec3(dot(to, ex) * flip, dot(to, ey), dot(to, -f));
   if (paged) {
