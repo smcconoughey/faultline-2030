@@ -3,9 +3,9 @@
 //! LAN multiplayer, pause, and the after-action report.
 
 use crate::theme::{self, font, hex, hexa, txt, W};
-use crate::{art::Art, career, cat, keys, saves, App, Match, Overlay, Screen};
+use crate::{art::Art, career, cat, keys, saves, sites, App, Match, Overlay, Screen};
 use eframe::egui::{self, pos2, text::LayoutJob, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use faultline_core::{Faction, Game, LanClient, LanHost};
+use faultline_core::{Faction, Game, LanClient, LanHost, ObjectiveKind};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -637,6 +637,20 @@ pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holde
     picked.filter(|c| *c != current)
 }
 
+/// The sites on a map that can be captured, by kind.
+fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultline_core::data::MapPoint>); 5] {
+    sites::KINDS.map(|k| {
+        let pts = match k {
+            ObjectiveKind::Derrick => &l.derricks,
+            ObjectiveKind::Refinery => &l.refineries,
+            ObjectiveKind::Port => &l.ports,
+            ObjectiveKind::Landmark => &l.landmarks,
+            ObjectiveKind::Depot => &l.depots,
+        };
+        (k, pts)
+    })
+}
+
 fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rect) {
     let ctx = ui.ctx().clone();
     p.rect_filled(screen, 0.0, hexa(0x070b10e6));
@@ -664,7 +678,8 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
             p.rect_filled(r, 0.0, if on { hex(0x1e2c3a) } else { theme::PAN });
             theme::ring(p, r, 0.0, 1.0, if on || resp.hovered() { theme::ACC } else { theme::LINE });
             txt(cat::s(d, "name"), font(W::Bold, 14.0), theme::TX).spaced(0.04).paint(p, pos2(r.left() + 11.0, r.top() + 7.0), Align2::LEFT_TOP);
-            txt(&format!("{} players · {}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
+            let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
+            txt(&format!("{} players · {}{night}", cat::n(d, "players"), cat::s(d, "biome")), font(W::Regular, 11.0), theme::DIM).paint(p, pos2(r.left() + 11.0, r.top() + 26.0), Align2::LEFT_TOP);
             if faultline_core::pool::pool_map(&id).is_some() {
                 txt("1v1 pool", font(W::Bold, 9.5), theme::GOLD).spaced(0.1).upper().paint(p, pos2(r.right() - 9.0, r.top() + 8.0), Align2::RIGHT_TOP);
             }
@@ -694,10 +709,10 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         for pt in &layout.supply_piles {
             p.rect_filled(Rect::from_center_size(to(pt.x, pt.z), Vec2::splat(4.0)), 0.0, theme::GOLD);
         }
-        for pt in layout.derricks.iter().chain(&layout.ports).chain(&layout.landmarks).chain(&layout.depots) {
-            let c = to(pt.x, pt.z);
-            p.rect_filled(Rect::from_center_size(c, Vec2::splat(6.0)), 0.0, hex(0x111111));
-            p.rect_filled(Rect::from_center_size(c, Vec2::splat(4.0)), 0.0, Color32::WHITE);
+        for (k, pts) in sites_of(&layout) {
+            for pt in pts {
+                sites::mark(p, k, to(pt.x, pt.z), sites::mark_size(k) * 1.15, hex(0xe4ecf4));
+            }
         }
         for (i, st) in layout.starts.iter().enumerate() {
             let c = to(st.x, st.z);
@@ -712,15 +727,28 @@ fn setup_screen(ui: &mut egui::Ui, p: &egui::Painter, app: &mut App, screen: Rec
         let mut job = LayoutJob::default();
         let fmt = |c: Color32, w: W| egui::TextFormat { font_id: font(w, 13.0), color: c, ..Default::default() };
         job.append(cat::s(d, "name"), 0.0, fmt(theme::TX, W::Bold));
-        job.append(&format!(" · {} players · {biome}\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
+        let across = (cat::n(d, "N") * 2.0 / 50.0).round() * 50.0;
+        let night = if d["night"].as_bool() == Some(true) { " · night" } else { "" };
+        job.append(&format!("\n{} players · {biome}{night} · {across} m across\n{}", cat::n(d, "players"), cat::s(d, "desc")), 0.0, fmt(theme::DIM, W::Regular));
         let pool = faultline_core::pool::pool_map(&s.map);
         if let Some(pm) = pool {
             job.append(&format!("\n1v1 pool map, starts {} and {}. {}", pm.starts[0] + 1, pm.starts[1] + 1, pm.note), 0.0, fmt(theme::GOLD, W::Regular));
         }
         job.wrap.max_width = 330.0;
         let g = ctx.fonts_mut(|f| f.layout_job(job));
-        let below = pv.bottom() + 8.0 + g.size().y + 10.0;
+        let mut below = pv.bottom() + 8.0 + g.size().y + 10.0;
         p.galley(pos2(pv.left(), pv.bottom() + 8.0), g, theme::DIM);
+        // What there is to capture and what it is worth, with its mark.
+        for (k, pts) in cat::cat().map_layout(&s.map).iter().flat_map(|l| sites_of(l)).filter(|(_, pts)| !pts.is_empty()) {
+            let cy = below + 8.0;
+            sites::mark(p, k, pos2(pv.left() + 8.0, cy), 6.0, hex(0xe4ecf4));
+            let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
+            let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(pv.left() + 22.0, cy), Align2::LEFT_CENTER);
+            let each = if pts.len() == 1 { "" } else { " each" };
+            theme::fit_line(txt(&format!("{}{each}", sites::worth(k)), font(W::Regular, 12.0), theme::DIM), pv.right() - a.right() - 10.0, &ctx).paint(p, pos2(pv.right(), cy), Align2::RIGHT_CENTER);
+            below += 20.0;
+        }
+        below += 6.0;
         if pool.is_some() && !lan {
             let br = Rect::from_min_size(pos2(pv.left(), below), Vec2::new(200.0, 30.0));
             let resp = ui.interact(br, ui.scope_id().with("pool-1v1"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);

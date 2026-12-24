@@ -40,9 +40,10 @@ impl Art {
         if let Some(t) = self.minis.get(map_id) {
             return t.clone();
         }
+        let night = crate::cat::map(map_id).is_some_and(|d| d["night"].as_bool() == Some(true));
         let t = crate::world::mini_colors(map_id).map(|rgb| {
             let n = ((rgb.len() / 3) as f64).sqrt() as usize;
-            let img = egui::ColorImage::from_rgb([n, n], rgb);
+            let img = if night { egui::ColorImage::from_rgb([n, n], &by_night(rgb)) } else { egui::ColorImage::from_rgb([n, n], rgb) };
             ctx.load_texture(format!("mini:{map_id}"), img, egui::TextureOptions::LINEAR)
         });
         self.minis.insert(map_id.to_owned(), t.clone());
@@ -72,4 +73,24 @@ pub fn credits() -> Vec<[String; 4]> {
         .filter(|r| r.len() >= 4)
         .map(|r| [r[0].clone(), r[1].clone(), r[2].clone(), r[3].clone()])
         .collect()
+}
+
+/// The day colours of a small map as they look at night: the land dark, the
+/// water darker, the streets lit.
+fn by_night(rgb: &[u8]) -> Vec<u8> {
+    let dim = |c: &[u8]| {
+        let [r, g, b] = [c[0], c[1], c[2]].map(f32::from);
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        if hi - lo < 10.0 && hi < 90.0 {
+            [128.0, 101.0, 62.0]
+        } else if b > r * 1.25 && b > g {
+            [r * 0.35 + 6.0, g * 0.38 + 8.0, b * 0.45 + 14.0]
+        } else {
+            // Pale sand would glare; it only has to draw the shore.
+            let k = if hi > 170.0 { 0.44 } else { 0.57 };
+            let grey = (r + g + b) / 3.0;
+            [(r + grey) * 0.5 * k, (g + grey) * 0.5 * k * 1.03, (b + grey) * 0.5 * k * 1.22]
+        }
+    };
+    rgb.chunks_exact(3).flat_map(|c| dim(c).map(|v| v as u8)).collect()
 }

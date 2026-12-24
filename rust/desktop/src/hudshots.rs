@@ -49,8 +49,12 @@ pub fn mouse(raw: &mut egui::RawInput) {
     if let Some(p) = *MOUSE.lock().unwrap() {
         raw.events.push(egui::Event::PointerMoved(p));
         let mut left = CLICK.lock().unwrap();
-        if let 1 | 2 = *left {
-            raw.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: *left == 2, modifiers: Default::default() });
+        if *left == 1 {
+            // Both in one frame: egui takes no press over 0.8 s for a click, and
+            // a frame can last longer on the software renderer.
+            for pressed in [true, false] {
+                raw.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+            }
         }
         *left = left.saturating_sub(1);
     }
