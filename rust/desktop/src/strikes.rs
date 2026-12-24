@@ -1885,10 +1885,12 @@ impl Strikes {
             W::Atgm => {
                 // Shaped charge: a white point, a spray of metal, and a jet of
                 // dust standing up out of it, twice as tall as wide.
-                k.flash(p, r * 0.5, [1.0, 0.92, 0.78]);
+                k.fx.star(p + Vec3::Y * 0.6, 2.0 + 0.8 * glare, 0.09, [1.0, 0.94, 0.82]);
                 k.shock(p, r, 0.28, 0.7);
                 k.fire(p, r * 0.36, 7, 0.5, 1.5, 1.1, fwd * r * 0.7);
-                k.sparks(p, r * 1.5, 34, [1.2, 0.85, 0.45]);
+                // Too fine to light the ground.
+                let n = k.n(34);
+                k.fx.burst(p + Vec3::Y * 0.5, n, 24.0, 0.7, 0.075, [1.3, 0.95, 0.55], 20.0, 0.75);
                 k.column(p, r * 0.16, r * 1.7, 8);
                 k.wall(p, r * 0.85, 10, 1.8, 0.42);
                 k.clods(p, r, 7);
