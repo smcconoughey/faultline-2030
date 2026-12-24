@@ -19,7 +19,7 @@ export const BIOMES = {
     trees: [['snowpine', 6], ['dead', 1]], scatter: .0035, civ: 'town', grass: [200, 208, 214], ice: true, tex: { base: 'snow_02', alt: 'dry_ground_01', rock: 'rock_face_03', grass: 'snow_02' },
   },
   tropical: {
-    name: 'Tropical', amp: 2.6, base: [88, 138, 66], alt: [224, 204, 150], rock: [120, 112, 98], road: [96, 88, 76], pad: [170, 156, 128],
+    name: 'Tropical', amp: 2.6, base: [88, 138, 66], alt: [224, 204, 150], rock: [120, 112, 98], road: [74, 74, 76], pad: [160, 157, 148],
     shallow: [64, 196, 190], deep: [14, 92, 140], sky: [0x86c2ee, 0xdcefe8], fog: 0xbfe0e6, sun: 0xfff6dc, sunI: 3.2, hemi: [0xd0ecff, 0x5a6a3a], ambI: 1.0,
     trees: [['palm', 6], ['jungle', 4]], scatter: .006, civ: 'resort', grass: [80, 150, 70], tex: { base: 'leafy_grass', alt: 'dense_sand', rock: 'rock_face_03', grass: 'forrest_ground_01' },
   },
