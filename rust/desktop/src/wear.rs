@@ -15,10 +15,7 @@ use serde_json::Value;
 const MARK: u8 = 23;
 const NUMBER: u8 = 1;
 const FAN: u8 = 2;
-/// A patch in the owner's colour, twice as wide as high, a number left out of it.
-const FIELD: u8 = 3;
 // Stains, in the order of their cells in tools/grime.py.
-const SOOT: u8 = 4;
 const RUST: u8 = 5;
 const BLOT: u8 = 6;
 
@@ -159,8 +156,7 @@ pub fn part(id: &str, name: &str, meta: &Value, vs: &mut [ModelVertex], ix: &[u3
     smoked(name, meta, vs);
     match kind {
         "b" if name == "body" && !id.contains(":civ_") => {
-            let mut out = stains(id, meta, vs, ix, &panels);
-            out.extend(field(vs, ix, &panels));
+            let mut out = stains(id, meta, vs, &panels);
             out.extend(numbers(vs, ix, &panels));
             out.extend(fans(vs, &panels));
             out
@@ -257,75 +253,9 @@ fn bare(v: &ModelVertex) -> bool {
     v.mat[0] < 20 && v.mat[2] < 120 && v.mat[3] == 0 && !matches!(v.kind[0], 1 | 2) && lum(v) > 0.02
 }
 
-/// Where on a panel things stand on it, triangle by triangle.
-fn standing(vs: &[ModelVertex], ix: &[u32], p: &Panel) -> Vec<([f32; 2], [f32; 2])> {
-    ix.chunks_exact(3)
-        .map(|t| [0, 1, 2].map(|k| Vec3::from(vs[t[k] as usize].pos)))
-        .filter(|q| {
-            let d = q.map(|q| q.dot(p.n) - p.d);
-            d.iter().any(|d| *d > 0.02) && d.iter().any(|d| *d < 1.5)
-        })
-        .map(|q| box_of(q.into_iter(), p.u, p.v))
-        .filter(|(lo, hi)| lo[0] < p.hi[0] && hi[0] > p.lo[0] && lo[1] < p.hi[1] && hi[1] > p.lo[1])
-        .collect()
-}
-
-/// How much of a patch there is hidden under them.
-fn hidden(on: &[([f32; 2], [f32; 2])], at: [f32; 2], size: [f32; 2]) -> f32 {
-    const N: usize = 9;
-    let mut full = [false; N * N];
-    for (lo, hi) in on {
-        if lo[0] > at[0] + size[0] || hi[0] < at[0] || lo[1] > at[1] + size[1] || hi[1] < at[1] {
-            continue;
-        }
-        for (k, f) in full.iter_mut().enumerate() {
-            let c = [0, 1].map(|i| at[i] + size[i] * ([k % N, k / N][i] as f32 + 0.5) / N as f32);
-            *f |= c[0] > lo[0] && c[0] < hi[0] && c[1] > lo[1] && c[1] < hi[1];
-        }
-    }
-    full.iter().filter(|f| **f).count() as f32 / (N * N) as f32
-}
-
-/// Seen from high up a building has to show its owner: where trims alone come
-/// to too little, its largest roof gets a patch in his colour, too.
-fn field(vs: &[ModelVertex], ix: &[u32], panels: &[Panel]) -> Vec<Quad> {
-    let (lo, hi) = box_of(vs.iter().map(|v| v.pos.into()), Vec3::X, Vec3::Z);
-    let shown: f32 = panels
-        .iter()
-        .filter(|p| p.n.y > 0.5 && p.d > 0.4 && vs[p.at].mat[0] > 128)
-        .map(|p| {
-            // The rim fs_model leaves on it.
-            let least = p.w().min(p.h());
-            let w = if least > 0.9 { 2.0 * (least * 0.15).clamp(0.17, 0.45) } else { 9.0 };
-            p.area - p.fill().min(1.0) * (p.w() - w).max(0.0) * (p.h() - w).max(0.0)
-        })
-        .sum();
-    let lacks = 0.09 * (hi[0] - lo[0]).min(12.0) * (hi[1] - lo[1]).min(12.0) - shown;
-    if lacks < 0.5 {
-        return Vec::new();
-    }
-    let mut roofs: Vec<&Panel> = panels.iter().filter(|p| p.n.y > 0.8 && p.d > 1.0 && p.h() > 1.0 && p.w() > 1.6 && p.fill() > 0.6 && vs[p.at].mat[0] < 20 && vs[p.at].mat[3] == 0).collect();
-    roofs.sort_by(|a, b| (b.area * (1.0 + 0.1 * b.d)).total_cmp(&(a.area * (1.0 + 0.1 * a.d))));
-    let mut best: Option<(f32, Quad)> = None;
-    for p in roofs.into_iter().take(4) {
-        let h = (lacks / 2.0).sqrt().clamp(0.8, 2.3).min(p.h() - 0.3).min((p.w() - 0.3) / 2.0);
-        let (size, on) = ([h * 2.0, h], standing(vs, ix, p));
-        for k in 0..25 {
-            let at = [0, 1].map(|i| p.lo[i] + 0.15 + ([p.w(), p.h()][i] - size[i] - 0.3) * [k % 5, k / 5][i] as f32 / 4.0);
-            let seen = (1.0 - hidden(&on, at, size)) * h * h;
-            if best.as_ref().is_none_or(|b| seen > b.0 * 1.05) {
-                let mut q = quad(p, at, size, [255; 3], FIELD);
-                q.iter_mut().for_each(|v| v.mat[0] = 255);
-                best = Some((seen, q));
-            }
-        }
-    }
-    best.into_iter().map(|b| b.1).collect()
-}
-
-/// Dirt that shows where it comes from: soot over vents and round flues and
-/// fans, rust under fittings. What lies in the yard is the ground's (soil.rs).
-fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Panel]) -> Vec<Quad> {
+/// Dirt that shows where it comes from: soot round flues and fans, rust
+/// under fittings. What lies in the yard is the ground's (soil.rs).
+fn stains(id: &str, meta: &Value, vs: &[ModelVertex], panels: &[Panel]) -> Vec<Quad> {
     let mut out: Vec<Quad> = Vec::new();
     let mut n = id.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
     let mut rnd = |a: f32, b: f32| {
@@ -344,7 +274,7 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Pane
     // A patch cut off at the panel's edges would show: it is moved in, or made smaller.
     let lay = |p: &Panel, mid: [f32; 2], size: [f32; 2], col: [u8; 3], what: u8, odd: f32| {
         let size = [size[0].min(p.w()), size[1].min(p.h())];
-        let at = [0, 1].map(|i| (mid[i] - size[i] * 0.5).clamp(p.lo[i], p.hi[i] - size[i]));
+        let at = [0, 1].map(|i| (mid[i] - size[i] * 0.5).min(p.hi[i] - size[i]).max(p.lo[i]));
         let mut q = quad(p, at, size, col, what);
         q.iter_mut().for_each(|v| v.nrm[3] = (odd * 63.0) as i8);
         q
@@ -372,32 +302,21 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], ix: &[u32], panels: &[Pane
             }
         }
     }
-    // Vents, dark openings in a wall, blacken it above; fittings of bare metal
-    // weep rust down it.
+    // Fittings of bare metal weep rust down the wall.
     let mut walls: Vec<&Panel> = panels.iter().filter(item).filter(|p| p.n.y.abs() < 0.3 && p.w() > 0.2 && p.h() > 0.12).collect();
     walls.sort_by(|a, b| b.area.total_cmp(&a.area));
-    let (mut vents, mut rusts) = (0, 0);
     let mut seen: Vec<Vec3> = Vec::new();
     for f in walls {
-        let v = &vs[f.at];
-        let (dark, metal, q) = (lum(v) < 0.03, v.mat[2] > 90 && v.col[3] > 50, mid(f));
-        if v.col[3] < 40 || !(dark && vents < 4 || metal && rusts < 4) || seen.iter().any(|d| d.distance(q) < 1.6) {
+        let (v, q) = (&vs[f.at], mid(f));
+        let metal = v.mat[2] > 90 && v.col[3] > 50 && lum(v) >= 0.03;
+        if !metal || seen.len() > 3 || seen.iter().any(|d| d.distance(q) < 1.6) {
             continue;
         }
         let Some((p, c)) = behind(q - f.n * 0.004, f.n, 0.5, f.area * 2.5) else { continue };
-        if std::ptr::eq(p, f) {
-            continue;
-        }
-        let (up, down) = (p.hi[1] - c[1], c[1] - f.h() * 0.5 - p.lo[1]);
-        if dark && vents < 4 && up > 0.7 {
-            let h = (f.w() * 1.8).clamp(0.9, 2.2).min(up);
-            out.push(lay(p, [c[0], c[1] + h * 0.5], [(f.w() * 1.7).clamp(0.7, 2.4), h], BLACK, SOOT, rnd(0.4, 1.0)));
-            vents += 1;
-            seen.push(q);
-        } else if metal && down > 0.6 {
+        let down = c[1] - f.h() * 0.5 - p.lo[1];
+        if !std::ptr::eq(p, f) && down > 0.6 {
             let h = rnd(0.9, 1.9).min(down);
             out.push(lay(p, [c[0], c[1] - f.h() * 0.5 - h * 0.5], [(f.w() * 0.9).clamp(0.3, 1.1), h], BROWN, RUST, rnd(0.4, 1.0)));
-            rusts += 1;
             seen.push(q);
         }
     }
