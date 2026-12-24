@@ -613,8 +613,14 @@ impl Trail {
         let at = |x: f32, z: f32| [s.x + x * c + z * sn, s.z - x * sn + z * c];
         let front = if s.back { -s.hz } else { s.hz };
         let k = if s.done { 1.0 } else { 0.5 };
-        let e = s.hx.max(s.hz);
-        self.blot(half, [s.x, s.z], (s.hx.hypot(s.hz) + 2.5).min(e + 7.0), 1, |d| 0.5 * k * (1.0 - d * d * d));
+        let (cx, cz) = (s.x, s.z);
+        // Bare along the walls, then patches that thin out over ten metres.
+        self.paint(half, [cx, cz], s.hx.hypot(s.hz) + 11.0, 1, |wx, wz| {
+            let (dx, dz) = (wx - cx, wz - cz);
+            let out = ((dx * c - dz * sn).abs() - s.hx).max(0.0).hypot(((dx * sn + dz * c).abs() - s.hz).max(0.0));
+            let n = crate::dressing::vnoise(wx * 0.17, wz * 0.17, 67) * 0.55 + crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.3 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.15;
+            (1.0 - out / 11.0 + (n - 0.5) * 2.0).clamp(0.0, 1.0) * (1.0 - out / 11.0).max(0.0).sqrt() * 0.75 * k
+        });
         if s.done && s.yard {
             self.blot(half, at(0.0, front), s.hx * 0.9 + 1.5, 1, |d| 0.4 * (1.0 - d));
             for (n, out) in [(1, 0.6), (2, 2.6), (3, -0.5)] {
@@ -627,23 +633,26 @@ impl Trail {
 
     /// Lay a ragged patch on one of the grid's bytes; `k` by distance, 0 to 1.
     fn blot(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, k: impl Fn(f32) -> f32) {
+        self.paint(half, [x, z], r * 1.3, byte, |wx, wz| {
+            let n = crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.6 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.4;
+            let d = (wx - x).hypot(wz - z) / r + (n - 0.5) * 0.6;
+            if d < 1.0 { k(d.max(0.0)) * (0.7 + 0.6 * n) } else { 0.0 }
+        });
+    }
+
+    /// Add to one of the bytes within `r` metres; `k` by place, 0 to 1.
+    fn paint(&mut self, half: f32, [x, z]: [f32; 2], r: f32, byte: usize, k: impl Fn(f32, f32) -> f32) {
         if self.data.is_empty() {
             return;
         }
         let per = Self::SIZE as f32 / (half * 2.0);
         let cell = |v: f32| ((v + half) * per).clamp(0.0, Self::SIZE as f32 - 1.0) as usize;
-        let wide = r * 1.3;
-        for pz in cell(z - wide)..=cell(z + wide) {
-            for px in cell(x - wide)..=cell(x + wide) {
+        for pz in cell(z - r)..=cell(z + r) {
+            for px in cell(x - r)..=cell(x + r) {
                 let (wx, wz) = ((px as f32 + 0.5) / per - half, (pz as f32 + 0.5) / per - half);
-                let n = crate::dressing::vnoise(wx * 0.45, wz * 0.45, 71) * 0.6 + crate::dressing::vnoise(wx * 1.3, wz * 1.3, 73) * 0.4;
-                let d = (wx - x).hypot(wz - z) / r + (n - 0.5) * 0.6;
-                if d < 1.0 {
-                    let b = &mut self.data[(pz * Self::SIZE + px) * 4 + byte];
-                    let left = 255.0 - f32::from(*b);
-                    *b += (left * (k(d.max(0.0)) * (0.7 + 0.6 * n)).clamp(0.0, 1.0)) as u8;
-                    self.dirty = true;
-                }
+                let b = &mut self.data[(pz * Self::SIZE + px) * 4 + byte];
+                *b += ((255.0 - f32::from(*b)) * k(wx, wz).clamp(0.0, 1.0)) as u8;
+                self.dirty = true;
             }
         }
     }

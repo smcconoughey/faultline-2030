@@ -55,16 +55,21 @@ fn drift_veins(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
 // What feet, wheels, oil and fire leave on the ground, painted by `Trail` in
 // weather.rs: g wear, b soot, a old tracks. `hard` 1 on paving.
 fn trodden(col: vec3<f32>, tr: vec4<f32>, hard: f32, n: f32) -> vec3<f32> {
+  // Dirt has the hue of the map's earth and is darker than what it lies on.
   let e = tone(1);
-  var path = mix(e, vec3(lumi(e)) * vec3(1.13, 1.0, 0.85), 0.5);
-  if (g.cover.x > 0.5 && g.cover.x < 1.5) {
-    path = mix(path * 0.55, vec3(0.3, 0.31, 0.34), 0.45);
-  }
-  let worn = smoothstep(0.03, 0.8, tr.g * (0.6 + 0.8 * n));
+  let path = earthy(e) * mix(0.42 * lumi(e) + 0.38 * lumi(col), 0.6 * lumi(col), hard);
+  let worn = smoothstep(0.05, 0.75, tr.g * (0.6 + 0.8 * n));
   let web = smoothstep(0.02, 0.62, tr.a) * (0.7 + 0.6 * n);
-  var c = mix(col, path * 0.92, worn * mix(0.62, 0.42, hard));
-  c = mix(c, path * 0.45, min(web, 1.0) * mix(0.58, 0.4, hard));
-  return mix(c, vec3(0.022, 0.02, 0.018), smoothstep(0.0, 0.85, tr.b * (0.55 + 0.9 * n)) * 0.8);
+  var c = mix(col, path, worn * 0.8);
+  c = mix(c, path * 0.6, min(web, 1.0) * mix(0.6, 0.5, hard));
+  return mix(c, vec3(0.022, 0.02, 0.018), smoothstep(0.0, 0.7, tr.b * (0.55 + 0.9 * n)) * 0.8);
+}
+// The hue of dirt here, at brightness 1; slush on snow is nearly grey.
+fn earthy(e: vec3<f32>) -> vec3<f32> {
+  if (g.cover.x > 0.5 && g.cover.x < 1.5) {
+    return vec3(1.08, 1.0, 0.9);
+  }
+  return mix(e / max(lumi(e), 0.01), vec3(1.13, 1.0, 0.8), 0.35);
 }
 
 struct Ground {
@@ -173,6 +178,11 @@ fn ground_cover(col0: vec3<f32>, rough0: f32, wp: vec3<f32>, sp: vec4<f32>, dx: 
     let veins = drift_veins(p, dx, dy) * gust_at(p) * amt * dry * (1.0 - paved);
     o.col = mix(o.col, o.col * 1.18 + vec3(0.04, 0.04, 0.015), veins * 0.5);
     o.col = o.col * (1.0 - 0.22 * pressed * (1.0 - paved) * dry);
+  }
+  if (paved > 0.01) {
+    // Paving takes on the dust of the land, in patches some metres wide.
+    let dust = paved * (0.25 + 0.6 * smoothstep(0.35, 0.65, n_lo * 0.75 + n_hi * 0.25));
+    o.col = mix(o.col, earthy(tone(1)) * lumi(o.col) * 0.84, dust);
   }
   if (trail.g + trail.b + trail.a > 0.01) {
     o.col = trodden(o.col, trail, paved, n_hi);
