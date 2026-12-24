@@ -29,6 +29,7 @@ mod flora;
 mod launch;
 mod liftoff;
 mod land;
+mod lawn;
 mod life;
 mod roadside;
 mod firewall;
