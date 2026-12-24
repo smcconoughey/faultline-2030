@@ -432,6 +432,8 @@ class Song:
         self.open, self.dry, self.wet = [], {}, {}
         # Per layer: the parts on each bus, what the bus does, heavy drums.
         self.sums, self.rig, self.hits = {}, {}, {}
+        # Per layer: the ceiling of its limiter, 0.8 if not set.
+        self.top = {}
 
     def track(self, layer, name, level, **k):
         """Start a part. Only this one and the one before it stay open for
@@ -490,7 +492,7 @@ class Song:
                 g[j] = np.maximum(g[j], shape * v * (1 if name == layer else others))
         return (10 ** (-depth * np.minimum(g, 1) / 20)).astype(np.float32)
 
-    def mix(self, layer, target, glue=(4, 1.6), top=0.8, fx="hp:28"):
+    def mix(self, layer, target, glue=(4, 1.6), top=None, fx="hp:28"):
         while self.open:
             self.close(self.open.pop(0))
         x = self.dry.pop(layer)
@@ -514,7 +516,7 @@ class Song:
         r = 20 * np.log10(np.sqrt((key ** 2).mean()) + 1e-9)
         x = compress(x, r + glue[0], glue[1], 0.03, 0.25, key=key)
         x = x * np.float32(db(target - loud(x)))
-        return limit(x, top)
+        return limit(x, top or self.top.get(layer, 0.8))
 
 
 # ---------- synthesisers: each returns stereo audio for one note ----------

@@ -3,6 +3,7 @@ import re
 
 import numpy as np
 
+import band
 import engine as E
 import samples
 from engine import Inst, midi
@@ -110,15 +111,15 @@ class Hit:
 
 class Made:
     """Synthesised one-shots at the recorded drums' level: the harder the
-    stroke, the later in the list."""
+    stroke, the later in the list. The beat is `lead` seconds in."""
 
-    def __init__(self, *xs):
-        self.xs = xs
+    def __init__(self, *xs, lead=0.0):
+        self.xs, self.lead = xs, lead
         self.rms = [float(np.sqrt(np.convolve((x ** 2).mean(1), np.ones(2205) / 2205, "same").max())) for x in xs]
 
     def play(self, track, beat, v, pan=0.0, step=1.0, choke=None):
         i = int(np.clip(round(v * (len(self.xs) - 1) + track.rng.uniform(-0.6, 0.6)), 0, len(self.xs) - 1))
-        track.hit(self.xs[i], beat, 0.1 * v ** 1.6 / self.rms[i], step, pan, 0.001, choke)
+        track.hit(self.xs[i], beat, 0.1 * v ** 1.6 / self.rms[i], step, pan, 0.001, choke, lead=self.lead)
 
 
 class Stack:
@@ -178,6 +179,27 @@ DRUMS = {
     "clank": lambda: Made(*[E.clank(f, d, 2 + i, 0.4 + 0.1 * i, i) for i, (f, d) in enumerate(((168, 0.22), (171, 0.3), (165, 0.38)))]),
     "forge": lambda: Stack(("clank", 1.0, 1.0), ("brake drum", 0.55, 0.6), ("anvil", 0.4, 0.55)),
     "gong": lambda: Drum(I + "Gong 1", "gong_(p|mf|f)$", step=0.5),
+    # The band's kit (band.py): a dry machine kick, a longer one for the
+    # layer on top, a crushed snare with its gated room, trash and steel.
+    "kick": lambda: Stack(("kick dry", 1.0, 1.0), heavy=0.8),
+    "kick dry": lambda: Made(*band.kicks()),
+    "kick big": lambda: Stack(("kick long", 1.0, 1.0), heavy=1.0),
+    "kick long": lambda: Made(*band.kicks(55, 0.18, 1.8, 2.8, real=0.8, long=0.34)),
+    "rim snare": lambda: Made(*band.snares()),
+    "dry snare": lambda: Made(*band.snares(1.0, 200, 0.9, 0.12, 0.10, 1.8, rattle=0.7, seed=2)),
+    "tom 22": lambda: Made(*band.toms("tom_22", 0.9)),
+    "tom 18": lambda: Made(*band.toms("tom_18", 0.95)),
+    "hat tight": lambda: Made(*band.plates("hihat_14/cl/cl", "vl[3-6]", 0.16, "hp:3000:2 peak:8500:3:0.8", 2.0)),
+    "hat loose": lambda: Made(*band.plates("hihat_14/open/cl", "vl[456]", 0.5, "hp:1500:2", 2.0)),
+    "hat machine": lambda: Made(*band.machine_hat()),
+    "trash": lambda: Made(*band.plates("stack_3_layer/ed/oh", "vl[2-6]", 0.6, "hp:500:2 peak:3000:-3:0.8", 2.2)),
+    "china": lambda: Made(*band.plates("china_18/cn/oh", "vl[2-5]", 2.2, "hp:350:2 peak:1500:-9:0.5 shelf:5000:4", 1.6, 0.9)),
+    "boots left": lambda: Made(*[band.boots(foot=0, seed=i) for i in range(5)], lead=0.06),
+    "boots right": lambda: Made(*[band.boots(foot=1, seed=i) for i in range(5)], lead=0.06),
+    "boots far": lambda: Made(*[band.boots(46, 0.021, 0.12, i % 2, i + 20) for i in range(6)], lead=0.06),
+    "clapping": lambda: Made(*[band.clapping(seed=i) for i in range(4)], lead=0.03),
+    "rail": lambda: Made(*[band.steel(146.8, 0.5, 0.5 + 0.12 * i, i) for i in range(3)]),
+    "pipe": lambda: Made(*[band.steel(220.2, 0.22, 0.6 + 0.12 * i, i + 9, 2.6) for i in range(3)]),
 }
 _drums = {}
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Renders the game's music into audio/music/ (see MUSIC_CREDITS.md).
 
-    FL_SAMPLES=<folder with VSCO-2-CE and VCSL checkouts> \\
+    FL_SAMPLES=<folder with checkouts of the libraries named there> \\
         python3 tools/score/render.py [us china ashfall uk russia nkorea menu victory defeat]
 
 Needs numpy, scipy, numba, soundfile and ffmpeg. Each piece takes a minute
