@@ -4858,9 +4858,12 @@ impl Game {
         std::mem::take(&mut self.events)
     }
 
-    /// Stable state fingerprint for deterministic replay comparisons.
+    /// Stable state fingerprint for deterministic replay comparisons. The
+    /// edition is part of it: raise it when rules or bots change, so copies
+    /// that would drift apart refuse each other in the lobby.
     pub fn fingerprint(&self) -> u64 {
-        let mut h = 0xcbf29ce484222325u64;
+        const EDITION: u64 = 2;
+        let mut h = 0xcbf29ce484222325u64 ^ EDITION;
         fn mix(h: &mut u64, v: u64) {
             *h = (*h ^ v).wrapping_mul(0x100000001b3);
         }

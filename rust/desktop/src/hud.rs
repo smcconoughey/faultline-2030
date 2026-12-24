@@ -212,8 +212,10 @@ fn covert_buttons(m: &Match, g: &faultline_core::Game, me: usize, units: &[&Enti
     }
 }
 
+/// The colour of your own side, as your units wear it: whatever is yours on
+/// the panels. A nation has none of its own, or China reads as the red enemy.
 pub fn acc(m: &Match) -> Color32 {
-    cat::faction_ui(m.me_player().faction)
+    if m.spectate { theme::TX } else { theme::lifted(crate::world::player_color(m, m.me)) }
 }
 
 /* ---------- events -> messages ---------- */
@@ -845,8 +847,8 @@ fn top_bar(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, ac
         desc: "Destroy enemy units and buildings and capture sites to gain rank. Each rank opens another of the general's powers.".into(),
         ..Default::default()
     };
-    all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), acc).spaced(0.1).upper()], tip: rank_tip.clone() });
-    all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Regular, 10.5), theme::DIM)], tip: rank_tip.clone() });
+    all.push(Gauge { id: "who", keep: 9, label: None, bar: None, text: vec![txt(cat::faction_name(pl.faction), font(W::Bold, 12.0), theme::TX).spaced(0.1).upper()], tip: rank_tip.clone() });
+    all.push(Gauge { id: "gen", keep: 1, label: None, bar: None, text: vec![txt(&who, font(W::Semi, 10.5), acc)], tip: rank_tip.clone() });
     all.push(Gauge { id: "rank", keep: 4, label: None, bar: None, text: vec![txt(&format!("Rank {}", pl.rank), font(W::Semi, 11.0), theme::TX)], tip: rank_tip });
     // Cash, easing toward the real figure, and what comes in.
     let s = &mut m.hud.shown_cash;
@@ -1107,6 +1109,7 @@ fn messages(p: &egui::Painter, m: &mut Match, screen: Rect, acc: Color32) {
 /// nation's answer to it, held for the first seconds of the match.
 fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     const HOLD: f32 = 14.0;
+    let own = acc(m);
     let Some((f, start)) = &mut m.brief else { return };
     let now = Instant::now();
     let age = now.duration_since(*start.get_or_insert(now)).as_secs_f32();
@@ -1118,7 +1121,7 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     let a = (age / 0.4).min(1.0).min((HOLD - age) / 1.5).clamp(0.0, 1.0);
     let w = 640.0f32.min(screen.width() - 40.0);
     let pitch = txt(cat::PITCH, font(W::Regular, 12.5), theme::alpha(theme::DIM, a)).width(w - 40.0).rows(2);
-    let head = txt(&format!("{}  ·  {}", cat::faction_name(f), cat::force(f)), font(W::Bold, 12.0), theme::alpha(cat::faction_ui(f), a))
+    let head = txt(&format!("{}  ·  {}", cat::faction_name(f), cat::force(f)), font(W::Bold, 12.0), theme::alpha(theme::TX, a))
         .spaced(0.12)
         .upper();
     let ans = txt(cat::answer(f), font(W::Semi, 16.0), theme::alpha(theme::TX, a)).width(w - 40.0).rows(3);
@@ -1126,7 +1129,7 @@ fn briefing(p: &egui::Painter, m: &mut Match, screen: Rect) {
     let h = 16.0 + ps.y + 10.0 + hs.y + 6.0 + as_.y + 16.0;
     let r = Rect::from_center_size(pos2(screen.center().x, screen.top() + 150.0 + h / 2.0), Vec2::new(w, h));
     p.rect_filled(r, 0.0, theme::alpha(hexa(0x0b1016dd), a));
-    p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width(), 3.0)), 0.0, theme::alpha(cat::faction_ui(f), a));
+    p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width(), 3.0)), 0.0, theme::alpha(own, a));
     let mut y = r.top() + 16.0;
     pitch.paint(p, pos2(r.left() + 20.0, y), Align2::LEFT_TOP);
     y += ps.y + 10.0;
@@ -2806,7 +2809,8 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
                 let fade = Rect::from_min_max(pos2(pr.left(), pr.top() + side * 0.6), pr.max);
                 theme::vgrad(p, fade, 8.0, &[(0.0, Color32::TRANSPARENT), (1.0, hexa(0x000000cc))]);
                 let name = m.seats.get(o.owner).map_or("Neutral".to_string(), |s| s.name.clone());
-                txt(&name, font(W::Regular, 10.0), acc).spaced(0.1).upper().width(side - 12.0).paint(p, pos2(pr.left() + 6.0, pr.bottom() - 4.0), Align2::LEFT_BOTTOM);
+                let whose = theme::lifted(crate::world::player_color(m, o.owner));
+                txt(&name, font(W::Semi, 10.0), whose).spaced(0.1).upper().width(side - 12.0).paint(p, pos2(pr.left() + 6.0, pr.bottom() - 4.0), Align2::LEFT_BOTTOM);
             }
         }
         x = pr.right() + 10.0;

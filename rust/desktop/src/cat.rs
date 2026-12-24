@@ -33,9 +33,6 @@ pub fn faction(f: Faction) -> &'static Value {
 pub fn faction_name(f: Faction) -> &'static str {
     faction(f)["name"].as_str().unwrap_or("")
 }
-pub fn faction_ui(f: Faction) -> Color32 {
-    crate::theme::css(faction(f)["ui"].as_str().unwrap_or("#6fa8dc"))
-}
 /// What a faction calls a building role ("Motor Pool" for factory).
 pub fn role_name(f: Faction, role: &str) -> String {
     faction(f)["names"][role].as_str().unwrap_or(role).to_owned()
