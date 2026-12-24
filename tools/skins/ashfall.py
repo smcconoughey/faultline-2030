@@ -589,13 +589,13 @@ def map_set(kit):
     s.drip(252, 214, 40, 2.4, 0.7)
     kit.save('map', s)
 
-    # Every colour of wire that was to be had, on its way under the deck.
+    # Every colour of wire that was to be had, on its way under the deck even when that is down.
     s = Junk(56, 200, 22)
-    a = s.curve((-6, 12), (16, 8), (36, 26), (38, 60), (37, 104))
-    b = s.curve((-6, 22), (10, 24), (24, 40), (30, 70), (31, 104))
+    a = [*s.curve((-6, 12), (16, 8), (36, 26), (38, 60), (37, 104)), (37, 215)]
+    b = [*s.curve((-6, 22), (10, 24), (24, 40), (30, 70), (31, 104)), (31, 215)]
     s.rope(a, (W_RED, W_YEL, W_GRN), 1.9, 2.0, 26, 8)
     s.rope(b, (W_BLU, W_WHT), 1.7, 1.6, 17, 6)
-    s.wire(s.curve((-6, 6), (22, -1), (47, 18), (46, 62), (45, 104)), 2.7, 5, W_BLK)
+    s.wire([*s.curve((-6, 6), (22, -1), (47, 18), (46, 62), (45, 104)), (45, 215)], 2.7, 5, W_BLK)
     s.tie(37, 42, -20, 15, W_WHT, 8)
     kit.save('lead', s)
 

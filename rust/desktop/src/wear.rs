@@ -262,11 +262,11 @@ fn stains(id: &str, meta: &Value, vs: &[ModelVertex], panels: &[Panel]) -> Vec<Q
         n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         a + (b - a) * (n >> 8) as f32 / (1u32 << 24) as f32
     };
-    // The panel right behind a point, and where on it that is.
+    // The panel right behind a point, and where on it that is. Rims and frames are no ground for a stain.
     let behind = |q: Vec3, n: Vec3, deep: f32, big: f32| {
         panels
             .iter()
-            .filter(|p| p.n.dot(n) > 0.98 && p.area > big && (-0.03..deep).contains(&(q.dot(n) - p.d)))
+            .filter(|p| p.n.dot(n) > 0.98 && p.fill() > 0.5 && p.area > big && (-0.03..deep).contains(&(q.dot(n) - p.d)))
             .map(|p| (p, [q.dot(p.u), q.dot(p.v)]))
             .filter(|(p, c)| c[0] > p.lo[0] && c[0] < p.hi[0] && c[1] > p.lo[1] && c[1] < p.hi[1])
             .min_by(|a, b| (q.dot(n) - a.0.d).total_cmp(&(q.dot(n) - b.0.d)))

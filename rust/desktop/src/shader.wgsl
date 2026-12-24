@@ -1403,13 +1403,15 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
       slab = select(1.0 - 0.8 * i.mat.x, 1.0, bottom);
       soil = 0.0;
       let kept = mix(albedo, bed.rgb * lumi(albedo) / max(lumi(bed.rgb), 0.01), 0.55 * slab);
-      let k = smoothstep(select(2.2, 5.0, bottom), 0.3, rim + (rag - 0.5) * 1.6);
+      // A runway or a landing pad is painted to its very edge.
+      let k = select(0.0, smoothstep(5.0, 0.3, rim + (rag - 0.5) * 1.6), bottom);
       albedo = mix(kept, bed.rgb * (0.8 + 0.4 * rag), max(k, select(0.0, 0.65, bottom)));
       let tr = textureSampleLevel(t_trail, s_clamp, i.w.xz * g.misc.y + 0.5, 0.0);
       albedo = trodden(albedo, tr, 0.7, rag);
       rough = 0.92;
       let stands = smoothstep(0.25, 0.5, over - i.obj.y + 0.1);
-      out_alpha = max(smoothstep(0.1, 1.5, rim + (rag - 0.5) * 1.4) * step(0.03, rim), stands);
+      let edge = select(smoothstep(0.0, 0.25, rim), smoothstep(0.1, 1.5, rim + (rag - 0.5) * 1.4) * step(0.03, rim), bottom);
+      out_alpha = max(edge, stands);
     }
   }
   // Years of use: rain runs down walls, soot and oil settle in the corners,
