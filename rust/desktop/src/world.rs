@@ -1980,6 +1980,19 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             });
         }
     }
+    if dark {
+        // The bulbs of the bases' masts and gates; what they light is in night.rs.
+        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
+            let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };
+            let mut p = at.transform_point3(p);
+            if !in_sight((p.x * 1000.0) as i32, (p.z * 1000.0) as i32) {
+                continue;
+            }
+            p.y += ground(g, p.x, p.z);
+            m.world.fx.dot(p, [1.0 * k, 0.84 * k, 0.58 * k], 0.7);
+            m.world.fx.dot(p, [0.12 * k, 0.1 * k, 0.065 * k], 3.4);
+        }
+    }
     let mut sprites = m.world.fx.sprites(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     // Over a trench a burnt patch would span the slot like a sheet.
     let digs = m.world.digs.clone();
@@ -2030,14 +2043,6 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
     let heat = m.world.fx.heat_plumes(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32));
     let lights = m.world.fx.lights(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), time);
     if dark {
-        // The bulbs of the bases' masts and gates; what they light is in night.rs.
-        for (id, at) in m.world.plan.kit(m.cam.x, m.cam.z, 170.0) {
-            let (p, k) = if id == "env:mast" { (Vec3::new(0.0, 7.6, 0.4), 1.0) } else if id.starts_with("env:gate") { (Vec3::new(2.5, 2.0, 0.0), 0.7) } else { continue };
-            let mut p = at.transform_point3(p);
-            p.y += ground(g, p.x, p.z);
-            m.world.fx.dot(p, [1.0 * k, 0.84 * k, 0.58 * k], 0.7);
-            m.world.fx.dot(p, [0.12 * k, 0.1 * k, 0.065 * k], 3.4);
-        }
         m.world.fx.fires(|x, z| in_sight((x * 1000.0) as i32, (z * 1000.0) as i32), &mut scene);
     }
     let painter = ui.painter_at(rect);
