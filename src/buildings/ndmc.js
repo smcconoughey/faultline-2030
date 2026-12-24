@@ -7,9 +7,9 @@ import { hi, raw } from './eastkit.js';
 /* National Defence Management Centre on Frunzenskaya embankment, Moscow. Ratios from a square-on photo across the river:
    central block 1.21 wide to 1 high, wings .65, gateways .59, rear towers 1.42 high and .58 of the block's width.
    The wings keep their window spacing but lose bays to fit the plot. Front along +z, y = 0 is the pavement */
-const STN = 0xded8cc, STN2 = 0xc9c1b3, SAND = 0xd9c79c, SAND2 = 0xbfae84, ROOF = 0x84878a, ROOF2 = 0x5f6468, PAVE = 0xa9a59c, FENCE = 0x6a4038;
+const STN = 0xded8cc, STN2 = 0xc9c1b3, SAND = 0xc7ab72, SAND2 = 0xab925e, ROOF = 0x84878a, ROOF2 = 0x5f6468, PAVE = 0xa9a59c, FENCE = 0x6a4038;
 const PANE = [0x222c34, 0, 0, .5, 0, .2], BRONZE = [0x35383a, 0, 0, .55, 0, .5], BLUE = [0x5d86a8, 0, 0, .55, 0, .16], MULL = [0x3f5f7b, 0, 0, .4, 0, .4], RIM = [0xb9b096, 0, 0, .2, 0, .6], RED = [0xff5a2a, 0, 0, 0, 1.2, .3], LAMP = [0xfff0c8, 0, 0, 0, 1.4, .3];
-surf([STN, STN2], 'plaster'); surf([SAND, SAND2], 'tile'); surf([ROOF, ROOF2, PAVE], 'concrete');
+surf([STN, STN2, SAND, SAND2, ROOF, ROOF2, PAVE], 'concrete');
 const box = (b, w, h, d, x, y, z, c, o) => b.box(w, h, d, x, y, z, c, { bevel: 0, ...o });
 
 /* visible faces of a bar standing on a wall: front plus its sides (v) or its top and bottom (h) */
@@ -17,15 +17,15 @@ const quad = (o, a, c, d, e) => o.push(...a, ...c, ...d, ...a, ...d, ...e);
 const front = (o, x0, x1, y0, y1, z) => quad(o, [x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]);
 const bar = (o, x0, x1, y0, y1, z, v) => { front(o, x0, x1, y0, y1, z); if (v) { quad(o, [x1, y0, z], [x1, y0, 0], [x1, y1, 0], [x1, y1, z]); quad(o, [x0, y0, 0], [x0, y0, z], [x0, y1, z], [x0, y1, 0]); } else { quad(o, [x0, y1, z], [x1, y1, z], [x1, y1, 0], [x0, y1, 0]); quad(o, [x0, y0, 0], [x1, y0, 0], [x1, y0, z], [x0, y0, z]); } };
 /* window wall on the plane z = 0: glass behind sill bands behind piers. nx bays between x0 and x1, ny floors between y0 and y1 */
-function bays(b, x0, x1, y0, y1, nx, ny, c, o = {}) {
+export function bays(b, x0, x1, y0, y1, nx, ny, c, o = {}) {
   const w = (x1 - x0) / nx, h = (y1 - y0) / ny, p = o.pier ?? .44, s = o.sill ?? .4, g = [], l = [], m = []; front(g, x0, x1, y0, y1, .025);
   for (let j = 0; j <= ny; j++) bar(m, x0, x1, y0 + (j - s / 2) * h, y0 + (j + s / 2) * h, .05, 0); for (let i = 0; i <= nx; i++) bar(m, x0 + (i - p / 2) * w, x0 + (i + p / 2) * w, y0 - h * s / 2, y1 + h * s / 2, .08, 1);
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if ((i * 7 + j * 5 + nx) % 17 === 3) front(l, x0 + (i + p / 2) * w, x0 + (i + 1 - p / 2) * w, y0 + (j + s / 2) * h, y0 + (j + 1 - s / 2) * h, .035);
   raw(b, g, PANE); raw(b, m, c); raw(b, l, WARM);
 }
 /* single windows [x, y, w, h] */
-const holes = (b, q) => { const g = []; for (const [x, y, w, h] of q) front(g, x - w / 2, x + w / 2, y - h / 2, y + h / 2, .022); raw(b, g, PANE); };
-const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+export const holes = (b, q) => { const g = []; for (const [x, y, w, h] of q) front(g, x - w / 2, x + w / 2, y - h / 2, y + h / 2, .022); raw(b, g, PANE); };
+export const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 /* the same on all four sides of a w × d block */
 const sides = (b, w, d, f) => { for (const [a, l, t] of [[0, w, d], [PI, w, d], [HP, d, w], [-HP, d, w]]) b.at(Math.sin(a) * t / 2, 0, Math.cos(a) * t / 2, a, () => f(l, a)); };
 const cornice = (b, w, d, y, h, out, c, x = 0, z = 0) => b.box(w + out * 2, h, d + out * 2, x, y, z, c, { bevel: .02 });
