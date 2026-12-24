@@ -1221,18 +1221,6 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
   var base = diff * tn * skc * i.tint.rgb * (0.86 + 0.26 * wr);
   var g_sr = 0.5;
   var surf_n_world = vec3(0.0);
-  // On a side's building no other blue or red shouts louder than its own
-  // colour: solar panels turn slate, trim turns brick.
-  let ts = i.team.rgb - lumi(i.team.rgb);
-  var hush = 0.0;
-  if (mode > 2.5 && mode < 3.5 && i.mat.w < 0.01 && length(ts) > 0.12 * max(i.team.r, max(i.team.g, i.team.b))) {
-    let bs = base - lumi(base);
-    let alike = smoothstep(0.5, 0.85, dot(bs, ts) / max(length(bs) * length(ts), 1e-5));
-    let blue = smoothstep(1.5, 2.6, base.b / max(max(base.r, base.g * 0.6), 0.004));
-    let red = smoothstep(5.0, 9.0, base.r / max(max(base.g, base.b), 0.003));
-    hush = max(blue, red * 0.85) * smoothstep(0.02, 0.08, max(base.r, base.b)) * (1.0 - i.mat.x) * (1.0 - alike);
-    base = mix(base, mix(vec3(lumi(base)) * vec3(0.92, 1.0, 1.12), base * vec3(0.5, 1.0, 1.0) + vec3(0.0, 0.035, 0.025), red), hush * 0.9);
-  }
   // Photo concrete projected along the object axes (buildings).
   if (mode > 2.5 && mode < 3.5 && i.kind < 3u) {
     let tm = i.dust.w * (1.0 - i.mat.x) * (1.0 - i.mat.z) * step(i.mat.w, 0.01);
@@ -1455,7 +1443,7 @@ fn aged(c0: vec3<f32>, soil: vec3<f32>, side: f32, dirt: vec4<f32>, panel: vec2<
     albedo = mix(albedo, bed.rgb * (0.72 + 0.3 * wr), soil * 0.88);
     rough = mix(rough, 0.92, soil);
   }
-  var metal = select(i.mat.z, 0.0, fol || burnt) * (1.0 - max(soil, slab)) * (1.0 - 0.75 * hush);
+  var metal = select(i.mat.z, 0.0, fol || burnt) * (1.0 - max(soil, slab));
   // No light in it before it is finished, or once it falls or has burnt out.
   let emis = select(i.mat.w, 0.0, fol || site || burnt || (down && i.team.w >= 0.0));
   if (site) {
