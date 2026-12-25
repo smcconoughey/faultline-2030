@@ -626,7 +626,7 @@ fn ramp() -> Mesh {
     }
     for g in [-1.0f32, 1.0] {
         flat(&mut m, [0.0, RAMP], [g * 3.62 - 0.065, g * 3.62 + 0.065], 0.052, 0xcfcabb, PLAIN);
-        flat(&mut m, [0.0, RAMP], [g * 0.13 - 0.05, g * 0.13 + 0.05], 0.052, 0xc39a30, PLAIN);
+        flat(&mut m, [0.0, RAMP], [g * 0.13 - 0.05, g * 0.13 + 0.05], 0.052, 0xcfcabb, PLAIN);
         // Section of the parapet, from the road up and over to the outside.
         let sec = |x: f32, k: f32| [[3.94, 0.03], [3.94, 0.1], [4.1, 0.1 + 0.26 * k], [4.17, 0.1 + 0.76 * k], [4.36, 0.1 + 0.76 * k], [4.42, 0.1 + 0.22 * k], [4.5, 0.1 + 0.2 * k], [4.5, -4.0]].map(|[z, y]| v(x, y, g * z));
         let ribs = [(0.0, 1.0), (2.4, 1.0), (3.4, 0.8), (5.4, 0.16), (6.2, 0.04), (RAMP, 0.0)];

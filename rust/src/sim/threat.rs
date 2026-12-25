@@ -300,6 +300,29 @@ impl Game {
         self.players[q].bot.is_some() || level < 2 || t > turns(level) || t - self.players[q].door_at.max(self.players[q].called_at) as f64 / f64::from(TICKS_PER_SECOND) > 150.0 && t > FIRST_CALL + 60.0 && a.call != Some(q) && !self.bots.iter().any(|(&o, b)| o != owner && b.call == Some(q))
     }
 
+    /// The bot whose base takes the least to attack.
+    pub(super) fn bot_weakest(&self, a: &BotMemory, team: u8, homes: &BTreeMap<usize, P>) -> Option<usize> {
+        homes
+            .iter()
+            .filter(|h| self.players[*h.0].bot.is_some())
+            .map(|(&q, &home)| (self.bot_need(team, q, self.bot_match(a, q), home), q))
+            .min_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)))
+            .map(|b| b.1)
+    }
+
+    /// Without headquarters and works only its builders keep a side in the
+    /// match, and the game shows them to everybody: the nearest in sight.
+    pub(super) fn last_hope(&self, team: u8, foe: usize, from: P) -> Option<(f64, f64, EntityId)> {
+        if !self.players[foe].exposed {
+            return None;
+        }
+        self.entities
+            .values()
+            .filter(|e| e.owner == foe && e.kind == EntityKind::Unit && self.sees(team, e) && abilities::unit_def(e).is_some_and(|d| d["role"] == "builder"))
+            .min_by(|p, q| gap(at(p), from).total_cmp(&gap(at(q), from)).then(p.id.cmp(&q.id)))
+            .map(|e| (at(e).0, at(e).1, e.id))
+    }
+
     /// Somebody who is as good as beaten: less than a quarter of the strongest
     /// army left and nothing that trains units away from home. The nearest
     /// strong bot goes and ends it, at a person's not before minute fourteen.

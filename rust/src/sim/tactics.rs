@@ -164,6 +164,15 @@ pub struct Tactics {
     pub clear_stall: u32,
     #[serde(default)]
     pub clear_best: i64,
+    /// Aboard a helicopter, shooting from its door: 1 the left one, 2 the right one.
+    #[serde(default)]
+    pub door: u8,
+    /// When it is this passenger's turn on the rope (0: stays aboard), and how
+    /// long the helicopter hangs still for them.
+    #[serde(default)]
+    pub rope_at: u64,
+    #[serde(default)]
+    pub hover_until: u64,
 }
 
 impl Tactics {
@@ -610,16 +619,7 @@ impl Game {
             let mark = sat["mark"].as_f64().unwrap_or(0.0) as u64;
             let hqs: Vec<(i32, i32)> = (0..self.players.len())
                 .filter(|&i| !self.players[i].defeated && self.players[i].team != team)
-                .filter_map(|i| {
-                    self.entities
-                        .values()
-                        .find(|b| {
-                            b.owner == i
-                                && b.kind == EntityKind::Building
-                                && abilities::unit_def(b).is_some_and(|d| d["role"] == "hq")
-                        })
-                        .map(|b| (b.x, b.z))
-                })
+                .flat_map(|i| self.headquarters(i).map(|b| (b.x, b.z)))
                 .collect();
             for &(x, z) in &hqs {
                 self.reveals.push(Reveal {

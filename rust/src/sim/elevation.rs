@@ -52,8 +52,13 @@ pub fn direct_fire(kind: DamageKind) -> bool {
 pub fn applies(shooter: &Entity, target: &Entity) -> bool {
     direct_fire(shooter.spec.damage_kind)
         && shooter.spec.min_range_milli == 0
-        && shooter.spec.class != UnitClass::Aircraft
+        && !aloft(shooter)
         && !airborne(target)
+}
+
+/// An aircraft, or someone shooting out of its door.
+fn aloft(e: &Entity) -> bool {
+    e.spec.class == UnitClass::Aircraft || e.tac.door > 0
 }
 
 /// Ground level under a point: terrain height, never below the water line.
@@ -157,7 +162,7 @@ pub fn commands(
     base: f64,
 ) -> bool {
     let Some(t) = terrain else { return false };
-    if airborne(target) || height_edge(t, shooter, target) <= EDGE_CAP {
+    if airborne(target) || shooter.tac.door > 0 || height_edge(t, shooter, target) <= EDGE_CAP {
         return false;
     }
     has_shot(terrain, shooter, target, base)
@@ -183,7 +188,7 @@ pub fn across_cliff(
     target: &Entity,
     base: f64,
 ) -> bool {
-    if airborne(target) || shooter.spec.class == UnitClass::Aircraft {
+    if airborne(target) || aloft(shooter) {
         return false;
     }
     terrain.is_some_and(|t| height_edge(t, shooter, target).abs() > EDGE_CAP)
@@ -266,7 +271,7 @@ pub fn range_vs(
     base: f64,
 ) -> f64 {
     match terrain {
-        Some(t) if !airborne(target) => {
+        Some(t) if !airborne(target) && !aloft(shooter) => {
             base * reach_mult(&shooter.spec, base, height_edge(t, shooter, target))
         }
         _ => base,

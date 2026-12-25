@@ -242,6 +242,11 @@ impl Game {
             }
         }
         a.parties = keep;
+        if a.muster > 0.0 {
+            // One big attack is being put together: whoever is out for a new site
+            // comes along, guards stay where they are.
+            a.parties.retain(|p| p.hold || Some(p.site) == top);
+        }
         // Whoever is left over goes back to the army.
         let busy: BTreeSet<EntityId> = a.parties.iter().flat_map(|p| p.men.iter().chain(&p.escort)).chain(a.sentries.keys()).copied().collect();
         a.stance.retain(|id, s| *s != Stance::Ground || busy.contains(id));
@@ -263,7 +268,7 @@ impl Game {
         // army they are the first to shrink.
         let guards = (all - a.next_size * 2.0).clamp(all * 0.1, all * 0.25);
         // Somebody's turn is about to come: nobody new goes out for sites until then.
-        let room = if hot { all * 0.15 } else if a.calling { 0.0 } else { (all * 0.5 - still).min(all * 0.3) } - out;
+        let room = if hot { all * 0.15 } else if a.calling || a.muster > 0.0 { 0.0 } else if a.prey.is_some() && a.prey == a.foe { all * 0.1 } else { (all * 0.5 - still).min(all * 0.3) } - out;
         let prize = top;
         let calm = |a: &BotMemory, site: u32| a.claims.get(&site).is_some_and(|c| t - c.near_at > CALM);
         // Nobody of ours at the prize: the nearest three go, whatever they are at.

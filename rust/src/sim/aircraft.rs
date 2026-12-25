@@ -354,13 +354,13 @@ pub(crate) fn fly(
     vision: &Vision,
     fog: bool,
     tick: u64,
-    hq: Option<(i32, i32)>,
+    hqs: &[(i32, i32)],
 ) -> Flight {
     if e.kind != EntityKind::Unit || e.spec.class != UnitClass::Aircraft {
         return Flight::Orders;
     }
     if is_jet(e) {
-        return jet(e, snapshot, teams, vision, fog, tick, hq);
+        return jet(e, snapshot, teams, vision, fog, tick, hqs);
     }
     if is_fixed_wing(e) {
         let kamikaze = e.spec.damage_kind == DamageKind::Kamikaze;
@@ -429,7 +429,7 @@ fn jet(
     vision: &Vision,
     fog: bool,
     tick: u64,
-    hq: Option<(i32, i32)>,
+    hqs: &[(i32, i32)],
 ) -> Flight {
     let home = e.home.and_then(|(b, i)| {
         snapshot
@@ -504,8 +504,8 @@ fn jet(
         e.order = Order::Idle;
         e.resume = None;
         let Some((b, i)) = home else {
-            // No pad to go to: circle the headquarters until fuel runs out.
-            let (cx, cz) = hq.unwrap_or((e.x, e.z));
+            // No pad to go to: circle the nearest headquarters until fuel runs out.
+            let (cx, cz) = hqs.iter().copied().min_by_key(|&(x, z)| distance_sq(e.x, e.z, x, z)).unwrap_or((e.x, e.z));
             let (x, z) = orbit_point(e, cx, cz, 22_000);
             move_toward(e, x, z);
             e.loiter += 1;

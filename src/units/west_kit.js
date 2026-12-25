@@ -242,7 +242,7 @@ export const M_TANK = .79, M_LORRY = .7;
 export function grow(b, k, dy = 0) {
   const f = v => Array.isArray(v[0]) ? v.map(f) : v.map((q, i) => (q + (i === 1 ? dy : 0)) * k), m = b.meta;
   for (const [n, l] of b.parts) { if (n === 'body') for (const g of l) g.translate(0, dy, 0); else b.info[n].pivot = f(b.info[n].pivot); for (const g of l) g.scale(k, k, k); }
-  for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'exhaust2']) if (m[q]) m[q] = f(m[q]); for (const q of ['mh', 'recoil']) if (m[q]) m[q] *= k;
+  for (const q of ['muzzle', 'muzzle2', 'muzzleB', 'exhaust', 'exhaust2', 'doors', 'seats']) if (m[q]) m[q] = f(m[q]); for (const q of ['mh', 'recoil']) if (m[q]) m[q] *= k;
 }
 /* flat bar screen between two plan points [x, z], bars from y0 to y1, posts every o.gap metres */
 export function bars(b, p, q, y0, y1, n, o = {}) {

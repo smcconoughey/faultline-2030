@@ -86,7 +86,7 @@ function svd(b, o = {}) {
   return { muzzle: .8, support: [0, B - .026, .28], butt: -.29, sight: B + .09 };
 }
 export const GUN = {
-  m4: b => ar(b, { col: FDE, hg: .24, brl: .12, stock: .2, ugl: 0 }), raider: b => ar(b, { col: BK, hg: .3, brl: .06, stock: .19, can: .16, canc: FDE, optic: 'scope', light: 1 }), mk18: b => ar(b, { col: BK, hg: .21, brl: .07, stock: .17, light: 1, vfg: 1 }),
+  m4: b => ar(b, { col: FDE, hg: .24, brl: .12, stock: .2, ugl: 0 }), raider: b => ar(b, { col: BK, hg: .3, brl: .06, stock: .19, can: .16, canc: FDE, optic: 'scope', light: 1 }), hk10: b => ar(b, { col: OD, hg: .23, stock: .17, can: .13, canc: BK, light: 1, peq: BK }), mk18s: b => ar(b, { col: BK, hg: .21, stock: .17, can: .18, canc: 0x2a2c2e, light: 1, peq: BK }), mk18: b => ar(b, { col: BK, hg: .21, brl: .07, stock: .17, light: 1, vfg: 1 }),
   c8: b => ar(b, { col: FDE, rcv: FDE, hg: .27, can: .15, canc: BK, stock: .18, optic: 'scope', light: 1, peq: BK }), l85, qbz, qts: b => ar(b, { col: BK, hg: .26, brl: .1, stock: .19, optic: 'scope' }),
   ak12: b => ak(b, { modern: 1 }), ak12gp: b => ak(b, { modern: 1, gp: 1 }), as: b => ak(b, { modern: 1, short: 1, can: .22, optic: 'scope' }), aks: b => ak(b, { modern: 1, short: 1 }), akm: b => ak(b, { wood: 1 }), akold: b => ak(b, { wood: 1, short: 1 }), t88: b => ak(b, { fold: 1 }), t88h: b => ak(b, { fold: 1, helix: 1, can: 0 }),
   mk22: b => bolt(b, { col: FDE, gc: BK, L: .36, can: .2, canc: FDE, wrap: 1 }), l115: b => bolt(b, { col: OD, L: .46, can: .2, wrap: 1, scope: .33 }), t5000: b => bolt(b, { col: BK, L: .44, scope: .32, cheek: OD }), cs5: b => bolt(b, { col: OD, L: .4, scope: .28 }), mosin: b => bolt(b, { wood: 1, L: .4, scope: .24 }), svd: b => svd(b), t78: b => svd(b, { col: PLUM }),

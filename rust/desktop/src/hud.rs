@@ -1348,7 +1348,7 @@ fn quick_row(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, screen: Rect, 
         ("army", "Army", Action::Army, "Select every armed unit", 1.25),
         ("air", "Air", Action::AirUnits, "Select your aircraft", 1.0),
         ("idle", "Builder", Action::IdleBuilder, "Go to the next builder with nothing to do", 1.6),
-        ("hq", "HQ", Action::Hq, "Go to your headquarters", 1.0),
+        ("hq", "HQ", Action::Hq, if g.headquarters(m.me).count() > 1 { "Go to the nearest headquarters, again for the next" } else { "Go to your headquarters" }, 1.0),
     ];
     let apart = if rig.is_some() { 1.5 } else { 4.0 };
     let small = rig.map_or(1.0, |(s, _)| (s.k / 0.9).min(1.0));
@@ -1453,7 +1453,11 @@ pub fn quick(m: &mut Match, what: &str) {
     let me = m.me;
     match what {
         "hq" => {
-            if let Some(hq) = g.entities.values().find(|e| e.owner == me && cat::role_of(e) == "hq") {
+            // The nearest one; pressed again there, the next.
+            let all: Vec<&Entity> = g.headquarters(me).collect();
+            let here = all.iter().position(|e| m.sel == [e.id] && m.watching((e.x, e.z)));
+            let near = || g.nearest_hq(me, (m.cam.x * 1000.0) as i32, (m.cam.z * 1000.0) as i32);
+            if let Some(hq) = here.map(|i| all[(i + 1) % all.len()]).or_else(near) {
                 m.cam.x = hq.x as f32 / 1000.0;
                 m.cam.z = hq.z as f32 / 1000.0;
                 m.sel = vec![hq.id];
@@ -2115,10 +2119,9 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
         if !g.has_sea() {
             roles.retain(|r| r != "navalyard");
         }
-        let has_hq = g.entities.values().any(|e| e.owner == me && cat::role_of(e) == "hq");
-        if !has_hq {
-            roles.insert(0, "hq".into());
-        }
+        // First when there is none, else last: the others keep their places.
+        let at = if g.headquarters(me).next().is_none() { 0 } else { roles.len() };
+        roles.insert(at, "hq".into());
         for r in &roles {
             let Some(d) = cat::bld_for(g, me, r) else { continue };
             let cost = g.cost_for(me, d);
@@ -2359,6 +2362,7 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
     }
     if units.iter().any(|e| g.seats(e) > 0) {
         let craft = units.iter().filter(|e| g.seats(e) > 0).all(|e| faultline_core::sim::naval::is_naval(e));
+        let ropes = units.iter().filter(|e| g.seats(e) > 0).all(|e| cat::def_of(e).is_some_and(|d| cat::n(d, "ropes") > 0.0));
         out.push(Btn::txt(
             "unload",
             "Unload",
@@ -2367,6 +2371,8 @@ fn fill_panel(m: &Match) -> Vec<Btn> {
                 cls: if craft { "Landing craft" } else { "Transport" }.into(),
                 desc: if craft {
                     "Everyone aboard goes down the ramp onto dry ground within 16 m. Right-click the craft with ground units selected to board them from the beach; send it to a point ashore and it lands them there."
+                } else if ropes {
+                    "Everyone goes down by rope right here, then the helicopter flies on with its orders. Right-click it with infantry selected to load them."
                 } else {
                     "Riders hop out here. Right-click the vehicle with infantry selected to load them; they fire out while on board."
                 }
