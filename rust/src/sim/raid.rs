@@ -14,18 +14,20 @@ const HELIS: u64 = 3 * TPS;
 /// The lights are out for so many seconds.
 const DARK: u32 = 15;
 /// On the ground until the Chinook is back.
-const GROUND: u64 = 45 * TPS;
+pub const GROUND: u64 = 45 * TPS;
 /// It waits this long for stragglers.
-const WAIT: u64 = 7 * TPS;
+pub const WAIT: u64 = 7 * TPS;
 /// One man every so many ticks up the ladder, from this far round it.
 const CLIMB: u64 = 6;
 const REACH: i64 = 9000;
+/// The last one aboard is up the ramp after this.
+const RAMP: u64 = 45;
 /// A headquarters counts as held after this, with raiders this close to its
 /// walls and no more of the enemy's than of them.
-const HOLD: u32 = 8 * TICKS_PER_SECOND;
+pub const HOLD: u32 = 8 * TICKS_PER_SECOND;
 const WALLS: i64 = 7000;
 const PRIZE: i32 = 1500;
-const CAPTIVE: u64 = 90 * TPS;
+pub const CAPTIVE: u64 = 90 * TPS;
 /// How far from the target the Little Birds circle.
 const CIRCLE: f64 = 13_000.0;
 
@@ -96,6 +98,8 @@ pub struct Raid {
     pub birds: Vec<EntityId>,
     /// The men it brought.
     pub team: Vec<EntityId>,
+    /// When the last man got aboard.
+    pub climbed: u64,
     /// The Chinook's health while it is off the map.
     pub hp: i32,
     /// The enemy headquarters they hold, and for how many ticks.
@@ -215,6 +219,7 @@ impl Game {
             chinook: None,
             birds: Vec::new(),
             team: Vec::new(),
+            climbed: 0,
             hp,
             held: None,
             last: edge,
@@ -350,7 +355,9 @@ impl Game {
             }
             (Stage::Boarding, Some(c)) => {
                 self.entities.get_mut(&c).expect("here").tac.hover_until = tick + 2;
-                if since % CLIMB == 0 {
+                if since > 2 * WAIT {
+                    self.next_stage(r, Stage::Out);
+                } else if since % CLIMB == 0 && since + RAMP <= 2 * WAIT {
                     let man = self
                         .entities
                         .values()
@@ -359,18 +366,15 @@ impl Game {
                         .filter(|m| m.1 < REACH * REACH)
                         .min();
                     let c_now = &self.entities[&c];
-                    if self.seats_used(c_now) >= self.seats(c_now) {
-                        self.next_stage(r, Stage::Out);
-                    } else if let Some((_, _, id)) = man {
+                    let full = self.seats_used(c_now) >= self.seats(c_now);
+                    if let Some((_, _, id)) = man.filter(|_| !full) {
                         self.board(vec![(id, c)]);
+                        r.climbed = tick;
                         let count = self.entities.get(&c).map_or(0, |e| self.occupants(e).len() as u32);
                         self.beat(r.owner, r.at, Beat::Aboard { chinook: c, man: id, count });
-                    } else if since > WAIT || r.team.iter().all(|&m| self.entities.get(&m).is_none_or(|e| e.inside == Some(c))) {
+                    } else if tick >= r.climbed + RAMP && (full || since > WAIT || r.team.iter().all(|&m| self.entities.get(&m).is_none_or(|e| e.inside == Some(c)))) {
                         self.next_stage(r, Stage::Out);
                     }
-                }
-                if since > 2 * WAIT {
-                    self.next_stage(r, Stage::Out);
                 }
             }
             (Stage::Out, Some(c)) => {
