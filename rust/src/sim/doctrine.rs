@@ -49,7 +49,7 @@ impl Game {
         o["gen"].as_str().is_none_or(|g| g == self.players[owner].general)
             && (!self.lean(owner)
                 || o["fx"].as_array().is_none_or(|fx| {
-                    fx.iter().any(|x| x["tags"].as_array().is_none_or(|t| self.fields_any(owner, t, false)))
+                    fx.iter().any(|x| x["tags"].as_array().is_none_or(|t| self.fields_any(owner, t, x, false)))
                 }))
     }
 

@@ -165,12 +165,14 @@ impl Game {
         if let Some(of) = u["of"].as_array() {
             return of.iter().filter_map(|v| v.as_str()).any(trains);
         }
-        u["unit"].is_string() || u["tags"].as_array().is_none_or(|t| t.is_empty() || self.fields_any(owner, t, u["bld"] == "navalyard"))
+        u["unit"].is_string() || u["tags"].as_array().is_none_or(|t| t.is_empty() || self.fields_any(owner, t, u, u["bld"] == "navalyard"))
     }
 
-    /// Whether `owner`'s roster has a unit with one of these tags, ashore
-    /// or, for `ships`, from the naval yard.
-    pub(crate) fn fields_any(&self, owner: usize, tags: &[serde_json::Value], ships: bool) -> bool {
+    /// Whether `owner`'s roster has a unit with one of these tags that `fx`
+    /// helps (more damage or range is nothing to an unarmed one), ashore or,
+    /// for `ships`, from the naval yard.
+    pub(crate) fn fields_any(&self, owner: usize, tags: &[serde_json::Value], fx: &serde_json::Value, ships: bool) -> bool {
+        let guns = ["dmg", "range", "rof", "ammo"].iter().any(|k| !fx[k].is_null()) && ["hp", "speed", "sight"].iter().all(|k| fx[k].is_null());
         self.force(owner)["trains"]
             .as_object()
             .into_iter()
@@ -179,6 +181,7 @@ impl Game {
             .filter_map(|(_, ids)| ids.as_array())
             .flatten()
             .filter_map(|id| catalog().unit(id.as_str()?))
+            .filter(|d| !guns || d["w"].is_object())
             .any(|d| d["tags"].as_array().is_some_and(|have| have.iter().any(|t| tags.contains(t))))
     }
 

@@ -2,6 +2,8 @@
 //! `cargo run --release --example rosterprobe -- <minutes> <map>/<seats>/<seed> ...`
 //! Seats by start: `general[:level][@team]`, `-` for the nation's whole roster under no general at all
 //! (`uk-:2`). e.g. `25 dustdevil2/b_sf:2,r_tank:2/1`.
+//! `FL_REC=<file>` also writes the match down as a replay; `rosterprobe replay <file>` plays one back.
+//! `rosterprobe list` prints what every general trains, builds and can buy.
 use faultline_core::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,8 +21,41 @@ fn def(e: &Entity) -> Option<&'static serde_json::Value> {
     if e.kind == EntityKind::Building { c.building(id) } else { c.unit(id) }
 }
 
+/// What each general gets, building by building.
+fn list() {
+    let c = GameCatalog::embedded();
+    let ids = |v: &serde_json::Value| v.as_array().into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_owned())).collect::<Vec<_>>();
+    for (id, gen) in c.raw()["generals"].as_object().expect("generals") {
+        let f = Faction::from_key(gen["f"].as_str().unwrap_or("")).expect("faction");
+        let players = [f, f].iter().enumerate().map(|(i, f)| PlayerConfig { faction: *f, team: i as u8, starting_credits: 5000 }).collect();
+        let mut g = Game::new_on_map_at(Config { seed: 1, half_extent_milli: 1, players }, "dustdevil2", &[Some(0), Some(1)]).expect("map");
+        g.set_general(0, id).expect("general");
+        let fd = g.force(0);
+        let powers: Vec<&str> = g.players[0].powers.iter().map(|p| p.id.as_str()).collect();
+        println!("== {id}  start {:?}", g.entities.values().filter(|e| e.owner == 0).filter_map(|e| e.catalog_id.as_deref()).collect::<Vec<_>>());
+        for role in ["hq".to_owned()].into_iter().chain(ids(&fd["builds"])) {
+            let ups: Vec<&str> = c.raw()["upgradesById"].as_object().into_iter().flat_map(|u| u.values()).filter(|u| u["f"] == f.key() && u["bld"] == role.as_str() && g.upgrade_open(0, u)).filter_map(|u| u["name"].as_str()).collect();
+            let pw: Vec<&&str> = powers.iter().filter(|p| c.power(p).is_some_and(|d| d["bld"] == role.as_str())).collect();
+            println!("  {role}: {:?} ups {ups:?} powers {pw:?}", ids(&fd["trains"][&role]));
+        }
+        let ch: Vec<&str> = c.raw()["choices"][f.key()]["opts"].as_array().into_iter().flatten().filter(|o| g.choice_open(0, o)).filter_map(|o| o["name"].as_str()).collect();
+        println!("  doctrines {ch:?}");
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a[0] == "list" {
+        return list();
+    }
+    if a[0] == "replay" {
+        let mut p = Playback::new(Replay::from_json(&std::fs::read(&a[1]).expect("file")).expect("replay"));
+        while p.step() {
+            p.game.events.clear();
+        }
+        println!("played to {} of {}, differs from {:?}", p.tick(), p.end_tick(), p.desync);
+        return;
+    }
     let mins: u64 = a[0].parse().expect("minutes");
     let c = GameCatalog::embedded();
     for spec in &a[1..] {
@@ -50,11 +85,18 @@ fn main() {
         let mut rows: Vec<Vec<[i64; 3]>> = vec![Vec::new(); n];
         let mut last_in = vec![0i64; n];
         let mut poor: Vec<BTreeSet<String>> = vec![BTreeSet::new(); n];
+        let mut rec = std::env::var_os("FL_REC").map(|f| (f, Recorder::start(&g, true)));
         while !g.over && g.tick < mins * 1800 {
+            if let Some((_, r)) = &mut rec {
+                r.ai(g.tick, &seats.iter().enumerate().map(|(i, s)| (i, 0, s.2)).collect::<Vec<_>>());
+            }
             for (i, s) in seats.iter().enumerate() {
                 g.ai_step(i, s.2).ok();
             }
             g.step();
+            if let Some((_, r)) = &mut rec {
+                r.stepped(&g);
+            }
             for i in 0..n {
                 let d = i64::from(g.players[i].credits) - now[i];
                 if d > 0 { income[i] += d } else { spent[i] -= d }
@@ -94,6 +136,9 @@ fn main() {
                     last_in[i] = income[i];
                 }
             }
+        }
+        if let Some((f, r)) = rec {
+            std::fs::write(f, r.snapshot(ReplayInfo::default(), &g).to_json().expect("json")).expect("write");
         }
         let worth: Vec<f64> = (0..n).map(|i| if g.players[i].defeated { 0.0 } else { g.entities.values().filter(|e| e.owner == i).filter_map(|e| def(e)?["cost"].as_f64()).sum() }).collect();
         let all: f64 = worth.iter().sum::<f64>().max(1.0);
