@@ -341,10 +341,13 @@ fn main() {
         if ms > worst { (worst, worst_at) = (ms, g.tick); }
         if sent {
             for (&q, b) in &g.bots {
-                let new = (b.sent_at, b.raid_score, b.front);
-                if errands.insert(q, new) != Some(new) {
-                    let front = b.front.map_or(String::new(), |f| format!(", second front {:.1}k at {:?}", f / 1000.0, b.raid_foe));
-                    println!("  {:.1} {} at {:?}: out {:.1}k{}", g.tick as f64 / 1800.0, seats[q].0.key(), b.foe, b.launch_value / 1000.0, front);
+                let (wave, raid) = errands.insert(q, (b.sent_at, b.raid_until)).unwrap_or_default();
+                let who = format!("  {:.1} {}", g.tick as f64 / 1800.0, seats[q].0.key());
+                if wave != b.sent_at {
+                    println!("{who}: wave of {:.1}k at {:?}", b.launch_value / 1000.0, b.foe);
+                }
+                if raid != b.raid_until {
+                    println!("{who}: raid at {:?}, second front {:.1}k", b.raid_foe, b.front.unwrap_or(0.0) / 1000.0);
                 }
             }
         }
@@ -400,6 +403,9 @@ fn main() {
                 spots.extend(sites);
                 let near: i64 = g.entities.values().filter(|e| e.owner < n && teams[e.owner] != teams[i] && fights(e) && spots.iter().any(|s| gap(*s, at(e)) < 40.0)).map(cost).sum();
                 if near >= 700 {
+                    if sent && g.tick > press[i].1 + 3600 {
+                        println!("  {:.1} seat {i} had it quiet since {:.1}", g.tick as f64 / 1800.0, press[i].1 as f64 / 1800.0);
+                    }
                     press[i].0 += 2;
                     press[i].1 = press[i].1.max(g.tick);
                 } else if g.tick > 7200 {
