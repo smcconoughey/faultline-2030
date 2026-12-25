@@ -197,6 +197,8 @@ pub struct Frame {
     pub lights: Vec<([f32; 4], [f32; 4])>,
     /// Extra exposure from a big explosion, as a fraction.
     pub flash: f32,
+    /// Where the power is cut for a while: middle (x, z), radius, how far gone.
+    pub dark: [[f32; 4]; 2],
     pub time: f32,
     pub shadows: bool,
     /// The match's ground (graded pads, cleared and fallen trees), when
@@ -269,6 +271,8 @@ struct Globals {
     near: [f32; 4],
     /// Where the picture of the tracks lies (`tracks::Press::draw`).
     ruts: [f32; 4],
+    /// Power cuts: middle (x, z), radius, how far gone.
+    dark: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -2087,6 +2091,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         light_in: [[0; 4]; cull::CELLS * cull::CELLS / 4],
         near: [0.0; 4],
         ruts: [0.0; 4],
+        dark: [[0.0; 4]; 2],
     };
     let paint = crate::bases::Paint::new(&land.texels, land.size as usize, half);
     let soil = crate::soil::Soil::new(&w, &look, &land.texels, land.size as usize, &hd);
@@ -2818,6 +2823,7 @@ impl Frame {
         let mut gl = map.base;
         gl.near = near.unwrap_or_default();
         gl.ruts = ruts;
+        gl.dark = self.dark;
         gl.vp = vp_main.to_cols_array_2d();
         gl.inv_vp = inv_vp_unjit.to_cols_array_2d();
         gl.prev_vp = prev_vp.to_cols_array_2d();
@@ -2933,7 +2939,8 @@ impl Frame {
                 .iter()
                 .filter_map(|&lp| {
                     let d2 = (lp[0] - c.x).powi(2) + (lp[2] - c.z).powi(2);
-                    (d2 < max_d2).then_some((d2, lp))
+                    let cut = self.dark.iter().any(|d| d[3] > (lp[0] * 0.37 + lp[2] * 0.61).fract().abs() && (lp[0] - d[0]).hypot(lp[2] - d[1]) < d[2]);
+                    (d2 < max_d2 && !cut).then_some((d2, lp))
                 })
                 .collect();
             near_lamps.sort_by(|a, b| a.0.total_cmp(&b.0));

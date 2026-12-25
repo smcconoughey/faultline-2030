@@ -1154,6 +1154,17 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
         }
         m.world.people.retain(|id, _| alive.contains(id));
     }
+    // Raiders on their way up the Chinook's ramp.
+    {
+        let (views, now) = (&m.world.views, (g.tick as f32 + m.acc * faultline_core::TICKS_PER_SECOND as f32) / faultline_core::TICKS_PER_SECOND as f32);
+        let scale = crate::prefs::unit_scale();
+        let ramp = |id| views.get(&id).and_then(|v| v.doors).map(|d| (d[0] + d[1]) * 0.5);
+        let model = |id| g.entities.get(&id).and_then(|e| e.catalog_id.as_deref()).and_then(|c| models.get(&format!("u:{c}")));
+        for r in m.world.strikes.raid.running(now, time, dt, scale, ramp, |x, z| ground(g, x, z), model) {
+            let from = g.players.get(r.owner).map(|p| p.faction.key());
+            push_model(&mut draws, &models.list[r.model], r.base, mats.inst(r.owner, from, false), |n| r.pose.part(n));
+        }
+    }
     // What lies loose on this map's ground, and its colours when kicked up.
     let map_look = m.world.map3d.as_ref().map(|(_, w)| (crate::looks::of(&m.map_id, w.info["biome"].as_str().unwrap_or("temperate")), w.clone()));
     let dark = map_look.as_ref().is_some_and(|(l, _)| l.night > 0.0);
@@ -1451,6 +1462,9 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 climb = 6.0;
             }
         }
+        if let Some(h) = crate::raids::waiting(g, e) {
+            alt_goal = h;
+        }
         let alt0 = v.alt;
         v.alt += (alt_goal - v.alt) * (dt * climb).min(1.0);
         let (bank, pitch) = v.fl.attitude(mk, winged, airborne, turn(0.0, v.rot - was, 1.0), v.rot, v.alt - alt0, dt, def.map_or(10.0, |d| cat::n(d, "speed")) as f32);
@@ -1576,8 +1590,13 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             inst.team[3] += 2000.0 * (n + 1) as f32;
         }
         let xray = !building && !airborne && !ship && e.dig.stage() == faultline_core::DigStage::None;
+        // A raid cut its power.
+        let unlit = building && m.world.strikes.raid.unlit(e);
+        if unlit && inst.team[3] == 1e4 {
+            inst.team[3] = view3d::IDLE;
+        }
         // What the map comes with is lit already.
-        if dark && building && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad" | "fortgun") {
+        if dark && building && !unlit && e.construction.is_none() && !matches!(cid.as_str(), "port" | "refinery" | "derrick" | "landmark" | "depot" | "heavygun" | "landpad" | "fortgun") {
             let half = def.filter(|d| cat::n(d, "size") >= 1.0 && !d["soft"].as_bool().unwrap_or(false) && !d["bait"].as_bool().unwrap_or(false)).map(cat::halves);
             let fit = m.world.fittings.entry(mi).or_insert_with(|| Arc::new(crate::night::Fittings::of(models, mi, half)));
             if let Some(p) = fit.door {
@@ -1804,7 +1823,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             scene.vehicle(e.id, Vec3::new(x + jx, gy, z + jz), Vec3::new(rot.sin(), 0.0, rot.cos()), foot.map(|f| f * scale), model.top * scale, moving);
         }
         // Submarines and one-way drones run dark.
-        if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
+        if dark && (ship || airborne) && e.construction.is_none() && (!fogged || g.sees(team, e)) && !e.tac.raid && !def.is_some_and(|d| cat::s(&d["w"], "type") == "kamikaze" || d["sub"].as_f64().is_some_and(|v| v > 0.0) || d["sub"].as_bool() == Some(true)) {
             let r = def.map_or(1.0, |d| cat::n(d, "r"));
             let nav = m.world.nav.entry(mi).or_insert_with(|| crate::navlights::Nav::of(models, mi, ship, ship && r > 2.6));
             if ship {
@@ -2345,6 +2364,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
                 sprites,
                 lights,
                 flash: m.world.strikes.exposure(),
+                dark: m.world.strikes.raid.dark(),
                 time,
                 shadows: true,
                 ground: Some(m.world.ground_of(g)),
@@ -3118,6 +3138,7 @@ pub fn draw(ui: &mut egui::Ui, m: &mut Match, gpu: bool, _art: &mut crate::art::
             }
         }
     }
+    crate::raids::draw(m, &painter, &camera, |x, z| ground(g, x, z));
     for o in g.objectives.iter().filter(|o| o.kind.takes_squad() && shown != Some(o.id)) {
         let (x, z) = (o.x as f32 / 1000.0, o.z as f32 / 1000.0);
         if let Some(at) = camera.project(Vec3::new(x, ground(g, x, z), z + o.radius as f32 / 1000.0 + 1.0)).filter(|p| rect.contains(*p)) {
