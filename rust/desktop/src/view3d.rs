@@ -1187,6 +1187,12 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Whether a map has levels: plateaus, sunken valleys, ramps between them.
+fn levelled(w: &World) -> bool {
+    let Some(m) = w.info["id"].as_str().and_then(crate::cat::map) else { return false };
+    m["table"].as_f64().is_some_and(|t| t > 0.0) || ["sector", "center"].iter().any(|s| ["plateaus", "basins", "valleys", "ramps"].iter().any(|k| m[*s][*k].is_array()))
+}
+
 /// Height of the flat ground far past the border.
 pub fn far_height(w: &World) -> f32 {
     if w.sea { -4.0 } else { 1.5 }
@@ -1201,10 +1207,11 @@ pub fn edge_height(w: &World, x: f32, z: f32) -> f32 {
     let (side, along) = if across { (x, z) } else { (z, x) };
     let side = half.copysign(side);
     let u = (along.clamp(-half, half) + half) / 8.0;
+    let most = if levelled(w) { 30.0 } else { 4.5 };
     let post = |k: f32| {
         let t = (k * 8.0 - half).min(half);
         let h = if across { w.height(side, t) } else { w.height(t, side) };
-        h.clamp(0.6, 4.5)
+        h.clamp(0.6, most)
     };
     post(u.floor()) + (post(u.floor() + 1.0) - post(u.floor())) * u.fract()
 }
@@ -1528,7 +1535,7 @@ fn bicubic_h(hts: &[f32], v: usize, fx: f32, fz: f32) -> f32 {
 /// buttresses, horizontal strata ledges, rim fractures & subtle open-plain
 /// wind-drift contours directly into the terrain mesh (zero error on flat
 /// walkable ground, roads, pads & bases).
-fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
+fn sculpt_heights(w: &World, hts: &[f32], sub: usize, blockers: &[u8]) -> Vec<f32> {
     let (n, v, half) = (w.n, w.v, w.half);
     let sn = n * sub;
     let sv = sn + 1;
@@ -1548,6 +1555,27 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
     if sub == 1 {
         return base;
     }
+    // Where people can walk up to a cliff the drawn ground is the real one:
+    // only the rock itself is carved.
+    let firm: Vec<bool> = if blockers.len() == n * n && levelled(w) {
+        (0..sv * sv)
+            .map(|i| {
+                let near = |k: usize| [(k.max(1) - 1) / sub, (k / sub).min(n - 1)];
+                near(i / sv).into_iter().any(|z| near(i % sv).into_iter().any(|x| !matches!(blockers[z * n + x], 1 | 2)))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if !firm.is_empty() {
+        // The curve through the heights must not swing up over a rim.
+        for (i, h) in base.iter_mut().enumerate() {
+            let (a, b) = ((i % sv / sub).min(n - 1), (i / sv / sub).min(n - 1));
+            let c = [hts[b * v + a], hts[b * v + a + 1], hts[(b + 1) * v + a], hts[(b + 1) * v + a + 1]];
+            *h = h.clamp(c.into_iter().fold(f32::MAX, f32::min), c.into_iter().fold(f32::MIN, f32::max));
+        }
+    }
+    let firm = |i: usize| firm.get(i).copied().unwrap_or(false);
     // Highest and lowest ground within 4 m: how far a point is below the brink,
     // and how far the land falls away from it.
     let reach = |i: usize, most: bool| {
@@ -1599,7 +1627,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
             let (dx, dz) = (g(ix.saturating_sub(step), iz, (ix + step).min(sn), iz), g(ix, iz.saturating_sub(step), ix, (iz + step).min(sn)));
             let (fall, h0) = (dx.hypot(dz), base[iz * sv + ix]);
             let k = sstep(0.14, 0.5, fall) * sstep(1.3, 2.4, h0) * sstep(0.0, 4.0 * sub as f32, ix.min(iz).min(sn - ix).min(sn - iz) as f32);
-            if k < 0.01 {
+            if k < 0.01 || firm(iz * sv + ix) {
                 continue;
             }
             let (x, z) = (ix as f32 * scs - half, iz as f32 * scs - half);
@@ -1637,7 +1665,7 @@ fn sculpt_heights(w: &World, hts: &[f32], sub: usize) -> Vec<f32> {
             let sl = ((hx1 - hx0) / (2.0 * scs)).hypot((hz1 - hz0) / (2.0 * scs));
             let sp = sp_at(wx, wz);
             let road_clear = (1.0 - sstep(0.04, 0.24, sp[2])) * (1.0 - sstep(0.22, 0.60, sp[3]));
-            if road_clear < 0.01 {
+            if road_clear < 0.01 || firm(iz * sv + ix) {
                 continue;
             }
             // Sculpt jagged rock strata ledges, buttresses & rim crags into steep cliffs/mesas.
@@ -1716,7 +1744,7 @@ fn lifted(dug: &crate::digs::Paint, fine: &[f32], rows: std::ops::Range<usize>, 
     out
 }
 
-/// R: water depth (-6..6), G: sculpted land height (-6..18),
+/// R: water depth (-6..6), G: sculpted land height (-6..34),
 /// B: baked multi-scale horizon sky-AO + building/tree/rock ground contact AO,
 /// A: organic building foundation collar & woodland floor mulch mask.
 fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
@@ -1823,7 +1851,7 @@ fn height_ao_texels(w: &World, hts: &[f32], sv: usize, scs: f32) -> Vec<u16> {
     for i in 0..(sv * sv) {
         let h = hts[i];
         // In bytes a gentle beach came out as steps, and the foam with it.
-        px.extend([(h + 6.0) / 12.0, (h + 6.0) / 24.0, ao[i], wear[i]].map(|v| crate::land::half_float(v.clamp(0.0, 1.0))));
+        px.extend([(h + 6.0) / 12.0, (h + 6.0) / 40.0, ao[i], wear[i]].map(|v| crate::land::half_float(v.clamp(0.0, 1.0))));
     }
     px
 }
@@ -1859,7 +1887,8 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         _ => &w.ht,
     };
     let hts = eased_heights(&w, src);
-    let sculpted = sculpt_heights(&w, &hts, sub);
+    let rocks = faultline_core::terrain::TerrainMap::embedded(id).ok();
+    let sculpted = sculpt_heights(&w, &hts, sub, rocks.as_ref().map_or(&[], |t| t.blockers()));
     let verts = terrain_verts_grid(&sculpted, 0..sv, sv, half, scs);
     let (idx, tiles) = cull::tiles(sn, scs, half, |i| verts[i].pos[1]);
     let shore = crate::shore::Shore::new(&sculpted, n, sub, half, w.sea);
@@ -2435,7 +2464,7 @@ fn refresh_ground(map: &mut MapRes, queue: &wgpu::Queue, g: Option<&crate::groun
         if hts != live.hts {
             let sv = map.world.n * live.sub + 1;
             let scs = 2.0 / live.sub as f32;
-            let sculpted = sculpt_heights(&map.world, &hts, live.sub);
+            let sculpted = sculpt_heights(&map.world, &hts, live.sub, &g.blockers);
             let drawn = lifted(&live.dug, &sculpted, 0..sv, sv, half);
             map.floor = cull::Floor::new(&drawn, sv - 1, scs);
             let verts = terrain_verts_grid(&drawn, 0..sv, sv, half, scs);

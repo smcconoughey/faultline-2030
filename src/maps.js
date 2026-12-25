@@ -947,8 +947,10 @@ function buildSplat(M) {
 }
 
 function miniColors(M) {
-  const { N, bio, getH, cwx, blk, fieldAt, fRoad, fRock, fPad, fShore } = M, out = new Uint8ClampedArray(N * N * 4);
+  const { N, bio, getH, cwx, blk, fieldAt, fRoad, fRock, fPad, fShore, X, def } = M, out = new Uint8ClampedArray(N * N * 4);
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  /* on a map with levels: high ground paler, a bright rim and a dark foot along every cliff, ramps in the colour of a track */
+  const levels = def.table || [X.plateaus, X.basins, X.valleys, X.ramps].some(l => l.length), track = mix(bio.road, [214, 190, 150], .75);
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
     const x = cwx(cx), z = cwx(cz), h = getH(x, z), i = (cz * N + cx) * 4;
     let c = mix(bio.base, bio.alt, sstep(.45, .65, fbm(x * .035 + 3, z * .035 + 7, 3)));
@@ -958,7 +960,12 @@ function miniColors(M) {
     c = mix(c, bio.road, 1 - sstep(-.5, 1, fieldAt(fRoad, x, z)));
     if (h < .4) c = fShore ? mix(mix([150, 226, 206], bio.shallow, sstep(.4, -.7, h)), bio.deep, sstep(-1.5, -4.2, h)) : mix(bio.shallow, bio.deep, sstep(.3, -2, h));
     if (bio.ice && h < .4) c = [196, 216, 228];
-    const sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
+    let sh = clamp(1 + (getH(x - 2, z - 2) - getH(x + 2, z + 2)) * .09, .6, 1.35);
+    if (levels && h > .4) {
+      for (const r of X.ramps) c = mix(c, track, .7 * (1 - sstep(-1, 1.5, polyDist(x, z, r.pts) - r.w / 2)));
+      const by = h - (getH(x - 5, z) + getH(x + 5, z) + getH(x, z - 5) + getH(x, z + 5)) / 4;
+      sh = clamp(sh * lerp(.86, 1.16, sstep(2, 14, h)) + clamp(by * .07, -.3, .3), .42, 1.5);
+    }
     if (blk[cz * N + cx] === 3) c = mix(c, [40, 70, 36], .6);
     if (blk[cz * N + cx] === 4) c = [150, 144, 132];
     if (blk[cz * N + cx] === 5) c = [168, 166, 160];
