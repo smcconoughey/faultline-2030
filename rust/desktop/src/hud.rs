@@ -665,6 +665,7 @@ pub fn on_event(m: &mut Match, ev: GameEvent) {
         | GameEvent::Exited { .. }
         | GameEvent::Fired { .. }
         | GameEvent::Intercepted { .. }
+        | GameEvent::BatteryFired { .. }
         | GameEvent::RoundDown { .. }
         | GameEvent::RoundLanded { .. }
         | GameEvent::Blast { .. }

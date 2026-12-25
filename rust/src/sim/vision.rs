@@ -165,6 +165,7 @@ impl Game {
             }
             stamps.push((team, e.x, e.z, sight));
         }
+        stamps.extend(self.battery_sight());
         for r in &self.reveals {
             stamps.push((r.team, r.x, r.z, f64::from(r.r)));
         }

@@ -30,6 +30,7 @@ pub mod elevation;
 mod tactics;
 pub mod orders;
 mod rounds;
+pub mod battery;
 mod scrap;
 mod tow;
 mod weapons;
@@ -44,6 +45,7 @@ mod opening;
 pub mod footprint;
 pub use upgrades::Perks;
 pub use rounds::Round;
+pub use battery::{BatteryState, Gun};
 pub use scrap::Wreck;
 pub use tactics::{Tactics, MARKED_TAKEN, MARK_AFTER_SECS, MARK_COST};
 pub use civ::CivSlot;
@@ -641,6 +643,9 @@ pub struct Objective {
     pub income: i32,
     pub income_ticks: u32,
     pub owner: Option<usize>,
+    /// A battery's guns (see `battery.rs`).
+    #[serde(default)]
+    pub gun: Option<Gun>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1153,6 +1158,13 @@ pub enum Command {
         x: i32,
         z: i32,
     },
+    /// Give a heavy battery you hold its target: an enemy, a spot of ground,
+    /// or neither to let the crew choose again.
+    Shell {
+        site: u32,
+        target: Option<EntityId>,
+        at: Option<(i32, i32)>,
+    },
 }
 
 /// Construction sites a builder can hold queued behind its current job.
@@ -1335,6 +1347,8 @@ pub enum GameEvent {
         #[serde(default)]
         round: u32,
     },
+    /// A heavy battery fired one shell; it flies as a [`Round`].
+    BatteryFired { site: u32, owner: usize, barrel: u8, from: (i32, i32), to: (i32, i32), flight: u32, round: u32 },
     /// Point defense shot a round down.
     RoundDown { round: u32, at: (i32, i32) },
     /// A round came down; `hit` when it struck what it was aimed at.
@@ -1792,6 +1806,7 @@ impl Game {
                     income,
                     income_ticks: 0,
                     owner: None,
+                    gun: None,
                 });
             }
         }
@@ -1806,6 +1821,13 @@ impl Game {
         }
         game.map = Some(map);
         game.terrain = Some(terrain.clone());
+        for i in 0..game.objectives.len() {
+            let o = &game.objectives[i];
+            if o.kind == ObjectiveKind::Battery {
+                let gun = game.new_gun(o.x, o.z);
+                game.objectives[i].gun = Some(gun);
+            }
+        }
         game.grade_civ_sites();
         game.init_bridges();
         game.vision = Vision::new(
@@ -2178,6 +2200,7 @@ impl Game {
             }
             Command::Clear { ids, x, z } => self.order_clear(owner, &ids, x, z),
             Command::Bridge { ids, bridge, repair } => self.order_bridge(owner, &ids, bridge, repair),
+            Command::Shell { site, target, at } => self.order_battery(owner, site, target, at),
             Command::FireAt { ids, x, z } => {
                 self.cancel_covert_jobs(&ids);
                 self.order_fire_at(owner, &ids, x, z)
@@ -2237,6 +2260,7 @@ impl Game {
                     | Command::Clear { .. }
                     | Command::Bridge { .. }
                     | Command::FireAt { .. }
+                    | Command::Shell { .. }
                     | Command::Queue { .. }
                     | Command::Mission { .. } => unreachable!(),
                     Command::Attack { ids, target } => {
@@ -4598,6 +4622,7 @@ impl Game {
         self.fire_tow();
         self.update_naval();
         self.fire_nades();
+        self.update_batteries();
         let landed = self.update_rounds(
             &mut damage,
             &mut hit_by,
@@ -5266,6 +5291,9 @@ impl Game {
             mix(&mut h, site.income as u64);
             mix(&mut h, site.owner.map_or(u64::MAX, |p| p as u64));
             mix(&mut h, u64::from(site.income_ticks));
+            if let Some(gun) = &site.gun {
+                mix_text(&mut h, &format!("{gun:?}"));
+            }
         }
         mix(&mut h, self.piles.len() as u64);
         for pile in &self.piles {
