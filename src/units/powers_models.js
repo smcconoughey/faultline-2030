@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { MB, S } from '../kit.js';
 import { HP, PI } from '../util.js';
 import { foil, fin, fus, slab, spl, naca, mix, glow } from './air.js';
+import { charge } from './ops_seal.js';
 
 const TAU = PI * 2, NZ = [0x3e4246, 0, 0, .85, 0, .4], HOT = glow(0xff8a30), LIP = [0xb4babf, 0, 0, .8, 0, .3], RED = [0xff2a18, 0, 0, 0, .8, .4], GRN = [0x20e050, 0, 0, 0, .8, .4], WHT = [0xfff2c0, 0, 0, 0, 1, .3];
 const paint = (hex, metal = .15, rough = .55) => [hex, 0, 0, metal, 0, rough];
@@ -331,6 +332,8 @@ export const POWERS = {
   shell155: [1.7, b => { shell(b, [[.001, .5], [.03, .42], [.065, .12], [.078, -.05], [.078, -.36], [.06, -.4], [.001, -.4]], paint(0x5a5f48), 10); cap(b, [[.001, .51], [.03, .42]], 'm'); ring(b, -.28, .081, 0xb8783a, .025); }],
   /* M58 line charge: a metre of the rope of charges, and the rocket that pulls it out */
   charge: [1, b => { const G = paint(0xb8b099, .05); lat(b, [[.02, .5], [.07, .44], [.075, 0], [.07, -.44], [.02, -.5]], 0, 0, 0, G, { seg: 6 }); b.cyl(.03, .1, 0, 0, .5, 'd', { rx: HP, seg: 5 }); }],
+  /* swimmers' satchel charge: back at z = 0, the lamp a part of its own */
+  c4: [1, charge],
   mk22: [1, b => { const G = paint(0x5c6248, .1); shell(b, [[.001, .8], [.05, .76], [.085, .62], [.085, -.7], [.06, -.75], [.001, -.75]], G, 10); b.cyl(.05, .04, 0, 0, -.76, HOT, { rx: HP, seg: 8 }); }],
   /* one of the eleven pale domes a BMD-4M comes down under */
   dome: [1, b => {

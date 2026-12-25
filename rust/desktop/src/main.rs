@@ -44,6 +44,7 @@ mod gait;
 mod hillring;
 mod homes;
 mod hosting;
+mod hover;
 mod hud;
 mod hudshots;
 mod icons;
@@ -60,6 +61,7 @@ mod sites;
 mod soil;
 mod skin;
 mod observe;
+mod ops;
 mod raids;
 mod replays;
 mod riders;
@@ -192,6 +194,8 @@ pub enum Mode {
     FireAt,
     Guard,
     Sweep,
+    /// Helicopters with ropes: pick where the men go down.
+    RopeDown,
     Mission(String),
     Power(String),
     /// Recruiters: pick a civilian to win over.

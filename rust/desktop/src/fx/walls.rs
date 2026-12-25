@@ -95,7 +95,7 @@ impl Faces {
     }
 
     /// The first face on the way from `o` along `d`: how far, and out of it.
-    fn meet(&self, o: Vec3, d: Vec3) -> Option<(f32, Vec3)> {
+    pub fn meet(&self, o: Vec3, d: Vec3) -> Option<(f32, Vec3)> {
         let (mut best, mut out) = (f32::MAX, None);
         let inv = d.map(|v| 1.0 / if v.abs() < 1e-6 { 1e-6 } else { v });
         for (b, run) in self.boxes.iter().zip(self.tris.chunks(RUN)) {

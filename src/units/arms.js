@@ -29,6 +29,28 @@ function ar(b, o = {}) {
   if (o.ugl) { tube(b, z1 + .02, h1 + .04, .023, GY, B - .046, 0, 10); X(b, .03, .03, .06, 0, B - .05, z1, BK); }
   return { muzzle: m, support: [0, B - .022, z1 + hg * (o.reach || .5)], butt: -.075 - s, sight: B + .075 };
 }
+/* short piston carbine under a coat of sand paint that has worn through at the edges: square quad rail, holographic sight with the
+   magnifier behind it, laser box on top, lamp at the side, suppressor over the barrel */
+function d10(b) {
+  const P = [0x857353, 0, 0, .08, 0, .72], P2 = [0x74654a, 0, 0, .1, 0, .68], M = [0x26282a, 0, 0, .1, 0, .6], z1 = .148, h1 = .372;
+  E(b, [[-.082, B - .012], [-.082, B + .012], [-.07, B + .027], [z1, B + .027], [z1, B - .014]], .031, P); E(b, [[-.078, B - .013], [.142, B - .013], [.14, -.03], [.088, -.032], [.082, .002], [-.03, .004], [-.05, .012]], .027, P2);
+  X(b, .002, .017, .058, -.0162, B + .006, .048, ST); X(b, .012, .012, .02, -.02, B + .008, -.03, BK); X(b, .034, .01, .012, 0, B - .02, .07, BK); X(b, .02, .008, .03, 0, B + .029, -.074, BK);
+  E(b, [[-.022, .012], [.018, .01], [.008, -.03], [-.018, -.092], [-.056, -.084], [-.032, -.02]], .029, BK); guard(b);
+  /* magazine: straight in the well, then curved forward */
+  E(b, [[.092, -.01], [.14, -.01], [.143, -.06], [.154, -.105], [.169, -.145], [.121, -.158], [.106, -.112], [.095, -.062]], .022, M); for (const [z, y] of [[.123, -.07], [.131, -.1]]) X(b, .0235, .006, .044, 0, y, z, BK, { rx: .25 }); X(b, .026, .01, .054, 0, -.152, .145, BK, { rx: .27 });
+  X(b, .031, .037, h1 - z1, 0, B + .003, (z1 + h1) / 2, P); X(b, .044, .02, h1 - z1 - .006, 0, B + .003, (z1 + h1) / 2, P2); X(b, .02, .054, h1 - z1 - .006, 0, B + .003, (z1 + h1) / 2, P2); for (let i = 0; i < 6; i++) { X(b, .0452, .021, .008, 0, B + .003, z1 + .024 + i * .036, BK); X(b, .021, .0552, .008, 0, B + .003, z1 + .024 + i * .036, BK); }
+  X(b, .02, .008, .22, 0, B + .031, .038, BK); rail(b, z1, .27, B + .029);
+  /* stock on its tube, rubber butt */
+  tube(b, -.2, -.078, .0145, BK, B + .002, 0, 8); E(b, [[-.262, B + .022], [-.13, B + .02], [-.125, B - .014], [-.165, B - .02], [-.232, -.048], [-.262, -.052]], .034, P); X(b, .036, .096, .012, 0, B - .035, -.264, BK); X(b, .042, .014, .07, 0, B + .008, -.19, P2);
+  tube(b, h1, .4, .0095, BK, B, 0, 6); b.lathe([[.012, .385], [.0205, .39], [.0205, .545], [.017, .55], [.006, .55]], 0, B, 0, [0x1b1c1e, 0, 0, .3, 0, .6], { seg: 10, crease: .5 }); for (const z of [.41, .53]) tube(b, z, z + .006, .0212, ST, B, 0, 10);
+  /* sight and magnifier */
+  const y = B + .036; X(b, .036, .02, .088, 0, y + .008, .078, BK); for (const s of [-1, 1]) X(b, .005, .04, .046, s * .0195, y + .036, .088, BK); X(b, .044, .006, .05, 0, y + .057, .088, BK); X(b, .034, .034, .004, 0, y + .035, .1, GL); X(b, .026, .016, .024, 0, y + .012, .002, BK); tube(b, -.034, .034, .0165, BK, y + .036, 0, 10); tube(b, -.044, -.03, .0185, BK, y + .036, 0, 10); tube(b, .034, .036, .014, GL, y + .036, 0, 10);
+  /* laser box, its switch lead, lamp, stub grip */
+  X(b, .05, .026, .076, .002, y + .013, .306, P); X(b, .024, .018, .012, .013, y + .015, .35, BK); X(b, .012, .012, .01, -.014, y + .012, .349, GL); X(b, .012, .008, .04, 0, y + .004, .23, BK);
+  tube(b, .29, .39, .0115, BK, B + .006, .036, 8); tube(b, .376, .398, .0155, BK, B + .006, .036, 8); tube(b, .398, .3995, .0125, [0x9fb0ae, 0, 0, .9, 0, .08], B + .006, .036, 8); X(b, .016, .014, .03, .026, B + .006, .33, BK);
+  E(b, [[.2, B - .024], [.232, B - .024], [.226, -.036], [.204, -.036]], .024, BK);
+  return { muzzle: .55, support: [0, B - .02, z1 + .15], grip: [[-.008, -.036, -.012], [.42, -.12, 1], [1, 0, -.4], 1.15], hand: [[-.88, -.02, .48], [-.3, .95, 0], 1.02], butt: -.27, sight: y + .036 };
+}
 /* Kalashnikov family. o: wood, plum or black; modern rails; helical magazine; folding stock; can */
 function ak(b, o = {}) {
   const c = o.wood ? WD : o.plum ? PLUM : o.col || BK, L = o.short ? .1 : .19;
@@ -85,8 +107,33 @@ function svd(b, o = {}) {
   tube(b, .43, .78, .0085, BK, B, 0, 6); tube(b, .7, .8, .0125, BK, B, 0, 6); X(b, .01, .045, .014, 0, B + .024, .66, BK); X(b, .02, .03, .06, .02, B + .04, .03, BK); lpvo(b, .03, B + .046, .24, .018);
   return { muzzle: .8, support: [0, B - .026, .28], butt: -.29, sight: B + .09 };
 }
+/* Mk 18 as swimmers carry it, still wet: ten-inch barrel in a quad rail, stock pushed in, holographic sight with a magnifier behind it, long can */
+function mk18s(b) {
+  const W = [0x191b1d, 0, 0, .4, 0, .24], D = [0x141517, 0, 0, .1, 0, .4], R = [0x25282a, 0, 0, .3, 0, .34], T = [0x2f3335, 0, 0, .05, 0, .5], WR = [0x74787c, 0, 0, .85, 0, .24], z1 = .165, h1 = .385, cy = B + .003;
+  /* upper, lower, magazine well */
+  E(b, [[-.075, B - .014], [-.075, B + .014], [-.05, B + .029], [z1, B + .029], [z1, B - .016]], .03, W); E(b, [[-.07, B - .014], [z1 - .012, B - .014], [z1 - .016, -.024], [.092, -.03], [.088, .002], [-.05, .006]], .026, W);
+  X(b, .003, .02, .062, -.0165, B + .006, .062, WR); tube(b, -.052, -.012, .0055, W, B + .012, -.02, 6); X(b, .036, .008, .018, 0, B + .024, -.072, WR); 
+  grip(b, D); guard(b);
+  /* curved polymer magazine with its ribs */
+  E(b, [[.097, .002], [.157, .002], [.168, -.06], [.186, -.118], [.194, -.146], [.134, -.166], [.124, -.12], [.108, -.06]], .022, D); for (const [z, y, a] of [[.136, -.05, -.12], [.142, -.078, -.2], [.151, -.106, -.28]]) X(b, .0245, .007, .05, 0, y, z, W, { rx: a }); X(b, .026, .014, .072, 0, -.157, .164, D, { rx: -.33 });
+  /* rail with its slots, worn where the hand goes */
+  X(b, .034, .046, h1 - z1, 0, cy, (z1 + h1) / 2, R); X(b, .047, .02, h1 - z1 - .004, 0, cy, (z1 + h1) / 2, R); X(b, .02, .058, h1 - z1 - .004, 0, cy, (z1 + h1) / 2, R);
+  for (let i = 0; i < 7; i++) X(b, .049, .013, .011, 0, cy, z1 + .022 + i * .029, D); X(b, .02, .006, h1 + .05, 0, B + .032, (h1 - .05) / 2, D); for (let i = 0; i < 9; i++) X(b, .022, .006, .014, 0, B + .037, .165 + i * .025, D);
+  /* stock pushed in, sling on its ring */
+  tube(b, -.18, -.07, .0145, W); E(b, [[-.212, B + .021], [-.112, B + .021], [-.106, B - .008], [-.128, B - .022], [-.196, -.05], [-.216, -.05]], .034, D); X(b, .036, .07, .009, 0, B - .02, -.216, D); X(b, .042, .02, .07, 0, B + .008, -.165, D); X(b, .008, .012, .016, .022, B - .01, -.092, WR);
+  /* holographic sight, magnifier, laser box, lamp, tape switch, hand stop */
+  X(b, .036, .02, .098, 0, B + .05, .1, T); for (const s of [-1, 1]) X(b, .006, .042, .05, s * .0195, B + .077, .118, T); X(b, .045, .007, .05, 0, B + .1, .118, T); X(b, .034, .034, .004, 0, B + .079, .126, GL, { rx: -.12 }); X(b, .012, .012, .012, .024, B + .052, .07, WR);
+  X(b, .022, .024, .03, 0, B + .046, .008, D); tube(b, -.034, .044, .0175, D, B + .079, 0, 10); tube(b, .024, .046, .0205, D, B + .079, 0, 10); tube(b, -.036, .0475, .0155, GL, B + .079, 0, 8);
+  X(b, .046, .022, .078, .002, B + .052, h1 - .055, T); for (const x of [-.012, .014]) X(b, .013, .013, .004, x, B + .052, h1 - .0155, GL);
+  tube(b, h1 - .12, h1 - .02, .0115, D, B + .012, .037, 8); tube(b, h1 - .035, h1 + .002, .0155, D, B + .012, .037, 8); tube(b, h1 + .002, h1 + .004, .013, GL, B + .012, .037, 6);
+  b.tube([[.004, B + .058, h1 - .096], [-.02, B + .046, h1 - .13], [-.0255, B + .02, h1 - .1], [-.0255, B + .012, h1 - .07]], .0028, BK, { seg: 3, n: 6 }); E(b, [[h1 - .07, B - .026], [h1 - .03, B - .026], [h1 - .04, B - .058], [h1 - .062, B - .05]], .02, D);
+  /* barrel, gas block, can with its collar */
+  tube(b, h1, h1 + .02, .009, W, B, 0, 6); b.lathe([[.012, h1 + .012], [.0175, h1 + .016], [.0195, h1 + .03], [.0195, h1 + .048], [.0182, h1 + .05], [.0182, h1 + .168], [.0195, h1 + .17], [.0195, h1 + .182], [.013, h1 + .188], [.006, h1 + .186]], 0, B, 0, W, { seg: 10, crease: .5 }); tube(b, h1 + .1, h1 + .104, .019, WR, B, 0, 10);
+  return { muzzle: h1 + .188, support: [0, B - .022, .262], butt: -.22, sight: B + .08 };
+}
 export const GUN = {
-  m4: b => ar(b, { col: FDE, hg: .24, brl: .12, stock: .2, ugl: 0 }), raider: b => ar(b, { col: BK, hg: .3, brl: .06, stock: .19, can: .16, canc: FDE, optic: 'scope', light: 1 }), hk10: b => ar(b, { col: OD, hg: .23, stock: .17, can: .13, canc: BK, light: 1, peq: BK }), mk18s: b => ar(b, { col: BK, hg: .21, stock: .17, can: .18, canc: 0x2a2c2e, light: 1, peq: BK }), mk18: b => ar(b, { col: BK, hg: .21, brl: .07, stock: .17, light: 1, vfg: 1 }),
+  d10,
+  m4: b => ar(b, { col: FDE, hg: .24, brl: .12, stock: .2, ugl: 0 }), raider: b => ar(b, { col: BK, hg: .3, brl: .06, stock: .19, can: .16, canc: FDE, optic: 'scope', light: 1 }), hk10: b => ar(b, { col: OD, hg: .23, stock: .17, can: .13, canc: BK, light: 1, peq: BK }), mk18s, mk18: b => ar(b, { col: BK, hg: .21, brl: .07, stock: .17, light: 1, vfg: 1 }),
   c8: b => ar(b, { col: FDE, rcv: FDE, hg: .27, can: .15, canc: BK, stock: .18, optic: 'scope', light: 1, peq: BK }), l85, qbz, qts: b => ar(b, { col: BK, hg: .26, brl: .1, stock: .19, optic: 'scope' }),
   ak12: b => ak(b, { modern: 1 }), ak12gp: b => ak(b, { modern: 1, gp: 1 }), as: b => ak(b, { modern: 1, short: 1, can: .22, optic: 'scope' }), aks: b => ak(b, { modern: 1, short: 1 }), akm: b => ak(b, { wood: 1 }), akold: b => ak(b, { wood: 1, short: 1 }), t88: b => ak(b, { fold: 1 }), t88h: b => ak(b, { fold: 1, helix: 1, can: 0 }),
   mk22: b => bolt(b, { col: FDE, gc: BK, L: .36, can: .2, canc: FDE, wrap: 1 }), l115: b => bolt(b, { col: OD, L: .46, can: .2, wrap: 1, scope: .33 }), t5000: b => bolt(b, { col: BK, L: .44, scope: .32, cheek: OD }), cs5: b => bolt(b, { col: OD, L: .4, scope: .28 }), mosin: b => bolt(b, { wood: 1, L: .4, scope: .24 }), svd: b => svd(b), t78: b => svd(b, { col: PLUM }),
