@@ -8,7 +8,7 @@ All music in the game is original to it. Nothing quotes an anthem, a folk tune o
 
 | Library | Author | Licence | Source | Commit used |
 |---|---|---|---|---|
-| VSCO 2 Community Edition (menu, victory and defeat only) | Versilian Studios LLC (Sam Gossner and contributors) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE | `440300901dfe` |
+| VSCO 2 Community Edition (North Korea, Ashfall Front, menu, victory and defeat only) | Versilian Studios LLC (Sam Gossner and contributors) | CC0 1.0 | https://github.com/sgossner/VSCO-2-CE | `440300901dfe` |
 | Versilian Community Sample Library | Versilian Studios LLC (Sam Gossner and contributors) | CC0 1.0 | https://github.com/sgossner/VCSL | `c1ea7bcc3c73` |
 | Electric Guitar FSBS (direct) | FreePats project | CC0 1.0 | https://github.com/freepats/electric-guitar-FSBS-direct | `4c1d54601836` |
 | Black And Blue Basses | Karoryfer Samples (D. Smolken) | CC0 1.0 | https://github.com/sfzinstruments/karoryfer.black-and-blue-basses | `6e7d674cdb41` |
@@ -22,12 +22,12 @@ From the Versilian Community Sample Library: a rope-tension snare, an anvil and 
 |---|---|---|
 | `us-*` | United States | Industrial groove metal in D minor at 108: a column on the road and a dry rimshot in front, tight guitars, a riff off the beat, a tune that climbs a fifth |
 | `china-*` | China | Machine metal at 120 on D E G A C, chords and tune in fourths: a sequencer stepping from left to right in front, struck plates, guitars cut up by its gate, bursts of sixteenths counting to seven against the four |
-| `ashfall-*` | Ashfall Front | Salvage metal at 96 in twelve-eight, limping 3+3+2+2+2: a big drum under the hands and a line plucked on paired strings in front, oil drums, car doors, chain, an old engine |
+| `ashfall-*` | Ashfall Front | Salvage metal in twelve-eight, limping 3+3+2+2+2: guitars down to A, bottleneck, oil drums, car doors, an old engine |
 | `uk-*` | United Kingdom | Dry, quick metal at 126 in G dorian, 3+3+2: an overdriven bass guitar and a rolling side drum in front, guitars that strike and ring, two leads in thirds |
 | `russia-*` | Russia | Industrial metal at half time, 92, in B with a flat second: machines that shout like men and an anvil on the third beat in front, the tune struck as a riff by the guitars and a saw bass, great boots, tank engine and tracks |
-| `nkorea-*` | North Korea | Industrial metal at 116 in C on the tritone: two dozen drums on one stroke and horns of tin in front, hardly any guitar, one pulse of even eighths, siren |
+| `nkorea-*` | North Korea | Industrial metal in E on the tritone: one pulse of even eighths in unison, boots and claps on every beat, siren |
 
-The menu theme and the two stingers are for now the recordings of the earlier score, with a new master: their drums also come from VSCO 2 CE. They are played by the same band, in D at 108: the menu unfolds from a sequenced pulse over sixty bars, victory is the band's last cadence, defeat the machine losing power.
+North Korea, the Ashfall Front, the menu theme and the two stingers are for now the recordings of the earlier score (`tools/score/factions.py` and `menu.py` before this version), all at 108, with a new master; their drums also come from VSCO 2 CE. The menu and the stingers are played by the same band, in D: the menu unfolds from a sequenced pulse over sixty bars, victory is the band's last cadence, defeat the machine losing power.
 
 A faction's three pieces have the same bars, key and tempo, so that one can take over from another in the middle of a phrase. The bars are whole numbers of samples at 44.1 kHz; the mixer knows them (`grid` in `rust/desktop/src/audio.rs`).
 
