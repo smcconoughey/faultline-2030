@@ -3331,6 +3331,9 @@ fn info_panel(ui: &mut egui::Ui, p: &egui::Painter, m: &mut Match, art: &mut Art
         if o.burn_ticks > 0 {
             chips.push(("Burning".into(), format!("{}s", o.burn_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
         }
+        if o.tac.lead_until > g.tick {
+            chips.push(("Led by F-47".into(), "+25%".into()));
+        }
         if o.emp_ticks > 0 {
             chips.push(("Disabled".into(), format!("{}s", o.emp_ticks.div_ceil(faultline_core::TICKS_PER_SECOND as u32))));
         }

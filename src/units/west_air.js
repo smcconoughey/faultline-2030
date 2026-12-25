@@ -432,4 +432,4 @@ Object.assign(DRONE, {
     b.meta.muzzle = [0, 0, 5.2]; b.meta.mh = 2; grow(b, .26);
   },
 });
-export { A, RED, GRN, WHT, INK, at, hull, onSkin, skin, skin2, mark, seam, patch, rib, disc, blades, tailBlades, pylon, wheel, glass, chinook };
+export { A, NOZ, RED, GRN, WHT, INK, at, hull, onSkin, skin, skin2, mark, seam, patch, rib, disc, blades, tailBlades, pylon, wheel, glass, chinook };
