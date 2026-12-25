@@ -25,9 +25,11 @@ struct State {
     flown: Vec<(EntityId, [f32; 4])>,
     /// Charges ticking away: the tick they go off, where, and the next beep.
     charges: Vec<(u64, f32, f32, Option<Instant>)>,
+    /// How used the ear is to miniguns: 0 not at all, 1 after a few seconds.
+    worn: f32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9, flown: Vec::new(), charges: Vec::new() });
+static STATE: Mutex<State> = Mutex::new(State { at: None, horn: None, rng: 0x9e37_79b9, flown: Vec::new(), charges: Vec::new(), worn: 0.0 });
 
 /// Miniguns firing: the last round of each, and from where.
 static BURSTS: Mutex<Vec<(EntityId, Instant, f32, f32)>> = Mutex::new(Vec::new());
@@ -220,13 +222,16 @@ pub fn tick(m: &Match) {
         }
     }
 
+    let mut firing = false;
     if !m.paused {
         if let Ok(mut l) = BURSTS.lock() {
-            l.retain(|&(_, last, x, z)| {
+            l.retain(|&(by, last, x, z)| {
                 let on = now.duration_since(last).as_secs_f32() < LULL;
                 if on {
+                    firing = true;
                     if let Some((v, pan, far)) = hear(x, z, 1.0) {
-                        sums[Loop::Minigun as usize].add(v, pan, far, 1.0);
+                        // No two of them run at quite the same speed.
+                        sums[Loop::Minigun as usize].add(v, pan, far, 0.94 + (by * 29 % 13) as f32 * 0.01);
                     }
                 } else {
                     audio::play_at(Sfx::MinigunDown, x, z);
@@ -235,6 +240,8 @@ pub fn tick(m: &Match) {
             });
         }
         beeps(&mut st.charges, g.tick, m.speed as f32, now);
+        let (to, secs) = if firing { (1.0, 1.4) } else { (0.0, 5.0) };
+        st.worn += (to - st.worn) * (dt / secs).min(1.0);
     }
     if st.flown.len() > 64 {
         st.flown.retain(|f| g.entities.contains_key(&f.0));
@@ -248,11 +255,15 @@ pub fn tick(m: &Match) {
             // The men in them have to be heard over them.
             Loop::LittleBird | Loop::BlackHawk => 0.3 + 0.5 * low,
             Loop::Chinook => 0.36 + 0.5 * low,
-            Loop::Heavy | Loop::Minigun => 0.45 + 0.75 * low,
+            Loop::Heavy => 0.45 + 0.75 * low,
+            Loop::Minigun => (0.35 + 0.5 * low) * (1.0 - 0.55 * st.worn),
             _ => low * 1.5,
         };
         want[i] = sums[i].steer(level);
     }
+    // Four miniguns are thicker than one, not louder.
+    let burr = &mut want[Loop::Minigun as usize];
+    burr.gain = burr.gain.min(0.75);
     ambience(m, reach, low, &mut want);
     audio::set_loops(&want);
     footsteps(m, &mut st, &marching, zoom);
@@ -505,11 +516,11 @@ mod tests {
     /// A scene to listen to: runs a match without a picture, at its own pace,
     /// and writes down what the speakers would play.
     ///
-    /// `FL_SOUND=scene.txt FL_MIX_OUT=scene.wav FL_SFX_LOG=1 cargo test --release sound_scene -- --ignored --nocapture`
+    /// `FL_SOUND=scene.txt FL_MIX_OUT=scene.wav FL_SFX_LOG=1 FL_VOICE_LOG=1 cargo test --release sound_scene -- --ignored --nocapture`
     ///
     /// One order a line, seconds first: `0 spawn bird 0 c_littlebird -40 8`,
     /// `2 move bird 10 0`, `2 attack bird tank`, `3 enter men bird`, `4 out bird`,
-    /// `5 cam 0 0 60`, `6 power 0 nightraid 0 0`, `30 end`.
+    /// `5 cam 0 0 60`, `6 power 0 nightraid 0 0`, `7 sel men`, `30 end`.
     #[test]
     #[ignore]
     fn sound_scene() {
@@ -525,8 +536,11 @@ mod tests {
         setup.fog = false;
         let mut m = crate::start_match(&setup, false).unwrap();
         m.seats.iter_mut().for_each(|s| s.ai = None);
-        audio::init(audio::Levels { music: 0.0, ..Default::default() });
+        let off = |k: &str| std::env::var_os(k).is_some();
+        audio::init(audio::Levels { music: if off("FL_NO_MUSIC") { 0.0 } else { audio::Levels::default().music }, ..Default::default() });
         let mut named: HashMap<String, Vec<EntityId>> = HashMap::new();
+        let bases: Vec<(usize, i32, i32)> = m.game().entities.values().filter(|e| e.catalog_id.as_deref().is_some_and(|c| c.ends_with("_hq"))).map(|e| (e.owner, e.x, e.z)).collect();
+        eprintln!("headquarters {bases:?}");
         let start = Instant::now();
         let mut ticks = 0;
         loop {
@@ -534,8 +548,19 @@ mod tests {
             while orders.first().is_some_and(|o| o.0 <= t) {
                 let (_, o) = orders.remove(0);
                 let n = |k: usize| o[k].parse::<f32>().unwrap();
-                let at = |k: usize| ((n(k) * 1000.0) as i32, (n(k + 1) * 1000.0) as i32);
+                // `hq1+12 -8` is that far from the second seat's headquarters.
+                let near = |v: &str| {
+                    let (seat, off) = v.strip_prefix("hq")?.split_once('+')?;
+                    let (_, x, z) = bases.iter().find(|b| Some(b.0) == seat.parse().ok())?;
+                    Some((x + (off.parse::<f32>().ok()? * 1000.0) as i32, *z))
+                };
+                let at = |k: usize| near(o[k]).map_or_else(|| ((n(k) * 1000.0) as i32, (n(k + 1) * 1000.0) as i32), |(x, z)| (x, z + (n(k + 1) * 1000.0) as i32));
+                if let Some(r) = m.game().raids.last() {
+                    named.insert("team".into(), r.team.clone());
+                }
                 eprintln!("{t:6.2} {}", o.join(" "));
+                let (a, b) = (o.get(1).and_then(|k| named.get(*k)).cloned().unwrap_or_default(), o.get(2).and_then(|k| named.get(*k)).cloned().unwrap_or_default());
+                let mut order = None;
                 let Source::Local(g) = &mut m.src else { unreachable!() };
                 match o[0] {
                     "spawn" => {
@@ -545,27 +570,34 @@ mod tests {
                         g.command(seat, Command::SpawnCatalogUnit { unit_id: o[3].into(), x, z }).unwrap();
                         named.entry(o[1].into()).or_default().extend(g.entities.keys().filter(|k| Some(**k) > old));
                     }
-                    "move" => {
-                        let (x, z) = at(2);
-                        g.command(0, Command::Move { ids: named[o[1]].clone(), x, z }).unwrap();
-                    }
-                    "attack" => {
-                        g.command(0, Command::Attack { ids: named[o[1]].clone(), target: named[o[2]][0] }).unwrap();
-                    }
-                    "enter" => {
-                        g.command(0, Command::Enter { ids: named[o[1]].clone(), target: named[o[2]][0] }).unwrap();
-                    }
-                    "out" => {
-                        g.command(0, Command::Unload { carrier: named[o[1]][0], one: None }).unwrap();
-                    }
+                    "move" => order = Some(Command::Move { ids: a.clone(), x: at(2).0, z: at(2).1 }),
+                    "amove" => order = Some(Command::AttackMove { ids: a.clone(), x: at(2).0, z: at(2).1 }),
+                    "attack" => order = Some(Command::Attack { ids: a.clone(), target: b[0] }),
+                    "enter" => order = Some(Command::Enter { ids: a.clone(), target: b[0] }),
+                    "out" => order = Some(Command::Unload { carrier: a[0], one: None }),
+                    "sel" => m.sel = a.iter().copied().collect(),
                     "power" => {
-                        let (x, z) = at(3);
-                        crate::strikes::dev::ready(g, n(1) as usize, o[2]);
-                        g.command(n(1) as usize, Command::ActivatePower { power_id: o[2].into(), x, z }).unwrap();
+                        let ((x, z), seat) = (at(3), n(1) as usize);
+                        crate::strikes::dev::ready(g, seat, o[2]);
+                        let c = Command::ActivatePower { power_id: o[2].into(), x, z };
+                        if seat == 0 {
+                            assert!(m.submit(c));
+                        } else {
+                            g.command(seat, c).unwrap();
+                        }
                     }
-                    "cam" => (m.cam.x, m.cam.z, m.cam.dist) = (n(1), n(2), n(3)),
+                    "cam" => (m.cam.x, m.cam.z, m.cam.dist) = (at(1).0 as f32 / 1000.0, at(1).1 as f32 / 1000.0, n(3)),
                     "end" => return,
                     other => panic!("{other}?"),
+                }
+                // Your own orders go the way a click does, so they are answered.
+                if let Some(c) = order {
+                    let Source::Local(g) = &mut m.src else { unreachable!() };
+                    match a.first().and_then(|i| g.entities.get(i)).map(|e| e.owner) {
+                        Some(0) => drop(m.submit(c)),
+                        Some(p) => drop(g.command(p, c)),
+                        None => {}
+                    }
                 }
             }
             while (ticks as f32) < t * TICKS_PER_SECOND as f32 {
@@ -574,6 +606,8 @@ mod tests {
             }
             audio::set_listener(m.cam.x, m.cam.z, m.cam.dist, m.cam.yaw);
             tick(&m);
+            crate::soundtrack::tend(Some(&m));
+            crate::voice::tend(Some(&m));
             std::thread::sleep(std::time::Duration::from_millis(12));
         }
     }

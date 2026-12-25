@@ -279,7 +279,7 @@ fn spec(s: Sfx) -> Spec {
         Sfx::StepStone => ("step-stone", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::StepSnow => ("step-snow", None, 0.07, 0.08, 4, 0.3, false),
         Sfx::Suppressed => ("suppressed", None, 0.05, 0.07, 6, 0.45, false),
-        Sfx::MinigunDown => ("minigun-down", None, 0.12, 0.05, 3, 0.8, false),
+        Sfx::MinigunDown => ("minigun-down", None, 0.7, 0.05, 3, 0.8, false),
         Sfx::RocketPod => ("rocket-pod", ROCKET, 0.07, 0.06, 5, 1.0, false),
         Sfx::ChargeBeep => ("charge-beep", None, 0.04, 0.0, 4, 0.4, false),
         Sfx::ChargeBlast => ("charge-blast", HEAVY, 0.1, 0.04, 3, 1.4, true),
