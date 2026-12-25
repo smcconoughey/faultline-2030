@@ -60,6 +60,7 @@ mod sites;
 mod soil;
 mod skin;
 mod observe;
+mod raids;
 mod replays;
 mod riders;
 mod rotor;

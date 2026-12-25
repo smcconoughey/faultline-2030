@@ -816,6 +816,7 @@ impl Strikes {
         match id {
             "ewjam" | "ukjam" => self.spells.push(spell(Area::Jam, t0 + 2.0, 30.0)),
             "blackout" => self.spells.push(spell(Area::Blackout, t0, 25.0)),
+            "nightraid" => self.spells.push(spell(Area::Blackout, t0, 15.0)),
             "heist" => self.spells.push(spell(Area::Heist, t0, 10.0)),
             "terror" => self.spells.push(spell(Area::Broadcast, t0 + 0.6, 7.4)),
             "recon" | "firmware" if own => self.spells.push(spell(Area::Scan, t0, 2.4)),

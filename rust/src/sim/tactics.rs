@@ -190,6 +190,9 @@ pub struct Tactics {
     pub c4_ready: u64,
     #[serde(default)]
     pub swimming: bool,
+    /// Flies for a night raid and takes no other orders.
+    #[serde(default)]
+    pub raid: bool,
 }
 
 impl Tactics {
