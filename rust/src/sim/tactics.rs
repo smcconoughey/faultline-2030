@@ -112,6 +112,9 @@ pub struct Tactics {
     pub shift: Option<(EntityId, i32, i32)>,
     #[serde(default)]
     pub shifts: u8,
+    /// Where it fired from, and until when the reply still goes there.
+    #[serde(default)]
+    pub stood: (i32, i32, u64),
     /// Jammer van concealment.
     #[serde(default)]
     pub cloak_until: u64,
