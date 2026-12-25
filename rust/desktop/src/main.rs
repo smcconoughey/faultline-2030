@@ -1499,6 +1499,22 @@ impl App {
                                 }
                             }
                         }
+                        // FL_DUEL_RIDE=1: side 0's infantry starts aboard its first transport.
+                        if std::env::var_os("FL_DUEL_RIDE").is_some() {
+                            if let Source::Local(g) = &mut m.src {
+                                let own: Vec<_> = g.entities.values().filter(|e| e.owner == 0 && e.kind == faultline_core::EntityKind::Unit).cloned().collect();
+                                if let Some(c) = own.iter().rfind(|e| faultline_core::airborne(e) && g.seats(e) > 0) {
+                                    let ids: Vec<_> = own.iter().rev().filter(|e| e.spec.class == faultline_core::UnitClass::Infantry).take(g.seats(c) as usize).map(|e| e.id).collect();
+                                    for id in &ids {
+                                        if let Some(e) = g.entities.get_mut(id) {
+                                            (e.x, e.z) = (c.x, c.z);
+                                        }
+                                    }
+                                    g.command(0, Command::Enter { ids, target: c.id }).ok();
+                                    g.step();
+                                }
+                            }
+                        }
                         // FL_DUEL_ATTACK=1: side 0 goes straight for side 1's first unit.
                         if std::env::var("FL_DUEL_ATTACK").is_ok() {
                             if let Source::Local(g) = &mut m.src {
