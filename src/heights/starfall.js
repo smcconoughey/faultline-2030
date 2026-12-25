@@ -4,7 +4,7 @@
    the wall look down on the city. The sector is the northern base with the breach to its east. */
 const RIM = 11;
 const at = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))]; };
-/* round the crater floor from one main ramp to the next */
+/* a sand track round the crater floor from one main ramp to the next */
 const ring = [0, 12, 24, 36, 48, 60, 72].map(d => at(80, d));
 
 export const STARFALL = {
@@ -27,7 +27,7 @@ export const STARFALL = {
     hills: [[...at(150, 24), 16, 15, 3]],
     roads: [
       { pts: [[0, -178], at(136, 0), at(80, 0), at(44, 0), [0, 0]], w: 7 },
-      { pts: ring, w: 6 },
+      { pts: ring, w: 5 },
       { pts: [at(80, 36), at(140, 37), at(172, 35), at(177, 17), [0, -178]], w: 5 },
       { pts: [at(172, 35), at(200, 40), at(213, 37)], w: 4.5 },
       /* tracks to the piles, and out to where one can look down into the breach */

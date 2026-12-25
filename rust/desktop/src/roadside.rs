@@ -315,6 +315,7 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
     }
     let low = crate::prefs::get().low();
     let step = if low { 2.2 } else { 1.35f32 };
+    let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
     let n = (w.half / step) as i32;
     for iz in -n..n {
         for ix in -n..n {
@@ -333,10 +334,12 @@ pub fn shore(w: &World, look: &Look, rock: [f32; 3], free: &mut dyn FnMut(f32, f
             // One stretch of the shore has reeds, another lilies, another stones.
             let part = vnoise(x / 13.0, z / 13.0, 961);
             let mut put = |id: &str, y: f32, scale: Vec3, tint: [f32; 4], dust: [f32; 4]| out.push(Prop { id: id.to_owned().into(), at: Vec3::new(x, y, z), scale, yaw: r(5) * 40.0, tint, dust });
-            if part > 0.5 && (-0.75..0.3).contains(&h) && r(2) < 0.8 {
+            // Nothing lives in the cooling ponds of a works.
+            let dead = pit.at(w, x, z);
+            if !dead && part > 0.5 && (-0.75..0.3).contains(&h) && r(2) < 0.8 {
                 let s = 0.75 + r(3) * 0.5;
                 put("env:reeds", h - 0.05, Vec3::new(s, s * (0.8 + r(4) * 0.4), s), [1.0; 4], crate::flora::grass(look, x, z));
-            } else if part < 0.46 && biome != "desert" && (-1.7..-0.45).contains(&h) && r(2) < 0.36 * vnoise(x / 5.0, z / 5.0, 962) * 2.0 {
+            } else if !dead && part < 0.46 && biome != "desert" && (-1.7..-0.45).contains(&h) && r(2) < 0.36 * vnoise(x / 5.0, z / 5.0, 962) * 2.0 {
                 put("env:lily", 0.055, Vec3::splat(0.8 + r(3) * 0.6), [1.0, 1.0, 1.0, 3.0], [0.0; 4]);
             } else if (-0.35..0.7).contains(&h) && r(2) < 0.07 && free(x, z, 0.4) {
                 let s = 0.25 + r(3) * r(4) * 0.75;
@@ -463,6 +466,7 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
         _ => &["env:car_white", "env:car_red", "env:car_blue", "env:pickup"],
     };
     let mut lot: Vec<(f32, f32)> = Vec::new();
+    let pit = crate::land::works(w.info["id"].as_str().unwrap_or(""));
     for r in roads.iter().filter(|r| r.kind < 1.5 && !low) {
         let mut s = 6.0;
         for p in r.pts.windows(2) {
@@ -477,12 +481,15 @@ pub fn life(w: &World, look: &Look, roads: &[Road], fields: &[Field], free: &mut
                 let (x, z) = (cx - tz * off, cz + tx * off);
                 s += 5.0;
                 let lived = w.civ.iter().any(|c| (c.x - x).hypot(c.z - z) < 17.0 && !c.model.contains("ruin") && !c.model.contains("fort"));
-                if !lived || hash(cx, cz, 983) > 0.4 || lot.iter().any(|q| (q.0 - x).hypot(q.1 - z) < 6.5) || roads.iter().any(|o| o.edge(x, z) > -0.9) || !free(x, z, 2.3) {
+                // In a works only pickups, few, and none along the haul tracks.
+                let works = pit.at(w, x, z);
+                if works && (r.kind < 0.0 || hash(cx, cz, 988) > 0.5) || !lived || hash(cx, cz, 983) > 0.4 || lot.iter().any(|q| (q.0 - x).hypot(q.1 - z) < 6.5) || roads.iter().any(|o| o.edge(x, z) > -0.9) || !free(x, z, 2.3) {
                     continue;
                 }
                 lot.push((x, z));
                 let yaw = tx.atan2(tz) + if side > 0.0 { std::f32::consts::PI } else { 0.0 } + (hash(cx, cz, 984) - 0.5) * 0.16;
-                put(cars[(hash(cx, cz, 985) * cars.len() as f32) as usize % cars.len()], x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
+                let car = if works { "env:pickup" } else { cars[(hash(cx, cz, 985) * cars.len() as f32) as usize % cars.len()] };
+                put(car, x, z, Vec3::ONE, yaw, solid, [0.0; 4]);
             }
             s -= len;
         }

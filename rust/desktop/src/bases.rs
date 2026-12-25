@@ -218,9 +218,12 @@ impl Plan {
         let first = self.bases[k].sites[0];
         if s.owner >= OIL {
             // A short drive to a paved road, or a dirt one to a track.
-            let paved = self.route(k, &first, w, blockers, Some((0.0, 30.0)));
+            // None where a street runs right up to the slab.
+            let there = self.roads.iter().filter(|r| r.kind > 0.0 && r.kind < 1.5).flat_map(|r| [r.pts.first(), r.pts.last()]).flatten().any(|p| first.inside(p[0], p[1], 0.0) > -2.0);
+            let paved = if there { Some(Vec::new()) } else { self.route(k, &first, w, blockers, Some((0.0, 30.0))) };
             // Nobody pours a road to a pump out in the sand or the snow.
-            let wild = matches!(w.info["biome"].as_str(), Some("desert" | "winter"));
+            let id = w.info["id"].as_str().unwrap_or("");
+            let wild = matches!(w.info["biome"].as_str(), Some("desert" | "winter")) || crate::land::works(id).at(w, first.x, first.z);
             self.bases[k].dirt = wild || paved.is_none();
             self.bases[k].trunk = paved.or_else(|| self.route(k, &first, w, blockers, Some((-2.0, 30.0)))).unwrap_or_default();
         } else if self.bases[k].trunk.is_empty() || self.bases[k].built_on(&self.bases[k].trunk, (first.x, first.z)) {
