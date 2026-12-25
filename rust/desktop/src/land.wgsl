@@ -525,6 +525,16 @@ fn mirrored(i: TV) -> vec4<f32> {
     rg = mix(rg, mix(rk.r, rg, cap), w);
   }
 
+  // Above the snow line: thin and broken at first, whole on the tops, gone
+  // from the cliffs and swept off squares.
+  if (g.cover.z > 0.0) {
+    let up = wp.y + (na.g * 0.65 + nb.g * 0.35 - 0.5) * 14.0;
+    let snow = smoothstep(g.cover.z - 1.3, g.cover.z + 1.3, up) * smoothstep(0.5, 0.78, wn.y + (nb.r - 0.5) * 0.2) * (1.0 - 0.85 * sp.a);
+    col = mix(col, vec3(0.52, 0.57, 0.645) * (0.94 + 0.12 * na.b), snow);
+    pert = mix(pert, pert * 0.3, snow);
+    rg = mix(rg, 0.62, snow);
+  }
+
   // Yards and squares: even concrete that runs out softly into the ground.
   let pave = sp.a;
   let wear = na.r * 0.5 + na.g * 0.3 + nb.g * 0.2;
@@ -1045,6 +1055,13 @@ struct GrassV {
   let base_e = textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 3, 0.0);
   let road_e = max(textureSampleLevel(t_land, s_clamp, vec2(wx, wz) / (2.0 * (g.misc.z + MARGIN)) + 0.5, 1, 0.0).z, max(base_e.x, base_e.z));
   let dig = dig_at(vec2(wx, wz));
+  // Where the ground is drawn white (fs_land), little shows through.
+  var snow = 0.0;
+  if (g.cover.z > 0.0) {
+    let na = textureSampleLevel(t_noise, s_rep, (vec2(wx, wz) + 5.0) * 0.06, 0.0).g;
+    let nb = textureSampleLevel(t_noise, s_rep, vec2(wx, wz) * 0.37, 0.0).g;
+    snow = smoothstep(g.cover.z - 1.3, g.cover.z + 1.3, wy + (na * 0.65 + nb * 0.35 - 0.5) * 14.0);
+  }
   let allow = g.grass_cfg.w
     * in_map
     * ring_fade
@@ -1057,7 +1074,8 @@ struct GrassV {
     * smoothstep(0.25, 0.65, wy)
     * smoothstep(0.36, 0.52, ao)
     * (1.0 - 0.85 * rut_at(vec2(wx, wz), 0.0).deep)
-    * smoothstep(0.12, 0.52, meadow + r3 * 0.34);
+    * smoothstep(0.12, 0.52, meadow + r3 * 0.34)
+    * (1.0 - 0.9 * snow);
   let h_scale = allow * (0.68 + r3 * 0.58) * (0.80 + 0.42 * meadow);
   if (h_scale < 0.08) {
     o.p = vec4(2.0, 2.0, 2.0, 1.0);

@@ -1885,10 +1885,15 @@ impl Game {
                 .filter(|o| o.owner.is_none_or(|p| self.players[p].team != team))
                 .filter(|o| !busy.contains(&o.id))
                 .min_by(|p, q| {
-                    // A refinery is worth a longer walk.
+                    // The best sites are worth a longer walk.
                     let far = |o: &Objective| {
                         dist(f64::from(o.x) / 1000.0, f64::from(o.z) / 1000.0, base.0, base.1)
-                            * if o.kind == ObjectiveKind::Refinery { 0.7 } else { 1.0 }
+                            * match o.kind {
+                                ObjectiveKind::Airhead | ObjectiveKind::Armsworks | ObjectiveKind::Bank => 0.6,
+                                ObjectiveKind::Refinery | ObjectiveKind::Battery => 0.7,
+                                ObjectiveKind::Radar | ObjectiveKind::Hospital | ObjectiveKind::Bunker => 0.85,
+                                _ => 1.0,
+                            }
                     };
                     far(p).total_cmp(&far(q))
                 })

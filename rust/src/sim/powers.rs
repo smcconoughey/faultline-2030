@@ -742,7 +742,7 @@ impl Game {
         }
     }
 
-    fn later(&mut self, secs: f64, effect: Effect) {
+    pub(super) fn later(&mut self, secs: f64, effect: Effect) {
         let at = self.tick + seconds(secs).max(1);
         self.pending.push(Pending { at, effect });
     }

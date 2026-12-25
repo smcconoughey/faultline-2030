@@ -687,7 +687,7 @@ pub fn color_palette(resp: &egui::Response, current: usize, held: &[Option<Holde
 }
 
 /// The sites on a map that can be captured, by kind.
-fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultline_core::data::MapPoint>); 5] {
+fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultline_core::data::MapPoint>); sites::KINDS.len()] {
     sites::KINDS.map(|k| {
         let pts = match k {
             ObjectiveKind::Derrick => &l.derricks,
@@ -695,6 +695,13 @@ fn sites_of(l: &faultline_core::data::MapLayout) -> [(ObjectiveKind, &Vec<faultl
             ObjectiveKind::Port => &l.ports,
             ObjectiveKind::Landmark => &l.landmarks,
             ObjectiveKind::Depot => &l.depots,
+            ObjectiveKind::Airhead => &l.airheads,
+            ObjectiveKind::Battery => &l.batteries,
+            ObjectiveKind::Radar => &l.radars,
+            ObjectiveKind::Hospital => &l.hospitals,
+            ObjectiveKind::Armsworks => &l.armsworks,
+            ObjectiveKind::Bunker => &l.bunkers,
+            ObjectiveKind::Bank => &l.banks,
         };
         (k, pts)
     })
@@ -796,7 +803,8 @@ fn map_facts(p: &egui::Painter, map: &str, at: Pos2, width: f32) -> f32 {
         let what = if pts.len() == 1 { format!("1 {}", sites::name(k).to_lowercase()) } else { format!("{} {}", pts.len(), sites::names(k)) };
         let a = txt(&what, font(W::Semi, 12.0), theme::TX).paint(p, pos2(at.x + 22.0, cy), Align2::LEFT_CENTER);
         let each = if pts.len() == 1 { "" } else { " each" };
-        theme::fit_line(txt(&format!("{}{each}", sites::worth(k)), font(W::Regular, 12.0), theme::DIM), (at.x + width) - a.right() - 10.0, &ctx).paint(p, pos2(at.x + width, cy), Align2::RIGHT_CENTER);
+        let worth = if sites::does(k).is_empty() { format!("{}{each}", sites::worth(k)) } else { sites::does(k).to_owned() };
+        theme::fit_line(txt(&worth, font(W::Regular, 12.0), theme::DIM), (at.x + width) - a.right() - 10.0, &ctx).paint(p, pos2(at.x + width, cy), Align2::RIGHT_CENTER);
         below += 20.0;
     }
     below + 6.0

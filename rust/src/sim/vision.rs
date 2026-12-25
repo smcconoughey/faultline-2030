@@ -165,6 +165,7 @@ impl Game {
             }
             stamps.push((team, e.x, e.z, sight));
         }
+        stamps.extend(self.radars().map(|(p, x, z)| (self.players[p].team, x, z, super::strongholds::RADAR_SIGHT)));
         for r in &self.reveals {
             stamps.push((r.team, r.x, r.z, f64::from(r.r)));
         }

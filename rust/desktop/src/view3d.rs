@@ -238,7 +238,8 @@ struct Globals {
     haze: [f32; 4],
     /// Ground colour patches: linear colour, strength.
     patch: [f32; 4],
-    /// Loose ground cover: kind (`weather::Cover`), amount.
+    /// Loose ground cover: kind (`weather::Cover`), amount; z: height the
+    /// snow starts at (0 = none).
     cover: [f32; 4],
     /// Fallen-leaf colours (linear).
     leaf_a: [f32; 4],
@@ -1190,7 +1191,12 @@ fn sstep(a: f32, b: f32, x: f32) -> f32 {
 /// Whether a map has levels: plateaus, sunken valleys, ramps between them.
 fn levelled(w: &World) -> bool {
     let Some(m) = w.info["id"].as_str().and_then(crate::cat::map) else { return false };
-    m["table"].as_f64().is_some_and(|t| t > 0.0) || ["sector", "center"].iter().any(|s| ["plateaus", "basins", "valleys", "ramps"].iter().any(|k| m[*s][*k].is_array()))
+    m["table"].as_f64().is_some_and(|t| t > 0.0) || ["sector", "center"].iter().any(|s| ["plateaus", "massifs", "basins", "valleys", "ramps"].iter().any(|k| m[*s][*k].is_array()))
+}
+
+/// Height the snow starts at on a map of green country, metres; 0 for none.
+pub fn snowline(w: &World) -> f32 {
+    w.info["id"].as_str().and_then(crate::cat::map).and_then(|m| m["snowline"].as_f64()).unwrap_or(0.0) as f32
 }
 
 /// Height of the flat ground far past the border.
@@ -1207,7 +1213,7 @@ pub fn edge_height(w: &World, x: f32, z: f32) -> f32 {
     let (side, along) = if across { (x, z) } else { (z, x) };
     let side = half.copysign(side);
     let u = (along.clamp(-half, half) + half) / 8.0;
-    let most = if levelled(w) { 30.0 } else { 4.5 };
+    let most = if levelled(w) { 60.0 } else { 4.5 };
     let post = |k: f32| {
         let t = (k * 8.0 - half).min(half);
         let h = if across { w.height(side, t) } else { w.height(t, side) };
@@ -2015,7 +2021,7 @@ fn build_map(device: &wgpu::Device, queue: &wgpu::Queue, res: &Resources, id: &s
         cloud: [look.clouds, look.cloud_dark, 1.0 / look.cloud_size.max(1.0), 1.6],
         haze: srgb4(look.haze, look.haze_k),
         patch: { let c = crate::looks::lin(look.patch); [c[0], c[1], c[2], look.patch_k] },
-        cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, 0.0, 0.0],
+        cover: [crate::weather::Cover::of(&look).code(), if crate::weather::Cover::of(&look) == crate::weather::Cover::Bare { 0.0 } else { 0.5 + 0.5 * look.weather_k }, snowline(&w), 0.0],
         leaf_a: { let c = crate::weather::leaf_colours(&look); [c[0][0], c[0][1], c[0][2], 0.0] },
         leaf_b: { let c = crate::weather::leaf_colours(&look); [c[1][0], c[1][1], c[1][2], 0.0] },
         heat_n: [0.0, 0.0, 0.0, -1e5],
